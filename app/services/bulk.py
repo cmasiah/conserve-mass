@@ -34,13 +34,48 @@ log = logging.getLogger(__name__)
 GROUP_WINDOW = timedelta(hours=2)
 
 
-def is_haul(c: Contract, home_corp_id: int | None) -> bool:
-    """A haul request: an item exchange assigned to the corp where the corp pays nothing
-    (price 0) and the issuer isn't one of our own members (those are donations to the
-    corp hangar, not hauls). Paid hauls carry a reward instead of a price."""
+REQUESTERS_KEY = "bulk:requesters"
+NO_ITEMS_KEY = "bulk:no_items"          # contracts ESI has no item list for: don't ask again
+
+
+def requesters(db: Session) -> list[str]:
+    """Authorized bulk requesters: character or corporation names, as you typed them.
+    Only their item exchanges become bulk jobs."""
+    row = db.get(Setting, REQUESTERS_KEY)
+    raw = (row.value if row else "").replace(",", "\n")
+    return [n.strip() for n in raw.splitlines() if n.strip()]
+
+
+def save_requesters(db: Session, text: str) -> None:
+    names = []
+    for n in (text or "").replace(",", "\n").splitlines():
+        n = " ".join(n.split())
+        if n and n.casefold() not in {x.casefold() for x in names}:
+            names.append(n[:64])
+    row = db.get(Setting, REQUESTERS_KEY) or Setting(key=REQUESTERS_KEY, value="")
+    row.value = "\n".join(names)
+    db.merge(row)
+
+
+def _allowed(db: Session) -> set[str]:
+    return {n.casefold() for n in requesters(db)}
+
+
+def is_authorized(c: Contract, allowed: set[str]) -> bool:
+    cust = c.customer
+    names = {getattr(cust, "name", None), getattr(cust, "corporation_name", None)}
+    return any(n and n.casefold() in allowed for n in names)
+
+
+def is_haul(c: Contract, home_corp_id: int | None, allowed: set[str] | None = None) -> bool:
+    """A haul request: a 0-ISK item exchange assigned to the corp by an authorized bulk
+    requester (by character or corp name). Everything else (market sales, your own
+    haulers' hand-offs, donations) is ignored. Paid hauls carry a reward, not a price."""
     if c.type != "item_exchange" or (c.price_isk or 0) > 0:
         return False
-    return not (home_corp_id and c.issuer_corp_id == home_corp_id)
+    if home_corp_id and c.issuer_corp_id == home_corp_id:
+        return False
+    return bool(allowed) and is_authorized(c, allowed)
 HUBS_KEY = "bulk:hubs"
 DEFAULT_HUBS = ("AC2E-3", "C-N4OD")          # first = where the JFs are based
 OPEN_JOB = ("new", "accepted", "hauling")
@@ -208,11 +243,24 @@ def store_items(db: Session, contract_id: int, rows: list[dict]) -> None:
 
 # ------------------------------------------------------------------ after each sync
 
+def _no_items(db: Session) -> set[int]:
+    from app.services.jump import _get_json
+    return set(_get_json(db, NO_ITEMS_KEY, []))
+
+
 def _needs_items(db: Session, corp_id: int) -> list[int]:
+    """Bulk contracts from authorized requesters whose items haven't been read yet (and
+    that ESI hasn't already said it has no item list for)."""
+    allowed = _allowed(db)
+    if not allowed:
+        return []
     have = select(ContractItem.contract_id).distinct()
-    return list(db.scalars(select(Contract.contract_id).where(
+    skip = _no_items(db)
+    cands = db.scalars(select(Contract).where(
         Contract.corporation_id == corp_id, Contract.type == "item_exchange",
-        Contract.contract_id.not_in(have)).limit(ITEM_FETCH_PER_SYNC)))
+        Contract.contract_id.not_in(have))).all()
+    return [c.contract_id for c in cands
+            if c.contract_id not in skip and is_haul(c, corp_id, allowed)][:ITEM_FETCH_PER_SYNC]
 
 
 async def after_sync(corp_id: int, token: str) -> None:
@@ -221,6 +269,7 @@ async def after_sync(corp_id: int, token: str) -> None:
     with session_scope() as db:
         todo = _needs_items(db, corp_id)
     fetched: dict[int, list[dict]] = {}
+    unavailable: set[int] = set()
     for cid in todo:
         try:
             fetched[cid] = await esi.get(f"/corporations/{corp_id}/contracts/{cid}/items",
@@ -228,7 +277,7 @@ async def after_sync(corp_id: int, token: str) -> None:
         except esi.EsiError as e:
             log.info("Items for contract %s unavailable: %s", cid, e)
             if getattr(e, "status", None) in (403, 404):
-                fetched[cid] = []      # gone or not visible: don't ask every minute
+                unavailable.add(cid)   # gone or not visible: remember, don't ask again
     type_ids = {r["type_id"] for rows in fetched.values() for r in rows}
     if type_ids:
         await prices.ensure(type_ids)
@@ -237,13 +286,17 @@ async def after_sync(corp_id: int, token: str) -> None:
             db.commit()
 
     with session_scope() as db:
+        if unavailable:
+            from app.services.jump import _set_json
+            _set_json(db, NO_ITEMS_KEY, sorted(_no_items(db) | unavailable))
         for cid, rows in fetched.items():
             store_items(db, cid, rows)
         db.flush()
+        allowed = _allowed(db)
         every = list(db.scalars(select(Contract).where(
             Contract.corporation_id == corp_id, Contract.type == "item_exchange")))
-        bulk = [c for c in every if is_haul(c, corp_id)]
-        _drop_non_hauls(db, [c for c in every if not is_haul(c, corp_id)])
+        bulk = [c for c in every if is_haul(c, corp_id, allowed)]
+        _drop_non_hauls(db, [c for c in every if not is_haul(c, corp_id, allowed)])
         price = prices.jita_buy(db, {it.type_id for c in bulk for it in c.items})
         for c in bulk:
             _value_contract(db, c, price)
@@ -261,8 +314,8 @@ async def after_sync(corp_id: int, token: str) -> None:
 
 
 def _drop_non_hauls(db: Session, contracts: list[Contract]) -> None:
-    """Take contracts that aren't haul requests out of their jobs (earlier versions
-    grouped every item exchange); delete jobs left empty."""
+    """Take contracts that aren't haul requests out of their jobs; delete jobs left empty
+    (with their plans, earnings and collateral), e.g. after removing a requester."""
     emptied = {c.job_id for c in contracts if c.job_id}
     for c in contracts:
         c.job_id = None
@@ -292,7 +345,10 @@ def match_returns(db: Session, corp_id: int, rows: list[dict]) -> int:
             and r.get("assignee_id")]
     if not ours:
         return 0
-    jobs = db.scalars(select(BulkJob).where(BulkJob.status != "closed")).all()
+    # Only jobs whose goods are in our hands can be "returned"; a contract counts only if
+    # issued after we took them. (Market sales to the same people stay market sales.)
+    jobs = [j for j in db.scalars(select(BulkJob).where(BulkJob.status != "closed"))
+            if j.return_contract_id or j.status in ("accepted", "hauling")]
     by_contract = {j.return_contract_id: j for j in jobs if j.return_contract_id}
     matched = 0
     for r in sorted(ours, key=lambda r: r.get("date_issued") or ""):
@@ -301,7 +357,7 @@ def match_returns(db: Session, corp_id: int, rows: list[dict]) -> int:
             issued = _dt(r.get("date_issued"))
             cands = [j for j in jobs if j.return_contract_id is None and j.paid_at is None
                      and r["assignee_id"] in {j.issuer_id, getattr(j.customer, "corporation_id", None)}
-                     and issued and issued >= j.first_issued_at]
+                     and issued and _held_since(j) and issued >= _held_since(j)]
             if not cands:
                 continue
             job = max(cands, key=lambda j: j.first_issued_at)
@@ -349,9 +405,19 @@ def job_line(db: Session, job: BulkJob) -> str:
             f"{len(ps)} pickup system{'s' if len(ps) != 1 else ''}{value} · {pay}")
 
 
+def _held_since(job: BulkJob):
+    times = [c.date_completed or c.date_accepted for c in job.live
+             if c.status in FINISHED_EX and (c.date_completed or c.date_accepted)]
+    return min(times) if times else None
+
+
 def _notify_job(db: Session, job: BulkJob, is_new: bool) -> None:
     cust = db.get(Customer, job.issuer_id)
     if cust and cust.silenced:
+        return
+    # Only live work: a job with contracts still to accept, issued in the last day (never
+    # a flood of old jobs when the app first reads the corp's history).
+    if not job.waiting or job.last_issued_at < utcnow() - timedelta(days=1):
         return
     dest = db.get(MapSystem, job.dest_system_id) if job.dest_system_id else None
     body = job_line(db, job) + (f"\n**Nearest hub:** {dest.name}" if dest else "")

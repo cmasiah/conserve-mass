@@ -228,7 +228,8 @@ def test_costs_ladder_and_use_this(client, seeded, monkeypatch):
 def test_return_contract_is_spotted_and_closes_the_job(db):
     from app.models import BulkJob, Contract
     from app.services import bulk
-    _store(db, [bulk_raw(1, 5001, 120, status="finished")])
+    _store(db, [bulk_raw(1, 5001, 120, status="finished",
+                         date_completed="2026-11-01T00:00:00Z")])
     bulk.assign_jobs(db, list(db.scalars(select(Contract))))
     db.commit()
     job = db.scalars(select(BulkJob)).one()

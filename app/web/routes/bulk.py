@@ -65,6 +65,7 @@ def bulk_list(request: Request, view: str = "open", db: Session = Depends(get_db
     dests = {s.system_id: s for s in db.scalars(select(MapSystem).where(
         MapSystem.system_id.in_({j.dest_system_id for j in jobs if j.dest_system_id})))}
     return render(request, "contracts_bulk.html", jobs=jobs, view=view, dests=dests,
+                  requesters=svc.requesters(db),
                   now=utcnow(), open_jobs=open_job_count(db), new_jobs=new_job_count(db),
                   waiting_jobs=waiting_job_count(db),
                   FINISHED_EX=FINISHED_EX)
@@ -137,6 +138,18 @@ def _isk(text: str) -> float | None:
         return float(t[:-1] if mult != 1 else t) * mult
     except ValueError:
         return None
+
+
+@router.post("/contracts/bulk/requesters")
+def bulk_requesters(request: Request, csrf: str = Form(""), names: str = Form(""),
+                    db: Session = Depends(get_db)):
+    """Who may hand the corp bulk jobs. Jobs from anyone else are dropped on the next
+    contract sync (a minute or so), with their earnings and collateral."""
+    require_csrf(request, csrf)
+    svc.save_requesters(db, names)
+    db.commit()
+    flash(request, "Bulk requesters saved. Jobs update on the next contract sync (about a minute).")
+    return RedirectResponse("/contracts/bulk", status_code=303)
 
 
 @router.post("/contracts/bulk/{job_id}")
