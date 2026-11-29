@@ -1,0 +1,77 @@
+{% extends "base.html" %}
+{% block title %}Revenue · {{ APP_NAME }}{% endblock %}
+{% block head %}<link rel="stylesheet" href="/static/bulk.css?v={{ ASSET_V }}">
+<style>.revenue-page > * + * { margin-top: 14px; } .revenue-rules > summary { cursor: pointer; } .revenue-rules ul { margin: 8px 0 0; padding-left: 18px; line-height: 1.6; }</style>{% endblock %}
+{% block content %}
+<h1>Hauling revenue</h1>
+<div class="revenue-page">
+<div class="toolbar">
+  <div class="tabs">
+    {% for d, label in [(7, '7 days'), (30, '30 days'), (90, '90 days'), (365, '1 year'), (0, 'All time')] %}
+      <a href="?days={{ d }}" class="{{ 'active' if days == d }}">{{ label }}</a>
+    {% endfor %}
+  </div>
+  <span class="spacer"></span>
+  <a class="small" href="/hauling">← Hauling dashboard</a>
+</div>
+
+{% set kinds = {'courier': 'Couriers', 'upfront': 'Bulk · paid upfront', 'return': 'Bulk · paid on return'} %}
+<div class="grid">
+  <div class="card stat"><div class="label">Revenue</div><div class="value">{{ summary.total | isk }}</div>
+    <div class="small muted">{{ rows | length }} item{{ 's' if rows | length != 1 }}</div></div>
+  {% for k, label in kinds.items() %}{% set v = summary.by_kind.get(k) %}
+  <div class="card stat"><div class="label">{{ label }}</div><div class="value">{{ (v.isk if v else 0) | isk }}</div>
+    <div class="small muted">{{ v.count if v else 0 }} counted</div></div>
+  {% endfor %}
+  <div class="card stat"><div class="label">Moved</div><div class="value">{{ moved[0] | m3 }}</div>
+    <div class="small muted">{{ moved[1] | isk }} collateral / value</div></div>
+</div>
+
+<details class="card revenue-rules">
+  <summary><strong>How each item is counted</strong></summary>
+  <ul class="small">
+    <li><strong>Couriers:</strong> the reward, when the contract completes.</li>
+    <li><strong>Bulk, paid upfront</strong> (ISK on the contracts, e.g. Gotime): each contract's reward, when the corp accepts it. That's when the ISK lands; the 0-ISK return afterwards adds nothing.</li>
+    <li><strong>Bulk, paid on return</strong> (0-ISK contracts, e.g. Small Industries): the price of your return item exchange when they accept it, or the agreed reward you entered once the job is delivered.</li>
+    <li>Items you sell to or buy from requesters by contract aren't hauling and never appear here. A return must carry the job's own goods.</li>
+  </ul>
+</details>
+
+{% if summary.customers %}
+<div class="card">
+  <h2>By customer</h2>
+  <table class="compact">
+    <thead><tr><th>Customer</th><th class="num">Items</th><th class="num">ISK</th><th class="num">Share</th></tr></thead>
+    <tbody>
+    {% for name, c in summary.customers %}
+      <tr><td>{% if c.id %}<a href="/customers/{{ c.id }}">{{ name }}</a>{% else %}{{ name }}{% endif %}</td>
+        <td class="num">{{ c.count }}</td><td class="num">{{ c.isk | isk }}</td>
+        <td class="num">{{ ((100 * c.isk / summary.total) if summary.total else 0) | round(1) }}%</td></tr>
+    {% endfor %}
+    </tbody>
+  </table>
+</div>
+{% endif %}
+
+<div class="card">
+  <h2>Every item counted</h2>
+  {% if rows %}
+  <table class="compact">
+    <thead><tr><th>When</th><th>Type</th><th>Customer</th><th>What</th><th class="num">m³</th><th class="num">Collateral / value</th><th class="num">ISK</th></tr></thead>
+    <tbody>
+    {% for r in rows %}
+      <tr><td class="small">{{ r.when.strftime('%Y-%m-%d %H:%M') }}</td>
+        <td><span class="pill {{ 'info' if r.kind == 'courier' else 'ok' }} small">{{ kinds[r.kind] }}</span></td>
+        <td>{{ r.customer }}</td>
+        <td><a href="{{ r.href }}">{{ r.what }}</a></td>
+        <td class="num">{{ r.m3 | m3 if r.m3 else '—' }}</td>
+        <td class="num">{{ r.value | isk if r.value else '—' }}</td>
+        <td class="num">{{ r.isk | isk }}</td></tr>
+    {% endfor %}
+    </tbody>
+    <tfoot><tr><th colspan="6">Total</th><th class="num">{{ summary.total | isk }}</th></tr></tfoot>
+  </table>
+  {% else %}<p class="muted">Nothing earned in this period.</p>{% endif %}
+</div>
+</div>
+{% endblock %}

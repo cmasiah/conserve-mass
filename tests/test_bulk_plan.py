@@ -1,11 +1,13 @@
-"""Multi-pickup trip planning for bulk jobs."""
+"""Bulk-job planning: the fleet tour (sorties, fits, fatigue, cynos)."""
 import pytest
 
-from app.services.bulk_plan import Cargo, Hop, PickupCargo, plan, steps
+from app.services.bulk_plan import (Cargo, Hop, PickupCargo, best_split, cyno_plan, fits,
+                                    fleet_moves, jump_fatigue, plan, steps)
 
-# Systems on a line, 5 LY apart per step (one jump each): base=0, dest=1, pickups 2..5.
+# Systems on a line; one jump per 5 LY. base=0, dest=1, pickups 2..5.
 POS = {0: 0, 1: 4, 2: 3, 3: 3.5, 4: 8, 5: 12}
 NAMES = {0: "AC2E-3", 1: "C-N4OD", 2: "LBGI-2", 3: "WMH-SO", 4: "LJ-TZW", 5: "006-L3"}
+HULL = 354_203.7 / 1.29 ** 3          # a Nomad: 3 ORE expanders = 354,203.7 m3
 
 
 def route(a, b):
@@ -13,15 +15,17 @@ def route(a, b):
     if d == 0:
         return Hop(0, [], [])
     n = max(1, int(d // 5 + (d % 5 > 0)))
-    return Hop(n, [d * 5 / n] * n, [f"mid{a}{b}{i}" for i in range(n - 1)])
+    mids = [f"mid{a}{b}{i}" for i in range(n - 1)]
+    ids = [900 + 10 * a + b * 100 + i for i in range(n - 1)] + [b]
+    return Hop(n, [d / n] * n, mids, ids, mids + [NAMES[b]], [-0.5] * n)
 
 
-def hauler(name, cap, cid=1):
-    from app.services.jump import BONUS_DEFAULTS, Hauler, Profile
-    p = Profile(cid, name, ship_name="Nomad", hull_cargo=1, hull_fuel=1000, range_ly=10,
+def nomad(name, cid=1):
+    from app.services.jump import BONUS_DEFAULTS, Profile
+    p = Profile(cid, name, ship_name="Nomad", hull_cargo=HULL, hull_fuel=1000, range_ly=10,
                 fuel_per_ly=1000, ore=3, bonus=dict(BONUS_DEFAULTS))
     p.fuel_type = 16274
-    return Hauler(p, capacity_override=cap)
+    return p
 
 
 def pick(sid, *items):
@@ -29,68 +33,118 @@ def pick(sid, *items):
                        [Cargo(tid, n, q, u, 10.0) for tid, n, q, u in items])
 
 
-def test_full_loads_then_small_pickups_share_a_trip():
-    pickups = [pick(2, (34, "Tritanium", 50_000_000, 0.01)),      # 500k m3: 2 trips
-               pick(3, (35, "Pyerite", 2_000_000, 0.01)),          # 20k: tops up
+def jumps_of(sortie, pilot=None):
+    return [st for r in sortie["jfs"] if pilot in (None, r["pilot"])
+            for st in r["steps"] if st["kind"] == "jump"]
+
+
+def test_fits_match_the_game_and_the_cheapest_split():
+    f = fits(nomad("A"))
+    assert f[3].cap == pytest.approx(354_203.7 - 3 * 3500, abs=1)    # 343,703.7
+    assert f[0].cap == pytest.approx(HULL) and f[0].label == "3 economizers"
+    assert f[1].label == "1 ORE expander + 2 economizers"
+    assert f[0].per_ly < f[1].per_ly < f[3].per_ly
+    # 400k with two JFs: 1 ORE + 2 economizers each (418k) burns less than one full
+    # (3 ORE) and one with economizers only.
+    split = best_split([nomad("A"), nomad("B", 2)], 400_000)
+    assert sorted(x.ore for x in split) == [1, 1]
+    # 600k: one full and one with 2 ORE expanders.
+    assert sorted(x.ore for x in best_split([nomad("A"), nomad("B", 2)], 600_000)) == [2, 3]
+
+
+def test_jump_fatigue_follows_ccp_rules():
+    cd, fat = jump_fatigue(0, 7.0)               # JF: 7 LY counts as 0.7
+    assert (cd, fat) == (pytest.approx(1.7), pytest.approx(17.0))
+    cd2, fat2 = jump_fatigue(fat - cd, 7.0)      # jump again as soon as the cooldown ends
+    assert cd2 == pytest.approx(1.7) and fat2 == pytest.approx(max(17.0, (17 - 1.7) * 1.7))
+    assert jump_fatigue(299, 10)[1] == 300 and jump_fatigue(1000, 10)[0] == 30
+
+
+def test_tour_starts_at_home_chains_pickups_and_ends_at_home():
+    pickups = [pick(2, (34, "Tritanium", 50_000_000, 0.01)),      # 500k m3
+               pick(3, (35, "Pyerite", 2_000_000, 0.01)),          # 20k
                pick(4, (36, "Mexallon", 3_000_000, 0.01))]         # 30k
-    jfs = [hauler("A", 343_000, 1), hauler("B", 330_000, 2)]
-    out = plan(pickups, jfs, (0, "AC2E-3"), (1, "C-N4OD"), route)
-    trips = out["trips"]
-    assert sum(t["m3"] for t in trips) == pytest.approx(550_000)
-    assert all(t["m3"] <= t["capacity"] + 1 for t in trips)
-    assert len(trips) == 2 and out["totals"]["waves"] == 1
-    # The smaller pickups ride along in the second JF's spare room, not trips of their own.
-    systems = [{s["system"] for s in t["stops"]} for t in trips]
-    assert {"WMH-SO", "LJ-TZW"} <= set().union(*systems)
-    assert not any(st == {"WMH-SO"} or st == {"LJ-TZW"} for st in systems)
+    out = plan(pickups, [nomad("A", 1), nomad("B", 2)], (0, "AC2E-3"), (1, "C-N4OD"), route)
+    hauls = [s for s in out["sorties"] if s["kind"] == "haul"]
+    assert sum(s["m3"] for s in hauls) == pytest.approx(550_000)
+    first = hauls[0]
+    assert first["pickup"] == "LBGI-2" and len(first["jfs"]) == 2       # 500k needs both
+    assert all(jumps_of(first, r["pilot"])[0]["frm"] == "AC2E-3" for r in first["jfs"])
+    # Later sorties start where the fleet is (the destination), not at home.
+    for s in hauls[1:]:
+        for r in s["jfs"]:
+            assert jumps_of(s, r["pilot"])[0]["frm"] == "C-N4OD"
+    # Every load goes to the destination; then everyone flies home, empty.
+    for s in hauls:
+        for r in s["jfs"]:
+            js = [st for st in r["steps"] if st["kind"] == "jump" and st["loaded"]]
+            assert js[-1]["to"] == "C-N4OD" and js[-1]["role"] == "destination"
+            assert r["m3"] <= r["capacity"] + 1
+    home = out["sorties"][-1]
+    assert home["kind"] == "home" and {jumps_of(home, r["pilot"])[-1]["to"] for r in home["jfs"]} == {"AC2E-3"}
+    assert not any(st["loaded"] for st in jumps_of(home))
 
 
-def test_legs_and_fits_out_empty_back_empty():
-    out = plan([pick(4, (34, "Tritanium", 1_000_000, 0.01))], [hauler("A", 343_000)],
+def test_small_load_sends_one_jf_with_only_the_expanders_it_needs():
+    out = plan([pick(4, (34, "Tritanium", 10_000_000, 0.01))],          # 100k m3
+               [nomad("A", 1), nomad("B", 2)], (0, "AC2E-3"), (1, "C-N4OD"), route)
+    haul = out["sorties"][0]
+    assert len(haul["jfs"]) == 1                                         # the other waits
+    r = haul["jfs"][0]
+    load = next(st for st in r["steps"] if st["kind"] == "load")
+    assert load["ore"] == 0 and r["fit"] == "3 economizers"               # 100k fits the bare hull
+    assert [st["role"] for st in r["steps"] if st["kind"] == "jump"] == ["mid 1", "pickup", "destination"]
+    # Home: only the JF that flew.
+    assert [x["pilot"] for x in out["sorties"][-1]["jfs"]] == [r["pilot"]]
+
+
+def test_fatigue_builds_up_across_the_tour_and_is_shown_per_jump():
+    pickups = [pick(4, (34, "Tritanium", 30_000_000, 0.01)), pick(5, (35, "Pyerite", 10_000_000, 0.01))]
+    out = plan(pickups, [nomad("A", 1)], (0, "AC2E-3"), (1, "C-N4OD"), route)
+    js = [st for s in out["sorties"] for st in jumps_of(s)]
+    assert js[0]["fatigue"] == pytest.approx(10 * (1 + js[0]["ly"] * 0.1), abs=0.1)
+    assert all(st["cooldown"] >= 1 and st["fatigue"] <= 300 for st in js)
+    times = [st["t"] for st in js]
+    assert times == sorted(times)
+
+
+def test_jfs_jumping_together_share_one_cyno():
+    out = plan([pick(2, (34, "Tritanium", 60_000_000, 0.01))], [nomad("A", 1), nomad("B", 2)],
                (0, "AC2E-3"), (1, "C-N4OD"), route)
-    t = out["trips"][0]
-    assert [(lg["from"], lg["to"], lg["fit"]) for lg in t["legs"]] == [
-        ("AC2E-3", "LJ-TZW", "empty"), ("LJ-TZW", "C-N4OD", "loaded"), ("C-N4OD", "AC2E-3", "empty")]
-    # Empty legs burn less than the loaded one per LY (economizers vs expanders).
-    e, l = t["legs"][0], t["legs"][1]
-    assert e["fuel"] / e["ly"] < l["fuel"] / l["ly"]
-    kinds = [s["kind"] for s in steps(t)]
-    assert kinds == ["jump", "load", "jump", "deliver", "jump"]
-    load = steps(t)[1]
-    assert load["refit"] and load["stop"]["items"][0]["qty"] == 1_000_000
-
-
-def test_destination_is_home_no_return_leg():
-    out = plan([pick(2, (34, "Tritanium", 1_000_000, 0.01))], [hauler("A", 343_000)],
-               (0, "AC2E-3"), (0, "AC2E-3"), route)
-    t = out["trips"][0]
-    assert [lg["to"] for lg in t["legs"]] == ["LBGI-2", "AC2E-3"]
-    assert [s["kind"] for s in steps(t)] == ["jump", "load", "jump", "deliver"]
-    assert not steps(t)[-1]["refit"]
+    moves = [m for m in fleet_moves(out) if m["kind"] == "jump"]
+    assert moves[0]["pilots"] == ["A", "B"]
+    cy = cyno_plan(out, lambda a, b: 3)
+    assert [c["system"] for c in cy][:2] == ["LBGI-2", "C-N4OD"]
+    assert cy[0]["gates_from_prev"] is None and cy[1]["gates_from_prev"] == 3
+    assert len(cy) == len({(c["sortie"], c["system"], round(c["t"], 1)) for c in cy})
 
 
 def test_bulky_items_stay_whole_and_no_scraps():
     pickups = [pick(2, (21009, "Capital Armor Plates", 40, 10_000.0),
                     (34, "Tritanium", 10_000_000, 0.01))]
-    out = plan(pickups, [hauler("A", 343_000), hauler("B", 343_000, 2)],
-               (0, "AC2E-3"), (1, "C-N4OD"), route)
-    for t in out["trips"]:
-        for s in t["stops"]:
-            for i in s["items"]:
-                if i["name"] == "Tritanium" and i["qty"] < 10_000_000:
-                    assert i["m3"] >= 1000          # never a tiny top-off
-    plates = sum(i["qty"] for t in out["trips"] for s in t["stops"] for i in s["items"]
-                 if i["name"] == "Capital Armor Plates")
-    assert plates == 40
+    out = plan(pickups, [nomad("A"), nomad("B", 2)], (0, "AC2E-3"), (1, "C-N4OD"), route)
+    loads = [st for s in out["sorties"] for st in steps(s) if st["kind"] == "load"]
+    for st in loads:
+        for i in st["items"]:
+            if i["name"] == "Tritanium" and i["qty"] < 10_000_000:
+                assert i["m3"] >= 1000
+    assert sum(i["qty"] for st in loads for i in st["items"] if i["name"] == "Capital Armor Plates") == 40
 
 
 def test_unreachable_and_too_big_are_reported():
     def no_5(a, b):
         return None if 5 in (a, b) else route(a, b)
     out = plan([pick(5, (34, "Tritanium", 100, 0.01)), pick(2, (99, "Titan", 1, 10_000_000.0))],
-               [hauler("A", 343_000)], (0, "AC2E-3"), (1, "C-N4OD"), no_5)
+               [nomad("A")], (0, "AC2E-3"), (1, "C-N4OD"), no_5)
     assert out["unreachable"] == ["006-L3"] and out["too_big"] == ["Titan at LBGI-2"]
-    assert out["trips"] == []
+    assert out["sorties"] == []
+
+
+def test_same_item_from_two_contracts_is_one_line():
+    p = pick(2, (34, "Tritanium", 1_000_000, 0.01), (34, "Tritanium", 500_000, 0.012))
+    out = plan([p], [nomad("A")], (0, "AC2E-3"), (1, "C-N4OD"), route)
+    load = next(st for st in steps(out["sorties"][0]) if st["kind"] == "load")
+    assert len(load["items"]) == 1 and load["items"][0]["qty"] == 1_500_000
 
 
 # ------------------------------------------------------------------ saved plans (DB)
@@ -131,21 +185,21 @@ def _fakes(monkeypatch):
         return {34: 0.01, 35: 0.01}
 
     def profs(db, enabled_only=False):
-        return [hauler("Hauler A", 343_000, 101).profile, hauler("Hauler B", 330_000, 102).profile]
+        return [nomad("Hauler A", 101), nomad("Hauler B", 102)]
     monkeypatch.setattr(bulk_plan, "fill_unit_volumes", vols)
     monkeypatch.setattr(jump, "profiles", profs)
     # LJ-TZW=11, Y-2ANO=12 in _map; hubs AC2E-3=1, C-N4OD=2.
     pos = {1: 0, 2: 10, 11: 12, 12: 1}
-    monkeypatch.setattr(bulk_plan, "_route_fn", lambda db, p: (
-        lambda a, b: Hop(0, [], []) if a == b else Hop(max(1, round(abs(pos[a] - pos[b]) / 5)),
-                                                        [abs(pos[a] - pos[b])], [])))
-    real = jump.Hauler
+    names = {1: "AC2E-3", 2: "C-N4OD", 11: "LJ-TZW", 12: "Y-2ANO"}
 
-    class FixedHauler(real):
-        @property
-        def capacity(self):
-            return 343_000 if self.profile.character_id == 101 else 330_000
-    monkeypatch.setattr(jump, "Hauler", FixedHauler)
+    def fake_route(db, p):
+        def r(a, b):
+            if a == b:
+                return Hop(0, [], [])
+            d = abs(pos[a] - pos[b])
+            return Hop(1, [d], [], [b], [names[b]], [-0.3])
+        return r
+    monkeypatch.setattr(bulk_plan, "_route_fn", fake_route)
 
 
 def test_plan_saves_ticks_and_replans_keeping_started_trips(client, seeded, monkeypatch):
@@ -154,28 +208,33 @@ def test_plan_saves_ticks_and_replans_keeping_started_trips(client, seeded, monk
     job = _job_with_items(seeded)
     _fakes(monkeypatch)
     page = client.get(f"/contracts/bulk/{job.id}").text
-    assert "Plan trips" in page
+    assert "Plan the haul" in page and 'class="card all-items"' in page and "<details" in page
     csrf = re.search(r'name="csrf" value="([^"]+)"', page).group(1)
     client.post(f"/contracts/bulk/{job.id}/plan", data={"csrf": csrf})
     seeded.expire_all()
     job = seeded.get(BulkJob, job.id)
     data = json.loads(job.plan.data)
-    assert data["base"] == "AC2E-3" and data["dest"] == "C-N4OD"
-    assert sum(t["m3"] for t in data["trips"]) == pytest.approx(420_000)
-    first = data["trips"][0]
-    assert first["legs"][0]["from"] == "AC2E-3" and first["legs"][0]["fit"] == "empty"
+    assert data["version"] == 2 and data["base"] == "AC2E-3" and data["dest"] == "C-N4OD"
+    hauls = [s for s in data["sorties"] if s["kind"] == "haul"]
+    assert sum(s["m3"] for s in hauls) == pytest.approx(420_000)
+    first = hauls[0]
+    j0 = bulk_plan.steps(first)[0]
+    assert j0["frm"] == "AC2E-3" and j0["kind"] == "jump" and not j0["loaded"]
 
     page = client.get(f"/contracts/bulk/{job.id}").text
-    assert "Wave 1" in page and "Load at" in page and "Copy load" in page and "Re-plan" in page
-    # Tick the first trip's first jump in the background.
-    step = bulk_plan.steps(first)[0]["id"]
+    assert "Sortie 1" in page and "Load at" in page and "Re-plan" in page
+    assert "Cyno plan" in page and 'id="jmap"' in page and "fatigue" in page
+    assert "Copy load" not in page and "fuel for the plan" in page
+    # Tick the first sortie's first jump in the background.
+    step = j0["id"]
     r = client.post(f"/contracts/bulk/{job.id}/step", data={"csrf": csrf, "step": step, "done": 1},
                     headers={"X-Requested-With": "fetch"})
     assert r.json() == {"ok": True, "done": 1}
     seeded.expire_all()
     assert seeded.get(BulkJob, job.id).status == "hauling"
 
-    # Change the destination: the plan is out of date; re-planning keeps the started trip.
+    # Change the destination: the plan is out of date; re-planning keeps the started sortie
+    # and continues from where its JFs ended up.
     job = seeded.get(BulkJob, job.id)
     job.dest_system_id, job.dest_override = 1, True
     seeded.commit()
@@ -183,11 +242,28 @@ def test_plan_saves_ticks_and_replans_keeping_started_trips(client, seeded, monk
     client.post(f"/contracts/bulk/{job.id}/plan", data={"csrf": csrf})
     seeded.expire_all()
     data2 = json.loads(seeded.get(BulkJob, job.id).plan.data)
-    assert data2["trips"][0]["id"] == first["id"] and data2["trips"][0].get("kept")
+    assert data2["sorties"][0]["id"] == first["id"] and data2["sorties"][0].get("kept")
     assert step in json.loads(seeded.get(BulkJob, job.id).plan.done)
-    # The kept trip's cargo isn't planned twice.
-    assert sum(t["m3"] for t in data2["trips"]) == pytest.approx(420_000)
+    # The kept sortie's cargo isn't planned twice.
+    assert sum(s["m3"] for s in data2["sorties"] if s["kind"] == "haul") == pytest.approx(420_000)
+    nxt = [s for s in data2["sorties"] if not s.get("kept")]
+    if nxt and nxt[0]["kind"] == "haul":
+        flew = {r["pilot_id"] for r in first["jfs"]}
+        for r in nxt[0]["jfs"]:
+            if r["pilot_id"] in flew:
+                assert bulk_plan.steps({"jfs": [r]})[0]["frm"] == "C-N4OD"
     assert "Still there" in client.get(f"/contracts/bulk/{job.id}").text
+
+
+def test_old_plans_ask_for_a_replan(client, seeded, monkeypatch):
+    from app.db import utcnow
+    from app.models import BulkPlan
+    job = _job_with_items(seeded)
+    seeded.add(BulkPlan(job_id=job.id, data=json.dumps({"trips": [], "totals": {}}), done="[]",
+                        fingerprint="x", created_at=utcnow(), updated_at=utcnow()))
+    seeded.commit()
+    page = client.get(f"/contracts/bulk/{job.id}").text
+    assert "made by the old trip planner" in page
 
 
 def test_costs_ladder_and_use_this(client, seeded, monkeypatch):
@@ -250,10 +326,3 @@ def test_return_contract_is_spotted_and_closes_the_job(db):
     from app.services.home import bulk_earnings
     from datetime import datetime, timezone
     assert bulk_earnings(db, datetime(2000, 1, 1, tzinfo=timezone.utc)) == [(job.paid_at, 1.5e9)]
-
-
-def test_same_item_from_two_contracts_is_one_line():
-    p = pick(2, (34, "Tritanium", 1_000_000, 0.01), (34, "Tritanium", 500_000, 0.012))
-    out = plan([p], [hauler("A", 343_000)], (0, "AC2E-3"), (1, "C-N4OD"), route)
-    items = out["trips"][0]["stops"][0]["items"]
-    assert len(items) == 1 and items[0]["qty"] == 1_500_000

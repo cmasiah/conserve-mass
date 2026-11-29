@@ -21,6 +21,10 @@ class MapSystem(Base):
     x: Mapped[float] = mapped_column(Float)
     y: Mapped[float] = mapped_column(Float)
     z: Mapped[float] = mapped_column(Float)
+    # The in-game 2D (schematic) map's position, from CCP's static data; None until
+    # downloaded. Same axes as x / z.
+    sx: Mapped[float | None] = mapped_column(Float, nullable=True)
+    sy: Mapped[float | None] = mapped_column(Float, nullable=True)
 
 
 class MapGate(Base):

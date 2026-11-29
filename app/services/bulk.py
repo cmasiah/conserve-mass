@@ -35,6 +35,9 @@ GROUP_WINDOW = timedelta(hours=2)
 
 
 REQUESTERS_KEY = "bulk:requesters"
+ISSUED_KEY = "bulk:issued"            # contracts the corp issued to others (return candidates)
+AFFILIATION_KEY = "bulk:affiliation"      # character id -> corporation id (public, cached)
+RETURN_ITEMS_KEY = "bulk:return_items"    # our issued contracts -> item type ids
 NO_ITEMS_KEY = "bulk:no_items"          # contracts ESI has no item list for: don't ask again
 
 
@@ -312,6 +315,32 @@ async def after_sync(corp_id: int, token: str) -> None:
         queue_expiry_alerts(db)
         db.commit()
 
+    # Return contracts: the corp's own contracts to others, kept from the last full read.
+    from app.services.jump import _get_json
+    with session_scope() as db:
+        issued = _get_json(db, ISSUED_KEY, [])
+    if issued:
+        corp_of = await _affiliations({r["assignee_id"] for r in issued})
+        with session_scope() as db:
+            known = _get_json(db, RETURN_ITEMS_KEY, {})
+            todo = return_items_needed(db, corp_id, issued, corp_of, known)
+        for cid in todo[:ITEM_FETCH_PER_SYNC]:
+            try:
+                rows = await esi.get(f"/corporations/{corp_id}/contracts/{cid}/items",
+                                     token=token) or []
+                known[str(cid)] = sorted({r["type_id"] for r in rows if r.get("is_included", True)})
+            except esi.EsiError as e:
+                log.info("Items for our contract %s unavailable: %s", cid, e)
+                if getattr(e, "status", None) in (403, 404):
+                    known[str(cid)] = None
+        keep = {str(r["contract_id"]) for r in issued}
+        known = {k: v for k, v in known.items() if k in keep}
+        with session_scope() as db:
+            from app.services.jump import _set_json
+            _set_json(db, RETURN_ITEMS_KEY, known)
+            match_returns(db, corp_id, issued, corp_of, known)
+            db.commit()
+
 
 def _drop_non_hauls(db: Session, contracts: list[Contract]) -> None:
     """Take contracts that aren't haul requests out of their jobs; delete jobs left empty
@@ -335,29 +364,113 @@ def _dt(v):
     return datetime.fromisoformat(v.replace("Z", "+00:00")) if v else None
 
 
-def match_returns(db: Session, corp_id: int, rows: list[dict]) -> int:
-    """Spot contracts the corp issued back to a bulk job's requester (an item exchange at
-    your price, or a courier). When they complete: the job is delivered and, for an item
-    exchange, its price is what you earned. Synchronous: runs inside the contract sync's
-    short write."""
-    ours = [r for r in rows if r.get("type") in ("item_exchange", "courier")
+def remember_issued(db: Session, corp_id: int, rows: list[dict]) -> None:
+    """Keep the contracts the corp issued to someone else (item exchanges and couriers),
+    trimmed to what matching needs. Kept between syncs, since ESI only sends the list
+    when it changed."""
+    from app.services.jump import _set_json
+    keep = ("contract_id", "type", "status", "issuer_corporation_id", "for_corporation",
+            "assignee_id", "price", "date_issued", "date_completed")
+    ours = [{k: r.get(k) for k in keep} for r in rows
+            if r.get("type") in ("item_exchange", "courier")
             and r.get("issuer_corporation_id") == corp_id and r.get("for_corporation")
             and r.get("assignee_id")]
+    _set_json(db, ISSUED_KEY, ours)
+
+
+async def _affiliations(ids: set[int]) -> dict[int, int]:
+    """Which corporation each character is in (ESI's public affiliation lookup, cached).
+    Ids that aren't characters (corporations, alliances) are simply not in the answer."""
+    from app.services.jump import _get_json, _set_json
+    with session_scope() as db:
+        cache = {int(k): v for k, v in _get_json(db, AFFILIATION_KEY, {}).items()}
+        known_corps = set(db.scalars(select(Customer.corporation_id)))
+    todo = sorted(i for i in ids if i not in cache and i not in known_corps)
+    for start in range(0, len(todo), 1000):
+        try:
+            rows = await esi.post("/characters/affiliation", todo[start:start + 1000])
+        except esi.EsiError as e:
+            log.info("Affiliation lookup failed: %s", e)
+            break
+        for r in rows or []:
+            cache[int(r["character_id"])] = int(r["corporation_id"])
+    with session_scope() as db:
+        _set_json(db, AFFILIATION_KEY, {str(k): v for k, v in cache.items()})
+        db.commit()
+    return cache
+
+
+def _ours(corp_id: int, rows: list[dict]) -> list[dict]:
+    return [r for r in rows if r.get("type") in ("item_exchange", "courier")
+            and r.get("issuer_corporation_id") == corp_id and r.get("for_corporation")
+            and r.get("assignee_id")]
+
+
+def _returnable(db: Session) -> list[BulkJob]:
+    """Only jobs whose goods are in our hands can be "returned"."""
+    return [j for j in db.scalars(select(BulkJob).where(BulkJob.status != "closed"))
+            if j.return_contract_id or j.status in ("accepted", "hauling")]
+
+
+def _candidates(jobs: list[BulkJob], r: dict, corp_of: dict[int, int] | None) -> list[BulkJob]:
+    """Jobs this contract could be the return of: assigned to the requester, their
+    corporation or anyone in it, and issued after we took the goods."""
+    issued = _dt(r.get("date_issued"))
+    to = {r["assignee_id"], (corp_of or {}).get(r["assignee_id"])}
+    return [j for j in jobs if j.return_contract_id is None and j.paid_at is None
+            and to & {j.issuer_id, getattr(j.customer, "corporation_id", None)} - {None}
+            and issued and _held_since(j) and issued >= _held_since(j)]
+
+
+def job_types(job: BulkJob) -> set[int]:
+    return {it.type_id for c in job.live for it in c.items}
+
+
+GOODS_SHARE = 0.5     # a return must be mostly the job's own goods
+
+
+def goods_match(job: BulkJob, ret_types) -> bool:
+    """A return carries the job's goods back. A sale to the same people (other items) is a
+    sale. Jobs ESI gave us no item list for can't be checked, so they match on recipient."""
+    want = job_types(job)
+    if not want:
+        return True
+    if not ret_types:
+        return False                       # couldn't read the contract's items
+    ret = set(ret_types)
+    return len(ret & want) / len(ret) >= GOODS_SHARE
+
+
+def return_items_needed(db: Session, corp_id: int, rows: list[dict],
+                        corp_of: dict[int, int] | None, known: dict) -> list[int]:
+    """Corp-issued contracts that might be a job's return and whose items we haven't read."""
+    jobs = [j for j in _returnable(db) if job_types(j)]
+    linked = {j.return_contract_id for j in jobs}
+    return [r["contract_id"] for r in _ours(corp_id, rows)
+            if str(r["contract_id"]) not in known and r["contract_id"] not in linked
+            and _candidates(jobs, r, corp_of)]
+
+
+def match_returns(db: Session, corp_id: int, rows: list[dict],
+                  corp_of: dict[int, int] | None = None,
+                  items_of: dict[str, list[int] | None] | None = None) -> int:
+    """Spot contracts the corp issued back to a bulk job's requester (an item exchange at
+    your price, or a courier) carrying the job's goods. When they complete: the job is
+    delivered and, for an item exchange, its price is what you earned. Synchronous: runs
+    inside a short write. items_of (contract id -> type ids) checks the goods; without it
+    only the recipient and timing are checked."""
+    ours = _ours(corp_id, rows)
     if not ours:
         return 0
-    # Only jobs whose goods are in our hands can be "returned"; a contract counts only if
-    # issued after we took them. (Market sales to the same people stay market sales.)
-    jobs = [j for j in db.scalars(select(BulkJob).where(BulkJob.status != "closed"))
-            if j.return_contract_id or j.status in ("accepted", "hauling")]
+    jobs = _returnable(db)
     by_contract = {j.return_contract_id: j for j in jobs if j.return_contract_id}
     matched = 0
     for r in sorted(ours, key=lambda r: r.get("date_issued") or ""):
         job = by_contract.get(r["contract_id"])
         if job is None:
-            issued = _dt(r.get("date_issued"))
-            cands = [j for j in jobs if j.return_contract_id is None and j.paid_at is None
-                     and r["assignee_id"] in {j.issuer_id, getattr(j.customer, "corporation_id", None)}
-                     and issued and _held_since(j) and issued >= _held_since(j)]
+            cands = _candidates(jobs, r, corp_of)
+            if items_of is not None:
+                cands = [j for j in cands if goods_match(j, items_of.get(str(r["contract_id"])))]
             if not cands:
                 continue
             job = max(cands, key=lambda j: j.first_issued_at)

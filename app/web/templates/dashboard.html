@@ -40,9 +40,11 @@
     <div class="value">{{ exposure.now | isk }}</div>
     <div class="small muted">{{ exposure.couriers }} courier{{ 's' if exposure.couriers != 1 }}{% if exposure.jobs %} · {{ exposure.jobs }} bulk job{{ 's' if exposure.jobs != 1 }}{% endif %}</div></div>
   <div class="card stat"><div class="label">Delivered (30d)</div><div class="value">{{ done_30d[0] }}</div></div>
-  <div class="card stat"><div class="label">Revenue (30d)</div><div class="value">{{ done_30d[1] | isk }}</div></div>
-  <div class="card stat"><div class="label">Moved (30d)</div><div class="value">{{ done_30d[2] | m3 }}</div></div>
-  <div class="card stat" title="Collateral of delivered couriers plus delivered bulk jobs"><div class="label">Collateral hauled</div>
+  <a class="card stat link" href="/hauling/revenue" title="Every courier and bulk job counted, with how each was counted"><div class="label">Revenue (30d)</div><div class="value">{{ done_30d[1] | isk }}</div>
+    <div class="small muted">see breakdown →</div></a>
+  <div class="card stat" title="Volume of delivered couriers plus delivered bulk jobs"><div class="label">Moved (30d)</div><div class="value">{{ done_30d[2] | m3 }}</div>
+    <div class="small muted">{{ moved_all[0] | m3 }} all time</div></div>
+  <div class="card stat" title="Collateral of delivered couriers plus delivered bulk jobs (their return collateral, else the goods' Jita buy value)"><div class="label">Collateral / value moved</div>
     <div class="value">{{ exposure.hauled_month | isk }}</div>
     <div class="small muted">this month · {{ exposure.hauled_all | isk }} all time</div></div>
 </div>

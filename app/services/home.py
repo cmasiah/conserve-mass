@@ -154,7 +154,7 @@ def isk_by_week(db: Session, now: datetime, weeks: int = 8) -> list[dict]:
         if wk in buckets:
             buckets[wk]["count"] += 1
             buckets[wk]["isk"] += reward or 0
-    # Bulk jobs count when paid (or delivered, for upfront ones).
+    # Bulk jobs: upfront rewards when accepted, the rest when paid.
     for done, isk in bulk_earnings(db, starts[0]):
         wk = (done - timedelta(days=done.weekday())).replace(
             hour=0, minute=0, second=0, microsecond=0)
@@ -169,15 +169,10 @@ def isk_by_week(db: Session, now: datetime, weeks: int = 8) -> list[dict]:
 
 
 def bulk_earnings(db: Session, since: datetime) -> list[tuple[datetime, float]]:
-    """(when, ISK) for bulk jobs earned since a date: paid jobs at their payment, upfront
-    jobs when delivered."""
-    from app.models import BulkJob
-    out = []
-    for j in db.scalars(select(BulkJob).where(BulkJob.status == "delivered")):
-        when = j.paid_at or j.delivered_at
-        if when and when >= since and j.earned_isk:
-            out.append((when, j.earned_isk))
-    return out
+    """(when, ISK) for bulk jobs earned since a date: upfront rewards when each contract
+    is accepted, priced-after jobs when the return is paid (see services/revenue)."""
+    from app.services.revenue import bulk_events
+    return [(w, isk) for w, isk, _job in bulk_events(db, since)]
 
 
 def top_customers(db: Session, now: datetime, limit: int = 5) -> list[dict]:

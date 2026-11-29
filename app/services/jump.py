@@ -16,7 +16,7 @@ import logging
 import math
 from dataclasses import dataclass, field
 
-from sqlalchemy import select
+from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 from app.db import session_scope, utcnow
@@ -257,6 +257,7 @@ async def import_gates() -> int:
         with session_scope() as db:
             db.query(MapGate).delete()
             db.bulk_save_objects([MapGate(from_id=a, to_id=b) for a, b in pairs])
+            _ADJ.clear()
             _set_json(db, "jump:gates_status", {"state": "done", "source": source,
                                                 "finished": utcnow().isoformat()})
         return len(pairs)
@@ -264,6 +265,201 @@ async def import_gates() -> int:
         log.exception("Stargate import failed")
         with session_scope() as db:
             _set_json(db, "jump:gates_status", {"state": "failed", "error": str(e)[:200]})
+        return 0
+
+
+_ADJ: dict[int, list[int]] = {}
+
+
+def gate_jumps(db: Session, a: int, b: int, limit: int = 80) -> int | None:
+    """Stargate jumps between two systems (shortest path, any security), from the
+    downloaded stargates. None when they aren't downloaded or there's no path."""
+    if a == b:
+        return 0
+    if not _ADJ:
+        for x, y in db.execute(select(MapGate.from_id, MapGate.to_id)):
+            _ADJ.setdefault(x, []).append(y)
+        if not _ADJ:
+            return None
+    seen, frontier, depth = {a}, [a], 0
+    while frontier and depth < limit:
+        depth += 1
+        nxt = []
+        for s in frontier:
+            for t in _ADJ.get(s, ()):
+                if t == b:
+                    return depth
+                if t not in seen:
+                    seen.add(t)
+                    nxt.append(t)
+        frontier = nxt
+    return None
+
+
+# ------------------------------------------------------------------ schematic layout
+
+# The in-game 2D map's positions ("position2D") are only in CCP's static data. Just the one
+# file is read out of the SDE zip with HTTP range requests (a few MB, not the whole zip).
+SDE_LATEST_URL = "https://developers.eveonline.com/static-data/tranquility/latest.jsonl"
+SDE_ZIP_URL = "https://developers.eveonline.com/static-data/tranquility/eve-online-static-data-{build}-jsonl.zip"
+SDE_SYSTEMS = "mapSolarSystems.jsonl"
+
+
+def schematic_status(db: Session) -> dict:
+    st = _get_json(db, "jump:schematic_status", {})
+    st["systems"] = db.scalar(select(func.count()).select_from(MapSystem)
+                              .where(MapSystem.sx.is_not(None))) or 0
+    return st
+
+
+def _zip_entry(cd: bytes, name: str) -> tuple[int, int, int] | None:
+    """(local header offset, compressed size, method) of `name` in a zip central directory."""
+    import struct
+    i = 0
+    while i + 46 <= len(cd) and cd[i:i + 4] == b"PK\x01\x02":
+        (_sig, _vm, _vn, _fl, method, _t, _d, _crc, csize, usize, nlen, xlen, clen, _ds, _ia,
+         _ea, off) = struct.unpack("<4sHHHHHHIIIHHHHHII", cd[i:i + 46])
+        fname = cd[i + 46:i + 46 + nlen].decode("utf-8", "replace")
+        extra = cd[i + 46 + nlen:i + 46 + nlen + xlen]
+        if 0xFFFFFFFF in (csize, usize, off):          # zip64 sizes live in the extra field
+            j = 0
+            while j + 4 <= len(extra):
+                hid, hlen = struct.unpack("<HH", extra[j:j + 4])
+                if hid == 1:
+                    vals = list(struct.unpack(f"<{hlen // 8}Q", extra[j + 4:j + 4 + hlen - hlen % 8]))
+                    if usize == 0xFFFFFFFF and vals:
+                        usize = vals.pop(0)
+                    if csize == 0xFFFFFFFF and vals:
+                        csize = vals.pop(0)
+                    if off == 0xFFFFFFFF and vals:
+                        off = vals.pop(0)
+                    break
+                j += 4 + hlen
+        if fname == name or fname.endswith("/" + name):
+            return off, csize, method
+        i += 46 + nlen + xlen + clen
+    return None
+
+
+def _central_dir(tail: bytes) -> tuple[int, int, int | None]:
+    """(central directory offset, size, zip64 EOCD offset or None) from the zip's tail."""
+    import struct
+    at = tail.rfind(b"PK\x05\x06")
+    if at < 0:
+        raise ValueError("not a zip file")
+    _s, _d, _cd, _n, _t, cd_size, cd_off, _c = struct.unpack("<4sHHHHIIH", tail[at:at + 22])
+    if cd_off == 0xFFFFFFFF or cd_size == 0xFFFFFFFF:
+        loc = tail.rfind(b"PK\x06\x07", 0, at)
+        if loc < 0:
+            raise ValueError("zip64 locator missing")
+        _s, _d, z64, _t = struct.unpack("<4sIQI", tail[loc:loc + 20])
+        return -1, -1, z64
+    return cd_off, cd_size, None
+
+
+async def fetch_zip_member(url: str, name: str) -> bytes:
+    """One file out of a remote zip, by HTTP range requests (falls back to downloading
+    the whole zip to a temporary file when the server doesn't do ranges)."""
+    import struct
+    import zlib
+
+    import httpx
+    headers = {"User-Agent": "conserve-mass-ops"}
+    async with httpx.AsyncClient(timeout=180, follow_redirects=True) as client:
+        async def rng(a: int, b: int) -> bytes:
+            r = await client.get(url, headers=headers | {"Range": f"bytes={a}-{b}"})
+            if r.status_code != 206:
+                raise LookupError("no range support")
+            return r.content
+
+        try:
+            head = await client.head(url, headers=headers)
+            head.raise_for_status()
+            size = int(head.headers.get("content-length") or 0)
+            if not size:
+                raise LookupError("unknown size")
+            tail_len = min(size, 1 << 17)
+            tail = await rng(size - tail_len, size - 1)
+            cd_off, cd_size, z64 = _central_dir(tail)
+            if z64 is not None:
+                rec = await rng(z64, z64 + 55)
+                cd_size, cd_off = struct.unpack("<QQ", rec[40:56])
+            start = size - tail_len
+            cd = (tail[cd_off - start:cd_off - start + cd_size] if cd_off >= start
+                  else await rng(cd_off, cd_off + cd_size - 1))
+            entry = _zip_entry(cd, name)
+            if entry is None:
+                raise FileNotFoundError(f"{name} not in the static data")
+            off, csize, method = entry
+            local = await rng(off, off + 29)
+            nlen, xlen = struct.unpack("<HH", local[26:30])
+            data = await rng(off + 30 + nlen + xlen, off + 30 + nlen + xlen + csize - 1)
+            return zlib.decompressobj(-15).decompress(data) if method == 8 else data
+        except LookupError:
+            import tempfile
+            import zipfile
+
+            from app.config import get_settings
+            log.info("No range support at %s; downloading the whole zip", url)
+            folder = get_settings().config_dir
+            with tempfile.NamedTemporaryFile(dir=folder, suffix=".zip") as tmp:
+                async with client.stream("GET", url, headers=headers) as r:
+                    r.raise_for_status()
+                    async for chunk in r.aiter_bytes(1 << 20):
+                        tmp.write(chunk)
+                tmp.flush()
+                with zipfile.ZipFile(tmp.name) as z:
+                    member = next(n for n in z.namelist() if n == name or n.endswith("/" + name))
+                    return z.read(member)
+
+
+def parse_schematic(text: str) -> dict[int, tuple[float, float]]:
+    """system id -> (x, y) of the 2D map, from mapSolarSystems.jsonl."""
+    out = {}
+    for line in text.splitlines():
+        if not line.strip():
+            continue
+        try:
+            row = json.loads(line)
+            p2 = row.get("position2D") or {}
+            out[int(row["_key"])] = (float(p2["x"]), float(p2["y"]))
+        except (KeyError, TypeError, ValueError):
+            continue
+    return out
+
+
+async def import_schematic() -> int:
+    """Download the 2D map layout once. Returns systems updated."""
+    import httpx
+    with session_scope() as db:
+        _set_json(db, "jump:schematic_status", {"state": "running"})
+    try:
+        async with httpx.AsyncClient(timeout=30, follow_redirects=True) as client:
+            r = await client.get(SDE_LATEST_URL, headers={"User-Agent": "conserve-mass-ops"})
+            r.raise_for_status()
+        build = None
+        for line in r.text.splitlines():
+            row = json.loads(line) if line.strip() else {}
+            if row.get("_key") == "sde":
+                build = row.get("buildNumber")
+        if not build:
+            raise ValueError("no SDE build number")
+        raw = await fetch_zip_member(SDE_ZIP_URL.format(build=build), SDE_SYSTEMS)
+        pos = parse_schematic(raw.decode("utf-8"))
+        n = 0
+        with session_scope() as db:
+            for s in db.scalars(select(MapSystem)):
+                if s.system_id in pos:
+                    s.sx, s.sy = pos[s.system_id]
+                    n += 1
+            _set_json(db, "jump:schematic_status", {"state": "done", "build": build,
+                                                    "finished": utcnow().isoformat()})
+            db.commit()
+        return n
+    except Exception as e:  # noqa: BLE001 — show on the page
+        log.exception("Schematic map import failed")
+        with session_scope() as db:
+            _set_json(db, "jump:schematic_status", {"state": "failed", "error": str(e)[:200]})
         return 0
 
 
@@ -658,6 +854,10 @@ def map_data(db: Session, legs: list[tuple[str, str, "Route"]], range_ly: float)
               "x": round(s.x / LY_M, 3), "y": round(-s.z / LY_M, 3),
               "c": s.constellation_id, "r": s.region_id or 0, "rn": s.region_name or "",
               "on": sid in on_route} for sid, s in systems.items()]
+    schematic = all(getattr(s, "sx", None) is not None for s in systems.values())
+    if schematic:
+        for node, s in zip(nodes, systems.values()):
+            node["sx"], node["sy"] = round(s.sx / LY_M, 3), round(-s.sy / LY_M, 3)
     gates = []
     if ids:
         for a, b in db.execute(select(MapGate.from_id, MapGate.to_id).where(
@@ -677,7 +877,7 @@ def map_data(db: Session, legs: list[tuple[str, str, "Route"]], range_ly: float)
                       for lg in r.legs],
             "gates": [idx[s] for s in r.gate_path if s in idx]})
     return {"nodes": nodes, "gates": gates, "legs": out_legs, "range": round(range_ly, 3),
-            "has_gates": bool(gates)}
+            "has_gates": bool(gates), "schematic": schematic}
 
 
 def landing_candidates(db: Session, dest: MapSystem, g: Graph, limit: int = 6) -> list[MapSystem]:

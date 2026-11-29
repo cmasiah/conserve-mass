@@ -32,7 +32,7 @@ async def planner(request: Request, tab: str = "route", pilot: int = 0, frm: str
     chosen = next((p for p in ready if p.character_id == pilot), ready[0] if ready else None)
     trip = trip if trip in svc.TRIPS else ("empty" if leg == "empty" else "loaded")
     ctx = {"tab": tab, "status": status, "trip": trip, "trips": svc.TRIPS, "legs": [],
-           "steps": [], "map": None, "gates_status": svc.gates_status(db), "profiles": profs, "ready": ready, "chosen": chosen,
+           "steps": [], "map": None, "gates_status": svc.gates_status(db), "schematic_status": svc.schematic_status(db), "profiles": profs, "ready": ready, "chosen": chosen,
            "frm": frm, "to": to, "cynos": cynos, "route": None, "lanes": [], "prices": {},
            "cyno_points": [], "bonus": svc.bonuses(db), "bonus_labels": svc.BONUS_LABELS,
            "now": utcnow(), "haul": None, "haul_form": {},
@@ -149,6 +149,19 @@ async def import_gates(request: Request, csrf: str = Form("")):
     _tasks.add(t)
     t.add_done_callback(_tasks.discard)
     flash(request, "Downloading stargates for the map; refresh in a minute.")
+    return _back("route")
+
+
+@router.post("/map/schematic")
+async def import_schematic(request: Request, csrf: str = Form(""), back: str = Form("")):
+    """Download the in-game 2D map layout (CCP's static data), in the background."""
+    require_csrf(request, csrf)
+    t = asyncio.get_running_loop().create_task(svc.import_schematic())
+    _tasks.add(t)
+    t.add_done_callback(_tasks.discard)
+    flash(request, "Downloading the in-game 2D map layout; refresh in a minute, then use the 2D button on the map.")
+    if back.startswith("/contracts/bulk/"):
+        return RedirectResponse(back, status_code=303)
     return _back("route")
 
 
