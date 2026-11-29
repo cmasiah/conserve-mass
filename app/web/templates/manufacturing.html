@@ -289,6 +289,43 @@
   </table>
 </section>
 
+<section class="card" id="ledger">
+  <div class="sec-head"><h3>Progress</h3>
+    {% if data.ledger_since %}
+      {% set tot_n = ledger | sum(attribute='needed') %}{% set tot_d = ledger | sum(attribute='done') %}{% set tot_r = ledger | sum(attribute='running') %}
+      <span class="small muted">following jobs since {{ data.ledger_since[:16] | replace('T', ' ') }} EVE · {{ ledger | selectattr('left', 'equalto', 0) | list | length }}/{{ ledger | length }} items fully started</span>
+      <span class="spacer"></span>
+      <form method="post" action="/industry/manufacturing/ledger" class="inline auto"><input type="hidden" name="csrf" value="{{ csrf }}">
+        <button class="small" name="action" value="start" title="Forget the jobs so far and follow from now">Restart</button>
+        <button class="small" name="action" value="stop">Stop</button></form>
+    {% else %}
+      <span class="small muted">Follow this build's industry jobs: what's delivered, running and still to start, updated from ESI.</span>
+      <span class="spacer"></span>
+      <form method="post" action="/industry/manufacturing/ledger" class="inline auto"><input type="hidden" name="csrf" value="{{ csrf }}">
+        <button class="small primary" name="action" value="start">Start tracking</button></form>
+    {% endif %}
+  </div>
+  {% if data.ledger_since %}
+    {% if tot_n %}<div class="ledger-total"><div class="lbar"><span class="ld" style="width:{{ (tot_d / tot_n * 100) | round(1) }}%"></span><span class="lr" style="width:{{ (tot_r / tot_n * 100) | round(1) }}%"></span></div>
+      <span class="small">{{ (tot_d / tot_n * 100) | round(0) | int }}% delivered · {{ (tot_r / tot_n * 100) | round(0) | int }}% running</span></div>{% endif %}
+    <table class="mfg-table sortable ledger-table" data-sort-key="mfg-ledger">
+      <thead><tr><th data-sort="text">Item</th><th class="num" data-sort="num">Needed</th><th class="num" data-sort="num">Delivered</th>
+        <th class="num" data-sort="num">Running</th><th class="num" data-sort="num">To start</th><th data-sort="num">Progress</th></tr></thead>
+      <tbody>
+      {% for l in ledger %}
+        <tr class="{{ 'ledger-done' if l.left == 0 and l.running == 0 }}">
+          <td data-v="{{ l.name }}">{{ icon(l.type_id, 18) }} {{ l.name }}{% if l.jobs %} <span class="small muted">{{ l.jobs }} job{{ 's' if l.jobs != 1 }}</span>{% endif %}</td>
+          <td class="num" data-v="{{ l.needed }}">{{ '{:,}'.format(l.needed) }}</td>
+          <td class="num {{ 'ok-text' if l.done }}" data-v="{{ l.done }}">{{ '{:,}'.format(l.done) if l.done else '—' }}</td>
+          <td class="num" data-v="{{ l.running }}">{{ '{:,}'.format(l.running) if l.running else '—' }}</td>
+          <td class="num" data-v="{{ l.left }}"><strong>{{ '{:,}'.format(l.left) if l.left else '✓' }}</strong></td>
+          <td data-v="{{ l.pct_done + l.pct_running / 2 }}"><div class="lbar"><span class="ld" style="width:{{ (l.pct_done * 100) | round(1) }}%"></span><span class="lr" style="width:{{ (l.pct_running * 100) | round(1) }}%"></span></div></td></tr>
+      {% endfor %}
+      </tbody>
+    </table>
+  {% endif %}
+</section>
+
 {% if slots %}{% set sp = slots %}
 <section class="card" id="slots">
   <div class="sec-head"><h3>Slot plan</h3>

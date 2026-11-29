@@ -392,3 +392,29 @@ def test_stock_levels_per_stockpile_feed_the_shopping_list(client, db):
     client.post("/industry/assets/watch", data={"csrf": "t", "kind": "container", "target": INNER})
     db.expire_all()
     assert db.get(PlaceTarget, (34, inner_id)) is None
+
+
+def test_fitted_ships_and_their_contents_are_hidden_until_asked_for(client, db):
+    from app.models import Asset, EntityName, TypeInfo
+    ship = 1_050_000_000_001
+    for tid, name, cat in ((28844, "Rhea", 6), (33400, "Bulkhead", 7), (34, "Tritanium", 4),
+                           (11129, "Packaged Rhea", 6)):
+        db.add(TypeInfo(type_id=tid, name=name, category_id=cat))
+        db.add(EntityName(entity_id=tid, name=name, category="inventory_type"))
+    rows = [(ship, 28844, TATARA, None, True, 1), (20, 33400, ship, ship, True, 1),
+            (21, 34, ship, ship, False, 900),            # in the ship's cargo
+            (22, 34, TATARA, None, False, 500), (23, 11129, TATARA, None, False, 1)]
+    for item, tid, loc, cont, single, qty in rows:
+        db.add(Asset(item_id=item, owner_type="character", owner_id=1, type_id=tid, quantity=qty,
+                     location_id=loc, site_id=TATARA, container_id=cont, is_singleton=single,
+                     container_path=f",{cont}," if cont else ""))
+    db.commit()
+    txt = client.get("/industry/assets/export.txt").text.splitlines()
+    assert txt == ["Packaged Rhea 1", "Tritanium 500"]           # default: hidden
+    r = client.get("/industry/assets?ships=show")
+    assert "Fitted ships shown" in r.text and r.cookies.get("assets_ships") == "show"
+    client.cookies.set("assets_ships", "show")
+    txt = client.get("/industry/assets/export.txt").text.splitlines()
+    assert "Rhea 1" in txt and "Bulkhead 1" in txt and "Tritanium 1400" in txt
+    html = client.get("/industry/assets?ships=hide").text
+    assert "Fitted ships hidden" in html and "(1)" in html
