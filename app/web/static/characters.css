@@ -133,3 +133,34 @@ td.char-open:hover { color: var(--accent-2); }
 .cc-jcs { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 8px; }
 .cc-jc { border: 1px solid var(--line); border-radius: 8px; padding: 8px 10px; background: var(--panel); }
 .char-card-dialog:focus, .char-card-dialog:focus-visible { outline: none; }
+
+/* Queues: the skill in training shifts from grey to green as it nears the end, and pulses
+   in its last 5% (or hour). */
+.fin { font-weight: 600; color: color-mix(in srgb, #5ee37a var(--p), var(--muted)); }
+.fin-soon { animation: fin-pulse 1.6s ease-in-out infinite; text-shadow: 0 0 8px rgba(94,227,122,.6); }
+@keyframes fin-pulse { 50% { opacity: .55; } }
+.meter-soon > span { background-image: linear-gradient(90deg, var(--ok), #a6f5b5, var(--ok));
+  background-size: 200% 100%; animation: meter-shine 1.4s linear infinite; }
+@keyframes meter-shine { to { background-position: -200% 0; } }
+/* Queue running out: amber (30 days) to orange (15) to red (5), smoothly; red pulses. */
+.qheat { font-weight: 600; color: hsl(var(--qh) 90% 62%); }
+.qheat-danger { text-shadow: 0 0 6px hsl(var(--qh) 90% 50% / .45); }
+.qheat-extreme { padding: 1px 7px; border-radius: 6px; background: hsl(var(--qh) 85% 50% / .16);
+  border: 1px solid hsl(var(--qh) 85% 55% / .5); animation: qheat-pulse 1.2s ease-in-out infinite; }
+@keyframes qheat-pulse { 50% { box-shadow: 0 0 10px hsl(var(--qh) 90% 55% / .6); } }
+.q-hint { display: block; white-space: normal; line-height: 1.3; margin-top: 3px; }
+@media (prefers-reduced-motion: reduce) { .fin-soon, .meter-soon > span, .qheat-extreme { animation: none; } }
+
+/* Cerebral accelerator: a cyan glow on the portrait, and its time left */
+@keyframes accel-glow { 0%, 100% { box-shadow: 0 0 0 2px rgba(79,179,217,.75), 0 0 6px rgba(79,179,217,.4); }
+  50% { box-shadow: 0 0 0 2px #8fe3ff, 0 0 14px rgba(120,220,255,.8); } }
+img.accel-glow { animation: accel-glow 2s ease-in-out infinite; }
+.accel-pill { display: inline-block; margin-left: 4px; padding: 0 6px; border-radius: 6px; font-size: 11px;
+  font-weight: 600; line-height: 17px; color: #9fe6ff; background: rgba(79,179,217,.14);
+  border: 1px solid rgba(79,179,217,.45); font-variant-numeric: tabular-nums; }
+.accel-text { color: #9fe6ff; }
+.cc-accel { margin-top: 8px; display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; }
+.acc-set { flex-basis: 100%; }
+.acc-form { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; margin-top: 6px; }
+.acc-form .muted { flex-basis: 100%; }
+@media (prefers-reduced-motion: reduce) { img.accel-glow { animation: none; } }

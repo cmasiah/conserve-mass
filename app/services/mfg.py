@@ -478,6 +478,9 @@ class Result:
     prices_at: object                  # oldest Jita price used (datetime | None)
     assets_at: tuple
     all_ids: set[int]
+    hauls: list[dict]                  # per place to haul from (see mfg_supply.haul_lists)
+    hauling: bool                      # True: hauls are part of the plan; False: suggestions
+    home_watch: int | None
 
     @property
     def total(self) -> float:
@@ -531,7 +534,17 @@ def compute(db: Session, data: dict) -> Result:
              "bpo": r.get("bpo", False), "runs_per_job": r.get("runs_per_job")}
             for r in data["rows"] if r.get("enabled", True)]
     which = data.get("stockpile") or ""
-    on_hand = supply.stock(db, which) if which else {}
+    # One stockpile picked: what's in the other watched places can be hauled over.
+    home_wid = int(which[1:]) if which.startswith("w") and which[1:].isdigit() else None
+    places = supply.stock_by_place(db) if home_wid else {}
+    others = {w: d for w, d in places.items() if w != home_wid}
+    hauling = bool(home_wid and data.get("haul"))
+    on_hand = dict(places.get(home_wid, {})) if home_wid else (supply.stock(db, which) if which else {})
+    local = dict(on_hand)
+    if hauling:
+        for d in others.values():
+            for t, n in d.items():
+                on_hand[t] = on_hand.get(t, 0) + n
     coming, jobs = supply.running_jobs(db, rec) if data.get("use_jobs", True) else ({}, {})
     args = dict(buy=set(data["buy"]), default=calc.Settings(s["me"], s["te"]),
                 reaction_runs=s["reaction_runs"])
@@ -554,6 +567,13 @@ def compute(db: Session, data: dict) -> Result:
     gross = sum(n * (sell[t]["gross"] or 0) for t, n in units.items())
     net = sum(n * (sell[t]["net"] or 0) for t, n in units.items())
 
+    # Hauls: with hauling on, whatever the build stockpile couldn't cover came from the
+    # other places; with it off, what still has to be bought but sits elsewhere.
+    if hauling:
+        remote = {t: used - min(local.get(t, 0), used) for t, used in p.from_stock.items()}
+        moves = supply.allocate({t: n for t, n in remote.items() if n > 0}, others)
+    else:
+        moves = supply.allocate(dict(p.buy), others) if home_wid else {}
     relevant = set(before.need) | set(before.demand)
     start = sum(n * price.get(t, 0) for t, n in on_hand.items() if t in relevant)
     used = sum(n * price.get(t, 0) for t, n in p.from_stock.items())
@@ -573,4 +593,6 @@ def compute(db: Session, data: dict) -> Result:
         stock=on_hand, stockpile=which, jobs_running={t: jobs[t] for t in p.from_jobs if t in jobs},
         stock_start=start, stock_used=used, stock_end=start - used + spare, spare_value=spare,
         coverage=supply.coverage(db, p.steps), prices_at=supply.prices_age(db, seen | products),
-        assets_at=supply.assets_synced(db) if which else (None, None), all_ids=seen | products)
+        assets_at=supply.assets_synced(db) if which else (None, None), all_ids=seen | products,
+        hauls=supply.haul_lists(db, moves, price, {k: v.name for k, v in tinfo.items()}) if moves else [],
+        hauling=hauling, home_watch=home_wid)

@@ -176,6 +176,40 @@
   <div><span class="muted small">Still to go</span><strong>{{ res.material_cost | isk }}</strong><span class="small muted">to buy</span></div>
 </div>
 {% endif %}
+{% if res.home_watch and (res.hauls or res.hauling) %}
+{% set h_m3 = res.hauls | sum(attribute='m3') %}{% set h_isk = res.hauls | sum(attribute='value') %}
+<section class="card haul-card {{ 'haul-on' if res.hauling }}" id="haul">
+  <div class="sec-head"><h3>🚚 Hauling to {{ home_label }}</h3>
+    {% if home_system %}<span class="small muted">{{ home_system }}</span>{% endif %}
+    <span class="spacer"></span>
+    <form method="post" action="/industry/manufacturing/haul" class="inline auto">
+      <input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="haul" value="0">
+      <label class="small"><input type="checkbox" name="haul" value="1" {{ 'checked' if res.hauling }}> use the other stockpiles (haul) before buying</label></form>
+    {% if res.hauls %}<form method="post" action="/industry/manufacturing/tasks/haul" class="inline auto"><input type="hidden" name="csrf" value="{{ csrf }}">
+      <button class="small primary" title="One task per place to haul from, on the task list below">Create haul tasks</button></form>{% endif %}
+  </div>
+  {% if res.hauling %}
+    <p class="haul-say">{% if res.hauls %}{{ home_label }} doesn't hold enough. This plan uses <strong>{{ h_isk | isk }}</strong> of stock from {{ res.hauls | length }} other place{{ 's' if res.hauls | length != 1 }}: haul <strong>{{ '{:,.0f}'.format(h_m3) }} m³</strong> to {{ home_label }} first.{% else %}{{ home_label }} holds everything it can; nothing to haul.{% endif %}
+      {% if p.buy %}Still to buy: <strong>{{ res.material_cost | isk }}</strong> ({{ p.buy | length }} item type{{ 's' if p.buy | length != 1 }}).{% else %}Nothing left to buy.{% endif %}</p>
+  {% else %}
+    <p class="haul-say">{{ home_label }} is short on {{ p.buy | length }} item type{{ 's' if p.buy | length != 1 }}. <strong>{{ h_isk | isk }}</strong> of it sits in other stockpiles ({{ '{:,.0f}'.format(h_m3) }} m³): haul it instead of buying, or buy it all ({{ res.material_cost | isk }}).
+      Tick <em>use the other stockpiles</em> to plan with it.</p>
+  {% endif %}
+  <div class="haul-grid">
+  {% for h in res.hauls %}
+    <div class="haul-src">
+      <div class="haul-head"><strong>From {{ h.label }}</strong>{% if h.system %} <span class="muted small">{{ h.system }}</span>{% endif %}
+        <span class="spacer"></span>
+        {% if h.system and home_system and h.system != home_system %}<a class="btn small" href="/jump?tab=route&frm={{ h.system | urlencode }}&to={{ home_system | urlencode }}" title="Jump Planner: {{ h.system }} → {{ home_system }}">Route ↗</a>{% elif h.system == home_system and h.system %}<span class="pill small">same system</span>{% endif %}</div>
+      <div class="small muted">{{ h['items'] | length }} item type{{ 's' if h['items'] | length != 1 }} · {{ '{:,.1f}'.format(h.m3) }} m³ · {{ h.value | isk }}</div>
+      <table class="mfg-table haul-items"><tbody>
+        {% for r in h['items'] %}<tr><td>{{ icon(r.type_id, 18) }} {{ r.name }}</td><td class="num">{{ '{:,}'.format(r.qty) }}</td><td class="num small muted">{{ '{:,.1f}'.format(r.m3) }} m³</td></tr>{% endfor %}
+      </tbody></table>
+    </div>
+  {% endfor %}
+  </div>
+</section>
+{% endif %}
 {% set bps = p.steps | selectattr('breakpoint') | list %}
 {% if bps %}
 <div class="card callouts">
@@ -345,6 +379,30 @@
   </table>
 </section>
 {% endif %}
+
+<section class="card" id="tasks">
+  <div class="sec-head"><h3>Tasks</h3><span class="small muted">{{ tasks_open | length }} open{% if tasks_done %} · {{ tasks_done | length }} recently done{% endif %}</span></div>
+  {% for t in tasks_open %}{% set items = task_items[t.id] %}
+    <div class="task">
+      <div class="task-main">
+        <strong>{{ t.title }}</strong>
+        <div class="small">From <strong>{{ t.from_label }}</strong>{% if t.from_system %} ({{ t.from_system }}){% endif %} → {{ t.to_label }}{% if t.to_system %} ({{ t.to_system }}){% endif %}</div>
+        <div class="small muted">{{ '{:,.1f}'.format(t.volume) }} m³ · {{ t.value | isk }} · {{ t.project }} · added {{ t.created_at | delta(now) }}</div>
+        <details class="small"><summary class="link">{{ items | length }} item type{{ 's' if items | length != 1 }}</summary>
+          <ul class="task-items">{% for r in items %}<li>{{ '{:,}'.format(r.qty) }} × {{ r.name }}</li>{% endfor %}</ul></details>
+      </div>
+      <div class="task-act">
+        {% if t.from_system and t.to_system and t.from_system != t.to_system %}<a class="btn small" href="/jump?tab=route&frm={{ t.from_system | urlencode }}&to={{ t.to_system | urlencode }}">Route ↗</a>{% endif %}
+        <form method="post" action="/industry/manufacturing/tasks/{{ t.id }}" class="inline auto"><input type="hidden" name="csrf" value="{{ csrf }}"><button class="small" name="action" value="done">✓ Done</button></form>
+        <form method="post" action="/industry/manufacturing/tasks/{{ t.id }}" class="inline auto"><input type="hidden" name="csrf" value="{{ csrf }}"><button class="icon-btn" name="action" value="delete" title="Delete">✕</button></form>
+      </div>
+    </div>
+  {% else %}<p class="small muted">No open tasks. When a build needs stock from another place, <em>Create haul tasks</em> adds them here.</p>{% endfor %}
+  {% if tasks_done %}<details class="small task-done"><summary class="link">Recently done</summary>
+    {% for t in tasks_done %}<div class="task done"><span>{{ t.title }} <span class="muted">· from {{ t.from_label }} · done {{ t.done_at | delta(now) if t.done_at else '' }}</span></span>
+      <form method="post" action="/industry/manufacturing/tasks/{{ t.id }}" class="inline auto"><input type="hidden" name="csrf" value="{{ csrf }}"><button class="small" name="action" value="open">Reopen</button></form></div>{% endfor %}
+  </details>{% endif %}
+</section>
 </div>
 {% endif %}
 {% endif %}

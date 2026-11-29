@@ -11,7 +11,7 @@
 {%- endmacro %}
 <div class="cc" data-cid="{{ ch.character_id }}">
   <header class="cc-head {{ 'full-set' if imp.full_set }}">
-    <img class="cc-portrait" src="https://images.evetech.net/characters/{{ ch.character_id }}/portrait?size=128" width="96" height="96" alt="">
+    <img class="cc-portrait {{ 'accel-glow' if imp.accelerator }}" src="https://images.evetech.net/characters/{{ ch.character_id }}/portrait?size=128" width="96" height="96" alt="">
     <div class="cc-title">
       <h2>{{ ch.name }}</h2>
       <div class="muted small">{{ corp_name or 'Unknown corporation' }}{% if ch.is_admin %} · <span class="pill ok small">admin</span>{% endif %}</div>
@@ -26,6 +26,23 @@
         {% if q.sp_per_hour %}<span class="pill small" title="Current training speed">{{ '{:,.0f}'.format(q.sp_per_hour) }} SP/h</span>{% endif %}
       </div>
       {% if q.clone_state == 'omega' %}<div class="muted small cc-note">Omega time left isn't available from ESI.</div>{% endif %}
+      {% set a = imp.accelerator %}
+      <div class="cc-accel small">
+        {% if a %}<span class="accel-pill" {% if a.ends %}data-ends="{{ a.ends.isoformat() }}"{% endif %}>⚡ Cerebral accelerator +{{ a.bonus }}{% if a.left %} · <span class="acc-left">{{ (a.ends | delta) | replace('in ', '') }}</span> left{% endif %}</span>
+          <span class="muted">{% if a.detected %}seen in ESI's attributes{% if a.since %} since {{ a.since | dt }}{% endif %}{% else %}entered by hand{% endif %}{% if a.ends %} · ends {{ a.ends | dt }}{% endif %}</span>
+        {% endif %}
+        <details class="acc-set" {{ 'open' if a and a.detected and not a.ends }}>
+          <summary class="link small">{{ 'Set when it runs out' if a and not a.ends else ('Change the end' if a else 'Using an accelerator? Add it') }}</summary>
+          <form method="post" action="/characters/{{ ch.character_id }}/accelerator" class="acc-form">
+            <input type="hidden" name="csrf" value="{{ csrf }}">
+            {% if not a or a.manual %}<label>+<input class="qty tiny" name="bonus" value="{{ a.bonus if a else '' }}" inputmode="numeric" placeholder="10"> to attributes</label>{% endif %}
+            <label>ends in <input class="qty tiny" name="days" inputmode="decimal" placeholder="0">d</label>
+            <label><input class="qty tiny" name="hours" inputmode="decimal" placeholder="0">h</label>
+            <button class="small">Save</button>
+            {% if a and a.ends %}<button class="small" name="clear" value="1">Clear</button>{% endif %}
+            <div class="muted">ESI shows an accelerator's bonus but not when it ends: read the time left on its icon in game.</div>
+          </form></details>
+      </div>
     </div>
     <button type="button" class="btn small cc-close" data-close aria-label="Close">✕</button>
   </header>
@@ -35,11 +52,12 @@
       <h3>Attributes</h3>
       {% if imp.base_attributes %}
       <table class="cc-attrs">
-        <thead><tr><th></th><th class="num">Base</th><th class="num">Implants</th><th class="num">Total</th></tr></thead>
+        <thead><tr><th></th><th class="num">Base</th><th class="num">Implants</th>{% if imp.accelerator and imp.accelerator.detected %}<th class="num">Accel.</th>{% endif %}<th class="num">Total</th></tr></thead>
         <tbody>
         {% for key, label, short in ATTR_ROWS %}
           <tr><td>{{ label }}</td><td class="num">{{ imp.base_attributes[key] }}</td>
             <td class="num {{ 'muted' if not imp.implant_bonus[key] }}">{{ '+' ~ imp.implant_bonus[key] if imp.implant_bonus[key] else '—' }}</td>
+            {% if imp.accelerator and imp.accelerator.detected %}<td class="num accel-text">+{{ imp.accelerator.bonus }}</td>{% endif %}
             <td class="num"><strong>{{ imp.effective[key] }}</strong></td></tr>
         {% endfor %}
         </tbody>

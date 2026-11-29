@@ -115,6 +115,11 @@ async def page(request: Request, tab: str = "build", db: Session = Depends(get_d
                                       .order_by(MfgProject.updated_at.desc())))
     ctx["decryptors"] = mfg.decryptors(db)
     ctx["stockpiles"] = supply.stockpiles(db)
+    from app.models import MfgTask
+    tasks = list(db.scalars(select(MfgTask).order_by(MfgTask.status.desc(), MfgTask.created_at.desc())))
+    ctx["tasks_open"] = [t for t in tasks if t.status == "open"]
+    ctx["tasks_done"] = [t for t in tasks if t.status == "done"][:10]
+    ctx["task_items"] = {t.id: json.loads(t.items or "[]") for t in tasks}
     stale: set[int] = set()
     if data["rows"] and st.get("blueprints"):
         res = mfg.compute(db, data)
@@ -130,6 +135,11 @@ async def page(request: Request, tab: str = "build", db: Session = Depends(get_d
         ctx["market"] = supply.market(s)
         ctx["sell_modes"] = supply.SELL_MODES
         stale = supply.unpriced(db, res.all_ids, PRICE_MAX_AGE)
+        if res.home_watch:
+            from app.models import AssetWatch
+            home = db.get(AssetWatch, res.home_watch)
+            ctx["home_label"] = (home.label if home else "") or "the build stockpile"
+            ctx["home_system"] = supply.watch_system(db, home) if home else ""
         ctx["pricing"] = bool(stale)
     db.commit()
     _refresh_prices(stale)
@@ -296,6 +306,63 @@ def set_stock(request: Request, csrf: str = Form(""), stockpile: str = Form(""),
     mfg.save_project_data(row, data)
     db.commit()
     return _back(request, anchor="buy")
+
+
+@router.post("/haul")
+def set_haul(request: Request, csrf: str = Form(""), haul: str = Form("0"),
+             db: Session = Depends(get_db)):
+    """Use what's in the other watched places (hauled to the build stockpile) before buying."""
+    require_csrf(request, csrf)
+    row = mfg.draft(db)
+    data = mfg.project_data(row)
+    data["haul"] = haul == "1"
+    mfg.save_project_data(row, data)
+    db.commit()
+    return _back(request, anchor="haul")
+
+
+@router.post("/tasks/haul")
+def create_haul_tasks(request: Request, csrf: str = Form(""), db: Session = Depends(get_db)):
+    """One haul task per place to haul from, for the build as it stands."""
+    from app.models import AssetWatch, MfgTask
+    require_csrf(request, csrf)
+    data = mfg.project_data(mfg.draft(db))
+    res = mfg.compute(db, data) if data["rows"] else None
+    if not res or not res.hauls:
+        flash(request, "Nothing to haul for this build.", "error")
+        return _back(request, anchor="haul")
+    home = db.get(AssetWatch, res.home_watch) if res.home_watch else None
+    to_label = (home.label if home else "") or "build stockpile"
+    to_system = supply.watch_system(db, home) if home else ""
+    proj = db.get(MfgProject, data.get("project_id")) if data.get("project_id") else None
+    for h in res.hauls:
+        db.add(MfgTask(kind="haul", title=f"Haul {len(h['items'])} item type{'s' if len(h['items']) != 1 else ''} to {to_label}",
+                       from_label=h["label"][:200], from_system=h["system"][:64], to_label=to_label[:200],
+                       to_system=to_system[:64], volume=h["m3"], value=h["value"],
+                       items=json.dumps([{"type_id": r["type_id"], "name": r["name"], "qty": r["qty"]}
+                                         for r in h["items"]]),
+                       project=(proj.name if proj else "Unsaved build")[:120], created_at=utcnow()))
+    db.commit()
+    flash(request, f"Added {len(res.hauls)} haul task{'s' if len(res.hauls) != 1 else ''}.")
+    return _back(request, anchor="tasks")
+
+
+@router.post("/tasks/{tid}")
+def edit_task(request: Request, tid: int, csrf: str = Form(""), action: str = Form(""),
+              db: Session = Depends(get_db)):
+    from app.models import MfgTask
+    require_csrf(request, csrf)
+    t = db.get(MfgTask, tid)
+    if t is None:
+        raise HTTPException(404)
+    if action == "delete":
+        db.delete(t)
+    elif action == "done":
+        t.status, t.done_at = "done", utcnow()
+    elif action == "open":
+        t.status, t.done_at = "open", None
+    db.commit()
+    return _back(request, anchor="tasks")
 
 
 @router.post("/note")

@@ -24,7 +24,7 @@ def _seed_info(db):
     charinfo.update(db, a, total_sp=12_345_678, unallocated_sp=250_000,
                     implants=[10216],
                     attributes={"intelligence": 27, "memory": 21, "perception": 20,
-                                "willpower": 20, "charisma": 19, "bonus_remaps": 2,
+                                "willpower": 17, "charisma": 17, "bonus_remaps": 2,
                                 "accrued_remap_cooldown_date": (NOW - timedelta(days=1)).isoformat()},
                     clones={"home_location": {"location_id": 60003760},
                             "last_clone_jump_date": (NOW - timedelta(hours=10)).isoformat(),
@@ -224,11 +224,14 @@ def test_effective_attributes_and_clone_state():
     from app.services.charinfo import clone_state, effective_attributes, training_rate
     raw = {"intelligence": 27, "memory": 21, "perception": 17, "willpower": 17, "charisma": 17}
     bonus = {"intelligence": 5, "memory": 4, "perception": 0, "willpower": 0, "charisma": 0}
-    base, eff, included = effective_attributes(raw, bonus)       # 99: implants not in yet
-    assert not included and eff["intelligence"] == 32 and base["memory"] == 21
+    base, eff, included, acc = effective_attributes(raw, bonus)  # 99: implants not in yet
+    assert not included and eff["intelligence"] == 32 and base["memory"] == 21 and acc == 0
     raw2 = {k: v + bonus[k] for k, v in raw.items()}
-    base, eff, included = effective_attributes(raw2, bonus)      # 108: already counted
-    assert included and base == raw and eff == raw2
+    base, eff, included, acc = effective_attributes(raw2, bonus)  # 108: ESI counted them
+    assert included and base == raw and eff == raw2 and acc == 0
+    raw3 = {k: v + 10 for k, v in raw2.items()}                  # plus a +10 accelerator
+    base, eff, included, acc = effective_attributes(raw3, bonus)
+    assert acc == 10 and base == raw and eff == raw3
     start = NOW - timedelta(hours=2)
     rows = [{"start": start, "finish": start + timedelta(hours=10), "start_sp": 0, "end_sp": 13_000}]
     assert training_rate(rows) == 1300 and clone_state(1300) == "alpha"
@@ -249,3 +252,51 @@ def test_old_queue_without_sp_figures_is_fetched_again(seeded):
     seeded.get(SyncState, f"skillqueue:{a}").etag = "def"
     _refetch_if_missing(seeded, a, "queue", f"skillqueue:{a}")
     assert seeded.get(SyncState, f"skillqueue:{a}").etag == "def"
+
+
+def test_queue_colours_and_near_finish(client, seeded):
+    from app.services import charinfo
+    a = CHARS[0]
+    _seed_info(seeded)
+    # 98% through the current level, and the queue runs out in 10 days.
+    charinfo.update(seeded, a, queue=[
+        {"skill_id": 3300, "level": 5, "start": (NOW - timedelta(hours=49)).isoformat(),
+         "finish": (NOW + timedelta(hours=1, minutes=1)).isoformat()},
+        {"skill_id": 3300, "level": 5, "start": (NOW + timedelta(hours=1)).isoformat(),
+         "finish": (NOW + timedelta(days=10)).isoformat()}])
+    seeded.commit()
+    html = client.get("/characters?tab=queues").text
+    assert "fin fin-soon" in html and "meter-soon" in html
+    assert "qheat qheat-danger" in html and "--qh: 12." in html
+    assert "Multiple Character Training" in html            # the empty queue's hint
+
+
+def test_cerebral_accelerator_is_spotted_and_counts_down(client, seeded):
+    import re
+    from app.services import charinfo
+    a = CHARS[0]
+    _seed_info(seeded)
+    # 99 base + Per +3 implant + a +10 accelerator on all five.
+    charinfo.update(seeded, a, attributes={"intelligence": 37, "memory": 31, "perception": 30,
+                                           "willpower": 27, "charisma": 27, "bonus_remaps": 0})
+    charinfo.track_accelerator(seeded, a, 10)
+    seeded.commit()
+    html = client.get("/characters?tab=skills").text
+    assert "accel-glow" in html and "⚡+10" in html
+    card = client.get(f"/characters/{a}/card").text
+    assert "Cerebral accelerator +10" in card and "Set when it runs out" in card
+    csrf = re.search(r'name="csrf" value="([^"]+)"', card).group(1)
+    client.post(f"/characters/{a}/accelerator", data={"csrf": csrf, "days": "3", "hours": "4"})
+    seeded.expire_all()
+    acc = charinfo.accelerators(seeded, [seeded.get(__import__("app.models", fromlist=["Character"]).Character, a)])[a]
+    assert acc["bonus"] == 10 and acc["detected"] and timedelta(days=3, hours=3) < acc["left"] <= timedelta(days=3, hours=4)
+    assert "3d" in client.get("/characters?tab=queues").text
+    # Base attributes leave the accelerator out.
+    imp = charinfo.implant_rows(seeded, [seeded.get(__import__("app.models", fromlist=["Character"]).Character, a)])[a]
+    assert imp["base_attributes"]["perception"] == 17 and imp["effective"]["perception"] == 30
+    # Gone from ESI's numbers: forgotten.
+    charinfo.track_accelerator(seeded, a, 0)
+    charinfo.update(seeded, a, attributes={"intelligence": 27, "memory": 21, "perception": 20,
+                                           "willpower": 17, "charisma": 17})
+    seeded.commit()
+    assert 'class="accel-pill"' not in client.get("/characters?tab=skills").text

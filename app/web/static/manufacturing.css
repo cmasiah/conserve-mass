@@ -124,3 +124,19 @@ form.saving { opacity: .55; transition: opacity .1s; }
 .prices-form .prices-save { grid-column: 1 / -1; margin: 0; }
 .group-table select { max-width: 220px; }
 .market-table input:not(.qty) { width: 150px; }
+
+/* Hauling between stockpiles, and the task list */
+.haul-card { border-color: rgba(232,163,60,.45); }
+.haul-card.haul-on { border-color: rgba(79,179,217,.45); }
+.haul-say { margin: 4px 0 10px; line-height: 1.5; }
+.haul-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); gap: 10px; }
+.haul-src { border: 1px solid var(--line); border-radius: 10px; padding: 10px 12px; background: var(--panel-2); }
+.haul-head { display: flex; align-items: center; gap: 8px; }
+.haul-items { margin-top: 6px; }
+.haul-items td { padding: 3px 6px; }
+.task { display: flex; gap: 12px; align-items: flex-start; padding: 10px 0; border-top: 1px solid var(--line); }
+.task:first-of-type { border-top: 0; }
+.task-main { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 3px; }
+.task-act { display: flex; gap: 6px; align-items: center; }
+.task-items { margin: 4px 0 0 18px; padding: 0; columns: 2; }
+.task.done { align-items: center; justify-content: space-between; padding: 6px 0; }

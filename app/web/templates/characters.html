@@ -97,9 +97,12 @@
 </div>
 <dialog id="char-card" class="char-card-dialog" aria-label="Character details"><div class="cc-body"></div></dialog>
 <div id="char-tab" data-tab="{{ tab }}">
+{% macro accel_badge(a) -%}{% if a %} <span class="accel-pill" {% if a.ends %}data-ends="{{ a.ends.isoformat() }}"{% endif %}
+    title="Cerebral accelerator +{{ a.bonus }} to every attribute{% if a.ends %}, runs out {{ a.ends | dt }}{% else %}. ESI doesn't say when it ends: set it on the character's card{% endif %}">⚡+{{ a.bonus }}{% if a.left %} · <span class="acc-left">{{ (a.ends | delta) | replace('in ', '') }}</span>{% endif %}</span>{% endif %}
+{%- endmacro %}
 {% macro who(ch) -%}
-  <td style="white-space:nowrap" data-v="{{ ch.name }}" class="char-open" data-card="{{ ch.character_id }}"><img src="https://images.evetech.net/characters/{{ ch.character_id }}/portrait?size=32" width="24" height="24" style="border-radius:50%;vertical-align:middle" alt="">
-    {{ ch.name }}{% if ch.is_admin %} <span class="pill ok small">admin</span>{% endif %}</td>
+  <td style="white-space:nowrap" data-v="{{ ch.name }}" class="char-open" data-card="{{ ch.character_id }}"><img src="https://images.evetech.net/characters/{{ ch.character_id }}/portrait?size=32" width="24" height="24" style="border-radius:50%;vertical-align:middle" alt="" class="{{ 'accel-glow' if accel.get(ch.character_id) }}">
+    {{ ch.name }}{{ accel_badge(accel.get(ch.character_id)) }}{% if ch.is_admin %} <span class="pill ok small">admin</span>{% endif %}</td>
 {%- endmacro %}
 {% set ROMAN = {1: 'I', 2: 'II', 3: 'III', 4: 'IV', 5: 'V'} %}
 {% if tab == 'list' %}
@@ -131,8 +134,8 @@
     {% set miss = missing[ch.character_id] %}
     {% set in_corp = corp and ch.corporation_id == corp.corporation_id %}
     <tr id="c{{ ch.character_id }}">
-      <td style="white-space:nowrap" data-v="{{ ch.name }}" class="char-open" data-card="{{ ch.character_id }}"><img src="https://images.evetech.net/characters/{{ ch.character_id }}/portrait?size=32" width="24" height="24" style="border-radius:50%;vertical-align:middle" alt="">
-        {{ ch.name }}
+      <td style="white-space:nowrap" data-v="{{ ch.name }}" class="char-open" data-card="{{ ch.character_id }}"><img src="https://images.evetech.net/characters/{{ ch.character_id }}/portrait?size=32" width="24" height="24" style="border-radius:50%;vertical-align:middle" alt="" class="{{ 'accel-glow' if accel.get(ch.character_id) }}">
+        {{ ch.name }}{{ accel_badge(accel.get(ch.character_id)) }}
         {% if ch.is_admin %}<span class="pill ok small">admin</span>{% endif %}</td>
       <td class="small">{% if in_corp %}{{ corp.name or 'Conserve Mass' }}
         {% else %}<span class="muted">{{ corp_names.get(ch.corporation_id) or ch.corporation_id or '—' }}</span>{% endif %}</td>
@@ -211,8 +214,8 @@
   <tbody>
   {% for ch in shown %}{% set r = implants[ch.character_id] %}
     <tr class="{{ 'full-set' if r.full_set }} char-row" data-card="{{ ch.character_id }}">
-      <td style="white-space:nowrap" data-v="{{ ch.name }}"><img src="https://images.evetech.net/characters/{{ ch.character_id }}/portrait?size=32" width="24" height="24" style="border-radius:50%;vertical-align:middle" alt="">
-        {{ ch.name }}{% if ch.is_admin %} <span class="pill ok small">admin</span>{% endif %}
+      <td style="white-space:nowrap" data-v="{{ ch.name }}"><img src="https://images.evetech.net/characters/{{ ch.character_id }}/portrait?size=32" width="24" height="24" style="border-radius:50%;vertical-align:middle" alt="" class="{{ 'accel-glow' if accel.get(ch.character_id) }}">
+        {{ ch.name }}{{ accel_badge(accel.get(ch.character_id)) }}{% if ch.is_admin %} <span class="pill ok small">admin</span>{% endif %}
         {% if r.full_set %}<span class="pill small set-pill" title="All five attribute implants at +5">+5 set</span>{% endif %}</td>
       <td class="small" data-v="{{ r.implants | length if r.implants else 0 }}">
         {% if not r.has_implants_scope %}<a class="pill warn" href="/auth/login?profile={{ 'industry' if ch.link_role == 'director' else 'personal' }}&clones=1" title="Link this character again to grant the implants scope (tick the scopes on your EVE app first, see above)">re-link to see implants</a>
@@ -310,19 +313,20 @@
   {% for ch in shown %}{% set q = queues[ch.character_id] %}
     <tr id="q{{ ch.character_id }}" data-card="{{ ch.character_id }}" class="char-row {{ 'quiet' if not ch.queue_alerts }}" {% if not ch.queue_alerts %}data-pin="bottom"{% endif %}>
       {{ who(ch) }}
-      {% if q.state == 'empty' %}<td colspan="4" data-v=""><span class="pill qpill small {{ 'bad' if ch.queue_alerts }}" data-lvl="bad">Queue empty</span></td>
+      {% if q.state == 'empty' %}<td colspan="4" data-v=""><span class="pill qpill small {{ 'bad' if ch.queue_alerts }}" data-lvl="bad">Queue empty</span>
+        {% if ch.queue_alerts %}<span class="small muted q-hint">Queue something, switch Alert off to ignore this character, or, if another character on the account trains, it needs Multiple Character Training.</span>{% endif %}</td>
       {% else %}
       <td data-v="{{ q.current.name }}">{{ q.current.name }} {{ ROMAN.get(q.current.level, q.current.level) }}
-        {% if q.pct is not none %}<div class="meter queue-meter"><span style="width:{{ (q.pct * 100) | round(1) }}%"></span></div>{% endif %}</td>
-      <td class="small" data-v="{{ q.current.finish.timestamp() if q.current.finish else 9e12 }}">{% if q.paused %}<span class="pill qpill small {{ 'warn' if ch.queue_alerts }}" data-lvl="warn">Paused</span>
-        {% else %}{{ q.current.finish | delta }}<div class="muted">{{ q.current.finish | dt }}</div>{% endif %}</td>
+        {% if q.pct is not none %}<div class="meter queue-meter {{ 'meter-soon' if q.soon }}"><span style="width:{{ (q.pct * 100) | round(1) }}%"></span></div>{% endif %}</td>
+      <td class="small" data-v="{{ q.current.finish.timestamp() if q.current.finish else 9e12 }}">{% if q.paused %}<span class="pill qpill small {{ 'warn' if ch.queue_alerts }}" data-lvl="warn" title="Paused: the queue stopped. Often another character on the same account took the training slot; Multiple Character Training lets both train.">Paused</span>
+        {% else %}<span class="fin {{ 'fin-soon' if q.soon }}" style="--p: {{ ((q.pct or 0) * 100) | round(1) }}%" title="{{ ((q.pct or 0) * 100) | round(1) }}% of this level trained">{{ q.current.finish | delta }}</span><div class="muted">{{ q.current.finish | dt }}</div>{% endif %}</td>
       <td class="small" data-v="{{ q.entries | length }}">
         <span class="tip" tabindex="0"><span class="pill info small">{{ q.entries | length }} skill{{ 's' if q.entries | length != 1 }}</span>
           <span class="tip-body tip-text tip-left"><span class="tip-head">Queue</span>
             {% for e in q.entries %}<span class="tip-para">{{ e.name }} {{ ROMAN.get(e.level, e.level) }}{% if e.finish %} <span class="muted">· {{ e.finish | delta }}</span>{% endif %}</span>{% endfor %}
           </span></span></td>
       <td class="small" data-v="{{ q.ends.timestamp() if q.ends else 9e12 }}">{% if q.paused %}<span class="muted">paused</span>
-        {% elif q.ends %}<span class="{{ 'warn-text' if q.state == 'short' }}">{{ q.ends | delta }}</span><div class="muted">{{ q.ends | dt }}</div>
+        {% elif q.ends %}<span class="{{ ('qheat qheat-' ~ q.heat.level) if q.heat and ch.queue_alerts else ('warn-text' if q.state == 'short') }}" {% if q.heat and ch.queue_alerts %}style="--qh: {{ q.heat.hue }}" title="{{ '%.1f' | format(q.heat.days) }} days of training left ({{ q.heat.level }}: under {{ {'warn': 30, 'danger': 15, 'extreme': 5}[q.heat.level] }} days)"{% endif %}>{{ q.ends | delta }}</span><div class="muted">{{ q.ends | dt }}</div>
         {% else %}<span class="muted">—</span>{% endif %}</td>
       {% endif %}
       <td data-v="{{ 1 if ch.queue_alerts else 0 }}">
@@ -400,6 +404,32 @@
   dlg.addEventListener('click', e => {
     if (e.target === dlg || e.target.closest('[data-close]')) dlg.close();
   });
+  // Accelerator end time: saved in the background, then the card reloads.
+  dlg.addEventListener('submit', async e => {
+    const f = e.target;
+    if (!f.matches('.acc-form')) return;
+    e.preventDefault();
+    const body = new FormData(f);
+    if (e.submitter && e.submitter.name) body.set(e.submitter.name, e.submitter.value);
+    await fetch(f.action, { method: 'POST', body, credentials: 'same-origin',
+                            headers: { 'X-Requested-With': 'fetch' } });
+    const cid = f.closest('.cc').dataset.cid;
+    await openCard(cid);
+    show(location.href, false);       // the tables' badges too
+  });
+
+  // Accelerator countdowns tick every minute.
+  function tick() {
+    const now = Date.now();
+    document.querySelectorAll('.accel-pill[data-ends] .acc-left').forEach(el => {
+      const ms = Date.parse(el.closest('.accel-pill').dataset.ends) - now;
+      if (ms <= 0) { el.textContent = 'ended'; return; }
+      const d = Math.floor(ms / 864e5), h = Math.floor(ms / 36e5) % 24, m = Math.floor(ms / 6e4) % 60;
+      el.textContent = d ? `${d}d ${h}h` : h ? `${h}h ${m}m` : `${m}m`;
+    });
+  }
+  tick();
+  setInterval(tick, 60000);
 
   // Queue alerts: flip the switch in place; switched-off characters sink to the bottom.
   host.addEventListener('submit', e => {

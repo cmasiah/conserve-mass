@@ -168,3 +168,23 @@ class MfgPriceNote(Base):
     value: Mapped[float] = mapped_column(Float)                     # ISK (bpc: per run)
     note: Mapped[str] = mapped_column(String(200), default="")
     set_at: Mapped[datetime] = mapped_column(UTCDateTime, default=utcnow)
+
+
+class MfgTask(Base):
+    """A to-do from a build, e.g. haul these items from one stockpile to another."""
+    __tablename__ = "mfg_tasks"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    kind: Mapped[str] = mapped_column(String(12), default="haul")
+    title: Mapped[str] = mapped_column(String(200), default="")
+    from_label: Mapped[str] = mapped_column(String(200), default="")
+    from_system: Mapped[str] = mapped_column(String(64), default="")
+    to_label: Mapped[str] = mapped_column(String(200), default="")
+    to_system: Mapped[str] = mapped_column(String(64), default="")
+    items: Mapped[str] = mapped_column(Text, default="[]")        # JSON [{type_id, name, qty}]
+    volume: Mapped[float] = mapped_column(Float, default=0.0)     # m3
+    value: Mapped[float] = mapped_column(Float, default=0.0)      # ISK
+    project: Mapped[str] = mapped_column(String(120), default="")
+    status: Mapped[str] = mapped_column(String(8), default="open")  # open | done
+    created_at: Mapped[datetime] = mapped_column(UTCDateTime, default=utcnow)
+    done_at: Mapped[datetime | None] = mapped_column(UTCDateTime)

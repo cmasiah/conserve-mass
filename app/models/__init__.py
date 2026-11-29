@@ -10,6 +10,6 @@ from app.models.industry import (  # noqa: F401
 )  # noqa: F401
 from app.models.jump import CynoPoint, JumpPilot, MapGate, MapSystem  # noqa: F401,E402
 from app.models.manufacturing import (  # noqa: F401,E402
-    AdjustedPrice, CostIndex, MfgPriceNote, MfgProject, MfgStructure, SdeActivity, SdeBlueprint, SdeCategory,
+    AdjustedPrice, CostIndex, MfgPriceNote, MfgProject, MfgStructure, MfgTask, SdeActivity, SdeBlueprint, SdeCategory,
     SdeDecryptor, SdeGroup, SdeMaterial, SdeProduct, SdeSkill, SdeType,
 )

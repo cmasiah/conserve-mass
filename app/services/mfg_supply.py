@@ -248,3 +248,66 @@ def coverage(db: Session, steps) -> list[dict]:
         out.append(d)
     order = {"missing": 0, "short": 1, "covered": 2, "original": 3}
     return sorted(out, key=lambda d: (order[d["status"]], -d["runs"]))
+
+
+# ------------------------------------------------------------------ hauling between stockpiles
+
+def stock_by_place(db: Session) -> dict[int, dict[int, int]]:
+    """{watch id: {type: units}} for every watched place."""
+    from app.web.routes.assets import _context, material_places
+    out: dict[int, dict[int, int]] = defaultdict(dict)
+    for tid, rows in material_places(db, "watched", _context(db)).items():
+        for r in rows:
+            if r["watch_id"] and r["qty"] > 0:
+                out[r["watch_id"]][tid] = out[r["watch_id"]].get(tid, 0) + r["qty"]
+    return dict(out)
+
+
+def watch_system(db: Session, w: AssetWatch) -> str:
+    """The solar system a watched place is in (for jump routes)."""
+    from app.models import Asset, Location, MapSystem
+    if w.kind == "system":
+        s = db.get(MapSystem, w.target_id)
+        return s.name if s else ""
+    site = w.target_id
+    if w.kind == "container":
+        a = db.get(Asset, w.target_id)
+        site = a.site_id if a else None
+    loc = db.get(Location, site) if site else None
+    return (loc.system_name or "") if loc else ""
+
+
+def allocate(wanted: dict[int, int], places: dict[int, dict[int, int]]) -> dict[int, dict[int, int]]:
+    """Split what's wanted across other places, the one holding most of each item first.
+    Returns {watch id: {type: units}}."""
+    out: dict[int, dict[int, int]] = defaultdict(dict)
+    for tid, n in wanted.items():
+        for wid, held in sorted(places.items(), key=lambda kv: -kv[1].get(tid, 0)):
+            if n <= 0:
+                break
+            take = min(held.get(tid, 0), n)
+            if take > 0:
+                out[wid][tid] = take
+                n -= take
+    return {w: d for w, d in out.items() if d}
+
+
+def haul_lists(db: Session, moves: dict[int, dict[int, int]], price: dict[int, float],
+               names: dict[int, str]) -> list[dict]:
+    """One list per place to haul from: items, m3 (packaged), value, its system."""
+    watches = {w.id: w for w in db.scalars(select(AssetWatch).where(AssetWatch.id.in_(list(moves))))} if moves else {}
+    ids = {t for d in moves.values() for t in d}
+    tinfo = {t.type_id: t for t in db.scalars(select(SdeType).where(SdeType.type_id.in_(ids)))} if ids else {}
+    out = []
+    for wid, items in moves.items():
+        w = watches.get(wid)
+        rows = []
+        for tid, n in sorted(items.items(), key=lambda kv: names.get(kv[0], "")):
+            t = tinfo.get(tid)
+            vol = ((t.packaged_volume or t.volume or 0) if t else 0) * n
+            rows.append({"type_id": tid, "name": names.get(tid, f"Type {tid}"), "qty": n,
+                         "m3": vol, "value": n * price.get(tid, 0)})
+        out.append({"watch_id": wid, "label": (w.label if w else "") or f"Watched place {wid}",
+                    "system": watch_system(db, w) if w else "", "items": rows,
+                    "m3": sum(r["m3"] for r in rows), "value": sum(r["value"] for r in rows)})
+    return sorted(out, key=lambda h: -h["value"])

@@ -97,6 +97,11 @@ async def sync_character_info() -> None:
                         await resolver.resolve_names(
                             db, {i for jc in clones.get("jump_clones", [])
                                  for i in jc.get("implants", [])})
+                info = get(db, cid)
+                names = _names(db, info.get("implants") or [])
+                labels = [implant_label(names.get(i, str(i))) for i in info.get("implants") or []]
+                track_accelerator(db, cid, effective_attributes(
+                    info.get("attributes") or {}, implant_bonus(labels), _others(labels))[3])
                 db.commit()
             except (esi.EsiError, esi.NoValidToken) as e:
                 log.warning("Implant/clone sync failed for %s: %s", ch.name, e)
@@ -160,11 +165,10 @@ def implant_rows(db: Session, chars: list[Character], now: datetime | None = Non
             # All five attribute slots at +5 (Improved): a full +5 set.
             "full_set": {i["attr"] for i in labels if i.get("bonus") == 5} == set(ATTRIBUTE_IMPLANTS.values()),
             "attributes": {a: attrs.get(a) for a in ATTRS} if attrs else {},
-            "base_attributes": (ea := effective_attributes(attrs, bonus := {
-                a: sum(i.get("bonus", 0) for i in labels if i.get("attr") == short)
-                for a, short in ATTR_SHORT.items()}))[0],
+            "base_attributes": (ea := effective_attributes(attrs, bonus := implant_bonus(labels), _others(labels)))[0],
             "effective": ea[1],
             "implant_bonus": bonus,
+            "accelerator": accelerator(info, ea[3], now),
             "bonus_remaps": attrs.get("bonus_remaps", 0) if attrs else None,
             "last_remap": _dt(attrs.get("last_remap_date")),
             "next_remap": next_remap,
@@ -221,13 +225,41 @@ def queue_rows(db: Session, chars: list[Character], now: datetime | None = None)
             pct = max(0.0, min(1.0, (now - cur["start"]) / (cur["finish"] - cur["start"])))
         paused = bool(rows) and not cur["finish"]
         ends = rows[-1]["finish"] if rows and all(r["finish"] for r in rows) else None
+        # The skill in training: how much of its own training time is left. Under 5% (or
+        # an hour) it's about to finish and gets animated.
+        left = (cur["finish"] - now) if cur and cur["finish"] else None
+        soon = bool(left is not None and (left < timedelta(hours=1) or (pct is not None and pct >= 0.95)))
         out[ch.character_id] = {
             "entries": rows, "current": cur, "pct": pct, "paused": paused, "ends": ends,
             "sp_per_hour": rate, "clone_state": clone_state(rate),
+            "soon": soon, "heat": None if paused else queue_heat(ends - now if ends else None),
             "state": ("empty" if not rows else "paused" if paused
                       else "short" if ends and ends - now < timedelta(hours=24) else "training"),
         }
     return out
+
+
+# Queue running out: amber at 30 days, orange at 15, red at 5 (and it pulses below that).
+QUEUE_WARN_DAYS, QUEUE_DANGER_DAYS, QUEUE_EXTREME_DAYS = 30, 15, 5
+_HUES = ((QUEUE_WARN_DAYS, 45.0), (QUEUE_DANGER_DAYS, 25.0), (QUEUE_EXTREME_DAYS, 0.0))
+
+
+def queue_heat(left: timedelta | None) -> dict | None:
+    """How urgent a queue that runs out in `left` is: level (warn / danger / extreme) and a
+    hue that slides smoothly from amber (30 days) to red (5 days)."""
+    if left is None:
+        return None
+    days = max(left.total_seconds() / 86400, 0.0)
+    if days >= QUEUE_WARN_DAYS:
+        return None
+    level = ("extreme" if days < QUEUE_EXTREME_DAYS else
+             "danger" if days < QUEUE_DANGER_DAYS else "warn")
+    hue = 0.0
+    for (d1, h1), (d2, h2) in zip(_HUES, _HUES[1:]):
+        if d2 <= days <= d1:
+            hue = h2 + (h1 - h2) * (days - d2) / (d1 - d2)
+            break
+    return {"level": level, "hue": round(hue, 1), "days": days}
 
 
 def training_rate(rows: list[dict]) -> float | None:
@@ -298,18 +330,95 @@ _CODE_RE = _re.compile(r"^[A-Z]{1,4}-?\d{1,4}[A-Z]?$")
 BASE_ATTRIBUTE_POINTS = 99      # 5 x 17 + 14 remappable points, without implants
 
 
-def effective_attributes(attrs: dict, bonus: dict) -> tuple[dict, dict, bool]:
-    """(base, effective, implants_included). ESI's /attributes gives the remapped values;
-    the five base values always add up to 99, so anything above that is implant bonus
-    already counted in. Otherwise the implant bonus is added on top."""
+def effective_attributes(attrs: dict, bonus: dict,
+                         other_names: tuple | list = ()) -> tuple[dict, dict, bool, int]:
+    """(base, effective, implants_included, accelerator bonus).
+
+    ESI's /attributes gives the character's current values, implants included (and a
+    cerebral accelerator's bonus with them). The five remappable base values always add
+    up to 99, so: total - 99 - implant bonus = what an accelerator adds, the same to all
+    five attributes. If the total is below 99 + implants, ESI left the implants out and
+    they're added on top."""
     if not attrs or any(attrs.get(a) is None for a in ATTRS):
-        return {}, {}, False
-    total_bonus = sum(bonus.get(a, 0) for a in ATTRS)
-    included = total_bonus > 0 and sum(attrs[a] for a in ATTRS) > BASE_ATTRIBUTE_POINTS
-    if included:
-        base = {a: attrs[a] - bonus.get(a, 0) for a in ATTRS}
-        eff = {a: attrs[a] for a in ATTRS}
-    else:
+        return {}, {}, False, 0
+    total = sum(attrs[a] for a in ATTRS)
+    imp = sum(bonus.get(a, 0) for a in ATTRS)
+    extra = total - BASE_ATTRIBUTE_POINTS - imp
+    if extra < 0 and imp:                                   # implants not counted by ESI
         base = {a: attrs[a] for a in ATTRS}
-        eff = {a: attrs[a] + bonus.get(a, 0) for a in ATTRS}
-    return base, eff, included
+        return base, {a: attrs[a] + bonus.get(a, 0) for a in ATTRS}, False, 0
+    accel = extra // 5 if extra >= 5 and extra % 5 == 0 else 0
+    if accel and any("Genolution" in i for i in other_names):
+        accel = 0                  # those add attributes too; can't tell them apart
+    base = {a: attrs[a] - bonus.get(a, 0) - accel for a in ATTRS}
+    return base, {a: attrs[a] for a in ATTRS}, imp > 0, accel
+
+
+def accelerator(info: dict, detected: int, now: datetime) -> dict | None:
+    """The cerebral accelerator in use: what ESI's attributes show (+N to all), with when
+    it was first seen and the end time you entered (ESI doesn't give one). One you
+    entered by hand shows until its end time even if ESI's numbers don't include it."""
+    acc = info.get("accelerator") or {}
+    ends = _dt(acc.get("ends"))
+    bonus = detected or (acc.get("bonus") if ends and ends > now else 0)
+    if not bonus:
+        return None
+    if ends and ends <= now and detected:
+        ends = None                         # the end you set passed but it's still active
+    return {"bonus": bonus, "since": _dt(acc.get("seen")), "ends": ends,
+            "left": (ends - now) if ends else None, "detected": bool(detected),
+            "manual": not detected}
+
+
+def track_accelerator(db: Session, cid: int, detected: int) -> None:
+    """Remember when an accelerator was first seen; forget it once it's gone."""
+    info = get(db, cid)
+    acc = info.get("accelerator") or {}
+    if detected:
+        if acc.get("bonus") != detected or not acc.get("seen") or acc.get("manual"):
+            ends = _dt(acc.get("ends"))
+            keep = acc.get("ends") if ends and ends > utcnow() else None
+            update(db, cid, accelerator={"bonus": detected, "seen": acc.get("seen") or utcnow().isoformat(),
+                                         "ends": keep})
+    elif acc and not acc.get("manual"):
+        update(db, cid, accelerator=None)
+
+
+def _others(labels: list[dict]) -> list[str]:
+    return [i["full"] for i in labels if i.get("kind") != "attribute"]
+
+
+def set_accelerator_end(db: Session, cid: int, ends: datetime | None, bonus: int = 0) -> None:
+    """You tell the app when the accelerator runs out (ESI can't). With a bonus and none
+    detected, it's recorded by hand and shown until then."""
+    acc = dict(get(db, cid).get("accelerator") or {})
+    if ends is None:
+        update(db, cid, accelerator=None if acc.get("manual") else dict(acc, ends=None))
+        return
+    if not acc.get("bonus"):
+        if bonus <= 0:
+            return
+        acc = {"bonus": bonus, "seen": utcnow().isoformat(), "manual": True}
+    acc["ends"] = ends.isoformat()
+    update(db, cid, accelerator=acc)
+
+
+def implant_bonus(labels: list[dict]) -> dict[str, int]:
+    return {a: sum(i.get("bonus", 0) for i in labels if i.get("attr") == short)
+            for a, short in ATTR_SHORT.items()}
+
+
+def accelerators(db: Session, chars: list[Character], now: datetime | None = None) -> dict:
+    """{character id: accelerator} for the ones using one (for the portraits)."""
+    now = now or utcnow()
+    out = {}
+    for ch in chars:
+        info = get(db, ch.character_id)
+        names = _names(db, info.get("implants") or [])
+        labels = [implant_label(names.get(i, str(i))) for i in info.get("implants") or []]
+        detected = effective_attributes(info.get("attributes") or {}, implant_bonus(labels),
+                                        _others(labels))[3]
+        acc = accelerator(info, detected, now)
+        if acc:
+            out[ch.character_id] = acc
+    return out

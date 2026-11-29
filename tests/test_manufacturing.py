@@ -335,3 +335,48 @@ def test_missing_prices_are_fetched_in_the_background(client, seeded, monkeypatc
     page = client.get("/industry/manufacturing").text
     assert 'data-pricing="1"' in page and "Fetching Jita prices" in page
     assert any(GAS in ids for ids in _fetched)
+
+
+def test_short_build_stockpile_calls_out_hauls_and_makes_tasks(client, seeded, monkeypatch):
+    from app.models import Asset, AssetWatch, Location, MfgTask
+    from app.services import mfg
+    csrf = _naglfar_x2(client, seeded, monkeypatch)
+    for lid, name, sys_name in ((1_035_000_000_001, "AC2E-3 - Sotiyo", "AC2E-3"),
+                                (1_035_000_000_002, "R3W-XU - Keepstar", "R3W-XU")):
+        seeded.add(Location(location_id=lid, kind="structure", name=name, system_name=sys_name))
+    home = AssetWatch(kind="site", target_id=1_035_000_000_001, label="Build hangar")
+    far = AssetWatch(kind="site", target_id=1_035_000_000_002, label="Staging")
+    seeded.add_all([home, far])
+    for item, site, tid, qty in ((1, 1_035_000_000_001, PART, 1), (2, 1_035_000_000_002, PART, 10),
+                                 (3, 1_035_000_000_002, TRIT, 500)):
+        seeded.add(Asset(item_id=item, owner_type="character", owner_id=1, type_id=tid, quantity=qty,
+                         location_id=site, site_id=site))
+    seeded.commit()
+    client.post("/industry/manufacturing/stock", data={"csrf": csrf, "stockpile": f"w{home.id}", "use_jobs": "1"})
+    seeded.expire_all()
+    res = mfg.compute(seeded, mfg.project_data(mfg.draft(seeded)))
+    # Not hauling yet: Tritanium still to buy sits in Staging, so it's suggested.
+    assert not res.hauling and res.plan.from_stock[PART] == 1
+    sugg = {h["label"]: {r["type_id"]: r["qty"] for r in h["items"]} for h in res.hauls}
+    assert sugg == {"Staging": {TRIT: min(500, res.plan.buy[TRIT])}}
+    page = client.get("/industry/manufacturing").text
+    assert "Hauling to Build hangar" in page and "is short on" in page
+    assert "/jump?tab=route&frm=R3W-XU&to=AC2E-3" in page
+    # Hauling on: the plates and Tritanium in Staging cover the build, and are listed.
+    client.post("/industry/manufacturing/haul", data={"csrf": csrf, "haul": "1"})
+    seeded.expire_all()
+    res = mfg.compute(seeded, mfg.project_data(mfg.draft(seeded)))
+    moved = {r["type_id"]: r["qty"] for r in res.hauls[0]["items"]}
+    assert res.hauling and moved[PART] == min(10, res.before.demand[PART] - 1)
+    assert res.plan.from_stock[PART] == 1 + moved[PART]
+    # Tasks: one per place hauled from, done and reopened.
+    client.post("/industry/manufacturing/tasks/haul", data={"csrf": csrf})
+    seeded.expire_all()
+    t = seeded.scalar(select(MfgTask))
+    assert (t.from_label, t.from_system, t.to_label, t.to_system) == ("Staging", "R3W-XU", "Build hangar", "AC2E-3")
+    assert t.status == "open" and "Capital Armor Plates" in t.items
+    page = client.get("/industry/manufacturing").text
+    assert "Haul 2 item types to Build hangar" in page
+    client.post(f"/industry/manufacturing/tasks/{t.id}", data={"csrf": csrf, "action": "done"})
+    seeded.expire_all()
+    assert seeded.get(MfgTask, t.id).status == "done"

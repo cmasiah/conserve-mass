@@ -120,6 +120,20 @@ def attention(db: Session, now: datetime, *, bot_configured: bool, bot_ready: bo
                             .where(Notification.status == "pending")) or 0
         items.append(Attention("warn", f"Discord bot not connected ({pending} alerts pending)",
                                "/system"))
+    # Skill queues: empty or paused, or running out within 30 days (alerts on only).
+    for r in skill_queues(db, now):
+        if r["level"] in ("ok", "muted"):
+            continue
+        ch = r["character"]
+        href = f"/characters?tab=queues#q{ch.character_id}"
+        if r["state"] == "Paused":
+            text = (f"{ch.name}'s skill queue is paused: start it, ignore the character "
+                    "(Alert off), or add Multiple Character Training if another one trains")
+        elif r["state"] == "Empty":
+            text = f"{ch.name}'s skill queue is empty"
+        else:
+            text = f"{ch.name}'s skill queue {r['state'].lower()}"
+        items.append(Attention(r["level"], text, href))
     if update_available:
         items.append(Attention("info", f"Update available: {latest}", "/system"))
     return items
@@ -244,20 +258,26 @@ def skill_queues(db: Session, now: datetime) -> list[dict]:
         Character, Character.character_id == SkillQueue.character_id)
         .where(Character.track_skills.is_(True))).all()
     names = _names(db, {q.current_skill_id for q, _ in rows})
+    from app.services.charinfo import queue_heat
     out = []
     for q, ch in rows:
+        heat = None
         if not ch.queue_alerts and (q.length == 0 or q.queue_end is None):
-            state, level, order = ("Empty" if q.length == 0 else "Paused"), "muted", 4
+            state, level, order = ("Empty" if q.length == 0 else "Paused"), "muted", 5
         elif q.length == 0:
             state, level, order = "Empty", "bad", 0
         elif q.queue_end is None:
             state, level, order = "Paused", "warn", 1
-        elif q.queue_end - now < timedelta(days=1):
-            state, level, order = "Ends soon", "warn", 2
+        elif ch.queue_alerts and (heat := queue_heat(q.queue_end - now)):
+            left = q.queue_end - now
+            when = (f"{int(left.total_seconds() // 3600)}h" if left < timedelta(days=1)
+                    else f"{left.days}d")
+            state = f"Ends in {when}"
+            level, order = {"extreme": ("bad", 2), "danger": ("warn", 3), "warn": ("info", 4)}[heat["level"]]
         else:
-            state, level, order = "Training", "ok", 3
+            state, level, order = "Training", "ok", 6
         out.append({"character": ch, "q": q, "state": state, "level": level, "order": order,
-                    "skill": names.get(q.current_skill_id) if q.current_skill_id else None})
+                    "heat": heat, "skill": names.get(q.current_skill_id) if q.current_skill_id else None})
     out.sort(key=lambda r: (r["order"], r["q"].queue_end or now, r["character"].name or ""))
     return out
 

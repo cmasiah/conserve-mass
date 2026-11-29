@@ -73,7 +73,14 @@ input.qty { width: 120px; text-align: right; padding: 3px 6px; }
 .grp-toggle svg { margin-right: 0; }
 .shop-toggle[aria-pressed="true"] { border-color: var(--accent); color: var(--accent); background: rgba(232, 163, 60, .1); }
 .mat-table .where { white-space: nowrap; }
-.where-place { color: var(--muted); }
+/* Places under an expanded "N places" row: near-white so they read easily, set apart from
+   one-place rows by an indent, a thin accent rule and a slightly tinted background. */
+.mat-table tr.grp-item td { background: rgba(79,179,217,.045); }
+.mat-table tr.grp-item td.where-place { color: #e6ebf1; padding-left: 22px; position: relative; }
+.mat-table tr.grp-item td.where-place::before { content: ""; position: absolute; left: 10px; top: 6px; bottom: 6px;
+  width: 2px; border-radius: 2px; background: rgba(79,179,217,.55); }
+.mat-table tr.grp-item td.num { color: #e6ebf1; }
+.mat-table tr.grp-item td.num.muted { color: var(--muted); }
 
 .places-tree [hidden] { display: none !important; }
 

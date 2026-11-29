@@ -273,6 +273,7 @@ def characters(request: Request, tab: str = "list", db: Session = Depends(get_db
                   implants=charinfo.implant_rows(db, shown) if tab == "implants" else {},
                   skills=charinfo.skill_rows(db, shown) if tab == "skills" else {},
                   queues=charinfo.queue_rows(db, shown) if tab == "queues" else {},
+                  accel=charinfo.accelerators(db, chars),
                   now=utcnow(), sync_feeds=sync_info.feeds(db, "industry"))
 
 
@@ -280,7 +281,7 @@ def characters(request: Request, tab: str = "list", db: Session = Depends(get_db
 def character_card(request: Request, character_id: int, db: Session = Depends(get_db)):
     """Detail card for one character (opened as a dialog from the Characters tabs)."""
     from app.services import charinfo
-    from app.web.templating import templates
+    from app.web.templating import csrf_token, templates
     ch = db.get(Character, character_id)
     if not ch:
         raise HTTPException(404)
@@ -292,7 +293,31 @@ def character_card(request: Request, character_id: int, db: Session = Depends(ge
         "imp": charinfo.implant_rows(db, [ch])[character_id],
         "sk": charinfo.skill_rows(db, [ch])[character_id],
         "q": charinfo.queue_rows(db, [ch])[character_id],
-        "now": utcnow()})
+        "now": utcnow(), "csrf": csrf_token(request)})
+
+
+@router.post("/characters/{character_id}/accelerator")
+def set_accelerator(request: Request, character_id: int, csrf: str = Form(""),
+                    days: str = Form(""), hours: str = Form(""), bonus: str = Form(""),
+                    clear: str = Form(""), db: Session = Depends(get_db)):
+    """When this character's cerebral accelerator runs out (ESI doesn't say)."""
+    from app.services import charinfo
+    require_csrf(request, csrf)
+    if not db.get(Character, character_id):
+        raise HTTPException(404)
+
+    def num(v):
+        try:
+            return max(0.0, float(str(v).strip() or 0))
+        except ValueError:
+            return 0.0
+    left = timedelta(days=num(days), hours=num(hours))
+    ends = None if clear or not left else utcnow() + left
+    charinfo.set_accelerator_end(db, character_id, ends, int(num(bonus)))
+    db.commit()
+    if request.headers.get("x-requested-with") == "fetch":
+        return JSONResponse({"ok": True})
+    return _redirect("/characters?tab=implants#chars")
 
 
 @router.post("/characters/{character_id}/track")
