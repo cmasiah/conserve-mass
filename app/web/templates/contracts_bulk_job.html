@@ -102,8 +102,65 @@
       <button name="mode" value="fuel" class="{{ 'primary' if cur == 'fuel' and stale }} {{ 'chosen' if cur == 'fuel' }}" data-busy="Planning…"
         title="Each JF goes wherever saves the most fuel and jumps; JFs split up, so many more cynos">⛽ Least fuel</button></form>
   </div>
+  {% set live_ids = job.live | map(attribute='contract_id') | list %}
+  {% set n_in = live_ids | reject('in', skip) | list | length %}
+  <details class="plan-pick" {{ 'open' if skip or not plan }}>
+    <summary><strong>Contracts in this plan</strong> <span class="pill small {{ 'warn' if skip }}">{{ n_in }} of {{ live_ids | length }}</span>
+      <span class="small muted">Untick contracts or whole systems to leave them for another day.</span></summary>
+    <form method="post" action="/contracts/bulk/{{ job.id }}/selection" class="pick-form">
+      <input type="hidden" name="csrf" value="{{ csrf }}">
+      <div class="pick-grid">
+      {% for p in pickups %}{% set ids = p.contracts | map(attribute='contract_id') | list %}
+        <fieldset class="pick-sys">
+          <legend><label><input type="checkbox" class="pick-all" {{ 'checked' if ids | reject('in', skip) | list }}>
+            <strong>{{ p.name }}</strong></label> <span class="small muted">{{ p.contracts | length }} contract{{ 's' if p.contracts | length != 1 }} · {{ p.m3 | m3 }}</span></legend>
+          {% for c in p.contracts %}
+            <label class="pick-c small"><input type="checkbox" name="c" value="{{ c.contract_id }}" {{ '' if c.contract_id in skip else 'checked' }}
+              data-m3="{{ c.volume_m3 or 0 }}">
+              <span>{{ c.start_location.name if c.start_location else c.contract_id }}</span>
+              <span class="muted">{{ (c.volume_m3 or 0) | m3 }}{% if c.value_isk %} · {{ c.value_isk | isk }}{% endif %}</span></label>
+          {% endfor %}
+        </fieldset>
+      {% endfor %}
+      </div>
+      <div class="toolbar pick-bar">
+        <span class="small"><strong class="pick-count">{{ n_in }}</strong> selected · <span class="pick-m3"></span></span>
+        <span class="spacer"></span>
+        <button type="button" class="small" data-pick="all">All</button><button type="button" class="small" data-pick="none">None</button>
+        <button class="small">Save selection</button>
+        <button class="small primary" name="plan" value="{{ plan.mode if plan else 'convoy' }}" data-busy="Planning…">Plan selected</button>
+      </div>
+    </form>
+  </details>
+  <script>
+  (() => {
+    const f = document.querySelector('.pick-form');
+    if (!f) return;
+    const boxes = () => [...f.querySelectorAll('input[name=c]')];
+    const fmt = n => n >= 1e6 ? (n / 1e6).toFixed(2) + 'M m³' : n >= 1e3 ? (n / 1e3).toFixed(1) + 'k m³' : Math.round(n) + ' m³';
+    function sync() {
+      f.querySelectorAll('.pick-sys').forEach(fs => {
+        const cs = [...fs.querySelectorAll('input[name=c]')], on = cs.filter(c => c.checked).length;
+        const all = fs.querySelector('.pick-all');
+        all.checked = on > 0; all.indeterminate = on > 0 && on < cs.length;
+      });
+      const on = boxes().filter(c => c.checked);
+      f.querySelector('.pick-count').textContent = on.length;
+      f.querySelector('.pick-m3').textContent = fmt(on.reduce((s, c) => s + (+c.dataset.m3 || 0), 0));
+    }
+    f.addEventListener('change', e => {
+      if (e.target.classList.contains('pick-all'))
+        e.target.closest('.pick-sys').querySelectorAll('input[name=c]').forEach(c => { c.checked = e.target.checked; });
+      sync();
+    });
+    f.querySelectorAll('[data-pick]').forEach(b => b.addEventListener('click', () => {
+      boxes().forEach(c => { c.checked = b.dataset.pick === 'all'; }); sync();
+    }));
+    sync();
+  })();
+  </script>
   {% if old_plan %}<div class="flash warn small">This plan was made by the old trip planner. <strong>Re-plan</strong> for the fleet tour (sorties, fits, fatigue, cynos and the map).</div>
-  {% elif stale %}<div class="flash warn small">The job changed since this plan (contracts, destination or pilots). <strong>Re-plan</strong> to update it; sorties you've started are kept and the tour continues from where each JF is.</div>{% endif %}
+  {% elif stale %}<div class="flash warn small">The job changed since this plan (contracts chosen, destination or pilots). <strong>Re-plan</strong> to update it; sorties you've started are kept and the tour continues from where each JF is.</div>{% endif %}
   {% if not plan %}
     <p class="small muted">Plans one tour for your jump freighters from {{ hubs[0].name if hubs else 'your home hub' }}: jump empty to the nearest pickup, load the most it has (with as many JFs as that needs; the others wait), jump loaded to {{ dest.name if dest else 'the destination' }}, then on to the next pickup from there, until everything is moved, and finally home. Each JF fits only as many ORE expanders as its load needs. Every jump is a step, with its cyno, fuel and jump fatigue (starting from none), and the whole tour is drawn on a map.</p>
   {% else %}

@@ -163,7 +163,52 @@
 </script>
 {% endif %}
 <main>
-  {% if flash %}<div class="flash {{ flash.level }}">{{ flash.msg }}</div>{% endif %}
+  {% if flash and flash.level == 'update' %}
+  <div class="update-drop" role="status"><span class="ud-icon">⬆</span><span>{{ flash.msg }}</span>
+    <button type="button" class="ud-x" aria-label="Close">✕</button></div>
+  {% elif flash %}<div class="flash {{ flash.level }}">{{ flash.msg }}</div>{% endif %}
+  {% set vi = version_info() %}
+  {% if vi.update_available and request.url.path in ('/', '/system') and not (flash and flash.level == 'update') %}
+  <div class="update-drop" role="status" data-key="upd:{{ vi.available_text }}"><span class="ud-icon">⬆</span>
+    <span>{{ vi.available_text }}</span>
+    {% if request.url.path != '/system' %}<a class="ud-go" href="/system">View</a>{% endif %}
+    <button type="button" class="ud-x" aria-label="Dismiss">✕</button></div>
+  {% endif %}
+  <script>
+  (() => {
+    document.querySelectorAll('.update-drop').forEach(el => {
+      const key = el.dataset.key;
+      try { if (key && sessionStorage.getItem(key)) { el.remove(); return; } } catch (e) {}
+      requestAnimationFrame(() => setTimeout(() => el.classList.add('in'), 60));
+      el.querySelector('.ud-x').addEventListener('click', () => {
+        el.classList.remove('in');
+        try { if (key) sessionStorage.setItem(key, '1'); } catch (e) {}
+        setTimeout(() => el.remove(), 350);
+      });
+    });
+  })();
+  </script>
+  <script>
+  // Hover tips: pinned to the viewport so tables and scroll boxes don't clip them.
+  (() => {
+    function place(tip) {
+      const body = tip.querySelector(':scope > .tip-body');
+      if (!body) return;
+      body.classList.add('tip-fixed');
+      const r = tip.getBoundingClientRect(), w = body.offsetWidth, h = body.offsetHeight;
+      let left = body.classList.contains('tip-left') ? r.right - w : r.left;
+      left = Math.max(8, Math.min(left, innerWidth - w - 8));
+      let top = r.bottom + 8;
+      if (top + h > innerHeight - 8 && r.top - h - 8 > 8) top = r.top - h - 8;
+      body.style.left = left + 'px';
+      body.style.top = top + 'px';
+    }
+    const hit = e => { const t = e.target.closest && e.target.closest('.tip'); if (t) place(t); };
+    document.addEventListener('mouseover', hit);
+    document.addEventListener('focusin', hit);
+    addEventListener('scroll', () => document.querySelectorAll('.tip:hover, .tip:focus-within').forEach(place), true);
+  })();
+  </script>
   {% block content %}{% endblock %}
 </main>
 </body>

@@ -134,8 +134,7 @@ def attention(db: Session, now: datetime, *, bot_configured: bool, bot_ready: bo
         else:
             text = f"{ch.name}'s skill queue {r['state'].lower()}"
         items.append(Attention(r["level"], text, href))
-    if update_available:
-        items.append(Attention("info", f"Update available: {latest}", "/system"))
+    # An available update shows as the slide-down banner instead (base.html).
     return items
 
 

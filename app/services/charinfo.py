@@ -164,6 +164,7 @@ def implant_rows(db: Session, chars: list[Character], now: datetime | None = Non
             "other_implants": [i for i in labels if i["kind"] != "attribute"],
             # All five attribute slots at +5 (Improved): a full +5 set.
             "full_set": {i["attr"] for i in labels if i.get("bonus") == 5} == set(ATTRIBUTE_IMPLANTS.values()),
+            **implant_grade([i for i in labels if i["kind"] == "attribute"], len(imps)),
             "attributes": {a: attrs.get(a) for a in ATTRS} if attrs else {},
             "base_attributes": (ea := effective_attributes(attrs, bonus := implant_bonus(labels), _others(labels)))[0],
             "effective": ea[1],
@@ -209,6 +210,7 @@ def skill_rows(db: Session, chars: list[Character]) -> dict:
 
 def queue_rows(db: Session, chars: list[Character], now: datetime | None = None) -> dict:
     now = now or utcnow()
+    skill_attrs = skill_attributes(db)
     out = {}
     for ch in chars:
         entries = [e for e in (get(db, ch.character_id).get("queue") or [])
@@ -229,14 +231,107 @@ def queue_rows(db: Session, chars: list[Character], now: datetime | None = None)
         # an hour) it's about to finish and gets animated.
         left = (cur["finish"] - now) if cur and cur["finish"] else None
         soon = bool(left is not None and (left < timedelta(hours=1) or (pct is not None and pct >= 0.95)))
+        info = get(db, ch.character_id)
+        speed = None
+        if cur and not paused:
+            speed = training_speed(info, (skill_attrs or {}).get(entries[0]["skill_id"]), rate, db)
         out[ch.character_id] = {
             "entries": rows, "current": cur, "pct": pct, "paused": paused, "ends": ends,
-            "sp_per_hour": rate, "clone_state": clone_state(rate),
+            "sp_per_hour": rate, "clone_state": clone_state(rate), "speed": speed,
             "soon": soon, "heat": None if paused else queue_heat(ends - now if ends else None),
             "state": ("empty" if not rows else "paused" if paused
                       else "short" if ends and ends - now < timedelta(hours=24) else "training"),
         }
     return out
+
+
+# ------------------------------------------------------------------ training speed
+
+SKILL_ATTRS_KEY = "charinfo:skill_attrs"     # {skill id: [primary, secondary]}
+DOGMA_PRIMARY, DOGMA_SECONDARY = 180, 181
+ATTR_BY_DOGMA = {164: "charisma", 165: "intelligence", 166: "memory", 167: "perception", 168: "willpower"}
+NEUTRAL_POINTS = 20                          # an even map: every attribute about 20
+BEST_PRIMARY, BEST_SECONDARY = 27, 21        # all-in remap: 27 primary, the rest to secondary
+SKILL_LOOKUPS = 40                           # ESI type lookups per sync
+
+
+def skill_attributes(db: Session) -> dict[int, tuple[str, str]]:
+    row = db.get(Setting, SKILL_ATTRS_KEY)
+    try:
+        raw = json.loads(row.value) if row else {}
+    except ValueError:
+        raw = {}
+    return {int(k): tuple(v) for k, v in raw.items() if isinstance(v, list) and len(v) == 2}
+
+
+def store_skill_attributes(db: Session, found: dict[int, tuple[str, str]]) -> None:
+    have = {str(k): list(v) for k, v in skill_attributes(db).items()}
+    have.update({str(k): list(v) for k, v in found.items()})
+    row = db.get(Setting, SKILL_ATTRS_KEY) or Setting(key=SKILL_ATTRS_KEY, value="{}")
+    row.value = json.dumps(have)
+    db.merge(row)
+
+
+async def ensure_skill_attributes() -> int:
+    """Look up the primary and secondary attribute of skills in training queues that
+    aren't known yet (public ESI type data; cached for good)."""
+    with session_scope() as db:
+        known = skill_attributes(db)
+        want = set()
+        for row in db.query(Setting).filter(Setting.key.like("charinfo:%")):
+            if row.key == SKILL_ATTRS_KEY:
+                continue
+            try:
+                q = json.loads(row.value).get("queue") or []
+            except ValueError:
+                continue
+            want |= {e["skill_id"] for e in q[:1] if e.get("skill_id")}
+    missing = sorted(want - set(known))[:SKILL_LOOKUPS]
+    found = {}
+    for sid in missing:
+        try:
+            t = await esi.get(f"/universe/types/{sid}")
+        except Exception as e:  # noqa: BLE001 — a lookup can wait for the next sync
+            log.info("Skill attribute lookup failed for %s: %s", sid, e)
+            continue
+        d = {a.get("attribute_id"): a.get("value") for a in t.get("dogma_attributes") or []}
+        p, sec = ATTR_BY_DOGMA.get(int(d.get(DOGMA_PRIMARY) or 0)), ATTR_BY_DOGMA.get(int(d.get(DOGMA_SECONDARY) or 0))
+        if p and sec:
+            found[sid] = (p, sec)
+    if found:
+        with session_scope() as db:
+            store_skill_attributes(db, found)
+            db.commit()
+    return len(found)
+
+
+def training_speed(info: dict, attrs: tuple[str, str] | None, rate: float | None,
+                   db: Session | None = None) -> dict | None:
+    """How fast the skill in training goes, against two baselines with the same implants
+    and accelerator: an even map (20 in every attribute) and the best remap for it (27
+    primary / 21 secondary). Omega trains at (primary + secondary / 2) SP a minute."""
+    out = {"rate": rate, "known": False}
+    a = info.get("attributes") or {}
+    if not attrs or not a:
+        return out if rate else None
+    p, sec = attrs
+    names = _names(db, info.get("implants") or []) if db is not None else {}
+    labels = [implant_label(names.get(i, str(i))) for i in info.get("implants") or []]
+    bonus = implant_bonus(labels)
+    base, eff, _inc, accel = effective_attributes(a, bonus, _others(labels))
+    if not eff:
+        return out if rate else None
+    expected = (eff[p] + eff[sec] / 2) * 60
+    factor = 0.5 if rate and rate < expected * 0.75 else 1.0          # Alpha trains at half
+    now = rate or expected * factor
+    extra_p, extra_s = bonus.get(p, 0) + accel, bonus.get(sec, 0) + accel
+    neutral = (NEUTRAL_POINTS + extra_p + (NEUTRAL_POINTS + extra_s) / 2) * 60 * factor
+    best = (BEST_PRIMARY + extra_p + (BEST_SECONDARY + extra_s) / 2) * 60 * factor
+    return {"rate": now, "known": True, "primary": p, "secondary": sec,
+            "p_val": eff[p], "s_val": eff[sec], "p_base": base[p], "s_base": base[sec],
+            "p_bonus": bonus.get(p, 0), "s_bonus": bonus.get(sec, 0), "accel": accel,
+            "boosted": bool(extra_p or extra_s), "alpha": factor < 1,
+            "neutral": neutral, "best": best, "vs_neutral": now / neutral - 1, "of_best": now / best}
 
 
 # Queue running out: amber at 30 days, orange at 15, red at 5 (and it pulses below that).
@@ -401,6 +496,26 @@ def set_accelerator_end(db: Session, cid: int, ends: datetime | None, bonus: int
         acc = {"bonus": bonus, "seen": utcnow().isoformat(), "manual": True}
     acc["ends"] = ends.isoformat()
     update(db, cid, accelerator=acc)
+
+
+def implant_grade(attr_labels: list[dict], total: int) -> dict:
+    """How a character's attribute implants rank: the best grade worn (+5, +4, +3), how
+    many slots wear it, a sort key (+5 wearers first, then +4, +3; more of them first),
+    and `missing_one` when four of the five slots share a grade and the fifth doesn't."""
+    by_attr = {i["attr"]: i.get("bonus", 0) for i in attr_labels if i.get("attr")}
+    grade = max(by_attr.values(), default=0)
+    at_grade = sum(1 for b in by_attr.values() if b == grade) if grade else 0
+    missing = None
+    for g in (5, 4, 3):
+        have = [a for a, b in by_attr.items() if b >= g]
+        if len([a for a, b in by_attr.items() if b == g]) >= 4 and len(have) == 4:
+            gap = next(a for a in ATTRIBUTE_IMPLANTS.values() if a not in have)
+            slot = {"Per": 1, "Mem": 2, "Wil": 3, "Int": 4, "Cha": 5}[gap]
+            missing = {"grade": g, "attr": gap, "slot": slot,
+                       "name": next(n for n, a in ATTRIBUTE_IMPLANTS.items() if a == gap)}
+            break
+    return {"grade": grade, "at_grade": at_grade, "missing_one": missing,
+            "sort_key": grade * 1000 + at_grade * 100 + total}
 
 
 def implant_bonus(labels: list[dict]) -> dict[str, int]:

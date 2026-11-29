@@ -352,8 +352,9 @@ async def sync_skills() -> None:
             db.commit()
 
     # Implants, jump clones and attributes for the Characters page tabs (own session).
-    from app.services.charinfo import sync_character_info
+    from app.services.charinfo import ensure_skill_attributes, sync_character_info
     await sync_character_info()
+    await ensure_skill_attributes()       # what each skill in training trains on
 
 
 def _parse_dt(v):

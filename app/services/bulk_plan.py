@@ -805,12 +805,38 @@ def _route_fn(db, profile):
     return route
 
 
-def job_cargo(db, job, volumes: dict[int, float]) -> list[PickupCargo]:
-    """The job's live contracts as cargo per pickup system. A type with no known volume
-    takes its share of the contract's m3."""
+SKIP_KEY = "bulk:skip:{job_id}"
+
+
+def skipped(db, job_id: int) -> set[int]:
+    """Contracts left out of the plan for now (haul them another day)."""
+    from app.models import Setting
+    row = db.get(Setting, SKIP_KEY.format(job_id=job_id))
+    return set(json.loads(row.value)) if row and row.value else set()
+
+
+def set_skipped(db, job_id: int, ids: set[int]) -> None:
+    from app.models import Setting
+    key = SKIP_KEY.format(job_id=job_id)
+    row = db.get(Setting, key)
+    if not ids:
+        if row is not None:
+            db.delete(row)
+        return
+    if row is None:
+        db.add(Setting(key=key, value=json.dumps(sorted(ids))))
+    else:
+        row.value = json.dumps(sorted(ids))
+
+
+def job_cargo(db, job, volumes: dict[int, float], skip: set[int] = frozenset()) -> list[PickupCargo]:
+    """The job's live contracts as cargo per pickup system (minus any left out for now).
+    A type with no known volume takes its share of the contract's m3."""
     from app.models import MapSystem
     by_sys: dict[int, PickupCargo] = {}
     for c in job.live:
+        if c.contract_id in skip:
+            continue
         loc = c.start_location
         if not loc or not loc.system_id:
             continue
@@ -868,7 +894,8 @@ async def make_plan(job_id: int, mode: str | None = None) -> dict:
         started = [i for i, s in enumerate(old_sorties) if any(st["id"] in done for st in steps(s))]
         kept = [s for s in old_sorties[:started[-1] + 1] if s["kind"] == "haul"] if started else []
         state = kept[-1]["state"] if kept else {}
-        cargo = job_cargo(db, job, volumes)
+        skip = skipped(db, job.id) & {c.contract_id for c in job.live}
+        cargo = job_cargo(db, job, volumes, skip)
         taken = loaded_cargo(kept)
         for p in cargo:
             for c in p.items:
@@ -896,7 +923,8 @@ async def make_plan(job_id: int, mode: str | None = None) -> dict:
                             "full": round(fits(p)[-1].cap), "light": round(fits(p)[0].cap)}
                            for p in profs]
         result["range"] = round(min(p.range_ly for p in profs), 3)
-        fp = fingerprint([c.contract_id for c in job.live], dest.system_id,
+        result["skipped"] = sorted(skip)
+        fp = fingerprint([c.contract_id for c in job.live if c.contract_id not in skip], dest.system_id,
                          [p.character_id for p in profs])
         row = job.plan or BulkPlan(job_id=job.id, created_at=utcnow())
         row.data, row.fingerprint, row.updated_at = json.dumps(result), fp, utcnow()
@@ -915,7 +943,9 @@ def current_fingerprint(db, job) -> str:
     dest = job.dest_system_id or (bulk.nearest_hub(db, job).system_id
                                   if bulk.nearest_hub(db, job) else None)
     profs = [p for p in jump.profiles(db, enabled_only=True) if p.ready]
-    return fingerprint([c.contract_id for c in job.live], dest, [p.character_id for p in profs])
+    skip = skipped(db, job.id)
+    return fingerprint([c.contract_id for c in job.live if c.contract_id not in skip], dest,
+                       [p.character_id for p in profs])
 
 
 # ------------------------------------------------------------------ costs and pricing

@@ -16,7 +16,7 @@
     </div>
     <div class="ver-status">
       {% if ver.update_available %}
-        <span class="pill warn">{{ 'New beta build' if ver.channel == 'beta' else ver.latest ~ '' }} available</span>
+        <span class="pill warn">{{ ver.available_text }}</span>
       {% elif ver.building %}
         <span class="pill" title="GitHub is still building and testing it">Update building…</span>
       {% elif ver.latest %}<span class="pill ok">Up to date</span>

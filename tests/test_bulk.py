@@ -214,8 +214,17 @@ def test_exposure_and_hauled_across_couriers_and_bulk(client, seeded):
     assert e.now == 3e9 and e.hauled_all == 47e9
 
     dash = client.get("/hauling").text
-    assert "Exposure now" in dash and "Collateral / value moved" in dash and "exp-bar" in dash
+    assert "In transit · exposure now" in dash and "Collateral / value moved" in dash and "exp-bar" in dash
     assert "/hauling/revenue" in dash and "all time" in dash
+    for what in ("exposure", "delivered", "moved", "collateral"):
+        assert f"/hauling/breakdown?what={what}" in dash
+    # Drill-downs: what each number is made of.
+    page = client.get("/hauling/breakdown?what=exposure").text
+    assert "/contracts/10" in page and "3.00B" in page and "/contracts/11" not in page
+    page = client.get("/hauling/breakdown?what=collateral&period=all").text
+    assert "/contracts/11" in page and "/contracts/bulk/" in page and "47.00B" in page
+    page = client.get("/hauling/breakdown?what=moved").text
+    assert "/contracts/11" in page
     cust = client.get(f"/customers/{ISSUER}").text
     assert "Bulk jobs" in cust and "Collateral hauled" in cust
     lst = client.get("/customers").text            # bulk-only customer is listed

@@ -418,15 +418,51 @@ def _merged(lines: list[tuple]) -> list[tuple[str, int]]:
     return sorted((n, max(total.get(n, 0), places.get(n, 0))) for n in set(total) | set(places))
 
 
+def material_values(db: Session, every: list) -> tuple[dict[int, float], set[int]]:
+    """ISK per unit for the Materials page: Jita buy, else Jita sell, else CCP's average.
+    Also returns the types with no Jita price (or one older than an hour) to fetch."""
+    from datetime import timedelta as _td
+    from app.models import AdjustedPrice, MarketPrice
+    ids = {ln.type_id for ln in every}
+    if not ids:
+        return {}, set()
+    mp = {p.type_id: p for p in db.scalars(select(MarketPrice).where(MarketPrice.type_id.in_(ids)))}
+    adj = {p.type_id: p.average or p.adjusted for p in db.scalars(
+        select(AdjustedPrice).where(AdjustedPrice.type_id.in_(ids)))}
+    unit, stale = {}, set()
+    cutoff = utcnow() - _td(hours=1)
+    for t in ids:
+        p = mp.get(t)
+        v = (p.jita_buy or p.jita_sell) if p else None
+        unit[t] = v or adj.get(t) or 0.0
+        if p is None or not p.updated_at or p.updated_at < cutoff:
+            stale.add(t)
+    return unit, stale
+
+
+_price_tasks: set = set()
+
+
 @router.get("/materials")
-def materials_page(request: Request, scope: str = "watched", mode: str = "",
-                   db: Session = Depends(get_db)):
+async def materials_page(request: Request, scope: str = "watched", mode: str = "",
+                         db: Session = Depends(get_db)):
     sections, every = material_lines(db, scope)
     where = material_places(db, scope, _context(db))
     cats = svc.categories(db, {ln.type_id for ln in every})
+    unit, stale = material_values(db, every)
     for ln in every:
         ln.where = where.get(ln.type_id, [])
         ln.icon = svc.icon_variant(ln.name, cats.get(ln.type_id))
+        ln.unit = unit.get(ln.type_id, 0.0)
+        ln.value = ln.quantity * ln.unit
+    totals = {g: sum(ln.value for ln in lines) for g, lines in sections.items()}
+    grand = sum(totals.values())
+    if stale:
+        import asyncio
+        from app.services import prices
+        t = asyncio.get_running_loop().create_task(prices.ensure(stale))
+        _price_tasks.add(t)
+        t.add_done_callback(_price_tasks.discard)
     # Stock levels per stockpile (several watched places) on top of the all-places ones.
     place_shop = [(ln.name, p["short"], p["label"]) for ln in every if len(ln.where) > 1
                   for p in ln.where if p["short"]]
@@ -436,7 +472,9 @@ def materials_page(request: Request, scope: str = "watched", mode: str = "",
     selling = sorted([(ln.name, ln.excess, None) for ln in every if ln.excess] + place_sell)
     from app.models import Setting
     from app.services import restock
+    db.commit()
     return render(request, "industry_materials.html", sections=sections, scope=scope,
+                  totals=totals, grand=grand, pricing=bool(stale),
                   shop_mode=mode == "shop", restock=restock.plan(db) if scope != "all" else [],
                   restock_auto=db.get(Setting, RESTOCK_AUTO_KEY) is not None,
                   shopping=shopping, selling=selling,

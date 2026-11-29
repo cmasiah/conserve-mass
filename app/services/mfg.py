@@ -33,13 +33,15 @@ DEFAULTS = {
     "me": 10, "te": 20,                # blueprint copies you buy
     "capital_me": 0, "capital_te": 0,  # capital hull copies
     "reaction_runs": 250,              # runs per reaction job (250 or 500 recommended)
+    "slot_reserve": True,              # slot plan keeps one slot per character free
     "scc": calc.SCC_SURCHARGE,
     "index_overrides": {},             # "system_id:activity" -> percent
-    # Buying: Jita buy or sell per material group, optionally plus shipping to the hub.
-    "price_source": "buy",
-    "ship_default": False,
-    "group_sources": {},               # group_id -> "buy" | "sell" | "buy+ship" | "sell+ship"
-    "shipping": {},                    # hub name -> {"isk_m3": ISK per m3, "collateral_pct": %}
+    # Buying: per material category (mfg_supply.CATEGORIES): buy | sell | depth | depth+ship.
+    "cat_sources": {},
+    # Shipping to and from Jita.
+    "import": {"isk_m3": 200.0, "collateral_pct": 0.5, "discount_pct": 0.0},
+    "export_same": True,
+    "export": {"isk_m3": 200.0, "collateral_pct": 0.5, "discount_pct": 0.0},
     # Selling.
     "markets": [dict(m) for m in supply.DEFAULT_MARKETS],
     "sell_market": "Jita",
@@ -69,6 +71,10 @@ def clear_caches() -> None:
 def settings(db: Session) -> dict:
     s = dict(DEFAULTS)
     s.update(_get_json(db, SETTINGS_KEY, {}))
+    # "FTN" was a placeholder for Fountain.
+    s["markets"] = [dict(m, name="Fountain") if m.get("name") == "FTN" else m for m in s["markets"]]
+    if s.get("sell_market") == "FTN":
+        s["sell_market"] = "Fountain"
     return s
 
 
@@ -338,6 +344,58 @@ def defaults_for(db: Session, type_id: int, project: dict | None = None) -> dict
     return out
 
 
+def row_runs(r: dict) -> int | None:
+    """Runs per job for a build-list row. A capital hull copy is always a
+    1-run copy (the game won't invent or copy more), so N hulls are N jobs
+    and no run-count ME savings; an original keeps whatever was set."""
+    if r.get("kind") == "capital" and not r.get("bpo"):
+        return 1
+    return r.get("runs_per_job")
+
+
+def new_row(db: Session, data: dict, type_id: int, units: int, me: int | None = None,
+            te: int | None = None, max_runs: int | None = None, bpo: bool = False) -> dict:
+    d = defaults_for(db, type_id, data)
+    me = d["me"] if me is None else me
+    te = d["te"] if te is None else te
+    if d["kind"] == "capital":
+        data["capital_me"], data["capital_te"] = me, te       # the next hull starts here
+    bpo = d["kind"] == "reaction" or bpo
+    runs = None if d["kind"] == "reaction" else (max_runs or d["max_runs"])
+    r = {"type_id": type_id, "units": max(1, units), "me": max(0, min(me, 10)),
+         "te": max(0, min(te, 20)), "bpo": bpo, "runs_per_job": runs,
+         "kind": d["kind"], "enabled": True}
+    r["runs_per_job"] = row_runs(r)
+    data["rows"].append(r)
+    return r
+
+
+def parse_bulk(db: Session, text: str) -> tuple[list[tuple[int, int, int | None, int | None]], list[str]]:
+    """Ravworks-style lines, `name quantity [ME] [TE]`, into (type id, units,
+    ME, TE). Names match buildable items exactly, ignoring case. Returns the
+    parsed rows and the lines it couldn't place."""
+    by_name = {low: tid for tid, _, low in _products(db)}
+    out, bad = [], []
+    for raw in (text or "").splitlines():
+        line = raw.strip().replace("\t", " ")
+        if not line:
+            continue
+        parts = line.split()
+        nums = []
+        while parts and len(nums) < 3 and re.fullmatch(r"[\d,]+x?", parts[-1]):
+            nums.insert(0, int(parts.pop().rstrip("x").replace(",", "")))
+        name = " ".join(parts).lower()
+        tid = by_name.get(name)
+        if tid is None or not nums:
+            bad.append(line)
+            continue
+        units = nums[0]
+        me = nums[1] if len(nums) > 1 else None
+        te = nums[2] if len(nums) > 2 else 0
+        out.append((tid, units, me, te))
+    return out, bad
+
+
 # ------------------------------------------------------------------ search
 
 def _products(db: Session) -> list[tuple[int, str, str]]:
@@ -450,13 +508,20 @@ def add_structure(db: Session, structure_id: int, name: str, type_id: int | None
     return row
 
 
+PIN_COLS = {"manufacturing": "pinned_manufacturing", "reaction": "pinned_reaction",
+            "research": "pinned_research"}
+
+
 def pin(db: Session, structure_id: int, activity: str) -> None:
+    """Toggle a role (manufacturing / reaction / research) on a structure. A hub has one
+    structure per role; one structure may hold several roles."""
     row = db.get(MfgStructure, structure_id)
-    if row is None:
+    if row is None or activity not in PIN_COLS:
         return
-    col = "pinned_reaction" if activity == "reaction" else "pinned_manufacturing"
+    col = PIN_COLS[activity]
+    on = not getattr(row, col)
     for s in structures(db, row.system_id):
-        setattr(s, col, s.structure_id == structure_id)
+        setattr(s, col, on and s.structure_id == structure_id)
 
 
 def structure_kind(db: Session, row: MfgStructure) -> str:
@@ -472,7 +537,7 @@ def families(row: MfgStructure) -> set[str]:
 
 
 def pinned(db: Session, system_id: int, activity: str) -> MfgStructure | None:
-    col = MfgStructure.pinned_reaction if activity == "reaction" else MfgStructure.pinned_manufacturing
+    col = getattr(MfgStructure, PIN_COLS.get(activity, "pinned_manufacturing"))
     return db.scalar(select(MfgStructure).where(MfgStructure.system_id == system_id, col.is_(True)))
 
 
@@ -634,6 +699,9 @@ class Result:
     gas: list[dict]                    # raw vs compressed gas (see gas_options)
     alchemy: list[dict]                # normal vs unrefined reactions (see alchemy_options)
     alchemy_credit: float              # byproducts of the unrefined reactions chosen, ISK
+    stock_places: dict = None          # {watch id: units on hand there} (all watched places)
+    manual: dict = None                # pasted stock {type: units}
+    manual_bad: list = None            # pasted names that aren't items
 
     @property
     def total(self) -> float:
@@ -696,15 +764,27 @@ def compute(db: Session, data: dict) -> Result:
     over = {int(k): calc.Settings(v.get("me", s["me"]), v.get("te", s["te"]), v.get("bpo", False),
                                   v.get("runs_per_job")) for k, v in data["overrides"].items()}
     rows = [{"type_id": r["type_id"], "units": r["units"], "me": r["me"], "te": r["te"],
-             "bpo": r.get("bpo", False), "runs_per_job": r.get("runs_per_job")}
+             "bpo": r.get("bpo", False), "runs_per_job": row_runs(r)}
             for r in data["rows"] if r.get("enabled", True)]
-    which = data.get("stockpile") or ""
-    # One stockpile picked: what's in the other watched places can be hauled over.
-    home_wid = int(which[1:]) if which.startswith("w") and which[1:].isdigit() else None
-    places = supply.stock_by_place(db) if home_wid else {}
-    others = {w: d for w, d in places.items() if w != home_wid}
+    choice = supply.stock_choice(data)
+    places = supply.stock_by_place(db) if choice["mode"] == "watched" else {}
+    chosen_places = {w: d for w, d in places.items() if w not in choice["off"]}
+    # A build-at place picked: what's in the other chosen places can be hauled over.
+    home_wid = choice["home"] if choice["home"] in chosen_places else None
+    others = {w: d for w, d in chosen_places.items() if w != home_wid} if home_wid else {}
     hauling = bool(home_wid and data.get("haul"))
-    on_hand = dict(places.get(home_wid, {})) if home_wid else (supply.stock(db, which) if which else {})
+    if home_wid:
+        on_hand = dict(chosen_places[home_wid])
+    else:
+        on_hand = {}
+        for d in chosen_places.values():
+            for t, n in d.items():
+                on_hand[t] = on_hand.get(t, 0) + n
+    manual, manual_bad = (supply.manual_stock(db, choice["manual"])
+                          if choice["mode"] != "none" and choice["manual"].strip() else ({}, []))
+    for t, n in manual.items():
+        on_hand[t] = on_hand.get(t, 0) + n
+    which = choice["mode"] if (chosen_places or manual) else ""
     local = dict(on_hand)
     if hauling:
         for d in others.values():
@@ -741,7 +821,7 @@ def compute(db: Session, data: dict) -> Result:
         moves = supply.allocate(dict(p.buy), others) if home_wid else {}
     # Groups bought by depth: price them again for the quantity actually bought.
     qty = {t: max(before.need.get(t, 0), p.buy.get(t, 0)) for t in set(before.need) | set(p.buy)}
-    if any(supply.source_for(s, getattr(tinfo0.get(t), "group_id", None))[0] == "depth" for t in qty):
+    if supply.depth_types(db, set(qty), s):
         p2, d2 = supply.material_prices(db, set(qty), s, m_name, adjusted, qty)
         price.update(p2)
         detail.update(d2)
@@ -787,6 +867,7 @@ def compute(db: Session, data: dict) -> Result:
         stock=on_hand, stockpile=which, jobs_running={t: jobs[t] for t in p.from_jobs if t in jobs},
         stock_start=start, stock_used=used, stock_end=start - used + spare, spare_value=spare,
         coverage=supply.coverage(db, p.steps), prices_at=supply.prices_age(db, seen | products),
-        assets_at=supply.assets_synced(db) if which else (None, None), all_ids=seen | products,
+        assets_at=supply.assets_synced(db) if chosen_places else (None, None), all_ids=seen | products,
         hauls=supply.haul_lists(db, moves, price, {k: v.name for k, v in tinfo.items()}) if moves else [],
-        hauling=hauling, home_watch=home_wid, gas=gas, alchemy=alch, alchemy_credit=alch_credit)
+        hauling=hauling, home_watch=home_wid,
+        stock_places={w: sum(d.values()) for w, d in places.items()}, manual=manual, manual_bad=manual_bad, gas=gas, alchemy=alch, alchemy_credit=alch_credit)

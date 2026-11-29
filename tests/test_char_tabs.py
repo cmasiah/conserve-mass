@@ -300,3 +300,28 @@ def test_cerebral_accelerator_is_spotted_and_counts_down(client, seeded):
                                            "willpower": 17, "charisma": 17})
     seeded.commit()
     assert 'class="accel-pill"' not in client.get("/characters?tab=skills").text
+
+
+def test_training_speed_badge_compares_with_even_and_best_maps(client, seeded, monkeypatch):
+    import pytest
+    from app.services import charinfo
+    _seed_info(seeded)
+    a, _b = CHARS
+    # Before the skill's attributes are known: just the rate (none here: no SP figures).
+    assert "SP/h" not in client.get("/characters?tab=queues").text
+
+    async def fake_get(path, **kw):
+        assert path == "/universe/types/3300"
+        return {"dogma_attributes": [{"attribute_id": 180, "value": 167.0}, {"attribute_id": 181, "value": 168.0}]}
+    monkeypatch.setattr(charinfo.esi, "get", fake_get)
+    assert asyncio.run(charinfo.ensure_skill_attributes()) == 1
+    seeded.expire_all()
+    assert charinfo.skill_attributes(seeded)[3300] == ("perception", "willpower")
+    q = charinfo.queue_rows(seeded, [seeded.get(__import__("app.models", fromlist=["Character"]).Character, a)])[a]
+    sp = q["speed"]
+    # Per 20 (17 + 3 implant), Wil 17: (20 + 8.5) x 60 = 1,710 SP/h.
+    assert sp["rate"] == pytest.approx(1710) and sp["p_bonus"] == 3 and sp["boosted"]
+    assert sp["neutral"] == pytest.approx((23 + 10) * 60) and sp["best"] == pytest.approx((30 + 10.5) * 60)
+    assert sp["vs_neutral"] == pytest.approx(1710 / 1980 - 1)
+    html = client.get("/characters?tab=queues").text
+    assert "1,710 SP/h" in html and "sph-low" in html and "sph-boost" in html and "slower than an even map" in html

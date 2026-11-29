@@ -200,3 +200,14 @@ input.qty.small-qty { padding: 2px 6px; font-size: 12px; }
 .restock-place { border: 1px solid var(--line); border-radius: 10px; padding: 8px 10px; background: var(--panel-2); }
 .restock-items { width: 100%; margin-top: 4px; }
 .restock-items td { padding: 3px 6px; vertical-align: top; }
+
+/* Materials: ISK tied up, per category and in total */
+.mat-total { margin-left: 8px; padding: 4px 10px; border: 1px solid var(--line); border-radius: 8px; background: var(--panel-2); }
+.mat-total strong { font-variant-numeric: tabular-nums; }
+.fold-isk { display: inline-flex; align-items: center; gap: 8px; margin-left: auto; font-variant-numeric: tabular-nums; }
+.fold-isk .fi-bar { width: 90px; height: 6px; border-radius: 999px; background: var(--panel-2); border: 1px solid var(--line); overflow: hidden; }
+.fold-isk .fi-bar > span { display: block; height: 100%; background: rgba(79, 179, 217, .7); }
+.fold-isk.hot strong { color: #ffc46b; }
+.fold-isk.hot .fi-bar > span { background: #e8a33c; }
+.mat-table td.big-isk { color: #ffc46b; font-weight: 600; }
+.fold-tools { display: flex; justify-content: flex-end; gap: 6px; margin: 0 0 8px; }

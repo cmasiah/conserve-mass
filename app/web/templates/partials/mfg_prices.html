@@ -1,0 +1,25 @@
+{# Shared pieces of the price settings: categories and Jita shipping. Used on Settings and
+   in the Build page's price drawer. #}
+{% macro cat_rows(s, cats, choices, defaults, counts={}) -%}
+<table class="mfg-table cat-table">
+  <thead><tr><th>Category</th>{% if counts %}<th class="num" title="Item types in the current build">In build</th>{% endif %}<th>Priced at</th></tr></thead>
+  <tbody>{% for key, label in cats %}{% set cur = s.cat_sources.get(key) or defaults.get(key, 'buy') %}
+    <tr><td>{{ label }}</td>{% if counts %}<td class="num muted">{{ counts.get(key) or '—' }}</td>{% endif %}
+      <td><select name="cs_{{ key }}">{% for k, lab in choices.items() %}<option value="{{ k }}" {{ 'selected' if cur == k }}>{{ lab }}</option>{% endfor %}</select></td></tr>
+  {% endfor %}</tbody>
+</table>
+{%- endmacro %}
+{% macro ship_box(s) -%}
+{% set imp = s['import'] %}{% set exp = s['export'] %}
+<div class="ship-box {{ 'exp-same' if s.export_same }}">
+  <div class="ship-row"><strong>Import from Jita</strong>
+    <label><input class="qty" name="imp_m3" value="{{ imp.isk_m3 }}" inputmode="decimal"> ISK/m³</label>
+    <label><input class="qty tiny" name="imp_coll" value="{{ imp.collateral_pct }}" inputmode="decimal">% collateral</label>
+    <label><input class="qty tiny" name="imp_disc" value="{{ imp.discount_pct }}" inputmode="decimal">% discount</label></div>
+  <label class="small"><input type="checkbox" name="export_same" value="1" {{ 'checked' if s.export_same }} onchange="this.closest('.ship-box').classList.toggle('exp-same', this.checked)"> same rate for Export to Jita</label>
+  <div class="ship-row exp-row"><strong>Export to Jita</strong>
+    <label><input class="qty" name="exp_m3" value="{{ exp.isk_m3 }}" inputmode="decimal"> ISK/m³</label>
+    <label><input class="qty tiny" name="exp_coll" value="{{ exp.collateral_pct }}" inputmode="decimal">% collateral</label>
+    <label><input class="qty tiny" name="exp_disc" value="{{ exp.discount_pct }}" inputmode="decimal">% discount</label></div>
+</div>
+{%- endmacro %}

@@ -1,7 +1,7 @@
 {% extends "base.html" %}
 {% block title %}Revenue · {{ APP_NAME }}{% endblock %}
 {% block head %}<link rel="stylesheet" href="/static/bulk.css?v={{ ASSET_V }}">
-<style>.revenue-page > * + * { margin-top: 14px; } .revenue-rules > summary { cursor: pointer; } .revenue-rules ul { margin: 8px 0 0; padding-left: 18px; line-height: 1.6; }</style>{% endblock %}
+<style>.revenue-page > * + * { margin-top: 14px; }</style>{% endblock %}
 {% block content %}
 <h1>Hauling revenue</h1>
 <div class="revenue-page">
@@ -16,26 +16,19 @@
 </div>
 
 {% set kinds = {'courier': 'Couriers', 'upfront': 'Bulk · paid upfront', 'return': 'Bulk · paid on return'} %}
+{% set kind_help = {'upfront': "Bulk jobs with ISK on the contracts: each contract's reward counts when the corp accepts it, since that's when the ISK lands. The 0-ISK return afterwards adds nothing.",
+                    'return': "Bulk jobs on 0-ISK contracts: the price of your return item exchange when they accept it, or the agreed reward you entered once the job is delivered."} %}
 <div class="grid">
   <div class="card stat"><div class="label">Revenue</div><div class="value">{{ summary.total | isk }}</div>
     <div class="small muted">{{ rows | length }} item{{ 's' if rows | length != 1 }}</div></div>
   {% for k, label in kinds.items() %}{% set v = summary.by_kind.get(k) %}
-  <div class="card stat"><div class="label">{{ label }}</div><div class="value">{{ (v.isk if v else 0) | isk }}</div>
+  <div class="card stat" {% if kind_help.get(k) %}title="{{ kind_help[k] }}"{% endif %}><div class="label">{{ label }}</div><div class="value">{{ (v.isk if v else 0) | isk }}</div>
     <div class="small muted">{{ v.count if v else 0 }} counted</div></div>
   {% endfor %}
   <div class="card stat"><div class="label">Moved</div><div class="value">{{ moved[0] | m3 }}</div>
     <div class="small muted">{{ moved[1] | isk }} collateral / value</div></div>
 </div>
 
-<details class="card revenue-rules">
-  <summary><strong>How each item is counted</strong></summary>
-  <ul class="small">
-    <li><strong>Couriers:</strong> the reward, when the contract completes.</li>
-    <li><strong>Bulk, paid upfront</strong> (ISK on the contracts, e.g. Gotime): each contract's reward, when the corp accepts it. That's when the ISK lands; the 0-ISK return afterwards adds nothing.</li>
-    <li><strong>Bulk, paid on return</strong> (0-ISK contracts, e.g. Small Industries): the price of your return item exchange when they accept it, or the agreed reward you entered once the job is delivered.</li>
-    <li>Items you sell to or buy from requesters by contract aren't hauling and never appear here. A return must carry the job's own goods.</li>
-  </ul>
-</details>
 
 {% if summary.customers %}
 <div class="card">
@@ -61,7 +54,7 @@
     <tbody>
     {% for r in rows %}
       <tr><td class="small">{{ r.when.strftime('%Y-%m-%d %H:%M') }}</td>
-        <td><span class="pill {{ 'info' if r.kind == 'courier' else 'ok' }} small">{{ kinds[r.kind] }}</span></td>
+        <td><span class="pill {{ 'info' if r.kind == 'courier' else 'ok' }} small" {% if kind_help.get(r.kind) %}title="{{ kind_help[r.kind] }}"{% endif %}>{{ kinds[r.kind] }}</span></td>
         <td>{{ r.customer }}</td>
         <td><a href="{{ r.href }}">{{ r.what }}</a></td>
         <td class="num">{{ r.m3 | m3 if r.m3 else '—' }}</td>

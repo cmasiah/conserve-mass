@@ -14,6 +14,8 @@
   <button type="button" class="shop-toggle" aria-pressed="{{ 'true' if shop_mode else 'false' }}"
     title="Show the minimum / maximum you keep for each item, and what to buy or sell to get back to them">🛒 Shopping list
     {% if shopping %}<span class="pill warn small">{{ shopping | length }} to buy</span>{% endif %}</button>
+  <span class="mat-total" title="Everything listed below at Jita buy (sell, or CCP's average, where there's no buy order)">
+    <span class="muted small">Tied up</span> <strong>{{ grand | isk }}</strong>{% if pricing %} <span class="muted small">· updating prices…</span>{% endif %}</span>
   <span class="spacer"></span>
   <a class="btn" href="/industry/assets">← Assets</a>
   {{ sync_now(sync_feeds, "/industry/sync-now", csrf, now, back="/industry/materials") }}
@@ -84,11 +86,18 @@
     <span class="spacer"></span>
     <button class="primary">Save stock levels</button>
   </div>
-  {% for group, lines in sections.items() %}
-    <section class="fold open">
+  {% if sections %}<div class="fold-tools">
+    <button type="button" class="small" onclick="cmassFoldAll(true, document.getElementById('materials'))">Expand all</button>
+    <button type="button" class="small" onclick="cmassFoldAll(false, document.getElementById('materials'))">Collapse all</button></div>{% endif %}
+  {% set top = totals.values() | max if totals else 0 %}
+  {% for group, lines in sections.items() %}{% set gv = totals.get(group, 0) %}{% set share = (gv / grand) if grand else 0 %}
+    <section class="fold open" data-fold="mat-{{ scope }}-{{ group | lower | replace(' ', '-') }}">
       <button type="button" class="fold-head">
         <svg class="fold-chev" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 6l6 6-6 6"/></svg>
         <span class="fold-title">{{ group }}</span><span class="pill small">{{ lines | length }}</span>
+        <span class="fold-isk {{ 'hot' if share >= 0.25 }}" title="{{ (share * 100) | round(1) }}% of everything listed">
+          <span class="fi-bar"><span style="width:{{ (gv / top * 100) if top else 0 }}%"></span></span>
+          <strong>{{ gv | isk }}</strong></span>
         {% set short = lines | selectattr('short') | list %}{% set over = lines | selectattr('excess') | list %}
         {% if short %}<span class="pill warn small shop-only">{{ short | length }} below min</span>{% endif %}
         {% if over %}<span class="pill info small shop-only">{{ over | length }} above max</span>{% endif %}
@@ -96,6 +105,7 @@
       <div class="fold-body">
         <table class="sortable mat-table">
           <thead><tr><th data-sort="text">Item</th><th data-sort="num" class="num">In stock</th>
+            <th data-sort="num" class="num" title="Quantity × Jita buy">Value</th>
             <th data-sort="num" title="Where it is; click an item in more than one place for the breakdown">Where</th>
             <th class="num shop-only">Min</th><th class="num shop-only">Max</th>
             <th data-sort="num" class="shop-only" title="Below Min: how many to buy to get back to it. Above Max: how many you could sell. Within: ok.">Buy / sell</th></tr></thead>
@@ -104,6 +114,7 @@
             <tr class="grp-row {{ 'multi' if multi }} {{ 'low' if ln.short else ('high' if ln.excess else '') }}">
               <td data-v="{{ ln.name }}"><span class="grp-toggle {{ '' if multi else 'none' }}">{% if multi %}<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 6l6 6-6 6"/></svg>{% endif %}</span>{{ type_icon(ln.type_id, ln.icon) }} {{ ln.name }}</td>
               <td class="num" data-v="{{ ln.quantity }}"><strong>{{ '{:,}'.format(ln.quantity) }}</strong></td>
+              <td class="num {{ 'big-isk' if grand and ln.value >= grand * 0.05 }}" data-v="{{ ln.value }}" title="{{ '{:,.2f}'.format(ln.unit) }} each">{{ ln.value | isk if ln.value else '—' }}</td>
               <td class="small where" data-v="{{ ln.where | length }}">
                 {% if multi %}{% set pshort = ln.where | selectattr('short') | list %}<span class="pill places-pill small {{ 'warn' if pshort }}" title="{{ ln.where | map(attribute='label') | join(', ') }}">{{ ln.where | length }} places</span>
                 {% elif ln.where %}<span title="{{ ln.where[0].label }}">{{ ln.where[0].label }}</span>{% else %}<span class="muted">—</span>{% endif %}</td>
@@ -118,6 +129,7 @@
             {% if multi %}{% for p in ln.where %}
             <tr class="grp-item {{ 'low' if p.short else ('high' if p.excess else '') }}"><td></td>
               <td class="num small {{ 'muted' if p.qty < 0 }}">{{ '{:,}'.format(p.qty) }}</td>
+              <td class="num small muted">{{ (p.qty * ln.unit) | isk if ln.unit and p.qty > 0 else '' }}</td>
               <td class="small where-place" title="{{ p.label }}">{{ p.label }}</td>
               {% if p.watch_id %}
               <td class="num shop-only"><input class="qty small-qty" name="pmin_{{ ln.type_id }}_{{ p.watch_id }}" value="{{ '{:,}'.format(p.min_qty) if p.min_qty is not none else '' }}" inputmode="numeric" placeholder="—" title="Minimum for {{ p.label }}"></td>

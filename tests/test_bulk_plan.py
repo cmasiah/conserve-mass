@@ -385,3 +385,28 @@ def test_replan_for_least_fuel_switches_mode(client, seeded, monkeypatch):
     client.post(f"/contracts/bulk/{job.id}/plan", data={"csrf": csrf})      # keeps the mode
     seeded.expire_all()
     assert json.loads(seeded.get(BulkJob, job.id).plan.data)["mode"] == "fuel"
+
+
+def test_plan_only_the_contracts_chosen_for_today(client, seeded, monkeypatch):
+    from app.models import BulkJob
+    from app.services import bulk_plan
+    job = _job_with_items(seeded)
+    _fakes(monkeypatch)
+    page = client.get(f"/contracts/bulk/{job.id}").text
+    assert "Contracts in this plan" in page and 'name="c" value="1"' in page
+    csrf = re.search(r'name="csrf" value="([^"]+)"', page).group(1)
+    # Leave contract 2 (Y-2ANO) for another day and plan the rest.
+    client.post(f"/contracts/bulk/{job.id}/selection", data={"csrf": csrf, "c": ["1"], "plan": "convoy"})
+    seeded.expire_all()
+    job = seeded.get(BulkJob, job.id)
+    assert bulk_plan.skipped(seeded, job.id) == {2}
+    data = json.loads(job.plan.data)
+    assert data["skipped"] == [2]
+    assert sum(s["m3"] for s in data["sorties"] if s["kind"] == "haul") == pytest.approx(400_000)
+    page = client.get(f"/contracts/bulk/{job.id}").text
+    assert "1 of 2" in page and "The job changed since this plan" not in page
+    # Bring it back: the plan is now out of date until re-planned.
+    client.post(f"/contracts/bulk/{job.id}/selection", data={"csrf": csrf, "c": ["1", "2"]})
+    seeded.expire_all()
+    assert bulk_plan.skipped(seeded, job.id) == set()
+    assert "The job changed since this plan" in client.get(f"/contracts/bulk/{job.id}").text
