@@ -45,20 +45,23 @@ table.char-info { table-layout: fixed; }
   gap: 2px 4px; overflow: hidden; max-width: none; align-content: center; }
 .char-info .implant-list > span { font-size: 10.5px; padding: 0 5px; line-height: 13px; border-radius: 4px; }
 [data-tab=implants] .char-info > tbody > tr > td { padding-top: 4px; padding-bottom: 4px; }
+[data-tab=implants] .char-info th:nth-child(1) { width: 240px; }
 [data-tab=implants] .char-info th:nth-child(2) { width: auto; }
-[data-tab=implants] .char-info th:nth-child(3) { width: 262px; }
-[data-tab=implants] .char-info th:nth-child(4) { width: 205px; }
-[data-tab=implants] .char-info th:nth-child(5) { width: 225px; }
+[data-tab=implants] .char-info th:nth-child(3) { width: 150px; }
+[data-tab=implants] .char-info th:nth-child(4) { width: 120px; }
+[data-tab=implants] .char-info th:nth-child(5) { width: 210px; }
 [data-tab=skills] .char-info th:nth-child(n+2):nth-child(-n+6) { width: auto; }
 [data-tab=skills] .char-info th:nth-child(7) { width: 150px; }
+[data-tab=queues] .char-info th:nth-child(1) { width: 240px; }
 [data-tab=queues] .char-info th:nth-child(2) { width: auto; }
-[data-tab=queues] .char-info th:nth-child(3) { width: 200px; }
-[data-tab=queues] .char-info th:nth-child(4) { width: 120px; }
-[data-tab=queues] .char-info th:nth-child(5) { width: 200px; }
-[data-tab=queues] .char-info th:nth-child(6) { width: 110px; }
+[data-tab=queues] .char-info th:nth-child(3) { width: 170px; }
+[data-tab=queues] .char-info th:nth-child(4) { width: 110px; }
+[data-tab=queues] .char-info th:nth-child(5) { width: 170px; }
+[data-tab=queues] .char-info th:nth-child(6) { width: 78px; }
+[data-tab=skills] .char-info th:nth-child(1) { width: 240px; }
 .char-info td .tgl { transition: background .2s, border-color .2s; }
 .char-info tr { transition: opacity .2s; }
-.qa-form button.tgl { min-width: 66px; }
+.qa-form button.tgl { min-width: 50px; padding-left: 8px; padding-right: 8px; }
 .imp-line { display: flex; align-items: center; gap: 8px; min-width: 0; }
 .imp-n { flex: none; }
 .char-info .imp-line .implant-list { margin-top: 0; min-width: 0; }
@@ -164,3 +167,19 @@ img.accel-glow { animation: accel-glow 2s ease-in-out infinite; }
 .acc-form { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; margin-top: 6px; }
 .acc-form .muted { flex-basis: 100%; }
 @media (prefers-reduced-motion: reduce) { img.accel-glow { animation: none; } }
+
+/* Character cell: name on top, badges (accelerator countdown, +5 set, admin) underneath,
+   so a long name never pushes them out of sight. */
+.char-info td.who-cell { white-space: normal; }
+.who { display: flex; align-items: center; gap: 8px; min-width: 0; }
+.who > img { flex: none; }
+.who-txt { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.who-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.who-tags { display: flex; flex-wrap: wrap; gap: 3px; align-items: center; }
+.who-tags .accel-pill { margin-left: 0; }
+.who-tags .pill { font-size: 10.5px; line-height: 15px; padding: 0 6px; }
+/* Attributes as a tight 3 x 2 block; Remap and Clones may wrap to a second line. */
+.char-info .attr-grid { display: grid; grid-template-columns: repeat(3, auto); gap: 0 8px;
+  justify-content: start; font-size: 12px; line-height: 17px; }
+[data-tab=implants] .char-info td:nth-child(4),
+[data-tab=implants] .char-info td:nth-child(5) { white-space: normal; line-height: 1.3; }
