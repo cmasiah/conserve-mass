@@ -188,7 +188,7 @@
   <div class="kpi kpi-link" data-go="money" tabindex="0" role="link" title="Where the money goes"><span class="kpi-v">{{ res.total | isk }}</span><span class="kpi-l">to spend</span>
     <span class="kpi-s">{% if has_stock %}full cost {{ res.total_before | isk }}{% else %}materials + fees + copies{% endif %}</span></div>
   <div class="kpi kpi-link" data-go="sell" tabindex="0" role="link" title="Selling: prices, fees and shipping"><span class="kpi-v">{{ res.sell_net | isk if res.sell_net else '—' }}</span><span class="kpi-l">sales, after fees</span>
-    <span class="kpi-s">{% if res.sell_gross %}{{ res.sell_gross | isk }} − {{ '%.2f' | format(fee_pct) }}% {{ market.name }}{% if export_total %} − {{ export_total | isk }} shipping{% endif %}{% else %}set a price{% endif %}</span></div>
+    <span class="kpi-s">{% if res.sell_gross %}{{ res.sell_gross | isk }} gross{% if res.sell_gross != res.sell_net %} · fees{% if export_total %} &amp; shipping{% endif %} off{% endif %}{% else %}set a price{% endif %}</span></div>
   <div class="kpi kpi-link kpi-profit" data-go="money" tabindex="0" role="link" title="Why it's a profit or a loss" style="{{ profit_style }}"><span class="kpi-v {{ 'ok-text' if res.profit and res.profit > 0 else ('bad-text' if res.profit is not none else '') }}">{{ res.profit | isk if res.profit is not none else '—' }}</span><span class="kpi-l">{{ 'loss' if res.profit is not none and res.profit < 0 else 'profit' }} · why?</span>
     <span class="kpi-s">{% if res.profit is not none and res.total_before %}{{ '%.1f' | format(res.profit / res.total_before * 100) }}% on full cost{% else %}stock counted at market value{% endif %}</span></div>
   <div class="kpi kpi-link" data-go="order" tabindex="0" role="link" title="See the build order"><span class="kpi-v">{{ mfg_steps | map(attribute='jobs') | map('length') | sum }} <span class="kpi-u">+ {{ rx_steps | map(attribute='jobs') | map('length') | sum }}</span></span><span class="kpi-l">jobs · manufacturing + reactions</span><span class="kpi-s">{{ mfg_steps | length }} + {{ rx_steps | length }} items made · build order</span></div>
@@ -721,27 +721,36 @@
   {% if m.per_unit %}<p class="small money-unit">Per unit: costs <strong>{{ m.per_unit.cost | isk }}</strong> to make · sells for {{ m.per_unit.gross | isk }} · brings <strong>{{ m.per_unit.net | isk }}</strong> after fees and shipping → <strong class="{{ 'ok-text' if m.per_unit.net > m.per_unit.cost else 'bad-text' }}">{{ (m.per_unit.net - m.per_unit.cost) | isk }}</strong> each.</p>{% endif %}
 </section>
 <section class="card" id="sell">
-  <div class="sec-head"><h3>Selling</h3><span class="small muted">{{ sell_modes[s.sell_mode] }} in {{ market.name }}: {{ '%.2f' | format(fee_pct) }}% off. <a href="?tab=settings#prices">Change</a></span></div>
+  <div class="sec-head"><h3>Selling</h3><span class="small muted">Contracts: your price, nothing off. Market: one tick under the cheapest sell order, less your fees (<a href="?tab=settings#prices">Settings</a>); Jita also less shipping from Fountain.</span></div>
   <table class="mfg-table sell-table">
-    <thead><tr><th>Product</th><th class="num">Units</th><th class="num">Market price</th><th class="num">Your price {% call info("Your price") %}<span class="tip-para">Set a price when the market has none (capital hulls) or you sell for something else. It's used instead of the market price until you clear it; every change is kept.</span>{% endcall %}</th>
-      <th class="num">Gross</th><th class="num">Fees</th><th class="num">Net</th><th class="num">Cost each</th></tr></thead>
+    <thead><tr><th>Product</th><th class="num">Units</th><th>Sold by</th>
+      <th class="num" title="One tick under the cheapest sell in {{ home_name }}, less your Fountain fees">Fountain · net each</th>
+      <th class="num" title="One tick under Jita's cheapest sell, less your Jita fees and the shipping there">Jita · net each</th>
+      <th class="num">Your price</th><th class="num">Net</th><th class="num">Cost each</th></tr></thead>
     <tbody>
     {% for tid, sv in res.sell.items() %}
       {% set units = data.rows | selectattr('type_id', 'equalto', tid) | map(attribute='units') | sum %}
-      {% set note = sv.note %}{% set h = sell_history.get(tid, []) %}
-      <tr><td>{{ icon(tid) }} {{ res.names.get(tid, tid) }}</td>
+      {% set note = sv.note %}{% set h = sell_history.get(tid, []) %}{% set fo = sv.options.get('fountain') %}{% set jo = sv.options.get('jita') %}
+      <tr><td>{{ icon(tid) }} {{ res.names.get(tid, tid) }}<div class="small muted">{{ sv.source }}</div></td>
         <td class="num">{{ '{:,}'.format(units) }}</td>
-        <td class="num small">{{ sv.market | isk if sv.market else '—' }}</td>
+        <td><form method="post" action="/industry/manufacturing/sale-channel" class="inline auto"><input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="type_id" value="{{ tid }}">
+          <select name="channel">{% for k, label in sale_channels.items() %}<option value="{{ k }}" {{ 'selected' if sv.channel == k }}>{{ label }}</option>{% endfor %}</select></form>
+          {% if sv.channel == 'best' and fo and jo %}{% set diff = jo.net - fo.net %}
+            <div class="small {{ 'ok-text' if diff > 0 else 'muted' }}">{{ ('Jita +' ~ (diff | isk)) if diff > 0 else ('Fountain +' ~ ((-diff) | isk)) }} each</div>{% endif %}</td>
+        {% if sv.channel == 'contract' %}<td class="num muted" colspan="2">contract: no market</td>
+        {% else %}
+        <td class="num {{ 'chosen-cell' if sv.sold_in == 'fountain' }}">{% if fo %}<strong>{{ fo.net | isk }}</strong><div class="small muted">list {{ fo.gross | isk }} · −{{ '%.2f' | format(fo.fee_pct) }}%{% if not sv.home %} · no orders seen{% endif %}</div>{% else %}—{% endif %}</td>
+        <td class="num {{ 'chosen-cell' if sv.sold_in == 'jita' }}">{% if jo %}<strong>{{ jo.net | isk }}</strong><div class="small muted">list {{ jo.gross | isk }} · −{{ '%.2f' | format(jo.fee_pct) }}% · −{{ jo.export | isk }} ship</div>{% else %}—{% endif %}</td>
+        {% endif %}
         <td class="num"><form method="post" action="/industry/manufacturing/note" class="inline auto note-form"><input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="kind" value="sell"><input type="hidden" name="type_id" value="{{ tid }}">
-            <input class="qty" name="value" value="{{ '{:,.0f}'.format(note.value) if note else '' }}" placeholder="{{ 'set a price' if not sv.market else 'market' }}"></form>
+            <input class="qty" name="value" value="{{ '{:,.0f}'.format(note.value) if note else '' }}" placeholder="{{ 'contract price' if sv.channel == 'contract' else 'undercut' }}"></form>
           {% if h %}<span class="tip" tabindex="0"><span class="hist-dot">⟲ {{ h | length }}</span><span class="tip-body tip-left"><span class="tip-head">Price history</span>{% for n in h %}<span class="tip-row"><span>{{ n.set_at.strftime('%Y-%m-%d %H:%M') }}</span><span></span><span class="tip-note">{{ n.value | isk if n.value else 'market' }}</span></span>{% endfor %}</span></span>{% endif %}</td>
-        <td class="num">{{ (units * sv.gross) | isk if sv.gross else '—' }}<div class="small muted">{{ sv.source }}</div></td>
-        <td class="num small">{{ (units * (sv.gross - sv.net)) | isk if sv.gross else '—' }}</td>
         <td class="num"><strong>{{ (units * sv.net) | isk if sv.net else '—' }}</strong></td>
         <td class="num small muted">{% if res.sell | length == 1 and units %}{{ (res.total_before / units) | isk }}{% else %}—{% endif %}</td></tr>
     {% endfor %}
     </tbody>
   </table>
+  <p class="small muted">Profit counts every material at today's price, stock included: what you'd pay to restock it for the next build.</p>
 </section>
   </div>
 </details>

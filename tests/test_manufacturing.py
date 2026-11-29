@@ -372,43 +372,43 @@ def test_price_sources_shipping_and_selling(client, seeded, monkeypatch):
     assert res.price[TRIT] == pytest.approx(4.5)                 # minerals: Jita buy
     assert res.price[GAS] == pytest.approx(66.0)                 # moon materials: Jita sell
     assert res.price_detail[GAS]["short"] == "JSV" and res.price_detail[TRIT]["short"] == "JBV"
-    # Selling in Jita: sales tax only (instant), less shipping it there (same rate as import).
-    # A dreadnought can't go into high-sec: never shipped to Jita.
-    assert res.sell[HULL]["gross"] == pytest.approx(3e9) and res.sell[HULL]["export"] == 0
-    # Something that can (a freighter): shipping to Jita comes off.
-    from app.models import SdeGroup
-    seeded.get(SdeGroup, 485).name = "Freighter"
-    seeded.commit()
-    mfg.clear_caches()
-    res = mfg.compute(seeded, mfg.project_data(mfg.draft(seeded)))
-    export = hull_vol * 1000 * 0.9 + 3e9 * 0.01
-    assert res.sell[HULL]["export"] == pytest.approx(export)
-    assert res.sell[HULL]["net"] == pytest.approx(3e9 * (1 - 0.0337) - export)
-    seeded.get(SdeGroup, 485).name = "Dreadnought"
-    seeded.commit()
-    mfg.clear_caches()
-    # Selling in Fountain instead: no export cost.
-    client.post("/industry/manufacturing/settings/prices", data={
-        "csrf": csrf, "mk_name_0": "Jita", "mk_broker_0": "1.5", "mk_tax_0": "3.37",
-        "mk_name_1": "Fountain", "mk_broker_1": "1", "mk_tax_1": "3.37",
-        "sell_market": "Fountain", "sell_mode": "instant", "sell_source": "buy"})
-    seeded.expire_all()
-    res = mfg.compute(seeded, mfg.project_data(mfg.draft(seeded)))
-    assert res.sell[HULL]["net"] == pytest.approx(3e9 * (1 - 0.0337))
-    # A hand-set price wins (and is kept with history); clearing it goes back to market.
+    # A dreadnought goes on a private contract: your price as it is, Jita's until you set one.
+    sv = res.sell[HULL]
+    assert sv["channel"] == "contract" and sv["gross"] == pytest.approx(3.3e9) and sv["net"] == sv["gross"]
+    assert sv["export"] == 0 and sv["fee_pct"] == 0 and "set your contract price" in sv["source"]
     client.post("/industry/manufacturing/note", data={"csrf": csrf, "kind": "sell", "type_id": HULL, "value": "3.5b"})
     client.post("/industry/manufacturing/note", data={"csrf": csrf, "kind": "sell", "type_id": HULL, "value": "3.6b"})
     seeded.expire_all()
     res = mfg.compute(seeded, mfg.project_data(mfg.draft(seeded)))
-    assert res.sell[HULL]["gross"] == pytest.approx(3.6e9) and res.sell[HULL]["source"] == "your price"
-    assert res.sell_net == pytest.approx(2 * 3.6e9 * (1 - 0.0337))
+    assert res.sell[HULL]["gross"] == pytest.approx(3.6e9) and res.sell[HULL]["source"] == "your contract price"
+    assert res.sell_net == pytest.approx(2 * 3.6e9)                # no fees, no shipping
     assert res.profit == pytest.approx(res.sell_net - res.total_before)
     page = client.get("/industry/manufacturing").text
-    assert "⟲ 2" in page and "3,600,000,000" in page
+    assert "⟲ 2" in page and "3,600,000,000" in page and "Contract (flat price)" in page
     client.post("/industry/manufacturing/note", data={"csrf": csrf, "kind": "sell", "type_id": HULL, "value": ""})
+    # On the market instead, best of Fountain and Jita. No Fountain orders seen yet: both
+    # list one tick under Jita's 3.3b; Fountain has lower fees and no shipping, so it wins.
+    client.post("/industry/manufacturing/sale-channel", data={"csrf": csrf, "type_id": HULL, "channel": "best"})
+    client.post("/industry/manufacturing/settings/prices", data={
+        "csrf": csrf, "imp_m3": "1", "imp_coll": "1", "imp_disc": "10", "export_same": "1",
+        "mk_name_0": "Jita", "mk_broker_0": "1.5", "mk_tax_0": "3.37",
+        "mk_name_1": "Fountain", "mk_broker_1": "1", "mk_tax_1": "3.37", "home_market": "1000000000123"})
     seeded.expire_all()
     res = mfg.compute(seeded, mfg.project_data(mfg.draft(seeded)))
-    assert res.sell[HULL]["gross"] == pytest.approx(3e9)
+    sv = res.sell[HULL]
+    assert sv["options"]["fountain"]["gross"] == pytest.approx(3.299e9)
+    assert sv["sold_in"] == "fountain" and sv["net"] == pytest.approx(3.299e9 * (1 - 0.0437))
+    export = hull_vol * 1 * 0.9 + 3.299e9 * 0.01
+    assert sv["options"]["jita"]["export"] == pytest.approx(export)
+    assert sv["options"]["jita"]["net"] == pytest.approx(3.299e9 * (1 - 0.0487) - export)
+    # Fountain's cheapest is only 2b: Jita, after fees and shipping, brings more.
+    from app.models import MarketBest
+    seeded.add(MarketBest(location_id=1000000000123, type_id=HULL, best_sell=2.0e9, best_buy=None))
+    seeded.commit()
+    res = mfg.compute(seeded, mfg.project_data(mfg.draft(seeded)))
+    sv = res.sell[HULL]
+    assert sv["options"]["fountain"]["gross"] == pytest.approx(1.999e9) and sv["sold_in"] == "jita"
+    assert "Jita +" in client.get("/industry/manufacturing").text
     settings_page = client.get("/industry/manufacturing?tab=settings").text
     assert "Prices and fees" in settings_page and "imp_m3" in settings_page and "Planetary Industry" in settings_page
 

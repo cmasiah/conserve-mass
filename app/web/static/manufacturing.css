@@ -328,3 +328,4 @@ button.tn-src:hover { border-color: var(--accent); }
 .tn-ok > summary, .tn.leaf.tn-ok { background: rgba(63,185,80,.035); }
 .money-grid { align-items: start; }
 table.list-table { overflow: visible; }
+.sell-table .chosen-cell { background: rgba(63,185,80,.07); box-shadow: inset 2px 0 0 var(--ok); }

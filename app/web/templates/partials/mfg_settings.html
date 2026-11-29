@@ -94,13 +94,9 @@
       });
     })();
     </script>
-    <div class="set-row"><span>Sell in</span>
-      <select name="sell_market">{% for m in s.markets %}<option {{ 'selected' if s.sell_market == m.name }}>{{ m.name }}</option>{% endfor %}</select></div>
-    <div class="set-row"><span>How {% call info("Fees when selling") %}<span class="tip-para"><strong>Sell order</strong>: broker fee and sales tax.</span><span class="tip-para"><strong>Sell to buy orders</strong>: sales tax only, no broker fee.</span><span class="tip-para"><strong>No fees</strong>: contracts or sales to the corp, exempt from both.</span>{% endcall %}</span>
-      <select name="sell_mode">{% for k, label in sell_modes.items() %}<option value="{{ k }}" {{ 'selected' if s.sell_mode == k }}>{{ label }}</option>{% endfor %}</select></div>
-    <div class="set-row"><span>Products valued at</span>
-      <select name="sell_source">{% for k, label in price_sources.items() %}<option value="{{ k }}" {{ 'selected' if s.sell_source == k }}>{{ label }}</option>{% endfor %}</select>
-      <span class="small muted">unless you set a price (Build › Selling)</span></div>
+    <div class="set-row"><span>Fountain market {% call info("Fountain market") %}<span class="tip-para">The structure you sell in. Its cheapest sell order is read from ESI (a character with the structure-markets scope that can dock there) and products are listed one tick under it. Its fees are the <strong>Fountain</strong> row above.</span>{% endcall %}</span>
+      <input name="home_market" value="{{ home_market_name }}" placeholder="C-N4OD - Fountain of Life, or a structure ID" style="min-width: 320px"></div>
+    <p class="small muted">How each product is sold is set per item under Build › Money › Selling: capitals, freighters, jump freighters, Orcas and Rorquals default to a private contract at your price (no fees, no shipping); everything else to whichever of Fountain or Jita brings more after fees, and for Jita the shipping there (Export).</p>
   </section>
   <div class="toolbar prices-save"><span class="spacer"></span><button class="primary">Save prices and fees</button></div>
 </form>
