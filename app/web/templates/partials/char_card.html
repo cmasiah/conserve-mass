@@ -16,23 +16,22 @@
       <h2>{{ ch.name }}</h2>
       <div class="muted small">{{ corp_name or 'Unknown corporation' }}{% if ch.is_admin %} · <span class="pill ok small">admin</span>{% endif %}</div>
       <div class="cc-pills">
-        {% if q.clone_state == 'omega' %}<span class="pill ok small" title="Trains at Omega speed ({{ '{:,.0f}'.format(q.sp_per_hour) }} SP/h). ESI doesn't share the Omega expiry date, so the time left can't be shown.">Omega</span>
-        {% elif q.clone_state == 'alpha' %}<span class="pill warn small" title="Trains at Alpha speed ({{ '{:,.0f}'.format(q.sp_per_hour) }} SP/h).">Alpha</span>
+        {% if q.clone_state == 'omega' %}<span class="pill ok small" >Omega</span>
+        {% elif q.clone_state == 'alpha' %}<span class="pill warn small">Alpha</span>
         {% elif sk.alpha_limited %}<span class="pill warn small" title="{{ sk.alpha_limited }} skills are held back by the Alpha limit.">Alpha</span>
-        {% else %}<span class="pill small muted" title="Alpha or Omega shows once the skill queue is training (it's read from the training speed). ESI doesn't share the Omega expiry date.">Clone state unknown</span>{% endif %}
+        {% endif %}
         {% if imp.full_set %}<span class="pill small set-pill">+5 set</span>{% endif %}
         {% if sk.total_sp is not none %}<span class="pill small">{{ '{:,}'.format(sk.total_sp) }} SP</span>{% endif %}
         {% if sk.unallocated_sp %}<span class="pill warn small">{{ '{:,}'.format(sk.unallocated_sp) }} unallocated</span>{% endif %}
         {% if q.sp_per_hour %}<span class="pill small" title="Current training speed">{{ '{:,.0f}'.format(q.sp_per_hour) }} SP/h</span>{% endif %}
       </div>
-      {% if q.clone_state == 'omega' %}<div class="muted small cc-note">Omega time left isn't available from ESI.</div>{% endif %}
       {% set a = imp.accelerator %}
       <div class="cc-accel small">
         {% if a %}<span class="accel-pill" {% if a.ends %}data-ends="{{ a.ends.isoformat() }}"{% endif %}>⚡ Cerebral accelerator +{{ a.bonus }}{% if a.left %} · <span class="acc-left">{{ (a.ends | delta) | replace('in ', '') }}</span> left{% endif %}</span>
-          <span class="muted">{% if a.detected %}seen in ESI's attributes{% if a.since %} since {{ a.since | dt }}{% endif %}{% else %}entered by hand{% endif %}{% if a.ends %} · ends {{ a.ends | dt }}{% endif %}</span>
+          {% if a.ends %}<span class="muted">ends {{ a.ends | dt }}</span>{% endif %}
         {% endif %}
-        <details class="acc-set" {{ 'open' if a and a.detected and not a.ends }}>
-          <summary class="link small">{{ 'Set when it runs out' if a and not a.ends else ('Change the end' if a else 'Using an accelerator? Add it') }}</summary>
+        <details class="acc-set">
+          <summary class="link small">{{ 'Set end time' if a and not a.ends else ('Change end time' if a else 'Add accelerator') }}</summary>
           <form method="post" action="/characters/{{ ch.character_id }}/accelerator" class="acc-form">
             <input type="hidden" name="csrf" value="{{ csrf }}">
             {% if not a or a.manual %}<label>+<input class="qty tiny" name="bonus" value="{{ a.bonus if a else '' }}" inputmode="numeric" placeholder="10"> to attributes</label>{% endif %}
@@ -40,7 +39,6 @@
             <label><input class="qty tiny" name="hours" inputmode="decimal" placeholder="0">h</label>
             <button class="small">Save</button>
             {% if a and a.ends %}<button class="small" name="clear" value="1">Clear</button>{% endif %}
-            <div class="muted">ESI shows an accelerator's bonus but not when it ends: read the time left on its icon in game.</div>
           </form></details>
       </div>
     </div>

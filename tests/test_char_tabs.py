@@ -216,7 +216,7 @@ def test_character_card(client, seeded):
     assert "Gunnery V" in html and "Trade clone" in html and "Jita IV - Moon 4" in html
     assert "Infomorph Synchronizing IV" in html and "cooldown 20h" in html
     assert "2 bonus remaps" in html and "Base" in html
-    assert ">Omega</span>" in html and "Omega time left" in html
+    assert ">Omega</span>" in html and "Omega time left" not in html
     assert client.get("/characters/999/card").status_code == 404
 
 
@@ -284,7 +284,7 @@ def test_cerebral_accelerator_is_spotted_and_counts_down(client, seeded):
     html = client.get("/characters?tab=skills").text
     assert "accel-glow" in html and "⚡+10" in html
     card = client.get(f"/characters/{a}/card").text
-    assert "Cerebral accelerator +10" in card and "Set when it runs out" in card
+    assert "Cerebral accelerator +10" in card and "Set end time" in card and "seen in ESI" not in card
     csrf = re.search(r'name="csrf" value="([^"]+)"', card).group(1)
     client.post(f"/characters/{a}/accelerator", data={"csrf": csrf, "days": "3", "hours": "4"})
     seeded.expire_all()

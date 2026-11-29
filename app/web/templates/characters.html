@@ -98,7 +98,7 @@
 <dialog id="char-card" class="char-card-dialog" aria-label="Character details"><div class="cc-body"></div></dialog>
 <div id="char-tab" data-tab="{{ tab }}">
 {% macro accel_badge(a) -%}{% if a %} <span class="accel-pill" {% if a.ends %}data-ends="{{ a.ends.isoformat() }}"{% endif %}
-    title="Cerebral accelerator +{{ a.bonus }} to every attribute{% if a.ends %}, runs out {{ a.ends | dt }}{% else %}. ESI doesn't say when it ends: set it on the character's card{% endif %}">⚡+{{ a.bonus }}{% if a.left %} · <span class="acc-left">{{ (a.ends | delta) | replace('in ', '') }}</span>{% endif %}</span>{% endif %}
+    title="Cerebral accelerator +{{ a.bonus }}{% if a.ends %} · ends {{ a.ends | dt }}{% endif %}">⚡+{{ a.bonus }}{% if a.left %} · <span class="acc-left">{{ (a.ends | delta) | replace('in ', '') }}</span>{% endif %}</span>{% endif %}
 {%- endmacro %}
 {% macro who(ch) -%}
   <td data-v="{{ ch.name }}" class="char-open who-cell" data-card="{{ ch.character_id }}"><div class="who"><img src="https://images.evetech.net/characters/{{ ch.character_id }}/portrait?size=32" width="24" height="24" style="border-radius:50%;vertical-align:middle" alt="" class="{{ 'accel-glow' if accel.get(ch.character_id) }}">
