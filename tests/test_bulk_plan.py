@@ -441,3 +441,44 @@ def test_convoy_jf_that_loads_later_keeps_economizers_until_then():
         loads = [st for st in r["steps"] if st["kind"] == "load"]
         before_first_load = [st for st in r["steps"][:r["steps"].index(loads[0])] if st["kind"] == "jump"]
         assert all(st["ore"] == 0 for st in before_first_load)
+
+
+def test_jump_planner_bulk_haul_picks_contracts_and_plans_a_tour(client, seeded, monkeypatch):
+    from app.services import bulk_plan
+    _job_with_items(seeded)
+    _fakes(monkeypatch)
+    page = client.get("/jump?tab=haul").text
+    assert "Bulk contracts" in page and "LJ-TZW" in page and 'name="c" value="1"' in page
+    assert "Or paste items" in page
+    csrf = re.search(r'name="csrf" value="([^"]+)"', page).group(1)
+    r = client.post("/jump/bulk/plan", data={"csrf": csrf, "c": ["2"], "dest": "2", "mode": "convoy"},
+                    follow_redirects=False)
+    assert r.headers["location"] == "/jump?tab=haul#tour"
+    seeded.expire_all()
+    st = bulk_plan.free_state(seeded)
+    assert st["contracts"] == [2] and st["plan"]["dest"] == "C-N4OD"
+    hauls = [s for s in st["plan"]["sorties"] if s["kind"] == "haul"]
+    assert sum(s["m3"] for s in hauls) == pytest.approx(20_000)        # only the one picked
+    page = client.get("/jump?tab=haul").text
+    assert 'id="tour"' in page and "Cyno plan" in page and 'id="jmap"' in page and "Sortie 1" in page
+    assert 'action="/jump/bulk/step"' in page and "Split these stacks" not in page
+    step = bulk_plan.steps(hauls[0])[0]["id"]
+    assert client.post("/jump/bulk/step", data={"csrf": csrf, "step": step, "done": 1},
+                       headers={"X-Requested-With": "fetch"}).json() == {"ok": True, "done": 1}
+    client.post("/jump/bulk/clear", data={"csrf": csrf})
+    seeded.expire_all()
+    assert bulk_plan.free_state(seeded) == {}
+
+
+def test_split_stacks_only_lists_what_spans_more_than_one_hold():
+    data = {"sorties": [{"jfs": [
+        {"steps": [{"kind": "load", "at": "LBGI-2", "at_id": 2, "items": [
+            {"type_id": 1, "name": "Maelstrom", "qty": 6}, {"type_id": 2, "name": "Tritanium", "qty": 10}]}]},
+        {"steps": [{"kind": "load", "at": "LBGI-2", "at_id": 2, "items": [{"type_id": 1, "name": "Maelstrom", "qty": 6}]}]}]},
+        {"jfs": [{"steps": [{"kind": "load", "at": "LBGI-2", "at_id": 2, "items": [{"type_id": 1, "name": "Maelstrom", "qty": 2}]}]}]}]}
+    assert bulk_plan_split(data) == [{"name": "Maelstrom", "system": "LBGI-2", "total": 14, "parts": [6, 6, 2]}]
+
+
+def bulk_plan_split(data):
+    from app.services.bulk_plan import split_stacks
+    return split_stacks(data)
