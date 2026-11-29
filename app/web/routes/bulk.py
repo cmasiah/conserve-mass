@@ -155,7 +155,8 @@ def bulk_requesters(request: Request, csrf: str = Form(""), names: str = Form(""
 @router.post("/contracts/bulk/{job_id}")
 def bulk_update(request: Request, job_id: int, csrf: str = Form(""), status: str = Form(""),
                 dest: str = Form(""), agreed: str = Form(""), collateral: str = Form(""),
-                title: str = Form(""), notes: str = Form(""), db: Session = Depends(get_db)):
+                title: str = Form(""), notes: str = Form(""), return_id: str = Form(""),
+                db: Session = Depends(get_db)):
     require_csrf(request, csrf)
     job = db.get(BulkJob, job_id)
     if job is None:
@@ -171,6 +172,15 @@ def bulk_update(request: Request, job_id: int, csrf: str = Form(""), status: str
         job.dest_system_id, job.dest_override = int(dest), True
     job.agreed_reward_isk = _isk(agreed)
     job.return_collateral_isk = _isk(collateral)
+    rid = return_id.strip().lstrip("#")
+    if rid.isdigit() and int(rid) != job.return_contract_id:
+        # Linked by hand: its status and price are read from the corp's contracts.
+        job.return_contract_id, job.return_status, job.return_type = int(rid), None, None
+        from app.services.jump import _get_json
+        svc.match_returns(db, job.corporation_id, _get_json(db, svc.ISSUED_KEY, []))
+    elif not rid and job.return_contract_id:
+        job.return_contract_id = job.return_status = job.return_type = None
+        job.return_price_isk = None
     job.title = title.strip()[:128] or None
     job.notes = notes.strip() or None
     db.commit()

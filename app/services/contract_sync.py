@@ -349,7 +349,7 @@ async def sync_corporation_contracts() -> None:
 
                 results = store_batch(db, corp_id, rows, names)
                 from app.services import bulk
-                bulk.match_returns(db, corp_id, res.data)
+                bulk.remember_issued(db, corp_id, res.data)   # matched after the sync
                 state = db.get(SyncState, key)
                 state.etag, state.expires_at = etag, expires
                 log.info("Contracts synced: %d rows (couriers + bulk), %d new, %d changed",

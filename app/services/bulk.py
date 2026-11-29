@@ -35,6 +35,8 @@ GROUP_WINDOW = timedelta(hours=2)
 
 
 REQUESTERS_KEY = "bulk:requesters"
+ISSUED_KEY = "bulk:issued"            # contracts the corp issued to others (return candidates)
+AFFILIATION_KEY = "bulk:affiliation"  # character id -> corporation id (public, cached)
 NO_ITEMS_KEY = "bulk:no_items"          # contracts ESI has no item list for: don't ask again
 
 
@@ -312,6 +314,16 @@ async def after_sync(corp_id: int, token: str) -> None:
         queue_expiry_alerts(db)
         db.commit()
 
+    # Return contracts: the corp's own contracts to others, kept from the last full read.
+    from app.services.jump import _get_json
+    with session_scope() as db:
+        issued = _get_json(db, ISSUED_KEY, [])
+    if issued:
+        corp_of = await _affiliations({r["assignee_id"] for r in issued})
+        with session_scope() as db:
+            match_returns(db, corp_id, issued, corp_of)
+            db.commit()
+
 
 def _drop_non_hauls(db: Session, contracts: list[Contract]) -> None:
     """Take contracts that aren't haul requests out of their jobs; delete jobs left empty
@@ -335,7 +347,44 @@ def _dt(v):
     return datetime.fromisoformat(v.replace("Z", "+00:00")) if v else None
 
 
-def match_returns(db: Session, corp_id: int, rows: list[dict]) -> int:
+def remember_issued(db: Session, corp_id: int, rows: list[dict]) -> None:
+    """Keep the contracts the corp issued to someone else (item exchanges and couriers),
+    trimmed to what matching needs. Kept between syncs, since ESI only sends the list
+    when it changed."""
+    from app.services.jump import _set_json
+    keep = ("contract_id", "type", "status", "issuer_corporation_id", "for_corporation",
+            "assignee_id", "price", "date_issued", "date_completed")
+    ours = [{k: r.get(k) for k in keep} for r in rows
+            if r.get("type") in ("item_exchange", "courier")
+            and r.get("issuer_corporation_id") == corp_id and r.get("for_corporation")
+            and r.get("assignee_id")]
+    _set_json(db, ISSUED_KEY, ours)
+
+
+async def _affiliations(ids: set[int]) -> dict[int, int]:
+    """Which corporation each character is in (ESI's public affiliation lookup, cached).
+    Ids that aren't characters (corporations, alliances) are simply not in the answer."""
+    from app.services.jump import _get_json, _set_json
+    with session_scope() as db:
+        cache = {int(k): v for k, v in _get_json(db, AFFILIATION_KEY, {}).items()}
+        known_corps = set(db.scalars(select(Customer.corporation_id)))
+    todo = sorted(i for i in ids if i not in cache and i not in known_corps)
+    for start in range(0, len(todo), 1000):
+        try:
+            rows = await esi.post("/characters/affiliation", todo[start:start + 1000])
+        except esi.EsiError as e:
+            log.info("Affiliation lookup failed: %s", e)
+            break
+        for r in rows or []:
+            cache[int(r["character_id"])] = int(r["corporation_id"])
+    with session_scope() as db:
+        _set_json(db, AFFILIATION_KEY, {str(k): v for k, v in cache.items()})
+        db.commit()
+    return cache
+
+
+def match_returns(db: Session, corp_id: int, rows: list[dict],
+                  corp_of: dict[int, int] | None = None) -> int:
     """Spot contracts the corp issued back to a bulk job's requester (an item exchange at
     your price, or a courier). When they complete: the job is delivered and, for an item
     exchange, its price is what you earned. Synchronous: runs inside the contract sync's
@@ -355,8 +404,10 @@ def match_returns(db: Session, corp_id: int, rows: list[dict]) -> int:
         job = by_contract.get(r["contract_id"])
         if job is None:
             issued = _dt(r.get("date_issued"))
+            # Assigned to the requester, their corporation, or anyone in it.
+            to = {r["assignee_id"], (corp_of or {}).get(r["assignee_id"])}
             cands = [j for j in jobs if j.return_contract_id is None and j.paid_at is None
-                     and r["assignee_id"] in {j.issuer_id, getattr(j.customer, "corporation_id", None)}
+                     and to & {j.issuer_id, getattr(j.customer, "corporation_id", None)} - {None}
                      and issued and _held_since(j) and issued >= _held_since(j)]
             if not cands:
                 continue

@@ -349,3 +349,81 @@ def test_requesters_are_saved_from_the_page(client, seeded):
                     follow_redirects=False)
     assert r.status_code == 303
     assert bulk.requesters(seeded) == ["Small Industries Services", "gotime industries"]
+
+
+GOTIME_CORP = 98700010
+
+
+def _gotime_job(db, monkeypatch):
+    """A Gotime Industries job, accepted on Nov 12; items endpoint returns nothing."""
+    from app.esi import client as esi
+    from app.models import Customer
+    from app.services import bulk
+    _store(db, [bulk_raw(1, 5001, 60 * 24 * 16, status="finished", issuer=90000555,
+                         issuer_corporation_id=GOTIME_CORP,
+                         date_completed="2026-11-12T04:30:00Z")], authorize=False)
+    cust = db.get(Customer, 90000555)
+    cust.name, cust.corporation_id, cust.corporation_name = "Gotime 3", GOTIME_CORP, "Gotime Industries"
+    bulk.save_requesters(db, "Gotime Industries")
+    db.commit()
+
+    async def get(path, token=None, params=None):
+        return []
+    monkeypatch.setattr(esi, "get", get)
+
+
+def _ret(cid, assignee, status="finished", price=0.0):
+    return {"contract_id": cid, "type": "item_exchange", "status": status, "price": price,
+            "issuer_id": 2112000001, "issuer_corporation_id": CORP, "for_corporation": True,
+            "assignee_id": assignee, "date_issued": "2026-11-12T04:37:00Z",
+            "date_completed": "2026-11-12T04:37:00Z" if status == "finished" else None}
+
+
+def test_return_to_the_requesters_corp_marks_the_job_delivered(db, monkeypatch):
+    """As in game: issued by Conserve Mass, Private to Gotime Industries, accepted by
+    Zero gotime 10 (another Gotime character), 0 ISK."""
+    from app.models import BulkJob
+    from app.services import bulk
+    _gotime_job(db, monkeypatch)
+    bulk.remember_issued(db, CORP, [_ret(4242, GOTIME_CORP)])
+    db.commit()
+    asyncio.run(bulk.after_sync(CORP, "tok"))
+    job = db.scalars(select(BulkJob)).one()
+    assert (job.status, job.return_contract_id, job.return_status) == ("delivered", 4242, "finished")
+    assert job.paid_at is None                       # 0 ISK return: delivered, not paid
+
+
+def test_return_to_another_character_in_the_requesters_corp(db, monkeypatch):
+    from app.esi import client as esi
+    from app.models import BulkJob
+    from app.services import bulk
+    _gotime_job(db, monkeypatch)
+
+    async def post(path, json, token=None):
+        assert path == "/characters/affiliation"
+        return [{"character_id": 95000010, "corporation_id": GOTIME_CORP}]
+    monkeypatch.setattr(esi, "post", post)
+    bulk.remember_issued(db, CORP, [_ret(4243, 95000010, price=750e6)])   # to Zero gotime 10
+    db.commit()
+    asyncio.run(bulk.after_sync(CORP, "tok"))
+    job = db.scalars(select(BulkJob)).one()
+    assert job.status == "delivered" and job.paid_at and job.earned_isk == 750e6
+
+
+def test_return_contract_linked_by_hand(client, seeded, monkeypatch):
+    from app.models import BulkJob
+    from app.services import bulk
+    _gotime_job(seeded, monkeypatch)
+    asyncio.run(bulk.after_sync(CORP, "tok"))
+    bulk.remember_issued(seeded, CORP, [_ret(5000, 123456789)])            # unrelated recipient
+    seeded.commit()
+    job = seeded.scalars(select(BulkJob)).one()
+    page = client.get(f"/contracts/bulk/{job.id}").text
+    assert "Return contract #" in page and ">completed</span>" in page
+    csrf = re.search(r'name="csrf" value="([^"]+)"', page).group(1)
+    client.post(f"/contracts/bulk/{job.id}", data={"csrf": csrf, "status": job.status, "dest": "auto",
+                                                   "agreed": "", "collateral": "", "title": "",
+                                                   "notes": "", "return_id": "#5000"})
+    seeded.expire_all()
+    job = seeded.get(BulkJob, job.id)
+    assert (job.return_contract_id, job.return_status, job.status) == (5000, "finished", "delivered")

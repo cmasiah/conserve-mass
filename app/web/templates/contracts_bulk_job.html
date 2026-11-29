@@ -71,6 +71,8 @@
       <label>Agreed reward <input name="agreed" value="{{ job.agreed_reward_isk | isk if job.agreed_reward_isk else '' }}" placeholder="e.g. 1.2b"></label>
       {% else %}<input type="hidden" name="agreed" value="">{% endif %}
       <label title="If you contract the goods back with collateral, that's your exposure from then on">Return collateral <input name="collateral" value="{{ job.return_collateral_isk | isk if job.return_collateral_isk else '' }}" placeholder="{{ (job.value_isk | isk) ~ ' suggested' if job.value_isk else 'e.g. 40b' }}"></label>
+      <label title="Found automatically when the corp contracts the goods back to the requester or their corp. Type a contract number to link one yourself; clear it to unlink.">Return contract #
+        <input name="return_id" value="{{ job.return_contract_id or '' }}" placeholder="found automatically" inputmode="numeric"></label>
       <label class="wide">Notes <textarea name="notes" rows="2">{{ job.notes or '' }}</textarea></label>
       <button>Save</button>
     </form>
@@ -204,7 +206,7 @@
       <tr class="{{ 'gone' if gone }}">
         <td><a href="/contracts/{{ c.contract_id }}">#{{ c.contract_id }}</a>{% if c.title %}<div class="small muted">{{ c.title }}</div>{% endif %}</td>
         <td>{{ place(c.start_location) }}</td>
-        <td><span class="pill small {{ 'ok' if c.status in FINISHED_EX else ('muted' if gone else 'warn') }}">{{ 'accepted' if c.status in FINISHED_EX else ('expired' if gone and c.status == 'outstanding' else c.status) }}</span></td>
+        <td title="{{ 'Completed in game: Conserve Mass accepted it and has the goods. The job status says whether they\'ve been delivered back.' if c.status in FINISHED_EX }}"><span class="pill small {{ 'ok' if c.status in FINISHED_EX else ('muted' if gone else 'warn') }}">{{ 'completed' if c.status in FINISHED_EX else ('expired' if gone and c.status == 'outstanding' else c.status) }}</span></td>
         <td class="num">{{ c.volume_m3 | m3 }}</td>
         <td class="num">{{ c.value_isk | isk if c.value_isk else '—' }}</td>
         <td class="num">{{ c.reward_isk | isk if c.reward_isk else '0' }}</td>
