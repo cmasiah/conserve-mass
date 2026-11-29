@@ -1,0 +1,59 @@
+{# Manufacturing › Prices: what the current build is priced at, and prices set by hand. #}
+<section class="card" id="price-used">
+  <div class="sec-head"><h3>Prices in this build</h3>
+    <span class="small muted">Everything the build buys, at the price the plan uses. How each category is priced is set on <a href="?tab=settings#prices">Settings</a> (or the Prices drawer on Build).</span></div>
+  {% if used %}
+  <table class="mfg-table sortable price-list" data-sort-key="mfg-pricelist">
+    <thead><tr><th data-sort="text">Item</th><th data-sort="text">Category</th><th data-sort="text">Priced at</th>
+      <th class="num" data-sort="num">Jita buy</th><th class="num" data-sort="num">Jita sell</th>
+      <th class="num" data-sort="num">Shipping</th><th class="num" data-sort="num">Used price</th>
+      <th class="num" data-sort="num">Quantity</th><th class="num" data-sort="num">Value</th><th data-sort="num">Jita data</th></tr></thead>
+    <tbody>
+    {% for r in used %}
+      <tr><td data-v="{{ r.name }}">{{ icon(r.type_id) }} {{ r.name }}{% if r.made %} <span class="pill small warn" title="Made in the game, bought for this build">bought</span>{% endif %}</td>
+        <td class="small" data-v="{{ r.category }}">{{ r.category }}</td>
+        <td class="small" data-v="{{ r.short }}"><span title="{{ r.source }}">{{ r.short }}</span>{% if r.source and 'no ' in r.source or 'CCP' in r.source %} <span class="pill small warn" title="{{ r.source }}">fallback</span>{% endif %}</td>
+        <td class="num {{ 'muted' if not r.jbv }}" data-v="{{ r.jbv or 0 }}">{{ r.jbv | isk if r.jbv else '—' }}</td>
+        <td class="num {{ 'muted' if not r.jsv }}" data-v="{{ r.jsv or 0 }}">{{ r.jsv | isk if r.jsv else '—' }}</td>
+        <td class="num {{ 'muted' if not r.ship }}" data-v="{{ r.ship }}">{{ r.ship | isk if r.ship else '—' }}</td>
+        <td class="num" data-v="{{ r.price }}"><strong>{{ r.price | isk }}</strong></td>
+        <td class="num" data-v="{{ r.qty }}">{{ '{:,}'.format(r.qty) }}</td>
+        <td class="num" data-v="{{ r.qty * r.price }}">{{ (r.qty * r.price) | isk }}</td>
+        <td class="small muted" data-v="{{ r.updated.timestamp() if r.updated else 0 }}">{{ r.updated | delta(now) if r.updated else 'none' }}</td></tr>
+    {% endfor %}
+    </tbody>
+  </table>
+  {% else %}<p class="small muted">Add something to the build to see what it's priced at.</p>{% endif %}
+</section>
+
+{% if selling %}
+<section class="card" id="price-sell">
+  <div class="sec-head"><h3>Selling</h3><span class="small muted">What the products are counted at, in {{ market.name }}.</span></div>
+  <table class="mfg-table">
+    <thead><tr><th>Product</th><th>Source</th><th class="num">Price</th><th class="num">Market</th><th class="num">Fees</th><th class="num">Export</th><th class="num">Net each</th></tr></thead>
+    <tbody>{% for r in selling %}
+      <tr><td>{{ icon(r.type_id) }} {{ r.name }}</td><td class="small">{{ r.source }}</td>
+        <td class="num">{{ r.gross | isk if r.gross else '—' }}</td><td class="num muted">{{ r.market | isk if r.market else '—' }}</td>
+        <td class="num muted">{{ '%.2f' | format(r.fee_pct) }}%</td><td class="num muted">{{ r.export | isk if r.export else '—' }}</td>
+        <td class="num"><strong>{{ r.net | isk if r.net else '—' }}</strong></td></tr>{% endfor %}</tbody>
+  </table>
+</section>
+{% endif %}
+
+<section class="card" id="price-hand">
+  <div class="sec-head"><h3>Set by hand</h3><span class="small muted">Sell prices and blueprint copy costs you've typed in. The newest one counts; clear it to go back to the market.</span></div>
+  {% if hand %}
+  <table class="mfg-table">
+    <thead><tr><th>Item</th><th>What</th><th class="num">Price</th><th>Set</th><th>Earlier</th><th></th></tr></thead>
+    <tbody>{% for r in hand %}
+      <tr><td>{{ icon(r.type_id) }} {{ r.name }}</td>
+        <td class="small">{{ 'sells for' if r.kind == 'sell' else 'copy cost per run' }}</td>
+        <td class="num"><strong>{{ r.note.value | isk }}</strong>{% if r.note.note %}<div class="small muted">{{ r.note.note }}</div>{% endif %}</td>
+        <td class="small muted">{{ r.note.set_at | delta(now) }}</td>
+        <td class="small muted">{% for h in r.history[1:] %}<span class="hist" title="{{ h.set_at | dt }}{% if h.note %} · {{ h.note }}{% endif %}">{{ h.value | isk if h.value else 'market' }}</span>{% if not loop.last %} · {% endif %}{% else %}—{% endfor %}</td>
+        <td><form method="post" action="/industry/manufacturing/note" class="inline"><input type="hidden" name="csrf" value="{{ csrf }}">
+          <input type="hidden" name="kind" value="{{ r.kind }}"><input type="hidden" name="type_id" value="{{ r.type_id }}"><input type="hidden" name="value" value=""><input type="hidden" name="back" value="prices">
+          <button class="small" title="Go back to the market price">Clear</button></form></td></tr>{% endfor %}</tbody>
+  </table>
+  {% else %}<p class="small muted">Nothing set by hand yet. Set a sell price or a copy cost on the Build tab.</p>{% endif %}
+</section>

@@ -14,6 +14,7 @@
   <h1 style="margin:0">Manufacturing</h1>
   <div class="tabs">
     <a href="{{ '/industry/manufacturing' }}" class="{{ 'active' if tab == 'build' }}">Build</a>
+    <a href="?tab=prices" class="{{ 'active' if tab == 'prices' }}">Prices</a>
     <a href="?tab=settings" class="{{ 'active' if tab == 'settings' }}">Settings</a>
   </div>
   <span class="spacer"></span>
@@ -33,7 +34,7 @@
   {{ ring(fresh.stock, 'Stockpile', 'Your assets (what the stockpile counts), synced from ESI about every hour.') }}
 </div>
 
-{% if tab == 'settings' %}{% include "partials/mfg_settings.html" %}{% else %}
+{% if tab == 'settings' %}{% include "partials/mfg_settings.html" %}{% elif tab == 'prices' %}{% include "partials/mfg_pricelist.html" %}{% else %}
 
 {% if not sde.blueprints %}
 <div class="card mfg-empty">

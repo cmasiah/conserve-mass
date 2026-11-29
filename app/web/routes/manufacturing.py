@@ -111,6 +111,43 @@ def _profit_shade(profit: float | None) -> str:
     return f"background: hsla(135, 55%, {50 - 26 * t:.1f}%, {0.12 + 0.5 * t:.3f}); border-color: hsla(135, 55%, 45%, {0.25 + 0.5 * t:.3f})"
 
 
+def _price_list(db: Session, s: dict) -> dict:
+    """The Prices tab: every price the current build uses and where it came from, and
+    every price set by hand."""
+    from app.models import MarketPrice
+    data = mfg.project_data(mfg.draft(db))
+    out: dict = {"used": [], "selling": [], "hand": []}
+    st = sde.status(db)
+    if data["rows"] and st.get("blueprints"):
+        res = mfg.compute(db, data)
+        rec = mfg.recipes(db)
+        ids = {t for t in set(res.before.need) | set(res.plan.buy) | set(data["buy"]) if t in res.price}
+        mk = {m.type_id: m for m in db.scalars(select(MarketPrice).where(MarketPrice.type_id.in_(ids)))} if ids else {}
+        labels = dict(supply.CATEGORIES)
+        for t in ids:
+            d = res.price_detail.get(t) or {}
+            m = mk.get(t)
+            out["used"].append({"type_id": t, "name": res.names.get(t, str(t)), "made": t in rec,
+                                "category": labels.get(d.get("category"), "Everything else"),
+                                "short": d.get("short", ""), "source": d.get("source", ""),
+                                "base": d.get("base"), "ship": d.get("ship") or 0, "price": res.price[t],
+                                "jbv": m.jita_buy if m else None, "jsv": m.jita_sell if m else None,
+                                "updated": m.updated_at if m else None,
+                                "qty": max(res.before.need.get(t, 0), res.plan.buy.get(t, 0))})
+        out["used"].sort(key=lambda r: (r["category"], r["name"]))
+        out["selling"] = [{"type_id": t, "name": res.names.get(t, str(t)), **v} for t, v in res.sell.items()]
+    for kind in ("sell", "bpc"):
+        notes = supply.latest_notes(db, kind)
+        names = mfg.names(db, set(notes))
+        for t, n in notes.items():
+            if n.value > 0:
+                out["hand"].append({"kind": kind, "type_id": t, "name": names.get(t, str(t)), "note": n,
+                                    "history": supply.history(db, kind, t, 6)})
+    out["hand"].sort(key=lambda r: (r["kind"], r["name"]))
+    out["market"] = supply.market(s)
+    return out
+
+
 def _price_ctx(db: Session, data: dict) -> dict:
     """What the price settings (Settings tab and the Build page drawer) need."""
     rec = mfg.recipes(db)
@@ -124,7 +161,7 @@ def _price_ctx(db: Session, data: dict) -> dict:
 
 @router.get("")
 async def page(request: Request, tab: str = "build", db: Session = Depends(get_db)):
-    tab = tab if tab in ("build", "settings") else "build"
+    tab = tab if tab in ("build", "settings", "prices") else "build"
     s = mfg.settings(db)
     st = sde.status(db)
     ctx = {"tab": tab, "s": s, "sde": st, "public": mfg.public_status(db), "now": utcnow(),
@@ -149,6 +186,10 @@ async def page(request: Request, tab: str = "build", db: Session = Depends(get_d
                         for r in h["structures"]}
         ctx["structure_families"] = {r.structure_id: mfg.families(r) for h in ctx["hub_rows"]
                                      for r in h["structures"]}
+        return render(request, "manufacturing.html", **ctx)
+    if tab == "prices":
+        ctx.update(_price_list(db, s))
+        db.commit()
         return render(request, "manufacturing.html", **ctx)
     row = mfg.draft(db)
     data = mfg.project_data(row)
@@ -678,7 +719,8 @@ def set_ledger(request: Request, csrf: str = Form(""), action: str = Form(""),
 
 @router.post("/note")
 def add_note(request: Request, csrf: str = Form(""), kind: str = Form(""), type_id: int = Form(0),
-             value: str = Form(""), note: str = Form(""), db: Session = Depends(get_db)):
+             value: str = Form(""), note: str = Form(""), back: str = Form(""),
+             db: Session = Depends(get_db)):
     """Set a product's sell price or a blueprint copy's cost per run by hand (kept with
     history). An empty value goes back to the market price / no copy cost."""
     require_csrf(request, csrf)
@@ -693,6 +735,8 @@ def add_note(request: Request, csrf: str = Form(""), kind: str = Form(""), type_
         return _back(request)
     supply.add_note(db, kind, type_id, max(0.0, v), note.strip() or ("back to market price" if not v and kind == "sell" else ""))
     db.commit()
+    if back == "prices":
+        return _back(request, "prices", "price-hand")
     return _back(request, anchor="sell" if kind == "sell" else "blueprints")
 
 

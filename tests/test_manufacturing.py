@@ -749,3 +749,16 @@ def test_build_tab_freshness_indices_and_kpi_actions(client, seeded, monkeypatch
     pale, deep = _profit_shade(1e7), _profit_shade(1e9)
     assert "hsla(135" in pale and "50.0%" in pale and "24.0%" in deep
     assert "hsla(0" in _profit_shade(-5e8) and _profit_shade(None) == ""
+
+
+def test_prices_tab_lists_used_and_hand_set_prices(client, seeded, monkeypatch):
+    csrf = _naglfar_x2(client, seeded, monkeypatch)
+    client.post("/industry/manufacturing/note", data={"csrf": csrf, "kind": "sell", "type_id": HULL, "value": "3.2b"})
+    client.post("/industry/manufacturing/note", data={"csrf": csrf, "kind": "sell", "type_id": HULL, "value": "3.5b"})
+    page = client.get("/industry/manufacturing?tab=prices").text
+    assert "Prices in this build" in page and "Tritanium" in page and "Minerals" in page and "JBV" in page
+    assert "Set by hand" in page and "3.50B" in page and "3.20B" in page
+    r = client.post("/industry/manufacturing/note", data={"csrf": csrf, "kind": "sell", "type_id": HULL,
+                                                          "value": "", "back": "prices"}, follow_redirects=False)
+    assert "tab=prices" in r.headers["location"]
+    assert "3.50B" not in client.get("/industry/manufacturing?tab=prices").text.split("Set by hand")[1]
