@@ -169,3 +169,21 @@ form.saving { opacity: .55; transition: opacity .1s; }
 .ledger-table tr.ledger-done td { opacity: .6; }
 .actual-h { margin: 16px 0 6px; }
 .actual-table tr.actual-net td { border-top: 2px solid var(--line); }
+
+/* Price settings: categories, Jita shipping */
+.cat-table select { min-width: 170px; }
+.ship-box { display: flex; flex-direction: column; gap: 8px; padding: 10px 12px; border: 1px solid var(--line); border-radius: 10px; background: var(--panel-2); }
+.ship-row { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 14px; }
+.ship-row strong { min-width: 130px; }
+.ship-box.exp-same .exp-row { display: none; }
+.market-rows tr.add-row input:not(.qty) { border-style: dashed; }
+.how-to { margin: 6px 0 12px; }
+.how-to ol { margin: 6px 0 0 18px; padding: 0; line-height: 1.6; }
+.role-pins { display: flex; gap: 4px; flex-wrap: wrap; }
+.role-pin.chosen { border-color: rgba(63,185,80,.6); background: rgba(63,185,80,.14); color: #b9e5c1; }
+
+/* build list row: sell price, clone + remove */
+.row-sell { margin-left: .5rem; white-space: nowrap; text-decoration: none; border-bottom: 1px dotted currentColor; }
+.row-acts { display: inline-flex; gap: .15rem; }
+.list-table input.qty[disabled] { opacity: .45; cursor: not-allowed; }
+#bulk-add textarea { width: 100%; min-width: min(34rem, 80vw); font-family: var(--mono, ui-monospace, monospace); font-size: .85rem; }

@@ -29,21 +29,77 @@ SELL_MODES = {"order": "Sell order (broker fee + sales tax)",
               "instant": "Sell to buy orders (sales tax only)",
               "exempt": "No fees (contract / corp sale)"}
 DEFAULT_MARKETS = [{"name": "Jita", "broker": 1.5, "tax": 3.37},
-                   {"name": "FTN", "broker": 1.0, "tax": 3.37}]
+                   {"name": "Fountain", "broker": 1.0, "tax": 3.37}]
+MAX_MARKETS = 6
 JOB_ACTIVITIES = {1: "manufacturing", 9: "reaction", 11: "reaction"}
 RUNNING = ("active", "ready", "paused")
 
 
 # ------------------------------------------------------------------ buying
 
-def source_for(s: dict, group_id: int | None) -> tuple[str, bool]:
-    """(buy | sell, add shipping?) for a material group, falling back to the default."""
-    v = (s.get("group_sources") or {}).get(str(group_id)) or ""
+# Materials are priced by category, top down. Depth walks Jita's sell orders for the
+# quantity bought; "+ship" adds Import-from-Jita shipping.
+CATEGORIES = [("minerals", "Minerals"), ("pi", "Planetary Industry"), ("moon", "Moon Materials"),
+              ("ice", "Ice Products"), ("gas", "Gas"), ("salvage", "Salvage"),
+              ("commodities", "Commodities"), ("other", "Everything else")]
+CATEGORY_DEFAULTS = {"gas": "depth+ship", "salvage": "depth+ship", "commodities": "depth+ship"}
+SOURCE_CHOICES = {"buy": "JBV", "sell": "JSV", "depth": "Market depth", "depth+ship": "Depth + shipping"}
+SOURCE_SHORT = {"buy": "JBV", "sell": "JSV", "depth": "Depth"}
+
+
+def category_of(group_name: str, category_name: str) -> str:
+    """Which pricing category an item falls in, from its group and category names."""
+    g, c = (group_name or "").lower(), (category_name or "").lower()
+    if g == "mineral":
+        return "minerals"
+    if c.startswith("planetary"):
+        return "pi"
+    if g == "moon materials":
+        return "moon"
+    if g == "ice product":
+        return "ice"
+    if "gas" in g or "cloud" in g or "fullerene" in g:
+        return "gas"
+    if "salvage" in g:
+        return "salvage"
+    if c == "commodity":
+        return "commodities"
+    return "other"
+
+
+def categories_for(db: Session, ids) -> dict[int, str]:
+    from app.models import SdeCategory, SdeGroup
+    ids = set(ids)
+    if not ids:
+        return {}
+    types = list(db.scalars(select(SdeType).where(SdeType.type_id.in_(ids))))
+    groups = {g.group_id: g.name for g in db.scalars(select(SdeGroup).where(
+        SdeGroup.group_id.in_({t.group_id for t in types})))}
+    cats = {c.category_id: c.name for c in db.scalars(select(SdeCategory).where(
+        SdeCategory.category_id.in_({t.category_id for t in types})))}
+    return {t.type_id: category_of(groups.get(t.group_id, ""), cats.get(t.category_id, "")) for t in types}
+
+
+def source_for(s: dict, cat: str | None) -> tuple[str, bool]:
+    """(buy | sell | depth, add shipping?) for a material category."""
+    v = (s.get("cat_sources") or {}).get(cat or "other") or CATEGORY_DEFAULTS.get(cat or "other", "buy")
     side, _, ship = v.partition("+")
     if side not in BUY_SOURCES:
-        side = s.get("price_source", "buy") if s.get("price_source") in BUY_SOURCES else "buy"
-        ship = "ship" if s.get("ship_default") else ""
+        side = "buy"
     return side, ship == "ship"
+
+
+def shipping_rate(s: dict, direction: str = "import") -> dict:
+    """{isk_m3, collateral_pct, discount_pct} for Import from / Export to Jita."""
+    imp = {"isk_m3": 200.0, "collateral_pct": 0.5, "discount_pct": 0.0, **(s.get("import") or {})}
+    if direction == "import" or s.get("export_same", True):
+        return imp
+    return {"isk_m3": 200.0, "collateral_pct": 0.5, "discount_pct": 0.0, **(s.get("export") or {})}
+
+
+def ship_cost(rate: dict, volume: float, value: float) -> float:
+    per_m3 = float(rate.get("isk_m3") or 0) * (1 - float(rate.get("discount_pct") or 0) / 100)
+    return volume * per_m3 + value * float(rate.get("collateral_pct") or 0) / 100
 
 
 def walk(levels: list, qty: int) -> tuple[float | None, int, float | None]:
@@ -119,13 +175,13 @@ def material_prices(db: Session, ids, s: dict, hub: str, adjusted: dict[int, flo
     depth = depth_levels(db, [t for t in ids if qty.get(t)])
     rows = {p.type_id: p for p in db.scalars(select(MarketPrice).where(MarketPrice.type_id.in_(ids)))} if ids else {}
     tinfo = {t.type_id: t for t in db.scalars(select(SdeType).where(SdeType.type_id.in_(ids)))} if ids else {}
-    route = (s.get("shipping") or {}).get(hub) or {}
-    per_m3 = float(route.get("isk_m3") or 0)
-    coll = float(route.get("collateral_pct") or 0)
+    rate = shipping_rate(s, "import")
+    cats = categories_for(db, ids)
     price, detail = {}, {}
     for tid in ids:
         t = tinfo.get(tid)
-        side, ship = source_for(s, t.group_id if t else None)
+        side, ship = source_for(s, cats.get(tid))
+        want_side = side
         row = rows.get(tid)
         extra = {}
         if side == "depth":
@@ -148,9 +204,11 @@ def material_prices(db: Session, ids, s: dict, hub: str, adjusted: dict[int, flo
         if not base:
             continue
         vol = (t.packaged_volume or t.volume or 0) if t else 0
-        ship_isk = (vol * per_m3 + base * coll / 100) if ship and (per_m3 or coll) else 0.0
+        ship_isk = ship_cost(rate, vol, base) if ship else 0.0
         price[tid] = base + ship_isk
         detail[tid] = {"base": base, "source": label, "ship": ship_isk, "volume": vol,
+                       "short": SOURCE_SHORT.get(want_side, "JBV") + (" + ship" if ship else ""),
+                       "category": cats.get(tid, "other"),
                        "updated": row.updated_at if row is not None else None, **extra}
     return price, detail
 
@@ -168,8 +226,8 @@ def depth_types(db: Session, ids, s: dict) -> set[int]:
     ids = set(ids)
     if not ids:
         return set()
-    tinfo = {t.type_id: t for t in db.scalars(select(SdeType).where(SdeType.type_id.in_(ids)))}
-    return {t for t in ids if source_for(s, tinfo[t].group_id if t in tinfo else None)[0] == "depth"}
+    cats = categories_for(db, ids)
+    return {t for t in ids if source_for(s, cats.get(t))[0] == "depth"}
 
 
 def depth_wanted(db: Session, ids, s: dict) -> set[int]:
@@ -240,6 +298,11 @@ def sell_prices(db: Session, ids, s: dict) -> dict[int, dict]:
     rows = {p.type_id: p for p in db.scalars(select(MarketPrice).where(MarketPrice.type_id.in_(ids)))} if ids else {}
     fee = sell_fee_pct(s)
     side = s.get("sell_source", "sell")
+    # Selling in Jita: what it costs to ship each unit there (Export to Jita).
+    to_jita = market(s)["name"].strip().lower() == "jita"
+    vols = {t.type_id: (t.packaged_volume or t.volume or 0) for t in db.scalars(
+        select(SdeType).where(SdeType.type_id.in_(ids)))} if ids and to_jita else {}
+    rate = shipping_rate(s, "export")
     out = {}
     for tid in ids:
         n = notes.get(tid)
@@ -254,8 +317,9 @@ def sell_prices(db: Session, ids, s: dict) -> dict[int, dict]:
             out[tid] = {"gross": None, "net": None, "source": "no price", "note": None,
                         "market": mkt, "fee_pct": fee}
             continue
-        out[tid] = {"gross": gross, "net": gross * (1 - fee / 100), "source": source, "note": n,
-                    "market": mkt, "fee_pct": fee}
+        export = ship_cost(rate, vols.get(tid, 0), gross) if to_jita else 0.0
+        out[tid] = {"gross": gross, "net": gross * (1 - fee / 100) - export, "source": source, "note": n,
+                    "market": mkt, "fee_pct": fee, "export": export}
     return out
 
 

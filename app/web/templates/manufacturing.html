@@ -49,14 +49,20 @@
     <label class="add-f small-f">ME<input name="me" id="add-me" value="{{ s.me }}" inputmode="numeric"></label>
     <label class="add-f small-f">TE<input name="te" id="add-te" value="{{ s.te }}" inputmode="numeric"></label>
     <label class="add-f small-f" title="Runs per blueprint copy">Runs/copy<input name="max_runs" id="add-runs" inputmode="numeric"></label>
-    <label class="add-f dec-f" id="add-dec" hidden>Decryptor
-      <select name="decryptor"><option value="">None (ME 2 / TE 4)</option>
-        {% for d in decryptors %}<option value="{{ d.type_id }}" data-me="{{ d.me }}" data-te="{{ d.te }}" data-runs="{{ d.runs }}">{{ d.name | replace(' Decryptor', '') }} ({{ '%+d' | format(d.me) }} ME, {{ '%+d' | format(d.te) }} TE, {{ '%+d' | format(d.runs) }} runs)</option>{% endfor %}
-      </select></label>
     <button class="primary" id="add-go" disabled>Add</button>
-    <div class="add-hint small muted" id="add-hint">Copies default to ME {{ s.me }} / TE {{ s.te }}; capital hulls to ME {{ data.get('capital_me', s.capital_me) }} / TE {{ data.get('capital_te', s.capital_te) }}; Tech II asks for the decryptor.</div>
+    <button type="button" class="btn" onclick="document.getElementById('bulk-add').showModal()">Bulk add</button>
+    <div class="add-hint small muted" id="add-hint">Copies default to ME {{ s.me }} / TE {{ s.te }}; capital hulls to ME {{ data.get('capital_me', s.capital_me) }} / TE {{ data.get('capital_te', s.capital_te) }}, one 1-run copy each.</div>
   </form>
 </section>
+<dialog id="bulk-add" class="mfg-dialog">
+  <form method="post" action="/industry/manufacturing/bulk-add">
+    <input type="hidden" name="csrf" value="{{ csrf }}">
+    <h3>Bulk add</h3>
+    <p class="small muted">One item per line: <span class="mono">name quantity ME</span> (the Ravworks format). ME is optional; TE is 0.</p>
+    <textarea name="lines" rows="12" placeholder="Apostle 5 0&#10;Naglfar 2 0&#10;Capital Armor Plates 40 10" spellcheck="false"></textarea>
+    <div class="toolbar"><span class="spacer"></span><button type="button" class="btn" onclick="this.closest('dialog').close()">Cancel</button><button class="primary">Add all</button></div>
+  </form>
+</dialog>
 
 <div class="toolbar proj-bar">
   <span class="small muted">{% if data.project_id %}Project: <strong class="proj-name">{{ (projects | selectattr('id', 'equalto', data.project_id) | first).name if projects | selectattr('id', 'equalto', data.project_id) | list else 'Unsaved' }}</strong>{% else %}Unsaved build{% endif %}</span>
@@ -110,9 +116,11 @@
         <td><form method="post" action="/industry/manufacturing/row/{{ i }}" class="auto"><input type="hidden" name="csrf" value="{{ csrf }}">
           <input type="hidden" name="enabled" value="0"><input type="checkbox" name="enabled" value="1" {{ 'checked' if r.get('enabled', True) }} title="Include in the plan"></form></td>
         <td>{{ icon(r.type_id) }} <strong>{{ row_names.get(r.type_id, r.type_id) }}</strong>
-          {% if r.kind == 't2' %}<span class="pill small info" title="Invented copy">T2{% if r.decryptor %} · {{ (decryptors | selectattr('type_id', 'equalto', r.decryptor) | first).name | replace(' Decryptor', '') }}{% endif %}</span>{% endif %}
+          {% if r.kind == 't2' %}<span class="pill small info" title="Invented copy">T2</span>{% endif %}
           {% if r.kind == 'capital' %}<span class="pill small warn">capital hull</span>{% endif %}
-          {% if r.kind == 'reaction' %}<span class="pill small">reaction</span>{% endif %}</td>
+          {% if r.kind == 'reaction' %}<span class="pill small">reaction</span>{% endif %}
+          {% set sv = res.sell.get(r.type_id) if res else none %}
+          {% if sv %}<a href="#sell" class="row-sell small {{ 'muted' if not sv.note }}" title="{{ sv.source }}{% if sv.note %} · set by hand{% endif %}">{{ sv.gross | isk if sv.gross else 'no price' }}</a>{% endif %}</td>
         <td class="num"><form method="post" action="/industry/manufacturing/row/{{ i }}" class="auto"><input type="hidden" name="csrf" value="{{ csrf }}"><input class="qty" name="units" value="{{ '{:,}'.format(r.units) }}" inputmode="numeric"></form></td>
         {% if r.kind == 'reaction' %}<td class="num muted">—</td><td class="num muted">—</td><td class="muted small">formula</td><td class="num muted">—</td>
         {% else %}
@@ -120,15 +128,30 @@
         <td class="num"><form method="post" action="/industry/manufacturing/row/{{ i }}" class="auto"><input type="hidden" name="csrf" value="{{ csrf }}"><input class="qty tiny" name="te" value="{{ r.te }}" inputmode="numeric"></form></td>
         <td><form method="post" action="/industry/manufacturing/row/{{ i }}" class="auto seg-form"><input type="hidden" name="csrf" value="{{ csrf }}">
           <div class="seg mini">{% for v, label in [('0', 'Copy'), ('1', 'Original')] %}<button name="bpo" value="{{ v }}" class="{{ 'on' if (v == '1') == r.bpo }}">{{ label }}</button>{% endfor %}</div></form></td>
-        <td class="num">{% if r.bpo %}<span class="muted small">one job</span>{% else %}<form method="post" action="/industry/manufacturing/row/{{ i }}" class="auto"><input type="hidden" name="csrf" value="{{ csrf }}"><input class="qty tiny" name="runs_per_job" value="{{ r.runs_per_job or '' }}" inputmode="numeric"></form>{% endif %}</td>
+        <td class="num">{% if r.bpo %}<span class="muted small">one job</span>{% elif r.kind == 'capital' %}<input class="qty tiny" value="1" disabled title="A capital hull copy is always 1 run: {{ r.units }} hull{{ 's' if r.units != 1 }} = {{ r.units }} job{{ 's' if r.units != 1 }}, each rounding its own materials. Switch to Original to use one job.">{% else %}<form method="post" action="/industry/manufacturing/row/{{ i }}" class="auto"><input type="hidden" name="csrf" value="{{ csrf }}"><input class="qty tiny" name="runs_per_job" value="{{ r.runs_per_job or '' }}" inputmode="numeric"></form>{% endif %}</td>
         {% endif %}
-        <td><form method="post" action="/industry/manufacturing/row/{{ i }}" class="auto"><input type="hidden" name="csrf" value="{{ csrf }}"><button class="icon-btn" name="delete" value="1" title="Remove">✕</button></form></td>
+        <td><form method="post" action="/industry/manufacturing/row/{{ i }}" class="auto"><input type="hidden" name="csrf" value="{{ csrf }}"><span class="row-acts"><button class="icon-btn" name="clone" value="1" title="Add an identical row below">⧉</button><button class="icon-btn" name="delete" value="1" title="Remove">✕</button></span></form></td>
       </tr>
     {% endfor %}
     </tbody>
   </table>
   {% else %}<p class="small muted">Search above to add what you want to build.</p>{% endif %}
 </section>
+
+{% if res and price_ask %}{% set a = {'type_id': price_ask} %}{% set sv = res.sell[price_ask] %}
+<dialog id="price-ask" class="mfg-dialog" data-autoshow>
+  <form method="post" action="/industry/manufacturing/note">
+    <input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="kind" value="sell"><input type="hidden" name="type_id" value="{{ a.type_id }}">
+    <h3>{{ icon(a.type_id) }} What will a {{ row_names.get(a.type_id, a.type_id) }} sell for?</h3>
+    <p class="small muted">Capital hulls trade thinly, so the market number is often wrong. {% if sv.market %}Jita shows {{ sv.market | isk }}.{% else %}There's no market price at all.{% endif %}</p>
+    <label class="add-f">Your price<input name="value" placeholder="e.g. 2.4b" autofocus value="{{ '%.0f' | format(sv.market) if sv.market else '' }}"></label>
+    <input type="hidden" name="note" value="set when added to the build">
+    <div class="toolbar"><span class="spacer"></span>
+      <button class="btn" formaction="/industry/manufacturing/price-skip/{{ a.type_id }}" formnovalidate>Input later</button>
+      <button class="primary">Save price</button></div>
+  </form>
+</dialog>
+{% endif %}
 
 {% if res %}{% set p = res.plan %}
 {% set mfg_steps = p.steps | selectattr('recipe.activity', 'equalto', 'manufacturing') | list %}

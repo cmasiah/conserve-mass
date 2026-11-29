@@ -139,6 +139,7 @@ class MfgStructure(Base):
     rig_families: Mapped[str] = mapped_column(Text, default="")       # JSON list; "" = all
     pinned_manufacturing: Mapped[bool] = mapped_column(Boolean, default=False)
     pinned_reaction: Mapped[bool] = mapped_column(Boolean, default=False)
+    pinned_research: Mapped[bool] = mapped_column(Boolean, default=False)
     added_by_hand: Mapped[bool] = mapped_column(Boolean, default=False)
     created_at: Mapped[datetime] = mapped_column(UTCDateTime, default=utcnow)
 

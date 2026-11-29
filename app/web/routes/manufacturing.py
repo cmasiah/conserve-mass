@@ -68,6 +68,17 @@ def _refresh_prices(ids: set[int]) -> None:
     t.add_done_callback(_tasks.discard)
 
 
+def _price_ctx(db: Session, data: dict) -> dict:
+    """What the price settings (Settings tab and the Build page drawer) need."""
+    rec = mfg.recipes(db)
+    bought = {t for t in mfg.tree_types(rec, data["rows"]) if t not in rec or t in set(data["buy"])}
+    counts: dict[str, int] = {}
+    for c in supply.categories_for(db, bought).values():
+        counts[c] = counts.get(c, 0) + 1
+    return {"categories": supply.CATEGORIES, "source_choices": supply.SOURCE_CHOICES,
+            "cat_defaults": supply.CATEGORY_DEFAULTS, "cat_counts": counts, "max_markets": supply.MAX_MARKETS}
+
+
 def _groups_in(db: Session, data: dict) -> list[tuple[int, str, int]]:
     """(group id, name, how many types) for what the current build buys, plus groups
     that already have a price source set."""
@@ -94,7 +105,7 @@ async def page(request: Request, tab: str = "build", db: Session = Depends(get_d
     hubs = mfg.hub_systems(db)
     ctx["hubs"] = hubs
     if tab == "settings":
-        ctx["groups"] = _groups_in(db, mfg.project_data(mfg.draft(db)))
+        ctx.update(_price_ctx(db, mfg.project_data(mfg.draft(db))))
         ctx["price_sources"] = supply.PRICE_SOURCES
         ctx["buy_sources"] = supply.BUY_SOURCES
         ctx["sell_modes"] = supply.SELL_MODES
@@ -114,7 +125,6 @@ async def page(request: Request, tab: str = "build", db: Session = Depends(get_d
     ctx["data"] = data
     ctx["projects"] = list(db.scalars(select(MfgProject).where(MfgProject.is_draft.is_(False))
                                       .order_by(MfgProject.updated_at.desc())))
-    ctx["decryptors"] = mfg.decryptors(db)
     ctx["stockpiles"] = supply.stockpiles(db)
     from app.models import MfgTask
     if supply.close_arrived_tasks(db):
@@ -135,6 +145,10 @@ async def page(request: Request, tab: str = "build", db: Session = Depends(get_d
         ctx["bpc_history"] = {t: supply.history(db, "bpc", t, 8)
                               for t in {st.type_id for st in res.before.steps
                                         if not st.bpo and st.recipe.activity == "manufacturing"}}
+        skip = set(data.get("price_skip") or [])
+        ctx["price_ask"] = next((r["type_id"] for r in data["rows"]
+                                 if r.get("kind") == "capital" and r["type_id"] not in skip
+                                 and res.sell.get(r["type_id"]) and res.sell[r["type_id"]]["note"] is None), None)
         ctx["fee_pct"] = supply.sell_fee_pct(s)
         ctx["market"] = supply.market(s)
         ctx["sell_modes"] = supply.SELL_MODES
@@ -235,23 +249,8 @@ async def add(request: Request, db: Session = Depends(get_db)):
         return _back(request)
     row = mfg.draft(db)
     data = mfg.project_data(row)
-    d = mfg.defaults_for(db, type_id, data)
-    units = _units(form.get("units")) or 1
-    me, te = _int(form.get("me"), d["me"]), _int(form.get("te"), d["te"])
-    max_runs = _int(form.get("max_runs"), d["max_runs"])
-    dec = _int(form.get("decryptor"))
-    if d["kind"] == "t2" and dec:
-        from app.models import SdeDecryptor
-        drow = db.get(SdeDecryptor, dec)
-        if drow is not None:
-            me, te = 2 + drow.me, 4 + drow.te
-            max_runs = (d["max_runs"] or 1) + drow.runs
-    if d["kind"] == "capital":
-        data["capital_me"], data["capital_te"] = me, te       # the next hull starts here
-    data["rows"].append({"type_id": type_id, "units": units, "me": max(0, min(me, 10)),
-                         "te": max(0, min(te, 20)), "bpo": d["kind"] == "reaction" or form.get("bpo") == "1",
-                         "runs_per_job": max_runs if d["kind"] != "reaction" else None,
-                         "kind": d["kind"], "decryptor": dec, "enabled": True})
+    mfg.new_row(db, data, type_id, _units(form.get("units")) or 1, _int(form.get("me")),
+                _int(form.get("te")), _int(form.get("max_runs")), form.get("bpo") == "1")
     mfg.save_project_data(row, data)
     db.commit()
     return _back(request, anchor="list")
@@ -268,6 +267,8 @@ async def edit_row(request: Request, i: int, db: Session = Depends(get_db)):
     r = data["rows"][i]
     if form.get("delete"):
         data["rows"].pop(i)
+    elif form.get("clone"):
+        data["rows"].insert(i + 1, dict(r))
     else:
         if "units" in form:
             r["units"] = _units(form.get("units")) or r["units"]
@@ -283,6 +284,42 @@ async def edit_row(request: Request, i: int, db: Session = Depends(get_db)):
             r["enabled"] = form.get("enabled") == "1"
         if r.get("kind") == "capital":
             data["capital_me"], data["capital_te"] = r["me"], r["te"]
+        r["runs_per_job"] = mfg.row_runs(r)
+    mfg.save_project_data(row, data)
+    db.commit()
+    return _back(request, anchor="list")
+
+
+@router.post("/bulk-add")
+async def bulk_add(request: Request, db: Session = Depends(get_db)):
+    """Paste a list: one `name quantity [ME] [TE]` per line, TE 0 unless given."""
+    form = await request.form()
+    require_csrf(request, str(form.get("csrf", "")))
+    rows, bad = mfg.parse_bulk(db, str(form.get("lines", "")))
+    row = mfg.draft(db)
+    data = mfg.project_data(row)
+    for tid, units, me, te in rows:
+        mfg.new_row(db, data, tid, units, me, te)
+    mfg.save_project_data(row, data)
+    db.commit()
+    msg = f"Added {len(rows)} item{'s' if len(rows) != 1 else ''} to the build." if rows else ""
+    if bad:
+        shown = "; ".join(bad[:5]) + (f" and {len(bad) - 5} more" if len(bad) > 5 else "")
+        msg += (" " if msg else "") + (f"Couldn't read {len(bad)} line{'s' if len(bad) != 1 else ''}: {shown}. "
+                                       "Each needs an exact item name and a quantity.")
+    if msg:
+        flash(request, msg, "error" if bad else "ok")
+    return _back(request, anchor="list")
+
+
+@router.post("/price-skip/{type_id}")
+async def price_skip(request: Request, type_id: int, db: Session = Depends(get_db)):
+    """"Input later" on the hull price prompt: stop asking for this build."""
+    form = await request.form()
+    require_csrf(request, str(form.get("csrf", "")))
+    row = mfg.draft(db)
+    data = mfg.project_data(row)
+    data["price_skip"] = sorted(set(data.get("price_skip") or []) | {type_id})
     mfg.save_project_data(row, data)
     db.commit()
     return _back(request, anchor="list")
@@ -618,32 +655,31 @@ async def save_price_settings(request: Request, db: Session = Depends(get_db)):
     vals = {}
     if form.get("price_source") in supply.BUY_SOURCES:
         vals["price_source"] = str(form.get("price_source"))
-    vals["ship_default"] = form.get("ship_default") == "1"
-    gs = {}
-    default_side = vals.get("price_source") or mfg.settings(db)["price_source"]
-    for key, v in form.items():
-        if key.startswith("gs_") and key[3:].isdigit():
-            ship = form.get("gship_" + key[3:]) == "1"
-            if not v and ship == vals["ship_default"]:
-                continue                 # same as the default: nothing to keep
-            side = str(v) or default_side
-            if side in supply.BUY_SOURCES:
-                gs[key[3:]] = side + ("+ship" if ship else "")
-    vals["group_sources"] = gs
-    ship = {}
-    for h in mfg.settings(db)["hubs"]:
-        m3, coll = _float(form.get(f"ship_m3_{h}")), _float(form.get(f"ship_coll_{h}"))
-        if m3 or coll:
-            ship[h] = {"isk_m3": m3 or 0.0, "collateral_pct": coll or 0.0}
-    vals["shipping"] = ship
+    cats = {}
+    for key, _label in supply.CATEGORIES:
+        v = str(form.get("cs_" + key, ""))
+        if v in supply.SOURCE_CHOICES and v != supply.CATEGORY_DEFAULTS.get(key, "buy"):
+            cats[key] = v
+    if any(k.startswith("cs_") for k in form.keys()):
+        vals["cat_sources"] = cats
+
+    def rate(prefix):
+        return {"isk_m3": _float(form.get(prefix + "_m3")) or 0.0,
+                "collateral_pct": _float(form.get(prefix + "_coll")) or 0.0,
+                "discount_pct": _float(form.get(prefix + "_disc")) or 0.0}
+    if "imp_m3" in form:
+        vals["import"] = rate("imp")
+        vals["export_same"] = form.get("export_same") == "1"
+        if not vals["export_same"]:
+            vals["export"] = rate("exp")
     markets = []
-    for i in range(6):
+    for i in range(supply.MAX_MARKETS + 1):
         name = str(form.get(f"mk_name_{i}", "")).strip()
         if name:
             markets.append({"name": name[:40], "broker": _float(form.get(f"mk_broker_{i}")) or 0.0,
                             "tax": _float(form.get(f"mk_tax_{i}")) or 0.0})
     if markets:
-        vals["markets"] = markets
+        vals["markets"] = markets[:supply.MAX_MARKETS]
     if form.get("sell_market"):
         vals["sell_market"] = str(form.get("sell_market"))
     if form.get("sell_mode") in supply.SELL_MODES:

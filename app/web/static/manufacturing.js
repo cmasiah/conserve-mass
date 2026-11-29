@@ -1,6 +1,6 @@
 /* Industry › Manufacturing
    - Search to add: fuzzy search over everything buildable; picking an item fills in its
-     ME / TE / runs per copy (Tech II asks for the decryptor, capital hulls use the build's
+     ME / TE / runs per copy (capital hulls use the build's
      last setting).
    - Edits save in the background and the page content is swapped in place (no reload,
      no jump). */
@@ -17,7 +17,7 @@
     const go = document.getElementById('add-go');
     const me = document.getElementById('add-me'), te = document.getElementById('add-te');
     const runs = document.getElementById('add-runs');
-    const dec = document.getElementById('add-dec'), hint = document.getElementById('add-hint');
+    const hint = document.getElementById('add-hint');
     let timer = 0, items = [], active = -1, seq = 0;
     const esc = s => s.replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
     const draw = () => {
@@ -33,11 +33,11 @@
       q.value = it.name; list.hidden = true; type.value = it.type_id;
       const r = await fetch(`/industry/manufacturing/defaults?type_id=${it.type_id}`, { credentials: 'same-origin' });
       const d = await r.json();
-      me.value = d.me; te.value = d.te; runs.value = d.max_runs || '';
-      dec.hidden = d.kind !== 't2';
+      me.value = d.me; te.value = d.te; runs.value = d.kind === 'capital' ? 1 : (d.max_runs || '');
       [me, te, runs].forEach(x => { x.disabled = d.kind === 'reaction'; });
-      hint.textContent = d.kind === 't2' ? 'Tech II: pick the decryptor you invent with (it sets ME, TE and runs).'
-        : d.kind === 'capital' ? `Capital hull: ME ${d.me} / TE ${d.te}. Change it here and the next hull you add starts the same.`
+      runs.disabled = d.kind === 'reaction' || d.kind === 'capital';
+      hint.textContent = d.kind === 't2' ? `Tech II invented copy: ME ${d.me} / TE ${d.te}, ${d.max_runs} runs each.`
+        : d.kind === 'capital' ? `Capital hull: one 1-run copy per hull (the game's limit). ME ${d.me} / TE ${d.te}; the next hull you add starts the same.`
         : d.kind === 'reaction' ? 'Reaction formula: runs are split by your reaction run limit.'
         : `Copy: up to ${d.max_runs} runs each.`;
       go.disabled = false;
@@ -155,3 +155,6 @@
   wireSearch();
   waitForPrices();
 })();
+
+// A dialog that asks on arrival (the hull price prompt).
+document.querySelectorAll('dialog[data-autoshow]').forEach(d => { try { d.showModal(); } catch (e) { /* already open */ } });
