@@ -752,8 +752,12 @@ def fuel_for(distance_ly: float, fuel_per_ly: float) -> int:
     return math.ceil(distance_ly * fuel_per_ly)
 
 
-def shortest(g: Graph, origin: MapSystem, targets: set[int], range_ly: float) -> list[tuple[MapSystem, float]] | None:
-    """Fewest jumps, then fewest LY, from origin to any target. Returns [(system, ly)]."""
+def shortest(g: Graph, origin: MapSystem, targets: set[int], range_ly: float,
+             prefer: set[int] | None = None) -> list[tuple[MapSystem, float]] | None:
+    """Fewest jumps, then fewest LY, from origin to any target. Returns [(system, ly)].
+    prefer: systems that already have a cyno; landing anywhere else counts as one more
+    jump, so routes reuse them when it costs at most a jump."""
+    prefer = prefer or set()
     best: dict[int, tuple[int, float]] = {origin.system_id: (0, 0.0)}
     prev: dict[int, tuple[int, float]] = {}
     nodes = {origin.system_id: origin}
@@ -770,7 +774,8 @@ def shortest(g: Graph, origin: MapSystem, targets: set[int], range_ly: float) ->
                 cur = p
             return list(reversed(path))
         for t, d in g.near(nodes[sid], range_ly):
-            cand = (jumps + 1, dist + d)
+            step = 1 if (not prefer or t.system_id in prefer or t.system_id in targets) else 2
+            cand = (jumps + step, dist + d)
             if cand < best.get(t.system_id, (1e9, 1e18)):
                 best[t.system_id] = cand
                 prev[t.system_id] = (sid, d)
@@ -780,7 +785,8 @@ def shortest(g: Graph, origin: MapSystem, targets: set[int], range_ly: float) ->
 
 
 def plan_route(db: Session, origin_id: int, dest_id: int, p: Profile,
-               only_cynos: bool = False, gates: dict[int, int] | None = None) -> Route:
+               only_cynos: bool = False, gates: dict[int, int] | None = None,
+               prefer: set[int] | None = None) -> Route:
     """gates: for a high-sec destination, gate jumps from candidate landing systems
     (filled by the caller from ESI /route); without it the nearest by LY is used."""
     o, d = db.get(MapSystem, origin_id), db.get(MapSystem, dest_id)
@@ -807,7 +813,7 @@ def plan_route(db: Session, origin_id: int, dest_id: int, p: Profile,
         targets = {cands[0].system_id}
         if cands[0].system_id == origin_id:
             return r
-    path = shortest(g, o, targets, p.range_ly)
+    path = shortest(g, o, targets, p.range_ly, prefer)
     if path is None:
         r.error = (f"No route within {p.range_ly:.2f} LY per jump"
                    + (" using only your cyno points." if only_cynos else "."))

@@ -102,3 +102,7 @@ details.all-items > summary::before { content: "▸"; color: var(--muted); trans
 details.all-items[open] > summary::before { transform: rotate(90deg); }
 details.all-items > summary h3 { margin: 0; }
 .all-items-tools { margin: 8px 0; }
+.plan-modes { display: flex; align-items: center; gap: 6px; }
+.plan-modes button.chosen { box-shadow: inset 0 0 0 1px var(--accent); }
+.plan-compare { margin: 0 0 12px; max-width: 900px; }
+.plan-compare tr.chosen td { background: rgba(255, 170, 60, .06); }
