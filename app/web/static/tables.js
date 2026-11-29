@@ -16,6 +16,14 @@
       if (id) { folds[id] = open; store.set('cmass.folds', folds); }
     });
   });
+  // Expand / collapse every foldable section inside root (remembered like single clicks).
+  window.cmassFoldAll = (open, root = document) => {
+    root.querySelectorAll('.fold').forEach(sec => {
+      sec.classList.toggle('open', open);
+      if (sec.dataset.fold) folds[sec.dataset.fold] = open;
+    });
+    store.set('cmass.folds', folds);
+  };
 
   // ---- Sortable tables: <table class="sortable"><th data-sort="num|text" [data-default="desc"]>
   // A table with several <tbody> elements (grouped rows) sorts whole groups by their first row.

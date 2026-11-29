@@ -242,8 +242,14 @@ def test_materials_page_and_saving_targets_with_k_m_suffixes(client, db):
                     market_group_id=1))
     db.add(AssetWatch(kind="site", target_id=STATION))
     db.commit()
+    from app.db import utcnow
+    from app.models import MarketPrice
+    db.add(MarketPrice(type_id=34, jita_buy=4.0, jita_sell=4.5, source="fuzzwork", updated_at=utcnow()))
+    db.commit()
     html = client.get("/industry/materials").text
     assert "Minerals" in html and 'name="min_34"' in html
+    # ISK tied up: per category in its header and in total (6,000,000 x 4 ISK = 24M).
+    assert "Tied up" in html and "24.00M" in html and "fold-isk" in html and "Collapse all" in html
     r = client.post("/industry/materials/targets",
                     data={"csrf": "t", "min_34": "10m", "max_34": "2.5b", "scope": "watched"},
                     follow_redirects=False)
