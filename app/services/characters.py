@@ -69,17 +69,30 @@ SCOPE_FEATURES = {
 }
 
 
-def optional_missing(char: Character) -> list[tuple[str, str]]:
-    """(scope, what it's for) the app could use for this character's role but its token
-    doesn't have. Not an error: re-linking adds them if you want those features."""
+def wanted_scopes(char: Character) -> list[str]:
+    """Every scope the app can use for this character's role."""
     from app.esi.sso import CLONE_SCOPES, CORP_INDUSTRY_SCOPES, COURIER_SCOPES, MORE_CORP_SCOPES, MORE_SCOPES
-    if char.token is None:
-        return []
     want = list(PERSONAL_SCOPES) + CLONE_SCOPES + MORE_SCOPES
     if char.link_role == "director":
         want += COURIER_SCOPES + CORP_INDUSTRY_SCOPES + MORE_CORP_SCOPES
-    have = char.token.scope_set
-    return [(s, SCOPE_FEATURES.get(s, "")) for s in dict.fromkeys(want) if s not in have]
+    return list(dict.fromkeys(want))
+
+
+def scope_summary(char: Character) -> dict:
+    """Granted and missing scopes (with what each is for) against what the role can use."""
+    have = char.token.scope_set if char.token else set()
+    want = wanted_scopes(char)
+    return {"granted": [(s, SCOPE_FEATURES.get(s, "")) for s in want if s in have],
+            "missing": [(s, SCOPE_FEATURES.get(s, "")) for s in want if s not in have],
+            "other": sorted(have - set(want)), "total": len(want)}
+
+
+def optional_missing(char: Character) -> list[tuple[str, str]]:
+    """(scope, what it's for) the app could use for this character's role but its token
+    doesn't have. Not an error: re-linking adds them if you want those features."""
+    if char.token is None:
+        return []
+    return scope_summary(char)["missing"]
 
 
 def missing_scopes(char: Character) -> list[str]:

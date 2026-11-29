@@ -45,7 +45,14 @@
     <button type="button" class="btn small cc-close" data-close aria-label="Close">✕</button>
   </header>
 
-  <div class="cc-grid">
+  {% set GRADE = {3: 'Basic', 4: 'Standard', 5: 'Improved'} %}
+  <input type="radio" name="cc-tab-{{ ch.character_id }}" id="cc-t1-{{ ch.character_id }}" class="cc-tab-r cc-r1" checked>
+  <input type="radio" name="cc-tab-{{ ch.character_id }}" id="cc-t2-{{ ch.character_id }}" class="cc-tab-r cc-r2">
+  <div class="cc-tabs">
+    <label for="cc-t1-{{ ch.character_id }}">Overview</label>
+    <label for="cc-t2-{{ ch.character_id }}">Scopes <span class="cc-sc-n {{ 'short' if scopes.missing }}">{{ scopes.granted | length }}/{{ scopes.total }}</span></label>
+  </div>
+  <div class="cc-grid cc-pane cc-p1">
     <section class="cc-sec">
       <h3>Attributes</h3>
       {% if imp.base_attributes %}
@@ -71,7 +78,12 @@
     <section class="cc-sec">
       <h3>Implants <span class="muted small">{{ imp.implants | length }}/10</span></h3>
       {% if not imp.has_implants_scope %}<p class="muted small">Link this character again with the implants scope to see them.</p>
-      {% elif imp.implants %}<ul class="cc-imps">{% for i in imp.implants %}{{ imp_item(i) }}{% endfor %}</ul>
+      {% elif imp.implants %}
+        {% if imp.missing_one %}{% set m = imp.missing_one %}
+        <div class="cc-gap small"><strong>+{{ m.grade }} set, one short.</strong> Four attribute slots have +{{ m.grade }} implants; slot {{ m.slot }} is
+          {{ 'empty' if not (imp.attr_implants | selectattr('attr', 'equalto', m.attr) | list) else 'a lower grade' }}. Missing: <strong>{{ m.name }} - {{ GRADE[m.grade] }}</strong> (+{{ m.grade }} {{ {'Per': 'Perception', 'Mem': 'Memory', 'Wil': 'Willpower', 'Int': 'Intelligence', 'Cha': 'Charisma'}[m.attr] }}).</div>
+        {% endif %}
+        <ul class="cc-imps">{% for i in imp.implants %}{{ imp_item(i) }}{% endfor %}</ul>
       {% else %}<p class="muted small">{{ 'None plugged in.' if imp.synced else 'Not synced yet.' }}</p>{% endif %}
     </section>
 
@@ -116,5 +128,21 @@
         {% else %}<p class="muted small">No jump clones.</p>{% endif %}
       {% endif %}
     </section>
+  </div>
+
+  <div class="cc-pane cc-p2 cc-scopes">
+    {% if not ch.token %}<p class="muted small">No ESI token: link this character to grant scopes.</p>
+    {% else %}
+    <p class="small">{{ scopes.granted | length }} of the {{ scopes.total }} scopes the app can use as a{{ ' Director+' if ch.link_role == 'director' else ' Member' }} are granted.
+      {% if scopes.missing %}<a href="{{ relink }}">Link {{ ch.name }} again</a> to add the rest (they need to be ticked on your EVE developer app too).{% endif %}</p>
+    {% if scopes.missing %}
+    <h3 class="cc-sc-h bad-text">Missing</h3>
+    <ul class="cc-sc-list">{% for sc, what in scopes.missing %}<li class="miss"><span class="mono">{{ sc }}</span><span class="small muted">{{ what }}</span></li>{% endfor %}</ul>
+    {% endif %}
+    <h3 class="cc-sc-h">Granted</h3>
+    <ul class="cc-sc-list">{% for sc, what in scopes.granted %}<li class="ok"><span class="mono">{{ sc }}</span><span class="small muted">{{ what }}</span></li>{% endfor %}</ul>
+    {% if scopes.other %}<h3 class="cc-sc-h muted">Also granted</h3>
+    <ul class="cc-sc-list">{% for sc in scopes.other %}<li><span class="mono muted">{{ sc }}</span></li>{% endfor %}</ul>{% endif %}
+    {% endif %}
   </div>
 </div>

@@ -325,3 +325,22 @@ def test_training_speed_badge_compares_with_even_and_best_maps(client, seeded, m
     assert sp["vs_neutral"] == pytest.approx(1710 / 1980 - 1)
     html = client.get("/characters?tab=queues").text
     assert "1,710 SP/h" in html and "sph-low" in html and "sph-boost" in html and "slower than an even map" in html
+
+
+def test_card_has_scopes_tab_and_explains_a_set_one_short(client, seeded):
+    from app.models import EntityName
+    from app.services import charinfo
+    _seed_info(seeded)
+    a, _b = CHARS
+    ids = {20499: "Ocular Filter - Improved", 20500: "Memory Augmentation - Improved",
+           20501: "Neural Boost - Improved", 20502: "Cybernetic Subprocessor - Improved"}
+    for i, n in ids.items():
+        seeded.add(EntityName(entity_id=i, name=n, category="inventory_type"))
+    charinfo.update(seeded, a, implants=list(ids))
+    seeded.commit()
+    html = client.get(f"/characters/{a}/card").text
+    assert "Scopes <span" in html and "Granted" in html and "Missing" in html
+    assert "esi-planets.manage_planets.v1" in html
+    assert "+5 set, one short" in html and "Social Adaptation Chip - Improved" in html and "slot 5" in html
+    page = client.get("/characters").text
+    assert 'class="sc-have"' in page and "scope-miss" in page

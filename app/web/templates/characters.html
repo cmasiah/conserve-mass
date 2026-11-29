@@ -159,15 +159,17 @@
                 Link it again as a <em>Member</em> (or switch those off).</span>
               {% for s in miss %}<span class="mono">{{ s }}</span>{% endfor %}</span></span>
         {% endif %}
-        {% if t %}{% set opt = optional[ch.character_id] %}
-          <details class="scopes"><summary class="muted {{ 'scopes-short' if opt }}">{% if opt %}<span class="tip scope-tip" tabindex="0"><span class="scope-dot"></span>{{ has | length }} scopes
+        {% if t %}{% set opt = optional[ch.character_id] %}{% set ss = scope_sum[ch.character_id] %}
+          <details class="scopes"><summary class="scope-count {{ 'scopes-short' if opt else 'scopes-full' }}">{% if opt %}<span class="tip scope-tip" tabindex="0"><span class="scope-dot"></span><b class="sc-have">{{ ss.granted | length }}</b><span class="sc-of">/{{ ss.total }}</span> scopes
             <span class="tip-body tip-text"><span class="tip-head">{{ opt | length }} scope{{ 's' if opt | length != 1 }} not granted</span>
               <span class="tip-para">Nothing's broken: these features just stay off for {{ ch.name }}.</span>
-              {% for sc, what in opt %}<span class="tip-para"><span class="mono">{{ sc }}</span><br><span class="muted">{{ what }}</span></span>{% endfor %}
+              {% for sc, what in opt %}<span class="tip-para"><span class="mono scope-miss">{{ sc }}</span><br><span class="muted">{{ what }}</span></span>{% endfor %}
               <span class="tip-para">To add them, link {{ ch.name }} again{% if ch.link_role == 'director' %} as Director+{% endif %} (make sure your EVE developer app has them ticked).</span>
-            </span></span>{% else %}{{ has | length }} scopes{% endif %}</summary>
+            </span></span>{% else %}<b class="sc-have">{{ ss.granted | length }}</b><span class="sc-of">/{{ ss.total }}</span> scopes{% endif %}</summary>
           {% if opt %}<a class="small relink-link" href="/auth/login?profile={{ 'industry' if ch.link_role == 'director' else 'personal' }}&clones=1&more=1">Re-link to add {{ opt | length }} scope{{ 's' if opt | length != 1 }}</a>{% endif %}
-          {% for s in has | sort %}<div class="mono">{{ s }}</div>{% endfor %}</details>{% endif %}
+          {% for sc, _w in ss.missing %}<div class="mono scope-miss" title="Not granted: {{ _w }}">✕ {{ sc }}</div>{% endfor %}
+          {% for sc, _w in ss.granted %}<div class="mono scope-ok" title="{{ _w }}">✓ {{ sc }}</div>{% endfor %}
+          {% for sc in ss.other %}<div class="mono muted">{{ sc }}</div>{% endfor %}</details>{% endif %}
       </td>
       <td>
         <div class="tgl-row">
