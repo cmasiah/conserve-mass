@@ -215,7 +215,7 @@
     <span class="kpi-s">{% if res.sell_gross %}{{ res.sell_gross | isk }} − {{ '%.2f' | format(fee_pct) }}% {{ market.name }}{% else %}<a href="#sell">set a price</a>{% endif %}</span></div>
   <div class="kpi"><span class="kpi-v {{ 'ok-text' if res.profit and res.profit > 0 else ('bad-text' if res.profit is not none else '') }}">{{ res.profit | isk if res.profit is not none else '—' }}</span><span class="kpi-l">profit</span>
     <span class="kpi-s">{% if res.profit is not none and res.total_before %}{{ '%.1f' | format(res.profit / res.total_before * 100) }}% on full cost{% else %}stock counted at market value{% endif %}</span></div>
-  <div class="kpi"><span class="kpi-v">{{ mfg_steps | map(attribute='jobs') | map('length') | sum }} <span class="kpi-u">+ {{ rx_steps | map(attribute='jobs') | map('length') | sum }}</span></span><span class="kpi-l">jobs · manufacturing + reactions</span><span class="kpi-s">{{ mfg_steps | length }} + {{ rx_steps | length }} items made</span></div>
+  <a class="kpi kpi-link" href="#order" title="See the build order"><span class="kpi-v">{{ mfg_steps | map(attribute='jobs') | map('length') | sum }} <span class="kpi-u">+ {{ rx_steps | map(attribute='jobs') | map('length') | sum }}</span></span><span class="kpi-l">jobs · manufacturing + reactions</span><span class="kpi-s">{{ mfg_steps | length }} + {{ rx_steps | length }} items made · build order</span></a>
 </div>
 {% if has_stock %}
 <div class="card stock-sum">
@@ -348,17 +348,7 @@
   </form>
 </aside>
 
-<section class="card" id="steps">
-  <div class="sec-head"><h3>Jobs</h3><span class="small muted">Everything made, from the top of the tree down. Click a column to sort.</span></div>
-  <table class="mfg-table sortable steps-table" data-sort-key="mfg-steps">
-    <thead><tr><th data-sort="text">Item</th><th data-sort="text">Where</th><th class="num" data-sort="num">Runs</th><th data-sort="num">Jobs</th>
-      <th class="num" data-sort="num">ME / TE</th><th class="num" data-sort="num">Made</th>
-      <th class="num" data-sort="num" title="Estimated item value: base materials × CCP's adjusted prices">EIV</th>
-      <th class="num" data-sort="num">Index</th><th class="num" data-sort="num">Job fee</th>
-      <th class="num" data-sort="num" title="Materials lost to rounding each job up, at Jita buy">Rounding</th><th></th></tr></thead>
-    <tbody>
-    {% for st in p.steps %}{% set f = st.facility %}
-      <tr class="{{ 'top' if st.row is not none }}">
+{% macro step_cells(st) %}{% set f = st.facility %}
         <td data-v="{{ res.names.get(st.type_id) }}">{{ icon(st.type_id) }} {{ res.names.get(st.type_id, st.type_id) }}
           {% if st.row is not none %}<span class="pill small">list</span>{% endif %}</td>
         <td class="small" data-v="{{ f.name }}"><span title="{{ f.structure }} · {{ f.band }}sec · rigs {{ f.me_rig | upper }}/{{ f.te_rig | upper }}">{{ f.name }}</span>
@@ -379,10 +369,54 @@
           </span></span></td>
         <td class="num small" data-v="{{ st.waste_isk }}">{{ st.waste_isk | isk if st.waste_isk >= 1 else '—' }}{% if st.breakpoint %} <span title="{{ st.breakpoint.note }}">💡</span>{% endif %}</td>
         <td>{% if st.row is none %}<form method="post" action="/industry/manufacturing/step/{{ st.type_id }}" class="inline auto"><input type="hidden" name="csrf" value="{{ csrf }}"><button name="buy" value="1" class="small" title="Buy this instead of building it">Buy</button></form>{% endif %}</td>
+      {% endmacro %}
+<section class="card" id="steps">
+  <div class="sec-head"><h3>Jobs</h3><span class="small muted">Grouped by item group: click a group to open it, a column to sort the groups. <a href="#order">Build order ↓</a></span>
+    <span class="spacer"></span><button type="button" class="small" data-grp="open">Open all</button><button type="button" class="small" data-grp="close">Close all</button></div>
+  <table class="mfg-table sortable steps-table" data-sort-key="mfg-steps-g">
+    <thead><tr><th data-sort="text">Item</th><th data-sort="text">Where</th><th class="num" data-sort="num">Runs</th><th data-sort="num">Jobs</th>
+      <th class="num" data-sort="num">ME / TE</th><th class="num" data-sort="num">Made</th>
+      <th class="num" data-sort="num" title="Estimated item value: base materials × CCP's adjusted prices">EIV</th>
+      <th class="num" data-sort="num">Index</th><th class="num" data-sort="num">Job fee</th>
+      <th class="num" data-sort="num" title="Materials lost to rounding each job up, at Jita buy">Rounding</th><th></th></tr></thead>
+    {% for g in step_groups %}
+    {% if g.steps | length == 1 %}{% set st = g.steps[0] %}
+    <tbody class="grp"><tr class="grp-row {{ 'top' if st.row is not none }}">{{ step_cells(st) }}</tr></tbody>
+    {% else %}
+    <tbody class="grp">
+      <tr class="grp-row multi {{ 'top' if g.top }}">
+        <td data-v="{{ g.group }}"><span class="grp-toggle"><svg viewBox="0 0 12 12"><path d="M4 2l4 4-4 4"/></svg></span> <strong>{{ g.group }}</strong> <span class="small muted">{{ g.steps | length }} items</span></td>
+        <td class="small muted" data-v="{{ g.where | sort | first }}">{% if g.where | length == 1 %}{{ g.where | first }}{% else %}{{ g.where | length }} places{% endif %}</td>
+        <td class="num" data-v="{{ g.runs }}">{{ '{:,}'.format(g.runs) }}</td>
+        <td class="small" data-v="{{ g.jobs }}">{{ g.jobs }}</td>
+        <td class="num muted" data-v="0">—</td>
+        <td class="num small" data-v="{{ g.made }}">{{ '{:,}'.format(g.made) }}</td>
+        <td class="num" data-v="{{ g.eiv }}">{{ g.eiv | isk }}</td>
+        <td class="num muted" data-v="0">—</td>
+        <td class="num" data-v="{{ g.fee }}">{{ g.fee | isk }}</td>
+        <td class="num small" data-v="{{ g.waste }}">{{ g.waste | isk if g.waste >= 1 else '—' }}</td>
+        <td>{% if g.buyable %}<form method="post" action="/industry/manufacturing/buy-bulk" class="inline auto"><input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="ids" value="{{ g.buyable | join(',') }}"><button name="buy" value="1" class="small" title="Buy every item in this group instead of building them">Buy all</button></form>{% endif %}</td>
       </tr>
-    {% endfor %}
+      {% for st in g.steps %}<tr class="grp-item {{ 'top' if st.row is not none }}">{{ step_cells(st) }}</tr>{% endfor %}
     </tbody>
+    {% endif %}
+    {% endfor %}
   </table>
+</section>
+
+<section class="card" id="order">
+  <div class="sec-head"><h3>Build order</h3><span class="small muted">Start each stage once the one before it has delivered. Everything in a stage can run at the same time.</span></div>
+  <ol class="order-stages">
+    {% for stage in build_order %}
+    <li class="order-stage"><div class="os-head"><strong>Stage {{ loop.index }}</strong>
+      <span class="small muted">{% if loop.first %}start now{% else %}after stage {{ loop.index0 }}{% endif %} · {{ stage | sum(attribute='jobs') }} job{{ 's' if stage | sum(attribute='jobs') != 1 }}</span></div>
+      <ul class="os-items">{% for it in stage %}
+        <li class="{{ 'top' if it.top }}">{{ icon(it.type_id, 18) }} <strong>{{ it.name }}</strong>
+          <span class="pill small {{ 'act-r' if it.activity == 'reaction' else 'act-m' }}">{{ 'react' if it.activity == 'reaction' else 'build' }} · {{ '{:,}'.format(it.runs) }} run{{ 's' if it.runs != 1 }}{% if it.jobs > 1 %} in {{ it.jobs }} jobs{% endif %}</span>
+          <span class="small muted">{{ it.where }}{% if it.seconds %} · {{ it.seconds | duration }}{% endif %}</span>
+          {% if it.needs %}<span class="small os-needs">needs {{ it.needs | join(', ') }}</span>{% endif %}</li>{% endfor %}</ul></li>
+    {% endfor %}
+  </ol>
 </section>
 
 <section class="card" id="ledger">

@@ -232,3 +232,15 @@ form.saving { opacity: .55; transition: opacity .1s; }
 .tree-tools { display: flex; align-items: center; gap: 6px; justify-content: flex-end; margin: -4px 0 8px; }
 .tree-tools summary.btn, .tree-tools button { font-size: 12px; padding: 4px 10px; }
 .drawer-head .spacer { flex: 1; }
+/* jobs grouped, build order */
+.steps-table tbody.grp .grp-row.multi td { font-weight: 500; }
+.steps-table .grp-item td:first-child { padding-left: 28px; }
+.order-stages { list-style: none; margin: 0; padding: 0; display: grid; gap: 10px; counter-reset: none; }
+.order-stage { border-left: 3px solid var(--accent-2, #3b82f6); padding: 4px 0 4px 12px; }
+.os-head { display: flex; gap: 10px; align-items: baseline; margin-bottom: 4px; }
+.os-items { list-style: none; margin: 0; padding: 0; display: grid; gap: 3px; }
+.os-items li { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding: 2px 0; }
+.os-items li.top strong { color: var(--accent); }
+.os-needs { color: var(--muted); font-style: italic; }
+a.kpi-link { color: inherit; text-decoration: none; cursor: pointer; }
+a.kpi-link:hover, button.kpi-link:hover { border-color: var(--accent-2); }

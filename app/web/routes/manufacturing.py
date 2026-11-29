@@ -126,6 +126,8 @@ async def page(request: Request, tab: str = "build", db: Session = Depends(get_d
         ctx["row_names"] = mfg.names(db, {r["type_id"] for r in data["rows"]})
         ctx["tree"] = _tree(db, res, data)
         ctx["quick_buy"] = _quick_buy(db, res, data)
+        ctx["step_groups"] = _step_groups(db, res)
+        ctx["build_order"] = _build_order(res)
         ctx.update(_price_ctx(db, data))
         ctx["buy_rows"] = _buy_rows(res)
         ctx["sell_history"] = {t: supply.history(db, "sell", t, 8) for t in res.sell}
@@ -244,6 +246,55 @@ def _tree(db: Session, res: mfg.Result, data: dict) -> list[dict]:
         n = node(tid, t["qty"], frozenset(), t["step"], t["mats"], t["runs"], t["njobs"])
         n["rows"] = t["rows"]
         out.append(n)
+    return out
+
+
+def _step_groups(db: Session, res: mfg.Result) -> list[dict]:
+    """Jobs gathered by item group (capital components, fuel blocks, ...), with totals."""
+    tinfo = mfg.types(db, {st.type_id for st in res.plan.steps})
+    groups: dict[str, list] = {}
+    for st in res.plan.steps:
+        groups.setdefault(mfg.group_name(db, tinfo.get(st.type_id)) or "Other", []).append(st)
+    out = []
+    for g, sts in groups.items():
+        out.append({"group": g, "steps": sts, "runs": sum(st.runs for st in sts),
+                    "jobs": sum(len(st.jobs) for st in sts), "made": sum(st.units_needed for st in sts),
+                    "eiv": sum(st.eiv for st in sts), "fee": sum(st.fee.total for st in sts if st.fee),
+                    "waste": sum(st.waste_isk for st in sts), "top": any(st.row is not None for st in sts),
+                    "depth": min(st.depth for st in sts),
+                    "where": {st.facility.name for st in sts}, "buyable": [st.type_id for st in sts if st.row is None]})
+    return sorted(out, key=lambda g: (not g["top"], g["depth"], g["group"]))
+
+
+def _build_order(res: mfg.Result) -> list[list[dict]]:
+    """Stages to start jobs in: stage 1 needs nothing made, each later stage needs
+    something from an earlier one (so Safeguards come before what they go into)."""
+    steps = {}
+    for st in res.plan.steps:
+        steps.setdefault(st.type_id, []).append(st)
+    stage: dict[int, int] = {}
+
+    def level(t: int, seen: frozenset = frozenset()) -> int:
+        if t in stage:
+            return stage[t]
+        if t in seen:
+            return 1
+        kids = {m for st in steps[t] for m in st.materials if m in steps}
+        stage[t] = 1 + max((level(k, seen | {t}) for k in kids), default=0)
+        return stage[t]
+
+    for t in steps:
+        level(t)
+    out: list[list[dict]] = [[] for _ in range(max(stage.values(), default=0))]
+    for t, sts in steps.items():
+        needs = sorted({m for st in sts for m in st.materials if m in steps}, key=lambda m: res.names.get(m, ""))
+        out[stage[t] - 1].append({
+            "type_id": t, "name": res.names.get(t, str(t)), "runs": sum(st.runs for st in sts),
+            "jobs": sum(len(st.jobs) for st in sts), "where": sts[0].facility.name,
+            "activity": sts[0].recipe.activity, "seconds": max(st.seconds for st in sts),
+            "top": any(st.row is not None for st in sts), "needs": [res.names.get(m, str(m)) for m in needs]})
+    for lst in out:
+        lst.sort(key=lambda x: (x["activity"] != "reaction", x["name"]))
     return out
 
 

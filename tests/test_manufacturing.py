@@ -277,6 +277,10 @@ def test_tree_merges_rows_groups_raw_and_bulk_buys(client, seeded, monkeypatch):
     assert len(tree) == 1 and tree[0]["rows"] == 2 and tree[0]["qty"] == 4 and tree[0]["njobs"] == 4
     assert [c["type_id"] for c in tree[0]["children"]] == [PART]
     assert [g["key"] for g in tree[0]["raw"]] == ["minerals"] and tree[0]["raw"][0]["items"][0]["short"] == "JBV"
+    from app.web.routes.manufacturing import _build_order, _step_groups
+    assert [[it["type_id"] for it in stage] for stage in _build_order(res)] == [[GEL], [PART], [HULL]]
+    groups = _step_groups(seeded, res)
+    assert groups[0]["top"] and groups[0]["jobs"] == 4 and sum(len(g["steps"]) for g in groups) == len(res.plan.steps)
     qb = _quick_buy(seeded, res, data)
     assert PART in {it["type_id"] for g in qb for it in g["items"]} and HULL not in {it["type_id"] for g in qb for it in g["items"]}
     page = client.get("/industry/manufacturing").text

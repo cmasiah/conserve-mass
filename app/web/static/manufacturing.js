@@ -77,7 +77,13 @@
     const doc = new DOMParser().parseFromString(await r.text(), 'text/html');
     const a = main(), b = doc.getElementById('mfg-main') || doc.querySelector('main');
     if (a && b) a.innerHTML = b.innerHTML;
+    const grpOpen = [...document.querySelectorAll('#steps tbody.grp.open .grp-row td:first-child')].map(td => td.dataset.v);
     if (window.cmassSortable) window.cmassSortable(a);
+    if (window.cmassGroups) window.cmassGroups(a);
+    document.querySelectorAll('#steps tbody.grp').forEach(tb => {
+      const td = tb.querySelector('.grp-row td:first-child');
+      if (td && grpOpen.includes(td.dataset.v)) tb.classList.add('open');
+    });
     keyTree();
     document.querySelectorAll('#tree details').forEach(d => { if (open.includes(d.dataset.k)) d.open = true; });
     openIds.forEach(id => { const d = document.getElementById(id); if (d) d.open = true; });
@@ -117,6 +123,10 @@
     if (o) document.getElementById(o.dataset.open).showModal();
     const c = e.target.closest('[data-close]');
     if (c) c.closest('dialog').close();
+    const gb = e.target.closest('[data-grp]');
+    if (gb) document.querySelectorAll('#steps tbody.grp').forEach(tb => {
+      if (tb.querySelector('.grp-item')) tb.classList.toggle('open', gb.dataset.grp === 'open');
+    });
     const dr = e.target.closest('[data-drawer]');
     if (dr) { const d = document.getElementById(dr.dataset.drawer); if (d) d.hidden = !d.hidden; }
     const dc = e.target.closest('[data-drawer-close]');
