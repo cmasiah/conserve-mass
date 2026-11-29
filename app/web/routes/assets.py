@@ -187,12 +187,23 @@ def places_tree(db: Session, ctx: dict, who: str = "") -> list[dict]:
             "watched": ((site_id, oid, okey[2]) in w_div) if otype == "corporation"
             else ((site_id, oid) in w_pers)})
         if cont:
+            node = ctx["containers"].get(cont)
             c = owner["containers"].setdefault(cont, {"id": cont, "label": container_label(ctx, cont),
+                                                      "type_id": (node.type_id if node else None) or 17366,
                                                       "count": 0, "watched": cont in w_cont})
             c["count"] += n
         owner["count"] += n
         site["count"] += n
         s["count"] += n
+    # Partly watched: something inside is watched, but not the place itself (outline star).
+    for s in systems.values():
+        for site in s["sites"].values():
+            for o in site["owners"].values():
+                o["partial"] = not o["watched"] and any(c["watched"] for c in o["containers"].values())
+            site["partial"] = not site["watched"] and any(
+                o["watched"] or o["partial"] for o in site["owners"].values())
+        s["partial"] = not s.get("watched") and any(
+            site["watched"] or site["partial"] for site in s["sites"].values())
     pins = pinned(db)
     for s in systems.values():
         s["pinned"] = s["name"] in pins

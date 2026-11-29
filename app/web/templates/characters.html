@@ -14,31 +14,46 @@
   {{ sync_now(sync_feeds, "/industry/sync-now", csrf, now, back="/characters" ~ ("?tab=" ~ tab if tab != "list" else "") ~ "#chars") }}
 </div>
 
-<div class="link-grid">
-  <div class="card link-card">
-    <div class="link-head"><span class="pill ok">Member</span>
-      <span class="small muted">any corp · no roles needed</span></div>
-    <p class="small">For alts and members outside Conserve Mass. Reads only that character's
-      <strong>own</strong> skills, skill queue, industry jobs, blueprints and assets. Nothing
-      from its corporation.</p>
-    <div class="link-actions">
-      <a class="btn primary" href="/characters/onboard/start?profile=personal">⚡ Bulk link</a>
-      <a class="btn" href="/auth/login?profile=personal">+ Link one</a>
-    </div>
-  </div>
-  <div class="card link-card">
-    <div class="link-head"><span class="pill info">Director+</span>
-      <span class="small muted">corp roles · personal + corp</span></div>
-    <p class="small">Everything a Member grants, plus corp contracts, corp jobs, corp blueprints,
-      corp assets and hangar names. Corp data is only read for corps switched on below, and
-      only comes through if the character has the in-game roles (Director / Factory Manager).</p>
-    <div class="link-actions">
-      <a class="btn" href="/characters/onboard/start?profile=industry">⚡ Bulk link</a>
-      <a class="btn" href="/auth/login?profile=industry">+ Link one</a>
-      <a class="btn subtle" href="/auth/login?profile=courier" title="Only corp contracts + structure names">Contracts only</a>
-    </div>
+<div class="card link-card add-chars">
+  <div class="link-head"><strong>Add characters</strong>
+    <span class="small muted">You'll pick <em>Member</em> or <em>Director+</em> next; EVE then asks for the matching access.</span></div>
+  <div class="link-actions">
+    <button type="button" class="btn primary" data-add="bulk">⚡ Bulk link</button>
+    <button type="button" class="btn" data-add="one">+ Link one</button>
   </div>
 </div>
+
+<dialog id="add-role" class="role-dialog">
+  <form method="dialog">
+    <h3 style="margin-top:0">What access should <span data-what>this character</span> grant?</h3>
+    <div class="role-choices">
+      <a class="role-choice" data-profile="personal" href="/auth/login?profile=personal">
+        <span class="pill ok">Member</span>
+        <span class="small muted">any corp · no roles needed</span>
+        <span class="small">Reads only the character's <strong>own</strong> skills, skill queue, implants, industry jobs, blueprints and assets. Nothing from its corporation. For alts and members outside Conserve Mass.</span></a>
+      <a class="role-choice" data-profile="industry" href="/auth/login?profile=industry">
+        <span class="pill info">Director+</span>
+        <span class="small muted">corp roles · personal + corp</span>
+        <span class="small">Everything a Member grants, plus corp contracts, corp jobs, corp blueprints, corp assets and hangar names. Corp data only comes through for corps switched on below, and if the character has the in-game roles (Director / Factory Manager).</span></a>
+    </div>
+    <div class="toolbar" style="margin:12px 0 0"><span class="spacer"></span><button class="btn" value="cancel">Cancel</button></div>
+  </form>
+</dialog>
+<script>
+(() => {
+  const dlg = document.getElementById('add-role');
+  let mode = 'one';
+  document.querySelectorAll('[data-add]').forEach(b => b.addEventListener('click', () => {
+    mode = b.dataset.add;
+    dlg.querySelector('[data-what]').textContent = mode === 'bulk' ? 'these characters' : 'this character';
+    dlg.querySelectorAll('.role-choice').forEach(a => {
+      const p = a.dataset.profile;
+      a.href = mode === 'bulk' ? `/characters/onboard/start?profile=${p}` : `/auth/login?profile=${p}`;
+    });
+    dlg.showModal();
+  }));
+})();
+</script>
 
 <h2 id="corps">Corporations {% call info("Corporations") %}
     <span class="tip-para">Every corp a linked character belongs to. <strong>Corp data</strong> on means its
@@ -207,7 +222,7 @@
       {% endcall %}</th>
   </tr></thead>
   <tbody>
-  {% for ch in chars %}{% set r = implants[ch.character_id] %}
+  {% for ch in shown %}{% set r = implants[ch.character_id] %}
     <tr>
       {{ who(ch) }}
       <td class="small" data-v="{{ r.implants | length if r.implants else 0 }}">
@@ -261,7 +276,7 @@
       {% endcall %}</th>
     <th data-sort="num">Synced</th></tr></thead>
   <tbody>
-  {% for ch in chars %}{% set r = skills[ch.character_id] %}
+  {% for ch in shown %}{% set r = skills[ch.character_id] %}
     <tr>
       {{ who(ch) }}
       {% if not ch.track_skills %}<td colspan="6" class="muted small">Skills tracking is off for this character.</td>
@@ -281,17 +296,20 @@
 
 {% if tab == 'queues' %}
 <table class="chars-table char-info sortable">
-  <thead><tr><th data-sort="text">Character</th><th data-sort="text">Training now</th><th data-sort="num" data-default="asc">Finishes</th><th data-sort="num">Queue</th><th data-sort="num" data-default="asc">Queue ends</th></tr></thead>
+  <thead><tr><th data-sort="text">Character</th><th data-sort="text">Training now</th><th data-sort="num" data-default="asc">Finishes</th><th data-sort="num">Queue</th><th data-sort="num" data-default="asc">Queue ends</th>
+    <th data-sort="num">Alert {% call info("Alert when idle", left=True) %}
+        <span class="tip-para">On: an empty or paused queue is flagged here and on Home.</span>
+        <span class="tip-para">Turn it off for characters whose queue never runs on purpose (e.g. one that only holds unallocated skill points).</span>
+      {% endcall %}</th></tr></thead>
   <tbody>
-  {% for ch in chars %}{% set q = queues[ch.character_id] %}
-    <tr>
+  {% for ch in shown %}{% set q = queues[ch.character_id] %}
+    <tr id="q{{ ch.character_id }}" class="{{ 'quiet' if not ch.queue_alerts }}">
       {{ who(ch) }}
-      {% if not ch.track_skills %}<td colspan="4" class="muted small">Skills tracking is off for this character.</td>
-      {% elif q.state == 'empty' %}<td colspan="4"><span class="pill bad small">Queue empty</span></td>
+      {% if q.state == 'empty' %}<td colspan="4" data-v=""><span class="pill {{ 'bad' if ch.queue_alerts else '' }} small">Queue empty</span></td>
       {% else %}
       <td data-v="{{ q.current.name }}">{{ q.current.name }} {{ ROMAN.get(q.current.level, q.current.level) }}
         {% if q.pct is not none %}<div class="meter queue-meter"><span style="width:{{ (q.pct * 100) | round(1) }}%"></span></div>{% endif %}</td>
-      <td class="small" data-v="{{ q.current.finish.timestamp() if q.current.finish else 9e12 }}">{% if q.paused %}<span class="pill warn small">Paused</span>
+      <td class="small" data-v="{{ q.current.finish.timestamp() if q.current.finish else 9e12 }}">{% if q.paused %}<span class="pill {{ 'warn' if ch.queue_alerts else '' }} small">Paused</span>
         {% else %}{{ q.current.finish | delta }}<div class="muted">{{ q.current.finish | dt }}</div>{% endif %}</td>
       <td class="small" data-v="{{ q.entries | length }}">
         <span class="tip" tabindex="0"><span class="pill info small">{{ q.entries | length }} skill{{ 's' if q.entries | length != 1 }}</span>
@@ -302,11 +320,18 @@
         {% elif q.ends %}<span class="{{ 'warn-text' if q.state == 'short' }}">{{ q.ends | delta }}</span><div class="muted">{{ q.ends | dt }}</div>
         {% else %}<span class="muted">—</span>{% endif %}</td>
       {% endif %}
+      <td data-v="{{ 1 if ch.queue_alerts else 0 }}">
+        <form method="post" action="/characters/{{ ch.character_id }}/queue-alerts" class="inline">
+          <input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="on" value="{{ '0' if ch.queue_alerts else '1' }}">
+          <button class="tgl {{ 'on' if ch.queue_alerts else 'off' }}" role="switch" aria-checked="{{ 'true' if ch.queue_alerts else 'false' }}"
+            title="{{ 'Stop warning when this queue is empty or paused' if ch.queue_alerts else 'Warn when this queue is empty or paused' }}"><i></i>{{ 'On' if ch.queue_alerts else 'Off' }}</button>
+        </form></td>
     </tr>
   {% endfor %}
   </tbody>
 </table>
 {% endif %}
+{% if tab in ('implants', 'skills', 'queues') and hidden %}<p class="small muted">{{ hidden }} character{{ 's' if hidden != 1 }} with Skills tracking off {{ 'are' if hidden != 1 else 'is' }} not listed (Characters tab › Tracking).</p>{% endif %}
 
 <script src="/static/tables.js?v={{ ASSET_V }}"></script>
 {% if tab == 'list' %}

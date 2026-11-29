@@ -8,7 +8,7 @@
 <div class="toolbar">
   <h1 style="margin:0">Materials</h1>
   <div class="tabs">
-    <a href="?scope=watched{{ '&mode=shop' if shop_mode }}" class="{{ 'active' if scope != 'all' }} keep-mode">Watched places <span class="tab-n">{{ watch_count }}</span></a>
+    <a href="?scope=watched{{ '&mode=shop' if shop_mode }}" class="{{ 'active' if scope != 'all' }} keep-mode">Manufacturing Stockpiles (Watched) <span class="tab-n">{{ watch_count }}</span></a>
     <a href="?scope=all{{ '&mode=shop' if shop_mode }}" class="{{ 'active' if scope == 'all' }} keep-mode">All assets</a>
   </div>
   <button type="button" class="shop-toggle" aria-pressed="{{ 'true' if shop_mode else 'false' }}"
@@ -25,19 +25,19 @@
 {% endif %}
 
 <div class="grid mat-lists">
-  <div class="card mat-list shop-only">
+  <div class="card mat-list">
     <div class="mat-list-head"><strong>Shopping list</strong> <span class="pill {{ 'warn' if shopping else 'ok' }} small">{{ shopping | length }}</span>
       <span class="spacer"></span>{{ copy_button(clip_shop, "Copy", "small") }}</div>
     <div class="small muted">Below minimum: how much to buy to get back to it.</div>
-    {% for name, n in shopping[:8] %}<div class="mat-row"><span>{{ name }}</span><span class="num">{{ '{:,}'.format(n) }}</span></div>{% endfor %}
-    {% if shopping | length > 8 %}<div class="small muted">+{{ shopping | length - 8 }} more (all copied)</div>{% endif %}
+    {% for name, n in shopping[:5] %}<div class="mat-row"><span>{{ name }}</span><span class="num">{{ '{:,}'.format(n) }}</span></div>{% endfor %}
+    {% if shopping | length > 5 %}<div class="small muted">+{{ shopping | length - 5 }} more (all copied)</div>{% endif %}
   </div>
-  <div class="card mat-list shop-only">
+  <div class="card mat-list">
     <div class="mat-list-head"><strong>Sell list</strong> <span class="pill {{ 'info' if selling else 'ok' }} small">{{ selling | length }}</span>
       <span class="spacer"></span>{{ copy_button(clip_sell, "Copy", "small") }}</div>
     <div class="small muted">Above maximum: the excess you could sell.</div>
-    {% for name, n in selling[:8] %}<div class="mat-row"><span>{{ name }}</span><span class="num">{{ '{:,}'.format(n) }}</span></div>{% endfor %}
-    {% if selling | length > 8 %}<div class="small muted">+{{ selling | length - 8 }} more (all copied)</div>{% endif %}
+    {% for name, n in selling[:5] %}<div class="mat-row"><span>{{ name }}</span><span class="num">{{ '{:,}'.format(n) }}</span></div>{% endfor %}
+    {% if selling | length > 5 %}<div class="small muted">+{{ selling | length - 5 }} more (all copied)</div>{% endif %}
   </div>
   <div class="card mat-list">
     <div class="mat-list-head"><strong>Stockpile</strong><span class="spacer"></span>{{ copy_button(clip_all, "Copy all", "small primary") }}</div>
@@ -73,11 +73,11 @@
           {% for ln in lines %}{% set multi = ln.where | length > 1 %}
           <tbody class="grp">
             <tr class="grp-row {{ 'multi' if multi }} {{ 'low' if ln.short else ('high' if ln.excess else '') }}">
-              <td data-v="{{ ln.name }}">{% if multi %}<span class="grp-toggle"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 6l6 6-6 6"/></svg></span>{% endif %}{{ type_icon(ln.type_id, ln.icon) }} {{ ln.name }}</td>
+              <td data-v="{{ ln.name }}"><span class="grp-toggle {{ '' if multi else 'none' }}">{% if multi %}<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 6l6 6-6 6"/></svg>{% endif %}</span>{{ type_icon(ln.type_id, ln.icon) }} {{ ln.name }}</td>
               <td class="num" data-v="{{ ln.quantity }}"><strong>{{ '{:,}'.format(ln.quantity) }}</strong></td>
               <td class="small where" data-v="{{ ln.where | length }}">
-                {% if multi %}<span class="pill small">{{ ln.where | length }} places</span> <span class="muted">{{ ln.where[:2] | map(attribute=0) | join(' · ') }}{% if ln.where | length > 2 %} +{{ ln.where | length - 2 }}{% endif %}</span>
-                {% elif ln.where %}{{ ln.where[0][0] }}{% else %}<span class="muted">—</span>{% endif %}</td>
+                {% if multi %}<span class="pill small" title="{{ ln.where | map(attribute=0) | join(', ') }}">{{ ln.where | length }} places</span>
+                {% elif ln.where %}<span title="{{ ln.where[0][0] }}">{{ ln.where[0][0] }}</span>{% else %}<span class="muted">—</span>{% endif %}</td>
               <td class="num shop-only"><input class="qty" name="min_{{ ln.type_id }}" value="{{ '{:,}'.format(ln.min_qty) if ln.min_qty is not none else '' }}" inputmode="numeric" placeholder="—"></td>
               <td class="num shop-only"><input class="qty" name="max_{{ ln.type_id }}" value="{{ '{:,}'.format(ln.max_qty) if ln.max_qty is not none else '' }}" inputmode="numeric" placeholder="—"></td>
               <td class="shop-only" data-v="{{ ln.short or (-ln.excess) }}">
@@ -87,7 +87,7 @@
                 {% else %}<span class="muted small">no target</span>{% endif %}</td>
             </tr>
             {% if multi %}{% for label, n in ln.where %}
-            <tr class="grp-item"><td class="small where-place" colspan="1">{{ label }}</td>
+            <tr class="grp-item"><td class="small where-place" colspan="1" title="{{ label }}">{{ label }}</td>
               <td class="num small {{ 'muted' if n < 0 }}">{{ '{:,}'.format(n) }}</td><td></td>
               <td class="shop-only"></td><td class="shop-only"></td><td class="shop-only"></td></tr>
             {% endfor %}{% endif %}

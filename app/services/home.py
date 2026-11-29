@@ -246,7 +246,9 @@ def skill_queues(db: Session, now: datetime) -> list[dict]:
     names = _names(db, {q.current_skill_id for q, _ in rows})
     out = []
     for q, ch in rows:
-        if q.length == 0:
+        if not ch.queue_alerts and (q.length == 0 or q.queue_end is None):
+            state, level, order = ("Empty" if q.length == 0 else "Paused"), "muted", 4
+        elif q.length == 0:
             state, level, order = "Empty", "bad", 0
         elif q.queue_end is None:
             state, level, order = "Paused", "warn", 1
