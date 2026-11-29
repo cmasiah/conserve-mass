@@ -31,6 +31,8 @@
   'industry': '<path d="M3 20V10l5 3V10l5 3V6l8 4v10z"/><path d="M7 17h2M12 17h2M17 17h2"/>',
   'admin': '<circle cx="12" cy="12" r="3"/><path d="M12 3l2 2.2 3-.6.6 3L20 10l-1 2.6 1 2.6-2.4 1.4-.6 3-3-.6L12 21l-2-2-3 .6-.6-3L4 15.2 5 12.6 4 10l2.4-1.4.6-3 3 .6z"/>',
   'manufacturing': '<path d="M14.7 6.3a4 4 0 00-5.4 5.4L3 18l3 3 6.3-6.3a4 4 0 005.4-5.4l-2.5 2.5-2.4-.6-.6-2.4z"/>',
+  'market': '<path d="M4 19V5"/><path d="M4 19h16"/><path d="M7 15l4-4 3 3 5-6"/>',
+  'planets': '<circle cx="12" cy="12" r="5"/><ellipse cx="12" cy="12" rx="10" ry="3.5" transform="rotate(-20 12 12)"/>',
   'chev': '<path d="M9 6l6 6-6 6"/>',
   'fold': '<path d="M15 6l-6 6 6 6"/><path d="M20 6l-6 6 6 6" opacity=".45"/>'
 } %}
@@ -77,6 +79,8 @@
       {{ item('/industry/assets', 'Assets', 'assets', p.startswith('/industry/assets')) }}
       {{ item('/industry/materials', 'Materials', 'materials', p.startswith('/industry/materials')) }}
       {{ item('/industry/manufacturing', 'Manufacturing', 'manufacturing', p.startswith('/industry/manufacturing')) }}
+      {{ item('/industry/market', 'Market', 'market', p.startswith('/industry/market')) }}
+      {{ item('/industry/pi', 'Planets', 'planets', p.startswith('/industry/pi')) }}
     {% endcall %}
 
     {# named nav_update so it can't shadow page variables such as `upd` on the System page #}

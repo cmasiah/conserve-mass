@@ -434,8 +434,11 @@ def materials_page(request: Request, scope: str = "watched", mode: str = "",
                   for p in ln.where if p["excess"]]
     shopping = sorted([(ln.name, ln.short, None) for ln in every if ln.short] + place_shop)
     selling = sorted([(ln.name, ln.excess, None) for ln in every if ln.excess] + place_sell)
+    from app.models import Setting
+    from app.services import restock
     return render(request, "industry_materials.html", sections=sections, scope=scope,
-                  shop_mode=mode == "shop",
+                  shop_mode=mode == "shop", restock=restock.plan(db) if scope != "all" else [],
+                  restock_auto=db.get(Setting, RESTOCK_AUTO_KEY) is not None,
                   shopping=shopping, selling=selling,
                   clip_all=svc.clipboard_text([(ln.name, ln.quantity) for ln in sorted(
                       every, key=lambda x: x.name.lower())]),
@@ -443,6 +446,31 @@ def materials_page(request: Request, scope: str = "watched", mode: str = "",
                   clip_sell=svc.clipboard_text(_merged(selling)),
                   watch_count=db.scalar(select(func.count()).select_from(AssetWatch)) or 0,
                   now=utcnow(), sync_feeds=sync_info.feeds(db, "industry"))
+
+
+RESTOCK_AUTO_KEY = "restock:auto_tasks"
+
+
+@router.post("/materials/restock")
+def restock_action(request: Request, csrf: str = Form(""), action: str = Form(""),
+                   db: Session = Depends(get_db)):
+    """Create haul tasks for stockpiles under their minimum, or switch doing it
+    automatically (after each asset sync) on or off."""
+    from app.models import Setting
+    from app.services import restock
+    require_csrf(request, csrf)
+    if action == "tasks":
+        n = restock.create_tasks(db)
+        flash(request, f"Added {n} haul task{'s' if n != 1 else ''} (Manufacturing › Tasks)." if n
+              else "Nothing new to haul: open restock tasks already cover it, or no place has spare stock.")
+    elif action in ("auto_on", "auto_off"):
+        row = db.get(Setting, RESTOCK_AUTO_KEY)
+        if action == "auto_on" and row is None:
+            db.add(Setting(key=RESTOCK_AUTO_KEY, value="1"))
+        elif action == "auto_off" and row is not None:
+            db.delete(row)
+    db.commit()
+    return RedirectResponse("/industry/materials#restock", status_code=303)
 
 
 @router.get("/materials/export.txt", response_class=PlainTextResponse)

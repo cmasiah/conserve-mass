@@ -596,3 +596,34 @@ def test_build_ledger_follows_jobs_until_delivered(client, seeded, monkeypatch):
     client.post("/industry/manufacturing/ledger", data={"csrf": csrf, "action": "stop"})
     seeded.expire_all()
     assert "ledger_since" not in mfg.project_data(mfg.draft(seeded))
+
+
+def test_tracked_build_actual_money_from_wallet(client, seeded, monkeypatch):
+    from datetime import timedelta
+    from app.db import utcnow
+    from app.models import WalletJournal, WalletTransaction
+    from app.services import mfg, mfg_supply
+    csrf = _naglfar_x2(client, seeded, monkeypatch)
+    client.post("/industry/manufacturing/ledger", data={"csrf": csrf, "action": "start"})
+    seeded.expire_all()
+    data = mfg.project_data(mfg.draft(seeded))
+    data["ledger_jobs"] = {"501": {"p": HULL, "u": 1, "state": "done", "end": None}}
+    mfg.save_project_data(mfg.draft(seeded), data)
+    t = utcnow() + timedelta(seconds=5)
+    res = mfg.compute(seeded, data)
+    need_trit = res.before.need[TRIT]
+    for i, (tid, q, p, buy) in enumerate(((TRIT, need_trit + 5000, 5.0, True),   # more than needed
+                                          (HULL, 1, 3.2e9, False), (HULL, 5, 3.3e9, False))):
+        seeded.add(WalletTransaction(transaction_id=900 + i, owner_type="character", owner_id=1, date=t,
+                                     type_id=tid, quantity=q, unit_price=p, is_buy=buy))
+    seeded.add(WalletJournal(id=1, owner_type="character", owner_id=1, date=t, ref_type="industry_job_tax",
+                             amount=-2.5e6, context_id=501, context_id_type="industry_job_id"))
+    seeded.add(WalletJournal(id=2, owner_type="character", owner_id=1, date=t, ref_type="transaction_tax",
+                             amount=-1e8, context_id=901, context_id_type="market_transaction_id"))
+    seeded.commit()
+    a = mfg_supply.actuals(seeded, data, res)
+    assert a["bought"] == pytest.approx(need_trit * 5.0)            # capped at what the build needs
+    assert a["sold"] == pytest.approx(3.2e9 + 3.3e9) and a["sold_units"] == 2
+    assert a["fees"] == pytest.approx(2.5e6) and a["tax"] == pytest.approx(1e8)
+    assert a["net"] == pytest.approx(a["sold"] - a["tax"] - a["bought"] - a["fees"])
+    assert "Money so far" in client.get("/industry/manufacturing").text

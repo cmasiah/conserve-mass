@@ -1,0 +1,19 @@
+{# Prompt to link characters with the wallet / orders / planets scopes. Expects: scopes #}
+{% macro more_scopes_card(scopes, what) -%}
+{% if scopes.missing %}
+<div class="card relink-card">
+  <strong>{{ what }} needs three more ESI scopes.</strong>
+  {% if scopes.have %}{{ scopes.have }} character{{ 's' if scopes.have != 1 }} have them, {{ scopes.missing }} don't yet.{% else %}No character has them yet.{% endif %}
+  <ol class="small">
+    <li>At <a href="https://developers.eveonline.com/applications" target="_blank" rel="noopener">developers.eveonline.com</a>, open this app and tick
+      <span class="mono">esi-wallet.read_character_wallet.v1</span>, <span class="mono">esi-markets.read_character_orders.v1</span> and
+      <span class="mono">esi-planets.manage_planets.v1</span>; for corp wallets and orders also
+      <span class="mono">esi-wallet.read_corporation_wallets.v1</span>, <span class="mono">esi-markets.read_corporation_orders.v1</span> and
+      <span class="mono">esi-markets.structure_markets.v1</span>. Save.</li>
+    <li>Link the characters again:
+      <a class="btn small" href="/characters/onboard/start?profile=personal&clones=1&more=1">⚡ Bulk link Members</a>
+      <a class="btn small" href="/characters/onboard/start?profile=industry&clones=1&more=1">⚡ Bulk link Director+</a></li>
+  </ol>
+</div>
+{% endif %}
+{%- endmacro %}

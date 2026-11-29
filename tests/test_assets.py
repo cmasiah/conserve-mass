@@ -418,3 +418,33 @@ def test_fitted_ships_and_their_contents_are_hidden_until_asked_for(client, db):
     assert "Rhea 1" in txt and "Bulkhead 1" in txt and "Tritanium 1400" in txt
     html = client.get("/industry/assets?ships=hide").text
     assert "Fitted ships hidden" in html and "(1)" in html
+
+
+def test_restock_hauls_from_excess_then_buys(client, db):
+    from app.models import Asset, AssetWatch, EntityName, Location, MfgTask, PlaceTarget, TypeInfo
+    from app.services import restock
+    db.add(TypeInfo(type_id=34, name="Tritanium", category_id=4))
+    db.add(EntityName(entity_id=34, name="Tritanium", category="inventory_type"))
+    for lid, name, sysn in ((TATARA, "AC2E-3 - Tatara", "AC2E-3"), (SOTIYO, "R3W-XU - Sotiyo", "R3W-XU")):
+        db.add(Location(location_id=lid, name=name, system_id=1, system_name=sysn, kind="structure"))
+    home = AssetWatch(kind="site", target_id=TATARA, label="Build hangar")
+    far = AssetWatch(kind="site", target_id=SOTIYO, label="Staging")
+    db.add_all([home, far])
+    db.flush()
+    db.add(Asset(item_id=1, owner_type="character", owner_id=1, type_id=34, quantity=100,
+                 location_id=TATARA, site_id=TATARA))
+    db.add(Asset(item_id=2, owner_type="character", owner_id=1, type_id=34, quantity=700,
+                 location_id=SOTIYO, site_id=SOTIYO))
+    db.add(PlaceTarget(watch_id=home.id, type_id=34, min_qty=1000, max_qty=None))
+    db.add(PlaceTarget(watch_id=far.id, type_id=34, min_qty=None, max_qty=200))
+    db.commit()
+    p = restock.plan(db)
+    assert len(p) == 1 and p[0]["label"] == "Build hangar"
+    item = p[0]["items"][0]
+    assert (item["have"], item["short"], item["buy"]) == (100, 900, 400)
+    assert item["hauls"] == [{"watch_id": far.id, "label": "Staging", "qty": 500}]
+    assert "Restock" in client.get("/industry/materials").text
+    assert restock.create_tasks(db) == 1 and restock.create_tasks(db) == 0   # no duplicates
+    db.commit()
+    t = db.scalar(select(MfgTask))
+    assert t.from_label == "Staging" and t.to_watch_id == home.id and '"qty": 500' in t.items

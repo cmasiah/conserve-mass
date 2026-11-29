@@ -167,3 +167,5 @@ form.saving { opacity: .55; transition: opacity .1s; }
 .lbar .ld { background: var(--ok); }
 .lbar .lr { background: rgba(79,179,217,.75); background-image: repeating-linear-gradient(45deg, transparent 0 4px, rgba(255,255,255,.15) 4px 8px); }
 .ledger-table tr.ledger-done td { opacity: .6; }
+.actual-h { margin: 16px 0 6px; }
+.actual-table tr.actual-net td { border-top: 2px solid var(--line); }

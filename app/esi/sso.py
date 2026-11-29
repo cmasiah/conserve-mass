@@ -45,6 +45,20 @@ CLONE_SCOPES = [
     "esi-clones.read_implants.v1",
     "esi-clones.read_clones.v1",
 ]
+# Wallet, market orders and planets (profit tracking, Market › Orders, PI). Optional the same
+# way as the implants scopes, with their own switch: asked for once a "with wallet & PI"
+# link has worked (which proves they're ticked on the EVE app).
+MORE_SCOPES = [
+    "esi-wallet.read_character_wallet.v1",
+    "esi-markets.read_character_orders.v1",
+    "esi-planets.manage_planets.v1",
+]
+MORE_CORP_SCOPES = [
+    "esi-wallet.read_corporation_wallets.v1",
+    "esi-markets.read_corporation_orders.v1",
+    "esi-markets.structure_markets.v1",
+]
+MORE_OK_KEY = "sso:more_scopes_ok"
 CORP_INDUSTRY_SCOPES = [
     "esi-industry.read_corporation_jobs.v1",
     "esi-assets.read_corporation_assets.v1",
@@ -62,10 +76,16 @@ CLONE_PROFILES = ("personal", "industry")
 CLONES_OK_KEY = "sso:clone_scopes_ok"   # set once a login has actually granted them
 
 
-def scopes_for(profile: str, clones: bool = False) -> list[str]:
+def more_scopes(profile: str) -> list[str]:
+    return MORE_SCOPES + (MORE_CORP_SCOPES if profile == "industry" else [])
+
+
+def scopes_for(profile: str, clones: bool = False, more: bool = False) -> list[str]:
     scopes = list(SCOPE_PROFILES.get(profile, COURIER_SCOPES))
     if clones and profile in CLONE_PROFILES:
         scopes += [s for s in CLONE_SCOPES if s not in scopes]
+    if more and profile in CLONE_PROFILES:
+        scopes += [s for s in more_scopes(profile) if s not in scopes]
     return scopes
 
 

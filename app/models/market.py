@@ -1,0 +1,89 @@
+"""Wallet, market orders and planetary industry, synced from ESI."""
+from __future__ import annotations
+
+from datetime import datetime
+
+from sqlalchemy import BigInteger, Boolean, Float, Integer, String, Text
+from sqlalchemy.orm import Mapped, mapped_column
+
+from app.db import Base, UTCDateTime, utcnow
+
+
+class WalletTransaction(Base):
+    """A market buy or sell (character or corp wallet division)."""
+    __tablename__ = "wallet_transactions"
+
+    transaction_id: Mapped[int] = mapped_column(BigInteger, primary_key=True, autoincrement=False)
+    owner_type: Mapped[str] = mapped_column(String(12))            # character | corporation
+    owner_id: Mapped[int] = mapped_column(BigInteger, index=True)
+    division: Mapped[int] = mapped_column(Integer, default=0)       # corp wallet 1-7
+    date: Mapped[datetime] = mapped_column(UTCDateTime, index=True)
+    type_id: Mapped[int] = mapped_column(BigInteger, index=True)
+    quantity: Mapped[int] = mapped_column(BigInteger)
+    unit_price: Mapped[float] = mapped_column(Float)
+    is_buy: Mapped[bool] = mapped_column(Boolean)
+    location_id: Mapped[int | None] = mapped_column(BigInteger)
+    journal_ref_id: Mapped[int | None] = mapped_column(BigInteger)
+
+
+class WalletJournal(Base):
+    """A wallet journal line: fees, taxes, payments."""
+    __tablename__ = "wallet_journal"
+
+    id: Mapped[int] = mapped_column(BigInteger, primary_key=True, autoincrement=False)
+    owner_type: Mapped[str] = mapped_column(String(12))
+    owner_id: Mapped[int] = mapped_column(BigInteger, index=True)
+    division: Mapped[int] = mapped_column(Integer, default=0)
+    date: Mapped[datetime] = mapped_column(UTCDateTime, index=True)
+    ref_type: Mapped[str] = mapped_column(String(48), index=True)
+    amount: Mapped[float] = mapped_column(Float, default=0.0)
+    context_id: Mapped[int | None] = mapped_column(BigInteger, index=True)
+    context_id_type: Mapped[str] = mapped_column(String(32), default="")
+    description: Mapped[str] = mapped_column(String(300), default="")
+
+
+class MarketOrder(Base):
+    """An open market order of ours (character or corp)."""
+    __tablename__ = "market_orders"
+
+    order_id: Mapped[int] = mapped_column(BigInteger, primary_key=True, autoincrement=False)
+    owner_type: Mapped[str] = mapped_column(String(12))
+    owner_id: Mapped[int] = mapped_column(BigInteger, index=True)
+    character_id: Mapped[int | None] = mapped_column(BigInteger)    # who placed it
+    type_id: Mapped[int] = mapped_column(BigInteger, index=True)
+    location_id: Mapped[int] = mapped_column(BigInteger)
+    region_id: Mapped[int] = mapped_column(BigInteger)
+    price: Mapped[float] = mapped_column(Float)
+    volume_remain: Mapped[int] = mapped_column(BigInteger)
+    volume_total: Mapped[int] = mapped_column(BigInteger)
+    is_buy: Mapped[bool] = mapped_column(Boolean, default=False)
+    issued: Mapped[datetime] = mapped_column(UTCDateTime)
+    duration: Mapped[int] = mapped_column(Integer, default=90)
+    updated_at: Mapped[datetime] = mapped_column(UTCDateTime, default=utcnow)
+
+
+class MarketBest(Base):
+    """Cheapest sell / dearest buy order by anyone at a location, for undercut checks."""
+    __tablename__ = "market_best"
+
+    location_id: Mapped[int] = mapped_column(BigInteger, primary_key=True, autoincrement=False)
+    type_id: Mapped[int] = mapped_column(BigInteger, primary_key=True, autoincrement=False)
+    best_sell: Mapped[float | None] = mapped_column(Float)
+    best_buy: Mapped[float | None] = mapped_column(Float)
+    sell_ids: Mapped[str] = mapped_column(Text, default="")   # order ids at the best sell price
+    updated_at: Mapped[datetime] = mapped_column(UTCDateTime, default=utcnow)
+
+
+class PiColony(Base):
+    """A character's planetary colony, with its pins (extractors, factories) as JSON."""
+    __tablename__ = "pi_colonies"
+
+    character_id: Mapped[int] = mapped_column(BigInteger, primary_key=True, autoincrement=False)
+    planet_id: Mapped[int] = mapped_column(BigInteger, primary_key=True, autoincrement=False)
+    planet_type: Mapped[str] = mapped_column(String(20), default="")
+    solar_system_id: Mapped[int] = mapped_column(BigInteger)
+    upgrade_level: Mapped[int] = mapped_column(Integer, default=0)
+    num_pins: Mapped[int] = mapped_column(Integer, default=0)
+    last_update: Mapped[datetime | None] = mapped_column(UTCDateTime)
+    pins: Mapped[str] = mapped_column(Text, default="[]")
+    updated_at: Mapped[datetime] = mapped_column(UTCDateTime, default=utcnow)

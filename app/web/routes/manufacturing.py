@@ -150,6 +150,7 @@ async def page(request: Request, tab: str = "build", db: Session = Depends(get_d
             if r.get("enabled", True) and r["type_id"] in mfg.recipes(db):
                 needed[r["type_id"]] = needed.get(r["type_id"], 0) + r["units"]
         ctx["ledger"] = supply.ledger_rows(data, needed, res.names) if data.get("ledger_since") else []
+        ctx["actual"] = supply.actuals(db, data, res)
         stale = supply.unpriced(db, res.all_ids, PRICE_MAX_AGE)
         deep = supply.depth_wanted(db, set(res.before.need) | set(res.plan.buy), s)
         ctx["pricing"] = bool(stale or deep)

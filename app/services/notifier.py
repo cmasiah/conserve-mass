@@ -42,6 +42,11 @@ DIGEST_TITLES = {
     "status_rejected": "↩️ {n} contracts rejected",
     "industry_job_ready": "🏭 {n} watched industry jobs ready for delivery",
     "research_job_ready": "🔬 {n} research jobs finished",
+    "skill_queue": "📚 {n} skill queues need attention",
+    "slots_idle": "🏭 {n} characters with free industry slots",
+    "stock_low": "📦 {n} stockpiles under their minimum",
+    "pi_extractor": "🪐 {n} PI extractors ending",
+    "order_undercut": "💸 {n} sell orders undercut",
 }
 
 _sent_times: deque[float] = deque()  # monotonic timestamps of messages sent (last hour)
