@@ -4,7 +4,7 @@
 .char-tabs a:hover { text-decoration: none; color: var(--text); }
 .char-info td { vertical-align: middle; }
 .implant-list { display: flex; flex-wrap: wrap; gap: 4px; margin-top: 4px; max-width: 460px; }
-.implant-list span { background: var(--panel-2); border: 1px solid var(--line); border-radius: 5px;
+.implant-list > span { background: var(--panel-2); border: 1px solid var(--line); border-radius: 5px;
   padding: 1px 7px; font-size: 12px; white-space: nowrap; }
 .attr-grid { display: flex; gap: 10px; font-variant-numeric: tabular-nums; white-space: nowrap; }
 .attr .muted { font-size: 11px; text-transform: uppercase; letter-spacing: .04em; }
@@ -29,5 +29,45 @@ tr.quiet td:not(:last-child) { opacity: .6; }
 /* Same footprint on every tab: full width, the character column always the same size, so
    names don't jump around when you switch tabs. */
 table.chars-table { width: 100%; }
-table.chars-table > thead > tr > th:first-child { width: 250px; }
-table.chars-table td:first-child { overflow: hidden; text-overflow: ellipsis; max-width: 250px; }
+table.chars-table > thead > tr > th:first-child { width: 210px; }
+table.chars-table td:first-child { overflow: hidden; text-overflow: ellipsis; max-width: 210px; }
+
+/* Implants: attribute ones condensed ("Per Improved +5"), named hardwirings gold-edged */
+.implant-list .imp-attr { font-size: 10px; font-weight: 700; text-transform: uppercase; letter-spacing: .04em; color: var(--muted); }
+.implant-list .imp-special { border-color: rgba(232, 163, 60, .7); box-shadow: 0 0 0 1px rgba(232, 163, 60, .15); }
+/* Tabs keep one footprint: fixed columns and row height, so switching tabs only changes
+   what's in the cells. */
+#char-tab { transition: min-height .1s; }
+table.char-info { table-layout: fixed; }
+.char-info > tbody > tr > td { height: 60px; white-space: nowrap; }
+.char-info .implant-list { flex-wrap: nowrap; overflow: hidden; max-width: none;
+  -webkit-mask-image: linear-gradient(90deg, #000 88%, transparent); mask-image: linear-gradient(90deg, #000 88%, transparent); }
+[data-tab=implants] .char-info th:nth-child(2) { width: auto; }
+[data-tab=implants] .char-info th:nth-child(3) { width: 275px; }
+[data-tab=implants] .char-info th:nth-child(4) { width: 215px; }
+[data-tab=implants] .char-info th:nth-child(5) { width: 235px; }
+[data-tab=skills] .char-info th:nth-child(n+2):nth-child(-n+6) { width: auto; }
+[data-tab=skills] .char-info th:nth-child(7) { width: 150px; }
+[data-tab=queues] .char-info th:nth-child(2) { width: auto; }
+[data-tab=queues] .char-info th:nth-child(3) { width: 200px; }
+[data-tab=queues] .char-info th:nth-child(4) { width: 120px; }
+[data-tab=queues] .char-info th:nth-child(5) { width: 200px; }
+[data-tab=queues] .char-info th:nth-child(6) { width: 110px; }
+.char-info td .tgl { transition: background .2s, border-color .2s; }
+.char-info tr { transition: opacity .2s; }
+.qa-form button.tgl { min-width: 66px; }
+.imp-line { display: flex; align-items: center; gap: 8px; min-width: 0; }
+.imp-n { flex: none; }
+.char-info .imp-line .implant-list { margin-top: 0; min-width: 0; }
+[data-tab=implants] .char-info td:nth-child(4) { overflow: hidden; text-overflow: ellipsis; }
+.char-info .attr-grid { gap: 8px; }
+.implant-list .imp-attr { margin-right: 2px; }
+
+/* A full +5 attribute set: the character glows gently */
+@keyframes set-glow { 0%, 100% { box-shadow: inset 3px 0 0 rgba(232,163,60,.9), 0 0 0 rgba(232,163,60,0); }
+  50% { box-shadow: inset 3px 0 0 #ffcf7a, 0 0 14px rgba(232,163,60,.35); } }
+tr.full-set > td:first-child { animation: set-glow 2.4s ease-in-out infinite;
+  background: linear-gradient(90deg, rgba(232,163,60,.14), rgba(232,163,60,0) 80%); }
+tr.full-set > td:first-child img { box-shadow: 0 0 0 2px rgba(232,163,60,.8), 0 0 10px rgba(232,163,60,.6); }
+.set-pill { color: #ffd9a0; border-color: rgba(232,163,60,.6); background: rgba(232,163,60,.12); }
+@media (prefers-reduced-motion: reduce) { tr.full-set > td:first-child { animation: none; } }

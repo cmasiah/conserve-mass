@@ -82,7 +82,7 @@
   <thead><tr><th>Job</th><th>Status</th><th class="num">To accept</th><th class="num">Accepted</th><th class="num">Volume</th><th class="num">Goods</th><th>Pay</th><th>Accept by</th></tr></thead>
   <tbody>
   {% for j in bulk_jobs %}{% set first = j.waiting | map(attribute='date_expired') | select | min if j.waiting else none %}
-    <tr><td><a href="/contracts/bulk/{{ j.id }}">{{ j.title or (j.customer.name if j.customer and j.customer.name else j.issuer_id) }}</a></td>
+    <tr><td><a href="/contracts/bulk/{{ j.id }}">{{ j.title or ('Bulk job from ' ~ j.requester) }}</a></td>
       <td><span class="pill small">{{ j.status }}</span></td>
       <td class="num">{{ j.waiting | length or '' }}</td>
       <td class="num">{{ (j.live | length) - (j.waiting | length) }}</td>

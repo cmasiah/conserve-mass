@@ -1,4 +1,5 @@
 """Courier / jump-freight contract tracking."""
+import json
 from datetime import datetime
 
 from sqlalchemy import BigInteger, Boolean, Float, ForeignKey, Index, Integer, String, Text
@@ -96,6 +97,14 @@ class Contract(Base):
     @property
     def is_open(self) -> bool:
         return self.status in OPEN_STATUSES
+
+    @property
+    def for_corporation(self) -> bool:
+        """Issued on behalf of the issuer's corporation (from the raw ESI row)."""
+        try:
+            return bool(json.loads(self.raw_json or "{}").get("for_corporation"))
+        except ValueError:
+            return False
 
     @property
     def is_bulk(self) -> bool:
@@ -201,6 +210,27 @@ class BulkJob(Base):
                                                    cascade="all, delete-orphan")
     contracts: Mapped[list[Contract]] = relationship(back_populates="job",
                                                      order_by="Contract.date_issued")
+
+    @property
+    def by_corp(self) -> bool:
+        """Contracted on behalf of a corporation (ESI's for_corporation), not personally."""
+        return any(c.for_corporation for c in self.contracts)
+
+    @property
+    def requester(self) -> str:
+        """Who contracted the job: the corporation when the contracts were issued on its
+        behalf (e.g. Small Industries Services), else the character who issued them."""
+        c = self.customer
+        if c is None:
+            return str(self.issuer_id)
+        if self.by_corp and c.corporation_name:
+            return c.corporation_name
+        return c.name or c.corporation_name or str(self.issuer_id)
+
+    @property
+    def issuer_name(self) -> str:
+        c = self.customer
+        return (c.name if c and c.name else str(self.issuer_id))
 
     @property
     def live(self) -> list[Contract]:

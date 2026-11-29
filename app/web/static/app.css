@@ -483,3 +483,45 @@ td.held .tip-row { grid-template-columns: 1fr auto 50px; white-space: normal; }
 .expiry-row > span:first-child { flex: 1; display: flex; flex-direction: column; gap: 2px; }
 .expiry-input { white-space: nowrap; color: var(--muted); }
 .expiry-input input { width: 70px; text-align: right; }
+
+/* ==== One look for everything clickable, matching the sidebar ====
+   hover   : cool blue wash + blue edge
+   selected: warm gold wash + gold edge, white text
+   Softer, rounder boxes throughout. Special controls (stars, pins, switches, step boxes,
+   map tools) keep their own look. */
+:root { --radius: 10px;
+  --hov-bg: linear-gradient(90deg, rgba(79,179,217,.16), rgba(79,179,217,.03));
+  --hov-bd: rgba(79,179,217,.35);
+  --sel-bg: linear-gradient(90deg, rgba(232,163,60,.24), rgba(232,163,60,.05));
+  --sel-bd: rgba(232,163,60,.45); }
+.card, table { border-color: rgba(255,255,255,.07); box-shadow: 0 1px 3px rgba(0,0,0,.25); }
+input, select, textarea { border-radius: 8px; }
+input:focus, select:focus, textarea:focus { outline: none; border-color: var(--hov-bd);
+  box-shadow: 0 0 0 3px rgba(79,179,217,.12); }
+
+/* Tabs and chips */
+main .tabs a, main .chip, main .tab-box a {
+  border: 1px solid transparent; border-radius: 8px;
+  transition: background .16s ease, border-color .16s ease, color .16s ease; }
+main .tabs a:hover, main .chip:hover, main .tab-box a:hover {
+  background: var(--hov-bg); border-color: var(--hov-bd); color: var(--text); text-decoration: none; }
+main .tabs a.active, main .chip.on, main .tab-box a.active {
+  background: var(--sel-bg); border-color: var(--sel-bd); color: #fff; box-shadow: 0 2px 10px rgba(0,0,0,.25); }
+main .chip { border-color: var(--line); border-radius: 999px; }
+
+/* Buttons */
+main :is(button, .btn):not(.primary):not(.danger):not(.star):not(.pin):not(.ws-x):not(.tgl):not(.step-box):not(.fold-head):not(.sys-toggle):not(.act):not(.nav-more):not(.nav-group):not(.nav-fold):not(.layout-toggle):not(.jmap-tools *) {
+  border-radius: 8px; transition: background .16s ease, border-color .16s ease, color .16s ease; }
+main :is(button, .btn):not(.primary):not(.danger):not(.star):not(.pin):not(.ws-x):not(.tgl):not(.step-box):not(.fold-head):not(.sys-toggle):not(.act):not(.nav-more):not(.nav-group):not(.nav-fold):not(.layout-toggle):not(.jmap-tools *):hover {
+  background: var(--hov-bg); border-color: var(--hov-bd); color: var(--text); }
+main :is(button, .btn):is([aria-pressed="true"], .chosen, .on):not(.star):not(.pin):not(.tgl),
+main .seg button.on {
+  background: var(--sel-bg); border-color: var(--sel-bd); color: #fff; }
+main :is(button, .btn).primary, main :is(button, .btn).danger { border-radius: 8px;
+  transition: filter .16s ease, box-shadow .16s ease; }
+main :is(button, .btn).primary:hover { filter: brightness(1.08); box-shadow: 0 2px 12px rgba(232,163,60,.3); }
+main :is(button, .btn):active:not(:disabled) { transform: scale(.985); }
+
+/* Cards that are links */
+main a.card { transition: background .16s ease, border-color .16s ease; }
+main a.card:hover { background: var(--hov-bg), var(--panel); border-color: var(--hov-bd); text-decoration: none; }

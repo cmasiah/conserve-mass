@@ -19,6 +19,8 @@
 
   // ---- Sortable tables: <table class="sortable"><th data-sort="num|text" [data-default="desc"]>
   // A table with several <tbody> elements (grouped rows) sorts whole groups by their first row.
+  // Rows marked data-pin="bottom" stay at the bottom whatever the sort (in their own order).
+  // data-sort-key on the table names where its sort is remembered (else page + position).
   const value = (row, i, type) => {
     const cell = row.cells[i];
     if (!cell) return type === 'num' ? -Infinity : '';
@@ -30,17 +32,22 @@
     if (table.dataset.sortReady) return;
     table.dataset.sortReady = '1';
     const heads = [...table.tHead.rows[0].cells];
-    const key = 'cmass.sort.' + location.pathname + '.' + ti;
+    const key = 'cmass.sort.' + (table.dataset.sortKey || (location.pathname + '.' + ti));
+    let current = null;
     const sortBy = (i, dir, remember = true) => {
       const th = heads[i], type = th.dataset.sort;
       const grouped = table.tBodies.length > 1;
       const units = grouped ? [...table.tBodies] : [...table.tBodies[0].rows];
       const rowOf = u => grouped ? u.rows[0] : u;
+      const pinned = u => rowOf(u).dataset.pin === 'bottom' ? 1 : 0;
       units.sort((a, b) => {
+        const p = pinned(a) - pinned(b);
+        if (p) return p;
         const x = value(rowOf(a), i, type), y = value(rowOf(b), i, type);
         const c = type === 'num' ? x - y : x.localeCompare(y);
         return dir === 'asc' ? c : -c;
       });
+      current = [i, dir];
       const parent = grouped ? table : table.tBodies[0];
       units.forEach(u => parent.appendChild(u));
       heads.forEach(h => h.removeAttribute('aria-sort'));
@@ -59,6 +66,12 @@
     });
     const saved = store.get(key);
     if (saved && heads[saved[0]] && heads[saved[0]].dataset.sort) sortBy(saved[0], saved[1], false);
+    // Re-apply the current sort (e.g. after a row was pinned or unpinned).
+    table.cmassResort = () => {
+      if (current) { sortBy(current[0], current[1], false); return; }
+      const body = table.tBodies[0];
+      [...body.rows].filter(r => r.dataset.pin === 'bottom').forEach(r => body.appendChild(r));
+    };
   };
   document.querySelectorAll('table.sortable').forEach(sortable);
   window.cmassSortable = root => root.querySelectorAll('table.sortable').forEach(

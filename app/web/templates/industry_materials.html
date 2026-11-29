@@ -29,14 +29,14 @@
     <div class="mat-list-head"><strong>Shopping list</strong> <span class="pill {{ 'warn' if shopping else 'ok' }} small">{{ shopping | length }}</span>
       <span class="spacer"></span>{{ copy_button(clip_shop, "Copy", "small") }}</div>
     <div class="small muted">Below minimum: how much to buy to get back to it.</div>
-    {% for name, n in shopping[:5] %}<div class="mat-row"><span>{{ name }}</span><span class="num">{{ '{:,}'.format(n) }}</span></div>{% endfor %}
+    {% for name, n, place in shopping[:5] %}<div class="mat-row"><span>{{ name }}{% if place %} <span class="muted small">· {{ place }}</span>{% endif %}</span><span class="num">{{ '{:,}'.format(n) }}</span></div>{% endfor %}
     {% if shopping | length > 5 %}<div class="small muted">+{{ shopping | length - 5 }} more (all copied)</div>{% endif %}
   </div>
   <div class="card mat-list">
     <div class="mat-list-head"><strong>Sell list</strong> <span class="pill {{ 'info' if selling else 'ok' }} small">{{ selling | length }}</span>
       <span class="spacer"></span>{{ copy_button(clip_sell, "Copy", "small") }}</div>
     <div class="small muted">Above maximum: the excess you could sell.</div>
-    {% for name, n in selling[:5] %}<div class="mat-row"><span>{{ name }}</span><span class="num">{{ '{:,}'.format(n) }}</span></div>{% endfor %}
+    {% for name, n, place in selling[:5] %}<div class="mat-row"><span>{{ name }}{% if place %} <span class="muted small">· {{ place }}</span>{% endif %}</span><span class="num">{{ '{:,}'.format(n) }}</span></div>{% endfor %}
     {% if selling | length > 5 %}<div class="small muted">+{{ selling | length - 5 }} more (all copied)</div>{% endif %}
   </div>
   <div class="card mat-list">
@@ -51,7 +51,8 @@
 <form method="post" action="/industry/materials/targets" id="targets">
   <input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="scope" value="{{ scope }}">
   <div class="toolbar shop-only">
-    <span class="small muted">Min / Max accept plain numbers or 10k, 2.5m, 1b. Leave both empty for no target.</span>
+    <span class="small muted">Min / Max accept plain numbers or 10k, 2.5m, 1b. Leave both empty for no target.
+      An item in several stockpiles: its row is all of them together; open it to set levels per stockpile.</span>
     <span class="spacer"></span>
     <button class="primary">Save stock levels</button>
   </div>
@@ -76,8 +77,8 @@
               <td data-v="{{ ln.name }}"><span class="grp-toggle {{ '' if multi else 'none' }}">{% if multi %}<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 6l6 6-6 6"/></svg>{% endif %}</span>{{ type_icon(ln.type_id, ln.icon) }} {{ ln.name }}</td>
               <td class="num" data-v="{{ ln.quantity }}"><strong>{{ '{:,}'.format(ln.quantity) }}</strong></td>
               <td class="small where" data-v="{{ ln.where | length }}">
-                {% if multi %}<span class="pill small" title="{{ ln.where | map(attribute=0) | join(', ') }}">{{ ln.where | length }} places</span>
-                {% elif ln.where %}<span title="{{ ln.where[0][0] }}">{{ ln.where[0][0] }}</span>{% else %}<span class="muted">—</span>{% endif %}</td>
+                {% if multi %}{% set pshort = ln.where | selectattr('short') | list %}<span class="pill places-pill small {{ 'warn' if pshort }}" title="{{ ln.where | map(attribute='label') | join(', ') }}">{{ ln.where | length }} places</span>
+                {% elif ln.where %}<span title="{{ ln.where[0].label }}">{{ ln.where[0].label }}</span>{% else %}<span class="muted">—</span>{% endif %}</td>
               <td class="num shop-only"><input class="qty" name="min_{{ ln.type_id }}" value="{{ '{:,}'.format(ln.min_qty) if ln.min_qty is not none else '' }}" inputmode="numeric" placeholder="—"></td>
               <td class="num shop-only"><input class="qty" name="max_{{ ln.type_id }}" value="{{ '{:,}'.format(ln.max_qty) if ln.max_qty is not none else '' }}" inputmode="numeric" placeholder="—"></td>
               <td class="shop-only" data-v="{{ ln.short or (-ln.excess) }}">
@@ -86,10 +87,17 @@
                 {% elif ln.min_qty or ln.max_qty is not none %}<span class="pill ok small">ok</span>
                 {% else %}<span class="muted small">no target</span>{% endif %}</td>
             </tr>
-            {% if multi %}{% for label, n in ln.where %}
-            <tr class="grp-item"><td class="small where-place" colspan="1" title="{{ label }}">{{ label }}</td>
-              <td class="num small {{ 'muted' if n < 0 }}">{{ '{:,}'.format(n) }}</td><td></td>
-              <td class="shop-only"></td><td class="shop-only"></td><td class="shop-only"></td></tr>
+            {% if multi %}{% for p in ln.where %}
+            <tr class="grp-item {{ 'low' if p.short else ('high' if p.excess else '') }}"><td></td>
+              <td class="num small {{ 'muted' if p.qty < 0 }}">{{ '{:,}'.format(p.qty) }}</td>
+              <td class="small where-place" title="{{ p.label }}">{{ p.label }}</td>
+              {% if p.watch_id %}
+              <td class="num shop-only"><input class="qty small-qty" name="pmin_{{ ln.type_id }}_{{ p.watch_id }}" value="{{ '{:,}'.format(p.min_qty) if p.min_qty is not none else '' }}" inputmode="numeric" placeholder="—" title="Minimum for {{ p.label }}"></td>
+              <td class="num shop-only"><input class="qty small-qty" name="pmax_{{ ln.type_id }}_{{ p.watch_id }}" value="{{ '{:,}'.format(p.max_qty) if p.max_qty is not none else '' }}" inputmode="numeric" placeholder="—" title="Maximum for {{ p.label }}"></td>
+              <td class="shop-only small">{% if p.short %}<span class="pill warn small">buy {{ '{:,}'.format(p.short) }}</span>
+                {% elif p.excess %}<span class="pill info small">sell {{ '{:,}'.format(p.excess) }}</span>
+                {% elif p.min_qty or p.max_qty is not none %}<span class="pill ok small">ok</span>{% endif %}</td>
+              {% else %}<td class="shop-only"></td><td class="shop-only"></td><td class="shop-only"></td>{% endif %}</tr>
             {% endfor %}{% endif %}
           </tbody>
           {% endfor %}

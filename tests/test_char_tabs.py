@@ -160,3 +160,20 @@ def test_remote_range_in_slot_breakdown():
     assert d["remote"]["jumps"] == 20 and d["remote"]["queued_jumps"] == 25
     none = slot_breakdown({}, "reactions")["remote"]
     assert none["jumps"] == 0 and none["reach"] == "current system only"
+
+
+def test_implant_labels():
+    from app.services.charinfo import implant_label
+    assert implant_label("Ocular Filter - Improved")["text"] == "Improved +5"
+    assert implant_label("Limited Neural Boost - Beta")["text"] == "Limited Beta +2"
+    assert implant_label("Zainou 'Beancounter' Industry BX-802")["kind"] == "special"
+    assert implant_label("High-grade Amulet Alpha") == {
+        "text": "High-grade Amulet Alpha", "full": "High-grade Amulet Alpha", "kind": "other", "order": 7}
+
+
+def test_full_plus5_set_is_flagged():
+    from app.services.charinfo import ATTRIBUTE_IMPLANTS, implant_label
+    labels = [implant_label(f"{n} - Improved") for n in ATTRIBUTE_IMPLANTS]
+    assert {i["attr"] for i in labels if i.get("bonus") == 5} == set(ATTRIBUTE_IMPLANTS.values())
+    four = [implant_label(f"{n} - Improved") for n in list(ATTRIBUTE_IMPLANTS)[:4]]
+    assert {i["attr"] for i in four if i.get("bonus") == 5} != set(ATTRIBUTE_IMPLANTS.values())

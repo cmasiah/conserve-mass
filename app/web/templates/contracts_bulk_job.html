@@ -4,7 +4,7 @@
 {% block title %}{{ job.title or 'Bulk job' }} · {{ APP_NAME }}{% endblock %}
 {% block head %}<link rel="stylesheet" href="/static/jump.css?v={{ ASSET_V }}"><link rel="stylesheet" href="/static/bulk.css?v={{ ASSET_V }}">{% endblock %}
 {% block content %}
-{% set who = job.customer.name if job.customer and job.customer.name else job.issuer_id %}
+{% set who = job.requester %}
 <h1>Hauling Contracts</h1>
 {% include "partials/contract_tabs.html" %}
 <div class="toolbar">
@@ -12,7 +12,7 @@
   <h2 class="job-title">{{ job.title or ('Bulk job from ' ~ who) }}</h2>
   <span class="pill job-{{ job.status }}">{{ job.status }}</span>
   <span class="spacer"></span>
-  <span class="small muted">from <a href="/customers/{{ job.issuer_id }}">{{ who }}</a> · {{ job.first_issued_at.strftime('%Y-%m-%d %H:%M') }} EVE</span>
+  <span class="small muted">from <a href="/customers/{{ job.issuer_id }}">{{ who }}</a>{% if job.issuer_name != who %} <span title="The character that issued the contracts">(via {{ job.issuer_name }})</span>{% endif %} · {{ job.first_issued_at.strftime('%Y-%m-%d %H:%M') }} EVE</span>
 </div>
 
 {% set taken = job.live | selectattr('status', 'in', FINISHED_EX) | list | length %}

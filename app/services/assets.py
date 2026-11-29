@@ -233,6 +233,8 @@ def toggle_watch(db: Session, kind: str, target_id: int, owner_id: int | None = 
         q = q.where(AssetWatch.owner_id == owner_id)
     existing = db.scalar(q)
     if existing:
+        from app.models.industry import PlaceTarget
+        db.execute(delete(PlaceTarget).where(PlaceTarget.watch_id == existing.id))
         db.delete(existing)
         return False
     db.add(AssetWatch(kind=kind, target_id=target_id, owner_id=owner_id,

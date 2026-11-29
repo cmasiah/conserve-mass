@@ -528,7 +528,7 @@ def _notify_done(db: Session, job: BulkJob, price: float | None) -> None:
 # ------------------------------------------------------------------ notifications
 
 def job_line(db: Session, job: BulkJob) -> str:
-    who = job.customer.name if job.customer and job.customer.name else str(job.issuer_id)
+    who = job.requester
     n = len(job.live)
     ps = {c.start_location.system_name for c in job.live
           if c.start_location and c.start_location.system_name}

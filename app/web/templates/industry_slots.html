@@ -78,11 +78,11 @@
       {% for c in cats %}<a href="{{ flt('under:' ~ c) }}" class="{{ 'active' if only == 'under:' ~ c }}">{{ labels[c] }} <span class="tab-n">{{ under_counts[c] }}</span></a>{% endfor %}
     </span>
     <span class="tab-box">
-      <span class="tab-group" title="Can start jobs outside the system they're in">📡 Remote</span>
-      {% for c in cats %}<a href="{{ flt('remote:' ~ c) }}" class="{{ 'active' if only == 'remote:' ~ c }}">{{ labels[c] }} <span class="tab-n">{{ remote_counts[c] }}</span></a>{% endfor %}
+      <a href="{{ flt('capital') }}" class="{{ 'active' if only == 'capital' }}">Capital builders <span class="tab-n">{{ capital_builders }}</span></a>
     </span>
     <span class="tab-box">
-      <a href="{{ flt('capital') }}" class="{{ 'active' if only == 'capital' }}">Capital builders <span class="tab-n">{{ capital_builders }}</span></a>
+      <span class="tab-group" title="Can start jobs outside the system they're in">📡 Remote</span>
+      {% for c in cats %}<a href="{{ flt('remote:' ~ c) }}" class="{{ 'active' if only == 'remote:' ~ c }}">{{ labels[c] }} <span class="tab-n">{{ remote_counts[c] }}</span></a>{% endfor %}
     </span>
   </div>
   <span class="spacer"></span>

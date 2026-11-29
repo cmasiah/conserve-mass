@@ -10,7 +10,8 @@ from sqlalchemy.orm import Session
 
 from app.db import get_db, utcnow
 from app.models import (
-    Asset, AssetNode, AssetWatch, Character, Corporation, Location, MaterialTarget, Setting,
+    Asset, AssetNode, AssetWatch, Character, Corporation, Location, MaterialTarget, PlaceTarget,
+    Setting,
     TypeInfo,
 )
 from app.security import require_csrf, require_user
@@ -317,7 +318,7 @@ def pin(request: Request, csrf: str = Form(""), system: str = Form(""),
 
 # ------------------------------------------------------------------ Materials page
 
-def material_places(db: Session, scope: str, ctx: dict) -> dict[int, list[tuple[str, int]]]:
+def material_places(db: Session, scope: str, ctx: dict) -> dict[int, list[dict]]:
     """Per item type: how much is in each watched place (or, for all assets, each
     structure), biggest first. Goods reserved for open bulk jobs are a negative line, so
     the lines add up to the stock shown."""
@@ -329,7 +330,7 @@ def material_places(db: Session, scope: str, ctx: dict) -> dict[int, list[tuple[
     if scope != "all":
         stmt = stmt.where(svc.watch_filter(db))
 
-    def covering(site, otype, oid, div, path) -> str:
+    def covering(site, otype, oid, div, path) -> tuple[int | None, str]:
         ids = {int(x) for x in (path or "").strip(",").split(",") if x}
         loc = ctx["locations"].get(site)
         sys_id = loc.system_id if loc else None
@@ -347,18 +348,42 @@ def material_places(db: Session, scope: str, ctx: dict) -> dict[int, list[tuple[
             elif w.kind == "system" and w.target_id in (sys_id, site):
                 rank = 3
             if rank is not None and (best is None or rank < best[0]):
-                best = (rank, w.label or site_label(ctx, site)[0])
-        return best[1] if best else site_label(ctx, site)[0]
+                best = (rank, w.id, w.label or site_label(ctx, site)[0])
+        return (best[1], best[2]) if best else (None, site_label(ctx, site)[0])
 
-    out: dict[int, dict[str, int]] = defaultdict(lambda: defaultdict(int))
+    out: dict[int, dict[tuple, int]] = defaultdict(lambda: defaultdict(int))
     for tid, site, otype, oid, div, path, qty in db.execute(stmt):
-        label = covering(site, otype, oid, div, path) if scope != "all" else site_label(ctx, site)[0]
-        out[tid][label] += int(qty or 0)
+        key = covering(site, otype, oid, div, path) if scope != "all" else (None, site_label(ctx, site)[0])
+        out[tid][key] += int(qty or 0)
     from app.services.bulk import reserved_quantities
     for tid, qty in reserved_quantities(db).items():
         if tid in out and qty:
-            out[tid]["Reserved for open bulk jobs (not yours)"] -= qty
-    return {tid: sorted(d.items(), key=lambda kv: -kv[1]) for tid, d in out.items()}
+            out[tid][(None, "Reserved for open bulk jobs (not yours)")] -= qty
+    targets = {(t.type_id, t.watch_id): t for t in db.scalars(select(PlaceTarget))}
+    result = {}
+    for tid, d in out.items():
+        rows = []
+        for (wid, label), qty in sorted(d.items(), key=lambda kv: -kv[1]):
+            t = targets.get((tid, wid)) if wid else None
+            lo, hi = (t.min_qty, t.max_qty) if t else (None, None)
+            rows.append({"label": label, "qty": qty, "watch_id": wid, "min_qty": lo, "max_qty": hi,
+                         "short": max(0, lo - qty) if lo else 0,
+                         "excess": max(0, qty - hi) if hi is not None else 0})
+        result[tid] = rows
+    return result
+
+
+def _merged(lines: list[tuple]) -> list[tuple[str, int]]:
+    """One line per item for multibuy / Janice: the all-places amount, or the stockpiles'
+    amounts added up, whichever is more (they overlap, so they aren't added together)."""
+    total: dict[str, int] = {}
+    places: dict[str, int] = defaultdict(int)
+    for name, qty, place in lines:
+        if place is None:
+            total[name] = qty
+        else:
+            places[name] += qty
+    return sorted((n, max(total.get(n, 0), places.get(n, 0))) for n in set(total) | set(places))
 
 
 @router.get("/materials")
@@ -370,15 +395,20 @@ def materials_page(request: Request, scope: str = "watched", mode: str = "",
     for ln in every:
         ln.where = where.get(ln.type_id, [])
         ln.icon = svc.icon_variant(ln.name, cats.get(ln.type_id))
-    shopping = [(ln.name, ln.short) for ln in every if ln.short]
-    selling = [(ln.name, ln.excess) for ln in every if ln.excess]
+    # Stock levels per stockpile (several watched places) on top of the all-places ones.
+    place_shop = [(ln.name, p["short"], p["label"]) for ln in every if len(ln.where) > 1
+                  for p in ln.where if p["short"]]
+    place_sell = [(ln.name, p["excess"], p["label"]) for ln in every if len(ln.where) > 1
+                  for p in ln.where if p["excess"]]
+    shopping = sorted([(ln.name, ln.short, None) for ln in every if ln.short] + place_shop)
+    selling = sorted([(ln.name, ln.excess, None) for ln in every if ln.excess] + place_sell)
     return render(request, "industry_materials.html", sections=sections, scope=scope,
                   shop_mode=mode == "shop",
-                  shopping=sorted(shopping), selling=sorted(selling),
+                  shopping=shopping, selling=selling,
                   clip_all=svc.clipboard_text([(ln.name, ln.quantity) for ln in sorted(
                       every, key=lambda x: x.name.lower())]),
-                  clip_shop=svc.clipboard_text(sorted(shopping)),
-                  clip_sell=svc.clipboard_text(sorted(selling)),
+                  clip_shop=svc.clipboard_text(_merged(shopping)),
+                  clip_sell=svc.clipboard_text(_merged(selling)),
                   watch_count=db.scalar(select(func.count()).select_from(AssetWatch)) or 0,
                   now=utcnow(), sync_feeds=sync_info.feeds(db, "industry"))
 
@@ -386,10 +416,13 @@ def materials_page(request: Request, scope: str = "watched", mode: str = "",
 @router.get("/materials/export.txt", response_class=PlainTextResponse)
 def materials_export(list: str = "all", scope: str = "watched", db: Session = Depends(get_db)):
     _sections, every = material_lines(db, scope)
-    if list == "shopping":
-        pairs = [(ln.name, ln.short) for ln in every]
-    elif list == "sell":
-        pairs = [(ln.name, ln.excess) for ln in every]
+    where = material_places(db, scope, _context(db)) if list in ("shopping", "sell") else {}
+    if list in ("shopping", "sell"):
+        key = "short" if list == "shopping" else "excess"
+        lines = [(ln.name, getattr(ln, key), None) for ln in every if getattr(ln, key)]
+        lines += [(ln.name, p[key], p["label"]) for ln in every
+                  if len(where.get(ln.type_id, [])) > 1 for p in where[ln.type_id] if p[key]]
+        pairs = _merged(lines)
     else:
         pairs = [(ln.name, ln.quantity) for ln in every]
     return svc.clipboard_text(sorted(pairs))
@@ -425,6 +458,24 @@ async def save_targets(request: Request, db: Session = Depends(get_db)):
                 changed += 1
             continue
         row = row or MaterialTarget(type_id=tid)
+        if (row.min_qty, row.max_qty) != (lo, hi):
+            changed += 1
+        row.min_qty, row.max_qty = lo, hi
+        db.add(row)
+    keys = {tuple(int(x) for x in k.split("_")[1:3]) for k in form
+            if k.startswith(("pmin_", "pmax_")) and all(x.isdigit() for x in k.split("_")[1:3])}
+    for tid, wid in keys:
+        lo = _qty(str(form.get(f"pmin_{tid}_{wid}", "")))
+        hi = _qty(str(form.get(f"pmax_{tid}_{wid}", "")))
+        row = db.get(PlaceTarget, (tid, wid))
+        if lo is None and hi is None:
+            if row:
+                db.delete(row)
+                changed += 1
+            continue
+        if db.get(AssetWatch, wid) is None:
+            continue
+        row = row or PlaceTarget(type_id=tid, watch_id=wid)
         if (row.min_qty, row.max_qty) != (lo, hi):
             changed += 1
         row.min_qty, row.max_qty = lo, hi
