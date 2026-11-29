@@ -434,3 +434,51 @@ def close_arrived_tasks(db: Session, places: dict | None = None) -> int:
             t.status, t.done_at, t.done_how = "done", utcnow(), "arrived"
             closed += 1
     return closed
+
+
+# ------------------------------------------------------------------ build ledger
+
+def update_ledger(db: Session, data: dict, recipes: dict) -> bool:
+    """Follow the build's jobs: every manufacturing / reaction job for an item of the build
+    started since tracking began is remembered; one that has gone from ESI's job list
+    since has been delivered. Returns True if the ledger changed (save the build)."""
+    since = data.get("ledger_since")
+    if not since:
+        return False
+    from app.services.charinfo import _dt
+    start = _dt(since)
+    ledger = data.setdefault("ledger_jobs", {})
+    live = {}
+    for j in db.scalars(select(IndustryJob).where(IndustryJob.activity_id.in_(list(JOB_ACTIVITIES)))):
+        if j.product_type_id and j.start_date and start and j.start_date >= start:
+            r = recipes.get(j.product_type_id)
+            live[str(j.job_id)] = {"p": j.product_type_id, "u": (j.runs or 0) * (r.units_per_run if r else 1),
+                                   "end": j.end_date.isoformat() if j.end_date else None,
+                                   "state": "ready" if j.status == "ready" else "running"}
+    changed = False
+    for jid, e in live.items():
+        if ledger.get(jid) != e:
+            ledger[jid] = e
+            changed = True
+    for jid, e in ledger.items():
+        if jid not in live and e.get("state") != "done":
+            e["state"] = "done"
+            changed = True
+    return changed
+
+
+def ledger_rows(data: dict, needed: dict[int, int], names: dict[int, str]) -> list[dict]:
+    """Per item the build makes: needed, delivered, in progress, still to start."""
+    done: dict[int, int] = defaultdict(int)
+    running: dict[int, int] = defaultdict(int)
+    jobs: dict[int, int] = defaultdict(int)
+    for e in (data.get("ledger_jobs") or {}).values():
+        (done if e["state"] == "done" else running)[e["p"]] += e["u"]
+        jobs[e["p"]] += 1
+    out = []
+    for t, n in needed.items():
+        d, r = min(done.get(t, 0), n), min(running.get(t, 0), max(n - done.get(t, 0), 0))
+        out.append({"type_id": t, "name": names.get(t, f"Type {t}"), "needed": n, "done": d,
+                    "running": r, "left": max(n - d - r, 0), "jobs": jobs.get(t, 0),
+                    "pct_done": d / n if n else 0, "pct_running": r / n if n else 0})
+    return sorted(out, key=lambda x: (x["left"] == 0, -x["left"], x["name"]))

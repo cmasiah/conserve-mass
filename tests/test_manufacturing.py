@@ -558,3 +558,41 @@ def test_unrefined_reactions_compared_and_used(client, seeded, monkeypatch):
     assert res2.alchemy_credit == pytest.approx(gel.runs * 50 * 1.0)
     assert res2.material_cost == pytest.approx(
         sum(n * res2.price.get(t, 0) for t, n in res2.plan.buy.items()) - res2.alchemy_credit)
+
+
+def test_build_ledger_follows_jobs_until_delivered(client, seeded, monkeypatch):
+    from datetime import timedelta
+    from app.db import utcnow
+    from app.models import IndustryJob
+    from app.services import mfg
+    csrf = _naglfar_x2(client, seeded, monkeypatch)
+    assert "Start tracking" in client.get("/industry/manufacturing").text
+    client.post("/industry/manufacturing/ledger", data={"csrf": csrf, "action": "start"})
+    now = utcnow()
+    hull_bp = mfg.recipes(seeded)[HULL].blueprint_type_id
+    # One hull job started after tracking began; an older plates job is ignored.
+    seeded.add(IndustryJob(job_id=501, owner_type="character", owner_id=1, installer_id=1, activity_id=1,
+                           blueprint_type_id=hull_bp, product_type_id=HULL, runs=1, status="active",
+                           start_date=now + timedelta(seconds=5), end_date=now + timedelta(days=3)))
+    seeded.add(IndustryJob(job_id=502, owner_type="character", owner_id=1, installer_id=1, activity_id=1,
+                           blueprint_type_id=PART + 1000, product_type_id=PART, runs=5, status="active",
+                           start_date=now - timedelta(days=1), end_date=now + timedelta(days=1)))
+    seeded.commit()
+    html = client.get("/industry/manufacturing").text
+    seeded.expire_all()
+    led = mfg.project_data(mfg.draft(seeded))["ledger_jobs"]
+    assert set(led) == {"501"} and led["501"]["state"] == "running" and led["501"]["u"] == 1
+    assert "Progress" in html and "1 job" in html
+    # The job leaves ESI's list: delivered.
+    seeded.delete(seeded.get(IndustryJob, 501))
+    seeded.commit()
+    client.get("/industry/manufacturing")
+    seeded.expire_all()
+    data = mfg.project_data(mfg.draft(seeded))
+    assert data["ledger_jobs"]["501"]["state"] == "done"
+    from app.services.mfg_supply import ledger_rows
+    rows = {r["type_id"]: r for r in ledger_rows(data, {HULL: 2}, {})}
+    assert rows[HULL]["done"] == 1 and rows[HULL]["left"] == 1
+    client.post("/industry/manufacturing/ledger", data={"csrf": csrf, "action": "stop"})
+    seeded.expire_all()
+    assert "ledger_since" not in mfg.project_data(mfg.draft(seeded))

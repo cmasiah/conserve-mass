@@ -165,3 +165,31 @@ button.star.partial, span.star.partial { color: var(--accent); }
 .grp-row.multi:hover .places-pill { box-shadow: 0 0 0 1px var(--accent-2); }
 .shop-mode .mat-table tr.grp-item.low td:nth-child(3) { box-shadow: inset 2px 0 0 var(--warn); }
 input.qty.small-qty { padding: 2px 6px; font-size: 12px; }
+
+/* Tree lines: each division hangs off its structure and each container off its division
+   (├ / └ elbows). Faint by default; hovering or selecting a row lights its path. */
+.places-tree { --tl: rgba(150, 160, 175, .28); --tl-on: rgba(232, 163, 60, .85); }
+.tl { position: absolute; top: 0; bottom: 0; left: 32px; width: 48px; pointer-events: none; --c: var(--tl);
+  background-repeat: no-repeat; }
+.tl::before, .tl::after { content: ""; position: absolute; }
+.tl::before { top: 0; bottom: 0; border-left: 1px solid var(--c); }
+.tl::after { top: 50%; width: 11px; border-top: 1px solid var(--c); }
+.tl.last::before { bottom: 50%; }
+/* structure row: a stub from its chevron down to the first division */
+.tl-site { left: 32px; }
+.tl-site::before { left: 12px; top: 72%; bottom: 0; }
+.tl-site::after { content: none; }
+/* division rows */
+.tl-own::before, .tl-own::after { left: 12px; }
+.tl-own.kids { background-image: linear-gradient(var(--c), var(--c)); background-size: 1px 50%;
+  background-position: 30px 100%; }
+/* container rows: own elbow under the division's name, plus the division line passing by */
+.tl-cont::before, .tl-cont::after { left: 30px; }
+.tl-cont.up { background-image: linear-gradient(var(--tl), var(--tl)); background-size: 1px 100%;
+  background-position: 12px 0; }
+/* light the path to whatever is hovered or selected */
+.prow:hover > .tl, .prow:has(> a.sel) > .tl,
+.own-grp:has(.prow:hover) > .place-owner > .tl, .own-grp:has(a.sel) > .place-owner > .tl,
+.place-site:has(.own-grp .prow:hover) > summary > .tl, .place-site:has(.own-grp a.sel) > summary > .tl { --c: var(--tl-on); }
+.chip.ship-toggle.on { border-style: dashed; }
+.chip-sep { display: inline-block; width: 1px; height: 18px; background: var(--line); margin: 0 4px; vertical-align: middle; }

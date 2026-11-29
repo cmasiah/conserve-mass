@@ -5,7 +5,7 @@ from fastapi import APIRouter, Depends, Form, Request
 import json
 
 from fastapi.responses import JSONResponse, PlainTextResponse, RedirectResponse
-from sqlalchemy import func, select
+from sqlalchemy import func, select, or_
 from sqlalchemy.orm import Session
 
 from app.db import get_db, utcnow
@@ -87,10 +87,28 @@ def _who_filter(stmt, who: str):
     return stmt
 
 
+def fitted_ships(db: Session) -> set[int]:
+    """Item ids of assembled ships (whatever is fitted or carried sits inside them)."""
+    ship_types = select(TypeInfo.type_id).where(TypeInfo.category_id == 6)
+    return set(db.scalars(select(Asset.item_id).where(Asset.is_singleton.is_(True),
+                                                      Asset.type_id.in_(ship_types))))
+
+
+def _without_ships(stmt, ships: set[int]):
+    """Leave out assembled ships, their fittings and their cargo."""
+    if not ships:
+        return stmt
+    ids = list(ships)
+    return stmt.where(Asset.item_id.not_in(ids), Asset.location_id.not_in(ids),
+                      or_(Asset.container_id.is_(None), Asset.container_id.not_in(ids)))
+
+
 def _filtered(db: Session, q: str, site: int, owner: str, division: str, container: int,
-              watched: bool, who: str = "", kind: str = ""):
+              watched: bool, who: str = "", kind: str = "", ships: set[int] | None = None):
     # Plain columns, not full ORM objects: ~3x faster on 100k stacks.
     stmt = select(Asset.type_id, Asset.quantity, Asset.site_id, Asset.is_bpc)
+    if ships:
+        stmt = _without_ships(stmt, ships)
     if watched:
         stmt = stmt.where(svc.watch_filter(db))
     if site:
@@ -157,7 +175,7 @@ def pinned(db: Session) -> list[str]:
 
 # ------------------------------------------------------------------ places tree
 
-def places_tree(db: Session, ctx: dict, who: str = "") -> list[dict]:
+def places_tree(db: Session, ctx: dict, who: str = "", ships: set[int] | None = None) -> list[dict]:
     """system -> site -> owner/division -> containers, with item counts and watch state."""
     watches = db.scalars(select(AssetWatch)).all()
     w_sys = {w.target_id for w in watches if w.kind == "system"}
@@ -166,9 +184,9 @@ def places_tree(db: Session, ctx: dict, who: str = "") -> list[dict]:
     w_pers = {(w.target_id, w.owner_id) for w in watches if w.kind == "personal"}
     w_cont = {w.target_id for w in watches if w.kind == "container"}
 
-    groups = db.execute(_who_filter(select(
+    groups = db.execute(_without_ships(_who_filter(select(
         Asset.site_id, Asset.owner_type, Asset.owner_id, Asset.division, Asset.container_id,
-        func.count(), func.sum(Asset.quantity)), who).group_by(
+        func.count(), func.sum(Asset.quantity)), who), ships or set()).group_by(
         Asset.site_id, Asset.owner_type, Asset.owner_id, Asset.division,
         Asset.container_id)).all()
     systems: dict[str, dict] = {}
@@ -231,10 +249,15 @@ def _owners(db: Session, ctx: dict) -> list[tuple[int, str]]:
 @router.get("/assets")
 def assets_page(request: Request, q: str = "", site: int = 0, owner: str = "",
                 division: str = "", container: int = 0, watched: int = 0, who: str = "",
-                kind: str = "", db: Session = Depends(get_db)):
+                kind: str = "", ships: str = "", db: Session = Depends(get_db)):
     ctx = _context(db)
     kind = kind if kind in KINDS else ""
-    rows, names = _filtered(db, q, site, owner, division, container, bool(watched), who, kind)
+    # Assembled ships (and what's fitted / in their holds) are hidden unless asked for;
+    # the choice is remembered in a cookie.
+    if ships not in ("show", "hide"):
+        ships = request.cookies.get(SHIPS_COOKIE, "hide")
+    hidden = fitted_ships(db) if ships == "hide" else set()
+    rows, names = _filtered(db, q, site, owner, division, container, bool(watched), who, kind, hidden)
     lines = _aggregate(rows, names, ctx, svc.categories(db, {a.type_id for a in rows}))
     total_stacks = db.scalar(select(func.count()).select_from(Asset)) or 0
     scope = []
@@ -252,24 +275,33 @@ def assets_page(request: Request, q: str = "", site: int = 0, owner: str = "",
         scope.append(owner_label(ctx, otype, int(oid), division) if oid.isdigit() else owner)
     if container:
         scope.append(container_label(ctx, container))
-    return render(request, "industry_assets.html", lines=lines[:MAX_LINES],
+    resp = render(request, "industry_assets.html", lines=lines[:MAX_LINES], ships=ships,
+                  hidden_ships=len(hidden),
                   more=max(0, len(lines) - MAX_LINES), shown_stacks=len(rows),
-                  total_stacks=total_stacks, tree=places_tree(db, ctx, who), q=q, site=site,
+                  total_stacks=total_stacks, tree=places_tree(db, ctx, who, hidden), q=q, site=site,
                   owner=owner, division=division, container=container, watched=watched,
                   who=who, kind=kind, kinds=KINDS, owners=_owners(db, ctx),
                   scope=scope, clip=svc.clipboard_text([(ln.name, ln.quantity) for ln in lines]),
                   watch_count=db.scalar(select(func.count()).select_from(AssetWatch)) or 0,
                   watches=db.scalars(select(AssetWatch).order_by(AssetWatch.label)).all(),
                   now=utcnow(), sync_feeds=sync_info.feeds(db, "industry"))
+    if request.query_params.get("ships") in ("show", "hide"):
+        resp.set_cookie(SHIPS_COOKIE, ships, max_age=365 * 86400, samesite="lax")
+    return resp
+
+
+SHIPS_COOKIE = "assets_ships"
 
 
 @router.get("/assets/export.txt", response_class=PlainTextResponse)
-def assets_export(q: str = "", site: int = 0, owner: str = "", division: str = "",
+def assets_export(request: Request, q: str = "", site: int = 0, owner: str = "", division: str = "",
                   container: int = 0, watched: int = 0, who: str = "", kind: str = "",
-                  db: Session = Depends(get_db)):
+                  ships: str = "", db: Session = Depends(get_db)):
     """The same selection as the page, as `Name Quantity` lines (for other tools)."""
+    if ships not in ("show", "hide"):
+        ships = request.cookies.get(SHIPS_COOKIE, "hide")
     rows, names = _filtered(db, q, site, owner, division, container, bool(watched), who,
-                            kind if kind in KINDS else "")
+                            kind if kind in KINDS else "", fitted_ships(db) if ships == "hide" else set())
     return svc.clipboard_text([(ln.name, ln.quantity) for ln in _aggregate(rows, names, _context(db))])
 
 

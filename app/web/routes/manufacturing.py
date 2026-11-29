@@ -142,6 +142,14 @@ async def page(request: Request, tab: str = "build", db: Session = Depends(get_d
         ctx["slots"] = mfg_slots.plan_slots(
             db, res.plan, res.names, set(data.get("slot_off") or []), bool(data.get("slot_all")),
             {st.type_id for st in res.plan.steps if mfg.is_t2(res.types.get(st.type_id))})
+        # Build ledger: jobs started for this build since tracking began, and what's done.
+        if supply.update_ledger(db, data, mfg.recipes(db)):
+            mfg.save_project_data(row, data)
+        needed = dict(res.before.demand)
+        for r in data["rows"]:
+            if r.get("enabled", True) and r["type_id"] in mfg.recipes(db):
+                needed[r["type_id"]] = needed.get(r["type_id"], 0) + r["units"]
+        ctx["ledger"] = supply.ledger_rows(data, needed, res.names) if data.get("ledger_since") else []
         stale = supply.unpriced(db, res.all_ids, PRICE_MAX_AGE)
         deep = supply.depth_wanted(db, set(res.before.need) | set(res.plan.buy), s)
         ctx["pricing"] = bool(stale or deep)
@@ -427,6 +435,23 @@ def set_alchemy(request: Request, csrf: str = Form(""), type_id: int = Form(0), 
     mfg.save_project_data(row, data)
     db.commit()
     return _back(request, anchor="alchemy")
+
+
+@router.post("/ledger")
+def set_ledger(request: Request, csrf: str = Form(""), action: str = Form(""),
+               db: Session = Depends(get_db)):
+    """Start (or restart / stop) following this build's jobs."""
+    require_csrf(request, csrf)
+    row = mfg.draft(db)
+    data = mfg.project_data(row)
+    if action == "start":
+        data["ledger_since"], data["ledger_jobs"] = utcnow().isoformat(), {}
+    elif action == "stop":
+        data.pop("ledger_since", None)
+        data.pop("ledger_jobs", None)
+    mfg.save_project_data(row, data)
+    db.commit()
+    return _back(request, anchor="ledger")
 
 
 @router.post("/note")
