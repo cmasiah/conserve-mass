@@ -34,6 +34,7 @@ DEFAULTS = {
     "capital_me": 0, "capital_te": 0,  # capital hull copies
     "reaction_runs": 250,              # runs per reaction job (250 or 500 recommended)
     "slot_reserve": True,              # slot plan keeps one slot per character free
+    "buy_buffer_pct": 15.0,            # shopping list: buy this much extra, rounded up
     "scc": calc.SCC_SURCHARGE,
     "index_overrides": {},             # "system_id:activity" -> percent
     # Buying: per material category (mfg_supply.CATEGORIES): buy | sell | depth | depth+ship.
@@ -350,11 +351,31 @@ def defaults_for(db: Session, type_id: int, project: dict | None = None) -> dict
     return out
 
 
+def buffered(qty: int, pct: float) -> int:
+    """What to actually buy: qty plus pct, rounded up to a tidy number (two significant
+    figures: 48,629,204 + 15% -> 56,000,000; 1,150 -> 1,200; small counts stay exact)."""
+    if qty <= 0:
+        return 0
+    v = qty * (1 + max(0.0, pct) / 100)
+    if v < 100:
+        return max(qty, math.ceil(v))
+    step = 10 ** (len(str(int(v))) - 2)
+    return max(qty, math.ceil(v / step) * step)
+
+
+def even_te(te) -> int:
+    """TE goes in steps of 2 (0, 2 ... 20): an odd value rounds down (15 -> 14)."""
+    te = max(0, min(int(te or 0), 20))
+    return te - te % 2
+
+
 def row_runs(r: dict) -> int | None:
     """Runs per job for a build-list row. A capital hull copy is always a
     1-run copy (the game won't invent or copy more), so N hulls are N jobs
     and no run-count ME savings; an original keeps whatever was set."""
-    if r.get("kind") == "capital" and not r.get("bpo"):
+    if r.get("bpo"):
+        return None              # an original: every run in one job (ME rounds once)
+    if r.get("kind") == "capital":
         return 1
     return r.get("runs_per_job")
 
@@ -369,7 +390,7 @@ def new_row(db: Session, data: dict, type_id: int, units: int, me: int | None = 
     bpo = d["kind"] == "reaction" or bpo
     runs = None if d["kind"] == "reaction" else (max_runs or d["max_runs"])
     r = {"type_id": type_id, "units": max(1, units), "me": max(0, min(me, 10)),
-         "te": max(0, min(te, 20)), "bpo": bpo, "runs_per_job": runs,
+         "te": even_te(te), "bpo": bpo, "runs_per_job": runs,
          "kind": d["kind"], "enabled": True}
     r["runs_per_job"] = row_runs(r)
     data["rows"].append(r)
