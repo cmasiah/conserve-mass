@@ -33,6 +33,7 @@ DEFAULTS = {
     "me": 10, "te": 20,                # blueprint copies you buy
     "capital_me": 0, "capital_te": 0,  # capital hull copies
     "reaction_runs": 250,              # runs per reaction job (250 or 500 recommended)
+    "slot_reserve": True,              # slot plan keeps one slot per character free
     "scc": calc.SCC_SURCHARGE,
     "index_overrides": {},             # "system_id:activity" -> percent
     # Buying: per material category (mfg_supply.CATEGORIES): buy | sell | depth | depth+ship.

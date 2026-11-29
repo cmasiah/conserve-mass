@@ -89,6 +89,7 @@
     openIds.forEach(id => { const d = document.getElementById(id); if (d) d.open = true; });
     drawers.forEach(id => { const d = document.getElementById(id); if (d) d.hidden = false; });
     autoShow();
+    showIdle();
     wireSearch();
     restoreFilters();
     window.scrollTo(0, y);
@@ -123,6 +124,12 @@
     if (o) document.getElementById(o.dataset.open).showModal();
     const c = e.target.closest('[data-close]');
     if (c) c.closest('dialog').close();
+    const it = e.target.closest('[data-idle-toggle]');
+    if (it) {
+      const on = !document.getElementById('slots').classList.contains('show-idle');
+      try { localStorage.setItem('cmass.mfg.showIdle', on ? '1' : ''); } catch (err) { /* private mode */ }
+      showIdle();
+    }
     const gb = e.target.closest('[data-grp]');
     if (gb) document.querySelectorAll('#steps tbody.grp').forEach(tb => {
       if (tb.querySelector('.grp-item')) tb.classList.toggle('open', gb.dataset.grp === 'open');
@@ -175,3 +182,15 @@ function autoShow() {
   document.querySelectorAll('dialog[data-autoshow]').forEach(d => { if (!d.open) { try { d.showModal(); } catch (e) { /* not connected */ } } });
 }
 autoShow();
+
+// Slot plan: characters with no jobs stay hidden unless asked for (remembered).
+function showIdle() {
+  const sec = document.getElementById('slots');
+  if (!sec) return;
+  let on = false;
+  try { on = !!localStorage.getItem('cmass.mfg.showIdle'); } catch (e) { /* private mode */ }
+  sec.classList.toggle('show-idle', on);
+  const b = sec.querySelector('[data-idle-toggle]');
+  if (b) { b.setAttribute('aria-pressed', on); b.textContent = b.textContent.replace(/^(Show|Hide)/, on ? 'Hide' : 'Show'); }
+}
+showIdle();

@@ -543,7 +543,26 @@ def test_slot_plan_uses_each_characters_skills_and_slots(client, seeded, monkeyp
     assert sp.stages[2]["seconds"] == pytest.approx(one)
     assert sp.total_seconds == pytest.approx(sum(s["seconds"] for s in sp.stages))
     page = client.get("/industry/manufacturing").text
-    assert "Slot plan" in page and "Everything done in" in page
+    assert "Slot plan" in page and "Everything done in" in page and "Characters · 2 in" in page
+    # The kept-free slot only takes jobs done within 20h (here: none), unless nothing else can.
+    monkeypatch.setattr(mfg_slots, "RESERVE_HOURS", 0)
+    kept = mfg_slots.plan_slots(seeded, res.plan, res.names)
+    by_k = {x.character.character_id: x for x in kept.builders}
+    assert by_k[a].reserve == {"manufacturing": 1} and by_k[b].reserve == {}
+    assert kept.stages[2]["seconds"] == pytest.approx(2 * one)          # hulls one after the other
+    assert not any(j["kept"] for j in by_k[a].jobs if j["type_id"] == HULL)
+    free = mfg_slots.plan_slots(seeded, res.plan, res.names, reserve=False)
+    assert free.stages[2]["seconds"] == pytest.approx(one)
+    # Home-corp characters come first.
+    from app.models import Corporation
+    for c in seeded.query(Corporation):
+        c.is_home = False
+    seeded.add(Corporation(corporation_id=98_999_999, name="Alt corp", ticker="ALT", is_home=True))
+    seeded.get(Character, b).corporation_id = 98_999_999
+    seeded.commit()
+    sp_home = mfg_slots.plan_slots(seeded, res.plan, res.names)
+    assert sp_home.builders[0].character.character_id == b and sp_home.builders[0].home
+    monkeypatch.undo()
     # Leave the first character out: nobody can build the hulls, and the page says why.
     client.post("/industry/manufacturing/slots", data={"csrf": csrf, "character_id": a, "on": "0"})
     seeded.expire_all()

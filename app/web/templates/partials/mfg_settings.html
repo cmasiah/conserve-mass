@@ -34,6 +34,9 @@
       <div class="set-row"><span>Reaction runs per job {% call info("Reaction run limit") %}<span class="tip-para">Reactions are split into jobs of this many runs. <strong>250</strong> or <strong>500</strong> are good: long enough to save clicks, short enough to keep slots turning over. Each job rounds its materials up on its own, so fewer, bigger jobs waste a little less.</span>{% endcall %}</span>
         <label><input class="qty" name="reaction_runs" value="{{ s.reaction_runs }}"></label>
         <span class="small muted">250 or 500 recommended</span></div>
+      <div class="set-row"><span>Slot plan {% call info("Keep a slot free") %}<span class="tip-para">The slot plan leaves one slot free on each character, so there's always room for a quick job. That slot is still used for a job that's done within 20 hours, or when there's no other slot that can take the job.</span>{% endcall %}</span>
+        <input type="hidden" name="slot_reserve_shown" value="1">
+        <label class="small"><input type="checkbox" name="slot_reserve" value="1" {{ 'checked' if s.get('slot_reserve', true) }}> keep one slot free on each character</label></div>
       <div class="set-row"><span>SCC surcharge</span><label><input class="qty tiny" name="scc" value="{{ s.scc }}">%</label></div>
       <div class="set-row"><span>Hubs <span class="small muted">systems you build in</span></span>
         <textarea name="hubs" rows="3">{{ s.hubs | join('\n') }}</textarea></div>

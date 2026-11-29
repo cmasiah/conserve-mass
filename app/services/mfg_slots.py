@@ -8,7 +8,12 @@
 - Jobs run in stages: everything deepest in the tree first (reactions, then components,
   then the items on the build list), because a stage needs the one below it finished.
   Inside a stage the longest jobs are placed first, each in the slot that frees up soonest
-  for it (a good, simple schedule; not a perfect one).
+  for it (a good, simple schedule; not a perfect one). Faster characters (time implants,
+  better skills) finish long jobs soonest, so they get them.
+- Home-corp characters come first: someone outside it only gets a job when that finishes
+  well ahead of the best home-corp slot.
+- One slot per character is kept free (a setting): it only takes a job that's done within
+  20 hours, or one no other slot can run.
 """
 from __future__ import annotations
 
@@ -18,7 +23,7 @@ from dataclasses import dataclass, field
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from app.models import Character, CharacterSkill, EntityName, SdeSkill, SdeType
+from app.models import Character, CharacterSkill, Corporation, EntityName, SdeSkill, SdeType
 from app.services import charinfo, industry
 from app.services import mfg_calc as calc
 
@@ -26,6 +31,8 @@ CATEGORY = {"manufacturing": "manufacturing", "reaction": "reactions"}
 BASE_SKILLS = {"Industry", "Advanced Industry", "Reactions", "Capital Ship Construction",
                "Mass Production", "Advanced Mass Production", "Mass Reactions",
                "Advanced Mass Reactions"}
+RESERVE_HOURS = 20                # a kept-free slot still takes a job done by then
+OUTSIDER_PENALTY = 0.5            # × job time: how much sooner an out-of-corp slot must finish
 # Time hardwirings: Zainou 'Beancounter' Industry BX-801 / 802 / 804 = 1 / 2 / 4% faster
 # manufacturing; the Reactions RX- line the same for reactions.
 _IMPLANT_RE = re.compile(r"'Beancounter' (Industry|Reactions) [A-Z]{2}-80([124])\b")
@@ -52,6 +59,13 @@ class Builder:
     implants: dict[str, float]
     lanes: dict[str, list[float]] = field(default_factory=dict)   # category -> free at (s)
     jobs: list[dict] = field(default_factory=list)
+    home: bool = False                      # in a home corp: gets jobs first
+    capacity: dict[str, int] = field(default_factory=dict)       # category -> slots in all
+    reserve: dict[str, int] = field(default_factory=dict)        # category -> slot kept free
+
+    @property
+    def has_implant(self) -> bool:
+        return any(v < 1 for v in self.implants.values())
 
     def can(self, req: dict[int, int]) -> bool:
         return all(self.levels.get(s, 0) >= lvl for s, lvl in req.items())
@@ -85,6 +99,7 @@ def builders(db: Session, left_out: set[int], all_slots: bool) -> tuple[list[Bui
         skills.setdefault(s.character_id, {})[s.skill_id] = s.active_level or 0
     names = {e.entity_id: e.name for e in db.scalars(
         select(EntityName).where(EntityName.entity_id.in_({k for d in skills.values() for k in d})))}
+    home_corps = set(db.scalars(select(Corporation.corporation_id).where(Corporation.is_home.is_(True))))
     out, skipped = [], []
     for r in rows:
         ch = r.character
@@ -96,7 +111,9 @@ def builders(db: Session, left_out: set[int], all_slots: bool) -> tuple[list[Bui
         lv = skills.get(ch.character_id, {})
         slots = {c: (r.capacity.get(c, 0) if all_slots else r.free(c)) for c in ("manufacturing", "reactions")}
         out.append(Builder(ch, lv, {names.get(k, str(k)): v for k, v in lv.items()}, slots,
-                           {c: r.used.get(c, 0) for c in slots}, implant_time(imp_names)))
+                           {c: r.used.get(c, 0) for c in slots}, implant_time(imp_names),
+                           home=ch.corporation_id in home_corps,
+                           capacity={c: r.capacity.get(c, 0) for c in slots}))
     return out, skipped
 
 
@@ -108,8 +125,12 @@ def _multiplier(b: Builder | None, step: calc.Step, science: list[str]) -> float
 
 
 def plan_slots(db: Session, plan: calc.Plan, names: dict[int, str], left_out: set[int] = frozenset(),
-               all_slots: bool = False, t2: set[int] = frozenset()) -> SlotPlan:
+               all_slots: bool = False, t2: set[int] = frozenset(), reserve: bool = True) -> SlotPlan:
     bs, skipped = builders(db, set(left_out), all_slots)
+    for b in bs:
+        # Keep the last slot free when the character has two or more, counting busy ones.
+        b.reserve = {c: n - 1 for c, n in b.slots.items() if reserve and n >= 1 and b.capacity.get(c, n) >= 2}
+    bs.sort(key=lambda b: (not b.home, b.character.name))
     reqs = requirements(db, {st.recipe.blueprint_type_id for st in plan.steps})
     skill_ids = {s for r in reqs.values() for s in r}
     skill_names = {t.type_id: t.name for t in db.scalars(select(SdeType).where(SdeType.type_id.in_(skill_ids)))} if skill_ids else {}
@@ -135,14 +156,28 @@ def plan_slots(db: Session, plan: calc.Plan, names: dict[int, str], left_out: se
             st = j["step"]
             cat = CATEGORY[st.recipe.activity]
             best = None
+            opts = []                     # (score, end, builder, lane, seconds, kept-free lane?)
             for b in bs:
                 if not b.lanes.get(cat) or not b.can(j["req"]):
                     continue
                 secs = j["base"] * _multiplier(b, st, j["science"])
-                i = min(range(len(b.lanes[cat])), key=lambda k: b.lanes[cat][k])
-                end = b.lanes[cat][i] + secs
-                if best is None or end < best[0]:
-                    best = (end, b, i, secs)
+                penalty = 0.0 if b.home else OUTSIDER_PENALTY * secs
+                r = b.reserve.get(cat)
+                normal = [k for k in range(len(b.lanes[cat])) if k != r]
+                if normal:
+                    i = min(normal, key=lambda k: b.lanes[cat][k])
+                    end = b.lanes[cat][i] + secs
+                    opts.append((end + penalty, end, b, i, secs, False))
+                if r is not None:
+                    end = b.lanes[cat][r] + secs
+                    opts.append((end + penalty, end, b, r, secs, True))
+            usable = [o for o in opts if not o[5] or total + o[1] <= RESERVE_HOURS * 3600]
+            if not any(not o[5] for o in opts):
+                usable = opts             # only kept-free slots can run it: use them
+            if usable:
+                score, end, b, i, secs, kept = min(usable, key=lambda o: (o[0], not o[2].has_implant, o[2].character.name))
+                best = (end, b, i, secs)
+                j["kept"] = kept
             v_secs = j["base"] * _multiplier(None, st, j["science"])
             if best is None:
                 capable = [b for b in bs if b.can(j["req"])]
@@ -160,7 +195,7 @@ def plan_slots(db: Session, plan: calc.Plan, names: dict[int, str], left_out: se
             b.jobs.append({"name": j["name"], "type_id": st.type_id, "runs": j["runs"],
                            "seconds": secs, "stage": depth, "start": total + start,
                            "end": total + end, "activity": st.recipe.activity,
-                           "faster": 1 - secs / v_secs if v_secs else 0})
+                           "faster": 1 - secs / v_secs if v_secs else 0, "kept": j.get("kept", False)})
         length = max((max(ls) for b in bs for ls in b.lanes.values() if ls), default=0.0)
         acts = {st.recipe.activity for st in steps}
         label = ("Build list" if depth == 0 else

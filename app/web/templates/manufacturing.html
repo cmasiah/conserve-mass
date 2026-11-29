@@ -486,20 +486,31 @@
     <form method="post" action="/industry/manufacturing/slots" class="inline auto"><input type="hidden" name="csrf" value="{{ csrf }}">
       <div class="seg mini">{% for v, label in [('0', 'Free slots'), ('1', 'All slots')] %}<button name="all_slots" value="{{ v }}" class="{{ 'on' if (v == '1') == (data.slot_all or false) }}" title="{{ 'Only slots not running a job now' if v == '0' else 'Plan as if every slot were free (for a build you start later)' }}">{{ label }}</button>{% endfor %}</div></form>
   </div>
-  <div class="slot-chips">
-    {% for b in sp.builders %}{% set c = b.character %}
-      <form method="post" action="/industry/manufacturing/slots" class="inline auto"><input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="character_id" value="{{ c.character_id }}">
-        <button class="slot-chip on" name="on" value="0" title="Leave {{ c.name }} out of this build">
-          <img src="https://images.evetech.net/characters/{{ c.character_id }}/portrait?size=32" width="20" height="20" alt="">{{ c.name }}
-          <span class="muted small">{{ b.slots.manufacturing }} mfg · {{ b.slots.reactions }} react</span></button></form>
-    {% endfor %}
-    {% for c in sp.left_out %}
-      <form method="post" action="/industry/manufacturing/slots" class="inline auto"><input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="character_id" value="{{ c.character_id }}">
-        <button class="slot-chip off" name="on" value="1" title="Bring {{ c.name }} back in">
-          <img src="https://images.evetech.net/characters/{{ c.character_id }}/portrait?size=32" width="20" height="20" alt="">{{ c.name }}</button></form>
-    {% endfor %}
-    {% if not sp.builders and not sp.left_out %}<span class="small muted">No characters with Slots switched on (Characters › Tracking).</span>{% endif %}
+  {% set used = sp.builders | selectattr('jobs') | list %}{% set idle = sp.builders | rejectattr('jobs') | list %}
+  <div class="toolbar slot-tools">
+    <button type="button" class="small" data-drawer="slot-drawer">👥 Characters · {{ sp.builders | length }} in{% if sp.left_out %}, {{ sp.left_out | length }} out{% endif %}</button>
+    {% if idle %}<button type="button" class="small" data-idle-toggle aria-pressed="false">Show {{ idle | length }} unused</button>{% endif %}
+    {% if s.get('slot_reserve', true) %}<span class="small muted" title="Change it in Settings › Defaults">One slot per character kept free (used for jobs done within 20h)</span>{% endif %}
   </div>
+  <aside class="drawer" id="slot-drawer" hidden>
+    <div class="drawer-head"><strong>Characters in this build</strong><span class="spacer"></span><button type="button" class="icon-btn" data-drawer-close title="Close">✕</button></div>
+    <div class="drawer-body slot-chips">
+      <p class="small muted">Click to leave a character out of this build, or bring them back. Home-corp characters get jobs first.</p>
+      {% for b in sp.builders %}{% set c = b.character %}
+        <form method="post" action="/industry/manufacturing/slots" class="auto"><input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="character_id" value="{{ c.character_id }}">
+          <button class="slot-chip on" name="on" value="0" title="Leave {{ c.name }} out of this build">
+            <img src="https://images.evetech.net/characters/{{ c.character_id }}/portrait?size=32" width="20" height="20" alt=""><span class="sc-name">{{ c.name }}</span>
+            {% if b.home %}<span class="pill small ok" title="Home corp: gets jobs first">home</span>{% endif %}
+            <span class="muted small">{{ b.slots.manufacturing }} mfg · {{ b.slots.reactions }} react</span></button></form>
+      {% endfor %}
+      {% for c in sp.left_out %}
+        <form method="post" action="/industry/manufacturing/slots" class="auto"><input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="character_id" value="{{ c.character_id }}">
+          <button class="slot-chip off" name="on" value="1" title="Bring {{ c.name }} back in">
+            <img src="https://images.evetech.net/characters/{{ c.character_id }}/portrait?size=32" width="20" height="20" alt=""><span class="sc-name">{{ c.name }}</span> <span class="muted small">left out</span></button></form>
+      {% endfor %}
+      {% if not sp.builders and not sp.left_out %}<span class="small muted">No characters with Slots switched on (Characters › Tracking).</span>{% endif %}
+    </div>
+  </aside>
 
   <div class="slot-sum">
     <div><span class="muted small">Everything done in</span><strong>{{ sp.total_seconds | duration }}</strong>
@@ -514,18 +525,19 @@
     {% for u in sp.unassigned | groupby('name') %}<div>{{ u.grouper }} × {{ u.list | length }} <span class="muted">· {{ u.list[0].why }}</span></div>{% endfor %}</div>
   {% endif %}
 
-  <table class="mfg-table sortable slot-table" data-sort-key="mfg-slots">
+  <table class="mfg-table sortable slot-table" data-sort-key="mfg-slots-2">
     <thead><tr><th data-sort="text">Character</th><th class="num" data-sort="num">Jobs</th><th class="num" data-sort="num" title="Slots this build uses / slots planned with">Slots</th>
       <th data-sort="num">Busy until {% call info("Busy until") %}<span class="tip-para">From when you start the build, counting stage after stage.</span>{% endcall %}</th><th>Jobs given</th></tr></thead>
     <tbody>
-    {% for b in sp.builders | sort(attribute='character.name') %}{% set busy_to = b.jobs | map(attribute='end') | max if b.jobs else 0 %}
+    {% for b in (used | sort(attribute='character.name')) + (idle | sort(attribute='character.name')) %}{% set busy_to = b.jobs | map(attribute='end') | max if b.jobs else 0 %}
       <tr class="{{ 'idle' if not b.jobs }}"><td data-v="{{ b.character.name }}"><img src="https://images.evetech.net/characters/{{ b.character.character_id }}/portrait?size=32" width="22" height="22" style="border-radius:50%;vertical-align:middle" alt=""> {{ b.character.name }}
+          {% if b.home %}<span class="pill small ok" title="Home corp: gets jobs first">home</span>{% endif %}
           {% if b.implants.manufacturing < 1 or b.implants.reaction < 1 %}<span class="pill small" title="Time implants: manufacturing −{{ ((1 - b.implants.manufacturing) * 100) | round(0) | int }}%, reactions −{{ ((1 - b.implants.reaction) * 100) | round(0) | int }}%">implant</span>{% endif %}</td>
         <td class="num" data-v="{{ b.jobs | length }}">{{ b.jobs | length or '—' }}</td>
         <td class="num small" data-v="{{ b.slots.manufacturing + b.slots.reactions }}">
           {% set mj = b.jobs | selectattr('activity', 'equalto', 'manufacturing') | list %}{% set rj = b.jobs | selectattr('activity', 'equalto', 'reaction') | list %}
-          {% if b.slots.manufacturing %}<div>{{ [mj | length, b.slots.manufacturing] | min }}/{{ b.slots.manufacturing }} mfg</div>{% endif %}
-          {% if b.slots.reactions %}<div>{{ [rj | length, b.slots.reactions] | min }}/{{ b.slots.reactions }} react</div>{% endif %}
+          {% if b.slots.manufacturing %}<div>{{ [mj | length, b.slots.manufacturing] | min }}/{{ b.slots.manufacturing }} mfg{% if 'manufacturing' in b.reserve %}<span class="muted" title="One kept free{{ ': used for a job done within 20h' if mj | selectattr('kept') | list else '' }}"> · {{ '1 kept free' if not mj | selectattr('kept') | list else 'kept slot used' }}</span>{% endif %}</div>{% endif %}
+          {% if b.slots.reactions %}<div>{{ [rj | length, b.slots.reactions] | min }}/{{ b.slots.reactions }} react{% if 'reactions' in b.reserve %}<span class="muted" title="One kept free{{ ': used for a job done within 20h' if rj | selectattr('kept') | list else '' }}"> · {{ '1 kept free' if not rj | selectattr('kept') | list else 'kept slot used' }}</span>{% endif %}</div>{% endif %}
           {% if not b.slots.manufacturing and not b.slots.reactions %}<span class="muted">none free{% if b.busy.manufacturing or b.busy.reactions %} ({{ b.busy.manufacturing + b.busy.reactions }} busy){% endif %}</span>{% endif %}</td>
         <td class="small" data-v="{{ busy_to }}">{{ busy_to | duration if b.jobs else '—' }}</td>
         <td class="small">{% for name, js in b.jobs | groupby('name') %}<span class="slot-job" title="{{ js | length }} job{{ 's' if js | length != 1 }}, {{ js | sum(attribute='runs') }} runs · {{ js | sum(attribute='seconds') | duration }} of work{% if js[0].faster < -0.001 %} · {{ ((-js[0].faster) * 100) | round(1) }}% slower than all-V skills{% elif js[0].faster > 0.001 %} · {{ (js[0].faster * 100) | round(1) }}% faster than all-V skills{% endif %}">{{ name }} <span class="muted">× {{ js | length }}</span></span>{% endfor %}</td></tr>

@@ -144,7 +144,8 @@ async def page(request: Request, tab: str = "build", db: Session = Depends(get_d
         from app.services import mfg_slots
         ctx["slots"] = mfg_slots.plan_slots(
             db, res.plan, res.names, set(data.get("slot_off") or []), bool(data.get("slot_all")),
-            {st.type_id for st in res.plan.steps if mfg.is_t2(res.types.get(st.type_id))})
+            {st.type_id for st in res.plan.steps if mfg.is_t2(res.types.get(st.type_id))},
+            reserve=bool(s.get("slot_reserve", True)))
         # Build ledger: jobs started for this build since tracking began, and what's done.
         if supply.update_ledger(db, data, mfg.recipes(db)):
             mfg.save_project_data(row, data)
@@ -751,6 +752,8 @@ async def save_settings(request: Request, db: Session = Depends(get_db)):
     vals["te"] = min(vals.get("te", 20), 20)
     vals["capital_te"] = min(vals.get("capital_te", 0), 20)
     vals["reaction_runs"] = max(1, vals.get("reaction_runs", 250))
+    if "slot_reserve_shown" in form:
+        vals["slot_reserve"] = form.get("slot_reserve") == "1"
     try:
         vals["scc"] = float(str(form.get("scc") or calc.SCC_SURCHARGE).replace("%", ""))
     except ValueError:

@@ -244,3 +244,10 @@ form.saving { opacity: .55; transition: opacity .1s; }
 .os-needs { color: var(--muted); font-style: italic; }
 a.kpi-link { color: inherit; text-decoration: none; cursor: pointer; }
 a.kpi-link:hover, button.kpi-link:hover { border-color: var(--accent-2); }
+/* slot plan */
+.slot-tools { display: flex; align-items: center; gap: 8px; margin: 4px 0 10px; }
+#slots:not(.show-idle) .slot-table tr.idle { display: none; }
+#slots.show-idle .slot-table tr.idle td { opacity: .45; }
+.drawer-body.slot-chips { display: flex; flex-direction: column; gap: 6px; }
+.drawer-body .slot-chip { width: 100%; display: flex; align-items: center; gap: 8px; text-align: left; }
+.drawer-body .slot-chip .sc-name { flex: 1; }
