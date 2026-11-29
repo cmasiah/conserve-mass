@@ -98,11 +98,12 @@
 <dialog id="char-card" class="char-card-dialog" aria-label="Character details"><div class="cc-body"></div></dialog>
 <div id="char-tab" data-tab="{{ tab }}">
 {% macro accel_badge(a) -%}{% if a %} <span class="accel-pill" {% if a.ends %}data-ends="{{ a.ends.isoformat() }}"{% endif %}
-    title="Cerebral accelerator +{{ a.bonus }} to every attribute{% if a.ends %}, runs out {{ a.ends | dt }}{% else %}. ESI doesn't say when it ends: set it on the character's card{% endif %}">⚡+{{ a.bonus }}{% if a.left %} · <span class="acc-left">{{ (a.ends | delta) | replace('in ', '') }}</span>{% endif %}</span>{% endif %}
+    title="Cerebral accelerator +{{ a.bonus }}{% if a.ends %} · ends {{ a.ends | dt }}{% endif %}">⚡+{{ a.bonus }}{% if a.left %} · <span class="acc-left">{{ (a.ends | delta) | replace('in ', '') }}</span>{% endif %}</span>{% endif %}
 {%- endmacro %}
 {% macro who(ch) -%}
-  <td style="white-space:nowrap" data-v="{{ ch.name }}" class="char-open" data-card="{{ ch.character_id }}"><img src="https://images.evetech.net/characters/{{ ch.character_id }}/portrait?size=32" width="24" height="24" style="border-radius:50%;vertical-align:middle" alt="" class="{{ 'accel-glow' if accel.get(ch.character_id) }}">
-    {{ ch.name }}{{ accel_badge(accel.get(ch.character_id)) }}{% if ch.is_admin %} <span class="pill ok small">admin</span>{% endif %}</td>
+  <td data-v="{{ ch.name }}" class="char-open who-cell" data-card="{{ ch.character_id }}"><div class="who"><img src="https://images.evetech.net/characters/{{ ch.character_id }}/portrait?size=32" width="24" height="24" style="border-radius:50%;vertical-align:middle" alt="" class="{{ 'accel-glow' if accel.get(ch.character_id) }}">
+    <div class="who-txt"><span class="who-name" title="{{ ch.name }}">{{ ch.name }}</span>{% set a = accel.get(ch.character_id) %}{% if a or ch.is_admin %}
+      <span class="who-tags">{{ accel_badge(a) }}{% if ch.is_admin %}<span class="pill ok small">admin</span>{% endif %}</span>{% endif %}</div></div></td>
 {%- endmacro %}
 {% set ROMAN = {1: 'I', 2: 'II', 3: 'III', 4: 'IV', 5: 'V'} %}
 {% if tab == 'list' %}
@@ -214,9 +215,9 @@
   <tbody>
   {% for ch in shown %}{% set r = implants[ch.character_id] %}
     <tr class="{{ 'full-set' if r.full_set }} char-row" data-card="{{ ch.character_id }}">
-      <td style="white-space:nowrap" data-v="{{ ch.name }}"><img src="https://images.evetech.net/characters/{{ ch.character_id }}/portrait?size=32" width="24" height="24" style="border-radius:50%;vertical-align:middle" alt="" class="{{ 'accel-glow' if accel.get(ch.character_id) }}">
-        {{ ch.name }}{{ accel_badge(accel.get(ch.character_id)) }}{% if ch.is_admin %} <span class="pill ok small">admin</span>{% endif %}
-        {% if r.full_set %}<span class="pill small set-pill" title="All five attribute implants at +5">+5 set</span>{% endif %}</td>
+      <td data-v="{{ ch.name }}" class="who-cell"><div class="who"><img src="https://images.evetech.net/characters/{{ ch.character_id }}/portrait?size=32" width="24" height="24" style="border-radius:50%;vertical-align:middle" alt="" class="{{ 'accel-glow' if accel.get(ch.character_id) }}">
+        <div class="who-txt"><span class="who-name" title="{{ ch.name }}">{{ ch.name }}</span>{% set a = accel.get(ch.character_id) %}{% if a or ch.is_admin or r.full_set %}
+          <span class="who-tags">{{ accel_badge(a) }}{% if r.full_set %}<span class="pill small set-pill" title="All five attribute implants at +5">+5 set</span>{% endif %}{% if ch.is_admin %}<span class="pill ok small">admin</span>{% endif %}</span>{% endif %}</div></div></td>
       <td class="small" data-v="{{ r.implants | length if r.implants else 0 }}">
         {% if not r.has_implants_scope %}<a class="pill warn" href="/auth/login?profile={{ 'industry' if ch.link_role == 'director' else 'personal' }}&clones=1" title="Link this character again to grant the implants scope (tick the scopes on your EVE app first, see above)">re-link to see implants</a>
         {% elif not ch.track_skills %}<span class="muted">Skills tracking is off</span>
@@ -235,9 +236,9 @@
       </td>
       <td class="small" data-v="{{ 0 if r.remap_ready else (r.next_remap.timestamp() if r.next_remap else 9e12) }}">
         {% if r.attributes %}
-          {% if r.remap_ready %}<span class="pill ok small">Yearly remap ready</span>
+          {% if r.remap_ready %}<span class="pill ok small" title="Yearly remap ready">Remap ready</span>
           {% else %}<span title="{{ r.next_remap | dt }}">Yearly in {{ (r.next_remap | delta) | replace('in ', '') }}</span>{% endif %}
-          <div class="muted">{{ r.bonus_remaps }} bonus remap{{ 's' if r.bonus_remaps != 1 }}{% if r.last_remap %} · last {{ r.last_remap.strftime('%Y-%m-%d') }}{% endif %}</div>
+          <div class="muted" {% if r.last_remap %}title="Last remapped {{ r.last_remap.strftime('%Y-%m-%d') }}"{% endif %}>+{{ r.bonus_remaps }} bonus</div>
         {% else %}<span class="muted">—</span>{% endif %}
       </td>
       <td class="small" data-v="{{ r.jump_clones | length if r.jump_clones else 0 }}">

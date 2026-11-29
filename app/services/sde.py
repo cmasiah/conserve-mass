@@ -221,13 +221,21 @@ async def import_sde(force: bool = False) -> dict:
                         seen.add(m["typeID"])
                         mats.append({"blueprint_type_id": bid, "activity": act,
                                      "type_id": m["typeID"], "quantity": m["quantity"]})
+                    # CCP's data sometimes lists the same product or skill twice for one
+                    # blueprint activity: keep one (the highest skill level).
+                    seen_p = set()
                     for p in a.get("products") or []:
+                        if p["typeID"] in seen_p:
+                            continue
+                        seen_p.add(p["typeID"])
                         prods.append({"blueprint_type_id": bid, "activity": act,
                                       "type_id": p["typeID"], "quantity": p["quantity"],
                                       "probability": p.get("probability")})
+                    levels: dict[int, int] = {}
                     for s in a.get("skills") or []:
-                        skills.append({"blueprint_type_id": bid, "activity": act,
-                                       "skill_id": s["typeID"], "level": s["level"]})
+                        levels[s["typeID"]] = max(levels.get(s["typeID"], 0), s["level"])
+                    skills.extend({"blueprint_type_id": bid, "activity": act, "skill_id": k,
+                                   "level": v} for k, v in levels.items())
             dec_group = {gid for gid, (n, _c) in groups.items() if n == "Decryptors"}
             dec_types = {t["type_id"]: t["name"] for t in types if t["group_id"] in dec_group and t["published"]}
             decryptors = {}

@@ -42,7 +42,7 @@ def test_tabs_show_implants_remaps_and_clones(client, seeded):
     for tab in ("Characters", "Implants", "Skills", "Queues"):
         assert f">{tab}</a>" in html
     assert "Ocular Filter - Basic" in html and "/10" in html
-    assert "Int</span> 27" in html and "Yearly remap ready" in html and "2 bonus remaps" in html
+    assert "Int</span> 27" in html and "Remap ready" in html and "+2 bonus" in html
     assert "Jita IV - Moon 4" in html and "1 jump clone" in html and "Trade clone" in html
     # 24h - 4h (Infomorph Synchronizing IV) = 20h; jumped 10h ago, so 10h to go.
     assert "jump in 9h" in html or "jump in 10h" in html
@@ -216,7 +216,7 @@ def test_character_card(client, seeded):
     assert "Gunnery V" in html and "Trade clone" in html and "Jita IV - Moon 4" in html
     assert "Infomorph Synchronizing IV" in html and "cooldown 20h" in html
     assert "2 bonus remaps" in html and "Base" in html
-    assert ">Omega</span>" in html and "Omega time left" in html
+    assert ">Omega</span>" in html and "Omega time left" not in html
     assert client.get("/characters/999/card").status_code == 404
 
 
@@ -284,7 +284,7 @@ def test_cerebral_accelerator_is_spotted_and_counts_down(client, seeded):
     html = client.get("/characters?tab=skills").text
     assert "accel-glow" in html and "⚡+10" in html
     card = client.get(f"/characters/{a}/card").text
-    assert "Cerebral accelerator +10" in card and "Set when it runs out" in card
+    assert "Cerebral accelerator +10" in card and "Set end time" in card and "seen in ESI" not in card
     csrf = re.search(r'name="csrf" value="([^"]+)"', card).group(1)
     client.post(f"/characters/{a}/accelerator", data={"csrf": csrf, "days": "3", "hours": "4"})
     seeded.expire_all()
