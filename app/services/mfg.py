@@ -38,6 +38,12 @@ DEFAULTS = {
     "index_overrides": {},             # "system_id:activity" -> percent
     # Buying: per material category (mfg_supply.CATEGORIES): buy | sell | depth | depth+ship.
     "cat_sources": {},
+    # Per item (type id as text): its own source, set with the button on the production tree.
+    "item_sources": {},
+    # Never built, always bought: group names ("Fuel Block") or "t<type id>".
+    "never_build": ["Fuel Block"],
+    # Bought at a price you set (a corp mate's), by group name or "t<type id>".
+    "fixed_buy": {"Fuel Block": 15500.0},
     # Shipping to and from Jita.
     "import": {"isk_m3": 200.0, "collateral_pct": 0.5, "discount_pct": 0.0},
     "export_same": True,
@@ -702,6 +708,7 @@ class Result:
     stock_places: dict = None          # {watch id: units on hand there} (all watched places)
     manual: dict = None                # pasted stock {type: units}
     manual_bad: list = None            # pasted names that aren't items
+    never: set = None                  # made items the settings say to always buy
 
     @property
     def total(self) -> float:
@@ -770,11 +777,14 @@ def compute(db: Session, data: dict) -> Result:
     places = supply.stock_by_place(db) if choice["mode"] == "watched" else {}
     chosen_places = {w: d for w, d in places.items() if w not in choice["off"]}
     # A build-at place picked: what's in the other chosen places can be hauled over.
-    home_wid = choice["home"] if choice["home"] in chosen_places else None
+    watch_ids = {w.id for w in supply.stockpiles(db)} if choice["mode"] == "watched" else set()
+    home_wid = choice["home"] if choice["home"] in watch_ids - choice["off"] else None
     others = {w: d for w, d in chosen_places.items() if w != home_wid} if home_wid else {}
-    hauling = bool(home_wid and data.get("haul"))
+    # With a build-at place, what's in the other chosen places still counts (hauled over)
+    # unless you switch that off for this build.
+    hauling = bool(home_wid and data.get("haul", True))
     if home_wid:
-        on_hand = dict(chosen_places[home_wid])
+        on_hand = dict(chosen_places.get(home_wid, {}))
     else:
         on_hand = {}
         for d in chosen_places.values():
@@ -791,7 +801,9 @@ def compute(db: Session, data: dict) -> Result:
             for t, n in d.items():
                 on_hand[t] = on_hand.get(t, 0) + n
     coming, jobs = supply.running_jobs(db, rec) if data.get("use_jobs", True) else ({}, {})
-    args = dict(buy=set(data["buy"]), default=calc.Settings(s["me"], s["te"]),
+    groups = supply.groups_for(db, seen)
+    never = {t for t in seen if t in rec and supply.rule_hit(s.get("never_build") or [], t, groups.get(t, ""))}
+    args = dict(buy=set(data["buy"]) | never, default=calc.Settings(s["me"], s["te"]),
                 reaction_runs=s["reaction_runs"])
     before = calc.plan(rows, rec, over, facility_for, adjusted, price, **args)
     p = calc.plan(rows, rec, over, facility_for, adjusted, price, stock=on_hand,
@@ -869,5 +881,5 @@ def compute(db: Session, data: dict) -> Result:
         coverage=supply.coverage(db, p.steps), prices_at=supply.prices_age(db, seen | products),
         assets_at=supply.assets_synced(db) if chosen_places else (None, None), all_ids=seen | products,
         hauls=supply.haul_lists(db, moves, price, {k: v.name for k, v in tinfo.items()}) if moves else [],
-        hauling=hauling, home_watch=home_wid,
+        hauling=hauling, home_watch=home_wid, never=never,
         stock_places={w: sum(d.values()) for w, d in places.items()}, manual=manual, manual_bad=manual_bad, gas=gas, alchemy=alch, alchemy_credit=alch_credit)

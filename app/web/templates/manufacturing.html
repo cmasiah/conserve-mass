@@ -1,6 +1,6 @@
 {% extends "base.html" %}
 {% from "partials/clip.html" import type_icon %}
-{% from "partials/mfg_prices.html" import cat_rows, ship_box %}
+{% from "partials/mfg_prices.html" import cat_rows, ship_box, item_rules %}
 {% block title %}Manufacturing · {{ APP_NAME }}{% endblock %}
 {% block head %}<link rel="stylesheet" href="/static/manufacturing.css?v={{ ASSET_V }}">{% endblock %}
 {% macro info(title) -%}
@@ -311,17 +311,25 @@
       {% if n.jobs %}<span class="tn-have info-text">{{ '{:,}'.format(n.jobs) }} running</span>{% endif %}</span>
   {%- endmacro %}
   {% macro bb(n) -%}
+    {%- set label = ('Fixed ' ~ (n.price | isk)) if n.fixed else ((n.short or 'JBV') ~ (' ' ~ (n.price | isk) if n.price else '')) -%}
+    {% if n.fixed %}<span class="tn-src fixed" title="Your fixed price{{ ' · never built' if n.never }} (Settings › Buying)">{{ 'Buy · ' if n.made else '' }}{{ label }}</span>
+    {% else %}
     <form method="post" action="/industry/manufacturing/step/{{ n.type_id }}" class="inline auto tn-bb"><input type="hidden" name="csrf" value="{{ csrf }}">
-      <div class="seg mini"><button name="buy" value="0" class="{{ 'on' if not n.buy_choice }}" title="Build it">Build</button><button name="buy" value="1" class="{{ 'on buy' if n.buy_choice }}" title="Buy it instead: {{ n.short or 'market' }} {{ n.price | isk if n.price else 'no price' }} each">Buy{% if n.short %} · {{ n.short }}{% endif %}{% if n.price %} {{ n.price | isk }}{% endif %}</button></div></form>
+      <button name="cycle" value="1" class="tn-src {{ 'build' if n.made and not n.buy_choice else 'buy' }}"
+        title="Click to switch: {{ 'Build → ' if n.made and not n.never }}Buy at JBV → Buy by market depth → Buy by depth + shipping{{ ' → Build' if n.made and not n.never }}{{ ' · never built (Settings)' if n.never }}">
+        {%- if n.made and not n.buy_choice %}🔨 Build{% else %}{{ '🛒 Buy · ' if n.made else '' }}{{ label }}{% endif %}{% if n.never %} 🔒{% endif %}</button></form>
+    {% endif %}
   {%- endmacro %}
   {% macro raw_group(g, depth) -%}
     <details class="tn rawg" style="--d: {{ depth }}">
       <summary><span class="tn-need"></span><span class="tn-main"><span class="tn-chev"></span><span class="tn-name">{{ g.label }}</span>
         <span class="small muted">{{ g['items'] | length }} item{{ 's' if g['items'] | length != 1 }}</span></span>
+        <span class="tn-act"></span>
         <span class="tn-isk">{{ g.isk | isk if g.isk else '' }}</span></summary>
       {% for n in g['items'] %}
       <div class="tn leaf" style="--d: {{ depth + 1 }}">{{ need(n) }}<span class="tn-main">{{ icon(n.type_id, 18) }} <span class="tn-name">{{ n.name }}</span>
-        <span class="pill small src-pill" title="Priced at">{{ n.short or 'buy' }}{% if n.price %} · {{ n.price | isk }}{% endif %}</span></span>
+</span>
+        <span class="tn-act">{{ bb(n) }}</span>
         <span class="tn-isk">{{ n.isk | isk if n.isk else '' }}</span></div>
       {% endfor %}
     </details>
@@ -331,22 +339,23 @@
     {% if n.children or n.raw %}
     <details class="tn" style="--d: {{ depth }}" {{ 'open' if depth < 1 }}>
       <summary>{{ need(n) }}<span class="tn-main"><span class="tn-chev"></span>{{ icon(n.type_id, 18) }} <span class="tn-name">{{ n.name }}</span>
-        {% if depth > 0 %}{{ bb(n) }}{% elif n.rows > 1 %}<span class="pill small" title="Identical build-list rows, shown together">{{ n.rows }} rows</span>{% endif %}
+        {% if depth == 0 and n.rows > 1 %}<span class="pill small" title="Identical build-list rows, shown together">{{ n.rows }} rows</span>{% endif %}
         <span class="pill small {{ 'act-r' if st.recipe.activity == 'reaction' else 'act-m' }}">{{ 'react' if st.recipe.activity == 'reaction' else 'build' }} · {{ '{:,}'.format(n.runs) }} run{{ 's' if n.runs != 1 }}{% if n.njobs > 1 %} in {{ n.njobs }} jobs{% endif %}</span>
         {% if st.excess %}<span class="small muted">+{{ '{:,}'.format(st.excess) }} spare</span>{% endif %}</span>
+        <span class="tn-act">{% if depth > 0 %}{{ bb(n) }}{% endif %}</span>
         <span class="tn-isk"></span></summary>
       {% for c in n.children %}{{ tnode(c, depth + 1) }}{% endfor %}
       {% for g in n.raw %}{{ raw_group(g, depth + 1) }}{% endfor %}
     </details>
     {% else %}
     <div class="tn leaf" style="--d: {{ depth }}">{{ need(n) }}<span class="tn-main">{{ icon(n.type_id, 18) }} <span class="tn-name">{{ n.name }}</span>
-      {% if n.covered %}<span class="pill small ok" title="Nothing to make: stock and running jobs cover it">covered</span>
-      {% elif n.made %}{{ bb(n) }}{% endif %}</span>
+      {% if n.covered %}<span class="pill small ok" title="Nothing to make: stock and running jobs cover it">covered</span>{% endif %}</span>
+      <span class="tn-act">{% if n.made and not n.covered %}{{ bb(n) }}{% endif %}</span>
       <span class="tn-isk">{{ n.isk | isk if n.isk else '' }}</span></div>
     {% endif %}
   {% endmacro %}
   <div class="tree">
-    <div class="tn-headrow small muted"><span class="tn-need">Needed / on hand</span><span class="tn-main">Item</span><span class="tn-isk">To buy</span></div>
+    <div class="tn-headrow small muted"><span class="tn-need">Needed / on hand</span><span class="tn-main">Item</span><span class="tn-act" title="Click a button to switch between building it and the ways to buy it">Build / buy</span><span class="tn-isk">To buy</span></div>
     {% for n in tree %}{{ tnode(n, 0) }}{% endfor %}</div>
 </section>
 
@@ -356,6 +365,7 @@
     <input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="back" value="build">
     <p class="small muted">How each kind of material is priced. Changes apply straight away; the same settings live on the Settings tab.</p>
     {{ cat_rows(s, categories, source_choices, cat_defaults, cat_counts) }}
+    {{ item_rules(never_lines, fixed_lines, item_src_rows, source_choices) }}
     <h4>Shipping</h4>
     {{ ship_box(s) }}
   </form>

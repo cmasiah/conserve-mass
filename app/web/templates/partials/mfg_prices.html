@@ -23,3 +23,17 @@
     <label><input class="qty tiny" name="exp_disc" value="{{ exp.discount_pct }}" inputmode="decimal">% discount</label></div>
 </div>
 {%- endmacro %}
+
+{% macro item_rules(never_lines, fixed_lines, item_src_rows, choices) -%}
+<div class="item-rules">
+  <label class="rule-box"><strong>Never build</strong> <span class="small muted">always bought, in every build. One item or group per line.</span>
+    <textarea name="never_build" rows="3" spellcheck="false" placeholder="Fuel Block">{{ never_lines }}</textarea></label>
+  <label class="rule-box"><strong>Fixed buy prices</strong> <span class="small muted">a price you pay a corp mate, used instead of Jita. One per line: name, then price.</span>
+    <textarea name="fixed_buy" rows="3" spellcheck="false" placeholder="Fuel Block 15.5k">{{ fixed_lines }}</textarea></label>
+  {% if item_src_rows %}
+  <div class="rule-box"><strong>Items priced their own way</strong> <span class="small muted">set with the button on the production tree</span>
+    <table class="mfg-table cat-table">{% for tid, name, v in item_src_rows %}
+      <tr><td>{{ name }}</td><td>{{ choices.get(v, v) }}</td><td><button class="small" name="item_src_clear" value="{{ tid }}" title="Back to its category's price">✕</button></td></tr>{% endfor %}</table></div>
+  {% endif %}
+</div>
+{%- endmacro %}

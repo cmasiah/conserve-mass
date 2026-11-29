@@ -67,7 +67,7 @@ form.saving { opacity: .55; transition: opacity .1s; }
 /* Tree */
 .tree { font-size: 13px; }
 .tn { margin: 0; }
-.tn > summary, .tn.leaf, .tn-headrow { display: grid; grid-template-columns: 170px minmax(0, 1fr) 110px; align-items: center; gap: 10px;
+.tn > summary, .tn.leaf, .tn-headrow { display: grid; grid-template-columns: 170px minmax(0, 1fr) 190px 110px; align-items: center; gap: 10px;
   padding: 3px 8px; border-radius: 6px; list-style: none; cursor: pointer; }
 .tn-headrow { cursor: default; border-bottom: 1px solid var(--line, rgba(255,255,255,.08)); margin-bottom: 4px; text-transform: uppercase; letter-spacing: .04em; font-size: 11px; }
 .tn.leaf { cursor: default; }
@@ -271,3 +271,14 @@ a.kpi-link:hover, button.kpi-link:hover { border-color: var(--accent-2); }
 .mfg-kpis button.kpi { text-align: left; font: inherit; color: inherit; cursor: pointer; }
 .kpi-act { color: var(--accent); text-transform: none; letter-spacing: 0; }
 .kpi-profit { transition: background .3s; }
+/* Build / buy button, far right of each tree row */
+.tn-act { display: flex; justify-content: flex-end; }
+.tn-src { font-size: 11px; padding: 2px 9px; border-radius: 999px; border: 1px solid var(--line); background: var(--panel-2);
+  color: var(--text); white-space: nowrap; cursor: pointer; font-variant-numeric: tabular-nums; }
+button.tn-src.build { color: #79c0ff; border-color: rgba(88,166,255,.45); background: rgba(88,166,255,.08); }
+button.tn-src.buy { color: #e8c48a; border-color: rgba(232,163,60,.5); background: rgba(232,163,60,.08); }
+.tn-src.fixed { color: #7ee2a0; border-color: rgba(63,185,80,.45); background: rgba(63,185,80,.08); cursor: help; }
+button.tn-src:hover { border-color: var(--accent); }
+.item-rules { display: grid; gap: 10px; margin: 10px 0; }
+.rule-box { display: flex; flex-direction: column; gap: 4px; }
+.rule-box textarea { width: 100%; font-family: ui-monospace, monospace; font-size: .85rem; }

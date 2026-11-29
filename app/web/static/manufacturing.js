@@ -70,7 +70,7 @@
   // ---- saves in the background, then the page content is swapped in place
   async function refresh() {
     const y = window.scrollY;
-    const open = [...document.querySelectorAll('#tree details[open]')].map(d => d.dataset.k);
+    const open = [...document.querySelectorAll('#tree details.tn[open]')].map(d => d.dataset.k);
     const openIds = [...document.querySelectorAll('#mfg-main details[id][open]')].map(d => d.id);
     const drawers = [...document.querySelectorAll('#mfg-main .drawer:not([hidden])')].map(d => d.id);
     const r = await fetch(location.href, { credentials: 'same-origin' });
@@ -85,7 +85,7 @@
       if (td && grpOpen.includes(td.dataset.v)) tb.classList.add('open');
     });
     keyTree();
-    document.querySelectorAll('#tree details').forEach(d => { if (open.includes(d.dataset.k)) d.open = true; });
+    document.querySelectorAll('#tree details.tn').forEach(d => { if (open.includes(d.dataset.k)) d.open = true; });
     openIds.forEach(id => { const d = document.getElementById(id); if (d) d.open = true; });
     drawers.forEach(id => { const d = document.getElementById(id); if (d) d.hidden = false; });
     autoShow();
@@ -115,11 +115,11 @@
 
   // ---- tree: keys for keeping open state, expand / collapse all
   function keyTree() {
-    document.querySelectorAll('#tree details').forEach((d, i) => { d.dataset.k = i; });
+    document.querySelectorAll('#tree details.tn').forEach((d, i) => { d.dataset.k = i; });
   }
   document.addEventListener('click', e => {
     const b = e.target.closest('[data-tree]');
-    if (b) document.querySelectorAll('#tree details').forEach(d => { d.open = b.dataset.tree === 'open'; });
+    if (b) document.querySelectorAll('#tree details.tn').forEach(d => { d.open = b.dataset.tree === 'open'; });
     const o = e.target.closest('[data-open]');
     if (o) document.getElementById(o.dataset.open).showModal();
     const c = e.target.closest('[data-close]');
