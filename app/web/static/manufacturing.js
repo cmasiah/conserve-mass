@@ -84,6 +84,7 @@
     keyTree();
     document.querySelectorAll('#tree details').forEach(d => { if (open.includes(d.dataset.k)) d.open = true; });
     wireSearch();
+    restoreFilters();
     window.scrollTo(0, y);
   }
   document.addEventListener('submit', async e => {
@@ -118,6 +119,39 @@
     if (c) c.closest('dialog').close();
   });
 
+  // ---- table filters (materials: to buy / covered; blueprints: need copies / covered)
+  const filters = { buy: 'all', bp: 'all' };
+  function applyFilter(attr, value) {
+    filters[attr] = value;
+    document.querySelectorAll(`tr[data-${attr}]`).forEach(tr => {
+      tr.hidden = value !== 'all' && tr.dataset[attr] !== value;
+    });
+  }
+  function restoreFilters() {
+    for (const [attr, value] of Object.entries(filters)) {
+      const key = attr === 'buy' ? 'buyfilter' : 'bpfilter';
+      document.querySelectorAll(`[data-${key}]`).forEach(b => b.classList.toggle('on', b.dataset[key] === value));
+      applyFilter(attr, value);
+    }
+  }
+  document.addEventListener('click', e => {
+    const b = e.target.closest('[data-buyfilter], [data-bpfilter]');
+    if (!b) return;
+    const attr = b.dataset.buyfilter ? 'buy' : 'bp';
+    b.parentElement.querySelectorAll('button').forEach(x => x.classList.toggle('on', x === b));
+    applyFilter(attr, b.dataset.buyfilter || b.dataset.bpfilter);
+  });
+
+  // ---- Jita prices being fetched in the background: swap in the priced page once
+  let priceTries = 0;
+  function waitForPrices() {
+    const m = document.getElementById('mfg-main');
+    if (!m || !m.dataset.pricing || priceTries >= 3) return;
+    priceTries += 1;
+    setTimeout(async () => { await refresh(); waitForPrices(); }, 6000);
+  }
+
   keyTree();
   wireSearch();
+  waitForPrices();
 })();

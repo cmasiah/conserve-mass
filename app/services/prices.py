@@ -65,11 +65,11 @@ async def _esi_average() -> dict[int, tuple]:
     return {r["type_id"]: (_num(r.get("average_price")), None) for r in rows or []}
 
 
-async def ensure(type_ids: set[int]) -> None:
-    """Refresh prices that are missing or older than an hour. Network first, then one
-    short write (no transaction held across the awaits)."""
+async def ensure(type_ids: set[int], force: bool = False) -> None:
+    """Refresh prices that are missing or older than an hour (all of them with force).
+    Network first, then one short write (no transaction held across the awaits)."""
     with session_scope() as db:
-        fresh = set(db.scalars(select(MarketPrice.type_id).where(
+        fresh = set() if force else set(db.scalars(select(MarketPrice.type_id).where(
             MarketPrice.type_id.in_(type_ids), MarketPrice.updated_at >= utcnow() - MAX_AGE)))
     need = sorted(set(type_ids) - fresh)
     if not need:
