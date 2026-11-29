@@ -352,3 +352,16 @@ def test_type_category_is_learnt_from_the_group(db, monkeypatch):
     monkeypatch.setattr(esi, "get", get)
     got = asyncio.run(resolve_types(db, {1, 2, 3}))
     assert got[2].category_id == 9 and got[3].category_id == 9
+
+
+def test_places_stars_full_partial_and_container_icon(client, db):
+    from app.models import AssetNode, AssetWatch
+    _store(db)
+    db.add(AssetWatch(kind="container", target_id=INNER, label="Inner can"))
+    db.commit()
+    html = client.get("/industry/assets").text
+    assert 'class="star partial"' in html          # the station / division holding the can
+    assert 'class="star on"' in html                # the can itself
+    assert '<details class="watched-strip">' in html   # closed at first
+    node = db.get(AssetNode, INNER)
+    assert f"/types/{node.type_id}/icon" in html

@@ -25,16 +25,16 @@
 </script>
 {%- endmacro %}
 
-{% macro watch_btn(csrf, kind, target, label, watched, back, owner_id=0, division="", covered_by="") -%}
+{% macro watch_btn(csrf, kind, target, label, watched, back, owner_id=0, division="", covered_by="", partial=False) -%}
 {%- if covered_by and not watched -%}
-<span class="star inherited" title="Already counted: {{ covered_by }} is watched">★</span>
+<span class="star inherited" title="Counted: {{ covered_by }} is watched">★</span>
 {%- else -%}
 <form class="inline watch-form" method="post" action="/industry/assets/watch">
   <input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="kind" value="{{ kind }}">
   <input type="hidden" name="target" value="{{ target }}"><input type="hidden" name="owner_id" value="{{ owner_id }}">
   <input type="hidden" name="division" value="{{ division }}"><input type="hidden" name="label" value="{{ label }}">
   <input type="hidden" name="back" value="{{ back }}">
-  <button class="star {{ 'on' if watched }}" title="{{ 'Stop watching' if watched else 'Watch for stockpiles' }}: {{ label }}"
+  <button class="star {{ 'on' if watched else ('partial' if partial) }}" title="{{ 'Stop watching' if watched else ('Part of it is watched. Watch all of it' if partial else 'Watch for stockpiles') }}: {{ label }}"
           aria-pressed="{{ 'true' if watched else 'false' }}">{{ '★' if watched else '☆' }}</button>
 </form>
 {%- endif -%}

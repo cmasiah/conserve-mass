@@ -56,11 +56,23 @@ input.qty { width: 120px; text-align: right; padding: 3px 6px; }
 .shop-mode .mat-table tr.low td:first-child { box-shadow: inset 3px 0 0 var(--warn); }
 .shop-mode .mat-table tr.high td:first-child { box-shadow: inset 3px 0 0 var(--accent-2); }
 .star.inherited { color: var(--accent); opacity: .4; padding: 0 2px; font-size: 15px; cursor: help; }
-.mat-table { width: 100%; }
-.mat-table th:nth-child(1) { width: 34%; } .mat-table th:nth-child(2) { width: 12%; }
-#materials:not(.shop-mode) .shop-only { display: none; }
+/* Same column widths in both views; the stock-level columns just go blank when the
+   shopping list is off, so nothing moves. */
+.mat-table { width: 100%; table-layout: fixed; }
+.mat-table th:nth-child(1) { width: 32%; } .mat-table th:nth-child(2) { width: 13%; }
+.mat-table th:nth-child(3) { width: 21%; } .mat-table th:nth-child(4),
+.mat-table th:nth-child(5) { width: 11%; } .mat-table th:nth-child(6) { width: 12%; }
+.mat-table td { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.mat-table input.qty { width: 100%; max-width: 130px; }
+#materials:not(.shop-mode) .mat-table td.shop-only > *, #materials:not(.shop-mode) .toolbar.shop-only > *,
+#materials:not(.shop-mode) .fold-head .shop-only { visibility: hidden; }
+#materials:not(.shop-mode) .mat-table th.shop-only { color: transparent; pointer-events: none; }
+#materials:not(.shop-mode) .mat-table th.shop-only::after { visibility: hidden; }
+#materials:not(.shop-mode) .mat-table td.shop-only { color: transparent; }
+.grp-toggle { display: inline-block; width: 18px; }
+.grp-toggle svg { margin-right: 0; }
 .shop-toggle[aria-pressed="true"] { border-color: var(--accent); color: var(--accent); background: rgba(232, 163, 60, .1); }
-.mat-table .where { white-space: normal; }
+.mat-table .where { white-space: nowrap; }
 .where-place { padding-left: 46px !important; color: var(--muted); }
 
 .places-tree [hidden] { display: none !important; }
@@ -106,3 +118,21 @@ span.type-skin { background: linear-gradient(135deg, #5b3d8f, #1e6a8c); color: #
 button.ws-x { background: none; border: 0; padding: 0 4px; color: var(--muted); cursor: pointer; font-size: 11px; }
 button.ws-x:hover { color: var(--bad); }
 .place-site[open] > summary::before, .place-site > summary.prow::before { content: none; display: none; }
+
+/* Watched strip: closed at first, gold so it's easy to spot */
+details.watched-strip > summary { cursor: pointer; list-style: none; display: flex; align-items: center; gap: 6px; margin: 0; }
+details.watched-strip > summary::-webkit-details-marker { display: none; }
+details.watched-strip > summary::after { content: "▸"; margin-left: auto; color: #ffd9a0; transition: transform .15s; }
+details.watched-strip[open] > summary::after { transform: rotate(90deg); }
+details.watched-strip[open] > summary { margin-bottom: 8px; }
+.ws-n { border-color: rgba(232, 163, 60, .6); color: #ffd9a0; }
+.ws-key { margin-top: 8px; }
+.ws-key .star { font-size: 13px; }
+/* Stars: filled gold = watched; dim filled = inside a watched place; gold outline = part of it watched */
+button.star.partial, span.star.partial { color: var(--accent); }
+.prow button.star.partial { color: var(--accent); }
+.prow button.star.on { color: var(--accent); text-shadow: 0 0 6px rgba(232, 163, 60, .55); }
+.star.inherited { opacity: .55; }
+.cont-icon { vertical-align: -3px; border-radius: 3px; }
+/* Materials cards keep one height whatever is in them, so the table below never moves */
+.mat-lists .mat-list { height: 205px; overflow: hidden; }

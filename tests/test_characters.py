@@ -164,6 +164,7 @@ def test_characters_page_has_toggles_poller_help_and_remove_last(client):
         assert f"</i>{label}</button>" in html
     assert "Contract poller" in html and "switches which character" in html
     assert "Member" in html and "Director+" in html and "profile=personal" in html
+    assert "Add characters" in html and "Contracts only" not in html
     # Remove is in the last column of the row.
     row = html[html.index(f'id="c{CHARS[1]}"'):]
     row = row[:row.index("</tr>")]
@@ -345,3 +346,24 @@ def test_queue_tab_data_is_fetched_even_if_esi_said_not_modified(seeded, fake_es
     asyncio.run(sync_skills())
     seeded.expire_all()
     assert charinfo.get(seeded, CHARS[0])["queue"][0]["skill_id"] == 3380
+
+
+def test_skills_off_characters_are_hidden_and_queue_alerts_switch(client, seeded):
+    from app.models import Character
+    from app.services import home
+    from app.db import utcnow
+    from app.models.industry import SkillQueue
+    seeded.get(Character, CHARS[1]).track_skills = False
+    seeded.add(SkillQueue(character_id=CHARS[0], length=2, queue_end=None, updated_at=utcnow()))
+    seeded.commit()
+    html = client.get("/characters?tab=queues").text
+    name1 = seeded.get(Character, CHARS[1]).name
+    assert "1 character with Skills tracking off is not listed" in html
+    assert [r["state"] for r in home.skill_queues(seeded, utcnow())] == ["Paused"]
+    r = client.post(f"/characters/{CHARS[0]}/queue-alerts", data={"csrf": _csrf(client), "on": "0"},
+                    headers={"X-Requested-With": "fetch"})
+    assert r.json() == {"ok": True, "on": False}
+    seeded.expire_all()
+    q = home.skill_queues(seeded, utcnow())
+    assert q[0]["level"] == "muted"
+    assert "idle</span>" not in client.get("/").text

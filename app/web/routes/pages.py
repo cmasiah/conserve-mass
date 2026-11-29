@@ -249,6 +249,9 @@ def characters(request: Request, tab: str = "list", db: Session = Depends(get_db
     tab = tab if tab in dict(CHAR_TABS) else "list"
     chars = db.scalars(select(Character).order_by(Character.is_admin.desc(),
                                                   Character.name)).all()
+    # Skills, Queues and Implants only list characters whose Skills tracking is on.
+    shown = [c for c in chars if c.track_skills] if tab in ("implants", "skills", "queues") else chars
+    hidden = len(chars) - len(shown)
     corp = corps_svc.home_corp(db)
     corp_ids = {c.corporation_id for c in chars if c.corporation_id}
     corp_names = {e.entity_id: e.name for e in db.scalars(
@@ -260,15 +263,16 @@ def characters(request: Request, tab: str = "list", db: Session = Depends(get_db
     by_corp: dict[int, list] = {}
     for c in chars:
         by_corp.setdefault(c.corporation_id, []).append(c)
-    return render(request, "characters.html", chars=chars, corp=corp, corp_names=corp_names,
+    return render(request, "characters.html", chars=chars, shown=shown, hidden=hidden,
+                  corp=corp, corp_names=corp_names,
                   corp_list=corp_list, by_corp=by_corp,
                   toggles=char_svc.TOGGLES, missing={c.character_id: char_svc.missing_scopes(c)
                                                      for c in chars},
                   courier_scopes=set(COURIER_SCOPES), personal_scopes=set(PERSONAL_SCOPES),
                   corp_scopes=set(CORP_INDUSTRY_SCOPES), tab=tab, tabs=CHAR_TABS,
-                  implants=charinfo.implant_rows(db, chars) if tab == "implants" else {},
-                  skills=charinfo.skill_rows(db, chars) if tab == "skills" else {},
-                  queues=charinfo.queue_rows(db, chars) if tab == "queues" else {},
+                  implants=charinfo.implant_rows(db, shown) if tab == "implants" else {},
+                  skills=charinfo.skill_rows(db, shown) if tab == "skills" else {},
+                  queues=charinfo.queue_rows(db, shown) if tab == "queues" else {},
                   now=utcnow(), sync_feeds=sync_info.feeds(db, "industry"))
 
 
@@ -285,6 +289,21 @@ def set_tracking(request: Request, character_id: int, csrf: str = Form(""),
     flash(request, f"{char.name}: {char_svc.BY_KEY[what].label} "
                    f"{'on' if enabled else 'off'}.")
     return _redirect(f"/characters#c{character_id}")
+
+
+@router.post("/characters/{character_id}/queue-alerts")
+def set_queue_alerts(request: Request, character_id: int, csrf: str = Form(""),
+                     on: str = Form(""), db: Session = Depends(get_db)):
+    """Warn (or not) when this character's skill queue is empty or paused."""
+    require_csrf(request, csrf)
+    char = db.get(Character, character_id)
+    if char is None:
+        raise HTTPException(404)
+    char.queue_alerts = on == "1"
+    db.commit()
+    if request.headers.get("x-requested-with") == "fetch":
+        return JSONResponse({"ok": True, "on": char.queue_alerts})
+    return _redirect(f"/characters?tab=queues#q{character_id}")
 
 
 @router.post("/characters/{character_id}/role")

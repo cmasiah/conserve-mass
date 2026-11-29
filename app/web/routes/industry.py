@@ -54,7 +54,11 @@ def slots(request: Request, sort: str = "name", dir: str = "", only: str = "",
 
     rows = list(everyone)
     kind, _, cat = only.partition(":")        # "gold:manufacturing", "under:science"
-    if kind == "gold" and cat in CATS:
+    if only == "gold":                         # 10+ in any activity
+        rows = [r for r in rows if any(r.capacity.get(c, 0) >= gold for c in CATS)]
+    elif only == "under":                      # 9 or fewer in any activity
+        rows = [r for r in rows if r.has_skills and any(r.capacity.get(c, 0) < gold for c in CATS)]
+    elif kind == "gold" and cat in CATS:
         rows = [r for r in rows if r.capacity.get(cat, 0) >= gold]
     elif kind == "under" and cat in CATS:
         # Below the gold standard: the characters whose skills are worth training.
@@ -78,6 +82,8 @@ def slots(request: Request, sort: str = "name", dir: str = "", only: str = "",
     gold_counts = {c: sum(1 for r in synced if r.capacity.get(c, 0) >= gold) for c in CATS}
     remote_counts = {c: sum(1 for r in synced if r.levels.get(industry.REMOTE_SKILLS[c], 0))
                      for c in CATS}
+    gold_counts["any"] = sum(1 for r in synced if any(r.capacity.get(c, 0) >= gold for c in CATS))
+    under_counts["any"] = sum(1 for r in synced if any(r.capacity.get(c, 0) < gold for c in CATS))
     detail = {r.character.character_id: {c: industry.slot_breakdown(r.levels, c, r.queued)
                                          for c in CATS}
               for r in rows if r.has_skills}

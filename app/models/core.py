@@ -27,6 +27,9 @@ class Character(Base):
     track_slots: Mapped[bool] = mapped_column(Boolean, default=True, server_default=true())
     track_industry: Mapped[bool] = mapped_column(Boolean, default=True, server_default=true())
     track_assets: Mapped[bool] = mapped_column(Boolean, default=True, server_default=true())
+    # Warn (Home, Queues) when the skill queue is empty or paused. Off for characters whose
+    # queue never runs on purpose (e.g. only holding unallocated SP).
+    queue_alerts: Mapped[bool] = mapped_column(Boolean, default=True, server_default=true())
     # member = only its own data; director = its token may also read corp data (Director+).
     link_role: Mapped[str] = mapped_column(String(12), default="member",
                                            server_default="member")

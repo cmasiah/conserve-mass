@@ -4,7 +4,7 @@
 {% block title %}Home · {{ APP_NAME }}{% endblock %}
 {% block content %}
 {%- set training = queues | selectattr('level', 'equalto', 'ok') | list -%}
-{%- set queue_alerts = queues | rejectattr('level', 'equalto', 'ok') | list -%}
+{%- set queue_alerts = queues | rejectattr('level', 'in', ['ok', 'muted']) | list -%}
 
 <section class="hero" style="background-image: url('/static/banner.jpg?v={{ ASSET_V }}')" role="img"
          aria-label="Conserve Mass: a jump freighter leaving a cyno">
