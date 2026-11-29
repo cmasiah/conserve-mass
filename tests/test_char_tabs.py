@@ -168,7 +168,10 @@ def test_implant_labels():
     assert implant_label("Limited Neural Boost - Beta")["text"] == "Limited Beta +2"
     assert implant_label("Zainou 'Beancounter' Industry BX-802")["kind"] == "special"
     assert implant_label("High-grade Amulet Alpha") == {
-        "text": "High-grade Amulet Alpha", "full": "High-grade Amulet Alpha", "kind": "other", "order": 7}
+        "text": "High-grade Amulet Alpha", "short": "High-grade Amulet Alpha",
+        "full": "High-grade Amulet Alpha", "kind": "other", "order": 7}
+    assert implant_label("Ocular Filter - Improved")["short"] == "Per +5"
+    assert implant_label("Eifyr and Co. 'Alchemist' Biology BY-810")["short"] == "Alchemist BY-810"
 
 
 def test_full_plus5_set_is_flagged():
@@ -177,3 +180,72 @@ def test_full_plus5_set_is_flagged():
     assert {i["attr"] for i in labels if i.get("bonus") == 5} == set(ATTRIBUTE_IMPLANTS.values())
     four = [implant_label(f"{n} - Improved") for n in list(ATTRIBUTE_IMPLANTS)[:4]]
     assert {i["attr"] for i in four if i.get("bonus") == 5} != set(ATTRIBUTE_IMPLANTS.values())
+
+
+def test_implants_cell_is_compact_and_keeps_hardwirings_visible(client, seeded):
+    from app.models import EntityName
+    from app.services import charinfo
+    a = CHARS[0]
+    _seed_info(seeded)
+    ids = {20000 + n: f"{name} - Improved" for n, name in enumerate(charinfo.ATTRIBUTE_IMPLANTS)}
+    ids[20010] = "Eifyr and Co. 'Alchemist' Biology BY-810"
+    for i, name in ids.items():
+        seeded.add(EntityName(entity_id=i, name=name, category="inventory_type"))
+    charinfo.update(seeded, a, implants=list(ids))
+    seeded.commit()
+    html = client.get("/characters?tab=implants").text
+    assert "<b>Per</b>+5" in html and "imp-attrs-set" in html
+    assert "Improved +5" not in html                      # squashed to "Per +5"
+    assert ">Alchemist BY-810</span>" in html             # the hardwiring keeps its own chip
+    assert f'data-card="{a}"' in html
+
+
+def test_character_card(client, seeded):
+    from app.services import charinfo
+    a = CHARS[0]
+    _seed_info(seeded)
+    # 8,000 SP over 4h = 2,000 SP/h, above the Omega floor.
+    charinfo.update(seeded, a, queue=[{"skill_id": 3300, "level": 5,
+                                       "start": (NOW - timedelta(hours=1)).isoformat(),
+                                       "finish": (NOW + timedelta(hours=3)).isoformat(),
+                                       "start_sp": 10_000, "end_sp": 18_000}])
+    seeded.commit()
+    html = client.get(f"/characters/{a}/card").text
+    assert "portrait?size=128" in html
+    assert "Ocular Filter - Basic" in html and "Per +3" in html      # full name + designator
+    assert "Gunnery V" in html and "Trade clone" in html and "Jita IV - Moon 4" in html
+    assert "Infomorph Synchronizing IV" in html and "cooldown 20h" in html
+    assert "2 bonus remaps" in html and "Base" in html
+    assert ">Omega</span>" in html and "Omega time left" in html
+    assert client.get("/characters/999/card").status_code == 404
+
+
+def test_effective_attributes_and_clone_state():
+    from app.services.charinfo import clone_state, effective_attributes, training_rate
+    raw = {"intelligence": 27, "memory": 21, "perception": 17, "willpower": 17, "charisma": 17}
+    bonus = {"intelligence": 5, "memory": 4, "perception": 0, "willpower": 0, "charisma": 0}
+    base, eff, included = effective_attributes(raw, bonus)       # 99: implants not in yet
+    assert not included and eff["intelligence"] == 32 and base["memory"] == 21
+    raw2 = {k: v + bonus[k] for k, v in raw.items()}
+    base, eff, included = effective_attributes(raw2, bonus)      # 108: already counted
+    assert included and base == raw and eff == raw2
+    start = NOW - timedelta(hours=2)
+    rows = [{"start": start, "finish": start + timedelta(hours=10), "start_sp": 0, "end_sp": 13_000}]
+    assert training_rate(rows) == 1300 and clone_state(1300) == "alpha"
+    assert clone_state(1530) == "omega" and clone_state(None) is None
+
+
+def test_old_queue_without_sp_figures_is_fetched_again(seeded):
+    from app.models import SyncState
+    from app.services import charinfo
+    from app.services.industry import _refetch_if_missing
+    a = CHARS[0]
+    _seed_info(seeded)
+    seeded.add(SyncState(key=f"skillqueue:{a}", etag="abc"))
+    seeded.commit()
+    _refetch_if_missing(seeded, a, "queue", f"skillqueue:{a}")
+    assert seeded.get(SyncState, f"skillqueue:{a}").etag is None
+    charinfo.update(seeded, a, queue=[{"skill_id": 1, "end_sp": 5}])
+    seeded.get(SyncState, f"skillqueue:{a}").etag = "def"
+    _refetch_if_missing(seeded, a, "queue", f"skillqueue:{a}")
+    assert seeded.get(SyncState, f"skillqueue:{a}").etag == "def"

@@ -1,0 +1,104 @@
+{# Character detail card: fetched into the #char-card dialog on the Characters page. #}
+{% set ROMAN = {1: 'I', 2: 'II', 3: 'III', 4: 'IV', 5: 'V'} %}
+{% set ATTR_ROWS = [('intelligence', 'Intelligence', 'Int'), ('memory', 'Memory', 'Mem'), ('perception', 'Perception', 'Per'), ('willpower', 'Willpower', 'Wil'), ('charisma', 'Charisma', 'Cha')] %}
+{% macro imp_item(i) -%}
+  <li class="cc-imp cc-imp-{{ i.kind }}">
+    {% if i.kind == 'attribute' %}<span class="cc-desig" title="+{{ i.bonus }} {{ i.attr }}">{{ i.attr }} +{{ i.bonus }}</span>
+    {% elif i.kind == 'special' %}<span class="cc-desig cc-desig-special" title="Hardwiring">★</span>
+    {% else %}<span class="cc-desig cc-desig-other">·</span>{% endif %}
+    <span class="cc-imp-name">{{ i.full }}</span>
+  </li>
+{%- endmacro %}
+<div class="cc" data-cid="{{ ch.character_id }}">
+  <header class="cc-head {{ 'full-set' if imp.full_set }}">
+    <img class="cc-portrait" src="https://images.evetech.net/characters/{{ ch.character_id }}/portrait?size=128" width="96" height="96" alt="">
+    <div class="cc-title">
+      <h2>{{ ch.name }}</h2>
+      <div class="muted small">{{ corp_name or 'Unknown corporation' }}{% if ch.is_admin %} · <span class="pill ok small">admin</span>{% endif %}</div>
+      <div class="cc-pills">
+        {% if q.clone_state == 'omega' %}<span class="pill ok small" title="Trains at Omega speed ({{ '{:,.0f}'.format(q.sp_per_hour) }} SP/h). ESI doesn't share the Omega expiry date, so the time left can't be shown.">Omega</span>
+        {% elif q.clone_state == 'alpha' %}<span class="pill warn small" title="Trains at Alpha speed ({{ '{:,.0f}'.format(q.sp_per_hour) }} SP/h).">Alpha</span>
+        {% elif sk.alpha_limited %}<span class="pill warn small" title="{{ sk.alpha_limited }} skills are held back by the Alpha limit.">Alpha</span>
+        {% else %}<span class="pill small muted" title="Alpha or Omega shows once the skill queue is training (it's read from the training speed). ESI doesn't share the Omega expiry date.">Clone state unknown</span>{% endif %}
+        {% if imp.full_set %}<span class="pill small set-pill">+5 set</span>{% endif %}
+        {% if sk.total_sp is not none %}<span class="pill small">{{ '{:,}'.format(sk.total_sp) }} SP</span>{% endif %}
+        {% if sk.unallocated_sp %}<span class="pill warn small">{{ '{:,}'.format(sk.unallocated_sp) }} unallocated</span>{% endif %}
+        {% if q.sp_per_hour %}<span class="pill small" title="Current training speed">{{ '{:,.0f}'.format(q.sp_per_hour) }} SP/h</span>{% endif %}
+      </div>
+      {% if q.clone_state == 'omega' %}<div class="muted small cc-note">Omega time left isn't available from ESI.</div>{% endif %}
+    </div>
+    <button type="button" class="btn small cc-close" data-close aria-label="Close">✕</button>
+  </header>
+
+  <div class="cc-grid">
+    <section class="cc-sec">
+      <h3>Attributes</h3>
+      {% if imp.base_attributes %}
+      <table class="cc-attrs">
+        <thead><tr><th></th><th class="num">Base</th><th class="num">Implants</th><th class="num">Total</th></tr></thead>
+        <tbody>
+        {% for key, label, short in ATTR_ROWS %}
+          <tr><td>{{ label }}</td><td class="num">{{ imp.base_attributes[key] }}</td>
+            <td class="num {{ 'muted' if not imp.implant_bonus[key] }}">{{ '+' ~ imp.implant_bonus[key] if imp.implant_bonus[key] else '—' }}</td>
+            <td class="num"><strong>{{ imp.effective[key] }}</strong></td></tr>
+        {% endfor %}
+        </tbody>
+      </table>
+      <div class="cc-remap small">
+        {% if imp.remap_ready %}<span class="pill ok small">Yearly remap ready</span>
+        {% elif imp.next_remap %}Yearly remap {{ imp.next_remap | delta }} <span class="muted">· {{ imp.next_remap | dt }}</span>{% endif %}
+        <div class="muted">{{ imp.bonus_remaps }} bonus remap{{ 's' if imp.bonus_remaps != 1 }}{% if imp.last_remap %} · last remapped {{ imp.last_remap.strftime('%Y-%m-%d') }}{% endif %}</div>
+      </div>
+      {% else %}<p class="muted small">{{ 'Not synced yet.' if ch.track_skills else 'Skills tracking is off for this character.' }}</p>{% endif %}
+    </section>
+
+    <section class="cc-sec">
+      <h3>Implants <span class="muted small">{{ imp.implants | length }}/10</span></h3>
+      {% if not imp.has_implants_scope %}<p class="muted small">Link this character again with the implants scope to see them.</p>
+      {% elif imp.implants %}<ul class="cc-imps">{% for i in imp.implants %}{{ imp_item(i) }}{% endfor %}</ul>
+      {% else %}<p class="muted small">{{ 'None plugged in.' if imp.synced else 'Not synced yet.' }}</p>{% endif %}
+    </section>
+
+    <section class="cc-sec cc-queue">
+      <h3>Skill queue {% if q.entries %}<span class="muted small">{{ q.entries | length }} skill{{ 's' if q.entries | length != 1 }}{% if q.ends %} · ends {{ q.ends | delta }}{% endif %}</span>{% endif %}</h3>
+      {% if q.state == 'empty' %}<p class="small"><span class="pill bad small">Queue empty</span></p>
+      {% else %}
+        {% if q.paused %}<p class="small"><span class="pill warn small">Paused</span></p>{% endif %}
+        <ol class="cc-q">
+        {% for e in q.entries %}
+          <li class="{{ 'cc-q-now' if loop.first and not q.paused }}">
+            <span class="cc-q-name">{{ e.name }} {{ ROMAN.get(e.level, e.level) }}</span>
+            <span class="cc-q-when muted" {% if e.finish %}title="{{ e.finish | dt }}"{% endif %}>{{ e.finish | delta if e.finish else '—' }}</span>
+            {% if loop.first and q.pct is not none %}<div class="meter queue-meter"><span style="width:{{ (q.pct * 100) | round(1) }}%"></span></div>{% endif %}
+          </li>
+        {% endfor %}
+        </ol>
+      {% endif %}
+    </section>
+
+    <section class="cc-sec">
+      <h3>Clones</h3>
+      {% if not imp.has_clones_scope %}<p class="muted small">Link this character again with the clones scope to see them.</p>
+      {% else %}
+        <div class="small"><span class="muted">Home</span> {{ imp.home or '—' }}</div>
+        <div class="small cc-jump">
+          {% if imp.can_jump %}<span class="can-jump">Clone jump available</span>
+          {% elif imp.jump_ready %}Next clone jump {{ imp.jump_ready | delta }} <span class="muted">· {{ imp.jump_ready | dt }}</span>{% endif %}
+          <div class="muted">{% if imp.last_jump %}Last jump {{ imp.last_jump | delta }} · {% endif %}cooldown {{ 24 - imp.sync_level }}h (Infomorph Synchronizing {{ ROMAN.get(imp.sync_level, imp.sync_level) if imp.sync_level else '0' }})</div>
+        </div>
+        {% if imp.jump_clones %}
+        <ul class="cc-jcs">
+          {% for jc in imp.jump_clones %}
+          <li class="cc-jc">
+            <div class="cc-jc-head"><strong>{{ jc.name or 'Jump clone ' ~ loop.index }}</strong> <span class="muted small">{{ jc.labels | length }}/10</span></div>
+            <div class="small">{{ jc.where }}</div>
+            {% if jc.labels %}<ul class="cc-imps cc-imps-tight">{% for i in jc.labels %}{{ imp_item(i) }}{% endfor %}</ul>
+            {% else %}<div class="muted small">No implants</div>{% endif %}
+          </li>
+          {% endfor %}
+        </ul>
+        {% else %}<p class="muted small">No jump clones.</p>{% endif %}
+      {% endif %}
+    </section>
+  </div>
+</div>

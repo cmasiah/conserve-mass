@@ -155,9 +155,16 @@ def implant_rows(db: Session, chars: list[Character], now: datetime | None = Non
             "synced": bool(info),
             "implants": (labels := sorted((implant_label(names.get(i, str(i))) for i in imps),
                                           key=lambda x: (x["order"], x["full"]))),
+            "attr_implants": [i for i in labels if i["kind"] == "attribute"],
+            "other_implants": [i for i in labels if i["kind"] != "attribute"],
             # All five attribute slots at +5 (Improved): a full +5 set.
             "full_set": {i["attr"] for i in labels if i.get("bonus") == 5} == set(ATTRIBUTE_IMPLANTS.values()),
             "attributes": {a: attrs.get(a) for a in ATTRS} if attrs else {},
+            "base_attributes": (ea := effective_attributes(attrs, bonus := {
+                a: sum(i.get("bonus", 0) for i in labels if i.get("attr") == short)
+                for a, short in ATTR_SHORT.items()}))[0],
+            "effective": ea[1],
+            "implant_bonus": bonus,
             "bonus_remaps": attrs.get("bonus_remaps", 0) if attrs else None,
             "last_remap": _dt(attrs.get("last_remap_date")),
             "next_remap": next_remap,
@@ -166,9 +173,14 @@ def implant_rows(db: Session, chars: list[Character], now: datetime | None = Non
             "jump_clones": [{"name": jc.get("name") or "",
                              "where": _place(db, jc.get("location_id")),
                              "implants": sorted(jc_names.get(i, str(i))
-                                                for i in jc.get("implants", []))}
+                                                for i in jc.get("implants", [])),
+                             "labels": sorted((implant_label(jc_names.get(i, str(i)))
+                                               for i in jc.get("implants", [])),
+                                              key=lambda x: (x["order"], x["full"]))}
                             for jc in jcs],
             "jump_ready": jump_ready,
+            "last_jump": last_jump,
+            "sync_level": sync_lvl,
             "can_jump": bool(clones) and (jump_ready is None or jump_ready <= now),
         }
     return out
@@ -200,7 +212,9 @@ def queue_rows(db: Session, chars: list[Character], now: datetime | None = None)
         names = _names(db, {e["skill_id"] for e in entries})
         rows = [{"name": names.get(e["skill_id"], f"Skill {e['skill_id']}"),
                  "level": e.get("level"), "start": _dt(e.get("start")),
-                 "finish": _dt(e.get("finish"))} for e in entries]
+                 "finish": _dt(e.get("finish")), "start_sp": e.get("start_sp"),
+                 "end_sp": e.get("end_sp")} for e in entries]
+        rate = training_rate(rows)
         cur = rows[0] if rows else None
         pct = None
         if cur and cur["start"] and cur["finish"] and cur["finish"] > cur["start"]:
@@ -209,16 +223,41 @@ def queue_rows(db: Session, chars: list[Character], now: datetime | None = None)
         ends = rows[-1]["finish"] if rows and all(r["finish"] for r in rows) else None
         out[ch.character_id] = {
             "entries": rows, "current": cur, "pct": pct, "paused": paused, "ends": ends,
+            "sp_per_hour": rate, "clone_state": clone_state(rate),
             "state": ("empty" if not rows else "paused" if paused
                       else "short" if ends and ends - now < timedelta(hours=24) else "training"),
         }
     return out
 
 
+def training_rate(rows: list[dict]) -> float | None:
+    """SP per hour of the first queue entry ESI gave full timing and SP figures for."""
+    for r in rows:
+        if r.get("start") and r.get("finish") and r.get("start_sp") is not None and r.get("end_sp"):
+            hours = (r["finish"] - r["start"]).total_seconds() / 3600
+            if hours > 0.05 and r["end_sp"] > r["start_sp"]:
+                return (r["end_sp"] - r["start_sp"]) / hours
+    return None
+
+
+# Omega trains at (primary + secondary / 2) SP a minute; Alpha at half that. Attributes run
+# 17-32 with implants, so Omega is never under 1,530 SP/h and Alpha never over 1,440
+# (cerebral accelerators can push an Alpha past that line).
+OMEGA_MIN_RATE = 1500
+
+
+def clone_state(rate: float | None) -> str | None:
+    if rate is None:
+        return None
+    return "omega" if rate >= OMEGA_MIN_RATE else "alpha"
+
+
 # ------------------------------------------------------------------ implant labels
 
 import re as _re
 
+ATTR_SHORT = {"perception": "Per", "memory": "Mem", "willpower": "Wil", "intelligence": "Int",
+              "charisma": "Cha"}
 ATTRIBUTE_IMPLANTS = {"Ocular Filter": "Per", "Memory Augmentation": "Mem", "Neural Boost": "Wil",
                       "Cybernetic Subprocessor": "Int", "Social Adaptation Chip": "Cha"}
 GRADES = {"Basic": 3, "Standard": 4, "Improved": 5}
@@ -240,8 +279,37 @@ def implant_label(name: str) -> dict:
             grade, bonus = m["grade"], GRADES[m["grade"]]
         else:
             return {"text": name, "full": name, "kind": "other", "order": 9}
-        return {"text": f"{grade} +{bonus}", "attr": attr, "bonus": bonus, "full": name, "kind": "attribute",
+        return {"text": f"{grade} +{bonus}", "short": f"{attr} +{bonus}", "attr": attr,
+                "bonus": bonus, "full": name, "kind": "attribute",
                 "order": list(ATTRIBUTE_IMPLANTS.values()).index(attr)}
-    special = bool(_SPECIAL_RE.search(name or ""))
-    return {"text": name, "full": name, "kind": "special" if special else "other",
-            "order": 6 if special else 7}
+    special = _SPECIAL_RE.search(name or "")
+    short = name
+    if special:
+        # "Eifyr and Co. 'Alchemist' Biology BY-810" -> "Alchemist BY-810"
+        code = (name or "").split()[-1]
+        short = special.group(0).strip("'")
+        if _CODE_RE.match(code):
+            short += " " + code
+    return {"text": name, "short": short, "full": name,
+            "kind": "special" if special else "other", "order": 6 if special else 7}
+
+
+_CODE_RE = _re.compile(r"^[A-Z]{1,4}-?\d{1,4}[A-Z]?$")
+BASE_ATTRIBUTE_POINTS = 99      # 5 x 17 + 14 remappable points, without implants
+
+
+def effective_attributes(attrs: dict, bonus: dict) -> tuple[dict, dict, bool]:
+    """(base, effective, implants_included). ESI's /attributes gives the remapped values;
+    the five base values always add up to 99, so anything above that is implant bonus
+    already counted in. Otherwise the implant bonus is added on top."""
+    if not attrs or any(attrs.get(a) is None for a in ATTRS):
+        return {}, {}, False
+    total_bonus = sum(bonus.get(a, 0) for a in ATTRS)
+    included = total_bonus > 0 and sum(attrs[a] for a in ATTRS) > BASE_ATTRIBUTE_POINTS
+    if included:
+        base = {a: attrs[a] - bonus.get(a, 0) for a in ATTRS}
+        eff = {a: attrs[a] for a in ATTRS}
+    else:
+        base = {a: attrs[a] for a in ATTRS}
+        eff = {a: attrs[a] + bonus.get(a, 0) for a in ATTRS}
+    return base, eff, included

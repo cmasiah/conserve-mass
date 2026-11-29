@@ -276,6 +276,25 @@ def characters(request: Request, tab: str = "list", db: Session = Depends(get_db
                   now=utcnow(), sync_feeds=sync_info.feeds(db, "industry"))
 
 
+@router.get("/characters/{character_id}/card")
+def character_card(request: Request, character_id: int, db: Session = Depends(get_db)):
+    """Detail card for one character (opened as a dialog from the Characters tabs)."""
+    from app.services import charinfo
+    from app.web.templating import templates
+    ch = db.get(Character, character_id)
+    if not ch:
+        raise HTTPException(404)
+    corp = db.get(EntityName, ch.corporation_id) if ch.corporation_id else None
+    corp_row = db.get(Corporation, ch.corporation_id) if ch.corporation_id else None
+    return templates.TemplateResponse(request, "partials/char_card.html", {
+        "ch": ch, "corp_name": (corp_row.name if corp_row and corp_row.name else
+                                corp.name if corp else ""),
+        "imp": charinfo.implant_rows(db, [ch])[character_id],
+        "sk": charinfo.skill_rows(db, [ch])[character_id],
+        "q": charinfo.queue_rows(db, [ch])[character_id],
+        "now": utcnow()})
+
+
 @router.post("/characters/{character_id}/track")
 def set_tracking(request: Request, character_id: int, csrf: str = Form(""),
                  what: str = Form(""), on: str = Form(""), db: Session = Depends(get_db)):

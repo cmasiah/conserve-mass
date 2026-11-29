@@ -288,7 +288,12 @@ def _refetch_if_missing(db: Session, cid: int, part: str, etag_key: str) -> None
     If it's missing (e.g. after an update added it), drop the ETag so ESI sends it all
     again instead of "not modified"."""
     from app.services import charinfo
-    if part not in charinfo.get(db, cid):
+    data = charinfo.get(db, cid)
+    stale = part not in data
+    if part == "queue" and not stale:
+        # Queues stored before the SP figures were kept: fetch once more to fill them in.
+        stale = any("end_sp" not in e for e in data.get("queue") or [])
+    if stale:
         state = db.get(SyncState, etag_key)
         if state is not None and (state.etag or state.expires_at):
             state.etag, state.expires_at = None, None
@@ -378,7 +383,9 @@ def store_skill_queue(db: Session, cid: int, entries: list[dict]) -> SkillQueue:
     row.queued = json.dumps(top)
     from app.services import charinfo
     charinfo.update(db, cid, queue=[{"skill_id": e["skill_id"], "level": e.get("finished_level"),
-                                     "start": e.get("start_date"), "finish": e.get("finish_date")}
+                                     "start": e.get("start_date"), "finish": e.get("finish_date"),
+                                     "start_sp": e.get("training_start_sp"),
+                                     "end_sp": e.get("level_end_sp")}
                                     for e in live])
     row.updated_at = now
     db.merge(row)
