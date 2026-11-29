@@ -163,7 +163,31 @@
 </script>
 {% endif %}
 <main>
-  {% if flash %}<div class="flash {{ flash.level }}">{{ flash.msg }}</div>{% endif %}
+  {% if flash and flash.level == 'update' %}
+  <div class="update-drop" role="status"><span class="ud-icon">⬆</span><span>{{ flash.msg }}</span>
+    <button type="button" class="ud-x" aria-label="Close">✕</button></div>
+  {% elif flash %}<div class="flash {{ flash.level }}">{{ flash.msg }}</div>{% endif %}
+  {% set vi = version_info() %}
+  {% if vi.update_available and request.url.path in ('/', '/system') and not (flash and flash.level == 'update') %}
+  <div class="update-drop" role="status" data-key="upd:{{ vi.available_text }}"><span class="ud-icon">⬆</span>
+    <span>{{ vi.available_text }}</span>
+    {% if request.url.path != '/system' %}<a class="ud-go" href="/system">View</a>{% endif %}
+    <button type="button" class="ud-x" aria-label="Dismiss">✕</button></div>
+  {% endif %}
+  <script>
+  (() => {
+    document.querySelectorAll('.update-drop').forEach(el => {
+      const key = el.dataset.key;
+      try { if (key && sessionStorage.getItem(key)) { el.remove(); return; } } catch (e) {}
+      requestAnimationFrame(() => setTimeout(() => el.classList.add('in'), 60));
+      el.querySelector('.ud-x').addEventListener('click', () => {
+        el.classList.remove('in');
+        try { if (key) sessionStorage.setItem(key, '1'); } catch (e) {}
+        setTimeout(() => el.remove(), 350);
+      });
+    });
+  })();
+  </script>
   {% block content %}{% endblock %}
 </main>
 </body>

@@ -482,9 +482,9 @@ async def check_updates(request: Request, csrf: str = Form("")):
     if info.error:
         flash(request, info.error, "error")
     elif info.update_available:
-        flash(request, f"Version {info.latest_label} is available.")
+        flash(request, info.available_text, "update")
     else:
-        flash(request, f"You're up to date ({info.current_label}).")
+        flash(request, f"You're up to date ({info.current_label}).", "update")
     return _redirect("/system")
 
 
