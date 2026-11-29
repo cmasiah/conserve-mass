@@ -39,9 +39,20 @@ def _map(db):
     db.commit()
 
 
-def _store(db, rows):
+REQUESTER = "Small Industries Services"
+
+
+def _store(db, rows, authorize=True):
+    """Store contracts; the test requester is named and on the authorized list."""
+    from app.models import Customer
+    from app.services import bulk
     from app.services.contract_sync import store_batch
     out = store_batch(db, CORP, rows, {})
+    cust = db.get(Customer, ISSUER)
+    if cust is not None and not cust.name:
+        cust.name = REQUESTER
+    if authorize:
+        bulk.save_requesters(db, REQUESTER)
     db.commit()
     return out
 
@@ -228,6 +239,11 @@ def test_only_real_haul_requests_become_jobs_and_dead_jobs_close(db, monkeypatch
     async def get(path, token=None, params=None):
         return []
     monkeypatch.setattr(esi, "get", get)
+    from app.models import Customer
+    for cid in (90000903, 90000904):
+        db.get(Customer, cid).corporation_name = "Gotime Industries"
+    bulk.save_requesters(db, f"{REQUESTER}\nGotime Industries")
+    db.commit()
     # Simulate an older version having grouped everything into jobs.
     bulk.assign_jobs(db, list(db.scalars(select(Contract))))
     db.commit()
@@ -263,3 +279,73 @@ def test_warning_window_is_set_on_the_notifications_page(client, seeded):
     client.post("/settings/notifications", data={"csrf": csrf, "expiry_hours": "36"})
     prefs.invalidate()
     assert prefs.expiry_hours(seeded) == 36
+
+
+
+def test_only_authorized_requesters_market_sales_are_not_returns_and_no_retry_loop(db, monkeypatch):
+    """Your haulers' hand-offs and anyone not on the list never become jobs; a market sale
+    to a requester isn't a 'return'; a contract ESI has no items for is asked about once."""
+    from app.esi import client as esi
+    from app.models import BulkJob, Contract, Customer, Notification
+    from app.services import bulk, prefs
+    prefs.save(db, {"kind_bulk_job": "1"})
+    now = datetime.now(timezone.utc)
+    _store(db, [bulk_raw(1, 5001, 30),                                   # Small Industries
+                bulk_raw(2, 5001, 30, issuer=91000001),                  # a hauler alt
+                bulk_raw(3, 5001, 30, issuer=91000002, status="finished")])  # anyone else
+    db.get(Customer, 91000001).name = "Nyxx Cesaille"
+    db.commit()
+    calls = []
+
+    async def get(path, token=None, params=None):
+        calls.append(path)
+        raise esi.EsiError(404, '{"error":"Contract not found!"}')
+    monkeypatch.setattr(esi, "get", get)
+    asyncio.run(bulk.after_sync(CORP, "tok"))
+    asyncio.run(bulk.after_sync(CORP, "tok"))
+    assert calls == ["/corporations/98000001/contracts/1/items"]      # once, then remembered
+    jobs = db.scalars(select(BulkJob)).all()
+    assert [j.issuer_id for j in jobs] == [ISSUER]
+    # A job with contracts still to accept, issued now: one alert.
+    assert db.scalars(select(Notification).where(Notification.kind == "bulk_job")).all()
+
+    # A market sale to Small Industries while nothing is in our hands: not a return.
+    sale = {"contract_id": 900, "type": "item_exchange", "status": "finished", "price": 9e9,
+            "issuer_id": 2112000001, "issuer_corporation_id": CORP, "for_corporation": True,
+            "assignee_id": ISSUER, "date_issued": _iso(now), "date_completed": _iso(now)}
+    assert bulk.match_returns(db, CORP, [sale]) == 0
+    db.commit()
+    job = db.scalars(select(BulkJob)).one()
+    assert job.status == "new" and job.paid_at is None and job.earned_isk == 0
+
+    # Remove the requester: their job goes, with its earnings and collateral.
+    bulk.save_requesters(db, "Gotime Industries")
+    db.commit()
+    asyncio.run(bulk.after_sync(CORP, "tok"))
+    assert db.scalars(select(BulkJob)).all() == []
+
+
+def test_old_jobs_do_not_alert(db, monkeypatch):
+    from app.esi import client as esi
+    from app.models import Notification
+    from app.services import bulk, prefs
+    prefs.save(db, {"kind_bulk_job": "1"})
+    _store(db, [bulk_raw(1, 5001, 60 * 24 * 5, status="finished")])    # 5 days old, accepted
+
+    async def get(path, token=None, params=None):
+        return []
+    monkeypatch.setattr(esi, "get", get)
+    asyncio.run(bulk.after_sync(CORP, "tok"))
+    assert not db.scalars(select(Notification).where(Notification.kind == "bulk_job")).all()
+
+
+def test_requesters_are_saved_from_the_page(client, seeded):
+    from app.services import bulk
+    page = client.get("/contracts/bulk").text
+    assert "Bulk requesters" in page
+    csrf = re.search(r'name="csrf" value="([^"]+)"', page).group(1)
+    r = client.post("/contracts/bulk/requesters", data={"csrf": csrf,
+                    "names": "Small Industries Services\ngotime industries\nGotime Industries"},
+                    follow_redirects=False)
+    assert r.status_code == 303
+    assert bulk.requesters(seeded) == ["Small Industries Services", "gotime industries"]

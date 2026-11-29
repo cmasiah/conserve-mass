@@ -70,3 +70,9 @@ ol.steps { list-style: none; margin: 0; padding: 0 12px 10px; }
 .ladder tr.chosen td { background: rgba(70,190,120,.08); }
 .ok-text { color: var(--ok); } .bad-text { color: var(--bad); }
 .flash.warn { background: rgba(255,176,32,.08); border-color: rgba(255,176,32,.35); color: var(--text); }
+.requesters { margin-bottom: 14px; }
+.requesters > summary { display: flex; gap: 10px; align-items: baseline; cursor: pointer; list-style: none; }
+.requesters > summary::-webkit-details-marker { display: none; }
+.requesters > summary .link { margin-left: auto; color: var(--accent-2); }
+.requesters-form { display: grid; gap: 8px; margin-top: 10px; max-width: 640px; }
+.requesters-form button { justify-self: start; }

@@ -14,6 +14,20 @@
   <span class="small muted">Item-exchange contracts assigned to the corp, grouped per requester (issued within 2 hours of each other).</span>
 </div>
 
+<details class="card requesters" {{ 'open' if not requesters }}>
+  <summary><strong>Bulk requesters</strong>
+    <span class="small muted">{% if requesters %}{{ requesters | join(' · ') }}{% else %}none yet: no item exchange becomes a bulk job until you add one{% endif %}</span>
+    <span class="small link">edit</span></summary>
+  <form method="post" action="/contracts/bulk/requesters" class="requesters-form">
+    <input type="hidden" name="csrf" value="{{ csrf }}">
+    <textarea name="names" rows="3" placeholder="Small Industries Services&#10;Gotime Industries">{{ requesters | join('
+') }}</textarea>
+    <div class="small muted">One per line: a <strong>corporation</strong> or <strong>character</strong> name, as in game. Only 0-ISK item exchanges they assign to the corp become bulk jobs.
+      Market sales, your own haulers' hand-offs and anyone else's contracts are left alone. Removing a name drops their jobs (and the revenue and collateral counted from them) on the next sync.</div>
+    <button class="small">Save</button>
+  </form>
+</details>
+
 {% if jobs %}
 <table class="bulk-table">
   <thead><tr>
