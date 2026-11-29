@@ -265,6 +265,35 @@ def _naglfar_x2(client, seeded, monkeypatch):
     return csrf
 
 
+def test_tree_merges_rows_groups_raw_and_bulk_buys(client, seeded, monkeypatch):
+    from app.services import mfg
+    from app.web.routes.manufacturing import _quick_buy, _tree
+    csrf = _naglfar_x2(client, seeded, monkeypatch)
+    client.post("/industry/manufacturing/row/0", data={"csrf": csrf, "clone": "1"})
+    seeded.expire_all()
+    data = mfg.project_data(mfg.draft(seeded))
+    res = mfg.compute(seeded, data)
+    tree = _tree(seeded, res, data)
+    assert len(tree) == 1 and tree[0]["rows"] == 2 and tree[0]["qty"] == 4 and tree[0]["njobs"] == 4
+    assert [c["type_id"] for c in tree[0]["children"]] == [PART]
+    assert [g["key"] for g in tree[0]["raw"]] == ["minerals"] and tree[0]["raw"][0]["items"][0]["short"] == "JBV"
+    qb = _quick_buy(seeded, res, data)
+    assert PART in {it["type_id"] for g in qb for it in g["items"]} and HULL not in {it["type_id"] for g in qb for it in g["items"]}
+    page = client.get("/industry/manufacturing").text
+    assert 'id="price-drawer"' in page and "Quick buy" in page and "Minerals" in page
+    client.post("/industry/manufacturing/buy-bulk", data={"csrf": csrf, "ids": str(PART), "buy": "1"})
+    seeded.expire_all()
+    assert mfg.project_data(mfg.draft(seeded))["buy"] == [PART]
+    assert "Clear buys (1)" in client.get("/industry/manufacturing").text
+    client.post("/industry/manufacturing/buy-bulk", data={"csrf": csrf, "clear": "1"})
+    seeded.expire_all()
+    assert mfg.project_data(mfg.draft(seeded))["buy"] == []
+    # The drawer saves prices and comes back to the tree.
+    r = client.post("/industry/manufacturing/settings/prices", data={"csrf": csrf, "back": "build", "cs_minerals": "sell"},
+                    follow_redirects=False)
+    assert r.headers["location"].endswith("#tree") and mfg.settings(seeded)["cat_sources"] == {"minerals": "sell"}
+
+
 def test_stockpile_and_running_jobs_cover_part_of_the_build(client, seeded, monkeypatch):
     from datetime import timedelta
     from app.db import utcnow
@@ -294,7 +323,7 @@ def test_stockpile_and_running_jobs_cover_part_of_the_build(client, seeded, monk
     assert res.material_cost < res.material_cost_before and res.job_cost < res.job_cost_before
     assert res.stock_used == pytest.approx(3 * res.price[PART] + res.plan.from_stock[TRIT] * 4.5)
     page = client.get("/industry/manufacturing").text
-    assert "AC2E-3 build hangar" in page and "in production" in page and "before stock" in page
+    assert "AC2E-3 build hangar" in page and "2 running" in page and "before stock" in page
     # Turning the jobs off: only the stockpile counts.
     client.post("/industry/manufacturing/stock", data={"csrf": csrf, "stock_mode": "watched", "use_jobs": "0"})
     seeded.expire_all()

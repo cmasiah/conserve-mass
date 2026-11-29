@@ -1,5 +1,6 @@
 {% extends "base.html" %}
 {% from "partials/clip.html" import type_icon %}
+{% from "partials/mfg_prices.html" import cat_rows, ship_box %}
 {% block title %}Manufacturing · {{ APP_NAME }}{% endblock %}
 {% block head %}<link rel="stylesheet" href="/static/manufacturing.css?v={{ ASSET_V }}">{% endblock %}
 {% macro info(title) -%}
@@ -270,34 +271,82 @@
 {% if res.missing_adjusted %}<p class="small warn-text">No CCP adjusted price yet for {{ res.missing_adjusted | length }} material{{ 's' if res.missing_adjusted | length != 1 }}: job fees count them as 0 until the hourly refresh.</p>{% endif %}
 
 <section class="card" id="tree">
-  <div class="sec-head"><h3>Production tree</h3><span class="small muted">From each item down to what you buy. Switch any made item to <em>Buy</em> to stop building it.</span>
-    <span class="spacer"></span><button type="button" class="small" data-tree="open">Expand all</button><button type="button" class="small" data-tree="close">Collapse all</button></div>
+  <div class="sec-head"><h3>Production tree</h3><span class="small muted">Each product once, made parts nested, raw materials grouped. Flip any made part to <em>Buy</em>.</span></div>
+  <div class="toolbar tree-tools">
+    {% if quick_buy %}
+    <details class="quick-buy" id="quick-buy"><summary class="btn small">Quick buy ▾</summary>
+      <div class="qb-panel">
+        <p class="small muted">Buy a whole group instead of building it, or pick single parts. One click covers every job that uses them.</p>
+        {% for g in quick_buy %}
+        <div class="qb-group">
+          <div class="qb-head"><strong>{{ g.group }}</strong> <span class="small muted">{{ g.n_buy }}/{{ g['items'] | length }} bought</span><span class="spacer"></span>
+            <form method="post" action="/industry/manufacturing/buy-bulk" class="inline auto"><input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="ids" value="{{ g['items'] | map(attribute='type_id') | join(',') }}">
+              {% if g.n_buy < g['items'] | length %}<button class="small" name="buy" value="1">Buy all</button>{% endif %}
+              {% if g.n_buy %}<button class="small" name="buy" value="0">Build all</button>{% endif %}</form></div>
+          <div class="qb-items">{% for it in g['items'] %}
+            <form method="post" action="/industry/manufacturing/step/{{ it.type_id }}" class="inline auto"><input type="hidden" name="csrf" value="{{ csrf }}">
+              <button class="qb-item {{ 'on' if it.buy }}" name="buy" value="{{ '0' if it.buy else '1' }}" title="{{ 'Bought: click to build it' if it.buy else 'Built: click to buy it' }}">{{ icon(it.type_id, 16) }} {{ it.name }}</button></form>{% endfor %}</div>
+        </div>{% endfor %}
+      </div>
+    </details>{% endif %}
+    {% if data.buy %}<form method="post" action="/industry/manufacturing/buy-bulk" class="inline auto"><input type="hidden" name="csrf" value="{{ csrf }}"><button class="small" name="clear" value="1" title="Build every part again">Clear buys ({{ data.buy | length }})</button></form>{% endif %}
+    <button type="button" class="small" data-drawer="price-drawer">Prices ⚙</button>
+    <button type="button" class="small" data-tree="open">Expand all</button><button type="button" class="small" data-tree="close">Collapse all</button></div>
+  {% macro need(n) -%}
+    <span class="tn-need"><span><span class="tn-n">{{ '{:,}'.format(n.qty) }}</span><span class="muted"> needed</span></span>
+      {% if n.have %}<span class="tn-have {{ 'ok-text' if n.have >= n.qty }}">{{ '{:,}'.format(n.have) }} in stock</span>{% endif %}
+      {% if n.jobs %}<span class="tn-have info-text">{{ '{:,}'.format(n.jobs) }} running</span>{% endif %}</span>
+  {%- endmacro %}
+  {% macro bb(n) -%}
+    <form method="post" action="/industry/manufacturing/step/{{ n.type_id }}" class="inline auto tn-bb"><input type="hidden" name="csrf" value="{{ csrf }}">
+      <div class="seg mini"><button name="buy" value="0" class="{{ 'on' if not n.buy_choice }}" title="Build it">Build</button><button name="buy" value="1" class="{{ 'on buy' if n.buy_choice }}" title="Buy it instead: {{ n.short or 'market' }} {{ n.price | isk if n.price else 'no price' }} each">Buy{% if n.short %} · {{ n.short }}{% endif %}{% if n.price %} {{ n.price | isk }}{% endif %}</button></div></form>
+  {%- endmacro %}
+  {% macro raw_group(g, depth) -%}
+    <details class="tn rawg" style="--d: {{ depth }}">
+      <summary><span class="tn-need"></span><span class="tn-main"><span class="tn-chev"></span><span class="tn-name">{{ g.label }}</span>
+        <span class="small muted">{{ g['items'] | length }} item{{ 's' if g['items'] | length != 1 }}</span></span>
+        <span class="tn-isk">{{ g.isk | isk if g.isk else '' }}</span></summary>
+      {% for n in g['items'] %}
+      <div class="tn leaf" style="--d: {{ depth + 1 }}">{{ need(n) }}<span class="tn-main">{{ icon(n.type_id, 18) }} <span class="tn-name">{{ n.name }}</span>
+        <span class="pill small src-pill" title="Priced at">{{ n.short or 'buy' }}{% if n.price %} · {{ n.price | isk }}{% endif %}</span></span>
+        <span class="tn-isk">{{ n.isk | isk if n.isk else '' }}</span></div>
+      {% endfor %}
+    </details>
+  {%- endmacro %}
   {% macro tnode(n, depth) %}
     {% set st = n.step %}
-    {% if n.children %}
-    <details class="tn d{{ depth }}" {{ 'open' if depth < 1 }}>
-      <summary><span class="tn-chev"></span>{{ icon(n.type_id, 18) }} <span class="tn-name">{{ n.name }}</span>
-        <span class="tn-qty">× {{ '{:,}'.format(n.qty) }}</span>
-        <span class="pill small {{ 'act-r' if st.recipe.activity == 'reaction' else 'act-m' }}">{{ 'react' if st.recipe.activity == 'reaction' else 'build' }} · {{ st.runs }} run{{ 's' if st.runs != 1 }}{% if st.jobs | length > 1 %} in {{ st.jobs | length }} jobs{% endif %}</span>
-        {% if st.excess %}<span class="small muted">+{{ '{:,}'.format(st.excess) }} spare</span>{% endif %}
-        {% if p.from_stock.get(n.type_id) %}<span class="pill small stock-pill" title="Taken from the stockpile first (whole build)">{{ '{:,}'.format(p.from_stock[n.type_id]) }} in stock</span>{% endif %}
-        {% if p.from_jobs.get(n.type_id) %}<span class="pill small info" title="Coming out of jobs already running (whole build)">{{ '{:,}'.format(p.from_jobs[n.type_id]) }} in production</span>{% endif %}
-        {% if depth > 0 %}<form method="post" action="/industry/manufacturing/step/{{ n.type_id }}" class="inline auto tn-buy"><input type="hidden" name="csrf" value="{{ csrf }}"><button name="buy" value="1" class="small" title="Buy this instead of building it">Buy instead</button></form>{% endif %}
-      </summary>
-      <div class="tn-kids">{% for c in n.children %}{{ tnode(c, depth + 1) }}{% endfor %}</div>
+    {% if n.children or n.raw %}
+    <details class="tn" style="--d: {{ depth }}" {{ 'open' if depth < 1 }}>
+      <summary>{{ need(n) }}<span class="tn-main"><span class="tn-chev"></span>{{ icon(n.type_id, 18) }} <span class="tn-name">{{ n.name }}</span>
+        {% if depth > 0 %}{{ bb(n) }}{% elif n.rows > 1 %}<span class="pill small" title="Identical build-list rows, shown together">{{ n.rows }} rows</span>{% endif %}
+        <span class="pill small {{ 'act-r' if st.recipe.activity == 'reaction' else 'act-m' }}">{{ 'react' if st.recipe.activity == 'reaction' else 'build' }} · {{ '{:,}'.format(n.runs) }} run{{ 's' if n.runs != 1 }}{% if n.njobs > 1 %} in {{ n.njobs }} jobs{% endif %}</span>
+        {% if st.excess %}<span class="small muted">+{{ '{:,}'.format(st.excess) }} spare</span>{% endif %}</span>
+        <span class="tn-isk"></span></summary>
+      {% for c in n.children %}{{ tnode(c, depth + 1) }}{% endfor %}
+      {% for g in n.raw %}{{ raw_group(g, depth + 1) }}{% endfor %}
     </details>
     {% else %}
-    <div class="tn leaf d{{ depth }}">{{ icon(n.type_id, 18) }} <span class="tn-name">{{ n.name }}</span> <span class="tn-qty">× {{ '{:,}'.format(n.qty) }}</span>
+    <div class="tn leaf" style="--d: {{ depth }}">{{ need(n) }}<span class="tn-main">{{ icon(n.type_id, 18) }} <span class="tn-name">{{ n.name }}</span>
       {% if n.covered %}<span class="pill small ok" title="Nothing to make: stock and running jobs cover it">covered</span>
-      {% elif n.buy_choice %}<span class="pill small warn">buying</span><form method="post" action="/industry/manufacturing/step/{{ n.type_id }}" class="inline auto tn-buy"><input type="hidden" name="csrf" value="{{ csrf }}"><button name="buy" value="0" class="small">Build instead</button></form>
-      {% else %}<span class="pill small">buy</span>{% endif %}
-      {% if n.stock %}<span class="pill small stock-pill" title="Taken from the stockpile (whole build)">{{ '{:,}'.format(n.stock) }} in stock</span>{% endif %}
-      {% if n.jobs %}<span class="pill small info" title="Coming out of jobs already running (whole build)">{{ '{:,}'.format(n.jobs) }} in production</span>{% endif %}
-      <span class="small muted">{{ (n.qty * res.price.get(n.type_id, 0)) | isk if res.price.get(n.type_id) and not n.covered else '' }}</span></div>
+      {% elif n.made %}{{ bb(n) }}{% endif %}</span>
+      <span class="tn-isk">{{ n.isk | isk if n.isk else '' }}</span></div>
     {% endif %}
   {% endmacro %}
-  <div class="tree">{% for n in tree %}{{ tnode(n, 0) }}{% endfor %}</div>
+  <div class="tree">
+    <div class="tn-headrow small muted"><span class="tn-need">Needed / on hand</span><span class="tn-main">Item</span><span class="tn-isk">To buy</span></div>
+    {% for n in tree %}{{ tnode(n, 0) }}{% endfor %}</div>
 </section>
+
+<aside class="drawer" id="price-drawer" hidden>
+  <div class="drawer-head"><strong>Prices</strong><span class="spacer"></span><button type="button" class="icon-btn" data-drawer-close title="Close">✕</button></div>
+  <form method="post" action="/industry/manufacturing/settings/prices" class="auto drawer-body">
+    <input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="back" value="build">
+    <p class="small muted">How each kind of material is priced. Changes apply straight away; the same settings live on the Settings tab.</p>
+    {{ cat_rows(s, categories, source_choices, cat_defaults, cat_counts) }}
+    <h4>Shipping</h4>
+    {{ ship_box(s) }}
+  </form>
+</aside>
 
 <section class="card" id="steps">
   <div class="sec-head"><h3>Jobs</h3><span class="small muted">Everything made, from the top of the tree down. Click a column to sort.</span></div>

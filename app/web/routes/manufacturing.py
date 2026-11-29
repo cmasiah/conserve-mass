@@ -79,22 +79,6 @@ def _price_ctx(db: Session, data: dict) -> dict:
             "cat_defaults": supply.CATEGORY_DEFAULTS, "cat_counts": counts, "max_markets": supply.MAX_MARKETS}
 
 
-def _groups_in(db: Session, data: dict) -> list[tuple[int, str, int]]:
-    """(group id, name, how many types) for what the current build buys, plus groups
-    that already have a price source set."""
-    from app.models import SdeGroup, SdeType
-    rec = mfg.recipes(db)
-    s = mfg.settings(db)
-    ids = {t for t in mfg.tree_types(rec, data["rows"]) if t not in rec or t in set(data["buy"])}
-    counts: dict[int, int] = {}
-    for t in db.scalars(select(SdeType).where(SdeType.type_id.in_(ids))) if ids else []:
-        counts[t.group_id] = counts.get(t.group_id, 0) + 1
-    for g in (s.get("group_sources") or {}):
-        counts.setdefault(int(g), 0)
-    names = {g.group_id: g.name for g in db.scalars(select(SdeGroup).where(SdeGroup.group_id.in_(set(counts))))} if counts else {}
-    return sorted(((g, names.get(g, f"Group {g}"), n) for g, n in counts.items()), key=lambda x: x[1])
-
-
 @router.get("")
 async def page(request: Request, tab: str = "build", db: Session = Depends(get_db)):
     tab = tab if tab in ("build", "settings") else "build"
@@ -140,7 +124,9 @@ async def page(request: Request, tab: str = "build", db: Session = Depends(get_d
         res = mfg.compute(db, data)
         ctx["res"] = res
         ctx["row_names"] = mfg.names(db, {r["type_id"] for r in data["rows"]})
-        ctx["tree"] = _tree(res, data)
+        ctx["tree"] = _tree(db, res, data)
+        ctx["quick_buy"] = _quick_buy(db, res, data)
+        ctx.update(_price_ctx(db, data))
         ctx["buy_rows"] = _buy_rows(res)
         ctx["sell_history"] = {t: supply.history(db, "sell", t, 8) for t in res.sell}
         ctx["bpc_history"] = {t: supply.history(db, "bpc", t, 8)
@@ -202,27 +188,80 @@ def _buy_rows(res: mfg.Result) -> list[dict]:
     return sorted(out, key=lambda r: (-(r["buy"] * r["price"]), -(r["need"] * r["price"])))
 
 
-def _tree(res: mfg.Result, data: dict) -> list[dict]:
-    """Each build-list row with everything under it, for the production tree."""
+def _tree(db: Session, res: mfg.Result, data: dict) -> list[dict]:
+    """The production tree: each product once (identical build-list rows merged),
+    made items nested, and raw materials gathered per category under each item."""
+    rec = mfg.recipes(db)
     steps = {s.type_id: s for s in res.plan.steps if s.row is None}
+    buy = set(data["buy"])
+    labels = dict(supply.CATEGORIES)
+    order = {k: i for i, (k, _l) in enumerate(supply.CATEGORIES)}
 
-    def node(type_id: int, qty: int, seen: frozenset, step=None) -> dict:
-        step = step or steps.get(type_id)
-        kids = []
-        if step is not None and type_id not in seen:
-            for tid, n in sorted(step.materials.items(), key=lambda kv: res.names.get(kv[0], "")):
-                kids.append(node(tid, n, seen | {type_id}))
+    def base(type_id: int, qty: int) -> dict:
+        pr = res.price.get(type_id, 0)
+        det = res.price_detail.get(type_id) or {}
         return {"type_id": type_id, "name": res.names.get(type_id, f"Type {type_id}"), "qty": qty,
-                "step": step, "children": kids,
-                "bought": step is None and type_id not in res.plan.demand,
-                "covered": step is None and type_id in res.plan.demand,
-                "stock": res.plan.from_stock.get(type_id, 0), "jobs": res.plan.from_jobs.get(type_id, 0),
-                "buy_choice": type_id in set(data["buy"])}
-    out = []
+                "have": res.stock.get(type_id, 0), "stock": res.plan.from_stock.get(type_id, 0),
+                "jobs": res.plan.from_jobs.get(type_id, 0), "price": pr, "short": det.get("short") or "",
+                "made": type_id in rec, "buy_choice": type_id in buy}
+
+    def node(type_id: int, qty: int, seen: frozenset, step=None, mats=None, runs=None, njobs=None) -> dict:
+        step = step or steps.get(type_id)
+        n = base(type_id, qty)
+        kids, raw = [], {}
+        if step is not None and type_id not in seen:
+            for tid, q in sorted((mats or step.materials).items(), key=lambda kv: res.names.get(kv[0], "")):
+                if tid in rec or tid in steps:
+                    kids.append(node(tid, q, seen | {type_id}))
+                else:
+                    leaf = base(tid, q)
+                    leaf["isk"] = q * leaf["price"]
+                    cat = (res.price_detail.get(tid) or {}).get("category") or "other"
+                    raw.setdefault(cat, []).append(leaf)
+        n.update(step=step, children=kids,
+                 raw=[{"key": c, "label": labels.get(c, c), "items": items,
+                       "isk": sum(i["isk"] for i in items)}
+                      for c, items in sorted(raw.items(), key=lambda kv: order.get(kv[0], 99))],
+                 runs=runs if runs is not None else (step.runs if step else 0),
+                 njobs=njobs if njobs is not None else (len(step.jobs) if step else 0),
+                 covered=step is None and type_id in res.plan.demand,
+                 isk=0 if step is not None or type_id in res.plan.demand else qty * n["price"])
+        return n
+
+    tops: dict[int, dict] = {}
     for s in res.plan.steps:
-        if s.row is not None:
-            out.append(node(s.type_id, s.units_needed, frozenset(), s))
+        if s.row is None:
+            continue
+        t = tops.setdefault(s.type_id, {"qty": 0, "mats": {}, "step": s, "runs": 0, "njobs": 0, "rows": 0})
+        t["qty"] += s.units_needed
+        t["runs"] += s.runs
+        t["njobs"] += len(s.jobs)
+        t["rows"] += 1
+        for m, q in s.materials.items():
+            t["mats"][m] = t["mats"].get(m, 0) + q
+    out = []
+    for tid, t in tops.items():
+        n = node(tid, t["qty"], frozenset(), t["step"], t["mats"], t["runs"], t["njobs"])
+        n["rows"] = t["rows"]
+        out.append(n)
     return out
+
+
+def _quick_buy(db: Session, res: mfg.Result, data: dict) -> list[dict]:
+    """Made items in the build, by item group, for switching whole groups to buy."""
+    buy = set(data["buy"])
+    rec = mfg.recipes(db)
+    tops = {s.type_id for s in res.plan.steps if s.row is not None}
+    ids = ({s.type_id for s in res.before.steps} | (buy & set(res.all_ids))) - tops
+    ids = {t for t in ids if t in rec}
+    tinfo = mfg.types(db, ids)
+    groups: dict[str, list] = {}
+    for t in ids:
+        g = mfg.group_name(db, tinfo.get(t)) or "Other"
+        groups.setdefault(g, []).append({"type_id": t, "name": res.names.get(t, str(t)), "buy": t in buy})
+    return [{"group": g, "items": sorted(items, key=lambda x: x["name"]),
+             "n_buy": sum(1 for x in items if x["buy"])}
+            for g, items in sorted(groups.items())]
 
 
 @router.get("/search")
@@ -352,6 +391,24 @@ async def edit_step(request: Request, type_id: int, db: Session = Depends(get_db
     mfg.save_project_data(row, data)
     db.commit()
     return _back(request, anchor="steps")
+
+
+@router.post("/buy-bulk")
+async def buy_bulk(request: Request, db: Session = Depends(get_db)):
+    """Switch many made items to buy or build at once (`ids`), or clear every buy."""
+    form = await request.form()
+    require_csrf(request, str(form.get("csrf", "")))
+    row = mfg.draft(db)
+    data = mfg.project_data(row)
+    if form.get("clear"):
+        data["buy"] = []
+    else:
+        ids = {int(x) for v in form.getlist("ids") for x in str(v).split(",") if x.strip().isdigit()}
+        buy = set(data["buy"])
+        data["buy"] = sorted(buy | ids if form.get("buy") == "1" else buy - ids)
+    mfg.save_project_data(row, data)
+    db.commit()
+    return _back(request, anchor="tree")
 
 
 @router.post("/stock")
@@ -714,6 +771,8 @@ async def save_price_settings(request: Request, db: Session = Depends(get_db)):
     mfg.save_settings(db, vals)
     db.commit()
     flash(request, "Prices and fees saved.")
+    if form.get("back") == "build":
+        return _back(request, anchor="tree")
     return _back(request, "settings", "prices")
 
 

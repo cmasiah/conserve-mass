@@ -72,6 +72,7 @@
     const y = window.scrollY;
     const open = [...document.querySelectorAll('#tree details[open]')].map(d => d.dataset.k);
     const openIds = [...document.querySelectorAll('#mfg-main details[id][open]')].map(d => d.id);
+    const drawers = [...document.querySelectorAll('#mfg-main .drawer:not([hidden])')].map(d => d.id);
     const r = await fetch(location.href, { credentials: 'same-origin' });
     const doc = new DOMParser().parseFromString(await r.text(), 'text/html');
     const a = main(), b = doc.getElementById('mfg-main') || doc.querySelector('main');
@@ -80,6 +81,7 @@
     keyTree();
     document.querySelectorAll('#tree details').forEach(d => { if (open.includes(d.dataset.k)) d.open = true; });
     openIds.forEach(id => { const d = document.getElementById(id); if (d) d.open = true; });
+    drawers.forEach(id => { const d = document.getElementById(id); if (d) d.hidden = false; });
     autoShow();
     wireSearch();
     restoreFilters();
@@ -115,6 +117,10 @@
     if (o) document.getElementById(o.dataset.open).showModal();
     const c = e.target.closest('[data-close]');
     if (c) c.closest('dialog').close();
+    const dr = e.target.closest('[data-drawer]');
+    if (dr) { const d = document.getElementById(dr.dataset.drawer); if (d) d.hidden = !d.hidden; }
+    const dc = e.target.closest('[data-drawer-close]');
+    if (dc) dc.closest('.drawer').hidden = true;
   });
 
   // ---- table filters (materials: to buy / covered; blueprints: need copies / covered)

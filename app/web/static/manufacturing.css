@@ -66,19 +66,48 @@ form.saving { opacity: .55; transition: opacity .1s; }
 
 /* Tree */
 .tree { font-size: 13px; }
-.tn { margin: 1px 0; }
-.tn > summary, .tn.leaf { display: flex; align-items: center; gap: 8px; padding: 4px 8px; border-radius: 8px;
-  list-style: none; cursor: pointer; }
+.tn { margin: 0; }
+.tn > summary, .tn.leaf, .tn-headrow { display: grid; grid-template-columns: 170px minmax(0, 1fr) 110px; align-items: center; gap: 10px;
+  padding: 3px 8px; border-radius: 6px; list-style: none; cursor: pointer; }
+.tn-headrow { cursor: default; border-bottom: 1px solid var(--line, rgba(255,255,255,.08)); margin-bottom: 4px; text-transform: uppercase; letter-spacing: .04em; font-size: 11px; }
 .tn.leaf { cursor: default; }
 .tn > summary::-webkit-details-marker { display: none; }
 .tn > summary:hover, .tn.leaf:hover { background: var(--hov-bg); }
+.tn-main { display: flex; align-items: center; gap: 8px; min-width: 0; flex-wrap: wrap; padding-left: calc(var(--d, 0) * 20px);
+  border-left: 0; }
+.tn-name { font-weight: 500; }
+.tn-need { display: flex; flex-direction: column; line-height: 1.15; font-variant-numeric: tabular-nums; font-size: 12px; }
+.tn-need .tn-n { font-weight: 600; }
+.tn-have { font-size: 11px; color: var(--muted); }
+.tn-isk { text-align: right; font-variant-numeric: tabular-nums; color: var(--muted); }
 .tn-chev::before { content: "▸"; color: var(--muted); display: inline-block; width: 10px; transition: transform .15s; }
 .tn[open] > summary .tn-chev::before { transform: rotate(90deg); color: var(--accent); }
-.tn.leaf::before { content: ""; width: 10px; }
-.tn-kids { margin-left: 18px; padding-left: 10px; border-left: 1px dashed rgba(255,255,255,.1); }
-.tn-qty { color: var(--muted); font-variant-numeric: tabular-nums; }
-.tn-buy { margin-left: auto; opacity: 0; transition: opacity .15s; }
-.tn > summary:hover .tn-buy, .tn.leaf:hover .tn-buy, .tn.leaf .tn-buy { opacity: 1; }
+.tn.leaf .tn-main::before { content: ""; width: 10px; }
+.tn.rawg > summary .tn-name { color: var(--muted); font-weight: 600; }
+.tn.rawg > summary { background: rgba(255,255,255,.02); }
+.src-pill { opacity: .8; }
+.tn-bb .seg.mini button { padding: 1px 8px; font-size: 11px; }
+.tn-bb .seg.mini button.buy.on { background: var(--warn-bg, rgba(210,153,34,.2)); color: var(--warn, #d29922); }
+/* quick buy */
+.quick-buy { position: relative; }
+.quick-buy > summary { list-style: none; cursor: pointer; }
+.quick-buy > summary::-webkit-details-marker { display: none; }
+.qb-panel { position: absolute; right: 0; top: calc(100% + 4px); z-index: 30; width: min(560px, 90vw); max-height: 70vh; overflow: auto;
+  padding: 12px; background: var(--panel, #161b22); border: 1px solid var(--line, #30363d); border-radius: 8px; box-shadow: 0 8px 24px rgba(0,0,0,.35); }
+.qb-group { padding: 8px 0; border-top: 1px solid var(--line, rgba(255,255,255,.08)); }
+.qb-head { display: flex; align-items: center; gap: 8px; margin-bottom: 6px; }
+.qb-items { display: flex; flex-wrap: wrap; gap: 4px; }
+.qb-item { font-size: 12px; padding: 2px 8px; border-radius: 999px; display: inline-flex; align-items: center; gap: 4px; }
+.qb-item.on { background: var(--warn-bg, rgba(210,153,34,.2)); color: var(--warn, #d29922); border-color: currentColor; }
+/* right-hand drawer */
+.drawer { position: fixed; top: 0; right: 0; bottom: 0; width: min(460px, 94vw); z-index: 60; background: var(--panel, #161b22);
+  border-left: 1px solid var(--line, #30363d); box-shadow: -12px 0 32px rgba(0,0,0,.4); display: flex; flex-direction: column;
+  animation: drawer-in .18s ease-out; }
+.drawer[hidden] { display: none; }
+.drawer-head { display: flex; align-items: center; padding: 12px 16px; border-bottom: 1px solid var(--line, #30363d); }
+.drawer-body { padding: 12px 16px; overflow: auto; }
+.drawer-body .ship-row { flex-wrap: wrap; }
+@keyframes drawer-in { from { transform: translateX(40px); opacity: 0; } to { transform: none; opacity: 1; } }
 .pill.act-m { color: var(--accent-2); border-color: #1f4f63; }
 .pill.act-r { color: #c69cff; border-color: #4b3a6b; }
 
@@ -200,3 +229,6 @@ form.saving { opacity: .55; transition: opacity .1s; }
 .row-acts { display: inline-flex; gap: .15rem; }
 .list-table input.qty[disabled] { opacity: .45; cursor: not-allowed; }
 #bulk-add textarea { width: 100%; min-width: min(34rem, 80vw); font-family: var(--mono, ui-monospace, monospace); font-size: .85rem; }
+.tree-tools { display: flex; align-items: center; gap: 6px; justify-content: flex-end; margin: -4px 0 8px; }
+.tree-tools summary.btn, .tree-tools button { font-size: 12px; padding: 4px 10px; }
+.drawer-head .spacer { flex: 1; }

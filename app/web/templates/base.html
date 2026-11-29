@@ -188,6 +188,27 @@
     });
   })();
   </script>
+  <script>
+  // Hover tips: pinned to the viewport so tables and scroll boxes don't clip them.
+  (() => {
+    function place(tip) {
+      const body = tip.querySelector(':scope > .tip-body');
+      if (!body) return;
+      body.classList.add('tip-fixed');
+      const r = tip.getBoundingClientRect(), w = body.offsetWidth, h = body.offsetHeight;
+      let left = body.classList.contains('tip-left') ? r.right - w : r.left;
+      left = Math.max(8, Math.min(left, innerWidth - w - 8));
+      let top = r.bottom + 8;
+      if (top + h > innerHeight - 8 && r.top - h - 8 > 8) top = r.top - h - 8;
+      body.style.left = left + 'px';
+      body.style.top = top + 'px';
+    }
+    const hit = e => { const t = e.target.closest && e.target.closest('.tip'); if (t) place(t); };
+    document.addEventListener('mouseover', hit);
+    document.addEventListener('focusin', hit);
+    addEventListener('scroll', () => document.querySelectorAll('.tip:hover, .tip:focus-within').forEach(place), true);
+  })();
+  </script>
   {% block content %}{% endblock %}
 </main>
 </body>
