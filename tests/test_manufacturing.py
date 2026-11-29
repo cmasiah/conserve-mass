@@ -327,7 +327,7 @@ def test_stockpile_and_running_jobs_cover_part_of_the_build(client, seeded, monk
     assert res.material_cost < res.material_cost_before and res.job_cost < res.job_cost_before
     assert res.stock_used == pytest.approx(3 * res.price[PART] + res.plan.from_stock[TRIT] * 4.5)
     page = client.get("/industry/manufacturing").text
-    assert "AC2E-3 build hangar" in page and "2 running" in page and "before stock" in page
+    assert "AC2E-3 build hangar" in page and "2 in production" in page and "before stock" in page
     # Turning the jobs off: only the stockpile counts.
     client.post("/industry/manufacturing/stock", data={"csrf": csrf, "stock_mode": "watched", "use_jobs": "0"})
     seeded.expire_all()
@@ -373,9 +373,20 @@ def test_price_sources_shipping_and_selling(client, seeded, monkeypatch):
     assert res.price[GAS] == pytest.approx(66.0)                 # moon materials: Jita sell
     assert res.price_detail[GAS]["short"] == "JSV" and res.price_detail[TRIT]["short"] == "JBV"
     # Selling in Jita: sales tax only (instant), less shipping it there (same rate as import).
+    # A dreadnought can't go into high-sec: never shipped to Jita.
+    assert res.sell[HULL]["gross"] == pytest.approx(3e9) and res.sell[HULL]["export"] == 0
+    # Something that can (a freighter): shipping to Jita comes off.
+    from app.models import SdeGroup
+    seeded.get(SdeGroup, 485).name = "Freighter"
+    seeded.commit()
+    mfg.clear_caches()
+    res = mfg.compute(seeded, mfg.project_data(mfg.draft(seeded)))
     export = hull_vol * 1000 * 0.9 + 3e9 * 0.01
-    assert res.sell[HULL]["gross"] == pytest.approx(3e9) and res.sell[HULL]["export"] == pytest.approx(export)
+    assert res.sell[HULL]["export"] == pytest.approx(export)
     assert res.sell[HULL]["net"] == pytest.approx(3e9 * (1 - 0.0337) - export)
+    seeded.get(SdeGroup, 485).name = "Dreadnought"
+    seeded.commit()
+    mfg.clear_caches()
     # Selling in Fountain instead: no export cost.
     client.post("/industry/manufacturing/settings/prices", data={
         "csrf": csrf, "mk_name_0": "Jita", "mk_broker_0": "1.5", "mk_tax_0": "3.37",
@@ -745,7 +756,12 @@ def test_build_tab_freshness_indices_and_kpi_actions(client, seeded, monkeypatch
     _naglfar_x2(client, seeded, monkeypatch)
     page = client.get("/industry/manufacturing").text
     assert "Build data" in page and "System cost indices" in page and 'data-copy="' in page
-    assert 'href="#blueprints"' in page and 'href="#order"' in page
+    for target in ("buy", "steps", "blueprints", "money", "sell", "order"):
+        assert f'data-go="{target}"' in page and f'id="{target}"' in page
+    assert page.count('class="kpi kpi-link') == 7
+    for g in ("g-materials", "g-exec", "g-money"):
+        assert f'<details class="mgroup" id="{g}">' in page
+    assert "Where the money goes" in page and "Full cost" in page
     assert "Tritanium" in page.split('data-copy="')[1].split('"')[0]
     assert _ring(1800, 3600)["pct"] == 50 and _ring(4 * 3600, 3600)["state"] == "bad"
     pale, deep = _profit_shade(1e7), _profit_shade(1e9)
@@ -827,3 +843,25 @@ def test_watched_container_elsewhere_covers_made_items_with_a_build_place(client
     res = mfg.compute(seeded, mfg.project_data(mfg.draft(seeded)))
     assert res.hauling and res.plan.from_stock[PART] == 20 and res.plan.step_for(PART) is None
     assert res.hauls and res.hauls[0]["label"] == "For sale"
+
+
+def test_tree_marks_lines_stock_covers_as_no_action(client, seeded, monkeypatch):
+    from app.models import Asset, AssetWatch
+    from app.services import mfg
+    from app.web.routes.manufacturing import _money, _tree
+    csrf = _naglfar_x2(client, seeded, monkeypatch)
+    S = 1_035_000_000_001
+    seeded.add(AssetWatch(kind="site", target_id=S, label="Hangar"))
+    seeded.add(Asset(item_id=1, owner_type="character", owner_id=1, type_id=PART, quantity=500, location_id=S, site_id=S))
+    seeded.commit()
+    data = mfg.project_data(mfg.draft(seeded))
+    res = mfg.compute(seeded, data)
+    part = _tree(seeded, res, data)[0]["children"][0]
+    assert part["type_id"] == PART and part["ok"] and part["to_make"] == 0 and part["have"] == 500
+    page = client.get("/industry/manufacturing").text
+    assert "✓ covered · no action" in page
+    # Money: costs, sales and the per-unit line add up.
+    m = _money(res, data)
+    assert m["total"] == pytest.approx(res.total_before) and m["profit"] == pytest.approx(res.profit)
+    assert m["per_unit"]["cost"] == pytest.approx(res.total_before / 2)
+    assert [c[0] for c in m["costs"]] == ["Materials to buy", "Materials from stock", "Job fees", "Blueprint copies"]

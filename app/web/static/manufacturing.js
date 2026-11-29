@@ -132,9 +132,20 @@
     }
     const cp = e.target.closest('[data-copy]');
     if (cp) {
-      const done = () => { const l = cp.querySelector('.kpi-act'); if (l) { const t = l.textContent; l.textContent = 'copied ✓'; setTimeout(() => { l.textContent = t; }, 1600); } };
-      if (navigator.clipboard) navigator.clipboard.writeText(cp.dataset.copy).then(done, () => window.prompt('Copy the list:', cp.dataset.copy));
-      else window.prompt('Copy the list:', cp.dataset.copy);
+      e.stopPropagation();
+      copyText(cp.dataset.copy).then(ok => {
+        const t = cp.textContent;
+        cp.textContent = ok ? '✓ copied' : 'copy failed';
+        cp.classList.toggle('copied', ok);
+        setTimeout(() => { cp.textContent = t; cp.classList.remove('copied'); }, 1600);
+      });
+      return;
+    }
+    const go = e.target.closest('[data-go]');
+    if (go) { goTo(go.dataset.go); return; }
+    const a = e.target.closest('a[href^="#"]');
+    if (a && a.getAttribute('href').length > 1 && document.getElementById(a.getAttribute('href').slice(1))) {
+      e.preventDefault(); goTo(a.getAttribute('href').slice(1));
     }
     const gb = e.target.closest('[data-grp]');
     if (gb) document.querySelectorAll('#steps tbody.grp').forEach(tb => {
@@ -200,3 +211,46 @@ function showIdle() {
   if (b) { b.setAttribute('aria-pressed', on); b.textContent = b.textContent.replace(/^(Show|Hide)/, on ? 'Hide' : 'Show'); }
 }
 showIdle();
+
+// Copy text with its line breaks: the clipboard API on https, else a hidden textarea
+// (works on plain-http LAN addresses too). Resolves true when copied.
+async function copyText(text) {
+  try { if (navigator.clipboard && window.isSecureContext) { await navigator.clipboard.writeText(text); return true; } } catch (e) { /* fall back */ }
+  const ta = document.createElement('textarea');
+  ta.value = text; ta.setAttribute('readonly', ''); ta.style.position = 'fixed'; ta.style.opacity = '0'; ta.style.top = '0';
+  document.body.appendChild(ta); ta.select();
+  let ok = false;
+  try { ok = document.execCommand('copy'); } catch (e) { ok = false; }
+  ta.remove();
+  return ok;
+}
+
+// Jump to a section: open the group it's folded into, then scroll to it.
+function goTo(id) {
+  const el = document.getElementById(id);
+  if (!el) return;
+  for (let d = el.closest('details'); d; d = d.parentElement && d.parentElement.closest('details')) d.open = true;
+  if (el.tagName === 'DETAILS') el.open = true;
+  requestAnimationFrame(() => el.scrollIntoView({ behavior: 'smooth', block: 'start' }));
+  history.replaceState(null, '', '#' + id);
+}
+document.addEventListener('keydown', e => {
+  const go = e.target.closest && e.target.closest('[data-go]');
+  if (go && (e.key === 'Enter' || e.key === ' ') && !e.target.closest('button')) { e.preventDefault(); goTo(go.dataset.go); }
+});
+
+// Groups (Materials, Production, Money) remember being open; arriving with #section opens it.
+(() => {
+  const KEY = 'cmass.mfg.groups';
+  let open = {};
+  try { open = JSON.parse(localStorage.getItem(KEY)) || {}; } catch (e) { open = {}; }
+  const apply = () => document.querySelectorAll('details.mgroup').forEach(d => { if (open[d.id]) d.open = true; });
+  apply();
+  document.addEventListener('toggle', e => {
+    const d = e.target;
+    if (!d.matches || !d.matches('details.mgroup')) return;
+    open[d.id] = d.open;
+    try { localStorage.setItem(KEY, JSON.stringify(open)); } catch (err) { /* private mode */ }
+  }, true);
+  if (location.hash.length > 1) setTimeout(() => goTo(location.hash.slice(1)), 50);
+})();

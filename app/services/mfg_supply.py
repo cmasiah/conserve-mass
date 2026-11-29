@@ -332,6 +332,11 @@ def sell_fee_pct(s: dict, mode: str | None = None, market_name: str | None = Non
     return float(m.get("tax") or 0) + (float(m.get("broker") or 0) if mode == "order" else 0.0)
 
 
+def _is_capital_hull(db: Session, t) -> bool:
+    from app.services import mfg
+    return mfg.group_name(db, t) in mfg.CAPITAL_HULL_GROUPS and mfg.group_name(db, t) not in ("Freighter", "Jump Freighter")
+
+
 def sell_prices(db: Session, ids, s: dict) -> dict[int, dict]:
     """{product: {gross, net, source, note}}: a price set by hand wins, else Jita."""
     ids = set(ids)
@@ -341,8 +346,10 @@ def sell_prices(db: Session, ids, s: dict) -> dict[int, dict]:
     side = s.get("sell_source", "sell")
     # Selling in Jita: what it costs to ship each unit there (Export to Jita).
     to_jita = market(s)["name"].strip().lower() == "jita"
-    vols = {t.type_id: (t.packaged_volume or t.volume or 0) for t in db.scalars(
-        select(SdeType).where(SdeType.type_id.in_(ids)))} if ids and to_jita else {}
+    tinfo = {t.type_id: t for t in db.scalars(select(SdeType).where(SdeType.type_id.in_(ids)))} if ids and to_jita else {}
+    vols = {tid: (t.packaged_volume or t.volume or 0) for tid, t in tinfo.items()}
+    # Capital hulls can't go into high-sec, so they're never shipped to Jita.
+    no_hs = {tid for tid, t in tinfo.items() if _is_capital_hull(db, t)}
     rate = shipping_rate(s, "export")
     out = {}
     for tid in ids:
@@ -358,7 +365,10 @@ def sell_prices(db: Session, ids, s: dict) -> dict[int, dict]:
             out[tid] = {"gross": None, "net": None, "source": "no price", "note": None,
                         "market": mkt, "fee_pct": fee}
             continue
-        export = ship_cost(rate, vols.get(tid, 0), gross) if to_jita else 0.0
+        # Shipping to Jita only for a Jita market price on something that can go there: a
+        # price you set is what you get where you sell.
+        export = (ship_cost(rate, vols.get(tid, 0), gross)
+                  if to_jita and n is None and tid not in no_hs else 0.0)
         out[tid] = {"gross": gross, "net": gross * (1 - fee / 100) - export, "source": source, "note": n,
                     "market": mkt, "fee_pct": fee, "export": export}
     return out

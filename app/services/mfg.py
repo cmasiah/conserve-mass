@@ -658,6 +658,8 @@ def project_data(row: MfgProject) -> dict:
     d.setdefault("rows", [])
     d.setdefault("buy", [])
     d.setdefault("overrides", {})
+    for r in d["rows"]:
+        r["enabled"] = True        # every row counts (the on/off box is gone)
     return d
 
 
