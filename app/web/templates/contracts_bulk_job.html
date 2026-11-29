@@ -93,9 +93,14 @@
   <div class="sec-head"><h3>Haul plan</h3>
     {% if plan %}<span class="small muted">planned {{ plan.planned_at[:16].replace('T', ' ') }} EVE · start and finish at {{ plan.base }} · deliver to {{ plan.dest }}</span>{% endif %}
     <span class="spacer"></span>
-    <form method="post" action="/contracts/bulk/{{ job.id }}/plan" class="inline">
+    <form method="post" action="/contracts/bulk/{{ job.id }}/plan" class="inline plan-modes">
       <input type="hidden" name="csrf" value="{{ csrf }}">
-      <button class="{{ 'primary' if not plan or stale }}" data-busy="Planning…">{{ 'Re-plan' if plan or old_plan else 'Plan the haul' }}</button></form>
+      {% set cur = plan.mode if plan else none %}
+      <span class="small muted">{{ 'Re-plan for' if plan or old_plan else 'Plan for' }}</span>
+      <button name="mode" value="convoy" class="{{ 'primary' if (cur == 'convoy' and stale) or (not plan) }} {{ 'chosen' if cur == 'convoy' }}" data-busy="Planning…"
+        title="All JFs fly together (one cyno per jump), to the pickup with the most cargo first; routes reuse cyno systems already in the plan">🛡 Fewest cyno moves</button>
+      <button name="mode" value="fuel" class="{{ 'primary' if cur == 'fuel' and stale }} {{ 'chosen' if cur == 'fuel' }}" data-busy="Planning…"
+        title="Each JF goes wherever saves the most fuel and jumps; JFs split up, so many more cynos">⛽ Least fuel</button></form>
   </div>
   {% if old_plan %}<div class="flash warn small">This plan was made by the old trip planner. <strong>Re-plan</strong> for the fleet tour (sorties, fits, fatigue, cynos and the map).</div>
   {% elif stale %}<div class="flash warn small">The job changed since this plan (contracts, destination or pilots). <strong>Re-plan</strong> to update it; sorties you've started are kept and the tour continues from where each JF is.</div>{% endif %}
@@ -105,12 +110,27 @@
     {% set t = plan.totals %}
     <div class="plan-kpis">
       <span><strong>{{ t.sorties }}</strong> sortie{{ 's' if t.sorties != 1 }} · <strong>{{ t.pilots }}</strong> JF{{ 's' if t.pilots != 1 }}</span>
-      <span><strong>{{ t.jumps }}</strong> JF jumps · <strong>{{ cynos | length }}</strong> cynos</span>
+      <span><strong>{{ t.jumps }}</strong> JF jumps · <strong>{{ cynos | length }}</strong> cyno lights in <strong>{{ cynos | map(attribute='system_id') | unique | list | length }}</strong> systems</span>
       {% for name, n, fisk in cost.fuel %}<span><strong>{{ '{:,}'.format(n) }}</strong> {{ name }}{% if fisk %} · {{ fisk | isk }}{% endif %}</span>{% endfor %}
       <span title="Flying time if every JF jumps as soon as its cooldown ends, {{ '%g' | format(5) }} min per stop">≈ <strong>{{ mins(t.minutes) }}</strong> flying</span>
       <span title="The most valuable single hold">peak hold <strong>{{ t.peak_value | isk }}</strong></span>
       <span class="plan-progress"><span class="meter"><span style="width: {{ progress }}%"></span></span> {{ done | length }} / {{ total_steps }} steps</span>
     </div>
+    {% if plan.alt %}{% set a = plan.alt.totals %}
+    <table class="compact plan-compare">
+      <thead><tr><th></th><th class="num">JF jumps</th><th class="num" title="Cynos to light, in order">Cyno lights</th><th class="num" title="Different systems a cyno is needed in">Cyno systems</th><th class="num" title="Times the cyno position changes along the list">Cyno moves</th><th class="num">Fuel</th><th class="num">Flying</th><th></th></tr></thead>
+      <tbody>
+        <tr class="chosen"><td><strong>{{ MODES[plan.mode] }}</strong> <span class="small muted">this plan</span></td>
+          <td class="num">{{ t.jumps }}</td><td class="num">{{ t.cyno_lights }}</td><td class="num">{{ t.cyno_systems }}</td><td class="num">{{ t.cyno_moves }}</td>
+          <td class="num">{{ cost.fuel_isk | isk }}</td><td class="num">{{ mins(t.minutes) }}</td><td></td></tr>
+        <tr><td>{{ MODES[plan.alt.mode] }}</td>
+          <td class="num">{{ a.jumps }}</td><td class="num">{{ a.cyno_lights }}</td><td class="num">{{ a.cyno_systems }}</td><td class="num">{{ a.cyno_moves }}</td>
+          <td class="num">{{ alt_cost.fuel_isk | isk if alt_cost else '—' }}</td><td class="num">{{ mins(a.minutes) }}</td>
+          <td><form method="post" action="/contracts/bulk/{{ job.id }}/plan" class="inline"><input type="hidden" name="csrf" value="{{ csrf }}">
+            <button class="small" name="mode" value="{{ plan.alt.mode }}" data-busy="Planning…">Use this</button></form></td></tr>
+      </tbody>
+    </table>
+    {% endif %}
     {% if plan.unreachable %}<p class="small warn-text">Can't reach: {{ plan.unreachable | join(', ') }} (jump range or no star map).</p>{% endif %}
     {% if plan.too_big %}<p class="small warn-text">Too big for any hold: {{ plan.too_big | join(', ') }}.</p>{% endif %}
 
@@ -152,6 +172,10 @@
               <span class="jstep-n">⬆</span>
               <span class="jstep-body"><strong>Load at {{ st.location or st.at }}</strong>
                 <span class="small muted">{{ st.pilots | join(', ') }} · {{ st.m3_total | m3 }}{% if st.refits and st.refits | length > 1 %} · refit {{ st.refits | join('; ') }}{% elif st.refit %} · refit {{ st.refit }}{% endif %}</span></span>
+            {% elif st.kind == 'refit' %}
+              <span class="jstep-n">🔧</span>
+              <span class="jstep-body"><strong>Refit at {{ st.at }}</strong>
+                <span class="small muted">{{ st.pilots | join(', ') }}{% if st.refits and st.refits | length > 1 %} · {{ st.refits | join('; ') }}{% else %} · {{ st.refit }}{% endif %}</span></span>
             {% elif st.kind == 'unload' %}
               <span class="jstep-n">⬇</span>
               <span class="jstep-body"><strong>Unload at {{ st.at }}</strong>
@@ -226,6 +250,8 @@
                 {% elif st.kind == 'load' %}
                   <strong>Load at {{ st.location }}</strong>{% if st.refit %} <span class="small muted">· refit {{ st.refit }}{% if st.carried %}, {{ st.carried }} economizer{{ 's' if st.carried != 1 }} into the hold{% endif %}</span>{% endif %}
                   <span class="small muted">{{ st.m3 | m3 }} · {{ st.value | isk }}</span>
+                {% elif st.kind == 'refit' %}
+                  <strong>Refit at {{ st.at }}</strong> <span class="small muted">· {{ st.refit }}{% if st.carried %}, {{ st.carried }} economizer{{ 's' if st.carried != 1 }} into the hold{% endif %} (loads at the next pickup)</span>
                 {% elif st.kind == 'unload' %}
                   <strong>Unload at {{ st.at }}</strong>{% if st.refit %} <span class="small muted">· refit {{ st.refit }}</span>{% endif %}
                 {% else %}

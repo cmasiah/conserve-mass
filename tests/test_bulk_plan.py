@@ -10,7 +10,7 @@ NAMES = {0: "AC2E-3", 1: "C-N4OD", 2: "LBGI-2", 3: "WMH-SO", 4: "LJ-TZW", 5: "00
 HULL = 354_203.7 / 1.29 ** 3          # a Nomad: 3 ORE expanders = 354,203.7 m3
 
 
-def route(a, b):
+def route(a, b, prefer=None):
     d = abs(POS[a] - POS[b])
     if d == 0:
         return Hop(0, [], [])
@@ -64,7 +64,7 @@ def test_tour_starts_at_home_chains_pickups_and_ends_at_home():
     pickups = [pick(2, (34, "Tritanium", 50_000_000, 0.01)),      # 500k m3
                pick(3, (35, "Pyerite", 2_000_000, 0.01)),          # 20k
                pick(4, (36, "Mexallon", 3_000_000, 0.01))]         # 30k
-    out = plan(pickups, [nomad("A", 1), nomad("B", 2)], (0, "AC2E-3"), (1, "C-N4OD"), route)
+    out = plan(pickups, [nomad("A", 1), nomad("B", 2)], (0, "AC2E-3"), (1, "C-N4OD"), route, mode="fuel")
     hauls = [s for s in out["sorties"] if s["kind"] == "haul"]
     assert sum(s["m3"] for s in hauls) == pytest.approx(550_000)
     first = hauls[0]
@@ -87,7 +87,7 @@ def test_tour_starts_at_home_chains_pickups_and_ends_at_home():
 
 def test_small_load_sends_one_jf_with_only_the_expanders_it_needs():
     out = plan([pick(4, (34, "Tritanium", 10_000_000, 0.01))],          # 100k m3
-               [nomad("A", 1), nomad("B", 2)], (0, "AC2E-3"), (1, "C-N4OD"), route)
+               [nomad("A", 1), nomad("B", 2)], (0, "AC2E-3"), (1, "C-N4OD"), route, mode="fuel")
     haul = out["sorties"][0]
     assert len(haul["jfs"]) == 1                                         # the other waits
     r = haul["jfs"][0]
@@ -100,7 +100,7 @@ def test_small_load_sends_one_jf_with_only_the_expanders_it_needs():
 
 def test_fatigue_builds_up_across_the_tour_and_is_shown_per_jump():
     pickups = [pick(4, (34, "Tritanium", 30_000_000, 0.01)), pick(5, (35, "Pyerite", 10_000_000, 0.01))]
-    out = plan(pickups, [nomad("A", 1)], (0, "AC2E-3"), (1, "C-N4OD"), route)
+    out = plan(pickups, [nomad("A", 1)], (0, "AC2E-3"), (1, "C-N4OD"), route, mode="fuel")
     js = [st for s in out["sorties"] for st in jumps_of(s)]
     assert js[0]["fatigue"] == pytest.approx(10 * (1 + js[0]["ly"] * 0.1), abs=0.1)
     assert all(st["cooldown"] >= 1 and st["fatigue"] <= 300 for st in js)
@@ -110,7 +110,7 @@ def test_fatigue_builds_up_across_the_tour_and_is_shown_per_jump():
 
 def test_jfs_jumping_together_share_one_cyno():
     out = plan([pick(2, (34, "Tritanium", 60_000_000, 0.01))], [nomad("A", 1), nomad("B", 2)],
-               (0, "AC2E-3"), (1, "C-N4OD"), route)
+               (0, "AC2E-3"), (1, "C-N4OD"), route, mode="fuel")
     moves = [m for m in fleet_moves(out) if m["kind"] == "jump"]
     assert moves[0]["pilots"] == ["A", "B"]
     cy = cyno_plan(out, lambda a, b: 3)
@@ -122,7 +122,7 @@ def test_jfs_jumping_together_share_one_cyno():
 def test_bulky_items_stay_whole_and_no_scraps():
     pickups = [pick(2, (21009, "Capital Armor Plates", 40, 10_000.0),
                     (34, "Tritanium", 10_000_000, 0.01))]
-    out = plan(pickups, [nomad("A"), nomad("B", 2)], (0, "AC2E-3"), (1, "C-N4OD"), route)
+    out = plan(pickups, [nomad("A"), nomad("B", 2)], (0, "AC2E-3"), (1, "C-N4OD"), route, mode="fuel")
     loads = [st for s in out["sorties"] for st in steps(s) if st["kind"] == "load"]
     for st in loads:
         for i in st["items"]:
@@ -132,19 +132,62 @@ def test_bulky_items_stay_whole_and_no_scraps():
 
 
 def test_unreachable_and_too_big_are_reported():
-    def no_5(a, b):
+    def no_5(a, b, prefer=None):
         return None if 5 in (a, b) else route(a, b)
     out = plan([pick(5, (34, "Tritanium", 100, 0.01)), pick(2, (99, "Titan", 1, 10_000_000.0))],
-               [nomad("A")], (0, "AC2E-3"), (1, "C-N4OD"), no_5)
+               [nomad("A")], (0, "AC2E-3"), (1, "C-N4OD"), no_5, mode="fuel")
     assert out["unreachable"] == ["006-L3"] and out["too_big"] == ["Titan at LBGI-2"]
     assert out["sorties"] == []
 
 
 def test_same_item_from_two_contracts_is_one_line():
     p = pick(2, (34, "Tritanium", 1_000_000, 0.01), (34, "Tritanium", 500_000, 0.012))
-    out = plan([p], [nomad("A")], (0, "AC2E-3"), (1, "C-N4OD"), route)
+    out = plan([p], [nomad("A")], (0, "AC2E-3"), (1, "C-N4OD"), route, mode="fuel")
     load = next(st for st in steps(out["sorties"][0]) if st["kind"] == "load")
     assert len(load["items"]) == 1 and load["items"][0]["qty"] == 1_500_000
+
+
+def _big_job():
+    return [pick(2, (34, "Tritanium", 90_000_000, 0.01)),       # 900k m3
+            pick(3, (35, "Pyerite", 20_000_000, 0.01)),         # 200k
+            pick(4, (36, "Mexallon", 30_000_000, 0.01)),        # 300k
+            pick(5, (37, "Isogen", 10_000_000, 0.01))]          # 100k
+
+
+def test_convoy_flies_together_biggest_pickup_first_with_fewer_cynos():
+    fleet = [nomad("A", 1), nomad("B", 2), nomad("C", 3)]
+    conv = plan(_big_job(), fleet, (0, "AC2E-3"), (1, "C-N4OD"), route, mode="convoy")
+    fuel = plan(_big_job(), fleet, (0, "AC2E-3"), (1, "C-N4OD"), route, mode="fuel")
+    assert conv["mode"] == "convoy"
+    hauls = [s for s in conv["sorties"] if s["kind"] == "haul"]
+    assert hauls[0]["pickup"] == "LBGI-2"                      # the most m3
+    assert sum(s["m3"] for s in hauls) == pytest.approx(1_500_000)
+    # Every jump in a sortie is made by all its JFs at the same moment: one cyno each.
+    for s in conv["sorties"]:
+        per = [[(st["to_id"], st["t"]) for st in r["steps"] if st["kind"] == "jump"] for r in s["jfs"]]
+        assert all(p == per[0] for p in per)
+    assert conv["totals"]["cyno_lights"] < fuel["totals"]["cyno_lights"]
+    assert conv["totals"]["cyno_lights"] == len(cyno_plan(conv))
+
+
+def test_convoy_refits_jfs_that_load_later_and_sends_only_whats_needed():
+    out = plan([pick(4, (34, "Tritanium", 5_000_000, 0.01))],              # 50k: one JF
+               [nomad("A", 1), nomad("B", 2)], (0, "AC2E-3"), (1, "C-N4OD"), route, mode="convoy")
+    assert len(out["sorties"][0]["jfs"]) == 1
+
+
+def test_routes_prefer_systems_that_already_have_a_cyno():
+    from app.services.jump import Graph, shortest
+    from app.models import MapSystem
+    LYM = 9_460_730_472_580_800
+
+    def ms(i, x, z):
+        return MapSystem(system_id=i, name=f"S{i}", constellation_id=1, region_id=1,
+                         security=-0.5, x=x * LYM, y=0.0, z=z * LYM)
+    a, b, m1, m2 = ms(1, 0, 0), ms(2, 12, 0), ms(3, 6, 0.1), ms(4, 6, -0.2)
+    g = Graph([a, b, m1, m2], 5.0)
+    assert shortest(g, a, {2}, 7)[0][0].system_id == 3          # shortest LY
+    assert shortest(g, a, {2}, 7, prefer={4})[0][0].system_id == 4
 
 
 # ------------------------------------------------------------------ saved plans (DB)
@@ -193,7 +236,7 @@ def _fakes(monkeypatch):
     names = {1: "AC2E-3", 2: "C-N4OD", 11: "LJ-TZW", 12: "Y-2ANO"}
 
     def fake_route(db, p):
-        def r(a, b):
+        def r(a, b, prefer=None):
             if a == b:
                 return Hop(0, [], [])
             d = abs(pos[a] - pos[b])
@@ -208,13 +251,14 @@ def test_plan_saves_ticks_and_replans_keeping_started_trips(client, seeded, monk
     job = _job_with_items(seeded)
     _fakes(monkeypatch)
     page = client.get(f"/contracts/bulk/{job.id}").text
-    assert "Plan the haul" in page and 'class="card all-items"' in page and "<details" in page
+    assert "Fewest cyno moves" in page and "Least fuel" in page and 'class="card all-items"' in page and "<details" in page
     csrf = re.search(r'name="csrf" value="([^"]+)"', page).group(1)
     client.post(f"/contracts/bulk/{job.id}/plan", data={"csrf": csrf})
     seeded.expire_all()
     job = seeded.get(BulkJob, job.id)
     data = json.loads(job.plan.data)
     assert data["version"] == 2 and data["base"] == "AC2E-3" and data["dest"] == "C-N4OD"
+    assert data["mode"] == "convoy" and data["alt"]["mode"] == "fuel"
     hauls = [s for s in data["sorties"] if s["kind"] == "haul"]
     assert sum(s["m3"] for s in hauls) == pytest.approx(420_000)
     first = hauls[0]
@@ -224,7 +268,7 @@ def test_plan_saves_ticks_and_replans_keeping_started_trips(client, seeded, monk
     page = client.get(f"/contracts/bulk/{job.id}").text
     assert "Sortie 1" in page and "Load at" in page and "Re-plan" in page
     assert "Cyno plan" in page and 'id="jmap"' in page and "fatigue" in page
-    assert "Copy load" not in page and "fuel for the plan" in page
+    assert "Copy load" not in page and "fuel for the plan" in page and "Use this" in page
     # Tick the first sortie's first jump in the background.
     step = j0["id"]
     r = client.post(f"/contracts/bulk/{job.id}/step", data={"csrf": csrf, "step": step, "done": 1},
@@ -326,3 +370,18 @@ def test_return_contract_is_spotted_and_closes_the_job(db):
     from app.services.home import bulk_earnings
     from datetime import datetime, timezone
     assert bulk_earnings(db, datetime(2000, 1, 1, tzinfo=timezone.utc)) == [(job.paid_at, 1.5e9)]
+
+
+def test_replan_for_least_fuel_switches_mode(client, seeded, monkeypatch):
+    from app.models import BulkJob
+    job = _job_with_items(seeded)
+    _fakes(monkeypatch)
+    page = client.get(f"/contracts/bulk/{job.id}").text
+    csrf = re.search(r'name="csrf" value="([^"]+)"', page).group(1)
+    client.post(f"/contracts/bulk/{job.id}/plan", data={"csrf": csrf, "mode": "fuel"})
+    seeded.expire_all()
+    data = json.loads(seeded.get(BulkJob, job.id).plan.data)
+    assert data["mode"] == "fuel" and data["alt"]["mode"] == "convoy"
+    client.post(f"/contracts/bulk/{job.id}/plan", data={"csrf": csrf})      # keeps the mode
+    seeded.expire_all()
+    assert json.loads(seeded.get(BulkJob, job.id).plan.data)["mode"] == "fuel"

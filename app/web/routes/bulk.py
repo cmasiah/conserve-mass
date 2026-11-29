@@ -107,6 +107,8 @@ def bulk_job(request: Request, job_id: int, db: Session = Depends(get_db)):
                   cynos=cynos, old_plan=old_plan, schematic_status=_schematic(db), done=done, stale=stale, total_steps=total_steps,
                   progress=round(100 * len(done) / total_steps) if total_steps else 0,
                   cost=bulk_plan.costs(db, job, plan) if plan else None,
+                  alt_cost=bulk_plan.costs(db, job, {"totals": plan["alt"]["totals"]})
+                  if plan and plan.get("alt") else None, MODES=bulk_plan.MODES,
                   pricing=bulk_plan.pricing_settings(db), still_there=_still_there(db, job, picks),
                   clip=clipboard_text([(i["name"], i["qty"]) for i in items]),
                   clip_by_contract={cid: clipboard_text([(i["name"], i["qty"]) for i in rows])
@@ -206,18 +208,21 @@ def _fetch(request: Request) -> bool:
 
 
 @router.post("/contracts/bulk/{job_id}/plan")
-async def bulk_plan_now(request: Request, job_id: int, csrf: str = Form("")):
-    """Plan (or re-plan) the job's trips. Started trips are kept."""
+async def bulk_plan_now(request: Request, job_id: int, csrf: str = Form(""), mode: str = Form("")):
+    """Plan (or re-plan) the job: fewest cyno moves (convoy) or least fuel. Started
+    sorties are kept."""
     require_csrf(request, csrf)
     from app.services.jump import ISOTOPES
     await prices.ensure(set(ISOTOPES))
-    result = await bulk_plan.make_plan(job_id)
+    result = await bulk_plan.make_plan(job_id, mode or None)
     if result.get("error"):
         flash(request, result["error"], "error")
     else:
         t = result["totals"]
-        msg = (f"Planned {t['sorties']} sortie{'s' if t['sorties'] != 1 else ''} with "
-               f"{t['pilots']} JF{'s' if t['pilots'] != 1 else ''}, {t['jumps']} jumps.")
+        msg = (f"Planned for {bulk_plan.MODES[result['mode']].lower()}: "
+               f"{t['sorties']} sortie{'s' if t['sorties'] != 1 else ''} with "
+               f"{t['pilots']} JF{'s' if t['pilots'] != 1 else ''}, {t['jumps']} JF jumps, "
+               f"{t['cyno_lights']} cyno lights in {t['cyno_systems']} systems.")
         if result.get("unreachable"):
             msg += f" Can't reach: {', '.join(result['unreachable'])}."
         if result.get("too_big"):
