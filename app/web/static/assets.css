@@ -53,11 +53,56 @@ button.copied { border-color: var(--ok); color: var(--ok); }
 .mat-list-head { display: flex; align-items: center; gap: 8px; margin-bottom: 4px; }
 .mat-row { display: flex; justify-content: space-between; font-size: 13px; padding: 2px 0; border-top: 1px solid var(--line); }
 input.qty { width: 120px; text-align: right; padding: 3px 6px; }
-.mat-table tr.low td:first-child { box-shadow: inset 3px 0 0 var(--warn); }
-.mat-table tr.high td:first-child { box-shadow: inset 3px 0 0 var(--accent-2); }
+.shop-mode .mat-table tr.low td:first-child { box-shadow: inset 3px 0 0 var(--warn); }
+.shop-mode .mat-table tr.high td:first-child { box-shadow: inset 3px 0 0 var(--accent-2); }
 .star.inherited { color: var(--accent); opacity: .4; padding: 0 2px; font-size: 15px; cursor: help; }
-.mat-table { table-layout: fixed; width: 100%; }
-.mat-table th:nth-child(1) { width: 38%; } .mat-table th:nth-child(2) { width: 18%; }
-.mat-table th:nth-child(3), .mat-table th:nth-child(4) { width: 15%; } .mat-table th:nth-child(5) { width: 14%; }
+.mat-table { width: 100%; }
+.mat-table th:nth-child(1) { width: 34%; } .mat-table th:nth-child(2) { width: 12%; }
+#materials:not(.shop-mode) .shop-only { display: none; }
+.shop-toggle[aria-pressed="true"] { border-color: var(--accent); color: var(--accent); background: rgba(232, 163, 60, .1); }
+.mat-table .where { white-space: normal; }
+.where-place { padding-left: 46px !important; color: var(--muted); }
 
 .places-tree [hidden] { display: none !important; }
+
+/* Item pictures: SKINs have none on the image server; a failed picture gets a "?" */
+.type-icon { vertical-align: middle; border-radius: 3px; }
+span.type-icon { display: inline-grid; place-items: center; font-size: 11px; font-weight: 700;
+  width: 20px; height: 20px; background: #20242c; color: var(--muted); border: 1px solid var(--line); }
+span.type-skin { background: linear-gradient(135deg, #5b3d8f, #1e6a8c); color: #fff; border: 0; }
+.items.loading table { opacity: .55; transition: opacity .15s .1s; }
+
+/* Places: a fixed star column on the left of every row; watched rows get a gold bar and
+   tint, rows already counted through a watched parent a lighter tint. */
+.prow { display: flex; align-items: center; gap: 6px; border-left: 3px solid transparent;
+  border-radius: 4px; padding: 2px 6px 2px 0; }
+.pstar { flex: none; width: 26px; display: grid; place-items: center; }
+.pstar .watch-form { display: contents; }
+.prow button.star { font-size: 17px; color: #6d7380; padding: 0; }
+.prow:hover button.star:not(.on) { color: var(--accent); opacity: .85; }
+.prow.watched { border-left-color: var(--accent); background: rgba(232, 163, 60, .11); }
+.prow.watched > a, .prow.watched .fold-title { color: #ffd9a0; }
+.prow.covered { background: rgba(232, 163, 60, .045); border-left-color: rgba(232, 163, 60, .35); }
+.place-site > summary.prow { padding: 3px 6px 3px 0; }
+.place-site > summary::before { content: none; }
+.pchev::before { content: "▸"; color: var(--muted); font-size: 11px; display: inline-block; width: 10px; }
+.place-site[open] > summary .pchev::before { content: "▾"; }
+.place-site { margin: 1px 0; }
+.place-site > summary .pchev { margin-left: 8px; }
+.place-owner.prow { padding-left: 0; }
+.place-owner > a { padding-left: 34px; }
+.place-cont.prow { padding-left: 0; }
+.place-cont > a { padding-left: 52px; }
+.sys-head.prow { padding-right: 2px; }
+.sys-head .sys-toggle { flex: 1; min-width: 0; }
+.watched-strip { margin: 4px 0 10px; padding: 8px; border: 1px dashed rgba(232, 163, 60, .45);
+  border-radius: 6px; background: rgba(232, 163, 60, .05); }
+.ws-head { margin-bottom: 6px; color: #ffd9a0; }
+.ws-list { display: flex; flex-wrap: wrap; gap: 6px; }
+.ws-item { display: inline-flex; align-items: center; gap: 4px; max-width: 100%; padding: 2px 4px 2px 8px;
+  border: 1px solid rgba(232, 163, 60, .55); border-radius: 999px; font-size: 12px; background: rgba(232, 163, 60, .1); }
+.ws-label { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 260px; }
+.ws-item .watch-form { display: contents; }
+button.ws-x { background: none; border: 0; padding: 0 4px; color: var(--muted); cursor: pointer; font-size: 11px; }
+button.ws-x:hover { color: var(--bad); }
+.place-site[open] > summary::before, .place-site > summary.prow::before { content: none; display: none; }

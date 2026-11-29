@@ -39,3 +39,11 @@
 </form>
 {%- endif -%}
 {%- endmacro %}
+
+{# An item's picture. Blueprints use the bp / bpc art (their plain icon is blank); SKINs
+   have no picture on CCP's image server, so they get a badge. #}
+{% macro type_icon(type_id, variant='icon', size=20) -%}
+{%- if variant == 'skin' -%}<span class="type-icon type-skin" style="width:{{ size }}px;height:{{ size }}px" title="SKIN">S</span>
+{%- else -%}<img class="type-icon" src="https://images.evetech.net/types/{{ type_id }}/{{ variant }}?size=32" width="{{ size }}" height="{{ size }}" alt="" loading="lazy" onerror="this.onerror=null;this.replaceWith(Object.assign(document.createElement('span'),{className:'type-icon type-none',textContent:'?'}))">
+{%- endif -%}
+{%- endmacro %}

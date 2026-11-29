@@ -521,3 +521,24 @@ def test_revenue_page_lists_every_item(client, seeded):
     assert "Every item counted" in page and "Bulk · paid on return" in page
     assert "2.35B" in page or "2,350,000,000" in page or "2.35b" in page.lower()
     assert client.get("/hauling/revenue?days=0").status_code == 200
+
+
+def test_affiliation_lookup_skips_non_characters_and_isolates_bad_ids(monkeypatch, db):
+    """ESI rejects the whole affiliation request if any id isn't a character."""
+    from app.esi import client as esi
+    from app.services import bulk
+    calls = []
+
+    async def post(path, json, token=None):
+        calls.append(list(json))
+        if 95000666 in json:
+            raise esi.EsiError(400, '{"error":"Invalid character ID"}')
+        return [{"character_id": i, "corporation_id": 98700010} for i in json]
+    monkeypatch.setattr(esi, "post", post)
+    ids = {98700010, 99000001, 95000010, 95000666, 2112000001}
+    out = asyncio.run(bulk._affiliations(ids))
+    assert all(98_000_000 > i or i >= 2_100_000_000 for c in calls for i in c)   # no corps/alliances
+    assert out[95000010] == 98700010 and out[2112000001] == 98700010 and out[95000666] == 0
+    n = len(calls)
+    asyncio.run(bulk._affiliations(ids))          # all remembered: no more calls
+    assert len(calls) == n

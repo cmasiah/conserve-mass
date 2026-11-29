@@ -281,6 +281,14 @@ def test_blueprint_quantity_codes_become_one_each_and_copies_are_listed_apart(cl
     assert "Avatar Blueprint 1" in export and "Avatar Blueprint (Copy) 2" in export
     skins = client.get("/industry/assets?kind=skin").text
     assert "Nomad Kopis Edge SKIN" in skins and "Avatar Blueprint" not in skins
+    # Pictures: blueprints use the bp / bpc art (their /icon is blank); SKINs a badge.
+    assert "/types/23919/bpc?" in html and "/types/23919/bp?" in client.get("/industry/assets").text
+    assert 'class="type-icon type-skin"' in skins and "/types/60000/" not in skins
+    # Old SKINs end in "(Permanent)" and still count as SKINs.
+    db.add(EntityName(entity_id=60001, name="Rhea Ironblood SKIN (Permanent)", category="inventory_type"))
+    store(db, "character", 8, [_a(55, 60001, TATARA, "Hangar", 1)])
+    db.commit()
+    assert "Rhea Ironblood SKIN (Permanent)" in client.get("/industry/assets?kind=skin").text
 
 
 def test_owner_filter_pins_and_quiet_watch(client, db):
@@ -307,3 +315,40 @@ def test_owner_filter_pins_and_quiet_watch(client, db):
         headers={"X-Requested-With": "fetch"})
     assert r.status_code == 200 and r.json() == {"ok": True, "on": True}
     assert "Watching Tatara" not in client.get("/industry/assets").text
+
+
+def test_materials_stockpile_view_breaks_down_by_watched_place_and_shopping_mode(client, db):
+    from app.models import AssetWatch, TypeInfo
+    _store(db)
+    db.add(TypeInfo(type_id=34, name="Tritanium", group_name="Mineral", category_id=4,
+                    market_group_id=1))
+    db.add(AssetWatch(kind="container", target_id=INNER, label="Inner can"))
+    db.add(AssetWatch(kind="division", target_id=STATION, owner_id=CORP, division="CorpSAG1",
+                      label="Station › Division 1"))
+    db.commit()
+    html = client.get("/industry/materials").text
+    assert "2 places" in html and "Inner can" in html and "Station › Division 1" in html
+    assert 'id="materials" class=""' in html                         # stockpile view
+    assert "Buy / sell" in html and "Status" not in html
+    assert 'id="materials" class="shop-mode"' in client.get("/industry/materials?mode=shop").text
+    r = client.post("/industry/materials/targets", data={"csrf": "t", "min_34": "1", "scope": "watched"},
+                    follow_redirects=False)
+    assert r.headers["location"].endswith("mode=shop")
+
+
+def test_type_category_is_learnt_from_the_group(db, monkeypatch):
+    """Types in a group seen before used to be stored without a category."""
+    from app.esi import client as esi
+    from app.models import TypeInfo
+    from app.services.type_info import resolve_types
+    db.add(TypeInfo(type_id=1, name="A Blueprint", group_id=105, group_name="Frigate Blueprint",
+                    category_id=9, market_group_id=0))
+    db.add(TypeInfo(type_id=2, name="B Blueprint", group_id=105, group_name="Frigate Blueprint",
+                    category_id=None, market_group_id=0))
+    db.commit()
+
+    async def get(path, token=None, params=None):
+        return {"name": "C Blueprint", "group_id": 105, "market_group_id": 0}
+    monkeypatch.setattr(esi, "get", get)
+    got = asyncio.run(resolve_types(db, {1, 2, 3}))
+    assert got[2].category_id == 9 and got[3].category_id == 9

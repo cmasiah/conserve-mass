@@ -325,3 +325,23 @@ def test_characters_page_lists_corps_with_switch_and_role_toggle(client, seeded)
                                                            "role": "director"},
                     follow_redirects=False)
     assert r.status_code == 303
+
+
+def test_queue_tab_data_is_fetched_even_if_esi_said_not_modified(seeded, fake_esi):  # noqa: F811
+    """An update added the queue to the Characters tabs: a cached ETag / expiry must not
+    keep it empty."""
+    from datetime import timedelta
+    from app.db import utcnow
+    from app.models import SyncState
+    from app.services import charinfo
+    from app.services.industry import sync_skills
+    for cid in CHARS:
+        seeded.add(SyncState(key=f"skillqueue:{cid}", etag='"old"',
+                             expires_at=utcnow() + timedelta(hours=1)))
+    seeded.commit()
+    fake_esi({"/characters/*/skills": {"skills": [], "total_sp": 1000},
+              "/characters/*/skillqueue": [{"skill_id": 3380, "finished_level": 5,
+                                            "queue_position": 0}]})
+    asyncio.run(sync_skills())
+    seeded.expire_all()
+    assert charinfo.get(seeded, CHARS[0])["queue"][0]["skill_id"] == 3380

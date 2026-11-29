@@ -25,7 +25,10 @@
     const raw = cell.dataset.v ?? cell.textContent.trim();
     return type === 'num' ? (parseFloat(raw) || 0) : raw.toLowerCase();
   };
-  document.querySelectorAll('table.sortable').forEach((table, ti) => {
+  // Exposed so pages that swap tables in place (Assets) can make the new ones sortable.
+  const sortable = (table, ti) => {
+    if (table.dataset.sortReady) return;
+    table.dataset.sortReady = '1';
     const heads = [...table.tHead.rows[0].cells];
     const key = 'cmass.sort.' + location.pathname + '.' + ti;
     const sortBy = (i, dir, remember = true) => {
@@ -56,15 +59,24 @@
     });
     const saved = store.get(key);
     if (saved && heads[saved[0]] && heads[saved[0]].dataset.sort) sortBy(saved[0], saved[1], false);
-  });
+  };
+  document.querySelectorAll('table.sortable').forEach(sortable);
+  window.cmassSortable = root => root.querySelectorAll('table.sortable').forEach(
+    t => sortable(t, [...document.querySelectorAll('table.sortable')].indexOf(t)));
 
   // ---- Expandable groups: <tbody class="grp"><tr class="grp-row">…</tr><tr class="grp-item">…
-  document.querySelectorAll('tbody.grp').forEach(tb => {
+  window.cmassGroups = root => root.querySelectorAll('tbody.grp').forEach(tb => {
+    if (tb.dataset.grpReady) return;
+    tb.dataset.grpReady = '1';
     const head = tb.querySelector('.grp-row');
     if (!head || !tb.querySelector('.grp-item')) return;
     head.addEventListener('click', e => {
-      if (e.target.closest('a, button, form')) return;
+      // Links, buttons and fields work as usual; a form around the whole table doesn't count.
+      if (e.target.closest('a, button, input, select, textarea, label')) return;
+      const f = e.target.closest('form');
+      if (f && head.contains(f)) return;
       tb.classList.toggle('open');
     });
   });
+  window.cmassGroups(document);
 })();

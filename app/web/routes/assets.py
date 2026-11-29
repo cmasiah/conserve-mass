@@ -68,7 +68,7 @@ def container_label(ctx: dict, item_id: int | None) -> str:
 # category hasn't been looked up yet.
 KINDS = {
     "bp": ("Blueprints", {9}, (" Blueprint",)),
-    "skin": ("SKINs", {91}, (" SKIN",)),
+    "skin": ("SKINs", {91}, ()),
     "ship": ("Ships", {6}, ()),
     "module": ("Modules", {7}, ()),
     "material": ("Materials", {4, 25, 43}, ()),
@@ -114,7 +114,10 @@ def _filtered(db: Session, q: str, site: int, owner: str, division: str, contain
             c = cat_of.get(tid)
             if c is not None:
                 return c in cats
-            return any(names.get(tid, "").endswith(sfx) for sfx in suffixes)
+            name = names.get(tid, "")
+            if kind == "skin":
+                return " SKIN" in name          # e.g. "Nomad Ironblood SKIN (Permanent)"
+            return any(name.endswith(sfx) for sfx in suffixes)
         rows = [a for a in rows if is_kind(a.type_id)]
     if q:
         needle = q.lower()
@@ -122,15 +125,17 @@ def _filtered(db: Session, q: str, site: int, owner: str, division: str, contain
     return rows, names
 
 
-def _aggregate(rows, names, ctx) -> list[svc.Line]:
+def _aggregate(rows, names, ctx, cats: dict | None = None) -> list[svc.Line]:
     """One line per item type; blueprint copies get their own line, like in game."""
     lines: dict[tuple[int, bool], svc.Line] = {}
+    cats = cats or {}
     for a in rows:
         key = (a.type_id, bool(a.is_bpc))
         ln = lines.get(key)
         if ln is None:
             name = names.get(a.type_id, f"Type {a.type_id}")
             ln = lines[key] = svc.Line(a.type_id, name + (" (Copy)" if a.is_bpc else ""))
+            ln.icon = svc.icon_variant(name, cats.get(a.type_id), bool(a.is_bpc))
         ln.quantity += a.quantity
         ln.stacks += 1
         where = site_label(ctx, a.site_id)[0]
@@ -218,7 +223,7 @@ def assets_page(request: Request, q: str = "", site: int = 0, owner: str = "",
     ctx = _context(db)
     kind = kind if kind in KINDS else ""
     rows, names = _filtered(db, q, site, owner, division, container, bool(watched), who, kind)
-    lines = _aggregate(rows, names, ctx)
+    lines = _aggregate(rows, names, ctx, svc.categories(db, {a.type_id for a in rows}))
     total_stacks = db.scalar(select(func.count()).select_from(Asset)) or 0
     scope = []
     if who:
@@ -242,6 +247,7 @@ def assets_page(request: Request, q: str = "", site: int = 0, owner: str = "",
                   who=who, kind=kind, kinds=KINDS, owners=_owners(db, ctx),
                   scope=scope, clip=svc.clipboard_text([(ln.name, ln.quantity) for ln in lines]),
                   watch_count=db.scalar(select(func.count()).select_from(AssetWatch)) or 0,
+                  watches=db.scalars(select(AssetWatch).order_by(AssetWatch.label)).all(),
                   now=utcnow(), sync_feeds=sync_info.feeds(db, "industry"))
 
 
@@ -300,12 +306,63 @@ def pin(request: Request, csrf: str = Form(""), system: str = Form(""),
 
 # ------------------------------------------------------------------ Materials page
 
+def material_places(db: Session, scope: str, ctx: dict) -> dict[int, list[tuple[str, int]]]:
+    """Per item type: how much is in each watched place (or, for all assets, each
+    structure), biggest first. Goods reserved for open bulk jobs are a negative line, so
+    the lines add up to the stock shown."""
+    stmt = select(Asset.type_id, Asset.site_id, Asset.owner_type, Asset.owner_id,
+                  Asset.division, Asset.container_path, func.sum(Asset.quantity)).group_by(
+        Asset.type_id, Asset.site_id, Asset.owner_type, Asset.owner_id, Asset.division,
+        Asset.container_path)
+    watches = db.scalars(select(AssetWatch)).all()
+    if scope != "all":
+        stmt = stmt.where(svc.watch_filter(db))
+
+    def covering(site, otype, oid, div, path) -> str:
+        ids = {int(x) for x in (path or "").strip(",").split(",") if x}
+        loc = ctx["locations"].get(site)
+        sys_id = loc.system_id if loc else None
+        best = None
+        for w in watches:
+            rank = None
+            if w.kind == "container" and w.target_id in ids:
+                rank = 0
+            elif w.kind == "division" and (site, otype, oid, div) == (w.target_id, "corporation", w.owner_id, w.division):
+                rank = 1
+            elif w.kind == "personal" and (site, otype, oid) == (w.target_id, "character", w.owner_id):
+                rank = 1
+            elif w.kind == "site" and site == w.target_id:
+                rank = 2
+            elif w.kind == "system" and w.target_id in (sys_id, site):
+                rank = 3
+            if rank is not None and (best is None or rank < best[0]):
+                best = (rank, w.label or site_label(ctx, site)[0])
+        return best[1] if best else site_label(ctx, site)[0]
+
+    out: dict[int, dict[str, int]] = defaultdict(lambda: defaultdict(int))
+    for tid, site, otype, oid, div, path, qty in db.execute(stmt):
+        label = covering(site, otype, oid, div, path) if scope != "all" else site_label(ctx, site)[0]
+        out[tid][label] += int(qty or 0)
+    from app.services.bulk import reserved_quantities
+    for tid, qty in reserved_quantities(db).items():
+        if tid in out and qty:
+            out[tid]["Reserved for open bulk jobs (not yours)"] -= qty
+    return {tid: sorted(d.items(), key=lambda kv: -kv[1]) for tid, d in out.items()}
+
+
 @router.get("/materials")
-def materials_page(request: Request, scope: str = "watched", db: Session = Depends(get_db)):
+def materials_page(request: Request, scope: str = "watched", mode: str = "",
+                   db: Session = Depends(get_db)):
     sections, every = material_lines(db, scope)
+    where = material_places(db, scope, _context(db))
+    cats = svc.categories(db, {ln.type_id for ln in every})
+    for ln in every:
+        ln.where = where.get(ln.type_id, [])
+        ln.icon = svc.icon_variant(ln.name, cats.get(ln.type_id))
     shopping = [(ln.name, ln.short) for ln in every if ln.short]
     selling = [(ln.name, ln.excess) for ln in every if ln.excess]
     return render(request, "industry_materials.html", sections=sections, scope=scope,
+                  shop_mode=mode == "shop",
                   shopping=sorted(shopping), selling=sorted(selling),
                   clip_all=svc.clipboard_text([(ln.name, ln.quantity) for ln in sorted(
                       every, key=lambda x: x.name.lower())]),
@@ -364,4 +421,4 @@ async def save_targets(request: Request, db: Session = Depends(get_db)):
     db.commit()
     flash(request, f"Saved stock levels ({changed} changed).")
     scope = str(form.get("scope", "watched"))
-    return RedirectResponse(f"/industry/materials?scope={scope}", status_code=303)
+    return RedirectResponse(f"/industry/materials?scope={scope}&mode=shop", status_code=303)

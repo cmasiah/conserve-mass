@@ -378,25 +378,46 @@ def remember_issued(db: Session, corp_id: int, rows: list[dict]) -> None:
     _set_json(db, ISSUED_KEY, ours)
 
 
+def is_character_id(i: int) -> bool:
+    """Player character ids: 90,000,000-97,999,999 (older) or 2,100,000,000+ (newer).
+    Corporations (98M), alliances (99M) and NPCs are not."""
+    return 90_000_000 <= i < 98_000_000 or 2_100_000_000 <= i < 2_200_000_000
+
+
 async def _affiliations(ids: set[int]) -> dict[int, int]:
     """Which corporation each character is in (ESI's public affiliation lookup, cached).
-    Ids that aren't characters (corporations, alliances) are simply not in the answer."""
+    Only character ids are asked about: ESI rejects the whole request if any id isn't a
+    character. An id ESI still rejects is remembered (as 0) and not asked about again."""
     from app.services.jump import _get_json, _set_json
     with session_scope() as db:
         cache = {int(k): v for k, v in _get_json(db, AFFILIATION_KEY, {}).items()}
         known_corps = set(db.scalars(select(Customer.corporation_id)))
-    todo = sorted(i for i in ids if i not in cache and i not in known_corps)
-    for start in range(0, len(todo), 1000):
+    todo = sorted(i for i in ids if i not in cache and i not in known_corps
+                  and is_character_id(i))
+
+    async def ask(batch: list[int]) -> None:
         try:
-            rows = await esi.post("/characters/affiliation", todo[start:start + 1000])
+            rows = await esi.post("/characters/affiliation", batch)
         except esi.EsiError as e:
+            if getattr(e, "status", None) == 400:
+                if len(batch) == 1:
+                    cache[batch[0]] = 0              # not a character: don't ask again
+                    return
+                mid = len(batch) // 2                # find the bad id(s)
+                await ask(batch[:mid])
+                await ask(batch[mid:])
+                return
             log.info("Affiliation lookup failed: %s", e)
-            break
+            return
         for r in rows or []:
             cache[int(r["character_id"])] = int(r["corporation_id"])
-    with session_scope() as db:
-        _set_json(db, AFFILIATION_KEY, {str(k): v for k, v in cache.items()})
-        db.commit()
+
+    for start in range(0, len(todo), 1000):
+        await ask(todo[start:start + 1000])
+    if todo:
+        with session_scope() as db:
+            _set_json(db, AFFILIATION_KEY, {str(k): v for k, v in cache.items()})
+            db.commit()
     return cache
 
 
