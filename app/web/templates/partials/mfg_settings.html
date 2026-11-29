@@ -1,0 +1,104 @@
+{# Manufacturing › Settings. Expects: s, sde, public, hubs, hub_rows, kinds, structure_families, families, rfamilies, calc #}
+<div class="set-grid">
+  <section class="card">
+    <h3>Data</h3>
+    <div class="data-rows">
+      <div class="data-row">
+        <div><strong>Blueprint data</strong> <span class="small muted">CCP's static data: materials, times, runs per copy, decryptors</span>
+          <div class="small">{% if sde.blueprints %}<span class="ok-text">Build {{ sde.build }}</span> · {{ '{:,}'.format(sde.blueprints) }} blueprints{% if sde.decryptors %} · {{ sde.decryptors }} decryptors{% endif %}{% if sde.finished %} · {{ sde.finished[:16].replace('T', ' ') }} EVE{% endif %}
+            {% elif sde.state == 'running' %}<span class="warn-text">Downloading: {{ sde.step }}…</span>
+            {% else %}<span class="bad-text">Not downloaded</span>{% endif %}
+            {% if sde.state == 'failed' %} · <span class="bad-text">last try failed: {{ sde.error }}</span>{% endif %}</div></div>
+        <form method="post" action="/industry/manufacturing/refresh"><input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="what" value="sde">
+          <button class="small" {{ 'disabled' if sde.state == 'running' }}>{{ 'Download' if not sde.blueprints else 'Download again' }}</button></form>
+      </div>
+      <div class="data-row">
+        <div><strong>Cost indices &amp; adjusted prices</strong> <span class="small muted">ESI, every hour</span>
+          <div class="small">{% if public.indices %}{{ '{:,}'.format(public.indices) }} system indices · {{ '{:,}'.format(public.prices) }} prices{% if public.at %} · {{ public.at[:16].replace('T', ' ') }} EVE{% endif %}{% else %}<span class="warn-text">Not fetched yet</span>{% endif %}
+            {% if public.indices_error %} · <span class="bad-text">{{ public.indices_error }}</span>{% endif %}</div></div>
+        <form method="post" action="/industry/manufacturing/refresh"><input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="what" value="public">
+          <button class="small">Fetch now</button></form>
+      </div>
+    </div>
+  </section>
+
+  <section class="card">
+    <h3>Defaults</h3>
+    <form method="post" action="/industry/manufacturing/settings" id="settings-form" class="set-form">
+      <input type="hidden" name="csrf" value="{{ csrf }}">
+      <div class="set-row"><span>Blueprint copies</span>
+        <label>ME <input class="qty tiny" name="me" value="{{ s.me }}"></label><label>TE <input class="qty tiny" name="te" value="{{ s.te }}"></label></div>
+      <div class="set-row"><span>Capital hull copies <span class="small muted">a build remembers the last you set</span></span>
+        <label>ME <input class="qty tiny" name="capital_me" value="{{ s.capital_me }}"></label><label>TE <input class="qty tiny" name="capital_te" value="{{ s.capital_te }}"></label></div>
+      <div class="set-row"><span>Reaction runs per job {% call info("Reaction run limit") %}<span class="tip-para">Reactions are split into jobs of this many runs. <strong>250</strong> or <strong>500</strong> are good: long enough to save clicks, short enough to keep slots turning over. Each job rounds its materials up on its own, so fewer, bigger jobs waste a little less.</span>{% endcall %}</span>
+        <label><input class="qty" name="reaction_runs" value="{{ s.reaction_runs }}"></label>
+        <span class="small muted">250 or 500 recommended</span></div>
+      <div class="set-row"><span>SCC surcharge</span><label><input class="qty tiny" name="scc" value="{{ s.scc }}">%</label></div>
+      <div class="set-row"><span>Hubs <span class="small muted">systems you build in</span></span>
+        <textarea name="hubs" rows="3">{{ s.hubs | join('\n') }}</textarea></div>
+      <div class="set-row"><span>Build in</span>
+        <select name="build_hub">{% for h in hubs %}<option {{ 'selected' if s.build_hub == h.name }}>{{ h.name }}</option>{% endfor %}</select>
+        <span>reactions in</span>
+        <select name="reaction_hub">{% for h in hubs %}<option {{ 'selected' if s.reaction_hub == h.name }}>{{ h.name }}</option>{% endfor %}</select></div>
+      <div class="toolbar" style="margin:10px 0 0"><span class="spacer"></span><button class="primary">Save</button></div>
+    </form>
+  </section>
+</div>
+
+<h2 id="hubs">Hubs and structures</h2>
+<p class="small muted">Each hub can have one structure pinned for manufacturing (Engineering Complex) and one for reactions (Refinery). Jobs in that hub use its rigs, tax and the system's cost index. Structures your characters' assets or jobs use appear under <em>Found</em>.</p>
+{% if not hubs %}<p class="small warn-text">None of the hubs are on the star map yet (Jump Planner › download the star map), or the names are misspelt.</p>{% endif %}
+{% for h in hub_rows %}{% set sys = h.system %}
+<section class="card hub-card">
+  <div class="hub-head">
+    <h3>{{ sys.name }} <span class="sec-t {{ 'hs' if sys.security >= 0.45 else ('ls' if sys.security > 0 else 'ns') }}">{{ '%.1f' | format(sys.security) }}</span>
+      <span class="small muted">{{ calc.security_band(sys.security, sys.system_id) }}sec · rigs ×{{ calc.MFG_SEC[calc.security_band(sys.security, sys.system_id)] }} (reactor ×{{ calc.REACTION_SEC[calc.security_band(sys.security, sys.system_id)] }})</span></h3>
+    <span class="spacer"></span>
+    {% for act, label in [('manufacturing', 'Manufacturing'), ('reaction', 'Reaction')] %}{% set ix = h.index[act] %}
+      <label class="small idx" title="{{ 'Your override' if ix[1] == 'override' else ('From ESI' if ix[1] == 'esi' else 'No index from ESI yet') }}">{{ label }} index
+        <input class="qty tiny" form="settings-form" name="idx_{{ sys.system_id }}:{{ act }}" value="{{ s.index_overrides.get(sys.system_id ~ ':' ~ act, '') }}" placeholder="{{ '%.2f' | format(ix[0] * 100) if ix[1] == 'esi' else '—' }}">%
+        {% if ix[1] == 'override' %}<span class="pill small warn">override</span>{% endif %}</label>
+    {% endfor %}
+  </div>
+  {% if h.structures %}
+  <table class="mfg-table struct-table">
+    <thead><tr><th>Structure</th><th>Pinned for</th><th>ME rig</th><th>TE rig</th><th class="num">Tax</th><th>Rigs cover</th><th></th></tr></thead>
+    <tbody>
+    {% for r in h.structures %}{% set kind = kinds[r.structure_id] %}{% set refinery = calc.STRUCTURES.get(kind, ('',))[0] == 'refinery' %}
+      <tr><td><strong>{{ r.name }}</strong><div class="small muted">{{ kind or 'Unknown type' }}{% if r.added_by_hand %} · added by hand{% endif %}</div></td>
+        <td>
+          <form method="post" action="/industry/manufacturing/structures/{{ r.structure_id }}" class="inline auto">
+            <input type="hidden" name="csrf" value="{{ csrf }}">
+            {% if refinery %}<button name="pin" value="reaction" class="small {{ 'chosen' if r.pinned_reaction }}">{{ '★ ' if r.pinned_reaction }}Reactions</button>
+            {% else %}<button name="pin" value="manufacturing" class="small {{ 'chosen' if r.pinned_manufacturing }}">{{ '★ ' if r.pinned_manufacturing }}Manufacturing</button>{% endif %}
+          </form></td>
+        <td colspan="4">
+          <form method="post" action="/industry/manufacturing/structures/{{ r.structure_id }}" class="auto struct-form">
+            <input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="families_sent" value="1">
+            <select name="me_rig">{% for t in ('none', 't1', 't2') %}<option value="{{ t }}" {{ 'selected' if r.me_rig == t }}>{{ 'None' if t == 'none' else t | upper }}</option>{% endfor %}</select>
+            <select name="te_rig">{% for t in ('none', 't1', 't2') %}<option value="{{ t }}" {{ 'selected' if r.te_rig == t }}>{{ 'None' if t == 'none' else t | upper }}</option>{% endfor %}</select>
+            <input class="qty tiny" name="tax" value="{{ r.tax }}">%
+            <span class="fams">{% for k, label in (rfamilies if refinery else families).items() %}
+              <label class="small"><input type="checkbox" name="families" value="{{ k }}" {{ 'checked' if k in structure_families[r.structure_id] }}> {{ label }}</label>{% endfor %}</span>
+          </form></td>
+        <td><form method="post" action="/industry/manufacturing/structures/{{ r.structure_id }}" class="inline" onsubmit="return confirm('Remove this structure?')"><input type="hidden" name="csrf" value="{{ csrf }}"><button class="icon-btn" name="delete" value="1" title="Remove">✕</button></form></td></tr>
+    {% endfor %}
+    </tbody>
+  </table>
+  {% else %}<p class="small muted">No structures added for {{ sys.name }} yet.</p>{% endif %}
+  <div class="hub-add">
+    {% if h.candidates %}<span class="small muted">Found:</span>
+      {% for loc in h.candidates %}<form method="post" action="/industry/manufacturing/structures/add" class="inline"><input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="structure_id" value="{{ loc.location_id }}"><button class="small">+ {{ loc.name }}</button></form>{% endfor %}
+    {% endif %}
+    <form method="post" action="/industry/manufacturing/structures/add" class="inline">
+      <input type="hidden" name="csrf" value="{{ csrf }}">
+      <input class="sid" name="structure_id" placeholder="Structure ID" inputmode="numeric"><button class="small">Add by ID</button></form>
+    <details class="inline-details"><summary class="small link">or describe one</summary>
+      <form method="post" action="/industry/manufacturing/structures/add" class="inline">
+        <input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="manual" value="1"><input type="hidden" name="system" value="{{ sys.name }}">
+        <input name="name" placeholder="Name (e.g. {{ sys.name }} Sotiyo)">
+        <select name="kind">{% for k in calc.STRUCTURES %}<option>{{ k }}</option>{% endfor %}</select>
+        <button class="small">Add</button></form></details>
+  </div>
+</section>
+{% endfor %}

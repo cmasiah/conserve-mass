@@ -312,9 +312,11 @@ def schematic_status(db: Session) -> dict:
     return st
 
 
-def _zip_entry(cd: bytes, name: str) -> tuple[int, int, int] | None:
-    """(local header offset, compressed size, method) of `name` in a zip central directory."""
+def zip_entries(cd: bytes) -> dict[str, tuple[int, int, int]]:
+    """Every file in a zip central directory: name -> (local header offset, compressed
+    size, method)."""
     import struct
+    out: dict[str, tuple[int, int, int]] = {}
     i = 0
     while i + 46 <= len(cd) and cd[i:i + 4] == b"PK\x01\x02":
         (_sig, _vm, _vn, _fl, method, _t, _d, _crc, csize, usize, nlen, xlen, clen, _ds, _ia,
@@ -335,9 +337,16 @@ def _zip_entry(cd: bytes, name: str) -> tuple[int, int, int] | None:
                         off = vals.pop(0)
                     break
                 j += 4 + hlen
-        if fname == name or fname.endswith("/" + name):
-            return off, csize, method
+        out[fname] = (off, csize, method)
         i += 46 + nlen + xlen + clen
+    return out
+
+
+def _zip_entry(cd: bytes, name: str) -> tuple[int, int, int] | None:
+    """(local header offset, compressed size, method) of `name` in a zip central directory."""
+    for fname, entry in zip_entries(cd).items():
+        if fname == name or fname.endswith("/" + name):
+            return entry
     return None
 
 
