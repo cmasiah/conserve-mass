@@ -3,6 +3,7 @@ and adjusted prices, search, and working out a build list (see mfg_calc for the 
 from __future__ import annotations
 
 import json
+import math
 from collections import defaultdict
 import logging
 import re
@@ -44,6 +45,8 @@ DEFAULTS = {
     "sell_market": "Jita",
     "sell_mode": "order",              # order | instant | exempt
     "sell_source": "sell",             # Jita sell or buy as a product's market price
+    "decompress_yield": 95.0,          # % of compressed gas left after decompressing
+    "alchemy_yield": 50.0,             # % reprocessing yield on unrefined reaction products
 }
 INDUSTRY_STRUCTURES = tuple(calc.STRUCTURES)    # Raitaru, Azbel, Sotiyo, Athanor, Tatara
 CAPITAL_HULL_GROUPS = {"Carrier", "Dreadnought", "Lancer Dreadnought", "Force Auxiliary",
@@ -148,6 +151,153 @@ def names(db: Session, ids) -> dict[int, str]:
 
 def group_name(db: Session, t: SdeType | None) -> str:
     return _groups(db).get(t.group_id, ("", 0))[0] if t else ""
+
+
+def compressed_variants(db: Session) -> dict[int, int]:
+    """{gas type: its compressed type} ("Compressed <name>" in a gas group). Compression is
+    1 unit to 1 unit; decompressing loses some."""
+    if "compressed" not in _CACHE:
+        groups = _groups(db)
+        by_name = {t.name: t.type_id for t in db.scalars(select(SdeType))}
+        out = {}
+        for name, tid in by_name.items():
+            if name.startswith("Compressed "):
+                raw = by_name.get(name[len("Compressed "):])
+                t = db.get(SdeType, tid)
+                if raw and t is not None and "Gas" in groups.get(t.group_id, ("", 0))[0]:
+                    out[raw] = tid
+        _CACHE["compressed"] = out
+    return _CACHE["compressed"]
+
+
+def gas_options(plan: calc.Plan, price: dict[int, float], variants: dict[int, int],
+                yield_pct: float, chosen: set[int]) -> list[dict]:
+    """For each gas bought: raw vs compressed (bought 1:1, then decompressed at yield_pct),
+    each with shipping if its group is set to ship. Cheaper one is recommended."""
+    out = []
+    y = max(min(yield_pct, 100.0), 1.0) / 100
+    for t, n in plan.buy.items():
+        c = variants.get(t)
+        if not c or not n:
+            continue
+        need_c = math.ceil(n / y)
+        raw_cost = n * price.get(t, 0) if price.get(t) else None
+        comp_cost = need_c * price.get(c, 0) if price.get(c) else None
+        best = ("compressed" if comp_cost is not None and (raw_cost is None or comp_cost < raw_cost)
+                else "raw" if raw_cost is not None else None)
+        out.append({"raw": t, "compressed": c, "need": n, "need_c": need_c, "raw_cost": raw_cost,
+                    "comp_cost": comp_cost, "best": best, "use": t in chosen,
+                    "saving": (raw_cost - comp_cost) if raw_cost is not None and comp_cost is not None else None})
+    return sorted(out, key=lambda o: -abs(o["saving"] or 0))
+
+
+def swap_compressed(plan: calc.Plan, options: list[dict]) -> None:
+    """Buy the compressed form instead, for the gases chosen."""
+    for o in options:
+        if o["use"] and o["raw"] in plan.buy:
+            plan.buy.pop(o["raw"])
+            plan.buy[o["compressed"]] = plan.buy.get(o["compressed"], 0) + o["need_c"]
+            plan.uses[o["compressed"]] = set(plan.uses.get(o["raw"], set()))
+
+
+@dataclass
+class Alchemy:
+    """An unrefined reaction route to a reaction product X: run the "Unrefined X" formula,
+    reprocess what it makes into X plus some of its inputs back."""
+    product: int                       # X
+    unrefined: int                     # "Unrefined X"
+    recipe: calc.Recipe                # the unrefined formula
+    reproc: dict[int, int]             # per portion of Unrefined X
+    portion: int
+
+
+def alchemy_routes(db: Session) -> dict[int, Alchemy]:
+    """{reaction product: its unrefined route}, from the static data."""
+    if "alchemy" not in _CACHE:
+        from app.models import SdeTypeMaterial
+        rec = recipes(db)
+        by_name = {t.name: t for t in db.scalars(select(SdeType).where(SdeType.name.like("Unrefined %")))}
+        reproc: dict[int, dict[int, int]] = {}
+        for r in db.scalars(select(SdeTypeMaterial)):
+            reproc.setdefault(r.type_id, {})[r.material_type_id] = r.quantity
+        names_ = {t.type_id: t.name for t in db.scalars(select(SdeType).where(
+            SdeType.type_id.in_([x for x, r in rec.items() if r.activity == "reaction"])))}
+        out = {}
+        for x, name in names_.items():
+            u = by_name.get("Unrefined " + name)
+            if u is None or u.type_id not in rec or x not in reproc.get(u.type_id, {}):
+                continue
+            out[x] = Alchemy(x, u.type_id, rec[u.type_id], reproc[u.type_id], u.portion_size or 1)
+        _CACHE["alchemy"] = out
+    return _CACHE["alchemy"]
+
+
+def alchemy_yield_per_run(a: Alchemy, yield_pct: float) -> tuple[float, dict[int, float]]:
+    """(units of X, {byproduct: units}) one run of the unrefined formula ends up as."""
+    batches = a.recipe.units_per_run / a.portion
+    y = max(min(yield_pct, 100.0), 0.0) / 100
+    x = batches * a.reproc.get(a.product, 0) * y
+    return x, {m: batches * q * y for m, q in a.reproc.items() if m != a.product}
+
+
+def reaction_cost(recipe: calc.Recipe, units: int, out_per_run: float, fac: calc.Facility,
+                  price: dict[int, float], adjusted: dict[int, float], per_job: int,
+                  credit_per_run: float = 0.0) -> dict:
+    """Make `units` with a reaction recipe: runs, materials, job fees, cost per unit."""
+    runs = math.ceil(units / out_per_run) if out_per_run > 0 and units > 0 else 0
+    jobs = calc.split_runs(runs, per_job)
+    mod = calc.material_modifier("reaction", 0, fac)
+    mats = calc.job_materials(recipe.materials, jobs, mod)
+    fee = sum(calc.job_fee(calc.eiv(recipe.materials, r, adjusted), fac).total for r in jobs)
+    mat_cost = sum(n * price.get(t, 0) for t, n in mats.items())
+    credit = runs * credit_per_run
+    made = runs * out_per_run
+    total = mat_cost + fee - credit
+    return {"runs": runs, "jobs": jobs, "materials": mats, "fee": fee, "material_cost": mat_cost,
+            "credit": credit, "total": total, "made": made,
+            "per_unit": total / made if made else None,
+            "missing_prices": [t for t in mats if not price.get(t)]}
+
+
+def alchemy_options(db: Session, demand: dict[int, int], rec: dict[int, calc.Recipe],
+                    routes: dict[int, Alchemy], facility_for, price: dict[int, float],
+                    adjusted: dict[int, float], s: dict, chosen: set[int]) -> list[dict]:
+    """Normal vs unrefined route for every reaction product the build makes."""
+    out = []
+    y = float(s.get("alchemy_yield") or 50)
+    for x, units in demand.items():
+        a = routes.get(x)
+        if a is None or not units:
+            continue
+        normal = rec[x]
+        n = reaction_cost(normal, units, normal.units_per_run, facility_for(normal), price, adjusted,
+                          s["reaction_runs"])
+        per_x, by = alchemy_yield_per_run(a, y)
+        credit = sum(q * price.get(m, 0) for m, q in by.items())
+        al = reaction_cost(a.recipe, units, per_x, facility_for(a.recipe), price, adjusted,
+                           s["reaction_runs"], credit)
+        saving = (n["per_unit"] - al["per_unit"]) * units if n["per_unit"] and al["per_unit"] else None
+        out.append({"product": x, "unrefined": a.unrefined, "units": units, "normal": n, "alchemy": al,
+                    "per_run_x": per_x, "byproducts": by, "saving": saving, "use": x in chosen,
+                    "best": "alchemy" if saving and saving > 0 else "normal"})
+    return sorted(out, key=lambda o: -(o["saving"] or 0))
+
+
+def alchemy_recipes(rec: dict[int, calc.Recipe], routes: dict[int, Alchemy], chosen: set[int],
+                    yield_pct: float) -> tuple[dict[int, calc.Recipe], dict[int, float]]:
+    """Recipes with the chosen products made the unrefined way, and the byproduct credit
+    per run (ISK is worked out once prices are known): {product: per-run credit units}."""
+    out = dict(rec)
+    for x in chosen:
+        a = routes.get(x)
+        if a is None:
+            continue
+        per_x, _by = alchemy_yield_per_run(a, yield_pct)
+        if per_x < 1:
+            continue
+        out[x] = calc.Recipe(a.recipe.blueprint_type_id, "reaction", int(per_x), a.recipe.materials,
+                             a.recipe.time, a.recipe.max_runs, a.recipe.family)
+    return out, {}
 
 
 def is_t2(t: SdeType | None) -> bool:
@@ -481,6 +631,9 @@ class Result:
     hauls: list[dict]                  # per place to haul from (see mfg_supply.haul_lists)
     hauling: bool                      # True: hauls are part of the plan; False: suggestions
     home_watch: int | None
+    gas: list[dict]                    # raw vs compressed gas (see gas_options)
+    alchemy: list[dict]                # normal vs unrefined reactions (see alchemy_options)
+    alchemy_credit: float              # byproducts of the unrefined reactions chosen, ISK
 
     @property
     def total(self) -> float:
@@ -525,7 +678,19 @@ def compute(db: Session, data: dict) -> Result:
             fac_cache[key] = facility(db, hub, recipe.activity, recipe.family)
         return fac_cache[key]
 
-    seen = tree_types(rec, data["rows"])
+    # Unrefined (alchemy) routes: the chosen products are planned the unrefined way; the
+    # rest are compared against it, so their inputs get priced too.
+    routes = alchemy_routes(db)
+    chosen_alch = {int(x) for x in data.get("alchemy") or []}
+    a_yield = float(s.get("alchemy_yield") or 50)
+    rec_plain = rec
+    rec, _ = alchemy_recipes(rec_plain, routes, chosen_alch, a_yield)
+    seen = tree_types(rec_plain, data["rows"]) | tree_types(rec, data["rows"])
+    for x in [x for x in seen if x in routes]:
+        seen |= set(routes[x].recipe.materials) | set(routes[x].reproc)
+    variants = compressed_variants(db)
+    seen |= {variants[t] for t in seen if t in variants}        # priced too, to compare
+    tinfo0 = types(db, seen)
     adjusted = adjusted_prices(db, seen)
     price, detail = supply.material_prices(db, seen, s, m_name, adjusted)
     over = {int(k): calc.Settings(v.get("me", s["me"]), v.get("te", s["te"]), v.get("bpo", False),
@@ -574,6 +739,35 @@ def compute(db: Session, data: dict) -> Result:
         moves = supply.allocate({t: n for t, n in remote.items() if n > 0}, others)
     else:
         moves = supply.allocate(dict(p.buy), others) if home_wid else {}
+    # Groups bought by depth: price them again for the quantity actually bought.
+    qty = {t: max(before.need.get(t, 0), p.buy.get(t, 0)) for t in set(before.need) | set(p.buy)}
+    if any(supply.source_for(s, getattr(tinfo0.get(t), "group_id", None))[0] == "depth" for t in qty):
+        p2, d2 = supply.material_prices(db, set(qty), s, m_name, adjusted, qty)
+        price.update(p2)
+        detail.update(d2)
+    # Alchemy: byproducts from reprocessing count as money back; and every reaction product
+    # made gets a normal-vs-unrefined comparison.
+    def credit(plan: calc.Plan) -> float:
+        isk = 0.0
+        for st in plan.steps:
+            a = routes.get(st.type_id)
+            if a is not None and st.recipe.blueprint_type_id == a.recipe.blueprint_type_id:
+                _x, by = alchemy_yield_per_run(a, a_yield)
+                isk += st.runs * sum(q * price.get(m, 0) for m, q in by.items())
+        return isk
+    alch_credit, alch_credit_before = credit(p), credit(before)
+    demand_x = dict(before.demand)
+    for r in rows:
+        if r["type_id"] in routes:
+            demand_x[r["type_id"]] = demand_x.get(r["type_id"], 0) + r["units"]
+    alch = alchemy_options(db, {x: n for x, n in demand_x.items() if x in routes}, rec_plain, routes,
+                           facility_for, price, adjusted, s, chosen_alch)
+    chosen = {int(x) for x in data.get("compressed") or []}
+    gas = gas_options(p, price, variants, float(s.get("decompress_yield") or 95), chosen)
+    if p is not before:
+        swap_compressed(before, gas_options(before, price, variants,
+                                            float(s.get("decompress_yield") or 95), chosen))
+    swap_compressed(p, gas)
     relevant = set(before.need) | set(before.demand)
     start = sum(n * price.get(t, 0) for t, n in on_hand.items() if t in relevant)
     used = sum(n * price.get(t, 0) for t, n in p.from_stock.items())
@@ -584,8 +778,8 @@ def compute(db: Session, data: dict) -> Result:
     return Result(
         plan=p, before=before, names={k: v.name for k, v in tinfo.items()}, types=tinfo,
         price=price, price_detail=detail, adjusted=adjusted,
-        material_cost=sum(n * price.get(t, 0) for t, n in p.buy.items()),
-        material_cost_before=sum(n * price.get(t, 0) for t, n in before.buy.items()),
+        material_cost=sum(n * price.get(t, 0) for t, n in p.buy.items()) - alch_credit,
+        material_cost_before=sum(n * price.get(t, 0) for t, n in before.buy.items()) - alch_credit_before,
         job_cost=sum(st.fee.total for st in p.steps if st.fee),
         job_cost_before=sum(st.fee.total for st in before.steps if st.fee),
         bpc_cost=bpc(p), bpc_each=bpc_each, sell=sell, sell_gross=gross, sell_net=net,
@@ -595,4 +789,4 @@ def compute(db: Session, data: dict) -> Result:
         coverage=supply.coverage(db, p.steps), prices_at=supply.prices_age(db, seen | products),
         assets_at=supply.assets_synced(db) if which else (None, None), all_ids=seen | products,
         hauls=supply.haul_lists(db, moves, price, {k: v.name for k, v in tinfo.items()}) if moves else [],
-        hauling=hauling, home_watch=home_wid)
+        hauling=hauling, home_watch=home_wid, gas=gas, alchemy=alch, alchemy_credit=alch_credit)

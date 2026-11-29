@@ -188,3 +188,28 @@ class MfgTask(Base):
     status: Mapped[str] = mapped_column(String(8), default="open")  # open | done
     created_at: Mapped[datetime] = mapped_column(UTCDateTime, default=utcnow)
     done_at: Mapped[datetime | None] = mapped_column(UTCDateTime)
+    # For closing itself: the destination stockpile and what it held when the task was
+    # made; done once it holds that plus what was hauled.
+    to_watch_id: Mapped[int | None] = mapped_column(Integer)
+    baseline: Mapped[str] = mapped_column(Text, default="{}")     # JSON {type_id: qty}
+    done_how: Mapped[str] = mapped_column(String(12), default="")  # "" | by hand | arrived
+
+
+class SdeTypeMaterial(Base):
+    """What an item reprocesses into (per portion), from CCP's static data. Used for
+    unrefined (alchemy) reactions."""
+    __tablename__ = "sde_type_materials"
+
+    type_id: Mapped[int] = mapped_column(BigInteger, primary_key=True, autoincrement=False)
+    material_type_id: Mapped[int] = mapped_column(BigInteger, primary_key=True, autoincrement=False)
+    quantity: Mapped[int] = mapped_column(Integer)
+
+
+class MarketDepth(Base):
+    """The cheapest Jita 4-4 sell orders for an item (price, volume), cheapest first, to
+    price buying a large quantity."""
+    __tablename__ = "market_depth"
+
+    type_id: Mapped[int] = mapped_column(BigInteger, primary_key=True, autoincrement=False)
+    levels: Mapped[str] = mapped_column(Text, default="[]")      # JSON [[price, volume], ...]
+    updated_at: Mapped[datetime] = mapped_column(UTCDateTime, default=utcnow)

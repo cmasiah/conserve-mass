@@ -7,7 +7,7 @@ from fastapi.responses import JSONResponse, RedirectResponse
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from app.db import get_db, utcnow
+from app.db import get_db, session_scope, utcnow
 from app.models import Location, MapSystem, MfgProject, MfgStructure
 from app.security import require_csrf, require_user
 from datetime import timedelta
@@ -96,6 +96,7 @@ async def page(request: Request, tab: str = "build", db: Session = Depends(get_d
     if tab == "settings":
         ctx["groups"] = _groups_in(db, mfg.project_data(mfg.draft(db)))
         ctx["price_sources"] = supply.PRICE_SOURCES
+        ctx["buy_sources"] = supply.BUY_SOURCES
         ctx["sell_modes"] = supply.SELL_MODES
         db.commit()
         ctx["hub_rows"] = [{"system": h, "structures": mfg.structures(db, h.system_id),
@@ -116,11 +117,14 @@ async def page(request: Request, tab: str = "build", db: Session = Depends(get_d
     ctx["decryptors"] = mfg.decryptors(db)
     ctx["stockpiles"] = supply.stockpiles(db)
     from app.models import MfgTask
+    if supply.close_arrived_tasks(db):
+        db.flush()
     tasks = list(db.scalars(select(MfgTask).order_by(MfgTask.status.desc(), MfgTask.created_at.desc())))
     ctx["tasks_open"] = [t for t in tasks if t.status == "open"]
     ctx["tasks_done"] = [t for t in tasks if t.status == "done"][:10]
     ctx["task_items"] = {t.id: json.loads(t.items or "[]") for t in tasks}
     stale: set[int] = set()
+    deep: set[int] = set()
     if data["rows"] and st.get("blueprints"):
         res = mfg.compute(db, data)
         ctx["res"] = res
@@ -139,14 +143,19 @@ async def page(request: Request, tab: str = "build", db: Session = Depends(get_d
             db, res.plan, res.names, set(data.get("slot_off") or []), bool(data.get("slot_all")),
             {st.type_id for st in res.plan.steps if mfg.is_t2(res.types.get(st.type_id))})
         stale = supply.unpriced(db, res.all_ids, PRICE_MAX_AGE)
+        deep = supply.depth_wanted(db, set(res.before.need) | set(res.plan.buy), s)
+        ctx["pricing"] = bool(stale or deep)
         if res.home_watch:
             from app.models import AssetWatch
             home = db.get(AssetWatch, res.home_watch)
             ctx["home_label"] = (home.label if home else "") or "the build stockpile"
             ctx["home_system"] = supply.watch_system(db, home) if home else ""
-        ctx["pricing"] = bool(stale)
     db.commit()
     _refresh_prices(stale)
+    if data["rows"] and st.get("blueprints") and ctx.get("res") is not None and deep:
+        t = asyncio.get_running_loop().create_task(supply.ensure_depth(deep))
+        _tasks.add(t)
+        t.add_done_callback(_tasks.discard)
     return render(request, "manufacturing.html", **ctx)
 
 
@@ -336,6 +345,7 @@ def create_haul_tasks(request: Request, csrf: str = Form(""), db: Session = Depe
         flash(request, "Nothing to haul for this build.", "error")
         return _back(request, anchor="haul")
     home = db.get(AssetWatch, res.home_watch) if res.home_watch else None
+    here = supply.stock_by_place(db).get(res.home_watch, {}) if res.home_watch else {}
     to_label = (home.label if home else "") or "build stockpile"
     to_system = supply.watch_system(db, home) if home else ""
     proj = db.get(MfgProject, data.get("project_id")) if data.get("project_id") else None
@@ -345,7 +355,9 @@ def create_haul_tasks(request: Request, csrf: str = Form(""), db: Session = Depe
                        to_system=to_system[:64], volume=h["m3"], value=h["value"],
                        items=json.dumps([{"type_id": r["type_id"], "name": r["name"], "qty": r["qty"]}
                                          for r in h["items"]]),
-                       project=(proj.name if proj else "Unsaved build")[:120], created_at=utcnow()))
+                       project=(proj.name if proj else "Unsaved build")[:120], created_at=utcnow(),
+                       to_watch_id=res.home_watch,
+                       baseline=json.dumps({str(r["type_id"]): here.get(r["type_id"], 0) for r in h["items"]})))
     db.commit()
     flash(request, f"Added {len(res.hauls)} haul task{'s' if len(res.hauls) != 1 else ''}.")
     return _back(request, anchor="tasks")
@@ -362,9 +374,9 @@ def edit_task(request: Request, tid: int, csrf: str = Form(""), action: str = Fo
     if action == "delete":
         db.delete(t)
     elif action == "done":
-        t.status, t.done_at = "done", utcnow()
+        t.status, t.done_at, t.done_how = "done", utcnow(), "by hand"
     elif action == "open":
-        t.status, t.done_at = "open", None
+        t.status, t.done_at, t.done_how = "open", None, ""
     db.commit()
     return _back(request, anchor="tasks")
 
@@ -385,6 +397,36 @@ def set_slots(request: Request, csrf: str = Form(""), character_id: int = Form(0
     mfg.save_project_data(row, data)
     db.commit()
     return _back(request, anchor="slots")
+
+
+@router.post("/compressed")
+def set_compressed(request: Request, csrf: str = Form(""), type_id: int = Form(0), on: str = Form(""),
+                   db: Session = Depends(get_db)):
+    """Buy this gas compressed (and decompress it) instead of raw."""
+    require_csrf(request, csrf)
+    row = mfg.draft(db)
+    data = mfg.project_data(row)
+    chosen = set(data.get("compressed") or [])
+    (chosen.add if on == "1" else chosen.discard)(type_id)
+    data["compressed"] = sorted(chosen)
+    mfg.save_project_data(row, data)
+    db.commit()
+    return _back(request, anchor="gas")
+
+
+@router.post("/alchemy")
+def set_alchemy(request: Request, csrf: str = Form(""), type_id: int = Form(0), on: str = Form(""),
+                db: Session = Depends(get_db)):
+    """Make this reaction product the unrefined way (alchemy) instead."""
+    require_csrf(request, csrf)
+    row = mfg.draft(db)
+    data = mfg.project_data(row)
+    chosen = set(data.get("alchemy") or [])
+    (chosen.add if on == "1" else chosen.discard)(type_id)
+    data["alchemy"] = sorted(chosen)
+    mfg.save_project_data(row, data)
+    db.commit()
+    return _back(request, anchor="alchemy")
 
 
 @router.post("/note")
@@ -416,6 +458,11 @@ async def refresh_prices(request: Request, db: Session = Depends(get_db)):
     db.commit()
     from app.services import prices
     await prices.ensure(ids | {r["type_id"] for r in data["rows"]}, force=True)
+    with session_scope() as db2:
+        rec = mfg.recipes(db2)
+        deep = supply.depth_types(db2, {t for t in ids if t not in rec}, mfg.settings(db2))
+    if deep:
+        await supply.ensure_depth(deep, force=True)
     return _back(request, anchor="buy")
 
 
@@ -543,7 +590,7 @@ async def save_price_settings(request: Request, db: Session = Depends(get_db)):
     form = await request.form()
     require_csrf(request, str(form.get("csrf", "")))
     vals = {}
-    if form.get("price_source") in supply.PRICE_SOURCES:
+    if form.get("price_source") in supply.BUY_SOURCES:
         vals["price_source"] = str(form.get("price_source"))
     vals["ship_default"] = form.get("ship_default") == "1"
     gs = {}
@@ -554,7 +601,7 @@ async def save_price_settings(request: Request, db: Session = Depends(get_db)):
             if not v and ship == vals["ship_default"]:
                 continue                 # same as the default: nothing to keep
             side = str(v) or default_side
-            if side in supply.PRICE_SOURCES:
+            if side in supply.BUY_SOURCES:
                 gs[key[3:]] = side + ("+ship" if ship else "")
     vals["group_sources"] = gs
     ship = {}
@@ -575,6 +622,10 @@ async def save_price_settings(request: Request, db: Session = Depends(get_db)):
         vals["sell_market"] = str(form.get("sell_market"))
     if form.get("sell_mode") in supply.SELL_MODES:
         vals["sell_mode"] = str(form.get("sell_mode"))
+    for k, lo, hi in (("decompress_yield", 1, 100), ("alchemy_yield", 1, 100)):
+        v = _float(form.get(k))
+        if v is not None:
+            vals[k] = max(lo, min(v, hi))
     if form.get("sell_source") in supply.PRICE_SOURCES:
         vals["sell_source"] = str(form.get("sell_source"))
     mfg.save_settings(db, vals)

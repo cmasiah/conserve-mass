@@ -19,6 +19,12 @@ from app.models import (AssetWatch, Blueprint, IndustryJob, MarketPrice, MfgPric
                         SyncState)
 
 PRICE_SOURCES = {"buy": "Jita buy", "sell": "Jita sell"}
+# Buying can also walk Jita's sell orders for the quantity needed (big buys move price).
+BUY_SOURCES = {**PRICE_SOURCES, "depth": "Jita sell orders (depth)"}
+JITA_REGION = 10000002
+JITA_STATION = 60003760
+DEPTH_MAX_AGE_MIN = 30
+DEPTH_LEVELS = 200
 SELL_MODES = {"order": "Sell order (broker fee + sales tax)",
               "instant": "Sell to buy orders (sales tax only)",
               "exempt": "No fees (contract / corp sale)"}
@@ -34,17 +40,83 @@ def source_for(s: dict, group_id: int | None) -> tuple[str, bool]:
     """(buy | sell, add shipping?) for a material group, falling back to the default."""
     v = (s.get("group_sources") or {}).get(str(group_id)) or ""
     side, _, ship = v.partition("+")
-    if side not in PRICE_SOURCES:
-        side = s.get("price_source", "buy") if s.get("price_source") in PRICE_SOURCES else "buy"
+    if side not in BUY_SOURCES:
+        side = s.get("price_source", "buy") if s.get("price_source") in BUY_SOURCES else "buy"
         ship = "ship" if s.get("ship_default") else ""
     return side, ship == "ship"
 
 
-def material_prices(db: Session, ids, s: dict, hub: str,
-                    adjusted: dict[int, float]) -> tuple[dict[int, float], dict[int, dict]]:
-    """{type: ISK each} and {type: how it was worked out}. A missing side falls back to
-    the other side, then to CCP's average."""
+def walk(levels: list, qty: int) -> tuple[float | None, int, float | None]:
+    """Average price to buy qty off sell orders (cheapest first): (average, orders used,
+    worst price paid). Past the listed volume the last price is assumed."""
+    if not levels or qty <= 0:
+        return None, 0, None
+    left, cost, used, worst = qty, 0.0, 0, None
+    for price, vol in levels:
+        take = min(left, vol)
+        cost += take * price
+        left -= take
+        used += 1
+        worst = price
+        if left <= 0:
+            break
+    if left > 0:
+        cost += left * worst
+    return cost / qty, used, worst
+
+
+def depth_levels(db: Session, ids) -> dict[int, tuple[list, object, int]]:
+    """{type: (levels, fetched at, units listed)}."""
+    import json as _json
+    from app.models import MarketDepth
     ids = set(ids)
+    out = {}
+    for d in db.scalars(select(MarketDepth).where(MarketDepth.type_id.in_(ids))) if ids else []:
+        lv = _json.loads(d.levels or "[]")
+        out[d.type_id] = (lv, d.updated_at, sum(v for _p, v in lv))
+    return out
+
+
+async def ensure_depth(type_ids: set[int], force: bool = False) -> None:
+    """Fetch Jita 4-4 sell orders per type (ESI, public). Network first, then one short
+    write; skipped for types fetched in the last half hour."""
+    import json as _json
+    from datetime import timedelta
+    from app.db import session_scope, utcnow
+    from app.esi import client as esi
+    from app.models import MarketDepth
+    with session_scope() as db:
+        fresh = set() if force else set(db.scalars(select(MarketDepth.type_id).where(
+            MarketDepth.type_id.in_(type_ids),
+            MarketDepth.updated_at >= utcnow() - timedelta(minutes=DEPTH_MAX_AGE_MIN))))
+    got = {}
+    for tid in sorted(set(type_ids) - fresh):
+        try:
+            orders = await esi.get(f"/markets/{JITA_REGION}/orders",
+                                   params={"order_type": "sell", "type_id": tid})
+        except esi.EsiError:
+            continue
+        lv = sorted(([o["price"], o["volume_remain"]] for o in orders or []
+                     if o.get("location_id") == JITA_STATION and not o.get("is_buy_order")),
+                    key=lambda x: x[0])[:DEPTH_LEVELS]
+        got[tid] = lv
+    if not got:
+        return
+    now = utcnow()
+    with session_scope() as db:
+        for tid, lv in got.items():
+            db.merge(MarketDepth(type_id=tid, levels=_json.dumps(lv), updated_at=now))
+        db.commit()
+
+
+def material_prices(db: Session, ids, s: dict, hub: str, adjusted: dict[int, float],
+                    qty: dict[int, int] | None = None) -> tuple[dict[int, float], dict[int, dict]]:
+    """{type: ISK each} and {type: how it was worked out}. A missing side falls back to
+    the other side, then to CCP's average. Groups priced by depth walk Jita's sell orders
+    for `qty` (Jita sell until the order book or the quantity is known)."""
+    ids = set(ids)
+    qty = qty or {}
+    depth = depth_levels(db, [t for t in ids if qty.get(t)])
     rows = {p.type_id: p for p in db.scalars(select(MarketPrice).where(MarketPrice.type_id.in_(ids)))} if ids else {}
     tinfo = {t.type_id: t for t in db.scalars(select(SdeType).where(SdeType.type_id.in_(ids)))} if ids else {}
     route = (s.get("shipping") or {}).get(hub) or {}
@@ -55,8 +127,18 @@ def material_prices(db: Session, ids, s: dict, hub: str,
         t = tinfo.get(tid)
         side, ship = source_for(s, t.group_id if t else None)
         row = rows.get(tid)
+        extra = {}
+        if side == "depth":
+            d = depth.get(tid)
+            avg, used, worst = walk(d[0], qty.get(tid, 0)) if d else (None, 0, None)
+            if avg:
+                extra = {"depth": {"orders": used, "worst": worst, "top": d[0][0][0], "listed": d[2],
+                                   "short": qty.get(tid, 0) > d[2], "updated": d[1]}}
+            side = "sell"
         base, label = None, PRICE_SOURCES[side]
-        if row is not None:
+        if extra:
+            base, label = avg, f"Jita sell orders, {extra['depth']['orders']} deep"
+        elif row is not None:
             first, other = (row.jita_buy, row.jita_sell) if side == "buy" else (row.jita_sell, row.jita_buy)
             base = first
             if not base and other:
@@ -69,7 +151,7 @@ def material_prices(db: Session, ids, s: dict, hub: str,
         ship_isk = (vol * per_m3 + base * coll / 100) if ship and (per_m3 or coll) else 0.0
         price[tid] = base + ship_isk
         detail[tid] = {"base": base, "source": label, "ship": ship_isk, "volume": vol,
-                       "updated": row.updated_at if row is not None else None}
+                       "updated": row.updated_at if row is not None else None, **extra}
     return price, detail
 
 
@@ -79,6 +161,25 @@ def prices_age(db: Session, ids) -> datetime | None:
     if not ids:
         return None
     return db.scalar(select(func.min(MarketPrice.updated_at)).where(MarketPrice.type_id.in_(ids)))
+
+
+def depth_types(db: Session, ids, s: dict) -> set[int]:
+    """Types whose group buys by depth."""
+    ids = set(ids)
+    if not ids:
+        return set()
+    tinfo = {t.type_id: t for t in db.scalars(select(SdeType).where(SdeType.type_id.in_(ids)))}
+    return {t for t in ids if source_for(s, tinfo[t].group_id if t in tinfo else None)[0] == "depth"}
+
+
+def depth_wanted(db: Session, ids, s: dict) -> set[int]:
+    """Types whose group buys by depth and whose order book is missing or stale."""
+    from datetime import timedelta
+    from app.db import utcnow
+    want = depth_types(db, ids, s)
+    have = {t for t, (_l, at, _n) in depth_levels(db, want).items()
+            if at and at >= utcnow() - timedelta(minutes=DEPTH_MAX_AGE_MIN)}
+    return want - have
 
 
 def unpriced(db: Session, ids, max_age) -> set[int]:
@@ -311,3 +412,25 @@ def haul_lists(db: Session, moves: dict[int, dict[int, int]], price: dict[int, f
                     "system": watch_system(db, w) if w else "", "items": rows,
                     "m3": sum(r["m3"] for r in rows), "value": sum(r["value"] for r in rows)})
     return sorted(out, key=lambda h: -h["value"])
+
+
+def close_arrived_tasks(db: Session, places: dict | None = None) -> int:
+    """Open haul tasks whose destination now holds what it had when the task was made plus
+    everything hauled: marked done ("arrived"). Returns how many closed."""
+    import json as _json
+    from app.db import utcnow
+    from app.models import MfgTask
+    tasks = list(db.scalars(select(MfgTask).where(MfgTask.status == "open",
+                                                  MfgTask.to_watch_id.is_not(None))))
+    if not tasks:
+        return 0
+    places = stock_by_place(db) if places is None else places
+    closed = 0
+    for t in tasks:
+        here = places.get(t.to_watch_id, {})
+        base = {int(k): v for k, v in _json.loads(t.baseline or "{}").items()}
+        items = _json.loads(t.items or "[]")
+        if items and all(here.get(i["type_id"], 0) >= base.get(i["type_id"], 0) + i["qty"] for i in items):
+            t.status, t.done_at, t.done_how = "done", utcnow(), "arrived"
+            closed += 1
+    return closed

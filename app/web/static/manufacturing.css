@@ -156,3 +156,6 @@ form.saving { opacity: .55; transition: opacity .1s; }
 .slot-job { display: inline-block; margin: 1px 6px 1px 0; padding: 0 6px; border: 1px solid var(--line); border-radius: 5px;
   background: var(--panel-2); white-space: nowrap; }
 .warn-box { border: 1px solid rgba(210,153,34,.5); background: rgba(210,153,34,.08); border-radius: 8px; padding: 8px 12px; margin-bottom: 10px; }
+.gas-table tr.gas-best-c td:first-child { box-shadow: inset 3px 0 0 var(--ok); }
+.depth-dot { color: var(--accent); font-size: 12px; cursor: help; }
+.alch-table tr.alch-best td:first-child { box-shadow: inset 3px 0 0 var(--ok); }

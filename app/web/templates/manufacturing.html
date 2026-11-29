@@ -368,15 +368,69 @@
         <td class="num" data-v="{{ r.price }}">{% if d %}<span class="tip" tabindex="0">{{ r.price | isk }}
             <span class="tip-body tip-left"><span class="tip-head">{{ d.source }}</span>
               <span class="tip-row"><span>Price</span><span></span><span class="tip-note">{{ d.base | isk }}</span></span>
+              {% if d.depth %}<span class="tip-para">Average over the {{ d.depth.orders }} cheapest sell order{{ 's' if d.depth.orders != 1 }} in Jita 4-4: from {{ d.depth.top | isk }} up to {{ d.depth.worst | isk }}.</span>
+                {% if d.depth.short %}<span class="tip-para warn-text">Only {{ '{:,}'.format(d.depth.listed) }} listed: the rest is priced at the last order.</span>{% endif %}{% endif %}
               {% if d.ship %}<span class="tip-row"><span>+ shipping {{ '%.2f' | format(d.volume) }} m³</span><span></span><span class="tip-note">{{ d.ship | isk }}</span></span>{% endif %}
               {% if d.updated %}<span class="tip-para muted">fetched {{ d.updated | delta(now) }}</span>{% endif %}
-            </span></span>{% if d.ship %} <span class="ship-dot" title="Includes shipping">⛟</span>{% endif %}{% else %}<span class="muted">—</span>{% endif %}</td>
+            </span></span>{% if d.depth %} <span class="depth-dot {{ 'warn-text' if d.depth.short }}" title="Walked {{ d.depth.orders }} sell orders">≋</span>{% endif %}{% if d.ship %} <span class="ship-dot" title="Includes shipping">⛟</span>{% endif %}{% else %}<span class="muted">—</span>{% endif %}</td>
         <td class="num" data-v="{{ r.buy * r.price }}">{{ (r.buy * r.price) | isk if r.buy and r.price else '—' }}</td>
         <td class="small muted">{% for u in r.uses %}{{ res.names.get(u, u) }}{{ ', ' if not loop.last }}{% endfor %}</td></tr>
     {% endfor %}
     </tbody>
   </table>
 </section>
+
+{% if res.alchemy %}
+<section class="card" id="alchemy">
+  <div class="sec-head"><h3>Unrefined reactions (alchemy)</h3>
+    <span class="small muted">Run the "Unrefined" formula, then reprocess it at {{ s.alchemy_yield }}% (Settings) into the product plus some inputs back, which count as money back.</span></div>
+  <table class="mfg-table alch-table">
+    <thead><tr><th>Product</th><th class="num">Needed</th><th class="num">Normal</th><th class="num">Unrefined</th><th class="num">Saving</th><th>Make it</th></tr></thead>
+    <tbody>
+    {% for o in res.alchemy %}{% set n = o.normal %}{% set a = o.alchemy %}
+      <tr class="{{ 'alch-best' if o.best == 'alchemy' }}"><td>{{ icon(o.product) }} {{ res.names.get(o.product, o.product) }}</td>
+        <td class="num">{{ '{:,}'.format(o.units) }}</td>
+        <td class="num {{ 'ok-text' if o.best == 'normal' }}"><span class="tip" tabindex="0">{{ n.per_unit | isk if n.per_unit else '—' }}<span class="small muted"> each</span>
+          <span class="tip-body tip-left"><span class="tip-head">Normal formula</span>
+            <span class="tip-row"><span>{{ n.runs }} runs</span><span></span><span class="tip-note">{{ '{:,.0f}'.format(n.made) }} made</span></span>
+            <span class="tip-row"><span>Materials</span><span></span><span class="tip-note">{{ n.material_cost | isk }}</span></span>
+            <span class="tip-row"><span>Job fees</span><span></span><span class="tip-note">{{ n.fee | isk }}</span></span></span></span></td>
+        <td class="num {{ 'ok-text' if o.best == 'alchemy' }}"><span class="tip" tabindex="0">{{ a.per_unit | isk if a.per_unit else '—' }}<span class="small muted"> each</span>
+          <span class="tip-body tip-left"><span class="tip-head">{{ res.names.get(o.unrefined, 'Unrefined') }}</span>
+            <span class="tip-row"><span>{{ a.runs }} runs → {{ '%.1f' | format(o.per_run_x) }} each after reprocessing</span><span></span><span class="tip-note">{{ '{:,.0f}'.format(a.made) }} made</span></span>
+            <span class="tip-row"><span>Materials</span><span></span><span class="tip-note">{{ a.material_cost | isk }}</span></span>
+            <span class="tip-row"><span>Job fees</span><span></span><span class="tip-note">{{ a.fee | isk }}</span></span>
+            <span class="tip-row"><span>− byproducts back</span><span></span><span class="tip-note">{{ a.credit | isk }}</span></span>
+            {% for m, q in o.byproducts.items() %}<span class="tip-para muted">{{ '%.1f' | format(q) }} {{ res.names.get(m, m) }} per run</span>{% endfor %}
+            {% if a.missing_prices %}<span class="tip-para warn-text">{{ a.missing_prices | length }} input{{ 's' if a.missing_prices | length != 1 }} without a price yet</span>{% endif %}</span></span></td>
+        <td class="num">{% if o.saving is not none %}<span class="{{ 'ok-text' if o.saving > 0 else 'muted' }}">{{ (o.saving if o.saving > 0 else -o.saving) | isk }}</span><div class="small muted">{{ 'unrefined cheaper' if o.saving > 0 else 'normal cheaper' }}</div>{% else %}—{% endif %}</td>
+        <td><form method="post" action="/industry/manufacturing/alchemy" class="inline auto"><input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="type_id" value="{{ o.product }}">
+          <div class="seg mini"><button name="on" value="0" class="{{ 'on' if not o.use }}">Normal</button><button name="on" value="1" class="{{ 'on' if o.use }}">Unrefined</button></div></form></td></tr>
+    {% endfor %}
+    </tbody>
+  </table>
+  {% if res.alchemy_credit %}<p class="small muted">Byproducts from the unrefined reactions in this plan: {{ res.alchemy_credit | isk }} back, taken off the materials cost.</p>{% endif %}
+</section>
+{% endif %}
+{% if res.gas %}
+<section class="card" id="gas">
+  <div class="sec-head"><h3>Gas: compressed or raw</h3><span class="small muted">Compressed buys 1:1 and is decompressed at {{ s.decompress_yield }}% (Settings). Prices include shipping where its group ships.</span></div>
+  <table class="mfg-table gas-table">
+    <thead><tr><th>Gas</th><th class="num">Needed</th><th class="num">Raw</th><th class="num">Compressed</th><th class="num">Saving</th><th>Buying</th></tr></thead>
+    <tbody>
+    {% for o in res.gas %}
+      <tr class="{{ 'gas-best-c' if o.best == 'compressed' else '' }}"><td>{{ icon(o.raw) }} {{ res.names.get(o.raw, o.raw) }}</td>
+        <td class="num">{{ '{:,}'.format(o.need) }}</td>
+        <td class="num {{ 'ok-text' if o.best == 'raw' }}">{{ o.raw_cost | isk if o.raw_cost is not none else '—' }}<div class="small muted">{{ '{:,}'.format(o.need) }} raw</div></td>
+        <td class="num {{ 'ok-text' if o.best == 'compressed' }}">{{ o.comp_cost | isk if o.comp_cost is not none else '—' }}<div class="small muted">{{ '{:,}'.format(o.need_c) }} compressed</div></td>
+        <td class="num">{% if o.saving is not none %}<span class="{{ 'ok-text' if o.saving > 0 else 'muted' }}">{{ (o.saving if o.saving > 0 else -o.saving) | isk }}</span><div class="small muted">{{ 'compressed cheaper' if o.saving > 0 else 'raw cheaper' }}</div>{% else %}—{% endif %}</td>
+        <td><form method="post" action="/industry/manufacturing/compressed" class="inline auto"><input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="type_id" value="{{ o.raw }}">
+          <div class="seg mini"><button name="on" value="0" class="{{ 'on' if not o.use }}">Raw</button><button name="on" value="1" class="{{ 'on' if o.use }}">Compressed</button></div></form></td></tr>
+    {% endfor %}
+    </tbody>
+  </table>
+</section>
+{% endif %}
 
 <section class="card" id="blueprints">
   <div class="sec-head"><h3>Blueprints</h3><span class="small muted">What the jobs need against the originals and copies your characters and corp own.</span>
@@ -456,8 +510,9 @@
       </div>
     </div>
   {% else %}<p class="small muted">No open tasks. When a build needs stock from another place, <em>Create haul tasks</em> adds them here.</p>{% endfor %}
+  {% if tasks_open %}<p class="small muted">A haul task ticks itself off once the asset sync sees the items at the destination.</p>{% endif %}
   {% if tasks_done %}<details class="small task-done"><summary class="link">Recently done</summary>
-    {% for t in tasks_done %}<div class="task done"><span>{{ t.title }} <span class="muted">· from {{ t.from_label }} · done {{ t.done_at | delta(now) if t.done_at else '' }}</span></span>
+    {% for t in tasks_done %}<div class="task done"><span>{{ t.title }} <span class="muted">· from {{ t.from_label }} · {{ 'arrived (seen in assets)' if t.done_how == 'arrived' else 'done' }} {{ t.done_at | delta(now) if t.done_at else '' }}</span></span>
       <form method="post" action="/industry/manufacturing/tasks/{{ t.id }}" class="inline auto"><input type="hidden" name="csrf" value="{{ csrf }}"><button class="small" name="action" value="open">Reopen</button></form></div>{% endfor %}
   </details>{% endif %}
 </section>
