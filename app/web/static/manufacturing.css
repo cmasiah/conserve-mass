@@ -1,0 +1,104 @@
+/* Industry › Manufacturing */
+.mfg-top .fresh { display: inline-flex; align-items: center; gap: 6px; padding: 3px 10px; border-radius: 999px;
+  border: 1px solid var(--line); background: var(--panel); color: var(--muted); }
+.dot { width: 8px; height: 8px; border-radius: 50%; display: inline-block; }
+.dot.ok { background: var(--ok); box-shadow: 0 0 6px rgba(63,185,80,.6); }
+.dot.warn { background: var(--warn); } .dot.bad { background: var(--bad); }
+.mfg-empty { max-width: 640px; }
+
+/* Add bar */
+.add-card { margin-bottom: 12px; }
+.add-form { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 10px; }
+.add-search { position: relative; flex: 1 1 360px; display: flex; flex-direction: column; gap: 4px; }
+.add-search input { width: 100%; font-size: 15px; padding: 9px 12px; }
+.add-results { position: absolute; z-index: 30; top: 100%; left: 0; right: 0; margin: 4px 0 0; padding: 4px;
+  list-style: none; background: var(--panel); border: 1px solid var(--hov-bd); border-radius: 10px;
+  box-shadow: 0 10px 30px rgba(0,0,0,.45); max-height: 420px; overflow: auto; }
+.add-results li { display: flex; align-items: center; gap: 8px; padding: 6px 8px; border-radius: 8px; cursor: pointer; }
+.add-results li span:nth-child(2) { flex: 1; }
+.add-results li.on, .add-results li:hover { background: var(--hov-bg); }
+.add-results li.none { cursor: default; }
+.add-f { display: flex; flex-direction: column; gap: 4px; font-size: 12px; color: var(--muted); }
+.add-f input { width: 110px; }
+.add-f.small-f input { width: 64px; text-align: right; }
+.add-f.dec-f select { min-width: 260px; }
+.add-hint { flex-basis: 100%; }
+
+/* Projects / hubs bar */
+.proj-bar { gap: 10px; }
+.proj-load { position: relative; }
+.proj-load > summary { list-style: none; cursor: pointer; }
+.proj-load > summary::-webkit-details-marker { display: none; }
+.proj-list { position: absolute; z-index: 25; top: calc(100% + 6px); left: 0; min-width: 380px; max-height: 420px; overflow: auto;
+  display: flex; flex-direction: column; gap: 8px; box-shadow: 0 10px 30px rgba(0,0,0,.45); }
+.proj-item { display: flex; align-items: center; gap: 8px; }
+.proj-item > div { flex: 1; min-width: 0; }
+.hub-form { display: inline-flex; gap: 10px; }
+.mfg-dialog { max-width: 520px; width: 92vw; background: var(--panel); color: var(--text); border: 1px solid var(--line);
+  border-radius: 12px; padding: 20px; }
+.mfg-dialog::backdrop { background: rgba(0,0,0,.55); }
+.mfg-dialog label.blk { display: flex; flex-direction: column; gap: 4px; margin-bottom: 10px; font-size: 13px; }
+
+/* Tables */
+.mfg-table td { vertical-align: middle; }
+.mfg-table .qty { width: 110px; text-align: right; padding: 3px 6px; }
+.mfg-table .qty.tiny, .qty.tiny { width: 56px; }
+.list-table tr.off td { opacity: .45; }
+.list-table .w-on { width: 34px; }
+.icon-btn { background: none !important; border: 0 !important; color: var(--muted); padding: 2px 6px; cursor: pointer; }
+.icon-btn:hover { color: var(--bad); }
+.seg.mini { display: inline-flex; border: 1px solid var(--line); border-radius: 8px; overflow: hidden; }
+.seg.mini button { border: 0; border-radius: 0; padding: 3px 10px; font-size: 12px; background: transparent; color: var(--muted); }
+.seg.mini button.on { background: var(--sel-bg); color: #fff; }
+form.saving { opacity: .55; transition: opacity .1s; }
+.steps-table tr.top td:first-child { box-shadow: inset 3px 0 0 var(--accent); }
+
+/* KPIs and callouts */
+.mfg-kpis { display: grid; grid-template-columns: repeat(auto-fit, minmax(190px, 1fr)); gap: 10px; margin: 12px 0; }
+.mfg-kpis .kpi { display: flex; flex-direction: column; gap: 2px; padding: 12px 14px; background: var(--panel);
+  border: 1px solid rgba(255,255,255,.07); border-radius: var(--radius); }
+.mfg-kpis .kpi-v { font-size: 22px; font-weight: 700; font-variant-numeric: tabular-nums; }
+.mfg-kpis .kpi-u { font-size: 15px; color: var(--muted); }
+.mfg-kpis .kpi-l { font-size: 12px; text-transform: uppercase; letter-spacing: .05em; color: var(--muted); }
+.mfg-kpis .kpi-s { font-size: 12px; color: var(--muted); }
+.callouts { margin-bottom: 12px; border-color: rgba(232,163,60,.4); background: linear-gradient(90deg, rgba(232,163,60,.08), var(--panel) 60%); }
+.callout { padding: 6px 0 0; }
+
+/* Tree */
+.tree { font-size: 13px; }
+.tn { margin: 1px 0; }
+.tn > summary, .tn.leaf { display: flex; align-items: center; gap: 8px; padding: 4px 8px; border-radius: 8px;
+  list-style: none; cursor: pointer; }
+.tn.leaf { cursor: default; }
+.tn > summary::-webkit-details-marker { display: none; }
+.tn > summary:hover, .tn.leaf:hover { background: var(--hov-bg); }
+.tn-chev::before { content: "▸"; color: var(--muted); display: inline-block; width: 10px; transition: transform .15s; }
+.tn[open] > summary .tn-chev::before { transform: rotate(90deg); color: var(--accent); }
+.tn.leaf::before { content: ""; width: 10px; }
+.tn-kids { margin-left: 18px; padding-left: 10px; border-left: 1px dashed rgba(255,255,255,.1); }
+.tn-qty { color: var(--muted); font-variant-numeric: tabular-nums; }
+.tn-buy { margin-left: auto; opacity: 0; transition: opacity .15s; }
+.tn > summary:hover .tn-buy, .tn.leaf:hover .tn-buy, .tn.leaf .tn-buy { opacity: 1; }
+.pill.act-m { color: var(--accent-2); border-color: #1f4f63; }
+.pill.act-r { color: #c69cff; border-color: #4b3a6b; }
+
+/* Settings */
+.set-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(420px, 1fr)); gap: 12px; }
+.set-grid h3 { margin-top: 0; }
+.data-rows { display: flex; flex-direction: column; gap: 12px; }
+.data-row { display: flex; align-items: center; gap: 12px; justify-content: space-between; }
+.set-form .set-row { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; padding: 6px 0; border-top: 1px solid var(--line); }
+.set-form .set-row > span:first-child { flex: 0 0 220px; }
+.set-form textarea { min-height: 70px; width: 220px; }
+.hub-card { margin-bottom: 12px; }
+.hub-head { display: flex; align-items: center; gap: 14px; flex-wrap: wrap; margin-bottom: 8px; }
+.hub-head h3 { margin: 0; }
+.hub-head .idx { display: inline-flex; align-items: center; gap: 6px; }
+.struct-form { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.struct-form .fams { display: inline-flex; gap: 10px; flex-wrap: wrap; }
+.hub-add { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; margin-top: 10px; }
+.hub-add .sid { width: 150px; }
+.inline-details { display: inline-block; }
+.inline-details > summary { cursor: pointer; list-style: none; color: var(--accent-2); }
+.inline-details[open] form { display: inline-flex; gap: 6px; margin-left: 8px; }
+.struct-table button { white-space: nowrap; }
