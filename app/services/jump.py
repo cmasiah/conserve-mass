@@ -15,6 +15,7 @@ import json
 import logging
 import math
 from dataclasses import dataclass, field
+from datetime import datetime
 
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
@@ -712,14 +713,72 @@ class Graph:
                                 yield t, d
 
 
+# ------------------------------------------------------------------ cyno-jammed systems
+# A cyno can't be lit in a system with an active incursion (ESI /incursions, refreshed
+# every half hour) or with a cyno jammer (ESI doesn't list those: you mark them on the
+# Cyno points tab). Routes never land there; a jammed destination is reached like a
+# high-sec one: land in the nearest open system and take the gates.
+
+INCURSIONS_KEY = "jump:incursions"     # {"systems": {id: "state"}, "at": iso}
+JAMMED_KEY = "jump:jammed"             # {id: note}
+
+
+async def refresh_incursions() -> int:
+    try:
+        rows = await esi.get("/incursions")
+    except Exception as e:  # noqa: BLE001 — keep the last known list
+        log.info("Incursions unavailable: %s", e)
+        return -1
+    systems = {str(sid): r.get("state", "") for r in rows or [] for sid in r.get("infested_solar_systems") or []}
+    with session_scope() as db:
+        _set_json(db, INCURSIONS_KEY, {"systems": systems, "at": utcnow().isoformat()})
+        db.commit()
+    _GRAPHS.clear()
+    return len(systems)
+
+
+async def ensure_incursions(max_age_min: int = 60) -> None:
+    """Refresh the incursion list when it's missing or older than max_age_min."""
+    with session_scope() as db:
+        at = (_get_json(db, INCURSIONS_KEY, {}) or {}).get("at")
+    if at:
+        try:
+            if (utcnow() - datetime.fromisoformat(at)).total_seconds() < max_age_min * 60:
+                return
+        except ValueError:
+            pass
+    await refresh_incursions()
+
+
+def jammed(db: Session) -> dict[int, str]:
+    """Systems a cyno can't be lit in, with why."""
+    out = {int(k): f"incursion ({v})" if v else "incursion"
+           for k, v in ((_get_json(db, INCURSIONS_KEY, {}) or {}).get("systems") or {}).items()}
+    out.update({int(k): (f"cyno jammer: {v}" if v else "cyno jammer")
+                for k, v in (_get_json(db, JAMMED_KEY, {}) or {}).items()})
+    return out
+
+
+def set_jammed(db: Session, system_id: int, note: str | None) -> None:
+    d = dict(_get_json(db, JAMMED_KEY, {}) or {})
+    if note is None:
+        d.pop(str(system_id), None)
+    else:
+        d[str(system_id)] = note
+    _set_json(db, JAMMED_KEY, d)
+    _GRAPHS.clear()
+
+
 _GRAPHS: dict[tuple, Graph] = {}
 
 
 def graph(db: Session, only_cynos: bool) -> Graph:
     cyno_ids = frozenset(db.scalars(select(CynoPoint.system_id))) if only_cynos else frozenset()
-    key = (only_cynos, cyno_ids)
+    blocked = frozenset(jammed(db))
+    key = (only_cynos, cyno_ids, blocked)
     if key not in _GRAPHS:
         systems = [s for s in db.scalars(select(MapSystem)) if can_cyno(s)
+                   and s.system_id not in blocked
                    and (not only_cynos or s.system_id in cyno_ids)]
         _GRAPHS.clear()
         _GRAPHS[key] = Graph(systems, cell_ly=5.0)
@@ -739,10 +798,11 @@ class Route:
     origin: MapSystem
     dest: MapSystem
     legs: list[Leg] = field(default_factory=list)
-    landing: MapSystem | None = None      # when the destination is high-sec
+    landing: MapSystem | None = None      # when the destination is high-sec (or cyno-jammed)
     gate_jumps: int | None = None          # gates from landing to destination (None: not looked up)
     gate_path: list[int] = field(default_factory=list)  # system ids, landing .. destination
     error: str | None = None
+    landing_why: str = "high-sec can't be jumped into"
 
     @property
     def jumps(self) -> int:
@@ -808,7 +868,7 @@ def plan_route(db: Session, origin_id: int, dest_id: int, p: Profile,
     g = graph(db, only_cynos)
     if origin_id == dest_id:
         return r
-    if can_cyno(d) and (not only_cynos or dest_id in g.sys):
+    if can_cyno(d) and dest_id in g.sys:
         targets = {dest_id}
     else:
         cands = landing_candidates(db, d, g)
@@ -818,6 +878,9 @@ def plan_route(db: Session, origin_id: int, dest_id: int, p: Profile,
         if gates:
             cands = sorted(cands, key=lambda s: (gates.get(s.system_id, 99), ly(s, d)))
         r.landing = cands[0]
+        why = jammed(db).get(dest_id)
+        if why and can_cyno(d):
+            r.landing_why = f"{d.name} is cyno-jammed ({why})"
         r.gate_jumps = gates.get(cands[0].system_id) if gates else None
         targets = {cands[0].system_id}
         if cands[0].system_id == origin_id:
@@ -962,7 +1025,7 @@ def trip_steps(legs: list[tuple[str, str, "Route"]], cyno_ids: set[int] = frozen
             steps.append({
                 "leg": li, "leg_title": title, "fit": fit, "kind": "gates",
                 "from": r.landing.name, "to": r.dest.name, "from_id": r.landing.system_id,
-                "to_id": r.dest.system_id, "gates": r.gate_jumps,
+                "to_id": r.dest.system_id, "gates": r.gate_jumps, "why": r.landing_why,
                 "path": [*getattr(r, "gate_path", [])]})
     return steps
 

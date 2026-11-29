@@ -247,6 +247,7 @@ async def page(request: Request, tab: str = "build", db: Session = Depends(get_d
     if tab == "settings":
         ctx.update(_price_ctx(db, mfg.project_data(mfg.draft(db))))
         ctx["price_sources"] = supply.PRICE_SOURCES
+        ctx["home_market_name"] = supply.home_market(db, s)[1]
         ctx["buy_sources"] = supply.BUY_SOURCES
         ctx["sell_modes"] = supply.SELL_MODES
         db.commit()
@@ -308,6 +309,8 @@ async def page(request: Request, tab: str = "build", db: Session = Depends(get_d
         ctx["shopping"] = "\n".join(f"{res.names.get(t, t)} {n}" for t, n in sorted(
             res.plan.buy.items(), key=lambda kv: res.names.get(kv[0], "")) if n > 0)
         ctx["fee_pct"] = supply.sell_fee_pct(s)
+        ctx["sale_channels"] = supply.SALE_CHANNELS
+        ctx["home_name"] = supply.home_market(db, s)[1]
         ctx["market"] = supply.market(s)
         ctx["sell_modes"] = supply.SELL_MODES
         from app.services import mfg_slots
@@ -336,6 +339,12 @@ async def page(request: Request, tab: str = "build", db: Session = Depends(get_d
     _refresh_prices(stale)
     if data["rows"] and st.get("blueprints") and ctx.get("res") is not None and deep:
         t = asyncio.get_running_loop().create_task(supply.ensure_depth(deep))
+        _tasks.add(t)
+        t.add_done_callback(_tasks.discard)
+    if data["rows"] and ctx.get("res") is not None:
+        from app.services import market as market_svc
+        t = asyncio.get_running_loop().create_task(
+            market_svc.refresh_home_market({r["type_id"] for r in data["rows"]}))
         _tasks.add(t)
         t.add_done_callback(_tasks.discard)
     return render(request, "manufacturing.html", **ctx)
@@ -669,6 +678,21 @@ def rule_label(db: Session, entry: str) -> str:
     if entry.startswith("t") and entry[1:].isdigit():
         return mfg.names(db, {int(entry[1:])}).get(int(entry[1:]), entry)
     return entry
+
+
+@router.post("/sale-channel")
+async def sale_channel(request: Request, db: Session = Depends(get_db)):
+    """How a product is sold (contract / Fountain / Jita / best of the two), kept per item."""
+    form = await request.form()
+    require_csrf(request, str(form.get("csrf", "")))
+    tid, ch = _int(form.get("type_id")), str(form.get("channel", ""))
+    if not tid or ch not in supply.SALE_CHANNELS:
+        raise HTTPException(400)
+    chans = dict(mfg.settings(db).get("sale_channels") or {})
+    chans[str(tid)] = ch
+    mfg.save_settings(db, {"sale_channels": chans})
+    db.commit()
+    return _back(request, anchor="sell")
 
 
 @router.post("/buy-bulk")
@@ -1014,6 +1038,7 @@ async def save_price_settings(request: Request, db: Session = Depends(get_db)):
     form = await request.form()
     require_csrf(request, str(form.get("csrf", "")))
     vals = {}
+    bad: list[str] = []
     if form.get("price_source") in supply.BUY_SOURCES:
         vals["price_source"] = str(form.get("price_source"))
     cats = {}
@@ -1041,11 +1066,26 @@ async def save_price_settings(request: Request, db: Session = Depends(get_db)):
                             "tax": _float(form.get(f"mk_tax_{i}")) or 0.0})
     if markets:
         vals["markets"] = markets[:supply.MAX_MARKETS]
+    if "home_market" in form:
+        from app.models import Location
+        txt = str(form.get("home_market", "")).strip()
+        loc = None
+        if txt.isdigit():
+            loc = db.get(Location, int(txt))
+        elif txt:
+            loc = db.scalar(select(Location).where(Location.name.like(f"%{txt}%")).order_by(Location.name))
+        if loc is not None:
+            vals["home_market"] = {"location_id": loc.location_id, "name": loc.name or str(loc.location_id)}
+        elif txt.isdigit():
+            vals["home_market"] = {"location_id": int(txt), "name": txt}
+        elif not txt:
+            vals["home_market"] = {}
+        else:
+            bad.append(f"{txt} (no structure by that name; paste its ID)")
     if form.get("sell_market"):
         vals["sell_market"] = str(form.get("sell_market"))
     if form.get("sell_mode") in supply.SELL_MODES:
         vals["sell_mode"] = str(form.get("sell_mode"))
-    bad = []
     cur = mfg.settings(db)
     known = {rule_label(db, e): e for e in list(cur.get("never_build") or []) + list((cur.get("fixed_buy") or {}))}
     if "never_build" in form:

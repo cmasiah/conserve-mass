@@ -191,6 +191,44 @@ async def sync_orders() -> None:
             except esi.EsiError:
                 db.commit()
     await _refresh_best(wanted, readers)
+    # And the home market for what the manufacturing build makes.
+    with session_scope() as db:
+        from app.services import mfg
+        products = {r["type_id"] for r in mfg.project_data(mfg.draft(db))["rows"]}
+        db.commit()
+    await refresh_home_market(products)
+
+
+HOME_STALE_MIN = 60
+
+
+async def refresh_home_market(type_ids: set[int], force: bool = False) -> int:
+    """Best prices in the home market structure (manufacturing's Fountain market) for
+    these items, when missing or older than an hour. Needs a character with the
+    structure-markets scope that can dock there."""
+    from datetime import timedelta
+
+    from app.services import mfg, mfg_supply
+    with session_scope() as db:
+        loc, _name = mfg_supply.home_market(db, mfg.settings(db))
+        if not loc or not type_ids:
+            return 0
+        fresh = set() if force else set(db.scalars(select(MarketBest.type_id).where(
+            MarketBest.location_id == loc, MarketBest.type_id.in_(type_ids),
+            MarketBest.updated_at >= utcnow() - timedelta(minutes=HOME_STALE_MIN))))
+        readers = has_scope(db, SCOPE_STRUCT_MARKET)
+    want = set(type_ids) - fresh
+    if not want or not readers:
+        return 0
+    await _refresh_best({(loc, 0): want}, readers)
+    # Items with no sell order there: remember that we looked (so it isn't asked again).
+    now = utcnow()
+    with session_scope() as db:
+        for t in want:
+            if db.get(MarketBest, (loc, t)) is None:
+                db.add(MarketBest(location_id=loc, type_id=t, best_sell=None, best_buy=None, updated_at=now))
+        db.commit()
+    return len(want)
 
 
 async def _refresh_best(wanted: dict[tuple[int, int], set[int]], readers: list[int]) -> None:

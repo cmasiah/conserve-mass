@@ -9,6 +9,8 @@
 """
 from __future__ import annotations
 
+import math
+
 from collections import defaultdict
 from datetime import datetime
 
@@ -332,45 +334,119 @@ def sell_fee_pct(s: dict, mode: str | None = None, market_name: str | None = Non
     return float(m.get("tax") or 0) + (float(m.get("broker") or 0) if mode == "order" else 0.0)
 
 
-def _is_capital_hull(db: Session, t) -> bool:
-    from app.services import mfg
-    return mfg.group_name(db, t) in mfg.CAPITAL_HULL_GROUPS and mfg.group_name(db, t) not in ("Freighter", "Jump Freighter")
+# How a product is sold. Capitals, freighters and the like go on a private contract at a
+# flat price (no fees, no shipping: they're jumped or bridged to the buyer); everything
+# else goes on the market, in Fountain (the home market structure) or Jita, whichever
+# brings more after fees, and for Jita the shipping there.
+SALE_CHANNELS = {"contract": "Contract (flat price)", "fountain": "Fountain market",
+                 "jita": "Jita market", "best": "Best of Fountain / Jita"}
+CONTRACT_GROUPS = {"Carrier", "Dreadnought", "Lancer Dreadnought", "Force Auxiliary", "Supercarrier",
+                   "Titan", "Capital Industrial Ship", "Freighter", "Jump Freighter",
+                   "Industrial Command Ship"}
+HOME_MARKET_DEFAULT = "C-N4OD - Fountain of Life"
+
+
+def default_channel(group: str) -> str:
+    return "contract" if group in CONTRACT_GROUPS else "best"
+
+
+def channel_for(s: dict, type_id: int, group: str) -> str:
+    v = (s.get("sale_channels") or {}).get(str(type_id))
+    return v if v in SALE_CHANNELS else default_channel(group)
+
+
+def undercut(price: float | None) -> float | None:
+    """One tick under a sell order: EVE only takes 4 significant digits on a price change
+    (41,230,000 -> 41,220,000)."""
+    if not price or price <= 0:
+        return None
+    tick = 10 ** max(math.floor(math.log10(price)) - 3, -2)
+    return round(price - tick, 2)
+
+
+def home_market(db: Session, s: dict) -> tuple[int | None, str]:
+    """(location id, name) of the market structure you sell in (Fountain)."""
+    from app.models import Location
+    hm = s.get("home_market") or {}
+    if hm.get("location_id"):
+        return int(hm["location_id"]), hm.get("name") or str(hm["location_id"])
+    loc = db.scalar(select(Location).where(Location.name.like(f"{HOME_MARKET_DEFAULT}%")))
+    return (loc.location_id, loc.name) if loc else (None, HOME_MARKET_DEFAULT)
+
+
+def market_fee(s: dict, name: str) -> float:
+    """Broker fee + sales tax (a sell order) for a market by name, as you set them."""
+    m = next((m for m in (s.get("markets") or DEFAULT_MARKETS) if m["name"].lower() == name.lower()), None)
+    if m is None:
+        m = next(d for d in DEFAULT_MARKETS if d["name"].lower() == name.lower())
+    return float(m.get("tax") or 0) + float(m.get("broker") or 0)
 
 
 def sell_prices(db: Session, ids, s: dict) -> dict[int, dict]:
-    """{product: {gross, net, source, note}}: a price set by hand wins, else Jita."""
+    """{product: {gross, net, source, note, channel, options, ...}} per unit.
+
+    contract: your flat price as it is (no fees, no shipping); the Jita price stands in
+    until you set one. fountain: one tick under the cheapest sell order in your home
+    market structure (Jita's when it has none), less your Fountain fees. jita: one tick
+    under Jita's cheapest sell, less your Jita fees and the shipping there. best: the one
+    of those two that brings more. A price you set is used as the listing price."""
+    from app.models import MarketBest
     ids = set(ids)
+    if not ids:
+        return {}
     notes = latest_notes(db, "sell", ids)
-    rows = {p.type_id: p for p in db.scalars(select(MarketPrice).where(MarketPrice.type_id.in_(ids)))} if ids else {}
-    fee = sell_fee_pct(s)
-    side = s.get("sell_source", "sell")
-    # Selling in Jita: what it costs to ship each unit there (Export to Jita).
-    to_jita = market(s)["name"].strip().lower() == "jita"
-    tinfo = {t.type_id: t for t in db.scalars(select(SdeType).where(SdeType.type_id.in_(ids)))} if ids and to_jita else {}
-    vols = {tid: (t.packaged_volume or t.volume or 0) for tid, t in tinfo.items()}
-    # Capital hulls can't go into high-sec, so they're never shipped to Jita.
-    no_hs = {tid for tid, t in tinfo.items() if _is_capital_hull(db, t)}
+    jita = {p.type_id: p for p in db.scalars(select(MarketPrice).where(MarketPrice.type_id.in_(ids)))}
+    home_id, home_name = home_market(db, s)
+    home = {b.type_id: b for b in db.scalars(select(MarketBest).where(
+        MarketBest.location_id == home_id, MarketBest.type_id.in_(ids)))} if home_id else {}
+    tinfo = {t.type_id: t for t in db.scalars(select(SdeType).where(SdeType.type_id.in_(ids)))}
+    groups = groups_for(db, ids)
     rate = shipping_rate(s, "export")
+    f_fee, j_fee = market_fee(s, "Fountain"), market_fee(s, "Jita")
     out = {}
     for tid in ids:
         n = notes.get(tid)
         if n is not None and n.value <= 0:
-            n = None                                   # cleared: back to the market price
-        row = rows.get(tid)
-        mkt = None
-        if row is not None:
-            mkt = (row.jita_sell or row.jita_buy) if side == "sell" else (row.jita_buy or row.jita_sell)
-        gross, source = (n.value, "your price") if n is not None else (mkt, PRICE_SOURCES.get(side, "Jita sell"))
-        if not gross:
-            out[tid] = {"gross": None, "net": None, "source": "no price", "note": None,
-                        "market": mkt, "fee_pct": fee}
+            n = None                                   # cleared: back to the market
+        j = jita.get(tid)
+        jita_sell = (j.jita_sell or j.jita_buy) if j is not None else None
+        h = home.get(tid)
+        home_sell = h.best_sell if h is not None else None
+        channel = channel_for(s, tid, groups.get(tid, ""))
+        if channel == "contract":
+            gross = n.value if n is not None else jita_sell
+            src = "your contract price" if n is not None else "Jita sell (set your contract price)"
+            out[tid] = {"gross": gross, "net": gross, "source": src, "note": n, "market": jita_sell,
+                        "fee_pct": 0.0, "export": 0.0, "channel": channel, "options": {},
+                        "home": home_sell, "home_name": home_name} if gross else \
+                {"gross": None, "net": None, "source": "no price", "note": None, "market": jita_sell,
+                 "fee_pct": 0.0, "export": 0.0, "channel": channel, "options": {}, "home": home_sell,
+                 "home_name": home_name}
             continue
-        # Shipping to Jita only for a Jita market price on something that can go there: a
-        # price you set is what you get where you sell.
-        export = (ship_cost(rate, vols.get(tid, 0), gross)
-                  if to_jita and n is None and tid not in no_hs else 0.0)
-        out[tid] = {"gross": gross, "net": gross * (1 - fee / 100) - export, "source": source, "note": n,
-                    "market": mkt, "fee_pct": fee, "export": export}
+        vol = (tinfo[tid].packaged_volume or tinfo[tid].volume or 0) if tid in tinfo else 0
+        opts = {}
+        f_list = n.value if n is not None else undercut(home_sell or jita_sell)
+        if f_list:
+            opts["fountain"] = {"gross": f_list, "fee_pct": f_fee, "export": 0.0,
+                                "net": f_list * (1 - f_fee / 100),
+                                "source": ("your price" if n is not None else
+                                           f"undercut in {home_name}" if home_sell else "undercut Jita's price (no Fountain orders seen)")}
+        j_list = n.value if n is not None else undercut(jita_sell)
+        if j_list:
+            export = ship_cost(rate, vol, j_list)
+            opts["jita"] = {"gross": j_list, "fee_pct": j_fee, "export": export,
+                            "net": j_list * (1 - j_fee / 100) - export,
+                            "source": "your price" if n is not None else "undercut in Jita"}
+        if channel == "best":
+            pick = max(opts, key=lambda k: opts[k]["net"]) if opts else None
+        else:
+            pick = channel if channel in opts else None
+        o = opts.get(pick) if pick else None
+        out[tid] = {"gross": o["gross"] if o else None, "net": o["net"] if o else None,
+                    "source": o["source"] if o else "no price", "note": n, "market": jita_sell,
+                    "fee_pct": o["fee_pct"] if o else 0.0, "export": o["export"] if o else 0.0,
+                    "channel": channel, "sold_in": pick, "options": opts,
+                    "home": home_sell, "home_name": home_name}
     return out
 
 

@@ -27,6 +27,9 @@ async def planner(request: Request, tab: str = "route", pilot: int = 0, frm: str
                   to: str = "", cynos: int = 0, trip: str = "", leg: str = "",
                   db: Session = Depends(get_db)):
     status = svc.map_status(db)
+    if status["systems"] and tab in ("route", "haul", "cynos"):
+        db.commit()
+        await svc.ensure_incursions()
     profs = svc.profiles(db)
     ready = [p for p in profs if p.ready]
     chosen = next((p for p in ready if p.character_id == pilot), ready[0] if ready else None)
@@ -71,6 +74,12 @@ async def planner(request: Request, tab: str = "route", pilot: int = 0, frm: str
     if tab in ("route", "lanes") and chosen:
         ctx["prices"] = await svc.isotope_prices(db)
     if tab == "cynos":
+        jam = svc.jammed(db)
+        mine = svc._get_json(db, svc.JAMMED_KEY, {}) or {}
+        names = {m.system_id: m for m in db.scalars(select(MapSystem).where(MapSystem.system_id.in_(list(jam))))} if jam else {}
+        ctx["jammed_rows"] = sorted(((sid, names.get(sid), why, str(sid) in mine) for sid, why in jam.items()),
+                                    key=lambda r: (not r[3], r[1].name if r[1] else ""))
+        ctx["incursions_at"] = (svc._get_json(db, svc.INCURSIONS_KEY, {}) or {}).get("at")
         rows = db.execute(select(CynoPoint, MapSystem).join(
             MapSystem, MapSystem.system_id == CynoPoint.system_id, isouter=True)).all()
         ctx["cyno_points"] = sorted(rows, key=lambda r: (r[1].name if r[1] else ""))
@@ -403,4 +412,27 @@ def delete_cyno(request: Request, system_id: int, csrf: str = Form(""), db: Sess
         db.delete(row)
         db.commit()
         svc._GRAPHS.clear()
+    return _back("cynos")
+
+
+@router.post("/jammed/add")
+def add_jammed(request: Request, csrf: str = Form(""), system: str = Form(""), note: str = Form(""),
+               db: Session = Depends(get_db)):
+    """Mark a system cyno-jammed: routes won't land there."""
+    require_csrf(request, csrf)
+    s = svc.find_system(db, system)
+    if s is None:
+        flash(request, f"Unknown system: {system}", "error")
+        return _back("cynos")
+    svc.set_jammed(db, s.system_id, note.strip()[:80])
+    db.commit()
+    flash(request, f"{s.name} marked cyno-jammed: routes won't land there.")
+    return _back("cynos")
+
+
+@router.post("/jammed/{system_id}/delete")
+def delete_jammed(request: Request, system_id: int, csrf: str = Form(""), db: Session = Depends(get_db)):
+    require_csrf(request, csrf)
+    svc.set_jammed(db, system_id, None)
+    db.commit()
     return _back("cynos")
