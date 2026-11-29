@@ -169,3 +169,11 @@ def test_implant_labels():
     assert implant_label("Zainou 'Beancounter' Industry BX-802")["kind"] == "special"
     assert implant_label("High-grade Amulet Alpha") == {
         "text": "High-grade Amulet Alpha", "full": "High-grade Amulet Alpha", "kind": "other", "order": 7}
+
+
+def test_full_plus5_set_is_flagged():
+    from app.services.charinfo import ATTRIBUTE_IMPLANTS, implant_label
+    labels = [implant_label(f"{n} - Improved") for n in ATTRIBUTE_IMPLANTS]
+    assert {i["attr"] for i in labels if i.get("bonus") == 5} == set(ATTRIBUTE_IMPLANTS.values())
+    four = [implant_label(f"{n} - Improved") for n in list(ATTRIBUTE_IMPLANTS)[:4]]
+    assert {i["attr"] for i in four if i.get("bonus") == 5} != set(ATTRIBUTE_IMPLANTS.values())

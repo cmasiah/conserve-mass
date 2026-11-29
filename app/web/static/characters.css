@@ -62,3 +62,12 @@ table.char-info { table-layout: fixed; }
 [data-tab=implants] .char-info td:nth-child(4) { overflow: hidden; text-overflow: ellipsis; }
 .char-info .attr-grid { gap: 8px; }
 .implant-list .imp-attr { margin-right: 2px; }
+
+/* A full +5 attribute set: the character glows gently */
+@keyframes set-glow { 0%, 100% { box-shadow: inset 3px 0 0 rgba(232,163,60,.9), 0 0 0 rgba(232,163,60,0); }
+  50% { box-shadow: inset 3px 0 0 #ffcf7a, 0 0 14px rgba(232,163,60,.35); } }
+tr.full-set > td:first-child { animation: set-glow 2.4s ease-in-out infinite;
+  background: linear-gradient(90deg, rgba(232,163,60,.14), rgba(232,163,60,0) 80%); }
+tr.full-set > td:first-child img { box-shadow: 0 0 0 2px rgba(232,163,60,.8), 0 0 10px rgba(232,163,60,.6); }
+.set-pill { color: #ffd9a0; border-color: rgba(232,163,60,.6); background: rgba(232,163,60,.12); }
+@media (prefers-reduced-motion: reduce) { tr.full-set > td:first-child { animation: none; } }

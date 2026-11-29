@@ -153,8 +153,10 @@ def implant_rows(db: Session, chars: list[Character], now: datetime | None = Non
             "has_implants_scope": SCOPE_IMPLANTS in scopes,
             "has_clones_scope": SCOPE_CLONES in scopes,
             "synced": bool(info),
-            "implants": sorted((implant_label(names.get(i, str(i))) for i in imps),
-                               key=lambda x: (x["order"], x["full"])),
+            "implants": (labels := sorted((implant_label(names.get(i, str(i))) for i in imps),
+                                          key=lambda x: (x["order"], x["full"]))),
+            # All five attribute slots at +5 (Improved): a full +5 set.
+            "full_set": {i["attr"] for i in labels if i.get("bonus") == 5} == set(ATTRIBUTE_IMPLANTS.values()),
             "attributes": {a: attrs.get(a) for a in ATTRS} if attrs else {},
             "bonus_remaps": attrs.get("bonus_remaps", 0) if attrs else None,
             "last_remap": _dt(attrs.get("last_remap_date")),
@@ -238,7 +240,7 @@ def implant_label(name: str) -> dict:
             grade, bonus = m["grade"], GRADES[m["grade"]]
         else:
             return {"text": name, "full": name, "kind": "other", "order": 9}
-        return {"text": f"{grade} +{bonus}", "attr": attr, "full": name, "kind": "attribute",
+        return {"text": f"{grade} +{bonus}", "attr": attr, "bonus": bonus, "full": name, "kind": "attribute",
                 "order": list(ATTRIBUTE_IMPLANTS.values()).index(attr)}
     special = bool(_SPECIAL_RE.search(name or ""))
     return {"text": name, "full": name, "kind": "special" if special else "other",

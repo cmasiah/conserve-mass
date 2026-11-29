@@ -209,8 +209,10 @@
   </tr></thead>
   <tbody>
   {% for ch in shown %}{% set r = implants[ch.character_id] %}
-    <tr>
-      {{ who(ch) }}
+    <tr class="{{ 'full-set' if r.full_set }}">
+      <td style="white-space:nowrap" data-v="{{ ch.name }}"><img src="https://images.evetech.net/characters/{{ ch.character_id }}/portrait?size=32" width="24" height="24" style="border-radius:50%;vertical-align:middle" alt="">
+        {{ ch.name }}{% if ch.is_admin %} <span class="pill ok small">admin</span>{% endif %}
+        {% if r.full_set %}<span class="pill small set-pill" title="All five attribute implants at +5">+5 set</span>{% endif %}</td>
       <td class="small" data-v="{{ r.implants | length if r.implants else 0 }}">
         {% if not r.has_implants_scope %}<a class="pill warn" href="/auth/login?profile={{ 'industry' if ch.link_role == 'director' else 'personal' }}&clones=1" title="Link this character again to grant the implants scope (tick the scopes on your EVE app first, see above)">re-link to see implants</a>
         {% elif not ch.track_skills %}<span class="muted">Skills tracking is off</span>
