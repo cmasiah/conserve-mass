@@ -3,6 +3,7 @@ and adjusted prices, search, and working out a build list (see mfg_calc for the 
 from __future__ import annotations
 
 import json
+from collections import defaultdict
 import logging
 import re
 from dataclasses import dataclass
@@ -16,6 +17,7 @@ from app.models import (AdjustedPrice, CostIndex, IndustryJob, Location, MapSyst
                         MfgStructure, SdeActivity, SdeBlueprint, SdeCategory, SdeDecryptor,
                         SdeGroup, SdeMaterial, SdeProduct, SdeType)
 from app.services import mfg_calc as calc
+from app.services import mfg_supply as supply
 from app.services.jump import _get_json, _set_json
 
 log = logging.getLogger(__name__)
@@ -32,6 +34,16 @@ DEFAULTS = {
     "reaction_runs": 250,              # runs per reaction job (250 or 500 recommended)
     "scc": calc.SCC_SURCHARGE,
     "index_overrides": {},             # "system_id:activity" -> percent
+    # Buying: Jita buy or sell per material group, optionally plus shipping to the hub.
+    "price_source": "buy",
+    "ship_default": False,
+    "group_sources": {},               # group_id -> "buy" | "sell" | "buy+ship" | "sell+ship"
+    "shipping": {},                    # hub name -> {"isk_m3": ISK per m3, "collateral_pct": %}
+    # Selling.
+    "markets": [dict(m) for m in supply.DEFAULT_MARKETS],
+    "sell_market": "Jita",
+    "sell_mode": "order",              # order | instant | exempt
+    "sell_source": "sell",             # Jita sell or buy as a product's market price
 }
 INDUSTRY_STRUCTURES = tuple(calc.STRUCTURES)    # Raitaru, Azbel, Sotiyo, Athanor, Tatara
 CAPITAL_HULL_GROUPS = {"Carrier", "Dreadnought", "Lancer Dreadnought", "Force Auxiliary",
@@ -437,24 +449,72 @@ def save_project_data(row: MfgProject, data: dict) -> None:
 
 @dataclass
 class Result:
-    plan: calc.Plan
+    plan: calc.Plan                    # after stockpile and running jobs
+    before: calc.Plan                  # as if nothing were on hand
     names: dict[int, str]
     types: dict[int, SdeType]
-    price: dict[int, float]
+    price: dict[int, float]            # buying, ISK each (incl. shipping where set)
+    price_detail: dict[int, dict]
     adjusted: dict[int, float]
-    material_cost: float
+    material_cost: float               # to buy now
+    material_cost_before: float
     job_cost: float
-    sell_value: float
+    job_cost_before: float
+    bpc_cost: float                    # copies you pay for, per run
+    bpc_each: dict[int, float]         # product -> ISK per run
+    sell: dict[int, dict]              # build-list products: gross / net / source
+    sell_gross: float
+    sell_net: float
     hubs: dict[str, MapSystem | None]
     missing_adjusted: set[int]
+    stock: dict[int, int]
+    stockpile: str
+    jobs_running: dict[int, list]
+    stock_start: float                 # value of the relevant stock before
+    stock_used: float
+    stock_end: float                   # after: start - used + spares made
+    spare_value: float
+    coverage: list[dict]
+    prices_at: object                  # oldest Jita price used (datetime | None)
+    assets_at: tuple
+    all_ids: set[int]
+    hauls: list[dict]                  # per place to haul from (see mfg_supply.haul_lists)
+    hauling: bool                      # True: hauls are part of the plan; False: suggestions
+    home_watch: int | None
+
+    @property
+    def total(self) -> float:
+        return self.material_cost + self.job_cost + self.bpc_cost
+
+    @property
+    def total_before(self) -> float:
+        return self.material_cost_before + self.job_cost_before + self.bpc_cost
+
+    @property
+    def profit(self) -> float | None:
+        """Net sales less the full cost (stock counted at market value)."""
+        return self.sell_net - self.total_before if self.sell_net else None
+
+
+def tree_types(rec: dict[int, calc.Recipe], rows: list[dict]) -> set[int]:
+    """Every type that could appear under the build list."""
+    seen, stack = set(), [r["type_id"] for r in rows]
+    while stack:
+        t = stack.pop()
+        if t in seen:
+            continue
+        seen.add(t)
+        if t in rec:
+            stack.extend(rec[t].materials)
+    return seen
 
 
 def compute(db: Session, data: dict) -> Result:
-    from app.services import prices
     s = settings(db)
     rec = recipes(db)
     by_name = {h.name: h for h in hub_systems(db)}
-    m_hub = by_name.get(data.get("build_hub") or s["build_hub"])
+    m_name = data.get("build_hub") or s["build_hub"]
+    m_hub = by_name.get(m_name)
     r_hub = by_name.get(data.get("reaction_hub") or s["reaction_hub"])
     fac_cache: dict[tuple[str, str], calc.Facility] = {}
 
@@ -465,32 +525,74 @@ def compute(db: Session, data: dict) -> Result:
             fac_cache[key] = facility(db, hub, recipe.activity, recipe.family)
         return fac_cache[key]
 
-    # Every type that could appear (for prices), walked from the build list.
-    seen, stack = set(), [r["type_id"] for r in data["rows"]]
-    while stack:
-        t = stack.pop()
-        if t in seen:
-            continue
-        seen.add(t)
-        if t in rec:
-            stack.extend(rec[t].materials)
+    seen = tree_types(rec, data["rows"])
     adjusted = adjusted_prices(db, seen)
-    price = prices.jita_buy(db, seen)
-    for t in seen:                      # no Jita price: fall back to CCP's average
-        if t not in price and adjusted.get(t):
-            price[t] = adjusted[t]
+    price, detail = supply.material_prices(db, seen, s, m_name, adjusted)
     over = {int(k): calc.Settings(v.get("me", s["me"]), v.get("te", s["te"]), v.get("bpo", False),
                                   v.get("runs_per_job")) for k, v in data["overrides"].items()}
     rows = [{"type_id": r["type_id"], "units": r["units"], "me": r["me"], "te": r["te"],
              "bpo": r.get("bpo", False), "runs_per_job": r.get("runs_per_job")}
             for r in data["rows"] if r.get("enabled", True)]
-    p = calc.plan(rows, rec, over, facility_for, adjusted, price, buy=set(data["buy"]),
-                  default=calc.Settings(s["me"], s["te"]), reaction_runs=s["reaction_runs"])
-    ids = seen | set(p.buy)
-    tinfo = types(db, ids)
-    mat_cost = sum(n * price.get(t, 0) for t, n in p.buy.items())
-    job_cost = sum(st.fee.total for st in p.steps if st.fee)
-    sell = sum(r["units"] * (price.get(r["type_id"]) or 0) for r in rows)
+    which = data.get("stockpile") or ""
+    # One stockpile picked: what's in the other watched places can be hauled over.
+    home_wid = int(which[1:]) if which.startswith("w") and which[1:].isdigit() else None
+    places = supply.stock_by_place(db) if home_wid else {}
+    others = {w: d for w, d in places.items() if w != home_wid}
+    hauling = bool(home_wid and data.get("haul"))
+    on_hand = dict(places.get(home_wid, {})) if home_wid else (supply.stock(db, which) if which else {})
+    local = dict(on_hand)
+    if hauling:
+        for d in others.values():
+            for t, n in d.items():
+                on_hand[t] = on_hand.get(t, 0) + n
+    coming, jobs = supply.running_jobs(db, rec) if data.get("use_jobs", True) else ({}, {})
+    args = dict(buy=set(data["buy"]), default=calc.Settings(s["me"], s["te"]),
+                reaction_runs=s["reaction_runs"])
+    before = calc.plan(rows, rec, over, facility_for, adjusted, price, **args)
+    p = calc.plan(rows, rec, over, facility_for, adjusted, price, stock=on_hand,
+                  in_production=coming, **args) if (on_hand or coming) else before
+
+    bpc_notes = supply.latest_notes(db, "bpc", {st.type_id for st in before.steps})
+    bpc_each = {t: n.value for t, n in bpc_notes.items()}
+
+    def bpc(plan: calc.Plan) -> float:
+        return sum(st.runs * bpc_each.get(st.type_id, 0) for st in plan.steps
+                   if not st.bpo and st.recipe.activity == "manufacturing")
+
+    products = {r["type_id"] for r in rows}
+    sell = supply.sell_prices(db, products, s)
+    units = defaultdict(int)
+    for r in rows:
+        units[r["type_id"]] += r["units"]
+    gross = sum(n * (sell[t]["gross"] or 0) for t, n in units.items())
+    net = sum(n * (sell[t]["net"] or 0) for t, n in units.items())
+
+    # Hauls: with hauling on, whatever the build stockpile couldn't cover came from the
+    # other places; with it off, what still has to be bought but sits elsewhere.
+    if hauling:
+        remote = {t: used - min(local.get(t, 0), used) for t, used in p.from_stock.items()}
+        moves = supply.allocate({t: n for t, n in remote.items() if n > 0}, others)
+    else:
+        moves = supply.allocate(dict(p.buy), others) if home_wid else {}
+    relevant = set(before.need) | set(before.demand)
+    start = sum(n * price.get(t, 0) for t, n in on_hand.items() if t in relevant)
+    used = sum(n * price.get(t, 0) for t, n in p.from_stock.items())
+    spare = sum(st.excess * price.get(st.type_id, 0) for st in p.steps if st.row is None)
+    ids = seen | set(p.buy) | products
+    tinfo = types(db, ids | {st.recipe.blueprint_type_id for st in before.steps})
     missing = {t for st in p.steps for t in st.recipe.materials if not adjusted.get(t)}
-    return Result(p, {k: v.name for k, v in tinfo.items()}, tinfo, price, adjusted, mat_cost,
-                  job_cost, sell, {"manufacturing": m_hub, "reaction": r_hub}, missing)
+    return Result(
+        plan=p, before=before, names={k: v.name for k, v in tinfo.items()}, types=tinfo,
+        price=price, price_detail=detail, adjusted=adjusted,
+        material_cost=sum(n * price.get(t, 0) for t, n in p.buy.items()),
+        material_cost_before=sum(n * price.get(t, 0) for t, n in before.buy.items()),
+        job_cost=sum(st.fee.total for st in p.steps if st.fee),
+        job_cost_before=sum(st.fee.total for st in before.steps if st.fee),
+        bpc_cost=bpc(p), bpc_each=bpc_each, sell=sell, sell_gross=gross, sell_net=net,
+        hubs={"manufacturing": m_hub, "reaction": r_hub}, missing_adjusted=missing,
+        stock=on_hand, stockpile=which, jobs_running={t: jobs[t] for t in p.from_jobs if t in jobs},
+        stock_start=start, stock_used=used, stock_end=start - used + spare, spare_value=spare,
+        coverage=supply.coverage(db, p.steps), prices_at=supply.prices_age(db, seen | products),
+        assets_at=supply.assets_synced(db) if which else (None, None), all_ids=seen | products,
+        hauls=supply.haul_lists(db, moves, price, {k: v.name for k, v in tinfo.items()}) if moves else [],
+        hauling=hauling, home_watch=home_wid)

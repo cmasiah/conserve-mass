@@ -109,7 +109,13 @@ def test_home_widgets(db):
                                                                       ("Busy Bob", False)]
     assert d["idle"][1]["free"]["manufacturing"] == 0
     states = {r["character"].name: r["state"] for r in d["queues"]}
-    assert states == {"Idle Ivy": "Empty", "Busy Bob": "Training"}
+    # Bob's queue runs out in 3 days: under 5, so it's flagged red and needs attention.
+    assert states["Idle Ivy"] == "Empty" and states["Busy Bob"].startswith("Ends in")
+    bob_row = next(r for r in d["queues"] if r["character"].name == "Busy Bob")
+    assert bob_row["level"] == "bad" and bob_row["heat"]["level"] == "extreme"
+    texts = [a.text for a in d["attention"]]
+    assert any("Busy Bob's skill queue ends in" in t for t in texts)
+    assert any("Idle Ivy's skill queue is empty" in t for t in texts)
     from app.services.industry import character_overview
     bob = next(r for r in character_overview(db) if r.character.name == "Busy Bob")
     assert bob.queued == {"Mass Production": 5}              # queued levels feed the Slots pips

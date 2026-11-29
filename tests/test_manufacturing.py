@@ -99,6 +99,14 @@ def _setup(db, monkeypatch):
         db.add(MarketPrice(type_id=tid, jita_buy=buy, jita_sell=buy * 1.1, source="fuzzwork", updated_at=utcnow()))
     db.commit()
     mfg.clear_caches()
+    from app.services import prices
+
+    async def no_fetch(ids, force=False):        # never reach Fuzzwork from tests
+        _fetched.append(set(ids))
+    monkeypatch.setattr(prices, "ensure", no_fetch)
+
+
+_fetched: list = []
 
 
 def _csrf(client):
@@ -144,7 +152,7 @@ def test_build_list_plan_and_settings(client, seeded, monkeypatch):
     d = client.get(f"/industry/manufacturing/defaults?type_id={HULL}").json()
     assert (d["me"], d["te"], d["kind"]) == (3, 4, "capital")
     page = client.get("/industry/manufacturing").text
-    for text in ("Production tree", "Jobs", "Materials to buy", "Naglfar", "Capital Armor Plates",
+    for text in ("Production tree", "Jobs", "Materials", "Blueprints", "Selling", "Naglfar", "Capital Armor Plates",
                  "Titanium Carbide", "Atmospheric Gases"):
         assert text in page, text
 
@@ -198,3 +206,177 @@ def test_tech2_row_uses_the_decryptor(client, seeded, monkeypatch):
     seeded.expire_all()
     r = mfg.project_data(mfg.draft(seeded))["rows"][0]
     assert (r["me"], r["te"], r["kind"]) == (4, 14, "t2")
+
+
+def _naglfar_x2(client, seeded, monkeypatch):
+    _setup(seeded, monkeypatch)
+    csrf = _csrf(client)
+    for kind in ("Sotiyo", "Tatara"):
+        client.post("/industry/manufacturing/structures/add",
+                    data={"csrf": csrf, "manual": "1", "system": "AC2E-3", "kind": kind})
+    client.post("/industry/manufacturing/add", data={"csrf": csrf, "type_id": HULL, "units": "2",
+                                                     "me": "0", "te": "0"})
+    seeded.expire_all()
+    return csrf
+
+
+def test_stockpile_and_running_jobs_cover_part_of_the_build(client, seeded, monkeypatch):
+    from datetime import timedelta
+    from app.db import utcnow
+    from app.models import Asset, AssetWatch, IndustryJob
+    from app.services import mfg
+    csrf = _naglfar_x2(client, seeded, monkeypatch)
+    before = mfg.compute(seeded, mfg.project_data(mfg.draft(seeded)))
+    plates = before.plan.demand[PART]
+    trit = before.plan.need[TRIT]
+    # 3 plates and 1,000 Tritanium in a watched hangar; a job making 2 more plates.
+    w = AssetWatch(kind="site", target_id=1_035_000_000_001, label="AC2E-3 build hangar")
+    seeded.add(w)
+    for item, tid, qty in ((1, PART, 3), (2, TRIT, 1000)):
+        seeded.add(Asset(item_id=item, owner_type="character", owner_id=1, type_id=tid, quantity=qty,
+                         location_id=1_035_000_000_001, site_id=1_035_000_000_001))
+    now = utcnow()
+    seeded.add(IndustryJob(job_id=9, owner_type="character", owner_id=1, installer_id=1, activity_id=1,
+                           blueprint_type_id=PART + 1000, product_type_id=PART, runs=2, status="active",
+                           start_date=now, end_date=now + timedelta(days=1)))
+    seeded.commit()
+    client.post("/industry/manufacturing/stock", data={"csrf": csrf, "stockpile": f"w{w.id}", "use_jobs": "1"})
+    seeded.expire_all()
+    res = mfg.compute(seeded, mfg.project_data(mfg.draft(seeded)))
+    assert res.plan.from_stock[PART] == 3 and res.plan.from_jobs[PART] == 2
+    assert res.plan.step_for(PART).units_needed == plates - 5
+    assert res.plan.from_stock.get(TRIT, 0) == min(1000, res.before.need.get(TRIT, trit))
+    assert res.material_cost < res.material_cost_before and res.job_cost < res.job_cost_before
+    assert res.stock_used == pytest.approx(3 * 1e7 + res.plan.from_stock[TRIT] * 4.5)
+    page = client.get("/industry/manufacturing").text
+    assert "AC2E-3 build hangar" in page and "in production" in page and "before stock" in page
+    # Turning the jobs off: only the stockpile counts.
+    client.post("/industry/manufacturing/stock", data={"csrf": csrf, "stockpile": f"w{w.id}", "use_jobs": "0"})
+    seeded.expire_all()
+    res = mfg.compute(seeded, mfg.project_data(mfg.draft(seeded)))
+    assert not res.plan.from_jobs and res.plan.step_for(PART).units_needed == plates - 3
+
+
+def test_price_sources_shipping_and_selling(client, seeded, monkeypatch):
+    from app.models import SdeType
+    from app.services import mfg
+    csrf = _naglfar_x2(client, seeded, monkeypatch)
+    gas_group = seeded.get(SdeType, GAS).group_id
+    vol = seeded.get(SdeType, GAS).packaged_volume or seeded.get(SdeType, GAS).volume
+    r = client.post("/industry/manufacturing/settings/prices", data={
+        "csrf": csrf, "price_source": "buy", f"gs_{gas_group}": "sell", f"gship_{gas_group}": "1",
+        "ship_m3_AC2E-3": "1000", "ship_coll_AC2E-3": "1",
+        "mk_name_0": "Jita", "mk_broker_0": "1.5", "mk_tax_0": "3.37",
+        "sell_market": "Jita", "sell_mode": "instant", "sell_source": "buy"}, follow_redirects=False)
+    assert r.status_code == 303
+    seeded.expire_all()
+    s = mfg.settings(seeded)
+    assert s["me"] == 10 and s["sell_mode"] == "instant"        # other settings untouched
+    res = mfg.compute(seeded, mfg.project_data(mfg.draft(seeded)))
+    assert res.price[TRIT] == pytest.approx(4.5)                 # default: Jita buy
+    assert res.price[GAS] == pytest.approx(66.0 + vol * 1000 + 66.0 * 0.01)  # sell + shipping
+    assert res.price_detail[GAS]["ship"] > 0
+    # Selling: Jita buy less 3.37% sales tax only (instant).
+    assert res.sell[HULL]["gross"] == pytest.approx(3e9)
+    assert res.sell[HULL]["net"] == pytest.approx(3e9 * (1 - 0.0337))
+    # A hand-set price wins (and is kept with history); clearing it goes back to market.
+    client.post("/industry/manufacturing/note", data={"csrf": csrf, "kind": "sell", "type_id": HULL, "value": "3.5b"})
+    client.post("/industry/manufacturing/note", data={"csrf": csrf, "kind": "sell", "type_id": HULL, "value": "3.6b"})
+    seeded.expire_all()
+    res = mfg.compute(seeded, mfg.project_data(mfg.draft(seeded)))
+    assert res.sell[HULL]["gross"] == pytest.approx(3.6e9) and res.sell[HULL]["source"] == "your price"
+    assert res.sell_net == pytest.approx(2 * 3.6e9 * (1 - 0.0337))
+    assert res.profit == pytest.approx(res.sell_net - res.total_before)
+    page = client.get("/industry/manufacturing").text
+    assert "⟲ 2" in page and "3,600,000,000" in page
+    client.post("/industry/manufacturing/note", data={"csrf": csrf, "kind": "sell", "type_id": HULL, "value": ""})
+    seeded.expire_all()
+    res = mfg.compute(seeded, mfg.project_data(mfg.draft(seeded)))
+    assert res.sell[HULL]["gross"] == pytest.approx(3e9)
+    settings_page = client.get("/industry/manufacturing?tab=settings").text
+    assert "Prices and fees" in settings_page and "ship_m3_AC2E-3" in settings_page
+
+
+def test_blueprint_coverage_and_copy_costs(client, seeded, monkeypatch):
+    from app.models import Blueprint
+    from app.services import mfg
+    csrf = _naglfar_x2(client, seeded, monkeypatch)
+    res = mfg.compute(seeded, mfg.project_data(mfg.draft(seeded)))
+    hull_bp = res.plan.steps[0].recipe.blueprint_type_id
+    part_bp = res.plan.step_for(PART).recipe.blueprint_type_id
+    cov = {c["blueprint_type_id"]: c for c in res.coverage}
+    assert cov[hull_bp]["status"] == "missing" and cov[hull_bp]["copies"] == 2
+    # One 1-run hull copy owned: short by a run. An original for the plates.
+    seeded.add(Blueprint(item_id=50, owner_type="character", owner_id=1, type_id=hull_bp, location_id=1,
+                         location_flag="Hangar", quantity=-2, material_efficiency=0, time_efficiency=0, runs=1))
+    seeded.add(Blueprint(item_id=51, owner_type="corporation", owner_id=2, type_id=part_bp, location_id=1,
+                         location_flag="CorpSAG1", quantity=-1, material_efficiency=10, time_efficiency=20, runs=-1))
+    seeded.commit()
+    client.post("/industry/manufacturing/note", data={"csrf": csrf, "kind": "bpc", "type_id": HULL, "value": "150m"})
+    seeded.expire_all()
+    res = mfg.compute(seeded, mfg.project_data(mfg.draft(seeded)))
+    cov = {c["blueprint_type_id"]: c for c in res.coverage}
+    assert cov[hull_bp]["status"] == "short" and cov[hull_bp]["short_runs"] == 1
+    assert cov[part_bp]["status"] == "original"
+    assert res.bpc_cost == pytest.approx(2 * 150e6)
+    assert res.total == pytest.approx(res.material_cost + res.job_cost + 2 * 150e6)
+    page = client.get("/industry/manufacturing").text
+    assert "none owned" not in page or "short" in page
+    assert 'data-bp="need"' in page and "150,000,000" in page
+
+
+def test_missing_prices_are_fetched_in_the_background(client, seeded, monkeypatch):
+    from app.models import MarketPrice
+    from app.services import mfg
+    _naglfar_x2(client, seeded, monkeypatch)
+    seeded.delete(seeded.get(MarketPrice, GAS))
+    seeded.commit()
+    _fetched.clear()
+    page = client.get("/industry/manufacturing").text
+    assert 'data-pricing="1"' in page and "Fetching Jita prices" in page
+    assert any(GAS in ids for ids in _fetched)
+
+
+def test_short_build_stockpile_calls_out_hauls_and_makes_tasks(client, seeded, monkeypatch):
+    from app.models import Asset, AssetWatch, Location, MfgTask
+    from app.services import mfg
+    csrf = _naglfar_x2(client, seeded, monkeypatch)
+    for lid, name, sys_name in ((1_035_000_000_001, "AC2E-3 - Sotiyo", "AC2E-3"),
+                                (1_035_000_000_002, "R3W-XU - Keepstar", "R3W-XU")):
+        seeded.add(Location(location_id=lid, kind="structure", name=name, system_name=sys_name))
+    home = AssetWatch(kind="site", target_id=1_035_000_000_001, label="Build hangar")
+    far = AssetWatch(kind="site", target_id=1_035_000_000_002, label="Staging")
+    seeded.add_all([home, far])
+    for item, site, tid, qty in ((1, 1_035_000_000_001, PART, 1), (2, 1_035_000_000_002, PART, 10),
+                                 (3, 1_035_000_000_002, TRIT, 500)):
+        seeded.add(Asset(item_id=item, owner_type="character", owner_id=1, type_id=tid, quantity=qty,
+                         location_id=site, site_id=site))
+    seeded.commit()
+    client.post("/industry/manufacturing/stock", data={"csrf": csrf, "stockpile": f"w{home.id}", "use_jobs": "1"})
+    seeded.expire_all()
+    res = mfg.compute(seeded, mfg.project_data(mfg.draft(seeded)))
+    # Not hauling yet: Tritanium still to buy sits in Staging, so it's suggested.
+    assert not res.hauling and res.plan.from_stock[PART] == 1
+    sugg = {h["label"]: {r["type_id"]: r["qty"] for r in h["items"]} for h in res.hauls}
+    assert sugg == {"Staging": {TRIT: min(500, res.plan.buy[TRIT])}}
+    page = client.get("/industry/manufacturing").text
+    assert "Hauling to Build hangar" in page and "is short on" in page
+    assert "/jump?tab=route&frm=R3W-XU&to=AC2E-3" in page
+    # Hauling on: the plates and Tritanium in Staging cover the build, and are listed.
+    client.post("/industry/manufacturing/haul", data={"csrf": csrf, "haul": "1"})
+    seeded.expire_all()
+    res = mfg.compute(seeded, mfg.project_data(mfg.draft(seeded)))
+    moved = {r["type_id"]: r["qty"] for r in res.hauls[0]["items"]}
+    assert res.hauling and moved[PART] == min(10, res.before.demand[PART] - 1)
+    assert res.plan.from_stock[PART] == 1 + moved[PART]
+    # Tasks: one per place hauled from, done and reopened.
+    client.post("/industry/manufacturing/tasks/haul", data={"csrf": csrf})
+    seeded.expire_all()
+    t = seeded.scalar(select(MfgTask))
+    assert (t.from_label, t.from_system, t.to_label, t.to_system) == ("Staging", "R3W-XU", "Build hangar", "AC2E-3")
+    assert t.status == "open" and "Capital Armor Plates" in t.items
+    page = client.get("/industry/manufacturing").text
+    assert "Haul 2 item types to Build hangar" in page
+    client.post(f"/industry/manufacturing/tasks/{t.id}", data={"csrf": csrf, "action": "done"})
+    seeded.expire_all()
+    assert seeded.get(MfgTask, t.id).status == "done"

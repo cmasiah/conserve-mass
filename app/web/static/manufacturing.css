@@ -54,10 +54,10 @@ form.saving { opacity: .55; transition: opacity .1s; }
 .steps-table tr.top td:first-child { box-shadow: inset 3px 0 0 var(--accent); }
 
 /* KPIs and callouts */
-.mfg-kpis { display: grid; grid-template-columns: repeat(auto-fit, minmax(190px, 1fr)); gap: 10px; margin: 12px 0; }
+.mfg-kpis { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 10px; margin: 12px 0; }
 .mfg-kpis .kpi { display: flex; flex-direction: column; gap: 2px; padding: 12px 14px; background: var(--panel);
   border: 1px solid rgba(255,255,255,.07); border-radius: var(--radius); }
-.mfg-kpis .kpi-v { font-size: 22px; font-weight: 700; font-variant-numeric: tabular-nums; }
+.mfg-kpis .kpi-v { font-size: 20px; font-weight: 700; font-variant-numeric: tabular-nums; }
 .mfg-kpis .kpi-u { font-size: 15px; color: var(--muted); }
 .mfg-kpis .kpi-l { font-size: 12px; text-transform: uppercase; letter-spacing: .05em; color: var(--muted); }
 .mfg-kpis .kpi-s { font-size: 12px; color: var(--muted); }
@@ -102,3 +102,41 @@ form.saving { opacity: .55; transition: opacity .1s; }
 .inline-details > summary { cursor: pointer; list-style: none; color: var(--accent-2); }
 .inline-details[open] form { display: inline-flex; gap: 6px; margin-left: 8px; }
 .struct-table button { white-space: nowrap; }
+
+/* Stockpile and running jobs */
+.stock-bar { display: flex; align-items: center; gap: 14px; flex-wrap: wrap; padding: 10px 14px; margin: 12px 0 0; }
+.stock-bar select { max-width: 280px; }
+.stock-sum { display: grid; grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); gap: 12px; padding: 12px 14px; }
+.stock-sum > div { display: flex; flex-direction: column; gap: 2px; }
+.stock-sum strong { font-size: 17px; font-variant-numeric: tabular-nums; }
+.stock-pill { color: #b9e5c1; border-color: rgba(63,185,80,.45); background: rgba(63,185,80,.1); }
+.mfg-kpis .kpi-s a { color: inherit; text-decoration: underline dotted; }
+.buy-table tr[hidden], .bp-table tr[hidden] { display: none; }
+.ship-dot { color: var(--accent-2); font-size: 12px; cursor: help; }
+.hist-dot { font-size: 11px; color: var(--muted); margin-left: 4px; cursor: help; white-space: nowrap; }
+.note-form input.qty { width: 120px; }
+.sec-head .seg.mini { margin-left: 6px; }
+
+/* Settings › Prices and fees */
+.prices-form .set-row { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; padding: 6px 0; border-top: 1px solid var(--line); }
+.prices-form .set-row > span:first-child { flex: 0 0 160px; }
+.prices-form h4 { margin: 16px 0 6px; font-size: 13px; }
+.prices-form .prices-save { grid-column: 1 / -1; margin: 0; }
+.group-table select { max-width: 220px; }
+.market-table input:not(.qty) { width: 150px; }
+
+/* Hauling between stockpiles, and the task list */
+.haul-card { border-color: rgba(232,163,60,.45); }
+.haul-card.haul-on { border-color: rgba(79,179,217,.45); }
+.haul-say { margin: 4px 0 10px; line-height: 1.5; }
+.haul-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); gap: 10px; }
+.haul-src { border: 1px solid var(--line); border-radius: 10px; padding: 10px 12px; background: var(--panel-2); }
+.haul-head { display: flex; align-items: center; gap: 8px; }
+.haul-items { margin-top: 6px; }
+.haul-items td { padding: 3px 6px; }
+.task { display: flex; gap: 12px; align-items: flex-start; padding: 10px 0; border-top: 1px solid var(--line); }
+.task:first-of-type { border-top: 0; }
+.task-main { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 3px; }
+.task-act { display: flex; gap: 6px; align-items: center; }
+.task-items { margin: 4px 0 0 18px; padding: 0; columns: 2; }
+.task.done { align-items: center; justify-content: space-between; padding: 6px 0; }

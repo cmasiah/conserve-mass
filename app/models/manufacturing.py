@@ -154,3 +154,37 @@ class MfgProject(Base):
     is_draft: Mapped[bool] = mapped_column(Boolean, default=False)
     created_at: Mapped[datetime] = mapped_column(UTCDateTime, default=utcnow)
     updated_at: Mapped[datetime] = mapped_column(UTCDateTime, default=utcnow)
+
+
+class MfgPriceNote(Base):
+    """A price you set by hand, kept with its history: what a product sells for (capital
+    hulls have no Jita market) or what a blueprint copy costs per run. The newest one for
+    a (kind, type) is the one used."""
+    __tablename__ = "mfg_price_notes"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    kind: Mapped[str] = mapped_column(String(8), index=True)        # sell | bpc
+    type_id: Mapped[int] = mapped_column(BigInteger, index=True)    # the product
+    value: Mapped[float] = mapped_column(Float)                     # ISK (bpc: per run)
+    note: Mapped[str] = mapped_column(String(200), default="")
+    set_at: Mapped[datetime] = mapped_column(UTCDateTime, default=utcnow)
+
+
+class MfgTask(Base):
+    """A to-do from a build, e.g. haul these items from one stockpile to another."""
+    __tablename__ = "mfg_tasks"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    kind: Mapped[str] = mapped_column(String(12), default="haul")
+    title: Mapped[str] = mapped_column(String(200), default="")
+    from_label: Mapped[str] = mapped_column(String(200), default="")
+    from_system: Mapped[str] = mapped_column(String(64), default="")
+    to_label: Mapped[str] = mapped_column(String(200), default="")
+    to_system: Mapped[str] = mapped_column(String(64), default="")
+    items: Mapped[str] = mapped_column(Text, default="[]")        # JSON [{type_id, name, qty}]
+    volume: Mapped[float] = mapped_column(Float, default=0.0)     # m3
+    value: Mapped[float] = mapped_column(Float, default=0.0)      # ISK
+    project: Mapped[str] = mapped_column(String(120), default="")
+    status: Mapped[str] = mapped_column(String(8), default="open")  # open | done
+    created_at: Mapped[datetime] = mapped_column(UTCDateTime, default=utcnow)
+    done_at: Mapped[datetime | None] = mapped_column(UTCDateTime)

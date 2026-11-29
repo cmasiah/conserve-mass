@@ -1,4 +1,4 @@
-{# Manufacturing › Settings. Expects: s, sde, public, hubs, hub_rows, kinds, structure_families, families, rfamilies, calc #}
+{# Manufacturing › Settings. Expects: s, sde, public, hubs, hub_rows, kinds, structure_families, families, rfamilies, calc, groups, price_sources, sell_modes #}
 <div class="set-grid">
   <section class="card">
     <h3>Data</h3>
@@ -44,6 +44,59 @@
     </form>
   </section>
 </div>
+
+<h2 id="prices">Prices and fees</h2>
+<form method="post" action="/industry/manufacturing/settings/prices" class="set-grid prices-form">
+  <input type="hidden" name="csrf" value="{{ csrf }}">
+  <section class="card">
+    <h3>Buying</h3>
+    <div class="set-row"><span>Materials priced at</span>
+      <select name="price_source">{% for k, label in price_sources.items() %}<option value="{{ k }}" {{ 'selected' if s.price_source == k }}>{{ label }}</option>{% endfor %}</select>
+      <label class="small"><input type="checkbox" name="ship_default" value="1" {{ 'checked' if s.ship_default }}> plus shipping to the hub</label></div>
+    <p class="small muted">Jita prices are the top 5% of orders (Fuzzwork), fetched when a build needs them and kept an hour. A side with no orders falls back to the other side, then CCP's average.</p>
+    <h4>Shipping from Jita {% call info("Shipping") %}<span class="tip-para">Added to a material's price when its group (or the default) says <em>plus shipping</em>: volume (packaged) × ISK per m³, plus collateral % of its price. Uses the build's hub.</span>{% endcall %}</h4>
+    <table class="mfg-table ship-table">
+      <thead><tr><th>To</th><th class="num">ISK per m³</th><th class="num">Collateral</th></tr></thead>
+      <tbody>{% for h in s.hubs %}{% set r = s.shipping.get(h, {}) %}
+        <tr><td>{{ h }}</td>
+          <td class="num"><input class="qty" name="ship_m3_{{ h }}" value="{{ r.isk_m3 if r.isk_m3 else '' }}" placeholder="e.g. 1200" inputmode="decimal"></td>
+          <td class="num"><input class="qty tiny" name="ship_coll_{{ h }}" value="{{ r.collateral_pct if r.collateral_pct else '' }}" placeholder="0" inputmode="decimal">%</td></tr>
+      {% endfor %}</tbody>
+    </table>
+    <h4>Per material group</h4>
+    {% if groups %}
+    <table class="mfg-table group-table sortable" data-sort-key="mfg-groups">
+      <thead><tr><th data-sort="text">Group</th><th class="num" data-sort="num" title="Item types in the current build">In build</th><th>Priced at</th><th>Shipping</th></tr></thead>
+      <tbody>{% for gid, gname, n in groups %}{% set cur = s.group_sources.get(gid | string, '') %}{% set side = cur.split('+')[0] %}
+        <tr><td data-v="{{ gname }}">{{ gname }}</td><td class="num" data-v="{{ n }}">{{ n or '—' }}</td>
+          <td><select name="gs_{{ gid }}"><option value="">Default ({{ price_sources[s.price_source] }})</option>
+            {% for k, label in price_sources.items() %}<option value="{{ k }}" {{ 'selected' if side == k }}>{{ label }}</option>{% endfor %}</select></td>
+          <td><label class="small"><input type="checkbox" name="gship_{{ gid }}" value="1" {{ 'checked' if ('+ship' in cur if cur else s.ship_default) }}> add</label></td></tr>
+      {% endfor %}</tbody>
+    </table>
+    {% else %}<p class="small muted">Add something to the build list and the material groups it buys show up here.</p>{% endif %}
+  </section>
+  <section class="card">
+    <h3>Selling</h3>
+    <table class="mfg-table market-table">
+      <thead><tr><th>Market</th><th class="num">Broker fee</th><th class="num">Sales tax</th></tr></thead>
+      <tbody>{% set mk = s.markets %}{% for i in range(mk | length + 2) %}{% set m = mk[i] if i < mk | length else {} %}
+        <tr><td><input name="mk_name_{{ i }}" value="{{ m.name or '' }}" placeholder="{{ 'Add a market' if i == mk | length else '' }}" maxlength="40"></td>
+          <td class="num"><input class="qty tiny" name="mk_broker_{{ i }}" value="{{ m.broker if m else '' }}" inputmode="decimal">%</td>
+          <td class="num"><input class="qty tiny" name="mk_tax_{{ i }}" value="{{ m.tax if m else '' }}" inputmode="decimal">%</td></tr>
+      {% endfor %}</tbody>
+    </table>
+    <p class="small muted">Your rates after Broker Relations, Accounting and standings. Clear a name to remove that market.</p>
+    <div class="set-row"><span>Sell in</span>
+      <select name="sell_market">{% for m in s.markets %}<option {{ 'selected' if s.sell_market == m.name }}>{{ m.name }}</option>{% endfor %}</select></div>
+    <div class="set-row"><span>How {% call info("Fees when selling") %}<span class="tip-para"><strong>Sell order</strong>: broker fee and sales tax.</span><span class="tip-para"><strong>Sell to buy orders</strong>: sales tax only, no broker fee.</span><span class="tip-para"><strong>No fees</strong>: contracts or sales to the corp, exempt from both.</span>{% endcall %}</span>
+      <select name="sell_mode">{% for k, label in sell_modes.items() %}<option value="{{ k }}" {{ 'selected' if s.sell_mode == k }}>{{ label }}</option>{% endfor %}</select></div>
+    <div class="set-row"><span>Products valued at</span>
+      <select name="sell_source">{% for k, label in price_sources.items() %}<option value="{{ k }}" {{ 'selected' if s.sell_source == k }}>{{ label }}</option>{% endfor %}</select>
+      <span class="small muted">unless you set a price (Build › Selling)</span></div>
+  </section>
+  <div class="toolbar prices-save"><span class="spacer"></span><button class="primary">Save prices and fees</button></div>
+</form>
 
 <h2 id="hubs">Hubs and structures</h2>
 <p class="small muted">Each hub can have one structure pinned for manufacturing (Engineering Complex) and one for reactions (Refinery). Jobs in that hub use its rigs, tax and the system's cost index. Structures your characters' assets or jobs use appear under <em>Found</em>.</p>

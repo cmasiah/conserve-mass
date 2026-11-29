@@ -10,8 +10,11 @@ from sqlalchemy.orm import Session
 from app.db import get_db, utcnow
 from app.models import Location, MapSystem, MfgProject, MfgStructure
 from app.security import require_csrf, require_user
+from datetime import timedelta
+
 from app.services import mfg, sde
 from app.services import mfg_calc as calc
+from app.services import mfg_supply as supply
 from app.web.templating import flash, render
 
 router = APIRouter(prefix="/industry/manufacturing", dependencies=[Depends(require_user)])
@@ -33,6 +36,13 @@ def _int(v, default=None):
         return default
 
 
+def _float(v) -> float | None:
+    try:
+        return float(str(v).replace(",", "").replace("%", "").strip())
+    except (TypeError, ValueError):
+        return None
+
+
 def _units(v) -> int | None:
     """'10', '1,000', '2.5k', '1m' -> a whole number."""
     t = str(v or "").strip().lower().replace(",", "").replace(" ", "")
@@ -45,8 +55,37 @@ def _units(v) -> int | None:
         return None
 
 
+PRICE_MAX_AGE = timedelta(hours=1)
+
+
+def _refresh_prices(ids: set[int]) -> None:
+    """Fetch Jita prices in the background (after this request's writes are done)."""
+    from app.services import prices
+    if not ids:
+        return
+    t = asyncio.get_running_loop().create_task(prices.ensure(set(ids)))
+    _tasks.add(t)
+    t.add_done_callback(_tasks.discard)
+
+
+def _groups_in(db: Session, data: dict) -> list[tuple[int, str, int]]:
+    """(group id, name, how many types) for what the current build buys, plus groups
+    that already have a price source set."""
+    from app.models import SdeGroup, SdeType
+    rec = mfg.recipes(db)
+    s = mfg.settings(db)
+    ids = {t for t in mfg.tree_types(rec, data["rows"]) if t not in rec or t in set(data["buy"])}
+    counts: dict[int, int] = {}
+    for t in db.scalars(select(SdeType).where(SdeType.type_id.in_(ids))) if ids else []:
+        counts[t.group_id] = counts.get(t.group_id, 0) + 1
+    for g in (s.get("group_sources") or {}):
+        counts.setdefault(int(g), 0)
+    names = {g.group_id: g.name for g in db.scalars(select(SdeGroup).where(SdeGroup.group_id.in_(set(counts))))} if counts else {}
+    return sorted(((g, names.get(g, f"Group {g}"), n) for g, n in counts.items()), key=lambda x: x[1])
+
+
 @router.get("")
-def page(request: Request, tab: str = "build", db: Session = Depends(get_db)):
+async def page(request: Request, tab: str = "build", db: Session = Depends(get_db)):
     tab = tab if tab in ("build", "settings") else "build"
     s = mfg.settings(db)
     st = sde.status(db)
@@ -55,6 +94,10 @@ def page(request: Request, tab: str = "build", db: Session = Depends(get_db)):
     hubs = mfg.hub_systems(db)
     ctx["hubs"] = hubs
     if tab == "settings":
+        ctx["groups"] = _groups_in(db, mfg.project_data(mfg.draft(db)))
+        ctx["price_sources"] = supply.PRICE_SOURCES
+        ctx["sell_modes"] = supply.SELL_MODES
+        db.commit()
         ctx["hub_rows"] = [{"system": h, "structures": mfg.structures(db, h.system_id),
                             "candidates": mfg.candidates(db, h.system_id),
                             "index": {a: mfg.cost_index(db, h.system_id, a)
@@ -71,15 +114,55 @@ def page(request: Request, tab: str = "build", db: Session = Depends(get_db)):
     ctx["projects"] = list(db.scalars(select(MfgProject).where(MfgProject.is_draft.is_(False))
                                       .order_by(MfgProject.updated_at.desc())))
     ctx["decryptors"] = mfg.decryptors(db)
+    ctx["stockpiles"] = supply.stockpiles(db)
+    from app.models import MfgTask
+    tasks = list(db.scalars(select(MfgTask).order_by(MfgTask.status.desc(), MfgTask.created_at.desc())))
+    ctx["tasks_open"] = [t for t in tasks if t.status == "open"]
+    ctx["tasks_done"] = [t for t in tasks if t.status == "done"][:10]
+    ctx["task_items"] = {t.id: json.loads(t.items or "[]") for t in tasks}
+    stale: set[int] = set()
     if data["rows"] and st.get("blueprints"):
         res = mfg.compute(db, data)
         ctx["res"] = res
         ctx["row_names"] = mfg.names(db, {r["type_id"] for r in data["rows"]})
         ctx["tree"] = _tree(res, data)
-        ctx["buy_rows"] = sorted(((t, n, res.price.get(t, 0)) for t, n in res.plan.buy.items()),
-                                 key=lambda x: -(x[1] * x[2]))
+        ctx["buy_rows"] = _buy_rows(res)
+        ctx["sell_history"] = {t: supply.history(db, "sell", t, 8) for t in res.sell}
+        ctx["bpc_history"] = {t: supply.history(db, "bpc", t, 8)
+                              for t in {st.type_id for st in res.before.steps
+                                        if not st.bpo and st.recipe.activity == "manufacturing"}}
+        ctx["fee_pct"] = supply.sell_fee_pct(s)
+        ctx["market"] = supply.market(s)
+        ctx["sell_modes"] = supply.SELL_MODES
+        stale = supply.unpriced(db, res.all_ids, PRICE_MAX_AGE)
+        if res.home_watch:
+            from app.models import AssetWatch
+            home = db.get(AssetWatch, res.home_watch)
+            ctx["home_label"] = (home.label if home else "") or "the build stockpile"
+            ctx["home_system"] = supply.watch_system(db, home) if home else ""
+        ctx["pricing"] = bool(stale)
     db.commit()
+    _refresh_prices(stale)
     return render(request, "manufacturing.html", **ctx)
+
+
+def _buy_rows(res: mfg.Result) -> list[dict]:
+    """Everything bought or taken from stock: needed, on hand, coming, to buy, value."""
+    p, before = res.plan, res.before
+    ids = set(p.need) | set(p.buy) | set(p.from_stock) | set(p.from_jobs)
+    out = []
+    for t in ids:
+        made = t in before.demand
+        # What this plan needs (after stock shrank the jobs above it), not the bare plan's.
+        need = p.demand.get(t, 0) if made else p.need.get(t, 0)
+        if made and not (p.from_stock.get(t) or p.from_jobs.get(t)):
+            continue                     # made items only show here when stock covers some
+        pr = res.price.get(t, 0)
+        out.append({"type_id": t, "need": need, "stock": p.from_stock.get(t, 0),
+                    "jobs": p.from_jobs.get(t, 0), "buy": p.buy.get(t, 0), "price": pr,
+                    "made": made, "detail": res.price_detail.get(t),
+                    "uses": sorted(p.uses.get(t, set()) | before.uses.get(t, set()))})
+    return sorted(out, key=lambda r: (-(r["buy"] * r["price"]), -(r["need"] * r["price"])))
 
 
 def _tree(res: mfg.Result, data: dict) -> list[dict]:
@@ -94,7 +177,10 @@ def _tree(res: mfg.Result, data: dict) -> list[dict]:
                 kids.append(node(tid, n, seen | {type_id}))
         return {"type_id": type_id, "name": res.names.get(type_id, f"Type {type_id}"), "qty": qty,
                 "step": step, "children": kids,
-                "bought": step is None, "buy_choice": type_id in set(data["buy"])}
+                "bought": step is None and type_id not in res.plan.demand,
+                "covered": step is None and type_id in res.plan.demand,
+                "stock": res.plan.from_stock.get(type_id, 0), "jobs": res.plan.from_jobs.get(type_id, 0),
+                "buy_choice": type_id in set(data["buy"])}
     out = []
     for s in res.plan.steps:
         if s.row is not None:
@@ -206,6 +292,109 @@ async def edit_step(request: Request, type_id: int, db: Session = Depends(get_db
     mfg.save_project_data(row, data)
     db.commit()
     return _back(request, anchor="steps")
+
+
+@router.post("/stock")
+def set_stock(request: Request, csrf: str = Form(""), stockpile: str = Form(""),
+              use_jobs: str = Form("1"), db: Session = Depends(get_db)):
+    """Which stockpile covers this build, and whether running jobs count."""
+    require_csrf(request, csrf)
+    row = mfg.draft(db)
+    data = mfg.project_data(row)
+    data["stockpile"] = stockpile if stockpile == "all" or (stockpile[:1] == "w" and stockpile[1:].isdigit()) else ""
+    data["use_jobs"] = use_jobs == "1"
+    mfg.save_project_data(row, data)
+    db.commit()
+    return _back(request, anchor="buy")
+
+
+@router.post("/haul")
+def set_haul(request: Request, csrf: str = Form(""), haul: str = Form("0"),
+             db: Session = Depends(get_db)):
+    """Use what's in the other watched places (hauled to the build stockpile) before buying."""
+    require_csrf(request, csrf)
+    row = mfg.draft(db)
+    data = mfg.project_data(row)
+    data["haul"] = haul == "1"
+    mfg.save_project_data(row, data)
+    db.commit()
+    return _back(request, anchor="haul")
+
+
+@router.post("/tasks/haul")
+def create_haul_tasks(request: Request, csrf: str = Form(""), db: Session = Depends(get_db)):
+    """One haul task per place to haul from, for the build as it stands."""
+    from app.models import AssetWatch, MfgTask
+    require_csrf(request, csrf)
+    data = mfg.project_data(mfg.draft(db))
+    res = mfg.compute(db, data) if data["rows"] else None
+    if not res or not res.hauls:
+        flash(request, "Nothing to haul for this build.", "error")
+        return _back(request, anchor="haul")
+    home = db.get(AssetWatch, res.home_watch) if res.home_watch else None
+    to_label = (home.label if home else "") or "build stockpile"
+    to_system = supply.watch_system(db, home) if home else ""
+    proj = db.get(MfgProject, data.get("project_id")) if data.get("project_id") else None
+    for h in res.hauls:
+        db.add(MfgTask(kind="haul", title=f"Haul {len(h['items'])} item type{'s' if len(h['items']) != 1 else ''} to {to_label}",
+                       from_label=h["label"][:200], from_system=h["system"][:64], to_label=to_label[:200],
+                       to_system=to_system[:64], volume=h["m3"], value=h["value"],
+                       items=json.dumps([{"type_id": r["type_id"], "name": r["name"], "qty": r["qty"]}
+                                         for r in h["items"]]),
+                       project=(proj.name if proj else "Unsaved build")[:120], created_at=utcnow()))
+    db.commit()
+    flash(request, f"Added {len(res.hauls)} haul task{'s' if len(res.hauls) != 1 else ''}.")
+    return _back(request, anchor="tasks")
+
+
+@router.post("/tasks/{tid}")
+def edit_task(request: Request, tid: int, csrf: str = Form(""), action: str = Form(""),
+              db: Session = Depends(get_db)):
+    from app.models import MfgTask
+    require_csrf(request, csrf)
+    t = db.get(MfgTask, tid)
+    if t is None:
+        raise HTTPException(404)
+    if action == "delete":
+        db.delete(t)
+    elif action == "done":
+        t.status, t.done_at = "done", utcnow()
+    elif action == "open":
+        t.status, t.done_at = "open", None
+    db.commit()
+    return _back(request, anchor="tasks")
+
+
+@router.post("/note")
+def add_note(request: Request, csrf: str = Form(""), kind: str = Form(""), type_id: int = Form(0),
+             value: str = Form(""), note: str = Form(""), db: Session = Depends(get_db)):
+    """Set a product's sell price or a blueprint copy's cost per run by hand (kept with
+    history). An empty value goes back to the market price / no copy cost."""
+    require_csrf(request, csrf)
+    if kind not in ("sell", "bpc") or not type_id:
+        raise HTTPException(400)
+    txt = str(value).strip().lower().replace(",", "").replace(" ", "").replace("isk", "")
+    mult = {"k": 1e3, "m": 1e6, "b": 1e9}.get(txt[-1:], 1)
+    try:
+        v = float(txt[:-1] if mult != 1 else txt) * mult if txt else 0.0
+    except ValueError:
+        flash(request, "That isn't a price (try 1.25b, 350m or 2,500,000).", "error")
+        return _back(request)
+    supply.add_note(db, kind, type_id, max(0.0, v), note.strip() or ("back to market price" if not v and kind == "sell" else ""))
+    db.commit()
+    return _back(request, anchor="sell" if kind == "sell" else "blueprints")
+
+
+@router.post("/prices/refresh")
+async def refresh_prices(request: Request, db: Session = Depends(get_db)):
+    form = await request.form()
+    require_csrf(request, str(form.get("csrf", "")))
+    data = mfg.project_data(mfg.draft(db))
+    ids = mfg.tree_types(mfg.recipes(db), data["rows"])
+    db.commit()
+    from app.services import prices
+    await prices.ensure(ids | {r["type_id"] for r in data["rows"]}, force=True)
+    return _back(request, anchor="buy")
 
 
 @router.post("/clear")
@@ -323,6 +512,53 @@ async def save_settings(request: Request, db: Session = Depends(get_db)):
     db.commit()
     flash(request, "Manufacturing settings saved.")
     return _back(request, "settings")
+
+
+@router.post("/settings/prices")
+async def save_price_settings(request: Request, db: Session = Depends(get_db)):
+    """Buying (price source per material group, shipping per hub) and selling (markets,
+    fees, how you sell)."""
+    form = await request.form()
+    require_csrf(request, str(form.get("csrf", "")))
+    vals = {}
+    if form.get("price_source") in supply.PRICE_SOURCES:
+        vals["price_source"] = str(form.get("price_source"))
+    vals["ship_default"] = form.get("ship_default") == "1"
+    gs = {}
+    default_side = vals.get("price_source") or mfg.settings(db)["price_source"]
+    for key, v in form.items():
+        if key.startswith("gs_") and key[3:].isdigit():
+            ship = form.get("gship_" + key[3:]) == "1"
+            if not v and ship == vals["ship_default"]:
+                continue                 # same as the default: nothing to keep
+            side = str(v) or default_side
+            if side in supply.PRICE_SOURCES:
+                gs[key[3:]] = side + ("+ship" if ship else "")
+    vals["group_sources"] = gs
+    ship = {}
+    for h in mfg.settings(db)["hubs"]:
+        m3, coll = _float(form.get(f"ship_m3_{h}")), _float(form.get(f"ship_coll_{h}"))
+        if m3 or coll:
+            ship[h] = {"isk_m3": m3 or 0.0, "collateral_pct": coll or 0.0}
+    vals["shipping"] = ship
+    markets = []
+    for i in range(6):
+        name = str(form.get(f"mk_name_{i}", "")).strip()
+        if name:
+            markets.append({"name": name[:40], "broker": _float(form.get(f"mk_broker_{i}")) or 0.0,
+                            "tax": _float(form.get(f"mk_tax_{i}")) or 0.0})
+    if markets:
+        vals["markets"] = markets
+    if form.get("sell_market"):
+        vals["sell_market"] = str(form.get("sell_market"))
+    if form.get("sell_mode") in supply.SELL_MODES:
+        vals["sell_mode"] = str(form.get("sell_mode"))
+    if form.get("sell_source") in supply.PRICE_SOURCES:
+        vals["sell_source"] = str(form.get("sell_source"))
+    mfg.save_settings(db, vals)
+    db.commit()
+    flash(request, "Prices and fees saved.")
+    return _back(request, "settings", "prices")
 
 
 @router.post("/structures/add")

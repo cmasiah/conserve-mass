@@ -117,6 +117,20 @@ async def _system(system_id: int) -> tuple[str | None, float | None]:
 
 
 SCOPE_STRUCTURES = "esi-universe.read_structures.v1"
+MAX_RETRY = timedelta(days=30)
+
+
+def denied_ids(loc: Location) -> set[int]:
+    return {int(x) for x in (loc.denied or "").split(",") if x.strip().isdigit()}
+
+
+def retry_wait(loc: Location | None) -> timedelta:
+    """How long to leave a location we couldn't name: 12h, then doubling for structures
+    every character keeps being turned away from (12h, 1d, 2d, 4d ... up to 30 days)."""
+    fails = (loc.access_fails or 0) if loc is not None else 0
+    if fails <= 1:
+        return UNKNOWN_RETRY
+    return min(UNKNOWN_RETRY * 2 ** (fails - 1), MAX_RETRY)
 MAX_STRUCTURE_TRIES = 4     # a 403 costs rate-limit tokens and counts as an ESI error
 
 
@@ -140,7 +154,7 @@ async def resolve_location(db: Session, location_id: int | None, token: str | No
     if not location_id:
         return None
     loc = db.get(Location, location_id)
-    recent = bool(loc and loc.resolved_at and utcnow() - loc.resolved_at < UNKNOWN_RETRY)
+    recent = bool(loc and loc.resolved_at and utcnow() - loc.resolved_at < retry_wait(loc))
     # Named structures from before the type was kept are looked up once more (for
     # Manufacturing: which ones are Engineering Complexes / Refineries).
     if loc and loc.name and (loc.kind != "structure" or loc.type_id or recent):
@@ -165,7 +179,15 @@ async def resolve_location(db: Session, location_id: int | None, token: str | No
             attempts: list[tuple[str, str | None, int | None]] = []
             if token:
                 attempts.append(("the sync's character", token, None))
-            attempts += [(name, None, cid) for cid, name in structure_readers(db, prefer)]
+            # Characters that haven't been turned away yet go first; of those that have,
+            # only one gets another go (access lists change, but rarely).
+            refused = denied_ids(loc)
+            readers = structure_readers(db, prefer)
+            fresh = [(n, None, c) for c, n in readers if c not in refused]
+            again = [(n, None, c) for c, n in readers if c in refused]
+            if again:
+                again = [again[(loc.access_fails or 0) % len(again)]]
+            attempts += fresh + again
             info = None
             for name, tok, cid in attempts[:MAX_STRUCTURE_TRIES]:
                 if tok is None:
@@ -180,13 +202,18 @@ async def resolve_location(db: Session, location_id: int | None, token: str | No
                     if e.status != 403:
                         raise
                     denied.append(name)
+                    if cid:
+                        refused.add(cid)
             if info:
                 loc.name, loc.system_id = info["name"], info["solar_system_id"]
                 loc.type_id = info.get("type_id")
+                loc.access_fails, loc.denied = 0, ""
             else:
-                log.info("Structure %s%s: no access for %s; retrying in 24h", location_id,
+                loc.access_fails = (loc.access_fails or 0) + 1
+                loc.denied = ",".join(str(c) for c in sorted(refused))
+                log.info("Structure %s%s: no docking access for %s; next try in %s", location_id,
                          where, ", ".join(dict.fromkeys(denied)) or "any character "
-                         "(none has the structures scope)")
+                         "(none has the structures scope)", retry_wait(loc))
         if loc.system_id:
             loc.system_name, loc.security = await _system(loc.system_id)
     except esi.EsiError as e:

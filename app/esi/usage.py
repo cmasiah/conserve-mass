@@ -121,6 +121,14 @@ STATUS_HINTS = {
 }
 
 
+def hint(status: int, path: str = "") -> str:
+    if status == 403 and path.startswith("/universe/structures/"):
+        return ("No docking access: the structure's owner hasn't put this character on its "
+                "access list. Not an app or scope setting; the app waits longer each time "
+                "(up to 30 days) and tries characters it hasn't asked yet.")
+    return STATUS_HINTS.get(status, "")
+
+
 def _message(body: str) -> str:
     """ESI errors are JSON like {"error": "..."}; keep just the text, short."""
     import json
@@ -154,7 +162,7 @@ def recent_failures(limit: int = 20) -> list[dict]:
     from datetime import datetime, timezone
     return [{"at": datetime.fromtimestamp(f.at, timezone.utc), "method": f.method, "path": f.path, "family": f.family,
              "status": f.status, "message": f.message,
-             "hint": STATUS_HINTS.get(f.status, "")}
+             "hint": hint(f.status, f.path)}
             for f in reversed(list(_failures)[-limit:])]
 
 

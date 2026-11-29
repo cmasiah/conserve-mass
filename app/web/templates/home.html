@@ -91,7 +91,7 @@
     <div class="home-head"><h2>Skill queues</h2><a class="small" href="/characters?tab=queues#chars">Queues →</a></div>
     {% for r in queue_alerts[:6] %}
       <div class="line"><span>{{ r.character.name }}</span><span class="pill {{ r.level }} small">{{ r.state }}</span></div>
-    {% else %}<div class="small muted">{{ training | length }} queue{{ 's' if training | length != 1 }} training, none ending within a day.</div>{% endfor %}
+    {% else %}<div class="small muted">{{ training | length }} queue{{ "s" if training | length != 1 }} training, none running out within 30 days.</div>{% endfor %}
     {% if queue_alerts | length > 6 %}<div class="small muted">+{{ queue_alerts | length - 6 }} more on Queues</div>{% endif %}
   </section>
 

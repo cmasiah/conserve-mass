@@ -290,8 +290,12 @@ class Step:
 @dataclass
 class Plan:
     steps: list[Step] = field(default_factory=list)
-    buy: dict[int, int] = field(default_factory=dict)        # raw / bought materials
+    buy: dict[int, int] = field(default_factory=dict)        # raw / bought materials, to buy
     uses: dict[int, set[int]] = field(default_factory=dict)  # type -> types it goes into
+    need: dict[int, int] = field(default_factory=dict)       # bought materials before stock
+    from_stock: dict[int, int] = field(default_factory=dict) # taken from the stockpile
+    from_jobs: dict[int, int] = field(default_factory=dict)  # covered by jobs already running
+    demand: dict[int, int] = field(default_factory=dict)     # made items: needed before stock
 
     def step_for(self, type_id: int) -> Step | None:
         return next((s for s in self.steps if s.type_id == type_id and s.row is None), None)
@@ -300,7 +304,8 @@ class Plan:
 def plan(rows: list[dict], recipes: dict[int, Recipe], settings: dict[int, Settings],
          facility_for, adjusted: dict[int, float], price: dict[int, float],
          buy: set[int] = frozenset(), default: Settings | None = None,
-         reaction_runs: int = 250, skills: dict[str, int] | None = None) -> Plan:
+         reaction_runs: int = 250, skills: dict[str, int] | None = None,
+         stock: dict[int, int] | None = None, in_production: dict[int, int] | None = None) -> Plan:
     """Expand the build list into steps, all the way down.
 
     rows: [{"type_id", "units", "me", "te", "bpo", "runs_per_job"}] (the build list; each
@@ -308,6 +313,9 @@ def plan(rows: list[dict], recipes: dict[int, Recipe], settings: dict[int, Setti
     them, then made in one step, so rounding is paid once. Items in `buy`, and anything
     without a recipe, are bought.
     facility_for(recipe) -> Facility.
+    stock / in_production: units already on hand / coming out of running jobs. They cover
+    intermediates and bought materials (stock first, then jobs), never the build-list rows
+    themselves; whatever they cover isn't made or bought.
     """
     default = default or Settings()
     levels = skills if skills is not None else {"Industry": 5, "Advanced Industry": 5, "Reactions": 5}
@@ -315,6 +323,22 @@ def plan(rows: list[dict], recipes: dict[int, Recipe], settings: dict[int, Setti
     out = Plan()
     demand: dict[int, int] = {}
     depth: dict[int, int] = {}
+    left = {t: n for t, n in (stock or {}).items() if n > 0}
+    coming = {t: n for t, n in (in_production or {}).items() if n > 0}
+
+    def cover(tid: int, n: int) -> int:
+        """Take what's on hand / in production off n; returns what's still needed."""
+        take = min(left.get(tid, 0), n)
+        if take:
+            left[tid] -= take
+            out.from_stock[tid] = out.from_stock.get(tid, 0) + take
+            n -= take
+        take = min(coming.get(tid, 0), n)
+        if take:
+            coming[tid] -= take
+            out.from_jobs[tid] = out.from_jobs.get(tid, 0) + take
+            n -= take
+        return n
 
     def make(type_id, recipe, units, s: Settings, row=None, level=0):
         runs = math.ceil(units / recipe.units_per_run) if units > 0 else 0
@@ -345,13 +369,13 @@ def plan(rows: list[dict], recipes: dict[int, Recipe], settings: dict[int, Setti
             if tid in recipes and tid not in buy:
                 demand[tid] = demand.get(tid, 0) + n
             else:
-                out.buy[tid] = out.buy.get(tid, 0) + n
+                out.need[tid] = out.need.get(tid, 0) + n
 
     # The build list.
     for i, r in enumerate(rows):
         recipe = recipes.get(r["type_id"])
         if recipe is None or r["type_id"] in buy:
-            out.buy[r["type_id"]] = out.buy.get(r["type_id"], 0) + r["units"]
+            out.need[r["type_id"]] = out.need.get(r["type_id"], 0) + r["units"]
             continue
         make(r["type_id"], recipe, r["units"],
              Settings(r.get("me", default.me), r.get("te", default.te), r.get("bpo", False),
@@ -365,7 +389,14 @@ def plan(rows: list[dict], recipes: dict[int, Recipe], settings: dict[int, Setti
         if tid in done or tid not in demand:
             continue
         done.add(tid)
-        make(tid, recipes[tid], demand[tid], settings.get(tid, default), level=depth.get(tid, 1))
+        out.demand[tid] = demand[tid]
+        units = cover(tid, demand[tid])
+        if units > 0:
+            make(tid, recipes[tid], units, settings.get(tid, default), level=depth.get(tid, 1))
+    for tid, n in out.need.items():
+        rest = cover(tid, n)
+        if rest > 0:
+            out.buy[tid] = rest
     return out
 
 
