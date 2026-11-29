@@ -68,6 +68,49 @@ def _refresh_prices(ids: set[int]) -> None:
     t.add_done_callback(_tasks.discard)
 
 
+INDEX_ACTS = ("manufacturing", "reaction", "researching_material_efficiency",
+              "researching_time_efficiency", "copying", "invention")
+
+
+def _ring(age_s: float | None, period_s: float) -> dict | None:
+    """A freshness ring: how far through its refresh period the data is."""
+    if age_s is None:
+        return None
+    frac = max(0.0, age_s / period_s)
+    return {"age": age_s, "pct": min(frac, 1.0) * 100, "state": "ok" if frac <= 1.1 else "warn" if frac <= 3 else "bad"}
+
+
+def _freshness(db: Session, public: dict, now) -> dict:
+    from datetime import datetime
+    out = {}
+    at = public.get("at")
+    if at:
+        try:
+            t = datetime.fromisoformat(at)
+            out["esi"] = _ring((now - (t if t.tzinfo else t.replace(tzinfo=now.tzinfo))).total_seconds(), 3600)
+        except ValueError:
+            pass
+    lo, hi = supply.assets_synced(db)
+    if hi is not None:
+        hi = hi if hi.tzinfo else hi.replace(tzinfo=now.tzinfo)
+        out["stock"] = _ring((now - hi).total_seconds(), 3600)
+        if lo is not None:
+            lo = lo if lo.tzinfo else lo.replace(tzinfo=now.tzinfo)
+            out["stock"]["oldest"] = (now - lo).total_seconds()
+    return out
+
+
+def _profit_shade(profit: float | None) -> str:
+    """KPI background for the profit: greener the bigger (log scale, 10M pale to 1B deep)."""
+    import math
+    if profit is None or profit == 0:
+        return ""
+    t = max(0.0, min((math.log10(abs(profit)) - 7) / 2, 1.0))
+    if profit < 0:
+        return f"background: hsla(0, 65%, {48 - 18 * t:.1f}%, {0.14 + 0.4 * t:.3f})"
+    return f"background: hsla(135, 55%, {50 - 26 * t:.1f}%, {0.12 + 0.5 * t:.3f}); border-color: hsla(135, 55%, 45%, {0.25 + 0.5 * t:.3f})"
+
+
 def _price_ctx(db: Session, data: dict) -> dict:
     """What the price settings (Settings tab and the Build page drawer) need."""
     rec = mfg.recipes(db)
@@ -88,6 +131,9 @@ async def page(request: Request, tab: str = "build", db: Session = Depends(get_d
            "calc": calc, "families": mfg.MFG_FAMILIES, "rfamilies": mfg.REACTION_FAMILIES}
     hubs = mfg.hub_systems(db)
     ctx["hubs"] = hubs
+    ctx["hub_index"] = {h.system_id: {a: mfg.cost_index(db, h.system_id, a)[0] for a in INDEX_ACTS}
+                        for h in hubs}
+    ctx["fresh"] = _freshness(db, ctx["public"], ctx["now"])
     if tab == "settings":
         ctx.update(_price_ctx(db, mfg.project_data(mfg.draft(db))))
         ctx["price_sources"] = supply.PRICE_SOURCES
@@ -138,6 +184,14 @@ async def page(request: Request, tab: str = "build", db: Session = Depends(get_d
         ctx["price_ask"] = next((r["type_id"] for r in data["rows"]
                                  if r.get("kind") == "capital" and r["type_id"] not in skip
                                  and res.sell.get(r["type_id"]) and res.sell[r["type_id"]]["note"] is None), None)
+        ctx["profit_style"] = _profit_shade(res.profit)
+        units: dict[int, int] = {}
+        for r in data["rows"]:
+            if r.get("enabled", True):
+                units[r["type_id"]] = units.get(r["type_id"], 0) + r["units"]
+        ctx["export_total"] = sum(n * ((res.sell.get(t) or {}).get("export") or 0) for t, n in units.items())
+        ctx["shopping"] = "\n".join(f"{res.names.get(t, t)} {n}" for t, n in sorted(
+            res.plan.buy.items(), key=lambda kv: res.names.get(kv[0], "")) if n > 0)
         ctx["fee_pct"] = supply.sell_fee_pct(s)
         ctx["market"] = supply.market(s)
         ctx["sell_modes"] = supply.SELL_MODES

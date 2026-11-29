@@ -736,3 +736,16 @@ def test_tracked_build_actual_money_from_wallet(client, seeded, monkeypatch):
     assert a["fees"] == pytest.approx(2.5e6) and a["tax"] == pytest.approx(1e8)
     assert a["net"] == pytest.approx(a["sold"] - a["tax"] - a["bought"] - a["fees"])
     assert "Money so far" in client.get("/industry/manufacturing").text
+
+
+def test_build_tab_freshness_indices_and_kpi_actions(client, seeded, monkeypatch):
+    from app.web.routes.manufacturing import _profit_shade, _ring
+    _naglfar_x2(client, seeded, monkeypatch)
+    page = client.get("/industry/manufacturing").text
+    assert "Build data" in page and "System cost indices" in page and 'data-copy="' in page
+    assert 'href="#blueprints"' in page and 'href="#order"' in page
+    assert "Tritanium" in page.split('data-copy="')[1].split('"')[0]
+    assert _ring(1800, 3600)["pct"] == 50 and _ring(4 * 3600, 3600)["state"] == "bad"
+    pale, deep = _profit_shade(1e7), _profit_shade(1e9)
+    assert "hsla(135" in pale and "50.0%" in pale and "24.0%" in deep
+    assert "hsla(0" in _profit_shade(-5e8) and _profit_shade(None) == ""

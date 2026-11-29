@@ -17,13 +17,20 @@
     <a href="?tab=settings" class="{{ 'active' if tab == 'settings' }}">Settings</a>
   </div>
   <span class="spacer"></span>
-  <span class="fresh small" title="CCP's blueprint data (materials, times, runs per copy)">
-    {% if sde.blueprints %}<span class="dot ok"></span>Blueprints · build {{ sde.build }}
-    {% elif sde.state == 'running' %}<span class="dot warn"></span>Blueprint data downloading ({{ sde.step }})…
-    {% else %}<span class="dot bad"></span>No blueprint data{% endif %}</span>
-  <span class="fresh small" title="System cost indices and CCP's adjusted prices (ESI, hourly)">
-    {% if public.indices %}<span class="dot {{ 'ok' if public.at else 'warn' }}"></span>Indices &amp; prices{% if public.at %} · {{ public.at[11:16] }} EVE{% endif %}
-    {% else %}<span class="dot warn"></span>Indices not fetched yet{% endif %}</span>
+  {% macro ring(r, label, what) -%}
+    <span class="tip fresh-ring {{ r.state if r else 'none' }}" tabindex="0">
+      <span class="ring" style="--p: {{ (r.pct if r else 0) | round(1) }}"><span class="ring-dot"></span></span>{{ label }}{% if r %} <span class="muted">{{ (r.age // 60) | int }}m</span>{% endif %}
+      <span class="tip-body tip-text tip-left"><span class="tip-head">{{ label }}</span>{{ what }}
+        {% if r %}<span class="tip-para">Updated {{ (r.age // 60) | int }} min ago{% if r.oldest is defined and r.oldest - r.age > 120 %} (oldest character {{ (r.oldest // 60) | int }} min){% endif %}. The ring fills over the hour until the next refresh.</span>
+        {% else %}<span class="tip-para">Not fetched yet.</span>{% endif %}</span></span>
+  {%- endmacro %}
+  {% if sde.blueprints %}
+    <span class="tip fresh-ring ok sde" tabindex="0"><span class="ring full"><span class="ring-dot"></span></span>Build data
+      <span class="tip-body tip-text tip-left"><span class="tip-head">Build data</span>CCP's blueprint data: materials, times and runs per copy for everything buildable. Build {{ sde.build }}; it updates by itself when CCP patches.</span></span>
+  {% elif sde.state == 'running' %}<span class="fresh small"><span class="dot warn"></span>Blueprint data downloading ({{ sde.step }})…</span>
+  {% else %}<span class="fresh small"><span class="dot bad"></span>No blueprint data</span>{% endif %}
+  {{ ring(fresh.esi, 'ESI', "System cost indices and CCP's adjusted prices (job fees), fetched every hour.") }}
+  {{ ring(fresh.stock, 'Stockpile', 'Your assets (what the stockpile counts), synced from ESI about every hour.') }}
 </div>
 
 {% if tab == 'settings' %}{% include "partials/mfg_settings.html" %}{% else %}
@@ -82,8 +89,13 @@
   <span class="spacer"></span>
   <form method="post" action="/industry/manufacturing/hubs" class="inline hub-form auto">
     <input type="hidden" name="csrf" value="{{ csrf }}">
-    <label class="small">Build in <select name="build_hub">{% for h in hubs %}<option {{ 'selected' if (data.build_hub or s.build_hub) == h.name }}>{{ h.name }}</option>{% endfor %}</select></label>
-    <label class="small">Reactions in <select name="reaction_hub">{% for h in hubs %}<option {{ 'selected' if (data.reaction_hub or s.reaction_hub) == h.name }}>{{ h.name }}</option>{% endfor %}</select></label>
+    <label class="small">Build in <select name="build_hub">{% for h in hubs %}{% set ix = hub_index[h.system_id] %}<option value="{{ h.name }}" {{ 'selected' if (data.build_hub or s.build_hub) == h.name }} title="manufacturing {{ pct(ix.manufacturing) }} · reactions {{ pct(ix.reaction) }} · research {{ pct(ix.researching_material_efficiency) }}">{{ h.name }} · {{ pct(ix.manufacturing) }}</option>{% endfor %}</select></label>
+    <label class="small">Reactions in <select name="reaction_hub">{% for h in hubs %}{% set ix = hub_index[h.system_id] %}<option value="{{ h.name }}" {{ 'selected' if (data.reaction_hub or s.reaction_hub) == h.name }} title="manufacturing {{ pct(ix.manufacturing) }} · reactions {{ pct(ix.reaction) }} · research {{ pct(ix.researching_material_efficiency) }}">{{ h.name }} · {{ pct(ix.reaction) }}</option>{% endfor %}</select></label>
+    <span class="tip hub-ix" tabindex="0"><span class="info-dot">%</span>
+      <span class="tip-body tip-left"><span class="tip-head">System cost indices</span>
+        <table class="ix-table"><thead><tr><th>System</th><th>Mfg</th><th>React</th><th>ME res.</th><th>TE res.</th><th>Copy</th><th>Invent</th></tr></thead>
+        <tbody>{% for h in hubs %}{% set ix = hub_index[h.system_id] %}<tr><td>{{ h.name }}</td>{% for a in ('manufacturing', 'reaction', 'researching_material_efficiency', 'researching_time_efficiency', 'copying', 'invention') %}<td class="num">{{ pct(ix[a]) }}</td>{% endfor %}</tr>{% endfor %}</tbody></table>
+        <span class="tip-para muted">Lower is cheaper. Overrides from Settings count.</span></span></span>
   </form>
   {% if data.rows %}<form method="post" action="/industry/manufacturing/clear" class="inline" onsubmit="return confirm('Empty the build list?')"><input type="hidden" name="csrf" value="{{ csrf }}"><button class="small danger">Clear</button></form>{% endif %}
 </div>
@@ -203,17 +215,17 @@
 </form>
 
 <div class="mfg-kpis">
-  <div class="kpi"><span class="kpi-v">{{ res.material_cost | isk }}</span><span class="kpi-l">materials to buy</span>
-    <span class="kpi-s">{{ p.buy | length }} item types{% if has_stock and res.material_cost_before != res.material_cost %} · <span title="Without the stockpile and running jobs">{{ res.material_cost_before | isk }} before stock</span>{% endif %}</span></div>
+  <button type="button" class="kpi kpi-link" data-copy="{{ shopping }}" title="Copy the shopping list (name and quantity per line: paste into Jita multibuy)"><span class="kpi-v">{{ res.material_cost | isk }}</span><span class="kpi-l">materials to buy · <span class="kpi-act">copy list</span></span>
+    <span class="kpi-s">{{ p.buy | length }} item types{% if has_stock and res.material_cost_before != res.material_cost %} · <span title="Without the stockpile and running jobs">{{ res.material_cost_before | isk }} before stock</span>{% endif %}</span></button>
   <div class="kpi"><span class="kpi-v">{{ res.job_cost | isk }}</span><span class="kpi-l">job fees</span>
     <span class="kpi-s">{% if has_stock and res.job_cost_before != res.job_cost %}{{ res.job_cost_before | isk }} before stock{% else %}index, facility tax, SCC{% endif %}</span></div>
-  <div class="kpi"><span class="kpi-v">{{ res.bpc_cost | isk if res.bpc_cost else '—' }}</span><span class="kpi-l">blueprint copies</span>
-    <span class="kpi-s"><a href="#blueprints">cost per run</a> you've set</span></div>
+  <a class="kpi kpi-link" href="#blueprints" title="Go to the blueprints"><span class="kpi-v">{{ res.bpc_cost | isk if res.bpc_cost else '—' }}</span><span class="kpi-l">blueprint copies</span>
+    <span class="kpi-s">cost per run you've set</span></a>
   <div class="kpi"><span class="kpi-v">{{ res.total | isk }}</span><span class="kpi-l">to spend</span>
     <span class="kpi-s">{% if has_stock %}full cost {{ res.total_before | isk }}{% else %}materials + fees + copies{% endif %}</span></div>
   <div class="kpi"><span class="kpi-v">{{ res.sell_net | isk if res.sell_net else '—' }}</span><span class="kpi-l">sales, after fees</span>
-    <span class="kpi-s">{% if res.sell_gross %}{{ res.sell_gross | isk }} − {{ '%.2f' | format(fee_pct) }}% {{ market.name }}{% else %}<a href="#sell">set a price</a>{% endif %}</span></div>
-  <div class="kpi"><span class="kpi-v {{ 'ok-text' if res.profit and res.profit > 0 else ('bad-text' if res.profit is not none else '') }}">{{ res.profit | isk if res.profit is not none else '—' }}</span><span class="kpi-l">profit</span>
+    <span class="kpi-s">{% if res.sell_gross %}{{ res.sell_gross | isk }} − {{ '%.2f' | format(fee_pct) }}% {{ market.name }}{% if export_total %} − {{ export_total | isk }} export{% endif %}{% else %}<a href="#sell">set a price</a>{% endif %}</span></div>
+  <div class="kpi kpi-profit" style="{{ profit_style }}"><span class="kpi-v {{ 'ok-text' if res.profit and res.profit > 0 else ('bad-text' if res.profit is not none else '') }}">{{ res.profit | isk if res.profit is not none else '—' }}</span><span class="kpi-l">profit</span>
     <span class="kpi-s">{% if res.profit is not none and res.total_before %}{{ '%.1f' | format(res.profit / res.total_before * 100) }}% on full cost{% else %}stock counted at market value{% endif %}</span></div>
   <a class="kpi kpi-link" href="#order" title="See the build order"><span class="kpi-v">{{ mfg_steps | map(attribute='jobs') | map('length') | sum }} <span class="kpi-u">+ {{ rx_steps | map(attribute='jobs') | map('length') | sum }}</span></span><span class="kpi-l">jobs · manufacturing + reactions</span><span class="kpi-s">{{ mfg_steps | length }} + {{ rx_steps | length }} items made · build order</span></a>
 </div>

@@ -251,3 +251,23 @@ a.kpi-link:hover, button.kpi-link:hover { border-color: var(--accent-2); }
 .drawer-body.slot-chips { display: flex; flex-direction: column; gap: 6px; }
 .drawer-body .slot-chip { width: 100%; display: flex; align-items: center; gap: 8px; text-align: left; }
 .drawer-body .slot-chip .sc-name { flex: 1; }
+/* freshness rings */
+.fresh-ring { display: inline-flex; align-items: center; gap: 8px; padding: 4px 11px 4px 6px; border-radius: 999px; font-size: 12px;
+  background: var(--panel); border: 1px solid var(--line); cursor: help; }
+.ring { --p: 0; --c: var(--ok); width: 16px; height: 16px; border-radius: 50%; position: relative; display: inline-grid; place-items: center;
+  background: conic-gradient(var(--c) calc(var(--p) * 1%), rgba(255,255,255,.1) 0); }
+.ring::after { content: ""; position: absolute; inset: 3px; border-radius: 50%; background: var(--panel); }
+.ring-dot { position: relative; z-index: 1; width: 6px; height: 6px; border-radius: 50%; background: var(--c); animation: ring-pulse 2.4s ease-in-out infinite; }
+.ring.full { --p: 100; }
+.fresh-ring.warn .ring { --c: var(--warn); }
+.fresh-ring.bad .ring, .fresh-ring.none .ring { --c: var(--bad); }
+.fresh-ring.sde .ring-dot { animation: none; box-shadow: 0 0 6px rgba(63,185,80,.7); }
+@keyframes ring-pulse { 0%, 100% { opacity: 1; transform: scale(1); } 50% { opacity: .45; transform: scale(.7); } }
+@media (prefers-reduced-motion: reduce) { .ring-dot { animation: none; } }
+.hub-ix .info-dot { font-size: 10px; }
+.ix-table { border: 0; background: none; font-size: 12px; }
+.ix-table th, .ix-table td { padding: 3px 6px; border: 0; background: none; text-transform: none; letter-spacing: 0; }
+/* KPI actions, profit shade */
+.mfg-kpis button.kpi { text-align: left; font: inherit; color: inherit; cursor: pointer; }
+.kpi-act { color: var(--accent); text-transform: none; letter-spacing: 0; }
+.kpi-profit { transition: background .3s; }

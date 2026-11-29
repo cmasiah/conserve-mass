@@ -130,6 +130,12 @@
       try { localStorage.setItem('cmass.mfg.showIdle', on ? '1' : ''); } catch (err) { /* private mode */ }
       showIdle();
     }
+    const cp = e.target.closest('[data-copy]');
+    if (cp) {
+      const done = () => { const l = cp.querySelector('.kpi-act'); if (l) { const t = l.textContent; l.textContent = 'copied ✓'; setTimeout(() => { l.textContent = t; }, 1600); } };
+      if (navigator.clipboard) navigator.clipboard.writeText(cp.dataset.copy).then(done, () => window.prompt('Copy the list:', cp.dataset.copy));
+      else window.prompt('Copy the list:', cp.dataset.copy);
+    }
     const gb = e.target.closest('[data-grp]');
     if (gb) document.querySelectorAll('#steps tbody.grp').forEach(tb => {
       if (tb.querySelector('.grp-item')) tb.classList.toggle('open', gb.dataset.grp === 'open');
