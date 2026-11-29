@@ -102,10 +102,19 @@
     e.preventDefault();
     const btn = form.querySelector('button');
     btn.disabled = true;
+    // Show it right away: the bar fills (or empties) while the change is saved.
+    const row = form.closest('.prow');
+    if (row && btn.classList.contains('star')) {
+      const on = !btn.classList.contains('on');
+      row.classList.toggle('watched', on);
+      btn.classList.toggle('on', on);
+      btn.textContent = on ? '★' : '☆';
+    }
     try {
       const r = await fetch(form.action, { method: 'POST', body: new FormData(form),
         headers: { 'X-Requested-With': 'fetch' }, credentials: 'same-origin' });
       if (!r.ok) throw new Error(r.status);
+      await new Promise(res => setTimeout(res, 350));   // let the bar finish filling
       await refresh();
     } catch (err) {
       btn.disabled = false;

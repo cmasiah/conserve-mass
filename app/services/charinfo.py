@@ -153,7 +153,8 @@ def implant_rows(db: Session, chars: list[Character], now: datetime | None = Non
             "has_implants_scope": SCOPE_IMPLANTS in scopes,
             "has_clones_scope": SCOPE_CLONES in scopes,
             "synced": bool(info),
-            "implants": sorted((names.get(i, str(i)) for i in imps)),
+            "implants": sorted((implant_label(names.get(i, str(i))) for i in imps),
+                               key=lambda x: (x["order"], x["full"])),
             "attributes": {a: attrs.get(a) for a in ATTRS} if attrs else {},
             "bonus_remaps": attrs.get("bonus_remaps", 0) if attrs else None,
             "last_remap": _dt(attrs.get("last_remap_date")),
@@ -210,3 +211,35 @@ def queue_rows(db: Session, chars: list[Character], now: datetime | None = None)
                       else "short" if ends and ends - now < timedelta(hours=24) else "training"),
         }
     return out
+
+
+# ------------------------------------------------------------------ implant labels
+
+import re as _re
+
+ATTRIBUTE_IMPLANTS = {"Ocular Filter": "Per", "Memory Augmentation": "Mem", "Neural Boost": "Wil",
+                      "Cybernetic Subprocessor": "Int", "Social Adaptation Chip": "Cha"}
+GRADES = {"Basic": 3, "Standard": 4, "Improved": 5}
+_ATTR_RE = _re.compile(r"^(?P<limited>Limited )?(?P<base>" + "|".join(ATTRIBUTE_IMPLANTS)
+                       + r")(?: - (?P<grade>Beta|Basic|Standard|Improved))?$")
+_SPECIAL_RE = _re.compile(r"'[^']+'")       # Zainou 'Beancounter' ..., Eifyr and Co. 'Alchemist' ...
+
+
+def implant_label(name: str) -> dict:
+    """Short label for the plain attribute implants (slots 1-5), e.g. "Improved +5" (Per);
+    named hardwirings ('Beancounter', 'Alchemist', ...) are flagged special; anything else
+    is shown as it is."""
+    m = _ATTR_RE.match(name or "")
+    if m:
+        attr = ATTRIBUTE_IMPLANTS[m["base"]]
+        if m["limited"]:
+            grade, bonus = ("Limited Beta", 2) if m["grade"] == "Beta" else ("Limited", 1)
+        elif m["grade"] in GRADES:
+            grade, bonus = m["grade"], GRADES[m["grade"]]
+        else:
+            return {"text": name, "full": name, "kind": "other", "order": 9}
+        return {"text": f"{grade} +{bonus}", "attr": attr, "full": name, "kind": "attribute",
+                "order": list(ATTRIBUTE_IMPLANTS.values()).index(attr)}
+    special = bool(_SPECIAL_RE.search(name or ""))
+    return {"text": name, "full": name, "kind": "special" if special else "other",
+            "order": 6 if special else 7}

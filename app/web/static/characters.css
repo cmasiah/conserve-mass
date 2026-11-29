@@ -31,3 +31,7 @@ tr.quiet td:not(:last-child) { opacity: .6; }
 table.chars-table { width: 100%; }
 table.chars-table > thead > tr > th:first-child { width: 250px; }
 table.chars-table td:first-child { overflow: hidden; text-overflow: ellipsis; max-width: 250px; }
+
+/* Implants: attribute ones condensed ("Per Improved +5"), named hardwirings gold-edged */
+.implant-list .imp-attr { font-size: 10px; font-weight: 700; text-transform: uppercase; letter-spacing: .04em; color: var(--muted); }
+.implant-list .imp-special { border-color: rgba(232, 163, 60, .7); box-shadow: 0 0 0 1px rgba(232, 163, 60, .15); }

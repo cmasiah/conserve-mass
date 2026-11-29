@@ -169,6 +169,18 @@ class MaterialTarget(Base):
     max_qty: Mapped[int | None] = mapped_column(BigInteger)
 
 
+class PlaceTarget(Base):
+    """Stock levels for one item in one watched place (a stockpile of its own)."""
+
+    __tablename__ = "place_targets"
+
+    type_id: Mapped[int] = mapped_column(BigInteger, primary_key=True, autoincrement=False)
+    watch_id: Mapped[int] = mapped_column(ForeignKey("asset_watches.id", ondelete="CASCADE"),
+                                          primary_key=True)
+    min_qty: Mapped[int | None] = mapped_column(BigInteger)
+    max_qty: Mapped[int | None] = mapped_column(BigInteger)
+
+
 class MarketPrice(Base):
     """Jita 4-4 prices per item type, refreshed about hourly when something needs them
     (bulk job values, collateral, fuel)."""

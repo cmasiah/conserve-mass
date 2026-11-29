@@ -73,7 +73,7 @@ input.qty { width: 120px; text-align: right; padding: 3px 6px; }
 .grp-toggle svg { margin-right: 0; }
 .shop-toggle[aria-pressed="true"] { border-color: var(--accent); color: var(--accent); background: rgba(232, 163, 60, .1); }
 .mat-table .where { white-space: nowrap; }
-.where-place { padding-left: 46px !important; color: var(--muted); }
+.where-place { color: var(--muted); }
 
 .places-tree [hidden] { display: none !important; }
 
@@ -86,15 +86,27 @@ span.type-skin { background: linear-gradient(135deg, #5b3d8f, #1e6a8c); color: #
 
 /* Places: a fixed star column on the left of every row; watched rows get a gold bar and
    tint, rows already counted through a watched parent a lighter tint. */
-.prow { display: flex; align-items: center; gap: 6px; border-left: 3px solid transparent;
-  border-radius: 4px; padding: 2px 6px 2px 0; }
+.prow { position: relative; display: flex; align-items: center; gap: 6px; border-left: 3px solid transparent;
+  border-radius: 4px; padding: 2px 6px 2px 0; transition: background-color .15s; }
+/* The bar on the left: an empty gold outline on hover ("not pushed"), filling up from the
+   bottom when the place is watched. */
+.places-tree .place-sys .prow::before { content: ""; display: block; position: absolute; left: -3px; top: 2px;
+  bottom: 2px; width: 4px; border-radius: 2px; border: 1px solid transparent; box-sizing: border-box;
+  background: linear-gradient(var(--accent), var(--accent)) no-repeat bottom / 100% 0%;
+  transition: background-size .35s ease, border-color .15s; }
+.places-tree .place-sys .prow:hover::before { border-color: rgba(232, 163, 60, .8); }
+.places-tree .place-sys .prow.watched::before { border-color: var(--accent); background-size: 100% 100%; }
+.places-tree .place-sys .prow.covered::before { border-color: rgba(232, 163, 60, .35);
+  background-image: linear-gradient(rgba(232, 163, 60, .35), rgba(232, 163, 60, .35)); background-size: 100% 100%; }
+.prow:hover { background: rgba(232, 163, 60, .06); }
+.prow.watched:hover { background: rgba(232, 163, 60, .14); }
 .pstar { flex: none; width: 26px; display: grid; place-items: center; }
 .pstar .watch-form { display: contents; }
 .prow button.star { font-size: 17px; color: #6d7380; padding: 0; }
 .prow:hover button.star:not(.on) { color: var(--accent); opacity: .85; }
-.prow.watched { border-left-color: var(--accent); background: rgba(232, 163, 60, .11); }
+.prow.watched { background: rgba(232, 163, 60, .11); }
 .prow.watched > a, .prow.watched .fold-title { color: #ffd9a0; }
-.prow.covered { background: rgba(232, 163, 60, .045); border-left-color: rgba(232, 163, 60, .35); }
+.prow.covered { background: rgba(232, 163, 60, .045); }
 .place-site > summary.prow { padding: 3px 6px 3px 0; }
 .place-site > summary::before { content: none; }
 .pchev::before { content: "▸"; color: var(--muted); font-size: 11px; display: inline-block; width: 10px; }
@@ -117,7 +129,6 @@ span.type-skin { background: linear-gradient(135deg, #5b3d8f, #1e6a8c); color: #
 .ws-item .watch-form { display: contents; }
 button.ws-x { background: none; border: 0; padding: 0 4px; color: var(--muted); cursor: pointer; font-size: 11px; }
 button.ws-x:hover { color: var(--bad); }
-.place-site[open] > summary::before, .place-site > summary.prow::before { content: none; display: none; }
 
 /* Watched strip: closed at first, gold so it's easy to spot */
 details.watched-strip > summary { cursor: pointer; list-style: none; display: flex; align-items: center; gap: 6px; margin: 0; }
@@ -136,3 +147,10 @@ button.star.partial, span.star.partial { color: var(--accent); }
 .cont-icon { vertical-align: -3px; border-radius: 3px; }
 /* Materials cards keep one height whatever is in them, so the table below never moves */
 .mat-lists .mat-list { height: 205px; overflow: hidden; }
+
+/* "N places": stands out, click the row to see them */
+.pill.places-pill { color: var(--accent-2); border-color: #1f4f63; background: rgba(79, 179, 217, .1); font-weight: 600; }
+.pill.places-pill.warn { color: var(--warn); border-color: #5c4513; background: rgba(232, 163, 60, .1); }
+.grp-row.multi:hover .places-pill { box-shadow: 0 0 0 1px var(--accent-2); }
+.shop-mode .mat-table tr.grp-item.low td:nth-child(3) { box-shadow: inset 2px 0 0 var(--warn); }
+input.qty.small-qty { padding: 2px 6px; font-size: 12px; }

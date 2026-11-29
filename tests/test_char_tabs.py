@@ -160,3 +160,12 @@ def test_remote_range_in_slot_breakdown():
     assert d["remote"]["jumps"] == 20 and d["remote"]["queued_jumps"] == 25
     none = slot_breakdown({}, "reactions")["remote"]
     assert none["jumps"] == 0 and none["reach"] == "current system only"
+
+
+def test_implant_labels():
+    from app.services.charinfo import implant_label
+    assert implant_label("Ocular Filter - Improved")["text"] == "Improved +5"
+    assert implant_label("Limited Neural Boost - Beta")["text"] == "Limited Beta +2"
+    assert implant_label("Zainou 'Beancounter' Industry BX-802")["kind"] == "special"
+    assert implant_label("High-grade Amulet Alpha") == {
+        "text": "High-grade Amulet Alpha", "full": "High-grade Amulet Alpha", "kind": "other", "order": 7}

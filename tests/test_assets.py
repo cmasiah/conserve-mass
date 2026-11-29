@@ -365,3 +365,30 @@ def test_places_stars_full_partial_and_container_icon(client, db):
     assert '<details class="watched-strip">' in html   # closed at first
     node = db.get(AssetNode, INNER)
     assert f"/types/{node.type_id}/icon" in html
+
+
+def test_stock_levels_per_stockpile_feed_the_shopping_list(client, db):
+    from app.models import AssetWatch, PlaceTarget, TypeInfo
+    _store(db)
+    db.add(TypeInfo(type_id=34, name="Tritanium", group_name="Mineral", category_id=4,
+                    market_group_id=1))
+    inner = AssetWatch(kind="container", target_id=INNER, label="Inner can")
+    div1 = AssetWatch(kind="division", target_id=STATION, owner_id=CORP, division="CorpSAG1",
+                      label="Station › Division 1")
+    db.add_all([inner, div1])
+    db.commit()
+    inner_id = inner.id
+    r = client.post("/industry/materials/targets",
+                    data={"csrf": "t", "scope": "watched", f"pmin_34_{inner.id}": "6m",
+                          f"pmin_34_{div1.id}": "1m"}, follow_redirects=False)
+    assert r.status_code == 303
+    db.expire_all()
+    assert db.get(PlaceTarget, (34, inner.id)).min_qty == 6_000_000
+    html = client.get("/industry/materials?mode=shop").text
+    assert "buy 1,000,000" in html and "· Inner can" in html            # 5m in the can, min 6m
+    assert f'name="pmin_34_{inner.id}"' in html and "places-pill" in html
+    assert client.get("/industry/materials/export.txt?list=shopping").text == "Tritanium 1000000"
+    # Unwatching a stockpile drops its levels.
+    client.post("/industry/assets/watch", data={"csrf": "t", "kind": "container", "target": INNER})
+    db.expire_all()
+    assert db.get(PlaceTarget, (34, inner_id)) is None

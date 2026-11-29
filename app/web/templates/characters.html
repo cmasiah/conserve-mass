@@ -229,7 +229,7 @@
         {% if not r.has_implants_scope %}<a class="pill warn" href="/auth/login?profile={{ 'industry' if ch.link_role == 'director' else 'personal' }}&clones=1" title="Link this character again to grant the implants scope (tick the scopes on your EVE app first, see above)">re-link to see implants</a>
         {% elif not ch.track_skills %}<span class="muted">Skills tracking is off</span>
         {% elif r.implants %}<strong>{{ r.implants | length }}</strong><span class="muted">/10</span>
-          <div class="implant-list">{% for i in r.implants %}<span>{{ i }}</span>{% endfor %}</div>
+          <div class="implant-list">{% for i in r.implants %}<span class="imp imp-{{ i.kind }}" title="{{ i.full }}">{% if i.attr %}<span class="imp-attr">{{ i.attr }}</span> {% endif %}{{ i.text }}</span>{% endfor %}</div>
         {% elif r.synced %}<span class="muted">None plugged in</span>
         {% else %}<span class="muted">Syncing…</span>{% endif %}
       </td>
