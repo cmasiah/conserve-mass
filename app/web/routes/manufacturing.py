@@ -134,6 +134,10 @@ async def page(request: Request, tab: str = "build", db: Session = Depends(get_d
         ctx["fee_pct"] = supply.sell_fee_pct(s)
         ctx["market"] = supply.market(s)
         ctx["sell_modes"] = supply.SELL_MODES
+        from app.services import mfg_slots
+        ctx["slots"] = mfg_slots.plan_slots(
+            db, res.plan, res.names, set(data.get("slot_off") or []), bool(data.get("slot_all")),
+            {st.type_id for st in res.plan.steps if mfg.is_t2(res.types.get(st.type_id))})
         stale = supply.unpriced(db, res.all_ids, PRICE_MAX_AGE)
         if res.home_watch:
             from app.models import AssetWatch
@@ -363,6 +367,24 @@ def edit_task(request: Request, tid: int, csrf: str = Form(""), action: str = Fo
         t.status, t.done_at = "open", None
     db.commit()
     return _back(request, anchor="tasks")
+
+
+@router.post("/slots")
+def set_slots(request: Request, csrf: str = Form(""), character_id: int = Form(0),
+              on: str = Form(""), all_slots: str = Form(""), db: Session = Depends(get_db)):
+    """Who builds this one (leave characters out), and whether busy slots count."""
+    require_csrf(request, csrf)
+    row = mfg.draft(db)
+    data = mfg.project_data(row)
+    off = set(data.get("slot_off") or [])
+    if character_id:
+        (off.discard if on == "1" else off.add)(character_id)
+    data["slot_off"] = sorted(off)
+    if all_slots:
+        data["slot_all"] = all_slots == "1"
+    mfg.save_project_data(row, data)
+    db.commit()
+    return _back(request, anchor="slots")
 
 
 @router.post("/note")

@@ -15,6 +15,7 @@ from tests.test_db_locking import seeded  # noqa: F401 (fixture)
 LY = 9_460_730_472_580_800
 # Type ids used in the fake static data.
 TRIT, PYE, PART, HULL, GEL, GAS, SOT, TAT, ACC = 34, 35, 3001, 2001, 4001, 16634, 35827, 35836, 34201
+CSC = 22242
 
 
 def _sde_zip():
@@ -22,7 +23,8 @@ def _sde_zip():
         return "\n".join(json.dumps(r) for r in rows)
     cats = [{"_key": 4, "name": {"en": "Material"}}, {"_key": 6, "name": {"en": "Ship"}},
             {"_key": 17, "name": {"en": "Commodity"}}, {"_key": 9, "name": {"en": "Blueprint"}},
-            {"_key": 65, "name": {"en": "Structure"}}, {"_key": 35, "name": {"en": "Decryptors"}}]
+            {"_key": 65, "name": {"en": "Structure"}}, {"_key": 35, "name": {"en": "Decryptors"}},
+            {"_key": 16, "name": {"en": "Skill"}}]
     groups = [{"_key": 18, "name": {"en": "Mineral"}, "categoryID": 4},
               {"_key": 485, "name": {"en": "Dreadnought"}, "categoryID": 6},
               {"_key": 873, "name": {"en": "Capital Construction Components"}, "categoryID": 17},
@@ -32,7 +34,8 @@ def _sde_zip():
               {"_key": 1888, "name": {"en": "Composite Reaction Formulas"}, "categoryID": 24},
               {"_key": 1404, "name": {"en": "Engineering Complex"}, "categoryID": 65},
               {"_key": 1406, "name": {"en": "Refinery"}, "categoryID": 65},
-              {"_key": 1304, "name": {"en": "Decryptors"}, "categoryID": 35}]
+              {"_key": 1304, "name": {"en": "Decryptors"}, "categoryID": 35},
+              {"_key": 269, "name": {"en": "Industry"}, "categoryID": 16}]
     t = lambda k, n, g, **kw: dict({"_key": k, "name": {"en": n}, "groupID": g, "published": True,
                                     "portionSize": 1, "volume": 1.0}, **kw)
     types = [t(TRIT, "Tritanium", 18, volume=0.01), t(PYE, "Pyerite", 18, volume=0.01),
@@ -40,10 +43,11 @@ def _sde_zip():
              t(GEL, "Titanium Carbide", 429), t(GAS, "Atmospheric Gases", 711),
              t(9001, "Naglfar Blueprint", 105), t(9002, "Capital Armor Plates Blueprint", 105),
              t(9003, "Titanium Carbide Reaction Formula", 1888),
-             t(SOT, "Sotiyo", 1404), t(TAT, "Tatara", 1406), t(ACC, "Accelerant Decryptor", 1304)]
+             t(SOT, "Sotiyo", 1404), t(TAT, "Tatara", 1406), t(ACC, "Accelerant Decryptor", 1304),
+             t(CSC, "Capital Ship Construction", 269)]
     bps = [{"_key": 9001, "maxProductionLimit": 1, "activities": {"manufacturing": {
                 "time": 3600, "materials": [{"typeID": PART, "quantity": 10}, {"typeID": TRIT, "quantity": 1000}],
-                "products": [{"typeID": HULL, "quantity": 1}]}}},
+                "products": [{"typeID": HULL, "quantity": 1}], "skills": [{"typeID": CSC, "level": 3}]}}},
            {"_key": 9002, "maxProductionLimit": 40, "activities": {"manufacturing": {
                 "time": 600, "materials": [{"typeID": TRIT, "quantity": 50}, {"typeID": GEL, "quantity": 2}],
                 "products": [{"typeID": PART, "quantity": 1}]}}},
@@ -380,3 +384,66 @@ def test_short_build_stockpile_calls_out_hauls_and_makes_tasks(client, seeded, m
     client.post(f"/industry/manufacturing/tasks/{t.id}", data={"csrf": csrf, "action": "done"})
     seeded.expire_all()
     assert seeded.get(MfgTask, t.id).status == "done"
+
+
+def _skills(db, cid, levels, implants=()):
+    from app.models import CharacterSkill, EntityName
+    from app.services import charinfo
+    ids = {"Industry": 3380, "Advanced Industry": 3388, "Mass Production": 3387,
+           "Advanced Mass Production": 24625, "Reactions": 45746, "Mass Reactions": 45748,
+           "Advanced Mass Reactions": 45749, "Capital Ship Construction": CSC}
+    for name, sid in ids.items():
+        if db.get(EntityName, sid) is None:
+            db.add(EntityName(entity_id=sid, name=name, category="inventory_type"))
+        db.merge(CharacterSkill(character_id=cid, skill_id=sid, trained_level=levels.get(name, 0),
+                                active_level=levels.get(name, 0)))
+    for i, name in enumerate(implants):
+        if db.get(EntityName, 50000 + i) is None:
+            db.add(EntityName(entity_id=50000 + i, name=name, category="inventory_type"))
+    charinfo.update(db, cid, implants=[50000 + i for i in range(len(implants))])
+    db.commit()
+
+
+def test_slot_plan_uses_each_characters_skills_and_slots(client, seeded, monkeypatch):
+    from tests.test_db_locking import CHARS
+    from app.models import Character
+    from app.services import mfg, mfg_slots
+    csrf = _naglfar_x2(client, seeded, monkeypatch)
+    a, b = CHARS
+    for cid in CHARS:
+        seeded.get(Character, cid).track_slots = True
+    _skills(seeded, a, {"Industry": 5, "Advanced Industry": 5, "Mass Production": 1, "Reactions": 5,
+                        "Capital Ship Construction": 3})
+    _skills(seeded, b, {"Industry": 4}, implants=["Zainou 'Beancounter' Industry BX-804"])
+    assert mfg_slots.implant_time(["Zainou 'Beancounter' Industry BX-804"])["manufacturing"] == pytest.approx(0.96)
+    res = mfg.compute(seeded, mfg.project_data(mfg.draft(seeded)))
+    sp = mfg_slots.plan_slots(seeded, res.plan, res.names)
+    by = {x.character.character_id: x for x in sp.builders}
+    assert by[a].slots == {"manufacturing": 2, "reactions": 1} and by[b].slots == {"manufacturing": 1, "reactions": 0}
+    # Hull copies need Capital Ship Construction III: only the first character.
+    hulls = [j for j in by[a].jobs if j["type_id"] == HULL]
+    assert len(hulls) == 2 and not [j for j in by[b].jobs if j["type_id"] == HULL]
+    # Stages: reaction, then plates, then hulls; the two hulls run side by side in 2 slots.
+    assert [s["label"] for s in sp.stages] == ["Reactions", "Components", "Build list"]
+    hull_step = res.plan.step_for(HULL) or next(s for s in res.plan.steps if s.type_id == HULL)
+    one = mfg_calc_time(hull_step) * 0.80 * 0.85
+    assert sp.stages[2]["seconds"] == pytest.approx(one)
+    assert sp.total_seconds == pytest.approx(sum(s["seconds"] for s in sp.stages))
+    page = client.get("/industry/manufacturing").text
+    assert "Slot plan" in page and "Everything done in" in page
+    # Leave the first character out: nobody can build the hulls, and the page says why.
+    client.post("/industry/manufacturing/slots", data={"csrf": csrf, "character_id": a, "on": "0"})
+    seeded.expire_all()
+    data = mfg.project_data(mfg.draft(seeded))
+    assert data["slot_off"] == [a]
+    sp = mfg_slots.plan_slots(seeded, res.plan, res.names, set(data["slot_off"]))
+    assert [c.character_id for c in sp.left_out] == [a]
+    assert {u["name"] for u in sp.unassigned} >= {"Naglfar"}
+    assert any("Capital Ship Construction 3" in u["why"] for u in sp.unassigned)
+    page = client.get("/industry/manufacturing").text
+    assert "nobody here can start" in page
+
+
+def mfg_calc_time(step):
+    from app.services import mfg_calc as calc
+    return calc.job_time(step.recipe.time, 1, "manufacturing", step.te, step.facility, 1.0)

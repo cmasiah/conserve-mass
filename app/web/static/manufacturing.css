@@ -140,3 +140,19 @@ form.saving { opacity: .55; transition: opacity .1s; }
 .task-act { display: flex; gap: 6px; align-items: center; }
 .task-items { margin: 4px 0 0 18px; padding: 0; columns: 2; }
 .task.done { align-items: center; justify-content: space-between; padding: 6px 0; }
+
+/* Slot plan */
+.slot-chips { display: flex; flex-wrap: wrap; gap: 6px; margin: 4px 0 12px; }
+.slot-chip { display: inline-flex; align-items: center; gap: 6px; padding: 3px 10px 3px 4px; border-radius: 999px; font-size: 13px; }
+.slot-chip img { border-radius: 50%; }
+.slot-chip.on { border-color: rgba(63,185,80,.5); background: rgba(63,185,80,.08); }
+.slot-chip.off { opacity: .55; text-decoration: line-through; }
+.slot-chip.off:hover { opacity: 1; }
+.slot-sum { display: grid; grid-template-columns: repeat(auto-fit, minmax(160px, 1fr)); gap: 10px; margin-bottom: 12px; }
+.slot-sum > div { display: flex; flex-direction: column; gap: 2px; padding: 10px 12px; background: var(--panel-2);
+  border: 1px solid var(--line); border-radius: 10px; }
+.slot-sum strong { font-size: 18px; font-variant-numeric: tabular-nums; }
+.slot-table tr.idle td { opacity: .55; }
+.slot-job { display: inline-block; margin: 1px 6px 1px 0; padding: 0 6px; border: 1px solid var(--line); border-radius: 5px;
+  background: var(--panel-2); white-space: nowrap; }
+.warn-box { border: 1px solid rgba(210,153,34,.5); background: rgba(210,153,34,.08); border-radius: 8px; padding: 8px 12px; margin-bottom: 10px; }
