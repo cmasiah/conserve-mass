@@ -10,8 +10,10 @@ How a job is flown (as you fly it):
   - Then every JF that isn't home jumps home to AC2E-3, empty.
   - A JF with room to spare after its main pickup tops up at another pickup when that
     costs fewer jumps than coming back for it.
-  - Each loaded JF fits only as many ORE expanders as its load needs; the other low slots
-    stay economizers (swapped-out economizers ride in the hold). When a load needs more
+  - Economizers whenever a JF is empty or its load fits the bare hull; ORE expanders only
+    as many as what's aboard needs, refitted at the pickup where the load outgrows the
+    hull (swapped-out modules ride in the hold). A sortie's pickups are visited lightest
+    first when that costs no extra jumps, so more of the flying is done on economizers. When a load needs more
     than one JF, the split with the least fuel is picked (e.g. one full, one light).
   - Routes: fewest jumps, then fewest LY, through cyno-able systems (no high-sec, Pochven
     or w-space landings), within the shortest-ranged JF's range.
@@ -179,6 +181,41 @@ def best_split(profiles: list[Profile], m3: float) -> list[Fit]:
     return best[1] if best else [fits(p)[-1] for p in profiles]
 
 
+def leg_fits(p: Profile, loads: list[float]) -> list[Fit]:
+    """The fit for each leg of a run of pickups: empty to the first (all economizers),
+    then after each pickup only as many ORE expanders as what's aboard needs. A light
+    first pickup flies on to the next with economizers; the JF refits ORE expanders at
+    the pickup where the load outgrows the bare hull."""
+    out, aboard = [empty_fit(p)], 0.0
+    for m3 in loads:
+        aboard += m3
+        out.append(smallest_fit(p, aboard) if aboard > 0 else empty_fit(p))
+    return out
+
+
+def order_stops(start_id: int, stops: list["PickupCargo"], loads: dict[int, list[float]],
+                profiles: dict[int, Profile], dest_id: int, route: "RouteFn") -> list[int]:
+    """The order to visit a sortie's pickups in: fewest jumps, then least fuel with each
+    JF's fit following what it carries (so light pickups tend to come first)."""
+    n = len(stops)
+    if n <= 1:
+        return list(range(n))
+    best = None
+    for perm in itertools.permutations(range(n)):
+        seq = [start_id] + [stops[i].system_id for i in perm] + [dest_id]
+        hops = [route(a, b) for a, b in zip(seq, seq[1:])]
+        if any(h is None for h in hops):
+            continue
+        fuel = 0.0
+        for jid, ld in loads.items():
+            fl = leg_fits(profiles[jid], [ld[i] for i in perm])
+            fuel += sum(h.total_ly * f.per_ly for h, f in zip(hops, fl))
+        key = (sum(h.jumps for h in hops), round(fuel, 3), perm)
+        if best is None or key < best:
+            best = key
+    return list(best[2]) if best else list(range(n))
+
+
 def jump_fatigue(fatigue: float, ly: float) -> tuple[float, float]:
     """(cooldown, fatigue after) in minutes for a JF jump of `ly` with `fatigue` now."""
     eff = 1 + ly * JF_FATIGUE
@@ -282,14 +319,16 @@ class _Sortie:
         jf.free_t = t
         return True
 
-    def convoy(self, members: list[tuple[JF, Fit]], to_id: int, to: str, loaded: bool,
+    def convoy(self, members: list[tuple[JF, Fit]], to_id: int, to: str, loaded: "bool | dict",
                end_role: str, prefer: set[int] | None = None) -> bool:
-        """Jump several JFs together, in lockstep: one cyno per jump for all of them."""
+        """Jump several JFs together, in lockstep: one cyno per jump for all of them.
+        loaded: one flag for all, or {jf id: flag} when some carry cargo and some don't."""
+        aboard = (lambda j: bool(loaded.get(j.id))) if isinstance(loaded, dict) else (lambda j: loaded)
         lead = members[0][0]
         ok = True
         for j, fit in members[1:]:                 # catch up with the lead first (rare)
             if j.pos_id != lead.pos_id:
-                ok = self.fly(j, lead.pos_id, lead.pos, fit, loaded, "mid", prefer) and ok
+                ok = self.fly(j, lead.pos_id, lead.pos, fit, aboard(j), "mid", prefer) and ok
         if lead.pos_id == to_id:
             return ok
         hop = self._hop(lead.pos_id, to_id, prefer)
@@ -299,7 +338,7 @@ class _Sortie:
         for i in range(len(hop.ly)):
             t = max(t, max(j.ready_t for j, _ in members))
             for j, fit in members:
-                self._jump(j, hop, i, t, fit, loaded, end_role, to_id, to)
+                self._jump(j, hop, i, t, fit, aboard(j), end_role, to_id, to)
         if hop.landing:
             t = max(self._gates(j, hop, t, to_id, to) for j, _ in members)
         for j, _ in members:
@@ -426,25 +465,31 @@ def plan(pickups: list[PickupCargo], profiles: list[Profile], base: tuple[int, s
                 used += sum(i["m3"] for i in got)
             if used <= 0:
                 continue
-            fit = smallest_fit(j.profile, used)
+            m3s = [sum(i["m3"] for i in got) for _s, got in stops]
+            order = order_stops(j.pos_id, [x for x, _g in stops], {j.id: m3s}, {j.id: j.profile},
+                                dest_id, route)
+            stops = [stops[i] for i in order]
+            legs = leg_fits(j.profile, [m3s[i] for i in order])
+            fit = legs[-1]
             row = sortie._row(j)
-            ok = sortie.fly(j, target.system_id, target.system, empty_fit(j.profile), False, "pickup")
+            ok = True
             for si, (stop, got) in enumerate(stops):
-                if si:
-                    ok = ok and sortie.fly(j, stop.system_id, stop.system, fit, True, "pickup")
+                ok = ok and sortie.fly(j, stop.system_id, stop.system, legs[si], si > 0, "pickup")
                 items = _merge(got)
                 m3 = round(sum(i["m3"] for i in items), 2)
                 value = round(sum(i["value"] for i in items), 2)
+                after = legs[si + 1]
                 sortie.stop(j, "load", location=stop.location, location_id=stop.location_id,
-                            m3=m3, value=value, items=items, refit=fit.label if si == 0 else None,
-                            ore=fit.ore, econ=fit.econ, carried=fit.carried)
+                            m3=m3, value=value, items=items,
+                            refit=after.label if after.ore != legs[si].ore else None,
+                            ore=after.ore, econ=after.econ, carried=after.carried)
                 row["stops"].append(stop.system)
                 row["m3"] = round(row["m3"] + m3, 2)
                 row["value"] = round(row["value"] + value, 2)
             row["fit"], row["capacity"] = fit.label, round(fit.cap)
             ok = ok and sortie.fly(j, dest_id, dest_name, fit, True, "destination")
             sortie.stop(j, "unload", m3=row["m3"], refit=empty_fit(j.profile).label
-                        if dest_id != base_id or any(p.items for p in reachable) else None)
+                        if fit.ore and (dest_id != base_id or any(p.items for p in reachable)) else None)
             if not ok:
                 row["error"] = "no route"
         if not sortie.jfs:
@@ -543,47 +588,49 @@ def _convoy(out: dict, fleet: list[JF], reachable: list[PickupCargo], route: Rou
         active = [j for j in chosen if loads[j.id]]
         if not active:
             break
-        fit = {j.id: smallest_fit(j.profile, sum(i["m3"] for _p, got in loads[j.id] for i in got))
+        lead_pos = active[0].pos_id
+        m3s = {j.id: [sum(i["m3"] for p, got in loads[j.id] if p is st for i in got) for st in stops]
                for j in active}
+        order = order_stops(lead_pos, stops, m3s, {j.id: j.profile for j in active}, dest_id, route)
+        stops = [stops[i] for i in order]
+        legs = {j.id: leg_fits(j.profile, [m3s[j.id][i] for i in order]) for j in active}
+        fit = {j.id: legs[j.id][-1] for j in active}
         sortie = _Sortie(n, route, base, cynos)
         for j in active:
             j.free_t = max(j.free_t, clock)
             sortie._row(j)
-        ok = sortie.convoy([(j, empty_fit(j.profile)) for j in active], target.system_id,
-                           target.system, False, "pickup", used)
+        ok = True
+        aboard = {j.id: 0.0 for j in active}
         for si, stop in enumerate(stops):
-            if si:
-                ok = sortie.convoy([(j, fit[j.id]) for j in active], stop.system_id, stop.system,
-                                   True, "pickup", used) and ok
+            ok = sortie.convoy([(j, legs[j.id][si]) for j in active], stop.system_id, stop.system,
+                               {j.id: aboard[j.id] > 0 for j in active}, "pickup", used) and ok
             t = max(j.free_t for j in active)
             for j in active:
                 j.free_t = t
                 row = sortie._row(j)
-                f = fit[j.id]
                 got = [i for p, items in loads[j.id] if p is stop for i in items]
                 if got:
+                    before, after = legs[j.id][si], legs[j.id][si + 1]
                     items = _merge(got)
                     m3 = round(sum(i["m3"] for i in items), 2)
                     value = round(sum(i["value"] for i in items), 2)
                     sortie.stop(j, "load", location=stop.location, location_id=stop.location_id,
                                 m3=m3, value=value, items=items,
-                                refit=f.label if si == 0 else None, ore=f.ore, econ=f.econ,
-                                carried=f.carried)
+                                refit=after.label if after.ore != before.ore else None,
+                                ore=after.ore, econ=after.econ, carried=after.carried)
+                    aboard[j.id] += m3
                     row["stops"].append(stop.system)
                     row["m3"] = round(row["m3"] + m3, 2)
                     row["value"] = round(row["value"] + value, 2)
-                elif si == 0:
-                    sortie.stop(j, "refit", refit=f.label, ore=f.ore, econ=f.econ,
-                                carried=f.carried, location=stop.location)
-                row["fit"], row["capacity"] = f.label, round(f.cap)
-        ok = sortie.convoy([(j, fit[j.id]) for j in active], dest_id, dest_name, True,
-                           "destination", used) and ok
+                row["fit"], row["capacity"] = fit[j.id].label, round(fit[j.id].cap)
+        ok = sortie.convoy([(j, fit[j.id]) for j in active], dest_id, dest_name,
+                           {j.id: aboard[j.id] > 0 for j in active}, "destination", used) and ok
         more = any(p.items for p in reachable)
         t = max(j.free_t for j in active)
         for j in active:
             j.free_t = t
             sortie.stop(j, "unload", m3=sortie._row(j)["m3"],
-                        refit=empty_fit(j.profile).label if dest_id != base_id or more else None)
+                        refit=empty_fit(j.profile).label if fit[j.id].ore and (dest_id != base_id or more) else None)
             if not ok:
                 sortie._row(j)["error"] = "no route"
         used |= sortie.landed
