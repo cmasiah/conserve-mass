@@ -159,12 +159,19 @@
                 Link it again as a <em>Member</em> (or switch those off).</span>
               {% for s in miss %}<span class="mono">{{ s }}</span>{% endfor %}</span></span>
         {% endif %}
-        {% if t %}<details class="scopes"><summary class="muted">{{ has | length }} scopes</summary>
+        {% if t %}{% set opt = optional[ch.character_id] %}
+          <details class="scopes"><summary class="muted {{ 'scopes-short' if opt }}">{% if opt %}<span class="tip scope-tip" tabindex="0"><span class="scope-dot"></span>{{ has | length }} scopes
+            <span class="tip-body tip-text"><span class="tip-head">{{ opt | length }} scope{{ 's' if opt | length != 1 }} not granted</span>
+              <span class="tip-para">Nothing's broken: these features just stay off for {{ ch.name }}.</span>
+              {% for sc, what in opt %}<span class="tip-para"><span class="mono">{{ sc }}</span><br><span class="muted">{{ what }}</span></span>{% endfor %}
+              <span class="tip-para">To add them, link {{ ch.name }} again{% if ch.link_role == 'director' %} as Director+{% endif %} (make sure your EVE developer app has them ticked).</span>
+            </span></span>{% else %}{{ has | length }} scopes{% endif %}</summary>
+          {% if opt %}<a class="small relink-link" href="/auth/login?profile={{ 'industry' if ch.link_role == 'director' else 'personal' }}&clones=1&more=1">Re-link to add {{ opt | length }} scope{{ 's' if opt | length != 1 }}</a>{% endif %}
           {% for s in has | sort %}<div class="mono">{{ s }}</div>{% endfor %}</details>{% endif %}
       </td>
       <td>
         <div class="tgl-row">
-        {% for tg in toggles %}{% set on = ch['track_' ~ tg.key] %}
+        {% for tg in toggles %}{% set on = tracking[ch.character_id][tg.key] %}
           <form method="post" action="/characters/{{ ch.character_id }}/track">
             <input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="what" value="{{ tg.key }}">
             <input type="hidden" name="on" value="{{ '0' if on else '1' }}">
@@ -187,9 +194,9 @@
           {#- The text goes in a data attribute, not inside the JS: EVE names can contain
               apostrophes, which would break an inline string and skip the confirmation. -#}
           <form class="inline" method="post" action="/characters/{{ ch.character_id }}/delete"
-                data-confirm="Remove {{ ch.name }}?&#10;&#10;This deletes its ESI token and its synced skills, jobs and blueprints.{{ ' It is the contract poller, so contract syncing stops until you make another character the poller.' if corp and corp.sync_character_id == ch.character_id }}&#10;&#10;You can link it again later."
+                data-confirm="Remove {{ ch.name }}?&#10;&#10;This deletes its ESI token and purges everything synced for it: skills, queue, implants, jobs, blueprints, assets, wallet, market orders and planets.{{ ' It is the contract poller, so contract syncing stops until you make another character the poller.' if corp and corp.sync_character_id == ch.character_id }}&#10;&#10;You can link it again later."
                 onsubmit="return confirm(this.dataset.confirm)">
-            <input type="hidden" name="csrf" value="{{ csrf }}"><button class="small danger">Remove</button></form>
+            <input type="hidden" name="csrf" value="{{ csrf }}"><button class="remove-x" aria-label="Remove {{ ch.name }}" title="Remove {{ ch.name }}: deletes the character and purges all its data (skills, implants, jobs, blueprints, assets, wallet, orders, planets)">✕</button></form>
         {% else %}<span class="small muted" title="You can't remove the character you're logged in as">you</span>{% endif %}
       </td>
     </tr>
@@ -199,7 +206,13 @@
 {% endif %}
 
 {% if tab == 'implants' %}
-<table class="chars-table char-info sortable" data-sort-key="chars-{{ tab }}">
+<div class="toolbar imp-filter-bar">
+  <div class="seg mini imp-filter" role="group" aria-label="Which characters">
+    {% for k, label in [('all', 'All'), ('hide', 'Hide empty'), ('only', 'Only empty')] %}<button type="button" data-impfilter="{{ k }}" class="{{ 'on' if k == 'all' }}">{{ label }}</button>{% endfor %}
+  </div>
+  <span class="small muted">{{ implants.values() | selectattr('implants') | list | length }} wearing implants · {{ implants.values() | rejectattr('implants') | list | length }} empty</span>
+</div>
+<table class="chars-table char-info sortable" data-sort-key="chars-{{ tab }}-2">
   <thead><tr>
     <th data-sort="text">Character</th>
     <th data-sort="num">Implants</th>
@@ -214,15 +227,15 @@
   </tr></thead>
   <tbody>
   {% for ch in shown %}{% set r = implants[ch.character_id] %}
-    <tr class="{{ 'full-set' if r.full_set }} char-row" data-card="{{ ch.character_id }}">
+    <tr class="{{ 'full-set' if r.full_set }} char-row" data-card="{{ ch.character_id }}" data-empty="{{ '0' if r.implants else '1' }}">
       <td data-v="{{ ch.name }}" class="who-cell"><div class="who"><img src="https://images.evetech.net/characters/{{ ch.character_id }}/portrait?size=32" width="24" height="24" style="border-radius:50%;vertical-align:middle" alt="" class="{{ 'accel-glow' if accel.get(ch.character_id) }}">
         <div class="who-txt"><span class="who-name" title="{{ ch.name }}">{{ ch.name }}</span>{% set a = accel.get(ch.character_id) %}{% if a or ch.is_admin or r.full_set %}
           <span class="who-tags">{{ accel_badge(a) }}{% if r.full_set %}<span class="pill small set-pill" title="All five attribute implants at +5">+5 set</span>{% endif %}{% if ch.is_admin %}<span class="pill ok small">admin</span>{% endif %}</span>{% endif %}</div></div></td>
-      <td class="small" data-v="{{ r.implants | length if r.implants else 0 }}">
+      <td class="small" data-v="{{ r.sort_key }}">
         {% if not r.has_implants_scope %}<a class="pill warn" href="/auth/login?profile={{ 'industry' if ch.link_role == 'director' else 'personal' }}&clones=1" title="Link this character again to grant the implants scope (tick the scopes on your EVE app first, see above)">re-link to see implants</a>
         {% elif not ch.track_skills %}<span class="muted">Skills tracking is off</span>
         {% elif r.implants %}<div class="imp-line"><span class="imp-n"><strong>{{ r.implants | length }}</strong><span class="muted">/10</span></span>
-          {% if r.attr_implants %}<span class="imp-attrs {{ 'imp-attrs-set' if r.full_set }}" title="{{ r.attr_implants | map(attribute='full') | join('\n') }}">{% for i in r.attr_implants %}<span class="ia"><b>{{ i.attr }}</b>+{{ i.bonus }}</span>{% endfor %}</span>{% endif %}
+          {% if r.attr_implants %}<span class="imp-attrs {{ 'imp-attrs-set' if r.full_set }} {{ 'imp-attrs-gap' if r.missing_one }}" title="{{ r.attr_implants | map(attribute='full') | join('\n') }}">{% for i in r.attr_implants %}<span class="ia"><b>{{ i.attr }}</b>+{{ i.bonus }}</span>{% endfor %}{% if r.missing_one %}<span class="ia-gap" title="+{{ r.missing_one.grade }} set missing one: no +{{ r.missing_one.grade }} {{ r.missing_one.name }} ({{ r.missing_one.attr }}, slot {{ r.missing_one.slot }})"><b>{{ r.missing_one.attr }}</b>?</span>{% endif %}</span>{% endif %}
           {% if r.other_implants %}<div class="implant-list">{% for i in r.other_implants %}<span class="imp imp-{{ i.kind }}" title="{{ i.full }}">{{ i.short }}</span>{% endfor %}</div>{% endif %}</div>
         {% elif r.synced %}<span class="muted">None plugged in</span>
         {% else %}<span class="muted">Syncing…</span>{% endif %}
@@ -318,6 +331,23 @@
         {% if ch.queue_alerts %}<span class="small muted q-hint">Queue something, switch Alert off to ignore this character, or, if another character on the account trains, it needs Multiple Character Training.</span>{% endif %}</td>
       {% else %}
       <td data-v="{{ q.current.name }}">{{ q.current.name }} {{ ROMAN.get(q.current.level, q.current.level) }}
+        {% set sp = q.speed %}{% if sp and sp.rate %}{% set low = sp.known and sp.vs_neutral < -0.02 %}
+        <span class="tip sph {{ 'sph-boost' if sp.boosted }} {{ 'sph-low' if low }}" tabindex="0">{% if sp.accel %}⚡{% endif %}{{ '{:,.0f}'.format(sp.rate) }} SP/h{% if low %} <b>−{{ (-sp.vs_neutral * 100) | round | int }}%</b>{% endif %}
+          <span class="tip-body tip-text"><span class="tip-head">Training speed</span>
+            {% if sp.known %}
+            <span class="tip-row"><span>Primary · {{ sp.primary | capitalize }}</span><span></span><span class="tip-note">{{ sp.p_val }}{% if sp.p_bonus %} (+{{ sp.p_bonus }} implant){% endif %}</span></span>
+            <span class="tip-row"><span>Secondary · {{ sp.secondary | capitalize }}</span><span></span><span class="tip-note">{{ sp.s_val }}{% if sp.s_bonus %} (+{{ sp.s_bonus }} implant){% endif %}</span></span>
+            {% if sp.accel %}<span class="tip-row"><span>Cerebral accelerator</span><span></span><span class="tip-note">+{{ sp.accel }} to all</span></span>{% endif %}
+            <span class="tip-row"><span><strong>Now</strong></span><span></span><span class="tip-note"><strong>{{ '{:,.0f}'.format(sp.rate) }} SP/h</strong></span></span>
+            <span class="tip-row"><span>Even map (20 each)</span><span></span><span class="tip-note">{{ '{:,.0f}'.format(sp.neutral) }} SP/h</span></span>
+            <span class="tip-row"><span>Best remap (27 / 21)</span><span></span><span class="tip-note">{{ '{:,.0f}'.format(sp.best) }} SP/h</span></span>
+            <span class="tip-para {{ 'bad-text' if low else ('ok-text' if sp.vs_neutral > 0.02 else '') }}">{% if low %}{{ (-sp.vs_neutral * 100) | round(1) }}% slower than an even map: this map favours other attributes.
+              {% elif sp.vs_neutral > 0.02 %}{{ (sp.vs_neutral * 100) | round(1) }}% faster than an even map{% else %}About the same as an even map{% endif %}
+              · {{ (sp.of_best * 100) | round | int }}% of the best remap.</span>
+            {% if sp.boosted %}<span class="tip-para muted">Both baselines keep the same implants{{ ' and accelerator' if sp.accel }}.</span>{% endif %}
+            {% if sp.alpha %}<span class="tip-para muted">Alpha clone: half speed.</span>{% endif %}
+            {% else %}<span class="tip-para">{{ '{:,.0f}'.format(sp.rate) }} SP/h from the queue's timing. What this skill trains on is looked up on the next skill sync; then it's compared with an even map and the best remap.</span>{% endif %}
+          </span></span>{% endif %}
         {% if q.pct is not none %}<div class="meter queue-meter {{ 'meter-soon' if q.soon }}"><span style="width:{{ (q.pct * 100) | round(1) }}%"></span></div>{% endif %}</td>
       <td class="small" data-v="{{ q.current.finish.timestamp() if q.current.finish else 9e12 }}">{% if q.paused %}<span class="pill qpill small {{ 'warn' if ch.queue_alerts }}" data-lvl="warn" title="Paused: the queue stopped. Often another character on the same account took the training slot; Multiple Character Training lets both train.">Paused</span>
         {% else %}<span class="fin {{ 'fin-soon' if q.soon }}" style="--p: {{ ((q.pct or 0) * 100) | round(1) }}%" title="{{ ((q.pct or 0) * 100) | round(1) }}% of this level trained">{{ q.current.finish | delta }}</span><div class="muted">{{ q.current.finish | dt }}</div>{% endif %}</td>
@@ -431,6 +461,21 @@
   }
   tick();
   setInterval(tick, 60000);
+
+  // Implants: All / Hide empty / Only empty (remembered).
+  function impFilter(v) {
+    try { if (v) localStorage.setItem('cmass.impFilter', v); else v = localStorage.getItem('cmass.impFilter') || 'all'; } catch (e) { v = v || 'all'; }
+    host.querySelectorAll('[data-impfilter]').forEach(b => b.classList.toggle('on', b.dataset.impfilter === v));
+    host.querySelectorAll('tr[data-empty]').forEach(tr => {
+      tr.hidden = (v === 'hide' && tr.dataset.empty === '1') || (v === 'only' && tr.dataset.empty === '0');
+    });
+  }
+  host.addEventListener('click', e => {
+    const b = e.target.closest('[data-impfilter]');
+    if (b) impFilter(b.dataset.impfilter);
+  });
+  new MutationObserver(() => impFilter()).observe(host, { childList: true });
+  impFilter();
 
   // Queue alerts: flip the switch in place; switched-off characters sink to the bottom.
   host.addEventListener('submit', e => {

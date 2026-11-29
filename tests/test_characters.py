@@ -160,7 +160,8 @@ def _csrf(client):
 
 def test_characters_page_has_toggles_poller_help_and_remove_last(client):
     html = client.get("/characters").text
-    for label in ("Skills", "Slots", "Industry", "Assets"):
+    assert "</i>Slots</button>" not in html
+    for label in ("Skills", "Industry", "Assets"):
         assert f"</i>{label}</button>" in html
     assert "Contract poller" in html and "switches which character" in html
     assert "Member" in html and "Director+" in html and "profile=personal" in html
@@ -169,17 +170,20 @@ def test_characters_page_has_toggles_poller_help_and_remove_last(client):
     row = html[html.index(f'id="c{CHARS[1]}"'):]
     row = row[:row.index("</tr>")]
     assert row.rindex("<td") == row.index('<td class="col-remove">')
-    assert "Remove</button>" in row
+    assert 'class="remove-x"' in row and "purges all its data" in row
 
 
 def test_toggle_endpoint_flips_and_redirects_to_the_row(client, seeded):
     from app.models import Character
     r = client.post(f"/characters/{CHARS[1]}/track",
-                    data={"csrf": _csrf(client), "what": "slots", "on": "0"},
+                    data={"csrf": _csrf(client), "what": "industry", "on": "0"},
                     follow_redirects=False)
     assert r.status_code == 303 and r.headers["location"].endswith(f"#c{CHARS[1]}")
     seeded.expire_all()
-    assert seeded.get(Character, CHARS[1]).track_slots is False
+    ch = seeded.get(Character, CHARS[1])
+    assert ch.track_slots is False and ch.track_industry is False     # one switch for both
+    assert client.post(f"/characters/{CHARS[1]}/track", data={"csrf": _csrf(client), "what": "slots", "on": "1"},
+                       follow_redirects=False).status_code == 404
 
 
 def test_slots_page_shows_capital_pips_tier_and_sync_help(client, seeded):
@@ -367,3 +371,52 @@ def test_skills_off_characters_are_hidden_and_queue_alerts_switch(client, seeded
     q = home.skill_queues(seeded, utcnow())
     assert q[0]["level"] == "muted"
     assert "idle</span>" not in client.get("/").text
+
+
+def test_missing_optional_scopes_light_up_the_scope_count(client, seeded):
+    from app.models import Character
+    from app.services import characters as char_svc
+    ch = seeded.get(Character, CHARS[1])
+    miss = dict(char_svc.optional_missing(ch))
+    assert "esi-planets.manage_planets.v1" in miss and "PI" in miss["esi-planets.manage_planets.v1"]
+    html = client.get("/characters").text
+    row = html[html.index(f'id="c{CHARS[1]}"'):]
+    row = row[:row.index("</tr>")]
+    assert "scopes-short" in row and "esi-planets.manage_planets.v1" in row and "more=1" in row
+
+
+def test_remove_purges_everything_synced_for_the_character(client, seeded):
+    from datetime import datetime, timezone
+    from app.models import Asset, MarketOrder, PiColony, SyncState, WalletJournal
+    cid = CHARS[1]
+    now = datetime.now(timezone.utc)
+    seeded.add(Asset(item_id=1, owner_type="character", owner_id=cid, type_id=34, quantity=5, location_id=1, site_id=1))
+    seeded.add(Asset(item_id=2, owner_type="corporation", owner_id=cid, type_id=34, quantity=5, location_id=1, site_id=1))
+    seeded.add(SyncState(key=f"assets:char:{cid}"))
+    seeded.add(SyncState(key=f"implants:{cid}"))
+    seeded.commit()
+    client.post(f"/characters/{cid}/delete", data={"csrf": _csrf(client)})
+    seeded.expire_all()
+    assert seeded.get(Asset, 1) is None and seeded.get(Asset, 2) is not None
+    assert not seeded.query(SyncState).filter(SyncState.key.in_([f"assets:char:{cid}", f"implants:{cid}"])).count()
+    assert not seeded.query(MarketOrder).filter_by(owner_id=cid).count()
+    assert not seeded.query(PiColony).filter_by(character_id=cid).count()
+    assert not seeded.query(WalletJournal).filter_by(owner_id=cid).count()
+
+
+def test_implant_grade_ranks_sets_and_flags_one_missing():
+    from app.services.charinfo import implant_grade
+    def labs(**b):
+        return [{"attr": a, "bonus": v, "kind": "attribute"} for a, v in b.items()]
+    five = implant_grade(labs(Per=5, Mem=5, Wil=5, Int=5, Cha=5), 5)
+    four_of_four = implant_grade(labs(Per=4, Mem=4, Wil=4, Int=4), 6)
+    three_fives = implant_grade(labs(Per=5, Mem=5, Wil=5), 3)
+    full_four = implant_grade(labs(Per=4, Mem=4, Wil=4, Int=4, Cha=4), 5)
+    plus3 = implant_grade(labs(Per=3), 1)
+    none = implant_grade([], 0)
+    order = sorted([plus3, full_four, none, three_fives, five, four_of_four], key=lambda r: -r["sort_key"])
+    assert order == [five, three_fives, full_four, four_of_four, plus3, none]
+    assert four_of_four["missing_one"] == {"grade": 4, "attr": "Cha", "slot": 5, "name": "Social Adaptation Chip"}
+    assert five["missing_one"] is None and full_four["missing_one"] is None and three_fives["missing_one"] is None
+    # Four +5s with a +3 in the fifth slot: still a +5 set short one.
+    assert implant_grade(labs(Per=5, Mem=5, Wil=5, Int=5, Cha=3), 5)["missing_one"]["attr"] == "Cha"

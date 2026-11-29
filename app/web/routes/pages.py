@@ -333,6 +333,9 @@ def characters(request: Request, tab: str = "list", db: Session = Depends(get_db
                   corp_list=corp_list, by_corp=by_corp,
                   toggles=char_svc.TOGGLES, missing={c.character_id: char_svc.missing_scopes(c)
                                                      for c in chars},
+                  tracking={c.character_id: {t.key: char_svc.is_on(c, t.key) for t in char_svc.TOGGLES}
+                            for c in chars},
+                  optional={c.character_id: char_svc.optional_missing(c) for c in chars},
                   courier_scopes=set(COURIER_SCOPES), personal_scopes=set(PERSONAL_SCOPES),
                   corp_scopes=set(CORP_INDUSTRY_SCOPES), tab=tab, tabs=CHAR_TABS,
                   implants=charinfo.implant_rows(db, shown) if tab == "implants" else {},

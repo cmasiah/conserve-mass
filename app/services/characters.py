@@ -26,12 +26,11 @@ TOGGLES = (
     Toggle("skills", "Skills",
            "Sync skill levels and the training queue. Slots are worked out from skills, "
            "and the Home page shows the queue.", (SKILLS, SKILLQUEUE)),
-    Toggle("slots", "Slots",
-           "Count this character on the Slots page and in the Home slot widgets "
-           "(free slots, idle characters). Turn off for alts that never build.", ()),
     Toggle("industry", "Industry",
-           "Sync this character's own industry jobs and blueprints. Corp jobs and "
-           "blueprints aren't affected. Turning it off clears its personal ones.",
+           "Count this character as a builder (Slots page, Home slot widgets, the "
+           "manufacturing slot plan) and sync its own industry jobs and blueprints. Corp "
+           "jobs and blueprints aren't affected. Turning it off clears its personal ones; "
+           "switch it off for alts that never build.",
            (CHAR_JOBS, CHAR_BPS)),
     Toggle("assets", "Assets",
            "Sync this character's own assets (hourly) for Industry › Assets and "
@@ -41,7 +40,46 @@ BY_KEY = {t.key: t for t in TOGGLES}
 
 
 def is_on(char: Character, key: str) -> bool:
+    if key == "industry":          # one switch for building: slots and personal jobs
+        return bool(char.track_industry or char.track_slots)
     return bool(getattr(char, f"track_{key}"))
+
+
+# What each scope the app can use is for, so a character missing one can say what it loses.
+SCOPE_FEATURES = {
+    SKILLS: "Skills: slots, the slot plan and the Skills tab",
+    SKILLQUEUE: "Skill queue: the Queues tab and queue alerts on Home",
+    CHAR_JOBS: "Its own industry jobs (Jobs, slots in use, build progress)",
+    CHAR_BPS: "Its own blueprints (Blueprints, manufacturing coverage)",
+    ASSETS: "Its own assets (Assets, Materials, manufacturing stockpiles)",
+    "esi-universe.read_structures.v1": "Names of the structures its jobs and assets are in",
+    "esi-clones.read_implants.v1": "Implants (Implants tab, faster jobs in the slot plan)",
+    "esi-clones.read_clones.v1": "Jump clones and home station",
+    "esi-wallet.read_character_wallet.v1": "Wallet (Market, money made on a build)",
+    "esi-markets.read_character_orders.v1": "Market orders and undercut alerts",
+    "esi-planets.manage_planets.v1": "Planets: PI colonies and extractor alerts",
+    "esi-contracts.read_corporation_contracts.v1": "Corp courier contracts (contract poller)",
+    "esi-industry.read_corporation_jobs.v1": "Corp industry jobs",
+    "esi-assets.read_corporation_assets.v1": "Corp hangars and containers",
+    "esi-corporations.read_blueprints.v1": "Corp blueprints",
+    "esi-corporations.read_divisions.v1": "Corp hangar division names",
+    "esi-wallet.read_corporation_wallets.v1": "Corp wallets (Market)",
+    "esi-markets.read_corporation_orders.v1": "Corp market orders",
+    "esi-markets.structure_markets.v1": "Structure market prices for undercut checks",
+}
+
+
+def optional_missing(char: Character) -> list[tuple[str, str]]:
+    """(scope, what it's for) the app could use for this character's role but its token
+    doesn't have. Not an error: re-linking adds them if you want those features."""
+    from app.esi.sso import CLONE_SCOPES, CORP_INDUSTRY_SCOPES, COURIER_SCOPES, MORE_CORP_SCOPES, MORE_SCOPES
+    if char.token is None:
+        return []
+    want = list(PERSONAL_SCOPES) + CLONE_SCOPES + MORE_SCOPES
+    if char.link_role == "director":
+        want += COURIER_SCOPES + CORP_INDUSTRY_SCOPES + MORE_CORP_SCOPES
+    have = char.token.scope_set
+    return [(s, SCOPE_FEATURES.get(s, "")) for s in dict.fromkeys(want) if s not in have]
 
 
 def missing_scopes(char: Character) -> list[str]:
@@ -62,6 +100,8 @@ def set_tracking(db: Session, char: Character, key: str, on: bool) -> None:
     if key not in BY_KEY:
         raise ValueError(key)
     setattr(char, f"track_{key}", on)
+    if key == "industry":
+        char.track_slots = on
     cid = char.character_id
     if key == "industry" and not on:
         db.execute(delete(IndustryJob).where(IndustryJob.owner_type == "character",
@@ -77,11 +117,21 @@ def set_tracking(db: Session, char: Character, key: str, on: bool) -> None:
 
 
 def remove(db: Session, char: Character) -> None:
-    """Delete a character and everything synced for it. Its token, skills and skill queue
-    go by foreign-key cascade; personal jobs and blueprints are keyed by owner, so they're
-    cleared here (same as switching Industry off). Corp data stays."""
+    """Delete a character and everything synced for it: token, skills and skill queue (by
+    foreign-key cascade), personal jobs, blueprints, assets, wallet, market orders,
+    planets, implants and clones, and its ESI cache markers. Corp data stays."""
+    from sqlalchemy import or_
+    from app.models import Asset, AssetNode, MarketOrder, PiColony, WalletJournal, WalletTransaction
     for key in ("industry", "skills"):
         set_tracking(db, char, key, False)
+    cid = char.character_id
+    for model in (Asset, AssetNode, WalletTransaction, WalletJournal, MarketOrder):
+        db.execute(delete(model).where(model.owner_type == "character", model.owner_id == cid))
+    db.execute(delete(PiColony).where(PiColony.character_id == cid))
+    db.execute(delete(SyncState).where(or_(
+        SyncState.key.like(f"%:char:{cid}"),
+        SyncState.key.in_([f"{p}:{cid}" for p in ("skills", "skillqueue", "attributes", "clones",
+                                                  "implants", "planets", "queue", "token", "slots")]))))
     from app.services import charinfo
-    charinfo.drop(db, char.character_id)
+    charinfo.drop(db, cid)
     db.delete(char)
