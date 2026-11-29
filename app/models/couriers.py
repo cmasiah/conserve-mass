@@ -203,6 +203,18 @@ class BulkJob(Base):
                                                      order_by="Contract.date_issued")
 
     @property
+    def requester(self) -> str:
+        """Who the job is for: the requester's corporation (e.g. Small Industries Services),
+        not the character that happened to issue the contracts."""
+        c = self.customer
+        return (c.corporation_name or c.name or str(self.issuer_id)) if c else str(self.issuer_id)
+
+    @property
+    def issuer_name(self) -> str:
+        c = self.customer
+        return (c.name if c and c.name else str(self.issuer_id))
+
+    @property
     def live(self) -> list[Contract]:
         """Contracts still part of the job: not deleted, cancelled, rejected or expired
         unaccepted. Totals and value count these only."""

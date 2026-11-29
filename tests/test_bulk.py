@@ -542,3 +542,14 @@ def test_affiliation_lookup_skips_non_characters_and_isolates_bad_ids(monkeypatc
     n = len(calls)
     asyncio.run(bulk._affiliations(ids))          # all remembered: no more calls
     assert len(calls) == n
+
+
+def test_job_is_named_after_the_requesters_corporation(client, seeded, monkeypatch):
+    from app.models import BulkJob, Customer
+    _gotime_job(seeded, monkeypatch)
+    asyncio.run(__import__("app.services.bulk", fromlist=["x"]).after_sync(CORP, "tok"))
+    job = seeded.scalars(select(BulkJob)).one()
+    assert job.requester == "Gotime Industries" and job.issuer_name == "Gotime 3"
+    assert "Bulk job from Gotime Industries" in client.get("/contracts/bulk").text
+    page = client.get(f"/contracts/bulk/{job.id}").text
+    assert "Bulk job from Gotime Industries" in page and "(via Gotime 3)" in page

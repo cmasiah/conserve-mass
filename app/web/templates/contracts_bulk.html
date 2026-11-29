@@ -40,7 +40,7 @@
     {%- set waiting = j.waiting -%}
     {%- set systems = j.live | map(attribute='start_location') | select | map(attribute='system_name') | select | unique | list -%}
     <tr>
-      <td><a href="/contracts/bulk/{{ j.id }}"><strong>{{ j.title or (j.customer.name if j.customer and j.customer.name else j.issuer_id) }}</strong></a>
+      <td><a href="/contracts/bulk/{{ j.id }}"><strong>{{ j.title or ('Bulk job from ' ~ j.requester) }}</strong></a>
         <div class="small muted">{{ j.first_issued_at.strftime('%Y-%m-%d %H:%M') }} EVE</div></td>
       <td><span class="pill small job-{{ j.status }}">{{ j.status }}</span></td>
       <td class="num">{{ taken }} / {{ j.live | length }}<div class="small muted">accepted{% if j.withdrawn %} · {{ j.withdrawn | length }} gone{% endif %}</div></td>

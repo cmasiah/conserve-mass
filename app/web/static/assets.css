@@ -133,7 +133,11 @@ button.ws-x:hover { color: var(--bad); }
 /* Watched strip: closed at first, gold so it's easy to spot */
 details.watched-strip > summary { cursor: pointer; list-style: none; display: flex; align-items: center; gap: 6px; margin: 0; }
 details.watched-strip > summary::-webkit-details-marker { display: none; }
-details.watched-strip > summary::after { content: "▸"; margin-left: auto; color: #ffd9a0; transition: transform .15s; }
+details.watched-strip > summary::after { content: "›"; margin-left: auto; display: grid; place-items: center;
+  width: 24px; height: 24px; flex: none; border-radius: 50%; border: 1px solid rgba(232, 163, 60, .6);
+  background: rgba(232, 163, 60, .12); color: #ffd9a0; font-size: 18px; font-weight: 700; line-height: 1;
+  transition: transform .2s ease, background .15s; }
+details.watched-strip > summary:hover::after { background: rgba(232, 163, 60, .25); }
 details.watched-strip[open] > summary::after { transform: rotate(90deg); }
 details.watched-strip[open] > summary { margin-bottom: 8px; }
 .ws-n { border-color: rgba(232, 163, 60, .6); color: #ffd9a0; }
