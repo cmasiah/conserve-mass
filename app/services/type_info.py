@@ -24,8 +24,14 @@ async def resolve_types(db: Session, type_ids: set[int],
     type_ids = {t for t in type_ids if t}
     known = {t.type_id: t for t in
              db.scalars(select(TypeInfo).where(TypeInfo.type_id.in_(type_ids)))}
-    group_names = {t.group_id: t.group_name for t in db.scalars(
-        select(TypeInfo).where(TypeInfo.group_name.is_not(None)))}
+    rows = db.scalars(select(TypeInfo).where(TypeInfo.group_name.is_not(None))).all()
+    group_names = {t.group_id: t.group_name for t in rows}
+    # A group's category, learnt from any type in it (types in a group already seen
+    # used to be stored without one).
+    group_cats = {t.group_id: t.category_id for t in rows if t.category_id is not None}
+    for t in known.values():
+        if t.category_id is None and t.group_id in group_cats:
+            t.category_id = group_cats[t.group_id]
     todo = sorted((type_ids - known.keys())
                   | {t for t, row in known.items() if row.market_group_id is None})
     for tid in todo:
@@ -39,13 +45,15 @@ async def resolve_types(db: Session, type_ids: set[int],
             continue
         gid = info.get("group_id")
         gname = group_names.get(gid)
-        category = known[tid].category_id if tid in known else None
-        if gid and gname is None and budget > 0:
+        category = (known[tid].category_id if tid in known else None) or group_cats.get(gid)
+        if gid and (gname is None or category is None) and budget > 0:
             budget -= 1
             try:
                 g = await esi.get(f"/universe/groups/{gid}")
                 gname, category = g.get("name"), g.get("category_id")
                 group_names[gid] = gname
+                if category is not None:
+                    group_cats[gid] = category
             except esi.EsiError as e:
                 log.info("Group %s lookup failed: %s", gid, e)
         row = TypeInfo(type_id=tid, name=info.get("name"), group_id=gid, group_name=gname,

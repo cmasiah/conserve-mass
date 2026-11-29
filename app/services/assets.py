@@ -285,6 +285,8 @@ class Line:
     group: str | None = None
     min_qty: int | None = None
     max_qty: int | None = None
+    icon: str = "icon"              # image server variant: icon | bp | bpc | skin (none)
+    where: list = field(default_factory=list)   # [(place, quantity)], biggest first
 
     @property
     def short(self) -> int:
@@ -293,6 +295,24 @@ class Line:
     @property
     def excess(self) -> int:
         return max(0, self.quantity - self.max_qty) if self.max_qty is not None else 0
+
+
+BLUEPRINT_CATEGORY, SKIN_CATEGORY = 9, 91
+
+
+def icon_variant(name: str, category: int | None, is_bpc: bool = False) -> str:
+    """Which picture the image server has: blueprints use bp / bpc (their /icon is
+    blank), SKINs have none (shown as a badge)."""
+    if category == BLUEPRINT_CATEGORY or name.endswith(" Blueprint") or name.endswith(" Blueprint (Copy)"):
+        return "bpc" if is_bpc or name.endswith("(Copy)") else "bp"
+    if category == SKIN_CATEGORY or " SKIN" in name:
+        return "skin"
+    return "icon"
+
+
+def categories(db: Session, type_ids: set[int]) -> dict[int, int | None]:
+    return {t.type_id: t.category_id for t in db.scalars(
+        select(TypeInfo).where(TypeInfo.type_id.in_(type_ids)))}
 
 
 def type_names(db: Session, type_ids: set[int]) -> dict[int, str]:

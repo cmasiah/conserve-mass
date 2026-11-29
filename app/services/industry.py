@@ -283,10 +283,23 @@ def _tracked_corp_ids(db: Session) -> list[int]:
 
 # ---------------------------------------------------------------- skills
 
+def _refetch_if_missing(db: Session, cid: int, part: str, etag_key: str) -> None:
+    """Data stored for the Characters page tabs only arrives with a full answer from ESI.
+    If it's missing (e.g. after an update added it), drop the ETag so ESI sends it all
+    again instead of "not modified"."""
+    from app.services import charinfo
+    if part not in charinfo.get(db, cid):
+        state = db.get(SyncState, etag_key)
+        if state is not None and (state.etag or state.expires_at):
+            state.etag, state.expires_at = None, None
+            db.flush()
+
+
 async def sync_skills() -> None:
     with session_scope() as db:
         for tok in _personal_tokens(db, SCOPE_SKILLS, "skills"):
             cid = tok.character_id
+            _refetch_if_missing(db, cid, "total_sp", f"skills:{cid}")
             try:
                 token = await esi.access_token(db, cid)
                 res = await esi.get_cached_paged(db, f"skills:{cid}", f"/characters/{cid}/skills",
@@ -316,6 +329,7 @@ async def sync_skills() -> None:
 
         for tok in _personal_tokens(db, SCOPE_SKILLQUEUE, "skills"):
             cid = tok.character_id
+            _refetch_if_missing(db, cid, "queue", f"skillqueue:{cid}")
             try:
                 token = await esi.access_token(db, cid)
                 res = await esi.get_cached_paged(db, f"skillqueue:{cid}",
