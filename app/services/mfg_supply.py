@@ -482,3 +482,51 @@ def ledger_rows(data: dict, needed: dict[int, int], names: dict[int, str]) -> li
                     "running": r, "left": max(n - d - r, 0), "jobs": jobs.get(t, 0),
                     "pct_done": d / n if n else 0, "pct_running": r / n if n else 0})
     return sorted(out, key=lambda x: (x["left"] == 0, -x["left"], x["name"]))
+
+
+# ------------------------------------------------------------------ actual money (wallet)
+
+def actuals(db: Session, data: dict, res) -> dict | None:
+    """What a tracked build has really cost and earned so far, from the wallet: materials
+    bought (up to what the build needs, at the prices paid), job fees for the build's jobs,
+    products sold (up to the build's units) and the sales tax on those sales."""
+    from app.models import WalletJournal, WalletTransaction
+    from app.services.charinfo import _dt
+    since = _dt(data.get("ledger_since"))
+    if not since:
+        return None
+    need = dict(res.before.need)
+    units: dict[int, int] = defaultdict(int)
+    for r in data["rows"]:
+        if r.get("enabled", True):
+            units[r["type_id"]] += r["units"]
+    txs = list(db.scalars(select(WalletTransaction).where(
+        WalletTransaction.date >= since,
+        WalletTransaction.type_id.in_(set(need) | set(units))).order_by(WalletTransaction.date)))
+    left_need, left_units = dict(need), dict(units)
+    bought, bought_qty, sold, sold_qty, sale_ids = 0.0, defaultdict(int), 0.0, defaultdict(int), []
+    for t in txs:
+        if t.is_buy and left_need.get(t.type_id, 0) > 0:
+            q = min(t.quantity, left_need[t.type_id])
+            left_need[t.type_id] -= q
+            bought += q * t.unit_price
+            bought_qty[t.type_id] += q
+        elif not t.is_buy and left_units.get(t.type_id, 0) > 0:
+            q = min(t.quantity, left_units[t.type_id])
+            left_units[t.type_id] -= q
+            sold += q * t.unit_price
+            sold_qty[t.type_id] += q
+            sale_ids.append(t.transaction_id)
+    job_ids = [int(j) for j in (data.get("ledger_jobs") or {})]
+    fees = -sum(j.amount for j in db.scalars(select(WalletJournal).where(
+        WalletJournal.ref_type.like("industry_job%"), WalletJournal.context_id.in_(job_ids)))) if job_ids else 0.0
+    tax = -sum(j.amount for j in db.scalars(select(WalletJournal).where(
+        WalletJournal.ref_type == "transaction_tax", WalletJournal.context_id.in_(sale_ids)))) if sale_ids else 0.0
+    est_bought = sum(bought_qty[t] * res.price.get(t, 0) for t in bought_qty)
+    est_sold = sum(sold_qty[t] * (res.sell.get(t, {}).get("gross") or 0) for t in sold_qty)
+    have_wallet = db.scalar(select(func.count()).select_from(WalletTransaction)) or 0
+    return {"bought": bought, "bought_types": len(bought_qty), "est_bought": est_bought,
+            "bought_pct": sum(bought_qty.values()) / sum(need.values()) if need else 0,
+            "fees": fees, "sold": sold, "sold_units": sum(sold_qty.values()), "est_sold": est_sold,
+            "units": sum(units.values()), "tax": tax, "net": sold - tax - bought - fees,
+            "has_wallet": bool(have_wallet)}

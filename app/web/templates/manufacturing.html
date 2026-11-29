@@ -257,7 +257,6 @@
       <th class="num" data-sort="num">ME / TE</th><th class="num" data-sort="num">Made</th>
       <th class="num" data-sort="num" title="Estimated item value: base materials × CCP's adjusted prices">EIV</th>
       <th class="num" data-sort="num">Index</th><th class="num" data-sort="num">Job fee</th>
-      <th class="num" data-sort="num" title="All jobs back to back, with Industry V and Advanced Industry V (Reactions V for reactions). The slot plan below uses each character's own skills and implants and runs jobs side by side.">Time</th>
       <th class="num" data-sort="num" title="Materials lost to rounding each job up, at Jita buy">Rounding</th><th></th></tr></thead>
     <tbody>
     {% for st in p.steps %}{% set f = st.facility %}
@@ -280,7 +279,6 @@
             <span class="tip-row"><span>+ facility tax {{ f.tax }}%</span><span></span><span class="tip-note">{{ st.fee.facility_tax | isk }}</span></span>
             <span class="tip-row"><span>+ SCC {{ f.scc }}%</span><span></span><span class="tip-note">{{ st.fee.scc | isk }}</span></span>
           </span></span></td>
-        <td class="num small" data-v="{{ st.seconds }}">{{ st.seconds | duration }}</td>
         <td class="num small" data-v="{{ st.waste_isk }}">{{ st.waste_isk | isk if st.waste_isk >= 1 else '—' }}{% if st.breakpoint %} <span title="{{ st.breakpoint.note }}">💡</span>{% endif %}</td>
         <td>{% if st.row is none %}<form method="post" action="/industry/manufacturing/step/{{ st.type_id }}" class="inline auto"><input type="hidden" name="csrf" value="{{ csrf }}"><button name="buy" value="1" class="small" title="Buy this instead of building it">Buy</button></form>{% endif %}</td>
       </tr>
@@ -323,6 +321,28 @@
       {% endfor %}
       </tbody>
     </table>
+    {% set a = actual %}
+    {% if a %}
+    <h4 class="actual-h">Money so far <span class="small muted">from the wallet, since tracking began</span></h4>
+    {% if not a.has_wallet %}<p class="small muted">Shows once characters are linked with the wallet scope (Industry › Market explains how).</p>
+    {% else %}
+    <table class="mfg-table actual-table">
+      <thead><tr><th></th><th class="num">Actual</th><th class="num">Estimate for the same</th><th class="num">Difference</th><th></th></tr></thead>
+      <tbody>
+        <tr><td>Materials bought</td><td class="num">{{ a.bought | isk }}</td><td class="num muted">{{ a.est_bought | isk }}</td>
+          <td class="num {{ 'bad-text' if a.bought > a.est_bought * 1.001 else ('ok-text' if a.bought < a.est_bought * 0.999) }}">{{ (a.bought - a.est_bought) | isk if a.bought else '—' }}</td>
+          <td class="small muted">{{ (a.bought_pct * 100) | round(0) | int }}% of what the build buys</td></tr>
+        <tr><td>Job fees</td><td class="num">{{ a.fees | isk if a.fees else '—' }}</td><td class="num muted">{{ res.job_cost_before | isk }}</td><td></td>
+          <td class="small muted">for the {{ data.ledger_jobs | length }} job{{ 's' if data.ledger_jobs | length != 1 }} followed</td></tr>
+        <tr><td>Sold</td><td class="num">{{ a.sold | isk if a.sold else '—' }}</td><td class="num muted">{{ a.est_sold | isk if a.sold else '—' }}</td>
+          <td class="num {{ 'ok-text' if a.sold > a.est_sold * 1.001 else ('bad-text' if a.sold and a.sold < a.est_sold * 0.999) }}">{{ (a.sold - a.est_sold) | isk if a.sold else '—' }}</td>
+          <td class="small muted">{{ a.sold_units }} of {{ a.units }} units</td></tr>
+        <tr><td>Sales tax</td><td class="num">{{ a.tax | isk if a.tax else '—' }}</td><td></td><td></td><td></td></tr>
+        <tr class="actual-net"><td><strong>Net so far</strong></td><td class="num"><strong class="{{ 'ok-text' if a.net > 0 else 'bad-text' }}">{{ a.net | isk }}</strong></td><td></td><td></td>
+          <td class="small muted">estimated profit for the whole build: {{ res.profit | isk if res.profit is not none else '—' }}</td></tr>
+      </tbody>
+    </table>
+    {% endif %}{% endif %}
   {% endif %}
 </section>
 

@@ -17,6 +17,7 @@ from app.jobs import scheduler
 from app.logbuffer import setup_logging
 from app.security import LoginRequired
 from app.web.routes import manufacturing as mfg_routes
+from app.web.routes import market as market_routes
 from app.web.routes import assets as assets_routes, auth, jump as jump_routes, industry, logs, pages, settings as settings_routes
 from app.web.routes import bulk as bulk_routes
 from app.web.templating import templates
@@ -132,5 +133,6 @@ app.include_router(logs.router)
 app.include_router(industry.router)
 app.include_router(assets_routes.router)
 app.include_router(mfg_routes.router)
+app.include_router(market_routes.router)
 app.include_router(jump_routes.router)
 app.include_router(settings_routes.router)

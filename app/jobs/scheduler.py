@@ -68,6 +68,17 @@ def start() -> None:
                       next_run_time=datetime.now() + timedelta(minutes=2))
     scheduler.add_job(_guarded(sde.ensure_sde), IntervalTrigger(hours=12), id="mfg_sde",
                       next_run_time=datetime.now() + timedelta(minutes=5))
+    # Wallet, market orders, planets (characters linked with the "wallet & PI" scopes) and
+    # the alerts built on them and on everything above (DB-only, every 10 minutes).
+    from app.services import alerts, market
+    scheduler.add_job(_guarded(market.sync_wallets), IntervalTrigger(minutes=60), id="wallets",
+                      next_run_time=datetime.now() + timedelta(minutes=3))
+    scheduler.add_job(_guarded(market.sync_orders), IntervalTrigger(minutes=20), id="market_orders",
+                      next_run_time=datetime.now() + timedelta(minutes=4))
+    scheduler.add_job(_guarded(market.sync_planets), IntervalTrigger(minutes=30), id="planets",
+                      next_run_time=datetime.now() + timedelta(minutes=6))
+    scheduler.add_job(_guarded(alerts.run), IntervalTrigger(minutes=10), id="alerts",
+                      next_run_time=datetime.now() + timedelta(minutes=8))
     scheduler.start()
     log.info("Scheduler started (contract poll every %ss)", s.contract_poll_seconds)
 

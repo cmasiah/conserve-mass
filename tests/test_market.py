@@ -1,0 +1,126 @@
+"""Wallet, market orders, planets (ESI sync) and the Discord alerts built on them."""
+import asyncio
+import json
+from datetime import timedelta
+
+from sqlalchemy import func, select
+
+from tests.test_assets import client  # noqa: F401 (fixture)
+from tests.test_blueprints_esi import ALL_SCOPES, NOW, _add_char, fake  # noqa: F401
+
+MORE = " esi-wallet.read_character_wallet.v1 esi-markets.read_character_orders.v1 esi-planets.manage_planets.v1"
+JITA44 = 60003760
+PILOT = 2117000001
+
+
+def _routes():
+    return {
+        ("GET", f"/characters/{PILOT}/wallet/transactions"): [
+            {"transaction_id": 1, "date": "2026-11-29T10:00:00Z", "type_id": 34, "quantity": 1000,
+             "unit_price": 4.5, "is_buy": True, "location_id": JITA44, "journal_ref_id": 11},
+            {"transaction_id": 2, "date": "2026-11-29T11:00:00Z", "type_id": 2001, "quantity": 1,
+             "unit_price": 3.4e9, "is_buy": False, "location_id": JITA44, "journal_ref_id": 12}],
+        ("GET", f"/characters/{PILOT}/wallet/journal"): [
+            {"id": 21, "date": "2026-11-29T11:00:00Z", "ref_type": "transaction_tax", "amount": -1.1e8,
+             "context_id": 2, "context_id_type": "market_transaction_id"},
+            {"id": 22, "date": "2026-11-29T09:00:00Z", "ref_type": "industry_job_tax", "amount": -2e6,
+             "context_id": 501, "context_id_type": "industry_job_id"}],
+        ("GET", f"/characters/{PILOT}/orders"): [
+            {"order_id": 77, "type_id": 2001, "location_id": JITA44, "region_id": 10000002,
+             "price": 3.5e9, "volume_remain": 2, "volume_total": 3, "issued": "2026-11-28T00:00:00Z",
+             "duration": 90}],
+        ("GET", "/markets/10000002/orders"): [
+            {"order_id": 77, "type_id": 2001, "location_id": JITA44, "price": 3.5e9, "is_buy_order": False},
+            {"order_id": 78, "type_id": 2001, "location_id": JITA44, "price": 3.45e9, "is_buy_order": False},
+            {"order_id": 79, "type_id": 2001, "location_id": 1, "price": 1.0, "is_buy_order": False},
+            {"order_id": 80, "type_id": 2001, "location_id": JITA44, "price": 3.1e9, "is_buy_order": True}],
+        ("GET", f"/characters/{PILOT}/planets"): [
+            {"planet_id": 40000001, "planet_type": "barren", "solar_system_id": 30000142,
+             "upgrade_level": 5, "num_pins": 9, "last_update": "2026-11-29T00:00:00Z"}],
+        ("GET", f"/characters/{PILOT}/planets/40000001"): {"pins": [
+            {"pin_id": 1, "type_id": 3060, "expiry_time": (NOW + timedelta(hours=3)).strftime("%Y-%m-%dT%H:%M:%SZ"),
+             "extractor_details": {"product_type_id": 2268, "qty_per_cycle": 5000, "cycle_time": 1800,
+                                   "heads": [{}, {}]}},
+            {"pin_id": 2, "type_id": 2480, "schematic_id": 121}]},
+    }
+
+
+def test_wallet_orders_and_planets_sync(db, fake):
+    from app.models import MarketBest, MarketOrder, PiColony, WalletJournal, WalletTransaction
+    from app.services import market
+    _add_char(db, PILOT, "Trader", ALL_SCOPES + MORE)
+    _add_char(db, PILOT + 1, "No extra scopes", ALL_SCOPES)
+    db.commit()
+    f = fake(_routes())
+    asyncio.run(market.sync_wallets())
+    asyncio.run(market.sync_orders())
+    asyncio.run(market.sync_planets())
+    db.expire_all()
+    assert db.scalar(select(func.count()).select_from(WalletTransaction)) == 2
+    assert db.get(WalletJournal, 22).context_id == 501
+    o = db.get(MarketOrder, 77)
+    assert o.price == 3.5e9 and not o.is_buy and o.character_id == PILOT
+    b = db.get(MarketBest, (JITA44, 2001))
+    assert b.best_sell == 3.45e9 and b.sell_ids == "78" and b.best_buy == 3.1e9
+    col = db.get(PiColony, (PILOT, 40000001))
+    pins = json.loads(col.pins)
+    assert col.upgrade_level == 5 and pins[0]["product_type_id"] == 2268 and pins[0]["heads"] == 2
+    assert not [c for c in f.calls if str(PILOT + 1) in c[1]]          # no scopes, not asked
+    # Again: transactions aren't stored twice.
+    asyncio.run(market.sync_wallets())
+    db.expire_all()
+    assert db.scalar(select(func.count()).select_from(WalletTransaction)) == 2
+
+
+def test_alerts_fire_once_per_occurrence(db, fake):
+    from app.models import Notification
+    from app.services import alerts, market
+    _add_char(db, PILOT, "Trader", ALL_SCOPES + MORE)
+    db.commit()
+    fake(_routes())
+    asyncio.run(market.sync_orders())
+    asyncio.run(market.sync_planets())
+    db.expire_all()
+    alerts.queue_alerts(db)
+    db.commit()
+    kinds = {n.kind for n in db.scalars(select(Notification))}
+    assert {"order_undercut", "pi_extractor"} <= kinds
+    n_before = db.scalar(select(func.count()).select_from(Notification))
+    alerts.queue_alerts(db)                      # still true: nothing new
+    db.commit()
+    assert db.scalar(select(func.count()).select_from(Notification)) == n_before
+    # The undercut clears (we're cheapest again), then happens again: a second alert.
+    from app.models import MarketBest
+    b = db.get(MarketBest, (JITA44, 2001))
+    b.best_sell, b.sell_ids = 3.5e9, "77"
+    db.commit()
+    alerts.queue_alerts(db)
+    b.best_sell, b.sell_ids = 3.3e9, "99"
+    db.commit()
+    alerts.queue_alerts(db)
+    db.commit()
+    undercuts = db.scalars(select(Notification).where(Notification.kind == "order_undercut")).all()
+    assert len(undercuts) == 2 and "3,300,000,000.00" in undercuts[-1].title
+
+
+def test_market_and_planets_pages(client, db, fake):
+    from app.models import CharacterSkill, EntityName
+    from app.services import market
+    _add_char(db, PILOT, "Trader", ALL_SCOPES + MORE)
+    for i, (name, lvl) in enumerate((("Interplanetary Consolidation", 4), ("Command Center Upgrades", 5),
+                                     ("Planetology", 3), ("Advanced Planetology", 0), ("Remote Sensing", 2))):
+        db.add(EntityName(entity_id=2400 + i, name=name, category="inventory_type"))
+        db.add(CharacterSkill(character_id=PILOT, skill_id=2400 + i, trained_level=lvl, active_level=lvl))
+    db.commit()
+    fake(_routes())
+    asyncio.run(market.sync_wallets())
+    asyncio.run(market.sync_orders())
+    asyncio.run(market.sync_planets())
+    html = client.get("/industry/market").text
+    assert "undercut 1.43%" in html and "3,450,000,000.00" in html
+    html = client.get("/industry/pi").text
+    assert "56%" in html and "5 planets, CC level 5" in html and "2 heads" in html
+    from app.web.routes.market import pi_readiness
+    full = pi_readiness({n: 5 for n in ("Interplanetary Consolidation", "Command Center Upgrades", "Planetology",
+                                        "Advanced Planetology", "Remote Sensing")})
+    assert full["pct"] == 100 and full["planets"] == 6

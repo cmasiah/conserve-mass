@@ -1,0 +1,179 @@
+"""Discord alerts for things that need attention: skill queues, idle slots, PI extractors,
+stockpiles under their minimum, undercut sell orders.
+
+Each condition has a key. The first time it's true an alert is queued (the notifier sends
+it, once); while it stays true nothing more is sent; once it clears, the key is forgotten
+so the next time it happens alerts again. Kinds can be switched off on the Notifications
+settings page like the others.
+"""
+from __future__ import annotations
+
+import json
+import logging
+from dataclasses import dataclass
+from datetime import timedelta
+
+from sqlalchemy import select
+from sqlalchemy.orm import Session
+
+from app.config import get_settings
+from app.db import session_scope, utcnow
+from app.models import MarketBest, MarketOrder, PiColony, Setting
+from app.services.notifier import enqueue
+
+log = logging.getLogger(__name__)
+STATE_KEY = "alerts:armed"
+PI_WARN = timedelta(hours=6)
+
+
+@dataclass
+class Alert:
+    key: str
+    kind: str
+    title: str
+    body: str = ""
+    path: str = "/"
+    line: str | None = None
+
+
+def _fmt_left(td: timedelta) -> str:
+    s = int(td.total_seconds())
+    if s <= 0:
+        return "now"
+    d, h, m = s // 86400, s % 86400 // 3600, s % 3600 // 60
+    return f"{d}d {h}h" if d else f"{h}h {m}m" if h else f"{m}m"
+
+
+def skill_queue_alerts(db: Session, now) -> list[Alert]:
+    from app.services.home import skill_queues
+    out = []
+    for r in skill_queues(db, now):
+        ch = r["character"]
+        if r["level"] in ("ok", "muted", "info"):
+            continue
+        path = f"/characters?tab=queues#q{ch.character_id}"
+        if r["state"] == "Empty":
+            out.append(Alert(f"queue:{ch.character_id}:empty", "skill_queue",
+                             f"📚 {ch.name}: skill queue empty", "Nothing is training.", path,
+                             f"{ch.name}: empty"))
+        elif r["state"] == "Paused":
+            out.append(Alert(f"queue:{ch.character_id}:paused", "skill_queue",
+                             f"⏸️ {ch.name}: skill queue paused",
+                             "Start it, or switch Alert off for this character.", path, f"{ch.name}: paused"))
+        elif (r.get("heat") or {}).get("level") == "extreme":
+            out.append(Alert(f"queue:{ch.character_id}:ending", "skill_queue",
+                             f"📚 {ch.name}: skill queue {r['state'].lower()}", "", path,
+                             f"{ch.name}: {r['state'].lower()}"))
+    return out
+
+
+def slot_alerts(db: Session) -> list[Alert]:
+    from app.services import industry
+    out = []
+    for r in industry.character_overview(db):
+        if not r.has_skills or not getattr(r.character, "track_slots", True):
+            continue
+        free = {c: r.free(c) for c in ("manufacturing", "reactions") if r.capacity.get(c)}
+        idle = {c: n for c, n in free.items() if n > 0}
+        if idle:
+            text = ", ".join(f"{n} {c}" for c, n in idle.items())
+            out.append(Alert(f"slots:{r.character.character_id}", "slots_idle",
+                             f"🏭 {r.character.name}: {text} slot{'s' if sum(idle.values()) != 1 else ''} free",
+                             "", "/industry", f"{r.character.name}: {text}"))
+    return out
+
+
+def pi_alerts(db: Session, now) -> list[Alert]:
+    from app.models import Character, MapSystem
+    out = []
+    names = {c.character_id: c.name for c in db.scalars(select(Character))}
+    for col in db.scalars(select(PiColony)):
+        for p in json.loads(col.pins or "[]"):
+            exp = p.get("expiry_time")
+            if not exp or not p.get("product_type_id"):
+                continue
+            from app.services.charinfo import _dt
+            end = _dt(exp)
+            if end is None or end - now > PI_WARN:
+                continue
+            sysrow = db.get(MapSystem, col.solar_system_id)
+            where = f"{sysrow.name if sysrow else col.solar_system_id} ({col.planet_type})"
+            who = names.get(col.character_id, str(col.character_id))
+            left = _fmt_left(end - now)
+            out.append(Alert(f"pi:{col.character_id}:{col.planet_id}:{p.get('pin_id')}:{exp}", "pi_extractor",
+                             f"🪐 {who}: extractor on {where} {'stopped' if left == 'now' else 'ends in ' + left}",
+                             "", "/industry/pi", f"{who} · {where}: {'stopped' if left == 'now' else left}"))
+    return out
+
+
+def stock_alerts(db: Session) -> list[Alert]:
+    from app.services import restock
+    out = []
+    for p in restock.plan(db):
+        items = ", ".join(f"{i['name']} {i['have']:,}/{i['min']:,}" for i in p["items"][:6])
+        more = len(p["items"]) - 6
+        out.append(Alert(f"stock:{p['watch_id']}", "stock_low",
+                         f"📦 {p['label']}: {len(p['items'])} item{'s' if len(p['items']) != 1 else ''} under minimum",
+                         items + (f" and {more} more" if more > 0 else ""), "/industry/materials#restock",
+                         f"{p['label']}: {len(p['items'])} under minimum"))
+    return out
+
+
+def undercut_alerts(db: Session) -> list[Alert]:
+    from app.services.assets import type_names
+    out = []
+    orders = [o for o in db.scalars(select(MarketOrder).where(MarketOrder.is_buy.is_(False)))]
+    names = type_names(db, {o.type_id for o in orders})
+    for o in orders:
+        b = db.get(MarketBest, (o.location_id, o.type_id))
+        if b is None or b.best_sell is None or b.best_sell >= o.price:
+            continue
+        if str(o.order_id) in (b.sell_ids or "").split(","):
+            continue
+        name = names.get(o.type_id, f"Type {o.type_id}")
+        out.append(Alert(f"undercut:{o.order_id}", "order_undercut",
+                         f"💸 {name} undercut: {b.best_sell:,.2f} vs your {o.price:,.2f}",
+                         f"{o.volume_remain:,} left on the order.", "/industry/market",
+                         f"{name}: {b.best_sell:,.2f} < {o.price:,.2f}"))
+    return out
+
+
+def collect(db: Session, now) -> list[Alert]:
+    out: list[Alert] = []
+    for fn, args in ((skill_queue_alerts, (db, now)), (slot_alerts, (db,)), (pi_alerts, (db, now)),
+                     (stock_alerts, (db,)), (undercut_alerts, (db,))):
+        try:
+            out += fn(*args)
+        except Exception:  # noqa: BLE001 — one broken check mustn't stop the others
+            log.exception("Alert check %s failed", fn.__name__)
+    return out
+
+
+def queue_alerts(db: Session) -> int:
+    now = utcnow()
+    row = db.get(Setting, STATE_KEY)
+    armed: dict[str, str] = json.loads(row.value) if row and row.value else {}
+    current = {a.key: a for a in collect(db, now)}
+    base = get_settings().base_url
+    sent = 0
+    for key, a in current.items():
+        if key in armed:
+            continue
+        if enqueue(db, ref=f"{key}@{now.isoformat()}", kind=a.kind, title=a.title,
+                   body=a.body, url=f"{base}{a.path}", line=a.line):
+            sent += 1
+        armed[key] = now.isoformat()
+    for key in [k for k in armed if k not in current]:
+        del armed[key]
+    value = json.dumps(armed)
+    if row is None:
+        db.add(Setting(key=STATE_KEY, value=value))
+    else:
+        row.value = value
+    return sent
+
+
+async def run() -> None:
+    with session_scope() as db:
+        queue_alerts(db)
+        db.commit()

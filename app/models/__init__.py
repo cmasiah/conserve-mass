@@ -13,3 +13,6 @@ from app.models.manufacturing import (  # noqa: F401,E402
     AdjustedPrice, CostIndex, MarketDepth, MfgPriceNote, MfgProject, MfgStructure, MfgTask, SdeActivity, SdeBlueprint, SdeCategory,
     SdeDecryptor, SdeGroup, SdeMaterial, SdeProduct, SdeSkill, SdeType, SdeTypeMaterial,
 )
+from app.models.market import (  # noqa: F401,E402
+    MarketBest, MarketOrder, PiColony, WalletJournal, WalletTransaction,
+)

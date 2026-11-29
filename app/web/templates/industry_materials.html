@@ -24,6 +24,34 @@
     system, structure, division or container in AC2E-3 (or anywhere) to count it here.</div>
 {% endif %}
 
+{% if restock %}
+<div class="card restock-card" id="restock">
+  <div class="mat-list-head"><strong>Restock</strong>
+    <span class="pill warn small">{{ restock | length }} place{{ 's' if restock | length != 1 }} under minimum</span>
+    <span class="spacer"></span>
+    <form method="post" action="/industry/materials/restock" class="inline"><input type="hidden" name="csrf" value="{{ csrf }}">
+      {% if restock | sum(attribute='haul_qty') %}<button class="small primary" name="action" value="tasks">Create haul tasks</button>{% endif %}
+      <button class="small" name="action" value="{{ 'auto_off' if restock_auto else 'auto_on' }}" title="After every asset sync, add haul tasks for new shortages that other places can cover">
+        {{ '✓ Auto haul tasks on' if restock_auto else 'Auto haul tasks off' }}</button></form>
+  </div>
+  <div class="restock-grid">
+  {% for p in restock %}
+    <div class="restock-place">
+      <div><strong>{{ p.label }}</strong>{% if p.system %} <span class="muted small">{{ p.system }}</span>{% endif %}</div>
+      <table class="mat-table restock-items"><tbody>
+      {% for i in p['items'] %}
+        <tr><td>{{ i.name }}</td>
+          <td class="num small"><span class="muted">{{ '{:,}'.format(i.have) }} / {{ '{:,}'.format(i.min) }}</span></td>
+          <td class="small">{% for h in i.hauls %}<div>haul <strong>{{ '{:,}'.format(h.qty) }}</strong> from {{ h.label }}</div>{% endfor %}
+            {% if i.buy %}<div>buy <strong>{{ '{:,}'.format(i.buy) }}</strong></div>{% endif %}</td></tr>
+      {% endfor %}
+      </tbody></table>
+    </div>
+  {% endfor %}
+  </div>
+</div>
+{% endif %}
+
 <div class="grid mat-lists">
   <div class="card mat-list">
     <div class="mat-list-head"><strong>Shopping list</strong> <span class="pill {{ 'warn' if shopping else 'ok' }} small">{{ shopping | length }}</span>
