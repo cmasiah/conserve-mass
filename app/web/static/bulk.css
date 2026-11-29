@@ -106,3 +106,13 @@ details.all-items > summary h3 { margin: 0; }
 .plan-modes button.chosen { box-shadow: inset 0 0 0 1px var(--accent); }
 .plan-compare { margin: 0 0 12px; max-width: 900px; }
 .plan-compare tr.chosen td { background: rgba(255, 170, 60, .06); }
+
+/* Choosing which contracts go into today's plan */
+.plan-pick { margin: 8px 0 12px; border: 1px solid var(--line); border-radius: 10px; padding: 8px 12px; background: var(--panel-2); }
+.plan-pick > summary { cursor: pointer; display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.pick-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); gap: 8px; margin-top: 10px; }
+.pick-sys { border: 1px solid var(--line); border-radius: 8px; padding: 6px 10px 8px; margin: 0; background: var(--panel); }
+.pick-sys legend { padding: 0 4px; }
+.pick-c { display: grid; grid-template-columns: auto 1fr auto; gap: 6px; align-items: center; padding: 2px 0; }
+.pick-c span:nth-child(2) { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.pick-bar { margin-top: 8px; }

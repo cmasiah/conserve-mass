@@ -42,6 +42,71 @@ def home(request: Request, db: Session = Depends(get_db)):
     return render(request, "home.html", **data)
 
 
+BREAKDOWNS = {
+    "delivered": ("Delivered, last 30 days", "Couriers completed and bulk-job earnings in the last 30 days."),
+    "moved": ("Moved", "Volume of delivered couriers and delivered bulk jobs."),
+    "collateral": ("Collateral / value moved", "Collateral of delivered couriers; for delivered bulk jobs "
+                   "the return collateral you set, else the goods' Jita buy value."),
+    "exposure": ("In transit and exposure now", "Couriers you've accepted but not delivered, with their "
+                 "collateral, and bulk jobs whose goods are in your hands."),
+}
+
+
+@router.get("/hauling/breakdown")
+def hauling_breakdown(request: Request, what: str = "exposure", period: str = "",
+                      db: Session = Depends(get_db)):
+    """What makes up a number on the Hauling dashboard, line by line."""
+    from app.models import BulkJob
+    from app.services import revenue
+    from app.services.exposure import OPEN_JOB, _job_value
+    what = what if what in BREAKDOWNS else "exposure"
+    now = utcnow()
+    month_start = now.replace(day=1, hour=0, minute=0, second=0, microsecond=0)
+    since = {"delivered": now - timedelta(days=30), "moved": now - timedelta(days=30),
+             "collateral": month_start}.get(what)
+    if period == "all":
+        since = None
+    rows = []
+
+    def courier(c, when):
+        return {"kind": "Courier", "when": when, "who": (c.customer.name if c.customer else str(c.issuer_id)),
+                "what": f"{c.start_location.name if c.start_location else c.start_location_id} → "
+                        f"{c.end_location.name if c.end_location else c.end_location_id}",
+                "href": f"/contracts/{c.contract_id}", "m3": c.volume_m3 or 0, "isk": c.collateral_isk or 0,
+                "reward": c.reward_isk or 0}
+
+    def job(j, when, isk, reward=None):
+        return {"kind": "Bulk job", "when": when, "who": j.requester, "what": j.title or f"Bulk job #{j.id}",
+                "href": f"/contracts/bulk/{j.id}", "m3": j.m3, "isk": isk, "reward": reward}
+
+    if what == "exposure":
+        for c in db.scalars(select(Contract).where(Contract.type == "courier", Contract.status == "in_progress")
+                            .order_by(Contract.date_accepted)):
+            rows.append(courier(c, c.date_accepted))
+        for j in db.scalars(select(BulkJob).where(BulkJob.status.in_(OPEN_JOB))):
+            if j.exposure_isk:
+                rows.append(job(j, j.first_issued_at, j.exposure_isk))
+    else:
+        q = select(Contract).where(Contract.type == "courier", Contract.status.in_(FINISHED))
+        if since is not None:
+            q = q.where(Contract.date_completed >= since)
+        for c in db.scalars(q):
+            rows.append(courier(c, c.date_completed))
+        if what == "delivered":
+            for when, isk, j in revenue.bulk_events(db, since):
+                rows.append(job(j, when, j.value_isk, isk))
+        else:
+            for j in db.scalars(select(BulkJob).where(BulkJob.status == "delivered")):
+                if since is None or (j.delivered_at and j.delivered_at >= since):
+                    rows.append(job(j, j.delivered_at, _job_value(j), j.earned_isk))
+    rows.sort(key=lambda r: r["when"] or now, reverse=True)
+    title, help_ = BREAKDOWNS[what]
+    return render(request, "hauling_breakdown.html", rows=rows, what=what, title=title, help=help_,
+                  period=period, since=since, breakdowns=BREAKDOWNS, now=now,
+                  totals={"m3": sum(r["m3"] for r in rows), "isk": sum(r["isk"] for r in rows),
+                          "reward": sum(r["reward"] or 0 for r in rows)})
+
+
 @router.get("/hauling")
 def dashboard(request: Request, db: Session = Depends(get_db)):
     now = utcnow()

@@ -98,8 +98,9 @@ def bulk_job(request: Request, job_id: int, db: Session = Depends(get_db)):
         plan_map, map_steps = bulk_plan.plan_map(db, plan)
         cynos = bulk_plan.cyno_plan(plan, lambda a, b: gate_jumps(db, a, b))
     stale = bool(job.plan and (old_plan or job.plan.fingerprint != bulk_plan.current_fingerprint(db, job)))
+    skip = bulk_plan.skipped(db, job.id)
     total_steps = sum(x["steps"] for x in sorties)
-    return render(request, "contracts_bulk_job.html", job=job, pickups=picks, items=items,
+    return render(request, "contracts_bulk_job.html", job=job, pickups=picks, items=items, skip=skip,
                   hubs=hub_list, nearest=nearest, per_contract=per_contract,
                   dest=db.get(MapSystem, job.dest_system_id) if job.dest_system_id else None,
                   price_source=prices.source_of(db, type_ids), statuses=JOB_STATUSES,
@@ -228,6 +229,22 @@ async def bulk_plan_now(request: Request, job_id: int, csrf: str = Form(""), mod
         if result.get("too_big"):
             msg += f" Too big for any hold: {', '.join(result['too_big'])}."
         flash(request, msg)
+    return RedirectResponse(f"/contracts/bulk/{job_id}#plan", status_code=303)
+
+
+@router.post("/contracts/bulk/{job_id}/selection")
+async def bulk_selection(request: Request, job_id: int, db: Session = Depends(get_db)):
+    """Which contracts go into today's plan (the rest wait for another day)."""
+    form = await request.form()
+    require_csrf(request, str(form.get("csrf", "")))
+    job = db.get(BulkJob, job_id)
+    if job is None:
+        raise HTTPException(404)
+    keep = {int(v) for v in form.getlist("c") if str(v).isdigit()}
+    bulk_plan.set_skipped(db, job_id, {c.contract_id for c in job.live} - keep)
+    db.commit()
+    if form.get("plan"):
+        return await bulk_plan_now(request, job_id, str(form.get("csrf", "")), str(form.get("plan")))
     return RedirectResponse(f"/contracts/bulk/{job_id}#plan", status_code=303)
 
 
