@@ -130,13 +130,31 @@
       <a class="small" href="/industry/assets/export.txt?{{ request.url.query }}" title="Same list as plain text, for other tools">.txt</a>
     </form>
     <div class="kind-chips">
-      <a class="chip ship-toggle {{ 'on' if ships == 'hide' }}" href="{{ link(site, owner, division, container) }}&ships={{ 'show' if ships == 'hide' else 'hide' }}"
-         title="{{ 'Show' if ships == 'hide' else 'Hide' }} assembled ships, with their fittings, drones and cargo">{% if ships == 'hide' %}Fitted ships hidden{% if hidden_ships %} <span class="muted">({{ hidden_ships }})</span>{% endif %}{% else %}Fitted ships shown{% endif %}</a>
+      <a class="tgl-link {{ 'on' if ships == 'show' else 'off' }}" role="switch" aria-checked="{{ 'true' if ships == 'show' else 'false' }}"
+         href="{{ link(site, owner, division, container) }}&ships={{ 'show' if ships == 'hide' else 'hide' }}"
+         title="Assembled ships, with what's fitted and in their holds: click to {{ 'include' if ships == 'hide' else 'leave out' }}"><i></i>Include fitted ships{% if ships == 'hide' and hidden_ships %} <span class="muted">({{ hidden_ships }} left out)</span>{% endif %}</a>
+      <a class="chip" href="/industry/ships">🚀 Ship browser</a>
       <span class="chip-sep"></span>
       {%- macro kind_link(k) -%}/industry/assets?site={{ site }}&owner={{ owner }}&division={{ division }}&container={{ container }}&watched={{ watched }}&who={{ who }}&kind={{ k }}&q={{ q | urlencode }}{%- endmacro %}
       <a class="chip {{ 'on' if not kind }}" href="{{ kind_link('') }}">All items</a>
       {% for key, spec in kinds.items() %}<a class="chip {{ 'on' if kind == key }}" href="{{ kind_link(key) }}">{{ spec[0] }}</a>{% endfor %}
     </div>
+    {% if ship_hits %}<div class="callout small ship-hits">🚀 <strong>{{ ship_hits }} assembled ship{{ 's' if ship_hits != 1 }}</strong> match "{{ q }}" by type or name.
+      <a href="/industry/ships?q={{ q | urlencode }}">See them with their fits in the Ship browser →</a></div>{% endif %}
+    {% if fit %}
+    <div class="card fit-card">
+      <div class="fit-head">{{ type_icon(fit.type_id) }} <strong>{{ fit.name or fit.type }}</strong> <span class="muted">{{ fit.type }}</span>
+        {% if fit.cyno %}<span class="pill small cyno-pill cy-{{ fit.cyno }}">{{ cyno_label[fit.cyno] }}{% if fit.ozone %} · {{ '{:,}'.format(fit.ozone) }} ozone{% endif %}</span>{% endif %}</div>
+      <div class="fit-cols">
+        <div><div class="fit-h">Fitted</div>
+          {% for g, items in fit.fitted %}<div class="fit-grp"><span class="muted small">{{ g }}</span>{% for t, n, qty in items %}<div class="fit-line">{{ type_icon(t) }} {{ n }}{% if qty > 1 %} <span class="muted">×{{ qty }}</span>{% endif %}</div>{% endfor %}</div>
+          {% else %}<div class="small muted">Nothing fitted.</div>{% endfor %}</div>
+        <div><div class="fit-h">Carried</div>
+          {% for g, items in fit.carried %}<div class="fit-grp"><span class="muted small">{{ g }}</span>{% for t, n, qty in items %}<div class="fit-line">{{ type_icon(t) }} {{ n }} <span class="muted">×{{ '{:,}'.format(qty) }}</span></div>{% endfor %}</div>
+          {% else %}<div class="small muted">Empty holds.</div>{% endfor %}</div>
+      </div>
+    </div>
+    {% endif %}
     <div class="small muted scope">
       Showing {{ lines | length }}{% if more %} of {{ lines | length + more }}{% endif %} item types · {{ shown_stacks }} stacks
       {% if scope %} in <strong>{{ scope | join(' › ') }}</strong>{% else %} across everything{% endif %}

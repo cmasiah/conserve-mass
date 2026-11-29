@@ -211,3 +211,24 @@ input.qty.small-qty { padding: 2px 6px; font-size: 12px; }
 .fold-isk.hot .fi-bar > span { background: #e8a33c; }
 .mat-table td.big-isk { color: #ffc46b; font-weight: 600; }
 .fold-tools { display: flex; justify-content: flex-end; gap: 6px; margin: 0 0 8px; }
+/* Fitted ships switch (reads on/off like the Characters switches) */
+.tgl-link { display: inline-flex; align-items: center; gap: 6px; padding: 3px 10px 3px 5px; border-radius: 999px; font-size: 12px;
+  border: 1px solid var(--line); text-decoration: none; color: var(--muted); }
+.tgl-link i { width: 22px; height: 12px; border-radius: 999px; background: #2a3441; position: relative; flex: none; }
+.tgl-link i::after { content: ""; position: absolute; top: 2px; left: 2px; width: 8px; height: 8px; border-radius: 50%; background: var(--muted); transition: transform .15s; }
+.tgl-link.on { color: var(--text); border-color: #1f4d2a; background: rgba(63,185,80,.08); }
+.tgl-link.on i { background: rgba(63,185,80,.35); }
+.tgl-link.on i::after { transform: translateX(10px); background: var(--ok); }
+.tgl-link:hover { border-color: var(--accent-2); }
+.ship-hits { margin: 6px 0; padding: 7px 10px; border-radius: 8px; border: 1px solid var(--line); background: var(--panel-2); }
+/* A ship's fit: fitted modules vs what's in its holds */
+.fit-card { margin: 8px 0; padding: 12px 14px; }
+.fit-head { display: flex; align-items: center; gap: 8px; margin-bottom: 8px; }
+.fit-cols { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; }
+.fit-h { font-size: 11px; text-transform: uppercase; letter-spacing: .06em; color: var(--accent); margin-bottom: 4px; }
+.fit-grp { margin-bottom: 6px; }
+.fit-line { display: flex; align-items: center; gap: 6px; font-size: 13px; padding: 1px 0; }
+.cyno-pill { border-color: rgba(88,166,255,.5); color: #79c0ff; }
+.cyno-pill.cy-covert { border-color: rgba(188,140,255,.5); color: #d2a8ff; }
+.cyno-pill.cy-industrial { border-color: rgba(232,163,60,.5); color: #e8c48a; }
+@media (max-width: 900px) { .fit-cols { grid-template-columns: 1fr; } }

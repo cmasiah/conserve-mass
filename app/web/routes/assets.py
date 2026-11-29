@@ -257,6 +257,8 @@ def assets_page(request: Request, q: str = "", site: int = 0, owner: str = "",
     if ships not in ("show", "hide"):
         ships = request.cookies.get(SHIPS_COOKIE, "hide")
     hidden = fitted_ships(db) if ships == "hide" else set()
+    if container and container in hidden:
+        hidden = set()          # you opened a ship: show what's in it
     rows, names = _filtered(db, q, site, owner, division, container, bool(watched), who, kind, hidden)
     lines = _aggregate(rows, names, ctx, svc.categories(db, {a.type_id for a in rows}))
     total_stacks = db.scalar(select(func.count()).select_from(Asset)) or 0
@@ -275,7 +277,24 @@ def assets_page(request: Request, q: str = "", site: int = 0, owner: str = "",
         scope.append(owner_label(ctx, otype, int(oid), division) if oid.isdigit() else owner)
     if container:
         scope.append(container_label(ctx, container))
+    ship_hits = 0
+    if q:
+        needle = q.lower()
+        ship_hits = sum(1 for r in ship_list(db, ctx, who)
+                        if needle in r["type"].lower() or needle in r["name"].lower())
+    fit = None
+    if container:
+        node = ctx["containers"].get(container)
+        cat = db.scalar(select(TypeInfo.category_id).where(TypeInfo.type_id == node.type_id)) if node else None
+        if cat == 6:
+            fit = ship_contents(db, {container}).get(container)
+            if fit is not None:
+                fit["name"] = node.name or ""
+                fit["type"] = svc.type_names(db, {node.type_id}).get(node.type_id, "")
+                fit["type_id"] = node.type_id
+                fit["item_id"] = container
     resp = render(request, "industry_assets.html", lines=lines[:MAX_LINES], ships=ships,
+                  ship_hits=ship_hits, fit=fit, cyno_label=CYNO_LABEL,
                   hidden_ships=len(hidden),
                   more=max(0, len(lines) - MAX_LINES), shown_stacks=len(rows),
                   total_stacks=total_stacks, tree=places_tree(db, ctx, who, hidden), q=q, site=site,
@@ -291,6 +310,117 @@ def assets_page(request: Request, q: str = "", site: int = 0, owner: str = "",
 
 
 SHIPS_COOKIE = "assets_ships"
+
+
+# ------------------------------------------------------------------ ships and fits
+
+SLOT_GROUPS = (("HiSlot", "High slots"), ("MedSlot", "Mid slots"), ("LoSlot", "Low slots"),
+               ("RigSlot", "Rigs"), ("SubSystemSlot", "Subsystems"), ("ServiceSlot", "Service slots"))
+BAYS = {"DroneBay": "Drone bay", "FighterBay": "Fighter bay", "Cargo": "Cargo hold",
+        "SpecializedFuelBay": "Fuel bay", "FleetHangar": "Fleet hangar", "ShipHangar": "Ship hangar",
+        "SpecializedOreHold": "Ore hold", "SpecializedAmmoHold": "Ammo hold",
+        "SpecializedGasHold": "Gas hold", "SpecializedMineralHold": "Mineral hold",
+        "SpecializedSalvageHold": "Salvage hold", "SpecializedShipHold": "Ship hold",
+        "SpecializedCommandCenterHold": "Command center hold", "SpecializedPlanetaryCommoditiesHold": "PI hold",
+        "SpecializedIndustrialShipHold": "Industrial ship hold", "QuafeBay": "Quafe bay",
+        "FrigateEscapeBay": "Frigate escape bay", "InfrastructureHangar": "Infrastructure hangar",
+        "MobileDepotHold": "Mobile depot hold", "BoosterBay": "Booster bay", "CorpseBay": "Corpse bay",
+        "StructureDeedBay": "Deed bay", "SpecializedAsteroidHold": "Asteroid hold"}
+CYNO_KINDS = (("Covert Cynosural Field Generator", "covert"), ("Industrial Cynosural Field Generator", "industrial"),
+              ("Cynosural Field Generator", "cyno"))
+CYNO_LABEL = {"cyno": "Cyno", "covert": "Covert cyno", "industrial": "Industrial cyno"}
+OZONE = "Liquid Ozone"
+
+
+def slot_group(flag: str) -> tuple[str, bool]:
+    """(where in the ship, fitted?) for an ESI location flag."""
+    for prefix, label in SLOT_GROUPS:
+        if flag.startswith(prefix):
+            return label, True
+    if flag.startswith("FighterTube"):
+        return "Fighter tubes", False
+    return BAYS.get(flag, flag or "Inside"), False
+
+
+def ship_contents(db: Session, ship_ids: set[int]) -> dict[int, dict]:
+    """Per ship: what's fitted (by slot group) and what's carried (by bay), and its cyno."""
+    if not ship_ids:
+        return {}
+    rows = db.execute(select(Asset.location_id, Asset.type_id, Asset.quantity, Asset.location_flag)
+                      .where(Asset.location_id.in_(list(ship_ids)))).all()
+    names = svc.type_names(db, {r.type_id for r in rows})
+    order = {label: i for i, (_p, label) in enumerate(SLOT_GROUPS)}
+    out: dict[int, dict] = {i: {"fitted": {}, "carried": {}, "cyno": None, "ozone": 0, "modules": 0} for i in ship_ids}
+    for r in rows:
+        group, fitted = slot_group(r.location_flag or "")
+        name = names.get(r.type_id, f"Type {r.type_id}")
+        bucket = out[r.location_id]["fitted" if fitted else "carried"].setdefault(group, {})
+        key = (r.type_id, name)
+        bucket[key] = bucket.get(key, 0) + r.quantity
+        if fitted:
+            out[r.location_id]["modules"] += r.quantity
+            for needle, kind in CYNO_KINDS:
+                if needle in name and out[r.location_id]["cyno"] is None:
+                    out[r.location_id]["cyno"] = kind
+                    break
+        if name == OZONE:
+            out[r.location_id]["ozone"] += r.quantity
+    for d in out.values():
+        d["fitted"] = sorted(((g, sorted(((t, n, q) for (t, n), q in items.items()), key=lambda x: x[1]))
+                              for g, items in d["fitted"].items()), key=lambda x: order.get(x[0], 99))
+        d["carried"] = sorted(((g, sorted(((t, n, q) for (t, n), q in items.items()), key=lambda x: x[1]))
+                               for g, items in d["carried"].items()), key=lambda x: x[0])
+    return out
+
+
+def ship_list(db: Session, ctx: dict, who: str = "") -> list[dict]:
+    """Every assembled ship: type, name, owner, where, and its fit."""
+    ship_types = select(TypeInfo.type_id).where(TypeInfo.category_id == 6)
+    stmt = _who_filter(select(Asset).where(Asset.is_singleton.is_(True), Asset.type_id.in_(ship_types)), who)
+    ships = list(db.scalars(stmt))
+    if not ships:
+        return []
+    names = svc.type_names(db, {a.type_id for a in ships})
+    groups = {t.type_id: t.group_name for t in db.scalars(select(TypeInfo).where(
+        TypeInfo.type_id.in_({a.type_id for a in ships})))}
+    inside = ship_contents(db, {a.item_id for a in ships})
+    out = []
+    for a in ships:
+        node = ctx["containers"].get(a.item_id)
+        place, system = site_label(ctx, a.site_id)
+        holder = ctx["containers"].get(a.container_id) if a.container_id else None
+        d = inside.get(a.item_id, {})
+        type_name = names.get(a.type_id, f"Type {a.type_id}")
+        out.append({"item_id": a.item_id, "type_id": a.type_id, "type": type_name,
+                    "group": groups.get(a.type_id) or "", "name": (node.name if node and node.name else ""),
+                    "owner": owner_label(ctx, a.owner_type, a.owner_id, a.division),
+                    "owner_type": a.owner_type, "place": place, "system": system, "site_id": a.site_id,
+                    "inside": (holder.name if holder and holder.name else "") if a.container_id else "",
+                    "cyno": d.get("cyno"), "ozone": d.get("ozone", 0), "modules": d.get("modules", 0),
+                    "fitted": d.get("fitted", []), "carried": d.get("carried", [])})
+    return sorted(out, key=lambda x: (x["type"].lower(), x["name"].lower()))
+
+
+@router.get("/ships")
+def ships_page(request: Request, q: str = "", cyno: str = "", who: str = "", system: str = "",
+               db: Session = Depends(get_db)):
+    """Ship browser: every assembled ship with where it is and what's fitted; cyno ships."""
+    ctx = _context(db)
+    all_ships = ship_list(db, ctx, who)
+    rows = all_ships
+    if q:
+        needle = q.lower()
+        rows = [r for r in rows if needle in r["type"].lower() or needle in r["name"].lower()
+                or needle in r["group"].lower() or needle in r["place"].lower() or needle in r["system"].lower()]
+    if cyno in ("any", "cyno", "covert", "industrial"):
+        rows = [r for r in rows if r["cyno"] and (cyno == "any" or r["cyno"] == cyno)]
+    if system:
+        rows = [r for r in rows if r["system"] == system]
+    counts = {k: sum(1 for r in all_ships if r["cyno"] == k) for k in CYNO_LABEL}
+    systems = sorted({r["system"] for r in all_ships if r["system"]})
+    return render(request, "industry_ships.html", ships=rows, total=len(all_ships), q=q, cyno=cyno,
+                  who=who, system=system, systems=systems, counts=counts, cyno_label=CYNO_LABEL,
+                  owners=_owners(db, ctx), now=utcnow(), sync_feeds=sync_info.feeds(db, "industry"))
 
 
 @router.get("/assets/export.txt", response_class=PlainTextResponse)

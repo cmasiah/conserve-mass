@@ -160,7 +160,7 @@
               {% for s in miss %}<span class="mono">{{ s }}</span>{% endfor %}</span></span>
         {% endif %}
         {% if t %}{% set opt = optional[ch.character_id] %}{% set ss = scope_sum[ch.character_id] %}
-          <details class="scopes"><summary class="scope-count {{ 'scopes-short' if opt else 'scopes-full' }}">{% if opt %}<span class="tip scope-tip" tabindex="0"><span class="scope-dot"></span><b class="sc-have">{{ ss.granted | length }}</b><span class="sc-of">/{{ ss.total }}</span> scopes
+          <details class="scopes"><summary class="scope-count {{ 'scopes-short' if opt else 'scopes-full' }}">{% if opt %}<span class="tip scope-tip" tabindex="0"><span class="scope-dot"></span><span><b class="sc-have">{{ ss.granted | length }}</b><span class="sc-of">/{{ ss.total }}</span> scopes</span>
             <span class="tip-body tip-text"><span class="tip-head">{{ opt | length }} scope{{ 's' if opt | length != 1 }} not granted</span>
               <span class="tip-para">Nothing's broken: these features just stay off for {{ ch.name }}.</span>
               {% for sc, what in opt %}<span class="tip-para"><span class="mono scope-miss">{{ sc }}</span><br><span class="muted">{{ what }}</span></span>{% endfor %}
