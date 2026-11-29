@@ -104,7 +104,20 @@ form.saving { opacity: .55; transition: opacity .1s; }
 .struct-table button { white-space: nowrap; }
 
 /* Stockpile and running jobs */
-.stock-bar { display: flex; align-items: center; gap: 14px; flex-wrap: wrap; padding: 10px 14px; margin: 12px 0 0; }
+.stock-bar { padding: 10px 14px; margin: 12px 0 0; }
+.stock-row { display: flex; align-items: center; gap: 14px; flex-wrap: wrap; }
+.place-pick { position: relative; }
+.place-pick > summary { list-style: none; cursor: pointer; }
+.place-pick > summary::-webkit-details-marker { display: none; }
+.place-list { position: absolute; z-index: 30; top: calc(100% + 4px); left: 0; min-width: 300px; max-height: 360px; overflow: auto;
+  display: grid; gap: 4px; padding: 10px; background: var(--panel, #161b22); border: 1px solid var(--line, #30363d); border-radius: 8px;
+  box-shadow: 0 8px 24px rgba(0,0,0,.35); }
+.place-opt { display: grid; grid-template-columns: auto 1fr auto; gap: 8px; align-items: center; padding: 3px 4px; border-radius: 4px; cursor: pointer; }
+.place-opt:hover { background: rgba(255,255,255,.04); }
+.place-opt.off span:not(.muted) { opacity: .5; text-decoration: line-through; }
+.manual-stock { margin-top: 8px; }
+.manual-stock > summary { cursor: pointer; color: var(--accent, #58a6ff); }
+.manual-stock textarea { width: 100%; margin-top: 6px; font-family: ui-monospace, monospace; font-size: .85rem; }
 .stock-bar select { max-width: 280px; }
 .stock-sum { display: grid; grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); gap: 12px; padding: 12px 14px; }
 .stock-sum > div { display: flex; flex-direction: column; gap: 2px; }

@@ -285,7 +285,7 @@ def test_stockpile_and_running_jobs_cover_part_of_the_build(client, seeded, monk
                            blueprint_type_id=PART + 1000, product_type_id=PART, runs=2, status="active",
                            start_date=now, end_date=now + timedelta(days=1)))
     seeded.commit()
-    client.post("/industry/manufacturing/stock", data={"csrf": csrf, "stockpile": f"w{w.id}", "use_jobs": "1"})
+    client.post("/industry/manufacturing/stock", data={"csrf": csrf, "stock_mode": "watched", "use_jobs": "1"})
     seeded.expire_all()
     res = mfg.compute(seeded, mfg.project_data(mfg.draft(seeded)))
     assert res.plan.from_stock[PART] == 3 and res.plan.from_jobs[PART] == 2
@@ -296,10 +296,28 @@ def test_stockpile_and_running_jobs_cover_part_of_the_build(client, seeded, monk
     page = client.get("/industry/manufacturing").text
     assert "AC2E-3 build hangar" in page and "in production" in page and "before stock" in page
     # Turning the jobs off: only the stockpile counts.
-    client.post("/industry/manufacturing/stock", data={"csrf": csrf, "stockpile": f"w{w.id}", "use_jobs": "0"})
+    client.post("/industry/manufacturing/stock", data={"csrf": csrf, "stock_mode": "watched", "use_jobs": "0"})
     seeded.expire_all()
     res = mfg.compute(seeded, mfg.project_data(mfg.draft(seeded)))
     assert not res.plan.from_jobs and res.plan.step_for(PART).units_needed == plates - 3
+    # A new build starts on every watched place.
+    assert mfg.compute(seeded, {**mfg.project_data(mfg.draft(seeded)), "stock_mode": None}).plan.from_stock[PART] == 3
+    # Unticking the place leaves its goods out.
+    client.post("/industry/manufacturing/stock", data={"csrf": csrf, "places": str(w.id)})
+    seeded.expire_all()
+    res = mfg.compute(seeded, mfg.project_data(mfg.draft(seeded)))
+    assert not res.plan.from_stock
+    # Only pasted: just what's typed in counts, unknown names come back.
+    client.post("/industry/manufacturing/stock", data={
+        "csrf": csrf, "stock_mode": "pasted", "stock_manual": "Capital Armor Plates\t7\nNot A Thing 3"})
+    seeded.expire_all()
+    res = mfg.compute(seeded, mfg.project_data(mfg.draft(seeded)))
+    assert res.plan.from_stock == {PART: 7} and res.manual_bad == ["Not A Thing"]
+    page = client.get("/industry/manufacturing").text
+    assert "Pasted: 1 item type" in page and "Not A Thing" in page
+    client.post("/industry/manufacturing/stock", data={"csrf": csrf, "stock_mode": "none"})
+    seeded.expire_all()
+    assert not mfg.compute(seeded, mfg.project_data(mfg.draft(seeded))).plan.from_stock
 
 
 def test_price_sources_shipping_and_selling(client, seeded, monkeypatch):
@@ -406,7 +424,7 @@ def test_short_build_stockpile_calls_out_hauls_and_makes_tasks(client, seeded, m
         seeded.add(Asset(item_id=item, owner_type="character", owner_id=1, type_id=tid, quantity=qty,
                          location_id=site, site_id=site))
     seeded.commit()
-    client.post("/industry/manufacturing/stock", data={"csrf": csrf, "stockpile": f"w{home.id}", "use_jobs": "1"})
+    client.post("/industry/manufacturing/stock", data={"csrf": csrf, "stock_mode": "watched", "stock_home": str(home.id), "use_jobs": "1"})
     seeded.expire_all()
     res = mfg.compute(seeded, mfg.project_data(mfg.draft(seeded)))
     # Not hauling yet: Tritanium still to buy sits in Staging, so it's suggested.

@@ -65,17 +65,13 @@
       if (li) { e.preventDefault(); pick(items[+li.dataset.i]); }
     });
     q.addEventListener('blur', () => setTimeout(() => { list.hidden = true; }, 150));
-    dec.querySelector('select').addEventListener('change', e => {
-      const o = e.target.selectedOptions[0];
-      const base = { me: 2, te: 4 };
-      me.value = base.me + (+o.dataset.me || 0); te.value = base.te + (+o.dataset.te || 0);
-    });
   }
 
   // ---- saves in the background, then the page content is swapped in place
   async function refresh() {
     const y = window.scrollY;
     const open = [...document.querySelectorAll('#tree details[open]')].map(d => d.dataset.k);
+    const openIds = [...document.querySelectorAll('#mfg-main details[id][open]')].map(d => d.id);
     const r = await fetch(location.href, { credentials: 'same-origin' });
     const doc = new DOMParser().parseFromString(await r.text(), 'text/html');
     const a = main(), b = doc.getElementById('mfg-main') || doc.querySelector('main');
@@ -83,6 +79,8 @@
     if (window.cmassSortable) window.cmassSortable(a);
     keyTree();
     document.querySelectorAll('#tree details').forEach(d => { if (open.includes(d.dataset.k)) d.open = true; });
+    openIds.forEach(id => { const d = document.getElementById(id); if (d) d.open = true; });
+    autoShow();
     wireSearch();
     restoreFilters();
     window.scrollTo(0, y);
@@ -157,4 +155,7 @@
 })();
 
 // A dialog that asks on arrival (the hull price prompt).
-document.querySelectorAll('dialog[data-autoshow]').forEach(d => { try { d.showModal(); } catch (e) { /* already open */ } });
+function autoShow() {
+  document.querySelectorAll('dialog[data-autoshow]').forEach(d => { if (!d.open) { try { d.showModal(); } catch (e) { /* not connected */ } } });
+}
+autoShow();

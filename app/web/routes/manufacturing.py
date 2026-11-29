@@ -126,6 +126,7 @@ async def page(request: Request, tab: str = "build", db: Session = Depends(get_d
     ctx["projects"] = list(db.scalars(select(MfgProject).where(MfgProject.is_draft.is_(False))
                                       .order_by(MfgProject.updated_at.desc())))
     ctx["stockpiles"] = supply.stockpiles(db)
+    ctx["stock_choice"] = supply.stock_choice(data)
     from app.models import MfgTask
     if supply.close_arrived_tasks(db):
         db.flush()
@@ -354,17 +355,37 @@ async def edit_step(request: Request, type_id: int, db: Session = Depends(get_db
 
 
 @router.post("/stock")
-def set_stock(request: Request, csrf: str = Form(""), stockpile: str = Form(""),
-              use_jobs: str = Form("1"), db: Session = Depends(get_db)):
-    """Which stockpile covers this build, and whether running jobs count."""
-    require_csrf(request, csrf)
+async def set_stock(request: Request, db: Session = Depends(get_db)):
+    """What covers this build: watched places (some switched off), pasted items, or
+    nothing; where it's built; and whether running jobs count."""
+    form = await request.form()
+    require_csrf(request, str(form.get("csrf", "")))
     row = mfg.draft(db)
     data = mfg.project_data(row)
-    data["stockpile"] = stockpile if stockpile == "all" or (stockpile[:1] == "w" and stockpile[1:].isdigit()) else ""
-    data["use_jobs"] = use_jobs == "1"
+    cur = supply.stock_choice(data)
+    mode = str(form.get("stock_mode", cur["mode"]))
+    data["stock_mode"] = mode if mode in ("watched", "pasted", "none") else "watched"
+    if "places" in form:                       # the place list was on the page
+        shown = {int(x) for x in str(form.get("places")).split(",") if x.isdigit()}
+        on = {int(x) for x in form.getlist("place") if str(x).isdigit()}
+        data["stock_off"] = sorted((cur["off"] - shown) | (shown - on))
+    else:
+        data["stock_off"] = sorted(cur["off"])
+    if "stock_home" in form:
+        h = str(form.get("stock_home"))
+        data["stock_home"] = int(h) if h.isdigit() else None
+    else:
+        data["stock_home"] = cur["home"]
+    if "stock_manual" in form:
+        data["stock_manual"] = str(form.get("stock_manual"))[:20000]
+    else:
+        data["stock_manual"] = cur["manual"]
+    if "use_jobs" in form:
+        data["use_jobs"] = form.get("use_jobs") == "1"
+    data.pop("stockpile", None)
     mfg.save_project_data(row, data)
     db.commit()
-    return _back(request, anchor="buy")
+    return _back(request, anchor="stock")
 
 
 @router.post("/haul")

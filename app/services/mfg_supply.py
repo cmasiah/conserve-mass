@@ -428,6 +428,40 @@ def stock_by_place(db: Session) -> dict[int, dict[int, int]]:
     return dict(out)
 
 
+def manual_stock(db: Session, text: str) -> tuple[dict[int, int], list[str]]:
+    """Items pasted as a stockpile (an EVE inventory copy, or `name qty` lines):
+    {type: units} and the names that aren't items."""
+    from app.services.jump import parse_items
+    items, bad = parse_items(text or "")
+    if not items:
+        return {}, bad
+    names = {it.name.lower() for it in items}
+    ids = {t.name.lower(): t.type_id for t in db.scalars(
+        select(SdeType).where(func.lower(SdeType.name).in_(names)))}
+    out: dict[int, int] = {}
+    for it in items:
+        tid = ids.get(it.name.lower())
+        if tid is None:
+            bad.append(it.name)
+        elif it.qty > 0:
+            out[tid] = out.get(tid, 0) + it.qty
+    return out, bad
+
+
+def stock_choice(data: dict) -> dict:
+    """What covers the build: mode "watched" (watched places, minus the ones
+    switched off, plus anything pasted), "pasted" (only what's pasted) or
+    "none". `home` is the place it's built at (the rest can be hauled there);
+    None pools every chosen place. Old builds stored one `stockpile` key."""
+    if "stock_mode" in data:
+        mode = data["stock_mode"] if data["stock_mode"] in ("watched", "pasted", "none") else "watched"
+        return {"mode": mode, "off": {int(x) for x in data.get("stock_off") or []},
+                "home": data.get("stock_home"), "manual": data.get("stock_manual") or ""}
+    old = data.get("stockpile") or ""
+    home = int(old[1:]) if old[:1] == "w" and old[1:].isdigit() else None
+    return {"mode": "watched", "off": set(), "home": home, "manual": ""}
+
+
 def watch_system(db: Session, w: AssetWatch) -> str:
     """The solar system a watched place is in (for jump routes)."""
     from app.models import Asset, Location, MapSystem

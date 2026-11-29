@@ -157,22 +157,48 @@
 {% set mfg_steps = p.steps | selectattr('recipe.activity', 'equalto', 'manufacturing') | list %}
 {% set rx_steps = p.steps | selectattr('recipe.activity', 'equalto', 'reaction') | list %}
 {% set has_stock = res.stockpile or p.from_jobs %}
+{% set sc = stock_choice %}
 <form method="post" action="/industry/manufacturing/stock" class="card stock-bar auto" id="stock">
   <input type="hidden" name="csrf" value="{{ csrf }}">
-  <strong>Use what's on hand</strong>
-  <label class="small">Stockpile
-    <select name="stockpile">
-      <option value="">None</option>
-      {% if stockpiles %}<option value="all" {{ 'selected' if data.stockpile == 'all' }}>All watched places</option>{% endif %}
-      {% for w in stockpiles %}<option value="w{{ w.id }}" {{ 'selected' if data.stockpile == 'w' ~ w.id }}>{{ w.label or ('Watched ' ~ w.kind ~ ' ' ~ w.target_id) }}</option>{% endfor %}
-    </select></label>
-  <input type="hidden" name="use_jobs" value="0">
-  <label class="small"><input type="checkbox" name="use_jobs" value="1" {{ 'checked' if data.get('use_jobs', True) }}> count jobs already running</label>
-  <span class="spacer"></span>
-  {% if res.stockpile %}{% set lo, hi = res.assets_at %}
-    <span class="small fresh-note {{ 'warn-text' if lo and (now - lo).total_seconds() > 7200 }}" title="Oldest / newest asset sync among your characters and corps">
-      {% if hi %}Assets synced {{ hi | delta(now) }}{% if lo and lo != hi %} · oldest {{ lo | delta(now) }}{% endif %}{% else %}Assets not synced yet{% endif %}</span>
-  {% elif not stockpiles %}<span class="small muted">Watch places on Industry › Assets to use them as stockpiles.</span>{% endif %}
+  <div class="stock-row">
+    <strong>Use what's on hand</strong>
+    <div class="seg mini" role="group" aria-label="What covers the build">
+      {% for v, label, t in [('watched', 'Watched places', 'What sits in your watched asset places (plus anything pasted)'), ('pasted', 'Only pasted', 'Ignore your assets: try the build with just the items you paste'), ('none', 'Nothing', 'Plan as if you had nothing: buy everything')] %}
+      <button name="stock_mode" value="{{ v }}" class="{{ 'on' if sc.mode == v }}" title="{{ t }}">{{ label }}</button>{% endfor %}
+    </div>
+    {% if sc.mode == 'watched' %}
+      {% if stockpiles %}{% set n_on = stockpiles | rejectattr('id', 'in', sc.off) | list | length %}
+      <details class="place-pick" id="place-pick"><summary class="btn small">{% if n_on == stockpiles | length %}All {{ n_on }} place{{ 's' if n_on != 1 }}{% else %}{{ n_on }} of {{ stockpiles | length }} places{% endif %} ▾</summary>
+        <div class="place-list">
+          <input type="hidden" name="places" value="{{ stockpiles | map(attribute='id') | join(',') }}">
+          {% for w in stockpiles %}{% set units = (res.stock_places or {}).get(w.id, 0) %}
+          <label class="place-opt {{ 'off' if w.id in sc.off }}"><input type="checkbox" name="place" value="{{ w.id }}" {{ 'checked' if w.id not in sc.off }}>
+            <span>{{ w.label or ('Watched ' ~ w.kind ~ ' ' ~ w.target_id) }}</span><span class="small muted num">{{ '{:,}'.format(units) }} units</span></label>{% endfor %}
+          <span class="small muted">Untick a place to leave what's there out of this build.</span>
+        </div>
+      </details>
+      <label class="small" title="Pick where you build to keep the other places as haul sources; or treat everything as one pile">Build at
+        <select name="stock_home">
+          <option value="">anywhere (one pile)</option>
+          {% for w in stockpiles if w.id not in sc.off %}<option value="{{ w.id }}" {{ 'selected' if sc.home == w.id }}>{{ w.label or ('Watched ' ~ w.kind ~ ' ' ~ w.target_id) }}</option>{% endfor %}
+        </select></label>
+      {% else %}<span class="small muted">Watch places on Industry › Assets to use them here.</span>{% endif %}
+    {% endif %}
+    <input type="hidden" name="use_jobs" value="0">
+    <label class="small"><input type="checkbox" name="use_jobs" value="1" {{ 'checked' if data.get('use_jobs', True) }}> count jobs already running</label>
+    <span class="spacer"></span>
+    {% if res.stock_places and sc.mode == 'watched' %}{% set lo, hi = res.assets_at %}
+      <span class="small fresh-note {{ 'warn-text' if lo and (now - lo).total_seconds() > 7200 }}" title="Oldest / newest asset sync among your characters and corps">
+        {% if hi %}Assets synced {{ hi | delta(now) }}{% if lo and lo != hi %} · oldest {{ lo | delta(now) }}{% endif %}{% else %}Assets not synced yet{% endif %}</span>{% endif %}
+  </div>
+  {% if sc.mode != 'none' %}
+  <details class="manual-stock" id="manual-stock" {{ 'open' if sc.mode == 'pasted' and not sc.manual }}>
+    <summary class="small">{% if res.manual %}Pasted: {{ res.manual | length }} item type{{ 's' if res.manual | length != 1 }}{% else %}Paste items{% endif %}{% if sc.mode == 'watched' %} <span class="muted">(added on top of your places)</span>{% endif %}</summary>
+    <textarea name="stock_manual" rows="5" spellcheck="false" placeholder="Paste from an EVE inventory window, or one per line: Capital Armor Plates 40">{{ sc.manual }}</textarea>
+    <div class="toolbar"><span class="small muted">{% if res.manual_bad %}<span class="bad-text">Not items: {{ res.manual_bad[:6] | join(', ') }}{% if res.manual_bad | length > 6 %} …{% endif %}</span>{% endif %}</span>
+      <span class="spacer"></span><button class="btn small" name="stock_manual_clear" value="1" onclick="this.form.stock_manual.value=''">Clear</button><button class="btn small primary">Use these</button></div>
+  </details>
+  {% endif %}
 </form>
 
 <div class="mfg-kpis">

@@ -698,6 +698,9 @@ class Result:
     gas: list[dict]                    # raw vs compressed gas (see gas_options)
     alchemy: list[dict]                # normal vs unrefined reactions (see alchemy_options)
     alchemy_credit: float              # byproducts of the unrefined reactions chosen, ISK
+    stock_places: dict = None          # {watch id: units on hand there} (all watched places)
+    manual: dict = None                # pasted stock {type: units}
+    manual_bad: list = None            # pasted names that aren't items
 
     @property
     def total(self) -> float:
@@ -762,13 +765,25 @@ def compute(db: Session, data: dict) -> Result:
     rows = [{"type_id": r["type_id"], "units": r["units"], "me": r["me"], "te": r["te"],
              "bpo": r.get("bpo", False), "runs_per_job": row_runs(r)}
             for r in data["rows"] if r.get("enabled", True)]
-    which = data.get("stockpile") or ""
-    # One stockpile picked: what's in the other watched places can be hauled over.
-    home_wid = int(which[1:]) if which.startswith("w") and which[1:].isdigit() else None
-    places = supply.stock_by_place(db) if home_wid else {}
-    others = {w: d for w, d in places.items() if w != home_wid}
+    choice = supply.stock_choice(data)
+    places = supply.stock_by_place(db) if choice["mode"] == "watched" else {}
+    chosen_places = {w: d for w, d in places.items() if w not in choice["off"]}
+    # A build-at place picked: what's in the other chosen places can be hauled over.
+    home_wid = choice["home"] if choice["home"] in chosen_places else None
+    others = {w: d for w, d in chosen_places.items() if w != home_wid} if home_wid else {}
     hauling = bool(home_wid and data.get("haul"))
-    on_hand = dict(places.get(home_wid, {})) if home_wid else (supply.stock(db, which) if which else {})
+    if home_wid:
+        on_hand = dict(chosen_places[home_wid])
+    else:
+        on_hand = {}
+        for d in chosen_places.values():
+            for t, n in d.items():
+                on_hand[t] = on_hand.get(t, 0) + n
+    manual, manual_bad = (supply.manual_stock(db, choice["manual"])
+                          if choice["mode"] != "none" and choice["manual"].strip() else ({}, []))
+    for t, n in manual.items():
+        on_hand[t] = on_hand.get(t, 0) + n
+    which = choice["mode"] if (chosen_places or manual) else ""
     local = dict(on_hand)
     if hauling:
         for d in others.values():
@@ -851,6 +866,7 @@ def compute(db: Session, data: dict) -> Result:
         stock=on_hand, stockpile=which, jobs_running={t: jobs[t] for t in p.from_jobs if t in jobs},
         stock_start=start, stock_used=used, stock_end=start - used + spare, spare_value=spare,
         coverage=supply.coverage(db, p.steps), prices_at=supply.prices_age(db, seen | products),
-        assets_at=supply.assets_synced(db) if which else (None, None), all_ids=seen | products,
+        assets_at=supply.assets_synced(db) if chosen_places else (None, None), all_ids=seen | products,
         hauls=supply.haul_lists(db, moves, price, {k: v.name for k, v in tinfo.items()}) if moves else [],
-        hauling=hauling, home_watch=home_wid, gas=gas, alchemy=alch, alchemy_credit=alch_credit)
+        hauling=hauling, home_watch=home_wid,
+        stock_places={w: sum(d.values()) for w, d in places.items()}, manual=manual, manual_bad=manual_bad, gas=gas, alchemy=alch, alchemy_credit=alch_credit)
