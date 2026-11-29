@@ -10,7 +10,38 @@ from app.services import version
 from app.utils import fmt_delta, fmt_dt, fmt_isk, fmt_m3
 
 templates = Jinja2Templates(directory=str(Path(__file__).parent / "templates"))
-templates.env.filters.update(isk=fmt_isk, m3=fmt_m3, dt=fmt_dt, delta=fmt_delta)
+
+
+def fmt_duration(seconds) -> str:
+    """3d 4h, 5h 20m, 12m 30s."""
+    s = int(round(seconds or 0))
+    d, s = divmod(s, 86400)
+    h, s = divmod(s, 3600)
+    m, s = divmod(s, 60)
+    if d:
+        return f"{d}d {h}h"
+    if h:
+        return f"{h}h {m:02d}m"
+    return f"{m}m {s:02d}s" if m else f"{s}s"
+
+
+def fmt_jobs(jobs) -> str:
+    """[40, 40, 10] -> '2 × 40 + 10'."""
+    jobs = list(jobs or [])
+    if not jobs:
+        return "—"
+    out, i = [], 0
+    while i < len(jobs):
+        j = i
+        while j < len(jobs) and jobs[j] == jobs[i]:
+            j += 1
+        out.append(f"{j - i} × {jobs[i]:,}" if j - i > 1 else f"{jobs[i]:,}")
+        i = j
+    return " + ".join(out)
+
+
+templates.env.filters.update(isk=fmt_isk, m3=fmt_m3, dt=fmt_dt, delta=fmt_delta,
+                             duration=fmt_duration, jobs=fmt_jobs)
 templates.env.globals.update(APP_NAME=APP_NAME, APP_VERSION=APP_VERSION,
                              WORK_STATUSES=WORK_STATUSES,
                              version_info=version.cached,  # cached only, never blocks

@@ -1,0 +1,395 @@
+"""Industry › Manufacturing: the build list, its plan, saved projects and settings."""
+import asyncio
+import json
+
+from fastapi import APIRouter, Depends, Form, HTTPException, Request
+from fastapi.responses import JSONResponse, RedirectResponse
+from sqlalchemy import select
+from sqlalchemy.orm import Session
+
+from app.db import get_db, utcnow
+from app.models import Location, MapSystem, MfgProject, MfgStructure
+from app.security import require_csrf, require_user
+from app.services import mfg, sde
+from app.services import mfg_calc as calc
+from app.web.templating import flash, render
+
+router = APIRouter(prefix="/industry/manufacturing", dependencies=[Depends(require_user)])
+_tasks: set = set()
+BASE = "/industry/manufacturing"
+
+
+def _back(request: Request, tab: str = "", anchor: str = "") -> RedirectResponse | JSONResponse:
+    if request.headers.get("x-requested-with") == "fetch":
+        return JSONResponse({"ok": True})
+    url = BASE + (f"?tab={tab}" if tab else "") + (f"#{anchor}" if anchor else "")
+    return RedirectResponse(url, status_code=303)
+
+
+def _int(v, default=None):
+    try:
+        return int(str(v).replace(",", "").strip())
+    except (TypeError, ValueError):
+        return default
+
+
+def _units(v) -> int | None:
+    """'10', '1,000', '2.5k', '1m' -> a whole number."""
+    t = str(v or "").strip().lower().replace(",", "").replace(" ", "")
+    if not t:
+        return None
+    mult = {"k": 1_000, "m": 1_000_000, "b": 1_000_000_000}.get(t[-1], 1)
+    try:
+        return int(float(t[:-1] if mult != 1 else t) * mult)
+    except ValueError:
+        return None
+
+
+@router.get("")
+def page(request: Request, tab: str = "build", db: Session = Depends(get_db)):
+    tab = tab if tab in ("build", "settings") else "build"
+    s = mfg.settings(db)
+    st = sde.status(db)
+    ctx = {"tab": tab, "s": s, "sde": st, "public": mfg.public_status(db), "now": utcnow(),
+           "calc": calc, "families": mfg.MFG_FAMILIES, "rfamilies": mfg.REACTION_FAMILIES}
+    hubs = mfg.hub_systems(db)
+    ctx["hubs"] = hubs
+    if tab == "settings":
+        ctx["hub_rows"] = [{"system": h, "structures": mfg.structures(db, h.system_id),
+                            "candidates": mfg.candidates(db, h.system_id),
+                            "index": {a: mfg.cost_index(db, h.system_id, a)
+                                      for a in ("manufacturing", "reaction")}}
+                           for h in hubs]
+        ctx["kinds"] = {r.structure_id: mfg.structure_kind(db, r) for h in ctx["hub_rows"]
+                        for r in h["structures"]}
+        ctx["structure_families"] = {r.structure_id: mfg.families(r) for h in ctx["hub_rows"]
+                                     for r in h["structures"]}
+        return render(request, "manufacturing.html", **ctx)
+    row = mfg.draft(db)
+    data = mfg.project_data(row)
+    ctx["data"] = data
+    ctx["projects"] = list(db.scalars(select(MfgProject).where(MfgProject.is_draft.is_(False))
+                                      .order_by(MfgProject.updated_at.desc())))
+    ctx["decryptors"] = mfg.decryptors(db)
+    if data["rows"] and st.get("blueprints"):
+        res = mfg.compute(db, data)
+        ctx["res"] = res
+        ctx["row_names"] = mfg.names(db, {r["type_id"] for r in data["rows"]})
+        ctx["tree"] = _tree(res, data)
+        ctx["buy_rows"] = sorted(((t, n, res.price.get(t, 0)) for t, n in res.plan.buy.items()),
+                                 key=lambda x: -(x[1] * x[2]))
+    db.commit()
+    return render(request, "manufacturing.html", **ctx)
+
+
+def _tree(res: mfg.Result, data: dict) -> list[dict]:
+    """Each build-list row with everything under it, for the production tree."""
+    steps = {s.type_id: s for s in res.plan.steps if s.row is None}
+
+    def node(type_id: int, qty: int, seen: frozenset, step=None) -> dict:
+        step = step or steps.get(type_id)
+        kids = []
+        if step is not None and type_id not in seen:
+            for tid, n in sorted(step.materials.items(), key=lambda kv: res.names.get(kv[0], "")):
+                kids.append(node(tid, n, seen | {type_id}))
+        return {"type_id": type_id, "name": res.names.get(type_id, f"Type {type_id}"), "qty": qty,
+                "step": step, "children": kids,
+                "bought": step is None, "buy_choice": type_id in set(data["buy"])}
+    out = []
+    for s in res.plan.steps:
+        if s.row is not None:
+            out.append(node(s.type_id, s.units_needed, frozenset(), s))
+    return out
+
+
+@router.get("/search")
+def search(q: str = "", db: Session = Depends(get_db)):
+    if len(q.strip()) < 2:
+        return JSONResponse([])
+    return JSONResponse(mfg.search(db, q))
+
+
+@router.get("/defaults")
+def item_defaults(type_id: int, db: Session = Depends(get_db)):
+    data = mfg.project_data(mfg.draft(db))
+    d = mfg.defaults_for(db, type_id, data)
+    db.commit()
+    return JSONResponse(d)
+
+
+@router.post("/add")
+async def add(request: Request, db: Session = Depends(get_db)):
+    form = await request.form()
+    require_csrf(request, str(form.get("csrf", "")))
+    type_id = _int(form.get("type_id"))
+    if not type_id or type_id not in mfg.recipes(db):
+        flash(request, "Pick an item from the list first.", "error")
+        return _back(request)
+    row = mfg.draft(db)
+    data = mfg.project_data(row)
+    d = mfg.defaults_for(db, type_id, data)
+    units = _units(form.get("units")) or 1
+    me, te = _int(form.get("me"), d["me"]), _int(form.get("te"), d["te"])
+    max_runs = _int(form.get("max_runs"), d["max_runs"])
+    dec = _int(form.get("decryptor"))
+    if d["kind"] == "t2" and dec:
+        from app.models import SdeDecryptor
+        drow = db.get(SdeDecryptor, dec)
+        if drow is not None:
+            me, te = 2 + drow.me, 4 + drow.te
+            max_runs = (d["max_runs"] or 1) + drow.runs
+    if d["kind"] == "capital":
+        data["capital_me"], data["capital_te"] = me, te       # the next hull starts here
+    data["rows"].append({"type_id": type_id, "units": units, "me": max(0, min(me, 10)),
+                         "te": max(0, min(te, 20)), "bpo": d["kind"] == "reaction" or form.get("bpo") == "1",
+                         "runs_per_job": max_runs if d["kind"] != "reaction" else None,
+                         "kind": d["kind"], "decryptor": dec, "enabled": True})
+    mfg.save_project_data(row, data)
+    db.commit()
+    return _back(request, anchor="list")
+
+
+@router.post("/row/{i}")
+async def edit_row(request: Request, i: int, db: Session = Depends(get_db)):
+    form = await request.form()
+    require_csrf(request, str(form.get("csrf", "")))
+    row = mfg.draft(db)
+    data = mfg.project_data(row)
+    if not 0 <= i < len(data["rows"]):
+        raise HTTPException(404)
+    r = data["rows"][i]
+    if form.get("delete"):
+        data["rows"].pop(i)
+    else:
+        if "units" in form:
+            r["units"] = _units(form.get("units")) or r["units"]
+        if "me" in form:
+            r["me"] = max(0, min(_int(form.get("me"), r["me"]), 10))
+        if "te" in form:
+            r["te"] = max(0, min(_int(form.get("te"), r["te"]), 20))
+        if "bpo" in form:
+            r["bpo"] = form.get("bpo") == "1"
+        if "runs_per_job" in form:
+            r["runs_per_job"] = _int(form.get("runs_per_job")) or None
+        if "enabled" in form:
+            r["enabled"] = form.get("enabled") == "1"
+        if r.get("kind") == "capital":
+            data["capital_me"], data["capital_te"] = r["me"], r["te"]
+    mfg.save_project_data(row, data)
+    db.commit()
+    return _back(request, anchor="list")
+
+
+@router.post("/step/{type_id}")
+async def edit_step(request: Request, type_id: int, db: Session = Depends(get_db)):
+    """An intermediate: build or buy it, its ME/TE, copy or original, runs per job."""
+    form = await request.form()
+    require_csrf(request, str(form.get("csrf", "")))
+    row = mfg.draft(db)
+    data = mfg.project_data(row)
+    if "buy" in form:
+        buy = set(data["buy"])
+        (buy.add if form.get("buy") == "1" else buy.discard)(type_id)
+        data["buy"] = sorted(buy)
+    ov = data["overrides"].get(str(type_id), {})
+    for k in ("me", "te", "runs_per_job"):
+        if k in form:
+            v = _int(form.get(k))
+            if v is None:
+                ov.pop(k, None)
+            else:
+                ov[k] = max(0, min(v, 10 if k == "me" else 20 if k == "te" else 10_000_000))
+    if "bpo" in form:
+        ov["bpo"] = form.get("bpo") == "1"
+    if ov:
+        data["overrides"][str(type_id)] = ov
+    mfg.save_project_data(row, data)
+    db.commit()
+    return _back(request, anchor="steps")
+
+
+@router.post("/clear")
+def clear(request: Request, csrf: str = Form(""), db: Session = Depends(get_db)):
+    require_csrf(request, csrf)
+    row = mfg.draft(db)
+    mfg.save_project_data(row, {"rows": [], "buy": [], "overrides": {}})
+    db.commit()
+    return _back(request)
+
+
+@router.post("/hubs")
+def set_hubs(request: Request, csrf: str = Form(""), build_hub: str = Form(""),
+             reaction_hub: str = Form(""), db: Session = Depends(get_db)):
+    """Where this build's jobs run."""
+    require_csrf(request, csrf)
+    row = mfg.draft(db)
+    data = mfg.project_data(row)
+    if build_hub:
+        data["build_hub"] = build_hub
+    if reaction_hub:
+        data["reaction_hub"] = reaction_hub
+    mfg.save_project_data(row, data)
+    db.commit()
+    return _back(request)
+
+
+# ------------------------------------------------------------------ projects
+
+@router.post("/projects/save")
+def save_project(request: Request, csrf: str = Form(""), name: str = Form(""),
+                 description: str = Form(""), project_id: int = Form(0),
+                 db: Session = Depends(get_db)):
+    require_csrf(request, csrf)
+    d = mfg.draft(db)
+    target = db.get(MfgProject, project_id) if project_id else None
+    if target is None or target.is_draft:
+        target = MfgProject(name=(name.strip() or "Untitled build")[:120], created_at=utcnow())
+        db.add(target)
+    else:
+        target.name = (name.strip() or target.name)[:120]
+    target.description = description.strip()
+    target.data = d.data
+    target.updated_at = utcnow()
+    db.flush()
+    data = mfg.project_data(d)
+    data["project_id"] = target.id
+    mfg.save_project_data(d, data)
+    db.commit()
+    flash(request, f"Saved “{target.name}”.")
+    return _back(request)
+
+
+@router.post("/projects/{pid}/load")
+def load_project(request: Request, pid: int, csrf: str = Form(""), db: Session = Depends(get_db)):
+    require_csrf(request, csrf)
+    p = db.get(MfgProject, pid)
+    if p is None or p.is_draft:
+        raise HTTPException(404)
+    d = mfg.draft(db)
+    data = mfg.project_data(p)
+    data["project_id"] = p.id
+    mfg.save_project_data(d, data)
+    db.commit()
+    flash(request, f"Loaded “{p.name}”. Changes stay here until you save.")
+    return _back(request)
+
+
+@router.post("/projects/{pid}/delete")
+def delete_project(request: Request, pid: int, csrf: str = Form(""), db: Session = Depends(get_db)):
+    require_csrf(request, csrf)
+    p = db.get(MfgProject, pid)
+    if p is not None and not p.is_draft:
+        db.delete(p)
+        db.commit()
+        flash(request, f"Deleted “{p.name}”.")
+    return _back(request)
+
+
+# ------------------------------------------------------------------ settings
+
+@router.post("/settings")
+async def save_settings(request: Request, db: Session = Depends(get_db)):
+    form = await request.form()
+    require_csrf(request, str(form.get("csrf", "")))
+    vals = {}
+    for k in ("me", "te", "capital_me", "capital_te", "reaction_runs"):
+        v = _int(form.get(k))
+        if v is not None:
+            vals[k] = max(0, v)
+    vals["me"] = min(vals.get("me", 10), 10)
+    vals["capital_me"] = min(vals.get("capital_me", 0), 10)
+    vals["te"] = min(vals.get("te", 20), 20)
+    vals["capital_te"] = min(vals.get("capital_te", 0), 20)
+    vals["reaction_runs"] = max(1, vals.get("reaction_runs", 250))
+    try:
+        vals["scc"] = float(str(form.get("scc") or calc.SCC_SURCHARGE).replace("%", ""))
+    except ValueError:
+        pass
+    hubs = [h.strip() for h in str(form.get("hubs", "")).replace(",", "\n").splitlines() if h.strip()]
+    if hubs:
+        vals["hubs"] = hubs[:8]
+    for k in ("build_hub", "reaction_hub"):
+        if form.get(k):
+            vals[k] = str(form.get(k))
+    over = {}
+    for key, v in form.items():
+        if key.startswith("idx_") and str(v).strip():
+            try:
+                over[key[4:]] = float(str(v).replace("%", ""))
+            except ValueError:
+                pass
+    vals["index_overrides"] = over
+    mfg.save_settings(db, vals)
+    db.commit()
+    flash(request, "Manufacturing settings saved.")
+    return _back(request, "settings")
+
+
+@router.post("/structures/add")
+async def add_structure(request: Request, db: Session = Depends(get_db)):
+    """Add a known structure (from your assets / jobs), one by its ID, or describe one."""
+    form = await request.form()
+    require_csrf(request, str(form.get("csrf", "")))
+    sid = _int(form.get("structure_id"))
+    if form.get("manual"):
+        system = db.scalar(select(MapSystem).where(MapSystem.name == str(form.get("system", ""))))
+        kind = str(form.get("kind", "Sotiyo"))
+        tid = next((t for t, n in mfg.structure_type_ids(db).items() if n == kind), None)
+        if system is None or tid is None:
+            flash(request, "Pick a system and a structure type.", "error")
+            return _back(request, "settings")
+        if sid is None:
+            used = [s.structure_id for s in mfg.structures(db) if s.structure_id < 0]
+            sid = min(used + [0]) - 1                # made up: negative ids
+        name = str(form.get("name") or f"{system.name} {kind}")
+        mfg.add_structure(db, sid, name, tid, system.system_id, by_hand=True)
+    else:
+        loc = db.get(Location, sid) if sid else None
+        if loc is None or not loc.name:
+            if sid:
+                from app.esi import resolver
+                loc = await resolver.resolve_location(db, sid, None, source="manufacturing settings")
+            if loc is None or not loc.name:
+                flash(request, "Couldn't look that structure up (no character has docking access, or the ID is wrong). Add it by hand instead.", "error")
+                db.commit()
+                return _back(request, "settings")
+        mfg.add_structure(db, loc.location_id, loc.name, loc.type_id, loc.system_id)
+    db.commit()
+    return _back(request, "settings", "hubs")
+
+
+@router.post("/structures/{sid}")
+async def edit_structure(request: Request, sid: int, db: Session = Depends(get_db)):
+    form = await request.form()
+    require_csrf(request, str(form.get("csrf", "")))
+    row = db.get(MfgStructure, sid)
+    if row is None:
+        raise HTTPException(404)
+    if form.get("delete"):
+        db.delete(row)
+    elif form.get("pin"):
+        mfg.pin(db, sid, str(form.get("pin")))
+    else:
+        try:
+            row.tax = max(0.0, float(str(form.get("tax", row.tax)).replace("%", "")))
+        except ValueError:
+            pass
+        for k in ("me_rig", "te_rig"):
+            if form.get(k) in calc.RIGS:
+                setattr(row, k, str(form.get(k)))
+        fams = form.getlist("families")
+        row.rig_families = json.dumps(sorted(fams)) if fams or form.get("families_sent") else row.rig_families
+    db.commit()
+    return _back(request, "settings", "hubs")
+
+
+@router.post("/refresh")
+async def refresh(request: Request, csrf: str = Form(""), what: str = Form("public")):
+    require_csrf(request, csrf)
+    loop = asyncio.get_running_loop()
+    t = loop.create_task(sde.import_sde(force=True) if what == "sde" else mfg.refresh_public())
+    _tasks.add(t)
+    t.add_done_callback(_tasks.discard)
+    flash(request, "Downloading CCP's blueprint data (a minute or two). Refresh to see progress."
+          if what == "sde" else "Fetching cost indices and adjusted prices; refresh in a few seconds.")
+    return _back(request, "settings")

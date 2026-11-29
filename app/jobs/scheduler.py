@@ -63,6 +63,11 @@ def start() -> None:
                       id="industry_assets", next_run_time=datetime.now() + timedelta(seconds=135))
     # DB-only: catches jobs finishing between ESI syncs, no ESI calls.
     scheduler.add_job(_guarded(check_job_alerts), IntervalTrigger(minutes=1), id="industry_job_alerts")
+    from app.services import mfg, sde
+    scheduler.add_job(_guarded(mfg.refresh_public), IntervalTrigger(hours=1), id="mfg_public",
+                      next_run_time=datetime.now() + timedelta(minutes=2))
+    scheduler.add_job(_guarded(sde.ensure_sde), IntervalTrigger(hours=12), id="mfg_sde",
+                      next_run_time=datetime.now() + timedelta(minutes=5))
     scheduler.start()
     log.info("Scheduler started (contract poll every %ss)", s.contract_poll_seconds)
 

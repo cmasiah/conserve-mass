@@ -140,9 +140,12 @@ async def resolve_location(db: Session, location_id: int | None, token: str | No
     if not location_id:
         return None
     loc = db.get(Location, location_id)
-    if loc and loc.name:
+    recent = bool(loc and loc.resolved_at and utcnow() - loc.resolved_at < UNKNOWN_RETRY)
+    # Named structures from before the type was kept are looked up once more (for
+    # Manufacturing: which ones are Engineering Complexes / Refineries).
+    if loc and loc.name and (loc.kind != "structure" or loc.type_id or recent):
         return loc
-    if loc and loc.resolved_at and utcnow() - loc.resolved_at < UNKNOWN_RETRY:
+    if recent:
         return loc  # recently failed; don't hammer ESI
     if budget is not None and not budget.take():
         return loc  # over this sync's budget; try again next sync
@@ -155,6 +158,7 @@ async def resolve_location(db: Session, location_id: int | None, token: str | No
         if location_id < STATION_ID_MAX:
             info = await esi.get(f"/universe/stations/{location_id}")
             loc.kind, loc.name, loc.system_id = "station", info["name"], info["system_id"]
+            loc.type_id = info.get("type_id")
         else:
             loc.kind = "structure"
             denied: list[str] = []
@@ -178,6 +182,7 @@ async def resolve_location(db: Session, location_id: int | None, token: str | No
                     denied.append(name)
             if info:
                 loc.name, loc.system_id = info["name"], info["solar_system_id"]
+                loc.type_id = info.get("type_id")
             else:
                 log.info("Structure %s%s: no access for %s; retrying in 24h", location_id,
                          where, ", ".join(dict.fromkeys(denied)) or "any character "

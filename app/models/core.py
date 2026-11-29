@@ -93,6 +93,7 @@ class Location(Base):
     system_id: Mapped[int | None] = mapped_column(BigInteger)
     system_name: Mapped[str | None] = mapped_column(String(64))
     security: Mapped[float | None] = mapped_column(Float)
+    type_id: Mapped[int | None] = mapped_column(BigInteger)   # station / structure type
     resolved_at: Mapped[datetime | None] = mapped_column(UTCDateTime)
 
     @property

@@ -1,0 +1,123 @@
+/* Industry › Manufacturing
+   - Search to add: fuzzy search over everything buildable; picking an item fills in its
+     ME / TE / runs per copy (Tech II asks for the decryptor, capital hulls use the build's
+     last setting).
+   - Edits save in the background and the page content is swapped in place (no reload,
+     no jump). */
+(() => {
+  const main = () => document.getElementById('mfg-main') || document.querySelector('main');
+
+  // ---- search
+  function wireSearch() {
+    const q = document.getElementById('add-q');
+    if (!q || q.dataset.wired) return;
+    q.dataset.wired = '1';
+    const list = document.getElementById('add-results');
+    const type = document.getElementById('add-type');
+    const go = document.getElementById('add-go');
+    const me = document.getElementById('add-me'), te = document.getElementById('add-te');
+    const runs = document.getElementById('add-runs');
+    const dec = document.getElementById('add-dec'), hint = document.getElementById('add-hint');
+    let timer = 0, items = [], active = -1, seq = 0;
+    const esc = s => s.replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+    const draw = () => {
+      list.innerHTML = items.map((it, i) => `<li role="option" data-i="${i}" class="${i === active ? 'on' : ''}">
+        <img src="https://images.evetech.net/types/${it.type_id}/icon?size=32" width="20" height="20" alt="" onerror="this.style.visibility='hidden'">
+        <span>${esc(it.name)}</span><span class="small muted">${esc(it.group)}</span>
+        ${it.t2 ? '<span class="pill small info">T2</span>' : ''}${it.capital ? '<span class="pill small warn">capital</span>' : ''}
+        ${it.activity === 'reaction' ? '<span class="pill small">reaction</span>' : ''}</li>`).join('')
+        || '<li class="none small muted">Nothing buildable matches.</li>';
+      list.hidden = false;
+    };
+    const pick = async it => {
+      q.value = it.name; list.hidden = true; type.value = it.type_id;
+      const r = await fetch(`/industry/manufacturing/defaults?type_id=${it.type_id}`, { credentials: 'same-origin' });
+      const d = await r.json();
+      me.value = d.me; te.value = d.te; runs.value = d.max_runs || '';
+      dec.hidden = d.kind !== 't2';
+      [me, te, runs].forEach(x => { x.disabled = d.kind === 'reaction'; });
+      hint.textContent = d.kind === 't2' ? 'Tech II: pick the decryptor you invent with (it sets ME, TE and runs).'
+        : d.kind === 'capital' ? `Capital hull: ME ${d.me} / TE ${d.te}. Change it here and the next hull you add starts the same.`
+        : d.kind === 'reaction' ? 'Reaction formula: runs are split by your reaction run limit.'
+        : `Copy: up to ${d.max_runs} runs each.`;
+      go.disabled = false;
+      document.querySelector('#add-form input[name=units]').focus();
+    };
+    q.addEventListener('input', () => {
+      clearTimeout(timer); type.value = ''; go.disabled = true;
+      if (q.value.trim().length < 2) { list.hidden = true; return; }
+      timer = setTimeout(async () => {
+        const mine = ++seq;
+        const r = await fetch(`/industry/manufacturing/search?q=${encodeURIComponent(q.value)}`, { credentials: 'same-origin' });
+        if (mine !== seq) return;
+        items = await r.json(); active = items.length ? 0 : -1; draw();
+      }, 160);
+    });
+    q.addEventListener('keydown', e => {
+      if (list.hidden) return;
+      if (e.key === 'ArrowDown') { active = Math.min(items.length - 1, active + 1); draw(); e.preventDefault(); }
+      if (e.key === 'ArrowUp') { active = Math.max(0, active - 1); draw(); e.preventDefault(); }
+      if (e.key === 'Enter' && active >= 0) { e.preventDefault(); pick(items[active]); }
+      if (e.key === 'Escape') list.hidden = true;
+    });
+    list.addEventListener('mousedown', e => {
+      const li = e.target.closest('li[data-i]');
+      if (li) { e.preventDefault(); pick(items[+li.dataset.i]); }
+    });
+    q.addEventListener('blur', () => setTimeout(() => { list.hidden = true; }, 150));
+    dec.querySelector('select').addEventListener('change', e => {
+      const o = e.target.selectedOptions[0];
+      const base = { me: 2, te: 4 };
+      me.value = base.me + (+o.dataset.me || 0); te.value = base.te + (+o.dataset.te || 0);
+    });
+  }
+
+  // ---- saves in the background, then the page content is swapped in place
+  async function refresh() {
+    const y = window.scrollY;
+    const open = [...document.querySelectorAll('#tree details[open]')].map(d => d.dataset.k);
+    const r = await fetch(location.href, { credentials: 'same-origin' });
+    const doc = new DOMParser().parseFromString(await r.text(), 'text/html');
+    const a = main(), b = doc.getElementById('mfg-main') || doc.querySelector('main');
+    if (a && b) a.innerHTML = b.innerHTML;
+    if (window.cmassSortable) window.cmassSortable(a);
+    keyTree();
+    document.querySelectorAll('#tree details').forEach(d => { if (open.includes(d.dataset.k)) d.open = true; });
+    wireSearch();
+    window.scrollTo(0, y);
+  }
+  document.addEventListener('submit', async e => {
+    const f = e.target;
+    if (!f.classList.contains('auto')) return;
+    e.preventDefault();
+    const body = new FormData(f);
+    if (e.submitter && e.submitter.name) body.set(e.submitter.name, e.submitter.value);
+    f.classList.add('saving');
+    try {
+      const r = await fetch(f.action, { method: 'POST', body, credentials: 'same-origin',
+                                        headers: { 'X-Requested-With': 'fetch' } });
+      if (!r.ok) throw new Error(r.status);
+      await refresh();
+    } catch (err) { f.submit(); }
+  });
+  document.addEventListener('change', e => {
+    const f = e.target.form;
+    if (f && f.classList.contains('auto') && e.target.type !== 'submit') f.requestSubmit();
+  });
+
+  // ---- tree: keys for keeping open state, expand / collapse all
+  function keyTree() {
+    document.querySelectorAll('#tree details').forEach((d, i) => { d.dataset.k = i; });
+  }
+  document.addEventListener('click', e => {
+    const b = e.target.closest('[data-tree]');
+    if (b) document.querySelectorAll('#tree details').forEach(d => { d.open = b.dataset.tree === 'open'; });
+    const o = e.target.closest('[data-open]');
+    if (o) document.getElementById(o.dataset.open).showModal();
+    const c = e.target.closest('[data-close]');
+    if (c) c.closest('dialog').close();
+  });
+
+  keyTree();
+  wireSearch();
+})();
