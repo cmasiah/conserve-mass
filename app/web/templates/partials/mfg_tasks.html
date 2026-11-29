@@ -1,0 +1,24 @@
+<section class="card" id="tasks">
+  <div class="sec-head"><h3>Tasks</h3><span class="small muted">{{ tasks_open | length }} open{% if tasks_done %} · {{ tasks_done | length }} recently done{% endif %}</span></div>
+  {% for t in tasks_open %}{% set items = task_items[t.id] %}
+    <div class="task">
+      <div class="task-main">
+        <strong>{{ t.title }}</strong>
+        <div class="small">From <strong>{{ t.from_label }}</strong>{% if t.from_system %} ({{ t.from_system }}){% endif %} → {{ t.to_label }}{% if t.to_system %} ({{ t.to_system }}){% endif %}</div>
+        <div class="small muted">{{ '{:,.1f}'.format(t.volume) }} m³ · {{ t.value | isk }} · {{ t.project }} · added {{ t.created_at | delta(now) }}</div>
+        <details class="small"><summary class="link">{{ items | length }} item type{{ 's' if items | length != 1 }}</summary>
+          <ul class="task-items">{% for r in items %}<li>{{ '{:,}'.format(r.qty) }} × {{ r.name }}</li>{% endfor %}</ul></details>
+      </div>
+      <div class="task-act">
+        {% if t.from_system and t.to_system and t.from_system != t.to_system %}<a class="btn small" href="/jump?tab=route&frm={{ t.from_system | urlencode }}&to={{ t.to_system | urlencode }}">Route ↗</a>{% endif %}
+        <form method="post" action="/industry/manufacturing/tasks/{{ t.id }}" class="inline auto"><input type="hidden" name="csrf" value="{{ csrf }}"><button class="small" name="action" value="done">✓ Done</button></form>
+        <form method="post" action="/industry/manufacturing/tasks/{{ t.id }}" class="inline auto"><input type="hidden" name="csrf" value="{{ csrf }}"><button class="icon-btn" name="action" value="delete" title="Delete">✕</button></form>
+      </div>
+    </div>
+  {% else %}<p class="small muted">No open tasks. When a build needs stock from another place, <em>Create haul tasks</em> adds them here.</p>{% endfor %}
+  {% if tasks_open %}<p class="small muted">A haul task ticks itself off once the asset sync sees the items at the destination.</p>{% endif %}
+  {% if tasks_done %}<details class="small task-done"><summary class="link">Recently done</summary>
+    {% for t in tasks_done %}<div class="task done"><span>{{ t.title }} <span class="muted">· from {{ t.from_label }} · {{ 'arrived (seen in assets)' if t.done_how == 'arrived' else 'done' }} {{ t.done_at | delta(now) if t.done_at else '' }}</span></span>
+      <form method="post" action="/industry/manufacturing/tasks/{{ t.id }}" class="inline auto"><input type="hidden" name="csrf" value="{{ csrf }}"><button class="small" name="action" value="open">Reopen</button></form></div>{% endfor %}
+  </details>{% endif %}
+</section>

@@ -1,4 +1,4 @@
-{% from "partials/mfg_prices.html" import cat_rows, ship_box %}
+{% from "partials/mfg_prices.html" import cat_rows, ship_box, item_rules %}
 {# Manufacturing › Settings. Expects: s, sde, public, hubs, hub_rows, kinds, structure_families, families, rfamilies, calc, groups, price_sources, sell_modes #}
 <div class="set-grid">
   <section class="card">
@@ -56,6 +56,7 @@
     <h3>Buying</h3>
     <p class="small muted"><strong>JBV / JSV</strong>: Jita buy / sell (top 5% of orders, kept an hour). <strong>Market depth</strong> walks Jita 4-4's sell orders for the quantity you buy. <strong>+ shipping</strong> adds Import from Jita.</p>
     {{ cat_rows(s, categories, source_choices, cat_defaults, cat_counts) }}
+    {{ item_rules(never_lines, fixed_lines, item_src_rows, source_choices) }}
     <h4>Shipping</h4>
     {{ ship_box(s) }}
     <div class="set-row"><span>Gas decompression {% call info("Compressed gas") %}<span class="tip-para">Gas compresses 1 to 1 with no loss, but decompressing it back loses some: what's left depends on Gas Decompression Efficiency and the refinery. The build compares buying compressed (smaller to ship) with raw.</span>{% endcall %}</span>

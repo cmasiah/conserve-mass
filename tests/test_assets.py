@@ -418,12 +418,12 @@ def test_fitted_ships_and_their_contents_are_hidden_until_asked_for(client, db):
     txt = client.get("/industry/assets/export.txt").text.splitlines()
     assert txt == ["Packaged Rhea 1", "Tritanium 500"]           # default: hidden
     r = client.get("/industry/assets?ships=show")
-    assert "Fitted ships shown" in r.text and r.cookies.get("assets_ships") == "show"
+    assert 'class="tgl-link on"' in r.text and r.cookies.get("assets_ships") == "show"
     client.cookies.set("assets_ships", "show")
     txt = client.get("/industry/assets/export.txt").text.splitlines()
     assert "Rhea 1" in txt and "Bulkhead 1" in txt and "Tritanium 1400" in txt
     html = client.get("/industry/assets?ships=hide").text
-    assert "Fitted ships hidden" in html and "(1)" in html
+    assert 'class="tgl-link off"' in html and "(1 left out)" in html
 
 
 def test_restock_hauls_from_excess_then_buys(client, db):
@@ -454,3 +454,32 @@ def test_restock_hauls_from_excess_then_buys(client, db):
     db.commit()
     t = db.scalar(select(MfgTask))
     assert t.from_label == "Staging" and t.to_watch_id == home.id and '"qty": 500' in t.items
+
+
+def test_ship_browser_finds_cyno_ships_and_splits_fit_from_cargo(client, db):
+    from app.models import Asset, AssetNode, EntityName, TypeInfo
+    from app.services import assets as svc
+    VEN, CYNO, OZ, MINER, STRUCT = 32880, 21096, 16273, 32881, 1040333333333
+    for tid, name, cat, grp in ((VEN, "Venture", 6, "Frigate"), (CYNO, "Cynosural Field Generator I", 7, "Cyno"),
+                                (OZ, "Liquid Ozone", 4, "Ice Product"), (MINER, "Miner II", 7, "Mining Laser")):
+        db.add(TypeInfo(type_id=tid, name=name, category_id=cat, group_name=grp))
+        db.add(EntityName(entity_id=tid, name=name, category="inventory_type"))
+    raw = [_a(500, VEN, STRUCT, "Hangar", singleton=True),
+           _a(501, CYNO, 500, "HiSlot0"), _a(502, MINER, 500, "HiSlot1"),
+           _a(503, OZ, 500, "Cargo", 450),
+           _a(510, VEN, STRUCT, "Hangar", singleton=True)]
+    svc.store(db, "character", 1, raw)
+    db.merge(AssetNode(item_id=500, owner_type="character", owner_id=1, parent_id=STRUCT, type_id=VEN, name="Cyno Venture"))
+    db.commit()
+    page = client.get("/industry/ships").text
+    assert "Cyno Venture" in page and "Venture" in page and "450 ozone" in page and "2 assembled ships" in page
+    assert "High slots" in page and "Cargo hold" in page
+    cy = client.get("/industry/ships?cyno=any").text
+    assert "Cyno Venture" in cy and cy.count('class="grp-row multi"') == 1
+    # Assets: searching a ship type points at them; opening a ship separates fit from cargo.
+    a = client.get("/industry/assets?q=venture").text
+    assert "2 assembled ships" in a and "/industry/ships?q=venture" in a and "Include fitted ships" in a
+    a = client.get(f"/industry/assets?site={STRUCT}&container=500").text
+    assert 'class="card fit-card"' in a and "Fitted" in a and "Carried" in a and "Cynosural Field Generator I" in a
+    # The sidebar has its own Assets section with Ships under it.
+    assert 'data-sec="assets"' in a and 'href="/industry/ships"' in a

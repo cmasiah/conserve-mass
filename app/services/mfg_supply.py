@@ -67,6 +67,32 @@ def category_of(group_name: str, category_name: str) -> str:
     return "other"
 
 
+def groups_for(db: Session, ids) -> dict[int, str]:
+    """{type: its group name} (from the blueprint data)."""
+    from app.models import SdeGroup
+    ids = set(ids)
+    if not ids:
+        return {}
+    types = list(db.scalars(select(SdeType).where(SdeType.type_id.in_(ids))))
+    groups = {g.group_id: g.name for g in db.scalars(select(SdeGroup).where(
+        SdeGroup.group_id.in_({t.group_id for t in types})))}
+    return {t.type_id: groups.get(t.group_id, "") for t in types}
+
+
+# Rules by item or group: an entry is a group name ("Fuel Block") or "t<type id>".
+def rule_hit(entries, type_id: int, group: str) -> bool:
+    return f"t{type_id}" in entries or (group and group in entries)
+
+
+def fixed_price(s: dict, type_id: int, group: str) -> float | None:
+    """A buy price you set for an item or its group (e.g. fuel blocks from a corp mate)."""
+    fx = s.get("fixed_buy") or {}
+    v = fx.get(f"t{type_id}")
+    if v is None and group:
+        v = fx.get(group)
+    return float(v) if v else None
+
+
 def categories_for(db: Session, ids) -> dict[int, str]:
     from app.models import SdeCategory, SdeGroup
     ids = set(ids)
@@ -80,9 +106,14 @@ def categories_for(db: Session, ids) -> dict[int, str]:
     return {t.type_id: category_of(groups.get(t.group_id, ""), cats.get(t.category_id, "")) for t in types}
 
 
-def source_for(s: dict, cat: str | None) -> tuple[str, bool]:
-    """(buy | sell | depth, add shipping?) for a material category."""
-    v = (s.get("cat_sources") or {}).get(cat or "other") or CATEGORY_DEFAULTS.get(cat or "other", "buy")
+ITEM_CYCLE = ("buy", "depth", "depth+ship")      # the per-item button: JBV → Depth → Depth + ship
+
+
+def source_for(s: dict, cat: str | None, type_id: int | None = None) -> tuple[str, bool]:
+    """(buy | sell | depth, add shipping?) for an item: its own setting (the per-item
+    button), else its material category's."""
+    v = (s.get("item_sources") or {}).get(str(type_id)) if type_id is not None else None
+    v = v or (s.get("cat_sources") or {}).get(cat or "other") or CATEGORY_DEFAULTS.get(cat or "other", "buy")
     side, _, ship = v.partition("+")
     if side not in BUY_SOURCES:
         side = "buy"
@@ -177,10 +208,18 @@ def material_prices(db: Session, ids, s: dict, hub: str, adjusted: dict[int, flo
     tinfo = {t.type_id: t for t in db.scalars(select(SdeType).where(SdeType.type_id.in_(ids)))} if ids else {}
     rate = shipping_rate(s, "import")
     cats = categories_for(db, ids)
+    grp = groups_for(db, ids)
     price, detail = {}, {}
     for tid in ids:
         t = tinfo.get(tid)
-        side, ship = source_for(s, cats.get(tid))
+        fx = fixed_price(s, tid, grp.get(tid, ""))
+        if fx is not None:
+            price[tid] = fx
+            detail[tid] = {"base": fx, "source": "Your fixed price", "ship": 0.0, "volume": 0,
+                           "short": "Fixed", "fixed": True, "category": cats.get(tid, "other"),
+                           "updated": None}
+            continue
+        side, ship = source_for(s, cats.get(tid), tid)
         want_side = side
         row = rows.get(tid)
         extra = {}
@@ -227,7 +266,9 @@ def depth_types(db: Session, ids, s: dict) -> set[int]:
     if not ids:
         return set()
     cats = categories_for(db, ids)
-    return {t for t in ids if source_for(s, cats.get(t))[0] == "depth"}
+    grp = groups_for(db, ids)
+    return {t for t in ids if source_for(s, cats.get(t), t)[0] == "depth"
+            and fixed_price(s, t, grp.get(t, "")) is None}
 
 
 def depth_wanted(db: Session, ids, s: dict) -> set[int]:
@@ -291,6 +332,11 @@ def sell_fee_pct(s: dict, mode: str | None = None, market_name: str | None = Non
     return float(m.get("tax") or 0) + (float(m.get("broker") or 0) if mode == "order" else 0.0)
 
 
+def _is_capital_hull(db: Session, t) -> bool:
+    from app.services import mfg
+    return mfg.group_name(db, t) in mfg.CAPITAL_HULL_GROUPS and mfg.group_name(db, t) not in ("Freighter", "Jump Freighter")
+
+
 def sell_prices(db: Session, ids, s: dict) -> dict[int, dict]:
     """{product: {gross, net, source, note}}: a price set by hand wins, else Jita."""
     ids = set(ids)
@@ -300,8 +346,10 @@ def sell_prices(db: Session, ids, s: dict) -> dict[int, dict]:
     side = s.get("sell_source", "sell")
     # Selling in Jita: what it costs to ship each unit there (Export to Jita).
     to_jita = market(s)["name"].strip().lower() == "jita"
-    vols = {t.type_id: (t.packaged_volume or t.volume or 0) for t in db.scalars(
-        select(SdeType).where(SdeType.type_id.in_(ids)))} if ids and to_jita else {}
+    tinfo = {t.type_id: t for t in db.scalars(select(SdeType).where(SdeType.type_id.in_(ids)))} if ids and to_jita else {}
+    vols = {tid: (t.packaged_volume or t.volume or 0) for tid, t in tinfo.items()}
+    # Capital hulls can't go into high-sec, so they're never shipped to Jita.
+    no_hs = {tid for tid, t in tinfo.items() if _is_capital_hull(db, t)}
     rate = shipping_rate(s, "export")
     out = {}
     for tid in ids:
@@ -317,7 +365,10 @@ def sell_prices(db: Session, ids, s: dict) -> dict[int, dict]:
             out[tid] = {"gross": None, "net": None, "source": "no price", "note": None,
                         "market": mkt, "fee_pct": fee}
             continue
-        export = ship_cost(rate, vols.get(tid, 0), gross) if to_jita else 0.0
+        # Shipping to Jita only for a Jita market price on something that can go there: a
+        # price you set is what you get where you sell.
+        export = (ship_cost(rate, vols.get(tid, 0), gross)
+                  if to_jita and n is None and tid not in no_hs else 0.0)
         out[tid] = {"gross": gross, "net": gross * (1 - fee / 100) - export, "source": source, "note": n,
                     "market": mkt, "fee_pct": fee, "export": export}
     return out

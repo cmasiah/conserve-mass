@@ -10,8 +10,10 @@ How a job is flown (as you fly it):
   - Then every JF that isn't home jumps home to AC2E-3, empty.
   - A JF with room to spare after its main pickup tops up at another pickup when that
     costs fewer jumps than coming back for it.
-  - Each loaded JF fits only as many ORE expanders as its load needs; the other low slots
-    stay economizers (swapped-out economizers ride in the hold). When a load needs more
+  - Economizers whenever a JF is empty or its load fits the bare hull; ORE expanders only
+    as many as what's aboard needs, refitted at the pickup where the load outgrows the
+    hull (swapped-out modules ride in the hold). A sortie's pickups are visited lightest
+    first when that costs no extra jumps, so more of the flying is done on economizers. When a load needs more
     than one JF, the split with the least fuel is picked (e.g. one full, one light).
   - Routes: fewest jumps, then fewest LY, through cyno-able systems (no high-sec, Pochven
     or w-space landings), within the shortest-ranged JF's range.
@@ -179,6 +181,41 @@ def best_split(profiles: list[Profile], m3: float) -> list[Fit]:
     return best[1] if best else [fits(p)[-1] for p in profiles]
 
 
+def leg_fits(p: Profile, loads: list[float]) -> list[Fit]:
+    """The fit for each leg of a run of pickups: empty to the first (all economizers),
+    then after each pickup only as many ORE expanders as what's aboard needs. A light
+    first pickup flies on to the next with economizers; the JF refits ORE expanders at
+    the pickup where the load outgrows the bare hull."""
+    out, aboard = [empty_fit(p)], 0.0
+    for m3 in loads:
+        aboard += m3
+        out.append(smallest_fit(p, aboard) if aboard > 0 else empty_fit(p))
+    return out
+
+
+def order_stops(start_id: int, stops: list["PickupCargo"], loads: dict[int, list[float]],
+                profiles: dict[int, Profile], dest_id: int, route: "RouteFn") -> list[int]:
+    """The order to visit a sortie's pickups in: fewest jumps, then least fuel with each
+    JF's fit following what it carries (so light pickups tend to come first)."""
+    n = len(stops)
+    if n <= 1:
+        return list(range(n))
+    best = None
+    for perm in itertools.permutations(range(n)):
+        seq = [start_id] + [stops[i].system_id for i in perm] + [dest_id]
+        hops = [route(a, b) for a, b in zip(seq, seq[1:])]
+        if any(h is None for h in hops):
+            continue
+        fuel = 0.0
+        for jid, ld in loads.items():
+            fl = leg_fits(profiles[jid], [ld[i] for i in perm])
+            fuel += sum(h.total_ly * f.per_ly for h, f in zip(hops, fl))
+        key = (sum(h.jumps for h in hops), round(fuel, 3), perm)
+        if best is None or key < best:
+            best = key
+    return list(best[2]) if best else list(range(n))
+
+
 def jump_fatigue(fatigue: float, ly: float) -> tuple[float, float]:
     """(cooldown, fatigue after) in minutes for a JF jump of `ly` with `fatigue` now."""
     eff = 1 + ly * JF_FATIGUE
@@ -282,14 +319,16 @@ class _Sortie:
         jf.free_t = t
         return True
 
-    def convoy(self, members: list[tuple[JF, Fit]], to_id: int, to: str, loaded: bool,
+    def convoy(self, members: list[tuple[JF, Fit]], to_id: int, to: str, loaded: "bool | dict",
                end_role: str, prefer: set[int] | None = None) -> bool:
-        """Jump several JFs together, in lockstep: one cyno per jump for all of them."""
+        """Jump several JFs together, in lockstep: one cyno per jump for all of them.
+        loaded: one flag for all, or {jf id: flag} when some carry cargo and some don't."""
+        aboard = (lambda j: bool(loaded.get(j.id))) if isinstance(loaded, dict) else (lambda j: loaded)
         lead = members[0][0]
         ok = True
         for j, fit in members[1:]:                 # catch up with the lead first (rare)
             if j.pos_id != lead.pos_id:
-                ok = self.fly(j, lead.pos_id, lead.pos, fit, loaded, "mid", prefer) and ok
+                ok = self.fly(j, lead.pos_id, lead.pos, fit, aboard(j), "mid", prefer) and ok
         if lead.pos_id == to_id:
             return ok
         hop = self._hop(lead.pos_id, to_id, prefer)
@@ -299,7 +338,7 @@ class _Sortie:
         for i in range(len(hop.ly)):
             t = max(t, max(j.ready_t for j, _ in members))
             for j, fit in members:
-                self._jump(j, hop, i, t, fit, loaded, end_role, to_id, to)
+                self._jump(j, hop, i, t, fit, aboard(j), end_role, to_id, to)
         if hop.landing:
             t = max(self._gates(j, hop, t, to_id, to) for j, _ in members)
         for j, _ in members:
@@ -426,25 +465,31 @@ def plan(pickups: list[PickupCargo], profiles: list[Profile], base: tuple[int, s
                 used += sum(i["m3"] for i in got)
             if used <= 0:
                 continue
-            fit = smallest_fit(j.profile, used)
+            m3s = [sum(i["m3"] for i in got) for _s, got in stops]
+            order = order_stops(j.pos_id, [x for x, _g in stops], {j.id: m3s}, {j.id: j.profile},
+                                dest_id, route)
+            stops = [stops[i] for i in order]
+            legs = leg_fits(j.profile, [m3s[i] for i in order])
+            fit = legs[-1]
             row = sortie._row(j)
-            ok = sortie.fly(j, target.system_id, target.system, empty_fit(j.profile), False, "pickup")
+            ok = True
             for si, (stop, got) in enumerate(stops):
-                if si:
-                    ok = ok and sortie.fly(j, stop.system_id, stop.system, fit, True, "pickup")
+                ok = ok and sortie.fly(j, stop.system_id, stop.system, legs[si], si > 0, "pickup")
                 items = _merge(got)
                 m3 = round(sum(i["m3"] for i in items), 2)
                 value = round(sum(i["value"] for i in items), 2)
+                after = legs[si + 1]
                 sortie.stop(j, "load", location=stop.location, location_id=stop.location_id,
-                            m3=m3, value=value, items=items, refit=fit.label if si == 0 else None,
-                            ore=fit.ore, econ=fit.econ, carried=fit.carried)
+                            m3=m3, value=value, items=items,
+                            refit=after.label if after.ore != legs[si].ore else None,
+                            ore=after.ore, econ=after.econ, carried=after.carried)
                 row["stops"].append(stop.system)
                 row["m3"] = round(row["m3"] + m3, 2)
                 row["value"] = round(row["value"] + value, 2)
             row["fit"], row["capacity"] = fit.label, round(fit.cap)
             ok = ok and sortie.fly(j, dest_id, dest_name, fit, True, "destination")
             sortie.stop(j, "unload", m3=row["m3"], refit=empty_fit(j.profile).label
-                        if dest_id != base_id or any(p.items for p in reachable) else None)
+                        if fit.ore and (dest_id != base_id or any(p.items for p in reachable)) else None)
             if not ok:
                 row["error"] = "no route"
         if not sortie.jfs:
@@ -543,47 +588,49 @@ def _convoy(out: dict, fleet: list[JF], reachable: list[PickupCargo], route: Rou
         active = [j for j in chosen if loads[j.id]]
         if not active:
             break
-        fit = {j.id: smallest_fit(j.profile, sum(i["m3"] for _p, got in loads[j.id] for i in got))
+        lead_pos = active[0].pos_id
+        m3s = {j.id: [sum(i["m3"] for p, got in loads[j.id] if p is st for i in got) for st in stops]
                for j in active}
+        order = order_stops(lead_pos, stops, m3s, {j.id: j.profile for j in active}, dest_id, route)
+        stops = [stops[i] for i in order]
+        legs = {j.id: leg_fits(j.profile, [m3s[j.id][i] for i in order]) for j in active}
+        fit = {j.id: legs[j.id][-1] for j in active}
         sortie = _Sortie(n, route, base, cynos)
         for j in active:
             j.free_t = max(j.free_t, clock)
             sortie._row(j)
-        ok = sortie.convoy([(j, empty_fit(j.profile)) for j in active], target.system_id,
-                           target.system, False, "pickup", used)
+        ok = True
+        aboard = {j.id: 0.0 for j in active}
         for si, stop in enumerate(stops):
-            if si:
-                ok = sortie.convoy([(j, fit[j.id]) for j in active], stop.system_id, stop.system,
-                                   True, "pickup", used) and ok
+            ok = sortie.convoy([(j, legs[j.id][si]) for j in active], stop.system_id, stop.system,
+                               {j.id: aboard[j.id] > 0 for j in active}, "pickup", used) and ok
             t = max(j.free_t for j in active)
             for j in active:
                 j.free_t = t
                 row = sortie._row(j)
-                f = fit[j.id]
                 got = [i for p, items in loads[j.id] if p is stop for i in items]
                 if got:
+                    before, after = legs[j.id][si], legs[j.id][si + 1]
                     items = _merge(got)
                     m3 = round(sum(i["m3"] for i in items), 2)
                     value = round(sum(i["value"] for i in items), 2)
                     sortie.stop(j, "load", location=stop.location, location_id=stop.location_id,
                                 m3=m3, value=value, items=items,
-                                refit=f.label if si == 0 else None, ore=f.ore, econ=f.econ,
-                                carried=f.carried)
+                                refit=after.label if after.ore != before.ore else None,
+                                ore=after.ore, econ=after.econ, carried=after.carried)
+                    aboard[j.id] += m3
                     row["stops"].append(stop.system)
                     row["m3"] = round(row["m3"] + m3, 2)
                     row["value"] = round(row["value"] + value, 2)
-                elif si == 0:
-                    sortie.stop(j, "refit", refit=f.label, ore=f.ore, econ=f.econ,
-                                carried=f.carried, location=stop.location)
-                row["fit"], row["capacity"] = f.label, round(f.cap)
-        ok = sortie.convoy([(j, fit[j.id]) for j in active], dest_id, dest_name, True,
-                           "destination", used) and ok
+                row["fit"], row["capacity"] = fit[j.id].label, round(fit[j.id].cap)
+        ok = sortie.convoy([(j, fit[j.id]) for j in active], dest_id, dest_name,
+                           {j.id: aboard[j.id] > 0 for j in active}, "destination", used) and ok
         more = any(p.items for p in reachable)
         t = max(j.free_t for j in active)
         for j in active:
             j.free_t = t
             sortie.stop(j, "unload", m3=sortie._row(j)["m3"],
-                        refit=empty_fit(j.profile).label if dest_id != base_id or more else None)
+                        refit=empty_fit(j.profile).label if fit[j.id].ore and (dest_id != base_id or more) else None)
             if not ok:
                 sortie._row(j)["error"] = "no route"
         used |= sortie.landed
@@ -830,13 +877,16 @@ def set_skipped(db, job_id: int, ids: set[int]) -> None:
 
 
 def job_cargo(db, job, volumes: dict[int, float], skip: set[int] = frozenset()) -> list[PickupCargo]:
-    """The job's live contracts as cargo per pickup system (minus any left out for now).
-    A type with no known volume takes its share of the contract's m3."""
+    """The job's live contracts as cargo per pickup system (minus any left out for now)."""
+    return contracts_cargo(db, [c for c in job.live if c.contract_id not in skip], volumes)
+
+
+def contracts_cargo(db, contracts, volumes: dict[int, float]) -> list[PickupCargo]:
+    """Contracts as cargo per pickup system. A type with no known volume takes its share
+    of the contract's m3."""
     from app.models import MapSystem
     by_sys: dict[int, PickupCargo] = {}
-    for c in job.live:
-        if c.contract_id in skip:
-            continue
+    for c in contracts:
         loc = c.start_location
         if not loc or not loc.system_id:
             continue
@@ -933,6 +983,109 @@ async def make_plan(job_id: int, mode: str | None = None) -> dict:
             db.add(row)
         if job.status in ("new", "accepted"):
             job.status = "hauling" if done else job.status
+        db.commit()
+        return result
+
+
+# ------------------------------------------------------------------ any bulk contracts
+# Jump Planner › Bulk Haul: pick contracts from any open bulk job and plan one tour.
+
+FREE_KEY = "jump:bulkhaul"
+OPEN_JOBS = ("new", "accepted", "hauling")
+
+
+def free_state(db) -> dict:
+    from app.services.jump import _get_json
+    return _get_json(db, FREE_KEY, {}) or {}
+
+
+def save_free_state(db, st: dict) -> None:
+    from app.services.jump import _set_json
+    _set_json(db, FREE_KEY, st)
+
+
+def open_contracts(db) -> list:
+    """Live contracts of open bulk jobs (what can still be hauled), newest jobs first."""
+    from sqlalchemy import select
+
+    from app.models import BulkJob
+    jobs = db.scalars(select(BulkJob).where(BulkJob.status.in_(OPEN_JOBS))
+                      .order_by(BulkJob.last_issued_at.desc())).all()
+    return [c for j in jobs for c in j.live]
+
+
+def split_stacks(data: dict) -> list[dict]:
+    """Stacks the plan splits over more than one hold (e.g. 50 Maelstroms as 6 per load):
+    the only cargo worth spelling out; everything else loads whole."""
+    parts: dict[tuple, list[int]] = {}
+    names: dict[tuple, tuple[str, str]] = {}
+    for s in data.get("sorties", []):
+        for r in s["jfs"]:
+            for st in r["steps"]:
+                if st["kind"] != "load":
+                    continue
+                for i in st.get("items", []):
+                    k = (st.get("at_id"), i["type_id"])
+                    parts.setdefault(k, []).append(i["qty"])
+                    names[k] = (i["name"], st.get("at") or "")
+    out = [{"name": names[k][0], "system": names[k][1], "total": sum(v), "parts": v}
+           for k, v in parts.items() if len(v) > 1]
+    return sorted(out, key=lambda x: (x["system"], x["name"]))
+
+
+def fuel_cost(db, totals: dict) -> dict:
+    """Isotopes a plan burns and what they cost at Jita buy."""
+    from app.services import prices
+    from app.services.jump import ISOTOPES
+    fuel = {int(k): v for k, v in (totals or {}).get("fuel_by_type", {}).items() if k}
+    price = prices.jita_buy(db, set(fuel))
+    return {"fuel": [(ISOTOPES.get(k, f"Type {k}"), v, v * price.get(k, 0)) for k, v in fuel.items()],
+            "fuel_isk": sum(v * price.get(k, 0) for k, v in fuel.items()),
+            "fuel_priced": all(k in price for k in fuel)}
+
+
+async def make_free_plan(contract_ids: list[int], dest_id: int | None, mode: str | None = None) -> dict:
+    """Plan one tour for any chosen bulk contracts and keep it (with its ticked steps)."""
+    from sqlalchemy import select
+
+    from app.db import session_scope, utcnow
+    from app.models import Contract, CynoPoint, MapSystem
+    from app.services import bulk, jump
+    with session_scope() as db:
+        chosen = [c for c in open_contracts(db) if c.contract_id in set(contract_ids)]
+        type_ids = {it.type_id for c in chosen for it in c.items}
+    volumes = await fill_unit_volumes(type_ids)
+    with session_scope() as db:
+        hubs = bulk.hub_systems(db)
+        if not hubs:
+            return {"error": "Download the star map first."}
+        base = hubs[0]
+        dest = db.get(MapSystem, dest_id) if dest_id else None
+        dest = dest or base
+        profs = [p for p in jump.profiles(db, enabled_only=True) if p.ready]
+        if not profs:
+            return {"error": "No jump freighter pilot is set up (Pilots & ships)."}
+        contracts = [db.get(Contract, c) for c in contract_ids]
+        contracts = [c for c in contracts if c is not None]
+        if not contracts:
+            return {"error": "Pick at least one contract."}
+        route = _route_fn(db, min(profs, key=lambda p: p.range_ly))
+        cynos = set(db.scalars(select(CynoPoint.system_id)))
+        mode = mode if mode in MODES else DEFAULT_MODE
+        other = next(m for m in MODES if m != mode)
+        cargo = contracts_cargo(db, contracts, volumes)
+        import copy
+        args = ((base.system_id, base.name), (dest.system_id, dest.name), route)
+        alt = plan(copy.deepcopy(cargo), profs, *args, cynos=cynos, mode=other)
+        result = plan(cargo, profs, *args, cynos=cynos, mode=mode)
+        result["alt"] = {"mode": other, "totals": alt["totals"]}
+        result["planned_at"] = utcnow().isoformat()
+        result["range"] = round(min(p.range_ly for p in profs), 3)
+        result["fleet"] = [{"pilot_id": p.character_id, "pilot": p.name, "ship": p.ship_name or "",
+                            "full": round(fits(p)[-1].cap), "light": round(fits(p)[0].cap)} for p in profs]
+        st = {"contracts": sorted(c.contract_id for c in contracts), "dest_id": dest.system_id,
+              "mode": mode, "plan": result, "done": []}
+        save_free_state(db, st)
         db.commit()
         return result
 

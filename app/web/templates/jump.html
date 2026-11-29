@@ -1,6 +1,6 @@
 {% extends "base.html" %}
 {% block title %}Jump Planner · {{ APP_NAME }}{% endblock %}
-{% block head %}<link rel="stylesheet" href="/static/jump.css?v={{ ASSET_V }}">{% endblock %}
+{% block head %}<link rel="stylesheet" href="/static/jump.css?v={{ ASSET_V }}">{% if tab == 'haul' %}<link rel="stylesheet" href="/static/bulk.css?v={{ ASSET_V }}">{% endif %}{% endblock %}
 {% block content %}
 {%- macro isk_fuel(units, p) -%}
   {%- set price = prices.get(p.fuel_type, 0) if p else 0 -%}
@@ -218,6 +218,52 @@
 {% endif %}
 
 {% if tab == 'haul' %}
+<section class="card bh-pick" id="bulk-pick">
+  <div class="sec-head"><h3>Bulk contracts</h3>
+    <span class="small muted">Open bulk jobs' contracts by pickup system. Tick as few or as many as you like, then plan one tour for the fleet.</span></div>
+  {% if not bh_groups %}<p class="small muted">No open bulk contracts right now (Hauling Contracts › Bulk jobs).</p>
+  {% else %}
+  <form method="post" action="/jump/bulk/plan" class="pick-form">
+    <input type="hidden" name="csrf" value="{{ csrf }}">
+    <div class="pick-grid">
+    {% for g in bh_groups %}
+      <fieldset class="pick-sys">
+        <legend><label><input type="checkbox" class="pick-all" {{ 'checked' if g.contracts | map(attribute='contract_id') | select('in', bh_chosen) | list }}>
+          <strong>{{ g.name }}</strong></label>{% if g.sec is not none %} <span class="sec-t {{ 'hs' if g.sec >= 0.45 else ('ls' if g.sec > 0 else 'ns') }}">{{ '%.1f' | format(g.sec) }}</span>{% endif %}
+          <span class="small muted">{{ g.contracts | length }} contract{{ 's' if g.contracts | length != 1 }} · {{ g.m3 | m3 }}</span></legend>
+        {% for c in g.contracts %}
+          <label class="pick-c small"><input type="checkbox" name="c" value="{{ c.contract_id }}" {{ 'checked' if c.contract_id in bh_chosen }} data-m3="{{ c.volume_m3 or 0 }}">
+            <span>{{ (c.job.title or c.job.requester) if c.job else '#' ~ c.contract_id }} <span class="muted">· #{{ c.contract_id }}</span></span>
+            <span class="muted">{{ (c.volume_m3 or 0) | m3 }}{% if c.value_isk %} · {{ c.value_isk | isk }}{% endif %}</span></label>
+        {% endfor %}
+      </fieldset>
+    {% endfor %}
+    </div>
+    <div class="toolbar pick-bar">
+      <span class="small"><strong class="pick-count">0</strong> selected · <span class="pick-m3"></span></span>
+      <button type="button" class="small" data-pick="all">All</button><button type="button" class="small" data-pick="none">None</button>
+      <span class="spacer"></span>
+      <label class="small">Deliver to <select name="dest">{% for h in bh_hubs %}<option value="{{ h.system_id }}" {{ 'selected' if h.system_id == bh_dest }}>{{ h.name }}</option>{% endfor %}</select></label>
+      <button class="primary" name="mode" value="convoy" data-busy="Planning the tour…" title="All JFs fly together: one cyno per jump">🛡 Plan · fewest cyno moves</button>
+      <button name="mode" value="fuel" data-busy="Planning the tour…" title="Each JF goes its own way: least fuel, more cynos">⛽ Least fuel</button>
+    </div>
+  </form>
+  {% endif %}
+</section>
+
+{% if bh_plan %}
+<section class="card plan-card" id="tour">
+  <div class="sec-head"><h3>Tour</h3>
+    <span class="small muted">planned {{ bh_plan.planned_at[:16].replace('T', ' ') }} EVE · {{ bh_chosen | length }} contract{{ 's' if bh_chosen | length != 1 }} · start and finish at {{ bh_plan.base }} · deliver to {{ bh_plan.dest }}</span>
+    <span class="spacer"></span>
+    <form method="post" action="/jump/bulk/clear" class="inline"><input type="hidden" name="csrf" value="{{ csrf }}"><button class="small subtle">Clear plan</button></form></div>
+  {% if bh_gone %}<div class="flash warn small">{{ bh_gone | length }} contract{{ 's' if bh_gone | length != 1 }} in this plan {{ 'are' if bh_gone | length != 1 else 'is' }} no longer open. Re-plan to drop {{ 'them' if bh_gone | length != 1 else 'it' }}.</div>{% endif %}
+  {% with plan_url='/jump/bulk/plan', step_url='/jump/bulk/step', map_back='/jump?tab=haul#tour' %}{% include "partials/tour.html" %}{% endwith %}
+</section>
+{% endif %}
+
+<details class="card paste-haul" {{ 'open' if haul }}>
+  <summary class="sec-head"><h3>Or paste items</h3> <span class="small muted">one pickup and drop, from an inventory paste (no contracts)</span></summary>
 {%- set hf = haul_form -%}
 <form method="post" action="/jump/haul" class="haul-form">
   <input type="hidden" name="csrf" value="{{ csrf }}">
@@ -300,6 +346,35 @@
     on the way out, so their volume is kept free.</p>
 {% endif %}
 {% from "partials/clip.html" import clip_script %}{{ clip_script() }}
+</details>
+<script src="/static/bulk.js?v={{ ASSET_V }}"></script>
+<script>
+(() => {
+  const f = document.querySelector('#bulk-pick .pick-form');
+  if (!f) return;
+  const boxes = () => [...f.querySelectorAll('input[name=c]')];
+  const fmt = n => n >= 1e6 ? (n / 1e6).toFixed(2) + 'M m³' : n >= 1e3 ? (n / 1e3).toFixed(1) + 'k m³' : Math.round(n) + ' m³';
+  function sync() {
+    f.querySelectorAll('.pick-sys').forEach(fs => {
+      const cs = [...fs.querySelectorAll('input[name=c]')], on = cs.filter(c => c.checked).length;
+      const all = fs.querySelector('.pick-all');
+      all.checked = on > 0; all.indeterminate = on > 0 && on < cs.length;
+    });
+    const on = boxes().filter(c => c.checked);
+    f.querySelector('.pick-count').textContent = on.length;
+    f.querySelector('.pick-m3').textContent = fmt(on.reduce((s, c) => s + (+c.dataset.m3 || 0), 0));
+  }
+  f.addEventListener('change', e => {
+    if (e.target.classList.contains('pick-all'))
+      e.target.closest('.pick-sys').querySelectorAll('input[name=c]').forEach(c => { c.checked = e.target.checked; });
+    sync();
+  });
+  f.querySelectorAll('[data-pick]').forEach(b => b.addEventListener('click', () => {
+    boxes().forEach(c => { c.checked = b.dataset.pick === 'all'; }); sync();
+  }));
+  sync();
+})();
+</script>
 {% endif %}
 
 {% if tab == 'pilots' %}

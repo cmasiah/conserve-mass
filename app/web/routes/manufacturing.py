@@ -4,7 +4,7 @@ import json
 
 from fastapi import APIRouter, Depends, Form, HTTPException, Request
 from fastapi.responses import JSONResponse, RedirectResponse
-from sqlalchemy import select
+from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 from app.db import get_db, session_scope, utcnow
@@ -100,6 +100,55 @@ def _freshness(db: Session, public: dict, now) -> dict:
     return out
 
 
+def _money(res: mfg.Result, data: dict) -> dict:
+    """Where the money goes: each product's sale (gross, fees, shipping to the market,
+    net), the costs (bought, from stock at market value, job fees, copies), the profit,
+    and in plain words what drives a loss."""
+    units: dict[int, int] = {}
+    for r in data["rows"]:
+        units[r["type_id"]] = units.get(r["type_id"], 0) + r["units"]
+    products = []
+    for tid, n in units.items():
+        sv = res.sell.get(tid) or {}
+        gross = (sv.get("gross") or 0) * n
+        export = (sv.get("export") or 0) * n
+        net = (sv.get("net") or 0) * n
+        products.append({"type_id": tid, "name": res.names.get(tid, str(tid)), "units": n,
+                         "each": sv.get("gross") or 0, "gross": gross, "fees": gross - net - export,
+                         "export": export, "net": net, "source": sv.get("source", ""),
+                         "fee_pct": sv.get("fee_pct", 0), "priced": bool(sv.get("gross"))})
+    stock_part = max(0.0, res.material_cost_before - res.material_cost)
+    costs = [("Materials to buy", res.material_cost, "at the prices on the Prices tab"),
+             ("Materials from stock", stock_part, "what you already own, counted at market value"),
+             ("Job fees", res.job_cost_before, "index, facility tax and SCC for every job"),
+             ("Blueprint copies", res.bpc_cost, "the cost per run you've set")]
+    total = res.total_before
+    gross = sum(p["gross"] for p in products)
+    net = sum(p["net"] for p in products)
+    why = []
+    profit = res.profit
+    if profit is not None and profit < 0:
+        why.append(f"Making it costs {total:,.0f} ISK; selling brings {net:,.0f} after fees and shipping.")
+        drains = [(c[0], c[1]) for c in costs if c[1] > 0]
+        fees = sum(p["fees"] for p in products)
+        export = sum(p["export"] for p in products)
+        if export:
+            drains.append(("Shipping the product to the market", export))
+        if fees:
+            drains.append(("Market fees", fees))
+        drains.sort(key=lambda x: -x[1])
+        why += [f"{name}: {v:,.0f} ISK ({v / gross * 100:.0f}% of the sale)" if gross else f"{name}: {v:,.0f} ISK"
+                for name, v in drains[:3]]
+        if stock_part and stock_part >= -profit:
+            why.append("Without counting your own stock at market value it would show a profit: "
+                       "the loss is what that stock could sell for instead.")
+    one = products[0] if len(products) == 1 and products[0]["units"] else None
+    return {"products": products, "costs": costs, "total": total, "gross": gross, "net": net,
+            "profit": profit, "why": why,
+            "per_unit": {"cost": total / one["units"], "net": one["net"] / one["units"],
+                         "gross": one["each"]} if one else None}
+
+
 def _profit_shade(profit: float | None) -> str:
     """KPI background for the profit: greener the bigger (log scale, 10M pale to 1B deep)."""
     import math
@@ -148,6 +197,16 @@ def _price_list(db: Session, s: dict) -> dict:
     return out
 
 
+def _isk_amount(text: str) -> float | None:
+    t = (text or "").strip().lower().replace(",", "").replace("isk", "")
+    mult = {"k": 1e3, "m": 1e6, "b": 1e9}.get(t[-1:], 1)
+    try:
+        v = float(t[:-1] if mult != 1 else t) * mult
+    except ValueError:
+        return None
+    return v if v > 0 else None
+
+
 def _price_ctx(db: Session, data: dict) -> dict:
     """What the price settings (Settings tab and the Build page drawer) need."""
     rec = mfg.recipes(db)
@@ -155,8 +214,22 @@ def _price_ctx(db: Session, data: dict) -> dict:
     counts: dict[str, int] = {}
     for c in supply.categories_for(db, bought).values():
         counts[c] = counts.get(c, 0) + 1
+    s = mfg.settings(db)
+    srcs = s.get("item_sources") or {}
+    src_names = mfg.names(db, {int(k) for k in srcs if str(k).isdigit()})
     return {"categories": supply.CATEGORIES, "source_choices": supply.SOURCE_CHOICES,
-            "cat_defaults": supply.CATEGORY_DEFAULTS, "cat_counts": counts, "max_markets": supply.MAX_MARKETS}
+            "cat_defaults": supply.CATEGORY_DEFAULTS, "cat_counts": counts, "max_markets": supply.MAX_MARKETS,
+            "never_lines": "\n".join(rule_label(db, e) for e in s.get("never_build") or []),
+            "fixed_lines": "\n".join(f"{rule_label(db, e)} {_isk_text(v)}" for e, v in (s.get("fixed_buy") or {}).items()),
+            "item_src_rows": sorted(((int(k), src_names.get(int(k), k), v) for k, v in srcs.items() if str(k).isdigit()),
+                                    key=lambda x: str(x[1]))}
+
+
+def _isk_text(v: float) -> str:
+    for div, suf in ((1e9, "b"), (1e6, "m"), (1e3, "k")):
+        if v >= div:
+            return f"{v / div:g}{suf}"
+    return f"{v:g}"
 
 
 @router.get("")
@@ -226,6 +299,7 @@ async def page(request: Request, tab: str = "build", db: Session = Depends(get_d
                                  if r.get("kind") == "capital" and r["type_id"] not in skip
                                  and res.sell.get(r["type_id"]) and res.sell[r["type_id"]]["note"] is None), None)
         ctx["profit_style"] = _profit_shade(res.profit)
+        ctx["money"] = _money(res, data)
         units: dict[int, int] = {}
         for r in data["rows"]:
             if r.get("enabled", True):
@@ -301,7 +375,9 @@ def _tree(db: Session, res: mfg.Result, data: dict) -> list[dict]:
         return {"type_id": type_id, "name": res.names.get(type_id, f"Type {type_id}"), "qty": qty,
                 "have": res.stock.get(type_id, 0), "stock": res.plan.from_stock.get(type_id, 0),
                 "jobs": res.plan.from_jobs.get(type_id, 0), "price": pr, "short": det.get("short") or "",
-                "made": type_id in rec, "buy_choice": type_id in buy}
+                "to_buy": res.plan.buy.get(type_id, 0),
+                "made": type_id in rec, "buy_choice": type_id in buy or type_id in (res.never or set()),
+                "never": type_id in (res.never or set()), "fixed": bool(det.get("fixed"))}
 
     def node(type_id: int, qty: int, seen: frozenset, step=None, mats=None, runs=None, njobs=None) -> dict:
         step = step or steps.get(type_id)
@@ -314,9 +390,15 @@ def _tree(db: Session, res: mfg.Result, data: dict) -> list[dict]:
                 else:
                     leaf = base(tid, q)
                     leaf["isk"] = q * leaf["price"]
+                    leaf["ok"] = leaf["to_buy"] == 0 and bool(leaf["stock"] or leaf["jobs"])
+                    if leaf["ok"]:
+                        leaf["isk"] = 0.0
                     cat = (res.price_detail.get(tid) or {}).get("category") or "other"
                     raw.setdefault(cat, []).append(leaf)
-        n.update(step=step, children=kids,
+        to_make = step.units_needed if step is not None else 0
+        covered_all = (step is None and n["to_buy"] == 0 and
+                       (type_id in res.plan.demand or not n["made"] or n["stock"] or n["jobs"]))
+        n.update(step=step, children=kids, to_make=to_make, ok=covered_all,
                  raw=[{"key": c, "label": labels.get(c, c), "items": items,
                        "isk": sum(i["isk"] for i in items)}
                       for c, items in sorted(raw.items(), key=lambda kv: order.get(kv[0], 99))],
@@ -519,6 +601,8 @@ async def edit_step(request: Request, type_id: int, db: Session = Depends(get_db
     require_csrf(request, str(form.get("csrf", "")))
     row = mfg.draft(db)
     data = mfg.project_data(row)
+    if form.get("cycle"):
+        _cycle(db, data, type_id)
     if "buy" in form:
         buy = set(data["buy"])
         (buy.add if form.get("buy") == "1" else buy.discard)(type_id)
@@ -538,6 +622,53 @@ async def edit_step(request: Request, type_id: int, db: Session = Depends(get_db
     mfg.save_project_data(row, data)
     db.commit()
     return _back(request, anchor="steps")
+
+
+def _cycle(db: Session, data: dict, type_id: int) -> None:
+    """The per-item button on the production tree: Build → Buy at JBV → Buy by market
+    depth → Buy by depth + shipping → Build. Raw materials cycle the three buy prices.
+    The price choice is kept for the item (every build); build-or-buy is this build's."""
+    s = mfg.settings(db)
+    srcs = dict(s.get("item_sources") or {})
+    made = type_id in mfg.recipes(db)
+    group = supply.groups_for(db, {type_id}).get(type_id, "")
+    never = supply.rule_hit(s.get("never_build") or [], type_id, group)
+    buy = set(data["buy"])
+    cat = supply.categories_for(db, {type_id}).get(type_id)
+    cur = srcs.get(str(type_id)) or supply.source_for(s, cat)[0] + ("+ship" if supply.source_for(s, cat)[1] else "")
+    states = ([] if (not made or never) else [None]) + list(supply.ITEM_CYCLE)
+    if made and not never and type_id not in buy:
+        i = 0
+    else:
+        i = states.index(cur) if cur in states else (len(states) - 1)
+    nxt = states[(i + 1) % len(states)]
+    if nxt is None:
+        buy.discard(type_id)
+    else:
+        srcs[str(type_id)] = nxt
+        if made and not never:
+            buy.add(type_id)
+    data["buy"] = sorted(buy)
+    mfg.save_settings(db, {"item_sources": srcs})
+
+
+def _resolve_rule(db: Session, name: str) -> str | None:
+    """An item or group name (any case) -> a rule entry: the group name, or "t<type id>"."""
+    from app.models import SdeGroup, SdeType
+    n = name.strip()
+    if not n:
+        return None
+    g = db.scalar(select(SdeGroup.name).where(func.lower(SdeGroup.name) == n.lower()))
+    if g:
+        return g
+    t = db.scalar(select(SdeType.type_id).where(func.lower(SdeType.name) == n.lower()))
+    return f"t{t}" if t else None
+
+
+def rule_label(db: Session, entry: str) -> str:
+    if entry.startswith("t") and entry[1:].isdigit():
+        return mfg.names(db, {int(entry[1:])}).get(int(entry[1:]), entry)
+    return entry
 
 
 @router.post("/buy-bulk")
@@ -914,6 +1045,37 @@ async def save_price_settings(request: Request, db: Session = Depends(get_db)):
         vals["sell_market"] = str(form.get("sell_market"))
     if form.get("sell_mode") in supply.SELL_MODES:
         vals["sell_mode"] = str(form.get("sell_mode"))
+    bad = []
+    cur = mfg.settings(db)
+    known = {rule_label(db, e): e for e in list(cur.get("never_build") or []) + list((cur.get("fixed_buy") or {}))}
+    if "never_build" in form:
+        entries = []
+        for line in str(form.get("never_build")).splitlines():
+            e = _resolve_rule(db, line) or known.get(line.strip())
+            if e:
+                entries.append(e)
+            elif line.strip():
+                bad.append(line.strip())
+        vals["never_build"] = list(dict.fromkeys(entries))
+    if "fixed_buy" in form:
+        fixed = {}
+        for line in str(form.get("fixed_buy")).splitlines():
+            line = line.strip()
+            if not line:
+                continue
+            name, _, price = line.rpartition(" ")
+            e, v = _resolve_rule(db, name) or known.get(name.strip()), _isk_amount(price)
+            if e and v:
+                fixed[e] = v
+            else:
+                bad.append(line)
+        vals["fixed_buy"] = fixed
+    if form.get("item_src_clear"):
+        srcs = dict(mfg.settings(db).get("item_sources") or {})
+        srcs.pop(str(form.get("item_src_clear")), None)
+        vals["item_sources"] = srcs
+    if bad:
+        flash(request, "Not an item or group: " + "; ".join(bad[:5]) + ". The rest was saved.", "error")
     for k, lo, hi in (("decompress_yield", 1, 100), ("alchemy_yield", 1, 100)):
         v = _float(form.get(k))
         if v is not None:
@@ -922,7 +1084,8 @@ async def save_price_settings(request: Request, db: Session = Depends(get_db)):
         vals["sell_source"] = str(form.get("sell_source"))
     mfg.save_settings(db, vals)
     db.commit()
-    flash(request, "Prices and fees saved.")
+    if not bad:
+        flash(request, "Prices and fees saved.")
     if form.get("back") == "build":
         return _back(request, anchor="tree")
     return _back(request, "settings", "prices")

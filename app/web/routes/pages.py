@@ -336,6 +336,7 @@ def characters(request: Request, tab: str = "list", db: Session = Depends(get_db
                   tracking={c.character_id: {t.key: char_svc.is_on(c, t.key) for t in char_svc.TOGGLES}
                             for c in chars},
                   optional={c.character_id: char_svc.optional_missing(c) for c in chars},
+                  scope_sum={c.character_id: char_svc.scope_summary(c) for c in chars},
                   courier_scopes=set(COURIER_SCOPES), personal_scopes=set(PERSONAL_SCOPES),
                   corp_scopes=set(CORP_INDUSTRY_SCOPES), tab=tab, tabs=CHAR_TABS,
                   implants=charinfo.implant_rows(db, shown) if tab == "implants" else {},
@@ -361,6 +362,8 @@ def character_card(request: Request, character_id: int, db: Session = Depends(ge
         "imp": charinfo.implant_rows(db, [ch])[character_id],
         "sk": charinfo.skill_rows(db, [ch])[character_id],
         "q": charinfo.queue_rows(db, [ch])[character_id],
+        "scopes": char_svc.scope_summary(ch),
+        "relink": f"/auth/login?profile={'industry' if ch.link_role == 'director' else 'personal'}&clones=1&more=1",
         "now": utcnow(), "csrf": csrf_token(request)})
 
 
@@ -552,7 +555,7 @@ async def check_updates(request: Request, csrf: str = Form("")):
     elif info.update_available:
         flash(request, info.available_text, "update")
     else:
-        flash(request, f"You're up to date ({info.current_label}).", "update")
+        flash(request, f"You're up to date ({info.current_label}).", "update-ok")
     return _redirect("/system")
 
 

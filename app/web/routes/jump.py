@@ -82,7 +82,101 @@ async def planner(request: Request, tab: str = "route", pilot: int = 0, frm: str
         ctx["pilot_rows"] = {jp.character_id: jp for jp in db.scalars(select(JumpPilot))}
     if tab == "haul":
         ctx["haul_form"] = {"round_trip": True, "pilots": [p.character_id for p in ready]}
+        ctx.update(_bulk_haul_ctx(db))
     return render(request, "jump.html", **ctx)
+
+
+def _bulk_haul_ctx(db: Session) -> dict:
+    """Bulk Haul: open bulk contracts by pickup system, the chosen ones, and the saved tour."""
+    import json as _json
+
+    from app.services import bulk, bulk_plan
+    st = bulk_plan.free_state(db)
+    chosen = set(st.get("contracts") or [])
+    groups: dict = {}
+    for c in bulk_plan.open_contracts(db):
+        loc = c.start_location
+        sid = loc.system_id if loc else None
+        g = groups.get(sid)
+        if g is None:
+            ms = db.get(MapSystem, sid) if sid else None
+            g = groups[sid] = {"name": ms.name if ms else (loc.system_name if loc else "Unknown"),
+                               "sec": ms.security if ms else None, "contracts": [], "m3": 0.0}
+        g["contracts"].append(c)
+        g["m3"] += c.volume_m3 or 0
+    hubs = bulk.hub_systems(db)
+    out = {"bh_groups": sorted(groups.values(), key=lambda g: (-g["m3"], g["name"])),
+           "bh_chosen": chosen, "bh_hubs": hubs, "bh_dest": st.get("dest_id") or (hubs[0].system_id if hubs else None),
+           "bh_plan": None}
+    data = st.get("plan")
+    if data and data.get("sorties") is not None:
+        done = set(st.get("done") or [])
+        sorties = []
+        for s in data.get("sorties", []):
+            steps = bulk_plan.steps(s)
+            sorties.append({"s": s, "steps": len(steps), "done": sum(1 for x in steps if x["id"] in done),
+                            "jfs": [{"r": r, "done": sum(1 for x in r["steps"] if x["id"] in done)}
+                                    for r in s["jfs"]]})
+        plan_map, map_steps = bulk_plan.plan_map(db, data)
+        total = sum(x["steps"] for x in sorties)
+        live = {c.contract_id for g in groups.values() for c in g["contracts"]}
+        out.update(bh_plan=data, plan=data, sorties=sorties, plan_map=plan_map, map_steps=map_steps,
+                   cynos=bulk_plan.cyno_plan(data, lambda a, b: svc.gate_jumps(db, a, b)), done=done,
+                   total_steps=total, progress=round(100 * len(done) / total) if total else 0,
+                   cost=bulk_plan.fuel_cost(db, data.get("totals")),
+                   alt_cost=bulk_plan.fuel_cost(db, data["alt"]["totals"]) if data.get("alt") else None,
+                   MODES=bulk_plan.MODES, splits=bulk_plan.split_stacks(data),
+                   bh_gone=sorted(chosen - live), bh_json=_json)
+    return out
+
+
+@router.post("/bulk/plan")
+async def bulk_haul_plan(request: Request, db: Session = Depends(get_db)):
+    """Plan one tour for the bulk contracts picked on Bulk Haul."""
+    from app.services import bulk_plan
+    form = await request.form()
+    require_csrf(request, str(form.get("csrf", "")))
+    ids = [int(v) for v in form.getlist("c") if str(v).isdigit()]
+    if not ids:
+        st = bulk_plan.free_state(db)
+        ids = list(st.get("contracts") or [])
+    dest = str(form.get("dest", ""))
+    mode = str(form.get("mode", "")) or None
+    db.commit()
+    if not ids:
+        flash(request, "Tick at least one contract to plan.", "error")
+        return _back("haul")
+    res = await bulk_plan.make_free_plan(ids, int(dest) if dest.isdigit() else None, mode)
+    if res.get("error"):
+        flash(request, res["error"], "error")
+    return RedirectResponse("/jump?tab=haul#tour", status_code=303)
+
+
+@router.post("/bulk/step")
+def bulk_haul_step(request: Request, csrf: str = Form(""), step: str = Form(""), done: int = Form(1),
+                   db: Session = Depends(get_db)):
+    from app.services import bulk_plan
+    require_csrf(request, csrf)
+    st = bulk_plan.free_state(db)
+    if not st.get("plan"):
+        return JSONResponse({"ok": False}, status_code=404)
+    ids = set(st.get("done") or [])
+    (ids.add if done else ids.discard)(step)
+    st["done"] = sorted(ids)
+    bulk_plan.save_free_state(db, st)
+    db.commit()
+    if request.headers.get("x-requested-with") == "fetch":
+        return JSONResponse({"ok": True, "done": len(ids)})
+    return RedirectResponse("/jump?tab=haul#tour", status_code=303)
+
+
+@router.post("/bulk/clear")
+def bulk_haul_clear(request: Request, csrf: str = Form(""), db: Session = Depends(get_db)):
+    from app.services import bulk_plan
+    require_csrf(request, csrf)
+    bulk_plan.save_free_state(db, {})
+    db.commit()
+    return _back("haul")
 
 
 @router.get("/systems")
@@ -134,6 +228,7 @@ async def haul(request: Request, db: Session = Depends(get_db)):
            "haul_form": {"items": text, "round_trip": round_trip, "pilots": list(chosen_ids),
                          "reward": str(form.get("reward", "")),
                          "fits": {h.profile.character_id: h for h in haulers}}}
+    ctx.update(_bulk_haul_ctx(db))
     if not items:
         flash(request, "Paste the items to haul first.", "error")
     elif not haulers:

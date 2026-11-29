@@ -3,10 +3,12 @@ from contextlib import asynccontextmanager
 from pathlib import Path
 
 from fastapi import FastAPI, Request
+from fastapi.exception_handlers import http_exception_handler
 from fastapi.responses import JSONResponse, RedirectResponse
 from fastapi.staticfiles import StaticFiles
 from sqlalchemy import text
 from sqlalchemy.exc import OperationalError
+from starlette.exceptions import HTTPException as StarletteHTTPException
 from starlette.middleware.sessions import SessionMiddleware
 
 from app.config import APP_NAME, APP_VERSION, get_settings
@@ -95,6 +97,33 @@ def error_page(request: Request, status: int, *, icon: str, title: str, message:
         "back_url": back, "back_label": "Go back" if back != "/" else "Home",
         "when": f"{utcnow():%Y-%m-%d %H:%M:%S}",
     }, status_code=status)
+
+
+# A POST-only page opened with GET (refreshing after a form, the back button, a restart
+# mid-click): go to the page it belongs to instead of a bare "Method Not Allowed".
+GET_HOMES = {"/jump/haul": "/jump?tab=haul"}
+
+
+def _get_home(path: str) -> str:
+    if path in GET_HOMES:
+        return GET_HOMES[path]
+    from starlette.routing import Match
+    parts = path.rstrip("/").split("/")
+    while len(parts) > 1:
+        parts.pop()
+        cand = "/".join(parts) or "/"
+        scope = {"type": "http", "path": cand, "method": "GET"}
+        if any(r.matches(scope)[0] == Match.FULL for r in app.routes if hasattr(r, "matches")):
+            return cand
+    return "/"
+
+
+@app.exception_handler(StarletteHTTPException)
+async def _http_error(request: Request, exc: StarletteHTTPException):
+    if (exc.status_code == 405 and request.method in ("GET", "HEAD")
+            and "text/html" in request.headers.get("accept", "")):
+        return RedirectResponse(_get_home(request.url.path), status_code=303)
+    return await http_exception_handler(request, exc)
 
 
 @app.exception_handler(OperationalError)
