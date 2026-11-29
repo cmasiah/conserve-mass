@@ -66,6 +66,9 @@ def start() -> None:
     from app.services import mfg, sde
     scheduler.add_job(_guarded(mfg.refresh_public), IntervalTrigger(hours=1), id="mfg_public",
                       next_run_time=datetime.now() + timedelta(minutes=2))
+    from app.services import jump as jump_svc
+    scheduler.add_job(_guarded(jump_svc.refresh_incursions), IntervalTrigger(minutes=30), id="incursions",
+                      next_run_time=datetime.now() + timedelta(minutes=1))
     scheduler.add_job(_guarded(sde.ensure_sde), IntervalTrigger(hours=12), id="mfg_sde",
                       next_run_time=datetime.now() + timedelta(minutes=5))
     # Wallet, market orders, planets (characters linked with the "wallet & PI" scopes) and

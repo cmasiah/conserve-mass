@@ -139,7 +139,7 @@
             {% else %}
               <span class="jstep-n">⛩</span>
               <span class="jstep-body"><strong>Gate to {{ st.to }}</strong>
-                <span class="small muted">{{ st.gates if st.gates is not none else 'Some' }} gate{{ 's' if st.gates != 1 }} from {{ st.from }}: high-sec can't be jumped into</span></span>
+                <span class="small muted">{{ st.gates if st.gates is not none else 'Some' }} gate{{ 's' if st.gates != 1 }} from {{ st.from }}: {{ st.why or "high-sec can't be jumped into" }}</span></span>
             {% endif %}
           </li>
         {% endfor %}
@@ -168,7 +168,7 @@
     {% else %}<tr><td colspan="6" class="muted">{{ 'Gates only.' if r.landing else 'Already there.' }}</td></tr>{% endfor %}
     {% if r.landing %}
       <tr class="gate-row"><td class="muted">⛩</td><td colspan="5">Then <strong>{{ r.gate_jumps if r.gate_jumps is not none else 'some' }} gate jump{{ 's' if r.gate_jumps != 1 }}</strong>
-        from {{ r.landing.name }} to {{ r.dest.name }} (high-sec can't be jumped into).</td></tr>
+        from {{ r.landing.name }} to {{ r.dest.name }} ({{ r.landing_why }}).</td></tr>
     {% endif %}
     </tbody>
   </table>
@@ -195,7 +195,7 @@
     <div class="fold-body">
       {% if ln.route and ln.route.error %}<div class="small bad-text">{{ ln.route.error }}</div>
       {% elif ln.route %}
-        <div class="small muted">Route: {{ ln.start.name }}{% for leg in ln.route.legs %} → {{ leg.to.name }}{% endfor %}{% if ln.route.landing %} ⛩ gates to {{ ln.end.name }} (high-sec; the Route tab counts them){% endif %}
+        <div class="small muted">Route: {{ ln.start.name }}{% for leg in ln.route.legs %} → {{ leg.to.name }}{% endfor %}{% if ln.route.landing %} ⛩ gates to {{ ln.end.name }} ({{ ln.route.landing_why }}; the Route tab counts them){% endif %}
           · {{ '%.3f' | format(ln.route.total_ly) }} LY · {{ isk_fuel(ln.route.fuel, chosen) }} per trip</div>
       {% endif %}
       {% for t in ln.trips %}
@@ -463,6 +463,28 @@
 {% endif %}
 
 {% if tab == 'cynos' %}
+  <section class="card jam-card">
+    <div class="sec-head"><h3>🚫 Can't light a cyno here</h3>
+      <span class="small muted">Routes never land in these; a jammed destination is reached like high-sec (land nearby, take the gates).
+        Incursions come from ESI every 30 min{% if incursions_at %} (last {{ incursions_at[11:16] }} EVE){% endif %}; ESI doesn't list cyno jammers, so add those yourself.</span></div>
+    <form method="post" action="/jump/jammed/add" class="plan-form">
+      <input type="hidden" name="csrf" value="{{ csrf }}">
+      <label>System <span class="ac"><input name="system" data-ac placeholder="system with a cyno jammer" autocomplete="off" required></span></label>
+      <label>Note <input name="note" placeholder="e.g. Tenebrex, seen 2026-11-29"></label>
+      <button>Mark cyno-jammed</button>
+    </form>
+    <table class="compact">
+      <thead><tr><th>System</th><th>Region</th><th>Why</th><th></th></tr></thead>
+      <tbody>
+      {% for sid, s, why, mine in jammed_rows %}
+        <tr><td><strong>{{ s.name if s else sid }}</strong>{% if s %} <span class="sec {{ 'hs' if s.security >= 0.45 else ('ls' if s.security > 0 else 'ns') }}">{{ '%.1f' | format(s.security) }}</span>{% endif %}</td>
+          <td class="small">{{ s.region_name if s else '' }}</td><td class="small">{{ why }}</td>
+          <td class="num">{% if mine %}<form method="post" action="/jump/jammed/{{ sid }}/delete" class="inline"><input type="hidden" name="csrf" value="{{ csrf }}"><button class="small subtle">Remove</button></form>{% else %}<span class="small muted">from ESI</span>{% endif %}</td></tr>
+      {% else %}<tr><td colspan="4" class="muted">None known right now.</td></tr>{% endfor %}
+      </tbody>
+    </table>
+  </section>
+
   <form method="post" action="/jump/cynos/add" class="card plan-form">
     <input type="hidden" name="csrf" value="{{ csrf }}">
     <label>System <span class="ac"><input name="system" data-ac placeholder="low/null-sec system" autocomplete="off" required></span></label>

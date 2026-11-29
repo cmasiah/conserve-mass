@@ -339,6 +339,12 @@ def test_pilots_and_cyno_pages(client, world):
     world.expire_all()
     assert world.get(CynoPoint, 3).label == "alt"
     assert "Null3" in client.get("/jump?tab=cynos").text
+    # Mark a cyno jammer; it's listed and can be removed.
+    client.post("/jump/jammed/add", data={"csrf": "t", "system": "low2", "note": "Tenebrex"})
+    html = client.get("/jump?tab=cynos").text
+    assert "Can't light a cyno here" in html and "cyno jammer: Tenebrex" in html
+    client.post("/jump/jammed/2/delete", data={"csrf": "t"})
+    assert "cyno jammer: Tenebrex" not in client.get("/jump?tab=cynos").text
 
 
 # ------------------------------------------------------------------ search, feedback, ledger
@@ -463,3 +469,29 @@ def test_esi_unreachable_still_plans_a_high_sec_trip(client, monkeypatch):
     monkeypatch.setattr(esi, "get", boom)
     html = client.get("/jump?tab=route&frm=jita&to=ac2e-3&trip=loaded_empty").text
     assert "AC2E-3 → Jita" in html and "round trip" in html
+
+
+def test_incursion_and_jammed_systems_are_never_landed_in(world, monkeypatch):
+    from app.services import jump
+    from app.services.jump import plan_route
+    base = plan_route(world, 30000142, 4, _profile(range_ly=10))
+    assert [lg.to.system_id for lg in base.legs] == [2, 4]            # Low2 then AC2E-3
+
+    async def fake_get(path, **kw):
+        assert path == "/incursions"
+        return [{"constellation_id": 1, "state": "established", "infested_solar_systems": [2]}]
+    monkeypatch.setattr(jump.esi, "get", fake_get)
+    assert asyncio.run(jump.refresh_incursions()) == 1
+    world.expire_all()
+    assert jump.jammed(world) == {2: "incursion (established)"}
+    r = plan_route(world, 30000142, 4, _profile(range_ly=10))
+    assert 2 not in [lg.to.system_id for lg in r.legs] and r.legs[-1].to.system_id == 4
+    # A jammed destination: land nearby and take the gates, saying why.
+    jump.set_jammed(world, 4, "Tenebrex")
+    world.commit()
+    r = plan_route(world, 30000142, 4, _profile(range_ly=10))
+    assert r.landing is not None and r.landing.system_id != 4 and "cyno-jammed" in r.landing_why
+    assert jump.jammed(world)[4] == "cyno jammer: Tenebrex"
+    jump.set_jammed(world, 4, None)
+    world.commit()
+    assert 4 not in jump.jammed(world)

@@ -920,6 +920,7 @@ async def make_plan(job_id: int, mode: str | None = None) -> dict:
     from app.db import session_scope, utcnow
     from app.models import BulkJob, BulkPlan, CynoPoint, MapSystem
     from app.services import bulk, jump
+    await jump.ensure_incursions()     # never land in a jammed system
     with session_scope() as db:
         job = db.get(BulkJob, job_id)
         type_ids = {it.type_id for c in job.live for it in c.items}
@@ -1051,6 +1052,7 @@ async def make_free_plan(contract_ids: list[int], dest_id: int | None, mode: str
     from app.db import session_scope, utcnow
     from app.models import Contract, CynoPoint, MapSystem
     from app.services import bulk, jump
+    await jump.ensure_incursions()     # never land in a jammed system
     with session_scope() as db:
         chosen = [c for c in open_contracts(db) if c.contract_id in set(contract_ids)]
         type_ids = {it.type_id for c in chosen for it in c.items}
