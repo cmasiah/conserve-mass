@@ -1,0 +1,10 @@
+{# Offer the in-game 2D layout for the map until it's downloaded. Needs: map, back, schematic_status #}
+{% if map and not map.schematic %}
+<form method="post" action="/jump/map/schematic" class="jmap-schematic small">
+  <input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="back" value="{{ back or '' }}">
+  {% set st = schematic_status if schematic_status is defined and schematic_status else {} %}
+  {% if st.state == 'running' %}Downloading the in-game 2D layout… refresh in a minute.
+  {% else %}<button class="small" title="Download the in-game 2D map's layout (CCP's static data, a few MB) to switch this map between real positions and the 2D schematic">In-game 2D layout</button>
+    {% if st.state == 'failed' %}<span class="bad-text" title="{{ st.error }}">last try failed</span>{% endif %}{% endif %}
+</form>
+{% endif %}

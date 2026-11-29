@@ -84,19 +84,27 @@ def bulk_job(request: Request, job_id: int, db: Session = Depends(get_db)):
     per_contract = {c.contract_id: _items(db, [c]) for c in job.contracts}
     plan = json.loads(job.plan.data) if job.plan else None
     done = set(json.loads(job.plan.done)) if job.plan else set()
-    trips = []
-    for t in (plan or {}).get("trips", []):
-        st = bulk_plan.steps(t)
-        trips.append({"t": t, "steps": st, "done": sum(1 for s in st if s["id"] in done),
-                      "clip": {s["id"]: clipboard_text([(i["name"], i["qty"]) for i in s["stop"]["items"]])
-                               for s in st if s["kind"] == "load"}})
-    stale = bool(job.plan and job.plan.fingerprint != bulk_plan.current_fingerprint(db, job))
-    total_steps = sum(len(x["steps"]) for x in trips)
+    old_plan = bool(plan and plan.get("version") != bulk_plan.PLAN_VERSION)
+    if old_plan:
+        plan = None
+    sorties, plan_map, map_steps, cynos = [], None, [], []
+    if plan:
+        for s in plan.get("sorties", []):
+            st = bulk_plan.steps(s)
+            sorties.append({"s": s, "steps": len(st), "done": sum(1 for x in st if x["id"] in done),
+                            "jfs": [{"r": r, "done": sum(1 for x in r["steps"] if x["id"] in done)}
+                                    for r in s["jfs"]]})
+        from app.services.jump import gate_jumps
+        plan_map, map_steps = bulk_plan.plan_map(db, plan)
+        cynos = bulk_plan.cyno_plan(plan, lambda a, b: gate_jumps(db, a, b))
+    stale = bool(job.plan and (old_plan or job.plan.fingerprint != bulk_plan.current_fingerprint(db, job)))
+    total_steps = sum(x["steps"] for x in sorties)
     return render(request, "contracts_bulk_job.html", job=job, pickups=picks, items=items,
                   hubs=hub_list, nearest=nearest, per_contract=per_contract,
                   dest=db.get(MapSystem, job.dest_system_id) if job.dest_system_id else None,
                   price_source=prices.source_of(db, type_ids), statuses=JOB_STATUSES,
-                  plan=plan, trips=trips, done=done, stale=stale, total_steps=total_steps,
+                  plan=plan, sorties=sorties, plan_map=plan_map, map_steps=map_steps,
+                  cynos=cynos, old_plan=old_plan, schematic_status=_schematic(db), done=done, stale=stale, total_steps=total_steps,
                   progress=round(100 * len(done) / total_steps) if total_steps else 0,
                   cost=bulk_plan.costs(db, job, plan) if plan else None,
                   pricing=bulk_plan.pricing_settings(db), still_there=_still_there(db, job, picks),
@@ -106,6 +114,11 @@ def bulk_job(request: Request, job_id: int, db: Session = Depends(get_db)):
                   now=utcnow(), open_jobs=open_job_count(db), new_jobs=new_job_count(db),
                   waiting_jobs=waiting_job_count(db),
                   FINISHED_EX=FINISHED_EX)
+
+
+def _schematic(db: Session) -> dict:
+    from app.services.jump import schematic_status
+    return schematic_status(db)
 
 
 def _still_there(db: Session, job: BulkJob, picks) -> dict[int, dict]:
@@ -203,7 +216,8 @@ async def bulk_plan_now(request: Request, job_id: int, csrf: str = Form("")):
         flash(request, result["error"], "error")
     else:
         t = result["totals"]
-        msg = f"Planned {t['trips']} trip{'s' if t['trips'] != 1 else ''} in {t['waves']} wave{'s' if t['waves'] != 1 else ''}, {t['jumps']} jumps."
+        msg = (f"Planned {t['sorties']} sortie{'s' if t['sorties'] != 1 else ''} with "
+               f"{t['pilots']} JF{'s' if t['pilots'] != 1 else ''}, {t['jumps']} jumps.")
         if result.get("unreachable"):
             msg += f" Can't reach: {', '.join(result['unreachable'])}."
         if result.get("too_big"):

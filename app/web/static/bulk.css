@@ -34,9 +34,9 @@ td.nearest { color: var(--ok); font-weight: 600; }
 .plan-progress { display: inline-flex; align-items: center; gap: 8px; margin-left: auto; color: var(--muted); }
 .plan-progress .meter { width: 140px; }
 .trips { display: flex; flex-direction: column; gap: 8px; }
-details.trip { border: 1px solid var(--line); border-radius: var(--radius); background: var(--panel-2); }
-details.trip > summary { display: flex; align-items: center; gap: 12px; padding: 10px 12px; cursor: pointer; list-style: none; }
-details.trip > summary::-webkit-details-marker { display: none; }
+details.trip, details.sortie { border: 1px solid var(--line); border-radius: var(--radius); background: var(--panel-2); }
+details.trip > summary, details.sortie > summary { display: flex; align-items: center; gap: 12px; padding: 10px 12px; cursor: pointer; list-style: none; }
+details.trip > summary::-webkit-details-marker, details.sortie > summary::-webkit-details-marker { display: none; }
 .trip-n { flex: none; width: 26px; height: 26px; border-radius: 50%; display: grid; place-items: center;
   background: var(--panel); font-weight: 700; font-size: 12px; }
 .trip-main { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
@@ -44,8 +44,8 @@ details.trip > summary::-webkit-details-marker { display: none; }
 .trip-fill .meter { width: 90px; }
 .trip-meta { color: var(--muted); white-space: nowrap; }
 .trip-count { min-width: 38px; text-align: right; color: var(--muted); }
-details.trip.trip-done { opacity: .6; }
-details.trip.trip-done .trip-n { background: var(--ok); color: #04140a; }
+details.trip.trip-done, details.sortie.trip-done { opacity: .6; }
+details.trip.trip-done .trip-n, details.sortie.trip-done .trip-n { background: var(--ok); color: #04140a; }
 ol.steps { list-style: none; margin: 0; padding: 0 12px 10px; }
 .step { display: flex; gap: 10px; padding: 7px 0; border-top: 1px solid var(--line); }
 .step-form { margin: 0; }
@@ -57,8 +57,7 @@ ol.steps { list-style: none; margin: 0; padding: 0 12px 10px; }
 .step-body { flex: 1; min-width: 0; display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 8px; }
 .pill.fit-empty { background: rgba(78,166,224,.15); color: var(--accent-2); }
 .pill.fit-loaded { background: rgba(240,170,60,.15); color: var(--accent); }
-.load-items { flex-basis: 100%; display: flex; flex-wrap: wrap; gap: 4px 12px; align-items: center; font-size: 12px; margin-top: 4px; }
-.load-items .clip { margin-right: 6px; }
+
 /* Costs & pricing */
 .pricing-grid { display: grid; grid-template-columns: minmax(0, 1fr) minmax(260px, .8fr); gap: 16px; margin-bottom: 10px; }
 @media (max-width: 1000px) { .pricing-grid { grid-template-columns: 1fr; } }
@@ -76,3 +75,30 @@ ol.steps { list-style: none; margin: 0; padding: 0 12px 10px; }
 .requesters > summary .link { margin-left: auto; color: var(--accent-2); }
 .requesters-form { display: grid; gap: 8px; margin-top: 10px; max-width: 640px; }
 .requesters-form button { justify-self: start; }
+
+/* Haul plan v2: sorties with a checklist per JF, the tour map, the cyno plan */
+.sorties { display: flex; flex-direction: column; gap: 8px; margin-top: 12px; }
+.sortie-jfs { display: grid; grid-template-columns: repeat(auto-fit, minmax(330px, 1fr)); gap: 10px; padding: 0 12px 12px; }
+.jf-card { border: 1px solid var(--line); border-radius: var(--radius); background: var(--panel); }
+.jf-head { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; padding: 8px 12px; border-bottom: 1px solid var(--line); }
+.jf-card ol.steps { padding-top: 6px; }
+.jf-head .trip-fill { flex: none; }
+.jf-head .jf-sum { flex-basis: 100%; }
+.step .fatigue { flex-basis: 100%; color: #b9a3ff; }
+.pill.role-pickup { color: var(--accent-2); border-color: #1f4f63; }
+.pill.role-destination, .pill.role-home { color: var(--ok); border-color: #1f4d2a; }
+.pill.role-landing { color: var(--warn); border-color: #5c4513; }
+.plan-map { display: grid; grid-template-columns: minmax(0, 1fr) 360px; border: 1px solid var(--line);
+  border-radius: var(--radius); overflow: hidden; margin: 6px 0 12px; }
+@media (max-width: 1100px) { .plan-map { grid-template-columns: 1fr; } }
+.plan-map .jmap { height: 560px; }
+.cyno-plan { margin: 4px 0 8px; }
+.cyno-plan > summary { cursor: pointer; padding: 6px 0; }
+.plan-notes { margin-top: 10px; }
+.kpi-fuel .kpi-s + .kpi-s { margin-top: -1px; }
+details.all-items > summary { cursor: pointer; list-style: none; display: flex; align-items: center; gap: 10px; }
+details.all-items > summary::-webkit-details-marker { display: none; }
+details.all-items > summary::before { content: "▸"; color: var(--muted); transition: transform .15s; }
+details.all-items[open] > summary::before { transform: rotate(90deg); }
+details.all-items > summary h3 { margin: 0; }
+.all-items-tools { margin: 8px 0; }

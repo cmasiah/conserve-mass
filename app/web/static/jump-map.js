@@ -13,6 +13,12 @@
   const NS = 'http://www.w3.org/2000/svg';
   const N = D.nodes;
   const idxOf = new Map(N.map((n, i) => [n.id, i]));
+  // Layout: real positions (top-down), or the in-game 2D map's schematic positions once
+  // they're downloaded. The choice is remembered in this browser.
+  let layout = 'geo';
+  try { layout = localStorage.getItem('jmap-layout') || 'geo'; } catch (e) { /* private mode */ }
+  const SCHEMATIC = !!D.schematic && layout === 'schematic';
+  if (SCHEMATIC) N.forEach(n => { n.x = n.sx; n.y = n.sy; });
   N.forEach(n => { n.ox = n.x; n.oy = n.y; });
 
   let W = svg.clientWidth || 900, H = svg.clientHeight || 600;
@@ -90,13 +96,17 @@
   });
 
   const gateEls = D.gates.map(([a, b, kind]) => ({ a, b, e: el('line', { class: 'jm-gate g' + kind }, L.gates) }));
+  // Each leg is styled by its class: leg0 / leg1 on the Jump Planner (out and back), or
+  // fit-empty / fit-loaded / fit-home on a bulk-job plan.
+  const legCls = li => D.legs[li].cls || ('leg' + li);
+  const bendOf = li => D.legs[li].cls ? (D.legs[li].cls === 'fit-loaded' ? 0.2 : -0.2) : (li ? -0.2 : 0.2);
   const gpathEls = D.legs.map((leg, li) => leg.gates.length > 1
-    ? el('polyline', { class: 'jm-gpath leg' + li, 'data-leg': li }, L.gpath) : null);
+    ? el('polyline', { class: 'jm-gpath ' + legCls(li), 'data-leg': li }, L.gpath) : null);
   const ring = el('circle', { class: 'jm-ring', r: 0 }, L.ring);
   const jumpEls = [];
   D.legs.forEach((leg, li) => leg.jumps.forEach(([a, b, ly], ji) => {
-    const p = el('path', { class: 'jm-jump leg' + li, 'marker-end': `url(#jm-arrow${li})` }, L.jumps);
-    const t = el('text', { class: 'jm-ly leg' + li }, L.jumps);
+    const p = el('path', { class: 'jm-jump ' + legCls(li), 'marker-end': `url(#jm-arrow${li})` }, L.jumps);
+    const t = el('text', { class: 'jm-ly ' + legCls(li) }, L.jumps);
     t.textContent = ly.toFixed(3) + ' LY';
     jumpEls.push({ li, ji, a, b, p, t });
   }));
@@ -104,14 +114,16 @@
   D.legs.forEach((_, li) => {
     const m = el('marker', { id: 'jm-arrow' + li, viewBox: '0 0 10 10', refX: 9, refY: 5,
       markerWidth: 6, markerHeight: 6, orient: 'auto-start-reverse' }, defs);
-    el('path', { d: 'M0,0 L10,5 L0,10 z', class: 'jm-arrowhead leg' + li }, m);
+    el('path', { d: 'M0,0 L10,5 L0,10 z', class: 'jm-arrowhead ' + legCls(li) }, m);
   });
 
   const roles = new Map();
   D.legs.forEach(leg => {
     leg.jumps.forEach(([a, b]) => { if (!roles.has(a)) roles.set(a, 'mid'); roles.set(b, 'mid'); });
   });
-  if (D.legs.length) {
+  if (D.roles) {
+    Object.entries(D.roles).forEach(([i, r]) => roles.set(+i, r));
+  } else if (D.legs.length) {
     const first = D.legs[0];
     const start = first.jumps.length ? first.jumps[0][0] : first.gates[0];
     const lastJ = first.jumps[first.jumps.length - 1];
@@ -155,10 +167,10 @@
       const a = N[j.a], b = N[j.b];
       const ax = sx(a), ay = sy(a), bx = sx(b), by = sy(b);
       const mx = (ax + bx) / 2, my = (ay + by) / 2, dx = bx - ax, dy = by - ay;
-      const bend = j.li ? -0.2 : 0.2;   // the return leg bows the other way
+      const bend = bendOf(j.li);   // the return / empty legs bow the other way
       const cx = mx - dy * bend, cy = my + dx * bend;
       j.p.setAttribute('d', `M${ax},${ay} Q${cx},${cy} ${bx},${by}`);
-      const len = Math.hypot(dx, dy) || 1, off = (j.li ? -1 : 1) * 12;
+      const len = Math.hypot(dx, dy) || 1, off = (bend < 0 ? -1 : 1) * 12;
       j.t.setAttribute('x', (mx + cx) / 2 - dy / len * off);
       j.t.setAttribute('y', (my + cy) / 2 + dx / len * off + 4);
     }
@@ -181,7 +193,7 @@
   const pos = document.getElementById('jstep-pos');
   function placeRing() {
     const st = STEPS[active];
-    if (!st || st.kind !== 'jump') { ring.style.display = 'none'; return; }
+    if (!st || st.kind !== 'jump' || SCHEMATIC) { ring.style.display = 'none'; return; }
     const a = N[idxOf.get(st.from_id)];
     ring.style.display = '';
     ring.setAttribute('cx', sx(a)); ring.setAttribute('cy', sy(a));
@@ -210,6 +222,8 @@
     if (st.kind === 'jump') {
       const j = jumpEls.find(j => j.li === st.leg && j.ji === st.index);
       if (j) { j.p.classList.add('active'); j.t.classList.add('active'); }
+    } else if (st.stop || st.leg < 0) {
+      // a stop (load, unload, gates): just the system(s)
     } else {
       const pl = gpathEls[st.leg];
       if (pl) pl.classList.add('active');
@@ -292,6 +306,20 @@
   const up = e => { ptrs.delete(e.pointerId); if (ptrs.size < 2) pinch = null; if (!ptrs.size) svg.classList.remove('dragging'); };
   svg.addEventListener('pointerup', up);
   svg.addEventListener('pointercancel', up);
+  if (D.schematic) {
+    const tools = document.querySelector('.jmap-tools');
+    const b = document.createElement('button');
+    b.type = 'button';
+    b.className = 'layout-toggle';
+    b.textContent = SCHEMATIC ? '3D' : '2D';
+    b.title = SCHEMATIC ? 'Real positions (jump distances to scale)' : 'In-game 2D map layout';
+    b.addEventListener('click', () => {
+      try { localStorage.setItem('jmap-layout', SCHEMATIC ? 'geo' : 'schematic'); } catch (e) { /* ignore */ }
+      location.reload();
+    });
+    tools && tools.appendChild(b);
+    svg.classList.toggle('schematic', SCHEMATIC);
+  }
   document.querySelectorAll('[data-zoom]').forEach(b => b.addEventListener('click', () => {
     const z = b.dataset.zoom;
     if (z === 'fit') return setStep(-1);

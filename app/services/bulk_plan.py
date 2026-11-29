@@ -1,17 +1,25 @@
-"""Trip planning for bulk jobs: every JF starts at the home hub (AC2E-3), flies out empty
-with all economizers, picks up at one or more pickup systems (refitting to ORE expanders
-at the first dock), jumps loaded to the destination, refits economizers and flies home
-empty.
+"""Bulk-job planning: one continuous tour for the jump-freighter fleet.
 
-How trips are built (greedy, in waves so all JFs fly together):
-  - Each wave gives every pilot one trip, biggest hold first, while cargo remains.
-  - A trip starts at the pickup with the most cargo left, loads what fits (bulky items
-    whole first, finer stacks split to fill, never a tiny top-off), then tops up the
-    hold from other pickups when that costs fewer extra jumps than a trip of its own.
-  - Up to MAX_STOPS pickups per trip, visited in the order with the fewest jumps (then
-    least LY).
-Fuel: empty legs at the all-economizer rate, loaded legs at the ORE-expander rate, both
-stacking-penalized like in game (see jump.economizer_factor).
+How a job is flown (as you fly it):
+  - Every JF starts at the home hub (AC2E-3) with 0 jump fatigue.
+  - A sortie: jump (empty, all economizers) to the nearest pickup with cargo left, load
+    the most that pickup has (as many JFs as that takes; the rest wait where they are, so
+    they burn no fuel or fatigue), jump loaded to the destination hub, unload.
+  - The next sortie starts from where the fleet is (the destination), at the pickup with
+    the fewest jumps (then least LY) from there, and so on until the job is done.
+  - Then every JF that isn't home jumps home to AC2E-3, empty.
+  - A JF with room to spare after its main pickup tops up at another pickup when that
+    costs fewer jumps than coming back for it.
+  - Each loaded JF fits only as many ORE expanders as its load needs; the other low slots
+    stay economizers (swapped-out economizers ride in the hold). When a load needs more
+    than one JF, the split with the least fuel is picked (e.g. one full, one light).
+  - Routes: fewest jumps, then fewest LY, through cyno-able systems (no high-sec, Pochven
+    or w-space landings), within the shortest-ranged JF's range.
+Jump fatigue per jump (CCP's rules; JFs count 10% of the distance): fatigue becomes
+max(10 x (1 + LY), fatigue x (1 + LY)) minutes, capped at 5 h; the jump cooldown is
+max(1 + LY, fatigue before / 10) minutes, capped at 30. Fatigue counts down in real time.
+Docking, loading and refitting are assumed to take STOP_MIN minutes, and each JF jumps
+again as soon as its cooldown ends (cynos already in place).
 """
 import hashlib
 import itertools
@@ -20,11 +28,17 @@ import math
 from dataclasses import dataclass, field
 from typing import Callable
 
-from app.services.jump import Hauler, fuel_for
+from app.services.jump import (BONUS_DEFAULTS, LOW_SLOTS, Profile, economizer_factor,
+                               fuel_for)
 
-MAX_STOPS = 4
+PLAN_VERSION = 2
+MAX_STOPS = 3            # pickups one JF loads at in a sortie
 SCRAP_M3 = 1000          # don't split a stack into a top-off smaller than this
 MIN_TOPUP = 5000         # don't detour for less free space than this
+STOP_MIN = 5.0           # minutes to dock, load or unload, refit and undock
+JF_FATIGUE = 0.1         # JFs: 90% less effective distance for fatigue
+FATIGUE_CAP = 300.0      # minutes (5 hours)
+COOLDOWN_CAP = 30.0
 
 
 @dataclass
@@ -55,10 +69,16 @@ class PickupCargo:
 
 @dataclass
 class Hop:
-    """A route between two systems: jumps and the LY of each jump, mids named."""
+    """A route between two systems: the systems jumped to (names, ids, security) and the
+    LY of each jump. landing: a high-sec end is reached by gates from the last system."""
     jumps: int
     ly: list[float]
     mids: list[str]
+    ids: list[int] = field(default_factory=list)       # every system jumped to, in order
+    names: list[str] = field(default_factory=list)
+    sec: list[float] = field(default_factory=list)
+    landing: str | None = None
+    gates: int | None = None
 
     @property
     def total_ly(self) -> float:
@@ -89,182 +109,475 @@ def _load_from(p: PickupCargo, free: float) -> list[dict]:
     return taken
 
 
-def _order(stops: list[PickupCargo], base: int, dest: int, route: RouteFn) -> tuple[list, int, float]:
-    """Visit order with the fewest jumps (then least LY): base -> stops... -> dest."""
+# ------------------------------------------------------------------ fits and fatigue
+
+@dataclass
+class Fit:
+    ore: int                  # ORE expanders fitted
+    econ: int                 # economizers fitted
+    carried: int              # economizers riding in the hold (to refit when empty)
+    cap: float                # m3 you can load
+    per_ly: float             # isotopes per LY
+
+    @property
+    def label(self) -> str:
+        if not self.ore:
+            return f"{self.econ} economizers"
+        bits = [f"{self.ore} ORE expander{'s' if self.ore != 1 else ''}"]
+        if self.econ:
+            bits.append(f"{self.econ} economizer{'s' if self.econ != 1 else ''}")
+        return " + ".join(bits)
+
+
+def _hulls(p: Profile) -> tuple[float, float]:
+    """Cargo and isotopes/LY of the bare hull (after skills, before modules); worked back
+    from your numbers when you overrode them on Pilots & ships."""
+    b = p.bonus or BONUS_DEFAULTS
+    cargo = p.hull_cargo
+    if not cargo or "cargo_m3" in p.overridden:
+        cargo = p.cargo_m3 / ((1 + b["ore_expander_cargo"]) ** p.ore
+                              * (1 + b["t2_expander_cargo"]) ** p.t2)
+    fuel = p.hull_fuel
+    if not fuel or "fuel_per_ly" in p.overridden:
+        fuel = p.fuel_per_ly / economizer_factor(b["economizer_fuel"], p.economizers)
+    return cargo, fuel
+
+
+def fits(p: Profile) -> list[Fit]:
+    """Loaded fits from 0 to 3 ORE expanders, the other lows economizers."""
+    b = p.bonus or BONUS_DEFAULTS
+    cargo, fuel = _hulls(p)
+    vol = b.get("economizer_volume", BONUS_DEFAULTS["economizer_volume"])
+    out = []
+    for k in range(LOW_SLOTS + 1):
+        cap = cargo * (1 + b["ore_expander_cargo"]) ** k - k * vol
+        out.append(Fit(k, LOW_SLOTS - k, k, max(0.0, cap),
+                       fuel * economizer_factor(b["economizer_fuel"], LOW_SLOTS - k)))
+    return out
+
+
+def empty_fit(p: Profile) -> Fit:
+    return fits(p)[0]
+
+
+def smallest_fit(p: Profile, m3: float) -> Fit:
+    opts = fits(p)
+    return next((f for f in opts if f.cap + 1e-6 >= m3), opts[-1])
+
+
+def best_split(profiles: list[Profile], m3: float) -> list[Fit]:
+    """The fits (one per JF) that carry m3 with the least fuel per LY between them."""
     best = None
-    for perm in itertools.permutations(stops):
-        path = [base] + [s.system_id for s in perm] + [dest]
-        jumps, ly, ok = 0, 0.0, True
-        for a, b in zip(path, path[1:]):
-            h = route(a, b)
-            if h is None:
-                ok = False
-                break
-            jumps += h.jumps
-            ly += h.total_ly
-        if ok and (best is None or (jumps, ly) < best[1:]):
-            best = (list(perm), jumps, ly)
-    return best if best else (list(stops), 10 ** 6, 0.0)
+    for combo in itertools.product(*(fits(p) for p in profiles)):
+        if sum(f.cap for f in combo) + 1e-6 < m3:
+            continue
+        key = (round(sum(f.per_ly for f in combo), 6), sum(f.ore for f in combo))
+        if best is None or key < best[0]:
+            best = (key, list(combo))
+    return best[1] if best else [fits(p)[-1] for p in profiles]
 
 
-def plan(pickups: list[PickupCargo], haulers: list[Hauler], base: tuple[int, str],
-         dest: tuple[int, str], route: RouteFn, max_waves: int = 200) -> dict:
-    """Plan trips for the remaining cargo. Mutates `pickups` (cargo gets taken)."""
+def jump_fatigue(fatigue: float, ly: float) -> tuple[float, float]:
+    """(cooldown, fatigue after) in minutes for a JF jump of `ly` with `fatigue` now."""
+    eff = 1 + ly * JF_FATIGUE
+    cooldown = min(COOLDOWN_CAP, max(eff, fatigue / 10))
+    return cooldown, min(FATIGUE_CAP, max(10 * eff, fatigue * eff))
+
+
+@dataclass
+class JF:
+    profile: Profile
+    pos_id: int
+    pos: str
+    fatigue: float = 0.0      # at last_t
+    last_t: float = 0.0       # minutes since the job started: last jump
+    ready_t: float = 0.0      # cooldown over
+    free_t: float = 0.0       # done with what it's doing
+
+    @property
+    def id(self) -> int:
+        return self.profile.character_id
+
+    def fatigue_at(self, t: float) -> float:
+        return max(0.0, self.fatigue - max(0.0, t - self.last_t))
+
+    def state(self) -> dict:
+        return {"pos_id": self.pos_id, "pos": self.pos, "fatigue": round(self.fatigue, 2),
+                "last_t": round(self.last_t, 2), "ready_t": round(self.ready_t, 2),
+                "free_t": round(self.free_t, 2)}
+
+
+# ------------------------------------------------------------------ the tour
+
+class _Sortie:
+    """Builds one sortie's steps per JF (jumps, loads, unloads) with times and fatigue."""
+
+    def __init__(self, n: int, route: RouteFn, base: tuple[int, str], cynos: set[int]):
+        self.n, self.route, self.base, self.cynos = n, route, base, cynos
+        self.jfs: dict[int, dict] = {}
+
+    def _row(self, jf: JF) -> dict:
+        if jf.id not in self.jfs:
+            p = jf.profile
+            self.jfs[jf.id] = {"pilot_id": jf.id, "pilot": p.name, "ship": p.ship_name or "",
+                               "fuel_type": p.fuel_type, "fuel_name": p.fuel_name,
+                               "steps": [], "fuel": 0, "jumps": 0, "ly": 0.0,
+                               "m3": 0.0, "value": 0.0, "stops": []}
+        return self.jfs[jf.id]
+
+    def _sid(self, jf: JF) -> str:
+        return f"s{self.n}:{jf.id}:{len(self._row(jf)['steps'])}"
+
+    def fly(self, jf: JF, to_id: int, to: str, fit: Fit, loaded: bool, end_role: str) -> bool:
+        """Jump jf from where it is to `to`, one step per jump. False if no route."""
+        if jf.pos_id == to_id:
+            return True
+        hop = self.route(jf.pos_id, to_id)
+        if hop is None:
+            return False
+        row = self._row(jf)
+        t = max(jf.free_t, jf.ready_t)
+        n = len(hop.ly)
+        for i, ly in enumerate(hop.ly):
+            t = max(t, jf.ready_t)
+            fat = jf.fatigue_at(t)
+            cooldown, after = jump_fatigue(fat, ly)
+            last = i == n - 1
+            sys_id = hop.ids[i] if i < len(hop.ids) else (to_id if last else 0)
+            name = hop.names[i] if i < len(hop.names) else (to if last else hop.mids[i])
+            role = (end_role if last and not hop.landing else
+                    "landing" if last else f"mid {i + 1}")
+            fuel = fuel_for(ly, fit.per_ly)
+            row["steps"].append({
+                "id": self._sid(jf), "kind": "jump", "frm": jf.pos, "frm_id": jf.pos_id,
+                "to": name, "to_id": sys_id, "role": role, "ly": round(ly, 4), "fuel": fuel,
+                "loaded": loaded, "fit": fit.label, "ore": fit.ore, "econ": fit.econ,
+                "sec": round(hop.sec[i], 1) if i < len(hop.sec) else None,
+                "t": round(t, 2), "fatigue": round(after, 1), "cooldown": round(cooldown, 1),
+                "my_cyno": sys_id in self.cynos})
+            row["fuel"] += fuel
+            row["jumps"] += 1
+            row["ly"] = round(row["ly"] + ly, 4)
+            jf.fatigue, jf.last_t, jf.ready_t = after, t, t + cooldown
+            jf.pos_id, jf.pos = sys_id, name
+        if hop.landing:
+            gt = t + (hop.gates or 1) * 1.0
+            row["steps"].append({"id": self._sid(jf), "kind": "gates", "frm": hop.landing,
+                                 "frm_id": jf.pos_id, "to": to, "to_id": to_id,
+                                 "gates": hop.gates, "t": round(t, 2)})
+            jf.pos_id, jf.pos = to_id, to
+            t = gt
+        jf.free_t = t
+        return True
+
+    def stop(self, jf: JF, kind: str, **info) -> None:
+        row = self._row(jf)
+        t = jf.free_t
+        row["steps"].append({"id": self._sid(jf), "kind": kind, "at": jf.pos, "at_id": jf.pos_id,
+                             "t": round(t, 2), **info})
+        jf.free_t = t + STOP_MIN
+
+    def result(self, kind: str, **extra) -> dict:
+        rows = list(self.jfs.values())
+        return {"n": self.n, "id": f"s{self.n}", "kind": kind, "jfs": rows,
+                "fuel": sum(r["fuel"] for r in rows), "jumps": sum(r["jumps"] for r in rows),
+                "m3": round(sum(r["m3"] for r in rows), 2),
+                "value": round(sum(r["value"] for r in rows), 2), **extra}
+
+
+def _merge(items: list[dict]) -> list[dict]:
+    """One line per item type, even when it came from several contracts."""
+    merged: dict[int, dict] = {}
+    for i in items:
+        m = merged.setdefault(i["type_id"], dict(i, qty=0, m3=0.0, value=0.0))
+        m["qty"] += i["qty"]
+        m["m3"] = round(m["m3"] + i["m3"], 2)
+        m["value"] = round(m["value"] + i["value"], 2)
+    return sorted(merged.values(), key=lambda i: -i["m3"])
+
+
+def plan(pickups: list[PickupCargo], profiles: list[Profile], base: tuple[int, str],
+         dest: tuple[int, str], route: RouteFn, state: dict | None = None,
+         first_sortie: int = 1, cynos: set[int] = frozenset(), max_sorties: int = 400) -> dict:
+    """Plan the tour for the remaining cargo. Mutates `pickups` (cargo gets taken).
+    state: where each JF is (and its fatigue, clock) after sorties already flown."""
     base_id, base_name = base
     dest_id, dest_name = dest
-    out = {"base": base_name, "dest": dest_name, "trips": [], "too_big": [], "unreachable": []}
+    out = {"version": PLAN_VERSION, "base": base_name, "base_id": base_id, "dest": dest_name,
+           "dest_id": dest_id, "sorties": [], "too_big": [], "unreachable": []}
+    state = state or {}
+    fleet = []
+    for p in profiles:
+        st = state.get(str(p.character_id)) or state.get(p.character_id) or {}
+        fleet.append(JF(p, st.get("pos_id", base_id), st.get("pos", base_name),
+                        st.get("fatigue", 0.0), st.get("last_t", 0.0), st.get("ready_t", 0.0),
+                        st.get("free_t", 0.0)))
+    fleet = [j for j in fleet if fits(j.profile)[-1].cap > 0]
+    if not fleet:
+        return out
 
-    # Pickups we can't reach, and items bigger than any hold, are reported, not planned.
     reachable = []
     for p in pickups:
         if route(base_id, p.system_id) is None or route(p.system_id, dest_id) is None:
             out["unreachable"].append(p.system)
         else:
             reachable.append(p)
-    biggest = max((h.capacity for h in haulers), default=0)
+    biggest = max(fits(j.profile)[-1].cap for j in fleet)
     for p in reachable:
         for c in list(p.items):
             if c.unit_m3 > biggest:
                 out["too_big"].append(f"{c.name} at {p.system}")
                 p.items.remove(c)
-    haulers = sorted([h for h in haulers if h.capacity > 0], key=lambda h: -h.capacity)
-    if not haulers:
-        return out
 
-    def standalone(p: PickupCargo) -> int:
-        a, b = route(base_id, p.system_id), route(p.system_id, dest_id)
-        return (a.jumps if a else 99) + (b.jumps if b else 99)
+    def jumps(a: int, b: int) -> tuple[int, float]:
+        h = route(a, b)
+        return (h.jumps, h.total_ly) if h else (10 ** 6, 0.0)
 
-    n = 0
-    for wave in range(1, max_waves + 1):
-        if not any(p.items for p in reachable):
-            break
-        for h in haulers:
-            left = [p for p in reachable if p.items]
-            if not left:
+    clock = max((j.free_t for j in fleet), default=0.0)
+    n = first_sortie - 1
+    while any(p.items for p in reachable) and n < first_sortie - 1 + max_sorties:
+        n += 1
+        left = [p for p in reachable if p.items]
+        # Nearest pickup to the fleet (any JF), fewest jumps then LY; bigger first on ties.
+        target = min(left, key=lambda p: (min(jumps(j.pos_id, p.system_id) for j in fleet), -p.m3))
+        order = sorted(fleet, key=lambda j: (jumps(j.pos_id, target.system_id),
+                                             -fits(j.profile)[-1].cap))
+        chosen, room = [], 0.0
+        for j in order:
+            chosen.append(j)
+            room += fits(j.profile)[-1].cap
+            if room + 1e-6 >= target.m3:
                 break
-            cap = h.capacity
-            first = max(left, key=lambda p: p.m3)
-            loads = {first.system_id: _load_from(first, cap)}
-            used = sum(i["m3"] for i in loads[first.system_id])
-            stops = [first]
-            # Top up from other pickups while it's worth the detour.
-            while cap - used > max(MIN_TOPUP, cap * 0.01) and len(stops) < MAX_STOPS:
-                cands = [p for p in reachable if p.items and p not in stops]
+        chosen.sort(key=lambda j: -fits(j.profile)[-1].cap)
+        need = target.m3
+        if room + 1e-6 >= need:
+            split = best_split([j.profile for j in chosen], need)
+            pairs = sorted(zip(chosen, split), key=lambda x: -x[1].cap)
+        else:
+            pairs = [(j, fits(j.profile)[-1]) for j in chosen]
+        sortie = _Sortie(n, route, base, cynos)
+        for j in chosen:
+            j.free_t = max(j.free_t, clock)
+        for idx, (j, fit) in enumerate(pairs):
+            last = idx == len(pairs) - 1
+            cap = fits(j.profile)[-1].cap if last else fit.cap
+            stops = [(target, _load_from(target, cap))]
+            used = sum(i["m3"] for i in stops[0][1])
+            # Top up the last JF from other pickups while it saves jumps.
+            while last and cap - used >= MIN_TOPUP and len(stops) < MAX_STOPS:
+                here = stops[-1][0].system_id
+                base_j = jumps(here, dest_id)[0]
+                cands = []
+                for q in reachable:
+                    if not q.items or any(q is s for s, _ in stops):
+                        continue
+                    extra = jumps(here, q.system_id)[0] + jumps(q.system_id, dest_id)[0] - base_j
+                    alone = jumps(dest_id, q.system_id)[0] + jumps(q.system_id, dest_id)[0]
+                    if extra < alone:
+                        cands.append((extra, jumps(here, q.system_id)[1], -q.m3, q))
                 if not cands:
                     break
-                _o, cur_jumps, _ = _order(stops, base_id, dest_id, route)
-                scored = []
-                for c in cands:
-                    _o2, j2, ly2 = _order(stops + [c], base_id, dest_id, route)
-                    extra = j2 - cur_jumps
-                    if extra < standalone(c):
-                        scored.append((extra, ly2, -c.m3, c))
-                if not scored:
-                    break
-                scored.sort(key=lambda t: t[:3])
-                pick = scored[0][3]
-                got = _load_from(pick, cap - used)
+                cands.sort(key=lambda c: c[:3])
+                got = _load_from(cands[0][3], cap - used)
                 if not got:
                     break
-                loads[pick.system_id] = got
+                stops.append((cands[0][3], got))
                 used += sum(i["m3"] for i in got)
-                stops.append(pick)
             if used <= 0:
                 continue
-            n += 1
-            out["trips"].append(_trip(n, wave, h, stops, loads, base, dest, route))
-    out["totals"] = _totals(out["trips"])
+            fit = smallest_fit(j.profile, used)
+            row = sortie._row(j)
+            ok = sortie.fly(j, target.system_id, target.system, empty_fit(j.profile), False, "pickup")
+            for si, (stop, got) in enumerate(stops):
+                if si:
+                    ok = ok and sortie.fly(j, stop.system_id, stop.system, fit, True, "pickup")
+                items = _merge(got)
+                m3 = round(sum(i["m3"] for i in items), 2)
+                value = round(sum(i["value"] for i in items), 2)
+                sortie.stop(j, "load", location=stop.location, location_id=stop.location_id,
+                            m3=m3, value=value, items=items, refit=fit.label if si == 0 else None,
+                            ore=fit.ore, econ=fit.econ, carried=fit.carried)
+                row["stops"].append(stop.system)
+                row["m3"] = round(row["m3"] + m3, 2)
+                row["value"] = round(row["value"] + value, 2)
+            row["fit"], row["capacity"] = fit.label, round(fit.cap)
+            ok = ok and sortie.fly(j, dest_id, dest_name, fit, True, "destination")
+            sortie.stop(j, "unload", m3=row["m3"], refit=empty_fit(j.profile).label
+                        if dest_id != base_id or any(p.items for p in reachable) else None)
+            if not ok:
+                row["error"] = "no route"
+        if not sortie.jfs:
+            break
+        clock = max(j.free_t for j in chosen)
+        out["sorties"].append(sortie.result(
+            "haul", pickup=target.system, pickup_id=target.system_id,
+            location=target.location, start=round(min(s["t"] for r in sortie.jfs.values()
+                                                       for s in r["steps"]), 2),
+            end=round(clock, 2), state={str(j.id): j.state() for j in fleet}))
+
+    # Everyone home.
+    away = [j for j in fleet if j.pos_id != base_id]
+    if away and out["sorties"]:
+        n += 1
+        sortie = _Sortie(n, route, base, cynos)
+        for j in away:
+            j.free_t = max(j.free_t, clock)
+            sortie.fly(j, base_id, base_name, empty_fit(j.profile), False, "home")
+        clock = max(j.free_t for j in away)
+        out["sorties"].append(sortie.result("home", start=round(min(
+            (s["t"] for r in sortie.jfs.values() for s in r["steps"]), default=clock), 2),
+            end=round(clock, 2), state={str(j.id): j.state() for j in fleet}))
+    out["totals"] = _totals(out["sorties"])
     return out
 
 
-def _trip(n: int, wave: int, h: Hauler, stops: list[PickupCargo], loads: dict, base, dest,
-          route: RouteFn) -> dict:
-    base_id, base_name = base
-    dest_id, dest_name = dest
-    ordered, _j, _ly = _order(stops, base_id, dest_id, route)
-    p = h.profile
-    path = [(base_id, base_name)] + [(s.system_id, s.system) for s in ordered] + [(dest_id, dest_name)]
-    legs = []
-    for i, ((a, an), (b, bn)) in enumerate(zip(path, path[1:])):
-        fit = "empty" if i == 0 else "loaded"   # refit to expanders at the first pickup
-        legs.append(_leg(route(a, b), an, bn, fit, h))
-    if dest_id != base_id:
-        legs.append(_leg(route(dest_id, base_id), dest_name, base_name, "empty", h))
-    stop_rows = []
-    for s in ordered:
-        # One line per item type, even when it came from several contracts.
-        merged: dict[int, dict] = {}
-        for i in loads.get(s.system_id, []):
-            m = merged.setdefault(i["type_id"], dict(i, qty=0, m3=0.0, value=0.0))
-            m["qty"] += i["qty"]
-            m["m3"] = round(m["m3"] + i["m3"], 2)
-            m["value"] = round(m["value"] + i["value"], 2)
-        items = sorted(merged.values(), key=lambda i: -i["m3"])
-        stop_rows.append({"system": s.system, "system_id": s.system_id, "location": s.location,
-                          "location_id": s.location_id, "items": items,
-                          "m3": round(sum(i["m3"] for i in items), 2),
-                          "value": round(sum(i["value"] for i in items), 2)})
-    return {"id": f"t{n}", "wave": wave, "pilot": p.name, "pilot_id": p.character_id,
-            "ship": p.ship_name or "", "fuel_type": p.fuel_type, "fuel_name": p.fuel_name,
-            "capacity": round(h.capacity), "stops": stop_rows, "legs": legs,
-            "m3": round(sum(s["m3"] for s in stop_rows), 2),
-            "value": round(sum(s["value"] for s in stop_rows), 2),
-            "jumps": sum(lg["jumps"] for lg in legs), "fuel": sum(lg["fuel"] for lg in legs),
-            "ly": round(sum(lg["ly"] for lg in legs), 3)}
-
-
-def _leg(hop: Hop | None, a: str, b: str, fit: str, h: Hauler) -> dict:
-    per_ly = h.fuel_empty if fit == "empty" else h.fuel_loaded
-    if hop is None:
-        return {"from": a, "to": b, "fit": fit, "jumps": 0, "ly": 0.0, "fuel": 0, "mids": [],
-                "error": "no route"}
-    return {"from": a, "to": b, "fit": fit, "jumps": hop.jumps, "ly": round(hop.total_ly, 3),
-            "fuel": sum(fuel_for(ly, per_ly) for ly in hop.ly), "mids": hop.mids}
-
-
-def _totals(trips: list[dict]) -> dict:
+def _totals(sorties: list[dict]) -> dict:
     fuel: dict[str, int] = {}
-    for t in trips:
-        key = str(t.get("fuel_type") or "")
-        fuel[key] = fuel.get(key, 0) + t["fuel"]
-    return {"trips": len(trips), "waves": max((t["wave"] for t in trips), default=0),
-            "jumps": sum(t["jumps"] for t in trips), "m3": round(sum(t["m3"] for t in trips), 2),
-            "value": round(sum(t["value"] for t in trips), 2), "fuel_by_type": fuel,
-            "peak_value": max((t["value"] for t in trips), default=0)}
+    jumps = 0
+    peak = 0.0
+    for s in sorties:
+        for r in s["jfs"]:
+            key = str(r.get("fuel_type") or "")
+            fuel[key] = fuel.get(key, 0) + r["fuel"]
+            jumps += r["jumps"]
+            peak = max(peak, r.get("value", 0))
+    hauls = [s for s in sorties if s["kind"] == "haul"]
+    return {"sorties": len(hauls), "jumps": jumps,
+            "m3": round(sum(s["m3"] for s in hauls), 2),
+            "value": round(sum(s["value"] for s in hauls), 2), "fuel_by_type": fuel,
+            "peak_value": peak, "minutes": max((s["end"] for s in sorties), default=0),
+            "pilots": len({r["pilot_id"] for s in sorties for r in s["jfs"]})}
 
 
-# ------------------------------------------------------------------ steps
+# ------------------------------------------------------------------ steps, cynos, map
 
-def steps(trip: dict) -> list[dict]:
-    """The checklist for one trip, in order. Legs are base -> stop 1 -> ... -> stop k ->
-    destination (-> base); after leg i you're at stop i+1, after leg k at the destination.
-    Step ids are stable for a saved plan."""
-    out = []
-    tid, stops, has_return = trip["id"], trip["stops"], len(trip["legs"]) > len(trip["stops"]) + 1
-    for i, lg in enumerate(trip["legs"]):
-        out.append({"id": f"{tid}:j{i}", "kind": "jump", "leg": lg})
-        if i < len(stops):
-            out.append({"id": f"{tid}:l{i}", "kind": "load", "stop": stops[i], "refit": i == 0})
-        elif i == len(stops):
-            out.append({"id": f"{tid}:d", "kind": "deliver", "at": lg["to"],
-                        "refit": has_return})
+def steps(sortie: dict) -> list[dict]:
+    """Every step of a sortie, per JF in order (ids are stable for a saved plan)."""
+    return [st for r in sortie["jfs"] for st in r["steps"]]
+
+
+def all_steps(data: dict) -> list[dict]:
+    return [st for s in data.get("sorties", []) for st in steps(s)]
+
+
+def fleet_moves(data: dict) -> list[dict]:
+    """The tour as the fleet flies it, in time order: JFs making the same jump together
+    are one move. Each move: one cyno to light (in `to`)."""
+    moves: dict[tuple, dict] = {}
+    for s in data.get("sorties", []):
+        for r in s["jfs"]:
+            for st in r["steps"]:
+                key = (s["n"], st["kind"], st.get("frm_id", st.get("at_id")),
+                       st.get("to_id", st.get("at_id")), round(st["t"], 1))
+                m = moves.get(key)
+                if m is None:
+                    m = moves[key] = dict(st, sortie=s["n"], sortie_kind=s["kind"], pilots=[],
+                                          step_ids=[], fuel_total=0, m3_total=0.0)
+                m["pilots"].append(r["pilot"])
+                if st.get("refit"):
+                    m.setdefault("refits", []).append(f"{r['pilot']}: {st['refit']}")
+                m["step_ids"].append(st["id"])
+                m["fuel_total"] += st.get("fuel", 0)
+                m["m3_total"] += st.get("m3", 0) or 0
+                m["fatigue"] = max(m.get("fatigue") or 0, st.get("fatigue") or 0)
+    for m in moves.values():
+        pairs = sorted(zip(m["pilots"], m["step_ids"]))
+        m["pilots"], m["step_ids"] = [p for p, _ in pairs], [i for _, i in pairs]
+    return sorted(moves.values(), key=lambda m: (m["sortie"], m["t"],
+                                                  0 if m["kind"] == "jump" else 1))
+
+
+def cyno_plan(data: dict, gate_jumps: Callable[[int, int], int | None] | None = None) -> list[dict]:
+    """Where a cyno has to be lit, in order, and how far the cyno moves between them."""
+    out, prev = [], None
+    for m in fleet_moves(data):
+        if m["kind"] != "jump":
+            continue
+        if out and out[-1]["system_id"] == m["to_id"] and out[-1]["sortie"] == m["sortie"]:
+            out[-1]["pilots"] = sorted(set(out[-1]["pilots"]) | set(m["pilots"]))
+            continue
+        gates = gate_jumps(prev, m["to_id"]) if gate_jumps and prev else None
+        out.append({"n": len(out) + 1, "system": m["to"], "system_id": m["to_id"],
+                    "sec": m.get("sec"), "role": m["role"], "sortie": m["sortie"],
+                    "sortie_kind": m["sortie_kind"],
+                    "pilots": sorted(set(m["pilots"])), "t": m["t"], "my_cyno": m["my_cyno"],
+                    "gates_from_prev": gates, "prev": out[-1]["system"] if out else None})
+        prev = m["to_id"]
     return out
+
+
+def plan_map(db, data: dict) -> tuple[dict | None, list[dict]]:
+    """The tour for the Dotlan-style map: one line per fleet leg (empty legs out, loaded
+    legs in, the trip home) and the steps to walk through it (jumps and stops)."""
+    from sqlalchemy import select
+
+    from app.models import MapSystem
+    from app.services.jump import Leg, Route, map_data
+    moves = fleet_moves(data)
+    ids = {data.get("base_id"), data.get("dest_id")}
+    for m in moves:
+        ids |= {m.get("frm_id"), m.get("to_id"), m.get("at_id")}
+    ids.discard(None)
+    if not ids:
+        return None, []
+    sys = {s.system_id: s for s in db.scalars(select(MapSystem).where(MapSystem.system_id.in_(ids)))}
+    legs: list[tuple[str, str, Route]] = []
+    out_steps: list[dict] = []
+    cur = None
+    for m in moves:
+        if m["kind"] == "jump":
+            a, b = sys.get(m["frm_id"]), sys.get(m["to_id"])
+            if a is None or b is None:
+                continue
+            fit = "loaded" if m["loaded"] else ("home" if m["sortie_kind"] == "home" else "empty")
+            key = (m["sortie"], tuple(sorted(m["pilots"])), fit)
+            if cur is None or cur[0] != key or cur[1].dest.system_id != a.system_id:
+                r = Route(a, b)
+                title = f"Sortie {m['sortie']}" if m["sortie_kind"] == "haul" else "Home"
+                legs.append((f"{title} · {fit}", fit, r))
+                cur = (key, r)
+            r = cur[1]
+            r.legs.append(Leg(a, b, m["ly"], m["fuel_total"]))
+            r.dest = b
+            out_steps.append(dict(m, leg=len(legs) - 1, index=len(r.legs) - 1,
+                                  from_id=a.system_id, to_id=b.system_id))
+        else:
+            cur = None
+            at = m.get("at_id") or m.get("frm_id")
+            out_steps.append(dict(m, stop=True, leg=-1, index=0, from_id=at,
+                                  to_id=m.get("to_id") if m["kind"] == "gates" else at))
+    payload = map_data(db, legs, data.get("range") or 0)
+    if payload is None:
+        return None, out_steps
+    for leg, (_t, fit, _r) in zip(payload["legs"], legs):
+        leg["cls"] = "fit-" + fit
+    idx = {n["id"]: i for i, n in enumerate(payload["nodes"])}
+    roles = {}
+    for s in data.get("sorties", []):
+        if s.get("pickup_id") in idx:
+            roles[idx[s["pickup_id"]]] = "pickup"
+    if data.get("dest_id") in idx:
+        roles[idx[data["dest_id"]]] = "end"
+    if data.get("base_id") in idx:
+        roles[idx[data["base_id"]]] = "start"
+    payload["roles"] = {str(k): v for k, v in roles.items()}
+    return payload, out_steps
 
 
 def fingerprint(contract_ids: list[int], dest_id: int | None, pilot_ids: list[int]) -> str:
-    raw = json.dumps([sorted(contract_ids), dest_id, sorted(pilot_ids)])
+    raw = json.dumps([PLAN_VERSION, sorted(contract_ids), dest_id, sorted(pilot_ids)])
     return hashlib.sha1(raw.encode()).hexdigest()[:16]
 
 
-def loaded_cargo(trips: list[dict]) -> dict[tuple[int, int], int]:
-    """(system_id, type_id) -> quantity loaded by these trips."""
+def loaded_cargo(sorties: list[dict]) -> dict[tuple[int, int], int]:
+    """(system_id, type_id) -> quantity loaded by these sorties."""
     out: dict[tuple[int, int], int] = {}
-    for t in trips:
-        for s in t["stops"]:
-            for i in s["items"]:
-                k = (s["system_id"], i["type_id"])
-                out[k] = out.get(k, 0) + i["qty"]
+    for s in sorties:
+        for st in steps(s):
+            if st["kind"] == "load":
+                for i in st.get("items", []):
+                    k = (st["at_id"], i["type_id"])
+                    out[k] = out.get(k, 0) + i["qty"]
     return out
 
 
@@ -297,8 +610,9 @@ async def fill_unit_volumes(type_ids: set[int]) -> dict[int, float]:
 
 
 def _route_fn(db, profile):
-    """Memoized jumps between two systems for this JF (straight jump route; mids named)."""
-    from app.services.jump import plan_route
+    """Memoized jumps between two systems for this JF: fewest jumps, then least LY. A
+    high-sec end: land in the nearest cyno-able system and take the gates."""
+    from app.services.jump import gate_jumps, plan_route
     memo: dict[tuple[int, int], Hop | None] = {}
 
     def route(a: int, b: int) -> Hop | None:
@@ -306,8 +620,15 @@ def _route_fn(db, profile):
             return Hop(0, [], [])
         if (a, b) not in memo:
             r = plan_route(db, a, b, profile)
-            memo[(a, b)] = None if r.error or (not r.legs and a != b) else Hop(
-                len(r.legs), [lg.ly for lg in r.legs], [lg.to.name for lg in r.legs[:-1]])
+            if r.error or (not r.legs and not r.landing):
+                memo[(a, b)] = None
+            else:
+                tos = [lg.to for lg in r.legs]
+                memo[(a, b)] = Hop(len(r.legs), [lg.ly for lg in r.legs],
+                                   [s.name for s in tos[:-1]], [s.system_id for s in tos],
+                                   [s.name for s in tos], [s.security for s in tos],
+                                   r.landing.name if r.landing else None,
+                                   gate_jumps(db, r.landing.system_id, b) if r.landing else None)
         return memo[(a, b)]
     return route
 
@@ -344,10 +665,12 @@ def job_cargo(db, job, volumes: dict[int, float]) -> list[PickupCargo]:
 
 
 async def make_plan(job_id: int) -> dict:
-    """(Re-)plan a job and save it. Trips you've already started (any step ticked) are
-    kept as they are; only the cargo they don't cover is planned again."""
+    """(Re-)plan a job and save it. Sorties already started (any step ticked), and every
+    sortie before them, are kept as flown; the tour continues from where each JF is."""
+    from sqlalchemy import select
+
     from app.db import session_scope, utcnow
-    from app.models import BulkJob, BulkPlan, MapSystem
+    from app.models import BulkJob, BulkPlan, CynoPoint, MapSystem
     from app.services import bulk, jump
     with session_scope() as db:
         job = db.get(BulkJob, job_id)
@@ -364,12 +687,15 @@ async def make_plan(job_id: int) -> dict:
         profs = [p for p in jump.profiles(db, enabled_only=True) if p.ready]
         if not profs:
             return {"error": "No jump freighter pilot is set up (Jump Planner › Pilots & ships)."}
-        haulers = [jump.Hauler(p) for p in profs]
         route = _route_fn(db, min(profs, key=lambda p: p.range_ly))
+        cynos = set(db.scalars(select(CynoPoint.system_id)))
 
         old = json.loads(job.plan.data) if job.plan else {}
         done = set(json.loads(job.plan.done)) if job.plan else set()
-        kept = [t for t in old.get("trips", []) if any(s["id"] in done for s in steps(t))]
+        old_sorties = old.get("sorties", []) if old.get("version") == PLAN_VERSION else []
+        started = [i for i, s in enumerate(old_sorties) if any(st["id"] in done for st in steps(s))]
+        kept = [s for s in old_sorties[:started[-1] + 1] if s["kind"] == "haul"] if started else []
+        state = kept[-1]["state"] if kept else {}
         cargo = job_cargo(db, job, volumes)
         taken = loaded_cargo(kept)
         for p in cargo:
@@ -379,23 +705,23 @@ async def make_plan(job_id: int) -> dict:
                 c.qty -= use
                 taken[k] = taken.get(k, 0) - use
             p.items = [c for c in p.items if c.qty > 0]
-        result = plan(cargo, haulers, (base.system_id, base.name), (dest.system_id, dest.name),
-                      route)
-        # New trips continue the numbering after the kept ones.
-        start = max((int(t["id"][1:]) for t in kept), default=0)
-        for i, t in enumerate(result["trips"], 1):
-            t["id"] = f"t{start + i}"
-        for t in kept:
-            t["kept"] = True
-        result["trips"] = kept + result["trips"]
-        result["totals"] = _totals(result["trips"])
+        result = plan(cargo, profs, (base.system_id, base.name), (dest.system_id, dest.name),
+                      route, state=state, first_sortie=len(kept) + 1, cynos=cynos)
+        for s in kept:
+            s["kept"] = True
+        result["sorties"] = kept + result["sorties"]
+        result["totals"] = _totals(result["sorties"])
         result["planned_at"] = utcnow().isoformat()
-        result["dest_id"] = dest.system_id
+        result["fleet"] = [{"pilot_id": p.character_id, "pilot": p.name, "ship": p.ship_name or "",
+                            "fuel_name": p.fuel_name, "range": round(p.range_ly, 2),
+                            "full": round(fits(p)[-1].cap), "light": round(fits(p)[0].cap)}
+                           for p in profs]
+        result["range"] = round(min(p.range_ly for p in profs), 3)
         fp = fingerprint([c.contract_id for c in job.live], dest.system_id,
                          [p.character_id for p in profs])
         row = job.plan or BulkPlan(job_id=job.id, created_at=utcnow())
         row.data, row.fingerprint, row.updated_at = json.dumps(result), fp, utcnow()
-        row.done = json.dumps(sorted(done & {s["id"] for t in result["trips"] for s in steps(t)}))
+        row.done = json.dumps(sorted(done & {st["id"] for st in all_steps(result)}))
         if job.plan is None:
             db.add(row)
         if job.status in ("new", "accepted"):

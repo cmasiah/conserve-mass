@@ -214,7 +214,8 @@ def test_exposure_and_hauled_across_couriers_and_bulk(client, seeded):
     assert e.now == 3e9 and e.hauled_all == 47e9
 
     dash = client.get("/hauling").text
-    assert "Exposure now" in dash and "Collateral hauled" in dash and "exp-bar" in dash
+    assert "Exposure now" in dash and "Collateral / value moved" in dash and "exp-bar" in dash
+    assert "/hauling/revenue" in dash and "all time" in dash
     cust = client.get(f"/customers/{ISSUER}").text
     assert "Bulk jobs" in cust and "Collateral hauled" in cust
     lst = client.get("/customers").text            # bulk-only customer is listed
@@ -427,3 +428,96 @@ def test_return_contract_linked_by_hand(client, seeded, monkeypatch):
     seeded.expire_all()
     job = seeded.get(BulkJob, job.id)
     assert (job.return_contract_id, job.return_status, job.status) == (5000, "finished", "delivered")
+
+
+def test_upfront_job_earns_at_acceptance_and_zero_isk_return_delivers(db, monkeypatch):
+    """Gotime: 100M reward on the contract, hauled, returned for 0 ISK. The 100M counts
+    (when accepted) and the job is delivered."""
+    from app.models import BulkJob, Contract
+    from app.services import bulk, home, revenue
+    _gotime_job(db, monkeypatch)
+    db.get(Contract, 1).reward_isk = 100e6
+    db.commit()
+    asyncio.run(bulk.after_sync(CORP, "tok"))
+    since = datetime(2026, 11, 1, tzinfo=timezone.utc)
+    assert home.bulk_earnings(db, since) == [(datetime(2026, 11, 12, 4, 30, tzinfo=timezone.utc), 100e6)]
+    bulk.remember_issued(db, CORP, [_ret(4242, GOTIME_CORP)])
+    db.commit()
+    asyncio.run(bulk.after_sync(CORP, "tok"))
+    job = db.scalars(select(BulkJob)).one()
+    assert job.status == "delivered" and job.earned_isk == 100e6
+    rows = revenue.lines(db, since)
+    assert [(r.kind, r.isk) for r in rows] == [("upfront", 100e6)]
+    assert revenue.moved(db)[0] == job.m3
+
+
+def _sis_job_with_items(db, monkeypatch, return_items):
+    """A Small Industries job (accepted) holding Tritanium + Pyerite; our contracts' items
+    come from return_items."""
+    from app.esi import client as esi
+    from app.services import bulk
+    _store(db, [bulk_raw(1, 5001, 60 * 24 * 3, status="finished",
+                         date_completed=_iso(datetime.now(timezone.utc) - timedelta(days=3)))])
+
+    async def get(path, token=None, params=None):
+        if path.endswith("/contracts/1/items"):
+            return [{"record_id": 1, "type_id": 34, "quantity": 1000, "is_included": True},
+                    {"record_id": 2, "type_id": 35, "quantity": 500, "is_included": True}]
+        cid = int(path.split("/")[-2])
+        return [{"record_id": 9, "type_id": t, "quantity": 1, "is_included": True}
+                for t in return_items.get(cid, [])]
+    monkeypatch.setattr(esi, "get", get)
+
+    async def post(path, json, token=None):
+        return []
+    monkeypatch.setattr(esi, "post", post)
+
+    async def ensure(ids):
+        return None
+    monkeypatch.setattr(bulk.prices, "ensure", ensure)
+
+    async def names(db, ids):
+        return None
+    monkeypatch.setattr(bulk.resolver, "resolve_names", names)
+    asyncio.run(bulk.after_sync(CORP, "tok"))
+
+
+def test_return_must_carry_the_jobs_goods(db, monkeypatch):
+    """A sale of other items to Small Industries isn't the job's return; the item exchange
+    carrying the job's goods is, and its price is what we earned."""
+    from app.models import BulkJob
+    from app.services import bulk
+    now = datetime.now(timezone.utc)
+    _sis_job_with_items(db, monkeypatch, {800: [99999], 801: [34, 35]})
+    job = db.scalars(select(BulkJob)).one()
+    assert job.status == "accepted"
+    sale = dict(_ret(800, ISSUER, price=2e9), date_issued=_iso(now - timedelta(hours=2)),
+                date_completed=_iso(now - timedelta(hours=1)))
+    back = dict(_ret(801, ISSUER, price=1.5e9), date_issued=_iso(now - timedelta(hours=1)),
+                date_completed=_iso(now))
+    bulk.remember_issued(db, CORP, [sale, back])
+    db.commit()
+    asyncio.run(bulk.after_sync(CORP, "tok"))
+    db.expire_all()
+    job = db.scalars(select(BulkJob)).one()
+    assert (job.return_contract_id, job.status, job.earned_isk) == (801, "delivered", 1.5e9)
+
+
+def test_revenue_page_lists_every_item(client, seeded):
+    from app.models import BulkJob, Contract
+    from app.services import bulk
+    now = datetime.now(timezone.utc)
+    _store(seeded, [raw_contract(contract_id=11, status="finished", reward=30e6, collateral=2e9,
+                                 date_accepted=_iso(now - timedelta(days=2)),
+                                 date_completed=_iso(now - timedelta(days=1)))])
+    _store(seeded, [bulk_raw(1, 5001, 60 * 24 * 2, status="finished",
+                             date_completed=_iso(now - timedelta(days=2)))])
+    bulk.assign_jobs(seeded, list(seeded.scalars(select(Contract).where(
+        Contract.type == "item_exchange"))))
+    job = seeded.scalars(select(BulkJob)).one()
+    job.status, job.delivered_at, job.agreed_reward_isk, job.paid_at = "delivered", now, 2.32e9, now
+    seeded.commit()
+    page = client.get("/hauling/revenue").text
+    assert "Every item counted" in page and "Bulk · paid on return" in page
+    assert "2.35B" in page or "2,350,000,000" in page or "2.35b" in page.lower()
+    assert client.get("/hauling/revenue?days=0").status_code == 200

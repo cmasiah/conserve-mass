@@ -67,8 +67,11 @@ def dashboard(request: Request, db: Session = Depends(get_db)):
                Contract.date_completed >= month_ago)
     ).one()
     # Bulk jobs earned in the last 30 days count toward delivered and revenue.
+    from app.services import revenue
     bulk_30 = home_svc.bulk_earnings(db, month_ago)
-    done_30d = (done_30d[0] + len(bulk_30), done_30d[1] + sum(v for _w, v in bulk_30), done_30d[2])
+    moved_30 = revenue.moved(db, month_ago)
+    done_30d = (done_30d[0] + len(bulk_30), done_30d[1] + sum(v for _w, v in bulk_30), moved_30[0])
+    moved_all = revenue.moved(db)
     corp = corps_svc.home_corp(db)
     sync = db.get(SyncState, f"corp_contracts:{corp.corporation_id}") if corp else None
     pending = db.scalar(select(func.count()).select_from(Notification)
@@ -83,10 +86,21 @@ def dashboard(request: Request, db: Session = Depends(get_db)):
                   bulk_jobs=bulk_jobs, bulk_waiting=bulk_waiting, new_jobs=new_job_count(db),
                   exposure=exposure.summary(db, now), top_exposure=exposure.top_exposure(db),
                   open_jobs=open_job_count(db),
-                  done_30d=done_30d, corp=corp, sync=sync, pending=pending, now=now,
+                  done_30d=done_30d, moved_all=moved_all, corp=corp, sync=sync, pending=pending, now=now,
                   bot_ready=bot.is_ready_for_dm(), bot_configured=bot.configured,
                   hidden_blocked=hidden_blocked, flagged=flagged,
                   sync_feeds=sync_info.feeds(db, "contracts", now))
+
+
+@router.get("/hauling/revenue")
+def revenue_page(request: Request, days: int = 30, db: Session = Depends(get_db)):
+    """Every courier and bulk job behind the dashboard's revenue, and how each counted."""
+    from app.services import revenue
+    days = days if days in (7, 30, 90, 365, 0) else 30
+    since = utcnow() - timedelta(days=days) if days else None
+    rows = revenue.lines(db, since)
+    return render(request, "revenue.html", rows=rows, days=days,
+                  summary=revenue.summarize(rows), moved=revenue.moved(db, since))
 
 
 @router.get("/contracts")
