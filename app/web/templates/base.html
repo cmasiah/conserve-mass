@@ -163,12 +163,12 @@
 </script>
 {% endif %}
 <main>
-  {% if flash and flash.level == 'update' %}
-  <div class="update-drop" role="status"><span class="ud-icon">⬆</span><span>{{ flash.msg }}</span>
-    <button type="button" class="ud-x" aria-label="Close">✕</button></div>
+  {% if flash and flash.level in ('update', 'update-ok') %}
+  <div class="update-drop {{ 'ud-ok' if flash.level == 'update-ok' }}" role="status" {% if flash.level == 'update-ok' %}data-autohide="15"{% endif %}><span class="ud-icon">{{ '✓' if flash.level == 'update-ok' else '⬆' }}</span><span>{{ flash.msg }}</span>
+    <button type="button" class="ud-x" aria-label="Close">✕</button>{% if flash.level == 'update-ok' %}<button type="button" class="ud-peek" aria-label="Show again" title="Show again"></button>{% endif %}</div>
   {% elif flash %}<div class="flash {{ flash.level }}">{{ flash.msg }}</div>{% endif %}
   {% set vi = version_info() %}
-  {% if vi.update_available and request.url.path in ('/', '/system') and not (flash and flash.level == 'update') %}
+  {% if vi.update_available and request.url.path in ('/', '/system') and not (flash and flash.level in ('update', 'update-ok')) %}
   <div class="update-drop" role="status" data-key="upd:{{ vi.available_text }}"><span class="ud-icon">⬆</span>
     <span>{{ vi.available_text }}</span>
     {% if request.url.path != '/system' %}<a class="ud-go" href="/system">View</a>{% endif %}
@@ -180,8 +180,16 @@
       const key = el.dataset.key;
       try { if (key && sessionStorage.getItem(key)) { el.remove(); return; } } catch (e) {}
       requestAnimationFrame(() => setTimeout(() => el.classList.add('in'), 60));
+      // "Up to date": slides away by itself, leaving a small tab that brings it back.
+      const secs = +el.dataset.autohide || 0;
+      let timer = null;
+      const arm = () => { if (secs) { clearTimeout(timer); timer = setTimeout(() => { el.classList.remove('in'); el.classList.add('peek'); }, secs * 1000); } };
+      arm();
+      const peek = el.querySelector('.ud-peek');
+      if (peek) peek.addEventListener('click', () => { el.classList.remove('peek'); el.classList.add('in'); arm(); });
       el.querySelector('.ud-x').addEventListener('click', () => {
-        el.classList.remove('in');
+        el.classList.remove('in', 'peek');
+        clearTimeout(timer);
         try { if (key) sessionStorage.setItem(key, '1'); } catch (e) {}
         setTimeout(() => el.remove(), 350);
       });
@@ -211,5 +219,6 @@
   </script>
   {% block content %}{% endblock %}
 </main>
+<script src="/static/wait.js?v={{ ASSET_V }}" defer></script>
 </body>
 </html>
