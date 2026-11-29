@@ -1,0 +1,173 @@
+"""Manufacturing › slot plan: spread a build's jobs over the characters' free slots.
+
+- Builders: characters with Slots switched on, minus any you leave out for this build.
+- Each job goes to a character who has the blueprint's required skills, in a free slot of
+  the right kind (manufacturing or reactions).
+- Job time uses that character's own skills (Industry, Advanced Industry, Reactions, the
+  Tech II science skills) and time implants ('Beancounter' hardwirings).
+- Jobs run in stages: everything deepest in the tree first (reactions, then components,
+  then the items on the build list), because a stage needs the one below it finished.
+  Inside a stage the longest jobs are placed first, each in the slot that frees up soonest
+  for it (a good, simple schedule; not a perfect one).
+"""
+from __future__ import annotations
+
+import re
+from dataclasses import dataclass, field
+
+from sqlalchemy import select
+from sqlalchemy.orm import Session
+
+from app.models import Character, CharacterSkill, EntityName, SdeSkill, SdeType
+from app.services import charinfo, industry
+from app.services import mfg_calc as calc
+
+CATEGORY = {"manufacturing": "manufacturing", "reaction": "reactions"}
+BASE_SKILLS = {"Industry", "Advanced Industry", "Reactions", "Capital Ship Construction",
+               "Mass Production", "Advanced Mass Production", "Mass Reactions",
+               "Advanced Mass Reactions"}
+# Time hardwirings: Zainou 'Beancounter' Industry BX-801 / 802 / 804 = 1 / 2 / 4% faster
+# manufacturing; the Reactions RX- line the same for reactions.
+_IMPLANT_RE = re.compile(r"'Beancounter' (Industry|Reactions) [A-Z]{2}-80([124])\b")
+
+
+def implant_time(names: list[str]) -> dict[str, float]:
+    """{activity: time multiplier} from a character's implants."""
+    out = {"manufacturing": 1.0, "reaction": 1.0}
+    for n in names:
+        m = _IMPLANT_RE.search(n or "")
+        if m:
+            act = "manufacturing" if m[1] == "Industry" else "reaction"
+            out[act] *= 1 - int(m[2]) / 100
+    return out
+
+
+@dataclass
+class Builder:
+    character: Character
+    levels: dict[int, int]                  # skill id -> active level
+    by_name: dict[str, int]                 # skill name -> active level
+    slots: dict[str, int]                   # category -> slots to use
+    busy: dict[str, int]                    # category -> slots running jobs now
+    implants: dict[str, float]
+    lanes: dict[str, list[float]] = field(default_factory=dict)   # category -> free at (s)
+    jobs: list[dict] = field(default_factory=list)
+
+    def can(self, req: dict[int, int]) -> bool:
+        return all(self.levels.get(s, 0) >= lvl for s, lvl in req.items())
+
+
+@dataclass
+class SlotPlan:
+    builders: list[Builder]
+    left_out: list[Character]
+    stages: list[dict]                       # {depth, label, seconds, jobs}
+    unassigned: list[dict]                   # jobs nobody can run, with why
+    total_seconds: float
+    floor_seconds: float                     # longest single job per stage: no slot count beats it
+    skill_names: dict[int, str]
+
+
+def requirements(db: Session, blueprints: set[int]) -> dict[tuple[int, str], dict[int, int]]:
+    out: dict[tuple[int, str], dict[int, int]] = {}
+    if not blueprints:
+        return out
+    for r in db.scalars(select(SdeSkill).where(SdeSkill.blueprint_type_id.in_(blueprints))):
+        out.setdefault((r.blueprint_type_id, r.activity), {})[r.skill_id] = r.level
+    return out
+
+
+def builders(db: Session, left_out: set[int], all_slots: bool) -> tuple[list[Builder], list[Character]]:
+    rows = [r for r in industry.character_overview(db) if r.has_skills]
+    ids = [r.character.character_id for r in rows]
+    skills: dict[int, dict[int, int]] = {}
+    for s in db.scalars(select(CharacterSkill).where(CharacterSkill.character_id.in_(ids))) if ids else []:
+        skills.setdefault(s.character_id, {})[s.skill_id] = s.active_level or 0
+    names = {e.entity_id: e.name for e in db.scalars(
+        select(EntityName).where(EntityName.entity_id.in_({k for d in skills.values() for k in d})))}
+    out, skipped = [], []
+    for r in rows:
+        ch = r.character
+        if ch.character_id in left_out:
+            skipped.append(ch)
+            continue
+        info = charinfo.get(db, ch.character_id)
+        imp_names = list(charinfo._names(db, info.get("implants") or []).values())
+        lv = skills.get(ch.character_id, {})
+        slots = {c: (r.capacity.get(c, 0) if all_slots else r.free(c)) for c in ("manufacturing", "reactions")}
+        out.append(Builder(ch, lv, {names.get(k, str(k)): v for k, v in lv.items()}, slots,
+                           {c: r.used.get(c, 0) for c in slots}, implant_time(imp_names)))
+    return out, skipped
+
+
+def _multiplier(b: Builder | None, step: calc.Step, science: list[str]) -> float:
+    levels = b.by_name if b else {"Industry": 5, "Advanced Industry": 5, "Reactions": 5,
+                                   **{s: 5 for s in science}}
+    m = calc.skill_multiplier(step.recipe.activity, levels, science)
+    return m * (b.implants.get(step.recipe.activity, 1.0) if b else 1.0)
+
+
+def plan_slots(db: Session, plan: calc.Plan, names: dict[int, str], left_out: set[int] = frozenset(),
+               all_slots: bool = False, t2: set[int] = frozenset()) -> SlotPlan:
+    bs, skipped = builders(db, set(left_out), all_slots)
+    reqs = requirements(db, {st.recipe.blueprint_type_id for st in plan.steps})
+    skill_ids = {s for r in reqs.values() for s in r}
+    skill_names = {t.type_id: t.name for t in db.scalars(select(SdeType).where(SdeType.type_id.in_(skill_ids)))} if skill_ids else {}
+    stages: list[dict] = []
+    unassigned: list[dict] = []
+    total = floor = 0.0
+    for depth in sorted({st.depth for st in plan.steps}, reverse=True):
+        steps = [st for st in plan.steps if st.depth == depth]
+        jobs = []
+        for st in steps:
+            req = reqs.get((st.recipe.blueprint_type_id, st.recipe.activity), {})
+            science = ([skill_names.get(s, "") for s in req if skill_names.get(s, "") not in BASE_SKILLS]
+                       if st.type_id in t2 and st.recipe.activity == "manufacturing" else [])
+            for runs in st.jobs:
+                base = calc.job_time(st.recipe.time, runs, st.recipe.activity, st.te, st.facility, 1.0)
+                jobs.append({"step": st, "runs": runs, "base": base, "req": req, "science": science,
+                             "name": names.get(st.type_id, f"Type {st.type_id}")})
+        jobs.sort(key=lambda j: -j["base"])
+        for b in bs:                          # every slot is free at the start of a stage
+            b.lanes = {c: [0.0] * n for c, n in b.slots.items()}
+        longest = 0.0
+        for j in jobs:
+            st = j["step"]
+            cat = CATEGORY[st.recipe.activity]
+            best = None
+            for b in bs:
+                if not b.lanes.get(cat) or not b.can(j["req"]):
+                    continue
+                secs = j["base"] * _multiplier(b, st, j["science"])
+                i = min(range(len(b.lanes[cat])), key=lambda k: b.lanes[cat][k])
+                end = b.lanes[cat][i] + secs
+                if best is None or end < best[0]:
+                    best = (end, b, i, secs)
+            v_secs = j["base"] * _multiplier(None, st, j["science"])
+            if best is None:
+                capable = [b for b in bs if b.can(j["req"])]
+                missing = sorted({f"{skill_names.get(s, s)} {lvl}" for s, lvl in j["req"].items()
+                                  if not any(b.levels.get(s, 0) >= lvl for b in bs)})
+                why = (f"needs {', '.join(missing)}" if missing else
+                       "no free slots with the skills" if capable or not bs else "no builders")
+                unassigned.append({"name": j["name"], "runs": j["runs"], "why": why,
+                                   "activity": st.recipe.activity, "type_id": st.type_id})
+                continue
+            end, b, i, secs = best
+            longest = max(longest, secs)
+            start = b.lanes[cat][i]
+            b.lanes[cat][i] = end
+            b.jobs.append({"name": j["name"], "type_id": st.type_id, "runs": j["runs"],
+                           "seconds": secs, "stage": depth, "start": total + start,
+                           "end": total + end, "activity": st.recipe.activity,
+                           "faster": 1 - secs / v_secs if v_secs else 0})
+        length = max((max(ls) for b in bs for ls in b.lanes.values() if ls), default=0.0)
+        acts = {st.recipe.activity for st in steps}
+        label = ("Build list" if depth == 0 else
+                 "Reactions" if acts == {"reaction"} else
+                 "Components" if acts == {"manufacturing"} else "Components & reactions")
+        stages.append({"depth": depth, "label": label, "seconds": length, "jobs": len(jobs),
+                       "items": sorted({names.get(st.type_id, str(st.type_id)) for st in steps})})
+        total += length
+        floor += longest
+    return SlotPlan(bs, skipped, stages, unassigned, total, floor, skill_names)

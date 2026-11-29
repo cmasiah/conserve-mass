@@ -197,6 +197,11 @@ async def sync_assets() -> None:
         await resolve_types(db, watched, budget=TYPE_LOOKUPS_PER_RUN)
         await resolve_types(db, type_ids, budget=TYPE_LOOKUPS_PER_RUN // 3)
         db.commit()
+    # Haul tasks whose items have now arrived close themselves.
+    from app.services.mfg_supply import close_arrived_tasks
+    with session_scope() as db:
+        if close_arrived_tasks(db):
+            db.commit()
 
 
 # ------------------------------------------------------------------ watches

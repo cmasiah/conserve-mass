@@ -18,13 +18,14 @@ from sqlalchemy.orm import Session
 
 from app.db import session_scope, utcnow
 from app.models import (SdeActivity, SdeBlueprint, SdeCategory, SdeDecryptor, SdeGroup,
-                        SdeMaterial, SdeProduct, SdeSkill, SdeType)
+                        SdeMaterial, SdeProduct, SdeSkill, SdeType, SdeTypeMaterial)
 from app.services.jump import (SDE_LATEST_URL, SDE_ZIP_URL, _central_dir, _get_json, _set_json,
                                zip_entries)
 
 log = logging.getLogger(__name__)
 
 STATUS_KEY = "mfg:sde_status"
+SCHEMA = 2          # bump when the import reads more of CCP's data (2: reprocessing)
 ACTIVITIES = ("manufacturing", "reaction", "invention", "copying")
 UA = {"User-Agent": "conserve-mass-ops"}
 
@@ -244,9 +245,22 @@ async def import_sde(force: bool = False) -> dict:
                 if tid not in decryptors or decryptors[tid] == (1.0, 0, 0, 0):
                     if name in DECRYPTOR_FALLBACK:
                         decryptors[tid] = DECRYPTOR_FALLBACK[name]
+            # What unrefined reaction products reprocess into (alchemy).
+            unrefined = {t["type_id"] for t in types if t["name"].startswith("Unrefined ")}
+            reproc = []
+            if unrefined:
+                await step("reprocessing")
+                try:
+                    async for r in _rows(z, "typeMaterials.jsonl"):
+                        if r["_key"] in unrefined:
+                            for m in r.get("materials") or []:
+                                reproc.append({"type_id": r["_key"], "material_type_id": m["materialTypeID"],
+                                               "quantity": m["quantity"]})
+                except (FileNotFoundError, LookupError) as e:
+                    log.info("Reprocessing data unavailable (%s)", e)
         await step("saving")
         n = store(cats, groups, types, bps, acts, mats, prods, skills,
-                  {t: (dec_types[t],) + v for t, v in decryptors.items()})
+                  {t: (dec_types[t],) + v for t, v in decryptors.items()}, reproc)
         with session_scope() as db:
             _set_json(db, STATUS_KEY, {"state": "done", "build": build,
                                        "finished": utcnow().isoformat(), **n})
@@ -263,11 +277,11 @@ async def import_sde(force: bool = False) -> dict:
             z.close()
 
 
-def store(cats, groups, types, bps, acts, mats, prods, skills, decryptors) -> dict:
+def store(cats, groups, types, bps, acts, mats, prods, skills, decryptors, reproc=()) -> dict:
     """Replace the static data in one short transaction."""
     with session_scope() as db:
         for model in (SdeCategory, SdeGroup, SdeType, SdeBlueprint, SdeActivity, SdeMaterial,
-                      SdeProduct, SdeSkill, SdeDecryptor):
+                      SdeProduct, SdeSkill, SdeDecryptor, SdeTypeMaterial):
             db.execute(delete(model))
 
         def put(model, rows):
@@ -284,10 +298,12 @@ def store(cats, groups, types, bps, acts, mats, prods, skills, decryptors) -> di
         put(SdeSkill, skills)
         put(SdeDecryptor, [{"type_id": t, "name": v[0][:120], "probability": v[1], "me": v[2],
                             "te": v[3], "runs": v[4]} for t, v in decryptors.items()])
+        put(SdeTypeMaterial, list(reproc))
         db.commit()
     from app.services import mfg
     mfg.clear_caches()
-    return {"types": len(types), "blueprints": len(bps), "decryptors": len(decryptors)}
+    return {"types": len(types), "blueprints": len(bps), "decryptors": len(decryptors),
+            "reprocessing": len({r["type_id"] for r in reproc}), "schema": SCHEMA}
 
 
 async def ensure_sde() -> None:
@@ -296,7 +312,8 @@ async def ensure_sde() -> None:
         st = _get_json(db, STATUS_KEY, {})
     if st.get("state") == "running":
         return
-    await import_sde()
+    # An update that reads more of the static data imports it again once.
+    await import_sde(force=bool(st.get("blueprints")) and st.get("schema", 1) < SCHEMA)
 
 
 def run_in_background() -> asyncio.Task:

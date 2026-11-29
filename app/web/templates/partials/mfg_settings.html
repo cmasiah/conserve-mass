@@ -51,9 +51,14 @@
   <section class="card">
     <h3>Buying</h3>
     <div class="set-row"><span>Materials priced at</span>
-      <select name="price_source">{% for k, label in price_sources.items() %}<option value="{{ k }}" {{ 'selected' if s.price_source == k }}>{{ label }}</option>{% endfor %}</select>
+      <select name="price_source">{% for k, label in buy_sources.items() %}<option value="{{ k }}" {{ 'selected' if s.price_source == k }}>{{ label }}</option>{% endfor %}</select>
       <label class="small"><input type="checkbox" name="ship_default" value="1" {{ 'checked' if s.ship_default }}> plus shipping to the hub</label></div>
-    <p class="small muted">Jita prices are the top 5% of orders (Fuzzwork), fetched when a build needs them and kept an hour. A side with no orders falls back to the other side, then CCP's average.</p>
+    <p class="small muted">Jita prices are the top 5% of orders (Fuzzwork), fetched when a build needs them and kept an hour. A side with no orders falls back to the other side, then CCP's average.
+      <strong>Sell orders (depth)</strong> walks Jita 4-4's sell orders for the quantity you buy (ESI, kept half an hour): right for big buys that would eat through the cheap orders.</p>
+    <div class="set-row"><span>Gas decompression {% call info("Compressed gas") %}<span class="tip-para">Gas compresses 1 to 1 with no loss, but decompressing it back loses some: what's left depends on Gas Decompression Efficiency and the refinery. The build compares buying compressed (smaller to ship) with raw.</span>{% endcall %}</span>
+      <label><input class="qty tiny" name="decompress_yield" value="{{ s.decompress_yield }}" inputmode="decimal">% kept</label></div>
+    <div class="set-row"><span>Unrefined reactions {% call info("Alchemy") %}<span class="tip-para">"Unrefined" formulas make an item that is reprocessed into the real one plus some of the inputs back. Set the reprocessing yield you get on them (refinery, rigs, skills).</span>{% endcall %}</span>
+      <label><input class="qty tiny" name="alchemy_yield" value="{{ s.alchemy_yield }}" inputmode="decimal">% reprocessing yield</label></div>
     <h4>Shipping from Jita {% call info("Shipping") %}<span class="tip-para">Added to a material's price when its group (or the default) says <em>plus shipping</em>: volume (packaged) × ISK per m³, plus collateral % of its price. Uses the build's hub.</span>{% endcall %}</h4>
     <table class="mfg-table ship-table">
       <thead><tr><th>To</th><th class="num">ISK per m³</th><th class="num">Collateral</th></tr></thead>
@@ -69,8 +74,8 @@
       <thead><tr><th data-sort="text">Group</th><th class="num" data-sort="num" title="Item types in the current build">In build</th><th>Priced at</th><th>Shipping</th></tr></thead>
       <tbody>{% for gid, gname, n in groups %}{% set cur = s.group_sources.get(gid | string, '') %}{% set side = cur.split('+')[0] %}
         <tr><td data-v="{{ gname }}">{{ gname }}</td><td class="num" data-v="{{ n }}">{{ n or '—' }}</td>
-          <td><select name="gs_{{ gid }}"><option value="">Default ({{ price_sources[s.price_source] }})</option>
-            {% for k, label in price_sources.items() %}<option value="{{ k }}" {{ 'selected' if side == k }}>{{ label }}</option>{% endfor %}</select></td>
+          <td><select name="gs_{{ gid }}"><option value="">Default ({{ buy_sources[s.price_source] }})</option>
+            {% for k, label in buy_sources.items() %}<option value="{{ k }}" {{ 'selected' if side == k }}>{{ label }}</option>{% endfor %}</select></td>
           <td><label class="small"><input type="checkbox" name="gship_{{ gid }}" value="1" {{ 'checked' if ('+ship' in cur if cur else s.ship_default) }}> add</label></td></tr>
       {% endfor %}</tbody>
     </table>
