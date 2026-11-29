@@ -52,7 +52,7 @@ def _sde_zip():
              t(UGEL, "Unrefined Titanium Carbide", 429), t(9004, "Unrefined Titanium Carbide Reaction Formula", 1888)]
     bps = [{"_key": 9001, "maxProductionLimit": 1, "activities": {"manufacturing": {
                 "time": 3600, "materials": [{"typeID": PART, "quantity": 10}, {"typeID": TRIT, "quantity": 1000}],
-                "products": [{"typeID": HULL, "quantity": 1}], "skills": [{"typeID": CSC, "level": 3}]}}},
+                "products": [{"typeID": HULL, "quantity": 1}], "skills": [{"typeID": CSC, "level": 3}, {"typeID": CSC, "level": 1}]}}},
            {"_key": 9002, "maxProductionLimit": 40, "activities": {"manufacturing": {
                 "time": 600, "materials": [{"typeID": TRIT, "quantity": 50}, {"typeID": GEL, "quantity": 2}],
                 "products": [{"typeID": PART, "quantity": 1}]}}},
