@@ -11,6 +11,7 @@
   </div>
   <span class="spacer"></span>
   <span class="stage stage-{{ s.stage }}">{{ STAGES[s.stage] }}</span>
+  {% if s.dest_incursion or s.incursion %}<span class="pill small incursion" title="Active incursion: no cyno, and incursion rats on the gates">Incursion</span>{% endif %}
   <a class="btn small primary" href="/hauls/plan?job={{ job.id }}">Plan haul</a>
   <button type="button" class="job-code" data-copy="{{ job.code }}" title="Put this in the Description of every return contract for this job. Click to copy.">{{ job.code }} <span class="small muted">copy</span></button>
 </div>
@@ -23,8 +24,10 @@
   <div><span class="v">{{ (100 * s.returned_pct) | round(0) | int }}%</span><span class="l">returned · {{ s.returns }} return contract{{ 's' if s.returns != 1 }}{% if s.returns_open %}, {{ s.returns_open }} waiting{% endif %}</span>
     <span class="bar ret"><span style="width: {{ (100 * s.returned_pct) | round(1) }}%"></span></span></div>
   <div><span class="v">{{ s.value | isk }}</span><span class="l">value (Jita buy)</span></div>
-  <div><span class="v">{{ s.dest or '?' }}</span><span class="l">deliver to</span></div>
+  <div class="{{ 'kpi-bad' if s.dest_incursion }}"><span class="v">{{ s.dest or '?' }}</span><span class="l">deliver to{% if s.dest_incursion %} · <strong>incursion</strong>{% endif %}</span></div>
 </div>
+{% if s.dest_incursion %}<div class="flash warn">{{ s.dest }} has an active incursion: the job can't be delivered until it's gone. Pick another destination below, or wait it out.</div>{% endif %}
+{% if s.incursion %}<div class="flash warn">Active incursion at pickup{{ 's' if s.incursion | length > 1 }} {{ s.incursion | join(', ') }}: {{ 'they' if s.incursion | length > 1 else 'it' }} can't be hauled until the incursion is gone, so the job can't finish before then.</div>{% endif %}
 
 <section class="card" id="pickups">
   <div class="sec-head"><h3>Pickups</h3>
@@ -34,7 +37,7 @@
     <div class="pk {{ 'done' if p.cleared }}">
       {% if p.type_id %}<img src="https://images.evetech.net/types/{{ p.type_id }}/render?size=64" width="48" height="48" alt="" loading="lazy">{% else %}<span class="pk-ph">⬡</span>{% endif %}
       <div class="pk-txt">
-        <div><strong>{{ p.system }}</strong>{% if p.sec is not none %} <span class="sec-t {{ 'hs' if p.sec >= 0.45 else ('ls' if p.sec > 0 else 'ns') }}">{{ '%.1f' | format(p.sec) }}</span>{% endif %}
+        <div>{% if p.incursion %}<span class="pill small incursion">Incursion</span> {% endif %}<strong>{{ p.system }}</strong>{% if p.sec is not none %} <span class="sec-t {{ 'hs' if p.sec >= 0.45 else ('ls' if p.sec > 0 else 'ns') }}">{{ '%.1f' | format(p.sec) }}</span>{% endif %}
           {% if p.structure %}<span class="small muted"> · {{ p.structure }}</span>{% endif %}</div>
         <div class="small muted pk-place" title="{{ p.place }}">{{ p.place }}</div>
         <div class="small">{{ p.m3 | m3 }} · {{ p.value | isk }} · {{ p.accepted }}/{{ p.contracts | length }} accepted</div>
@@ -124,6 +127,49 @@
   <form method="post" action="/hauls/{{ job.id }}/returns/link" class="inline link-form">
     <input type="hidden" name="csrf" value="{{ csrf }}">
     <input name="contract" placeholder="Contract #" inputmode="numeric" size="14"><button class="small">Link by number</button></form>
+</section>
+
+<section class="card" id="cost">
+  <div class="sec-head"><h3>Cost &amp; quote</h3>
+    <span class="small muted">Trips you mark done in the <a href="/hauls/plan?job={{ job.id }}">Haul planner</a> are booked here; the rest is estimated from {{ hubs[0].name if hubs else 'home' }}.</span></div>
+  <div class="cost-cols">
+    <table class="compact price-table">
+      <tr><td>Spent so far <span class="small muted">· {{ q.spent.m3 | m3 }} hauled, {{ q.spent.jumps }} JF jumps</span></td><td class="num">{{ q.spent.total | isk }}</td></tr>
+      <tr class="small muted"><td>&nbsp;&nbsp;fuel {{ q.spent.fuel | isk }} · time {{ q.spent.time | isk }} · risk {{ q.spent.risk | isk }}</td><td></td></tr>
+      {% if q.rest %}
+      <tr><td>Still to haul <span class="small muted">· {{ q.rest.m3 | m3 }} in {{ q.rest.trips }} trip{{ 's' if q.rest.trips != 1 }}, {{ q.rest.jumps }} JF jumps (estimate)</span></td><td class="num">{{ q.rest.total | isk }}</td></tr>
+      {% if q.rest.unreachable %}<tr><td colspan="2" class="small warn-text">Can't plan: {{ q.rest.unreachable | join(', ') }}</td></tr>{% endif %}
+      {% elif s.m3_left > 0 %}<tr><td colspan="2" class="small muted">The rest can't be estimated yet (JF pilots or star map missing, or contracts not accepted).</td></tr>{% endif %}
+      <tr class="cost-total"><td>Whole job</td><td class="num">{{ q.cost | isk }}</td></tr>
+      {% if q.upfront %}
+      <tr><td>Paid upfront</td><td class="num">{{ q.reward | isk }}</td></tr>
+      <tr class="cost-total"><td>Profit</td><td class="num {{ 'ok-text' if (q.profit or 0) >= 0 else 'bad-text' }}">{{ q.profit | isk if q.profit is not none else '—' }}</td></tr>
+      {% elif job.agreed_reward_isk %}
+      <tr><td>Agreed price</td><td class="num">{{ job.agreed_reward_isk | isk }} <span class="small {{ 'ok-text' if job.agreed_reward_isk >= q.cost else 'bad-text' }}">({{ '+' if job.agreed_reward_isk >= q.cost }}{{ (job.agreed_reward_isk - q.cost) | isk }})</span></td></tr>
+      {% endif %}
+    </table>
+    {% if not q.upfront and q.cost > 0 %}
+    <div>
+      <div class="ladder-pick">
+        {% for r in q.ladder %}
+        <form method="post" action="/hauls/{{ job.id }}/quote" class="lad {{ 'chosen' if job.agreed_reward_isk and (job.agreed_reward_isk - r.charge) | abs < 1e6 }}">
+          <input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="use" value="{{ r.charge | round(0) | int }}">
+          <span class="lad-pct">+{{ r.pct }}%</span><span class="lad-isk">{{ r.charge | isk }}</span><span class="lad-m3">{{ '{:,.0f}'.format(r.per_m3) }}/m³</span>
+          <button class="small">Use</button></form>
+        {% endfor %}
+      </div>
+      <p class="small muted">"Use" sets it as the agreed price; return contracts are then checked against it.</p>
+    </div>
+    {% endif %}
+  </div>
+  {% if q.spent.rows %}
+  <details class="small"><summary>Booked trips ({{ q.spent.rows | length }})</summary>
+    <table class="compact">
+      {% for r in q.spent.rows %}<tr><td>{{ r.at | dt }}</td><td>{{ 'Leg home' if r.kind == 'home' else 'Trip' }}</td><td class="num">{{ r.m3 | m3 if r.m3 else '' }}</td>
+        <td class="num">{{ r.jumps }} jumps</td><td class="num">{{ r.total | isk }}</td>
+        <td><form method="post" action="/hauls/{{ job.id }}/costs/{{ r.id }}/delete" class="inline"><input type="hidden" name="csrf" value="{{ csrf }}"><button class="small subtle" title="Booked by mistake">Remove</button></form></td></tr>{% endfor %}
+    </table></details>
+  {% endif %}
 </section>
 
 <section class="card" id="contracts">

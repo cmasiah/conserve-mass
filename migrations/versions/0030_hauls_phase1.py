@@ -1,5 +1,5 @@
-"""Hauls redesign, phases 1-2: bulk intake marks, job codes, cleared pickups, return
-links by code; drop the automatic return links (guessed from item similarity)
+"""Hauls redesign: bulk intake marks, job codes, cleared pickups, return links by code,
+haul costs per job; drop the automatic return links (guessed from item similarity)
 
 Revision ID: 0030_hauls_phase1
 Revises: 0029_jf_hull_pick
@@ -61,6 +61,20 @@ def upgrade() -> None:
             sa.Column("quantity", sa.BigInteger(), nullable=False),
         )
         op.create_index("ix_bulk_return_items_contract_id", "bulk_return_items", ["contract_id"])
+    if "bulk_costs" not in insp.get_table_names():
+        op.create_table(
+            "bulk_costs",
+            sa.Column("id", sa.Integer(), primary_key=True),
+            sa.Column("job_id", sa.Integer(), sa.ForeignKey("bulk_jobs.id", ondelete="CASCADE"),
+                      nullable=False),
+            sa.Column("at", sa.DateTime(), nullable=False),
+            sa.Column("kind", sa.String(8), nullable=False),
+            sa.Column("m3", sa.Float(), nullable=False), sa.Column("value", sa.Float(), nullable=False),
+            sa.Column("jumps", sa.Integer(), nullable=False),
+            sa.Column("fuel_isk", sa.Float(), nullable=False), sa.Column("time_isk", sa.Float(), nullable=False),
+            sa.Column("risk_isk", sa.Float(), nullable=False), sa.Column("note", sa.String(256)),
+        )
+        op.create_index("ix_bulk_costs_job_id", "bulk_costs", ["job_id"])
     # A code for every job.
     used = {r[0] for r in bind.execute(sa.text("SELECT code FROM bulk_jobs WHERE code IS NOT NULL"))}
     for (jid,) in bind.execute(sa.text("SELECT id FROM bulk_jobs WHERE code IS NULL")).fetchall():
@@ -76,6 +90,7 @@ def upgrade() -> None:
 
 
 def downgrade() -> None:
+    op.drop_table("bulk_costs")
     op.drop_table("bulk_return_items")
     op.drop_table("bulk_returns")
     op.drop_table("bulk_pickups")

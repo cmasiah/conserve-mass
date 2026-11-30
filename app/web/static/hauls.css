@@ -87,3 +87,10 @@
 .price-defaults { margin-top: 6px; }
 .price-defaults .pricing-form { display: flex; gap: 8px; align-items: flex-end; flex-wrap: wrap; margin-top: 6px; }
 .price-defaults label { display: flex; flex-direction: column; gap: 2px; color: var(--muted); }
+.cost-cols { display: grid; grid-template-columns: repeat(auto-fit, minmax(320px, 1fr)); gap: 18px; }
+form.lad { margin: 0; }
+form.lad button { margin-top: 4px; }
+.lad.chosen { border-color: var(--ok); }
+.pill.incursion { color: #fff; background: #8b2e2e; border-color: #c24a4a; font-weight: 700; letter-spacing: .02em; }
+.kpis .kpi-bad { border-color: var(--bad); }
+.kpis .kpi-bad .v { color: var(--bad); }

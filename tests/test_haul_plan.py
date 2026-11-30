@@ -151,3 +151,153 @@ def test_first_trip_is_the_one_nearest_to_where_the_fleet_is(db):
     # Already at C-N4OD: nearest to the destination first (D is one jump, home two).
     out = _plan(db, stops(), [nomad("A", 1)], start={1: 4})
     assert out["trips"][0]["stops"][0]["system"] == "D"
+
+
+# ------------------------------------------------------------------ cyno-jammed systems
+
+def test_never_lands_in_a_jammed_system_and_gates_in_instead(db):
+    from app.services import jump as jsvc
+    _world(db)
+    jsvc.set_jammed(db, 3, "jammer")           # B is cyno-jammed
+    db.commit()
+    out = _plan(db, [_stop(10, 3, "B", 100_000)], [nomad("A", 1)], start={1: 4})
+    steps = out["trips"][0]["steps"]
+    assert "B" not in [s["to"] for s in steps if s["kind"] == "jump"]
+    assert any(s["kind"] == "gates" and s["to"] == "B" for s in steps)
+
+
+# ------------------------------------------------------------------ phase 4: pricing
+
+def _priced(monkeypatch):
+    from app.services import prices
+    monkeypatch.setattr(prices, "jita_buy", lambda db, ids: {16274: 1000.0})
+
+
+def _setup_job(client, seeded, monkeypatch):
+    import re
+    from app.services import bulk_plan
+    from app.services import jump as jsvc
+    from tests.test_hauls import _job_with_goods
+    job, _ = _job_with_goods(seeded, monkeypatch)
+    jsvc._GRAPHS.clear()
+
+    async def no_net(*a, **k):
+        return None
+    monkeypatch.setattr(jsvc, "ensure_incursions", no_net)
+    monkeypatch.setattr(jsvc, "profiles", lambda db, enabled_only=False: [nomad("Hauler A", 1)])
+    _priced(monkeypatch)
+    bulk_plan.save_pricing(seeded, 5e6, 1.0)
+    from app.models import Contract
+    for cid in (1, 2):
+        seeded.get(Contract, cid).value_isk = 1e9
+    seeded.commit()
+    page = client.get(f"/hauls/plan?job={job.id}").text
+    csrf = re.search(r'name="csrf" value="([^"]+)"', page).group(1)
+    return job, page, csrf
+
+
+def test_trip_done_books_its_cost_on_the_job_and_the_quote_covers_the_rest(client, seeded, monkeypatch):
+    import re
+    from app.models import BulkJob
+    from app.services import haul_pricing
+    job, page, csrf = _setup_job(client, seeded, monkeypatch)
+    # The first trip's form, as the page posts it.
+    form = re.search(r'<form method="post" action="/hauls/plan/done".*?</form>', page, re.S).group(0)
+    data = {"csrf": csrf}
+    stops = []
+    for name, value in re.findall(r'name="([^"]+)" value="([^"]+)"', form):
+        if name == "stop":
+            stops.append(value)
+        elif name != "csrf":
+            data[name] = value
+    data["stop"] = stops
+    client.post("/hauls/plan/done", data=data)
+    seeded.expire_all()
+    job = seeded.get(BulkJob, job.id)
+    row = job.costs[0]
+    assert row.kind == "trip" and row.m3 == 50_000 and row.jumps > 0
+    assert row.time_isk == 5e6 * row.jumps and row.risk_isk == 0.01 * 1e9 and row.fuel_isk > 0
+    q = haul_pricing.quote(seeded, job)
+    assert q["spent"]["total"] == row.total and q["rest"] and q["rest"]["m3"] == 50_000
+    assert q["cost"] == q["spent"]["total"] + q["rest"]["total"]
+    jp = client.get(f"/contracts/bulk/{job.id}").text
+    assert "Cost &amp; quote" in jp and "Spent so far" in jp and "Still to haul" in jp and "+25%" in jp
+    # Take +25% as the agreed price; a booked trip can be removed.
+    use = round(q["ladder"][1]["charge"])
+    client.post(f"/hauls/{job.id}/quote", data={"csrf": csrf, "use": str(use)})
+    client.post(f"/hauls/{job.id}/costs/{row.id}/delete", data={"csrf": csrf})
+    seeded.expire_all()
+    job = seeded.get(BulkJob, job.id)
+    assert job.agreed_reward_isk == use and job.price_type == "quote" and job.costs == []
+
+
+def test_a_trip_for_two_jobs_splits_its_cost_and_the_leg_home_by_size(seeded, monkeypatch):
+    from app.models import BulkJob
+    from app.services import haul_pricing
+    from tests.test_hauls import _job_with_goods
+    job, _ = _job_with_goods(seeded, monkeypatch)
+    _priced(monkeypatch)
+    from app.services import bulk_plan
+    bulk_plan.save_pricing(seeded, 1e6, 0)
+    # Move contract 2 (Y-2ANO) into its own job: two jobs, one trip loading both pickups.
+    from app.models import Contract
+    from app.services import hauls
+    other = hauls.move_contract(seeded, seeded.get(Contract, 2), None)
+    seeded.commit()
+    rows = haul_pricing.record_trip(seeded, "trip", {"16274": 10_000}, 4,
+                                    [(5001, 50_000), (5002, 50_000)], [job.id, other.id])
+    by = {r.job_id: r for r in rows}
+    assert by[job.id].m3 == by[other.id].m3 == 50_000
+    assert by[job.id].fuel_isk == by[other.id].fuel_isk == 5e6 and by[job.id].time_isk == 2e6
+    home = haul_pricing.record_trip(seeded, "home", {"16274": 2_000}, 2, [], [job.id, other.id])
+    assert sum(r.fuel_isk for r in home) == 2e6 and all(r.m3 == 0 for r in home)
+    seeded.commit()
+    assert haul_pricing.spent(seeded.get(BulkJob, job.id))["total"] == by[job.id].total + home[0].total
+
+
+def test_paid_upfront_job_shows_profit(client, seeded, monkeypatch):
+    from app.models import BulkJob, Contract
+    job, _page, _csrf = _setup_job(client, seeded, monkeypatch)
+    for cid in (1, 2):
+        seeded.get(Contract, cid).reward_isk = 300e6
+    seeded.commit()
+    page = client.get(f"/contracts/bulk/{job.id}").text
+    assert "Paid upfront" in page and "Profit" in page and "/quote" not in page
+    assert seeded.get(BulkJob, job.id).upfront_isk == 600e6
+
+
+def _incursion(db, *system_ids):
+    from app.db import utcnow
+    from app.services import jump as jsvc
+    jsvc._set_json(db, jsvc.INCURSIONS_KEY, {"systems": {str(s): "established" for s in system_ids},
+                                             "at": utcnow().isoformat()})
+    db.commit()
+    jsvc._GRAPHS.clear()
+
+
+def test_incursion_pickup_waits_and_is_not_gated_into(db):
+    _world(db)
+    _incursion(db, 3)                           # B has an incursion
+    out = _plan(db, [_stop(10, 3, "B", 100_000), _stop(11, 5, "D", 100_000)], [nomad("A", 1)], start={1: 4})
+    assert out["incursion"] == ["B"]
+    assert [t["stops"][0]["system"] for t in out["trips"]] == ["D"]
+    assert not any(s["kind"] == "gates" for t in out["trips"] for s in t["steps"])
+
+
+def test_incursion_at_the_destination_stops_the_plan(db):
+    _world(db)
+    _incursion(db, 4)                           # C-N4OD, the destination
+    out = _plan(db, [_stop(10, 5, "D", 100_000)], [nomad("A", 1)], start={1: 1})
+    assert out["trips"] == [] and out["dest_incursion"] == "C-N4OD"
+    assert "active incursion" in out["warnings"][0]
+
+
+def test_incursion_badges_on_the_job_page_and_hauls_list(client, seeded, monkeypatch):
+    from tests.test_hauls import _job_with_goods
+    job, _ = _job_with_goods(seeded, monkeypatch)
+    _incursion(seeded, 11)                      # LJ-TZW, one of the pickups
+    page = client.get(f"/contracts/bulk/{job.id}").text
+    assert "pill small incursion" in page and "Active incursion at pickup LJ-TZW" in page
+    assert "pill small incursion" in client.get("/contracts?kind=bulk").text
+    _incursion(seeded, 2)                       # now the destination, C-N4OD
+    assert "can't be delivered until it's gone" in client.get(f"/contracts/bulk/{job.id}").text

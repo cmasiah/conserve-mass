@@ -216,6 +216,8 @@ class BulkJob(Base):
     pickups_done: Mapped[list["BulkPickup"]] = relationship(cascade="all, delete-orphan")
     returns: Mapped[list["BulkReturn"]] = relationship(cascade="all, delete-orphan",
                                                        order_by="BulkReturn.date_issued")
+    costs: Mapped[list["BulkCost"]] = relationship(cascade="all, delete-orphan",
+                                                   order_by="BulkCost.at")
     plan: Mapped["BulkPlan | None"] = relationship(back_populates="job", uselist=False,
                                                    cascade="all, delete-orphan")
     contracts: Mapped[list[Contract]] = relationship(back_populates="job",
@@ -345,3 +347,26 @@ class BulkReturnItem(Base):
         BigInteger, ForeignKey("bulk_returns.contract_id", ondelete="CASCADE"), index=True)
     type_id: Mapped[int] = mapped_column(Integer)
     quantity: Mapped[int] = mapped_column(BigInteger)
+
+
+class BulkCost(Base):
+    """What hauling part of a bulk job cost: one row per trip you marked done in the haul
+    planner (fuel at Jita buy, your time, risk on the cargo moved), or a leg home."""
+    __tablename__ = "bulk_costs"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    job_id: Mapped[int] = mapped_column(Integer, ForeignKey("bulk_jobs.id", ondelete="CASCADE"),
+                                        index=True)
+    at: Mapped[datetime] = mapped_column(UTCDateTime, default=utcnow)
+    kind: Mapped[str] = mapped_column(String(8), default="trip")      # trip | home
+    m3: Mapped[float] = mapped_column(Float, default=0.0)
+    value: Mapped[float] = mapped_column(Float, default=0.0)
+    jumps: Mapped[int] = mapped_column(Integer, default=0)
+    fuel_isk: Mapped[float] = mapped_column(Float, default=0.0)
+    time_isk: Mapped[float] = mapped_column(Float, default=0.0)
+    risk_isk: Mapped[float] = mapped_column(Float, default=0.0)
+    note: Mapped[str | None] = mapped_column(String(256))
+
+    @property
+    def total(self) -> float:
+        return self.fuel_isk + self.time_isk + self.risk_isk

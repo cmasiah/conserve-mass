@@ -287,6 +287,7 @@ def pickups(db: Session, job: BulkJob) -> list[dict]:
                 "system_id": ms.system_id if ms else None,
                 "sec": ms.security if ms else (loc.security if loc else None),
                 "type_id": loc.type_id if loc else None, "contracts": [], "accepted": 0,
+                "incursion": bool(ms and ms.system_id in _inc(db)),
                 "m3": 0.0, "value": 0.0, "m3_accepted": 0.0, "cleared": key in done,
                 "types": set()}
         r["contracts"].append(c)
@@ -314,6 +315,11 @@ def _left_at(db: Session, corp_id: int, location_id: int, types: set[int]) -> in
     return int(db.scalar(select(func.coalesce(func.sum(Asset.quantity), 0)).where(
         Asset.owner_type == "corporation", Asset.owner_id == corp_id,
         Asset.site_id == location_id, Asset.type_id.in_(types))) or 0)
+
+
+def _inc(db: Session) -> dict[int, str]:
+    from app.services.jump import incursions
+    return incursions(db)
 
 
 def set_cleared(db: Session, job: BulkJob, location_id: int, on: bool) -> None:
@@ -350,7 +356,13 @@ def summary(db: Session, job: BulkJob) -> dict:
         stage = "returning"
     else:
         stage = "collecting"
-    return {"contracts": len(live), "accepted": len(acc), "awaiting": len(live) - len(acc),
+    from app.services.jump import incursions
+    inc = incursions(db)
+    inc_pickups = sorted({c.start_location.system_name or "?" for c in live
+                          if c.start_location and c.start_location.system_id in inc
+                          and c.start_location_id not in done})
+    return {"incursion": inc_pickups, "dest_incursion": bool(job.dest_system_id in inc),
+            "contracts": len(live), "accepted": len(acc), "awaiting": len(live) - len(acc),
             "m3": m3, "m3_hauled": m3_hauled, "m3_left": m3 - m3_hauled,
             "value": sum(c.value_isk or 0 for c in live), "places": len(places),
             "places_done": len(places & done), "systems": len(systems),

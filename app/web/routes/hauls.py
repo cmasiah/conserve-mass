@@ -86,7 +86,8 @@ def job_page(request: Request, job_id: int, db: Session = Depends(get_db)):
     others = db.scalars(select(BulkJob).where(BulkJob.status.in_(hauls.OPEN), BulkJob.id != job.id)
                         .order_by(BulkJob.last_issued_at.desc())).all()
     ledger = hauls.ledger(db, job)
-    return render(request, "hauls_job.html", job=job, s=hauls.summary(db, job),
+    from app.services import haul_pricing
+    return render(request, "hauls_job.html", q=haul_pricing.quote(db, job), job=job, s=hauls.summary(db, job),
                   pickups=hauls.pickups(db, job), ledger=ledger, others=others,
                   hubs=bulk.hub_systems(db), now=utcnow(), STAGES=hauls.STAGES,
                   suggestions=hauls.suggestions(db, job), multi=hauls.multi_code(db, job),
@@ -340,7 +341,7 @@ async def planner(request: Request, job: int = 0, db: Session = Depends(get_db))
     return render(request, "hauls_plan.html", st=st, open_jobs=open_jobs, chosen=chosen, stops=stops,
                   picked=picked, pilots_all=profs, use=use, pos=pos, hubs=hubs, dest_id=dest_id,
                   start=start, end=end, end_id=end_id, data=data, price=price, map_json=map_json,
-                  map_steps=map_steps, sysname=sysname, summaries={j.id: hauls.summary(db, j) for j in open_jobs},
+                  map_steps=map_steps, sysname=sysname, inc=jsvc.incursions(db), summaries={j.id: hauls.summary(db, j) for j in open_jobs},
                   now=utcnow(), ISOTOPES=jsvc.ISOTOPES)
 
 
@@ -444,6 +445,12 @@ async def planner_done(request: Request, db: Session = Depends(get_db)):
         k, _, m3 = str(x).partition(":")
         if k.isdigit():
             moved[int(k)] = moved.get(int(k), 0) + float(m3 or 0)
+    # What the trip cost goes on its jobs first (before its pickups are cleared).
+    from app.services import haul_pricing
+    fuel = {k[5:]: int(v) for k, v in form.items() if k.startswith("fuel_") and str(v).isdigit()}
+    jumps = int(form.get("jumps", 0) or 0)
+    kind = "home" if form.get("kind") == "home" else "trip"
+    haul_pricing.record_trip(db, kind, fuel, jumps, list(moved.items()), st.get("jobs") or [])
     taken = {int(k): v for k, v in (st.get("taken") or {}).items()}
     left = {s.key: s.m3 - taken.get(s.key, 0) for s in hp.stops_for(db, st.get("jobs") or [])}
     keys = set()
@@ -459,8 +466,11 @@ async def planner_done(request: Request, db: Session = Depends(get_db)):
         for key in {c.start_location_id for c in job.live} & keys:
             hauls.set_cleared(db, job, key, True)
     db.commit()
-    flash(request, f"Trip done: {len(keys)} pickup{'s' if len(keys) != 1 else ''} cleared"
-                   + (", the rest of a big pickup stays in the plan." if len(keys) < len(moved) else "."))
+    if kind == "home":
+        flash(request, "Leg home done: its cost is booked on the jobs.")
+    else:
+        flash(request, f"Trip done: {len(keys)} pickup{'s' if len(keys) != 1 else ''} cleared, cost booked"
+                       + (", the rest of a big pickup stays in the plan." if len(keys) < len(moved) else "."))
     return _back("/hauls/plan")
 
 
@@ -478,3 +488,29 @@ def planner_pricing(request: Request, csrf: str = Form(""), isk_per_jump: str = 
     db.commit()
     flash(request, "Pricing defaults saved.")
     return _back("/hauls/plan#price")
+
+
+@router.post("/hauls/{job_id}/quote")
+def job_quote(request: Request, job_id: int, csrf: str = Form(""), use: str = Form(""),
+              db: Session = Depends(get_db)):
+    """Take a suggested charge as the job's agreed price."""
+    require_csrf(request, csrf)
+    job = _job(db, job_id)
+    job.agreed_reward_isk = _isk(use)
+    if job.price_type is None:
+        job.price_type = "quote"
+    db.commit()
+    flash(request, "Agreed price set. Contract the goods back for it, with the job code.")
+    return _back(f"/contracts/bulk/{job.id}#cost")
+
+
+@router.post("/hauls/{job_id}/costs/{cost_id}/delete")
+def job_cost_delete(request: Request, job_id: int, cost_id: int, csrf: str = Form(""),
+                    db: Session = Depends(get_db)):
+    from app.models import BulkCost
+    require_csrf(request, csrf)
+    row = db.get(BulkCost, cost_id)
+    if row is not None and row.job_id == job_id:
+        db.delete(row)
+        db.commit()
+    return _back(f"/contracts/bulk/{job_id}#cost")

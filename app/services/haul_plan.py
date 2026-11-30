@@ -208,7 +208,25 @@ def _pick_jfs(fleet: list[_JF], m3: float, want: int | None) -> list[_JF]:
 
 def plan(db: Session, o: Options) -> dict:
     fleet = [_JF(p, o.start.get(p.character_id, o.dest_id)) for p in o.pilots]
-    out: dict = {"trips": [], "unreachable": [], "warnings": [], "dest_id": o.dest_id}
+    out: dict = {"trips": [], "unreachable": [], "warnings": [], "dest_id": o.dest_id,
+                 "incursion": [], "dest_incursion": None}
+    # Incursions: no cyno and incursion rats on the gates, so nothing is planned into
+    # them; the job waits until the incursion is gone.
+    from app.services.jump import incursions
+    inc = incursions(db)
+    if o.dest_id in inc:
+        ms = db.get(MapSystem, o.dest_id)
+        out["dest_incursion"] = ms.name if ms else str(o.dest_id)
+        out["warnings"].append(f"{out['dest_incursion']} (the destination) has an active incursion: "
+                               "nothing can be delivered until it's gone.")
+        return out
+    blocked = [s for s in o.stops if s.system_id in inc]
+    if blocked:
+        out["incursion"] = sorted({s.system for s in blocked})
+        o = Options(**{**o.__dict__, "stops": [s for s in o.stops if s.system_id not in inc]})
+    if o.end_id in inc:
+        out["warnings"].append("The end system has an active incursion: ending at the destination.")
+        o.end_id = None
     if not fleet:
         out["warnings"].append("No JF pilots ready: set them up on Pilots & ships.")
         return out

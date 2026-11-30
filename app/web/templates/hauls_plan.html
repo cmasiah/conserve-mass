@@ -31,7 +31,7 @@
     <span class="ac"><input name="start_sys" data-ac placeholder="or a system" size="10" autocomplete="off"></span></label>
   {% if start == 'here' %}<div class="small muted pos-line">{% for p in pilots_all if p.character_id in use %}{{ p.name }}: {{ pos[p.character_id].system if pos.get(p.character_id) else 'unknown (home)' }}{{ ' · ' if not loop.last }}{% endfor %}</div>{% endif %}
   <label class="row-l">Deliver to
-    <select name="dest">{% for h in hubs %}<option value="{{ h.system_id }}" {{ 'selected' if h.system_id == dest_id }}>{{ h.name }}</option>{% endfor %}</select></label>
+    <select name="dest">{% for h in hubs %}<option value="{{ h.system_id }}" {{ 'selected' if h.system_id == dest_id }}>{{ h.name }}{{ ' (incursion)' if h.system_id in inc }}</option>{% endfor %}</select></label>
   <label class="row-l">End
     <select name="end">
       <option value="stay" {{ 'selected' if end == 'stay' }}>at the destination</option>
@@ -57,7 +57,7 @@
       {% if s.type_id %}<img src="https://images.evetech.net/types/{{ s.type_id }}/render?size=64" width="48" height="48" alt="" loading="lazy">{% else %}<span class="pk-ph">⬡</span>{% endif %}
       <div class="pk-txt">
         <label class="check"><input type="checkbox" name="stop" value="{{ s.key }}" {{ 'checked' if s.key in picked }}>
-          <strong>{{ s.system }}</strong> {{ sec(s.sec) }}{% if s.structure %}<span class="small muted"> · {{ s.structure }}</span>{% endif %}</label>
+          <strong>{{ s.system }}</strong> {{ sec(s.sec) }}{% if s.system_id in inc %} <span class="pill small incursion" title="Active incursion: not planned until it's gone">Incursion</span>{% endif %}{% if s.structure %}<span class="small muted"> · {{ s.structure }}</span>{% endif %}</label>
         <div class="small muted pk-place" title="{{ s.place }}">{{ s.place }}</div>
         <div class="small">{{ s.m3 | m3 }} · {{ s.value | isk }}{% if s.unaccepted %} · <span class="warn-text">{{ s.unaccepted }} to accept first</span>{% endif %}</div>
         <div class="pk-tweaks small">
@@ -78,6 +78,7 @@
   <div class="sec-head"><h3>Plan</h3>
     <span class="small muted">The fleet flies {{ data.lead }}'s range ({{ '%.2f' | format(data.range) }} LY). Re-planned from where the JFs are each time you open this page.</span></div>
   {% for w in data.warnings %}<p class="small warn-text">{{ w }}</p>{% endfor %}
+  {% if data.incursion %}<div class="flash warn">Waiting on incursion{{ 's' if data.incursion | length > 1 }}: {{ data.incursion | join(', ') }}. Those pickups aren't planned (no cyno, incursion rats on the gates); the job can't finish until {{ 'they end' if data.incursion | length > 1 else 'it ends' }}.</div>{% endif %}
   {% if data.unreachable %}<p class="small warn-text">Can't reach: {{ data.unreachable | join(', ') }} (jump range or star map).</p>{% endif %}
   <div class="kpis">
     <div><span class="v">{{ t.m3 | m3 }}</span><span class="l">cargo · {{ price.value | isk }}</span></div>
@@ -127,11 +128,12 @@
       <span>{% if tr.kind == 'haul' %}{% for s in tr.stops %}{{ s.system }}{{ ' → ' if not loop.last }}{% endfor %} → {{ sysname.get(dest_id) }}{% else %}to {{ sysname.get(end_id) }}{% endif %}</span>
       <span class="small muted">{% if tr.kind == 'haul' %}{{ tr.m3 | m3 }} · {% endif %}{{ tr.jfs | length }} JF ({{ tr.jfs | map(attribute='pilot') | join(', ') }}) · {{ tr.fleet_jumps }} jumps · {{ mins(tr.end_t - tr.start_t) }}</span>
       <span class="spacer"></span>
-      {% if tr.kind == 'haul' %}
       <form method="post" action="/hauls/plan/done" class="inline">
-        <input type="hidden" name="csrf" value="{{ csrf }}">
+        <input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="kind" value="{{ tr.kind }}">
+        <input type="hidden" name="jumps" value="{{ tr.jumps }}">
+        {% for k, v in tr.fuel_by_type.items() %}<input type="hidden" name="fuel_{{ k }}" value="{{ v }}">{% endfor %}
         {% for s in tr.stops %}<input type="hidden" name="stop" value="{{ s.key }}:{{ s.m3 }}">{% endfor %}
-        <button class="small" title="Marks its pickups cleared (or the part of a big pickup) and re-plans">Trip done</button></form>{% endif %}
+        <button class="small" title="{{ 'Marks its pickups cleared (or the part of a big pickup), books its cost on the jobs and re-plans' if tr.kind == 'haul' else 'Books the leg home on the jobs' }}">{{ 'Trip done' if tr.kind == 'haul' else 'Leg home done' }}</button></form>
     </div>
     <ol class="trip-steps">
     {% for st in tr.steps %}
