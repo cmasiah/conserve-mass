@@ -85,9 +85,14 @@ def job_page(request: Request, job_id: int, db: Session = Depends(get_db)):
         raise HTTPException(404)
     others = db.scalars(select(BulkJob).where(BulkJob.status.in_(hauls.OPEN), BulkJob.id != job.id)
                         .order_by(BulkJob.last_issued_at.desc())).all()
+    ledger = hauls.ledger(db, job)
     return render(request, "hauls_job.html", job=job, s=hauls.summary(db, job),
-                  pickups=hauls.pickups(db, job), ledger=hauls.ledger(db, job), others=others,
-                  hubs=bulk.hub_systems(db), now=utcnow(), STAGES=hauls.STAGES)
+                  pickups=hauls.pickups(db, job), ledger=ledger, others=others,
+                  hubs=bulk.hub_systems(db), now=utcnow(), STAGES=hauls.STAGES,
+                  suggestions=hauls.suggestions(db, job), multi=hauls.multi_code(db, job),
+                  extras=[ln for ln in ledger if ln["extra"]],
+                  short=[ln for ln in ledger if ln["received"] and ln["returned"] < ln["received"]],
+                  RETURN_FAILED=hauls.RETURN_FAILED)
 
 
 def _job(db: Session, job_id: int) -> BulkJob:
@@ -213,3 +218,46 @@ def regroup(request: Request, csrf: str = Form(""), db: Session = Depends(get_db
     db.commit()
     flash(request, f"Open jobs regrouped: {n} job{'s' if n != 1 else ''}.")
     return _back("/contracts?kind=bulk")
+
+
+def _cid(text: str) -> int:
+    t = text.strip().lstrip("#").replace(",", "")
+    if not t.isdigit():
+        raise HTTPException(400, "Contract number expected")
+    return int(t)
+
+
+@router.post("/hauls/{job_id}/returns/link")
+def return_link(request: Request, job_id: int, csrf: str = Form(""), contract: str = Form(""),
+                db: Session = Depends(get_db)):
+    """Link a contract the corp issued as a return of this job (by hand)."""
+    require_csrf(request, csrf)
+    job = _job(db, job_id)
+    ret = hauls.link_return(db, job, _cid(contract))
+    db.commit()
+    flash(request, f"Contract #{ret.contract_id} linked as a return"
+                   + ("" if ret.status else "; its items load on the next contract sync") + ".")
+    return _back(f"/contracts/bulk/{job.id}#returns")
+
+
+@router.post("/hauls/{job_id}/returns/{cid}/unlink")
+def return_unlink(request: Request, job_id: int, cid: int, csrf: str = Form(""),
+                  db: Session = Depends(get_db)):
+    require_csrf(request, csrf)
+    job = _job(db, job_id)
+    hauls.unlink_return(db, job, cid)
+    if job.status == "delivered" and not job.paid_at:
+        job.status = "hauling"
+    db.commit()
+    flash(request, f"Contract #{cid} is no longer a return of this job.")
+    return _back(f"/contracts/bulk/{job.id}#returns")
+
+
+@router.post("/hauls/{job_id}/returns/{cid}/dismiss")
+def return_dismiss(request: Request, job_id: int, cid: int, csrf: str = Form(""),
+                   db: Session = Depends(get_db)):
+    require_csrf(request, csrf)
+    job = _job(db, job_id)
+    hauls.dismiss(db, job, cid)
+    db.commit()
+    return _back(f"/contracts/bulk/{job.id}#returns")

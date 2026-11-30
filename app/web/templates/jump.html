@@ -299,7 +299,7 @@
         <td class="num">{{ r.taken }} / {{ r.total }}</td>
         <td class="num">{{ r.m3 | m3 }}</td>
         <td>{{ r.dest or '—' }}</td>
-        <td class="small">{% if j.return_contract_id %}#{{ j.return_contract_id }}{% if j.return_type == 'courier' %} · courier{% endif %}{% else %}<span class="muted">—</span>{% endif %}</td>
+        <td class="small">{% if r.returns %}{% for cid in r.returns %}#{{ cid }}{{ ', ' if not loop.last }}{% endfor %}{% else %}<span class="muted">—</span>{% endif %}</td>
         <td class="num">{% if r.isk %}<span class="{{ 'ok-text' if r.stage == 'completed' }}">{{ r.isk | isk }}</span>{% else %}<span class="muted">—</span>{% endif %}</td></tr>
     {% endfor %}
     </tbody>

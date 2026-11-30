@@ -19,7 +19,11 @@ def _sync(db, monkeypatch, items=None):
     async def get(path, token=None, params=None):
         cid = int(path.rstrip("/").split("/")[-2])
         return (items or {}).get(cid, [])
+
+    async def post(path, json, token=None):          # affiliation lookups: nobody known
+        return []
     monkeypatch.setattr(esi, "get", get)
+    monkeypatch.setattr(esi, "post", post)
     asyncio.run(bulk.after_sync(CORP, "tok"))
     db.expire_all()
 
@@ -82,7 +86,6 @@ def test_split_move_merge_and_not_a_haul(client, seeded, monkeypatch):
     _map(seeded)
     _store(seeded, [bulk_raw(1, 5001, 30), bulk_raw(2, 5001, 29), bulk_raw(3, 5002, 28)])
     _sync(seeded, monkeypatch)
-    job = _jobs(seeded)[0]
     csrf = _csrf(client)
     client.post("/hauls/contract/3/move", data={"csrf": csrf, "target": "new"})      # split off
     seeded.expire_all()
@@ -181,3 +184,120 @@ def test_job_edit_sets_name_destination_and_price(client, seeded, monkeypatch):
     job = _jobs(seeded)[0]
     assert (job.title, job.dest_system_id, job.price_type, job.agreed_reward_isk) == ("Nyx 0 Nov 30", 1, "quote", 1.2e9)
     assert ISSUER == job.issuer_id
+
+
+# ------------------------------------------------------------------ phase 2: returns
+
+def test_job_codes_are_found_anywhere_in_the_description():
+    from app.services.hauls import codes_in
+    assert codes_in("tyvm for using us CM-YPTV") == ["CM-YPTV"]
+    assert codes_in("cm-yptv tyvm!") == ["CM-YPTV"]
+    assert codes_in("CM-YPTV LBGI-2 Fortizar") == ["CM-YPTV"]
+    assert codes_in("(CM-YPTV), thanks") == ["CM-YPTV"]
+    assert codes_in("CM-YPTVtyvm") == [] and codes_in("XCM-YPTV") == [] and codes_in(None) == []
+    assert codes_in("CM-YPTV + CM-AB23 CM-YPTV") == ["CM-YPTV", "CM-AB23"]
+
+
+def _ret(cid, title="", status="outstanding", price=0.0, assignee=ISSUER, when="2099-01-01T00:00:00Z", **over):
+    return {"contract_id": cid, "type": "item_exchange", "status": status, "title": title,
+            "issuer_corporation_id": CORP, "for_corporation": True, "assignee_id": assignee,
+            "price": price, "date_issued": when, **over}
+
+
+def _issued(db, rows):
+    from app.services import bulk
+    bulk.remember_issued(db, CORP, rows)
+    db.commit()
+
+
+def _job_with_goods(db, monkeypatch):
+    """One job: 6,000 afterburners and 50 MWDs accepted across two contracts."""
+    _map(db)
+    _store(db, [bulk_raw(1, 5001, 30, status="finished"), bulk_raw(2, 5002, 29, status="finished")])
+    items = {1: [{"record_id": 11, "type_id": 12068, "quantity": 4000}, {"record_id": 12, "type_id": 438, "quantity": 50}],
+             2: [{"record_id": 21, "type_id": 12068, "quantity": 2000}]}
+    _sync(db, monkeypatch, items)
+    return _jobs(db)[0], items
+
+
+def test_returns_with_the_code_link_count_items_and_close_the_job(client, seeded, monkeypatch):
+    from app.models import BulkJob
+    from app.services import hauls
+    from app.services.home import bulk_earnings
+    from datetime import datetime, timezone
+    job, items = _job_with_goods(seeded, monkeypatch)
+    code = job.code
+    # Two returns with the code (500-item limit): 2,000 ABs now, the rest later.
+    _issued(seeded, [_ret(800, f"tyvm for using us {code}", price=600e6),
+                     _ret(801, "unrelated sale", assignee=12345)])
+    items.update({800: [{"record_id": 81, "type_id": 12068, "quantity": 2000}]})
+    _sync(seeded, monkeypatch, items)
+    job = seeded.get(BulkJob, job.id)
+    assert [(r.contract_id, r.how) for r in job.returns] == [(800, "code")]
+    lines = {ln["type_id"]: ln for ln in hauls.ledger(seeded, job)}
+    assert lines[12068]["returned"] == 2000 and round(lines[12068]["returned_pct"], 2) == 0.33
+    s = hauls.summary(seeded, job)
+    assert s["stage"] == "returning" and s["returns_open"] == 1
+    page = client.get(f"/contracts/bulk/{job.id}").text
+    assert "#800" in page and "by code" in page and "Still owed" in page
+    # The rest goes back in a second contract; they accept both: delivered and paid.
+    _issued(seeded, [_ret(800, f"{code}", status="finished", price=600e6, date_completed="2099-01-02T00:00:00Z"),
+                     _ret(802, f"{code} part 2", status="finished", price=400e6, date_completed="2099-01-03T00:00:00Z")])
+    items.update({802: [{"record_id": 82, "type_id": 12068, "quantity": 4000}, {"record_id": 83, "type_id": 438, "quantity": 50}]})
+    _sync(seeded, monkeypatch, items)
+    job = seeded.get(BulkJob, job.id)
+    assert job.status == "delivered" and job.earned_isk == 1e9 and job.paid_at
+    assert bulk_earnings(seeded, datetime(2000, 1, 1, tzinfo=timezone.utc)) == [(job.paid_at, 1e9)]
+    assert hauls.summary(seeded, job)["stage"] == "closed"
+
+
+def test_partial_returns_never_close_the_job(seeded, monkeypatch):
+    from app.models import BulkJob
+    job, items = _job_with_goods(seeded, monkeypatch)
+    _issued(seeded, [_ret(800, job.code, status="finished", price=5e8, date_completed="2099-01-02T00:00:00Z")])
+    items[800] = [{"record_id": 81, "type_id": 12068, "quantity": 6000}]       # no MWDs
+    _sync(seeded, monkeypatch, items)
+    job = seeded.get(BulkJob, job.id)
+    assert job.status != "delivered" and job.paid_at is None
+
+
+def test_returns_without_a_code_are_only_suggested(client, seeded, monkeypatch):
+    from app.models import BulkJob
+    from app.services import hauls
+    job, items = _job_with_goods(seeded, monkeypatch)
+    _issued(seeded, [_ret(900, "here you go"), _ret(901, "for someone else", assignee=12345)])
+    _sync(seeded, monkeypatch, items)
+    job = seeded.get(BulkJob, job.id)
+    assert job.returns == [] and [r["contract_id"] for r in hauls.suggestions(seeded, job)] == [900]
+    page = client.get(f"/contracts/bulk/{job.id}").text
+    assert "Possible returns" in page and f"/hauls/{job.id}/returns/900/dismiss" in page
+    csrf = _csrf(client)
+    client.post(f"/hauls/{job.id}/returns/link", data={"csrf": csrf, "contract": "#900"})
+    seeded.expire_all()
+    job = seeded.get(BulkJob, job.id)
+    assert [(r.contract_id, r.how, r.status) for r in job.returns] == [(900, "manual", "outstanding")]
+    assert hauls.suggestions(seeded, job) == []
+
+
+def test_not_this_job_and_unlink_stick(client, seeded, monkeypatch):
+    from app.models import BulkJob
+    from app.services import hauls
+    job, items = _job_with_goods(seeded, monkeypatch)
+    _issued(seeded, [_ret(900, "here you go"), _ret(901, f"{job.code} oops wrong job")])
+    _sync(seeded, monkeypatch, items)
+    csrf = _csrf(client)
+    client.post(f"/hauls/{job.id}/returns/900/dismiss", data={"csrf": csrf})
+    client.post(f"/hauls/{job.id}/returns/901/unlink", data={"csrf": csrf})
+    _sync(seeded, monkeypatch, items)
+    job = seeded.get(BulkJob, job.id)
+    assert job.returns == [] and hauls.suggestions(seeded, job) == []
+
+
+def test_a_contract_with_two_codes_is_flagged_not_linked(client, seeded, monkeypatch):
+    from app.models import BulkJob
+    job, items = _job_with_goods(seeded, monkeypatch)
+    _issued(seeded, [_ret(950, f"{job.code} and CM-ZZZZ")])
+    _sync(seeded, monkeypatch, items)
+    job = seeded.get(BulkJob, job.id)
+    assert job.returns == []
+    assert "carries several codes" in client.get(f"/contracts/bulk/{job.id}").text

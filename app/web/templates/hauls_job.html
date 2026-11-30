@@ -19,6 +19,8 @@
   <div><span class="v">{{ s.m3 | m3 }}</span><span class="l">to haul · {{ s.places }} pickups in {{ s.systems }} systems</span></div>
   <div><span class="v">{{ s.m3_hauled | m3 }}</span><span class="l">hauled · {{ s.m3_left | m3 }} left</span>
     <span class="bar"><span style="width: {{ (100 * s.pct) | round(1) }}%"></span></span></div>
+  <div><span class="v">{{ (100 * s.returned_pct) | round(0) | int }}%</span><span class="l">returned · {{ s.returns }} return contract{{ 's' if s.returns != 1 }}{% if s.returns_open %}, {{ s.returns_open }} waiting{% endif %}</span>
+    <span class="bar ret"><span style="width: {{ (100 * s.returned_pct) | round(1) }}%"></span></span></div>
   <div><span class="v">{{ s.value | isk }}</span><span class="l">value (Jita buy)</span></div>
   <div><span class="v">{{ s.dest or '?' }}</span><span class="l">deliver to</span></div>
 </div>
@@ -56,21 +58,71 @@
   <div class="sec-head"><h3>Items</h3>
     <span class="small muted">Counted by item type across all contracts, so it doesn't matter which contract a unit came in.</span></div>
   <table class="compact ledger">
-    <thead><tr><th>Item</th><th class="num">Received</th><th class="num">To accept</th><th class="num">Hauled</th><th class="num">m³</th><th class="num">Value</th></tr></thead>
+    <thead><tr><th>Item</th><th class="num">Received</th><th class="num">To accept</th><th class="num">Hauled</th><th class="num">Returned</th><th class="num">m³</th><th class="num">Value</th></tr></thead>
     <tbody>
     {% for ln in ledger[:60] %}
       <tr><td>{{ ln.name }}</td>
         <td class="num">{{ '{:,}'.format(ln.received) }}</td>
         <td class="num muted">{{ '{:,}'.format(ln.awaiting) if ln.awaiting else '' }}</td>
         <td class="num">{% if ln.received %}{{ '{:,}'.format(ln.hauled) }} <span class="small muted">{{ (100 * ln.hauled_pct) | round(0) | int }}%</span>{% endif %}</td>
+        <td class="num">{% if ln.returned or ln.received %}<span class="{{ 'ok-text' if ln.received and ln.back >= ln.received else '' }}">{{ '{:,}'.format(ln.returned) }}</span>
+          {% if ln.received %}<span class="small muted">{{ (100 * ln.returned_pct) | round(0) | int }}%</span>{% endif %}
+          {% if ln.extra %}<span class="small warn-text" title="More than this job held">+{{ '{:,}'.format(ln.extra) }} extra</span>{% endif %}{% endif %}</td>
         <td class="num">{{ ln.m3 | m3 }}</td>
         <td class="num">{{ ln.value | isk }}</td></tr>
     {% else %}
-      <tr><td colspan="6" class="muted small">No item lists yet: they load on the next contract sync.</td></tr>
+      <tr><td colspan="7" class="muted small">No item lists yet: they load on the next contract sync.</td></tr>
     {% endfor %}
     </tbody>
   </table>
   {% if ledger | length > 60 %}<p class="small muted">Showing the 60 biggest of {{ ledger | length }} item types.</p>{% endif %}
+</section>
+
+<section class="card" id="returns">
+  <div class="sec-head"><h3>Returns</h3>
+    <span class="small muted">Put <strong class="mono">{{ job.code }}</strong> anywhere in a return contract's Description and it links itself on the next sync. Or link one by its number.</span></div>
+  {% if job.returns %}
+  <table class="compact">
+    <thead><tr><th>Contract</th><th>Status</th><th>Linked</th><th class="num">Items</th><th class="num">Price</th><th>Description</th><th></th></tr></thead>
+    <tbody>
+    {% for r in job.returns %}
+      <tr class="{{ 'muted' if r.status in RETURN_FAILED }}">
+        <td class="mono">#{{ r.contract_id }}</td>
+        <td><span class="pill small">{{ (r.status or 'not seen yet') | replace('_', ' ') }}</span></td>
+        <td class="small">{{ 'by code' if r.how == 'code' else 'by hand' }}</td>
+        <td class="num">{% if r.items_loaded %}{{ '{:,}'.format(r.items | sum(attribute='quantity')) }}{% else %}<span class="small muted">next sync</span>{% endif %}</td>
+        <td class="num">{{ r.price_isk | isk if r.price_isk else '—' }}</td>
+        <td class="small muted">{{ r.title or '' }}</td>
+        <td><form method="post" action="/hauls/{{ job.id }}/returns/{{ r.contract_id }}/unlink" class="inline">
+          <input type="hidden" name="csrf" value="{{ csrf }}"><button class="small subtle" title="Not a return of this job">Unlink</button></form></td></tr>
+    {% endfor %}
+    </tbody>
+  </table>
+  {% if short and job.status not in ('delivered', 'closed') and s.returns %}
+  <p class="small">Still owed: {% for ln in short[:6] %}{{ ln.name }} {{ '{:,}'.format(ln.received - ln.returned) }}{{ ', ' if not loop.last }}{% endfor %}{% if short | length > 6 %} and {{ short | length - 6 }} more{% endif %}.</p>
+  {% endif %}
+  {% if extras %}<p class="small warn-text">Returned but not in this job: {% for ln in extras[:6] %}{{ ln.name }} +{{ '{:,}'.format(ln.extra) }}{{ ', ' if not loop.last }}{% endfor %}.</p>{% endif %}
+  {% else %}<p class="small muted">No returns linked yet.</p>{% endif %}
+  {% for m in multi %}<p class="small warn-text">Contract #{{ m.contract_id }} carries several codes ({{ m.codes | join(', ') }}), so it isn't linked: link it to one job by hand, or split it.</p>{% endfor %}
+  {% if suggestions %}
+  <div class="sub-head small">Possible returns <span class="muted">· the corp's contracts to {{ job.requester }} since this job came in, without a code</span></div>
+  <table class="compact">
+    <tbody>
+    {% for r in suggestions[:10] %}
+      <tr><td class="mono">#{{ r.contract_id }}</td><td class="small">{{ r.issued_at | delta(now) }}</td>
+        <td><span class="pill small">{{ r.status | replace('_', ' ') }}</span></td>
+        <td class="num">{{ r.price | isk if r.price else '—' }}</td><td class="small muted">{{ r.title or '' }}</td>
+        <td class="nowrap"><form method="post" action="/hauls/{{ job.id }}/returns/link" class="inline">
+            <input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="contract" value="{{ r.contract_id }}"><button class="small">Link</button></form>
+          <form method="post" action="/hauls/{{ job.id }}/returns/{{ r.contract_id }}/dismiss" class="inline">
+            <input type="hidden" name="csrf" value="{{ csrf }}"><button class="small subtle">Not this job</button></form></td></tr>
+    {% endfor %}
+    </tbody>
+  </table>
+  {% endif %}
+  <form method="post" action="/hauls/{{ job.id }}/returns/link" class="inline link-form">
+    <input type="hidden" name="csrf" value="{{ csrf }}">
+    <input name="contract" placeholder="Contract #" inputmode="numeric" size="14"><button class="small">Link by number</button></form>
 </section>
 
 <section class="card" id="contracts">

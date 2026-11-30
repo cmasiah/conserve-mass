@@ -46,3 +46,6 @@
 .step-box:hover { border-color: var(--accent); }
 .step-box[aria-pressed="true"] { background: var(--ok); border-color: var(--ok); }
 .step-box:disabled { opacity: .35; cursor: default; }
+.bar.ret > span { background: var(--ok); }
+.sub-head { margin: 12px 0 4px; color: var(--accent); text-transform: uppercase; letter-spacing: .05em; font-size: 11px; }
+.link-form { display: flex; gap: 6px; margin-top: 10px; }

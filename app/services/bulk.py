@@ -32,13 +32,11 @@ from app.utils import fmt_isk, fmt_m3
 log = logging.getLogger(__name__)
 
 GROUP_WINDOW = timedelta(hours=2)
-AUTO_RETURNS = False      # old similarity-based return matching (replaced by job codes)
 
 
 REQUESTERS_KEY = "bulk:requesters"
 ISSUED_KEY = "bulk:issued"            # contracts the corp issued to others (return candidates)
 AFFILIATION_KEY = "bulk:affiliation"      # character id -> corporation id (public, cached)
-RETURN_ITEMS_KEY = "bulk:return_items"    # our issued contracts -> item type ids
 NO_ITEMS_KEY = "bulk:no_items"          # contracts ESI has no item list for: don't ask again
 
 
@@ -326,36 +324,34 @@ async def after_sync(corp_id: int, token: str) -> None:
         queue_expiry_alerts(db)
         db.commit()
 
-    # Return contracts: the corp's own contracts to others, kept from the last full read.
-    # Automatic linking by item similarity is off (it linked unrelated contracts); the
-    # hauls redesign links returns by job code or by your confirmation instead.
-    if not AUTO_RETURNS:
-        return
+    # Returns: the corp's own contracts to others (kept from the last full read). Linked
+    # to a job by its code in the description, or by you; the rest are only suggested.
+    from app.services import hauls
     from app.services.jump import _get_json
     with session_scope() as db:
         issued = _get_json(db, ISSUED_KEY, [])
     if issued:
-        corp_of = await _affiliations({r["assignee_id"] for r in issued})
-        with session_scope() as db:
-            known = _get_json(db, RETURN_ITEMS_KEY, {})
-            todo = return_items_needed(db, corp_id, issued, corp_of, known)
-        for cid in todo[:ITEM_FETCH_PER_SYNC]:
-            try:
-                rows = await esi.get(f"/corporations/{corp_id}/contracts/{cid}/items",
+        await _affiliations({r["assignee_id"] for r in issued})   # for suggestions
+    with session_scope() as db:
+        todo = hauls.sync_returns(db, issued)
+        db.commit()
+    got: dict[int, list[dict] | None] = {}
+    for cid in todo[:ITEM_FETCH_PER_SYNC]:
+        try:
+            got[cid] = await esi.get(f"/corporations/{corp_id}/contracts/{cid}/items",
                                      token=token) or []
-                known[str(cid)] = sorted({r["type_id"] for r in rows if r.get("is_included", True)})
-            except esi.EsiError as e:
-                log.info("Items for our contract %s unavailable: %s", cid, e)
-                if getattr(e, "status", None) in (403, 404):
-                    known[str(cid)] = None
-        keep = {str(r["contract_id"]) for r in issued}
-        known = {k: v for k, v in known.items() if k in keep}
-        with session_scope() as db:
-            from app.services.jump import _set_json
-            _set_json(db, RETURN_ITEMS_KEY, known)
-            match_returns(db, corp_id, issued, corp_of, known)
-            db.commit()
-
+        except esi.EsiError as e:
+            log.info("Items for return contract %s unavailable: %s", cid, e)
+            if getattr(e, "status", None) in (403, 404):
+                got[cid] = None
+    with session_scope() as db:
+        for cid, rows in got.items():
+            hauls.store_return_items(db, cid, rows)
+        db.flush()
+        for job in db.scalars(select(BulkJob).where(BulkJob.status.in_(OPEN_JOB))):
+            if job.returns:
+                hauls.close_out(db, job)
+        db.commit()
 
 def _drop_non_hauls(db: Session, contracts: list[Contract]) -> None:
     """Take contracts that aren't haul requests out of their jobs; delete jobs left empty
@@ -385,7 +381,7 @@ def remember_issued(db: Session, corp_id: int, rows: list[dict]) -> None:
     when it changed."""
     from app.services.jump import _set_json
     keep = ("contract_id", "type", "status", "issuer_corporation_id", "for_corporation",
-            "assignee_id", "price", "date_issued", "date_completed")
+            "assignee_id", "price", "title", "date_issued", "date_completed")
     ours = [{k: r.get(k) for k in keep} for r in rows
             if r.get("type") in ("item_exchange", "courier")
             and r.get("issuer_corporation_id") == corp_id and r.get("for_corporation")
@@ -436,96 +432,8 @@ async def _affiliations(ids: set[int]) -> dict[int, int]:
     return cache
 
 
-def _ours(corp_id: int, rows: list[dict]) -> list[dict]:
-    return [r for r in rows if r.get("type") in ("item_exchange", "courier")
-            and r.get("issuer_corporation_id") == corp_id and r.get("for_corporation")
-            and r.get("assignee_id")]
-
-
-def _returnable(db: Session) -> list[BulkJob]:
-    """Only jobs whose goods are in our hands can be "returned"."""
-    return [j for j in db.scalars(select(BulkJob).where(BulkJob.status != "closed"))
-            if j.return_contract_id or j.status in ("accepted", "hauling")]
-
-
-def _candidates(jobs: list[BulkJob], r: dict, corp_of: dict[int, int] | None) -> list[BulkJob]:
-    """Jobs this contract could be the return of: assigned to the requester, their
-    corporation or anyone in it, and issued after we took the goods."""
-    issued = _dt(r.get("date_issued"))
-    to = {r["assignee_id"], (corp_of or {}).get(r["assignee_id"])}
-    return [j for j in jobs if j.return_contract_id is None and j.paid_at is None
-            and to & {j.issuer_id, getattr(j.customer, "corporation_id", None)} - {None}
-            and issued and _held_since(j) and issued >= _held_since(j)]
-
-
 def job_types(job: BulkJob) -> set[int]:
     return {it.type_id for c in job.live for it in c.items}
-
-
-GOODS_SHARE = 0.5     # a return must be mostly the job's own goods
-
-
-def goods_match(job: BulkJob, ret_types) -> bool:
-    """A return carries the job's goods back. A sale to the same people (other items) is a
-    sale. Jobs ESI gave us no item list for can't be checked, so they match on recipient."""
-    want = job_types(job)
-    if not want:
-        return True
-    if not ret_types:
-        return False                       # couldn't read the contract's items
-    ret = set(ret_types)
-    return len(ret & want) / len(ret) >= GOODS_SHARE
-
-
-def return_items_needed(db: Session, corp_id: int, rows: list[dict],
-                        corp_of: dict[int, int] | None, known: dict) -> list[int]:
-    """Corp-issued contracts that might be a job's return and whose items we haven't read."""
-    jobs = [j for j in _returnable(db) if job_types(j)]
-    linked = {j.return_contract_id for j in jobs}
-    return [r["contract_id"] for r in _ours(corp_id, rows)
-            if str(r["contract_id"]) not in known and r["contract_id"] not in linked
-            and _candidates(jobs, r, corp_of)]
-
-
-def match_returns(db: Session, corp_id: int, rows: list[dict],
-                  corp_of: dict[int, int] | None = None,
-                  items_of: dict[str, list[int] | None] | None = None) -> int:
-    """Spot contracts the corp issued back to a bulk job's requester (an item exchange at
-    your price, or a courier) carrying the job's goods. When they complete: the job is
-    delivered and, for an item exchange, its price is what you earned. Synchronous: runs
-    inside a short write. items_of (contract id -> type ids) checks the goods; without it
-    only the recipient and timing are checked."""
-    ours = _ours(corp_id, rows)
-    if not ours:
-        return 0
-    jobs = _returnable(db)
-    by_contract = {j.return_contract_id: j for j in jobs if j.return_contract_id}
-    matched = 0
-    for r in sorted(ours, key=lambda r: r.get("date_issued") or ""):
-        job = by_contract.get(r["contract_id"])
-        if job is None:
-            cands = _candidates(jobs, r, corp_of)
-            if items_of is not None:
-                cands = [j for j in cands if goods_match(j, items_of.get(str(r["contract_id"])))]
-            if not cands:
-                continue
-            job = max(cands, key=lambda j: j.first_issued_at)
-            job.return_contract_id = r["contract_id"]
-            by_contract[r["contract_id"]] = job
-        matched += 1
-        job.return_type = r["type"]
-        job.return_status = r.get("status")
-        price = r.get("price") if r["type"] == "item_exchange" else None
-        job.return_price_isk = price or None
-        if r.get("status") in FINISHED_EX and job.paid_at is None:
-            done_at = _dt(r.get("date_completed")) or utcnow()
-            job.status = "delivered"
-            job.delivered_at = job.delivered_at or done_at
-            if price:
-                job.agreed_reward_isk = price
-                job.paid_at = done_at
-            _notify_done(db, job, price)
-    return matched
 
 
 # ------------------------------------------------------------------ stages
@@ -540,9 +448,14 @@ STAGE_LABELS = {"open": "open", "outstanding": "accepted · outstanding",
 
 
 def job_stage(job: BulkJob) -> str:
-    if job.paid_at or job.status == "delivered" or job.return_status in FINISHED_EX:
+    """Where a job's goods are (Jump Planner tracker): returns are the job's linked
+    return contracts (by code or by hand)."""
+    if job.paid_at or job.status == "delivered":
         return "completed"
-    if job.return_contract_id and job.return_status not in RETURN_FAILED:
+    live = [r for r in job.returns if r.status not in RETURN_FAILED]
+    if live and all(r.status in FINISHED_EX for r in live):
+        return "completed"
+    if live:
         return "contracted"
     if any(c.status in FINISHED_EX for c in job.live):
         return "outstanding"
@@ -569,8 +482,10 @@ def tracker(db: Session, days: int = 14) -> list[dict]:
                      "taken": len(taken), "total": len(job.live),
                      "m3": sum(c.volume_m3 or 0 for c in job.live),
                      "dest": dest.name if dest else None,
-                     "isk": job.agreed_reward_isk if stage == "completed" else job.return_price_isk,
-                     "failed": job.return_status if job.return_status in RETURN_FAILED else None})
+                     "isk": job.agreed_reward_isk if stage == "completed" else
+                     (sum(r.price_isk or 0 for r in job.returns if r.status not in RETURN_FAILED) or None),
+                     "returns": [r.contract_id for r in job.returns if r.status not in RETURN_FAILED],
+                     "failed": None})
     order = {"outstanding": 0, "contracted": 1, "open": 2, "completed": 3}
     return sorted(rows, key=lambda r: order[r["stage"]])
 

@@ -348,33 +348,6 @@ def test_costs_ladder_and_use_this(client, seeded, monkeypatch):
     assert seeded.get(BulkJob, job.id).agreed_reward_isk == pytest.approx(round(pick))
 
 
-def test_return_contract_is_spotted_and_closes_the_job(db):
-    from app.models import BulkJob, Contract
-    from app.services import bulk
-    _store(db, [bulk_raw(1, 5001, 120, status="finished",
-                         date_completed="2026-11-01T00:00:00Z")])
-    bulk.assign_jobs(db, list(db.scalars(select(Contract))))
-    db.commit()
-    job = db.scalars(select(BulkJob)).one()
-    now = "2099-01-01T00:00:00Z"
-    ret = {"contract_id": 777, "type": "item_exchange", "status": "outstanding",
-           "issuer_id": 2112000001, "issuer_corporation_id": CORP, "for_corporation": True,
-           "assignee_id": ISSUER, "price": 1.5e9, "date_issued": now}
-    other = dict(ret, contract_id=778, assignee_id=12345)          # someone else
-    assert bulk.match_returns(db, CORP, [ret, other]) == 1
-    db.commit()
-    job = db.get(BulkJob, job.id)
-    assert (job.return_contract_id, job.return_status, job.paid_at) == (777, "outstanding", None)
-    # The requester accepts it: delivered, paid, earned = the price.
-    bulk.match_returns(db, CORP, [dict(ret, status="finished", date_completed=now)])
-    db.commit()
-    job = db.get(BulkJob, job.id)
-    assert job.status == "delivered" and job.paid_at and job.earned_isk == 1.5e9
-    from app.services.home import bulk_earnings
-    from datetime import datetime, timezone
-    assert bulk_earnings(db, datetime(2000, 1, 1, tzinfo=timezone.utc)) == [(job.paid_at, 1.5e9)]
-
-
 def test_replan_for_least_fuel_switches_mode(client, seeded, monkeypatch):
     from app.models import BulkJob
     job = _job_with_items(seeded)

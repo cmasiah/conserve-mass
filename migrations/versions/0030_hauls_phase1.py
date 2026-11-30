@@ -1,5 +1,5 @@
-"""Hauls redesign, phase 1: bulk intake marks, job codes, cleared pickups; drop the
-automatic return links (they were guessed from item similarity and could be wrong)
+"""Hauls redesign, phases 1-2: bulk intake marks, job codes, cleared pickups, return
+links by code; drop the automatic return links (guessed from item similarity)
 
 Revision ID: 0030_hauls_phase1
 Revises: 0029_jf_hull_pick
@@ -37,6 +37,30 @@ def upgrade() -> None:
             sa.Column("location_id", sa.BigInteger(), primary_key=True, autoincrement=False),
             sa.Column("cleared_at", sa.DateTime(), nullable=False),
         )
+    if "bulk_returns" not in insp.get_table_names():
+        op.create_table(
+            "bulk_returns",
+            sa.Column("contract_id", sa.BigInteger(), primary_key=True, autoincrement=False),
+            sa.Column("job_id", sa.Integer(), sa.ForeignKey("bulk_jobs.id", ondelete="CASCADE"),
+                      nullable=False),
+            sa.Column("how", sa.String(8), nullable=False),
+            sa.Column("type", sa.String(16)), sa.Column("status", sa.String(24)),
+            sa.Column("title", sa.String(256)), sa.Column("assignee_id", sa.BigInteger()),
+            sa.Column("price_isk", sa.Float()), sa.Column("date_issued", sa.DateTime()),
+            sa.Column("date_completed", sa.DateTime()),
+            sa.Column("items_loaded", sa.Boolean(), nullable=False, server_default=sa.false()),
+            sa.Column("linked_at", sa.DateTime(), nullable=False),
+        )
+        op.create_index("ix_bulk_returns_job_id", "bulk_returns", ["job_id"])
+        op.create_table(
+            "bulk_return_items",
+            sa.Column("id", sa.Integer(), primary_key=True),
+            sa.Column("contract_id", sa.BigInteger(),
+                      sa.ForeignKey("bulk_returns.contract_id", ondelete="CASCADE"), nullable=False),
+            sa.Column("type_id", sa.Integer(), nullable=False),
+            sa.Column("quantity", sa.BigInteger(), nullable=False),
+        )
+        op.create_index("ix_bulk_return_items_contract_id", "bulk_return_items", ["contract_id"])
     # A code for every job.
     used = {r[0] for r in bind.execute(sa.text("SELECT code FROM bulk_jobs WHERE code IS NOT NULL"))}
     for (jid,) in bind.execute(sa.text("SELECT id FROM bulk_jobs WHERE code IS NULL")).fetchall():
@@ -52,6 +76,8 @@ def upgrade() -> None:
 
 
 def downgrade() -> None:
+    op.drop_table("bulk_return_items")
+    op.drop_table("bulk_returns")
     op.drop_table("bulk_pickups")
     with op.batch_alter_table("bulk_jobs") as b:
         b.drop_index("ix_bulk_jobs_code")

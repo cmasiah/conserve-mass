@@ -7,18 +7,22 @@
 - Ledger: what a job holds is counted per item type, never per contract.
 - Pickups: one row per pickup structure; you tick it cleared, corp assets confirm it.
 
-Returns are NOT linked automatically any more (phase 2 links them by job code).
+- Returns: a contract the corp issues back to the requester is linked to a job only by
+  the job code in its description (CM-XXXX, anywhere in the text) or by you. Contracts
+  to the requester without a code are suggested, never linked on their own.
 """
 from __future__ import annotations
 
+import re
 import secrets
-from datetime import timedelta
+from datetime import datetime, timedelta
 
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 from app.db import utcnow
-from app.models import Asset, BulkJob, BulkPickup, Contract, EntityName, MapSystem
+from app.models import (Asset, BulkJob, BulkPickup, BulkReturn, BulkReturnItem, Contract,
+                        EntityName, MapSystem)
 from app.models.couriers import FINISHED_EX, is_withdrawn
 
 GAP = timedelta(minutes=20)
@@ -234,6 +238,14 @@ def ledger(db: Session, job: BulkJob) -> list[dict]:
                 ln["awaiting"] += it.quantity
             ln["unit_m3"] = ln["unit_m3"] or (it.unit_m3 or 0)
             ln["unit_value"] = ln["unit_value"] or (it.unit_value or 0)
+    sent, back = returned_items(job)
+    for tid in set(sent) | set(back):
+        ln = lines.get(tid)
+        if ln is None:          # returned but never received in this job: flagged as extra
+            ln = lines[tid] = {"type_id": tid, "received": 0, "awaiting": 0, "hauled": 0,
+                               "returned": 0, "unit_m3": 0, "unit_value": 0}
+        ln["returned"] = sent.get(tid, 0)
+        ln["back"] = back.get(tid, 0)
     names = _names(db, set(lines))
     from app.services.bulk_plan import VOLUMES_KEY
     from app.services.jump import _get_json
@@ -245,7 +257,10 @@ def ledger(db: Session, job: BulkJob) -> list[dict]:
         ln["m3"] = qty * ln["unit_m3"]
         ln["value"] = qty * ln["unit_value"]
         ln["hauled_pct"] = ln["hauled"] / ln["received"] if ln["received"] else 0
-    return sorted(lines.values(), key=lambda ln: -ln["m3"])
+        ln.setdefault("back", 0)
+        ln["returned_pct"] = min(ln["returned"] / ln["received"], 1) if ln["received"] else 0
+        ln["extra"] = max(ln["returned"] - ln["received"] - ln["awaiting"], 0)
+    return sorted(lines.values(), key=lambda ln: (-ln["m3"], ln["name"]))
 
 
 def _structure_types(db: Session, ids: set[int]) -> dict[int, str]:
@@ -324,11 +339,14 @@ def summary(db: Session, job: BulkJob) -> dict:
     places = {c.start_location_id for c in live}
     systems = {c.start_location.system_id for c in live if c.start_location}
     dest = db.get(MapSystem, job.dest_system_id) if job.dest_system_id else None
+    led = ledger(db, job) if job.returns else []
+    returned_pct = _returned_share(led)
+    active = [r for r in job.returns if r.status not in RETURN_FAILED]
     if job.status in ("delivered", "closed"):
         stage = "closed"
     elif not acc:
         stage = "waiting"
-    elif places and places <= done:
+    elif (places and places <= done) or active:
         stage = "returning"
     else:
         stage = "collecting"
@@ -337,7 +355,9 @@ def summary(db: Session, job: BulkJob) -> dict:
             "value": sum(c.value_isk or 0 for c in live), "places": len(places),
             "places_done": len(places & done), "systems": len(systems),
             "dest": dest.name if dest else None, "stage": stage,
-            "pct": m3_hauled / m3 if m3 else 0}
+            "pct": m3_hauled / m3 if m3 else 0, "returned_pct": returned_pct,
+            "returns": len(active),
+            "returns_open": sum(1 for r in active if r.status not in FINISHED_EX)}
 
 
 STAGES = {"waiting": "Waiting to accept", "collecting": "Collecting", "returning": "Returning",
@@ -350,3 +370,199 @@ def courier_stage(c: Contract) -> tuple[str, str]:
         key = {"outstanding": "awaiting", "in_progress": "ongoing", "finished": "completed"}[c.status]
         return key, COURIER_STAGES[c.status]
     return "failed", c.status.replace("_", " ").capitalize()
+
+
+# ------------------------------------------------------------------ returns (phase 2)
+
+CODE_RE = re.compile(r"(?<![A-Za-z0-9])CM-([A-Z2-9]{4})(?![A-Za-z0-9])", re.IGNORECASE)
+RETURN_FAILED = ("rejected", "expired", "deleted", "failed", "reversed", "cancelled")
+DISMISSED_KEY = "hauls:dismissed"       # {job id: [contract ids]}: "not this job"
+MULTI_KEY = "hauls:multi_code"          # contracts carrying more than one job code
+
+
+def codes_in(text: str | None) -> list[str]:
+    """Job codes anywhere in a contract description, in order, upper-cased, once each."""
+    out: list[str] = []
+    for m in CODE_RE.finditer(text or ""):
+        code = "CM-" + m.group(1).upper()
+        if code not in out:
+            out.append(code)
+    return out
+
+
+def _dt(v) -> datetime | None:
+    from app.services.bulk import _dt as parse
+    return parse(v)
+
+
+def _dismissed(db: Session) -> dict[int, set[int]]:
+    from app.services.jump import _get_json
+    return {int(k): set(v) for k, v in (_get_json(db, DISMISSED_KEY, {}) or {}).items()}
+
+
+def _save_dismissed(db: Session, d: dict[int, set[int]]) -> None:
+    from app.services.jump import _set_json
+    _set_json(db, DISMISSED_KEY, {str(k): sorted(v) for k, v in d.items() if v})
+
+
+def _fill(ret: BulkReturn, r: dict) -> None:
+    ret.type = r.get("type")
+    ret.status = r.get("status")
+    ret.title = (r.get("title") or None)
+    ret.assignee_id = r.get("assignee_id")
+    ret.price_isk = r.get("price") if r.get("type") == "item_exchange" else None
+    ret.date_issued = _dt(r.get("date_issued"))
+    ret.date_completed = _dt(r.get("date_completed"))
+
+
+def sync_returns(db: Session, issued: list[dict]) -> list[int]:
+    """Link the corp's issued contracts that carry exactly one job code to that job, and
+    refresh every linked return's status. Returns the contract ids whose items to load."""
+    from app.services.jump import _set_json
+    jobs = {j.code: j for j in db.scalars(select(BulkJob).where(BulkJob.code.is_not(None)))}
+    dismissed = _dismissed(db)
+    multi = []
+    for r in issued:
+        codes = codes_in(r.get("title"))
+        if len(codes) > 1:
+            multi.append({"contract_id": r["contract_id"], "codes": codes})
+            continue
+        job = jobs.get(codes[0]) if codes else None
+        if job is None or r["contract_id"] in dismissed.get(job.id, ()):
+            continue
+        if db.get(BulkReturn, r["contract_id"]) is None:
+            db.add(BulkReturn(contract_id=r["contract_id"], job_id=job.id, how="code",
+                              linked_at=utcnow()))
+    _set_json(db, MULTI_KEY, multi)
+    db.flush()
+    rows = {r["contract_id"]: r for r in issued}
+    for ret in db.scalars(select(BulkReturn)):
+        if ret.contract_id in rows:
+            _fill(ret, rows[ret.contract_id])
+    db.flush()
+    return list(db.scalars(select(BulkReturn.contract_id).where(BulkReturn.items_loaded.is_(False))))
+
+
+def store_return_items(db: Session, contract_id: int, rows: list[dict] | None) -> None:
+    """Items of a linked return (None = ESI has no item list: stop asking)."""
+    ret = db.get(BulkReturn, contract_id)
+    if ret is None:
+        return
+    ret.items = [BulkReturnItem(contract_id=contract_id, type_id=r["type_id"],
+                                quantity=max(r.get("quantity", 1), 1))
+                 for r in (rows or []) if r.get("is_included", True)]
+    ret.items_loaded = True
+
+
+def returned_items(job: BulkJob) -> tuple[dict[int, int], dict[int, int]]:
+    """({type: qty} in live returns, {type: qty} in returns they accepted)."""
+    sent: dict[int, int] = {}
+    back: dict[int, int] = {}
+    for ret in job.returns:
+        if ret.status in RETURN_FAILED:
+            continue
+        for it in ret.items:
+            sent[it.type_id] = sent.get(it.type_id, 0) + it.quantity
+            if ret.status in FINISHED_EX:
+                back[it.type_id] = back.get(it.type_id, 0) + it.quantity
+    return sent, back
+
+
+def _returned_share(led: list[dict]) -> float:
+    """Share of received goods contracted back, by m3 (units when volumes are unknown)."""
+    have = [ln for ln in led if ln["received"]]
+    if not have:
+        return 0.0
+    if all(ln["unit_m3"] for ln in have):
+        tot = sum(ln["received"] * ln["unit_m3"] for ln in have)
+        got = sum(min(ln["returned"], ln["received"]) * ln["unit_m3"] for ln in have)
+    else:
+        tot = sum(ln["received"] for ln in have)
+        got = sum(min(ln["returned"], ln["received"]) for ln in have)
+    return got / tot if tot else 0.0
+
+
+def close_out(db: Session, job: BulkJob) -> bool:
+    """Every received item is back with the requester (their returns accepted), nothing
+    left to accept: the job is delivered, and item-exchange prices are what you earned."""
+    from app.services.bulk import _notify_done
+    if job.status in ("delivered", "closed"):
+        return False
+    active = [r for r in job.returns if r.status not in RETURN_FAILED]
+    if not active or any(r.status not in FINISHED_EX for r in active):
+        return False
+    led = ledger(db, job)
+    if not led or any(ln["awaiting"] for ln in led) or any(ln["back"] < ln["received"] for ln in led):
+        return False
+    done_at = max((r.date_completed for r in active if r.date_completed), default=utcnow())
+    job.status, job.delivered_at = "delivered", done_at
+    paid = sum(r.price_isk or 0 for r in active if r.type == "item_exchange")
+    if paid and job.price_mode != "upfront":
+        job.agreed_reward_isk, job.paid_at = paid, done_at
+    _notify_done(db, job, paid or None)
+    return True
+
+
+def suggestions(db: Session, job: BulkJob) -> list[dict]:
+    """The corp's contracts to this job's requester (them, their corp or someone in it)
+    since the job came in, not linked anywhere, without a job code, not dismissed."""
+    from app.services.bulk import AFFILIATION_KEY, ISSUED_KEY
+    from app.services.jump import _get_json
+    issued = _get_json(db, ISSUED_KEY, []) or []
+    corp_of = {int(k): v for k, v in (_get_json(db, AFFILIATION_KEY, {}) or {}).items()}
+    linked = set(db.scalars(select(BulkReturn.contract_id)))
+    gone = _dismissed(db).get(job.id, set())
+    who = {job.issuer_id, getattr(job.customer, "corporation_id", None)} - {None}
+    out = []
+    for r in issued:
+        cid = r["contract_id"]
+        if cid in linked or cid in gone or codes_in(r.get("title")):
+            continue
+        issued_at = _dt(r.get("date_issued"))
+        if not issued_at or issued_at < job.first_issued_at:
+            continue
+        if {r.get("assignee_id"), corp_of.get(r.get("assignee_id"))} & who:
+            out.append({**r, "issued_at": issued_at})
+    return sorted(out, key=lambda r: r["issued_at"], reverse=True)
+
+
+def link_return(db: Session, job: BulkJob, contract_id: int) -> BulkReturn:
+    """Link a contract to the job by hand (moving it if it was on another job)."""
+    from app.services.bulk import ISSUED_KEY
+    from app.services.jump import _get_json
+    ret = db.get(BulkReturn, contract_id)
+    if ret is None:
+        ret = BulkReturn(contract_id=contract_id, job_id=job.id, how="manual", linked_at=utcnow())
+        db.add(ret)
+    else:
+        ret.job_id, ret.how = job.id, "manual"
+    row = next((r for r in _get_json(db, ISSUED_KEY, []) or [] if r["contract_id"] == contract_id), None)
+    if row:
+        _fill(ret, row)
+    d = _dismissed(db)
+    d.get(job.id, set()).discard(contract_id)
+    _save_dismissed(db, d)
+    db.flush()
+    db.refresh(job)
+    return ret
+
+
+def unlink_return(db: Session, job: BulkJob, contract_id: int) -> None:
+    """Take a return off the job; it is not linked to this job again, even by its code."""
+    ret = db.get(BulkReturn, contract_id)
+    if ret is not None and ret.job_id == job.id:
+        db.delete(ret)
+    dismiss(db, job, contract_id)
+
+
+def dismiss(db: Session, job: BulkJob, contract_id: int) -> None:
+    d = _dismissed(db)
+    d.setdefault(job.id, set()).add(contract_id)
+    _save_dismissed(db, d)
+    db.flush()
+    db.refresh(job)
+
+
+def multi_code(db: Session, job: BulkJob) -> list[dict]:
+    from app.services.jump import _get_json
+    return [m for m in (_get_json(db, MULTI_KEY, []) or []) if job.code in m["codes"]]

@@ -214,6 +214,8 @@ class BulkJob(Base):
 
     customer: Mapped[Customer] = relationship()
     pickups_done: Mapped[list["BulkPickup"]] = relationship(cascade="all, delete-orphan")
+    returns: Mapped[list["BulkReturn"]] = relationship(cascade="all, delete-orphan",
+                                                       order_by="BulkReturn.date_issued")
     plan: Mapped["BulkPlan | None"] = relationship(back_populates="job", uselist=False,
                                                    cascade="all, delete-orphan")
     contracts: Mapped[list[Contract]] = relationship(back_populates="job",
@@ -310,3 +312,36 @@ class BulkPickup(Base):
                                         primary_key=True)
     location_id: Mapped[int] = mapped_column(BigInteger, primary_key=True, autoincrement=False)
     cleared_at: Mapped[datetime] = mapped_column(UTCDateTime, default=utcnow)
+
+
+class BulkReturn(Base):
+    """A contract the corp issued back to a bulk job's requester, linked to the job by the
+    job code in its description (how="code") or by you (how="manual"). One contract
+    belongs to one job. Its items count as returned."""
+    __tablename__ = "bulk_returns"
+
+    contract_id: Mapped[int] = mapped_column(BigInteger, primary_key=True, autoincrement=False)
+    job_id: Mapped[int] = mapped_column(Integer, ForeignKey("bulk_jobs.id", ondelete="CASCADE"),
+                                        index=True)
+    how: Mapped[str] = mapped_column(String(8), default="manual")
+    type: Mapped[str | None] = mapped_column(String(16))
+    status: Mapped[str | None] = mapped_column(String(24))
+    title: Mapped[str | None] = mapped_column(String(256))
+    assignee_id: Mapped[int | None] = mapped_column(BigInteger)
+    price_isk: Mapped[float | None] = mapped_column(Float)
+    date_issued: Mapped[datetime | None] = mapped_column(UTCDateTime)
+    date_completed: Mapped[datetime | None] = mapped_column(UTCDateTime)
+    items_loaded: Mapped[bool] = mapped_column(Boolean, default=False)
+    linked_at: Mapped[datetime] = mapped_column(UTCDateTime, default=utcnow)
+
+    items: Mapped[list["BulkReturnItem"]] = relationship(cascade="all, delete-orphan")
+
+
+class BulkReturnItem(Base):
+    __tablename__ = "bulk_return_items"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    contract_id: Mapped[int] = mapped_column(
+        BigInteger, ForeignKey("bulk_returns.contract_id", ondelete="CASCADE"), index=True)
+    type_id: Mapped[int] = mapped_column(Integer)
+    quantity: Mapped[int] = mapped_column(BigInteger)
