@@ -1020,13 +1020,15 @@ def save_free_state(db, st: dict) -> None:
 
 
 def open_contracts(db) -> list:
-    """Live contracts of open bulk jobs (what can still be hauled), newest jobs first."""
+    """Live contracts of open bulk jobs (what can still be hauled), newest jobs first.
+    Jobs already contracted back (or completed) are delivered, so they're left out."""
     from sqlalchemy import select
 
     from app.models import BulkJob
+    from app.services.bulk import job_stage
     jobs = db.scalars(select(BulkJob).where(BulkJob.status.in_(OPEN_JOBS))
                       .order_by(BulkJob.last_issued_at.desc())).all()
-    return [c for j in jobs for c in j.live]
+    return [c for j in jobs if job_stage(j) in ("open", "outstanding") for c in j.live]
 
 
 def split_stacks(data: dict) -> list[dict]:

@@ -136,3 +136,12 @@ details.all-items > summary h3 { margin: 0; }
 .loc-list { padding: 0 10px 6px; }
 .loc-list summary { cursor: pointer; color: var(--muted); font-size: 11px; }
 .loc-list .pick-c { grid-template-columns: auto 1fr auto; }
+
+/* Bulk stages: accepted-but-not-returned (orange) → contracted back (blue) → completed (green) */
+.stage { display: inline-block; font-size: 11px; padding: 1px 7px; border-radius: 999px; white-space: nowrap;
+  border: 1px solid var(--line); color: var(--muted); }
+.stage-outstanding { color: #f0a75a; border-color: rgba(240,167,90,.5); background: rgba(240,167,90,.08); }
+.stage-contracted { color: #6cc4ea; border-color: rgba(79,179,217,.5); background: rgba(79,179,217,.08); }
+.stage-completed { color: var(--ok); border-color: rgba(80,200,120,.45); background: rgba(80,200,120,.08); }
+.loc-stages { display: flex; gap: 4px; flex-wrap: wrap; margin-top: 2px; }
+.bh-track { margin-top: 12px; }

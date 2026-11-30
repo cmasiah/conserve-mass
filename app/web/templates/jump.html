@@ -248,6 +248,7 @@
             <span class="loc-sys"><strong>{{ g.name }}</strong>{% if g.sec is not none %} <span class="sec-t {{ 'hs' if g.sec >= 0.45 else ('ls' if g.sec > 0 else 'ns') }}">{{ '%.1f' | format(g.sec) }}</span>{% endif %}</span>
             {% if g.place %}<span class="loc-place small muted">{{ g.place | truncate(34, True, '…') }}</span>{% endif %}
             <span class="loc-sum small"><strong>{{ g.contracts | length }}</strong> contract{{ 's' if g.contracts | length != 1 }} · {{ g.m3 | m3 }}{% if g.value %} · {{ g.value | isk }}{% endif %}</span>
+            <span class="loc-stages">{% for k in ('outstanding', 'open') %}{% if g.stages and g.stages.get(k) %}<span class="stage stage-{{ k }}">{{ g.stages[k] }} {{ stage_labels[k] }}</span>{% endif %}{% endfor %}</span>
           </span>
           <span class="loc-tick" aria-hidden="true">✓</span>
         </button>
@@ -284,6 +285,27 @@
   </form>
   {% endif %}
 </section>
+
+{% if bh_track %}
+<section class="card bh-track" id="tracker">
+  <div class="sec-head"><h3>Contracts tracker</h3>
+    <span class="small muted">Accepted contracts show <em>finished</em> in game; this follows the goods until they're contracted back and paid.</span></div>
+  <table class="compact">
+    <thead><tr><th>Job</th><th>Stage</th><th class="num">Contracts</th><th class="num">m³</th><th>Deliver to</th><th>Return</th><th class="num">ISK</th></tr></thead>
+    <tbody>
+    {% for r in bh_track %}{% set j = r.job %}
+      <tr><td><a href="/contracts/bulk/{{ j.id }}">{{ j.title or j.requester }}</a></td>
+        <td><span class="stage stage-{{ r.stage }}">{{ r.label }}</span>{% if r.failed %} <span class="small warn-text" title="The return contract wasn't accepted">return {{ r.failed }}</span>{% endif %}</td>
+        <td class="num">{{ r.taken }} / {{ r.total }}</td>
+        <td class="num">{{ r.m3 | m3 }}</td>
+        <td>{{ r.dest or '—' }}</td>
+        <td class="small">{% if j.return_contract_id %}#{{ j.return_contract_id }}{% if j.return_type == 'courier' %} · courier{% endif %}{% else %}<span class="muted">—</span>{% endif %}</td>
+        <td class="num">{% if r.isk %}<span class="{{ 'ok-text' if r.stage == 'completed' }}">{{ r.isk | isk }}</span>{% else %}<span class="muted">—</span>{% endif %}</td></tr>
+    {% endfor %}
+    </tbody>
+  </table>
+</section>
+{% endif %}
 
 {% if bh_plan %}
 <section class="card plan-card" id="tour">

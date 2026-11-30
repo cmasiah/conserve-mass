@@ -136,11 +136,14 @@ def _bulk_haul_ctx(db: Session) -> dict:
         g["contracts"].append(c)
         g["m3"] += c.volume_m3 or 0
         g["value"] += c.value_isk or 0
+        stg = bulk.contract_stage(c, c.job) if c.job else "open"
+        g.setdefault("stages", {})[stg] = g.get("stages", {}).get(stg, 0) + 1
     hubs = bulk.hub_systems(db)
     from app.services import jf_fleet
+    track = bulk.tracker(db)
     pos = jf_fleet.positions(db, [p for p in svc.profiles(db, enabled_only=True) if p.ready])
     start = st.get("start") or ("here" if pos else "home")
-    out = {"bh_pos": pos, "bh_pos_label": jf_fleet.positions_label(pos), "bh_start": start,
+    out = {"bh_track": track, "stage_labels": bulk.STAGE_LABELS, "bh_pos": pos, "bh_pos_label": jf_fleet.positions_label(pos), "bh_start": start,
            "bh_start_name": (db.get(MapSystem, start).name
                              if isinstance(start, int) and db.get(MapSystem, start) else ""),
            "bh_groups": sorted(groups.values(), key=lambda g: (-g["m3"], g["name"])),

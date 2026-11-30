@@ -513,6 +513,53 @@ def match_returns(db: Session, corp_id: int, rows: list[dict],
     return matched
 
 
+# ------------------------------------------------------------------ stages
+# What happened to a job's goods, as shown on Bulk Haul and the job page:
+#   open        contracts issued to us, none accepted yet
+#   outstanding accepted (EVE says "finished") but not contracted back yet  (orange)
+#   contracted  the corp contracted the goods back; waiting for them to accept (blue)
+#   completed   they accepted the return (paid, for an item exchange)        (green)
+RETURN_FAILED = ("rejected", "expired", "deleted", "failed", "reversed")
+STAGE_LABELS = {"open": "open", "outstanding": "accepted · outstanding",
+                "contracted": "contracted back", "completed": "completed"}
+
+
+def job_stage(job: BulkJob) -> str:
+    if job.paid_at or job.status == "delivered" or job.return_status in FINISHED_EX:
+        return "completed"
+    if job.return_contract_id and job.return_status not in RETURN_FAILED:
+        return "contracted"
+    if any(c.status in FINISHED_EX for c in job.live):
+        return "outstanding"
+    return "open"
+
+
+def contract_stage(c, job: BulkJob) -> str:
+    """A contract not accepted yet is open whatever the job's stage."""
+    return job_stage(job) if c.status in FINISHED_EX else "open"
+
+
+def tracker(db: Session, days: int = 14) -> list[dict]:
+    """Bulk jobs to follow on Bulk Haul: every open one, plus those completed lately."""
+    since = utcnow() - timedelta(days=days)
+    rows = []
+    for job in db.scalars(select(BulkJob).where(BulkJob.status != "closed")
+                          .order_by(BulkJob.last_issued_at.desc())):
+        stage = job_stage(job)
+        if stage == "completed" and (job.paid_at or job.delivered_at or job.last_issued_at) < since:
+            continue
+        taken = [c for c in job.live if c.status in FINISHED_EX]
+        dest = db.get(MapSystem, job.dest_system_id) if job.dest_system_id else None
+        rows.append({"job": job, "stage": stage, "label": STAGE_LABELS[stage],
+                     "taken": len(taken), "total": len(job.live),
+                     "m3": sum(c.volume_m3 or 0 for c in job.live),
+                     "dest": dest.name if dest else None,
+                     "isk": job.agreed_reward_isk if stage == "completed" else job.return_price_isk,
+                     "failed": job.return_status if job.return_status in RETURN_FAILED else None})
+    order = {"outstanding": 0, "contracted": 1, "open": 2, "completed": 3}
+    return sorted(rows, key=lambda r: order[r["stage"]])
+
+
 def _notify_done(db: Session, job: BulkJob, price: float | None) -> None:
     cust = db.get(Customer, job.issuer_id)
     if cust and cust.silenced:

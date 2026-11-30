@@ -450,6 +450,7 @@ def test_jump_planner_bulk_haul_picks_contracts_and_plans_a_tour(client, seeded,
     page = client.get("/jump?tab=haul").text
     assert "Bulk contracts" in page and "LJ-TZW" in page and 'name="c" value="1"' in page
     assert "Or paste items" in page
+    assert 'id="tracker"' in page and "Contracts tracker" in page and "stage-" in page
     csrf = re.search(r'name="csrf" value="([^"]+)"', page).group(1)
     r = client.post("/jump/bulk/plan", data={"csrf": csrf, "c": ["2"], "dest": "2", "mode": "convoy"},
                     follow_redirects=False)
