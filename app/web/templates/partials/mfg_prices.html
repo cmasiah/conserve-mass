@@ -24,10 +24,14 @@
 </div>
 {%- endmacro %}
 
-{% macro item_rules(never_lines, fixed_lines, item_src_rows, choices) -%}
+{% macro item_rules(never_lines, fixed_lines, item_src_rows, choices, never_hits=[]) -%}
 <div class="item-rules">
-  <label class="rule-box"><strong>Never build</strong> <span class="small muted">always bought, in every build. One item or group per line.</span>
+  <div class="rule-box"><label><strong>Never build</strong> <span class="small muted">always bought, in every build. One item or group per line; case and a trailing "s" don't matter. Components (capital, T2, structure, subsystem) are always built.</span>
     <textarea name="never_build" rows="3" spellcheck="false" placeholder="Fuel Block">{{ never_lines }}</textarea></label>
+    {% if never_hits %}<div class="rule-hits">{% for h in never_hits %}
+      {% if h.n %}<span class="pill small" title="{{ h.names[:25] | join(', ') }}{{ ' …' if h.names | length > 25 }}">{{ h.label }} → {{ h.n }} item{{ 's' if h.n != 1 }}</span>
+      {% else %}<span class="pill small bad-text" title="No buildable item or group has this name">{{ h.label }} → matches nothing</span>{% endif %}
+    {% endfor %}</div>{% endif %}</div>
   <label class="rule-box"><strong>Fixed buy prices</strong> <span class="small muted">a price you pay a corp mate, used instead of Jita. One per line: name, then price.</span>
     <textarea name="fixed_buy" rows="3" spellcheck="false" placeholder="Fuel Block 15.5k">{{ fixed_lines }}</textarea></label>
   {% if item_src_rows %}

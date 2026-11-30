@@ -196,6 +196,38 @@ def _isk_amount(text: str) -> float | None:
     return v if v > 0 else None
 
 
+def _build_sites(db: Session, res: mfg.Result) -> list[dict]:
+    """Structures you can build at: where your watched stock sits, plus your registered
+    manufacturing structures. Most stock first."""
+    from app.models import MfgStructure
+    units = dict(res.site_units or {})
+    ids = set(units) | {m.structure_id for m in db.scalars(select(MfgStructure))}
+    if res.build_site:
+        ids.add(res.build_site)
+    info = supply.site_info(db, ids)
+    out = [{"id": i, "name": info[i]["name"], "system": info[i]["system"], "units": units.get(i, 0)}
+           for i in ids]
+    return sorted(out, key=lambda d: (-d["units"], d["system"], d["name"]))
+
+
+def _shop_sections(res: mfg.Result, buffered: dict[int, int], cat_of: dict[int, str | None]) -> list[dict]:
+    """The shopping list split by material category (Minerals, Datacores, ...), each
+    section its own 'Name Quantity' block for multibuy / Janice."""
+    order = {k: i for i, (k, _l) in enumerate(supply.CATEGORIES)}
+    labels = dict(supply.CATEGORIES)
+    groups: dict[str, list[int]] = {}
+    for t, n in res.plan.buy.items():
+        if n > 0:
+            groups.setdefault(cat_of.get(t) or "other", []).append(t)
+    out = []
+    for cat in sorted(groups, key=lambda c: order.get(c, 99)):
+        ids = sorted(groups[cat], key=lambda t: res.names.get(t, ""))
+        out.append({"key": cat, "label": labels.get(cat, "Everything else"), "n": len(ids),
+                    "isk": sum(buffered[t] * res.price.get(t, 0) for t in ids),
+                    "text": "\n".join(f"{res.names.get(t, t)} {buffered[t]}" for t in ids)})
+    return out
+
+
 def _price_ctx(db: Session, data: dict) -> dict:
     """What the price settings (Settings tab and the Build page drawer) need."""
     rec = mfg.recipes(db)
@@ -209,6 +241,7 @@ def _price_ctx(db: Session, data: dict) -> dict:
     return {"categories": supply.CATEGORIES, "source_choices": supply.SOURCE_CHOICES,
             "cat_defaults": supply.CATEGORY_DEFAULTS, "cat_counts": counts, "max_markets": supply.MAX_MARKETS,
             "never_lines": "\n".join(rule_label(db, e) for e in s.get("never_build") or []),
+            "never_hits": never_matches(db, s.get("never_build") or []),
             "fixed_lines": "\n".join(f"{rule_label(db, e)} {_isk_text(v)}" for e, v in (s.get("fixed_buy") or {}).items()),
             "item_src_rows": sorted(((int(k), src_names.get(int(k), k), v) for k, v in srcs.items() if str(k).isdigit()),
                                     key=lambda x: str(x[1]))}
@@ -273,6 +306,7 @@ async def page(request: Request, tab: str = "build", db: Session = Depends(get_d
     if data["rows"] and st.get("blueprints"):
         res = mfg.compute(db, data)
         ctx["res"] = res
+        ctx["build_sites"] = _build_sites(db, res)
         ctx["row_names"] = mfg.names(db, {r["type_id"] for r in data["rows"]})
         ctx["tree"] = _tree(db, res, data)
         ctx["quick_buy"] = _quick_buy(db, res, data)
@@ -297,10 +331,13 @@ async def page(request: Request, tab: str = "build", db: Session = Depends(get_d
         ctx["export_total"] = sum(n * ((res.sell.get(t) or {}).get("export") or 0) for t, n in units.items())
         pct = float(s.get("buy_buffer_pct", 15) or 0)
         ctx["buffer_pct"] = pct
-        ctx["buffered"] = {t: mfg.buffered(n, pct) for t, n in res.plan.buy.items()}
+        grp = supply.groups_for(db, set(res.plan.buy))
+        cat_of = {t: (res.price_detail.get(t) or {}).get("category") for t in res.plan.buy}
+        ctx["buffered"] = {t: mfg.buffered(n, pct, supply.round_rule(cat_of[t], grp.get(t)))
+                           for t, n in res.plan.buy.items()}
         ctx["buffer_isk"] = sum((ctx["buffered"][t] - n) * res.price.get(t, 0) for t, n in res.plan.buy.items())
-        ctx["shopping"] = "\n".join(f"{res.names.get(t, t)} {ctx['buffered'][t]}" for t, n in sorted(
-            res.plan.buy.items(), key=lambda kv: res.names.get(kv[0], "")) if n > 0)
+        ctx["shop_sections"] = _shop_sections(res, ctx["buffered"], cat_of)
+        ctx["shopping"] = "\n\n".join(sec["text"] for sec in ctx["shop_sections"])
         ctx["fee_pct"] = supply.sell_fee_pct(s)
         ctx["sale_channels"] = supply.SALE_CHANNELS
         ctx["home_name"] = supply.home_market(db, s)[1]
@@ -323,11 +360,10 @@ async def page(request: Request, tab: str = "build", db: Session = Depends(get_d
         stale = supply.unpriced(db, res.all_ids, PRICE_MAX_AGE)
         deep = supply.depth_wanted(db, set(res.before.need) | set(res.plan.buy), s)
         ctx["pricing"] = bool(stale or deep)
-        if res.home_watch:
-            from app.models import AssetWatch
-            home = db.get(AssetWatch, res.home_watch)
-            ctx["home_label"] = (home.label if home else "") or "the build stockpile"
-            ctx["home_system"] = supply.watch_system(db, home) if home else ""
+        if res.build_site:
+            info = supply.site_info(db, {res.build_site}).get(res.build_site, {})
+            ctx["home_label"] = info.get("name") or "the build structure"
+            ctx["home_system"] = info.get("system", "")
     db.commit()
     _refresh_prices(stale)
     if data["rows"] and st.get("blueprints") and ctx.get("res") is not None and deep:
@@ -402,7 +438,8 @@ def _tree(db: Session, res: mfg.Result, data: dict) -> list[dict]:
                 "jobs": res.plan.from_jobs.get(type_id, 0), "price": pr, "short": det.get("short") or "",
                 "to_buy": res.plan.buy.get(type_id, 0),
                 "made": type_id in rec, "buy_choice": type_id in buy or type_id in (res.never or set()),
-                "never": type_id in (res.never or set()), "fixed": bool(det.get("fixed"))}
+                "never": type_id in (res.never or set()), "fixed": bool(det.get("fixed")),
+                "always": type_id in (res.always or set())}
 
     def node(type_id: int, qty: int, seen: frozenset, step=None, mats=None, runs=None, njobs=None) -> dict:
         step = step or steps.get(type_id)
@@ -694,7 +731,10 @@ def _cycle(db: Session, data: dict, type_id: int) -> None:
     srcs = dict(s.get("item_sources") or {})
     made = type_id in mfg.recipes(db)
     group = supply.groups_for(db, {type_id}).get(type_id, "")
-    never = supply.rule_hit(s.get("never_build") or [], type_id, group)
+    if made and group in supply.ALWAYS_BUILD_GROUPS:       # components: always built
+        return
+    never = supply.rule_hit(s.get("never_build") or [], type_id, group,
+                            mfg.names(db, {type_id}).get(type_id, ""))
     buy = set(data["buy"])
     cat = supply.categories_for(db, {type_id}).get(type_id)
     cur = srcs.get(str(type_id)) or supply.source_for(s, cat)[0] + ("+ship" if supply.source_for(s, cat)[1] else "")
@@ -717,14 +757,30 @@ def _cycle(db: Session, data: dict, type_id: int) -> None:
 def _resolve_rule(db: Session, name: str) -> str | None:
     """An item or group name (any case) -> a rule entry: the group name, or "t<type id>"."""
     from app.models import SdeGroup, SdeType
-    n = name.strip()
+    n = " ".join(name.split())
     if not n:
         return None
-    g = db.scalar(select(SdeGroup.name).where(func.lower(SdeGroup.name) == n.lower()))
-    if g:
-        return g
-    t = db.scalar(select(SdeType.type_id).where(func.lower(SdeType.name) == n.lower()))
-    return f"t{t}" if t else None
+    tries = [n.lower()] + ([n.lower()[:-1]] if len(n) > 3 and n.lower().endswith("s") else [])
+    for low in tries:                       # "Fuel Blocks" finds the "Fuel Block" group
+        g = db.scalar(select(SdeGroup.name).where(func.lower(SdeGroup.name) == low))
+        if g:
+            return g
+        t = db.scalar(select(SdeType.type_id).where(func.lower(SdeType.name) == low))
+        if t:
+            return f"t{t}"
+    return None
+
+
+def never_matches(db: Session, entries) -> list[dict]:
+    """Per Never-build entry: its label and how many buildable items it covers."""
+    rec = mfg.recipes(db)
+    names = mfg.names(db, set(rec))
+    groups = supply.groups_for(db, set(rec))
+    hits = supply.rule_matches(list(entries or []),
+                               {t: (names.get(t, ""), groups.get(t, "")) for t in rec})
+    for h in hits:
+        h["label"] = rule_label(db, h["entry"])
+    return hits
 
 
 def rule_label(db: Session, entry: str) -> str:
@@ -783,11 +839,17 @@ async def set_stock(request: Request, db: Session = Depends(get_db)):
         data["stock_off"] = sorted((cur["off"] - shown) | (shown - on))
     else:
         data["stock_off"] = sorted(cur["off"])
-    if "stock_home" in form:
+    if "build_site" in form:
+        h = str(form.get("build_site"))
+        data["build_site"] = int(h) if h.isdigit() else None
+        data["stock_home"] = None
+    elif "stock_home" in form:                  # an old form: a watched place
         h = str(form.get("stock_home"))
         data["stock_home"] = int(h) if h.isdigit() else None
+        data["build_site"] = None
     else:
         data["stock_home"] = cur["home"]
+        data["build_site"] = cur.get("site")
     if "stock_manual" in form:
         data["stock_manual"] = str(form.get("stock_manual"))[:20000]
     else:
@@ -823,19 +885,24 @@ def create_haul_tasks(request: Request, csrf: str = Form(""), db: Session = Depe
     if not res or not res.hauls:
         flash(request, "Nothing to haul for this build.", "error")
         return _back(request, anchor="haul")
-    home = db.get(AssetWatch, res.home_watch) if res.home_watch else None
-    here = supply.stock_by_place(db).get(res.home_watch, {}) if res.home_watch else {}
-    to_label = (home.label if home else "") or "build stockpile"
-    to_system = supply.watch_system(db, home) if home else ""
+    info = supply.site_info(db, {res.build_site}).get(res.build_site, {}) if res.build_site else {}
+    here: dict[int, int] = {}
+    for (_w, st), d in supply.stock_by_site(db).items():
+        if st == res.build_site:
+            for k, v in d.items():
+                here[k] = here.get(k, 0) + v
+    to_label = info.get("name") or "build structure"
+    to_system = info.get("system", "")
     proj = db.get(MfgProject, data.get("project_id")) if data.get("project_id") else None
     for h in res.hauls:
-        db.add(MfgTask(kind="haul", title=f"Haul {len(h['items'])} item type{'s' if len(h['items']) != 1 else ''} to {to_label}",
+        how = f" ({h['ship'].lower()})" if h.get("how") == "local" else " (jump freighter)"
+        db.add(MfgTask(kind="haul", title=f"Haul {len(h['items'])} item type{'s' if len(h['items']) != 1 else ''} to {to_label}{how}",
                        from_label=h["label"][:200], from_system=h["system"][:64], to_label=to_label[:200],
                        to_system=to_system[:64], volume=h["m3"], value=h["value"],
                        items=json.dumps([{"type_id": r["type_id"], "name": r["name"], "qty": r["qty"]}
                                          for r in h["items"]]),
                        project=(proj.name if proj else "Unsaved build")[:120], created_at=utcnow(),
-                       to_watch_id=res.home_watch,
+                       to_site_id=res.build_site,
                        baseline=json.dumps({str(r["type_id"]): here.get(r["type_id"], 0) for r in h["items"]})))
     db.commit()
     flash(request, f"Added {len(res.hauls)} haul task{'s' if len(res.hauls) != 1 else ''}.")
@@ -1160,8 +1227,8 @@ async def save_price_settings(request: Request, db: Session = Depends(get_db)):
             e = _resolve_rule(db, line) or known.get(line.strip())
             if e:
                 entries.append(e)
-            elif line.strip():
-                bad.append(line.strip())
+            elif line.strip():                  # kept, and flagged as matching nothing
+                entries.append(" ".join(line.split()))
         vals["never_build"] = list(dict.fromkeys(entries))
     if "fixed_buy" in form:
         fixed = {}

@@ -413,3 +413,8 @@ body:not(.with-nav) .proj-drawer { left: 0; }
 .proj-tab-n { writing-mode: horizontal-tb; font-size: 11px; padding: 0 5px; border-radius: 999px;
   background: var(--accent); color: #111; }
 @media (max-width: 860px) { .proj-drawer { left: 0; top: auto; bottom: 80px; } }
+
+.rule-hits { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 6px; }
+.tn-src.locked { cursor: default; opacity: .85; }
+.haul-ship { white-space: nowrap; }
+.shop-secs { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; margin: 4px 0 8px; }

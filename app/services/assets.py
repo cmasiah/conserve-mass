@@ -271,6 +271,7 @@ MATERIAL_GROUPS: list[tuple[str, set[str], set[int]]] = [
                                  "Advanced Capital Construction Components",
                                  "Structure Components", "Subsystem Components"}, set()),
     ("Capital components", {"Capital Construction Components"}, set()),
+    ("Datacores", {"Datacores"}, set()),
     ("Planetary materials", set(), {42, 43}),
     ("Salvage", {"Salvaged Materials", "Ancient Salvage"}, set()),
 ]

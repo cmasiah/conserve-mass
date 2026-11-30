@@ -480,6 +480,47 @@ def pin(request: Request, csrf: str = Form(""), system: str = Form(""),
 
 # ------------------------------------------------------------------ Materials page
 
+def watch_covering(watches, ctx: dict, site, otype, oid, div, path) -> tuple[int | None, str]:
+    """The watched place an asset line falls in (the most specific one): (watch id, label)."""
+    ids = {int(x) for x in (path or "").strip(",").split(",") if x}
+    loc = ctx["locations"].get(site)
+    sys_id = loc.system_id if loc else None
+    best = None
+    for w in watches:
+        rank = None
+        if w.kind == "container" and w.target_id in ids:
+            rank = 0
+        elif w.kind == "division" and (site, otype, oid, div) == (w.target_id, "corporation", w.owner_id, w.division):
+            rank = 1
+        elif w.kind == "personal" and (site, otype, oid) == (w.target_id, "character", w.owner_id):
+            rank = 1
+        elif w.kind == "site" and site == w.target_id:
+            rank = 2
+        elif w.kind == "system" and w.target_id in (sys_id, site):
+            rank = 3
+        if rank is not None and (best is None or rank < best[0]):
+            best = (rank, w.id, w.label or site_label(ctx, site)[0])
+    return (best[1], best[2]) if best else (None, site_label(ctx, site)[0])
+
+
+def watched_by_site(db: Session) -> dict[tuple[int, int], dict[int, int]]:
+    """{(watch id, structure id): {type: units}} for everything in watched places."""
+    stmt = select(Asset.type_id, Asset.site_id, Asset.owner_type, Asset.owner_id,
+                  Asset.division, Asset.container_path, func.sum(Asset.quantity)).group_by(
+        Asset.type_id, Asset.site_id, Asset.owner_type, Asset.owner_id, Asset.division,
+        Asset.container_path).where(svc.watch_filter(db))
+    watches = db.scalars(select(AssetWatch)).all()
+    ctx = {"locations": {loc.location_id: loc for loc in db.scalars(select(Location))}}
+    out: dict[tuple[int, int], dict[int, int]] = defaultdict(dict)
+    for tid, site, otype, oid, div, path, qty in db.execute(stmt):
+        wid, _label = watch_covering(watches, ctx, site, otype, oid, div, path)
+        if wid is None or not qty or site is None:
+            continue
+        d = out[(wid, site)]
+        d[tid] = d.get(tid, 0) + int(qty)
+    return dict(out)
+
+
 def material_places(db: Session, scope: str, ctx: dict) -> dict[int, list[dict]]:
     """Per item type: how much is in each watched place (or, for all assets, each
     structure), biggest first. Goods reserved for open bulk jobs are a negative line, so
@@ -493,25 +534,7 @@ def material_places(db: Session, scope: str, ctx: dict) -> dict[int, list[dict]]
         stmt = stmt.where(svc.watch_filter(db))
 
     def covering(site, otype, oid, div, path) -> tuple[int | None, str]:
-        ids = {int(x) for x in (path or "").strip(",").split(",") if x}
-        loc = ctx["locations"].get(site)
-        sys_id = loc.system_id if loc else None
-        best = None
-        for w in watches:
-            rank = None
-            if w.kind == "container" and w.target_id in ids:
-                rank = 0
-            elif w.kind == "division" and (site, otype, oid, div) == (w.target_id, "corporation", w.owner_id, w.division):
-                rank = 1
-            elif w.kind == "personal" and (site, otype, oid) == (w.target_id, "character", w.owner_id):
-                rank = 1
-            elif w.kind == "site" and site == w.target_id:
-                rank = 2
-            elif w.kind == "system" and w.target_id in (sys_id, site):
-                rank = 3
-            if rank is not None and (best is None or rank < best[0]):
-                best = (rank, w.id, w.label or site_label(ctx, site)[0])
-        return (best[1], best[2]) if best else (None, site_label(ctx, site)[0])
+        return watch_covering(watches, ctx, site, otype, oid, div, path)
 
     out: dict[int, dict[tuple, int]] = defaultdict(lambda: defaultdict(int))
     for tid, site, otype, oid, div, path, qty in db.execute(stmt):

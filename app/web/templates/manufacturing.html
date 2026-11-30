@@ -243,10 +243,10 @@
           <span class="small muted">Untick a place to leave what's there out of this build.</span>
         </div>
       </details>
-      <label class="small" title="Pick where you build to keep the other places as haul sources; or treat everything as one pile">Build at
-        <select name="stock_home">
+      <label class="small" title="The structure you build in. Stock anywhere in it counts as on hand; stock in other structures is hauled over (a local move in the same system, a jump freighter haul from other systems)">Build at
+        <select name="build_site">
           <option value="">anywhere (one pile)</option>
-          {% for w in stockpiles if w.id not in sc.off %}<option value="{{ w.id }}" {{ 'selected' if sc.home == w.id }}>{{ w.label or ('Watched ' ~ w.kind ~ ' ' ~ w.target_id) }}</option>{% endfor %}
+          {% for b in build_sites or [] %}<option value="{{ b.id }}" {{ 'selected' if res.build_site == b.id }}>{{ b.name }}{% if b.units %} · {{ '{:,}'.format(b.units) }} units{% endif %}</option>{% endfor %}
         </select></label>
       {% else %}<span class="small muted">Watch places on Industry › Assets to use them here.</span>{% endif %}
     {% endif %}
@@ -258,8 +258,8 @@
   {% set jobs_on = data.get('use_jobs', True) %}
   <div class="stock-row stock-sub">
     <button name="use_jobs" value="{{ '0' if jobs_on else '1' }}" class="toggle {{ 'on' if jobs_on }}" aria-pressed="{{ 'true' if jobs_on else 'false' }}"
-      title="Count what running industry jobs will deliver as stock">{{ '✓' if jobs_on else '○' }} Running industry jobs</button>
-    <span class="small muted">{{ 'Counted: what running jobs will deliver covers part of this build.' if jobs_on else 'Not counted.' }}</span>
+      title="Count what running manufacturing and reaction jobs will deliver as stock: every onboarded character and corp, wherever the job runs">{{ '✓' if jobs_on else '○' }} Running industry jobs</button>
+    <span class="small muted">{{ 'Counted: jobs from every onboarded character, anywhere, cover part of this build.' if jobs_on else 'Not counted.' }}</span>
   </div>
   {% if sc.mode != 'none' %}
   <details class="manual-stock" id="manual-stock" {{ 'open' if sc.mode == 'pasted' and not sc.manual }}>
@@ -279,7 +279,7 @@
   <div><span class="muted small">Still to go</span><strong>{{ res.material_cost | isk }}</strong><span class="small muted">to buy</span></div>
 </div>
 {% endif %}
-{% if res.home_watch and (res.hauls or res.hauling) %}
+{% if res.build_site and (res.hauls or res.hauling) %}
 {% set h_m3 = res.hauls | sum(attribute='m3') %}{% set h_isk = res.hauls | sum(attribute='value') %}
 <section class="card haul-card {{ 'haul-on' if res.hauling }}" id="haul">
   <div class="sec-head"><h3>🚚 Hauling to {{ home_label }}</h3>
@@ -303,7 +303,9 @@
     <div class="haul-src">
       <div class="haul-head"><strong>From {{ h.label }}</strong>{% if h.system %} <span class="muted small">{{ h.system }}</span>{% endif %}
         <span class="spacer"></span>
-        {% if h.system and home_system and h.system != home_system %}<a class="btn small" href="/jump?tab=route&frm={{ h.system | urlencode }}&to={{ home_system | urlencode }}" title="Jump Planner: {{ h.system }} → {{ home_system }}">Route ↗</a>{% elif h.system == home_system and h.system %}<span class="pill small">same system</span>{% endif %}</div>
+        {% if h.how == 'local' %}<span class="pill small haul-ship" title="Same system: up to 9,000 m³ fits a blockade runner, up to 45,000 m³ a deep space transport, more needs a freighter">🚀 {{ h.ship }}</span>
+        {% elif h.system and home_system %}<a class="btn small" href="/jump?tab=route&frm={{ h.system | urlencode }}&to={{ home_system | urlencode }}" title="Another system: plan the jump freighter haul {{ h.system }} → {{ home_system }}">JF haul plan ↗</a>{% else %}<span class="pill small">jump freighter</span>{% endif %}</div>
+      {% if h.places %}<div class="small muted">from {{ h.places | join(', ') }}</div>{% endif %}
       <div class="small muted">{{ h['items'] | length }} item type{{ 's' if h['items'] | length != 1 }} · {{ '{:,.1f}'.format(h.m3) }} m³ · {{ h.value | isk }}</div>
       <table class="mfg-table haul-items"><tbody>
         {% for r in h['items'] %}<tr><td>{{ icon(r.type_id, 18) }} {{ r.name }}</td><td class="num">{{ '{:,}'.format(r.qty) }}</td><td class="num small muted">{{ '{:,.1f}'.format(r.m3) }} m³</td></tr>{% endfor %}
@@ -326,6 +328,11 @@
     <form method="post" action="/industry/manufacturing/settings/prices" class="inline auto buffer-form" title="Buy this much extra so there's room to spare; the shopping list rounds each item up">
       <input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="back" value="build"><label class="small">Extra <input class="qty tiny" name="buy_buffer_pct" value="{{ '%g' | format(buffer_pct) }}" inputmode="decimal">%</label></form>
     <span class="seg buy-filter">{% for k, label in [('all', 'All'), ('buy', 'To buy'), ('stock', 'Covered')] %}<button type="button" data-buyfilter="{{ k }}" class="{{ 'on' if k == 'all' }}">{{ label }}</button>{% endfor %}</span></div>
+  {% if shop_sections and shop_sections | length > 1 %}
+  <div class="shop-secs small"><span class="muted">Copy the shopping list:</span>
+    <button type="button" class="small" data-copy="{{ shopping }}" title="Every section, a blank line between them">📋 All</button>
+    {% for sec in shop_sections %}<button type="button" class="small" data-copy="{{ sec.text }}" title="{{ sec.n }} item type{{ 's' if sec.n != 1 }} · {{ sec.isk | isk }}">📋 {{ sec.label }} <span class="muted">{{ sec.n }}</span></button>{% endfor %}
+  </div>{% endif %}
   <table class="mfg-table sortable buy-table" data-sort-key="mfg-buy">
     <thead><tr><th data-sort="text">Item</th><th class="num" data-sort="num">Total needed</th>
       <th class="num" data-sort="num">In stock</th><th class="num" data-sort="num">In production</th>
@@ -492,7 +499,8 @@
   {%- endmacro %}
   {% macro bb(n) -%}
     {%- set label = ('Fixed ' ~ (n.price | isk)) if n.fixed else ((n.short or 'JBV') ~ (' ' ~ (n.price | isk) if n.price else '')) -%}
-    {% if n.fixed %}<span class="tn-src fixed" title="Your fixed price{{ ' · never built' if n.never }} (Settings › Buying)">{{ 'Buy · ' if n.made else '' }}{{ label }}</span>
+    {% if n.always %}<span class="tn-src build locked" title="Components are always built here, never bought, and valued at what they cost to build">🔨 Build · always</span>
+    {% elif n.fixed %}<span class="tn-src fixed" title="Your fixed price{{ ' · never built' if n.never }} (Settings › Buying)">{{ 'Buy · ' if n.made else '' }}{{ label }}</span>
     {% else %}
     <form method="post" action="/industry/manufacturing/step/{{ n.type_id }}" class="inline auto tn-bb"><input type="hidden" name="csrf" value="{{ csrf }}">
       <button name="cycle" value="1" class="tn-src {{ 'build' if n.made and not n.buy_choice else 'buy' }}"
@@ -813,7 +821,7 @@
     <input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="back" value="build">
     <p class="small muted">How each kind of material is priced. Changes apply straight away; the same settings live on the Settings tab.</p>
     {{ cat_rows(s, categories, source_choices, cat_defaults, cat_counts) }}
-    {{ item_rules(never_lines, fixed_lines, item_src_rows, source_choices) }}
+    {{ item_rules(never_lines, fixed_lines, item_src_rows, source_choices, never_hits) }}
     <h4>Shipping</h4>
     {{ ship_box(s) }}
   </form>

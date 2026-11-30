@@ -14,7 +14,7 @@ import math
 from collections import defaultdict
 from datetime import datetime
 
-from sqlalchemy import func, select
+from sqlalchemy import func, or_, select
 from sqlalchemy.orm import Session
 
 from app.models import (AssetWatch, Blueprint, IndustryJob, MarketPrice, MfgPriceNote, SdeType,
@@ -43,8 +43,32 @@ RUNNING = ("active", "ready", "paused")
 # quantity bought; "+ship" adds Import-from-Jita shipping.
 CATEGORIES = [("minerals", "Minerals"), ("pi", "Planetary Industry"), ("moon", "Moon Materials"),
               ("ice", "Ice Products"), ("gas", "Gas"), ("salvage", "Salvage"),
-              ("commodities", "Commodities"), ("other", "Everything else")]
-CATEGORY_DEFAULTS = {"gas": "depth+ship", "salvage": "depth+ship", "commodities": "depth+ship"}
+              ("datacores", "Datacores"), ("commodities", "Commodities"), ("other", "Everything else")]
+CATEGORY_DEFAULTS = {"gas": "depth+ship", "salvage": "depth+ship", "commodities": "depth+ship",
+                     "datacores": "depth+ship"}
+
+# Components are always built from their blueprints, never bought, and are valued at
+# what they cost to build (EVE files them under Commodity, which would price them as
+# trade goods with shipping).
+ALWAYS_BUILD_GROUPS = {"Capital Construction Components", "Advanced Capital Construction Components",
+                       "Construction Components", "Structure Components", "Subsystem Components",
+                       "Hybrid Tech Components"}
+
+# Shopping-list extra and rounding apply to base materials only:
+#   gentle: minerals, moon, ice, gas, salvage, planetary -> a tidy step (456 -> 500,
+#           1,150 -> 1,200, 88,550 -> 90,000)
+#   125:    fuel blocks and datacores -> 1-2-5-10 steps (130 -> 200, 3,100 -> 5,000)
+#   exact:  everything else (reaction intermediates, trade goods...) -> what's needed
+ROUND_GENTLE = {"minerals", "moon", "ice", "gas", "salvage", "pi"}
+ROUND_125_GROUPS = {"Fuel Block", "Datacores"}
+
+
+def round_rule(cat: str | None, group: str | None) -> str:
+    if (group or "") in ROUND_125_GROUPS or cat == "datacores":
+        return "125"
+    if cat in ROUND_GENTLE:
+        return "gentle"
+    return "exact"
 SOURCE_CHOICES = {"buy": "JBV", "sell": "JSV", "depth": "Market depth", "depth+ship": "Depth + shipping"}
 SOURCE_SHORT = {"buy": "JBV", "sell": "JSV", "depth": "Depth"}
 
@@ -64,6 +88,8 @@ def category_of(group_name: str, category_name: str) -> str:
         return "gas"
     if "salvage" in g:
         return "salvage"
+    if g == "datacores":
+        return "datacores"
     if c == "commodity":
         return "commodities"
     return "other"
@@ -81,9 +107,28 @@ def groups_for(db: Session, ids) -> dict[int, str]:
     return {t.type_id: groups.get(t.group_id, "") for t in types}
 
 
-# Rules by item or group: an entry is a group name ("Fuel Block") or "t<type id>".
-def rule_hit(entries, type_id: int, group: str) -> bool:
-    return f"t{type_id}" in entries or (group and group in entries)
+# Rules by item or group: an entry is a group name ("Fuel Block"), an item name, or
+# "t<type id>". Names match ignoring case and a trailing "s" ("fuel blocks" = "Fuel Block").
+def rule_key(text: str) -> str:
+    k = " ".join((text or "").lower().split())
+    return k[:-1] if len(k) > 3 and k.endswith("s") else k
+
+
+def rule_hit(entries, type_id: int, group: str, name: str = "") -> bool:
+    if f"t{type_id}" in entries:
+        return True
+    keys = {rule_key(e) for e in entries if not (e[:1] == "t" and e[1:].isdigit())}
+    return bool(keys) and ((bool(group) and rule_key(group) in keys) or (bool(name) and rule_key(name) in keys))
+
+
+def rule_matches(entries, products: dict[int, tuple[str, str]]) -> list[dict]:
+    """What each rule entry covers among buildable items ({type: (name, group)}):
+    [{entry, n, names}] in entry order; n = 0 flags an entry that matches nothing."""
+    out = []
+    for e in entries:
+        hit = sorted(nm for t, (nm, g) in products.items() if rule_hit([e], t, g, nm))
+        out.append({"entry": e, "n": len(hit), "names": hit})
+    return out
 
 
 def fixed_price(s: dict, type_id: int, group: str) -> float | None:
@@ -575,6 +620,54 @@ def manual_stock(db: Session, text: str) -> tuple[dict[int, int], list[str]]:
     return out, bad
 
 
+def stock_by_site(db: Session) -> dict[tuple[int, int], dict[int, int]]:
+    """{(watch id, structure id): {type: units}} for every watched place."""
+    from app.web.routes.assets import watched_by_site
+    return watched_by_site(db)
+
+
+def site_info(db: Session, ids) -> dict[int, dict]:
+    """{structure id: {name, system, system_id}}."""
+    from app.models import Location, MapSystem, MfgStructure
+    ids = {i for i in ids if i}
+    if not ids:
+        return {}
+    out = {}
+    for loc in db.scalars(select(Location).where(Location.location_id.in_(ids))):
+        if loc.name:
+            out[loc.location_id] = {"name": loc.name, "system": loc.system_name or "",
+                                    "system_id": loc.system_id}
+    for m in db.scalars(select(MfgStructure).where(MfgStructure.structure_id.in_(ids - set(out)))):
+        sysrow = db.get(MapSystem, m.system_id) if m.system_id else None
+        out[m.structure_id] = {"name": m.name, "system": sysrow.name if sysrow else "", "system_id": m.system_id}
+    for loc in db.scalars(select(Location).where(Location.location_id.in_(ids - set(out)))):
+        out[loc.location_id] = {"name": f"Structure {loc.location_id}", "system": loc.system_name or "",
+                                "system_id": loc.system_id}
+    for i in ids - set(out):
+        out[i] = {"name": f"Structure {i}", "system": "", "system_id": None}
+    return out
+
+
+def watch_site(db: Session, w: AssetWatch | None) -> int | None:
+    """The structure a watched place sits in (None for a whole system)."""
+    from app.models import Asset
+    if w is None or w.kind == "system":
+        return None
+    if w.kind == "container":
+        a = db.get(Asset, w.target_id)
+        return a.site_id if a else None
+    return w.target_id
+
+
+# Moving stock between structures of one system: the ship for the volume.
+def local_ship(m3: float) -> str:
+    if m3 <= 9_000:
+        return "Blockade runner"
+    if m3 <= 45_000:
+        return "Deep space transport"
+    return "Freighter"
+
+
 def stock_choice(data: dict) -> dict:
     """What covers the build: mode "watched" (watched places, minus the ones
     switched off, plus anything pasted), "pasted" (only what's pasted) or
@@ -583,10 +676,11 @@ def stock_choice(data: dict) -> dict:
     if "stock_mode" in data:
         mode = data["stock_mode"] if data["stock_mode"] in ("watched", "pasted", "none") else "watched"
         return {"mode": mode, "off": {int(x) for x in data.get("stock_off") or []},
-                "home": data.get("stock_home"), "manual": data.get("stock_manual") or ""}
+                "home": data.get("stock_home"), "site": data.get("build_site"),
+                "manual": data.get("stock_manual") or ""}
     old = data.get("stockpile") or ""
     home = int(old[1:]) if old[:1] == "w" and old[1:].isdigit() else None
-    return {"mode": "watched", "off": set(), "home": home, "manual": ""}
+    return {"mode": "watched", "off": set(), "home": home, "site": None, "manual": ""}
 
 
 def watch_system(db: Session, w: AssetWatch) -> str:
@@ -619,24 +713,34 @@ def allocate(wanted: dict[int, int], places: dict[int, dict[int, int]]) -> dict[
 
 
 def haul_lists(db: Session, moves: dict[int, dict[int, int]], price: dict[int, float],
-               names: dict[int, str]) -> list[dict]:
-    """One list per place to haul from: items, m3 (packaged), value, its system."""
-    watches = {w.id: w for w in db.scalars(select(AssetWatch).where(AssetWatch.id.in_(list(moves))))} if moves else {}
+               names: dict[int, str], home_site: int | None = None,
+               labels: dict[int, list[str]] | None = None) -> list[dict]:
+    """One list per structure to haul from: items, m3 (packaged), value, its system, and
+    how: "local" (same system: a blockade runner, DST or freighter by volume) or "jump"
+    (another system: a jump freighter haul). `labels`: the watched places in each."""
     ids = {t for d in moves.values() for t in d}
     tinfo = {t.type_id: t for t in db.scalars(select(SdeType).where(SdeType.type_id.in_(ids)))} if ids else {}
+    sites = site_info(db, set(moves) | {home_site})
+    home_sys = sites.get(home_site, {}).get("system_id") if home_site else None
+    home_sys_name = sites.get(home_site, {}).get("system", "") if home_site else ""
     out = []
-    for wid, items in moves.items():
-        w = watches.get(wid)
+    for site, items in moves.items():
+        info = sites.get(site, {"name": f"Structure {site}", "system": "", "system_id": None})
         rows = []
         for tid, n in sorted(items.items(), key=lambda kv: names.get(kv[0], "")):
             t = tinfo.get(tid)
             vol = ((t.packaged_volume or t.volume or 0) if t else 0) * n
             rows.append({"type_id": tid, "name": names.get(tid, f"Type {tid}"), "qty": n,
                          "m3": vol, "value": n * price.get(tid, 0)})
-        out.append({"watch_id": wid, "label": (w.label if w else "") or f"Watched place {wid}",
-                    "system": watch_system(db, w) if w else "", "items": rows,
-                    "m3": sum(r["m3"] for r in rows), "value": sum(r["value"] for r in rows)})
-    return sorted(out, key=lambda h: -h["value"])
+        m3 = sum(r["m3"] for r in rows)
+        same = bool(info["system"]) and ((home_sys is not None and info["system_id"] == home_sys)
+                                         or (bool(home_sys_name) and info["system"] == home_sys_name))
+        places = (labels or {}).get(site) or []
+        out.append({"site_id": site, "label": info["name"], "places": places,
+                    "system": info["system"], "items": rows, "m3": m3,
+                    "value": sum(r["value"] for r in rows),
+                    "how": "local" if same else "jump", "ship": local_ship(m3) if same else "Jump freighter"})
+    return sorted(out, key=lambda h: (h["how"] != "local", -h["value"]))
 
 
 def close_arrived_tasks(db: Session, places: dict | None = None) -> int:
@@ -645,14 +749,20 @@ def close_arrived_tasks(db: Session, places: dict | None = None) -> int:
     import json as _json
     from app.db import utcnow
     from app.models import MfgTask
-    tasks = list(db.scalars(select(MfgTask).where(MfgTask.status == "open",
-                                                  MfgTask.to_watch_id.is_not(None))))
+    tasks = list(db.scalars(select(MfgTask).where(MfgTask.status == "open", or_(
+        MfgTask.to_watch_id.is_not(None), MfgTask.to_site_id.is_not(None)))))
     if not tasks:
         return 0
     places = stock_by_place(db) if places is None else places
+    at_site: dict[int, dict[int, int]] = {}
+    if any(t.to_site_id for t in tasks):
+        for (_w, site), d in stock_by_site(db).items():
+            acc = at_site.setdefault(site, {})
+            for k, v in d.items():
+                acc[k] = acc.get(k, 0) + v
     closed = 0
     for t in tasks:
-        here = places.get(t.to_watch_id, {})
+        here = at_site.get(t.to_site_id, {}) if t.to_site_id else places.get(t.to_watch_id, {})
         base = {int(k): v for k, v in _json.loads(t.baseline or "{}").items()}
         items = _json.loads(t.items or "[]")
         if items and all(here.get(i["type_id"], 0) >= base.get(i["type_id"], 0) + i["qty"] for i in items):
