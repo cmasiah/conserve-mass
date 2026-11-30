@@ -585,8 +585,9 @@ def test_job_is_named_after_the_requesters_corporation(client, seeded, monkeypat
     seeded.commit()
     assert job.requester == "Gotime Industries" and job.issuer_name == "Gotime 3"
     assert "Gotime Industries" in client.get("/contracts?kind=bulk").text
+    assert "via Gotime 3" in client.get("/contracts?kind=bulk").text
     page = client.get(f"/contracts/bulk/{job.id}").text
-    assert "<h1>Gotime Industries</h1>" in page and "issued by Gotime 3" in page
+    assert "<h1>Gotime Industries</h1>" in page and "via Gotime 3" in page
 
 
 def test_job_stages_follow_the_goods_until_paid():

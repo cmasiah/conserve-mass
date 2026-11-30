@@ -76,7 +76,7 @@
       <td><a href="/contracts/bulk/{{ j.id }}" class="stage stage-{{ r.stage }}">{{ r.label }}</a></td>
       <td class="small muted nowrap">Bulk <span class="mono">{{ j.code }}</span></td>
       <td><a href="/contracts/bulk/{{ j.id }}"><strong>{{ j.title or j.requester }}</strong></a>
-        <div class="small muted">{{ s.contracts }} contract{{ 's' if s.contracts != 1 }}{% if s.awaiting %} · {{ s.awaiting }} to accept{% endif %}</div></td>
+        <div class="small muted">{% if j.issuer_name != j.requester %}via {{ j.issuer_name }} · {% endif %}{{ s.contracts }} contract{{ 's' if s.contracts != 1 }}{% if s.awaiting %} · {{ s.awaiting }} to accept{% endif %}</div></td>
       <td class="small">{{ s.places }} pickup{{ 's' if s.places != 1 }} in {{ s.systems }} system{{ 's' if s.systems != 1 }} → {{ s.dest or '?' }}</td>
       <td class="num">{{ s.m3 | m3 }}</td>
       <td class="prog-cell"><span class="bar" title="{{ s.m3_hauled | m3 }} of {{ s.m3 | m3 }} hauled · {{ s.places_done }}/{{ s.places }} pickups cleared"><span style="width: {{ (100 * s.pct) | round(1) }}%"></span></span>

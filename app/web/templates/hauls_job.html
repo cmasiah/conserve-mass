@@ -6,7 +6,7 @@
 <div class="job-head">
   <div>
     <h1>{{ job.title or job.requester }}</h1>
-    <div class="small muted">{{ job.requester }}{% if job.issuer_name != job.requester %} · issued by {{ job.issuer_name }}{% endif %}
+    <div class="small muted">{{ job.requester }}{% if job.issuer_name != job.requester %} · via {{ job.issuer_name }}{% endif %}
       · {{ job.first_issued_at | dt }}{% if job.notes %} · {{ job.notes | truncate(80) }}{% endif %}</div>
   </div>
   <span class="spacer"></span>
