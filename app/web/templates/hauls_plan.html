@@ -1,0 +1,207 @@
+{% extends "base.html" %}
+{% block title %}Haul planner · {{ APP_NAME }}{% endblock %}
+{% block head %}<link rel="stylesheet" href="/static/jump.css?v={{ ASSET_V }}"><link rel="stylesheet" href="/static/hauls.css?v={{ ASSET_V }}">{% endblock %}
+{% macro mins(m) %}{% set m = (m or 0) | round(0) | int %}{% if m >= 60 %}{{ m // 60 }}h {{ m % 60 }}m{% else %}{{ m }}m{% endif %}{% endmacro %}
+{% macro sec(v) %}{% if v is not none %}<span class="sec-t {{ 'hs' if v >= 0.45 else ('ls' if v > 0 else 'ns') }}">{{ '%.1f' | format(v) }}</span>{% endif %}{% endmacro %}
+{% block content %}
+<p class="small"><a href="/contracts?kind=bulk">← Hauls</a></p>
+<h1>Haul planner</h1>
+
+<div class="plan-setup">
+<form method="post" action="/hauls/plan" class="card setup-card">
+  <input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="jobs_form" value="1">
+  <div class="sub">Jobs</div>
+  {% for j in open_jobs %}{% set s = summaries[j.id] %}
+    <label class="check job-pick"><input type="checkbox" name="job" value="{{ j.id }}" {{ 'checked' if j.id in chosen }}>
+      <span><strong>{{ j.title or j.requester }}</strong> <span class="mono small muted">{{ j.code }}</span><br>
+        <span class="small muted">{{ s.m3_left | m3 }} left · {{ s.places - s.places_done }} pickups · to {{ s.dest or '?' }}</span></span></label>
+  {% else %}<p class="small muted">No open bulk jobs.</p>{% endfor %}
+  {% if open_jobs %}<button class="small">Use these jobs</button>{% endif %}
+</form>
+
+<form method="post" action="/hauls/plan" class="card setup-card">
+  <input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="route_form" value="1">
+  <div class="sub">Route</div>
+  <label class="row-l">Start
+    <select name="start">
+      <option value="here" {{ 'selected' if start == 'here' }}>where the JFs are</option>
+      <option value="home" {{ 'selected' if start == 'home' }}>{{ hubs[0].name if hubs else 'home' }}</option>
+      {% if start not in ('here', 'home') %}<option value="{{ start }}" selected>{{ sysname.get(start | int) or start }}</option>{% endif %}
+    </select>
+    <span class="ac"><input name="start_sys" data-ac placeholder="or a system" size="10" autocomplete="off"></span></label>
+  {% if start == 'here' %}<div class="small muted pos-line">{% for p in pilots_all if p.character_id in use %}{{ p.name }}: {{ pos[p.character_id].system if pos.get(p.character_id) else 'unknown (home)' }}{{ ' · ' if not loop.last }}{% endfor %}</div>{% endif %}
+  <label class="row-l">Deliver to
+    <select name="dest">{% for h in hubs %}<option value="{{ h.system_id }}" {{ 'selected' if h.system_id == dest_id }}>{{ h.name }}{{ ' (incursion)' if h.system_id in inc }}</option>{% endfor %}</select></label>
+  <label class="row-l">End
+    <select name="end">
+      <option value="stay" {{ 'selected' if end == 'stay' }}>at the destination</option>
+      <option value="home" {{ 'selected' if end == 'home' }}>back at {{ hubs[0].name if hubs else 'home' }}</option>
+      {% if end not in ('stay', 'home') %}<option value="{{ end }}" selected>{{ sysname.get(end_id) or end }}</option>{% endif %}
+    </select>
+    <span class="ac"><input name="end_sys" data-ac placeholder="or a system" size="10" autocomplete="off"></span></label>
+  <div class="row-l">JFs
+    {% for p in pilots_all %}<label class="check small"><input type="checkbox" name="pilot" value="{{ p.character_id }}" {{ 'checked' if p.character_id in use }}> {{ p.name }} <span class="muted">{{ p.ship_name or '' }}</span></label>{% else %}<span class="small warn-text">No JF pilots ready: <a href="/jump?tab=pilots">Pilots &amp; ships</a></span>{% endfor %}</div>
+  <button class="small">Update route</button>
+</form>
+</div>
+
+{% if stops %}
+<form method="post" action="/hauls/plan" class="card" id="pickups">
+  <input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="stops_form" value="1">
+  <div class="sec-head"><h3>Pickups</h3><span class="small muted">Untick what you'll leave for another night. JFs: how many to send there (auto sizes to the cargo). Via: a midpoint to fly through.</span>
+    <span class="spacer"></span>
+    <button class="small subtle" formaction="/hauls/plan/reset" title="Clear your order, JF counts and midpoints">Reset tweaks</button></div>
+  <div class="pk-grid">
+  {% for s in stops %}
+    <div class="pk plan-pk {{ 'off' if s.key not in picked }}">
+      {% if s.type_id %}<img src="https://images.evetech.net/types/{{ s.type_id }}/render?size=64" width="48" height="48" alt="" loading="lazy">{% else %}<span class="pk-ph">⬡</span>{% endif %}
+      <div class="pk-txt">
+        <label class="check"><input type="checkbox" name="stop" value="{{ s.key }}" {{ 'checked' if s.key in picked }}>
+          <strong>{{ s.system }}</strong> {{ sec(s.sec) }}{% if s.system_id in inc %} <span class="pill small incursion" title="Active incursion: not planned until it's gone">Incursion</span>{% endif %}{% if s.structure %}<span class="small muted"> · {{ s.structure }}</span>{% endif %}</label>
+        <div class="small muted pk-place" title="{{ s.place }}">{{ s.place }}</div>
+        <div class="small">{{ s.m3 | m3 }} · {{ s.value | isk }}{% if s.unaccepted %} · <span class="warn-text">{{ s.unaccepted }} to accept first</span>{% endif %}</div>
+        <div class="pk-tweaks small">
+          <label>JFs <select name="jfs_{{ s.key }}">{% set cur = (st.jfs_at or {}).get(s.key | string) %}<option value="">auto</option>{% for n in range(1, (pilots_all | length) + 1) %}<option value="{{ n }}" {{ 'selected' if cur == n }}>{{ n }}</option>{% endfor %}</select></label>
+          <label>via <span class="ac"><input name="via_{{ s.key }}" value="{{ sysname.get((st.via or {}).get(s.key | string)) or '' }}" data-ac size="8" autocomplete="off"></span></label>
+          <button class="small subtle" formaction="/hauls/plan/first" name="key" value="{{ s.key }}" title="Fly this pickup first">First</button>
+        </div>
+      </div>
+    </div>
+  {% endfor %}
+  </div>
+  <div class="toolbar" style="margin:8px 0 0"><span class="spacer"></span><button class="small primary">Update plan</button></div>
+</form>
+{% elif chosen %}<div class="card empty">Nothing left to haul for these jobs: every pickup is cleared, or no contracts are accepted yet.</div>{% endif %}
+
+{% if data %}{% set t = data.totals %}
+<section class="card" id="plan">
+  <div class="sec-head"><h3>Plan</h3>
+    <span class="small muted">The fleet flies {{ data.lead }}'s range ({{ '%.2f' | format(data.range) }} LY). Re-planned from where the JFs are each time you open this page.</span></div>
+  {% for w in data.warnings %}<p class="small warn-text">{{ w }}</p>{% endfor %}
+  {% if data.incursion %}<div class="flash warn">Waiting on incursion{{ 's' if data.incursion | length > 1 }}: {{ data.incursion | join(', ') }}. Those pickups aren't planned (no cyno, incursion rats on the gates); the job can't finish until {{ 'they end' if data.incursion | length > 1 else 'it ends' }}.</div>{% endif %}
+  {% if data.unreachable %}<p class="small warn-text">Can't reach: {{ data.unreachable | join(', ') }} (jump range or star map).</p>{% endif %}
+  <div class="kpis">
+    <div><span class="v">{{ t.m3 | m3 }}</span><span class="l">cargo · {{ price.value | isk }}</span></div>
+    <div><span class="v">{{ t.trips }}</span><span class="l">trip{{ 's' if t.trips != 1 }}</span></div>
+    <div><span class="v">{{ data.cynos | length }}</span><span class="l">cyno systems · {{ t.fleet_jumps }} jumps</span></div>
+    <div><span class="v">{{ price.fuel_isk | isk }}</span><span class="l">fuel{% for name, n, _f in price.fuel %} · {{ '{:,}'.format(n) }} {{ name.split()[0] }}{% endfor %}</span></div>
+    <div><span class="v">{{ mins(t.minutes) }}</span><span class="l">flying time with waits</span></div>
+    <div class="kpi-main"><span class="v">{{ price.total | isk }}</span><span class="l">total cost</span></div>
+  </div>
+
+  <div class="plan-cols">
+    <div id="price">
+      <div class="sub">What to charge</div>
+      <table class="compact price-table">
+        <tr><td>Fuel at Jita buy{% if not price.fuel_priced %} <span class="warn-text small">(prices missing)</span>{% endif %}</td><td class="num">{{ price.fuel_isk | isk }}</td></tr>
+        <tr><td>Your time · {{ price.isk_per_jump | isk }} × {{ price.jumps }} JF jumps</td><td class="num">{{ price.time_isk | isk }}</td></tr>
+        <tr><td>Risk · {{ price.risk_pct }}% of {{ price.value | isk }}</td><td class="num">{{ price.risk_isk | isk }}</td></tr>
+        <tr class="cost-total"><td>Cost{% if price.home %} <span class="small muted">incl. the leg home ({{ price.home.fuel_isk | isk }} fuel)</span>{% endif %}</td><td class="num">{{ price.total | isk }}</td></tr>
+      </table>
+      <div class="ladder-pick">
+        {% for r in price.ladder %}<label class="lad"><input type="radio" name="markup" value="{{ r.pct }}" {{ 'checked' if r.pct == 25 }}>
+          <span class="lad-pct">+{{ r.pct }}%</span><span class="lad-isk">{{ r.charge | isk }}</span><span class="lad-m3">{{ '{:,.0f}'.format(r.per_m3) }}/m³</span></label>{% endfor %}
+      </div>
+      <details class="small price-defaults"><summary>Pricing defaults</summary>
+        <form method="post" action="/hauls/plan/pricing" class="pricing-form">
+          <input type="hidden" name="csrf" value="{{ csrf }}">
+          <label>ISK per JF jump <input name="isk_per_jump" value="{{ price.isk_per_jump | isk if price.isk_per_jump else '' }}" placeholder="e.g. 5m"></label>
+          <label>Risk % of value <input name="risk_pct" value="{{ price.risk_pct if price.risk_pct else '' }}" placeholder="e.g. 1"></label>
+          <button class="small">Save</button></form></details>
+    </div>
+    {% if price.jobs | length > 0 %}
+    <div>
+      <div class="sub">Per job <span class="muted">· fuel &amp; time by m³, risk by value</span></div>
+      <table class="compact job-split">
+        {% for r in price.jobs %}<tr data-cost="{{ r.cost }}"><td>{% if r.job %}<a href="/contracts/bulk/{{ r.job.id }}">{{ r.job.title or r.job.requester }}</a> <span class="mono small muted">{{ r.job.code }}</span>{% endif %}</td>
+          <td class="num">{{ r.m3 | m3 }}</td><td class="num"><strong class="split-isk">{{ (r.cost * 1.25) | isk }}</strong></td></tr>{% endfor %}
+      </table>
+    </div>
+    {% endif %}
+  </div>
+
+  <div class="sub">Trips</div>
+  {% for tr in data.trips %}
+  <div class="trip-card">
+    <div class="trip-head">
+      <strong>{{ ('Trip ' ~ tr.n) if tr.kind == 'haul' else 'Home' }}</strong>
+      <span>{% if tr.kind == 'haul' %}{% for s in tr.stops %}{{ s.system }}{{ ' → ' if not loop.last }}{% endfor %} → {{ sysname.get(dest_id) }}{% else %}to {{ sysname.get(end_id) }}{% endif %}</span>
+      <span class="small muted">{% if tr.kind == 'haul' %}{{ tr.m3 | m3 }} · {% endif %}{{ tr.jfs | length }} JF ({{ tr.jfs | map(attribute='pilot') | join(', ') }}) · {{ tr.fleet_jumps }} jumps · {{ mins(tr.end_t - tr.start_t) }}</span>
+      <span class="spacer"></span>
+      <form method="post" action="/hauls/plan/done" class="inline">
+        <input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="kind" value="{{ tr.kind }}">
+        <input type="hidden" name="jumps" value="{{ tr.jumps }}">
+        {% for k, v in tr.fuel_by_type.items() %}<input type="hidden" name="fuel_{{ k }}" value="{{ v }}">{% endfor %}
+        {% for s in tr.stops %}<input type="hidden" name="stop" value="{{ s.key }}:{{ s.m3 }}">{% endfor %}
+        <button class="small" title="{{ 'Marks its pickups cleared (or the part of a big pickup), books its cost on the jobs and re-plans' if tr.kind == 'haul' else 'Books the leg home on the jobs' }}">{{ 'Trip done' if tr.kind == 'haul' else 'Leg home done' }}</button></form>
+    </div>
+    <ol class="trip-steps">
+    {% for st in tr.steps %}
+      {% if st.kind == 'jump' %}
+        <li><span class="ico">↗</span> Jump to <strong>{{ st.to }}</strong> {{ sec(st.sec) }}
+          {% if st.wait >= 1 %}<span class="pill small wait" title="Jump cooldown from fatigue">wait {{ mins(st.wait) }}</span>{% endif %}
+          {% if st.lit_before %}<span class="pill small ok" title="A cyno was already lit here earlier in the plan">same cyno</span>{% endif %}
+          {% if st.pilots | length < tr.jfs | length %}<span class="small muted">{{ st.pilots | join(', ') }}</span>{% endif %}
+          <span class="small muted">{{ '%.2f' | format(st.ly) }} LY</span></li>
+      {% elif st.kind == 'load' %}
+        <li class="stop"><span class="ico">⬆</span> Load at <strong>{{ st.at }}</strong> <span class="small muted">{{ st.structure or '' }}</span> · {{ st.m3 | m3 }}
+          {% if st.per | length > 1 %}<span class="small muted">({% for n, m in st.per.items() %}{{ n }} {{ m | m3 }}{{ ', ' if not loop.last }}{% endfor %})</span>{% endif %}
+          {% if st.econ %}<span class="pill small econ" title="This load fits with economizers only: cheaper jumps">economizers{% if st.econ | length < st.per | length %}: {{ st.econ | join(', ') }}{% endif %}</span>{% endif %}</li>
+      {% elif st.kind == 'gates' %}
+        <li><span class="ico">⛩</span> Gate to <strong>{{ st.to }}</strong> <span class="small muted">{{ st.gates if st.gates is not none else 'some' }} gates (no jumping into high-sec or a jammed system)</span></li>
+      {% else %}
+        <li class="stop"><span class="ico">⬇</span> Unload at <strong>{{ st.at }}</strong> · {{ st.m3 | m3 }}</li>
+      {% endif %}
+    {% endfor %}
+    </ol>
+  </div>
+  {% endfor %}
+
+  {% if data.cynos %}
+  <details class="cyno-list"><summary class="sub">Cynos <span class="muted">· {{ data.cynos | length }} systems, in the order they're first needed</span></summary>
+    <p class="small">{% for c in data.cynos %}{{ loop.index }}. {{ c.system }}{{ '  ·  ' if not loop.last }}{% endfor %}</p></details>
+  {% endif %}
+
+  {% if map_json %}
+  <details class="haul-map" open><summary class="sub">Map</summary>
+    <div class="jmap-card plan-map">
+      <div class="jmap-wrap">
+        <svg id="jmap" class="jmap" role="img" aria-label="Map of the haul plan"></svg>
+        <div class="jmap-tools"><button type="button" data-zoom="in">+</button><button type="button" data-zoom="out">−</button><button type="button" data-zoom="fit">⤢</button></div>
+        <div class="jmap-legend small"><span><i class="k leg-out"></i>empty</span><span><i class="k jump"></i>loaded</span><span><i class="k leg-home"></i>home</span>
+          <span><i class="k pickup"></i>pickup</span><span><i class="k hub"></i>destination</span><span><i class="k ring"></i>{{ map_json.range }} LY range</span></div>
+        {% with map=map_json, back='/hauls/plan' %}{% include "partials/schematic_form.html" %}{% endwith %}
+      </div>
+      <div class="jsteps">
+        <div class="jsteps-head"><strong>Jumps</strong><span class="spacer"></span>
+          <button type="button" class="small" data-step="prev">‹</button><span class="small muted" id="jstep-pos">All</span><button type="button" class="small" data-step="next">›</button></div>
+        <ol class="jsteps-list">
+          {% set i = namespace(n=0) %}
+          {% for tr in data.trips %}{% for st in tr.steps if st.kind == 'jump' %}
+            <li class="jstep" data-i="{{ i.n }}" tabindex="0"><span class="jstep-n">{{ tr.n if tr.kind == 'haul' else '⌂' }}</span>
+              <span class="jstep-body">Jump to <strong>{{ st.to }}</strong>{% if st.wait >= 1 %} <span class="small muted">wait {{ mins(st.wait) }}</span>{% endif %}</span></li>
+            {% set i.n = i.n + 1 %}
+          {% endfor %}{% endfor %}
+        </ol>
+      </div>
+    </div>
+    <script id="jmap-data" type="application/json">{{ map_json | tojson }}</script>
+    <script id="jmap-steps" type="application/json">{{ map_steps | tojson }}</script>
+    <script src="/static/jump-map.js?v={{ ASSET_V }}"></script>
+  </details>
+  {% endif %}
+</section>
+<script>
+(() => {
+  const box = document.getElementById('price'); if (!box) return;
+  const isk = n => n >= 1e9 ? (n / 1e9).toFixed(2) + 'b' : n >= 1e6 ? (n / 1e6).toFixed(1) + 'm' : Math.round(n).toLocaleString();
+  box.addEventListener('change', e => {
+    if (e.target.name !== 'markup') return;
+    const k = 1 + (+e.target.value) / 100;
+    document.querySelectorAll('.job-split tr[data-cost]').forEach(tr => { tr.querySelector('.split-isk').textContent = isk(+tr.dataset.cost * k); });
+  });
+})();
+</script>
+{% elif not stops and not chosen %}<div class="card empty">Pick a bulk job to plan.</div>{% endif %}
+<script src="/static/jump.js?v={{ ASSET_V }}"></script>
+{% endblock %}

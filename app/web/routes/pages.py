@@ -168,26 +168,6 @@ def revenue_page(request: Request, days: int = 30, db: Session = Depends(get_db)
                   summary=revenue.summarize(rows), moved=revenue.moved(db, since))
 
 
-@router.get("/contracts")
-def contracts(request: Request, status: str = "open", q: str = "",
-              db: Session = Depends(get_db)):
-    stmt = select(Contract).where(Contract.type == "courier").order_by(Contract.date_issued.desc())
-    if status == "open":
-        stmt = stmt.where(Contract.status.in_(OPEN_STATUSES))
-    elif status == "closed":
-        stmt = stmt.where(Contract.status.not_in(OPEN_STATUSES))
-    elif status != "all":
-        stmt = stmt.where(Contract.status == status)
-    if q:
-        stmt = stmt.join(Customer).where(Customer.name.ilike(f"%{q}%"))
-    rows = db.scalars(stmt.limit(500)).unique().all()
-    from app.web.routes.bulk import open_job_count
-    from app.web.routes.bulk import new_job_count, waiting_job_count
-    return render(request, "contracts.html", rows=rows, status=status, q=q, now=utcnow(),
-                  open_jobs=open_job_count(db), new_jobs=new_job_count(db),
-                  waiting_jobs=waiting_job_count(db))
-
-
 @router.get("/contracts/{contract_id}")
 def contract_detail(request: Request, contract_id: int, db: Session = Depends(get_db)):
     c = db.get(Contract, contract_id)

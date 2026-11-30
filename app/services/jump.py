@@ -801,6 +801,12 @@ async def ensure_incursions(max_age_min: int = 60) -> None:
     await refresh_incursions()
 
 
+def incursions(db: Session) -> dict[int, str]:
+    """Systems with an active incursion (ESI), with its state. Bulk hauls can't go there
+    at all: no cyno, and gating in means incursion rats."""
+    return {int(k): v for k, v in ((_get_json(db, INCURSIONS_KEY, {}) or {}).get("systems") or {}).items()}
+
+
 def jammed(db: Session) -> dict[int, str]:
     """Systems a cyno can't be lit in, with why."""
     out = {int(k): f"incursion ({v})" if v else "incursion"

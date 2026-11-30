@@ -78,6 +78,9 @@ class Contract(Base):
     date_completed: Mapped[datetime | None] = mapped_column(UTCDateTime)
 
     work_status: Mapped[str] = mapped_column(String(16), default="new")
+    # Bulk intake, set by you: "haul" = taken in from the inbox (a paid or unusual item
+    # exchange), "not_haul" = never a bulk contract. None = the automatic rules decide.
+    haul_mark: Mapped[str | None] = mapped_column(String(12))
     notes: Mapped[str | None] = mapped_column(Text)
     first_seen_at: Mapped[datetime] = mapped_column(UTCDateTime, default=utcnow)
     last_seen_at: Mapped[datetime] = mapped_column(UTCDateTime, default=utcnow)
@@ -204,8 +207,17 @@ class BulkJob(Base):
     return_status: Mapped[str | None] = mapped_column(String(24))
     return_price_isk: Mapped[float | None] = mapped_column(Float)
     paid_at: Mapped[datetime | None] = mapped_column(UTCDateTime)
+    # Short code (CM-7Q3K) the hauler puts in return contracts' description to link them.
+    code: Mapped[str | None] = mapped_column(String(12), unique=True, index=True)
+    # "quote" = 0 ISK, you set the price later · "upfront" = paid on the contracts or agreed
+    price_type: Mapped[str | None] = mapped_column(String(8))
 
     customer: Mapped[Customer] = relationship()
+    pickups_done: Mapped[list["BulkPickup"]] = relationship(cascade="all, delete-orphan")
+    returns: Mapped[list["BulkReturn"]] = relationship(cascade="all, delete-orphan",
+                                                       order_by="BulkReturn.date_issued")
+    costs: Mapped[list["BulkCost"]] = relationship(cascade="all, delete-orphan",
+                                                   order_by="BulkCost.at")
     plan: Mapped["BulkPlan | None"] = relationship(back_populates="job", uselist=False,
                                                    cascade="all, delete-orphan")
     contracts: Mapped[list[Contract]] = relationship(back_populates="job",
@@ -291,3 +303,70 @@ def is_withdrawn(c: Contract) -> bool:
     if c.status in WITHDRAWN_EX:
         return True
     return bool(c.status == "outstanding" and c.date_expired and c.date_expired <= utcnow())
+
+
+class BulkPickup(Base):
+    """A pickup location of a bulk job you've cleared (loaded everything there). The
+    hourly corp-asset check confirms it; the row only records your tick."""
+    __tablename__ = "bulk_pickups"
+
+    job_id: Mapped[int] = mapped_column(Integer, ForeignKey("bulk_jobs.id", ondelete="CASCADE"),
+                                        primary_key=True)
+    location_id: Mapped[int] = mapped_column(BigInteger, primary_key=True, autoincrement=False)
+    cleared_at: Mapped[datetime] = mapped_column(UTCDateTime, default=utcnow)
+
+
+class BulkReturn(Base):
+    """A contract the corp issued back to a bulk job's requester, linked to the job by the
+    job code in its description (how="code") or by you (how="manual"). One contract
+    belongs to one job. Its items count as returned."""
+    __tablename__ = "bulk_returns"
+
+    contract_id: Mapped[int] = mapped_column(BigInteger, primary_key=True, autoincrement=False)
+    job_id: Mapped[int] = mapped_column(Integer, ForeignKey("bulk_jobs.id", ondelete="CASCADE"),
+                                        index=True)
+    how: Mapped[str] = mapped_column(String(8), default="manual")
+    type: Mapped[str | None] = mapped_column(String(16))
+    status: Mapped[str | None] = mapped_column(String(24))
+    title: Mapped[str | None] = mapped_column(String(256))
+    assignee_id: Mapped[int | None] = mapped_column(BigInteger)
+    price_isk: Mapped[float | None] = mapped_column(Float)
+    date_issued: Mapped[datetime | None] = mapped_column(UTCDateTime)
+    date_completed: Mapped[datetime | None] = mapped_column(UTCDateTime)
+    items_loaded: Mapped[bool] = mapped_column(Boolean, default=False)
+    linked_at: Mapped[datetime] = mapped_column(UTCDateTime, default=utcnow)
+
+    items: Mapped[list["BulkReturnItem"]] = relationship(cascade="all, delete-orphan")
+
+
+class BulkReturnItem(Base):
+    __tablename__ = "bulk_return_items"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    contract_id: Mapped[int] = mapped_column(
+        BigInteger, ForeignKey("bulk_returns.contract_id", ondelete="CASCADE"), index=True)
+    type_id: Mapped[int] = mapped_column(Integer)
+    quantity: Mapped[int] = mapped_column(BigInteger)
+
+
+class BulkCost(Base):
+    """What hauling part of a bulk job cost: one row per trip you marked done in the haul
+    planner (fuel at Jita buy, your time, risk on the cargo moved), or a leg home."""
+    __tablename__ = "bulk_costs"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    job_id: Mapped[int] = mapped_column(Integer, ForeignKey("bulk_jobs.id", ondelete="CASCADE"),
+                                        index=True)
+    at: Mapped[datetime] = mapped_column(UTCDateTime, default=utcnow)
+    kind: Mapped[str] = mapped_column(String(8), default="trip")      # trip | home
+    m3: Mapped[float] = mapped_column(Float, default=0.0)
+    value: Mapped[float] = mapped_column(Float, default=0.0)
+    jumps: Mapped[int] = mapped_column(Integer, default=0)
+    fuel_isk: Mapped[float] = mapped_column(Float, default=0.0)
+    time_isk: Mapped[float] = mapped_column(Float, default=0.0)
+    risk_isk: Mapped[float] = mapped_column(Float, default=0.0)
+    note: Mapped[str | None] = mapped_column(String(256))
+
+    @property
+    def total(self) -> float:
+        return self.fuel_isk + self.time_isk + self.risk_isk
