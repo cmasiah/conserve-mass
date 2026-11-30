@@ -765,7 +765,7 @@ def test_build_tab_freshness_indices_and_kpi_actions(client, seeded, monkeypatch
     for target in ("buy", "steps", "blueprints", "money", "order"):
         assert f'data-go="{target}"' in page and f'id="{target}"' in page
     assert page.count('class="kpi kpi-link') == 6                    # sales folded into profit
-    assert "sales after fees" in page and "why?" not in page
+    assert "total sales, after fees" in page and "on build cost" in page and "why?" not in page
     for g in ("g-materials", "g-exec", "g-money"):
         assert f'<details class="mgroup" id="{g}">' in page
     assert "Where the money goes" in page and "Full cost" in page
