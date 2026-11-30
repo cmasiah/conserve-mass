@@ -76,20 +76,30 @@
   </form>
 </dialog>
 
-<div class="toolbar proj-bar">
-  <span class="small muted">{% if data.project_id %}Project: <strong class="proj-name">{{ (projects | selectattr('id', 'equalto', data.project_id) | first).name if projects | selectattr('id', 'equalto', data.project_id) | list else 'Unsaved' }}</strong>{% else %}Unsaved build{% endif %}</span>
-  <button type="button" class="small" data-open="save-dlg">💾 Save as project…</button>
-  <details class="proj-load"><summary class="btn small">📂 Projects <span class="tab-n">{{ projects | length }}</span></summary>
-    <div class="proj-list card">
+<div class="proj-drawer" id="proj-drawer">
+  <div class="proj-panel" id="proj-panel" aria-hidden="true">
+    <div class="proj-panel-head"><strong>Projects</strong> <span class="small muted">{{ projects | length }} saved</span>
+      <button type="button" class="small" data-open="save-dlg">💾 Save current…</button></div>
+    <div class="proj-items">
       {% for p in projects %}
-        <div class="proj-item">
+        <div class="proj-item {{ 'cur' if p.id == data.project_id }}">
           <div><strong>{{ p.name }}</strong> <span class="small muted">· saved {{ p.updated_at | delta(now) }}</span>
             {% if p.description %}<div class="small muted">{{ p.description }}</div>{% endif %}</div>
           <form method="post" action="/industry/manufacturing/projects/{{ p.id }}/load" class="inline"><input type="hidden" name="csrf" value="{{ csrf }}"><button class="small">Load</button></form>
           <form method="post" action="/industry/manufacturing/projects/{{ p.id }}/delete" class="inline" onsubmit="return confirm('Delete this project?')"><input type="hidden" name="csrf" value="{{ csrf }}"><button class="small danger" title="Delete">✕</button></form>
         </div>
-      {% else %}<div class="small muted">No saved projects yet.</div>{% endfor %}
-    </div></details>
+      {% else %}<div class="small muted">No saved projects yet. Save the current build to keep it here.</div>{% endfor %}
+    </div>
+  </div>
+  <button type="button" class="proj-tab" id="proj-tab" aria-expanded="false" aria-controls="proj-panel" title="Saved projects">
+    <span class="proj-tab-chev" aria-hidden="true">›</span><span class="proj-tab-l">Projects</span>{% if projects %}<span class="proj-tab-n">{{ projects | length }}</span>{% endif %}
+  </button>
+</div>
+
+<div class="toolbar proj-bar">
+  <span class="small muted">{% if data.project_id %}Project: <strong class="proj-name">{{ (projects | selectattr('id', 'equalto', data.project_id) | first).name if projects | selectattr('id', 'equalto', data.project_id) | list else 'Unsaved' }}</strong>{% else %}Unsaved build{% endif %}</span>
+  <button type="button" class="small" data-open="save-dlg">💾 Save as project…</button>
+
   <span class="spacer"></span>
   <form method="post" action="/industry/manufacturing/hubs" class="inline hub-form auto">
     <input type="hidden" name="csrf" value="{{ csrf }}">

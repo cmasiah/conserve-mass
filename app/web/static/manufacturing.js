@@ -313,3 +313,14 @@ document.addEventListener('change', e => {
   window.addEventListener('scroll', show, { passive: true });
   show();
 })();
+
+// Projects drawer: the tab slides the panel out; Esc or a click outside folds it.
+(() => {
+  const dr = document.getElementById('proj-drawer'), tab = document.getElementById('proj-tab');
+  if (!dr || !tab) return;
+  const panel = document.getElementById('proj-panel');
+  const set = on => { dr.classList.toggle('open', on); tab.setAttribute('aria-expanded', on); panel.setAttribute('aria-hidden', !on); };
+  tab.addEventListener('click', () => set(!dr.classList.contains('open')));
+  document.addEventListener('keydown', e => { if (e.key === 'Escape') set(false); });
+  document.addEventListener('click', e => { if (!dr.contains(e.target) && !e.target.closest('dialog')) set(false); });
+})();
