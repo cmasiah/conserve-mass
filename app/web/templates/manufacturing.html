@@ -21,6 +21,21 @@
     <a href="?tab=settings" class="{{ 'active' if tab == 'settings' }}">Settings</a>
   </div>
   <span class="spacer"></span>
+  {% if tab == 'build' %}
+  <div class="top-acts">
+  <form method="post" action="/industry/manufacturing/hubs" class="inline hub-form auto">
+    <input type="hidden" name="csrf" value="{{ csrf }}">
+    <label class="small" title="System you build in (cost index)">Build <select name="build_hub">{% for h in hubs %}{% set ix = hub_index[h.system_id] %}<option value="{{ h.name }}" {{ 'selected' if (data.build_hub or s.build_hub) == h.name }} title="manufacturing {{ pct(ix.manufacturing) }} · reactions {{ pct(ix.reaction) }} · research {{ pct(ix.researching_material_efficiency) }}">{{ h.name }} · {{ pct(ix.manufacturing) }}</option>{% endfor %}</select></label>
+    <label class="small" title="System you run reactions in (cost index)">Reactions <select name="reaction_hub">{% for h in hubs %}{% set ix = hub_index[h.system_id] %}<option value="{{ h.name }}" {{ 'selected' if (data.reaction_hub or s.reaction_hub) == h.name }} title="manufacturing {{ pct(ix.manufacturing) }} · reactions {{ pct(ix.reaction) }} · research {{ pct(ix.researching_material_efficiency) }}">{{ h.name }} · {{ pct(ix.reaction) }}</option>{% endfor %}</select></label>
+    <span class="tip hub-ix" tabindex="0"><span class="info-dot">%</span>
+      <span class="tip-body tip-left"><span class="tip-head">System cost indices</span>
+        <table class="ix-table"><thead><tr><th>System</th><th>Mfg</th><th>React</th><th>ME res.</th><th>TE res.</th><th>Copy</th><th>Invent</th></tr></thead>
+        <tbody>{% for h in hubs %}{% set ix = hub_index[h.system_id] %}<tr><td>{{ h.name }}</td>{% for a in ('manufacturing', 'reaction', 'researching_material_efficiency', 'researching_time_efficiency', 'copying', 'invention') %}<td class="num">{{ pct(ix[a]) }}</td>{% endfor %}</tr>{% endfor %}</tbody></table>
+        <span class="tip-para muted">Lower is cheaper. Overrides from Settings count.</span></span></span>
+  </form>
+  {% if data.rows %}<form method="post" action="/industry/manufacturing/clear" class="inline" onsubmit="return confirm('Start a new build? The build list empties; your stock, price and hauling choices stay.')"><input type="hidden" name="csrf" value="{{ csrf }}"><button class="small" title="Empty the build list and start fresh. Other settings stay.">＋ New build</button></form>{% endif %}
+  <button type="button" class="small" data-open="save-dlg" title="{{ 'Save changes to the project, or save as a new one' if data.project_id else 'Save this build as a project' }}">💾 Save project</button>
+  </div>{% endif %}
   {% set fe, fs = fresh.esi, fresh.stock %}
   {% set worst = [fe, fs] | select | sort(attribute='age') | last %}
   {% if sde.state == 'running' and not sde.blueprints %}<span class="fresh small"><span class="dot warn"></span>Blueprint data downloading ({{ sde.step }})…</span>
@@ -77,12 +92,13 @@
 
 <div class="proj-drawer" id="proj-drawer"><div class="proj-frame"><div class="proj-inner">
   <div class="proj-panel" id="proj-panel" aria-hidden="true">
-    <div class="proj-panel-head"><strong>Projects</strong> <span class="small muted">{{ projects | length }} saved</span>
+    <div class="proj-panel-head"><div><strong>Projects</strong> <span class="small muted">{{ projects | length }} saved</span>
+      {% set curp = projects | selectattr('id', 'equalto', data.project_id) | list %}<div class="small muted">Now: {{ curp[0].name if curp else 'unsaved build' }}</div></div>
       <button type="button" class="small" data-open="save-dlg">💾 Save current…</button></div>
     <div class="proj-items">
       {% for p in projects %}
         <div class="proj-item {{ 'cur' if p.id == data.project_id }}">
-          <div><strong>{{ p.name }}</strong> <span class="small muted">· saved {{ p.updated_at | delta(now) }}</span>
+          <div><strong>{{ p.name }}</strong><div class="small muted">saved {{ p.updated_at | delta(now) }}</div>
             {% if p.description %}<div class="small muted">{{ p.description }}</div>{% endif %}</div>
           <form method="post" action="/industry/manufacturing/projects/{{ p.id }}/load" class="inline"><input type="hidden" name="csrf" value="{{ csrf }}"><button class="small">Load</button></form>
           <form method="post" action="/industry/manufacturing/projects/{{ p.id }}/delete" class="inline" onsubmit="return confirm('Delete this project?')"><input type="hidden" name="csrf" value="{{ csrf }}"><button class="small danger" title="Delete">✕</button></form>
@@ -95,23 +111,6 @@
   </button>
 </div></div></div>
 
-<div class="toolbar proj-bar">
-  <span class="small muted">{% if data.project_id %}Project: <strong class="proj-name">{{ (projects | selectattr('id', 'equalto', data.project_id) | first).name if projects | selectattr('id', 'equalto', data.project_id) | list else 'Unsaved' }}</strong>{% else %}Unsaved build{% endif %}</span>
-  <button type="button" class="small" data-open="save-dlg">💾 Save as project…</button>
-
-  <span class="spacer"></span>
-  <form method="post" action="/industry/manufacturing/hubs" class="inline hub-form auto">
-    <input type="hidden" name="csrf" value="{{ csrf }}">
-    <label class="small">Build in <select name="build_hub">{% for h in hubs %}{% set ix = hub_index[h.system_id] %}<option value="{{ h.name }}" {{ 'selected' if (data.build_hub or s.build_hub) == h.name }} title="manufacturing {{ pct(ix.manufacturing) }} · reactions {{ pct(ix.reaction) }} · research {{ pct(ix.researching_material_efficiency) }}">{{ h.name }} · {{ pct(ix.manufacturing) }}</option>{% endfor %}</select></label>
-    <label class="small">Reactions in <select name="reaction_hub">{% for h in hubs %}{% set ix = hub_index[h.system_id] %}<option value="{{ h.name }}" {{ 'selected' if (data.reaction_hub or s.reaction_hub) == h.name }} title="manufacturing {{ pct(ix.manufacturing) }} · reactions {{ pct(ix.reaction) }} · research {{ pct(ix.researching_material_efficiency) }}">{{ h.name }} · {{ pct(ix.reaction) }}</option>{% endfor %}</select></label>
-    <span class="tip hub-ix" tabindex="0"><span class="info-dot">%</span>
-      <span class="tip-body tip-left"><span class="tip-head">System cost indices</span>
-        <table class="ix-table"><thead><tr><th>System</th><th>Mfg</th><th>React</th><th>ME res.</th><th>TE res.</th><th>Copy</th><th>Invent</th></tr></thead>
-        <tbody>{% for h in hubs %}{% set ix = hub_index[h.system_id] %}<tr><td>{{ h.name }}</td>{% for a in ('manufacturing', 'reaction', 'researching_material_efficiency', 'researching_time_efficiency', 'copying', 'invention') %}<td class="num">{{ pct(ix[a]) }}</td>{% endfor %}</tr>{% endfor %}</tbody></table>
-        <span class="tip-para muted">Lower is cheaper. Overrides from Settings count.</span></span></span>
-  </form>
-  {% if data.rows %}<form method="post" action="/industry/manufacturing/clear" class="inline" onsubmit="return confirm('Start a new build? The build list empties; your stock, price and hauling choices stay.')"><input type="hidden" name="csrf" value="{{ csrf }}"><button class="small" title="Empty the build list and start fresh. Other settings stay.">＋ New build</button></form>{% endif %}
-</div>
 
 <dialog id="save-dlg" class="mfg-dialog">
   <form method="post" action="/industry/manufacturing/projects/save">

@@ -25,7 +25,6 @@
 .add-hint { flex-basis: 100%; }
 
 /* Projects / hubs bar */
-.proj-bar { gap: 10px; }
 .hub-form { display: inline-flex; gap: 10px; }
 .mfg-dialog { max-width: 520px; width: 92vw; background: var(--panel); color: var(--text); border: 1px solid var(--line);
   border-radius: 12px; padding: 20px; }
@@ -442,11 +441,19 @@ body:not(.with-nav) .proj-drawer { left: 0; }
 .ok-text { color: #56d364; }
 
 /* Jobs placard: Manufacturing | Reactions, equal big numbers */
-.kpi-jobs .kj-split { display: flex; align-items: stretch; gap: 12px; }
-.mfg-kpis .kpi-jobs { grid-column: span 2; }
-.kpi-jobs .kj-col { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
-.kpi-jobs .kj-col .kpi-l { overflow-wrap: anywhere; }
+.kpi-jobs .kj-split { display: flex; align-items: stretch; gap: 8px; }
+.kpi-jobs .kj-col { flex: 1 1 auto; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
+.kpi-jobs .kj-col .kpi-l { font-size: 10px; letter-spacing: 0; text-transform: none; font-weight: 600; }
+.kpi-jobs .kj-col:first-child { flex: 0 1 auto; }
 .kpi-jobs .kj-pipe { width: 1px; background: var(--line); align-self: stretch; }
 .kpi-jobs .kpi-s { margin-top: 6px; }
 .mfg-kpis .kpi { min-width: 0; }
-.kpi-jobs .kj-col .kpi-v { font-size: 26px; line-height: 1.1; }
+.kpi-jobs .kj-col .kpi-v { font-size: 24px; line-height: 1.1; }
+
+/* Top bar: build place, New build and Save sit left of the ESI & Stockpile bar */
+.top-acts { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.top-acts .hub-form { gap: 8px; }
+.top-acts .hub-form select { max-width: 132px; padding-top: 3px; padding-bottom: 3px; font-size: 12px; }
+.mfg-top { flex-wrap: wrap; row-gap: 6px; }
+.proj-panel-head > div { min-width: 0; }
+.proj-item strong { overflow-wrap: anywhere; }
