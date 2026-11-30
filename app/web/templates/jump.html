@@ -233,29 +233,44 @@
 {% if tab == 'haul' %}
 <section class="card bh-pick" id="bulk-pick">
   <div class="sec-head"><h3>Bulk contracts</h3>
-    <span class="small muted">Open bulk jobs' contracts by pickup system. Tick as few or as many as you like, then plan one tour for the fleet.</span></div>
+    <span class="small muted">One card per pickup. Click a card to include or skip it; open "contracts" to fine-tune.</span></div>
   {% if not bh_groups %}<p class="small muted">No open bulk contracts right now (Hauling Contracts › Bulk jobs).</p>
   {% else %}
   <form method="post" action="/jump/bulk/plan" class="pick-form">
     <input type="hidden" name="csrf" value="{{ csrf }}">
-    <div class="pick-grid">
-    {% for g in bh_groups %}
-      <fieldset class="pick-sys">
-        <legend><label><input type="checkbox" class="pick-all" {{ 'checked' if g.contracts | map(attribute='contract_id') | select('in', bh_chosen) | list }}>
-          <strong>{{ g.name }}</strong></label>{% if g.sec is not none %} <span class="sec-t {{ 'hs' if g.sec >= 0.45 else ('ls' if g.sec > 0 else 'ns') }}">{{ '%.1f' | format(g.sec) }}</span>{% endif %}
-          <span class="small muted">{{ g.contracts | length }} contract{{ 's' if g.contracts | length != 1 }} · {{ g.m3 | m3 }}</span></legend>
-        {% for c in g.contracts %}
-          <label class="pick-c small"><input type="checkbox" name="c" value="{{ c.contract_id }}" {{ 'checked' if c.contract_id in bh_chosen }} data-m3="{{ c.volume_m3 or 0 }}">
-            <span>{{ (c.job.title or c.job.requester) if c.job else '#' ~ c.contract_id }} <span class="muted">· #{{ c.contract_id }}</span></span>
-            <span class="muted">{{ (c.volume_m3 or 0) | m3 }}{% if c.value_isk %} · {{ c.value_isk | isk }}{% endif %}</span></label>
-        {% endfor %}
-      </fieldset>
+    <div class="loc-grid">
+    {% for g in bh_groups %}{% set ids = g.contracts | map(attribute='contract_id') | list %}
+      <div class="loc-card" data-loc>
+        <button type="button" class="loc-face" title="Click to include or skip this pickup">
+          {% if g.type_id %}<img src="https://images.evetech.net/types/{{ g.type_id }}/render?size=64" width="48" height="48" alt="" loading="lazy">
+          {% else %}<span class="loc-ph">⬡</span>{% endif %}
+          <span class="loc-txt">
+            <span class="loc-sys"><strong>{{ g.name }}</strong>{% if g.sec is not none %} <span class="sec-t {{ 'hs' if g.sec >= 0.45 else ('ls' if g.sec > 0 else 'ns') }}">{{ '%.1f' | format(g.sec) }}</span>{% endif %}</span>
+            {% if g.place %}<span class="loc-place small muted">{{ g.place | truncate(34, True, '…') }}</span>{% endif %}
+            <span class="loc-sum small"><strong>{{ g.contracts | length }}</strong> contract{{ 's' if g.contracts | length != 1 }} · {{ g.m3 | m3 }}{% if g.value %} · {{ g.value | isk }}{% endif %}</span>
+          </span>
+          <span class="loc-tick" aria-hidden="true">✓</span>
+        </button>
+        <details class="loc-list small"><summary>contracts</summary>
+          {% for c in g.contracts %}
+          <label class="pick-c"><input type="checkbox" name="c" value="{{ c.contract_id }}" {{ 'checked' if c.contract_id in bh_chosen }} data-m3="{{ c.volume_m3 or 0 }}" data-isk="{{ c.value_isk or 0 }}">
+            <span>{{ (c.job.title or c.job.requester) if c.job else '#' ~ c.contract_id }}</span>
+            <span class="muted">{{ (c.volume_m3 or 0) | m3 }}</span></label>
+          {% endfor %}
+        </details>
+      </div>
     {% endfor %}
     </div>
     <div class="toolbar pick-bar">
-      <span class="small"><strong class="pick-count">0</strong> selected · <span class="pick-m3"></span></span>
+      <span class="small"><strong class="pick-count">0</strong> contracts · <span class="pick-m3"></span> · <span class="pick-isk"></span></span>
       <button type="button" class="small" data-pick="all">All</button><button type="button" class="small" data-pick="none">None</button>
       <span class="spacer"></span>
+      <label class="small" title="Where the JFs begin the tour">Start
+        <select name="start">
+          <option value="here" {{ 'selected' if bh_start == 'here' }} {{ 'disabled' if not bh_pos }}>where the JFs are{% if bh_pos %} ({{ bh_pos_label }}){% else %} (unknown){% endif %}</option>
+          <option value="home" {{ 'selected' if bh_start == 'home' }}>{{ bh_base }}</option>
+        </select>
+        <span class="ac"><input name="start_sys" value="{{ bh_start_name }}" data-ac placeholder="or another system" autocomplete="off" size="12"></span></label>
       <label class="small">Deliver to <select name="dest">{% for h in bh_hubs %}<option value="{{ h.system_id }}" {{ 'selected' if h.system_id == bh_dest }}>{{ h.name }}</option>{% endfor %}</select></label>
       <label class="small" title="Where the JFs end up. The leg home is always priced, so you can see what it adds.">Finish
         <select name="finish">
@@ -273,7 +288,7 @@
 {% if bh_plan %}
 <section class="card plan-card" id="tour">
   <div class="sec-head"><h3>Tour</h3>
-    <span class="small muted">planned {{ bh_plan.planned_at[:16].replace('T', ' ') }} EVE · {{ bh_chosen | length }} contract{{ 's' if bh_chosen | length != 1 }} · start at {{ bh_plan.base }} · deliver to {{ bh_plan.dest }} · finish {{ 'at the drop-off' if bh_plan.finish_mode == 'stay' else 'at ' ~ (bh_plan.finish or bh_plan.base) }}</span>
+    <span class="small muted">planned {{ bh_plan.planned_at[:16].replace('T', ' ') }} EVE · {{ bh_chosen | length }} contract{{ 's' if bh_chosen | length != 1 }} · start at {{ bh_plan.start or bh_plan.base }} · deliver to {{ bh_plan.dest }} · finish {{ 'at the drop-off' if bh_plan.finish_mode == 'stay' else 'at ' ~ (bh_plan.finish or bh_plan.base) }}</span>
     <span class="spacer"></span>
     <form method="post" action="/jump/bulk/clear" class="inline"><input type="hidden" name="csrf" value="{{ csrf }}"><button class="small subtle">Clear plan</button></form></div>
   {% if bh_gone %}<div class="flash warn small">{{ bh_gone | length }} contract{{ 's' if bh_gone | length != 1 }} in this plan {{ 'are' if bh_gone | length != 1 else 'is' }} no longer open. Re-plan to drop {{ 'them' if bh_gone | length != 1 else 'it' }}.</div>{% endif %}
@@ -387,21 +402,24 @@
   if (!f) return;
   const boxes = () => [...f.querySelectorAll('input[name=c]')];
   const fmt = n => n >= 1e6 ? (n / 1e6).toFixed(2) + 'M m³' : n >= 1e3 ? (n / 1e3).toFixed(1) + 'k m³' : Math.round(n) + ' m³';
+  const isk = n => n >= 1e9 ? (n / 1e9).toFixed(2) + 'b' : n >= 1e6 ? (n / 1e6).toFixed(1) + 'm' : Math.round(n).toLocaleString();
   function sync() {
-    f.querySelectorAll('.pick-sys').forEach(fs => {
-      const cs = [...fs.querySelectorAll('input[name=c]')], on = cs.filter(c => c.checked).length;
-      const all = fs.querySelector('.pick-all');
-      all.checked = on > 0; all.indeterminate = on > 0 && on < cs.length;
+    f.querySelectorAll('[data-loc]').forEach(card => {
+      const cs = [...card.querySelectorAll('input[name=c]')], on = cs.filter(c => c.checked).length;
+      card.classList.toggle('on', on > 0);
+      card.classList.toggle('part', on > 0 && on < cs.length);
     });
     const on = boxes().filter(c => c.checked);
     f.querySelector('.pick-count').textContent = on.length;
     f.querySelector('.pick-m3').textContent = fmt(on.reduce((s, c) => s + (+c.dataset.m3 || 0), 0));
+    f.querySelector('.pick-isk').textContent = isk(on.reduce((s, c) => s + (+c.dataset.isk || 0), 0)) + ' ISK';
   }
-  f.addEventListener('change', e => {
-    if (e.target.classList.contains('pick-all'))
-      e.target.closest('.pick-sys').querySelectorAll('input[name=c]').forEach(c => { c.checked = e.target.checked; });
-    sync();
-  });
+  f.addEventListener('change', sync);
+  f.querySelectorAll('.loc-face').forEach(b => b.addEventListener('click', () => {
+    const cs = [...b.closest('[data-loc]').querySelectorAll('input[name=c]')];
+    const any = cs.some(c => c.checked);
+    cs.forEach(c => { c.checked = !any; }); sync();
+  }));
   f.querySelectorAll('[data-pick]').forEach(b => b.addEventListener('click', () => {
     boxes().forEach(c => { c.checked = b.dataset.pick === 'all'; }); sync();
   }));

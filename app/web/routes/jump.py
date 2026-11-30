@@ -122,17 +122,28 @@ def _bulk_haul_ctx(db: Session) -> dict:
     chosen = set(st.get("contracts") or [])
     groups: dict = {}
     for c in bulk_plan.open_contracts(db):
+        # one card per pickup structure / station
         loc = c.start_location
         sid = loc.system_id if loc else None
-        g = groups.get(sid)
+        key = loc.location_id if loc else sid
+        g = groups.get(key)
         if g is None:
             ms = db.get(MapSystem, sid) if sid else None
-            g = groups[sid] = {"name": ms.name if ms else (loc.system_name if loc else "Unknown"),
-                               "sec": ms.security if ms else None, "contracts": [], "m3": 0.0}
+            g = groups[key] = {"name": ms.name if ms else (loc.system_name if loc else "Unknown"),
+                               "sec": ms.security if ms else None, "contracts": [], "m3": 0.0,
+                               "value": 0.0, "place": loc.name if loc else None,
+                               "type_id": loc.type_id if loc else None}
         g["contracts"].append(c)
         g["m3"] += c.volume_m3 or 0
+        g["value"] += c.value_isk or 0
     hubs = bulk.hub_systems(db)
-    out = {"bh_groups": sorted(groups.values(), key=lambda g: (-g["m3"], g["name"])),
+    from app.services import jf_fleet
+    pos = jf_fleet.positions(db, [p for p in svc.profiles(db, enabled_only=True) if p.ready])
+    start = st.get("start") or ("here" if pos else "home")
+    out = {"bh_pos": pos, "bh_pos_label": jf_fleet.positions_label(pos), "bh_start": start,
+           "bh_start_name": (db.get(MapSystem, start).name
+                             if isinstance(start, int) and db.get(MapSystem, start) else ""),
+           "bh_groups": sorted(groups.values(), key=lambda g: (-g["m3"], g["name"])),
            "bh_chosen": chosen, "bh_hubs": hubs, "bh_dest": st.get("dest_id") or (hubs[0].system_id if hubs else None),
            "bh_plan": None, "bh_finish": st.get("finish") or "home",
            "bh_finish_name": (db.get(MapSystem, st["finish"]).name
@@ -176,6 +187,17 @@ async def bulk_haul_plan(request: Request, db: Session = Depends(get_db)):
     mode = str(form.get("mode", "")) or None
     # Where the tour ends: back at base, at the drop-off, or a typed system. A re-plan
     # without the field (e.g. "Use this" mode) keeps the last choice.
+    # Where the JFs start: where they are now ("here"), home, or a typed system.
+    start: str | int | None = str(form.get("start", "")) or bulk_plan.free_state(db).get("start")
+    typed_start = str(form.get("start_sys", "")).strip()
+    if typed_start:
+        ms = svc.find_system(db, typed_start)
+        if ms is None:
+            flash(request, f"Unknown system: {typed_start}", "error")
+            return _back("haul")
+        start = ms.system_id
+    elif isinstance(start, str) and start.isdigit():
+        start = int(start)
     finish: str | int | None = str(form.get("finish", "")) or bulk_plan.free_state(db).get("finish")
     typed = str(form.get("finish_sys", "")).strip()
     if typed:
@@ -186,11 +208,15 @@ async def bulk_haul_plan(request: Request, db: Session = Depends(get_db)):
         finish = ms.system_id
     elif isinstance(finish, str) and finish.isdigit():
         finish = int(finish)
+    pilots = [jp.character_id for jp in db.scalars(select(JumpPilot))]
     db.commit()
     if not ids:
         flash(request, "Tick at least one contract to plan.", "error")
         return _back("haul")
-    res = await bulk_plan.make_free_plan(ids, int(dest) if dest.isdigit() else None, mode, finish)
+    if start == "here":
+        await jf_fleet.refresh_live(pilots, force=True)     # where the JFs are right now
+    res = await bulk_plan.make_free_plan(ids, int(dest) if dest.isdigit() else None, mode, finish,
+                                         start)
     if res.get("error"):
         flash(request, res["error"], "error")
     return RedirectResponse("/jump?tab=haul#tour", status_code=303)

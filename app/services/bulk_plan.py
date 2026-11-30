@@ -395,6 +395,7 @@ def plan(pickups: list[PickupCargo], profiles: list[Profile], base: tuple[int, s
     fleet = [j for j in fleet if fits(j.profile)[-1].cap > 0]
     if not fleet:
         return out
+    out["start"] = ", ".join(dict.fromkeys(j.pos for j in fleet))
 
     reachable = []
     for p in pickups:
@@ -1059,7 +1060,8 @@ def fuel_cost(db, totals: dict) -> dict:
 
 
 async def make_free_plan(contract_ids: list[int], dest_id: int | None, mode: str | None = None,
-                         finish: "str | int | None" = None) -> dict:
+                         finish: "str | int | None" = None,
+                         start: "str | int | None" = None) -> dict:
     """Plan one tour for any chosen bulk contracts and keep it (with its ticked steps)."""
     from sqlalchemy import select
 
@@ -1092,11 +1094,22 @@ async def make_free_plan(contract_ids: list[int], dest_id: int | None, mode: str
         cargo = contracts_cargo(db, contracts, volumes)
         import copy
         args = ((base.system_id, base.name), (dest.system_id, dest.name), route)
+        # start: "here" (each JF where it is now), "home" (default) or a system id
+        from app.services import jf_fleet
+        state = None
+        start_sys = db.get(MapSystem, start) if isinstance(start, int) else None
+        if start_sys:
+            state = {str(p.character_id): {"pos_id": start_sys.system_id, "pos": start_sys.name}
+                     for p in profs}
+        elif start == "here":
+            state = {str(cid): {"pos_id": v["system_id"], "pos": v["system"]}
+                     for cid, v in jf_fleet.positions(db, profs).items()}
         # finish: "home" (default) | "stay" (at the drop-off) | a system id
         fin_sys = db.get(MapSystem, finish) if isinstance(finish, int) else None
         fin = "stay" if finish == "stay" else ((fin_sys.system_id, fin_sys.name) if fin_sys else None)
-        alt = plan(copy.deepcopy(cargo), profs, *args, cynos=cynos, mode=other, finish=fin)
-        result = plan(cargo, profs, *args, cynos=cynos, mode=mode, finish=fin)
+        alt = plan(copy.deepcopy(cargo), profs, *args, cynos=cynos, mode=other, finish=fin,
+                   state=copy.deepcopy(state))
+        result = plan(cargo, profs, *args, cynos=cynos, mode=mode, finish=fin, state=state)
         result["alt"] = {"mode": other, "totals": alt["totals"]}
         result["planned_at"] = utcnow().isoformat()
         result["range"] = round(min(p.range_ly for p in profs), 3)
@@ -1104,7 +1117,8 @@ async def make_free_plan(contract_ids: list[int], dest_id: int | None, mode: str
                             "full": round(fits(p)[-1].cap), "light": round(fits(p)[0].cap)} for p in profs]
         st = {"contracts": sorted(c.contract_id for c in contracts), "dest_id": dest.system_id,
               "mode": mode, "plan": result, "done": [],
-              "finish": "stay" if fin == "stay" else (fin_sys.system_id if fin_sys else "home")}
+              "finish": "stay" if fin == "stay" else (fin_sys.system_id if fin_sys else "home"),
+              "start": start_sys.system_id if start_sys else ("here" if start == "here" else "home")}
         save_free_state(db, st)
         db.commit()
         return result

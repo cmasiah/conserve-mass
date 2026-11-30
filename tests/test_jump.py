@@ -573,3 +573,19 @@ def test_automatic_picks_a_hull_the_pilot_can_fly(client, world):
     assert jump.can_fly(world, 1, 28850) is False and jump.can_fly(world, 1, 28846)
     html = client.get("/jump?tab=pilots").text
     assert "→ <strong>Nomad</strong>" in html
+
+
+def test_jf_positions_from_live_location_or_the_parked_hull(world):
+    from app.models import Character, JumpPilot
+    from app.services import jf_fleet, jump
+    world.add(Character(character_id=1, name="Hauler"))
+    world.add(JumpPilot(character_id=1))
+    world.commit()
+    _hangar_world(world)
+    p = jump.profiles(world)[0]
+    assert jf_fleet.positions(world, [p]) == {1: {"system_id": 30000142, "system": "Jita", "how": "parked"}}
+    jump._set_json(world, jf_fleet.live_key(1), {"system": "Low2", "system_id": 2, "in_jf": True,
+                                                 "at": "2026-11-29T00:00:00+00:00"})
+    pos = jf_fleet.positions(world, [p])
+    assert pos[1]["system"] == "Low2" and pos[1]["how"] == "flying"
+    assert jf_fleet.positions_label({1: pos[1], 2: pos[1], 3: {"system": "Jita"}}) == "Low2 ×2, Jita"
