@@ -76,7 +76,7 @@
   </form>
 </dialog>
 
-<div class="proj-drawer" id="proj-drawer">
+<div class="proj-drawer" id="proj-drawer"><div class="proj-frame"><div class="proj-inner">
   <div class="proj-panel" id="proj-panel" aria-hidden="true">
     <div class="proj-panel-head"><strong>Projects</strong> <span class="small muted">{{ projects | length }} saved</span>
       <button type="button" class="small" data-open="save-dlg">💾 Save current…</button></div>
@@ -94,7 +94,7 @@
   <button type="button" class="proj-tab" id="proj-tab" aria-expanded="false" aria-controls="proj-panel" title="Saved projects">
     <span class="proj-tab-chev" aria-hidden="true">›</span><span class="proj-tab-l">Projects</span>{% if projects %}<span class="proj-tab-n">{{ projects | length }}</span>{% endif %}
   </button>
-</div>
+</div></div></div>
 
 <div class="toolbar proj-bar">
   <span class="small muted">{% if data.project_id %}Project: <strong class="proj-name">{{ (projects | selectattr('id', 'equalto', data.project_id) | first).name if projects | selectattr('id', 'equalto', data.project_id) | list else 'Unsaved' }}</strong>{% else %}Unsaved build{% endif %}</span>

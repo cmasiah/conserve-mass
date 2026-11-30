@@ -372,7 +372,7 @@ tr.row-short td:first-child { box-shadow: inset 3px 0 0 #f0a75a; }
 .kpi-profit .kpi-profit-line { margin-top: auto; padding-top: 6px; display: flex; gap: 6px; align-items: baseline; flex-wrap: wrap; }
 .kpi-profit .kpi-profit-line strong { font-size: 15px; }
 /* Price popups: label above its input, inside the box */
-.price-pop { min-width: 260px; max-width: 320px; box-sizing: border-box; }
+.price-pop { min-width: 260px; max-width: 320px; box-sizing: border-box; white-space: normal; }  /* cells are nowrap */
 .price-pop label { display: grid; gap: 4px; }
 .price-pop input { box-sizing: border-box; max-width: 100%; }
 /* Build list: heading close to the top of its card */
@@ -388,31 +388,37 @@ tr.row-short td:first-child { box-shadow: inset 3px 0 0 #f0a75a; }
 .to-top.show { opacity: .92; pointer-events: auto; transform: none; }
 .to-top:hover { opacity: 1; transform: translateY(-2px); }
 
-/* Projects: a vertical tab beside the sidebar that slides a panel out */
-.proj-drawer { position: fixed; top: 120px; left: 232px; z-index: 45; display: flex; align-items: flex-start; }
+/* Projects: a tab on the sidebar's edge, centred on it, that slides a panel out. The
+   shape tapers top and bottom (\ | /); content sits in the straight middle, and the
+   tapered ends (--s tall) are left free. Border = amber frame showing 1.5px round the inner. */
+.proj-drawer { position: fixed; top: 50%; left: 232px; transform: translateY(-50%); z-index: 45; --s: 22px;
+  filter: drop-shadow(4px 5px 12px rgba(0,0,0,.5)); transition: transform .12s; }
+.proj-drawer.open { --s: 56px; }
+.proj-drawer:not(.open):hover { transform: translate(2px, -50%); }
 .nav-mini .proj-drawer { left: 68px; }
 body:not(.with-nav) .proj-drawer { left: 0; }
-.proj-panel { width: 0; max-height: 75vh; overflow: hidden; background: var(--panel); border: 1px solid transparent;
-  border-left: 0; border-radius: 0 0 10px 0; box-shadow: none; transition: width .18s ease, box-shadow .18s; }
-.proj-drawer.open .proj-panel { width: min(400px, 80vw); overflow: auto; border-color: var(--accent);
-  box-shadow: 6px 6px 24px rgba(0,0,0,.5); }
-.proj-panel > * { min-width: 300px; }
-.proj-panel-head { display: flex; align-items: center; gap: 8px; padding: 12px 14px 8px; border-bottom: 1px solid var(--line); }
+.proj-frame, .proj-inner { clip-path: polygon(0 0, 100% var(--s), 100% calc(100% - var(--s)), 0 100%); }
+.proj-frame { background: var(--accent); padding: 1.5px 1.5px 1.5px 0; }
+.proj-inner { display: flex; align-items: stretch; background: var(--panel); max-height: 80vh; }
+.proj-panel { width: 0; overflow: hidden; transition: width .18s ease; }
+.proj-drawer.open .proj-panel { width: min(380px, 75vw); overflow-y: auto; }
+.proj-panel > * { width: min(380px, 75vw); box-sizing: border-box; }
+.proj-panel-head { display: flex; align-items: center; gap: 8px; padding: var(--s) 16px 8px; border-bottom: 1px solid var(--line); }
 .proj-panel-head button { margin-left: auto; }
-.proj-items { display: flex; flex-direction: column; gap: 8px; padding: 10px 14px 14px; min-height: 60px; }
+.proj-items { display: flex; flex-direction: column; gap: 8px; padding: 10px 16px var(--s); min-height: 40px; }
 .proj-item { display: flex; align-items: center; gap: 8px; padding: 6px 8px; border-radius: 6px; }
 .proj-item > div { flex: 1; min-width: 0; }
 .proj-item.cur { background: rgba(224,165,38,.08); outline: 1px solid rgba(224,165,38,.35); }
-.proj-tab { writing-mode: vertical-rl; display: flex; align-items: center; gap: 6px; padding: 12px 6px;
-  background: var(--panel); color: var(--accent); border: 1px solid var(--accent); border-left: 0;
-  border-radius: 0 8px 8px 0; cursor: pointer; font-weight: 600; letter-spacing: .04em;
-  box-shadow: 3px 3px 12px rgba(0,0,0,.35); transition: transform .12s, background .12s; }
-.proj-tab:hover { transform: translateX(2px); background: rgba(224,165,38,.08); }
+.proj-tab { writing-mode: vertical-rl; display: flex; align-items: center; justify-content: center; gap: 6px;
+  padding: calc(var(--s) + 10px) 7px; min-height: 150px; background: transparent; color: var(--accent);
+  border: 0; border-radius: 0; cursor: pointer; font-weight: 600; letter-spacing: .04em; }
+.proj-drawer.open .proj-tab { border-left: 1px solid var(--line); }
+.proj-tab:hover { background: rgba(224,165,38,.08); }
 .proj-tab-chev { writing-mode: horizontal-tb; display: inline-block; transition: transform .18s; font-size: 16px; line-height: 1; }
 .proj-drawer.open .proj-tab-chev { transform: rotate(180deg); }
 .proj-tab-n { writing-mode: horizontal-tb; font-size: 11px; padding: 0 5px; border-radius: 999px;
   background: var(--accent); color: #111; }
-@media (max-width: 860px) { .proj-drawer { left: 0; top: auto; bottom: 80px; } }
+@media (max-width: 860px) { .proj-drawer { left: 0; } }
 
 .rule-hits { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 6px; }
 .tn-src.locked { cursor: default; opacity: .85; }
