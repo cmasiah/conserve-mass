@@ -77,7 +77,10 @@ def _ring(age_s: float | None, period_s: float) -> dict | None:
     if age_s is None:
         return None
     frac = max(0.0, age_s / period_s)
-    return {"age": age_s, "pct": min(frac, 1.0) * 100, "state": "ok" if frac <= 1.1 else "warn" if frac <= 3 else "bad"}
+    # gold: 0 until 55 min into the hour, then shifts to 1 by the hour
+    gold = min(1.0, max(0.0, (frac - 55 / 60) / (5 / 60)))
+    return {"age": age_s, "pct": min(frac, 1.0) * 100, "gold": gold,
+            "state": "ok" if frac <= 1.1 else "warn" if frac <= 3 else "bad"}
 
 
 def _freshness(db: Session, public: dict, now) -> dict:

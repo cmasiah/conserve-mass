@@ -21,20 +21,19 @@
     <a href="?tab=settings" class="{{ 'active' if tab == 'settings' }}">Settings</a>
   </div>
   <span class="spacer"></span>
-  {% macro ring(r, label, what) -%}
-    <span class="tip fresh-ring {{ r.state if r else 'none' }}" tabindex="0">
-      <span class="ring" style="--p: {{ (r.pct if r else 0) | round(1) }}"><span class="ring-dot"></span></span>{{ label }}{% if r %} <span class="muted">{{ (r.age // 60) | int }}m</span>{% endif %}
-      <span class="tip-body tip-text tip-left"><span class="tip-head">{{ label }}</span>{{ what }}
-        {% if r %}<span class="tip-para">Updated {{ (r.age // 60) | int }} min ago{% if r.oldest is defined and r.oldest - r.age > 120 %} (oldest character {{ (r.oldest // 60) | int }} min){% endif %}. The ring fills over the hour until the next refresh.</span>
-        {% else %}<span class="tip-para">Not fetched yet.</span>{% endif %}</span></span>
-  {%- endmacro %}
-  {% if sde.blueprints %}
-    <span class="tip fresh-ring ok sde" tabindex="0"><span class="ring full"><span class="ring-dot"></span></span>Build data
-      <span class="tip-body tip-text tip-left"><span class="tip-head">Build data</span>CCP's blueprint data: materials, times and runs per copy for everything buildable. Build {{ sde.build }}; it updates by itself when CCP patches.</span></span>
-  {% elif sde.state == 'running' %}<span class="fresh small"><span class="dot warn"></span>Blueprint data downloading ({{ sde.step }})…</span>
-  {% else %}<span class="fresh small"><span class="dot bad"></span>No blueprint data</span>{% endif %}
-  {{ ring(fresh.esi, 'ESI', "System cost indices and CCP's adjusted prices (job fees), fetched every hour.") }}
-  {{ ring(fresh.stock, 'Stockpile', 'Your assets (what the stockpile counts), synced from ESI about every hour.') }}
+  {% set fe, fs = fresh.esi, fresh.stock %}
+  {% set worst = [fe, fs] | select | sort(attribute='age') | last %}
+  {% if sde.state == 'running' and not sde.blueprints %}<span class="fresh small"><span class="dot warn"></span>Blueprint data downloading ({{ sde.step }})…</span>
+  {% elif not sde.blueprints %}<span class="fresh small"><span class="dot bad"></span>No blueprint data</span>{% endif %}
+  <span class="tip fresh-bar {{ worst.state if worst else 'none' }}" tabindex="0" id="fresh-bar"
+        data-age="{{ (worst.age if worst else 0) | int }}" data-period="3600">
+    <span class="fb-fill" style="--p: {{ (worst.pct if worst else 0) | round(1) }}; --g: {{ (worst.gold if worst else 0) | round(3) }}"></span>
+    <span class="fb-label">ESI &amp; Stockpile{% if worst %} <span class="muted fb-age">{{ (worst.age // 60) | int }}m</span>{% endif %}</span>
+    <span class="tip-body tip-text tip-left"><span class="tip-head">ESI &amp; Stockpile</span>
+      The bar fills over the hour until the next refresh, turning gold in the last few minutes.
+      <span class="tip-para"><strong>ESI</strong>: system cost indices and CCP's adjusted prices (job fees), fetched every hour. {% if fe %}Updated {{ (fe.age // 60) | int }} min ago.{% else %}Not fetched yet.{% endif %}</span>
+      <span class="tip-para"><strong>Stockpile</strong>: your assets, synced from ESI about every hour. {% if fs %}Updated {{ (fs.age // 60) | int }} min ago{% if fs.oldest is defined and fs.oldest - fs.age > 120 %} (oldest character {{ (fs.oldest // 60) | int }} min){% endif %}.{% else %}Not synced yet.{% endif %}</span>
+      <span class="tip-para"><strong>Build data</strong>: {% if sde.blueprints %}CCP's blueprint data, build {{ sde.build }}; it updates by itself when CCP patches.{% elif sde.state == 'running' %}downloading…{% else %}not downloaded yet.{% endif %}</span></span></span>
 </div>
 
 {% if tab == 'settings' %}{% include "partials/mfg_settings.html" %}{% elif tab == 'prices' %}{% include "partials/mfg_pricelist.html" %}{% else %}

@@ -354,3 +354,19 @@ document.addEventListener('change', e => {
     }
   });
 })();
+
+// ESI & Stockpile bar: keeps filling while the page is open (gold over the last 5 minutes).
+(() => {
+  const bar = document.getElementById('fresh-bar');
+  if (!bar || !bar.dataset.age) return;
+  const fill = bar.querySelector('.fb-fill'), age = bar.querySelector('.fb-age');
+  const start = Date.now(), age0 = +bar.dataset.age, period = +bar.dataset.period || 3600;
+  const tick = () => {
+    const a = age0 + (Date.now() - start) / 1000, f = a / period;
+    fill.style.setProperty('--p', Math.min(f, 1) * 100);
+    fill.style.setProperty('--g', Math.min(1, Math.max(0, (f - 55 / 60) / (5 / 60))));
+    if (age) age.textContent = Math.floor(a / 60) + 'm';
+  };
+  if (bar.classList.contains('none')) return;
+  setInterval(tick, 15000);
+})();
