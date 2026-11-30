@@ -111,6 +111,7 @@ def bulk_job(request: Request, job_id: int, db: Session = Depends(get_db)):
                   alt_cost=bulk_plan.costs(db, job, {"totals": plan["alt"]["totals"]})
                   if plan and plan.get("alt") else None, MODES=bulk_plan.MODES,
                   pricing=bulk_plan.pricing_settings(db), still_there=_still_there(db, job, picks),
+                  stage=bulk_svc_stage(job), stage_labels=_stage_labels(),
                   clip=clipboard_text([(i["name"], i["qty"]) for i in items]),
                   clip_by_contract={cid: clipboard_text([(i["name"], i["qty"]) for i in rows])
                                     for cid, rows in per_contract.items()},
@@ -122,6 +123,16 @@ def bulk_job(request: Request, job_id: int, db: Session = Depends(get_db)):
 def _schematic(db: Session) -> dict:
     from app.services.jump import schematic_status
     return schematic_status(db)
+
+
+def bulk_svc_stage(job: BulkJob) -> str:
+    from app.services.bulk import job_stage
+    return job_stage(job)
+
+
+def _stage_labels() -> dict:
+    from app.services.bulk import STAGE_LABELS
+    return STAGE_LABELS
 
 
 def _still_there(db: Session, job: BulkJob, picks) -> dict[int, dict]:

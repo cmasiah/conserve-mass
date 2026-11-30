@@ -450,6 +450,7 @@ def test_jump_planner_bulk_haul_picks_contracts_and_plans_a_tour(client, seeded,
     page = client.get("/jump?tab=haul").text
     assert "Bulk contracts" in page and "LJ-TZW" in page and 'name="c" value="1"' in page
     assert "Or paste items" in page
+    assert 'id="tracker"' in page and "Contracts tracker" in page and "stage-" in page
     csrf = re.search(r'name="csrf" value="([^"]+)"', page).group(1)
     r = client.post("/jump/bulk/plan", data={"csrf": csrf, "c": ["2"], "dest": "2", "mode": "convoy"},
                     follow_redirects=False)
@@ -461,8 +462,26 @@ def test_jump_planner_bulk_haul_picks_contracts_and_plans_a_tour(client, seeded,
     assert sum(s["m3"] for s in hauls) == pytest.approx(20_000)        # only the one picked
     page = client.get("/jump?tab=haul").text
     assert 'id="tour"' in page and "Cyno plan" in page and 'id="jmap"' in page and "Sortie 1" in page
-    assert 'action="/jump/bulk/step"' in page and "Split these stacks" not in page
-    assert "Last leg to" in page and "Stop at the drop-off instead" in page
+    assert 'action="/jump/bulk/trip"' in page and "What to charge" in page and "total cost" in page
+    assert "job-split" in page and "+25%" in page
+    # Tick a whole trip; set pricing defaults; take a job's suggested charge.
+    sid = st["plan"]["sorties"][0]["id"]
+    client.post("/jump/bulk/trip", data={"csrf": csrf, "sortie": sid, "done": 1})
+    seeded.expire_all()
+    assert set(x["id"] for x in bulk_plan.steps(st["plan"]["sorties"][0])) <= set(bulk_plan.free_state(seeded)["done"])
+    client.post("/jump/bulk/trip", data={"csrf": csrf, "sortie": sid, "done": 0})
+    client.post("/jump/bulk/pricing", data={"csrf": csrf, "isk_per_jump": "5m", "risk_pct": "1"})
+    seeded.expire_all()
+    assert bulk_plan.pricing_settings(seeded) == {"isk_per_jump": 5e6, "risk_pct": 1.0}
+    from app.models import BulkJob, Contract
+    jid = seeded.get(Contract, 2).job_id
+    client.post("/jump/bulk/pricing", data={"csrf": csrf, "job_id": jid, "use": "123000000"})
+    seeded.expire_all()
+    assert seeded.get(BulkJob, jid).agreed_reward_isk == 123e6
+    price = bulk_plan.tour_pricing(seeded, bulk_plan.free_state(seeded)["plan"], [2])
+    assert price["time_isk"] == 5e6 * price["jumps"] and len(price["jobs"]) == 1
+    assert abs(price["jobs"][0]["cost"] - price["total"]) < 1          # one job: it pays it all
+    assert "Includes the leg to" in page and "Leave it out" in page
     # Stop at the drop-off: re-plan keeps the contracts and mode, and offers the leg home.
     client.post("/jump/bulk/plan", data={"csrf": csrf, "mode": "convoy", "finish": "stay"})
     seeded.expire_all()
@@ -470,14 +489,14 @@ def test_jump_planner_bulk_haul_picks_contracts_and_plans_a_tour(client, seeded,
     assert st2["finish"] == "stay" and st2["contracts"] == [2] and st2["plan"]["home_leg"]["optional"]
     assert all(s["kind"] == "haul" for s in st2["plan"]["sorties"])
     page2 = client.get("/jump?tab=haul").text
-    assert "Add the leg home" in page2 and "finish at the drop-off" in page2
+    assert "Add it" in page2 and "→ stay" in page2
     # Start somewhere else: typed system; the JFs begin the tour there.
     client.post("/jump/bulk/plan", data={"csrf": csrf, "mode": "convoy", "start_sys": "C-N4OD"})
     seeded.expire_all()
     st3 = bulk_plan.free_state(seeded)
     assert st3["plan"]["start"] == "C-N4OD" and isinstance(st3["start"], int)
     page3 = client.get("/jump?tab=haul").text
-    assert "start at C-N4OD" in page3 and 'class="loc-card"' in page3 and "1</strong> contract" in page3
+    assert "C-N4OD → C-N4OD" in page3 and 'class="loc-card"' in page3 and "1</strong> contract" in page3
     client.post("/jump/bulk/plan", data={"csrf": csrf, "mode": "convoy", "finish": "home", "start": "home"})
     seeded.expire_all()
     step = bulk_plan.steps(hauls[0])[0]["id"]

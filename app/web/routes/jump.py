@@ -136,11 +136,14 @@ def _bulk_haul_ctx(db: Session) -> dict:
         g["contracts"].append(c)
         g["m3"] += c.volume_m3 or 0
         g["value"] += c.value_isk or 0
+        stg = bulk.contract_stage(c, c.job) if c.job else "open"
+        g.setdefault("stages", {})[stg] = g.get("stages", {}).get(stg, 0) + 1
     hubs = bulk.hub_systems(db)
     from app.services import jf_fleet
+    track = bulk.tracker(db)
     pos = jf_fleet.positions(db, [p for p in svc.profiles(db, enabled_only=True) if p.ready])
     start = st.get("start") or ("here" if pos else "home")
-    out = {"bh_pos": pos, "bh_pos_label": jf_fleet.positions_label(pos), "bh_start": start,
+    out = {"bh_track": track, "stage_labels": bulk.STAGE_LABELS, "bh_pos": pos, "bh_pos_label": jf_fleet.positions_label(pos), "bh_start": start,
            "bh_start_name": (db.get(MapSystem, start).name
                              if isinstance(start, int) and db.get(MapSystem, start) else ""),
            "bh_groups": sorted(groups.values(), key=lambda g: (-g["m3"], g["name"])),
@@ -169,7 +172,9 @@ def _bulk_haul_ctx(db: Session) -> dict:
                    home_cost=bulk_plan.fuel_cost(db, data["home_leg"]) if data.get("home_leg") else None,
                    bh_finish=st.get("finish") or "home",
                    MODES=bulk_plan.MODES, splits=bulk_plan.split_stacks(data),
-                   bh_gone=sorted(chosen - live), bh_json=_json)
+                   bh_gone=sorted(chosen - live), bh_json=_json,
+                   haul_price=bulk_plan.tour_pricing(db, data, sorted(chosen)),
+                   haul_trips=bulk_plan.trips(data, done))
     return out
 
 
@@ -238,6 +243,49 @@ def bulk_haul_step(request: Request, csrf: str = Form(""), step: str = Form(""),
     if request.headers.get("x-requested-with") == "fetch":
         return JSONResponse({"ok": True, "done": len(ids)})
     return RedirectResponse("/jump?tab=haul#tour", status_code=303)
+
+
+@router.post("/bulk/trip")
+def bulk_haul_trip(request: Request, csrf: str = Form(""), sortie: str = Form(""), done: int = Form(1),
+                   db: Session = Depends(get_db)):
+    """Tick (or untick) a whole trip: every step of every JF in it."""
+    from app.services import bulk_plan
+    require_csrf(request, csrf)
+    st = bulk_plan.free_state(db)
+    s = next((x for x in (st.get("plan") or {}).get("sorties", []) if x["id"] == sortie), None)
+    if s is not None:
+        ids = set(st.get("done") or [])
+        step_ids = {x["id"] for x in bulk_plan.steps(s)}
+        ids = ids | step_ids if done else ids - step_ids
+        st["done"] = sorted(ids)
+        bulk_plan.save_free_state(db, st)
+        db.commit()
+    return RedirectResponse("/jump?tab=haul#tour", status_code=303)
+
+
+@router.post("/bulk/pricing")
+def bulk_haul_pricing(request: Request, csrf: str = Form(""), isk_per_jump: str = Form(""),
+                      risk_pct: str = Form(""), job_id: int = Form(0), use: str = Form(""),
+                      db: Session = Depends(get_db)):
+    """Save the pricing defaults, or set one job's agreed reward to its suggested charge."""
+    from app.models import BulkJob
+    from app.services import bulk_plan
+    require_csrf(request, csrf)
+    if job_id and use:
+        job = db.get(BulkJob, job_id)
+        if job is not None:
+            job.agreed_reward_isk = _num(use)
+            flash(request, f"Agreed reward for {job.title or job.requester} set to {use}. "
+                           "Contract the goods back for that and the app will spot it.")
+    else:
+        try:
+            risk = float((risk_pct or "0").replace("%", "") or 0)
+        except ValueError:
+            risk = 0.0
+        bulk_plan.save_pricing(db, _num(isk_per_jump) or 0.0, risk)
+        flash(request, "Pricing defaults saved (every job and haul).")
+    db.commit()
+    return RedirectResponse("/jump?tab=haul#price", status_code=303)
 
 
 @router.post("/bulk/clear")

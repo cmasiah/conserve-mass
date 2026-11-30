@@ -11,6 +11,7 @@
   <a class="small" href="/contracts/bulk">← Bulk jobs</a>
   <h2 class="job-title">{{ job.title or ('Bulk job from ' ~ who) }}</h2>
   <span class="pill job-{{ job.status }}">{{ job.status }}</span>
+  <span class="stage stage-{{ stage }}" title="Where the goods are: accepted → contracted back → completed">{{ stage_labels[stage] }}</span>
   <span class="spacer"></span>
   <span class="small muted">from <a href="/customers/{{ job.issuer_id }}">{{ who }}</a>{% if job.issuer_name != who %} <span title="The character that issued the contracts">(via {{ job.issuer_name }})</span>{% endif %} · {{ job.first_issued_at.strftime('%Y-%m-%d %H:%M') }} EVE</span>
 </div>
@@ -49,7 +50,10 @@
           <td class="num">{{ p.value | isk if p.value else '—' }}</td>
           {% for h in hubs %}<td class="num {{ 'nearest' if p.nearest == h.name }}">{{ '%.3f' | format(p.hub_ly[h.name]) ~ ' LY' if h.name in p.hub_ly else '—' }}</td>{% endfor %}
           {% set st = still_there.get(p.system.system_id) if p.system else none %}
-          <td class="num small">{% if st and st.cleared %}<span class="ok-text">✓ picked up</span>
+          {%- set stg = stage %}
+          <td class="num small">{% if st and st.cleared %}{% if stg == 'completed' %}<span class="stage stage-completed">✓ completed</span>
+              {% elif stg == 'contracted' %}<span class="stage stage-contracted">✓ hauled · contracted back{{ ' at ' ~ dest.name if dest }}</span>
+              {% else %}<span class="stage stage-outstanding">✓ picked up · not contracted back</span>{% endif %}
             {% elif st and st.qty %}{{ st.m3 | m3 if st.m3 else '{:,}'.format(st.qty) ~ ' items' }}
             {% else %}<span class="muted">—</span>{% endif %}</td>
         </tr>
