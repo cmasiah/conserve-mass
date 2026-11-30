@@ -134,7 +134,10 @@ def _bulk_haul_ctx(db: Session) -> dict:
     hubs = bulk.hub_systems(db)
     out = {"bh_groups": sorted(groups.values(), key=lambda g: (-g["m3"], g["name"])),
            "bh_chosen": chosen, "bh_hubs": hubs, "bh_dest": st.get("dest_id") or (hubs[0].system_id if hubs else None),
-           "bh_plan": None}
+           "bh_plan": None, "bh_finish": st.get("finish") or "home",
+           "bh_finish_name": (db.get(MapSystem, st["finish"]).name
+                              if isinstance(st.get("finish"), int) and db.get(MapSystem, st["finish"]) else ""),
+           "bh_base": hubs[0].name if hubs else ""}
     data = st.get("plan")
     if data and data.get("sorties") is not None:
         done = set(st.get("done") or [])
@@ -152,6 +155,8 @@ def _bulk_haul_ctx(db: Session) -> dict:
                    total_steps=total, progress=round(100 * len(done) / total) if total else 0,
                    cost=bulk_plan.fuel_cost(db, data.get("totals")),
                    alt_cost=bulk_plan.fuel_cost(db, data["alt"]["totals"]) if data.get("alt") else None,
+                   home_cost=bulk_plan.fuel_cost(db, data["home_leg"]) if data.get("home_leg") else None,
+                   bh_finish=st.get("finish") or "home",
                    MODES=bulk_plan.MODES, splits=bulk_plan.split_stacks(data),
                    bh_gone=sorted(chosen - live), bh_json=_json)
     return out
@@ -167,13 +172,25 @@ async def bulk_haul_plan(request: Request, db: Session = Depends(get_db)):
     if not ids:
         st = bulk_plan.free_state(db)
         ids = list(st.get("contracts") or [])
-    dest = str(form.get("dest", ""))
+    dest = str(form.get("dest", "")) or str(bulk_plan.free_state(db).get("dest_id") or "")
     mode = str(form.get("mode", "")) or None
+    # Where the tour ends: back at base, at the drop-off, or a typed system. A re-plan
+    # without the field (e.g. "Use this" mode) keeps the last choice.
+    finish: str | int | None = str(form.get("finish", "")) or bulk_plan.free_state(db).get("finish")
+    typed = str(form.get("finish_sys", "")).strip()
+    if typed:
+        ms = svc.find_system(db, typed)
+        if ms is None:
+            flash(request, f"Unknown system: {typed}", "error")
+            return _back("haul")
+        finish = ms.system_id
+    elif isinstance(finish, str) and finish.isdigit():
+        finish = int(finish)
     db.commit()
     if not ids:
         flash(request, "Tick at least one contract to plan.", "error")
         return _back("haul")
-    res = await bulk_plan.make_free_plan(ids, int(dest) if dest.isdigit() else None, mode)
+    res = await bulk_plan.make_free_plan(ids, int(dest) if dest.isdigit() else None, mode, finish)
     if res.get("error"):
         flash(request, res["error"], "error")
     return RedirectResponse("/jump?tab=haul#tour", status_code=303)

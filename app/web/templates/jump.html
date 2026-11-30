@@ -257,6 +257,12 @@
       <button type="button" class="small" data-pick="all">All</button><button type="button" class="small" data-pick="none">None</button>
       <span class="spacer"></span>
       <label class="small">Deliver to <select name="dest">{% for h in bh_hubs %}<option value="{{ h.system_id }}" {{ 'selected' if h.system_id == bh_dest }}>{{ h.name }}</option>{% endfor %}</select></label>
+      <label class="small" title="Where the JFs end up. The leg home is always priced, so you can see what it adds.">Finish
+        <select name="finish">
+          <option value="home" {{ 'selected' if bh_finish == 'home' }}>back at {{ bh_base }}</option>
+          <option value="stay" {{ 'selected' if bh_finish == 'stay' }}>at the drop-off</option>
+        </select>
+        <span class="ac"><input name="finish_sys" value="{{ bh_finish_name }}" data-ac placeholder="or another system" autocomplete="off" size="14"></span></label>
       <button class="primary" name="mode" value="convoy" data-busy="Planning the tour…" title="All JFs fly together: one cyno per jump">🛡 Plan · fewest cyno moves</button>
       <button name="mode" value="fuel" data-busy="Planning the tour…" title="Each JF goes its own way: least fuel, more cynos">⛽ Least fuel</button>
     </div>
@@ -267,10 +273,24 @@
 {% if bh_plan %}
 <section class="card plan-card" id="tour">
   <div class="sec-head"><h3>Tour</h3>
-    <span class="small muted">planned {{ bh_plan.planned_at[:16].replace('T', ' ') }} EVE · {{ bh_chosen | length }} contract{{ 's' if bh_chosen | length != 1 }} · start and finish at {{ bh_plan.base }} · deliver to {{ bh_plan.dest }}</span>
+    <span class="small muted">planned {{ bh_plan.planned_at[:16].replace('T', ' ') }} EVE · {{ bh_chosen | length }} contract{{ 's' if bh_chosen | length != 1 }} · start at {{ bh_plan.base }} · deliver to {{ bh_plan.dest }} · finish {{ 'at the drop-off' if bh_plan.finish_mode == 'stay' else 'at ' ~ (bh_plan.finish or bh_plan.base) }}</span>
     <span class="spacer"></span>
     <form method="post" action="/jump/bulk/clear" class="inline"><input type="hidden" name="csrf" value="{{ csrf }}"><button class="small subtle">Clear plan</button></form></div>
   {% if bh_gone %}<div class="flash warn small">{{ bh_gone | length }} contract{{ 's' if bh_gone | length != 1 }} in this plan {{ 'are' if bh_gone | length != 1 else 'is' }} no longer open. Re-plan to drop {{ 'them' if bh_gone | length != 1 else 'it' }}.</div>{% endif %}
+  {% if bh_plan.home_leg %}{% set hl = bh_plan.home_leg %}
+  <div class="callout home-leg small">
+    {% if hl.optional %}🏁 Ends at the drop-off. <strong>Going home to {{ hl.to }}</strong> would add
+    {% else %}🏠 <strong>Last leg to {{ hl.to }}</strong>, included above:{% endif %}
+    <strong>{{ hl.jumps }}</strong> jump{{ 's' if hl.jumps != 1 }}
+    {%- for name, n, fisk in home_cost.fuel %} · {{ '{:,}'.format(n) }} {{ name }}{% endfor %}
+    {%- if home_cost.fuel_isk %} · <strong>{{ home_cost.fuel_isk | isk }}</strong>{% endif %}
+    <form method="post" action="/jump/bulk/plan" class="inline">
+      <input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="mode" value="{{ bh_plan.mode }}">
+      {% if hl.optional %}<button class="small" name="finish" value="home" data-busy="Planning…">Add the leg home</button>
+      {% else %}<button class="small subtle" name="finish" value="stay" data-busy="Planning…">Stop at the drop-off instead</button>{% endif %}
+    </form>
+  </div>
+  {% endif %}
   {% with plan_url='/jump/bulk/plan', step_url='/jump/bulk/step', map_back='/jump?tab=haul#tour' %}{% include "partials/tour.html" %}{% endwith %}
 </section>
 {% endif %}

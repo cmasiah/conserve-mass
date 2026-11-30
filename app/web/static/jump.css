@@ -185,3 +185,6 @@ button.busy { opacity: .75; cursor: progress; }
 .hull-own.flying { color: var(--ok); }
 .ok-text { color: var(--ok); }
 .hull-tile:has(input[name=ship]:checked) { border-color: var(--accent); box-shadow: 0 0 0 1px var(--accent) inset; }
+
+.home-leg { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; margin: 6px 0 10px; }
+.home-leg form { margin-left: auto; }

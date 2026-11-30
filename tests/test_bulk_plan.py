@@ -462,6 +462,17 @@ def test_jump_planner_bulk_haul_picks_contracts_and_plans_a_tour(client, seeded,
     page = client.get("/jump?tab=haul").text
     assert 'id="tour"' in page and "Cyno plan" in page and 'id="jmap"' in page and "Sortie 1" in page
     assert 'action="/jump/bulk/step"' in page and "Split these stacks" not in page
+    assert "Last leg to" in page and "Stop at the drop-off instead" in page
+    # Stop at the drop-off: re-plan keeps the contracts and mode, and offers the leg home.
+    client.post("/jump/bulk/plan", data={"csrf": csrf, "mode": "convoy", "finish": "stay"})
+    seeded.expire_all()
+    st2 = bulk_plan.free_state(seeded)
+    assert st2["finish"] == "stay" and st2["contracts"] == [2] and st2["plan"]["home_leg"]["optional"]
+    assert all(s["kind"] == "haul" for s in st2["plan"]["sorties"])
+    page2 = client.get("/jump?tab=haul").text
+    assert "Add the leg home" in page2 and "finish at the drop-off" in page2
+    client.post("/jump/bulk/plan", data={"csrf": csrf, "mode": "convoy", "finish": "home"})
+    seeded.expire_all()
     step = bulk_plan.steps(hauls[0])[0]["id"]
     assert client.post("/jump/bulk/step", data={"csrf": csrf, "step": step, "done": 1},
                        headers={"X-Requested-With": "fetch"}).json() == {"ok": True, "done": 1}
@@ -482,3 +493,25 @@ def test_split_stacks_only_lists_what_spans_more_than_one_hold():
 def bulk_plan_split(data):
     from app.services.bulk_plan import split_stacks
     return split_stacks(data)
+
+
+@pytest.mark.parametrize("mode", ["fuel", "convoy"])
+def test_finish_home_at_drop_off_or_elsewhere_and_the_leg_home_is_priced(mode):
+    def go(finish):
+        return plan([pick(4, (34, "Tritanium", 10_000_000, 0.01))], [nomad("A")],
+                    (0, "AC2E-3"), (1, "C-N4OD"), route, mode=mode, finish=finish)
+    home, stay, other = go(None), go("stay"), go((5, "006-L3"))
+    # Home (as before): the last sortie flies back and is part of the totals.
+    assert home["sorties"][-1]["kind"] == "home" and home["finish"] == "AC2E-3"
+    assert not home["home_leg"]["optional"] and home["home_leg"]["jumps"] == 1
+    # At the drop-off: no home sortie, but its cost is there to see what it would add.
+    assert all(s["kind"] == "haul" for s in stay["sorties"]) and stay["finish"] == "C-N4OD"
+    leg = stay["home_leg"]
+    assert leg["optional"] and leg["to"] == "AC2E-3"
+    assert stay["totals"]["jumps"] + leg["jumps"] == home["totals"]["jumps"]
+    fuel = lambda t: sum(t["fuel_by_type"].values())
+    assert fuel(stay["totals"]) + fuel(leg) == fuel(home["totals"])
+    # Somewhere else: the last leg goes there instead.
+    last = other["sorties"][-1]
+    assert other["finish"] == "006-L3" and jumps_of(last)[-1]["to"] == "006-L3"
+    assert other["home_leg"]["to"] == "006-L3" and other["finish_mode"] == "custom"

@@ -374,9 +374,12 @@ def _merge(items: list[dict]) -> list[dict]:
 def plan(pickups: list[PickupCargo], profiles: list[Profile], base: tuple[int, str],
          dest: tuple[int, str], route: RouteFn, state: dict | None = None,
          first_sortie: int = 1, cynos: set[int] = frozenset(), max_sorties: int = 400,
-         mode: str = "fuel") -> dict:
+         mode: str = "fuel", finish: "str | tuple[int, str] | None" = None) -> dict:
     """Plan the tour for the remaining cargo. Mutates `pickups` (cargo gets taken).
-    state: where each JF is (and its fatigue, clock) after sorties already flown."""
+    state: where each JF is (and its fatigue, clock) after sorties already flown.
+    finish: None = everyone flies home to base at the end; "stay" = stop at the drop-off
+    (the leg home is still worked out, as an extra the user can add); (id, name) = end
+    the tour in that system instead. out["home_leg"] holds the last leg's own cost."""
     base_id, base_name = base
     dest_id, dest_name = dest
     mode = mode if mode in MODES else "fuel"
@@ -501,8 +504,12 @@ def plan(pickups: list[PickupCargo], profiles: list[Profile], base: tuple[int, s
                                                        for s in r["steps"]), 2),
             end=round(clock, 2), state={str(j.id): j.state() for j in fleet}))
 
-    # Everyone home.
-    away = [j for j in fleet if j.pos_id != base_id]
+    # Everyone home (or to the chosen finish; with "stay", only priced as an option).
+    stay = finish == "stay"
+    fin_id, fin_name = finish if isinstance(finish, tuple) else (base_id, base_name)
+    out["finish"] = dest_name if stay else fin_name
+    out["finish_mode"] = "stay" if stay else ("home" if fin_id == base_id else "custom")
+    away = [j for j in fleet if j.pos_id != fin_id]
     if away and out["sorties"]:
         n += 1
         sortie = _Sortie(n, route, base, cynos)
@@ -513,15 +520,21 @@ def plan(pickups: list[PickupCargo], profiles: list[Profile], base: tuple[int, s
             for j in away:
                 together.setdefault(j.pos_id, []).append(j)
             for group in together.values():
-                sortie.convoy([(j, empty_fit(j.profile)) for j in group], base_id, base_name,
-                              False, "home", set(cynos) | {base_id, dest_id})
+                sortie.convoy([(j, empty_fit(j.profile)) for j in group], fin_id, fin_name,
+                              False, "home", set(cynos) | {base_id, dest_id, fin_id})
         else:
             for j in away:
-                sortie.fly(j, base_id, base_name, empty_fit(j.profile), False, "home")
+                sortie.fly(j, fin_id, fin_name, empty_fit(j.profile), False, "home")
+        before = clock
         clock = max(j.free_t for j in away)
-        out["sorties"].append(sortie.result("home", start=round(min(
+        last = sortie.result("home", start=round(min(
             (s["t"] for r in sortie.jfs.values() for s in r["steps"]), default=clock), 2),
-            end=round(clock, 2), state={str(j.id): j.state() for j in fleet}))
+            end=round(clock, 2), state={str(j.id): j.state() for j in fleet})
+        lt = _totals([last])
+        out["home_leg"] = {"to": fin_name, "optional": stay, "jumps": lt["jumps"],
+                           "fuel_by_type": lt["fuel_by_type"], "minutes": round(clock - before, 2)}
+        if not stay:
+            out["sorties"].append(last)
     out["totals"] = _totals(out["sorties"])
     return out
 
@@ -1045,7 +1058,8 @@ def fuel_cost(db, totals: dict) -> dict:
             "fuel_priced": all(k in price for k in fuel)}
 
 
-async def make_free_plan(contract_ids: list[int], dest_id: int | None, mode: str | None = None) -> dict:
+async def make_free_plan(contract_ids: list[int], dest_id: int | None, mode: str | None = None,
+                         finish: "str | int | None" = None) -> dict:
     """Plan one tour for any chosen bulk contracts and keep it (with its ticked steps)."""
     from sqlalchemy import select
 
@@ -1078,15 +1092,19 @@ async def make_free_plan(contract_ids: list[int], dest_id: int | None, mode: str
         cargo = contracts_cargo(db, contracts, volumes)
         import copy
         args = ((base.system_id, base.name), (dest.system_id, dest.name), route)
-        alt = plan(copy.deepcopy(cargo), profs, *args, cynos=cynos, mode=other)
-        result = plan(cargo, profs, *args, cynos=cynos, mode=mode)
+        # finish: "home" (default) | "stay" (at the drop-off) | a system id
+        fin_sys = db.get(MapSystem, finish) if isinstance(finish, int) else None
+        fin = "stay" if finish == "stay" else ((fin_sys.system_id, fin_sys.name) if fin_sys else None)
+        alt = plan(copy.deepcopy(cargo), profs, *args, cynos=cynos, mode=other, finish=fin)
+        result = plan(cargo, profs, *args, cynos=cynos, mode=mode, finish=fin)
         result["alt"] = {"mode": other, "totals": alt["totals"]}
         result["planned_at"] = utcnow().isoformat()
         result["range"] = round(min(p.range_ly for p in profs), 3)
         result["fleet"] = [{"pilot_id": p.character_id, "pilot": p.name, "ship": p.ship_name or "",
                             "full": round(fits(p)[-1].cap), "light": round(fits(p)[0].cap)} for p in profs]
         st = {"contracts": sorted(c.contract_id for c in contracts), "dest_id": dest.system_id,
-              "mode": mode, "plan": result, "done": []}
+              "mode": mode, "plan": result, "done": [],
+              "finish": "stay" if fin == "stay" else (fin_sys.system_id if fin_sys else "home")}
         save_free_state(db, st)
         db.commit()
         return result
