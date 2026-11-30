@@ -218,7 +218,7 @@
               · {{ t.collateral | isk }} collateral · <strong>{{ t.reward | isk }}</strong></span>
             <span class="meter trip-fill"><span style="width: {{ (t.volume / chosen.hold_m3 * 100) | round(0) if chosen.hold_m3 else 0 }}%"></span></span></div>
           {% for c in t.contracts %}
-            <a class="trip-line small" href="/contracts/{{ c.contract_id }}"><span>{{ c.customer.name if c.customer and c.customer.name else c.issuer_id }}
+            <a class="trip-line small" href="/contracts/{{ c.contract_id }}"><span>{{ c.from_name }}
               <span class="muted">· {{ c.status | replace('_', ' ') }}</span></span>
               <span>{{ '{:,.0f}'.format(c.volume_m3 or 0) }} m³ · {{ (c.reward_isk or 0) | isk }}</span></a>
           {% endfor %}

@@ -57,7 +57,7 @@
     <div class="sub">Next deadlines</div>
     {% for d in deadlines %}
       <a class="line" href="/contracts/{{ d.c.contract_id }}">
-        <span>{{ d.c.customer.name if d.c.customer and d.c.customer.name else d.c.issuer_id }}
+        <span>{{ d.c.from_name }}
           <span class="muted small">{{ 'deliver' if d.kind == 'deliver' else 'accept' }}</span></span>
         <span class="{{ 'pill ' ~ d.level ~ ' small' if d.level else 'small' }}">{{ d.at | delta(now) }}</span></a>
     {% else %}<div class="muted small">No open contracts.</div>{% endfor %}

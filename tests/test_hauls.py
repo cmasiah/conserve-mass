@@ -301,3 +301,24 @@ def test_a_contract_with_two_codes_is_flagged_not_linked(client, seeded, monkeyp
     job = seeded.get(BulkJob, job.id)
     assert job.returns == []
     assert "carries several codes" in client.get(f"/contracts/bulk/{job.id}").text
+
+
+
+def test_corp_issued_contracts_show_the_corporation_everywhere(client, seeded, monkeypatch):
+    """In game a corp contract shows the corp; the character behind it is only 'via'."""
+    import json
+    from app.models import Contract, Customer, EntityName
+    _map(seeded)
+    _store(seeded, [bulk_raw(1, 5001, 30, price=5e6, issuer_corporation_id=98700099)])
+    c = seeded.get(Contract, 1)
+    c.raw_json = json.dumps(dict(json.loads(c.raw_json), for_corporation=True))
+    seeded.get(Customer, ISSUER).name = "Nyx 0"
+    seeded.add(EntityName(entity_id=98700099, name="Small Industries Services", category="corporation"))
+    seeded.commit()
+    assert (c.from_name, c.via_name) == ("Small Industries Services", "Nyx 0")
+    inbox = client.get("/contracts?view=inbox").text
+    assert "Small Industries Services" in inbox and "via Nyx 0" in inbox
+    # Personal contracts stay the character's.
+    c.raw_json = json.dumps(dict(json.loads(c.raw_json), for_corporation=False))
+    seeded.commit()
+    assert (c.from_name, c.via_name) == ("Nyx 0", None)

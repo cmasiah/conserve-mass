@@ -296,6 +296,17 @@ async def after_sync(corp_id: int, token: str) -> None:
             db.commit()
 
     with session_scope() as db:
+        # Corp names for contracts issued on a corp's behalf (shown as "from <corp>").
+        corp_ids = {c.issuer_corp_id for c in db.scalars(select(Contract).where(
+            Contract.corporation_id == corp_id, Contract.issuer_corp_id.is_not(None)))
+            if c.for_corporation}
+        try:
+            await resolver.resolve_names(db, corp_ids)
+            db.commit()
+        except Exception as e:  # noqa: BLE001 — names are cosmetic; never stop the sync
+            db.rollback()
+            log.info("Corp names unavailable: %s", e)
+    with session_scope() as db:
         if unavailable:
             from app.services.jump import _set_json
             _set_json(db, NO_ITEMS_KEY, sorted(_no_items(db) | unavailable))

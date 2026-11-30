@@ -110,6 +110,30 @@ class Contract(Base):
             return False
 
     @property
+    def from_name(self) -> str:
+        """Who the contract is from, as the game shows it: the corporation when it was
+        issued on the corp's behalf, else the character."""
+        cust = self.customer
+        if self.for_corporation and self.issuer_corp_id:
+            if cust is not None and cust.corporation_id == self.issuer_corp_id and cust.corporation_name:
+                return cust.corporation_name
+            from sqlalchemy.orm import object_session
+
+            from app.models.core import EntityName
+            db = object_session(self)
+            row = db.get(EntityName, self.issuer_corp_id) if db is not None else None
+            return row.name if row else f"Corporation {self.issuer_corp_id}"
+        return (cust.name if cust is not None and cust.name else None) or str(self.issuer_id)
+
+    @property
+    def via_name(self) -> str | None:
+        """The character behind a corp-issued contract (not shown in game)."""
+        if not (self.for_corporation and self.issuer_corp_id):
+            return None
+        cust = self.customer
+        return cust.name if cust is not None and cust.name else None
+
+    @property
     def is_bulk(self) -> bool:
         return self.type == "item_exchange"
 
@@ -232,11 +256,12 @@ class BulkJob(Base):
     def requester(self) -> str:
         """Who contracted the job: the corporation when the contracts were issued on its
         behalf (e.g. Small Industries Services), else the character who issued them."""
+        corp = next((x for x in self.contracts if x.for_corporation and x.issuer_corp_id), None)
+        if corp is not None:
+            return corp.from_name
         c = self.customer
         if c is None:
             return str(self.issuer_id)
-        if self.by_corp and c.corporation_name:
-            return c.corporation_name
         return c.name or c.corporation_name or str(self.issuer_id)
 
     @property
