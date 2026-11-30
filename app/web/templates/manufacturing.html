@@ -221,7 +221,13 @@
       <strong class="kpi-pl-v">{{ '+' if gain else '' }}{{ res.profit | isk }}</strong>
       {% if res.total_before %}<span class="kpi-pl-pct">{{ '%.1f' | format(res.profit / res.total_before * 100) }}% on build cost</span>{% endif %}</span>
     {% else %}<span class="kpi-pl none"><span class="kpi-pl-lab">Profit</span><span class="kpi-pl-pct">set a sale price</span></span>{% endif %}</div>
-  <div class="kpi kpi-link" data-go="order" tabindex="0" role="link" title="See the build order"><span class="kpi-v">{{ mfg_steps | map(attribute='jobs') | map('length') | sum }} <span class="kpi-u">+ {{ rx_steps | map(attribute='jobs') | map('length') | sum }}</span></span><span class="kpi-l">jobs · manufacturing + reactions</span><span class="kpi-s">{{ mfg_steps | length }} + {{ rx_steps | length }} items made · build order</span></div>
+  <div class="kpi kpi-link kpi-jobs" data-go="order" tabindex="0" role="link" title="Jobs to run: see the build order">
+    <div class="kj-split">
+      <div class="kj-col"><span class="kpi-v">{{ mfg_steps | map(attribute='jobs') | map('length') | sum }}</span><span class="kpi-l">Manufacturing</span></div>
+      <span class="kj-pipe" aria-hidden="true"></span>
+      <div class="kj-col"><span class="kpi-v">{{ rx_steps | map(attribute='jobs') | map('length') | sum }}</span><span class="kpi-l">Reactions</span></div>
+    </div>
+    <span class="kpi-s">{{ mfg_steps | length }} + {{ rx_steps | length }} items built</span></div>
 </div>
 <details class="mgroup" id="g-materials">
   <summary class="mgroup-head"><span class="mg-chev" aria-hidden="true"></span><span class="mg-ico">📦</span><strong>Materials</strong>
