@@ -301,3 +301,26 @@ def test_incursion_badges_on_the_job_page_and_hauls_list(client, seeded, monkeyp
     assert "pill small incursion" in client.get("/contracts?kind=bulk").text
     _incursion(seeded, 2)                       # now the destination, C-N4OD
     assert "can't be delivered until it's gone" in client.get(f"/contracts/bulk/{job.id}").text
+
+
+def test_cynos_are_named_and_the_timeline_matches_the_map(db):
+    from app.services import haul_plan as hp
+    _world(db)
+    # From home to E (20 LY) needs a midpoint; then E -> C-N4OD; then home.
+    out = _plan(db, [_stop(10, 6, "E", 100_000), _stop(11, 3, "B", 400_000)],
+                [nomad("A", 1), nomad("B", 2)], start={1: 1, 2: 1}, end_id=1)
+    assert out["cynos"] and all(not c["system"].isdigit() for c in out["cynos"])
+    tl = hp.timeline(out)
+    assert [c["n"] for c in tl] == list(range(len(tl)))
+    assert tl[0]["kind"] == "start" and tl[0]["system"] == "AC2E-3"
+    assert any(c["kicker"] == "jump & load" for c in tl) and any(c["kicker"] == "arrive & unload" for c in tl)
+    payload, steps = hp.map_payload(db, out)
+    assert len(steps) == len(tl)
+    for c, st in zip(tl, steps):
+        if c["kind"] == "jump":
+            assert st["kind"] == "jump"
+            leg = payload["legs"][st["leg"]]
+            a, b = leg["jumps"][st["index"]][:2]
+            assert payload["nodes"][b]["n"] == c["system"]                # the right jump lights up
+        else:
+            assert st["stop"] is True

@@ -336,6 +336,7 @@ async def planner(request: Request, job: int = 0, db: Session = Depends(get_db))
         price["home"] = bulk_plan.price_breakdown(db, home, 0, 0) if home["jumps"] else None
         price["jobs"] = _split(db, sel, price)
         map_json, map_steps = hp.map_payload(db, data)
+        data["timeline"] = hp.timeline(data)
     sysname = {s.system_id: s.name for s in db.scalars(select(MapSystem).where(
         MapSystem.system_id.in_({v for v in (st.get("via") or {}).values()} | {x for x in [dest_id, end_id] if x})))}
     return render(request, "hauls_plan.html", st=st, open_jobs=open_jobs, chosen=chosen, stops=stops,

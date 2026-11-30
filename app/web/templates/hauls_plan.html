@@ -120,6 +120,49 @@
     {% endif %}
   </div>
 
+  {% if map_json %}
+  <details class="haul-map" open><summary class="sub">Map &amp; steps</summary>
+    <div class="jmap-card plan-map">
+      <div class="jmap-wrap">
+        <svg id="jmap" class="jmap" role="img" aria-label="Map of the haul plan"></svg>
+        <div class="jmap-tools"><button type="button" data-zoom="in">+</button><button type="button" data-zoom="out">−</button><button type="button" data-zoom="fit">⤢</button></div>
+        <div class="jmap-legend small"><span><i class="k leg-out"></i>empty</span><span><i class="k jump"></i>loaded</span><span><i class="k leg-home"></i>home</span>
+          <span><i class="k pickup"></i>pickup</span><span><i class="k hub"></i>destination</span><span><i class="k ring"></i>{{ map_json.range }} LY range</span></div>
+        {% with map=map_json, back='/hauls/plan' %}{% include "partials/schematic_form.html" %}{% endwith %}
+      </div>
+      <div class="jsteps tl">
+        <div class="jsteps-head"><strong>Step by step</strong><span class="spacer"></span>
+          <button type="button" class="small" data-step="prev" title="Previous (←)">‹</button><span class="small muted" id="jstep-pos">All</span><button type="button" class="small" data-step="next" title="Next (→)">›</button></div>
+        <ol class="tl-list">
+        {% for c in data.timeline %}
+          <li class="jstep tl-item tl-{{ c.kind }}{{ ' tl-load' if c.load }}{{ ' tl-unload' if c.unload }}" data-i="{{ loop.index0 }}" tabindex="0">
+            <span class="tl-dot">{{ c.n }}</span>
+            <div class="tl-card">
+              <div class="tl-kicker">{{ c.kicker }}</div>
+              <div class="tl-sys"><span class="tl-name">{{ c.system }}</span> {{ sec(c.sec) }} <span class="small muted">{{ c.region }}</span></div>
+              {% if c.structure or c.place %}<div class="tl-struct">{% if c.structure %}<span class="pill small chip">{{ c.structure }}</span>{% endif %}<span class="tl-place">{{ c.place }}</span></div>{% endif %}
+              <div class="tl-meta small">
+                {% if c.kind == 'jump' %}{{ '%.2f' | format(c.ly) }} LY jump · fatigue {{ mins(c.fatigue) }} · timer {{ mins(c.timer) }}{% endif %}
+                {% if c.wait and c.wait >= 1 %} · <span class="wait-text">wait {{ mins(c.wait) }}</span> first{% endif %}
+                {% if c.load %} · load {{ c.m3 | m3 }}{% if c.per | length > 1 %} ({% for n, m in c.per.items() %}{{ n }} {{ m | m3 }}{{ ', ' if not loop.last }}{% endfor %}){% endif %}{% endif %}
+                {% if c.unload %} · unload {{ c.m3 | m3 }}{% endif %}
+                {% if c.kind == 'gates' %}{{ c.gates if c.gates is not none else 'some' }} gates in (no cyno there){% endif %}
+                {% if c.kind == 'start' %}{{ c.pilots | join(', ') }}{% endif %}
+                {% if c.kind == 'jump' and not c.all %} · {{ c.pilots | join(', ') }}{% endif %}
+              </div>
+              {% if c.same_cyno or c.econ %}<div class="tl-badges">{% if c.same_cyno %}<span class="pill small ok">same cyno</span>{% endif %}{% if c.econ %}<span class="pill small econ">economizers{% if c.per and c.econ | length < c.per | length %}: {{ c.econ | join(', ') }}{% endif %}</span>{% endif %}</div>{% endif %}
+            </div>
+          </li>
+        {% endfor %}
+        </ol>
+      </div>
+    </div>
+    <script id="jmap-data" type="application/json">{{ map_json | tojson }}</script>
+    <script id="jmap-steps" type="application/json">{{ map_steps | tojson }}</script>
+    <script src="/static/jump-map.js?v={{ ASSET_V }}"></script>
+  </details>
+  {% endif %}
+
   <div class="sub">Trips</div>
   {% for tr in data.trips %}
   <div class="trip-card">
@@ -162,34 +205,7 @@
     <p class="small">{% for c in data.cynos %}{{ loop.index }}. {{ c.system }}{{ '  ·  ' if not loop.last }}{% endfor %}</p></details>
   {% endif %}
 
-  {% if map_json %}
-  <details class="haul-map" open><summary class="sub">Map</summary>
-    <div class="jmap-card plan-map">
-      <div class="jmap-wrap">
-        <svg id="jmap" class="jmap" role="img" aria-label="Map of the haul plan"></svg>
-        <div class="jmap-tools"><button type="button" data-zoom="in">+</button><button type="button" data-zoom="out">−</button><button type="button" data-zoom="fit">⤢</button></div>
-        <div class="jmap-legend small"><span><i class="k leg-out"></i>empty</span><span><i class="k jump"></i>loaded</span><span><i class="k leg-home"></i>home</span>
-          <span><i class="k pickup"></i>pickup</span><span><i class="k hub"></i>destination</span><span><i class="k ring"></i>{{ map_json.range }} LY range</span></div>
-        {% with map=map_json, back='/hauls/plan' %}{% include "partials/schematic_form.html" %}{% endwith %}
-      </div>
-      <div class="jsteps">
-        <div class="jsteps-head"><strong>Jumps</strong><span class="spacer"></span>
-          <button type="button" class="small" data-step="prev">‹</button><span class="small muted" id="jstep-pos">All</span><button type="button" class="small" data-step="next">›</button></div>
-        <ol class="jsteps-list">
-          {% set i = namespace(n=0) %}
-          {% for tr in data.trips %}{% for st in tr.steps if st.kind == 'jump' %}
-            <li class="jstep" data-i="{{ i.n }}" tabindex="0"><span class="jstep-n">{{ tr.n if tr.kind == 'haul' else '⌂' }}</span>
-              <span class="jstep-body">Jump to <strong>{{ st.to }}</strong>{% if st.wait >= 1 %} <span class="small muted">wait {{ mins(st.wait) }}</span>{% endif %}</span></li>
-            {% set i.n = i.n + 1 %}
-          {% endfor %}{% endfor %}
-        </ol>
-      </div>
-    </div>
-    <script id="jmap-data" type="application/json">{{ map_json | tojson }}</script>
-    <script id="jmap-steps" type="application/json">{{ map_steps | tojson }}</script>
-    <script src="/static/jump-map.js?v={{ ASSET_V }}"></script>
-  </details>
-  {% endif %}
+
 </section>
 <script>
 (() => {
