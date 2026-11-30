@@ -59,9 +59,12 @@ input.qty { width: 120px; text-align: right; padding: 3px 6px; }
 /* Same column widths in both views; the stock-level columns just go blank when the
    shopping list is off, so nothing moves. */
 .mat-table { width: 100%; table-layout: fixed; }
-.mat-table th:nth-child(1) { width: 32%; } .mat-table th:nth-child(2) { width: 13%; }
-.mat-table th:nth-child(3) { width: 21%; } .mat-table th:nth-child(4),
-.mat-table th:nth-child(5) { width: 11%; } .mat-table th:nth-child(6) { width: 12%; }
+/* Item | In stock | Value | Where | Min | Max | Buy / sell: stock and value sit close
+   together (both narrow, right-aligned) so Where gets the room. */
+.mat-table th:nth-child(1) { width: 27%; } .mat-table th:nth-child(2) { width: 10%; }
+.mat-table th:nth-child(3) { width: 9%; } .mat-table th:nth-child(4) { width: 27%; }
+.mat-table th:nth-child(5), .mat-table th:nth-child(6) { width: 8%; } .mat-table th:nth-child(7) { width: 11%; }
+.mat-table td:nth-child(3), .mat-table th:nth-child(3) { padding-left: 4px; }
 .mat-table td { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .mat-table input.qty { width: 100%; max-width: 130px; }
 #materials:not(.shop-mode) .mat-table td.shop-only > *, #materials:not(.shop-mode) .toolbar.shop-only > *,
@@ -163,7 +166,7 @@ button.star.partial, span.star.partial { color: var(--accent); }
 .pill.places-pill { color: var(--accent-2); border-color: #1f4f63; background: rgba(79, 179, 217, .1); font-weight: 600; }
 .pill.places-pill.warn { color: var(--warn); border-color: #5c4513; background: rgba(232, 163, 60, .1); }
 .grp-row.multi:hover .places-pill { box-shadow: 0 0 0 1px var(--accent-2); }
-.shop-mode .mat-table tr.grp-item.low td:nth-child(3) { box-shadow: inset 2px 0 0 var(--warn); }
+.shop-mode .mat-table tr.grp-item.low td:nth-child(4) { box-shadow: inset 2px 0 0 var(--warn); }
 input.qty.small-qty { padding: 2px 6px; font-size: 12px; }
 
 /* Tree lines: each division hangs off its structure and each container off its division

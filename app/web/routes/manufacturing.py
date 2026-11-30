@@ -288,6 +288,7 @@ async def page(request: Request, tab: str = "build", db: Session = Depends(get_d
         ctx["tree"] = _tree(db, res, data)
         ctx["quick_buy"] = _quick_buy(db, res, data)
         ctx["step_groups"] = _step_groups(db, res)
+        ctx["headroom"] = _headroom(res)
         ctx["build_order"] = _build_order(res)
         ctx.update(_price_ctx(db, data))
         ctx["buy_rows"] = _buy_rows(res)
@@ -306,7 +307,11 @@ async def page(request: Request, tab: str = "build", db: Session = Depends(get_d
             if r.get("enabled", True):
                 units[r["type_id"]] = units.get(r["type_id"], 0) + r["units"]
         ctx["export_total"] = sum(n * ((res.sell.get(t) or {}).get("export") or 0) for t, n in units.items())
-        ctx["shopping"] = "\n".join(f"{res.names.get(t, t)} {n}" for t, n in sorted(
+        pct = float(s.get("buy_buffer_pct", 15) or 0)
+        ctx["buffer_pct"] = pct
+        ctx["buffered"] = {t: mfg.buffered(n, pct) for t, n in res.plan.buy.items()}
+        ctx["buffer_isk"] = sum((ctx["buffered"][t] - n) * res.price.get(t, 0) for t, n in res.plan.buy.items())
+        ctx["shopping"] = "\n".join(f"{res.names.get(t, t)} {ctx['buffered'][t]}" for t, n in sorted(
             res.plan.buy.items(), key=lambda kv: res.names.get(kv[0], "")) if n > 0)
         ctx["fee_pct"] = supply.sell_fee_pct(s)
         ctx["sale_channels"] = supply.SALE_CHANNELS
@@ -450,7 +455,39 @@ def _step_groups(db: Session, res: mfg.Result) -> list[dict]:
                     "waste": sum(st.waste_isk for st in sts), "top": any(st.row is not None for st in sts),
                     "depth": min(st.depth for st in sts),
                     "where": {st.facility.name for st in sts}, "buyable": [st.type_id for st in sts if st.row is None]})
-    return sorted(out, key=lambda g: (not g["top"], g["depth"], g["group"]))
+    # Build order: what goes into something comes first (stage 1 = needs nothing made),
+    # so the hulls on the build list are last.
+    stage = {it["type_id"]: n for n, items in enumerate(_build_order(res), 1) for it in items}
+    for g in out:
+        g["stage"] = min(stage.get(st.type_id, 99) for st in g["steps"])
+        g["steps"].sort(key=lambda st: (stage.get(st.type_id, 99), res.names.get(st.type_id, "")))
+    return sorted(out, key=lambda g: (g["stage"], g["top"], g["group"]))
+
+
+def _headroom(res: mfg.Result) -> dict[int, dict]:
+    """Per item made: how many more runs what's left on hand (after the whole build has
+    taken its share) would cover, and which material runs out first. 'Build 40 instead
+    of 26' is safe when the extra fits here."""
+    p = res.plan
+    left = {t: n - p.from_stock.get(t, 0) for t, n in (res.stock or {}).items()}
+    out = {}
+    for st in p.steps:
+        if not st.runs or not st.materials:
+            continue
+        best, limit = None, None
+        for m, total in st.materials.items():
+            per_run = total / st.runs
+            if per_run <= 0:
+                continue
+            can = int(max(0, left.get(m, 0)) // per_run)
+            if best is None or can < best:
+                best, limit = can, m
+        if best:
+            out[st.type_id] = {"runs": best, "units": best * st.recipe.units_per_run,
+                               "limit": res.names.get(limit, str(limit))}
+        elif best == 0 and limit is not None and res.stock:
+            out[st.type_id] = {"runs": 0, "units": 0, "limit": res.names.get(limit, str(limit))}
+    return out
 
 
 def _build_order(res: mfg.Result) -> list[list[dict]]:
@@ -553,9 +590,11 @@ async def edit_row(request: Request, i: int, db: Session = Depends(get_db)):
         if "me" in form:
             r["me"] = max(0, min(_int(form.get("me"), r["me"]), 10))
         if "te" in form:
-            r["te"] = max(0, min(_int(form.get("te"), r["te"]), 20))
+            r["te"] = mfg.even_te(_int(form.get("te"), r["te"]))
         if "bpo" in form:
             r["bpo"] = form.get("bpo") == "1"
+            if r["bpo"]:
+                r["runs_per_job"] = None          # an original runs everything in one job
         if "runs_per_job" in form:
             r["runs_per_job"] = _int(form.get("runs_per_job")) or None
         if "enabled" in form:
@@ -1086,6 +1125,8 @@ async def save_price_settings(request: Request, db: Session = Depends(get_db)):
         vals["sell_market"] = str(form.get("sell_market"))
     if form.get("sell_mode") in supply.SELL_MODES:
         vals["sell_mode"] = str(form.get("sell_mode"))
+    if "buy_buffer_pct" in form:
+        vals["buy_buffer_pct"] = max(0.0, min(_float(form.get("buy_buffer_pct")) or 0.0, 200.0))
     cur = mfg.settings(db)
     known = {rule_label(db, e): e for e in list(cur.get("never_build") or []) + list((cur.get("fixed_buy") or {}))}
     if "never_build" in form:

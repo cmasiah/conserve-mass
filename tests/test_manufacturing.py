@@ -280,7 +280,7 @@ def test_tree_merges_rows_groups_raw_and_bulk_buys(client, seeded, monkeypatch):
     from app.web.routes.manufacturing import _build_order, _step_groups
     assert [[it["type_id"] for it in stage] for stage in _build_order(res)] == [[GEL], [PART], [HULL]]
     groups = _step_groups(seeded, res)
-    assert groups[0]["top"] and groups[0]["jobs"] == 4 and sum(len(g["steps"]) for g in groups) == len(res.plan.steps)
+    assert groups[-1]["top"] and groups[-1]["jobs"] == 4 and groups[0]["stage"] == 1 and sum(len(g["steps"]) for g in groups) == len(res.plan.steps)
     qb = _quick_buy(seeded, res, data)
     assert PART in {it["type_id"] for g in qb for it in g["items"]} and HULL not in {it["type_id"] for g in qb for it in g["items"]}
     page = client.get("/industry/manufacturing").text
@@ -865,3 +865,61 @@ def test_tree_marks_lines_stock_covers_as_no_action(client, seeded, monkeypatch)
     assert m["total"] == pytest.approx(res.total_before) and m["profit"] == pytest.approx(res.profit)
     assert m["per_unit"]["cost"] == pytest.approx(res.total_before / 2)
     assert [c[0] for c in m["costs"]] == ["Materials to buy", "Materials from stock", "Job fees", "Blueprint copies"]
+
+
+def test_original_runs_all_hulls_in_one_job_and_saves_materials(client, seeded, monkeypatch):
+    from app.services import mfg
+    csrf = _naglfar_x2(client, seeded, monkeypatch)
+    client.post("/industry/manufacturing/row/0", data={"csrf": csrf, "units": "5"})
+    seeded.expire_all()
+    copies = mfg.compute(seeded, mfg.project_data(mfg.draft(seeded)))
+    hull = [st for st in copies.plan.steps if st.type_id == HULL][0]
+    assert hull.jobs == [1, 1, 1, 1, 1]
+    client.post("/industry/manufacturing/row/0", data={"csrf": csrf, "bpo": "1"})
+    seeded.expire_all()
+    orig = mfg.compute(seeded, mfg.project_data(mfg.draft(seeded)))
+    hull = [st for st in orig.plan.steps if st.type_id == HULL][0]
+    assert hull.jobs == [5]
+    # One 5-run job rounds each material once: never more, here less, than five 1-run jobs.
+    assert orig.before.demand[PART] <= copies.before.demand[PART]
+    assert sum(orig.before.need.values()) < sum(copies.before.need.values()) or orig.before.demand[PART] < copies.before.demand[PART]
+
+
+def test_spare_stock_headroom_and_ordered_jobs(client, seeded, monkeypatch):
+    from app.models import Asset, AssetWatch
+    from app.services import mfg
+    from app.web.routes.manufacturing import _headroom
+    _naglfar_x2(client, seeded, monkeypatch)
+    S = 1_035_000_000_001
+    seeded.add(AssetWatch(kind="site", target_id=S, label="Hangar"))
+    seeded.add(Asset(item_id=1, owner_type="character", owner_id=1, type_id=PART, quantity=45, location_id=S, site_id=S))
+    seeded.add(Asset(item_id=2, owner_type="character", owner_id=1, type_id=TRIT, quantity=10_000_000, location_id=S, site_id=S))
+    seeded.commit()
+    res = mfg.compute(seeded, mfg.project_data(mfg.draft(seeded)))
+    hull = next(st for st in res.plan.steps if st.type_id == HULL)
+    per_run = hull.materials[PART] / hull.runs
+    hr = _headroom(res)[HULL]
+    assert hr["runs"] == int((45 - res.plan.from_stock[PART]) // per_run) and hr["limit"] == "Capital Armor Plates"
+    page = client.get("/industry/manufacturing").text
+    assert "Spare stock" in page and "steps-total" in page and "runs out first" in page
+    # Jobs come in build order: the hull (build list) last.
+    from app.web.routes.manufacturing import _step_groups
+    groups = _step_groups(seeded, res)
+    assert groups[-1]["top"] and [g["stage"] for g in groups] == sorted(g["stage"] for g in groups)
+
+
+def test_shopping_list_buys_extra_rounded_up(client, seeded, monkeypatch):
+    from app.services import mfg
+    assert mfg.buffered(48_629_204, 15) == 56_000_000
+    assert mfg.buffered(1_000, 15) == 1_200 and mfg.buffered(10, 15) == 12 and mfg.buffered(5, 0) == 5
+    assert mfg.even_te(15) == 14 and mfg.even_te(17) == 16 and mfg.even_te(25) == 20 and mfg.even_te(-3) == 0
+    csrf = _naglfar_x2(client, seeded, monkeypatch)
+    page = client.get("/industry/manufacturing").text
+    assert "Shopping list" in page and 'name="buy_buffer_pct" value="15"' in page
+    client.post("/industry/manufacturing/settings/prices", data={"csrf": csrf, "buy_buffer_pct": "0", "back": "build"})
+    seeded.expire_all()
+    s = mfg.settings(seeded)
+    assert s["buy_buffer_pct"] == 0 and s["me"] == 10                 # nothing else touched
+    client.post("/industry/manufacturing/row/0", data={"csrf": csrf, "te": "15"})
+    seeded.expire_all()
+    assert mfg.project_data(mfg.draft(seeded))["rows"][0]["te"] == 14

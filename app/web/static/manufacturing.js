@@ -254,3 +254,36 @@ document.addEventListener('keydown', e => {
   }, true);
   if (location.hash.length > 1) setTimeout(() => goTo(location.hash.slice(1)), 50);
 })();
+
+// ME / TE steppers: arrows, the mouse wheel and typing; TE moves in steps of 2 and an
+// odd number rounds down (15 -> 14). A change saves the row like any other edit.
+function stepNorm(inp, v) {
+  const step = +inp.dataset.step || 1, min = +inp.dataset.min || 0, max = +(inp.dataset.max || 1e9);
+  v = Math.max(min, Math.min(max, Math.floor(+v || 0)));
+  return v - (v - min) % step;
+}
+function stepBy(inp, dir) {
+  const next = stepNorm(inp, (+inp.value || 0) + dir * (+inp.dataset.step || 1));
+  if (String(next) === inp.value) return;
+  inp.value = next;
+  inp.dispatchEvent(new Event('change', { bubbles: true }));
+}
+document.addEventListener('click', e => {
+  const b = e.target.closest('.stepper .st-up, .stepper .st-dn');
+  if (!b) return;
+  e.preventDefault();
+  stepBy(b.closest('.stepper').querySelector('input'), b.classList.contains('st-up') ? 1 : -1);
+});
+document.addEventListener('wheel', e => {
+  const inp = e.target.closest && e.target.closest('.stepper');
+  if (!inp) return;
+  e.preventDefault();
+  stepBy(inp.querySelector('input'), e.deltaY < 0 ? 1 : -1);
+}, { passive: false });
+document.addEventListener('change', e => {
+  const inp = e.target;
+  if (inp.matches && inp.matches('.stepper input')) {
+    const v = String(stepNorm(inp, inp.value));
+    if (v !== inp.value) inp.value = v;
+  }
+}, true);

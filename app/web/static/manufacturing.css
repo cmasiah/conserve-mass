@@ -329,3 +329,19 @@ button.tn-src:hover { border-color: var(--accent); }
 .money-grid { align-items: start; }
 table.list-table { overflow: visible; }
 .sell-table .chosen-cell { background: rgba(63,185,80,.07); box-shadow: inset 2px 0 0 var(--ok); }
+/* ME / TE steppers */
+.stepper { display: inline-flex; align-items: stretch; }
+.stepper input { border-top-right-radius: 0; border-bottom-right-radius: 0; text-align: right; }
+.st-btns { display: inline-flex; flex-direction: column; }
+.st-btns button { padding: 0 5px; font-size: 7px; line-height: 1; height: 50%; border-radius: 0; border-left: 0; }
+.st-btns .st-up { border-top-right-radius: 6px; }
+.st-btns .st-dn { border-bottom-right-radius: 6px; }
+/* Build list: BPC cost in faint orange; fee badge by the sell price */
+.bpc-edit > summary { color: #e8a25a; opacity: .85; font-weight: 600; }
+.bpc-edit > summary:hover { background: rgba(232,163,60,.1); }
+.bpc-edit > summary:not(.set) { opacity: .55; font-weight: 400; }
+.fee-badge { cursor: help; margin-right: 4px; font-size: 13px; vertical-align: middle; }
+.row-price, .row-bpc { white-space: nowrap; }
+.headroom { color: var(--ok); cursor: help; font-weight: 600; }
+.headroom.none { color: var(--muted); font-weight: 400; }
+.steps-total td { border-top: 1px solid var(--line); font-weight: 600; background: var(--panel-2); }
