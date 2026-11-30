@@ -296,6 +296,17 @@ async def after_sync(corp_id: int, token: str) -> None:
             db.commit()
 
     with session_scope() as db:
+        # Corp names for contracts issued on a corp's behalf (shown as "from <corp>").
+        corp_ids = {c.issuer_corp_id for c in db.scalars(select(Contract).where(
+            Contract.corporation_id == corp_id, Contract.issuer_corp_id.is_not(None)))
+            if c.for_corporation}
+        try:
+            await resolver.resolve_names(db, corp_ids)
+            db.commit()
+        except Exception as e:  # noqa: BLE001 — names are cosmetic; never stop the sync
+            db.rollback()
+            log.info("Corp names unavailable: %s", e)
+    with session_scope() as db:
         if unavailable:
             from app.services.jump import _set_json
             _set_json(db, NO_ITEMS_KEY, sorted(_no_items(db) | unavailable))
@@ -348,6 +359,13 @@ async def after_sync(corp_id: int, token: str) -> None:
         for cid, rows in got.items():
             hauls.store_return_items(db, cid, rows)
         db.flush()
+        for loc_id in set(hauls.locate_returns(db)):          # where each return was made
+            try:
+                await resolver.resolve_location(db, loc_id, token, source="bulk-return")
+            except Exception as e:  # noqa: BLE001 — unknown place: shown as such
+                log.info("Return location %s unavailable: %s", loc_id, e)
+        db.flush()
+        hauls.locate_returns(db)
         for job in db.scalars(select(BulkJob).where(BulkJob.status.in_(OPEN_JOB))):
             if job.returns:
                 hauls.close_out(db, job)
@@ -381,7 +399,7 @@ def remember_issued(db: Session, corp_id: int, rows: list[dict]) -> None:
     when it changed."""
     from app.services.jump import _set_json
     keep = ("contract_id", "type", "status", "issuer_corporation_id", "for_corporation",
-            "assignee_id", "price", "title", "date_issued", "date_completed")
+            "assignee_id", "price", "title", "start_location_id", "date_issued", "date_completed")
     ours = [{k: r.get(k) for k in keep} for r in rows
             if r.get("type") in ("item_exchange", "courier")
             and r.get("issuer_corporation_id") == corp_id and r.get("for_corporation")

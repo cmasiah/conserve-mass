@@ -260,7 +260,12 @@ def plan(db: Session, o: Options) -> dict:
         if trip:
             out["trips"].append(trip)
     out["totals"] = _totals(out["trips"])
-    out["cynos"] = [{"system_id": sid, "system": names.get(sid) or str(sid)} for sid in dict.fromkeys(lit)]
+    lit_names = {s.system_id: s.name for s in db.scalars(select(MapSystem).where(
+        MapSystem.system_id.in_(set(lit))))} if lit else {}
+    out["cynos"] = [{"system_id": sid, "system": lit_names.get(sid) or names.get(sid) or str(sid)}
+                    for sid in dict.fromkeys(lit)]
+    d = db.get(MapSystem, o.dest_id)
+    out["dest"] = {"system": d.name, "sec": round(d.security, 1), "region": d.region_name or ""} if d else {}
     out["lead"] = lead.p.name
     out["range"] = lead.p.range_ly
     return out
@@ -277,6 +282,9 @@ def _jump_steps(r: Route, jfs: list[_JF], fit_of: dict[int, Fit], t: float, lit:
             j.jump(depart, lg.ly)
             j.pos = lg.to.system_id
         steps.append({"kind": "jump", "frm_id": lg.frm.system_id, "to_id": lg.to.system_id,
+                      "frm": lg.frm.name, "frm_sec": round(lg.frm.security, 1),
+                      "frm_region": lg.frm.region_name or "", "region": lg.to.region_name or "",
+                      "fatigue": round(max(j.fatigue for j in jfs), 1),
                       "to": lg.to.name, "sec": round(lg.to.security, 1), "ly": round(lg.ly, 3),
                       "wait": round(depart - t, 1), "t": round(depart, 1), "loaded": loaded,
                       "fuel": fuel, "lit_before": lg.to.system_id in lit,
@@ -330,7 +338,8 @@ def _fly_trip(db: Session, n: int, grp: list[tuple[Stop, float]], jfs: list[_JF]
             aboard[j.p.character_id] += m3 * share[j.p.character_id]
         fit_now = {j.p.character_id: smallest_fit(j.p, aboard[j.p.character_id]) for j in jfs}
         econ = [j.p.name for j in jfs if fit_now[j.p.character_id].ore == 0]
-        steps.append({"kind": "load", "at": s.system, "place": s.place, "structure": s.structure,
+        steps.append({"kind": "load", "at": s.system, "at_id": s.system_id, "sec": s.sec,
+                      "type_id": s.type_id, "place": s.place, "structure": s.structure,
                       "m3": round(m3), "per": per, "t": round(t, 1), "econ": econ,
                       "fits": {j.p.name: fit_now[j.p.character_id].label for j in jfs}})
         stops_out.append({"key": s.key, "system": s.system, "system_id": s.system_id,
@@ -343,7 +352,7 @@ def _fly_trip(db: Session, n: int, grp: list[tuple[Stop, float]], jfs: list[_JF]
             steps += st
             legs.append((f"Trip {n} · loaded", "loaded", r))
     t += STOP_MIN
-    steps.append({"kind": "unload", "at": names.get(o.dest_id) or str(o.dest_id),
+    steps.append({"kind": "unload", "at": names.get(o.dest_id) or str(o.dest_id), "at_id": o.dest_id,
                   "m3": round(total), "t": round(t, 1)})
     return _trip_dict(n, "haul", steps, legs, jfs, t0, t, total, stops_out, load)
 
@@ -410,9 +419,73 @@ def leg_totals(trips: list[dict], kinds=("home",)) -> dict:
 
 # ------------------------------------------------------------------ map
 
+def timeline(data: dict) -> list[dict]:
+    """The whole plan as one numbered list of cards (what the map walks through): a start
+    per trip, each jump (merged with the load or unload at the system it lands in), gate
+    legs and stops. Each card carries `map`: what to highlight on the map."""
+    out: list[dict] = []
+    li = 0                                          # index into the map's legs
+    dest = data.get("dest") or {}
+    for tr in data.get("trips", []):
+        legs = [r for _t, _f, r in tr["legs"] if r.legs]
+        jump_pos = [(li + i, k) for i, r in enumerate(legs) for k in range(len(r.legs))]
+        li += len(legs)
+        jn = 0
+        steps = tr["steps"]
+        first = next((s for s in steps if s["kind"] == "jump"), None)
+        trip = ("Trip " + str(tr["n"])) if tr["kind"] == "haul" else "Home"
+        if first:
+            out.append({"kicker": f"{trip} · start", "kind": "start", "system": first["frm"],
+                        "sec": first["frm_sec"], "region": first["frm_region"],
+                        "pilots": [j["pilot"] for j in tr["jfs"]],
+                        "map": {"kind": "stop", "stop": True, "leg": -1, "index": 0,
+                                "from_id": first["frm_id"], "to_id": first["frm_id"]}})
+        i = 0
+        while i < len(steps):
+            st = steps[i]
+            nxt = steps[i + 1] if i + 1 < len(steps) else None
+            if st["kind"] == "jump":
+                leg, k = jump_pos[jn] if jn < len(jump_pos) else (-1, 0)
+                jn += 1
+                card = {"kicker": "jump", "kind": "jump", "system": st["to"], "sec": st["sec"],
+                        "region": st["region"], "ly": st["ly"], "fatigue": st["fatigue"],
+                        "timer": st["cooldown"], "wait": st["wait"], "same_cyno": st["lit_before"],
+                        "pilots": st["pilots"], "all": len(st["pilots"]) == len(tr["jfs"]),
+                        "map": {"kind": "jump", "leg": leg, "index": k,
+                                "from_id": st["frm_id"], "to_id": st["to_id"]}}
+                if nxt and nxt["kind"] in ("load", "unload") and nxt.get("at_id") == st["to_id"]:
+                    card.update(_stop_fields(nxt))
+                    card["kicker"] = "jump & load" if nxt["kind"] == "load" else "arrive & unload"
+                    i += 1
+                out.append(card)
+            elif st["kind"] == "gates":
+                out.append({"kicker": "gate in", "kind": "gates", "system": st["to"], "gates": st["gates"],
+                            "map": {"kind": "stop", "stop": True, "leg": -1, "index": 0,
+                                    "from_id": st["to_id"], "to_id": st["to_id"]}})
+            else:
+                card = {"kicker": "load" if st["kind"] == "load" else "unload", "kind": st["kind"],
+                        "system": st["at"], "sec": st.get("sec") if st["kind"] == "load" else dest.get("sec"),
+                        "region": "" if st["kind"] == "load" else dest.get("region", ""),
+                        "map": {"kind": "stop", "stop": True, "leg": -1, "index": 0,
+                                "from_id": st.get("at_id"), "to_id": st.get("at_id")}}
+                card.update(_stop_fields(st))
+                out.append(card)
+            i += 1
+    for n, c in enumerate(out):
+        c["n"] = n
+    return out
+
+
+def _stop_fields(st: dict) -> dict:
+    if st["kind"] == "load":
+        return {"structure": st.get("structure"), "type_id": st.get("type_id"), "place": st.get("place"),
+                "m3": st["m3"], "per": st.get("per") or {}, "econ": st.get("econ") or [], "load": True}
+    return {"m3": st["m3"], "unload": True}
+
+
 def map_payload(db: Session, data: dict) -> tuple[dict | None, list[dict]]:
-    """The plan on the jump map (empty legs out, loaded legs in, the trip home) and one
-    map step per jump, in order, to walk through it."""
+    """The plan on the jump map (empty legs out, loaded legs in, the trip home) and the
+    map part of each timeline card, in the same order."""
     legs = [lg for tr in data.get("trips", []) for lg in tr["legs"] if lg[2].legs]
     if not legs:
         return None, []
@@ -427,6 +500,4 @@ def map_payload(db: Session, data: dict) -> tuple[dict | None, list[dict]]:
     if data.get("dest_id") in idx:
         roles[str(idx[data["dest_id"]])] = "end"
     payload["roles"] = roles
-    steps = [{"leg": li, "index": k, "from_id": lg.frm.system_id, "to_id": lg.to.system_id}
-             for li, (_t, _f, r) in enumerate(legs) for k, lg in enumerate(r.legs)]
-    return payload, steps
+    return payload, [c["map"] for c in timeline(data)]

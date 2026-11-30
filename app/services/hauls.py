@@ -239,6 +239,7 @@ def ledger(db: Session, job: BulkJob) -> list[dict]:
             ln["unit_m3"] = ln["unit_m3"] or (it.unit_m3 or 0)
             ln["unit_value"] = ln["unit_value"] or (it.unit_value or 0)
     sent, back = returned_items(job)
+    at_dest = delivered_items(job)
     for tid in set(sent) | set(back):
         ln = lines.get(tid)
         if ln is None:          # returned but never received in this job: flagged as extra
@@ -246,6 +247,7 @@ def ledger(db: Session, job: BulkJob) -> list[dict]:
                                "returned": 0, "unit_m3": 0, "unit_value": 0}
         ln["returned"] = sent.get(tid, 0)
         ln["back"] = back.get(tid, 0)
+        ln["at_dest"] = at_dest.get(tid, 0)
     names = _names(db, set(lines))
     from app.services.bulk_plan import VOLUMES_KEY
     from app.services.jump import _get_json
@@ -256,8 +258,12 @@ def ledger(db: Session, job: BulkJob) -> list[dict]:
         qty = ln["received"] + ln["awaiting"]
         ln["m3"] = qty * ln["unit_m3"]
         ln["value"] = qty * ln["unit_value"]
-        ln["hauled_pct"] = ln["hauled"] / ln["received"] if ln["received"] else 0
         ln.setdefault("back", 0)
+        ln.setdefault("at_dest", 0)
+        # Contracted back at the destination = hauled there, ticked or not. (Returned at
+        # a pickup = handed back without hauling: not counted.)
+        ln["hauled"] = max(ln["hauled"], min(ln["at_dest"], ln["received"]))
+        ln["hauled_pct"] = ln["hauled"] / ln["received"] if ln["received"] else 0
         ln["returned_pct"] = min(ln["returned"] / ln["received"], 1) if ln["received"] else 0
         ln["extra"] = max(ln["returned"] - ln["received"] - ln["awaiting"], 0)
     return sorted(lines.values(), key=lambda ln: (-ln["m3"], ln["name"]))
@@ -347,6 +353,9 @@ def summary(db: Session, job: BulkJob) -> dict:
     dest = db.get(MapSystem, job.dest_system_id) if job.dest_system_id else None
     led = ledger(db, job) if job.returns else []
     returned_pct = _returned_share(led)
+    # Goods contracted back at the destination were hauled, ticked or not.
+    m3_acc = sum(c.volume_m3 or 0 for c in acc)
+    m3_hauled = max(m3_hauled, _returned_share(led, "at_dest") * m3_acc)
     active = [r for r in job.returns if r.status not in RETURN_FAILED]
     if job.status in ("delivered", "closed"):
         stage = "closed"
@@ -425,6 +434,8 @@ def _fill(ret: BulkReturn, r: dict) -> None:
     ret.price_isk = r.get("price") if r.get("type") == "item_exchange" else None
     ret.date_issued = _dt(r.get("date_issued"))
     ret.date_completed = _dt(r.get("date_completed"))
+    if r.get("start_location_id"):
+        ret.location_id = r["start_location_id"]
 
 
 def sync_returns(db: Session, issued: list[dict]) -> list[int]:
@@ -466,6 +477,11 @@ def store_return_items(db: Session, contract_id: int, rows: list[dict] | None) -
     ret.items_loaded = True
 
 
+def at_destination(job: BulkJob, ret: BulkReturn) -> bool:
+    """Contracted at the job's destination system: the goods were hauled there."""
+    return bool(job.dest_system_id and ret.system_id == job.dest_system_id)
+
+
 def returned_items(job: BulkJob) -> tuple[dict[int, int], dict[int, int]]:
     """({type: qty} in live returns, {type: qty} in returns they accepted)."""
     sent: dict[int, int] = {}
@@ -480,17 +496,29 @@ def returned_items(job: BulkJob) -> tuple[dict[int, int], dict[int, int]]:
     return sent, back
 
 
-def _returned_share(led: list[dict]) -> float:
-    """Share of received goods contracted back, by m3 (units when volumes are unknown)."""
+def delivered_items(job: BulkJob) -> dict[int, int]:
+    """{type: qty} in live returns contracted at the destination (= hauled there)."""
+    out: dict[int, int] = {}
+    for ret in job.returns:
+        if ret.status in RETURN_FAILED or not at_destination(job, ret):
+            continue
+        for it in ret.items:
+            out[it.type_id] = out.get(it.type_id, 0) + it.quantity
+    return out
+
+
+def _returned_share(led: list[dict], key: str = "returned") -> float:
+    """Share of received goods contracted back (key="at_dest": back at the destination),
+    by m3 (units when volumes are unknown)."""
     have = [ln for ln in led if ln["received"]]
     if not have:
         return 0.0
     if all(ln["unit_m3"] for ln in have):
         tot = sum(ln["received"] * ln["unit_m3"] for ln in have)
-        got = sum(min(ln["returned"], ln["received"]) * ln["unit_m3"] for ln in have)
+        got = sum(min(ln.get(key, 0), ln["received"]) * ln["unit_m3"] for ln in have)
     else:
         tot = sum(ln["received"] for ln in have)
-        got = sum(min(ln["returned"], ln["received"]) for ln in have)
+        got = sum(min(ln.get(key, 0), ln["received"]) for ln in have)
     return got / tot if tot else 0.0
 
 
@@ -551,6 +579,8 @@ def link_return(db: Session, job: BulkJob, contract_id: int) -> BulkReturn:
     row = next((r for r in _get_json(db, ISSUED_KEY, []) or [] if r["contract_id"] == contract_id), None)
     if row:
         _fill(ret, row)
+        db.flush()
+        locate_returns(db)
     d = _dismissed(db)
     d.get(job.id, set()).discard(contract_id)
     _save_dismissed(db, d)
@@ -578,3 +608,21 @@ def dismiss(db: Session, job: BulkJob, contract_id: int) -> None:
 def multi_code(db: Session, job: BulkJob) -> list[dict]:
     from app.services.jump import _get_json
     return [m for m in (_get_json(db, MULTI_KEY, []) or []) if job.code in m["codes"]]
+
+
+def locate_returns(db: Session) -> list[int]:
+    """Fill each return's system from its location (known stations/structures). Returns
+    the location ids still unknown (to resolve from ESI)."""
+    from app.models import Location
+    unknown = []
+    for ret in db.scalars(select(BulkReturn).where(BulkReturn.location_id.is_not(None),
+                                                   BulkReturn.system_id.is_(None))):
+        loc = db.get(Location, ret.location_id)
+        sysrow = db.get(MapSystem, ret.location_id)      # a system id itself (rare)
+        if loc is not None and loc.system_id:
+            ret.system_id = loc.system_id
+        elif sysrow is not None:
+            ret.system_id = sysrow.system_id
+        else:
+            unknown.append(ret.location_id)
+    return unknown

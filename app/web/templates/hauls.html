@@ -35,7 +35,7 @@
     <tbody>
     {% for c in inbox %}
       <tr><td class="small">{{ c.date_issued | delta(now) }}</td>
-        <td>{{ c.customer.name if c.customer and c.customer.name else c.issuer_id }}</td>
+        <td>{{ c.from_name }}{% if c.via_name %} <span class="small muted">via {{ c.via_name }}</span>{% endif %}</td>
         <td class="small">{{ c.start_location.name if c.start_location else '?' }}</td>
         <td class="num">{{ c.volume_m3 | m3 }}</td>
         <td class="num">{% if c.price_isk %}asks {{ c.price_isk | isk }}{% elif c.reward_isk %}pays {{ c.reward_isk | isk }}{% else %}0{% endif %}</td>
@@ -65,7 +65,7 @@
     <tr>
       <td><a href="/contracts/{{ c.contract_id }}" class="stage stage-{{ r.stage }}">{{ r.label }}</a></td>
       <td class="small muted">Courier</td>
-      <td><a href="/customers/{{ c.issuer_id }}">{{ c.customer.name if c.customer and c.customer.name else c.issuer_id }}</a></td>
+      <td><a href="/customers/{{ c.issuer_id }}">{{ c.from_name }}</a>{% if c.via_name %} <span class="small muted">via {{ c.via_name }}</span>{% endif %}</td>
       <td class="small">{{ (c.start_location.system_name if c.start_location else '?') }} → {{ (c.end_location.system_name if c.end_location else '?') }}</td>
       <td class="num">{{ c.volume_m3 | m3 }}</td>
       <td></td>

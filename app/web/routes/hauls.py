@@ -93,7 +93,9 @@ def job_page(request: Request, job_id: int, db: Session = Depends(get_db)):
                   suggestions=hauls.suggestions(db, job), multi=hauls.multi_code(db, job),
                   extras=[ln for ln in ledger if ln["extra"]],
                   short=[ln for ln in ledger if ln["received"] and ln["returned"] < ln["received"]],
-                  RETURN_FAILED=hauls.RETURN_FAILED)
+                  RETURN_FAILED=hauls.RETURN_FAILED,
+                  sysnames={m.system_id: m.name for m in db.scalars(select(MapSystem).where(
+                      MapSystem.system_id.in_({r.system_id for r in job.returns if r.system_id})))})
 
 
 def _job(db: Session, job_id: int) -> BulkJob:
@@ -336,6 +338,7 @@ async def planner(request: Request, job: int = 0, db: Session = Depends(get_db))
         price["home"] = bulk_plan.price_breakdown(db, home, 0, 0) if home["jumps"] else None
         price["jobs"] = _split(db, sel, price)
         map_json, map_steps = hp.map_payload(db, data)
+        data["timeline"] = hp.timeline(data)
     sysname = {s.system_id: s.name for s in db.scalars(select(MapSystem).where(
         MapSystem.system_id.in_({v for v in (st.get("via") or {}).values()} | {x for x in [dest_id, end_id] if x})))}
     return render(request, "hauls_plan.html", st=st, open_jobs=open_jobs, chosen=chosen, stops=stops,

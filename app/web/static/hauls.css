@@ -94,3 +94,49 @@ form.lad button { margin-top: 4px; }
 .pill.incursion { color: #fff; background: #8b2e2e; border-color: #c24a4a; font-weight: 700; letter-spacing: .02em; }
 .kpis .kpi-bad { border-color: var(--bad); }
 .kpis .kpi-bad .v { color: var(--bad); }
+
+/* Haul planner: map + step-by-step timeline on its right */
+.plan-map.jmap-card { grid-template-columns: minmax(0, 1fr) 400px; }
+@media (max-width: 1100px) { .plan-map.jmap-card { grid-template-columns: 1fr; } }
+.plan-map .jsteps { max-height: 720px; }
+.tl-list { list-style: none; margin: 0; padding: 10px 12px 14px; overflow-y: auto; position: relative; }
+.tl-item { position: relative; display: grid; grid-template-columns: 30px 1fr; gap: 10px; padding-bottom: 10px; cursor: pointer; outline: none; }
+.tl-item::before { content: ''; position: absolute; left: 14px; top: 30px; bottom: -2px; width: 2px; background: var(--line); }
+.tl-item:last-child::before { display: none; }
+.tl-dot { width: 28px; height: 28px; border-radius: 50%; display: grid; place-items: center; font-size: 12px; font-weight: 700;
+  border: 2px solid var(--accent); color: var(--text); background: var(--panel); z-index: 1; font-variant-numeric: tabular-nums; }
+.tl-card { border: 1px solid var(--line); border-radius: 10px; padding: 8px 10px; background: rgba(255,255,255,.015);
+  transition: border-color .12s, transform .12s; min-width: 0; }
+.tl-item:hover .tl-card { border-color: var(--accent); transform: translateX(2px); }
+.tl-item.active .tl-card { border-color: var(--accent); box-shadow: 0 0 0 1px var(--accent) inset; background: rgba(232,163,60,.06); }
+.tl-item.active .tl-dot { background: var(--accent); color: #111; }
+.tl-kicker { font-size: 10.5px; font-weight: 700; text-transform: uppercase; letter-spacing: .08em; color: var(--accent); }
+.tl-sys { display: flex; align-items: baseline; gap: 6px; flex-wrap: wrap; margin-top: 1px; }
+.tl-name { font-size: 16px; font-weight: 700; }
+.tl-struct { display: flex; align-items: center; gap: 6px; margin-top: 4px; min-width: 0; }
+.tl-struct .chip { color: #6cc4ea; border-color: rgba(79,179,217,.5); flex: none; }
+.tl-place { font-size: 12.5px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; border: 1px dashed var(--line); border-radius: 6px; padding: 1px 6px; }
+.tl-meta { color: var(--muted); margin-top: 4px; }
+.tl-badges { display: flex; gap: 4px; flex-wrap: wrap; margin-top: 4px; }
+.wait-text { color: #f0a75a; font-weight: 700; }
+/* kinds */
+.tl-start .tl-dot { border-color: #6cc4ea; }
+.tl-start .tl-kicker { color: #6cc4ea; }
+.tl-load .tl-dot { border-color: #6cc4ea; }
+.tl-load .tl-kicker { color: #6cc4ea; }
+.tl-unload .tl-dot { border-color: var(--ok); }
+.tl-unload .tl-kicker { color: var(--ok); }
+.tl-gates .tl-dot { border-style: dashed; }
+.tl-list .jstep, .tl-list .jstep.active, .tl-list .jstep:hover { background: none; border-left: 0; box-shadow: none; padding-left: 0; }
+
+/* Job page tables: fold, search, filter, sort, pages */
+.fold-body.tt-body { border-top-left-radius: 0; border-top-right-radius: 0; margin-top: 0; }
+.tt-bar { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; margin-bottom: 8px; }
+.tt-bar input[type=search] { min-width: 220px; }
+.tt-pager { display: inline-flex; gap: 6px; align-items: center; font-variant-numeric: tabular-nums; }
+.tt-pager button:disabled { opacity: .35; }
+.pct { display: inline-block; min-width: 40px; text-align: right; font-size: 11px; font-weight: 700; padding: 0 4px; border-radius: 4px; }
+.pct-none { color: var(--muted); }
+.pct-part { color: #f0a75a; background: rgba(240,167,90,.1); }
+.pct-done { color: var(--ok); background: rgba(80,200,120,.12); }
+.job-head .btn.primary { padding: 7px 16px; }

@@ -13,7 +13,7 @@
   <div class="card">
     <dl class="kv">
       <dt>Customer</dt>
-      <dd><a href="/customers/{{ c.issuer_id }}">{{ c.customer.name or c.issuer_id }}</a>
+      <dd><a href="/customers/{{ c.issuer_id }}">{{ c.from_name }}</a>{% if c.via_name %} <span class="small muted">via {{ c.via_name }}</span>{% endif %}
         {% if c.customer.corporation_name %}<span class="muted">· {{ c.customer.corporation_name }}</span>{% endif %}</dd>
       <dt>Pickup</dt><dd>{{ place(c.start_location) }}</dd>
       <dt>Destination</dt><dd>{{ place(c.end_location) }}</dd>
