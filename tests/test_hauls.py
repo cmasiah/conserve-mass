@@ -237,7 +237,7 @@ def test_returns_with_the_code_link_count_items_and_close_the_job(client, seeded
     lines = {ln["type_id"]: ln for ln in hauls.ledger(seeded, job)}
     assert lines[12068]["returned"] == 2000 and round(lines[12068]["returned_pct"], 2) == 0.33
     s = hauls.summary(seeded, job)
-    assert s["stage"] == "returning" and s["returns_open"] == 1
+    assert s["stage"] == "collecting" and s["returns_open"] == 1      # partly back, rest still out
     page = client.get(f"/contracts/bulk/{job.id}").text
     assert "#800" in page and "by code" in page and "Still owed" in page
     # The rest goes back in a second contract; they accept both: delivered and paid.
@@ -345,3 +345,22 @@ def test_only_returns_made_at_the_destination_count_as_hauled(client, seeded, mo
     assert "C-N4OD · hauled" in page and "LJ-TZW · not hauled" in page
     s = hauls.summary(seeded, job)
     assert 0 < s["m3_hauled"] < s["m3"]
+
+
+def test_deleted_return_is_not_counted_and_full_returns_await_acceptance(client, seeded, monkeypatch):
+    """Deleted and re-issued: only the live contract counts. All back but not accepted
+    yet: 'Contracted back · awaiting acceptance'."""
+    from app.models import BulkJob
+    from app.services import hauls
+    job, items = _job_with_goods(seeded, monkeypatch)
+    all_goods = [{"record_id": 81, "type_id": 12068, "quantity": 6000}, {"record_id": 82, "type_id": 438, "quantity": 50}]
+    _issued(seeded, [_ret(800, job.code, status="deleted"), _ret(801, job.code, price=9e8)])
+    items.update({800: all_goods, 801: [dict(r, record_id=r["record_id"] + 10) for r in all_goods]})
+    _sync(seeded, monkeypatch, items)
+    job = seeded.get(BulkJob, job.id)
+    ab = {ln["type_id"]: ln for ln in hauls.ledger(seeded, job)}[12068]
+    assert ab["returned"] == 6000                              # not 12,000
+    s = hauls.summary(seeded, job)
+    assert s["stage"] == "contracted" and hauls.STAGES["contracted"].startswith("Contracted back")
+    page = client.get(f"/contracts/bulk/{job.id}").text
+    assert "not counted" in page and ">Remove</button>" in page and "Code:</span>" in page

@@ -11,9 +11,10 @@
   </div>
   <span class="stage stage-{{ s.stage }}">{{ STAGES[s.stage] }}</span>
   {% if s.dest_incursion or s.incursion %}<span class="pill small incursion" title="Active incursion: no cyno, and incursion rats on the gates">Incursion</span>{% endif %}
-  <span class="spacer"></span>
-  <button type="button" class="job-code" data-copy="{{ job.code }}" title="Put this in the Description of every return contract for this job. Click to copy.">{{ job.code }} <span class="small muted">copy</span></button>
-  <a class="btn primary" href="/hauls/plan?job={{ job.id }}">Plan haul</a>
+  <div class="head-end">
+    <button type="button" class="job-code" data-copy="{{ job.code }}" title="Put this in the Description of every return contract for this job. Click to copy."><span class="lbl">Code:</span> {{ job.code }} <span class="small muted">copy</span></button>
+    <a class="btn primary" href="/hauls/plan?job={{ job.id }}">Plan haul</a>
+  </div>
 </div>
 
 <div class="kpis">
@@ -102,9 +103,9 @@
     <thead><tr><th>Contract</th><th>Status</th><th>Where</th><th>Linked</th><th class="num">Items</th><th class="num">Price</th><th>Description</th><th></th></tr></thead>
     <tbody>
     {% for r in job.returns %}
-      <tr class="{{ 'muted' if r.status in RETURN_FAILED }}">
+      <tr class="{{ 'returns-dead' if r.status in RETURN_FAILED }}">
         <td class="mono">#{{ r.contract_id }}</td>
-        <td><span class="pill small">{{ (r.status or 'not seen yet') | replace('_', ' ') }}</span></td>
+        <td><span class="pill small">{{ (r.status or 'not seen yet') | replace('_', ' ') }}</span>{% if r.status in RETURN_FAILED %} <span class="small muted">not counted</span>{% endif %}</td>
         <td class="small">{% if not r.system_id %}<span class="muted">next sync</span>
           {% elif r.system_id == job.dest_system_id %}<span class="ok-text" title="Contracted at the destination: counts as hauled">{{ sysnames.get(r.system_id) }} · hauled</span>
           {% else %}<span class="warn-text" title="Contracted away from the destination: handed back, not hauled">{{ sysnames.get(r.system_id) or r.system_id }} · not hauled</span>{% endif %}</td>
@@ -113,7 +114,7 @@
         <td class="num">{{ r.price_isk | isk if r.price_isk else '—' }}</td>
         <td class="small muted">{{ r.title or '' }}</td>
         <td><form method="post" action="/hauls/{{ job.id }}/returns/{{ r.contract_id }}/unlink" class="inline">
-          <input type="hidden" name="csrf" value="{{ csrf }}"><button class="small subtle" title="Not a return of this job">Unlink</button></form></td></tr>
+          <input type="hidden" name="csrf" value="{{ csrf }}">{% if r.status in RETURN_FAILED %}<button class="small" title="Deleted, expired or rejected: take it off this job">Remove</button>{% else %}<button class="small subtle" title="Not a return of this job">Unlink</button>{% endif %}</form></td></tr>
     {% endfor %}
     </tbody>
   </table>

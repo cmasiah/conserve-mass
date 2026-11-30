@@ -361,8 +361,10 @@ def summary(db: Session, job: BulkJob) -> dict:
         stage = "closed"
     elif not acc:
         stage = "waiting"
-    elif (places and places <= done) or active:
-        stage = "returning"
+    elif active and returned_pct >= 0.999:
+        stage = "contracted"            # everything contracted back: waiting for them
+    elif (places and places <= done) or (m3_acc and m3_hauled >= m3_acc - 1):
+        stage = "hauled"                # all hauled: contract it back
     else:
         stage = "collecting"
     from app.services.jump import incursions
@@ -381,7 +383,8 @@ def summary(db: Session, job: BulkJob) -> dict:
             "returns_open": sum(1 for r in active if r.status not in FINISHED_EX)}
 
 
-STAGES = {"waiting": "Waiting to accept", "collecting": "Collecting", "returning": "Returning",
+STAGES = {"waiting": "Waiting to accept", "collecting": "Collecting",
+          "hauled": "Hauled · contract it back", "contracted": "Contracted back · awaiting acceptance",
           "closed": "Closed"}
 COURIER_STAGES = {"outstanding": "Awaiting", "in_progress": "Ongoing", "finished": "Completed"}
 
