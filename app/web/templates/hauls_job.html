@@ -9,11 +9,11 @@
     <div class="small muted">{{ job.requester }}{% if job.issuer_name != job.requester %} · via {{ job.issuer_name }}{% endif %}
       · {{ job.first_issued_at | dt }}{% if job.notes %} · {{ job.notes | truncate(80) }}{% endif %}</div>
   </div>
-  <span class="spacer"></span>
   <span class="stage stage-{{ s.stage }}">{{ STAGES[s.stage] }}</span>
   {% if s.dest_incursion or s.incursion %}<span class="pill small incursion" title="Active incursion: no cyno, and incursion rats on the gates">Incursion</span>{% endif %}
-  <a class="btn small primary" href="/hauls/plan?job={{ job.id }}">Plan haul</a>
+  <span class="spacer"></span>
   <button type="button" class="job-code" data-copy="{{ job.code }}" title="Put this in the Description of every return contract for this job. Click to copy.">{{ job.code }} <span class="small muted">copy</span></button>
+  <a class="btn primary" href="/hauls/plan?job={{ job.id }}">Plan haul</a>
 </div>
 
 <div class="kpis">
@@ -58,28 +58,40 @@
   </div>
 </section>
 
-<section class="card" id="items">
-  <div class="sec-head"><h3>Items</h3>
-    <span class="small muted">Counted by item type across all contracts, so it doesn't matter which contract a unit came in.</span></div>
-  <table class="compact ledger">
-    <thead><tr><th>Item</th><th class="num">Received</th><th class="num">To accept</th><th class="num">Hauled</th><th class="num">Returned</th><th class="num">m³</th><th class="num">Value</th></tr></thead>
-    <tbody>
-    {% for ln in ledger[:60] %}
-      <tr><td>{{ ln.name }}</td>
-        <td class="num">{{ '{:,}'.format(ln.received) }}</td>
-        <td class="num muted">{{ '{:,}'.format(ln.awaiting) if ln.awaiting else '' }}</td>
-        <td class="num">{% if ln.received %}{{ '{:,}'.format(ln.hauled) }} <span class="small muted">{{ (100 * ln.hauled_pct) | round(0) | int }}%</span>{% endif %}</td>
-        <td class="num">{% if ln.returned or ln.received %}<span class="{{ 'ok-text' if ln.received and ln.back >= ln.received else '' }}">{{ '{:,}'.format(ln.returned) }}</span>
-          {% if ln.received %}<span class="small muted">{{ (100 * ln.returned_pct) | round(0) | int }}%</span>{% endif %}
-          {% if ln.extra %}<span class="small warn-text" title="More than this job held">+{{ '{:,}'.format(ln.extra) }} extra</span>{% endif %}{% endif %}</td>
-        <td class="num">{{ ln.m3 | m3 }}</td>
-        <td class="num">{{ ln.value | isk }}</td></tr>
-    {% else %}
-      <tr><td colspan="7" class="muted small">No item lists yet: they load on the next contract sync.</td></tr>
-    {% endfor %}
-    </tbody>
-  </table>
-  {% if ledger | length > 60 %}<p class="small muted">Showing the 60 biggest of {{ ledger | length }} item types.</p>{% endif %}
+<section class="fold open" data-fold="job-items" id="items" data-tt data-tt-size="25">
+  <button type="button" class="fold-head">
+    <svg class="fold-chev" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 6l6 6-6 6"/></svg>
+    <span class="fold-title">Items</span><span class="pill small">{{ ledger | length }} types</span>
+    <span class="small muted">counted by type across all contracts</span>
+  </button>
+  <div class="fold-body card tt-body">
+    <div class="tt-bar">
+      <input type="search" data-tt-search placeholder="Search items…">
+      <label class="check small"><input type="checkbox" data-tt-filter> Not fully returned</label>
+      <span class="spacer"></span>
+      <span class="tt-pager small"><button type="button" class="small" data-tt-prev>‹</button> <span data-tt-pos></span> <button type="button" class="small" data-tt-next>›</button></span>
+    </div>
+    <table class="compact ledger">
+      <thead><tr><th data-sort="text">Item</th><th class="num" data-sort="num">Received</th><th class="num" data-sort="num">To accept</th>
+        <th class="num" data-sort="num">Hauled</th><th class="num" data-sort="num">Returned</th><th class="num" data-sort="num">m³</th><th class="num" data-sort="num">Value</th></tr></thead>
+      <tbody>
+      {% for ln in ledger %}{% set rp = (100 * ln.returned_pct) | round(0) | int %}
+        <tr data-done="{{ '1' if ln.received and ln.returned >= ln.received else '0' }}">
+          <td>{{ ln.name }}</td>
+          <td class="num" data-v="{{ ln.received }}">{{ '{:,}'.format(ln.received) }}</td>
+          <td class="num muted" data-v="{{ ln.awaiting }}">{{ '{:,}'.format(ln.awaiting) if ln.awaiting else '' }}</td>
+          <td class="num" data-v="{{ ln.hauled_pct }}">{% if ln.received %}{{ '{:,}'.format(ln.hauled) }} <span class="pct {{ 'pct-done' if ln.hauled >= ln.received else ('pct-part' if ln.hauled else 'pct-none') }}">{{ (100 * ln.hauled_pct) | round(0) | int }}%</span>{% endif %}</td>
+          <td class="num" data-v="{{ ln.returned_pct }}">{% if ln.returned or ln.received %}{{ '{:,}'.format(ln.returned) }}
+            {% if ln.received %}<span class="pct {{ 'pct-done' if rp >= 100 else ('pct-part' if ln.returned else 'pct-none') }}">{{ rp }}%</span>{% endif %}
+            {% if ln.extra %}<span class="small warn-text" title="More than this job held">+{{ '{:,}'.format(ln.extra) }} extra</span>{% endif %}{% endif %}</td>
+          <td class="num" data-v="{{ ln.m3 }}">{{ ln.m3 | m3 }}</td>
+          <td class="num" data-v="{{ ln.value }}">{{ ln.value | isk }}</td></tr>
+      {% else %}
+        <tr><td colspan="7" class="muted small">No item lists yet: they load on the next contract sync.</td></tr>
+      {% endfor %}
+      </tbody>
+    </table>
+  </div>
 </section>
 
 <section class="card" id="returns">
@@ -87,12 +99,15 @@
     <span class="small muted">Put <strong class="mono">{{ job.code }}</strong> anywhere in a return contract's Description and it links itself on the next sync. Or link one by its number.</span></div>
   {% if job.returns %}
   <table class="compact">
-    <thead><tr><th>Contract</th><th>Status</th><th>Linked</th><th class="num">Items</th><th class="num">Price</th><th>Description</th><th></th></tr></thead>
+    <thead><tr><th>Contract</th><th>Status</th><th>Where</th><th>Linked</th><th class="num">Items</th><th class="num">Price</th><th>Description</th><th></th></tr></thead>
     <tbody>
     {% for r in job.returns %}
       <tr class="{{ 'muted' if r.status in RETURN_FAILED }}">
         <td class="mono">#{{ r.contract_id }}</td>
         <td><span class="pill small">{{ (r.status or 'not seen yet') | replace('_', ' ') }}</span></td>
+        <td class="small">{% if not r.system_id %}<span class="muted">next sync</span>
+          {% elif r.system_id == job.dest_system_id %}<span class="ok-text" title="Contracted at the destination: counts as hauled">{{ sysnames.get(r.system_id) }} · hauled</span>
+          {% else %}<span class="warn-text" title="Contracted away from the destination: handed back, not hauled">{{ sysnames.get(r.system_id) or r.system_id }} · not hauled</span>{% endif %}</td>
         <td class="small">{{ 'by code' if r.how == 'code' else 'by hand' }}</td>
         <td class="num">{% if r.items_loaded %}{{ '{:,}'.format(r.items | sum(attribute='quantity')) }}{% else %}<span class="small muted">next sync</span>{% endif %}</td>
         <td class="num">{{ r.price_isk | isk if r.price_isk else '—' }}</td>
@@ -172,31 +187,45 @@
   {% endif %}
 </section>
 
-<section class="card" id="contracts">
-  <div class="sec-head"><h3>Contracts</h3><span class="small muted">{{ s.contracts }} in this job. Move one out if it was grouped wrong.</span></div>
-  <table class="compact">
-    <thead><tr><th>Issued</th><th>Status</th><th>Pickup</th><th class="num">m³</th><th class="num">Value</th><th>Note</th><th></th></tr></thead>
-    <tbody>
-    {% for c in job.contracts %}
-      <tr class="{{ 'muted' if c not in job.live }}">
-        <td class="small">{{ c.date_issued | dt }}</td>
-        <td><span class="pill small">{{ c.status | replace('_', ' ') }}</span></td>
-        <td class="small">{{ c.start_location.system_name if c.start_location else '?' }} <span class="muted">{{ (c.start_location.name or '') | truncate(40) if c.start_location }}</span></td>
-        <td class="num">{{ c.volume_m3 | m3 }}</td>
-        <td class="num">{{ c.value_isk | isk }}</td>
-        <td class="small muted">{{ c.title or '' }}</td>
-        <td class="nowrap">
-          <form method="post" action="/hauls/contract/{{ c.contract_id }}/move" class="inline">
-            <input type="hidden" name="csrf" value="{{ csrf }}">
-            <select name="target" class="small"><option value="new">Split into new job</option>
-              {% for o in others %}<option value="{{ o.id }}">Move to {{ o.code }} · {{ o.title or o.requester }}</option>{% endfor %}</select>
-            <button class="small subtle">Go</button></form>
-          <form method="post" action="/hauls/contract/{{ c.contract_id }}/not-haul" class="inline">
-            <input type="hidden" name="csrf" value="{{ csrf }}"><button class="small subtle" title="Take it out; never group it again">Not a haul</button></form></td>
-      </tr>
-    {% endfor %}
-    </tbody>
-  </table>
+<section class="fold open" data-fold="job-contracts" id="contracts" data-tt data-tt-size="25">
+  <button type="button" class="fold-head">
+    <svg class="fold-chev" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 6l6 6-6 6"/></svg>
+    <span class="fold-title">Contracts</span><span class="pill small">{{ s.contracts }}</span>
+    <span class="small muted">move one out if it was grouped wrong</span>
+  </button>
+  <div class="fold-body card tt-body">
+    <div class="tt-bar">
+      <input type="search" data-tt-search placeholder="Search contracts…">
+      <label class="check small"><input type="checkbox" data-tt-filter> Not accepted yet</label>
+      <span class="spacer"></span>
+      <span class="tt-pager small"><button type="button" class="small" data-tt-prev>‹</button> <span data-tt-pos></span> <button type="button" class="small" data-tt-next>›</button></span>
+    </div>
+    <table class="compact">
+      <thead><tr><th data-sort="text">Issued</th><th data-sort="text">From</th><th data-sort="text">Status</th><th data-sort="text">Pickup</th>
+        <th class="num" data-sort="num">m³</th><th class="num" data-sort="num">Value</th><th data-sort="text">Note</th><th></th></tr></thead>
+      <tbody>
+      {% for c in job.contracts %}
+        <tr class="{{ 'muted' if c not in job.live }}" data-done="{{ '1' if c.status != 'outstanding' else '0' }}">
+          <td class="small" data-v="{{ c.date_issued.isoformat() }}">{{ c.date_issued | dt }}</td>
+          <td class="small">{{ c.from_name }}{% if c.via_name %} <span class="muted">via {{ c.via_name }}</span>{% endif %}</td>
+          <td><span class="pill small">{{ c.status | replace('_', ' ') }}</span></td>
+          <td class="small">{{ c.start_location.system_name if c.start_location else '?' }} <span class="muted">{{ (c.start_location.name or '') | truncate(40) if c.start_location }}</span></td>
+          <td class="num" data-v="{{ c.volume_m3 or 0 }}">{{ c.volume_m3 | m3 }}</td>
+          <td class="num" data-v="{{ c.value_isk or 0 }}">{{ c.value_isk | isk }}</td>
+          <td class="small muted">{{ c.title or '' }}</td>
+          <td class="nowrap">
+            <form method="post" action="/hauls/contract/{{ c.contract_id }}/move" class="inline">
+              <input type="hidden" name="csrf" value="{{ csrf }}">
+              <select name="target" class="small"><option value="new">Split into new job</option>
+                {% for o in others %}<option value="{{ o.id }}">Move to {{ o.code }} · {{ o.title or o.requester }}</option>{% endfor %}</select>
+              <button class="small subtle">Go</button></form>
+            <form method="post" action="/hauls/contract/{{ c.contract_id }}/not-haul" class="inline">
+              <input type="hidden" name="csrf" value="{{ csrf }}"><button class="small subtle" title="Take it out; never group it again">Not a haul</button></form></td>
+        </tr>
+      {% endfor %}
+      </tbody>
+    </table>
+  </div>
 </section>
 
 <section class="card" id="settings">
@@ -226,6 +255,8 @@
     <a class="small" href="/hauls/plan?job={{ job.id }}">Plan the haul →</a>
   </div>
 </section>
+<script src="/static/tables.js?v={{ ASSET_V }}"></script>
+<script src="/static/tabletools.js?v={{ ASSET_V }}"></script>
 <script>
 document.querySelectorAll('[data-copy]').forEach(b => b.addEventListener('click', () => {
   const t = b.dataset.copy;

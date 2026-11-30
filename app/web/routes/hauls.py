@@ -93,7 +93,9 @@ def job_page(request: Request, job_id: int, db: Session = Depends(get_db)):
                   suggestions=hauls.suggestions(db, job), multi=hauls.multi_code(db, job),
                   extras=[ln for ln in ledger if ln["extra"]],
                   short=[ln for ln in ledger if ln["received"] and ln["returned"] < ln["received"]],
-                  RETURN_FAILED=hauls.RETURN_FAILED)
+                  RETURN_FAILED=hauls.RETURN_FAILED,
+                  sysnames={m.system_id: m.name for m in db.scalars(select(MapSystem).where(
+                      MapSystem.system_id.in_({r.system_id for r in job.returns if r.system_id})))})
 
 
 def _job(db: Session, job_id: int) -> BulkJob:

@@ -359,6 +359,13 @@ async def after_sync(corp_id: int, token: str) -> None:
         for cid, rows in got.items():
             hauls.store_return_items(db, cid, rows)
         db.flush()
+        for loc_id in set(hauls.locate_returns(db)):          # where each return was made
+            try:
+                await resolver.resolve_location(db, loc_id, token, source="bulk-return")
+            except Exception as e:  # noqa: BLE001 — unknown place: shown as such
+                log.info("Return location %s unavailable: %s", loc_id, e)
+        db.flush()
+        hauls.locate_returns(db)
         for job in db.scalars(select(BulkJob).where(BulkJob.status.in_(OPEN_JOB))):
             if job.returns:
                 hauls.close_out(db, job)
@@ -392,7 +399,7 @@ def remember_issued(db: Session, corp_id: int, rows: list[dict]) -> None:
     when it changed."""
     from app.services.jump import _set_json
     keep = ("contract_id", "type", "status", "issuer_corporation_id", "for_corporation",
-            "assignee_id", "price", "title", "date_issued", "date_completed")
+            "assignee_id", "price", "title", "start_location_id", "date_issued", "date_completed")
     ours = [{k: r.get(k) for k in keep} for r in rows
             if r.get("type") in ("item_exchange", "courier")
             and r.get("issuer_corporation_id") == corp_id and r.get("for_corporation")

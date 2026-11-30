@@ -128,3 +128,15 @@ form.lad button { margin-top: 4px; }
 .tl-unload .tl-kicker { color: var(--ok); }
 .tl-gates .tl-dot { border-style: dashed; }
 .tl-list .jstep, .tl-list .jstep.active, .tl-list .jstep:hover { background: none; border-left: 0; box-shadow: none; padding-left: 0; }
+
+/* Job page tables: fold, search, filter, sort, pages */
+.fold-body.tt-body { border-top-left-radius: 0; border-top-right-radius: 0; margin-top: 0; }
+.tt-bar { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; margin-bottom: 8px; }
+.tt-bar input[type=search] { min-width: 220px; }
+.tt-pager { display: inline-flex; gap: 6px; align-items: center; font-variant-numeric: tabular-nums; }
+.tt-pager button:disabled { opacity: .35; }
+.pct { display: inline-block; min-width: 40px; text-align: right; font-size: 11px; font-weight: 700; padding: 0 4px; border-radius: 4px; }
+.pct-none { color: var(--muted); }
+.pct-part { color: #f0a75a; background: rgba(240,167,90,.1); }
+.pct-done { color: var(--ok); background: rgba(80,200,120,.12); }
+.job-head .btn.primary { padding: 7px 16px; }

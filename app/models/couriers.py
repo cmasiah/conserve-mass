@@ -360,6 +360,10 @@ class BulkReturn(Base):
     date_completed: Mapped[datetime | None] = mapped_column(UTCDateTime)
     items_loaded: Mapped[bool] = mapped_column(Boolean, default=False)
     linked_at: Mapped[datetime] = mapped_column(UTCDateTime, default=utcnow)
+    # Where it was contracted: at the job's destination = the goods were hauled; at a
+    # pickup = handed back without hauling.
+    location_id: Mapped[int | None] = mapped_column(BigInteger)
+    system_id: Mapped[int | None] = mapped_column(BigInteger)
 
     items: Mapped[list["BulkReturnItem"]] = relationship(cascade="all, delete-orphan")
 
