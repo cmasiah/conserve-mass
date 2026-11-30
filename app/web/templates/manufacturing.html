@@ -215,8 +215,12 @@
   <div class="kpi kpi-link kpi-profit" data-go="money" tabindex="0" role="link" title="Where the money goes, and selling">
     <span class="kpi-v">{{ res.sell_net | isk if res.sell_net else '—' }}</span>
     <span class="kpi-l" title="{% if res.sell_gross and res.sell_gross != res.sell_net %}{{ res.sell_gross | isk }} gross, less fees{{ ' and shipping' if export_total }}{% endif %}">{{ 'total sales, after fees' if res.sell_net else 'set a sale price' }}{{ ' & shipping' if res.sell_net and export_total }}</span>
-    <span class="kpi-profit-line">{% if res.profit is not none %}<strong class="{{ 'ok-text' if res.profit > 0 else 'bad-text' }}">{{ res.profit | isk }}</strong>
-      <span class="kpi-sales-l">{{ 'loss' if res.profit < 0 else 'profit' }}{% if res.total_before %} · {{ '%.1f' | format(res.profit / res.total_before * 100) }}% on build cost{% endif %}</span>{% else %}<span class="kpi-sales-l">profit: set a sale price</span>{% endif %}</span></div>
+    {% if res.profit is not none %}{% set gain = res.profit >= 0 %}
+    <span class="kpi-pl {{ 'gain' if gain else 'loss' }}">
+      <span class="kpi-pl-lab">{{ 'Profit' if gain else 'Loss' }}</span>
+      <strong class="kpi-pl-v">{{ '+' if gain else '' }}{{ res.profit | isk }}</strong>
+      {% if res.total_before %}<span class="kpi-pl-pct">{{ '%.1f' | format(res.profit / res.total_before * 100) }}% on build cost</span>{% endif %}</span>
+    {% else %}<span class="kpi-pl none"><span class="kpi-pl-lab">Profit</span><span class="kpi-pl-pct">set a sale price</span></span>{% endif %}</div>
   <div class="kpi kpi-link" data-go="order" tabindex="0" role="link" title="See the build order"><span class="kpi-v">{{ mfg_steps | map(attribute='jobs') | map('length') | sum }} <span class="kpi-u">+ {{ rx_steps | map(attribute='jobs') | map('length') | sum }}</span></span><span class="kpi-l">jobs · manufacturing + reactions</span><span class="kpi-s">{{ mfg_steps | length }} + {{ rx_steps | length }} items made · build order</span></div>
 </div>
 <details class="mgroup" id="g-materials">

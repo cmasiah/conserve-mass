@@ -391,17 +391,20 @@ tr.row-short td:first-child { box-shadow: inset 3px 0 0 #f0a75a; }
    shape tapers top and bottom (\ | /); content sits in the straight middle, and the
    tapered ends (--s tall) are left free. Border = amber frame showing 1.5px round the inner. */
 .proj-drawer { position: fixed; top: 50%; left: 232px; transform: translateY(-50%); z-index: 45; --s: 22px;
-  filter: drop-shadow(4px 5px 12px rgba(0,0,0,.5)); transition: transform .12s; }
+  filter: drop-shadow(4px 5px 12px rgba(0,0,0,.5)); }
 .proj-drawer.open { --s: 56px; }
-.proj-drawer:not(.open):hover { transform: translate(2px, -50%); }
 .nav-mini .proj-drawer { left: 68px; }
 body:not(.with-nav) .proj-drawer { left: 0; }
 .proj-frame, .proj-inner { clip-path: polygon(0 0, 100% var(--s), 100% calc(100% - var(--s)), 0 100%); }
 .proj-frame { background: var(--accent); padding: 1.5px 1.5px 1.5px 0; }
 .proj-inner { display: flex; align-items: stretch; background: var(--panel); max-height: 80vh; }
 .proj-panel { width: 0; overflow: hidden; transition: width .18s ease; }
-.proj-drawer.open .proj-panel { width: min(380px, 75vw); overflow-y: auto; }
-.proj-panel > * { width: min(380px, 75vw); box-sizing: border-box; }
+/* At most ~3 inches out from the sidebar; at least half the sidebar's height when open. */
+.proj-drawer.open .proj-panel { width: min(290px, 70vw); overflow-y: auto; }
+.proj-panel > * { width: min(290px, 70vw); box-sizing: border-box; }
+.proj-drawer.open .proj-inner { min-height: 50vh; }
+.proj-drawer.open .proj-panel { display: flex; flex-direction: column; }
+.proj-drawer.open .proj-items { flex: 1; }
 .proj-panel-head { display: flex; align-items: center; gap: 8px; padding: var(--s) 16px 8px; border-bottom: 1px solid var(--line); }
 .proj-panel-head button { margin-left: auto; }
 .proj-items { display: flex; flex-direction: column; gap: 8px; padding: 10px 16px var(--s); min-height: 40px; }
@@ -423,3 +426,16 @@ body:not(.with-nav) .proj-drawer { left: 0; }
 .tn-src.locked { cursor: default; opacity: .85; }
 .haul-ship { white-space: nowrap; }
 .shop-secs { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; margin: 4px 0 8px; }
+
+/* Profit / loss under total sales: its own band, coloured */
+.kpi-pl { display: grid; grid-template-columns: auto 1fr; align-items: baseline; column-gap: 10px; row-gap: 0;
+  margin-top: 8px; padding: 8px 10px; border-radius: 8px; border: 1px solid var(--line); }
+.kpi-pl-lab { font-size: 13px; font-weight: 800; text-transform: uppercase; letter-spacing: .08em; }
+.kpi-pl-v { font-size: 22px; font-weight: 800; font-variant-numeric: tabular-nums; justify-self: end; }
+.kpi-pl-pct { grid-column: 1 / -1; font-size: 12px; color: var(--muted); }
+.kpi-pl.gain { border-color: rgba(63,185,80,.45); }
+.kpi-pl.gain .kpi-pl-lab, .kpi-pl.gain .kpi-pl-v { color: #56d364; }
+.kpi-pl.loss { border-color: rgba(248,81,73,.5); }
+.kpi-pl.loss .kpi-pl-lab, .kpi-pl.loss .kpi-pl-v { color: var(--bad); }
+.kpi-pl.none .kpi-pl-lab { color: var(--muted); }
+.ok-text { color: #56d364; }

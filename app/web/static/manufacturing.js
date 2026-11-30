@@ -315,14 +315,24 @@ document.addEventListener('change', e => {
 })();
 
 // Projects drawer: the tab slides the panel out; Esc or a click outside folds it.
+// Looked up on every event: saving a box swaps the page content in place, which
+// replaces the drawer, so nothing may hold on to the old element.
 (() => {
-  const dr = document.getElementById('proj-drawer'), tab = document.getElementById('proj-tab');
-  if (!dr || !tab) return;
-  const panel = document.getElementById('proj-panel');
-  const set = on => { dr.classList.toggle('open', on); tab.setAttribute('aria-expanded', on); panel.setAttribute('aria-hidden', !on); };
-  tab.addEventListener('click', () => set(!dr.classList.contains('open')));
+  const set = on => {
+    const dr = document.getElementById('proj-drawer');
+    if (!dr) return;
+    dr.classList.toggle('open', on);
+    const tab = document.getElementById('proj-tab'), panel = document.getElementById('proj-panel');
+    if (tab) tab.setAttribute('aria-expanded', on);
+    if (panel) panel.setAttribute('aria-hidden', !on);
+  };
+  document.addEventListener('click', e => {
+    const dr = document.getElementById('proj-drawer');
+    if (!dr) return;
+    if (e.target.closest('#proj-tab')) set(!dr.classList.contains('open'));
+    else if (!dr.contains(e.target) && !e.target.closest('dialog')) set(false);
+  });
   document.addEventListener('keydown', e => { if (e.key === 'Escape') set(false); });
-  document.addEventListener('click', e => { if (!dr.contains(e.target) && !e.target.closest('dialog')) set(false); });
 })();
 
 // Pop-up boxes (any <details class="pop">: price, BPC cost, place picker, quick buy...)
@@ -357,16 +367,17 @@ document.addEventListener('change', e => {
 
 // ESI & Stockpile bar: keeps filling while the page is open (gold over the last 5 minutes).
 (() => {
-  const bar = document.getElementById('fresh-bar');
-  if (!bar || !bar.dataset.age) return;
-  const fill = bar.querySelector('.fb-fill'), age = bar.querySelector('.fb-age');
-  const start = Date.now(), age0 = +bar.dataset.age, period = +bar.dataset.period || 3600;
-  const tick = () => {
-    const a = age0 + (Date.now() - start) / 1000, f = a / period;
+  // Looked up each tick: the page content can be swapped in place after a save.
+  const seen = new WeakMap();
+  setInterval(() => {
+    const bar = document.getElementById('fresh-bar');
+    if (!bar || !bar.dataset.age || bar.classList.contains('none')) return;
+    if (!seen.has(bar)) seen.set(bar, Date.now());
+    const fill = bar.querySelector('.fb-fill'), age = bar.querySelector('.fb-age');
+    const period = +bar.dataset.period || 3600;
+    const a = +bar.dataset.age + (Date.now() - seen.get(bar)) / 1000, f = a / period;
     fill.style.setProperty('--p', Math.min(f, 1) * 100);
     fill.style.setProperty('--g', Math.min(1, Math.max(0, (f - 55 / 60) / (5 / 60))));
     if (age) age.textContent = Math.floor(a / 60) + 'm';
-  };
-  if (bar.classList.contains('none')) return;
-  setInterval(tick, 15000);
+  }, 15000);
 })();
