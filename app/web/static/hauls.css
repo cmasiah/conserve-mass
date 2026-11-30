@@ -4,7 +4,8 @@
   border: 1px solid var(--line); color: var(--muted); text-decoration: none; }
 .stage-awaiting, .stage-waiting { color: #e8c35a; border-color: rgba(232,195,90,.5); }
 .stage-ongoing, .stage-collecting { color: #f0a75a; border-color: rgba(240,167,90,.5); background: rgba(240,167,90,.08); }
-.stage-returning { color: #6cc4ea; border-color: rgba(79,179,217,.5); background: rgba(79,179,217,.08); }
+.stage-hauled { color: #b48cf0; border-color: rgba(180,140,240,.5); background: rgba(180,140,240,.08); }
+.stage-contracted { color: #6cc4ea; border-color: rgba(79,179,217,.5); background: rgba(79,179,217,.08); }
 .stage-completed, .stage-closed { color: var(--ok); border-color: rgba(80,200,120,.45); }
 .stage-failed { color: var(--bad); border-color: rgba(220,80,80,.45); }
 .hauls-list { width: 100%; }
@@ -140,3 +141,7 @@ form.lad button { margin-top: 4px; }
 .pct-part { color: #f0a75a; background: rgba(240,167,90,.1); }
 .pct-done { color: var(--ok); background: rgba(80,200,120,.12); }
 .job-head .btn.primary { padding: 7px 16px; }
+
+.job-head .head-end { margin-left: auto; display: flex; gap: 10px; align-items: center; }
+.job-code .lbl { color: var(--muted); font-weight: 400; font-size: 13px; font-family: inherit; }
+.returns-dead td { opacity: .5; }

@@ -81,7 +81,7 @@
       <td class="small">{{ s.places }} pickup{{ 's' if s.places != 1 }} in {{ s.systems }} system{{ 's' if s.systems != 1 }} → {{ s.dest or '?' }}
         {% if s.dest_incursion or s.incursion %}<span class="pill small incursion" title="Active incursion at {{ (s.incursion + ([s.dest] if s.dest_incursion else [])) | join(', ') }}: can't finish until it's gone">Incursion</span>{% endif %}</td>
       <td class="num">{{ s.m3 | m3 }}</td>
-      <td class="prog-cell">{% if s.stage in ('returning', 'closed') %}
+      <td class="prog-cell">{% if s.stage in ('hauled', 'contracted', 'closed') %}
         <span class="bar ret" title="Items contracted back to {{ j.requester }}"><span style="width: {{ (100 * s.returned_pct) | round(1) }}%"></span></span>
         <span class="small muted">{{ (100 * s.returned_pct) | round(0) | int }}% returned{% if s.returns_open %} · {{ s.returns_open }} waiting{% endif %}</span>
         {% else %}
