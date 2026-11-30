@@ -351,16 +351,36 @@ def defaults_for(db: Session, type_id: int, project: dict | None = None) -> dict
     return out
 
 
-def buffered(qty: int, pct: float) -> int:
-    """What to actually buy: qty plus pct, rounded up to a tidy number (two significant
-    figures: 48,629,204 + 15% -> 56,000,000; 1,150 -> 1,200; small counts stay exact)."""
+# Tidy steps per power of ten for base materials, and 1-2-5 for fuel blocks / datacores.
+GENTLE_STEPS = (1, 1.1, 1.2, 1.3, 1.4, 1.5, 1.6, 1.7, 1.8, 1.9, 2, 2.5, 3, 3.5, 4, 4.5, 5, 6, 7, 8, 9, 10)
+STEPS_125 = (1, 2, 5, 10)
+
+
+def _step_up(v: float, steps) -> int:
+    """v rounded up to the next value on a 1..10 ladder, per power of ten."""
+    if v <= 0:
+        return 0
+    mag = 10 ** math.floor(math.log10(v))
+    for s in steps:
+        x = round(s * mag, 6)
+        if x >= v - 1e-9:
+            return int(math.ceil(x))
+    return int(10 * mag)
+
+
+def buffered(qty: int, pct: float, rule: str = "gentle") -> int:
+    """What to actually buy. Base materials ("gentle") get the extra % and round up to a
+    tidy step (456 -> 500, 1,150 -> 1,200, 88,550 -> 90,000); fuel blocks and datacores
+    ("125") get the extra and round up 1-2-5-10 (130 -> 200, 3,100 -> 5,000); everything
+    else ("exact") is bought as needed, no extra. Under 10 stays exact."""
     if qty <= 0:
         return 0
+    if rule == "exact":
+        return qty
     v = qty * (1 + max(0.0, pct) / 100)
-    if v < 100:
+    if v < 10:
         return max(qty, math.ceil(v))
-    step = 10 ** (len(str(int(v))) - 2)
-    return max(qty, math.ceil(v / step) * step)
+    return max(qty, _step_up(v, STEPS_125 if rule == "125" else GENTLE_STEPS))
 
 
 def even_te(te) -> int:
@@ -398,28 +418,35 @@ def new_row(db: Session, data: dict, type_id: int, units: int, me: int | None = 
 
 
 def parse_bulk(db: Session, text: str) -> tuple[list[tuple[int, int, int | None, int | None]], list[str]]:
-    """Ravworks-style lines, `name quantity [ME] [TE]`, into (type id, units,
-    ME, TE). Names match buildable items exactly, ignoring case. Returns the
-    parsed rows and the lines it couldn't place."""
+    """Lines of `Item | Quantity | ME | TE` (pipes, tabs or spaces), into (type id,
+    units, ME, TE). Item, quantity and ME are required; TE defaults to 0. Names match
+    buildable items exactly, ignoring case. Returns the rows and the lines it couldn't
+    place."""
     by_name = {low: tid for tid, _, low in _products(db)}
     out, bad = [], []
     for raw in (text or "").splitlines():
-        line = raw.strip().replace("\t", " ")
+        line = raw.strip()
         if not line:
             continue
-        parts = line.split()
-        nums = []
-        while parts and len(nums) < 3 and re.fullmatch(r"[\d,]+x?", parts[-1]):
-            nums.insert(0, int(parts.pop().rstrip("x").replace(",", "")))
-        name = " ".join(parts).lower()
-        tid = by_name.get(name)
-        if tid is None or not nums:
+        if "|" in line:
+            cells = [c.strip() for c in line.split("|")]
+            name, nums_txt = cells[0], [c for c in cells[1:] if c]
+        else:
+            parts = line.replace("\t", " ").split()
+            nums_txt = []
+            while parts and len(nums_txt) < 3 and re.fullmatch(r"[\d,]+x?", parts[-1]):
+                nums_txt.insert(0, parts.pop())
+            name = " ".join(parts)
+        try:
+            nums = [int(n.rstrip("x").replace(",", "")) for n in nums_txt]
+        except ValueError:
             bad.append(line)
             continue
-        units = nums[0]
-        me = nums[1] if len(nums) > 1 else None
-        te = nums[2] if len(nums) > 2 else 0
-        out.append((tid, units, me, te))
+        tid = by_name.get(name.lower())
+        if tid is None or len(nums) < 2:              # item, quantity and ME are required
+            bad.append(line)
+            continue
+        out.append((tid, nums[0], nums[1], nums[2] if len(nums) > 2 else 0))
     return out, bad
 
 
@@ -722,9 +749,10 @@ class Result:
     prices_at: object                  # oldest Jita price used (datetime | None)
     assets_at: tuple
     all_ids: set[int]
-    hauls: list[dict]                  # per place to haul from (see mfg_supply.haul_lists)
+    hauls: list[dict]                  # per structure to haul from (see mfg_supply.haul_lists)
     hauling: bool                      # True: hauls are part of the plan; False: suggestions
-    home_watch: int | None
+    home_watch: int | None             # (old builds) the watched place built at
+    build_site: int | None             # the structure built at
     gas: list[dict]                    # raw vs compressed gas (see gas_options)
     alchemy: list[dict]                # normal vs unrefined reactions (see alchemy_options)
     alchemy_credit: float              # byproducts of the unrefined reactions chosen, ISK
@@ -732,6 +760,8 @@ class Result:
     manual: dict = None                # pasted stock {type: units}
     manual_bad: list = None            # pasted names that aren't items
     never: set = None                  # made items the settings say to always buy
+    always: set = None                 # components: always built, valued at build cost
+    site_units: dict = None            # {structure: units in the chosen watched places}
 
     @property
     def total(self) -> float:
@@ -745,6 +775,30 @@ class Result:
     def profit(self) -> float | None:
         """Net sales less the full cost (stock counted at market value)."""
         return self.sell_net - self.total_before if self.sell_net else None
+
+
+def build_costs(plan: calc.Plan, price: dict[int, float], which: set[int]) -> dict[int, float]:
+    """ISK per unit to build each item in `which`: its materials (made ones at their own
+    build cost, bought ones at their price) plus its share of the job fees."""
+    steps = {st.type_id: st for st in plan.steps if st.row is None}
+    for st in plan.steps:
+        steps.setdefault(st.type_id, st)
+    memo: dict[int, float] = {}
+
+    def unit(t: int, depth: int = 0) -> float:
+        if t in memo:
+            return memo[t]
+        st = steps.get(t)
+        if st is None or depth > 20:
+            return price.get(t, 0.0)
+        made = st.runs * st.recipe.units_per_run
+        if not made:
+            return price.get(t, 0.0)
+        isk = sum(q * unit(m, depth + 1) for m, q in st.materials.items())
+        isk += st.fee.total if st.fee else 0.0
+        memo[t] = isk / made
+        return memo[t]
+    return {t: unit(t) for t in which if t in steps}
 
 
 def tree_types(rec: dict[int, calc.Recipe], rows: list[dict]) -> set[int]:
@@ -797,22 +851,32 @@ def compute(db: Session, data: dict) -> Result:
              "bpo": r.get("bpo", False), "runs_per_job": row_runs(r)}
             for r in data["rows"] if r.get("enabled", True)]
     choice = supply.stock_choice(data)
-    places = supply.stock_by_place(db) if choice["mode"] == "watched" else {}
+    by_site = supply.stock_by_site(db) if choice["mode"] == "watched" else {}
+    chosen_sites = {k: d for k, d in by_site.items() if k[0] not in choice["off"]}
+    places: dict[int, dict[int, int]] = {}            # per watched place, for the place picker
+    for (w, _site), d in by_site.items():
+        acc = places.setdefault(w, {})
+        for t, n in d.items():
+            acc[t] = acc.get(t, 0) + n
     chosen_places = {w: d for w, d in places.items() if w not in choice["off"]}
-    # A build-at place picked: what's in the other chosen places can be hauled over.
-    watch_ids = {w.id for w in supply.stockpiles(db)} if choice["mode"] == "watched" else set()
-    home_wid = choice["home"] if choice["home"] in watch_ids - choice["off"] else None
-    others = {w: d for w, d in chosen_places.items() if w != home_wid} if home_wid else {}
-    # With a build-at place, what's in the other chosen places still counts (hauled over)
-    # unless you switch that off for this build.
-    hauling = bool(home_wid and data.get("haul", True))
-    if home_wid:
-        on_hand = dict(chosen_places.get(home_wid, {}))
-    else:
-        on_hand = {}
-        for d in chosen_places.values():
-            for t, n in d.items():
-                on_hand[t] = on_hand.get(t, 0) + n
+    # Built at a structure: stock in that structure (any container) is on hand; stock in
+    # other structures can be hauled over (on by default).
+    home_wid = None
+    site = choice.get("site") if choice["mode"] == "watched" else None
+    if not site and choice["mode"] == "watched" and choice["home"]:
+        home_wid = choice["home"]
+        site = supply.watch_site(db, db.get(supply.AssetWatch, home_wid))
+    hauling = bool(site and data.get("haul", True))
+    on_hand: dict[int, int] = {}
+    others: dict[int, dict[int, int]] = {}            # {structure: {type: units}}
+    site_places: dict[int, list[str]] = {}
+    labels = {w.id: w.label or f"Watched {w.kind}" for w in supply.stockpiles(db)} if by_site else {}
+    for (w, st), d in chosen_sites.items():
+        tgt = on_hand if (not site or st == site) else others.setdefault(st, {})
+        for t, n in d.items():
+            tgt[t] = tgt.get(t, 0) + n
+        if site and st != site and labels.get(w) and labels[w] not in site_places.setdefault(st, []):
+            site_places[st].append(labels[w])
     manual, manual_bad = (supply.manual_stock(db, choice["manual"])
                           if choice["mode"] != "none" and choice["manual"].strip() else ({}, []))
     for t, n in manual.items():
@@ -825,8 +889,10 @@ def compute(db: Session, data: dict) -> Result:
                 on_hand[t] = on_hand.get(t, 0) + n
     coming, jobs = supply.running_jobs(db, rec) if data.get("use_jobs", True) else ({}, {})
     groups = supply.groups_for(db, seen)
-    never = {t for t in seen if t in rec and supply.rule_hit(s.get("never_build") or [], t, groups.get(t, ""))}
-    args = dict(buy=set(data["buy"]) | never, default=calc.Settings(s["me"], s["te"]),
+    always = {t for t in seen if t in rec and groups.get(t, "") in supply.ALWAYS_BUILD_GROUPS}
+    never = {t for t in seen if t in rec and t not in always and supply.rule_hit(
+        s.get("never_build") or [], t, groups.get(t, ""), tinfo0[t].name if t in tinfo0 else "")}
+    args = dict(buy=(set(data["buy"]) | never) - always, default=calc.Settings(s["me"], s["te"]),
                 reaction_runs=s["reaction_runs"])
     before = calc.plan(rows, rec, over, facility_for, adjusted, price, **args)
     p = calc.plan(rows, rec, over, facility_for, adjusted, price, stock=on_hand,
@@ -853,7 +919,7 @@ def compute(db: Session, data: dict) -> Result:
         remote = {t: used - min(local.get(t, 0), used) for t, used in p.from_stock.items()}
         moves = supply.allocate({t: n for t, n in remote.items() if n > 0}, others)
     else:
-        moves = supply.allocate(dict(p.buy), others) if home_wid else {}
+        moves = supply.allocate(dict(p.buy), others) if site else {}
     # Groups bought by depth: price them again for the quantity actually bought.
     qty = {t: max(before.need.get(t, 0), p.buy.get(t, 0)) for t in set(before.need) | set(p.buy)}
     if supply.depth_types(db, set(qty), s):
@@ -883,6 +949,11 @@ def compute(db: Session, data: dict) -> Result:
         swap_compressed(before, gas_options(before, price, variants,
                                             float(s.get("decompress_yield") or 95), chosen))
     swap_compressed(p, gas)
+    # Components are valued at what they cost to build here, not at a market price.
+    for t, unit in build_costs(before, price, always).items():
+        price[t] = unit
+        detail[t] = {"base": unit, "source": "Build cost (always built)", "ship": 0.0, "volume": 0,
+                     "short": "Build", "category": "components", "built": True, "updated": None}
     relevant = set(before.need) | set(before.demand)
     start = sum(n * price.get(t, 0) for t, n in on_hand.items() if t in relevant)
     used = sum(n * price.get(t, 0) for t, n in p.from_stock.items())
@@ -903,6 +974,8 @@ def compute(db: Session, data: dict) -> Result:
         stock_start=start, stock_used=used, stock_end=start - used + spare, spare_value=spare,
         coverage=supply.coverage(db, p.steps), prices_at=supply.prices_age(db, seen | products),
         assets_at=supply.assets_synced(db) if chosen_places else (None, None), all_ids=seen | products,
-        hauls=supply.haul_lists(db, moves, price, {k: v.name for k, v in tinfo.items()}) if moves else [],
-        hauling=hauling, home_watch=home_wid, never=never,
+        hauls=supply.haul_lists(db, moves, price, {k: v.name for k, v in tinfo.items()}, site,
+                                site_places) if moves else [],
+        hauling=hauling, home_watch=home_wid, build_site=site, never=never, always=always,
+        site_units={st: sum(d.values()) for (_w, st), d in chosen_sites.items()},
         stock_places={w: sum(d.values()) for w, d in places.items()}, manual=manual, manual_bad=manual_bad, gas=gas, alchemy=alch, alchemy_credit=alch_credit)

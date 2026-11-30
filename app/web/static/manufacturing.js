@@ -164,6 +164,11 @@
     document.querySelectorAll(`tr[data-${attr}]`).forEach(tr => {
       tr.hidden = value !== 'all' && tr.dataset[attr] !== value;
     });
+    // Materials: each view shows its own columns (Covered has no buying columns).
+    if (attr === 'buy') document.querySelectorAll('.buy-table').forEach(t => {
+      t.classList.toggle('view-buy', value === 'buy');
+      t.classList.toggle('view-stock', value === 'stock');
+    });
   }
   function restoreFilters() {
     for (const [attr, value] of Object.entries(filters)) {
@@ -244,6 +249,16 @@ document.addEventListener('keydown', e => {
   const KEY = 'cmass.mfg.groups';
   let open = {};
   try { open = JSON.parse(localStorage.getItem(KEY)) || {}; } catch (e) { open = {}; }
+  // A new build starts at the top with every group folded.
+  const url = new URL(location.href);
+  if (url.searchParams.get('fresh')) {
+    open = {};
+    try { localStorage.removeItem(KEY); } catch (e) { /* private mode */ }
+    document.querySelectorAll('details.mgroup').forEach(d => { d.open = false; });
+    url.searchParams.delete('fresh');
+    history.replaceState(null, '', url.pathname + url.search);
+    window.scrollTo(0, 0);
+  }
   const apply = () => document.querySelectorAll('details.mgroup').forEach(d => { if (open[d.id]) d.open = true; });
   apply();
   document.addEventListener('toggle', e => {
@@ -287,3 +302,71 @@ document.addEventListener('change', e => {
     if (v !== inp.value) inp.value = v;
   }
 }, true);
+
+// Back to the top: a small floating button once the page is scrolled down.
+(() => {
+  const b = document.createElement('button');
+  b.type = 'button'; b.className = 'to-top'; b.textContent = '↑ Top'; b.title = 'Back to the top';
+  b.addEventListener('click', () => window.scrollTo({ top: 0, behavior: 'smooth' }));
+  document.body.appendChild(b);
+  const show = () => b.classList.toggle('show', window.scrollY > 600);
+  window.addEventListener('scroll', show, { passive: true });
+  show();
+})();
+
+// Projects drawer: the tab slides the panel out; Esc or a click outside folds it.
+(() => {
+  const dr = document.getElementById('proj-drawer'), tab = document.getElementById('proj-tab');
+  if (!dr || !tab) return;
+  const panel = document.getElementById('proj-panel');
+  const set = on => { dr.classList.toggle('open', on); tab.setAttribute('aria-expanded', on); panel.setAttribute('aria-hidden', !on); };
+  tab.addEventListener('click', () => set(!dr.classList.contains('open')));
+  document.addEventListener('keydown', e => { if (e.key === 'Escape') set(false); });
+  document.addEventListener('click', e => { if (!dr.contains(e.target) && !e.target.closest('dialog')) set(false); });
+})();
+
+// Pop-up boxes (any <details class="pop">: price, BPC cost, place picker, quick buy...)
+// and dialogs close with Esc or a click anywhere outside them; opening one closes the
+// others. New pop-ups only need the "pop" class.
+(() => {
+  const closeAll = except => document.querySelectorAll('details.pop[open]').forEach(d => {
+    if (!except || !d.contains(except)) d.open = false;
+  });
+  document.addEventListener('click', e => {
+    if (e.target.closest('dialog')) {
+      const dlg = e.target.closest('dialog');
+      if (e.target === dlg) {                       // the backdrop, outside the box
+        const r = dlg.getBoundingClientRect();
+        if (e.clientX < r.left || e.clientX > r.right || e.clientY < r.top || e.clientY > r.bottom) dlg.close();
+      }
+      return;
+    }
+    closeAll(e.target);
+  });
+  document.addEventListener('toggle', e => {
+    if (e.target.matches && e.target.matches('details.pop') && e.target.open) closeAll(e.target);
+  }, true);
+  document.addEventListener('keydown', e => {
+    if (e.key === 'Escape') {
+      const open = document.querySelectorAll('details.pop[open]');
+      open.forEach(d => { d.open = false; });
+      if (open.length && document.activeElement && document.activeElement.blur) document.activeElement.blur();
+    }
+  });
+})();
+
+// ESI & Stockpile bar: keeps filling while the page is open (gold over the last 5 minutes).
+(() => {
+  const bar = document.getElementById('fresh-bar');
+  if (!bar || !bar.dataset.age) return;
+  const fill = bar.querySelector('.fb-fill'), age = bar.querySelector('.fb-age');
+  const start = Date.now(), age0 = +bar.dataset.age, period = +bar.dataset.period || 3600;
+  const tick = () => {
+    const a = age0 + (Date.now() - start) / 1000, f = a / period;
+    fill.style.setProperty('--p', Math.min(f, 1) * 100);
+    fill.style.setProperty('--g', Math.min(1, Math.max(0, (f - 55 / 60) / (5 / 60))));
+    if (age) age.textContent = Math.floor(a / 60) + 'm';
+  };
+  if (bar.classList.contains('none')) return;
+  setInterval(tick, 15000);
+})();

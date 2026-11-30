@@ -1,7 +1,7 @@
 {% extends "base.html" %}
 {% block title %}Revenue · {{ APP_NAME }}{% endblock %}
-{% block head %}<link rel="stylesheet" href="/static/bulk.css?v={{ ASSET_V }}">
-<style>.revenue-page > * + * { margin-top: 14px; }</style>{% endblock %}
+{% block head %}
+<style>.revenue-page > * + * { margin-top: 14px; } .revenue-page .card > h3 { margin: 0 0 8px; font-size: 14px; text-transform: uppercase; letter-spacing: .06em; color: var(--muted); }</style>{% endblock %}
 {% block content %}
 <h1>Hauling revenue</h1>
 <div class="revenue-page">

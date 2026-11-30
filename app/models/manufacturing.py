@@ -192,6 +192,7 @@ class MfgTask(Base):
     # For closing itself: the destination stockpile and what it held when the task was
     # made; done once it holds that plus what was hauled.
     to_watch_id: Mapped[int | None] = mapped_column(Integer)
+    to_site_id: Mapped[int | None] = mapped_column(BigInteger)    # structure hauled to
     baseline: Mapped[str] = mapped_column(Text, default="{}")     # JSON {type_id: qty}
     done_how: Mapped[str] = mapped_column(String(12), default="")  # "" | by hand | arrived
 

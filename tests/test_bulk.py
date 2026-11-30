@@ -399,7 +399,7 @@ def test_similar_items_back_to_the_requester_are_not_linked_any_more(db, monkeyp
     db.commit()
     asyncio.run(bulk.after_sync(CORP, "tok"))
     job = db.scalars(select(BulkJob)).one()
-    assert job.return_contract_id is None and job.status != "delivered" and job.code
+    assert job.returns == [] and job.status != "delivered" and job.code
 
 
 def _sis_job_with_items(db, monkeypatch, return_items):
