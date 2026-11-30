@@ -33,8 +33,9 @@
         <tbody>{% for h in hubs %}{% set ix = hub_index[h.system_id] %}<tr><td>{{ h.name }}</td>{% for a in ('manufacturing', 'reaction', 'researching_material_efficiency', 'researching_time_efficiency', 'copying', 'invention') %}<td class="num">{{ pct(ix[a]) }}</td>{% endfor %}</tr>{% endfor %}</tbody></table>
         <span class="tip-para muted">Lower is cheaper. Overrides from Settings count.</span></span></span>
   </form>
-  {% if data.rows %}<form method="post" action="/industry/manufacturing/clear" class="inline" onsubmit="return confirm('Start a new build? The build list empties; your stock, price and hauling choices stay.')"><input type="hidden" name="csrf" value="{{ csrf }}"><button class="small" title="Empty the build list and start fresh. Other settings stay.">＋ New build</button></form>{% endif %}
+  
   <button type="button" class="small" data-open="save-dlg" title="{{ 'Save changes to the project, or save as a new one' if data.project_id else 'Save this build as a project' }}">💾 Save project</button>
+  {% if data.rows %}<form method="post" action="/industry/manufacturing/clear" class="inline" onsubmit="return confirm('Start a new build? The build list empties; your stock, price and hauling choices stay.')"><input type="hidden" name="csrf" value="{{ csrf }}"><button class="small" title="Empty the build list and start fresh. Other settings stay.">＋ New build</button></form>{% endif %}
   </div>{% endif %}
   {% set fe, fs = fresh.esi, fresh.stock %}
   {% set worst = [fe, fs] | select | sort(attribute='age') | last %}
@@ -226,7 +227,7 @@
       <span class="kj-pipe" aria-hidden="true"></span>
       <div class="kj-col"><span class="kpi-v">{{ rx_steps | map(attribute='jobs') | map('length') | sum }}</span><span class="kpi-l">Reactions</span></div>
     </div>
-    <span class="kpi-s">{{ mfg_steps | length }} + {{ rx_steps | length }} items built</span></div>
+    <span class="kpi-s">{{ mfg_steps | length }} + {{ rx_steps | length }} items made · build order</span></div>
 </div>
 <details class="mgroup" id="g-materials">
   <summary class="mgroup-head"><span class="mg-chev" aria-hidden="true"></span><span class="mg-ico">📦</span><strong>Materials</strong>

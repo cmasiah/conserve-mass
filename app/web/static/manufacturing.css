@@ -441,10 +441,12 @@ body:not(.with-nav) .proj-drawer { left: 0; }
 .ok-text { color: #56d364; }
 
 /* Jobs placard: Manufacturing | Reactions, equal big numbers */
-.kpi-jobs .kj-split { display: flex; align-items: stretch; gap: 8px; }
+.kpi-jobs .kj-split { display: flex; align-items: stretch; justify-content: center; gap: 8px; }
 .kpi-jobs .kj-col { flex: 1 1 auto; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
-.kpi-jobs .kj-col .kpi-l { font-size: 10px; letter-spacing: 0; text-transform: none; font-weight: 600; }
-.kpi-jobs .kj-col:first-child { flex: 0 1 auto; }
+.kpi-jobs .kj-col { align-items: center; text-align: center; flex: 1 1 auto; }
+.kpi-jobs .kj-col .kpi-l { font-size: 9px; letter-spacing: .02em; white-space: nowrap; }
+.mfg-kpis .kpi-jobs { padding-left: 10px; padding-right: 10px; }
+.kpi-jobs .kpi-s { text-align: center; }
 .kpi-jobs .kj-pipe { width: 1px; background: var(--line); align-self: stretch; }
 .kpi-jobs .kpi-s { margin-top: 6px; }
 .mfg-kpis .kpi { min-width: 0; }
