@@ -23,6 +23,20 @@
   </div>
 </div>
 
+<form method="post" action="/characters/scope-groups" class="card extra-scopes" id="extra-scopes">
+  <input type="hidden" name="csrf" value="{{ csrf }}">
+  <div class="link-head"><strong>Extra ESI permissions</strong>
+    <span class="small muted">Switched-on groups are asked for on <em>every</em> link and re-link. Tick a group here only after ticking its scopes on
+      <a href="https://developers.eveonline.com/applications" target="_blank" rel="noopener">your EVE developer app</a>; otherwise EVE refuses the whole login ("invalid_scope").</span></div>
+  <div class="group-list">
+    {% for g in groups %}
+    <label class="check group-row"><input type="checkbox" name="group" value="{{ g.key }}" {{ 'checked' if g.on }}>
+      <span><strong>{{ g.label }}</strong><br>{% for s in g.scopes %}<span class="mono small muted">{{ s }}</span>{{ ' ' if not loop.last }}{% endfor %}</span></label>
+    {% endfor %}
+  </div>
+  <div class="toolbar" style="margin:8px 0 0"><span class="small muted">Then re-link: ⚡ Bulk link above, as Member or Director+.</span><span class="spacer"></span><button class="btn primary small">Save</button></div>
+</form>
+
 <dialog id="add-role" class="role-dialog">
   <form method="dialog">
     <h3 style="margin-top:0">What access should <span data-what>this character</span> grant?</h3>
@@ -166,7 +180,7 @@
               {% for sc, what in opt %}<span class="tip-para"><span class="mono scope-miss">{{ sc }}</span><br><span class="muted">{{ what }}</span></span>{% endfor %}
               <span class="tip-para">To add them, link {{ ch.name }} again{% if ch.link_role == 'director' %} as Director+{% endif %} (make sure your EVE developer app has them ticked).</span>
             </span></span>{% else %}<b class="sc-have">{{ ss.granted | length }}</b><span class="sc-of">/{{ ss.total }}</span> scopes{% endif %}</summary>
-          {% if opt %}<a class="small relink-link" href="/auth/login?profile={{ 'industry' if ch.link_role == 'director' else 'personal' }}&clones=1&more=1">Re-link to add {{ opt | length }} scope{{ 's' if opt | length != 1 }}</a>{% endif %}
+          {% if opt %}<a class="small relink-link" href="/auth/login?profile={{ 'industry' if ch.link_role == 'director' else 'personal' }}" title="Asks for every group switched on under Extra ESI permissions">Re-link to add {{ opt | length }} scope{{ 's' if opt | length != 1 }}</a>{% endif %}
           {% for sc, _w in ss.missing %}<div class="mono scope-miss" title="Not granted: {{ _w }}">✕ {{ sc }}</div>{% endfor %}
           {% for sc, _w in ss.granted %}<div class="mono scope-ok" title="{{ _w }}">✓ {{ sc }}</div>{% endfor %}
           {% for sc in ss.other %}<div class="mono muted">{{ sc }}</div>{% endfor %}</details>{% endif %}

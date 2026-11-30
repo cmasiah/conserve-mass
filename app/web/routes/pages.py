@@ -308,6 +308,13 @@ CHAR_TABS = (("list", "Characters"), ("implants", "Implants"), ("skills", "Skill
              ("queues", "Queues"))
 
 
+def _group_rows(db: Session) -> list[dict]:
+    from app.esi.sso import OPTIONAL_GROUPS, enabled_groups, group_scopes
+    on = enabled_groups(db)
+    return [{"key": k, "label": label, "on": on[k], "scopes": group_scopes(k)}
+            for k, label, _ok in OPTIONAL_GROUPS]
+
+
 @router.get("/characters")
 def characters(request: Request, tab: str = "list", db: Session = Depends(get_db)):
     from app.services import charinfo
@@ -337,6 +344,7 @@ def characters(request: Request, tab: str = "list", db: Session = Depends(get_db
                             for c in chars},
                   optional={c.character_id: char_svc.optional_missing(c) for c in chars},
                   scope_sum={c.character_id: char_svc.scope_summary(c) for c in chars},
+                  groups=_group_rows(db),
                   courier_scopes=set(COURIER_SCOPES), personal_scopes=set(PERSONAL_SCOPES),
                   corp_scopes=set(CORP_INDUSTRY_SCOPES), tab=tab, tabs=CHAR_TABS,
                   implants=charinfo.implant_rows(db, shown) if tab == "implants" else {},
@@ -421,6 +429,27 @@ def set_queue_alerts(request: Request, character_id: int, csrf: str = Form(""),
     return _redirect(f"/characters?tab=queues#q{character_id}")
 
 
+@router.post("/characters/scope-groups")
+async def scope_groups(request: Request, db: Session = Depends(get_db)):
+    """Which optional ESI groups every link asks for (they must be ticked on the EVE app)."""
+    from app.esi.sso import OPTIONAL_GROUPS
+    from app.models import Setting
+    form = await request.form()
+    require_csrf(request, str(form.get("csrf", "")))
+    on = set(form.getlist("group"))
+    for key, _label, ok in OPTIONAL_GROUPS:
+        row = db.get(Setting, ok)
+        if key in on and row is None:
+            db.add(Setting(key=ok, value="1"))
+        elif key not in on and row is not None:
+            db.delete(row)
+    db.commit()
+    flash(request, "Saved. Every Member / Director+ link now asks for "
+                   + (", ".join(label for key, label, _ok in OPTIONAL_GROUPS if key in on) or "the basic scopes only")
+                   + ". Re-link characters to grant them.")
+    return _redirect("/characters#extra-scopes")
+
+
 @router.post("/characters/{character_id}/role")
 def set_role(request: Request, character_id: int, csrf: str = Form(""), role: str = Form(""),
              db: Session = Depends(get_db)):
@@ -477,7 +506,10 @@ def onboard(request: Request, db: Session = Depends(get_db)):
         return _redirect("/characters")
     profile = _onboard_profile(state.get("profile"))
     clones = bool(state.get("clones"))
-    need = set(sso_scopes_for(profile, clones, bool(state.get("more"))))
+    from app.esi.sso import enabled_groups
+    on = enabled_groups(db)
+    need = set(sso_scopes_for(profile, clones or on["clones"], bool(state.get("more")) or on["more"],
+                              on["loc"]))
     chars = db.scalars(select(Character).order_by(Character.name)).all()
     ready = [c for c in chars if c.token and c.token.is_valid and need <= c.token.scope_set]
     pending = [c for c in chars if c not in ready]
