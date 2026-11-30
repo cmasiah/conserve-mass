@@ -466,6 +466,15 @@ td.held .tip-row { grid-template-columns: 1fr auto 50px; white-space: normal; }
 .slotcell .nums { display: flex; align-items: baseline; gap: 4px; }
 .remote-tag { margin-left: auto; font-size: 12px; cursor: help; }
 .remote-tag.queued { opacity: .4; }   /* in the skill queue, not trained yet */
+.remote-tag { display: inline-flex; align-items: flex-end; gap: 3px; white-space: nowrap; }
+/* signal bars: one per remote skill level (1 bar = level 1 … 5 bars = level 5) */
+.sig { display: inline-flex; align-items: flex-end; gap: 1px; height: 10px; }
+.sig i { width: 2px; background: #2a3441; border-radius: 1px; }
+.sig i:nth-child(1) { height: 2px; } .sig i:nth-child(2) { height: 4px; } .sig i:nth-child(3) { height: 6px; }
+.sig i:nth-child(4) { height: 8px; } .sig i:nth-child(5) { height: 10px; }
+.sig i.on { background: #e9eef5; }
+.sig i.q { background: var(--accent-2); box-shadow: 0 0 3px rgba(79,179,217,.6); }
+.sig-n { font-size: 10px; color: var(--muted); font-variant-numeric: tabular-nums; line-height: 1; }
 
 /* Hauling dashboard: exposure over the last 30 days */
 .exposure-card { margin: 12px 0 18px; }
