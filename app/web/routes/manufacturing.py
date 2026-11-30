@@ -149,17 +149,6 @@ def _money(res: mfg.Result, data: dict) -> dict:
                          "gross": one["each"]} if one else None}
 
 
-def _profit_shade(profit: float | None) -> str:
-    """KPI background for the profit: greener the bigger (log scale, 10M pale to 1B deep)."""
-    import math
-    if profit is None or profit == 0:
-        return ""
-    t = max(0.0, min((math.log10(abs(profit)) - 7) / 2, 1.0))
-    if profit < 0:
-        return f"background: hsla(0, 65%, {48 - 18 * t:.1f}%, {0.14 + 0.4 * t:.3f})"
-    return f"background: hsla(135, 55%, {50 - 26 * t:.1f}%, {0.12 + 0.5 * t:.3f}); border-color: hsla(135, 55%, 45%, {0.25 + 0.5 * t:.3f})"
-
-
 def _price_list(db: Session, s: dict) -> dict:
     """The Prices tab: every price the current build uses and where it came from, and
     every price set by hand."""
@@ -300,7 +289,6 @@ async def page(request: Request, tab: str = "build", db: Session = Depends(get_d
         ctx["price_ask"] = next((r["type_id"] for r in data["rows"]
                                  if r.get("kind") == "capital" and r["type_id"] not in skip
                                  and res.sell.get(r["type_id"]) and res.sell[r["type_id"]]["note"] is None), None)
-        ctx["profit_style"] = _profit_shade(res.profit)
         ctx["money"] = _money(res, data)
         units: dict[int, int] = {}
         for r in data["rows"]:
@@ -587,10 +575,13 @@ async def add(request: Request, db: Session = Depends(get_db)):
         return _back(request)
     row = mfg.draft(db)
     data = mfg.project_data(row)
+    fresh = not data.get("rows")
     mfg.new_row(db, data, type_id, _units(form.get("units")) or 1, _int(form.get("me")),
                 _int(form.get("te")), _int(form.get("max_runs")), form.get("bpo") == "1")
     mfg.save_project_data(row, data)
     db.commit()
+    if fresh:                       # first item of a new build: top of the page, groups folded
+        return RedirectResponse(BASE + "?fresh=1", status_code=303)
     return _back(request, anchor="list")
 
 
@@ -646,7 +637,7 @@ async def bulk_add(request: Request, db: Session = Depends(get_db)):
     if bad:
         shown = "; ".join(bad[:5]) + (f" and {len(bad) - 5} more" if len(bad) > 5 else "")
         msg += (" " if msg else "") + (f"Couldn't read {len(bad)} line{'s' if len(bad) != 1 else ''}: {shown}. "
-                                       "Each needs an exact item name and a quantity.")
+                                       "Each needs: Item | Quantity | ME (TE optional).")
     if msg:
         flash(request, msg, "error" if bad else "ok")
     return _back(request, anchor="list")
@@ -974,13 +965,24 @@ async def refresh_prices(request: Request, db: Session = Depends(get_db)):
     return _back(request, anchor="buy")
 
 
+# What a new build starts without; everything else (stock choice, hubs, hauling,
+# capital ME/TE...) carries over.
+BUILD_KEYS = ("rows", "buy", "overrides", "project_id", "price_skip", "slot_off", "slot_all",
+              "tasks")
+
+
 @router.post("/clear")
 def clear(request: Request, csrf: str = Form(""), db: Session = Depends(get_db)):
+    """New build: empty the build list and what belongs to it; keep your choices."""
     require_csrf(request, csrf)
     row = mfg.draft(db)
-    mfg.save_project_data(row, {"rows": [], "buy": [], "overrides": {}})
+    data = mfg.project_data(row)
+    for k in BUILD_KEYS:
+        data.pop(k, None)
+    data.update(rows=[], buy=[], overrides={})
+    mfg.save_project_data(row, data)
     db.commit()
-    return _back(request)
+    return RedirectResponse(BASE + "?fresh=1", status_code=303)
 
 
 @router.post("/hubs")

@@ -373,5 +373,24 @@ tr.row-short td:first-child { box-shadow: inset 3px 0 0 #f0a75a; }
 .buy-head { flex-wrap: wrap; align-items: center; }
 .buy-head .buffer-form, .buy-head .buy-filter { align-self: center; }
 /* Profit placard: total sales at the bottom, bold but below the profit figure */
-.kpi-profit .kpi-sales { margin-top: auto; padding-top: 6px; font-size: 14px; font-weight: 700; color: var(--text); }
 .kpi-profit .kpi-sales-l { font-size: 11px; font-weight: 400; color: var(--muted); }
+
+/* Profit placard: total sales on top, profit below in green/red text (no tinted box) */
+.kpi-profit .kpi-profit-line { margin-top: auto; padding-top: 6px; display: flex; gap: 6px; align-items: baseline; flex-wrap: wrap; }
+.kpi-profit .kpi-profit-line strong { font-size: 15px; }
+/* Price popups: label above its input, inside the box */
+.price-pop { min-width: 260px; max-width: 320px; box-sizing: border-box; }
+.price-pop label { display: grid; gap: 4px; }
+.price-pop input { box-sizing: border-box; max-width: 100%; }
+/* Build list: heading close to the top of its card */
+#list.card { padding-top: 10px; }
+#list > .sec-head { margin-top: 0; margin-bottom: 6px; }
+#list > .sec-head h3 { margin: 0; }
+
+/* Floating back-to-top */
+.to-top { position: fixed; right: 20px; bottom: 20px; z-index: 40; padding: 8px 14px; border-radius: 999px;
+  background: var(--panel, #1b1d22); color: var(--accent, #e0a526); border: 1px solid var(--accent, #e0a526);
+  box-shadow: 0 4px 14px rgba(0,0,0,.45); opacity: 0; pointer-events: none; transform: translateY(8px);
+  transition: opacity .15s, transform .15s; cursor: pointer; font-weight: 600; }
+.to-top.show { opacity: .92; pointer-events: auto; transform: none; }
+.to-top:hover { opacity: 1; transform: translateY(-2px); }

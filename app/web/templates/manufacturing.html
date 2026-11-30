@@ -70,7 +70,7 @@
   <form method="post" action="/industry/manufacturing/bulk-add">
     <input type="hidden" name="csrf" value="{{ csrf }}">
     <h3>Bulk add</h3>
-    <p class="small muted">One item per line: <span class="mono">name quantity ME</span> (the Ravworks format). ME is optional; TE is 0.</p>
+    <p class="small muted">One item per line: <span class="mono">Item|Quantity|ME|TE</span>. Item, Quantity and ME are required; TE defaults to 0. Spaces or tabs between the columns work too.</p>
     <textarea name="lines" rows="12" placeholder="Apostle 5 0&#10;Naglfar 2 0&#10;Capital Armor Plates 40 10" spellcheck="false"></textarea>
     <div class="toolbar"><span class="spacer"></span><button type="button" class="btn" onclick="this.closest('dialog').close()">Cancel</button><button class="primary">Add all</button></div>
   </form>
@@ -101,7 +101,7 @@
         <tbody>{% for h in hubs %}{% set ix = hub_index[h.system_id] %}<tr><td>{{ h.name }}</td>{% for a in ('manufacturing', 'reaction', 'researching_material_efficiency', 'researching_time_efficiency', 'copying', 'invention') %}<td class="num">{{ pct(ix[a]) }}</td>{% endfor %}</tr>{% endfor %}</tbody></table>
         <span class="tip-para muted">Lower is cheaper. Overrides from Settings count.</span></span></span>
   </form>
-  {% if data.rows %}<form method="post" action="/industry/manufacturing/clear" class="inline" onsubmit="return confirm('Empty the build list?')"><input type="hidden" name="csrf" value="{{ csrf }}"><button class="small danger">Clear</button></form>{% endif %}
+  {% if data.rows %}<form method="post" action="/industry/manufacturing/clear" class="inline" onsubmit="return confirm('Start a new build? The build list empties; your stock, price and hauling choices stay.')"><input type="hidden" name="csrf" value="{{ csrf }}"><button class="small" title="Empty the build list and start fresh. Other settings stay.">＋ New build</button></form>{% endif %}
 </div>
 
 <dialog id="save-dlg" class="mfg-dialog">
@@ -203,8 +203,11 @@
     <span class="kpi-s">cost per run you've set</span></div>
   <div class="kpi kpi-link" data-go="money" tabindex="0" role="link" title="Where the money goes"><span class="kpi-v">{{ res.total | isk }}</span><span class="kpi-l">to spend</span>
     <span class="kpi-s">{% if has_stock %}full cost {{ res.total_before | isk }}{% else %}materials + fees + copies{% endif %}</span></div>
-  <div class="kpi kpi-link kpi-profit" data-go="money" tabindex="0" role="link" title="Where the money goes, and selling" style="{{ profit_style }}"><span class="kpi-v {{ 'ok-text' if res.profit and res.profit > 0 else ('bad-text' if res.profit is not none else '') }}">{{ res.profit | isk if res.profit is not none else '—' }}</span><span class="kpi-l">{{ 'loss' if res.profit is not none and res.profit < 0 else 'profit' }}{% if res.profit is not none and res.total_before %} · {{ '%.1f' | format(res.profit / res.total_before * 100) }}% on build cost{% endif %}</span>
-    <span class="kpi-sales" title="{% if res.sell_gross and res.sell_gross != res.sell_net %}{{ res.sell_gross | isk }} gross, less fees{{ ' and shipping' if export_total }}{% endif %}">{% if res.sell_net %}{{ res.sell_net | isk }} <span class="kpi-sales-l">total sales, after fees{{ ' & shipping' if export_total }}</span>{% else %}<span class="kpi-sales-l">set a sale price</span>{% endif %}</span></div>
+  <div class="kpi kpi-link kpi-profit" data-go="money" tabindex="0" role="link" title="Where the money goes, and selling">
+    <span class="kpi-v">{{ res.sell_net | isk if res.sell_net else '—' }}</span>
+    <span class="kpi-l" title="{% if res.sell_gross and res.sell_gross != res.sell_net %}{{ res.sell_gross | isk }} gross, less fees{{ ' and shipping' if export_total }}{% endif %}">{{ 'total sales, after fees' if res.sell_net else 'set a sale price' }}{{ ' & shipping' if res.sell_net and export_total }}</span>
+    <span class="kpi-profit-line">{% if res.profit is not none %}<strong class="{{ 'ok-text' if res.profit > 0 else 'bad-text' }}">{{ res.profit | isk }}</strong>
+      <span class="kpi-sales-l">{{ 'loss' if res.profit < 0 else 'profit' }}{% if res.total_before %} · {{ '%.1f' | format(res.profit / res.total_before * 100) }}% on build cost{% endif %}</span>{% else %}<span class="kpi-sales-l">profit: set a sale price</span>{% endif %}</span></div>
   <div class="kpi kpi-link" data-go="order" tabindex="0" role="link" title="See the build order"><span class="kpi-v">{{ mfg_steps | map(attribute='jobs') | map('length') | sum }} <span class="kpi-u">+ {{ rx_steps | map(attribute='jobs') | map('length') | sum }}</span></span><span class="kpi-l">jobs · manufacturing + reactions</span><span class="kpi-s">{{ mfg_steps | length }} + {{ rx_steps | length }} items made · build order</span></div>
 </div>
 <details class="mgroup" id="g-materials">

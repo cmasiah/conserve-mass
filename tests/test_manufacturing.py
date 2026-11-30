@@ -242,14 +242,27 @@ def test_build_list_rows_tech2_capital_clone_bulk_and_price_prompt(client, seede
     seeded.expire_all()
     rows = mfg.project_data(mfg.draft(seeded))["rows"]
     assert len(rows) == 2 and rows[1]["type_id"] == HULL and rows[1]["units"] == 3
-    # Bulk add: name, quantity, ME; TE 0; unknown lines reported.
+    # Bulk add: Item|Quantity|ME|TE; ME required, TE defaults to 0; bad lines reported.
     r = client.post("/industry/manufacturing/bulk-add", data={
-        "csrf": csrf, "lines": "naglfar 2 8\nCapital Armor Plates 40 10\nNot A Ship 4\nNaglfar"},
+        "csrf": csrf, "lines": "naglfar|2|8\nCapital Armor Plates | 40 | 10 | 12\nNot A Ship|4|0\n"
+                               "Naglfar|1\nNaglfar 3 9"},
         follow_redirects=True)
-    assert "Added 2 items" in r.text and "Not A Ship 4" in r.text
+    assert "Added 3 items" in r.text and "Not A Ship|4|0" in r.text and "Naglfar|1" in r.text
     seeded.expire_all()
     rows = mfg.project_data(mfg.draft(seeded))["rows"]
-    assert [(x["type_id"], x["units"], x["me"], x["te"]) for x in rows[2:]] == [(HULL, 2, 8, 0), (PART, 40, 10, 0)]
+    assert [(x["type_id"], x["units"], x["me"], x["te"]) for x in rows[2:]] == [
+        (HULL, 2, 8, 0), (PART, 40, 10, 12), (HULL, 3, 9, 0)]
+    # New build empties the list but keeps other choices, and lands at the top.
+    row = mfg.draft(seeded); d = mfg.project_data(row); d["stock_mode"] = "manual"
+    mfg.save_project_data(row, d); seeded.commit()
+    r = client.post("/industry/manufacturing/clear", data={"csrf": csrf}, follow_redirects=False)
+    assert r.headers["location"].endswith("?fresh=1")
+    seeded.expire_all()
+    d = mfg.project_data(mfg.draft(seeded))
+    assert d["rows"] == [] and d.get("stock_mode") == "manual"
+    r = client.post("/industry/manufacturing/add", data={"csrf": csrf, "type_id": HULL, "units": "1"},
+                    follow_redirects=False)
+    assert r.headers["location"].endswith("?fresh=1")
     assert rows[2]["runs_per_job"] == 1
 
 
@@ -758,7 +771,7 @@ def test_tracked_build_actual_money_from_wallet(client, seeded, monkeypatch):
 
 
 def test_build_tab_freshness_indices_and_kpi_actions(client, seeded, monkeypatch):
-    from app.web.routes.manufacturing import _profit_shade, _ring
+    from app.web.routes.manufacturing import _ring
     _naglfar_x2(client, seeded, monkeypatch)
     page = client.get("/industry/manufacturing").text
     assert "Build data" in page and "System cost indices" in page and 'data-copy="' in page
@@ -766,14 +779,12 @@ def test_build_tab_freshness_indices_and_kpi_actions(client, seeded, monkeypatch
         assert f'data-go="{target}"' in page and f'id="{target}"' in page
     assert page.count('class="kpi kpi-link') == 6                    # sales folded into profit
     assert "total sales, after fees" in page and "on build cost" in page and "why?" not in page
+    assert "kpi-profit-line" in page and "hsla(" not in page.split('kpi-profit')[1][:400]
     for g in ("g-materials", "g-exec", "g-money"):
         assert f'<details class="mgroup" id="{g}">' in page
     assert "Where the money goes" in page and "Full cost" in page
     assert "Tritanium" in page.split('data-copy="')[1].split('"')[0]
     assert _ring(1800, 3600)["pct"] == 50 and _ring(4 * 3600, 3600)["state"] == "bad"
-    pale, deep = _profit_shade(1e7), _profit_shade(1e9)
-    assert "hsla(135" in pale and "50.0%" in pale and "24.0%" in deep
-    assert "hsla(0" in _profit_shade(-5e8) and _profit_shade(None) == ""
 
 
 def test_prices_tab_lists_used_and_hand_set_prices(client, seeded, monkeypatch):

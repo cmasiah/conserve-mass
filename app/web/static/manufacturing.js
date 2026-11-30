@@ -249,6 +249,16 @@ document.addEventListener('keydown', e => {
   const KEY = 'cmass.mfg.groups';
   let open = {};
   try { open = JSON.parse(localStorage.getItem(KEY)) || {}; } catch (e) { open = {}; }
+  // A new build starts at the top with every group folded.
+  const url = new URL(location.href);
+  if (url.searchParams.get('fresh')) {
+    open = {};
+    try { localStorage.removeItem(KEY); } catch (e) { /* private mode */ }
+    document.querySelectorAll('details.mgroup').forEach(d => { d.open = false; });
+    url.searchParams.delete('fresh');
+    history.replaceState(null, '', url.pathname + url.search);
+    window.scrollTo(0, 0);
+  }
   const apply = () => document.querySelectorAll('details.mgroup').forEach(d => { if (open[d.id]) d.open = true; });
   apply();
   document.addEventListener('toggle', e => {
@@ -292,3 +302,14 @@ document.addEventListener('change', e => {
     if (v !== inp.value) inp.value = v;
   }
 }, true);
+
+// Back to the top: a small floating button once the page is scrolled down.
+(() => {
+  const b = document.createElement('button');
+  b.type = 'button'; b.className = 'to-top'; b.textContent = '↑ Top'; b.title = 'Back to the top';
+  b.addEventListener('click', () => window.scrollTo({ top: 0, behavior: 'smooth' }));
+  document.body.appendChild(b);
+  const show = () => b.classList.toggle('show', window.scrollY > 600);
+  window.addEventListener('scroll', show, { passive: true });
+  show();
+})();

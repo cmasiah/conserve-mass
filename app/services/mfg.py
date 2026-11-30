@@ -398,28 +398,35 @@ def new_row(db: Session, data: dict, type_id: int, units: int, me: int | None = 
 
 
 def parse_bulk(db: Session, text: str) -> tuple[list[tuple[int, int, int | None, int | None]], list[str]]:
-    """Ravworks-style lines, `name quantity [ME] [TE]`, into (type id, units,
-    ME, TE). Names match buildable items exactly, ignoring case. Returns the
-    parsed rows and the lines it couldn't place."""
+    """Lines of `Item | Quantity | ME | TE` (pipes, tabs or spaces), into (type id,
+    units, ME, TE). Item, quantity and ME are required; TE defaults to 0. Names match
+    buildable items exactly, ignoring case. Returns the rows and the lines it couldn't
+    place."""
     by_name = {low: tid for tid, _, low in _products(db)}
     out, bad = [], []
     for raw in (text or "").splitlines():
-        line = raw.strip().replace("\t", " ")
+        line = raw.strip()
         if not line:
             continue
-        parts = line.split()
-        nums = []
-        while parts and len(nums) < 3 and re.fullmatch(r"[\d,]+x?", parts[-1]):
-            nums.insert(0, int(parts.pop().rstrip("x").replace(",", "")))
-        name = " ".join(parts).lower()
-        tid = by_name.get(name)
-        if tid is None or not nums:
+        if "|" in line:
+            cells = [c.strip() for c in line.split("|")]
+            name, nums_txt = cells[0], [c for c in cells[1:] if c]
+        else:
+            parts = line.replace("\t", " ").split()
+            nums_txt = []
+            while parts and len(nums_txt) < 3 and re.fullmatch(r"[\d,]+x?", parts[-1]):
+                nums_txt.insert(0, parts.pop())
+            name = " ".join(parts)
+        try:
+            nums = [int(n.rstrip("x").replace(",", "")) for n in nums_txt]
+        except ValueError:
             bad.append(line)
             continue
-        units = nums[0]
-        me = nums[1] if len(nums) > 1 else None
-        te = nums[2] if len(nums) > 2 else 0
-        out.append((tid, units, me, te))
+        tid = by_name.get(name.lower())
+        if tid is None or len(nums) < 2:              # item, quantity and ME are required
+            bad.append(line)
+            continue
+        out.append((tid, nums[0], nums[1], nums[2] if len(nums) > 2 else 0))
     return out, bad
 
 
