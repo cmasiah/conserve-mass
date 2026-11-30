@@ -157,7 +157,7 @@
           {% if sv.gross and sv.channel != 'contract' and (sv.fee_pct or sv.export) %}<span class="tip fee-badge" tabindex="0">🏷<span class="tip-body tip-text tip-left"><span class="tip-head">Fees{{ ' and shipping' if sv.export }} come off</span>
             <span class="tip-para">Sold on the {{ 'Jita' if sv.sold_in == 'jita' else 'Fountain' }} market: {{ '%.2f' | format(sv.fee_pct) }}% broker fee and sales tax{% if sv.export %}, and {{ sv.export | isk }} to ship each one to Jita{% endif %}. Each brings {{ sv.net | isk }}.</span>
             <span class="tip-para muted">Sold on a contract instead? Change "Sold by" under Money › Selling.</span></span></span>{% endif %}
-          <details class="price-edit">
+          <details class="pop price-edit">
             <summary class="{{ 'set' if sv.note else '' }}" title="{{ sv.source }}{% if sv.note %} · set by you{% endif %}: click to change">{% if sv.gross %}<span class="isk-sym">💰</span>{{ sv.gross | isk }}{% else %}<span class="muted">set a price</span>{% endif %}</summary>
             <form method="post" action="/industry/manufacturing/note" class="auto price-pop"><input type="hidden" name="csrf" value="{{ csrf }}">
               <input type="hidden" name="kind" value="sell"><input type="hidden" name="type_id" value="{{ r.type_id }}">
@@ -167,7 +167,7 @@
           </details>{% endif %}</td>
         {% set bc = res.bpc_each.get(r.type_id) if res else none %}
         <td class="num row-bpc">{% if r.bpo or r.kind == 'reaction' %}<span class="muted small" title="An original: no copy to pay for">—</span>{% elif res %}
-          <details class="price-edit bpc-edit">
+          <details class="pop price-edit bpc-edit">
             <summary class="{{ 'set' if bc else '' }}" title="What one copy run costs you: click to change">{{ ('🧾 ' ~ (bc | isk)) if bc else '+ BPC cost' }}</summary>
             <form method="post" action="/industry/manufacturing/note" class="auto price-pop"><input type="hidden" name="csrf" value="{{ csrf }}">
               <input type="hidden" name="kind" value="bpc"><input type="hidden" name="type_id" value="{{ r.type_id }}">
@@ -234,7 +234,7 @@
     </div>
     {% if sc.mode == 'watched' %}
       {% if stockpiles %}{% set n_on = stockpiles | rejectattr('id', 'in', sc.off) | list | length %}
-      <details class="place-pick" id="place-pick"><summary class="btn small">{% if n_on == stockpiles | length %}All {{ n_on }} place{{ 's' if n_on != 1 }}{% else %}{{ n_on }} of {{ stockpiles | length }} places{% endif %} ▾</summary>
+      <details class="pop place-pick" id="place-pick"><summary class="btn small">{% if n_on == stockpiles | length %}All {{ n_on }} place{{ 's' if n_on != 1 }}{% else %}{{ n_on }} of {{ stockpiles | length }} places{% endif %} ▾</summary>
         <div class="place-list">
           <input type="hidden" name="places" value="{{ stockpiles | map(attribute='id') | join(',') }}">
           {% for w in stockpiles %}{% set units = (res.stock_places or {}).get(w.id, 0) %}
@@ -471,7 +471,7 @@
   <div class="sec-head"><h3>Production tree</h3><span class="small muted">Each product once, made parts nested, raw materials grouped. Flip any made part to <em>Buy</em>.</span></div>
   <div class="toolbar tree-tools">
     {% if quick_buy %}
-    <details class="quick-buy" id="quick-buy"><summary class="btn small">Quick buy ▾</summary>
+    <details class="pop quick-buy" id="quick-buy"><summary class="btn small">Quick buy ▾</summary>
       <div class="qb-panel">
         <p class="small muted">Buy a whole group instead of building it, or pick single parts. One click covers every job that uses them.</p>
         {% for g in quick_buy %}

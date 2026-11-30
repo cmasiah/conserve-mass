@@ -324,3 +324,33 @@ document.addEventListener('change', e => {
   document.addEventListener('keydown', e => { if (e.key === 'Escape') set(false); });
   document.addEventListener('click', e => { if (!dr.contains(e.target) && !e.target.closest('dialog')) set(false); });
 })();
+
+// Pop-up boxes (any <details class="pop">: price, BPC cost, place picker, quick buy...)
+// and dialogs close with Esc or a click anywhere outside them; opening one closes the
+// others. New pop-ups only need the "pop" class.
+(() => {
+  const closeAll = except => document.querySelectorAll('details.pop[open]').forEach(d => {
+    if (!except || !d.contains(except)) d.open = false;
+  });
+  document.addEventListener('click', e => {
+    if (e.target.closest('dialog')) {
+      const dlg = e.target.closest('dialog');
+      if (e.target === dlg) {                       // the backdrop, outside the box
+        const r = dlg.getBoundingClientRect();
+        if (e.clientX < r.left || e.clientX > r.right || e.clientY < r.top || e.clientY > r.bottom) dlg.close();
+      }
+      return;
+    }
+    closeAll(e.target);
+  });
+  document.addEventListener('toggle', e => {
+    if (e.target.matches && e.target.matches('details.pop') && e.target.open) closeAll(e.target);
+  }, true);
+  document.addEventListener('keydown', e => {
+    if (e.key === 'Escape') {
+      const open = document.querySelectorAll('details.pop[open]');
+      open.forEach(d => { d.open = false; });
+      if (open.length && document.activeElement && document.activeElement.blur) document.activeElement.blur();
+    }
+  });
+})();
