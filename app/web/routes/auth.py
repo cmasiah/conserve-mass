@@ -49,14 +49,23 @@ def _more_ok() -> bool:
         return db.get(Setting, sso.MORE_OK_KEY) is not None
 
 
+def _loc_ok() -> bool:
+    """True once a login has granted the location / ship scopes."""
+    from app.models import Setting
+    with session_scope() as db:
+        return db.get(Setting, sso.LOC_OK_KEY) is not None
+
+
 @router.get("/auth/login")
-def start_login(request: Request, profile: str = "courier", clones: int = 0, more: int = 0):
+def start_login(request: Request, profile: str = "courier", clones: int = 0, more: int = 0,
+                loc: int = 0):
     if get_settings().missing_required():
         return RedirectResponse("/login", status_code=303)
     state = secrets.token_urlsafe(24)
     request.session["oauth_state"] = state
     request.session["oauth_profile"] = profile
-    scopes = sso.scopes_for(profile, bool(clones) or _clones_ok(), bool(more) or _more_ok())
+    scopes = sso.scopes_for(profile, bool(clones) or _clones_ok(), bool(more) or _more_ok(),
+                            bool(loc) or _loc_ok())
     return RedirectResponse(sso.authorize_url(state, scopes), status_code=303)
 
 
@@ -153,6 +162,8 @@ def save_login(tok: sso.TokenResult, pub: dict, corp_info: dict | None,
             db.merge(Setting(key=sso.CLONES_OK_KEY, value="1"))
         if set(sso.MORE_SCOPES) <= set(tok.scopes):
             db.merge(Setting(key=sso.MORE_OK_KEY, value="1"))
+        if set(sso.LOCATION_SCOPES) <= set(tok.scopes):
+            db.merge(Setting(key=sso.LOC_OK_KEY, value="1"))
         token.is_valid = True
         token.last_error = None
         token.updated_at = utcnow()

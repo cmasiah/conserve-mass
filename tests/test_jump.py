@@ -495,3 +495,65 @@ def test_incursion_and_jammed_systems_are_never_landed_in(world, monkeypatch):
     jump.set_jammed(world, 4, None)
     world.commit()
     assert 4 not in jump.jammed(world)
+
+
+def _hangar_world(db):
+    from app.models import Asset, CharacterSkill, EntityName
+    from app.services import jump
+    jump._set_json(db, "jump:jf_types", {"Nomad": 28846, "Anshar": 28850})
+    jump._set_json(db, "jump:ship:28846", {"name": "Nomad", "range": 5.0, "fuel": 10000,
+                                           "fuel_type": 17889, "cargo": 100000,
+                                           "req": {"29029": 1, "20524": 5}})
+    jump._set_json(db, "jump:ship:28850", {"name": "Anshar", "range": 5.0, "fuel": 10000,
+                                           "fuel_type": 17888, "cargo": 100000,
+                                           "req": {"29029": 1, "20526": 5}})
+    for i, n in ((29029, "Jump Freighters"), (20524, "Minmatar Freighter"),
+                 (20526, "Gallente Freighter"), (28846, "Nomad"), (28850, "Anshar"),
+                 (5, "Prototype Jump Drive Economizer"), (6, "ORE Expanded Cargohold")):
+        db.add(EntityName(entity_id=i, name=n, category="inventory_type"))
+    db.add(CharacterSkill(character_id=1, skill_id=29029, active_level=4))
+    db.add(CharacterSkill(character_id=1, skill_id=20524, active_level=5))
+    db.add(CharacterSkill(character_id=1, skill_id=20526, active_level=3))
+    hull = dict(owner_type="character", owner_id=1, quantity=1, location_id=30000142,
+                is_singleton=True, site_id=30000142)
+    db.add(Asset(item_id=100, type_id=28846, **hull))
+    db.add(Asset(item_id=200, type_id=28846, **hull))
+    lo = dict(owner_type="character", owner_id=1, quantity=1, is_singleton=True, site_id=30000142)
+    db.add(Asset(item_id=101, type_id=5, location_id=100, location_flag="LoSlot0", **lo))
+    for k in range(3):
+        db.add(Asset(item_id=201 + k, type_id=6, location_id=200, location_flag=f"LoSlot{k}", **lo))
+    db.commit()
+
+
+def test_hangar_knows_what_a_pilot_can_fly_and_owns(client, world):
+    from app.services import jf_fleet, jump
+    _hangar_world(world)
+    h = {x["name"]: x for x in jf_fleet.hangar(world, 1, picked_item=200)}
+    assert h["Nomad"]["can_fly"] and not h["Anshar"]["can_fly"]
+    assert h["Anshar"]["missing"] == [("Gallente Freighter", 5, 3)]
+    fits = {x["item_id"]: (x["fit"], x["picked"]) for x in h["Nomad"]["hulls"]}
+    assert fits[100][0]["economizer"] == 1 and fits[200] == ({"economizer": 0, "ore": 3, "t2": 0}, True)
+    # The hull being flown wins when nothing is picked; a picked hull wins over it.
+    assert jump.detect_ship(world, 1, flying=200)[3] == 200
+    assert jump.detect_ship(world, 1, item_id=100, flying=200)[1]["economizer"] == 1
+    html = client.get("/jump?tab=pilots").text
+    assert "images.evetech.net/types/28846/render" in html and "Needs Gallente Freighter 5" in html
+    assert "share location" in html                       # no location scope yet
+
+
+def test_picking_a_hull_saves_it_and_route_starts_where_the_jf_is(client, world):
+    from app.models import JumpPilot
+    from app.services import jf_fleet, jump
+    _hangar_world(world)
+    client.post("/jump/pilots/1", data={"csrf": "t", "ship": "i:200", "enabled": "1",
+                                        "fit_mode": "auto"})
+    world.expire_all()
+    jp = world.get(JumpPilot, 1)
+    assert jp.ship_item_id == 200 and jp.ship_type_id == 28846
+    jump._set_json(world, jf_fleet.live_key(1), {
+        "system": "Low1", "system_id": 1, "place": None, "ship": "Capsule", "ship_type_id": 670,
+        "ship_item_id": 9, "in_jf": False, "online": True, "at": "2026-11-29T00:00:00+00:00"})
+    world.commit()
+    html = client.get("/jump?tab=route").text
+    assert 'name="frm" value="Low1"' in html and "not in a JF" in html
+    assert 'name="frm" value="Jita"' in client.get("/jump?tab=route&frm=jita&to=low2").text

@@ -8,7 +8,7 @@
     slot tooltip. Nothing = only jobs in the system you're in. -#}
 {% macro remote_tag(rm) -%}
   {%- if rm.level or rm.queued_jumps > rm.jumps -%}
-  <span class="remote-tag {{ 'queued' if not rm.level }}" title="{{ 'Remote capable' if rm.level else 'Remote capable once trained' }}: {{ rm.name }} {{ rm.level }}, start jobs {{ rm.reach }}{{ ' · training to ' ~ rm.queued_jumps ~ ' jumps' if rm.queued_jumps > rm.jumps }}">📡</span>
+  <span class="remote-tag {{ 'queued' if not rm.level }}" title="{{ 'Remote capable' if rm.level else 'Remote capable once trained' }}: {{ rm.name }} {{ rm.level }}, start jobs {{ rm.reach }}{{ ' · training to ' ~ rm.queued_jumps ~ ' jumps' if rm.queued_jumps > rm.jumps }}">📡<span class="sig" aria-hidden="true">{% for i in range(5) %}<i class="{{ 'on' if i < rm.level else ('q' if i < rm.queued) }}"></i>{% endfor %}</span>{% if rm.queued_jumps %}<span class="sig-n">{{ rm.jumps if rm.level else rm.queued_jumps }}j</span>{% endif %}</span>
   {%- endif -%}
 {%- endmacro %}
 {% macro slotcell(r, cat) -%}

@@ -59,6 +59,14 @@ MORE_CORP_SCOPES = [
     "esi-markets.structure_markets.v1",
 ]
 MORE_OK_KEY = "sso:more_scopes_ok"
+# Where a JF pilot is and what they're flying (Jump planner: start from the JF's location).
+# Optional the same way: asked for on a "share location" link, or once one has worked.
+LOCATION_SCOPES = [
+    "esi-location.read_location.v1",
+    "esi-location.read_ship_type.v1",
+    "esi-location.read_online.v1",
+]
+LOC_OK_KEY = "sso:location_scopes_ok"
 CORP_INDUSTRY_SCOPES = [
     "esi-industry.read_corporation_jobs.v1",
     "esi-assets.read_corporation_assets.v1",
@@ -80,12 +88,15 @@ def more_scopes(profile: str) -> list[str]:
     return MORE_SCOPES + (MORE_CORP_SCOPES if profile == "industry" else [])
 
 
-def scopes_for(profile: str, clones: bool = False, more: bool = False) -> list[str]:
+def scopes_for(profile: str, clones: bool = False, more: bool = False,
+               loc: bool = False) -> list[str]:
     scopes = list(SCOPE_PROFILES.get(profile, COURIER_SCOPES))
     if clones and profile in CLONE_PROFILES:
         scopes += [s for s in CLONE_SCOPES if s not in scopes]
     if more and profile in CLONE_PROFILES:
         scopes += [s for s in more_scopes(profile) if s not in scopes]
+    if loc and profile in CLONE_PROFILES:
+        scopes += [s for s in LOCATION_SCOPES if s not in scopes]
     return scopes
 
 
