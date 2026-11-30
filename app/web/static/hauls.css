@@ -49,3 +49,41 @@
 .bar.ret > span { background: var(--ok); }
 .sub-head { margin: 12px 0 4px; color: var(--accent); text-transform: uppercase; letter-spacing: .05em; font-size: 11px; }
 .link-form { display: flex; gap: 6px; margin-top: 10px; }
+
+/* Haul planner */
+.plan-setup { display: grid; grid-template-columns: repeat(auto-fit, minmax(340px, 1fr)); gap: 12px; margin-bottom: 12px; }
+.setup-card .sub, #plan .sub, .haul-map .sub, .cyno-list .sub { font-size: 11px; text-transform: uppercase; letter-spacing: .06em; color: var(--accent); margin: 2px 0 8px; }
+.job-pick { display: flex; gap: 8px; align-items: flex-start; padding: 6px 0; border-bottom: 1px solid var(--line); }
+.row-l { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; margin: 6px 0; font-size: 13px; }
+.pos-line { margin: -2px 0 6px; }
+.plan-pk { align-items: start; }
+.plan-pk.off { opacity: .5; }
+.pk-tweaks { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; margin-top: 4px; }
+.pk-tweaks select, .pk-tweaks input { font-size: 12px; padding: 2px 4px; }
+.kpis .kpi-main { border-color: var(--accent); }
+.kpis .kpi-main .v { color: var(--accent); }
+.plan-cols { display: grid; grid-template-columns: repeat(auto-fit, minmax(320px, 1fr)); gap: 18px; margin: 6px 0 14px; }
+.price-table, .job-split { width: 100%; }
+.price-table .cost-total td { border-top: 1px solid var(--line); font-weight: 700; }
+.ladder-pick { display: grid; grid-template-columns: repeat(4, 1fr); gap: 6px; margin: 10px 0 6px; }
+.lad { display: flex; flex-direction: column; align-items: center; gap: 1px; padding: 6px 4px; border: 1px solid var(--line);
+  border-radius: 8px; cursor: pointer; transition: transform .12s, border-color .12s; }
+.lad:hover { transform: translateY(-2px); border-color: var(--accent); }
+.lad input { display: none; }
+.lad:has(input:checked) { border-color: var(--accent); background: rgba(232,163,60,.08); }
+.lad-pct, .lad-m3 { font-size: 11px; color: var(--muted); }
+.lad-isk { font-weight: 700; font-variant-numeric: tabular-nums; }
+.lad:has(input:checked) .lad-isk { color: var(--accent); }
+.trip-card { border: 1px solid var(--line); border-radius: 10px; padding: 8px 12px; margin-bottom: 8px; }
+.trip-head { display: flex; gap: 10px; align-items: baseline; flex-wrap: wrap; }
+.trip-steps { margin: 6px 0 2px; padding-left: 0; list-style: none; display: flex; flex-direction: column; gap: 3px; font-size: 13px; }
+.trip-steps li { display: flex; gap: 6px; align-items: baseline; flex-wrap: wrap; }
+.trip-steps li.stop { color: var(--accent); }
+.trip-steps .ico { width: 16px; text-align: center; color: var(--muted); }
+.pill.wait { color: #e8c35a; border-color: rgba(232,195,90,.5); }
+.pill.econ { color: #6cc4ea; border-color: rgba(79,179,217,.5); }
+.haul-map, .cyno-list { margin-top: 10px; }
+.haul-map > summary, .cyno-list > summary { cursor: pointer; }
+.price-defaults { margin-top: 6px; }
+.price-defaults .pricing-form { display: flex; gap: 8px; align-items: flex-end; flex-wrap: wrap; margin-top: 6px; }
+.price-defaults label { display: flex; flex-direction: column; gap: 2px; color: var(--muted); }

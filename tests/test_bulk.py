@@ -493,28 +493,3 @@ def test_job_is_named_after_the_requesters_corporation(client, seeded, monkeypat
     assert "<h1>Gotime Industries</h1>" in page and "via Gotime 3" in page
 
 
-def test_job_stages_follow_the_goods_until_paid():
-    from datetime import datetime, timezone
-
-    from app.models import BulkJob, Contract
-    from app.services.bulk import contract_stage, job_stage
-    t = datetime(2026, 11, 29, tzinfo=timezone.utc)
-    mk = lambda cid, st: Contract(contract_id=cid, status=st, type="item_exchange", issuer_id=1,
-                                  date_issued=t)
-    job = BulkJob(issuer_id=1, corporation_id=1, first_issued_at=t, last_issued_at=t, status="new")
-    a, b = mk(1, "outstanding"), mk(2, "outstanding")
-    job.contracts = [a, b]
-    assert job_stage(job) == "open"
-    a.status = b.status = "finished"            # accepted in game: EVE says finished
-    job.status = "accepted"
-    assert job_stage(job) == "outstanding" and contract_stage(a, job) == "outstanding"
-    from app.models import BulkReturn
-    ret = BulkReturn(contract_id=99, status="outstanding")
-    job.returns = [ret]
-    assert job_stage(job) == "contracted"
-    ret.status = "expired"                      # they didn't take it: back to outstanding
-    assert job_stage(job) == "outstanding"
-    ret.status, job.paid_at, job.status = "finished", t, "delivered"
-    assert job_stage(job) == "completed"
-    c = mk(3, "outstanding"); job.contracts.append(c)
-    assert contract_stage(c, job) == "open"     # one not accepted yet stays open

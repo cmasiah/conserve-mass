@@ -11,6 +11,7 @@
   </div>
   <span class="spacer"></span>
   <span class="stage stage-{{ s.stage }}">{{ STAGES[s.stage] }}</span>
+  <a class="btn small primary" href="/hauls/plan?job={{ job.id }}">Plan haul</a>
   <button type="button" class="job-code" data-copy="{{ job.code }}" title="Put this in the Description of every return contract for this job. Click to copy.">{{ job.code }} <span class="small muted">copy</span></button>
 </div>
 
@@ -176,7 +177,7 @@
       <input type="hidden" name="csrf" value="{{ csrf }}">
       {% if job.status in ('closed', 'delivered') %}<input type="hidden" name="reopen" value="1"><button class="small subtle">Reopen job</button>
       {% else %}<input name="note" class="small" placeholder="Why (optional)"><button class="small subtle">Close job</button>{% endif %}</form>
-    <a class="small" href="/jump?tab=haul">Plan the haul on the Jump Planner →</a>
+    <a class="small" href="/hauls/plan?job={{ job.id }}">Plan the haul →</a>
   </div>
 </section>
 <script>

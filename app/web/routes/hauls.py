@@ -261,3 +261,220 @@ def return_dismiss(request: Request, job_id: int, cid: int, csrf: str = Form("")
     hauls.dismiss(db, job, cid)
     db.commit()
     return _back(f"/contracts/bulk/{job.id}#returns")
+
+
+# ------------------------------------------------------------------ haul planner (phase 3)
+
+def _opts(db: Session) -> dict:
+    from app.services.haul_plan import STATE_KEY
+    from app.services.jump import _get_json
+    return _get_json(db, STATE_KEY, {}) or {}
+
+
+def _save_opts(db: Session, st: dict) -> None:
+    from app.services.haul_plan import STATE_KEY
+    from app.services.jump import _set_json
+    _set_json(db, STATE_KEY, st)
+
+
+@router.get("/hauls/plan")
+async def planner(request: Request, job: int = 0, db: Session = Depends(get_db)):
+    from app.models import JumpPilot
+    from app.services import bulk_plan, jf_fleet
+    from app.services import haul_plan as hp
+    from app.services import jump as jsvc
+    st = _opts(db)
+    open_jobs = db.scalars(select(BulkJob).where(BulkJob.status.in_(hauls.OPEN))
+                           .order_by(BulkJob.last_issued_at.desc())).all()
+    open_ids = {j.id for j in open_jobs}
+    chosen = [i for i in st.get("jobs", []) if i in open_ids]
+    if job and job in open_ids and job not in chosen:
+        chosen.append(job)
+        st["jobs"] = chosen
+        _save_opts(db, st)
+    if not chosen and open_jobs:
+        chosen = [open_jobs[0].id]
+    db.commit()
+    await jsvc.ensure_incursions(30)
+    if st.get("start", "here") == "here":
+        await jf_fleet.refresh_live([jp.character_id for jp in db.scalars(select(JumpPilot))])
+    profs = [p for p in jsvc.profiles(db, enabled_only=True) if p.ready]
+    use = set(st.get("pilots") or [p.character_id for p in profs])
+    pilots = [p for p in profs if p.character_id in use]
+    stops = hp.stops_for(db, chosen)
+    taken = {int(k): v for k, v in (st.get("taken") or {}).items()}
+    for s in stops:                       # part of a big pickup already hauled this session
+        s.m3 = max(0.0, s.m3 - taken.get(s.key, 0))
+    picked = set(st["stops"]) if st.get("stops") is not None else {s.key for s in stops}
+    sel = [s for s in stops if s.key in picked]
+    hubs = bulk.hub_systems(db)
+    first_job = db.get(BulkJob, chosen[0]) if chosen else None
+    dest_id = st.get("dest") or (first_job.dest_system_id if first_job and first_job.dest_system_id
+                                 else (hubs[1].system_id if len(hubs) > 1 else (hubs[0].system_id if hubs else None)))
+    home_id = hubs[0].system_id if hubs else None
+    start = st.get("start", "here")
+    pos = jf_fleet.positions(db, pilots)
+    if start == "here":
+        start_of = {cid: v["system_id"] for cid, v in pos.items()}
+        for p in pilots:
+            start_of.setdefault(p.character_id, home_id or dest_id)
+    else:
+        sid = home_id if start == "home" else int(start)
+        start_of = {p.character_id: sid for p in pilots}
+    end = st.get("end", "stay")
+    end_id = None if end == "stay" else (home_id if end == "home" else int(end))
+    data, price, map_json, map_steps = None, None, None, []
+    if dest_id and sel and pilots:
+        data = hp.plan(db, hp.Options(stops=sel, dest_id=dest_id, end_id=end_id, start=start_of,
+                                      pilots=pilots, jfs_at={int(k): v for k, v in (st.get("jfs_at") or {}).items()},
+                                      via={int(k): v for k, v in (st.get("via") or {}).items()},
+                                      order=st.get("order") or []))
+        value = sum(s.value for s in sel)
+        price = bulk_plan.price_breakdown(db, data["totals"], value, sum(s.m3 for s in sel))
+        home = hp.leg_totals(data["trips"])
+        price["home"] = bulk_plan.price_breakdown(db, home, 0, 0) if home["jumps"] else None
+        price["jobs"] = _split(db, sel, price)
+        map_json, map_steps = hp.map_payload(db, data)
+    sysname = {s.system_id: s.name for s in db.scalars(select(MapSystem).where(
+        MapSystem.system_id.in_({v for v in (st.get("via") or {}).values()} | {x for x in [dest_id, end_id] if x})))}
+    return render(request, "hauls_plan.html", st=st, open_jobs=open_jobs, chosen=chosen, stops=stops,
+                  picked=picked, pilots_all=profs, use=use, pos=pos, hubs=hubs, dest_id=dest_id,
+                  start=start, end=end, end_id=end_id, data=data, price=price, map_json=map_json,
+                  map_steps=map_steps, sysname=sysname, summaries={j.id: hauls.summary(db, j) for j in open_jobs},
+                  now=utcnow(), ISOTOPES=jsvc.ISOTOPES)
+
+
+def _split(db: Session, stops, price: dict) -> list[dict]:
+    """Per bulk job: fuel and time by its share of the m3, risk by its own value."""
+    m3 = sum(s.m3 for s in stops) or 1
+    shared = price["fuel_isk"] + price["time_isk"]
+    per: dict[int, dict] = {}
+    from app.models import Contract
+    for s in stops:
+        for cid in s.contracts:
+            c = db.get(Contract, cid)
+            if c is None or c.job_id is None:
+                continue
+            r = per.setdefault(c.job_id, {"m3": 0.0, "value": 0.0})
+            r["m3"] += c.volume_m3 or 0
+            r["value"] += c.value_isk or 0
+    out = []
+    for jid, r in per.items():
+        job = db.get(BulkJob, jid)
+        cost = shared * r["m3"] / m3 + price["risk_pct"] / 100 * r["value"]
+        out.append({"job": job, "m3": r["m3"], "cost": cost})
+    return sorted(out, key=lambda r: -r["m3"])
+
+
+@router.post("/hauls/plan")
+async def planner_save(request: Request, db: Session = Depends(get_db)):
+    """Save the planner's choices (jobs, pickups, start, destination, end, JFs, tweaks)."""
+    form = await request.form()
+    require_csrf(request, str(form.get("csrf", "")))
+    from app.services.jump import find_system
+    st = _opts(db)
+    if "jobs_form" in form:
+        st["jobs"] = [int(x) for x in form.getlist("job") if str(x).isdigit()]
+        st["stops"] = None                            # new jobs: every pickup again
+    if "stops_form" in form:
+        st["stops"] = [int(x) for x in form.getlist("stop") if str(x).isdigit()]
+        st["jfs_at"] = {k[4:]: int(v) for k, v in form.items() if k.startswith("jfs_") and str(v).isdigit() and int(v) > 0}
+        via = {}
+        for k, v in form.items():
+            if k.startswith("via_") and str(v).strip():
+                ms = find_system(db, str(v).strip())
+                if ms is None:
+                    flash(request, f"Unknown system: {v}", "error")
+                    return _back("/hauls/plan")
+                via[k[4:]] = ms.system_id
+        st["via"] = via
+    if "route_form" in form:
+        for key in ("start", "end"):
+            typed = str(form.get(f"{key}_sys", "")).strip()
+            val = str(form.get(key, ""))
+            if typed:
+                ms = find_system(db, typed)
+                if ms is None:
+                    flash(request, f"Unknown system: {typed}", "error")
+                    return _back("/hauls/plan")
+                val = str(ms.system_id)
+            st[key] = val or ("here" if key == "start" else "stay")
+        dest = str(form.get("dest", ""))
+        st["dest"] = int(dest) if dest.isdigit() else None
+        st["pilots"] = [int(x) for x in form.getlist("pilot") if str(x).isdigit()] or None
+    _save_opts(db, st)
+    db.commit()
+    return _back("/hauls/plan")
+
+
+@router.post("/hauls/plan/first")
+def planner_first(request: Request, csrf: str = Form(""), key: int = Form(...),
+                  db: Session = Depends(get_db)):
+    """Fly this pickup first (your order)."""
+    require_csrf(request, csrf)
+    st = _opts(db)
+    order = [k for k in (st.get("order") or []) if k != key]
+    st["order"] = [key] + order
+    _save_opts(db, st)
+    db.commit()
+    return _back("/hauls/plan")
+
+
+@router.post("/hauls/plan/reset")
+def planner_reset(request: Request, csrf: str = Form(""), db: Session = Depends(get_db)):
+    require_csrf(request, csrf)
+    st = _opts(db)
+    for k in ("order", "jfs_at", "via"):
+        st.pop(k, None)
+    st["stops"] = None
+    _save_opts(db, st)
+    db.commit()
+    return _back("/hauls/plan")
+
+
+@router.post("/hauls/plan/done")
+async def planner_done(request: Request, db: Session = Depends(get_db)):
+    """A trip is flown: tick its pickups cleared on their jobs (the plan moves on)."""
+    form = await request.form()
+    require_csrf(request, str(form.get("csrf", "")))
+    from app.services import haul_plan as hp
+    st = _opts(db)
+    moved: dict[int, float] = {}
+    for x in form.getlist("stop"):                 # "location id:m3 loaded there"
+        k, _, m3 = str(x).partition(":")
+        if k.isdigit():
+            moved[int(k)] = moved.get(int(k), 0) + float(m3 or 0)
+    taken = {int(k): v for k, v in (st.get("taken") or {}).items()}
+    left = {s.key: s.m3 - taken.get(s.key, 0) for s in hp.stops_for(db, st.get("jobs") or [])}
+    keys = set()
+    for k, m3 in moved.items():
+        if m3 + 1 >= left.get(k, 0):              # all of it: the pickup is cleared
+            keys.add(k)
+            taken.pop(k, None)
+        else:
+            taken[k] = taken.get(k, 0) + m3
+    st["taken"] = {str(k): v for k, v in taken.items()}
+    _save_opts(db, st)
+    for job in db.scalars(select(BulkJob).where(BulkJob.id.in_(st.get("jobs") or []))):
+        for key in {c.start_location_id for c in job.live} & keys:
+            hauls.set_cleared(db, job, key, True)
+    db.commit()
+    flash(request, f"Trip done: {len(keys)} pickup{'s' if len(keys) != 1 else ''} cleared"
+                   + (", the rest of a big pickup stays in the plan." if len(keys) < len(moved) else "."))
+    return _back("/hauls/plan")
+
+
+@router.post("/hauls/plan/pricing")
+def planner_pricing(request: Request, csrf: str = Form(""), isk_per_jump: str = Form(""),
+                    risk_pct: str = Form(""), db: Session = Depends(get_db)):
+    """Your time per JF jump and the risk share of cargo value, used for every quote."""
+    from app.services import bulk_plan
+    require_csrf(request, csrf)
+    try:
+        risk = float((risk_pct or "0").replace("%", "") or 0)
+    except ValueError:
+        risk = 0.0
+    bulk_plan.save_pricing(db, _isk(isk_per_jump) or 0.0, risk)
+    db.commit()
+    flash(request, "Pricing defaults saved.")
+    return _back("/hauls/plan#price")

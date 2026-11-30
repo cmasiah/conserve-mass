@@ -1,6 +1,6 @@
 {% extends "base.html" %}
 {% block title %}Jump Planner · {{ APP_NAME }}{% endblock %}
-{% block head %}<link rel="stylesheet" href="/static/jump.css?v={{ ASSET_V }}">{% if tab == 'haul' %}<link rel="stylesheet" href="/static/bulk.css?v={{ ASSET_V }}">{% endif %}{% endblock %}
+{% block head %}<link rel="stylesheet" href="/static/jump.css?v={{ ASSET_V }}">{% endblock %}
 {% block content %}
 {%- macro isk_fuel(units, p) -%}
   {%- set price = prices.get(p.fuel_type, 0) if p else 0 -%}
@@ -9,7 +9,7 @@
 <div class="toolbar">
   <h1 style="margin:0">Jump Planner</h1>
   <div class="tabs">
-    {% for key, label in [('route', 'Route'), ('lanes', 'Courier lanes'), ('haul', 'Bulk haul'), ('pilots', 'Pilots & ships'), ('cynos', 'Cyno points')] %}
+    {% for key, label in [('route', 'Route'), ('lanes', 'Courier lanes'), ('haul', 'Haul calculator'), ('pilots', 'Pilots & ships'), ('cynos', 'Cyno points')] %}
       <a href="?tab={{ key }}{{ '&pilot=' ~ chosen.character_id if chosen }}" class="{{ 'active' if tab == key }}">{{ label }}</a>
     {% endfor %}
   </div>
@@ -231,193 +231,11 @@
 {% endif %}
 
 {% if tab == 'haul' %}
-<section class="card bh-pick" id="bulk-pick">
-  <div class="sec-head"><h3>Bulk contracts</h3>
-    <span class="small muted">One card per pickup. Click a card to include or skip it; open "contracts" to fine-tune.</span></div>
-  {% if not bh_groups %}<p class="small muted">No open bulk contracts right now (Hauling Contracts › Bulk jobs).</p>
-  {% else %}
-  <form method="post" action="/jump/bulk/plan" class="pick-form">
-    <input type="hidden" name="csrf" value="{{ csrf }}">
-    <div class="loc-grid">
-    {% for g in bh_groups %}{% set ids = g.contracts | map(attribute='contract_id') | list %}
-      <div class="loc-card" data-loc>
-        <button type="button" class="loc-face" title="Click to include or skip this pickup">
-          {% if g.type_id %}<img src="https://images.evetech.net/types/{{ g.type_id }}/render?size=64" width="48" height="48" alt="" loading="lazy">
-          {% else %}<span class="loc-ph">⬡</span>{% endif %}
-          <span class="loc-txt">
-            <span class="loc-sys"><strong>{{ g.name }}</strong>{% if g.sec is not none %} <span class="sec-t {{ 'hs' if g.sec >= 0.45 else ('ls' if g.sec > 0 else 'ns') }}">{{ '%.1f' | format(g.sec) }}</span>{% endif %}</span>
-            {% if g.place %}<span class="loc-place small muted">{{ g.place | truncate(34, True, '…') }}</span>{% endif %}
-            <span class="loc-sum small"><strong>{{ g.contracts | length }}</strong> contract{{ 's' if g.contracts | length != 1 }} · {{ g.m3 | m3 }}{% if g.value %} · {{ g.value | isk }}{% endif %}</span>
-            <span class="loc-stages">{% for k in ('outstanding', 'open') %}{% if g.stages and g.stages.get(k) %}<span class="stage stage-{{ k }}">{{ g.stages[k] }} {{ stage_labels[k] }}</span>{% endif %}{% endfor %}</span>
-          </span>
-          <span class="loc-tick" aria-hidden="true">✓</span>
-        </button>
-        <details class="loc-list small"><summary>contracts</summary>
-          {% for c in g.contracts %}
-          <label class="pick-c"><input type="checkbox" name="c" value="{{ c.contract_id }}" {{ 'checked' if c.contract_id in bh_chosen }} data-m3="{{ c.volume_m3 or 0 }}" data-isk="{{ c.value_isk or 0 }}">
-            <span>{{ (c.job.title or c.job.requester) if c.job else '#' ~ c.contract_id }}</span>
-            <span class="muted">{{ (c.volume_m3 or 0) | m3 }}</span></label>
-          {% endfor %}
-        </details>
-      </div>
-    {% endfor %}
-    </div>
-    <div class="toolbar pick-bar">
-      <span class="small"><strong class="pick-count">0</strong> contracts · <span class="pick-m3"></span> · <span class="pick-isk"></span></span>
-      <button type="button" class="small" data-pick="all">All</button><button type="button" class="small" data-pick="none">None</button>
-      <span class="spacer"></span>
-      <label class="small" title="Where the JFs begin the tour">Start
-        <select name="start">
-          <option value="here" {{ 'selected' if bh_start == 'here' }} {{ 'disabled' if not bh_pos }}>where the JFs are{% if bh_pos %} ({{ bh_pos_label }}){% else %} (unknown){% endif %}</option>
-          <option value="home" {{ 'selected' if bh_start == 'home' }}>{{ bh_base }}</option>
-        </select>
-        <span class="ac"><input name="start_sys" value="{{ bh_start_name }}" data-ac placeholder="or another system" autocomplete="off" size="12"></span></label>
-      <label class="small">Deliver to <select name="dest">{% for h in bh_hubs %}<option value="{{ h.system_id }}" {{ 'selected' if h.system_id == bh_dest }}>{{ h.name }}</option>{% endfor %}</select></label>
-      <label class="small" title="Where the JFs end up. The leg home is always priced, so you can see what it adds.">Finish
-        <select name="finish">
-          <option value="home" {{ 'selected' if bh_finish == 'home' }}>back at {{ bh_base }}</option>
-          <option value="stay" {{ 'selected' if bh_finish == 'stay' }}>at the drop-off</option>
-        </select>
-        <span class="ac"><input name="finish_sys" value="{{ bh_finish_name }}" data-ac placeholder="or another system" autocomplete="off" size="14"></span></label>
-      <button class="primary" name="mode" value="convoy" data-busy="Planning the tour…" title="All JFs fly together: one cyno per jump">🛡 Plan · fewest cyno moves</button>
-      <button name="mode" value="fuel" data-busy="Planning the tour…" title="Each JF goes its own way: least fuel, more cynos">⛽ Least fuel</button>
-    </div>
-  </form>
-  {% endif %}
+<section class="card">
+  <div class="sec-head"><h3>Bulk hauls</h3></div>
+  <p>Bulk jobs are planned in the <a href="/hauls/plan"><strong>Haul planner</strong></a>: pick the pickups for tonight, start from where the JFs are, and get trips, cynos, the map and what to charge.</p>
+  <a class="btn primary small" href="/hauls/plan">Open the Haul planner</a>
 </section>
-
-{% if bh_track %}
-<section class="card bh-track" id="tracker">
-  <div class="sec-head"><h3>Contracts tracker</h3>
-    <span class="small muted">Accepted contracts show <em>finished</em> in game; this follows the goods until they're contracted back and paid.</span></div>
-  <table class="compact">
-    <thead><tr><th>Job</th><th>Stage</th><th class="num">Contracts</th><th class="num">m³</th><th>Deliver to</th><th>Return</th><th class="num">ISK</th></tr></thead>
-    <tbody>
-    {% for r in bh_track %}{% set j = r.job %}
-      <tr><td><a href="/contracts/bulk/{{ j.id }}">{{ j.title or j.requester }}</a></td>
-        <td><span class="stage stage-{{ r.stage }}">{{ r.label }}</span>{% if r.failed %} <span class="small warn-text" title="The return contract wasn't accepted">return {{ r.failed }}</span>{% endif %}</td>
-        <td class="num">{{ r.taken }} / {{ r.total }}</td>
-        <td class="num">{{ r.m3 | m3 }}</td>
-        <td>{{ r.dest or '—' }}</td>
-        <td class="small">{% if r.returns %}{% for cid in r.returns %}#{{ cid }}{{ ', ' if not loop.last }}{% endfor %}{% else %}<span class="muted">—</span>{% endif %}</td>
-        <td class="num">{% if r.isk %}<span class="{{ 'ok-text' if r.stage == 'completed' }}">{{ r.isk | isk }}</span>{% else %}<span class="muted">—</span>{% endif %}</td></tr>
-    {% endfor %}
-    </tbody>
-  </table>
-</section>
-{% endif %}
-
-{% if bh_plan %}{% set P = haul_price %}{% set t = bh_plan.totals %}
-<section class="card haul-sum" id="tour">
-  <div class="sec-head">
-    <h3>Haul</h3>
-    <span class="small muted">{{ bh_plan.start or bh_plan.base }} → {{ bh_plan.dest }} → {{ 'stay' if bh_plan.finish_mode == 'stay' else (bh_plan.finish or bh_plan.base) }}
-      · {{ MODES[bh_plan.mode] }} · planned {{ bh_plan.planned_at[11:16] }} EVE</span>
-    <span class="spacer"></span>
-    {% if bh_plan.alt %}<form method="post" action="/jump/bulk/plan" class="inline"><input type="hidden" name="csrf" value="{{ csrf }}">
-      <button class="small subtle" name="mode" value="{{ bh_plan.alt.mode }}" data-busy="Planning…" title="Re-plan the same contracts">Switch to {{ MODES[bh_plan.alt.mode] | lower }}</button></form>{% endif %}
-    <form method="post" action="/jump/bulk/clear" class="inline"><input type="hidden" name="csrf" value="{{ csrf }}"><button class="small subtle">Clear</button></form>
-  </div>
-  {% if bh_gone %}<div class="flash warn small">{{ bh_gone | length }} contract{{ 's' if bh_gone | length != 1 }} in this plan {{ 'are' if bh_gone | length != 1 else 'is' }} no longer open. Re-plan to drop {{ 'them' if bh_gone | length != 1 else 'it' }}.</div>{% endif %}
-  {% if bh_plan.unreachable %}<p class="small warn-text">Can't reach: {{ bh_plan.unreachable | join(', ') }}.</p>{% endif %}
-  {% if bh_plan.too_big %}<p class="small warn-text">Too big for any hold: {{ bh_plan.too_big | join(', ') }}.</p>{% endif %}
-
-  <div class="haul-kpis">
-    <div><span class="v">{{ t.m3 | m3 }}</span><span class="l">cargo · {{ P.value | isk }}</span></div>
-    <div><span class="v">{{ t.sorties }}</span><span class="l">trip{{ 's' if t.sorties != 1 }} · {{ t.pilots }} JF{{ 's' if t.pilots != 1 }}</span></div>
-    <div><span class="v">{{ t.jumps }}</span><span class="l">JF jumps · {{ cynos | length }} cyno{{ 's' if cynos | length != 1 }}</span></div>
-    <div><span class="v">{{ P.fuel_isk | isk }}</span><span class="l">fuel{% for name, n, _f in P.fuel %} · {{ '{:,}'.format(n) }} {{ name.split()[0] }}{% endfor %}</span></div>
-    <div class="kpi-main"><span class="v">{{ P.total | isk }}</span><span class="l">total cost</span></div>
-  </div>
-
-  <div class="haul-cols">
-    <div id="price">
-      <div class="sub">What to charge</div>
-      <table class="compact price-table">
-        <tr><td>Fuel at Jita buy{% if not P.fuel_priced %} <span class="warn-text small">(prices missing)</span>{% endif %}</td><td class="num">{{ P.fuel_isk | isk }}</td></tr>
-        <tr><td>Your time · {{ P.isk_per_jump | isk }} × {{ P.jumps }} jumps</td><td class="num">{{ P.time_isk | isk }}</td></tr>
-        <tr><td>Risk · {{ P.risk_pct }}% of {{ P.value | isk }}</td><td class="num">{{ P.risk_isk | isk }}</td></tr>
-        <tr class="cost-total"><td>Cost{% if P.home and bh_plan.home_leg and not bh_plan.home_leg.optional %} <span class="small muted">incl. leg to {{ bh_plan.home_leg.to }}</span>{% endif %}</td><td class="num">{{ P.total | isk }}</td></tr>
-      </table>
-      <div class="ladder-pick" role="radiogroup">
-        {% for r in P.ladder %}
-        <label class="lad"><input type="radio" name="markup" value="{{ r.pct }}" {{ 'checked' if r.pct == 25 }}>
-          <span class="lad-pct">+{{ r.pct }}%</span><span class="lad-isk">{{ r.charge | isk }}</span><span class="lad-m3">{{ '{:,.0f}'.format(r.per_m3) }}/m³</span></label>
-        {% endfor %}
-      </div>
-      {% if bh_plan.home_leg %}{% set hl = bh_plan.home_leg %}
-      <div class="small muted home-note">{% if hl.optional %}Ends at the drop-off; the leg home to {{ hl.to }} would add {{ hl.jumps }} jumps · {{ P.home.fuel_isk | isk }} fuel.{% else %}Includes the leg to {{ hl.to }}: {{ hl.jumps }} jumps · {{ P.home.fuel_isk | isk }} fuel.{% endif %}
-        <form method="post" action="/jump/bulk/plan" class="inline"><input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="mode" value="{{ bh_plan.mode }}">
-          {% if hl.optional %}<button class="link-btn" name="finish" value="home" data-busy="Planning…">Add it</button>{% else %}<button class="link-btn" name="finish" value="stay" data-busy="Planning…">Leave it out</button>{% endif %}</form></div>
-      {% endif %}
-      <details class="small price-defaults"><summary>Pricing defaults</summary>
-        <form method="post" action="/jump/bulk/pricing" class="pricing-form">
-          <input type="hidden" name="csrf" value="{{ csrf }}">
-          <label>ISK per jump <input name="isk_per_jump" value="{{ P.isk_per_jump | isk if P.isk_per_jump else '' }}" placeholder="e.g. 5m"></label>
-          <label>Risk % of value <input name="risk_pct" value="{{ P.risk_pct if P.risk_pct else '' }}" placeholder="e.g. 1"></label>
-          <button class="small">Save</button></form></details>
-    </div>
-    {% if P.jobs | length %}
-    <div>
-      <div class="sub">Per bulk job <span class="muted">· fuel &amp; time by m³, risk by value</span></div>
-      <table class="compact job-split">
-        <thead><tr><th>Job</th><th class="num">m³</th><th class="num">Charge</th><th></th></tr></thead>
-        <tbody>
-        {% for r in P.jobs %}
-          <tr data-cost="{{ r.cost }}"><td>{% if r.job %}<a href="/contracts/bulk/{{ r.job.id }}">{{ r.job.title or r.job.requester }}</a>{% else %}—{% endif %}
-              <div class="small muted">{{ r.n }} contract{{ 's' if r.n != 1 }} · {{ (100 * r.share) | round(0) | int }}%</div></td>
-            <td class="num">{{ r.m3 | m3 }}</td>
-            <td class="num"><strong class="split-isk">{{ (r.cost * 1.25) | isk }}</strong></td>
-            <td>{% if r.job %}<form method="post" action="/jump/bulk/pricing" class="inline"><input type="hidden" name="csrf" value="{{ csrf }}">
-              <input type="hidden" name="job_id" value="{{ r.job.id }}"><input type="hidden" name="use" class="split-use" value="{{ (r.cost * 1.25) | round(0) | int }}">
-              <button class="small" title="Set as this job's agreed reward">Use</button></form>{% endif %}</td></tr>
-        {% endfor %}
-        </tbody>
-      </table>
-    </div>
-    {% endif %}
-  </div>
-
-  <div class="sub">Trips <span class="muted">· the fleet flies together; load any hold from the shared container</span></div>
-  <table class="compact trips">
-    <tbody>
-    {% for x in haul_trips %}
-      <tr class="{{ 'trip-done' if x.done == x.steps and x.steps }}">
-        <td class="trip-tick"><form method="post" action="/jump/bulk/trip" class="inline"><input type="hidden" name="csrf" value="{{ csrf }}">
-          <input type="hidden" name="sortie" value="{{ x.id }}"><input type="hidden" name="done" value="{{ 0 if x.done == x.steps else 1 }}">
-          <button class="step-box" title="{{ 'Mark not done' if x.done == x.steps else 'Mark the trip done' }}">{{ '✓' if x.done == x.steps and x.steps else '' }}</button></form></td>
-        <td><strong>{{ x.n if x.kind == 'haul' else '⌂' }}</strong></td>
-        <td>{{ x.stops | join(' → ') }}{% if x.kind != 'haul' %} <span class="muted small">empty</span>{% endif %}</td>
-        <td class="num">{% if x.kind == 'haul' %}{{ x.m3 | m3 }}{% endif %}</td>
-        <td class="num small muted">{{ x.jfs }} JF · {{ x.jumps }} j · {{ '{:,}'.format(x.fuel) }} iso</td>
-      </tr>
-      {% if x.loads and x.loads | length > 1 %}<tr class="trip-loads"><td></td><td></td><td colspan="3" class="small muted">
-        {% for pilot, m3, cap, fit in x.loads %}{{ pilot }} {{ m3 | m3 }}{% if cap %} / {{ cap | m3 }}{% endif %}{{ ' · ' if not loop.last }}{% endfor %}</td></tr>{% endif %}
-    {% endfor %}
-    </tbody>
-  </table>
-  {% if splits %}<p class="small muted">Stacks too big for one hold: {% for x in splits %}{{ x.name }} ×{{ '{:,}'.format(x.total) }} ({% for n in x.parts %}{{ '{:,}'.format(n) }}{{ ' + ' if not loop.last }}{% endfor %}){{ ', ' if not loop.last }}{% endfor %}.</p>{% endif %}
-
-  <details class="haul-more"><summary>Map &amp; cyno plan</summary>
-    {% with plan=bh_plan, compact=True, plan_url='/jump/bulk/plan', step_url='/jump/bulk/step', map_back='/jump?tab=haul#tour' %}{% include "partials/tour.html" %}{% endwith %}
-  </details>
-</section>
-<script>
-(() => {
-  const box = document.getElementById('price'); if (!box) return;
-  const isk = n => n >= 1e9 ? (n / 1e9).toFixed(2) + 'b' : n >= 1e6 ? (n / 1e6).toFixed(1) + 'm' : Math.round(n).toLocaleString();
-  box.addEventListener('change', e => {
-    if (e.target.name !== 'markup') return;
-    const k = 1 + (+e.target.value) / 100;
-    document.querySelectorAll('.job-split tr[data-cost]').forEach(tr => {
-      const v = +tr.dataset.cost * k;
-      tr.querySelector('.split-isk').textContent = isk(v);
-      const u = tr.querySelector('.split-use'); if (u) u.value = Math.round(v);
-    });
-  });
-})();
-</script>
-{% endif %}
 
 <details class="card paste-haul" {{ 'open' if haul }}>
   <summary class="sec-head"><h3>Or paste items</h3> <span class="small muted">one pickup and drop, from an inventory paste (no contracts)</span></summary>
