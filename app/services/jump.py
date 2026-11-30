@@ -626,13 +626,34 @@ def hull_fit(db: Session, item_id: int) -> dict[str, int]:
     return fit
 
 
+def can_fly(db: Session, character_id: int, type_id: int) -> bool | None:
+    """Has the character the skills the hull needs (from its game data)? None = unknown
+    (hull data not loaded yet, or no skills synced)."""
+    req = (_get_json(db, f"jump:ship:{type_id}", None) or {}).get("req")
+    if not req:
+        return None
+    have = dict(db.execute(select(CharacterSkill.skill_id, CharacterSkill.active_level).where(
+        CharacterSkill.character_id == character_id)).all())
+    if not have:
+        return None
+    return all(have.get(int(s), 0) >= lvl for s, lvl in req.items())
+
+
+def auto_rank(db: Session, character_id: int, hull: Asset) -> tuple:
+    """Automatic pick order: hulls they can fly first (unknown next, can't last),
+    assembled before packaged, then the lowest item id (stable)."""
+    fly = can_fly(db, character_id, hull.type_id)
+    return (0 if fly else 1 if fly is None else 2, 0 if hull.is_singleton else 1, hull.item_id)
+
+
 def detect_ship(db: Session, character_id: int, item_id: int | None = None,
                 type_id: int | None = None, flying: int | None = None
                 ) -> tuple[int | None, dict[str, int], bool, int | None]:
     """(ship type, {economizer/ore/t2: count}, found, hull item) from the character's assets.
     Which hull: the one picked on Pilots & ships, else the JF they're sitting in (`flying`,
-    from their live location), else the first of the picked type, else the first JF."""
-    hulls = owned_jfs(db, character_id)
+    from their live location), else one of the picked type, else (Automatic) an
+    assembled JF they have the skills for (see auto_rank)."""
+    hulls = sorted(owned_jfs(db, character_id), key=lambda h: auto_rank(db, character_id, h))
     ship = (next((h for h in hulls if h.item_id == item_id), None) if item_id else None) \
         or next((h for h in hulls if flying and h.item_id == flying), None) \
         or (next((h for h in hulls if h.type_id == type_id), None) if type_id else None) \
@@ -661,6 +682,9 @@ def profile(db: Session, pilot: JumpPilot, char: Character, bonus: dict[str, flo
         p.fit_source = "manual"
     elif found:
         p.economizers, p.ore, p.t2, p.fit_source = fit["economizer"], fit["ore"], fit["t2"], "assets"
+    if found and p.ship_type_id and can_fly(db, char.character_id, p.ship_type_id) is False:
+        p.problems.append(f"{char.name} doesn't have the skills for the {p.ship_name or 'JF'} "
+                          "it owns yet (see the tile below).")
     levels = _skill_levels(db, char.character_id)
     race = RACE.get((p.ship_name or "").split()[0], "")
     p.skills = {"Jump Drive Calibration": levels.get("Jump Drive Calibration", 0),

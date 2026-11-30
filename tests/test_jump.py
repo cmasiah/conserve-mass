@@ -557,3 +557,19 @@ def test_picking_a_hull_saves_it_and_route_starts_where_the_jf_is(client, world)
     html = client.get("/jump?tab=route").text
     assert 'name="frm" value="Low1"' in html and "not in a JF" in html
     assert 'name="frm" value="Jita"' in client.get("/jump?tab=route&frm=jita&to=low2").text
+
+
+def test_automatic_picks_a_hull_the_pilot_can_fly(client, world):
+    from app.models import Asset, JumpPilot
+    from app.services import jump
+    _hangar_world(world)
+    # An Anshar (can't fly: Gallente Freighter 3) with a lower item id than the Nomads.
+    world.add(Asset(item_id=50, type_id=28850, owner_type="character", owner_id=1, quantity=1,
+                    location_id=30000142, is_singleton=True, site_id=30000142))
+    jp = world.get(JumpPilot, 1)
+    jp.ship_type_id = None
+    world.commit()
+    assert jump.detect_ship(world, 1)[0] == 28846           # a Nomad, not the Anshar
+    assert jump.can_fly(world, 1, 28850) is False and jump.can_fly(world, 1, 28846)
+    html = client.get("/jump?tab=pilots").text
+    assert "→ <strong>Nomad</strong>" in html

@@ -438,7 +438,11 @@
     <div class="hangar">
       <label class="hull-tile auto"><input type="radio" name="ship" value="" {{ 'checked' if auto }}>
         <span class="hull-auto">AUTO</span><span class="hull-name">Automatic</span>
-        <span class="small muted">the JF they're in, else the first one owned</span></label>
+        {%- set ah = hangars[p.character_id] | map(attribute='hulls') | sum(start=[]) | selectattr('item_id', 'equalto', p.ship_item_id) | first %}
+        {%- set at = hangars[p.character_id] | selectattr('type_id', 'equalto', p.ship_type_id) | first %}
+        {% if auto and ah %}<span class="small">→ <strong>{{ at.name if at else p.ship_name }}</strong>{% if ah.flying %} · flying{% endif %}<br>
+          <span class="muted">{{ ah.where | truncate(26, True, '…') }} · {{ fit_text(ah.fit) }}</span></span>
+        {% else %}<span class="small muted">the JF they're in, else one they can fly from their hangars</span>{% endif %}</label>
       {% for h in hangars[p.character_id] %}
       <div class="hull-tile {{ 'cant' if not h.can_fly }}">
         <img src="{{ h.img }}" width="72" height="72" alt="" loading="lazy">
