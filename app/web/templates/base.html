@@ -68,7 +68,7 @@
     {% set in_hauling = p.startswith('/hauling') or p.startswith('/contracts') or p.startswith('/customers') or p.startswith('/jump') %}
     {% call section('hauling', 'Hauling Services', 'hauling', in_hauling) %}
       {{ item('/hauling', 'Dashboard', 'dashboard', p.startswith('/hauling')) }}
-      {{ item('/contracts', 'Contracts', 'contracts', p.startswith('/contracts')) }}
+      {{ item('/contracts', 'Hauls', 'contracts', p.startswith('/contracts')) }}
       {{ item('/customers', 'Customers', 'customers', p.startswith('/customers')) }}
       {{ item('/jump', 'Jump Planner', 'jump', p.startswith('/jump')) }}
     {% endcall %}

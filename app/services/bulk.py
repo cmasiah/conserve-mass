@@ -32,6 +32,7 @@ from app.utils import fmt_isk, fmt_m3
 log = logging.getLogger(__name__)
 
 GROUP_WINDOW = timedelta(hours=2)
+AUTO_RETURNS = False      # old similarity-based return matching (replaced by job codes)
 
 
 REQUESTERS_KEY = "bulk:requesters"
@@ -120,9 +121,10 @@ def assign_jobs(db: Session, contracts: list[Contract]) -> list[tuple[BulkJob, b
         ).order_by(BulkJob.last_issued_at.desc()))
         new = job is None
         if new:
+            from app.services.hauls import new_code
             job = BulkJob(issuer_id=c.issuer_id, corporation_id=c.corporation_id,
                           first_issued_at=c.date_issued, last_issued_at=c.date_issued,
-                          status="new", created_at=utcnow())
+                          status="new", created_at=utcnow(), code=new_code(db))
             db.add(job)
             db.flush()
         job.first_issued_at = min(job.first_issued_at, c.date_issued)
@@ -251,6 +253,11 @@ def _no_items(db: Session) -> set[int]:
     return set(_get_json(db, NO_ITEMS_KEY, []))
 
 
+def _wanted(c, corp_id, allowed) -> bool:
+    from app.services.hauls import wanted
+    return wanted(c, corp_id, allowed)
+
+
 def _needs_items(db: Session, corp_id: int) -> list[int]:
     """Bulk contracts from authorized requesters whose items haven't been read yet (and
     that ESI hasn't already said it has no item list for)."""
@@ -263,7 +270,7 @@ def _needs_items(db: Session, corp_id: int) -> list[int]:
         Contract.corporation_id == corp_id, Contract.type == "item_exchange",
         Contract.contract_id.not_in(have))).all()
     return [c.contract_id for c in cands
-            if c.contract_id not in skip and is_haul(c, corp_id, allowed)][:ITEM_FETCH_PER_SYNC]
+            if c.contract_id not in skip and _wanted(c, corp_id, allowed)][:ITEM_FETCH_PER_SYNC]
 
 
 async def after_sync(corp_id: int, token: str) -> None:
@@ -283,6 +290,8 @@ async def after_sync(corp_id: int, token: str) -> None:
                 unavailable.add(cid)   # gone or not visible: remember, don't ask again
     type_ids = {r["type_id"] for rows in fetched.values() for r in rows}
     if type_ids:
+        from app.services.bulk_plan import fill_unit_volumes
+        await fill_unit_volumes(type_ids)          # packaged m3 per unit, for the item ledger
         await prices.ensure(type_ids)
         with session_scope() as db:
             await resolver.resolve_names(db, type_ids)
@@ -295,15 +304,17 @@ async def after_sync(corp_id: int, token: str) -> None:
         for cid, rows in fetched.items():
             store_items(db, cid, rows)
         db.flush()
+        from app.services import hauls
         allowed = _allowed(db)
         every = list(db.scalars(select(Contract).where(
             Contract.corporation_id == corp_id, Contract.type == "item_exchange")))
-        bulk = [c for c in every if is_haul(c, corp_id, allowed)]
-        _drop_non_hauls(db, [c for c in every if not is_haul(c, corp_id, allowed)])
+        bulk = [c for c in every if hauls.wanted(c, corp_id, allowed)]
+        _drop_non_hauls(db, [c for c in every if not hauls.wanted(c, corp_id, allowed)])
         price = prices.jita_buy(db, {it.type_id for c in bulk for it in c.items})
         for c in bulk:
             _value_contract(db, c, price)
-        touched = assign_jobs(db, bulk)
+        touched = hauls.group_new(db, bulk)
+        hauls.ensure_codes(db)
         for job, _new in touched:
             if job.priced_at is None and all(c.value_isk is not None for c in job.contracts):
                 job.priced_at = utcnow()
@@ -316,6 +327,10 @@ async def after_sync(corp_id: int, token: str) -> None:
         db.commit()
 
     # Return contracts: the corp's own contracts to others, kept from the last full read.
+    # Automatic linking by item similarity is off (it linked unrelated contracts); the
+    # hauls redesign links returns by job code or by your confirmation instead.
+    if not AUTO_RETURNS:
+        return
     from app.services.jump import _get_json
     with session_scope() as db:
         issued = _get_json(db, ISSUED_KEY, [])

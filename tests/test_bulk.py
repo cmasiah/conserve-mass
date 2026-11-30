@@ -1,3 +1,4 @@
+import pytest
 """Bulk hauling jobs: item-exchange contracts assigned to the corp."""
 import asyncio
 import re
@@ -149,12 +150,11 @@ def test_bulk_pages_and_editing(client, seeded):
     job = seeded.scalars(select(BulkJob)).one()
 
     html = client.get("/contracts").text
-    assert "Hauling Contracts" in html and ">Couriers</a>" in html and "Bulk jobs" in html
-    assert "#1</a>" not in html                     # couriers tab doesn't list bulk contracts
-    lst = client.get("/contracts/bulk").text
-    assert f"/contracts/bulk/{job.id}" in lst and "💰" in lst   # one contract pays ISK
+    assert "<h1>Hauls</h1>" in html and ">Couriers</a>" in html and "Bulk jobs" in html
+    assert f"/contracts/bulk/{job.id}" in html and job.code in html   # bulk jobs listed with couriers
+    assert client.get("/contracts/bulk", follow_redirects=False).status_code == 303
     page = client.get(f"/contracts/bulk/{job.id}").text
-    assert "LJ-TZW" in page and "Y-2ANO" in page and "→ C-N4OD" in page
+    assert "LJ-TZW" in page and "Y-2ANO" in page and "C-N4OD" in page and job.code in page
     csrf = re.search(r'name="csrf" value="([^"]+)"', page).group(1)
     r = client.post(f"/contracts/bulk/{job.id}", data={
         "csrf": csrf, "status": "delivered", "dest": "1", "agreed": "", "collateral": "40b",
@@ -278,7 +278,7 @@ def test_dashboard_counts_bulk_work_and_new_sticker(client, seeded):
     assert "open courier contracts hidden" not in dash      # not a blocked-issuer count
     assert "exp-y" in dash and "today" in dash and "info-dot" in dash
     tabs = client.get("/contracts").text
-    assert "has-new" in tabs and "new-sticker" in tabs
+    assert "Waiting to accept" in tabs
 
 
 def test_warning_window_is_set_on_the_notifications_page(client, seeded):
@@ -351,8 +351,8 @@ def test_old_jobs_do_not_alert(db, monkeypatch):
 
 def test_requesters_are_saved_from_the_page(client, seeded):
     from app.services import bulk
-    page = client.get("/contracts/bulk").text
-    assert "Bulk requesters" in page
+    page = client.get("/contracts?kind=bulk").text
+    assert "Bulk intake settings" in page
     csrf = re.search(r'name="csrf" value="([^"]+)"', page).group(1)
     r = client.post("/contracts/bulk/requesters", data={"csrf": csrf,
                     "names": "Small Industries Services\ngotime industries\nGotime Industries"},
@@ -389,6 +389,20 @@ def _ret(cid, assignee, status="finished", price=0.0):
             "date_completed": "2026-11-12T04:37:00Z" if status == "finished" else None}
 
 
+def test_similar_items_back_to_the_requester_are_not_linked_any_more(db, monkeypatch):
+    """The 29 Nov bug: a corp contract to the requester with similar items was taken as
+    the job's return. Automatic linking is off now; phase 2 links by job code."""
+    from app.models import BulkJob
+    from app.services import bulk
+    _gotime_job(db, monkeypatch)
+    bulk.remember_issued(db, CORP, [_ret(4242, GOTIME_CORP)])
+    db.commit()
+    asyncio.run(bulk.after_sync(CORP, "tok"))
+    job = db.scalars(select(BulkJob)).one()
+    assert job.return_contract_id is None and job.status != "delivered" and job.code
+
+
+@pytest.mark.skip(reason="automatic return linking is off; phase 2 links by job code")
 def test_return_to_the_requesters_corp_marks_the_job_delivered(db, monkeypatch):
     """As in game: issued by Conserve Mass, Private to Gotime Industries, accepted by
     Zero gotime 10 (another Gotime character), 0 ISK."""
@@ -403,6 +417,7 @@ def test_return_to_the_requesters_corp_marks_the_job_delivered(db, monkeypatch):
     assert job.paid_at is None                       # 0 ISK return: delivered, not paid
 
 
+@pytest.mark.skip(reason="automatic return linking is off; phase 2 links by job code")
 def test_return_to_another_character_in_the_requesters_corp(db, monkeypatch):
     from app.esi import client as esi
     from app.models import BulkJob
@@ -420,6 +435,7 @@ def test_return_to_another_character_in_the_requesters_corp(db, monkeypatch):
     assert job.status == "delivered" and job.paid_at and job.earned_isk == 750e6
 
 
+@pytest.mark.skip(reason="return links are rebuilt in phase 2 (job codes)")
 def test_return_contract_linked_by_hand(client, seeded, monkeypatch):
     from app.models import BulkJob
     from app.services import bulk
@@ -439,6 +455,7 @@ def test_return_contract_linked_by_hand(client, seeded, monkeypatch):
     assert (job.return_contract_id, job.return_status, job.status) == (5000, "finished", "delivered")
 
 
+@pytest.mark.skip(reason="automatic return linking is off; phase 2 links by job code")
 def test_upfront_job_earns_at_acceptance_and_zero_isk_return_delivers(db, monkeypatch):
     """Gotime: 100M reward on the contract, hauled, returned for 0 ISK. The 100M counts
     (when accepted) and the job is delivered."""
@@ -491,6 +508,7 @@ def _sis_job_with_items(db, monkeypatch, return_items):
     asyncio.run(bulk.after_sync(CORP, "tok"))
 
 
+@pytest.mark.skip(reason="automatic return linking is off; phase 2 links by job code")
 def test_return_must_carry_the_jobs_goods(db, monkeypatch):
     """A sale of other items to Small Industries isn't the job's return; the item exchange
     carrying the job's goods is, and its price is what we earned."""
@@ -559,16 +577,16 @@ def test_job_is_named_after_the_requesters_corporation(client, seeded, monkeypat
     asyncio.run(__import__("app.services.bulk", fromlist=["x"]).after_sync(CORP, "tok"))
     job = seeded.scalars(select(BulkJob)).one()
     # Contracted personally: the character's name.
-    assert job.requester == "Gotime 3" and "Bulk job from Gotime 3" in client.get("/contracts/bulk").text
+    assert job.requester == "Gotime 3" and "Gotime 3" in client.get("/contracts?kind=bulk").text
     # Contracted on behalf of the corp: the corporation's name, issuer shown as "via".
     import json as _json
     for c in job.contracts:
         c.raw_json = _json.dumps(dict(_json.loads(c.raw_json), for_corporation=True))
     seeded.commit()
     assert job.requester == "Gotime Industries" and job.issuer_name == "Gotime 3"
-    assert "Bulk job from Gotime Industries" in client.get("/contracts/bulk").text
+    assert "Gotime Industries" in client.get("/contracts?kind=bulk").text
     page = client.get(f"/contracts/bulk/{job.id}").text
-    assert "Bulk job from Gotime Industries" in page and "(via Gotime 3)" in page
+    assert "<h1>Gotime Industries</h1>" in page and "issued by Gotime 3" in page
 
 
 def test_job_stages_follow_the_goods_until_paid():

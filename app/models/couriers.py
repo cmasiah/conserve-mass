@@ -78,6 +78,9 @@ class Contract(Base):
     date_completed: Mapped[datetime | None] = mapped_column(UTCDateTime)
 
     work_status: Mapped[str] = mapped_column(String(16), default="new")
+    # Bulk intake, set by you: "haul" = taken in from the inbox (a paid or unusual item
+    # exchange), "not_haul" = never a bulk contract. None = the automatic rules decide.
+    haul_mark: Mapped[str | None] = mapped_column(String(12))
     notes: Mapped[str | None] = mapped_column(Text)
     first_seen_at: Mapped[datetime] = mapped_column(UTCDateTime, default=utcnow)
     last_seen_at: Mapped[datetime] = mapped_column(UTCDateTime, default=utcnow)
@@ -204,8 +207,13 @@ class BulkJob(Base):
     return_status: Mapped[str | None] = mapped_column(String(24))
     return_price_isk: Mapped[float | None] = mapped_column(Float)
     paid_at: Mapped[datetime | None] = mapped_column(UTCDateTime)
+    # Short code (CM-7Q3K) the hauler puts in return contracts' description to link them.
+    code: Mapped[str | None] = mapped_column(String(12), unique=True, index=True)
+    # "quote" = 0 ISK, you set the price later · "upfront" = paid on the contracts or agreed
+    price_type: Mapped[str | None] = mapped_column(String(8))
 
     customer: Mapped[Customer] = relationship()
+    pickups_done: Mapped[list["BulkPickup"]] = relationship(cascade="all, delete-orphan")
     plan: Mapped["BulkPlan | None"] = relationship(back_populates="job", uselist=False,
                                                    cascade="all, delete-orphan")
     contracts: Mapped[list[Contract]] = relationship(back_populates="job",
@@ -291,3 +299,14 @@ def is_withdrawn(c: Contract) -> bool:
     if c.status in WITHDRAWN_EX:
         return True
     return bool(c.status == "outstanding" and c.date_expired and c.date_expired <= utcnow())
+
+
+class BulkPickup(Base):
+    """A pickup location of a bulk job you've cleared (loaded everything there). The
+    hourly corp-asset check confirms it; the row only records your tick."""
+    __tablename__ = "bulk_pickups"
+
+    job_id: Mapped[int] = mapped_column(Integer, ForeignKey("bulk_jobs.id", ondelete="CASCADE"),
+                                        primary_key=True)
+    location_id: Mapped[int] = mapped_column(BigInteger, primary_key=True, autoincrement=False)
+    cleared_at: Mapped[datetime] = mapped_column(UTCDateTime, default=utcnow)

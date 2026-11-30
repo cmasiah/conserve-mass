@@ -1,0 +1,183 @@
+"""Hauls redesign, phase 1: intake (20-minute sliding groups, inbox, move / split /
+merge / not a haul, regroup), the item ledger, pickups and the Hauls pages."""
+import asyncio
+import re
+
+from sqlalchemy import select
+
+from tests.test_bulk import ISSUER, _map, _store, bulk_raw
+from tests.test_characters import client  # noqa: F401 (fixture)
+from tests.test_contract_sync import CORP
+from tests.test_db_locking import seeded  # noqa: F401 (fixture)
+
+
+def _sync(db, monkeypatch, items=None):
+    """Run the bulk part of contract sync with ESI stubbed: items per contract id."""
+    from app.esi import client as esi
+    from app.services import bulk
+
+    async def get(path, token=None, params=None):
+        cid = int(path.rstrip("/").split("/")[-2])
+        return (items or {}).get(cid, [])
+    monkeypatch.setattr(esi, "get", get)
+    asyncio.run(bulk.after_sync(CORP, "tok"))
+    db.expire_all()
+
+
+def _jobs(db):
+    from app.models import BulkJob
+    return db.scalars(select(BulkJob).order_by(BulkJob.id)).all()
+
+
+def _csrf(client):
+    return re.search(r'name="csrf" value="([^"]+)"', client.get("/contracts").text).group(1)
+
+
+def test_a_burst_is_one_job_and_a_20_minute_gap_starts_another(db, monkeypatch):
+    _map(db)
+    # 14 contracts over 10 minutes (one job), then two more 40 and 41 minutes later.
+    rows = [bulk_raw(100 + i, 5001, minutes_ago=120 - i * 0.7) for i in range(14)]
+    rows += [bulk_raw(200, 5002, minutes_ago=70), bulk_raw(201, 5002, minutes_ago=69)]
+    _store(db, rows)
+    _sync(db, monkeypatch)
+    jobs = _jobs(db)
+    assert [len(j.contracts) for j in jobs] == [14, 2]
+    assert all(re.fullmatch(r"CM-[A-Z2-9]{4}", j.code) for j in jobs) and jobs[0].code != jobs[1].code
+
+
+def test_sliding_window_chains_contracts_and_other_requesters_stay_apart(db, monkeypatch):
+    _map(db)
+    # Each 15 minutes after the last: one job spanning 45 minutes. Another requester: own job.
+    _store(db, [bulk_raw(1, 5001, 60), bulk_raw(2, 5001, 45), bulk_raw(3, 5001, 30), bulk_raw(4, 5001, 15)])
+    _store(db, [bulk_raw(9, 5002, 40, issuer=90000999)], authorize=False)
+    from app.models import Customer
+    from app.services import bulk
+    db.get(Customer, 90000999).name = "Other Hauler Client"
+    bulk.save_requesters(db, "Small Industries Services\nOther Hauler Client")
+    db.commit()
+    _sync(db, monkeypatch)
+    assert sorted(len(j.contracts) for j in _jobs(db)) == [1, 4]
+
+
+def test_paid_item_exchange_waits_in_the_inbox_until_taken_in(client, seeded, monkeypatch):
+    from app.models import Contract
+    _map(seeded)
+    _store(seeded, [bulk_raw(1, 5001, 30), bulk_raw(2, 5002, 25, price=2_000_000.0)])
+    _sync(seeded, monkeypatch)
+    assert [len(j.contracts) for j in _jobs(seeded)] == [1]          # the paid one isn't grouped
+    page = client.get("/contracts?view=inbox").text
+    assert "/hauls/contract/2/take" in page and "asks 2" in page
+    csrf = _csrf(client)
+    job = _jobs(seeded)[0]
+    client.post("/hauls/contract/2/take", data={"csrf": csrf, "target": str(job.id)})
+    seeded.expire_all()
+    assert seeded.get(Contract, 2).job_id == job.id and seeded.get(Contract, 2).haul_mark == "haul"
+    _sync(seeded, monkeypatch)                                     # sync keeps your choice
+    assert seeded.get(Contract, 2).job_id == job.id
+    assert "/hauls/contract/2/take" not in client.get("/contracts?view=inbox").text
+
+
+def test_split_move_merge_and_not_a_haul(client, seeded, monkeypatch):
+    from app.models import BulkJob, Contract
+    _map(seeded)
+    _store(seeded, [bulk_raw(1, 5001, 30), bulk_raw(2, 5001, 29), bulk_raw(3, 5002, 28)])
+    _sync(seeded, monkeypatch)
+    job = _jobs(seeded)[0]
+    csrf = _csrf(client)
+    client.post("/hauls/contract/3/move", data={"csrf": csrf, "target": "new"})      # split off
+    seeded.expire_all()
+    a, b = _jobs(seeded)
+    assert len(a.contracts) == 2 and [c.contract_id for c in b.contracts] == [3] and b.code != a.code
+    client.post(f"/hauls/{b.id}/merge", data={"csrf": csrf, "into": a.id})          # merge back
+    seeded.expire_all()
+    assert len(_jobs(seeded)) == 1 and len(seeded.get(BulkJob, a.id).contracts) == 3
+    client.post("/hauls/contract/1/not-haul", data={"csrf": csrf})
+    seeded.expire_all()
+    c1 = seeded.get(Contract, 1)
+    assert c1.job_id is None and c1.haul_mark == "not_haul"
+    _sync(seeded, monkeypatch)                                     # never grouped again
+    assert seeded.get(Contract, 1).job_id is None
+    assert "/hauls/contract/1/take" not in client.get("/contracts?view=inbox").text
+
+
+def test_regroup_rebuilds_open_jobs_with_the_20_minute_rule(client, seeded, monkeypatch):
+    """Old jobs were grouped over 2 hours: regroup splits them, keeping the first code."""
+    from app.models import Contract
+    from app.services import bulk
+    _map(seeded)
+    _store(seeded, [bulk_raw(1, 5001, 100), bulk_raw(2, 5001, 99), bulk_raw(3, 5002, 40)])
+    bulk.assign_jobs(seeded, list(seeded.scalars(select(Contract))))    # the old 2-hour rule
+    seeded.commit()
+    old = _jobs(seeded)
+    assert len(old) == 1
+    code = old[0].code
+    client.post("/hauls/regroup", data={"csrf": _csrf(client)})
+    seeded.expire_all()
+    jobs = _jobs(seeded)
+    assert sorted(len(j.contracts) for j in jobs) == [1, 2]
+    assert next(j for j in jobs if len(j.contracts) == 2).code == code
+
+
+def test_ledger_counts_items_across_contracts_and_pickups_track_hauling(client, seeded, monkeypatch):
+    from app.models import Asset, EntityName
+    _map(seeded)
+    seeded.add(EntityName(entity_id=12068, name="Afterburner II", category="inventory_type"))
+    seeded.add(EntityName(entity_id=438, name="Microwarpdrive", category="inventory_type"))
+    seeded.commit()
+    _store(seeded, [bulk_raw(1, 5001, 30, status="finished"), bulk_raw(2, 5002, 29, status="finished"),
+                    bulk_raw(3, 5002, 28)])
+    ab = lambda n, rec: {"record_id": rec, "type_id": 12068, "quantity": n, "is_included": True}
+    mwd = lambda n, rec: {"record_id": rec, "type_id": 438, "quantity": n, "is_included": True}
+    _sync(seeded, monkeypatch, {1: [ab(4000, 11), mwd(50, 12)], 2: [ab(2000, 21)], 3: [mwd(25, 31)]})
+    job = _jobs(seeded)[0]
+    from app.services import hauls
+    lines = {ln["name"]: ln for ln in hauls.ledger(seeded, job)}
+    assert lines["Afterburner II"]["received"] == 6000 and lines["Afterburner II"]["hauled"] == 0
+    assert lines["Microwarpdrive"]["received"] == 50 and lines["Microwarpdrive"]["awaiting"] == 25
+    s = hauls.summary(seeded, job)
+    assert (s["accepted"], s["contracts"], s["places"], s["stage"]) == (2, 3, 2, "collecting")
+    # Corp assets: the afterburners still sit at the Keepstar.
+    seeded.add(Asset(item_id=9001, owner_type="corporation", owner_id=CORP, type_id=12068,
+                     quantity=4000, location_id=5001, site_id=5001))
+    seeded.commit()
+    page = client.get(f"/contracts/bulk/{job.id}").text
+    assert "Afterburner II" in page and "6,000" in page and job.code in page
+    client.post(f"/hauls/{job.id}/pickup", data={"csrf": _csrf(client), "location_id": 5001, "on": 1})
+    seeded.expire_all()
+    job = _jobs(seeded)[0]
+    lines = {ln["name"]: ln for ln in hauls.ledger(seeded, job)}
+    assert lines["Afterburner II"]["hauled"] == 4000 and lines["Microwarpdrive"]["hauled"] == 50
+    assert job.status == "hauling"
+    page = client.get(f"/contracts/bulk/{job.id}").text
+    assert "Assets still show 4,000 units there" in page            # your tick vs the assets
+    seeded.query(Asset).delete()
+    seeded.add(Asset(item_id=9002, owner_type="corporation", owner_id=CORP, type_id=34,
+                     quantity=1, location_id=1, site_id=1))
+    seeded.commit()
+    assert "Assets: nothing left there" in client.get(f"/contracts/bulk/{job.id}").text
+
+
+def test_hauls_page_lists_couriers_and_bulk_jobs_together(client, seeded, monkeypatch):
+    from tests.test_contract_sync import raw_contract
+    _map(seeded)
+    _store(seeded, [raw_contract(contract_id=50, status="in_progress"), bulk_raw(1, 5001, 30)])
+    _sync(seeded, monkeypatch)
+    html = client.get("/contracts").text
+    assert "stage-ongoing" in html and ">Ongoing<" in html          # the courier
+    assert "stage-waiting" in html and _jobs(seeded)[0].code in html  # the bulk job
+    assert "/contracts/50" not in client.get("/contracts?kind=bulk").text
+    assert _jobs(seeded)[0].code not in client.get("/contracts?kind=courier").text
+
+
+def test_job_edit_sets_name_destination_and_price(client, seeded, monkeypatch):
+    _map(seeded)
+    _store(seeded, [bulk_raw(1, 5001, 30)])
+    _sync(seeded, monkeypatch)
+    job = _jobs(seeded)[0]
+    client.post(f"/hauls/{job.id}/edit", data={"csrf": _csrf(client), "title": "Nyx 0 Nov 30",
+                                               "dest": "1", "price_type": "quote", "agreed": "1.2b",
+                                               "notes": "C-N hub"})
+    seeded.expire_all()
+    job = _jobs(seeded)[0]
+    assert (job.title, job.dest_system_id, job.price_type, job.agreed_reward_isk) == ("Nyx 0 Nov 30", 1, "quote", 1.2e9)
+    assert ISSUER == job.issuer_id

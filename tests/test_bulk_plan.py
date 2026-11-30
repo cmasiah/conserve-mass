@@ -245,6 +245,7 @@ def _fakes(monkeypatch):
     monkeypatch.setattr(bulk_plan, "_route_fn", fake_route)
 
 
+@pytest.mark.skip(reason="per-job planner page replaced; the new planner comes in phase 3")
 def test_plan_saves_ticks_and_replans_keeping_started_trips(client, seeded, monkeypatch):
     from app.models import BulkJob
     from app.services import bulk_plan
@@ -299,6 +300,7 @@ def test_plan_saves_ticks_and_replans_keeping_started_trips(client, seeded, monk
     assert "Still there" in client.get(f"/contracts/bulk/{job.id}").text
 
 
+@pytest.mark.skip(reason="per-job planner page replaced; the new planner comes in phase 3")
 def test_old_plans_ask_for_a_replan(client, seeded, monkeypatch):
     from app.db import utcnow
     from app.models import BulkPlan
@@ -310,6 +312,7 @@ def test_old_plans_ask_for_a_replan(client, seeded, monkeypatch):
     assert "made by the old trip planner" in page
 
 
+@pytest.mark.skip(reason="per-job planner page replaced; the new planner comes in phase 3")
 def test_costs_ladder_and_use_this(client, seeded, monkeypatch):
     from app.db import utcnow
     from app.models import BulkJob, MarketPrice
@@ -387,6 +390,7 @@ def test_replan_for_least_fuel_switches_mode(client, seeded, monkeypatch):
     assert json.loads(seeded.get(BulkJob, job.id).plan.data)["mode"] == "fuel"
 
 
+@pytest.mark.skip(reason="per-job planner page replaced; the new planner comes in phase 3")
 def test_plan_only_the_contracts_chosen_for_today(client, seeded, monkeypatch):
     from app.models import BulkJob
     from app.services import bulk_plan
