@@ -66,6 +66,9 @@ SCOPE_FEATURES = {
     "esi-wallet.read_corporation_wallets.v1": "Corp wallets (Market)",
     "esi-markets.read_corporation_orders.v1": "Corp market orders",
     "esi-markets.structure_markets.v1": "Structure market prices for undercut checks",
+    "esi-location.read_location.v1": "Jump planner: where a JF pilot is now",
+    "esi-location.read_ship_type.v1": "Jump planner: which ship a JF pilot is in",
+    "esi-location.read_online.v1": "Jump planner: whether a JF pilot is logged in",
 }
 
 

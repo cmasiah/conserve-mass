@@ -47,6 +47,7 @@ class JumpPilot(Base):
     character_id: Mapped[int] = mapped_column(BigInteger, primary_key=True, autoincrement=False)
     enabled: Mapped[bool] = mapped_column(Boolean, default=True)
     ship_type_id: Mapped[int | None] = mapped_column(BigInteger)
+    ship_item_id: Mapped[int | None] = mapped_column(BigInteger)  # one hull from its assets
     economizers: Mapped[int | None] = mapped_column(Integer)     # None = read from the fit
     expanders: Mapped[int | None] = mapped_column(Integer)      # ORE Expanded Cargoholds
     t2_expanders: Mapped[int | None] = mapped_column(Integer)   # Expanded Cargohold IIs

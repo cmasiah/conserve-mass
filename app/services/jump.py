@@ -34,6 +34,7 @@ LY_M = 9_460_730_472_580_800          # metres in a light year
 POCHVEN = 10000070
 HIGHSEC = 0.45                        # in-game security rounds to 0.5 from here
 JF_GROUP = "Jump Freighter"
+REQ_ATTRS = ((182, 277), (183, 278), (184, 279))   # requiredSkillN, requiredSkillNLevel
 RACE = {"Nomad": "Minmatar", "Anshar": "Gallente", "Rhea": "Caldari", "Ark": "Amarr"}
 ATTR_FUEL_TYPE, ATTR_RANGE, ATTR_FUEL = 866, 867, 868
 ISOTOPES = {17889: "Hydrogen Isotopes", 17887: "Oxygen Isotopes", 16274: "Helium Isotopes",
@@ -480,7 +481,7 @@ async def ship_base(db: Session, type_id: int) -> dict | None:
     from ESI's game data. Cached forever (static)."""
     key = f"jump:ship:{type_id}"
     cached = _get_json(db, key, None)
-    if cached:
+    if cached and "req" in cached:
         return cached
     try:
         info = await esi.get(f"/universe/types/{type_id}")
@@ -491,7 +492,9 @@ async def ship_base(db: Session, type_id: int) -> dict | None:
     if ATTR_RANGE not in attrs or ATTR_FUEL not in attrs:
         return None
     base = {"name": info.get("name"), "range": attrs[ATTR_RANGE], "fuel": attrs[ATTR_FUEL],
-            "fuel_type": int(attrs.get(ATTR_FUEL_TYPE, 0)), "cargo": info.get("capacity", 0)}
+            "fuel_type": int(attrs.get(ATTR_FUEL_TYPE, 0)), "cargo": info.get("capacity", 0),
+            # skills the hull itself needs: {skill_id: level} (requiredSkill1-3 + levels)
+            "req": {str(int(attrs[s])): int(attrs.get(lv, 1)) for s, lv in REQ_ATTRS if s in attrs}}
     _set_json(db, key, base)
     db.commit()
     return base
@@ -524,6 +527,7 @@ class Profile:
     ore: int = 0                      # ORE Expanded Cargoholds fitted
     t2: int = 0                       # Expanded Cargohold IIs fitted
     fit_source: str = "none"          # "assets" | "manual" | "none"
+    ship_item_id: int | None = None   # the owned hull the fit was read from
     hull_fuel: float = 0.0            # isotopes/LY after skills, before modules
     hull_cargo: float = 0.0           # m3 after skills, before modules
     bonus: dict = field(default_factory=dict)
@@ -595,31 +599,54 @@ def _skill_levels(db: Session, character_id: int) -> dict[str, int]:
     return {n: lvl for n, lvl in rows}
 
 
-def detect_ship(db: Session, character_id: int) -> tuple[int | None, dict[str, int], bool]:
-    """(ship type, {economizer/ore/t2: count}, found) from the character's assets: the first
-    jump freighter it owns, and what's fitted in its low slots."""
-    jf_types = {t.type_id for t in db.scalars(select(TypeInfo).where(TypeInfo.group_name == JF_GROUP))}
-    jf_types |= {e.entity_id for e in db.scalars(select(EntityName).where(
+def jf_type_ids(db: Session) -> set[int]:
+    ids = {t.type_id for t in db.scalars(select(TypeInfo).where(TypeInfo.group_name == JF_GROUP))}
+    ids |= {e.entity_id for e in db.scalars(select(EntityName).where(
         EntityName.name.in_(list(RACE))))}
-    ship = db.scalar(select(Asset).where(Asset.owner_type == "character",
-                                         Asset.owner_id == character_id,
-                                         Asset.type_id.in_(jf_types)).limit(1))
+    return ids | {int(v) for v in (_get_json(db, "jump:jf_types", {}) or {}).values()}
+
+
+def owned_jfs(db: Session, character_id: int) -> list[Asset]:
+    """Every jump freighter hull in the character's assets (packaged ones too)."""
+    return list(db.scalars(select(Asset).where(
+        Asset.owner_type == "character", Asset.owner_id == character_id,
+        Asset.type_id.in_(jf_type_ids(db)))))
+
+
+def hull_fit(db: Session, item_id: int) -> dict[str, int]:
+    """{economizer/ore/t2: count} fitted in one hull's low slots."""
     fit = {"economizer": 0, "ore": 0, "t2": 0}
-    if ship is None:
-        return None, fit, False
     fitted = db.execute(select(EntityName.name).join(
         Asset, Asset.type_id == EntityName.entity_id).where(
-        Asset.location_id == ship.item_id, Asset.location_flag.like("LoSlot%"))).scalars().all()
+        Asset.location_id == item_id, Asset.location_flag.like("LoSlot%"))).scalars().all()
     for n in fitted:
         kind = module_kind(n)
         if kind:
             fit[kind] += 1
-    return ship.type_id, fit, True
+    return fit
+
+
+def detect_ship(db: Session, character_id: int, item_id: int | None = None,
+                type_id: int | None = None, flying: int | None = None
+                ) -> tuple[int | None, dict[str, int], bool, int | None]:
+    """(ship type, {economizer/ore/t2: count}, found, hull item) from the character's assets.
+    Which hull: the one picked on Pilots & ships, else the JF they're sitting in (`flying`,
+    from their live location), else the first of the picked type, else the first JF."""
+    hulls = owned_jfs(db, character_id)
+    ship = (next((h for h in hulls if h.item_id == item_id), None) if item_id else None) \
+        or next((h for h in hulls if flying and h.item_id == flying), None) \
+        or (next((h for h in hulls if h.type_id == type_id), None) if type_id else None) \
+        or (hulls[0] if hulls and not type_id else None)
+    if ship is None:
+        return None, {"economizer": 0, "ore": 0, "t2": 0}, False, None
+    return ship.type_id, hull_fit(db, ship.item_id), True, ship.item_id
 
 
 def profile(db: Session, pilot: JumpPilot, char: Character, bonus: dict[str, float]) -> Profile:
     p = Profile(char.character_id, char.name, max_collateral=pilot.max_collateral)
-    found_type, fit, found = detect_ship(db, char.character_id)
+    live = _get_json(db, f"jump:live:{char.character_id}", None) or {}
+    found_type, fit, found, p.ship_item_id = detect_ship(
+        db, char.character_id, pilot.ship_item_id, pilot.ship_type_id, live.get("ship_item_id"))
     p.bonus = bonus
     p.ship_type_id = pilot.ship_type_id or found_type
     if p.ship_type_id:

@@ -8,8 +8,9 @@ from sqlalchemy.orm import Session
 
 from app.db import get_db, utcnow
 from app.esi import client as esi
-from app.models import Character, CynoPoint, JumpPilot, MapSystem
+from app.models import Asset, Character, CynoPoint, JumpPilot, MapSystem
 from app.security import require_csrf, require_user
+from app.services import jf_fleet
 from app.services import jump as svc
 from app.web.templating import flash, render
 
@@ -30,15 +31,21 @@ async def planner(request: Request, tab: str = "route", pilot: int = 0, frm: str
     if status["systems"] and tab in ("route", "haul", "cynos"):
         db.commit()
         await svc.ensure_incursions()
+    if tab in ("route", "haul", "pilots"):
+        db.commit()
+        await jf_fleet.refresh_live([jp.character_id for jp in db.scalars(select(JumpPilot))])
     profs = svc.profiles(db)
     ready = [p for p in profs if p.ready]
     chosen = next((p for p in ready if p.character_id == pilot), ready[0] if ready else None)
+    live = {p.character_id: jf_fleet.live(db, p.character_id) for p in profs}
+    if tab == "route" and not frm and not to and chosen and (live.get(chosen.character_id) or {}).get("system"):
+        frm = live[chosen.character_id]["system"]      # start where the JF is; editable
     trip = trip if trip in svc.TRIPS else ("empty" if leg == "empty" else "loaded")
     ctx = {"tab": tab, "status": status, "trip": trip, "trips": svc.TRIPS, "legs": [],
            "steps": [], "map": None, "gates_status": svc.gates_status(db), "schematic_status": svc.schematic_status(db), "profiles": profs, "ready": ready, "chosen": chosen,
            "frm": frm, "to": to, "cynos": cynos, "route": None, "lanes": [], "prices": {},
            "cyno_points": [], "bonus": svc.bonuses(db), "bonus_labels": svc.BONUS_LABELS,
-           "now": utcnow(), "haul": None, "haul_form": {},
+           "now": utcnow(), "haul": None, "haul_form": {}, "live": live,
            "module_source": svc._get_json(db, "jump:module_source", {}),
            "bonus_units": svc.BONUS_UNITS, "isotopes": svc.ISOTOPES,
            "system_names": (db.scalars(select(MapSystem.name).order_by(MapSystem.name)).all()
@@ -89,6 +96,17 @@ async def planner(request: Request, tab: str = "route", pilot: int = 0, frm: str
                              if c.character_id not in have]
         ctx["jf_types"] = svc._get_json(db, "jump:jf_types", {})
         ctx["pilot_rows"] = {jp.character_id: jp for jp in db.scalars(select(JumpPilot))}
+        rows = ctx["pilot_rows"]
+        # the picked hull: the saved one, or (older setups that saved only a hull type)
+        # the owned hull of that type the planner is using
+        ctx["hangars"] = {p.character_id: jf_fleet.hangar(
+            db, p.character_id, rows[p.character_id].ship_item_id
+            or (p.ship_item_id if rows[p.character_id].ship_type_id else None)) for p in profs}
+        ctx["loc_scope"] = {p.character_id: jf_fleet.has_location_scope(db.get(Character, p.character_id))
+                            for p in profs}
+        ctx["link_role"] = {p.character_id: (db.get(Character, p.character_id).link_role or "")
+                            for p in profs}
+        ctx["fit_text"] = jf_fleet.fit_text
     if tab == "haul":
         ctx["haul_form"] = {"round_trip": True, "pilots": [p.character_id for p in ready]}
         ctx.update(_bulk_haul_ctx(db))
@@ -319,7 +337,9 @@ async def refresh_ships(db: Session) -> None:
 async def refresh(request: Request, csrf: str = Form(""), db: Session = Depends(get_db)):
     require_csrf(request, csrf)
     await refresh_ships(db)
-    flash(request, "Ship data refreshed.")
+    db.commit()
+    await jf_fleet.refresh_live([jp.character_id for jp in db.scalars(select(JumpPilot))], force=True)
+    flash(request, "Ship data and pilot locations refreshed.")
     return _back("pilots")
 
 
@@ -347,8 +367,15 @@ async def save_pilot(request: Request, character_id: int, db: Session = Depends(
         db.commit()
         flash(request, "Removed from JF pilots.")
         return _back("pilots")
-    ship = str(form.get("ship_type_id", ""))
-    jp.ship_type_id = int(ship) if ship.isdigit() else None
+    # "" = automatic (the JF they're in, else the first owned), "i:<item>" = one owned
+    # hull (its fit is read from assets), "t:<type>" = a hull type they don't own yet
+    pick = str(form.get("ship", ""))
+    kind, _, val = pick.partition(":")
+    jp.ship_item_id = int(val) if kind == "i" and val.isdigit() else None
+    jp.ship_type_id = int(val) if kind == "t" and val.isdigit() else None
+    if jp.ship_item_id:
+        hull = db.get(Asset, jp.ship_item_id)
+        jp.ship_type_id = hull.type_id if hull else None
     if form.get("fit_mode", "auto") == "auto":
         jp.economizers = jp.expanders = jp.t2_expanders = None
     else:
