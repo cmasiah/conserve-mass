@@ -164,6 +164,11 @@
     document.querySelectorAll(`tr[data-${attr}]`).forEach(tr => {
       tr.hidden = value !== 'all' && tr.dataset[attr] !== value;
     });
+    // Materials: each view shows its own columns (Covered has no buying columns).
+    if (attr === 'buy') document.querySelectorAll('.buy-table').forEach(t => {
+      t.classList.toggle('view-buy', value === 'buy');
+      t.classList.toggle('view-stock', value === 'stock');
+    });
   }
   function restoreFilters() {
     for (const [attr, value] of Object.entries(filters)) {

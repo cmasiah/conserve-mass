@@ -328,6 +328,12 @@ def test_stockpile_and_running_jobs_cover_part_of_the_build(client, seeded, monk
     assert res.stock_used == pytest.approx(3 * res.price[PART] + res.plan.from_stock[TRIT] * 4.5)
     page = client.get("/industry/manufacturing").text
     assert "AC2E-3 build hangar" in page and "2 in production" in page and "before stock" in page
+    # Stockpile usage as buttons; running jobs as a toggle (on); the plates are a Build
+    # row: 3 in stock + 2 in production of what's needed, the rest to build.
+    assert "Stockpile usage" in page and "Watched stockpiles" in page and "Manual input" in page
+    assert 'name="use_jobs" value="0" class="toggle on" aria-pressed="true"' in page
+    assert "tag-build" in page and "build " in page and "have-of" in page
+    assert 'type="checkbox" name="use_jobs"' not in page
     # Turning the jobs off: only the stockpile counts.
     client.post("/industry/manufacturing/stock", data={"csrf": csrf, "stock_mode": "watched", "use_jobs": "0"})
     seeded.expire_all()
@@ -347,7 +353,7 @@ def test_stockpile_and_running_jobs_cover_part_of_the_build(client, seeded, monk
     res = mfg.compute(seeded, mfg.project_data(mfg.draft(seeded)))
     assert res.plan.from_stock == {PART: 7} and res.manual_bad == ["Not A Thing"]
     page = client.get("/industry/manufacturing").text
-    assert "Pasted: 1 item type" in page and "Not A Thing" in page
+    assert "Manual Stockpile Input" in page and "1 item type" in page and "Not A Thing" in page
     client.post("/industry/manufacturing/stock", data={"csrf": csrf, "stock_mode": "none"})
     seeded.expire_all()
     assert not mfg.compute(seeded, mfg.project_data(mfg.draft(seeded))).plan.from_stock
@@ -756,9 +762,10 @@ def test_build_tab_freshness_indices_and_kpi_actions(client, seeded, monkeypatch
     _naglfar_x2(client, seeded, monkeypatch)
     page = client.get("/industry/manufacturing").text
     assert "Build data" in page and "System cost indices" in page and 'data-copy="' in page
-    for target in ("buy", "steps", "blueprints", "money", "sell", "order"):
+    for target in ("buy", "steps", "blueprints", "money", "order"):
         assert f'data-go="{target}"' in page and f'id="{target}"' in page
-    assert page.count('class="kpi kpi-link') == 7
+    assert page.count('class="kpi kpi-link') == 6                    # sales folded into profit
+    assert "sales after fees" in page and "why?" not in page
     for g in ("g-materials", "g-exec", "g-money"):
         assert f'<details class="mgroup" id="{g}">' in page
     assert "Where the money goes" in page and "Full cost" in page
@@ -915,7 +922,7 @@ def test_shopping_list_buys_extra_rounded_up(client, seeded, monkeypatch):
     assert mfg.even_te(15) == 14 and mfg.even_te(17) == 16 and mfg.even_te(25) == 20 and mfg.even_te(-3) == 0
     csrf = _naglfar_x2(client, seeded, monkeypatch)
     page = client.get("/industry/manufacturing").text
-    assert "Shopping list" in page and 'name="buy_buffer_pct" value="15"' in page
+    assert "To buy (shopping list)" in page and 'name="buy_buffer_pct" value="15"' in page
     client.post("/industry/manufacturing/settings/prices", data={"csrf": csrf, "buy_buffer_pct": "0", "back": "build"})
     seeded.expire_all()
     s = mfg.settings(seeded)
@@ -923,3 +930,15 @@ def test_shopping_list_buys_extra_rounded_up(client, seeded, monkeypatch):
     client.post("/industry/manufacturing/row/0", data={"csrf": csrf, "te": "15"})
     seeded.expire_all()
     assert mfg.project_data(mfg.draft(seeded))["rows"][0]["te"] == 14
+
+
+
+def test_goes_into_names_a_few_and_groups_many():
+    from app.web.routes.manufacturing import _goes_into
+    names = {i: f"Part {i}" for i in range(10)}
+    groups = {i: ("Capital Construction Components" if i < 7 else "Construction Components") for i in range(10)}
+    few = _goes_into([1, 2, 3], names, groups)
+    assert few["short"] == ["Part 1", "Part 2", "Part 3"] == few["all"]
+    many = _goes_into(list(range(10)), names, groups)
+    assert many["short"] == ["7 Capital Construction Components", "3 Construction Components"]
+    assert len(many["all"]) == 10

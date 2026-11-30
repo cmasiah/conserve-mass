@@ -291,7 +291,7 @@ async def page(request: Request, tab: str = "build", db: Session = Depends(get_d
         ctx["headroom"] = _headroom(res)
         ctx["build_order"] = _build_order(res)
         ctx.update(_price_ctx(db, data))
-        ctx["buy_rows"] = _buy_rows(res)
+        ctx["buy_rows"] = _buy_rows(db, res)
         ctx["sell_history"] = {t: supply.history(db, "sell", t, 8) for t in res.sell}
         ctx["bpc_history"] = {t: supply.history(db, "bpc", t, 8)
                               for t in {st.type_id for st in res.before.steps
@@ -355,10 +355,29 @@ async def page(request: Request, tab: str = "build", db: Session = Depends(get_d
     return render(request, "manufacturing.html", **ctx)
 
 
-def _buy_rows(res: mfg.Result) -> list[dict]:
-    """Everything bought or taken from stock: needed, on hand, coming, to buy, value."""
+GOES_INTO_LIST = 3       # name up to this many products; more are grouped by their kind
+
+
+def _goes_into(uses: list[int], names: dict, groups: dict) -> dict:
+    """'Goes into': the products by name when there are a few, else by kind
+    ('15 Capital Construction Components'), with every name for the hover."""
+    full = [names.get(u, str(u)) for u in uses]
+    if len(uses) <= GOES_INTO_LIST:
+        return {"short": full, "all": full}
+    kinds: dict[str, int] = {}
+    for u in uses:
+        g = groups.get(u) or "Other"
+        kinds[g] = kinds.get(g, 0) + 1
+    short = [f"{n} {g}" for g, n in sorted(kinds.items(), key=lambda kv: -kv[1])]
+    return {"short": short, "all": sorted(full)}
+
+
+def _buy_rows(db: Session, res: mfg.Result) -> list[dict]:
+    """Everything bought or taken from stock: needed, on hand, coming, to build or buy."""
     p, before = res.plan, res.before
     ids = set(p.need) | set(p.buy) | set(p.from_stock) | set(p.from_jobs)
+    all_uses = {u for t in ids for u in (p.uses.get(t, set()) | before.uses.get(t, set()))}
+    groups = supply.groups_for(db, all_uses)
     out = []
     for t in ids:
         made = t in before.demand
@@ -367,10 +386,14 @@ def _buy_rows(res: mfg.Result) -> list[dict]:
         if made and not (p.from_stock.get(t) or p.from_jobs.get(t)):
             continue                     # made items only show here when stock covers some
         pr = res.price.get(t, 0)
-        out.append({"type_id": t, "need": need, "stock": p.from_stock.get(t, 0),
-                    "jobs": p.from_jobs.get(t, 0), "buy": p.buy.get(t, 0), "price": pr,
-                    "made": made, "detail": res.price_detail.get(t),
-                    "uses": sorted(p.uses.get(t, set()) | before.uses.get(t, set()))})
+        stock, jobs = p.from_stock.get(t, 0), p.from_jobs.get(t, 0)
+        uses = sorted(p.uses.get(t, set()) | before.uses.get(t, set()))
+        out.append({"type_id": t, "need": need, "stock": stock, "jobs": jobs,
+                    "buy": p.buy.get(t, 0), "price": pr, "made": made,
+                    "build": max(0, need - stock - jobs) if made else 0,
+                    "covered": stock + jobs >= need,
+                    "detail": res.price_detail.get(t), "uses": uses,
+                    "goes": _goes_into(uses, res.names, groups)})
     return sorted(out, key=lambda r: (-(r["buy"] * r["price"]), -(r["need"] * r["price"])))
 
 
