@@ -74,8 +74,15 @@ SCOPE_FEATURES = {
 
 def wanted_scopes(char: Character) -> list[str]:
     """Every scope the app can use for this character's role."""
-    from app.esi.sso import CLONE_SCOPES, CORP_INDUSTRY_SCOPES, COURIER_SCOPES, MORE_CORP_SCOPES, MORE_SCOPES
+    from sqlalchemy.orm import object_session
+
+    from app.esi.sso import (CLONE_SCOPES, CORP_INDUSTRY_SCOPES, COURIER_SCOPES, LOCATION_SCOPES,
+                             MORE_CORP_SCOPES, MORE_SCOPES)
+    from app.models import JumpPilot
     want = list(PERSONAL_SCOPES) + CLONE_SCOPES + MORE_SCOPES
+    db = object_session(char)
+    if db is not None and db.get(JumpPilot, char.character_id) is not None:
+        want += LOCATION_SCOPES          # only JF pilots need to share where they are
     if char.link_role == "director":
         want += COURIER_SCOPES + CORP_INDUSTRY_SCOPES + MORE_CORP_SCOPES
     return list(dict.fromkeys(want))

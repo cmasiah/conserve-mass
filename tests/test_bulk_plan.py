@@ -471,7 +471,14 @@ def test_jump_planner_bulk_haul_picks_contracts_and_plans_a_tour(client, seeded,
     assert all(s["kind"] == "haul" for s in st2["plan"]["sorties"])
     page2 = client.get("/jump?tab=haul").text
     assert "Add the leg home" in page2 and "finish at the drop-off" in page2
-    client.post("/jump/bulk/plan", data={"csrf": csrf, "mode": "convoy", "finish": "home"})
+    # Start somewhere else: typed system; the JFs begin the tour there.
+    client.post("/jump/bulk/plan", data={"csrf": csrf, "mode": "convoy", "start_sys": "C-N4OD"})
+    seeded.expire_all()
+    st3 = bulk_plan.free_state(seeded)
+    assert st3["plan"]["start"] == "C-N4OD" and isinstance(st3["start"], int)
+    page3 = client.get("/jump?tab=haul").text
+    assert "start at C-N4OD" in page3 and 'class="loc-card"' in page3 and "1</strong> contract" in page3
+    client.post("/jump/bulk/plan", data={"csrf": csrf, "mode": "convoy", "finish": "home", "start": "home"})
     seeded.expire_all()
     step = bulk_plan.steps(hauls[0])[0]["id"]
     assert client.post("/jump/bulk/step", data={"csrf": csrf, "step": step, "done": 1},
@@ -515,3 +522,12 @@ def test_finish_home_at_drop_off_or_elsewhere_and_the_leg_home_is_priced(mode):
     last = other["sorties"][-1]
     assert other["finish"] == "006-L3" and jumps_of(last)[-1]["to"] == "006-L3"
     assert other["home_leg"]["to"] == "006-L3" and other["finish_mode"] == "custom"
+
+
+def test_tour_can_start_where_the_jfs_are():
+    out = plan([pick(4, (34, "Tritanium", 10_000_000, 0.01))], [nomad("A", 1), nomad("B", 2)],
+               (0, "AC2E-3"), (1, "C-N4OD"), route, mode="fuel",
+               state={"1": {"pos_id": 1, "pos": "C-N4OD"}, "2": {"pos_id": 1, "pos": "C-N4OD"}})
+    assert out["start"] == "C-N4OD"
+    first = [s for s in out["sorties"] if s["kind"] == "haul"][0]
+    assert all(jumps_of(first, r["pilot"])[0]["frm"] == "C-N4OD" for r in first["jfs"])

@@ -84,6 +84,26 @@ CLONE_PROFILES = ("personal", "industry")
 CLONES_OK_KEY = "sso:clone_scopes_ok"   # set once a login has actually granted them
 
 
+# The optional groups, in the order shown on the Characters page. Each is asked for on
+# every Member / Director+ link once it's switched on there (or a login has granted it),
+# which is only safe when it's also ticked on the EVE developer app.
+OPTIONAL_GROUPS = [
+    ("clones", "Implants & jump clones", CLONES_OK_KEY),
+    ("more", "Wallet, market orders & planets", MORE_OK_KEY),
+    ("loc", "JF pilot location & ship", LOC_OK_KEY),
+]
+
+
+def group_scopes(key: str, profile: str = "industry") -> list[str]:
+    return {"clones": CLONE_SCOPES, "more": more_scopes(profile), "loc": LOCATION_SCOPES}[key]
+
+
+def enabled_groups(db) -> dict[str, bool]:
+    """Which optional groups every link asks for (Characters page switches)."""
+    from app.models import Setting
+    return {key: db.get(Setting, ok) is not None for key, _label, ok in OPTIONAL_GROUPS}
+
+
 def more_scopes(profile: str) -> list[str]:
     return MORE_SCOPES + (MORE_CORP_SCOPES if profile == "industry" else [])
 

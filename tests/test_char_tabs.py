@@ -90,6 +90,27 @@ def test_clone_scopes_are_opt_in_until_a_link_proves_the_app_has_them(client, se
     seeded.add(Setting(key=CLONES_OK_KEY, value="1")); seeded.commit()
     assert set(CLONE_SCOPES) <= asked("/auth/login?profile=industry")
     assert not set(CLONE_SCOPES) & asked("/auth/login?profile=courier")
+    # The Characters page switches: every link asks for the switched-on groups.
+    from app.esi.sso import LOCATION_SCOPES, MORE_SCOPES
+    page = client.get("/characters").text
+    assert 'id="extra-scopes"' in page and "esi-location.read_location.v1" in page
+    csrf = __import__("re").search(r'name="csrf" value="([^"]+)"', page).group(1)
+    client.post("/characters/scope-groups", data={"csrf": csrf, "group": ["clones", "more", "loc"]})
+    got = asked("/auth/login?profile=personal")
+    assert set(MORE_SCOPES) | set(LOCATION_SCOPES) | set(CLONE_SCOPES) <= got
+    client.post("/characters/scope-groups", data={"csrf": csrf, "group": ["clones"]})
+    got = asked("/auth/login?profile=personal")
+    assert set(CLONE_SCOPES) <= got and not (set(MORE_SCOPES) | set(LOCATION_SCOPES)) & got
+
+
+def test_jf_pilots_are_asked_for_location_scopes(seeded):
+    from app.esi.sso import LOCATION_SCOPES
+    from app.models import Character, JumpPilot
+    from app.services import characters as char_svc
+    ch = seeded.query(Character).first()
+    assert not set(LOCATION_SCOPES) & set(char_svc.wanted_scopes(ch))
+    seeded.add(JumpPilot(character_id=ch.character_id)); seeded.commit()
+    assert set(LOCATION_SCOPES) <= set(char_svc.wanted_scopes(ch))
 
 
 def test_sync_stores_attributes_implants_and_clones(seeded, monkeypatch):

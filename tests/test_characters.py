@@ -382,7 +382,7 @@ def test_missing_optional_scopes_light_up_the_scope_count(client, seeded):
     html = client.get("/characters").text
     row = html[html.index(f'id="c{CHARS[1]}"'):]
     row = row[:row.index("</tr>")]
-    assert "scopes-short" in row and "esi-planets.manage_planets.v1" in row and "more=1" in row
+    assert "scopes-short" in row and "esi-planets.manage_planets.v1" in row and "Re-link to add" in row
 
 
 def test_remove_purges_everything_synced_for_the_character(client, seeded):

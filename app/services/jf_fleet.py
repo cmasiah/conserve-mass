@@ -155,3 +155,39 @@ def fit_text(fit: dict | None) -> str:
              f"{fit['ore']} ORE exp" if fit["ore"] else "",
              f"{fit['t2']} Exp II" if fit["t2"] else ""]
     return " · ".join(p for p in parts if p) or "low slots empty"
+
+
+# ------------------------------------------------------------------ where the JFs are
+
+def _system_of(db: Session, site_id: int | None) -> MapSystem | None:
+    if not site_id:
+        return None
+    ms = db.get(MapSystem, site_id)
+    if ms:
+        return ms
+    loc = db.get(Location, site_id)
+    return db.get(MapSystem, loc.system_id) if loc and loc.system_id else None
+
+
+def positions(db: Session, profiles) -> dict[int, dict]:
+    """Where each pilot's JF is: the system they're flying it in (live), else where the
+    picked/automatic hull sits in their assets. {cid: {system_id, system, how}}."""
+    out = {}
+    for p in profiles:
+        lv = live(db, p.character_id) or {}
+        if lv.get("in_jf") and lv.get("system_id"):
+            out[p.character_id] = {"system_id": lv["system_id"], "system": lv["system"], "how": "flying"}
+            continue
+        hull = db.get(Asset, p.ship_item_id) if p.ship_item_id else None
+        ms = _system_of(db, hull.site_id) if hull else None
+        if ms:
+            out[p.character_id] = {"system_id": ms.system_id, "system": ms.name, "how": "parked"}
+    return out
+
+
+def positions_label(pos: dict[int, dict]) -> str:
+    """"C-N4OD ×3" or "C-N4OD ×2, 1DQ1-A"."""
+    counts: dict[str, int] = {}
+    for v in pos.values():
+        counts[v["system"]] = counts.get(v["system"], 0) + 1
+    return ", ".join(f"{n} ×{c}" if c > 1 else n for n, c in counts.items())

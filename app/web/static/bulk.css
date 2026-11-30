@@ -116,3 +116,23 @@ details.all-items > summary h3 { margin: 0; }
 .pick-c { display: grid; grid-template-columns: auto 1fr auto; gap: 6px; align-items: center; padding: 2px 0; }
 .pick-c span:nth-child(2) { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .pick-bar { margin-top: 8px; }
+
+/* Bulk Haul: one card per pickup location; click to include / skip */
+.loc-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(250px, 1fr)); gap: 8px; }
+.loc-card { border: 1px solid var(--line); border-radius: 10px; background: var(--panel); opacity: .6;
+  transition: transform .12s, border-color .12s, opacity .12s; }
+.loc-card:hover { transform: translateY(-2px); opacity: .9; }
+.loc-card.on { opacity: 1; border-color: var(--accent); box-shadow: 0 0 0 1px var(--accent) inset; }
+.loc-card.part { box-shadow: none; border-style: dashed; }
+.loc-face { all: unset; box-sizing: border-box; display: grid; grid-template-columns: 48px 1fr auto; gap: 10px;
+  align-items: center; width: 100%; padding: 8px 10px; cursor: pointer; }
+.loc-face img, .loc-ph { width: 48px; height: 48px; border-radius: 8px; background: #0b0f14; }
+.loc-ph { display: grid; place-items: center; color: var(--muted); font-size: 22px; }
+.loc-txt { display: flex; flex-direction: column; gap: 1px; min-width: 0; }
+.loc-place { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.loc-tick { width: 18px; height: 18px; border-radius: 50%; border: 1px solid var(--line); display: grid;
+  place-items: center; font-size: 11px; color: transparent; }
+.loc-card.on .loc-tick { background: var(--accent); border-color: var(--accent); color: #111; }
+.loc-list { padding: 0 10px 6px; }
+.loc-list summary { cursor: pointer; color: var(--muted); font-size: 11px; }
+.loc-list .pick-c { grid-template-columns: auto 1fr auto; }

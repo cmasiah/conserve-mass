@@ -216,3 +216,10 @@ img.accel-glow { animation: accel-glow 2s ease-in-out infinite; }
 .cc-gap { margin: 0 0 8px; padding: 8px 10px; border-radius: 8px; border: 1px solid rgba(248,81,73,.45); background: rgba(248,81,73,.08); }
 .cc-tabs { margin: 10px 20px 0; }
 .cc-scopes { padding: 12px 20px 20px; }
+/* Extra ESI permissions: which optional groups every link asks for */
+.extra-scopes { margin-bottom: 12px; }
+.extra-scopes .link-head { display: flex; flex-direction: column; gap: 2px; margin-bottom: 8px; }
+.group-list { display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: 8px; }
+.group-row { align-items: flex-start; gap: 8px; padding: 8px; border: 1px solid var(--line); border-radius: 8px; }
+.group-row:has(input:checked) { border-color: var(--accent); }
+.group-row .mono { word-break: break-all; }
