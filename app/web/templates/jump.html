@@ -307,29 +307,116 @@
 </section>
 {% endif %}
 
-{% if bh_plan %}
-<section class="card plan-card" id="tour">
-  <div class="sec-head"><h3>Tour</h3>
-    <span class="small muted">planned {{ bh_plan.planned_at[:16].replace('T', ' ') }} EVE · {{ bh_chosen | length }} contract{{ 's' if bh_chosen | length != 1 }} · start at {{ bh_plan.start or bh_plan.base }} · deliver to {{ bh_plan.dest }} · finish {{ 'at the drop-off' if bh_plan.finish_mode == 'stay' else 'at ' ~ (bh_plan.finish or bh_plan.base) }}</span>
+{% if bh_plan %}{% set P = haul_price %}{% set t = bh_plan.totals %}
+<section class="card haul-sum" id="tour">
+  <div class="sec-head">
+    <h3>Haul</h3>
+    <span class="small muted">{{ bh_plan.start or bh_plan.base }} → {{ bh_plan.dest }} → {{ 'stay' if bh_plan.finish_mode == 'stay' else (bh_plan.finish or bh_plan.base) }}
+      · {{ MODES[bh_plan.mode] }} · planned {{ bh_plan.planned_at[11:16] }} EVE</span>
     <span class="spacer"></span>
-    <form method="post" action="/jump/bulk/clear" class="inline"><input type="hidden" name="csrf" value="{{ csrf }}"><button class="small subtle">Clear plan</button></form></div>
-  {% if bh_gone %}<div class="flash warn small">{{ bh_gone | length }} contract{{ 's' if bh_gone | length != 1 }} in this plan {{ 'are' if bh_gone | length != 1 else 'is' }} no longer open. Re-plan to drop {{ 'them' if bh_gone | length != 1 else 'it' }}.</div>{% endif %}
-  {% if bh_plan.home_leg %}{% set hl = bh_plan.home_leg %}
-  <div class="callout home-leg small">
-    {% if hl.optional %}🏁 Ends at the drop-off. <strong>Going home to {{ hl.to }}</strong> would add
-    {% else %}🏠 <strong>Last leg to {{ hl.to }}</strong>, included above:{% endif %}
-    <strong>{{ hl.jumps }}</strong> jump{{ 's' if hl.jumps != 1 }}
-    {%- for name, n, fisk in home_cost.fuel %} · {{ '{:,}'.format(n) }} {{ name }}{% endfor %}
-    {%- if home_cost.fuel_isk %} · <strong>{{ home_cost.fuel_isk | isk }}</strong>{% endif %}
-    <form method="post" action="/jump/bulk/plan" class="inline">
-      <input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="mode" value="{{ bh_plan.mode }}">
-      {% if hl.optional %}<button class="small" name="finish" value="home" data-busy="Planning…">Add the leg home</button>
-      {% else %}<button class="small subtle" name="finish" value="stay" data-busy="Planning…">Stop at the drop-off instead</button>{% endif %}
-    </form>
+    {% if bh_plan.alt %}<form method="post" action="/jump/bulk/plan" class="inline"><input type="hidden" name="csrf" value="{{ csrf }}">
+      <button class="small subtle" name="mode" value="{{ bh_plan.alt.mode }}" data-busy="Planning…" title="Re-plan the same contracts">Switch to {{ MODES[bh_plan.alt.mode] | lower }}</button></form>{% endif %}
+    <form method="post" action="/jump/bulk/clear" class="inline"><input type="hidden" name="csrf" value="{{ csrf }}"><button class="small subtle">Clear</button></form>
   </div>
-  {% endif %}
-  {% with plan_url='/jump/bulk/plan', step_url='/jump/bulk/step', map_back='/jump?tab=haul#tour' %}{% include "partials/tour.html" %}{% endwith %}
+  {% if bh_gone %}<div class="flash warn small">{{ bh_gone | length }} contract{{ 's' if bh_gone | length != 1 }} in this plan {{ 'are' if bh_gone | length != 1 else 'is' }} no longer open. Re-plan to drop {{ 'them' if bh_gone | length != 1 else 'it' }}.</div>{% endif %}
+  {% if bh_plan.unreachable %}<p class="small warn-text">Can't reach: {{ bh_plan.unreachable | join(', ') }}.</p>{% endif %}
+  {% if bh_plan.too_big %}<p class="small warn-text">Too big for any hold: {{ bh_plan.too_big | join(', ') }}.</p>{% endif %}
+
+  <div class="haul-kpis">
+    <div><span class="v">{{ t.m3 | m3 }}</span><span class="l">cargo · {{ P.value | isk }}</span></div>
+    <div><span class="v">{{ t.sorties }}</span><span class="l">trip{{ 's' if t.sorties != 1 }} · {{ t.pilots }} JF{{ 's' if t.pilots != 1 }}</span></div>
+    <div><span class="v">{{ t.jumps }}</span><span class="l">JF jumps · {{ cynos | length }} cyno{{ 's' if cynos | length != 1 }}</span></div>
+    <div><span class="v">{{ P.fuel_isk | isk }}</span><span class="l">fuel{% for name, n, _f in P.fuel %} · {{ '{:,}'.format(n) }} {{ name.split()[0] }}{% endfor %}</span></div>
+    <div class="kpi-main"><span class="v">{{ P.total | isk }}</span><span class="l">total cost</span></div>
+  </div>
+
+  <div class="haul-cols">
+    <div id="price">
+      <div class="sub">What to charge</div>
+      <table class="compact price-table">
+        <tr><td>Fuel at Jita buy{% if not P.fuel_priced %} <span class="warn-text small">(prices missing)</span>{% endif %}</td><td class="num">{{ P.fuel_isk | isk }}</td></tr>
+        <tr><td>Your time · {{ P.isk_per_jump | isk }} × {{ P.jumps }} jumps</td><td class="num">{{ P.time_isk | isk }}</td></tr>
+        <tr><td>Risk · {{ P.risk_pct }}% of {{ P.value | isk }}</td><td class="num">{{ P.risk_isk | isk }}</td></tr>
+        <tr class="cost-total"><td>Cost{% if P.home and bh_plan.home_leg and not bh_plan.home_leg.optional %} <span class="small muted">incl. leg to {{ bh_plan.home_leg.to }}</span>{% endif %}</td><td class="num">{{ P.total | isk }}</td></tr>
+      </table>
+      <div class="ladder-pick" role="radiogroup">
+        {% for r in P.ladder %}
+        <label class="lad"><input type="radio" name="markup" value="{{ r.pct }}" {{ 'checked' if r.pct == 25 }}>
+          <span class="lad-pct">+{{ r.pct }}%</span><span class="lad-isk">{{ r.charge | isk }}</span><span class="lad-m3">{{ '{:,.0f}'.format(r.per_m3) }}/m³</span></label>
+        {% endfor %}
+      </div>
+      {% if bh_plan.home_leg %}{% set hl = bh_plan.home_leg %}
+      <div class="small muted home-note">{% if hl.optional %}Ends at the drop-off; the leg home to {{ hl.to }} would add {{ hl.jumps }} jumps · {{ P.home.fuel_isk | isk }} fuel.{% else %}Includes the leg to {{ hl.to }}: {{ hl.jumps }} jumps · {{ P.home.fuel_isk | isk }} fuel.{% endif %}
+        <form method="post" action="/jump/bulk/plan" class="inline"><input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="mode" value="{{ bh_plan.mode }}">
+          {% if hl.optional %}<button class="link-btn" name="finish" value="home" data-busy="Planning…">Add it</button>{% else %}<button class="link-btn" name="finish" value="stay" data-busy="Planning…">Leave it out</button>{% endif %}</form></div>
+      {% endif %}
+      <details class="small price-defaults"><summary>Pricing defaults</summary>
+        <form method="post" action="/jump/bulk/pricing" class="pricing-form">
+          <input type="hidden" name="csrf" value="{{ csrf }}">
+          <label>ISK per jump <input name="isk_per_jump" value="{{ P.isk_per_jump | isk if P.isk_per_jump else '' }}" placeholder="e.g. 5m"></label>
+          <label>Risk % of value <input name="risk_pct" value="{{ P.risk_pct if P.risk_pct else '' }}" placeholder="e.g. 1"></label>
+          <button class="small">Save</button></form></details>
+    </div>
+    {% if P.jobs | length %}
+    <div>
+      <div class="sub">Per bulk job <span class="muted">· fuel &amp; time by m³, risk by value</span></div>
+      <table class="compact job-split">
+        <thead><tr><th>Job</th><th class="num">m³</th><th class="num">Charge</th><th></th></tr></thead>
+        <tbody>
+        {% for r in P.jobs %}
+          <tr data-cost="{{ r.cost }}"><td>{% if r.job %}<a href="/contracts/bulk/{{ r.job.id }}">{{ r.job.title or r.job.requester }}</a>{% else %}—{% endif %}
+              <div class="small muted">{{ r.n }} contract{{ 's' if r.n != 1 }} · {{ (100 * r.share) | round(0) | int }}%</div></td>
+            <td class="num">{{ r.m3 | m3 }}</td>
+            <td class="num"><strong class="split-isk">{{ (r.cost * 1.25) | isk }}</strong></td>
+            <td>{% if r.job %}<form method="post" action="/jump/bulk/pricing" class="inline"><input type="hidden" name="csrf" value="{{ csrf }}">
+              <input type="hidden" name="job_id" value="{{ r.job.id }}"><input type="hidden" name="use" class="split-use" value="{{ (r.cost * 1.25) | round(0) | int }}">
+              <button class="small" title="Set as this job's agreed reward">Use</button></form>{% endif %}</td></tr>
+        {% endfor %}
+        </tbody>
+      </table>
+    </div>
+    {% endif %}
+  </div>
+
+  <div class="sub">Trips <span class="muted">· the fleet flies together; load any hold from the shared container</span></div>
+  <table class="compact trips">
+    <tbody>
+    {% for x in haul_trips %}
+      <tr class="{{ 'trip-done' if x.done == x.steps and x.steps }}">
+        <td class="trip-tick"><form method="post" action="/jump/bulk/trip" class="inline"><input type="hidden" name="csrf" value="{{ csrf }}">
+          <input type="hidden" name="sortie" value="{{ x.id }}"><input type="hidden" name="done" value="{{ 0 if x.done == x.steps else 1 }}">
+          <button class="step-box" title="{{ 'Mark not done' if x.done == x.steps else 'Mark the trip done' }}">{{ '✓' if x.done == x.steps and x.steps else '' }}</button></form></td>
+        <td><strong>{{ x.n if x.kind == 'haul' else '⌂' }}</strong></td>
+        <td>{{ x.stops | join(' → ') }}{% if x.kind != 'haul' %} <span class="muted small">empty</span>{% endif %}</td>
+        <td class="num">{% if x.kind == 'haul' %}{{ x.m3 | m3 }}{% endif %}</td>
+        <td class="num small muted">{{ x.jfs }} JF · {{ x.jumps }} j · {{ '{:,}'.format(x.fuel) }} iso</td>
+      </tr>
+      {% if x.loads and x.loads | length > 1 %}<tr class="trip-loads"><td></td><td></td><td colspan="3" class="small muted">
+        {% for pilot, m3, cap, fit in x.loads %}{{ pilot }} {{ m3 | m3 }}{% if cap %} / {{ cap | m3 }}{% endif %}{{ ' · ' if not loop.last }}{% endfor %}</td></tr>{% endif %}
+    {% endfor %}
+    </tbody>
+  </table>
+  {% if splits %}<p class="small muted">Stacks too big for one hold: {% for x in splits %}{{ x.name }} ×{{ '{:,}'.format(x.total) }} ({% for n in x.parts %}{{ '{:,}'.format(n) }}{{ ' + ' if not loop.last }}{% endfor %}){{ ', ' if not loop.last }}{% endfor %}.</p>{% endif %}
+
+  <details class="haul-more"><summary>Map &amp; cyno plan</summary>
+    {% with plan=bh_plan, compact=True, plan_url='/jump/bulk/plan', step_url='/jump/bulk/step', map_back='/jump?tab=haul#tour' %}{% include "partials/tour.html" %}{% endwith %}
+  </details>
 </section>
+<script>
+(() => {
+  const box = document.getElementById('price'); if (!box) return;
+  const isk = n => n >= 1e9 ? (n / 1e9).toFixed(2) + 'b' : n >= 1e6 ? (n / 1e6).toFixed(1) + 'm' : Math.round(n).toLocaleString();
+  box.addEventListener('change', e => {
+    if (e.target.name !== 'markup') return;
+    const k = 1 + (+e.target.value) / 100;
+    document.querySelectorAll('.job-split tr[data-cost]').forEach(tr => {
+      const v = +tr.dataset.cost * k;
+      tr.querySelector('.split-isk').textContent = isk(v);
+      const u = tr.querySelector('.split-use'); if (u) u.value = Math.round(v);
+    });
+  });
+})();
+</script>
 {% endif %}
 
 <details class="card paste-haul" {{ 'open' if haul }}>

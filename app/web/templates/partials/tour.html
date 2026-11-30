@@ -8,6 +8,7 @@
 {% macro sec(v) -%}{% if v is not none %}<span class="sec-t {{ 'hs' if v >= 0.45 else ('ls' if v > 0 else 'ns') }}">{{ v }}</span>{% endif %}{%- endmacro %}
 {% macro rolepill(r) -%}<span class="pill small role-{{ r.split(' ')[0] }}">{{ r }}</span>{%- endmacro %}
     {% set t = plan.totals %}
+    {% if not compact %}
     <div class="plan-kpis">
       <span><strong>{{ t.sorties }}</strong> sortie{{ 's' if t.sorties != 1 }} · <strong>{{ t.pilots }}</strong> JF{{ 's' if t.pilots != 1 }}</span>
       <span><strong>{{ t.jumps }}</strong> JF jumps · <strong>{{ cynos | length }}</strong> cyno lights in <strong>{{ cynos | map(attribute='system_id') | unique | list | length }}</strong> systems</span>
@@ -34,6 +35,7 @@
             <button class="small" name="mode" value="{{ plan.alt.mode }}" data-busy="Planning…">Use this</button></form></td></tr>
       </tbody>
     </table>
+    {% endif %}
     {% endif %}
     {% if plan.unreachable %}<p class="small warn-text">Can't reach: {{ plan.unreachable | join(', ') }} (jump range or no star map).</p>{% endif %}
     {% if plan.too_big %}<p class="small warn-text">Too big for any hold: {{ plan.too_big | join(', ') }}.</p>{% endif %}
@@ -119,6 +121,7 @@
     </details>
     {% endif %}
 
+    {% if not compact %}
     <div class="sorties">
     {% for x in sorties %}{% set s = x.s %}
       <details class="sortie {{ 'trip-done' if x.done == x.steps }}" {{ 'open' if x.done < x.steps and loop.index <= 2 }}>
@@ -171,4 +174,5 @@
       </details>
     {% endfor %}
     </div>
+    {% endif %}
     <p class="small muted plan-notes">Fatigue: CCP's rules with the JF 90% distance reduction, starting at 0 for the job and counting down in real time; cooldown before the next jump is shown on each jump. Times assume each JF jumps as soon as its cooldown ends with the cyno already lit, and 5 min per dock, load or refit. JFs not needed for a sortie wait where they are.</p>

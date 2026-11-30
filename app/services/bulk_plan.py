@@ -1186,3 +1186,83 @@ def costs(db, job, data: dict) -> dict:
             "fuel_isk": fuel_isk, "fuel_priced": all(k in price for k in fuel),
             "time_isk": time_isk, "risk_isk": risk_isk, "total": total, "jumps": jumps,
             "ladder": ladder, **s}
+
+
+# ------------------------------------------------------------------ Bulk Haul summary
+
+def price_breakdown(db, totals: dict, value: float, m3: float) -> dict:
+    """Cost of a tour (fuel at Jita buy + your ISK per jump + a risk share of the cargo
+    value) and suggested charges at each markup."""
+    from app.services import prices
+    from app.services.jump import ISOTOPES
+    fuel = {int(k): v for k, v in (totals or {}).get("fuel_by_type", {}).items() if k}
+    price = prices.jita_buy(db, set(fuel))
+    fuel_isk = sum(v * price.get(k, 0) for k, v in fuel.items())
+    s = pricing_settings(db)
+    jumps = (totals or {}).get("jumps", 0)
+    time_isk = s["isk_per_jump"] * jumps
+    risk_isk = s["risk_pct"] / 100 * (value or 0)
+    total = fuel_isk + time_isk + risk_isk
+    return {"fuel": [(ISOTOPES.get(k, f"Type {k}"), v, v * price.get(k, 0)) for k, v in fuel.items()],
+            "fuel_isk": fuel_isk, "fuel_priced": all(k in price for k in fuel),
+            "time_isk": time_isk, "risk_isk": risk_isk, "total": total, "jumps": jumps,
+            "value": value, "m3": m3,
+            "ladder": [{"pct": pct, "charge": total * (1 + pct / 100),
+                        "per_m3": total * (1 + pct / 100) / m3 if m3 else 0} for pct in LADDER],
+            **s}
+
+
+def tour_pricing(db, data: dict, contract_ids: list[int]) -> dict:
+    """What the Bulk Haul tour costs and what to charge, in total and per bulk job: the
+    shared costs (fuel, time) split by each job's m³, risk by each job's own value."""
+    from app.models import BulkJob, Contract
+    cs = [c for c in (db.get(Contract, i) for i in contract_ids) if c is not None]
+    m3 = sum(c.volume_m3 or 0 for c in cs)
+    value = sum(c.value_isk or 0 for c in cs)
+    out = price_breakdown(db, data.get("totals") or {}, value, m3)
+    home = data.get("home_leg")
+    out["home"] = price_breakdown(db, home, 0, 0) if home else None
+    shared = out["fuel_isk"] + out["time_isk"]
+    jobs: dict = {}
+    for c in cs:
+        j = jobs.setdefault(c.job_id, {"m3": 0.0, "value": 0.0, "n": 0})
+        j["m3"] += c.volume_m3 or 0
+        j["value"] += c.value_isk or 0
+        j["n"] += 1
+    rows = []
+    for jid, j in jobs.items():
+        job = db.get(BulkJob, jid) if jid else None
+        cost = shared * (j["m3"] / m3 if m3 else 0) + out["risk_pct"] / 100 * j["value"]
+        rows.append({"job": job, "n": j["n"], "m3": j["m3"], "value": j["value"], "cost": cost,
+                     "share": j["m3"] / m3 if m3 else 0})
+    out["jobs"] = sorted(rows, key=lambda r: -r["m3"])
+    return out
+
+
+def trips(data: dict, done: set) -> list[dict]:
+    """The tour as the fleet flies it: one line per trip (all JFs together), with its
+    stops in order, cargo, the longest JF's jump count, total fuel and progress."""
+    out = []
+    for s in data.get("sorties", []):
+        stops: list[str] = []
+        for st in sorted((st for r in s["jfs"] for st in r["steps"]), key=lambda st: st.get("t", 0)):
+            if st["kind"] in ("load", "unload"):
+                name = st.get("at")
+            elif st["kind"] == "jump" and st.get("role") in ("pickup", "destination", "home"):
+                name = st.get("to")
+            else:
+                continue
+            if name and (not stops or stops[-1] != name):
+                stops.append(name)
+        first = next((st for r in s["jfs"] for st in r["steps"] if st["kind"] == "jump"), None)
+        if first and (not stops or stops[0] != first["frm"]):
+            stops.insert(0, first["frm"])
+        ids = [st["id"] for st in steps(s)]
+        out.append({"id": s["id"], "n": s["n"], "kind": s["kind"], "stops": stops,
+                    "jfs": len(s["jfs"]), "m3": s.get("m3", 0), "value": s.get("value", 0),
+                    "jumps": max((r["jumps"] for r in s["jfs"]), default=0),
+                    "fuel": s.get("fuel", 0), "steps": len(ids),
+                    "done": sum(1 for i in ids if i in done),
+                    "loads": [(r["pilot"], r.get("m3", 0), r.get("capacity"), r.get("fit"))
+                              for r in s["jfs"] if r.get("m3")]})
+    return out
