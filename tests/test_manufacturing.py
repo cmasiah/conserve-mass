@@ -1096,3 +1096,54 @@ def test_scale_check_explains_two_vs_one(client, seeded, monkeypatch):
     assert all(r["saved"] for r in sc["rows"]) and sc["rows"] == sorted(sc["rows"], key=lambda r: -r["saved"])
     r = client.get("/industry/manufacturing/scale-check")
     assert r.status_code == 200 and "Twice the build costs" in r.text
+
+
+def test_build_in_another_hub_compares_moves_and_hauls(client, seeded, monkeypatch):
+    from app.models import AssetWatch, CostIndex, Location, MfgStructure
+    from app.services import mfg
+    csrf = _naglfar_x2(client, seeded, monkeypatch)
+    for system, kind in (("R3W-XU", "Sotiyo"), ("L-A5XP", "Sotiyo")):
+        client.post("/industry/manufacturing/structures/add", data={"csrf": csrf, "manual": "1", "system": system, "kind": kind})
+    seeded.get(CostIndex, (30000002, "manufacturing")).cost_index = 0.01      # R3W cheaper
+    seeded.get(CostIndex, (30000003, "manufacturing")).cost_index = 0.0       # L-A cheapest
+    seeded.commit()
+    client.post("/industry/manufacturing/hubs/planning", data={"csrf": csrf, "name": "L-A5XP", "on": "1"})
+    seeded.expire_all()
+    res = mfg.compute(seeded, mfg.project_data(mfg.draft(seeded)))
+    cmp = {c["type_id"]: c for c in mfg.hub_compare(seeded, res, mfg.project_data(mfg.draft(seeded)))}
+    hull = cmp[HULL]
+    assert hull["best"]["name"] == "R3W-XU" and hull["best"]["delta"] < 0
+    assert hull["plan"]["name"] == "L-A5XP" and hull["plan"]["planning"] and hull["plan"]["runs_30d"] > 0
+    page = client.get("/industry/manufacturing").text
+    assert "Where to build" in page and "Monthly window ideas" in page and "Move here" in page
+    # Move the hull to R3W: its job runs there; hauls follow once structures are real.
+    client.post("/industry/manufacturing/build-in", data={"csrf": csrf, "type_id": HULL, "system_id": "30000002"})
+    seeded.expire_all()
+    res2 = mfg.compute(seeded, mfg.project_data(mfg.draft(seeded)))
+    hull_step = next(st for st in res2.plan.steps if st.type_id == HULL)
+    assert "R3W" in hull_step.facility.name and res2.job_cost_before < res.job_cost_before
+    # A planning-only hub can't be built in.
+    client.post("/industry/manufacturing/build-in", data={"csrf": csrf, "type_id": HULL, "system_id": "30000003"})
+    seeded.expire_all()
+    res3 = mfg.compute(seeded, mfg.project_data(mfg.draft(seeded)))
+    assert "L-A5XP" not in next(st for st in res3.plan.steps if st.type_id == HULL).facility.name
+    # Hauls: parts made in AC2E-3 go to R3W for the hull.
+    client.post("/industry/manufacturing/build-in", data={"csrf": csrf, "type_id": HULL, "system_id": "30000002"})
+    A, R = 1_035_000_000_031, 1_035_000_000_032
+    from sqlalchemy import update
+    seeded.execute(update(MfgStructure).where(MfgStructure.system_id == 30000001, MfgStructure.pinned_manufacturing.is_(True)).values(structure_id=A))
+    seeded.execute(update(MfgStructure).where(MfgStructure.system_id == 30000002).values(structure_id=R))
+    seeded.add_all([Location(location_id=A, kind="structure", name="AC2E-3 - Sotiyo", system_name="AC2E-3", system_id=30000001),
+                    Location(location_id=R, kind="structure", name="R3W-XU - Sotiyo", system_name="R3W-XU", system_id=30000002),
+                    AssetWatch(kind="site", target_id=A, label="Build")])
+    seeded.commit()
+    client.post("/industry/manufacturing/stock", data={"csrf": csrf, "stock_mode": "watched"})
+    seeded.expire_all()
+    res4 = mfg.compute(seeded, mfg.project_data(mfg.draft(seeded)))
+    after = [h for h in res4.hauls if h["stage"] == "after"]
+    assert any(h["site_id"] == A and h["to_site"] == R and h["how"] == "jump" for h in after)
+    # Missing structure: a warning with a link.
+    seeded.execute(update(MfgStructure).where(MfgStructure.system_id == 30000002).values(pinned_manufacturing=False))
+    seeded.commit()
+    page = client.get("/industry/manufacturing").text
+    assert "R3W-XU has no structure marked for" in page and "#hub-30000002" in page

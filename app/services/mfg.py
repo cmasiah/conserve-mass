@@ -58,6 +58,7 @@ DEFAULTS = {
     "alchemy_yield": 50.0,             # % reprocessing yield on unrefined reaction products
     "auto_compressed_gas": True,       # buy gas compressed wherever that's cheaper
     "auto_unrefined": False,           # make reaction products the unrefined way where cheaper
+    "planning_hubs": [],               # hubs open only in a monthly window: compared, not built in
 }
 INDUSTRY_STRUCTURES = tuple(calc.STRUCTURES)    # Raitaru, Azbel, Sotiyo, Athanor, Tatara
 CAPITAL_HULL_GROUPS = {"Carrier", "Dreadnought", "Lancer Dreadnought", "Force Auxiliary",
@@ -1061,3 +1062,52 @@ def _compute(db: Session, data: dict) -> Result:
         hauling=hauling, home_watch=home_wid, build_site=site, never=never, always=always,
         site_units={st: sum(d.values()) for (_w, st), d in chosen_sites.items()},
         stock_places={w: sum(d.values()) for w, d in places.items()}, manual=manual, manual_bad=manual_bad, gas=gas, alchemy=alch, alchemy_credit=alch_credit)
+
+
+# ------------------------------------------------------------------ where to build
+
+SPRINT_DAYS = 30
+
+
+def hub_compare(db: Session, res: Result, data: dict) -> list[dict]:
+    """For every manufacturing step: what it would cost in each hub (job fee, plus the
+    materials if the rigs differ), against where it's built now. Planning-only hubs (a
+    monthly window) are included for planning, with how many runs fit in a 30-day job."""
+    s = settings(db)
+    hubs = hub_systems(db)
+    if len(hubs) < 2:
+        return []
+    plan_only = set(s.get("planning_hubs") or [])
+    default = s["build_hub"] if not data.get("build_hub") else data["build_hub"]
+    moved = res.build_in or {}
+    out = []
+    for st in res.before.steps:
+        if st.recipe.activity == "reaction" or not st.eiv:
+            continue
+        here_cost = (st.fee.total if st.fee else 0.0) + sum(q * res.price.get(m, 0) for m, q in st.materials.items())
+        cur_sys = moved.get(st.type_id)
+        unit_time = calc.job_time(st.recipe.time, 1, st.recipe.activity, st.te, st.facility) or 1.0
+        per_run_secs = (st.seconds / st.runs) if st.runs else 0.0
+        opts = []
+        for h in hubs:
+            fac = facility(db, h, st.recipe.activity, st.recipe.family)
+            fee = calc.job_fee(st.eiv, fac).total
+            mod = calc.material_modifier(st.recipe.activity, st.me, fac)
+            ratio = (mod / st.modifier) if st.modifier else 1.0
+            mats = sum(q * ratio * res.price.get(m, 0) for m, q in st.materials.items())
+            cost = fee + mats
+            current = (cur_sys == h.system_id) if cur_sys else (h.name == default)
+            secs = per_run_secs * (calc.job_time(st.recipe.time, 1, st.recipe.activity, st.te, fac) / unit_time)
+            opts.append({"system_id": h.system_id, "name": h.name, "fee": fee, "mat_delta": mats - (here_cost - (st.fee.total if st.fee else 0.0)),
+                         "cost": cost, "delta": cost - here_cost, "current": current, "default": h.name == default,
+                         "planning": h.name in plan_only, "structure": fac.name != "no structure pinned",
+                         "runs_30d": int(SPRINT_DAYS * 86400 // secs) if secs else 0})
+        made = st.runs * st.recipe.units_per_run or 1
+        best = min((o for o in opts if not o["current"] and o["structure"] and not o["planning"]),
+                   key=lambda o: o["delta"], default=None)
+        plan_best = min((o for o in opts if o["planning"] and o["structure"]), key=lambda o: o["delta"], default=None)
+        out.append({"type_id": st.type_id, "name": res.names.get(st.type_id, str(st.type_id)), "runs": st.runs,
+                    "made": made, "cost": here_cost, "fee": st.fee.total if st.fee else 0.0, "options": opts,
+                    "moved": cur_sys, "best": best if best and best["delta"] < 0 else None,
+                    "plan": plan_best if plan_best and plan_best["delta"] < 0 else None})
+    return out

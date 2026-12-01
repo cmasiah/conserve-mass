@@ -594,7 +594,19 @@
 {% macro step_cells(st) %}{% set f = st.facility %}
         <td data-v="{{ res.names.get(st.type_id) }}">{{ icon(st.type_id) }} {{ res.names.get(st.type_id, st.type_id) }}
           {% if st.row is not none %}<span class="pill small">list</span>{% endif %}</td>
-        <td class="small" data-v="{{ f.name }}"><span title="{{ f.structure }} · {{ f.band }}sec · rigs {{ f.me_rig | upper }}/{{ f.te_rig | upper }}">{{ f.name }}</span>
+        <td class="small" data-v="{{ f.name }}">{% set hc = (hub_cmp or {}).get(st.type_id) if st.recipe.activity != 'reaction' else none %}
+          {% if hc %}<details class="pop build-in"><summary title="{{ f.structure }} · {{ f.band }}sec · rigs {{ f.me_rig | upper }}/{{ f.te_rig | upper }} · click to compare hubs">{{ f.name }}{% if hc.moved %} <span class="pill small moved">moved</span>{% endif %}{% if hc.best %} <span class="bi-save" title="Cheaper in {{ hc.best.name }}">−{{ (-hc.best.delta) | isk }}</span>{% endif %}</summary>
+            <div class="price-pop bi-pop"><strong>Build {{ res.names.get(st.type_id) }} in…</strong>
+              <table class="bi-table"><thead><tr><th>Hub</th><th class="num">Job fee</th><th class="num">vs now</th><th></th></tr></thead><tbody>
+              {% for o in hc.options %}<tr class="{{ 'cur' if o.current }}"><td>{{ o.name }}{% if o.default %} <span class="muted">· default</span>{% endif %}{% if o.planning %} <span class="pill small" title="Opens once a month: for planning only">monthly</span>{% endif %}</td>
+                <td class="num">{{ o.fee | isk }}</td>
+                <td class="num {{ 'ok-text' if o.delta < -0.5 else 'bad-text' if o.delta > 0.5 else 'muted' }}">{% if o.current %}—{% else %}{{ '+' if o.delta > 0 }}{{ o.delta | isk }}{% endif %}</td>
+                <td>{% if o.current %}<span class="small muted">here</span>{% elif not o.structure %}<a class="small" href="?tab=settings#hub-{{ o.system_id }}" title="No structure marked for Manufacturing there">set up</a>{% elif o.planning %}<span class="small muted" title="≈ {{ o.runs_30d }} runs fit in a 30-day job">plan · {{ o.runs_30d }}/30d</span>{% else %}
+                  <form method="post" action="/industry/manufacturing/build-in" class="inline auto"><input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="type_id" value="{{ st.type_id }}">
+                  <button class="small" name="system_id" value="{{ '' if o.default else o.system_id }}">{{ 'Move back' if o.default else 'Move here' }}</button></form>{% endif %}</td></tr>{% endfor %}
+              </tbody></table>
+              <span class="small muted">Job fee plus the materials if the rigs differ. Moving it hauls its inputs there and the result back.</span></div></details>
+          {% else %}<span title="{{ f.structure }} · {{ f.band }}sec · rigs {{ f.me_rig | upper }}/{{ f.te_rig | upper }}">{{ f.name }}</span>{% endif %}
           {% if not f.rigged and f.me_rig != 'none' %}<span class="pill small warn" title="This structure's rigs don't cover {{ families.get(st.recipe.family) or rfamilies.get(st.recipe.family) or st.recipe.family }}">no rig</span>{% endif %}</td>
         <td class="num" data-v="{{ st.runs }}">{{ '{:,}'.format(st.runs) }}</td>
         <td class="small" data-v="{{ st.jobs | length }}">{{ st.jobs | jobs }}</td>
@@ -854,6 +866,26 @@
       </div>
     </div>
   </div>
+  {% if where_moves or where_moved or sprint %}
+  <div class="where-build">
+    <div class="mc-head">Where to build</div>
+    {% if where_moved %}<div class="small wb-moved">Moved: {% for c in where_moved %}{% set o = c.options | selectattr('current') | first %}{{ c.name }} → {{ o.name if o else '?' }}{{ ', ' if not loop.last }}{% endfor %}</div>{% endif %}
+    {% if where_moves %}
+    <table class="mfg-table wb-table"><thead><tr><th>Item</th><th>Cheaper in</th><th class="num">Saves</th><th></th></tr></thead><tbody>
+      {% for c in where_moves %}<tr><td>{{ icon(c.type_id, 18) }} {{ c.name }} <span class="small muted">· {{ c.runs }} run{{ 's' if c.runs != 1 }}</span></td><td>{{ c.best.name }}</td>
+        <td class="num ok-text">{{ (-c.best.delta) | isk }}</td>
+        <td><form method="post" action="/industry/manufacturing/build-in" class="inline auto"><input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="type_id" value="{{ c.type_id }}">
+          <button class="small" name="system_id" value="{{ '' if c.best.default else c.best.system_id }}">Move</button></form></td></tr>{% endfor %}
+    </tbody></table>{% elif not where_moved %}<p class="small muted">Everything is already built where it's cheapest.</p>{% endif %}
+    {% if sprint %}{% set ph = sprint[0].plan.name %}
+    <div class="mc-head wb-sprint">Monthly window ideas <span class="mc-sub">planning only: what a 30-day job there would save</span></div>
+    <table class="mfg-table wb-table"><thead><tr><th>Item</th><th>Hub</th><th class="num">Saves each</th><th class="num">Runs in 30 days</th><th class="num">≈ per 30-day job</th></tr></thead><tbody>
+      {% for c in sprint %}{% set each = -c.plan.delta / c.made %}{% set per_run = c.made / c.runs %}
+      <tr><td>{{ icon(c.type_id, 18) }} {{ c.name }}</td><td>{{ c.plan.name }}</td><td class="num ok-text">{{ each | isk }}</td>
+        <td class="num">{{ '{:,}'.format(c.plan.runs_30d) }}</td><td class="num"><strong>{{ (each * per_run * c.plan.runs_30d) | isk }}</strong></td></tr>{% endfor %}
+    </tbody></table>
+    <p class="small muted">One slot, the plan's skills and TE. Saves = job fee (and materials if rigs differ) against where it's built now.</p>{% endif %}
+  </div>{% endif %}
   {% if m.products | length > 1 %}
   <table class="mfg-table money-table">
     <thead><tr><th>Selling</th><th class="num">Units</th><th class="num">Each</th><th class="num">Gross</th><th class="num">Fees</th><th class="num">Shipping</th><th class="num">Net</th></tr></thead>

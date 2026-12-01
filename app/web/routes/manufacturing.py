@@ -387,6 +387,11 @@ async def page(request: Request, tab: str = "build", db: Session = Depends(get_d
             {st.type_id for st in res.plan.steps if mfg.is_t2(res.types.get(st.type_id))},
             reserve=bool(s.get("slot_reserve", True)))
         _money_market(db, ctx["money"])
+        cmp_rows = mfg.hub_compare(db, res, data)
+        ctx["hub_cmp"] = {c["type_id"]: c for c in cmp_rows}
+        ctx["where_moves"] = sorted((c for c in cmp_rows if c["best"]), key=lambda c: c["best"]["delta"])[:8]
+        ctx["where_moved"] = [c for c in cmp_rows if c["moved"]]
+        ctx["sprint"] = sorted((c for c in cmp_rows if c["plan"]), key=lambda c: c["plan"]["delta"] / c["made"])[:10]
         ctx["money_prod"] = _money_production(res, ctx["slots"], data)
         # Build ledger: jobs started for this build since tracking began, and what's done.
         if supply.update_ledger(db, data, mfg.recipes(db)):
@@ -1067,6 +1072,36 @@ def set_slots(request: Request, csrf: str = Form(""), character_id: int = Form(0
     mfg.save_project_data(row, data)
     db.commit()
     return _back(request, anchor="slots")
+
+
+@router.post("/hubs/planning")
+def set_planning_hub(request: Request, csrf: str = Form(""), name: str = Form(""), on: str = Form(""),
+                     db: Session = Depends(get_db)):
+    """Mark a hub as a monthly window: compared for planning, never built in."""
+    require_csrf(request, csrf)
+    cur = set(mfg.settings(db).get("planning_hubs") or [])
+    (cur.add if on == "1" else cur.discard)(name)
+    mfg.save_settings(db, {"planning_hubs": sorted(cur)})
+    db.commit()
+    return _back(request, "settings", "hubs")
+
+
+@router.post("/build-in")
+def set_build_in(request: Request, csrf: str = Form(""), type_id: int = Form(0), system_id: str = Form(""),
+                 db: Session = Depends(get_db)):
+    """Build this item in another hub (or back in the default one)."""
+    require_csrf(request, csrf)
+    row = mfg.draft(db)
+    data = mfg.project_data(row)
+    moves = dict(data.get("build_in") or {})
+    if system_id.isdigit():
+        moves[str(type_id)] = int(system_id)
+    else:
+        moves.pop(str(type_id), None)
+    data["build_in"] = moves
+    mfg.save_project_data(row, data)
+    db.commit()
+    return _back(request, anchor="steps")
 
 
 @router.post("/compressed")
