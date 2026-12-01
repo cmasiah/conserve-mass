@@ -455,8 +455,17 @@ document.addEventListener('toggle', async e => {
   const apply = () => document.querySelectorAll('[data-tbl-fold]').forEach(b => {
     const card = document.getElementById(b.dataset.tblFold);
     if (!card) return;
+    const head = b.closest('.sec-head');
+    if (head && head.firstElementChild !== b) head.prepend(b);       // at the start of the header
+    if (head && card.dataset.foldSum && !head.querySelector('.fold-sum')) {
+      const h3 = head.querySelector('h3');
+      const s = document.createElement('span'); s.className = 'fold-sum'; s.textContent = (h3 ? '· ' : '') + card.dataset.foldSum;
+      (h3 ? h3.after(s) : b.after(s));
+    }
     const on = !!folded[b.dataset.tblFold];
-    card.classList.toggle('tbl-folded', on);
+    if (card.classList.contains('tbl-folded') !== on) card.classList.toggle('tbl-folded', on);
+    const glyph = on ? '▸' : '▾';
+    if (b.textContent !== glyph) b.textContent = glyph;        // only real changes: the observer below watches the DOM
     b.title = on ? 'Show this table' : 'Hide this table';
     b.setAttribute('aria-expanded', !on);
   });
@@ -478,4 +487,17 @@ document.addEventListener('toggle', async e => {
       d.scrollIntoView({ behavior: 'smooth', block: 'start' });
     }
   });
+})();
+
+// Side panel tabs: out for the first minute, then tucked behind the sidebar, with a small
+// nudge every few minutes so they're not forgotten.
+(() => {
+  const tabs = () => document.querySelector('.dock-tabs');
+  const t = tabs(); if (!t) return;
+  t.classList.add('peek-out');
+  setTimeout(() => { const x = tabs(); if (x) x.classList.remove('peek-out'); }, 60000);
+  setInterval(() => {
+    const x = tabs(); if (!x || x.closest('.dock.open')) return;
+    x.classList.remove('nudge'); void x.offsetWidth; x.classList.add('nudge');
+  }, 180000);
 })();

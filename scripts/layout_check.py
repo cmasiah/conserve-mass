@@ -52,7 +52,7 @@ async def main(path: str, widths: list[int], opened: str, js: str = "") -> int:
         b = await p.chromium.launch()
         for w in widths:
             pg = await b.new_page(viewport={"width": w, "height": 1000})
-            await pg.goto("file://" + path, wait_until="load")
+            await pg.goto("file://" + path, wait_until="domcontentloaded")
             await pg.wait_for_timeout(300)
             await pg.evaluate("document.querySelectorAll('dialog[open]').forEach(d => d.close())")
             await pg.evaluate("document.querySelectorAll('details.mgroup').forEach(d => d.open = true)")

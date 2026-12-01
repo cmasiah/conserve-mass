@@ -121,6 +121,7 @@
     </section>
     <section class="dock-pane" data-pane-id="settings" hidden>
       <header class="dock-head"><div><span class="dock-kicker">Quick settings</span><div class="dock-title">Prices &amp; planning</div></div>
+        <a class="btn small" href="?tab=settings" title="Open the full Settings page">Full settings ↗</a>
         <button type="button" class="icon-btn dock-x" data-dock-close title="Close">✕</button></header>
       <form method="post" action="/industry/manufacturing/settings/prices" class="auto dock-scroll dock-form">
         <input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="back" value="build">
@@ -355,7 +356,7 @@
 </section>
 {% endif %}
 {% endif %}
-<section class="card" id="buy">
+<section class="card" id="buy" data-fold-sum="Materials · {{ p.buy | length }} item type{{ 's' if p.buy | length != 1 }} to buy · {{ res.material_cost | isk }}">
   <div class="sec-head buy-head">
     <div class="buy-say">
       <div>{% if p.buy %}<strong>{{ p.buy | length }} item type{{ 's' if p.buy | length != 1 }} to buy</strong> · <strong>{{ (res.material_cost + (buffer_isk or 0)) | isk }}</strong>
@@ -410,7 +411,7 @@
     </tbody>
   </table>
 </section>
-<section class="card" id="blueprints">
+<section class="card" id="blueprints" data-fold-sum="{{ res.coverage | rejectattr('status', 'in', ['original', 'covered']) | list | length }} need copies · {{ res.coverage | length }} blueprints">
   <div class="sec-head"><h3>Blueprints</h3><span class="small muted">What the jobs need against the originals and copies your characters and corp own.</span>
     <button type="button" class="tbl-fold" data-tbl-fold="blueprints" title="Hide this table">▾</button>
     <span class="spacer"></span>
@@ -424,7 +425,7 @@
     <tbody>
     {% for c in rows %}{% set prod = c.products[0] %}
       {% set bpst = 'ok' if c.status in ('original', 'covered') else 'need' %}<tr data-bp="{{ bpst }}" {{ 'hidden' if bpst != 'need' }}>
-        <td data-v="{{ res.names.get(c.blueprint_type_id, '') }}">{{ icon(c.blueprint_type_id) }} {{ res.names.get(c.blueprint_type_id) or (res.names.get(prod, prod) ~ ' Blueprint') }}</td>
+        <td data-v="{{ res.names.get(c.blueprint_type_id, '') }}"><span class="nm">{{ icon(c.blueprint_type_id) }}<span>{{ res.names.get(c.blueprint_type_id) or (res.names.get(prod, prod) ~ ' Blueprint') }}</span></span></td>
         <td data-v="{{ {'missing': 0, 'short': 1, 'covered': 2, 'original': 3}[c.status] }}">
           {% if c.status == 'original' %}<span class="pill small ok">original</span>
           {% elif c.status == 'covered' %}<span class="pill small ok">copies cover it</span>
@@ -457,7 +458,7 @@
   {% if bp_r %}<h4 class="bp-group">Reactions <span class="muted small">{{ bp_r | length }}</span></h4>{{ bp_table(bp_r, 'r') }}{% endif %}
 </section>
 {% if res.alchemy %}
-<section class="card" id="alchemy">
+<section class="card" id="alchemy" data-fold-sum="{{ res.alchemy | length }} product{{ 's' if res.alchemy | length != 1 }} · {{ res.alchemy | selectattr('use') | list | length }} unrefined">
   <div class="sec-head"><h3>Unrefined reactions (alchemy)</h3>
     <button type="button" class="tbl-fold" data-tbl-fold="alchemy" title="Hide this table">▾</button>
     <span class="small muted">Run the "Unrefined" formula, then reprocess it at {{ s.alchemy_yield }}% (Settings) into the product plus some inputs back, which count as money back.</span></div>
@@ -490,7 +491,7 @@
 </section>
 {% endif %}
 {% if res.gas %}
-<section class="card" id="gas">
+<section class="card" id="gas" data-fold-sum="{{ res.gas | length }} gas{{ 'es' if res.gas | length != 1 }} · {{ res.gas | selectattr('use') | list | length }} compressed">
   <div class="sec-head"><h3>Gas: compressed or raw</h3><span class="small muted">Compressed buys 1:1 and is decompressed at {{ s.decompress_yield }}% (Settings). Prices include shipping where its group ships.</span><button type="button" class="tbl-fold" data-tbl-fold="gas" title="Hide this table">▾</button></div>
   <table class="mfg-table gas-table">
     <thead><tr><th>Gas</th><th class="num">Needed</th><th class="num">Raw</th><th class="num">Compressed</th><th class="num">Saving</th><th>Buying</th></tr></thead>
