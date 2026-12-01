@@ -169,16 +169,19 @@
 </script>
 {% endif %}
 <main>
-  {% if flash and flash.level in ('update', 'update-ok') %}
-  <div class="update-drop {{ 'ud-ok' if flash.level == 'update-ok' }}" role="status" {% if flash.level == 'update-ok' %}data-autohide="15"{% endif %}><span class="ud-icon">{{ '✓' if flash.level == 'update-ok' else '⬆' }}</span><span>{{ flash.msg }}</span>
-    <button type="button" class="ud-x" aria-label="Close">✕</button>{% if flash.level == 'update-ok' %}<button type="button" class="ud-peek" aria-label="Show again" title="Show again"></button>{% endif %}</div>
-  {% elif flash %}<div class="flash {{ flash.level }}">{{ flash.msg }}</div>{% endif %}
+  {# Messages slide in from the top: green ones (done, saved, up to date) hide after ~5s and
+     leave a small tab to bring them back; errors stay until closed. #}
+  {% if flash %}{% set lv = flash.level %}
+  <div class="update-drop {{ 'ud-ok' if lv in ('ok', 'update-ok') else 'ud-bad' if lv == 'error' else '' }}" role="status"
+       {% if lv in ('ok', 'update-ok') %}data-autohide="5"{% endif %}><span class="ud-icon">{{ '✓' if lv in ('ok', 'update-ok') else '⬆' if lv == 'update' else '!' }}</span><span>{{ flash.msg }}</span>
+    <button type="button" class="ud-x" aria-label="Close">✕</button>{% if lv in ('ok', 'update-ok') %}<button type="button" class="ud-peek" aria-label="Show again" title="Show again"></button>{% endif %}</div>
+  {% endif %}
   {% set vi = version_info() %}
   {% if vi.update_available and request.url.path in ('/', '/system') and not (flash and flash.level in ('update', 'update-ok')) %}
-  <div class="update-drop" role="status" data-key="upd:{{ vi.available_text }}"><span class="ud-icon">⬆</span>
+  <div class="update-drop" role="status" data-key="upd:{{ vi.available_text }}" data-autohide="5"><span class="ud-icon">⬆</span>
     <span>{{ vi.available_text }}</span>
     {% if request.url.path != '/system' %}<a class="ud-go" href="/system">View</a>{% endif %}
-    <button type="button" class="ud-x" aria-label="Dismiss">✕</button></div>
+    <button type="button" class="ud-x" aria-label="Dismiss">✕</button><button type="button" class="ud-peek" aria-label="Show again" title="Show again"></button></div>
   {% endif %}
   <script>
   (() => {

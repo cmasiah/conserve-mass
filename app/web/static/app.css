@@ -565,6 +565,9 @@ main a.card:hover { background: var(--hov-bg), var(--panel); border-color: var(-
 .update-drop.ud-ok { background: #13261a; color: #c9f2d3; border-color: rgba(63,185,80,.5); }
 .update-drop.ud-ok .ud-icon { background: rgba(63,185,80,.25); color: #7ee2a0; }
 .update-drop.ud-ok .ud-x { color: #8fbf9c; }
+.update-drop.ud-bad { background: #2a1214; color: #ffd0cc; border-color: rgba(248,81,73,.55); }
+.update-drop.ud-bad .ud-icon { background: rgba(248,81,73,.25); color: #ff9b94; }
+.update-drop.ud-bad .ud-x { color: #d9a19c; }
 /* Auto-hidden: just a thin tab peeks out of the top edge; click it to bring it back. */
 .update-drop.peek { transform: translate(-50%, calc(-100% + 6px)); cursor: pointer; }
 .update-drop .ud-peek { display: none; }
