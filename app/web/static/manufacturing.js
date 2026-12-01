@@ -414,3 +414,38 @@ document.addEventListener('toggle', async e => {
     d.querySelector('.scale-body').innerHTML = r.ok ? await r.text() : 'Could not work it out.';
   } catch (err) { d.querySelector('.scale-body').textContent = 'Could not work it out.'; }
 }, true);
+
+// Fold a long table (Materials, Blueprints, Unrefined, Gas) and keep scrolling; folds are
+// remembered. The button at the bottom of a group folds the whole group and goes back to
+// its top, so the next group is right there.
+(() => {
+  const KEY = 'cmass.mfg.tblfold';
+  let folded = {};
+  try { folded = JSON.parse(localStorage.getItem(KEY)) || {}; } catch (e) { folded = {}; }
+  const apply = () => document.querySelectorAll('[data-tbl-fold]').forEach(b => {
+    const card = document.getElementById(b.dataset.tblFold);
+    if (!card) return;
+    const on = !!folded[b.dataset.tblFold];
+    card.classList.toggle('tbl-folded', on);
+    b.title = on ? 'Show this table' : 'Hide this table';
+    b.setAttribute('aria-expanded', !on);
+  });
+  apply();
+  new MutationObserver(apply).observe(document.body, { childList: true, subtree: true });
+  document.addEventListener('click', e => {
+    const b = e.target.closest('[data-tbl-fold]');
+    if (b) {
+      folded[b.dataset.tblFold] = !folded[b.dataset.tblFold];
+      try { localStorage.setItem(KEY, JSON.stringify(folded)); } catch (err) { /* private mode */ }
+      apply();
+      return;
+    }
+    const g = e.target.closest('[data-fold-group]');
+    if (g) {
+      const d = document.getElementById(g.dataset.foldGroup);
+      if (!d) return;
+      d.open = false;
+      d.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    }
+  });
+})();

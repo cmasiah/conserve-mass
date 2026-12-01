@@ -341,6 +341,9 @@ async def page(request: Request, tab: str = "build", db: Session = Depends(get_d
         ctx["buffer_isk"] = sum((ctx["buffered"][t] - n) * res.price.get(t, 0) for t, n in res.plan.buy.items())
         ctx["shop_sections"] = _shop_sections(res, ctx["buffered"], cat_of)
         ctx["shopping"] = "\n\n".join(sec["text"] for sec in ctx["shop_sections"])
+        # The bare minimum: exactly what the build uses, no extra, no rounding.
+        ctx["shopping_exact"] = "\n".join(f"{res.names.get(t, t)} {n}" for t, n in sorted(
+            res.plan.buy.items(), key=lambda kv: res.names.get(kv[0], "")) if n > 0)
         ctx["fee_pct"] = supply.sell_fee_pct(s)
         ctx["sale_channels"] = supply.SALE_CHANNELS
         ctx["home_name"] = supply.home_market(db, s)[1]
@@ -407,11 +410,21 @@ def _buy_rows(db: Session, res: mfg.Result) -> list[dict]:
     ids = set(p.need) | set(p.buy) | set(p.from_stock) | set(p.from_jobs)
     all_uses = {u for t in ids for u in (p.uses.get(t, set()) | before.uses.get(t, set()))}
     groups = supply.groups_for(db, all_uses)
+    # Gas bought compressed: the compressed row needs what's bought (raw ÷ yield), and the
+    # raw row only shows the part stock covers.
+    swapped = {o["raw"]: o for o in res.gas if o.get("use")}
+    comp_of = {o["compressed"]: o for o in swapped.values()}
     out = []
     for t in ids:
         made = t in before.demand
         # What this plan needs (after stock shrank the jobs above it), not the bare plan's.
         need = p.demand.get(t, 0) if made else p.need.get(t, 0)
+        if t in swapped:
+            need = p.from_stock.get(t, 0) + p.from_jobs.get(t, 0)
+            if not need:
+                continue
+        if t in comp_of:
+            need = max(need, comp_of[t]["need_c"])
         if made and not (p.from_stock.get(t) or p.from_jobs.get(t)):
             continue                     # made items only show here when stock covers some
         pr = res.price.get(t, 0)
@@ -1030,8 +1043,10 @@ def set_compressed(request: Request, csrf: str = Form(""), type_id: int = Form(0
     row = mfg.draft(db)
     data = mfg.project_data(row)
     chosen = set(data.get("compressed") or [])
+    raw = set(data.get("compressed_off") or [])            # raw picked over a cheaper compressed
     (chosen.add if on == "1" else chosen.discard)(type_id)
-    data["compressed"] = sorted(chosen)
+    (raw.discard if on == "1" else raw.add)(type_id)
+    data["compressed"], data["compressed_off"] = sorted(chosen), sorted(raw)
     mfg.save_project_data(row, data)
     db.commit()
     return _back(request, anchor="gas")
@@ -1045,8 +1060,10 @@ def set_alchemy(request: Request, csrf: str = Form(""), type_id: int = Form(0), 
     row = mfg.draft(db)
     data = mfg.project_data(row)
     chosen = set(data.get("alchemy") or [])
+    normal = set(data.get("alchemy_off") or [])            # normal picked over a cheaper unrefined
     (chosen.add if on == "1" else chosen.discard)(type_id)
-    data["alchemy"] = sorted(chosen)
+    (normal.discard if on == "1" else normal.add)(type_id)
+    data["alchemy"], data["alchemy_off"] = sorted(chosen), sorted(normal)
     mfg.save_project_data(row, data)
     db.commit()
     return _back(request, anchor="alchemy")
@@ -1332,6 +1349,11 @@ async def save_price_settings(request: Request, db: Session = Depends(get_db)):
             vals[k] = max(lo, min(v, hi))
     if form.get("sell_source") in supply.PRICE_SOURCES:
         vals["sell_source"] = str(form.get("sell_source"))
+    for k in ("auto_compressed_gas", "auto_unrefined"):        # on / off buttons
+        if k in form:
+            vals[k] = str(form.get(k)) == "1"
+    if "reaction_runs" in form and _int(form.get("reaction_runs")):
+        vals["reaction_runs"] = max(1, min(_int(form.get("reaction_runs")), 10000))
     mfg.save_settings(db, vals)
     db.commit()
     if not bad:
