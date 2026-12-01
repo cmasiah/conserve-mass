@@ -35,7 +35,6 @@ DEFAULTS = {
     "reaction_runs": 250,              # runs per reaction job (250 or 500 recommended)
     "slot_reserve": True,              # slot plan keeps one slot per character free
     "buy_buffer_pct": 15.0,            # shopping list: buy this much extra, rounded up
-    "scc": calc.SCC_SURCHARGE,
     "index_overrides": {},             # "system_id:activity" -> percent
     # Buying: per material category (mfg_supply.CATEGORIES): buy | sell | depth | depth+ship.
     "cat_sources": {},
@@ -616,10 +615,10 @@ def facility(db: Session, system: MapSystem | None, activity: str, fam: str) -> 
     band = calc.security_band(system.security if system else None, system.system_id if system else None)
     idx, _src = cost_index(db, system.system_id, act_key) if system else (0.0, "missing")
     if row is None:
-        return calc.Facility("NPC", band, "none", "none", False, 0.0, idx, s["scc"],
+        return calc.Facility("NPC", band, "none", "none", False, 0.0, idx, calc.SCC_SURCHARGE,
                              name="no structure pinned")
     return calc.Facility(structure_kind(db, row) or "NPC", band, row.me_rig, row.te_rig,
-                         fam in families(row), row.tax, idx, s["scc"], name=row.name)
+                         fam in families(row), row.tax, idx, calc.SCC_SURCHARGE, name=row.name)
 
 
 # ------------------------------------------------------------------ public ESI data

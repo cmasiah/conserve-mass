@@ -1301,10 +1301,6 @@ async def save_settings(request: Request, db: Session = Depends(get_db)):
     vals["reaction_runs"] = max(1, vals.get("reaction_runs", 250))
     if "slot_reserve_shown" in form:
         vals["slot_reserve"] = form.get("slot_reserve") == "1"
-    try:
-        vals["scc"] = float(str(form.get("scc") or calc.SCC_SURCHARGE).replace("%", ""))
-    except ValueError:
-        pass
     hubs = [h.strip() for h in str(form.get("hubs", "")).replace(",", "\n").splitlines() if h.strip()]
     if hubs:
         vals["hubs"] = hubs[:8]
