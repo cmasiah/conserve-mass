@@ -233,9 +233,9 @@
     <span class="kpi-s">{% if has_stock and res.job_cost_before != res.job_cost %}{{ res.job_cost_before | isk }} before stock{% else %}index, facility tax, SCC{% endif %}</span></div>
   <div class="kpi kpi-link" data-go="blueprints" tabindex="0" role="link" title="See the blueprints"><span class="kpi-v">{{ res.bpc_cost | isk if res.bpc_cost else '—' }}</span><span class="kpi-l">blueprint copies</span>
     <span class="kpi-s">cost per run you've set</span></div>
-  <div class="kpi kpi-link" data-go="money" tabindex="0" role="link" title="Where the money goes"><span class="kpi-v">{{ res.total | isk }}</span><span class="kpi-l">to spend</span>
+  <div class="kpi kpi-link" data-go="money" tabindex="0" role="link" title="Cost breakdown"><span class="kpi-v">{{ res.total | isk }}</span><span class="kpi-l">to spend</span>
     <span class="kpi-s">{% if has_stock %}full cost {{ res.total_before | isk }}{% else %}materials + fees + copies{% endif %}</span></div>
-  <div class="kpi kpi-link kpi-profit" data-go="money" tabindex="0" role="link" title="Where the money goes, and selling">
+  <div class="kpi kpi-link kpi-profit" data-go="money" tabindex="0" role="link" title="Cost breakdown, and selling">
     <span class="kpi-v">{{ res.sell_net | isk if res.sell_net else '—' }}</span>
     <span class="kpi-l" title="{% if res.sell_gross and res.sell_gross != res.sell_net %}{{ res.sell_gross | isk }} gross, less fees{{ ' and shipping' if export_total }}{% endif %}">{{ 'total sales, after fees' if res.sell_net else 'set a sale price' }}{{ ' & shipping' if res.sell_net and export_total }}</span>
     {% if res.profit is not none %}{% set gain = res.profit >= 0 %}
@@ -808,28 +808,68 @@
     <span class="mg-sum small">{% if res.profit is not none %}<b class="{{ 'ok-text' if res.profit > 0 else 'bad-text' }}">{{ res.profit | isk }}</b> {{ 'profit' if res.profit >= 0 else 'loss' }} · {% endif %}{{ res.total_before | isk }} full cost · {{ res.sell_net | isk if res.sell_net else 'no price' }} sales</span></summary>
   <div class="mgroup-body">
 <section class="card" id="money">
-  {% set m = money %}
-  <div class="sec-head"><h3>Where the money goes</h3><span class="small muted">Full cost of the build against what it sells for. Stock you own counts at market value.</span></div>
+  {% set m = money %}{% set mp = money_prod or {} %}
+  <div class="sec-head"><h3>Cost breakdown</h3><span class="small muted">Stock you own counts at market value.</span></div>
   {% if m.why %}<div class="callout warn-box small money-why"><strong>Why it's a loss</strong><ul>{% for w in m.why %}<li>{{ w }}</li>{% endfor %}</ul></div>{% endif %}
-  <div class="money-grid">
-    <table class="mfg-table money-table">
-      <thead><tr><th>Selling</th><th class="num">Units</th><th class="num">Each</th><th class="num">Gross</th><th class="num">Fees</th><th class="num">Shipping</th><th class="num">Net</th></tr></thead>
-      <tbody>{% for x in m.products %}
-        <tr><td>{{ icon(x.type_id) }} {{ x.name }}<div class="small muted">{{ x.source if x.priced else 'no price yet' }}</div></td>
-          <td class="num">{{ '{:,}'.format(x.units) }}</td><td class="num">{{ x.each | isk if x.each else '—' }}</td>
-          <td class="num">{{ x.gross | isk }}</td><td class="num small">−{{ x.fees | isk }}{% if x.fee_pct %}<div class="muted">{{ '%.2f' | format(x.fee_pct) }}%</div>{% endif %}</td>
-          <td class="num small">{{ ('−' ~ (x.export | isk)) if x.export else '—' }}</td><td class="num"><strong>{{ x.net | isk }}</strong></td></tr>{% endfor %}
-      </tbody>
-      <tfoot><tr><td colspan="6">Sales after fees and shipping</td><td class="num"><strong>{{ m.net | isk }}</strong></td></tr></tfoot>
-    </table>
-    <table class="mfg-table money-table">
-      <thead><tr><th>Costs</th><th class="num">ISK</th></tr></thead>
-      <tbody>{% for name, v, hint in m.costs %}<tr><td>{{ name }}<div class="small muted">{{ hint }}</div></td><td class="num">{{ v | isk if v else '—' }}</td></tr>{% endfor %}</tbody>
-      <tfoot><tr><td>Full cost</td><td class="num"><strong>{{ m.total | isk }}</strong></td></tr>
-        <tr class="money-result"><td>{{ 'Loss' if m.profit is not none and m.profit < 0 else 'Profit' }}</td><td class="num"><strong class="{{ 'ok-text' if m.profit and m.profit > 0 else 'bad-text' }}">{{ m.profit | isk if m.profit is not none else '—' }}</strong></td></tr></tfoot>
-    </table>
+  <div class="money-cards">
+    <div class="mc">
+      <div class="mc-head">Costs</div>
+      <div class="mc-kv mc-3">
+        <span></span><em title="Everything, with stock at market value">Whole build</em><em title="After stock and running jobs: what you still pay">To go</em>
+        <span>Materials</span><b>{{ res.material_cost_before | isk }}</b><i>{{ m.to_go.materials | isk }}</i>
+        <span>Job fees</span><b>{{ res.job_cost_before | isk }}</b><i>{{ m.to_go.jobs | isk }}</i>
+        {% if res.bpc_cost %}<span>Blueprint copies</span><b>{{ res.bpc_cost | isk }}</b><i>{{ m.to_go.bpc | isk }}</i>{% endif %}
+        <span class="mc-tot">Total cost</span><b class="mc-tot">{{ m.total | isk }}</b><i class="mc-tot">{{ m.to_go.total | isk }}</i>
+      </div>
+      {% if m.stock_part %}<div class="mc-note">{{ m.stock_part | isk }} of the materials comes from your stock.</div>{% endif %}
+    </div>
+    <div class="mc">
+      <div class="mc-head">Result</div>
+      <div class="mc-kv">
+        <span>Sell value</span><b>{{ m.net | isk if m.net else '—' }}</b>
+        <span>Total cost</span><b>− {{ m.total | isk }}</b>
+        <span class="mc-tot">{{ 'Loss' if m.profit is not none and m.profit < 0 else 'Profit' }}</span><b class="mc-tot {{ 'pos' if m.profit and m.profit > 0 else 'neg' if m.profit is not none else '' }}">{{ m.profit | isk if m.profit is not none else '—' }}{% if m.profit is not none and m.total %} <small>{{ '%.1f' | format(m.profit / m.total * 100) }}%</small>{% endif %}</b>
+        {% if m.spare %}<span title="Made in whole runs but not used by this build: kept as stock">Excess materials</span><b>+ {{ m.spare | isk }}</b>
+        <span title="Profit if the excess is counted at market value (not sold yet)">Profit with excess</span><b class="{{ 'pos' if m.profit_spare and m.profit_spare > 0 else 'neg' }}">{{ m.profit_spare | isk if m.profit_spare is not none else '—' }}</b>{% endif %}
+      </div>
+    </div>
+    {% if m.unit %}{% set u = m.unit %}
+    <div class="mc">
+      <div class="mc-head">Per unit <span class="mc-sub">{{ u.name }}{% if u.n > 1 %} · {{ u.n }} made{% endif %}</span></div>
+      <div class="mc-kv">
+        <span>Build cost</span><b>{{ u.cost | isk }}</b>
+        <span class="mc-in">materials</span><b class="mc-in">{{ u.materials | isk }}</b>
+        <span class="mc-in">job fees</span><b class="mc-in">{{ u.jobs | isk }}</b>
+        {% if u.bpc %}<span class="mc-in">copies</span><b class="mc-in">{{ u.bpc | isk }}</b>{% endif %}
+        {% if u.jita_sell %}<span>Jita sell</span><b>{{ u.jita_sell | isk }}</b>{% endif %}
+        {% if u.jita_buy %}<span>Jita buy</span><b>{{ u.jita_buy | isk }}</b>{% endif %}
+        <span title="{{ u.source }}">You sell for</span><b>{{ u.gross | isk if u.gross else '—' }}</b>
+        <span class="mc-tot">Profit / unit</span><b class="mc-tot {{ 'pos' if u.profit and u.profit > 0 else 'neg' if u.profit is not none else '' }}">{{ u.profit | isk if u.profit is not none else '—' }}</b>
+        {% if u.m3 %}<span>Packaged volume</span><b>{{ '{:,.0f}'.format(u.m3) if u.m3 >= 100 else '{:,.2f}'.format(u.m3) }} m³</b>{% endif %}
+      </div>
+    </div>{% endif %}
+    <div class="mc">
+      <div class="mc-head">Production</div>
+      <div class="mc-kv">
+        <span>Delivered in</span><b>{{ mp.seconds | duration if mp.seconds else '—' }}</b>
+        <span>Characters</span><b>{{ mp.chars or '—' }}</b>
+        <span>Manufacturing</span><b>{{ mp.mfg_jobs or 0 }} job{{ 's' if mp.mfg_jobs != 1 }}{% if mp.mfg_slots %} · {{ mp.mfg_slots }} slot{{ 's' if mp.mfg_slots != 1 }}{% endif %}</b>
+        <span>Reactions</span><b>{{ mp.rx_jobs or 0 }} job{{ 's' if mp.rx_jobs != 1 }}{% if mp.rx_slots %} · {{ mp.rx_slots }} slot{{ 's' if mp.rx_slots != 1 }}{% endif %}</b>
+        {% if mp.m3 %}<span>Packaged volume</span><b>{{ '{:,.0f}'.format(mp.m3) if mp.m3 >= 100 else '{:,.2f}'.format(mp.m3) }} m³</b>{% endif %}
+      </div>
+    </div>
   </div>
-  {% if m.per_unit %}<p class="small money-unit">Per unit: costs <strong>{{ m.per_unit.cost | isk }}</strong> to make · sells for {{ m.per_unit.gross | isk }} · brings <strong>{{ m.per_unit.net | isk }}</strong> after fees and shipping → <strong class="{{ 'ok-text' if m.per_unit.net > m.per_unit.cost else 'bad-text' }}">{{ (m.per_unit.net - m.per_unit.cost) | isk }}</strong> each.</p>{% endif %}
+  {% if m.products | length > 1 %}
+  <table class="mfg-table money-table">
+    <thead><tr><th>Selling</th><th class="num">Units</th><th class="num">Each</th><th class="num">Gross</th><th class="num">Fees</th><th class="num">Shipping</th><th class="num">Net</th></tr></thead>
+    <tbody>{% for x in m.products %}
+      <tr><td>{{ icon(x.type_id) }} {{ x.name }}</td>
+        <td class="num">{{ '{:,}'.format(x.units) }}</td><td class="num">{{ x.each | isk if x.each else '—' }}</td>
+        <td class="num">{{ x.gross | isk }}</td><td class="num small">−{{ x.fees | isk }}</td>
+        <td class="num small">{{ ('−' ~ (x.export | isk)) if x.export else '—' }}</td><td class="num"><strong>{{ x.net | isk }}</strong></td></tr>{% endfor %}
+    </tbody>
+    <tfoot><tr><td colspan="6">Sell value</td><td class="num"><strong>{{ m.net | isk }}</strong></td></tr></tfoot>
+  </table>{% endif %}
   <details class="scale-check" id="scale-check" data-src="/industry/manufacturing/scale-check">
     <summary class="small">1× vs 2× check: why building two isn't simply twice one</summary>
     <div class="scale-body small muted">Working it out…</div>

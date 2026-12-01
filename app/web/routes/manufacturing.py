@@ -146,10 +146,57 @@ def _money(res: mfg.Result, data: dict) -> dict:
             why.append("Without counting your own stock at market value it would show a profit: "
                        "the loss is what that stock could sell for instead.")
     one = products[0] if len(products) == 1 and products[0]["units"] else None
+    to_go = res.material_cost + res.job_cost + res.bpc_cost
+    unit = None
+    if one:
+        n = one["units"]
+        t = res.types.get(one["type_id"])
+        unit = {"name": one["name"], "type_id": one["type_id"], "n": n, "cost": total / n,
+                "materials": res.material_cost_before / n, "jobs": res.job_cost_before / n,
+                "bpc": res.bpc_cost / n, "gross": one["each"], "net": one["net"] / n,
+                "source": one["source"], "profit": (profit / n) if profit is not None else None,
+                "m3": ((t.packaged_volume or t.volume or 0) if t else 0)}
     return {"products": products, "costs": costs, "total": total, "gross": gross, "net": net,
-            "profit": profit, "why": why,
+            "profit": profit, "why": why, "stock_part": stock_part,
+            "spare": res.spare_value, "profit_spare": (profit + res.spare_value) if profit is not None else None,
+            "to_go": {"materials": res.material_cost, "jobs": res.job_cost, "bpc": res.bpc_cost, "total": to_go},
+            "unit": unit,
             "per_unit": {"cost": total / one["units"], "net": one["net"] / one["units"],
                          "gross": one["each"]} if one else None}
+
+
+def _money_market(db: Session, money: dict) -> None:
+    """Per-unit card: Jita sell / buy for the one product being built."""
+    from app.models import MarketPrice
+    u = money.get("unit")
+    if u:
+        mp = db.get(MarketPrice, u["type_id"])
+        u["jita_sell"] = mp.jita_sell if mp else None
+        u["jita_buy"] = mp.jita_buy if mp else None
+
+
+def _money_production(res: mfg.Result, sp, data: dict) -> dict:
+    """Production card: how long until it's all delivered, who builds, slots and volume."""
+    units: dict[int, int] = {}
+    for r in data["rows"]:
+        units[r["type_id"]] = units.get(r["type_id"], 0) + r["units"]
+    m3 = sum(n * (((res.types.get(t).packaged_volume or res.types.get(t).volume or 0)) if res.types.get(t) else 0)
+             for t, n in units.items())
+    out = {"m3": m3, "mfg_jobs": sum(len(st.jobs) for st in res.plan.steps if st.recipe.activity != "reaction"),
+           "rx_jobs": sum(len(st.jobs) for st in res.plan.steps if st.recipe.activity == "reaction"),
+           "seconds": None, "chars": 0, "mfg_slots": 0, "rx_slots": 0}
+    if sp and sp.builders:
+        used = [b for b in sp.builders if b.jobs]
+        out["seconds"] = sp.total_seconds
+        out["chars"] = len(used)
+        for b in used:                     # most slots each builder runs at once, by kind
+            per: dict[tuple[int, str], int] = {}
+            for j in b.jobs:
+                k = (j["stage"], "rx" if j["activity"] == "reaction" else "mfg")
+                per[k] = per.get(k, 0) + 1
+            out["mfg_slots"] += min(b.slots.get("manufacturing", 0), max((v for (st, a), v in per.items() if a == "mfg"), default=0))
+            out["rx_slots"] += min(b.slots.get("reactions", 0), max((v for (st, a), v in per.items() if a == "rx"), default=0))
+    return out
 
 
 def _price_list(db: Session, s: dict) -> dict:
@@ -354,6 +401,8 @@ async def page(request: Request, tab: str = "build", db: Session = Depends(get_d
             db, res.plan, res.names, set(data.get("slot_off") or []), bool(data.get("slot_all")),
             {st.type_id for st in res.plan.steps if mfg.is_t2(res.types.get(st.type_id))},
             reserve=bool(s.get("slot_reserve", True)))
+        _money_market(db, ctx["money"])
+        ctx["money_prod"] = _money_production(res, ctx["slots"], data)
         # Build ledger: jobs started for this build since tracking began, and what's done.
         if supply.update_ledger(db, data, mfg.recipes(db)):
             mfg.save_project_data(row, data)

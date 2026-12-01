@@ -817,7 +817,8 @@ def test_build_tab_freshness_indices_and_kpi_actions(client, seeded, monkeypatch
     assert "kpi-pl gain" in page or "kpi-pl loss" in page and "hsla(" not in page.split('kpi-profit')[1][:400]
     for g in ("g-materials", "g-exec", "g-money"):
         assert f'<details class="mgroup" id="{g}">' in page
-    assert "Where the money goes" in page and "Full cost" in page
+    assert "Cost breakdown" in page and "Where the money goes" not in page and "Total cost" in page
+    assert "Per unit" in page and "Production" in page and "Delivered in" in page
     assert "Tritanium" in page.split('data-copy="')[1].split('"')[0]
     assert _ring(1800, 3600)["pct"] == 50 and _ring(4 * 3600, 3600)["state"] == "bad"
 
