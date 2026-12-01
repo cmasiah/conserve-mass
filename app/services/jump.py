@@ -14,7 +14,7 @@ import heapq
 import json
 import logging
 import math
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from datetime import datetime
 
 from sqlalchemy import func, select
@@ -1477,6 +1477,19 @@ def _last_wave(haulers: list[Hauler], remaining: float, plan: HaulPlan) -> list[
 SCRAP_M3 = 1000     # don't split a stack into a top-off smaller than this
 
 
+def lightest_fit(h: Hauler, m3: float) -> Hauler:
+    """The same JF with the fewest ORE expanders (so the most economizers, the cheapest
+    fuel) whose hold still carries `m3`. Your fit is the most it will use; a partial
+    load, like the last trip, doesn't need it. A hold size you typed in is left alone."""
+    if h.capacity_override:
+        return h
+    for k in range(0, h.loaded_ore + 1):
+        cand = replace(h, loaded_ore=k)
+        if cand.capacity + 1e-6 >= m3:
+            return cand
+    return h
+
+
 def plan_haul(items: list[Item], haulers: list[Hauler],
               routes: dict[int, Route] | None = None, round_trip: bool = True) -> HaulPlan:
     """Fewest loaded trips for the whole job: every JF hauls in parallel waves; the last
@@ -1533,6 +1546,8 @@ def plan_haul(items: list[Item], haulers: list[Hauler],
             loads.append(extra)
             qty -= take
     plan.loads = [ld for ld in loads if ld.items]
+    for ld in plan.loads:
+        ld.hauler = lightest_fit(ld.hauler, ld.m3)
     return plan
 
 
