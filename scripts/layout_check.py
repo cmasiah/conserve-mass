@@ -28,7 +28,11 @@ JS = """(sel) => {
       if (!e.width || !e.height) continue;
       const over = Math.max(e.right - r.right, r.left - e.left, e.bottom - r.bottom, r.top - e.top);
       let anc = el.parentElement, dup = false;
-      while (anc && anc !== c) { if (seen.has(anc)) { dup = true; break; } anc = anc.parentElement; }
+      while (anc && anc !== c) {                 // already reported, or inside a floating box
+        const ap = getComputedStyle(anc).position;
+        if (seen.has(anc) || ap === 'absolute' || ap === 'fixed') { dup = true; break; }
+        anc = anc.parentElement;
+      }
       if (over > 2 && !seen.has(el) && !dup) {
         seen.add(el);
         const name = (x) => x.tagName.toLowerCase() + (x.id ? '#' + x.id : '') +
