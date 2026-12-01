@@ -187,14 +187,18 @@ def test_build_list_plan_and_settings(client, seeded, monkeypatch):
     eiv = 2 * (10 * 9e6 + 1000 * 4.0)
     assert hull.fee.total == pytest.approx(eiv * (0.05 * 0.95 + 0.025 + 0.04))
 
-    # Capital components are always built, never bought, and valued at build cost.
-    client.post(f"/industry/manufacturing/step/{PART}", data={"csrf": csrf, "buy": "1"})
+    # Capital components are built by default and valued at build cost.
     res = mfg.compute(seeded, mfg.project_data(mfg.draft(seeded)))
     assert PART not in res.plan.buy and res.plan.step_for(PART) is not None and PART in res.always
     assert res.price_detail[PART]["short"] == "Build" and res.price_detail[PART]["ship"] == 0
     assert res.price[PART] == pytest.approx(mfg.build_costs(res.before, res.price, {PART})[PART])
     part = res.before.step_for(PART)
     assert res.price[PART] * part.runs > sum(q * res.price[m] for m, q in part.materials.items() if m == TRIT)
+    # ...but can be flipped to Buy, and back.
+    client.post(f"/industry/manufacturing/step/{PART}", data={"csrf": csrf, "buy": "1"})
+    res = mfg.compute(seeded, mfg.project_data(mfg.draft(seeded)))
+    assert PART in res.plan.buy and PART not in res.always
+    client.post(f"/industry/manufacturing/step/{PART}", data={"csrf": csrf, "buy": "0"})
 
     # Save as a project, clear, load it back.
     client.post("/industry/manufacturing/projects/save",
@@ -627,6 +631,29 @@ def test_slot_plan_uses_each_characters_skills_and_slots(client, seeded, monkeyp
     assert "nobody here can start" in page
 
 
+def test_slot_plan_keeps_a_chain_on_one_character(client, seeded, monkeypatch):
+    from tests.test_db_locking import CHARS
+    from app.models import Character
+    from app.services import mfg, mfg_slots
+    _naglfar_x2(client, seeded, monkeypatch)
+    a, b = CHARS
+    for cid in CHARS:
+        seeded.get(Character, cid).track_slots = True
+    full = {"Industry": 5, "Advanced Industry": 5, "Mass Production": 1, "Reactions": 5, "Capital Ship Construction": 3}
+    _skills(seeded, a, full)
+    _skills(seeded, b, full, implants=["Zainou 'Beancounter' Industry BX-804"])     # b is a little faster
+    res = mfg.compute(seeded, mfg.project_data(mfg.draft(seeded)))
+
+    def who(sp, tid):
+        return {x.character.character_id for x in sp.builders for j in x.jobs if j["type_id"] == tid}
+    sp = mfg_slots.plan_slots(seeded, res.plan, res.names)
+    makers = who(sp, PART)
+    assert makers and who(sp, HULL) & makers                    # the hull is finished by someone who made its parts
+    monkeypatch.setattr(mfg_slots, "CHAIN_WAIT", -1e9)          # switch the preference off
+    off = mfg_slots.plan_slots(seeded, res.plan, res.names)
+    assert who(off, HULL)                                       # still planned, just without the preference
+
+
 def mfg_calc_time(step):
     from app.services import mfg_calc as calc
     return calc.job_time(step.recipe.time, 1, "manufacturing", step.te, step.facility, 1.0)
@@ -871,11 +898,12 @@ def test_item_buy_button_never_build_and_fixed_prices(client, seeded, monkeypatc
     seeded.expire_all()
     res = mfg.compute(seeded, mfg.project_data(mfg.draft(seeded)))
     assert res.price_detail[GEL]["short"] == "JBV" and GEL in res.plan.buy
-    # Components are locked to Build: the button does nothing.
+    # Components start as Build and the button flips them to Buy like any other part.
+    assert "Build · always" not in client.get("/industry/manufacturing").text
     client.post(f"/industry/manufacturing/step/{PART}", data={"csrf": csrf, "cycle": "1"})
     seeded.expire_all()
-    assert PART not in mfg.project_data(mfg.draft(seeded))["buy"]
-    assert "Build · always" in client.get("/industry/manufacturing").text
+    assert PART in mfg.project_data(mfg.draft(seeded))["buy"]
+    client.post(f"/industry/manufacturing/step/{PART}", data={"csrf": csrf, "buy": "0"})
     # Never build + a fixed price, by item name (any case, a trailing s), from the settings form.
     client.post(f"/industry/manufacturing/step/{GEL}", data={"csrf": csrf, "buy": "0"})
     client.post("/industry/manufacturing/settings/prices", data={
@@ -1130,7 +1158,8 @@ def test_build_in_another_hub_compares_moves_and_hauls(client, seeded, monkeypat
     res2 = mfg.compute(seeded, mfg.project_data(mfg.draft(seeded)))
     part_step = next(st for st in res2.plan.steps if st.type_id == PART)
     assert "R3W" in part_step.facility.name and res2.job_cost_before < res.job_cost_before
-    assert "Built elsewhere" in client.get("/industry/manufacturing").text
+    page = client.get("/industry/manufacturing").text
+    assert "Built elsewhere" in page and "↩ Move back" in page       # the row stays, with its undo
     # The hull can't be moved, and a planning-only hub can't be built in.
     client.post("/industry/manufacturing/build-in", data={"csrf": csrf, "type_id": HULL, "system_id": "30000002"})
     client.post("/industry/manufacturing/build-in", data={"csrf": csrf, "type_id": PART, "system_id": "30000003"})

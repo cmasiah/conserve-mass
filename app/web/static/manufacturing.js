@@ -350,7 +350,7 @@ document.addEventListener('change', e => {
   document.addEventListener('click', e => {
     if (e.target.closest('[data-dock-close]')) { show(null, false); return; }
     const t = e.target.closest('[data-dock]');
-    if (t) { show(t.dataset.dock, !(st.open && st.pane === t.dataset.dock && t.closest('#dock'))); return; }
+    if (t) { show(t.dataset.dock, !(st.open && st.pane === t.dataset.dock)); return; }
     const d = dock();
     if (st.open && d && !d.contains(e.target) && !e.target.closest('dialog')) show(null, false);
   });

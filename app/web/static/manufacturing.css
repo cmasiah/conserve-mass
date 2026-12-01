@@ -668,3 +668,9 @@ body.with-nav aside.side { z-index: 50; }
 .bp-table th, .bp-table th.sort-th { white-space: normal; line-height: 1.2; }
 .bp-table td, .bp-table th { padding-left: 7px; padding-right: 7px; }
 .bp-table .note-form input.qty { width: 96px; }
+.tn-bb { display: inline-flex; align-items: center; gap: 6px; }
+.tn-seg button { padding: 2px 8px; font-size: 11.5px; }
+.tn-seg button:disabled { opacity: .45; cursor: not-allowed; }
+.tn-seg button:not(.on):not(:disabled):hover { color: var(--text); background: rgba(255,255,255,.05); }
+.wb-moved td { background: rgba(79,179,217,.06); }
+.buy-head > h3 { margin: 0; align-self: center; }
