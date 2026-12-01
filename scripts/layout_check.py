@@ -10,7 +10,7 @@ import argparse
 import asyncio
 import sys
 
-CONTAINERS = (".kpi", ".kpi-pl", ".card", ".sec-head", ".toolbar", ".top-acts", ".seg", ".price-pop",
+CONTAINERS = (".dock-card", ".dock-head", ".proj-item", ".kpi", ".kpi-pl", ".card", ".sec-head", ".toolbar", ".top-acts", ".seg", ".price-pop",
               ".proj-panel", ".st-bub", ".fresh-bar", ".haul-src", ".shop-secs", ".stock-row", "button", ".btn")
 
 JS = """(sel) => {
@@ -45,7 +45,7 @@ JS = """(sel) => {
 }"""
 
 
-async def main(path: str, widths: list[int], opened: str) -> int:
+async def main(path: str, widths: list[int], opened: str, js: str = "") -> int:
     from playwright.async_api import async_playwright
     bad = 0
     async with async_playwright() as p:
@@ -60,6 +60,9 @@ async def main(path: str, widths: list[int], opened: str) -> int:
                 await pg.evaluate(f"document.querySelectorAll('[data-buyfilter=\"{btn}\"]').forEach(b => b.click())")
             if opened:
                 await pg.evaluate(f"document.querySelectorAll({opened!r}).forEach(d => d.open = true)")
+            if js:
+                await pg.evaluate(js)
+                await pg.wait_for_timeout(500)
             issues = await pg.evaluate(JS, ", ".join(CONTAINERS))
             for i in issues:
                 print(f"[{w}px] {i}")
@@ -75,5 +78,6 @@ if __name__ == "__main__":
     ap.add_argument("page")
     ap.add_argument("--widths", default="1280,1440,1920")
     ap.add_argument("--open", default="")
+    ap.add_argument("--js", default="", help="script to run first, e.g. open a panel")
     a = ap.parse_args()
-    sys.exit(asyncio.run(main(a.page, [int(x) for x in a.widths.split(",")], a.open)))
+    sys.exit(asyncio.run(main(a.page, [int(x) for x in a.widths.split(",")], a.open, a.js)))

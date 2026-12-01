@@ -91,26 +91,49 @@
   </form>
 </dialog>
 
-<div class="proj-drawer" id="proj-drawer"><div class="proj-frame"><div class="proj-inner">
-  <div class="proj-panel" id="proj-panel" aria-hidden="true">
-    <div class="proj-panel-head"><div><strong>Projects</strong> <span class="small muted">{{ projects | length }} saved</span>
-      {% set curp = projects | selectattr('id', 'equalto', data.project_id) | list %}<div class="small muted">Now: {{ curp[0].name if curp else 'unsaved build' }}</div></div>
-      <button type="button" class="small" data-open="save-dlg">💾 Save current…</button></div>
-    <div class="proj-items">
-      {% for p in projects %}
-        <div class="proj-item {{ 'cur' if p.id == data.project_id }}">
-          <div><strong>{{ p.name }}</strong><div class="small muted">saved {{ p.updated_at | delta(now) }}</div>
-            {% if p.description %}<div class="small muted">{{ p.description }}</div>{% endif %}</div>
-          <form method="post" action="/industry/manufacturing/projects/{{ p.id }}/load" class="inline"><input type="hidden" name="csrf" value="{{ csrf }}"><button class="small">Load</button></form>
-          <form method="post" action="/industry/manufacturing/projects/{{ p.id }}/delete" class="inline" onsubmit="return confirm('Delete this project?')"><input type="hidden" name="csrf" value="{{ csrf }}"><button class="small danger" title="Delete">✕</button></form>
-        </div>
-      {% else %}<div class="small muted">No saved projects yet. Save the current build to keep it here.</div>{% endfor %}
-    </div>
+{# Side dock: a full-height panel that slides out from behind the sidebar, with two
+   panes: Projects and Quick settings. Tabs on its right edge peek out when it's closed. #}
+<div class="dock" id="dock" data-pane="projects">
+  <div class="dock-panel" role="dialog" aria-label="Projects and quick settings">
+    <div class="dock-glow" aria-hidden="true"></div>
+    <section class="dock-pane" data-pane-id="projects">
+      <header class="dock-head"><div><span class="dock-kicker">Projects</span>
+        {% set curp = projects | selectattr('id', 'equalto', data.project_id) | list %}<div class="dock-title">{{ curp[0].name if curp else 'Unsaved build' }}</div></div>
+        <button type="button" class="small dock-save {{ 'save-glow' if data.rows and not data.project_id }}" data-open="save-dlg">💾 Save</button>
+        <button type="button" class="icon-btn dock-x" data-dock-close title="Close">✕</button></header>
+      <div class="dock-search"><input type="search" id="dock-q" placeholder="Search {{ projects | length }} project{{ 's' if projects | length != 1 }}…" autocomplete="off" spellcheck="false"></div>
+      <div class="dock-scroll proj-items">
+        {% for p in projects %}
+          <div class="proj-item {{ 'cur' if p.id == data.project_id }}" data-q="{{ (p.name ~ ' ' ~ (p.description or '')) | lower }}">
+            <div class="proj-txt"><strong>{{ p.name }}</strong><div class="small muted">saved {{ p.updated_at | delta(now) }}</div>
+              {% if p.description %}<div class="small muted proj-desc">{{ p.description }}</div>{% endif %}</div>
+            <form method="post" action="/industry/manufacturing/projects/{{ p.id }}/load" class="inline"><input type="hidden" name="csrf" value="{{ csrf }}"><button class="small">Load</button></form>
+            <form method="post" action="/industry/manufacturing/projects/{{ p.id }}/delete" class="inline" onsubmit="return confirm('Delete this project?')"><input type="hidden" name="csrf" value="{{ csrf }}"><button class="small danger" title="Delete">✕</button></form>
+          </div>
+        {% else %}<div class="small muted dock-empty">No saved projects yet. Save the current build to keep it here.</div>{% endfor %}
+        {% if projects %}<div class="small muted dock-empty" id="dock-none" hidden>No project matches.</div>{% endif %}
+      </div>
+    </section>
+    <section class="dock-pane" data-pane-id="settings" hidden>
+      <header class="dock-head"><div><span class="dock-kicker">Quick settings</span><div class="dock-title">Prices &amp; planning</div></div>
+        <button type="button" class="icon-btn dock-x" data-dock-close title="Close">✕</button></header>
+      <form method="post" action="/industry/manufacturing/settings/prices" class="auto dock-scroll dock-form">
+        <input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="back" value="build">
+        <div class="dock-card"><h4>Planning</h4>
+          {{ auto_toggles(s) }}
+          <label class="dock-row">Reaction runs per job <input class="qty tiny" name="reaction_runs" value="{{ s.reaction_runs }}" inputmode="numeric"></label></div>
+        <div class="dock-card"><h4>Buying</h4>{{ cat_rows(s, categories, source_choices, cat_defaults, cat_counts) }}</div>
+        <div class="dock-card">{{ item_rules(never_lines, fixed_lines, item_src_rows, source_choices, never_hits) }}</div>
+        <div class="dock-card"><h4>Shipping</h4>{{ ship_box(s) }}</div>
+        <p class="small muted">Changes apply straight away; the same settings are on the Settings tab.</p>
+      </form>
+    </section>
   </div>
-  <button type="button" class="proj-tab" id="proj-tab" aria-expanded="false" aria-controls="proj-panel" title="Saved projects">
-    <span class="proj-tab-chev" aria-hidden="true">›</span><span class="proj-tab-l">Projects</span>{% if projects %}<span class="proj-tab-n">{{ projects | length }}</span>{% endif %}
-  </button>
-</div></div></div>
+  <nav class="dock-tabs" aria-label="Side panel">
+    <button type="button" class="dock-tab" data-dock="projects" title="Saved projects"><span class="dock-tab-l">Projects</span>{% if projects %}<span class="dock-tab-n">{{ projects | length }}</span>{% endif %}</button>
+    <button type="button" class="dock-tab" data-dock="settings" title="Quick settings: prices and planning"><span class="dock-tab-l">Quick settings</span></button>
+  </nav>
+</div>
 
 
 <dialog id="save-dlg" class="mfg-dialog">
@@ -513,7 +536,7 @@
       </div>
     </details>{% endif %}
     {% if data.buy %}<form method="post" action="/industry/manufacturing/buy-bulk" class="inline auto"><input type="hidden" name="csrf" value="{{ csrf }}"><button class="small" name="clear" value="1" title="Build every part again">Clear buys ({{ data.buy | length }})</button></form>{% endif %}
-    <button type="button" class="small" data-drawer="price-drawer">Prices ⚙</button>
+    <button type="button" class="small" data-dock="settings">Prices ⚙</button>
     <button type="button" class="small" data-tree="open">Expand all</button><button type="button" class="small" data-tree="close">Collapse all</button></div>
   {% macro need(n) -%}
     <span class="tn-need {{ 'is-ok' if n.ok }}"><span><span class="tn-n">{{ '{:,}'.format(n.qty) }}</span><span class="muted"> needed</span></span>
@@ -847,17 +870,6 @@
   <button type="button" class="mg-fold" data-fold-group="g-money" title="Fold Money and go back to its top">▴ Collapse Money</button>
   </div>
 </details>
-<aside class="drawer" id="price-drawer" hidden>
-  <div class="drawer-head"><strong>Prices</strong><span class="spacer"></span><button type="button" class="icon-btn" data-drawer-close title="Close">✕</button></div>
-  <form method="post" action="/industry/manufacturing/settings/prices" class="auto drawer-body">
-    <input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="back" value="build">
-    <p class="small muted">How each kind of material is priced. Changes apply straight away; the same settings live on the Settings tab.</p>
-    {{ cat_rows(s, categories, source_choices, cat_defaults, cat_counts) }}
-    {{ item_rules(never_lines, fixed_lines, item_src_rows, source_choices, never_hits) }}
-    <h4>Shipping</h4>
-    {{ ship_box(s) }}
-  </form>
-</aside>
 
 
 

@@ -316,25 +316,55 @@ document.addEventListener('change', e => {
   show();
 })();
 
-// Projects drawer: the tab slides the panel out; Esc or a click outside folds it.
-// Looked up on every event: saving a box swaps the page content in place, which
-// replaces the drawer, so nothing may hold on to the old element.
+// Side dock (Projects | Quick settings): a tab opens its pane; the same tab, Esc or a click
+// outside closes it. Looked up on every event, and the open pane, search and scroll are
+// put back after a save swaps the page content in place.
 (() => {
-  const set = on => {
-    const dr = document.getElementById('proj-drawer');
-    if (!dr) return;
-    dr.classList.toggle('open', on);
-    const tab = document.getElementById('proj-tab'), panel = document.getElementById('proj-panel');
-    if (tab) tab.setAttribute('aria-expanded', on);
-    if (panel) panel.setAttribute('aria-hidden', !on);
+  const st = { open: false, pane: 'projects', q: '', top: {} };
+  const dock = () => document.getElementById('dock');
+  const filter = () => {
+    const d = dock(); if (!d) return;
+    const q = st.q.trim().toLowerCase();
+    let shown = 0;
+    d.querySelectorAll('.proj-item').forEach(it => {
+      const hit = !q || (it.dataset.q || '').includes(q);
+      it.hidden = !hit; if (hit) shown++;
+    });
+    const none = d.querySelector('#dock-none'); if (none) none.hidden = shown > 0;
   };
+  const paint = () => {
+    const d = dock(); if (!d) return;
+    d.classList.toggle('open', st.open);
+    d.dataset.pane = st.pane;
+    d.querySelectorAll('.dock-pane').forEach(p => { p.hidden = p.dataset.paneId !== st.pane; });
+    d.querySelectorAll('.dock-tab').forEach(t => {
+      const on = st.open && t.dataset.dock === st.pane;
+      t.classList.toggle('on', on); t.setAttribute('aria-expanded', on);
+    });
+    const q = d.querySelector('#dock-q'); if (q && q.value !== st.q) q.value = st.q;
+    filter();
+    d.querySelectorAll('.dock-scroll').forEach((sc, i) => { if (st.top[i]) sc.scrollTop = st.top[i]; });
+  };
+  const show = (pane, open) => { st.pane = pane || st.pane; st.open = open; paint();
+    if (open && st.pane === 'projects') { const q = document.getElementById('dock-q'); if (q && !matchMedia('(pointer: coarse)').matches) q.focus({ preventScroll: true }); } };
   document.addEventListener('click', e => {
-    const dr = document.getElementById('proj-drawer');
-    if (!dr) return;
-    if (e.target.closest('#proj-tab')) set(!dr.classList.contains('open'));
-    else if (!dr.contains(e.target) && !e.target.closest('dialog')) set(false);
+    if (e.target.closest('[data-dock-close]')) { show(null, false); return; }
+    const t = e.target.closest('[data-dock]');
+    if (t) { show(t.dataset.dock, !(st.open && st.pane === t.dataset.dock && t.closest('#dock'))); return; }
+    const d = dock();
+    if (st.open && d && !d.contains(e.target) && !e.target.closest('dialog')) show(null, false);
   });
-  document.addEventListener('keydown', e => { if (e.key === 'Escape') set(false); });
+  document.addEventListener('keydown', e => { if (e.key === 'Escape' && st.open) show(null, false); });
+  document.addEventListener('input', e => { if (e.target.id === 'dock-q') { st.q = e.target.value; filter(); } });
+  document.addEventListener('scroll', e => {
+    const sc = e.target.closest && e.target.closest('.dock-scroll');
+    if (sc) st.top[[...dock().querySelectorAll('.dock-scroll')].indexOf(sc)] = sc.scrollTop;
+  }, true);
+  // After a save the dock is replaced: paint the new one the same way.
+  let last = null;
+  new MutationObserver(() => { const d = dock(); if (d && d !== last) { last = d; paint(); } })
+    .observe(document.body, { childList: true, subtree: true });
+  last = dock(); paint();
 })();
 
 // Pop-up boxes (any <details class="pop">: price, BPC cost, place picker, quick buy...)

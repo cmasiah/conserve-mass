@@ -301,7 +301,7 @@ def test_tree_merges_rows_groups_raw_and_bulk_buys(client, seeded, monkeypatch):
     qb = _quick_buy(seeded, res, data)
     assert PART in {it["type_id"] for g in qb for it in g["items"]} and HULL not in {it["type_id"] for g in qb for it in g["items"]}
     page = client.get("/industry/manufacturing").text
-    assert 'id="price-drawer"' in page and "Quick buy" in page and "Minerals" in page
+    assert 'id="dock"' in page and "Quick buy" in page and "Minerals" in page
     client.post("/industry/manufacturing/buy-bulk", data={"csrf": csrf, "ids": str(PART), "buy": "1"})
     seeded.expire_all()
     assert mfg.project_data(mfg.draft(seeded))["buy"] == [PART]
