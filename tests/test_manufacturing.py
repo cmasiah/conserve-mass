@@ -1072,6 +1072,8 @@ def test_react_at_another_structure_routes_hauls_by_use(client, seeded, monkeypa
     assert res.react_site == TAT_S
     hauls = {(h["site_id"], h["to_site"], h["stage"]): {r["type_id"]: r["qty"] for r in h["items"]} for h in res.hauls}
     assert hauls[(SOT_S, TAT_S, "before")] == {GAS: 50}          # gas goes to the reactions
+    gas_row = next(r for h in res.hauls if h["to_site"] == TAT_S for r in h["items"] if r["type_id"] == GAS)
+    assert gas_row["for"] == [res.names[GEL]]                    # and says what it's for
     assert hauls[(TAT_S, SOT_S, "before")] == {TRIT: 300}        # minerals go to the Sotiyo
     assert GEL in hauls[(TAT_S, SOT_S, "after")]                 # reacted, then hauled over
     page = client.get("/industry/manufacturing").text
@@ -1094,6 +1096,10 @@ def test_scale_check_explains_two_vs_one(client, seeded, monkeypatch):
     sc = scale_check(seeded, mfg.project_data(mfg.draft(seeded)))
     assert sc["total"] == pytest.approx(2 * sc["one"] - sc["two"])
     assert all(r["saved"] for r in sc["rows"]) and sc["rows"] == sorted(sc["rows"], key=lambda r: -r["saved"])
+    from app.web.routes.manufacturing import _small_jobs
+    res = mfg.compute(seeded, mfg.project_data(mfg.draft(seeded)))
+    sj = _small_jobs(res)
+    assert sj and all(v["r1"] >= v["r10"] >= v["r50"] >= -1e-6 for v in sj.values())
     r = client.get("/industry/manufacturing/scale-check")
     assert r.status_code == 200 and "Twice the build costs" in r.text
 
@@ -1111,24 +1117,32 @@ def test_build_in_another_hub_compares_moves_and_hauls(client, seeded, monkeypat
     seeded.expire_all()
     res = mfg.compute(seeded, mfg.project_data(mfg.draft(seeded)))
     cmp = {c["type_id"]: c for c in mfg.hub_compare(seeded, res, mfg.project_data(mfg.draft(seeded)))}
-    hull = cmp[HULL]
-    assert hull["best"]["name"] == "R3W-XU" and hull["best"]["delta"] < 0
-    assert hull["plan"]["name"] == "L-A5XP" and hull["plan"]["planning"] and hull["plan"]["runs_30d"] > 0
+    assert HULL not in cmp                       # the final product always stays home
+    part = cmp[PART]
+    assert part["best"]["name"] == "R3W-XU" and part["best"]["delta"] < 0
+    assert part["plan"]["name"] == "L-A5XP" and part["plan"]["planning"] and part["plan"]["runs_30d"] > 0
     page = client.get("/industry/manufacturing").text
-    assert "Where to build" in page and "Monthly window ideas" in page and "Move here" in page
+    assert "Where to build" in page and "30-day job" in page and "Capital needed" in page and "Move here" in page
     # Move the hull to R3W: its job runs there; hauls follow once structures are real.
-    client.post("/industry/manufacturing/build-in", data={"csrf": csrf, "type_id": HULL, "system_id": "30000002"})
+    client.post("/industry/manufacturing/build-in", data={"csrf": csrf, "type_id": PART, "system_id": "30000002"})
     seeded.expire_all()
     res2 = mfg.compute(seeded, mfg.project_data(mfg.draft(seeded)))
-    hull_step = next(st for st in res2.plan.steps if st.type_id == HULL)
-    assert "R3W" in hull_step.facility.name and res2.job_cost_before < res.job_cost_before
-    # A planning-only hub can't be built in.
-    client.post("/industry/manufacturing/build-in", data={"csrf": csrf, "type_id": HULL, "system_id": "30000003"})
+    part_step = next(st for st in res2.plan.steps if st.type_id == PART)
+    assert "R3W" in part_step.facility.name and res2.job_cost_before < res.job_cost_before
+    assert "Built elsewhere" in client.get("/industry/manufacturing").text
+    # The hull can't be moved, and a planning-only hub can't be built in.
+    client.post("/industry/manufacturing/build-in", data={"csrf": csrf, "type_id": HULL, "system_id": "30000002"})
+    client.post("/industry/manufacturing/build-in", data={"csrf": csrf, "type_id": PART, "system_id": "30000003"})
     seeded.expire_all()
     res3 = mfg.compute(seeded, mfg.project_data(mfg.draft(seeded)))
-    assert "L-A5XP" not in next(st for st in res3.plan.steps if st.type_id == HULL).facility.name
-    # Hauls: parts made in AC2E-3 go to R3W for the hull.
-    client.post("/industry/manufacturing/build-in", data={"csrf": csrf, "type_id": HULL, "system_id": "30000002"})
+    assert "R3W" not in next(st for st in res3.plan.steps if st.type_id == HULL).facility.name
+    assert "L-A5XP" not in next(st for st in res3.plan.steps if st.type_id == PART).facility.name
+    # Undo all.
+    client.post("/industry/manufacturing/build-in/reset", data={"csrf": csrf})
+    seeded.expire_all()
+    assert not mfg.project_data(mfg.draft(seeded))["build_in"]
+    # Hauls: the part made in R3W goes to AC2E-3 for the hull.
+    client.post("/industry/manufacturing/build-in", data={"csrf": csrf, "type_id": PART, "system_id": "30000002"})
     A, R = 1_035_000_000_031, 1_035_000_000_032
     from sqlalchemy import update
     seeded.execute(update(MfgStructure).where(MfgStructure.system_id == 30000001, MfgStructure.pinned_manufacturing.is_(True)).values(structure_id=A))
@@ -1141,7 +1155,7 @@ def test_build_in_another_hub_compares_moves_and_hauls(client, seeded, monkeypat
     seeded.expire_all()
     res4 = mfg.compute(seeded, mfg.project_data(mfg.draft(seeded)))
     after = [h for h in res4.hauls if h["stage"] == "after"]
-    assert any(h["site_id"] == A and h["to_site"] == R and h["how"] == "jump" for h in after)
+    assert any(h["site_id"] == R and h["to_site"] == A and h["how"] == "jump" for h in after)
     # Missing structure: a warning with a link.
     seeded.execute(update(MfgStructure).where(MfgStructure.system_id == 30000002).values(pinned_manufacturing=False))
     seeded.commit()

@@ -633,3 +633,14 @@ body.with-nav aside.side { z-index: 50; }
 .set-f label { display: inline-flex; align-items: center; gap: 6px; }
 .set-f textarea { width: 220px; }
 .set-row .wide-in { width: 100%; max-width: 320px; box-sizing: border-box; justify-self: stretch; }
+.moved-bar { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; margin: 6px 0 10px; padding: 6px 10px;
+  border-radius: 10px; border: 1px solid rgba(79,179,217,.35); background: rgba(79,179,217,.06); }
+.moved-chip { display: inline-flex; align-items: center; gap: 4px; padding: 1px 4px 1px 10px; border-radius: 999px; border: 1px solid var(--line); }
+.moved-bar > form:last-child { margin-left: auto; }
+.sj { white-space: nowrap; } .sj-hi { color: var(--accent); font-weight: 700; } .sj-lo { color: var(--muted); }
+.haul-for { font-size: 11px; line-height: 1.2; }
+/* Stock this build nearly uses up */
+.stock-left { display: inline-flex; align-items: center; gap: 5px; margin-top: 2px; font-size: 10.5px; font-weight: 700; white-space: nowrap; }
+.stock-left.low { color: var(--accent); } .stock-left.out { color: var(--bad); }
+.sl-bar { display: inline-block; width: 34px; height: 4px; border-radius: 2px; background: rgba(255,255,255,.1); overflow: hidden; }
+.sl-bar i { display: block; height: 100%; background: currentColor; }
