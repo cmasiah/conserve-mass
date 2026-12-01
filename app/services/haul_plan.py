@@ -43,12 +43,14 @@ class Stop:
     value: float = 0.0
     contracts: list[int] = field(default_factory=list)
     jobs: set[int] = field(default_factory=set)
-    unaccepted: int = 0          # contracts there still to accept in game
+    unaccepted: int = 0          # contracts there still to accept in game (planned anyway)
+    unaccepted_m3: float = 0.0
 
 
 def stops_for(db: Session, job_ids: list[int]) -> list[Stop]:
-    """Pickups of these jobs still to haul: accepted contracts at structures you haven't
-    ticked cleared. Contracts not accepted yet are counted, not loaded."""
+    """Pickups of these jobs still to haul: every live contract at structures you haven't
+    ticked cleared. Contracts not accepted yet are planned too (so you can plan ahead) and
+    counted in `unaccepted`; they can't be loaded until you accept them in game."""
     from app.services.hauls import cleared
     out: dict[int, Stop] = {}
     for job in db.scalars(select(BulkJob).where(BulkJob.id.in_(job_ids))):
@@ -64,13 +66,13 @@ def stops_for(db: Session, job_ids: list[int]) -> list[Stop]:
                     loc.location_id, loc.system_id, ms.name if ms else (loc.system_name or "?"),
                     loc.name or "Unknown structure", ms.security if ms else loc.security,
                     loc.type_id, None)
-            if c.status in FINISHED_EX:
-                st.m3 += c.volume_m3 or 0
-                st.value += c.value_isk or 0
-                st.contracts.append(c.contract_id)
-                st.jobs.add(job.id)
-            else:
+            st.m3 += c.volume_m3 or 0
+            st.value += c.value_isk or 0
+            st.contracts.append(c.contract_id)
+            st.jobs.add(job.id)
+            if c.status not in FINISHED_EX:
                 st.unaccepted += 1
+                st.unaccepted_m3 += c.volume_m3 or 0
     names = dict(db.execute(select(EntityName.entity_id, EntityName.name).where(
         EntityName.entity_id.in_({s.type_id for s in out.values() if s.type_id}))).all()) if out else {}
     for s in out.values():
