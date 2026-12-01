@@ -715,62 +715,65 @@ def allocate(wanted: dict[int, int], places: dict[int, dict[int, int]]) -> dict[
 
 
 def plan_hauls(plan, site: int, rsite: int | None, at_home: dict[int, dict[int, int]],
-               others: dict[int, dict[int, int]]) -> tuple[dict, dict]:
+               others: dict[int, dict[int, int]], item_site: dict[int, int] | None = None) -> tuple[dict, dict]:
     """Where stock has to move, by where each material is used: reaction inputs to the
-    reaction structure, manufacturing inputs to the build structure. Stock already where
-    it's used stays put. Returns (before you start, after reactions): {(from, to): {type: n}}.
-    After reactions: what the reactions make for manufacturing, reaction -> build structure."""
+    reaction structure, inputs of items moved to another hub to that hub's structure, the
+    rest to the build structure. Stock already where it's used stays put. Returns (before
+    you start, after making): {(from, to): {type: n}}. After making: what one structure
+    makes for a job in another (reaction products to the Sotiyo, a Capital Core from R3W)."""
     from collections import defaultdict as dd
-    use = {"reaction": dd(int), "manufacturing": dd(int)}
-    made_by_rx = dd(int)
+    item_site = item_site or {}
+
+    def where(st) -> int:
+        if st.recipe.activity == "reaction":
+            return rsite or site
+        return item_site.get(st.type_id, site)
+    use: dict = dd(lambda: dd(int))              # {site: {material: n}}
+    made_at: dict[int, int] = {}
+    made_n = dd(int)
     for st in plan.steps:
-        act = "reaction" if st.recipe.activity == "reaction" else "manufacturing"
+        w = where(st)
         for m, q in st.materials.items():
-            use[act][m] += q
-        if act == "reaction":
-            made_by_rx[st.type_id] += st.runs * st.recipe.units_per_run
-    dest = {"reaction": rsite or site, "manufacturing": site}
+            use[w][m] += q
+        made_at[st.type_id] = w
+        made_n[st.type_id] += st.runs * st.recipe.units_per_run
     moves: dict = dd(lambda: dd(int))
-    to_build_from_stock = dd(int)
+    delivered = dd(lambda: dd(int))              # {site: {type: from stock}}
+    avail = {h: dict(d) for h, d in at_home.items()}
+    pool = {o: dict(d) for o, d in others.items()}
     for t, used in plan.from_stock.items():
         left = used
-        want = {a: use[a].get(t, 0) for a in ("reaction", "manufacturing")}
-        if not any(want.values()):                 # a build-list product taken from stock
-            want["manufacturing"] = used
-        avail = {h: dict(d) for h, d in at_home.items()}
+        want = {w: d.get(t, 0) for w, d in use.items() if d.get(t, 0)}
+        if not want:                              # a build-list product taken from stock
+            want = {site: used}
         # 1) what already sits where it's used
-        for a in ("reaction", "manufacturing"):
-            h = dest[a]
-            take = min(want[a], avail.get(h, {}).get(t, 0), left)
+        for w in list(want):
+            take = min(want[w], avail.get(w, {}).get(t, 0), left)
             if take:
-                want[a] -= take; left -= take; avail[h][t] -= take
-                if a == "manufacturing":
-                    to_build_from_stock[t] += take
-        # 2) the other home structure, then 3) everywhere else
-        for a in ("reaction", "manufacturing"):
-            h = dest[a]
-            for src in [x for x in at_home if x != h] + sorted(others, key=lambda w: -others[w].get(t, 0)):
-                if want[a] <= 0 or left <= 0:
+                want[w] -= take; left -= take; avail[w][t] -= take; delivered[w][t] += take
+        # 2) the other structures you build in, then 3) everywhere else
+        for w in list(want):
+            srcs = [x for x in avail if x != w] + sorted(pool, key=lambda o: -pool[o].get(t, 0))
+            for src in srcs:
+                if want[w] <= 0 or left <= 0:
                     break
-                pool = avail.get(src) if src in avail else others[src]
-                take = min(want[a], pool.get(t, 0) - (0 if src in avail else moves_taken(moves, src, t)), left)
+                bag = avail[src] if src in avail else pool[src]
+                take = min(want[w], bag.get(t, 0), left)
                 if take > 0:
-                    moves[(src, h)][t] += take
-                    want[a] -= take; left -= take
-                    if src in avail:
-                        avail[src][t] -= take
-                    if a == "manufacturing":
-                        to_build_from_stock[t] += take
-    after: dict = {}
-    if rsite:
-        out = {}
-        for t, n in made_by_rx.items():
-            need_m = use["manufacturing"].get(t, 0) - to_build_from_stock.get(t, 0)
-            if need_m > 0:
-                out[t] = min(n, need_m)
-        if out:
-            after = {(rsite, site): out}
-    return ({k: dict(v) for k, v in moves.items() if v}, after)
+                    moves[(src, w)][t] += take
+                    bag[t] -= take; want[w] -= take; left -= take; delivered[w][t] += take
+    after: dict = dd(lambda: dd(int))
+    for t, src in made_at.items():
+        n_left = made_n[t]
+        for w, d in use.items():
+            if w == src or not d.get(t):
+                continue
+            need = d[t] - delivered[w].get(t, 0)
+            if need > 0 and n_left > 0:
+                q = min(need, n_left)
+                after[(src, w)][t] += q
+                n_left -= q
+    return ({k: dict(v) for k, v in moves.items() if v}, {k: dict(v) for k, v in after.items() if v})
 
 
 def moves_taken(moves: dict, src: int, t: int) -> int:

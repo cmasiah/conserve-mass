@@ -765,6 +765,8 @@ class Result:
     always: set = None                 # components: always built, valued at build cost
     site_units: dict = None            # {structure: units in the chosen watched places}
     react_site: int | None = None      # where reactions run, if not the build structure
+    site_warn: list = None             # hubs with no structure marked for a job type
+    build_in: dict = None              # {product: system id} items moved to another hub
 
     @property
     def total(self) -> float:
@@ -846,12 +848,23 @@ def _compute(db: Session, data: dict) -> Result:
     m_name = data.get("build_hub") or s["build_hub"]
     m_hub = by_name.get(m_name)
     r_hub = by_name.get(data.get("reaction_hub") or s["reaction_hub"])
-    fac_cache: dict[tuple[str, str], calc.Facility] = {}
+    fac_cache: dict[tuple[str, str, int], calc.Facility] = {}
+    # Items you moved to another hub ("Build in"): {product type: system id}. Planning-only
+    # hubs (a monthly window) are compared but never built in.
+    plan_only = {h.system_id for h in hub_systems(db) if h.name in (s.get("planning_hubs") or [])}
+    hub_by_id = {h.system_id: h for h in hub_systems(db)}
+    build_in = {int(k): int(v) for k, v in (data.get("build_in") or {}).items()
+                if int(v) in hub_by_id and int(v) not in plan_only}
+    bp_type = {r.blueprint_type_id: t for t, r in rec.items()}
 
     def facility_for(recipe: calc.Recipe) -> calc.Facility:
-        key = (recipe.activity, recipe.family)
+        hub = r_hub if recipe.activity == "reaction" else m_hub
+        if recipe.activity != "reaction":
+            moved = build_in.get(bp_type.get(recipe.blueprint_type_id, 0))
+            if moved:
+                hub = hub_by_id[moved]
+        key = (recipe.activity, recipe.family, hub.system_id if hub else 0)
         if key not in fac_cache:
-            hub = r_hub if recipe.activity == "reaction" else m_hub
             fac_cache[key] = facility(db, hub, recipe.activity, recipe.family)
         return fac_cache[key]
 
@@ -886,17 +899,39 @@ def _compute(db: Session, data: dict) -> Result:
     chosen_places = {w: d for w, d in places.items() if w not in choice["off"]}
     # Built at a structure: stock in that structure (any container) is on hand; stock in
     # other structures can be hauled over (on by default).
+    # Where jobs run comes from Settings: the structure marked Manufacturing in the Build
+    # system, the one marked Reactions in the Reactions system, and the Manufacturing
+    # structure of any hub an item was moved to. Stock in any of them is on hand.
     home_wid = None
-    site = choice.get("site") if choice["mode"] == "watched" else None
-    if not site and choice["mode"] == "watched" and choice["home"]:
-        home_wid = choice["home"]
-        site = supply.watch_site(db, db.get(supply.AssetWatch, home_wid))
+    site_warn: list[dict] = []
+    site = rsite = None
+    item_site: dict[int, int] = {}
+    if choice["mode"] == "watched":
+        for hub, act, label in ((m_hub, "manufacturing", "Manufacturing"), (r_hub, "reaction", "Reactions")):
+            if hub is None:
+                continue
+            row = pinned(db, hub.system_id, act)
+            if row is None:
+                site_warn.append({"system": hub.name, "system_id": hub.system_id, "what": label})
+            elif act == "manufacturing":
+                site = row.structure_id
+            else:
+                rsite = row.structure_id
+        for t, sid in build_in.items():
+            row = pinned(db, sid, "manufacturing")
+            if row is None:
+                site_warn.append({"system": hub_by_id[sid].name, "system_id": sid, "what": "Manufacturing"})
+            else:
+                item_site[t] = row.structure_id
+        if site is None:
+            rsite = None
+            item_site = {}
+    if site_warn:
+        seen_w = set()
+        site_warn = [w for w in site_warn if (k := (w["system"], w["what"])) not in seen_w and not seen_w.add(k)]
     hauling = bool(site and data.get("haul", True))
-    # Reactions can run in another structure (a Tatara next to the Sotiyo): what's there
-    # counts as on hand too, and hauls go wherever each material is used.
-    rsite = data.get("react_site") if site else None
     rsite = rsite if rsite and rsite != site else None
-    homes = {site, rsite} - {None}
+    homes = {site, rsite, *item_site.values()} - {None}
     on_hand: dict[int, int] = {}
     at_home: dict[int, dict[int, int]] = {h: {} for h in homes}
     others: dict[int, dict[int, int]] = {}            # {structure: {type: units}}
@@ -955,7 +990,7 @@ def _compute(db: Session, data: dict) -> Result:
     # other places; with it off, what still has to be bought but sits elsewhere.
     after: dict = {}
     if hauling:
-        moves, after = supply.plan_hauls(p, site, rsite, at_home, others)
+        moves, after = supply.plan_hauls(p, site, rsite, at_home, others, item_site)
     else:
         moves = {(src, site): d for src, d in supply.allocate(dict(p.buy), others).items()} if site else {}
     # Groups bought by depth: price them again for the quantity actually bought.
@@ -1022,7 +1057,7 @@ def _compute(db: Session, data: dict) -> Result:
         assets_at=supply.assets_synced(db) if chosen_places else (None, None), all_ids=seen | products,
         hauls=supply.haul_lists(db, moves, price, {k: v.name for k, v in tinfo.items()}, site_places)
         + supply.haul_lists(db, after, price, {k: v.name for k, v in tinfo.items()}, {}, stage="after"),
-        react_site=rsite,
+        react_site=rsite, site_warn=site_warn, build_in=build_in,
         hauling=hauling, home_watch=home_wid, build_site=site, never=never, always=always,
         site_units={st: sum(d.values()) for (_w, st), d in chosen_sites.items()},
         stock_places={w: sum(d.values()) for w, d in places.items()}, manual=manual, manual_bad=manual_bad, gas=gas, alchemy=alch, alchemy_credit=alch_credit)

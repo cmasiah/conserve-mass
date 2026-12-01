@@ -280,19 +280,14 @@
         </div>
       </details>
       <span class="spacer"></span>
-      <label class="small" title="The structure you build in. Stock anywhere in it counts as on hand; stock in other structures is hauled over (a local move in the same system, a jump freighter haul from other systems)">Build at
-        <select name="build_site">
-          <option value="">anywhere (one pile)</option>
-          {% for b in build_sites or [] %}<option value="{{ b.id }}" {{ 'selected' if res.build_site == b.id }}>{{ b.name }}{% if b.units %} · {{ '{:,}'.format(b.units) }} units{% endif %}</option>{% endfor %}
-        </select></label>
-      {% if res.build_site and rx_steps %}<label class="small" title="The structure your reactions run in (a Tatara, say). Reaction inputs are hauled there, and the reaction products on to where you build">React at
-        <select name="react_site">
-          <option value="">same structure</option>
-          {% for b in build_sites or [] %}{% if b.id != res.build_site %}<option value="{{ b.id }}" {{ 'selected' if res.react_site == b.id }}>{{ b.name }}{% if b.units %} · {{ '{:,}'.format(b.units) }} units{% endif %}</option>{% endif %}{% endfor %}
-        </select></label>{% endif %}
+      {% if res.build_site %}<span class="small site-chip" title="From Settings: the structure marked Manufacturing in your Build system{{ ', and the one marked Reactions in your Reactions system' if res.react_site }}. Stock in them counts as on hand; stock elsewhere is hauled over.">🏭 {{ home_label }}{% if res.react_site %} · ⚗ {{ react_label }}{% endif %}</span>{% endif %}
       {% else %}<span class="small muted">Watch places on Industry › Assets to use them here.</span>{% endif %}
     {% endif %}
   </div>
+  {% for w in res.site_warn or [] %}
+  <div class="callout warn-box small site-warn">⚠ {{ w.system }} has no structure marked for <strong>{{ w.what }}</strong>, so stock isn't split by structure and nothing is hauled{{ ' for it' if w.what == 'Manufacturing' and res.build_site }}.
+    <a href="?tab=settings#hub-{{ w.system_id }}">Mark one in Settings</a></div>
+  {% endfor %}
   {% if sc.mode != 'none' %}
   <details class="manual-stock" id="manual-stock" {{ 'open' if sc.mode == 'pasted' and not sc.manual }}>
     <summary class="manual-head">Manual Stockpile Input{% if res.manual %} <span class="pill small">{{ res.manual | length }} item type{{ 's' if res.manual | length != 1 }}</span>{% endif %}{% if sc.mode == 'watched' %} <span class="small muted">added on top of your stockpiles</span>{% endif %}</summary>

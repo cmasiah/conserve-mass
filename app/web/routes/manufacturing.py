@@ -246,20 +246,6 @@ def _isk_amount(text: str) -> float | None:
     return v if v > 0 else None
 
 
-def _build_sites(db: Session, res: mfg.Result) -> list[dict]:
-    """Structures you can build at: where your watched stock sits, plus your registered
-    manufacturing structures. Most stock first."""
-    from app.models import MfgStructure
-    units = dict(res.site_units or {})
-    ids = set(units) | {m.structure_id for m in db.scalars(select(MfgStructure))}
-    if res.build_site:
-        ids.add(res.build_site)
-    info = supply.site_info(db, ids)
-    out = [{"id": i, "name": info[i]["name"], "system": info[i]["system"], "units": units.get(i, 0)}
-           for i in ids]
-    return sorted(out, key=lambda d: (-d["units"], d["system"], d["name"]))
-
-
 def _shop_sections(res: mfg.Result, buffered: dict[int, int], cat_of: dict[int, str | None]) -> list[dict]:
     """The shopping list split by material category (Minerals, Datacores, ...), each
     section its own 'Name Quantity' block for multibuy / Janice."""
@@ -356,7 +342,6 @@ async def page(request: Request, tab: str = "build", db: Session = Depends(get_d
     if data["rows"] and st.get("blueprints"):
         res = mfg.compute(db, data)
         ctx["res"] = res
-        ctx["build_sites"] = _build_sites(db, res)
         ctx["row_names"] = mfg.names(db, {r["type_id"] for r in data["rows"]})
         ctx["tree"] = _tree(db, res, data)
         ctx["quick_buy"] = _quick_buy(db, res, data)

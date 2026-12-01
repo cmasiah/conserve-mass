@@ -113,7 +113,7 @@
 </div>
 {% if not hubs %}<p class="small warn-text">None of the hubs are on the star map yet (Jump Planner › download the star map), or the names are misspelt.</p>{% endif %}
 {% for h in hub_rows %}{% set sys = h.system %}
-<section class="card hub-card">
+<section class="card hub-card" id="hub-{{ sys.system_id }}">
   <div class="hub-head">
     <h3>{{ sys.name }} <span class="sec-t {{ 'hs' if sys.security >= 0.45 else ('ls' if sys.security > 0 else 'ns') }}">{{ '%.1f' | format(sys.security) }}</span>
       <span class="small muted">{{ calc.security_band(sys.security, sys.system_id) }}sec · rigs ×{{ calc.MFG_SEC[calc.security_band(sys.security, sys.system_id)] }} (reactor ×{{ calc.REACTION_SEC[calc.security_band(sys.security, sys.system_id)] }})</span></h3>
