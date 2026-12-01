@@ -501,3 +501,4 @@ body:not(.with-nav) .proj-drawer { left: 0; }
 .stock-row > .spacer { flex: 1; }
 .haul-stage { margin: 10px 0 6px; font-size: 13px; color: var(--muted); text-transform: uppercase; letter-spacing: .05em; }
 .haul-hidden { display: flex; align-items: center; gap: 10px; padding: 8px 14px; }
+.scale-check { margin-top: 12px; } .scale-check > summary { cursor: pointer; color: var(--accent-2); } .scale-body { margin-top: 8px; }

@@ -798,6 +798,10 @@
     </table>
   </div>
   {% if m.per_unit %}<p class="small money-unit">Per unit: costs <strong>{{ m.per_unit.cost | isk }}</strong> to make · sells for {{ m.per_unit.gross | isk }} · brings <strong>{{ m.per_unit.net | isk }}</strong> after fees and shipping → <strong class="{{ 'ok-text' if m.per_unit.net > m.per_unit.cost else 'bad-text' }}">{{ (m.per_unit.net - m.per_unit.cost) | isk }}</strong> each.</p>{% endif %}
+  <details class="scale-check" id="scale-check" data-src="/industry/manufacturing/scale-check">
+    <summary class="small">1× vs 2× check: why building two isn't simply twice one</summary>
+    <div class="scale-body small muted">Working it out…</div>
+  </details>
 </section>
 <section class="card" id="sell">
   <div class="sec-head"><h3>Selling</h3><span class="small muted">Contracts: your price, nothing off. Market: one tick under the cheapest sell order, less your fees (<a href="?tab=settings#prices">Settings</a>); Jita also less shipping from Fountain.</span></div>

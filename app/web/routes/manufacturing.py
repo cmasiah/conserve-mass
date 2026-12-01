@@ -594,6 +594,52 @@ def _quick_buy(db: Session, res: mfg.Result, data: dict) -> list[dict]:
             for g, items in sorted(groups.items())]
 
 
+def scale_check(db: Session, data: dict) -> dict:
+    """Cost the build as entered and with every quantity doubled, item by item: where does
+    two cost less than twice one? Bought materials at their price, made items by their job
+    fees, plus spares (made but not used, which count for nothing)."""
+    import copy
+    one = mfg.compute(db, data)
+    d2 = copy.deepcopy(data)
+    for r in d2["rows"]:
+        r["units"] = r["units"] * 2
+    two = mfg.compute(db, d2)
+
+    def costs(res: mfg.Result) -> dict[int, float]:
+        out: dict[int, float] = {}
+        for t, n in res.before.buy.items():
+            out[t] = out.get(t, 0) + n * res.price.get(t, 0)
+        for st in res.before.steps:
+            if st.fee:
+                out[st.type_id] = out.get(st.type_id, 0) + st.fee.total
+        return out
+    c1, c2 = costs(one), costs(two)
+    spare1 = {st.type_id: st.excess for st in one.before.steps if st.row is None and st.excess}
+    rows = []
+    for t in set(c1) | set(c2):
+        saved = 2 * c1.get(t, 0) - c2.get(t, 0)
+        if abs(saved) < 1:
+            continue
+        why = ("made in whole runs: one build leaves " + f"{spare1[t]:,}" + " spare") if t in spare1 else \
+              ("price changes with the amount bought" if abs(one.price.get(t, 0) - two.price.get(t, 0)) > 1e-6
+               else "rounding per job")
+        rows.append({"type_id": t, "name": one.names.get(t, str(t)), "one": c1.get(t, 0), "two": c2.get(t, 0),
+                     "saved": saved, "why": why})
+    rows.sort(key=lambda r: -r["saved"])
+    total = 2 * one.total_before - two.total_before
+    return {"rows": rows[:25], "more": max(0, len(rows) - 25), "total": total,
+            "one": one.total_before, "two": two.total_before,
+            "profit1": one.profit, "profit2": two.profit}
+
+
+@router.get("/scale-check")
+def scale_check_view(request: Request, db: Session = Depends(get_db)):
+    data = mfg.project_data(mfg.draft(db))
+    from app.web.templating import templates          # not render(): it would eat a flash
+    sc = scale_check(db, data) if data["rows"] else None
+    return templates.TemplateResponse(request, "partials/mfg_scale.html", {"sc": sc})
+
+
 @router.get("/freshness")
 def freshness(db: Session = Depends(get_db)):
     """The ESI & Stockpile bar: age of the staler of the two, so the bar can cycle on its own."""

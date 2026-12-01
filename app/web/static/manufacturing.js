@@ -403,3 +403,14 @@ document.addEventListener('change', e => {
   setInterval(draw, 10000);
   setInterval(poll, 60000);
 })();
+
+// 1× vs 2× check: worked out only when opened (it costs the build twice).
+document.addEventListener('toggle', async e => {
+  const d = e.target;
+  if (!d.matches || !d.matches('details.scale-check') || !d.open || d.dataset.loaded) return;
+  d.dataset.loaded = '1';
+  try {
+    const r = await fetch(d.dataset.src, { credentials: 'same-origin' });
+    d.querySelector('.scale-body').innerHTML = r.ok ? await r.text() : 'Could not work it out.';
+  } catch (err) { d.querySelector('.scale-body').textContent = 'Could not work it out.'; }
+}, true);

@@ -1039,3 +1039,14 @@ def test_react_at_another_structure_routes_hauls_by_use(client, seeded, monkeypa
     assert "Haul plan hidden" in client.get("/industry/manufacturing").text
     client.post("/industry/manufacturing/haul/hide", data={"csrf": csrf, "hidden": "0"})
     assert "Haul plan hidden" not in client.get("/industry/manufacturing").text
+
+
+def test_scale_check_explains_two_vs_one(client, seeded, monkeypatch):
+    from app.services import mfg
+    from app.web.routes.manufacturing import scale_check
+    _naglfar_x2(client, seeded, monkeypatch)
+    sc = scale_check(seeded, mfg.project_data(mfg.draft(seeded)))
+    assert sc["total"] == pytest.approx(2 * sc["one"] - sc["two"])
+    assert all(r["saved"] for r in sc["rows"]) and sc["rows"] == sorted(sc["rows"], key=lambda r: -r["saved"])
+    r = client.get("/industry/manufacturing/scale-check")
+    assert r.status_code == 200 and "Twice the build costs" in r.text
