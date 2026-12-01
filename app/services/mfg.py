@@ -762,6 +762,7 @@ class Result:
     never: set = None                  # made items the settings say to always buy
     always: set = None                 # components: always built, valued at build cost
     site_units: dict = None            # {structure: units in the chosen watched places}
+    react_site: int | None = None      # where reactions run, if not the build structure
 
     @property
     def total(self) -> float:
@@ -867,22 +868,35 @@ def compute(db: Session, data: dict) -> Result:
         home_wid = choice["home"]
         site = supply.watch_site(db, db.get(supply.AssetWatch, home_wid))
     hauling = bool(site and data.get("haul", True))
+    # Reactions can run in another structure (a Tatara next to the Sotiyo): what's there
+    # counts as on hand too, and hauls go wherever each material is used.
+    rsite = data.get("react_site") if site else None
+    rsite = rsite if rsite and rsite != site else None
+    homes = {site, rsite} - {None}
     on_hand: dict[int, int] = {}
+    at_home: dict[int, dict[int, int]] = {h: {} for h in homes}
     others: dict[int, dict[int, int]] = {}            # {structure: {type: units}}
     site_places: dict[int, list[str]] = {}
     labels = {w.id: w.label or f"Watched {w.kind}" for w in supply.stockpiles(db)} if by_site else {}
     for (w, st), d in chosen_sites.items():
-        tgt = on_hand if (not site or st == site) else others.setdefault(st, {})
+        home = not site or st in homes
         for t, n in d.items():
-            tgt[t] = tgt.get(t, 0) + n
-        if site and st != site and labels.get(w) and labels[w] not in site_places.setdefault(st, []):
+            if home:
+                on_hand[t] = on_hand.get(t, 0) + n
+                if site:
+                    at_home[st][t] = at_home[st].get(t, 0) + n
+            else:
+                o = others.setdefault(st, {})
+                o[t] = o.get(t, 0) + n
+        if site and not home and labels.get(w) and labels[w] not in site_places.setdefault(st, []):
             site_places[st].append(labels[w])
     manual, manual_bad = (supply.manual_stock(db, choice["manual"])
                           if choice["mode"] != "none" and choice["manual"].strip() else ({}, []))
     for t, n in manual.items():
         on_hand[t] = on_hand.get(t, 0) + n
+        if site:
+            at_home[site][t] = at_home[site].get(t, 0) + n
     which = choice["mode"] if (chosen_places or manual) else ""
-    local = dict(on_hand)
     if hauling:
         for d in others.values():
             for t, n in d.items():
@@ -915,11 +929,11 @@ def compute(db: Session, data: dict) -> Result:
 
     # Hauls: with hauling on, whatever the build stockpile couldn't cover came from the
     # other places; with it off, what still has to be bought but sits elsewhere.
+    after: dict = {}
     if hauling:
-        remote = {t: used - min(local.get(t, 0), used) for t, used in p.from_stock.items()}
-        moves = supply.allocate({t: n for t, n in remote.items() if n > 0}, others)
+        moves, after = supply.plan_hauls(p, site, rsite, at_home, others)
     else:
-        moves = supply.allocate(dict(p.buy), others) if site else {}
+        moves = {(src, site): d for src, d in supply.allocate(dict(p.buy), others).items()} if site else {}
     # Groups bought by depth: price them again for the quantity actually bought.
     qty = {t: max(before.need.get(t, 0), p.buy.get(t, 0)) for t in set(before.need) | set(p.buy)}
     if supply.depth_types(db, set(qty), s):
@@ -974,8 +988,9 @@ def compute(db: Session, data: dict) -> Result:
         stock_start=start, stock_used=used, stock_end=start - used + spare, spare_value=spare,
         coverage=supply.coverage(db, p.steps), prices_at=supply.prices_age(db, seen | products),
         assets_at=supply.assets_synced(db) if chosen_places else (None, None), all_ids=seen | products,
-        hauls=supply.haul_lists(db, moves, price, {k: v.name for k, v in tinfo.items()}, site,
-                                site_places) if moves else [],
+        hauls=supply.haul_lists(db, moves, price, {k: v.name for k, v in tinfo.items()}, site_places)
+        + supply.haul_lists(db, after, price, {k: v.name for k, v in tinfo.items()}, {}, stage="after"),
+        react_site=rsite,
         hauling=hauling, home_watch=home_wid, build_site=site, never=never, always=always,
         site_units={st: sum(d.values()) for (_w, st), d in chosen_sites.items()},
         stock_places={w: sum(d.values()) for w, d in places.items()}, manual=manual, manual_bad=manual_bad, gas=gas, alchemy=alch, alchemy_credit=alch_credit)

@@ -714,20 +714,84 @@ def allocate(wanted: dict[int, int], places: dict[int, dict[int, int]]) -> dict[
     return {w: d for w, d in out.items() if d}
 
 
-def haul_lists(db: Session, moves: dict[int, dict[int, int]], price: dict[int, float],
-               names: dict[int, str], home_site: int | None = None,
-               labels: dict[int, list[str]] | None = None) -> list[dict]:
-    """One list per structure to haul from: items, m3 (packaged), value, its system, and
-    how: "local" (same system: a blockade runner, DST or freighter by volume) or "jump"
-    (another system: a jump freighter haul). `labels`: the watched places in each."""
+def plan_hauls(plan, site: int, rsite: int | None, at_home: dict[int, dict[int, int]],
+               others: dict[int, dict[int, int]]) -> tuple[dict, dict]:
+    """Where stock has to move, by where each material is used: reaction inputs to the
+    reaction structure, manufacturing inputs to the build structure. Stock already where
+    it's used stays put. Returns (before you start, after reactions): {(from, to): {type: n}}.
+    After reactions: what the reactions make for manufacturing, reaction -> build structure."""
+    from collections import defaultdict as dd
+    use = {"reaction": dd(int), "manufacturing": dd(int)}
+    made_by_rx = dd(int)
+    for st in plan.steps:
+        act = "reaction" if st.recipe.activity == "reaction" else "manufacturing"
+        for m, q in st.materials.items():
+            use[act][m] += q
+        if act == "reaction":
+            made_by_rx[st.type_id] += st.runs * st.recipe.units_per_run
+    dest = {"reaction": rsite or site, "manufacturing": site}
+    moves: dict = dd(lambda: dd(int))
+    to_build_from_stock = dd(int)
+    for t, used in plan.from_stock.items():
+        left = used
+        want = {a: use[a].get(t, 0) for a in ("reaction", "manufacturing")}
+        if not any(want.values()):                 # a build-list product taken from stock
+            want["manufacturing"] = used
+        avail = {h: dict(d) for h, d in at_home.items()}
+        # 1) what already sits where it's used
+        for a in ("reaction", "manufacturing"):
+            h = dest[a]
+            take = min(want[a], avail.get(h, {}).get(t, 0), left)
+            if take:
+                want[a] -= take; left -= take; avail[h][t] -= take
+                if a == "manufacturing":
+                    to_build_from_stock[t] += take
+        # 2) the other home structure, then 3) everywhere else
+        for a in ("reaction", "manufacturing"):
+            h = dest[a]
+            for src in [x for x in at_home if x != h] + sorted(others, key=lambda w: -others[w].get(t, 0)):
+                if want[a] <= 0 or left <= 0:
+                    break
+                pool = avail.get(src) if src in avail else others[src]
+                take = min(want[a], pool.get(t, 0) - (0 if src in avail else moves_taken(moves, src, t)), left)
+                if take > 0:
+                    moves[(src, h)][t] += take
+                    want[a] -= take; left -= take
+                    if src in avail:
+                        avail[src][t] -= take
+                    if a == "manufacturing":
+                        to_build_from_stock[t] += take
+    after: dict = {}
+    if rsite:
+        out = {}
+        for t, n in made_by_rx.items():
+            need_m = use["manufacturing"].get(t, 0) - to_build_from_stock.get(t, 0)
+            if need_m > 0:
+                out[t] = min(n, need_m)
+        if out:
+            after = {(rsite, site): out}
+    return ({k: dict(v) for k, v in moves.items() if v}, after)
+
+
+def moves_taken(moves: dict, src: int, t: int) -> int:
+    return sum(d.get(t, 0) for (f, _to), d in moves.items() if f == src)
+
+
+def haul_lists(db: Session, moves: dict, price: dict[int, float], names: dict[int, str],
+               labels: dict[int, list[str]] | None = None, stage: str = "before") -> list[dict]:
+    """One list per move {(from structure, to structure): {type: n}}: items, m3 (packaged),
+    value, and how: "local" (same system: a blockade runner, DST or freighter by volume)
+    or "jump" (another system: a jump freighter haul). `labels`: the watched places in
+    each source. stage: "before" you start, or "after" reactions."""
+    if not moves:
+        return []
     ids = {t for d in moves.values() for t in d}
     tinfo = {t.type_id: t for t in db.scalars(select(SdeType).where(SdeType.type_id.in_(ids)))} if ids else {}
-    sites = site_info(db, set(moves) | {home_site})
-    home_sys = sites.get(home_site, {}).get("system_id") if home_site else None
-    home_sys_name = sites.get(home_site, {}).get("system", "") if home_site else ""
+    sites = site_info(db, {s for k in moves for s in k})
     out = []
-    for site, items in moves.items():
-        info = sites.get(site, {"name": f"Structure {site}", "system": "", "system_id": None})
+    for (src, dst), items in moves.items():
+        info = sites.get(src, {"name": f"Structure {src}", "system": "", "system_id": None})
+        to = sites.get(dst, {"name": f"Structure {dst}", "system": "", "system_id": None})
         rows = []
         for tid, n in sorted(items.items(), key=lambda kv: names.get(kv[0], "")):
             t = tinfo.get(tid)
@@ -735,12 +799,11 @@ def haul_lists(db: Session, moves: dict[int, dict[int, int]], price: dict[int, f
             rows.append({"type_id": tid, "name": names.get(tid, f"Type {tid}"), "qty": n,
                          "m3": vol, "value": n * price.get(tid, 0)})
         m3 = sum(r["m3"] for r in rows)
-        same = bool(info["system"]) and ((home_sys is not None and info["system_id"] == home_sys)
-                                         or (bool(home_sys_name) and info["system"] == home_sys_name))
-        places = (labels or {}).get(site) or []
-        out.append({"site_id": site, "label": info["name"], "places": places,
-                    "system": info["system"], "items": rows, "m3": m3,
-                    "value": sum(r["value"] for r in rows),
+        same = bool(info["system"]) and ((to["system_id"] is not None and info["system_id"] == to["system_id"])
+                                         or (bool(to["system"]) and info["system"] == to["system"]))
+        out.append({"site_id": src, "label": info["name"], "places": (labels or {}).get(src) or [],
+                    "system": info["system"], "to_site": dst, "to_label": to["name"], "to_system": to["system"],
+                    "items": rows, "m3": m3, "value": sum(r["value"] for r in rows), "stage": stage,
                     "how": "local" if same else "jump", "ship": local_ship(m3) if same else "Jump freighter"})
     return sorted(out, key=lambda h: (h["how"] != "local", -h["value"]))
 

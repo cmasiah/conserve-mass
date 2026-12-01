@@ -259,6 +259,11 @@
           <option value="">anywhere (one pile)</option>
           {% for b in build_sites or [] %}<option value="{{ b.id }}" {{ 'selected' if res.build_site == b.id }}>{{ b.name }}{% if b.units %} · {{ '{:,}'.format(b.units) }} units{% endif %}</option>{% endfor %}
         </select></label>
+      {% if res.build_site and rx_steps %}<label class="small" title="The structure your reactions run in (a Tatara, say). Reaction inputs are hauled there, and the reaction products on to where you build">React at
+        <select name="react_site">
+          <option value="">same structure</option>
+          {% for b in build_sites or [] %}{% if b.id != res.build_site %}<option value="{{ b.id }}" {{ 'selected' if res.react_site == b.id }}>{{ b.name }}{% if b.units %} · {{ '{:,}'.format(b.units) }} units{% endif %}</option>{% endif %}{% endfor %}
+        </select></label>{% endif %}
       {% else %}<span class="small muted">Watch places on Industry › Assets to use them here.</span>{% endif %}
     {% endif %}
     {% set jobs_on = data.get('use_jobs', True) %}
@@ -285,40 +290,48 @@
 </div>
 {% endif %}
 {% if res.build_site and (res.hauls or res.hauling) %}
-{% set h_m3 = res.hauls | sum(attribute='m3') %}{% set h_isk = res.hauls | sum(attribute='value') %}
-<section class="card haul-card {{ 'haul-on' if res.hauling }}" id="haul">
-  <div class="sec-head"><h3>🚚 Hauling to {{ home_label }}</h3>
-    {% if home_system %}<span class="small muted">{{ home_system }}</span>{% endif %}
-    <span class="spacer"></span>
-    <form method="post" action="/industry/manufacturing/haul" class="inline auto">
-      <input type="hidden" name="csrf" value="{{ csrf }}">
-      <button name="haul" value="{{ '0' if res.hauling else '1' }}" class="toggle {{ 'on' if res.hauling }}" aria-pressed="{{ 'true' if res.hauling else 'false' }}">{{ '✓' if res.hauling else '○' }} Haul from other stockpiles before buying</button></form>
-    {% if res.hauls %}<form method="post" action="/industry/manufacturing/tasks/haul" class="inline auto"><input type="hidden" name="csrf" value="{{ csrf }}">
-      <button class="small primary" title="One task per place to haul from, on the task list below">Create haul tasks</button></form>{% endif %}
-  </div>
-  {% if res.hauling %}
-    <p class="haul-say">{% if res.hauls %}{{ home_label }} doesn't hold enough. This plan uses <strong>{{ h_isk | isk }}</strong> of stock from {{ res.hauls | length }} other place{{ 's' if res.hauls | length != 1 }}: haul <strong>{{ '{:,.0f}'.format(h_m3) }} m³</strong> to {{ home_label }} first.{% else %}{{ home_label }} holds everything it can; nothing to haul.{% endif %}
-      {% if p.buy %}Still to buy: <strong>{{ res.material_cost | isk }}</strong> ({{ p.buy | length }} item type{{ 's' if p.buy | length != 1 }}).{% else %}Nothing left to buy.{% endif %}</p>
-  {% else %}
-    <p class="haul-say">{{ home_label }} is short on {{ p.buy | length }} item type{{ 's' if p.buy | length != 1 }}. <strong>{{ h_isk | isk }}</strong> of it sits in other stockpiles ({{ '{:,.0f}'.format(h_m3) }} m³): haul it instead of buying, or buy it all ({{ res.material_cost | isk }}).
-      Switch on <em>Haul from other stockpiles</em> to plan with it.</p>
-  {% endif %}
-  <div class="haul-grid">
-  {% for h in res.hauls %}
+{% set first = res.hauls | selectattr('stage', 'equalto', 'before') | list %}{% set later = res.hauls | selectattr('stage', 'equalto', 'after') | list %}
+{% set h_m3 = first | sum(attribute='m3') %}{% set h_isk = first | sum(attribute='value') %}
+{% macro haul_box(h) -%}
     <div class="haul-src">
-      <div class="haul-head"><strong>From {{ h.label }}</strong>{% if h.system %} <span class="muted small">{{ h.system }}</span>{% endif %}
+      <div class="haul-head"><strong>{{ h.label }}</strong> <span class="muted">→</span> <strong>{{ h.to_label }}</strong>
         <span class="spacer"></span>
         {% if h.how == 'local' %}<span class="pill small haul-ship" title="Same system: up to 9,000 m³ fits a blockade runner, up to 45,000 m³ a deep space transport, more needs a freighter">🚀 {{ h.ship }}</span>
-        {% elif h.system and home_system %}<a class="btn small" href="/jump?tab=route&frm={{ h.system | urlencode }}&to={{ home_system | urlencode }}" title="Another system: plan the jump freighter haul {{ h.system }} → {{ home_system }}">JF haul plan ↗</a>{% else %}<span class="pill small">jump freighter</span>{% endif %}</div>
+        {% elif h.system and h.to_system %}<a class="btn small" href="/jump?tab=route&frm={{ h.system | urlencode }}&to={{ h.to_system | urlencode }}" title="Another system: plan the jump freighter haul {{ h.system }} → {{ h.to_system }}">JF haul plan ↗</a>{% else %}<span class="pill small">jump freighter</span>{% endif %}</div>
       {% if h.places %}<div class="small muted">from {{ h.places | join(', ') }}</div>{% endif %}
       <div class="small muted">{{ h['items'] | length }} item type{{ 's' if h['items'] | length != 1 }} · {{ '{:,.1f}'.format(h.m3) }} m³ · {{ h.value | isk }}</div>
       <table class="mfg-table haul-items"><tbody>
         {% for r in h['items'] %}<tr><td>{{ icon(r.type_id, 18) }} {{ r.name }}</td><td class="num">{{ '{:,}'.format(r.qty) }}</td><td class="num small muted">{{ '{:,.1f}'.format(r.m3) }} m³</td></tr>{% endfor %}
       </tbody></table>
     </div>
-  {% endfor %}
+{%- endmacro %}
+{% if data.get('haul_hidden') %}
+<div class="card haul-hidden small muted" id="haul">🚚 Haul plan hidden{% if res.hauls %} ({{ res.hauls | length }} haul{{ 's' if res.hauls | length != 1 }}){% endif %}
+  <form method="post" action="/industry/manufacturing/haul/hide" class="inline auto"><input type="hidden" name="csrf" value="{{ csrf }}"><button class="small" name="hidden" value="0">Show</button></form></div>
+{% else %}
+<section class="card haul-card {{ 'haul-on' if res.hauling }}" id="haul">
+  <div class="sec-head"><h3>🚚 Hauls</h3>
+    <span class="small muted">build at {{ home_label }}{% if res.react_site %} · react at {{ react_label }}{% endif %}</span>
+    <span class="spacer"></span>
+    <form method="post" action="/industry/manufacturing/haul" class="inline auto">
+      <input type="hidden" name="csrf" value="{{ csrf }}">
+      <button name="haul" value="{{ '0' if res.hauling else '1' }}" class="toggle {{ 'on' if res.hauling }}" aria-pressed="{{ 'true' if res.hauling else 'false' }}">{{ '✓' if res.hauling else '○' }} Haul from other stockpiles before buying</button></form>
+    {% if res.hauls %}<form method="post" action="/industry/manufacturing/tasks/haul" class="inline auto"><input type="hidden" name="csrf" value="{{ csrf }}">
+      <button class="small primary" title="One task per haul, on the task list below">Create haul tasks</button></form>{% endif %}
+    <form method="post" action="/industry/manufacturing/haul/hide" class="inline auto"><input type="hidden" name="csrf" value="{{ csrf }}"><button class="small" name="hidden" value="1" title="Hide the haul plan for this build">✕ Hide</button></form>
   </div>
+  {% if res.hauling %}
+    <p class="haul-say">{% if first %}Move <strong>{{ '{:,.0f}'.format(h_m3) }} m³</strong> ({{ h_isk | isk }} of your stock) to where it's used before you start{% if res.react_site %}: reaction inputs to {{ react_label }}, manufacturing inputs to {{ home_label }}{% endif %}.{% else %}Everything from stock is already where it's used.{% endif %}
+      {% if later %}After reacting, haul the reaction products to {{ home_label }}.{% endif %}
+      {% if p.buy %}Still to buy: <strong>{{ res.material_cost | isk }}</strong>.{% endif %}</p>
+  {% else %}
+    <p class="haul-say">{{ home_label }} is short on {{ p.buy | length }} item type{{ 's' if p.buy | length != 1 }}. <strong>{{ h_isk | isk }}</strong> of it sits in other stockpiles ({{ '{:,.0f}'.format(h_m3) }} m³): haul it instead of buying, or buy it all ({{ res.material_cost | isk }}).
+      Switch on <em>Haul from other stockpiles</em> to plan with it.</p>
+  {% endif %}
+  {% if first %}{% if later %}<h4 class="haul-stage">1 · Before you start</h4>{% endif %}<div class="haul-grid">{% for h in first %}{{ haul_box(h) }}{% endfor %}</div>{% endif %}
+  {% if later %}<h4 class="haul-stage">{{ '2 · ' if first }}After reactions</h4><div class="haul-grid">{% for h in later %}{{ haul_box(h) }}{% endfor %}</div>{% endif %}
 </section>
+{% endif %}
 {% endif %}
 <section class="card" id="buy">
   <div class="sec-head buy-head">

@@ -502,7 +502,7 @@ def test_short_build_stockpile_calls_out_hauls_and_makes_tasks(client, seeded, m
     assert sugg == {"R3W-XU - Keepstar": {TRIT: min(500, res.plan.buy[TRIT])}}
     assert res.hauls[0]["how"] == "jump" and res.hauls[0]["places"] == ["Staging"]
     page = client.get("/industry/manufacturing").text
-    assert "Hauling to AC2E-3 - Sotiyo" in page and "is short on" in page
+    assert "build at AC2E-3 - Sotiyo" in page and "is short on" in page
     assert "/jump?tab=route&amp;frm=R3W-XU&amp;to=AC2E-3" in page or "/jump?tab=route&frm=R3W-XU&to=AC2E-3" in page
     # On (the default): the plates and Tritanium in Staging cover the build, and are listed.
     client.post("/industry/manufacturing/haul", data={"csrf": csrf, "haul": "1"})
@@ -1006,3 +1006,36 @@ def test_build_at_structure_local_moves_and_rule_matching(client, seeded, monkey
 def test_freshness_endpoint(client, seeded, monkeypatch):
     r = client.get("/industry/manufacturing/freshness")
     assert r.status_code == 200 and set(r.json()) == {"age", "state"}
+
+
+def test_react_at_another_structure_routes_hauls_by_use(client, seeded, monkeypatch):
+    from app.models import Asset, AssetWatch, Location, MfgTask
+    from app.services import mfg
+    csrf = _naglfar_x2(client, seeded, monkeypatch)
+    SOT_S, TAT_S = 1_035_000_000_021, 1_035_000_000_022
+    for lid, name in ((SOT_S, "AC2E-3 - Sotiyo"), (TAT_S, "AC2E-3 - Tatara")):
+        seeded.add(Location(location_id=lid, kind="structure", name=name, system_name="AC2E-3", system_id=30000001))
+    seeded.add_all([AssetWatch(kind="site", target_id=SOT_S, label="Sotiyo"), AssetWatch(kind="site", target_id=TAT_S, label="Tatara")])
+    seeded.add(Asset(item_id=1, owner_type="character", owner_id=1, type_id=GAS, quantity=50, location_id=SOT_S, site_id=SOT_S))
+    seeded.add(Asset(item_id=2, owner_type="character", owner_id=1, type_id=TRIT, quantity=300, location_id=TAT_S, site_id=TAT_S))
+    seeded.commit()
+    client.post("/industry/manufacturing/stock", data={"csrf": csrf, "stock_mode": "watched",
+                                                       "build_site": str(SOT_S), "react_site": str(TAT_S)})
+    seeded.expire_all()
+    res = mfg.compute(seeded, mfg.project_data(mfg.draft(seeded)))
+    assert res.react_site == TAT_S
+    hauls = {(h["site_id"], h["to_site"], h["stage"]): {r["type_id"]: r["qty"] for r in h["items"]} for h in res.hauls}
+    assert hauls[(SOT_S, TAT_S, "before")] == {GAS: 50}          # gas goes to the reactions
+    assert hauls[(TAT_S, SOT_S, "before")] == {TRIT: 300}        # minerals go to the Sotiyo
+    assert GEL in hauls[(TAT_S, SOT_S, "after")]                 # reacted, then hauled over
+    page = client.get("/industry/manufacturing").text
+    assert "After reactions" in page and "react at AC2E-3 - Tatara" in page
+    client.post("/industry/manufacturing/tasks/haul", data={"csrf": csrf})
+    seeded.expire_all()
+    titles = sorted(t.title for t in seeded.scalars(select(MfgTask)))
+    assert any("after reacting" in t for t in titles) and len(titles) == 3
+    # Hide the plan, then show it again.
+    client.post("/industry/manufacturing/haul/hide", data={"csrf": csrf, "hidden": "1"})
+    assert "Haul plan hidden" in client.get("/industry/manufacturing").text
+    client.post("/industry/manufacturing/haul/hide", data={"csrf": csrf, "hidden": "0"})
+    assert "Haul plan hidden" not in client.get("/industry/manufacturing").text
