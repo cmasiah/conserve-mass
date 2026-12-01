@@ -593,3 +593,43 @@ body.with-nav aside.side { z-index: 50; }
 .mc-kv small { font-size: 11px; color: var(--muted); font-weight: 500; }
 .mc-note { margin-top: 8px; font-size: 11.5px; color: var(--muted); }
 .mc-kv > em { text-align: right; font-style: normal; font-size: 10px; letter-spacing: .06em; text-transform: uppercase; color: var(--muted); }
+.site-chip { padding: 3px 10px; border-radius: 999px; border: 1px solid var(--line); color: var(--muted); white-space: nowrap; }
+.site-warn { margin-top: 8px; }
+/* Build in: compare hubs per item */
+.build-in > summary { list-style: none; cursor: pointer; display: inline-flex; align-items: center; gap: 6px; flex-wrap: wrap;
+  text-decoration: underline dotted rgba(79,179,217,.6); text-underline-offset: 3px; }
+.build-in > summary::-webkit-details-marker { display: none; }
+.bi-save { font-size: 10.5px; font-weight: 700; color: #56d364; padding: 0 6px; border-radius: 999px; border: 1px solid rgba(63,185,80,.45); }
+.pill.moved { color: var(--accent-2); border-color: rgba(79,179,217,.5); }
+.bi-pop { left: 0; right: auto; min-width: 380px; max-width: 460px; }
+.bi-table { width: 100%; border-collapse: collapse; margin: 8px 0; font-size: 12.5px; font-variant-numeric: tabular-nums; }
+.bi-table th { font-size: 10.5px; text-transform: uppercase; letter-spacing: .05em; color: var(--muted); text-align: left; padding: 3px 6px; }
+.bi-table td { padding: 5px 6px; border-top: 1px solid var(--line); white-space: nowrap; }
+.bi-table tr.cur td { background: rgba(232,163,60,.07); }
+.where-build { margin: 4px 0 12px; padding: 12px 14px; border-radius: 12px; border: 1px solid var(--line); background: rgba(255,255,255,.02); }
+.wb-table { width: 100%; margin-top: 4px; }
+.wb-sprint { margin-top: 14px; }
+.wb-moved { margin-bottom: 6px; color: var(--accent-2); }
+/* Settings: one label column, one field column, everything lined up */
+.set-form .set-row, .prices-form .set-row { display: grid; grid-template-columns: 200px 1fr; align-items: center; gap: 12px; }
+.set-form .set-row > span:first-child, .prices-form .set-row > span:first-child { flex: none; }
+.set-form .set-row > :not(:first-child), .prices-form .set-row > :not(:first-child) { justify-self: start; }
+.set-form .set-row > label, .prices-form .set-row > label { display: inline-flex; align-items: center; gap: 6px; }
+.how-to-line { margin: 0 0 12px; }
+/* Structures: every field in its own column, under its header */
+.struct-table { table-layout: fixed; width: 100%; }
+.struct-table col.c-name { width: 19%; } .struct-table col.c-use { width: 21%; }
+.struct-table col.c-rig { width: 82px; } .struct-table col.c-tax { width: 84px; } .struct-table col.c-x { width: 40px; }
+.struct-table td { vertical-align: middle; }
+.struct-table select { width: 100%; }
+.struct-table .tax-in { display: inline-flex; align-items: center; gap: 4px; white-space: nowrap; }
+.struct-table .tax-in input { width: 52px; text-align: right; }
+.struct-table .fams { display: flex; flex-wrap: wrap; gap: 4px 12px; }
+.struct-table .fam { display: inline-flex; align-items: center; gap: 5px; font-size: 12px; white-space: nowrap; }
+.struct-table .role-pins { gap: 4px; }
+.hub-head .toggle.small { padding: 3px 10px; font-size: 12px; }
+.hub-head .idx input { width: 56px; text-align: right; }
+.set-f { display: inline-flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+.set-f label { display: inline-flex; align-items: center; gap: 6px; }
+.set-f textarea { width: 220px; }
+.set-row .wide-in { width: 100%; max-width: 320px; box-sizing: border-box; justify-self: stretch; }
