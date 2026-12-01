@@ -269,7 +269,7 @@
     {% set jobs_on = data.get('use_jobs', True) %}
     {% if sc.mode != 'watched' or not stockpiles %}<span class="spacer"></span>{% endif %}
     <button name="use_jobs" value="{{ '0' if jobs_on else '1' }}" class="toggle jobs-toggle {{ 'on' if jobs_on }}" aria-pressed="{{ 'true' if jobs_on else 'false' }}"
-      title="Count what running jobs will deliver">{{ '✓ Running industry jobs' if jobs_on else '○ Industry jobs off' }}</button>
+      title="{{ 'Running manufacturing and reactions count towards production progress. Click to stop counting them.' if jobs_on else 'Active manufacturing does not count towards production progress until it is done and delivered to a watched hangar. Enable this to have active slots monitored for production progress.' }}">{{ '✓ Running industry jobs' if jobs_on else '○ Industry slots disabled' }}</button>
   </div>
   {% if sc.mode != 'none' %}
   <details class="manual-stock" id="manual-stock" {{ 'open' if sc.mode == 'pasted' and not sc.manual }}>
