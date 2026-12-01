@@ -1,4 +1,4 @@
-{% from "partials/mfg_prices.html" import cat_rows, ship_box, item_rules %}
+{% from "partials/mfg_prices.html" import cat_rows, ship_box, item_rules, auto_toggles %}
 {# Manufacturing › Settings. Expects: s, sde, public, hubs, hub_rows, kinds, structure_families, families, rfamilies, calc, groups, price_sources, sell_modes #}
 <div class="set-grid">
   <section class="card">
@@ -63,6 +63,7 @@
       <label><input class="qty tiny" name="decompress_yield" value="{{ s.decompress_yield }}" inputmode="decimal">% kept</label></div>
     <div class="set-row"><span>Unrefined reactions {% call info("Alchemy") %}<span class="tip-para">"Unrefined" formulas make an item that is reprocessed into the real one plus some of the inputs back. Set the reprocessing yield you get on them (refinery, rigs, skills).</span>{% endcall %}</span>
       <label><input class="qty tiny" name="alchemy_yield" value="{{ s.alchemy_yield }}" inputmode="decimal">% reprocessing yield</label></div>
+    {{ auto_toggles(s) }}
   </section>
   <section class="card">
     <h3>Selling</h3>

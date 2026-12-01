@@ -56,6 +56,8 @@ DEFAULTS = {
     "sell_source": "sell",             # Jita sell or buy as a product's market price
     "decompress_yield": 95.0,          # % of compressed gas left after decompressing
     "alchemy_yield": 50.0,             # % reprocessing yield on unrefined reaction products
+    "auto_compressed_gas": True,       # buy gas compressed wherever that's cheaper
+    "auto_unrefined": False,           # make reaction products the unrefined way where cheaper
 }
 INDUSTRY_STRUCTURES = tuple(calc.STRUCTURES)    # Raitaru, Azbel, Sotiyo, Athanor, Tatara
 CAPITAL_HULL_GROUPS = {"Carrier", "Dreadnought", "Lancer Dreadnought", "Force Auxiliary",
@@ -816,6 +818,28 @@ def tree_types(rec: dict[int, calc.Recipe], rows: list[dict]) -> set[int]:
 
 
 def compute(db: Session, data: dict) -> Result:
+    """The build, costed. With "auto unrefined" on, a first pass finds the reaction products
+    that are cheaper the unrefined way and the build is planned with those (unless you
+    picked the normal route for them)."""
+    s = settings(db)
+    if not s.get("auto_unrefined"):
+        return _compute(db, data)
+    first = _compute(db, data)
+    off = {int(x) for x in data.get("alchemy_off") or []}
+    picked = {int(x) for x in data.get("alchemy") or []}
+    auto = {o["product"] for o in first.alchemy if o["best"] == "alchemy"} - off - picked
+    if not auto:
+        return first
+    import copy
+    d2 = copy.deepcopy(data)
+    d2["alchemy"] = sorted(picked | auto)
+    res = _compute(db, d2)
+    for o in res.alchemy:
+        o["auto"] = o["product"] in auto
+    return res
+
+
+def _compute(db: Session, data: dict) -> Result:
     s = settings(db)
     rec = recipes(db)
     by_name = {h.name: h for h in hub_systems(db)}
@@ -957,8 +981,16 @@ def compute(db: Session, data: dict) -> Result:
             demand_x[r["type_id"]] = demand_x.get(r["type_id"], 0) + r["units"]
     alch = alchemy_options(db, {x: n for x, n in demand_x.items() if x in routes}, rec_plain, routes,
                            facility_for, price, adjusted, s, chosen_alch)
+    # Compressed gas: what you picked, plus (with the setting on) every gas where compressed
+    # is cheaper, unless you picked raw for it.
     chosen = {int(x) for x in data.get("compressed") or []}
+    raw_pick = {int(x) for x in data.get("compressed_off") or []}
     gas = gas_options(p, price, variants, float(s.get("decompress_yield") or 95), chosen)
+    if s.get("auto_compressed_gas", True):
+        chosen |= {o["raw"] for o in gas if o["best"] == "compressed" and o["raw"] not in raw_pick}
+        for o in gas:
+            o["use"] = o["raw"] in chosen
+            o["auto"] = o["use"] and o["raw"] not in {int(x) for x in data.get("compressed") or []}
     if p is not before:
         swap_compressed(before, gas_options(before, price, variants,
                                             float(s.get("decompress_yield") or 95), chosen))

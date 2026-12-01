@@ -301,7 +301,7 @@ def test_tree_merges_rows_groups_raw_and_bulk_buys(client, seeded, monkeypatch):
     qb = _quick_buy(seeded, res, data)
     assert PART in {it["type_id"] for g in qb for it in g["items"]} and HULL not in {it["type_id"] for g in qb for it in g["items"]}
     page = client.get("/industry/manufacturing").text
-    assert 'id="price-drawer"' in page and "Quick buy" in page and "Minerals" in page
+    assert 'id="dock"' in page and "Quick buy" in page and "Minerals" in page
     client.post("/industry/manufacturing/buy-bulk", data={"csrf": csrf, "ids": str(PART), "buy": "1"})
     seeded.expire_all()
     assert mfg.project_data(mfg.draft(seeded))["buy"] == [PART]
@@ -629,6 +629,25 @@ def test_compressed_gas_compared_and_swapped(client, seeded, monkeypatch):
     client.post("/industry/manufacturing/settings/prices", data={"csrf": csrf, "cs_gas": "buy"})
     seeded.expire_all()
     assert mfg.compressed_variants(seeded) == {GAS: CGAS}
+    # Auto (default): compressed is cheaper, so it's bought; the materials row needs need_c.
+    auto = mfg.compute(seeded, mfg.project_data(mfg.draft(seeded)))
+    assert auto.gas[0]["use"] and auto.gas[0]["auto"] and GAS not in auto.plan.buy
+    assert auto.plan.buy[CGAS] == auto.gas[0]["need_c"]
+    from app.web.routes.manufacturing import _buy_rows
+    row = next(r for r in _buy_rows(seeded, auto) if r["type_id"] == CGAS)
+    assert row["need"] == auto.gas[0]["need_c"] and not any(r["type_id"] == GAS for r in _buy_rows(seeded, auto))
+    # Picking raw sticks, even though compressed is cheaper.
+    client.post("/industry/manufacturing/compressed", data={"csrf": csrf, "type_id": GAS, "on": "0"})
+    seeded.expire_all()
+    assert GAS in mfg.compute(seeded, mfg.project_data(mfg.draft(seeded))).plan.buy
+    client.post("/industry/manufacturing/compressed", data={"csrf": csrf, "type_id": GAS, "on": "1"})
+    # With auto off, nothing is swapped until you pick it.
+    client.post("/industry/manufacturing/settings/prices", data={"csrf": csrf, "auto_compressed_gas": "0"})
+    from app.models import MfgProject
+    seeded.expire_all()
+    d = mfg.project_data(mfg.draft(seeded)); d["compressed"] = []; d["compressed_off"] = []
+    mfg.save_project_data(mfg.draft(seeded), d); seeded.commit()
+    assert mfg.settings(seeded)["auto_compressed_gas"] is False
     res = mfg.compute(seeded, mfg.project_data(mfg.draft(seeded)))
     o = res.gas[0]
     n = res.plan.buy[GAS]
@@ -704,6 +723,17 @@ def test_unrefined_reactions_compared_and_used(client, seeded, monkeypatch):
     assert res2.alchemy_credit == pytest.approx(gel.runs * 50 * 1.0)
     assert res2.material_cost == pytest.approx(
         sum(n * res2.price.get(t, 0) for t, n in res2.plan.buy.items()) - res2.alchemy_credit)
+    # Auto unrefined (off by default): with it on, the cheaper route is used unless you
+    # picked the normal one.
+    client.post("/industry/manufacturing/alchemy", data={"csrf": csrf, "type_id": GEL, "on": "0"})
+    assert mfg.settings(seeded)["auto_unrefined"] is False
+    d = mfg.project_data(mfg.draft(seeded)); d["alchemy_off"] = []
+    mfg.save_project_data(mfg.draft(seeded), d); seeded.commit()
+    client.post("/industry/manufacturing/settings/prices", data={"csrf": csrf, "auto_unrefined": "1"})
+    seeded.expire_all()
+    res3 = mfg.compute(seeded, mfg.project_data(mfg.draft(seeded)))
+    assert next(st for st in res3.plan.steps if st.type_id == GEL).recipe.blueprint_type_id == 9004
+    assert next(o for o in res3.alchemy if o["product"] == GEL)["auto"]
 
 
 def test_build_ledger_follows_jobs_until_delivered(client, seeded, monkeypatch):
@@ -787,7 +817,8 @@ def test_build_tab_freshness_indices_and_kpi_actions(client, seeded, monkeypatch
     assert "kpi-pl gain" in page or "kpi-pl loss" in page and "hsla(" not in page.split('kpi-profit')[1][:400]
     for g in ("g-materials", "g-exec", "g-money"):
         assert f'<details class="mgroup" id="{g}">' in page
-    assert "Where the money goes" in page and "Full cost" in page
+    assert "Cost breakdown" in page and "Where the money goes" not in page and "Total cost" in page
+    assert "Per unit" in page and "Production" in page and "Delivered in" in page
     assert "Tritanium" in page.split('data-copy="')[1].split('"')[0]
     assert _ring(1800, 3600)["pct"] == 50 and _ring(4 * 3600, 3600)["state"] == "bad"
 

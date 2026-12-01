@@ -146,10 +146,57 @@ def _money(res: mfg.Result, data: dict) -> dict:
             why.append("Without counting your own stock at market value it would show a profit: "
                        "the loss is what that stock could sell for instead.")
     one = products[0] if len(products) == 1 and products[0]["units"] else None
+    to_go = res.material_cost + res.job_cost + res.bpc_cost
+    unit = None
+    if one:
+        n = one["units"]
+        t = res.types.get(one["type_id"])
+        unit = {"name": one["name"], "type_id": one["type_id"], "n": n, "cost": total / n,
+                "materials": res.material_cost_before / n, "jobs": res.job_cost_before / n,
+                "bpc": res.bpc_cost / n, "gross": one["each"], "net": one["net"] / n,
+                "source": one["source"], "profit": (profit / n) if profit is not None else None,
+                "m3": ((t.packaged_volume or t.volume or 0) if t else 0)}
     return {"products": products, "costs": costs, "total": total, "gross": gross, "net": net,
-            "profit": profit, "why": why,
+            "profit": profit, "why": why, "stock_part": stock_part,
+            "spare": res.spare_value, "profit_spare": (profit + res.spare_value) if profit is not None else None,
+            "to_go": {"materials": res.material_cost, "jobs": res.job_cost, "bpc": res.bpc_cost, "total": to_go},
+            "unit": unit,
             "per_unit": {"cost": total / one["units"], "net": one["net"] / one["units"],
                          "gross": one["each"]} if one else None}
+
+
+def _money_market(db: Session, money: dict) -> None:
+    """Per-unit card: Jita sell / buy for the one product being built."""
+    from app.models import MarketPrice
+    u = money.get("unit")
+    if u:
+        mp = db.get(MarketPrice, u["type_id"])
+        u["jita_sell"] = mp.jita_sell if mp else None
+        u["jita_buy"] = mp.jita_buy if mp else None
+
+
+def _money_production(res: mfg.Result, sp, data: dict) -> dict:
+    """Production card: how long until it's all delivered, who builds, slots and volume."""
+    units: dict[int, int] = {}
+    for r in data["rows"]:
+        units[r["type_id"]] = units.get(r["type_id"], 0) + r["units"]
+    m3 = sum(n * (((res.types.get(t).packaged_volume or res.types.get(t).volume or 0)) if res.types.get(t) else 0)
+             for t, n in units.items())
+    out = {"m3": m3, "mfg_jobs": sum(len(st.jobs) for st in res.plan.steps if st.recipe.activity != "reaction"),
+           "rx_jobs": sum(len(st.jobs) for st in res.plan.steps if st.recipe.activity == "reaction"),
+           "seconds": None, "chars": 0, "mfg_slots": 0, "rx_slots": 0}
+    if sp and sp.builders:
+        used = [b for b in sp.builders if b.jobs]
+        out["seconds"] = sp.total_seconds
+        out["chars"] = len(used)
+        for b in used:                     # most slots each builder runs at once, by kind
+            per: dict[tuple[int, str], int] = {}
+            for j in b.jobs:
+                k = (j["stage"], "rx" if j["activity"] == "reaction" else "mfg")
+                per[k] = per.get(k, 0) + 1
+            out["mfg_slots"] += min(b.slots.get("manufacturing", 0), max((v for (st, a), v in per.items() if a == "mfg"), default=0))
+            out["rx_slots"] += min(b.slots.get("reactions", 0), max((v for (st, a), v in per.items() if a == "rx"), default=0))
+    return out
 
 
 def _price_list(db: Session, s: dict) -> dict:
@@ -341,6 +388,9 @@ async def page(request: Request, tab: str = "build", db: Session = Depends(get_d
         ctx["buffer_isk"] = sum((ctx["buffered"][t] - n) * res.price.get(t, 0) for t, n in res.plan.buy.items())
         ctx["shop_sections"] = _shop_sections(res, ctx["buffered"], cat_of)
         ctx["shopping"] = "\n\n".join(sec["text"] for sec in ctx["shop_sections"])
+        # The bare minimum: exactly what the build uses, no extra, no rounding.
+        ctx["shopping_exact"] = "\n".join(f"{res.names.get(t, t)} {n}" for t, n in sorted(
+            res.plan.buy.items(), key=lambda kv: res.names.get(kv[0], "")) if n > 0)
         ctx["fee_pct"] = supply.sell_fee_pct(s)
         ctx["sale_channels"] = supply.SALE_CHANNELS
         ctx["home_name"] = supply.home_market(db, s)[1]
@@ -351,6 +401,8 @@ async def page(request: Request, tab: str = "build", db: Session = Depends(get_d
             db, res.plan, res.names, set(data.get("slot_off") or []), bool(data.get("slot_all")),
             {st.type_id for st in res.plan.steps if mfg.is_t2(res.types.get(st.type_id))},
             reserve=bool(s.get("slot_reserve", True)))
+        _money_market(db, ctx["money"])
+        ctx["money_prod"] = _money_production(res, ctx["slots"], data)
         # Build ledger: jobs started for this build since tracking began, and what's done.
         if supply.update_ledger(db, data, mfg.recipes(db)):
             mfg.save_project_data(row, data)
@@ -407,11 +459,21 @@ def _buy_rows(db: Session, res: mfg.Result) -> list[dict]:
     ids = set(p.need) | set(p.buy) | set(p.from_stock) | set(p.from_jobs)
     all_uses = {u for t in ids for u in (p.uses.get(t, set()) | before.uses.get(t, set()))}
     groups = supply.groups_for(db, all_uses)
+    # Gas bought compressed: the compressed row needs what's bought (raw ÷ yield), and the
+    # raw row only shows the part stock covers.
+    swapped = {o["raw"]: o for o in res.gas if o.get("use")}
+    comp_of = {o["compressed"]: o for o in swapped.values()}
     out = []
     for t in ids:
         made = t in before.demand
         # What this plan needs (after stock shrank the jobs above it), not the bare plan's.
         need = p.demand.get(t, 0) if made else p.need.get(t, 0)
+        if t in swapped:
+            need = p.from_stock.get(t, 0) + p.from_jobs.get(t, 0)
+            if not need:
+                continue
+        if t in comp_of:
+            need = max(need, comp_of[t]["need_c"])
         if made and not (p.from_stock.get(t) or p.from_jobs.get(t)):
             continue                     # made items only show here when stock covers some
         pr = res.price.get(t, 0)
@@ -1030,8 +1092,10 @@ def set_compressed(request: Request, csrf: str = Form(""), type_id: int = Form(0
     row = mfg.draft(db)
     data = mfg.project_data(row)
     chosen = set(data.get("compressed") or [])
+    raw = set(data.get("compressed_off") or [])            # raw picked over a cheaper compressed
     (chosen.add if on == "1" else chosen.discard)(type_id)
-    data["compressed"] = sorted(chosen)
+    (raw.discard if on == "1" else raw.add)(type_id)
+    data["compressed"], data["compressed_off"] = sorted(chosen), sorted(raw)
     mfg.save_project_data(row, data)
     db.commit()
     return _back(request, anchor="gas")
@@ -1045,8 +1109,10 @@ def set_alchemy(request: Request, csrf: str = Form(""), type_id: int = Form(0), 
     row = mfg.draft(db)
     data = mfg.project_data(row)
     chosen = set(data.get("alchemy") or [])
+    normal = set(data.get("alchemy_off") or [])            # normal picked over a cheaper unrefined
     (chosen.add if on == "1" else chosen.discard)(type_id)
-    data["alchemy"] = sorted(chosen)
+    (normal.discard if on == "1" else normal.add)(type_id)
+    data["alchemy"], data["alchemy_off"] = sorted(chosen), sorted(normal)
     mfg.save_project_data(row, data)
     db.commit()
     return _back(request, anchor="alchemy")
@@ -1332,6 +1398,11 @@ async def save_price_settings(request: Request, db: Session = Depends(get_db)):
             vals[k] = max(lo, min(v, hi))
     if form.get("sell_source") in supply.PRICE_SOURCES:
         vals["sell_source"] = str(form.get("sell_source"))
+    for k in ("auto_compressed_gas", "auto_unrefined"):        # on / off buttons
+        if k in form:
+            vals[k] = str(form.get(k)) == "1"
+    if "reaction_runs" in form and _int(form.get("reaction_runs")):
+        vals["reaction_runs"] = max(1, min(_int(form.get("reaction_runs")), 10000))
     mfg.save_settings(db, vals)
     db.commit()
     if not bad:
