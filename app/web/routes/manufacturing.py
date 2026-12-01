@@ -367,6 +367,8 @@ async def page(request: Request, tab: str = "build", db: Session = Depends(get_d
             info = supply.site_info(db, {res.build_site}).get(res.build_site, {})
             ctx["home_label"] = info.get("name") or "the build structure"
             ctx["home_system"] = info.get("system", "")
+            if res.react_site:
+                ctx["react_label"] = supply.site_info(db, {res.react_site})[res.react_site]["name"]
     db.commit()
     _refresh_prices(stale)
     if data["rows"] and st.get("blueprints") and ctx.get("res") is not None and deep:
@@ -415,10 +417,12 @@ def _buy_rows(db: Session, res: mfg.Result) -> list[dict]:
         pr = res.price.get(t, 0)
         stock, jobs = p.from_stock.get(t, 0), p.from_jobs.get(t, 0)
         uses = sorted(p.uses.get(t, set()) | before.uses.get(t, set()))
+        build = max(0, need - stock - jobs) if made else 0
+        buy = p.buy.get(t, 0)
         out.append({"type_id": t, "need": need, "stock": stock, "jobs": jobs,
-                    "buy": p.buy.get(t, 0), "price": pr, "made": made,
-                    "build": max(0, need - stock - jobs) if made else 0,
-                    "covered": stock + jobs >= need,
+                    "have": res.stock.get(t, 0), "buy": buy, "price": pr, "made": made,
+                    "build": build, "covered": stock + jobs >= need,
+                    "status": "buy" if buy else "build" if build else "stock",
                     "detail": res.price_detail.get(t), "uses": uses,
                     "goes": _goes_into(uses, res.names, groups)})
     return sorted(out, key=lambda r: (-(r["buy"] * r["price"]), -(r["need"] * r["price"])))
@@ -588,6 +592,61 @@ def _quick_buy(db: Session, res: mfg.Result, data: dict) -> list[dict]:
     return [{"group": g, "items": sorted(items, key=lambda x: x["name"]),
              "n_buy": sum(1 for x in items if x["buy"])}
             for g, items in sorted(groups.items())]
+
+
+def scale_check(db: Session, data: dict) -> dict:
+    """Cost the build as entered and with every quantity doubled, item by item: where does
+    two cost less than twice one? Bought materials at their price, made items by their job
+    fees, plus spares (made but not used, which count for nothing)."""
+    import copy
+    one = mfg.compute(db, data)
+    d2 = copy.deepcopy(data)
+    for r in d2["rows"]:
+        r["units"] = r["units"] * 2
+    two = mfg.compute(db, d2)
+
+    def costs(res: mfg.Result) -> dict[int, float]:
+        out: dict[int, float] = {}
+        for t, n in res.before.buy.items():
+            out[t] = out.get(t, 0) + n * res.price.get(t, 0)
+        for st in res.before.steps:
+            if st.fee:
+                out[st.type_id] = out.get(st.type_id, 0) + st.fee.total
+        return out
+    c1, c2 = costs(one), costs(two)
+    spare1 = {st.type_id: st.excess for st in one.before.steps if st.row is None and st.excess}
+    rows = []
+    for t in set(c1) | set(c2):
+        saved = 2 * c1.get(t, 0) - c2.get(t, 0)
+        if abs(saved) < 1:
+            continue
+        why = ("made in whole runs: one build leaves " + f"{spare1[t]:,}" + " spare") if t in spare1 else \
+              ("price changes with the amount bought" if abs(one.price.get(t, 0) - two.price.get(t, 0)) > 1e-6
+               else "rounding per job")
+        rows.append({"type_id": t, "name": one.names.get(t, str(t)), "one": c1.get(t, 0), "two": c2.get(t, 0),
+                     "saved": saved, "why": why})
+    rows.sort(key=lambda r: -r["saved"])
+    total = 2 * one.total_before - two.total_before
+    return {"rows": rows[:25], "more": max(0, len(rows) - 25), "total": total,
+            "one": one.total_before, "two": two.total_before,
+            "profit1": one.profit, "profit2": two.profit}
+
+
+@router.get("/scale-check")
+def scale_check_view(request: Request, db: Session = Depends(get_db)):
+    data = mfg.project_data(mfg.draft(db))
+    from app.web.templating import templates          # not render(): it would eat a flash
+    sc = scale_check(db, data) if data["rows"] else None
+    return templates.TemplateResponse(request, "partials/mfg_scale.html", {"sc": sc})
+
+
+@router.get("/freshness")
+def freshness(db: Session = Depends(get_db)):
+    """The ESI & Stockpile bar: age of the staler of the two, so the bar can cycle on its own."""
+    f = _freshness(db, mfg.public_status(db), utcnow())
+    worst = max((r for r in (f.get("esi"), f.get("stock")) if r), key=lambda r: r["age"], default=None)
+    return JSONResponse({"age": int(worst["age"]) if worst else None,
+                         "state": worst["state"] if worst else "none"})
 
 
 @router.get("/search")
@@ -842,6 +901,9 @@ async def set_stock(request: Request, db: Session = Depends(get_db)):
         data["stock_off"] = sorted((cur["off"] - shown) | (shown - on))
     else:
         data["stock_off"] = sorted(cur["off"])
+    if "react_site" in form:
+        h = str(form.get("react_site"))
+        data["react_site"] = int(h) if h.isdigit() else None
     if "build_site" in form:
         h = str(form.get("build_site"))
         data["build_site"] = int(h) if h.isdigit() else None
@@ -878,6 +940,19 @@ def set_haul(request: Request, csrf: str = Form(""), haul: str = Form("0"),
     return _back(request, anchor="haul")
 
 
+@router.post("/haul/hide")
+def hide_hauls(request: Request, csrf: str = Form(""), hidden: str = Form("1"),
+               db: Session = Depends(get_db)):
+    """Hide (or show again) the haul plan for this build."""
+    require_csrf(request, csrf)
+    row = mfg.draft(db)
+    data = mfg.project_data(row)
+    data["haul_hidden"] = hidden == "1"
+    mfg.save_project_data(row, data)
+    db.commit()
+    return _back(request, anchor="haul")
+
+
 @router.post("/tasks/haul")
 def create_haul_tasks(request: Request, csrf: str = Form(""), db: Session = Depends(get_db)):
     """One haul task per place to haul from, for the build as it stands."""
@@ -888,24 +963,23 @@ def create_haul_tasks(request: Request, csrf: str = Form(""), db: Session = Depe
     if not res or not res.hauls:
         flash(request, "Nothing to haul for this build.", "error")
         return _back(request, anchor="haul")
-    info = supply.site_info(db, {res.build_site}).get(res.build_site, {}) if res.build_site else {}
-    here: dict[int, int] = {}
+    held: dict[int, dict[int, int]] = {}                 # what each destination holds now
     for (_w, st), d in supply.stock_by_site(db).items():
-        if st == res.build_site:
-            for k, v in d.items():
-                here[k] = here.get(k, 0) + v
-    to_label = info.get("name") or "build structure"
-    to_system = info.get("system", "")
+        acc = held.setdefault(st, {})
+        for k, v in d.items():
+            acc[k] = acc.get(k, 0) + v
     proj = db.get(MfgProject, data.get("project_id")) if data.get("project_id") else None
     for h in res.hauls:
         how = f" ({h['ship'].lower()})" if h.get("how") == "local" else " (jump freighter)"
-        db.add(MfgTask(kind="haul", title=f"Haul {len(h['items'])} item type{'s' if len(h['items']) != 1 else ''} to {to_label}{how}",
-                       from_label=h["label"][:200], from_system=h["system"][:64], to_label=to_label[:200],
-                       to_system=to_system[:64], volume=h["m3"], value=h["value"],
+        when = " after reacting" if h.get("stage") == "after" else ""
+        here = held.get(h["to_site"], {})
+        db.add(MfgTask(kind="haul", title=f"Haul {len(h['items'])} item type{'s' if len(h['items']) != 1 else ''} to {h['to_label']}{how}{when}"[:200],
+                       from_label=h["label"][:200], from_system=h["system"][:64], to_label=h["to_label"][:200],
+                       to_system=(h.get("to_system") or "")[:64], volume=h["m3"], value=h["value"],
                        items=json.dumps([{"type_id": r["type_id"], "name": r["name"], "qty": r["qty"]}
                                          for r in h["items"]]),
                        project=(proj.name if proj else "Unsaved build")[:120], created_at=utcnow(),
-                       to_site_id=res.build_site,
+                       to_site_id=h["to_site"],
                        baseline=json.dumps({str(r["type_id"]): here.get(r["type_id"], 0) for r in h["items"]})))
     db.commit()
     flash(request, f"Added {len(res.hauls)} haul task{'s' if len(res.hauls) != 1 else ''}.")

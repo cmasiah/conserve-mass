@@ -158,7 +158,7 @@
   });
 
   // ---- table filters (materials: to buy / covered; blueprints: need copies / covered)
-  const filters = { buy: 'all', bp: 'all' };
+  const filters = { buy: 'buy', bp: 'need' };     // defaults: what to buy, copies you need
   function applyFilter(attr, value) {
     filters[attr] = value;
     document.querySelectorAll(`tr[data-${attr}]`).forEach(tr => {
@@ -167,6 +167,7 @@
     // Materials: each view shows its own columns (Covered has no buying columns).
     if (attr === 'buy') document.querySelectorAll('.buy-table').forEach(t => {
       t.classList.toggle('view-buy', value === 'buy');
+      t.classList.toggle('view-build', value === 'build');
       t.classList.toggle('view-stock', value === 'stock');
     });
   }
@@ -184,6 +185,7 @@
     b.parentElement.querySelectorAll('button').forEach(x => x.classList.toggle('on', x === b));
     applyFilter(attr, b.dataset.buyfilter || b.dataset.bpfilter);
   });
+  restoreFilters();
 
   // ---- Jita prices being fetched in the background: swap in the priced page once
   let priceTries = 0;
@@ -315,14 +317,24 @@ document.addEventListener('change', e => {
 })();
 
 // Projects drawer: the tab slides the panel out; Esc or a click outside folds it.
+// Looked up on every event: saving a box swaps the page content in place, which
+// replaces the drawer, so nothing may hold on to the old element.
 (() => {
-  const dr = document.getElementById('proj-drawer'), tab = document.getElementById('proj-tab');
-  if (!dr || !tab) return;
-  const panel = document.getElementById('proj-panel');
-  const set = on => { dr.classList.toggle('open', on); tab.setAttribute('aria-expanded', on); panel.setAttribute('aria-hidden', !on); };
-  tab.addEventListener('click', () => set(!dr.classList.contains('open')));
+  const set = on => {
+    const dr = document.getElementById('proj-drawer');
+    if (!dr) return;
+    dr.classList.toggle('open', on);
+    const tab = document.getElementById('proj-tab'), panel = document.getElementById('proj-panel');
+    if (tab) tab.setAttribute('aria-expanded', on);
+    if (panel) panel.setAttribute('aria-hidden', !on);
+  };
+  document.addEventListener('click', e => {
+    const dr = document.getElementById('proj-drawer');
+    if (!dr) return;
+    if (e.target.closest('#proj-tab')) set(!dr.classList.contains('open'));
+    else if (!dr.contains(e.target) && !e.target.closest('dialog')) set(false);
+  });
   document.addEventListener('keydown', e => { if (e.key === 'Escape') set(false); });
-  document.addEventListener('click', e => { if (!dr.contains(e.target) && !e.target.closest('dialog')) set(false); });
 })();
 
 // Pop-up boxes (any <details class="pop">: price, BPC cost, place picker, quick buy...)
@@ -355,18 +367,50 @@ document.addEventListener('change', e => {
   });
 })();
 
-// ESI & Stockpile bar: keeps filling while the page is open (gold over the last 5 minutes).
+// ESI & Stockpile bar: fills on its own, and asks the server every minute how old the
+// data is, so it drops back to empty when a refresh lands (no page reload needed).
 (() => {
-  const bar = document.getElementById('fresh-bar');
-  if (!bar || !bar.dataset.age) return;
-  const fill = bar.querySelector('.fb-fill'), age = bar.querySelector('.fb-age');
-  const start = Date.now(), age0 = +bar.dataset.age, period = +bar.dataset.period || 3600;
-  const tick = () => {
-    const a = age0 + (Date.now() - start) / 1000, f = a / period;
-    fill.style.setProperty('--p', Math.min(f, 1) * 100);
-    fill.style.setProperty('--g', Math.min(1, Math.max(0, (f - 55 / 60) / (5 / 60))));
+  let age0 = null, t0 = Date.now();
+  const bar = () => document.getElementById('fresh-bar');
+  const draw = () => {
+    const b = bar();
+    if (!b) return;
+    if (age0 === null) { if (b.dataset.age === undefined || b.classList.contains('none')) return; age0 = +b.dataset.age; t0 = Date.now(); }
+    const period = +b.dataset.period || 3600, a = age0 + (Date.now() - t0) / 1000, f = a / period;
+    const fill = b.querySelector('.fb-fill'), age = b.querySelector('.fb-age');
+    if (fill) {
+      fill.style.setProperty('--p', Math.min(f, 1) * 100);
+      fill.style.setProperty('--g', Math.min(1, Math.max(0, (f - 55 / 60) / (5 / 60))));
+    }
     if (age) age.textContent = Math.floor(a / 60) + 'm';
   };
-  if (bar.classList.contains('none')) return;
-  setInterval(tick, 15000);
+  const poll = async () => {
+    try {
+      const r = await fetch('/industry/manufacturing/freshness', { credentials: 'same-origin' });
+      if (!r.ok) return;
+      const d = await r.json();
+      const b = bar();
+      if (d.age === null || !b) return;
+      age0 = d.age; t0 = Date.now();
+      b.classList.remove('ok', 'warn', 'bad', 'none'); b.classList.add(d.state);
+      if (!b.querySelector('.fb-age')) {
+        const l = b.querySelector('.fb-label');
+        if (l) { const s = document.createElement('span'); s.className = 'muted fb-age'; l.append(' ', s); }
+      }
+      draw();
+    } catch (e) { /* offline: keep counting */ }
+  };
+  setInterval(draw, 10000);
+  setInterval(poll, 60000);
 })();
+
+// 1× vs 2× check: worked out only when opened (it costs the build twice).
+document.addEventListener('toggle', async e => {
+  const d = e.target;
+  if (!d.matches || !d.matches('details.scale-check') || !d.open || d.dataset.loaded) return;
+  d.dataset.loaded = '1';
+  try {
+    const r = await fetch(d.dataset.src, { credentials: 'same-origin' });
+    d.querySelector('.scale-body').innerHTML = r.ok ? await r.text() : 'Could not work it out.';
+  } catch (err) { d.querySelector('.scale-body').textContent = 'Could not work it out.'; }
+}, true);
