@@ -351,7 +351,7 @@ button.toggle:not(.on) { color: var(--muted); }
 .buy-say { font-size: 15px; display: flex; flex-direction: column; gap: 2px; }
 .buy-say .icon-btn { border: 0; background: none; padding: 0 4px; color: var(--muted); cursor: pointer; font-size: 13px; }
 .buy-say .icon-btn:hover { color: var(--accent); }
-.buy-table.view-stock .col-buy, .buy-table.view-buy .col-cov { display: none; }
+.buy-table.view-stock .col-buy, .buy-table.view-stock .col-cov, .buy-table.view-build .col-buy, .buy-table.view-buy .col-cov { display: none; }
 .buy-table td:first-child { white-space: nowrap; }
 .buy-table .buy-name { display: inline-flex; align-items: center; gap: 6px; }
 .buy-table .goes { max-width: 260px; }
@@ -459,3 +459,35 @@ body:not(.with-nav) .proj-drawer { left: 0; }
 .mfg-top { flex-wrap: wrap; row-gap: 6px; }
 .proj-panel-head > div { min-width: 0; }
 .proj-item strong { overflow-wrap: anywhere; }
+
+/* Materials status bubble: same size and place on every row */
+.st-bub { display: inline-flex; align-items: center; justify-content: center; width: 58px; height: 20px; margin-right: 8px;
+  border-radius: 999px; font-size: 11px; font-weight: 700; vertical-align: middle; flex: none; border: 1px solid; }
+.st-buy { color: #f0f3f6; border-color: rgba(240,243,246,.45); background: rgba(240,243,246,.06); }
+.st-build { color: var(--accent); border-color: rgba(232,163,60,.6); background: rgba(232,163,60,.1); }
+.st-stock { color: #56d364; border-color: rgba(63,185,80,.55); background: rgba(63,185,80,.1); }
+
+/* Price tooltip: label / value pairs that line up */
+.tip-body .kv { display: grid; grid-template-columns: auto auto; column-gap: 18px; row-gap: 2px; align-items: baseline;
+  font-variant-numeric: tabular-nums; white-space: nowrap; margin: 4px 0 2px; }
+.tip-body .kv > b { text-align: right; font-weight: 600; color: var(--text); }
+.tip-body .kv > span { color: var(--muted); }
+.tip-body .kv .kv-sub { grid-column: 1 / -1; font-size: 11px; margin-top: -2px; }
+.tip-body .kv .kv-tot { border-top: 1px solid var(--line); padding-top: 3px; margin-top: 2px; }
+.tip-body .kv b.kv-tot { color: var(--accent); }
+/* Goes into: grouped entries invite a hover */
+.goes-agg { color: var(--text); text-decoration: underline dotted rgba(79,179,217,.7); text-underline-offset: 3px; cursor: help; }
+.goes-n { display: inline-block; margin-left: 4px; padding: 0 6px; border-radius: 999px; font-size: 10px;
+  color: var(--accent-2); border: 1px solid rgba(79,179,217,.5); text-decoration: none; }
+/* Build list fits narrower windows */
+.list-table input.qty:not(.tiny) { width: 88px; }
+.list-table .stepper input { width: 44px; }
+.list-table th, .list-table td { padding-left: 8px; padding-right: 8px; }
+/* Materials: every view fits the card */
+.buy-table th, .buy-table th.sort-th { white-space: normal; line-height: 1.2; vertical-align: bottom; }
+.buy-table td:first-child { white-space: normal; }
+.buy-table td:first-child { min-width: 200px; }
+.buy-table td.goes { max-width: 190px; white-space: normal; }
+.buy-table td, .buy-table th { padding-left: 7px; padding-right: 7px; }
+.list-table .seg button { padding-left: 8px; padding-right: 8px; }
+.list-table th { white-space: normal; line-height: 1.2; }

@@ -158,7 +158,7 @@
   });
 
   // ---- table filters (materials: to buy / covered; blueprints: need copies / covered)
-  const filters = { buy: 'all', bp: 'all' };
+  const filters = { buy: 'buy', bp: 'need' };     // defaults: what to buy, copies you need
   function applyFilter(attr, value) {
     filters[attr] = value;
     document.querySelectorAll(`tr[data-${attr}]`).forEach(tr => {
@@ -167,6 +167,7 @@
     // Materials: each view shows its own columns (Covered has no buying columns).
     if (attr === 'buy') document.querySelectorAll('.buy-table').forEach(t => {
       t.classList.toggle('view-buy', value === 'buy');
+      t.classList.toggle('view-build', value === 'build');
       t.classList.toggle('view-stock', value === 'stock');
     });
   }
@@ -184,6 +185,7 @@
     b.parentElement.querySelectorAll('button').forEach(x => x.classList.toggle('on', x === b));
     applyFilter(attr, b.dataset.buyfilter || b.dataset.bpfilter);
   });
+  restoreFilters();
 
   // ---- Jita prices being fetched in the background: swap in the priced page once
   let priceTries = 0;

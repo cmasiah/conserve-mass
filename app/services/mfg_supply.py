@@ -293,6 +293,8 @@ def material_prices(db: Session, ids, s: dict, hub: str, adjusted: dict[int, flo
         ship_isk = ship_cost(rate, vol, base) if ship else 0.0
         price[tid] = base + ship_isk
         detail[tid] = {"base": base, "source": label, "ship": ship_isk, "volume": vol,
+                       "ship_m3": float(rate.get("isk_m3") or 0) * (1 - float(rate.get("discount_pct") or 0) / 100) if ship else 0,
+                       "ship_coll": float(rate.get("collateral_pct") or 0) if ship else 0,
                        "short": SOURCE_SHORT.get(want_side, "JBV") + (" + ship" if ship else ""),
                        "category": cats.get(tid, "other"),
                        "updated": row.updated_at if row is not None else None, **extra}

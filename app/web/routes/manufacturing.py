@@ -415,10 +415,12 @@ def _buy_rows(db: Session, res: mfg.Result) -> list[dict]:
         pr = res.price.get(t, 0)
         stock, jobs = p.from_stock.get(t, 0), p.from_jobs.get(t, 0)
         uses = sorted(p.uses.get(t, set()) | before.uses.get(t, set()))
+        build = max(0, need - stock - jobs) if made else 0
+        buy = p.buy.get(t, 0)
         out.append({"type_id": t, "need": need, "stock": stock, "jobs": jobs,
-                    "buy": p.buy.get(t, 0), "price": pr, "made": made,
-                    "build": max(0, need - stock - jobs) if made else 0,
-                    "covered": stock + jobs >= need,
+                    "have": res.stock.get(t, 0), "buy": buy, "price": pr, "made": made,
+                    "build": build, "covered": stock + jobs >= need,
+                    "status": "buy" if buy else "build" if build else "stock",
                     "detail": res.price_detail.get(t), "uses": uses,
                     "goes": _goes_into(uses, res.names, groups)})
     return sorted(out, key=lambda r: (-(r["buy"] * r["price"]), -(r["need"] * r["price"])))

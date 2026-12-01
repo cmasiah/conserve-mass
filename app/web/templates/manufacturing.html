@@ -336,13 +336,13 @@
     <span class="spacer"></span>
     <form method="post" action="/industry/manufacturing/settings/prices" class="inline auto buffer-form" title="Buy this much extra so there's room to spare; the shopping list rounds each item up">
       <input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="back" value="build"><label class="small">Extra <input class="qty tiny" name="buy_buffer_pct" value="{{ '%g' | format(buffer_pct) }}" inputmode="decimal">%</label></form>
-    <span class="seg buy-filter">{% for k, label in [('all', 'All'), ('buy', 'To buy'), ('stock', 'Covered')] %}<button type="button" data-buyfilter="{{ k }}" class="{{ 'on' if k == 'all' }}">{{ label }}</button>{% endfor %}</span></div>
+    <span class="seg buy-filter">{% for k, label in [('buy', 'To buy'), ('build', 'Build'), ('stock', 'In stock'), ('all', 'All')] %}<button type="button" data-buyfilter="{{ k }}" class="{{ 'on' if k == 'buy' }}">{{ label }}</button>{% endfor %}</span></div>
   {% if shop_sections and shop_sections | length > 1 %}
   <div class="shop-secs small"><span class="muted">Copy the shopping list:</span>
     <button type="button" class="small" data-copy="{{ shopping }}" title="Every section, a blank line between them">📋 All</button>
     {% for sec in shop_sections %}<button type="button" class="small" data-copy="{{ sec.text }}" title="{{ sec.n }} item type{{ 's' if sec.n != 1 }} · {{ sec.isk | isk }}">📋 {{ sec.label }} <span class="muted">{{ sec.n }}</span></button>{% endfor %}
   </div>{% endif %}
-  <table class="mfg-table sortable buy-table" data-sort-key="mfg-buy">
+  <table class="mfg-table sortable buy-table view-buy" data-sort-key="mfg-buy">
     <thead><tr><th data-sort="text">Item</th><th class="num" data-sort="num">Total needed</th>
       <th class="num" data-sort="num">In stock</th><th class="num" data-sort="num">In production</th>
       <th class="num col-cov" data-sort="num" title="Made in this build: how many still to build">Build</th>
@@ -350,26 +350,26 @@
       <th class="num col-buy" data-sort="num">Price per</th><th class="num col-buy" data-sort="num">Price total</th><th data-sort="text">Goes into</th></tr></thead>
     <tbody>
     {% for r in buy_rows %}{% set d = r.detail %}{% set shop = buffered.get(r.type_id, 0) %}
-      <tr data-buy="{{ 'buy' if r.buy else 'stock' }}" class="{{ 'row-short' if r.made and r.build else '' }}">
-        <td data-v="{{ res.names.get(r.type_id) }}"><span class="buy-name">{{ icon(r.type_id) }} {{ res.names.get(r.type_id, r.type_id) }}</span>
-          {% if r.made %}<span class="pill small tag-build" title="Made in this build">Build</span>{% endif %}
-          {% if not r.buy and r.covered %}<span class="pill small tag-ok" title="Fully covered by stock and running jobs">✓ covered</span>{% endif %}</td>
+      <tr data-buy="{{ r.status }}" class="{{ 'row-short' if r.status == 'build' else '' }}" {{ 'hidden' if r.status != 'buy' }}>
+        <td data-v="{{ res.names.get(r.type_id) }}"><span class="st-bub st-{{ r.status }}" title="{{ {'buy': 'Still to buy', 'build': 'Made in this build: stock covers part, the rest is built', 'stock': 'Covered by stock' ~ (' and running jobs' if r.jobs else '') ~ ': nothing to do'}[r.status] }}">{{ {'buy': 'Buy', 'build': 'Build', 'stock': 'In stock'}[r.status] }}</span><span class="buy-name">{{ icon(r.type_id) }} {{ res.names.get(r.type_id, r.type_id) }}</span></td>
         <td class="num" data-v="{{ r.need }}">{{ '{:,}'.format(r.need) }}</td>
-        <td class="num {{ 'muted' if not r.stock }}" data-v="{{ r.stock }}">{{ '{:,}'.format(r.stock) if r.stock else '—' }}</td>
+        <td class="num {{ 'muted' if not r.have }}" data-v="{{ r.have }}" title="{{ 'Uses ' ~ '{:,}'.format(r.stock) ~ ' of what you hold' if r.stock }}">{{ '{:,}'.format(r.have) if r.have else '—' }}</td>
         <td class="num {{ 'muted' if not r.jobs }}" data-v="{{ r.jobs }}">{{ '{:,}'.format(r.jobs) if r.jobs else '—' }}</td>
-        <td class="num col-cov" data-v="{{ r.build }}">{% if r.made %}{% if r.build %}<span class="short-text" title="{{ '{:,}'.format(r.stock + r.jobs) }} of {{ '{:,}'.format(r.need) }} on hand or on the way">build {{ '{:,}'.format(r.build) }}</span>
+        <td class="num col-cov" data-v="{{ r.build }}">{% if r.made and r.status != 'stock' %}{% if r.build %}<span class="short-text" title="{{ '{:,}'.format(r.stock + r.jobs) }} of {{ '{:,}'.format(r.need) }} on hand or on the way">build {{ '{:,}'.format(r.build) }}</span>
           <div class="have-of"><span style="width: {{ (100 * (r.stock + r.jobs) / r.need) | round(1) if r.need else 0 }}%"></span></div>{% else %}<span class="ok-text">—</span>{% endif %}{% endif %}</td>
         <td class="num col-buy" data-v="{{ shop }}">{% if shop %}<strong>{{ '{:,}'.format(shop) }}</strong>{% if shop != r.buy %}<div class="small muted">needs {{ '{:,}'.format(r.buy) }}</div>{% endif %}{% else %}—{% endif %}</td>
         <td class="num col-buy" data-v="{{ r.price }}">{% if d %}<span class="tip" tabindex="0">{{ r.price | isk }}
-            <span class="tip-body tip-left"><span class="tip-head">{{ d.source }}</span>
-              <span class="tip-row"><span>Price</span><span></span><span class="tip-note">{{ d.base | isk }}</span></span>
-              {% if d.depth %}<span class="tip-para">Average over the {{ d.depth.orders }} cheapest sell order{{ 's' if d.depth.orders != 1 }} in Jita 4-4: from {{ d.depth.top | isk }} up to {{ d.depth.worst | isk }}.</span>
-                {% if d.depth.short %}<span class="tip-para warn-text">Only {{ '{:,}'.format(d.depth.listed) }} listed: the rest is priced at the last order.</span>{% endif %}{% endif %}
-              {% if d.ship %}<span class="tip-row"><span>+ shipping {{ '%.2f' | format(d.volume) }} m³</span><span></span><span class="tip-note">{{ d.ship | isk }}</span></span>{% endif %}
-              {% if d.updated %}<span class="tip-para muted">fetched {{ d.updated | delta(now) }}</span>{% endif %}
-            </span></span>{% if d.depth %} <span class="depth-dot {{ 'warn-text' if d.depth.short }}" title="Walked {{ d.depth.orders }} sell orders">≋</span>{% endif %}{% if d.ship %} <span class="ship-dot" title="Includes shipping">⛟</span>{% endif %}{% else %}<span class="muted">—</span>{% endif %}</td>
+            <span class="tip-body tip-left"><span class="tip-head">{% if d.built %}Build cost{% elif d.fixed %}Your fixed price{% elif d.depth %}Jita sell orders · {{ d.depth.orders }} deep{% else %}{{ d.source }}{% endif %}</span>
+              <span class="kv"><span>Price each</span><b>{{ d.base | isk }}</b>
+              {% if d.depth %}<span>Orders used</span><b>{{ d.depth.top | isk }} – {{ d.depth.worst | isk }}</b>{% endif %}
+              {% if d.ship %}<span>Shipping</span><b>+ {{ d.ship | isk }}</b>
+                <span class="kv-sub">{{ '%.2f' | format(d.volume) }} m³ × {{ '{:,.0f}'.format(d.ship_m3 or 0) }} ISK{% if d.ship_coll %} + {{ '%g' | format(d.ship_coll) }}% collateral{% endif %}</span>
+                <span class="kv-tot">Total each</span><b class="kv-tot">{{ r.price | isk }}</b>{% endif %}</span>
+              {% if d.depth and d.depth.short %}<span class="tip-para warn-text">Only {{ '{:,}'.format(d.depth.listed) }} listed; the rest priced at the last order.</span>{% endif %}
+              {% if d.updated %}<span class="tip-para muted small">Jita prices {{ d.updated | delta(now) }}</span>{% endif %}
+            </span></span>{% if d.depth %} <span class="depth-dot {{ 'warn-text' if d.depth.short }}" title="Priced across {{ d.depth.orders }} sell orders">≋</span>{% endif %}{% if d.ship %} <span class="ship-dot" title="Includes shipping">⛟</span>{% endif %}{% else %}<span class="muted">—</span>{% endif %}</td>
         <td class="num col-buy" data-v="{{ shop * r.price }}">{{ (shop * r.price) | isk if shop and r.price else '—' }}</td>
-        <td class="small muted goes" data-v="{{ r.goes.short | join(', ') }}">{% if r.goes.all | length > r.goes.short | length or r.goes.short != r.goes.all %}<span class="tip" tabindex="0">{{ r.goes.short | join(', ') }}
+        <td class="small muted goes" data-v="{{ r.goes.short | join(', ') }}">{% if r.goes.all | length > r.goes.short | length or r.goes.short != r.goes.all %}<span class="tip goes-agg" tabindex="0">{{ r.goes.short | join(', ') }} <span class="goes-n">{{ r.goes.all | length }} ⓘ</span>
             <span class="tip-body tip-left tip-text"><span class="tip-head">Goes into {{ r.goes.all | length }}</span>{% for n in r.goes.all %}<span class="tip-para">{{ n }}</span>{% endfor %}</span></span>
           {% else %}{{ r.goes.short | join(', ') }}{% endif %}</td></tr>
     {% endfor %}
@@ -379,14 +379,14 @@
 <section class="card" id="blueprints">
   <div class="sec-head"><h3>Blueprints</h3><span class="small muted">What the jobs need against the originals and copies your characters and corp own.</span>
     <span class="spacer"></span>
-    <span class="seg mini bp-filter">{% for k, label in [('all', 'All'), ('need', 'Need copies'), ('ok', 'Covered')] %}<button type="button" data-bpfilter="{{ k }}" class="{{ 'on' if k == 'all' }}">{{ label }}</button>{% endfor %}</span></div>
+    <span class="seg mini bp-filter">{% for k, label in [('all', 'All'), ('need', 'Need copies'), ('ok', 'Covered')] %}<button type="button" data-bpfilter="{{ k }}" class="{{ 'on' if k == 'need' }}">{{ label }}</button>{% endfor %}</span></div>
   <table class="mfg-table sortable bp-table" data-sort-key="mfg-bps">
     <thead><tr><th data-sort="text">Blueprint</th><th data-sort="num">Status</th><th class="num" data-sort="num">Runs needed</th><th class="num" data-sort="num" title="Copies the plan splits the runs into">Copies</th>
       <th class="num" data-sort="num">Owned</th><th class="num" data-sort="num" title="Best ME / TE among the ones you own">Best ME / TE</th><th class="num" data-sort="num">Short</th>
       <th class="num" data-sort="num">Copy cost {% call info("Blueprint copy cost") %}<span class="tip-para">What a copy costs you per run (bought or researched). Counted for every run made from copies. Each change is kept, so you can see past prices.</span>{% endcall %}</th></tr></thead>
     <tbody>
     {% for c in res.coverage %}{% set prod = c.products[0] %}
-      <tr data-bp="{{ 'ok' if c.status in ('original', 'covered') else 'need' }}">
+      {% set bpst = 'ok' if c.status in ('original', 'covered') else 'need' %}<tr data-bp="{{ bpst }}" {{ 'hidden' if bpst != 'need' }}>
         <td data-v="{{ res.names.get(c.blueprint_type_id, '') }}">{{ icon(c.blueprint_type_id) }} {{ res.names.get(c.blueprint_type_id) or (res.names.get(prod, prod) ~ ' Blueprint') }}
           <div class="small muted">{{ 'formula' if c.activity == 'reaction' else 'makes' }} {% for t in c.products %}{{ res.names.get(t, t) }}{{ ', ' if not loop.last }}{% endfor %}</div></td>
         <td data-v="{{ {'missing': 0, 'short': 1, 'covered': 2, 'original': 3}[c.status] }}">
