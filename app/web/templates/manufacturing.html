@@ -236,7 +236,8 @@
 <form method="post" action="/industry/manufacturing/stock" class="card stock-bar auto" id="stock">
   <input type="hidden" name="csrf" value="{{ csrf }}">
   <div class="stock-row">
-    <strong class="stock-title">Stockpile usage</strong>
+    <div class="stock-title-box"><strong class="stock-title">Stockpile usage</strong>
+    {% if res.stock_places and sc.mode == 'watched' %}{% set lo, hi = res.assets_at %}<span class="stock-foot {{ 'warn-text' if lo and (now - lo).total_seconds() > 7200 }}" title="Oldest / newest asset sync among your characters and corps">{% if hi %}assets synced {{ hi | delta(now) }}{% if lo and lo != hi %} · oldest {{ lo | delta(now) }}{% endif %}{% else %}assets not synced yet{% endif %}</span>{% endif %}</div>
     <div class="seg" role="group" aria-label="What covers the build">
       {% for v, label, t in [('watched', 'Watched stockpiles', 'What sits in your watched stockpiles (plus anything you enter by hand)'), ('pasted', 'Manual input', 'Ignore your assets: plan with only the items you enter'), ('none', 'Nothing', 'Plan as if you had nothing: buy everything')] %}
       <button name="stock_mode" value="{{ v }}" class="{{ 'on' if sc.mode == v }}" title="{{ t }}">{{ label }}</button>{% endfor %}
@@ -252,6 +253,7 @@
           <span class="small muted">Untick a place to leave what's there out of this build.</span>
         </div>
       </details>
+      <span class="spacer"></span>
       <label class="small" title="The structure you build in. Stock anywhere in it counts as on hand; stock in other structures is hauled over (a local move in the same system, a jump freighter haul from other systems)">Build at
         <select name="build_site">
           <option value="">anywhere (one pile)</option>
@@ -259,16 +261,10 @@
         </select></label>
       {% else %}<span class="small muted">Watch places on Industry › Assets to use them here.</span>{% endif %}
     {% endif %}
-    <span class="spacer"></span>
-    {% if res.stock_places and sc.mode == 'watched' %}{% set lo, hi = res.assets_at %}
-      <span class="small fresh-note {{ 'warn-text' if lo and (now - lo).total_seconds() > 7200 }}" title="Oldest / newest asset sync among your characters and corps">
-        {% if hi %}Assets synced {{ hi | delta(now) }}{% if lo and lo != hi %} · oldest {{ lo | delta(now) }}{% endif %}{% else %}Assets not synced yet{% endif %}</span>{% endif %}
-  </div>
-  {% set jobs_on = data.get('use_jobs', True) %}
-  <div class="stock-row stock-sub">
-    <button name="use_jobs" value="{{ '0' if jobs_on else '1' }}" class="toggle {{ 'on' if jobs_on }}" aria-pressed="{{ 'true' if jobs_on else 'false' }}"
-      title="Count what running manufacturing and reaction jobs will deliver as stock: every onboarded character and corp, wherever the job runs">{{ '✓' if jobs_on else '○' }} Running industry jobs</button>
-    <span class="small muted">{{ 'Counted: jobs from every onboarded character, anywhere, cover part of this build.' if jobs_on else 'Not counted.' }}</span>
+    {% set jobs_on = data.get('use_jobs', True) %}
+    {% if sc.mode != 'watched' or not stockpiles %}<span class="spacer"></span>{% endif %}
+    <button name="use_jobs" value="{{ '0' if jobs_on else '1' }}" class="toggle jobs-toggle {{ 'on' if jobs_on }}" aria-pressed="{{ 'true' if jobs_on else 'false' }}"
+      title="Count what running jobs will deliver">{{ '✓ Running industry jobs' if jobs_on else '○ Industry jobs off' }}</button>
   </div>
   {% if sc.mode != 'none' %}
   <details class="manual-stock" id="manual-stock" {{ 'open' if sc.mode == 'pasted' and not sc.manual }}>

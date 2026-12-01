@@ -348,7 +348,7 @@ def test_stockpile_and_running_jobs_cover_part_of_the_build(client, seeded, monk
     # Stockpile usage as buttons; running jobs as a toggle (on); the plates are a Build
     # row: 3 in stock + 2 in production of what's needed, the rest to build.
     assert "Stockpile usage" in page and "Watched stockpiles" in page and "Manual input" in page
-    assert 'name="use_jobs" value="0" class="toggle on" aria-pressed="true"' in page
+    assert 'name="use_jobs" value="0" class="toggle jobs-toggle on" aria-pressed="true"' in page
     assert "st-bub st-build" in page and "build " in page and "have-of" in page
     assert 'type="checkbox" name="use_jobs"' not in page
     # Turning the jobs off: only the stockpile counts.
@@ -1001,3 +1001,8 @@ def test_build_at_structure_local_moves_and_rule_matching(client, seeded, monkey
     assert h["how"] == "local" and h["ship"] == "Blockade runner" and h["label"] == "AC2E-3 - Fortizar"
     page = client.get("/industry/manufacturing").text
     assert "🚀 Blockade runner" in page and f'value="{A}" selected' in page
+
+
+def test_freshness_endpoint(client, seeded, monkeypatch):
+    r = client.get("/industry/manufacturing/freshness")
+    assert r.status_code == 200 and set(r.json()) == {"age", "state"}

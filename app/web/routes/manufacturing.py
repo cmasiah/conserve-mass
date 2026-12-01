@@ -592,6 +592,15 @@ def _quick_buy(db: Session, res: mfg.Result, data: dict) -> list[dict]:
             for g, items in sorted(groups.items())]
 
 
+@router.get("/freshness")
+def freshness(db: Session = Depends(get_db)):
+    """The ESI & Stockpile bar: age of the staler of the two, so the bar can cycle on its own."""
+    f = _freshness(db, mfg.public_status(db), utcnow())
+    worst = max((r for r in (f.get("esi"), f.get("stock")) if r), key=lambda r: r["age"], default=None)
+    return JSONResponse({"age": int(worst["age"]) if worst else None,
+                         "state": worst["state"] if worst else "none"})
+
+
 @router.get("/search")
 def search(q: str = "", db: Session = Depends(get_db)):
     if len(q.strip()) < 2:

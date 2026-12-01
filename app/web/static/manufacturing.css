@@ -389,9 +389,12 @@ tr.row-short td:first-child { box-shadow: inset 3px 0 0 #f0a75a; }
 /* Projects: a tab on the sidebar's edge, centred on it, that slides a panel out. The
    shape tapers top and bottom (\ | /); content sits in the straight middle, and the
    tapered ends (--s tall) are left free. Border = amber frame showing 1.5px round the inner. */
-.proj-drawer { position: fixed; top: 50%; left: 232px; transform: translateY(-50%); z-index: 45; --s: 22px;
-  filter: drop-shadow(4px 5px 12px rgba(0,0,0,.5)); }
-.proj-drawer.open { --s: 56px; }
+.proj-drawer { position: fixed; top: 50%; left: 232px; transform: translate(-21px, -50%); z-index: 45; --s: 14px;
+  filter: drop-shadow(4px 5px 12px rgba(0,0,0,.5)); padding-right: 18px; transition: transform .2s ease; }
+/* Tucked behind the sidebar (outline and a sliver showing) until the pointer comes near */
+.proj-drawer:hover, .proj-drawer:focus-within, .proj-drawer.open { transform: translate(0, -50%); }
+.proj-drawer.open { --s: 56px; padding-right: 0; }
+body.with-nav aside.side { z-index: 50; }
 .nav-mini .proj-drawer { left: 68px; }
 body:not(.with-nav) .proj-drawer { left: 0; }
 .proj-frame, .proj-inner { clip-path: polygon(0 0, 100% var(--s), 100% calc(100% - var(--s)), 0 100%); }
@@ -410,8 +413,8 @@ body:not(.with-nav) .proj-drawer { left: 0; }
 .proj-item { display: flex; align-items: center; gap: 8px; padding: 6px 8px; border-radius: 6px; }
 .proj-item > div { flex: 1; min-width: 0; }
 .proj-item.cur { background: rgba(224,165,38,.08); outline: 1px solid rgba(224,165,38,.35); }
-.proj-tab { writing-mode: vertical-rl; display: flex; align-items: center; justify-content: center; gap: 6px;
-  padding: calc(var(--s) + 10px) 7px; min-height: 150px; background: transparent; color: var(--accent);
+.proj-tab { writing-mode: vertical-rl; display: flex; align-items: center; justify-content: center; gap: 5px;
+  padding: calc(var(--s) + 6px) 5px; min-height: 108px; font-size: 12px; background: transparent; color: var(--accent);
   border: 0; border-radius: 0; cursor: pointer; font-weight: 600; letter-spacing: .04em; }
 .proj-drawer.open .proj-tab { border-left: 1px solid var(--line); }
 .proj-tab:hover { background: rgba(224,165,38,.08); }
@@ -491,3 +494,8 @@ body:not(.with-nav) .proj-drawer { left: 0; }
 .buy-table td, .buy-table th { padding-left: 7px; padding-right: 7px; }
 .list-table .seg button { padding-left: 8px; padding-right: 8px; }
 .list-table th { white-space: normal; line-height: 1.2; }
+
+.stock-title-box { display: flex; flex-direction: column; line-height: 1.2; }
+.stock-foot { font-size: 10.5px; color: var(--muted); }
+.jobs-toggle { white-space: nowrap; }
+.stock-row > .spacer { flex: 1; }

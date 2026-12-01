@@ -367,19 +367,39 @@ document.addEventListener('change', e => {
   });
 })();
 
-// ESI & Stockpile bar: keeps filling while the page is open (gold over the last 5 minutes).
+// ESI & Stockpile bar: fills on its own, and asks the server every minute how old the
+// data is, so it drops back to empty when a refresh lands (no page reload needed).
 (() => {
-  // Looked up each tick: the page content can be swapped in place after a save.
-  const seen = new WeakMap();
-  setInterval(() => {
-    const bar = document.getElementById('fresh-bar');
-    if (!bar || !bar.dataset.age || bar.classList.contains('none')) return;
-    if (!seen.has(bar)) seen.set(bar, Date.now());
-    const fill = bar.querySelector('.fb-fill'), age = bar.querySelector('.fb-age');
-    const period = +bar.dataset.period || 3600;
-    const a = +bar.dataset.age + (Date.now() - seen.get(bar)) / 1000, f = a / period;
-    fill.style.setProperty('--p', Math.min(f, 1) * 100);
-    fill.style.setProperty('--g', Math.min(1, Math.max(0, (f - 55 / 60) / (5 / 60))));
+  let age0 = null, t0 = Date.now();
+  const bar = () => document.getElementById('fresh-bar');
+  const draw = () => {
+    const b = bar();
+    if (!b) return;
+    if (age0 === null) { if (b.dataset.age === undefined || b.classList.contains('none')) return; age0 = +b.dataset.age; t0 = Date.now(); }
+    const period = +b.dataset.period || 3600, a = age0 + (Date.now() - t0) / 1000, f = a / period;
+    const fill = b.querySelector('.fb-fill'), age = b.querySelector('.fb-age');
+    if (fill) {
+      fill.style.setProperty('--p', Math.min(f, 1) * 100);
+      fill.style.setProperty('--g', Math.min(1, Math.max(0, (f - 55 / 60) / (5 / 60))));
+    }
     if (age) age.textContent = Math.floor(a / 60) + 'm';
-  }, 15000);
+  };
+  const poll = async () => {
+    try {
+      const r = await fetch('/industry/manufacturing/freshness', { credentials: 'same-origin' });
+      if (!r.ok) return;
+      const d = await r.json();
+      const b = bar();
+      if (d.age === null || !b) return;
+      age0 = d.age; t0 = Date.now();
+      b.classList.remove('ok', 'warn', 'bad', 'none'); b.classList.add(d.state);
+      if (!b.querySelector('.fb-age')) {
+        const l = b.querySelector('.fb-label');
+        if (l) { const s = document.createElement('span'); s.className = 'muted fb-age'; l.append(' ', s); }
+      }
+      draw();
+    } catch (e) { /* offline: keep counting */ }
+  };
+  setInterval(draw, 10000);
+  setInterval(poll, 60000);
 })();
