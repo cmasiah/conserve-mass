@@ -109,9 +109,12 @@
     <h3>{{ sys.name }} <span class="sec-t {{ 'hs' if sys.security >= 0.45 else ('ls' if sys.security > 0 else 'ns') }}">{{ '%.1f' | format(sys.security) }}</span>
       <span class="small muted">{{ calc.security_band(sys.security, sys.system_id) }}sec · rigs ×{{ calc.MFG_SEC[calc.security_band(sys.security, sys.system_id)] }} (reactor ×{{ calc.REACTION_SEC[calc.security_band(sys.security, sys.system_id)] }})</span></h3>
     {% set planning = sys.name in (s.planning_hubs or []) %}
-    <form method="post" action="/industry/manufacturing/hubs/planning" class="inline auto"><input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="name" value="{{ sys.name }}">
-      <button name="on" value="{{ '0' if planning else '1' }}" class="toggle small {{ 'on' if planning }}" aria-pressed="{{ 'true' if planning else 'false' }}"
-        title="Opens once a month: shown in cost comparisons and 30-day ideas, never used to build">{{ '✓' if planning else '○' }} Monthly window · planning only</button></form>
+    {% if planning %}<form method="post" action="/industry/manufacturing/hubs/planning" class="inline auto"><input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="name" value="{{ sys.name }}">
+      <button name="on" value="0" class="toggle small on" aria-pressed="true" title="Opens once a month: compared and planned, never built in. Click to make it a normal hub.">✓ Monthly window · planning only</button></form>
+    {% else %}<details class="pop hub-more"><summary class="icon-btn" title="More options">⋯</summary>
+      <div class="price-pop"><form method="post" action="/industry/manufacturing/hubs/planning" class="auto"><input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="name" value="{{ sys.name }}">
+        <button name="on" value="1" class="small">Make it a monthly window (planning only)</button></form>
+        <span class="small muted">For a system that opens for industry once a month: it's compared and planned, never built in.</span></div></details>{% endif %}
     <span class="spacer"></span>
     {% for act, label in [('manufacturing', 'Manufacturing'), ('reaction', 'Reaction')] %}{% set ix = h.index[act] %}
       <label class="small idx" title="{{ 'Your override' if ix[1] == 'override' else ('From ESI' if ix[1] == 'esi' else 'No index from ESI yet') }}">{{ label }} index

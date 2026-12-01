@@ -715,11 +715,11 @@ def allocate(wanted: dict[int, int], places: dict[int, dict[int, int]]) -> dict[
 
 
 def plan_hauls(plan, site: int, rsite: int | None, at_home: dict[int, dict[int, int]],
-               others: dict[int, dict[int, int]], item_site: dict[int, int] | None = None) -> tuple[dict, dict]:
+               others: dict[int, dict[int, int]], item_site: dict[int, int] | None = None) -> tuple[dict, dict, dict]:
     """Where stock has to move, by where each material is used: reaction inputs to the
     reaction structure, inputs of items moved to another hub to that hub's structure, the
     rest to the build structure. Stock already where it's used stays put. Returns (before
-    you start, after making): {(from, to): {type: n}}. After making: what one structure
+    you start, after making): {(from, to): {type: n}}, plus {site: {material: [what it feeds]}}. After making: what one structure
     makes for a job in another (reaction products to the Sotiyo, a Capital Core from R3W)."""
     from collections import defaultdict as dd
     item_site = item_site or {}
@@ -729,12 +729,15 @@ def plan_hauls(plan, site: int, rsite: int | None, at_home: dict[int, dict[int, 
             return rsite or site
         return item_site.get(st.type_id, site)
     use: dict = dd(lambda: dd(int))              # {site: {material: n}}
+    feeds: dict = dd(lambda: dd(list))           # {site: {material: [what it's for]}}
     made_at: dict[int, int] = {}
     made_n = dd(int)
     for st in plan.steps:
         w = where(st)
         for m, q in st.materials.items():
             use[w][m] += q
+            if st.type_id not in feeds[w][m]:
+                feeds[w][m].append(st.type_id)
         made_at[st.type_id] = w
         made_n[st.type_id] += st.runs * st.recipe.units_per_run
     moves: dict = dd(lambda: dd(int))
@@ -773,7 +776,8 @@ def plan_hauls(plan, site: int, rsite: int | None, at_home: dict[int, dict[int, 
                 q = min(need, n_left)
                 after[(src, w)][t] += q
                 n_left -= q
-    return ({k: dict(v) for k, v in moves.items() if v}, {k: dict(v) for k, v in after.items() if v})
+    return ({k: dict(v) for k, v in moves.items() if v}, {k: dict(v) for k, v in after.items() if v},
+            {w: dict(d) for w, d in feeds.items()})
 
 
 def moves_taken(moves: dict, src: int, t: int) -> int:
@@ -781,7 +785,8 @@ def moves_taken(moves: dict, src: int, t: int) -> int:
 
 
 def haul_lists(db: Session, moves: dict, price: dict[int, float], names: dict[int, str],
-               labels: dict[int, list[str]] | None = None, stage: str = "before") -> list[dict]:
+               labels: dict[int, list[str]] | None = None, stage: str = "before",
+               feeds: dict | None = None) -> list[dict]:
     """One list per move {(from structure, to structure): {type: n}}: items, m3 (packaged),
     value, and how: "local" (same system: a blockade runner, DST or freighter by volume)
     or "jump" (another system: a jump freighter haul). `labels`: the watched places in
@@ -799,8 +804,10 @@ def haul_lists(db: Session, moves: dict, price: dict[int, float], names: dict[in
         for tid, n in sorted(items.items(), key=lambda kv: names.get(kv[0], "")):
             t = tinfo.get(tid)
             vol = ((t.packaged_volume or t.volume or 0) if t else 0) * n
+            used_for = ((feeds or {}).get(dst) or {}).get(tid) or []
             rows.append({"type_id": tid, "name": names.get(tid, f"Type {tid}"), "qty": n,
-                         "m3": vol, "value": n * price.get(tid, 0)})
+                         "m3": vol, "value": n * price.get(tid, 0),
+                         "for": [names.get(x, f"Type {x}") for x in used_for]})
         m3 = sum(r["m3"] for r in rows)
         same = bool(info["system"]) and ((to["system_id"] is not None and info["system_id"] == to["system_id"])
                                          or (bool(to["system"]) and info["system"] == to["system"]))

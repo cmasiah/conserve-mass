@@ -165,6 +165,26 @@ def _money(res: mfg.Result, data: dict) -> dict:
                          "gross": one["each"]} if one else None}
 
 
+def _small_jobs(res: mfg.Result) -> dict[int, dict]:
+    """Per blueprint: extra ISK per unit when a job has only 1, 10 or 50 runs, against a
+    big job, because each job rounds every material up on its own."""
+    out = {}
+    for st in res.before.steps:
+        bp = st.recipe.blueprint_type_id
+        if bp in out or not st.recipe.materials:
+            continue
+        upr = st.recipe.units_per_run or 1
+        big = max(400, st.recipe.max_runs or 0)
+        each = lambda r: calc.material_cost(st.recipe.materials, [r], st.modifier, res.price) / (r * upr)
+        base = each(big)
+        if base <= 0:
+            continue
+        r1 = each(1) - base
+        out[bp] = {"r1": r1, "r10": each(10) - base, "r50": each(50) - base, "big": big,
+                   "pct1": r1 / (base + (st.fee.total / max(1, st.runs * upr) if st.fee else 0)) * 100}
+    return out
+
+
 def _money_market(db: Session, money: dict) -> None:
     """Per-unit card: Jita sell / buy for the one product being built."""
     from app.models import MarketPrice
@@ -387,11 +407,32 @@ async def page(request: Request, tab: str = "build", db: Session = Depends(get_d
             {st.type_id for st in res.plan.steps if mfg.is_t2(res.types.get(st.type_id))},
             reserve=bool(s.get("slot_reserve", True)))
         _money_market(db, ctx["money"])
+        ctx["bp_small"] = _small_jobs(res)
         cmp_rows = mfg.hub_compare(db, res, data)
         ctx["hub_cmp"] = {c["type_id"]: c for c in cmp_rows}
-        ctx["where_moves"] = sorted((c for c in cmp_rows if c["best"]), key=lambda c: c["best"]["delta"])[:8]
-        ctx["where_moved"] = [c for c in cmp_rows if c["moved"]]
-        ctx["sprint"] = sorted((c for c in cmp_rows if c["plan"]), key=lambda c: c["plan"]["delta"] / c["made"])[:10]
+        hub_names = {h.system_id: h.name for h in mfg.hub_systems(db)}
+        ctx["where_moved"] = [{"type_id": t, "name": res.names.get(t, str(t)), "hub": hub_names.get(sid, "?")}
+                              for t, sid in (res.build_in or {}).items()]
+        ctx["sprint"] = []
+        where = []
+        for c in cmp_rows:
+            if not (c["best"] or c["plan"]):
+                continue
+            r = {"type_id": c["type_id"], "name": c["name"], "runs": c["runs"], "made": c["made"],
+                 "now": c["best"], "now_save": -c["best"]["delta"] if c["best"] else 0.0, "plan": c["plan"]}
+            if c["plan"]:
+                per_run = c["made"] / c["runs"] if c["runs"] else 1
+                units = c["plan"]["runs_30d"] * per_run
+                r["plan_each"] = -c["plan"]["delta"] / c["made"]
+                r["plan_units"] = int(units)
+                r["plan_job"] = r["plan_each"] * units
+                r["plan_capital"] = c["plan"]["cost"] / c["made"] * units
+            where.append(r)
+        where.sort(key=lambda r: -max(r["now_save"], r.get("plan_job", 0)))
+        ctx["where_rows"] = where[:12]
+        ctx["where_tot"] = {"now": sum(r["now_save"] for r in where), "plan_job": sum(r.get("plan_job", 0) for r in where),
+                            "plan_capital": sum(r.get("plan_capital", 0) for r in where),
+                            "plan_hub": next((r["plan"]["name"] for r in where if r["plan"]), None)}
         ctx["money_prod"] = _money_production(res, ctx["slots"], data)
         # Build ledger: jobs started for this build since tracking began, and what's done.
         if supply.update_ledger(db, data, mfg.recipes(db)):
@@ -472,7 +513,11 @@ def _buy_rows(db: Session, res: mfg.Result) -> list[dict]:
         build = max(0, need - stock - jobs) if made else 0
         buy = p.buy.get(t, 0)
         out.append({"type_id": t, "need": need, "stock": stock, "jobs": jobs,
-                    "have": res.stock.get(t, 0), "buy": buy, "price": pr, "made": made,
+                    "have": res.stock.get(t, 0), "left": max(0, res.stock.get(t, 0) - stock),
+                    "low": ("out" if res.stock.get(t, 0) and stock and res.stock.get(t, 0) - stock <= res.stock.get(t, 0) * 0.05
+                            else "low" if res.stock.get(t, 0) and stock and res.stock.get(t, 0) - stock < res.stock.get(t, 0) * 0.2
+                            else ""),
+                    "buy": buy, "price": pr, "made": made,
                     "build": build, "covered": stock + jobs >= need,
                     "status": "buy" if buy else "build" if build else "stock",
                     "detail": res.price_detail.get(t), "uses": uses,
@@ -1084,6 +1129,18 @@ def set_planning_hub(request: Request, csrf: str = Form(""), name: str = Form(""
     mfg.save_settings(db, {"planning_hubs": sorted(cur)})
     db.commit()
     return _back(request, "settings", "hubs")
+
+
+@router.post("/build-in/reset")
+def reset_build_in(request: Request, csrf: str = Form(""), db: Session = Depends(get_db)):
+    """Undo every move: everything is built in the default hub again."""
+    require_csrf(request, csrf)
+    row = mfg.draft(db)
+    data = mfg.project_data(row)
+    data["build_in"] = {}
+    mfg.save_project_data(row, data)
+    db.commit()
+    return _back(request, anchor="steps")
 
 
 @router.post("/build-in")

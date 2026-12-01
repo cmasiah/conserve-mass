@@ -853,8 +853,9 @@ def _compute(db: Session, data: dict) -> Result:
     # hubs (a monthly window) are compared but never built in.
     plan_only = {h.system_id for h in hub_systems(db) if h.name in (s.get("planning_hubs") or [])}
     hub_by_id = {h.system_id: h for h in hub_systems(db)}
+    finals = {r["type_id"] for r in data["rows"]}          # what you're building stays home
     build_in = {int(k): int(v) for k, v in (data.get("build_in") or {}).items()
-                if int(v) in hub_by_id and int(v) not in plan_only}
+                if int(v) in hub_by_id and int(v) not in plan_only and int(k) not in finals}
     bp_type = {r.blueprint_type_id: t for t, r in rec.items()}
 
     def facility_for(recipe: calc.Recipe) -> calc.Facility:
@@ -989,8 +990,9 @@ def _compute(db: Session, data: dict) -> Result:
     # Hauls: with hauling on, whatever the build stockpile couldn't cover came from the
     # other places; with it off, what still has to be bought but sits elsewhere.
     after: dict = {}
+    feeds: dict = {}
     if hauling:
-        moves, after = supply.plan_hauls(p, site, rsite, at_home, others, item_site)
+        moves, after, feeds = supply.plan_hauls(p, site, rsite, at_home, others, item_site)
     else:
         moves = {(src, site): d for src, d in supply.allocate(dict(p.buy), others).items()} if site else {}
     # Groups bought by depth: price them again for the quantity actually bought.
@@ -1055,8 +1057,10 @@ def _compute(db: Session, data: dict) -> Result:
         stock_start=start, stock_used=used, stock_end=start - used + spare, spare_value=spare,
         coverage=supply.coverage(db, p.steps), prices_at=supply.prices_age(db, seen | products),
         assets_at=supply.assets_synced(db) if chosen_places else (None, None), all_ids=seen | products,
-        hauls=supply.haul_lists(db, moves, price, {k: v.name for k, v in tinfo.items()}, site_places)
-        + supply.haul_lists(db, after, price, {k: v.name for k, v in tinfo.items()}, {}, stage="after"),
+        hauls=supply.haul_lists(db, moves, price, {k: v.name for k, v in tinfo.items()}, site_places,
+                                feeds=feeds)
+        + supply.haul_lists(db, after, price, {k: v.name for k, v in tinfo.items()}, {}, stage="after",
+                            feeds=feeds),
         react_site=rsite, site_warn=site_warn, build_in=build_in,
         hauling=hauling, home_watch=home_wid, build_site=site, never=never, always=always,
         site_units={st: sum(d.values()) for (_w, st), d in chosen_sites.items()},
@@ -1080,8 +1084,9 @@ def hub_compare(db: Session, res: Result, data: dict) -> list[dict]:
     default = s["build_hub"] if not data.get("build_hub") else data["build_hub"]
     moved = res.build_in or {}
     out = []
+    finals = {r["type_id"] for r in data["rows"]}
     for st in res.before.steps:
-        if st.recipe.activity == "reaction" or not st.eiv:
+        if st.recipe.activity == "reaction" or not st.eiv or st.type_id in finals:
             continue
         here_cost = (st.fee.total if st.fee else 0.0) + sum(q * res.price.get(m, 0) for m, q in st.materials.items())
         cur_sys = moved.get(st.type_id)
