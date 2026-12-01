@@ -440,8 +440,8 @@
         {% set sj = (bp_small or {}).get(c.blueprint_type_id) %}
         <td class="num small" data-v="{{ sj.r1 if sj else 0 }}">{% if sj and sj.r1 > 0.5 %}<span class="tip sj {{ 'sj-hi' if sj.pct1 >= 2 else 'sj-lo' if sj.pct1 < 0.5 else '' }}" tabindex="0">+{{ sj.r1 | isk }}/unit
           <span class="tip-body tip-left"><span class="tip-head">Small jobs cost more per unit</span>
-            <span class="kv"><span>1-run job</span><b>+{{ sj.r1 | isk }} ({{ '%.1f' | format(sj.pct1) }}%)</b><span>10-run job</span><b>+{{ sj.r10 | isk }}</b><span>50-run job</span><b>+{{ sj.r50 | isk }}</b></span>
-            <span class="tip-para muted">Against a {{ sj.big }}-run job. {{ 'Worth running on a big copy.' if sj.pct1 >= 2 else 'Small copies are fine to finish off.' if sj.pct1 < 0.5 else 'A little extra on small copies.' }}</span></span></span>
+            <span class="kv"><span>1-run job</span><b>+{{ sj.r1 | isk }} ({{ '%.1f' | format(sj.pct1) }}%)</b>{% for r, v in sj.mid %}<span>{{ r }}-run job</span><b>+{{ v | isk }}</b>{% endfor %}</span>
+            <span class="tip-para muted">Against a full {{ sj.big }}-run {{ 'job' if c.activity == 'reaction' else 'copy' }}. {{ 'Worth running on a big copy.' if sj.pct1 >= 2 else 'Small copies are fine to finish off.' if sj.pct1 < 0.5 else 'A little extra on small copies.' }}</span></span></span>
           {% else %}<span class="muted" title="Rounding barely matters for this one">—</span>{% endif %}</td>
         <td class="num" data-v="{{ res.bpc_each.get(prod, 0) }}">{% if c.activity == 'manufacturing' and not c.bpo_planned %}
           <form method="post" action="/industry/manufacturing/note" class="inline auto note-form"><input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="kind" value="bpc"><input type="hidden" name="type_id" value="{{ prod }}">

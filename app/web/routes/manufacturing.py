@@ -165,22 +165,26 @@ def _money(res: mfg.Result, data: dict) -> dict:
                          "gross": one["each"]} if one else None}
 
 
-def _small_jobs(res: mfg.Result) -> dict[int, dict]:
-    """Per blueprint: extra ISK per unit when a job has only 1, 10 or 50 runs, against a
-    big job, because each job rounds every material up on its own."""
+def _small_jobs(res: mfg.Result, reaction_runs: int = 250) -> dict[int, dict]:
+    """Per blueprint: extra ISK per unit when a job is small, against the biggest job you
+    can actually run: a full copy (its max runs, e.g. 40 for a capital component) or, for
+    reactions, your runs-per-job setting. Each job rounds every material up on its own."""
     out = {}
     for st in res.before.steps:
         bp = st.recipe.blueprint_type_id
         if bp in out or not st.recipe.materials:
             continue
         upr = st.recipe.units_per_run or 1
-        big = max(400, st.recipe.max_runs or 0)
+        big = (reaction_runs if st.recipe.activity == "reaction" else st.recipe.max_runs) or 1
+        if big <= 1:
+            continue                                   # 1-run copies: nothing bigger to compare with
         each = lambda r: calc.material_cost(st.recipe.materials, [r], st.modifier, res.price) / (r * upr)
         base = each(big)
         if base <= 0:
             continue
         r1 = each(1) - base
-        out[bp] = {"r1": r1, "r10": each(10) - base, "r50": each(50) - base, "big": big,
+        steps = [r for r in (10, 50) if r < big]
+        out[bp] = {"r1": r1, "mid": [(r, each(r) - base) for r in steps], "big": big,
                    "pct1": r1 / (base + (st.fee.total / max(1, st.runs * upr) if st.fee else 0)) * 100}
     return out
 
@@ -407,7 +411,7 @@ async def page(request: Request, tab: str = "build", db: Session = Depends(get_d
             {st.type_id for st in res.plan.steps if mfg.is_t2(res.types.get(st.type_id))},
             reserve=bool(s.get("slot_reserve", True)))
         _money_market(db, ctx["money"])
-        ctx["bp_small"] = _small_jobs(res)
+        ctx["bp_small"] = _small_jobs(res, int(s.get("reaction_runs") or 250))
         cmp_rows = mfg.hub_compare(db, res, data)
         ctx["hub_cmp"] = {c["type_id"]: c for c in cmp_rows}
         hub_names = {h.system_id: h.name for h in mfg.hub_systems(db)}

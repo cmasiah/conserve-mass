@@ -1099,7 +1099,8 @@ def test_scale_check_explains_two_vs_one(client, seeded, monkeypatch):
     from app.web.routes.manufacturing import _small_jobs
     res = mfg.compute(seeded, mfg.project_data(mfg.draft(seeded)))
     sj = _small_jobs(res)
-    assert sj and all(v["r1"] >= v["r10"] >= v["r50"] >= -1e-6 for v in sj.values())
+    assert all(v["big"] > 1 and v["r1"] >= -1e-6 and all(r < v["big"] for r, _ in v["mid"]) for v in sj.values())
+    assert all(v["r1"] >= m for v in sj.values() for _, m in v["mid"])
     r = client.get("/industry/manufacturing/scale-check")
     assert r.status_code == 200 and "Twice the build costs" in r.text
 
