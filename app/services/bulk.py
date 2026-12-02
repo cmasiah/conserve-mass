@@ -397,9 +397,10 @@ async def after_sync(corp_id: int, token: str) -> None:
                 log.info("Return location %s unavailable: %s", loc_id, e)
         db.flush()
         hauls.locate_returns(db)
-        for job in db.scalars(select(BulkJob).where(BulkJob.status.in_(OPEN_JOB))):
+        for job in db.scalars(select(BulkJob).where(BulkJob.status.in_(OPEN_JOB + ("delivered",)))):
             if job.returns:
                 hauls.close_out(db, job)
+                hauls.auto_clear(db, job)          # delivered or contracted back: pickups ticked
         db.commit()
 
 def _drop_non_hauls(db: Session, contracts: list[Contract]) -> None:

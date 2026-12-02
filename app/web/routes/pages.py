@@ -45,8 +45,8 @@ def home(request: Request, db: Session = Depends(get_db)):
 BREAKDOWNS = {
     "delivered": ("Delivered, last 30 days", "Couriers completed and bulk-job earnings in the last 30 days."),
     "moved": ("Moved", "Volume of delivered couriers and delivered bulk jobs."),
-    "collateral": ("Collateral / value moved", "Collateral of delivered couriers; for delivered bulk jobs "
-                   "the return collateral you set, else the goods' Jita buy value."),
+    "collateral": ("Collateral / value moved, last 30 days", "Collateral of couriers delivered in the last 30 days; "
+                   "for delivered bulk jobs the return collateral you set, else the goods' Jita buy value."),
     "exposure": ("In transit and exposure now", "Couriers you've accepted but not delivered, with their "
                  "collateral, and bulk jobs whose goods are in your hands."),
 }
@@ -61,9 +61,8 @@ def hauling_breakdown(request: Request, what: str = "exposure", period: str = ""
     from app.services.exposure import OPEN_JOB, _job_value
     what = what if what in BREAKDOWNS else "exposure"
     now = utcnow()
-    month_start = now.replace(day=1, hour=0, minute=0, second=0, microsecond=0)
     since = {"delivered": now - timedelta(days=30), "moved": now - timedelta(days=30),
-             "collateral": month_start}.get(what)
+             "collateral": now - timedelta(days=30)}.get(what)
     if period == "all":
         since = None
     rows = []
@@ -147,7 +146,11 @@ def dashboard(request: Request, db: Session = Depends(get_db)):
     bulk_jobs = db.scalars(select(BulkJob).where(BulkJob.status.in_(("new", "accepted", "hauling")))
                            .order_by(BulkJob.first_issued_at)).all()
     bulk_waiting = sum(len(j.waiting) for j in bulk_jobs)
-    return render(request, "dashboard.html", outstanding=outstanding, in_progress=in_progress,
+    from app.services import hauls as hauls_svc
+    job_stage = {j.id: hauls_svc.STAGES[hauls_svc.summary(db, j)["stage"]] for j in bulk_jobs}
+    daily = revenue.daily(db, now)
+    fuel_30d = revenue.fuel_cost(db, month_ago)
+    return render(request, "dashboard.html", daily=daily, fuel_30d=fuel_30d, job_stage=job_stage, outstanding=outstanding, in_progress=in_progress,
                   bulk_jobs=bulk_jobs, bulk_waiting=bulk_waiting, new_jobs=new_job_count(db),
                   exposure=exposure.summary(db, now), top_exposure=exposure.top_exposure(db),
                   open_jobs=open_job_count(db),
@@ -207,7 +210,8 @@ def customers(request: Request, sort: str = "completed", all: int = 0, blocked: 
     elif not all:
         # Customers: a delivered courier, or any bulk job.
         rows = [s for s in rows if s.completed or extra.get(s.customer.character_id, {}).get("bulk_jobs")]
-    blank = {"exposure": 0.0, "hauled": 0.0, "bulk_jobs": 0, "bulk_m3": 0.0, "bulk_earned": 0.0}
+    blank = {"exposure": 0.0, "hauled": 0.0, "bulk_jobs": 0, "bulk_m3": 0.0, "bulk_moved_m3": 0.0,
+             "bulk_earned": 0.0}
     if sort == "exposure":
         rows.sort(key=lambda s: -extra.get(s.customer.character_id, blank)["exposure"])
     elif sort == "hauled":
@@ -230,7 +234,7 @@ def customer_detail(request: Request, character_id: int, db: Session = Depends(g
                       .order_by(BulkJob.first_issued_at.desc())).all()
     e = exposure.per_customer(db).get(character_id, {"exposure": 0.0, "hauled": 0.0,
                                                      "bulk_jobs": 0, "bulk_m3": 0.0,
-                                                     "bulk_earned": 0.0})
+                                                     "bulk_moved_m3": 0.0, "bulk_earned": 0.0})
     return render(request, "customer_detail.html", s=stats[0], rows=rows, now=utcnow(),
                   jobs=jobs, e=e)
 

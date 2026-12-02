@@ -275,7 +275,9 @@ def test_dashboard_counts_bulk_work_and_new_sticker(client, seeded):
     dash = client.get("/hauling").text
     assert "2 bulk</a>" in dash and "<h2>Bulk jobs" in dash and "1 new" in dash
     assert "open courier contracts hidden" not in dash      # not a blocked-issuer count
-    assert "exp-y" in dash and "today" in dash and "info-dot" in dash
+    assert "exp-y" in dash and "today" in dash
+    assert "m³ hauled, last 30 days" in dash and "ISK reward, last 30 days" in dash
+    assert "Exposure, last 30 days" not in dash and "Gross profit (30d)" in dash
     tabs = client.get("/contracts").text
     assert "Waiting to accept" in tabs
 
@@ -493,3 +495,62 @@ def test_job_is_named_after_the_requesters_corporation(client, seeded, monkeypat
     assert "<h1>Gotime Industries</h1>" in page and "via Gotime 3" in page
 
 
+
+
+def test_dashboard_rolling_30_days_gross_profit_and_customer_volume(client, seeded):
+    from app.models import BulkCost, BulkJob, Contract
+    from app.services import bulk, exposure, revenue
+    from app.db import utcnow
+    now = utcnow()
+    _map(seeded)
+    # A courier delivered 20 days ago still counts (a calendar month would have reset).
+    _store(seeded, [raw_contract(contract_id=11, status="finished", collateral=2e9, reward=1e8, volume=1000,
+                                 date_accepted=_iso(now - timedelta(days=21)),
+                                 date_completed=_iso(now - timedelta(days=20)))])
+    seeded.commit()
+    assert exposure.summary(seeded, now).hauled_30d == 2e9
+    # Fuel booked from a flown trip is taken off the reward for gross profit.
+    _store(seeded, [bulk_raw(1, 5001, 30, status="finished", date_completed=_iso(now - timedelta(days=2)))])
+    bulk.assign_jobs(seeded, list(seeded.scalars(select(Contract).where(Contract.type == "item_exchange"))))
+    job = seeded.scalars(select(BulkJob)).one()
+    job.status, job.delivered_at = "delivered", now - timedelta(days=1)
+    seeded.add(BulkCost(job_id=job.id, at=now - timedelta(days=1), fuel_isk=30e6, kind="trip"))
+    seeded.commit()
+    assert revenue.fuel_cost(seeded, now - timedelta(days=30)) == 30e6
+    days = revenue.daily(seeded, now)
+    assert len(days) == 30 and days[-1]["day"].date() == now.date()
+    assert sum(d["m3"] for d in days) >= 1000 and sum(d["isk"] for d in days) >= 1e8
+    dash = client.get("/hauling").text
+    assert "Gross profit (30d)" in dash and "est. fuel" in dash and "Collateral / value moved (30d)" in dash
+    assert "this month" not in dash
+    # Customers: bulk volume counts, and the failed / withdrawn columns are gone.
+    lst = client.get("/customers").text
+    assert "Volume moved" in lst and ">Failed<" not in lst and ">Withdrawn<" not in lst
+    per = exposure.per_customer(seeded)[ISSUER]
+    assert per["bulk_moved_m3"] == job.m3 > 0
+
+
+def test_finished_job_ticks_its_pickups_and_dashboard_shows_the_stage(client, seeded):
+    from app.models import Contract
+    from app.services import bulk, hauls
+    from app.db import utcnow
+    _map(seeded)
+    _store(seeded, [bulk_raw(1, 5001, 30, status="finished", date_completed=_iso(utcnow() - timedelta(hours=3)))])
+    bulk.assign_jobs(seeded, list(seeded.scalars(select(Contract).where(Contract.type == "item_exchange"))))
+    seeded.commit()
+    from app.models import BulkJob
+    job = seeded.scalars(select(BulkJob)).one()
+    assert hauls.auto_clear(seeded, job) == 0 and not hauls.cleared(job)    # still collecting
+    job.status = "delivered"
+    seeded.commit()
+    assert hauls.auto_clear(seeded, job) == 1 and hauls.cleared(job) == {5001}
+    assert hauls.auto_clear(seeded, job) == 0                                # only once
+    job.status = "hauling"
+    seeded.commit()
+    assert hauls.STAGES[hauls.summary(seeded, job)["stage"]] in client.get("/hauling").text
+
+
+def test_inbox_keeps_the_filter_tabs(client, seeded):
+    page = client.get("/contracts?view=inbox").text
+    assert "Bulk jobs</a>" in page and "Couriers</a>" in page and 'type="search"' in page
+    assert "?view=active&kind=courier" in page

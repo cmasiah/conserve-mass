@@ -496,6 +496,7 @@ td.held .tip-row { grid-template-columns: 1fr auto 50px; white-space: normal; }
 .exp-key { margin-top: 6px; }
 .exp-bar { flex: 1; background: var(--accent); opacity: .75; border-radius: 2px 2px 0 0; min-height: 1px; }
 .exp-bar:hover { opacity: 1; }
+.haul-charts { display: grid; grid-template-columns: repeat(auto-fit, minmax(340px, 1fr)); gap: 12px; margin-top: 12px; }
 .exp-top { margin-top: 8px; color: var(--muted); }
 .exp-top a { color: var(--text); }
 

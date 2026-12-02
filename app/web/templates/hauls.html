@@ -10,19 +10,17 @@
     {% endfor %}
     <a href="?view=inbox" class="{{ 'active' if view == 'inbox' }} {{ 'has-new' if inbox }}">Inbox{% if inbox %} <span class="tab-n">{{ inbox | length }}</span>{% endif %}</a>
   </div>
-  {% if view != 'inbox' %}
+  {# In the Inbox these filters don't apply, so they stay put and take you back to the list. #}
+  {% set vw = 'active' if view == 'inbox' else view %}
   <div class="tabs subtle-tabs">
     {% for key, label in [('all', 'Everything'), ('courier', 'Couriers'), ('bulk', 'Bulk jobs')] %}
-      <a href="?view={{ view }}&kind={{ key }}{% if q %}&q={{ q | urlencode }}{% endif %}" class="{{ 'active' if kind == key }}">{{ label }}</a>
+      <a href="?view={{ vw }}&kind={{ key }}{% if q %}&q={{ q | urlencode }}{% endif %}" class="{{ 'active' if kind == key and view != 'inbox' }}">{{ label }}</a>
     {% endfor %}
   </div>
-  {% endif %}
   <span class="spacer"></span>
   <a class="btn small" href="/hauls/plan">Haul planner</a>
-  {% if view != 'inbox' %}
-  <form method="get"><input type="hidden" name="view" value="{{ view }}"><input type="hidden" name="kind" value="{{ kind }}">
+  <form method="get"><input type="hidden" name="view" value="{{ vw }}"><input type="hidden" name="kind" value="{{ kind }}">
     <input type="search" name="q" value="{{ q }}" placeholder="Customer or requester…"></form>
-  {% endif %}
 </div>
 
 {% if view == 'inbox' %}
