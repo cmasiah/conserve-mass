@@ -560,3 +560,12 @@ def test_jump_planner_marks_the_missing_system_instead_of_an_error(client, seede
     page = client.get("/jump?tab=route&frm=Jita").text
     assert "Pick both" not in page and 'class="req-f is-missing"' in page and "*Required" in page
     assert page.index("is-missing") > page.index('name="frm"') - 200 and 'name="frm" value="Jita"' in page
+
+
+def test_pickups_are_tiles_with_a_fill_count_and_slide_in_tick():
+    from pathlib import Path
+    html = Path("app/web/templates/hauls_job.html").read_text()
+    css = Path("app/web/static/hauls.css").read_text()
+    assert 'class="pk-count' in html and 'class="pk-check"' in html and 'class="pk-slide"' in html
+    assert "step-box" not in html.split('id="pickups"')[1].split("</section>")[0]
+    assert "--fill" in css and ".pk:hover .pk-slide" in css
