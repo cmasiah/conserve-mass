@@ -643,7 +643,8 @@ tr.row-short td:first-child { box-shadow: inset 3px 0 0 #f0a75a; }
 
 /* ---- Plan: waves, item list, character cards ---- */
 .pl-h { margin: 16px 0 8px; font-size: 12px; letter-spacing: .1em; text-transform: uppercase; color: var(--muted); }
-.pl-av { border-radius: 50%; vertical-align: middle; border: 2px solid var(--line); background: var(--panel-2); }
+.pl-av { width: 26px; height: 26px; box-sizing: border-box; flex: none; object-fit: cover; border-radius: 50%; vertical-align: middle;
+  border: 2px solid var(--line); background: var(--panel-2); }   /* one size everywhere; rings never change it */
 .pl-av.is-home { border-color: var(--ok); box-shadow: 0 0 6px rgba(63,185,80,.6); }
 .pl-who { display: inline-flex; gap: 4px; flex-wrap: wrap; align-items: center; }
 .waves { display: flex; flex-direction: column; gap: 8px; }
@@ -660,7 +661,6 @@ tr.row-short td:first-child { box-shadow: inset 3px 0 0 #f0a75a; }
 .plan-table { width: 100%; border-collapse: collapse; }
 .plan-table th { text-align: left; padding: 0 8px 6px; font-size: 11px; text-transform: uppercase; letter-spacing: .06em; color: var(--muted); font-weight: 600; white-space: nowrap; }
 .plan-table td { padding: 7px 8px; border-top: 1px solid var(--line); vertical-align: middle; }
-.plan-table tbody tr:hover { background: rgba(255,255,255,.03); }
 .plan-table tr.is-buy { background: rgba(210,153,34,.05); }
 .pl-run { font-size: 16px; font-weight: 700; white-space: nowrap; text-align: right; }
 .pl-run small { display: block; font-size: 11px; font-weight: 400; color: var(--muted); }
@@ -680,7 +680,13 @@ tr.top .pl-item strong, tr.top .pl-run { color: var(--accent); }
   border-radius: 50%; background: #1a1405; border: 1px solid var(--accent); box-shadow: 0 0 8px rgba(232,163,60,.55); }
 .cc-body { display: flex; flex-direction: column; gap: 3px; min-width: 0; }
 .cc-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.cc-slots { display: flex; align-items: center; gap: 3px; }
+.cc-slots { display: flex; align-items: center; gap: 3px; padding: 2px 6px; margin-left: -6px; border-radius: 6px; }
+/* Fewer than 10 slots of a kind: boxed like the Slots page. Building is soft gold, reactions soft purple. */
+.cc-slots.short.mfg { background: rgba(232,163,60,.06); box-shadow: inset 2px 0 0 rgba(232,163,60,.45); }
+.cc-slots.short.react { background: rgba(167,139,224,.08); box-shadow: inset 2px 0 0 rgba(167,139,224,.55); }
+.cc-slots.react .cc-dot.used { background: #a78be0; border-color: #a78be0; }
+.cc-slots.react .cc-dot.kept { border-color: #a78be0; }
+.pl-undo { margin-left: 4px; }
 .cc-slots > .small { width: 38px; }
 .cc-dot { width: 9px; height: 9px; border-radius: 50%; border: 1.5px solid var(--line); display: inline-block; }
 .cc-dot.used { background: var(--accent); border-color: var(--accent); }
@@ -688,7 +694,8 @@ tr.top .pl-item strong, tr.top .pl-run { color: var(--accent); }
 .cc-dot.kept { border-style: dashed; border-color: var(--accent-2); }
 .cc-dot.free { border-color: #6b7686; }
 .plan-old > summary { cursor: pointer; padding: 2px 0; } .plan-old[open] > summary { margin-bottom: 10px; }
-.pl-av.has-mats { outline: 2px solid var(--accent); outline-offset: 1px; }
+.pl-av.has-mats { border-color: var(--accent); box-shadow: 0 0 6px rgba(232,163,60,.7); }
+.pl-av.has-mats.is-home { border-color: var(--ok); box-shadow: 0 0 6px rgba(63,185,80,.6), 0 0 0 2px rgba(232,163,60,.8); }
 .sc-back[hidden] { display: none; }
 .pl-assign summary { display: flex; flex-wrap: wrap; gap: 4px 10px; align-items: center; cursor: pointer; list-style: none; }
 .pl-chip { display: inline-flex; align-items: center; gap: 6px; padding: 2px 8px 2px 2px; border-radius: 999px; border: 1px solid transparent;
@@ -698,8 +705,8 @@ tr.top .pl-item strong, tr.top .pl-run { color: var(--accent); }
 .pl-opt:hover .pl-av { border-color: var(--accent-2); box-shadow: 0 0 6px rgba(79,179,217,.7); }
 .pl-assign summary::-webkit-details-marker { display: none; }
 .pl-assign-pop { display: flex; flex-direction: column; gap: 6px; width: 260px; min-width: 260px; max-width: 260px; }
-.pl-opts { display: flex; flex-direction: column; gap: 3px; max-height: 204px; overflow-y: auto; }  /* about six characters, then it scrolls */
-.pl-opt { display: flex; align-items: center; gap: 8px; width: 100%; height: 32px; flex: none; text-align: left; padding: 4px 8px; box-sizing: border-box; }
+.pl-opts { display: flex; flex-direction: column; gap: 3px; max-height: 222px; overflow-y: auto; }  /* about six characters, then it scrolls */
+.pl-opt { display: flex; align-items: center; gap: 8px; width: 100%; height: 34px; flex: none; text-align: left; padding: 4px 8px; box-sizing: border-box; }
 .pl-opt span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .pl-opt.on { border-color: var(--accent); background: rgba(232,163,60,.12); }
 .pl-assign { position: relative; }

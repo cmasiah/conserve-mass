@@ -148,7 +148,12 @@ th, td { padding: 8px 10px; text-align: left; border-bottom: 1px solid var(--lin
 th { background: var(--panel-2); color: var(--muted); font-weight: 600; font-size: 12px;
   text-transform: uppercase; letter-spacing: .04em; }
 tr:last-child td { border-bottom: 0; }
-tr:hover td { background: #18202b; }
+tr:hover td { background: #18202b linear-gradient(rgba(232,163,60,.05), rgba(232,163,60,.05)); }
+/* Every table: the hovered row gets the little gold outline on its left edge (the same box as the Assets places) */
+tbody tr > :first-child { position: relative; }
+tbody tr > :first-child::before { content: ""; position: absolute; left: 0; top: 4px; bottom: 4px; width: 4px; border-radius: 2px;
+  border: 1px solid transparent; box-sizing: border-box; pointer-events: none; transition: border-color .15s; }
+tbody tr:hover > :first-child::before { border-color: rgba(232,163,60,.8); }
 td.num, th.num { text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; }
 .muted { color: var(--muted); }
 .small { font-size: 12px; }

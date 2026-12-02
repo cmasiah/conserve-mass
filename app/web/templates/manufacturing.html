@@ -577,7 +577,6 @@
 {% macro avatar(c, size=22) -%}<img class="pl-av {{ 'is-home' if c.home }} {{ 'has-mats' if c.stocked }}" src="https://images.evetech.net/characters/{{ c.id }}/portrait?size=64" width="{{ size }}" height="{{ size }}" alt="" title="{{ c.name }}{{ ' · home corp' if c.home }}{{ ' · holds the materials' if c.stocked }}{{ ' · ' ~ c.jobs ~ ' job' ~ ('s' if c.jobs != 1) if c.jobs }}">{%- endmacro %}
 <section class="card" id="plan">
   <div class="sec-head"><h3>Plan</h3><span class="small muted">{{ plan_view.rows | rejectattr('buy') | list | length }} to make · {{ p.steps | map(attribute='jobs') | map('length') | sum }} jobs{% if plan_view.total %} · done in {{ plan_view.total | duration }}{% endif %}</span></div>
-  {{ moved_bar() }}
   <div class="toolbar tree-tools">
     {% if quick_buy %}
     <details class="pop quick-buy" id="quick-buy"><summary class="btn small">Quick buy ▾</summary>
@@ -621,6 +620,7 @@
   <div class="callout warn-box small"><strong>{{ slots.unassigned | length }} job{{ 's' if slots.unassigned | length != 1 }} nobody here can start:</strong>
     {% for u in slots.unassigned | groupby('name') %}<div>{{ u.grouper }} × {{ u.list | length }} <span class="muted">· {{ u.list[0].why }}</span></div>{% endfor %}</div>
   {% endif %}
+  {% set moved_ids = where_moved | map(attribute='type_id') | list %}
   <table class="plan-table sortable" data-sort-key="mfg-plan-items">
     <thead><tr><th data-sort="num" data-default="desc" class="num" title="How many runs, added up over its jobs">Runs</th><th data-sort="text">Item</th><th data-sort="text">Build / Buy</th><th data-sort="text">Where</th><th data-sort="text">Who</th></tr></thead>
     <tbody>
@@ -637,7 +637,7 @@
         {% elif r.hub and r.hub.options | length > 1 %}
         <form method="post" action="/industry/manufacturing/build-in" class="inline auto"><input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="type_id" value="{{ r.type_id }}">
           <select name="system_id" class="pl-where" title="Where to build it: job fee and what it changes">{% for o in r.hub.options %}
-            <option value="{{ '' if o.default else o.system_id }}" {{ 'selected' if o.current }} {{ 'disabled' if not o.structure and not o.current }}>{{ o.name }}{% if not o.current and o.structure %} ({{ '+' if o.delta > 0 }}{{ o.delta | isk }}){% elif not o.structure %} (no structure){% endif %}</option>{% endfor %}</select></form>
+            <option value="{{ '' if o.default else o.system_id }}" {{ 'selected' if o.current }} {{ 'disabled' if not o.structure and not o.current }}>{{ o.name }}{% if not o.current and o.structure %} ({{ '+' if o.delta > 0 }}{{ o.delta | isk }}){% elif not o.structure %} (no structure){% endif %}</option>{% endfor %}</select>{% if r.type_id in moved_ids %}<button class="icon-btn pl-undo" name="system_id" value="" title="Built elsewhere: click to build it in your Build system again">↩</button>{% endif %}</form>
         {% else %}{{ r.where }}{% endif %}</td>
       <td data-v="{{ r.chars | map(attribute='name') | join(', ') if not r.buy else '' }}">{% if r.buy %}<span class="muted small">—</span>
         {% else %}<details class="pop pl-assign"><summary title="Click to choose who builds it">{% for c in r.chars %}<span class="pl-chip">{{ avatar(c, 24) }}<span class="small">{{ c.name }}</span></span>{% else %}<span class="small warn-text" title="Job planning found no character who can start it. Click to pick one.">{{ r.why or 'no free slot' }}</span>{% endfor %}{% if r.picked %}<span class="pill small" title="You picked this character. It is kept for later builds.">set</span>{% endif %}</summary>
@@ -689,7 +689,7 @@
       <div class="cc-body"><strong class="cc-name">{{ c.name }}</strong>
         <span class="small muted">{{ c.jobs }} job{{ 's' if c.jobs != 1 }} · busy {{ c.busy_until | duration }}</span>
         {% if c.implants %}{% set bi = c.implants | sort(attribute='pct') | last %}<span class="cc-imp tip" tabindex="0">⚡ Implant: {{ bi.pct }}% faster {{ 'reactions' if bi.activity == 'reaction' else 'building' }}<span class="tip-body tip-text"><span class="tip-head">Implants that speed up these jobs</span>{% for i in c.implants %}<span class="tip-para">{{ i.name }} · {{ i.pct }}% faster {{ 'reactions' if i.activity == 'reaction' else 'building' }}</span>{% endfor %}</span></span>{% endif %}
-        {% for d in c.dots %}<span class="cc-slots" title="{{ d.label }}: {{ d.planned }} job{{ 's' if d.planned != 1 }} in this plan. Filled = used by this plan, grey = running something now, dashed = kept free, open = free"><span class="small muted">{{ d.label[:5] }}</span>{% for k in d.kinds %}<i class="cc-dot {{ k }}"></i>{% endfor %}</span>{% endfor %}</div>
+        {% for d in c.dots %}<span class="cc-slots {{ 'mfg' if d.label == 'Manufacturing' else 'react' }} {{ 'short' if d.short }}" title="{{ d.label }}: {{ d.planned }} job{{ 's' if d.planned != 1 }} in this plan. Filled = used by this plan, grey = running something now, dashed = kept free, open = free"><span class="small muted">{{ d.label[:5] }}</span>{% for k in d.kinds %}<i class="cc-dot {{ k }}"></i>{% endfor %}</span>{% endfor %}</div>
     </div>
     {% endfor %}
   </div>

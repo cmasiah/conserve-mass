@@ -14,6 +14,7 @@ from app.security import require_csrf, require_user
 from datetime import timedelta
 
 from app.services import mfg, sde
+from app.services.industry import GOLD_SLOTS
 from app.services import mfg_calc as calc
 from app.services import mfg_supply as supply
 from app.web.templating import flash, render
@@ -773,7 +774,7 @@ def _plan_view(res: mfg.Result, sp, order: list[list[dict]], hub_cmp: dict, rec:
             kinds = (["busy"] * busy + ["used"] * planned)[:cap]
             kinds += ["kept"] * min(kept, cap - len(kinds))
             kinds += ["free"] * (cap - len(kinds))
-            dots.append({"label": label, "kinds": kinds, "planned": len(mine)})
+            dots.append({"label": label, "kinds": kinds, "planned": len(mine), "short": 0 < cap < GOLD_SLOTS})
         cards.append({"id": b.character.character_id, "name": b.character.name, "home": b.home, "jobs": len(b.jobs),
                       "busy_until": max(j["end"] for j in b.jobs), "dots": dots, "implants": b.relevant_implants()})
     total = sp.total_seconds if sp else sum(w["seconds"] for w in waves)

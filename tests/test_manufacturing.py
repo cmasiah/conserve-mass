@@ -774,7 +774,7 @@ def test_slot_plan_uses_each_characters_skills_and_slots(client, seeded, monkeyp
     assert sp.stages[2]["seconds"] == pytest.approx(one)
     assert sp.total_seconds == pytest.approx(sum(s["seconds"] for s in sp.stages))
     page = client.get("/industry/manufacturing").text
-    assert "Slot plan" not in page and "Everything done in" in page and "Characters · 2 in" in page and "Free slots" in page
+    assert "Slot plan" not in page and "Everything done in" in page and "Characters · 2 in" in page and "Free slots" in page and "cc-slots mfg short" in page and "cc-slots react short" in page
     # The kept-free slot only takes jobs done within 20h (here: none), unless nothing else can.
     monkeypatch.setattr(mfg_slots, "RESERVE_HOURS", 0)
     kept = mfg_slots.plan_slots(seeded, res.plan, res.names)
@@ -1310,6 +1310,7 @@ def test_build_in_another_hub_compares_moves_and_hauls(client, seeded, monkeypat
     assert "R3W" in part_step.facility.name and res2.job_cost_before < res.job_cost_before
     page = client.get("/industry/manufacturing").text
     assert "Built elsewhere" in page and "↩ Move back" in page       # the row stays, with its undo
+    assert page.count('class="moved-bar') == 1 and 'class="icon-btn pl-undo"' in page   # the Plan's own undo sits by the dropdown
     # The hull can't be moved, and a planning-only hub can't be built in.
     client.post("/industry/manufacturing/build-in", data={"csrf": csrf, "type_id": HULL, "system_id": "30000002"})
     client.post("/industry/manufacturing/build-in", data={"csrf": csrf, "type_id": PART, "system_id": "30000003"})
