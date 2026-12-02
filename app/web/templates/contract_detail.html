@@ -54,8 +54,8 @@
 </div>
 
 <h2>History</h2>
-<table>
-  <thead><tr><th>When</th><th>Field</th><th>Change</th><th>Source</th></tr></thead>
+<table class="sortable" data-sort-key="contract_detail-0">
+  <thead><tr><th data-sort="text">When</th><th data-sort="text">Field</th><th data-sort="text">Change</th><th data-sort="text">Source</th></tr></thead>
   <tbody>
   {% for e in c.events %}
     <tr><td class="small">{{ e.observed_at | dt }}</td><td>{{ e.field }}</td>
@@ -64,4 +64,5 @@
   {% endfor %}
   </tbody>
 </table>
+<script src="/static/tables.js?v={{ ASSET_V }}"></script>
 {% endblock %}

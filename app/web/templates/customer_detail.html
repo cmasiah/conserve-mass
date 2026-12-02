@@ -62,8 +62,8 @@
 
 {% if jobs %}
 <h2>Bulk jobs</h2>
-<table>
-  <thead><tr><th>Job</th><th>Status</th><th class="num">Contracts</th><th class="num">Volume</th><th class="num">Goods value</th><th>Pay</th></tr></thead>
+<table class="sortable" data-sort-key="customer_detail-0">
+  <thead><tr><th data-sort="text">Job</th><th data-sort="text">Status</th><th class="num" data-sort="num">Contracts</th><th class="num" data-sort="num">Volume</th><th class="num" data-sort="num">Goods value</th><th data-sort="text">Pay</th></tr></thead>
   <tbody>
   {% for j in jobs %}
     <tr><td><a href="/contracts/bulk/{{ j.id }}">{{ j.title or j.first_issued_at.strftime('%Y-%m-%d %H:%M') }}</a></td>
@@ -78,4 +78,5 @@
 
 <h2>Courier contracts</h2>
 {{ contract_table(rows, now, show_customer=False) }}
+<script src="/static/tables.js?v={{ ASSET_V }}"></script>
 {% endblock %}

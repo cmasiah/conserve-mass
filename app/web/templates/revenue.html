@@ -33,8 +33,8 @@
 {% if summary.customers %}
 <div class="card">
   <h2>By customer</h2>
-  <table class="compact">
-    <thead><tr><th>Customer</th><th class="num">Items</th><th class="num">ISK</th><th class="num">Share</th></tr></thead>
+  <table class="compact sortable" data-sort-key="revenue-0">
+    <thead><tr><th data-sort="text">Customer</th><th class="num" data-sort="num">Items</th><th class="num" data-sort="num">ISK</th><th class="num" data-sort="num">Share</th></tr></thead>
     <tbody>
     {% for name, c in summary.customers %}
       <tr><td>{% if c.id %}<a href="/customers/{{ c.id }}">{{ name }}</a>{% else %}{{ name }}{% endif %}</td>
@@ -49,7 +49,7 @@
 <div class="card">
   <h2>Every item counted</h2>
   {% if rows %}
-  <table class="compact">
+  <table class="compact" data-nosort>
     <thead><tr><th>When</th><th>Type</th><th>Customer</th><th>What</th><th class="num">m³</th><th class="num">Collateral / value</th><th class="num">ISK</th></tr></thead>
     <tbody>
     {% for r in rows %}
@@ -67,4 +67,5 @@
   {% else %}<p class="muted">Nothing earned in this period.</p>{% endif %}
 </div>
 </div>
+<script src="/static/tables.js?v={{ ASSET_V }}"></script>
 {% endblock %}

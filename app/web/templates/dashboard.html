@@ -78,8 +78,8 @@
 
 {% if bulk_jobs %}
 <h2>Bulk jobs {% if new_jobs %}<span class="new-sticker">{{ new_jobs }} new</span>{% endif %}</h2>
-<table>
-  <thead><tr><th>Job</th><th>Status</th><th class="num">To accept</th><th class="num">Accepted</th><th class="num">Volume</th><th class="num">Goods</th><th>Pay</th><th>Accept by</th></tr></thead>
+<table class="sortable" data-sort-key="dashboard-0">
+  <thead><tr><th data-sort="text">Job</th><th data-sort="text">Status</th><th class="num" data-sort="num">To accept</th><th class="num" data-sort="num">Accepted</th><th class="num" data-sort="num">Volume</th><th class="num" data-sort="num">Goods</th><th data-sort="text">Pay</th><th data-sort="text">Accept by</th></tr></thead>
   <tbody>
   {% for j in bulk_jobs %}{% set first = j.waiting | map(attribute='date_expired') | select | min if j.waiting else none %}
     <tr><td><a href="/contracts/bulk/{{ j.id }}">{{ j.title or ('Bulk job from ' ~ j.requester) }}</a></td>
@@ -100,4 +100,5 @@
 {% if hidden_blocked %}<p class="small muted">{{ hidden_blocked }} open courier contract{{ 's' if hidden_blocked != 1 }} hidden because you blocked
   {{ 'its issuer' if hidden_blocked == 1 else 'their issuers' }} (a customer page's <em>Block</em> button: no alerts, hidden here).
   <a href="/customers?blocked=1">Review blocked &amp; muted customers →</a></p>{% endif %}
+<script src="/static/tables.js?v={{ ASSET_V }}"></script>
 {% endblock %}

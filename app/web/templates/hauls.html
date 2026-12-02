@@ -30,8 +30,8 @@
   <div class="sec-head"><h3>Inbox</h3>
     <span class="small muted">Item exchanges to the corp that aren't in a job: paid ones, or from requesters not on the bulk list. Take in what is bulk work.</span></div>
   {% if inbox %}
-  <table class="compact">
-    <thead><tr><th>Issued</th><th>From</th><th>Pickup</th><th class="num">m³</th><th class="num">Price / reward</th><th>Description</th><th></th></tr></thead>
+  <table class="compact sortable" data-sort-key="hauls-0">
+    <thead><tr><th data-sort="text">Issued</th><th data-sort="text">From</th><th data-sort="text">Pickup</th><th class="num" data-sort="num">m³</th><th class="num" data-sort="num">Price / reward</th><th data-sort="text">Description</th><th></th></tr></thead>
     <tbody>
     {% for c in inbox %}
       <tr><td class="small">{{ c.date_issued | delta(now) }}</td>
@@ -57,8 +57,8 @@
 {% else %}
 
 {% if rows %}
-<table class="hauls-list">
-  <thead><tr><th>Stage</th><th>Kind</th><th>Who</th><th>Route</th><th class="num">m³</th><th>Progress</th><th class="num">ISK</th><th>When</th></tr></thead>
+<table class="hauls-list sortable" data-sort-key="hauls-1">
+  <thead><tr><th data-sort="text">Stage</th><th data-sort="text">Kind</th><th data-sort="text">Who</th><th data-sort="text">Route</th><th class="num" data-sort="num">m³</th><th data-sort="text">Progress</th><th class="num" data-sort="num">ISK</th><th data-sort="text">When</th></tr></thead>
   <tbody>
   {% for r in rows %}
     {% if r.kind == 'courier' %}{% set c = r.c %}
@@ -111,4 +111,5 @@
 </details>
 {% endif %}
 {% endif %}
+<script src="/static/tables.js?v={{ ASSET_V }}"></script>
 {% endblock %}

@@ -123,7 +123,7 @@
     <div class="flash error">Rolling back needs the newer host updater script. Press <strong>Update now</strong> once; it installs itself, and these buttons work from then on.</div>
   {% endif %}
   <style>.builds tr.current td { background: rgba(63,185,80,.06); } .builds tr.newer td { background: rgba(232,160,60,.06); }</style>
-  <table class="builds">
+  <table class="builds" data-nosort>
     <thead><tr><th>Build</th><th>What changed</th><th>Published</th><th></th></tr></thead>
     <tbody>
     {% for b in ver.builds %}
@@ -167,7 +167,7 @@
   </div>
   <div class="card">
     <div class="label small muted">Worst case per hour, current setup</div>
-    <table class="compact small">
+    <table class="compact small" data-nosort>
       {% for e in esi_expected %}
         <tr><td>{{ e.feed }}<div class="muted">{{ e.count }} {{ e.who }}{{ ' · ' ~ e.note if e.note }}</div></td>
           <td class="num">≤ {{ e.per_hour | round(0) | int }}/h</td></tr>
@@ -178,7 +178,7 @@
   </div>
   <div class="card">
     <div class="label small muted">Calls by feed, last hour</div>
-    <table class="compact small">
+    <table class="compact small" data-nosort>
       {% for r in esi_usage.rows %}
         <tr><td>{{ r.family }}</td><td class="num">{{ r.total }}</td>
           <td class="num muted" title="unchanged (304)">{{ r.cached or 0 }} cached</td>
@@ -233,8 +233,8 @@
 {% if esi_usage.failures %}
 <div class="card esi-fails">
   <div class="label small muted">Recent ESI errors (newest first, since the app started)</div>
-  <table class="compact small">
-    <thead><tr><th>When</th><th>Status</th><th>Feed / request</th><th>ESI said</th></tr></thead>
+  <table class="compact small sortable" data-sort-key="system-0">
+    <thead><tr><th data-sort="text">When</th><th data-sort="text">Status</th><th data-sort="text">Feed / request</th><th data-sort="text">ESI said</th></tr></thead>
     {% for f in esi_usage.failures %}
       <tr><td class="nowrap">{{ f.at | dt }}<div class="muted">{{ f.at | delta }}</div></td>
         <td><span class="pill small bad">{{ f.status }}</span></td>
@@ -251,7 +251,7 @@
   <span class="fold-title">ESI sync details</span><span class="pill small">{{ syncs | length }}</span>
 </button>
 <div class="fold-body">
-<table>
+<table data-nosort>
   <thead><tr><th>Key</th><th>Last success</th><th>Cache expires</th><th>Last error</th></tr></thead>
   <tbody>
   {% for s in syncs %}
@@ -269,7 +269,7 @@
   <span class="fold-title">Recent notifications</span><span class="pill small">{{ notes | length }}</span>
 </button>
 <div class="fold-body">
-<table>
+<table data-nosort>
   <thead><tr><th>Sent</th><th>Kind</th><th>Message</th><th>Status</th><th>Error</th></tr></thead>
   {% for g in notes %}
   {% set multi = g["items"] | length > 1 %}

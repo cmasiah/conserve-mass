@@ -1,7 +1,7 @@
 {# Shared pieces of the price settings: categories and Jita shipping. Used on Settings and
    in the Build page's price drawer. #}
 {% macro cat_rows(s, cats, choices, defaults, counts={}) -%}
-<table class="mfg-table cat-table">
+<table class="mfg-table cat-table" data-nosort>
   <thead><tr><th>Category</th>{% if counts %}<th class="num" title="Item types in the current build">In build</th>{% endif %}<th>Priced at</th></tr></thead>
   <tbody>{% for key, label in cats %}{% set cur = s.cat_sources.get(key) or defaults.get(key, 'buy') %}
     <tr><td>{{ label }}</td>{% if counts %}<td class="num muted">{{ counts.get(key) or '—' }}</td>{% endif %}
@@ -36,7 +36,7 @@
     <textarea name="fixed_buy" rows="3" spellcheck="false" placeholder="Fuel Block 15.5k">{{ fixed_lines }}</textarea></label>
   {% if item_src_rows %}
   <div class="rule-box"><strong>Items priced their own way</strong> <span class="small muted">set with the button on the production tree</span>
-    <table class="mfg-table cat-table">{% for tid, name, v in item_src_rows %}
+    <table class="mfg-table cat-table" data-nosort>{% for tid, name, v in item_src_rows %}
       <tr><td>{{ name }}</td><td>{{ choices.get(v, v) }}</td><td><button class="small" name="item_src_clear" value="{{ tid }}" title="Back to its category's price">✕</button></td></tr>{% endfor %}</table></div>
   {% endif %}
 </div>

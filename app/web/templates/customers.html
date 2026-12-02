@@ -26,10 +26,10 @@
   {% else %}Customers with a delivered courier or any bulk job. Earnings and volume count delivered couriers; <em>in hand</em> and <em>hauled</em> include bulk jobs.{% endif %}
 </p>
 {% if rows %}
-<table>
-  <thead><tr><th>Customer</th><th>Corporation</th><th class="num" title="Collateral of accepted couriers plus the value of bulk goods in your hands">In hand now</th>
-    <th class="num" title="Collateral of delivered couriers plus delivered bulk jobs">Hauled to date</th><th class="num">Bulk jobs</th><th class="num">Delivered</th><th class="num">ISK earned</th>
-    <th class="num">Volume moved</th><th class="num">Failed</th><th class="num">Withdrawn</th><th>Last delivery</th><th>Tag</th></tr></thead>
+<table class="sortable" data-sort-key="customers-0">
+  <thead><tr><th data-sort="text">Customer</th><th data-sort="text">Corporation</th><th class="num" title="Collateral of accepted couriers plus the value of bulk goods in your hands" data-sort="num">In hand now</th>
+    <th class="num" title="Collateral of delivered couriers plus delivered bulk jobs" data-sort="num">Hauled to date</th><th class="num" data-sort="num">Bulk jobs</th><th class="num" data-sort="num">Delivered</th><th class="num" data-sort="num">ISK earned</th>
+    <th class="num" data-sort="num">Volume moved</th><th class="num" data-sort="num">Failed</th><th class="num" data-sort="num">Withdrawn</th><th data-sort="text">Last delivery</th><th data-sort="text">Tag</th></tr></thead>
   <tbody>
   {% for s in rows %}
     <tr>
@@ -53,4 +53,5 @@
   </tbody>
 </table>
 {% else %}<div class="card empty">{{ 'No issuers yet.' if show_all else 'No delivered contracts yet.' }}</div>{% endif %}
+<script src="/static/tables.js?v={{ ASSET_V }}"></script>
 {% endblock %}

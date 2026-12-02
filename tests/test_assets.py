@@ -510,3 +510,17 @@ def test_every_side_dock_comes_from_the_shared_macro():
     for f in (root / "static").glob("*.js"):
         if f.name != "dock.js":
             assert "dock-tabs" not in f.read_text() and "peek-out" not in f.read_text(), f"{f.name} drives the dock itself"
+
+
+def test_every_table_is_sortable_or_says_why_not():
+    """Design law: a table is built with click-to-sort columns. Fixed-order tables (forms, statements, merged
+    rows) say so with data-nosort."""
+    import re
+    from pathlib import Path
+    bad = []
+    for f in sorted(Path("app/web/templates").rglob("*.html")):
+        for m in re.finditer(r"<table([^>]*)>", f.read_text()):
+            if "sortable" not in m.group(1) and "data-nosort" not in m.group(1):
+                bad.append(f.name)
+    assert not bad, f"tables neither sortable nor marked data-nosort: {bad}"
+    assert "tbody tr:hover > :first-child::before" in Path("app/web/static/app.css").read_text()   # the hover box

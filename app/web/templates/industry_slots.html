@@ -90,7 +90,7 @@
 </div>
 
 {% if rows %}
-<table class="slots-table">
+<table class="slots-table" data-nosort>
   <thead><tr>
     {%- macro sorth(key, label) -%}
       {%- set active = sort == key -%}
