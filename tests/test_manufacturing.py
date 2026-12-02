@@ -957,6 +957,8 @@ def test_top_products_have_no_build_buy_and_progress_is_gone(client, seeded, mon
     top_tile = top.split('<div class="tr-node fp-group">')[1].split('<div class="tr-kids">')[0]
     assert "fp-slide" not in top_tile and "Next →" in page and "Complete →" not in page
     assert 'id="ledger"' not in page and "Start tracking" not in page
+    from pathlib import Path          # parts wrap into rows on one trunk instead of scrolling sideways
+    assert "tr-row" in Path("app/web/static/manufacturing.js").read_text() and "overflow-x" not in Path("app/web/static/manufacturing.css").read_text().split(".tr-kids {")[1].split(".fp-list")[0]
     assert 'act-badge build' in page and 'act-badge react' in page and "wave-item react" in page
 
 
