@@ -848,7 +848,7 @@
         <span class="cc-busy"><b>{{ c.jobs }} job{{ 's' if c.jobs != 1 }}</b><span>busy {{ c.busy_until | duration }}</span></span>
         {% if c.implants %}{% set bi = c.implants | sort(attribute='pct') | last %}<span class="cc-imp tip" tabindex="0">⚡ Implant: {{ bi.pct }}% faster {{ 'reactions' if bi.activity == 'reaction' else 'building' }}<span class="tip-body tip-text"><span class="tip-head">Implants that speed up these jobs</span>{% for i in c.implants %}<span class="tip-para">{{ i.name }} · {{ i.pct }}% faster {{ 'reactions' if i.activity == 'reaction' else 'building' }}</span>{% endfor %}</span></span>{% endif %}
         </div>
-      <div class="cc-rows">{% for d in c.dots %}<span class="cc-slots {{ 'mfg' if d.label == 'Manufacturing' else 'react' }} {{ 'short' if d.short }}" title="{{ d.label }}: {{ d.planned }} job{{ 's' if d.planned != 1 }} in this plan. Filled = used by this plan, red = running something now, dashed = kept free, open = free"><span class="cc-lab">{{ 'Build' if d.label == 'Manufacturing' else 'React' }}</span>{% for k in d.kinds %}<i class="cc-dot {{ k }}"></i>{% endfor %}</span>{% endfor %}</div>
+      <div class="cc-rows">{% for d in c.dots %}<span class="cc-slots {{ 'mfg' if d.label == 'Manufacturing' else 'react' }} {{ 'short' if d.short }}" title="{{ d.label }}: {{ d.planned }} job{{ 's' if d.planned != 1 }} in this plan. Filled = used by this plan, grey striped = running something now, dashed = kept free, open = free"><span class="cc-lab">{{ 'Build' if d.label == 'Manufacturing' else 'React' }}</span>{% for k in d.kinds %}<i class="cc-dot {{ k }}"></i>{% endfor %}</span>{% endfor %}</div>
     </div>
     {% endfor %}
   </div>

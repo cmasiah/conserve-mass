@@ -732,7 +732,7 @@ tr.top .pl-item strong, tr.top .pl-run { color: var(--accent); }
 .cc-slots > .cc-lab { width: 46px; font-size: 13px; font-weight: 600; color: var(--muted); }
 .cc-dot { width: 14px; height: 14px; border-radius: 50%; border: 2px solid var(--line); display: inline-block; }
 .cc-dot.used { background: var(--accent); border-color: var(--accent); }
-.cc-dot.busy { background: rgba(224,82,82,.38); border-color: rgba(224,82,82,.65); }
+.cc-dot.busy { border-color: #6f7a8a; background: repeating-linear-gradient(135deg, #5c6675 0 2px, #2a3039 2px 4px); }
 .cc-dot.kept { border-style: dashed; border-color: var(--accent-2); }
 .cc-dot.free { border-color: #6b7686; }
 .plan-old > summary { cursor: pointer; padding: 2px 0; } .plan-old[open] > summary { margin-bottom: 10px; }
