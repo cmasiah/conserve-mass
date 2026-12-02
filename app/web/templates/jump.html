@@ -43,7 +43,7 @@
   {%- endif -%}
 {%- endmacro %}
 {% if tab in ('route', 'lanes') %}
-<form method="get" class="card plan-form">
+<form method="get" class="card plan-form" id="plan-form" novalidate>
   <input type="hidden" name="tab" value="{{ tab }}">
   <label>Pilot
     <select name="pilot" data-prev="{{ (live.get(chosen.character_id) or {}).get('system') or '' if chosen else '' }}"
@@ -52,8 +52,8 @@
       {% else %}<option value="">No JF pilots set up yet</option>{% endfor %}
     </select></label>
   {% if tab == 'route' %}
-    <label>From <span class="ac"><input name="frm" value="{{ frm }}" data-ac placeholder="e.g. Jita" autocomplete="off" required></span></label>
-    <label>To <span class="ac"><input name="to" value="{{ to }}" data-ac placeholder="e.g. AC2E-3" autocomplete="off" required></span></label>
+    <label class="req-f {{ 'is-missing' if missing == 'frm' }}">From <span class="ac"><input name="frm" value="{{ frm }}" data-ac placeholder="e.g. Jita" autocomplete="off"></span><small class="req-note">*Required</small></label>
+    <label class="req-f {{ 'is-missing' if missing == 'to' }}">To <span class="ac"><input name="to" value="{{ to }}" data-ac placeholder="e.g. AC2E-3" autocomplete="off"></span><small class="req-note">*Required</small></label>
   {% endif %}
   {% if tab == 'route' and chosen and live.get(chosen.character_id) %}<div class="live-row small">{{ live_line(live.get(chosen.character_id), short=True) }}
     <span class="muted">· From starts here; change it any time.</span></div>{% endif %}

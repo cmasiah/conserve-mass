@@ -43,7 +43,7 @@ async def planner(request: Request, tab: str = "route", pilot: int = 0, frm: str
     trip = trip if trip in svc.TRIPS else ("empty" if leg == "empty" else "loaded")
     ctx = {"tab": tab, "status": status, "trip": trip, "trips": svc.TRIPS, "legs": [],
            "steps": [], "map": None, "gates_status": svc.gates_status(db), "schematic_status": svc.schematic_status(db), "profiles": profs, "ready": ready, "chosen": chosen,
-           "frm": frm, "to": to, "cynos": cynos, "route": None, "lanes": [], "prices": {},
+           "frm": frm, "to": to, "missing": ("to" if frm and not to else "frm" if to and not frm else ""), "cynos": cynos, "route": None, "lanes": [], "prices": {},
            "cyno_points": [], "bonus": svc.bonuses(db), "bonus_labels": svc.BONUS_LABELS,
            "now": utcnow(), "haul": None, "haul_form": {}, "live": live,
            "module_source": svc._get_json(db, "jump:module_source", {}),
@@ -56,8 +56,6 @@ async def planner(request: Request, tab: str = "route", pilot: int = 0, frm: str
                            "to know where systems are.", "error")
         elif not chosen:
             flash(request, "Set up a JF pilot first (Pilots & ships tab).", "error")
-        elif not (frm and to):
-            flash(request, "Pick both a From and a To system.", "error")
     if tab == "route" and frm and to and chosen and status["systems"]:
         a, b = svc.find_system(db, frm), svc.find_system(db, to)
         if a is None or b is None:

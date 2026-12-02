@@ -312,8 +312,10 @@ def test_cynos_are_named_and_the_timeline_matches_the_map(db):
     assert out["cynos"] and all(not c["system"].isdigit() for c in out["cynos"])
     tl = hp.timeline(out)
     assert [c["n"] for c in tl] == list(range(len(tl)))
-    assert tl[0]["kind"] == "start" and tl[0]["system"] == "AC2E-3"
-    assert any(c["kicker"] == "jump & load" for c in tl) and any(c["kicker"] == "arrive & unload" for c in tl)
+    assert tl[0]["kicker"].startswith("Trip 1 start") and tl[0]["frm"] == "AC2E-3"     # no separate start card
+    assert not any(c["kind"] == "start" for c in tl) or tl[0]["kind"] == "start"
+    assert any(c["kicker"].endswith("jump & load") for c in tl) and any(c["kicker"].endswith("arrive & unload") for c in tl)
+    assert any(c["kicker"].startswith("Home · refit") for c in tl)
     payload, steps = hp.map_payload(db, out)
     assert len(steps) == len(tl)
     for c, st in zip(tl, steps):

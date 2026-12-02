@@ -436,13 +436,18 @@ def timeline(data: dict) -> list[dict]:
         steps = tr["steps"]
         first = next((s for s in steps if s["kind"] == "jump"), None)
         trip = ("Trip " + str(tr["n"])) if tr["kind"] == "haul" else "Home"
-        if first:
-            out.append({"kicker": f"{trip} · start", "kind": "start", "system": first["frm"],
-                        "sec": first["frm_sec"], "region": first["frm_region"],
-                        "pilots": [j["pilot"] for j in tr["jfs"]],
-                        "map": {"kind": "stop", "stop": True, "leg": -1, "index": 0,
-                                "from_id": first["frm_id"], "to_id": first["frm_id"]}})
         i = 0
+        lead = True                                 # the trip's first card carries its start
+        # Starting with a load right where the pilots are: "Trip 1 start · load".
+        if first and steps and steps[0]["kind"] == "load" and steps[0].get("at_id") == first["frm_id"]:
+            card = {"kicker": f"{trip} start · load", "kind": "start", "system": first["frm"],
+                    "sec": first["frm_sec"], "region": first["frm_region"],
+                    "pilots": [j["pilot"] for j in tr["jfs"]],
+                    "map": {"kind": "stop", "stop": True, "leg": -1, "index": 0,
+                            "from_id": first["frm_id"], "to_id": first["frm_id"]}}
+            card.update(_stop_fields(steps[0]))
+            out.append(card)
+            i, lead = 1, False
         while i < len(steps):
             st = steps[i]
             nxt = steps[i + 1] if i + 1 < len(steps) else None
@@ -452,19 +457,25 @@ def timeline(data: dict) -> list[dict]:
                 card = {"kicker": "jump", "kind": "jump", "system": st["to"], "sec": st["sec"],
                         "region": st["region"], "ly": st["ly"], "fatigue": st["fatigue"],
                         "timer": st["cooldown"], "wait": st["wait"], "same_cyno": st["lit_before"],
-                        "pilots": st["pilots"], "all": len(st["pilots"]) == len(tr["jfs"]),
+                        "pilots": st["pilots"], "all": len(st["pilots"]) == len(tr["jfs"]), "frm": st["frm"],
                         "map": {"kind": "jump", "leg": leg, "index": k,
                                 "from_id": st["frm_id"], "to_id": st["to_id"]}}
                 if nxt and nxt["kind"] in ("load", "unload") and nxt.get("at_id") == st["to_id"]:
                     card.update(_stop_fields(nxt))
                     card["kicker"] = "jump & load" if nxt["kind"] == "load" else "arrive & unload"
                     i += 1
+                if lead:                            # no separate "start" card: it's this step
+                    card["kicker"] = (f"{trip} start · {card['kicker']}" if tr["kind"] == "haul"
+                                      else "Home · refit & " + card["kicker"])
+                    lead = False
                 out.append(card)
             elif st["kind"] == "gates":
+                lead = False
                 out.append({"kicker": "gate in", "kind": "gates", "system": st["to"], "gates": st["gates"],
                             "map": {"kind": "stop", "stop": True, "leg": -1, "index": 0,
                                     "from_id": st["to_id"], "to_id": st["to_id"]}})
             else:
+                lead = False
                 card = {"kicker": "load" if st["kind"] == "load" else "unload", "kind": st["kind"],
                         "system": st["at"], "sec": st.get("sec") if st["kind"] == "load" else dest.get("sec"),
                         "region": "" if st["kind"] == "load" else dest.get("region", ""),

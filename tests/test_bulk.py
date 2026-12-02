@@ -554,3 +554,9 @@ def test_inbox_keeps_the_filter_tabs(client, seeded):
     page = client.get("/contracts?view=inbox").text
     assert "Bulk jobs</a>" in page and "Couriers</a>" in page and 'type="search"' in page
     assert "?view=active&kind=courier" in page
+
+
+def test_jump_planner_marks_the_missing_system_instead_of_an_error(client, seeded):
+    page = client.get("/jump?tab=route&frm=Jita").text
+    assert "Pick both" not in page and 'class="req-f is-missing"' in page and "*Required" in page
+    assert page.index("is-missing") > page.index('name="frm"') - 200 and 'name="frm" value="Jita"' in page

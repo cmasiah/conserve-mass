@@ -132,13 +132,13 @@
         <ol class="tl-list">
         {% for c in data.timeline %}
           <li class="jstep tl-item tl-{{ c.kind }}{{ ' tl-load' if c.load }}{{ ' tl-unload' if c.unload }}" data-i="{{ loop.index0 }}" tabindex="0">
-            <span class="tl-dot">{{ c.n }}</span>
+            <span class="tl-dot">{{ c.n + 1 }}</span>
             <div class="tl-card">
               <div class="tl-kicker">{{ c.kicker }}</div>
               <div class="tl-sys"><span class="tl-name">{{ c.system }}</span> {{ sec(c.sec) }} <span class="small muted">{{ c.region }}</span></div>
               {% if c.structure or c.place %}<div class="tl-struct">{% if c.structure %}<span class="pill small chip">{{ c.structure }}</span>{% endif %}<span class="tl-place">{{ c.place }}</span></div>{% endif %}
               <div class="tl-meta small">
-                {% if c.kind == 'jump' %}{{ '%.2f' | format(c.ly) }} LY jump · fatigue {{ mins(c.fatigue) }} · timer {{ mins(c.timer) }}{% endif %}
+                {% if c.kind == 'jump' %}from {{ c.frm }} · {{ '%.2f' | format(c.ly) }} LY jump · fatigue {{ mins(c.fatigue) }} · timer {{ mins(c.timer) }}{% endif %}
                 {% if c.wait and c.wait >= 1 %} · <span class="wait-text">wait {{ mins(c.wait) }}</span> first{% endif %}
                 {% if c.load %} · load {{ c.m3 | m3 }}{% if c.per | length > 1 %} ({% for n, m in c.per.items() %}{{ n }} {{ m | m3 }}{{ ', ' if not loop.last }}{% endfor %}){% endif %}{% endif %}
                 {% if c.unload %} · unload {{ c.m3 | m3 }}{% endif %}
@@ -174,6 +174,7 @@
         {% for s in tr.stops %}<input type="hidden" name="stop" value="{{ s.key }}:{{ s.m3 }}">{% endfor %}
         <button class="small" title="{{ 'Marks its pickups cleared (or the part of a big pickup), books its cost on the jobs and re-plans' if tr.kind == 'haul' else 'Books the leg home on the jobs' }}">{{ 'Trip done' if tr.kind == 'haul' else 'Leg home done' }}</button></form>
     </div>
+    <details class="trip-more"><summary class="small muted">Each jump in this trip</summary>
     <ol class="trip-steps">
     {% for st in tr.steps %}
       {% if st.kind == 'jump' %}
@@ -192,7 +193,7 @@
         <li class="stop"><span class="ico">⬇</span> Unload at <strong>{{ st.at }}</strong> · {{ st.m3 | m3 }}</li>
       {% endif %}
     {% endfor %}
-    </ol>
+    </ol></details>
   </div>
   {% endfor %}
 
