@@ -546,13 +546,13 @@
 {% endmacro %}
 {% macro chainnode(f, top=false) %}
   <div class="sc-node" data-k="{{ f.key }}">{{ ftile(f, top) }}
-    {% if f.kids %}<div class="fp-parts">{% for k in f.kids %}<div class="fp-leaf">{{ chainnode(k) }}</div>{% endfor %}</div>{% endif %}
+    {% if f.kids %}<div class="fp-parts">{% for k in (f.kids | selectattr('raw') | list) + (f.kids | rejectattr('raw') | list) %}<div class="fp-leaf {{ 'has-kids' if k.kids }}">{{ chainnode(k) }}</div>{% endfor %}</div>{% endif %}
   </div>
 {%- endmacro %}
 {% if finals %}
 <section class="card" id="finals">
-  <div class="sec-head"><h3>Final products</h3><span class="small muted fp-hint">Each product with the parts it needs, added up for the whole quantity. Hover to build or buy; click to follow a part down its chain.</span>
-    <span class="spacer"></span><button type="button" class="small sc-back" data-chain-back hidden>← Back</button></div>
+  <div class="sec-head"><h3 id="fp-title">Final products</h3><span class="small muted fp-hint">Each product with the parts it needs, added up for the whole quantity. Hover to build or buy; click to follow a part down its chain.</span>
+    <span class="spacer"></span><button type="button" class="btn small primary sc-back" data-chain-back hidden>← Back</button></div>
   <div class="fp-list">
   {% for f in finals %}
   <div class="fp-group">

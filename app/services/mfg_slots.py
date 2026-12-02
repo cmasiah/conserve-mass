@@ -32,7 +32,7 @@ BASE_SKILLS = {"Industry", "Advanced Industry", "Reactions", "Capital Ship Const
                "Mass Production", "Advanced Mass Production", "Mass Reactions",
                "Advanced Mass Reactions"}
 RESERVE_HOURS = 20                # a kept-free slot still takes a job done by then
-OUTSIDER_PENALTY = 0.5            # × job time: how much sooner an out-of-corp slot must finish
+OUTSIDER_PENALTY = 4.0            # × job time: how much sooner an out-of-corp slot must finish (a last resort)
 # Time hardwirings: Zainou 'Beancounter' Industry BX-801 / 802 / 804 = 1 / 2 / 4% faster
 # manufacturing; the Reactions RX- line the same for reactions.
 _IMPLANT_RE = re.compile(r"'Beancounter' (Industry|Reactions) [A-Z]{2}-80([124])\b")

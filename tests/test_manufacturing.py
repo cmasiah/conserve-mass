@@ -438,6 +438,23 @@ def test_character_hangar_materials_pick_the_builder_and_the_hub(client, seeded,
     back = mfg.compute(seeded, mfg.project_data(mfg.draft(seeded)))
     assert PART not in back.build_in and not back.auto_in and back.hangar_leads[PART]
     assert not any(h["stage"] == "after" and h["site_id"] == R for h in back.hauls)
+    # b is outside the home corps and a (home corp) can build it too: b no longer leads, however much they hold.
+    from app.models import Corporation
+    for c in seeded.query(Corporation):
+        c.is_home = False
+    seeded.add(Corporation(corporation_id=98_999_998, name="Home Inc", ticker="HOM", is_home=True))
+    seeded.get(Character, a).corporation_id = 98_999_998
+    seeded.commit()
+    seeded.expire_all()
+    assert PART not in mfg.compute(seeded, mfg.project_data(mfg.draft(seeded))).hangar_leads
+    # ...unless nobody at home has the skills: then the character who does is the only choice.
+    from app.models import SdeSkill
+    seeded.add(SdeSkill(blueprint_type_id=mfg.recipes(seeded)[PART].blueprint_type_id, activity="manufacturing", skill_id=CSC, level=3))
+    _skills(seeded, a, {})
+    seeded.commit()
+    seeded.expire_all()
+    only = mfg.compute(seeded, mfg.project_data(mfg.draft(seeded)))
+    assert only.hangar_leads[PART][0]["character_id"] == b
 
 
 def test_stockpile_and_running_jobs_cover_part_of_the_build(client, seeded, monkeypatch):
