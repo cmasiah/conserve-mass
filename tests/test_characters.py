@@ -195,6 +195,8 @@ def test_slots_page_shows_capital_pips_tier_and_sync_help(client, seeded):
     seeded.commit()
     html = client.get("/industry/slots").text
     assert '<span class="tier tier-4">JF &amp; Supers</span>' in html
+    head = html.split("<thead>")[1].split("</thead>")[0]
+    assert head.index("Manufacturing") < head.index("Reactions") < head.index("Research")
     assert 'class="tip capcell"' in html
     assert "What Sync Now does" in html and "Beat ESI" in html
 

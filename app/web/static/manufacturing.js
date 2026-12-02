@@ -76,10 +76,14 @@
     const r = await fetch(location.href, { credentials: 'same-origin' });
     const doc = new DOMParser().parseFromString(await r.text(), 'text/html');
     const a = main(), b = doc.getElementById('mfg-main') || doc.querySelector('main');
+    // Hold the page height while the content is swapped, so the view can't be clamped to the top.
+    if (a) a.style.minHeight = a.offsetHeight + 'px';
     if (a && b) a.innerHTML = b.innerHTML;
     const grpOpen = [...document.querySelectorAll('#steps tbody.grp.open .grp-row td:first-child')].map(td => td.dataset.v);
     if (window.cmassSortable) window.cmassSortable(a);
     if (window.cmassGroups) window.cmassGroups(a);
+    if (window.cmassFolds) window.cmassFolds(a);
+    if (window.cmassPlanGroups) window.cmassPlanGroups(a);
     document.querySelectorAll('#steps tbody.grp').forEach(tb => {
       const td = tb.querySelector('.grp-row td:first-child');
       if (td && grpOpen.includes(td.dataset.v)) tb.classList.add('open');
@@ -94,6 +98,7 @@
     wireSearch();
     restoreFilters();
     window.scrollTo(0, y);
+    if (a) requestAnimationFrame(() => { a.style.minHeight = ''; window.scrollTo(0, y); });
   }
   document.addEventListener('submit', async e => {
     const f = e.target;
@@ -150,6 +155,13 @@
     if (dr) { const d = document.getElementById(dr.dataset.drawer); if (d) d.hidden = !d.hidden; }
     const dc = e.target.closest('[data-drawer-close]');
     if (dc) dc.closest('.drawer').hidden = true;
+    // A click anywhere outside an open side window closes it.
+    if (!dr && !dc && !e.target.closest('.drawer')) document.querySelectorAll('.drawer:not([hidden])').forEach(d => { d.hidden = true; });
+  });
+
+  document.addEventListener('keydown', e => {
+    if (e.key !== 'Escape') return;
+    document.querySelectorAll('.drawer:not([hidden])').forEach(d => { d.hidden = true; });
   });
 
   // ---- table filters (materials: to buy / covered; blueprints: need copies / covered)

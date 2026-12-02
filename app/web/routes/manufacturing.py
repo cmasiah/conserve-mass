@@ -435,7 +435,8 @@ def _page(loop: asyncio.AbstractEventLoop, request: Request, tab: str, db: Sessi
         cmp_rows = mfg.hub_compare(db, res, data)
         ctx["hub_cmp"] = {c["type_id"]: c for c in cmp_rows}
         ctx["plan_view"] = _plan_view(res, ctx["slots"], ctx["build_order"], ctx["hub_cmp"], mfg.recipes(db),
-                                      _picks(data, s))
+                                      _picks(data, s),
+                                      supply.groups_for(db, set(res.plan.buy) | {st.type_id for st in res.plan.steps}))
         hub_names = {h.system_id: h.name for h in mfg.hub_systems(db)}
         ctx["where_moved"] = [{"type_id": t, "name": res.names.get(t, str(t)), "hub": hub_names.get(sid, "?")}
                               for t, sid in (res.build_in or {}).items()]
@@ -744,7 +745,7 @@ def _prefer(res: mfg.Result, data: dict, s: dict | None = None) -> dict[int, lis
 
 
 def _plan_view(res: mfg.Result, sp, order: list[list[dict]], hub_cmp: dict, rec: dict,
-               assign: dict | None = None) -> dict:
+               assign: dict | None = None, groups: dict[int, str] | None = None) -> dict:
     """The plan: one row per item (build or buy), the build in waves, and a card per
     character who was given jobs."""
     wave_of = {it["type_id"]: n for n, items in enumerate(order, 1) for it in items}
@@ -811,7 +812,28 @@ def _plan_view(res: mfg.Result, sp, order: list[list[dict]], hub_cmp: dict, rec:
         cards.append({"id": b.character.character_id, "name": b.character.name, "home": b.home, "jobs": len(b.jobs),
                       "busy_until": max(j["end"] for j in b.jobs), "dots": dots, "implants": b.relevant_implants()})
     total = sp.total_seconds if sp else sum(w["seconds"] for w in waves)
-    return {"rows": sorted(rows.values(), key=lambda r: (r["wave"], r["name"])), "waves": waves, "cards": cards,
+    # Items by their game group. Order never depends on build-or-buy (a row you switch stays
+    # where it is): groups A-Z, items A-Z inside them.
+    by_group: dict[str, list[dict]] = {}
+    for r in rows.values():
+        r["group"] = (groups or {}).get(r["type_id"]) or "Other"
+        by_group.setdefault(r["group"], []).append(r)
+    grouped = []
+    for name in sorted(by_group, key=str.lower):
+        items = sorted(by_group[name], key=lambda r: r["name"].lower())
+        built = [r for r in items if not r["buy"]]
+        # Who could take the whole group: each character with the items they can build.
+        who_can: dict[int, dict] = {}
+        for r in built:
+            for o in r.get("options", []):
+                e = who_can.setdefault(o["id"], {"id": o["id"], "name": o["name"], "home": o["home"], "ids": []})
+                e["ids"].append(r["type_id"])
+        grouped.append({"name": name, "rows": items, "n": len(items), "n_buy": len(items) - len(built),
+                        "runs": sum(r["runs"] for r in built), "njobs": sum(r["njobs"] for r in built),
+                        "ids": [r["type_id"] for r in built],
+                        "who": sorted(who_can.values(), key=lambda e: (not e["home"], e["name"]))})
+    return {"rows": sorted(rows.values(), key=lambda r: (r["wave"], r["name"])), "groups": grouped,
+            "waves": waves, "cards": cards,
             "total": total, "unused": (len(sp.builders) - len(cards)) if sp else 0}
 
 
@@ -1289,6 +1311,28 @@ def set_assign(request: Request, csrf: str = Form(""), type_id: int = Form(0), c
     else:
         picks.pop(str(type_id), None)
         kept.pop(str(type_id), None)
+    data["assign"] = picks
+    mfg.save_settings(db, {"builder_picks": kept})
+    mfg.save_project_data(row, data)
+    db.commit()
+    return _back(request, anchor="plan")
+
+
+@router.post("/assign-bulk")
+def set_assign_bulk(request: Request, csrf: str = Form(""), ids: str = Form(""), character_id: str = Form(""),
+                    db: Session = Depends(get_db)):
+    """Give a whole group of items to one character: `ids` are the items they can build."""
+    require_csrf(request, csrf)
+    row = mfg.draft(db)
+    data = mfg.project_data(row)
+    picks = dict(data.get("assign") or {})
+    kept = dict(mfg.settings(db).get("builder_picks") or {})
+    for t in (x for x in ids.split(",") if x.strip().isdigit()):
+        if character_id.isdigit():
+            picks[t] = kept[t] = int(character_id)
+        else:
+            picks.pop(t, None)
+            kept.pop(t, None)
     data["assign"] = picks
     mfg.save_settings(db, {"builder_picks": kept})
     mfg.save_project_data(row, data)

@@ -753,17 +753,36 @@
     {% if plan_view.total %}<div class="wave-total small">Everything done in <strong>{{ plan_view.total | duration }}</strong> <span class="muted">({{ '%.1f' | format(plan_view.total / 86400) }} days)</span></div>{% endif %}
   </div>
 
-  <h4 class="pl-h">Items</h4>
+  <section class="fold open" data-fold="mfg-items" id="items">
+    <button type="button" class="fold-head">
+      <svg class="fold-chev" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 6l6 6-6 6"/></svg>
+      <span class="fold-title">Items</span><span class="pill small">{{ plan_view.rows | length }}</span>
+      <span class="small muted">grouped by item type · click a group to fold it</span>
+    </button>
+    <div class="fold-body">
   {% if slots and slots.unassigned %}
   <div class="callout warn-box small"><strong>{{ slots.unassigned | length }} job{{ 's' if slots.unassigned | length != 1 }} nobody here can start:</strong>
     {% for u in slots.unassigned | groupby('name') %}<div>{{ u.grouper }} × {{ u.list | length }} <span class="muted">· {{ u.list[0].why }}</span></div>{% endfor %}</div>
   {% endif %}
   {% set moved_ids = where_moved | map(attribute='type_id') | list %}
-  <table class="plan-table sortable" data-sort-key="mfg-plan-items">
+  <table class="plan-table sortable" data-sort-key="mfg-plan-items" data-pgroups>
     <thead><tr><th data-sort="num" data-default="desc" class="num" title="How many runs, added up over its jobs">Runs</th><th data-sort="text">Item</th><th data-sort="text">Build / Buy</th><th data-sort="text">Where</th><th data-sort="text">Who</th></tr></thead>
-    <tbody>
-    {% for r in plan_view.rows %}
-    <tr class="{{ 'is-buy' if r.buy }} {{ 'top' if r.top }}">
+    {% for g in plan_view.groups %}
+    <tbody class="pg" data-g="{{ g.name }}">
+    <tr class="pg-head" title="Click to fold or unfold this group">
+      <td class="pl-run" data-v="{{ g.runs }}">{% if g.runs %}{{ '{:,}'.format(g.runs) }}<small>run{{ 's' if g.runs != 1 }}{% if g.njobs > 1 %} · {{ g.njobs }} jobs{% endif %}</small>{% else %}<span class="muted">—</span>{% endif %}</td>
+      <td data-v="{{ g.name }}"><span class="pg-name"><svg class="pg-chev" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 6l6 6-6 6"/></svg><strong>{{ g.name }}</strong><span class="small muted">{{ g.n }} item{{ 's' if g.n != 1 }}{% if g.n_buy %} · {{ g.n_buy }} bought{% endif %}</span></span></td>
+      <td data-v="{{ g.n_buy }}"></td>
+      <td data-v=""></td>
+      <td data-v="">{% if g.who %}<details class="pop pl-assign"><summary title="Give every item in this group to one character">Assign all…</summary>
+        <div class="price-pop pl-assign-pop"><strong>Who builds the {{ g.name }}?</strong>
+          <div class="pl-opts">{% for o in g.who %}<form method="post" action="/industry/manufacturing/assign-bulk" class="inline auto"><input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="ids" value="{{ o.ids | join(',') }}">
+            <button class="pl-opt" name="character_id" value="{{ o.id }}" title="{{ o.name }} can build {{ o.ids | length }} of the {{ g.ids | length }} you are building here"><img class="pl-av {{ 'is-home' if o.home }}" src="https://images.evetech.net/characters/{{ o.id }}/portrait?size=64" width="22" height="22" alt=""><span>{{ o.name }}</span><span class="small muted">{{ o.ids | length }}/{{ g.ids | length }}</span></button></form>{% endfor %}</div>
+          <form method="post" action="/industry/manufacturing/assign-bulk" class="inline auto"><input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="ids" value="{{ g.ids | join(',') }}"><button class="small" name="character_id" value="">↩ Back to automatic</button></form>
+          <span class="small muted">Sets each item they can build; the rest stay as they are. Your pick is kept for later builds.</span></div></details>{% endif %}</td>
+    </tr>
+    {% for r in g.rows %}
+    <tr class="pg-item {{ 'is-buy' if r.buy }} {{ 'top' if r.top }}">
       <td class="pl-run" data-v="{{ 0 if r.buy else r.runs }}">{% if r.buy %}<span class="muted">—</span>{% else %}{{ '{:,}'.format(r.runs) }}<small>run{{ 's' if r.runs != 1 }}{% if r.njobs > 1 %} · {{ r.njobs }} jobs{% endif %}</small>{% endif %}</td>
       <td data-v="{{ r.name }}"><span class="pl-item">{{ icon(r.type_id, 24) }}<span><strong>{{ r.name }}</strong>
         <span class="small muted">{% if r.buy %}{{ '{:,}'.format(r.qty) }} to buy{% else %}wave {{ r.wave }}{% if r.top %} · final{% endif %}{% endif %}</span>
@@ -775,7 +794,7 @@
         {% elif r.hub and r.hub.options | length > 1 %}
         <form method="post" action="/industry/manufacturing/build-in" class="inline auto"><input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="type_id" value="{{ r.type_id }}">
           <select name="system_id" class="pl-where" title="Where to build it: job fee and what it changes">{% for o in r.hub.options %}
-            <option value="{{ '' if o.default else o.system_id }}" {{ 'selected' if o.current }} {{ 'disabled' if not o.structure and not o.current }}>{{ o.name }}{% if not o.current and o.structure %} ({{ '+' if o.delta > 0 }}{{ o.delta | isk }}){% elif not o.structure %} (no structure){% endif %}</option>{% endfor %}</select>{% if r.type_id in moved_ids %}<button class="icon-btn pl-undo" name="system_id" value="" title="Built elsewhere: click to build it in your Build system again">↩</button>{% endif %}</form>
+            <option class="{{ 'd-pos' if (not o.current and o.structure and o.delta > 0) }} {{ 'd-neg' if (not o.current and o.structure and o.delta < 0) }}" value="{{ '' if o.default else o.system_id }}" {{ 'selected' if o.current }} {{ 'disabled' if not o.structure and not o.current }}>{{ o.name }}{% if not o.current and o.structure %} ({{ '+' if o.delta > 0 }}{{ o.delta | isk }}){% elif not o.structure %} (no structure){% endif %}</option>{% endfor %}</select>{% if r.type_id in moved_ids %}<button class="icon-btn pl-undo" name="system_id" value="" title="Built elsewhere: click to build it in your Build system again">↩</button>{% endif %}</form>
         {% else %}{{ r.where }}{% endif %}</td>
       <td data-v="{{ r.chars | map(attribute='name') | join(', ') if not r.buy else '' }}">{% if r.buy %}<span class="muted small">—</span>
         {% else %}<details class="pop pl-assign"><summary title="Click to choose who builds it">{% for c in r.chars %}<span class="pl-chip">{{ avatar(c, 24) }}<span class="small">{{ c.name }}</span></span>{% else %}<span class="small warn-text" title="Job planning found no character who can start it. Click to pick one.">{{ r.why or 'no free slot' }}</span>{% endfor %}{% if r.picked %}<span class="pill small" title="You picked this character. It is kept for later builds.">set</span>{% endif %}</summary>
@@ -788,31 +807,41 @@
     </tr>
     {% endfor %}
     </tbody>
+    {% endfor %}
   </table>
+    </div>
+  </section>
 
   {% if plan_view.cards %}
-  <h4 class="pl-h">Characters</h4>
   {% if slots %}{% set sp = slots %}
-  <div class="toolbar slot-tools">
-    <button type="button" class="small" data-drawer="slot-drawer">👥 Characters · {{ sp.builders | length }} in{% if sp.left_out %}, {{ sp.left_out | length }} out{% endif %}</button>
-    {% if s.get('slot_reserve', true) %}<span class="small muted" title="Change it in Settings › Defaults">One slot per character kept free (used for jobs done within 20h)</span>{% endif %}
-  </div>
+  <h4 class="pl-h pl-h-chars"><a href="#slot-drawer" data-drawer="slot-drawer" title="Open the characters in this build: their slots, and who is left out">Characters <span aria-hidden="true">›</span></a>
+    {% if plan_view.unused %}<span class="small muted pl-foot">{{ plan_view.unused }} more character{{ 's' if plan_view.unused != 1 }} not needed</span>{% endif %}</h4>
   <aside class="drawer" id="slot-drawer" hidden>
-    <div class="drawer-head"><strong>Characters in this build</strong><span class="spacer"></span><button type="button" class="icon-btn" data-drawer-close title="Close">✕</button></div>
-    <div class="drawer-body slot-chips">
-      <p class="small muted">Click to leave a character out of this build, or bring them back.</p>
-      {% for b in sp.builders %}{% set c = b.character %}
+    <div class="dock-head"><div><div class="dock-kicker">Build</div><div class="dock-title">Characters</div></div>
+      <button type="button" class="icon-btn dock-x" data-drawer-close title="Close">✕</button></div>
+    <div class="drawer-scroll">
+      <p class="small muted">Click a character to leave them out of this build, or bring them back.</p>
+      <div class="dsl">
+        <div class="dsl-row dsl-head"><span>Character</span><span>Manufacturing</span><span>Reactions</span></div>
+        {% macro dslot(b, cat) -%}{%- set cap = b.capacity.get(cat, 0) -%}{%- set used = b.busy.get(cat, 0) -%}
+          {%- if cap -%}<span class="dsl-cell"><span class="dsl-n"><strong>{{ used }}</strong><span class="muted"> / {{ cap }}</span> <span class="small muted">in use</span></span><span class="meter {{ 'full' if used >= cap }}"><span style="width: {{ (used / cap * 100) | round(0) }}%"></span></span></span>
+          {%- else -%}<span class="dsl-cell muted">—</span>{%- endif -%}
+        {%- endmacro %}
+        {% for b in sp.builders %}{% set c = b.character %}
         <form method="post" action="/industry/manufacturing/slots" class="auto"><input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="character_id" value="{{ c.character_id }}">
-          <button class="slot-chip on" name="on" value="0" title="Leave {{ c.name }} out of this build">
-            <img src="https://images.evetech.net/characters/{{ c.character_id }}/portrait?size=32" width="20" height="20" alt=""><span class="sc-name">{{ c.name }}</span>
-            <span class="muted small">{{ b.slots.manufacturing }} mfg · {{ b.slots.reactions }} react</span></button></form>
-      {% endfor %}
-      {% for c in sp.left_out %}
+          <button class="dsl-row on" name="on" value="0" title="Leave {{ c.name }} out of this build">
+            <span class="dsl-who"><img src="https://images.evetech.net/characters/{{ c.character_id }}/portrait?size=64" width="26" height="26" alt=""><span>{{ c.name }}</span></span>
+            {{ dslot(b, 'manufacturing') }}{{ dslot(b, 'reactions') }}</button></form>
+        {% endfor %}
+        {% for b in sp.left_out_builders %}{% set c = b.character %}
         <form method="post" action="/industry/manufacturing/slots" class="auto"><input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="character_id" value="{{ c.character_id }}">
-          <button class="slot-chip off" name="on" value="1" title="Bring {{ c.name }} back in">
-            <img src="https://images.evetech.net/characters/{{ c.character_id }}/portrait?size=32" width="20" height="20" alt=""><span class="sc-name">{{ c.name }}</span> <span class="muted small">left out</span></button></form>
-      {% endfor %}
-      {% if not sp.builders and not sp.left_out %}<span class="small muted">No characters with Slots switched on (Characters › Tracking).</span>{% endif %}
+          <button class="dsl-row off" name="on" value="1" title="Bring {{ c.name }} back into this build">
+            <span class="dsl-who"><img src="https://images.evetech.net/characters/{{ c.character_id }}/portrait?size=64" width="26" height="26" alt=""><span>{{ c.name }}<small class="muted"> · left out</small></span></span>
+            {{ dslot(b, 'manufacturing') }}{{ dslot(b, 'reactions') }}</button></form>
+        {% endfor %}
+      </div>
+      {% if not sp.builders and not sp.left_out_builders %}<span class="small muted">No characters with Slots switched on (Characters › Tracking).</span>{% endif %}
+      {% if s.get('slot_reserve', true) %}<p class="small muted" title="Change it in Settings › Defaults">One slot per character is kept free (used for jobs done within 20h).</p>{% endif %}
     </div>
   </aside>
   {% endif %}
@@ -828,7 +857,6 @@
     </div>
     {% endfor %}
   </div>
-  {% if plan_view.unused %}<p class="small muted">{{ plan_view.unused }} more character{{ 's' if plan_view.unused != 1 }} not needed.</p>{% endif %}
   {% endif %}
 </section>
 

@@ -364,7 +364,9 @@ def test_plan_waves_rows_and_bought_parts(client, seeded, monkeypatch):
     data = mfg.project_data(mfg.draft(seeded))
     res = mfg.compute(seeded, data)
     sp = mfg_slots.plan_slots(seeded, res.plan, res.names)
-    pv = _plan_view(res, sp, _build_order(res), {}, mfg.recipes(seeded))
+    groups = {st.type_id: "Capital Parts" for st in res.plan.steps}
+    pv = _plan_view(res, sp, _build_order(res), {}, mfg.recipes(seeded), None, groups)
+    before = [r["type_id"] for g in pv["groups"] for r in g["rows"]]
     assert [w["n"] for w in pv["waves"]] == [1, 2, 3] and [r["type_id"] for r in pv["rows"]][-1] == HULL
     assert not any(r["buy"] for r in pv["rows"])
     # Flip a part to Buy from the plan list: it stays listed, as a Buy row, without runs.
@@ -372,9 +374,12 @@ def test_plan_waves_rows_and_bought_parts(client, seeded, monkeypatch):
     seeded.expire_all()
     data = mfg.project_data(mfg.draft(seeded))
     res = mfg.compute(seeded, data)
-    pv = _plan_view(res, mfg_slots.plan_slots(seeded, res.plan, res.names), _build_order(res), {}, mfg.recipes(seeded))
+    pv = _plan_view(res, mfg_slots.plan_slots(seeded, res.plan, res.names), _build_order(res), {}, mfg.recipes(seeded),
+                    None, groups)
+    after = [r["type_id"] for g in pv["groups"] for r in g["rows"]]
+    assert after == [t for t in before if t in after] and PART in after          # a switched row keeps its place
     row = next(r for r in pv["rows"] if r["type_id"] == PART)
-    assert row["buy"] and row["runs"] == 0 and row["qty"] > 0 and 'class="is-buy' in client.get("/industry/manufacturing").text
+    assert row["buy"] and row["runs"] == 0 and row["qty"] > 0 and 'class="pg-item is-buy' in client.get("/industry/manufacturing").text
 
 
 def test_a_bought_part_still_shows_what_it_would_need(client, seeded, monkeypatch):
@@ -772,7 +777,7 @@ def test_slot_plan_uses_each_characters_skills_and_slots(client, seeded, monkeyp
     assert sp.stages[2]["seconds"] == pytest.approx(one)
     assert sp.total_seconds == pytest.approx(sum(s["seconds"] for s in sp.stages))
     page = client.get("/industry/manufacturing").text
-    assert "Slot plan" not in page and "Everything done in" in page and "Characters · 2 in" in page and "cc-slots mfg short" in page and "cc-slots react short" in page
+    assert "Slot plan" not in page and "Everything done in" in page and "Characters <span aria-hidden=\"true\">›</span>" in page and "· 2 in" not in page and 'class="dsl-row dsl-head"' in page and "<span>Manufacturing</span><span>Reactions</span>" in page and "cc-slots mfg short" in page and "cc-slots react short" in page
     # The kept-free slot only takes jobs done within 20h (here: none), unless nothing else can.
     monkeypatch.setattr(mfg_slots, "RESERVE_HOURS", 0)
     kept = mfg_slots.plan_slots(seeded, res.plan, res.names)
@@ -1334,3 +1339,24 @@ def test_bought_tiles_explain_their_price_and_shipping():
     assert "3 orders used" in price_tip and "Not enough listed" in price_tip and "Plus shipping" in price_tip
     assert "200 ISK/m³" in ship_tip and "Datacores setting" in ship_tip and "JBV" in ship_tip
     assert _buy_tips({**det, "ship": 0.0}, False)[1] == ""        # no shipping, no shipping badge text
+
+
+def test_items_are_grouped_foldable_and_assignable_by_group(client, seeded, monkeypatch):
+    from pathlib import Path
+    csrf = _naglfar_x2(client, seeded, monkeypatch)
+    page = client.get("/industry/manufacturing").text
+    assert 'class="pg"' in page and 'class="pg-head"' in page and 'data-fold="mfg-items"' in page and "data-pgroups" in page
+    js = Path("app/web/static/tables.js").read_text()
+    assert "cmassPlanGroups" in js and "cmassFolds" in js
+    r = client.post("/industry/manufacturing/assign-bulk", data={"csrf": csrf, "ids": f"{PART},{GEL}", "character_id": "99"})
+    assert r.status_code in (200, 303)
+    seeded.expire_all()
+    from app.services import mfg
+    assert mfg.project_data(mfg.draft(seeded))["assign"] == {str(PART): 99, str(GEL): 99}
+    assert mfg.settings(seeded)["builder_picks"][str(PART)] == 99
+
+
+def test_side_window_closes_on_escape_or_outside_click():
+    from pathlib import Path
+    js = Path("app/web/static/manufacturing.js").read_text()
+    assert "e.key !== 'Escape'" in js and "outside an open side window" in js
