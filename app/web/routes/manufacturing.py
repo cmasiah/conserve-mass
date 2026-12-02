@@ -1,4 +1,5 @@
 """Industry › Manufacturing: the build list, its plan, saved projects and settings."""
+import math
 import asyncio
 import json
 
@@ -412,14 +413,14 @@ async def page(request: Request, tab: str = "build", db: Session = Depends(get_d
             db, res.plan, res.names, set(data.get("slot_off") or []), bool(data.get("slot_all")),
             {st.type_id for st in res.plan.steps if mfg.is_t2(res.types.get(st.type_id))},
             reserve=bool(s.get("slot_reserve", True)),
-            prefer=_prefer(res, data))
+            prefer=_prefer(res, data, s))
         _money_market(db, ctx["money"])
         ctx["bp_small"] = _small_jobs(res, int(s.get("reaction_runs") or 250),
                                     {r["type_id"] for r in data["rows"] if r.get("kind") == "capital" and not r.get("bpo")})
         cmp_rows = mfg.hub_compare(db, res, data)
         ctx["hub_cmp"] = {c["type_id"]: c for c in cmp_rows}
         ctx["plan_view"] = _plan_view(res, ctx["slots"], ctx["build_order"], ctx["hub_cmp"], mfg.recipes(db),
-                                      data.get("assign"))
+                                      _picks(data, s))
         hub_names = {h.system_id: h.name for h in mfg.hub_systems(db)}
         ctx["where_moved"] = [{"type_id": t, "name": res.names.get(t, str(t)), "hub": hub_names.get(sid, "?")}
                               for t, sid in (res.build_in or {}).items()]
@@ -559,12 +560,22 @@ def _tree(db: Session, res: mfg.Result, data: dict) -> list[dict]:
                 "never": type_id in (res.never or set()), "fixed": bool(det.get("fixed")),
                 "always": type_id in (res.always or set())}
 
+    mods: dict[str, float] = {}
+    for st in res.before.steps:
+        mods.setdefault(st.recipe.activity, st.modifier)
+
     def node(type_id: int, qty: int, seen: frozenset, step=None, mats=None, runs=None, njobs=None) -> dict:
         step = step or steps.get(type_id)
         n = base(type_id, qty)
         kids, raw = [], {}
-        if step is not None and type_id not in seen:
-            for tid, q in sorted((mats or step.materials).items(), key=lambda kv: res.names.get(kv[0], "")):
+        use = (mats or step.materials) if step is not None else None
+        if use is None and type_id in rec and type_id not in seen and qty > 0:
+            # Bought or already in stock, so the plan makes none: still show what one would take.
+            rc = rec[type_id]
+            use = calc.job_materials(rc.materials, [max(1, math.ceil(qty / max(1, rc.units_per_run)))],
+                                     mods.get(rc.activity, 0.9))
+        if use is not None and type_id not in seen:
+            for tid, q in sorted(use.items(), key=lambda kv: res.names.get(kv[0], "")):
                 if tid in rec or tid in steps:
                     kids.append(node(tid, q, seen | {type_id}))
                 else:
@@ -684,11 +695,16 @@ def _build_order(res: mfg.Result) -> list[list[dict]]:
     return out
 
 
-def _prefer(res: mfg.Result, data: dict) -> dict[int, list[int]]:
+def _picks(data: dict, s: dict) -> dict[str, int]:
+    """Who you chose for each item: the choices kept from earlier builds, then this build's."""
+    return {**(s.get("builder_picks") or {}), **(data.get("assign") or {})}
+
+
+def _prefer(res: mfg.Result, data: dict, s: dict | None = None) -> dict[int, list[int]]:
     """Who gets each item's jobs first: the characters holding its materials, then whoever
     you picked for it by hand (that wins)."""
     prefer = {t: [c["character_id"] for c in cs] for t, cs in (res.hangar_leads or {}).items()}
-    for k, v in (data.get("assign") or {}).items():
+    for k, v in _picks(data, s or {}).items():
         prefer[int(k)] = [int(v)]
     return prefer
 
@@ -1218,11 +1234,14 @@ def set_assign(request: Request, csrf: str = Form(""), type_id: int = Form(0), c
     row = mfg.draft(db)
     data = mfg.project_data(row)
     picks = dict(data.get("assign") or {})
+    kept = dict(mfg.settings(db).get("builder_picks") or {})
     if character_id.isdigit():
-        picks[str(type_id)] = int(character_id)
+        picks[str(type_id)] = kept[str(type_id)] = int(character_id)     # kept for later builds too
     else:
         picks.pop(str(type_id), None)
+        kept.pop(str(type_id), None)
     data["assign"] = picks
+    mfg.save_settings(db, {"builder_picks": kept})
     mfg.save_project_data(row, data)
     db.commit()
     return _back(request, anchor="plan")
