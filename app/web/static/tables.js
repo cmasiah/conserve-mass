@@ -33,7 +33,13 @@
     const cell = row.cells[i];
     if (!cell) return type === 'num' ? -Infinity : '';
     const raw = cell.dataset.v ?? cell.textContent.trim();
-    return type === 'num' ? (parseFloat(raw) || 0) : raw.toLowerCase();
+    return type === 'num' ? number(raw) : raw.toLowerCase();
+  };
+  // A number from shown text: 1,234 · 11.06M · 2.5k · 12% (a data-v on the cell always wins).
+  const number = raw => {
+    const m = String(raw).replace(/,/g, '').match(/(-?\d+(?:\.\d+)?)\s*([kKmMbBtT])?(?![a-zA-Z³²])/);
+    if (!m) return 0;
+    return parseFloat(m[1]) * ({ k: 1e3, m: 1e6, b: 1e9, t: 1e12 }[(m[2] || '').toLowerCase()] || 1);
   };
   // Exposed so pages that swap tables in place (Assets) can make the new ones sortable.
   const sortable = (table, ti) => {

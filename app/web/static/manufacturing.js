@@ -325,7 +325,7 @@ document.addEventListener('change', e => {
   });
 })();
 
-// Pop-up boxes (any <details class="pop">: price, BPC cost, place picker, quick buy...)
+// Pop-up boxes (any <details class="pop">: price, BPC cost, place picker...)
 // and dialogs close with Esc or a click anywhere outside them; opening one closes the
 // others. New pop-ups only need the "pop" class.
 (() => {
@@ -465,11 +465,40 @@ document.addEventListener('toggle', async e => {
     sec.querySelector('[data-chain-back]').hidden = !on;
     q('fp-title').textContent = on ? 'Supply chain drilldown' : 'Final products';
     if (on) q('sc-view').append(node.cloneNode(true));
+    layout();
+  }
+  // Parts wrap into balanced rows that fit the pane (no sideways scrolling); every row joins the one trunk.
+  const CELL = 262;                                       // a 250px tile plus its side padding
+  function arrange(kids, avail) {
+    const cells = kids._cells || (kids._cells = [...kids.querySelectorAll(':scope > .tr-kid, :scope > .tr-row > .tr-kid')]);
+    const n = Math.max(1, Math.floor(avail / CELL));
+    const rows = Math.ceil(cells.length / n), per = Math.ceil(cells.length / rows);
+    if (kids.dataset.per === String(per) && kids.querySelector('.tr-row')) return;
+    kids.dataset.per = per;
+    const out = [];
+    for (let i = 0; i < cells.length; i += per) {
+      const row = document.createElement('div'); row.className = 'tr-row';
+      row.append(...cells.slice(i, i + per)); out.push(row);
+    }
+    kids.replaceChildren(...out);
+  }
+  function layout() {
+    const sec = q('finals'); if (!sec) return;
+    const avail = sec.getBoundingClientRect().width - 40;
+    if (avail < CELL) return;                              // folded away: nothing to measure yet
+    sec.querySelectorAll('.fp-group > .tr-kids, #sc-view > .sc-node > .tr-kids').forEach(k => arrange(k, avail));
+  }
+  let ro = null;
+  function bind() {
+    if (ro) ro.disconnect();
+    const sec = q('finals'); if (!sec || !window.ResizeObserver) return layout();
+    ro = new ResizeObserver(layout); ro.observe(sec); layout();
   }
   document.addEventListener('click', e => {
     const c = e.target.closest('[data-chain]');
     if (c) { e.preventDefault(); trail.push(c.dataset.chain); paint(); const s = q('finals'); if (s) s.scrollIntoView({ block: 'nearest' }); return; }
     if (e.target.closest('[data-chain-back]')) { trail.pop(); paint(); }
   });
-  window.cmassChain = { restore: () => { if (trail.length) paint(); } };
+  window.cmassChain = { restore: () => { if (trail.length) paint(); bind(); } };
+  bind();
 })();

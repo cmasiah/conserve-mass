@@ -166,7 +166,7 @@
 
   {% for title, fit, r in good %}
   <h3 class="leg-h">{{ '📦' if fit == 'loaded' else '⛽' }} {{ title }} <span class="muted small">{{ 'loaded' if fit == 'loaded' else 'empty, 3 economizers' }}</span></h3>
-  <table class="route-table">
+  <table class="route-table" data-nosort>
     <thead><tr><th>#</th><th>From</th><th></th><th>To</th><th class="num">Distance</th><th class="num">Fuel</th></tr></thead>
     <tbody>
     {% for leg in r.legs %}
@@ -257,7 +257,7 @@
         <label class="check"><input type="checkbox" name="round_trip" value="1" {{ 'checked' if hf.get('round_trip') }}> Count the empty trip back</label>
       </div>
       <div class="sub">3 · Which JFs, and how they're fitted</div>
-      <table class="compact haul-jfs">
+      <table class="compact haul-jfs" data-nosort>
         <tr class="small muted"><td></td><td>Loaded: ORE<br>expanders</td><td>Back: economizers<br>(carried in the hold)</td><td>Hold when loaded</td></tr>
         {% for p in ready %}{% set h = hf.get('fits', {}).get(p.character_id) %}
         <tr>
@@ -307,7 +307,7 @@
         {% if r and not r.error %}<span class="small muted">{{ haul.jumps_for(ld) }} jumps · {{ '{:,}'.format(haul.fuel_for(ld)) }} {{ ld.hauler.profile.fuel_name }}</span>{% endif %}
         {% from "partials/clip.html" import copy_button %}{{ copy_button(ld.clip(), "Copy", "small") }}
       </div>
-      <table class="compact load-items">
+      <table class="compact load-items" data-nosort>
         {% for name, qty, m3 in ld.items %}
           <tr><td>{{ name }}</td><td class="num">{{ '{:,}'.format(qty) }}</td><td class="num muted">{{ '{:,.0f}'.format(m3) }} m³</td></tr>
         {% endfor %}
@@ -474,7 +474,7 @@
       <label>Note <input name="note" placeholder="e.g. Tenebrex, seen 2026-11-29"></label>
       <button>Mark cyno-jammed</button>
     </form>
-    <table class="compact">
+    <table class="compact" data-nosort>
       <thead><tr><th>System</th><th>Region</th><th>Why</th><th></th></tr></thead>
       <tbody>
       {% for sid, s, why, mine in jammed_rows %}
@@ -494,7 +494,7 @@
   </form>
   <p class="small muted">With "Only via my cyno points" ticked, routes only jump to these systems (plus your
     destination). Without it, any low or null-sec system counts.</p>
-  <table>
+  <table data-nosort>
     <thead><tr><th>System</th><th>Region</th><th>Security</th><th>Note</th><th></th></tr></thead>
     <tbody>
     {% for cp, s in cyno_points %}

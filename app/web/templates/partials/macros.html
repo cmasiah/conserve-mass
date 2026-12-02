@@ -28,11 +28,11 @@
 
 {% macro contract_table(rows, now, show_customer=True) -%}
 {% if rows %}
-<table>
+<table class="sortable" data-sort-key="macros-0">
   <thead><tr>
-    <th>Status</th>{% if show_customer %}<th>Customer</th>{% endif %}
-    <th>From</th><th>To</th><th class="num">Volume</th><th class="num">Reward</th>
-    <th class="num">Collateral</th><th>Timing</th><th>Work</th>
+    <th data-sort="text">Status</th>{% if show_customer %}<th data-sort="text">Customer</th>{% endif %}
+    <th data-sort="text">From</th><th data-sort="text">To</th><th class="num" data-sort="num">Volume</th><th class="num" data-sort="num">Reward</th>
+    <th class="num" data-sort="num">Collateral</th><th data-sort="text">Timing</th><th data-sort="text">Work</th>
   </tr></thead>
   <tbody>
   {% for c in rows %}

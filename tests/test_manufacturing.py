@@ -301,7 +301,7 @@ def _pin_sites(seeded, mfg_id=None, rx_id=None):
 
 def test_tree_merges_rows_groups_raw_and_bulk_buys(client, seeded, monkeypatch):
     from app.services import mfg
-    from app.web.routes.manufacturing import _quick_buy, _tree
+    from app.web.routes.manufacturing import _tree
     csrf = _naglfar_x2(client, seeded, monkeypatch)
     client.post("/industry/manufacturing/row/0", data={"csrf": csrf, "clone": "1"})
     seeded.expire_all()
@@ -313,10 +313,8 @@ def test_tree_merges_rows_groups_raw_and_bulk_buys(client, seeded, monkeypatch):
     assert [g["key"] for g in tree[0]["raw"]] == ["minerals"] and tree[0]["raw"][0]["items"][0]["short"] == "JBV"
     from app.web.routes.manufacturing import _build_order
     assert [[it["type_id"] for it in stage] for stage in _build_order(res)] == [[GEL], [PART], [HULL]]
-    qb = _quick_buy(seeded, res, data)
-    assert PART in {it["type_id"] for g in qb for it in g["items"]} and HULL not in {it["type_id"] for g in qb for it in g["items"]}
     page = client.get("/industry/manufacturing").text
-    assert 'id="dock"' in page and "Quick buy" in page and "Minerals" in page
+    assert 'id="dock"' in page and "Quick buy" not in page and "Minerals" in page
     client.post("/industry/manufacturing/buy-bulk", data={"csrf": csrf, "ids": str(PART), "buy": "1"})
     seeded.expire_all()
     assert mfg.project_data(mfg.draft(seeded))["buy"] == [PART]
@@ -774,7 +772,7 @@ def test_slot_plan_uses_each_characters_skills_and_slots(client, seeded, monkeyp
     assert sp.stages[2]["seconds"] == pytest.approx(one)
     assert sp.total_seconds == pytest.approx(sum(s["seconds"] for s in sp.stages))
     page = client.get("/industry/manufacturing").text
-    assert "Slot plan" not in page and "Everything done in" in page and "Characters · 2 in" in page and "Free slots" in page and "cc-slots mfg short" in page and "cc-slots react short" in page
+    assert "Slot plan" not in page and "Everything done in" in page and "Characters · 2 in" in page and "cc-slots mfg short" in page and "cc-slots react short" in page
     # The kept-free slot only takes jobs done within 20h (here: none), unless nothing else can.
     monkeypatch.setattr(mfg_slots, "RESERVE_HOURS", 0)
     kept = mfg_slots.plan_slots(seeded, res.plan, res.names)
@@ -950,73 +948,16 @@ def test_unrefined_reactions_compared_and_used(client, seeded, monkeypatch):
     assert next(o for o in res3.alchemy if o["product"] == GEL)["auto"]
 
 
-def test_build_ledger_follows_jobs_until_delivered(client, seeded, monkeypatch):
-    from datetime import timedelta
-    from app.db import utcnow
-    from app.models import IndustryJob
-    from app.services import mfg
-    csrf = _naglfar_x2(client, seeded, monkeypatch)
-    assert "Start tracking" in client.get("/industry/manufacturing").text
-    client.post("/industry/manufacturing/ledger", data={"csrf": csrf, "action": "start"})
-    now = utcnow()
-    hull_bp = mfg.recipes(seeded)[HULL].blueprint_type_id
-    # One hull job started after tracking began; an older plates job is ignored.
-    seeded.add(IndustryJob(job_id=501, owner_type="character", owner_id=1, installer_id=1, activity_id=1,
-                           blueprint_type_id=hull_bp, product_type_id=HULL, runs=1, status="active",
-                           start_date=now + timedelta(seconds=5), end_date=now + timedelta(days=3)))
-    seeded.add(IndustryJob(job_id=502, owner_type="character", owner_id=1, installer_id=1, activity_id=1,
-                           blueprint_type_id=PART + 1000, product_type_id=PART, runs=5, status="active",
-                           start_date=now - timedelta(days=1), end_date=now + timedelta(days=1)))
-    seeded.commit()
-    html = client.get("/industry/manufacturing").text
-    seeded.expire_all()
-    led = mfg.project_data(mfg.draft(seeded))["ledger_jobs"]
-    assert set(led) == {"501"} and led["501"]["state"] == "running" and led["501"]["u"] == 1
-    assert "Progress" in html and "1 job" in html
-    # The job leaves ESI's list: delivered.
-    seeded.delete(seeded.get(IndustryJob, 501))
-    seeded.commit()
-    client.get("/industry/manufacturing")
-    seeded.expire_all()
-    data = mfg.project_data(mfg.draft(seeded))
-    assert data["ledger_jobs"]["501"]["state"] == "done"
-    from app.services.mfg_supply import ledger_rows
-    rows = {r["type_id"]: r for r in ledger_rows(data, {HULL: 2}, {})}
-    assert rows[HULL]["done"] == 1 and rows[HULL]["left"] == 1
-    client.post("/industry/manufacturing/ledger", data={"csrf": csrf, "action": "stop"})
-    seeded.expire_all()
-    assert "ledger_since" not in mfg.project_data(mfg.draft(seeded))
-
-
-def test_tracked_build_actual_money_from_wallet(client, seeded, monkeypatch):
-    from datetime import timedelta
-    from app.db import utcnow
-    from app.models import WalletJournal, WalletTransaction
-    from app.services import mfg, mfg_supply
-    csrf = _naglfar_x2(client, seeded, monkeypatch)
-    client.post("/industry/manufacturing/ledger", data={"csrf": csrf, "action": "start"})
-    seeded.expire_all()
-    data = mfg.project_data(mfg.draft(seeded))
-    data["ledger_jobs"] = {"501": {"p": HULL, "u": 1, "state": "done", "end": None}}
-    mfg.save_project_data(mfg.draft(seeded), data)
-    t = utcnow() + timedelta(seconds=5)
-    res = mfg.compute(seeded, data)
-    need_trit = res.before.need[TRIT]
-    for i, (tid, q, p, buy) in enumerate(((TRIT, need_trit + 5000, 5.0, True),   # more than needed
-                                          (HULL, 1, 3.2e9, False), (HULL, 5, 3.3e9, False))):
-        seeded.add(WalletTransaction(transaction_id=900 + i, owner_type="character", owner_id=1, date=t,
-                                     type_id=tid, quantity=q, unit_price=p, is_buy=buy))
-    seeded.add(WalletJournal(id=1, owner_type="character", owner_id=1, date=t, ref_type="industry_job_tax",
-                             amount=-2.5e6, context_id=501, context_id_type="industry_job_id"))
-    seeded.add(WalletJournal(id=2, owner_type="character", owner_id=1, date=t, ref_type="transaction_tax",
-                             amount=-1e8, context_id=901, context_id_type="market_transaction_id"))
-    seeded.commit()
-    a = mfg_supply.actuals(seeded, data, res)
-    assert a["bought"] == pytest.approx(need_trit * 5.0)            # capped at what the build needs
-    assert a["sold"] == pytest.approx(3.2e9 + 3.3e9) and a["sold_units"] == 2
-    assert a["fees"] == pytest.approx(2.5e6) and a["tax"] == pytest.approx(1e8)
-    assert a["net"] == pytest.approx(a["sold"] - a["tax"] - a["bought"] - a["fees"])
-    assert "Money so far" in client.get("/industry/manufacturing").text
+def test_top_products_have_no_build_buy_and_progress_is_gone(client, seeded, monkeypatch):
+    _naglfar_x2(client, seeded, monkeypatch)
+    page = client.get("/industry/manufacturing").text
+    top = page.split('id="finals"')[1].split('id="sc-view"')[0]
+    top_tile = top.split('<div class="tr-node fp-group">')[1].split('<div class="tr-kids">')[0]
+    assert "fp-slide" not in top_tile and "Next →" in page and "Complete →" not in page
+    assert 'id="ledger"' not in page and "Start tracking" not in page
+    from pathlib import Path          # parts wrap into rows on one trunk instead of scrolling sideways
+    assert "tr-row" in Path("app/web/static/manufacturing.js").read_text() and "overflow-x" not in Path("app/web/static/manufacturing.css").read_text().split(".tr-kids {")[1].split(".fp-list")[0]
+    assert 'act-badge build' in page and 'act-badge react' in page and "wave-item react" in page
 
 
 def test_build_tab_freshness_indices_and_kpi_actions(client, seeded, monkeypatch):
@@ -1342,3 +1283,26 @@ def test_build_in_another_hub_compares_moves_and_hauls(client, seeded, monkeypat
     seeded.commit()
     page = client.get("/industry/manufacturing").text
     assert "R3W-XU has no structure marked for" in page and "#hub-30000002" in page
+
+
+def test_buy_list_offers_parts_nobody_can_build_and_ones_you_keep_buying(client, seeded, monkeypatch):
+    from app.services import mfg
+    from app.web.routes.manufacturing import COMMON_BUY_SWITCHES, _buy_list
+    csrf = _naglfar_x2(client, seeded, monkeypatch)
+    client.post("/industry/manufacturing/row/0", data={"csrf": csrf, "clone": "1"})
+
+    def listed(nobody=()):
+        seeded.expire_all()
+        data = mfg.project_data(mfg.draft(seeded))
+        res = mfg.compute(seeded, data)
+        sp = type("SP", (), {"nobody": set(nobody)})()
+        return {it["type_id"]: it for it in _buy_list(seeded, res, data, sp, mfg.settings(seeded))}
+
+    assert PART not in listed()
+    assert "No character can build it" in listed({PART})[PART]["why"]
+    for _ in range(COMMON_BUY_SWITCHES):                     # buy it, build it, buy it...
+        client.post(f"/industry/manufacturing/step/{PART}", data={"csrf": csrf, "buy": "1"})
+        client.post(f"/industry/manufacturing/step/{PART}", data={"csrf": csrf, "buy": "0"})
+    assert "usually buy" in listed()[PART]["why"]
+    assert 'id="buy-list"' in client.get("/industry/manufacturing").text
+    assert HULL not in listed({HULL})                        # the products themselves never appear

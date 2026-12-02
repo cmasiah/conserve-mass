@@ -1,3 +1,4 @@
+import asyncio
 import logging
 from contextlib import asynccontextmanager
 from pathlib import Path
@@ -17,6 +18,7 @@ from app.discord_bot import bot
 from app.esi.client import close_client
 from app.jobs import scheduler
 from app.logbuffer import setup_logging
+from app.services import mfg
 from app.security import LoginRequired
 from app.web.routes import manufacturing as mfg_routes
 from app.web.routes import market as market_routes
@@ -42,7 +44,9 @@ async def lifespan(_app: FastAPI):
     log.info("ESI User-Agent: %s", settings.user_agent)
     scheduler.start()
     bot.start_background()
+    warm = asyncio.get_running_loop().run_in_executor(None, mfg.warm_caches)
     yield
+    warm.cancel()
     scheduler.shutdown()
     await bot.stop()
     await close_client()

@@ -5,6 +5,7 @@ import json
 
 from fastapi import APIRouter, Depends, Form, HTTPException, Request
 from fastapi.responses import JSONResponse, RedirectResponse
+from starlette.concurrency import run_in_threadpool
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
@@ -60,14 +61,20 @@ def _units(v) -> int | None:
 PRICE_MAX_AGE = timedelta(hours=1)
 
 
-def _refresh_prices(ids: set[int]) -> None:
+def _spawn(loop: asyncio.AbstractEventLoop, make_coro) -> None:
+    """Start a background job on the event loop from a worker thread and keep a reference."""
+    def start():
+        t = loop.create_task(make_coro())
+        _tasks.add(t)
+        t.add_done_callback(_tasks.discard)
+    loop.call_soon_threadsafe(start)
+
+
+def _refresh_prices(loop: asyncio.AbstractEventLoop, ids: set[int]) -> None:
     """Fetch Jita prices in the background (after this request's writes are done)."""
     from app.services import prices
-    if not ids:
-        return
-    t = asyncio.get_running_loop().create_task(prices.ensure(set(ids)))
-    _tasks.add(t)
-    t.add_done_callback(_tasks.discard)
+    if ids:
+        _spawn(loop, lambda: prices.ensure(set(ids)))
 
 
 INDEX_ACTS = ("manufacturing", "reaction", "researching_material_efficiency",
@@ -321,6 +328,13 @@ def _isk_text(v: float) -> str:
 
 @router.get("")
 async def page(request: Request, tab: str = "build", db: Session = Depends(get_db)):
+    # All the database work and the rendering run in a worker thread so the page never
+    # stalls the event loop (other requests and background jobs keep moving).
+    loop = asyncio.get_running_loop()
+    return await run_in_threadpool(_page, loop, request, tab, db)
+
+
+def _page(loop: asyncio.AbstractEventLoop, request: Request, tab: str, db: Session):
     tab = tab if tab in ("build", "settings", "prices") else "build"
     s = mfg.settings(db)
     st = sde.status(db)
@@ -374,7 +388,6 @@ async def page(request: Request, tab: str = "build", db: Session = Depends(get_d
         ctx["row_names"] = mfg.names(db, {r["type_id"] for r in data["rows"]})
         ctx["tree"] = _tree(db, res, data)
         ctx["finals"] = _finals(res, data, ctx["row_names"], mfg.recipes(db), ctx["tree"])
-        ctx["quick_buy"] = _quick_buy(db, res, data)
         ctx["build_order"] = _build_order(res)
         ctx.update(_price_ctx(db, data))
         ctx["buy_rows"] = _buy_rows(db, res)
@@ -411,10 +424,11 @@ async def page(request: Request, tab: str = "build", db: Session = Depends(get_d
         ctx["sell_modes"] = supply.SELL_MODES
         from app.services import mfg_slots
         ctx["slots"] = mfg_slots.plan_slots(
-            db, res.plan, res.names, set(data.get("slot_off") or []), bool(data.get("slot_all")),
+            db, res.plan, res.names, set(data.get("slot_off") or []),
             {st.type_id for st in res.plan.steps if mfg.is_t2(res.types.get(st.type_id))},
             reserve=bool(s.get("slot_reserve", True)),
             prefer=_prefer(res, data, s))
+        ctx["buy_list"] = _buy_list(db, res, data, ctx["slots"], s)
         _money_market(db, ctx["money"])
         ctx["bp_small"] = _small_jobs(res, int(s.get("reaction_runs") or 250),
                                     {r["type_id"] for r in data["rows"] if r.get("kind") == "capital" and not r.get("bpo")})
@@ -450,15 +464,6 @@ async def page(request: Request, tab: str = "build", db: Session = Depends(get_d
                             "plan_capital": sum(r.get("plan_capital", 0) for r in where),
                             "plan_hub": next((r["plan"]["name"] for r in where if r["plan"]), None)}
         ctx["money_prod"] = _money_production(res, ctx["slots"], data)
-        # Build ledger: jobs started for this build since tracking began, and what's done.
-        if supply.update_ledger(db, data, mfg.recipes(db)):
-            mfg.save_project_data(row, data)
-        needed = dict(res.before.demand)
-        for r in data["rows"]:
-            if r.get("enabled", True) and r["type_id"] in mfg.recipes(db):
-                needed[r["type_id"]] = needed.get(r["type_id"], 0) + r["units"]
-        ctx["ledger"] = supply.ledger_rows(data, needed, res.names) if data.get("ledger_since") else []
-        ctx["actual"] = supply.actuals(db, data, res)
         stale = supply.unpriced(db, res.all_ids, PRICE_MAX_AGE)
         deep = supply.depth_wanted(db, set(res.before.need) | set(res.plan.buy), s)
         ctx["pricing"] = bool(stale or deep)
@@ -469,17 +474,13 @@ async def page(request: Request, tab: str = "build", db: Session = Depends(get_d
             if res.react_site:
                 ctx["react_label"] = supply.site_info(db, {res.react_site})[res.react_site]["name"]
     db.commit()
-    _refresh_prices(stale)
+    _refresh_prices(loop, stale)
     if data["rows"] and st.get("blueprints") and ctx.get("res") is not None and deep:
-        t = asyncio.get_running_loop().create_task(supply.ensure_depth(deep))
-        _tasks.add(t)
-        t.add_done_callback(_tasks.discard)
+        _spawn(loop, lambda: supply.ensure_depth(deep))
     if data["rows"] and ctx.get("res") is not None:
         from app.services import market as market_svc
-        t = asyncio.get_running_loop().create_task(
-            market_svc.refresh_home_market({r["type_id"] for r in data["rows"]}))
-        _tasks.add(t)
-        t.add_done_callback(_tasks.discard)
+        ids = {r["type_id"] for r in data["rows"]}
+        _spawn(loop, lambda: market_svc.refresh_home_market(ids))
     return render(request, "manufacturing.html", **ctx)
 
 
@@ -782,21 +783,38 @@ def _plan_view(res: mfg.Result, sp, order: list[list[dict]], hub_cmp: dict, rec:
             "total": total, "unused": (len(sp.builders) - len(cards)) if sp else 0}
 
 
-def _quick_buy(db: Session, res: mfg.Result, data: dict) -> list[dict]:
-    """Made items in the build, by item group, for switching whole groups to buy."""
+COMMON_BUY_SWITCHES = 3        # switched to buy by hand this often = "you usually buy this"
+
+
+def _buy_list(db: Session, res: mfg.Result, data: dict, sp, s: dict) -> list[dict]:
+    """The Buy list: made parts in the build that no character can build, plus the ones you
+    keep switching to buy by hand. [{type_id, name, buy, why}] by name."""
     buy = set(data["buy"])
     rec = mfg.recipes(db)
-    tops = {s.type_id for s in res.plan.steps if s.row is not None}
-    ids = ({s.type_id for s in res.before.steps} | (buy & set(res.all_ids))) - tops
-    ids = {t for t in ids if t in rec}
-    tinfo = mfg.types(db, ids)
-    groups: dict[str, list] = {}
+    tops = {st.type_id for st in res.plan.steps if st.row is not None}
+    ids = ({st.type_id for st in res.before.steps} | (buy & set(res.all_ids))) - tops
+    counts = s.get("buy_counts") or {}
+    nobody = sp.nobody if sp is not None else set()
+    out = []
     for t in ids:
-        g = mfg.group_name(db, tinfo.get(t)) or "Other"
-        groups.setdefault(g, []).append({"type_id": t, "name": res.names.get(t, str(t)), "buy": t in buy})
-    return [{"group": g, "items": sorted(items, key=lambda x: x["name"]),
-             "n_buy": sum(1 for x in items if x["buy"])}
-            for g, items in sorted(groups.items())]
+        if t not in rec:
+            continue
+        if t in nobody:
+            why = "No character can build it"
+        elif int(counts.get(str(t)) or 0) >= COMMON_BUY_SWITCHES:
+            why = f"You usually buy it (switched {int(counts[str(t)])}×)"
+        else:
+            continue
+        out.append({"type_id": t, "name": res.names.get(t, str(t)), "buy": t in buy, "why": why})
+    return sorted(out, key=lambda x: (x["why"][:2] != "No", x["name"]))
+
+
+def _count_buys(db: Session, ids) -> None:
+    """Remember that these items were switched to buy by hand."""
+    counts = dict(mfg.settings(db).get("buy_counts") or {})
+    for t in ids:
+        counts[str(t)] = int(counts.get(str(t)) or 0) + 1
+    mfg.save_settings(db, {"buy_counts": counts})
 
 
 def scale_check(db: Session, data: dict) -> dict:
@@ -973,6 +991,8 @@ async def edit_step(request: Request, type_id: int, db: Session = Depends(get_db
         _cycle(db, data, type_id, price_only=True)
     if "buy" in form:
         buy = set(data["buy"])
+        if form.get("buy") == "1" and type_id not in buy:
+            _count_buys(db, [type_id])
         (buy.add if form.get("buy") == "1" else buy.discard)(type_id)
         data["buy"] = sorted(buy)
     ov = data["overrides"].get(str(type_id), {})
@@ -1016,6 +1036,8 @@ def _cycle(db: Session, data: dict, type_id: int, price_only: bool = False) -> N
     else:
         srcs[str(type_id)] = nxt
         if made and not never:
+            if type_id not in buy:
+                _count_buys(db, [type_id])
             buy.add(type_id)
     data["buy"] = sorted(buy)
     mfg.save_settings(db, {"item_sources": srcs})
@@ -1040,11 +1062,7 @@ def _resolve_rule(db: Session, name: str) -> str | None:
 
 def never_matches(db: Session, entries) -> list[dict]:
     """Per Never-build entry: its label and how many buildable items it covers."""
-    rec = mfg.recipes(db)
-    names = mfg.names(db, set(rec))
-    groups = supply.groups_for(db, set(rec))
-    hits = supply.rule_matches(list(entries or []),
-                               {t: (names.get(t, ""), groups.get(t, "")) for t in rec})
+    hits = supply.rule_matches(list(entries or []), mfg.recipe_labels(db))
     for h in hits:
         h["label"] = rule_label(db, h["entry"])
     return hits
@@ -1161,7 +1179,7 @@ def hide_hauls(request: Request, csrf: str = Form(""), hidden: str = Form("1"),
 @router.post("/tasks/haul")
 def create_haul_tasks(request: Request, csrf: str = Form(""), db: Session = Depends(get_db)):
     """One haul task per place to haul from, for the build as it stands."""
-    from app.models import AssetWatch, MfgTask
+    from app.models import MfgTask
     require_csrf(request, csrf)
     data = mfg.project_data(mfg.draft(db))
     res = mfg.compute(db, data) if data["rows"] else None
@@ -1211,7 +1229,7 @@ def edit_task(request: Request, tid: int, csrf: str = Form(""), action: str = Fo
 
 @router.post("/slots")
 def set_slots(request: Request, csrf: str = Form(""), character_id: int = Form(0),
-              on: str = Form(""), all_slots: str = Form(""), db: Session = Depends(get_db)):
+              on: str = Form(""), db: Session = Depends(get_db)):
     """Who builds this one (leave characters out), and whether busy slots count."""
     require_csrf(request, csrf)
     row = mfg.draft(db)
@@ -1220,8 +1238,6 @@ def set_slots(request: Request, csrf: str = Form(""), character_id: int = Form(0
     if character_id:
         (off.discard if on == "1" else off.add)(character_id)
     data["slot_off"] = sorted(off)
-    if all_slots:
-        data["slot_all"] = all_slots == "1"
     mfg.save_project_data(row, data)
     db.commit()
     return _back(request, anchor="plan")
@@ -1324,23 +1340,6 @@ def set_alchemy(request: Request, csrf: str = Form(""), type_id: int = Form(0), 
     return _back(request, anchor="alchemy")
 
 
-@router.post("/ledger")
-def set_ledger(request: Request, csrf: str = Form(""), action: str = Form(""),
-               db: Session = Depends(get_db)):
-    """Start (or restart / stop) following this build's jobs."""
-    require_csrf(request, csrf)
-    row = mfg.draft(db)
-    data = mfg.project_data(row)
-    if action == "start":
-        data["ledger_since"], data["ledger_jobs"] = utcnow().isoformat(), {}
-    elif action == "stop":
-        data.pop("ledger_since", None)
-        data.pop("ledger_jobs", None)
-    mfg.save_project_data(row, data)
-    db.commit()
-    return _back(request, anchor="ledger")
-
-
 @router.post("/note")
 def add_note(request: Request, csrf: str = Form(""), kind: str = Form(""), type_id: int = Form(0),
              value: str = Form(""), note: str = Form(""), back: str = Form(""),
@@ -1383,7 +1382,7 @@ async def refresh_prices(request: Request, db: Session = Depends(get_db)):
 
 # What a new build starts without; everything else (stock choice, hubs, hauling,
 # capital ME/TE...) carries over.
-BUILD_KEYS = ("rows", "buy", "overrides", "project_id", "price_skip", "slot_off", "slot_all",
+BUILD_KEYS = ("rows", "buy", "overrides", "project_id", "price_skip", "slot_off",
               "tasks", "assign")
 
 

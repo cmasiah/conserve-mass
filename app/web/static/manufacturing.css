@@ -80,14 +80,7 @@ form.saving { opacity: .55; transition: opacity .1s; }
 .src-pill { opacity: .8; }
 .tn-bb .seg.mini button { padding: 1px 8px; font-size: 11px; }
 .tn-bb .seg.mini button.buy.on { background: var(--warn-bg, rgba(210,153,34,.2)); color: var(--warn, #d29922); }
-/* quick buy */
-.quick-buy { position: relative; }
-.quick-buy > summary { list-style: none; cursor: pointer; }
-.quick-buy > summary::-webkit-details-marker { display: none; }
-.qb-panel { position: absolute; right: 0; top: calc(100% + 4px); z-index: 30; width: min(560px, 90vw); max-height: 70vh; overflow: auto;
-  padding: 12px; background: var(--panel, #161b22); border: 1px solid var(--line, #30363d); border-radius: 8px; box-shadow: 0 8px 24px rgba(0,0,0,.35); }
-.qb-group { padding: 8px 0; border-top: 1px solid var(--line, rgba(255,255,255,.08)); }
-.qb-head { display: flex; align-items: center; gap: 8px; margin-bottom: 6px; }
+/* buy list */
 .qb-items { display: flex; flex-wrap: wrap; gap: 4px; }
 .qb-item { font-size: 12px; padding: 2px 8px; border-radius: 999px; display: inline-flex; align-items: center; gap: 4px; }
 .qb-item.on { background: var(--warn-bg, rgba(210,153,34,.2)); color: var(--warn, #d29922); border-color: currentColor; }
@@ -618,21 +611,25 @@ tr.row-short td:first-child { box-shadow: inset 3px 0 0 #f0a75a; }
 .fp-qty { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 /* Trees: the parent is centred, its parts sit under it and are joined by a bus line */
 .tr-node { display: flex; flex-direction: column; align-items: center; }
-.tr-kids { position: relative; display: flex; justify-content: center; align-items: flex-start; padding-top: 14px; }
-.tr-kids::before { content: ""; position: absolute; top: 0; left: 50%; height: 14px; border-left: 2px solid var(--line); }
-.tr-kid { position: relative; padding: 14px 6px 0; }
+.tr-kids { position: relative; display: flex; flex-direction: column; align-items: center; padding-top: 14px; max-width: 100%; }
+/* One trunk from the parent down the middle (behind the tiles); every row hangs off it by its own bus line.
+   A tile row is 14px of bus + 72px of tile, so the trunk stops where the last row's bus is. */
+.tr-kids::before { content: ""; position: absolute; top: 0; bottom: 86px; left: 50%; border-left: 2px solid var(--line); z-index: 0; }
+.tr-row { display: flex; justify-content: center; align-items: flex-start; }
+.tr-row + .tr-row { margin-top: 10px; }
+.tr-kid { position: relative; z-index: 1; padding: 14px 6px 0; }
 .tr-kid::before { content: ""; position: absolute; top: 0; left: 50%; height: 14px; border-left: 2px solid var(--line); }
 .tr-kid::after { content: ""; position: absolute; top: 0; left: 0; right: 0; border-top: 2px solid var(--line); }
 .tr-kid:first-child::after { left: 50%; }
 .tr-kid:last-child::after { right: 50%; }
 .tr-kid:only-child::after { display: none; }
-.fp-list { display: flex; flex-wrap: wrap; gap: 26px 34px; align-items: flex-start; }
+.fp-list { display: flex; flex-wrap: wrap; gap: 26px 34px; align-items: flex-start; justify-content: center; }
 .fp-list[hidden], .fp-foot[hidden] { display: none; }
-.fp-group { max-width: 100%; overflow-x: auto; padding-bottom: 6px; }
-.sc-view { overflow-x: auto; padding-bottom: 8px; display: flex; justify-content: center; }
+.fp-group { max-width: 100%; padding-bottom: 6px; }
+.sc-view { padding-bottom: 8px; display: flex; justify-content: center; }
 .sc-view[hidden] { display: none; }
 .sc-view .sc-node > .tr-kids > .tr-kid > .sc-node > .tr-kids { display: none; }
-.tr-kid.is-chip { display: flex; align-items: flex-end; }
+.tr-kid.is-chip { display: flex; align-items: center; min-height: 86px; box-sizing: border-box; }
 .fp-rawchip { display: block; width: fit-content; font-size: 12px; color: var(--muted); padding: 4px 10px;
   border: 1px dashed var(--line); border-radius: 999px; text-decoration: none; }
 .fp-rawchip:hover { border-color: var(--accent); color: var(--text); }
@@ -651,8 +648,13 @@ tr.row-short td:first-child { box-shadow: inset 3px 0 0 #f0a75a; }
 .wave { border: 1px solid var(--line); border-left: 3px solid var(--accent-2); border-radius: var(--radius); background: var(--panel-2); padding: 8px 12px; }
 .wave-head { display: flex; gap: 10px; align-items: baseline; margin-bottom: 6px; }
 .wave-items { display: grid; grid-template-columns: repeat(auto-fill, minmax(280px, 1fr)); gap: 6px 14px; }
-.wave-item { display: flex; align-items: center; gap: 8px; padding: 4px 6px; border-radius: 6px; }
-.wave-item:hover { background: rgba(255,255,255,.04); }
+.wave-item { display: flex; align-items: center; gap: 8px; padding: 6px 8px 6px 10px; border-radius: 6px; }
+/* The half-moon edge from the Slots page: soft gold for building, soft purple for reactions */
+.wave-item.build { background: rgba(232,163,60,.06); box-shadow: inset 2px 0 0 rgba(232,163,60,.45); }
+.wave-item.react { background: rgba(167,139,224,.08); box-shadow: inset 2px 0 0 rgba(167,139,224,.55); }
+.act-badge { display: inline-block; padding: 0 8px; border-radius: 999px; font-size: 11px; font-weight: 600; line-height: 17px; border: 1px solid; vertical-align: 1px; }
+.act-badge.react { color: #c4b2f0; background: rgba(167,139,224,.14); border-color: rgba(167,139,224,.5); }
+.act-badge.build { color: #e3b96a; background: rgba(232,163,60,.12); border-color: rgba(232,163,60,.45); box-shadow: inset 2px 0 0 rgba(232,163,60,.7); }
 .wave-item.top strong { color: var(--accent); }
 .wi-main { display: flex; flex-direction: column; flex: 1; min-width: 0; }
 .wi-needs { color: var(--muted); font-style: italic; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -668,7 +670,7 @@ tr.row-short td:first-child { box-shadow: inset 3px 0 0 #f0a75a; }
 .pl-item > span { display: flex; flex-direction: column; min-width: 0; }
 .pl-item strong { font-size: 16px; font-weight: 700; }
 tr.top .pl-item strong, tr.top .pl-run { color: var(--accent); }
-.pl-where { max-width: 100%; font-size: 12px; }
+.pl-where { box-sizing: border-box; width: 210px; max-width: 100%; font-size: 12px; text-overflow: ellipsis; }
 .cc-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); gap: 10px; }
 .cc { display: flex; gap: 12px; align-items: center; padding: 10px 12px; border: 1px solid var(--line); border-radius: var(--radius);
   background: var(--panel-2); transition: transform .12s, border-color .12s; }

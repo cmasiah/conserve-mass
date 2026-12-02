@@ -27,6 +27,7 @@ from app.models import (
     Asset, Character, CharacterSkill, Contract, CynoPoint, EntityName, JumpPilot, Location,
     MapSystem, Setting, TypeInfo,
 )
+from app.services import memo
 
 log = logging.getLogger(__name__)
 
@@ -80,9 +81,12 @@ def module_kind(name: str) -> str | None:
 # ------------------------------------------------------------------ settings helpers
 
 def _get_json(db: Session, key: str, default):
-    row = db.get(Setting, key)
+    # The raw text is remembered for the request; it is parsed afresh each call so callers
+    # may change what they get back.
+    raw = memo.remember(db, ("setting", key), lambda: (lambda row: row.value if row else None)(
+        db.get(Setting, key)))
     try:
-        return json.loads(row.value) if row and row.value else default
+        return json.loads(raw) if raw else default
     except ValueError:
         return default
 

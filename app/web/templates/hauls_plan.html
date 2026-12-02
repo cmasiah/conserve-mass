@@ -88,7 +88,7 @@
   <div class="plan-cols">
     <div id="price">
       <div class="sub">What to charge</div>
-      <table class="compact price-table">
+      <table class="compact price-table" data-nosort>
         <tr><td>Fuel at Jita buy{% if not price.fuel_priced %} <span class="warn-text small">(prices missing)</span>{% endif %}</td><td class="num">{{ price.fuel_isk | isk }}</td></tr>
         <tr><td>Your time · {{ price.isk_per_jump | isk }} × {{ price.jumps }} JF jumps</td><td class="num">{{ price.time_isk | isk }}</td></tr>
         <tr><td>Risk · {{ price.risk_pct }}% of {{ price.value | isk }}</td><td class="num">{{ price.risk_isk | isk }}</td></tr>
@@ -108,7 +108,7 @@
     {% if price.jobs | length > 0 %}
     <div>
       <div class="sub">Per job <span class="muted">· fuel &amp; time by m³, risk by value</span></div>
-      <table class="compact job-split">
+      <table class="compact job-split" data-nosort>
         {% for r in price.jobs %}<tr data-cost="{{ r.cost }}"><td>{% if r.job %}<a href="/contracts/bulk/{{ r.job.id }}">{{ r.job.title or r.job.requester }}</a> <span class="mono small muted">{{ r.job.code }}</span>{% endif %}</td>
           <td class="num">{{ r.m3 | m3 }}</td><td class="num"><strong class="split-isk">{{ (r.cost * 1.25) | isk }}</strong></td></tr>{% endfor %}
       </table>

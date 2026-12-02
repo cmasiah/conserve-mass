@@ -56,7 +56,7 @@
     <section class="cc-sec">
       <h3>Attributes</h3>
       {% if imp.base_attributes %}
-      <table class="cc-attrs">
+      <table class="cc-attrs" data-nosort>
         <thead><tr><th></th><th class="num">Base</th><th class="num">Implants</th>{% if imp.accelerator and imp.accelerator.detected %}<th class="num">Accel.</th>{% endif %}<th class="num">Total</th></tr></thead>
         <tbody>
         {% for key, label, short in ATTR_ROWS %}

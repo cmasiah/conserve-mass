@@ -65,7 +65,7 @@
   </section>
   <section class="card">
     <h3>Selling</h3>
-    <table class="mfg-table market-table">
+    <table class="mfg-table market-table" data-nosort>
       <thead><tr><th>Market</th><th class="num">Broker fee</th><th class="num">Sales tax</th></tr></thead>
       <tbody class="market-rows" data-max="{{ max_markets }}">{% set mk = s.markets %}{% for i in range(mk | length + (1 if mk | length < max_markets else 0)) %}{% set m = mk[i] if i < mk | length else {} %}
         <tr class="{{ 'add-row' if not m }}"><td><input name="mk_name_{{ i }}" value="{{ m.name or '' }}" placeholder="{{ '+ Add a market' if not m }}" maxlength="40"></td>
@@ -123,7 +123,7 @@
     {% endfor %}
   </div>
   {% if h.structures %}
-  <table class="mfg-table struct-table">
+  <table class="mfg-table struct-table" data-nosort>
     <colgroup><col class="c-name"><col class="c-use"><col class="c-rig"><col class="c-rig"><col class="c-tax"><col><col class="c-x"></colgroup>
     <thead><tr><th>Structure</th><th>Used for</th><th>ME rig</th><th>TE rig</th><th class="num">Tax</th><th>Rigs cover</th><th></th></tr></thead>
     <tbody>

@@ -76,7 +76,7 @@
       Its members' own skills, jobs and blueprints still sync (their switches below).</span>
     <span class="tip-para">Courier contracts are only ever read for the home corp.</span>
   {% endcall %}</h2>
-<table class="corps-table">
+<table class="corps-table" data-nosort>
   <thead><tr><th>Corporation</th><th>Linked characters</th><th>Corp data</th><th>Courier contracts</th></tr></thead>
   <tbody>
   {% for c in corp_list %}{% set members = by_corp.get(c.corporation_id, []) %}
@@ -121,20 +121,20 @@
 {%- endmacro %}
 {% set ROMAN = {1: 'I', 2: 'II', 3: 'III', 4: 'IV', 5: 'V'} %}
 {% if tab == 'list' %}
-<table class="chars-table">
+<table class="chars-table sortable" data-sort-key="characters-0">
   <thead><tr>
-    <th>Character</th>
-    <th>Corp</th>
-    <th>Role {% call info("Member or Director+") %}
+    <th data-sort="text">Character</th>
+    <th data-sort="text">Corp</th>
+    <th data-sort="text">Role {% call info("Member or Director+") %}
         <span class="tip-para"><strong>Member</strong> · only the character's own data is read, whatever scopes it granted.</span>
         <span class="tip-para"><strong>Director+</strong> · its token may also read corp data for its corp (if that corp is switched on).</span>
         <span class="tip-para muted">Switching here is instant. Going to Director+ needs the corp scopes, which a Director+ link grants.</span>
       {% endcall %}</th>
-    <th>Tracking {% call info("What each switch does") %}
+    <th data-sort="text">Tracking {% call info("What each switch does") %}
         {% for t in toggles %}<span class="tip-para"><strong>{{ t.label }}</strong> · {{ t.help }}</span>{% endfor %}
         <span class="tip-para muted">Click a switch to flip it. Admin or market alts that never build can simply be switched off.</span>
       {% endcall %}</th>
-    <th>Contract poller {% call info("Contract poller", left=True) %}
+    <th data-sort="text">Contract poller {% call info("Contract poller", left=True) %}
         <span class="tip-para">Corp courier contracts are read from ESI with <strong>one</strong> character's
           token: the poller. It must be in the home corp and have the corp contracts scope (a Director+ link).</span>
         <span class="tip-para"><strong>Make poller</strong> switches which character's token is used. Do it if

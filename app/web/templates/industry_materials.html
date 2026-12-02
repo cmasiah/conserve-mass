@@ -37,7 +37,7 @@
   {% for p in restock %}
     <div class="restock-place">
       <div><strong>{{ p.label }}</strong>{% if p.system %} <span class="muted small">{{ p.system }}</span>{% endif %}</div>
-      <table class="mat-table restock-items"><tbody>
+      <table class="mat-table restock-items" data-nosort><tbody>
       {% for i in p['items'] %}
         <tr><td>{{ i.name }}</td>
           <td class="num small"><span class="muted">{{ '{:,}'.format(i.have) }} / {{ '{:,}'.format(i.min) }}</span></td>

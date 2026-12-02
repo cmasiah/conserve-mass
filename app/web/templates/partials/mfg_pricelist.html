@@ -29,8 +29,8 @@
 {% if selling %}
 <section class="card" id="price-sell">
   <div class="sec-head"><h3>Selling</h3><span class="small muted">What the products are counted at, in {{ market.name }}.</span></div>
-  <table class="mfg-table">
-    <thead><tr><th>Product</th><th>Source</th><th class="num">Price</th><th class="num">Market</th><th class="num">Fees</th><th class="num">Export</th><th class="num">Net each</th></tr></thead>
+  <table class="mfg-table sortable" data-sort-key="mfg_pricelist-0">
+    <thead><tr><th data-sort="text">Product</th><th data-sort="text">Source</th><th class="num" data-sort="num">Price</th><th class="num" data-sort="num">Market</th><th class="num" data-sort="num">Fees</th><th class="num" data-sort="num">Export</th><th class="num" data-sort="num">Net each</th></tr></thead>
     <tbody>{% for r in selling %}
       <tr><td>{{ icon(r.type_id) }} {{ r.name }}</td><td class="small">{{ r.source }}</td>
         <td class="num">{{ r.gross | isk if r.gross else '—' }}</td><td class="num muted">{{ r.market | isk if r.market else '—' }}</td>
@@ -43,8 +43,8 @@
 <section class="card" id="price-hand">
   <div class="sec-head"><h3>Set by hand</h3><span class="small muted">Sell prices and blueprint copy costs you've typed in. The newest one counts; clear it to go back to the market.</span></div>
   {% if hand %}
-  <table class="mfg-table">
-    <thead><tr><th>Item</th><th>What</th><th class="num">Price</th><th>Set</th><th>Earlier</th><th></th></tr></thead>
+  <table class="mfg-table sortable" data-sort-key="mfg_pricelist-1">
+    <thead><tr><th data-sort="text">Item</th><th data-sort="text">What</th><th class="num" data-sort="num">Price</th><th data-sort="text">Set</th><th data-sort="text">Earlier</th><th></th></tr></thead>
     <tbody>{% for r in hand %}
       <tr><td>{{ icon(r.type_id) }} {{ r.name }}</td>
         <td class="small">{{ 'sells for' if r.kind == 'sell' else 'copy cost per run' }}</td>
