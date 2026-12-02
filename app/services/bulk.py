@@ -402,6 +402,11 @@ async def after_sync(corp_id: int, token: str) -> None:
                 hauls.close_out(db, job)
                 hauls.auto_clear(db, job)          # delivered or contracted back: pickups ticked
         db.commit()
+    try:
+        from app.services.jump import ISOTOPES
+        await prices.ensure(set(ISOTOPES))         # fuel is priced at Jita buy
+    except Exception as e:  # noqa: BLE001
+        log.info("Isotope prices unavailable: %s", e)
     with session_scope() as db:                    # finished couriers: an estimated cost until you book the trip
         try:
             from app.services import haul_pricing

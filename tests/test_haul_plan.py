@@ -428,7 +428,10 @@ def test_finished_couriers_get_an_estimated_cost_until_you_book_the_trip(client,
     from tests.test_bulk import _iso, _store
     from tests.test_contract_sync import raw_contract
     _planner_world(seeded, monkeypatch)
+    from app.models import MarketPrice
     now = utcnow()
+    assert haul_pricing.auto_estimate_couriers(seeded) == 0          # no isotope price yet: nothing booked
+    seeded.add(MarketPrice(type_id=16274, jita_buy=500.0, jita_sell=520.0, source="fuzzwork", updated_at=now))
     _store(seeded, [raw_contract(contract_id=950, status="finished", start_location_id=5002, end_location_id=5001,
                                  volume=30000.0, collateral=2e9, date_accepted=_iso(now - timedelta(days=2)),
                                  date_completed=_iso(now - timedelta(days=1)))])

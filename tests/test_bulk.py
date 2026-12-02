@@ -314,7 +314,7 @@ def test_only_authorized_requesters_market_sales_are_not_returns_and_no_retry_lo
     monkeypatch.setattr(esi, "get", get)
     asyncio.run(bulk.after_sync(CORP, "tok"))
     asyncio.run(bulk.after_sync(CORP, "tok"))
-    assert calls == ["/corporations/98000001/contracts/1/items"]      # once, then remembered
+    assert [c for c in calls if "/contracts/" in c] == ["/corporations/98000001/contracts/1/items"]      # once, then remembered
     jobs = db.scalars(select(BulkJob)).all()
     assert [j.issuer_id for j in jobs] == [ISSUER]
     # A job with contracts still to accept, issued now: one alert.

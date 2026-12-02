@@ -170,6 +170,8 @@ def auto_estimate_couriers(db: Session, limit: int = 5, days: int = 60) -> int:
             db.add(BulkCost(contract_id=c.contract_id, at=c.date_completed, kind="auto", note="no route to estimate"))
             continue
         p = price_breakdown(db, data["totals"], c.collateral_isk or 0, c.volume_m3 or 0)
+        if not p["fuel_priced"]:
+            continue                                # no isotope price yet: try again next sync
         db.add(BulkCost(contract_id=c.contract_id, at=c.date_completed, kind="auto", m3=c.volume_m3 or 0,
                         value=c.collateral_isk or 0, jumps=p["jumps"], fuel_isk=p["fuel_isk"],
                         time_isk=p["time_isk"], risk_isk=p["risk_isk"], note="estimate: from home, there and back"))

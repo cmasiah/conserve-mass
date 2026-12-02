@@ -45,7 +45,7 @@
   <a class="card stat link" href="/hauling/revenue" title="ISK reward minus the jump fuel booked from trips you marked done in the haul planner, priced at Jita buy. An estimate: couriers flown outside the planner aren't in the fuel figure.">
     <div class="label">Gross profit (30d)</div>
     {% set gp = done_30d[1] - fuel_30d %}<div class="value {{ 'ok-text' if gp > 0 else ('bad-text' if gp < 0 else '') }}">{{ gp | isk }}</div>
-    <div class="small muted">reward − {{ fuel_30d | isk }} est. fuel →</div></a>
+    <div class="small muted">{% if fuel_30d %}reward − {{ fuel_30d | isk }} est. fuel{% else %}no fuel booked yet: it's estimated when a courier finishes, or booked by Trip done{% endif %} →</div></a>
   <a class="card stat link" href="/hauling/breakdown?what=moved"><div class="label">Moved (30d)</div><div class="value">{{ done_30d[2] | m3 }}</div>
     <div class="small muted">{{ moved_all[0] | m3 }} all time →</div></a>
   <a class="card stat link" href="/hauling/breakdown?what=collateral"><div class="label">Collateral / value moved (30d)</div>
