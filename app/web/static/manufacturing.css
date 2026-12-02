@@ -602,19 +602,32 @@ tr.row-short td:first-child { box-shadow: inset 3px 0 0 #f0a75a; }
 .fp .fp-done { align-items: center; color: var(--ok); font-size: 22px; font-weight: 700; padding-right: 14px; }
 .fp-foot { display: flex; justify-content: flex-end; gap: 8px; margin-top: 12px; }
 /* A tile never changes size: long names are cut (the full name is on hover) */
-.fp { width: 250px; height: 72px; box-sizing: border-box; }
+.fp { width: 212px; height: 61px; box-sizing: border-box; }
 .fp.is-top { border-color: var(--accent-2); }
-.fp .fp-main { height: 100%; box-sizing: border-box; padding: 0 12px; min-height: 0; }
-.fp-ic { position: relative; flex: none; display: flex; flex-direction: column; align-items: center; gap: 2px; width: 44px; }
+.fp .fp-main { height: 100%; box-sizing: border-box; padding: 0 8px; gap: 8px; min-height: 0; }
+.fp-ic { position: relative; flex: none; display: flex; flex-direction: column; align-items: center; gap: 2px; width: 37px; }
+.fp-ic .fp-icon { width: 37px; height: 37px; }
 .fp-ic .fp-badge { top: -5px; left: -5px; }
 .fp-text { flex: 1; }
-.fp-qty { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.fp-qty, .fp-need, .fp-have, .fp-buyline { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.fp-text { gap: 0; }
+.fp-name { font-size: 13px; line-height: 15px; }
+.fp-need { font-size: 13px; line-height: 15px; color: var(--muted); }
+.fp-need strong { font-size: 14px; color: var(--text); }
+.fp-have { font-size: 13px; line-height: 15px; color: var(--muted); }
+.fp-have strong { font-size: 14px; color: var(--text); }
+.fp-have.ok strong { color: var(--ok); }
+.fp-buyline { font-size: 11px; line-height: 13px; color: var(--warn); }
+.fp-badge.tipped { pointer-events: auto; cursor: help; }
+.fp-ic .fp-badge.ship { top: -5px; left: auto; right: -5px; background: var(--accent-2, #4fb3d9); }
+.tr-node.is-folded > .tr-kids { display: none; }
+.fp-main[data-fold] { cursor: pointer; }
 /* Trees: the parent is centred, its parts sit under it and are joined by a bus line */
 .tr-node { display: flex; flex-direction: column; align-items: center; }
 .tr-kids { position: relative; display: flex; flex-direction: column; align-items: center; padding-top: 14px; max-width: 100%; }
 /* One trunk from the parent down the middle (behind the tiles); every row hangs off it by its own bus line.
    A tile row is 14px of bus + 72px of tile, so the trunk stops where the last row's bus is. */
-.tr-kids::before { content: ""; position: absolute; top: 0; bottom: var(--last-row, 86px); left: 50%; border-left: 2px solid var(--line); z-index: 0; }
+.tr-kids::before { content: ""; position: absolute; top: 0; bottom: var(--last-row, 75px); left: 50%; border-left: 2px solid var(--line); z-index: 0; }
 .tr-row { display: flex; justify-content: center; align-items: flex-start; }
 .tr-row + .tr-row { margin-top: 10px; }
 .tr-kid { position: relative; z-index: 1; padding: 14px 6px 0; }
@@ -629,7 +642,7 @@ tr.row-short td:first-child { box-shadow: inset 3px 0 0 #f0a75a; }
 .sc-view { padding-bottom: 8px; display: flex; justify-content: center; }
 .sc-view[hidden] { display: none; }
 .sc-view .sc-node > .tr-kids > .tr-row > .tr-kid > .sc-node > .tr-kids { display: none; }   /* drill-down shows only the next step */
-.tr-kid.is-chip { display: flex; align-items: center; min-height: 86px; box-sizing: border-box; }
+.tr-kid.is-chip { display: flex; align-items: center; min-height: 75px; box-sizing: border-box; }
 .fp-rawchip { display: block; width: fit-content; font-size: 12px; color: var(--muted); padding: 4px 10px;
   border: 1px dashed var(--line); border-radius: 999px; text-decoration: none; }
 .fp-rawchip:hover { border-color: var(--accent); color: var(--text); }

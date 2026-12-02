@@ -952,7 +952,7 @@ def test_top_products_have_no_build_buy_and_progress_is_gone(client, seeded, mon
     _naglfar_x2(client, seeded, monkeypatch)
     page = client.get("/industry/manufacturing").text
     top = page.split('id="finals"')[1].split('id="sc-view"')[0]
-    top_tile = top.split('<div class="tr-node fp-group">')[1].split('<div class="tr-kids">')[0]
+    top_tile = top.split('<div class="tr-node fp-group"')[1].split('<div class="tr-kids">')[0]
     assert "fp-slide" not in top_tile and "Next →" in page and "Complete →" not in page
     assert 'id="ledger"' not in page and "Start tracking" not in page
     from pathlib import Path          # parts wrap into rows on one trunk instead of scrolling sideways
@@ -1312,5 +1312,25 @@ def test_drilldown_hides_grandchildren_through_the_wrapped_rows_and_trunk_fits_l
     from pathlib import Path
     css = Path("app/web/static/manufacturing.css").read_text()
     assert ".sc-view .sc-node > .tr-kids > .tr-row > .tr-kid > .sc-node > .tr-kids { display: none; }" in css
-    assert "bottom: var(--last-row, 86px)" in css
+    assert "bottom: var(--last-row, 75px)" in css
     assert "--last-row" in Path("app/web/static/manufacturing.js").read_text()
+
+
+def test_groups_run_production_materials_money_then_the_build_plan(client, seeded, monkeypatch):
+    _naglfar_x2(client, seeded, monkeypatch)
+    page = client.get("/industry/manufacturing").text
+    at = [page.index(f'id="{g}"') for g in ("g-exec", "g-materials", "g-money", "g-plan")]
+    assert at == sorted(at)
+    assert page.index('id="plan"') > page.index('id="g-plan"') and "Build Plan" in page
+    assert 'data-fold="' in page          # the top tile folds the tree instead of opening a drill-down
+
+
+def test_bought_tiles_explain_their_price_and_shipping():
+    from app.web.routes.manufacturing import _buy_tips
+    det = {"base": 1000.0, "ship": 250.0, "volume": 0.5, "ship_m3": 200.0, "ship_coll": 0.5, "category": "datacores",
+           "source": "Jita sell orders, 3 deep",
+           "depth": {"orders": 3, "worst": 1100.0, "top": 950.0, "listed": 40, "short": True}}
+    price_tip, ship_tip = _buy_tips(det, False)
+    assert "3 orders used" in price_tip and "Not enough listed" in price_tip and "Plus shipping" in price_tip
+    assert "200 ISK/m³" in ship_tip and "Datacores setting" in ship_tip and "JBV" in ship_tip
+    assert _buy_tips({**det, "ship": 0.0}, False)[1] == ""        # no shipping, no shipping badge text

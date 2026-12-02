@@ -387,7 +387,7 @@ def _page(loop: asyncio.AbstractEventLoop, request: Request, tab: str, db: Sessi
         ctx["res"] = res
         ctx["row_names"] = mfg.names(db, {r["type_id"] for r in data["rows"]})
         ctx["tree"] = _tree(db, res, data)
-        ctx["finals"] = _finals(res, data, ctx["row_names"], mfg.recipes(db), ctx["tree"])
+        ctx["finals"] = _finals(res, data, ctx["row_names"], mfg.recipes(db), ctx["tree"], s)
         ctx["build_order"] = _build_order(res)
         ctx.update(_price_ctx(db, data))
         ctx["buy_rows"] = _buy_rows(db, res)
@@ -620,7 +620,37 @@ def _tree(db: Session, res: mfg.Result, data: dict) -> list[dict]:
     return out
 
 
-def _finals(res: mfg.Result, data: dict, names: dict, rec: dict, tree: list[dict] | None = None) -> list[dict]:
+def _buy_tips(det: dict, item_set: bool) -> tuple[str, str]:
+    """Hover texts for a bought tile: (what the $ says: where the price comes from, market
+    depth), (what the ship badge says: how shipping was worked out)."""
+    from app.utils import fmt_isk
+    if not det or not det.get("base"):
+        return "", ""
+    lines = [det.get("source") or "Price", f"Price each: {fmt_isk(det['base'])}"]
+    d = det.get("depth")
+    if d:
+        lines.append(f"Cheapest sell order {fmt_isk(d['top'])}, worst one needed {fmt_isk(d['worst'])}")
+        lines.append(f"{d['orders']} order{'s' if d['orders'] != 1 else ''} used, {d['listed']:,} units listed")
+        if d.get("short"):
+            lines.append("Not enough listed for the amount needed: the rest is priced at the worst order")
+    if det.get("ship"):
+        lines.append(f"Plus shipping {fmt_isk(det['ship'])} = {fmt_isk(det['base'] + det['ship'])} each")
+    label = dict(supply.CATEGORIES).get(det.get("category") or "other", "its")
+    ship_tip = ""
+    if det.get("ship"):
+        ship_tip = "\n".join([
+            "Shipping from Jita is added to the price",
+            f"{fmt_isk(det['base'])} + {fmt_isk(det['ship'])} shipping = {fmt_isk(det['base'] + det['ship'])} each",
+            f"Shipping = {det.get('volume') or 0:,.2f} m³ × {det.get('ship_m3') or 0:,.0f} ISK/m³ "
+            f"+ {det.get('ship_coll') or 0:g}% of the price (collateral)",
+            ("You set this item to depth + shipping" if item_set else
+             f"It follows the {label} setting (Settings › Buying)"),
+            "To buy it locally instead, use ↻ on the tile to switch to JBV"])
+    return "\n".join(lines), ship_tip
+
+
+def _finals(res: mfg.Result, data: dict, names: dict, rec: dict, tree: list[dict] | None = None,
+            settings: dict | None = None) -> list[dict]:
     """One group per final product (identical build-list rows merged): the product as a tile,
     then every part it needs, added up for the whole quantity. A tile says how many are
     needed, how much of that is already in stock, and whether it is set to be bought."""
@@ -636,11 +666,13 @@ def _finals(res: mfg.Result, data: dict, names: dict, rec: dict, tree: list[dict
         have = res.stock.get(tid, 0)
         det = res.price_detail.get(tid) or {}
         short = det.get("short") or "JBV"
+        price_tip, ship_tip = _buy_tips(det, str(tid) in ((settings or {}).get("item_sources") or {}))
         return {"type_id": tid, "name": name or names.get(tid) or res.names.get(tid, f"Type {tid}"), "qty": qty,
                 "have": have, "pct": min(100, have * 100 // qty) if qty else 0, "full": qty > 0 and have >= qty,
                 "made": tid in rec, "never": tid in never, "buy": raw or tid in buy or tid in never,
                 "price": res.price.get(tid, 0), "short": short, "fixed": bool(det.get("fixed")),
-                "imported": short.endswith("ship"), "key": key, "raw": raw, **extra}
+                "imported": short.endswith("ship"), "src": short.replace("ship", "Ship"),
+                "price_tip": price_tip, "ship_tip": ship_tip, "key": key, "raw": raw, **extra}
 
     def chain(n: dict, key: str) -> dict:
         """A node and everything under it: made parts first, then the raw materials, each

@@ -465,10 +465,11 @@ document.addEventListener('toggle', async e => {
     sec.querySelector('[data-chain-back]').hidden = !on;
     q('fp-title').textContent = on ? 'Supply chain drilldown' : 'Final products';
     if (on) q('sc-view').append(node.cloneNode(true));
+    applyFolds();
     layout();
   }
   // Parts wrap into balanced rows that fit the pane (no sideways scrolling); every row joins the one trunk.
-  const CELL = 262;                                       // a 250px tile plus its side padding
+  const CELL = 224;                                       // a 212px tile plus its side padding
   function arrange(kids, avail) {
     const cells = kids._cells || (kids._cells = [...kids.querySelectorAll(':scope > .tr-kid, :scope > .tr-row > .tr-kid')]);
     const n = Math.max(1, Math.floor(avail / CELL));
@@ -501,11 +502,29 @@ document.addEventListener('toggle', async e => {
     const sec = q('finals'); if (!sec || !window.ResizeObserver) return layout();
     ro = new ResizeObserver(layout); ro.observe(sec); layout();
   }
+  // The top tile of a tree folds what is under it (or opens it again); the choice is remembered.
+  const FOLD_KEY = 'cmass.mfg.folded';
+  const folded = () => { try { return new Set(JSON.parse(localStorage.getItem(FOLD_KEY)) || []); } catch (e) { return new Set(); } };
+  function applyFolds() {
+    const set = folded();
+    document.querySelectorAll('#finals .tr-node[data-k]').forEach(n => n.classList.toggle('is-folded', set.has(n.dataset.k)));
+  }
   document.addEventListener('click', e => {
+    const f = e.target.closest('[data-fold]');
+    if (f) {
+      e.preventDefault();
+      const node = f.closest('.tr-node'), set = folded();
+      if (!node) return;
+      const on = node.classList.toggle('is-folded');
+      (on ? set.add : set.delete).call(set, f.dataset.fold);
+      try { localStorage.setItem(FOLD_KEY, JSON.stringify([...set])); } catch (err) { /* private mode */ }
+      return;
+    }
     const c = e.target.closest('[data-chain]');
     if (c) { e.preventDefault(); trail.push(c.dataset.chain); paint(); const s = q('finals'); if (s) s.scrollIntoView({ block: 'nearest' }); return; }
     if (e.target.closest('[data-chain-back]')) { trail.pop(); paint(); }
   });
-  window.cmassChain = { restore: () => { if (trail.length) paint(); bind(); } };
+  window.cmassChain = { restore: () => { if (trail.length) paint(); applyFolds(); bind(); } };
+  applyFolds();
   bind();
 })();
