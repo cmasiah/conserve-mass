@@ -514,7 +514,7 @@ tr.row-short td:first-child { box-shadow: inset 3px 0 0 #f0a75a; }
   text-decoration: underline dotted rgba(79,179,217,.6); text-underline-offset: 3px; }
 .build-in > summary::-webkit-details-marker { display: none; }
 .bi-save { font-size: 10.5px; font-weight: 700; color: #56d364; padding: 0 6px; border-radius: 999px; border: 1px solid rgba(63,185,80,.45); }
-.pill.moved { color: var(--accent-2); border-color: rgba(79,179,217,.5); }
+.pill.moved { color: #e3b96a; border-color: rgba(232,163,60,.5); }
 .bi-pop { left: 0; right: auto; min-width: 380px; max-width: 460px; }
 .bi-table { width: 100%; border-collapse: collapse; margin: 8px 0; font-size: 12.5px; font-variant-numeric: tabular-nums; }
 .bi-table th { font-size: 10.5px; text-transform: uppercase; letter-spacing: .05em; color: var(--muted); text-align: left; padding: 3px 6px; }
@@ -523,7 +523,7 @@ tr.row-short td:first-child { box-shadow: inset 3px 0 0 #f0a75a; }
 .where-build { margin: 4px 0 12px; padding: 12px 14px; border-radius: 12px; border: 1px solid var(--line); background: rgba(255,255,255,.02); }
 .wb-table { width: 100%; margin-top: 4px; }
 .wb-sprint { margin-top: 14px; }
-.wb-moved { margin-bottom: 6px; color: var(--accent-2); }
+.wb-moved { margin-bottom: 6px; color: #e3b96a; }
 /* Settings: one label column, one field column, everything lined up */
 .set-form .set-row, .prices-form .set-row { display: grid; grid-template-columns: 200px 1fr; align-items: center; gap: 12px; }
 .set-form .set-row > span:first-child, .prices-form .set-row > span:first-child { flex: none; }
@@ -585,7 +585,7 @@ tr.row-short td:first-child { box-shadow: inset 3px 0 0 #f0a75a; }
 .tn-seg button { padding: 2px 8px; font-size: 11.5px; }
 .tn-seg button:disabled { opacity: .45; cursor: not-allowed; }
 .tn-seg button:not(.on):not(:disabled):hover { color: var(--text); background: rgba(255,255,255,.05); }
-.wb-moved td { background: rgba(79,179,217,.06); }
+.wb-moved td { background: rgba(232,163,60,.07); }
 .buy-head > h3 { margin: 0; align-self: center; }
 
 /* ---- Final products: one tile per product, stock as a faint blue fill ---- */
@@ -694,3 +694,9 @@ tr.row-short td:first-child { box-shadow: inset 3px 0 0 #f0a75a; }
 .fp-leaf.is-chip .fp-rawchip { margin-top: 4px; }
 .sc-back[hidden] { display: none; }
 .fp-leaf:first-child:has(+ .has-kids)::before { display: none; }
+.pl-assign summary { display: inline-flex; gap: 4px; align-items: center; cursor: pointer; list-style: none; }
+.pl-assign summary::-webkit-details-marker { display: none; }
+.pl-assign-pop { display: flex; flex-direction: column; gap: 4px; min-width: 220px; }
+.pl-opt { display: flex; align-items: center; gap: 8px; width: 100%; text-align: left; padding: 4px 8px; }
+.pl-opt.on { border-color: var(--accent); background: rgba(232,163,60,.12); }
+.pl-assign { position: relative; }

@@ -92,6 +92,7 @@ class SlotPlan:
     total_seconds: float
     floor_seconds: float                     # longest single job per stage: no slot count beats it
     skill_names: dict[int, str]
+    can_do: dict[int, list[int]] = field(default_factory=dict)    # product -> characters able to build it
 
 
 def requirements(db: Session, blueprints: set[int]) -> dict[tuple[int, str], dict[int, int]]:
@@ -223,4 +224,8 @@ def plan_slots(db: Session, plan: calc.Plan, names: dict[int, str], left_out: se
                        "items": sorted({names.get(st.type_id, str(st.type_id)) for st in steps})})
         total += length
         floor += longest
-    return SlotPlan(bs, skipped, stages, unassigned, total, floor, skill_names)
+    can_do = {st.type_id: [b.character.character_id for b in bs
+                           if b.can(reqs.get((st.recipe.blueprint_type_id, st.recipe.activity), {}))
+                           and b.slots.get(CATEGORY[st.recipe.activity])]
+              for st in plan.steps}
+    return SlotPlan(bs, skipped, stages, unassigned, total, floor, skill_names, can_do)

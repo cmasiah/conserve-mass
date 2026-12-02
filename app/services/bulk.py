@@ -249,7 +249,7 @@ def choose_destination(db: Session, job: BulkJob) -> None:
 # ------------------------------------------------------------------ items and value
 
 def _value_contract(db: Session, c: Contract, price: dict[int, float]) -> None:
-    """Fix the goods' value once (Jita buy at the time). Blueprint copies have no market
+    """Fix the goods' value once (Jita sell at the time). Blueprint copies have no market
     price, so they count as 0."""
     if c.value_isk is not None or not c.items:
         return
@@ -350,7 +350,7 @@ async def after_sync(corp_id: int, token: str) -> None:
             Contract.corporation_id == corp_id, Contract.type == "item_exchange")))
         bulk = [c for c in every if hauls.wanted(c, corp_id, allowed)]
         _drop_non_hauls(db, [c for c in every if not hauls.wanted(c, corp_id, allowed)])
-        price = prices.jita_buy(db, {it.type_id for c in bulk for it in c.items})
+        price = prices.jita_sell(db, {it.type_id for c in bulk for it in c.items})
         for c in bulk:
             _value_contract(db, c, price)
         touched = hauls.group_new(db, bulk)

@@ -111,12 +111,12 @@ def test_after_sync_reads_items_values_them_picks_hub_and_notifies(db, monkeypat
     db.expire_all()
     assert db.query(ContractItem).count() == 6
     c1 = db.get(Contract, 1)
-    assert c1.value_isk == 4_000_000                     # the blueprint copy counts as 0
+    assert c1.value_isk == 4_500_000                     # Jita sell; the blueprint copy counts as 0
     job = db.scalars(select(BulkJob)).one()
     assert job.status == "accepted"                      # contract 1 is in our hands
     # 100k m3 picked up at LJ-TZW (2 LY from C-N4OD) vs 50k at Y-2ANO (1 LY from AC2E-3).
     assert job.dest_system_id == 2
-    assert job.exposure_isk == 4_000_000                 # only the accepted contract
+    assert job.exposure_isk == 4_500_000                 # only the accepted contract
     note = db.scalars(select(Notification).where(Notification.kind == "bulk_job")).one()
     assert "3 contracts" in note.line and "price after" in note.line
     # Its goods aren't ours: Materials must not count them.
