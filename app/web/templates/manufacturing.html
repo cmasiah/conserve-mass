@@ -530,35 +530,48 @@
 {% macro ftile(f, top=false) %}
     <div class="fp {{ 'is-top' if top }} {{ 'is-buy' if f.buy }} {{ 'is-full' if f.full }}" style="--fill: {{ f.pct }}%">
       {% if f.full %}<span class="fp-badge ok" title="Fully in stock">✓</span>{% elif f.buy %}<span class="fp-badge buy" title="Buying it: it's on the shopping list">$</span>{% endif %}
-      <a class="fp-main" href="#tree" title="See what it takes">
+      {% if f.raw %}<div class="fp-main">{% else %}<a class="fp-main" href="#chain" data-chain="{{ f.key }}" title="Follow it down its chain">{% endif %}
         <img class="fp-icon" src="https://images.evetech.net/types/{{ f.type_id }}/icon?size=64" width="44" height="44" alt="" loading="lazy" onerror="this.onerror=null;this.style.visibility='hidden'">
         <span class="fp-text"><span class="fp-name">{{ f.name }}</span>
           <span class="fp-qty"><strong>{{ '{:,}'.format(f.qty) }}</strong> needed{% if f.have %} · {{ '{:,}'.format(f.have) }} in stock{% endif %}</span>
-          {% if f.buy and f.price %}<span class="fp-qty buy-text">Buy · {{ f.short }} {{ f.price | isk }}</span>{% endif %}</span>
-      </a>
+          {% if f.buy and f.price %}<span class="fp-qty buy-text">Buy · {{ f.short }} {{ f.price | isk }}{% if f.imported %} <span class="fp-tag" title="Priced with shipping: it has to be brought in">Imported</span>{% endif %}</span>{% endif %}</span>
+      {% if f.raw %}</div>{% else %}</a>{% endif %}
       {% if f.full %}<span class="fp-slide fp-done" title="Already in stock: nothing to build or buy">✓</span>
       {% elif f.made %}
       <form method="post" action="/industry/manufacturing/step/{{ f.type_id }}" class="inline auto fp-slide"><input type="hidden" name="csrf" value="{{ csrf }}">
         <button name="buy" value="1" class="{{ 'on' if f.buy }}" title="Buy it instead of building it">🛒 Buy</button>
         <button name="buy" value="0" class="{{ 'on' if not f.buy }}" {{ 'disabled' if f.never }} title="{{ 'Never built (Settings › Buying)' if f.never else 'Build it' }}">🔨 Build</button></form>
+      {% elif not f.fixed %}
+      <form method="post" action="/industry/manufacturing/step/{{ f.type_id }}" class="inline auto fp-slide"><input type="hidden" name="csrf" value="{{ csrf }}">
+        <button name="cycle" value="1" class="on" title="Price it at: JBV → market depth → depth + shipping. Click to switch.">↻ {{ f.short }}</button></form>
       {% endif %}
     </div>
 {% endmacro %}
+{% macro chainnode(f, top=false) %}
+  <div class="sc-node" data-k="{{ f.key }}">{{ ftile(f, top) }}
+    {% if f.kids %}<div class="fp-parts">{% for k in f.kids %}<div class="fp-leaf">{{ chainnode(k) }}</div>{% endfor %}</div>{% endif %}
+  </div>
+{%- endmacro %}
 {% if finals %}
 <section class="card" id="finals">
-  <div class="sec-head"><h3>Final products</h3><span class="small muted">Each product with the parts it needs, added up for the whole quantity. Hover to build or buy; click to follow a part down its chain.</span></div>
+  <div class="sec-head"><h3>Final products</h3><span class="small muted fp-hint">Each product with the parts it needs, added up for the whole quantity. Hover to build or buy; click to follow a part down its chain.</span>
+    <span class="spacer"></span><button type="button" class="small sc-back" data-chain-back hidden>← Back</button></div>
+  <div class="fp-list">
   {% for f in finals %}
   <div class="fp-group">
     {{ ftile(f, true) }}
-    {% if f.parts or f.raw %}
+    {% if f.parts or f.raw_n %}
     <div class="fp-parts">
       {% for c in f.parts %}<div class="fp-leaf">{{ ftile(c) }}</div>{% endfor %}
-      {% if f.raw %}<div class="fp-leaf is-chip"><a class="fp-rawchip" href="#tree" title="Bought materials that go straight into it">+ {{ f.raw }} raw material{{ 's' if f.raw != 1 }}</a></div>{% endif %}
+      {% if f.raw_n %}<div class="fp-leaf is-chip"><a class="fp-rawchip" href="#chain" data-chain="{{ f.key }}" title="Follow it down: the bought materials that go straight into it">+ {{ f.raw_n }} raw material{{ 's' if f.raw_n != 1 }}</a></div>{% endif %}
     </div>
     {% endif %}
   </div>
   {% endfor %}
   <div class="fp-foot"><a class="btn small" href="#steps" title="Leave this as it is and go to the plan">Skip</a><a class="btn small primary" href="#steps">Complete →</a></div>
+  </div>
+  <div class="sc-view" id="sc-view" hidden></div>
+  <div class="sc-store" id="sc-store" hidden>{% for f in finals %}{% if f.kids %}{{ chainnode(f, true) }}{% endif %}{% endfor %}</div>
 </section>
 {% endif %}
 <section class="card" id="tree">

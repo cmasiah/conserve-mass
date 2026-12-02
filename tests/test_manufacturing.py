@@ -347,14 +347,14 @@ def test_final_product_tiles_buy_and_stock(client, seeded, monkeypatch):
     assert [c["type_id"] for c in f[0]["parts"]] == [PART] and f[0]["parts"][0]["qty"] > 0
     page = client.get("/industry/manufacturing").text
     assert "data-dock-pin" in page and "/static/dock.js" in page
-    assert 'id="finals"' in page and "fp-parts" in page and "fp-badge" not in page and f"types/{HULL}/icon" in page
+    assert 'id="finals"' in page and "fp-parts" in page and "fp is-top is-buy" not in page and "data-chain=\"%d\"" % HULL in page and "sc-store" in page and f"types/{HULL}/icon" in page
     client.post(f"/industry/manufacturing/step/{HULL}", data={"csrf": csrf, "buy": "1"})
     seeded.expire_all()
     data = mfg.project_data(mfg.draft(seeded))
     res = mfg.compute(seeded, data)
     f = _finals(res, data, names, mfg.recipes(seeded))
     assert f[0]["buy"] and res.plan.buy.get(HULL) == 4
-    assert 'fp-badge buy' in client.get("/industry/manufacturing").text
+    assert 'fp is-top is-buy' in client.get("/industry/manufacturing").text
 
 
 def test_stockpile_and_running_jobs_cover_part_of_the_build(client, seeded, monkeypatch):

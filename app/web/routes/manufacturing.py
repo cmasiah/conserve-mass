@@ -618,21 +618,35 @@ def _finals(res: mfg.Result, data: dict, names: dict, rec: dict, tree: list[dict
         a["rows"] += 1
     nodes = {n["type_id"]: n for n in (tree or [])}
 
-    def tile(tid: int, qty: int, name: str | None = None, **extra) -> dict:
+    def tile(tid: int, qty: int, name: str | None = None, key: str = "", raw: bool = False, **extra) -> dict:
         have = res.stock.get(tid, 0)
         det = res.price_detail.get(tid) or {}
+        short = det.get("short") or "JBV"
         return {"type_id": tid, "name": name or names.get(tid) or res.names.get(tid, f"Type {tid}"), "qty": qty,
                 "have": have, "pct": min(100, have * 100 // qty) if qty else 0, "full": qty > 0 and have >= qty,
-                "made": tid in rec, "never": tid in never, "buy": tid in buy or tid in never,
-                "price": res.price.get(tid, 0), "short": det.get("short") or "JBV", **extra}
+                "made": tid in rec, "never": tid in never, "buy": raw or tid in buy or tid in never,
+                "price": res.price.get(tid, 0), "short": short, "fixed": bool(det.get("fixed")),
+                "imported": short.endswith("ship"), "key": key, "raw": raw, **extra}
+
+    def chain(n: dict, key: str) -> dict:
+        """A node and everything under it: made parts first, then the raw materials, each
+        keyed by its path so a click can open exactly that branch."""
+        t = tile(n["type_id"], n["qty"], n["name"], key, full=n["ok"] or (n["qty"] > 0 and n["have"] >= n["qty"]))
+        t["kids"] = [chain(c, f"{key}-{c['type_id']}") for c in n["children"]]
+        for g in n["raw"]:
+            for it in g["items"]:
+                t["kids"].append(tile(it["type_id"], it["qty"], it["name"], f"{key}-{it['type_id']}", True,
+                                      full=it["ok"] or (it["qty"] > 0 and it["have"] >= it["qty"])))
+        return t
 
     out = []
     for tid, a in agg.items():
-        f = tile(tid, a["qty"], rows=a["rows"])
         n = nodes.get(tid)
-        f["parts"] = [tile(c["type_id"], c["qty"], c["name"], full=c["ok"] or (c["qty"] > 0 and c["have"] >= c["qty"]))
-                      for c in (n["children"] if n else [])]
-        f["raw"] = sum(len(g["items"]) for g in (n["raw"] if n else []))
+        f = chain(n, str(tid)) if n else tile(tid, a["qty"], key=str(tid))
+        f.update(qty=a["qty"], rows=a["rows"], full=a["qty"] > 0 and f["have"] >= a["qty"])
+        f.setdefault("kids", [])
+        f["parts"] = [k for k in f["kids"] if not k["raw"]]
+        f["raw_n"] = sum(1 for k in f["kids"] if k["raw"])
         out.append(f)
     return out
 

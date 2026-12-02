@@ -85,6 +85,7 @@
       if (td && grpOpen.includes(td.dataset.v)) tb.classList.add('open');
     });
     keyTree();
+    if (window.cmassChain) window.cmassChain.restore();
     document.querySelectorAll('#tree details.tn').forEach(d => { if (open.includes(d.dataset.k)) d.open = true; });
     openIds.forEach(id => { const d = document.getElementById(id); if (d) d.open = true; });
     drawers.forEach(id => { const d = document.getElementById(id); if (d) d.hidden = false; });
@@ -489,3 +490,25 @@ document.addEventListener('toggle', async e => {
   });
 })();
 
+
+// Final products: a click on any tile opens that branch as a supply chain; Back returns.
+(() => {
+  let key = null;
+  const q = id => document.getElementById(id);
+  function show(k) {
+    const sec = q('finals'); if (!sec) return;
+    const node = k && q('sc-store') && [...q('sc-store').querySelectorAll('.sc-node')].find(n => n.dataset.k === k);
+    if (!node) { key = null; sec.classList.remove('in-chain'); q('sc-view').hidden = true; q('sc-view').innerHTML = '';
+      sec.querySelector('[data-chain-back]').hidden = true; sec.querySelector('.fp-list').hidden = false; return; }
+    key = k;
+    const view = q('sc-view'); view.innerHTML = ''; view.append(node.cloneNode(true)); view.hidden = false;
+    sec.classList.add('in-chain'); sec.querySelector('.fp-list').hidden = true;
+    sec.querySelector('[data-chain-back]').hidden = false;
+  }
+  document.addEventListener('click', e => {
+    const c = e.target.closest('[data-chain]');
+    if (c) { e.preventDefault(); show(c.dataset.chain); const s = q('finals'); if (s) s.scrollIntoView({ block: 'nearest' }); return; }
+    if (e.target.closest('[data-chain-back]')) { show(null); }
+  });
+  window.cmassChain = { restore: () => { if (key) show(key); } };
+})();
