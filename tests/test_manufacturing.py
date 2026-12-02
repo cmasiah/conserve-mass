@@ -301,7 +301,7 @@ def _pin_sites(seeded, mfg_id=None, rx_id=None):
 
 def test_tree_merges_rows_groups_raw_and_bulk_buys(client, seeded, monkeypatch):
     from app.services import mfg
-    from app.web.routes.manufacturing import _quick_buy, _tree
+    from app.web.routes.manufacturing import _tree
     csrf = _naglfar_x2(client, seeded, monkeypatch)
     client.post("/industry/manufacturing/row/0", data={"csrf": csrf, "clone": "1"})
     seeded.expire_all()
@@ -313,10 +313,8 @@ def test_tree_merges_rows_groups_raw_and_bulk_buys(client, seeded, monkeypatch):
     assert [g["key"] for g in tree[0]["raw"]] == ["minerals"] and tree[0]["raw"][0]["items"][0]["short"] == "JBV"
     from app.web.routes.manufacturing import _build_order
     assert [[it["type_id"] for it in stage] for stage in _build_order(res)] == [[GEL], [PART], [HULL]]
-    qb = _quick_buy(seeded, res, data)
-    assert PART in {it["type_id"] for g in qb for it in g["items"]} and HULL not in {it["type_id"] for g in qb for it in g["items"]}
     page = client.get("/industry/manufacturing").text
-    assert 'id="dock"' in page and "Quick buy" in page and "Minerals" in page
+    assert 'id="dock"' in page and "Quick buy" not in page and "Minerals" in page
     client.post("/industry/manufacturing/buy-bulk", data={"csrf": csrf, "ids": str(PART), "buy": "1"})
     seeded.expire_all()
     assert mfg.project_data(mfg.draft(seeded))["buy"] == [PART]
@@ -1285,3 +1283,26 @@ def test_build_in_another_hub_compares_moves_and_hauls(client, seeded, monkeypat
     seeded.commit()
     page = client.get("/industry/manufacturing").text
     assert "R3W-XU has no structure marked for" in page and "#hub-30000002" in page
+
+
+def test_buy_list_offers_parts_nobody_can_build_and_ones_you_keep_buying(client, seeded, monkeypatch):
+    from app.services import mfg
+    from app.web.routes.manufacturing import COMMON_BUY_SWITCHES, _buy_list
+    csrf = _naglfar_x2(client, seeded, monkeypatch)
+    client.post("/industry/manufacturing/row/0", data={"csrf": csrf, "clone": "1"})
+
+    def listed(nobody=()):
+        seeded.expire_all()
+        data = mfg.project_data(mfg.draft(seeded))
+        res = mfg.compute(seeded, data)
+        sp = type("SP", (), {"nobody": set(nobody)})()
+        return {it["type_id"]: it for it in _buy_list(seeded, res, data, sp, mfg.settings(seeded))}
+
+    assert PART not in listed()
+    assert "No character can build it" in listed({PART})[PART]["why"]
+    for _ in range(COMMON_BUY_SWITCHES):                     # buy it, build it, buy it...
+        client.post(f"/industry/manufacturing/step/{PART}", data={"csrf": csrf, "buy": "1"})
+        client.post(f"/industry/manufacturing/step/{PART}", data={"csrf": csrf, "buy": "0"})
+    assert "usually buy" in listed()[PART]["why"]
+    assert 'id="buy-list"' in client.get("/industry/manufacturing").text
+    assert HULL not in listed({HULL})                        # the products themselves never appear

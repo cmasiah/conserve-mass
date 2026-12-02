@@ -46,6 +46,9 @@ DEFAULTS = {
     "never_build": ["Fuel Block"],
     # Who you picked to build an item (type id as text -> character id): kept for later builds.
     "builder_picks": {},
+    # How many times you switched an item from build to buy by hand (type id as text): the
+    # Buy list offers the ones you keep switching.
+    "buy_counts": {},
     # Bought at a price you set (a corp mate's), by group name or "t<type id>".
     "fixed_buy": {"Fuel Block": 15500.0},
     # Shipping to and from Jita.

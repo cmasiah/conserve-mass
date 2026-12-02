@@ -388,7 +388,6 @@ def _page(loop: asyncio.AbstractEventLoop, request: Request, tab: str, db: Sessi
         ctx["row_names"] = mfg.names(db, {r["type_id"] for r in data["rows"]})
         ctx["tree"] = _tree(db, res, data)
         ctx["finals"] = _finals(res, data, ctx["row_names"], mfg.recipes(db), ctx["tree"])
-        ctx["quick_buy"] = _quick_buy(db, res, data)
         ctx["build_order"] = _build_order(res)
         ctx.update(_price_ctx(db, data))
         ctx["buy_rows"] = _buy_rows(db, res)
@@ -429,6 +428,7 @@ def _page(loop: asyncio.AbstractEventLoop, request: Request, tab: str, db: Sessi
             {st.type_id for st in res.plan.steps if mfg.is_t2(res.types.get(st.type_id))},
             reserve=bool(s.get("slot_reserve", True)),
             prefer=_prefer(res, data, s))
+        ctx["buy_list"] = _buy_list(db, res, data, ctx["slots"], s)
         _money_market(db, ctx["money"])
         ctx["bp_small"] = _small_jobs(res, int(s.get("reaction_runs") or 250),
                                     {r["type_id"] for r in data["rows"] if r.get("kind") == "capital" and not r.get("bpo")})
@@ -783,21 +783,38 @@ def _plan_view(res: mfg.Result, sp, order: list[list[dict]], hub_cmp: dict, rec:
             "total": total, "unused": (len(sp.builders) - len(cards)) if sp else 0}
 
 
-def _quick_buy(db: Session, res: mfg.Result, data: dict) -> list[dict]:
-    """Made items in the build, by item group, for switching whole groups to buy."""
+COMMON_BUY_SWITCHES = 3        # switched to buy by hand this often = "you usually buy this"
+
+
+def _buy_list(db: Session, res: mfg.Result, data: dict, sp, s: dict) -> list[dict]:
+    """The Buy list: made parts in the build that no character can build, plus the ones you
+    keep switching to buy by hand. [{type_id, name, buy, why}] by name."""
     buy = set(data["buy"])
     rec = mfg.recipes(db)
-    tops = {s.type_id for s in res.plan.steps if s.row is not None}
-    ids = ({s.type_id for s in res.before.steps} | (buy & set(res.all_ids))) - tops
-    ids = {t for t in ids if t in rec}
-    tinfo = mfg.types(db, ids)
-    groups: dict[str, list] = {}
+    tops = {st.type_id for st in res.plan.steps if st.row is not None}
+    ids = ({st.type_id for st in res.before.steps} | (buy & set(res.all_ids))) - tops
+    counts = s.get("buy_counts") or {}
+    nobody = sp.nobody if sp is not None else set()
+    out = []
     for t in ids:
-        g = mfg.group_name(db, tinfo.get(t)) or "Other"
-        groups.setdefault(g, []).append({"type_id": t, "name": res.names.get(t, str(t)), "buy": t in buy})
-    return [{"group": g, "items": sorted(items, key=lambda x: x["name"]),
-             "n_buy": sum(1 for x in items if x["buy"])}
-            for g, items in sorted(groups.items())]
+        if t not in rec:
+            continue
+        if t in nobody:
+            why = "No character can build it"
+        elif int(counts.get(str(t)) or 0) >= COMMON_BUY_SWITCHES:
+            why = f"You usually buy it (switched {int(counts[str(t)])}×)"
+        else:
+            continue
+        out.append({"type_id": t, "name": res.names.get(t, str(t)), "buy": t in buy, "why": why})
+    return sorted(out, key=lambda x: (x["why"][:2] != "No", x["name"]))
+
+
+def _count_buys(db: Session, ids) -> None:
+    """Remember that these items were switched to buy by hand."""
+    counts = dict(mfg.settings(db).get("buy_counts") or {})
+    for t in ids:
+        counts[str(t)] = int(counts.get(str(t)) or 0) + 1
+    mfg.save_settings(db, {"buy_counts": counts})
 
 
 def scale_check(db: Session, data: dict) -> dict:
@@ -974,6 +991,8 @@ async def edit_step(request: Request, type_id: int, db: Session = Depends(get_db
         _cycle(db, data, type_id, price_only=True)
     if "buy" in form:
         buy = set(data["buy"])
+        if form.get("buy") == "1" and type_id not in buy:
+            _count_buys(db, [type_id])
         (buy.add if form.get("buy") == "1" else buy.discard)(type_id)
         data["buy"] = sorted(buy)
     ov = data["overrides"].get(str(type_id), {})
@@ -1017,6 +1036,8 @@ def _cycle(db: Session, data: dict, type_id: int, price_only: bool = False) -> N
     else:
         srcs[str(type_id)] = nxt
         if made and not never:
+            if type_id not in buy:
+                _count_buys(db, [type_id])
             buy.add(type_id)
     data["buy"] = sorted(buy)
     mfg.save_settings(db, {"item_sources": srcs})

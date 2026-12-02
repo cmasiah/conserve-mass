@@ -325,7 +325,7 @@ document.addEventListener('change', e => {
   });
 })();
 
-// Pop-up boxes (any <details class="pop">: price, BPC cost, place picker, quick buy...)
+// Pop-up boxes (any <details class="pop">: price, BPC cost, place picker...)
 // and dialogs close with Esc or a click anywhere outside them; opening one closes the
 // others. New pop-ups only need the "pop" class.
 (() => {
