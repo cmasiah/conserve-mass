@@ -552,7 +552,7 @@
     {% if f.parts or f.raw %}
     <div class="fp-parts">
       {% for c in f.parts %}<div class="fp-leaf">{{ ftile(c) }}</div>{% endfor %}
-      {% if f.raw %}<a class="fp-rawchip" href="#tree" title="Bought materials that go straight into it">+ {{ f.raw }} raw material{{ 's' if f.raw != 1 }}</a>{% endif %}
+      {% if f.raw %}<div class="fp-leaf is-chip"><a class="fp-rawchip" href="#tree" title="Bought materials that go straight into it">+ {{ f.raw }} raw material{{ 's' if f.raw != 1 }}</a></div>{% endif %}
     </div>
     {% endif %}
   </div>
