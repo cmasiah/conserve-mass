@@ -526,6 +526,31 @@
 </div>
 {% endif %}
 {% if res.missing_adjusted %}<p class="small warn-text">No CCP adjusted price yet for {{ res.missing_adjusted | length }} material{{ 's' if res.missing_adjusted | length != 1 }}: job fees count them as 0 until the hourly refresh.</p>{% endif %}
+{% if finals %}
+<section class="card" id="finals">
+  <div class="sec-head"><h3>Final products</h3><span class="small muted">What you're making. Hover a product to build or buy it; click it to see what it takes.</span></div>
+  <div class="fp-grid">
+  {% for f in finals %}
+    <div class="fp {{ 'is-buy' if f.buy }} {{ 'is-full' if f.full }}" style="--fill: {{ f.pct }}%">
+      {% if f.full %}<span class="fp-badge ok" title="Fully in stock">✓</span>{% elif f.buy %}<span class="fp-badge buy" title="Buying it: it's on the shopping list">$</span>{% endif %}
+      <a class="fp-main" href="#tree" title="See what it takes">
+        <img class="fp-icon" src="https://images.evetech.net/types/{{ f.type_id }}/icon?size=64" width="44" height="44" alt="" loading="lazy" onerror="this.onerror=null;this.style.visibility='hidden'">
+        <span class="fp-text"><span class="fp-name">{{ f.name }}</span>
+          <span class="fp-qty"><strong>{{ '{:,}'.format(f.qty) }}</strong> needed{% if f.have %} · {{ '{:,}'.format(f.have) }} in stock{% endif %}</span>
+          {% if f.buy and f.price %}<span class="fp-qty buy-text">Buy · {{ f.short }} {{ f.price | isk }}</span>{% endif %}</span>
+      </a>
+      {% if f.full %}<span class="fp-slide fp-done" title="Already in stock: nothing to build or buy">✓</span>
+      {% else %}
+      <form method="post" action="/industry/manufacturing/step/{{ f.type_id }}" class="inline auto fp-slide"><input type="hidden" name="csrf" value="{{ csrf }}">
+        <button name="buy" value="1" class="{{ 'on' if f.buy }}" title="Buy it instead of building it">🛒 Buy</button>
+        <button name="buy" value="0" class="{{ 'on' if not f.buy }}" {{ 'disabled' if f.never or not f.made }} title="{{ 'Never built (Settings › Buying)' if f.never else 'Build it' }}">🔨 Build</button></form>
+      {% endif %}
+    </div>
+  {% endfor %}
+  </div>
+  <div class="fp-foot"><a class="btn small" href="#steps" title="Leave this as it is and go to the plan">Skip</a><a class="btn small primary" href="#steps">Complete →</a></div>
+</section>
+{% endif %}
 <section class="card" id="tree">
   <div class="sec-head"><h3>Production tree</h3><span class="small muted">Each product once, made parts nested, raw materials grouped. Flip any made part to <em>Buy</em>.</span></div>
   <div class="toolbar tree-tools">

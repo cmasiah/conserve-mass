@@ -332,6 +332,28 @@ def test_tree_merges_rows_groups_raw_and_bulk_buys(client, seeded, monkeypatch):
     assert r.headers["location"].endswith("#tree") and mfg.settings(seeded)["cat_sources"] == {"minerals": "sell"}
 
 
+def test_final_product_tiles_buy_and_stock(client, seeded, monkeypatch):
+    from app.services import mfg
+    from app.web.routes.manufacturing import _finals
+    csrf = _naglfar_x2(client, seeded, monkeypatch)
+    client.post("/industry/manufacturing/row/0", data={"csrf": csrf, "clone": "1"})
+    seeded.expire_all()
+    data = mfg.project_data(mfg.draft(seeded))
+    res = mfg.compute(seeded, data)
+    names = mfg.names(seeded, {HULL})
+    f = _finals(res, data, names, mfg.recipes(seeded))
+    assert len(f) == 1 and f[0]["type_id"] == HULL and f[0]["qty"] == 4 and f[0]["rows"] == 2 and not f[0]["buy"]
+    page = client.get("/industry/manufacturing").text
+    assert 'id="finals"' in page and "fp-badge" not in page and f"types/{HULL}/icon" in page
+    client.post(f"/industry/manufacturing/step/{HULL}", data={"csrf": csrf, "buy": "1"})
+    seeded.expire_all()
+    data = mfg.project_data(mfg.draft(seeded))
+    res = mfg.compute(seeded, data)
+    f = _finals(res, data, names, mfg.recipes(seeded))
+    assert f[0]["buy"] and res.plan.buy.get(HULL) == 4
+    assert 'fp-badge buy' in client.get("/industry/manufacturing").text
+
+
 def test_stockpile_and_running_jobs_cover_part_of_the_build(client, seeded, monkeypatch):
     from datetime import timedelta
     from app.db import utcnow

@@ -371,6 +371,7 @@ async def page(request: Request, tab: str = "build", db: Session = Depends(get_d
         ctx["res"] = res
         ctx["row_names"] = mfg.names(db, {r["type_id"] for r in data["rows"]})
         ctx["tree"] = _tree(db, res, data)
+        ctx["finals"] = _finals(res, data, ctx["row_names"], mfg.recipes(db))
         ctx["quick_buy"] = _quick_buy(db, res, data)
         ctx["step_groups"] = _step_groups(db, res)
         ctx["headroom"] = _headroom(res)
@@ -602,6 +603,27 @@ def _tree(db: Session, res: mfg.Result, data: dict) -> list[dict]:
         n = node(tid, t["qty"], frozenset(), t["step"], t["mats"], t["runs"], t["njobs"])
         n["rows"] = t["rows"]
         out.append(n)
+    return out
+
+
+def _finals(res: mfg.Result, data: dict, names: dict, rec: dict) -> list[dict]:
+    """One tile per final product (identical build-list rows merged): how many are needed,
+    how much of that is already in stock, and whether it is set to be bought."""
+    buy, never = set(data["buy"]), set(res.never or ())
+    agg: dict[int, dict] = {}
+    for r in data["rows"]:
+        a = agg.setdefault(r["type_id"], {"qty": 0, "rows": 0})
+        a["qty"] += r["units"]
+        a["rows"] += 1
+    out = []
+    for tid, a in agg.items():
+        have, qty = res.stock.get(tid, 0), a["qty"]
+        det = res.price_detail.get(tid) or {}
+        out.append({"type_id": tid, "name": names.get(tid) or res.names.get(tid, f"Type {tid}"), "qty": qty,
+                    "rows": a["rows"], "have": have,
+                    "pct": min(100, have * 100 // qty) if qty else 0, "full": qty > 0 and have >= qty,
+                    "made": tid in rec, "never": tid in never, "buy": tid in buy or tid in never,
+                    "price": res.price.get(tid, 0), "short": det.get("short") or "JBV"})
     return out
 
 
