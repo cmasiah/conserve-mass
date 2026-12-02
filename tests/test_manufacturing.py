@@ -1361,3 +1361,11 @@ def test_side_window_closes_on_escape_or_outside_click():
     from pathlib import Path
     js = Path("app/web/static/manufacturing.js").read_text()
     assert "e.key !== 'Escape'" in js and "outside an open side window" in js
+
+
+def test_stock_used_badge_is_a_percentage_with_a_colour_scale():
+    from pathlib import Path
+    html = Path("app/web/templates/manufacturing.html").read_text()
+    css = Path("app/web/static/manufacturing.css").read_text()
+    assert "% used</span>" in html and "used up" not in html and "stock-left" not in html
+    assert ".used-bub.plain" in css and "hsl(var(--hue)" in css

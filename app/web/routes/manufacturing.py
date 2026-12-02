@@ -532,9 +532,7 @@ def _buy_rows(db: Session, res: mfg.Result) -> list[dict]:
         buy = p.buy.get(t, 0)
         out.append({"type_id": t, "need": need, "stock": stock, "jobs": jobs,
                     "have": res.stock.get(t, 0), "left": max(0, res.stock.get(t, 0) - stock),
-                    "low": ("out" if res.stock.get(t, 0) and stock and res.stock.get(t, 0) - stock <= res.stock.get(t, 0) * 0.05
-                            else "low" if res.stock.get(t, 0) and stock and res.stock.get(t, 0) - stock < res.stock.get(t, 0) * 0.2
-                            else ""),
+                    "used_pct": (100 * stock / res.stock[t]) if stock and res.stock.get(t) else 0,
                     "buy": buy, "price": pr, "made": made,
                     "build": build, "covered": stock + jobs >= need,
                     "status": "buy" if buy else "build" if build else "stock",
