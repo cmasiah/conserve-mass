@@ -614,7 +614,7 @@ tr.row-short td:first-child { box-shadow: inset 3px 0 0 #f0a75a; }
 .tr-kids { position: relative; display: flex; flex-direction: column; align-items: center; padding-top: 14px; max-width: 100%; }
 /* One trunk from the parent down the middle (behind the tiles); every row hangs off it by its own bus line.
    A tile row is 14px of bus + 72px of tile, so the trunk stops where the last row's bus is. */
-.tr-kids::before { content: ""; position: absolute; top: 0; bottom: 86px; left: 50%; border-left: 2px solid var(--line); z-index: 0; }
+.tr-kids::before { content: ""; position: absolute; top: 0; bottom: var(--last-row, 86px); left: 50%; border-left: 2px solid var(--line); z-index: 0; }
 .tr-row { display: flex; justify-content: center; align-items: flex-start; }
 .tr-row + .tr-row { margin-top: 10px; }
 .tr-kid { position: relative; z-index: 1; padding: 14px 6px 0; }
@@ -628,7 +628,7 @@ tr.row-short td:first-child { box-shadow: inset 3px 0 0 #f0a75a; }
 .fp-group { max-width: 100%; padding-bottom: 6px; }
 .sc-view { padding-bottom: 8px; display: flex; justify-content: center; }
 .sc-view[hidden] { display: none; }
-.sc-view .sc-node > .tr-kids > .tr-kid > .sc-node > .tr-kids { display: none; }
+.sc-view .sc-node > .tr-kids > .tr-row > .tr-kid > .sc-node > .tr-kids { display: none; }   /* drill-down shows only the next step */
 .tr-kid.is-chip { display: flex; align-items: center; min-height: 86px; box-sizing: border-box; }
 .fp-rawchip { display: block; width: fit-content; font-size: 12px; color: var(--muted); padding: 4px 10px;
   border: 1px dashed var(--line); border-radius: 999px; text-decoration: none; }

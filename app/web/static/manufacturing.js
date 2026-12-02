@@ -473,7 +473,7 @@ document.addEventListener('toggle', async e => {
     const cells = kids._cells || (kids._cells = [...kids.querySelectorAll(':scope > .tr-kid, :scope > .tr-row > .tr-kid')]);
     const n = Math.max(1, Math.floor(avail / CELL));
     const rows = Math.ceil(cells.length / n), per = Math.ceil(cells.length / rows);
-    if (kids.dataset.per === String(per) && kids.querySelector('.tr-row')) return;
+    if (kids.dataset.per === String(per) && kids.querySelector('.tr-row')) return trunk(kids);
     kids.dataset.per = per;
     const out = [];
     for (let i = 0; i < cells.length; i += per) {
@@ -481,6 +481,13 @@ document.addEventListener('toggle', async e => {
       row.append(...cells.slice(i, i + per)); out.push(row);
     }
     kids.replaceChildren(...out);
+    trunk(kids);
+  }
+  // The centre trunk stops exactly at the top of the last row (whatever its height), so it
+  // never runs on past the last tile it feeds.
+  function trunk(kids) {
+    const last = kids.lastElementChild;
+    if (last) kids.style.setProperty('--last-row', last.getBoundingClientRect().height + 'px');
   }
   function layout() {
     const sec = q('finals'); if (!sec) return;

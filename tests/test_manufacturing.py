@@ -1306,3 +1306,11 @@ def test_buy_list_offers_parts_nobody_can_build_and_ones_you_keep_buying(client,
     assert "usually buy" in listed()[PART]["why"]
     assert 'id="buy-list"' in client.get("/industry/manufacturing").text
     assert HULL not in listed({HULL})                        # the products themselves never appear
+
+
+def test_drilldown_hides_grandchildren_through_the_wrapped_rows_and_trunk_fits_last_row():
+    from pathlib import Path
+    css = Path("app/web/static/manufacturing.css").read_text()
+    assert ".sc-view .sc-node > .tr-kids > .tr-row > .tr-kid > .sc-node > .tr-kids { display: none; }" in css
+    assert "bottom: var(--last-row, 86px)" in css
+    assert "--last-row" in Path("app/web/static/manufacturing.js").read_text()
