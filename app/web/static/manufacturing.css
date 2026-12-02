@@ -182,11 +182,6 @@ form.saving { opacity: .55; transition: opacity .1s; }
 .slot-chip.on { border-color: rgba(63,185,80,.5); background: rgba(63,185,80,.08); }
 .slot-chip.off { opacity: .55; text-decoration: line-through; }
 .slot-chip.off:hover { opacity: 1; }
-.slot-sum { display: grid; grid-template-columns: repeat(auto-fit, minmax(160px, 1fr)); gap: 10px; margin-bottom: 12px; }
-.slot-sum > div { display: flex; flex-direction: column; gap: 2px; padding: 10px 12px; background: var(--panel-2);
-  border: 1px solid var(--line); border-radius: 10px; }
-.slot-sum strong { font-size: 18px; font-variant-numeric: tabular-nums; }
-.slot-table tr.idle td { opacity: .55; }
 .slot-job { display: inline-block; margin: 1px 6px 1px 0; padding: 0 6px; border: 1px solid var(--line); border-radius: 5px;
   background: var(--panel-2); white-space: nowrap; }
 .warn-box { border: 1px solid rgba(210,153,34,.5); background: rgba(210,153,34,.08); border-radius: 8px; padding: 8px 12px; margin-bottom: 10px; }
@@ -238,9 +233,6 @@ a.kpi-link { color: inherit; text-decoration: none; cursor: pointer; }
 a.kpi-link:hover, button.kpi-link:hover { border-color: var(--accent-2); }
 /* slot plan */
 .slot-tools { display: flex; align-items: center; gap: 8px; margin: 4px 0 10px; }
-#slots:not(.show-idle) .slot-table tr.idle { display: none; }
-#slots.show-idle .slot-table tr.idle td { opacity: .45; }
-.drawer-body.slot-chips { display: flex; flex-direction: column; gap: 6px; }
 .drawer-body .slot-chip { width: 100%; display: flex; align-items: center; gap: 8px; text-align: left; }
 .drawer-body .slot-chip .sc-name { flex: 1; }
 /* ESI & Stockpile: one pill that fills left to right over the hour (faint blue), shifting

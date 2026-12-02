@@ -361,7 +361,7 @@ def test_plan_waves_rows_and_bought_parts(client, seeded, monkeypatch):
     csrf = _naglfar_x2(client, seeded, monkeypatch)
     page = client.get("/industry/manufacturing").text
     assert 'id="plan"' in page and "Wave 1" in page and "start now" in page and "after wave 2" in page
-    assert 'class="plan-table sortable"' in page and "Everything done in" in page and "Detail view" not in page
+    assert 'class="plan-table sortable"' in page and "Detail view" not in page
     seeded.expire_all()
     data = mfg.project_data(mfg.draft(seeded))
     res = mfg.compute(seeded, data)
@@ -774,7 +774,7 @@ def test_slot_plan_uses_each_characters_skills_and_slots(client, seeded, monkeyp
     assert sp.stages[2]["seconds"] == pytest.approx(one)
     assert sp.total_seconds == pytest.approx(sum(s["seconds"] for s in sp.stages))
     page = client.get("/industry/manufacturing").text
-    assert "Slot plan" in page and "Everything done in" in page and "Characters · 2 in" in page
+    assert "Slot plan" not in page and "Everything done in" in page and "Characters · 2 in" in page and "Free slots" in page
     # The kept-free slot only takes jobs done within 20h (here: none), unless nothing else can.
     monkeypatch.setattr(mfg_slots, "RESERVE_HOURS", 0)
     kept = mfg_slots.plan_slots(seeded, res.plan, res.names)

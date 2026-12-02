@@ -1223,7 +1223,7 @@ def set_slots(request: Request, csrf: str = Form(""), character_id: int = Form(0
         data["slot_all"] = all_slots == "1"
     mfg.save_project_data(row, data)
     db.commit()
-    return _back(request, anchor="slots")
+    return _back(request, anchor="plan")
 
 
 @router.post("/assign")

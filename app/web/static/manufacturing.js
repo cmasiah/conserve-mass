@@ -125,12 +125,6 @@
     if (o) document.getElementById(o.dataset.open).showModal();
     const c = e.target.closest('[data-close]');
     if (c) c.closest('dialog').close();
-    const it = e.target.closest('[data-idle-toggle]');
-    if (it) {
-      const on = !document.getElementById('slots').classList.contains('show-idle');
-      try { localStorage.setItem('cmass.mfg.showIdle', on ? '1' : ''); } catch (err) { /* private mode */ }
-      showIdle();
-    }
     const cp = e.target.closest('[data-copy]');
     if (cp) {
       e.stopPropagation();
@@ -208,17 +202,6 @@ function autoShow() {
 }
 autoShow();
 
-// Slot plan: characters with no jobs stay hidden unless asked for (remembered).
-function showIdle() {
-  const sec = document.getElementById('slots');
-  if (!sec) return;
-  let on = false;
-  try { on = !!localStorage.getItem('cmass.mfg.showIdle'); } catch (e) { /* private mode */ }
-  sec.classList.toggle('show-idle', on);
-  const b = sec.querySelector('[data-idle-toggle]');
-  if (b) { b.setAttribute('aria-pressed', on); b.textContent = b.textContent.replace(/^(Show|Hide)/, on ? 'Hide' : 'Show'); }
-}
-showIdle();
 
 // Copy text with its line breaks: the clipboard API on https, else a hidden textarea
 // (works on plain-http LAN addresses too). Resolves true when copied.
