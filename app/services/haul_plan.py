@@ -20,7 +20,7 @@ from dataclasses import dataclass, field
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from app.models import BulkJob, EntityName, MapSystem
+from app.models import BulkJob, Contract, EntityName, MapSystem
 from app.models.couriers import FINISHED_EX
 from app.services.bulk_plan import STOP_MIN, Fit, fits, jump_fatigue, smallest_fit
 from app.services.jump import Profile, Route, gate_jumps, map_data, plan_route
@@ -45,34 +45,56 @@ class Stop:
     jobs: set[int] = field(default_factory=set)
     unaccepted: int = 0          # contracts there still to accept in game (planned anyway)
     unaccepted_m3: float = 0.0
+    couriers: set[int] = field(default_factory=set)   # courier contract ids picked up here
+    custom: bool = False         # a one-off run you typed in (no contract)
 
 
-def stops_for(db: Session, job_ids: list[int]) -> list[Stop]:
-    """Pickups of these jobs still to haul: every live contract at structures you haven't
-    ticked cleared. Contracts not accepted yet are planned too (so you can plan ahead) and
-    counted in `unaccepted`; they can't be loaded until you accept them in game."""
+def stops_for(db: Session, job_ids: list[int], courier_ids: list[int] | None = None,
+              custom: dict | None = None, any_status: bool = False) -> list[Stop]:
+    """Pickups still to haul. Bulk jobs: every live contract at structures you haven't
+    ticked cleared. Couriers: the contracts you picked (open or accepted). Custom: a one-off
+    run from a system you typed. Contracts not accepted yet are planned too (so you can plan
+    ahead) and counted in `unaccepted`; they can't be loaded until you accept them in game."""
     from app.services.hauls import cleared
     out: dict[int, Stop] = {}
+
+    def add(c: Contract, job: BulkJob | None, done: set[int]) -> None:
+        loc = c.start_location
+        if loc is None or not loc.system_id or c.start_location_id in done:
+            return
+        ms = db.get(MapSystem, loc.system_id)
+        st = out.get(loc.location_id)
+        if st is None:
+            st = out[loc.location_id] = Stop(
+                loc.location_id, loc.system_id, ms.name if ms else (loc.system_name or "?"),
+                loc.name or "Unknown structure", ms.security if ms else loc.security,
+                loc.type_id, None)
+        st.m3 += c.volume_m3 or 0
+        st.value += (c.value_isk if job is not None else c.collateral_isk) or 0
+        st.contracts.append(c.contract_id)
+        if job is not None:
+            st.jobs.add(job.id)
+        else:
+            st.couriers.add(c.contract_id)
+        if c.status not in FINISHED_EX:
+            st.unaccepted += 1
+            st.unaccepted_m3 += c.volume_m3 or 0
+
     for job in db.scalars(select(BulkJob).where(BulkJob.id.in_(job_ids))):
         done = cleared(job)
         for c in job.live:
-            loc = c.start_location
-            if loc is None or not loc.system_id or c.start_location_id in done:
-                continue
-            ms = db.get(MapSystem, loc.system_id)
-            st = out.get(loc.location_id)
-            if st is None:
-                st = out[loc.location_id] = Stop(
-                    loc.location_id, loc.system_id, ms.name if ms else (loc.system_name or "?"),
-                    loc.name or "Unknown structure", ms.security if ms else loc.security,
-                    loc.type_id, None)
-            st.m3 += c.volume_m3 or 0
-            st.value += c.value_isk or 0
-            st.contracts.append(c.contract_id)
-            st.jobs.add(job.id)
-            if c.status not in FINISHED_EX:
-                st.unaccepted += 1
-                st.unaccepted_m3 += c.volume_m3 or 0
+            add(c, job, done)
+    if courier_ids:
+        for c in db.scalars(select(Contract).where(
+                Contract.contract_id.in_(courier_ids), Contract.type == "courier",
+                True if any_status else Contract.status.in_(("outstanding", "in_progress")))):
+            add(c, None, set())
+    if custom and custom.get("sys"):
+        ms = db.get(MapSystem, int(custom["sys"]))
+        if ms is not None:
+            out[ms.system_id] = Stop(ms.system_id, ms.system_id, ms.name, "One-off run", ms.security,
+                                     None, None, m3=float(custom.get("m3") or 0),
+                                     value=float(custom.get("value") or 0), custom=True)
     names = dict(db.execute(select(EntityName.entity_id, EntityName.name).where(
         EntityName.entity_id.in_({s.type_id for s in out.values() if s.type_id}))).all()) if out else {}
     for s in out.values():
@@ -436,13 +458,18 @@ def timeline(data: dict) -> list[dict]:
         steps = tr["steps"]
         first = next((s for s in steps if s["kind"] == "jump"), None)
         trip = ("Trip " + str(tr["n"])) if tr["kind"] == "haul" else "Home"
-        if first:
-            out.append({"kicker": f"{trip} · start", "kind": "start", "system": first["frm"],
-                        "sec": first["frm_sec"], "region": first["frm_region"],
-                        "pilots": [j["pilot"] for j in tr["jfs"]],
-                        "map": {"kind": "stop", "stop": True, "leg": -1, "index": 0,
-                                "from_id": first["frm_id"], "to_id": first["frm_id"]}})
         i = 0
+        lead = True                                 # the trip's first card carries its start
+        # Starting with a load right where the pilots are: "Trip 1 start · load".
+        if first and steps and steps[0]["kind"] == "load" and steps[0].get("at_id") == first["frm_id"]:
+            card = {"kicker": f"{trip} start · load", "kind": "start", "system": first["frm"],
+                    "sec": first["frm_sec"], "region": first["frm_region"],
+                    "pilots": [j["pilot"] for j in tr["jfs"]],
+                    "map": {"kind": "stop", "stop": True, "leg": -1, "index": 0,
+                            "from_id": first["frm_id"], "to_id": first["frm_id"]}}
+            card.update(_stop_fields(steps[0]))
+            out.append(card)
+            i, lead = 1, False
         while i < len(steps):
             st = steps[i]
             nxt = steps[i + 1] if i + 1 < len(steps) else None
@@ -452,19 +479,25 @@ def timeline(data: dict) -> list[dict]:
                 card = {"kicker": "jump", "kind": "jump", "system": st["to"], "sec": st["sec"],
                         "region": st["region"], "ly": st["ly"], "fatigue": st["fatigue"],
                         "timer": st["cooldown"], "wait": st["wait"], "same_cyno": st["lit_before"],
-                        "pilots": st["pilots"], "all": len(st["pilots"]) == len(tr["jfs"]),
+                        "pilots": st["pilots"], "all": len(st["pilots"]) == len(tr["jfs"]), "frm": st["frm"],
                         "map": {"kind": "jump", "leg": leg, "index": k,
                                 "from_id": st["frm_id"], "to_id": st["to_id"]}}
                 if nxt and nxt["kind"] in ("load", "unload") and nxt.get("at_id") == st["to_id"]:
                     card.update(_stop_fields(nxt))
                     card["kicker"] = "jump & load" if nxt["kind"] == "load" else "arrive & unload"
                     i += 1
+                if lead:                            # no separate "start" card: it's this step
+                    card["kicker"] = (f"{trip} start · {card['kicker']}" if tr["kind"] == "haul"
+                                      else "Home · refit & " + card["kicker"])
+                    lead = False
                 out.append(card)
             elif st["kind"] == "gates":
+                lead = False
                 out.append({"kicker": "gate in", "kind": "gates", "system": st["to"], "gates": st["gates"],
                             "map": {"kind": "stop", "stop": True, "leg": -1, "index": 0,
                                     "from_id": st["to_id"], "to_id": st["to_id"]}})
             else:
+                lead = False
                 card = {"kicker": "load" if st["kind"] == "load" else "unload", "kind": st["kind"],
                         "system": st["at"], "sec": st.get("sec") if st["kind"] == "load" else dest.get("sec"),
                         "region": "" if st["kind"] == "load" else dest.get("region", ""),

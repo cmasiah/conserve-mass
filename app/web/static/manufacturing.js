@@ -76,10 +76,14 @@
     const r = await fetch(location.href, { credentials: 'same-origin' });
     const doc = new DOMParser().parseFromString(await r.text(), 'text/html');
     const a = main(), b = doc.getElementById('mfg-main') || doc.querySelector('main');
+    // Hold the page height while the content is swapped, so the view can't be clamped to the top.
+    if (a) a.style.minHeight = a.offsetHeight + 'px';
     if (a && b) a.innerHTML = b.innerHTML;
     const grpOpen = [...document.querySelectorAll('#steps tbody.grp.open .grp-row td:first-child')].map(td => td.dataset.v);
     if (window.cmassSortable) window.cmassSortable(a);
     if (window.cmassGroups) window.cmassGroups(a);
+    if (window.cmassFolds) window.cmassFolds(a);
+    if (window.cmassPlanGroups) window.cmassPlanGroups(a);
     document.querySelectorAll('#steps tbody.grp').forEach(tb => {
       const td = tb.querySelector('.grp-row td:first-child');
       if (td && grpOpen.includes(td.dataset.v)) tb.classList.add('open');
@@ -94,6 +98,7 @@
     wireSearch();
     restoreFilters();
     window.scrollTo(0, y);
+    if (a) requestAnimationFrame(() => { a.style.minHeight = ''; window.scrollTo(0, y); });
   }
   document.addEventListener('submit', async e => {
     const f = e.target;
@@ -150,6 +155,13 @@
     if (dr) { const d = document.getElementById(dr.dataset.drawer); if (d) d.hidden = !d.hidden; }
     const dc = e.target.closest('[data-drawer-close]');
     if (dc) dc.closest('.drawer').hidden = true;
+    // A click anywhere outside an open side window closes it.
+    if (!dr && !dc && !e.target.closest('.drawer')) document.querySelectorAll('.drawer:not([hidden])').forEach(d => { d.hidden = true; });
+  });
+
+  document.addEventListener('keydown', e => {
+    if (e.key !== 'Escape') return;
+    document.querySelectorAll('.drawer:not([hidden])').forEach(d => { d.hidden = true; });
   });
 
   // ---- table filters (materials: to buy / covered; blueprints: need copies / covered)
@@ -465,15 +477,16 @@ document.addEventListener('toggle', async e => {
     sec.querySelector('[data-chain-back]').hidden = !on;
     q('fp-title').textContent = on ? 'Supply chain drilldown' : 'Final products';
     if (on) q('sc-view').append(node.cloneNode(true));
+    applyFolds();
     layout();
   }
   // Parts wrap into balanced rows that fit the pane (no sideways scrolling); every row joins the one trunk.
-  const CELL = 262;                                       // a 250px tile plus its side padding
+  const CELL = 224;                                       // a 212px tile plus its side padding
   function arrange(kids, avail) {
     const cells = kids._cells || (kids._cells = [...kids.querySelectorAll(':scope > .tr-kid, :scope > .tr-row > .tr-kid')]);
     const n = Math.max(1, Math.floor(avail / CELL));
     const rows = Math.ceil(cells.length / n), per = Math.ceil(cells.length / rows);
-    if (kids.dataset.per === String(per) && kids.querySelector('.tr-row')) return;
+    if (kids.dataset.per === String(per) && kids.querySelector('.tr-row')) return trunk(kids);
     kids.dataset.per = per;
     const out = [];
     for (let i = 0; i < cells.length; i += per) {
@@ -481,6 +494,13 @@ document.addEventListener('toggle', async e => {
       row.append(...cells.slice(i, i + per)); out.push(row);
     }
     kids.replaceChildren(...out);
+    trunk(kids);
+  }
+  // The centre trunk stops exactly at the top of the last row (whatever its height), so it
+  // never runs on past the last tile it feeds.
+  function trunk(kids) {
+    const last = kids.lastElementChild;
+    if (last) kids.style.setProperty('--last-row', last.getBoundingClientRect().height + 'px');
   }
   function layout() {
     const sec = q('finals'); if (!sec) return;
@@ -494,11 +514,29 @@ document.addEventListener('toggle', async e => {
     const sec = q('finals'); if (!sec || !window.ResizeObserver) return layout();
     ro = new ResizeObserver(layout); ro.observe(sec); layout();
   }
+  // The top tile of a tree folds what is under it (or opens it again); the choice is remembered.
+  const FOLD_KEY = 'cmass.mfg.folded';
+  const folded = () => { try { return new Set(JSON.parse(localStorage.getItem(FOLD_KEY)) || []); } catch (e) { return new Set(); } };
+  function applyFolds() {
+    const set = folded();
+    document.querySelectorAll('#finals .tr-node[data-k]').forEach(n => n.classList.toggle('is-folded', set.has(n.dataset.k)));
+  }
   document.addEventListener('click', e => {
+    const f = e.target.closest('[data-fold]');
+    if (f) {
+      e.preventDefault();
+      const node = f.closest('.tr-node'), set = folded();
+      if (!node) return;
+      const on = node.classList.toggle('is-folded');
+      (on ? set.add : set.delete).call(set, f.dataset.fold);
+      try { localStorage.setItem(FOLD_KEY, JSON.stringify([...set])); } catch (err) { /* private mode */ }
+      return;
+    }
     const c = e.target.closest('[data-chain]');
     if (c) { e.preventDefault(); trail.push(c.dataset.chain); paint(); const s = q('finals'); if (s) s.scrollIntoView({ block: 'nearest' }); return; }
     if (e.target.closest('[data-chain-back]')) { trail.pop(); paint(); }
   });
-  window.cmassChain = { restore: () => { if (trail.length) paint(); bind(); } };
+  window.cmassChain = { restore: () => { if (trail.length) paint(); applyFolds(); bind(); } };
+  applyFolds();
   bind();
 })();

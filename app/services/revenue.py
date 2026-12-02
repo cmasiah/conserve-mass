@@ -13,7 +13,7 @@ Counting rules:
 from __future__ import annotations
 
 from dataclasses import dataclass
-from datetime import datetime
+from datetime import datetime, timedelta
 
 from sqlalchemy import select
 from sqlalchemy.orm import Session
@@ -120,3 +120,44 @@ def summarize(rows: list[Line]) -> dict:
     total = sum(r.isk for r in rows)
     customers = sorted(by_customer.items(), key=lambda kv: -kv[1]["isk"])
     return {"total": total, "by_kind": by_kind, "customers": customers}
+
+
+def fuel_cost(db: Session, since: datetime | None = None) -> float:
+    """Jump fuel booked from the trips you marked done in the haul planner, priced at
+    Jita buy when they were booked. An estimate: couriers flown outside the planner
+    aren't in it."""
+    from sqlalchemy import func
+
+    from app.models import BulkCost
+    q = select(func.coalesce(func.sum(BulkCost.fuel_isk), 0))
+    if since is not None:
+        q = q.where(BulkCost.at >= since)
+    return float(db.scalar(q) or 0)
+
+
+def daily(db: Session, now: datetime, days: int = 30) -> list[dict]:
+    """Per day for the last `days` days (the last one is today): m³ delivered and ISK
+    earned, from the same events the dashboard totals count."""
+    start = (now - timedelta(days=days - 1)).replace(hour=0, minute=0, second=0, microsecond=0)
+    out = [{"day": start + timedelta(days=i), "m3": 0.0, "isk": 0.0} for i in range(days)]
+
+    def put(when, m3=0.0, isk=0.0):
+        if when is None or when < start:
+            return
+        i = min((when - start).days, days - 1)
+        out[i]["m3"] += m3
+        out[i]["isk"] += isk
+    for c in db.scalars(select(Contract).where(
+            Contract.type == "courier", Contract.status.in_(FINISHED),
+            Contract.date_completed >= start)):
+        put(c.date_completed, c.volume_m3 or 0, c.reward_isk or 0)
+    for when, isk, _job in bulk_events(db, start):
+        put(when, 0.0, isk)
+    for job in db.scalars(select(BulkJob).where(BulkJob.status == "delivered",
+                                                BulkJob.delivered_at >= start)):
+        put(job.delivered_at, job.m3)
+    for key in ("m3", "isk"):
+        peak = max((d[key] for d in out), default=0) or 1
+        for d in out:
+            d[key + "_pct"] = round(100 * d[key] / peak)
+    return out

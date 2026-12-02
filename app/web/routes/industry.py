@@ -18,7 +18,7 @@ from app.web.templating import flash, render
 
 router = APIRouter(prefix="/industry", dependencies=[Depends(require_user)])
 
-CATS = ("manufacturing", "science", "reactions")
+CATS = ("manufacturing", "reactions", "science")
 
 
 def _names(db: Session, ids: set[int]) -> dict[int, str]:

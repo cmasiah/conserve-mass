@@ -348,6 +348,24 @@ def set_cleared(db: Session, job: BulkJob, location_id: int, on: bool) -> None:
         job.status = "hauling"
 
 
+def auto_clear(db: Session, job: BulkJob) -> int:
+    """Tick the pickups of a finished job: once it's delivered, or everything is contracted
+    back, every place its goods came from was obviously emptied. Returns how many it ticked."""
+    if job.status == "closed":
+        return 0
+    if job.status != "delivered" and summary(db, job)["stage"] != "contracted":
+        return 0
+    done = cleared(job)
+    todo = {c.start_location_id for c in job.live
+            if c.status in FINISHED_EX and c.start_location_id and c.start_location_id not in done}
+    for loc in todo:
+        db.add(BulkPickup(job_id=job.id, location_id=loc, cleared_at=utcnow()))
+    if todo:
+        db.flush()
+        db.refresh(job)
+    return len(todo)
+
+
 def summary(db: Session, job: BulkJob) -> dict:
     """Totals for the Hauls list and the job header."""
     live = job.live

@@ -41,6 +41,24 @@
     input.addEventListener('blur', () => setTimeout(close, 150));
   });
   // Show that something is happening once a form is submitted.
+  // From and To are both needed: mark the empty one instead of showing an error.
+  const pf = document.getElementById('plan-form');
+  if (pf && pf.elements.frm && pf.elements.to) {
+    const mark = () => ['frm', 'to'].forEach((n) => {
+      const el = pf.elements[n];
+      el.closest('label').classList.toggle('is-missing', !el.value.trim());
+    });
+    pf.addEventListener('submit', (e) => {
+      if (e.submitter && e.submitter.name === 'pilot') return;
+      if (!pf.elements.frm.value.trim() || !pf.elements.to.value.trim()) {
+        e.preventDefault(); e.stopImmediatePropagation(); mark();
+        (pf.elements.frm.value.trim() ? pf.elements.to : pf.elements.frm).focus();
+      }
+    }, true);
+    pf.addEventListener('input', (e) => {
+      if (e.target.name === 'frm' || e.target.name === 'to') e.target.closest('label').classList.remove('is-missing');
+    });
+  }
   document.querySelectorAll('form').forEach((f) => f.addEventListener('submit', () => {
     const b = f.querySelector('button[data-busy]');
     if (b) { b.dataset.label = b.textContent; b.textContent = b.dataset.busy; b.classList.add('busy'); setTimeout(() => { b.disabled = true; }, 0); }

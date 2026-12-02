@@ -38,7 +38,7 @@ class Exposure:
     courier_isk: float = 0.0
     jobs: int = 0
     job_isk: float = 0.0
-    hauled_month: float = 0.0
+    hauled_30d: float = 0.0       # rolling: the last 30 days, never resets on the 1st
     hauled_all: float = 0.0
     daily: list[dict] = field(default_factory=list)   # last 30 days, for the chart
 
@@ -53,16 +53,16 @@ def summary(db: Session, now: datetime, days: int = 30) -> Exposure:
     out.jobs, out.job_isk = len(held), sum(j.exposure_isk for j in held)
     out.now = (out.courier_isk or 0) + out.job_isk
 
-    month_start = now.replace(day=1, hour=0, minute=0, second=0, microsecond=0)
+    since = now - timedelta(days=30)
     courier_done = select(func.coalesce(func.sum(Contract.collateral_isk), 0)).where(
         Contract.type == "courier", Contract.status.in_(FINISHED))
     out.hauled_all = db.scalar(courier_done) or 0
-    out.hauled_month = db.scalar(courier_done.where(Contract.date_completed >= month_start)) or 0
+    out.hauled_30d = db.scalar(courier_done.where(Contract.date_completed >= since)) or 0
     for j in db.scalars(select(BulkJob).where(BulkJob.status == "delivered")):
         v = _job_value(j)
         out.hauled_all += v
-        if j.delivered_at and j.delivered_at >= month_start:
-            out.hauled_month += v
+        if j.delivered_at and j.delivered_at >= since:
+            out.hauled_30d += v
     out.daily = daily(db, now, days)
     return out
 
@@ -99,12 +99,12 @@ def daily(db: Session, now: datetime, days: int = 30) -> list[dict]:
 
 
 def per_customer(db: Session) -> dict[int, dict]:
-    """issuer_id -> {exposure, hauled, bulk_jobs, bulk_m3} including bulk jobs."""
+    """issuer_id -> {exposure, hauled, bulk_jobs, bulk_m3, bulk_moved_m3 (delivered only)} including bulk jobs."""
     out: dict[int, dict] = {}
 
     def row(cid):
         return out.setdefault(cid, {"exposure": 0.0, "hauled": 0.0, "bulk_jobs": 0,
-                                    "bulk_m3": 0.0, "bulk_earned": 0.0})
+                                    "bulk_m3": 0.0, "bulk_moved_m3": 0.0, "bulk_earned": 0.0})
     for cid, status, coll in db.execute(select(Contract.issuer_id, Contract.status,
                                                Contract.collateral_isk).where(
             Contract.type == "courier", Contract.status.in_(("in_progress",) + FINISHED))):
@@ -121,6 +121,7 @@ def per_customer(db: Session) -> dict[int, dict]:
             r["exposure"] += j.exposure_isk
         elif j.status == "delivered":
             r["hauled"] += _job_value(j)
+            r["bulk_moved_m3"] += j.m3
             r["bulk_earned"] += j.earned_isk
     return out
 

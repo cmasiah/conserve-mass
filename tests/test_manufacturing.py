@@ -364,7 +364,9 @@ def test_plan_waves_rows_and_bought_parts(client, seeded, monkeypatch):
     data = mfg.project_data(mfg.draft(seeded))
     res = mfg.compute(seeded, data)
     sp = mfg_slots.plan_slots(seeded, res.plan, res.names)
-    pv = _plan_view(res, sp, _build_order(res), {}, mfg.recipes(seeded))
+    groups = {st.type_id: "Capital Parts" for st in res.plan.steps}
+    pv = _plan_view(res, sp, _build_order(res), {}, mfg.recipes(seeded), None, groups)
+    before = [r["type_id"] for g in pv["groups"] for r in g["rows"]]
     assert [w["n"] for w in pv["waves"]] == [1, 2, 3] and [r["type_id"] for r in pv["rows"]][-1] == HULL
     assert not any(r["buy"] for r in pv["rows"])
     # Flip a part to Buy from the plan list: it stays listed, as a Buy row, without runs.
@@ -372,9 +374,12 @@ def test_plan_waves_rows_and_bought_parts(client, seeded, monkeypatch):
     seeded.expire_all()
     data = mfg.project_data(mfg.draft(seeded))
     res = mfg.compute(seeded, data)
-    pv = _plan_view(res, mfg_slots.plan_slots(seeded, res.plan, res.names), _build_order(res), {}, mfg.recipes(seeded))
+    pv = _plan_view(res, mfg_slots.plan_slots(seeded, res.plan, res.names), _build_order(res), {}, mfg.recipes(seeded),
+                    None, groups)
+    after = [r["type_id"] for g in pv["groups"] for r in g["rows"]]
+    assert after == [t for t in before if t in after] and PART in after          # a switched row keeps its place
     row = next(r for r in pv["rows"] if r["type_id"] == PART)
-    assert row["buy"] and row["runs"] == 0 and row["qty"] > 0 and 'class="is-buy' in client.get("/industry/manufacturing").text
+    assert row["buy"] and row["runs"] == 0 and row["qty"] > 0 and 'class="pg-item is-buy' in client.get("/industry/manufacturing").text
 
 
 def test_a_bought_part_still_shows_what_it_would_need(client, seeded, monkeypatch):
@@ -772,7 +777,7 @@ def test_slot_plan_uses_each_characters_skills_and_slots(client, seeded, monkeyp
     assert sp.stages[2]["seconds"] == pytest.approx(one)
     assert sp.total_seconds == pytest.approx(sum(s["seconds"] for s in sp.stages))
     page = client.get("/industry/manufacturing").text
-    assert "Slot plan" not in page and "Everything done in" in page and "Characters · 2 in" in page and "cc-slots mfg short" in page and "cc-slots react short" in page
+    assert "Slot plan" not in page and "Everything done in" in page and "Characters <span aria-hidden=\"true\">›</span>" in page and "· 2 in" not in page and 'class="dsl-row dsl-head"' in page and "<span>Manufacturing</span><span>Reactions</span>" in page and "cc-slots mfg short" in page and "cc-slots react short" in page
     # The kept-free slot only takes jobs done within 20h (here: none), unless nothing else can.
     monkeypatch.setattr(mfg_slots, "RESERVE_HOURS", 0)
     kept = mfg_slots.plan_slots(seeded, res.plan, res.names)
@@ -952,7 +957,7 @@ def test_top_products_have_no_build_buy_and_progress_is_gone(client, seeded, mon
     _naglfar_x2(client, seeded, monkeypatch)
     page = client.get("/industry/manufacturing").text
     top = page.split('id="finals"')[1].split('id="sc-view"')[0]
-    top_tile = top.split('<div class="tr-node fp-group">')[1].split('<div class="tr-kids">')[0]
+    top_tile = top.split('<div class="tr-node fp-group"')[1].split('<div class="tr-kids">')[0]
     assert "fp-slide" not in top_tile and "Next →" in page and "Complete →" not in page
     assert 'id="ledger"' not in page and "Start tracking" not in page
     from pathlib import Path          # parts wrap into rows on one trunk instead of scrolling sideways
@@ -965,10 +970,11 @@ def test_build_tab_freshness_indices_and_kpi_actions(client, seeded, monkeypatch
     _naglfar_x2(client, seeded, monkeypatch)
     page = client.get("/industry/manufacturing").text
     assert "Build data" in page and "System cost indices" in page and 'data-copy="' in page
-    for target in ("buy", "plan", "blueprints", "money"):
+    for target in ("buy", "plan", "money"):
         assert f'data-go="{target}"' in page and f'id="{target}"' in page
-    assert page.count('class="kpi kpi-link') == 6                    # sales folded into profit
-    assert "total sales, after fees" in page and "on build cost" in page and "why?" not in page
+    assert 'data-go="blueprints"' not in page                        # copy costs only show once one is set
+    assert page.count('class="kpi kpi-link') == 5                    # sales folded into profit
+    assert "total sales, after costs/fees" in page and "on build cost" in page and "why?" not in page
     assert "kpi-pl gain" in page or "kpi-pl loss" in page and "hsla(" not in page.split('kpi-profit')[1][:400]
     for g in ("g-materials", "g-exec", "g-money"):
         assert f'<details class="mgroup" id="{g}">' in page
@@ -1250,8 +1256,8 @@ def test_build_in_another_hub_compares_moves_and_hauls(client, seeded, monkeypat
     part_step = next(st for st in res2.plan.steps if st.type_id == PART)
     assert "R3W" in part_step.facility.name and res2.job_cost_before < res.job_cost_before
     page = client.get("/industry/manufacturing").text
-    assert "Built elsewhere" in page and "↩ Move back" in page       # the row stays, with its undo
-    assert page.count('class="moved-bar') == 1 and 'class="icon-btn pl-undo"' in page   # the Plan's own undo sits by the dropdown
+    assert "↩ Move back" in page and "↩ Undo All" in page   # the row stays, with its undo
+    assert 'class="moved-bar' not in page and 'class="icon-btn pl-undo"' in page and 'data-tbl-fold="where-build"' in page   # the Plan's own undo sits by the dropdown
     # The hull can't be moved, and a planning-only hub can't be built in.
     client.post("/industry/manufacturing/build-in", data={"csrf": csrf, "type_id": HULL, "system_id": "30000002"})
     client.post("/industry/manufacturing/build-in", data={"csrf": csrf, "type_id": PART, "system_id": "30000003"})
@@ -1306,3 +1312,52 @@ def test_buy_list_offers_parts_nobody_can_build_and_ones_you_keep_buying(client,
     assert "usually buy" in listed()[PART]["why"]
     assert 'id="buy-list"' in client.get("/industry/manufacturing").text
     assert HULL not in listed({HULL})                        # the products themselves never appear
+
+
+def test_drilldown_hides_grandchildren_through_the_wrapped_rows_and_trunk_fits_last_row():
+    from pathlib import Path
+    css = Path("app/web/static/manufacturing.css").read_text()
+    assert ".sc-view .sc-node > .tr-kids > .tr-row > .tr-kid > .sc-node > .tr-kids { display: none; }" in css
+    assert "bottom: var(--last-row, 75px)" in css
+    assert "--last-row" in Path("app/web/static/manufacturing.js").read_text()
+
+
+def test_groups_run_production_materials_money_then_the_build_plan(client, seeded, monkeypatch):
+    _naglfar_x2(client, seeded, monkeypatch)
+    page = client.get("/industry/manufacturing").text
+    at = [page.index(f'id="{g}"') for g in ("g-exec", "g-materials", "g-money", "g-plan")]
+    assert at == sorted(at)
+    assert page.index('id="plan"') > page.index('id="g-plan"') and "Build Plan" in page
+    assert 'data-fold="' in page          # the top tile folds the tree instead of opening a drill-down
+
+
+def test_bought_tiles_explain_their_price_and_shipping():
+    from app.web.routes.manufacturing import _buy_tips
+    det = {"base": 1000.0, "ship": 250.0, "volume": 0.5, "ship_m3": 200.0, "ship_coll": 0.5, "category": "datacores",
+           "source": "Jita sell orders, 3 deep",
+           "depth": {"orders": 3, "worst": 1100.0, "top": 950.0, "listed": 40, "short": True}}
+    price_tip, ship_tip = _buy_tips(det, False)
+    assert "3 orders used" in price_tip and "Not enough listed" in price_tip and "Plus shipping" in price_tip
+    assert "200 ISK/m³" in ship_tip and "Datacores setting" in ship_tip and "JBV" in ship_tip
+    assert _buy_tips({**det, "ship": 0.0}, False)[1] == ""        # no shipping, no shipping badge text
+
+
+def test_items_are_grouped_foldable_and_assignable_by_group(client, seeded, monkeypatch):
+    from pathlib import Path
+    csrf = _naglfar_x2(client, seeded, monkeypatch)
+    page = client.get("/industry/manufacturing").text
+    assert 'class="pg"' in page and 'class="pg-head"' in page and 'data-fold="mfg-items"' in page and "data-pgroups" in page
+    js = Path("app/web/static/tables.js").read_text()
+    assert "cmassPlanGroups" in js and "cmassFolds" in js
+    r = client.post("/industry/manufacturing/assign-bulk", data={"csrf": csrf, "ids": f"{PART},{GEL}", "character_id": "99"})
+    assert r.status_code in (200, 303)
+    seeded.expire_all()
+    from app.services import mfg
+    assert mfg.project_data(mfg.draft(seeded))["assign"] == {str(PART): 99, str(GEL): 99}
+    assert mfg.settings(seeded)["builder_picks"][str(PART)] == 99
+
+
+def test_side_window_closes_on_escape_or_outside_click():
+    from pathlib import Path
+    js = Path("app/web/static/manufacturing.js").read_text()
+    assert "e.key !== 'Escape'" in js and "outside an open side window" in js

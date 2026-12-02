@@ -387,7 +387,7 @@ def _page(loop: asyncio.AbstractEventLoop, request: Request, tab: str, db: Sessi
         ctx["res"] = res
         ctx["row_names"] = mfg.names(db, {r["type_id"] for r in data["rows"]})
         ctx["tree"] = _tree(db, res, data)
-        ctx["finals"] = _finals(res, data, ctx["row_names"], mfg.recipes(db), ctx["tree"])
+        ctx["finals"] = _finals(res, data, ctx["row_names"], mfg.recipes(db), ctx["tree"], s)
         ctx["build_order"] = _build_order(res)
         ctx.update(_price_ctx(db, data))
         ctx["buy_rows"] = _buy_rows(db, res)
@@ -435,7 +435,8 @@ def _page(loop: asyncio.AbstractEventLoop, request: Request, tab: str, db: Sessi
         cmp_rows = mfg.hub_compare(db, res, data)
         ctx["hub_cmp"] = {c["type_id"]: c for c in cmp_rows}
         ctx["plan_view"] = _plan_view(res, ctx["slots"], ctx["build_order"], ctx["hub_cmp"], mfg.recipes(db),
-                                      _picks(data, s))
+                                      _picks(data, s),
+                                      supply.groups_for(db, set(res.plan.buy) | {st.type_id for st in res.plan.steps}))
         hub_names = {h.system_id: h.name for h in mfg.hub_systems(db)}
         ctx["where_moved"] = [{"type_id": t, "name": res.names.get(t, str(t)), "hub": hub_names.get(sid, "?")}
                               for t, sid in (res.build_in or {}).items()]
@@ -620,7 +621,37 @@ def _tree(db: Session, res: mfg.Result, data: dict) -> list[dict]:
     return out
 
 
-def _finals(res: mfg.Result, data: dict, names: dict, rec: dict, tree: list[dict] | None = None) -> list[dict]:
+def _buy_tips(det: dict, item_set: bool) -> tuple[str, str]:
+    """Hover texts for a bought tile: (what the $ says: where the price comes from, market
+    depth), (what the ship badge says: how shipping was worked out)."""
+    from app.utils import fmt_isk
+    if not det or not det.get("base"):
+        return "", ""
+    lines = [det.get("source") or "Price", f"Price each: {fmt_isk(det['base'])}"]
+    d = det.get("depth")
+    if d:
+        lines.append(f"Cheapest sell order {fmt_isk(d['top'])}, worst one needed {fmt_isk(d['worst'])}")
+        lines.append(f"{d['orders']} order{'s' if d['orders'] != 1 else ''} used, {d['listed']:,} units listed")
+        if d.get("short"):
+            lines.append("Not enough listed for the amount needed: the rest is priced at the worst order")
+    if det.get("ship"):
+        lines.append(f"Plus shipping {fmt_isk(det['ship'])} = {fmt_isk(det['base'] + det['ship'])} each")
+    label = dict(supply.CATEGORIES).get(det.get("category") or "other", "its")
+    ship_tip = ""
+    if det.get("ship"):
+        ship_tip = "\n".join([
+            "Shipping from Jita is added to the price",
+            f"{fmt_isk(det['base'])} + {fmt_isk(det['ship'])} shipping = {fmt_isk(det['base'] + det['ship'])} each",
+            f"Shipping = {det.get('volume') or 0:,.2f} m³ × {det.get('ship_m3') or 0:,.0f} ISK/m³ "
+            f"+ {det.get('ship_coll') or 0:g}% of the price (collateral)",
+            ("You set this item to depth + shipping" if item_set else
+             f"It follows the {label} setting (Settings › Buying)"),
+            "To buy it locally instead, use ↻ on the tile to switch to JBV"])
+    return "\n".join(lines), ship_tip
+
+
+def _finals(res: mfg.Result, data: dict, names: dict, rec: dict, tree: list[dict] | None = None,
+            settings: dict | None = None) -> list[dict]:
     """One group per final product (identical build-list rows merged): the product as a tile,
     then every part it needs, added up for the whole quantity. A tile says how many are
     needed, how much of that is already in stock, and whether it is set to be bought."""
@@ -636,11 +667,13 @@ def _finals(res: mfg.Result, data: dict, names: dict, rec: dict, tree: list[dict
         have = res.stock.get(tid, 0)
         det = res.price_detail.get(tid) or {}
         short = det.get("short") or "JBV"
+        price_tip, ship_tip = _buy_tips(det, str(tid) in ((settings or {}).get("item_sources") or {}))
         return {"type_id": tid, "name": name or names.get(tid) or res.names.get(tid, f"Type {tid}"), "qty": qty,
                 "have": have, "pct": min(100, have * 100 // qty) if qty else 0, "full": qty > 0 and have >= qty,
                 "made": tid in rec, "never": tid in never, "buy": raw or tid in buy or tid in never,
                 "price": res.price.get(tid, 0), "short": short, "fixed": bool(det.get("fixed")),
-                "imported": short.endswith("ship"), "key": key, "raw": raw, **extra}
+                "imported": short.endswith("ship"), "src": short.replace("ship", "Ship"),
+                "price_tip": price_tip, "ship_tip": ship_tip, "key": key, "raw": raw, **extra}
 
     def chain(n: dict, key: str) -> dict:
         """A node and everything under it: made parts first, then the raw materials, each
@@ -712,7 +745,7 @@ def _prefer(res: mfg.Result, data: dict, s: dict | None = None) -> dict[int, lis
 
 
 def _plan_view(res: mfg.Result, sp, order: list[list[dict]], hub_cmp: dict, rec: dict,
-               assign: dict | None = None) -> dict:
+               assign: dict | None = None, groups: dict[int, str] | None = None) -> dict:
     """The plan: one row per item (build or buy), the build in waves, and a card per
     character who was given jobs."""
     wave_of = {it["type_id"]: n for n, items in enumerate(order, 1) for it in items}
@@ -779,7 +812,28 @@ def _plan_view(res: mfg.Result, sp, order: list[list[dict]], hub_cmp: dict, rec:
         cards.append({"id": b.character.character_id, "name": b.character.name, "home": b.home, "jobs": len(b.jobs),
                       "busy_until": max(j["end"] for j in b.jobs), "dots": dots, "implants": b.relevant_implants()})
     total = sp.total_seconds if sp else sum(w["seconds"] for w in waves)
-    return {"rows": sorted(rows.values(), key=lambda r: (r["wave"], r["name"])), "waves": waves, "cards": cards,
+    # Items by their game group. Order never depends on build-or-buy (a row you switch stays
+    # where it is): groups A-Z, items A-Z inside them.
+    by_group: dict[str, list[dict]] = {}
+    for r in rows.values():
+        r["group"] = (groups or {}).get(r["type_id"]) or "Other"
+        by_group.setdefault(r["group"], []).append(r)
+    grouped = []
+    for name in sorted(by_group, key=str.lower):
+        items = sorted(by_group[name], key=lambda r: r["name"].lower())
+        built = [r for r in items if not r["buy"]]
+        # Who could take the whole group: each character with the items they can build.
+        who_can: dict[int, dict] = {}
+        for r in built:
+            for o in r.get("options", []):
+                e = who_can.setdefault(o["id"], {"id": o["id"], "name": o["name"], "home": o["home"], "ids": []})
+                e["ids"].append(r["type_id"])
+        grouped.append({"name": name, "rows": items, "n": len(items), "n_buy": len(items) - len(built),
+                        "runs": sum(r["runs"] for r in built), "njobs": sum(r["njobs"] for r in built),
+                        "ids": [r["type_id"] for r in built],
+                        "who": sorted(who_can.values(), key=lambda e: (not e["home"], e["name"]))})
+    return {"rows": sorted(rows.values(), key=lambda r: (r["wave"], r["name"])), "groups": grouped,
+            "waves": waves, "cards": cards,
             "total": total, "unused": (len(sp.builders) - len(cards)) if sp else 0}
 
 
@@ -1257,6 +1311,28 @@ def set_assign(request: Request, csrf: str = Form(""), type_id: int = Form(0), c
     else:
         picks.pop(str(type_id), None)
         kept.pop(str(type_id), None)
+    data["assign"] = picks
+    mfg.save_settings(db, {"builder_picks": kept})
+    mfg.save_project_data(row, data)
+    db.commit()
+    return _back(request, anchor="plan")
+
+
+@router.post("/assign-bulk")
+def set_assign_bulk(request: Request, csrf: str = Form(""), ids: str = Form(""), character_id: str = Form(""),
+                    db: Session = Depends(get_db)):
+    """Give a whole group of items to one character: `ids` are the items they can build."""
+    require_csrf(request, csrf)
+    row = mfg.draft(db)
+    data = mfg.project_data(row)
+    picks = dict(data.get("assign") or {})
+    kept = dict(mfg.settings(db).get("builder_picks") or {})
+    for t in (x for x in ids.split(",") if x.strip().isdigit()):
+        if character_id.isdigit():
+            picks[t] = kept[t] = int(character_id)
+        else:
+            picks.pop(t, None)
+            kept.pop(t, None)
     data["assign"] = picks
     mfg.save_settings(db, {"builder_picks": kept})
     mfg.save_project_data(row, data)

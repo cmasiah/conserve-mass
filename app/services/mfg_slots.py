@@ -94,6 +94,7 @@ class SlotPlan:
     skill_names: dict[int, str]
     can_do: dict[int, list[int]] = field(default_factory=dict)    # product -> characters able to build it
     nobody: set[int] = field(default_factory=set)   # products no tracked character has the skills for
+    left_out_builders: list[Builder] = field(default_factory=list)   # the left-out ones with their slots, for the side window
 
 
 def requirements(db: Session, blueprints: set[int]) -> dict[tuple[int, str], dict[int, int]]:
@@ -235,4 +236,5 @@ def plan_slots(db: Session, plan: calc.Plan, names: dict[int, str], left_out: se
     nobody = {st.type_id for st in plan.steps
               if not any(b.can(reqs.get((st.recipe.blueprint_type_id, st.recipe.activity), {}))
                          for b in everyone)} if everyone else set()
-    return SlotPlan(bs, skipped, stages, unassigned, total, floor, skill_names, can_do, nobody)
+    return SlotPlan(bs, skipped, stages, unassigned, total, floor, skill_names, can_do, nobody,
+                    [b for b in everyone if b.character.character_id in left_out])

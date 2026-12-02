@@ -268,6 +268,13 @@ def return_dismiss(request: Request, job_id: int, cid: int, csrf: str = Form("")
 
 # ------------------------------------------------------------------ haul planner (phase 3)
 
+def _num_or_zero(v) -> float:
+    try:
+        return max(0.0, float(str(v or "0").replace(",", "")))
+    except ValueError:
+        return 0.0
+
+
 def _opts(db: Session) -> dict:
     from app.services.haul_plan import STATE_KEY
     from app.services.jump import _get_json
@@ -280,8 +287,15 @@ def _save_opts(db: Session, st: dict) -> None:
     _set_json(db, STATE_KEY, st)
 
 
+def sysname_of(db: Session, system_id) -> str:
+    from app.models import MapSystem
+    ms = db.get(MapSystem, int(system_id)) if system_id else None
+    return ms.name if ms else ""
+
+
 @router.get("/hauls/plan")
-async def planner(request: Request, job: int = 0, db: Session = Depends(get_db)):
+async def planner(request: Request, job: int = 0, frm: str = "", to: str = "",
+                  db: Session = Depends(get_db)):
     from app.models import JumpPilot
     from app.services import bulk_plan, jf_fleet
     from app.services import haul_plan as hp
@@ -295,16 +309,34 @@ async def planner(request: Request, job: int = 0, db: Session = Depends(get_db))
         chosen.append(job)
         st["jobs"] = chosen
         _save_opts(db, st)
-    if not chosen and open_jobs:
+    if frm or to:                         # from the Route calculator: a one-off run, both ends typed
+        from app.services.jump import find_system
+        a, b = find_system(db, frm) if frm else None, find_system(db, to) if to else None
+        st["custom"] = {"sys": a.system_id if a else None, "to": b.system_id if b else None,
+                        "m3": (st.get("custom") or {}).get("m3", 0), "value": (st.get("custom") or {}).get("value", 0)}
+        st["jobs"], st["couriers"], st["stops"] = [], [], None
+        chosen = []
+        _save_opts(db, st)
+    courier_ids = [int(i) for i in st.get("couriers", [])]
+    custom = st.get("custom") or None
+    if not chosen and open_jobs and not courier_ids and not custom:
         chosen = [open_jobs[0].id]
+    from app.models import Customer
+    blocked = select(Customer.character_id).where(Customer.blocked.is_(True))
+    open_couriers = db.scalars(select(Contract).where(
+        Contract.type == "courier", Contract.status.in_(("outstanding", "in_progress")),
+        Contract.issuer_id.not_in(blocked)).order_by(Contract.date_issued)).all()
+    courier_ids = [i for i in courier_ids if i in {c.contract_id for c in open_couriers}]
     db.commit()
     await jsvc.ensure_incursions(30)
-    if st.get("start", "here") == "here":
+    if st.get("start", "home") == "here":
         await jf_fleet.refresh_live([jp.character_id for jp in db.scalars(select(JumpPilot))])
     profs = [p for p in jsvc.profiles(db, enabled_only=True) if p.ready]
     use = set(st.get("pilots") or [p.character_id for p in profs])
     pilots = [p for p in profs if p.character_id in use]
-    stops = hp.stops_for(db, chosen)
+    stops = hp.stops_for(db, chosen, courier_ids, custom)
+    if custom and not (custom.get("to") and custom.get("m3")) and not chosen and not courier_ids:
+        stops = []                         # a one-off run needs both ends and a load before it's planned
     taken = {int(k): v for k, v in (st.get("taken") or {}).items()}
     for s in stops:                       # part of a big pickup already hauled this session
         s.m3 = max(0.0, s.m3 - taken.get(s.key, 0))
@@ -314,11 +346,16 @@ async def planner(request: Request, job: int = 0, db: Session = Depends(get_db))
     first_job = db.get(BulkJob, chosen[0]) if chosen else None
     # The job's own destination (from its contracts, or what you set on the job) unless
     # you picked something else here for this job.
-    picked_dest = st.get("dest") if (first_job and st.get("dest_job") == first_job.id) else None
-    dest_id = picked_dest or (first_job.dest_system_id if first_job and first_job.dest_system_id
-                              else (hubs[1].system_id if len(hubs) > 1 else (hubs[0].system_id if hubs else None)))
+    picked_dest = st.get("dest") if ((first_job and st.get("dest_job") == first_job.id)
+                                     or (not first_job and st.get("dest"))) else None
+    # Couriers go where their contracts say (the first one's drop-off), a one-off run where you typed.
+    courier_to = next((c.end_location.system_id for c in open_couriers
+                       if c.contract_id in courier_ids and c.end_location and c.end_location.system_id), None)
+    dest_id = picked_dest or (first_job.dest_system_id if first_job and first_job.dest_system_id else None) \
+        or (None if first_job else (courier_to or (custom or {}).get("to"))) \
+        or (hubs[1].system_id if len(hubs) > 1 else (hubs[0].system_id if hubs else None))
     home_id = hubs[0].system_id if hubs else None
-    start = st.get("start", "here")
+    start = st.get("start", "home")
     pos = jf_fleet.positions(db, pilots)
     if start == "here":
         start_of = {cid: v["system_id"] for cid, v in pos.items()}
@@ -327,7 +364,7 @@ async def planner(request: Request, job: int = 0, db: Session = Depends(get_db))
     else:
         sid = home_id if start == "home" else int(start)
         start_of = {p.character_id: sid for p in pilots}
-    end = st.get("end", "stay")
+    end = st.get("end", "home")
     end_id = None if end == "stay" else (home_id if end == "home" else int(end))
     data, price, map_json, map_steps = None, None, None, []
     if dest_id and sel and pilots:
@@ -340,11 +377,16 @@ async def planner(request: Request, job: int = 0, db: Session = Depends(get_db))
         home = hp.leg_totals(data["trips"])
         price["home"] = bulk_plan.price_breakdown(db, home, 0, 0) if home["jumps"] else None
         price["jobs"] = _split(db, sel, price)
+        price["elsewhere"] = sorted({c.end_location.name for c in open_couriers
+                                     if c.contract_id in courier_ids and c.end_location and c.end_location.system_id
+                                     and c.end_location.system_id != dest_id})
         map_json, map_steps = hp.map_payload(db, data)
         data["timeline"] = hp.timeline(data)
     sysname = {s.system_id: s.name for s in db.scalars(select(MapSystem).where(
         MapSystem.system_id.in_({v for v in (st.get("via") or {}).values()} | {x for x in [dest_id, end_id] if x})))}
     return render(request, "hauls_plan.html", st=st, open_jobs=open_jobs, chosen=chosen, stops=stops,
+                  open_couriers=open_couriers, courier_ids=courier_ids, custom=custom,
+                  custom_from=sysname_of(db, (custom or {}).get("sys")), custom_to=sysname_of(db, (custom or {}).get("to")),
                   picked=picked, pilots_all=profs, use=use, pos=pos, hubs=hubs, dest_id=dest_id,
                   start=start, end=end, end_id=end_id, data=data, price=price, map_json=map_json,
                   map_steps=map_steps, sysname=sysname, inc=jsvc.incursions(db), summaries={j.id: hauls.summary(db, j) for j in open_jobs},
@@ -360,16 +402,25 @@ def _split(db: Session, stops, price: dict) -> list[dict]:
     for s in stops:
         for cid in s.contracts:
             c = db.get(Contract, cid)
-            if c is None or c.job_id is None:
+            if c is None:
                 continue
-            r = per.setdefault(c.job_id, {"m3": 0.0, "value": 0.0})
+            if c.job_id is not None:
+                r = per.setdefault(("job", c.job_id), {"m3": 0.0, "value": 0.0})
+                r["value"] += c.value_isk or 0
+            else:
+                r = per.setdefault(("courier", cid), {"m3": 0.0, "value": 0.0})
+                r["value"] += c.collateral_isk or 0
             r["m3"] += c.volume_m3 or 0
-            r["value"] += c.value_isk or 0
+        if s.custom:
+            r = per.setdefault(("custom", 0), {"m3": 0.0, "value": 0.0})
+            r["m3"] += s.m3
+            r["value"] += s.value
     out = []
-    for jid, r in per.items():
-        job = db.get(BulkJob, jid)
+    for (what, ident), r in per.items():
         cost = shared * r["m3"] / m3 + price["risk_pct"] / 100 * r["value"]
-        out.append({"job": job, "m3": r["m3"], "cost": cost})
+        out.append({"job": db.get(BulkJob, ident) if what == "job" else None,
+                    "courier": db.get(Contract, ident) if what == "courier" else None,
+                    "custom": what == "custom", "m3": r["m3"], "cost": cost})
     return sorted(out, key=lambda r: -r["m3"])
 
 
@@ -382,9 +433,21 @@ async def planner_save(request: Request, db: Session = Depends(get_db)):
     st = _opts(db)
     if "jobs_form" in form:
         jobs = [int(x) for x in form.getlist("job") if str(x).isdigit()]
-        if jobs != (st.get("jobs") or []):
-            st["jobs"] = jobs
-            st["stops"] = None                        # new jobs: every pickup again
+        couriers = [int(x) for x in form.getlist("courier") if str(x).isdigit()]
+        typed_from = str(form.get("custom_from", "")).strip()
+        typed_to = str(form.get("custom_to", "")).strip()
+        custom = None
+        if typed_from or typed_to:
+            a, b = find_system(db, typed_from) if typed_from else None, find_system(db, typed_to) if typed_to else None
+            bad = [t for t, ms in ((typed_from, a), (typed_to, b)) if t and ms is None]
+            if bad:
+                flash(request, f"Unknown system: {bad[0]}", "error")
+                return _back("/hauls/plan")
+            custom = {"sys": a.system_id if a else None, "to": b.system_id if b else None,
+                      "m3": _num_or_zero(form.get("custom_m3")), "value": _isk(str(form.get("custom_value", ""))) or 0.0}
+        if (jobs, couriers, custom) != (st.get("jobs") or [], st.get("couriers") or [], st.get("custom")):
+            st["jobs"], st["couriers"], st["custom"] = jobs, couriers, custom
+            st["stops"] = None                        # new picks: every pickup again
     if "stops_form" in form:
         st["stops"] = [int(x) for x in form.getlist("stop") if str(x).isdigit()]
         st["jfs_at"] = {k[4:]: int(v) for k, v in form.items() if k.startswith("jfs_") and str(v).isdigit() and int(v) > 0}
@@ -407,12 +470,21 @@ async def planner_save(request: Request, db: Session = Depends(get_db)):
                     flash(request, f"Unknown system: {typed}", "error")
                     return _back("/hauls/plan")
                 val = str(ms.system_id)
-            st[key] = val or ("here" if key == "start" else "stay")
+            st[key] = val or ("home" if key == "start" else "home")
         dest = str(form.get("dest", ""))
         jobs_now = st.get("jobs") or []
         fj = db.get(BulkJob, jobs_now[0]) if jobs_now else None
+        typed_dest = str(form.get("dest_sys", "")).strip()
+        if typed_dest:
+            ms = find_system(db, typed_dest)
+            if ms is None:
+                flash(request, f"Unknown system: {typed_dest}", "error")
+                return _back("/hauls/plan")
+            dest = str(ms.system_id)
         if dest.isdigit() and fj and int(dest) != fj.dest_system_id:
             st["dest"], st["dest_job"] = int(dest), fj.id
+        elif dest.isdigit() and not fj and (st.get("couriers") or st.get("custom")):
+            st["dest"], st["dest_job"] = int(dest), None
         else:
             st["dest"], st["dest_job"] = None, None
         st["pilots"] = [int(x) for x in form.getlist("pilot") if str(x).isdigit()] or None
@@ -463,9 +535,11 @@ async def planner_done(request: Request, db: Session = Depends(get_db)):
     fuel = {k[5:]: int(v) for k, v in form.items() if k.startswith("fuel_") and str(v).isdigit()}
     jumps = int(form.get("jumps", 0) or 0)
     kind = "home" if form.get("kind") == "home" else "trip"
-    haul_pricing.record_trip(db, kind, fuel, jumps, list(moved.items()), st.get("jobs") or [])
+    haul_pricing.record_trip(db, kind, fuel, jumps, list(moved.items()), st.get("jobs") or [],
+                             courier_ids=st.get("couriers") or [], custom=st.get("custom"))
     taken = {int(k): v for k, v in (st.get("taken") or {}).items()}
-    left = {s.key: s.m3 - taken.get(s.key, 0) for s in hp.stops_for(db, st.get("jobs") or [])}
+    left = {s.key: s.m3 - taken.get(s.key, 0)
+            for s in hp.stops_for(db, st.get("jobs") or [], st.get("couriers") or [], st.get("custom"))}
     keys = set()
     for k, m3 in moved.items():
         if m3 + 1 >= left.get(k, 0):              # all of it: the pickup is cleared
@@ -478,6 +552,14 @@ async def planner_done(request: Request, db: Session = Depends(get_db)):
     for job in db.scalars(select(BulkJob).where(BulkJob.id.in_(st.get("jobs") or []))):
         for key in {c.start_location_id for c in job.live} & keys:
             hauls.set_cleared(db, job, key, True)
+    if kind != "home":                      # couriers and one-off runs: delivered, out of the plan
+        done_couriers = {c.contract_id for c in db.scalars(select(Contract).where(
+            Contract.contract_id.in_(st.get("couriers") or []))) if c.start_location_id in keys}
+        if done_couriers:
+            st["couriers"] = [i for i in st["couriers"] if i not in done_couriers]
+        if st.get("custom") and st["custom"].get("sys") in keys:
+            st["custom"] = None
+        _save_opts(db, st)
     db.commit()
     if kind == "home":
         flash(request, "Leg home done: its cost is booked on the jobs.")

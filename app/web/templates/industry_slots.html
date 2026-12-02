@@ -100,8 +100,8 @@
     {%- endmacro %}
     {{ sorth('name', 'Character') }}
     {{ sorth('manufacturing', 'Manufacturing') }}
-    {{ sorth('science', 'Research') }}
     {{ sorth('reactions', 'Reactions') }}
+    {{ sorth('science', 'Research') }}
     {{ sorth('capital', 'Capital Construction') }}
     <th>Synced</th>
   </tr></thead>
@@ -111,8 +111,8 @@
       <td><img src="https://images.evetech.net/characters/{{ r.character.character_id }}/portrait?size=32" width="24" height="24" style="border-radius:50%;vertical-align:middle" alt="">
         {{ r.character.name }}</td>
       <td>{{ slotcell(r, 'manufacturing') }}</td>
-      <td>{{ slotcell(r, 'science') }}</td>
       <td>{{ slotcell(r, 'reactions') }}</td>
+      <td>{{ slotcell(r, 'science') }}</td>
       <td>{% if r.has_skills %}
             {%- set capq = r.queued.get('Capital Ship Construction', 0) %}
             <span class="tip capcell" tabindex="0">
