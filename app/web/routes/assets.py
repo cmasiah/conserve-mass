@@ -521,6 +521,26 @@ def watched_by_site(db: Session) -> dict[tuple[int, int], dict[int, int]]:
     return dict(out)
 
 
+def watched_character_hangars(db: Session, flags: tuple[str, ...]) -> dict[tuple[int, int], dict[int, int]]:
+    """{(character id, structure id): {type: units}}: what characters keep in their own
+    hangars, counting only what sits inside a watched place (never the rest of their assets)."""
+    stmt = select(Asset.type_id, Asset.site_id, Asset.owner_id, Asset.division, Asset.container_path,
+                  func.sum(Asset.quantity)).where(
+        svc.watch_filter(db), Asset.owner_type == "character", Asset.location_flag.in_(flags),
+        Asset.is_bpc.is_(False)).group_by(Asset.type_id, Asset.site_id, Asset.owner_id, Asset.division,
+                                          Asset.container_path)
+    watches = db.scalars(select(AssetWatch)).all()
+    ctx = {"locations": {loc.location_id: loc for loc in db.scalars(select(Location))}}
+    out: dict[tuple[int, int], dict[int, int]] = defaultdict(dict)
+    for tid, site, oid, div, path, qty in db.execute(stmt):
+        wid, _label = watch_covering(watches, ctx, site, "character", oid, div, path)
+        if wid is None or not qty or site is None:
+            continue
+        d = out[(oid, site)]
+        d[tid] = d.get(tid, 0) + int(qty)
+    return dict(out)
+
+
 def material_places(db: Session, scope: str, ctx: dict) -> dict[int, list[dict]]:
     """Per item type: how much is in each watched place (or, for all assets, each
     structure), biggest first. Goods reserved for open bulk jobs are a negative line, so

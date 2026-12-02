@@ -767,6 +767,8 @@ class Result:
     react_site: int | None = None      # where reactions run, if not the build structure
     site_warn: list = None             # hubs with no structure marked for a job type
     build_in: dict = None              # {product: system id} items moved to another hub
+    hangar_leads: dict = None          # {product: [who holds its materials where]}
+    auto_in: set = None                # moved by itself because someone holds the materials there
 
     @property
     def total(self) -> float:
@@ -817,6 +819,54 @@ def tree_types(rec: dict[int, calc.Recipe], rows: list[dict]) -> set[int]:
         if t in rec:
             stack.extend(rec[t].materials)
     return seen
+
+
+HANGAR_MIN_COVER = 0.25      # a character "has the materials" when they hold this share (by value)
+
+
+def hangar_leads(db: Session, steps, price: dict[int, float], finals: set[int]) -> dict[int, list[dict]]:
+    """Who already has the materials for an item, in a hub's structure: {product: [{character,
+    structure, system, cover}]}, best first. Only characters who can build it count, and only
+    hubs with a manufacturing structure set up (the final products stay home)."""
+    from app.services import mfg_slots
+    hubs = {}
+    for h in hub_systems(db):
+        row = pinned(db, h.system_id, "manufacturing")
+        if row is not None and row.structure_id:
+            hubs[row.structure_id] = h
+    held = supply.character_hangars(db, set(hubs))
+    if not held:
+        return {}
+    bs, _skipped = mfg_slots.builders(db, set(), True)
+    by_char = {b.character.character_id: b for b in bs}
+    reqs = mfg_slots.requirements(db, {st.recipe.blueprint_type_id for st in steps})
+    need: dict[int, dict[int, int]] = {}
+    bp: dict[int, int] = {}
+    for st in steps:
+        if st.recipe.activity != "manufacturing" or st.type_id in finals:
+            continue
+        bp[st.type_id] = st.recipe.blueprint_type_id
+        m = need.setdefault(st.type_id, {})
+        for t, q in st.materials.items():
+            m[t] = m.get(t, 0) + q
+    out: dict[int, list[dict]] = {}
+    for tid, m in need.items():
+        total = sum(q * (price.get(t) or 1.0) for t, q in m.items())
+        if total <= 0:
+            continue
+        req = reqs.get((bp[tid], "manufacturing"), {})
+        cands = []
+        for (cid, site), have in held.items():
+            b = by_char.get(cid)
+            if b is None or not b.can(req):
+                continue
+            cover = sum(min(have.get(t, 0), q) * (price.get(t) or 1.0) for t, q in m.items()) / total
+            if cover >= HANGAR_MIN_COVER:
+                cands.append({"character_id": cid, "name": b.character.name, "structure_id": site,
+                              "system_id": hubs[site].system_id, "hub": hubs[site].name, "cover": cover})
+        if cands:
+            out[tid] = sorted(cands, key=lambda c: (-c["cover"], c["name"]))
+    return out
 
 
 def compute(db: Session, data: dict) -> Result:
@@ -889,6 +939,28 @@ def _compute(db: Session, data: dict) -> Result:
     rows = [{"type_id": r["type_id"], "units": r["units"], "me": r["me"], "te": r["te"],
              "bpo": r.get("bpo", False), "runs_per_job": row_runs(r)}
             for r in data["rows"] if r.get("enabled", True)]
+    groups = supply.groups_for(db, seen)
+    # Components are built by default; the user can flip one to Buy on the production tree.
+    always = {t for t in seen if t in rec and groups.get(t, "") in supply.ALWAYS_BUILD_GROUPS
+              and t not in set(data["buy"])}
+    never = {t for t in seen if t in rec and t not in always and supply.rule_hit(
+        s.get("never_build") or [], t, groups.get(t, ""), tinfo0[t].name if t in tinfo0 else "")}
+    args = dict(buy=(set(data["buy"]) | never) - always, default=calc.Settings(s["me"], s["te"]),
+                reaction_runs=s["reaction_runs"])
+    before = calc.plan(rows, rec, over, facility_for, adjusted, price, **args)
+    # Who already holds the materials where a hub can build: that character builds it, and
+    # the item is built in their hub unless you picked a place yourself (or moved it back).
+    leads = hangar_leads(db, before.steps, price, finals) if data.get("auto_hangar", True) else {}
+    auto_in: set[int] = set()
+    default_sys = m_hub.system_id if m_hub else None
+    for t, cands in leads.items():
+        top = cands[0]
+        if (str(t) not in (data.get("build_in") or {}) and top["system_id"] != default_sys
+                and top["system_id"] in hub_by_id and top["system_id"] not in plan_only):
+            build_in[t] = top["system_id"]
+            auto_in.add(t)
+    if auto_in:
+        before = calc.plan(rows, rec, over, facility_for, adjusted, price, **args)
     choice = supply.stock_choice(data)
     by_site = supply.stock_by_site(db) if choice["mode"] == "watched" else {}
     chosen_sites = {k: d for k, d in by_site.items() if k[0] not in choice["off"]}
@@ -962,15 +1034,6 @@ def _compute(db: Session, data: dict) -> Result:
             for t, n in d.items():
                 on_hand[t] = on_hand.get(t, 0) + n
     coming, jobs = supply.running_jobs(db, rec) if data.get("use_jobs", True) else ({}, {})
-    groups = supply.groups_for(db, seen)
-    # Components are built by default; the user can flip one to Buy on the production tree.
-    always = {t for t in seen if t in rec and groups.get(t, "") in supply.ALWAYS_BUILD_GROUPS
-              and t not in set(data["buy"])}
-    never = {t for t in seen if t in rec and t not in always and supply.rule_hit(
-        s.get("never_build") or [], t, groups.get(t, ""), tinfo0[t].name if t in tinfo0 else "")}
-    args = dict(buy=(set(data["buy"]) | never) - always, default=calc.Settings(s["me"], s["te"]),
-                reaction_runs=s["reaction_runs"])
-    before = calc.plan(rows, rec, over, facility_for, adjusted, price, **args)
     p = calc.plan(rows, rec, over, facility_for, adjusted, price, stock=on_hand,
                   in_production=coming, **args) if (on_hand or coming) else before
 
@@ -1063,7 +1126,7 @@ def _compute(db: Session, data: dict) -> Result:
                                 feeds=feeds)
         + supply.haul_lists(db, after, price, {k: v.name for k, v in tinfo.items()}, {}, stage="after",
                             feeds=feeds),
-        react_site=rsite, site_warn=site_warn, build_in=build_in,
+        react_site=rsite, site_warn=site_warn, build_in=build_in, hangar_leads=leads, auto_in=auto_in,
         hauling=hauling, home_watch=home_wid, build_site=site, never=never, always=always,
         site_units={st: sum(d.values()) for (_w, st), d in chosen_sites.items()},
         stock_places={w: sum(d.values()) for w, d in places.items()}, manual=manual, manual_bad=manual_bad, gas=gas, alchemy=alch, alchemy_credit=alch_credit)

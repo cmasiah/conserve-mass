@@ -2,7 +2,7 @@
 {% from "partials/sync.html" import sync_now %}
 {% from "partials/clip.html" import copy_button, clip_script, type_icon %}
 {% block title %}Materials · {{ APP_NAME }}{% endblock %}
-{% block head %}<link rel="stylesheet" href="/static/dock.css?v={{ ASSET_V }}"><link rel="stylesheet" href="/static/assets.css?v={{ ASSET_V }}">{% endblock %}
+{% block head %}<link rel="stylesheet" href="/static/assets.css?v={{ ASSET_V }}">{% endblock %}
 {% block content %}
 <div id="materials" class="{{ 'shop-mode' if shop_mode }}">
 <div class="toolbar">
@@ -52,10 +52,12 @@
 {% endif %}
 
 {# Shopping list: a side panel, like Projects on Manufacturing. #}
-<div class="dock" id="dock">
-  <div class="dock-panel" role="dialog" aria-label="Shopping list">
-    <div class="dock-glow" aria-hidden="true"></div>
-    <section class="dock-pane">
+{% from "partials/dock.html" import dock %}
+{% set dock_tabs %}
+<button type="button" class="dock-tab" data-dock="shop" title="Buy and sell lists, copy buttons and stock levels"><span class="dock-tab-l">🛒 Shopping list</span>{% if shopping %}<span class="dock-tab-n">{{ shopping | length }}</span>{% endif %}</button>
+{% endset %}
+{% call dock("Shopping list", dock_tabs) %}
+    <section class="dock-pane" data-pane-id="shop">
       <header class="dock-head"><div><span class="dock-kicker">Shopping list</span><div class="dock-title">What to buy, sell and copy</div></div>
         <button type="button" class="icon-btn dock-x" data-dock-close title="Close">✕</button></header>
       <div class="dock-scroll dock-form">
@@ -79,11 +81,7 @@
           <div class="dock-row">{{ copy_button(clip_all, "Copy stockpile", "small primary") }}<a class="small" href="/industry/materials/export.txt?scope={{ scope }}">text</a></div></div>
       </div>
     </section>
-  </div>
-  <nav class="dock-tabs" aria-label="Side panel">
-    <button type="button" class="dock-tab" data-dock="shop" title="Buy and sell lists, copy buttons and stock levels"><span class="dock-tab-l">🛒 Shopping list</span>{% if shopping %}<span class="dock-tab-n">{{ shopping | length }}</span>{% endif %}</button>
-  </nav>
-</div>
+{% endcall %}
 
 <form method="post" action="/industry/materials/targets" id="targets">
   <input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="scope" value="{{ scope }}">
@@ -159,16 +157,6 @@
 </div>
 <script src="/static/tables.js?v={{ ASSET_V }}"></script>
 <script>
-(() => {   // side dock: the tab opens it; the tab again, Esc or a click outside closes it
-  const dock = document.getElementById('dock'), tab = dock.querySelector('.dock-tab');
-  const set = on => { dock.classList.toggle('open', on); tab.classList.toggle('on', on); };
-  tab.addEventListener('click', () => set(!dock.classList.contains('open')));
-  dock.querySelector('[data-dock-close]').addEventListener('click', () => set(false));
-  document.addEventListener('keydown', e => { if (e.key === 'Escape') set(false); });
-  document.addEventListener('mousedown', e => {
-    if (dock.classList.contains('open') && !e.target.closest('.dock-panel, .dock-tabs')) set(false);
-  });
-})();
 (() => {
   // Shopping list: show / hide the stock levels in place; the address keeps the choice.
   const root = document.getElementById('materials');

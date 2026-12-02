@@ -329,7 +329,7 @@ def test_tree_merges_rows_groups_raw_and_bulk_buys(client, seeded, monkeypatch):
     # The drawer saves prices and comes back to the tree.
     r = client.post("/industry/manufacturing/settings/prices", data={"csrf": csrf, "back": "build", "cs_minerals": "sell"},
                     follow_redirects=False)
-    assert r.headers["location"].endswith("#tree") and mfg.settings(seeded)["cat_sources"] == {"minerals": "sell"}
+    assert r.headers["location"].endswith("#plan") and mfg.settings(seeded)["cat_sources"] == {"minerals": "sell"}
 
 
 def test_final_product_tiles_buy_and_stock(client, seeded, monkeypatch):
@@ -346,14 +346,98 @@ def test_final_product_tiles_buy_and_stock(client, seeded, monkeypatch):
     assert len(f) == 1 and f[0]["type_id"] == HULL and f[0]["qty"] == 4 and f[0]["rows"] == 2 and not f[0]["buy"]
     assert [c["type_id"] for c in f[0]["parts"]] == [PART] and f[0]["parts"][0]["qty"] > 0
     page = client.get("/industry/manufacturing").text
-    assert 'id="finals"' in page and "fp-parts" in page and "fp-badge" not in page and f"types/{HULL}/icon" in page
+    assert "data-dock-pin" in page and "/static/dock.js" in page
+    assert 'id="finals"' in page and "fp-parts" in page and "fp is-top is-buy" not in page and "data-chain=\"%d\"" % HULL in page and "sc-store" in page and f"types/{HULL}/icon" in page
     client.post(f"/industry/manufacturing/step/{HULL}", data={"csrf": csrf, "buy": "1"})
     seeded.expire_all()
     data = mfg.project_data(mfg.draft(seeded))
     res = mfg.compute(seeded, data)
     f = _finals(res, data, names, mfg.recipes(seeded))
     assert f[0]["buy"] and res.plan.buy.get(HULL) == 4
-    assert 'fp-badge buy' in client.get("/industry/manufacturing").text
+    assert 'fp is-top is-buy' in client.get("/industry/manufacturing").text
+
+
+def test_plan_waves_rows_and_bought_parts(client, seeded, monkeypatch):
+    from app.services import mfg, mfg_slots
+    from app.web.routes.manufacturing import _build_order, _plan_view
+    csrf = _naglfar_x2(client, seeded, monkeypatch)
+    page = client.get("/industry/manufacturing").text
+    assert 'id="plan"' in page and "Wave 1" in page and "start now" in page and "after wave 2" in page
+    assert 'class="pl-row ' in page and "Everything done in" in page and "Detail view" in page
+    seeded.expire_all()
+    data = mfg.project_data(mfg.draft(seeded))
+    res = mfg.compute(seeded, data)
+    sp = mfg_slots.plan_slots(seeded, res.plan, res.names)
+    pv = _plan_view(res, sp, _build_order(res), {}, mfg.recipes(seeded))
+    assert [w["n"] for w in pv["waves"]] == [1, 2, 3] and [r["type_id"] for r in pv["rows"]][-1] == HULL
+    assert not any(r["buy"] for r in pv["rows"])
+    # Flip a part to Buy from the plan list: it stays listed, as a Buy row, without runs.
+    client.post(f"/industry/manufacturing/step/{PART}", data={"csrf": csrf, "buy": "1"})
+    seeded.expire_all()
+    data = mfg.project_data(mfg.draft(seeded))
+    res = mfg.compute(seeded, data)
+    pv = _plan_view(res, mfg_slots.plan_slots(seeded, res.plan, res.names), _build_order(res), {}, mfg.recipes(seeded))
+    row = next(r for r in pv["rows"] if r["type_id"] == PART)
+    assert row["buy"] and row["runs"] == 0 and row["qty"] > 0 and "pl-row is-buy" in client.get("/industry/manufacturing").text
+
+
+def test_character_hangar_materials_pick_the_builder_and_the_hub(client, seeded, monkeypatch):
+    from sqlalchemy import select, update
+    from tests.test_db_locking import CHARS
+    from app.models import Asset, AssetWatch, Character, Location, MfgStructure
+    from app.services import mfg, mfg_slots
+    from app.web.routes.manufacturing import _build_order, _plan_view
+    csrf = _naglfar_x2(client, seeded, monkeypatch)
+    client.post("/industry/manufacturing/structures/add", data={"csrf": csrf, "manual": "1", "system": "R3W-XU", "kind": "Sotiyo"})
+    a, b = CHARS
+    for cid in CHARS:
+        seeded.get(Character, cid).track_slots = True
+    full = {"Industry": 5, "Advanced Industry": 5, "Mass Production": 1, "Reactions": 5, "Capital Ship Construction": 3}
+    _skills(seeded, a, full)
+    _skills(seeded, b, full)
+    A, R = 1_035_000_000_031, 1_035_000_000_032
+    seeded.execute(update(MfgStructure).where(MfgStructure.system_id == 30000001, MfgStructure.pinned_manufacturing.is_(True)).values(structure_id=A))
+    seeded.execute(update(MfgStructure).where(MfgStructure.system_id == 30000002).values(structure_id=R))
+    seeded.add_all([Location(location_id=A, kind="structure", name="AC2E-3 - Sotiyo", system_name="AC2E-3", system_id=30000001),
+                    Location(location_id=R, kind="structure", name="R3W-XU - Sotiyo", system_name="R3W-XU", system_id=30000002),
+                    AssetWatch(kind="site", target_id=A, label="Build")])
+    seeded.commit()
+    client.post("/industry/manufacturing/stock", data={"csrf": csrf, "stock_mode": "watched"})
+    seeded.expire_all()
+    data = mfg.project_data(mfg.draft(seeded))
+    base = mfg.compute(seeded, data)
+    assert not base.hangar_leads and PART not in base.build_in
+    part_mats = next(st for st in base.before.steps if st.type_id == PART).materials
+    for n, (t_id, q) in enumerate(part_mats.items()):         # b keeps the materials in their own hangar at R3W
+        seeded.add(Asset(item_id=9_000_000 + n, owner_type="character", owner_id=b, type_id=t_id, quantity=q,
+                         location_id=R, location_flag="Hangar", site_id=R))
+    seeded.commit()
+    seeded.expire_all()
+    # Not in a watched place: those assets are never looked at.
+    assert not mfg.compute(seeded, data).hangar_leads
+    seeded.add(AssetWatch(kind="site", target_id=R, label="R3W hangars"))
+    seeded.commit()
+    seeded.expire_all()
+    res = mfg.compute(seeded, data)
+    lead = res.hangar_leads[PART][0]
+    assert lead["character_id"] == b and lead["system_id"] == 30000002 and lead["cover"] >= 0.99
+    assert res.build_in.get(PART) == 30000002 and PART in res.auto_in           # moved by itself
+    assert HULL not in res.hangar_leads                                          # final products stay home
+    # The Neuros-style part is made in R3W, so it is hauled to AC2E-3 for the hull.
+    assert any(h["stage"] == "after" and h["site_id"] == R and h["to_site"] == A for h in res.hauls)
+    prefer = {t: [c["character_id"] for c in cs] for t, cs in res.hangar_leads.items()}
+    sp = mfg_slots.plan_slots(seeded, res.plan, res.names, prefer=prefer)
+    who = {x.character.character_id for x in sp.builders for j in x.jobs if j["type_id"] == PART}
+    assert who == {b} and all(j["stocked"] for x in sp.builders for j in x.jobs if j["type_id"] == PART)
+    pv = _plan_view(res, sp, _build_order(res), {}, mfg.recipes(seeded))
+    row = next(r for r in pv["rows"] if r["type_id"] == PART)
+    assert row["lead"]["auto"] and row["lead"]["hub"] == "R3W-XU" and row["chars"][0]["stocked"]
+    # Moving it back is a choice the auto-pick respects.
+    client.post("/industry/manufacturing/build-in", data={"csrf": csrf, "type_id": PART, "system_id": ""})
+    seeded.expire_all()
+    back = mfg.compute(seeded, mfg.project_data(mfg.draft(seeded)))
+    assert PART not in back.build_in and not back.auto_in and back.hangar_leads[PART]
+    assert not any(h["stage"] == "after" and h["site_id"] == R for h in back.hauls)
 
 
 def test_stockpile_and_running_jobs_cover_part_of_the_build(client, seeded, monkeypatch):
@@ -655,7 +739,7 @@ def test_slot_plan_uses_each_characters_skills_and_slots(client, seeded, monkeyp
     assert "nobody here can start" in page
 
 
-def test_slot_plan_keeps_a_chain_on_one_character(client, seeded, monkeypatch):
+def test_slot_plan_spreads_parts_and_names_the_relevant_implant(client, seeded, monkeypatch):
     from tests.test_db_locking import CHARS
     from app.models import Character
     from app.services import mfg, mfg_slots
@@ -667,15 +751,12 @@ def test_slot_plan_keeps_a_chain_on_one_character(client, seeded, monkeypatch):
     _skills(seeded, a, full)
     _skills(seeded, b, full, implants=["Zainou 'Beancounter' Industry BX-804"])     # b is a little faster
     res = mfg.compute(seeded, mfg.project_data(mfg.draft(seeded)))
-
-    def who(sp, tid):
-        return {x.character.character_id for x in sp.builders for j in x.jobs if j["type_id"] == tid}
     sp = mfg_slots.plan_slots(seeded, res.plan, res.names)
-    makers = who(sp, PART)
-    assert makers and who(sp, HULL) & makers                    # the hull is finished by someone who made its parts
-    monkeypatch.setattr(mfg_slots, "CHAIN_WAIT", -1e9)          # switch the preference off
-    off = mfg_slots.plan_slots(seeded, res.plan, res.names)
-    assert who(off, HULL)                                       # still planned, just without the preference
+    assert not hasattr(mfg_slots, "CHAIN_WAIT")                  # no keep-the-chain-on-one-character rule
+    assert any(x.jobs for x in sp.builders)
+    imp = {x.character.character_id: x.relevant_implants() for x in sp.builders}
+    assert imp[b] == [] or imp[b][0]["pct"] == 4 and imp[b][0]["activity"] == "manufacturing"
+    assert imp[a] == []
 
 
 def mfg_calc_time(step):

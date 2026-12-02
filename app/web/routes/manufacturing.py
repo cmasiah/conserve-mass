@@ -413,12 +413,14 @@ async def page(request: Request, tab: str = "build", db: Session = Depends(get_d
         ctx["slots"] = mfg_slots.plan_slots(
             db, res.plan, res.names, set(data.get("slot_off") or []), bool(data.get("slot_all")),
             {st.type_id for st in res.plan.steps if mfg.is_t2(res.types.get(st.type_id))},
-            reserve=bool(s.get("slot_reserve", True)))
+            reserve=bool(s.get("slot_reserve", True)),
+            prefer={t: [c["character_id"] for c in cs] for t, cs in (res.hangar_leads or {}).items()})
         _money_market(db, ctx["money"])
         ctx["bp_small"] = _small_jobs(res, int(s.get("reaction_runs") or 250),
                                     {r["type_id"] for r in data["rows"] if r.get("kind") == "capital" and not r.get("bpo")})
         cmp_rows = mfg.hub_compare(db, res, data)
         ctx["hub_cmp"] = {c["type_id"]: c for c in cmp_rows}
+        ctx["plan_view"] = _plan_view(res, ctx["slots"], ctx["build_order"], ctx["hub_cmp"], mfg.recipes(db))
         hub_names = {h.system_id: h.name for h in mfg.hub_systems(db)}
         ctx["where_moved"] = [{"type_id": t, "name": res.names.get(t, str(t)), "hub": hub_names.get(sid, "?")}
                               for t, sid in (res.build_in or {}).items()]
@@ -618,21 +620,35 @@ def _finals(res: mfg.Result, data: dict, names: dict, rec: dict, tree: list[dict
         a["rows"] += 1
     nodes = {n["type_id"]: n for n in (tree or [])}
 
-    def tile(tid: int, qty: int, name: str | None = None, **extra) -> dict:
+    def tile(tid: int, qty: int, name: str | None = None, key: str = "", raw: bool = False, **extra) -> dict:
         have = res.stock.get(tid, 0)
         det = res.price_detail.get(tid) or {}
+        short = det.get("short") or "JBV"
         return {"type_id": tid, "name": name or names.get(tid) or res.names.get(tid, f"Type {tid}"), "qty": qty,
                 "have": have, "pct": min(100, have * 100 // qty) if qty else 0, "full": qty > 0 and have >= qty,
-                "made": tid in rec, "never": tid in never, "buy": tid in buy or tid in never,
-                "price": res.price.get(tid, 0), "short": det.get("short") or "JBV", **extra}
+                "made": tid in rec, "never": tid in never, "buy": raw or tid in buy or tid in never,
+                "price": res.price.get(tid, 0), "short": short, "fixed": bool(det.get("fixed")),
+                "imported": short.endswith("ship"), "key": key, "raw": raw, **extra}
+
+    def chain(n: dict, key: str) -> dict:
+        """A node and everything under it: made parts first, then the raw materials, each
+        keyed by its path so a click can open exactly that branch."""
+        t = tile(n["type_id"], n["qty"], n["name"], key, full=n["ok"] or (n["qty"] > 0 and n["have"] >= n["qty"]))
+        t["kids"] = [chain(c, f"{key}-{c['type_id']}") for c in n["children"]]
+        for g in n["raw"]:
+            for it in g["items"]:
+                t["kids"].append(tile(it["type_id"], it["qty"], it["name"], f"{key}-{it['type_id']}", True,
+                                      full=it["ok"] or (it["qty"] > 0 and it["have"] >= it["qty"])))
+        return t
 
     out = []
     for tid, a in agg.items():
-        f = tile(tid, a["qty"], rows=a["rows"])
         n = nodes.get(tid)
-        f["parts"] = [tile(c["type_id"], c["qty"], c["name"], full=c["ok"] or (c["qty"] > 0 and c["have"] >= c["qty"]))
-                      for c in (n["children"] if n else [])]
-        f["raw"] = sum(len(g["items"]) for g in (n["raw"] if n else []))
+        f = chain(n, str(tid)) if n else tile(tid, a["qty"], key=str(tid))
+        f.update(qty=a["qty"], rows=a["rows"], full=a["qty"] > 0 and f["have"] >= a["qty"])
+        f.setdefault("kids", [])
+        f["parts"] = [k for k in f["kids"] if not k["raw"]]
+        f["raw_n"] = sum(1 for k in f["kids"] if k["raw"])
         out.append(f)
     return out
 
@@ -716,6 +732,71 @@ def _build_order(res: mfg.Result) -> list[list[dict]]:
     for lst in out:
         lst.sort(key=lambda x: (x["activity"] != "reaction", x["name"]))
     return out
+
+
+def _plan_view(res: mfg.Result, sp, order: list[list[dict]], hub_cmp: dict, rec: dict) -> dict:
+    """The plan: one row per item (build or buy), the build in waves, and a card per
+    character who was given jobs."""
+    wave_of = {it["type_id"]: n for n, items in enumerate(order, 1) for it in items}
+    who: dict[int, dict[int, dict]] = {}
+    for b in (sp.builders if sp else []):
+        for j in b.jobs:
+            e = who.setdefault(j["type_id"], {}).setdefault(
+                b.character.character_id, {"id": b.character.character_id, "name": b.character.name, "home": b.home, "jobs": 0})
+            e["jobs"] += 1
+            e["stocked"] = e.get("stocked", False) or bool(j.get("stocked"))
+    rows: dict[int, dict] = {}
+    for st in res.plan.steps:
+        r = rows.setdefault(st.type_id, {"type_id": st.type_id, "name": res.names.get(st.type_id, str(st.type_id)),
+                                         "runs": 0, "njobs": 0, "seconds": 0.0, "top": False, "buy": False,
+                                         "where": st.facility.name, "activity": st.recipe.activity, "qty": 0,
+                                         "never": st.type_id in (res.never or set())})
+        r["runs"] += st.runs
+        r["njobs"] += len(st.jobs)
+        r["qty"] += st.units_needed
+        r["seconds"] = max(r["seconds"], st.seconds)
+        r["top"] = r["top"] or st.row is not None
+    why = {u["type_id"]: u["why"] for u in (sp.unassigned if sp else [])}
+    leads = res.hangar_leads or {}
+    for tid, r in rows.items():
+        top = (leads.get(tid) or [None])[0]
+        r.update(why=why.get(tid, ""), lead=({"name": top["name"], "hub": top["hub"], "cover": round(top["cover"] * 100),
+                                              "auto": tid in (res.auto_in or set())} if top else None))
+        r.update(wave=wave_of.get(tid, 0), chars=sorted(who.get(tid, {}).values(), key=lambda c: (not c["home"], c["name"])),
+                 hub=hub_cmp.get(tid))
+    for tid, qty in res.plan.buy.items():          # made items that are being bought instead
+        if tid in rec and tid not in rows:
+            rows[tid] = {"type_id": tid, "name": res.names.get(tid, str(tid)), "runs": 0, "njobs": 0, "seconds": 0.0,
+                         "top": False, "buy": True, "where": "", "activity": "manufacturing", "qty": qty, "wave": 99,
+                         "chars": [], "hub": None, "never": tid in (res.never or set())}
+    waves = []
+    for n, items in enumerate(order, 1):
+        waves.append({"n": n, "seconds": max((it["seconds"] for it in items), default=0),
+                      "jobs": sum(it["jobs"] for it in items),
+                      "items": [{**it, "chars": rows[it["type_id"]]["chars"]} for it in items]})
+    cards = []
+    for b in (sp.builders if sp else []):
+        if not b.jobs:
+            continue
+        dots = []
+        for cat, label in (("manufacturing", "Manufacturing"), ("reactions", "Reactions")):
+            cap = b.capacity.get(cat, 0) or b.slots.get(cat, 0)
+            if not cap:
+                continue
+            act = "manufacturing" if cat == "manufacturing" else "reaction"
+            mine = [j for j in b.jobs if j["activity"] == act]
+            planned = min(len(mine), b.slots.get(cat, 0))
+            busy = min(b.busy.get(cat, 0), cap)
+            kept = 1 if (cat in b.reserve and not any(j.get("kept") for j in mine)) else 0
+            kinds = (["busy"] * busy + ["used"] * planned)[:cap]
+            kinds += ["kept"] * min(kept, cap - len(kinds))
+            kinds += ["free"] * (cap - len(kinds))
+            dots.append({"label": label, "kinds": kinds, "planned": len(mine)})
+        cards.append({"id": b.character.character_id, "name": b.character.name, "home": b.home, "jobs": len(b.jobs),
+                      "busy_until": max(j["end"] for j in b.jobs), "dots": dots, "implants": b.relevant_implants()})
+    total = sp.total_seconds if sp else sum(w["seconds"] for w in waves)
+    return {"rows": sorted(rows.values(), key=lambda r: (r["wave"], r["name"])), "waves": waves, "cards": cards,
+            "total": total, "unused": (len(sp.builders) - len(cards)) if sp else 0}
 
 
 def _quick_buy(db: Session, res: mfg.Result, data: dict) -> list[dict]:
@@ -925,7 +1006,7 @@ async def edit_step(request: Request, type_id: int, db: Session = Depends(get_db
         data["overrides"][str(type_id)] = ov
     mfg.save_project_data(row, data)
     db.commit()
-    return _back(request, anchor="steps")
+    return _back(request, anchor="plan")
 
 
 def _cycle(db: Session, data: dict, type_id: int, price_only: bool = False) -> None:
@@ -1022,7 +1103,7 @@ async def buy_bulk(request: Request, db: Session = Depends(get_db)):
         data["buy"] = sorted(buy | ids if form.get("buy") == "1" else buy - ids)
     mfg.save_project_data(row, data)
     db.commit()
-    return _back(request, anchor="tree")
+    return _back(request, anchor="plan")
 
 
 @router.post("/stock")
@@ -1184,7 +1265,7 @@ def reset_build_in(request: Request, csrf: str = Form(""), db: Session = Depends
     data["build_in"] = {}
     mfg.save_project_data(row, data)
     db.commit()
-    return _back(request, anchor="steps")
+    return _back(request, anchor="plan")
 
 
 @router.post("/build-in")
@@ -1198,11 +1279,11 @@ def set_build_in(request: Request, csrf: str = Form(""), type_id: int = Form(0),
     if system_id.isdigit():
         moves[str(type_id)] = int(system_id)
     else:
-        moves.pop(str(type_id), None)
+        moves[str(type_id)] = 0            # "stay in the default hub": a choice, so nothing auto-moves it
     data["build_in"] = moves
     mfg.save_project_data(row, data)
     db.commit()
-    return _back(request, anchor="steps")
+    return _back(request, anchor="plan")
 
 
 @router.post("/compressed")
@@ -1525,7 +1606,7 @@ async def save_price_settings(request: Request, db: Session = Depends(get_db)):
     if not bad:
         flash(request, "Prices and fees saved.")
     if form.get("back") == "build":
-        return _back(request, anchor="tree")
+        return _back(request, anchor="plan")
     return _back(request, "settings", "prices")
 
 

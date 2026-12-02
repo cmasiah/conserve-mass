@@ -488,8 +488,25 @@ def test_ship_browser_finds_cyno_ships_and_splits_fit_from_cargo(client, db):
 def test_materials_shopping_list_lives_in_a_side_panel(client, db):
     html = client.get("/industry/materials").text
     assert 'id="dock"' in html and "Copy buy list" in html and "Copy sell list" in html and "Copy stockpile" in html
+    assert "/static/dock.js" in html and "data-dock-pin" in html and "Disable button hide" in html
     assert 'class="grid mat-lists"' not in html and html.count('class="shop-toggle"') == 1
     assert html.index("Materials") < html.index("Ships") if "Ships" in html else True
     assert 'class="fold-tools fold-tools-left"' in html or "Expand all" not in html
     nav = client.get("/industry/assets").text
     assert nav.index("/industry/materials") < nav.index("/industry/ships")        # Assets, Materials, Ships
+
+
+def test_every_side_dock_comes_from_the_shared_macro():
+    """The pull-out behaves the same everywhere because no page builds its own: pages call
+    partials/dock.html's dock() and the behaviour lives in dock.js / dock.css only."""
+    from pathlib import Path
+    root = Path(__file__).resolve().parent.parent / "app" / "web"
+    for f in (root / "templates").rglob("*.html"):
+        text = f.read_text()
+        if f.name == "dock.html":
+            continue
+        assert 'class="dock"' not in text and 'class="dock-tabs"' not in text, f"{f.name} builds its own dock: use dock()"
+        assert "dock-tab" not in text or 'import dock' in text, f"{f.name} has dock tabs without the shared macro"
+    for f in (root / "static").glob("*.js"):
+        if f.name != "dock.js":
+            assert "dock-tabs" not in f.read_text() and "peek-out" not in f.read_text(), f"{f.name} drives the dock itself"

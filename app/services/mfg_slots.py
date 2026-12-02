@@ -32,7 +32,6 @@ BASE_SKILLS = {"Industry", "Advanced Industry", "Reactions", "Capital Ship Const
                "Mass Production", "Advanced Mass Production", "Mass Reactions",
                "Advanced Mass Reactions"}
 RESERVE_HOURS = 20                # a kept-free slot still takes a job done by then
-CHAIN_WAIT = 0.5                  # × job time: how much longer to wait to keep a chain on one character
 OUTSIDER_PENALTY = 0.5            # × job time: how much sooner an out-of-corp slot must finish
 # Time hardwirings: Zainou 'Beancounter' Industry BX-801 / 802 / 804 = 1 / 2 / 4% faster
 # manufacturing; the Reactions RX- line the same for reactions.
@@ -63,10 +62,22 @@ class Builder:
     home: bool = False                      # in a home corp: gets jobs first
     capacity: dict[str, int] = field(default_factory=dict)       # category -> slots in all
     reserve: dict[str, int] = field(default_factory=dict)        # category -> slot kept free
+    imp_names: list[str] = field(default_factory=list)           # implants worn, by name
 
     @property
     def has_implant(self) -> bool:
         return any(v < 1 for v in self.implants.values())
+
+    def relevant_implants(self) -> list[dict]:
+        """The time implants that actually speed up the kind of job this character was given."""
+        acts = {j["activity"] for j in self.jobs}
+        out = []
+        for n in self.imp_names:
+            m = _IMPLANT_RE.search(n or "")
+            act = ("manufacturing" if m[1] == "Industry" else "reaction") if m else None
+            if act and act in acts:
+                out.append({"name": n, "pct": int(m[2]), "activity": act})
+        return out
 
     def can(self, req: dict[int, int]) -> bool:
         return all(self.levels.get(s, 0) >= lvl for s, lvl in req.items())
@@ -114,7 +125,7 @@ def builders(db: Session, left_out: set[int], all_slots: bool) -> tuple[list[Bui
         out.append(Builder(ch, lv, {names.get(k, str(k)): v for k, v in lv.items()}, slots,
                            {c: r.used.get(c, 0) for c in slots}, implant_time(imp_names),
                            home=ch.corporation_id in home_corps,
-                           capacity={c: r.capacity.get(c, 0) for c in slots}))
+                           capacity={c: r.capacity.get(c, 0) for c in slots}, imp_names=imp_names))
     return out, skipped
 
 
@@ -126,7 +137,9 @@ def _multiplier(b: Builder | None, step: calc.Step, science: list[str]) -> float
 
 
 def plan_slots(db: Session, plan: calc.Plan, names: dict[int, str], left_out: set[int] = frozenset(),
-               all_slots: bool = False, t2: set[int] = frozenset(), reserve: bool = True) -> SlotPlan:
+               all_slots: bool = False, t2: set[int] = frozenset(), reserve: bool = True,
+               prefer: dict[int, list[int]] | None = None) -> SlotPlan:
+    """prefer: {product: [character ids]} who already hold its materials; they get its jobs first."""
     bs, skipped = builders(db, set(left_out), all_slots)
     for b in bs:
         # Keep the last slot free when the character has two or more, counting busy ones.
@@ -138,7 +151,6 @@ def plan_slots(db: Session, plan: calc.Plan, names: dict[int, str], left_out: se
     stages: list[dict] = []
     unassigned: list[dict] = []
     total = floor = 0.0
-    made_by: dict[int, dict[int, float]] = {}      # product -> character id -> seconds they spent on it
     for depth in sorted({st.depth for st in plan.steps}, reverse=True):
         steps = [st for st in plan.steps if st.depth == depth]
         jobs = []
@@ -178,18 +190,9 @@ def plan_slots(db: Session, plan: calc.Plan, names: dict[int, str], left_out: se
                 usable = opts             # only kept-free slots can run it: use them
             if usable:
                 key = lambda o: (o[0], not o[2].has_implant, o[2].character.name)
-                # Keep a production chain on one character: whoever built the inputs finishes
-                # the product, unless that means waiting much longer or their skills don't fit.
-                feeders: dict[int, float] = {}
-                for m in st.recipe.materials:
-                    for cid, sec in made_by.get(m, {}).items():
-                        feeders[cid] = feeders.get(cid, 0.0) + sec
-                same = [o for o in usable if o[2].character.character_id in feeders]
-                score, end, b, i, secs, kept = min(usable, key=key)
-                if same:
-                    cand = min(same, key=lambda o: (-feeders[o[2].character.character_id], o[1], o[2].character.name))
-                    if cand[1] <= end + CHAIN_WAIT * cand[4]:
-                        score, end, b, i, secs, kept = cand
+                holders = set((prefer or {}).get(st.type_id, ()))
+                held = [o for o in usable if o[2].character.character_id in holders]
+                score, end, b, i, secs, kept = min(held or usable, key=key)
                 best = (end, b, i, secs)
                 j["kept"] = kept
             v_secs = j["base"] * _multiplier(None, st, j["science"])
@@ -203,15 +206,14 @@ def plan_slots(db: Session, plan: calc.Plan, names: dict[int, str], left_out: se
                                    "activity": st.recipe.activity, "type_id": st.type_id})
                 continue
             end, b, i, secs = best
-            made_by.setdefault(st.type_id, {})
-            made_by[st.type_id][b.character.character_id] = made_by[st.type_id].get(b.character.character_id, 0.0) + secs
             longest = max(longest, secs)
             start = b.lanes[cat][i]
             b.lanes[cat][i] = end
             b.jobs.append({"name": j["name"], "type_id": st.type_id, "runs": j["runs"],
                            "seconds": secs, "stage": depth, "start": total + start,
                            "end": total + end, "activity": st.recipe.activity,
-                           "faster": 1 - secs / v_secs if v_secs else 0, "kept": j.get("kept", False)})
+                           "faster": 1 - secs / v_secs if v_secs else 0, "kept": j.get("kept", False),
+                           "stocked": b.character.character_id in set((prefer or {}).get(st.type_id, ()))})
         length = max((max(ls) for b in bs for ls in b.lanes.values() if ls), default=0.0)
         acts = {st.recipe.activity for st in steps}
         label = ("Build list" if depth == 0 else

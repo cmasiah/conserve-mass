@@ -597,5 +597,6 @@ main a.card:hover { background: var(--hov-bg), var(--panel); border-color: var(-
 @keyframes hamster-bob { to { bottom: 8px; } }
 @media (prefers-reduced-motion: reduce) { .wheel::before, .wheel .hamster, .wait-bar.indet span { animation: none; } }
 /* Sync Now fills as its data ages; a red outline means older than an hour. */
-.sync-fill { position: relative; background: linear-gradient(90deg, rgba(240,180,41,.30) var(--fill, 0%), transparent var(--fill, 0%)), var(--panel, #1c1f26); border: 1px solid var(--line); }
+/* Blue like the ESI & Stockpile bar, shifting to gold over the last 1/12 of the window (--g 0..1). */
+.sync-fill { --g: 0; position: relative; background: linear-gradient(90deg, color-mix(in srgb, rgba(232,163,60,.34) calc(var(--g) * 100%), rgba(79,179,217,.2)) var(--fill, 0%), transparent var(--fill, 0%)), var(--panel, #1c1f26); border: 1px solid var(--line); }
 .sync-fill.stale { border-color: #e5484d; box-shadow: 0 0 0 1px rgba(229,72,77,.45); }
