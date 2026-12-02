@@ -371,6 +371,7 @@ async def page(request: Request, tab: str = "build", db: Session = Depends(get_d
         ctx["res"] = res
         ctx["row_names"] = mfg.names(db, {r["type_id"] for r in data["rows"]})
         ctx["tree"] = _tree(db, res, data)
+        ctx["finals"] = _finals(res, data, ctx["row_names"], mfg.recipes(db), ctx["tree"])
         ctx["quick_buy"] = _quick_buy(db, res, data)
         ctx["step_groups"] = _step_groups(db, res)
         ctx["headroom"] = _headroom(res)
@@ -602,6 +603,37 @@ def _tree(db: Session, res: mfg.Result, data: dict) -> list[dict]:
         n = node(tid, t["qty"], frozenset(), t["step"], t["mats"], t["runs"], t["njobs"])
         n["rows"] = t["rows"]
         out.append(n)
+    return out
+
+
+def _finals(res: mfg.Result, data: dict, names: dict, rec: dict, tree: list[dict] | None = None) -> list[dict]:
+    """One group per final product (identical build-list rows merged): the product as a tile,
+    then every part it needs, added up for the whole quantity. A tile says how many are
+    needed, how much of that is already in stock, and whether it is set to be bought."""
+    buy, never = set(data["buy"]), set(res.never or ())
+    agg: dict[int, dict] = {}
+    for r in data["rows"]:
+        a = agg.setdefault(r["type_id"], {"qty": 0, "rows": 0})
+        a["qty"] += r["units"]
+        a["rows"] += 1
+    nodes = {n["type_id"]: n for n in (tree or [])}
+
+    def tile(tid: int, qty: int, name: str | None = None, **extra) -> dict:
+        have = res.stock.get(tid, 0)
+        det = res.price_detail.get(tid) or {}
+        return {"type_id": tid, "name": name or names.get(tid) or res.names.get(tid, f"Type {tid}"), "qty": qty,
+                "have": have, "pct": min(100, have * 100 // qty) if qty else 0, "full": qty > 0 and have >= qty,
+                "made": tid in rec, "never": tid in never, "buy": tid in buy or tid in never,
+                "price": res.price.get(tid, 0), "short": det.get("short") or "JBV", **extra}
+
+    out = []
+    for tid, a in agg.items():
+        f = tile(tid, a["qty"], rows=a["rows"])
+        n = nodes.get(tid)
+        f["parts"] = [tile(c["type_id"], c["qty"], c["name"], full=c["ok"] or (c["qty"] > 0 and c["have"] >= c["qty"]))
+                      for c in (n["children"] if n else [])]
+        f["raw"] = sum(len(g["items"]) for g in (n["raw"] if n else []))
+        out.append(f)
     return out
 
 
