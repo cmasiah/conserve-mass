@@ -446,3 +446,26 @@ def test_finished_couriers_get_an_estimated_cost_until_you_book_the_trip(client,
     seeded.commit()
     kinds = [r.kind for r in seeded.scalars(sel(BulkCost).where(BulkCost.contract_id == 950))]
     assert kinds == ["trip"]
+
+
+def test_couriers_on_the_same_run_share_one_estimated_trip(client, seeded, monkeypatch):
+    from sqlalchemy import select as sel
+    from app.db import utcnow
+    from app.models import BulkCost, MarketPrice
+    from app.services import haul_pricing
+    from datetime import timedelta
+    from tests.test_bulk import _iso, _store
+    from tests.test_contract_sync import raw_contract
+    _planner_world(seeded, monkeypatch)
+    now = utcnow()
+    seeded.add(MarketPrice(type_id=16274, jita_buy=500.0, jita_sell=520.0, source="fuzzwork", updated_at=now))
+    done = lambda h: _iso(now - timedelta(hours=h))
+    _store(seeded, [raw_contract(contract_id=960 + i, status="finished", start_location_id=5002, end_location_id=5001,
+                                 volume=10000.0, collateral=1e9, date_accepted=done(30), date_completed=done(20 - i))
+                    for i in range(3)])
+    seeded.commit()
+    assert haul_pricing.auto_estimate_couriers(seeded) == 3
+    seeded.commit()
+    rows = seeded.scalars(sel(BulkCost).where(BulkCost.contract_id.in_([960, 961, 962]))).all()
+    assert len(rows) == 3 and all("one run for 3 couriers" in r.note for r in rows)
+    assert len({round(r.fuel_isk, 2) for r in rows}) == 1 and rows[0].fuel_isk > 0     # one trip's fuel, split evenly
