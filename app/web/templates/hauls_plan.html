@@ -5,18 +5,32 @@
 {% macro sec(v) %}{% if v is not none %}<span class="sec-t {{ 'hs' if v >= 0.45 else ('ls' if v > 0 else 'ns') }}">{{ '%.1f' | format(v) }}</span>{% endif %}{% endmacro %}
 {% block content %}
 <p class="small"><a href="/contracts?kind=bulk">← Hauls</a></p>
-<h1>Haul planner</h1>
+<div class="toolbar"><h1 style="margin:0">Haul planner</h1>
+  {% with active='plan', pilot=0 %}{% include "partials/planner_tabs.html" %}{% endwith %}</div>
 
 <form method="post" action="/hauls/plan" class="card plan-setup-card" id="setup" data-auto>
   <input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="jobs_form" value="1"><input type="hidden" name="route_form" value="1">
   <div class="setup-grid">
-    <div class="setup-f setup-jobs"><span class="setup-l">Job</span>
+    <div class="setup-f setup-jobs"><span class="setup-l">Bulk jobs</span>
       {% for j in open_jobs %}{% set sm = summaries[j.id] %}
         <label class="check job-pick"><input type="checkbox" name="job" value="{{ j.id }}" {{ 'checked' if j.id in chosen }}>
           <span><strong>{{ j.title or j.requester }}</strong> <span class="mono small muted">{{ j.code }}</span> · {{ sm.m3_left | m3 }}</span></label>
       {% else %}<span class="muted">No open bulk jobs.</span>{% endfor %}</div>
+    <div class="setup-f setup-jobs"><span class="setup-l">Couriers</span>
+      {% for c in open_couriers %}
+        <label class="check job-pick"><input type="checkbox" name="courier" value="{{ c.contract_id }}" {{ 'checked' if c.contract_id in courier_ids }}>
+          <span><strong>{{ c.start_location.system_name if c.start_location else '?' }} → {{ c.end_location.system_name if c.end_location else '?' }}</strong>
+            <span class="small muted">{{ c.customer.name if c.customer else c.issuer_id }}</span> · {{ (c.volume_m3 or 0) | m3 }}{{ ' · to accept' if c.status == 'outstanding' }}</span></label>
+      {% else %}<span class="muted">No open couriers.</span>{% endfor %}</div>
+    <div class="setup-f setup-oneoff"><span class="setup-l">One-off run</span>
+      <span class="oneoff-fields">
+        <label class="req-f {{ 'is-missing' if custom and not custom.sys }}"><span class="small muted">From</span><span class="ac"><input name="custom_from" value="{{ custom_from }}" data-ac placeholder="system" autocomplete="off" size="9"></span><small class="req-note">*Required</small></label>
+        <label class="req-f {{ 'is-missing' if custom and not custom.to }}"><span class="small muted">To</span><span class="ac"><input name="custom_to" value="{{ custom_to }}" data-ac placeholder="system" autocomplete="off" size="9"></span><small class="req-note">*Required</small></label>
+        <label class="req-f {{ 'is-missing' if custom and not custom.m3 }}"><span class="small muted">m³ to carry</span><input name="custom_m3" value="{{ custom.m3 if custom and custom.m3 }}" inputmode="decimal" size="7" placeholder="m³"><small class="req-note">*Required</small></label>
+        <label><span class="small muted">Value</span><input name="custom_value" value="{{ custom.value | isk if custom and custom.value else '' }}" size="7" placeholder="optional"></label>
+      </span></div>
     <label class="setup-f"><span class="setup-l">Deliver to</span>
-      <select name="dest">{% for h in hubs %}<option value="{{ h.system_id }}" {{ 'selected' if h.system_id == dest_id }}>{{ h.name }}{{ ' (incursion)' if h.system_id in inc }}</option>{% endfor %}</select></label>
+      <select name="dest">{% if not chosen %}<option value="" {{ 'selected' if not st.dest }}>as the couriers / your run say</option>{% endif %}{% for h in hubs %}<option value="{{ h.system_id }}" {{ 'selected' if h.system_id == dest_id and (chosen or st.dest) }}>{{ h.name }}{{ ' (incursion)' if h.system_id in inc }}</option>{% endfor %}</select></label>
     <label class="setup-f"><span class="setup-l">JFs start</span>
       <select name="start">
         <option value="here" {{ 'selected' if start == 'here' }}>where they are now</option>
@@ -37,6 +51,7 @@
     <div class="setup-grid">
       <label class="setup-f"><span class="setup-l">Start system</span><span class="ac"><input name="start_sys" data-ac placeholder="type a system" autocomplete="off"></span></label>
       <label class="setup-f"><span class="setup-l">End system</span><span class="ac"><input name="end_sys" data-ac placeholder="type a system" autocomplete="off"></span></label>
+      <label class="setup-f"><span class="setup-l">Deliver somewhere else</span><span class="ac"><input name="dest_sys" data-ac placeholder="type a system" autocomplete="off"></span></label>
     </div></details>
 </form>
 
@@ -67,13 +82,14 @@
     <button class="small subtle" formaction="/hauls/plan/reset">Reset tweaks</button>
   </details>
 </form>
-{% elif chosen %}<div class="card empty">Nothing left to haul for these jobs: every pickup is cleared.</div>{% endif %}
+{% elif chosen or courier_ids %}<div class="card empty">Nothing left to haul for these: every pickup is cleared.</div>{% endif %}
 
 {% if data %}{% set t = data.totals %}
 <section class="card" id="plan">
   <div class="sec-head"><h3>Plan</h3>
     <span class="small muted">Flying together at {{ data.lead }}'s range, {{ '%.2f' | format(data.range) }} LY</span></div>
   {% for w in data.warnings %}<p class="small warn-text">{{ w }}</p>{% endfor %}
+  {% if price.elsewhere %}<p class="small warn-text">Some couriers deliver elsewhere ({{ price.elsewhere | join(', ') }}); this plan delivers everything to {{ sysname.get(dest_id) }}. Plan those on their own.</p>{% endif %}
   {% if data.incursion %}<div class="flash warn">Waiting on incursion{{ 's' if data.incursion | length > 1 }}: {{ data.incursion | join(', ') }}. Those pickups aren't planned (no cyno, incursion rats on the gates); the job can't finish until {{ 'they end' if data.incursion | length > 1 else 'it ends' }}.</div>{% endif %}
   {% if data.unreachable %}<p class="small warn-text">Can't reach: {{ data.unreachable | join(', ') }} (jump range or star map).</p>{% endif %}
   <div class="kpis">
@@ -109,7 +125,7 @@
     <div>
       <div class="sub">Per job <span class="muted">· fuel &amp; time by m³, risk by value</span></div>
       <table class="compact job-split" data-nosort>
-        {% for r in price.jobs %}<tr data-cost="{{ r.cost }}"><td>{% if r.job %}<a href="/contracts/bulk/{{ r.job.id }}">{{ r.job.title or r.job.requester }}</a> <span class="mono small muted">{{ r.job.code }}</span>{% endif %}</td>
+        {% for r in price.jobs %}<tr data-cost="{{ r.cost }}"><td>{% if r.job %}<a href="/contracts/bulk/{{ r.job.id }}">{{ r.job.title or r.job.requester }}</a> <span class="mono small muted">{{ r.job.code }}</span>{% elif r.courier %}<a href="/contracts/{{ r.courier.contract_id }}">Courier {{ r.courier.start_location.system_name if r.courier.start_location else '?' }} → {{ r.courier.end_location.system_name if r.courier.end_location else '?' }}</a>{% else %}One-off run{% endif %}</td>
           <td class="num">{{ r.m3 | m3 }}</td><td class="num"><strong class="split-isk">{{ (r.cost * 1.25) | isk }}</strong></td></tr>{% endfor %}
       </table>
     </div>
@@ -215,7 +231,7 @@
   });
 })();
 </script>
-{% elif not stops and not chosen %}<div class="card empty">Pick a bulk job to plan.</div>{% endif %}
+{% elif not stops and not chosen and not courier_ids and not custom %}<div class="card empty">Pick a bulk job or a courier, or type a one-off run, to plan.</div>{% endif %}
 <script src="/static/jump.js?v={{ ASSET_V }}"></script>
 <script>
 (() => {   // forms marked data-auto save and re-plan as soon as you change something

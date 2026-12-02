@@ -16,41 +16,65 @@ from app.models import BulkCost, BulkJob, Contract
 from app.services.bulk_plan import LADDER, price_breakdown
 
 
-def _job_shares(db: Session, stops: list[tuple[int, float]], job_ids: list[int]) -> dict[int, dict]:
-    """{job id: {m3, value}} moved on a trip: per pickup, the m3 loaded there split by each
-    job's accepted contracts at that structure."""
+def _job_shares(db: Session, stops: list[tuple[int, float]], job_ids: list[int],
+                courier_ids: list[int] | None = None, custom: dict | None = None) -> dict[tuple, dict]:
+    """{("job", id) | ("courier", contract id) | ("custom", 0): {m3, value}} moved on a
+    trip: per pickup, the m3 loaded there split by the contracts at that structure."""
     from app.services.haul_plan import stops_for
-    by_key = {s.key: s for s in stops_for(db, job_ids)}
-    out: dict[int, dict] = {}
+    by_key = {s.key: s for s in stops_for(db, job_ids, courier_ids, custom)}
+    out: dict[tuple, dict] = {}
     for key, m3 in stops:
         s = by_key.get(key)
-        if s is None or s.m3 <= 0:
+        if s is None:
+            continue
+        if s.custom:
+            r = out.setdefault(("custom", 0), {"m3": 0.0, "value": 0.0})
+            r["m3"] += m3
+            r["value"] += s.value
+            continue
+        if s.m3 <= 0:
             continue
         frac = min(1.0, m3 / s.m3)
         for cid in s.contracts:
             c = db.get(Contract, cid)
-            if c is None or c.job_id is None:
+            if c is None:
                 continue
-            r = out.setdefault(c.job_id, {"m3": 0.0, "value": 0.0})
+            if c.job_id is not None:
+                k, val = ("job", c.job_id), c.value_isk or 0
+            else:
+                k, val = ("courier", cid), c.collateral_isk or 0
+            r = out.setdefault(k, {"m3": 0.0, "value": 0.0})
             r["m3"] += (c.volume_m3 or 0) * frac
-            r["value"] += (c.value_isk or 0) * frac
+            r["value"] += val * frac
     return out
 
 
 def record_trip(db: Session, kind: str, fuel_by_type: dict[str, int], jumps: int,
-                stops: list[tuple[int, float]], job_ids: list[int], note: str | None = None) -> list[BulkCost]:
-    """Book a flown trip's cost against its jobs. A trip home (no cargo) is split between
-    the session's jobs by their share of the m3 still to haul plus what's done."""
+                stops: list[tuple[int, float]], job_ids: list[int], note: str | None = None,
+                courier_ids: list[int] | None = None, custom: dict | None = None) -> list[BulkCost]:
+    """Book a flown trip's cost against what it carried: bulk jobs, couriers (a row per
+    contract) or a one-off run (no contract). A trip home (no cargo) is split between the
+    session's jobs and couriers by their size."""
     p = price_breakdown(db, {"fuel_by_type": fuel_by_type, "jumps": jumps}, 0, 0)
-    shares = _job_shares(db, stops, job_ids)
-    if not shares:                                  # the leg home: by job size
-        jobs = [db.get(BulkJob, j) for j in job_ids]
-        shares = {j.id: {"m3": j.m3, "value": 0.0} for j in jobs if j is not None and j.m3}
+    shares = _job_shares(db, stops, job_ids, courier_ids, custom)
+    if not shares:                                  # the leg home: by size
+        for j in (db.get(BulkJob, i) for i in job_ids):
+            if j is not None and j.m3:
+                shares[("job", j.id)] = {"m3": j.m3, "value": 0.0}
+        for c in (db.get(Contract, i) for i in (courier_ids or [])):
+            if c is not None and c.volume_m3:
+                shares[("courier", c.contract_id)] = {"m3": c.volume_m3, "value": 0.0}
+        if custom and custom.get("sys") and float(custom.get("m3") or 0):
+            shares[("custom", 0)] = {"m3": float(custom["m3"]), "value": 0.0}
+        if not shares and custom and custom.get("sys"):
+            shares[("custom", 0)] = {"m3": 1.0, "value": 0.0}
     total_m3 = sum(r["m3"] for r in shares.values()) or 1
     rows = []
-    for jid, r in shares.items():
+    for (what, ident), r in shares.items():
         f = r["m3"] / total_m3
-        row = BulkCost(job_id=jid, at=utcnow(), kind=kind, m3=r["m3"] if kind == "trip" else 0.0,
+        row = BulkCost(job_id=ident if what == "job" else None,
+                       contract_id=ident if what == "courier" else None,
+                       at=utcnow(), kind=kind, m3=r["m3"] if kind == "trip" else 0.0,
                        value=r["value"], jumps=round(jumps * f),
                        fuel_isk=p["fuel_isk"] * f, time_isk=p["time_isk"] * f,
                        risk_isk=p["risk_pct"] / 100 * r["value"], note=note)

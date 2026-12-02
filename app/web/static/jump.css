@@ -193,3 +193,8 @@ button.busy { opacity: .75; cursor: progress; }
 .plan-form .req-note { visibility: hidden; color: var(--bad, #f85149); font-size: 11px; margin-top: -2px; }
 .plan-form label.is-missing .req-note { visibility: visible; }
 .plan-form label.is-missing input { border-color: var(--bad, #f85149); box-shadow: 0 0 0 1px var(--bad, #f85149); }
+.oneoff-fields { display: flex; flex-wrap: wrap; gap: 8px; align-items: flex-start; }
+.oneoff-fields label { display: flex; flex-direction: column; gap: 2px; }
+.oneoff-fields .req-note { visibility: hidden; color: var(--bad, #f85149); font-size: 11px; }
+.oneoff-fields .is-missing .req-note { visibility: visible; }
+.oneoff-fields .is-missing input { border-color: var(--bad, #f85149); box-shadow: 0 0 0 1px var(--bad, #f85149); }

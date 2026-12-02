@@ -8,11 +8,7 @@
 {%- endmacro %}
 <div class="toolbar">
   <h1 style="margin:0">Jump Planner</h1>
-  <div class="tabs">
-    {% for key, label in [('route', 'Route'), ('lanes', 'Courier lanes'), ('haul', 'Haul calculator'), ('pilots', 'Pilots & ships'), ('cynos', 'Cyno points')] %}
-      <a href="?tab={{ key }}{{ '&pilot=' ~ chosen.character_id if chosen }}" class="{{ 'active' if tab == key }}">{{ label }}</a>
-    {% endfor %}
-  </div>
+  {% with active=tab, pilot=(chosen.character_id if chosen else 0) %}{% include "partials/planner_tabs.html" %}{% endwith %}
 </div>
 
 {% if not status.systems or status.state == 'running' %}
@@ -90,6 +86,7 @@
   {% for title, fit, r in legs %}{% if r.error %}<div class="flash error">{{ title }}: {{ r.error }}</div>{% endif %}{% endfor %}
   {% set good = legs | rejectattr('2.error') | list %}
   {% if good %}
+  <p class="small"><a class="btn small" href="/hauls/plan?frm={{ frm | urlencode }}&to={{ to | urlencode }}" title="Plan it with the haul planner: cost, what to charge, the way home, step by step">Price &amp; plan this in the Haul planner →</a></p>
   <div class="route-sum">
     {% set tj = namespace(j=0, ly=0, f=0, g=0, unknown=false) %}
     {% for title, fit, r in good %}{% set tj.j = tj.j + r.jumps %}{% set tj.ly = tj.ly + r.total_ly %}{% set tj.f = tj.f + r.fuel %}{% set tj.g = tj.g + (r.gate_jumps or 0) %}{% if r.landing and r.gate_jumps is none %}{% set tj.unknown = true %}{% endif %}{% endfor %}

@@ -360,8 +360,10 @@ class BulkCost(Base):
     __tablename__ = "bulk_costs"
 
     id: Mapped[int] = mapped_column(Integer, primary_key=True)
-    job_id: Mapped[int] = mapped_column(Integer, ForeignKey("bulk_jobs.id", ondelete="CASCADE"),
-                                        index=True)
+    # A trip is booked on a bulk job or on a courier contract (one or the other).
+    job_id: Mapped[int | None] = mapped_column(Integer, ForeignKey("bulk_jobs.id", ondelete="CASCADE"),
+                                               index=True)
+    contract_id: Mapped[int | None] = mapped_column(BigInteger, index=True)
     at: Mapped[datetime] = mapped_column(UTCDateTime, default=utcnow)
     kind: Mapped[str] = mapped_column(String(8), default="trip")      # trip | home
     m3: Mapped[float] = mapped_column(Float, default=0.0)

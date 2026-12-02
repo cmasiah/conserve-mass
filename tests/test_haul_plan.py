@@ -351,3 +351,69 @@ def test_a_hub_named_in_a_contract_note_is_the_destination(seeded):
     assert bulk.hub_in_text("deliver to ac2 thanks", hubs).name == "AC2E-3"
     assert bulk.hub_in_text("c-n or AC2", hubs) is None            # two hubs: no guess
     assert bulk.hub_in_text("see you at the pub", hubs) is None
+
+
+def _planner_world(seeded, monkeypatch):
+    from app.services import jump as jsvc
+    from tests.test_hauls import _job_with_goods
+    job, _items = _job_with_goods(seeded, monkeypatch)
+    jsvc._GRAPHS.clear()
+
+    async def no_net(*a, **k):
+        return None
+    monkeypatch.setattr(jsvc, "ensure_incursions", no_net)
+    monkeypatch.setattr(jsvc, "profiles", lambda db, enabled_only=False: [nomad("Hauler A", 1)])
+    return job
+
+
+def test_couriers_and_one_off_runs_plan_with_the_same_pricing_and_book_their_fuel(client, seeded, monkeypatch):
+    import re
+    from sqlalchemy import select as sel
+    from app.models import BulkCost, MapSystem
+    from app.services import haul_plan as hp, haul_pricing, revenue
+    from app.db import utcnow
+    from datetime import timedelta
+    from tests.test_bulk import _store
+    from tests.test_contract_sync import raw_contract
+    job = _planner_world(seeded, monkeypatch)
+    _store(seeded, [raw_contract(contract_id=900, status="in_progress", start_location_id=5002,
+                                 end_location_id=5001, volume=30000.0, collateral=2e9)])
+    seeded.commit()
+    # A courier is a pickup like a bulk job's; with no job picked the plan is only the courier.
+    stops = hp.stops_for(seeded, [], [900])
+    assert [s.system for s in stops] == ["Y-2ANO"] and stops[0].couriers == {900} and stops[0].value == 2e9
+    page = client.get("/hauls/plan").text
+    assert 'name="courier" value="900"' in page and 'name="custom_from"' in page
+    csrf = re.search(r'name="csrf" value="([^"]+)"', page).group(1)
+    client.post("/hauls/plan", data={"csrf": csrf, "jobs_form": "1", "route_form": "1", "courier": "900", "dest": ""})
+    page = client.get("/hauls/plan").text
+    assert "What to charge" in page and "Courier " in page and "Trip 1" in page
+    # Fly it: the courier comes out of the plan and its fuel is booked on the contract.
+    client.post("/hauls/plan/done", data={"csrf": csrf, "stop": ["5002:30000"], "jumps": "4", "fuel_16273": "9000"})
+    seeded.expire_all()
+    row = seeded.scalars(sel(BulkCost)).one()
+    assert row.contract_id == 900 and row.job_id is None and row.fuel_isk >= 0
+    assert 'name="courier" value="900" checked' not in client.get("/hauls/plan").text
+    # A one-off run from a typed system needs both ends, then plans like the rest.
+    csrf = re.search(r'name="csrf" value="([^"]+)"', client.get("/hauls/plan").text).group(1)
+    client.post("/hauls/plan", data={"csrf": csrf, "jobs_form": "1", "route_form": "1", "custom_from": "Y-2ANO", "custom_m3": "20000"})
+    page = client.get("/hauls/plan").text
+    assert "*Required" in page and 'class="req-f is-missing"' in page and "Trip 1" not in page
+    client.post("/hauls/plan", data={"csrf": csrf, "jobs_form": "1", "route_form": "1", "custom_from": "Y-2ANO",
+                                     "custom_to": "C-N4OD", "custom_m3": "20000", "dest": ""})
+    page = client.get("/hauls/plan").text
+    assert "One-off run" in page and "Trip 1" in page
+    y = seeded.scalars(sel(MapSystem).where(MapSystem.name == "Y-2ANO")).one().system_id
+    client.post("/hauls/plan/done", data={"csrf": csrf, "stop": [f"{y}:20000"], "jumps": "2", "fuel_16273": "5000"})
+    seeded.expire_all()
+    assert len(seeded.scalars(sel(BulkCost)).all()) == 2
+    assert revenue.fuel_cost(seeded, utcnow() - timedelta(days=1)) >= 0
+
+
+def test_route_calculator_hands_a_run_to_the_haul_planner(client, seeded, monkeypatch):
+    _planner_world(seeded, monkeypatch)
+    page = client.get("/hauls/plan?frm=Y-2ANO&to=C-N4OD").text
+    assert 'name="custom_from" value="Y-2ANO"' in page and 'name="custom_to" value="C-N4OD"' in page
+    assert "m³ to carry" in page and "is-missing" in page          # a load is still needed
+    tabs = client.get("/jump?tab=pilots").text
+    assert 'href="/hauls/plan"' in tabs and "Route calculator" in tabs
