@@ -413,7 +413,8 @@ async def page(request: Request, tab: str = "build", db: Session = Depends(get_d
         ctx["slots"] = mfg_slots.plan_slots(
             db, res.plan, res.names, set(data.get("slot_off") or []), bool(data.get("slot_all")),
             {st.type_id for st in res.plan.steps if mfg.is_t2(res.types.get(st.type_id))},
-            reserve=bool(s.get("slot_reserve", True)))
+            reserve=bool(s.get("slot_reserve", True)),
+            prefer={t: [c["character_id"] for c in cs] for t, cs in (res.hangar_leads or {}).items()})
         _money_market(db, ctx["money"])
         ctx["bp_small"] = _small_jobs(res, int(s.get("reaction_runs") or 250),
                                     {r["type_id"] for r in data["rows"] if r.get("kind") == "capital" and not r.get("bpo")})
@@ -743,6 +744,7 @@ def _plan_view(res: mfg.Result, sp, order: list[list[dict]], hub_cmp: dict, rec:
             e = who.setdefault(j["type_id"], {}).setdefault(
                 b.character.character_id, {"id": b.character.character_id, "name": b.character.name, "home": b.home, "jobs": 0})
             e["jobs"] += 1
+            e["stocked"] = e.get("stocked", False) or bool(j.get("stocked"))
     rows: dict[int, dict] = {}
     for st in res.plan.steps:
         r = rows.setdefault(st.type_id, {"type_id": st.type_id, "name": res.names.get(st.type_id, str(st.type_id)),
@@ -754,7 +756,12 @@ def _plan_view(res: mfg.Result, sp, order: list[list[dict]], hub_cmp: dict, rec:
         r["qty"] += st.units_needed
         r["seconds"] = max(r["seconds"], st.seconds)
         r["top"] = r["top"] or st.row is not None
+    why = {u["type_id"]: u["why"] for u in (sp.unassigned if sp else [])}
+    leads = res.hangar_leads or {}
     for tid, r in rows.items():
+        top = (leads.get(tid) or [None])[0]
+        r.update(why=why.get(tid, ""), lead=({"name": top["name"], "hub": top["hub"], "cover": round(top["cover"] * 100),
+                                              "auto": tid in (res.auto_in or set())} if top else None))
         r.update(wave=wave_of.get(tid, 0), chars=sorted(who.get(tid, {}).values(), key=lambda c: (not c["home"], c["name"])),
                  hub=hub_cmp.get(tid))
     for tid, qty in res.plan.buy.items():          # made items that are being bought instead
@@ -1272,7 +1279,7 @@ def set_build_in(request: Request, csrf: str = Form(""), type_id: int = Form(0),
     if system_id.isdigit():
         moves[str(type_id)] = int(system_id)
     else:
-        moves.pop(str(type_id), None)
+        moves[str(type_id)] = 0            # "stay in the default hub": a choice, so nothing auto-moves it
     data["build_in"] = moves
     mfg.save_project_data(row, data)
     db.commit()

@@ -137,7 +137,9 @@ def _multiplier(b: Builder | None, step: calc.Step, science: list[str]) -> float
 
 
 def plan_slots(db: Session, plan: calc.Plan, names: dict[int, str], left_out: set[int] = frozenset(),
-               all_slots: bool = False, t2: set[int] = frozenset(), reserve: bool = True) -> SlotPlan:
+               all_slots: bool = False, t2: set[int] = frozenset(), reserve: bool = True,
+               prefer: dict[int, list[int]] | None = None) -> SlotPlan:
+    """prefer: {product: [character ids]} who already hold its materials; they get its jobs first."""
     bs, skipped = builders(db, set(left_out), all_slots)
     for b in bs:
         # Keep the last slot free when the character has two or more, counting busy ones.
@@ -188,7 +190,9 @@ def plan_slots(db: Session, plan: calc.Plan, names: dict[int, str], left_out: se
                 usable = opts             # only kept-free slots can run it: use them
             if usable:
                 key = lambda o: (o[0], not o[2].has_implant, o[2].character.name)
-                score, end, b, i, secs, kept = min(usable, key=key)
+                holders = set((prefer or {}).get(st.type_id, ()))
+                held = [o for o in usable if o[2].character.character_id in holders]
+                score, end, b, i, secs, kept = min(held or usable, key=key)
                 best = (end, b, i, secs)
                 j["kept"] = kept
             v_secs = j["base"] * _multiplier(None, st, j["science"])
@@ -208,7 +212,8 @@ def plan_slots(db: Session, plan: calc.Plan, names: dict[int, str], left_out: se
             b.jobs.append({"name": j["name"], "type_id": st.type_id, "runs": j["runs"],
                            "seconds": secs, "stage": depth, "start": total + start,
                            "end": total + end, "activity": st.recipe.activity,
-                           "faster": 1 - secs / v_secs if v_secs else 0, "kept": j.get("kept", False)})
+                           "faster": 1 - secs / v_secs if v_secs else 0, "kept": j.get("kept", False),
+                           "stocked": b.character.character_id in set((prefer or {}).get(st.type_id, ()))})
         length = max((max(ls) for b in bs for ls in b.lanes.values() if ls), default=0.0)
         acts = {st.recipe.activity for st in steps}
         label = ("Build list" if depth == 0 else

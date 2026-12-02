@@ -684,3 +684,4 @@ tr.row-short td:first-child { box-shadow: inset 3px 0 0 #f0a75a; }
 .cc-dot.free { border-color: #6b7686; }
 @media (max-width: 900px) { .pl-row { grid-template-columns: 1fr 1fr; } .pl-head { display: none; } }
 .plan-old > summary { cursor: pointer; padding: 2px 0; } .plan-old[open] > summary { margin-bottom: 10px; }
+.pl-av.has-mats { outline: 2px solid var(--accent); outline-offset: 1px; }

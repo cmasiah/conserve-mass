@@ -571,7 +571,7 @@
   <div class="sc-store" id="sc-store" hidden>{% for f in finals %}{% if f.kids %}{{ chainnode(f, true) }}{% endif %}{% endfor %}</div>
 </section>
 {% endif %}
-{% macro avatar(c, size=22) -%}<img class="pl-av {{ 'is-home' if c.home }}" src="https://images.evetech.net/characters/{{ c.id }}/portrait?size=64" width="{{ size }}" height="{{ size }}" alt="" title="{{ c.name }}{{ ' · home corp' if c.home }}{{ ' · ' ~ c.jobs ~ ' job' ~ ('s' if c.jobs != 1) if c.jobs }}">{%- endmacro %}
+{% macro avatar(c, size=22) -%}<img class="pl-av {{ 'is-home' if c.home }} {{ 'has-mats' if c.stocked }}" src="https://images.evetech.net/characters/{{ c.id }}/portrait?size=64" width="{{ size }}" height="{{ size }}" alt="" title="{{ c.name }}{{ ' · home corp' if c.home }}{{ ' · holds the materials' if c.stocked }}{{ ' · ' ~ c.jobs ~ ' job' ~ ('s' if c.jobs != 1) if c.jobs }}">{%- endmacro %}
 <section class="card" id="plan">
   <div class="sec-head"><h3>Plan</h3><span class="small muted">{{ plan_view.rows | rejectattr('buy') | list | length }} to make · {{ p.steps | map(attribute='jobs') | map('length') | sum }} jobs{% if plan_view.total %} · done in {{ plan_view.total | duration }}{% endif %}</span></div>
   {{ moved_bar() }}
@@ -619,7 +619,8 @@
     {% for r in plan_view.rows %}
     <div class="pl-row {{ 'is-buy' if r.buy }} {{ 'top' if r.top }}">
       <span class="pl-item">{{ icon(r.type_id, 24) }}<span><strong>{{ r.name }}</strong>
-        <span class="small muted">{% if r.buy %}{{ '{:,}'.format(r.qty) }} to buy{% else %}wave {{ r.wave }}{% if r.top %} · final{% endif %}{% endif %}</span></span></span>
+        <span class="small muted">{% if r.buy %}{{ '{:,}'.format(r.qty) }} to buy{% else %}wave {{ r.wave }}{% if r.top %} · final{% endif %}{% endif %}</span>
+        {% if r.lead and not r.buy %}<span class="small ok-text" title="Characters' own hangars count: whoever already holds the materials where a hub can build gets the job there">📦 {{ r.lead.name }} holds {{ r.lead.cover }}% of its materials in {{ r.lead.hub }}{% if r.lead.auto %} · built there{% endif %}</span>{% endif %}</span></span>
       <form method="post" action="/industry/manufacturing/step/{{ r.type_id }}" class="inline auto"><input type="hidden" name="csrf" value="{{ csrf }}">
         <span class="seg mini"><button name="buy" value="0" class="{{ 'on' if not r.buy }}" {{ 'disabled' if r.never }} title="{{ 'Never built (Settings › Buying)' if r.never else 'Build it in this plan' }}">🔨 Build</button>
           <button name="buy" value="1" class="{{ 'on' if r.buy }}" title="Buy it instead of building it">🛒 Buy</button></span></form>
@@ -630,7 +631,7 @@
           <select name="system_id" class="pl-where" title="Where to build it: job fee and what it changes">{% for o in r.hub.options %}
             <option value="{{ '' if o.default else o.system_id }}" {{ 'selected' if o.current }} {{ 'disabled' if not o.structure and not o.current }}>{{ o.name }}{% if not o.current and o.structure %} ({{ '+' if o.delta > 0 }}{{ o.delta | isk }}){% elif not o.structure %} (no structure){% endif %}</option>{% endfor %}</select></form>
         {% else %}{{ r.where }}{% endif %}</span>
-      <span class="pl-who">{% if r.buy %}<span class="muted small">—</span>{% else %}{% for c in r.chars %}{{ avatar(c, 24) }}{% else %}<span class="muted small">nobody free</span>{% endfor %}{% endif %}</span>
+      <span class="pl-who">{% if r.buy %}<span class="muted small">—</span>{% else %}{% for c in r.chars %}{{ avatar(c, 24) }}{% else %}<span class="small warn-text" title="Job planning found no character who can start it. Open the slot plan below for details.">{{ r.why or 'no free slot' }}</span>{% endfor %}{% endif %}</span>
     </div>
     {% endfor %}
   </div>

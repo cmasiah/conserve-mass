@@ -381,6 +381,51 @@ def test_plan_waves_rows_and_bought_parts(client, seeded, monkeypatch):
     assert row["buy"] and row["runs"] == 0 and row["qty"] > 0 and "pl-row is-buy" in client.get("/industry/manufacturing").text
 
 
+def test_character_hangar_materials_pick_the_builder_and_the_hub(client, seeded, monkeypatch):
+    from sqlalchemy import select
+    from tests.test_db_locking import CHARS
+    from app.models import Asset, Character, MfgStructure
+    from app.services import mfg, mfg_slots
+    from app.web.routes.manufacturing import _build_order, _plan_view
+    csrf = _naglfar_x2(client, seeded, monkeypatch)
+    client.post("/industry/manufacturing/structures/add", data={"csrf": csrf, "manual": "1", "system": "R3W-XU", "kind": "Sotiyo"})
+    a, b = CHARS
+    for cid in CHARS:
+        seeded.get(Character, cid).track_slots = True
+    full = {"Industry": 5, "Advanced Industry": 5, "Mass Production": 1, "Reactions": 5, "Capital Ship Construction": 3}
+    _skills(seeded, a, full)
+    _skills(seeded, b, full)
+    seeded.commit()
+    seeded.expire_all()
+    data = mfg.project_data(mfg.draft(seeded))
+    base = mfg.compute(seeded, data)
+    assert not base.hangar_leads and PART not in base.build_in
+    r3w = seeded.scalar(select(MfgStructure.structure_id).where(MfgStructure.system_id == 30000002, MfgStructure.pinned_manufacturing.is_(True)))
+    part_mats = next(st for st in base.before.steps if st.type_id == PART).materials
+    for n, (t_id, q) in enumerate(part_mats.items()):         # b keeps the materials in their own hangar at R3W
+        seeded.add(Asset(item_id=9_000_000 + n, owner_type="character", owner_id=b, type_id=t_id, quantity=q,
+                         location_id=r3w, location_flag="Hangar", site_id=r3w))
+    seeded.commit()
+    seeded.expire_all()
+    res = mfg.compute(seeded, data)
+    lead = res.hangar_leads[PART][0]
+    assert lead["character_id"] == b and lead["system_id"] == 30000002 and lead["cover"] >= 0.99
+    assert res.build_in.get(PART) == 30000002 and PART in res.auto_in           # moved by itself
+    assert HULL not in res.hangar_leads                                          # final products stay home
+    prefer = {t: [c["character_id"] for c in cs] for t, cs in res.hangar_leads.items()}
+    sp = mfg_slots.plan_slots(seeded, res.plan, res.names, prefer=prefer)
+    who = {x.character.character_id for x in sp.builders for j in x.jobs if j["type_id"] == PART}
+    assert who == {b} and all(j["stocked"] for x in sp.builders for j in x.jobs if j["type_id"] == PART)
+    pv = _plan_view(res, sp, _build_order(res), {}, mfg.recipes(seeded))
+    row = next(r for r in pv["rows"] if r["type_id"] == PART)
+    assert row["lead"]["auto"] and row["lead"]["hub"] == "R3W-XU" and row["chars"][0]["stocked"]
+    # Moving it back is a choice the auto-pick respects.
+    client.post("/industry/manufacturing/build-in", data={"csrf": csrf, "type_id": PART, "system_id": ""})
+    seeded.expire_all()
+    back = mfg.compute(seeded, mfg.project_data(mfg.draft(seeded)))
+    assert PART not in back.build_in and not back.auto_in and back.hangar_leads[PART]
+
+
 def test_stockpile_and_running_jobs_cover_part_of_the_build(client, seeded, monkeypatch):
     from datetime import timedelta
     from app.db import utcnow

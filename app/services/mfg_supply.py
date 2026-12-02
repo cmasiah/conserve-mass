@@ -628,6 +628,26 @@ def stock_by_site(db: Session) -> dict[tuple[int, int], dict[int, int]]:
     return watched_by_site(db)
 
 
+PERSONAL_HANGAR_FLAGS = ("Hangar", "Unlocked", "Locked")      # not ship cargo, fits or fleet hangars
+
+
+def character_hangars(db: Session, structure_ids: set[int]) -> dict[tuple[int, int], dict[int, int]]:
+    """{(character id, structure id): {type: units}} for what characters keep in their own
+    hangars at these structures (the stockpile totals add everyone up; this keeps the owner)."""
+    from app.models import Asset
+    if not structure_ids:
+        return {}
+    out: dict[tuple[int, int], dict[int, int]] = {}
+    for oid, site, tid, qty in db.execute(
+            select(Asset.owner_id, Asset.site_id, Asset.type_id, func.sum(Asset.quantity))
+            .where(Asset.owner_type == "character", Asset.site_id.in_(structure_ids),
+                   Asset.location_flag.in_(PERSONAL_HANGAR_FLAGS), Asset.is_bpc.is_(False))
+            .group_by(Asset.owner_id, Asset.site_id, Asset.type_id)):
+        if qty and qty > 0:
+            out.setdefault((oid, site), {})[tid] = int(qty)
+    return out
+
+
 def site_info(db: Session, ids) -> dict[int, dict]:
     """{structure id: {name, system, system_id}}."""
     from app.models import Location, MapSystem, MfgStructure
