@@ -633,19 +633,12 @@ PERSONAL_HANGAR_FLAGS = ("Hangar", "Unlocked", "Locked")      # not ship cargo, 
 
 def character_hangars(db: Session, structure_ids: set[int]) -> dict[tuple[int, int], dict[int, int]]:
     """{(character id, structure id): {type: units}} for what characters keep in their own
-    hangars at these structures (the stockpile totals add everyone up; this keeps the owner)."""
-    from app.models import Asset
+    hangars at these structures. Only what sits in a watched place counts: the stockpile
+    totals add everyone up, this keeps the owner and never looks at unwatched assets."""
     if not structure_ids:
         return {}
-    out: dict[tuple[int, int], dict[int, int]] = {}
-    for oid, site, tid, qty in db.execute(
-            select(Asset.owner_id, Asset.site_id, Asset.type_id, func.sum(Asset.quantity))
-            .where(Asset.owner_type == "character", Asset.site_id.in_(structure_ids),
-                   Asset.location_flag.in_(PERSONAL_HANGAR_FLAGS), Asset.is_bpc.is_(False))
-            .group_by(Asset.owner_id, Asset.site_id, Asset.type_id)):
-        if qty and qty > 0:
-            out.setdefault((oid, site), {})[tid] = int(qty)
-    return out
+    from app.web.routes.assets import watched_character_hangars
+    return {k: v for k, v in watched_character_hangars(db, PERSONAL_HANGAR_FLAGS).items() if k[1] in structure_ids}
 
 
 def site_info(db: Session, ids) -> dict[int, dict]:

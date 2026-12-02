@@ -382,9 +382,9 @@ def test_plan_waves_rows_and_bought_parts(client, seeded, monkeypatch):
 
 
 def test_character_hangar_materials_pick_the_builder_and_the_hub(client, seeded, monkeypatch):
-    from sqlalchemy import select
+    from sqlalchemy import select, update
     from tests.test_db_locking import CHARS
-    from app.models import Asset, Character, MfgStructure
+    from app.models import Asset, AssetWatch, Character, Location, MfgStructure
     from app.services import mfg, mfg_slots
     from app.web.routes.manufacturing import _build_order, _plan_view
     csrf = _naglfar_x2(client, seeded, monkeypatch)
@@ -395,16 +395,27 @@ def test_character_hangar_materials_pick_the_builder_and_the_hub(client, seeded,
     full = {"Industry": 5, "Advanced Industry": 5, "Mass Production": 1, "Reactions": 5, "Capital Ship Construction": 3}
     _skills(seeded, a, full)
     _skills(seeded, b, full)
+    A, R = 1_035_000_000_031, 1_035_000_000_032
+    seeded.execute(update(MfgStructure).where(MfgStructure.system_id == 30000001, MfgStructure.pinned_manufacturing.is_(True)).values(structure_id=A))
+    seeded.execute(update(MfgStructure).where(MfgStructure.system_id == 30000002).values(structure_id=R))
+    seeded.add_all([Location(location_id=A, kind="structure", name="AC2E-3 - Sotiyo", system_name="AC2E-3", system_id=30000001),
+                    Location(location_id=R, kind="structure", name="R3W-XU - Sotiyo", system_name="R3W-XU", system_id=30000002),
+                    AssetWatch(kind="site", target_id=A, label="Build")])
     seeded.commit()
+    client.post("/industry/manufacturing/stock", data={"csrf": csrf, "stock_mode": "watched"})
     seeded.expire_all()
     data = mfg.project_data(mfg.draft(seeded))
     base = mfg.compute(seeded, data)
     assert not base.hangar_leads and PART not in base.build_in
-    r3w = seeded.scalar(select(MfgStructure.structure_id).where(MfgStructure.system_id == 30000002, MfgStructure.pinned_manufacturing.is_(True)))
     part_mats = next(st for st in base.before.steps if st.type_id == PART).materials
     for n, (t_id, q) in enumerate(part_mats.items()):         # b keeps the materials in their own hangar at R3W
         seeded.add(Asset(item_id=9_000_000 + n, owner_type="character", owner_id=b, type_id=t_id, quantity=q,
-                         location_id=r3w, location_flag="Hangar", site_id=r3w))
+                         location_id=R, location_flag="Hangar", site_id=R))
+    seeded.commit()
+    seeded.expire_all()
+    # Not in a watched place: those assets are never looked at.
+    assert not mfg.compute(seeded, data).hangar_leads
+    seeded.add(AssetWatch(kind="site", target_id=R, label="R3W hangars"))
     seeded.commit()
     seeded.expire_all()
     res = mfg.compute(seeded, data)
@@ -412,6 +423,8 @@ def test_character_hangar_materials_pick_the_builder_and_the_hub(client, seeded,
     assert lead["character_id"] == b and lead["system_id"] == 30000002 and lead["cover"] >= 0.99
     assert res.build_in.get(PART) == 30000002 and PART in res.auto_in           # moved by itself
     assert HULL not in res.hangar_leads                                          # final products stay home
+    # The Neuros-style part is made in R3W, so it is hauled to AC2E-3 for the hull.
+    assert any(h["stage"] == "after" and h["site_id"] == R and h["to_site"] == A for h in res.hauls)
     prefer = {t: [c["character_id"] for c in cs] for t, cs in res.hangar_leads.items()}
     sp = mfg_slots.plan_slots(seeded, res.plan, res.names, prefer=prefer)
     who = {x.character.character_id for x in sp.builders for j in x.jobs if j["type_id"] == PART}
@@ -424,6 +437,7 @@ def test_character_hangar_materials_pick_the_builder_and_the_hub(client, seeded,
     seeded.expire_all()
     back = mfg.compute(seeded, mfg.project_data(mfg.draft(seeded)))
     assert PART not in back.build_in and not back.auto_in and back.hangar_leads[PART]
+    assert not any(h["stage"] == "after" and h["site_id"] == R for h in back.hauls)
 
 
 def test_stockpile_and_running_jobs_cover_part_of_the_build(client, seeded, monkeypatch):
