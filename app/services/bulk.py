@@ -402,6 +402,14 @@ async def after_sync(corp_id: int, token: str) -> None:
                 hauls.close_out(db, job)
                 hauls.auto_clear(db, job)          # delivered or contracted back: pickups ticked
         db.commit()
+    with session_scope() as db:                    # finished couriers: an estimated cost until you book the trip
+        try:
+            from app.services import haul_pricing
+            haul_pricing.auto_estimate_couriers(db)
+            db.commit()
+        except Exception as e:  # noqa: BLE001 — an estimate must never stop the sync
+            db.rollback()
+            log.info("Courier cost estimates unavailable: %s", e)
 
 def _drop_non_hauls(db: Session, contracts: list[Contract]) -> None:
     """Take contracts that aren't haul requests out of their jobs; delete jobs left empty

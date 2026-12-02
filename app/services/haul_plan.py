@@ -50,7 +50,7 @@ class Stop:
 
 
 def stops_for(db: Session, job_ids: list[int], courier_ids: list[int] | None = None,
-              custom: dict | None = None) -> list[Stop]:
+              custom: dict | None = None, any_status: bool = False) -> list[Stop]:
     """Pickups still to haul. Bulk jobs: every live contract at structures you haven't
     ticked cleared. Couriers: the contracts you picked (open or accepted). Custom: a one-off
     run from a system you typed. Contracts not accepted yet are planned too (so you can plan
@@ -87,7 +87,7 @@ def stops_for(db: Session, job_ids: list[int], courier_ids: list[int] | None = N
     if courier_ids:
         for c in db.scalars(select(Contract).where(
                 Contract.contract_id.in_(courier_ids), Contract.type == "courier",
-                Contract.status.in_(("outstanding", "in_progress")))):
+                True if any_status else Contract.status.in_(("outstanding", "in_progress")))):
             add(c, None, set())
     if custom and custom.get("sys"):
         ms = db.get(MapSystem, int(custom["sys"]))

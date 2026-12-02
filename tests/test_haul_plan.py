@@ -127,7 +127,7 @@ def test_planner_page_plans_tweaks_and_trip_done(client, seeded, monkeypatch):
     client.post("/hauls/plan", data={"csrf": csrf, "stops_form": "1", "stop": ["5001"],
                                      "jfs_5001": "1", "via_5001": "Y-2ANO"})
     page = client.get("/hauls/plan").text
-    assert page.count("trip-card") == 1 and "Jump to <strong>Y-2ANO</strong>" in page
+    assert page.count("trip-card") == 2 and "Jump to <strong>Y-2ANO</strong>" in page      # the trip, then the way home (the default)
     # Fly it: the pickup is cleared on the job and drops out of the next plan.
     client.post("/hauls/plan/done", data={"csrf": csrf, "stop": ["5001:50000"]})
     seeded.expire_all()
@@ -417,3 +417,29 @@ def test_route_calculator_hands_a_run_to_the_haul_planner(client, seeded, monkey
     assert "m³ to carry" in page and "is-missing" in page          # a load is still needed
     tabs = client.get("/jump?tab=cynos").text
     assert 'href="/hauls/plan"' in tabs and "Route calculator" in tabs
+
+
+def test_finished_couriers_get_an_estimated_cost_until_you_book_the_trip(client, seeded, monkeypatch):
+    from sqlalchemy import select as sel
+    from app.db import utcnow
+    from app.models import BulkCost
+    from app.services import haul_pricing
+    from datetime import timedelta
+    from tests.test_bulk import _iso, _store
+    from tests.test_contract_sync import raw_contract
+    _planner_world(seeded, monkeypatch)
+    now = utcnow()
+    _store(seeded, [raw_contract(contract_id=950, status="finished", start_location_id=5002, end_location_id=5001,
+                                 volume=30000.0, collateral=2e9, date_accepted=_iso(now - timedelta(days=2)),
+                                 date_completed=_iso(now - timedelta(days=1)))])
+    seeded.commit()
+    assert haul_pricing.auto_estimate_couriers(seeded) == 1
+    seeded.commit()
+    row = seeded.scalars(sel(BulkCost).where(BulkCost.contract_id == 950)).one()
+    assert row.kind == "auto" and row.jumps > 0 and "estimate" in row.note
+    assert haul_pricing.auto_estimate_couriers(seeded) == 0                 # once only
+    # Booking the real trip replaces the estimate.
+    haul_pricing.record_trip(seeded, "trip", {"16273": 9000}, 4, [(5002, 30000.0)], [], courier_ids=[950])
+    seeded.commit()
+    kinds = [r.kind for r in seeded.scalars(sel(BulkCost).where(BulkCost.contract_id == 950))]
+    assert kinds == ["trip"]

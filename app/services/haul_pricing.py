@@ -9,6 +9,9 @@ should cost, and what to charge.
 """
 from __future__ import annotations
 
+from datetime import timedelta
+
+from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app.db import utcnow
@@ -21,7 +24,7 @@ def _job_shares(db: Session, stops: list[tuple[int, float]], job_ids: list[int],
     """{("job", id) | ("courier", contract id) | ("custom", 0): {m3, value}} moved on a
     trip: per pickup, the m3 loaded there split by the contracts at that structure."""
     from app.services.haul_plan import stops_for
-    by_key = {s.key: s for s in stops_for(db, job_ids, courier_ids, custom)}
+    by_key = {s.key: s for s in stops_for(db, job_ids, courier_ids, custom, any_status=True)}
     out: dict[tuple, dict] = {}
     for key, m3 in stops:
         s = by_key.get(key)
@@ -57,6 +60,10 @@ def record_trip(db: Session, kind: str, fuel_by_type: dict[str, int], jumps: int
     session's jobs and couriers by their size."""
     p = price_breakdown(db, {"fuel_by_type": fuel_by_type, "jumps": jumps}, 0, 0)
     shares = _job_shares(db, stops, job_ids, courier_ids, custom)
+    # A booked trip replaces the automatic estimate made when the courier completed.
+    for cid in {ident for (what, ident) in shares if what == "courier"}:
+        for old in db.scalars(select(BulkCost).where(BulkCost.contract_id == cid, BulkCost.kind == "auto")):
+            db.delete(old)
     if not shares:                                  # the leg home: by size
         for j in (db.get(BulkJob, i) for i in job_ids):
             if j is not None and j.m3:
@@ -127,3 +134,45 @@ def quote(db: Session, job: BulkJob) -> dict:
                         "per_m3": cost * (1 + pct / 100) / m3} for pct in LADDER],
             "reward": reward, "profit": reward - cost if reward else None,
             "upfront": job.price_mode == "upfront" or job.price_type == "upfront"}
+
+
+def auto_estimate_couriers(db: Session, limit: int = 5, days: int = 60) -> int:
+    """Couriers that finished without a booked trip get an estimated cost: you jump from
+    home to the pickup, deliver, and jump home, with the first ready JF. Booked as kind
+    "auto"; pressing Trip done in the haul planner replaces it. Returns how many it made."""
+    from app.models.couriers import FINISHED_EX  # noqa: F401  (statuses: see customers.FINISHED)
+    from app.services import bulk, jump as jsvc
+    from app.services import haul_plan as hp
+    from app.services.customers import FINISHED
+    hubs = bulk.hub_systems(db)
+    pilots = [p for p in jsvc.profiles(db, enabled_only=True) if p.ready][:1]
+    if not hubs or not pilots:
+        return 0
+    home = hubs[0].system_id
+    have = set(db.scalars(select(BulkCost.contract_id).where(BulkCost.contract_id.is_not(None))))
+    since = utcnow() - timedelta(days=days)
+    todo = [c for c in db.scalars(select(Contract).where(
+        Contract.type == "courier", Contract.status.in_(FINISHED), Contract.date_completed >= since)
+        .order_by(Contract.date_completed.desc())) if c.contract_id not in have][:limit]
+    made = 0
+    for c in todo:
+        end = c.end_location.system_id if c.end_location else None
+        stops = hp.stops_for(db, [], [c.contract_id], any_status=True)
+        if not end or not stops:
+            db.add(BulkCost(contract_id=c.contract_id, at=c.date_completed, kind="auto", note="no route to estimate"))
+            continue                                # remembered, so it isn't retried every sync
+        try:
+            data = hp.plan(db, hp.Options(stops=stops, dest_id=end, end_id=home,
+                                          start={pilots[0].character_id: home}, pilots=pilots))
+        except Exception:  # noqa: BLE001 — an estimate must never break the sync
+            continue
+        if not data.get("trips"):
+            db.add(BulkCost(contract_id=c.contract_id, at=c.date_completed, kind="auto", note="no route to estimate"))
+            continue
+        p = price_breakdown(db, data["totals"], c.collateral_isk or 0, c.volume_m3 or 0)
+        db.add(BulkCost(contract_id=c.contract_id, at=c.date_completed, kind="auto", m3=c.volume_m3 or 0,
+                        value=c.collateral_isk or 0, jumps=p["jumps"], fuel_isk=p["fuel_isk"],
+                        time_isk=p["time_isk"], risk_isk=p["risk_isk"], note="estimate: from home, there and back"))
+        made += 1
+    db.flush()
+    return made

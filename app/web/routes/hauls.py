@@ -329,7 +329,7 @@ async def planner(request: Request, job: int = 0, frm: str = "", to: str = "",
     courier_ids = [i for i in courier_ids if i in {c.contract_id for c in open_couriers}]
     db.commit()
     await jsvc.ensure_incursions(30)
-    if st.get("start", "here") == "here":
+    if st.get("start", "home") == "here":
         await jf_fleet.refresh_live([jp.character_id for jp in db.scalars(select(JumpPilot))])
     profs = [p for p in jsvc.profiles(db, enabled_only=True) if p.ready]
     use = set(st.get("pilots") or [p.character_id for p in profs])
@@ -355,7 +355,7 @@ async def planner(request: Request, job: int = 0, frm: str = "", to: str = "",
         or (None if first_job else (courier_to or (custom or {}).get("to"))) \
         or (hubs[1].system_id if len(hubs) > 1 else (hubs[0].system_id if hubs else None))
     home_id = hubs[0].system_id if hubs else None
-    start = st.get("start", "here")
+    start = st.get("start", "home")
     pos = jf_fleet.positions(db, pilots)
     if start == "here":
         start_of = {cid: v["system_id"] for cid, v in pos.items()}
@@ -364,7 +364,7 @@ async def planner(request: Request, job: int = 0, frm: str = "", to: str = "",
     else:
         sid = home_id if start == "home" else int(start)
         start_of = {p.character_id: sid for p in pilots}
-    end = st.get("end", "stay")
+    end = st.get("end", "home")
     end_id = None if end == "stay" else (home_id if end == "home" else int(end))
     data, price, map_json, map_steps = None, None, None, []
     if dest_id and sel and pilots:
@@ -470,7 +470,7 @@ async def planner_save(request: Request, db: Session = Depends(get_db)):
                     flash(request, f"Unknown system: {typed}", "error")
                     return _back("/hauls/plan")
                 val = str(ms.system_id)
-            st[key] = val or ("here" if key == "start" else "stay")
+            st[key] = val or ("home" if key == "start" else "home")
         dest = str(form.get("dest", ""))
         jobs_now = st.get("jobs") or []
         fj = db.get(BulkJob, jobs_now[0]) if jobs_now else None
