@@ -180,3 +180,7 @@ form.lad button { margin-top: 4px; }
 .pk-m3 { font-variant-numeric: tabular-nums; min-width: 90px; text-align: right; }
 .pk-isk { min-width: 70px; text-align: right; }
 .pk-tweak { display: flex; flex-wrap: wrap; gap: 8px 16px; align-items: center; padding: 4px 0; }
+.pk-drop { color: var(--accent); font-weight: 600; }
+.pk-drops { margin-top: 10px; }
+.pk-drop-row { display: flex; align-items: center; gap: 8px; margin: 4px 0; }
+.pk-drop-from { min-width: 220px; }

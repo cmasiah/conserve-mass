@@ -79,6 +79,22 @@
 <h2>Awaiting acceptance</h2>
 {{ contract_table(outstanding, now) }}
 
+{% set ready = bulk_jobs | selectattr('id', 'in', job_drops) | list %}
+{% if ready %}
+<h2>Ready to haul</h2>
+<div class="card ready-haul">
+  {% for j in ready %}{% set sm = job_sum[j.id] %}
+  <div class="ready-row">
+    <div><a href="/contracts/bulk/{{ j.id }}"><strong>{{ j.title or ('Bulk job from ' ~ j.requester) }}</strong></a>
+      <span class="mono small muted">{{ j.code }}</span>
+      <div class="small muted">{{ sm.places }} pickup{{ 's' if sm.places != 1 }} in {{ sm.systems }} system{{ 's' if sm.systems != 1 }} · {{ sm.m3_left | m3 }} left to haul · {{ sm.accepted }}/{{ sm.contracts }} accepted
+        {% if job_drops[j.id] %} · to {{ job_drops[j.id] | join(', ') }}{% endif %}</div></div>
+    <a class="btn primary small" href="/hauls/plan?job={{ j.id }}" title="Open the haul plan: trips, JFs, cynos, fuel and what to charge. Change anything, then fly it.">Review plan →</a>
+  </div>
+  {% endfor %}
+</div>
+{% endif %}
+
 {% if bulk_jobs %}
 <h2>Bulk jobs {% if new_jobs %}<span class="new-sticker">{{ new_jobs }} new</span>{% endif %}</h2>
 <table class="sortable" data-sort-key="dashboard-0">

@@ -147,10 +147,13 @@ def dashboard(request: Request, db: Session = Depends(get_db)):
                            .order_by(BulkJob.first_issued_at)).all()
     bulk_waiting = sum(len(j.waiting) for j in bulk_jobs)
     from app.services import hauls as hauls_svc
-    job_stage = {j.id: hauls_svc.STAGES[hauls_svc.summary(db, j)["stage"]] for j in bulk_jobs}
+    job_sum = {j.id: hauls_svc.summary(db, j) for j in bulk_jobs}
+    job_stage = {k: hauls_svc.STAGES[v["stage"]] for k, v in job_sum.items()}
+    job_drops = {j.id: sorted({p["drop"] for p in hauls_svc.pickups(db, j) if p["drop"]}) for j in bulk_jobs
+                 if job_sum[j.id]["stage"] in ("collecting", "waiting")}
     daily = revenue.daily(db, now)
     fuel_30d = revenue.fuel_cost(db, month_ago)
-    return render(request, "dashboard.html", daily=daily, fuel_30d=fuel_30d, job_stage=job_stage, outstanding=outstanding, in_progress=in_progress,
+    return render(request, "dashboard.html", daily=daily, fuel_30d=fuel_30d, job_stage=job_stage, job_sum=job_sum, job_drops=job_drops, outstanding=outstanding, in_progress=in_progress,
                   bulk_jobs=bulk_jobs, bulk_waiting=bulk_waiting, new_jobs=new_job_count(db),
                   exposure=exposure.summary(db, now), top_exposure=exposure.top_exposure(db),
                   open_jobs=open_job_count(db),

@@ -469,3 +469,31 @@ def test_couriers_on_the_same_run_share_one_estimated_trip(client, seeded, monke
     rows = seeded.scalars(sel(BulkCost).where(BulkCost.contract_id.in_([960, 961, 962]))).all()
     assert len(rows) == 3 and all("one run for 3 couriers" in r.note for r in rows)
     assert len({round(r.fuel_isk, 2) for r in rows}) == 1 and rows[0].fuel_isk > 0     # one trip's fuel, split evenly
+
+
+def test_contracts_with_different_drop_offs_are_read_from_titles_and_planned_as_a_chain(client, seeded, monkeypatch):
+    import re
+    from app.models import BulkJob, Contract
+    from app.services import bulk
+    job = _planner_world(seeded, monkeypatch)
+    a, b = sorted(seeded.scalars(select_contracts := __import__("sqlalchemy").select(Contract).where(
+        Contract.job_id == job.id)), key=lambda c: c.start_location_id)
+    a.title, b.title = "to Y-2ANO please", "R3W stuff: to C-N"            # a is at LJ-TZW, b at Y-2ANO
+    seeded.commit()
+    n = bulk.read_drops(seeded, seeded.get(BulkJob, job.id))
+    assert n >= 1
+    seeded.commit()
+    ids = {c.start_location_id: c.drop_system_id for c in (a, b)}
+    assert len(set(ids.values())) == 2 and None not in ids.values()
+    page = client.get(f"/hauls/plan?job={job.id}").text
+    assert "as each contract says" in page
+    assert page.count("trip-card") >= 2 and "→ Y-2ANO" in page and "→ C-N4OD" in page
+    # Setting one by hand wins over the title, and a blank reads the titles again.
+    csrf = re.search(r'name="csrf" value="([^"]+)"', client.get(f"/contracts/bulk/{job.id}").text).group(1)
+    client.post(f"/hauls/{job.id}/drop", data={"csrf": csrf, "location_id": str(a.start_location_id), "system": "C-N4OD"})
+    seeded.expire_all()
+    assert seeded.get(Contract, a.contract_id).drop_manual and seeded.get(Contract, a.contract_id).drop_system_id == ids[b.start_location_id]
+    client.post(f"/hauls/{job.id}/drop", data={"csrf": csrf, "location_id": str(a.start_location_id), "system": ""})
+    seeded.expire_all()
+    assert not seeded.get(Contract, a.contract_id).drop_manual and seeded.get(Contract, a.contract_id).drop_system_id == ids[a.start_location_id]
+    assert "Ready to haul" in client.get("/hauling").text

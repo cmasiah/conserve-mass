@@ -81,6 +81,9 @@ class Contract(Base):
     # Bulk intake, set by you: "haul" = taken in from the inbox (a paid or unusual item
     # exchange), "not_haul" = never a bulk contract. None = the automatic rules decide.
     haul_mark: Mapped[str | None] = mapped_column(String(12))
+    # Bulk jobs: where THIS contract's goods go (read from its title, or set by you). None: the job's drop-off.
+    drop_system_id: Mapped[int | None] = mapped_column(Integer)
+    drop_manual: Mapped[bool] = mapped_column(Boolean, default=False, server_default="0")
     notes: Mapped[str | None] = mapped_column(Text)
     first_seen_at: Mapped[datetime] = mapped_column(UTCDateTime, default=utcnow)
     last_seen_at: Mapped[datetime] = mapped_column(UTCDateTime, default=utcnow)
