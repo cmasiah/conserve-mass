@@ -7,7 +7,7 @@
   <form method="post" action="/industry/manufacturing/build-in/reset" class="inline auto"><input type="hidden" name="csrf" value="{{ csrf }}"><button class="small">Undo all</button></form></div>
 {%- endif %}{%- endmacro %}
 {% block title %}Manufacturing · {{ APP_NAME }}{% endblock %}
-{% block head %}<link rel="stylesheet" href="/static/manufacturing.css?v={{ ASSET_V }}">{% endblock %}
+{% block head %}<link rel="stylesheet" href="/static/dock.css?v={{ ASSET_V }}"><link rel="stylesheet" href="/static/manufacturing.css?v={{ ASSET_V }}">{% endblock %}
 {% macro info(title) -%}
   <span class="tip info-tip" tabindex="0"><span class="info-dot" aria-label="What's this?">i</span>
     <span class="tip-body tip-text">{% if title %}<span class="tip-head">{{ title }}</span>{% endif %}{{ caller() }}</span></span>

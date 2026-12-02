@@ -8,7 +8,7 @@
 - Pickups: one row per pickup structure; you tick it cleared, corp assets confirm it.
 
 - Returns: a contract the corp issues back to the requester is linked to a job only by
-  the job code in its description (CM-XXXX, anywhere in the text) or by you. Contracts
+  the job code in its description (like 7QK3-WX4P, or CM-XXXX on older jobs, anywhere in the text) or by you. Contracts
   to the requester without a code are suggested, never linked on their own.
 """
 from __future__ import annotations
@@ -56,9 +56,17 @@ def wanted(c: Contract, corp_id: int | None, allowed: set[str]) -> bool:
     return is_haul(c, corp_id, allowed)
 
 
+def _half() -> str:
+    """Four characters with at least one digit, so a code never reads like a word."""
+    while True:
+        h = "".join(secrets.choice(CODE_ALPHABET) for _ in range(4))
+        if any(ch.isdigit() for ch in h):
+            return h
+
+
 def new_code(db: Session) -> str:
     while True:
-        code = "CM-" + "".join(secrets.choice(CODE_ALPHABET) for _ in range(4))
+        code = "-".join(_half() for _ in range(2))      # e.g. 7QK3-WX4P
         if db.scalar(select(BulkJob.id).where(BulkJob.code == code)) is None:
             return code
 
@@ -398,7 +406,9 @@ def courier_stage(c: Contract) -> tuple[str, str]:
 
 # ------------------------------------------------------------------ returns (phase 2)
 
-CODE_RE = re.compile(r"(?<![A-Za-z0-9])CM-([A-Z2-9]{4})(?![A-Za-z0-9])", re.IGNORECASE)
+# New codes look like 7QK3-WX4P (a digit in each half); older jobs keep their CM-XXXX.
+CODE_RE = re.compile(r"(?<![A-Za-z0-9])(CM-[A-Z2-9]{4}|(?=[A-Z2-9]{0,3}[2-9])[A-Z2-9]{4}-(?=[A-Z2-9]{0,3}[2-9])[A-Z2-9]{4})(?![A-Za-z0-9])",
+                     re.IGNORECASE)
 RETURN_FAILED = ("rejected", "expired", "deleted", "failed", "reversed", "cancelled")
 DISMISSED_KEY = "hauls:dismissed"       # {job id: [contract ids]}: "not this job"
 MULTI_KEY = "hauls:multi_code"          # contracts carrying more than one job code
@@ -408,7 +418,7 @@ def codes_in(text: str | None) -> list[str]:
     """Job codes anywhere in a contract description, in order, upper-cased, once each."""
     out: list[str] = []
     for m in CODE_RE.finditer(text or ""):
-        code = "CM-" + m.group(1).upper()
+        code = m.group(1).upper()
         if code not in out:
             out.append(code)
     return out

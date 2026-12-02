@@ -76,8 +76,8 @@
     {% set in_assets = p.startswith('/industry/assets') or p.startswith('/industry/materials') or p.startswith('/industry/blueprints') or p.startswith('/industry/ships') %}
     {% call section('assets', 'Assets', 'assets', in_assets) %}
       {{ item('/industry/assets', 'Assets', 'assets', p.startswith('/industry/assets')) }}
-      {{ item('/industry/ships', 'Ships', 'ships', p.startswith('/industry/ships')) }}
       {{ item('/industry/materials', 'Materials', 'materials', p.startswith('/industry/materials')) }}
+      {{ item('/industry/ships', 'Ships', 'ships', p.startswith('/industry/ships')) }}
       {{ item('/industry/blueprints', 'Blueprints', 'blueprints', p.startswith('/industry/blueprints')) }}
     {% endcall %}
 

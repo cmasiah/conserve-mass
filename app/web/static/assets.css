@@ -235,3 +235,8 @@ input.qty.small-qty { padding: 2px 6px; font-size: 12px; }
 .cyno-pill.cy-covert { border-color: rgba(188,140,255,.5); color: #d2a8ff; }
 .cyno-pill.cy-industrial { border-color: rgba(232,163,60,.5); color: #e8c48a; }
 @media (max-width: 900px) { .fit-cols { grid-template-columns: 1fr; } }
+.fold-tools.fold-tools-left { justify-content: flex-start; }
+.shop-toggle .off-t, .shop-toggle[aria-pressed="true"] .off-t { display: none; }
+.shop-toggle[aria-pressed="false"] .off-t { display: inline; }
+.shop-toggle[aria-pressed="false"] .on-t { display: none; }
+.dock .mat-row { display: flex; justify-content: space-between; gap: 10px; padding: 3px 0; font-size: 13px; }
