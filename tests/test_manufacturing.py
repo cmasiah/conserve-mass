@@ -329,7 +329,7 @@ def test_tree_merges_rows_groups_raw_and_bulk_buys(client, seeded, monkeypatch):
     # The drawer saves prices and comes back to the tree.
     r = client.post("/industry/manufacturing/settings/prices", data={"csrf": csrf, "back": "build", "cs_minerals": "sell"},
                     follow_redirects=False)
-    assert r.headers["location"].endswith("#tree") and mfg.settings(seeded)["cat_sources"] == {"minerals": "sell"}
+    assert r.headers["location"].endswith("#plan") and mfg.settings(seeded)["cat_sources"] == {"minerals": "sell"}
 
 
 def test_final_product_tiles_buy_and_stock(client, seeded, monkeypatch):
@@ -355,6 +355,30 @@ def test_final_product_tiles_buy_and_stock(client, seeded, monkeypatch):
     f = _finals(res, data, names, mfg.recipes(seeded))
     assert f[0]["buy"] and res.plan.buy.get(HULL) == 4
     assert 'fp is-top is-buy' in client.get("/industry/manufacturing").text
+
+
+def test_plan_waves_rows_and_bought_parts(client, seeded, monkeypatch):
+    from app.services import mfg, mfg_slots
+    from app.web.routes.manufacturing import _build_order, _plan_view
+    csrf = _naglfar_x2(client, seeded, monkeypatch)
+    page = client.get("/industry/manufacturing").text
+    assert 'id="plan"' in page and "Wave 1" in page and "start now" in page and "after wave 2" in page
+    assert 'class="pl-row ' in page and "Everything done in" in page and "Detail view" in page
+    seeded.expire_all()
+    data = mfg.project_data(mfg.draft(seeded))
+    res = mfg.compute(seeded, data)
+    sp = mfg_slots.plan_slots(seeded, res.plan, res.names)
+    pv = _plan_view(res, sp, _build_order(res), {}, mfg.recipes(seeded))
+    assert [w["n"] for w in pv["waves"]] == [1, 2, 3] and [r["type_id"] for r in pv["rows"]][-1] == HULL
+    assert not any(r["buy"] for r in pv["rows"])
+    # Flip a part to Buy from the plan list: it stays listed, as a Buy row, without runs.
+    client.post(f"/industry/manufacturing/step/{PART}", data={"csrf": csrf, "buy": "1"})
+    seeded.expire_all()
+    data = mfg.project_data(mfg.draft(seeded))
+    res = mfg.compute(seeded, data)
+    pv = _plan_view(res, mfg_slots.plan_slots(seeded, res.plan, res.names), _build_order(res), {}, mfg.recipes(seeded))
+    row = next(r for r in pv["rows"] if r["type_id"] == PART)
+    assert row["buy"] and row["runs"] == 0 and row["qty"] > 0 and "pl-row is-buy" in client.get("/industry/manufacturing").text
 
 
 def test_stockpile_and_running_jobs_cover_part_of_the_build(client, seeded, monkeypatch):
@@ -656,7 +680,7 @@ def test_slot_plan_uses_each_characters_skills_and_slots(client, seeded, monkeyp
     assert "nobody here can start" in page
 
 
-def test_slot_plan_keeps_a_chain_on_one_character(client, seeded, monkeypatch):
+def test_slot_plan_spreads_parts_and_names_the_relevant_implant(client, seeded, monkeypatch):
     from tests.test_db_locking import CHARS
     from app.models import Character
     from app.services import mfg, mfg_slots
@@ -668,15 +692,12 @@ def test_slot_plan_keeps_a_chain_on_one_character(client, seeded, monkeypatch):
     _skills(seeded, a, full)
     _skills(seeded, b, full, implants=["Zainou 'Beancounter' Industry BX-804"])     # b is a little faster
     res = mfg.compute(seeded, mfg.project_data(mfg.draft(seeded)))
-
-    def who(sp, tid):
-        return {x.character.character_id for x in sp.builders for j in x.jobs if j["type_id"] == tid}
     sp = mfg_slots.plan_slots(seeded, res.plan, res.names)
-    makers = who(sp, PART)
-    assert makers and who(sp, HULL) & makers                    # the hull is finished by someone who made its parts
-    monkeypatch.setattr(mfg_slots, "CHAIN_WAIT", -1e9)          # switch the preference off
-    off = mfg_slots.plan_slots(seeded, res.plan, res.names)
-    assert who(off, HULL)                                       # still planned, just without the preference
+    assert not hasattr(mfg_slots, "CHAIN_WAIT")                  # no keep-the-chain-on-one-character rule
+    assert any(x.jobs for x in sp.builders)
+    imp = {x.character.character_id: x.relevant_implants() for x in sp.builders}
+    assert imp[b] == [] or imp[b][0]["pct"] == 4 and imp[b][0]["activity"] == "manufacturing"
+    assert imp[a] == []
 
 
 def mfg_calc_time(step):
