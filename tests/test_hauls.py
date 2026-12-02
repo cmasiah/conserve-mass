@@ -46,7 +46,7 @@ def test_a_burst_is_one_job_and_a_20_minute_gap_starts_another(db, monkeypatch):
     _sync(db, monkeypatch)
     jobs = _jobs(db)
     assert [len(j.contracts) for j in jobs] == [14, 2]
-    assert all(re.fullmatch(r"CM-[A-Z2-9]{4}", j.code) for j in jobs) and jobs[0].code != jobs[1].code
+    assert all(re.fullmatch(r"[A-Z2-9]{4}-[A-Z2-9]{4}", j.code) and not j.code.startswith("CM") for j in jobs) and jobs[0].code != jobs[1].code
 
 
 def test_sliding_window_chains_contracts_and_other_requesters_stay_apart(db, monkeypatch):
@@ -196,6 +196,9 @@ def test_job_codes_are_found_anywhere_in_the_description():
     assert codes_in("(CM-YPTV), thanks") == ["CM-YPTV"]
     assert codes_in("CM-YPTVtyvm") == [] and codes_in("XCM-YPTV") == [] and codes_in(None) == []
     assert codes_in("CM-YPTV + CM-AB23 CM-YPTV") == ["CM-YPTV", "CM-AB23"]
+    assert codes_in("thanks 7QK3-WX4P!") == ["7QK3-WX4P"] and codes_in("7qk3-wx4p tyvm") == ["7QK3-WX4P"]
+    assert codes_in("LBGI-2 Fortizar, ABCD-EFGH, Y-2ANO") == []         # no digit: not a code
+    assert codes_in("7QK3-WX4Pz") == [] and codes_in("Z7QK3-WX4P") == []
 
 
 def _ret(cid, title="", status="outstanding", price=0.0, assignee=ISSUER, when="2099-01-01T00:00:00Z", **over):

@@ -44,6 +44,29 @@ class Feed:
             return self.last_success
         return self.cached_until - self.esi_window
 
+    def age(self, now: datetime) -> float | None:
+        """Seconds since we last pulled this feed, or None if never."""
+        if not self.last_success:
+            return None
+        t = self.last_success if self.last_success.tzinfo else self.last_success.replace(tzinfo=timezone.utc)
+        return max(0.0, (now - t).total_seconds())
+
+    @property
+    def pulled_ms(self) -> int | None:
+        if not self.last_success:
+            return None
+        t = self.last_success if self.last_success.tzinfo else self.last_success.replace(tzinfo=timezone.utc)
+        return int(t.timestamp() * 1000)
+
+    def fill_pct(self, now: datetime) -> float:
+        """How far through its refresh window the data is (0 fresh, 100 due)."""
+        a = self.age(now)
+        return 100.0 if a is None else min(100.0, a / self.esi_window.total_seconds() * 100)
+
+    def stale(self, now: datetime) -> bool:
+        a = self.age(now)
+        return a is None or a > 3600
+
     @property
     def every_text(self) -> str:
         mins = int(self.every.total_seconds() // 60)

@@ -119,7 +119,8 @@ def _money(res: mfg.Result, data: dict) -> dict:
         products.append({"type_id": tid, "name": res.names.get(tid, str(tid)), "units": n,
                          "each": sv.get("gross") or 0, "gross": gross, "fees": gross - net - export,
                          "export": export, "net": net, "source": sv.get("source", ""),
-                         "fee_pct": sv.get("fee_pct", 0), "priced": bool(sv.get("gross"))})
+                         "fee_pct": sv.get("fee_pct", 0), "priced": bool(sv.get("gross")),
+                         "channel": sv.get("channel", "")})
     stock_part = max(0.0, res.material_cost_before - res.material_cost)
     costs = [("Materials to buy", res.material_cost, "at the prices on the Prices tab"),
              ("Materials from stock", stock_part, "what you already own, counted at market value"),
@@ -154,7 +155,7 @@ def _money(res: mfg.Result, data: dict) -> dict:
         unit = {"name": one["name"], "type_id": one["type_id"], "n": n, "cost": total / n,
                 "materials": res.material_cost_before / n, "jobs": res.job_cost_before / n,
                 "bpc": res.bpc_cost / n, "gross": one["each"], "net": one["net"] / n,
-                "source": one["source"], "profit": (profit / n) if profit is not None else None,
+                "source": one["source"], "channel": one.get("channel", ""), "profit": (profit / n) if profit is not None else None,
                 "m3": ((t.packaged_volume or t.volume or 0) if t else 0)}
     return {"products": products, "costs": costs, "total": total, "gross": gross, "net": net,
             "profit": profit, "why": why, "stock_part": stock_part,
@@ -165,22 +166,28 @@ def _money(res: mfg.Result, data: dict) -> dict:
                          "gross": one["each"]} if one else None}
 
 
-def _small_jobs(res: mfg.Result) -> dict[int, dict]:
-    """Per blueprint: extra ISK per unit when a job has only 1, 10 or 50 runs, against a
-    big job, because each job rounds every material up on its own."""
+def _small_jobs(res: mfg.Result, reaction_runs: int = 250, hulls: set | None = None) -> dict[int, dict]:
+    """Per blueprint: extra ISK per unit when a job is small, against the biggest job you
+    can actually run: a full copy (its max runs, e.g. 40 for a capital component) or, for
+    reactions, your runs-per-job setting. Each job rounds every material up on its own."""
     out = {}
     for st in res.before.steps:
         bp = st.recipe.blueprint_type_id
         if bp in out or not st.recipe.materials:
             continue
+        if hulls and st.type_id in hulls:
+            continue                                   # capital hulls are always 1-run copies
         upr = st.recipe.units_per_run or 1
-        big = max(400, st.recipe.max_runs or 0)
+        big = (reaction_runs if st.recipe.activity == "reaction" else st.recipe.max_runs) or 1
+        if big <= 1:
+            continue                                   # 1-run copies: nothing bigger to compare with
         each = lambda r: calc.material_cost(st.recipe.materials, [r], st.modifier, res.price) / (r * upr)
         base = each(big)
         if base <= 0:
             continue
         r1 = each(1) - base
-        out[bp] = {"r1": r1, "r10": each(10) - base, "r50": each(50) - base, "big": big,
+        steps = [r for r in (10, 50) if r < big]
+        out[bp] = {"r1": r1, "mid": [(r, each(r) - base) for r in steps], "big": big,
                    "pct1": r1 / (base + (st.fee.total / max(1, st.runs * upr) if st.fee else 0)) * 100}
     return out
 
@@ -407,7 +414,8 @@ async def page(request: Request, tab: str = "build", db: Session = Depends(get_d
             {st.type_id for st in res.plan.steps if mfg.is_t2(res.types.get(st.type_id))},
             reserve=bool(s.get("slot_reserve", True)))
         _money_market(db, ctx["money"])
-        ctx["bp_small"] = _small_jobs(res)
+        ctx["bp_small"] = _small_jobs(res, int(s.get("reaction_runs") or 250),
+                                    {r["type_id"] for r in data["rows"] if r.get("kind") == "capital" and not r.get("bpo")})
         cmp_rows = mfg.hub_compare(db, res, data)
         ctx["hub_cmp"] = {c["type_id"]: c for c in cmp_rows}
         hub_names = {h.system_id: h.name for h in mfg.hub_systems(db)}
@@ -416,10 +424,14 @@ async def page(request: Request, tab: str = "build", db: Session = Depends(get_d
         ctx["sprint"] = []
         where = []
         for c in cmp_rows:
-            if not (c["best"] or c["plan"]):
+            if not (c["best"] or c["plan"] or c["moved"]):
                 continue
+            home = c.get("home")
             r = {"type_id": c["type_id"], "name": c["name"], "runs": c["runs"], "made": c["made"],
-                 "now": c["best"], "now_save": -c["best"]["delta"] if c["best"] else 0.0, "plan": c["plan"]}
+                 "now": c["best"], "now_save": -c["best"]["delta"] if c["best"] else 0.0, "plan": c["plan"],
+                 "moved": hub_names.get(c["moved"]) if c["moved"] else None,
+                 "home_name": home["name"] if home else "",
+                 "moved_save": max(0.0, home["delta"]) if (c["moved"] and home) else 0.0}
             if c["plan"]:
                 per_run = c["made"] / c["runs"] if c["runs"] else 1
                 units = c["plan"]["runs_30d"] * per_run
@@ -428,9 +440,9 @@ async def page(request: Request, tab: str = "build", db: Session = Depends(get_d
                 r["plan_job"] = r["plan_each"] * units
                 r["plan_capital"] = c["plan"]["cost"] / c["made"] * units
             where.append(r)
-        where.sort(key=lambda r: -max(r["now_save"], r.get("plan_job", 0)))
-        ctx["where_rows"] = where[:12]
-        ctx["where_tot"] = {"now": sum(r["now_save"] for r in where), "plan_job": sum(r.get("plan_job", 0) for r in where),
+        where.sort(key=lambda r: (not r["moved"], -max(r["now_save"], r.get("plan_job", 0))))
+        ctx["where_rows"] = where[:12] + [r for r in where[12:] if r["moved"]]
+        ctx["where_tot"] = {"now": sum(r["now_save"] for r in where), "moved": sum(r["moved_save"] for r in where), "plan_job": sum(r.get("plan_job", 0) for r in where),
                             "plan_capital": sum(r.get("plan_capital", 0) for r in where),
                             "plan_hub": next((r["plan"]["name"] for r in where if r["plan"]), None)}
         ctx["money_prod"] = _money_production(res, ctx["slots"], data)
@@ -861,6 +873,8 @@ async def edit_step(request: Request, type_id: int, db: Session = Depends(get_db
     data = mfg.project_data(row)
     if form.get("cycle"):
         _cycle(db, data, type_id)
+    if form.get("price"):
+        _cycle(db, data, type_id, price_only=True)
     if "buy" in form:
         buy = set(data["buy"])
         (buy.add if form.get("buy") == "1" else buy.discard)(type_id)
@@ -882,7 +896,7 @@ async def edit_step(request: Request, type_id: int, db: Session = Depends(get_db
     return _back(request, anchor="steps")
 
 
-def _cycle(db: Session, data: dict, type_id: int) -> None:
+def _cycle(db: Session, data: dict, type_id: int, price_only: bool = False) -> None:
     """The per-item button on the production tree: Build → Buy at JBV → Buy by market
     depth → Buy by depth + shipping → Build. Raw materials cycle the three buy prices.
     The price choice is kept for the item (every build); build-or-buy is this build's."""
@@ -890,15 +904,13 @@ def _cycle(db: Session, data: dict, type_id: int) -> None:
     srcs = dict(s.get("item_sources") or {})
     made = type_id in mfg.recipes(db)
     group = supply.groups_for(db, {type_id}).get(type_id, "")
-    if made and group in supply.ALWAYS_BUILD_GROUPS:       # components: always built
-        return
     never = supply.rule_hit(s.get("never_build") or [], type_id, group,
                             mfg.names(db, {type_id}).get(type_id, ""))
     buy = set(data["buy"])
     cat = supply.categories_for(db, {type_id}).get(type_id)
     cur = srcs.get(str(type_id)) or supply.source_for(s, cat)[0] + ("+ship" if supply.source_for(s, cat)[1] else "")
-    states = ([] if (not made or never) else [None]) + list(supply.ITEM_CYCLE)
-    if made and not never and type_id not in buy:
+    states = ([] if (not made or never or price_only) else [None]) + list(supply.ITEM_CYCLE)
+    if made and not never and type_id not in buy and not price_only:
         i = 0
     else:
         i = states.index(cur) if cur in states else (len(states) - 1)

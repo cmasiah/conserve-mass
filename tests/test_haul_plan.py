@@ -324,3 +324,28 @@ def test_cynos_are_named_and_the_timeline_matches_the_map(db):
             assert payload["nodes"][b]["n"] == c["system"]                # the right jump lights up
         else:
             assert st["stop"] is True
+
+
+def test_contracts_not_accepted_yet_are_still_planned(client, seeded, monkeypatch):
+    from app.services import haul_plan as hp
+    from tests.test_hauls import _job_with_goods
+    job, _items = _job_with_goods(seeded, monkeypatch)
+    full = sum(s.m3 for s in hp.stops_for(seeded, [job.id]))
+    assert full > 0
+    for c in job.live:
+        c.status = "outstanding"
+    seeded.commit()
+    stops = hp.stops_for(seeded, [job.id])
+    assert sum(s.m3 for s in stops) == pytest.approx(full)         # same cargo, planned ahead
+    assert sum(s.unaccepted for s in stops) == len(job.live) and all(s.unaccepted_m3 for s in stops)
+
+
+def test_a_hub_named_in_a_contract_note_is_the_destination(seeded):
+    from app.models import MapSystem
+    from app.services import bulk
+    hubs = [MapSystem(system_id=11, name="C-N4OD", constellation_id=1, region_id=1, region_name="F", security=-0.4, x=0, y=0, z=0),
+            MapSystem(system_id=12, name="AC2E-3", constellation_id=1, region_id=1, region_name="F", security=-0.3, x=0, y=0, z=0)]
+    assert bulk.hub_in_text("C-N please", hubs).name == "C-N4OD"
+    assert bulk.hub_in_text("deliver to ac2 thanks", hubs).name == "AC2E-3"
+    assert bulk.hub_in_text("c-n or AC2", hubs) is None            # two hubs: no guess
+    assert bulk.hub_in_text("see you at the pub", hubs) is None

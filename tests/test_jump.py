@@ -440,6 +440,23 @@ def test_bulk_haul_waves_split_stacks_and_trim_the_last_wave(world):
     assert len(scraps) <= 1                                   # only the stack's last bit
 
 
+def test_last_partial_trip_uses_fewer_ore_expanders():
+    from app.services.jump import BONUS_DEFAULTS, Hauler, Item, Profile, plan_haul
+    p = Profile(1, "JF1", ship_name="Anshar", range_ly=10, fuel_per_ly=2700, cargo_m3=0, fuel_type=17889,
+                hull_fuel=2700, hull_cargo=150_000, bonus={**BONUS_DEFAULTS, "t2_expander_cargo": 0.0})
+    jf = Hauler(p, loaded_ore=3, return_econ=3)
+    assert jf.capacity > 195_000 * 1.5                       # a full trip needs all 3 ORE expanders
+    plan = plan_haul([Item("Machariel", 10, 50_000), Item("Tempest Fleet Issue", 4, 50_000)], [jf])
+    first, last = plan.loads[0], plan.loads[-1]
+    assert first.hauler.loaded_ore == 3 and first.m3 > 0
+    assert last.m3 <= 200_000 and last.hauler.loaded_ore < 3  # the small last load flies lighter
+    assert last.hauler.capacity + 1e-6 >= last.m3
+    assert last.hauler.fuel_loaded < jf.fuel_loaded          # more economizers: cheaper fuel
+    assert jf.loaded_ore == 3                                 # the pilot's own fit is untouched
+    capped = Hauler(p, loaded_ore=3, return_econ=3, capacity_override=400_000)
+    assert plan_haul([Item("X", 1, 10_000)], [capped]).loads[0].hauler.loaded_ore == 3   # typed hold size wins
+
+
 def test_bulk_haul_never_overfills_overflow_loads():
     from app.services.jump import Item, plan_haul
     # One small JF and a stack of plates that don't pack evenly: whatever doesn't fit

@@ -963,7 +963,9 @@ def _compute(db: Session, data: dict) -> Result:
                 on_hand[t] = on_hand.get(t, 0) + n
     coming, jobs = supply.running_jobs(db, rec) if data.get("use_jobs", True) else ({}, {})
     groups = supply.groups_for(db, seen)
-    always = {t for t in seen if t in rec and groups.get(t, "") in supply.ALWAYS_BUILD_GROUPS}
+    # Components are built by default; the user can flip one to Buy on the production tree.
+    always = {t for t in seen if t in rec and groups.get(t, "") in supply.ALWAYS_BUILD_GROUPS
+              and t not in set(data["buy"])}
     never = {t for t in seen if t in rec and t not in always and supply.rule_hit(
         s.get("never_build") or [], t, groups.get(t, ""), tinfo0[t].name if t in tinfo0 else "")}
     args = dict(buy=(set(data["buy"]) | never) - always, default=calc.Settings(s["me"], s["te"]),
@@ -1112,6 +1114,7 @@ def hub_compare(db: Session, res: Result, data: dict) -> list[dict]:
         plan_best = min((o for o in opts if o["planning"] and o["structure"]), key=lambda o: o["delta"], default=None)
         out.append({"type_id": st.type_id, "name": res.names.get(st.type_id, str(st.type_id)), "runs": st.runs,
                     "made": made, "cost": here_cost, "fee": st.fee.total if st.fee else 0.0, "options": opts,
-                    "moved": cur_sys, "best": best if best and best["delta"] < 0 else None,
+                    "moved": cur_sys, "home": next((o for o in opts if o["default"]), None),
+                    "best": best if best and best["delta"] < 0 else None,
                     "plan": plan_best if plan_best and plan_best["delta"] < 0 else None})
     return out

@@ -11,6 +11,7 @@ hands"; delivery is tracked on the job.
 """
 import logging
 import math
+import re
 from dataclasses import dataclass, field
 from datetime import timedelta
 
@@ -207,8 +208,38 @@ def nearest_hub(db: Session, job: BulkJob) -> MapSystem | None:
     return db.scalar(select(MapSystem).where(MapSystem.name == best))
 
 
+def _aliases(name: str) -> list[str]:
+    """How a hub gets written in a contract note: 'C-N4OD' as 'C-N', 'AC2E-3' as 'AC2'."""
+    n = name.lower()
+    out = {n}
+    head, _, tail = n.partition("-")
+    if tail:
+        if len(head) >= 3:
+            out.add(head)
+            if head[-1].isalpha():
+                out.add(head[:-1])
+        else:
+            lead = re.match(r"[a-z]+", tail)
+            if lead:
+                out.add(f"{head}-{lead.group(0)}")
+    return sorted(out, key=len, reverse=True)
+
+
+def hub_in_text(text: str, hubs_: list[MapSystem]) -> MapSystem | None:
+    """The one hub a note names ('C-N please'), or None if it names none or several."""
+    low = (text or "").lower()
+    found = {h.system_id: h for h in hubs_
+             if any(re.search(rf"(?<![a-z0-9]){re.escape(a)}(?![a-z0-9])", low) for a in _aliases(h.name))}
+    return next(iter(found.values())) if len(found) == 1 else None
+
+
 def choose_destination(db: Session, job: BulkJob) -> None:
     if job.dest_override:
+        return
+    named = hub_in_text(" ".join(filter(None, [job.title or "", job.notes or ""] + [c.title or "" for c in job.live])),
+                        hub_systems(db))
+    if named:
+        job.dest_system_id = named.system_id
         return
     hub = nearest_hub(db, job)
     if hub:

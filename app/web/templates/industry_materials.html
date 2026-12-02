@@ -2,7 +2,7 @@
 {% from "partials/sync.html" import sync_now %}
 {% from "partials/clip.html" import copy_button, clip_script, type_icon %}
 {% block title %}Materials · {{ APP_NAME }}{% endblock %}
-{% block head %}<link rel="stylesheet" href="/static/assets.css?v={{ ASSET_V }}">{% endblock %}
+{% block head %}<link rel="stylesheet" href="/static/dock.css?v={{ ASSET_V }}"><link rel="stylesheet" href="/static/assets.css?v={{ ASSET_V }}">{% endblock %}
 {% block content %}
 <div id="materials" class="{{ 'shop-mode' if shop_mode }}">
 <div class="toolbar">
@@ -11,14 +11,11 @@
     <a href="?scope=watched{{ '&mode=shop' if shop_mode }}" class="{{ 'active' if scope != 'all' }} keep-mode">Manufacturing Stockpiles (Watched) <span class="tab-n">{{ watch_count }}</span></a>
     <a href="?scope=all{{ '&mode=shop' if shop_mode }}" class="{{ 'active' if scope == 'all' }} keep-mode">All assets</a>
   </div>
-  <button type="button" class="shop-toggle" aria-pressed="{{ 'true' if shop_mode else 'false' }}"
-    title="Show the minimum / maximum you keep for each item, and what to buy or sell to get back to them">🛒 Shopping list
-    {% if shopping %}<span class="pill warn small">{{ shopping | length }} to buy</span>{% endif %}</button>
   <span class="mat-total" title="Everything listed below at Jita buy (sell, or CCP's average, where there's no buy order)">
     <span class="muted small">Tied up</span> <strong>{{ grand | isk }}</strong>{% if pricing %} <span class="muted small">· updating prices…</span>{% endif %}</span>
   <span class="spacer"></span>
   <a class="btn" href="/industry/assets">← Assets</a>
-  {{ sync_now(sync_feeds, "/industry/sync-now", csrf, now, back="/industry/materials") }}
+  {{ sync_now(sync_feeds, "/industry/sync-now", csrf, now, back="/industry/materials", only=["Assets"]) }}
 </div>
 
 {% if scope != 'all' and not watch_count %}
@@ -54,28 +51,38 @@
 </div>
 {% endif %}
 
-<div class="grid mat-lists">
-  <div class="card mat-list">
-    <div class="mat-list-head"><strong>Shopping list</strong> <span class="pill {{ 'warn' if shopping else 'ok' }} small">{{ shopping | length }}</span>
-      <span class="spacer"></span>{{ copy_button(clip_shop, "Copy", "small") }}</div>
-    <div class="small muted">Below minimum: how much to buy to get back to it.</div>
-    {% for name, n, place in shopping[:5] %}<div class="mat-row"><span>{{ name }}{% if place %} <span class="muted small">· {{ place }}</span>{% endif %}</span><span class="num">{{ '{:,}'.format(n) }}</span></div>{% endfor %}
-    {% if shopping | length > 5 %}<div class="small muted">+{{ shopping | length - 5 }} more (all copied)</div>{% endif %}
+{# Shopping list: a side panel, like Projects on Manufacturing. #}
+<div class="dock" id="dock">
+  <div class="dock-panel" role="dialog" aria-label="Shopping list">
+    <div class="dock-glow" aria-hidden="true"></div>
+    <section class="dock-pane">
+      <header class="dock-head"><div><span class="dock-kicker">Shopping list</span><div class="dock-title">What to buy, sell and copy</div></div>
+        <button type="button" class="icon-btn dock-x" data-dock-close title="Close">✕</button></header>
+      <div class="dock-scroll dock-form">
+        <div class="dock-card"><h4>Stock levels</h4>
+          <button type="button" class="shop-toggle" aria-pressed="{{ 'true' if shop_mode else 'false' }}"
+            title="Show the minimum / maximum you keep for each item, and what to buy or sell to get back to them">
+            <span class="on-t">✓ Showing min / max on the table</span><span class="off-t">Show min / max on the table</span></button>
+          <p class="small muted" style="margin:8px 0 0">Min / Max accept plain numbers or 10k, 2.5m, 1b. Leave both empty for no target.</p></div>
+        <div class="dock-card"><h4>To buy <span class="pill {{ 'warn' if shopping else 'ok' }} small">{{ shopping | length }}</span></h4>
+          <div class="small muted">Below minimum: how much to buy to get back to it.</div>
+          {% for name, n, place in shopping[:6] %}<div class="mat-row"><span>{{ name }}{% if place %} <span class="muted small">· {{ place }}</span>{% endif %}</span><span class="num">{{ '{:,}'.format(n) }}</span></div>{% endfor %}
+          {% if shopping | length > 6 %}<div class="small muted">+{{ shopping | length - 6 }} more (all copied)</div>{% endif %}
+          <div class="dock-row">{{ copy_button(clip_shop, "Copy buy list", "small primary") }}<a class="small" href="/industry/materials/export.txt?list=shopping&scope={{ scope }}">text</a></div></div>
+        <div class="dock-card"><h4>To sell <span class="pill {{ 'info' if selling else 'ok' }} small">{{ selling | length }}</span></h4>
+          <div class="small muted">Above maximum: the excess you could sell.</div>
+          {% for name, n, place in selling[:6] %}<div class="mat-row"><span>{{ name }}{% if place %} <span class="muted small">· {{ place }}</span>{% endif %}</span><span class="num">{{ '{:,}'.format(n) }}</span></div>{% endfor %}
+          {% if selling | length > 6 %}<div class="small muted">+{{ selling | length - 6 }} more (all copied)</div>{% endif %}
+          <div class="dock-row">{{ copy_button(clip_sell, "Copy sell list", "small primary") }}<a class="small" href="/industry/materials/export.txt?list=sell&scope={{ scope }}">text</a></div></div>
+        <div class="dock-card"><h4>Whole stockpile</h4>
+          <div class="small muted">Every material on the page as <code>Name Quantity</code> lines for Janice, Ravworks or your own tool.</div>
+          <div class="dock-row">{{ copy_button(clip_all, "Copy stockpile", "small primary") }}<a class="small" href="/industry/materials/export.txt?scope={{ scope }}">text</a></div></div>
+      </div>
+    </section>
   </div>
-  <div class="card mat-list">
-    <div class="mat-list-head"><strong>Sell list</strong> <span class="pill {{ 'info' if selling else 'ok' }} small">{{ selling | length }}</span>
-      <span class="spacer"></span>{{ copy_button(clip_sell, "Copy", "small") }}</div>
-    <div class="small muted">Above maximum: the excess you could sell.</div>
-    {% for name, n, place in selling[:5] %}<div class="mat-row"><span>{{ name }}{% if place %} <span class="muted small">· {{ place }}</span>{% endif %}</span><span class="num">{{ '{:,}'.format(n) }}</span></div>{% endfor %}
-    {% if selling | length > 5 %}<div class="small muted">+{{ selling | length - 5 }} more (all copied)</div>{% endif %}
-  </div>
-  <div class="card mat-list">
-    <div class="mat-list-head"><strong>Stockpile</strong><span class="spacer"></span>{{ copy_button(clip_all, "Copy all", "small primary") }}</div>
-    <div class="small muted">Every material below, as <code>Name Quantity</code> lines for Janice, Ravworks or your own tool.
-      Plain-text links: <a href="/industry/materials/export.txt?scope={{ scope }}">all</a> ·
-      <a href="/industry/materials/export.txt?list=shopping&scope={{ scope }}">shopping</a> ·
-      <a href="/industry/materials/export.txt?list=sell&scope={{ scope }}">sell</a></div>
-  </div>
+  <nav class="dock-tabs" aria-label="Side panel">
+    <button type="button" class="dock-tab" data-dock="shop" title="Buy and sell lists, copy buttons and stock levels"><span class="dock-tab-l">🛒 Shopping list</span>{% if shopping %}<span class="dock-tab-n">{{ shopping | length }}</span>{% endif %}</button>
+  </nav>
 </div>
 
 <form method="post" action="/industry/materials/targets" id="targets">
@@ -86,7 +93,7 @@
     <span class="spacer"></span>
     <button class="primary">Save stock levels</button>
   </div>
-  {% if sections %}<div class="fold-tools">
+  {% if sections %}<div class="fold-tools fold-tools-left">
     <button type="button" class="small" onclick="cmassFoldAll(true, document.getElementById('materials'))">Expand all</button>
     <button type="button" class="small" onclick="cmassFoldAll(false, document.getElementById('materials'))">Collapse all</button></div>{% endif %}
   {% set top = totals.values() | max if totals else 0 %}
@@ -152,6 +159,16 @@
 </div>
 <script src="/static/tables.js?v={{ ASSET_V }}"></script>
 <script>
+(() => {   // side dock: the tab opens it; the tab again, Esc or a click outside closes it
+  const dock = document.getElementById('dock'), tab = dock.querySelector('.dock-tab');
+  const set = on => { dock.classList.toggle('open', on); tab.classList.toggle('on', on); };
+  tab.addEventListener('click', () => set(!dock.classList.contains('open')));
+  dock.querySelector('[data-dock-close]').addEventListener('click', () => set(false));
+  document.addEventListener('keydown', e => { if (e.key === 'Escape') set(false); });
+  document.addEventListener('mousedown', e => {
+    if (dock.classList.contains('open') && !e.target.closest('.dock-panel, .dock-tabs')) set(false);
+  });
+})();
 (() => {
   // Shopping list: show / hide the stock levels in place; the address keeps the choice.
   const root = document.getElementById('materials');

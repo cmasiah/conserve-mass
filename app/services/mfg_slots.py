@@ -32,6 +32,7 @@ BASE_SKILLS = {"Industry", "Advanced Industry", "Reactions", "Capital Ship Const
                "Mass Production", "Advanced Mass Production", "Mass Reactions",
                "Advanced Mass Reactions"}
 RESERVE_HOURS = 20                # a kept-free slot still takes a job done by then
+CHAIN_WAIT = 0.5                  # × job time: how much longer to wait to keep a chain on one character
 OUTSIDER_PENALTY = 0.5            # × job time: how much sooner an out-of-corp slot must finish
 # Time hardwirings: Zainou 'Beancounter' Industry BX-801 / 802 / 804 = 1 / 2 / 4% faster
 # manufacturing; the Reactions RX- line the same for reactions.
@@ -137,6 +138,7 @@ def plan_slots(db: Session, plan: calc.Plan, names: dict[int, str], left_out: se
     stages: list[dict] = []
     unassigned: list[dict] = []
     total = floor = 0.0
+    made_by: dict[int, dict[int, float]] = {}      # product -> character id -> seconds they spent on it
     for depth in sorted({st.depth for st in plan.steps}, reverse=True):
         steps = [st for st in plan.steps if st.depth == depth]
         jobs = []
@@ -175,7 +177,19 @@ def plan_slots(db: Session, plan: calc.Plan, names: dict[int, str], left_out: se
             if not any(not o[5] for o in opts):
                 usable = opts             # only kept-free slots can run it: use them
             if usable:
-                score, end, b, i, secs, kept = min(usable, key=lambda o: (o[0], not o[2].has_implant, o[2].character.name))
+                key = lambda o: (o[0], not o[2].has_implant, o[2].character.name)
+                # Keep a production chain on one character: whoever built the inputs finishes
+                # the product, unless that means waiting much longer or their skills don't fit.
+                feeders: dict[int, float] = {}
+                for m in st.recipe.materials:
+                    for cid, sec in made_by.get(m, {}).items():
+                        feeders[cid] = feeders.get(cid, 0.0) + sec
+                same = [o for o in usable if o[2].character.character_id in feeders]
+                score, end, b, i, secs, kept = min(usable, key=key)
+                if same:
+                    cand = min(same, key=lambda o: (-feeders[o[2].character.character_id], o[1], o[2].character.name))
+                    if cand[1] <= end + CHAIN_WAIT * cand[4]:
+                        score, end, b, i, secs, kept = cand
                 best = (end, b, i, secs)
                 j["kept"] = kept
             v_secs = j["base"] * _multiplier(None, st, j["science"])
@@ -189,6 +203,8 @@ def plan_slots(db: Session, plan: calc.Plan, names: dict[int, str], left_out: se
                                    "activity": st.recipe.activity, "type_id": st.type_id})
                 continue
             end, b, i, secs = best
+            made_by.setdefault(st.type_id, {})
+            made_by[st.type_id][b.character.character_id] = made_by[st.type_id].get(b.character.character_id, 0.0) + secs
             longest = max(longest, secs)
             start = b.lanes[cat][i]
             b.lanes[cat][i] = end

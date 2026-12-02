@@ -312,8 +312,11 @@ async def planner(request: Request, job: int = 0, db: Session = Depends(get_db))
     sel = [s for s in stops if s.key in picked]
     hubs = bulk.hub_systems(db)
     first_job = db.get(BulkJob, chosen[0]) if chosen else None
-    dest_id = st.get("dest") or (first_job.dest_system_id if first_job and first_job.dest_system_id
-                                 else (hubs[1].system_id if len(hubs) > 1 else (hubs[0].system_id if hubs else None)))
+    # The job's own destination (from its contracts, or what you set on the job) unless
+    # you picked something else here for this job.
+    picked_dest = st.get("dest") if (first_job and st.get("dest_job") == first_job.id) else None
+    dest_id = picked_dest or (first_job.dest_system_id if first_job and first_job.dest_system_id
+                              else (hubs[1].system_id if len(hubs) > 1 else (hubs[0].system_id if hubs else None)))
     home_id = hubs[0].system_id if hubs else None
     start = st.get("start", "here")
     pos = jf_fleet.positions(db, pilots)
@@ -378,8 +381,10 @@ async def planner_save(request: Request, db: Session = Depends(get_db)):
     from app.services.jump import find_system
     st = _opts(db)
     if "jobs_form" in form:
-        st["jobs"] = [int(x) for x in form.getlist("job") if str(x).isdigit()]
-        st["stops"] = None                            # new jobs: every pickup again
+        jobs = [int(x) for x in form.getlist("job") if str(x).isdigit()]
+        if jobs != (st.get("jobs") or []):
+            st["jobs"] = jobs
+            st["stops"] = None                        # new jobs: every pickup again
     if "stops_form" in form:
         st["stops"] = [int(x) for x in form.getlist("stop") if str(x).isdigit()]
         st["jfs_at"] = {k[4:]: int(v) for k, v in form.items() if k.startswith("jfs_") and str(v).isdigit() and int(v) > 0}
@@ -404,7 +409,12 @@ async def planner_save(request: Request, db: Session = Depends(get_db)):
                 val = str(ms.system_id)
             st[key] = val or ("here" if key == "start" else "stay")
         dest = str(form.get("dest", ""))
-        st["dest"] = int(dest) if dest.isdigit() else None
+        jobs_now = st.get("jobs") or []
+        fj = db.get(BulkJob, jobs_now[0]) if jobs_now else None
+        if dest.isdigit() and fj and int(dest) != fj.dest_system_id:
+            st["dest"], st["dest_job"] = int(dest), fj.id
+        else:
+            st["dest"], st["dest_job"] = None, None
         st["pilots"] = [int(x) for x in form.getlist("pilot") if str(x).isdigit()] or None
     _save_opts(db, st)
     db.commit()

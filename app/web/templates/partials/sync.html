@@ -11,16 +11,24 @@
   </span>
 {%- endmacro %}
 
-{% macro sync_now(feeds, action, csrf, now, back=None, label="Sync Now") -%}
+{% macro sync_now(feeds, action, csrf, now, back=None, label="Sync Now", only=None) -%}
+{#- only: feed labels this page shows, first = the one the button's fill follows. -#}
+{%- set shown = [] -%}
+{%- if only -%}{%- for lab in only -%}{%- for f in feeds if f.label == lab -%}{%- set _ = shown.append(f) -%}{%- endfor -%}{%- endfor -%}
+{%- else -%}{%- for f in feeds -%}{%- set _ = shown.append(f) -%}{%- endfor -%}{%- endif -%}
+{%- set lead = shown[0] if shown else none -%}
+{%- set ns = namespace(stale=false) -%}{%- for f in shown if f.stale(now) -%}{%- set ns.stale = true -%}{%- endfor -%}
 <span class="sync-now">
   <span class="tip sync-hover" tabindex="0">
     <form class="inline" method="post" action="{{ action }}">
       <input type="hidden" name="csrf" value="{{ csrf }}">
       {% if back %}<input type="hidden" name="back" value="{{ back }}">{% endif %}
-      <button>{{ label }}</button></form>
+      <button class="sync-fill{{ ' stale' if ns.stale }}"
+        {% if lead and lead.pulled_ms %}data-pulled="{{ lead.pulled_ms }}" data-window="{{ (lead.esi_window.total_seconds() * 1000) | int }}"{% endif %}
+        style="--fill: {{ (lead.fill_pct(now) | round(0) | int) if lead else 0 }}%">{{ label }}</button></form>
     <span class="tip-body tip-text tip-left sync-tip">
       <span class="tip-head">Syncs on its own</span>
-      {% for f in feeds %}
+      {% for f in shown %}
         <span class="sync-feed">
           <span class="sync-name">{{ f.label }} <span class="muted small">· checked {{ f.every_text }}</span>
             {%- if f.errors %} <span class="pill bad small" title="{{ f.errors[0] }}">error</span>{% endif %}</span>
@@ -35,7 +43,7 @@
       <span class="tip-para">Runs those checks right away instead of waiting for the next one.</span>
       <span class="tip-head" style="margin-top:4px">What it can't do</span>
       <span class="tip-para">Beat ESI's cache. CCP serves the same answer for a while
-        ({% for f in feeds %}{{ f.label | lower }} ~{{ f.esi_cache }}{{ ', ' if not loop.last }}{% endfor %}),
+        ({% for f in shown %}{{ f.label | lower }} ~{{ f.esi_cache }}{{ ', ' if not loop.last }}{% endfor %}),
         so pressing it before then changes nothing. Changes made in game show up once that cache refreshes.</span>
     </span>
   </span>
@@ -63,7 +71,15 @@
       if (start && end > start) bar.style.width = `${Math.min(100, (now - start) / (end - start) * 100)}%`;
     });
   };
-  tick(); setInterval(tick, 1000);
+  const fills = () => {
+    const now = Date.now();
+    document.querySelectorAll('.sync-fill[data-pulled]').forEach((b) => {
+      const age = now - +b.dataset.pulled;
+      b.style.setProperty('--fill', Math.min(100, age / +b.dataset.window * 100) + '%');
+      b.classList.toggle('stale', age > 3600000);
+    });
+  };
+  tick(); fills(); setInterval(() => { tick(); fills(); }, 1000);
 })();
 </script>
 {%- endmacro %}

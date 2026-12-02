@@ -145,3 +145,25 @@ form.lad button { margin-top: 4px; }
 .job-head .head-end { margin-left: auto; display: flex; gap: 10px; align-items: center; }
 .job-code .lbl { color: var(--muted); font-weight: 400; font-size: 13px; font-family: inherit; }
 .returns-dead td { opacity: .5; }
+/* Haul planner: one setup card, one pickups list */
+.plan-setup-card { padding: 14px 18px; }
+.setup-grid { display: flex; flex-wrap: wrap; gap: 14px 28px; align-items: flex-start; }
+.setup-f { display: flex; flex-direction: column; gap: 4px; font-size: 14px; min-width: 150px; }
+.setup-f.setup-jobs { min-width: 260px; }
+.setup-l { font-size: 12px; text-transform: uppercase; letter-spacing: .06em; color: var(--muted); }
+.setup-f select, .setup-f input:not([type=checkbox]) { font-size: 14px; padding: 6px 8px; }
+.setup-jfs { display: flex; flex-wrap: wrap; gap: 4px 14px; }
+.setup-note { margin-top: 10px; font-size: 13px; color: var(--muted); }
+.setup-more { margin-top: 10px; font-size: 13px; }
+.setup-more > summary { cursor: pointer; color: var(--muted); }
+.setup-more[open] > summary { margin-bottom: 8px; }
+.plan-wait { margin: 10px 0; }
+.pk-list { display: flex; flex-direction: column; }
+.pk-row { display: flex; align-items: center; gap: 14px; padding: 8px 4px; border-bottom: 1px solid var(--line); font-size: 14px; }
+.pk-row:last-child { border-bottom: 0; }
+.pk-row.off { opacity: .5; }
+.pk-row .check { flex: 1; min-width: 0; display: flex; align-items: center; gap: 8px; }
+.pk-where { color: var(--muted); font-size: 13px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.pk-m3 { font-variant-numeric: tabular-nums; min-width: 90px; text-align: right; }
+.pk-isk { min-width: 70px; text-align: right; }
+.pk-tweak { display: flex; flex-wrap: wrap; gap: 8px 16px; align-items: center; padding: 4px 0; }

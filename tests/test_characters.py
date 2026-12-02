@@ -236,7 +236,19 @@ def test_sync_now_hover_has_live_timer_bars(client, seeded):
     html = client.get("/industry/jobs").text
     assert ">Sync Now</button>" in html and "Sync now" not in html
     assert 'class="sync-timer esi"' in html and "ESI has new data" in html
-    assert "setInterval(tick, 1000)" in html
+    assert "setInterval(() => { tick(); fills(); }, 1000)" in html
+    import re
+    assert 38 <= int(re.search(r"--fill: (\d+)%", html).group(1)) <= 70 and "stale" not in html.split("sync-fill")[1][:30]
+    assert "ESI has new data" in html and "Skills" not in html.split("sync-tip")[1].split("</span>\n    </span>")[0]  # only this page's feeds
+
+
+def test_sync_now_goes_red_when_the_page_data_is_over_an_hour_old(client, seeded):
+    from app.models import SyncState
+    seeded.add(SyncState(key="assetsync:char:1", expires_at=NOW - timedelta(minutes=1),
+                         last_success_at=NOW - timedelta(hours=2)))
+    seeded.commit()
+    html = client.get("/industry/materials").text
+    assert 'class="sync-fill stale"' in html and "--fill: 100%" in html
 
 
 # ------------------------------------------------------------------ corps + roles

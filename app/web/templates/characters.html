@@ -11,7 +11,7 @@
   <h1 style="margin:0">Characters</h1>
   <span class="spacer"></span>
   <span class="small muted">{{ chars | length }} linked</span>
-  {{ sync_now(sync_feeds, "/industry/sync-now", csrf, now, back="/characters" ~ ("?tab=" ~ tab if tab != "list" else "") ~ "#chars") }}
+  {{ sync_now(sync_feeds, "/industry/sync-now", csrf, now, back="/characters" ~ ("?tab=" ~ tab if tab != "list" else "") ~ "#chars", only=["Skills & queues"]) }}
 </div>
 
 <div class="card link-card add-chars">
@@ -149,9 +149,7 @@
     {% set miss = missing[ch.character_id] %}
     {% set in_corp = corp and ch.corporation_id == corp.corporation_id %}
     <tr id="c{{ ch.character_id }}">
-      <td style="white-space:nowrap" data-v="{{ ch.name }}" class="char-open" data-card="{{ ch.character_id }}"><img src="https://images.evetech.net/characters/{{ ch.character_id }}/portrait?size=32" width="24" height="24" style="border-radius:50%;vertical-align:middle" alt="" class="{{ 'accel-glow' if accel.get(ch.character_id) }}">
-        {{ ch.name }}{{ accel_badge(accel.get(ch.character_id)) }}
-        {% if ch.is_admin %}<span class="pill ok small">admin</span>{% endif %}</td>
+      {{ who(ch) }}
       <td class="small">{% if in_corp %}{{ corp.name or 'Conserve Mass' }}
         {% else %}<span class="muted">{{ corp_names.get(ch.corporation_id) or ch.corporation_id or '—' }}</span>{% endif %}</td>
       <td class="small">

@@ -48,7 +48,7 @@
     </span>
   </span>
   {% endif %}
-  {{ sync_now(sync_feeds, "/industry/sync-now", csrf, now, back="/industry/slots") }}
+  {{ sync_now(sync_feeds, "/industry/sync-now", csrf, now, back="/industry/slots", only=["Industry jobs", "Skills & queues"]) }}
 </div>
 
 <div class="grid cmd">
