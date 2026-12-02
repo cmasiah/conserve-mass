@@ -653,8 +653,6 @@
   <h4 class="pl-h">Characters</h4>
   {% if slots %}{% set sp = slots %}
   <div class="toolbar slot-tools">
-    <form method="post" action="/industry/manufacturing/slots" class="inline auto"><input type="hidden" name="csrf" value="{{ csrf }}">
-      <div class="seg mini">{% for v, label in [('0', 'Free slots'), ('1', 'All slots')] %}<button name="all_slots" value="{{ v }}" class="{{ 'on' if (v == '1') == (data.slot_all or false) }}" title="{{ 'Only slots not running a job now' if v == '0' else 'Plan as if every slot were free (for a build you start later)' }}">{{ label }}</button>{% endfor %}</div></form>
     <button type="button" class="small" data-drawer="slot-drawer">👥 Characters · {{ sp.builders | length }} in{% if sp.left_out %}, {{ sp.left_out | length }} out{% endif %}</button>
     {% if s.get('slot_reserve', true) %}<span class="small muted" title="Change it in Settings › Defaults">One slot per character kept free (used for jobs done within 20h)</span>{% endif %}
   </div>
@@ -666,7 +664,6 @@
         <form method="post" action="/industry/manufacturing/slots" class="auto"><input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="character_id" value="{{ c.character_id }}">
           <button class="slot-chip on" name="on" value="0" title="Leave {{ c.name }} out of this build">
             <img src="https://images.evetech.net/characters/{{ c.character_id }}/portrait?size=32" width="20" height="20" alt=""><span class="sc-name">{{ c.name }}</span>
-            {% if b.home %}<span class="pill small ok">home</span>{% endif %}
             <span class="muted small">{{ b.slots.manufacturing }} mfg · {{ b.slots.reactions }} react</span></button></form>
       {% endfor %}
       {% for c in sp.left_out %}

@@ -93,7 +93,7 @@ class SlotPlan:
     floor_seconds: float                     # longest single job per stage: no slot count beats it
     skill_names: dict[int, str]
     can_do: dict[int, list[int]] = field(default_factory=dict)    # product -> characters able to build it
-    nobody: set[int] = field(default_factory=set)   # products no character has the skills (and slots at all) for
+    nobody: set[int] = field(default_factory=set)   # products no tracked character has the skills for
 
 
 def requirements(db: Session, blueprints: set[int]) -> dict[tuple[int, str], dict[int, int]]:
@@ -139,10 +139,12 @@ def _multiplier(b: Builder | None, step: calc.Step, science: list[str]) -> float
 
 
 def plan_slots(db: Session, plan: calc.Plan, names: dict[int, str], left_out: set[int] = frozenset(),
-               all_slots: bool = False, t2: set[int] = frozenset(), reserve: bool = True,
+               t2: set[int] = frozenset(), reserve: bool = True,
                prefer: dict[int, list[int]] | None = None) -> SlotPlan:
     """prefer: {product: [character ids]} who already hold its materials; they get its jobs first."""
-    bs, skipped = builders(db, set(left_out), all_slots)
+    everyone, _ = builders(db, set(), False)
+    bs = [b for b in everyone if b.character.character_id not in left_out]
+    skipped = [b.character for b in everyone if b.character.character_id in left_out]
     for b in bs:
         # Keep the last slot free when the character has two or more, counting busy ones.
         b.reserve = {c: n - 1 for c, n in b.slots.items() if reserve and n >= 1 and b.capacity.get(c, n) >= 2}
@@ -229,7 +231,8 @@ def plan_slots(db: Session, plan: calc.Plan, names: dict[int, str], left_out: se
                            if b.can(reqs.get((st.recipe.blueprint_type_id, st.recipe.activity), {}))
                            and b.slots.get(CATEGORY[st.recipe.activity])]
               for st in plan.steps}
+    # Skills only (slots don't count), across every tracked character, even one left out of this build.
     nobody = {st.type_id for st in plan.steps
               if not any(b.can(reqs.get((st.recipe.blueprint_type_id, st.recipe.activity), {}))
-                         and b.capacity.get(CATEGORY[st.recipe.activity]) for b in bs)} if bs else set()
+                         for b in everyone)} if everyone else set()
     return SlotPlan(bs, skipped, stages, unassigned, total, floor, skill_names, can_do, nobody)

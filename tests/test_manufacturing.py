@@ -772,7 +772,7 @@ def test_slot_plan_uses_each_characters_skills_and_slots(client, seeded, monkeyp
     assert sp.stages[2]["seconds"] == pytest.approx(one)
     assert sp.total_seconds == pytest.approx(sum(s["seconds"] for s in sp.stages))
     page = client.get("/industry/manufacturing").text
-    assert "Slot plan" not in page and "Everything done in" in page and "Characters · 2 in" in page and "Free slots" in page and "cc-slots mfg short" in page and "cc-slots react short" in page
+    assert "Slot plan" not in page and "Everything done in" in page and "Characters · 2 in" in page and "cc-slots mfg short" in page and "cc-slots react short" in page
     # The kept-free slot only takes jobs done within 20h (here: none), unless nothing else can.
     monkeypatch.setattr(mfg_slots, "RESERVE_HOURS", 0)
     kept = mfg_slots.plan_slots(seeded, res.plan, res.names)

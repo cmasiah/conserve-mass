@@ -424,7 +424,7 @@ def _page(loop: asyncio.AbstractEventLoop, request: Request, tab: str, db: Sessi
         ctx["sell_modes"] = supply.SELL_MODES
         from app.services import mfg_slots
         ctx["slots"] = mfg_slots.plan_slots(
-            db, res.plan, res.names, set(data.get("slot_off") or []), bool(data.get("slot_all")),
+            db, res.plan, res.names, set(data.get("slot_off") or []),
             {st.type_id for st in res.plan.steps if mfg.is_t2(res.types.get(st.type_id))},
             reserve=bool(s.get("slot_reserve", True)),
             prefer=_prefer(res, data, s))
@@ -1229,7 +1229,7 @@ def edit_task(request: Request, tid: int, csrf: str = Form(""), action: str = Fo
 
 @router.post("/slots")
 def set_slots(request: Request, csrf: str = Form(""), character_id: int = Form(0),
-              on: str = Form(""), all_slots: str = Form(""), db: Session = Depends(get_db)):
+              on: str = Form(""), db: Session = Depends(get_db)):
     """Who builds this one (leave characters out), and whether busy slots count."""
     require_csrf(request, csrf)
     row = mfg.draft(db)
@@ -1238,8 +1238,6 @@ def set_slots(request: Request, csrf: str = Form(""), character_id: int = Form(0
     if character_id:
         (off.discard if on == "1" else off.add)(character_id)
     data["slot_off"] = sorted(off)
-    if all_slots:
-        data["slot_all"] = all_slots == "1"
     mfg.save_project_data(row, data)
     db.commit()
     return _back(request, anchor="plan")
@@ -1384,7 +1382,7 @@ async def refresh_prices(request: Request, db: Session = Depends(get_db)):
 
 # What a new build starts without; everything else (stock choice, hubs, hauling,
 # capital ME/TE...) carries over.
-BUILD_KEYS = ("rows", "buy", "overrides", "project_id", "price_skip", "slot_off", "slot_all",
+BUILD_KEYS = ("rows", "buy", "overrides", "project_id", "price_skip", "slot_off",
               "tasks", "assign")
 
 
