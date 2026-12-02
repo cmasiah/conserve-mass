@@ -125,12 +125,6 @@
     if (o) document.getElementById(o.dataset.open).showModal();
     const c = e.target.closest('[data-close]');
     if (c) c.closest('dialog').close();
-    const it = e.target.closest('[data-idle-toggle]');
-    if (it) {
-      const on = !document.getElementById('slots').classList.contains('show-idle');
-      try { localStorage.setItem('cmass.mfg.showIdle', on ? '1' : ''); } catch (err) { /* private mode */ }
-      showIdle();
-    }
     const cp = e.target.closest('[data-copy]');
     if (cp) {
       e.stopPropagation();
@@ -208,17 +202,6 @@ function autoShow() {
 }
 autoShow();
 
-// Slot plan: characters with no jobs stay hidden unless asked for (remembered).
-function showIdle() {
-  const sec = document.getElementById('slots');
-  if (!sec) return;
-  let on = false;
-  try { on = !!localStorage.getItem('cmass.mfg.showIdle'); } catch (e) { /* private mode */ }
-  sec.classList.toggle('show-idle', on);
-  const b = sec.querySelector('[data-idle-toggle]');
-  if (b) { b.setAttribute('aria-pressed', on); b.textContent = b.textContent.replace(/^(Show|Hide)/, on ? 'Hide' : 'Show'); }
-}
-showIdle();
 
 // Copy text with its line breaks: the clipboard API on https, else a hidden textarea
 // (works on plain-http LAN addresses too). Resolves true when copied.
@@ -465,26 +448,28 @@ document.addEventListener('toggle', async e => {
 })();
 
 
-// Final products: a click on any tile opens that branch as a supply chain; Back returns.
+// Final products: a click on a tile opens that item with what it needs, one level at a time.
+// Back goes up one level, and from the first one returns to the final products.
 (() => {
-  let key = null;
+  let trail = [];
   const q = id => document.getElementById(id);
-  function show(k) {
+  function paint() {
     const sec = q('finals'); if (!sec) return;
+    const k = trail[trail.length - 1];
     const node = k && q('sc-store') && [...q('sc-store').querySelectorAll('.sc-node')].find(n => n.dataset.k === k);
-    if (!node) { key = null; sec.classList.remove('in-chain'); q('sc-view').hidden = true; q('sc-view').innerHTML = '';
-      sec.querySelector('[data-chain-back]').hidden = true; sec.querySelector('.fp-list').hidden = false;
-      q('fp-title').textContent = 'Final products'; return; }
-    key = k;
-    const view = q('sc-view'); view.innerHTML = ''; view.append(node.cloneNode(true)); view.hidden = false;
-    sec.classList.add('in-chain'); sec.querySelector('.fp-list').hidden = true;
-    sec.querySelector('[data-chain-back]').hidden = false;
-    q('fp-title').textContent = 'Supply chain drilldown';
+    const on = !!node;
+    if (!on) trail = [];
+    sec.classList.toggle('in-chain', on);
+    q('sc-view').hidden = !on; q('sc-view').innerHTML = '';
+    sec.querySelector('.fp-list').hidden = on; q('fp-foot').hidden = on;
+    sec.querySelector('[data-chain-back]').hidden = !on;
+    q('fp-title').textContent = on ? 'Supply chain drilldown' : 'Final products';
+    if (on) q('sc-view').append(node.cloneNode(true));
   }
   document.addEventListener('click', e => {
     const c = e.target.closest('[data-chain]');
-    if (c) { e.preventDefault(); show(c.dataset.chain); const s = q('finals'); if (s) s.scrollIntoView({ block: 'nearest' }); return; }
-    if (e.target.closest('[data-chain-back]')) { show(null); }
+    if (c) { e.preventDefault(); trail.push(c.dataset.chain); paint(); const s = q('finals'); if (s) s.scrollIntoView({ block: 'nearest' }); return; }
+    if (e.target.closest('[data-chain-back]')) { trail.pop(); paint(); }
   });
-  window.cmassChain = { restore: () => { if (key) show(key); } };
+  window.cmassChain = { restore: () => { if (trail.length) paint(); } };
 })();

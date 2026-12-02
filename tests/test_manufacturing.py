@@ -345,7 +345,7 @@ def test_final_product_tiles_buy_and_stock(client, seeded, monkeypatch):
     assert [c["type_id"] for c in f[0]["parts"]] == [PART] and f[0]["parts"][0]["qty"] > 0
     page = client.get("/industry/manufacturing").text
     assert "data-dock-pin" in page and "/static/dock.js" in page
-    assert 'id="finals"' in page and "fp-parts" in page and "fp is-top is-buy" not in page and "data-chain=\"%d\"" % HULL in page and "sc-store" in page and f"types/{HULL}/icon" in page
+    assert 'id="finals"' in page and "tr-kids" in page and "fp is-top is-buy" not in page and "data-chain=\"%d\"" % HULL in page and "sc-store" in page and f"types/{HULL}/icon" in page
     client.post(f"/industry/manufacturing/step/{HULL}", data={"csrf": csrf, "buy": "1"})
     seeded.expire_all()
     data = mfg.project_data(mfg.draft(seeded))
@@ -361,7 +361,7 @@ def test_plan_waves_rows_and_bought_parts(client, seeded, monkeypatch):
     csrf = _naglfar_x2(client, seeded, monkeypatch)
     page = client.get("/industry/manufacturing").text
     assert 'id="plan"' in page and "Wave 1" in page and "start now" in page and "after wave 2" in page
-    assert 'class="pl-row ' in page and "Everything done in" in page and "Detail view" not in page
+    assert 'class="plan-table sortable"' in page and "Detail view" not in page
     seeded.expire_all()
     data = mfg.project_data(mfg.draft(seeded))
     res = mfg.compute(seeded, data)
@@ -376,7 +376,21 @@ def test_plan_waves_rows_and_bought_parts(client, seeded, monkeypatch):
     res = mfg.compute(seeded, data)
     pv = _plan_view(res, mfg_slots.plan_slots(seeded, res.plan, res.names), _build_order(res), {}, mfg.recipes(seeded))
     row = next(r for r in pv["rows"] if r["type_id"] == PART)
-    assert row["buy"] and row["runs"] == 0 and row["qty"] > 0 and "pl-row is-buy" in client.get("/industry/manufacturing").text
+    assert row["buy"] and row["runs"] == 0 and row["qty"] > 0 and 'class="is-buy' in client.get("/industry/manufacturing").text
+
+
+def test_a_bought_part_still_shows_what_it_would_need(client, seeded, monkeypatch):
+    from app.services import mfg
+    from app.web.routes.manufacturing import _tree
+    csrf = _naglfar_x2(client, seeded, monkeypatch)
+    client.post(f"/industry/manufacturing/step/{PART}", data={"csrf": csrf, "buy": "1"})
+    seeded.expire_all()
+    data = mfg.project_data(mfg.draft(seeded))
+    res = mfg.compute(seeded, data)
+    part = next(c for c in _tree(seeded, res, data)[0]["children"] if c["type_id"] == PART)
+    assert part["children"] or part["raw"]                      # not an empty box
+    page = client.get("/industry/manufacturing").text
+    assert f'data-chain="{HULL}-{PART}"' in page
 
 
 def test_character_hangar_materials_pick_the_builder_and_the_hub(client, seeded, monkeypatch):
@@ -473,7 +487,7 @@ def test_pick_who_builds_an_item_from_the_plan(client, seeded, monkeypatch):
         seeded.expire_all()
         data = mfg.project_data(mfg.draft(seeded))
         res = mfg.compute(seeded, data)
-        sp = mfg_slots.plan_slots(seeded, res.plan, res.names, prefer=_prefer(res, data))
+        sp = mfg_slots.plan_slots(seeded, res.plan, res.names, prefer=_prefer(res, data, mfg.settings(seeded)))
         return {x.character.character_id for x in sp.builders for j in x.jobs if j["type_id"] == PART}, sp
     first, sp = makers()
     assert set(sp.can_do[PART]) == {a, b}
@@ -482,8 +496,16 @@ def test_pick_who_builds_an_item_from_the_plan(client, seeded, monkeypatch):
     other = ({a, b} - first).pop() if len(first) == 1 else b
     client.post("/industry/manufacturing/assign", data={"csrf": csrf, "type_id": PART, "character_id": str(other)})
     assert makers()[0] == {other}
+    # The pick is kept for later builds: a fresh build (no per-build picks) still goes to them.
+    assert mfg.settings(seeded)["builder_picks"] == {str(PART): other}
+    row = mfg.draft(seeded)
+    d = mfg.project_data(row)
+    d["assign"] = {}
+    mfg.save_project_data(row, d)
+    seeded.commit()
+    assert makers()[0] == {other}
     client.post("/industry/manufacturing/assign", data={"csrf": csrf, "type_id": PART, "character_id": ""})
-    assert "assign" not in mfg.project_data(mfg.draft(seeded)) or not mfg.project_data(mfg.draft(seeded))["assign"]
+    assert not mfg.settings(seeded)["builder_picks"] and not mfg.project_data(mfg.draft(seeded)).get("assign")
 
 
 def test_stockpile_and_running_jobs_cover_part_of_the_build(client, seeded, monkeypatch):
@@ -752,7 +774,7 @@ def test_slot_plan_uses_each_characters_skills_and_slots(client, seeded, monkeyp
     assert sp.stages[2]["seconds"] == pytest.approx(one)
     assert sp.total_seconds == pytest.approx(sum(s["seconds"] for s in sp.stages))
     page = client.get("/industry/manufacturing").text
-    assert "Slot plan" in page and "Everything done in" in page and "Characters · 2 in" in page
+    assert "Slot plan" not in page and "Everything done in" in page and "Characters · 2 in" in page and "Free slots" in page and "cc-slots mfg short" in page and "cc-slots react short" in page
     # The kept-free slot only takes jobs done within 20h (here: none), unless nothing else can.
     monkeypatch.setattr(mfg_slots, "RESERVE_HOURS", 0)
     kept = mfg_slots.plan_slots(seeded, res.plan, res.names)
@@ -1288,6 +1310,7 @@ def test_build_in_another_hub_compares_moves_and_hauls(client, seeded, monkeypat
     assert "R3W" in part_step.facility.name and res2.job_cost_before < res.job_cost_before
     page = client.get("/industry/manufacturing").text
     assert "Built elsewhere" in page and "↩ Move back" in page       # the row stays, with its undo
+    assert page.count('class="moved-bar') == 1 and 'class="icon-btn pl-undo"' in page   # the Plan's own undo sits by the dropdown
     # The hull can't be moved, and a planning-only hub can't be built in.
     client.post("/industry/manufacturing/build-in", data={"csrf": csrf, "type_id": HULL, "system_id": "30000002"})
     client.post("/industry/manufacturing/build-in", data={"csrf": csrf, "type_id": PART, "system_id": "30000003"})
