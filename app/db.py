@@ -185,6 +185,7 @@ def session_scope() -> Iterator[Session]:
 def get_db() -> Iterator[Session]:
     """FastAPI dependency."""
     session = SessionLocal()
+    session.info["memo_on"] = True      # see app/services/memo.py
     try:
         yield session
     finally:

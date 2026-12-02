@@ -8,7 +8,7 @@ from sqlalchemy.orm import Session
 
 from app.db import get_db, utcnow
 from app.models import (
-    AssetNode, Blueprint, Character, Corporation, EntityName, EsiToken, IndustryJob, Location,
+    AssetNode, Blueprint, Character, Corporation, EntityName, IndustryJob, Location,
     MarketGroup, TypeInfo,
 )
 from app.security import require_csrf, require_user

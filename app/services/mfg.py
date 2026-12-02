@@ -3,11 +3,12 @@ and adjusted prices, search, and working out a build list (see mfg_calc for the 
 from __future__ import annotations
 
 import json
-import math
-from collections import defaultdict
 import logging
+import math
 import re
+from collections import defaultdict
 from dataclasses import dataclass
+from typing import NamedTuple
 
 from sqlalchemy import delete, insert, select
 from sqlalchemy.orm import Session
@@ -15,8 +16,9 @@ from sqlalchemy.orm import Session
 from app.db import session_scope, utcnow
 from app.esi import client as esi
 from app.models import (AdjustedPrice, CostIndex, IndustryJob, Location, MapSystem, MfgProject,
-                        MfgStructure, SdeActivity, SdeBlueprint, SdeCategory, SdeDecryptor,
+                        MfgStructure, SdeActivity, SdeBlueprint, SdeCategory,
                         SdeGroup, SdeMaterial, SdeProduct, SdeType)
+from app.services import memo
 from app.services import mfg_calc as calc
 from app.services import mfg_supply as supply
 from app.services.jump import _get_json, _set_json
@@ -77,6 +79,22 @@ def clear_caches() -> None:
     _CACHE.clear()
 
 
+def warm_caches() -> None:
+    """Load the game-data caches now (blocking: run it in a worker thread), so the first
+    Manufacturing page after a start doesn't wait for them."""
+    try:
+        with session_scope() as db:
+            recipes(db)
+            recipe_labels(db)
+            compressed_variants(db)
+            _products(db)
+            structure_type_ids(db)
+        if not _CACHE.get("recipes"):
+            clear_caches()          # nothing imported yet: don't remember an empty answer
+    except Exception:       # no game data yet, or the database isn't ready: the page loads them
+        log.debug("Cache warm-up skipped", exc_info=True)
+
+
 # ------------------------------------------------------------------ settings
 
 def settings(db: Session) -> dict:
@@ -127,6 +145,13 @@ def family(db: Session, product: SdeType | None, activity: str, blueprint_group:
     return "equipment"
 
 
+class _TypeBits(NamedTuple):
+    """The few SdeType columns recipe building looks at."""
+    group_id: int | None
+    category_id: int | None
+    published: bool
+
+
 def recipes(db: Session) -> dict[int, calc.Recipe]:
     """Every item that can be made (manufacturing or reaction) and how."""
     if "recipes" in _CACHE:
@@ -136,30 +161,64 @@ def recipes(db: Session) -> dict[int, calc.Recipe]:
                                               SdeMaterial.type_id, SdeMaterial.quantity)
                                        .where(SdeMaterial.activity.in_(("manufacturing", "reaction")))):
         mats.setdefault((bid, act), {})[tid] = q
-    times = {(a.blueprint_type_id, a.activity): a.time for a in db.scalars(select(SdeActivity))}
-    max_runs = {b.blueprint_type_id: b.max_runs for b in db.scalars(select(SdeBlueprint))}
-    published = {t.type_id: t for t in db.scalars(select(SdeType))}
+    times = {(bid, act): t for bid, act, t in db.execute(
+        select(SdeActivity.blueprint_type_id, SdeActivity.activity, SdeActivity.time))}
+    max_runs = dict(db.execute(select(SdeBlueprint.blueprint_type_id, SdeBlueprint.max_runs)).all())
+    # only the columns the recipes need, not a full row object for every item in the game
+    published = {tid: _TypeBits(gid, cid, pub) for tid, gid, cid, pub in db.execute(
+        select(SdeType.type_id, SdeType.group_id, SdeType.category_id, SdeType.published))}
+    groups = _groups(db)
     out: dict[int, calc.Recipe] = {}
-    for p in db.scalars(select(SdeProduct).where(SdeProduct.activity.in_(("manufacturing", "reaction")))
-                        .order_by(SdeProduct.blueprint_type_id)):
-        if p.type_id in out:
+    for bid, act, tid, qty in db.execute(
+            select(SdeProduct.blueprint_type_id, SdeProduct.activity, SdeProduct.type_id, SdeProduct.quantity)
+            .where(SdeProduct.activity.in_(("manufacturing", "reaction")))
+            .order_by(SdeProduct.blueprint_type_id)):
+        if tid in out:
             continue
-        bp = published.get(p.blueprint_type_id)
+        bp = published.get(bid)
         if bp is not None and not bp.published:
             continue                       # unreleased / dev blueprints
-        bgroup = _groups(db).get(bp.group_id, ("", 0))[0] if bp else ""
-        out[p.type_id] = calc.Recipe(p.blueprint_type_id, p.activity, p.quantity or 1,
-                                     mats.get((p.blueprint_type_id, p.activity), {}),
-                                     times.get((p.blueprint_type_id, p.activity), 0),
-                                     max_runs.get(p.blueprint_type_id, 1),
-                                     family(db, published.get(p.type_id), p.activity, bgroup))
+        bgroup = groups.get(bp.group_id, ("", 0))[0] if bp else ""
+        out[tid] = calc.Recipe(bid, act, qty or 1,
+                               mats.get((bid, act), {}),
+                               times.get((bid, act), 0),
+                               max_runs.get(bid, 1),
+                               family(db, published.get(tid), act, bgroup))
     _CACHE["recipes"] = out
     return out
 
 
+def recipe_labels(db: Session) -> dict[int, tuple[str, str]]:
+    """{buildable item: (name, group name)} for the Never-build rule check. Kept with the
+    other game-data caches, so it only reloads after an SDE import."""
+    if "labels" not in _CACHE:
+        rec = recipes(db)
+        groups = _groups(db)
+        out: dict[int, tuple[str, str]] = {}
+        ids = list(rec)
+        for i in range(0, len(ids), 500):
+            q = select(SdeType.type_id, SdeType.name, SdeType.group_id).where(
+                SdeType.type_id.in_(ids[i:i + 500]))
+            for tid, name, gid in db.execute(q):
+                out[tid] = (name, groups.get(gid, ("", 0))[0])
+        _CACHE["labels"] = {t: out.get(t, ("", "")) for t in rec}
+    return _CACHE["labels"]
+
+
 def types(db: Session, ids) -> dict[int, SdeType]:
+    """{type id: SdeType} for those that exist, in type-id order. Each type is read once
+    per request however many times it is asked for."""
     ids = {i for i in ids if i}
-    return {t.type_id: t for t in db.scalars(select(SdeType).where(SdeType.type_id.in_(ids)))} if ids else {}
+    if not ids:
+        return {}
+    known: dict[int, SdeType | None] = memo.remember(db, "types", dict)
+    missing = sorted(ids - known.keys())
+    for i in range(0, len(missing), 500):
+        for t in db.scalars(select(SdeType).where(SdeType.type_id.in_(missing[i:i + 500]))):
+            known[t.type_id] = t
+    for i in missing:
+        known.setdefault(i, None)
+    return {i: known[i] for i in sorted(ids) if known[i] is not None}
 
 
 def names(db: Session, ids) -> dict[int, str]:
@@ -175,13 +234,14 @@ def compressed_variants(db: Session) -> dict[int, int]:
     1 unit to 1 unit; decompressing loses some."""
     if "compressed" not in _CACHE:
         groups = _groups(db)
-        by_name = {t.name: t.type_id for t in db.scalars(select(SdeType))}
+        rows = db.execute(select(SdeType.name, SdeType.type_id, SdeType.group_id)).all()
+        by_name = {name: tid for name, tid, _g in rows}
+        group_of = {tid: gid for _n, tid, gid in rows}
         out = {}
         for name, tid in by_name.items():
             if name.startswith("Compressed "):
                 raw = by_name.get(name[len("Compressed "):])
-                t = db.get(SdeType, tid)
-                if raw and t is not None and "Gas" in groups.get(t.group_id, ("", 0))[0]:
+                if raw and "Gas" in groups.get(group_of[tid], ("", 0))[0]:
                     out[raw] = tid
         _CACHE["compressed"] = out
     return _CACHE["compressed"]
@@ -330,10 +390,6 @@ def invention_runs(db: Session, blueprint_type_id: int) -> int | None:
     row = db.execute(select(SdeProduct.quantity).where(SdeProduct.activity == "invention",
                                                        SdeProduct.type_id == blueprint_type_id)).first()
     return row[0] if row else None
-
-
-def decryptors(db: Session) -> list[SdeDecryptor]:
-    return list(db.scalars(select(SdeDecryptor).order_by(SdeDecryptor.name)))
 
 
 def defaults_for(db: Session, type_id: int, project: dict | None = None) -> dict:
@@ -512,7 +568,8 @@ def hub_systems(db: Session) -> list[MapSystem]:
     s = settings(db)
     out = []
     for name in s["hubs"]:
-        ms = db.scalar(select(MapSystem).where(MapSystem.name == name))
+        ms = memo.remember(db, ("system_by_name", name),
+                           lambda name=name: db.scalar(select(MapSystem).where(MapSystem.name == name)))
         if ms:
             out.append(ms)
     return out
@@ -540,7 +597,7 @@ def structures(db: Session, system_id: int | None = None) -> list[MfgStructure]:
     q = select(MfgStructure).order_by(MfgStructure.name)
     if system_id:
         q = q.where(MfgStructure.system_id == system_id)
-    return list(db.scalars(q))
+    return list(memo.remember(db, ("structures", system_id), lambda: tuple(db.scalars(q))))
 
 
 def add_structure(db: Session, structure_id: int, name: str, type_id: int | None,
@@ -595,8 +652,10 @@ def families(row: MfgStructure) -> set[str]:
 
 
 def pinned(db: Session, system_id: int, activity: str) -> MfgStructure | None:
-    col = getattr(MfgStructure, PIN_COLS.get(activity, "pinned_manufacturing"))
-    return db.scalar(select(MfgStructure).where(MfgStructure.system_id == system_id, col.is_(True)))
+    name = PIN_COLS.get(activity, "pinned_manufacturing")
+    col = getattr(MfgStructure, name)
+    return memo.remember(db, ("pinned", system_id, name), lambda: db.scalar(
+        select(MfgStructure).where(MfgStructure.system_id == system_id, col.is_(True))))
 
 
 def cost_index(db: Session, system_id: int, activity: str) -> tuple[float, str]:
@@ -605,13 +664,15 @@ def cost_index(db: Session, system_id: int, activity: str) -> tuple[float, str]:
     ov = s["index_overrides"].get(f"{system_id}:{activity}")
     if ov not in (None, ""):
         return float(ov) / 100, "override"
-    row = db.get(CostIndex, (system_id, activity))
-    return (row.cost_index, "esi") if row else (0.0, "missing")
+    # every activity's index for the system comes in one read
+    by_act = memo.remember(db, ("cost_index", system_id), lambda: dict(db.execute(
+        select(CostIndex.activity, CostIndex.cost_index).where(CostIndex.system_id == system_id)).all()))
+    esi_index = by_act.get(activity)
+    return (esi_index, "esi") if esi_index is not None else (0.0, "missing")
 
 
 def facility(db: Session, system: MapSystem | None, activity: str, fam: str) -> calc.Facility:
     """The pinned structure in a system for an activity, as the engine needs it."""
-    s = settings(db)
     act_key = "reaction" if activity == "reaction" else "manufacturing"
     row = pinned(db, system.system_id, act_key) if system else None
     band = calc.security_band(system.security if system else None, system.system_id if system else None)

@@ -13,7 +13,7 @@ from app.esi.sso import scopes_for as sso_scopes_for
 from app.discord_bot import bot
 from app.esi import usage as esi_usage
 from app.esi.sso import (
-    COURIER_SCOPES, CORP_INDUSTRY_SCOPES, PERSONAL_SCOPES, PROFILE_LABELS, SCOPE_PROFILES,
+    COURIER_SCOPES, CORP_INDUSTRY_SCOPES, PERSONAL_SCOPES, PROFILE_LABELS,
 )
 from app.models import (
     Character, Contract, ContractEvent, Corporation, Customer, EntityName, Notification,

@@ -663,17 +663,6 @@ def site_info(db: Session, ids) -> dict[int, dict]:
     return out
 
 
-def watch_site(db: Session, w: AssetWatch | None) -> int | None:
-    """The structure a watched place sits in (None for a whole system)."""
-    from app.models import Asset
-    if w is None or w.kind == "system":
-        return None
-    if w.kind == "container":
-        a = db.get(Asset, w.target_id)
-        return a.site_id if a else None
-    return w.target_id
-
-
 # Moving stock between structures of one system: the ship for the volume.
 def local_ship(m3: float) -> str:
     if m3 <= 9_000:
@@ -791,10 +780,6 @@ def plan_hauls(plan, site: int, rsite: int | None, at_home: dict[int, dict[int, 
                 n_left -= q
     return ({k: dict(v) for k, v in moves.items() if v}, {k: dict(v) for k, v in after.items() if v},
             {w: dict(d) for w, d in feeds.items()})
-
-
-def moves_taken(moves: dict, src: int, t: int) -> int:
-    return sum(d.get(t, 0) for (f, _to), d in moves.items() if f == src)
 
 
 def haul_lists(db: Session, moves: dict, price: dict[int, float], names: dict[int, str],

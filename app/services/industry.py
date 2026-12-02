@@ -25,7 +25,7 @@ from app.services import places
 from app.services.type_info import resolve_market_groups, resolve_types
 from app.models import (
     Blueprint, Character, CharacterSkill, Corporation, EntityName, EsiToken, IndustryJob,
-    AssetNode, Location, MarketGroup, Setting, SkillQueue, SyncState, TypeInfo,
+    Setting, SkillQueue, SyncState, TypeInfo,
 )
 
 log = logging.getLogger(__name__)

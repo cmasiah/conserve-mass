@@ -5,6 +5,7 @@ import json
 
 from fastapi import APIRouter, Depends, Form, HTTPException, Request
 from fastapi.responses import JSONResponse, RedirectResponse
+from starlette.concurrency import run_in_threadpool
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
@@ -60,14 +61,20 @@ def _units(v) -> int | None:
 PRICE_MAX_AGE = timedelta(hours=1)
 
 
-def _refresh_prices(ids: set[int]) -> None:
+def _spawn(loop: asyncio.AbstractEventLoop, make_coro) -> None:
+    """Start a background job on the event loop from a worker thread and keep a reference."""
+    def start():
+        t = loop.create_task(make_coro())
+        _tasks.add(t)
+        t.add_done_callback(_tasks.discard)
+    loop.call_soon_threadsafe(start)
+
+
+def _refresh_prices(loop: asyncio.AbstractEventLoop, ids: set[int]) -> None:
     """Fetch Jita prices in the background (after this request's writes are done)."""
     from app.services import prices
-    if not ids:
-        return
-    t = asyncio.get_running_loop().create_task(prices.ensure(set(ids)))
-    _tasks.add(t)
-    t.add_done_callback(_tasks.discard)
+    if ids:
+        _spawn(loop, lambda: prices.ensure(set(ids)))
 
 
 INDEX_ACTS = ("manufacturing", "reaction", "researching_material_efficiency",
@@ -321,6 +328,13 @@ def _isk_text(v: float) -> str:
 
 @router.get("")
 async def page(request: Request, tab: str = "build", db: Session = Depends(get_db)):
+    # All the database work and the rendering run in a worker thread so the page never
+    # stalls the event loop (other requests and background jobs keep moving).
+    loop = asyncio.get_running_loop()
+    return await run_in_threadpool(_page, loop, request, tab, db)
+
+
+def _page(loop: asyncio.AbstractEventLoop, request: Request, tab: str, db: Session):
     tab = tab if tab in ("build", "settings", "prices") else "build"
     s = mfg.settings(db)
     st = sde.status(db)
@@ -460,17 +474,13 @@ async def page(request: Request, tab: str = "build", db: Session = Depends(get_d
             if res.react_site:
                 ctx["react_label"] = supply.site_info(db, {res.react_site})[res.react_site]["name"]
     db.commit()
-    _refresh_prices(stale)
+    _refresh_prices(loop, stale)
     if data["rows"] and st.get("blueprints") and ctx.get("res") is not None and deep:
-        t = asyncio.get_running_loop().create_task(supply.ensure_depth(deep))
-        _tasks.add(t)
-        t.add_done_callback(_tasks.discard)
+        _spawn(loop, lambda: supply.ensure_depth(deep))
     if data["rows"] and ctx.get("res") is not None:
         from app.services import market as market_svc
-        t = asyncio.get_running_loop().create_task(
-            market_svc.refresh_home_market({r["type_id"] for r in data["rows"]}))
-        _tasks.add(t)
-        t.add_done_callback(_tasks.discard)
+        ids = {r["type_id"] for r in data["rows"]}
+        _spawn(loop, lambda: market_svc.refresh_home_market(ids))
     return render(request, "manufacturing.html", **ctx)
 
 
@@ -1031,11 +1041,7 @@ def _resolve_rule(db: Session, name: str) -> str | None:
 
 def never_matches(db: Session, entries) -> list[dict]:
     """Per Never-build entry: its label and how many buildable items it covers."""
-    rec = mfg.recipes(db)
-    names = mfg.names(db, set(rec))
-    groups = supply.groups_for(db, set(rec))
-    hits = supply.rule_matches(list(entries or []),
-                               {t: (names.get(t, ""), groups.get(t, "")) for t in rec})
+    hits = supply.rule_matches(list(entries or []), mfg.recipe_labels(db))
     for h in hits:
         h["label"] = rule_label(db, h["entry"])
     return hits
@@ -1152,7 +1158,7 @@ def hide_hauls(request: Request, csrf: str = Form(""), hidden: str = Form("1"),
 @router.post("/tasks/haul")
 def create_haul_tasks(request: Request, csrf: str = Form(""), db: Session = Depends(get_db)):
     """One haul task per place to haul from, for the build as it stands."""
-    from app.models import AssetWatch, MfgTask
+    from app.models import MfgTask
     require_csrf(request, csrf)
     data = mfg.project_data(mfg.draft(db))
     res = mfg.compute(db, data) if data["rows"] else None

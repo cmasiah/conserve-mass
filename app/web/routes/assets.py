@@ -1,5 +1,6 @@
 """Industry › Assets and Industry › Materials."""
 from collections import defaultdict
+from typing import NamedTuple
 
 from fastapi import APIRouter, Depends, Form, Request
 import json
@@ -503,6 +504,25 @@ def watch_covering(watches, ctx: dict, site, otype, oid, div, path) -> tuple[int
     return (best[1], best[2]) if best else (None, site_label(ctx, site)[0])
 
 
+class _Place(NamedTuple):
+    name: str | None
+    system_id: int | None
+    system_name: str | None
+
+
+def _place_ctx(db: Session, rows) -> dict:
+    """Just the places named in these grouped asset rows (name, system), as plain tuples:
+    enough for watch_covering and site_label without loading every Location."""
+    ids = list({r[1] for r in rows if r[1] is not None})
+    places: dict[int, _Place] = {}
+    for i in range(0, len(ids), 500):
+        q = select(Location.location_id, Location.name, Location.system_id, Location.system_name).where(
+            Location.location_id.in_(ids[i:i + 500]))
+        for lid, name, sys_id, sys_name in db.execute(q):
+            places[lid] = _Place(name, sys_id, sys_name)
+    return {"locations": places}
+
+
 def watched_by_site(db: Session) -> dict[tuple[int, int], dict[int, int]]:
     """{(watch id, structure id): {type: units}} for everything in watched places."""
     stmt = select(Asset.type_id, Asset.site_id, Asset.owner_type, Asset.owner_id,
@@ -510,9 +530,10 @@ def watched_by_site(db: Session) -> dict[tuple[int, int], dict[int, int]]:
         Asset.type_id, Asset.site_id, Asset.owner_type, Asset.owner_id, Asset.division,
         Asset.container_path).where(svc.watch_filter(db))
     watches = db.scalars(select(AssetWatch)).all()
-    ctx = {"locations": {loc.location_id: loc for loc in db.scalars(select(Location))}}
+    rows = db.execute(stmt).all()
+    ctx = _place_ctx(db, rows)
     out: dict[tuple[int, int], dict[int, int]] = defaultdict(dict)
-    for tid, site, otype, oid, div, path, qty in db.execute(stmt):
+    for tid, site, otype, oid, div, path, qty in rows:
         wid, _label = watch_covering(watches, ctx, site, otype, oid, div, path)
         if wid is None or not qty or site is None:
             continue
@@ -530,9 +551,10 @@ def watched_character_hangars(db: Session, flags: tuple[str, ...]) -> dict[tuple
         Asset.is_bpc.is_(False)).group_by(Asset.type_id, Asset.site_id, Asset.owner_id, Asset.division,
                                           Asset.container_path)
     watches = db.scalars(select(AssetWatch)).all()
-    ctx = {"locations": {loc.location_id: loc for loc in db.scalars(select(Location))}}
+    rows = db.execute(stmt).all()
+    ctx = _place_ctx(db, [(r[0], r[1]) for r in rows])
     out: dict[tuple[int, int], dict[int, int]] = defaultdict(dict)
-    for tid, site, oid, div, path, qty in db.execute(stmt):
+    for tid, site, oid, div, path, qty in rows:
         wid, _label = watch_covering(watches, ctx, site, "character", oid, div, path)
         if wid is None or not qty or site is None:
             continue
