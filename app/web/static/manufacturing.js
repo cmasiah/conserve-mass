@@ -473,11 +473,13 @@ document.addEventListener('toggle', async e => {
     const sec = q('finals'); if (!sec) return;
     const node = k && q('sc-store') && [...q('sc-store').querySelectorAll('.sc-node')].find(n => n.dataset.k === k);
     if (!node) { key = null; sec.classList.remove('in-chain'); q('sc-view').hidden = true; q('sc-view').innerHTML = '';
-      sec.querySelector('[data-chain-back]').hidden = true; sec.querySelector('.fp-list').hidden = false; return; }
+      sec.querySelector('[data-chain-back]').hidden = true; sec.querySelector('.fp-list').hidden = false;
+      q('fp-title').textContent = 'Final products'; return; }
     key = k;
     const view = q('sc-view'); view.innerHTML = ''; view.append(node.cloneNode(true)); view.hidden = false;
     sec.classList.add('in-chain'); sec.querySelector('.fp-list').hidden = true;
     sec.querySelector('[data-chain-back]').hidden = false;
+    q('fp-title').textContent = 'Supply chain drilldown';
   }
   document.addEventListener('click', e => {
     const c = e.target.closest('[data-chain]');

@@ -32,7 +32,7 @@ BASE_SKILLS = {"Industry", "Advanced Industry", "Reactions", "Capital Ship Const
                "Mass Production", "Advanced Mass Production", "Mass Reactions",
                "Advanced Mass Reactions"}
 RESERVE_HOURS = 20                # a kept-free slot still takes a job done by then
-OUTSIDER_PENALTY = 0.5            # × job time: how much sooner an out-of-corp slot must finish
+OUTSIDER_PENALTY = 4.0            # × job time: how much sooner an out-of-corp slot must finish (a last resort)
 # Time hardwirings: Zainou 'Beancounter' Industry BX-801 / 802 / 804 = 1 / 2 / 4% faster
 # manufacturing; the Reactions RX- line the same for reactions.
 _IMPLANT_RE = re.compile(r"'Beancounter' (Industry|Reactions) [A-Z]{2}-80([124])\b")
@@ -92,6 +92,7 @@ class SlotPlan:
     total_seconds: float
     floor_seconds: float                     # longest single job per stage: no slot count beats it
     skill_names: dict[int, str]
+    can_do: dict[int, list[int]] = field(default_factory=dict)    # product -> characters able to build it
 
 
 def requirements(db: Session, blueprints: set[int]) -> dict[tuple[int, str], dict[int, int]]:
@@ -223,4 +224,8 @@ def plan_slots(db: Session, plan: calc.Plan, names: dict[int, str], left_out: se
                        "items": sorted({names.get(st.type_id, str(st.type_id)) for st in steps})})
         total += length
         floor += longest
-    return SlotPlan(bs, skipped, stages, unassigned, total, floor, skill_names)
+    can_do = {st.type_id: [b.character.character_id for b in bs
+                           if b.can(reqs.get((st.recipe.blueprint_type_id, st.recipe.activity), {}))
+                           and b.slots.get(CATEGORY[st.recipe.activity])]
+              for st in plan.steps}
+    return SlotPlan(bs, skipped, stages, unassigned, total, floor, skill_names, can_do)

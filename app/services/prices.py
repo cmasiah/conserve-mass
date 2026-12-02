@@ -100,6 +100,11 @@ def jita_buy(db: Session, type_ids: set[int]) -> dict[int, float]:
         select(MarketPrice).where(MarketPrice.type_id.in_(type_ids))) if p.jita_buy}
 
 
+def jita_sell(db: Session, type_ids: set[int]) -> dict[int, float]:
+    return {p.type_id: p.jita_sell for p in db.scalars(
+        select(MarketPrice).where(MarketPrice.type_id.in_(type_ids))) if p.jita_sell}
+
+
 def source_of(db: Session, type_ids: set[int]) -> str:
     """'fuzzwork', 'esi' (estimate) or '' when nothing is priced."""
     srcs = set(db.scalars(select(MarketPrice.source).where(MarketPrice.type_id.in_(type_ids))))

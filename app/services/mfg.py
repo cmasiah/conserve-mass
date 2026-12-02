@@ -827,7 +827,8 @@ HANGAR_MIN_COVER = 0.25      # a character "has the materials" when they hold th
 def hangar_leads(db: Session, steps, price: dict[int, float], finals: set[int]) -> dict[int, list[dict]]:
     """Who already has the materials for an item, in a hub's structure: {product: [{character,
     structure, system, cover}]}, best first. Only characters who can build it count, and only
-    hubs with a manufacturing structure set up (the final products stay home)."""
+    hubs with a manufacturing structure set up (the final products stay home). Characters outside
+    the home corps lead only when no home-corp character has the skills."""
     from app.services import mfg_slots
     hubs = {}
     for h in hub_systems(db):
@@ -855,10 +856,13 @@ def hangar_leads(db: Session, steps, price: dict[int, float], finals: set[int]) 
         if total <= 0:
             continue
         req = reqs.get((bp[tid], "manufacturing"), {})
+        # Someone in a home corp can build it: then only home characters can lead. A character
+        # outside the home corps (your main, say) leads only for what nobody at home can build.
+        home_can = any(b.home and b.can(req) for b in bs)
         cands = []
         for (cid, site), have in held.items():
             b = by_char.get(cid)
-            if b is None or not b.can(req):
+            if b is None or not b.can(req) or (home_can and not b.home):
                 continue
             cover = sum(min(have.get(t, 0), q) * (price.get(t) or 1.0) for t, q in m.items()) / total
             if cover >= HANGAR_MIN_COVER:

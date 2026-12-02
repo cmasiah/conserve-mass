@@ -24,7 +24,7 @@
     <span class="bar"><span style="width: {{ (100 * s.pct) | round(1) }}%"></span></span></div>
   <div><span class="v">{{ (100 * s.returned_pct) | round(0) | int }}%</span><span class="l">returned · {{ s.returns }} return contract{{ 's' if s.returns != 1 }}{% if s.returns_open %}, {{ s.returns_open }} waiting{% endif %}</span>
     <span class="bar ret"><span style="width: {{ (100 * s.returned_pct) | round(1) }}%"></span></span></div>
-  <div><span class="v">{{ s.value | isk }}</span><span class="l">value (Jita buy)</span></div>
+  <div><span class="v">{{ s.value | isk }}</span><span class="l">value (Jita sell)</span></div>
   <div class="{{ 'kpi-bad' if s.dest_incursion }}"><span class="v">{{ s.dest or '?' }}</span><span class="l">deliver to{% if s.dest_incursion %} · <strong>incursion</strong>{% endif %}</span></div>
 </div>
 {% if s.dest_incursion %}<div class="flash warn">{{ s.dest }} has an active incursion: the job can't be delivered until it's gone. Pick another destination below, or wait it out.</div>{% endif %}

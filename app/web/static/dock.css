@@ -86,10 +86,11 @@ body.with-nav aside.side { z-index: 50; }
 .dock-card table th:nth-child(3), .dock-card table td:nth-child(3) { width: 46%; }
 .dock-x { flex: none; }
 .dock-card .cat-table select { min-width: 0; }
-/* Pin: keeps the tab out instead of tucking behind the sidebar */
-.dock-pin { align-self: flex-start; width: 26px; height: 26px; padding: 0; display: grid; place-items: center; font-size: 13px; line-height: 1;
-  border-radius: 50%; cursor: pointer; background: rgba(15,19,26,.95); border: 1px solid rgba(232,163,60,.35);
-  filter: grayscale(1) opacity(.6); transform: rotate(35deg); transition: filter .15s, transform .15s, background .15s; }
-.dock-pin:hover { filter: none; background: rgba(232,163,60,.12); }
-.dock-pin[aria-pressed="true"] { filter: none; transform: none; background: rgba(232,163,60,.22); border-color: var(--accent); }
-@media (max-width: 860px) { .dock-pin { display: none; } }
+/* Pin: sits inside the first tab, at its top, and keeps the tab out instead of tucking it away */
+.dock-pin { position: absolute; top: 5px; left: 3px; z-index: 2; width: 19px; height: 19px; padding: 0; display: grid; place-items: center;
+  font-size: 11px; line-height: 1; border-radius: 50%; cursor: pointer; background: rgba(0,0,0,.25); border: 1px solid rgba(232,163,60,.3);
+  filter: grayscale(1) opacity(.65); transform: rotate(35deg); transition: filter .15s, transform .15s, background .15s; }
+.dock-pin:hover { filter: none; background: rgba(232,163,60,.18); }
+.dock-pin[aria-pressed="true"] { filter: none; transform: none; background: rgba(232,163,60,.3); border-color: var(--accent); }
+.dock-pin + .dock-tab { padding-top: 30px; }
+@media (max-width: 860px) { .dock-pin { display: none; } .dock-pin + .dock-tab { padding-top: 12px; } }

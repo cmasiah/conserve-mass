@@ -167,7 +167,7 @@ def test_build_list_plan_and_settings(client, seeded, monkeypatch):
     d = client.get(f"/industry/manufacturing/defaults?type_id={HULL}").json()
     assert (d["me"], d["te"], d["kind"]) == (3, 4, "capital")
     page = client.get("/industry/manufacturing").text
-    for text in ("Production tree", "Jobs", "Materials", "Blueprints", "Selling", "Naglfar", "Capital Armor Plates",
+    for text in ("Plan", "Materials", "Blueprints", "Selling", "Naglfar", "Capital Armor Plates",
                  "Titanium Carbide", "Atmospheric Gases"):
         assert text in page, text
 
@@ -311,10 +311,8 @@ def test_tree_merges_rows_groups_raw_and_bulk_buys(client, seeded, monkeypatch):
     assert len(tree) == 1 and tree[0]["rows"] == 2 and tree[0]["qty"] == 4 and tree[0]["njobs"] == 4
     assert [c["type_id"] for c in tree[0]["children"]] == [PART]
     assert [g["key"] for g in tree[0]["raw"]] == ["minerals"] and tree[0]["raw"][0]["items"][0]["short"] == "JBV"
-    from app.web.routes.manufacturing import _build_order, _step_groups
+    from app.web.routes.manufacturing import _build_order
     assert [[it["type_id"] for it in stage] for stage in _build_order(res)] == [[GEL], [PART], [HULL]]
-    groups = _step_groups(seeded, res)
-    assert groups[-1]["top"] and groups[-1]["jobs"] == 4 and groups[0]["stage"] == 1 and sum(len(g["steps"]) for g in groups) == len(res.plan.steps)
     qb = _quick_buy(seeded, res, data)
     assert PART in {it["type_id"] for g in qb for it in g["items"]} and HULL not in {it["type_id"] for g in qb for it in g["items"]}
     page = client.get("/industry/manufacturing").text
@@ -363,7 +361,7 @@ def test_plan_waves_rows_and_bought_parts(client, seeded, monkeypatch):
     csrf = _naglfar_x2(client, seeded, monkeypatch)
     page = client.get("/industry/manufacturing").text
     assert 'id="plan"' in page and "Wave 1" in page and "start now" in page and "after wave 2" in page
-    assert 'class="pl-row ' in page and "Everything done in" in page and "Detail view" in page
+    assert 'class="pl-row ' in page and "Everything done in" in page and "Detail view" not in page
     seeded.expire_all()
     data = mfg.project_data(mfg.draft(seeded))
     res = mfg.compute(seeded, data)
@@ -438,6 +436,54 @@ def test_character_hangar_materials_pick_the_builder_and_the_hub(client, seeded,
     back = mfg.compute(seeded, mfg.project_data(mfg.draft(seeded)))
     assert PART not in back.build_in and not back.auto_in and back.hangar_leads[PART]
     assert not any(h["stage"] == "after" and h["site_id"] == R for h in back.hauls)
+    # b is outside the home corps and a (home corp) can build it too: b no longer leads, however much they hold.
+    from app.models import Corporation
+    for c in seeded.query(Corporation):
+        c.is_home = False
+    seeded.add(Corporation(corporation_id=98_999_998, name="Home Inc", ticker="HOM", is_home=True))
+    seeded.get(Character, a).corporation_id = 98_999_998
+    seeded.commit()
+    seeded.expire_all()
+    assert PART not in mfg.compute(seeded, mfg.project_data(mfg.draft(seeded))).hangar_leads
+    # ...unless nobody at home has the skills: then the character who does is the only choice.
+    from app.models import SdeSkill
+    seeded.add(SdeSkill(blueprint_type_id=mfg.recipes(seeded)[PART].blueprint_type_id, activity="manufacturing", skill_id=CSC, level=3))
+    _skills(seeded, a, {})
+    seeded.commit()
+    seeded.expire_all()
+    only = mfg.compute(seeded, mfg.project_data(mfg.draft(seeded)))
+    assert only.hangar_leads[PART][0]["character_id"] == b
+
+
+def test_pick_who_builds_an_item_from_the_plan(client, seeded, monkeypatch):
+    from tests.test_db_locking import CHARS
+    from app.models import Character
+    from app.services import mfg, mfg_slots
+    from app.web.routes.manufacturing import _prefer
+    csrf = _naglfar_x2(client, seeded, monkeypatch)
+    a, b = CHARS
+    for cid in CHARS:
+        seeded.get(Character, cid).track_slots = True
+    full = {"Industry": 5, "Advanced Industry": 5, "Mass Production": 1, "Reactions": 5, "Capital Ship Construction": 3}
+    _skills(seeded, a, full)
+    _skills(seeded, b, full)
+    seeded.commit()
+
+    def makers():
+        seeded.expire_all()
+        data = mfg.project_data(mfg.draft(seeded))
+        res = mfg.compute(seeded, data)
+        sp = mfg_slots.plan_slots(seeded, res.plan, res.names, prefer=_prefer(res, data))
+        return {x.character.character_id for x in sp.builders for j in x.jobs if j["type_id"] == PART}, sp
+    first, sp = makers()
+    assert set(sp.can_do[PART]) == {a, b}
+    page = client.get("/industry/manufacturing").text
+    assert "Who builds Capital Armor Plates?" in page and 'action="/industry/manufacturing/assign"' in page
+    other = ({a, b} - first).pop() if len(first) == 1 else b
+    client.post("/industry/manufacturing/assign", data={"csrf": csrf, "type_id": PART, "character_id": str(other)})
+    assert makers()[0] == {other}
+    client.post("/industry/manufacturing/assign", data={"csrf": csrf, "type_id": PART, "character_id": ""})
+    assert "assign" not in mfg.project_data(mfg.draft(seeded)) or not mfg.project_data(mfg.draft(seeded))["assign"]
 
 
 def test_stockpile_and_running_jobs_cover_part_of_the_build(client, seeded, monkeypatch):
@@ -469,7 +515,7 @@ def test_stockpile_and_running_jobs_cover_part_of_the_build(client, seeded, monk
     assert res.material_cost < res.material_cost_before and res.job_cost < res.job_cost_before
     assert res.stock_used == pytest.approx(3 * res.price[PART] + res.plan.from_stock[TRIT] * 4.5)
     page = client.get("/industry/manufacturing").text
-    assert "AC2E-3 build hangar" in page and "2 in production" in page and "before stock" in page
+    assert "AC2E-3 build hangar" in page and "before stock" in page
     # Stockpile usage as buttons; running jobs as a toggle (on); the plates are a Build
     # row: 3 in stock + 2 in production of what's needed, the rest to build.
     assert "Stockpile usage" in page and "Watched stockpiles" in page and "Manual input" in page
@@ -956,7 +1002,7 @@ def test_build_tab_freshness_indices_and_kpi_actions(client, seeded, monkeypatch
     _naglfar_x2(client, seeded, monkeypatch)
     page = client.get("/industry/manufacturing").text
     assert "Build data" in page and "System cost indices" in page and 'data-copy="' in page
-    for target in ("buy", "steps", "blueprints", "money", "order"):
+    for target in ("buy", "plan", "blueprints", "money"):
         assert f'data-go="{target}"' in page and f'id="{target}"' in page
     assert page.count('class="kpi kpi-link') == 6                    # sales folded into profit
     assert "total sales, after fees" in page and "on build cost" in page and "why?" not in page
@@ -988,7 +1034,7 @@ def test_item_buy_button_never_build_and_fixed_prices(client, seeded, monkeypatc
     s = mfg.settings(seeded)
     assert s["never_build"] == ["Fuel Block"] and s["fixed_buy"] == {"Fuel Block": 15500.0}
     page = client.get("/industry/manufacturing").text
-    assert "🔨 Build" in page and "Build / buy" in page
+    assert "🔨 Build" in page and "Build / Buy" in page
 
     def state():
         seeded.expire_all()
@@ -1066,7 +1112,7 @@ def test_tree_marks_lines_stock_covers_as_no_action(client, seeded, monkeypatch)
     part = _tree(seeded, res, data)[0]["children"][0]
     assert part["type_id"] == PART and part["ok"] and part["to_make"] == 0 and part["have"] == 500
     page = client.get("/industry/manufacturing").text
-    assert "✓ covered · no action" in page
+    assert "fp-badge ok" in page
     # Money: costs, sales and the per-unit line add up.
     m = _money(res, data)
     assert m["total"] == pytest.approx(res.total_before) and m["profit"] == pytest.approx(res.profit)
@@ -1090,29 +1136,6 @@ def test_original_runs_all_hulls_in_one_job_and_saves_materials(client, seeded, 
     # One 5-run job rounds each material once: never more, here less, than five 1-run jobs.
     assert orig.before.demand[PART] <= copies.before.demand[PART]
     assert sum(orig.before.need.values()) < sum(copies.before.need.values()) or orig.before.demand[PART] < copies.before.demand[PART]
-
-
-def test_spare_stock_headroom_and_ordered_jobs(client, seeded, monkeypatch):
-    from app.models import Asset, AssetWatch
-    from app.services import mfg
-    from app.web.routes.manufacturing import _headroom
-    _naglfar_x2(client, seeded, monkeypatch)
-    S = 1_035_000_000_001
-    seeded.add(AssetWatch(kind="site", target_id=S, label="Hangar"))
-    seeded.add(Asset(item_id=1, owner_type="character", owner_id=1, type_id=PART, quantity=45, location_id=S, site_id=S))
-    seeded.add(Asset(item_id=2, owner_type="character", owner_id=1, type_id=TRIT, quantity=10_000_000, location_id=S, site_id=S))
-    seeded.commit()
-    res = mfg.compute(seeded, mfg.project_data(mfg.draft(seeded)))
-    hull = next(st for st in res.plan.steps if st.type_id == HULL)
-    per_run = hull.materials[PART] / hull.runs
-    hr = _headroom(res)[HULL]
-    assert hr["runs"] == int((45 - res.plan.from_stock[PART]) // per_run) and hr["limit"] == "Capital Armor Plates"
-    page = client.get("/industry/manufacturing").text
-    assert "Spare stock" in page and "steps-total" in page and "runs out first" in page
-    # Jobs come in build order: the hull (build list) last.
-    from app.web.routes.manufacturing import _step_groups
-    groups = _step_groups(seeded, res)
-    assert groups[-1]["top"] and [g["stage"] for g in groups] == sorted(g["stage"] for g in groups)
 
 
 def test_shopping_list_buys_extra_rounded_up(client, seeded, monkeypatch):
@@ -1256,7 +1279,7 @@ def test_build_in_another_hub_compares_moves_and_hauls(client, seeded, monkeypat
     assert part["best"]["name"] == "R3W-XU" and part["best"]["delta"] < 0
     assert part["plan"]["name"] == "L-A5XP" and part["plan"]["planning"] and part["plan"]["runs_30d"] > 0
     page = client.get("/industry/manufacturing").text
-    assert "Where to build" in page and "30-day job" in page and "Capital needed" in page and "Move here" in page
+    assert "Where to build" in page and "30-day job" in page and "Capital needed" in page and 'class="pl-where"' in page
     # Move the hull to R3W: its job runs there; hauls follow once structures are real.
     client.post("/industry/manufacturing/build-in", data={"csrf": csrf, "type_id": PART, "system_id": "30000002"})
     seeded.expire_all()

@@ -373,8 +373,6 @@ async def page(request: Request, tab: str = "build", db: Session = Depends(get_d
         ctx["tree"] = _tree(db, res, data)
         ctx["finals"] = _finals(res, data, ctx["row_names"], mfg.recipes(db), ctx["tree"])
         ctx["quick_buy"] = _quick_buy(db, res, data)
-        ctx["step_groups"] = _step_groups(db, res)
-        ctx["headroom"] = _headroom(res)
         ctx["build_order"] = _build_order(res)
         ctx.update(_price_ctx(db, data))
         ctx["buy_rows"] = _buy_rows(db, res)
@@ -414,13 +412,14 @@ async def page(request: Request, tab: str = "build", db: Session = Depends(get_d
             db, res.plan, res.names, set(data.get("slot_off") or []), bool(data.get("slot_all")),
             {st.type_id for st in res.plan.steps if mfg.is_t2(res.types.get(st.type_id))},
             reserve=bool(s.get("slot_reserve", True)),
-            prefer={t: [c["character_id"] for c in cs] for t, cs in (res.hangar_leads or {}).items()})
+            prefer=_prefer(res, data))
         _money_market(db, ctx["money"])
         ctx["bp_small"] = _small_jobs(res, int(s.get("reaction_runs") or 250),
                                     {r["type_id"] for r in data["rows"] if r.get("kind") == "capital" and not r.get("bpo")})
         cmp_rows = mfg.hub_compare(db, res, data)
         ctx["hub_cmp"] = {c["type_id"]: c for c in cmp_rows}
-        ctx["plan_view"] = _plan_view(res, ctx["slots"], ctx["build_order"], ctx["hub_cmp"], mfg.recipes(db))
+        ctx["plan_view"] = _plan_view(res, ctx["slots"], ctx["build_order"], ctx["hub_cmp"], mfg.recipes(db),
+                                      data.get("assign"))
         hub_names = {h.system_id: h.name for h in mfg.hub_systems(db)}
         ctx["where_moved"] = [{"type_id": t, "name": res.names.get(t, str(t)), "hub": hub_names.get(sid, "?")}
                               for t, sid in (res.build_in or {}).items()]
@@ -653,55 +652,6 @@ def _finals(res: mfg.Result, data: dict, names: dict, rec: dict, tree: list[dict
     return out
 
 
-def _step_groups(db: Session, res: mfg.Result) -> list[dict]:
-    """Jobs gathered by item group (capital components, fuel blocks, ...), with totals."""
-    tinfo = mfg.types(db, {st.type_id for st in res.plan.steps})
-    groups: dict[str, list] = {}
-    for st in res.plan.steps:
-        groups.setdefault(mfg.group_name(db, tinfo.get(st.type_id)) or "Other", []).append(st)
-    out = []
-    for g, sts in groups.items():
-        out.append({"group": g, "steps": sts, "runs": sum(st.runs for st in sts),
-                    "jobs": sum(len(st.jobs) for st in sts), "made": sum(st.units_needed for st in sts),
-                    "eiv": sum(st.eiv for st in sts), "fee": sum(st.fee.total for st in sts if st.fee),
-                    "waste": sum(st.waste_isk for st in sts), "top": any(st.row is not None for st in sts),
-                    "depth": min(st.depth for st in sts),
-                    "where": {st.facility.name for st in sts}, "buyable": [st.type_id for st in sts if st.row is None]})
-    # Build order: what goes into something comes first (stage 1 = needs nothing made),
-    # so the hulls on the build list are last.
-    stage = {it["type_id"]: n for n, items in enumerate(_build_order(res), 1) for it in items}
-    for g in out:
-        g["stage"] = min(stage.get(st.type_id, 99) for st in g["steps"])
-        g["steps"].sort(key=lambda st: (stage.get(st.type_id, 99), res.names.get(st.type_id, "")))
-    return sorted(out, key=lambda g: (g["stage"], g["top"], g["group"]))
-
-
-def _headroom(res: mfg.Result) -> dict[int, dict]:
-    """Per item made: how many more runs what's left on hand (after the whole build has
-    taken its share) would cover, and which material runs out first. 'Build 40 instead
-    of 26' is safe when the extra fits here."""
-    p = res.plan
-    left = {t: n - p.from_stock.get(t, 0) for t, n in (res.stock or {}).items()}
-    out = {}
-    for st in p.steps:
-        if not st.runs or not st.materials:
-            continue
-        best, limit = None, None
-        for m, total in st.materials.items():
-            per_run = total / st.runs
-            if per_run <= 0:
-                continue
-            can = int(max(0, left.get(m, 0)) // per_run)
-            if best is None or can < best:
-                best, limit = can, m
-        if best:
-            out[st.type_id] = {"runs": best, "units": best * st.recipe.units_per_run,
-                               "limit": res.names.get(limit, str(limit))}
-        elif best == 0 and limit is not None and res.stock:
-            out[st.type_id] = {"runs": 0, "units": 0, "limit": res.names.get(limit, str(limit))}
-    return out
-
-
 def _build_order(res: mfg.Result) -> list[list[dict]]:
     """Stages to start jobs in: stage 1 needs nothing made, each later stage needs
     something from an earlier one (so Safeguards come before what they go into)."""
@@ -734,7 +684,17 @@ def _build_order(res: mfg.Result) -> list[list[dict]]:
     return out
 
 
-def _plan_view(res: mfg.Result, sp, order: list[list[dict]], hub_cmp: dict, rec: dict) -> dict:
+def _prefer(res: mfg.Result, data: dict) -> dict[int, list[int]]:
+    """Who gets each item's jobs first: the characters holding its materials, then whoever
+    you picked for it by hand (that wins)."""
+    prefer = {t: [c["character_id"] for c in cs] for t, cs in (res.hangar_leads or {}).items()}
+    for k, v in (data.get("assign") or {}).items():
+        prefer[int(k)] = [int(v)]
+    return prefer
+
+
+def _plan_view(res: mfg.Result, sp, order: list[list[dict]], hub_cmp: dict, rec: dict,
+               assign: dict | None = None) -> dict:
     """The plan: one row per item (build or buy), the build in waves, and a card per
     character who was given jobs."""
     wave_of = {it["type_id"]: n for n, items in enumerate(order, 1) for it in items}
@@ -762,6 +722,12 @@ def _plan_view(res: mfg.Result, sp, order: list[list[dict]], hub_cmp: dict, rec:
         top = (leads.get(tid) or [None])[0]
         r.update(why=why.get(tid, ""), lead=({"name": top["name"], "hub": top["hub"], "cover": round(top["cover"] * 100),
                                               "auto": tid in (res.auto_in or set())} if top else None))
+        picked = (assign or {}).get(str(tid))
+        able = set(sp.can_do.get(tid, [])) if sp else set()
+        r["picked"] = picked
+        r["options"] = [{"id": b.character.character_id, "name": b.character.name, "home": b.home,
+                         "on": b.character.character_id in {c["id"] for c in who.get(tid, {}).values()}}
+                        for b in (sp.builders if sp else []) if b.character.character_id in able]
         r.update(wave=wave_of.get(tid, 0), chars=sorted(who.get(tid, {}).values(), key=lambda c: (not c["home"], c["name"])),
                  hub=hub_cmp.get(tid))
     for tid, qty in res.plan.buy.items():          # made items that are being bought instead
@@ -1244,6 +1210,24 @@ def set_slots(request: Request, csrf: str = Form(""), character_id: int = Form(0
     return _back(request, anchor="slots")
 
 
+@router.post("/assign")
+def set_assign(request: Request, csrf: str = Form(""), type_id: int = Form(0), character_id: str = Form(""),
+               db: Session = Depends(get_db)):
+    """Give an item's jobs to this character (or back to automatic with an empty character)."""
+    require_csrf(request, csrf)
+    row = mfg.draft(db)
+    data = mfg.project_data(row)
+    picks = dict(data.get("assign") or {})
+    if character_id.isdigit():
+        picks[str(type_id)] = int(character_id)
+    else:
+        picks.pop(str(type_id), None)
+    data["assign"] = picks
+    mfg.save_project_data(row, data)
+    db.commit()
+    return _back(request, anchor="plan")
+
+
 @router.post("/hubs/planning")
 def set_planning_hub(request: Request, csrf: str = Form(""), name: str = Form(""), on: str = Form(""),
                      db: Session = Depends(get_db)):
@@ -1380,7 +1364,7 @@ async def refresh_prices(request: Request, db: Session = Depends(get_db)):
 # What a new build starts without; everything else (stock choice, hubs, hauling,
 # capital ME/TE...) carries over.
 BUILD_KEYS = ("rows", "buy", "overrides", "project_id", "price_skip", "slot_off", "slot_all",
-              "tasks")
+              "tasks", "assign")
 
 
 @router.post("/clear")
