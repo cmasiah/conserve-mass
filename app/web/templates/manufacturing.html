@@ -7,7 +7,7 @@
   <form method="post" action="/industry/manufacturing/build-in/reset" class="inline auto"><input type="hidden" name="csrf" value="{{ csrf }}"><button class="small">Undo all</button></form></div>
 {%- endif %}{%- endmacro %}
 {% block title %}Manufacturing · {{ APP_NAME }}{% endblock %}
-{% block head %}<link rel="stylesheet" href="/static/dock.css?v={{ ASSET_V }}"><script src="/static/dock.js?v={{ ASSET_V }}" defer></script><link rel="stylesheet" href="/static/manufacturing.css?v={{ ASSET_V }}">{% endblock %}
+{% block head %}<link rel="stylesheet" href="/static/manufacturing.css?v={{ ASSET_V }}">{% endblock %}
 {% macro info(title) -%}
   <span class="tip info-tip" tabindex="0"><span class="info-dot" aria-label="What's this?">i</span>
     <span class="tip-body tip-text">{% if title %}<span class="tip-head">{{ title }}</span>{% endif %}{{ caller() }}</span></span>
@@ -98,9 +98,12 @@
 
 {# Side dock: a full-height panel that slides out from behind the sidebar, with two
    panes: Projects and Quick settings. Tabs on its right edge peek out when it's closed. #}
-<div class="dock" id="dock" data-pane="projects">
-  <div class="dock-panel" role="dialog" aria-label="Projects and quick settings">
-    <div class="dock-glow" aria-hidden="true"></div>
+{% from "partials/dock.html" import dock %}
+{% set dock_tabs %}
+<button type="button" class="dock-tab" data-dock="projects" title="Saved projects"><span class="dock-tab-l">Projects</span>{% if projects %}<span class="dock-tab-n">{{ projects | length }}</span>{% endif %}</button>
+<button type="button" class="dock-tab" data-dock="settings" title="Quick settings: prices and planning"><span class="dock-tab-l">Quick settings</span></button>
+{% endset %}
+{% call dock("Projects and quick settings", dock_tabs) %}
     <section class="dock-pane" data-pane-id="projects">
       <header class="dock-head"><div><span class="dock-kicker">Projects</span>
         {% set curp = projects | selectattr('id', 'equalto', data.project_id) | list %}<div class="dock-title">{{ curp[0].name if curp else 'Unsaved build' }}</div></div>
@@ -134,13 +137,7 @@
         <p class="small muted">Changes apply straight away; the same settings are on the Settings tab.</p>
       </form>
     </section>
-  </div>
-  <nav class="dock-tabs" aria-label="Side panel">
-    <button type="button" class="dock-pin" data-dock-pin title="Disable button hide" aria-pressed="false" aria-label="Keep the side button out">📌</button>
-    <button type="button" class="dock-tab" data-dock="projects" title="Saved projects"><span class="dock-tab-l">Projects</span>{% if projects %}<span class="dock-tab-n">{{ projects | length }}</span>{% endif %}</button>
-    <button type="button" class="dock-tab" data-dock="settings" title="Quick settings: prices and planning"><span class="dock-tab-l">Quick settings</span></button>
-  </nav>
-</div>
+{% endcall %}
 
 
 <dialog id="save-dlg" class="mfg-dialog">

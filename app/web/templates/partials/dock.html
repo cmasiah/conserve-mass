@@ -1,0 +1,25 @@
+{#- The side pull-out ("dock"). EVERY page that has one uses this macro, so they all behave
+    the same: tab peeks out for the first minute, tucks behind the sidebar and nudges now and
+    then, a pin keeps it out, and Esc / a click outside / the tab again closes it. That
+    behaviour lives in dock.js and dock.css, never in a page.
+
+    {% from "partials/dock.html" import dock %}
+    {% set tabs %}<button type="button" class="dock-tab" data-dock="PANE-ID" title="...">..</button>{% endset %}
+    {% call dock("Aria label", tabs) %}
+      <section class="dock-pane" data-pane-id="PANE-ID"> ... </section>
+    {% endcall %}
+    Every pane needs data-pane-id, matching its tab's data-dock. The first pane opens first.
+    Page-only extras (a search box, say) listen for the dock:paint / dock:open events. -#}
+{% macro dock(label, tabs) -%}
+<link rel="stylesheet" href="/static/dock.css?v={{ ASSET_V }}"><script src="/static/dock.js?v={{ ASSET_V }}" defer></script>
+<div class="dock" id="dock">
+  <div class="dock-panel" role="dialog" aria-label="{{ label }}">
+    <div class="dock-glow" aria-hidden="true"></div>
+    {{ caller() }}
+  </div>
+  <nav class="dock-tabs" aria-label="Side panel">
+    <button type="button" class="dock-pin" data-dock-pin title="Disable button hide" aria-pressed="false" aria-label="Keep the side button out">📌</button>
+    {{ tabs }}
+  </nav>
+</div>
+{%- endmacro %}
