@@ -970,10 +970,11 @@ def test_build_tab_freshness_indices_and_kpi_actions(client, seeded, monkeypatch
     _naglfar_x2(client, seeded, monkeypatch)
     page = client.get("/industry/manufacturing").text
     assert "Build data" in page and "System cost indices" in page and 'data-copy="' in page
-    for target in ("buy", "plan", "blueprints", "money"):
+    for target in ("buy", "plan", "money"):
         assert f'data-go="{target}"' in page and f'id="{target}"' in page
-    assert page.count('class="kpi kpi-link') == 6                    # sales folded into profit
-    assert "total sales, after fees" in page and "on build cost" in page and "why?" not in page
+    assert 'data-go="blueprints"' not in page                        # copy costs only show once one is set
+    assert page.count('class="kpi kpi-link') == 5                    # sales folded into profit
+    assert "total sales, after costs/fees" in page and "on build cost" in page and "why?" not in page
     assert "kpi-pl gain" in page or "kpi-pl loss" in page and "hsla(" not in page.split('kpi-profit')[1][:400]
     for g in ("g-materials", "g-exec", "g-money"):
         assert f'<details class="mgroup" id="{g}">' in page
@@ -1255,8 +1256,8 @@ def test_build_in_another_hub_compares_moves_and_hauls(client, seeded, monkeypat
     part_step = next(st for st in res2.plan.steps if st.type_id == PART)
     assert "R3W" in part_step.facility.name and res2.job_cost_before < res.job_cost_before
     page = client.get("/industry/manufacturing").text
-    assert "Built elsewhere" in page and "↩ Move back" in page       # the row stays, with its undo
-    assert page.count('class="moved-bar') == 1 and 'class="icon-btn pl-undo"' in page   # the Plan's own undo sits by the dropdown
+    assert "↩ Move back" in page and "↩ Undo All" in page   # the row stays, with its undo
+    assert 'class="moved-bar' not in page and 'class="icon-btn pl-undo"' in page and 'data-tbl-fold="where-build"' in page   # the Plan's own undo sits by the dropdown
     # The hull can't be moved, and a planning-only hub can't be built in.
     client.post("/industry/manufacturing/build-in", data={"csrf": csrf, "type_id": HULL, "system_id": "30000002"})
     client.post("/industry/manufacturing/build-in", data={"csrf": csrf, "type_id": PART, "system_id": "30000003"})

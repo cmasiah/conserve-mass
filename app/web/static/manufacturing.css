@@ -489,9 +489,12 @@ tr.row-short td:first-child { box-shadow: inset 3px 0 0 #f0a75a; }
   display: inline-grid; place-items: center; transition: transform .15s; }
 .card.tbl-folded > :not(.sec-head) { display: none !important; }
 .card.tbl-folded > .sec-head { margin-bottom: 0; }
-.mg-fold { display: block; margin: 6px auto 2px; padding: 3px 14px; border-radius: 999px; font-size: 11px;
-  color: var(--muted); background: transparent; border: 1px dashed var(--line); }
-.mg-fold:hover { color: var(--accent); border-color: var(--accent); }
+.where-build.tbl-folded > :not(.mc-head) { display: none !important; }
+.where-build .mc-head .tbl-fold { margin: 0 8px 0 0; vertical-align: middle; }
+.mg-fold { display: block; margin: 14px auto 6px; padding: 8px 22px; border-radius: 999px; font-size: 14px; font-weight: 600;
+  color: var(--accent, #e0a526); background: var(--panel, #1b1d22); border: 1px solid var(--accent, #e0a526);
+  box-shadow: 0 2px 8px rgba(0,0,0,.35); cursor: pointer; transition: transform .15s, box-shadow .15s; }
+.mg-fold:hover { transform: translateY(-2px); box-shadow: 0 6px 16px rgba(0,0,0,.45); }
 
 /* The side dock lives in dock.css (shared with Materials). */
 /* Cost breakdown: compact placards */
@@ -705,7 +708,7 @@ tr.row-short td:first-child { box-shadow: inset 3px 0 0 #f0a75a; }
 tr.top .pl-item strong, tr.top .pl-run { color: var(--accent); }
 .pl-where { box-sizing: border-box; width: 210px; max-width: 100%; font-size: 12px; text-overflow: ellipsis; }
 .cc-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); gap: 10px; }
-.cc { display: flex; gap: 12px; align-items: center; padding: 10px 12px; border: 1px solid var(--line); border-radius: var(--radius);
+.cc { display: grid; grid-template-columns: 64px 1fr; gap: 8px 12px; align-items: start; padding: 10px 12px; border: 1px solid var(--line); border-radius: var(--radius);
   background: var(--panel-2); transition: transform .12s, border-color .12s; }
 .cc:hover { transform: translateY(-1px); border-color: var(--accent); }
 .cc-portrait { position: relative; flex: none; width: 64px; height: 64px; border-radius: 50%; border: 2px solid var(--line); }
@@ -715,17 +718,21 @@ tr.top .pl-item strong, tr.top .pl-run { color: var(--accent); }
   border-radius: 50%; background: #1a1405; border: 1px solid var(--accent); box-shadow: 0 0 8px rgba(232,163,60,.55); }
 .cc-body { display: flex; flex-direction: column; gap: 3px; min-width: 0; }
 .cc-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.cc-slots { display: flex; align-items: center; gap: 3px; padding: 2px 6px; margin-left: -6px; border-radius: 6px; }
+.cc-rows { grid-column: 1 / -1; display: flex; flex-direction: column; gap: 4px; }
+.cc-busy { display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 8px; font-size: 14px; line-height: 1.3; }
+.cc-busy b { color: var(--text, #e6e8ec); font-size: 15px; }
+.cc-busy span { color: var(--accent); font-weight: 600; }
+.cc-slots { display: flex; align-items: center; gap: 5px; padding: 4px 8px; border-radius: 6px; }
 /* Fewer than 10 slots of a kind: boxed like the Slots page. Building is soft gold, reactions soft purple. */
 .cc-slots.short.mfg { background: rgba(232,163,60,.06); box-shadow: inset 2px 0 0 rgba(232,163,60,.45); }
 .cc-slots.short.react { background: rgba(167,139,224,.08); box-shadow: inset 2px 0 0 rgba(167,139,224,.55); }
 .cc-slots.react .cc-dot.used { background: #a78be0; border-color: #a78be0; }
 .cc-slots.react .cc-dot.kept { border-color: #a78be0; }
 .pl-undo { margin-left: 4px; }
-.cc-slots > .small { width: 38px; }
-.cc-dot { width: 9px; height: 9px; border-radius: 50%; border: 1.5px solid var(--line); display: inline-block; }
+.cc-slots > .cc-lab { width: 46px; font-size: 13px; font-weight: 600; color: var(--muted); }
+.cc-dot { width: 14px; height: 14px; border-radius: 50%; border: 2px solid var(--line); display: inline-block; }
 .cc-dot.used { background: var(--accent); border-color: var(--accent); }
-.cc-dot.busy { background: #5c6675; border-color: #5c6675; }
+.cc-dot.busy { background: rgba(224,82,82,.38); border-color: rgba(224,82,82,.65); }
 .cc-dot.kept { border-style: dashed; border-color: var(--accent-2); }
 .cc-dot.free { border-color: #6b7686; }
 .plan-old > summary { cursor: pointer; padding: 2px 0; } .plan-old[open] > summary { margin-bottom: 10px; }

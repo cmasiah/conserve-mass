@@ -1,11 +1,6 @@
 {% extends "base.html" %}
 {% from "partials/clip.html" import type_icon %}
 {% from "partials/mfg_prices.html" import cat_rows, ship_box, item_rules, auto_toggles %}
-{% macro moved_bar() -%}{% if where_moved %}
-<div class="moved-bar small">Built elsewhere: {% for m in where_moved %}<span class="moved-chip">{{ m.name }} → {{ m.hub }}
-  <form method="post" action="/industry/manufacturing/build-in" class="inline auto"><input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="type_id" value="{{ m.type_id }}"><button class="icon-btn" name="system_id" value="" title="Build it in your Build system again">↩</button></form></span>{% endfor %}
-  <form method="post" action="/industry/manufacturing/build-in/reset" class="inline auto"><input type="hidden" name="csrf" value="{{ csrf }}"><button class="small">Undo all</button></form></div>
-{%- endif %}{%- endmacro %}
 {% block title %}Manufacturing · {{ APP_NAME }}{% endblock %}
 {% block head %}<link rel="stylesheet" href="/static/manufacturing.css?v={{ ASSET_V }}">{% endblock %}
 {% macro info(title) -%}
@@ -235,13 +230,13 @@
     <button type="button" class="kpi-copy" data-copy="{{ shopping }}" title="Copy the shopping list (+{{ '%g' | format(buffer_pct) }}%, rounded up): one 'Name Quantity' per line, for Janice or Jita multibuy">📋 copy list</button></div>
   <div class="kpi kpi-link" data-go="plan" tabindex="0" role="link" title="See the plan"><span class="kpi-v">{{ res.job_cost | isk }}</span><span class="kpi-l">job fees</span>
     <span class="kpi-s">{% if has_stock and res.job_cost_before != res.job_cost %}{{ res.job_cost_before | isk }} before stock{% else %}index, facility tax, SCC{% endif %}</span></div>
-  <div class="kpi kpi-link" data-go="blueprints" tabindex="0" role="link" title="See the blueprints"><span class="kpi-v">{{ res.bpc_cost | isk if res.bpc_cost else '—' }}</span><span class="kpi-l">blueprint copies</span>
-    <span class="kpi-s">cost per run you've set</span></div>
+  {% if res.bpc_cost %}  <div class="kpi kpi-link" data-go="blueprints" tabindex="0" role="link" title="See the blueprints"><span class="kpi-v">{{ res.bpc_cost | isk if res.bpc_cost else '—' }}</span><span class="kpi-l">blueprint copies</span>
+    <span class="kpi-s">cost per run you've set</span></div>{% endif %}
   <div class="kpi kpi-link" data-go="money" tabindex="0" role="link" title="Cost breakdown"><span class="kpi-v">{{ res.total | isk }}</span><span class="kpi-l">to spend</span>
     <span class="kpi-s">{% if has_stock %}full cost {{ res.total_before | isk }}{% else %}materials + fees + copies{% endif %}</span></div>
   <div class="kpi kpi-link kpi-profit" data-go="money" tabindex="0" role="link" title="Cost breakdown, and selling">
     <span class="kpi-v">{{ res.sell_net | isk if res.sell_net else '—' }}</span>
-    <span class="kpi-l" title="{% if res.sell_gross and res.sell_gross != res.sell_net %}{{ res.sell_gross | isk }} gross, less fees{{ ' and shipping' if export_total }}{% endif %}">{{ 'total sales, after fees' if res.sell_net else 'set a sale price' }}{{ ' & shipping' if res.sell_net and export_total }}</span>
+    <span class="kpi-l" title="{% if res.sell_gross and res.sell_gross != res.sell_net %}{{ res.sell_gross | isk }} gross, less fees{{ ' and shipping' if export_total }}{% endif %}">{{ 'total sales, after costs/fees' if res.sell_net else 'set a sale price' }}{{ ' & shipping' if res.sell_net and export_total }}</span>
     {% if res.profit is not none %}{% set gain = res.profit >= 0 %}
     <span class="kpi-pl {{ 'gain' if gain else 'loss' }}">
       <span class="kpi-pl-lab">{{ 'Profit' if gain else 'Loss' }}</span>
@@ -653,11 +648,10 @@
     </div>
   </div>
   {% if where_rows or where_moved %}{% set wt = where_tot %}
-  <div class="where-build">
-    <div class="mc-head">Where to build <span class="mc-sub">job fees elsewhere: now in another hub, or in a monthly window</span></div>
-    {{ moved_bar() }}
+  <div class="where-build" id="where-build">
+    <div class="mc-head"><button type="button" class="tbl-fold" data-tbl-fold="where-build" title="Hide this table">▾</button>Where to build <span class="mc-sub">job fees elsewhere: now in another hub, or in a monthly window</span></div>
     {% if where_rows %}
-    <table class="mfg-table wb-table" data-nosort><thead><tr><th>Item</th><th>Built in</th><th>Option</th><th class="num">Saves this build</th><th></th>
+    <table class="mfg-table wb-table" data-nosort><thead><tr><th>Item</th><th>Built in</th><th>Option</th><th class="num">Saves this build</th><th class="num">{% if where_moved %}<form method="post" action="/industry/manufacturing/build-in/reset" class="inline auto"><input type="hidden" name="csrf" value="{{ csrf }}"><button class="small" title="Build everything in your Build system again">↩ Undo All</button></form>{% endif %}</th>
       {% if wt.plan_hub %}<th class="num" title="Per unit, in {{ wt.plan_hub }}">{{ wt.plan_hub }} · each</th><th class="num" title="One slot, a 30-day job">30-day job</th><th class="num">Saves / month</th><th class="num" title="Materials and fees to fund that 30-day job">Capital needed</th>{% endif %}</tr></thead><tbody>
       {% for r in where_rows %}<tr class="{{ 'wb-moved' if r.moved }}"><td>{{ icon(r.type_id, 18) }} {{ r.name }} <span class="small muted">· {{ r.runs }} run{{ 's' if r.runs != 1 }}</span></td>
         <td>{% if r.moved %}<strong>{{ r.moved }}</strong> <span class="pill small moved">moved</span>{% else %}{{ r.home_name or 'Build system' }}{% endif %}</td>
@@ -851,9 +845,10 @@
       <div class="cc-portrait {{ 'is-home' if c.home }}"><img src="https://images.evetech.net/characters/{{ c.id }}/portrait?size=128" width="64" height="64" alt="">
 </div>
       <div class="cc-body"><strong class="cc-name">{{ c.name }}</strong>
-        <span class="small muted">{{ c.jobs }} job{{ 's' if c.jobs != 1 }} · busy {{ c.busy_until | duration }}</span>
+        <span class="cc-busy"><b>{{ c.jobs }} job{{ 's' if c.jobs != 1 }}</b><span>busy {{ c.busy_until | duration }}</span></span>
         {% if c.implants %}{% set bi = c.implants | sort(attribute='pct') | last %}<span class="cc-imp tip" tabindex="0">⚡ Implant: {{ bi.pct }}% faster {{ 'reactions' if bi.activity == 'reaction' else 'building' }}<span class="tip-body tip-text"><span class="tip-head">Implants that speed up these jobs</span>{% for i in c.implants %}<span class="tip-para">{{ i.name }} · {{ i.pct }}% faster {{ 'reactions' if i.activity == 'reaction' else 'building' }}</span>{% endfor %}</span></span>{% endif %}
-        {% for d in c.dots %}<span class="cc-slots {{ 'mfg' if d.label == 'Manufacturing' else 'react' }} {{ 'short' if d.short }}" title="{{ d.label }}: {{ d.planned }} job{{ 's' if d.planned != 1 }} in this plan. Filled = used by this plan, grey = running something now, dashed = kept free, open = free"><span class="small muted">{{ d.label[:5] }}</span>{% for k in d.kinds %}<i class="cc-dot {{ k }}"></i>{% endfor %}</span>{% endfor %}</div>
+        </div>
+      <div class="cc-rows">{% for d in c.dots %}<span class="cc-slots {{ 'mfg' if d.label == 'Manufacturing' else 'react' }} {{ 'short' if d.short }}" title="{{ d.label }}: {{ d.planned }} job{{ 's' if d.planned != 1 }} in this plan. Filled = used by this plan, red = running something now, dashed = kept free, open = free"><span class="cc-lab">{{ 'Build' if d.label == 'Manufacturing' else 'React' }}</span>{% for k in d.kinds %}<i class="cc-dot {{ k }}"></i>{% endfor %}</span>{% endfor %}</div>
     </div>
     {% endfor %}
   </div>
