@@ -950,73 +950,14 @@ def test_unrefined_reactions_compared_and_used(client, seeded, monkeypatch):
     assert next(o for o in res3.alchemy if o["product"] == GEL)["auto"]
 
 
-def test_build_ledger_follows_jobs_until_delivered(client, seeded, monkeypatch):
-    from datetime import timedelta
-    from app.db import utcnow
-    from app.models import IndustryJob
-    from app.services import mfg
-    csrf = _naglfar_x2(client, seeded, monkeypatch)
-    assert "Start tracking" in client.get("/industry/manufacturing").text
-    client.post("/industry/manufacturing/ledger", data={"csrf": csrf, "action": "start"})
-    now = utcnow()
-    hull_bp = mfg.recipes(seeded)[HULL].blueprint_type_id
-    # One hull job started after tracking began; an older plates job is ignored.
-    seeded.add(IndustryJob(job_id=501, owner_type="character", owner_id=1, installer_id=1, activity_id=1,
-                           blueprint_type_id=hull_bp, product_type_id=HULL, runs=1, status="active",
-                           start_date=now + timedelta(seconds=5), end_date=now + timedelta(days=3)))
-    seeded.add(IndustryJob(job_id=502, owner_type="character", owner_id=1, installer_id=1, activity_id=1,
-                           blueprint_type_id=PART + 1000, product_type_id=PART, runs=5, status="active",
-                           start_date=now - timedelta(days=1), end_date=now + timedelta(days=1)))
-    seeded.commit()
-    html = client.get("/industry/manufacturing").text
-    seeded.expire_all()
-    led = mfg.project_data(mfg.draft(seeded))["ledger_jobs"]
-    assert set(led) == {"501"} and led["501"]["state"] == "running" and led["501"]["u"] == 1
-    assert "Progress" in html and "1 job" in html
-    # The job leaves ESI's list: delivered.
-    seeded.delete(seeded.get(IndustryJob, 501))
-    seeded.commit()
-    client.get("/industry/manufacturing")
-    seeded.expire_all()
-    data = mfg.project_data(mfg.draft(seeded))
-    assert data["ledger_jobs"]["501"]["state"] == "done"
-    from app.services.mfg_supply import ledger_rows
-    rows = {r["type_id"]: r for r in ledger_rows(data, {HULL: 2}, {})}
-    assert rows[HULL]["done"] == 1 and rows[HULL]["left"] == 1
-    client.post("/industry/manufacturing/ledger", data={"csrf": csrf, "action": "stop"})
-    seeded.expire_all()
-    assert "ledger_since" not in mfg.project_data(mfg.draft(seeded))
-
-
-def test_tracked_build_actual_money_from_wallet(client, seeded, monkeypatch):
-    from datetime import timedelta
-    from app.db import utcnow
-    from app.models import WalletJournal, WalletTransaction
-    from app.services import mfg, mfg_supply
-    csrf = _naglfar_x2(client, seeded, monkeypatch)
-    client.post("/industry/manufacturing/ledger", data={"csrf": csrf, "action": "start"})
-    seeded.expire_all()
-    data = mfg.project_data(mfg.draft(seeded))
-    data["ledger_jobs"] = {"501": {"p": HULL, "u": 1, "state": "done", "end": None}}
-    mfg.save_project_data(mfg.draft(seeded), data)
-    t = utcnow() + timedelta(seconds=5)
-    res = mfg.compute(seeded, data)
-    need_trit = res.before.need[TRIT]
-    for i, (tid, q, p, buy) in enumerate(((TRIT, need_trit + 5000, 5.0, True),   # more than needed
-                                          (HULL, 1, 3.2e9, False), (HULL, 5, 3.3e9, False))):
-        seeded.add(WalletTransaction(transaction_id=900 + i, owner_type="character", owner_id=1, date=t,
-                                     type_id=tid, quantity=q, unit_price=p, is_buy=buy))
-    seeded.add(WalletJournal(id=1, owner_type="character", owner_id=1, date=t, ref_type="industry_job_tax",
-                             amount=-2.5e6, context_id=501, context_id_type="industry_job_id"))
-    seeded.add(WalletJournal(id=2, owner_type="character", owner_id=1, date=t, ref_type="transaction_tax",
-                             amount=-1e8, context_id=901, context_id_type="market_transaction_id"))
-    seeded.commit()
-    a = mfg_supply.actuals(seeded, data, res)
-    assert a["bought"] == pytest.approx(need_trit * 5.0)            # capped at what the build needs
-    assert a["sold"] == pytest.approx(3.2e9 + 3.3e9) and a["sold_units"] == 2
-    assert a["fees"] == pytest.approx(2.5e6) and a["tax"] == pytest.approx(1e8)
-    assert a["net"] == pytest.approx(a["sold"] - a["tax"] - a["bought"] - a["fees"])
-    assert "Money so far" in client.get("/industry/manufacturing").text
+def test_top_products_have_no_build_buy_and_progress_is_gone(client, seeded, monkeypatch):
+    _naglfar_x2(client, seeded, monkeypatch)
+    page = client.get("/industry/manufacturing").text
+    top = page.split('id="finals"')[1].split('id="sc-view"')[0]
+    top_tile = top.split('<div class="tr-node fp-group">')[1].split('<div class="tr-kids">')[0]
+    assert "fp-slide" not in top_tile and "Next →" in page and "Complete →" not in page
+    assert 'id="ledger"' not in page and "Start tracking" not in page
+    assert 'act-badge build' in page and 'act-badge react' in page and "wave-item react" in page
 
 
 def test_build_tab_freshness_indices_and_kpi_actions(client, seeded, monkeypatch):

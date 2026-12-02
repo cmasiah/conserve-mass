@@ -626,7 +626,7 @@ tr.row-short td:first-child { box-shadow: inset 3px 0 0 #f0a75a; }
 .tr-kid:first-child::after { left: 50%; }
 .tr-kid:last-child::after { right: 50%; }
 .tr-kid:only-child::after { display: none; }
-.fp-list { display: flex; flex-wrap: wrap; gap: 26px 34px; align-items: flex-start; }
+.fp-list { display: flex; flex-wrap: wrap; gap: 26px 34px; align-items: flex-start; justify-content: center; }
 .fp-list[hidden], .fp-foot[hidden] { display: none; }
 .fp-group { max-width: 100%; overflow-x: auto; padding-bottom: 6px; }
 .sc-view { overflow-x: auto; padding-bottom: 8px; display: flex; justify-content: center; }
@@ -651,8 +651,13 @@ tr.row-short td:first-child { box-shadow: inset 3px 0 0 #f0a75a; }
 .wave { border: 1px solid var(--line); border-left: 3px solid var(--accent-2); border-radius: var(--radius); background: var(--panel-2); padding: 8px 12px; }
 .wave-head { display: flex; gap: 10px; align-items: baseline; margin-bottom: 6px; }
 .wave-items { display: grid; grid-template-columns: repeat(auto-fill, minmax(280px, 1fr)); gap: 6px 14px; }
-.wave-item { display: flex; align-items: center; gap: 8px; padding: 4px 6px; border-radius: 6px; }
-.wave-item:hover { background: rgba(255,255,255,.04); }
+.wave-item { display: flex; align-items: center; gap: 8px; padding: 6px 8px 6px 10px; border-radius: 6px; }
+/* The half-moon edge from the Slots page: soft gold for building, soft purple for reactions */
+.wave-item.build { background: rgba(232,163,60,.06); box-shadow: inset 2px 0 0 rgba(232,163,60,.45); }
+.wave-item.react { background: rgba(167,139,224,.08); box-shadow: inset 2px 0 0 rgba(167,139,224,.55); }
+.act-badge { display: inline-block; padding: 0 8px; border-radius: 999px; font-size: 11px; font-weight: 600; line-height: 17px; border: 1px solid; vertical-align: 1px; }
+.act-badge.react { color: #c4b2f0; background: rgba(167,139,224,.14); border-color: rgba(167,139,224,.5); }
+.act-badge.build { color: #e3b96a; background: rgba(232,163,60,.12); border-color: rgba(232,163,60,.45); box-shadow: inset 2px 0 0 rgba(232,163,60,.7); }
 .wave-item.top strong { color: var(--accent); }
 .wi-main { display: flex; flex-direction: column; flex: 1; min-width: 0; }
 .wi-needs { color: var(--muted); font-style: italic; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }

@@ -536,7 +536,8 @@
           <span class="fp-qty"><strong>{{ '{:,}'.format(f.qty) }}</strong> needed{% if f.have %} · {{ '{:,}'.format(f.have) }} in stock{% endif %}</span>
           {% if f.buy and f.price %}<span class="fp-qty buy-text">Buy · {{ f.short }} {{ f.price | isk }}</span>{% endif %}</span>
       {% if f.raw or not f.kids %}</div>{% else %}</a>{% endif %}
-      {% if f.full %}<span class="fp-slide fp-done" title="Already in stock: nothing to build or buy">✓</span>
+      {% if top %}
+      {% elif f.full %}<span class="fp-slide fp-done" title="Already in stock: nothing to build or buy">✓</span>
       {% elif f.made %}
       <form method="post" action="/industry/manufacturing/step/{{ f.type_id }}" class="inline auto fp-slide"><input type="hidden" name="csrf" value="{{ csrf }}">
         <button name="buy" value="1" class="{{ 'on' if f.buy }}" title="Buy it instead of building it">🛒 Buy</button>
@@ -569,7 +570,7 @@
   </div>
   {% endfor %}
   </div>
-  <div class="fp-foot" id="fp-foot"><a class="btn small" href="#plan" title="Leave this as it is and go to the plan">Skip</a><a class="btn small primary" href="#plan">Complete →</a></div>
+  <div class="fp-foot" id="fp-foot"><a class="btn small" href="#plan" title="Leave this as it is and go to the plan">Skip</a><a class="btn small primary" href="#plan">Next →</a></div>
   <div class="sc-view" id="sc-view" hidden></div>
   <div class="sc-store" id="sc-store" hidden>{% for f in finals %}{% if f.kids %}{{ chainnode(f, true) }}{% endif %}{% endfor %}</div>
 </section>
@@ -604,9 +605,9 @@
     <div class="wave">
       <div class="wave-head"><strong>Wave {{ w.n }}</strong><span class="small muted">{{ 'start now' if loop.first else 'after wave ' ~ (w.n - 1) }} · {{ w.jobs }} job{{ 's' if w.jobs != 1 }}{% if w.seconds %} · up to {{ w.seconds | duration }}{% endif %}</span></div>
       <div class="wave-items">{% for it in w['items'] %}
-        <div class="wave-item {{ 'top' if it.top }}" title="{{ it.where }}">{{ icon(it.type_id, 22) }}
+        <div class="wave-item {{ 'react' if it.activity == 'reaction' else 'build' }} {{ 'top' if it.top }}" title="{{ it.where }}">{{ icon(it.type_id, 22) }}
           <span class="wi-main"><strong>{{ it.name }}</strong>
-            <span class="small muted">{{ 'react' if it.activity == 'reaction' else 'build' }} · {{ '{:,}'.format(it.runs) }} run{{ 's' if it.runs != 1 }}{% if it.jobs > 1 %} in {{ it.jobs }} jobs{% endif %}</span>
+            <span class="small muted"><span class="act-badge {{ 'react' if it.activity == 'reaction' else 'build' }}">{{ 'React' if it.activity == 'reaction' else 'Build' }}</span> {{ '{:,}'.format(it.runs) }} run{{ 's' if it.runs != 1 }}{% if it.jobs > 1 %} in {{ it.jobs }} jobs{% endif %}</span>
             {% if it.needs %}<span class="small wi-needs">needs {{ it.needs | join(', ') }}</span>{% endif %}</span>
           <span class="wi-who">{% for c in it.chars %}{{ avatar(c, 22) }}{% endfor %}</span></div>{% endfor %}
       </div>
@@ -694,64 +695,6 @@
     {% endfor %}
   </div>
   {% if plan_view.unused %}<p class="small muted">{{ plan_view.unused }} more character{{ 's' if plan_view.unused != 1 }} not needed.</p>{% endif %}
-  {% endif %}
-</section>
-<section class="card" id="ledger">
-  <div class="sec-head"><h3>Progress</h3>
-    {% if data.ledger_since %}
-      {% set tot_n = ledger | sum(attribute='needed') %}{% set tot_d = ledger | sum(attribute='done') %}{% set tot_r = ledger | sum(attribute='running') %}
-      <span class="small muted">following jobs since {{ data.ledger_since[:16] | replace('T', ' ') }} EVE · {{ ledger | selectattr('left', 'equalto', 0) | list | length }}/{{ ledger | length }} items fully started</span>
-      <span class="spacer"></span>
-      <form method="post" action="/industry/manufacturing/ledger" class="inline auto"><input type="hidden" name="csrf" value="{{ csrf }}">
-        <button class="small" name="action" value="start" title="Forget the jobs so far and follow from now">Restart</button>
-        <button class="small" name="action" value="stop">Stop</button></form>
-    {% else %}
-      <span class="small muted">Follow this build's industry jobs: what's delivered, running and still to start, updated from ESI.</span>
-      <span class="spacer"></span>
-      <form method="post" action="/industry/manufacturing/ledger" class="inline auto"><input type="hidden" name="csrf" value="{{ csrf }}">
-        <button class="small primary" name="action" value="start">Start tracking</button></form>
-    {% endif %}
-  </div>
-  {% if data.ledger_since %}
-    {% if tot_n %}<div class="ledger-total"><div class="lbar"><span class="ld" style="width:{{ (tot_d / tot_n * 100) | round(1) }}%"></span><span class="lr" style="width:{{ (tot_r / tot_n * 100) | round(1) }}%"></span></div>
-      <span class="small">{{ (tot_d / tot_n * 100) | round(0) | int }}% delivered · {{ (tot_r / tot_n * 100) | round(0) | int }}% running</span></div>{% endif %}
-    <table class="mfg-table sortable ledger-table" data-sort-key="mfg-ledger">
-      <thead><tr><th data-sort="text">Item</th><th class="num" data-sort="num">Needed</th><th class="num" data-sort="num">Delivered</th>
-        <th class="num" data-sort="num">Running</th><th class="num" data-sort="num">To start</th><th data-sort="num">Progress</th></tr></thead>
-      <tbody>
-      {% for l in ledger %}
-        <tr class="{{ 'ledger-done' if l.left == 0 and l.running == 0 }}">
-          <td data-v="{{ l.name }}">{{ icon(l.type_id, 18) }} {{ l.name }}{% if l.jobs %} <span class="small muted">{{ l.jobs }} job{{ 's' if l.jobs != 1 }}</span>{% endif %}</td>
-          <td class="num" data-v="{{ l.needed }}">{{ '{:,}'.format(l.needed) }}</td>
-          <td class="num {{ 'ok-text' if l.done }}" data-v="{{ l.done }}">{{ '{:,}'.format(l.done) if l.done else '—' }}</td>
-          <td class="num" data-v="{{ l.running }}">{{ '{:,}'.format(l.running) if l.running else '—' }}</td>
-          <td class="num" data-v="{{ l.left }}"><strong>{{ '{:,}'.format(l.left) if l.left else '✓' }}</strong></td>
-          <td data-v="{{ l.pct_done + l.pct_running / 2 }}"><div class="lbar"><span class="ld" style="width:{{ (l.pct_done * 100) | round(1) }}%"></span><span class="lr" style="width:{{ (l.pct_running * 100) | round(1) }}%"></span></div></td></tr>
-      {% endfor %}
-      </tbody>
-    </table>
-    {% set a = actual %}
-    {% if a %}
-    <h4 class="actual-h">Money so far <span class="small muted">from the wallet, since tracking began</span></h4>
-    {% if not a.has_wallet %}<p class="small muted">Shows once characters are linked with the wallet scope (Industry › Market explains how).</p>
-    {% else %}
-    <table class="mfg-table actual-table" data-nosort>
-      <thead><tr><th></th><th class="num">Actual</th><th class="num">Estimate for the same</th><th class="num">Difference</th><th></th></tr></thead>
-      <tbody>
-        <tr><td>Materials bought</td><td class="num">{{ a.bought | isk }}</td><td class="num muted">{{ a.est_bought | isk }}</td>
-          <td class="num {{ 'bad-text' if a.bought > a.est_bought * 1.001 else ('ok-text' if a.bought < a.est_bought * 0.999) }}">{{ (a.bought - a.est_bought) | isk if a.bought else '—' }}</td>
-          <td class="small muted">{{ (a.bought_pct * 100) | round(0) | int }}% of what the build buys</td></tr>
-        <tr><td>Job fees</td><td class="num">{{ a.fees | isk if a.fees else '—' }}</td><td class="num muted">{{ res.job_cost_before | isk }}</td><td></td>
-          <td class="small muted">for the {{ data.ledger_jobs | length }} job{{ 's' if data.ledger_jobs | length != 1 }} followed</td></tr>
-        <tr><td>Sold</td><td class="num">{{ a.sold | isk if a.sold else '—' }}</td><td class="num muted">{{ a.est_sold | isk if a.sold else '—' }}</td>
-          <td class="num {{ 'ok-text' if a.sold > a.est_sold * 1.001 else ('bad-text' if a.sold and a.sold < a.est_sold * 0.999) }}">{{ (a.sold - a.est_sold) | isk if a.sold else '—' }}</td>
-          <td class="small muted">{{ a.sold_units }} of {{ a.units }} units</td></tr>
-        <tr><td>Sales tax</td><td class="num">{{ a.tax | isk if a.tax else '—' }}</td><td></td><td></td><td></td></tr>
-        <tr class="actual-net"><td><strong>Net so far</strong></td><td class="num"><strong class="{{ 'ok-text' if a.net > 0 else 'bad-text' }}">{{ a.net | isk }}</strong></td><td></td><td></td>
-          <td class="small muted">estimated profit for the whole build: {{ res.profit | isk if res.profit is not none else '—' }}</td></tr>
-      </tbody>
-    </table>
-    {% endif %}{% endif %}
   {% endif %}
 </section>
 {% include "partials/mfg_tasks.html" %}
