@@ -488,6 +488,7 @@ def test_ship_browser_finds_cyno_ships_and_splits_fit_from_cargo(client, db):
 def test_materials_shopping_list_lives_in_a_side_panel(client, db):
     html = client.get("/industry/materials").text
     assert 'id="dock"' in html and "Copy buy list" in html and "Copy sell list" in html and "Copy stockpile" in html
+    assert "/static/dock.js" in html and "data-dock-pin" in html and "Disable button hide" in html
     assert 'class="grid mat-lists"' not in html and html.count('class="shop-toggle"') == 1
     assert html.index("Materials") < html.index("Ships") if "Ships" in html else True
     assert 'class="fold-tools fold-tools-left"' in html or "Expand all" not in html

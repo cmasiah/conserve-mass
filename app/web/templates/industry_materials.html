@@ -2,7 +2,7 @@
 {% from "partials/sync.html" import sync_now %}
 {% from "partials/clip.html" import copy_button, clip_script, type_icon %}
 {% block title %}Materials · {{ APP_NAME }}{% endblock %}
-{% block head %}<link rel="stylesheet" href="/static/dock.css?v={{ ASSET_V }}"><link rel="stylesheet" href="/static/assets.css?v={{ ASSET_V }}">{% endblock %}
+{% block head %}<link rel="stylesheet" href="/static/dock.css?v={{ ASSET_V }}"><script src="/static/dock.js?v={{ ASSET_V }}" defer></script><link rel="stylesheet" href="/static/assets.css?v={{ ASSET_V }}">{% endblock %}
 {% block content %}
 <div id="materials" class="{{ 'shop-mode' if shop_mode }}">
 <div class="toolbar">
@@ -81,6 +81,7 @@
     </section>
   </div>
   <nav class="dock-tabs" aria-label="Side panel">
+    <button type="button" class="dock-pin" data-dock-pin title="Disable button hide" aria-pressed="false" aria-label="Keep the side button out">📌</button>
     <button type="button" class="dock-tab" data-dock="shop" title="Buy and sell lists, copy buttons and stock levels"><span class="dock-tab-l">🛒 Shopping list</span>{% if shopping %}<span class="dock-tab-n">{{ shopping | length }}</span>{% endif %}</button>
   </nav>
 </div>

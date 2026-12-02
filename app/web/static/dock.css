@@ -59,7 +59,7 @@ body.with-nav aside.side { z-index: 50; }
 /* Tabs on the dock's right edge: tucked behind the sidebar until the pointer comes near */
 .dock-tabs { position: absolute; top: 50%; left: 0; display: flex; flex-direction: column; gap: 8px; pointer-events: auto;
   transform: translate(-22px, -50%); padding-right: 18px; transition: transform .25s cubic-bezier(.2,.9,.25,1.1), left .34s cubic-bezier(.2,.9,.25,1.05); }
-.dock-tabs:hover, .dock-tabs:focus-within, .dock-tabs.peek-out, .dock.open .dock-tabs { transform: translate(0, -50%); }
+.dock-tabs:hover, .dock-tabs:focus-within, .dock-tabs.peek-out, .dock.open .dock-tabs, html.dock-pinned .dock-tabs { transform: translate(0, -50%); }
 .dock-tabs.nudge { animation: dock-nudge 1.4s cubic-bezier(.2,.9,.25,1.2); }
 @keyframes dock-nudge { 0%, 100% { transform: translate(-22px, -50%); } 30% { transform: translate(2px, -50%); } 55% { transform: translate(-8px, -50%); } 75% { transform: translate(0, -50%); } }
 .dock.open .dock-tabs { left: var(--dock-w); }
@@ -86,3 +86,10 @@ body.with-nav aside.side { z-index: 50; }
 .dock-card table th:nth-child(3), .dock-card table td:nth-child(3) { width: 46%; }
 .dock-x { flex: none; }
 .dock-card .cat-table select { min-width: 0; }
+/* Pin: keeps the tab out instead of tucking behind the sidebar */
+.dock-pin { align-self: flex-start; width: 26px; height: 26px; padding: 0; display: grid; place-items: center; font-size: 13px; line-height: 1;
+  border-radius: 50%; cursor: pointer; background: rgba(15,19,26,.95); border: 1px solid rgba(232,163,60,.35);
+  filter: grayscale(1) opacity(.6); transform: rotate(35deg); transition: filter .15s, transform .15s, background .15s; }
+.dock-pin:hover { filter: none; background: rgba(232,163,60,.12); }
+.dock-pin[aria-pressed="true"] { filter: none; transform: none; background: rgba(232,163,60,.22); border-color: var(--accent); }
+@media (max-width: 860px) { .dock-pin { display: none; } }

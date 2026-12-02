@@ -346,6 +346,7 @@ def test_final_product_tiles_buy_and_stock(client, seeded, monkeypatch):
     assert len(f) == 1 and f[0]["type_id"] == HULL and f[0]["qty"] == 4 and f[0]["rows"] == 2 and not f[0]["buy"]
     assert [c["type_id"] for c in f[0]["parts"]] == [PART] and f[0]["parts"][0]["qty"] > 0
     page = client.get("/industry/manufacturing").text
+    assert "data-dock-pin" in page and "/static/dock.js" in page
     assert 'id="finals"' in page and "fp-parts" in page and "fp-badge" not in page and f"types/{HULL}/icon" in page
     client.post(f"/industry/manufacturing/step/{HULL}", data={"csrf": csrf, "buy": "1"})
     seeded.expire_all()

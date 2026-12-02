@@ -7,7 +7,7 @@
   <form method="post" action="/industry/manufacturing/build-in/reset" class="inline auto"><input type="hidden" name="csrf" value="{{ csrf }}"><button class="small">Undo all</button></form></div>
 {%- endif %}{%- endmacro %}
 {% block title %}Manufacturing · {{ APP_NAME }}{% endblock %}
-{% block head %}<link rel="stylesheet" href="/static/dock.css?v={{ ASSET_V }}"><link rel="stylesheet" href="/static/manufacturing.css?v={{ ASSET_V }}">{% endblock %}
+{% block head %}<link rel="stylesheet" href="/static/dock.css?v={{ ASSET_V }}"><script src="/static/dock.js?v={{ ASSET_V }}" defer></script><link rel="stylesheet" href="/static/manufacturing.css?v={{ ASSET_V }}">{% endblock %}
 {% macro info(title) -%}
   <span class="tip info-tip" tabindex="0"><span class="info-dot" aria-label="What's this?">i</span>
     <span class="tip-body tip-text">{% if title %}<span class="tip-head">{{ title }}</span>{% endif %}{{ caller() }}</span></span>
@@ -136,6 +136,7 @@
     </section>
   </div>
   <nav class="dock-tabs" aria-label="Side panel">
+    <button type="button" class="dock-pin" data-dock-pin title="Disable button hide" aria-pressed="false" aria-label="Keep the side button out">📌</button>
     <button type="button" class="dock-tab" data-dock="projects" title="Saved projects"><span class="dock-tab-l">Projects</span>{% if projects %}<span class="dock-tab-n">{{ projects | length }}</span>{% endif %}</button>
     <button type="button" class="dock-tab" data-dock="settings" title="Quick settings: prices and planning"><span class="dock-tab-l">Quick settings</span></button>
   </nav>

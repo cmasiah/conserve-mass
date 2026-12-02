@@ -489,15 +489,3 @@ document.addEventListener('toggle', async e => {
   });
 })();
 
-// Side panel tabs: out for the first minute, then tucked behind the sidebar, with a small
-// nudge every few minutes so they're not forgotten.
-(() => {
-  const tabs = () => document.querySelector('.dock-tabs');
-  const t = tabs(); if (!t) return;
-  t.classList.add('peek-out');
-  setTimeout(() => { const x = tabs(); if (x) x.classList.remove('peek-out'); }, 60000);
-  setInterval(() => {
-    const x = tabs(); if (!x || x.closest('.dock.open')) return;
-    x.classList.remove('nudge'); void x.offsetWidth; x.classList.add('nudge');
-  }, 180000);
-})();
