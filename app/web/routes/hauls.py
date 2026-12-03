@@ -78,6 +78,17 @@ def bulk_list_redirect():
     return _back("/contracts?kind=bulk")
 
 
+def _dest_choices(db, job):
+    """Your hubs, plus the job's current drop-off when a contract title sent it somewhere else
+    (so the Deliver to box shows the real one)."""
+    hubs_ = list(bulk.hub_systems(db))
+    if job.dest_system_id and all(h.system_id != job.dest_system_id for h in hubs_):
+        m = db.get(MapSystem, job.dest_system_id)
+        if m:
+            hubs_.append(m)
+    return hubs_
+
+
 def _acct(legs: list[dict]) -> dict | None:
     """All legs together: share at their drop-offs, share contracted back there, item types short."""
     have = [lg for lg in legs if lg["m3"]]
@@ -105,7 +116,7 @@ def job_page(request: Request, job_id: int, db: Session = Depends(get_db)):
     return render(request, "hauls_job.html", q=haul_pricing.quote(db, job), job=job,
                   sync_feeds=sync_info.feeds(db, "contracts"), drop_ids=hauls.drop_systems(job), legs=_legs, acct=_acct(_legs), s=hauls.summary(db, job),
                   pickups=hauls.pickups(db, job), ledger=ledger, others=others,
-                  hubs=bulk.hub_systems(db), now=utcnow(), STAGES=hauls.STAGES,
+                  hubs=_dest_choices(db, job), now=utcnow(), STAGES=hauls.STAGES,
                   suggestions=hauls.suggestions(db, job), multi=hauls.multi_code(db, job),
                   extras=[ln for ln in ledger if ln["extra"]],
                   short=[ln for ln in ledger if ln["received"] and ln["returned"] < ln["received"]],
