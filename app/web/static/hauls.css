@@ -216,8 +216,8 @@ form.lad button { margin-top: 4px; }
 .job-name { all: unset; cursor: pointer; border-radius: 6px; padding: 0 4px; margin: 0 -4px; }
 .job-name:hover { background: rgba(232,163,60,.08); }
 .job-name.copied::after { content: ' ✓'; color: var(--ok); font-size: .6em; }
-.stage-banner { display: block; text-align: center; font-size: 30px; font-weight: 700; letter-spacing: .02em; padding: 12px 16px; margin: 0 0 10px;
-  border: 1px solid var(--line); border-radius: var(--radius); }
+.stage-banner { display: block; width: fit-content; max-width: 100%; margin: 0 auto 10px; text-align: center; font-size: 20px; font-weight: 700; letter-spacing: .03em;
+  padding: 5px 24px; border: 2px solid var(--line); border-radius: 999px; background: rgba(255,255,255,.03); }
 .stations-h { margin: 0; font-size: 30px; line-height: 1.1; }
 #pickups { padding-top: 10px; }
 #pickups .sec-head { margin-bottom: 10px; }
