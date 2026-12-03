@@ -23,7 +23,7 @@ from app.db import session_scope, utcnow
 from app.esi import client as esi
 from app.esi import resolver
 from app.models import (
-    BulkJob, Contract, ContractItem, Customer, MapSystem, Setting,
+    BulkJob, Contract, ContractItem, Customer, Location, MapSystem, Setting,
 )
 from app.models.couriers import FINISHED_EX
 from app.services import prices
@@ -240,18 +240,32 @@ def systems_named(text: str, systems: list[MapSystem]) -> list[MapSystem]:
             if any(re.search(rf"(?<![a-z0-9]){re.escape(a)}(?![a-z0-9])", low) for a in _aliases(m.name))]
 
 
+def known_systems(db: Session) -> list[MapSystem]:
+    """Systems a contract title can name: everything in your hubs' regions plus every system
+    you've dealt with in a contract (pickups and drop-offs), so "Bulk to R3W" works even
+    when R3W isn't one of your two hubs."""
+    hubs_ = hub_systems(db)
+    ids = {h.system_id for h in hubs_}
+    seen = select(Contract.start_location_id).union(select(Contract.end_location_id))
+    ids |= {i for i in db.scalars(select(Location.system_id).where(Location.location_id.in_(seen))) if i}
+    regions = {h.region_id for h in hubs_ if h.region_id}
+    q = select(MapSystem).where(MapSystem.system_id.in_(ids) | MapSystem.region_id.in_(regions)) \
+        if regions else select(MapSystem).where(MapSystem.system_id.in_(ids))
+    return list(db.scalars(q)) if (ids or regions) else []
+
+
 def read_drops(db: Session, job: BulkJob) -> int:
     """Give each contract its own drop-off when its title names one ("R3W", "AC2 to R3W"):
     among the systems in play (your hubs, the job's destination, where its goods are) the
     one it names, not counting the system the goods are in. Contracts you set by hand are
     left alone. Returns how many it set."""
-    ids = {h.system_id for h in hub_systems(db)}
-    if job.dest_system_id:
-        ids.add(job.dest_system_id)
-    for c in job.live:
-        if c.start_location and c.start_location.system_id:
-            ids.add(c.start_location.system_id)
-    systems = list(db.scalars(select(MapSystem).where(MapSystem.system_id.in_(ids)))) if ids else []
+    systems = known_systems(db)
+    have = {m.system_id for m in systems}
+    extra = {job.dest_system_id} | {c.start_location.system_id for c in job.live
+                                    if c.start_location and c.start_location.system_id}
+    extra = {i for i in extra if i and i not in have}
+    if extra:
+        systems += list(db.scalars(select(MapSystem).where(MapSystem.system_id.in_(extra))))
     n = 0
     for c in job.live:
         if c.drop_manual:
@@ -268,8 +282,15 @@ def read_drops(db: Session, job: BulkJob) -> int:
 def choose_destination(db: Session, job: BulkJob) -> None:
     if job.dest_override:
         return
-    named = hub_in_text(" ".join(filter(None, [job.title or "", job.notes or ""] + [c.title or "" for c in job.live])),
-                        hub_systems(db))
+    text = " ".join(filter(None, [job.title or "", job.notes or ""] + [c.title or "" for c in job.live]))
+    # A system the notes name that isn't where the goods already are ("Bulk to R3W" for goods
+    # in C-N), even if it isn't one of your hubs.
+    here = {c.start_location.system_id for c in job.live if c.start_location and c.start_location.system_id}
+    away = [m for m in systems_named(text, known_systems(db)) if m.system_id not in here]
+    if len(away) == 1:
+        job.dest_system_id = away[0].system_id
+        return
+    named = hub_in_text(text, hub_systems(db))
     if named:
         job.dest_system_id = named.system_id
         return

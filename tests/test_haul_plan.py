@@ -537,6 +537,26 @@ def test_opening_a_job_reads_drop_offs_from_titles_even_if_it_was_taken_in_witho
     assert page.count('class="pk ') == 2 and "pk-name" in page
 
 
+def test_title_naming_a_system_that_is_not_a_hub_sets_the_drop_and_the_job_destination(client, seeded, monkeypatch):
+    """"Bulk to R3W" for goods in C-N: R3W isn't one of the two hubs and has no contract
+    there yet, but it is in the hubs' region, so it is the drop-off (and the job's)."""
+    from sqlalchemy import select
+    from app.models import Contract, MapSystem
+    from app.services import bulk
+    job = _planner_world(seeded, monkeypatch)
+    seeded.add(MapSystem(system_id=77, name="R3W-XU", constellation_id=1, region_id=1,
+                         region_name="Fountain", security=-0.4, x=0.0, y=0.0, z=0.0))
+    cs = list(seeded.scalars(select(Contract).where(Contract.job_id == job.id)))
+    for c in cs:
+        c.title, c.drop_system_id = "Bulk to R3W https://janice.example/a/x", None
+    job.dest_override = False
+    seeded.commit()
+    page = client.get(f"/contracts/bulk/{job.id}").text
+    seeded.expire_all()
+    assert seeded.get(type(job), job.id).dest_system_id == 77
+    assert "→ R3W-XU" in page and '<option value="77" selected>R3W-XU</option>' in page
+
+
 def test_bulky_pickups_get_a_per_jf_list_and_fine_grained_ones_do_not(db):
     from app.services.haul_plan import attach_manifests
     _world(db)
