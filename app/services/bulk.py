@@ -225,19 +225,34 @@ def _aliases(name: str) -> list[str]:
     return sorted(out, key=len, reverse=True)
 
 
+_URL = re.compile(r"https?://\S+|www\.\S+", re.I)
+
+
+def _plain(text: str | None) -> str:
+    """The note without links (a Janice link's random letters must not read as a system)."""
+    return _URL.sub(" ", text or "")
+
+
 def hub_in_text(text: str, hubs_: list[MapSystem]) -> MapSystem | None:
     """The one hub a note names ('C-N please'), or None if it names none or several."""
-    low = (text or "").lower()
+    low = _plain(text).lower()
     found = {h.system_id: h for h in hubs_
              if any(re.search(rf"(?<![a-z0-9]){re.escape(a)}(?![a-z0-9])", low) for a in _aliases(h.name))}
     return next(iter(found.values())) if len(found) == 1 else None
 
 
 def systems_named(text: str, systems: list[MapSystem]) -> list[MapSystem]:
-    """The systems a note names ('R3W', 'to C-N'), by their short forms."""
-    low = (text or "").lower()
-    return [m for m in systems
-            if any(re.search(rf"(?<![a-z0-9]){re.escape(a)}(?![a-z0-9])", low) for a in _aliases(m.name))]
+    """The systems a note names ('R3W', 'to C-N'), by their short forms. When it names
+    several, the one after "to" is the drop-off ("AC2 to R3W")."""
+    low = _plain(text).lower()
+    found = [m for m in systems
+             if any(re.search(rf"(?<![a-z0-9]){re.escape(a)}(?![a-z0-9])", low) for a in _aliases(m.name))]
+    if len(found) > 1:
+        after_to = [m for m in found
+                    if any(re.search(rf"\bto\s+{re.escape(a)}(?![a-z0-9])", low) for a in _aliases(m.name))]
+        if len(after_to) == 1:
+            return after_to
+    return found
 
 
 def known_systems(db: Session) -> list[MapSystem]:
