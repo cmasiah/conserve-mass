@@ -549,3 +549,26 @@ document.addEventListener('toggle', async e => {
   applyFolds();
   bind();
 })();
+
+// The little chevron at the table's top-left hides just the table (and its copy buttons), keeping the
+// header and Extra line in view. Remembered.
+(() => {
+  const KEY = 'cmass.mfg.tableonly';
+  let st = {};
+  try { st = JSON.parse(localStorage.getItem(KEY)) || {}; } catch (e) { st = {}; }
+  const apply = () => document.querySelectorAll('[data-table-fold]').forEach(b => {
+    const card = document.getElementById(b.dataset.tableFold); if (!card) return;
+    const on = !!st[b.dataset.tableFold];
+    if (card.classList.contains('table-folded') !== on) card.classList.toggle('table-folded', on);
+    const g = on ? '▸' : '▾';
+    if (b.textContent !== g) { b.textContent = g; b.title = on ? 'Show the table' : 'Hide the table'; b.setAttribute('aria-expanded', !on); }
+  });
+  apply();
+  new MutationObserver(apply).observe(document.body, { childList: true, subtree: true });
+  document.addEventListener('click', e => {
+    const b = e.target.closest('[data-table-fold]'); if (!b) return;
+    st[b.dataset.tableFold] = !st[b.dataset.tableFold];
+    try { localStorage.setItem(KEY, JSON.stringify(st)); } catch (err) { /* private mode */ }
+    apply();
+  });
+})();

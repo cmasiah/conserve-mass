@@ -810,3 +810,9 @@ tbody.pg.closed .pg-item { display: none; }
 .fp-foot .btn.gold:hover, .sc-back:hover, .sc-top:hover { filter: brightness(1.15); }
 .sc-top[hidden], .sc-back[hidden] { display: none; }
 .card > .sec-head .buy-say { display: block; }
+
+/* Hide just the table: header, Extra line and the filter bar stay */
+.tbl-chev { border: 0; background: none; color: var(--accent); font-size: 16px; padding: 0 6px; cursor: pointer; line-height: 1; }
+.card.table-folded > :not(.sec-head):not(.buy-extra):not(.tbl-bar) { display: none !important; }
+.card.table-folded .tbl-bar .seg { display: none; }
+.card.table-folded .tbl-bar::after { content: "Table hidden"; color: var(--muted); font-size: 12px; }

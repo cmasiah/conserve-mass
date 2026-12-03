@@ -447,7 +447,7 @@
     <span class="tip" tabindex="0"><span class="info-i" aria-label="Price info">ⓘ</span><span class="tip-body tip-text"><span class="tip-head">Prices</span>{% if pricing %}Fetching Jita prices…{% elif res.prices_at %}Jita prices {{ res.prices_at | delta(now) }}.{% else %}No Jita prices yet.{% endif %} They refresh by themselves every hour.</span></span>
     <form method="post" action="/industry/manufacturing/prices/refresh" class="inline auto"><input type="hidden" name="csrf" value="{{ csrf }}"><button class="icon-btn" title="Fetch Jita prices now">↻</button></form>
   </div>
-  <div class="tbl-bar"><span class="seg buy-filter">{% for k, label in [('buy', 'To buy'), ('build', 'Build'), ('stock', 'In stock'), ('all', 'All')] %}<button type="button" data-buyfilter="{{ k }}" class="{{ 'on' if k == 'buy' }}">{{ label }}</button>{% endfor %}</span></div>
+  <div class="tbl-bar"><button type="button" class="tbl-chev" data-table-fold="buy" title="Hide the table">▾</button><span class="seg buy-filter">{% for k, label in [('buy', 'To buy'), ('build', 'Build'), ('stock', 'In stock'), ('all', 'All')] %}<button type="button" data-buyfilter="{{ k }}" class="{{ 'on' if k == 'buy' }}">{{ label }}</button>{% endfor %}</span></div>
   {% if shop_sections %}
   <div class="shop-secs small"><span class="muted">Copy the shopping list:</span>
     <button type="button" class="small" data-copy="{{ shopping }}" title="Every section, with the extra and rounding, a blank line between sections">📋 All</button>
@@ -493,7 +493,7 @@
 <section class="card" id="blueprints" data-fold-sum="{{ res.coverage | rejectattr('status', 'in', ['original', 'covered']) | list | length }} need copies · {{ res.coverage | length }} blueprints">
   <div class="sec-head"><h3>Blueprints</h3>
     <button type="button" class="tbl-fold" data-tbl-fold="blueprints" title="Hide this table">▾</button></div>
-  <div class="tbl-bar"><span class="seg mini bp-filter">{% for k, label in [('all', 'All'), ('need', 'Need copies'), ('ok', 'Covered')] %}<button type="button" data-bpfilter="{{ k }}" class="{{ 'on' if k == 'need' }}">{{ label }}</button>{% endfor %}</span></div>
+  <div class="tbl-bar"><button type="button" class="tbl-chev" data-table-fold="blueprints" title="Hide the table">▾</button><span class="seg mini bp-filter">{% for k, label in [('all', 'All'), ('need', 'Need copies'), ('ok', 'Covered')] %}<button type="button" data-bpfilter="{{ k }}" class="{{ 'on' if k == 'need' }}">{{ label }}</button>{% endfor %}</span></div>
 {% macro bp_table(rows, key) -%}
   <table class="mfg-table sortable bp-table" data-sort-key="mfg-bps-{{ key }}">
     <thead><tr><th data-sort="text">Blueprint</th><th data-sort="num">Status</th><th class="num" data-sort="num">Runs needed</th><th class="num" data-sort="num" title="Copies the plan splits the runs into">Copies</th>
