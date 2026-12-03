@@ -476,7 +476,14 @@ document.addEventListener('toggle', async e => {
     sec.querySelector('.fp-list').hidden = on; q('fp-foot').hidden = on;
     sec.querySelector('[data-chain-back]').hidden = !on;
     q('fp-title').textContent = on ? 'Supply chain drilldown' : 'Final products';
-    if (on) q('sc-view').append(node.cloneNode(true));
+    if (on) {
+      const copy = node.cloneNode(true);
+      // The tile at the top of the view is the item being looked at: clicking it folds or unfolds
+      // what is under it, at any depth. It never goes one level further down, so Back stays one step per level.
+      const top = copy.querySelector(':scope > .fp > a.fp-main');
+      if (top) { top.removeAttribute('data-chain'); top.setAttribute('data-fold', k); top.setAttribute('href', '#fold'); top.title = 'Fold or unfold what it needs'; }
+      q('sc-view').append(copy);
+    }
     applyFolds();
     layout();
   }
@@ -522,7 +529,7 @@ document.addEventListener('toggle', async e => {
     document.querySelectorAll('#finals .tr-node[data-k]').forEach(n => n.classList.toggle('is-folded', set.has(n.dataset.k)));
   }
   document.addEventListener('click', e => {
-    const f = e.target.closest('[data-fold]');
+    const f = e.target.closest('#finals [data-fold]');   // the tree's own fold buttons, not the page's fold sections
     if (f) {
       e.preventDefault();
       const node = f.closest('.tr-node'), set = folded();
@@ -533,7 +540,7 @@ document.addEventListener('toggle', async e => {
       return;
     }
     const c = e.target.closest('[data-chain]');
-    if (c) { e.preventDefault(); trail.push(c.dataset.chain); paint(); const s = q('finals'); if (s) s.scrollIntoView({ block: 'nearest' }); return; }
+    if (c) { e.preventDefault(); if (trail[trail.length - 1] === c.dataset.chain) return; trail.push(c.dataset.chain); paint(); const s = q('finals'); if (s) s.scrollIntoView({ block: 'nearest' }); return; }
     if (e.target.closest('[data-chain-back]')) { trail.pop(); paint(); }
   });
   window.cmassChain = { restore: () => { if (trail.length) paint(); applyFolds(); bind(); } };

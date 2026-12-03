@@ -428,7 +428,10 @@ def test_finished_couriers_get_an_estimated_cost_until_you_book_the_trip(client,
     from tests.test_bulk import _iso, _store
     from tests.test_contract_sync import raw_contract
     _planner_world(seeded, monkeypatch)
+    from app.models import MarketPrice
     now = utcnow()
+    assert haul_pricing.auto_estimate_couriers(seeded) == 0          # no isotope price yet: nothing booked
+    seeded.add(MarketPrice(type_id=16274, jita_buy=500.0, jita_sell=520.0, source="fuzzwork", updated_at=now))
     _store(seeded, [raw_contract(contract_id=950, status="finished", start_location_id=5002, end_location_id=5001,
                                  volume=30000.0, collateral=2e9, date_accepted=_iso(now - timedelta(days=2)),
                                  date_completed=_iso(now - timedelta(days=1)))])
@@ -443,3 +446,54 @@ def test_finished_couriers_get_an_estimated_cost_until_you_book_the_trip(client,
     seeded.commit()
     kinds = [r.kind for r in seeded.scalars(sel(BulkCost).where(BulkCost.contract_id == 950))]
     assert kinds == ["trip"]
+
+
+def test_couriers_on_the_same_run_share_one_estimated_trip(client, seeded, monkeypatch):
+    from sqlalchemy import select as sel
+    from app.db import utcnow
+    from app.models import BulkCost, MarketPrice
+    from app.services import haul_pricing
+    from datetime import timedelta
+    from tests.test_bulk import _iso, _store
+    from tests.test_contract_sync import raw_contract
+    _planner_world(seeded, monkeypatch)
+    now = utcnow()
+    seeded.add(MarketPrice(type_id=16274, jita_buy=500.0, jita_sell=520.0, source="fuzzwork", updated_at=now))
+    done = lambda h: _iso(now - timedelta(hours=h))
+    _store(seeded, [raw_contract(contract_id=960 + i, status="finished", start_location_id=5002, end_location_id=5001,
+                                 volume=10000.0, collateral=1e9, date_accepted=done(30), date_completed=done(20 - i))
+                    for i in range(3)])
+    seeded.commit()
+    assert haul_pricing.auto_estimate_couriers(seeded) == 3
+    seeded.commit()
+    rows = seeded.scalars(sel(BulkCost).where(BulkCost.contract_id.in_([960, 961, 962]))).all()
+    assert len(rows) == 3 and all("one run for 3 couriers" in r.note for r in rows)
+    assert len({round(r.fuel_isk, 2) for r in rows}) == 1 and rows[0].fuel_isk > 0     # one trip's fuel, split evenly
+
+
+def test_contracts_with_different_drop_offs_are_read_from_titles_and_planned_as_a_chain(client, seeded, monkeypatch):
+    import re
+    from app.models import BulkJob, Contract
+    from app.services import bulk
+    job = _planner_world(seeded, monkeypatch)
+    a, b = sorted(seeded.scalars(select_contracts := __import__("sqlalchemy").select(Contract).where(
+        Contract.job_id == job.id)), key=lambda c: c.start_location_id)
+    a.title, b.title = "to Y-2ANO please", "R3W stuff: to C-N"            # a is at LJ-TZW, b at Y-2ANO
+    seeded.commit()
+    n = bulk.read_drops(seeded, seeded.get(BulkJob, job.id))
+    assert n >= 1
+    seeded.commit()
+    ids = {c.start_location_id: c.drop_system_id for c in (a, b)}
+    assert len(set(ids.values())) == 2 and None not in ids.values()
+    page = client.get(f"/hauls/plan?job={job.id}").text
+    assert "as each contract says" in page
+    assert page.count("trip-card") >= 2 and "→ Y-2ANO" in page and "→ C-N4OD" in page
+    # Setting one by hand wins over the title, and a blank reads the titles again.
+    csrf = re.search(r'name="csrf" value="([^"]+)"', client.get(f"/contracts/bulk/{job.id}").text).group(1)
+    client.post(f"/hauls/{job.id}/drop", data={"csrf": csrf, "location_id": str(a.start_location_id), "system": "C-N4OD"})
+    seeded.expire_all()
+    assert seeded.get(Contract, a.contract_id).drop_manual and seeded.get(Contract, a.contract_id).drop_system_id == ids[b.start_location_id]
+    client.post(f"/hauls/{job.id}/drop", data={"csrf": csrf, "location_id": str(a.start_location_id), "system": ""})
+    seeded.expire_all()
+    assert not seeded.get(Contract, a.contract_id).drop_manual and seeded.get(Contract, a.contract_id).drop_system_id == ids[a.start_location_id]
+    assert "Ready to haul" in client.get("/hauling").text

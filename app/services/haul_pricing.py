@@ -153,26 +153,47 @@ def auto_estimate_couriers(db: Session, limit: int = 5, days: int = 60) -> int:
     since = utcnow() - timedelta(days=days)
     todo = [c for c in db.scalars(select(Contract).where(
         Contract.type == "courier", Contract.status.in_(FINISHED), Contract.date_completed >= since)
-        .order_by(Contract.date_completed.desc())) if c.contract_id not in have][:limit]
-    made = 0
+        .order_by(Contract.date_completed)) if c.contract_id not in have]
+    # Couriers between the same two systems, finished within a day of each other, were one
+    # run: one jump out and back for all of them, the cost split by m³.
+    groups: list[list[Contract]] = []
     for c in todo:
-        end = c.end_location.system_id if c.end_location else None
-        stops = hp.stops_for(db, [], [c.contract_id], any_status=True)
-        if not end or not stops:
-            db.add(BulkCost(contract_id=c.contract_id, at=c.date_completed, kind="auto", note="no route to estimate"))
-            continue                                # remembered, so it isn't retried every sync
-        try:
-            data = hp.plan(db, hp.Options(stops=stops, dest_id=end, end_id=home,
-                                          start={pilots[0].character_id: home}, pilots=pilots))
-        except Exception:  # noqa: BLE001 — an estimate must never break the sync
+        key = (c.start_location.system_id if c.start_location else None,
+               c.end_location.system_id if c.end_location else None)
+        for g in groups:
+            g0 = g[-1]
+            if key == (g0.start_location.system_id if g0.start_location else None,
+                       g0.end_location.system_id if g0.end_location else None) \
+                    and c.date_completed - g0.date_completed <= timedelta(hours=24):
+                g.append(c)
+                break
+        else:
+            groups.append([c])
+    made = 0
+    for g in groups[:limit]:
+        end = g[0].end_location.system_id if g[0].end_location else None
+        stops = hp.stops_for(db, [], [c.contract_id for c in g], any_status=True)
+        data = None
+        if end and stops:
+            try:
+                data = hp.plan(db, hp.Options(stops=stops, dest_id=end, end_id=home,
+                                              start={pilots[0].character_id: home}, pilots=pilots))
+            except Exception:  # noqa: BLE001 — an estimate must never break the sync
+                continue
+        if not data or not data.get("trips"):
+            for c in g:
+                db.add(BulkCost(contract_id=c.contract_id, at=c.date_completed, kind="auto", note="no route to estimate"))
             continue
-        if not data.get("trips"):
-            db.add(BulkCost(contract_id=c.contract_id, at=c.date_completed, kind="auto", note="no route to estimate"))
-            continue
-        p = price_breakdown(db, data["totals"], c.collateral_isk or 0, c.volume_m3 or 0)
-        db.add(BulkCost(contract_id=c.contract_id, at=c.date_completed, kind="auto", m3=c.volume_m3 or 0,
-                        value=c.collateral_isk or 0, jumps=p["jumps"], fuel_isk=p["fuel_isk"],
-                        time_isk=p["time_isk"], risk_isk=p["risk_isk"], note="estimate: from home, there and back"))
-        made += 1
+        m3 = sum(c.volume_m3 or 0 for c in g)
+        p = price_breakdown(db, data["totals"], 0, m3)
+        if not p["fuel_priced"]:
+            continue                                # no isotope price yet: try again next sync
+        for c in g:
+            f = (c.volume_m3 or 0) / m3 if m3 else 1 / len(g)
+            db.add(BulkCost(contract_id=c.contract_id, at=c.date_completed, kind="auto", m3=c.volume_m3 or 0,
+                            value=c.collateral_isk or 0, jumps=round(p["jumps"] * f), fuel_isk=p["fuel_isk"] * f,
+                            time_isk=p["time_isk"] * f, risk_isk=p["risk_pct"] / 100 * (c.collateral_isk or 0),
+                            note=("estimate: from home, there and back" + (f" (one run for {len(g)} couriers)" if len(g) > 1 else ""))))
+            made += 1
     db.flush()
     return made

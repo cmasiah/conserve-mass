@@ -30,7 +30,7 @@
         <label><span class="small muted">Value</span><input name="custom_value" value="{{ custom.value | isk if custom and custom.value else '' }}" size="7" placeholder="optional"></label>
       </span></div>
     <label class="setup-f"><span class="setup-l">Deliver to</span>
-      <select name="dest">{% if not chosen %}<option value="" {{ 'selected' if not st.dest }}>as the couriers / your run say</option>{% endif %}{% for h in hubs %}<option value="{{ h.system_id }}" {{ 'selected' if h.system_id == dest_id and (chosen or st.dest) }}>{{ h.name }}{{ ' (incursion)' if h.system_id in inc }}</option>{% endfor %}</select></label>
+      <select name="dest">{% if not chosen or multi %}<option value="" {{ 'selected' if not st.dest }}>{{ 'as each contract says' if multi else 'as the couriers / your run say' }}</option>{% endif %}{% for h in hubs %}<option value="{{ h.system_id }}" {{ 'selected' if h.system_id == dest_id and (st.dest or (chosen and not multi)) }}>{{ h.name }}{{ ' (incursion)' if h.system_id in inc }}</option>{% endfor %}</select></label>
     <label class="setup-f"><span class="setup-l">JFs start</span>
       <select name="start">
         <option value="here" {{ 'selected' if start == 'here' }}>where they are now</option>
@@ -89,6 +89,7 @@
   <div class="sec-head"><h3>Plan</h3>
     <span class="small muted">Flying together at {{ data.lead }}'s range, {{ '%.2f' | format(data.range) }} LY</span></div>
   {% for w in data.warnings %}<p class="small warn-text">{{ w }}</p>{% endfor %}
+  {% if price.mixed %}<p class="small warn-text">Contracts at {{ price.mixed | join(', ') }} go to different places; they're planned to the first one. Set their drop-offs on the job page.</p>{% endif %}
   {% if price.elsewhere %}<p class="small warn-text">Some couriers deliver elsewhere ({{ price.elsewhere | join(', ') }}); this plan delivers everything to {{ sysname.get(dest_id) }}. Plan those on their own.</p>{% endif %}
   {% if data.incursion %}<div class="flash warn">Waiting on incursion{{ 's' if data.incursion | length > 1 }}: {{ data.incursion | join(', ') }}. Those pickups aren't planned (no cyno, incursion rats on the gates); the job can't finish until {{ 'they end' if data.incursion | length > 1 else 'it ends' }}.</div>{% endif %}
   {% if data.unreachable %}<p class="small warn-text">Can't reach: {{ data.unreachable | join(', ') }} (jump range or star map).</p>{% endif %}
@@ -180,7 +181,7 @@
   <div class="trip-card">
     <div class="trip-head">
       <strong>{{ ('Trip ' ~ tr.n) if tr.kind == 'haul' else 'Home' }}</strong>
-      <span>{% if tr.kind == 'haul' %}{% for s in tr.stops %}{{ s.system }}{{ ' → ' if not loop.last }}{% endfor %} → {{ sysname.get(dest_id) }}{% else %}to {{ sysname.get(end_id) }}{% endif %}</span>
+      <span>{% if tr.kind == 'haul' %}{% for s in tr.stops %}{{ s.system }}{{ ' → ' if not loop.last }}{% endfor %} → {{ tr.dest or sysname.get(dest_id) }}{% else %}to {{ sysname.get(end_id) }}{% endif %}</span>
       <span class="small muted">{% if tr.kind == 'haul' %}{{ tr.m3 | m3 }} · {% endif %}{{ tr.jfs | length }} JF ({{ tr.jfs | map(attribute='pilot') | join(', ') }}) · {{ tr.fleet_jumps }} jumps · {{ mins(tr.end_t - tr.start_t) }}</span>
       <span class="spacer"></span>
       <form method="post" action="/hauls/plan/done" class="inline">

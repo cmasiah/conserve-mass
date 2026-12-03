@@ -233,6 +233,38 @@ def hub_in_text(text: str, hubs_: list[MapSystem]) -> MapSystem | None:
     return next(iter(found.values())) if len(found) == 1 else None
 
 
+def systems_named(text: str, systems: list[MapSystem]) -> list[MapSystem]:
+    """The systems a note names ('R3W', 'to C-N'), by their short forms."""
+    low = (text or "").lower()
+    return [m for m in systems
+            if any(re.search(rf"(?<![a-z0-9]){re.escape(a)}(?![a-z0-9])", low) for a in _aliases(m.name))]
+
+
+def read_drops(db: Session, job: BulkJob) -> int:
+    """Give each contract its own drop-off when its title names one ("R3W", "AC2 to R3W"):
+    among the systems in play (your hubs, the job's destination, where its goods are) the
+    one it names, not counting the system the goods are in. Contracts you set by hand are
+    left alone. Returns how many it set."""
+    ids = {h.system_id for h in hub_systems(db)}
+    if job.dest_system_id:
+        ids.add(job.dest_system_id)
+    for c in job.live:
+        if c.start_location and c.start_location.system_id:
+            ids.add(c.start_location.system_id)
+    systems = list(db.scalars(select(MapSystem).where(MapSystem.system_id.in_(ids)))) if ids else []
+    n = 0
+    for c in job.live:
+        if c.drop_manual:
+            continue
+        here = c.start_location.system_id if c.start_location else None
+        named = [m for m in systems_named(c.title or "", systems) if m.system_id != here]
+        new = named[0].system_id if len(named) == 1 else None
+        if new != c.drop_system_id:
+            c.drop_system_id = new
+            n += 1
+    return n
+
+
 def choose_destination(db: Session, job: BulkJob) -> None:
     if job.dest_override:
         return
@@ -359,6 +391,7 @@ async def after_sync(corp_id: int, token: str) -> None:
             if job.priced_at is None and all(c.value_isk is not None for c in job.contracts):
                 job.priced_at = utcnow()
             choose_destination(db, job)
+            read_drops(db, job)
         for job in db.scalars(select(BulkJob).where(BulkJob.status.in_(OPEN_JOB))):
             update_status(job)
         for job, is_new in touched:
@@ -402,6 +435,11 @@ async def after_sync(corp_id: int, token: str) -> None:
                 hauls.close_out(db, job)
                 hauls.auto_clear(db, job)          # delivered or contracted back: pickups ticked
         db.commit()
+    try:
+        from app.services.jump import ISOTOPES
+        await prices.ensure(set(ISOTOPES))         # fuel is priced at Jita buy
+    except Exception as e:  # noqa: BLE001
+        log.info("Isotope prices unavailable: %s", e)
     with session_scope() as db:                    # finished couriers: an estimated cost until you book the trip
         try:
             from app.services import haul_pricing

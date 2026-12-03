@@ -711,7 +711,7 @@ def test_short_build_stockpile_calls_out_hauls_and_makes_tasks(client, seeded, m
     # Tasks: one per place hauled from, done and reopened.
     client.post("/industry/manufacturing/tasks/haul", data={"csrf": csrf})
     seeded.expire_all()
-    t = seeded.scalar(select(MfgTask))
+    t = seeded.scalar(select(MfgTask).where(MfgTask.kind == "haul"))
     assert (t.from_label, t.from_system, t.to_label, t.to_system) == ("R3W-XU - Keepstar", "R3W-XU", "AC2E-3 - Sotiyo", "AC2E-3")
     assert t.status == "open" and "Capital Armor Plates" in t.items and t.to_site_id == 1_035_000_000_001
     page = client.get("/industry/manufacturing").text
@@ -777,7 +777,7 @@ def test_slot_plan_uses_each_characters_skills_and_slots(client, seeded, monkeyp
     assert sp.stages[2]["seconds"] == pytest.approx(one)
     assert sp.total_seconds == pytest.approx(sum(s["seconds"] for s in sp.stages))
     page = client.get("/industry/manufacturing").text
-    assert "Slot plan" not in page and "Everything done in" in page and "Characters <span aria-hidden=\"true\">›</span>" in page and "· 2 in" not in page and 'class="dsl-row dsl-head"' in page and "<span>Manufacturing</span><span>Reactions</span>" in page and "cc-slots mfg short" in page and "cc-slots react short" in page
+    assert "Slot plan" not in page and "Complete in" in page and "Characters <span aria-hidden=\"true\">›</span>" in page and "· 2 in" not in page and 'class="dsl-row dsl-head"' in page and "<span>Manufacturing</span><span>Reactions</span>" in page and "cc-slots mfg short" in page and "cc-slots react short" in page
     # The kept-free slot only takes jobs done within 20h (here: none), unless nothing else can.
     monkeypatch.setattr(mfg_slots, "RESERVE_HOURS", 0)
     kept = mfg_slots.plan_slots(seeded, res.plan, res.names)
@@ -1205,7 +1205,7 @@ def test_react_at_another_structure_routes_hauls_by_use(client, seeded, monkeypa
     assert "After reactions" in page and "react at AC2E-3 - Tatara" in page
     client.post("/industry/manufacturing/tasks/haul", data={"csrf": csrf})
     seeded.expire_all()
-    titles = sorted(t.title for t in seeded.scalars(select(MfgTask)))
+    titles = sorted(t.title for t in seeded.scalars(select(MfgTask).where(MfgTask.kind == "haul")))
     assert any("after reacting" in t for t in titles) and len(titles) == 3
     # Hide the plan, then show it again.
     client.post("/industry/manufacturing/haul/hide", data={"csrf": csrf, "hidden": "1"})
@@ -1361,3 +1361,53 @@ def test_side_window_closes_on_escape_or_outside_click():
     from pathlib import Path
     js = Path("app/web/static/manufacturing.js").read_text()
     assert "e.key !== 'Escape'" in js and "outside an open side window" in js
+
+
+def test_stock_used_badge_is_a_percentage_with_a_colour_scale():
+    from pathlib import Path
+    html = Path("app/web/templates/manufacturing.html").read_text()
+    css = Path("app/web/static/manufacturing.css").read_text()
+    assert "% used</span>" in html and "used up" not in html and "stock-left" not in html
+    assert ".used-bub.plain" in css and "hsl(var(--hue)" in css
+
+
+def test_tasks_live_in_the_side_dock_and_follow_the_plan(client, seeded, monkeypatch):
+    from app.models import MfgTask
+    csrf = _naglfar_x2(client, seeded, monkeypatch)
+    page = client.get("/industry/manufacturing").text
+    # One home: the dock's Tasks tab and pane; the old Production section is gone.
+    assert 'data-dock="tasks"' in page and 'data-pane-id="tasks"' in page and '<section class="card" id="tasks"' not in page
+    assert "dock-tab beckon" in page
+    tasks = {t.kind: t for t in seeded.scalars(select(MfgTask))}
+    assert set(tasks) == {"shop", "bp"} and tasks["shop"].status == "open"
+    assert "Buy " in tasks["shop"].title and json.loads(tasks["shop"].items)
+    # Reloading never doubles them up.
+    client.get("/industry/manufacturing")
+    seeded.expire_all()
+    assert len(list(seeded.scalars(select(MfgTask)))) == 2
+    # Cleared by hand: stays cleared while the missing list is unchanged.
+    r = client.post(f"/industry/manufacturing/tasks/{tasks['shop'].id}", data={"csrf": csrf, "action": "clear"})
+    assert r.status_code in (200, 303)
+    client.get("/industry/manufacturing")
+    seeded.expire_all()
+    assert [t.status for t in seeded.scalars(select(MfgTask).where(MfgTask.kind == "shop"))] == ["done"]
+    assert seeded.get(MfgTask, tasks["shop"].id).done_how == "cleared"
+    # Clear all.
+    client.post("/industry/manufacturing/tasks-clear", data={"csrf": csrf})
+    seeded.expire_all()
+    assert not list(seeded.scalars(select(MfgTask).where(MfgTask.status == "open")))
+    page = client.get("/industry/manufacturing").text
+    assert "dock-tab beckon" not in page
+
+
+def test_next_button_goes_where_the_work_is(client, seeded, monkeypatch):
+    _naglfar_x2(client, seeded, monkeypatch)
+    page = client.get("/industry/manufacturing").text
+    assert "Next → Materials" in page and "Next → Build plan" not in page
+
+
+def test_items_fold_is_not_the_trees_fold():
+    from pathlib import Path
+    js = Path("app/web/static/manufacturing.js").read_text()
+    assert "closest('#finals [data-fold]')" in js           # the tree's fold only, so Items' buttons work
+    assert "if (hit && head.contains(hit)) return;" in Path("app/web/static/tables.js").read_text()

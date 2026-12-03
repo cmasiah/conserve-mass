@@ -606,3 +606,6 @@ main a.card:hover { background: var(--hov-bg), var(--panel); border-color: var(-
 /* Blue like the ESI & Stockpile bar, shifting to gold over the last 1/12 of the window (--g 0..1). */
 .sync-fill { --g: 0; position: relative; background: linear-gradient(90deg, color-mix(in srgb, rgba(232,163,60,.34) calc(var(--g) * 100%), rgba(79,179,217,.2)) var(--fill, 0%), transparent var(--fill, 0%)), var(--panel, #1c1f26); border: 1px solid var(--line); }
 .sync-fill.stale { border-color: #e5484d; box-shadow: 0 0 0 1px rgba(229,72,77,.45); }
+.ready-haul { display: flex; flex-direction: column; gap: 4px; }
+.ready-row { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 6px 2px; border-bottom: 1px solid var(--line); }
+.ready-row:last-child { border-bottom: 0; }

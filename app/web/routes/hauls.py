@@ -130,6 +130,28 @@ def job_edit(request: Request, job_id: int, csrf: str = Form(""), title: str = F
     return _back(f"/contracts/bulk/{job.id}")
 
 
+@router.post("/hauls/{job_id}/drop")
+def job_drop(request: Request, job_id: int, csrf: str = Form(""), location_id: int = Form(...),
+             system: str = Form(""), db: Session = Depends(get_db)):
+    """Set where the goods at one pickup go. Blank: back to reading it from the titles."""
+    from app.services import bulk as bulk_svc
+    from app.services.jump import find_system
+    require_csrf(request, csrf)
+    job = _job(db, job_id)
+    ms = find_system(db, system) if system.strip() else None
+    if system.strip() and ms is None:
+        flash(request, f"Unknown system: {system.strip()}", "error")
+        return _back(f"/contracts/bulk/{job.id}#pickups")
+    for c in job.live:
+        if c.start_location_id == location_id:
+            c.drop_system_id, c.drop_manual = (ms.system_id if ms else None), ms is not None
+    if ms is None:
+        bulk_svc.read_drops(db, job)
+    db.commit()
+    flash(request, "Drop-off saved." if ms else "Drop-off read from the contract titles again.")
+    return _back(f"/contracts/bulk/{job.id}#pickups")
+
+
 @router.post("/hauls/{job_id}/pickup")
 def job_pickup(request: Request, job_id: int, csrf: str = Form(""), location_id: int = Form(...),
                on: int = Form(1), db: Session = Depends(get_db)):
@@ -367,8 +389,11 @@ async def planner(request: Request, job: int = 0, frm: str = "", to: str = "",
     end = st.get("end", "home")
     end_id = None if end == "stay" else (home_id if end == "home" else int(end))
     data, price, map_json, map_steps = None, None, None, []
+    if picked_dest:                           # you chose one drop-off for everything
+        for s_ in sel:
+            s_.drop = None
     if dest_id and sel and pilots:
-        data = hp.plan(db, hp.Options(stops=sel, dest_id=dest_id, end_id=end_id, start=start_of,
+        data = hp.plan_multi(db, hp.Options(stops=sel, dest_id=dest_id, end_id=end_id, start=start_of,
                                       pilots=pilots, jfs_at={int(k): v for k, v in (st.get("jfs_at") or {}).items()},
                                       via={int(k): v for k, v in (st.get("via") or {}).items()},
                                       order=st.get("order") or []))
@@ -377,6 +402,7 @@ async def planner(request: Request, job: int = 0, frm: str = "", to: str = "",
         home = hp.leg_totals(data["trips"])
         price["home"] = bulk_plan.price_breakdown(db, home, 0, 0) if home["jumps"] else None
         price["jobs"] = _split(db, sel, price)
+        price["mixed"] = [s_.place for s_ in sel if s_.mixed_drop]
         price["elsewhere"] = sorted({c.end_location.name for c in open_couriers
                                      if c.contract_id in courier_ids and c.end_location and c.end_location.system_id
                                      and c.end_location.system_id != dest_id})
@@ -387,7 +413,7 @@ async def planner(request: Request, job: int = 0, frm: str = "", to: str = "",
     return render(request, "hauls_plan.html", st=st, open_jobs=open_jobs, chosen=chosen, stops=stops,
                   open_couriers=open_couriers, courier_ids=courier_ids, custom=custom,
                   custom_from=sysname_of(db, (custom or {}).get("sys")), custom_to=sysname_of(db, (custom or {}).get("to")),
-                  picked=picked, pilots_all=profs, use=use, pos=pos, hubs=hubs, dest_id=dest_id,
+                  picked=picked, pilots_all=profs, use=use, pos=pos, hubs=hubs, dest_id=dest_id, multi=bool(not picked_dest and len({s_.drop or dest_id for s_ in sel}) > 1),
                   start=start, end=end, end_id=end_id, data=data, price=price, map_json=map_json,
                   map_steps=map_steps, sysname=sysname, inc=jsvc.incursions(db), summaries={j.id: hauls.summary(db, j) for j in open_jobs},
                   now=utcnow(), ISOTOPES=jsvc.ISOTOPES)

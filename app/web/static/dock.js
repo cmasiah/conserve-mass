@@ -73,7 +73,7 @@
   t.classList.add('peek-out');
   setTimeout(() => { const x = tabs(); if (x) x.classList.remove('peek-out'); }, 60000);
   setInterval(() => {
-    const x = tabs(); if (!x || pinned || x.closest('.dock.open')) return;
+    const x = tabs(); if (!x || pinned || x.closest('.dock.open') || x.querySelector('.beckon')) return;
     x.classList.remove('nudge'); void x.offsetWidth; x.classList.add('nudge');
   }, 180000);
 })();

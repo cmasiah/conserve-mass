@@ -47,6 +47,8 @@ class Stop:
     unaccepted_m3: float = 0.0
     couriers: set[int] = field(default_factory=set)   # courier contract ids picked up here
     custom: bool = False         # a one-off run you typed in (no contract)
+    drop: int | None = None      # where this pickup's goods go (None: the plan's destination)
+    mixed_drop: bool = False     # contracts here go to different places (planned to the first)
 
 
 def stops_for(db: Session, job_ids: list[int], courier_ids: list[int] | None = None,
@@ -74,6 +76,11 @@ def stops_for(db: Session, job_ids: list[int], courier_ids: list[int] | None = N
         st.contracts.append(c.contract_id)
         if job is not None:
             st.jobs.add(job.id)
+            if c.drop_system_id:
+                if st.drop is None:
+                    st.drop = c.drop_system_id
+                elif st.drop != c.drop_system_id:
+                    st.mixed_drop = True
         else:
             st.couriers.add(c.contract_id)
         if c.status not in FINISHED_EX:
@@ -276,6 +283,7 @@ def plan(db: Session, o: Options) -> dict:
         want = max((o.jfs_at.get(x[0].key, 0) for x in grp), default=0) or None
         jfs = _pick_jfs(fleet, m3, want)
         trip = _fly_trip(db, n, grp, jfs, o, route, lit, t, names)
+        trip["dest_id"], trip["dest"] = o.dest_id, names.get(o.dest_id)
         out["trips"].append(trip)
         t = trip["end_t"]
     end = o.end_id
@@ -407,6 +415,58 @@ def _fly_home(db: Session, n: int, fleet: list[_JF], end_id: int, route: _Routes
     return _trip_dict(n, "home", steps, legs, jfs, t0, t, 0, [], {})
 
 
+def plan_multi(db: Session, o: Options) -> dict:
+    """plan(), for pickups whose goods go to different places: one leg of the job per
+    drop-off, flown in a chain (each starts where the last ended, the first nearest to the
+    pilots) and the last one ends where you asked. One drop-off: plain plan()."""
+    from dataclasses import replace
+    by: dict[int, list[Stop]] = {}
+    for s in o.stops:
+        by.setdefault(s.drop or o.dest_id, []).append(s)
+    if len(by) <= 1:
+        return plan(db, replace(o, dest_id=next(iter(by), o.dest_id)))
+    ms = {m.system_id: m for m in db.scalars(select(MapSystem).where(MapSystem.system_id.in_(
+        set(by) | {s.system_id for s in o.stops} | set(o.start.values()))))}
+    pos = {p.character_id: o.start.get(p.character_id, next(iter(by))) for p in o.pilots}
+    todo = dict(by)
+    merged: dict = {"trips": [], "unreachable": [], "warnings": [], "incursion": [], "dest_incursion": None,
+                    "cynos": [], "dests": []}
+    clock = 0.0
+    from app.services.jump import ly
+    while todo:
+        here = next(iter(pos.values()), None)
+        def away(drop: int) -> float:
+            if here is None or here not in ms:
+                return 0.0
+            return min((ly(ms[here], ms[s.system_id]) for s in todo[drop] if s.system_id in ms), default=0.0)
+        drop = min(todo, key=lambda d: (away(d), d))
+        stops = todo.pop(drop)
+        sub = plan(db, replace(o, stops=stops, dest_id=drop, end_id=o.end_id if not todo else None,
+                               start=dict(pos), jfs_at=o.jfs_at, order=[]))
+        for tr in sub["trips"]:
+            tr["n"] = len(merged["trips"]) + 1
+            tr["id"] = f"t{tr['n']}-{tr['kind']}"
+            tr["start_t"] = round(tr["start_t"] + clock, 1)
+            tr["end_t"] = round(tr["end_t"] + clock, 1)
+            merged["trips"].append(tr)
+            if tr["kind"] == "haul":
+                for j in tr["jfs"]:
+                    pos[j["id"]] = drop
+        if sub["trips"]:
+            clock = max(clock, sub["trips"][-1]["end_t"] - 0)
+        for k in ("unreachable", "warnings", "incursion", "cynos"):
+            merged[k] += [x for x in sub.get(k, []) if x not in merged[k]]
+        merged["dests"].append(drop)
+        merged["dest_incursion"] = merged["dest_incursion"] or sub.get("dest_incursion")
+        for k in ("lead", "range"):
+            merged.setdefault(k, sub.get(k))
+    merged["dest_id"] = merged["dests"][-1]
+    merged["totals"] = _totals(merged["trips"])
+    names = [ms[d].name for d in merged["dests"] if d in ms]
+    merged["dest"] = {"system": " · ".join(names), "sec": None, "region": ""}
+    return merged
+
+
 def _trip_dict(n, kind, steps, legs, jfs, t0, t1, m3, stops, load) -> dict:
     fuel_by_type: dict[str, int] = {}
     jf_jumps: dict[int, int] = {}
@@ -532,7 +592,8 @@ def map_payload(db: Session, data: dict) -> tuple[dict | None, list[dict]]:
     idx = {nd["id"]: i for i, nd in enumerate(payload["nodes"])}
     roles = {str(idx[s["system_id"]]): "pickup" for tr in data["trips"] for s in tr["stops"]
              if s.get("system_id") in idx}
-    if data.get("dest_id") in idx:
-        roles[str(idx[data["dest_id"]])] = "end"
+    for d in (data.get("dests") or [data.get("dest_id")]):
+        if d in idx:
+            roles[str(idx[d])] = "end"
     payload["roles"] = roles
     return payload, [c["map"] for c in timeline(data)]

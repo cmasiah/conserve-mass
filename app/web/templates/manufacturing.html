@@ -91,14 +91,15 @@
   </form>
 </dialog>
 
-{# Side dock: a full-height panel that slides out from behind the sidebar, with two
-   panes: Projects and Quick settings. Tabs on its right edge peek out when it's closed. #}
+{# Side dock: a full-height panel that slides out from behind the sidebar, with three
+   panes: Projects, Quick settings and Tasks. Tabs on its right edge peek out when it's closed. #}
 {% from "partials/dock.html" import dock %}
 {% set dock_tabs %}
 <button type="button" class="dock-tab" data-dock="projects" title="Saved projects"><span class="dock-tab-l">Projects</span>{% if projects %}<span class="dock-tab-n">{{ projects | length }}</span>{% endif %}</button>
 <button type="button" class="dock-tab" data-dock="settings" title="Quick settings: prices and planning"><span class="dock-tab-l">Quick settings</span></button>
+<button type="button" class="dock-tab {{ 'beckon' if tasks_open }}" data-dock="tasks" title="{{ (tasks_open | length ~ ' thing' ~ ('s' if tasks_open | length != 1) ~ ' to do: hauls, shopping, blueprints') if tasks_open else 'Nothing to do: hauls, shopping and blueprints show up here' }}"><span class="dock-tab-l">Tasks</span>{% if tasks_open %}<span class="dock-tab-n">{{ tasks_open | length }}</span>{% endif %}</button>
 {% endset %}
-{% call dock("Projects and quick settings", dock_tabs) %}
+{% call dock("Projects, quick settings and tasks", dock_tabs) %}
     <section class="dock-pane" data-pane-id="projects">
       <header class="dock-head"><div><span class="dock-kicker">Projects</span>
         {% set curp = projects | selectattr('id', 'equalto', data.project_id) | list %}<div class="dock-title">{{ curp[0].name if curp else 'Unsaved build' }}</div></div>
@@ -132,6 +133,7 @@
         <p class="small muted">Changes apply straight away; the same settings are on the Settings tab.</p>
       </form>
     </section>
+    {% include "partials/mfg_tasks.html" %}
 {% endcall %}
 
 
@@ -274,7 +276,7 @@
         </span>
         <span class="fp-text"><span class="fp-name" title="{{ f.name }}">{{ f.name }}</span>
           <span class="fp-need"><strong>{{ '{:,}'.format(f.qty) }}</strong> needed</span>
-          {% if f.have %}<span class="fp-have {{ 'ok' if f.have >= f.qty }}"><strong>{{ '{:,}'.format(f.have) }}</strong> in stock</span>{% endif %}
+          {% if f.have %}<span class="fp-have {{ 'ok' if f.have >= f.qty else 'short' }}"><strong>{{ '{:,}'.format(f.have) }}</strong> in stock</span>{% endif %}
           {% if f.buy and f.price %}<span class="fp-buyline" title="{{ f.src }} {{ f.price | isk }} each">Buy - {{ f.src }} {{ f.price | isk }}</span>{% endif %}</span>
       {% if f.raw or not f.kids %}</div>{% else %}</a>{% endif %}
       {% if top %}
@@ -315,12 +317,14 @@
   </div>
   {% endfor %}
   </div>
-  <div class="fp-foot" id="fp-foot"><a class="btn small" href="#plan" title="Leave this as it is and go to the plan">Skip</a><a class="btn small primary" href="#plan">Next →</a></div>
+  <div class="fp-foot" id="fp-foot"><a class="btn small" href="#plan" title="Leave this as it is and go to the plan">Skip</a>{% set to_haul = (res.hauls | length) if res.hauling else 0 %}{% set bp_open = res.coverage | rejectattr('status', 'in', ['original', 'covered']) | list | length %}
+    {% if p.buy or to_haul %}<a class="btn small primary" href="#buy" title="Materials still to buy or haul: the shopping list comes first">Next → Materials</a>
+    {% elif bp_open %}<a class="btn small primary" href="#blueprints" title="Blueprint copies still to get">Next → Blueprints</a>
+    {% else %}<a class="btn small primary" href="#plan" title="Everything is in hand">Next → Build plan</a>{% endif %}</div>
   <div class="sc-view" id="sc-view" hidden></div>
   <div class="sc-store" id="sc-store" hidden>{% for f in finals %}{% if f.kids %}{{ chainnode(f, true) }}{% endif %}{% endfor %}</div>
 </section>
 {% endif %}
-{% include "partials/mfg_tasks.html" %}
   <button type="button" class="mg-fold" data-fold-group="g-exec" title="Fold Production and go back to its top">▴ Collapse Production</button>
   </div>
 </details>
@@ -418,7 +422,7 @@
       <input type="hidden" name="csrf" value="{{ csrf }}">
       <button name="haul" value="{{ '0' if res.hauling else '1' }}" class="toggle {{ 'on' if res.hauling }}" aria-pressed="{{ 'true' if res.hauling else 'false' }}">{{ '✓' if res.hauling else '○' }} Haul from other stockpiles before buying</button></form>
     {% if res.hauls %}<form method="post" action="/industry/manufacturing/tasks/haul" class="inline auto"><input type="hidden" name="csrf" value="{{ csrf }}">
-      <button class="small primary" title="One task per haul, on the task list below">Create haul tasks</button></form>{% endif %}
+      <button class="small primary" title="One task per haul, in the Tasks tab on the side">Create haul tasks</button></form>{% endif %}
     <form method="post" action="/industry/manufacturing/haul/hide" class="inline auto"><input type="hidden" name="csrf" value="{{ csrf }}"><button class="small" name="hidden" value="1" title="Hide the haul plan for this build">✕ Hide</button></form>
   </div>
   {% if res.hauling %}
@@ -467,7 +471,8 @@
         <td data-v="{{ res.names.get(r.type_id) }}"><span class="buy-cell"><span class="st-bub st-{{ r.status }}" title="{{ {'buy': 'Still to buy', 'build': 'Made in this build: stock covers part, the rest is built', 'stock': 'Covered by stock' ~ (' and running jobs' if r.jobs else '') ~ ': nothing to do'}[r.status] }}">{{ {'buy': 'Buy', 'build': 'Build', 'stock': 'In stock'}[r.status] }}</span><span class="buy-name">{{ icon(r.type_id) }}<span>{{ res.names.get(r.type_id, r.type_id) }}</span></span></span></td>
         <td class="num" data-v="{{ r.need }}">{{ '{:,}'.format(r.need) }}</td>
         <td class="num {{ 'muted' if not r.have }}" data-v="{{ r.have }}" title="{{ ('Uses ' ~ '{:,}'.format(r.stock) ~ ' of ' ~ '{:,}'.format(r.have) ~ ', leaving ' ~ '{:,}'.format(r.left)) if r.stock }}">{{ '{:,}'.format(r.have) if r.have else '—' }}
-          {% if r.low %}<div class="stock-left {{ r.low }}" title="{{ 'Stock is used up by this build' if not r.left else 'Share of your stock still left after this build' }}">{% if r.left %}<span class="sl-bar"><i style="width: {{ (r.left / r.have * 100) | round(0) }}%"></i></span>{{ '{:,}'.format(r.left) }} left{% else %}used up{% endif %}</div>{% endif %}</td>
+          {% if r.used_pct %}{% set up = r.used_pct %}{% set hue = (55 - 55 * ([up - 10, 0] | max) / 90) | round(0) | int %}
+          <div><span class="used-bub {{ 'plain' if up < 10 }}" {% if up >= 10 %}style="--hue: {{ hue }}"{% endif %} title="This build uses {{ '{:,}'.format(r.stock) }} of your {{ '{:,}'.format(r.have) }}, leaving {{ '{:,}'.format(r.left) }}">{{ '<1' if up < 1 else (up | round(0) | int) }}% used</span></div>{% endif %}</td>
         <td class="num {{ 'muted' if not r.jobs }}" data-v="{{ r.jobs }}">{{ '{:,}'.format(r.jobs) if r.jobs else '—' }}</td>
         <td class="num col-cov" data-v="{{ r.build }}">{% if r.made and r.status != 'stock' %}{% if r.build %}<span class="short-text" title="{{ '{:,}'.format(r.stock + r.jobs) }} of {{ '{:,}'.format(r.need) }} on hand or on the way">build {{ '{:,}'.format(r.build) }}</span>
           <div class="have-of"><span style="width: {{ (100 * (r.stock + r.jobs) / r.need) | round(1) if r.need else 0 }}%"></span></div>{% else %}<span class="ok-text">—</span>{% endif %}{% endif %}</td>
@@ -744,14 +749,13 @@
       </div>
     </div>
     {% endfor %}
-    {% if plan_view.total %}<div class="wave-total small">Everything done in <strong>{{ plan_view.total | duration }}</strong> <span class="muted">({{ '%.1f' | format(plan_view.total / 86400) }} days)</span></div>{% endif %}
   </div>
 
   <section class="fold open" data-fold="mfg-items" id="items">
-    <button type="button" class="fold-head">
+    <button type="button" class="fold-head fh-tight">
       <svg class="fold-chev" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 6l6 6-6 6"/></svg>
-      <span class="fold-title">Items</span><span class="pill small">{{ plan_view.rows | length }}</span>
-      <span class="small muted">grouped by item type · click a group to fold it</span>
+      <span class="fold-title">Items</span><span class="pill small" title="Items in this plan">{{ plan_view.rows | length }}</span>
+      {% if plan_view.total %}<span class="small fh-done" title="When the last job finishes, if everything starts as planned">Complete in <strong>{{ plan_view.total | duration }}</strong> <span class="muted">({{ '%.1f' | format(plan_view.total / 86400) }} days)</span></span>{% endif %}
     </button>
     <div class="fold-body">
   {% if slots and slots.unassigned %}
@@ -870,7 +874,6 @@
 
 {% endif %}
 
-{% if not res and (tasks_open or tasks_done) %}{% include "partials/mfg_tasks.html" %}{% endif %}
 </div>
 {% endif %}
 {% endif %}

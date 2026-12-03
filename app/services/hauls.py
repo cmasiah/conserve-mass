@@ -303,8 +303,9 @@ def pickups(db: Session, job: BulkJob) -> list[dict]:
                 "type_id": loc.type_id if loc else None, "contracts": [], "accepted": 0,
                 "incursion": bool(ms and ms.system_id in _inc(db)),
                 "m3": 0.0, "value": 0.0, "m3_accepted": 0.0, "cleared": key in done,
-                "types": set()}
+                "types": set(), "drops": set()}
         r["contracts"].append(c)
+        r["drops"].add(c.drop_system_id or job.dest_system_id)
         r["m3"] += c.volume_m3 or 0
         r["value"] += c.value_isk or 0
         if c.status in FINISHED_EX:
@@ -312,7 +313,10 @@ def pickups(db: Session, job: BulkJob) -> list[dict]:
             r["m3_accepted"] += c.volume_m3 or 0
             r["types"] |= {it.type_id for it in c.items if it.is_included}
     kinds = _structure_types(db, {r["type_id"] for r in rows.values() if r["type_id"]})
+    drop_names = {m.system_id: m.name for m in db.scalars(select(MapSystem).where(
+        MapSystem.system_id.in_({d for r in rows.values() for d in r["drops"] if d})))}
     for r in rows.values():
+        r["drop"] = " + ".join(sorted(drop_names[d] for d in r["drops"] if d in drop_names)) or None
         r["structure"] = kinds.get(r["type_id"]) if r["type_id"] else None
         r["left"] = _left_at(db, job.corporation_id, r["location_id"], r["types"]) \
             if r["location_id"] and r["types"] else None
