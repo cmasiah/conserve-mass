@@ -24,17 +24,39 @@ scheduler = AsyncIOScheduler(job_defaults={"coalesce": True, "max_instances": 1,
                                            "misfire_grace_time": 120})
 
 
+# Which sync jobs are running and when each last finished, so the Sync Now button can wait
+# until the data is really stored (ESI's "pulled" time is stamped before the write).
+_running: set[str] = set()
+_finished: dict[str, int] = {}
+SYNC_GROUPS = {
+    "contracts": ("sync_corporation_contracts",),
+    "industry": ("sync_skills", "sync_jobs", "sync_blueprints", "sync_assets"),
+}
+
+
+def sync_status(group: str) -> dict:
+    """{running, done_ms, now_ms}: done_ms is the oldest "last finished" across the group."""
+    names = SYNC_GROUPS.get(group, SYNC_GROUPS["contracts"])
+    return {"running": any(n in _running for n in names),
+            "done_ms": min(_finished.get(n, 0) for n in names),
+            "now_ms": int(datetime.now().timestamp() * 1000)}
+
+
 def _guarded(fn):
     """A busy database is a passing condition, not a crash: log one line and let the
     next scheduled run pick the work up, instead of a traceback every time."""
     @functools.wraps(fn)
     async def run() -> None:
+        _running.add(fn.__name__)
         try:
             await fn()
         except OperationalError as e:
             if not is_locked_error(e):
                 raise
             log.warning("%s skipped: database busy (%s); retrying next run", fn.__name__, e.orig)
+        finally:
+            _running.discard(fn.__name__)
+            _finished[fn.__name__] = int(datetime.now().timestamp() * 1000)
     return run
 
 

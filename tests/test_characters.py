@@ -238,7 +238,8 @@ def test_sync_now_hover_has_live_timer_bars(client, seeded):
     html = client.get("/industry/jobs").text
     assert ">Sync Now</button>" in html and "Sync now" not in html
     assert 'class="sync-timer esi"' in html and "ESI has new data" in html
-    assert "setInterval(() => { tick(); fills(); }, 1000)" in html
+    assert "/static/sync.js" in html
+    assert "setInterval(() => { tick(); fills(); }, 1000)" in client.get("/static/sync.js").text
     import re
     assert 38 <= int(re.search(r"--fill: (\d+)%", html).group(1)) <= 70 and "stale" not in html.split("sync-fill")[1][:30]
     assert "ESI has new data" in html and "Skills" not in html.split("sync-tip")[1].split("</span>\n    </span>")[0]  # only this page's feeds

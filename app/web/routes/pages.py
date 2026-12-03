@@ -643,6 +643,14 @@ def sync_now(request: Request, csrf: str = Form(""), back: str = Form(""), db: S
     return _redirect(back if back.startswith("/") and not back.startswith("//") else "/hauling")
 
 
+@router.get("/system/sync-status")
+def sync_status(group: str = "contracts"):
+    """Polled by the Sync Now button: is the sync still running, and when did it last finish."""
+    from fastapi.responses import JSONResponse
+    from app.jobs.scheduler import sync_status as _status
+    return JSONResponse(_status(group))
+
+
 @router.post("/system/sync-all")
 def sync_all(request: Request, csrf: str = Form(""), db: Session = Depends(get_db)):
     """System page: check every feed now (contracts, skills/implants, jobs, blueprints,

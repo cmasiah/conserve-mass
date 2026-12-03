@@ -611,3 +611,4 @@ main a.card:hover { background: var(--hov-bg), var(--panel); border-color: var(-
 .ready-row { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 6px 2px; border-bottom: 1px solid var(--line); }
 .ready-row:last-child { border-bottom: 0; }
 .sync-fill.syncing { opacity: .8; cursor: progress; }
+.sync-fill.synced { border-color: #3ecf8e; box-shadow: 0 0 0 1px rgba(62,207,142,.45); transition: box-shadow .3s, border-color .3s; }

@@ -220,6 +220,8 @@
     typingTimer = setTimeout(() => go(urlOf(e.target.form), false), 350);
   });
   window.addEventListener('popstate', () => go(location.href, false));
+  // Sync Now: reload the list and tree in place, keeping the filters.
+  document.addEventListener('cmass:sync-done', e => { e.preventDefault(); go(location.href, false); });
 
   apply();
 })();
