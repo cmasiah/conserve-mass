@@ -520,3 +520,36 @@ def test_pickups_with_different_drop_offs_are_flown_as_one_tour(db):
     assert out["trips"][-1]["kind"] == "home" and out["trips"][-1]["steps"][-1]["to"] == "AC2E-3"
     assert out["totals"]["m3"] == 1_790_000
     assert sum(1 for t in haul for st in t["steps"] if st["kind"] == "load" and st["at"] == "AC2E-3") == 2
+
+
+def test_opening_a_job_reads_drop_offs_from_titles_even_if_it_was_taken_in_without(client, seeded, monkeypatch):
+    """A trusted corp's contracts go into a job from the inbox; opening the job (or the
+    planner) reads "Bulk to X" from their titles so pickups go to their own drop-offs."""
+    from sqlalchemy import select
+    from app.models import Contract
+    job = _planner_world(seeded, monkeypatch)
+    a, b = sorted(seeded.scalars(select(Contract).where(Contract.job_id == job.id)), key=lambda c: c.start_location_id)
+    a.title, b.title = "Bulk to Y-2ANO", "Bulk to C-N"
+    a.drop_system_id = b.drop_system_id = None
+    seeded.commit()
+    page = client.get(f"/contracts/bulk/{job.id}").text
+    assert "→ Y-2ANO" in page and "→ C-N4OD" in page
+    assert page.count('class="pk ') == 2 and "pk-name" in page
+
+
+def test_bulky_pickups_get_a_per_jf_list_and_fine_grained_ones_do_not(db):
+    from app.services.haul_plan import attach_manifests
+    _world(db)
+    fleet = [nomad("A", 1), nomad("B", 2)]
+    bulky = _stop(1, 3, "B", 600_000)
+    bulky.items = {11: [20, 10_000.0], 12: [20, 20_000.0], 14: [250, 5.0]}   # + 250 small ones: not listed
+    fine = _stop(2, 5, "D", 150_000)
+    fine.items = {13: [1_500_000, 0.1]}                           # a million small units
+    out = _plan(db, [bulky, fine], fleet, start={1: 4, 2: 4})
+    attach_manifests(db, out, [bulky, fine], fleet)
+    by_pick = {t["stops"][0]["system"]: t for t in out["trips"] if t["kind"] == "haul"}
+    rows = by_pick["B"]["manifest"]
+    assert {r["pilot"] for r in rows} == {"A", "B"} and sum(r["m3"] for r in rows) in (600_000, 601_250)
+    assert all(r["m3"] <= r["cap"] for r in rows) and all(r["lines"] for r in rows)
+    assert sum(q for r in rows for _n, q, _m in r["lines"]) == 40      # the 250 small ones are not listed
+    assert "manifest" not in by_pick["D"]
