@@ -40,6 +40,7 @@
       <div class="pk-main">
         <span class="pk-ic">
           {% if p.type_id %}<img src="https://images.evetech.net/types/{{ p.type_id }}/render?size=64" width="44" height="44" alt="" loading="lazy">{% else %}<span class="pk-ph">⬡</span>{% endif %}
+          <span class="pk-tick" aria-hidden="true">✓</span>
           <span class="pk-count {{ 'ok' if p.accepted == (p.contracts | length) }}" title="{{ p.accepted }} of {{ p.contracts | length }} contracts accepted">{{ p.accepted }}/{{ p.contracts | length }}</span>
         </span>
         <div class="pk-txt">

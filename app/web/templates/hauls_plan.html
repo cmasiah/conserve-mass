@@ -60,15 +60,28 @@
 {% if waiting %}<div class="flash warn plan-wait">{{ waiting }} contract{{ 's' if waiting != 1 }} ({{ stops | sum(attribute='unaccepted_m3') | m3 }}) not accepted yet. They're planned anyway; accept them in game before you load.</div>{% endif %}
 <form method="post" action="/hauls/plan" class="card" id="pickups" data-auto>
   <input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="stops_form" value="1">
-  <div class="sec-head"><h3>Pickups</h3><span class="small muted">Untick one to leave it for another night.</span></div>
-  <div class="pk-list">
+  <div class="sec-head"><h3>Pickups</h3><span class="small muted">Click a pickup to leave it for another night, or back in.</span></div>
+  <div class="pk-grid">
   {% for s in stops %}
-    <div class="pk-row {{ 'off' if s.key not in picked }}">
-      <label class="check"><input type="checkbox" name="stop" value="{{ s.key }}" {{ 'checked' if s.key in picked }}>
-        <strong>{{ s.system }}</strong> {{ sec(s.sec) }}{% if s.system_id in inc %} <span class="pill small incursion" title="Active incursion: not planned until it's gone">Incursion</span>{% endif %}
-        <span class="pk-where" title="{{ s.place }}">{{ s.structure or s.place }}</span></label>
-      <span class="pk-m3">{{ s.m3 | m3 }}</span><span class="pk-isk muted">{{ s.value | isk }}</span>
-      {% if s.unaccepted %}<span class="pill small wait" title="Not accepted in game yet">{{ 'to accept' if s.unaccepted == s.contracts | length else (s.unaccepted ~ ' to accept') }}</span>{% endif %}
+    {% set on = s.key in picked %}{% set got = (s.contracts | length) - s.unaccepted %}
+    {% set pct = (100 * got / (s.contracts | length)) | round(0) | int if s.contracts else 100 %}
+    <div class="pk pk-pick {{ 'on' if on else 'off' }}" style="--fill: {{ pct }}%">
+      <label class="pk-main" title="{{ 'Click to leave this one for another night' if on else 'Click to haul this one tonight' }}">
+        <input type="checkbox" name="stop" value="{{ s.key }}" {{ 'checked' if on }} class="pk-cb">
+        <span class="pk-ic">
+          {% if s.type_id %}<img src="https://images.evetech.net/types/{{ s.type_id }}/render?size=64" width="44" height="44" alt="" loading="lazy">{% else %}<span class="pk-ph">⬡</span>{% endif %}
+          <span class="pk-tick" aria-hidden="true">✓</span>
+          {% if s.contracts %}<span class="pk-count {{ 'ok' if not s.unaccepted }}" title="{{ got }} of {{ s.contracts | length }} contracts accepted">{{ got }}/{{ s.contracts | length }}</span>{% endif %}
+        </span>
+        <span class="pk-txt">
+          <span>{% if s.system_id in inc %}<span class="pill small incursion" title="Active incursion: not planned until it's gone">Incursion</span> {% endif %}<strong>{{ s.system }}</strong> {{ sec(s.sec) }}</span>
+          <span class="small muted pk-place" title="{{ s.place }}">{{ s.structure or s.place }}</span>
+          <span class="small">{{ s.m3 | m3 }} · {{ s.value | isk }}{% if s.unaccepted %} · <span class="warn-text" title="Not accepted in game yet">{{ 'to accept' if s.unaccepted == s.contracts | length else (s.unaccepted ~ ' to accept') }}</span>{% endif %}</span>
+        </span>
+        <span class="pk-check" aria-hidden="true">✓</span>
+      </label>
+      {% if s.jobs and s.contracts and not s.unaccepted %}
+      <div class="pk-slide"><button class="small" formaction="/hauls/plan/loaded" name="key" value="{{ s.key }}" title="Everything here is loaded and hauled: take it off the plan">✓ Mark loaded</button></div>{% endif %}
     </div>
   {% endfor %}
   </div>

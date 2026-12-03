@@ -556,6 +556,23 @@ def planner_first(request: Request, csrf: str = Form(""), key: int = Form(...),
     return _back("/hauls/plan")
 
 
+@router.post("/hauls/plan/loaded")
+def planner_loaded(request: Request, csrf: str = Form(""), key: int = Form(...),
+                   db: Session = Depends(get_db)):
+    """Everything at this pickup is loaded and hauled: tick it cleared on its job(s)."""
+    require_csrf(request, csrf)
+    st = _opts(db)
+    n = 0
+    for jid in st.get("jobs") or []:
+        job = db.get(BulkJob, jid)
+        if job is not None:
+            hauls.set_cleared(db, job, key, True)
+            n += 1
+    db.commit()
+    flash(request, "Marked loaded: it's off the plan." if n else "Nothing to mark there.")
+    return _back("/hauls/plan")
+
+
 @router.post("/hauls/plan/reset")
 def planner_reset(request: Request, csrf: str = Form(""), db: Session = Depends(get_db)):
     require_csrf(request, csrf)
