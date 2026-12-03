@@ -406,3 +406,21 @@ def test_undoing_a_station_sticks_automatic_ticks_happen_once(client, seeded, mo
     seeded.commit()
     assert hauls.auto_clear(seeded, seeded.get(BulkJob, job.id)) == 0
     assert hauls.cleared(seeded.get(BulkJob, job.id)) == set(done[1:])
+
+def test_a_return_at_any_of_the_jobs_drop_offs_counts_as_hauled(client, seeded, monkeypatch):
+    """A job can deliver to several systems: a return contracted at a contract's own
+    drop-off counts as hauled, not just one at the job's main destination."""
+    from app.models import BulkJob, Contract, Location
+    from app.services import hauls
+    job, items = _job_with_goods(seeded, monkeypatch)
+    seeded.add(Location(location_id=6000, kind="structure", name="C-N4OD - Fort", system_id=2, system_name="C-N4OD"))
+    job.dest_system_id = 2
+    for c in seeded.get(BulkJob, job.id).live:         # the LJ-TZW goods are bound for LJ-TZW (system 11)
+        c.drop_system_id = 11
+    seeded.commit()
+    _issued(seeded, [_ret(801, job.code, start_location_id=5001)])
+    items.update({801: [{"record_id": 82, "type_id": 12068, "quantity": 1000}]})
+    _sync(seeded, monkeypatch, items)
+    job = seeded.get(BulkJob, job.id)
+    ret = job.returns[0]
+    assert ret.system_id in hauls.drop_systems(job) and hauls.at_destination(job, ret)

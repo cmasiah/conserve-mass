@@ -124,8 +124,8 @@
         <td class="mono">#{{ r.contract_id }}</td>
         <td><span class="pill small">{{ (r.status or 'not seen yet') | replace('_', ' ') }}</span>{% if r.status in RETURN_FAILED %} <span class="small muted">not counted</span>{% endif %}</td>
         <td class="small">{% if not r.system_id %}<span class="muted">next sync</span>
-          {% elif r.system_id == job.dest_system_id %}<span class="ok-text" title="Contracted at the destination: counts as hauled">{{ sysnames.get(r.system_id) }} · hauled</span>
-          {% else %}<span class="warn-text" title="Contracted away from the destination: handed back, not hauled">{{ sysnames.get(r.system_id) or r.system_id }} · not hauled</span>{% endif %}</td>
+          {% elif r.system_id in drop_ids %}<span class="ok-text" title="Contracted at one of this job's drop-offs: counts as hauled">{{ sysnames.get(r.system_id) }} · hauled</span>
+          {% else %}<span class="warn-text" title="Contracted away from every drop-off of this job: handed back, not hauled">{{ sysnames.get(r.system_id) or r.system_id }} · not hauled</span>{% endif %}</td>
         <td class="small">{{ 'by code' if r.how == 'code' else 'by hand' }}</td>
         <td class="num">{% if r.items_loaded %}{{ '{:,}'.format(r.items | sum(attribute='quantity')) }}{% else %}<span class="small muted">next sync</span>{% endif %}</td>
         <td class="num">{{ r.price_isk | isk if r.price_isk else '—' }}</td>

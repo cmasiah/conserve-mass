@@ -524,9 +524,18 @@ def store_return_items(db: Session, contract_id: int, rows: list[dict] | None) -
     ret.items_loaded = True
 
 
+def drop_systems(job: BulkJob) -> set[int]:
+    """Where this job's goods are meant to end up: the job's destination and each
+    contract's own drop-off (a job can deliver to several systems)."""
+    ids = {c.drop_system_id for c in job.live if c.drop_system_id}
+    if job.dest_system_id:
+        ids.add(job.dest_system_id)
+    return ids
+
+
 def at_destination(job: BulkJob, ret: BulkReturn) -> bool:
-    """Contracted at the job's destination system: the goods were hauled there."""
-    return bool(job.dest_system_id and ret.system_id == job.dest_system_id)
+    """Contracted at one of the job's drop-off systems: the goods were hauled there."""
+    return bool(ret.system_id and ret.system_id in drop_systems(job))
 
 
 def returned_items(job: BulkJob) -> tuple[dict[int, int], dict[int, int]]:
