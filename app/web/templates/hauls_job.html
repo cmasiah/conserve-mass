@@ -19,15 +19,31 @@
 </div>
 
 <div class="kpis">
-  <div><span class="v">{{ s.accepted }}<span class="of"> / {{ s.contracts }}</span></span><span class="l">contracts accepted{% if s.awaiting %} · {{ s.awaiting }} to accept in game{% endif %}</span></div>
-  <div><span class="v">{{ s.m3 | m3 }}</span><span class="l">to haul · {{ s.places }} pickups in {{ s.systems }} systems</span></div>
-  <div><span class="v">{{ s.m3_hauled | m3 }}</span><span class="l">hauled · {{ s.m3_left | m3 }} left</span>
+  <div><span class="v">{{ s.accepted }}<span class="of"> / {{ s.contracts }}</span></span>
+    <span class="l">contracts accepted{% if s.awaiting %} · {{ s.awaiting }} to accept in game{% endif %}</span>
+    <span class="l">{{ s.places }} station{{ 's' if s.places != 1 }} in {{ s.systems }} system{{ 's' if s.systems != 1 }}</span></div>
+  <div><span class="v">{{ s.m3_hauled | m3 }}<span class="of"> / {{ s.m3 | m3 }}</span></span>
+    <span class="l">hauled · {{ (100 * s.pct) | round(0) | int }}% · {{ s.m3_left | m3 }} left</span>
     <span class="bar"><span style="width: {{ (100 * s.pct) | round(1) }}%"></span></span></div>
-  <div><span class="v">{{ (100 * s.returned_pct) | round(0) | int }}%</span><span class="l">returned · {{ s.returns }} return contract{{ 's' if s.returns != 1 }}{% if s.returns_open %}, {{ s.returns_open }} waiting{% endif %}</span>
-    <span class="bar ret"><span style="width: {{ (100 * s.returned_pct) | round(1) }}%"></span></span></div>
-  <div><span class="v">{{ s.value | isk }}</span><span class="l">value (Jita sell)</span></div>
+  <div><span class="v">{% if acct %}{{ (100 * acct.back) | round(0) | int }}%<span class="of"> contracted back</span>{% else %}{{ (100 * s.returned_pct) | round(0) | int }}%<span class="of"> returned</span>{% endif %}</span>
+    <span class="l">{% if acct %}{{ (100 * acct.at) | round(0) | int }}% at destination{% if acct.short %} · <span class="warn-text">{{ acct.short }} item type{{ 's' if acct.short != 1 }} short</span>{% else %} · nothing short{% endif %}{% else %}{{ s.returns }} return contract{{ 's' if s.returns != 1 }}{% endif %}{% if s.returns_open %} · {{ s.returns_open }} waiting{% endif %}</span>
+    <span class="bar"><span style="width: {{ (100 * (acct.at if acct else s.returned_pct)) | round(1) }}%"></span></span>
+    <span class="bar ret"><span style="width: {{ (100 * (acct.back if acct else s.returned_pct)) | round(1) }}%"></span></span></div>
+  <div class="flip" id="valflip" role="button" tabindex="0" title="Click to flip: hide the price, cost and profit (for screenshots)">
+    <div class="flip-in">
+      <div class="face front">
+        <span class="v">{{ s.value | isk }}</span><span class="l">value (Jita sell)</span>
+        {% if q.reward %}<span class="l">price <strong>{{ q.reward | isk }}</strong>{% if q.cost %} · cost {{ q.cost | isk }}{% endif %}</span>
+        {% if q.profit is not none %}<span class="l {{ 'ok-text' if q.profit >= 0 else 'bad-text' }}">{{ 'profit' if q.profit >= 0 else 'loss' }} <strong>{{ q.profit | isk }}</strong></span>{% endif %}
+        {% elif q.cost %}<span class="l">estimated cost <strong>{{ q.cost | isk }}</strong></span>{% endif %}
+        <span class="flip-hint" aria-hidden="true">⟳</span></div>
+      <div class="face back"><span class="v">{{ s.value | isk }}</span><span class="l">value (Jita sell)</span><span class="flip-hint" aria-hidden="true">⟳</span></div>
+    </div>
+  </div>
   {% set ns = namespace(d=[]) %}{% for p in pickups if p.drop %}{% for d in p.drop.split(' + ') if d not in ns.d %}{% set ns.d = ns.d + [d] %}{% endfor %}{% endfor %}
-  <div class="{{ 'kpi-bad' if s.dest_incursion }}"><span class="v">{{ (ns.d | join(' · ')) if ns.d | length > 1 else (s.dest or '?') }}</span><span class="l">deliver to{% if ns.d | length > 1 %} · {{ ns.d | length }} systems{% endif %}{% if s.dest_incursion %} · <strong>incursion</strong>{% endif %}</span></div>
+  {% set drops = ns.d if ns.d else ([s.dest] if s.dest else []) %}
+  <div class="{{ 'kpi-bad' if s.dest_incursion }}"><span class="l">delivering to{% if drops | length > 1 %} · {{ drops | length }} systems{% endif %}{% if s.dest_incursion %} · <strong>incursion</strong>{% endif %}</span>
+    <span class="chips">{% for d in drops %}<span class="chip-sys">{{ d }}</span>{% else %}<span class="v">?</span>{% endfor %}</span></div>
 </div>
 {% if s.dest_incursion %}<div class="flash warn">{{ s.dest }} has an active incursion: the job can't be delivered until it's gone. Pick another destination below, or wait it out.</div>{% endif %}
 {% if s.incursion %}<div class="flash warn">Active incursion at pickup{{ 's' if s.incursion | length > 1 }} {{ s.incursion | join(', ') }}: {{ 'they' if s.incursion | length > 1 else 'it' }} can't be hauled until the incursion is gone, so the job can't finish before then.</div>{% endif %}
@@ -143,7 +159,7 @@
     <span class="small muted">Put <strong class="mono">{{ job.code }}</strong> anywhere in a return contract's Description and it links itself on the next sync. Or link one by its number.</span></div>
   {% if job.returns %}
   <table class="compact sortable" data-sort-key="hauls_job-0">
-    <thead><tr><th data-sort="text">Contract</th><th data-sort="text">Status</th><th data-sort="text">Where</th><th data-sort="text">Linked</th><th class="num" data-sort="num">Items</th><th class="num" data-sort="num">Price</th><th data-sort="text">Description</th><th></th></tr></thead>
+    <thead><tr><th data-sort="text">Contract</th><th data-sort="text">Status</th><th data-sort="text">Where</th><th data-sort="text">Linked</th><th class="num" data-sort="num">Items</th><th class="num px" data-sort="num">Price</th><th data-sort="text">Description</th><th></th></tr></thead>
     <tbody>
     {% for r in job.returns %}
       <tr class="{{ 'returns-dead' if r.status in RETURN_FAILED }}">
@@ -154,7 +170,7 @@
           {% else %}<span class="warn-text" title="Contracted away from every drop-off of this job: handed back, not hauled">{{ sysnames.get(r.system_id) or r.system_id }} · not hauled</span>{% endif %}</td>
         <td class="small">{{ 'by code' if r.how == 'code' else 'by hand' }}</td>
         <td class="num">{% if r.items_loaded %}{{ '{:,}'.format(r.items | sum(attribute='quantity')) }}{% else %}<span class="small muted">next sync</span>{% endif %}</td>
-        <td class="num">{{ r.price_isk | isk if r.price_isk else '—' }}</td>
+        <td class="num px">{{ r.price_isk | isk if r.price_isk else '—' }}</td>
         <td class="small muted">{{ r.title or '' }}</td>
         <td><form method="post" action="/hauls/{{ job.id }}/returns/{{ r.contract_id }}/unlink" class="inline">
           <input type="hidden" name="csrf" value="{{ csrf }}">{% if r.status in RETURN_FAILED %}<button class="small" title="Deleted, expired or rejected: take it off this job">Remove</button>{% else %}<button class="small subtle" title="Not a return of this job">Unlink</button>{% endif %}</form></td></tr>
@@ -188,7 +204,7 @@
     <input name="contract" placeholder="Contract #" inputmode="numeric" size="14"><button class="small">Link by number</button></form>
 </section>
 
-<section class="card" id="cost">
+<section class="card px" id="cost">
   <div class="sec-head"><h3>Cost &amp; quote</h3>
     <span class="small muted">Trips you mark done in the <a href="/hauls/plan?job={{ job.id }}">Haul planner</a> are booked here; the rest is estimated from {{ hubs[0].name if hubs else 'home' }}.</span></div>
   <div class="cost-cols">
@@ -300,6 +316,14 @@
     <a class="small" href="/hauls/plan?job={{ job.id }}">Plan the haul →</a>
   </div>
 </section>
+<script>
+(() => {
+  const f = document.getElementById('valflip'); if (!f) return;
+  const flip = () => { const on = f.classList.toggle('on'); document.body.classList.toggle('sanitized', on); };
+  f.addEventListener('click', flip);
+  f.addEventListener('keydown', e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); flip(); } });
+})();
+</script>
 <script src="/static/tables.js?v={{ ASSET_V }}"></script>
 <script src="/static/tabletools.js?v={{ ASSET_V }}"></script>
 <script>

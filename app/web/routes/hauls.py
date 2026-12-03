@@ -78,6 +78,17 @@ def bulk_list_redirect():
     return _back("/contracts?kind=bulk")
 
 
+def _acct(legs: list[dict]) -> dict | None:
+    """All legs together: share at their drop-offs, share contracted back there, item types short."""
+    have = [lg for lg in legs if lg["m3"]]
+    tot = sum(lg["m3"] for lg in have)
+    if not tot:
+        return None
+    return {"at": sum(lg["m3"] * lg["at_dest_pct"] for lg in have) / tot,
+            "back": sum(lg["m3"] * lg["returned_pct"] for lg in have) / tot,
+            "short": sum(1 for lg in legs for r in lg["rows"] if r["received"] and r["short"] > 0)}
+
+
 @router.get("/contracts/bulk/{job_id}")
 def job_page(request: Request, job_id: int, db: Session = Depends(get_db)):
     job = db.get(BulkJob, job_id)
@@ -90,8 +101,9 @@ def job_page(request: Request, job_id: int, db: Session = Depends(get_db)):
     ledger = hauls.ledger(db, job)
     from app.services import haul_pricing
     from app.services import sync_info
+    _legs = hauls.legs(db, job)
     return render(request, "hauls_job.html", q=haul_pricing.quote(db, job), job=job,
-                  sync_feeds=sync_info.feeds(db, "contracts"), drop_ids=hauls.drop_systems(job), legs=hauls.legs(db, job), s=hauls.summary(db, job),
+                  sync_feeds=sync_info.feeds(db, "contracts"), drop_ids=hauls.drop_systems(job), legs=_legs, acct=_acct(_legs), s=hauls.summary(db, job),
                   pickups=hauls.pickups(db, job), ledger=ledger, others=others,
                   hubs=bulk.hub_systems(db), now=utcnow(), STAGES=hauls.STAGES,
                   suggestions=hauls.suggestions(db, job), multi=hauls.multi_code(db, job),

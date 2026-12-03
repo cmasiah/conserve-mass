@@ -567,3 +567,13 @@ def test_job_page_header_stations_copy_and_sync(client, seeded, monkeypatch):
     assert r.headers["location"] == f"/contracts/bulk/{job.id}"
     r = client.post("/system/sync-now", data={"csrf": csrf, "back": "//evil.example"}, follow_redirects=False)
     assert r.headers["location"] == "/hauling"
+
+
+def test_job_placards_and_the_value_flip(client, seeded, monkeypatch):
+    job = _planner_world(seeded, monkeypatch)
+    page = client.get(f"/contracts/bulk/{job.id}").text
+    assert page.count('class="kpis"') == 1 and 'id="valflip"' in page
+    assert 'class="face front"' in page and 'class="face back"' in page
+    assert "delivering to" in page and "chip-sys" in page and "contracts accepted" in page
+    assert 'id="cost"' in page and 'class="card px"' in page          # hidden while flipped
+    assert "body.sanitized" not in page                               # the rule lives in the stylesheet
