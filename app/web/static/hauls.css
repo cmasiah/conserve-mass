@@ -296,3 +296,9 @@ body.sanitized .px { display: none; }
 .cv:hover { border-color: var(--accent); color: var(--accent); }
 .cv.copied::after { content: ' ✓'; color: var(--ok); }
 .fuel-row td { padding-top: 2px; padding-bottom: 2px; }
+
+.fit-badge { font-size: 11px; text-transform: uppercase; letter-spacing: .04em; padding: 0 6px; border-radius: 8px; margin-right: 4px; }
+.fit-badge.empty { background: rgba(79,179,217,.18); color: #7cc7e6; }
+.fit-badge.loaded { background: rgba(232,163,60,.2); color: var(--accent); }
+.facts dd.fit { font-weight: 500; }
+.split-alt { margin: 8px 0; padding: 8px 12px; display: flex; flex-wrap: wrap; align-items: center; gap: 4px 12px; border-color: var(--accent); }

@@ -104,6 +104,29 @@ def _dest_options(db, hubs_, stops, dest_id):
     return out
 
 
+def _split_alternative(db, opts, data, price, value, m3):
+    """The same job flown the other way: equal trips (each can use a lighter, cheaper fit) vs
+    filling each trip first. Only offered when the trip count is the same and it costs less or
+    more by a visible amount."""
+    from dataclasses import replace
+    from app.services import haul_plan as hp
+    hauls_now = [t for t in data["trips"] if t["kind"] == "haul"]
+    if not hauls_now or not any(t["m3"] > 0 for t in hauls_now):
+        return None
+    alt = hp.plan_multi(db, replace(opts, even=not opts.even))
+    hauls_alt = [t for t in alt["trips"] if t["kind"] == "haul"]
+    if len(hauls_alt) != len(hauls_now) or [t["m3"] for t in hauls_alt] == [t["m3"] for t in hauls_now]:
+        return None
+    p2 = bulk_plan.price_breakdown(db, alt["totals"], value, m3)
+    saves = price["total"] - p2["total"]
+    if abs(saves) < max(1.0, price["total"] * 0.005):
+        return None
+    return {"title": "Equal trips" if not opts.even else "Fill each trip first",
+            "trips": " + ".join(f"{t['m3']:,} m³" for t in hauls_alt), "cost": p2["total"],
+            "now_cost": price["total"], "saves": saves,
+            "minutes": alt["totals"]["minutes"], "now_minutes": data["totals"]["minutes"]}
+
+
 def _acct(legs: list[dict]) -> dict | None:
     """All legs together: share at their drop-offs, share contracted back there, item types short."""
     have = [lg for lg in legs if lg["m3"]]
@@ -398,6 +421,11 @@ async def planner(request: Request, job: int = 0, frm: str = "", to: str = "",
         st["jobs"] = chosen
         st["off"] = []                    # a job opened from its page: all its pickups ticked
         _save_opts(db, st)
+    if job and job in open_ids and st.get("dest") and st.get("dest_job") == job:
+        # "Open route" on the job page shows the job's own drop-off, not a leftover choice
+        # made in the planner earlier.
+        st["dest"], st["dest_job"] = None, None
+        _save_opts(db, st)
     if frm or to:                         # from the Route calculator: a one-off run, both ends typed
         from app.services.jump import find_system
         a, b = find_system(db, frm) if frm else None, find_system(db, to) if to else None
@@ -460,17 +488,19 @@ async def planner(request: Request, job: int = 0, frm: str = "", to: str = "",
         start_of = {p.character_id: sid for p in pilots}
     end = st.get("end", "home")
     end_id = None if end == "stay" else (home_id if end == "home" else int(end))
-    data, price, map_json, map_steps = None, None, None, []
+    data, price, map_json, map_steps, split_alt = None, None, None, [], None
     if picked_dest:                           # you chose one drop-off for everything
         for s_ in sel:
             s_.drop = None
     if dest_id and sel and pilots:
-        data = hp.plan_multi(db, hp.Options(stops=sel, dest_id=dest_id, end_id=end_id, start=start_of,
-                                      pilots=pilots, jfs_at={int(k): v for k, v in (st.get("jfs_at") or {}).items()},
-                                      via={int(k): v for k, v in (st.get("via") or {}).items()},
-                                      order=st.get("order") or []))
+        _po = hp.Options(stops=sel, dest_id=dest_id, end_id=end_id, start=start_of,
+                           pilots=pilots, jfs_at={int(k): v for k, v in (st.get("jfs_at") or {}).items()},
+                           via={int(k): v for k, v in (st.get("via") or {}).items()},
+                           order=st.get("order") or [], even=bool(st.get("even")))
+        data = hp.plan_multi(db, _po)
         value = sum(s.value for s in sel)
         price = bulk_plan.price_breakdown(db, data["totals"], value, sum(s.m3 for s in sel))
+        split_alt = _split_alternative(db, _po, data, price, value, sum(s.m3 for s in sel))
         home = hp.leg_totals(data["trips"])
         price["home"] = bulk_plan.price_breakdown(db, home, 0, 0) if home["jumps"] else None
         price["jobs"] = _split(db, sel, price)
@@ -487,12 +517,13 @@ async def planner(request: Request, job: int = 0, frm: str = "", to: str = "",
         for c in data["timeline"]:
             c["fuel_isk"] = sum(v * fuel_px.get(ft, 0) for ft, v in c.get("fuel", {}).items())
     sysname = {s.system_id: s.name for s in db.scalars(select(MapSystem).where(
-        MapSystem.system_id.in_({v for v in (st.get("via") or {}).values()} | {x for x in [dest_id, end_id] if x}
+        MapSystem.system_id.in_({v for v in (st.get("via") or {}).values()} | {x for x in [dest_id, end_id, first_job.dest_system_id if first_job else None] if x}
                                 | {s_.drop for s_ in stops if s_.drop})))}
     return render(request, "hauls_plan.html", st=st, open_jobs=open_jobs, chosen=chosen, stops=stops,
                   open_couriers=open_couriers, courier_ids=courier_ids, custom=custom,
                   custom_from=sysname_of(db, (custom or {}).get("sys")), custom_to=sysname_of(db, (custom or {}).get("to")),
-                  picked=picked, pilots_all=profs, use=use, pos=pos, hubs=hubs, dest_choices=_dest_options(db, hubs, sel, dest_id), dest_id=dest_id, multi=bool(not picked_dest and len({s_.drop or dest_id for s_ in sel}) > 1),
+                  picked=picked, pilots_all=profs, use=use, pos=pos, hubs=hubs, dest_choices=_dest_options(db, hubs, sel, dest_id), dest_id=dest_id,
+                  job_dest=(first_job.dest_system_id if first_job else None), overridden=bool(picked_dest), multi=bool(not picked_dest and len({s_.drop or dest_id for s_ in sel}) > 1),
                   start=start, end=end, end_id=end_id, data=data, price=price, map_json=map_json,
                   map_steps=map_steps, sysname=sysname, iso_name={k: v.split()[0] for k, v in __import__('app.services.jump', fromlist=['ISOTOPES']).ISOTOPES.items()}, jf_img="https://images.evetech.net", inc=jsvc.incursions(db), summaries={j.id: hauls.summary(db, j) for j in open_jobs},
                   now=utcnow(), ISOTOPES=jsvc.ISOTOPES)
@@ -578,7 +609,7 @@ async def planner_save(request: Request, db: Session = Depends(get_db)):
                     return _back("/hauls/plan")
                 val = str(ms.system_id)
             st[key] = val or ("home" if key == "start" else "home")
-        dest = str(form.get("dest", ""))
+        dest = "" if form.get("reset_dest") else str(form.get("dest", ""))
         jobs_now = st.get("jobs") or []
         fj = db.get(BulkJob, jobs_now[0]) if jobs_now else None
         typed_dest = str(form.get("dest_sys", "")).strip()
@@ -627,6 +658,18 @@ def planner_loaded(request: Request, csrf: str = Form(""), key: int = Form(...),
             n += 1
     db.commit()
     flash(request, "Marked loaded: it's off the plan." if n else "Nothing to mark there.")
+    return _back("/hauls/plan")
+
+
+@router.post("/hauls/plan/split")
+def planner_split(request: Request, csrf: str = Form(""), even: str = Form("0"),
+                  db: Session = Depends(get_db)):
+    """Equal trips (lighter fits) or fill each trip first."""
+    require_csrf(request, csrf)
+    st = _opts(db)
+    st["even"] = even == "1"
+    _save_opts(db, st)
+    db.commit()
     return _back("/hauls/plan")
 
 

@@ -60,6 +60,33 @@ def test_a_pickup_bigger_than_the_fleet_takes_several_trips(db):
     assert len(out["trips"][-1]["jfs"]) == 2
 
 
+def test_a_leftover_drop_off_choice_is_shown_cleared_by_open_route_and_by_one_click(client, seeded, monkeypatch):
+    import re
+    from sqlalchemy import select
+    from app.models import Contract, MapSystem
+    from app.services.haul_plan import STATE_KEY
+    from app.services.jump import _get_json, _set_json
+    job = _planner_world(seeded, monkeypatch)
+    seeded.add(MapSystem(system_id=77, name="R3W-XU", constellation_id=1, region_id=1,
+                         region_name="Fountain", security=-0.4, x=0.0, y=0.0, z=0.0))
+    for c in seeded.scalars(select(Contract).where(Contract.job_id == job.id)):
+        c.title, c.drop_system_id = "Bulk to R3W https://janice.example/a/c-n4od-ac2", None
+    seeded.commit()
+    _set_json(seeded, STATE_KEY, {"jobs": [job.id], "dest": 1, "dest_job": job.id})
+    seeded.commit()
+    page = client.get("/hauls/plan").text                                 # the planner on its own: override stands
+    assert "because you picked it here" in page and "as the job says (R3W-XU)" in page
+    token = re.search(r'name="csrf" value="([^"]+)"', page).group(1)
+    client.post("/hauls/plan", data={"csrf": token, "jobs_form": "1", "route_form": "1", "job": str(job.id),
+                                     "dest": "1", "reset_dest": "1", "start": "home", "end": "home"})
+    seeded.expire_all()
+    assert not (_get_json(seeded, STATE_KEY, {}) or {}).get("dest")
+    _set_json(seeded, STATE_KEY, {"jobs": [job.id], "dest": 1, "dest_job": job.id})
+    seeded.commit()
+    after = client.get(f"/hauls/plan?job={job.id}").text                    # Open route from the job page
+    assert "because you picked it here" not in after and "→ R3W-XU" in after
+
+
 def test_pilot_cards_and_ticking_a_pilot_spreads_the_load(client, seeded, monkeypatch):
     import re
     from app.services import jump as jsvc
@@ -86,6 +113,37 @@ def test_pilot_cards_and_ticking_a_pilot_spreads_the_load(client, seeded, monkey
     assert "(Hauler A, Hauler B, Hauler C)" in three or "Hauler C" in three.split("Trips")[-1]
     one = post([1])
     assert one.count('class="jfc on"') == 1 and "1 JF (Hauler A)" in one
+
+
+def test_equal_trips_can_be_cheaper_and_every_jump_names_its_fit(db):
+    from app.services.haul_plan import timeline
+    _world(db)
+    one = [nomad("A", 1)]
+    fill = _plan(db, [_stop(11, 5, "D", 500_000)], one, start={1: 4})
+    even = _plan(db, [_stop(11, 5, "D", 500_000)], one, start={1: 4}, even=True)
+    f = [t["m3"] for t in fill["trips"] if t["kind"] == "haul"]
+    e = [t["m3"] for t in even["trips"] if t["kind"] == "haul"]
+    assert len(f) == len(e) == 2 and f[0] > f[1] and e[0] == pytest.approx(e[1], abs=2)
+    fuel = lambda d: sum(d["totals"]["fuel_by_type"].values())
+    assert fuel(even) != fuel(fill)                      # which is cheaper depends on the fits: the planner compares
+    cards = timeline(fill)
+    jumps = [c for c in cards if c["kind"] == "jump"]
+    assert all(c["fit"] for c in jumps)
+    assert any(not c["loaded"] and "economizers" in c["fit"] for c in jumps)     # empty out: economizers
+    assert any(c.get("refit") for c in cards if c.get("load"))                  # the load names the refit
+
+
+def test_split_choice_is_saved_and_the_planner_still_renders(client, seeded, monkeypatch):
+    import re
+    from app.services.haul_plan import STATE_KEY
+    from app.services.jump import _get_json
+    job = _planner_world(seeded, monkeypatch)
+    page = client.get(f"/hauls/plan?job={job.id}").text
+    token = re.search(r'name="csrf" value="([^"]+)"', page).group(1)
+    client.post("/hauls/plan/split", data={"csrf": token, "even": "1"})
+    seeded.expire_all()
+    assert (_get_json(seeded, STATE_KEY, {}) or {}).get("even") is True
+    assert "Trip 1" in client.get("/hauls/plan").text
 
 
 def test_pilots_jumping_the_same_hop_are_one_step_with_their_fuel(db):
