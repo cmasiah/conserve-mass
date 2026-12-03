@@ -7,7 +7,7 @@
   <strong>Updating…</strong> <span id="upd-msg">Waiting for the host updater to pick up the request (it checks every minute).</span>
 </div>
 
-<div class="card ver-card">
+<div class="card ver-card" id="ver-card">
   <div class="ver-main">
     <div>
       <div class="label small muted">VERSION</div>
@@ -18,7 +18,7 @@
       {% if ver.update_available %}
         <span class="pill warn">{{ ver.available_text }}</span>
       {% elif ver.building %}
-        <span class="pill" title="GitHub is still building and testing it">Update building…</span>
+        <span class="pill" id="ver-building" title="GitHub is still building and testing it; this checks again by itself">Update building…</span>
       {% elif ver.latest %}<span class="pill ok">Up to date</span>
       {% else %}<span class="pill bad">Couldn't check</span>{% endif %}
       <span class="small muted">checked {{ ver.checked_at | delta(now) }}</span>
@@ -26,13 +26,16 @@
     </div>
     <span class="spacer"></span>
     <a class="small" href="https://github.com/{{ settings.update_repo }}/commits/{{ 'beta' if ver.channel == 'beta' else 'main' }}" target="_blank" rel="noopener">What's changed ↗</a>
-    <form class="inline" method="post" action="/system/check-updates"><input type="hidden" name="csrf" value="{{ csrf }}"><button>Check now</button></form>
+    {% if ver.update_available %}
     <form class="inline" method="post" action="/system/update-now"
           onsubmit="return confirm('Pull the newest version and restart the app? It will be offline for about 30 seconds.')">
       <input type="hidden" name="csrf" value="{{ csrf }}">
-      <button class="{{ 'primary' if ver.update_available }}" {{ '' if upd.installed else 'disabled' }}
+      <button class="primary" {{ '' if upd.installed else 'disabled' }}
               title="{{ 'Pull the newest image and restart' if upd.installed else 'The host updater is not running (see below)' }}">Update now</button>
     </form>
+    {% else %}
+    <form class="inline" method="post" action="/system/check-updates"><input type="hidden" name="csrf" value="{{ csrf }}"><button title="Ask GitHub if there is a newer version">Check now</button></form>
+    {% endif %}
   </div>
 
   <div class="ver-updater">
@@ -320,6 +323,24 @@
   }
   history.replaceState(null, '', '/system');
   tick();
+})();
+</script>
+<script>
+// While a new version is still building, look again every 30s and update the card in place.
+(() => {
+  if (!document.getElementById('ver-building')) return;
+  const tick = async () => {
+    try {
+      await fetch('/system/version-status', { credentials: 'same-origin' });
+      const r = await fetch(location.pathname, { credentials: 'same-origin' });
+      const doc = new DOMParser().parseFromString(await r.text(), 'text/html');
+      const n = doc.getElementById('ver-card'), c = document.getElementById('ver-card');
+      if (n && c) c.innerHTML = n.innerHTML;
+      if (!document.getElementById('ver-building')) return;
+    } catch (e) { /* try again */ }
+    setTimeout(tick, 30000);
+  };
+  setTimeout(tick, 30000);
 })();
 </script>
 {% endblock %}
