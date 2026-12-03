@@ -99,6 +99,24 @@ def spent(job: BulkJob) -> dict:
             "jumps": sum(r.jumps for r in rows)}
 
 
+def route_line(data: dict) -> list[dict]:
+    """The plan as a short list of legs for the job page: where the fleet loads, where it
+    drops, how much."""
+    out = []
+    for tr in data.get("trips", []):
+        loads = [s for s in tr["steps"] if s["kind"] == "load"]
+        unl = next((s for s in tr["steps"] if s["kind"] == "unload"), None)
+        jumps = [s for s in tr["steps"] if s["kind"] == "jump"]
+        if tr["kind"] == "home":
+            out.append({"what": "Home", "to": jumps[-1]["to"] if jumps else None, "m3": 0, "jumps": len(jumps)})
+            continue
+        frm = loads[0]["at"] if loads else (jumps[0]["frm"] if jumps else None)
+        out.append({"what": "Haul", "frm": frm, "to": tr.get("dest") or (unl or {}).get("at"),
+                    "m3": tr["m3"], "jfs": len([j for j in tr["jfs"] if j["m3"] > 0]) or 1,
+                    "jumps": len(jumps)})
+    return out
+
+
 def estimate_rest(db: Session, job: BulkJob) -> dict | None:
     """Plan this job's uncleared pickups from home (AC2E-3) to its destination with every
     ready JF, and price it. None when nothing is left or it can't be planned."""
@@ -111,13 +129,16 @@ def estimate_rest(db: Session, job: BulkJob) -> dict | None:
     dest = job.dest_system_id or (hubs[1].system_id if len(hubs) > 1 else None)
     if not stops or not pilots or not dest or not hubs:
         return None
-    data = hp.plan(db, hp.Options(stops=stops, dest_id=dest, pilots=pilots,
-                                  start={p.character_id: hubs[0].system_id for p in pilots}))
+    # The same plan the Haul planner opens with: each pickup to its own drop-off, from
+    # home and back, so the job's cost here matches what the planner shows.
+    data = hp.plan_multi(db, hp.Options(stops=stops, dest_id=dest, end_id=hubs[0].system_id, pilots=pilots,
+                                        start={p.character_id: hubs[0].system_id for p in pilots}))
     if not data.get("trips"):
         return None
     m3 = sum(s.m3 for s in stops)
     out = price_breakdown(db, data["totals"], sum(s.value for s in stops), m3)
     out["trips"] = data["totals"]["trips"]
+    out["route"] = route_line(data)
     out["unreachable"] = data["unreachable"]
     return out
 

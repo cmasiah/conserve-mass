@@ -184,3 +184,21 @@ form.lad button { margin-top: 4px; }
 .pk-drops { margin-top: 10px; }
 .pk-drop-row { display: flex; align-items: center; gap: 8px; margin: 4px 0; }
 .pk-drop-from { min-width: 220px; }
+
+/* Planner pickups use the same tiles; a tile is "in" (gold, ticked) or left for another night (dim) */
+.pk-pick .pk-main { cursor: pointer; }
+.pk-cb { position: absolute; opacity: 0; pointer-events: none; }
+.pk-pick.on { border-color: var(--sel-bd, rgba(232,163,60,.45)); }
+.pk-pick.off { opacity: .55; }
+.pk-pick.off:hover { opacity: .9; }
+.pk-ic { position: relative; }
+.pk-tick { position: absolute; top: -5px; right: -3px; width: 18px; height: 18px; border-radius: 50%; display: grid; place-items: center;
+  background: var(--ok, #3fb950); color: #0b0f14; font-size: 12px; font-weight: 800; transform: scale(0); transition: transform .18s cubic-bezier(.3,1.6,.5,1); }
+.pk.done .pk-tick, .pk-pick.on .pk-tick { transform: scale(1); }
+.pk-pick .pk-check { transform: translateX(34px); opacity: 0; transition: transform .2s ease-out, opacity .2s; }
+.pk-pick.on .pk-check { transform: none; opacity: 1; }
+.pk.done .pk-check { animation: pk-in .25s ease-out; }
+@keyframes pk-in { from { transform: translateX(34px); opacity: 0; } to { transform: none; opacity: 1; } }
+
+.route-line { margin: .2rem 0 0; padding-left: 1.3rem; }
+.route-line li { margin: .1rem 0; }

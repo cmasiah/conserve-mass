@@ -152,3 +152,28 @@ def test_contract_updates_are_two_combined_switches(db):
         assert prefs.is_enabled(db, k)
     for k in ("status_cancelled", "status_deleted", "status_rejected"):
         assert not prefs.is_enabled(db, k)
+
+
+def test_free_skillpoints_reminder_is_weekly_tuesday_in_waking_hours(db):
+    from datetime import datetime
+    from sqlalchemy import select
+    from app.models import Notification
+    from app.services import prefs, reminders
+    assert prefs.set_timezone(db, "America/New_York")
+    assert not prefs.set_timezone(db, "Not/AZone")
+    # Tuesday 2 Dec 2026: 03:00 local is asleep, 10:00 local is awake, Wednesday is not Tuesday.
+    assert not reminders.free_skillpoints(db, datetime(2026, 12, 1, 8, 0))     # 03:00 Tue local
+    assert reminders.free_skillpoints(db, datetime(2026, 12, 1, 15, 0))        # 10:00 Tue local
+    assert not reminders.free_skillpoints(db, datetime(2026, 12, 1, 16, 0))    # same week: once
+    assert not reminders.free_skillpoints(db, datetime(2026, 12, 2, 15, 0))    # Wednesday
+    db.commit()
+    rows = list(db.scalars(select(Notification).where(Notification.kind == "sp_free")))
+    assert len(rows) == 1 and rows[0].ref == "sp_free:2026-W49"
+    assert reminders.free_skillpoints(db, datetime(2026, 12, 8, 15, 0))        # next Tuesday
+    assert prefs.reminder_clock(db)[0] == "America/New_York"
+
+
+def test_reminder_stays_quiet_without_a_time_zone(db):
+    from datetime import datetime
+    from app.services import reminders
+    assert not reminders.free_skillpoints(db, datetime(2026, 12, 1, 15, 0))

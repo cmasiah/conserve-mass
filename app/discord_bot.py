@@ -2,6 +2,8 @@
 import asyncio
 import logging
 
+from pathlib import Path
+
 import discord
 from discord import app_commands
 from sqlalchemy import select
@@ -17,6 +19,10 @@ COLORS = {
     "status_failed": 0xE74C3C, "status_cancelled": 0x95A5A6, "status_deleted": 0x95A5A6,
     "status_finished": 0x3498DB, "status_accepted": 0x9B59B6, "token_invalid": 0xE74C3C,
 }
+
+
+ICONS = {"sp_free": Path(__file__).parent / "web" / "static" / "free-skillpoints.png"}
+COLORS["sp_free"] = 0x2EC4D6
 
 
 class ConserveMassBot(discord.Client):
@@ -76,6 +82,11 @@ class ConserveMassBot(discord.Client):
                               color=COLORS.get(kind, 0x7F8C8D))
         embed.set_footer(text="Conserve Mass Ops")
         owner = await self._get_owner()
+        icon = ICONS.get(kind)
+        if icon and icon.exists():                       # sent as an attachment: Discord can't reach a LAN address
+            embed.set_thumbnail(url=f"attachment://{icon.name}")
+            await owner.send(embed=embed, file=discord.File(icon, filename=icon.name))
+            return
         await owner.send(embed=embed)
 
     # ------------------------------------------------------------ commands

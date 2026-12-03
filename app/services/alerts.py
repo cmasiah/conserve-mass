@@ -176,4 +176,6 @@ def queue_alerts(db: Session) -> int:
 async def run() -> None:
     with session_scope() as db:
         queue_alerts(db)
+        from app.services import reminders
+        reminders.free_skillpoints(db, utcnow())
         db.commit()
