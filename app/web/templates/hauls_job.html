@@ -73,6 +73,33 @@
   </details>
 </section>
 
+{% if legs %}
+<section class="card" id="deliveries">
+  <div class="sec-head"><h3>Deliveries</h3></div>
+  {% for lg in legs %}
+  {% set short = lg.rows | selectattr('received') | rejectattr('short', 'le', 0) | list | length %}
+  <div class="leg">
+    <div class="leg-head"><strong>{{ lg.froms | join(' + ') }} → {{ lg.drop }}</strong>
+      <span class="small muted">{{ lg.m3 | m3 }} · {{ lg.types }} item type{{ 's' if lg.types != 1 }}</span>
+      <span class="leg-bars">
+        <span class="leg-bar"><span class="small">At {{ lg.drop }} {{ (100 * lg.at_dest_pct) | round(0) | int }}%</span><span class="bar"><span style="width: {{ (100 * lg.at_dest_pct) | round(1) }}%"></span></span></span>
+        <span class="leg-bar"><span class="small">Contracted back there {{ (100 * lg.returned_pct) | round(0) | int }}%</span><span class="bar"><span style="width: {{ (100 * lg.returned_pct) | round(1) }}%"></span></span></span>
+      </span></div>
+    <details class="leg-items"{{ ' open' if short and lg.types <= 12 }}><summary class="small muted">{% if short %}{{ short }} item type{{ 's' if short != 1 }} not at {{ lg.drop }} yet{% else %}Everything asked is at {{ lg.drop }}{% endif %}</summary>
+      <div class="leg-scroll"><table class="compact" data-nosort>
+        <thead><tr><th>Item</th><th class="num">Asked</th><th class="num">At {{ lg.drop }}</th><th class="num">Contracted back</th><th></th></tr></thead>
+        <tbody>{% for r in lg.rows %}
+          <tr><td>{{ r.name }}</td><td class="num">{{ '{:,}'.format(r.received) }}{% if r.awaiting %} <span class="small muted">+{{ '{:,}'.format(r.awaiting) }} to accept</span>{% endif %}</td>
+            <td class="num">{{ '{:,}'.format(r.at_dest) }}</td><td class="num">{{ '{:,}'.format(r.returned) }}</td>
+            <td class="small">{% if not r.received %}<span class="muted">not accepted yet</span>{% elif r.returned >= r.received %}<span class="ok-text">✓ contracted back</span>{% elif r.at_dest >= r.received %}<span class="warn-text">there · not contracted back</span>{% else %}<span class="bad-text">{{ '{:,}'.format(r.short) }} short</span>{% endif %}</td></tr>
+        {% endfor %}</tbody></table></div>
+    </details>
+  </div>
+  {% endfor %}
+  <p class="small muted">A delivery is each pickup's goods going to its own drop-off. Items count as arrived when they're in a return contract made in that system, or in corp assets there for pickups you've marked Done. Matched by item and quantity.</p>
+</section>
+{% endif %}
+
 <section class="fold open" data-fold="job-items" id="items" data-tt data-tt-size="25">
   <button type="button" class="fold-head">
     <svg class="fold-chev" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 6l6 6-6 6"/></svg>

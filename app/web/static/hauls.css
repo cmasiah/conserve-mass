@@ -226,3 +226,11 @@ form.lad button { margin-top: 4px; }
 .stations-h { margin: 0; font-size: 30px; line-height: 1.1; text-transform: none; letter-spacing: 0; color: var(--text); }
 #pickups { padding-top: 10px; }
 #pickups .sec-head { margin-bottom: 10px; }
+
+/* Deliveries: what was asked per drop-off and what has reached it */
+.leg { padding: 8px 0; border-top: 1px solid var(--line); }
+.leg:first-of-type { border-top: 0; }
+.leg-head { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; font-size: 15px; }
+.leg-bars { margin-left: auto; display: flex; gap: 16px; flex-wrap: wrap; }
+.leg-bar { display: flex; flex-direction: column; gap: 2px; min-width: 190px; }
+.leg-scroll { max-height: 340px; overflow: auto; margin-top: 4px; }
