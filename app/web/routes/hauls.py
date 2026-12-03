@@ -481,6 +481,11 @@ async def planner(request: Request, job: int = 0, frm: str = "", to: str = "",
         hp.attach_manifests(db, data, sel, pilots, taken)
         map_json, map_steps = hp.map_payload(db, data)
         data["timeline"] = hp.timeline(data)
+        from app.services import prices as _prices
+        _fids = {ft for c in data["timeline"] for ft in c.get("fuel", {})}
+        fuel_px = _prices.jita_buy(db, _fids) if _fids else {}
+        for c in data["timeline"]:
+            c["fuel_isk"] = sum(v * fuel_px.get(ft, 0) for ft, v in c.get("fuel", {}).items())
     sysname = {s.system_id: s.name for s in db.scalars(select(MapSystem).where(
         MapSystem.system_id.in_({v for v in (st.get("via") or {}).values()} | {x for x in [dest_id, end_id] if x}
                                 | {s_.drop for s_ in stops if s_.drop})))}
@@ -489,7 +494,7 @@ async def planner(request: Request, job: int = 0, frm: str = "", to: str = "",
                   custom_from=sysname_of(db, (custom or {}).get("sys")), custom_to=sysname_of(db, (custom or {}).get("to")),
                   picked=picked, pilots_all=profs, use=use, pos=pos, hubs=hubs, dest_choices=_dest_options(db, hubs, sel, dest_id), dest_id=dest_id, multi=bool(not picked_dest and len({s_.drop or dest_id for s_ in sel}) > 1),
                   start=start, end=end, end_id=end_id, data=data, price=price, map_json=map_json,
-                  map_steps=map_steps, sysname=sysname, inc=jsvc.incursions(db), summaries={j.id: hauls.summary(db, j) for j in open_jobs},
+                  map_steps=map_steps, sysname=sysname, iso_name={k: v.split()[0] for k, v in __import__('app.services.jump', fromlist=['ISOTOPES']).ISOTOPES.items()}, jf_img="https://images.evetech.net", inc=jsvc.incursions(db), summaries={j.id: hauls.summary(db, j) for j in open_jobs},
                   now=utcnow(), ISOTOPES=jsvc.ISOTOPES)
 
 

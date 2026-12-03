@@ -39,10 +39,16 @@ def test_structure_403s_back_off_and_skip_characters_already_refused(db, monkeyp
     loc.resolved_at = utcnow() - timedelta(hours=13)
     lookup()
     assert len(calls) == 1 and loc.access_fails == 2
-    # Each failure doubles the wait, up to 30 days.
+    # Each failure doubles the wait; after five failed rounds it stops asking for good.
     assert resolver.retry_wait(loc) == timedelta(days=1)
-    loc.access_fails = 20
-    assert resolver.retry_wait(loc) == timedelta(days=30)
+    loc.access_fails = 4
+    assert resolver.retry_wait(loc) == timedelta(days=4)
+    loc.access_fails = resolver.GIVE_UP_AFTER
+    assert resolver.retry_wait(loc) == resolver.NEVER and resolver.gave_up(loc)
+    calls.clear()
+    loc.resolved_at = utcnow() - timedelta(days=400)
+    lookup()
+    assert calls == []                      # nobody new to ask: it stays stopped
     # A new character gets asked; one that can dock clears the record.
     monkeypatch.setattr(resolver, "structure_readers",
                         lambda db, prefer=(): [(1, "A"), (2, "B"), (3, "C"), (4, "D")])

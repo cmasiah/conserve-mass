@@ -24,6 +24,7 @@ from app.security import require_csrf, require_user
 from app.services.backup import run_backup
 from app.services.customers import FINISHED, customer_stats
 from app.services import characters as char_svc, corps as corps_svc, home as home_svc, sync_info, updater, version
+from app.services import structures as structures_svc
 from app.services.notifier import cancel_for_subject, enqueue, group_for_display
 from app.web.templating import flash, render
 
@@ -562,7 +563,8 @@ async def system(request: Request, db: Session = Depends(get_db)):
                   ver=await version.check(), upd=updater.status(), now=utcnow(),
                   esi_usage=esi_usage.summary(), esi_expected=sync_info.expected_per_hour(db),
                   esi_limits=esi_usage.limits(),
-                  char_names={c.character_id: c.name for c in db.scalars(select(Character))})
+                  char_names={c.character_id: c.name for c in db.scalars(select(Character))},
+                  unnamed=structures_svc.unnamed(db))
 
 
 @router.post("/system/check-updates")
@@ -641,6 +643,20 @@ def sync_now(request: Request, csrf: str = Form(""), back: str = Form(""), db: S
     trigger_sync_now()
     flash(request, sync_info.pressed_message(db, "contracts"))
     return _redirect(back if back.startswith("/") and not back.startswith("//") else "/hauling")
+
+
+@router.post("/system/structures/{location_id}/{action}")
+def structure_action(location_id: int, action: str, request: Request, csrf: str = Form(""),
+                     db: Session = Depends(get_db)):
+    """Per unnamed structure: stop asking ESI about it for good, or ask again from scratch."""
+    require_csrf(request, csrf)
+    from app.services import structures
+    if action == "stop" and structures.stop_asking(db, location_id):
+        flash(request, "Stopped asking about that structure.")
+    elif action == "retry" and structures.try_again(db, location_id):
+        flash(request, "It will be asked about again on the next sync.")
+    db.commit()
+    return _redirect("/system#structures")
 
 
 @router.get("/system/sync-status")

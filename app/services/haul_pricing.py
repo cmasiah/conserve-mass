@@ -138,6 +138,7 @@ def estimate_rest(db: Session, job: BulkJob) -> dict | None:
     m3 = sum(s.m3 for s in stops)
     out = price_breakdown(db, data["totals"], sum(s.value for s in stops), m3)
     out["trips"] = data["totals"]["trips"]
+    out["pilots"] = list(dict.fromkeys(j["pilot"] for tr in data["trips"] for j in tr["jfs"]))
     out["route"] = route_line(data)
     out["unreachable"] = data["unreachable"]
     return out

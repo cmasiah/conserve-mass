@@ -38,14 +38,17 @@ def _route(trip):
     return [s["to"] for s in trip["steps"] if s["kind"] == "jump"]
 
 
-def test_small_pickup_sends_one_jf_and_a_big_one_the_fleet(db):
+def test_every_ticked_jf_flies_and_shares_the_load_unless_you_set_the_count(db):
     _world(db)
     fleet = [nomad("A", 1), nomad("B", 2), nomad("C", 3)]
     out = _plan(db, [_stop(10, 3, "B", 200_000), _stop(11, 5, "D", 900_000)], fleet,
                 start={1: 4, 2: 4, 3: 4})
     by_pick = {t["stops"][0]["system"]: t for t in out["trips"]}
-    assert [j["pilot"] for j in by_pick["B"]["jfs"]] == ["A"]          # one JF carries 200k
+    assert len(by_pick["B"]["jfs"]) == 3                               # ticked = used, load shared
+    assert [j["m3"] for j in by_pick["B"]["jfs"]] == pytest.approx([66_667] * 3, abs=2)
     assert len(by_pick["D"]["jfs"]) == 3 and by_pick["D"]["m3"] == 900_000
+    one = _plan(db, [_stop(10, 3, "B", 200_000)], fleet, start={1: 4, 2: 4, 3: 4}, jfs_at={10: 1})
+    assert [j["pilot"] for j in one["trips"][0]["jfs"]] == ["A"]       # you asked for one there
     assert all(t["steps"][-1]["kind"] == "unload" for t in out["trips"])
     assert out["totals"]["m3"] == 1_100_000 and out["totals"]["trips"] == 2
 
@@ -54,7 +57,49 @@ def test_a_pickup_bigger_than_the_fleet_takes_several_trips(db):
     _world(db)
     out = _plan(db, [_stop(10, 5, "D", 1_500_000)], [nomad("A", 1), nomad("B", 2)], start={1: 4, 2: 4})
     assert [t["m3"] for t in out["trips"]] == pytest.approx([687_407, 687_407, 125_185], abs=2)
-    assert len(out["trips"][-1]["jfs"]) == 1
+    assert len(out["trips"][-1]["jfs"]) == 2
+
+
+def test_pilot_cards_and_ticking_a_pilot_spreads_the_load(client, seeded, monkeypatch):
+    import re
+    from app.services import jump as jsvc
+    job = _planner_world(seeded, monkeypatch)
+    pilots = [nomad("Hauler A", 1), nomad("Hauler B", 2), nomad("Hauler C", 3)]
+
+    async def no_net(*a, **k):
+        return None
+    monkeypatch.setattr(jsvc, "ensure_incursions", no_net)
+    monkeypatch.setattr(jsvc, "profiles", lambda db, enabled_only=False: pilots)
+    page = client.get(f"/hauls/plan?job={job.id}").text
+    assert page.count('class="jfc on"') == 3 and "jfc-check" in page and "/portrait?size=64" in page
+    form = re.search(r'<form[^>]*id="setup".*?</form>', page, re.S).group(0)
+    token = re.search(r'name="csrf" value="([^"]+)"', form).group(1)
+
+    def post(ids):
+        client.post("/hauls/plan", data={"csrf": token, "jobs_form": "1", "route_form": "1", "job": str(job.id),
+                                         "dest": "", "start": "home", "end": "home", "pilot": [str(i) for i in ids]})
+        return client.get("/hauls/plan").text
+    two = post([1, 2])
+    assert two.count('class="jfc on"') == 2 and "Hauler C" in two
+    three = post([1, 2, 3])
+    assert three.count('class="jfc on"') == 3
+    assert "(Hauler A, Hauler B, Hauler C)" in three or "Hauler C" in three.split("Trips")[-1]
+    one = post([1])
+    assert one.count('class="jfc on"') == 1 and "1 JF (Hauler A)" in one
+
+
+def test_pilots_jumping_the_same_hop_are_one_step_with_their_fuel(db):
+    from app.services.haul_plan import timeline
+    _world(db)
+    fleet = [nomad("A", 1), nomad("B", 2)]
+    out = _plan(db, [_stop(10, 3, "B", 300_000)], fleet, start={1: 1, 2: 1})
+    jumps = [s for s in out["trips"][0]["steps"] if s["kind"] == "jump"]
+    cards = timeline(out)
+    first = cards[0]
+    assert first["kind"] == "jump" and first["kicker"].startswith("Trip 1 start") and "load" in first["kicker"]
+    assert sorted(first["pilots"]) == ["A", "B"] and first["all"] and first["trip"] == 1
+    assert len([c for c in cards if c["kind"] == "jump"]) < len(jumps)       # fewer cards than raw jumps
+    assert first["fuel"] and sum(first["fuel"].values()) > 0 and first["m3"] == 300_000
 
 
 def test_chaining_only_when_it_saves_jumps(db):
@@ -121,13 +166,13 @@ def test_planner_page_plans_tweaks_and_trip_done(client, seeded, monkeypatch):
     page = client.get(f"/hauls/plan?job={job.id}").text
     assert "Haul planner" in page and "LJ-TZW" in page and "Y-2ANO" in page
     assert "Trip 1" in page and "What to charge" in page and "jmap-data" in page
-    assert "Unload at <strong>C-N4OD</strong>" in page
+    assert "<dt>Unload</dt>" in page and "<strong>C-N4OD</strong>" in page
     csrf = re.search(r'name="csrf" value="([^"]+)"', page).group(1)
     # Leave Y-2ANO for another night; send 1 JF to LJ-TZW via Y-2ANO (it starts at AC2E-3).
     client.post("/hauls/plan", data={"csrf": csrf, "stops_form": "1", "stop": ["5001"], "shown": ["5001", "5002"],
                                      "jfs_5001": "1", "via_5001": "Y-2ANO"})
     page = client.get("/hauls/plan").text
-    assert page.count("trip-card") == 2 and "Jump to <strong>Y-2ANO</strong>" in page      # the trip, then the way home (the default)
+    assert page.count("trip-card") == 2 and "<dt>Jump</dt>" in page and "<dt>Fuel</dt>" in page      # the trip, then the way home (the default)
     # Fly it: the pickup is cleared on the job and drops out of the next plan.
     client.post("/hauls/plan/done", data={"csrf": csrf, "stop": ["5001:50000"]})
     seeded.expire_all()
@@ -605,6 +650,8 @@ def test_job_page_header_stations_copy_and_sync(client, seeded, monkeypatch):
     assert "stage-banner" in page and "Stations" in page and "Pickups</h3>" not in page
     assert 'class="job-name"' in page and "Copy items" in page and "sync-now" in page
     assert "Hover a pickup" not in page and "Done?" in page
+    assert page.count('class="cv" data-copy=') >= 2            # contract m3 and value copy on click
+    assert "<strong>Pilots</strong>" in page and "<strong>Fuel</strong>" in page
     csrf = re.search(r'name="csrf" value="([^"]+)"', page).group(1)
     r = client.post("/system/sync-now", data={"csrf": csrf, "back": f"/contracts/bulk/{job.id}"}, follow_redirects=False)
     assert r.headers["location"] == f"/contracts/bulk/{job.id}"
