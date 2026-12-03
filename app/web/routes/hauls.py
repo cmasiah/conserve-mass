@@ -89,6 +89,21 @@ def _dest_choices(db, job):
     return hubs_
 
 
+def _dest_options(db, hubs_, stops, dest_id):
+    """Drop-offs the Deliver to box can pick: your hubs plus the systems the picked contracts
+    (or the job) already go to, so a drop-off like R3W isn't swapped for a hub when you tweak
+    the pilots."""
+    out = list(hubs_)
+    have = {h.system_id for h in out}
+    for sid in [dest_id] + [s_.drop for s_ in stops]:
+        if sid and sid not in have:
+            m = db.get(MapSystem, sid)
+            if m:
+                out.append(m)
+                have.add(sid)
+    return out
+
+
 def _acct(legs: list[dict]) -> dict | None:
     """All legs together: share at their drop-offs, share contracted back there, item types short."""
     have = [lg for lg in legs if lg["m3"]]
@@ -472,7 +487,7 @@ async def planner(request: Request, job: int = 0, frm: str = "", to: str = "",
     return render(request, "hauls_plan.html", st=st, open_jobs=open_jobs, chosen=chosen, stops=stops,
                   open_couriers=open_couriers, courier_ids=courier_ids, custom=custom,
                   custom_from=sysname_of(db, (custom or {}).get("sys")), custom_to=sysname_of(db, (custom or {}).get("to")),
-                  picked=picked, pilots_all=profs, use=use, pos=pos, hubs=hubs, dest_id=dest_id, multi=bool(not picked_dest and len({s_.drop or dest_id for s_ in sel}) > 1),
+                  picked=picked, pilots_all=profs, use=use, pos=pos, hubs=hubs, dest_choices=_dest_options(db, hubs, sel, dest_id), dest_id=dest_id, multi=bool(not picked_dest and len({s_.drop or dest_id for s_ in sel}) > 1),
                   start=start, end=end, end_id=end_id, data=data, price=price, map_json=map_json,
                   map_steps=map_steps, sysname=sysname, inc=jsvc.incursions(db), summaries={j.id: hauls.summary(db, j) for j in open_jobs},
                   now=utcnow(), ISOTOPES=jsvc.ISOTOPES)
