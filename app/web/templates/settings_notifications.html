@@ -36,6 +36,14 @@
           <span class="expiry-input"><input type="number" name="expiry_hours" min="1" max="720" value="{{ expiry_hours }}"> hours</span></label>
       {% endif %}
 
+      {% if group == 'Reminders' %}
+        <div class="expiry-row"><span><strong>Your time</strong>
+          <span class="small muted">Reminders only arrive between these hours in your time zone. The zone is picked up from this browser the first time you open the page.</span></span>
+          <span class="expiry-input"><input type="text" name="reminder_tz" id="reminder-tz" value="{{ reminder_tz }}" placeholder="Time zone, e.g. America/New_York" size="22" autocomplete="off">
+            <input type="number" name="awake_from" min="0" max="23" value="{{ awake_from }}"> to <input type="number" name="awake_to" min="0" max="23" value="{{ awake_to }}"> h</span></div>
+        {% if not reminder_tz %}<p class="small warn-text">No time zone yet: weekly reminders stay quiet until one is saved.</p>{% endif %}
+      {% endif %}
+
       {% if group == 'Industry' %}
         {% set watched = items | selectattr('0.key', 'equalto', 'industry_job_ready') | list %}
         <div class="watch">
@@ -97,6 +105,18 @@
   form.addEventListener('reset', () => setTimeout(() => {
     dirty.textContent = 'No unsaved changes'; dirty.classList.remove('warn-text'); undo.disabled = true; drawChips();
   }));
+})();
+// First visit: remember this browser's time zone so weekly reminders know when you are awake.
+(() => {
+  const el = document.getElementById('reminder-tz');
+  if (!el || el.value) return;
+  let tz = ''; try { tz = Intl.DateTimeFormat().resolvedOptions().timeZone || ''; } catch (e) { return; }
+  if (!tz) return;
+  el.value = tz;
+  fetch('/settings/notifications/tz', { method: 'POST', credentials: 'same-origin',
+    headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+    body: 'csrf=' + encodeURIComponent(form.querySelector('[name=csrf]').value) + '&tz=' + encodeURIComponent(tz) })
+    .then(() => { const w = el.closest('section').querySelector('.warn-text'); if (w) w.remove(); });
 })();
 </script>
 {% endblock %}

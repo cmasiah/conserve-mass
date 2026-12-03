@@ -25,3 +25,13 @@ async def save_notifications(request: Request, db: Session = Depends(get_db)):
     await run_in_threadpool(prefs.save, db, {k: str(v) for k, v in form.items()})
     flash(request, "Notification preferences saved.")
     return RedirectResponse("/settings/notifications", status_code=303)
+
+
+@router.post("/notifications/tz")
+async def remember_timezone(request: Request, db: Session = Depends(get_db)):
+    """Saves this browser's time zone the first time, if none is saved (used by weekly reminders)."""
+    form = await request.form()
+    require_csrf(request, form.get("csrf"))
+    if not prefs.reminder_clock(db)[0]:
+        await run_in_threadpool(prefs.set_timezone, db, str(form.get("tz", "")))
+    return {"ok": True}

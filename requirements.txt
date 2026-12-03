@@ -11,3 +11,4 @@ apscheduler==3.11.*
 discord.py==2.4.*
 cryptography==44.*
 pyjwt[crypto]==2.10.*
+tzdata

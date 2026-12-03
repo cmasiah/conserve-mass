@@ -43,6 +43,9 @@ KINDS: list[Kind] = [
          "An item exchange to the corp from someone not on your bulk requesters list (or one that "
          "asks for payment) arrived and needs you to take it in. One message per issuer per hour.",
          "Hauling"),
+    Kind("sp_free", "Free skillpoints (every Tuesday)",
+         "A reminder to claim the free skillpoints in the New Eden Store. Sent once each Tuesday, during your waking hours.",
+         "Reminders"),
     Kind("bulk_expiring", "Bulk job contracts expiring soon",
          "Some of a bulk job's contracts are still unaccepted and expire within the "
          "warning window below.", "Hauling", default=False),
@@ -219,6 +222,32 @@ def _set(db: Session, key: str, value: str) -> None:
     db.add(row)
 
 
+def reminder_clock(db: Session) -> tuple[str, int, int]:
+    """(time zone name or '', first hour, last hour) for weekly reminders. Set on the
+    Notifications page (never in code), so a reminder arrives while you are awake."""
+    v = _load(db)
+
+    def hour(key: str, default: int) -> int:
+        try:
+            return max(0, min(23, int(v.get(PREFIX + key, default))))
+        except (TypeError, ValueError):
+            return default
+    return (v.get(PREFIX + "tz", "") or "").strip(), hour("awake_from", 9), hour("awake_to", 21)
+
+
+def set_timezone(db: Session, tz: str) -> bool:
+    """Save a time zone name on its own (the full save resets every switch it isn't sent)."""
+    try:
+        from zoneinfo import ZoneInfo
+        ZoneInfo(tz)
+    except Exception:  # noqa: BLE001
+        return False
+    _set(db, "tz", tz)
+    db.commit()
+    invalidate()
+    return True
+
+
 def save(db: Session, form: dict[str, str]) -> None:
     """form: submitted checkbox names (present = on) plus 'industry_keywords'."""
     for sw in SWITCHES:
@@ -228,6 +257,17 @@ def save(db: Session, form: dict[str, str]) -> None:
     for key in INDUSTRY_RULES:
         _set(db, f"industry:{key}", "1" if form.get(f"rule_{key}") else "0")
     _set(db, "industry:keywords", (form.get("industry_keywords") or "").strip()[:1000])
+    tz = (form.get("reminder_tz") or "").strip()
+    if tz:
+        try:
+            from zoneinfo import ZoneInfo
+            ZoneInfo(tz)
+            _set(db, "tz", tz)
+        except Exception:  # noqa: BLE001 — unknown name: keep what was saved
+            pass
+    for f, key in (("awake_from", "awake_from"), ("awake_to", "awake_to")):
+        if (form.get(f) or "").strip().isdigit():
+            _set(db, key, str(max(0, min(23, int(form[f])))))
     hours = (form.get("expiry_hours") or "").strip()
     if hours.isdigit():
         _set(db, "expiry_hours", str(max(1, min(720, int(hours)))))
@@ -247,4 +287,6 @@ def snapshot(db: Session) -> dict:
     return {"groups": groups,
             "rules": [(key, r.label, RULE_HELP.get(key) or ", ".join(sorted(r.groups)),
                        key in rules) for key, r in INDUSTRY_RULES.items()],
-            "keywords": keywords, "expiry_hours": expiry_hours(db)}
+            "keywords": keywords, "expiry_hours": expiry_hours(db),
+            "reminder_tz": reminder_clock(db)[0], "awake_from": reminder_clock(db)[1],
+            "awake_to": reminder_clock(db)[2]}
