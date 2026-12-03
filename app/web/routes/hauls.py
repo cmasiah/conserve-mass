@@ -354,13 +354,14 @@ async def planner(request: Request, job: int = 0, frm: str = "", to: str = "",
     if job and job in open_ids and job not in chosen:
         chosen.append(job)
         st["jobs"] = chosen
+        st["off"] = []                    # a job opened from its page: all its pickups ticked
         _save_opts(db, st)
     if frm or to:                         # from the Route calculator: a one-off run, both ends typed
         from app.services.jump import find_system
         a, b = find_system(db, frm) if frm else None, find_system(db, to) if to else None
         st["custom"] = {"sys": a.system_id if a else None, "to": b.system_id if b else None,
                         "m3": (st.get("custom") or {}).get("m3", 0), "value": (st.get("custom") or {}).get("value", 0)}
-        st["jobs"], st["couriers"], st["stops"] = [], [], None
+        st["jobs"], st["couriers"], st["off"] = [], [], []
         chosen = []
         _save_opts(db, st)
     courier_ids = [int(i) for i in st.get("couriers", [])]
@@ -386,7 +387,8 @@ async def planner(request: Request, job: int = 0, frm: str = "", to: str = "",
     taken = {int(k): v for k, v in (st.get("taken") or {}).items()}
     for s in stops:                       # part of a big pickup already hauled this session
         s.m3 = max(0.0, s.m3 - taken.get(s.key, 0))
-    picked = set(st["stops"]) if st.get("stops") is not None else {s.key for s in stops}
+    off = {int(k) for k in (st.get("off") or [])}      # pickups you left for another night
+    picked = {s.key for s in stops if s.key not in off}
     sel = [s for s in stops if s.key in picked]
     hubs = bulk.hub_systems(db)
     first_job = db.get(BulkJob, chosen[0]) if chosen else None
@@ -497,9 +499,11 @@ async def planner_save(request: Request, db: Session = Depends(get_db)):
                       "m3": _num_or_zero(form.get("custom_m3")), "value": _isk(str(form.get("custom_value", ""))) or 0.0}
         if (jobs, couriers, custom) != (st.get("jobs") or [], st.get("couriers") or [], st.get("custom")):
             st["jobs"], st["couriers"], st["custom"] = jobs, couriers, custom
-            st["stops"] = None                        # new picks: every pickup again
+            st["off"] = []                            # new picks: every pickup again
     if "stops_form" in form:
-        st["stops"] = [int(x) for x in form.getlist("stop") if str(x).isdigit()]
+        on = {int(x) for x in form.getlist("stop") if str(x).isdigit()}
+        shown = {int(x) for x in form.getlist("shown") if str(x).isdigit()}
+        st["off"] = sorted((set(st.get("off") or []) - shown) | (shown - on))
         st["jfs_at"] = {k[4:]: int(v) for k, v in form.items() if k.startswith("jfs_") and str(v).isdigit() and int(v) > 0}
         via = {}
         for k, v in form.items():
@@ -579,7 +583,7 @@ def planner_reset(request: Request, csrf: str = Form(""), db: Session = Depends(
     st = _opts(db)
     for k in ("order", "jfs_at", "via"):
         st.pop(k, None)
-    st["stops"] = None
+    st["off"] = []
     _save_opts(db, st)
     db.commit()
     return _back("/hauls/plan")

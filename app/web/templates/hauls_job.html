@@ -13,7 +13,7 @@
   {% if s.dest_incursion or s.incursion %}<span class="pill small incursion" title="Active incursion: no cyno, and incursion rats on the gates">Incursion</span>{% endif %}
   <div class="head-end">
     <button type="button" class="job-code" data-copy="{{ job.code }}" title="Put this in the Description of every return contract for this job. Click to copy."><span class="lbl">Code:</span> {{ job.code }} <span class="small muted">copy</span></button>
-    <a class="btn primary" href="/hauls/plan?job={{ job.id }}">Plan haul</a>
+    <a class="btn primary" href="/hauls/plan?job={{ job.id }}">Open route</a>
   </div>
 </div>
 
@@ -171,6 +171,7 @@
       {% if q.rest %}
       <tr><td>Still to haul <span class="small muted">· {{ q.rest.m3 | m3 }} in {{ q.rest.trips }} trip{{ 's' if q.rest.trips != 1 }}, {{ q.rest.jumps }} JF jumps (estimate)</span></td><td class="num">{{ q.rest.total | isk }}</td></tr>
       {% if q.rest.unreachable %}<tr><td colspan="2" class="small warn-text">Can't plan: {{ q.rest.unreachable | join(', ') }}</td></tr>{% endif %}
+      {% if q.rest.route %}<tr class="small muted"><td colspan="2"><ol class="route-line">{% for l in q.rest.route %}<li>{% if l.what == 'Home' %}Fly home to <b>{{ l.to }}</b>{% else %}<b>{{ l.frm }}</b> → <b>{{ l.to }}</b> · {{ l.m3 | m3 }}{% if l.m3 %} · {{ l.jfs }} JF{{ 's' if l.jfs != 1 }}{% endif %}{% endif %} · {{ l.jumps }} jump{{ 's' if l.jumps != 1 }}</li>{% endfor %}</ol></td></tr>{% endif %}
       {% elif s.m3_left > 0 %}<tr><td colspan="2" class="small muted">The rest can't be estimated yet (JF pilots or star map missing, or contracts not accepted).</td></tr>{% endif %}
       <tr class="cost-total"><td>Whole job</td><td class="num">{{ q.cost | isk }}</td></tr>
       {% if q.upfront %}

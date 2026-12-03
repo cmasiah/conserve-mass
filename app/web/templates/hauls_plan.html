@@ -67,7 +67,7 @@
     {% set pct = (100 * got / (s.contracts | length)) | round(0) | int if s.contracts else 100 %}
     <div class="pk pk-pick {{ 'on' if on else 'off' }}" style="--fill: {{ pct }}%">
       <label class="pk-main" title="{{ 'Click to leave this one for another night' if on else 'Click to haul this one tonight' }}">
-        <input type="checkbox" name="stop" value="{{ s.key }}" {{ 'checked' if on }} class="pk-cb">
+        <input type="hidden" name="shown" value="{{ s.key }}"><input type="checkbox" name="stop" value="{{ s.key }}" {{ 'checked' if on }} class="pk-cb">
         <span class="pk-ic">
           {% if s.type_id %}<img src="https://images.evetech.net/types/{{ s.type_id }}/render?size=64" width="44" height="44" alt="" loading="lazy">{% else %}<span class="pk-ph">⬡</span>{% endif %}
           <span class="pk-tick" aria-hidden="true">✓</span>

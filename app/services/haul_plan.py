@@ -415,6 +415,204 @@ def _fly_home(db: Session, n: int, fleet: list[_JF], end_id: int, route: _Routes
     return _trip_dict(n, "home", steps, legs, jfs, t0, t, 0, [], {})
 
 
+# ------------------------------------------------------------------ tours (several drop-offs)
+
+@dataclass
+class _Item:
+    stop: Stop
+    sys: int
+    drop: int
+    m3: float
+
+
+def _search_tour(items: list[_Item], start: int, cap: float, dist, end: int | None,
+                 budget: int = 40000) -> tuple[float, list] | None:
+    """The cheapest order of visits for a fleet that flies as one: at each system it
+    drops what's bound there, then loads what's there (up to its hold), and moves on. Cost
+    is jumps. Returns (cost, [(system, [(item, m3 unloaded)], [(item, m3 loaded)])])."""
+    import itertools
+    n = len(items)
+    best: list = [None, None]
+    seen: dict = {}
+    left = [budget]
+
+    def rec(node, rem, onb, cost, visits):
+        if left[0] <= 0 or (best[0] is not None and cost >= best[0]):
+            return
+        left[0] -= 1
+        unl = [(i, onb[i]) for i in range(n) if onb[i] > 1e-6 and items[i].drop == node]
+        onb2 = [0.0 if items[i].drop == node else onb[i] for i in range(n)]
+        free = cap - sum(onb2)
+        here = [i for i in range(n) if items[i].sys == node and rem[i] > 1e-6][:4]
+        for order in (itertools.permutations(here) if here else [()]):
+            rem3, onb3, f, lds = list(rem), list(onb2), free, []
+            for i in order:
+                take = min(rem3[i], f)
+                if take > 1e-6:
+                    rem3[i] -= take
+                    onb3[i] += take
+                    f -= take
+                    lds.append((i, take))
+            if visits and not unl and not lds:
+                continue                              # a stop that does nothing
+            key = (node, tuple(round(x) for x in rem3), tuple(round(x) for x in onb3))
+            if seen.get(key, 1e18) <= cost:
+                continue
+            seen[key] = cost
+            v = visits + [(node, unl, lds)]
+            if not any(x > 1e-6 for x in rem3) and not any(x > 1e-6 for x in onb3):
+                total = cost + (dist(node, end) if end else 0)
+                if best[0] is None or total < best[0]:
+                    best[0], best[1] = total, v
+                continue
+            targets = {items[i].drop for i in range(n) if onb3[i] > 1e-6} | \
+                      {items[i].sys for i in range(n) if rem3[i] > 1e-6}
+            for tn in sorted(targets - {node}, key=lambda x: (dist(node, x), x)):
+                rec(tn, tuple(rem3), tuple(onb3), cost + dist(node, tn) + 0.01, v)
+
+    rec(start, tuple(i.m3 for i in items), tuple(0.0 for _ in items), 0.0, [])
+    return None if best[1] is None else (best[0], best[1])
+
+
+def plan_tour(db: Session, o: Options) -> dict | None:
+    """plan(), for pickups whose goods go to different places. The fleet flies as one and
+    visits systems in the order that needs the fewest jumps: pickups and drop-offs mixed
+    (carry A to B, load there for C, and so on), not one round trip per drop-off. The last
+    leg ends where you asked. None when it can't be planned (the caller falls back)."""
+    from collections import Counter
+    from app.services.jump import incursions
+    fleet = [_JF(p, o.start.get(p.character_id, o.dest_id)) for p in o.pilots]
+    out: dict = {"trips": [], "unreachable": [], "warnings": [], "incursion": [], "dest_incursion": None,
+                 "cynos": [], "dests": []}
+    if not fleet:
+        out["warnings"].append("No JF pilots ready: set them up on Pilots & ships.")
+        return out
+    inc = incursions(db)
+    stops = [s for s in o.stops if s.m3 > 0]
+    blocked = [s for s in stops if s.system_id in inc or (s.drop or o.dest_id) in inc]
+    if blocked:
+        out["incursion"] = sorted({s.system for s in blocked})
+        stops = [s for s in stops if s not in blocked]
+    end_id = None if o.end_id in inc else o.end_id
+    lead = min(fleet, key=lambda j: j.p.range_ly)
+    route = _Routes(db, lead.p)
+    start = Counter(j.pos for j in fleet).most_common(1)[0][0]
+    dist_memo: dict = {}
+
+    def dist(a: int, b: int) -> float:
+        if a == b:
+            return 0.0
+        if (a, b) not in dist_memo:
+            j = _jumps(route, [a, b])
+            dist_memo[(a, b)] = 99.0 if j is None else float(j)
+        return dist_memo[(a, b)]
+
+    items = []
+    for s in stops:
+        d = s.drop or o.dest_id
+        if dist(s.system_id, d) >= 99 or dist(start, s.system_id) >= 99:
+            out["unreachable"].append(s.system)
+        else:
+            items.append(_Item(s, s.system_id, d, s.m3))
+    if not items:
+        return out if out["unreachable"] or out["incursion"] else None
+    cap = sum(_caps(j.p)[0] for j in fleet)
+    found = _search_tour(items, start, cap, dist, end_id)
+    if found is None:
+        return None
+    visits = found[1]
+    names = {m.system_id: m.name for m in db.scalars(select(MapSystem).where(MapSystem.system_id.in_(
+        {v[0] for v in visits} | {start, end_id or start} | {j.pos for j in fleet})))}
+    by_cap = sorted(fleet, key=lambda j: -_caps(j.p)[0])
+
+    def split(total: float) -> dict[int, float]:
+        res, left = {}, total
+        for j in by_cap:
+            take = min(_caps(j.p)[0], left)
+            res[j.p.character_id] = take
+            left -= take
+        return res
+
+    lit: list[int] = []
+    t = 0.0
+    n = 0
+    aboard_total = 0.0
+    onboard: dict[int, float] = {}                # item index -> m3 aboard
+    pre: list[dict] = []
+    pre_legs: list = []
+    for j in fleet:                               # JFs not with the group meet it at the start
+        if j.pos != start:
+            for r in _path(_Routes(db, j.p), [j.pos, start], frozenset(lit)) or []:
+                st, tj = _jump_steps(r, [j], {j.p.character_id: fits(j.p)[0]}, 0.0, lit, False, [j.p.name])
+                pre += st
+                pre_legs.append(("Trip 1 · out", "empty", r))
+                t = max(t, tj)
+    for k, (node, unl, lds) in enumerate(visits[:-1]):
+        n += 1
+        t0 = t if k else 0.0
+        steps = list(pre) if k == 0 else []
+        legs = list(pre_legs) if k == 0 else []
+        stops_out = []
+        for i, m3 in lds:
+            it = items[i]
+            before = split(sum(onboard.values()))
+            onboard[i] = onboard.get(i, 0.0) + m3
+            after = split(sum(onboard.values()))
+            t += STOP_MIN
+            fit_now = {j.p.character_id: smallest_fit(j.p, after[j.p.character_id]) for j in fleet}
+            steps.append({"kind": "load", "at": it.stop.system, "at_id": it.sys, "sec": it.stop.sec,
+                          "type_id": it.stop.type_id, "place": it.stop.place, "structure": it.stop.structure,
+                          "m3": round(m3), "t": round(t, 1),
+                          "per": {j.p.name: round(after[j.p.character_id] - before[j.p.character_id]) for j in fleet},
+                          "econ": [j.p.name for j in fleet if fit_now[j.p.character_id].ore == 0],
+                          "fits": {j.p.name: fit_now[j.p.character_id].label for j in fleet}})
+            stops_out.append({"key": it.stop.key, "system": it.stop.system, "system_id": it.sys,
+                              "place": it.stop.place, "m3": round(m3), "drop": it.drop})
+        carried = sum(onboard.values())
+        load = split(carried)
+        fit_move = {j.p.character_id: smallest_fit(j.p, load[j.p.character_id]) for j in fleet}
+        nxt = visits[k + 1][0]
+        for r in _path(route, [node, nxt], frozenset(lit)) or []:
+            st, t = _jump_steps(r, fleet, fit_move, t, lit, carried > 0)
+            steps += st
+            legs.append((f"Trip {n} · loaded" if carried > 0 else f"Trip {n} · out",
+                         "loaded" if carried > 0 else "empty", r))
+        dropped = visits[k + 1][1]
+        if dropped:
+            t += STOP_MIN
+            ms = db.get(MapSystem, nxt)
+            steps.append({"kind": "unload", "at": names.get(nxt) or str(nxt), "at_id": nxt,
+                          "m3": round(sum(m for _i, m in dropped)), "t": round(t, 1),
+                          "sec": round(ms.security, 1) if ms else None,
+                          "region": (ms.region_name or "") if ms else ""})
+            for i, _m in dropped:
+                onboard.pop(i, None)
+        trip = _trip_dict(n, "haul", steps, legs, fleet, t0, t, carried, stops_out, load)
+        trip["dest_id"], trip["dest"] = nxt, names.get(nxt)
+        out["trips"].append(trip)
+    if end_id and any(j.pos != end_id for j in fleet):
+        trip = _fly_home(db, n + 1, fleet, end_id, route, lit, t, names)
+        if trip:
+            out["trips"].append(trip)
+    if not out["trips"]:
+        return None
+    out["totals"] = _totals(out["trips"])
+    out["totals"]["m3"] = sum(i.m3 for i in items)
+    out["totals"]["trips"] = sum(1 for tr in out["trips"] if tr["kind"] == "haul" and tr["m3"] > 0)
+    drops = list(dict.fromkeys(v[0] for v in visits if v[1]))
+    out["dests"] = drops
+    out["dest_id"] = drops[-1] if drops else o.dest_id
+    out["dest"] = {"system": " · ".join(names.get(d, str(d)) for d in drops), "sec": None, "region": ""}
+    lit_names = {m.system_id: m.name for m in db.scalars(select(MapSystem).where(
+        MapSystem.system_id.in_(set(lit))))} if lit else {}
+    out["cynos"] = [{"system_id": sid, "system": lit_names.get(sid) or str(sid)} for sid in dict.fromkeys(lit)]
+    out["lead"], out["range"] = lead.p.name, lead.p.range_ly
+    if o.jfs_at or o.via:
+        out["warnings"].append("With several drop-offs the planner picks the route itself: "
+                               "JFs per pickup and pinned midpoints don't apply.")
+    return out
+
+
 def plan_multi(db: Session, o: Options) -> dict:
     """plan(), for pickups whose goods go to different places: one leg of the job per
     drop-off, flown in a chain (each starts where the last ended, the first nearest to the
@@ -425,6 +623,9 @@ def plan_multi(db: Session, o: Options) -> dict:
         by.setdefault(s.drop or o.dest_id, []).append(s)
     if len(by) <= 1:
         return plan(db, replace(o, dest_id=next(iter(by), o.dest_id)))
+    tour_plan = plan_tour(db, o)
+    if tour_plan is not None:
+        return tour_plan
     ms = {m.system_id: m for m in db.scalars(select(MapSystem).where(MapSystem.system_id.in_(
         set(by) | {s.system_id for s in o.stops} | set(o.start.values()))))}
     pos = {p.character_id: o.start.get(p.character_id, next(iter(by))) for p in o.pilots}
@@ -559,8 +760,8 @@ def timeline(data: dict) -> list[dict]:
             else:
                 lead = False
                 card = {"kicker": "load" if st["kind"] == "load" else "unload", "kind": st["kind"],
-                        "system": st["at"], "sec": st.get("sec") if st["kind"] == "load" else dest.get("sec"),
-                        "region": "" if st["kind"] == "load" else dest.get("region", ""),
+                        "system": st["at"], "sec": st.get("sec") if st["kind"] == "load" else st.get("sec", dest.get("sec")),
+                        "region": "" if st["kind"] == "load" else st.get("region", dest.get("region", "")),
                         "map": {"kind": "stop", "stop": True, "leg": -1, "index": 0,
                                 "from_id": st.get("at_id"), "to_id": st.get("at_id")}}
                 card.update(_stop_fields(st))

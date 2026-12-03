@@ -199,3 +199,6 @@ form.lad button { margin-top: 4px; }
 .pk-pick.on .pk-check { transform: none; opacity: 1; }
 .pk.done .pk-check { animation: pk-in .25s ease-out; }
 @keyframes pk-in { from { transform: translateX(34px); opacity: 0; } to { transform: none; opacity: 1; } }
+
+.route-line { margin: .2rem 0 0; padding-left: 1.3rem; }
+.route-line li { margin: .1rem 0; }

@@ -124,7 +124,7 @@ def test_planner_page_plans_tweaks_and_trip_done(client, seeded, monkeypatch):
     assert "Unload at <strong>C-N4OD</strong>" in page
     csrf = re.search(r'name="csrf" value="([^"]+)"', page).group(1)
     # Leave Y-2ANO for another night; send 1 JF to LJ-TZW via Y-2ANO (it starts at AC2E-3).
-    client.post("/hauls/plan", data={"csrf": csrf, "stops_form": "1", "stop": ["5001"],
+    client.post("/hauls/plan", data={"csrf": csrf, "stops_form": "1", "stop": ["5001"], "shown": ["5001", "5002"],
                                      "jfs_5001": "1", "via_5001": "Y-2ANO"})
     page = client.get("/hauls/plan").text
     assert page.count("trip-card") == 2 and "Jump to <strong>Y-2ANO</strong>" in page      # the trip, then the way home (the default)
@@ -497,3 +497,26 @@ def test_contracts_with_different_drop_offs_are_read_from_titles_and_planned_as_
     seeded.expire_all()
     assert not seeded.get(Contract, a.contract_id).drop_manual and seeded.get(Contract, a.contract_id).drop_system_id == ids[a.start_location_id]
     assert "Ready to haul" in client.get("/hauling").text
+
+
+def test_pickups_with_different_drop_offs_are_flown_as_one_tour(db):
+    """Two pickups at home bound for B, a small one at C-N bound for B, and a big one at B
+    bound for C-N: carry the home goods to B, take B's goods to C-N, load there for B, back
+    for the rest of B's, then home. Not one round trip per drop-off."""
+    from app.services.haul_plan import Options, plan_multi
+    _world(db)
+    fleet = [nomad("A", 1), nomad("B", 2), nomad("C", 3)]
+
+    def s(key, sid, name, m3, drop):
+        st = _stop(key, sid, name, m3)
+        st.drop = drop
+        return st
+    stops = [s(1, 1, "AC2E-3", 120_000, 3), s(2, 1, "AC2E-3", 110_000, 3),
+             s(3, 4, "C-N4OD", 60_000, 3), s(4, 3, "B", 1_500_000, 4)]
+    out = plan_multi(db, Options(stops=stops, dest_id=4, end_id=1, pilots=fleet, start={1: 1, 2: 1, 3: 1}))
+    haul = [t for t in out["trips"] if t["kind"] == "haul"]
+    assert [(t["steps"][0]["at"] if t["steps"][0]["kind"] == "load" else None) for t in haul][:2] == ["AC2E-3", "B"]
+    assert [t["dest"] for t in haul] == ["B", "C-N4OD", "B", "C-N4OD"]
+    assert out["trips"][-1]["kind"] == "home" and out["trips"][-1]["steps"][-1]["to"] == "AC2E-3"
+    assert out["totals"]["m3"] == 1_790_000
+    assert sum(1 for t in haul for st in t["steps"] if st["kind"] == "load" and st["at"] == "AC2E-3") == 2
