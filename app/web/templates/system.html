@@ -158,6 +158,30 @@
 </div>
 </section>
 
+{% if unnamed %}
+<h2 id="structures">Structures I can't name</h2>
+<div class="card">
+  <p class="small muted">Structures where no linked character is on the docking access list, so ESI refuses to name them.
+    The app asks every character, then waits longer each time (12h, 1d, 2d, 4d) and stops after 5 rounds. Linking a new
+    character gets one more try. "Seen in" shows what points at the structure, which is the best clue to where it is.</p>
+  <table class="compact" data-nosort>
+    <thead><tr><th>Structure ID</th><th>Seen in</th><th>Turned away</th><th>Status</th><th></th></tr></thead>
+    <tbody>
+    {% for u in unnamed %}
+      <tr><td class="mono">{{ u.id }}</td>
+        <td>{{ u.seen | join(' · ') }}</td>
+        <td class="small">{{ u.refused | join(', ') or '—' }}</td>
+        <td class="small {{ 'muted' if u.kind == 'stopped' }}">{{ u.label }}</td>
+        <td class="nowrap">
+          <form class="inline" method="post" action="/system/structures/{{ u.id }}/retry"><input type="hidden" name="csrf" value="{{ csrf }}"><button class="small subtle">Try again</button></form>
+          {% if u.kind != 'stopped' %}<form class="inline" method="post" action="/system/structures/{{ u.id }}/stop"><input type="hidden" name="csrf" value="{{ csrf }}"><button class="small subtle">Stop asking</button></form>{% endif %}
+        </td></tr>
+    {% endfor %}
+    </tbody>
+  </table>
+</div>
+{% endif %}
+
 <h2>ESI usage</h2>
 <div class="grid esi-grid">
   <div class="card">
