@@ -110,7 +110,7 @@
   </div>
 </div>
 <dialog id="char-card" class="char-card-dialog" aria-label="Character details"><div class="cc-body"></div></dialog>
-<div id="char-tab" data-tab="{{ tab }}">
+<div id="char-tab" data-live="tab" data-tab="{{ tab }}">
 {% macro accel_badge(a) -%}{% if a %} <span class="accel-pill" {% if a.ends %}data-ends="{{ a.ends.isoformat() }}"{% endif %}
     title="Cerebral accelerator +{{ a.bonus }}{% if a.ends %} · ends {{ a.ends | dt }}{% endif %}">⚡+{{ a.bonus }}{% if a.left %} · <span class="acc-left">{{ (a.ends | delta) | replace('in ', '') }}</span>{% endif %}</span>{% endif %}
 {%- endmacro %}

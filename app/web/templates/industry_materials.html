@@ -159,9 +159,9 @@
 <script>
 (() => {
   // Shopping list: show / hide the stock levels in place; the address keeps the choice.
-  const root = document.getElementById('materials');
-  const btn = root.querySelector('.shop-toggle');
-  btn.addEventListener('click', () => {
+  document.addEventListener('click', (e) => {
+    const btn = e.target.closest('.shop-toggle'); if (!btn) return;
+    const root = document.getElementById('materials');
     const on = !root.classList.contains('shop-mode');
     root.classList.toggle('shop-mode', on);
     btn.setAttribute('aria-pressed', on);

@@ -27,3 +27,10 @@ def test_sync_status_route(client):
     r = client.get("/system/sync-status?group=industry")
     assert r.status_code == 200
     assert set(r.json()) == {"running", "done_ms", "now_ms"}
+
+
+def test_sync_script_is_shared_not_per_page(client):
+    page = client.get("/industry/jobs").text
+    assert "/static/sync.js" in page
+    assert "__syncTimers" not in page          # the logic lives in one file, not in each page
+    assert client.get("/static/sync.js").status_code == 200
