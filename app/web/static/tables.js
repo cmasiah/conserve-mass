@@ -123,7 +123,9 @@
       if (!head || head.dataset.pgReady) return;
       head.dataset.pgReady = '1';
       head.addEventListener('click', e => {
-        if (e.target.closest('a, button, input, select, textarea, label, details, form')) return;
+        // Leave clicks on the head's own controls alone (the page group around the table is a <details> too).
+        const hit = e.target.closest('a, button, input, select, textarea, label, details, form');
+        if (hit && head.contains(hit)) return;
         const set = new Set(store.get(PG) || []);
         const shut = tb.classList.toggle('closed');
         (shut ? set.add : set.delete).call(set, tb.dataset.g);

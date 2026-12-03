@@ -376,10 +376,6 @@ def _page(loop: asyncio.AbstractEventLoop, request: Request, tab: str, db: Sessi
     from app.models import MfgTask
     if supply.close_arrived_tasks(db):
         db.flush()
-    tasks = list(db.scalars(select(MfgTask).order_by(MfgTask.status.desc(), MfgTask.created_at.desc())))
-    ctx["tasks_open"] = [t for t in tasks if t.status == "open"]
-    ctx["tasks_done"] = [t for t in tasks if t.status == "done"][:10]
-    ctx["task_items"] = {t.id: json.loads(t.items or "[]") for t in tasks}
     stale: set[int] = set()
     deep: set[int] = set()
     if data["rows"] and st.get("blueprints"):
@@ -474,6 +470,24 @@ def _page(loop: asyncio.AbstractEventLoop, request: Request, tab: str, db: Sessi
             ctx["home_system"] = info.get("system", "")
             if res.react_site:
                 ctx["react_label"] = supply.site_info(db, {res.react_site})[res.react_site]["name"]
+    res = ctx.get("res")
+    if res is not None:
+        from app.services import mfg_tasks
+        proj = next((p for p in ctx["projects"] if p.id == data.get("project_id")), None)
+        buy = [{"type_id": t, "name": res.names.get(t, str(t)), "qty": ctx["buffered"][t]}
+               for t, n in sorted(res.plan.buy.items(), key=lambda kv: res.names.get(kv[0], "")) if n > 0]
+        bp_missing = [d for d in res.coverage if d["status"] not in ("original", "covered")]
+        bp_names = mfg.names(db, {d["blueprint_type_id"] for d in bp_missing})
+        bps = [{"type_id": d["blueprint_type_id"], "name": bp_names.get(d["blueprint_type_id"], str(d["blueprint_type_id"])),
+                "qty": d["short_runs"]} for d in bp_missing]
+        mfg_tasks.sync_plan_tasks(db, (proj.name if proj else "Unsaved build"), buy,
+                                  res.material_cost + (ctx.get("buffer_isk") or 0), bps)
+        db.flush()
+    tasks = list(db.scalars(select(MfgTask).order_by(MfgTask.status.desc(), MfgTask.created_at.desc())))
+    kind_order = {"shop": 0, "bp": 1, "haul": 2}
+    ctx["tasks_open"] = sorted((t for t in tasks if t.status == "open"), key=lambda t: kind_order.get(t.kind, 9))
+    ctx["tasks_done"] = [t for t in tasks if t.status == "done"][:10]
+    ctx["task_items"] = {t.id: json.loads(t.items or "[]") for t in tasks}
     db.commit()
     _refresh_prices(loop, stale)
     if data["rows"] and st.get("blueprints") and ctx.get("res") is not None and deep:
@@ -1258,7 +1272,19 @@ def create_haul_tasks(request: Request, csrf: str = Form(""), db: Session = Depe
                        baseline=json.dumps({str(r["type_id"]): here.get(r["type_id"], 0) for r in h["items"]})))
     db.commit()
     flash(request, f"Added {len(res.hauls)} haul task{'s' if len(res.hauls) != 1 else ''}.")
-    return _back(request, anchor="tasks")
+    return _back(request)
+
+
+@router.post("/tasks-clear")
+def clear_all_tasks(request: Request, csrf: str = Form(""), db: Session = Depends(get_db)):
+    """Clear every open task at once (override)."""
+    from app.services import mfg_tasks
+    require_csrf(request, csrf)
+    n = mfg_tasks.clear_all(db)
+    db.commit()
+    if not n:
+        flash(request, "No open tasks.", "error")
+    return _back(request)
 
 
 @router.post("/tasks/{tid}")
@@ -1271,12 +1297,12 @@ def edit_task(request: Request, tid: int, csrf: str = Form(""), action: str = Fo
         raise HTTPException(404)
     if action == "delete":
         db.delete(t)
-    elif action == "done":
-        t.status, t.done_at, t.done_how = "done", utcnow(), "by hand"
+    elif action in ("done", "clear"):
+        t.status, t.done_at, t.done_how = "done", utcnow(), "by hand" if action == "done" else "cleared"
     elif action == "open":
         t.status, t.done_at, t.done_how = "open", None, ""
     db.commit()
-    return _back(request, anchor="tasks")
+    return _back(request)
 
 
 @router.post("/slots")

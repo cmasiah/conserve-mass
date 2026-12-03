@@ -640,6 +640,7 @@ tr.row-short td:first-child { box-shadow: inset 3px 0 0 #f0a75a; }
 .fp-have { font-size: 13px; line-height: 15px; color: var(--muted); }
 .fp-have strong { font-size: 14px; color: var(--text); }
 .fp-have.ok strong { color: var(--ok); }
+.fp-have.short strong { color: var(--bad, #ef6a5e); }
 .fp-buyline { font-size: 11px; line-height: 13px; color: var(--warn); }
 .fp-badge.tipped { pointer-events: auto; cursor: help; }
 .fp-ic .fp-badge.ship { top: -5px; left: auto; right: -5px; background: var(--accent-2, #4fb3d9); }
@@ -695,7 +696,6 @@ tr.row-short td:first-child { box-shadow: inset 3px 0 0 #f0a75a; }
 .wi-main { display: flex; flex-direction: column; flex: 1; min-width: 0; }
 .wi-needs { color: var(--muted); font-style: italic; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .wi-who { display: inline-flex; gap: 3px; }
-.wave-total { text-align: right; padding: 2px 4px; }
 .plan-table { width: 100%; border-collapse: collapse; }
 .plan-table th { text-align: left; padding: 0 8px 6px; font-size: 11px; text-transform: uppercase; letter-spacing: .06em; color: var(--muted); font-weight: 600; white-space: nowrap; }
 .plan-table td { padding: 7px 8px; border-top: 1px solid var(--line); vertical-align: middle; }
@@ -770,3 +770,7 @@ tbody.pg.closed .pg-item { display: none; }
 .pl-opt .small { margin-left: auto; }
 .pl-where option.d-pos { color: #ff7b72; }
 .pl-where option.d-neg { color: #56d364; }
+
+/* Items header: count and finish time sit right behind the title */
+.fold-head.fh-tight .fold-title { flex: none; }
+.fh-done { margin-left: 4px; }

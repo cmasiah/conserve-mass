@@ -94,3 +94,32 @@ body.with-nav aside.side { z-index: 50; }
 .dock-pin[aria-pressed="true"] { filter: none; transform: none; background: rgba(232,163,60,.3); border-color: var(--accent); }
 .dock-pin + .dock-tab { padding-top: 30px; }
 @media (max-width: 860px) { .dock-pin { display: none; } .dock-pin + .dock-tab { padding-top: 12px; } }
+
+/* The tabs read as one attached strip: shared edges, only the outer corners are rounded */
+.dock-tabs { gap: 0; }
+.dock-tab { border-radius: 0; }
+.dock-tab + .dock-tab { border-top: 1px solid rgba(232,163,60,.3); }
+.dock-pin + .dock-tab { border-top-right-radius: 12px; }
+.dock-tab:last-child { border-bottom-right-radius: 12px; }
+
+/* Tasks waiting: the tab stays out and keeps inviting a click until the list is clear */
+.dock-tabs:has(.dock-tab.beckon) { transform: translate(0, -50%); }
+.dock-tab.beckon { animation: dock-beckon 2.2s ease-in-out infinite; color: #ffd9a0; }
+.dock-tab.beckon .dock-tab-n { animation: dock-beckon-n 2.2s ease-in-out infinite; }
+@keyframes dock-beckon {
+  0%, 100% { box-shadow: 4px 4px 14px rgba(0,0,0,.45), 0 0 0 rgba(232,163,60,0); background: rgba(15,19,26,.95); transform: translateX(0); }
+  45% { box-shadow: 4px 4px 14px rgba(0,0,0,.45), 0 0 18px rgba(232,163,60,.75); background: rgba(232,163,60,.22); transform: translateX(7px); }
+  70% { transform: translateX(2px); }
+}
+@keyframes dock-beckon-n { 0%, 100% { transform: scale(1); } 45% { transform: scale(1.3); } }
+.dock-tab.beckon.on { animation: none; transform: none; }
+@media (prefers-reduced-motion: reduce) { .dock-tab.beckon, .dock-tab.beckon .dock-tab-n { animation: none; box-shadow: 0 0 12px rgba(232,163,60,.55); } }
+
+/* Tasks pane */
+.task-list { display: flex; flex-direction: column; gap: 8px; }
+.dock .task { display: flex; flex-direction: column; gap: 8px; padding: 10px 12px; border-radius: 14px;
+  background: rgba(255,255,255,.04); border: 1px solid rgba(255,255,255,.07); }
+.dock .task.done { flex-direction: row; justify-content: space-between; align-items: center; opacity: .75; }
+.dock .task-act { display: flex; gap: 6px; flex-wrap: wrap; align-items: center; }
+.dock .task-items { margin: 4px 0 0; padding-left: 18px; columns: 1; }
+.dock-tab.beckon:hover { animation-play-state: paused; }
