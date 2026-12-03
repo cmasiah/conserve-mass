@@ -235,6 +235,30 @@ def contract_take(request: Request, cid: int, csrf: str = Form(""), target: str 
     return _back(f"/contracts/bulk/{job.id}")
 
 
+@router.post("/hauls/inbox/trust")
+def inbox_trust(request: Request, csrf: str = Form(""), name: str = Form(""),
+                db: Session = Depends(get_db)):
+    """Add a requester to the bulk list and take everything they have in the inbox into one job."""
+    require_csrf(request, csrf)
+    name = " ".join(name.split())
+    if not name:
+        raise HTTPException(400, "Requester name expected")
+    names = bulk.requesters(db)
+    if name.casefold() not in {n.casefold() for n in names}:
+        bulk.save_requesters(db, "\n".join(names + [name]))
+    corp_id = _corp_id(db)
+    taken, job = 0, None
+    for c in sorted(hauls.inbox(db, corp_id, set()), key=lambda c: c.date_issued):
+        if c.from_name.casefold() != name.casefold() or (c.price_isk or 0) > 0:
+            continue
+        job = hauls.take_in(db, c, job)
+        taken += 1
+    db.commit()
+    flash(request, f"{name} is on your bulk list now; {taken} contract{'s' if taken != 1 else ''} taken into "
+                   + (f"job {job.code}." if job else "no job.") + " Items load on the next sync.")
+    return _back(f"/contracts/bulk/{job.id}" if job else "/contracts?view=inbox")
+
+
 @router.post("/hauls/regroup")
 def regroup(request: Request, csrf: str = Form(""), db: Session = Depends(get_db)):
     """Rebuild open, unpaid jobs with the 20-minute rule (your marks are kept)."""

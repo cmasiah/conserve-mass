@@ -475,7 +475,8 @@ document.addEventListener('toggle', async e => {
     q('sc-view').hidden = !on; q('sc-view').innerHTML = '';
     sec.querySelector('.fp-list').hidden = on; q('fp-foot').hidden = on;
     sec.querySelector('[data-chain-back]').hidden = !on;
-    q('fp-title').textContent = on ? 'Supply chain drilldown' : 'Final products';
+    sec.querySelector('[data-chain-top]').hidden = trail.length < 2;
+    q('fp-title').textContent = on ? 'Supply chain drilldown' : 'Product Tree';
     if (on) {
       const copy = node.cloneNode(true);
       // The tile at the top of the view is the item being looked at: clicking it folds or unfolds
@@ -542,8 +543,32 @@ document.addEventListener('toggle', async e => {
     const c = e.target.closest('[data-chain]');
     if (c) { e.preventDefault(); if (trail[trail.length - 1] === c.dataset.chain) return; trail.push(c.dataset.chain); paint(); const s = q('finals'); if (s) s.scrollIntoView({ block: 'nearest' }); return; }
     if (e.target.closest('[data-chain-back]')) { trail.pop(); paint(); }
+    if (e.target.closest('[data-chain-top]')) { trail = []; paint(); }
   });
   window.cmassChain = { restore: () => { if (trail.length) paint(); applyFolds(); bind(); } };
   applyFolds();
   bind();
+})();
+
+// The little chevron at the table's top-left hides just the table (and its copy buttons), keeping the
+// header and Extra line in view. Remembered.
+(() => {
+  const KEY = 'cmass.mfg.tableonly';
+  let st = {};
+  try { st = JSON.parse(localStorage.getItem(KEY)) || {}; } catch (e) { st = {}; }
+  const apply = () => document.querySelectorAll('[data-table-fold]').forEach(b => {
+    const card = document.getElementById(b.dataset.tableFold); if (!card) return;
+    const on = !!st[b.dataset.tableFold];
+    if (card.classList.contains('table-folded') !== on) card.classList.toggle('table-folded', on);
+    const g = on ? '▸' : '▾';
+    if (b.textContent !== g) { b.textContent = g; b.title = on ? 'Show the table' : 'Hide the table'; b.setAttribute('aria-expanded', !on); }
+  });
+  apply();
+  new MutationObserver(apply).observe(document.body, { childList: true, subtree: true });
+  document.addEventListener('click', e => {
+    const b = e.target.closest('[data-table-fold]'); if (!b) return;
+    st[b.dataset.tableFold] = !st[b.dataset.tableFold];
+    try { localStorage.setItem(KEY, JSON.stringify(st)); } catch (err) { /* private mode */ }
+    apply();
+  });
 })();

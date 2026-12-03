@@ -568,6 +568,7 @@ main a.card:hover { background: var(--hov-bg), var(--panel); border-color: var(-
 .update-drop .ud-go { color: #ffc46b; font-weight: 600; text-decoration: underline; }
 .update-drop .ud-x { padding: 0 4px; background: none; border: 0; color: #c9a875; font-size: 13px; cursor: pointer; }
 .update-drop .ud-x:hover { color: #fff; }
+.update-drop .ud-go { text-decoration: none; }
 .update-drop.ud-ok { background: #13261a; color: #c9f2d3; border-color: rgba(63,185,80,.5); }
 .update-drop.ud-ok .ud-icon { background: rgba(63,185,80,.25); color: #7ee2a0; }
 .update-drop.ud-ok .ud-x { color: #8fbf9c; }
@@ -609,3 +610,4 @@ main a.card:hover { background: var(--hov-bg), var(--panel); border-color: var(-
 .ready-haul { display: flex; flex-direction: column; gap: 4px; }
 .ready-row { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 6px 2px; border-bottom: 1px solid var(--line); }
 .ready-row:last-child { border-bottom: 0; }
+.sync-fill.syncing { opacity: .8; cursor: progress; }

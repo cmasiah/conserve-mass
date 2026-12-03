@@ -367,3 +367,24 @@ def test_deleted_return_is_not_counted_and_full_returns_await_acceptance(client,
     assert s["stage"] == "contracted" and hauls.STAGES["contracted"].startswith("Contracted back")
     page = client.get(f"/contracts/bulk/{job.id}").text
     assert "not counted" in page and ">Remove</button>" in page and "Code:</span>" in page
+
+
+def test_unlisted_requester_pings_once_and_can_be_trusted_in_one_click(client, seeded, monkeypatch):
+    from app.models import Contract, Notification
+    from app.services import bulk
+    _map(seeded)
+    _store(seeded, [bulk_raw(1, 5001, 30), bulk_raw(2, 5001, 25), bulk_raw(3, 5002, 20)], authorize=False)
+    pings = [n for n in seeded.scalars(select(Notification)) if n.ref.startswith("inbox:")]
+    assert len(pings) == 1                                            # three contracts, one ping
+    assert not _jobs(seeded)
+    page = client.get("/contracts?view=inbox").text
+    assert "Trust Small Industries Services" in page and "take in 3" in page
+    csrf = _csrf(client)
+    r = client.post("/hauls/inbox/trust", data={"csrf": csrf, "name": "Small Industries Services"},
+                    follow_redirects=False)
+    assert r.status_code == 303
+    seeded.expire_all()
+    assert "Small Industries Services" in bulk.requesters(seeded)
+    jobs = _jobs(seeded)
+    assert [len(j.contracts) for j in jobs] == [3]
+    assert "Trust Small" not in client.get("/contracts?view=inbox").text

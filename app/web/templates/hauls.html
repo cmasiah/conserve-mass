@@ -28,6 +28,12 @@
   <div class="sec-head"><h3>Inbox</h3>
     <span class="small muted">Item exchanges to the corp that aren't in a job: paid ones, or from requesters not on the bulk list. Take in what is bulk work.</span></div>
   {% if inbox %}
+  <div class="inbox-trust small">
+    {% for who, cs in inbox | rejectattr('price_isk') | groupby('from_name') %}
+    <form method="post" action="/hauls/inbox/trust" class="inline"><input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="name" value="{{ who }}">
+      <button class="small primary" title="Adds {{ who }} to your bulk requesters, so their contracts become jobs by themselves from now on, and takes these {{ cs | length }} into one job">Trust {{ who }} · take in {{ cs | length }} ({{ cs | sum(attribute='volume_m3') | m3 }})</button></form>
+    {% endfor %}
+  </div>
   <table class="compact sortable" data-sort-key="hauls-0">
     <thead><tr><th data-sort="text">Issued</th><th data-sort="text">From</th><th data-sort="text">Pickup</th><th class="num" data-sort="num">m³</th><th class="num" data-sort="num">Price / reward</th><th data-sort="text">Description</th><th></th></tr></thead>
     <tbody>

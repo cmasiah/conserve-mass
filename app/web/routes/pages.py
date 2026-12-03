@@ -578,6 +578,13 @@ async def check_updates(request: Request, csrf: str = Form("")):
     return _redirect("/system")
 
 
+@router.get("/system/version-status")
+async def version_status():
+    """Looks at GitHub again (used while a new build is still being made)."""
+    info = await version.check(force=True)
+    return JSONResponse({"update_available": info.update_available, "building": bool(info.building)})
+
+
 @router.get("/system/update-status")
 def update_status():
     st = updater.status()

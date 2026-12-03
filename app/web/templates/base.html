@@ -177,10 +177,9 @@
     <button type="button" class="ud-x" aria-label="Close">✕</button>{% if lv in ('ok', 'update-ok') %}<button type="button" class="ud-peek" aria-label="Show again" title="Show again"></button>{% endif %}</div>
   {% endif %}
   {% set vi = version_info() %}
-  {% if vi.update_available and request.url.path in ('/', '/system') and not (flash and flash.level in ('update', 'update-ok')) %}
-  <div class="update-drop" role="status" data-key="upd:{{ vi.available_text }}" data-autohide="5"><span class="ud-icon">⬆</span>
-    <span>{{ vi.available_text }}</span>
-    {% if request.url.path != '/system' %}<a class="ud-go" href="/system">View</a>{% endif %}
+  {% if vi.update_available and not (flash and flash.level in ('update', 'update-ok')) %}
+  <div class="update-drop ud-version" role="status" data-key="upd:{{ vi.available_text }}" data-autohide="5" data-once="1"><span class="ud-icon">⬆</span>
+    <a class="ud-go" href="/system" title="Open the System page to update">{{ vi.available_text }}</a>
     <button type="button" class="ud-x" aria-label="Dismiss">✕</button><button type="button" class="ud-peek" aria-label="Show again" title="Show again"></button></div>
   {% endif %}
   <script>
@@ -188,12 +187,21 @@
     document.querySelectorAll('.update-drop').forEach(el => {
       const key = el.dataset.key;
       try { if (key && sessionStorage.getItem(key)) { el.remove(); return; } } catch (e) {}
-      requestAnimationFrame(() => setTimeout(() => el.classList.add('in'), 60));
+      // The version banner shows once per browser session, then stays tucked away (its small tab
+      // is still there) on every page you open after that.
+      const onceKey = el.dataset.once && key ? 'seen:' + key : '';
+      let seen = false;
+      try { seen = !!(onceKey && localStorage.getItem(onceKey)); } catch (e) {}
+      if (seen) { el.classList.add('peek'); }
+      else {
+        requestAnimationFrame(() => setTimeout(() => el.classList.add('in'), 60));
+        try { if (onceKey) localStorage.setItem(onceKey, '1'); } catch (e) {}
+      }
       // "Up to date": slides away by itself, leaving a small tab that brings it back.
       const secs = +el.dataset.autohide || 0;
       let timer = null;
       const arm = () => { if (secs) { clearTimeout(timer); timer = setTimeout(() => { el.classList.remove('in'); el.classList.add('peek'); }, secs * 1000); } };
-      arm();
+      if (!seen) arm();
       const peek = el.querySelector('.ud-peek');
       if (peek) peek.addEventListener('click', () => { el.classList.remove('peek'); el.classList.add('in'); arm(); });
       el.querySelector('.ud-x').addEventListener('click', () => {
