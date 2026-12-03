@@ -167,4 +167,4 @@ def test_build_version_from_the_image_wins(monkeypatch):
     monkeypatch.setenv("APP_BUILD_VERSION", "0.7.12")
     assert importlib.reload(cfg).APP_VERSION == "0.7.12"
     monkeypatch.delenv("APP_BUILD_VERSION")
-    assert importlib.reload(cfg).APP_VERSION == "0.8.0"
+    assert importlib.reload(cfg).APP_VERSION == "0.9.0"
