@@ -96,24 +96,28 @@
     if (!f || e.defaultPrevented) return;
     e.preventDefault();
     const btn = f.querySelector('button'); if (!btn || btn.disabled) return;
-    const label = btn.textContent, idx = [...document.querySelectorAll('.sync-fill')].indexOf(btn);
-    const pulledOf = (doc) => { const b = doc.querySelectorAll('.sync-fill')[idx]; return b ? (b.dataset.pulled || '') : ''; };
-    const before = pulledOf(document);
+    const group = f.getAttribute('action').includes('/industry/') ? 'industry' : 'contracts';
+    const status = async () => {
+      const r = await fetch('/system/sync-status?group=' + group, { credentials: 'same-origin', cache: 'no-store' });
+      return r.json();
+    };
+    let t0 = Date.now();
+    try { t0 = (await status()).now_ms; } catch (err) { /* fall back to the local clock */ }
     btn.disabled = true; btn.classList.add('syncing'); btn.textContent = 'Syncing…';
     try { await fetch(f.action, { method: 'POST', body: new FormData(f), credentials: 'same-origin', headers: { 'X-Requested-With': 'fetch' } }); }
     catch (err) { f.submit(); return; }
-    const t0 = Date.now();
+    const start = Date.now();
     const done = () => { btn.textContent = 'Synced ✓'; setTimeout(() => location.reload(), 400); };
+    // Reload only once the sync job has finished writing (not just when ESI answered).
     const poll = async () => {
       try {
-        const r = await fetch(location.href, { credentials: 'same-origin', headers: { 'X-Requested-With': 'fetch' } });
-        const doc = new DOMParser().parseFromString(await r.text(), 'text/html');
-        if (pulledOf(doc) !== before) return done();
+        const s = await status();
+        if (!s.running && s.done_ms >= t0) return done();
       } catch (err) { /* keep trying */ }
-      if (Date.now() - t0 > 60000) return done();
-      setTimeout(poll, 3000);
+      if (Date.now() - start > 90000) return done();
+      setTimeout(poll, 1500);
     };
-    setTimeout(poll, 2000);
+    setTimeout(poll, 1500);
   });
 })();
 </script>
