@@ -1,16 +1,18 @@
 """Industry › Assets and Industry › Materials."""
 from collections import defaultdict
+from typing import NamedTuple
 
 from fastapi import APIRouter, Depends, Form, Request
 import json
 
 from fastapi.responses import JSONResponse, PlainTextResponse, RedirectResponse
-from sqlalchemy import func, select
+from sqlalchemy import func, select, or_
 from sqlalchemy.orm import Session
 
 from app.db import get_db, utcnow
 from app.models import (
-    Asset, AssetNode, AssetWatch, Character, Corporation, Location, MaterialTarget, Setting,
+    Asset, AssetNode, AssetWatch, Character, Corporation, Location, MaterialTarget, PlaceTarget,
+    Setting,
     TypeInfo,
 )
 from app.security import require_csrf, require_user
@@ -68,7 +70,7 @@ def container_label(ctx: dict, item_id: int | None) -> str:
 # category hasn't been looked up yet.
 KINDS = {
     "bp": ("Blueprints", {9}, (" Blueprint",)),
-    "skin": ("SKINs", {91}, (" SKIN",)),
+    "skin": ("SKINs", {91}, ()),
     "ship": ("Ships", {6}, ()),
     "module": ("Modules", {7}, ()),
     "material": ("Materials", {4, 25, 43}, ()),
@@ -86,10 +88,28 @@ def _who_filter(stmt, who: str):
     return stmt
 
 
+def fitted_ships(db: Session) -> set[int]:
+    """Item ids of assembled ships (whatever is fitted or carried sits inside them)."""
+    ship_types = select(TypeInfo.type_id).where(TypeInfo.category_id == 6)
+    return set(db.scalars(select(Asset.item_id).where(Asset.is_singleton.is_(True),
+                                                      Asset.type_id.in_(ship_types))))
+
+
+def _without_ships(stmt, ships: set[int]):
+    """Leave out assembled ships, their fittings and their cargo."""
+    if not ships:
+        return stmt
+    ids = list(ships)
+    return stmt.where(Asset.item_id.not_in(ids), Asset.location_id.not_in(ids),
+                      or_(Asset.container_id.is_(None), Asset.container_id.not_in(ids)))
+
+
 def _filtered(db: Session, q: str, site: int, owner: str, division: str, container: int,
-              watched: bool, who: str = "", kind: str = ""):
+              watched: bool, who: str = "", kind: str = "", ships: set[int] | None = None):
     # Plain columns, not full ORM objects: ~3x faster on 100k stacks.
     stmt = select(Asset.type_id, Asset.quantity, Asset.site_id, Asset.is_bpc)
+    if ships:
+        stmt = _without_ships(stmt, ships)
     if watched:
         stmt = stmt.where(svc.watch_filter(db))
     if site:
@@ -114,7 +134,10 @@ def _filtered(db: Session, q: str, site: int, owner: str, division: str, contain
             c = cat_of.get(tid)
             if c is not None:
                 return c in cats
-            return any(names.get(tid, "").endswith(sfx) for sfx in suffixes)
+            name = names.get(tid, "")
+            if kind == "skin":
+                return " SKIN" in name          # e.g. "Nomad Ironblood SKIN (Permanent)"
+            return any(name.endswith(sfx) for sfx in suffixes)
         rows = [a for a in rows if is_kind(a.type_id)]
     if q:
         needle = q.lower()
@@ -122,15 +145,17 @@ def _filtered(db: Session, q: str, site: int, owner: str, division: str, contain
     return rows, names
 
 
-def _aggregate(rows, names, ctx) -> list[svc.Line]:
+def _aggregate(rows, names, ctx, cats: dict | None = None) -> list[svc.Line]:
     """One line per item type; blueprint copies get their own line, like in game."""
     lines: dict[tuple[int, bool], svc.Line] = {}
+    cats = cats or {}
     for a in rows:
         key = (a.type_id, bool(a.is_bpc))
         ln = lines.get(key)
         if ln is None:
             name = names.get(a.type_id, f"Type {a.type_id}")
             ln = lines[key] = svc.Line(a.type_id, name + (" (Copy)" if a.is_bpc else ""))
+            ln.icon = svc.icon_variant(name, cats.get(a.type_id), bool(a.is_bpc))
         ln.quantity += a.quantity
         ln.stacks += 1
         where = site_label(ctx, a.site_id)[0]
@@ -151,7 +176,7 @@ def pinned(db: Session) -> list[str]:
 
 # ------------------------------------------------------------------ places tree
 
-def places_tree(db: Session, ctx: dict, who: str = "") -> list[dict]:
+def places_tree(db: Session, ctx: dict, who: str = "", ships: set[int] | None = None) -> list[dict]:
     """system -> site -> owner/division -> containers, with item counts and watch state."""
     watches = db.scalars(select(AssetWatch)).all()
     w_sys = {w.target_id for w in watches if w.kind == "system"}
@@ -160,9 +185,9 @@ def places_tree(db: Session, ctx: dict, who: str = "") -> list[dict]:
     w_pers = {(w.target_id, w.owner_id) for w in watches if w.kind == "personal"}
     w_cont = {w.target_id for w in watches if w.kind == "container"}
 
-    groups = db.execute(_who_filter(select(
+    groups = db.execute(_without_ships(_who_filter(select(
         Asset.site_id, Asset.owner_type, Asset.owner_id, Asset.division, Asset.container_id,
-        func.count(), func.sum(Asset.quantity)), who).group_by(
+        func.count(), func.sum(Asset.quantity)), who), ships or set()).group_by(
         Asset.site_id, Asset.owner_type, Asset.owner_id, Asset.division,
         Asset.container_id)).all()
     systems: dict[str, dict] = {}
@@ -182,12 +207,23 @@ def places_tree(db: Session, ctx: dict, who: str = "") -> list[dict]:
             "watched": ((site_id, oid, okey[2]) in w_div) if otype == "corporation"
             else ((site_id, oid) in w_pers)})
         if cont:
+            node = ctx["containers"].get(cont)
             c = owner["containers"].setdefault(cont, {"id": cont, "label": container_label(ctx, cont),
+                                                      "type_id": (node.type_id if node else None) or 17366,
                                                       "count": 0, "watched": cont in w_cont})
             c["count"] += n
         owner["count"] += n
         site["count"] += n
         s["count"] += n
+    # Partly watched: something inside is watched, but not the place itself (outline star).
+    for s in systems.values():
+        for site in s["sites"].values():
+            for o in site["owners"].values():
+                o["partial"] = not o["watched"] and any(c["watched"] for c in o["containers"].values())
+            site["partial"] = not site["watched"] and any(
+                o["watched"] or o["partial"] for o in site["owners"].values())
+        s["partial"] = not s.get("watched") and any(
+            site["watched"] or site["partial"] for site in s["sites"].values())
     pins = pinned(db)
     for s in systems.values():
         s["pinned"] = s["name"] in pins
@@ -214,11 +250,18 @@ def _owners(db: Session, ctx: dict) -> list[tuple[int, str]]:
 @router.get("/assets")
 def assets_page(request: Request, q: str = "", site: int = 0, owner: str = "",
                 division: str = "", container: int = 0, watched: int = 0, who: str = "",
-                kind: str = "", db: Session = Depends(get_db)):
+                kind: str = "", ships: str = "", db: Session = Depends(get_db)):
     ctx = _context(db)
     kind = kind if kind in KINDS else ""
-    rows, names = _filtered(db, q, site, owner, division, container, bool(watched), who, kind)
-    lines = _aggregate(rows, names, ctx)
+    # Assembled ships (and what's fitted / in their holds) are hidden unless asked for;
+    # the choice is remembered in a cookie.
+    if ships not in ("show", "hide"):
+        ships = request.cookies.get(SHIPS_COOKIE, "hide")
+    hidden = fitted_ships(db) if ships == "hide" else set()
+    if container and container in hidden:
+        hidden = set()          # you opened a ship: show what's in it
+    rows, names = _filtered(db, q, site, owner, division, container, bool(watched), who, kind, hidden)
+    lines = _aggregate(rows, names, ctx, svc.categories(db, {a.type_id for a in rows}))
     total_stacks = db.scalar(select(func.count()).select_from(Asset)) or 0
     scope = []
     if who:
@@ -235,23 +278,161 @@ def assets_page(request: Request, q: str = "", site: int = 0, owner: str = "",
         scope.append(owner_label(ctx, otype, int(oid), division) if oid.isdigit() else owner)
     if container:
         scope.append(container_label(ctx, container))
-    return render(request, "industry_assets.html", lines=lines[:MAX_LINES],
+    ship_hits = 0
+    if q:
+        needle = q.lower()
+        ship_hits = sum(1 for r in ship_list(db, ctx, who)
+                        if needle in r["type"].lower() or needle in r["name"].lower())
+    fit = None
+    if container:
+        node = ctx["containers"].get(container)
+        cat = db.scalar(select(TypeInfo.category_id).where(TypeInfo.type_id == node.type_id)) if node else None
+        if cat == 6:
+            fit = ship_contents(db, {container}).get(container)
+            if fit is not None:
+                fit["name"] = node.name or ""
+                fit["type"] = svc.type_names(db, {node.type_id}).get(node.type_id, "")
+                fit["type_id"] = node.type_id
+                fit["item_id"] = container
+    resp = render(request, "industry_assets.html", lines=lines[:MAX_LINES], ships=ships,
+                  ship_hits=ship_hits, fit=fit, cyno_label=CYNO_LABEL,
+                  hidden_ships=len(hidden),
                   more=max(0, len(lines) - MAX_LINES), shown_stacks=len(rows),
-                  total_stacks=total_stacks, tree=places_tree(db, ctx, who), q=q, site=site,
+                  total_stacks=total_stacks, tree=places_tree(db, ctx, who, hidden), q=q, site=site,
                   owner=owner, division=division, container=container, watched=watched,
                   who=who, kind=kind, kinds=KINDS, owners=_owners(db, ctx),
                   scope=scope, clip=svc.clipboard_text([(ln.name, ln.quantity) for ln in lines]),
                   watch_count=db.scalar(select(func.count()).select_from(AssetWatch)) or 0,
+                  watches=db.scalars(select(AssetWatch).order_by(AssetWatch.label)).all(),
                   now=utcnow(), sync_feeds=sync_info.feeds(db, "industry"))
+    if request.query_params.get("ships") in ("show", "hide"):
+        resp.set_cookie(SHIPS_COOKIE, ships, max_age=365 * 86400, samesite="lax")
+    return resp
+
+
+SHIPS_COOKIE = "assets_ships"
+
+
+# ------------------------------------------------------------------ ships and fits
+
+SLOT_GROUPS = (("HiSlot", "High slots"), ("MedSlot", "Mid slots"), ("LoSlot", "Low slots"),
+               ("RigSlot", "Rigs"), ("SubSystemSlot", "Subsystems"), ("ServiceSlot", "Service slots"))
+BAYS = {"DroneBay": "Drone bay", "FighterBay": "Fighter bay", "Cargo": "Cargo hold",
+        "SpecializedFuelBay": "Fuel bay", "FleetHangar": "Fleet hangar", "ShipHangar": "Ship hangar",
+        "SpecializedOreHold": "Ore hold", "SpecializedAmmoHold": "Ammo hold",
+        "SpecializedGasHold": "Gas hold", "SpecializedMineralHold": "Mineral hold",
+        "SpecializedSalvageHold": "Salvage hold", "SpecializedShipHold": "Ship hold",
+        "SpecializedCommandCenterHold": "Command center hold", "SpecializedPlanetaryCommoditiesHold": "PI hold",
+        "SpecializedIndustrialShipHold": "Industrial ship hold", "QuafeBay": "Quafe bay",
+        "FrigateEscapeBay": "Frigate escape bay", "InfrastructureHangar": "Infrastructure hangar",
+        "MobileDepotHold": "Mobile depot hold", "BoosterBay": "Booster bay", "CorpseBay": "Corpse bay",
+        "StructureDeedBay": "Deed bay", "SpecializedAsteroidHold": "Asteroid hold"}
+CYNO_KINDS = (("Covert Cynosural Field Generator", "covert"), ("Industrial Cynosural Field Generator", "industrial"),
+              ("Cynosural Field Generator", "cyno"))
+CYNO_LABEL = {"cyno": "Cyno", "covert": "Covert cyno", "industrial": "Industrial cyno"}
+OZONE = "Liquid Ozone"
+
+
+def slot_group(flag: str) -> tuple[str, bool]:
+    """(where in the ship, fitted?) for an ESI location flag."""
+    for prefix, label in SLOT_GROUPS:
+        if flag.startswith(prefix):
+            return label, True
+    if flag.startswith("FighterTube"):
+        return "Fighter tubes", False
+    return BAYS.get(flag, flag or "Inside"), False
+
+
+def ship_contents(db: Session, ship_ids: set[int]) -> dict[int, dict]:
+    """Per ship: what's fitted (by slot group) and what's carried (by bay), and its cyno."""
+    if not ship_ids:
+        return {}
+    rows = db.execute(select(Asset.location_id, Asset.type_id, Asset.quantity, Asset.location_flag)
+                      .where(Asset.location_id.in_(list(ship_ids)))).all()
+    names = svc.type_names(db, {r.type_id for r in rows})
+    order = {label: i for i, (_p, label) in enumerate(SLOT_GROUPS)}
+    out: dict[int, dict] = {i: {"fitted": {}, "carried": {}, "cyno": None, "ozone": 0, "modules": 0} for i in ship_ids}
+    for r in rows:
+        group, fitted = slot_group(r.location_flag or "")
+        name = names.get(r.type_id, f"Type {r.type_id}")
+        bucket = out[r.location_id]["fitted" if fitted else "carried"].setdefault(group, {})
+        key = (r.type_id, name)
+        bucket[key] = bucket.get(key, 0) + r.quantity
+        if fitted:
+            out[r.location_id]["modules"] += r.quantity
+            for needle, kind in CYNO_KINDS:
+                if needle in name and out[r.location_id]["cyno"] is None:
+                    out[r.location_id]["cyno"] = kind
+                    break
+        if name == OZONE:
+            out[r.location_id]["ozone"] += r.quantity
+    for d in out.values():
+        d["fitted"] = sorted(((g, sorted(((t, n, q) for (t, n), q in items.items()), key=lambda x: x[1]))
+                              for g, items in d["fitted"].items()), key=lambda x: order.get(x[0], 99))
+        d["carried"] = sorted(((g, sorted(((t, n, q) for (t, n), q in items.items()), key=lambda x: x[1]))
+                               for g, items in d["carried"].items()), key=lambda x: x[0])
+    return out
+
+
+def ship_list(db: Session, ctx: dict, who: str = "") -> list[dict]:
+    """Every assembled ship: type, name, owner, where, and its fit."""
+    ship_types = select(TypeInfo.type_id).where(TypeInfo.category_id == 6)
+    stmt = _who_filter(select(Asset).where(Asset.is_singleton.is_(True), Asset.type_id.in_(ship_types)), who)
+    ships = list(db.scalars(stmt))
+    if not ships:
+        return []
+    names = svc.type_names(db, {a.type_id for a in ships})
+    groups = {t.type_id: t.group_name for t in db.scalars(select(TypeInfo).where(
+        TypeInfo.type_id.in_({a.type_id for a in ships})))}
+    inside = ship_contents(db, {a.item_id for a in ships})
+    out = []
+    for a in ships:
+        node = ctx["containers"].get(a.item_id)
+        place, system = site_label(ctx, a.site_id)
+        holder = ctx["containers"].get(a.container_id) if a.container_id else None
+        d = inside.get(a.item_id, {})
+        type_name = names.get(a.type_id, f"Type {a.type_id}")
+        out.append({"item_id": a.item_id, "type_id": a.type_id, "type": type_name,
+                    "group": groups.get(a.type_id) or "", "name": (node.name if node and node.name else ""),
+                    "owner": owner_label(ctx, a.owner_type, a.owner_id, a.division),
+                    "owner_type": a.owner_type, "place": place, "system": system, "site_id": a.site_id,
+                    "inside": (holder.name if holder and holder.name else "") if a.container_id else "",
+                    "cyno": d.get("cyno"), "ozone": d.get("ozone", 0), "modules": d.get("modules", 0),
+                    "fitted": d.get("fitted", []), "carried": d.get("carried", [])})
+    return sorted(out, key=lambda x: (x["type"].lower(), x["name"].lower()))
+
+
+@router.get("/ships")
+def ships_page(request: Request, q: str = "", cyno: str = "", who: str = "", system: str = "",
+               db: Session = Depends(get_db)):
+    """Ship browser: every assembled ship with where it is and what's fitted; cyno ships."""
+    ctx = _context(db)
+    all_ships = ship_list(db, ctx, who)
+    rows = all_ships
+    if q:
+        needle = q.lower()
+        rows = [r for r in rows if needle in r["type"].lower() or needle in r["name"].lower()
+                or needle in r["group"].lower() or needle in r["place"].lower() or needle in r["system"].lower()]
+    if cyno in ("any", "cyno", "covert", "industrial"):
+        rows = [r for r in rows if r["cyno"] and (cyno == "any" or r["cyno"] == cyno)]
+    if system:
+        rows = [r for r in rows if r["system"] == system]
+    counts = {k: sum(1 for r in all_ships if r["cyno"] == k) for k in CYNO_LABEL}
+    systems = sorted({r["system"] for r in all_ships if r["system"]})
+    return render(request, "industry_ships.html", ships=rows, total=len(all_ships), q=q, cyno=cyno,
+                  who=who, system=system, systems=systems, counts=counts, cyno_label=CYNO_LABEL,
+                  owners=_owners(db, ctx), now=utcnow(), sync_feeds=sync_info.feeds(db, "industry"))
 
 
 @router.get("/assets/export.txt", response_class=PlainTextResponse)
-def assets_export(q: str = "", site: int = 0, owner: str = "", division: str = "",
+def assets_export(request: Request, q: str = "", site: int = 0, owner: str = "", division: str = "",
                   container: int = 0, watched: int = 0, who: str = "", kind: str = "",
-                  db: Session = Depends(get_db)):
+                  ships: str = "", db: Session = Depends(get_db)):
     """The same selection as the page, as `Name Quantity` lines (for other tools)."""
+    if ships not in ("show", "hide"):
+        ships = request.cookies.get(SHIPS_COOKIE, "hide")
     rows, names = _filtered(db, q, site, owner, division, container, bool(watched), who,
-                            kind if kind in KINDS else "")
+                            kind if kind in KINDS else "", fitted_ships(db) if ships == "hide" else set())
     return svc.clipboard_text([(ln.name, ln.quantity) for ln in _aggregate(rows, names, _context(db))])
 
 
@@ -300,28 +481,241 @@ def pin(request: Request, csrf: str = Form(""), system: str = Form(""),
 
 # ------------------------------------------------------------------ Materials page
 
+def watch_covering(watches, ctx: dict, site, otype, oid, div, path) -> tuple[int | None, str]:
+    """The watched place an asset line falls in (the most specific one): (watch id, label)."""
+    ids = {int(x) for x in (path or "").strip(",").split(",") if x}
+    loc = ctx["locations"].get(site)
+    sys_id = loc.system_id if loc else None
+    best = None
+    for w in watches:
+        rank = None
+        if w.kind == "container" and w.target_id in ids:
+            rank = 0
+        elif w.kind == "division" and (site, otype, oid, div) == (w.target_id, "corporation", w.owner_id, w.division):
+            rank = 1
+        elif w.kind == "personal" and (site, otype, oid) == (w.target_id, "character", w.owner_id):
+            rank = 1
+        elif w.kind == "site" and site == w.target_id:
+            rank = 2
+        elif w.kind == "system" and w.target_id in (sys_id, site):
+            rank = 3
+        if rank is not None and (best is None or rank < best[0]):
+            best = (rank, w.id, w.label or site_label(ctx, site)[0])
+    return (best[1], best[2]) if best else (None, site_label(ctx, site)[0])
+
+
+class _Place(NamedTuple):
+    name: str | None
+    system_id: int | None
+    system_name: str | None
+
+
+def _place_ctx(db: Session, rows) -> dict:
+    """Just the places named in these grouped asset rows (name, system), as plain tuples:
+    enough for watch_covering and site_label without loading every Location."""
+    ids = list({r[1] for r in rows if r[1] is not None})
+    places: dict[int, _Place] = {}
+    for i in range(0, len(ids), 500):
+        q = select(Location.location_id, Location.name, Location.system_id, Location.system_name).where(
+            Location.location_id.in_(ids[i:i + 500]))
+        for lid, name, sys_id, sys_name in db.execute(q):
+            places[lid] = _Place(name, sys_id, sys_name)
+    return {"locations": places}
+
+
+def watched_by_site(db: Session) -> dict[tuple[int, int], dict[int, int]]:
+    """{(watch id, structure id): {type: units}} for everything in watched places."""
+    stmt = select(Asset.type_id, Asset.site_id, Asset.owner_type, Asset.owner_id,
+                  Asset.division, Asset.container_path, func.sum(Asset.quantity)).group_by(
+        Asset.type_id, Asset.site_id, Asset.owner_type, Asset.owner_id, Asset.division,
+        Asset.container_path).where(svc.watch_filter(db))
+    watches = db.scalars(select(AssetWatch)).all()
+    rows = db.execute(stmt).all()
+    ctx = _place_ctx(db, rows)
+    out: dict[tuple[int, int], dict[int, int]] = defaultdict(dict)
+    for tid, site, otype, oid, div, path, qty in rows:
+        wid, _label = watch_covering(watches, ctx, site, otype, oid, div, path)
+        if wid is None or not qty or site is None:
+            continue
+        d = out[(wid, site)]
+        d[tid] = d.get(tid, 0) + int(qty)
+    return dict(out)
+
+
+def watched_character_hangars(db: Session, flags: tuple[str, ...]) -> dict[tuple[int, int], dict[int, int]]:
+    """{(character id, structure id): {type: units}}: what characters keep in their own
+    hangars, counting only what sits inside a watched place (never the rest of their assets)."""
+    stmt = select(Asset.type_id, Asset.site_id, Asset.owner_id, Asset.division, Asset.container_path,
+                  func.sum(Asset.quantity)).where(
+        svc.watch_filter(db), Asset.owner_type == "character", Asset.location_flag.in_(flags),
+        Asset.is_bpc.is_(False)).group_by(Asset.type_id, Asset.site_id, Asset.owner_id, Asset.division,
+                                          Asset.container_path)
+    watches = db.scalars(select(AssetWatch)).all()
+    rows = db.execute(stmt).all()
+    ctx = _place_ctx(db, [(r[0], r[1]) for r in rows])
+    out: dict[tuple[int, int], dict[int, int]] = defaultdict(dict)
+    for tid, site, oid, div, path, qty in rows:
+        wid, _label = watch_covering(watches, ctx, site, "character", oid, div, path)
+        if wid is None or not qty or site is None:
+            continue
+        d = out[(oid, site)]
+        d[tid] = d.get(tid, 0) + int(qty)
+    return dict(out)
+
+
+def material_places(db: Session, scope: str, ctx: dict) -> dict[int, list[dict]]:
+    """Per item type: how much is in each watched place (or, for all assets, each
+    structure), biggest first. Goods reserved for open bulk jobs are a negative line, so
+    the lines add up to the stock shown."""
+    stmt = select(Asset.type_id, Asset.site_id, Asset.owner_type, Asset.owner_id,
+                  Asset.division, Asset.container_path, func.sum(Asset.quantity)).group_by(
+        Asset.type_id, Asset.site_id, Asset.owner_type, Asset.owner_id, Asset.division,
+        Asset.container_path)
+    watches = db.scalars(select(AssetWatch)).all()
+    if scope != "all":
+        stmt = stmt.where(svc.watch_filter(db))
+
+    def covering(site, otype, oid, div, path) -> tuple[int | None, str]:
+        return watch_covering(watches, ctx, site, otype, oid, div, path)
+
+    out: dict[int, dict[tuple, int]] = defaultdict(lambda: defaultdict(int))
+    for tid, site, otype, oid, div, path, qty in db.execute(stmt):
+        key = covering(site, otype, oid, div, path) if scope != "all" else (None, site_label(ctx, site)[0])
+        out[tid][key] += int(qty or 0)
+    from app.services.bulk import reserved_quantities
+    for tid, qty in reserved_quantities(db).items():
+        if tid in out and qty:
+            out[tid][(None, "Reserved for open bulk jobs (not yours)")] -= qty
+    targets = {(t.type_id, t.watch_id): t for t in db.scalars(select(PlaceTarget))}
+    result = {}
+    for tid, d in out.items():
+        rows = []
+        for (wid, label), qty in sorted(d.items(), key=lambda kv: -kv[1]):
+            t = targets.get((tid, wid)) if wid else None
+            lo, hi = (t.min_qty, t.max_qty) if t else (None, None)
+            rows.append({"label": label, "qty": qty, "watch_id": wid, "min_qty": lo, "max_qty": hi,
+                         "short": max(0, lo - qty) if lo else 0,
+                         "excess": max(0, qty - hi) if hi is not None else 0})
+        result[tid] = rows
+    return result
+
+
+def _merged(lines: list[tuple]) -> list[tuple[str, int]]:
+    """One line per item for multibuy / Janice: the all-places amount, or the stockpiles'
+    amounts added up, whichever is more (they overlap, so they aren't added together)."""
+    total: dict[str, int] = {}
+    places: dict[str, int] = defaultdict(int)
+    for name, qty, place in lines:
+        if place is None:
+            total[name] = qty
+        else:
+            places[name] += qty
+    return sorted((n, max(total.get(n, 0), places.get(n, 0))) for n in set(total) | set(places))
+
+
+def material_values(db: Session, every: list) -> tuple[dict[int, float], set[int]]:
+    """ISK per unit for the Materials page: Jita buy, else Jita sell, else CCP's average.
+    Also returns the types with no Jita price (or one older than an hour) to fetch."""
+    from datetime import timedelta as _td
+    from app.models import AdjustedPrice, MarketPrice
+    ids = {ln.type_id for ln in every}
+    if not ids:
+        return {}, set()
+    mp = {p.type_id: p for p in db.scalars(select(MarketPrice).where(MarketPrice.type_id.in_(ids)))}
+    adj = {p.type_id: p.average or p.adjusted for p in db.scalars(
+        select(AdjustedPrice).where(AdjustedPrice.type_id.in_(ids)))}
+    unit, stale = {}, set()
+    cutoff = utcnow() - _td(hours=1)
+    for t in ids:
+        p = mp.get(t)
+        v = (p.jita_buy or p.jita_sell) if p else None
+        unit[t] = v or adj.get(t) or 0.0
+        if p is None or not p.updated_at or p.updated_at < cutoff:
+            stale.add(t)
+    return unit, stale
+
+
+_price_tasks: set = set()
+
+
 @router.get("/materials")
-def materials_page(request: Request, scope: str = "watched", db: Session = Depends(get_db)):
+async def materials_page(request: Request, scope: str = "watched", mode: str = "",
+                         db: Session = Depends(get_db)):
     sections, every = material_lines(db, scope)
-    shopping = [(ln.name, ln.short) for ln in every if ln.short]
-    selling = [(ln.name, ln.excess) for ln in every if ln.excess]
+    where = material_places(db, scope, _context(db))
+    cats = svc.categories(db, {ln.type_id for ln in every})
+    unit, stale = material_values(db, every)
+    for ln in every:
+        ln.where = where.get(ln.type_id, [])
+        ln.icon = svc.icon_variant(ln.name, cats.get(ln.type_id))
+        ln.unit = unit.get(ln.type_id, 0.0)
+        ln.value = ln.quantity * ln.unit
+    totals = {g: sum(ln.value for ln in lines) for g, lines in sections.items()}
+    grand = sum(totals.values())
+    if stale:
+        import asyncio
+        from app.services import prices
+        t = asyncio.get_running_loop().create_task(prices.ensure(stale))
+        _price_tasks.add(t)
+        t.add_done_callback(_price_tasks.discard)
+    # Stock levels per stockpile (several watched places) on top of the all-places ones.
+    place_shop = [(ln.name, p["short"], p["label"]) for ln in every if len(ln.where) > 1
+                  for p in ln.where if p["short"]]
+    place_sell = [(ln.name, p["excess"], p["label"]) for ln in every if len(ln.where) > 1
+                  for p in ln.where if p["excess"]]
+    shopping = sorted([(ln.name, ln.short, None) for ln in every if ln.short] + place_shop)
+    selling = sorted([(ln.name, ln.excess, None) for ln in every if ln.excess] + place_sell)
+    from app.models import Setting
+    from app.services import restock
+    db.commit()
     return render(request, "industry_materials.html", sections=sections, scope=scope,
-                  shopping=sorted(shopping), selling=sorted(selling),
+                  totals=totals, grand=grand, pricing=bool(stale),
+                  shop_mode=mode == "shop", restock=restock.plan(db) if scope != "all" else [],
+                  restock_auto=db.get(Setting, RESTOCK_AUTO_KEY) is not None,
+                  shopping=shopping, selling=selling,
                   clip_all=svc.clipboard_text([(ln.name, ln.quantity) for ln in sorted(
                       every, key=lambda x: x.name.lower())]),
-                  clip_shop=svc.clipboard_text(sorted(shopping)),
-                  clip_sell=svc.clipboard_text(sorted(selling)),
+                  clip_shop=svc.clipboard_text(_merged(shopping)),
+                  clip_sell=svc.clipboard_text(_merged(selling)),
                   watch_count=db.scalar(select(func.count()).select_from(AssetWatch)) or 0,
                   now=utcnow(), sync_feeds=sync_info.feeds(db, "industry"))
+
+
+RESTOCK_AUTO_KEY = "restock:auto_tasks"
+
+
+@router.post("/materials/restock")
+def restock_action(request: Request, csrf: str = Form(""), action: str = Form(""),
+                   db: Session = Depends(get_db)):
+    """Create haul tasks for stockpiles under their minimum, or switch doing it
+    automatically (after each asset sync) on or off."""
+    from app.models import Setting
+    from app.services import restock
+    require_csrf(request, csrf)
+    if action == "tasks":
+        n = restock.create_tasks(db)
+        flash(request, f"Added {n} haul task{'s' if n != 1 else ''} (Manufacturing › Tasks)." if n
+              else "Nothing new to haul: open restock tasks already cover it, or no place has spare stock.")
+    elif action in ("auto_on", "auto_off"):
+        row = db.get(Setting, RESTOCK_AUTO_KEY)
+        if action == "auto_on" and row is None:
+            db.add(Setting(key=RESTOCK_AUTO_KEY, value="1"))
+        elif action == "auto_off" and row is not None:
+            db.delete(row)
+    db.commit()
+    return RedirectResponse("/industry/materials#restock", status_code=303)
 
 
 @router.get("/materials/export.txt", response_class=PlainTextResponse)
 def materials_export(list: str = "all", scope: str = "watched", db: Session = Depends(get_db)):
     _sections, every = material_lines(db, scope)
-    if list == "shopping":
-        pairs = [(ln.name, ln.short) for ln in every]
-    elif list == "sell":
-        pairs = [(ln.name, ln.excess) for ln in every]
+    where = material_places(db, scope, _context(db)) if list in ("shopping", "sell") else {}
+    if list in ("shopping", "sell"):
+        key = "short" if list == "shopping" else "excess"
+        lines = [(ln.name, getattr(ln, key), None) for ln in every if getattr(ln, key)]
+        lines += [(ln.name, p[key], p["label"]) for ln in every
+                  if len(where.get(ln.type_id, [])) > 1 for p in where[ln.type_id] if p[key]]
+        pairs = _merged(lines)
     else:
         pairs = [(ln.name, ln.quantity) for ln in every]
     return svc.clipboard_text(sorted(pairs))
@@ -361,7 +755,25 @@ async def save_targets(request: Request, db: Session = Depends(get_db)):
             changed += 1
         row.min_qty, row.max_qty = lo, hi
         db.add(row)
+    keys = {tuple(int(x) for x in k.split("_")[1:3]) for k in form
+            if k.startswith(("pmin_", "pmax_")) and all(x.isdigit() for x in k.split("_")[1:3])}
+    for tid, wid in keys:
+        lo = _qty(str(form.get(f"pmin_{tid}_{wid}", "")))
+        hi = _qty(str(form.get(f"pmax_{tid}_{wid}", "")))
+        row = db.get(PlaceTarget, (tid, wid))
+        if lo is None and hi is None:
+            if row:
+                db.delete(row)
+                changed += 1
+            continue
+        if db.get(AssetWatch, wid) is None:
+            continue
+        row = row or PlaceTarget(type_id=tid, watch_id=wid)
+        if (row.min_qty, row.max_qty) != (lo, hi):
+            changed += 1
+        row.min_qty, row.max_qty = lo, hi
+        db.add(row)
     db.commit()
     flash(request, f"Saved stock levels ({changed} changed).")
     scope = str(form.get("scope", "watched"))
-    return RedirectResponse(f"/industry/materials?scope={scope}", status_code=303)
+    return RedirectResponse(f"/industry/materials?scope={scope}&mode=shop", status_code=303)

@@ -49,7 +49,7 @@ def test_home_summary_counts(db):
     assert "Spammer was auto-muted" in texts
     assert "Lapsed needs re-linking" in texts
     assert "502: bad gateway" in texts
-    assert "9.9.9" in texts
+    assert "9.9.9" not in texts          # an update shows as the slide-down banner instead
     assert "Discord" not in texts
 
 
@@ -109,7 +109,21 @@ def test_home_widgets(db):
                                                                       ("Busy Bob", False)]
     assert d["idle"][1]["free"]["manufacturing"] == 0
     states = {r["character"].name: r["state"] for r in d["queues"]}
-    assert states == {"Idle Ivy": "Empty", "Busy Bob": "Training"}
+    # Bob's queue runs out in 3 days: under 5, so it's flagged red and needs attention.
+    assert states["Idle Ivy"] == "Empty" and states["Busy Bob"].startswith("Ends in")
+    bob_row = next(r for r in d["queues"] if r["character"].name == "Busy Bob")
+    assert bob_row["level"] == "bad" and bob_row["heat"]["level"] == "extreme"
+    texts = [a.text for a in d["attention"]]
+    assert any("Busy Bob's skill queue ends in" in t for t in texts)
+    assert any("Idle Ivy's skill queue is empty" in t for t in texts)
     from app.services.industry import character_overview
     bob = next(r for r in character_overview(db) if r.character.name == "Busy Bob")
     assert bob.queued == {"Mass Production": 5}              # queued levels feed the Slots pips
+
+
+def test_update_banner_text_and_drop(monkeypatch):
+    from app.services.version import VersionInfo
+    v = VersionInfo(current="0.7.14", latest="0.7.15", channel="beta", latest_sha="abc",
+                    sha_versions={"abc": "0.7.15"})
+    assert v.available_text == "Beta 0.7.15 available!"
+    assert VersionInfo(current="0.7.0", latest="0.8.0", channel="main").available_text == "Version 0.8.0 available!"

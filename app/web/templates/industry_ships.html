@@ -1,0 +1,65 @@
+{% extends "base.html" %}
+{% from "partials/sync.html" import sync_now %}
+{% from "partials/clip.html" import type_icon %}
+{% block title %}Ships · {{ APP_NAME }}{% endblock %}
+{% block head %}<link rel="stylesheet" href="/static/assets.css?v={{ ASSET_V }}">{% endblock %}
+{% block content %}
+<div class="toolbar">
+  <h1 style="margin:0">Ships</h1>
+  <span class="small muted">{{ total }} assembled ship{{ 's' if total != 1 }} · {{ counts.values() | sum }} with a cyno fitted</span>
+  <span class="spacer"></span>
+  <a class="btn" href="/industry/assets">Assets →</a>
+  {{ sync_now(sync_feeds, "/industry/sync-now", csrf, now, back="/industry/ships", only=["Assets"]) }}
+</div>
+
+<form method="get" class="toolbar ships-filter">
+  <input type="search" name="q" value="{{ q }}" placeholder="Ship type, name, group, place…" autofocus>
+  <select name="who" title="Whose ships">
+    <option value="" {{ 'selected' if not who }}>Everyone's</option>
+    <option value="corp" {{ 'selected' if who == 'corp' }}>Corp hangars</option>
+    <option value="personal" {{ 'selected' if who == 'personal' }}>Personal (all characters)</option>
+    {% if owners %}<optgroup label="One character">{% for cid, name in owners %}<option value="char:{{ cid }}" {{ 'selected' if who == 'char:' ~ cid }}>{{ name }}</option>{% endfor %}</optgroup>{% endif %}
+  </select>
+  <select name="system" title="System"><option value="">Every system</option>{% for s in systems %}<option {{ 'selected' if s == system }}>{{ s }}</option>{% endfor %}</select>
+  <input type="hidden" name="cyno" value="{{ cyno }}">
+  <button>Search</button>
+  {% if q or cyno or who or system %}<a class="small" href="/industry/ships">Clear</a>{% endif %}
+</form>
+<div class="kind-chips">
+  {%- macro cl(k) -%}/industry/ships?q={{ q | urlencode }}&who={{ who }}&system={{ system | urlencode }}&cyno={{ k }}{%- endmacro %}
+  <a class="chip {{ 'on' if not cyno }}" href="{{ cl('') }}">All ships</a>
+  <a class="chip {{ 'on' if cyno == 'any' }}" href="{{ cl('any') }}">Any cyno <span class="muted">{{ counts.values() | sum }}</span></a>
+  {% for k, label in cyno_label.items() %}<a class="chip {{ 'on' if cyno == k }}" href="{{ cl(k) }}">{{ label }} <span class="muted">{{ counts[k] }}</span></a>{% endfor %}
+</div>
+
+<table class="sortable ships-table" data-sort-key="ships">
+  <thead><tr><th data-sort="text">Ship</th><th data-sort="text">Name</th><th data-sort="text">Cyno</th>
+    <th data-sort="text">Where</th><th data-sort="text">Owner</th><th data-sort="num" class="num">Fitted</th><th></th></tr></thead>
+  {% for r in ships %}
+  <tbody class="grp">
+    <tr class="grp-row multi">
+      <td data-v="{{ r.type }}">{{ type_icon(r.type_id) }} <strong>{{ r.type }}</strong>{% if r.group %} <span class="small muted">{{ r.group }}</span>{% endif %}</td>
+      <td data-v="{{ r.name }}">{{ r.name or '—' }}</td>
+      <td data-v="{{ r.cyno or '' }}">{% if r.cyno %}<span class="pill small cyno-pill cy-{{ r.cyno }}">{{ cyno_label[r.cyno] }}</span>{% if r.ozone %} <span class="small muted" title="Liquid Ozone aboard">{{ '{:,}'.format(r.ozone) }} ozone</span>{% else %} <span class="small warn-text" title="No Liquid Ozone aboard">no ozone</span>{% endif %}{% else %}<span class="muted">—</span>{% endif %}</td>
+      <td data-v="{{ r.system }} {{ r.place }}"><strong>{{ r.system or '—' }}</strong> <span class="small muted">{{ r.place }}{% if r.inside %} › {{ r.inside }}{% endif %}</span></td>
+      <td class="small" data-v="{{ r.owner }}">{{ r.owner }}</td>
+      <td class="num" data-v="{{ r.modules }}">{{ r.modules or '—' }}</td>
+      <td class="small"><a href="/industry/assets?site={{ r.site_id }}&container={{ r.item_id }}&ships=show" title="Open in Assets">open</a></td>
+    </tr>
+    <tr class="grp-item"><td colspan="7">
+      <div class="fit-cols">
+        <div><div class="fit-h">Fitted</div>
+          {% for g, items in r.fitted %}<div class="fit-grp"><span class="muted small">{{ g }}</span>{% for t, n, qty in items %}<div class="fit-line">{{ type_icon(t) }} {{ n }}{% if qty > 1 %} <span class="muted">×{{ qty }}</span>{% endif %}</div>{% endfor %}</div>
+          {% else %}<div class="small muted">Nothing fitted.</div>{% endfor %}</div>
+        <div><div class="fit-h">Carried</div>
+          {% for g, items in r.carried %}<div class="fit-grp"><span class="muted small">{{ g }}</span>{% for t, n, qty in items %}<div class="fit-line">{{ type_icon(t) }} {{ n }} <span class="muted">×{{ '{:,}'.format(qty) }}</span></div>{% endfor %}</div>
+          {% else %}<div class="small muted">Empty holds.</div>{% endfor %}</div>
+      </div></td></tr>
+  </tbody>
+  {% else %}
+  <tbody><tr><td colspan="7" class="muted">{{ 'No ships match.' if total else 'No assembled ships synced yet (ship types are looked up on the hourly asset sync).' }}</td></tr></tbody>
+  {% endfor %}
+</table>
+<p class="small muted">Click a ship to see its fit. Cynos are spotted from what's fitted in a high slot (Cynosural, Covert and Industrial Cynosural Field Generators); ozone is the Liquid Ozone aboard.</p>
+<script src="/static/tables.js?v={{ ASSET_V }}"></script>
+{% endblock %}

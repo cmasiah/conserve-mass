@@ -8,11 +8,7 @@
 {%- endmacro %}
 <div class="toolbar">
   <h1 style="margin:0">Jump Planner</h1>
-  <div class="tabs">
-    {% for key, label in [('route', 'Route'), ('lanes', 'Courier lanes'), ('haul', 'Bulk haul'), ('pilots', 'Pilots & ships'), ('cynos', 'Cyno points')] %}
-      <a href="?tab={{ key }}{{ '&pilot=' ~ chosen.character_id if chosen }}" class="{{ 'active' if tab == key }}">{{ label }}</a>
-    {% endfor %}
-  </div>
+  {% with active=tab, pilot=(chosen.character_id if chosen else 0) %}{% include "partials/planner_tabs.html" %}{% endwith %}
 </div>
 
 {% if not status.systems or status.state == 'running' %}
@@ -32,18 +28,31 @@
 </div>
 {% endif %}
 
+{#- Where a JF pilot is now (ESI location + ship). `lv` = live dict or None. -#}
+{% macro live_line(lv, short=False) -%}
+  {%- if lv and lv.system -%}
+  <span class="live-loc {{ 'not-jf' if not lv.in_jf }}" title="From ESI {{ lv.at[:19].replace('T', ' ') }} UTC{{ ' · logged off' if lv.online == false }}">
+    📍 {{ lv.place or lv.system }}{% if lv.place and lv.system not in lv.place %} ({{ lv.system }}){% endif %}
+    {%- if lv.in_jf %} · in {{ lv.ship }}{% if lv.ship_label and not short %} “{{ lv.ship_label }}”{% endif %}
+    {%- else %} · <strong>not in a JF</strong> ({{ lv.ship or 'unknown ship' }}){% endif %}
+    {%- if lv.online == false %} · offline{% endif %}</span>
+  {%- endif -%}
+{%- endmacro %}
 {% if tab in ('route', 'lanes') %}
-<form method="get" class="card plan-form">
+<form method="get" class="card plan-form" id="plan-form" novalidate>
   <input type="hidden" name="tab" value="{{ tab }}">
   <label>Pilot
-    <select name="pilot" onchange="this.form.submit()">
-      {% for p in ready %}<option value="{{ p.character_id }}" {{ 'selected' if chosen and p.character_id == chosen.character_id }}>{{ p.name }} · {{ p.ship_name }}</option>
+    <select name="pilot" data-prev="{{ (live.get(chosen.character_id) or {}).get('system') or '' if chosen else '' }}"
+            onchange="var f=this.form.frm,o=this.selectedOptions[0];if(f&&o.dataset.loc&&(!f.value||f.value===this.dataset.prev))f.value=o.dataset.loc;this.form.submit()">
+      {% for p in ready %}<option value="{{ p.character_id }}" data-loc="{{ (live.get(p.character_id) or {}).get('system') or '' }}" {{ 'selected' if chosen and p.character_id == chosen.character_id }}>{{ p.name }} · {{ p.ship_name }}</option>
       {% else %}<option value="">No JF pilots set up yet</option>{% endfor %}
     </select></label>
   {% if tab == 'route' %}
-    <label>From <span class="ac"><input name="frm" value="{{ frm }}" data-ac placeholder="e.g. Jita" autocomplete="off" required></span></label>
-    <label>To <span class="ac"><input name="to" value="{{ to }}" data-ac placeholder="e.g. AC2E-3" autocomplete="off" required></span></label>
+    <label class="req-f {{ 'is-missing' if missing == 'frm' }}">From <span class="ac"><input name="frm" value="{{ frm }}" data-ac placeholder="e.g. Jita" autocomplete="off"></span><small class="req-note">*Required</small></label>
+    <label class="req-f {{ 'is-missing' if missing == 'to' }}">To <span class="ac"><input name="to" value="{{ to }}" data-ac placeholder="e.g. AC2E-3" autocomplete="off"></span><small class="req-note">*Required</small></label>
   {% endif %}
+  {% if tab == 'route' and chosen and live.get(chosen.character_id) %}<div class="live-row small">{{ live_line(live.get(chosen.character_id), short=True) }}
+    <span class="muted">· From starts here; change it any time.</span></div>{% endif %}
   {% if tab == 'route' %}
   <div class="leg-pick" role="radiogroup" aria-label="Trip">
     {% for key, (label, out_fit, back_fit) in trips.items() %}
@@ -60,9 +69,9 @@
   {% elif not ready %}<span class="small warn-text">Needs a JF pilot: <a href="?tab=pilots">Pilots &amp; ships</a>.</span>{% endif %}
   {% if chosen %}
     <span class="pilot-stats small">
-      <span><strong>{{ '%.2f' | format(chosen.range_ly) }}</strong> LY range</span>
-      <span><strong>{{ '{:,.0f}'.format(chosen.fuel_per_ly) }}</strong> /LY loaded</span>
-      <span><strong>{{ '{:,.0f}'.format(chosen.empty_fuel_per_ly) }}</strong> /LY empty <span class="muted">(3 econ)</span></span>
+      <span><strong>{{ '%.3f' | format(chosen.range_ly) }}</strong> LY range</span>
+      <span><strong>{{ '{:,.1f}'.format(chosen.fuel_per_ly) }}</strong> {{ chosen.fuel_name }}/LY loaded</span>
+      <span><strong>{{ '{:,.1f}'.format(chosen.empty_fuel_per_ly) }}</strong>/LY empty <span class="muted">(3 econ)</span></span>
       <span title="{% if chosen.carried_econ %}{{ '{:,.1f}'.format(chosen.cargo_m3) }} m³ hold − {{ chosen.carried_econ }} economizer{{ 's' if chosen.carried_econ != 1 }} carried for the empty trip back{% endif %}"><strong>{{ '{:,.0f}'.format(chosen.hold_m3) }}</strong> m³{% if chosen.carried_econ %} <span class="muted">after {{ chosen.carried_econ }} econ in hold</span>{% endif %}</span>
       {% if chosen.max_collateral %}<span>≤ {{ chosen.max_collateral | isk }} collateral</span>{% endif %}
     </span>
@@ -77,15 +86,16 @@
   {% for title, fit, r in legs %}{% if r.error %}<div class="flash error">{{ title }}: {{ r.error }}</div>{% endif %}{% endfor %}
   {% set good = legs | rejectattr('2.error') | list %}
   {% if good %}
+  <p class="small"><a class="btn small" href="/hauls/plan?frm={{ frm | urlencode }}&to={{ to | urlencode }}" title="Plan it with the haul planner: cost, what to charge, the way home, step by step">Price &amp; plan this in the Haul planner →</a></p>
   <div class="route-sum">
     {% set tj = namespace(j=0, ly=0, f=0, g=0, unknown=false) %}
     {% for title, fit, r in good %}{% set tj.j = tj.j + r.jumps %}{% set tj.ly = tj.ly + r.total_ly %}{% set tj.f = tj.f + r.fuel %}{% set tj.g = tj.g + (r.gate_jumps or 0) %}{% if r.landing and r.gate_jumps is none %}{% set tj.unknown = true %}{% endif %}{% endfor %}
     <div class="kpi"><span class="kpi-v">{{ tj.j }}</span><span class="kpi-l">jump{{ 's' if tj.j != 1 }}{{ ' in total' if good | length > 1 }}</span>
-      <span class="kpi-s">{{ '%.1f' | format(tj.ly) }} LY{% if tj.g %} · + {{ tj.g }} gate{{ 's' if tj.g != 1 }}{% elif tj.unknown %} · + gates (count unavailable){% endif %}</span></div>
+      <span class="kpi-s">{{ '%.3f' | format(tj.ly) }} LY{% if tj.g %} · + {{ tj.g }} gate{{ 's' if tj.g != 1 }}{% elif tj.unknown %} · + gates (count unavailable){% endif %}</span></div>
     {% for title, fit, r in good %}
     <div class="kpi"><span class="kpi-v">{{ '{:,}'.format(r.fuel) }}</span>
-      <span class="kpi-l">{{ '📦 loaded' if fit == 'loaded' else '⛽ empty' }} · {{ title }}</span>
-      <span class="kpi-s">{{ r.jumps }} jump{{ 's' if r.jumps != 1 }} · {{ '{:,.0f}'.format(chosen.fuel_per_ly if fit == 'loaded' else chosen.empty_fuel_per_ly) }}/LY{% if price %} · {{ (r.fuel * price) | isk }}{% endif %}</span></div>
+      <span class="kpi-l">{{ chosen.fuel_name }} · {{ '📦 loaded' if fit == 'loaded' else '⛽ empty' }} · {{ title }}</span>
+      <span class="kpi-s">{{ r.jumps }} jump{{ 's' if r.jumps != 1 }} · {{ '%.3f' | format(r.total_ly) }} LY · {{ '{:,.1f}'.format(chosen.fuel_per_ly if fit == 'loaded' else chosen.empty_fuel_per_ly) }} per LY{% if price %} · {{ (r.fuel * price) | isk }}{% endif %}</span></div>
     {% endfor %}
     {% if good | length > 1 %}
     <div class="kpi total"><span class="kpi-v">{{ '{:,}'.format(tj.f) }}</span><span class="kpi-l">{{ chosen.fuel_name }} · round trip</span>
@@ -107,6 +117,7 @@
         <span><i class="k gate"></i>stargate</span><span><i class="k gpath"></i>gates to high-sec</span>
         <span><i class="k ring"></i>{{ map.range }} LY range</span>
       </div>
+      {% with back='' %}{% include "partials/schematic_form.html" %}{% endwith %}
       {% if not map.has_gates %}
       <form method="post" action="/jump/map/gates" class="jmap-nogates small">
         <input type="hidden" name="csrf" value="{{ csrf }}">
@@ -134,11 +145,11 @@
               <span class="jstep-n">{{ st.index + 1 }}</span>
               <span class="jstep-body"><span class="jstep-line"><strong>Jump to {{ st.to }}</strong> <span class="sec-t {{ 'hs' if st.sec >= 0.45 else ('ls' if st.sec > 0 else 'ns') }}">{{ st.sec }}</span>
                 <span class="pill small {{ 'ok' if st.role == 'destination' else ('info' if st.role == 'landing' else '') }}">{{ st.role }}</span>{% if st.my_cyno %} <span class="pill small ok" title="One of your cyno points">your cyno</span>{% endif %}</span>
-                <span class="small muted">Cyno lit in {{ st.to }}{{ ' · ' ~ st.region if st.region }} · {{ '%.2f' | format(st.ly) }} LY · {{ '{:,}'.format(st.fuel) }} isotopes</span></span>
+                <span class="small muted">Cyno lit in {{ st.to }}{{ ' · ' ~ st.region if st.region }} · {{ '%.3f' | format(st.ly) }} LY · {{ '{:,}'.format(st.fuel) }} {{ chosen.fuel_name }}</span></span>
             {% else %}
               <span class="jstep-n">⛩</span>
               <span class="jstep-body"><strong>Gate to {{ st.to }}</strong>
-                <span class="small muted">{{ st.gates if st.gates is not none else 'Some' }} gate{{ 's' if st.gates != 1 }} from {{ st.from }}: high-sec can't be jumped into</span></span>
+                <span class="small muted">{{ st.gates if st.gates is not none else 'Some' }} gate{{ 's' if st.gates != 1 }} from {{ st.from }}: {{ st.why or "high-sec can't be jumped into" }}</span></span>
             {% endif %}
           </li>
         {% endfor %}
@@ -152,7 +163,7 @@
 
   {% for title, fit, r in good %}
   <h3 class="leg-h">{{ '📦' if fit == 'loaded' else '⛽' }} {{ title }} <span class="muted small">{{ 'loaded' if fit == 'loaded' else 'empty, 3 economizers' }}</span></h3>
-  <table class="route-table">
+  <table class="route-table" data-nosort>
     <thead><tr><th>#</th><th>From</th><th></th><th>To</th><th class="num">Distance</th><th class="num">Fuel</th></tr></thead>
     <tbody>
     {% for leg in r.legs %}
@@ -161,13 +172,13 @@
         <td class="muted">⟶</td>
         <td><strong>{{ leg.to.name }}</strong> <span class="sec {{ 'ls' if leg.to.security > 0 else 'ns' }}">{{ '%.1f' | format(leg.to.security) }}</span>
           <span class="muted small">{{ leg.to.region_name or '' }}</span></td>
-        <td class="num">{{ '%.2f' | format(leg.ly) }} LY
+        <td class="num">{{ '%.3f' | format(leg.ly) }} LY
           <span class="ly-bar"><span style="width: {{ (leg.ly / chosen.range_ly * 100) | round(0) }}%"></span></span></td>
         <td class="num">{{ isk_fuel(leg.fuel, chosen) }}</td></tr>
     {% else %}<tr><td colspan="6" class="muted">{{ 'Gates only.' if r.landing else 'Already there.' }}</td></tr>{% endfor %}
     {% if r.landing %}
       <tr class="gate-row"><td class="muted">⛩</td><td colspan="5">Then <strong>{{ r.gate_jumps if r.gate_jumps is not none else 'some' }} gate jump{{ 's' if r.gate_jumps != 1 }}</strong>
-        from {{ r.landing.name }} to {{ r.dest.name }} (high-sec can't be jumped into).</td></tr>
+        from {{ r.landing.name }} to {{ r.dest.name }} ({{ r.landing_why }}).</td></tr>
     {% endif %}
     </tbody>
   </table>
@@ -194,8 +205,8 @@
     <div class="fold-body">
       {% if ln.route and ln.route.error %}<div class="small bad-text">{{ ln.route.error }}</div>
       {% elif ln.route %}
-        <div class="small muted">Route: {{ ln.start.name }}{% for leg in ln.route.legs %} → {{ leg.to.name }}{% endfor %}{% if ln.route.landing %} ⛩ gates to {{ ln.end.name }} (high-sec; the Route tab counts them){% endif %}
-          · {{ '%.2f' | format(ln.route.total_ly) }} LY · {{ isk_fuel(ln.route.fuel, chosen) }} per trip</div>
+        <div class="small muted">Route: {{ ln.start.name }}{% for leg in ln.route.legs %} → {{ leg.to.name }}{% endfor %}{% if ln.route.landing %} ⛩ gates to {{ ln.end.name }} ({{ ln.route.landing_why }}; the Route tab counts them){% endif %}
+          · {{ '%.3f' | format(ln.route.total_ly) }} LY · {{ isk_fuel(ln.route.fuel, chosen) }} per trip</div>
       {% endif %}
       {% for t in ln.trips %}
         <div class="trip">
@@ -204,7 +215,7 @@
               · {{ t.collateral | isk }} collateral · <strong>{{ t.reward | isk }}</strong></span>
             <span class="meter trip-fill"><span style="width: {{ (t.volume / chosen.hold_m3 * 100) | round(0) if chosen.hold_m3 else 0 }}%"></span></span></div>
           {% for c in t.contracts %}
-            <a class="trip-line small" href="/contracts/{{ c.contract_id }}"><span>{{ c.customer.name if c.customer and c.customer.name else c.issuer_id }}
+            <a class="trip-line small" href="/contracts/{{ c.contract_id }}"><span>{{ c.from_name }}
               <span class="muted">· {{ c.status | replace('_', ' ') }}</span></span>
               <span>{{ '{:,.0f}'.format(c.volume_m3 or 0) }} m³ · {{ (c.reward_isk or 0) | isk }}</span></a>
           {% endfor %}
@@ -217,6 +228,14 @@
 {% endif %}
 
 {% if tab == 'haul' %}
+<section class="card">
+  <div class="sec-head"><h3>Bulk hauls</h3></div>
+  <p>Bulk jobs are planned in the <a href="/hauls/plan"><strong>Haul planner</strong></a>: pick the pickups for tonight, start from where the JFs are, and get trips, cynos, the map and what to charge.</p>
+  <a class="btn primary small" href="/hauls/plan">Open the Haul planner</a>
+</section>
+
+<details class="card paste-haul" {{ 'open' if haul }}>
+  <summary class="sec-head"><h3>Or paste items</h3> <span class="small muted">one pickup and drop, from an inventory paste (no contracts)</span></summary>
 {%- set hf = haul_form -%}
 <form method="post" action="/jump/haul" class="haul-form">
   <input type="hidden" name="csrf" value="{{ csrf }}">
@@ -235,7 +254,7 @@
         <label class="check"><input type="checkbox" name="round_trip" value="1" {{ 'checked' if hf.get('round_trip') }}> Count the empty trip back</label>
       </div>
       <div class="sub">3 · Which JFs, and how they're fitted</div>
-      <table class="compact haul-jfs">
+      <table class="compact haul-jfs" data-nosort>
         <tr class="small muted"><td></td><td>Loaded: ORE<br>expanders</td><td>Back: economizers<br>(carried in the hold)</td><td>Hold when loaded</td></tr>
         {% for p in ready %}{% set h = hf.get('fits', {}).get(p.character_id) %}
         <tr>
@@ -285,7 +304,7 @@
         {% if r and not r.error %}<span class="small muted">{{ haul.jumps_for(ld) }} jumps · {{ '{:,}'.format(haul.fuel_for(ld)) }} {{ ld.hauler.profile.fuel_name }}</span>{% endif %}
         {% from "partials/clip.html" import copy_button %}{{ copy_button(ld.clip(), "Copy", "small") }}
       </div>
-      <table class="compact load-items">
+      <table class="compact load-items" data-nosort>
         {% for name, qty, m3 in ld.items %}
           <tr><td>{{ name }}</td><td class="num">{{ '{:,}'.format(qty) }}</td><td class="num muted">{{ '{:,.0f}'.format(m3) }} m³</td></tr>
         {% endfor %}
@@ -299,6 +318,38 @@
     on the way out, so their volume is kept free.</p>
 {% endif %}
 {% from "partials/clip.html" import clip_script %}{{ clip_script() }}
+</details>
+<script src="/static/bulk.js?v={{ ASSET_V }}"></script>
+<script>
+(() => {
+  const f = document.querySelector('#bulk-pick .pick-form');
+  if (!f) return;
+  const boxes = () => [...f.querySelectorAll('input[name=c]')];
+  const fmt = n => n >= 1e6 ? (n / 1e6).toFixed(2) + 'M m³' : n >= 1e3 ? (n / 1e3).toFixed(1) + 'k m³' : Math.round(n) + ' m³';
+  const isk = n => n >= 1e9 ? (n / 1e9).toFixed(2) + 'b' : n >= 1e6 ? (n / 1e6).toFixed(1) + 'm' : Math.round(n).toLocaleString();
+  function sync() {
+    f.querySelectorAll('[data-loc]').forEach(card => {
+      const cs = [...card.querySelectorAll('input[name=c]')], on = cs.filter(c => c.checked).length;
+      card.classList.toggle('on', on > 0);
+      card.classList.toggle('part', on > 0 && on < cs.length);
+    });
+    const on = boxes().filter(c => c.checked);
+    f.querySelector('.pick-count').textContent = on.length;
+    f.querySelector('.pick-m3').textContent = fmt(on.reduce((s, c) => s + (+c.dataset.m3 || 0), 0));
+    f.querySelector('.pick-isk').textContent = isk(on.reduce((s, c) => s + (+c.dataset.isk || 0), 0)) + ' ISK';
+  }
+  f.addEventListener('change', sync);
+  f.querySelectorAll('.loc-face').forEach(b => b.addEventListener('click', () => {
+    const cs = [...b.closest('[data-loc]').querySelectorAll('input[name=c]')];
+    const any = cs.some(c => c.checked);
+    cs.forEach(c => { c.checked = !any; }); sync();
+  }));
+  f.querySelectorAll('[data-pick]').forEach(b => b.addEventListener('click', () => {
+    boxes().forEach(c => { c.checked = b.dataset.pick === 'all'; }); sync();
+  }));
+  sync();
+})();
+</script>
 {% endif %}
 
 {% if tab == 'pilots' %}
@@ -316,18 +367,41 @@
     <input type="hidden" name="csrf" value="{{ csrf }}">
     <div class="pilot-head">
       <img src="https://images.evetech.net/characters/{{ p.character_id }}/portrait?size=64" width="40" height="40" alt="">
-      <div><strong>{{ p.name }}</strong><div class="small muted">{{ p.ship_name or 'No ship picked' }}</div></div>
+      <div><strong>{{ p.name }}</strong><div class="small muted">{{ p.ship_name or 'No ship picked' }}{% if p.fit_source == 'assets' %} · {{ fit_text({'economizer': p.economizers, 'ore': p.ore, 't2': p.t2}) }}{% endif %}</div>
+        <div class="small">{% if live.get(p.character_id) %}{{ live_line(live.get(p.character_id)) }}
+          {%- elif not loc_scope[p.character_id] %}<span class="muted">Location not shared ·</span>
+          <a href="/auth/login?profile={{ 'industry' if link_role[p.character_id] == 'director' else 'personal' }}&loc=1" title="Log in as {{ p.name | e }} to share location and ship (tick esi-location.read_location.v1, read_ship_type.v1 and read_online.v1 on your EVE developer app first)">share location</a>{% endif %}</div></div>
       <span class="spacer"></span>
       <label class="check small"><input type="checkbox" name="enabled" value="1" {{ 'checked' if jp.enabled }}> In planner</label>
     </div>
     {% for msg in p.problems %}<div class="small warn-text">{{ msg }}</div>{% endfor %}
+    {%- set auto = not jp.ship_item_id and not jp.ship_type_id %}
+    <div class="sub">Ship <span class="muted">· pick a hull; its fit is read from assets</span></div>
+    <div class="hangar">
+      <label class="hull-tile auto"><input type="radio" name="ship" value="" {{ 'checked' if auto }}>
+        <span class="hull-auto">AUTO</span><span class="hull-name">Automatic</span>
+        {%- set ah = hangars[p.character_id] | map(attribute='hulls') | sum(start=[]) | selectattr('item_id', 'equalto', p.ship_item_id) | first %}
+        {%- set at = hangars[p.character_id] | selectattr('type_id', 'equalto', p.ship_type_id) | first %}
+        {% if auto and ah %}<span class="small">→ <strong>{{ at.name if at else p.ship_name }}</strong>{% if ah.flying %} · flying{% endif %}<br>
+          <span class="muted">{{ ah.where | truncate(26, True, '…') }} · {{ fit_text(ah.fit) }}</span></span>
+        {% else %}<span class="small muted">the JF they're in, else one they can fly from their hangars</span>{% endif %}</label>
+      {% for h in hangars[p.character_id] %}
+      <div class="hull-tile {{ 'cant' if not h.can_fly }}">
+        <img src="{{ h.img }}" width="72" height="72" alt="" loading="lazy">
+        <span class="hull-name">{{ h.name }}</span>
+        <span class="small {{ 'ok-text' if h.can_fly else 'muted' }}">
+          {%- if h.can_fly %}Can fly{% elif not h.known %}Press Refresh ship data{% else %}Needs {% for n, need, have in h.missing %}{{ n }} {{ need }}{{ ', ' if not loop.last }}{% endfor %}{% endif %}</span>
+        {% for hl in h.hulls %}
+          <label class="hull-own small {{ 'flying' if hl.flying }}" title="{{ hl.where }}"><input type="radio" name="ship" value="i:{{ hl.item_id }}" {{ 'checked' if hl.picked }} {{ 'disabled' if hl.packaged }}>
+            <span>{{ hl.where | truncate(26, True, '…') }}{% if hl.flying %} · <strong>flying</strong>{% endif %}<br><span class="muted">{{ fit_text(hl.fit) }}</span></span></label>
+        {% else %}
+          <label class="hull-own small muted"><input type="radio" name="ship" value="t:{{ h.type_id }}" {{ 'checked' if jp.ship_type_id == h.type_id and not jp.ship_item_id }}> plan with one (none owned)</label>
+        {% endfor %}
+      </div>
+      {% endfor %}
+    </div>
     <div class="pilot-grid">
       <div>
-        <div class="sub">Ship</div>
-        <select name="ship_type_id">
-          <option value="">Detect from assets</option>
-          {% for name, tid in jf_types.items() %}<option value="{{ tid }}" {{ 'selected' if jp.ship_type_id == tid }}>{{ name }}</option>{% endfor %}
-        </select>
         <div class="sub">Low slots (3)</div>
         <label class="check small"><input type="radio" name="fit_mode" value="auto" {{ 'checked' if p.fit_source != 'manual' }}>
           From its fit{% if p.fit_source == 'assets' %}: {{ p.economizers }} economizer{{ 's' if p.economizers != 1 }}, {{ p.ore }} ORE, {{ p.t2 }} Expanded Cargohold II{% elif p.fit_source == 'none' %} (no ship found){% endif %}</label>
@@ -349,7 +423,7 @@
         {% for attr, label, unit, ov in [('range_ly', 'Max range', 'LY', jp.range_override), ('fuel_per_ly', 'Fuel per LY', p.fuel_name, jp.fuel_override), ('cargo_m3', 'Cargo', 'm³', jp.cargo_override)] %}
           <label class="result-line small"><span>{{ label }}</span>
             <input name="{{ attr.split('_')[0] }}_override" value="{{ ov if ov else '' }}"
-                   placeholder="{{ ('%.2f' | format(p[attr])) if attr == 'range_ly' else '{:,.0f}'.format(p[attr]) }}">
+                   placeholder="{{ ('%.3f' | format(p[attr])) if attr == 'range_ly' else '{:,.0f}'.format(p[attr]) }}">
             <span class="muted">{{ unit }}{% if attr in p.overridden %} · <strong>manual</strong>{% endif %}</span></label>
         {% endfor %}
         <label class="result-line small"><span>Max collateral</span>
@@ -387,6 +461,28 @@
 {% endif %}
 
 {% if tab == 'cynos' %}
+  <section class="card jam-card">
+    <div class="sec-head"><h3>🚫 Can't light a cyno here</h3>
+      <span class="small muted">Routes never land in these; a jammed destination is reached like high-sec (land nearby, take the gates).
+        Incursions come from ESI every 30 min{% if incursions_at %} (last {{ incursions_at[11:16] }} EVE){% endif %}; ESI doesn't list cyno jammers, so add those yourself.</span></div>
+    <form method="post" action="/jump/jammed/add" class="plan-form">
+      <input type="hidden" name="csrf" value="{{ csrf }}">
+      <label>System <span class="ac"><input name="system" data-ac placeholder="system with a cyno jammer" autocomplete="off" required></span></label>
+      <label>Note <input name="note" placeholder="e.g. Tenebrex, seen 2026-11-29"></label>
+      <button>Mark cyno-jammed</button>
+    </form>
+    <table class="compact" data-nosort>
+      <thead><tr><th>System</th><th>Region</th><th>Why</th><th></th></tr></thead>
+      <tbody>
+      {% for sid, s, why, mine in jammed_rows %}
+        <tr><td><strong>{{ s.name if s else sid }}</strong>{% if s %} <span class="sec {{ 'hs' if s.security >= 0.45 else ('ls' if s.security > 0 else 'ns') }}">{{ '%.1f' | format(s.security) }}</span>{% endif %}</td>
+          <td class="small">{{ s.region_name if s else '' }}</td><td class="small">{{ why }}</td>
+          <td class="num">{% if mine %}<form method="post" action="/jump/jammed/{{ sid }}/delete" class="inline"><input type="hidden" name="csrf" value="{{ csrf }}"><button class="small subtle">Remove</button></form>{% else %}<span class="small muted">from ESI</span>{% endif %}</td></tr>
+      {% else %}<tr><td colspan="4" class="muted">None known right now.</td></tr>{% endfor %}
+      </tbody>
+    </table>
+  </section>
+
   <form method="post" action="/jump/cynos/add" class="card plan-form">
     <input type="hidden" name="csrf" value="{{ csrf }}">
     <label>System <span class="ac"><input name="system" data-ac placeholder="low/null-sec system" autocomplete="off" required></span></label>
@@ -395,7 +491,7 @@
   </form>
   <p class="small muted">With "Only via my cyno points" ticked, routes only jump to these systems (plus your
     destination). Without it, any low or null-sec system counts.</p>
-  <table>
+  <table data-nosort>
     <thead><tr><th>System</th><th>Region</th><th>Security</th><th>Note</th><th></th></tr></thead>
     <tbody>
     {% for cp, s in cyno_points %}

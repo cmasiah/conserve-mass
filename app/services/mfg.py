@@ -1,0 +1,1253 @@
+"""Manufacturing: settings, structures per hub, recipes from the static data, cost indices
+and adjusted prices, search, and working out a build list (see mfg_calc for the maths)."""
+from __future__ import annotations
+
+import json
+import logging
+import math
+import re
+from collections import defaultdict
+from dataclasses import dataclass
+from typing import NamedTuple
+
+from sqlalchemy import delete, insert, select
+from sqlalchemy.orm import Session
+
+from app.db import session_scope, utcnow
+from app.esi import client as esi
+from app.models import (AdjustedPrice, CostIndex, IndustryJob, Location, MapSystem, MfgProject,
+                        MfgStructure, SdeActivity, SdeBlueprint, SdeCategory,
+                        SdeGroup, SdeMaterial, SdeProduct, SdeType)
+from app.services import memo
+from app.services import mfg_calc as calc
+from app.services import mfg_supply as supply
+from app.services.jump import _get_json, _set_json
+
+log = logging.getLogger(__name__)
+
+SETTINGS_KEY = "mfg:settings"
+PUBLIC_KEY = "mfg:public_status"
+DEFAULT_HUBS = ("AC2E-3", "R3W-XU", "L-A5XP")
+DEFAULTS = {
+    "hubs": list(DEFAULT_HUBS),
+    "build_hub": "AC2E-3",            # where jobs run unless a step says otherwise
+    "reaction_hub": "AC2E-3",
+    "me": 10, "te": 20,                # blueprint copies you buy
+    "capital_me": 0, "capital_te": 0,  # capital hull copies
+    "reaction_runs": 250,              # runs per reaction job (250 or 500 recommended)
+    "slot_reserve": True,              # slot plan keeps one slot per character free
+    "buy_buffer_pct": 15.0,            # shopping list: buy this much extra, rounded up
+    "index_overrides": {},             # "system_id:activity" -> percent
+    # Buying: per material category (mfg_supply.CATEGORIES): buy | sell | depth | depth+ship.
+    "cat_sources": {},
+    # Per item (type id as text): its own source, set with the button on the production tree.
+    "item_sources": {},
+    # Never built, always bought: group names ("Fuel Block") or "t<type id>".
+    "never_build": ["Fuel Block"],
+    # Who you picked to build an item (type id as text -> character id): kept for later builds.
+    "builder_picks": {},
+    # How many times you switched an item from build to buy by hand (type id as text): the
+    # Buy list offers the ones you keep switching.
+    "buy_counts": {},
+    # Bought at a price you set (a corp mate's), by group name or "t<type id>".
+    "fixed_buy": {"Fuel Block": 15500.0},
+    # Shipping to and from Jita.
+    "import": {"isk_m3": 200.0, "collateral_pct": 0.5, "discount_pct": 0.0},
+    "export_same": True,
+    "export": {"isk_m3": 200.0, "collateral_pct": 0.5, "discount_pct": 0.0},
+    # Selling.
+    "markets": [dict(m) for m in supply.DEFAULT_MARKETS],
+    "sell_market": "Jita",
+    "sell_mode": "order",              # order | instant | exempt
+    "sell_source": "sell",             # Jita sell or buy as a product's market price
+    "decompress_yield": 95.0,          # % of compressed gas left after decompressing
+    "alchemy_yield": 50.0,             # % reprocessing yield on unrefined reaction products
+    "auto_compressed_gas": True,       # buy gas compressed wherever that's cheaper
+    "auto_unrefined": False,           # make reaction products the unrefined way where cheaper
+    "planning_hubs": [],               # hubs open only in a monthly window: compared, not built in
+}
+INDUSTRY_STRUCTURES = tuple(calc.STRUCTURES)    # Raitaru, Azbel, Sotiyo, Athanor, Tatara
+CAPITAL_HULL_GROUPS = {"Carrier", "Dreadnought", "Lancer Dreadnought", "Force Auxiliary",
+                       "Supercarrier", "Titan", "Capital Industrial Ship", "Freighter"}
+# Rig families (which rigs cover a product).
+MFG_FAMILIES = {"ships": "Ships", "components": "Components, fuel blocks & structures",
+                "equipment": "Modules, ammo, drones & other equipment"}
+REACTION_FAMILIES = {"composite": "Composite", "hybrid": "Hybrid (polymer)",
+                     "biochemical": "Biochemical"}
+
+_CACHE: dict = {}
+
+
+def clear_caches() -> None:
+    _CACHE.clear()
+
+
+def warm_caches() -> None:
+    """Load the game-data caches now (blocking: run it in a worker thread), so the first
+    Manufacturing page after a start doesn't wait for them."""
+    try:
+        with session_scope() as db:
+            recipes(db)
+            recipe_labels(db)
+            compressed_variants(db)
+            _products(db)
+            structure_type_ids(db)
+        if not _CACHE.get("recipes"):
+            clear_caches()          # nothing imported yet: don't remember an empty answer
+    except Exception:       # no game data yet, or the database isn't ready: the page loads them
+        log.debug("Cache warm-up skipped", exc_info=True)
+
+
+# ------------------------------------------------------------------ settings
+
+def settings(db: Session) -> dict:
+    s = dict(DEFAULTS)
+    s.update(_get_json(db, SETTINGS_KEY, {}))
+    # "FTN" was a placeholder for Fountain.
+    s["markets"] = [dict(m, name="Fountain") if m.get("name") == "FTN" else m for m in s["markets"]]
+    if s.get("sell_market") == "FTN":
+        s["sell_market"] = "Fountain"
+    return s
+
+
+def save_settings(db: Session, values: dict) -> dict:
+    s = settings(db)
+    s.update(values)
+    _set_json(db, SETTINGS_KEY, s)
+    return s
+
+
+# ------------------------------------------------------------------ static data lookups
+
+def _groups(db: Session) -> dict[int, tuple[str, int]]:
+    if "groups" not in _CACHE:
+        _CACHE["groups"] = {g.group_id: (g.name, g.category_id) for g in db.scalars(select(SdeGroup))}
+        _CACHE["cats"] = {c.category_id: c.name for c in db.scalars(select(SdeCategory))}
+    return _CACHE["groups"]
+
+
+def _cat_name(db: Session, cid: int | None) -> str:
+    _groups(db)
+    return _CACHE["cats"].get(cid or 0, "")
+
+
+def family(db: Session, product: SdeType | None, activity: str, blueprint_group: str = "") -> str:
+    """Which rig family covers making this."""
+    if activity == "reaction":
+        g = blueprint_group.lower()
+        return ("hybrid" if "hybrid" in g else "biochemical" if "biochem" in g else "composite")
+    if product is None:
+        return "equipment"
+    gname, cid = _groups(db).get(product.group_id, ("", product.category_id))
+    cat = _cat_name(db, cid)
+    if cat == "Ship":
+        return "ships"
+    if cat in ("Commodity", "Material", "Structure", "Starbase", "Sovereignty Structures",
+               "Structure Module") or "component" in gname.lower() or gname == "Fuel Block":
+        return "components"
+    return "equipment"
+
+
+class _TypeBits(NamedTuple):
+    """The few SdeType columns recipe building looks at."""
+    group_id: int | None
+    category_id: int | None
+    published: bool
+
+
+def recipes(db: Session) -> dict[int, calc.Recipe]:
+    """Every item that can be made (manufacturing or reaction) and how."""
+    if "recipes" in _CACHE:
+        return _CACHE["recipes"]
+    mats: dict[tuple[int, str], dict[int, int]] = {}
+    for bid, act, tid, q in db.execute(select(SdeMaterial.blueprint_type_id, SdeMaterial.activity,
+                                              SdeMaterial.type_id, SdeMaterial.quantity)
+                                       .where(SdeMaterial.activity.in_(("manufacturing", "reaction")))):
+        mats.setdefault((bid, act), {})[tid] = q
+    times = {(bid, act): t for bid, act, t in db.execute(
+        select(SdeActivity.blueprint_type_id, SdeActivity.activity, SdeActivity.time))}
+    max_runs = dict(db.execute(select(SdeBlueprint.blueprint_type_id, SdeBlueprint.max_runs)).all())
+    # only the columns the recipes need, not a full row object for every item in the game
+    published = {tid: _TypeBits(gid, cid, pub) for tid, gid, cid, pub in db.execute(
+        select(SdeType.type_id, SdeType.group_id, SdeType.category_id, SdeType.published))}
+    groups = _groups(db)
+    out: dict[int, calc.Recipe] = {}
+    for bid, act, tid, qty in db.execute(
+            select(SdeProduct.blueprint_type_id, SdeProduct.activity, SdeProduct.type_id, SdeProduct.quantity)
+            .where(SdeProduct.activity.in_(("manufacturing", "reaction")))
+            .order_by(SdeProduct.blueprint_type_id)):
+        if tid in out:
+            continue
+        bp = published.get(bid)
+        if bp is not None and not bp.published:
+            continue                       # unreleased / dev blueprints
+        bgroup = groups.get(bp.group_id, ("", 0))[0] if bp else ""
+        out[tid] = calc.Recipe(bid, act, qty or 1,
+                               mats.get((bid, act), {}),
+                               times.get((bid, act), 0),
+                               max_runs.get(bid, 1),
+                               family(db, published.get(tid), act, bgroup))
+    _CACHE["recipes"] = out
+    return out
+
+
+def recipe_labels(db: Session) -> dict[int, tuple[str, str]]:
+    """{buildable item: (name, group name)} for the Never-build rule check. Kept with the
+    other game-data caches, so it only reloads after an SDE import."""
+    if "labels" not in _CACHE:
+        rec = recipes(db)
+        groups = _groups(db)
+        out: dict[int, tuple[str, str]] = {}
+        ids = list(rec)
+        for i in range(0, len(ids), 500):
+            q = select(SdeType.type_id, SdeType.name, SdeType.group_id).where(
+                SdeType.type_id.in_(ids[i:i + 500]))
+            for tid, name, gid in db.execute(q):
+                out[tid] = (name, groups.get(gid, ("", 0))[0])
+        _CACHE["labels"] = {t: out.get(t, ("", "")) for t in rec}
+    return _CACHE["labels"]
+
+
+def types(db: Session, ids) -> dict[int, SdeType]:
+    """{type id: SdeType} for those that exist, in type-id order. Each type is read once
+    per request however many times it is asked for."""
+    ids = {i for i in ids if i}
+    if not ids:
+        return {}
+    known: dict[int, SdeType | None] = memo.remember(db, "types", dict)
+    missing = sorted(ids - known.keys())
+    for i in range(0, len(missing), 500):
+        for t in db.scalars(select(SdeType).where(SdeType.type_id.in_(missing[i:i + 500]))):
+            known[t.type_id] = t
+    for i in missing:
+        known.setdefault(i, None)
+    return {i: known[i] for i in sorted(ids) if known[i] is not None}
+
+
+def names(db: Session, ids) -> dict[int, str]:
+    return {k: v.name for k, v in types(db, ids).items()}
+
+
+def group_name(db: Session, t: SdeType | None) -> str:
+    return _groups(db).get(t.group_id, ("", 0))[0] if t else ""
+
+
+def compressed_variants(db: Session) -> dict[int, int]:
+    """{gas type: its compressed type} ("Compressed <name>" in a gas group). Compression is
+    1 unit to 1 unit; decompressing loses some."""
+    if "compressed" not in _CACHE:
+        groups = _groups(db)
+        rows = db.execute(select(SdeType.name, SdeType.type_id, SdeType.group_id)).all()
+        by_name = {name: tid for name, tid, _g in rows}
+        group_of = {tid: gid for _n, tid, gid in rows}
+        out = {}
+        for name, tid in by_name.items():
+            if name.startswith("Compressed "):
+                raw = by_name.get(name[len("Compressed "):])
+                if raw and "Gas" in groups.get(group_of[tid], ("", 0))[0]:
+                    out[raw] = tid
+        _CACHE["compressed"] = out
+    return _CACHE["compressed"]
+
+
+def gas_options(plan: calc.Plan, price: dict[int, float], variants: dict[int, int],
+                yield_pct: float, chosen: set[int]) -> list[dict]:
+    """For each gas bought: raw vs compressed (bought 1:1, then decompressed at yield_pct),
+    each with shipping if its group is set to ship. Cheaper one is recommended."""
+    out = []
+    y = max(min(yield_pct, 100.0), 1.0) / 100
+    for t, n in plan.buy.items():
+        c = variants.get(t)
+        if not c or not n:
+            continue
+        need_c = math.ceil(n / y)
+        raw_cost = n * price.get(t, 0) if price.get(t) else None
+        comp_cost = need_c * price.get(c, 0) if price.get(c) else None
+        best = ("compressed" if comp_cost is not None and (raw_cost is None or comp_cost < raw_cost)
+                else "raw" if raw_cost is not None else None)
+        out.append({"raw": t, "compressed": c, "need": n, "need_c": need_c, "raw_cost": raw_cost,
+                    "comp_cost": comp_cost, "best": best, "use": t in chosen,
+                    "saving": (raw_cost - comp_cost) if raw_cost is not None and comp_cost is not None else None})
+    return sorted(out, key=lambda o: -abs(o["saving"] or 0))
+
+
+def swap_compressed(plan: calc.Plan, options: list[dict]) -> None:
+    """Buy the compressed form instead, for the gases chosen."""
+    for o in options:
+        if o["use"] and o["raw"] in plan.buy:
+            plan.buy.pop(o["raw"])
+            plan.buy[o["compressed"]] = plan.buy.get(o["compressed"], 0) + o["need_c"]
+            plan.uses[o["compressed"]] = set(plan.uses.get(o["raw"], set()))
+
+
+@dataclass
+class Alchemy:
+    """An unrefined reaction route to a reaction product X: run the "Unrefined X" formula,
+    reprocess what it makes into X plus some of its inputs back."""
+    product: int                       # X
+    unrefined: int                     # "Unrefined X"
+    recipe: calc.Recipe                # the unrefined formula
+    reproc: dict[int, int]             # per portion of Unrefined X
+    portion: int
+
+
+def alchemy_routes(db: Session) -> dict[int, Alchemy]:
+    """{reaction product: its unrefined route}, from the static data."""
+    if "alchemy" not in _CACHE:
+        from app.models import SdeTypeMaterial
+        rec = recipes(db)
+        by_name = {t.name: t for t in db.scalars(select(SdeType).where(SdeType.name.like("Unrefined %")))}
+        reproc: dict[int, dict[int, int]] = {}
+        for r in db.scalars(select(SdeTypeMaterial)):
+            reproc.setdefault(r.type_id, {})[r.material_type_id] = r.quantity
+        names_ = {t.type_id: t.name for t in db.scalars(select(SdeType).where(
+            SdeType.type_id.in_([x for x, r in rec.items() if r.activity == "reaction"])))}
+        out = {}
+        for x, name in names_.items():
+            u = by_name.get("Unrefined " + name)
+            if u is None or u.type_id not in rec or x not in reproc.get(u.type_id, {}):
+                continue
+            out[x] = Alchemy(x, u.type_id, rec[u.type_id], reproc[u.type_id], u.portion_size or 1)
+        _CACHE["alchemy"] = out
+    return _CACHE["alchemy"]
+
+
+def alchemy_yield_per_run(a: Alchemy, yield_pct: float) -> tuple[float, dict[int, float]]:
+    """(units of X, {byproduct: units}) one run of the unrefined formula ends up as."""
+    batches = a.recipe.units_per_run / a.portion
+    y = max(min(yield_pct, 100.0), 0.0) / 100
+    x = batches * a.reproc.get(a.product, 0) * y
+    return x, {m: batches * q * y for m, q in a.reproc.items() if m != a.product}
+
+
+def reaction_cost(recipe: calc.Recipe, units: int, out_per_run: float, fac: calc.Facility,
+                  price: dict[int, float], adjusted: dict[int, float], per_job: int,
+                  credit_per_run: float = 0.0) -> dict:
+    """Make `units` with a reaction recipe: runs, materials, job fees, cost per unit."""
+    runs = math.ceil(units / out_per_run) if out_per_run > 0 and units > 0 else 0
+    jobs = calc.split_runs(runs, per_job)
+    mod = calc.material_modifier("reaction", 0, fac)
+    mats = calc.job_materials(recipe.materials, jobs, mod)
+    fee = sum(calc.job_fee(calc.eiv(recipe.materials, r, adjusted), fac).total for r in jobs)
+    mat_cost = sum(n * price.get(t, 0) for t, n in mats.items())
+    credit = runs * credit_per_run
+    made = runs * out_per_run
+    total = mat_cost + fee - credit
+    return {"runs": runs, "jobs": jobs, "materials": mats, "fee": fee, "material_cost": mat_cost,
+            "credit": credit, "total": total, "made": made,
+            "per_unit": total / made if made else None,
+            "missing_prices": [t for t in mats if not price.get(t)]}
+
+
+def alchemy_options(db: Session, demand: dict[int, int], rec: dict[int, calc.Recipe],
+                    routes: dict[int, Alchemy], facility_for, price: dict[int, float],
+                    adjusted: dict[int, float], s: dict, chosen: set[int]) -> list[dict]:
+    """Normal vs unrefined route for every reaction product the build makes."""
+    out = []
+    y = float(s.get("alchemy_yield") or 50)
+    for x, units in demand.items():
+        a = routes.get(x)
+        if a is None or not units:
+            continue
+        normal = rec[x]
+        n = reaction_cost(normal, units, normal.units_per_run, facility_for(normal), price, adjusted,
+                          s["reaction_runs"])
+        per_x, by = alchemy_yield_per_run(a, y)
+        credit = sum(q * price.get(m, 0) for m, q in by.items())
+        al = reaction_cost(a.recipe, units, per_x, facility_for(a.recipe), price, adjusted,
+                           s["reaction_runs"], credit)
+        saving = (n["per_unit"] - al["per_unit"]) * units if n["per_unit"] and al["per_unit"] else None
+        out.append({"product": x, "unrefined": a.unrefined, "units": units, "normal": n, "alchemy": al,
+                    "per_run_x": per_x, "byproducts": by, "saving": saving, "use": x in chosen,
+                    "best": "alchemy" if saving and saving > 0 else "normal"})
+    return sorted(out, key=lambda o: -(o["saving"] or 0))
+
+
+def alchemy_recipes(rec: dict[int, calc.Recipe], routes: dict[int, Alchemy], chosen: set[int],
+                    yield_pct: float) -> tuple[dict[int, calc.Recipe], dict[int, float]]:
+    """Recipes with the chosen products made the unrefined way, and the byproduct credit
+    per run (ISK is worked out once prices are known): {product: per-run credit units}."""
+    out = dict(rec)
+    for x in chosen:
+        a = routes.get(x)
+        if a is None:
+            continue
+        per_x, _by = alchemy_yield_per_run(a, yield_pct)
+        if per_x < 1:
+            continue
+        out[x] = calc.Recipe(a.recipe.blueprint_type_id, "reaction", int(per_x), a.recipe.materials,
+                             a.recipe.time, a.recipe.max_runs, a.recipe.family)
+    return out, {}
+
+
+def is_t2(t: SdeType | None) -> bool:
+    return bool(t) and (t.meta_group_id == 2 or t.tech_level == 2)
+
+
+def is_capital_hull(db: Session, t: SdeType | None) -> bool:
+    return bool(t) and group_name(db, t) in CAPITAL_HULL_GROUPS and not is_t2(t)
+
+
+def invention_runs(db: Session, blueprint_type_id: int) -> int | None:
+    """Runs on a copy invented into this (Tech II) blueprint, before decryptors."""
+    row = db.execute(select(SdeProduct.quantity).where(SdeProduct.activity == "invention",
+                                                       SdeProduct.type_id == blueprint_type_id)).first()
+    return row[0] if row else None
+
+
+def defaults_for(db: Session, type_id: int, project: dict | None = None) -> dict:
+    """ME / TE / copy runs a new build-list row starts with."""
+    s = settings(db)
+    t = types(db, {type_id}).get(type_id)
+    rec = recipes(db).get(type_id)
+    out = {"me": s["me"], "te": s["te"], "bpo": False, "kind": "normal",
+           "max_runs": rec.max_runs if rec else 1}
+    if rec and rec.activity == "reaction":
+        out.update(me=0, te=0, kind="reaction", bpo=True)
+    elif is_capital_hull(db, t):
+        p = project or {}
+        out.update(me=p.get("capital_me", s["capital_me"]), te=p.get("capital_te", s["capital_te"]),
+                   kind="capital")
+    elif is_t2(t):
+        out.update(me=2, te=4, kind="t2",
+                   max_runs=invention_runs(db, rec.blueprint_type_id) if rec else 1)
+    return out
+
+
+# Tidy steps per power of ten for base materials, and 1-2-5 for fuel blocks / datacores.
+GENTLE_STEPS = (1, 1.1, 1.2, 1.3, 1.4, 1.5, 1.6, 1.7, 1.8, 1.9, 2, 2.5, 3, 3.5, 4, 4.5, 5, 6, 7, 8, 9, 10)
+STEPS_125 = (1, 2, 5, 10)
+
+
+def _step_up(v: float, steps) -> int:
+    """v rounded up to the next value on a 1..10 ladder, per power of ten."""
+    if v <= 0:
+        return 0
+    mag = 10 ** math.floor(math.log10(v))
+    for s in steps:
+        x = round(s * mag, 6)
+        if x >= v - 1e-9:
+            return int(math.ceil(x))
+    return int(10 * mag)
+
+
+def buffered(qty: int, pct: float, rule: str = "gentle") -> int:
+    """What to actually buy. Base materials ("gentle") get the extra % and round up to a
+    tidy step (456 -> 500, 1,150 -> 1,200, 88,550 -> 90,000); fuel blocks and datacores
+    ("125") get the extra and round up 1-2-5-10 (130 -> 200, 3,100 -> 5,000); everything
+    else ("exact") is bought as needed, no extra. Under 10 stays exact."""
+    if qty <= 0:
+        return 0
+    if rule == "exact":
+        return qty
+    v = qty * (1 + max(0.0, pct) / 100)
+    if v < 10:
+        return max(qty, math.ceil(v))
+    return max(qty, _step_up(v, STEPS_125 if rule == "125" else GENTLE_STEPS))
+
+
+def even_te(te) -> int:
+    """TE goes in steps of 2 (0, 2 ... 20): an odd value rounds down (15 -> 14)."""
+    te = max(0, min(int(te or 0), 20))
+    return te - te % 2
+
+
+def row_runs(r: dict) -> int | None:
+    """Runs per job for a build-list row. A capital hull copy is always a
+    1-run copy (the game won't invent or copy more), so N hulls are N jobs
+    and no run-count ME savings; an original keeps whatever was set."""
+    if r.get("bpo"):
+        return None              # an original: every run in one job (ME rounds once)
+    if r.get("kind") == "capital":
+        return 1
+    return r.get("runs_per_job")
+
+
+def new_row(db: Session, data: dict, type_id: int, units: int, me: int | None = None,
+            te: int | None = None, max_runs: int | None = None, bpo: bool = False) -> dict:
+    d = defaults_for(db, type_id, data)
+    me = d["me"] if me is None else me
+    te = d["te"] if te is None else te
+    if d["kind"] == "capital":
+        data["capital_me"], data["capital_te"] = me, te       # the next hull starts here
+    bpo = d["kind"] == "reaction" or bpo
+    runs = None if d["kind"] == "reaction" else (max_runs or d["max_runs"])
+    r = {"type_id": type_id, "units": max(1, units), "me": max(0, min(me, 10)),
+         "te": even_te(te), "bpo": bpo, "runs_per_job": runs,
+         "kind": d["kind"], "enabled": True}
+    r["runs_per_job"] = row_runs(r)
+    data["rows"].append(r)
+    return r
+
+
+def parse_bulk(db: Session, text: str) -> tuple[list[tuple[int, int, int | None, int | None]], list[str]]:
+    """Lines of `Item | Quantity | ME | TE` (pipes, tabs or spaces), into (type id,
+    units, ME, TE). Item, quantity and ME are required; TE defaults to 0. Names match
+    buildable items exactly, ignoring case. Returns the rows and the lines it couldn't
+    place."""
+    by_name = {low: tid for tid, _, low in _products(db)}
+    out, bad = [], []
+    for raw in (text or "").splitlines():
+        line = raw.strip()
+        if not line:
+            continue
+        if "|" in line:
+            cells = [c.strip() for c in line.split("|")]
+            name, nums_txt = cells[0], [c for c in cells[1:] if c]
+        else:
+            parts = line.replace("\t", " ").split()
+            nums_txt = []
+            while parts and len(nums_txt) < 3 and re.fullmatch(r"[\d,]+x?", parts[-1]):
+                nums_txt.insert(0, parts.pop())
+            name = " ".join(parts)
+        try:
+            nums = [int(n.rstrip("x").replace(",", "")) for n in nums_txt]
+        except ValueError:
+            bad.append(line)
+            continue
+        tid = by_name.get(name.lower())
+        if tid is None or len(nums) < 2:              # item, quantity and ME are required
+            bad.append(line)
+            continue
+        out.append((tid, nums[0], nums[1], nums[2] if len(nums) > 2 else 0))
+    return out, bad
+
+
+# ------------------------------------------------------------------ search
+
+def _products(db: Session) -> list[tuple[int, str, str]]:
+    """(type id, name, lowercase name) of everything buildable and published."""
+    if "products" not in _CACHE:
+        rec = recipes(db)
+        rows = types(db, set(rec))
+        _CACHE["products"] = sorted(((t.type_id, t.name, t.name.lower()) for t in rows.values()
+                                     if t.published), key=lambda x: x[1])
+    return _CACHE["products"]
+
+
+def _fuzzy(needle: str, hay: str) -> int | None:
+    """Score a match: exact > starts with > word starts with > contains > letters in order."""
+    if not needle:
+        return None
+    if hay == needle:
+        return 0
+    if hay.startswith(needle):
+        return 1
+    if re.search(r"\b" + re.escape(needle), hay):
+        return 2
+    if needle in hay:
+        return 3
+    words = needle.split()
+    if len(words) > 1 and all(w in hay for w in words):
+        return 4
+    it = iter(hay)
+    if all(ch in it for ch in needle.replace(" ", "")):
+        return 5 + len(hay) // 20
+    return None
+
+
+def search(db: Session, q: str, limit: int = 15) -> list[dict]:
+    needle = q.strip().lower()
+    scored = []
+    for tid, name, low in _products(db):
+        s = _fuzzy(needle, low)
+        if s is not None:
+            scored.append((s, len(name), name, tid))
+    scored.sort()
+    rec = recipes(db)
+    tinfo = types(db, {tid for *_x, tid in scored[:limit]})
+    out = []
+    for _s, _l, name, tid in scored[:limit]:
+        t = tinfo.get(tid)
+        out.append({"type_id": tid, "name": name, "group": group_name(db, t),
+                    "activity": rec[tid].activity, "t2": is_t2(t),
+                    "capital": is_capital_hull(db, t)})
+    return out
+
+
+# ------------------------------------------------------------------ hubs and structures
+
+def hub_systems(db: Session) -> list[MapSystem]:
+    s = settings(db)
+    out = []
+    for name in s["hubs"]:
+        ms = memo.remember(db, ("system_by_name", name),
+                           lambda name=name: db.scalar(select(MapSystem).where(MapSystem.name == name)))
+        if ms:
+            out.append(ms)
+    return out
+
+
+def structure_type_ids(db: Session) -> dict[int, str]:
+    """Type ids of Raitaru, Azbel, Sotiyo, Athanor and Tatara (from the static data)."""
+    if "stypes" not in _CACHE:
+        _CACHE["stypes"] = {t.type_id: t.name for t in db.scalars(
+            select(SdeType).where(SdeType.name.in_(INDUSTRY_STRUCTURES)))}
+    return _CACHE["stypes"]
+
+
+def candidates(db: Session, system_id: int) -> list[Location]:
+    """Engineering Complexes and Refineries you know of in a system (from assets, jobs,
+    blueprints; their names come from ESI), not added yet."""
+    stypes = structure_type_ids(db)
+    have = set(db.scalars(select(MfgStructure.structure_id)))
+    return [loc for loc in db.scalars(select(Location).where(Location.system_id == system_id,
+                                                              Location.kind == "structure"))
+            if loc.type_id in stypes and loc.location_id not in have]
+
+
+def structures(db: Session, system_id: int | None = None) -> list[MfgStructure]:
+    q = select(MfgStructure).order_by(MfgStructure.name)
+    if system_id:
+        q = q.where(MfgStructure.system_id == system_id)
+    return list(memo.remember(db, ("structures", system_id), lambda: tuple(db.scalars(q))))
+
+
+def add_structure(db: Session, structure_id: int, name: str, type_id: int | None,
+                  system_id: int | None, by_hand: bool = False) -> MfgStructure:
+    tname = structure_type_ids(db).get(type_id or 0, "")
+    refinery = calc.STRUCTURES.get(tname, ("",))[0] == "refinery"
+    row = db.get(MfgStructure, structure_id) or MfgStructure(structure_id=structure_id)
+    row.name, row.type_id, row.system_id, row.added_by_hand = name[:160], type_id, system_id, by_hand
+    if row.tax is None or row.created_at is None:
+        row.tax = 2.5
+    # Like your setup: T1 rigs on the Sotiyo, T2 on the Tatara; change them on the page.
+    row.me_rig = row.me_rig or ("t2" if refinery else "t1")
+    row.te_rig = row.te_rig or ("t2" if refinery else "t1")
+    row.created_at = row.created_at or utcnow()
+    db.add(row)
+    db.flush()
+    # The first of its kind in a system is pinned.
+    others = [s for s in structures(db, system_id) if s.structure_id != structure_id]
+    if refinery and not any(s.pinned_reaction for s in others):
+        row.pinned_reaction = True
+    if not refinery and not any(s.pinned_manufacturing for s in others):
+        row.pinned_manufacturing = True
+    return row
+
+
+PIN_COLS = {"manufacturing": "pinned_manufacturing", "reaction": "pinned_reaction",
+            "research": "pinned_research"}
+
+
+def pin(db: Session, structure_id: int, activity: str) -> None:
+    """Toggle a role (manufacturing / reaction / research) on a structure. A hub has one
+    structure per role; one structure may hold several roles."""
+    row = db.get(MfgStructure, structure_id)
+    if row is None or activity not in PIN_COLS:
+        return
+    col = PIN_COLS[activity]
+    on = not getattr(row, col)
+    for s in structures(db, row.system_id):
+        setattr(s, col, on and s.structure_id == structure_id)
+
+
+def structure_kind(db: Session, row: MfgStructure) -> str:
+    return structure_type_ids(db).get(row.type_id or 0, "")
+
+
+def families(row: MfgStructure) -> set[str]:
+    try:
+        f = json.loads(row.rig_families) if row.rig_families else None
+    except ValueError:
+        f = None
+    return set(f) if f is not None else set(MFG_FAMILIES) | set(REACTION_FAMILIES)
+
+
+def pinned(db: Session, system_id: int, activity: str) -> MfgStructure | None:
+    name = PIN_COLS.get(activity, "pinned_manufacturing")
+    col = getattr(MfgStructure, name)
+    return memo.remember(db, ("pinned", system_id, name), lambda: db.scalar(
+        select(MfgStructure).where(MfgStructure.system_id == system_id, col.is_(True))))
+
+
+def cost_index(db: Session, system_id: int, activity: str) -> tuple[float, str]:
+    """(index as a fraction, source) for a system: your override, else ESI's."""
+    s = settings(db)
+    ov = s["index_overrides"].get(f"{system_id}:{activity}")
+    if ov not in (None, ""):
+        return float(ov) / 100, "override"
+    # every activity's index for the system comes in one read
+    by_act = memo.remember(db, ("cost_index", system_id), lambda: dict(db.execute(
+        select(CostIndex.activity, CostIndex.cost_index).where(CostIndex.system_id == system_id)).all()))
+    esi_index = by_act.get(activity)
+    return (esi_index, "esi") if esi_index is not None else (0.0, "missing")
+
+
+def facility(db: Session, system: MapSystem | None, activity: str, fam: str) -> calc.Facility:
+    """The pinned structure in a system for an activity, as the engine needs it."""
+    act_key = "reaction" if activity == "reaction" else "manufacturing"
+    row = pinned(db, system.system_id, act_key) if system else None
+    band = calc.security_band(system.security if system else None, system.system_id if system else None)
+    idx, _src = cost_index(db, system.system_id, act_key) if system else (0.0, "missing")
+    if row is None:
+        return calc.Facility("NPC", band, "none", "none", False, 0.0, idx, calc.SCC_SURCHARGE,
+                             name="no structure pinned")
+    return calc.Facility(structure_kind(db, row) or "NPC", band, row.me_rig, row.te_rig,
+                         fam in families(row), row.tax, idx, calc.SCC_SURCHARGE, name=row.name)
+
+
+# ------------------------------------------------------------------ public ESI data
+
+async def refresh_public() -> dict:
+    """Cost indices for every system and CCP's adjusted prices (both public, hourly)."""
+    out = {}
+    try:
+        systems = await esi.get("/industry/systems")
+        now = utcnow()
+        rows = [{"system_id": s["solar_system_id"], "activity": c["activity"],
+                 "cost_index": c["cost_index"], "updated_at": now}
+                for s in systems or [] for c in s.get("cost_indices", [])]
+        with session_scope() as db:
+            db.execute(delete(CostIndex))
+            for i in range(0, len(rows), 2000):
+                db.execute(insert(CostIndex), rows[i:i + 2000])
+            db.commit()
+        out["indices"] = len(rows)
+    except esi.EsiError as e:
+        log.info("Cost indices unavailable: %s", e)
+        out["indices_error"] = str(e)[:120]
+    try:
+        prices = await esi.get("/markets/prices")
+        now = utcnow()
+        rows = [{"type_id": p["type_id"], "adjusted": p.get("adjusted_price"),
+                 "average": p.get("average_price"), "updated_at": now} for p in prices or []]
+        with session_scope() as db:
+            db.execute(delete(AdjustedPrice))
+            for i in range(0, len(rows), 2000):
+                db.execute(insert(AdjustedPrice), rows[i:i + 2000])
+            db.commit()
+        out["prices"] = len(rows)
+    except esi.EsiError as e:
+        log.info("Adjusted prices unavailable: %s", e)
+        out["prices_error"] = str(e)[:120]
+    await _discover_facilities()
+    with session_scope() as db:
+        _set_json(db, PUBLIC_KEY, dict(out, at=utcnow().isoformat()))
+        db.commit()
+    return out
+
+
+async def _discover_facilities(budget: int = 20) -> None:
+    """Name the structures your industry jobs run in, so they can be picked as hubs."""
+    from app.esi import resolver
+    with session_scope() as db:
+        ids = {i for i in db.scalars(select(IndustryJob.facility_id).distinct()) if i}
+        todo = [i for i in ids if i > 100_000_000 and (
+            (loc := db.get(Location, i)) is None or loc.type_id is None)]
+        b = resolver.LookupBudget(budget)
+        for i in todo:
+            await resolver.resolve_location(db, i, None, b, source="industry jobs")
+        db.commit()
+
+
+def public_status(db: Session) -> dict:
+    st = _get_json(db, PUBLIC_KEY, {})
+    st["indices"] = db.query(CostIndex).count()
+    st["prices"] = db.query(AdjustedPrice).count()
+    return st
+
+
+def adjusted_prices(db: Session, ids) -> dict[int, float]:
+    ids = set(ids)
+    return {p.type_id: p.adjusted for p in db.scalars(
+        select(AdjustedPrice).where(AdjustedPrice.type_id.in_(ids))) if p.adjusted} if ids else {}
+
+
+# ------------------------------------------------------------------ projects
+
+def draft(db: Session) -> MfgProject:
+    row = db.scalar(select(MfgProject).where(MfgProject.is_draft.is_(True)))
+    if row is None:
+        row = MfgProject(name="Unsaved build", data=json.dumps({"rows": []}), is_draft=True,
+                         created_at=utcnow(), updated_at=utcnow())
+        db.add(row)
+        db.flush()
+    return row
+
+
+def project_data(row: MfgProject) -> dict:
+    try:
+        d = json.loads(row.data or "{}")
+    except ValueError:
+        d = {}
+    d.setdefault("rows", [])
+    d.setdefault("buy", [])
+    d.setdefault("overrides", {})
+    for r in d["rows"]:
+        r["enabled"] = True        # every row counts (the on/off box is gone)
+    return d
+
+
+def save_project_data(row: MfgProject, data: dict) -> None:
+    row.data = json.dumps(data)
+    row.updated_at = utcnow()
+
+
+# ------------------------------------------------------------------ working it out
+
+@dataclass
+class Result:
+    plan: calc.Plan                    # after stockpile and running jobs
+    before: calc.Plan                  # as if nothing were on hand
+    names: dict[int, str]
+    types: dict[int, SdeType]
+    price: dict[int, float]            # buying, ISK each (incl. shipping where set)
+    price_detail: dict[int, dict]
+    adjusted: dict[int, float]
+    material_cost: float               # to buy now
+    material_cost_before: float
+    job_cost: float
+    job_cost_before: float
+    bpc_cost: float                    # copies you pay for, per run
+    bpc_each: dict[int, float]         # product -> ISK per run
+    sell: dict[int, dict]              # build-list products: gross / net / source
+    sell_gross: float
+    sell_net: float
+    hubs: dict[str, MapSystem | None]
+    missing_adjusted: set[int]
+    stock: dict[int, int]
+    stockpile: str
+    jobs_running: dict[int, list]
+    stock_start: float                 # value of the relevant stock before
+    stock_used: float
+    stock_end: float                   # after: start - used + spares made
+    spare_value: float
+    coverage: list[dict]
+    prices_at: object                  # oldest Jita price used (datetime | None)
+    assets_at: tuple
+    all_ids: set[int]
+    hauls: list[dict]                  # per structure to haul from (see mfg_supply.haul_lists)
+    hauling: bool                      # True: hauls are part of the plan; False: suggestions
+    home_watch: int | None             # (old builds) the watched place built at
+    build_site: int | None             # the structure built at
+    gas: list[dict]                    # raw vs compressed gas (see gas_options)
+    alchemy: list[dict]                # normal vs unrefined reactions (see alchemy_options)
+    alchemy_credit: float              # byproducts of the unrefined reactions chosen, ISK
+    stock_places: dict = None          # {watch id: units on hand there} (all watched places)
+    manual: dict = None                # pasted stock {type: units}
+    manual_bad: list = None            # pasted names that aren't items
+    never: set = None                  # made items the settings say to always buy
+    always: set = None                 # components: always built, valued at build cost
+    site_units: dict = None            # {structure: units in the chosen watched places}
+    react_site: int | None = None      # where reactions run, if not the build structure
+    site_warn: list = None             # hubs with no structure marked for a job type
+    build_in: dict = None              # {product: system id} items moved to another hub
+    hangar_leads: dict = None          # {product: [who holds its materials where]}
+    auto_in: set = None                # moved by itself because someone holds the materials there
+
+    @property
+    def total(self) -> float:
+        return self.material_cost + self.job_cost + self.bpc_cost
+
+    @property
+    def total_before(self) -> float:
+        return self.material_cost_before + self.job_cost_before + self.bpc_cost
+
+    @property
+    def profit(self) -> float | None:
+        """Net sales less the full cost (stock counted at market value)."""
+        return self.sell_net - self.total_before if self.sell_net else None
+
+
+def build_costs(plan: calc.Plan, price: dict[int, float], which: set[int]) -> dict[int, float]:
+    """ISK per unit to build each item in `which`: its materials (made ones at their own
+    build cost, bought ones at their price) plus its share of the job fees."""
+    steps = {st.type_id: st for st in plan.steps if st.row is None}
+    for st in plan.steps:
+        steps.setdefault(st.type_id, st)
+    memo: dict[int, float] = {}
+
+    def unit(t: int, depth: int = 0) -> float:
+        if t in memo:
+            return memo[t]
+        st = steps.get(t)
+        if st is None or depth > 20:
+            return price.get(t, 0.0)
+        made = st.runs * st.recipe.units_per_run
+        if not made:
+            return price.get(t, 0.0)
+        isk = sum(q * unit(m, depth + 1) for m, q in st.materials.items())
+        isk += st.fee.total if st.fee else 0.0
+        memo[t] = isk / made
+        return memo[t]
+    return {t: unit(t) for t in which if t in steps}
+
+
+def tree_types(rec: dict[int, calc.Recipe], rows: list[dict]) -> set[int]:
+    """Every type that could appear under the build list."""
+    seen, stack = set(), [r["type_id"] for r in rows]
+    while stack:
+        t = stack.pop()
+        if t in seen:
+            continue
+        seen.add(t)
+        if t in rec:
+            stack.extend(rec[t].materials)
+    return seen
+
+
+HANGAR_MIN_COVER = 0.25      # a character "has the materials" when they hold this share (by value)
+
+
+def hangar_leads(db: Session, steps, price: dict[int, float], finals: set[int]) -> dict[int, list[dict]]:
+    """Who already has the materials for an item, in a hub's structure: {product: [{character,
+    structure, system, cover}]}, best first. Only characters who can build it count, and only
+    hubs with a manufacturing structure set up (the final products stay home). Characters outside
+    the home corps lead only when no home-corp character has the skills."""
+    from app.services import mfg_slots
+    hubs = {}
+    for h in hub_systems(db):
+        row = pinned(db, h.system_id, "manufacturing")
+        if row is not None and row.structure_id:
+            hubs[row.structure_id] = h
+    held = supply.character_hangars(db, set(hubs))
+    if not held:
+        return {}
+    bs, _skipped = mfg_slots.builders(db, set(), True)
+    by_char = {b.character.character_id: b for b in bs}
+    reqs = mfg_slots.requirements(db, {st.recipe.blueprint_type_id for st in steps})
+    need: dict[int, dict[int, int]] = {}
+    bp: dict[int, int] = {}
+    for st in steps:
+        if st.recipe.activity != "manufacturing" or st.type_id in finals:
+            continue
+        bp[st.type_id] = st.recipe.blueprint_type_id
+        m = need.setdefault(st.type_id, {})
+        for t, q in st.materials.items():
+            m[t] = m.get(t, 0) + q
+    out: dict[int, list[dict]] = {}
+    for tid, m in need.items():
+        total = sum(q * (price.get(t) or 1.0) for t, q in m.items())
+        if total <= 0:
+            continue
+        req = reqs.get((bp[tid], "manufacturing"), {})
+        # Someone in a home corp can build it: then only home characters can lead. A character
+        # outside the home corps (your main, say) leads only for what nobody at home can build.
+        home_can = any(b.home and b.can(req) for b in bs)
+        cands = []
+        for (cid, site), have in held.items():
+            b = by_char.get(cid)
+            if b is None or not b.can(req) or (home_can and not b.home):
+                continue
+            cover = sum(min(have.get(t, 0), q) * (price.get(t) or 1.0) for t, q in m.items()) / total
+            if cover >= HANGAR_MIN_COVER:
+                cands.append({"character_id": cid, "name": b.character.name, "structure_id": site,
+                              "system_id": hubs[site].system_id, "hub": hubs[site].name, "cover": cover})
+        if cands:
+            out[tid] = sorted(cands, key=lambda c: (-c["cover"], c["name"]))
+    return out
+
+
+def compute(db: Session, data: dict) -> Result:
+    """The build, costed. With "auto unrefined" on, a first pass finds the reaction products
+    that are cheaper the unrefined way and the build is planned with those (unless you
+    picked the normal route for them)."""
+    s = settings(db)
+    if not s.get("auto_unrefined"):
+        return _compute(db, data)
+    first = _compute(db, data)
+    off = {int(x) for x in data.get("alchemy_off") or []}
+    picked = {int(x) for x in data.get("alchemy") or []}
+    auto = {o["product"] for o in first.alchemy if o["best"] == "alchemy"} - off - picked
+    if not auto:
+        return first
+    import copy
+    d2 = copy.deepcopy(data)
+    d2["alchemy"] = sorted(picked | auto)
+    res = _compute(db, d2)
+    for o in res.alchemy:
+        o["auto"] = o["product"] in auto
+    return res
+
+
+def _compute(db: Session, data: dict) -> Result:
+    s = settings(db)
+    rec = recipes(db)
+    by_name = {h.name: h for h in hub_systems(db)}
+    m_name = data.get("build_hub") or s["build_hub"]
+    m_hub = by_name.get(m_name)
+    r_hub = by_name.get(data.get("reaction_hub") or s["reaction_hub"])
+    fac_cache: dict[tuple[str, str, int], calc.Facility] = {}
+    # Items you moved to another hub ("Build in"): {product type: system id}. Planning-only
+    # hubs (a monthly window) are compared but never built in.
+    plan_only = {h.system_id for h in hub_systems(db) if h.name in (s.get("planning_hubs") or [])}
+    hub_by_id = {h.system_id: h for h in hub_systems(db)}
+    finals = {r["type_id"] for r in data["rows"]}          # what you're building stays home
+    build_in = {int(k): int(v) for k, v in (data.get("build_in") or {}).items()
+                if int(v) in hub_by_id and int(v) not in plan_only and int(k) not in finals}
+    bp_type = {r.blueprint_type_id: t for t, r in rec.items()}
+
+    def facility_for(recipe: calc.Recipe) -> calc.Facility:
+        hub = r_hub if recipe.activity == "reaction" else m_hub
+        if recipe.activity != "reaction":
+            moved = build_in.get(bp_type.get(recipe.blueprint_type_id, 0))
+            if moved:
+                hub = hub_by_id[moved]
+        key = (recipe.activity, recipe.family, hub.system_id if hub else 0)
+        if key not in fac_cache:
+            fac_cache[key] = facility(db, hub, recipe.activity, recipe.family)
+        return fac_cache[key]
+
+    # Unrefined (alchemy) routes: the chosen products are planned the unrefined way; the
+    # rest are compared against it, so their inputs get priced too.
+    routes = alchemy_routes(db)
+    chosen_alch = {int(x) for x in data.get("alchemy") or []}
+    a_yield = float(s.get("alchemy_yield") or 50)
+    rec_plain = rec
+    rec, _ = alchemy_recipes(rec_plain, routes, chosen_alch, a_yield)
+    seen = tree_types(rec_plain, data["rows"]) | tree_types(rec, data["rows"])
+    for x in [x for x in seen if x in routes]:
+        seen |= set(routes[x].recipe.materials) | set(routes[x].reproc)
+    variants = compressed_variants(db)
+    seen |= {variants[t] for t in seen if t in variants}        # priced too, to compare
+    tinfo0 = types(db, seen)
+    adjusted = adjusted_prices(db, seen)
+    price, detail = supply.material_prices(db, seen, s, m_name, adjusted)
+    over = {int(k): calc.Settings(v.get("me", s["me"]), v.get("te", s["te"]), v.get("bpo", False),
+                                  v.get("runs_per_job")) for k, v in data["overrides"].items()}
+    rows = [{"type_id": r["type_id"], "units": r["units"], "me": r["me"], "te": r["te"],
+             "bpo": r.get("bpo", False), "runs_per_job": row_runs(r)}
+            for r in data["rows"] if r.get("enabled", True)]
+    groups = supply.groups_for(db, seen)
+    # Components are built by default; the user can flip one to Buy on the production tree.
+    always = {t for t in seen if t in rec and groups.get(t, "") in supply.ALWAYS_BUILD_GROUPS
+              and t not in set(data["buy"])}
+    never = {t for t in seen if t in rec and t not in always and supply.rule_hit(
+        s.get("never_build") or [], t, groups.get(t, ""), tinfo0[t].name if t in tinfo0 else "")}
+    args = dict(buy=(set(data["buy"]) | never) - always, default=calc.Settings(s["me"], s["te"]),
+                reaction_runs=s["reaction_runs"])
+    before = calc.plan(rows, rec, over, facility_for, adjusted, price, **args)
+    # Who already holds the materials where a hub can build: that character builds it, and
+    # the item is built in their hub unless you picked a place yourself (or moved it back).
+    leads = hangar_leads(db, before.steps, price, finals) if data.get("auto_hangar", True) else {}
+    auto_in: set[int] = set()
+    default_sys = m_hub.system_id if m_hub else None
+    for t, cands in leads.items():
+        top = cands[0]
+        if (str(t) not in (data.get("build_in") or {}) and top["system_id"] != default_sys
+                and top["system_id"] in hub_by_id and top["system_id"] not in plan_only):
+            build_in[t] = top["system_id"]
+            auto_in.add(t)
+    if auto_in:
+        before = calc.plan(rows, rec, over, facility_for, adjusted, price, **args)
+    choice = supply.stock_choice(data)
+    by_site = supply.stock_by_site(db) if choice["mode"] == "watched" else {}
+    chosen_sites = {k: d for k, d in by_site.items() if k[0] not in choice["off"]}
+    places: dict[int, dict[int, int]] = {}            # per watched place, for the place picker
+    for (w, _site), d in by_site.items():
+        acc = places.setdefault(w, {})
+        for t, n in d.items():
+            acc[t] = acc.get(t, 0) + n
+    chosen_places = {w: d for w, d in places.items() if w not in choice["off"]}
+    # Built at a structure: stock in that structure (any container) is on hand; stock in
+    # other structures can be hauled over (on by default).
+    # Where jobs run comes from Settings: the structure marked Manufacturing in the Build
+    # system, the one marked Reactions in the Reactions system, and the Manufacturing
+    # structure of any hub an item was moved to. Stock in any of them is on hand.
+    home_wid = None
+    site_warn: list[dict] = []
+    site = rsite = None
+    item_site: dict[int, int] = {}
+    if choice["mode"] == "watched":
+        for hub, act, label in ((m_hub, "manufacturing", "Manufacturing"), (r_hub, "reaction", "Reactions")):
+            if hub is None:
+                continue
+            row = pinned(db, hub.system_id, act)
+            if row is None:
+                site_warn.append({"system": hub.name, "system_id": hub.system_id, "what": label})
+            elif act == "manufacturing":
+                site = row.structure_id
+            else:
+                rsite = row.structure_id
+        for t, sid in build_in.items():
+            row = pinned(db, sid, "manufacturing")
+            if row is None:
+                site_warn.append({"system": hub_by_id[sid].name, "system_id": sid, "what": "Manufacturing"})
+            else:
+                item_site[t] = row.structure_id
+        if site is None:
+            rsite = None
+            item_site = {}
+    if site_warn:
+        seen_w = set()
+        site_warn = [w for w in site_warn if (k := (w["system"], w["what"])) not in seen_w and not seen_w.add(k)]
+    hauling = bool(site and data.get("haul", True))
+    rsite = rsite if rsite and rsite != site else None
+    homes = {site, rsite, *item_site.values()} - {None}
+    on_hand: dict[int, int] = {}
+    at_home: dict[int, dict[int, int]] = {h: {} for h in homes}
+    others: dict[int, dict[int, int]] = {}            # {structure: {type: units}}
+    site_places: dict[int, list[str]] = {}
+    labels = {w.id: w.label or f"Watched {w.kind}" for w in supply.stockpiles(db)} if by_site else {}
+    for (w, st), d in chosen_sites.items():
+        home = not site or st in homes
+        for t, n in d.items():
+            if home:
+                on_hand[t] = on_hand.get(t, 0) + n
+                if site:
+                    at_home[st][t] = at_home[st].get(t, 0) + n
+            else:
+                o = others.setdefault(st, {})
+                o[t] = o.get(t, 0) + n
+        if site and not home and labels.get(w) and labels[w] not in site_places.setdefault(st, []):
+            site_places[st].append(labels[w])
+    manual, manual_bad = (supply.manual_stock(db, choice["manual"])
+                          if choice["mode"] != "none" and choice["manual"].strip() else ({}, []))
+    for t, n in manual.items():
+        on_hand[t] = on_hand.get(t, 0) + n
+        if site:
+            at_home[site][t] = at_home[site].get(t, 0) + n
+    which = choice["mode"] if (chosen_places or manual) else ""
+    if hauling:
+        for d in others.values():
+            for t, n in d.items():
+                on_hand[t] = on_hand.get(t, 0) + n
+    coming, jobs = supply.running_jobs(db, rec) if data.get("use_jobs", True) else ({}, {})
+    p = calc.plan(rows, rec, over, facility_for, adjusted, price, stock=on_hand,
+                  in_production=coming, **args) if (on_hand or coming) else before
+
+    bpc_notes = supply.latest_notes(db, "bpc", {st.type_id for st in before.steps})
+    bpc_each = {t: n.value for t, n in bpc_notes.items()}
+
+    def bpc(plan: calc.Plan) -> float:
+        return sum(st.runs * bpc_each.get(st.type_id, 0) for st in plan.steps
+                   if not st.bpo and st.recipe.activity == "manufacturing")
+
+    products = {r["type_id"] for r in rows}
+    sell = supply.sell_prices(db, products, s)
+    units = defaultdict(int)
+    for r in rows:
+        units[r["type_id"]] += r["units"]
+    gross = sum(n * (sell[t]["gross"] or 0) for t, n in units.items())
+    net = sum(n * (sell[t]["net"] or 0) for t, n in units.items())
+
+    # Hauls: with hauling on, whatever the build stockpile couldn't cover came from the
+    # other places; with it off, what still has to be bought but sits elsewhere.
+    after: dict = {}
+    feeds: dict = {}
+    if hauling:
+        moves, after, feeds = supply.plan_hauls(p, site, rsite, at_home, others, item_site)
+    else:
+        moves = {(src, site): d for src, d in supply.allocate(dict(p.buy), others).items()} if site else {}
+    # Groups bought by depth: price them again for the quantity actually bought.
+    qty = {t: max(before.need.get(t, 0), p.buy.get(t, 0)) for t in set(before.need) | set(p.buy)}
+    if supply.depth_types(db, set(qty), s):
+        p2, d2 = supply.material_prices(db, set(qty), s, m_name, adjusted, qty)
+        price.update(p2)
+        detail.update(d2)
+    # Alchemy: byproducts from reprocessing count as money back; and every reaction product
+    # made gets a normal-vs-unrefined comparison.
+    def credit(plan: calc.Plan) -> float:
+        isk = 0.0
+        for st in plan.steps:
+            a = routes.get(st.type_id)
+            if a is not None and st.recipe.blueprint_type_id == a.recipe.blueprint_type_id:
+                _x, by = alchemy_yield_per_run(a, a_yield)
+                isk += st.runs * sum(q * price.get(m, 0) for m, q in by.items())
+        return isk
+    alch_credit, alch_credit_before = credit(p), credit(before)
+    demand_x = dict(before.demand)
+    for r in rows:
+        if r["type_id"] in routes:
+            demand_x[r["type_id"]] = demand_x.get(r["type_id"], 0) + r["units"]
+    alch = alchemy_options(db, {x: n for x, n in demand_x.items() if x in routes}, rec_plain, routes,
+                           facility_for, price, adjusted, s, chosen_alch)
+    # Compressed gas: what you picked, plus (with the setting on) every gas where compressed
+    # is cheaper, unless you picked raw for it.
+    chosen = {int(x) for x in data.get("compressed") or []}
+    raw_pick = {int(x) for x in data.get("compressed_off") or []}
+    gas = gas_options(p, price, variants, float(s.get("decompress_yield") or 95), chosen)
+    if s.get("auto_compressed_gas", True):
+        chosen |= {o["raw"] for o in gas if o["best"] == "compressed" and o["raw"] not in raw_pick}
+        for o in gas:
+            o["use"] = o["raw"] in chosen
+            o["auto"] = o["use"] and o["raw"] not in {int(x) for x in data.get("compressed") or []}
+    if p is not before:
+        swap_compressed(before, gas_options(before, price, variants,
+                                            float(s.get("decompress_yield") or 95), chosen))
+    swap_compressed(p, gas)
+    # Components are valued at what they cost to build here, not at a market price.
+    for t, unit in build_costs(before, price, always).items():
+        price[t] = unit
+        detail[t] = {"base": unit, "source": "Build cost (always built)", "ship": 0.0, "volume": 0,
+                     "short": "Build", "category": "components", "built": True, "updated": None}
+    relevant = set(before.need) | set(before.demand)
+    start = sum(n * price.get(t, 0) for t, n in on_hand.items() if t in relevant)
+    used = sum(n * price.get(t, 0) for t, n in p.from_stock.items())
+    spare = sum(st.excess * price.get(st.type_id, 0) for st in p.steps if st.row is None)
+    ids = seen | set(p.buy) | products
+    tinfo = types(db, ids | {st.recipe.blueprint_type_id for st in before.steps})
+    missing = {t for st in p.steps for t in st.recipe.materials if not adjusted.get(t)}
+    return Result(
+        plan=p, before=before, names={k: v.name for k, v in tinfo.items()}, types=tinfo,
+        price=price, price_detail=detail, adjusted=adjusted,
+        material_cost=sum(n * price.get(t, 0) for t, n in p.buy.items()) - alch_credit,
+        material_cost_before=sum(n * price.get(t, 0) for t, n in before.buy.items()) - alch_credit_before,
+        job_cost=sum(st.fee.total for st in p.steps if st.fee),
+        job_cost_before=sum(st.fee.total for st in before.steps if st.fee),
+        bpc_cost=bpc(p), bpc_each=bpc_each, sell=sell, sell_gross=gross, sell_net=net,
+        hubs={"manufacturing": m_hub, "reaction": r_hub}, missing_adjusted=missing,
+        stock=on_hand, stockpile=which, jobs_running={t: jobs[t] for t in p.from_jobs if t in jobs},
+        stock_start=start, stock_used=used, stock_end=start - used + spare, spare_value=spare,
+        coverage=supply.coverage(db, p.steps), prices_at=supply.prices_age(db, seen | products),
+        assets_at=supply.assets_synced(db) if chosen_places else (None, None), all_ids=seen | products,
+        hauls=supply.haul_lists(db, moves, price, {k: v.name for k, v in tinfo.items()}, site_places,
+                                feeds=feeds)
+        + supply.haul_lists(db, after, price, {k: v.name for k, v in tinfo.items()}, {}, stage="after",
+                            feeds=feeds),
+        react_site=rsite, site_warn=site_warn, build_in=build_in, hangar_leads=leads, auto_in=auto_in,
+        hauling=hauling, home_watch=home_wid, build_site=site, never=never, always=always,
+        site_units={st: sum(d.values()) for (_w, st), d in chosen_sites.items()},
+        stock_places={w: sum(d.values()) for w, d in places.items()}, manual=manual, manual_bad=manual_bad, gas=gas, alchemy=alch, alchemy_credit=alch_credit)
+
+
+# ------------------------------------------------------------------ where to build
+
+SPRINT_DAYS = 30
+
+
+def hub_compare(db: Session, res: Result, data: dict) -> list[dict]:
+    """For every manufacturing step: what it would cost in each hub (job fee, plus the
+    materials if the rigs differ), against where it's built now. Planning-only hubs (a
+    monthly window) are included for planning, with how many runs fit in a 30-day job."""
+    s = settings(db)
+    hubs = hub_systems(db)
+    if len(hubs) < 2:
+        return []
+    plan_only = set(s.get("planning_hubs") or [])
+    default = s["build_hub"] if not data.get("build_hub") else data["build_hub"]
+    moved = res.build_in or {}
+    out = []
+    finals = {r["type_id"] for r in data["rows"]}
+    for st in res.before.steps:
+        if st.recipe.activity == "reaction" or not st.eiv or st.type_id in finals:
+            continue
+        here_cost = (st.fee.total if st.fee else 0.0) + sum(q * res.price.get(m, 0) for m, q in st.materials.items())
+        cur_sys = moved.get(st.type_id)
+        unit_time = calc.job_time(st.recipe.time, 1, st.recipe.activity, st.te, st.facility) or 1.0
+        per_run_secs = (st.seconds / st.runs) if st.runs else 0.0
+        opts = []
+        for h in hubs:
+            fac = facility(db, h, st.recipe.activity, st.recipe.family)
+            fee = calc.job_fee(st.eiv, fac).total
+            mod = calc.material_modifier(st.recipe.activity, st.me, fac)
+            ratio = (mod / st.modifier) if st.modifier else 1.0
+            mats = sum(q * ratio * res.price.get(m, 0) for m, q in st.materials.items())
+            cost = fee + mats
+            current = (cur_sys == h.system_id) if cur_sys else (h.name == default)
+            secs = per_run_secs * (calc.job_time(st.recipe.time, 1, st.recipe.activity, st.te, fac) / unit_time)
+            opts.append({"system_id": h.system_id, "name": h.name, "fee": fee, "mat_delta": mats - (here_cost - (st.fee.total if st.fee else 0.0)),
+                         "cost": cost, "delta": cost - here_cost, "current": current, "default": h.name == default,
+                         "planning": h.name in plan_only, "structure": fac.name != "no structure pinned",
+                         "runs_30d": int(SPRINT_DAYS * 86400 // secs) if secs else 0})
+        made = st.runs * st.recipe.units_per_run or 1
+        best = min((o for o in opts if not o["current"] and o["structure"] and not o["planning"]),
+                   key=lambda o: o["delta"], default=None)
+        plan_best = min((o for o in opts if o["planning"] and o["structure"]), key=lambda o: o["delta"], default=None)
+        out.append({"type_id": st.type_id, "name": res.names.get(st.type_id, str(st.type_id)), "runs": st.runs,
+                    "made": made, "cost": here_cost, "fee": st.fee.total if st.fee else 0.0, "options": opts,
+                    "moved": cur_sys, "home": next((o for o in opts if o["default"]), None),
+                    "best": best if best and best["delta"] < 0 else None,
+                    "plan": plan_best if plan_best and plan_best["delta"] < 0 else None})
+    return out

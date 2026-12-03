@@ -6,7 +6,7 @@
   <h1 style="margin:0">Blueprint Library</h1>
   <span class="muted">{{ total }} blueprint{{ 's' if total != 1 }}{% if combine and lines != total %} · {{ lines }} unique{% endif %}</span>
   <span class="spacer"></span>
-  {{ sync_now(sync_feeds, "/industry/sync-now", csrf, now, back="/industry/blueprints") }}
+  {{ sync_now(sync_feeds, "/industry/sync-now", csrf, now, back="/industry/blueprints", only=["Blueprints"]) }}
 </div>
 <form method="get" class="toolbar">
   <input type="search" name="q" value="{{ q }}" placeholder="Search blueprints…" style="min-width:260px">

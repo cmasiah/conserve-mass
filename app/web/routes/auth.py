@@ -34,22 +34,23 @@ def login_page(request: Request):
     return render(request, "login.html", missing=missing)
 
 
-def _clones_ok() -> bool:
-    """True once a login has granted the implants/clones scopes, which proves the EVE app
-    has them ticked; from then on every Member / Director+ link asks for them."""
-    from app.models import Setting
+def _groups() -> dict[str, bool]:
+    """Optional scope groups switched on (Characters page), asked for on every link."""
     with session_scope() as db:
-        return db.get(Setting, sso.CLONES_OK_KEY) is not None
+        return sso.enabled_groups(db)
 
 
 @router.get("/auth/login")
-def start_login(request: Request, profile: str = "courier", clones: int = 0):
+def start_login(request: Request, profile: str = "courier", clones: int = 0, more: int = 0,
+                loc: int = 0):
     if get_settings().missing_required():
         return RedirectResponse("/login", status_code=303)
     state = secrets.token_urlsafe(24)
     request.session["oauth_state"] = state
     request.session["oauth_profile"] = profile
-    scopes = sso.scopes_for(profile, bool(clones) or _clones_ok())
+    on = _groups()
+    scopes = sso.scopes_for(profile, bool(clones) or on["clones"], bool(more) or on["more"],
+                            bool(loc) or on["loc"])
     return RedirectResponse(sso.authorize_url(state, scopes), status_code=303)
 
 
@@ -141,9 +142,13 @@ def save_login(tok: sso.TokenResult, pub: dict, corp_info: dict | None,
         token.access_token_enc = encrypt(tok.access_token)
         token.access_expires_at = tok.expires_at
         token.scopes = " ".join(tok.scopes)
+        from app.models import Setting
         if set(sso.CLONE_SCOPES) <= set(tok.scopes):
-            from app.models import Setting
             db.merge(Setting(key=sso.CLONES_OK_KEY, value="1"))
+        if set(sso.MORE_SCOPES) <= set(tok.scopes):
+            db.merge(Setting(key=sso.MORE_OK_KEY, value="1"))
+        if set(sso.LOCATION_SCOPES) <= set(tok.scopes):
+            db.merge(Setting(key=sso.LOC_OK_KEY, value="1"))
         token.is_valid = True
         token.last_error = None
         token.updated_at = utcnow()

@@ -25,7 +25,7 @@ from app.services import places
 from app.services.type_info import resolve_market_groups, resolve_types
 from app.models import (
     Blueprint, Character, CharacterSkill, Corporation, EntityName, EsiToken, IndustryJob,
-    AssetNode, Location, MarketGroup, Setting, SkillQueue, SyncState, TypeInfo,
+    Setting, SkillQueue, SyncState, TypeInfo,
 )
 
 log = logging.getLogger(__name__)
@@ -122,8 +122,10 @@ def slot_breakdown(levels: dict[str, int], cat: str,
         reach = f"within {rl * per} jumps"
     else:
         reach = f"level {rl} remote range"
+    rq = max(queued.get(remote, 0), rl)
     return {"rows": rows, "remote": {"name": remote, "level": rl, "reach": reach,
-                                     "queued": max(queued.get(remote, 0), rl)},
+                                     "queued": rq, "jumps": rl * (per or 0),
+                                     "queued_jumps": rq * (per or 0)},
             "capacity": slot_capacity(levels)[cat]}
 
 
@@ -281,10 +283,28 @@ def _tracked_corp_ids(db: Session) -> list[int]:
 
 # ---------------------------------------------------------------- skills
 
+def _refetch_if_missing(db: Session, cid: int, part: str, etag_key: str) -> None:
+    """Data stored for the Characters page tabs only arrives with a full answer from ESI.
+    If it's missing (e.g. after an update added it), drop the ETag so ESI sends it all
+    again instead of "not modified"."""
+    from app.services import charinfo
+    data = charinfo.get(db, cid)
+    stale = part not in data
+    if part == "queue" and not stale:
+        # Queues stored before the SP figures were kept: fetch once more to fill them in.
+        stale = any("end_sp" not in e for e in data.get("queue") or [])
+    if stale:
+        state = db.get(SyncState, etag_key)
+        if state is not None and (state.etag or state.expires_at):
+            state.etag, state.expires_at = None, None
+            db.flush()
+
+
 async def sync_skills() -> None:
     with session_scope() as db:
         for tok in _personal_tokens(db, SCOPE_SKILLS, "skills"):
             cid = tok.character_id
+            _refetch_if_missing(db, cid, "total_sp", f"skills:{cid}")
             try:
                 token = await esi.access_token(db, cid)
                 res = await esi.get_cached_paged(db, f"skills:{cid}", f"/characters/{cid}/skills",
@@ -314,6 +334,7 @@ async def sync_skills() -> None:
 
         for tok in _personal_tokens(db, SCOPE_SKILLQUEUE, "skills"):
             cid = tok.character_id
+            _refetch_if_missing(db, cid, "queue", f"skillqueue:{cid}")
             try:
                 token = await esi.access_token(db, cid)
                 res = await esi.get_cached_paged(db, f"skillqueue:{cid}",
@@ -331,8 +352,9 @@ async def sync_skills() -> None:
             db.commit()
 
     # Implants, jump clones and attributes for the Characters page tabs (own session).
-    from app.services.charinfo import sync_character_info
+    from app.services.charinfo import ensure_skill_attributes, sync_character_info
     await sync_character_info()
+    await ensure_skill_attributes()       # what each skill in training trains on
 
 
 def _parse_dt(v):
@@ -362,7 +384,9 @@ def store_skill_queue(db: Session, cid: int, entries: list[dict]) -> SkillQueue:
     row.queued = json.dumps(top)
     from app.services import charinfo
     charinfo.update(db, cid, queue=[{"skill_id": e["skill_id"], "level": e.get("finished_level"),
-                                     "start": e.get("start_date"), "finish": e.get("finish_date")}
+                                     "start": e.get("start_date"), "finish": e.get("finish_date"),
+                                     "start_sp": e.get("training_start_sp"),
+                                     "end_sp": e.get("level_end_sp")}
                                     for e in live])
     row.updated_at = now
     db.merge(row)

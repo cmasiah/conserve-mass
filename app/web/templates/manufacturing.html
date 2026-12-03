@@ -1,0 +1,874 @@
+{% extends "base.html" %}
+{% from "partials/clip.html" import type_icon %}
+{% from "partials/mfg_prices.html" import cat_rows, ship_box, item_rules, auto_toggles %}
+{% block title %}Manufacturing · {{ APP_NAME }}{% endblock %}
+{% block head %}<link rel="stylesheet" href="/static/manufacturing.css?v={{ ASSET_V }}">{% endblock %}
+{% macro info(title) -%}
+  <span class="tip info-tip" tabindex="0"><span class="info-dot" aria-label="What's this?">i</span>
+    <span class="tip-body tip-text">{% if title %}<span class="tip-head">{{ title }}</span>{% endif %}{{ caller() }}</span></span>
+{%- endmacro %}
+{% macro icon(tid, size=20) -%}<img class="type-icon" src="https://images.evetech.net/types/{{ tid }}/icon?size=32" width="{{ size }}" height="{{ size }}" alt="" loading="lazy" onerror="this.onerror=null;this.style.visibility='hidden'">{%- endmacro %}
+{% macro pct(v) %}{{ '%.2f' | format(v * 100) }}%{% endmacro %}
+{% macro stepper(name, value, step, max, cls='qty tiny', id='') -%}
+<span class="stepper"><input class="{{ cls }}" name="{{ name }}" {% if id %}id="{{ id }}"{% endif %} value="{{ value }}" inputmode="numeric" data-step="{{ step }}" data-min="0" data-max="{{ max }}" title="Scroll or use the arrows: steps of {{ step }}, 0–{{ max }}"><span class="st-btns"><button type="button" class="st-up" tabindex="-1" aria-label="Up">▲</button><button type="button" class="st-dn" tabindex="-1" aria-label="Down">▼</button></span></span>
+{%- endmacro %}
+{% block content %}
+<div class="toolbar mfg-top">
+  <h1 style="margin:0">Manufacturing</h1>
+  <div class="tabs">
+    <a href="{{ '/industry/manufacturing' }}" class="{{ 'active' if tab == 'build' }}">Build</a>
+    <a href="?tab=prices" class="{{ 'active' if tab == 'prices' }}">Prices</a>
+    <a href="?tab=settings" class="{{ 'active' if tab == 'settings' }}">Settings</a>
+  </div>
+  <span class="spacer"></span>
+  {% if tab == 'build' %}
+  <div class="top-acts">
+  <form method="post" action="/industry/manufacturing/hubs" class="inline hub-form auto">
+    <input type="hidden" name="csrf" value="{{ csrf }}">
+    <label class="small" title="System you build in (cost index)">Build <select name="build_hub">{% for h in hubs %}{% set ix = hub_index[h.system_id] %}<option value="{{ h.name }}" {{ 'selected' if (data.build_hub or s.build_hub) == h.name }} title="manufacturing {{ pct(ix.manufacturing) }} · reactions {{ pct(ix.reaction) }} · research {{ pct(ix.researching_material_efficiency) }}">{{ h.name }} · {{ pct(ix.manufacturing) }}</option>{% endfor %}</select></label>
+    <label class="small" title="System you run reactions in (cost index)">Reactions <select name="reaction_hub">{% for h in hubs %}{% set ix = hub_index[h.system_id] %}<option value="{{ h.name }}" {{ 'selected' if (data.reaction_hub or s.reaction_hub) == h.name }} title="manufacturing {{ pct(ix.manufacturing) }} · reactions {{ pct(ix.reaction) }} · research {{ pct(ix.researching_material_efficiency) }}">{{ h.name }} · {{ pct(ix.reaction) }}</option>{% endfor %}</select></label>
+    <span class="tip hub-ix" tabindex="0"><span class="info-dot">%</span>
+      <span class="tip-body tip-left"><span class="tip-head">System cost indices</span>
+        <table class="ix-table sortable" data-sort-key="manufacturing-0"><thead><tr><th data-sort="text">System</th><th data-sort="num">Mfg</th><th data-sort="text">React</th><th data-sort="text">ME res.</th><th data-sort="text">TE res.</th><th data-sort="text">Copy</th><th data-sort="text">Invent</th></tr></thead>
+        <tbody>{% for h in hubs %}{% set ix = hub_index[h.system_id] %}<tr><td>{{ h.name }}</td>{% for a in ('manufacturing', 'reaction', 'researching_material_efficiency', 'researching_time_efficiency', 'copying', 'invention') %}<td class="num">{{ pct(ix[a]) }}</td>{% endfor %}</tr>{% endfor %}</tbody></table>
+        <span class="tip-para muted">Lower is cheaper. Overrides from Settings count.</span></span></span>
+  </form>
+  
+  <button type="button" data-open="save-dlg" class="small {{ 'save-glow' if data.rows and not data.project_id }}" title="{{ 'Save changes to the project, or save as a new one' if data.project_id else 'This build isn\'t saved yet: save it as a project' }}">💾 Save project</button>
+  {% if data.rows %}<form method="post" action="/industry/manufacturing/clear" class="inline" onsubmit="return confirm('Start a new build? The build list empties; your stock, price and hauling choices stay.')"><input type="hidden" name="csrf" value="{{ csrf }}"><button class="small" title="Empty the build list and start fresh. Other settings stay.">＋ New build</button></form>{% endif %}
+  </div>{% endif %}
+  {% set fe, fs = fresh.esi, fresh.stock %}
+  {% set worst = [fe, fs] | select | sort(attribute='age') | last %}
+  {% if sde.state == 'running' and not sde.blueprints %}<span class="fresh small"><span class="dot warn"></span>Blueprint data downloading ({{ sde.step }})…</span>
+  {% elif not sde.blueprints %}<span class="fresh small"><span class="dot bad"></span>No blueprint data</span>{% endif %}
+  <span class="tip fresh-bar {{ worst.state if worst else 'none' }}" tabindex="0" id="fresh-bar"
+        data-age="{{ (worst.age if worst else 0) | int }}" data-period="3600">
+    <span class="fb-fill" style="--p: {{ (worst.pct if worst else 0) | round(1) }}; --g: {{ (worst.gold if worst else 0) | round(3) }}"></span>
+    <span class="fb-label">ESI &amp; Stockpile{% if worst %} <span class="muted fb-age">{{ (worst.age // 60) | int }}m</span>{% endif %}</span>
+    <span class="tip-body tip-text tip-left"><span class="tip-head">ESI &amp; Stockpile</span>
+      The bar fills over the hour until the next refresh, turning gold in the last few minutes.
+      <span class="tip-para"><strong>ESI</strong>: system cost indices and CCP's adjusted prices (job fees), fetched every hour. {% if fe %}Updated {{ (fe.age // 60) | int }} min ago.{% else %}Not fetched yet.{% endif %}</span>
+      <span class="tip-para"><strong>Stockpile</strong>: your assets, synced from ESI about every hour. {% if fs %}Updated {{ (fs.age // 60) | int }} min ago{% if fs.oldest is defined and fs.oldest - fs.age > 120 %} (oldest character {{ (fs.oldest // 60) | int }} min){% endif %}.{% else %}Not synced yet.{% endif %}</span>
+      <span class="tip-para"><strong>Build data</strong>: {% if sde.blueprints %}CCP's blueprint data, build {{ sde.build }}; it updates by itself when CCP patches.{% elif sde.state == 'running' %}downloading…{% else %}not downloaded yet.{% endif %}</span></span></span>
+</div>
+
+{% if tab == 'settings' %}{% include "partials/mfg_settings.html" %}{% elif tab == 'prices' %}{% include "partials/mfg_pricelist.html" %}{% else %}
+
+{% if not sde.blueprints %}
+<div class="card mfg-empty">
+  <strong>First, CCP's blueprint data.</strong>
+  <p class="small muted">Every blueprint and reaction: materials, times and runs per copy. One download of a few MB, refreshed by itself when CCP patches.</p>
+  <form method="post" action="/industry/manufacturing/refresh"><input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="what" value="sde">
+    <button class="primary" {{ 'disabled' if sde.state == 'running' }}>{{ 'Downloading…' if sde.state == 'running' else 'Download blueprint data' }}</button></form>
+  {% if sde.state == 'failed' %}<p class="small bad-text">Last try failed: {{ sde.error }}</p>{% endif %}
+</div>
+{% else %}
+<div id="mfg-main" {% if pricing %}data-pricing="1"{% endif %}>
+<section class="card add-card">
+  <form method="post" action="/industry/manufacturing/add" class="add-form" id="add-form" autocomplete="off">
+    <input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="type_id" id="add-type">
+    <div class="add-search">
+      <label class="small muted" for="add-q">Add to the build</label>
+      <input id="add-q" type="search" placeholder="Search anything buildable: Apostle, Sacrilege, Hulk, Scourge Fury…" spellcheck="false">
+      <ul class="add-results" id="add-results" role="listbox" hidden></ul>
+    </div>
+    <label class="add-f">Quantity<input name="units" value="1" inputmode="numeric"></label>
+    <label class="add-f small-f">ME{{ stepper('me', s.me, 1, 10, 'qty', 'add-me') }}</label>
+    <label class="add-f small-f">TE{{ stepper('te', s.te, 2, 20, 'qty', 'add-te') }}</label>
+    <label class="add-f small-f" title="Runs per blueprint copy">Runs/copy<input name="max_runs" id="add-runs" inputmode="numeric"></label>
+    <button class="primary" id="add-go" disabled>Add</button>
+    <button type="button" class="btn" onclick="document.getElementById('bulk-add').showModal()">Bulk add</button>
+    <div class="add-hint small muted" id="add-hint">Copies default to ME {{ s.me }} / TE {{ s.te }}; capital hulls to ME {{ data.get('capital_me', s.capital_me) }} / TE {{ data.get('capital_te', s.capital_te) }}, one 1-run copy each.</div>
+  </form>
+</section>
+<dialog id="bulk-add" class="mfg-dialog">
+  <form method="post" action="/industry/manufacturing/bulk-add">
+    <input type="hidden" name="csrf" value="{{ csrf }}">
+    <h3>Bulk add</h3>
+    <p class="small muted">One item per line: <span class="mono">Item|Quantity|ME|TE</span>. Item, Quantity and ME are required; TE defaults to 0. Spaces or tabs between the columns work too.</p>
+    <textarea name="lines" rows="12" placeholder="Apostle 5 0&#10;Naglfar 2 0&#10;Capital Armor Plates 40 10" spellcheck="false"></textarea>
+    <div class="toolbar"><span class="spacer"></span><button type="button" class="btn" onclick="this.closest('dialog').close()">Cancel</button><button class="primary">Add all</button></div>
+  </form>
+</dialog>
+
+{# Side dock: a full-height panel that slides out from behind the sidebar, with three
+   panes: Projects, Quick settings and Tasks. Tabs on its right edge peek out when it's closed. #}
+{% from "partials/dock.html" import dock %}
+{% set dock_tabs %}
+<button type="button" class="dock-tab" data-dock="projects" title="Saved projects"><span class="dock-tab-l">Projects</span>{% if projects %}<span class="dock-tab-n">{{ projects | length }}</span>{% endif %}</button>
+<button type="button" class="dock-tab" data-dock="settings" title="Quick settings: prices and planning"><span class="dock-tab-l">Quick settings</span></button>
+<button type="button" class="dock-tab {{ 'beckon' if tasks_open }}" data-dock="tasks" title="{{ (tasks_open | length ~ ' thing' ~ ('s' if tasks_open | length != 1) ~ ' to do: hauls, shopping, blueprints') if tasks_open else 'Nothing to do: hauls, shopping and blueprints show up here' }}"><span class="dock-tab-l">Tasks</span>{% if tasks_open %}<span class="dock-tab-n">{{ tasks_open | length }}</span>{% endif %}</button>
+{% endset %}
+{% call dock("Projects, quick settings and tasks", dock_tabs) %}
+    <section class="dock-pane" data-pane-id="projects">
+      <header class="dock-head"><div><span class="dock-kicker">Projects</span>
+        {% set curp = projects | selectattr('id', 'equalto', data.project_id) | list %}<div class="dock-title">{{ curp[0].name if curp else 'Unsaved build' }}</div></div>
+        <button type="button" class="small dock-save {{ 'save-glow' if data.rows and not data.project_id }}" data-open="save-dlg">💾 Save</button>
+        <button type="button" class="icon-btn dock-x" data-dock-close title="Close">✕</button></header>
+      <div class="dock-search"><input type="search" id="dock-q" placeholder="Search {{ projects | length }} project{{ 's' if projects | length != 1 }}…" autocomplete="off" spellcheck="false"></div>
+      <div class="dock-scroll proj-items">
+        {% for p in projects %}
+          <div class="proj-item {{ 'cur' if p.id == data.project_id }}" data-q="{{ (p.name ~ ' ' ~ (p.description or '')) | lower }}">
+            <div class="proj-txt"><strong>{{ p.name }}</strong><div class="small muted">saved {{ p.updated_at | delta(now) }}</div>
+              {% if p.description %}<div class="small muted proj-desc">{{ p.description }}</div>{% endif %}</div>
+            <form method="post" action="/industry/manufacturing/projects/{{ p.id }}/load" class="inline"><input type="hidden" name="csrf" value="{{ csrf }}"><button class="small">Load</button></form>
+            <form method="post" action="/industry/manufacturing/projects/{{ p.id }}/delete" class="inline" onsubmit="return confirm('Delete this project?')"><input type="hidden" name="csrf" value="{{ csrf }}"><button class="small danger" title="Delete">✕</button></form>
+          </div>
+        {% else %}<div class="small muted dock-empty">No saved projects yet. Save the current build to keep it here.</div>{% endfor %}
+        {% if projects %}<div class="small muted dock-empty" id="dock-none" hidden>No project matches.</div>{% endif %}
+      </div>
+    </section>
+    <section class="dock-pane" data-pane-id="settings" hidden>
+      <header class="dock-head"><div><span class="dock-kicker">Quick settings</span><div class="dock-title">Prices &amp; planning</div></div>
+        <a class="btn small" href="?tab=settings" title="Open the full Settings page">Full settings ↗</a>
+        <button type="button" class="icon-btn dock-x" data-dock-close title="Close">✕</button></header>
+      <form method="post" action="/industry/manufacturing/settings/prices" class="auto dock-scroll dock-form">
+        <input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="back" value="build">
+        <div class="dock-card"><h4>Planning</h4>
+          {{ auto_toggles(s) }}
+          <label class="dock-row">Reaction runs per job <input class="qty tiny" name="reaction_runs" value="{{ s.reaction_runs }}" inputmode="numeric"></label></div>
+        <div class="dock-card"><h4>Buying</h4>{{ cat_rows(s, categories, source_choices, cat_defaults, cat_counts) }}</div>
+        <div class="dock-card">{{ item_rules(never_lines, fixed_lines, item_src_rows, source_choices, never_hits) }}</div>
+        <div class="dock-card"><h4>Shipping</h4>{{ ship_box(s) }}</div>
+        <p class="small muted">Changes apply straight away; the same settings are on the Settings tab.</p>
+      </form>
+    </section>
+    {% include "partials/mfg_tasks.html" %}
+{% endcall %}
+
+
+<dialog id="save-dlg" class="mfg-dialog">
+  <form method="post" action="/industry/manufacturing/projects/save">
+    <input type="hidden" name="csrf" value="{{ csrf }}">
+    <h3 style="margin-top:0">Save this build</h3>
+    {% set cur = projects | selectattr('id', 'equalto', data.project_id) | list %}
+    <label class="blk">Name<input name="name" value="{{ cur[0].name if cur else '' }}" placeholder="e.g. Apostle x2 for Dec" required maxlength="120"></label>
+    <label class="blk">Description <span class="small muted">what makes it different from similar ones</span>
+      <textarea name="description" rows="3" placeholder="e.g. Buying FTLs and fuel blocks; components from the AC2E-3 Sotiyo">{{ cur[0].description if cur else '' }}</textarea></label>
+    <div class="toolbar" style="margin:12px 0 0">
+      {% if cur %}<label class="small"><input type="radio" name="project_id" value="{{ cur[0].id }}" checked> Update “{{ cur[0].name }}”</label>
+        <label class="small"><input type="radio" name="project_id" value="0"> Save as new</label>{% endif %}
+      <span class="spacer"></span>
+      <button type="button" class="btn" data-close>Cancel</button><button class="primary">Save</button></div>
+  </form>
+</dialog>
+
+<section class="card" id="list">
+  <div class="sec-head"><h3>Build list</h3><span class="small muted">{{ data.rows | length }} item{{ 's' if data.rows | length != 1 }}</span></div>
+  {% if data.rows %}
+  <table class="mfg-table list-table" data-nosort>
+    <thead><tr><th>Item</th><th class="num">Quantity</th><th class="num">ME</th><th class="num">TE</th>
+      <th>Blueprint {% call info("Copy or original") %}<span class="tip-para"><strong>Copy</strong>: runs are split into jobs of at most the copy's runs, and each job rounds its materials up on its own.</span><span class="tip-para"><strong>Original</strong>: one job for all runs.</span>{% endcall %}</th>
+      <th class="num">Runs/copy</th><th class="num" title="What each sells for: click to set your own price">Sells for</th><th class="num" title="What a blueprint copy costs you, per run (a 1-run capital copy: per hull). Counted in the cost and against profit.">BPC cost</th><th></th></tr></thead>
+    <tbody>
+    {% for r in data.rows %}{% set i = loop.index0 %}
+      <tr>
+        <td>{{ icon(r.type_id) }} <strong>{{ row_names.get(r.type_id, r.type_id) }}</strong>
+          {% if r.kind == 't2' %}<span class="pill small info" title="Invented copy">T2</span>{% endif %}
+          {% if r.kind == 'reaction' %}<span class="pill small">reaction</span>{% endif %}</td>
+        <td class="num"><form method="post" action="/industry/manufacturing/row/{{ i }}" class="auto"><input type="hidden" name="csrf" value="{{ csrf }}"><input class="qty" name="units" value="{{ '{:,}'.format(r.units) }}" inputmode="numeric"></form></td>
+        {% if r.kind == 'reaction' %}<td class="num muted">—</td><td class="num muted">—</td><td class="muted small">formula</td><td class="num muted">—</td>
+        {% else %}
+        <td class="num"><form method="post" action="/industry/manufacturing/row/{{ i }}" class="auto"><input type="hidden" name="csrf" value="{{ csrf }}">{{ stepper('me', r.me, 1, 10) }}</form></td>
+        <td class="num"><form method="post" action="/industry/manufacturing/row/{{ i }}" class="auto"><input type="hidden" name="csrf" value="{{ csrf }}">{{ stepper('te', r.te, 2, 20) }}</form></td>
+        <td><form method="post" action="/industry/manufacturing/row/{{ i }}" class="auto seg-form"><input type="hidden" name="csrf" value="{{ csrf }}">
+          <div class="seg mini">{% for v, label in [('0', 'Copy'), ('1', 'Original')] %}<button name="bpo" value="{{ v }}" class="{{ 'on' if (v == '1') == r.bpo }}">{{ label }}</button>{% endfor %}</div></form></td>
+        <td class="num">{% if r.bpo %}<span class="muted small">one job</span>{% elif r.kind == 'capital' %}<input class="qty tiny" value="1" disabled title="A capital hull copy is always 1 run: {{ r.units }} hull{{ 's' if r.units != 1 }} = {{ r.units }} job{{ 's' if r.units != 1 }}, each rounding its own materials. Switch to Original to use one job.">{% else %}<form method="post" action="/industry/manufacturing/row/{{ i }}" class="auto"><input type="hidden" name="csrf" value="{{ csrf }}"><input class="qty tiny" name="runs_per_job" value="{{ r.runs_per_job or '' }}" inputmode="numeric"></form>{% endif %}</td>
+        {% endif %}
+        {% set sv = res.sell.get(r.type_id) if res else none %}
+        <td class="num row-price">{% if sv %}
+          {% if sv.gross and sv.channel != 'contract' and (sv.fee_pct or sv.export) %}<span class="tip fee-badge" tabindex="0">🏷<span class="tip-body tip-text tip-left"><span class="tip-head">Fees{{ ' and shipping' if sv.export }} come off</span>
+            <span class="tip-para">Sold on the {{ 'Jita' if sv.sold_in == 'jita' else 'Fountain' }} market: {{ '%.2f' | format(sv.fee_pct) }}% broker fee and sales tax{% if sv.export %}, and {{ sv.export | isk }} to ship each one to Jita{% endif %}. Each brings {{ sv.net | isk }}.</span>
+            <span class="tip-para muted">Sold on a contract instead? Change "Sold by" under Money › Selling.</span></span></span>{% endif %}
+          <details class="pop price-edit">
+            <summary class="{{ 'set' if sv.note else '' }}" title="{{ sv.source }}{% if sv.note %} · set by you{% endif %}: click to change">{% if sv.gross %}<span class="isk-sym">💰</span>{{ sv.gross | isk }}{% else %}<span class="muted">set a price</span>{% endif %}</summary>
+            <form method="post" action="/industry/manufacturing/note" class="auto price-pop"><input type="hidden" name="csrf" value="{{ csrf }}">
+              <input type="hidden" name="kind" value="sell"><input type="hidden" name="type_id" value="{{ r.type_id }}">
+              <label class="small">Sells for <input name="value" value="{{ '{:,.0f}'.format(sv.note.value) if sv.note else '' }}" placeholder="{{ sv.market | isk if sv.market else 'e.g. 2.3b' }}"></label>
+              <span class="small muted">{{ 'Market: ' ~ (sv.market | isk) if sv.market else 'No market price' }} · empty = market</span>
+              <button class="small primary">Save</button></form>
+          </details>{% endif %}</td>
+        {% set bc = res.bpc_each.get(r.type_id) if res else none %}
+        <td class="num row-bpc">{% if r.bpo or r.kind == 'reaction' %}<span class="muted small" title="An original: no copy to pay for">—</span>{% elif res %}
+          <details class="pop price-edit bpc-edit">
+            <summary class="{{ 'set' if bc else '' }}" title="What one copy run costs you: click to change">{{ ('🧾 ' ~ (bc | isk)) if bc else '+ BPC cost' }}</summary>
+            <form method="post" action="/industry/manufacturing/note" class="auto price-pop"><input type="hidden" name="csrf" value="{{ csrf }}">
+              <input type="hidden" name="kind" value="bpc"><input type="hidden" name="type_id" value="{{ r.type_id }}">
+              <label class="small">Copy cost per run <input name="value" value="{{ '{:,.0f}'.format(bc) if bc else '' }}" placeholder="e.g. 1.2b"></label>
+              <span class="small muted">Supers, titans and faction capitals come as paid copies. Empty = none.</span>
+              <button class="small primary">Save</button></form>
+          </details>{% endif %}</td>
+        <td><form method="post" action="/industry/manufacturing/row/{{ i }}" class="auto"><input type="hidden" name="csrf" value="{{ csrf }}"><span class="row-acts"><button class="icon-btn" name="clone" value="1" title="Add an identical row below">⧉</button><button class="icon-btn" name="delete" value="1" title="Remove">✕</button></span></form></td>
+      </tr>
+    {% endfor %}
+    </tbody>
+  </table>
+  {% else %}<p class="small muted">Search above to add what you want to build.</p>{% endif %}
+</section>
+
+{% if res and price_ask %}{% set a = {'type_id': price_ask} %}{% set sv = res.sell[price_ask] %}
+<dialog id="price-ask" class="mfg-dialog" data-autoshow>
+  <form method="post" action="/industry/manufacturing/note">
+    <input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="kind" value="sell"><input type="hidden" name="type_id" value="{{ a.type_id }}">
+    <h3>{{ icon(a.type_id) }} What will a {{ row_names.get(a.type_id, a.type_id) }} sell for?</h3>
+    <p class="small muted">Capital hulls trade thinly, so the market number is often wrong. {% if sv.market %}Jita shows {{ sv.market | isk }}.{% else %}There's no market price at all.{% endif %}</p>
+    <label class="add-f">Your price<input name="value" placeholder="e.g. 2.4b" autofocus value="{{ '%.0f' | format(sv.market) if sv.market else '' }}"></label>
+    <input type="hidden" name="note" value="set when added to the build">
+    <div class="toolbar"><span class="spacer"></span>
+      <button class="btn" formaction="/industry/manufacturing/price-skip/{{ a.type_id }}" formnovalidate>Input later</button>
+      <button class="primary">Save price</button></div>
+  </form>
+</dialog>
+{% endif %}
+
+{% if res %}{% set p = res.plan %}
+{% set mfg_steps = p.steps | selectattr('recipe.activity', 'equalto', 'manufacturing') | list %}
+{% set rx_steps = p.steps | selectattr('recipe.activity', 'equalto', 'reaction') | list %}
+{% set has_stock = res.stockpile or p.from_jobs %}
+{% set sc = stock_choice %}
+<div class="mfg-kpis">
+  <div class="kpi kpi-link" data-go="buy" tabindex="0" role="link" title="See what to buy (Materials)"><span class="kpi-v">{{ res.material_cost | isk }}</span><span class="kpi-l">materials to buy</span>
+    <span class="kpi-s">{{ p.buy | length }} item types{% if has_stock and res.material_cost_before != res.material_cost %} · {{ res.material_cost_before | isk }} before stock{% endif %}</span>
+    <button type="button" class="kpi-copy" data-copy="{{ shopping }}" title="Copy the shopping list (+{{ '%g' | format(buffer_pct) }}%, rounded up): one 'Name Quantity' per line, for Janice or Jita multibuy">📋 copy list</button></div>
+  <div class="kpi kpi-link" data-go="plan" tabindex="0" role="link" title="See the plan"><span class="kpi-v">{{ res.job_cost | isk }}</span><span class="kpi-l">job fees</span>
+    <span class="kpi-s">{% if has_stock and res.job_cost_before != res.job_cost %}{{ res.job_cost_before | isk }} before stock{% else %}index, facility tax, SCC{% endif %}</span></div>
+  {% if res.bpc_cost %}  <div class="kpi kpi-link" data-go="blueprints" tabindex="0" role="link" title="See the blueprints"><span class="kpi-v">{{ res.bpc_cost | isk if res.bpc_cost else '—' }}</span><span class="kpi-l">blueprint copies</span>
+    <span class="kpi-s">cost per run you've set</span></div>{% endif %}
+  <div class="kpi kpi-link" data-go="money" tabindex="0" role="link" title="Cost breakdown"><span class="kpi-v">{{ res.total | isk }}</span><span class="kpi-l">to spend</span>
+    <span class="kpi-s">{% if has_stock %}full cost {{ res.total_before | isk }}{% else %}materials + fees + copies{% endif %}</span></div>
+  <div class="kpi kpi-link kpi-profit" data-go="money" tabindex="0" role="link" title="Cost breakdown, and selling">
+    <span class="kpi-v">{{ res.sell_net | isk if res.sell_net else '—' }}</span>
+    <span class="kpi-l" title="{% if res.sell_gross and res.sell_gross != res.sell_net %}{{ res.sell_gross | isk }} gross, less fees{{ ' and shipping' if export_total }}{% endif %}">{{ 'total sales, after costs/fees' if res.sell_net else 'set a sale price' }}{{ ' & shipping' if res.sell_net and export_total }}</span>
+    {% if res.profit is not none %}{% set gain = res.profit >= 0 %}
+    <span class="kpi-pl {{ 'gain' if gain else 'loss' }}">
+      <span class="kpi-pl-lab">{{ 'Profit' if gain else 'Loss' }}</span>
+      <strong class="kpi-pl-v">{{ '+' if gain else '' }}{{ res.profit | isk }}</strong>
+      {% if res.total_before %}<span class="kpi-pl-pct">{{ '%.1f' | format(res.profit / res.total_before * 100) }}% on build cost</span>{% endif %}</span>
+    {% else %}<span class="kpi-pl none"><span class="kpi-pl-lab">Profit</span><span class="kpi-pl-pct">set a sale price</span></span>{% endif %}</div>
+  <div class="kpi kpi-link kpi-jobs" data-go="plan" tabindex="0" role="link" title="Jobs to run: see the build plan">
+    <div class="kj-split">
+      <div class="kj-col"><span class="kpi-v">{{ mfg_steps | map(attribute='jobs') | map('length') | sum }}</span><span class="kpi-l">Manufacturing</span></div>
+      <span class="kj-pipe" aria-hidden="true"></span>
+      <div class="kj-col"><span class="kpi-v">{{ rx_steps | map(attribute='jobs') | map('length') | sum }}</span><span class="kpi-l">Reactions</span></div>
+    </div>
+    <span class="kpi-s">{{ mfg_steps | length }} + {{ rx_steps | length }} items made · build order</span></div>
+</div>
+<details class="mgroup" id="g-exec">
+  <summary class="mgroup-head"><span class="mg-title"><span class="mg-chev" aria-hidden="true"></span><span class="mg-ico">🛠</span><strong>Production</strong></span><span class="mg-sum small"><b>{{ p.steps | length }}</b> item{{ 's' if p.steps | length != 1 }} to make · <b>{{ p.steps | map(attribute='jobs') | map('length') | sum }}</b> jobs{% if slots %} · done in <b>{{ slots.total_seconds | duration }}</b>{% endif %}</span></summary>
+  <div class="mgroup-body">
+{% set bps = p.steps | selectattr('breakpoint') | list %}
+{% if bps %}
+<div class="card callouts">
+  <strong>💡 Run counts that waste less</strong>
+  {% for st in bps %}<div class="callout small"><strong>{{ res.names.get(st.type_id) }}</strong>: {{ st.breakpoint.note }}
+    <span class="muted">({{ st.breakpoint.per_unit_now | isk }} → {{ st.breakpoint.per_unit_better | isk }} materials per run)</span></div>{% endfor %}
+</div>
+{% endif %}
+{% if res.missing_adjusted %}<p class="small warn-text">No CCP adjusted price yet for {{ res.missing_adjusted | length }} material{{ 's' if res.missing_adjusted | length != 1 }}: job fees count them as 0 until the hourly refresh.</p>{% endif %}
+{% macro ftile(f, top=false) %}
+    <div class="fp {{ 'is-top' if top }} {{ 'is-buy' if f.buy }} {{ 'is-full' if f.full }}" style="--fill: {{ f.pct }}%">
+      {% if f.raw or not f.kids %}<div class="fp-main">{% elif top %}<a class="fp-main" href="#fold" data-fold="{{ f.key }}" title="Fold or unfold what it needs">{% else %}<a class="fp-main" href="#chain" data-chain="{{ f.key }}" title="Follow it down: what it needs">{% endif %}
+        <span class="fp-ic">
+          {% if f.full %}<span class="fp-badge ok" title="Fully in stock">✓</span>{% elif f.buy %}<span class="fp-badge buy tipped" title="{{ f.price_tip or "Buying it: it's on the shopping list" }}">$</span>{% endif %}
+          <img class="fp-icon" src="https://images.evetech.net/types/{{ f.type_id }}/icon?size=64" width="44" height="44" alt="" loading="lazy" onerror="this.onerror=null;this.style.visibility='hidden'">
+          {% if f.buy and not f.full and f.imported %}<span class="fp-badge ship tipped" title="{{ f.ship_tip or 'Priced with shipping: it has to be brought in' }}"><svg viewBox="0 0 24 24" width="12" height="12" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-label="Shipping"><path d="M2 6h11v10H2zM13 9h5l3 3v4h-8"/><circle cx="7" cy="18" r="1.6"/><circle cx="17" cy="18" r="1.6"/></svg></span>{% endif %}
+        </span>
+        <span class="fp-text"><span class="fp-name" title="{{ f.name }}">{{ f.name }}</span>
+          <span class="fp-need"><strong>{{ '{:,}'.format(f.qty) }}</strong> needed</span>
+          {% if f.have %}<span class="fp-have {{ 'ok' if f.have >= f.qty else 'short' }}"><strong>{{ '{:,}'.format(f.have) }}</strong> in stock</span>{% endif %}
+          {% if f.buy and f.price %}<span class="fp-buyline" title="{{ f.src }} {{ f.price | isk }} each">Buy - {{ f.src }} {{ f.price | isk }}</span>{% endif %}</span>
+      {% if f.raw or not f.kids %}</div>{% else %}</a>{% endif %}
+      {% if top %}
+      {% elif f.full %}<span class="fp-slide fp-done" title="Already in stock: nothing to build or buy">✓</span>
+      {% elif f.made and f.buy and not f.fixed and not f.never %}
+      <form method="post" action="/industry/manufacturing/step/{{ f.type_id }}" class="inline auto fp-slide"><input type="hidden" name="csrf" value="{{ csrf }}">
+        <button name="price" value="1" class="on" title="How it is priced: JBV → market depth → depth + shipping. Click to switch.">↻ {{ f.src }}</button>
+        <button name="buy" value="0" title="Build it">🔨 Build</button></form>
+      {% elif f.made %}
+      <form method="post" action="/industry/manufacturing/step/{{ f.type_id }}" class="inline auto fp-slide"><input type="hidden" name="csrf" value="{{ csrf }}">
+        <button name="buy" value="1" class="{{ 'on' if f.buy }}" title="Buy it instead of building it">🛒 Buy</button>
+        <button name="buy" value="0" class="{{ 'on' if not f.buy }}" {{ 'disabled' if f.never }} title="{{ 'Never built (Settings › Buying)' if f.never else 'Build it' }}">🔨 Build</button></form>
+      {% elif not f.fixed %}
+      <form method="post" action="/industry/manufacturing/step/{{ f.type_id }}" class="inline auto fp-slide"><input type="hidden" name="csrf" value="{{ csrf }}">
+        <button name="cycle" value="1" class="on" title="Price it at: JBV → market depth → depth + shipping. Click to switch.">↻ {{ f.src }}</button></form>
+      {% endif %}
+    </div>
+{% endmacro %}
+{% macro chainnode(f, top=false) %}
+  <div class="tr-node sc-node" data-k="{{ f.key }}">{{ ftile(f, top) }}
+    {% if f.kids %}<div class="tr-kids">{% for k in (f.kids | rejectattr('raw') | list) + (f.kids | selectattr('raw') | list) %}<div class="tr-kid">{{ chainnode(k) }}</div>{% endfor %}</div>{% endif %}
+  </div>
+{%- endmacro %}
+{% if finals %}
+<section class="card" id="finals">
+  <div class="sec-head"><h3 id="fp-title">Product Tree</h3><span class="small muted fp-hint">Each product with the parts it needs, added up for the whole quantity. Hover a part to build or buy it; click a part to follow it down its chain, or the top to fold the tree.</span>
+    <span class="spacer"></span><button type="button" class="btn small sc-top" data-chain-top hidden title="Back to the top of the Product Tree">Tree Top ↑</button><button type="button" class="btn small sc-back" data-chain-back hidden>← Back</button></div>
+  <div class="fp-list">
+  {% for f in finals %}
+  <div class="tr-node fp-group" data-k="{{ f.key }}">
+    {{ ftile(f, true) }}
+    {% if f.parts or f.raw_n %}
+    <div class="tr-kids">
+      {% for c in f.parts %}<div class="tr-kid">{{ ftile(c) }}</div>{% endfor %}
+      {% if f.raw_n %}<div class="tr-kid is-chip"><a class="fp-rawchip" href="#chain" data-chain="{{ f.key }}" title="Follow it down: the bought materials that go straight into it">+ {{ f.raw_n }} raw material{{ 's' if f.raw_n != 1 }}</a></div>{% endif %}
+    </div>
+    {% endif %}
+  </div>
+  {% endfor %}
+  </div>
+  <div class="fp-foot" id="fp-foot"><a class="btn small gold" href="#plan" title="Leave this as it is and go to the plan">Skip</a>{% set to_haul = (res.hauls | length) if res.hauling else 0 %}{% set bp_open = res.coverage | rejectattr('status', 'in', ['original', 'covered']) | list | length %}
+    {% if p.buy or to_haul %}<a class="btn small gold" href="#buy" title="Materials still to buy or haul: the shopping list comes first">Next → Materials</a>
+    {% elif bp_open %}<a class="btn small gold" href="#blueprints" title="Blueprint copies still to get">Next → Blueprints</a>
+    {% else %}<a class="btn small gold" href="#plan" title="Everything is in hand">Next → Build plan</a>{% endif %}</div>
+  <div class="sc-view" id="sc-view" hidden></div>
+  <div class="sc-store" id="sc-store" hidden>{% for f in finals %}{% if f.kids %}{{ chainnode(f, true) }}{% endif %}{% endfor %}</div>
+</section>
+{% endif %}
+  <button type="button" class="mg-fold" data-fold-group="g-exec" title="Fold Production and go back to its top">▴ Collapse Production</button>
+  </div>
+</details>
+<details class="mgroup" id="g-materials">
+  <summary class="mgroup-head"><span class="mg-title"><span class="mg-chev" aria-hidden="true"></span><span class="mg-ico">📦</span><strong>Materials</strong></span><span class="mg-sum small">{% if p.buy %}<b>{{ res.material_cost | isk }}</b> to buy · <b>{{ p.buy | length }}</b> item type{{ 's' if p.buy | length != 1 }}{% else %}<span class="ok-text">nothing to buy</span>{% endif %}{% if p.from_stock %} · {{ p.from_stock | length }} covered by stock{% endif %}{% if p.from_jobs %} · {{ p.from_jobs | length }} by running jobs{% endif %}{% if res.hauls %} · {{ res.hauls | length }} haul{{ 's' if res.hauls | length != 1 }}{% endif %}</span></summary>
+  <div class="mgroup-body">
+<form method="post" action="/industry/manufacturing/stock" class="card stock-bar auto" id="stock">
+  <input type="hidden" name="csrf" value="{{ csrf }}">
+  <div class="stock-row">
+    <div class="stock-title-box"><strong class="stock-title">Stockpile Usage</strong>
+    {% if res.stock_places and sc.mode == 'watched' %}{% set lo, hi = res.assets_at %}<span class="tip stock-info" tabindex="0"><span class="info-i {{ 'warn-text' if lo and (now - lo).total_seconds() > 7200 }}" aria-label="Asset sync times">ⓘ</span><span class="tip-body tip-text"><span class="tip-head">Asset sync</span>{% if hi %}Assets synced {{ hi | delta(now) }}{% if lo and lo != hi %} · oldest {{ lo | delta(now) }}{% endif %}{% else %}Assets not synced yet{% endif %}. Oldest / newest sync among your characters and corps.</span></span>{% endif %}</div>
+    <div class="seg" role="group" aria-label="What covers the build">
+      {% for v, label, t in [('watched', 'Watched stockpiles', 'What sits in your watched stockpiles (plus anything you enter by hand)'), ('pasted', 'Manual input', 'Ignore your assets: plan with only the items you enter'), ('none', 'Nothing', 'Plan as if you had nothing: buy everything')] %}
+      <button name="stock_mode" value="{{ v }}" class="{{ 'on' if sc.mode == v }}" title="{{ t }}">{{ label }}</button>{% endfor %}
+    </div>
+    {% set jobs_on = data.get('use_jobs', True) %}
+    <button name="use_jobs" value="{{ '0' if jobs_on else '1' }}" class="toggle jobs-toggle {{ 'on' if jobs_on }}" aria-pressed="{{ 'true' if jobs_on else 'false' }}"
+      title="{{ 'Jobs already running count as stock on the way.' if jobs_on else 'Running jobs only count once delivered. Click to include them.' }}">{{ '✓ Including Running Jobs' if jobs_on else '○ Not Including Running Jobs' }}</button>
+    {% if sc.mode == 'watched' %}
+      {% if stockpiles %}{% set n_on = stockpiles | rejectattr('id', 'in', sc.off) | list | length %}
+      <details class="pop place-pick" id="place-pick"><summary class="btn small">{% if n_on == stockpiles | length %}All {{ n_on }} place{{ 's' if n_on != 1 }}{% else %}{{ n_on }} of {{ stockpiles | length }} places{% endif %} ▾</summary>
+        <div class="place-list">
+          <input type="hidden" name="places" value="{{ stockpiles | map(attribute='id') | join(',') }}">
+          {% for w in stockpiles %}{% set units = (res.stock_places or {}).get(w.id, 0) %}
+          <label class="place-opt {{ 'off' if w.id in sc.off }}"><input type="checkbox" name="place" value="{{ w.id }}" {{ 'checked' if w.id not in sc.off }}>
+            <span>{{ w.label or ('Watched ' ~ w.kind ~ ' ' ~ w.target_id) }}</span><span class="small muted num">{{ '{:,}'.format(units) }} units</span></label>{% endfor %}
+          <span class="small muted">Untick a place to leave what's there out of this build.</span>
+        </div>
+      </details>
+      <span class="spacer"></span>
+      {% else %}<span class="small muted">Watch places on Industry › Assets to use them here.</span>{% endif %}
+    {% endif %}
+  </div>
+  {% for w in res.site_warn or [] %}
+  <div class="callout warn-box small site-warn">⚠ {{ w.system }} has no structure marked for <strong>{{ w.what }}</strong>, so stock isn't split by structure and nothing is hauled{{ ' for it' if w.what == 'Manufacturing' and res.build_site }}.
+    <a href="?tab=settings#hub-{{ w.system_id }}">Mark one in Settings</a></div>
+  {% endfor %}
+  {% if sc.mode != 'none' %}
+  <details class="manual-stock" id="manual-stock" {{ 'open' if sc.mode == 'pasted' and not sc.manual }}>
+    <summary class="manual-head">Manual Stockpile Input{% if res.manual %} <span class="pill small">{{ res.manual | length }} item type{{ 's' if res.manual | length != 1 }}</span>{% endif %}{% if sc.mode == 'watched' %} <span class="small muted">added on top of your stockpiles</span>{% endif %}</summary>
+    <textarea name="stock_manual" rows="5" spellcheck="false" placeholder="Paste from an EVE inventory window, or one per line: Capital Armor Plates 40">{{ sc.manual }}</textarea>
+    <div class="toolbar"><span class="small muted">{% if res.manual_bad %}<span class="bad-text">Not items: {{ res.manual_bad[:6] | join(', ') }}{% if res.manual_bad | length > 6 %} …{% endif %}</span>{% endif %}</span>
+      <span class="spacer"></span><button class="btn small" name="stock_manual_clear" value="1" onclick="this.form.stock_manual.value=''">Clear</button><button class="btn small primary">Use these</button></div>
+  </details>
+  {% endif %}
+</form>
+{% if buy_list %}
+<section class="card buy-list" id="buy-list">
+  <div class="sec-head"><h3>Buy list</h3><span class="small muted">{{ buy_list | selectattr('buy') | list | length }}/{{ buy_list | length }} bought</span><span class="spacer"></span>
+    <form method="post" action="/industry/manufacturing/buy-bulk" class="inline auto"><input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="ids" value="{{ buy_list | map(attribute='type_id') | join(',') }}">
+      {% if buy_list | rejectattr('buy') | list %}<button class="small" name="buy" value="1">Buy all</button>{% endif %}
+      {% if buy_list | selectattr('buy') | list %}<button class="small" name="buy" value="0">Build all</button>{% endif %}</form></div>
+  <p class="small muted">Parts in this build that nobody you track can build, and parts you often switch to buy. Click one to buy or build it.</p>
+  <div class="qb-items">{% for it in buy_list %}
+    <form method="post" action="/industry/manufacturing/step/{{ it.type_id }}" class="inline auto"><input type="hidden" name="csrf" value="{{ csrf }}">
+      <button class="qb-item {{ 'on' if it.buy }}" name="buy" value="{{ '0' if it.buy else '1' }}" title="{{ it.why }}. {{ 'Bought: click to build it' if it.buy else 'Built: click to buy it' }}">{{ icon(it.type_id, 16) }} {{ it.name }}</button></form>{% endfor %}</div>
+</section>
+{% endif %}
+{% if has_stock %}
+<div class="card stock-sum">
+  <div><span class="muted small">Stock to start</span><strong>{{ res.stock_start | isk }}</strong><span class="small muted">of what this build uses</span></div>
+  <div><span class="muted small">Used</span><strong>{{ res.stock_used | isk }}</strong><span class="small muted">{{ p.from_stock | length }} types from stock</span></div>
+  <div><span class="muted small">Covered by running jobs</span><strong>{{ p.from_jobs | length }} type{{ 's' if p.from_jobs | length != 1 }}</strong><span class="small muted">{{ '{:,}'.format(p.from_jobs.values() | sum) }} units on the way</span></div>
+  <div><span class="muted small">Stock at the end</span><strong>{{ res.stock_end | isk }}</strong><span class="small muted">incl. {{ res.spare_value | isk }} of spares made</span></div>
+  <div><span class="muted small">Still to go</span><strong>{{ res.material_cost | isk }}</strong><span class="small muted">to buy</span></div>
+</div>
+{% endif %}
+{% if res.build_site and (res.hauls or res.hauling) %}
+{% set first = res.hauls | selectattr('stage', 'equalto', 'before') | list %}{% set later = res.hauls | selectattr('stage', 'equalto', 'after') | list %}
+{% set h_m3 = first | sum(attribute='m3') %}{% set h_isk = first | sum(attribute='value') %}
+{% macro haul_box(h) -%}
+    <div class="haul-src">
+      <div class="haul-head"><strong>{{ h.label }}</strong> <span class="muted">→</span> <strong>{{ h.to_label }}</strong>
+        <span class="spacer"></span>
+        {% if h.how == 'local' %}<span class="pill small haul-ship" title="Same system: up to 9,000 m³ fits a blockade runner, up to 45,000 m³ a deep space transport, more needs a freighter">🚀 {{ h.ship }}</span>
+        {% elif h.system and h.to_system %}<a class="btn small" href="/jump?tab=route&frm={{ h.system | urlencode }}&to={{ h.to_system | urlencode }}" title="Another system: plan the jump freighter haul {{ h.system }} → {{ h.to_system }}">JF haul plan ↗</a>{% else %}<span class="pill small">jump freighter</span>{% endif %}</div>
+      {% if h.places %}<div class="small muted">from {{ h.places | join(', ') }}</div>{% endif %}
+      <div class="small muted">{{ h['items'] | length }} item type{{ 's' if h['items'] | length != 1 }} · {{ '{:,.1f}'.format(h.m3) }} m³ · {{ h.value | isk }}</div>
+      <table class="mfg-table haul-items" data-nosort><tbody>
+        {% for r in h['items'] %}<tr><td>{{ icon(r.type_id, 18) }} {{ r.name }}{% if r['for'] %}<div class="haul-for small muted">for {{ r['for'][:3] | join(', ') }}{% if r['for'] | length > 3 %} +{{ r['for'] | length - 3 }}{% endif %}</div>{% endif %}</td><td class="num">{{ '{:,}'.format(r.qty) }}</td><td class="num small muted">{{ '{:,.1f}'.format(r.m3) }} m³</td></tr>{% endfor %}
+      </tbody></table>
+    </div>
+{%- endmacro %}
+{% if data.get('haul_hidden') %}
+<div class="card haul-hidden small muted" id="haul">🚚 Haul plan hidden{% if res.hauls %} ({{ res.hauls | length }} haul{{ 's' if res.hauls | length != 1 }}){% endif %}
+  <form method="post" action="/industry/manufacturing/haul/hide" class="inline auto"><input type="hidden" name="csrf" value="{{ csrf }}"><button class="small" name="hidden" value="0">Show</button></form></div>
+{% else %}
+<section class="card haul-card {{ 'haul-on' if res.hauling }}" id="haul">
+  <div class="sec-head"><h3>🚚 Hauls</h3>
+    <span class="small muted">build at {{ home_label }}{% if res.react_site %} · react at {{ react_label }}{% endif %}</span>
+    <span class="spacer"></span>
+    <form method="post" action="/industry/manufacturing/haul" class="inline auto">
+      <input type="hidden" name="csrf" value="{{ csrf }}">
+      <button name="haul" value="{{ '0' if res.hauling else '1' }}" class="toggle {{ 'on' if res.hauling }}" aria-pressed="{{ 'true' if res.hauling else 'false' }}">{{ '✓' if res.hauling else '○' }} Haul from other stockpiles before buying</button></form>
+    {% if res.hauls %}<form method="post" action="/industry/manufacturing/tasks/haul" class="inline auto"><input type="hidden" name="csrf" value="{{ csrf }}">
+      <button class="small primary" title="One task per haul, in the Tasks tab on the side">Create haul tasks</button></form>{% endif %}
+    <form method="post" action="/industry/manufacturing/haul/hide" class="inline auto"><input type="hidden" name="csrf" value="{{ csrf }}"><button class="small" name="hidden" value="1" title="Hide the haul plan for this build">✕ Hide</button></form>
+  </div>
+  {% if res.hauling %}
+    <p class="haul-say">{% if first %}Move <strong>{{ '{:,.0f}'.format(h_m3) }} m³</strong> ({{ h_isk | isk }} of your stock) to where it's used before you start{% if res.react_site %}: reaction inputs to {{ react_label }}, manufacturing inputs to {{ home_label }}{% endif %}.{% else %}Everything from stock is already where it's used.{% endif %}
+      {% if later %}After reacting, haul the reaction products to {{ home_label }}.{% endif %}
+      {% if p.buy %}Still to buy: <strong>{{ res.material_cost | isk }}</strong>.{% endif %}</p>
+  {% else %}
+    <p class="haul-say">{{ home_label }} is short on {{ p.buy | length }} item type{{ 's' if p.buy | length != 1 }}. <strong>{{ h_isk | isk }}</strong> of it sits in other stockpiles ({{ '{:,.0f}'.format(h_m3) }} m³): haul it instead of buying, or buy it all ({{ res.material_cost | isk }}).
+      Switch on <em>Haul from other stockpiles</em> to plan with it.</p>
+  {% endif %}
+  {% if first %}{% if later %}<h4 class="haul-stage">1 · Before you start</h4>{% endif %}<div class="haul-grid">{% for h in first %}{{ haul_box(h) }}{% endfor %}</div>{% endif %}
+  {% if later %}<h4 class="haul-stage">{{ '2 · ' if first }}After reactions</h4><div class="haul-grid">{% for h in later %}{{ haul_box(h) }}{% endfor %}</div>{% endif %}
+</section>
+{% endif %}
+{% endif %}
+<section class="card" id="buy">
+  <div class="sec-head buy-head">
+    <h3>Materials</h3>
+    <div class="buy-say">{% if p.buy %}<b>{{ res.material_cost | isk }}</b> to buy · <b>{{ p.buy | length }}</b> item type{{ 's' if p.buy | length != 1 }}{% if res.hauls %} · {{ res.hauls | length }} haul{{ 's' if res.hauls | length != 1 }}{% endif %}{% else %}<span class="ok-text">Nothing to buy</span> <span class="muted">· stock and running jobs cover it</span>{% endif %}</div>
+    <button type="button" class="tbl-fold" data-tbl-fold="buy" title="Hide this table">▾</button>
+  </div>
+  <div class="buy-extra small">
+    <form method="post" action="/industry/manufacturing/settings/prices" class="inline auto buffer-form" title="Buy this much extra so there's room to spare; the shopping list rounds each item up">
+      <input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="back" value="build"><label>Extra <input class="qty tiny" name="buy_buffer_pct" value="{{ '%g' | format(buffer_pct) }}" inputmode="decimal">%</label></form>
+    <span class="tip" tabindex="0"><span class="info-i" aria-label="Price info">ⓘ</span><span class="tip-body tip-text"><span class="tip-head">Prices</span>{% if pricing %}Fetching Jita prices…{% elif res.prices_at %}Jita prices {{ res.prices_at | delta(now) }}.{% else %}No Jita prices yet.{% endif %} They refresh by themselves every hour.</span></span>
+    <form method="post" action="/industry/manufacturing/prices/refresh" class="inline auto"><input type="hidden" name="csrf" value="{{ csrf }}"><button class="icon-btn" title="Fetch Jita prices now">↻</button></form>
+  </div>
+  <div class="tbl-bar"><button type="button" class="tbl-chev" data-table-fold="buy" title="Hide the table">▾</button><span class="seg buy-filter">{% for k, label in [('buy', 'To buy'), ('build', 'Build'), ('stock', 'In stock'), ('all', 'All')] %}<button type="button" data-buyfilter="{{ k }}" class="{{ 'on' if k == 'buy' }}">{{ label }}</button>{% endfor %}</span></div>
+  {% if shop_sections %}
+  <div class="shop-secs small"><span class="muted">Copy the shopping list:</span>
+    <button type="button" class="small" data-copy="{{ shopping }}" title="Every section, with the extra and rounding, a blank line between sections">📋 All</button>
+    {% if shop_sections | length > 1 %}{% for sec in shop_sections %}<button type="button" class="small" data-copy="{{ sec.text }}" title="{{ sec.n }} item type{{ 's' if sec.n != 1 }} · {{ sec.isk | isk }}">📋 {{ sec.label }} <span class="muted">{{ sec.n }}</span></button>{% endfor %}{% endif %}
+    <button type="button" class="small copy-exact" data-copy="{{ shopping_exact }}" title="Exactly what this build uses: no extra, no rounding, nothing left over">📋 Exact (no extra)</button>
+  </div>{% endif %}
+  <table class="mfg-table sortable buy-table view-buy" data-sort-key="mfg-buy">
+    <thead><tr><th data-sort="text">Item</th><th class="num" data-sort="num">Total needed</th>
+      <th class="num" data-sort="num">In stock</th><th class="num" data-sort="num">In production</th>
+      <th class="num col-cov" data-sort="num" title="Made in this build: how many still to build">Build</th>
+      <th class="num col-buy" data-sort="num" title="What the copy list holds: to buy plus {{ '%g' | format(buffer_pct) }}%, rounded up">To buy (shopping list)</th>
+      <th class="num col-buy" data-sort="num">Price per</th><th class="num col-buy" data-sort="num">Price total</th><th data-sort="text">Goes into</th></tr></thead>
+    <tbody>
+    {% for r in buy_rows %}{% set d = r.detail %}{% set shop = buffered.get(r.type_id, 0) %}
+      <tr data-buy="{{ r.status }}" class="{{ 'row-short' if r.status == 'build' else '' }}" {{ 'hidden' if r.status != 'buy' }}>
+        <td data-v="{{ res.names.get(r.type_id) }}"><span class="buy-cell"><span class="st-bub st-{{ r.status }}" title="{{ {'buy': 'Still to buy', 'build': 'Made in this build: stock covers part, the rest is built', 'stock': 'Covered by stock' ~ (' and running jobs' if r.jobs else '') ~ ': nothing to do'}[r.status] }}">{{ {'buy': 'Buy', 'build': 'Build', 'stock': 'In stock'}[r.status] }}</span><span class="buy-name">{{ icon(r.type_id) }}<span>{{ res.names.get(r.type_id, r.type_id) }}</span></span></span></td>
+        <td class="num" data-v="{{ r.need }}">{{ '{:,}'.format(r.need) }}</td>
+        <td class="num {{ 'muted' if not r.have }}" data-v="{{ r.have }}" title="{{ ('Uses ' ~ '{:,}'.format(r.stock) ~ ' of ' ~ '{:,}'.format(r.have) ~ ', leaving ' ~ '{:,}'.format(r.left)) if r.stock }}">{{ '{:,}'.format(r.have) if r.have else '—' }}
+          {% if r.used_pct %}{% set up = r.used_pct %}{% set hue = (55 - 55 * ([up - 10, 0] | max) / 90) | round(0) | int %}
+          <div><span class="used-bub {{ 'plain' if up < 10 }}" {% if up >= 10 %}style="--hue: {{ hue }}"{% endif %} title="This build uses {{ '{:,}'.format(r.stock) }} of your {{ '{:,}'.format(r.have) }}, leaving {{ '{:,}'.format(r.left) }}">{{ '<1' if up < 1 else (up | round(0) | int) }}% used</span></div>{% endif %}</td>
+        <td class="num {{ 'muted' if not r.jobs }}" data-v="{{ r.jobs }}">{{ '{:,}'.format(r.jobs) if r.jobs else '—' }}</td>
+        <td class="num col-cov" data-v="{{ r.build }}">{% if r.made and r.status != 'stock' %}{% if r.build %}<span class="short-text" title="{{ '{:,}'.format(r.stock + r.jobs) }} of {{ '{:,}'.format(r.need) }} on hand or on the way">build {{ '{:,}'.format(r.build) }}</span>
+          <div class="have-of"><span style="width: {{ (100 * (r.stock + r.jobs) / r.need) | round(1) if r.need else 0 }}%"></span></div>{% else %}<span class="ok-text">—</span>{% endif %}{% endif %}</td>
+        <td class="num col-buy" data-v="{{ shop }}">{% if shop %}<strong>{{ '{:,}'.format(shop) }}</strong>{% if shop != r.buy %}<div class="small muted">needs {{ '{:,}'.format(r.buy) }}</div>{% endif %}{% else %}—{% endif %}</td>
+        <td class="num col-buy" data-v="{{ r.price }}">{% if d %}<span class="tip" tabindex="0">{{ r.price | isk }}
+            <span class="tip-body tip-left"><span class="tip-head">{% if d.built %}Build cost{% elif d.fixed %}Your fixed price{% elif d.depth %}Jita sell orders · {{ d.depth.orders }} deep{% else %}{{ d.source }}{% endif %}</span>
+              <span class="kv"><span>Price each</span><b>{{ d.base | isk }}</b>
+              {% if d.depth %}<span>Orders used</span><b>{{ d.depth.top | isk }} – {{ d.depth.worst | isk }}</b>{% endif %}
+              {% if d.ship %}<span>Shipping</span><b>+ {{ d.ship | isk }}</b>
+                <span class="kv-sub">{{ '%.2f' | format(d.volume) }} m³ × {{ '{:,.0f}'.format(d.ship_m3 or 0) }} ISK{% if d.ship_coll %} + {{ '%g' | format(d.ship_coll) }}% collateral{% endif %}</span>
+                <span class="kv-tot">Total each</span><b class="kv-tot">{{ r.price | isk }}</b>{% endif %}</span>
+              {% if d.depth and d.depth.short %}<span class="tip-para warn-text">Only {{ '{:,}'.format(d.depth.listed) }} listed; the rest priced at the last order.</span>{% endif %}
+              {% if d.updated %}<span class="tip-para muted small">Jita prices {{ d.updated | delta(now) }}</span>{% endif %}
+            </span></span>{% if d.depth %} <span class="depth-dot {{ 'warn-text' if d.depth.short }}" title="Priced across {{ d.depth.orders }} sell orders">≋</span>{% endif %}{% if d.ship %} <span class="ship-dot" title="Includes shipping">⛟</span>{% endif %}{% else %}<span class="muted">—</span>{% endif %}</td>
+        <td class="num col-buy" data-v="{{ shop * r.price }}">{{ (shop * r.price) | isk if shop and r.price else '—' }}</td>
+        <td class="small muted goes" data-v="{{ r.goes.short | join(', ') }}">{% if r.goes.all | length > r.goes.short | length or r.goes.short != r.goes.all %}<span class="tip goes-agg" tabindex="0">{{ r.goes.short | join(', ') }} <span class="goes-n">{{ r.goes.all | length }} ⓘ</span>
+            <span class="tip-body tip-left tip-text"><span class="tip-head">Goes into {{ r.goes.all | length }}</span>{% for n in r.goes.all %}<span class="tip-para">{{ n }}</span>{% endfor %}</span></span>
+          {% else %}{{ r.goes.short | join(', ') }}{% endif %}</td></tr>
+    {% endfor %}
+    </tbody>
+  </table>
+</section>
+<section class="card" id="blueprints" data-fold-sum="{{ res.coverage | rejectattr('status', 'in', ['original', 'covered']) | list | length }} need copies · {{ res.coverage | length }} blueprints">
+  <div class="sec-head"><h3>Blueprints</h3>
+    <button type="button" class="tbl-fold" data-tbl-fold="blueprints" title="Hide this table">▾</button></div>
+  <div class="tbl-bar"><button type="button" class="tbl-chev" data-table-fold="blueprints" title="Hide the table">▾</button><span class="seg mini bp-filter">{% for k, label in [('all', 'All'), ('need', 'Need copies'), ('ok', 'Covered')] %}<button type="button" data-bpfilter="{{ k }}" class="{{ 'on' if k == 'need' }}">{{ label }}</button>{% endfor %}</span></div>
+{% macro bp_table(rows, key) -%}
+  <table class="mfg-table sortable bp-table" data-sort-key="mfg-bps-{{ key }}">
+    <thead><tr><th data-sort="text">Blueprint</th><th data-sort="num">Status</th><th class="num" data-sort="num">Runs needed</th><th class="num" data-sort="num" title="Copies the plan splits the runs into">Copies</th>
+      <th class="num" data-sort="num">Owned</th><th class="num" data-sort="num" title="Best ME / TE among the ones you own">Best ME / TE</th><th class="num" data-sort="num">Short</th>
+      <th class="num" data-sort="num" title="Extra per unit when a job is small: each job rounds every material up on its own">Small jobs</th>
+      <th class="num" data-sort="num">Copy cost {% call info("Blueprint copy cost") %}<span class="tip-para">What a copy costs you per run (bought or researched). Counted for every run made from copies. Each change is kept, so you can see past prices.</span>{% endcall %}</th></tr></thead>
+    <tbody>
+    {% for c in rows %}{% set prod = c.products[0] %}
+      {% set bpst = 'ok' if c.status in ('original', 'covered') else 'need' %}<tr data-bp="{{ bpst }}" {{ 'hidden' if bpst != 'need' }}>
+        <td data-v="{{ res.names.get(c.blueprint_type_id, '') }}"><span class="nm">{{ icon(c.blueprint_type_id) }}<span>{{ res.names.get(c.blueprint_type_id) or (res.names.get(prod, prod) ~ ' Blueprint') }}</span></span></td>
+        <td data-v="{{ {'missing': 0, 'short': 1, 'covered': 2, 'original': 3}[c.status] }}">
+          {% if c.status == 'original' %}<span class="pill small ok">original</span>
+          {% elif c.status == 'covered' %}<span class="pill small ok">copies cover it</span>
+          {% elif c.status == 'short' %}<span class="pill small warn">short</span>
+          {% else %}<span class="pill small bad">none owned</span>{% endif %}
+          {% if c.me_low %}<span class="pill small warn" title="Your best is below the ME the plan assumes ({{ c.me }})">ME {{ c.best_me }}</span>{% endif %}</td>
+        <td class="num" data-v="{{ c.runs }}">{{ '{:,}'.format(c.runs) }}</td>
+        <td class="num" data-v="{{ c.copies }}">{{ c.copies or '—' }}</td>
+        <td class="num small" data-v="{{ c.originals * 1000000 + c.copy_runs }}">{% if c.originals %}{{ c.originals }} original{{ 's' if c.originals != 1 }}{% endif %}{% if c.originals and c.copies_owned %} · {% endif %}{% if c.copies_owned %}{{ c.copies_owned }} cop{{ 'ies' if c.copies_owned != 1 else 'y' }}, {{ '{:,}'.format(c.copy_runs) }} run{{ 's' if c.copy_runs != 1 }}{% endif %}{% if not c.originals and not c.copies_owned %}<span class="muted">—</span>{% endif %}</td>
+        <td class="num" data-v="{{ c.best_me if c.best_me is not none else -1 }}">{{ '%d / %d' | format(c.best_me, c.best_te) if c.best_me is not none else '—' }}</td>
+        <td class="num" data-v="{{ c.short_runs }}">{{ '{:,}'.format(c.short_runs) ~ (' run' if c.short_runs == 1 else ' runs') if c.short_runs else '—' }}</td>
+        {% set sj = (bp_small or {}).get(c.blueprint_type_id) %}
+        <td class="num small" data-v="{{ sj.r1 if sj else 0 }}">{% if sj and sj.r1 > 0.5 %}<span class="tip sj {{ 'sj-hi' if sj.pct1 >= 2 else 'sj-lo' if sj.pct1 < 0.5 else '' }}" tabindex="0">+{{ sj.r1 | isk }}/unit
+          <span class="tip-body tip-left"><span class="tip-head">Small jobs cost more per unit</span>
+            <span class="kv"><span>1-run job</span><b>+{{ sj.r1 | isk }} ({{ '%.1f' | format(sj.pct1) }}%)</b>{% for r, v in sj.mid %}<span>{{ r }}-run job</span><b>+{{ v | isk }}</b>{% endfor %}</span>
+            <span class="tip-para muted">Against a full {{ sj.big }}-run {{ 'job' if c.activity == 'reaction' else 'copy' }}. {{ 'Worth running on a big copy.' if sj.pct1 >= 2 else 'Small copies are fine to finish off.' if sj.pct1 < 0.5 else 'A little extra on small copies.' }}</span></span></span>
+          {% else %}<span class="muted" title="Rounding barely matters for this one">—</span>{% endif %}</td>
+        <td class="num" data-v="{{ res.bpc_each.get(prod, 0) }}">{% if c.activity == 'manufacturing' and not c.bpo_planned %}
+          <form method="post" action="/industry/manufacturing/note" class="inline auto note-form"><input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="kind" value="bpc"><input type="hidden" name="type_id" value="{{ prod }}">
+            <input class="qty" name="value" value="{{ '{:,.0f}'.format(res.bpc_each[prod]) if res.bpc_each.get(prod) else '' }}" placeholder="ISK/run"></form>
+          {% set h = bpc_history.get(prod, []) %}{% if h | length > 1 %}<span class="tip" tabindex="0"><span class="hist-dot">⟲ {{ h | length }}</span><span class="tip-body tip-left"><span class="tip-head">Copy cost history</span>{% for n in h %}<span class="tip-row"><span>{{ n.set_at.strftime('%Y-%m-%d') }}</span><span></span><span class="tip-note">{{ n.value | isk }}/run</span></span>{% endfor %}</span></span>{% endif %}
+          {% else %}<span class="muted small">{{ 'formula' if c.activity == 'reaction' else 'original' }}</span>{% endif %}</td>
+      </tr>
+    {% endfor %}
+    </tbody>
+  </table>
+{%- endmacro %}
+  {% set bp_m = res.coverage | rejectattr('activity', 'equalto', 'reaction') | list %}{% set bp_r = res.coverage | selectattr('activity', 'equalto', 'reaction') | list %}
+  {% if bp_m %}{% if bp_r %}<h4 class="bp-group">Manufacturing <span class="muted small">{{ bp_m | length }}</span></h4>{% endif %}{{ bp_table(bp_m, 'm') }}{% endif %}
+  {% if bp_r %}<h4 class="bp-group">Reactions <span class="muted small">{{ bp_r | length }}</span></h4>{{ bp_table(bp_r, 'r') }}{% endif %}
+</section>
+{% if res.alchemy %}
+<section class="card" id="alchemy" data-fold-sum="{{ res.alchemy | length }} product{{ 's' if res.alchemy | length != 1 }} · {{ res.alchemy | selectattr('use') | list | length }} unrefined">
+  <div class="sec-head"><h3>Unrefined reactions (alchemy)</h3>
+    <button type="button" class="tbl-fold" data-tbl-fold="alchemy" title="Hide this table">▾</button>
+    <span class="small muted">Run the "Unrefined" formula, then reprocess it at {{ s.alchemy_yield }}% (Settings) into the product plus some inputs back, which count as money back.</span></div>
+  <table class="mfg-table alch-table sortable" data-sort-key="manufacturing-1">
+    <thead><tr><th data-sort="text">Product</th><th class="num" data-sort="num">Needed</th><th class="num" data-sort="num">Normal</th><th class="num" data-sort="num">Unrefined</th><th class="num" data-sort="num">Saving</th><th data-sort="text">Make it</th></tr></thead>
+    <tbody>
+    {% for o in res.alchemy %}{% set n = o.normal %}{% set a = o.alchemy %}
+      <tr class="{{ 'alch-best' if o.best == 'alchemy' }}"><td>{{ icon(o.product) }} {{ res.names.get(o.product, o.product) }}</td>
+        <td class="num">{{ '{:,}'.format(o.units) }}</td>
+        <td class="num {{ 'ok-text' if o.best == 'normal' }}"><span class="tip" tabindex="0">{{ n.per_unit | isk if n.per_unit else '—' }}<span class="small muted"> each</span>
+          <span class="tip-body tip-left"><span class="tip-head">Normal formula</span>
+            <span class="tip-row"><span>{{ n.runs }} runs</span><span></span><span class="tip-note">{{ '{:,.0f}'.format(n.made) }} made</span></span>
+            <span class="tip-row"><span>Materials</span><span></span><span class="tip-note">{{ n.material_cost | isk }}</span></span>
+            <span class="tip-row"><span>Job fees</span><span></span><span class="tip-note">{{ n.fee | isk }}</span></span></span></span></td>
+        <td class="num {{ 'ok-text' if o.best == 'alchemy' }}"><span class="tip" tabindex="0">{{ a.per_unit | isk if a.per_unit else '—' }}<span class="small muted"> each</span>
+          <span class="tip-body tip-left"><span class="tip-head">{{ res.names.get(o.unrefined, 'Unrefined') }}</span>
+            <span class="tip-row"><span>{{ a.runs }} runs → {{ '%.1f' | format(o.per_run_x) }} each after reprocessing</span><span></span><span class="tip-note">{{ '{:,.0f}'.format(a.made) }} made</span></span>
+            <span class="tip-row"><span>Materials</span><span></span><span class="tip-note">{{ a.material_cost | isk }}</span></span>
+            <span class="tip-row"><span>Job fees</span><span></span><span class="tip-note">{{ a.fee | isk }}</span></span>
+            <span class="tip-row"><span>− byproducts back</span><span></span><span class="tip-note">{{ a.credit | isk }}</span></span>
+            {% for m, q in o.byproducts.items() %}<span class="tip-para muted">{{ '%.1f' | format(q) }} {{ res.names.get(m, m) }} per run</span>{% endfor %}
+            {% if a.missing_prices %}<span class="tip-para warn-text">{{ a.missing_prices | length }} input{{ 's' if a.missing_prices | length != 1 }} without a price yet</span>{% endif %}</span></span></td>
+        <td class="num">{% if o.saving is not none %}<span class="{{ 'ok-text' if o.saving > 0 else 'muted' }}">{{ (o.saving if o.saving > 0 else -o.saving) | isk }}</span><div class="small muted">{{ 'unrefined cheaper' if o.saving > 0 else 'normal cheaper' }}</div>{% else %}—{% endif %}</td>
+        <td><form method="post" action="/industry/manufacturing/alchemy" class="inline auto"><input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="type_id" value="{{ o.product }}">
+          <div class="seg mini"><button name="on" value="0" class="{{ 'on' if not o.use }}">Normal</button><button name="on" value="1" class="{{ 'on' if o.use }}">Unrefined</button></div>{% if o.auto %} <span class="pill small" title="Picked for you: unrefined is cheaper (Settings)">auto</span>{% endif %}</form></td></tr>
+    {% endfor %}
+    </tbody>
+  </table>
+  {% if res.alchemy_credit %}<p class="small muted">Byproducts from the unrefined reactions in this plan: {{ res.alchemy_credit | isk }} back, taken off the materials cost.</p>{% endif %}
+</section>
+{% endif %}
+{% if res.gas %}
+<section class="card" id="gas" data-fold-sum="{{ res.gas | length }} gas{{ 'es' if res.gas | length != 1 }} · {{ res.gas | selectattr('use') | list | length }} compressed">
+  <div class="sec-head"><h3>Gas: compressed or raw</h3><span class="small muted">Compressed buys 1:1 and is decompressed at {{ s.decompress_yield }}% (Settings). Prices include shipping where its group ships.</span><button type="button" class="tbl-fold" data-tbl-fold="gas" title="Hide this table">▾</button></div>
+  <table class="mfg-table gas-table sortable" data-sort-key="manufacturing-2">
+    <thead><tr><th data-sort="text">Gas</th><th class="num" data-sort="num">Needed</th><th class="num" data-sort="num">Raw</th><th class="num" data-sort="num">Compressed</th><th class="num" data-sort="num">Saving</th><th data-sort="text">Buying</th></tr></thead>
+    <tbody>
+    {% for o in res.gas %}
+      <tr class="{{ 'gas-best-c' if o.best == 'compressed' else '' }}"><td>{{ icon(o.raw) }} {{ res.names.get(o.raw, o.raw) }}</td>
+        <td class="num">{{ '{:,}'.format(o.need) }}</td>
+        <td class="num {{ 'ok-text' if o.best == 'raw' }}">{{ o.raw_cost | isk if o.raw_cost is not none else '—' }}<div class="small muted">{{ '{:,}'.format(o.need) }} raw</div></td>
+        <td class="num {{ 'ok-text' if o.best == 'compressed' }}">{{ o.comp_cost | isk if o.comp_cost is not none else '—' }}<div class="small muted">{{ '{:,}'.format(o.need_c) }} compressed</div></td>
+        <td class="num">{% if o.saving is not none %}<span class="{{ 'ok-text' if o.saving > 0 else 'muted' }}">{{ (o.saving if o.saving > 0 else -o.saving) | isk }}</span><div class="small muted">{{ 'compressed cheaper' if o.saving > 0 else 'raw cheaper' }}</div>{% else %}—{% endif %}</td>
+        <td><form method="post" action="/industry/manufacturing/compressed" class="inline auto"><input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="type_id" value="{{ o.raw }}">
+          <div class="seg mini"><button name="on" value="0" class="{{ 'on' if not o.use }}">Raw</button><button name="on" value="1" class="{{ 'on' if o.use }}">Compressed</button></div>{% if o.auto %} <span class="pill small" title="Picked for you: compressed is cheaper (Settings: use compressed gas when cheaper)">auto</span>{% endif %}</form></td></tr>
+    {% endfor %}
+    </tbody>
+  </table>
+</section>
+{% endif %}
+  <button type="button" class="mg-fold" data-fold-group="g-materials" title="Fold Materials and go back to its top">▴ Collapse Materials</button>
+  </div>
+</details>
+<details class="mgroup" id="g-money">
+  <summary class="mgroup-head"><span class="mg-title"><span class="mg-chev" aria-hidden="true"></span><span class="mg-ico">💰</span><strong>Money</strong></span><span class="mg-sum small">{% if res.profit is not none %}<b class="{{ 'ok-text' if res.profit > 0 else 'bad-text' }}">{{ res.profit | isk }}</b> {{ 'profit' if res.profit >= 0 else 'loss' }} · {% endif %}<b>{{ res.total_before | isk }}</b> full cost · <b>{{ res.sell_net | isk if res.sell_net else 'no price' }}</b> sales</span></summary>
+  <div class="mgroup-body">
+<section class="card" id="money">
+  {% set m = money %}{% set mp = money_prod or {} %}
+  <div class="sec-head cb-head"><h3>Cost breakdown</h3></div>
+  {% if m.why %}<div class="callout warn-box small money-why"><strong>Why it's a loss</strong><ul>{% for w in m.why %}<li>{{ w }}</li>{% endfor %}</ul></div>{% endif %}
+  <div class="money-cards">
+    <div class="mc">
+      <div class="mc-head">Costs</div>
+      <div class="mc-kv mc-3">
+        <span></span><em title="Everything, with stock at market value">Whole build</em><em title="After stock and running jobs: what you still pay">To go</em>
+        <span>Materials</span><b>{{ res.material_cost_before | isk }}</b><i>{{ m.to_go.materials | isk }}</i>
+        <span>Job fees</span><b>{{ res.job_cost_before | isk }}</b><i>{{ m.to_go.jobs | isk }}</i>
+        {% if res.bpc_cost %}<span>Blueprint copies</span><b>{{ res.bpc_cost | isk }}</b><i>{{ m.to_go.bpc | isk }}</i>{% endif %}
+        <span class="mc-tot">Total cost</span><b class="mc-tot">{{ m.total | isk }}</b><i class="mc-tot">{{ m.to_go.total | isk }}</i>
+      </div>
+      {% if m.stock_part %}<div class="mc-note">{{ m.stock_part | isk }} of the materials comes from your stock.</div>{% endif %}
+    </div>
+    <div class="mc">
+      <div class="mc-head">Result</div>
+      <div class="mc-kv">
+        <span>Sell value</span><b>{{ m.net | isk if m.net else '—' }}</b>
+        <span>Total cost</span><b>− {{ m.total | isk }}</b>
+        <span class="mc-tot">{{ 'Loss' if m.profit is not none and m.profit < 0 else 'Profit' }}</span><b class="mc-tot {{ 'pos' if m.profit and m.profit > 0 else 'neg' if m.profit is not none else '' }}">{{ m.profit | isk if m.profit is not none else '—' }}{% if m.profit is not none and m.total %} <small>{{ '%.1f' | format(m.profit / m.total * 100) }}%</small>{% endif %}</b>
+        {% if m.spare %}<span title="Made in whole runs but not used by this build: kept as stock">Excess materials</span><b>+ {{ m.spare | isk }}</b>
+        <span title="Profit if the excess is counted at market value (not sold yet)">Profit with excess</span><b class="{{ 'pos' if m.profit_spare and m.profit_spare > 0 else 'neg' }}">{{ m.profit_spare | isk if m.profit_spare is not none else '—' }}</b>{% endif %}
+      </div>
+    </div>
+    {% if m.unit %}{% set u = m.unit %}
+    <div class="mc">
+      <div class="mc-head">Per unit <span class="mc-sub">{{ u.name }}{% if u.n > 1 %} · {{ u.n }} made{% endif %}</span></div>
+      <div class="mc-kv">
+        <span>Build cost</span><b>{{ u.cost | isk }}</b>
+        <span class="mc-in">materials</span><b class="mc-in">{{ u.materials | isk }}</b>
+        <span class="mc-in">job fees</span><b class="mc-in">{{ u.jobs | isk }}</b>
+        {% if u.bpc %}<span class="mc-in">copies</span><b class="mc-in">{{ u.bpc | isk }}</b>{% endif %}
+        {% if u.jita_sell %}<span>Jita sell</span><b>{{ u.jita_sell | isk }}</b>{% endif %}
+        {% if u.jita_buy and u.channel != 'contract' %}<span>Jita buy</span><b>{{ u.jita_buy | isk }}</b>{% endif %}
+        <span title="{{ u.source }}">You sell for</span><b>{{ u.gross | isk if u.gross else '—' }}</b>
+        <span class="mc-tot">Profit / unit</span><b class="mc-tot {{ 'pos' if u.profit and u.profit > 0 else 'neg' if u.profit is not none else '' }}">{{ u.profit | isk if u.profit is not none else '—' }}</b>
+        {% if u.m3 %}<span>Packaged volume</span><b>{{ '{:,.0f}'.format(u.m3) if u.m3 >= 100 else '{:,.2f}'.format(u.m3) }} m³</b>{% endif %}
+      </div>
+    </div>{% endif %}
+    <div class="mc">
+      <div class="mc-head">Production</div>
+      <div class="mc-kv">
+        <span>Delivered in</span><b>{{ mp.seconds | duration if mp.seconds else '—' }}</b>
+        <span>Characters</span><b>{{ mp.chars or '—' }}</b>
+        <span>Manufacturing</span><b>{{ mp.mfg_jobs or 0 }} job{{ 's' if mp.mfg_jobs != 1 }}{% if mp.mfg_slots %} · {{ mp.mfg_slots }} slot{{ 's' if mp.mfg_slots != 1 }}{% endif %}</b>
+        <span>Reactions</span><b>{{ mp.rx_jobs or 0 }} job{{ 's' if mp.rx_jobs != 1 }}{% if mp.rx_slots %} · {{ mp.rx_slots }} slot{{ 's' if mp.rx_slots != 1 }}{% endif %}</b>
+        {% if mp.m3 %}<span>Packaged volume</span><b>{{ '{:,.0f}'.format(mp.m3) if mp.m3 >= 100 else '{:,.2f}'.format(mp.m3) }} m³</b>{% endif %}
+      </div>
+    </div>
+  </div>
+  {% if where_rows or where_moved %}{% set wt = where_tot %}
+  <div class="where-build" id="where-build">
+    <div class="mc-head"><button type="button" class="tbl-fold" data-tbl-fold="where-build" title="Hide this table">▾</button>Where to build</div>
+    {% if where_rows %}
+    <table class="mfg-table wb-table" data-nosort><thead><tr><th>Item</th><th>Built in</th><th>Option</th><th class="num">Saves this build</th><th class="num">{% if where_moved %}<form method="post" action="/industry/manufacturing/build-in/reset" class="inline auto"><input type="hidden" name="csrf" value="{{ csrf }}"><button class="small" title="Build everything in your Build system again">↩ Undo All</button></form>{% endif %}</th>
+      {% if wt.plan_hub %}<th class="num" title="Per unit, in {{ wt.plan_hub }}">{{ wt.plan_hub }} · each</th><th class="num" title="One slot, a 30-day job">30-day job</th><th class="num">Saves / month</th><th class="num" title="Materials and fees to fund that 30-day job">Capital needed</th>{% endif %}</tr></thead><tbody>
+      {% for r in where_rows %}<tr class="{{ 'wb-moved' if r.moved }}"><td>{{ icon(r.type_id, 18) }} {{ r.name }} <span class="small muted">· {{ r.runs }} run{{ 's' if r.runs != 1 }}</span></td>
+        <td>{% if r.moved %}<strong>{{ r.moved }}</strong> <span class="pill small moved">moved</span>{% else %}{{ r.home_name or 'Build system' }}{% endif %}</td>
+        <td class="small">{% if r.moved %}Saves {{ r.moved_save | isk }} against {{ r.home_name or 'your Build system' }}{% elif r.now %}Cheaper in {{ r.now.name }}{% else %}<span class="muted">stay</span>{% endif %}</td>
+        <td class="num {{ 'ok-text' if r.moved_save or r.now_save }}">{{ (r.moved_save if r.moved else r.now_save) | isk if (r.moved_save if r.moved else r.now_save) else '—' }}</td>
+        <td><form method="post" action="/industry/manufacturing/build-in" class="inline auto"><input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="type_id" value="{{ r.type_id }}">
+          {% if r.moved %}<button class="small" name="system_id" value="" title="Build {{ r.name }} in {{ r.home_name or 'your Build system' }} again">↩ Move back</button>
+          {% elif r.now %}<button class="small" name="system_id" value="{{ r.now.system_id }}" title="Build {{ r.name }} in {{ r.now.name }} for this build">Move to {{ r.now.name }}</button>{% endif %}</form></td>
+        {% if wt.plan_hub %}<td class="num">{{ r.plan_each | isk if r.plan else '—' }}</td><td class="num">{{ ('{:,}'.format(r.plan_units) ~ ' units') if r.plan else '—' }}</td>
+          <td class="num ok-text">{{ r.plan_job | isk if r.plan else '—' }}</td><td class="num">{{ r.plan_capital | isk if r.plan else '—' }}</td>{% endif %}</tr>{% endfor %}
+    </tbody>
+    <tfoot><tr><td colspan="3">Total {% if wt.moved %}<span class="small muted">· moved items save {{ wt.moved | isk }} so far</span>{% endif %}</td><td class="num ok-text"><strong>{{ wt.now | isk }}</strong></td><td></td>
+      {% if wt.plan_hub %}<td></td><td></td><td class="num ok-text"><strong>{{ wt.plan_job | isk }}</strong></td><td class="num"><strong>{{ wt.plan_capital | isk }}</strong></td>{% endif %}</tr></tfoot></table>
+    <p class="small muted">Saves = job fee (and materials if rigs differ) against your Build system. {% if wt.plan_hub %}{{ wt.plan_hub }} is planning only: one slot running a 30-day job of each.{% endif %} Moving an item hauls its inputs there and the result back; your final product always stays home.</p>
+    {% endif %}
+  </div>{% endif %}
+  {% if m.products | length > 1 %}
+  <table class="mfg-table money-table" data-nosort>
+    <thead><tr><th>Selling</th><th class="num">Units</th><th class="num">Each</th><th class="num">Gross</th><th class="num">Fees</th><th class="num">Shipping</th><th class="num">Net</th></tr></thead>
+    <tbody>{% for x in m.products %}
+      <tr><td>{{ icon(x.type_id) }} {{ x.name }}</td>
+        <td class="num">{{ '{:,}'.format(x.units) }}</td><td class="num">{{ x.each | isk if x.each else '—' }}</td>
+        <td class="num">{{ x.gross | isk }}</td><td class="num small">−{{ x.fees | isk }}</td>
+        <td class="num small">{{ ('−' ~ (x.export | isk)) if x.export else '—' }}</td><td class="num"><strong>{{ x.net | isk }}</strong></td></tr>{% endfor %}
+    </tbody>
+    <tfoot><tr><td colspan="6">Sell value</td><td class="num"><strong>{{ m.net | isk }}</strong></td></tr></tfoot>
+  </table>{% endif %}
+  <details class="scale-check" id="scale-check" data-src="/industry/manufacturing/scale-check">
+    <summary class="small">1× vs 2× check: why building two isn't simply twice one</summary>
+    <div class="scale-body small muted">Working it out…</div>
+  </details>
+</section>
+<section class="card" id="sell">
+  <div class="sec-head"><h3>Selling</h3><span class="small muted">Contracts: your price, nothing off. Market: one tick under the cheapest sell order, less your fees (<a href="?tab=settings#prices">Settings</a>); Jita also less shipping from Fountain.</span></div>
+  <table class="mfg-table sell-table" data-nosort>
+    <thead><tr><th>Product</th><th class="num">Units</th><th>Sold by</th>
+      <th class="num" title="One tick under the cheapest sell in {{ home_name }}, less your Fountain fees">Fountain · net each</th>
+      <th class="num" title="One tick under Jita's cheapest sell, less your Jita fees and the shipping there">Jita · net each</th>
+      <th class="num">Your price</th><th class="num">Net</th><th class="num">Cost each</th></tr></thead>
+    <tbody>
+    {% for tid, sv in res.sell.items() %}
+      {% set units = data.rows | selectattr('type_id', 'equalto', tid) | map(attribute='units') | sum %}
+      {% set note = sv.note %}{% set h = sell_history.get(tid, []) %}{% set fo = sv.options.get('fountain') %}{% set jo = sv.options.get('jita') %}
+      <tr><td>{{ icon(tid) }} {{ res.names.get(tid, tid) }}<div class="small muted">{{ sv.source }}</div></td>
+        <td class="num">{{ '{:,}'.format(units) }}</td>
+        <td><form method="post" action="/industry/manufacturing/sale-channel" class="inline auto"><input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="type_id" value="{{ tid }}">
+          <select name="channel">{% for k, label in sale_channels.items() %}<option value="{{ k }}" {{ 'selected' if sv.channel == k }}>{{ label }}</option>{% endfor %}</select></form>
+          {% if sv.channel == 'best' and fo and jo %}{% set diff = jo.net - fo.net %}
+            <div class="small {{ 'ok-text' if diff > 0 else 'muted' }}">{{ ('Jita +' ~ (diff | isk)) if diff > 0 else ('Fountain +' ~ ((-diff) | isk)) }} each</div>{% endif %}</td>
+        {% if sv.channel == 'contract' %}<td class="num muted" colspan="2">contract: no market</td>
+        {% else %}
+        <td class="num {{ 'chosen-cell' if sv.sold_in == 'fountain' }}">{% if fo %}<strong>{{ fo.net | isk }}</strong><div class="small muted">list {{ fo.gross | isk }} · −{{ '%.2f' | format(fo.fee_pct) }}%{% if not sv.home %} · no orders seen{% endif %}</div>{% else %}—{% endif %}</td>
+        <td class="num {{ 'chosen-cell' if sv.sold_in == 'jita' }}">{% if jo %}<strong>{{ jo.net | isk }}</strong><div class="small muted">list {{ jo.gross | isk }} · −{{ '%.2f' | format(jo.fee_pct) }}% · −{{ jo.export | isk }} ship</div>{% else %}—{% endif %}</td>
+        {% endif %}
+        <td class="num"><form method="post" action="/industry/manufacturing/note" class="inline auto note-form"><input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="kind" value="sell"><input type="hidden" name="type_id" value="{{ tid }}">
+            <input class="qty" name="value" value="{{ '{:,.0f}'.format(note.value) if note else '' }}" placeholder="{{ 'contract price' if sv.channel == 'contract' else 'undercut' }}"></form>
+          {% if h %}<span class="tip" tabindex="0"><span class="hist-dot">⟲ {{ h | length }}</span><span class="tip-body tip-left"><span class="tip-head">Price history</span>{% for n in h %}<span class="tip-row"><span>{{ n.set_at.strftime('%Y-%m-%d %H:%M') }}</span><span></span><span class="tip-note">{{ n.value | isk if n.value else 'market' }}</span></span>{% endfor %}</span></span>{% endif %}</td>
+        <td class="num"><strong>{{ (units * sv.net) | isk if sv.net else '—' }}</strong></td>
+        <td class="num small muted">{% if res.sell | length == 1 and units %}{{ (res.total_before / units) | isk }}{% else %}—{% endif %}</td></tr>
+    {% endfor %}
+    </tbody>
+  </table>
+  <p class="small muted">Profit counts every material at today's price, stock included: what you'd pay to restock it for the next build.</p>
+</section>
+  <button type="button" class="mg-fold" data-fold-group="g-money" title="Fold Money and go back to its top">▴ Collapse Money</button>
+  </div>
+</details>
+{% macro avatar(c, size=22) -%}<img class="pl-av {{ 'is-home' if c.home }} {{ 'has-mats' if c.stocked }}" src="https://images.evetech.net/characters/{{ c.id }}/portrait?size=64" width="{{ size }}" height="{{ size }}" alt="" title="{{ c.name }}{{ ' · holds the materials' if c.stocked }}{{ ' · ' ~ c.jobs ~ ' job' ~ ('s' if c.jobs != 1) if c.jobs }}">{%- endmacro %}
+<details class="mgroup" id="g-plan">
+  <summary class="mgroup-head"><span class="mg-title"><span class="mg-chev" aria-hidden="true"></span><span class="mg-ico">🗂</span><strong>Build Plan</strong></span><span class="mg-sum small"><b>{{ plan_view.rows | rejectattr('buy') | list | length }}</b> to make · <b>{{ p.steps | map(attribute='jobs') | map('length') | sum }}</b> jobs{% if plan_view.total %} · done in <b>{{ plan_view.total | duration }}</b>{% endif %}</span></summary>
+  <div class="mgroup-body">
+<section class="card" id="plan">
+  <div class="toolbar tree-tools">
+    {% if data.buy %}<form method="post" action="/industry/manufacturing/buy-bulk" class="inline auto"><input type="hidden" name="csrf" value="{{ csrf }}"><button class="small" name="clear" value="1" title="Build every part again">Clear buys ({{ data.buy | length }})</button></form>{% endif %}
+    <button type="button" class="small" data-dock="settings">Prices ⚙</button>
+  </div>
+
+  <h4 class="pl-h">Build plan</h4>
+  <div class="waves">
+    {% for w in plan_view.waves %}
+    <div class="wave">
+      <div class="wave-head"><strong>Wave {{ w.n }}</strong><span class="small muted">{{ 'start now' if loop.first else 'after wave ' ~ (w.n - 1) }} · {{ w.jobs }} job{{ 's' if w.jobs != 1 }}{% if w.seconds %} · up to {{ w.seconds | duration }}{% endif %}</span></div>
+      <div class="wave-items">{% for it in w['items'] %}
+        <div class="wave-item {{ 'react' if it.activity == 'reaction' else 'build' }} {{ 'top' if it.top }}" title="{{ it.where }}">{{ icon(it.type_id, 22) }}
+          <span class="wi-main"><strong>{{ it.name }}</strong>
+            <span class="small muted"><span class="act-badge {{ 'react' if it.activity == 'reaction' else 'build' }}">{{ 'React' if it.activity == 'reaction' else 'Build' }}</span> {{ '{:,}'.format(it.runs) }} run{{ 's' if it.runs != 1 }}{% if it.jobs > 1 %} in {{ it.jobs }} jobs{% endif %}</span>
+            {% if it.needs %}<span class="small wi-needs">needs {{ it.needs | join(', ') }}</span>{% endif %}</span>
+          <span class="wi-who">{% for c in it.chars %}{{ avatar(c, 22) }}{% endfor %}</span></div>{% endfor %}
+      </div>
+    </div>
+    {% endfor %}
+  </div>
+
+  <section class="fold open" data-fold="mfg-items" id="items">
+    <button type="button" class="fold-head fh-tight">
+      <svg class="fold-chev" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 6l6 6-6 6"/></svg>
+      <span class="fold-title">Items</span><span class="pill small" title="Items in this plan">{{ plan_view.rows | length }}</span>
+      {% if plan_view.total %}<span class="small fh-done" title="When the last job finishes, if everything starts as planned">Complete in <strong>{{ plan_view.total | duration }}</strong> <span class="muted">({{ '%.1f' | format(plan_view.total / 86400) }} days)</span></span>{% endif %}
+    </button>
+    <div class="fold-body">
+  {% if slots and slots.unassigned %}
+  <div class="callout warn-box small"><strong>{{ slots.unassigned | length }} job{{ 's' if slots.unassigned | length != 1 }} nobody here can start:</strong>
+    {% for u in slots.unassigned | groupby('name') %}<div>{{ u.grouper }} × {{ u.list | length }} <span class="muted">· {{ u.list[0].why }}</span></div>{% endfor %}</div>
+  {% endif %}
+  {% set moved_ids = where_moved | map(attribute='type_id') | list %}
+  <table class="plan-table sortable" data-sort-key="mfg-plan-items" data-pgroups>
+    <thead><tr><th data-sort="num" data-default="desc" class="num" title="How many runs, added up over its jobs">Runs</th><th data-sort="text">Item</th><th data-sort="text">Build / Buy</th><th data-sort="text">Where</th><th data-sort="text">Who</th></tr></thead>
+    {% for g in plan_view.groups %}
+    <tbody class="pg" data-g="{{ g.name }}">
+    <tr class="pg-head" title="Click to fold or unfold this group">
+      <td class="pl-run" data-v="{{ g.runs }}">{% if g.runs %}{{ '{:,}'.format(g.runs) }}<small>run{{ 's' if g.runs != 1 }}{% if g.njobs > 1 %} · {{ g.njobs }} jobs{% endif %}</small>{% else %}<span class="muted">—</span>{% endif %}</td>
+      <td data-v="{{ g.name }}"><span class="pg-name"><svg class="pg-chev" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 6l6 6-6 6"/></svg><strong>{{ g.name }}</strong><span class="small muted">{{ g.n }} item{{ 's' if g.n != 1 }}{% if g.n_buy %} · {{ g.n_buy }} bought{% endif %}</span></span></td>
+      <td data-v="{{ g.n_buy }}"></td>
+      <td data-v=""></td>
+      <td data-v="">{% if g.who %}<details class="pop pl-assign"><summary title="Give every item in this group to one character">Assign all…</summary>
+        <div class="price-pop pl-assign-pop"><strong>Who builds the {{ g.name }}?</strong>
+          <div class="pl-opts">{% for o in g.who %}<form method="post" action="/industry/manufacturing/assign-bulk" class="inline auto"><input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="ids" value="{{ o.ids | join(',') }}">
+            <button class="pl-opt" name="character_id" value="{{ o.id }}" title="{{ o.name }} can build {{ o.ids | length }} of the {{ g.ids | length }} you are building here"><img class="pl-av {{ 'is-home' if o.home }}" src="https://images.evetech.net/characters/{{ o.id }}/portrait?size=64" width="22" height="22" alt=""><span>{{ o.name }}</span><span class="small muted">{{ o.ids | length }}/{{ g.ids | length }}</span></button></form>{% endfor %}</div>
+          <form method="post" action="/industry/manufacturing/assign-bulk" class="inline auto"><input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="ids" value="{{ g.ids | join(',') }}"><button class="small" name="character_id" value="">↩ Back to automatic</button></form>
+          <span class="small muted">Sets each item they can build; the rest stay as they are. Your pick is kept for later builds.</span></div></details>{% endif %}</td>
+    </tr>
+    {% for r in g.rows %}
+    <tr class="pg-item {{ 'is-buy' if r.buy }} {{ 'top' if r.top }}">
+      <td class="pl-run" data-v="{{ 0 if r.buy else r.runs }}">{% if r.buy %}<span class="muted">—</span>{% else %}{{ '{:,}'.format(r.runs) }}<small>run{{ 's' if r.runs != 1 }}{% if r.njobs > 1 %} · {{ r.njobs }} jobs{% endif %}</small>{% endif %}</td>
+      <td data-v="{{ r.name }}"><span class="pl-item">{{ icon(r.type_id, 24) }}<span><strong>{{ r.name }}</strong>
+        <span class="small muted">{% if r.buy %}{{ '{:,}'.format(r.qty) }} to buy{% else %}wave {{ r.wave }}{% if r.top %} · final{% endif %}{% endif %}</span>
+        {% if r.lead and not r.buy %}<span class="small ok-text" title="Characters' own hangars count: whoever already holds the materials where a hub can build gets the job there">📦 {{ r.lead.name }} holds {{ r.lead.cover }}% of its materials in {{ r.lead.hub }}{% if r.lead.auto %} · built there{% endif %}</span>{% endif %}</span></span></td>
+      <td data-v="{{ 'buy' if r.buy else 'build' }}"><form method="post" action="/industry/manufacturing/step/{{ r.type_id }}" class="inline auto"><input type="hidden" name="csrf" value="{{ csrf }}">
+        <span class="seg mini"><button name="buy" value="0" class="{{ 'on' if not r.buy }}" {{ 'disabled' if r.never }} title="{{ 'Never built (Settings › Buying)' if r.never else 'Build it in this plan' }}">🔨 Build</button>
+          <button name="buy" value="1" class="{{ 'on' if r.buy }}" title="Buy it instead of building it">🛒 Buy</button></span></form></td>
+      <td class="small" data-v="{{ '' if r.buy else r.where }}">{% if r.buy %}<span class="muted">—</span>
+        {% elif r.hub and r.hub.options | length > 1 %}
+        <form method="post" action="/industry/manufacturing/build-in" class="inline auto"><input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="type_id" value="{{ r.type_id }}">
+          <select name="system_id" class="pl-where" title="Where to build it: job fee and what it changes">{% for o in r.hub.options %}
+            <option class="{{ 'd-pos' if (not o.current and o.structure and o.delta > 0) }} {{ 'd-neg' if (not o.current and o.structure and o.delta < 0) }}" value="{{ '' if o.default else o.system_id }}" {{ 'selected' if o.current }} {{ 'disabled' if not o.structure and not o.current }}>{{ o.name }}{% if not o.current and o.structure %} ({{ '+' if o.delta > 0 }}{{ o.delta | isk }}){% elif not o.structure %} (no structure){% endif %}</option>{% endfor %}</select>{% if r.type_id in moved_ids %}<button class="icon-btn pl-undo" name="system_id" value="" title="Built elsewhere: click to build it in your Build system again">↩</button>{% endif %}</form>
+        {% else %}{{ r.where }}{% endif %}</td>
+      <td data-v="{{ r.chars | map(attribute='name') | join(', ') if not r.buy else '' }}">{% if r.buy %}<span class="muted small">—</span>
+        {% else %}<details class="pop pl-assign"><summary title="Click to choose who builds it">{% for c in r.chars %}<span class="pl-chip">{{ avatar(c, 24) }}<span class="small">{{ c.name }}</span></span>{% else %}<span class="small warn-text" title="Job planning found no character who can start it. Click to pick one.">{{ r.why or 'no free slot' }}</span>{% endfor %}{% if r.picked %}<span class="pill small" title="You picked this character. It is kept for later builds.">set</span>{% endif %}</summary>
+          <div class="price-pop pl-assign-pop"><strong>Who builds {{ r.name }}?</strong>
+            <div class="pl-opts">{% for o in r.options %}<form method="post" action="/industry/manufacturing/assign" class="inline auto"><input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="type_id" value="{{ r.type_id }}">
+              <button class="pl-opt {{ 'on' if o.on }}" name="character_id" value="{{ o.id }}"><img class="pl-av {{ 'is-home' if o.home }}" src="https://images.evetech.net/characters/{{ o.id }}/portrait?size=64" width="22" height="22" alt=""><span>{{ o.name }}</span></button></form>
+            {% else %}<span class="small muted">Nobody has the skills and a free slot for it.</span>{% endfor %}</div>
+            {% if r.picked %}<form method="post" action="/industry/manufacturing/assign" class="inline auto"><input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="type_id" value="{{ r.type_id }}"><button class="small" name="character_id" value="">↩ Back to automatic</button></form>{% endif %}
+            <span class="small muted">Only characters with the skills and a free slot are listed. Your pick is kept for later builds.</span></div></details>{% endif %}</td>
+    </tr>
+    {% endfor %}
+    </tbody>
+    {% endfor %}
+  </table>
+    </div>
+  </section>
+
+  {% if plan_view.cards %}
+  {% if slots %}{% set sp = slots %}
+  <h4 class="pl-h pl-h-chars"><a href="#slot-drawer" data-drawer="slot-drawer" title="Open the characters in this build: their slots, and who is left out">Characters <span aria-hidden="true">›</span></a>
+    {% if plan_view.unused %}<span class="small muted pl-foot">{{ plan_view.unused }} more character{{ 's' if plan_view.unused != 1 }} not needed</span>{% endif %}</h4>
+  <aside class="drawer" id="slot-drawer" hidden>
+    <div class="dock-head"><div><div class="dock-kicker">Build</div><div class="dock-title">Characters</div></div>
+      <button type="button" class="icon-btn dock-x" data-drawer-close title="Close">✕</button></div>
+    <div class="drawer-scroll">
+      <p class="small muted">Click a character to leave them out of this build, or bring them back.</p>
+      <div class="dsl">
+        <div class="dsl-row dsl-head"><span>Character</span><span>Manufacturing</span><span>Reactions</span></div>
+        {% macro dslot(b, cat) -%}{%- set cap = b.capacity.get(cat, 0) -%}{%- set used = b.busy.get(cat, 0) -%}
+          {%- if cap -%}<span class="dsl-cell"><span class="dsl-n"><strong>{{ used }}</strong><span class="muted"> / {{ cap }}</span> <span class="small muted">in use</span></span><span class="meter {{ 'full' if used >= cap }}"><span style="width: {{ (used / cap * 100) | round(0) }}%"></span></span></span>
+          {%- else -%}<span class="dsl-cell muted">—</span>{%- endif -%}
+        {%- endmacro %}
+        {% for b in sp.builders %}{% set c = b.character %}
+        <form method="post" action="/industry/manufacturing/slots" class="auto"><input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="character_id" value="{{ c.character_id }}">
+          <button class="dsl-row on" name="on" value="0" title="Leave {{ c.name }} out of this build">
+            <span class="dsl-who"><img src="https://images.evetech.net/characters/{{ c.character_id }}/portrait?size=64" width="26" height="26" alt=""><span>{{ c.name }}</span></span>
+            {{ dslot(b, 'manufacturing') }}{{ dslot(b, 'reactions') }}</button></form>
+        {% endfor %}
+        {% for b in sp.left_out_builders %}{% set c = b.character %}
+        <form method="post" action="/industry/manufacturing/slots" class="auto"><input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="character_id" value="{{ c.character_id }}">
+          <button class="dsl-row off" name="on" value="1" title="Bring {{ c.name }} back into this build">
+            <span class="dsl-who"><img src="https://images.evetech.net/characters/{{ c.character_id }}/portrait?size=64" width="26" height="26" alt=""><span>{{ c.name }}<small class="muted"> · left out</small></span></span>
+            {{ dslot(b, 'manufacturing') }}{{ dslot(b, 'reactions') }}</button></form>
+        {% endfor %}
+      </div>
+      {% if not sp.builders and not sp.left_out_builders %}<span class="small muted">No characters with Slots switched on (Characters › Tracking).</span>{% endif %}
+      {% if s.get('slot_reserve', true) %}<p class="small muted" title="Change it in Settings › Defaults">One slot per character is kept free (used for jobs done within 20h).</p>{% endif %}
+    </div>
+  </aside>
+  {% endif %}
+  <div class="cc-grid">
+    {% for c in plan_view.cards %}
+    <div class="cc">
+      <div class="cc-portrait {{ 'is-home' if c.home }}"><img src="https://images.evetech.net/characters/{{ c.id }}/portrait?size=128" width="64" height="64" alt="">
+</div>
+      <div class="cc-body"><strong class="cc-name">{{ c.name }}</strong>
+        <span class="cc-busy"><b>{{ c.jobs }} job{{ 's' if c.jobs != 1 }}</b><span>busy {{ c.busy_until | duration }}</span></span>
+        {% if c.implants %}{% set bi = c.implants | sort(attribute='pct') | last %}<span class="cc-imp tip" tabindex="0">⚡ Implant: {{ bi.pct }}% faster {{ 'reactions' if bi.activity == 'reaction' else 'building' }}<span class="tip-body tip-text"><span class="tip-head">Implants that speed up these jobs</span>{% for i in c.implants %}<span class="tip-para">{{ i.name }} · {{ i.pct }}% faster {{ 'reactions' if i.activity == 'reaction' else 'building' }}</span>{% endfor %}</span></span>{% endif %}
+        </div>
+      <div class="cc-rows">{% for d in c.dots %}<span class="cc-slots {{ 'mfg' if d.label == 'Manufacturing' else 'react' }} {{ 'short' if d.short }}" title="{{ d.label }}: {{ d.planned }} job{{ 's' if d.planned != 1 }} in this plan. Filled = used by this plan, grey striped = running something now, dashed = kept free, open = free"><span class="cc-lab">{{ 'Build' if d.label == 'Manufacturing' else 'React' }}</span>{% for k in d.kinds %}<i class="cc-dot {{ k }}"></i>{% endfor %}</span>{% endfor %}</div>
+    </div>
+    {% endfor %}
+  </div>
+  {% endif %}
+</section>
+
+  <button type="button" class="mg-fold" data-fold-group="g-plan" title="Fold the Build Plan and go back to its top">▴ Collapse Build Plan</button>
+  </div>
+</details>
+
+
+
+
+
+
+
+
+
+
+{% endif %}
+
+</div>
+{% endif %}
+{% endif %}
+<script src="/static/tables.js?v={{ ASSET_V }}"></script>
+<script src="/static/manufacturing.js?v={{ ASSET_V }}"></script>
+{% endblock %}

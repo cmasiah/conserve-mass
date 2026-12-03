@@ -1,0 +1,42 @@
+{% extends "base.html" %}
+{% from "partials/more_scopes.html" import more_scopes_card %}
+{% block title %}Planets · {{ APP_NAME }}{% endblock %}
+{% block head %}<link rel="stylesheet" href="/static/market.css?v={{ ASSET_V }}">{% endblock %}
+{% block content %}
+<div class="toolbar">
+  <h1 style="margin:0">Planets</h1>
+  <span class="small muted">Colonies, extractor timers and how ready each character is for planetary industry.</span>
+</div>
+{{ more_scopes_card(scopes, "Planets") }}
+<div class="card">
+{% for r in rows %}{% set ch = r.character %}{% set rd = r.ready %}
+  <div class="pi-row">
+    <div class="pi-who">
+      <div class="who-line"><img src="https://images.evetech.net/characters/{{ ch.character_id }}/portrait?size=32" width="26" height="26" alt=""><strong>{{ ch.name }}</strong></div>
+      <div class="pi-ready" title="All five Planet Management skills at V = 100%">
+        <span><strong>{{ rd.pct }}%</strong> PI ready · {{ rd.planets }} planet{{ 's' if rd.planets != 1 }}, CC level {{ rd.cc }}</span>
+        <div class="pi-bar"><span style="width:{{ rd.pct }}%"></span></div>
+        <div class="pi-skills">{% for n, _w, _l in skills %}<span>{{ n }}</span><b>{{ rd.levels[n] }}</b>{% endfor %}</div>
+      </div>
+    </div>
+    <div>
+      {% if r.colonies %}
+      <div class="pi-cols">
+      {% for c in r.colonies %}{% set col = c.colony %}
+        <div class="pi-col {{ 'stopped' if c.stopped }}">
+          <div><strong>{{ c.system }}</strong> <span class="muted small">{{ col.planet_type | title }} · CC {{ col.upgrade_level }} · {{ c.factories }} factor{{ 'ies' if c.factories != 1 else 'y' }}</span></div>
+          {% for e in c.extractors %}
+            <div class="ex small"><span>{{ e.product }}{% if e.heads %} <span class="muted">· {{ e.heads }} heads</span>{% endif %}</span>
+              <span class="{{ 'bad-text' if e.left and e.left.total_seconds() <= 0 else ('warn-text' if e.left and e.left.total_seconds() < 21600) }}">{% if e.end %}{{ 'stopped' if e.left.total_seconds() <= 0 else (e.end | delta(now)) }}{% else %}—{% endif %}</span></div>
+          {% else %}<div class="small muted">No extractors</div>{% endfor %}
+        </div>
+      {% endfor %}
+      </div>
+      {% else %}<span class="small muted">{{ 'No colonies.' if scopes.have else 'Colonies show once linked with the planets scope.' }}</span>{% endif %}
+    </div>
+  </div>
+{% else %}
+  <p class="muted">No characters with skills synced yet.</p>
+{% endfor %}
+</div>
+{% endblock %}

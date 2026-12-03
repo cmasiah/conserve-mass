@@ -4,7 +4,7 @@
 {% block title %}Home · {{ APP_NAME }}{% endblock %}
 {% block content %}
 {%- set training = queues | selectattr('level', 'equalto', 'ok') | list -%}
-{%- set queue_alerts = queues | rejectattr('level', 'equalto', 'ok') | list -%}
+{%- set queue_alerts = queues | rejectattr('level', 'in', ['ok', 'muted']) | list -%}
 
 <section class="hero" style="background-image: url('/static/banner.jpg?v={{ ASSET_V }}')" role="img"
          aria-label="Conserve Mass: a jump freighter leaving a cyno">
@@ -53,10 +53,11 @@
       </div>
       {% endfor %}
     </div>
+    <div class="line"><span class="muted small">Exposure now</span><span><strong>{{ exposure_now | isk }}</strong>{% if open_bulk %} <a class="small" href="/contracts/bulk">· {{ open_bulk }} bulk job{{ 's' if open_bulk != 1 }}</a>{% endif %}</span></div>
     <div class="sub">Next deadlines</div>
     {% for d in deadlines %}
       <a class="line" href="/contracts/{{ d.c.contract_id }}">
-        <span>{{ d.c.customer.name if d.c.customer and d.c.customer.name else d.c.issuer_id }}
+        <span>{{ d.c.from_name }}
           <span class="muted small">{{ 'deliver' if d.kind == 'deliver' else 'accept' }}</span></span>
         <span class="{{ 'pill ' ~ d.level ~ ' small' if d.level else 'small' }}">{{ d.at | delta(now) }}</span></a>
     {% else %}<div class="muted small">No open contracts.</div>{% endfor %}
@@ -87,6 +88,14 @@
   </section>
 
   <section class="card home-card">
+    <div class="home-head"><h2>Skill queues</h2><a class="small" href="/characters?tab=queues#chars">Queues →</a></div>
+    {% for r in queue_alerts[:6] %}
+      <div class="line"><span>{{ r.character.name }}</span><span class="pill {{ r.level }} small">{{ r.state }}</span></div>
+    {% else %}<div class="small muted">{{ training | length }} queue{{ "s" if training | length != 1 }} training, none running out within 30 days.</div>{% endfor %}
+    {% if queue_alerts | length > 6 %}<div class="small muted">+{{ queue_alerts | length - 6 }} more on Queues</div>{% endif %}
+  </section>
+
+  <section class="card home-card">
     <div class="home-head"><h2>Stockpile</h2><a class="small" href="/industry/materials">Materials →</a></div>
     {% if not stock.stacks %}
       <div class="muted small">No assets synced yet. Turn on <strong>Assets</strong> for builders and <strong>Corp data</strong>
@@ -106,10 +115,6 @@
       {% else %}<div class="small"><span class="pill ok small">stocked</span> Everything is above its minimum.</div>{% endfor %}
       {% if stock.short | length > 6 %}<div class="small muted">+{{ stock.short | length - 6 }} more on Materials</div>{% endif %}
     {% endif %}
-    <div class="sub">Skill queues</div>
-    {% for r in queue_alerts[:5] %}
-      <div class="line"><span>{{ r.character.name }}</span><span class="pill {{ r.level }} small">{{ r.state }}</span></div>
-    {% else %}<div class="small muted">{{ training | length }} queue{{ 's' if training | length != 1 }} training, none ending within a day.</div>{% endfor %}
   </section>
 </div>
 {% endblock %}

@@ -1,0 +1,52 @@
+{# Shared pieces of the price settings: categories and Jita shipping. Used on Settings and
+   in the Build page's price drawer. #}
+{% macro cat_rows(s, cats, choices, defaults, counts={}) -%}
+<table class="mfg-table cat-table" data-nosort>
+  <thead><tr><th>Category</th>{% if counts %}<th class="num" title="Item types in the current build">In build</th>{% endif %}<th>Priced at</th></tr></thead>
+  <tbody>{% for key, label in cats %}{% set cur = s.cat_sources.get(key) or defaults.get(key, 'buy') %}
+    <tr><td>{{ label }}</td>{% if counts %}<td class="num muted">{{ counts.get(key) or '—' }}</td>{% endif %}
+      <td><select name="cs_{{ key }}">{% for k, lab in choices.items() %}<option value="{{ k }}" {{ 'selected' if cur == k }}>{{ lab }}</option>{% endfor %}</select></td></tr>
+  {% endfor %}</tbody>
+</table>
+{%- endmacro %}
+{% macro ship_box(s) -%}
+{% set imp = s['import'] %}{% set exp = s['export'] %}
+<div class="ship-box {{ 'exp-same' if s.export_same }}">
+  <div class="ship-row"><strong>Import from Jita</strong>
+    <label><input class="qty" name="imp_m3" value="{{ imp.isk_m3 }}" inputmode="decimal"> ISK/m³</label>
+    <label><input class="qty tiny" name="imp_coll" value="{{ imp.collateral_pct }}" inputmode="decimal">% collateral</label>
+    <label><input class="qty tiny" name="imp_disc" value="{{ imp.discount_pct }}" inputmode="decimal">% discount</label></div>
+  <label class="small"><input type="checkbox" name="export_same" value="1" {{ 'checked' if s.export_same }} onchange="this.closest('.ship-box').classList.toggle('exp-same', this.checked)"> same rate for Export to Jita</label>
+  <div class="ship-row exp-row"><strong>Export to Jita</strong>
+    <label><input class="qty" name="exp_m3" value="{{ exp.isk_m3 }}" inputmode="decimal"> ISK/m³</label>
+    <label><input class="qty tiny" name="exp_coll" value="{{ exp.collateral_pct }}" inputmode="decimal">% collateral</label>
+    <label><input class="qty tiny" name="exp_disc" value="{{ exp.discount_pct }}" inputmode="decimal">% discount</label></div>
+</div>
+{%- endmacro %}
+
+{% macro item_rules(never_lines, fixed_lines, item_src_rows, choices, never_hits=[]) -%}
+<div class="item-rules">
+  <div class="rule-box"><label><strong>Never build</strong> <span class="small muted">always bought, in every build. One item or group per line; case and a trailing "s" don't matter. Components (capital, T2, structure, subsystem) are always built.</span>
+    <textarea name="never_build" rows="3" spellcheck="false" placeholder="Fuel Block">{{ never_lines }}</textarea></label>
+    {% if never_hits %}<div class="rule-hits">{% for h in never_hits %}
+      {% if h.n %}<span class="pill small" title="{{ h.names[:25] | join(', ') }}{{ ' …' if h.names | length > 25 }}">{{ h.label }} → {{ h.n }} item{{ 's' if h.n != 1 }}</span>
+      {% else %}<span class="pill small bad-text" title="No buildable item or group has this name">{{ h.label }} → matches nothing</span>{% endif %}
+    {% endfor %}</div>{% endif %}</div>
+  <label class="rule-box"><strong>Fixed buy prices</strong> <span class="small muted">a price you pay a corp mate, used instead of Jita. One per line: name, then price.</span>
+    <textarea name="fixed_buy" rows="3" spellcheck="false" placeholder="Fuel Block 15.5k">{{ fixed_lines }}</textarea></label>
+  {% if item_src_rows %}
+  <div class="rule-box"><strong>Items priced their own way</strong> <span class="small muted">set with the button on the production tree</span>
+    <table class="mfg-table cat-table" data-nosort>{% for tid, name, v in item_src_rows %}
+      <tr><td>{{ name }}</td><td>{{ choices.get(v, v) }}</td><td><button class="small" name="item_src_clear" value="{{ tid }}" title="Back to its category's price">✕</button></td></tr>{% endfor %}</table></div>
+  {% endif %}
+</div>
+{%- endmacro %}
+
+{% macro auto_toggles(s) -%}
+<div class="auto-toggles">
+  <button name="auto_compressed_gas" value="{{ '0' if s.auto_compressed_gas else '1' }}" class="toggle {{ 'on' if s.auto_compressed_gas }}" aria-pressed="{{ 'true' if s.auto_compressed_gas else 'false' }}"
+    title="Buy gas compressed wherever that's cheaper (after the decompression loss). You can still pick raw for a gas.">{{ '✓' if s.auto_compressed_gas else '○' }} Use compressed gas when cheaper</button>
+  <button name="auto_unrefined" value="{{ '0' if s.auto_unrefined else '1' }}" class="toggle {{ 'on' if s.auto_unrefined }}" aria-pressed="{{ 'true' if s.auto_unrefined else 'false' }}"
+    title="Make reaction products the unrefined way wherever that's cheaper. You can still pick the normal route for one.">{{ '✓' if s.auto_unrefined else '○' }} Use unrefined reactions when cheaper</button>
+</div>
+{%- endmacro %}

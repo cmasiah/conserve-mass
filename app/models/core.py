@@ -27,6 +27,9 @@ class Character(Base):
     track_slots: Mapped[bool] = mapped_column(Boolean, default=True, server_default=true())
     track_industry: Mapped[bool] = mapped_column(Boolean, default=True, server_default=true())
     track_assets: Mapped[bool] = mapped_column(Boolean, default=True, server_default=true())
+    # Warn (Home, Queues) when the skill queue is empty or paused. Off for characters whose
+    # queue never runs on purpose (e.g. only holding unallocated SP).
+    queue_alerts: Mapped[bool] = mapped_column(Boolean, default=True, server_default=true())
     # member = only its own data; director = its token may also read corp data (Director+).
     link_role: Mapped[str] = mapped_column(String(12), default="member",
                                            server_default="member")
@@ -90,7 +93,12 @@ class Location(Base):
     system_id: Mapped[int | None] = mapped_column(BigInteger)
     system_name: Mapped[str | None] = mapped_column(String(64))
     security: Mapped[float | None] = mapped_column(Float)
+    type_id: Mapped[int | None] = mapped_column(BigInteger)   # station / structure type
     resolved_at: Mapped[datetime | None] = mapped_column(UTCDateTime)
+    # Structures no character can read (not on the access list): how many lookups in a
+    # row failed (the wait doubles each time) and which characters were turned away.
+    access_fails: Mapped[int] = mapped_column(Integer, default=0, server_default="0")
+    denied: Mapped[str] = mapped_column(Text, default="", server_default="")
 
     @property
     def display(self) -> str:

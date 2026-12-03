@@ -12,7 +12,7 @@
     <span class="small muted">Last sync {{ sync.last_success_at | delta(now) }}
       {% if sync.last_error %}<span class="pill bad" title="{{ sync.last_error }}">error</span>{% endif %}</span>
   {% endif %}
-  {{ sync_now(sync_feeds, "/system/sync-now", csrf, now) }}
+  {{ sync_now(sync_feeds, "/system/sync-now", csrf, now, label="Sync Contracts") }}
 </div>
 
 {% if not corp %}
@@ -32,20 +32,92 @@
 {% endfor %}
 
 <div class="grid">
-  <div class="card stat"><div class="label">Awaiting acceptance</div><div class="value">{{ outstanding|length }}</div></div>
-  <div class="card stat"><div class="label">In transit</div><div class="value">{{ in_progress|length }}</div></div>
-  <div class="card stat"><div class="label">Collateral at risk</div>
-    <div class="value">{{ in_progress | sum(attribute='collateral_isk') | isk }}</div></div>
-  <div class="card stat"><div class="label">Delivered (30d)</div><div class="value">{{ done_30d[0] }}</div></div>
-  <div class="card stat"><div class="label">Revenue (30d)</div><div class="value">{{ done_30d[1] | isk }}</div></div>
-  <div class="card stat"><div class="label">Moved (30d)</div><div class="value">{{ done_30d[2] | m3 }}</div></div>
+  <div class="card stat" title="Couriers and bulk-job contracts nobody has accepted yet"><div class="label">Awaiting acceptance</div>
+    <div class="value">{{ outstanding | length + bulk_waiting }}</div>
+    <div class="small muted">{{ outstanding | length }} courier{{ 's' if outstanding | length != 1 }}{% if bulk_waiting %} · <a href="/contracts/bulk">{{ bulk_waiting }} bulk</a>{% endif %}</div></div>
+  <a class="card stat link" href="/hauling/breakdown?what=exposure"><div class="label">In transit · exposure now</div>
+    <div class="value">{{ exposure.now | isk }}</div>
+    <div class="small muted">{{ exposure.couriers }} courier{{ 's' if exposure.couriers != 1 }}{% if exposure.jobs %} · {{ exposure.jobs }} bulk job{{ 's' if exposure.jobs != 1 }}{% endif %} →</div></a>
+  <a class="card stat link" href="/hauling/breakdown?what=delivered"><div class="label">Delivered (30d)</div><div class="value">{{ done_30d[0] }}</div>
+    <div class="small muted">see what's counted →</div></a>
+  <a class="card stat link" href="/hauling/revenue"><div class="label">ISK reward (30d)</div><div class="value">{{ done_30d[1] | isk }}</div>
+    <div class="small muted">see breakdown →</div></a>
+  <a class="card stat link" href="/hauling/revenue" title="ISK reward minus the jump fuel booked from trips you marked done in the haul planner, priced at Jita buy. An estimate: couriers flown outside the planner aren't in the fuel figure.">
+    <div class="label">Gross profit (30d)</div>
+    {% set gp = done_30d[1] - fuel_30d %}<div class="value {{ 'ok-text' if gp > 0 else ('bad-text' if gp < 0 else '') }}">{{ gp | isk }}</div>
+    <div class="small muted">{% if fuel_30d %}reward − {{ fuel_30d | isk }} est. fuel{% else %}no fuel booked yet: it's estimated when a courier finishes, or booked by Trip done{% endif %} →</div></a>
+  <a class="card stat link" href="/hauling/breakdown?what=moved"><div class="label">Moved (30d)</div><div class="value">{{ done_30d[2] | m3 }}</div>
+    <div class="small muted">{{ moved_all[0] | m3 }} all time →</div></a>
+  <a class="card stat link" href="/hauling/breakdown?what=collateral"><div class="label">Collateral / value moved (30d)</div>
+    <div class="value">{{ exposure.hauled_30d | isk }}</div>
+    <div class="small muted">last 30 days · {{ exposure.hauled_all | isk }} all time →</div></a>
 </div>
+
+{% macro bars(key, label, what) %}
+{% set peak = daily | map(attribute=key) | max if daily else 0 %}
+<div class="card exposure-card">
+  <div class="exp-head"><strong>{{ label }}, last 30 days</strong><span class="spacer"></span>
+    {% if key == 'm3' and open_jobs %}<a class="small" href="/contracts/bulk">{{ open_jobs }} open bulk job{{ 's' if open_jobs != 1 }} →</a>{% endif %}</div>
+  <div class="exp-chart">
+    <div class="exp-y small muted"><span>{{ (peak | m3 if key == 'm3' else peak | isk) if peak else '0' }}</span><span>{{ ((peak / 2) | m3 if key == 'm3' else (peak / 2) | isk) if peak else '' }}</span><span>0</span></div>
+    <div class="exp-plot">
+      <div class="exp-bars" role="img" aria-label="{{ what }}, one bar per day, last 30 days">
+        {% for d in daily %}<span class="exp-bar {{ 'today' if loop.last }}" style="height: {{ [d[key ~ '_pct'], 1] | max if d[key] else 0 }}%" title="{{ d.day.strftime('%a %b %d') }}{{ ' (today)' if loop.last }}: {{ (d[key] | m3 if key == 'm3' else d[key] | isk) if d[key] else 'nothing' }}"></span>{% endfor %}
+      </div>
+      <div class="exp-x small muted"><span>{{ daily[0].day.strftime('%b %d') }}</span><span>{{ daily[daily | length // 2].day.strftime('%b %d') }}</span><span>today</span></div>
+    </div>
+  </div>
+</div>
+{% endmacro %}
+<div class="grid2 haul-charts">
+  {{ bars('m3', 'm³ hauled', 'Volume of couriers and bulk jobs delivered each day') }}
+  {{ bars('isk', 'ISK reward', 'ISK earned each day from couriers and bulk jobs') }}
+</div>
+{% if top_exposure %}<div class="small exp-top">Most in your hands now:
+  {% for cust, v in top_exposure %}<a href="/customers/{{ cust.character_id }}">{{ cust.name or cust.character_id }}</a> {{ v | isk }}{{ ' · ' if not loop.last }}{% endfor %}</div>{% endif %}
 
 <h2>Awaiting acceptance</h2>
 {{ contract_table(outstanding, now) }}
 
+{% set ready = bulk_jobs | selectattr('id', 'in', job_drops) | list %}
+{% if ready %}
+<h2>Ready to haul</h2>
+<div class="card ready-haul">
+  {% for j in ready %}{% set sm = job_sum[j.id] %}
+  <div class="ready-row">
+    <div><a href="/contracts/bulk/{{ j.id }}"><strong>{{ j.title or ('Bulk job from ' ~ j.requester) }}</strong></a>
+      <span class="mono small muted">{{ j.code }}</span>
+      <div class="small muted">{{ sm.places }} pickup{{ 's' if sm.places != 1 }} in {{ sm.systems }} system{{ 's' if sm.systems != 1 }} · {{ sm.m3_left | m3 }} left to haul · {{ sm.accepted }}/{{ sm.contracts }} accepted
+        {% if job_drops[j.id] %} · to {{ job_drops[j.id] | join(', ') }}{% endif %}</div></div>
+    <a class="btn primary small" href="/hauls/plan?job={{ j.id }}" title="Open the haul plan: trips, JFs, cynos, fuel and what to charge. Change anything, then fly it.">Review plan →</a>
+  </div>
+  {% endfor %}
+</div>
+{% endif %}
+
+{% if bulk_jobs %}
+<h2>Bulk jobs {% if new_jobs %}<span class="new-sticker">{{ new_jobs }} new</span>{% endif %}</h2>
+<table class="sortable" data-sort-key="dashboard-0">
+  <thead><tr><th data-sort="text">Job</th><th data-sort="text">Status</th><th class="num" data-sort="num">To accept</th><th class="num" data-sort="num">Accepted</th><th class="num" data-sort="num">Volume</th><th class="num" data-sort="num">Goods</th><th data-sort="text">Pay</th><th data-sort="text">Accept by</th></tr></thead>
+  <tbody>
+  {% for j in bulk_jobs %}{% set first = j.waiting | map(attribute='date_expired') | select | min if j.waiting else none %}
+    <tr><td><a href="/contracts/bulk/{{ j.id }}">{{ j.title or ('Bulk job from ' ~ j.requester) }}</a></td>
+      <td><span class="pill small">{{ job_stage[j.id] }}</span></td>
+      <td class="num">{{ j.waiting | length or '' }}</td>
+      <td class="num">{{ (j.live | length) - (j.waiting | length) }}</td>
+      <td class="num">{{ j.m3 | m3 }}</td>
+      <td class="num">{{ j.value_isk | isk if j.value_isk else '—' }}</td>
+      <td>{{ ('💰 ' ~ (j.upfront_isk | isk)) if j.price_mode == 'upfront' else '🧾 price after' }}</td>
+      <td class="small">{{ first | delta(now) if first else '—' }}</td></tr>
+  {% endfor %}
+  </tbody>
+</table>
+{% endif %}
+
 <h2>In transit</h2>
 {{ contract_table(in_progress, now) }}
-{% if hidden_blocked %}<p class="small muted">{{ hidden_blocked }} open contract(s) from blocked issuers hidden.
-  <a href="/customers?all=1">Manage blocked issuers</a>.</p>{% endif %}
+{% if hidden_blocked %}<p class="small muted">{{ hidden_blocked }} open courier contract{{ 's' if hidden_blocked != 1 }} hidden because you blocked
+  {{ 'its issuer' if hidden_blocked == 1 else 'their issuers' }} (a customer page's <em>Block</em> button: no alerts, hidden here).
+  <a href="/customers?blocked=1">Review blocked &amp; muted customers →</a></p>{% endif %}
+<script src="/static/tables.js?v={{ ASSET_V }}"></script>
 {% endblock %}

@@ -63,6 +63,25 @@ def start() -> None:
                       id="industry_assets", next_run_time=datetime.now() + timedelta(seconds=135))
     # DB-only: catches jobs finishing between ESI syncs, no ESI calls.
     scheduler.add_job(_guarded(check_job_alerts), IntervalTrigger(minutes=1), id="industry_job_alerts")
+    from app.services import mfg, sde
+    scheduler.add_job(_guarded(mfg.refresh_public), IntervalTrigger(hours=1), id="mfg_public",
+                      next_run_time=datetime.now() + timedelta(minutes=2))
+    from app.services import jump as jump_svc
+    scheduler.add_job(_guarded(jump_svc.refresh_incursions), IntervalTrigger(minutes=30), id="incursions",
+                      next_run_time=datetime.now() + timedelta(minutes=1))
+    scheduler.add_job(_guarded(sde.ensure_sde), IntervalTrigger(hours=12), id="mfg_sde",
+                      next_run_time=datetime.now() + timedelta(minutes=5))
+    # Wallet, market orders, planets (characters linked with the "wallet & PI" scopes) and
+    # the alerts built on them and on everything above (DB-only, every 10 minutes).
+    from app.services import alerts, market
+    scheduler.add_job(_guarded(market.sync_wallets), IntervalTrigger(minutes=60), id="wallets",
+                      next_run_time=datetime.now() + timedelta(minutes=3))
+    scheduler.add_job(_guarded(market.sync_orders), IntervalTrigger(minutes=20), id="market_orders",
+                      next_run_time=datetime.now() + timedelta(minutes=4))
+    scheduler.add_job(_guarded(market.sync_planets), IntervalTrigger(minutes=30), id="planets",
+                      next_run_time=datetime.now() + timedelta(minutes=6))
+    scheduler.add_job(_guarded(alerts.run), IntervalTrigger(minutes=10), id="alerts",
+                      next_run_time=datetime.now() + timedelta(minutes=8))
     scheduler.start()
     log.info("Scheduler started (contract poll every %ss)", s.contract_poll_seconds)
 

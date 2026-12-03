@@ -25,21 +25,49 @@ class Kind:
 KINDS: list[Kind] = [
     Kind("new_contract", "New courier received", "A new contract is assigned to the corp.", "Hauling"),
     Kind("expiring", "Unaccepted contract expiring soon",
-         "An outstanding contract expires within EXPIRY_WARNING_HOURS.", "Hauling"),
+         "An outstanding contract expires within the warning window below.", "Hauling"),
     Kind("delivery_due", "Delivery deadline approaching",
-         "An accepted contract must be delivered within EXPIRY_WARNING_HOURS.", "Hauling"),
+         "An accepted contract must be delivered within the warning window below.", "Hauling"),
     Kind("status_accepted", "Contract accepted", "Someone accepted a contract.", "Hauling"),
     Kind("status_finished", "Contract delivered", "A contract was completed.", "Hauling"),
     Kind("status_failed", "Contract failed", "A contract failed.", "Hauling"),
     Kind("status_cancelled", "Contract cancelled by issuer", "", "Hauling"),
     Kind("status_deleted", "Contract deleted by issuer", "", "Hauling"),
     Kind("status_rejected", "Contract rejected", "", "Hauling"),
+    Kind("bulk_job", "Bulk job assigned, paid or delivered",
+         "Item-exchange haul contracts assigned to the corp: one message per job (and once "
+         "more if it grows), with m³, pickups, value and whether it's paid upfront; and "
+         "when the requester accepts your return contract.",
+         "Hauling", default=False),
+    Kind("inbox_contract", "Contract waiting in the Hauls inbox",
+         "An item exchange to the corp from someone not on your bulk requesters list (or one that "
+         "asks for payment) arrived and needs you to take it in. One message per issuer per hour.",
+         "Hauling"),
+    Kind("sp_free", "Free skillpoints (every Tuesday)",
+         "A reminder to claim the free skillpoints in the New Eden Store. Sent once each Tuesday, during your waking hours.",
+         "Characters"),
+    Kind("bulk_expiring", "Bulk job contracts expiring soon",
+         "Some of a bulk job's contracts are still unaccepted and expire within the "
+         "warning window below.", "Hauling", default=False),
     Kind("industry_job_ready", "Watched ship or item built",
          "A manufacturing job matching the groups or keywords below is ready for delivery.",
          "Industry"),
     Kind("research_job_ready", "Research job finished",
          "ME or TE research, copying or invention finished and is ready to deliver.",
          "Industry", default=False),
+    Kind("skill_queue", "Skill queue empty, paused or nearly done",
+         "A character with queue alerts on has an empty or paused queue, or less than 5 "
+         "days of training left. Once per time it happens.", "Characters"),
+    Kind("slots_idle", "Free industry slots",
+         "A character with Slots on has manufacturing or reaction slots doing nothing.",
+         "Industry", default=False),
+    Kind("stock_low", "Stockpile under its minimum",
+         "A watched place holds less than the minimum you set on Materials.", "Industry"),
+    Kind("pi_extractor", "PI extractor ending",
+         "A planetary extractor stops within 6 hours (or has stopped).", "Industry"),
+    Kind("order_undercut", "Sell order undercut",
+         "Someone lists the same item cheaper than your sell order, in the same market.",
+         "Industry"),
     Kind("spam_detected", "Possible contract spam",
          "An issuer was auto-muted for posting too many contracts.", "Safety & system"),
     Kind("token_invalid", "ESI login expired",
@@ -177,10 +205,47 @@ def job_rule_match(activity_id: int, product_name: str | None, group_name: str |
     return None
 
 
+def expiry_hours(db: Session) -> int:
+    """How long before a deadline the 'expiring' / 'due' warnings fire. Set on the
+    Notifications page; until then, EXPIRY_WARNING_HOURS from the environment (24)."""
+    from app.config import get_settings
+    v = _load(db).get(PREFIX + "expiry_hours")
+    try:
+        return max(1, min(720, int(v))) if v else get_settings().expiry_warning_hours
+    except ValueError:
+        return get_settings().expiry_warning_hours
+
+
 def _set(db: Session, key: str, value: str) -> None:
     row = db.get(Setting, PREFIX + key) or Setting(key=PREFIX + key, value=value)
     row.value = value
     db.add(row)
+
+
+def reminder_clock(db: Session) -> tuple[str, int, int]:
+    """(time zone name or '', first hour, last hour) for weekly reminders. Set on the
+    Notifications page (never in code), so a reminder arrives while you are awake."""
+    v = _load(db)
+
+    def hour(key: str, default: int) -> int:
+        try:
+            return max(0, min(23, int(v.get(PREFIX + key, default))))
+        except (TypeError, ValueError):
+            return default
+    return (v.get(PREFIX + "tz", "") or "").strip(), hour("awake_from", 9), hour("awake_to", 21)
+
+
+def set_timezone(db: Session, tz: str) -> bool:
+    """Save a time zone name on its own (the full save resets every switch it isn't sent)."""
+    try:
+        from zoneinfo import ZoneInfo
+        ZoneInfo(tz)
+    except Exception:  # noqa: BLE001
+        return False
+    _set(db, "tz", tz)
+    db.commit()
+    invalidate()
+    return True
 
 
 def save(db: Session, form: dict[str, str]) -> None:
@@ -192,6 +257,20 @@ def save(db: Session, form: dict[str, str]) -> None:
     for key in INDUSTRY_RULES:
         _set(db, f"industry:{key}", "1" if form.get(f"rule_{key}") else "0")
     _set(db, "industry:keywords", (form.get("industry_keywords") or "").strip()[:1000])
+    tz = (form.get("reminder_tz") or "").strip()
+    if tz:
+        try:
+            from zoneinfo import ZoneInfo
+            ZoneInfo(tz)
+            _set(db, "tz", tz)
+        except Exception:  # noqa: BLE001 — unknown name: keep what was saved
+            pass
+    for f, key in (("awake_from", "awake_from"), ("awake_to", "awake_to")):
+        if (form.get(f) or "").strip().isdigit():
+            _set(db, key, str(max(0, min(23, int(form[f])))))
+    hours = (form.get("expiry_hours") or "").strip()
+    if hours.isdigit():
+        _set(db, "expiry_hours", str(max(1, min(720, int(hours)))))
     db.commit()
     invalidate()
 
@@ -208,4 +287,6 @@ def snapshot(db: Session) -> dict:
     return {"groups": groups,
             "rules": [(key, r.label, RULE_HELP.get(key) or ", ".join(sorted(r.groups)),
                        key in rules) for key, r in INDUSTRY_RULES.items()],
-            "keywords": keywords}
+            "keywords": keywords, "expiry_hours": expiry_hours(db),
+            "reminder_tz": reminder_clock(db)[0], "awake_from": reminder_clock(db)[1],
+            "awake_to": reminder_clock(db)[2]}

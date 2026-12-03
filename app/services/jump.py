@@ -14,9 +14,10 @@ import heapq
 import json
 import logging
 import math
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
+from datetime import datetime
 
-from sqlalchemy import select
+from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 from app.db import session_scope, utcnow
@@ -26,6 +27,7 @@ from app.models import (
     Asset, Character, CharacterSkill, Contract, CynoPoint, EntityName, JumpPilot, Location,
     MapSystem, Setting, TypeInfo,
 )
+from app.services import memo
 
 log = logging.getLogger(__name__)
 
@@ -33,6 +35,7 @@ LY_M = 9_460_730_472_580_800          # metres in a light year
 POCHVEN = 10000070
 HIGHSEC = 0.45                        # in-game security rounds to 0.5 from here
 JF_GROUP = "Jump Freighter"
+REQ_ATTRS = ((182, 277), (183, 278), (184, 279))   # requiredSkillN, requiredSkillNLevel
 RACE = {"Nomad": "Minmatar", "Anshar": "Gallente", "Rhea": "Caldari", "Ark": "Amarr"}
 ATTR_FUEL_TYPE, ATTR_RANGE, ATTR_FUEL = 866, 867, 868
 ISOTOPES = {17889: "Hydrogen Isotopes", 17887: "Oxygen Isotopes", 16274: "Helium Isotopes",
@@ -78,9 +81,12 @@ def module_kind(name: str) -> str | None:
 # ------------------------------------------------------------------ settings helpers
 
 def _get_json(db: Session, key: str, default):
-    row = db.get(Setting, key)
+    # The raw text is remembered for the request; it is parsed afresh each call so callers
+    # may change what they get back.
+    raw = memo.remember(db, ("setting", key), lambda: (lambda row: row.value if row else None)(
+        db.get(Setting, key)))
     try:
-        return json.loads(row.value) if row and row.value else default
+        return json.loads(raw) if raw else default
     except ValueError:
         return default
 
@@ -257,6 +263,7 @@ async def import_gates() -> int:
         with session_scope() as db:
             db.query(MapGate).delete()
             db.bulk_save_objects([MapGate(from_id=a, to_id=b) for a, b in pairs])
+            _ADJ.clear()
             _set_json(db, "jump:gates_status", {"state": "done", "source": source,
                                                 "finished": utcnow().isoformat()})
         return len(pairs)
@@ -267,6 +274,210 @@ async def import_gates() -> int:
         return 0
 
 
+_ADJ: dict[int, list[int]] = {}
+
+
+def gate_jumps(db: Session, a: int, b: int, limit: int = 80) -> int | None:
+    """Stargate jumps between two systems (shortest path, any security), from the
+    downloaded stargates. None when they aren't downloaded or there's no path."""
+    if a == b:
+        return 0
+    if not _ADJ:
+        for x, y in db.execute(select(MapGate.from_id, MapGate.to_id)):
+            _ADJ.setdefault(x, []).append(y)
+        if not _ADJ:
+            return None
+    seen, frontier, depth = {a}, [a], 0
+    while frontier and depth < limit:
+        depth += 1
+        nxt = []
+        for s in frontier:
+            for t in _ADJ.get(s, ()):
+                if t == b:
+                    return depth
+                if t not in seen:
+                    seen.add(t)
+                    nxt.append(t)
+        frontier = nxt
+    return None
+
+
+# ------------------------------------------------------------------ schematic layout
+
+# The in-game 2D map's positions ("position2D") are only in CCP's static data. Just the one
+# file is read out of the SDE zip with HTTP range requests (a few MB, not the whole zip).
+SDE_LATEST_URL = "https://developers.eveonline.com/static-data/tranquility/latest.jsonl"
+SDE_ZIP_URL = "https://developers.eveonline.com/static-data/tranquility/eve-online-static-data-{build}-jsonl.zip"
+SDE_SYSTEMS = "mapSolarSystems.jsonl"
+
+
+def schematic_status(db: Session) -> dict:
+    st = _get_json(db, "jump:schematic_status", {})
+    st["systems"] = db.scalar(select(func.count()).select_from(MapSystem)
+                              .where(MapSystem.sx.is_not(None))) or 0
+    return st
+
+
+def zip_entries(cd: bytes) -> dict[str, tuple[int, int, int]]:
+    """Every file in a zip central directory: name -> (local header offset, compressed
+    size, method)."""
+    import struct
+    out: dict[str, tuple[int, int, int]] = {}
+    i = 0
+    while i + 46 <= len(cd) and cd[i:i + 4] == b"PK\x01\x02":
+        (_sig, _vm, _vn, _fl, method, _t, _d, _crc, csize, usize, nlen, xlen, clen, _ds, _ia,
+         _ea, off) = struct.unpack("<4sHHHHHHIIIHHHHHII", cd[i:i + 46])
+        fname = cd[i + 46:i + 46 + nlen].decode("utf-8", "replace")
+        extra = cd[i + 46 + nlen:i + 46 + nlen + xlen]
+        if 0xFFFFFFFF in (csize, usize, off):          # zip64 sizes live in the extra field
+            j = 0
+            while j + 4 <= len(extra):
+                hid, hlen = struct.unpack("<HH", extra[j:j + 4])
+                if hid == 1:
+                    vals = list(struct.unpack(f"<{hlen // 8}Q", extra[j + 4:j + 4 + hlen - hlen % 8]))
+                    if usize == 0xFFFFFFFF and vals:
+                        usize = vals.pop(0)
+                    if csize == 0xFFFFFFFF and vals:
+                        csize = vals.pop(0)
+                    if off == 0xFFFFFFFF and vals:
+                        off = vals.pop(0)
+                    break
+                j += 4 + hlen
+        out[fname] = (off, csize, method)
+        i += 46 + nlen + xlen + clen
+    return out
+
+
+def _zip_entry(cd: bytes, name: str) -> tuple[int, int, int] | None:
+    """(local header offset, compressed size, method) of `name` in a zip central directory."""
+    for fname, entry in zip_entries(cd).items():
+        if fname == name or fname.endswith("/" + name):
+            return entry
+    return None
+
+
+def _central_dir(tail: bytes) -> tuple[int, int, int | None]:
+    """(central directory offset, size, zip64 EOCD offset or None) from the zip's tail."""
+    import struct
+    at = tail.rfind(b"PK\x05\x06")
+    if at < 0:
+        raise ValueError("not a zip file")
+    _s, _d, _cd, _n, _t, cd_size, cd_off, _c = struct.unpack("<4sHHHHIIH", tail[at:at + 22])
+    if cd_off == 0xFFFFFFFF or cd_size == 0xFFFFFFFF:
+        loc = tail.rfind(b"PK\x06\x07", 0, at)
+        if loc < 0:
+            raise ValueError("zip64 locator missing")
+        _s, _d, z64, _t = struct.unpack("<4sIQI", tail[loc:loc + 20])
+        return -1, -1, z64
+    return cd_off, cd_size, None
+
+
+async def fetch_zip_member(url: str, name: str) -> bytes:
+    """One file out of a remote zip, by HTTP range requests (falls back to downloading
+    the whole zip to a temporary file when the server doesn't do ranges)."""
+    import struct
+    import zlib
+
+    import httpx
+    headers = {"User-Agent": "conserve-mass-ops"}
+    async with httpx.AsyncClient(timeout=180, follow_redirects=True) as client:
+        async def rng(a: int, b: int) -> bytes:
+            r = await client.get(url, headers=headers | {"Range": f"bytes={a}-{b}"})
+            if r.status_code != 206:
+                raise LookupError("no range support")
+            return r.content
+
+        try:
+            head = await client.head(url, headers=headers)
+            head.raise_for_status()
+            size = int(head.headers.get("content-length") or 0)
+            if not size:
+                raise LookupError("unknown size")
+            tail_len = min(size, 1 << 17)
+            tail = await rng(size - tail_len, size - 1)
+            cd_off, cd_size, z64 = _central_dir(tail)
+            if z64 is not None:
+                rec = await rng(z64, z64 + 55)
+                cd_size, cd_off = struct.unpack("<QQ", rec[40:56])
+            start = size - tail_len
+            cd = (tail[cd_off - start:cd_off - start + cd_size] if cd_off >= start
+                  else await rng(cd_off, cd_off + cd_size - 1))
+            entry = _zip_entry(cd, name)
+            if entry is None:
+                raise FileNotFoundError(f"{name} not in the static data")
+            off, csize, method = entry
+            local = await rng(off, off + 29)
+            nlen, xlen = struct.unpack("<HH", local[26:30])
+            data = await rng(off + 30 + nlen + xlen, off + 30 + nlen + xlen + csize - 1)
+            return zlib.decompressobj(-15).decompress(data) if method == 8 else data
+        except LookupError:
+            import tempfile
+            import zipfile
+
+            from app.config import get_settings
+            log.info("No range support at %s; downloading the whole zip", url)
+            folder = get_settings().config_dir
+            with tempfile.NamedTemporaryFile(dir=folder, suffix=".zip") as tmp:
+                async with client.stream("GET", url, headers=headers) as r:
+                    r.raise_for_status()
+                    async for chunk in r.aiter_bytes(1 << 20):
+                        tmp.write(chunk)
+                tmp.flush()
+                with zipfile.ZipFile(tmp.name) as z:
+                    member = next(n for n in z.namelist() if n == name or n.endswith("/" + name))
+                    return z.read(member)
+
+
+def parse_schematic(text: str) -> dict[int, tuple[float, float]]:
+    """system id -> (x, y) of the 2D map, from mapSolarSystems.jsonl."""
+    out = {}
+    for line in text.splitlines():
+        if not line.strip():
+            continue
+        try:
+            row = json.loads(line)
+            p2 = row.get("position2D") or {}
+            out[int(row["_key"])] = (float(p2["x"]), float(p2["y"]))
+        except (KeyError, TypeError, ValueError):
+            continue
+    return out
+
+
+async def import_schematic() -> int:
+    """Download the 2D map layout once. Returns systems updated."""
+    import httpx
+    with session_scope() as db:
+        _set_json(db, "jump:schematic_status", {"state": "running"})
+    try:
+        async with httpx.AsyncClient(timeout=30, follow_redirects=True) as client:
+            r = await client.get(SDE_LATEST_URL, headers={"User-Agent": "conserve-mass-ops"})
+            r.raise_for_status()
+        build = None
+        for line in r.text.splitlines():
+            row = json.loads(line) if line.strip() else {}
+            if row.get("_key") == "sde":
+                build = row.get("buildNumber")
+        if not build:
+            raise ValueError("no SDE build number")
+        raw = await fetch_zip_member(SDE_ZIP_URL.format(build=build), SDE_SYSTEMS)
+        pos = parse_schematic(raw.decode("utf-8"))
+        n = 0
+        with session_scope() as db:
+            for s in db.scalars(select(MapSystem)):
+                if s.system_id in pos:
+                    s.sx, s.sy = pos[s.system_id]
+                    n += 1
+            _set_json(db, "jump:schematic_status", {"state": "done", "build": build,
+                                                    "finished": utcnow().isoformat()})
+            db.commit()
+        return n
+    except Exception as e:  # noqa: BLE001 — show on the page
+        log.exception("Schematic map import failed")
+        with session_scope() as db:
+            _set_json(db, "jump:schematic_status", {"state": "failed", "error": str(e)[:200]})
+        return 0
+
+
 # ------------------------------------------------------------------ ships and pilots
 
 async def ship_base(db: Session, type_id: int) -> dict | None:
@@ -274,7 +485,7 @@ async def ship_base(db: Session, type_id: int) -> dict | None:
     from ESI's game data. Cached forever (static)."""
     key = f"jump:ship:{type_id}"
     cached = _get_json(db, key, None)
-    if cached:
+    if cached and "req" in cached:
         return cached
     try:
         info = await esi.get(f"/universe/types/{type_id}")
@@ -285,10 +496,27 @@ async def ship_base(db: Session, type_id: int) -> dict | None:
     if ATTR_RANGE not in attrs or ATTR_FUEL not in attrs:
         return None
     base = {"name": info.get("name"), "range": attrs[ATTR_RANGE], "fuel": attrs[ATTR_FUEL],
-            "fuel_type": int(attrs.get(ATTR_FUEL_TYPE, 0)), "cargo": info.get("capacity", 0)}
+            "fuel_type": int(attrs.get(ATTR_FUEL_TYPE, 0)), "cargo": info.get("capacity", 0),
+            # skills the hull itself needs: {skill_id: level} (requiredSkill1-3 + levels)
+            "req": {str(int(attrs[s])): int(attrs.get(lv, 1)) for s, lv in REQ_ATTRS if s in attrs}}
     _set_json(db, key, base)
     db.commit()
     return base
+
+
+def stacking_penalty(i: int) -> float:
+    """EVE's stacking penalty for the i-th (0-based) strongest module on one attribute:
+    1, 0.869, 0.571, 0.283 ..."""
+    return math.exp(-((i / 2.67) ** 2))
+
+
+def economizer_factor(saving: float, count: int) -> float:
+    """Fuel multiplier for `count` economizers each saving `saving` (0.10), stacking-
+    penalized like in game: 3 x 10% = 22.5% saved, not 27.1%."""
+    f = 1.0
+    for i in range(max(0, count)):
+        f *= 1 - saving * stacking_penalty(i)
+    return f
 
 
 @dataclass
@@ -303,6 +531,7 @@ class Profile:
     ore: int = 0                      # ORE Expanded Cargoholds fitted
     t2: int = 0                       # Expanded Cargohold IIs fitted
     fit_source: str = "none"          # "assets" | "manual" | "none"
+    ship_item_id: int | None = None   # the owned hull the fit was read from
     hull_fuel: float = 0.0            # isotopes/LY after skills, before modules
     hull_cargo: float = 0.0           # m3 after skills, before modules
     bonus: dict = field(default_factory=dict)
@@ -323,10 +552,11 @@ class Profile:
         return self.range_ly > 0 and self.fuel_per_ly > 0
 
     def fuel_with(self, economizers: int) -> float:
-        """Isotopes per LY with this many economizers fitted (for a leg's own fit)."""
+        """Isotopes per LY with this many economizers fitted (for a leg's own fit).
+        Economizers are stacking-penalized in game (expanders aren't)."""
         if not self.hull_fuel:
             return self.fuel_per_ly
-        return self.hull_fuel * (1 - self.bonus["economizer_fuel"]) ** economizers
+        return self.hull_fuel * economizer_factor(self.bonus["economizer_fuel"], economizers)
 
     @property
     def carried_econ(self) -> int:
@@ -347,7 +577,9 @@ class Profile:
         econ = (self.bonus or BONUS_DEFAULTS).get("economizer_fuel",
                                                   BONUS_DEFAULTS["economizer_fuel"])
         if "fuel_per_ly" in self.overridden or not self.hull_fuel:
-            return self.fuel_per_ly * (1 - econ) ** max(0, LOW_SLOTS - self.economizers)
+            # Overridden number = the current fit; scale it to all economizers.
+            return (self.fuel_per_ly * economizer_factor(econ, LOW_SLOTS)
+                    / economizer_factor(econ, self.economizers))
         return self.fuel_with(LOW_SLOTS)
 
     def for_leg(self, leg: str) -> "Profile":
@@ -371,31 +603,75 @@ def _skill_levels(db: Session, character_id: int) -> dict[str, int]:
     return {n: lvl for n, lvl in rows}
 
 
-def detect_ship(db: Session, character_id: int) -> tuple[int | None, dict[str, int], bool]:
-    """(ship type, {economizer/ore/t2: count}, found) from the character's assets: the first
-    jump freighter it owns, and what's fitted in its low slots."""
-    jf_types = {t.type_id for t in db.scalars(select(TypeInfo).where(TypeInfo.group_name == JF_GROUP))}
-    jf_types |= {e.entity_id for e in db.scalars(select(EntityName).where(
+def jf_type_ids(db: Session) -> set[int]:
+    ids = {t.type_id for t in db.scalars(select(TypeInfo).where(TypeInfo.group_name == JF_GROUP))}
+    ids |= {e.entity_id for e in db.scalars(select(EntityName).where(
         EntityName.name.in_(list(RACE))))}
-    ship = db.scalar(select(Asset).where(Asset.owner_type == "character",
-                                         Asset.owner_id == character_id,
-                                         Asset.type_id.in_(jf_types)).limit(1))
+    return ids | {int(v) for v in (_get_json(db, "jump:jf_types", {}) or {}).values()}
+
+
+def owned_jfs(db: Session, character_id: int) -> list[Asset]:
+    """Every jump freighter hull in the character's assets (packaged ones too)."""
+    return list(db.scalars(select(Asset).where(
+        Asset.owner_type == "character", Asset.owner_id == character_id,
+        Asset.type_id.in_(jf_type_ids(db)))))
+
+
+def hull_fit(db: Session, item_id: int) -> dict[str, int]:
+    """{economizer/ore/t2: count} fitted in one hull's low slots."""
     fit = {"economizer": 0, "ore": 0, "t2": 0}
-    if ship is None:
-        return None, fit, False
     fitted = db.execute(select(EntityName.name).join(
         Asset, Asset.type_id == EntityName.entity_id).where(
-        Asset.location_id == ship.item_id, Asset.location_flag.like("LoSlot%"))).scalars().all()
+        Asset.location_id == item_id, Asset.location_flag.like("LoSlot%"))).scalars().all()
     for n in fitted:
         kind = module_kind(n)
         if kind:
             fit[kind] += 1
-    return ship.type_id, fit, True
+    return fit
+
+
+def can_fly(db: Session, character_id: int, type_id: int) -> bool | None:
+    """Has the character the skills the hull needs (from its game data)? None = unknown
+    (hull data not loaded yet, or no skills synced)."""
+    req = (_get_json(db, f"jump:ship:{type_id}", None) or {}).get("req")
+    if not req:
+        return None
+    have = dict(db.execute(select(CharacterSkill.skill_id, CharacterSkill.active_level).where(
+        CharacterSkill.character_id == character_id)).all())
+    if not have:
+        return None
+    return all(have.get(int(s), 0) >= lvl for s, lvl in req.items())
+
+
+def auto_rank(db: Session, character_id: int, hull: Asset) -> tuple:
+    """Automatic pick order: hulls they can fly first (unknown next, can't last),
+    assembled before packaged, then the lowest item id (stable)."""
+    fly = can_fly(db, character_id, hull.type_id)
+    return (0 if fly else 1 if fly is None else 2, 0 if hull.is_singleton else 1, hull.item_id)
+
+
+def detect_ship(db: Session, character_id: int, item_id: int | None = None,
+                type_id: int | None = None, flying: int | None = None
+                ) -> tuple[int | None, dict[str, int], bool, int | None]:
+    """(ship type, {economizer/ore/t2: count}, found, hull item) from the character's assets.
+    Which hull: the one picked on Pilots & ships, else the JF they're sitting in (`flying`,
+    from their live location), else one of the picked type, else (Automatic) an
+    assembled JF they have the skills for (see auto_rank)."""
+    hulls = sorted(owned_jfs(db, character_id), key=lambda h: auto_rank(db, character_id, h))
+    ship = (next((h for h in hulls if h.item_id == item_id), None) if item_id else None) \
+        or next((h for h in hulls if flying and h.item_id == flying), None) \
+        or (next((h for h in hulls if h.type_id == type_id), None) if type_id else None) \
+        or (hulls[0] if hulls and not type_id else None)
+    if ship is None:
+        return None, {"economizer": 0, "ore": 0, "t2": 0}, False, None
+    return ship.type_id, hull_fit(db, ship.item_id), True, ship.item_id
 
 
 def profile(db: Session, pilot: JumpPilot, char: Character, bonus: dict[str, float]) -> Profile:
     p = Profile(char.character_id, char.name, max_collateral=pilot.max_collateral)
-    found_type, fit, found = detect_ship(db, char.character_id)
+    live = _get_json(db, f"jump:live:{char.character_id}", None) or {}
+    found_type, fit, found, p.ship_item_id = detect_ship(
+        db, char.character_id, pilot.ship_item_id, pilot.ship_type_id, live.get("ship_item_id"))
     p.bonus = bonus
     p.ship_type_id = pilot.ship_type_id or found_type
     if p.ship_type_id:
@@ -410,6 +686,9 @@ def profile(db: Session, pilot: JumpPilot, char: Character, bonus: dict[str, flo
         p.fit_source = "manual"
     elif found:
         p.economizers, p.ore, p.t2, p.fit_source = fit["economizer"], fit["ore"], fit["t2"], "assets"
+    if found and p.ship_type_id and can_fly(db, char.character_id, p.ship_type_id) is False:
+        p.problems.append(f"{char.name} doesn't have the skills for the {p.ship_name or 'JF'} "
+                          "it owns yet (see the tile below).")
     levels = _skill_levels(db, char.character_id)
     race = RACE.get((p.ship_name or "").split()[0], "")
     p.skills = {"Jump Drive Calibration": levels.get("Jump Drive Calibration", 0),
@@ -489,14 +768,78 @@ class Graph:
                                 yield t, d
 
 
+# ------------------------------------------------------------------ cyno-jammed systems
+# A cyno can't be lit in a system with an active incursion (ESI /incursions, refreshed
+# every half hour) or with a cyno jammer (ESI doesn't list those: you mark them on the
+# Cyno points tab). Routes never land there; a jammed destination is reached like a
+# high-sec one: land in the nearest open system and take the gates.
+
+INCURSIONS_KEY = "jump:incursions"     # {"systems": {id: "state"}, "at": iso}
+JAMMED_KEY = "jump:jammed"             # {id: note}
+
+
+async def refresh_incursions() -> int:
+    try:
+        rows = await esi.get("/incursions")
+    except Exception as e:  # noqa: BLE001 — keep the last known list
+        log.info("Incursions unavailable: %s", e)
+        return -1
+    systems = {str(sid): r.get("state", "") for r in rows or [] for sid in r.get("infested_solar_systems") or []}
+    with session_scope() as db:
+        _set_json(db, INCURSIONS_KEY, {"systems": systems, "at": utcnow().isoformat()})
+        db.commit()
+    _GRAPHS.clear()
+    return len(systems)
+
+
+async def ensure_incursions(max_age_min: int = 60) -> None:
+    """Refresh the incursion list when it's missing or older than max_age_min."""
+    with session_scope() as db:
+        at = (_get_json(db, INCURSIONS_KEY, {}) or {}).get("at")
+    if at:
+        try:
+            if (utcnow() - datetime.fromisoformat(at)).total_seconds() < max_age_min * 60:
+                return
+        except ValueError:
+            pass
+    await refresh_incursions()
+
+
+def incursions(db: Session) -> dict[int, str]:
+    """Systems with an active incursion (ESI), with its state. Bulk hauls can't go there
+    at all: no cyno, and gating in means incursion rats."""
+    return {int(k): v for k, v in ((_get_json(db, INCURSIONS_KEY, {}) or {}).get("systems") or {}).items()}
+
+
+def jammed(db: Session) -> dict[int, str]:
+    """Systems a cyno can't be lit in, with why."""
+    out = {int(k): f"incursion ({v})" if v else "incursion"
+           for k, v in ((_get_json(db, INCURSIONS_KEY, {}) or {}).get("systems") or {}).items()}
+    out.update({int(k): (f"cyno jammer: {v}" if v else "cyno jammer")
+                for k, v in (_get_json(db, JAMMED_KEY, {}) or {}).items()})
+    return out
+
+
+def set_jammed(db: Session, system_id: int, note: str | None) -> None:
+    d = dict(_get_json(db, JAMMED_KEY, {}) or {})
+    if note is None:
+        d.pop(str(system_id), None)
+    else:
+        d[str(system_id)] = note
+    _set_json(db, JAMMED_KEY, d)
+    _GRAPHS.clear()
+
+
 _GRAPHS: dict[tuple, Graph] = {}
 
 
 def graph(db: Session, only_cynos: bool) -> Graph:
     cyno_ids = frozenset(db.scalars(select(CynoPoint.system_id))) if only_cynos else frozenset()
-    key = (only_cynos, cyno_ids)
+    blocked = frozenset(jammed(db))
+    key = (only_cynos, cyno_ids, blocked)
     if key not in _GRAPHS:
         systems = [s for s in db.scalars(select(MapSystem)) if can_cyno(s)
+                   and s.system_id not in blocked
                    and (not only_cynos or s.system_id in cyno_ids)]
         _GRAPHS.clear()
         _GRAPHS[key] = Graph(systems, cell_ly=5.0)
@@ -516,10 +859,11 @@ class Route:
     origin: MapSystem
     dest: MapSystem
     legs: list[Leg] = field(default_factory=list)
-    landing: MapSystem | None = None      # when the destination is high-sec
+    landing: MapSystem | None = None      # when the destination is high-sec (or cyno-jammed)
     gate_jumps: int | None = None          # gates from landing to destination (None: not looked up)
     gate_path: list[int] = field(default_factory=list)  # system ids, landing .. destination
     error: str | None = None
+    landing_why: str = "high-sec can't be jumped into"
 
     @property
     def jumps(self) -> int:
@@ -538,8 +882,12 @@ def fuel_for(distance_ly: float, fuel_per_ly: float) -> int:
     return math.ceil(distance_ly * fuel_per_ly)
 
 
-def shortest(g: Graph, origin: MapSystem, targets: set[int], range_ly: float) -> list[tuple[MapSystem, float]] | None:
-    """Fewest jumps, then fewest LY, from origin to any target. Returns [(system, ly)]."""
+def shortest(g: Graph, origin: MapSystem, targets: set[int], range_ly: float,
+             prefer: set[int] | None = None) -> list[tuple[MapSystem, float]] | None:
+    """Fewest jumps, then fewest LY, from origin to any target. Returns [(system, ly)].
+    prefer: systems that already have a cyno; landing anywhere else counts as one more
+    jump, so routes reuse them when it costs at most a jump."""
+    prefer = prefer or set()
     best: dict[int, tuple[int, float]] = {origin.system_id: (0, 0.0)}
     prev: dict[int, tuple[int, float]] = {}
     nodes = {origin.system_id: origin}
@@ -556,7 +904,8 @@ def shortest(g: Graph, origin: MapSystem, targets: set[int], range_ly: float) ->
                 cur = p
             return list(reversed(path))
         for t, d in g.near(nodes[sid], range_ly):
-            cand = (jumps + 1, dist + d)
+            step = 1 if (not prefer or t.system_id in prefer or t.system_id in targets) else 2
+            cand = (jumps + step, dist + d)
             if cand < best.get(t.system_id, (1e9, 1e18)):
                 best[t.system_id] = cand
                 prev[t.system_id] = (sid, d)
@@ -566,7 +915,8 @@ def shortest(g: Graph, origin: MapSystem, targets: set[int], range_ly: float) ->
 
 
 def plan_route(db: Session, origin_id: int, dest_id: int, p: Profile,
-               only_cynos: bool = False, gates: dict[int, int] | None = None) -> Route:
+               only_cynos: bool = False, gates: dict[int, int] | None = None,
+               prefer: set[int] | None = None) -> Route:
     """gates: for a high-sec destination, gate jumps from candidate landing systems
     (filled by the caller from ESI /route); without it the nearest by LY is used."""
     o, d = db.get(MapSystem, origin_id), db.get(MapSystem, dest_id)
@@ -579,7 +929,7 @@ def plan_route(db: Session, origin_id: int, dest_id: int, p: Profile,
     g = graph(db, only_cynos)
     if origin_id == dest_id:
         return r
-    if can_cyno(d) and (not only_cynos or dest_id in g.sys):
+    if can_cyno(d) and dest_id in g.sys:
         targets = {dest_id}
     else:
         cands = landing_candidates(db, d, g)
@@ -589,11 +939,14 @@ def plan_route(db: Session, origin_id: int, dest_id: int, p: Profile,
         if gates:
             cands = sorted(cands, key=lambda s: (gates.get(s.system_id, 99), ly(s, d)))
         r.landing = cands[0]
+        why = jammed(db).get(dest_id)
+        if why and can_cyno(d):
+            r.landing_why = f"{d.name} is cyno-jammed ({why})"
         r.gate_jumps = gates.get(cands[0].system_id) if gates else None
         targets = {cands[0].system_id}
         if cands[0].system_id == origin_id:
             return r
-    path = shortest(g, o, targets, p.range_ly)
+    path = shortest(g, o, targets, p.range_ly, prefer)
     if path is None:
         r.error = (f"No route within {p.range_ly:.2f} LY per jump"
                    + (" using only your cyno points." if only_cynos else "."))
@@ -640,6 +993,10 @@ def map_data(db: Session, legs: list[tuple[str, str, "Route"]], range_ly: float)
               "x": round(s.x / LY_M, 3), "y": round(-s.z / LY_M, 3),
               "c": s.constellation_id, "r": s.region_id or 0, "rn": s.region_name or "",
               "on": sid in on_route} for sid, s in systems.items()]
+    schematic = all(getattr(s, "sx", None) is not None for s in systems.values())
+    if schematic:
+        for node, s in zip(nodes, systems.values()):
+            node["sx"], node["sy"] = round(s.sx / LY_M, 3), round(-s.sy / LY_M, 3)
     gates = []
     if ids:
         for a, b in db.execute(select(MapGate.from_id, MapGate.to_id).where(
@@ -655,11 +1012,11 @@ def map_data(db: Session, legs: list[tuple[str, str, "Route"]], range_ly: float)
             continue
         out_legs.append({
             "title": title, "fit": fit,
-            "jumps": [[idx[lg.frm.system_id], idx[lg.to.system_id], round(lg.ly, 2), lg.fuel]
+            "jumps": [[idx[lg.frm.system_id], idx[lg.to.system_id], round(lg.ly, 4), lg.fuel]
                       for lg in r.legs],
             "gates": [idx[s] for s in r.gate_path if s in idx]})
-    return {"nodes": nodes, "gates": gates, "legs": out_legs, "range": round(range_ly, 2),
-            "has_gates": bool(gates)}
+    return {"nodes": nodes, "gates": gates, "legs": out_legs, "range": round(range_ly, 3),
+            "has_gates": bool(gates), "schematic": schematic}
 
 
 def landing_candidates(db: Session, dest: MapSystem, g: Graph, limit: int = 6) -> list[MapSystem]:
@@ -720,7 +1077,7 @@ def trip_steps(legs: list[tuple[str, str, "Route"]], cyno_ids: set[int] = frozen
             steps.append({
                 "leg": li, "leg_title": title, "fit": fit, "kind": "jump", "index": i,
                 "from": lg.frm.name, "to": lg.to.name, "from_id": lg.frm.system_id,
-                "to_id": lg.to.system_id, "ly": round(lg.ly, 2), "fuel": lg.fuel,
+                "to_id": lg.to.system_id, "ly": round(lg.ly, 4), "fuel": lg.fuel,
                 "sec": round(lg.to.security, 1), "region": lg.to.region_name or "",
                 "role": ("destination" if last and not r.landing else
                          "landing" if last else f"mid {i + 1}"),
@@ -729,7 +1086,7 @@ def trip_steps(legs: list[tuple[str, str, "Route"]], cyno_ids: set[int] = frozen
             steps.append({
                 "leg": li, "leg_title": title, "fit": fit, "kind": "gates",
                 "from": r.landing.name, "to": r.dest.name, "from_id": r.landing.system_id,
-                "to_id": r.dest.system_id, "gates": r.gate_jumps,
+                "to_id": r.dest.system_id, "gates": r.gate_jumps, "why": r.landing_why,
                 "path": [*getattr(r, "gate_path", [])]})
     return steps
 
@@ -824,7 +1181,8 @@ def lanes(db: Session, p: Profile | None, statuses=("outstanding", "in_progress"
           only_cynos: bool = False) -> list[Lane]:
     """Open courier contracts grouped by (pickup system, drop system), each with a route
     and trips packed for the chosen pilot; best ISK per jump first."""
-    contracts = db.scalars(select(Contract).where(Contract.status.in_(statuses))).all()
+    contracts = db.scalars(select(Contract).where(Contract.status.in_(statuses),
+                                                  Contract.type == "courier")).all()
     locs = {loc.location_id: loc for loc in db.scalars(select(Location).where(
         Location.location_id.in_({c.start_location_id for c in contracts}
                                  | {c.end_location_id for c in contracts})))}
@@ -1123,6 +1481,19 @@ def _last_wave(haulers: list[Hauler], remaining: float, plan: HaulPlan) -> list[
 SCRAP_M3 = 1000     # don't split a stack into a top-off smaller than this
 
 
+def lightest_fit(h: Hauler, m3: float) -> Hauler:
+    """The same JF with the fewest ORE expanders (so the most economizers, the cheapest
+    fuel) whose hold still carries `m3`. Your fit is the most it will use; a partial
+    load, like the last trip, doesn't need it. A hold size you typed in is left alone."""
+    if h.capacity_override:
+        return h
+    for k in range(0, h.loaded_ore + 1):
+        cand = replace(h, loaded_ore=k)
+        if cand.capacity + 1e-6 >= m3:
+            return cand
+    return h
+
+
 def plan_haul(items: list[Item], haulers: list[Hauler],
               routes: dict[int, Route] | None = None, round_trip: bool = True) -> HaulPlan:
     """Fewest loaded trips for the whole job: every JF hauls in parallel waves; the last
@@ -1179,6 +1550,8 @@ def plan_haul(items: list[Item], haulers: list[Hauler],
             loads.append(extra)
             qty -= take
     plan.loads = [ld for ld in loads if ld.items]
+    for ld in plan.loads:
+        ld.hauler = lightest_fit(ld.hauler, ld.m3)
     return plan
 
 

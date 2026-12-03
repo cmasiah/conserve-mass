@@ -1,4 +1,5 @@
 """Courier / jump-freight contract tracking."""
+import json
 from datetime import datetime
 
 from sqlalchemy import BigInteger, Boolean, Float, ForeignKey, Index, Integer, String, Text
@@ -63,6 +64,13 @@ class Contract(Base):
     volume_m3: Mapped[float | None] = mapped_column(Float)
     reward_isk: Mapped[float | None] = mapped_column(Float)
     collateral_isk: Mapped[float | None] = mapped_column(Float)
+    # Item exchange only: what the acceptor pays (0 for "haul this for me" bulk contracts).
+    price_isk: Mapped[float | None] = mapped_column(Float)
+    # Bulk (item exchange) contracts belong to a job; their goods' Jita buy value is
+    # fixed when first priced, so later price moves don't rewrite history.
+    job_id: Mapped[int | None] = mapped_column(
+        Integer, ForeignKey("bulk_jobs.id", ondelete="SET NULL"), index=True)
+    value_isk: Mapped[float | None] = mapped_column(Float)
     days_to_complete: Mapped[int | None] = mapped_column(Integer)
     date_issued: Mapped[datetime] = mapped_column(UTCDateTime)
     date_expired: Mapped[datetime | None] = mapped_column(UTCDateTime)
@@ -70,6 +78,12 @@ class Contract(Base):
     date_completed: Mapped[datetime | None] = mapped_column(UTCDateTime)
 
     work_status: Mapped[str] = mapped_column(String(16), default="new")
+    # Bulk intake, set by you: "haul" = taken in from the inbox (a paid or unusual item
+    # exchange), "not_haul" = never a bulk contract. None = the automatic rules decide.
+    haul_mark: Mapped[str | None] = mapped_column(String(12))
+    # Bulk jobs: where THIS contract's goods go (read from its title, or set by you). None: the job's drop-off.
+    drop_system_id: Mapped[int | None] = mapped_column(Integer)
+    drop_manual: Mapped[bool] = mapped_column(Boolean, default=False, server_default="0")
     notes: Mapped[str | None] = mapped_column(Text)
     first_seen_at: Mapped[datetime] = mapped_column(UTCDateTime, default=utcnow)
     last_seen_at: Mapped[datetime] = mapped_column(UTCDateTime, default=utcnow)
@@ -82,9 +96,49 @@ class Contract(Base):
         back_populates="contract", cascade="all, delete-orphan",
         order_by="ContractEvent.observed_at.desc()")
 
+    items: Mapped[list["ContractItem"]] = relationship(
+        back_populates="contract", cascade="all, delete-orphan", order_by="ContractItem.record_id")
+    job: Mapped["BulkJob | None"] = relationship(back_populates="contracts")
+
     @property
     def is_open(self) -> bool:
         return self.status in OPEN_STATUSES
+
+    @property
+    def for_corporation(self) -> bool:
+        """Issued on behalf of the issuer's corporation (from the raw ESI row)."""
+        try:
+            return bool(json.loads(self.raw_json or "{}").get("for_corporation"))
+        except ValueError:
+            return False
+
+    @property
+    def from_name(self) -> str:
+        """Who the contract is from, as the game shows it: the corporation when it was
+        issued on the corp's behalf, else the character."""
+        cust = self.customer
+        if self.for_corporation and self.issuer_corp_id:
+            if cust is not None and cust.corporation_id == self.issuer_corp_id and cust.corporation_name:
+                return cust.corporation_name
+            from sqlalchemy.orm import object_session
+
+            from app.models.core import EntityName
+            db = object_session(self)
+            row = db.get(EntityName, self.issuer_corp_id) if db is not None else None
+            return row.name if row else f"Corporation {self.issuer_corp_id}"
+        return (cust.name if cust is not None and cust.name else None) or str(self.issuer_id)
+
+    @property
+    def via_name(self) -> str | None:
+        """The character behind a corp-issued contract (not shown in game)."""
+        if not (self.for_corporation and self.issuer_corp_id):
+            return None
+        cust = self.customer
+        return cust.name if cust is not None and cust.name else None
+
+    @property
+    def is_bulk(self) -> bool:
+        return self.type == "item_exchange"
 
     @property
     def deadline(self) -> datetime | None:
@@ -108,3 +162,222 @@ class ContractEvent(Base):
     observed_at: Mapped[datetime] = mapped_column(UTCDateTime, default=utcnow)
 
     contract: Mapped[Contract] = relationship(back_populates="events")
+
+
+class ContractItem(Base):
+    """What's in a contract (ESI /contracts/{id}/items), kept so nothing is lost even after
+    the contract itself is gone."""
+    __tablename__ = "contract_items"
+
+    record_id: Mapped[int] = mapped_column(BigInteger, primary_key=True, autoincrement=False)
+    contract_id: Mapped[int] = mapped_column(
+        BigInteger, ForeignKey("contracts.contract_id", ondelete="CASCADE"), index=True)
+    type_id: Mapped[int] = mapped_column(Integer)
+    quantity: Mapped[int] = mapped_column(BigInteger)
+    is_included: Mapped[bool] = mapped_column(Boolean, default=True)   # False = asked for
+    is_bpc: Mapped[bool] = mapped_column(Boolean, default=False)
+    unit_m3: Mapped[float | None] = mapped_column(Float)      # packaged volume, if known
+    unit_value: Mapped[float | None] = mapped_column(Float)   # Jita buy when priced
+
+    contract: Mapped[Contract] = relationship(back_populates="items")
+
+
+# Bulk job lifecycle (ours; ESI's item-exchange status flips to "finished" the moment the
+# corp accepts, which here means "in our hands", not delivered).
+JOB_STATUSES = ["new", "accepted", "hauling", "delivered", "closed"]
+
+
+class BulkJob(Base):
+    """A batch of bulk-haul (item exchange) contracts from one requester, arriving together.
+    Paid upfront (ISK on the contracts) or priced after (0 ISK, reward agreed later)."""
+    __tablename__ = "bulk_jobs"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    issuer_id: Mapped[int] = mapped_column(BigInteger, ForeignKey("customers.character_id"),
+                                           index=True)
+    corporation_id: Mapped[int] = mapped_column(BigInteger)
+    pickups_auto: Mapped[bool] = mapped_column(Boolean, default=False, server_default="0")   # ticked by itself once
+    title: Mapped[str | None] = mapped_column(String(128))
+    first_issued_at: Mapped[datetime] = mapped_column(UTCDateTime)
+    last_issued_at: Mapped[datetime] = mapped_column(UTCDateTime)
+    status: Mapped[str] = mapped_column(String(16), default="new")
+    # Destination hub: nearest by default; dest_override marks a manual choice.
+    dest_system_id: Mapped[int | None] = mapped_column(BigInteger)
+    dest_override: Mapped[bool] = mapped_column(Boolean, default=False)
+    # "Price after" jobs: what was quoted / actually paid, entered later (Batch B watches
+    # the return contract).
+    agreed_reward_isk: Mapped[float | None] = mapped_column(Float)
+    return_collateral_isk: Mapped[float | None] = mapped_column(Float)
+    priced_at: Mapped[datetime | None] = mapped_column(UTCDateTime)  # value snapshot time
+    delivered_at: Mapped[datetime | None] = mapped_column(UTCDateTime)
+    notes: Mapped[str | None] = mapped_column(Text)
+    created_at: Mapped[datetime] = mapped_column(UTCDateTime, default=utcnow)
+    paid_at: Mapped[datetime | None] = mapped_column(UTCDateTime)
+    # Short code (CM-7Q3K) the hauler puts in return contracts' description to link them.
+    code: Mapped[str | None] = mapped_column(String(12), unique=True, index=True)
+    # "quote" = 0 ISK, you set the price later · "upfront" = paid on the contracts or agreed
+    price_type: Mapped[str | None] = mapped_column(String(8))
+
+    customer: Mapped[Customer] = relationship()
+    pickups_done: Mapped[list["BulkPickup"]] = relationship(cascade="all, delete-orphan")
+    returns: Mapped[list["BulkReturn"]] = relationship(cascade="all, delete-orphan",
+                                                       order_by="BulkReturn.date_issued")
+    costs: Mapped[list["BulkCost"]] = relationship(cascade="all, delete-orphan",
+                                                   order_by="BulkCost.at")
+    contracts: Mapped[list[Contract]] = relationship(back_populates="job",
+                                                     order_by="Contract.date_issued")
+
+    @property
+    def by_corp(self) -> bool:
+        """Contracted on behalf of a corporation (ESI's for_corporation), not personally."""
+        return any(c.for_corporation for c in self.contracts)
+
+    @property
+    def requester(self) -> str:
+        """Who contracted the job: the corporation when the contracts were issued on its
+        behalf (e.g. Small Industries Services), else the character who issued them."""
+        corp = next((x for x in self.contracts if x.for_corporation and x.issuer_corp_id), None)
+        if corp is not None:
+            return corp.from_name
+        c = self.customer
+        if c is None:
+            return str(self.issuer_id)
+        return c.name or c.corporation_name or str(self.issuer_id)
+
+    @property
+    def issuer_name(self) -> str:
+        c = self.customer
+        return (c.name if c and c.name else str(self.issuer_id))
+
+    @property
+    def live(self) -> list[Contract]:
+        """Contracts still part of the job: not deleted, cancelled, rejected or expired
+        unaccepted. Totals and value count these only."""
+        return [c for c in self.contracts if not is_withdrawn(c)]
+
+    @property
+    def withdrawn(self) -> list[Contract]:
+        return [c for c in self.contracts if is_withdrawn(c)]
+
+    @property
+    def waiting(self) -> list[Contract]:
+        """Not accepted yet and still acceptable."""
+        return [c for c in self.live if c.status == "outstanding"]
+
+    @property
+    def upfront_isk(self) -> float:
+        return sum(c.reward_isk or 0 for c in self.live)
+
+    @property
+    def price_mode(self) -> str:
+        """'upfront': the contracts pay ISK. 'after': 0 ISK, you set the reward later."""
+        return "upfront" if self.upfront_isk > 0 else "after"
+
+    @property
+    def m3(self) -> float:
+        return sum(c.volume_m3 or 0 for c in self.live)
+
+    @property
+    def value_isk(self) -> float:
+        return sum(c.value_isk or 0 for c in self.live)
+
+    @property
+    def exposure_isk(self) -> float:
+        """Collateral you've committed to if a return contract is set, else the goods'
+        value while they're in your hands (accepted, not yet delivered)."""
+        if self.status in ("delivered", "closed"):
+            return 0.0
+        held = sum(c.value_isk or 0 for c in self.live if c.status in FINISHED_EX)
+        if self.return_collateral_isk and held:
+            return self.return_collateral_isk
+        return held
+
+    @property
+    def earned_isk(self) -> float:
+        return self.upfront_isk if self.price_mode == "upfront" else (self.agreed_reward_isk or 0)
+
+
+# An item exchange the corp accepted shows as finished: the goods are ours to haul.
+FINISHED_EX = ("finished", "finished_contractor", "finished_issuer")
+WITHDRAWN_EX = ("deleted", "cancelled", "rejected", "reversed", "failed")
+
+
+def is_withdrawn(c: Contract) -> bool:
+    """Gone without us taking the goods: withdrawn by the issuer, or expired unaccepted
+    (ESI keeps showing those as 'outstanding' past their expiry date)."""
+    if c.status in WITHDRAWN_EX:
+        return True
+    return bool(c.status == "outstanding" and c.date_expired and c.date_expired <= utcnow())
+
+
+class BulkPickup(Base):
+    """A pickup location of a bulk job you've cleared (loaded everything there). The
+    hourly corp-asset check confirms it; the row only records your tick."""
+    __tablename__ = "bulk_pickups"
+
+    job_id: Mapped[int] = mapped_column(Integer, ForeignKey("bulk_jobs.id", ondelete="CASCADE"),
+                                        primary_key=True)
+    location_id: Mapped[int] = mapped_column(BigInteger, primary_key=True, autoincrement=False)
+    cleared_at: Mapped[datetime] = mapped_column(UTCDateTime, default=utcnow)
+
+
+class BulkReturn(Base):
+    """A contract the corp issued back to a bulk job's requester, linked to the job by the
+    job code in its description (how="code") or by you (how="manual"). One contract
+    belongs to one job. Its items count as returned."""
+    __tablename__ = "bulk_returns"
+
+    contract_id: Mapped[int] = mapped_column(BigInteger, primary_key=True, autoincrement=False)
+    job_id: Mapped[int] = mapped_column(Integer, ForeignKey("bulk_jobs.id", ondelete="CASCADE"),
+                                        index=True)
+    how: Mapped[str] = mapped_column(String(8), default="manual")
+    type: Mapped[str | None] = mapped_column(String(16))
+    status: Mapped[str | None] = mapped_column(String(24))
+    title: Mapped[str | None] = mapped_column(String(256))
+    assignee_id: Mapped[int | None] = mapped_column(BigInteger)
+    price_isk: Mapped[float | None] = mapped_column(Float)
+    date_issued: Mapped[datetime | None] = mapped_column(UTCDateTime)
+    date_completed: Mapped[datetime | None] = mapped_column(UTCDateTime)
+    items_loaded: Mapped[bool] = mapped_column(Boolean, default=False)
+    linked_at: Mapped[datetime] = mapped_column(UTCDateTime, default=utcnow)
+    # Where it was contracted: at the job's destination = the goods were hauled; at a
+    # pickup = handed back without hauling.
+    location_id: Mapped[int | None] = mapped_column(BigInteger)
+    system_id: Mapped[int | None] = mapped_column(BigInteger)
+
+    items: Mapped[list["BulkReturnItem"]] = relationship(cascade="all, delete-orphan")
+
+
+class BulkReturnItem(Base):
+    __tablename__ = "bulk_return_items"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    contract_id: Mapped[int] = mapped_column(
+        BigInteger, ForeignKey("bulk_returns.contract_id", ondelete="CASCADE"), index=True)
+    type_id: Mapped[int] = mapped_column(Integer)
+    quantity: Mapped[int] = mapped_column(BigInteger)
+
+
+class BulkCost(Base):
+    """What hauling part of a bulk job cost: one row per trip you marked done in the haul
+    planner (fuel at Jita buy, your time, risk on the cargo moved), or a leg home."""
+    __tablename__ = "bulk_costs"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    # A trip is booked on a bulk job or on a courier contract (one or the other).
+    job_id: Mapped[int | None] = mapped_column(Integer, ForeignKey("bulk_jobs.id", ondelete="CASCADE"),
+                                               index=True)
+    contract_id: Mapped[int | None] = mapped_column(BigInteger, index=True)
+    at: Mapped[datetime] = mapped_column(UTCDateTime, default=utcnow)
+    kind: Mapped[str] = mapped_column(String(8), default="trip")      # trip | home
+    m3: Mapped[float] = mapped_column(Float, default=0.0)
+    value: Mapped[float] = mapped_column(Float, default=0.0)
+    jumps: Mapped[int] = mapped_column(Integer, default=0)
+    fuel_isk: Mapped[float] = mapped_column(Float, default=0.0)
+    time_isk: Mapped[float] = mapped_column(Float, default=0.0)
+    risk_isk: Mapped[float] = mapped_column(Float, default=0.0)
+    note: Mapped[str | None] = mapped_column(String(256))
+
+    @property
+    def total(self) -> float:
+        return self.fuel_isk + self.time_isk + self.risk_isk

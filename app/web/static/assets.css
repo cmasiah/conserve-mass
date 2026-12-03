@@ -53,11 +53,190 @@ button.copied { border-color: var(--ok); color: var(--ok); }
 .mat-list-head { display: flex; align-items: center; gap: 8px; margin-bottom: 4px; }
 .mat-row { display: flex; justify-content: space-between; font-size: 13px; padding: 2px 0; border-top: 1px solid var(--line); }
 input.qty { width: 120px; text-align: right; padding: 3px 6px; }
-.mat-table tr.low td:first-child { box-shadow: inset 3px 0 0 var(--warn); }
-.mat-table tr.high td:first-child { box-shadow: inset 3px 0 0 var(--accent-2); }
+.shop-mode .mat-table tr.low td:first-child { box-shadow: inset 3px 0 0 var(--warn); }
+.shop-mode .mat-table tr.high td:first-child { box-shadow: inset 3px 0 0 var(--accent-2); }
 .star.inherited { color: var(--accent); opacity: .4; padding: 0 2px; font-size: 15px; cursor: help; }
-.mat-table { table-layout: fixed; width: 100%; }
-.mat-table th:nth-child(1) { width: 38%; } .mat-table th:nth-child(2) { width: 18%; }
-.mat-table th:nth-child(3), .mat-table th:nth-child(4) { width: 15%; } .mat-table th:nth-child(5) { width: 14%; }
+/* Same column widths in both views; the stock-level columns just go blank when the
+   shopping list is off, so nothing moves. */
+.mat-table { width: 100%; table-layout: fixed; }
+/* Item | In stock | Value | Where | Min | Max | Buy / sell: stock and value sit close
+   together (both narrow, right-aligned) so Where gets the room. */
+.mat-table th:nth-child(1) { width: 27%; } .mat-table th:nth-child(2) { width: 10%; }
+.mat-table th:nth-child(3) { width: 9%; } .mat-table th:nth-child(4) { width: 27%; }
+.mat-table th:nth-child(5), .mat-table th:nth-child(6) { width: 8%; } .mat-table th:nth-child(7) { width: 11%; }
+.mat-table td:nth-child(3), .mat-table th:nth-child(3) { padding-left: 4px; }
+.mat-table td { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.mat-table input.qty { width: 100%; max-width: 130px; }
+#materials:not(.shop-mode) .mat-table td.shop-only > *, #materials:not(.shop-mode) .toolbar.shop-only > *,
+#materials:not(.shop-mode) .fold-head .shop-only { visibility: hidden; }
+#materials:not(.shop-mode) .mat-table th.shop-only { color: transparent; pointer-events: none; }
+#materials:not(.shop-mode) .mat-table th.shop-only::after { visibility: hidden; }
+#materials:not(.shop-mode) .mat-table td.shop-only { color: transparent; }
+.grp-toggle { display: inline-block; width: 18px; }
+.grp-toggle svg { margin-right: 0; }
+.shop-toggle[aria-pressed="true"] { border-color: var(--accent); color: var(--accent); background: rgba(232, 163, 60, .1); }
+.mat-table .where { white-space: nowrap; }
+/* Places under an expanded "N places" row: near-white so they read easily, set apart from
+   one-place rows by an indent, a thin accent rule and a slightly tinted background. */
+.mat-table tr.grp-item td { background: rgba(79,179,217,.045); }
+.mat-table tr.grp-item td.where-place { color: #e6ebf1; padding-left: 22px; position: relative; }
+.mat-table tr.grp-item td.where-place::before { content: ""; position: absolute; left: 10px; top: 6px; bottom: 6px;
+  width: 2px; border-radius: 2px; background: rgba(79,179,217,.55); }
+.mat-table tr.grp-item td.num { color: #e6ebf1; }
+.mat-table tr.grp-item td.num.muted { color: var(--muted); }
 
 .places-tree [hidden] { display: none !important; }
+
+/* Item pictures: SKINs have none on the image server; a failed picture gets a "?" */
+.type-icon { vertical-align: middle; border-radius: 3px; }
+span.type-icon { display: inline-grid; place-items: center; font-size: 11px; font-weight: 700;
+  width: 20px; height: 20px; background: #20242c; color: var(--muted); border: 1px solid var(--line); }
+span.type-skin { background: linear-gradient(135deg, #5b3d8f, #1e6a8c); color: #fff; border: 0; }
+.items.loading table { opacity: .55; transition: opacity .15s .1s; }
+
+/* Places: a fixed star column on the left of every row; watched rows get a gold bar and
+   tint, rows already counted through a watched parent a lighter tint. */
+.prow { position: relative; display: flex; align-items: center; gap: 6px; border-left: 3px solid transparent;
+  border-radius: 4px; padding: 2px 6px 2px 0; transition: background-color .15s; }
+/* The bar on the left: an empty gold outline on hover ("not pushed"), filling up from the
+   bottom when the place is watched. */
+.places-tree .place-sys .prow::before { content: ""; display: block; position: absolute; left: -3px; top: 2px;
+  bottom: 2px; width: 4px; border-radius: 2px; border: 1px solid transparent; box-sizing: border-box;
+  background: linear-gradient(var(--accent), var(--accent)) no-repeat bottom / 100% 0%;
+  transition: background-size .35s ease, border-color .15s; }
+.places-tree .place-sys .prow:hover::before { border-color: rgba(232, 163, 60, .8); }
+.places-tree .place-sys .prow.watched::before { border-color: var(--accent); background-size: 100% 100%; }
+.places-tree .place-sys .prow.covered::before { border-color: rgba(232, 163, 60, .35);
+  background-image: linear-gradient(rgba(232, 163, 60, .35), rgba(232, 163, 60, .35)); background-size: 100% 100%; }
+.prow:hover { background: rgba(232, 163, 60, .06); }
+.prow.watched:hover { background: rgba(232, 163, 60, .14); }
+.pstar { flex: none; width: 26px; display: grid; place-items: center; }
+.pstar .watch-form { display: contents; }
+.prow button.star { font-size: 17px; color: #6d7380; padding: 0; }
+.prow:hover button.star:not(.on) { color: var(--accent); opacity: .85; }
+.prow.watched { background: rgba(232, 163, 60, .11); }
+.prow.watched > a, .prow.watched .fold-title { color: #ffd9a0; }
+.prow.covered { background: rgba(232, 163, 60, .045); }
+.place-site > summary.prow { padding: 3px 6px 3px 0; }
+.place-site > summary::before { content: none; }
+.pchev::before { content: "▸"; color: var(--muted); font-size: 11px; display: inline-block; width: 10px; }
+.place-site[open] > summary .pchev::before { content: "▾"; }
+.place-site { margin: 1px 0; }
+.place-site > summary .pchev { margin-left: 8px; }
+.place-owner.prow { padding-left: 0; }
+.place-owner > a { padding-left: 34px; }
+.place-cont.prow { padding-left: 0; }
+.place-cont > a { padding-left: 52px; }
+.sys-head.prow { padding-right: 2px; }
+.sys-head .sys-toggle { flex: 1; min-width: 0; }
+.watched-strip { margin: 4px 0 10px; padding: 8px; border: 1px dashed rgba(232, 163, 60, .45);
+  border-radius: 6px; background: rgba(232, 163, 60, .05); }
+.ws-head { margin-bottom: 6px; color: #ffd9a0; }
+.ws-list { display: flex; flex-wrap: wrap; gap: 6px; }
+.ws-item { display: inline-flex; align-items: center; gap: 4px; max-width: 100%; padding: 2px 4px 2px 8px;
+  border: 1px solid rgba(232, 163, 60, .55); border-radius: 999px; font-size: 12px; background: rgba(232, 163, 60, .1); }
+.ws-label { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 260px; }
+.ws-item .watch-form { display: contents; }
+button.ws-x { background: none; border: 0; padding: 0 4px; color: var(--muted); cursor: pointer; font-size: 11px; }
+button.ws-x:hover { color: var(--bad); }
+
+/* Watched strip: closed at first, gold so it's easy to spot */
+details.watched-strip > summary { cursor: pointer; list-style: none; display: flex; align-items: center; gap: 6px; margin: 0; }
+details.watched-strip > summary::-webkit-details-marker { display: none; }
+details.watched-strip > summary::after { content: "›"; margin-left: auto; display: grid; place-items: center;
+  width: 24px; height: 24px; flex: none; border-radius: 50%; border: 1px solid rgba(232, 163, 60, .6);
+  background: rgba(232, 163, 60, .12); color: #ffd9a0; font-size: 18px; font-weight: 700; line-height: 1;
+  transition: transform .2s ease, background .15s; }
+details.watched-strip > summary:hover::after { background: rgba(232, 163, 60, .25); }
+details.watched-strip[open] > summary::after { transform: rotate(90deg); }
+details.watched-strip[open] > summary { margin-bottom: 8px; }
+.ws-n { border-color: rgba(232, 163, 60, .6); color: #ffd9a0; }
+.ws-key { margin-top: 8px; }
+.ws-key .star { font-size: 13px; }
+/* Stars: filled gold = watched; dim filled = inside a watched place; gold outline = part of it watched */
+button.star.partial, span.star.partial { color: var(--accent); }
+.prow button.star.partial { color: var(--accent); }
+.prow button.star.on { color: var(--accent); text-shadow: 0 0 6px rgba(232, 163, 60, .55); }
+.star.inherited { opacity: .55; }
+.cont-icon { vertical-align: -3px; border-radius: 3px; }
+/* Materials cards keep one height whatever is in them, so the table below never moves */
+.mat-lists .mat-list { height: 205px; overflow: hidden; }
+
+/* "N places": stands out, click the row to see them */
+.pill.places-pill { color: var(--accent-2); border-color: #1f4f63; background: rgba(79, 179, 217, .1); font-weight: 600; }
+.pill.places-pill.warn { color: var(--warn); border-color: #5c4513; background: rgba(232, 163, 60, .1); }
+.grp-row.multi:hover .places-pill { box-shadow: 0 0 0 1px var(--accent-2); }
+.shop-mode .mat-table tr.grp-item.low td:nth-child(4) { box-shadow: inset 2px 0 0 var(--warn); }
+input.qty.small-qty { padding: 2px 6px; font-size: 12px; }
+
+/* Tree lines: each division hangs off its structure and each container off its division
+   (├ / └ elbows). Faint by default; hovering or selecting a row lights its path. */
+.places-tree { --tl: rgba(150, 160, 175, .28); --tl-on: rgba(232, 163, 60, .85); }
+.tl { position: absolute; top: 0; bottom: 0; left: 32px; width: 48px; pointer-events: none; --c: var(--tl);
+  background-repeat: no-repeat; }
+.tl::before, .tl::after { content: ""; position: absolute; }
+.tl::before { top: 0; bottom: 0; border-left: 1px solid var(--c); }
+.tl::after { top: 50%; width: 11px; border-top: 1px solid var(--c); }
+.tl.last::before { bottom: 50%; }
+/* structure row: a stub from its chevron down to the first division */
+.tl-site { left: 32px; }
+.tl-site::before { left: 12px; top: 72%; bottom: 0; }
+.tl-site::after { content: none; }
+/* division rows */
+.tl-own::before, .tl-own::after { left: 12px; }
+.tl-own.kids { background-image: linear-gradient(var(--c), var(--c)); background-size: 1px 50%;
+  background-position: 30px 100%; }
+/* container rows: own elbow under the division's name, plus the division line passing by */
+.tl-cont::before, .tl-cont::after { left: 30px; }
+.tl-cont.up { background-image: linear-gradient(var(--tl), var(--tl)); background-size: 1px 100%;
+  background-position: 12px 0; }
+/* light the path to whatever is hovered or selected */
+.prow:hover > .tl, .prow:has(> a.sel) > .tl,
+.own-grp:has(.prow:hover) > .place-owner > .tl, .own-grp:has(a.sel) > .place-owner > .tl,
+.place-site:has(.own-grp .prow:hover) > summary > .tl, .place-site:has(.own-grp a.sel) > summary > .tl { --c: var(--tl-on); }
+.chip.ship-toggle.on { border-style: dashed; }
+.chip-sep { display: inline-block; width: 1px; height: 18px; background: var(--line); margin: 0 4px; vertical-align: middle; }
+
+/* Restock: stockpiles under their minimum */
+.restock-card { margin-bottom: 12px; border-color: rgba(210, 153, 34, .45); }
+.restock-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(340px, 1fr)); gap: 10px; margin-top: 8px; }
+.restock-place { border: 1px solid var(--line); border-radius: 10px; padding: 8px 10px; background: var(--panel-2); }
+.restock-items { width: 100%; margin-top: 4px; }
+.restock-items td { padding: 3px 6px; vertical-align: top; }
+
+/* Materials: ISK tied up, per category and in total */
+.mat-total { margin-left: 8px; padding: 4px 10px; border: 1px solid var(--line); border-radius: 8px; background: var(--panel-2); }
+.mat-total strong { font-variant-numeric: tabular-nums; }
+.fold-isk { display: inline-flex; align-items: center; gap: 8px; margin-left: auto; font-variant-numeric: tabular-nums; }
+.fold-isk .fi-bar { width: 90px; height: 6px; border-radius: 999px; background: var(--panel-2); border: 1px solid var(--line); overflow: hidden; }
+.fold-isk .fi-bar > span { display: block; height: 100%; background: rgba(79, 179, 217, .7); }
+.fold-isk.hot strong { color: #ffc46b; }
+.fold-isk.hot .fi-bar > span { background: #e8a33c; }
+.mat-table td.big-isk { color: #ffc46b; font-weight: 600; }
+.fold-tools { display: flex; justify-content: flex-end; gap: 6px; margin: 0 0 8px; }
+/* Fitted ships switch (reads on/off like the Characters switches) */
+.tgl-link { display: inline-flex; align-items: center; gap: 6px; padding: 3px 10px 3px 5px; border-radius: 999px; font-size: 12px;
+  border: 1px solid var(--line); text-decoration: none; color: var(--muted); }
+.tgl-link i { width: 22px; height: 12px; border-radius: 999px; background: #2a3441; position: relative; flex: none; }
+.tgl-link i::after { content: ""; position: absolute; top: 2px; left: 2px; width: 8px; height: 8px; border-radius: 50%; background: var(--muted); transition: transform .15s; }
+.tgl-link.on { color: var(--text); border-color: #1f4d2a; background: rgba(63,185,80,.08); }
+.tgl-link.on i { background: rgba(63,185,80,.35); }
+.tgl-link.on i::after { transform: translateX(10px); background: var(--ok); }
+.tgl-link:hover { border-color: var(--accent-2); }
+.ship-hits { margin: 6px 0; padding: 7px 10px; border-radius: 8px; border: 1px solid var(--line); background: var(--panel-2); }
+/* A ship's fit: fitted modules vs what's in its holds */
+.fit-card { margin: 8px 0; padding: 12px 14px; }
+.fit-head { display: flex; align-items: center; gap: 8px; margin-bottom: 8px; }
+.fit-cols { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; }
+.fit-h { font-size: 11px; text-transform: uppercase; letter-spacing: .06em; color: var(--accent); margin-bottom: 4px; }
+.fit-grp { margin-bottom: 6px; }
+.fit-line { display: flex; align-items: center; gap: 6px; font-size: 13px; padding: 1px 0; }
+.cyno-pill { border-color: rgba(88,166,255,.5); color: #79c0ff; }
+.cyno-pill.cy-covert { border-color: rgba(188,140,255,.5); color: #d2a8ff; }
+.cyno-pill.cy-industrial { border-color: rgba(232,163,60,.5); color: #e8c48a; }
+@media (max-width: 900px) { .fit-cols { grid-template-columns: 1fr; } }
+.fold-tools.fold-tools-left { justify-content: flex-start; }
+.shop-toggle .off-t, .shop-toggle[aria-pressed="true"] .off-t { display: none; }
+.shop-toggle[aria-pressed="false"] .off-t { display: inline; }
+.shop-toggle[aria-pressed="false"] .on-t { display: none; }
+.dock .mat-row { display: flex; justify-content: space-between; gap: 10px; padding: 3px 0; font-size: 13px; }

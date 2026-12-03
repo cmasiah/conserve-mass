@@ -7,7 +7,7 @@
   <strong>Updating…</strong> <span id="upd-msg">Waiting for the host updater to pick up the request (it checks every minute).</span>
 </div>
 
-<div class="card ver-card">
+<div class="card ver-card" id="ver-card">
   <div class="ver-main">
     <div>
       <div class="label small muted">VERSION</div>
@@ -16,9 +16,9 @@
     </div>
     <div class="ver-status">
       {% if ver.update_available %}
-        <span class="pill warn">{{ 'New beta build' if ver.channel == 'beta' else ver.latest ~ '' }} available</span>
+        <span class="pill warn">{{ ver.available_text }}</span>
       {% elif ver.building %}
-        <span class="pill" title="GitHub is still building and testing it">Update building…</span>
+        <span class="pill" id="ver-building" title="GitHub is still building and testing it; this checks again by itself">Update building…</span>
       {% elif ver.latest %}<span class="pill ok">Up to date</span>
       {% else %}<span class="pill bad">Couldn't check</span>{% endif %}
       <span class="small muted">checked {{ ver.checked_at | delta(now) }}</span>
@@ -26,13 +26,16 @@
     </div>
     <span class="spacer"></span>
     <a class="small" href="https://github.com/{{ settings.update_repo }}/commits/{{ 'beta' if ver.channel == 'beta' else 'main' }}" target="_blank" rel="noopener">What's changed ↗</a>
-    <form class="inline" method="post" action="/system/check-updates"><input type="hidden" name="csrf" value="{{ csrf }}"><button>Check now</button></form>
+    {% if ver.update_available %}
     <form class="inline" method="post" action="/system/update-now"
           onsubmit="return confirm('Pull the newest version and restart the app? It will be offline for about 30 seconds.')">
       <input type="hidden" name="csrf" value="{{ csrf }}">
-      <button class="{{ 'primary' if ver.update_available }}" {{ '' if upd.installed else 'disabled' }}
+      <button class="primary" {{ '' if upd.installed else 'disabled' }}
               title="{{ 'Pull the newest image and restart' if upd.installed else 'The host updater is not running (see below)' }}">Update now</button>
     </form>
+    {% else %}
+    <form class="inline" method="post" action="/system/check-updates"><input type="hidden" name="csrf" value="{{ csrf }}"><button title="Ask GitHub if there is a newer version">Check now</button></form>
+    {% endif %}
   </div>
 
   <div class="ver-updater">
@@ -93,9 +96,9 @@
       <form method="post" action="/system/test-discord"><input type="hidden" name="csrf" value="{{ csrf }}">
         <button class="act act-discord"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 5h16v11H8l-4 4z"/><path d="M8 10h.01M12 10h.01M16 10h.01"/></svg>
           <span><strong>Send Test Message</strong><small>Check Discord delivery</small></span></button></form>
-      <form method="post" action="/system/sync-now"><input type="hidden" name="csrf" value="{{ csrf }}">
+      <form method="post" action="/system/sync-all"><input type="hidden" name="csrf" value="{{ csrf }}">
         <button class="act act-sync"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 11a8 8 0 00-14.3-4.9L4 8"/><path d="M4 4v4h4"/><path d="M4 13a8 8 0 0014.3 4.9L20 16"/><path d="M20 20v-4h-4"/></svg>
-          <span><strong>Sync Contracts</strong><small>Check now · ESI refreshes every ~5 min</small></span></button></form>
+          <span><strong>Sync Everything</strong><small>Contracts, skills &amp; implants, jobs, blueprints, assets</small></span></button></form>
       <form method="post" action="/system/backup-now"><input type="hidden" name="csrf" value="{{ csrf }}">
         <button class="act act-backup"><svg viewBox="0 0 24 24" aria-hidden="true"><ellipse cx="12" cy="6" rx="7" ry="3"/><path d="M5 6v6c0 1.7 3.1 3 7 3s7-1.3 7-3V6"/><path d="M5 12v6c0 1.7 3.1 3 7 3s7-1.3 7-3v-6"/></svg>
           <span><strong>Back Up Database</strong><small>Snapshot to /config/backups</small></span></button></form>
@@ -123,7 +126,7 @@
     <div class="flash error">Rolling back needs the newer host updater script. Press <strong>Update now</strong> once; it installs itself, and these buttons work from then on.</div>
   {% endif %}
   <style>.builds tr.current td { background: rgba(63,185,80,.06); } .builds tr.newer td { background: rgba(232,160,60,.06); }</style>
-  <table class="builds">
+  <table class="builds" data-nosort>
     <thead><tr><th>Build</th><th>What changed</th><th>Published</th><th></th></tr></thead>
     <tbody>
     {% for b in ver.builds %}
@@ -167,7 +170,7 @@
   </div>
   <div class="card">
     <div class="label small muted">Worst case per hour, current setup</div>
-    <table class="compact small">
+    <table class="compact small" data-nosort>
       {% for e in esi_expected %}
         <tr><td>{{ e.feed }}<div class="muted">{{ e.count }} {{ e.who }}{{ ' · ' ~ e.note if e.note }}</div></td>
           <td class="num">≤ {{ e.per_hour | round(0) | int }}/h</td></tr>
@@ -178,7 +181,7 @@
   </div>
   <div class="card">
     <div class="label small muted">Calls by feed, last hour</div>
-    <table class="compact small">
+    <table class="compact small" data-nosort>
       {% for r in esi_usage.rows %}
         <tr><td>{{ r.family }}</td><td class="num">{{ r.total }}</td>
           <td class="num muted" title="unchanged (304)">{{ r.cached or 0 }} cached</td>
@@ -233,8 +236,8 @@
 {% if esi_usage.failures %}
 <div class="card esi-fails">
   <div class="label small muted">Recent ESI errors (newest first, since the app started)</div>
-  <table class="compact small">
-    <thead><tr><th>When</th><th>Status</th><th>Feed / request</th><th>ESI said</th></tr></thead>
+  <table class="compact small sortable" data-sort-key="system-0">
+    <thead><tr><th data-sort="text">When</th><th data-sort="text">Status</th><th data-sort="text">Feed / request</th><th data-sort="text">ESI said</th></tr></thead>
     {% for f in esi_usage.failures %}
       <tr><td class="nowrap">{{ f.at | dt }}<div class="muted">{{ f.at | delta }}</div></td>
         <td><span class="pill small bad">{{ f.status }}</span></td>
@@ -251,7 +254,7 @@
   <span class="fold-title">ESI sync details</span><span class="pill small">{{ syncs | length }}</span>
 </button>
 <div class="fold-body">
-<table>
+<table data-nosort>
   <thead><tr><th>Key</th><th>Last success</th><th>Cache expires</th><th>Last error</th></tr></thead>
   <tbody>
   {% for s in syncs %}
@@ -269,7 +272,7 @@
   <span class="fold-title">Recent notifications</span><span class="pill small">{{ notes | length }}</span>
 </button>
 <div class="fold-body">
-<table>
+<table data-nosort>
   <thead><tr><th>Sent</th><th>Kind</th><th>Message</th><th>Status</th><th>Error</th></tr></thead>
   {% for g in notes %}
   {% set multi = g["items"] | length > 1 %}
@@ -320,6 +323,24 @@
   }
   history.replaceState(null, '', '/system');
   tick();
+})();
+</script>
+<script>
+// While a new version is still building, look again every 30s and update the card in place.
+(() => {
+  if (!document.getElementById('ver-building')) return;
+  const tick = async () => {
+    try {
+      await fetch('/system/version-status', { credentials: 'same-origin' });
+      const r = await fetch(location.pathname, { credentials: 'same-origin' });
+      const doc = new DOMParser().parseFromString(await r.text(), 'text/html');
+      const n = doc.getElementById('ver-card'), c = document.getElementById('ver-card');
+      if (n && c) c.innerHTML = n.innerHTML;
+      if (!document.getElementById('ver-building')) return;
+    } catch (e) { /* try again */ }
+    setTimeout(tick, 30000);
+  };
+  setTimeout(tick, 30000);
 })();
 </script>
 {% endblock %}

@@ -149,3 +149,58 @@ button.busy { opacity: .75; cursor: progress; }
 .jstep-line { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
 .jstep-line .sec-t { font-size: 12px; }
 .sec-t.hs { color: #3fa9f5; } .sec-t.ls { color: #e8a33d; } .sec-t.ns { color: #d4547a; }
+
+/* Bulk-job tour: empty legs out (dashed blue), loaded legs in (green), the trip home. */
+.jm-jump.fit-empty { stroke: #2ad4ff; stroke-dasharray: 7 5; }
+.jm-jump.fit-home { stroke: #b48cff; stroke-dasharray: 3 5; }
+.jm-arrowhead.fit-empty { fill: #2ad4ff; } .jm-arrowhead.fit-home { fill: #b48cff; }
+.jm-arrowhead.fit-loaded { fill: #2bff2b; }
+.jm-ly.fit-empty { fill: #9de9ff; } .jm-ly.fit-home { fill: #d6c2ff; }
+.jm-node.pickup circle { fill: #10405e; stroke: #2ad4ff; stroke-width: 2.5; }
+.k.leg-out { border-top: 2px dashed #2ad4ff; } .k.leg-home { border-top: 2px dashed #b48cff; }
+.k.pickup, .k.hub { display: inline-block; width: 10px; height: 10px; border-radius: 50%; border: 2px solid #2ad4ff; background: #10405e; vertical-align: middle; }
+.k.hub { border-color: var(--accent); background: #7a4c10; }
+.jmap-tools .layout-toggle { font-size: 12px; font-weight: 700; }
+.jmap-schematic { position: absolute; right: 52px; top: 10px; background: rgba(0,0,0,.7); color: #ccc;
+  padding: 4px 8px; border-radius: 6px; display: flex; gap: 6px; align-items: center; }
+
+/* Pilots & ships: live location and the hangar picker */
+.live-loc { color: var(--text); }
+.live-loc.not-jf { color: #e9b48a; }
+.live-row { flex-basis: 100%; margin-top: -2px; }
+.hangar { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 8px; margin-bottom: 6px; }
+.hull-tile { display: flex; flex-direction: column; align-items: center; gap: 3px; text-align: center;
+  padding: 8px; border: 1px solid var(--line); border-radius: 8px; background: rgba(255,255,255,.015);
+  transition: transform .12s, border-color .12s; }
+.hull-tile:hover { transform: translateY(-2px); border-color: var(--accent); }
+.hull-tile.cant img { filter: grayscale(1); opacity: .45; }
+.hull-tile img { border-radius: 6px; background: #0b0f14; }
+.hull-tile.auto { justify-content: center; cursor: pointer; }
+.hull-tile.auto input { display: none; }
+.hull-auto { width: 72px; height: 72px; display: grid; place-items: center; border-radius: 6px;
+  background: #0b0f14; color: var(--accent); font-weight: 700; letter-spacing: .1em; font-size: 12px; }
+.hull-name { font-weight: 700; }
+.hull-own { display: flex; gap: 6px; align-items: flex-start; text-align: left; width: 100%;
+  border-top: 1px solid var(--line); padding-top: 4px; cursor: pointer; }
+.hull-own.flying { color: var(--ok); }
+.ok-text { color: var(--ok); }
+.hull-tile:has(input[name=ship]:checked) { border-color: var(--accent); box-shadow: 0 0 0 1px var(--accent) inset; }
+
+.home-leg { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; margin: 6px 0 10px; }
+.home-leg form { margin-left: auto; }
+
+/* Required fields: the empty one is outlined in red with a small note under it. */
+.plan-form .req-note { visibility: hidden; color: var(--bad, #f85149); font-size: 11px; margin-top: -2px; }
+.plan-form label.is-missing .req-note { visibility: visible; }
+.plan-form label.is-missing input { border-color: var(--bad, #f85149); box-shadow: 0 0 0 1px var(--bad, #f85149); }
+.oneoff-fields { display: flex; flex-wrap: wrap; gap: 8px; align-items: flex-start; }
+.oneoff-fields label { display: flex; flex-direction: column; gap: 2px; }
+.oneoff-fields .req-note { visibility: hidden; color: var(--bad, #f85149); font-size: 11px; }
+.oneoff-fields .is-missing .req-note { visibility: visible; }
+.oneoff-fields .is-missing input { border-color: var(--bad, #f85149); box-shadow: 0 0 0 1px var(--bad, #f85149); }
+
+/* Pilot, From and To share one baseline: the "*Required" note floats under its box instead of making that label taller */
+.plan-form label.req-f { position: relative; }
+.plan-form .req-note { position: absolute; top: 100%; left: 0; margin: 2px 0 0; white-space: nowrap; }
+.plan-form select, .plan-form input[name=frm], .plan-form input[name=to] { box-sizing: border-box; height: 34px; }
+.plan-form .ac { display: block; }

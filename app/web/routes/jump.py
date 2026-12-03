@@ -8,8 +8,9 @@ from sqlalchemy.orm import Session
 
 from app.db import get_db, utcnow
 from app.esi import client as esi
-from app.models import Character, CynoPoint, JumpPilot, MapSystem
+from app.models import Asset, Character, CynoPoint, JumpPilot, MapSystem
 from app.security import require_csrf, require_user
+from app.services import jf_fleet
 from app.services import jump as svc
 from app.web.templating import flash, render
 
@@ -22,20 +23,51 @@ def _back(tab: str, **extra) -> RedirectResponse:
     return RedirectResponse(f"/jump?tab={tab}" + (f"&{q}" if q else ""), status_code=303)
 
 
+_bg: set = set()
+
+
+def _later(coro) -> None:
+    """Run an ESI refresh after the page is sent (keeps a reference so it isn't dropped)."""
+    import asyncio
+    t = asyncio.get_running_loop().create_task(coro)
+    _bg.add(t)
+    t.add_done_callback(_bg.discard)
+
+
 @router.get("")
 async def planner(request: Request, tab: str = "route", pilot: int = 0, frm: str = "",
                   to: str = "", cynos: int = 0, trip: str = "", leg: str = "",
                   db: Session = Depends(get_db)):
     status = svc.map_status(db)
+    # ESI lookups (incursions, where each pilot is) used to be waited for on every load, which
+    # made the page take seconds. With something already saved, show that now and refresh behind it.
+    if status["systems"] and tab in ("route", "haul", "cynos"):
+        have_inc = bool((svc._get_json(db, svc.INCURSIONS_KEY, {}) or {}).get("at"))
+        db.commit()
+        if have_inc:
+            _later(svc.ensure_incursions())
+        else:
+            await svc.ensure_incursions()
+    if tab in ("route", "haul", "pilots"):
+        ids = [jp.character_id for jp in db.scalars(select(JumpPilot))]
+        known = all(jf_fleet.live(db, cid) or not jf_fleet.has_location_scope(db.get(Character, cid)) for cid in ids)
+        db.commit()
+        if known:
+            _later(jf_fleet.refresh_live(ids))
+        else:
+            await jf_fleet.refresh_live(ids)
     profs = svc.profiles(db)
     ready = [p for p in profs if p.ready]
     chosen = next((p for p in ready if p.character_id == pilot), ready[0] if ready else None)
+    live = {p.character_id: jf_fleet.live(db, p.character_id) for p in profs}
+    if tab == "route" and not frm and not to and chosen and (live.get(chosen.character_id) or {}).get("system"):
+        frm = live[chosen.character_id]["system"]      # start where the JF is; editable
     trip = trip if trip in svc.TRIPS else ("empty" if leg == "empty" else "loaded")
     ctx = {"tab": tab, "status": status, "trip": trip, "trips": svc.TRIPS, "legs": [],
-           "steps": [], "map": None, "gates_status": svc.gates_status(db), "profiles": profs, "ready": ready, "chosen": chosen,
-           "frm": frm, "to": to, "cynos": cynos, "route": None, "lanes": [], "prices": {},
+           "steps": [], "map": None, "gates_status": svc.gates_status(db), "schematic_status": svc.schematic_status(db), "profiles": profs, "ready": ready, "chosen": chosen,
+           "frm": frm, "to": to, "missing": ("to" if frm and not to else "frm" if to and not frm else ""), "cynos": cynos, "route": None, "lanes": [], "prices": {},
            "cyno_points": [], "bonus": svc.bonuses(db), "bonus_labels": svc.BONUS_LABELS,
-           "now": utcnow(), "haul": None, "haul_form": {},
+           "now": utcnow(), "haul": None, "haul_form": {}, "live": live,
            "module_source": svc._get_json(db, "jump:module_source", {}),
            "bonus_units": svc.BONUS_UNITS, "isotopes": svc.ISOTOPES,
            "system_names": (db.scalars(select(MapSystem.name).order_by(MapSystem.name)).all()
@@ -46,8 +78,6 @@ async def planner(request: Request, tab: str = "route", pilot: int = 0, frm: str
                            "to know where systems are.", "error")
         elif not chosen:
             flash(request, "Set up a JF pilot first (Pilots & ships tab).", "error")
-        elif not (frm and to):
-            flash(request, "Pick both a From and a To system.", "error")
     if tab == "route" and frm and to and chosen and status["systems"]:
         a, b = svc.find_system(db, frm), svc.find_system(db, to)
         if a is None or b is None:
@@ -71,6 +101,12 @@ async def planner(request: Request, tab: str = "route", pilot: int = 0, frm: str
     if tab in ("route", "lanes") and chosen:
         ctx["prices"] = await svc.isotope_prices(db)
     if tab == "cynos":
+        jam = svc.jammed(db)
+        mine = svc._get_json(db, svc.JAMMED_KEY, {}) or {}
+        names = {m.system_id: m for m in db.scalars(select(MapSystem).where(MapSystem.system_id.in_(list(jam))))} if jam else {}
+        ctx["jammed_rows"] = sorted(((sid, names.get(sid), why, str(sid) in mine) for sid, why in jam.items()),
+                                    key=lambda r: (not r[3], r[1].name if r[1] else ""))
+        ctx["incursions_at"] = (svc._get_json(db, svc.INCURSIONS_KEY, {}) or {}).get("at")
         rows = db.execute(select(CynoPoint, MapSystem).join(
             MapSystem, MapSystem.system_id == CynoPoint.system_id, isouter=True)).all()
         ctx["cyno_points"] = sorted(rows, key=lambda r: (r[1].name if r[1] else ""))
@@ -80,6 +116,17 @@ async def planner(request: Request, tab: str = "route", pilot: int = 0, frm: str
                              if c.character_id not in have]
         ctx["jf_types"] = svc._get_json(db, "jump:jf_types", {})
         ctx["pilot_rows"] = {jp.character_id: jp for jp in db.scalars(select(JumpPilot))}
+        rows = ctx["pilot_rows"]
+        # the picked hull: the saved one, or (older setups that saved only a hull type)
+        # the owned hull of that type the planner is using
+        ctx["hangars"] = {p.character_id: jf_fleet.hangar(
+            db, p.character_id, rows[p.character_id].ship_item_id
+            or (p.ship_item_id if rows[p.character_id].ship_type_id else None)) for p in profs}
+        ctx["loc_scope"] = {p.character_id: jf_fleet.has_location_scope(db.get(Character, p.character_id))
+                            for p in profs}
+        ctx["link_role"] = {p.character_id: (db.get(Character, p.character_id).link_role or "")
+                            for p in profs}
+        ctx["fit_text"] = jf_fleet.fit_text
     if tab == "haul":
         ctx["haul_form"] = {"round_trip": True, "pilots": [p.character_id for p in ready]}
     return render(request, "jump.html", **ctx)
@@ -152,6 +199,19 @@ async def import_gates(request: Request, csrf: str = Form("")):
     return _back("route")
 
 
+@router.post("/map/schematic")
+async def import_schematic(request: Request, csrf: str = Form(""), back: str = Form("")):
+    """Download the in-game 2D map layout (CCP's static data), in the background."""
+    require_csrf(request, csrf)
+    t = asyncio.get_running_loop().create_task(svc.import_schematic())
+    _tasks.add(t)
+    t.add_done_callback(_tasks.discard)
+    flash(request, "Downloading the in-game 2D map layout; refresh in a minute, then use the 2D button on the map.")
+    if back.startswith("/contracts/bulk/"):
+        return RedirectResponse(back, status_code=303)
+    return _back("route")
+
+
 @router.post("/map/import")
 async def map_import(request: Request, csrf: str = Form(""), db: Session = Depends(get_db)):
     require_csrf(request, csrf)
@@ -202,7 +262,9 @@ async def refresh_ships(db: Session) -> None:
 async def refresh(request: Request, csrf: str = Form(""), db: Session = Depends(get_db)):
     require_csrf(request, csrf)
     await refresh_ships(db)
-    flash(request, "Ship data refreshed.")
+    db.commit()
+    await jf_fleet.refresh_live([jp.character_id for jp in db.scalars(select(JumpPilot))], force=True)
+    flash(request, "Ship data and pilot locations refreshed.")
     return _back("pilots")
 
 
@@ -230,8 +292,15 @@ async def save_pilot(request: Request, character_id: int, db: Session = Depends(
         db.commit()
         flash(request, "Removed from JF pilots.")
         return _back("pilots")
-    ship = str(form.get("ship_type_id", ""))
-    jp.ship_type_id = int(ship) if ship.isdigit() else None
+    # "" = automatic (the JF they're in, else the first owned), "i:<item>" = one owned
+    # hull (its fit is read from assets), "t:<type>" = a hull type they don't own yet
+    pick = str(form.get("ship", ""))
+    kind, _, val = pick.partition(":")
+    jp.ship_item_id = int(val) if kind == "i" and val.isdigit() else None
+    jp.ship_type_id = int(val) if kind == "t" and val.isdigit() else None
+    if jp.ship_item_id:
+        hull = db.get(Asset, jp.ship_item_id)
+        jp.ship_type_id = hull.type_id if hull else None
     if form.get("fit_mode", "auto") == "auto":
         jp.economizers = jp.expanders = jp.t2_expanders = None
     else:
@@ -295,4 +364,27 @@ def delete_cyno(request: Request, system_id: int, csrf: str = Form(""), db: Sess
         db.delete(row)
         db.commit()
         svc._GRAPHS.clear()
+    return _back("cynos")
+
+
+@router.post("/jammed/add")
+def add_jammed(request: Request, csrf: str = Form(""), system: str = Form(""), note: str = Form(""),
+               db: Session = Depends(get_db)):
+    """Mark a system cyno-jammed: routes won't land there."""
+    require_csrf(request, csrf)
+    s = svc.find_system(db, system)
+    if s is None:
+        flash(request, f"Unknown system: {system}", "error")
+        return _back("cynos")
+    svc.set_jammed(db, s.system_id, note.strip()[:80])
+    db.commit()
+    flash(request, f"{s.name} marked cyno-jammed: routes won't land there.")
+    return _back("cynos")
+
+
+@router.post("/jammed/{system_id}/delete")
+def delete_jammed(request: Request, system_id: int, csrf: str = Form(""), db: Session = Depends(get_db)):
+    require_csrf(request, csrf)
+    svc.set_jammed(db, system_id, None)
+    db.commit()
     return _back("cynos")

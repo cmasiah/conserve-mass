@@ -11,23 +11,37 @@
   </span>
 {%- endmacro %}
 
-{% macro sync_now(feeds, action, csrf, now, back=None, label="Sync Now") -%}
+{% macro sync_now(feeds, action, csrf, now, back=None, label="Sync Now", only=None, icon="") -%}
+{#- only: feed labels this page shows, first = the one the button's fill follows. -#}
+{%- set shown = [] -%}
+{%- if only -%}{%- for lab in only -%}{%- for f in feeds if f.label == lab -%}{%- set _ = shown.append(f) -%}{%- endfor -%}{%- endfor -%}
+{%- else -%}{%- for f in feeds -%}{%- set _ = shown.append(f) -%}{%- endfor -%}{%- endif -%}
+{%- set lead = shown[0] if shown else none -%}
+{%- set fp = lead.fill_pct(now) if lead else 0 -%}
+{%- set gold = [[(fp / 100 - 0.9167) * 12, 0] | max, 1] | min -%}
+{%- set ns = namespace(stale=false) -%}{%- for f in shown if f.stale(now) -%}{%- set ns.stale = true -%}{%- endfor -%}
 <span class="sync-now">
   <span class="tip sync-hover" tabindex="0">
     <form class="inline" method="post" action="{{ action }}">
       <input type="hidden" name="csrf" value="{{ csrf }}">
       {% if back %}<input type="hidden" name="back" value="{{ back }}">{% endif %}
-      <button>{{ label }}</button></form>
+      <button class="sync-fill{{ ' stale' if ns.stale }}"
+        {% if lead and lead.pulled_ms %}data-pulled="{{ lead.pulled_ms }}" data-window="{{ (lead.esi_window.total_seconds() * 1000) | int }}"{% endif %}
+        style="--fill: {{ fp | round(0) | int }}%; --g: {{ gold | round(2) }}">{% if icon %}{{ icon | safe }}{% endif %}{{ label }}</button></form>
     <span class="tip-body tip-text tip-left sync-tip">
       <span class="tip-head">Syncs on its own</span>
-      {% for f in feeds %}
+      {% for f in shown %}
         <span class="sync-feed">
           <span class="sync-name">{{ f.label }} <span class="muted small">· checked {{ f.every_text }}</span>
             {%- if f.errors %} <span class="pill bad small" title="{{ f.errors[0] }}">error</span>{% endif %}</span>
+          {% set same = f.next_run and f.cached_until and ((f.next_run.timestamp() - f.cached_until.timestamp()) | abs) < 120 %}
+          {% if same %}{{ countdown("Next check · ESI has new data", f.next_start, f.next_run, now) }}
+          {% else %}
           {% if f.next_run %}{{ countdown("Next automatic check", f.next_start, f.next_run, now) }}
           {% else %}<span class="sync-line muted">Next automatic check: scheduler not running</span>{% endif %}
           {% if f.cached_until %}{{ countdown("ESI has new data", f.esi_start, f.cached_until, now, "esi") }}
           {% else %}<span class="sync-line muted">ESI cache expired: the next check gets fresh data</span>{% endif %}
+          {% endif %}
           {% if f.last_success %}<span class="sync-line muted small">Last pulled {{ f.last_success | delta(now) }}</span>{% endif %}
         </span>
       {% endfor %}
@@ -35,7 +49,7 @@
       <span class="tip-para">Runs those checks right away instead of waiting for the next one.</span>
       <span class="tip-head" style="margin-top:4px">What it can't do</span>
       <span class="tip-para">Beat ESI's cache. CCP serves the same answer for a while
-        ({% for f in feeds %}{{ f.label | lower }} ~{{ f.esi_cache }}{{ ', ' if not loop.last }}{% endfor %}),
+        ({% for f in shown %}{{ f.label | lower }} ~{{ f.esi_cache }}{{ ', ' if not loop.last }}{% endfor %}),
         so pressing it before then changes nothing. Changes made in game show up once that cache refreshes.</span>
     </span>
   </span>
@@ -63,7 +77,44 @@
       if (start && end > start) bar.style.width = `${Math.min(100, (now - start) / (end - start) * 100)}%`;
     });
   };
-  tick(); setInterval(tick, 1000);
+  const fills = () => {
+    const now = Date.now();
+    document.querySelectorAll('.sync-fill[data-pulled]').forEach((b) => {
+      const age = now - +b.dataset.pulled;
+      const f = Math.min(1, age / +b.dataset.window);
+      b.style.setProperty('--fill', f * 100 + '%');
+      b.style.setProperty('--g', Math.min(1, Math.max(0, (f - 11 / 12) * 12)));
+      b.classList.toggle('stale', age > 3600000);
+    });
+  };
+  tick(); fills(); setInterval(() => { tick(); fills(); }, 1000);
+
+  // Pressing Sync Now: stay on the page, show it working, and reload by itself as soon as the
+  // feed reports a fresh pull (or after a minute), so you never land on a stale 100% button.
+  document.addEventListener('submit', async (e) => {
+    const f = e.target.closest && e.target.closest('.sync-now form');
+    if (!f || e.defaultPrevented) return;
+    e.preventDefault();
+    const btn = f.querySelector('button'); if (!btn || btn.disabled) return;
+    const label = btn.textContent, idx = [...document.querySelectorAll('.sync-fill')].indexOf(btn);
+    const pulledOf = (doc) => { const b = doc.querySelectorAll('.sync-fill')[idx]; return b ? (b.dataset.pulled || '') : ''; };
+    const before = pulledOf(document);
+    btn.disabled = true; btn.classList.add('syncing'); btn.textContent = 'Syncing…';
+    try { await fetch(f.action, { method: 'POST', body: new FormData(f), credentials: 'same-origin', headers: { 'X-Requested-With': 'fetch' } }); }
+    catch (err) { f.submit(); return; }
+    const t0 = Date.now();
+    const done = () => { btn.textContent = 'Synced ✓'; setTimeout(() => location.reload(), 400); };
+    const poll = async () => {
+      try {
+        const r = await fetch(location.href, { credentials: 'same-origin', headers: { 'X-Requested-With': 'fetch' } });
+        const doc = new DOMParser().parseFromString(await r.text(), 'text/html');
+        if (pulledOf(doc) !== before) return done();
+      } catch (err) { /* keep trying */ }
+      if (Date.now() - t0 > 60000) return done();
+      setTimeout(poll, 3000);
+    };
+    setTimeout(poll, 2000);
+  });
 })();
 </script>
 {%- endmacro %}

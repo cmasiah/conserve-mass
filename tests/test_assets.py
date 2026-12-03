@@ -242,8 +242,14 @@ def test_materials_page_and_saving_targets_with_k_m_suffixes(client, db):
                     market_group_id=1))
     db.add(AssetWatch(kind="site", target_id=STATION))
     db.commit()
+    from app.db import utcnow
+    from app.models import MarketPrice
+    db.add(MarketPrice(type_id=34, jita_buy=4.0, jita_sell=4.5, source="fuzzwork", updated_at=utcnow()))
+    db.commit()
     html = client.get("/industry/materials").text
     assert "Minerals" in html and 'name="min_34"' in html
+    # ISK tied up: per category in its header and in total (6,000,000 x 4 ISK = 24M).
+    assert "Tied up" in html and "24.00M" in html and "fold-isk" in html and "Collapse all" in html
     r = client.post("/industry/materials/targets",
                     data={"csrf": "t", "min_34": "10m", "max_34": "2.5b", "scope": "watched"},
                     follow_redirects=False)
@@ -281,6 +287,14 @@ def test_blueprint_quantity_codes_become_one_each_and_copies_are_listed_apart(cl
     assert "Avatar Blueprint 1" in export and "Avatar Blueprint (Copy) 2" in export
     skins = client.get("/industry/assets?kind=skin").text
     assert "Nomad Kopis Edge SKIN" in skins and "Avatar Blueprint" not in skins
+    # Pictures: blueprints use the bp / bpc art (their /icon is blank); SKINs a badge.
+    assert "/types/23919/bpc?" in html and "/types/23919/bp?" in client.get("/industry/assets").text
+    assert 'class="type-icon type-skin"' in skins and "/types/60000/" not in skins
+    # Old SKINs end in "(Permanent)" and still count as SKINs.
+    db.add(EntityName(entity_id=60001, name="Rhea Ironblood SKIN (Permanent)", category="inventory_type"))
+    store(db, "character", 8, [_a(55, 60001, TATARA, "Hangar", 1)])
+    db.commit()
+    assert "Rhea Ironblood SKIN (Permanent)" in client.get("/industry/assets?kind=skin").text
 
 
 def test_owner_filter_pins_and_quiet_watch(client, db):
@@ -307,3 +321,206 @@ def test_owner_filter_pins_and_quiet_watch(client, db):
         headers={"X-Requested-With": "fetch"})
     assert r.status_code == 200 and r.json() == {"ok": True, "on": True}
     assert "Watching Tatara" not in client.get("/industry/assets").text
+
+
+def test_materials_stockpile_view_breaks_down_by_watched_place_and_shopping_mode(client, db):
+    from app.models import AssetWatch, TypeInfo
+    _store(db)
+    db.add(TypeInfo(type_id=34, name="Tritanium", group_name="Mineral", category_id=4,
+                    market_group_id=1))
+    db.add(AssetWatch(kind="container", target_id=INNER, label="Inner can"))
+    db.add(AssetWatch(kind="division", target_id=STATION, owner_id=CORP, division="CorpSAG1",
+                      label="Station › Division 1"))
+    db.commit()
+    html = client.get("/industry/materials").text
+    assert "2 places" in html and "Inner can" in html and "Station › Division 1" in html
+    assert 'id="materials" class=""' in html                         # stockpile view
+    assert "Buy / sell" in html and "Status" not in html
+    assert 'id="materials" class="shop-mode"' in client.get("/industry/materials?mode=shop").text
+    r = client.post("/industry/materials/targets", data={"csrf": "t", "min_34": "1", "scope": "watched"},
+                    follow_redirects=False)
+    assert r.headers["location"].endswith("mode=shop")
+
+
+def test_type_category_is_learnt_from_the_group(db, monkeypatch):
+    """Types in a group seen before used to be stored without a category."""
+    from app.esi import client as esi
+    from app.models import TypeInfo
+    from app.services.type_info import resolve_types
+    db.add(TypeInfo(type_id=1, name="A Blueprint", group_id=105, group_name="Frigate Blueprint",
+                    category_id=9, market_group_id=0))
+    db.add(TypeInfo(type_id=2, name="B Blueprint", group_id=105, group_name="Frigate Blueprint",
+                    category_id=None, market_group_id=0))
+    db.commit()
+
+    async def get(path, token=None, params=None):
+        return {"name": "C Blueprint", "group_id": 105, "market_group_id": 0}
+    monkeypatch.setattr(esi, "get", get)
+    got = asyncio.run(resolve_types(db, {1, 2, 3}))
+    assert got[2].category_id == 9 and got[3].category_id == 9
+
+
+def test_places_stars_full_partial_and_container_icon(client, db):
+    from app.models import AssetNode, AssetWatch
+    _store(db)
+    db.add(AssetWatch(kind="container", target_id=INNER, label="Inner can"))
+    db.commit()
+    html = client.get("/industry/assets").text
+    assert 'class="star partial"' in html          # the station / division holding the can
+    assert 'class="star on"' in html                # the can itself
+    assert '<details class="watched-strip">' in html   # closed at first
+    node = db.get(AssetNode, INNER)
+    assert f"/types/{node.type_id}/icon" in html
+
+
+def test_stock_levels_per_stockpile_feed_the_shopping_list(client, db):
+    from app.models import AssetWatch, PlaceTarget, TypeInfo
+    _store(db)
+    db.add(TypeInfo(type_id=34, name="Tritanium", group_name="Mineral", category_id=4,
+                    market_group_id=1))
+    inner = AssetWatch(kind="container", target_id=INNER, label="Inner can")
+    div1 = AssetWatch(kind="division", target_id=STATION, owner_id=CORP, division="CorpSAG1",
+                      label="Station › Division 1")
+    db.add_all([inner, div1])
+    db.commit()
+    inner_id = inner.id
+    r = client.post("/industry/materials/targets",
+                    data={"csrf": "t", "scope": "watched", f"pmin_34_{inner.id}": "6m",
+                          f"pmin_34_{div1.id}": "1m"}, follow_redirects=False)
+    assert r.status_code == 303
+    db.expire_all()
+    assert db.get(PlaceTarget, (34, inner.id)).min_qty == 6_000_000
+    html = client.get("/industry/materials?mode=shop").text
+    assert "buy 1,000,000" in html and "· Inner can" in html            # 5m in the can, min 6m
+    assert f'name="pmin_34_{inner.id}"' in html and "places-pill" in html
+    assert client.get("/industry/materials/export.txt?list=shopping").text == "Tritanium 1000000"
+    # Unwatching a stockpile drops its levels.
+    client.post("/industry/assets/watch", data={"csrf": "t", "kind": "container", "target": INNER})
+    db.expire_all()
+    assert db.get(PlaceTarget, (34, inner_id)) is None
+
+
+def test_fitted_ships_and_their_contents_are_hidden_until_asked_for(client, db):
+    from app.models import Asset, EntityName, TypeInfo
+    ship = 1_050_000_000_001
+    for tid, name, cat in ((28844, "Rhea", 6), (33400, "Bulkhead", 7), (34, "Tritanium", 4),
+                           (11129, "Packaged Rhea", 6)):
+        db.add(TypeInfo(type_id=tid, name=name, category_id=cat))
+        db.add(EntityName(entity_id=tid, name=name, category="inventory_type"))
+    rows = [(ship, 28844, TATARA, None, True, 1), (20, 33400, ship, ship, True, 1),
+            (21, 34, ship, ship, False, 900),            # in the ship's cargo
+            (22, 34, TATARA, None, False, 500), (23, 11129, TATARA, None, False, 1)]
+    for item, tid, loc, cont, single, qty in rows:
+        db.add(Asset(item_id=item, owner_type="character", owner_id=1, type_id=tid, quantity=qty,
+                     location_id=loc, site_id=TATARA, container_id=cont, is_singleton=single,
+                     container_path=f",{cont}," if cont else ""))
+    db.commit()
+    txt = client.get("/industry/assets/export.txt").text.splitlines()
+    assert txt == ["Packaged Rhea 1", "Tritanium 500"]           # default: hidden
+    r = client.get("/industry/assets?ships=show")
+    assert 'class="tgl-link on"' in r.text and r.cookies.get("assets_ships") == "show"
+    client.cookies.set("assets_ships", "show")
+    txt = client.get("/industry/assets/export.txt").text.splitlines()
+    assert "Rhea 1" in txt and "Bulkhead 1" in txt and "Tritanium 1400" in txt
+    html = client.get("/industry/assets?ships=hide").text
+    assert 'class="tgl-link off"' in html and "(1 left out)" in html
+
+
+def test_restock_hauls_from_excess_then_buys(client, db):
+    from app.models import Asset, AssetWatch, EntityName, Location, MfgTask, PlaceTarget, TypeInfo
+    from app.services import restock
+    db.add(TypeInfo(type_id=34, name="Tritanium", category_id=4))
+    db.add(EntityName(entity_id=34, name="Tritanium", category="inventory_type"))
+    for lid, name, sysn in ((TATARA, "AC2E-3 - Tatara", "AC2E-3"), (SOTIYO, "R3W-XU - Sotiyo", "R3W-XU")):
+        db.add(Location(location_id=lid, name=name, system_id=1, system_name=sysn, kind="structure"))
+    home = AssetWatch(kind="site", target_id=TATARA, label="Build hangar")
+    far = AssetWatch(kind="site", target_id=SOTIYO, label="Staging")
+    db.add_all([home, far])
+    db.flush()
+    db.add(Asset(item_id=1, owner_type="character", owner_id=1, type_id=34, quantity=100,
+                 location_id=TATARA, site_id=TATARA))
+    db.add(Asset(item_id=2, owner_type="character", owner_id=1, type_id=34, quantity=700,
+                 location_id=SOTIYO, site_id=SOTIYO))
+    db.add(PlaceTarget(watch_id=home.id, type_id=34, min_qty=1000, max_qty=None))
+    db.add(PlaceTarget(watch_id=far.id, type_id=34, min_qty=None, max_qty=200))
+    db.commit()
+    p = restock.plan(db)
+    assert len(p) == 1 and p[0]["label"] == "Build hangar"
+    item = p[0]["items"][0]
+    assert (item["have"], item["short"], item["buy"]) == (100, 900, 400)
+    assert item["hauls"] == [{"watch_id": far.id, "label": "Staging", "qty": 500}]
+    assert "Restock" in client.get("/industry/materials").text
+    assert restock.create_tasks(db) == 1 and restock.create_tasks(db) == 0   # no duplicates
+    db.commit()
+    t = db.scalar(select(MfgTask))
+    assert t.from_label == "Staging" and t.to_watch_id == home.id and '"qty": 500' in t.items
+
+
+def test_ship_browser_finds_cyno_ships_and_splits_fit_from_cargo(client, db):
+    from app.models import Asset, AssetNode, EntityName, TypeInfo
+    from app.services import assets as svc
+    VEN, CYNO, OZ, MINER, STRUCT = 32880, 21096, 16273, 32881, 1040333333333
+    for tid, name, cat, grp in ((VEN, "Venture", 6, "Frigate"), (CYNO, "Cynosural Field Generator I", 7, "Cyno"),
+                                (OZ, "Liquid Ozone", 4, "Ice Product"), (MINER, "Miner II", 7, "Mining Laser")):
+        db.add(TypeInfo(type_id=tid, name=name, category_id=cat, group_name=grp))
+        db.add(EntityName(entity_id=tid, name=name, category="inventory_type"))
+    raw = [_a(500, VEN, STRUCT, "Hangar", singleton=True),
+           _a(501, CYNO, 500, "HiSlot0"), _a(502, MINER, 500, "HiSlot1"),
+           _a(503, OZ, 500, "Cargo", 450),
+           _a(510, VEN, STRUCT, "Hangar", singleton=True)]
+    svc.store(db, "character", 1, raw)
+    db.merge(AssetNode(item_id=500, owner_type="character", owner_id=1, parent_id=STRUCT, type_id=VEN, name="Cyno Venture"))
+    db.commit()
+    page = client.get("/industry/ships").text
+    assert "Cyno Venture" in page and "Venture" in page and "450 ozone" in page and "2 assembled ships" in page
+    assert "High slots" in page and "Cargo hold" in page
+    cy = client.get("/industry/ships?cyno=any").text
+    assert "Cyno Venture" in cy and cy.count('class="grp-row multi"') == 1
+    # Assets: searching a ship type points at them; opening a ship separates fit from cargo.
+    a = client.get("/industry/assets?q=venture").text
+    assert "2 assembled ships" in a and "/industry/ships?q=venture" in a and "Include fitted ships" in a
+    a = client.get(f"/industry/assets?site={STRUCT}&container=500").text
+    assert 'class="card fit-card"' in a and "Fitted" in a and "Carried" in a and "Cynosural Field Generator I" in a
+    # The sidebar has its own Assets section with Ships under it.
+    assert 'data-sec="assets"' in a and 'href="/industry/ships"' in a
+
+
+def test_materials_shopping_list_lives_in_a_side_panel(client, db):
+    html = client.get("/industry/materials").text
+    assert 'id="dock"' in html and "Copy buy list" in html and "Copy sell list" in html and "Copy stockpile" in html
+    assert "/static/dock.js" in html and "data-dock-pin" in html and "Disable button hide" in html
+    assert 'class="grid mat-lists"' not in html and html.count('class="shop-toggle"') == 1
+    assert html.index("Materials") < html.index("Ships") if "Ships" in html else True
+    assert 'class="fold-tools fold-tools-left"' in html or "Expand all" not in html
+    nav = client.get("/industry/assets").text
+    assert nav.index("/industry/materials") < nav.index("/industry/ships")        # Assets, Materials, Ships
+
+
+def test_every_side_dock_comes_from_the_shared_macro():
+    """The pull-out behaves the same everywhere because no page builds its own: pages call
+    partials/dock.html's dock() and the behaviour lives in dock.js / dock.css only."""
+    from pathlib import Path
+    root = Path(__file__).resolve().parent.parent / "app" / "web"
+    for f in (root / "templates").rglob("*.html"):
+        text = f.read_text()
+        if f.name == "dock.html":
+            continue
+        assert 'class="dock"' not in text and 'class="dock-tabs"' not in text, f"{f.name} builds its own dock: use dock()"
+        assert "dock-tab" not in text or 'import dock' in text, f"{f.name} has dock tabs without the shared macro"
+    for f in (root / "static").glob("*.js"):
+        if f.name != "dock.js":
+            assert "dock-tabs" not in f.read_text() and "peek-out" not in f.read_text(), f"{f.name} drives the dock itself"
+
+
+def test_every_table_is_sortable_or_says_why_not():
+    """Design law: a table is built with click-to-sort columns. Fixed-order tables (forms, statements, merged
+    rows) say so with data-nosort."""
+    import re
+    from pathlib import Path
+    bad = []
+    for f in sorted(Path("app/web/templates").rglob("*.html")):
+        for m in re.finditer(r"<table([^>]*)>", f.read_text()):
+            if "sortable" not in m.group(1) and "data-nosort" not in m.group(1):
+                bad.append(f.name)
+    assert not bad, f"tables neither sortable nor marked data-nosort: {bad}"
+    assert "tbody tr:hover > :first-child::before" in Path("app/web/static/app.css").read_text()   # the hover box

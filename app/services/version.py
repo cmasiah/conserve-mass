@@ -67,6 +67,14 @@ class VersionInfo:
         return f"{num} beta" if num else "the newest beta"
 
     @property
+    def available_text(self) -> str:
+        """'Beta 0.7.15 available!' / 'Version 0.8.0 available!' for the update banner."""
+        if self.channel == "beta":
+            num = self.sha_versions.get(self.latest_sha) if self.latest_sha else None
+            return f"Beta {num} available!" if num else "New beta available!"
+        return f"Version {self.latest} available!" if self.latest else "Update available!"
+
+    @property
     def update_available(self) -> bool:
         """Only offer an update once GitHub has finished building and publishing it."""
         return self.newer and self.image_ready

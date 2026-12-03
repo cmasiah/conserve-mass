@@ -1,0 +1,164 @@
+{% from "partials/mfg_prices.html" import cat_rows, ship_box, item_rules, auto_toggles %}
+{# Manufacturing › Settings. Expects: s, sde, public, hubs, hub_rows, kinds, structure_families, families, rfamilies, calc, groups, price_sources, sell_modes #}
+<div class="set-grid">
+  <section class="card">
+    <h3>Data</h3>
+    <div class="data-rows">
+      <div class="data-row">
+        <div><strong>Blueprint data</strong> <span class="small muted">CCP's static data: materials, times, runs per copy, decryptors</span>
+          <div class="small">{% if sde.blueprints %}<span class="ok-text">Build {{ sde.build }}</span> · {{ '{:,}'.format(sde.blueprints) }} blueprints{% if sde.decryptors %} · {{ sde.decryptors }} decryptors{% endif %}{% if sde.finished %} · {{ sde.finished[:16].replace('T', ' ') }} EVE{% endif %}
+            {% elif sde.state == 'running' %}<span class="warn-text">Downloading: {{ sde.step }}…</span>
+            {% else %}<span class="bad-text">Not downloaded</span>{% endif %}
+            {% if sde.state == 'failed' %} · <span class="bad-text">last try failed: {{ sde.error }}</span>{% endif %}</div></div>
+        <form method="post" action="/industry/manufacturing/refresh"><input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="what" value="sde">
+          <button class="small" {{ 'disabled' if sde.state == 'running' }}>{{ 'Download' if not sde.blueprints else 'Download again' }}</button></form>
+      </div>
+      <div class="data-row">
+        <div><strong>Cost indices &amp; adjusted prices</strong> <span class="small muted">ESI, every hour</span>
+          <div class="small">{% if public.indices %}{{ '{:,}'.format(public.indices) }} system indices · {{ '{:,}'.format(public.prices) }} prices{% if public.at %} · {{ public.at[:16].replace('T', ' ') }} EVE{% endif %}{% else %}<span class="warn-text">Not fetched yet</span>{% endif %}
+            {% if public.indices_error %} · <span class="bad-text">{{ public.indices_error }}</span>{% endif %}</div></div>
+        <form method="post" action="/industry/manufacturing/refresh"><input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="what" value="public">
+          <button class="small">Fetch now</button></form>
+      </div>
+    </div>
+  </section>
+
+  <section class="card">
+    <h3>Defaults</h3>
+    <form method="post" action="/industry/manufacturing/settings" id="settings-form" class="set-form">
+      <input type="hidden" name="csrf" value="{{ csrf }}">
+      <div class="set-row"><span>Blueprint copies</span>
+        <div class="set-f"><label>ME <input class="qty tiny" name="me" value="{{ s.me }}"></label><label>TE <input class="qty tiny" name="te" value="{{ s.te }}"></label></div></div>
+      <div class="set-row"><span title="Each build remembers the last you set">Capital hull copies</span>
+        <div class="set-f"><label>ME <input class="qty tiny" name="capital_me" value="{{ s.capital_me }}"></label><label>TE <input class="qty tiny" name="capital_te" value="{{ s.capital_te }}"></label></div></div>
+      <div class="set-row"><span>Reaction runs per job {% call info("Reaction run limit") %}<span class="tip-para">Reactions are split into jobs of this many runs. <strong>250</strong> or <strong>500</strong> keep slots turning over; fewer, bigger jobs round a little less.</span>{% endcall %}</span>
+        <div class="set-f"><input class="qty tiny" name="reaction_runs" value="{{ s.reaction_runs }}"><span class="small muted">250 or 500</span></div></div>
+      <div class="set-row"><span>Slot plan {% call info("Keep a slot free") %}<span class="tip-para">One slot stays free on each character for quick jobs. It's still used for a job done within 20 hours, or when no other slot can take it.</span>{% endcall %}</span>
+        <div class="set-f"><input type="hidden" name="slot_reserve_shown" value="1">
+        <label class="small"><input type="checkbox" name="slot_reserve" value="1" {{ 'checked' if s.get('slot_reserve', true) }}> keep one slot free per character</label></div></div>
+      <div class="set-row"><span>Hubs <span class="small muted">one system per line</span></span>
+        <div class="set-f"><textarea name="hubs" rows="3">{{ s.hubs | join('\n') }}</textarea></div></div>
+      <div class="set-row"><span>Build in</span>
+        <div class="set-f"><select name="build_hub">{% for h in hubs %}<option {{ 'selected' if s.build_hub == h.name }}>{{ h.name }}</option>{% endfor %}</select></div></div>
+      <div class="set-row"><span>Reactions in</span>
+        <div class="set-f"><select name="reaction_hub">{% for h in hubs %}<option {{ 'selected' if s.reaction_hub == h.name }}>{{ h.name }}</option>{% endfor %}</select></div></div>
+      <div class="toolbar" style="margin:10px 0 0"><span class="spacer"></span><button class="primary">Save</button></div>
+    </form>
+  </section>
+</div>
+
+<h2 id="prices">Prices and fees</h2>
+<form method="post" action="/industry/manufacturing/settings/prices" class="set-grid prices-form">
+  <input type="hidden" name="csrf" value="{{ csrf }}">
+  <section class="card">
+    <h3>Buying</h3>
+    <p class="small muted"><strong>JBV / JSV</strong>: Jita buy / sell (top 5% of orders, kept an hour). <strong>Market depth</strong> walks Jita 4-4's sell orders for the quantity you buy. <strong>+ shipping</strong> adds Import from Jita.</p>
+    {{ cat_rows(s, categories, source_choices, cat_defaults, cat_counts) }}
+    {{ item_rules(never_lines, fixed_lines, item_src_rows, source_choices, never_hits) }}
+    <h4>Shipping</h4>
+    {{ ship_box(s) }}
+    <div class="set-row"><span>Gas decompression {% call info("Compressed gas") %}<span class="tip-para">Decompressing loses some gas, depending on Gas Decompression Efficiency and the refinery.</span>{% endcall %}</span>
+      <div class="set-f"><input class="qty tiny" name="decompress_yield" value="{{ s.decompress_yield }}" inputmode="decimal"><span>% kept</span></div></div>
+    <div class="set-row"><span>Unrefined reactions {% call info("Alchemy") %}<span class="tip-para">"Unrefined" formulas make an item that's reprocessed into the real one plus some inputs back, at your reprocessing yield.</span>{% endcall %}</span>
+      <div class="set-f"><input class="qty tiny" name="alchemy_yield" value="{{ s.alchemy_yield }}" inputmode="decimal"><span>% reprocessing yield</span></div></div>
+    {{ auto_toggles(s) }}
+  </section>
+  <section class="card">
+    <h3>Selling</h3>
+    <table class="mfg-table market-table" data-nosort>
+      <thead><tr><th>Market</th><th class="num">Broker fee</th><th class="num">Sales tax</th></tr></thead>
+      <tbody class="market-rows" data-max="{{ max_markets }}">{% set mk = s.markets %}{% for i in range(mk | length + (1 if mk | length < max_markets else 0)) %}{% set m = mk[i] if i < mk | length else {} %}
+        <tr class="{{ 'add-row' if not m }}"><td><input name="mk_name_{{ i }}" value="{{ m.name or '' }}" placeholder="{{ '+ Add a market' if not m }}" maxlength="40"></td>
+          <td class="num"><input class="qty tiny" name="mk_broker_{{ i }}" value="{{ m.broker if m else '' }}" inputmode="decimal">%</td>
+          <td class="num"><input class="qty tiny" name="mk_tax_{{ i }}" value="{{ m.tax if m else '' }}" inputmode="decimal">%</td></tr>
+      {% endfor %}</tbody>
+    </table>
+    <p class="small muted">Your rates after skills and standings. Clear a name to remove a market (up to 6).</p>
+    <script>
+    (() => {
+      const body = document.querySelector('.market-rows');
+      if (!body) return;
+      body.addEventListener('input', e => {
+        const row = e.target.closest('tr');
+        if (!row.classList.contains('add-row') || !e.target.value.trim()) return;
+        row.classList.remove('add-row');
+        e.target.placeholder = '';
+        const n = body.rows.length;
+        if (n >= +body.dataset.max) return;
+        const next = row.cloneNode(true);
+        next.classList.add('add-row');
+        next.querySelectorAll('input').forEach(i => { i.value = ''; i.name = i.name.replace(/_\d+$/, '_' + n); });
+        next.querySelector('input').placeholder = '+ Add a market';
+        body.appendChild(next);
+      });
+    })();
+    </script>
+    <div class="set-row"><span>Fountain market {% call info("Fountain market") %}<span class="tip-para">The structure you sell in. Its cheapest sell order is read from ESI (a character with the structure-markets scope that can dock there) and products are listed one tick under it. Its fees are the <strong>Fountain</strong> row above.</span>{% endcall %}</span>
+      <input name="home_market" value="{{ home_market_name }}" placeholder="C-N4OD - Fountain of Life, or a structure ID" class="wide-in"></div>
+    <p class="small muted">Capitals, freighters, JFs, Orcas and Rorquals sell on a private contract at your price; everything else at whichever of Fountain or Jita nets more. Change it per item under Build › Money › Selling.</p>
+  </section>
+  <div class="toolbar prices-save"><span class="spacer"></span><button class="primary">Save prices and fees</button></div>
+</form>
+
+<h2 id="hubs">Hubs and structures</h2>
+<p class="small muted how-to-line">For each hub: add its structures (from <em>Found</em>, by ID, or described), mark what each one runs (<strong>Manufacturing</strong>, <strong>Reactions</strong>, <strong>Research</strong>), then set rigs, tax and what the rigs cover. Builds use the marked structures in your Build and Reactions systems.</p>
+{% if not hubs %}<p class="small warn-text">None of the hubs are on the star map yet (Jump Planner › download the star map), or the names are misspelt.</p>{% endif %}
+{% for h in hub_rows %}{% set sys = h.system %}
+<section class="card hub-card" id="hub-{{ sys.system_id }}">
+  <div class="hub-head">
+    <h3>{{ sys.name }} <span class="sec-t {{ 'hs' if sys.security >= 0.45 else ('ls' if sys.security > 0 else 'ns') }}">{{ '%.1f' | format(sys.security) }}</span>
+      <span class="small muted">{{ calc.security_band(sys.security, sys.system_id) }}sec · rigs ×{{ calc.MFG_SEC[calc.security_band(sys.security, sys.system_id)] }} (reactor ×{{ calc.REACTION_SEC[calc.security_band(sys.security, sys.system_id)] }})</span></h3>
+    {% set planning = sys.name in (s.planning_hubs or []) %}
+    {% if planning %}<form method="post" action="/industry/manufacturing/hubs/planning" class="inline auto"><input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="name" value="{{ sys.name }}">
+      <button name="on" value="0" class="toggle small on" aria-pressed="true" title="Opens once a month: compared and planned, never built in. Click to make it a normal hub.">✓ Monthly window · planning only</button></form>
+    {% else %}<details class="pop hub-more"><summary class="icon-btn" title="More options">⋯</summary>
+      <div class="price-pop"><form method="post" action="/industry/manufacturing/hubs/planning" class="auto"><input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="name" value="{{ sys.name }}">
+        <button name="on" value="1" class="small">Make it a monthly window (planning only)</button></form>
+        <span class="small muted">For a system that opens for industry once a month: it's compared and planned, never built in.</span></div></details>{% endif %}
+    <span class="spacer"></span>
+    {% for act, label in [('manufacturing', 'Manufacturing'), ('reaction', 'Reaction')] %}{% set ix = h.index[act] %}
+      <label class="small idx" title="{{ 'Your override' if ix[1] == 'override' else ('From ESI' if ix[1] == 'esi' else 'No index from ESI yet') }}">{{ label }} index
+        <input class="qty tiny" form="settings-form" name="idx_{{ sys.system_id }}:{{ act }}" value="{{ s.index_overrides.get(sys.system_id ~ ':' ~ act, '') }}" placeholder="{{ '%.2f' | format(ix[0] * 100) if ix[1] == 'esi' else '—' }}">%
+        {% if ix[1] == 'override' %}<span class="pill small warn">override</span>{% endif %}</label>
+    {% endfor %}
+  </div>
+  {% if h.structures %}
+  <table class="mfg-table struct-table" data-nosort>
+    <colgroup><col class="c-name"><col class="c-use"><col class="c-rig"><col class="c-rig"><col class="c-tax"><col><col class="c-x"></colgroup>
+    <thead><tr><th>Structure</th><th>Used for</th><th>ME rig</th><th>TE rig</th><th class="num">Tax</th><th>Rigs cover</th><th></th></tr></thead>
+    <tbody>
+    {% for r in h.structures %}{% set kind = kinds[r.structure_id] %}{% set refinery = calc.STRUCTURES.get(kind, ('',))[0] == 'refinery' %}{% set fid = 'sf-' ~ (r.structure_id | string | replace('-', 'm')) %}
+      <tr><td><strong>{{ r.name }}</strong><div class="small muted">{{ kind or 'Unknown type' }}{% if r.added_by_hand %} · by hand{% endif %}</div>
+          <form method="post" action="/industry/manufacturing/structures/{{ r.structure_id }}" class="auto" id="{{ fid }}"><input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="families_sent" value="1"></form></td>
+        <td>
+          <form method="post" action="/industry/manufacturing/structures/{{ r.structure_id }}" class="auto">
+            <input type="hidden" name="csrf" value="{{ csrf }}">
+            <div class="role-pins">{% for act, label, on in [('manufacturing', 'Manufacturing', r.pinned_manufacturing), ('reaction', 'Reactions', r.pinned_reaction), ('research', 'Research', r.pinned_research)] %}
+              <button name="pin" value="{{ act }}" class="small role-pin {{ 'chosen' if on }}" title="{{ 'Stop using it for ' ~ label | lower if on else 'Run ' ~ label | lower ~ ' jobs in ' ~ sys.name ~ ' here' }}">{{ '✓ ' if on }}{{ label }}</button>{% endfor %}</div>
+          </form></td>
+        <td><select name="me_rig" form="{{ fid }}" aria-label="ME rig">{% for t in ('none', 't1', 't2') %}<option value="{{ t }}" {{ 'selected' if r.me_rig == t }}>{{ 'None' if t == 'none' else t | upper }}</option>{% endfor %}</select></td>
+        <td><select name="te_rig" form="{{ fid }}" aria-label="TE rig">{% for t in ('none', 't1', 't2') %}<option value="{{ t }}" {{ 'selected' if r.te_rig == t }}>{{ 'None' if t == 'none' else t | upper }}</option>{% endfor %}</select></td>
+        <td class="num"><span class="tax-in"><input class="qty tiny" name="tax" form="{{ fid }}" value="{{ '%g' | format(r.tax) }}" inputmode="decimal" aria-label="Facility tax">%</span></td>
+        <td><div class="fams">{% for k, label in (rfamilies if refinery else families).items() %}
+          <label class="fam"><input type="checkbox" name="families" value="{{ k }}" form="{{ fid }}" {{ 'checked' if k in structure_families[r.structure_id] }}> {{ label }}</label>{% endfor %}</div></td>
+        <td><form method="post" action="/industry/manufacturing/structures/{{ r.structure_id }}" class="inline" onsubmit="return confirm('Remove this structure?')"><input type="hidden" name="csrf" value="{{ csrf }}"><button class="icon-btn" name="delete" value="1" title="Remove">✕</button></form></td></tr>
+    {% endfor %}
+    </tbody>
+  </table>
+  {% else %}<p class="small muted">No structures added for {{ sys.name }} yet.</p>{% endif %}
+  <div class="hub-add">
+    {% if h.candidates %}<span class="small muted">Found:</span>
+      {% for loc in h.candidates %}<form method="post" action="/industry/manufacturing/structures/add" class="inline"><input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="structure_id" value="{{ loc.location_id }}"><button class="small">+ {{ loc.name }}</button></form>{% endfor %}
+    {% endif %}
+    <form method="post" action="/industry/manufacturing/structures/add" class="inline">
+      <input type="hidden" name="csrf" value="{{ csrf }}">
+      <input class="sid" name="structure_id" placeholder="Structure ID" inputmode="numeric"><button class="small">Add by ID</button></form>
+    <details class="inline-details"><summary class="small link">or describe one</summary>
+      <form method="post" action="/industry/manufacturing/structures/add" class="inline">
+        <input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="manual" value="1"><input type="hidden" name="system" value="{{ sys.name }}">
+        <input name="name" placeholder="Name (e.g. {{ sys.name }} Sotiyo)">
+        <select name="kind">{% for k in calc.STRUCTURES %}<option>{{ k }}</option>{% endfor %}</select>
+        <button class="small">Add</button></form></details>
+  </div>
+</section>
+{% endfor %}

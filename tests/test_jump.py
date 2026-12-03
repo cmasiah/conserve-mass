@@ -83,7 +83,7 @@ def test_profile_applies_skills_fit_and_overrides(db):
     assert p.cargo_m3 == pytest.approx(100000 * 1.25)
     # Leg-specific numbers for the packing ledger: loaded with 3 ORE, empty with 3 economizers.
     assert p.cargo_with(3) == pytest.approx(100000 * 1.25 * 1.29 ** 3)
-    assert p.fuel_with(3) == pytest.approx(10000 * 0.5 * 0.6 * 0.9 ** 3)
+    assert p.fuel_with(3) == pytest.approx(10000 * 0.5 * 0.6 * 0.9 * 0.91309 * 0.94294, rel=1e-4)
 
 
 def test_nomad_with_three_ore_expanders_matches_the_game():
@@ -95,8 +95,24 @@ def test_nomad_with_three_ore_expanders_matches_the_game():
     p.cargo_m3 = p.cargo_with(3)
     assert p.cargo_m3 == pytest.approx(354_203.7, abs=0.1)
     assert p.carried_econ == 3 and p.hold_m3 == pytest.approx(343_703.7, abs=0.1)
-    assert p.empty_fuel_per_ly == pytest.approx(1000 * 0.9 ** 3)
-    assert p.for_leg("empty").fuel_per_ly == pytest.approx(729) and p.for_leg("loaded") is p
+    assert p.empty_fuel_per_ly == pytest.approx(774.89, abs=0.01)   # stacking-penalized
+    assert p.for_leg("empty").fuel_per_ly == pytest.approx(774.89, abs=0.01)
+    assert p.for_leg("loaded") is p
+
+
+def test_economizers_are_stacking_penalized_like_in_game():
+    """In game: AC2E-3 -> C-N4OD, 5.661 LY, Nomad: 13,926 isotopes bare, 10,791 with three
+    Prototype economizers. That's 10% + 8.69% + 5.71% (penalized), not 3 x 10%."""
+    import math
+
+    from app.services.jump import economizer_factor, fuel_for, stacking_penalty
+    assert [round(stacking_penalty(i), 4) for i in range(3)] == [1.0, 0.8691, 0.5706]
+    assert economizer_factor(0.10, 3) == pytest.approx(0.77488, abs=1e-5)
+    per_ly = 2460.0                      # this Nomad, no economizers (13,926 / 5.661)
+    ly = 5.6607                          # the game shows it rounded to 5.661
+    assert fuel_for(ly, per_ly) == 13926
+    assert fuel_for(ly, per_ly * economizer_factor(0.10, 3)) == 10791
+    assert math.ceil(13926 * 0.9 ** 3) == 10153            # the old, wrong way
 
 
 def test_old_wrong_defaults_are_replaced_unless_from_game_data(db):
@@ -265,7 +281,7 @@ def test_trip_modes_plan_each_leg_with_its_own_fit(client, monkeypatch):
         return {o: [o, 99, dest] for o in origins}
     monkeypatch.setattr(svc, "gate_paths", paths)
     fuel_of = lambda html: [int(v.replace(",", "")) for v in re.findall(
-        r'kpi-v">([\d,]+)</span>\s*<span class="kpi-l">(?:📦 loaded|⛽ empty)', html)]
+        r'kpi-v">([\d,]+)</span>\s*<span class="kpi-l">[^<]*?(?:📦 loaded|⛽ empty)', html)]
     loaded = client.get("/jump?tab=route&frm=jita&to=ac2e-3&trip=loaded").text
     empty = client.get("/jump?tab=route&frm=jita&to=ac2e-3&trip=empty").text
     rt = client.get("/jump?tab=route&frm=jita&to=ac2e-3&trip=empty_loaded").text
@@ -323,6 +339,12 @@ def test_pilots_and_cyno_pages(client, world):
     world.expire_all()
     assert world.get(CynoPoint, 3).label == "alt"
     assert "Null3" in client.get("/jump?tab=cynos").text
+    # Mark a cyno jammer; it's listed and can be removed.
+    client.post("/jump/jammed/add", data={"csrf": "t", "system": "low2", "note": "Tenebrex"})
+    html = client.get("/jump?tab=cynos").text
+    assert "Can't light a cyno here" in html and "cyno jammer: Tenebrex" in html
+    client.post("/jump/jammed/2/delete", data={"csrf": "t"})
+    assert "cyno jammer: Tenebrex" not in client.get("/jump?tab=cynos").text
 
 
 # ------------------------------------------------------------------ search, feedback, ledger
@@ -418,6 +440,23 @@ def test_bulk_haul_waves_split_stacks_and_trim_the_last_wave(world):
     assert len(scraps) <= 1                                   # only the stack's last bit
 
 
+def test_last_partial_trip_uses_fewer_ore_expanders():
+    from app.services.jump import BONUS_DEFAULTS, Hauler, Item, Profile, plan_haul
+    p = Profile(1, "JF1", ship_name="Anshar", range_ly=10, fuel_per_ly=2700, cargo_m3=0, fuel_type=17889,
+                hull_fuel=2700, hull_cargo=150_000, bonus={**BONUS_DEFAULTS, "t2_expander_cargo": 0.0})
+    jf = Hauler(p, loaded_ore=3, return_econ=3)
+    assert jf.capacity > 195_000 * 1.5                       # a full trip needs all 3 ORE expanders
+    plan = plan_haul([Item("Machariel", 10, 50_000), Item("Tempest Fleet Issue", 4, 50_000)], [jf])
+    first, last = plan.loads[0], plan.loads[-1]
+    assert first.hauler.loaded_ore == 3 and first.m3 > 0
+    assert last.m3 <= 200_000 and last.hauler.loaded_ore < 3  # the small last load flies lighter
+    assert last.hauler.capacity + 1e-6 >= last.m3
+    assert last.hauler.fuel_loaded < jf.fuel_loaded          # more economizers: cheaper fuel
+    assert jf.loaded_ore == 3                                 # the pilot's own fit is untouched
+    capped = Hauler(p, loaded_ore=3, return_econ=3, capacity_override=400_000)
+    assert plan_haul([Item("X", 1, 10_000)], [capped]).loads[0].hauler.loaded_ore == 3   # typed hold size wins
+
+
 def test_bulk_haul_never_overfills_overflow_loads():
     from app.services.jump import Item, plan_haul
     # One small JF and a stack of plates that don't pack evenly: whatever doesn't fit
@@ -447,3 +486,123 @@ def test_esi_unreachable_still_plans_a_high_sec_trip(client, monkeypatch):
     monkeypatch.setattr(esi, "get", boom)
     html = client.get("/jump?tab=route&frm=jita&to=ac2e-3&trip=loaded_empty").text
     assert "AC2E-3 → Jita" in html and "round trip" in html
+
+
+def test_incursion_and_jammed_systems_are_never_landed_in(world, monkeypatch):
+    from app.services import jump
+    from app.services.jump import plan_route
+    base = plan_route(world, 30000142, 4, _profile(range_ly=10))
+    assert [lg.to.system_id for lg in base.legs] == [2, 4]            # Low2 then AC2E-3
+
+    async def fake_get(path, **kw):
+        assert path == "/incursions"
+        return [{"constellation_id": 1, "state": "established", "infested_solar_systems": [2]}]
+    monkeypatch.setattr(jump.esi, "get", fake_get)
+    assert asyncio.run(jump.refresh_incursions()) == 1
+    world.expire_all()
+    assert jump.jammed(world) == {2: "incursion (established)"}
+    r = plan_route(world, 30000142, 4, _profile(range_ly=10))
+    assert 2 not in [lg.to.system_id for lg in r.legs] and r.legs[-1].to.system_id == 4
+    # A jammed destination: land nearby and take the gates, saying why.
+    jump.set_jammed(world, 4, "Tenebrex")
+    world.commit()
+    r = plan_route(world, 30000142, 4, _profile(range_ly=10))
+    assert r.landing is not None and r.landing.system_id != 4 and "cyno-jammed" in r.landing_why
+    assert jump.jammed(world)[4] == "cyno jammer: Tenebrex"
+    jump.set_jammed(world, 4, None)
+    world.commit()
+    assert 4 not in jump.jammed(world)
+
+
+def _hangar_world(db):
+    from app.models import Asset, CharacterSkill, EntityName
+    from app.services import jump
+    jump._set_json(db, "jump:jf_types", {"Nomad": 28846, "Anshar": 28850})
+    jump._set_json(db, "jump:ship:28846", {"name": "Nomad", "range": 5.0, "fuel": 10000,
+                                           "fuel_type": 17889, "cargo": 100000,
+                                           "req": {"29029": 1, "20524": 5}})
+    jump._set_json(db, "jump:ship:28850", {"name": "Anshar", "range": 5.0, "fuel": 10000,
+                                           "fuel_type": 17888, "cargo": 100000,
+                                           "req": {"29029": 1, "20526": 5}})
+    for i, n in ((29029, "Jump Freighters"), (20524, "Minmatar Freighter"),
+                 (20526, "Gallente Freighter"), (28846, "Nomad"), (28850, "Anshar"),
+                 (5, "Prototype Jump Drive Economizer"), (6, "ORE Expanded Cargohold")):
+        db.add(EntityName(entity_id=i, name=n, category="inventory_type"))
+    db.add(CharacterSkill(character_id=1, skill_id=29029, active_level=4))
+    db.add(CharacterSkill(character_id=1, skill_id=20524, active_level=5))
+    db.add(CharacterSkill(character_id=1, skill_id=20526, active_level=3))
+    hull = dict(owner_type="character", owner_id=1, quantity=1, location_id=30000142,
+                is_singleton=True, site_id=30000142)
+    db.add(Asset(item_id=100, type_id=28846, **hull))
+    db.add(Asset(item_id=200, type_id=28846, **hull))
+    lo = dict(owner_type="character", owner_id=1, quantity=1, is_singleton=True, site_id=30000142)
+    db.add(Asset(item_id=101, type_id=5, location_id=100, location_flag="LoSlot0", **lo))
+    for k in range(3):
+        db.add(Asset(item_id=201 + k, type_id=6, location_id=200, location_flag=f"LoSlot{k}", **lo))
+    db.commit()
+
+
+def test_hangar_knows_what_a_pilot_can_fly_and_owns(client, world):
+    from app.services import jf_fleet, jump
+    _hangar_world(world)
+    h = {x["name"]: x for x in jf_fleet.hangar(world, 1, picked_item=200)}
+    assert h["Nomad"]["can_fly"] and not h["Anshar"]["can_fly"]
+    assert h["Anshar"]["missing"] == [("Gallente Freighter", 5, 3)]
+    fits = {x["item_id"]: (x["fit"], x["picked"]) for x in h["Nomad"]["hulls"]}
+    assert fits[100][0]["economizer"] == 1 and fits[200] == ({"economizer": 0, "ore": 3, "t2": 0}, True)
+    # The hull being flown wins when nothing is picked; a picked hull wins over it.
+    assert jump.detect_ship(world, 1, flying=200)[3] == 200
+    assert jump.detect_ship(world, 1, item_id=100, flying=200)[1]["economizer"] == 1
+    html = client.get("/jump?tab=pilots").text
+    assert "images.evetech.net/types/28846/render" in html and "Needs Gallente Freighter 5" in html
+    assert "share location" in html                       # no location scope yet
+
+
+def test_picking_a_hull_saves_it_and_route_starts_where_the_jf_is(client, world):
+    from app.models import JumpPilot
+    from app.services import jf_fleet, jump
+    _hangar_world(world)
+    client.post("/jump/pilots/1", data={"csrf": "t", "ship": "i:200", "enabled": "1",
+                                        "fit_mode": "auto"})
+    world.expire_all()
+    jp = world.get(JumpPilot, 1)
+    assert jp.ship_item_id == 200 and jp.ship_type_id == 28846
+    jump._set_json(world, jf_fleet.live_key(1), {
+        "system": "Low1", "system_id": 1, "place": None, "ship": "Capsule", "ship_type_id": 670,
+        "ship_item_id": 9, "in_jf": False, "online": True, "at": "2026-11-29T00:00:00+00:00"})
+    world.commit()
+    html = client.get("/jump?tab=route").text
+    assert 'name="frm" value="Low1"' in html and "not in a JF" in html
+    assert 'name="frm" value="Jita"' in client.get("/jump?tab=route&frm=jita&to=low2").text
+
+
+def test_automatic_picks_a_hull_the_pilot_can_fly(client, world):
+    from app.models import Asset, JumpPilot
+    from app.services import jump
+    _hangar_world(world)
+    # An Anshar (can't fly: Gallente Freighter 3) with a lower item id than the Nomads.
+    world.add(Asset(item_id=50, type_id=28850, owner_type="character", owner_id=1, quantity=1,
+                    location_id=30000142, is_singleton=True, site_id=30000142))
+    jp = world.get(JumpPilot, 1)
+    jp.ship_type_id = None
+    world.commit()
+    assert jump.detect_ship(world, 1)[0] == 28846           # a Nomad, not the Anshar
+    assert jump.can_fly(world, 1, 28850) is False and jump.can_fly(world, 1, 28846)
+    html = client.get("/jump?tab=pilots").text
+    assert "→ <strong>Nomad</strong>" in html
+
+
+def test_jf_positions_from_live_location_or_the_parked_hull(world):
+    from app.models import Character, JumpPilot
+    from app.services import jf_fleet, jump
+    world.add(Character(character_id=1, name="Hauler"))
+    world.add(JumpPilot(character_id=1))
+    world.commit()
+    _hangar_world(world)
+    p = jump.profiles(world)[0]
+    assert jf_fleet.positions(world, [p]) == {1: {"system_id": 30000142, "system": "Jita", "how": "parked"}}
+    jump._set_json(world, jf_fleet.live_key(1), {"system": "Low2", "system_id": 2, "in_jf": True,
+                                                 "at": "2026-11-29T00:00:00+00:00"})
+    pos = jf_fleet.positions(world, [p])
+    assert pos[1]["system"] == "Low2" and pos[1]["how"] == "flying"
+    assert jf_fleet.positions_label({1: pos[1], 2: pos[1], 3: {"system": "Jita"}}) == "Low2 ×2, Jita"

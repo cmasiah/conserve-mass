@@ -1,12 +1,15 @@
+import asyncio
 import logging
 from contextlib import asynccontextmanager
 from pathlib import Path
 
 from fastapi import FastAPI, Request
+from fastapi.exception_handlers import http_exception_handler
 from fastapi.responses import JSONResponse, RedirectResponse
 from fastapi.staticfiles import StaticFiles
 from sqlalchemy import text
 from sqlalchemy.exc import OperationalError
+from starlette.exceptions import HTTPException as StarletteHTTPException
 from starlette.middleware.sessions import SessionMiddleware
 
 from app.config import APP_NAME, APP_VERSION, get_settings
@@ -15,8 +18,13 @@ from app.discord_bot import bot
 from app.esi.client import close_client
 from app.jobs import scheduler
 from app.logbuffer import setup_logging
+from app.services import mfg
 from app.security import LoginRequired
+from app.web.routes import manufacturing as mfg_routes
+from app.web.routes import market as market_routes
 from app.web.routes import assets as assets_routes, auth, jump as jump_routes, industry, logs, pages, settings as settings_routes
+from app.web.routes import bulk as bulk_routes
+from app.web.routes import hauls as hauls_routes
 from app.web.templating import templates
 
 settings = get_settings()
@@ -36,7 +44,9 @@ async def lifespan(_app: FastAPI):
     log.info("ESI User-Agent: %s", settings.user_agent)
     scheduler.start()
     bot.start_background()
+    warm = asyncio.get_running_loop().run_in_executor(None, mfg.warm_caches)
     yield
+    warm.cancel()
     scheduler.shutdown()
     await bot.stop()
     await close_client()
@@ -94,6 +104,33 @@ def error_page(request: Request, status: int, *, icon: str, title: str, message:
     }, status_code=status)
 
 
+# A POST-only page opened with GET (refreshing after a form, the back button, a restart
+# mid-click): go to the page it belongs to instead of a bare "Method Not Allowed".
+GET_HOMES = {"/jump/haul": "/jump?tab=haul"}
+
+
+def _get_home(path: str) -> str:
+    if path in GET_HOMES:
+        return GET_HOMES[path]
+    from starlette.routing import Match
+    parts = path.rstrip("/").split("/")
+    while len(parts) > 1:
+        parts.pop()
+        cand = "/".join(parts) or "/"
+        scope = {"type": "http", "path": cand, "method": "GET"}
+        if any(r.matches(scope)[0] == Match.FULL for r in app.routes if hasattr(r, "matches")):
+            return cand
+    return "/"
+
+
+@app.exception_handler(StarletteHTTPException)
+async def _http_error(request: Request, exc: StarletteHTTPException):
+    if (exc.status_code == 405 and request.method in ("GET", "HEAD")
+            and "text/html" in request.headers.get("accept", "")):
+        return RedirectResponse(_get_home(request.url.path), status_code=303)
+    return await http_exception_handler(request, exc)
+
+
 @app.exception_handler(OperationalError)
 async def _db_error(request: Request, exc: OperationalError):
     if is_locked_error(exc):
@@ -124,9 +161,13 @@ def healthz():
 
 
 app.include_router(auth.router)
+app.include_router(hauls_routes.router)  # Hauls page + bulk job page (before bulk/pages)
+app.include_router(bulk_routes.router)   # before pages: /contracts/bulk vs /contracts/{id}
 app.include_router(pages.router)
 app.include_router(logs.router)
 app.include_router(industry.router)
 app.include_router(assets_routes.router)
+app.include_router(mfg_routes.router)
+app.include_router(market_routes.router)
 app.include_router(jump_routes.router)
 app.include_router(settings_routes.router)

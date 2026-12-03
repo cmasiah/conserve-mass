@@ -4,7 +4,7 @@
 .char-tabs a:hover { text-decoration: none; color: var(--text); }
 .char-info td { vertical-align: middle; }
 .implant-list { display: flex; flex-wrap: wrap; gap: 4px; margin-top: 4px; max-width: 460px; }
-.implant-list span { background: var(--panel-2); border: 1px solid var(--line); border-radius: 5px;
+.implant-list > span { background: var(--panel-2); border: 1px solid var(--line); border-radius: 5px;
   padding: 1px 7px; font-size: 12px; white-space: nowrap; }
 .attr-grid { display: flex; gap: 10px; font-variant-numeric: tabular-nums; white-space: nowrap; }
 .attr .muted { font-size: 11px; text-transform: uppercase; letter-spacing: .04em; }
@@ -12,3 +12,214 @@
 .can-jump { color: var(--ok); }
 .relink-card { margin-bottom: 12px; border-color: rgba(255, 176, 32, .35); }
 .relink-card ol { margin: 8px 0 6px 18px; padding: 0; line-height: 1.9; }
+
+/* Add characters: one card, then Member / Director+ */
+.add-chars { display: flex; align-items: center; gap: 16px; flex-wrap: wrap; margin-bottom: 18px; }
+.add-chars .link-head { flex: 1; display: flex; flex-direction: column; align-items: flex-start; text-align: left; gap: 2px; }
+.role-dialog { max-width: 640px; width: 92vw; background: var(--panel); color: var(--text);
+  border: 1px solid var(--line); border-radius: 10px; padding: 20px; }
+.role-dialog::backdrop { background: rgba(0, 0, 0, .55); }
+.role-choices { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+@media (max-width: 640px) { .role-choices { grid-template-columns: 1fr; } }
+.role-choice { display: flex; flex-direction: column; gap: 6px; padding: 14px; border: 1px solid var(--line);
+  border-radius: 8px; background: var(--panel-2); color: var(--text); text-decoration: none; }
+.role-choice:hover { border-color: var(--accent); text-decoration: none; }
+.role-choice .pill { align-self: flex-start; }
+tr.quiet td:not(:last-child) { opacity: .6; }
+/* Same footprint on every tab: full width, the character column always the same size, so
+   names don't jump around when you switch tabs. */
+table.chars-table { width: 100%; }
+table.chars-table > thead > tr > th:first-child { width: 210px; }
+table.chars-table td:first-child { overflow: hidden; text-overflow: ellipsis; max-width: 210px; }
+
+/* Implants: attribute ones condensed to "Per +5" in a tight block, named hardwirings gold-edged */
+.implant-list .imp-attr { font-size: 10px; font-weight: 700; text-transform: uppercase; letter-spacing: .04em; color: var(--muted); }
+.implant-list .imp-special { border-color: rgba(232, 163, 60, .7); box-shadow: 0 0 0 1px rgba(232, 163, 60, .15); }
+/* Tabs keep one footprint: fixed columns and row height, so switching tabs only changes
+   what's in the cells. */
+#char-tab { transition: min-height .1s; }
+table.char-info { table-layout: fixed; }
+.char-info > tbody > tr > td { height: 60px; white-space: nowrap; }
+/* Hardwirings stack three high, then start a new column, so every one stays visible. */
+.char-info .implant-list { display: grid; grid-auto-flow: column; grid-template-rows: repeat(3, auto);
+  gap: 2px 4px; overflow: hidden; max-width: none; align-content: center; }
+.char-info .implant-list > span { font-size: 10.5px; padding: 0 5px; line-height: 13px; border-radius: 4px; }
+[data-tab=implants] .char-info > tbody > tr > td { padding-top: 4px; padding-bottom: 4px; }
+[data-tab=implants] .char-info th:nth-child(1) { width: 240px; }
+[data-tab=implants] .char-info th:nth-child(2) { width: auto; }
+[data-tab=implants] .char-info th:nth-child(3) { width: 150px; }
+[data-tab=implants] .char-info th:nth-child(4) { width: 120px; }
+[data-tab=implants] .char-info th:nth-child(5) { width: 210px; }
+[data-tab=skills] .char-info th:nth-child(n+2):nth-child(-n+6) { width: auto; }
+[data-tab=skills] .char-info th:nth-child(7) { width: 150px; }
+[data-tab=queues] .char-info th:nth-child(1) { width: 240px; }
+[data-tab=queues] .char-info th:nth-child(2) { width: auto; }
+[data-tab=queues] .char-info th:nth-child(3) { width: 170px; }
+[data-tab=queues] .char-info th:nth-child(4) { width: 110px; }
+[data-tab=queues] .char-info th:nth-child(5) { width: 170px; }
+[data-tab=queues] .char-info th:nth-child(6) { width: 78px; }
+[data-tab=skills] .char-info th:nth-child(1) { width: 240px; }
+.char-info td .tgl { transition: background .2s, border-color .2s; }
+.char-info tr { transition: opacity .2s; }
+.qa-form button.tgl { min-width: 50px; padding-left: 8px; padding-right: 8px; }
+.imp-line { display: flex; align-items: center; gap: 8px; min-width: 0; }
+.imp-n { flex: none; }
+.char-info .imp-line .implant-list { margin-top: 0; min-width: 0; }
+[data-tab=implants] .char-info td:nth-child(4) { overflow: hidden; text-overflow: ellipsis; }
+.char-info .attr-grid { gap: 7px; }
+.implant-list .imp-attr { margin-right: 2px; }
+
+/* A full +5 attribute set: the character glows gently */
+@keyframes set-glow { 0%, 100% { box-shadow: inset 3px 0 0 rgba(232,163,60,.9), 0 0 0 rgba(232,163,60,0); }
+  50% { box-shadow: inset 3px 0 0 #ffcf7a, 0 0 14px rgba(232,163,60,.35); } }
+tr.full-set > td:first-child { animation: set-glow 2.4s ease-in-out infinite;
+  background: linear-gradient(90deg, rgba(232,163,60,.14), rgba(232,163,60,0) 80%); }
+tr.full-set > td:first-child img { box-shadow: 0 0 0 2px rgba(232,163,60,.8), 0 0 10px rgba(232,163,60,.6); }
+.set-pill { color: #ffd9a0; border-color: rgba(232,163,60,.6); background: rgba(232,163,60,.12); }
+@media (prefers-reduced-motion: reduce) { tr.full-set > td:first-child { animation: none; } }
+
+/* The five attribute implants as one compact 3 x 2 block: "Per+5 Mem+5 Wil+5 / Int+5 Cha+5" */
+.imp-attrs { flex: none; display: grid; grid-template-columns: repeat(3, auto); gap: 1px 6px;
+  padding: 2px 6px; border: 1px solid var(--line); border-radius: 6px; background: var(--panel-2);
+  font-size: 11px; line-height: 16px; font-variant-numeric: tabular-nums; cursor: help; }
+.imp-attrs .ia b { font-weight: 700; font-size: 10px; letter-spacing: .03em; color: var(--muted);
+  text-transform: uppercase; margin-right: 1px; }
+.imp-attrs-set { border-color: rgba(232,163,60,.55); background: rgba(232,163,60,.08); }
+.imp-attrs-set .ia b { color: #e8c48a; }
+
+/* Clicking a character opens its detail card */
+tr.char-row, td.char-open { cursor: pointer; }
+td.char-open:hover { color: var(--accent-2); }
+.char-card-dialog { width: min(980px, 95vw); max-height: 90vh; padding: 0; overflow: auto;
+  background: var(--panel); color: var(--text); border: 1px solid var(--line); border-radius: 12px;
+  box-shadow: 0 20px 60px rgba(0,0,0,.55); }
+.char-card-dialog::backdrop { background: rgba(0, 0, 0, .6); }
+.cc-loading { padding: 40px; text-align: center; }
+.cc-head { display: flex; gap: 16px; align-items: flex-start; padding: 18px 20px;
+  border-bottom: 1px solid var(--line); position: sticky; top: 0; background: var(--panel); z-index: 1; }
+.cc-portrait { border-radius: 10px; flex: none; border: 1px solid var(--line); }
+.cc-head.full-set .cc-portrait { box-shadow: 0 0 0 2px rgba(232,163,60,.8), 0 0 16px rgba(232,163,60,.5); }
+.cc-title { flex: 1; min-width: 0; }
+.cc-title h2 { margin: 2px 0 4px; font-size: 20px; }
+.cc-pills { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; }
+.cc-note { margin-top: 6px; }
+.cc-close { flex: none; }
+.cc-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; padding: 16px 20px 20px; }
+@media (max-width: 760px) { .cc-grid { grid-template-columns: 1fr; } }
+.cc-sec { background: var(--panel-2); border: 1px solid var(--line); border-radius: 10px; padding: 12px 14px; min-width: 0; }
+.cc-sec h3 { margin: 0 0 10px; font-size: 14px; }
+.cc-attrs { width: 100%; border-collapse: collapse; font-variant-numeric: tabular-nums; font-size: 13px; }
+.cc-attrs th, .cc-attrs td { padding: 3px 6px; border-bottom: 1px solid var(--line); }
+.cc-attrs th { font-weight: 600; color: var(--muted); font-size: 11px; text-transform: uppercase; }
+.cc-attrs .num { text-align: right; }
+.cc-remap { margin-top: 10px; line-height: 1.6; }
+.cc-imps { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 4px; }
+.cc-imps-tight { margin-top: 6px; gap: 2px; }
+.cc-imp { display: flex; align-items: center; gap: 8px; font-size: 13px; padding: 3px 6px;
+  border: 1px solid transparent; border-radius: 6px; }
+.cc-imps-tight .cc-imp { font-size: 12px; padding: 1px 4px; }
+.cc-imp-special { border-color: rgba(232,163,60,.55); background: rgba(232,163,60,.06); }
+.cc-desig { flex: none; min-width: 44px; text-align: center; font-size: 11px; font-weight: 700;
+  font-variant-numeric: tabular-nums; padding: 0 5px; border-radius: 5px; line-height: 18px;
+  background: rgba(79,179,217,.14); color: #9fd6ec; border: 1px solid rgba(79,179,217,.3); }
+.cc-desig-special { background: rgba(232,163,60,.14); color: #ffd9a0; border-color: rgba(232,163,60,.45); }
+.cc-desig-other { background: transparent; color: var(--muted); border-color: var(--line); }
+.cc-imp-name { min-width: 0; overflow-wrap: anywhere; }
+.cc-queue { grid-row: span 2; }
+.cc-q { margin: 0; padding: 0; list-style: none; max-height: 420px; overflow: auto; counter-reset: q; }
+.cc-q li { display: grid; grid-template-columns: 1fr auto; gap: 2px 10px; padding: 4px 6px;
+  border-bottom: 1px solid var(--line); font-size: 13px; }
+.cc-q li .queue-meter { grid-column: 1 / -1; max-width: none; margin-top: 3px; }
+.cc-q-now { background: rgba(79,179,217,.08); border-radius: 6px; }
+.cc-q-when { font-size: 12px; white-space: nowrap; }
+.cc-jump { margin: 6px 0 10px; line-height: 1.6; }
+.cc-jcs { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 8px; }
+.cc-jc { border: 1px solid var(--line); border-radius: 8px; padding: 8px 10px; background: var(--panel); }
+.char-card-dialog:focus, .char-card-dialog:focus-visible { outline: none; }
+
+/* Queues: the skill in training shifts from grey to green as it nears the end, and pulses
+   in its last 5% (or hour). */
+.fin { font-weight: 600; color: color-mix(in srgb, #5ee37a var(--p), var(--muted)); }
+.fin-soon { animation: fin-pulse 1.6s ease-in-out infinite; text-shadow: 0 0 8px rgba(94,227,122,.6); }
+@keyframes fin-pulse { 50% { opacity: .55; } }
+.meter-soon > span { background-image: linear-gradient(90deg, var(--ok), #a6f5b5, var(--ok));
+  background-size: 200% 100%; animation: meter-shine 1.4s linear infinite; }
+@keyframes meter-shine { to { background-position: -200% 0; } }
+/* Queue running out: amber (30 days) to orange (15) to red (5), smoothly; red pulses. */
+.qheat { font-weight: 600; color: hsl(var(--qh) 90% 62%); }
+.qheat-danger { text-shadow: 0 0 6px hsl(var(--qh) 90% 50% / .45); }
+.qheat-extreme { padding: 1px 7px; border-radius: 6px; background: hsl(var(--qh) 85% 50% / .16);
+  border: 1px solid hsl(var(--qh) 85% 55% / .5); animation: qheat-pulse 1.2s ease-in-out infinite; }
+@keyframes qheat-pulse { 50% { box-shadow: 0 0 10px hsl(var(--qh) 90% 55% / .6); } }
+.q-hint { display: block; white-space: normal; line-height: 1.3; margin-top: 3px; }
+@media (prefers-reduced-motion: reduce) { .fin-soon, .meter-soon > span, .qheat-extreme { animation: none; } }
+
+/* Cerebral accelerator: a cyan glow on the portrait, and its time left */
+@keyframes accel-glow { 0%, 100% { box-shadow: 0 0 0 2px rgba(79,179,217,.75), 0 0 6px rgba(79,179,217,.4); }
+  50% { box-shadow: 0 0 0 2px #8fe3ff, 0 0 14px rgba(120,220,255,.8); } }
+img.accel-glow { animation: accel-glow 2s ease-in-out infinite; }
+.accel-pill { display: inline-block; margin-left: 4px; padding: 0 6px; border-radius: 6px; font-size: 11px;
+  font-weight: 600; line-height: 17px; color: #9fe6ff; background: rgba(79,179,217,.14);
+  border: 1px solid rgba(79,179,217,.45); font-variant-numeric: tabular-nums; }
+.accel-text { color: #9fe6ff; }
+.cc-accel { margin-top: 8px; display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; }
+.acc-set { flex-basis: 100%; }
+.acc-form { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; margin-top: 6px; }
+.acc-form .muted { flex-basis: 100%; }
+@media (prefers-reduced-motion: reduce) { img.accel-glow { animation: none; } }
+
+/* Character cell: name on top, badges (accelerator countdown, +5 set, admin) underneath,
+   so a long name never pushes them out of sight. */
+.char-info td.who-cell { white-space: normal; }
+.who { display: flex; align-items: center; gap: 8px; min-width: 0; }
+.who > img { flex: none; }
+.who-txt { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.who-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.who-tags { display: flex; flex-wrap: wrap; gap: 3px; align-items: center; }
+.who-tags .accel-pill { margin-left: 0; }
+.who-tags .pill { font-size: 10.5px; line-height: 15px; padding: 0 6px; }
+/* Attributes as a tight 3 x 2 block; Remap and Clones may wrap to a second line. */
+.char-info .attr-grid { display: grid; grid-template-columns: repeat(3, auto); gap: 0 8px;
+  justify-content: start; font-size: 12px; line-height: 17px; }
+[data-tab=implants] .char-info td:nth-child(4),
+[data-tab=implants] .char-info td:nth-child(5) { white-space: normal; line-height: 1.3; }
+/* A set one implant short: red marker in the box */
+.imp-attrs-gap { position: relative; }
+.imp-attrs-gap::after { content: ""; position: absolute; top: -3px; right: -3px; width: 7px; height: 7px; border-radius: 50%;
+  background: var(--bad); box-shadow: 0 0 0 2px var(--panel); }
+.imp-attrs .ia-gap { color: var(--bad); cursor: help; }
+.imp-attrs .ia-gap b { color: var(--bad); }
+.imp-filter-bar { display: flex; align-items: center; gap: 10px; margin: 0 0 8px; }
+/* Training speed badge on Queues */
+.sph { display: inline-flex; align-items: center; gap: 3px; margin-left: 6px; padding: 1px 7px; border-radius: 999px; font-size: 11px;
+  border: 1px solid var(--line); background: var(--panel-2); color: var(--muted); font-variant-numeric: tabular-nums; cursor: help; vertical-align: 1px; }
+.sph-boost { color: #e8c48a; border-color: rgba(232,163,60,.55); background: rgba(232,163,60,.1); font-weight: 600; }
+.sph-low { color: var(--bad); border-color: rgba(248,81,73,.45); background: rgba(248,81,73,.08); }
+.sph b { font-weight: 700; }
+/* Character card: Overview / Scopes tabs (radio-driven, no script needed) */
+.cc-tab-r { position: absolute; opacity: 0; pointer-events: none; }
+.cc-tabs { display: flex; gap: 4px; margin: 10px 0 12px; border-bottom: 1px solid var(--line); }
+.cc-tabs label { padding: 6px 12px; border-radius: 8px 8px 0 0; cursor: pointer; color: var(--muted); font-size: 13px; border: 1px solid transparent; border-bottom: 0; }
+.cc-r1:checked ~ .cc-tabs label[for^="cc-t1"], .cc-r2:checked ~ .cc-tabs label[for^="cc-t2"] { color: var(--text); background: var(--panel-2); border-color: var(--line); }
+.cc-pane { display: none; }
+.cc-r1:checked ~ .cc-p1 { display: grid; }
+.cc-r2:checked ~ .cc-p2 { display: block; }
+.cc-sc-n { font-weight: 700; color: #e8c48a; margin-left: 4px; }
+.cc-sc-n.short { color: #f0883e; }
+.cc-sc-h { font-size: 12px; text-transform: uppercase; letter-spacing: .05em; margin: 12px 0 6px; }
+.cc-sc-list { list-style: none; margin: 0; padding: 0; display: grid; gap: 5px; }
+.cc-sc-list li { display: flex; flex-direction: column; gap: 1px; padding-left: 18px; position: relative; }
+.cc-sc-list li.ok::before { content: "✓"; position: absolute; left: 0; color: #e8c48a; }
+.cc-sc-list li.miss::before { content: "✕"; position: absolute; left: 0; color: var(--bad); }
+.cc-sc-list li.miss .mono { color: var(--bad); }
+.cc-sc-list li.ok .mono { color: #e8c48a; }
+.cc-gap { margin: 0 0 8px; padding: 8px 10px; border-radius: 8px; border: 1px solid rgba(248,81,73,.45); background: rgba(248,81,73,.08); }
+.cc-tabs { margin: 10px 20px 0; }
+.cc-scopes { padding: 12px 20px 20px; }
+/* Extra ESI permissions: which optional groups every link asks for */
+.extra-scopes { margin-bottom: 12px; }
+.extra-scopes .link-head { display: flex; flex-direction: column; gap: 2px; margin-bottom: 8px; }
+.group-list { display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: 8px; }
+.group-row { align-items: flex-start; gap: 8px; padding: 8px; border: 1px solid var(--line); border-radius: 8px; }
+.group-row:has(input:checked) { border-color: var(--accent); }
+.group-row .mono { word-break: break-all; }

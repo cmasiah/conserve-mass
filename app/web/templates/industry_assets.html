@@ -1,6 +1,6 @@
 {% extends "base.html" %}
 {% from "partials/sync.html" import sync_now %}
-{% from "partials/clip.html" import copy_button, clip_script, watch_btn %}
+{% from "partials/clip.html" import copy_button, clip_script, watch_btn, type_icon %}
 {% block title %}Assets · {{ APP_NAME }}{% endblock %}
 {% block head %}<link rel="stylesheet" href="/static/assets.css?v={{ ASSET_V }}">{% endblock %}
 {% block content %}
@@ -13,7 +13,7 @@
   <span class="small muted">{{ total_stacks }} stacks tracked · <span class="watch-count">{{ watch_count }} watched place{{ 's' if watch_count != 1 }}</span></span>
   <span class="spacer"></span>
   <a class="btn" href="/industry/materials">Materials →</a>
-  {{ sync_now(sync_feeds, "/industry/sync-now", csrf, now, back="/industry/assets") }}
+  {{ sync_now(sync_feeds, "/industry/sync-now", csrf, now, back="/industry/assets", only=["Assets"]) }}
 </div>
 
 <div class="assets-layout">
@@ -28,7 +28,7 @@
       <input type="search" id="place-q" placeholder="Find a structure, division or container…" autocomplete="off">
       <form method="get" class="who-form">
         {% for k, v in [('q', q), ('kind', kind), ('watched', watched)] %}{% if v %}<input type="hidden" name="{{ k }}" value="{{ v }}">{% endif %}{% endfor %}
-        <select name="who" onchange="this.form.submit()" title="Whose assets to show">
+        <select name="who" title="Whose assets to show">
           <option value="" {{ 'selected' if not who }}>Everyone's</option>
           <option value="corp" {{ 'selected' if who == 'corp' }}>Corp hangars only</option>
           <option value="personal" {{ 'selected' if who == 'personal' }}>Personal only (all characters)</option>
@@ -38,11 +38,27 @@
         </select>
       </form>
     </div>
-    <div class="small muted places-hint">☆ watch for stockpiles · 📌 pin a system to the top</div>
+    <details class="watched-strip">
+      <summary class="ws-head small"><strong>★ Watched for stockpiles</strong> <span class="pill small ws-n">{{ watches | length }}</span>
+        <span class="muted">· counted on Materials</span></summary>
+      {% if watches %}<div class="ws-list">{% for w in watches %}
+          <span class="ws-item" title="{{ w.label }}">
+            <span class="ws-label">{{ w.label or w.kind }}</span>
+            <form class="inline watch-form" method="post" action="/industry/assets/watch">
+              <input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="kind" value="{{ w.kind }}">
+              <input type="hidden" name="target" value="{{ w.target_id }}"><input type="hidden" name="owner_id" value="{{ w.owner_id or 0 }}">
+              <input type="hidden" name="division" value="{{ w.division }}"><input type="hidden" name="label" value="{{ w.label }}">
+              <input type="hidden" name="back" value="{{ here }}">
+              <button class="ws-x" title="Stop watching {{ w.label }}">✕</button></form></span>
+        {% endfor %}</div>
+      {% else %}<div class="small muted">Nothing yet. Click ☆ on the left of any system, structure, division or container to count it on Materials.</div>{% endif %}
+      <div class="small muted ws-key"><span class="star on">★</span> watched · <span class="star inherited">★</span> inside a watched place · <span class="star partial">☆</span> something inside is watched</div>
+    </details>
     <div id="places-tree" class="places-tree">
     {% for s in tree %}
       <section class="place-sys {{ 'pinned' if s.pinned }}" data-sys="{{ s.name }}" data-text="{{ s.name | lower }}">
-        <div class="sys-head">
+        <div class="sys-head prow {{ 'watched' if s.watched }}">
+          <span class="pstar">{% if s.system_id %}{{ watch_btn(csrf, 'system', s.system_id, s.name ~ ' (whole system)', s.watched, here, partial=s.partial) }}{% endif %}</span>
           <button type="button" class="sys-toggle" aria-expanded="true">
             <svg class="fold-chev" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 6l6 6-6 6"/></svg>
             <span class="fold-title">{{ s.name }}</span><span class="pill small">{{ s.count }}</span>
@@ -52,35 +68,41 @@
             <input type="hidden" name="back" value="{{ here }}">
             <button class="pin {{ 'on' if s.pinned }}" title="{{ 'Unpin' if s.pinned else 'Pin to the top' }}: {{ s.name }}" aria-pressed="{{ 'true' if s.pinned else 'false' }}">📌</button>
           </form>
-          {% if s.system_id %}{{ watch_btn(csrf, 'system', s.system_id, s.name ~ ' (whole system)', s.watched, here) }}{% endif %}
         </div>
         <div class="sys-body">
-        {% for st in s.sites %}
+        {% for st in s.sites %}{% set st_cov = s.name if s.watched else '' %}
           <details class="place-site" data-site="{{ st.id }}" data-text="{{ st.name | lower }}" {{ 'open' if st.id == site else '' }}>
-            <summary>
-              {{ watch_btn(csrf, 'site', st.id, st.name, st.watched, here, covered_by=s.name if s.watched else '') }}
+            <summary class="prow {{ 'watched' if st.watched else ('covered' if st_cov) }}">
+              <span class="pstar">{{ watch_btn(csrf, 'site', st.id, st.name, st.watched, here, covered_by=st_cov, partial=st.partial) }}</span>
+              {% if st.owners %}<span class="tl tl-site" aria-hidden="true"></span>{% endif %}
+              <span class="pchev" aria-hidden="true"></span>
               <a href="{{ link(site=st.id) }}" class="{{ 'sel' if st.id == site and not owner }}">{{ st.name }}</a>
               <span class="muted small">{{ st.count }}</span>
             </summary>
-            {% for o in st.owners %}
-              <div class="place-owner" data-text="{{ o.label | lower }}">
+            {% for o in st.owners %}{% set o_cov = st.name if st.watched else st_cov %}{% set o_last = loop.last %}
+              <div class="own-grp">
+              <div class="place-owner prow {{ 'watched' if o.watched else ('covered' if o_cov) }}" data-text="{{ o.label | lower }}">
+                <span class="tl tl-own {{ 'last' if o_last }} {{ 'kids' if o.containers }}" aria-hidden="true"></span>
+                <span class="pstar">
                 {% if o.type == 'corporation' and o.division %}
-                  {{ watch_btn(csrf, 'division', st.id, st.name ~ ' › ' ~ o.label, o.watched, here, o.id, o.division, covered_by=(st.name if st.watched else (s.name if s.watched else ''))) }}
+                  {{ watch_btn(csrf, 'division', st.id, st.name ~ ' › ' ~ o.label, o.watched, here, o.id, o.division, covered_by=o_cov, partial=o.partial) }}
                 {% elif o.type == 'character' %}
-                  {{ watch_btn(csrf, 'personal', st.id, st.name ~ ' › ' ~ o.label, o.watched, here, o.id, covered_by=(st.name if st.watched else (s.name if s.watched else ''))) }}
-                {% else %}<span class="star-pad"></span>{% endif %}
+                  {{ watch_btn(csrf, 'personal', st.id, st.name ~ ' › ' ~ o.label, o.watched, here, o.id, covered_by=o_cov, partial=o.partial) }}
+                {% endif %}</span>
                 <a href="{{ link(site=st.id, owner=o.type ~ ':' ~ o.id, division=o.division) }}"
                    class="{{ 'sel' if owner == o.type ~ ':' ~ o.id and division == o.division and st.id == site and not container }}">{{ o.label }}</a>
                 <span class="muted small">{{ o.count }}</span>
               </div>
-              {% for c in o.containers %}
-                <div class="place-cont" data-text="{{ c.label | lower }}">
-                  {{ watch_btn(csrf, 'container', c.id, st.name ~ ' › ' ~ c.label, c.watched, here, covered_by=(o.label if o.watched else (st.name if st.watched else (s.name if s.watched else '')))) }}
+              {% for c in o.containers %}{% set c_cov = o.label if o.watched else o_cov %}
+                <div class="place-cont prow {{ 'watched' if c.watched else ('covered' if c_cov) }}" data-text="{{ c.label | lower }}">
+                  <span class="tl tl-cont {{ 'last' if loop.last }} {{ 'up' if not o_last }}" aria-hidden="true"></span>
+                  <span class="pstar">{{ watch_btn(csrf, 'container', c.id, st.name ~ ' › ' ~ c.label, c.watched, here, covered_by=c_cov) }}</span>
                   <a href="{{ link(site=st.id, owner=o.type ~ ':' ~ o.id, division=o.division, container=c.id) }}"
-                     class="{{ 'sel' if container == c.id }}">📦 {{ c.label }}</a>
+                     class="{{ 'sel' if container == c.id }}"><img class="cont-icon" src="https://images.evetech.net/types/{{ c.type_id }}/icon?size=32" width="16" height="16" alt="" loading="lazy" onerror="this.remove()"> {{ c.label }}</a>
                   <span class="muted small">{{ c.count }}</span>
                 </div>
               {% endfor %}
+              </div>
             {% endfor %}
           </details>
         {% endfor %}
@@ -96,11 +118,11 @@
 
   <section class="items">
     <form method="get" class="toolbar items-filter">
-      <input type="search" name="q" value="{{ q }}" placeholder="Search item name…" autofocus>
+      <input type="search" name="q" value="{{ q }}" placeholder="Search item name…">
       <input type="hidden" name="site" value="{{ site }}"><input type="hidden" name="owner" value="{{ owner }}">
       <input type="hidden" name="division" value="{{ division }}"><input type="hidden" name="container" value="{{ container }}">
       <input type="hidden" name="who" value="{{ who }}"><input type="hidden" name="kind" value="{{ kind }}">
-      <label class="small check"><input type="checkbox" name="watched" value="1" {{ 'checked' if watched }} onchange="this.form.submit()"> Watched places only</label>
+      <label class="small check"><input type="checkbox" name="watched" value="1" {{ 'checked' if watched }}> Watched places only</label>
       <button>Search</button>
       {% if q or site or owner or container or watched or who or kind %}<a class="small" href="/industry/assets">Clear</a>{% endif %}
       <span class="spacer"></span>
@@ -108,10 +130,31 @@
       <a class="small" href="/industry/assets/export.txt?{{ request.url.query }}" title="Same list as plain text, for other tools">.txt</a>
     </form>
     <div class="kind-chips">
+      <a class="tgl-link {{ 'on' if ships == 'show' else 'off' }}" role="switch" aria-checked="{{ 'true' if ships == 'show' else 'false' }}"
+         href="{{ link(site, owner, division, container) }}&ships={{ 'show' if ships == 'hide' else 'hide' }}"
+         title="Assembled ships, with what's fitted and in their holds: click to {{ 'include' if ships == 'hide' else 'leave out' }}"><i></i>Include fitted ships{% if ships == 'hide' and hidden_ships %} <span class="muted">({{ hidden_ships }} left out)</span>{% endif %}</a>
+      <a class="chip" href="/industry/ships">🚀 Ship browser</a>
+      <span class="chip-sep"></span>
       {%- macro kind_link(k) -%}/industry/assets?site={{ site }}&owner={{ owner }}&division={{ division }}&container={{ container }}&watched={{ watched }}&who={{ who }}&kind={{ k }}&q={{ q | urlencode }}{%- endmacro %}
       <a class="chip {{ 'on' if not kind }}" href="{{ kind_link('') }}">All items</a>
       {% for key, spec in kinds.items() %}<a class="chip {{ 'on' if kind == key }}" href="{{ kind_link(key) }}">{{ spec[0] }}</a>{% endfor %}
     </div>
+    {% if ship_hits %}<div class="callout small ship-hits">🚀 <strong>{{ ship_hits }} assembled ship{{ 's' if ship_hits != 1 }}</strong> match "{{ q }}" by type or name.
+      <a href="/industry/ships?q={{ q | urlencode }}">See them with their fits in the Ship browser →</a></div>{% endif %}
+    {% if fit %}
+    <div class="card fit-card">
+      <div class="fit-head">{{ type_icon(fit.type_id) }} <strong>{{ fit.name or fit.type }}</strong> <span class="muted">{{ fit.type }}</span>
+        {% if fit.cyno %}<span class="pill small cyno-pill cy-{{ fit.cyno }}">{{ cyno_label[fit.cyno] }}{% if fit.ozone %} · {{ '{:,}'.format(fit.ozone) }} ozone{% endif %}</span>{% endif %}</div>
+      <div class="fit-cols">
+        <div><div class="fit-h">Fitted</div>
+          {% for g, items in fit.fitted %}<div class="fit-grp"><span class="muted small">{{ g }}</span>{% for t, n, qty in items %}<div class="fit-line">{{ type_icon(t) }} {{ n }}{% if qty > 1 %} <span class="muted">×{{ qty }}</span>{% endif %}</div>{% endfor %}</div>
+          {% else %}<div class="small muted">Nothing fitted.</div>{% endfor %}</div>
+        <div><div class="fit-h">Carried</div>
+          {% for g, items in fit.carried %}<div class="fit-grp"><span class="muted small">{{ g }}</span>{% for t, n, qty in items %}<div class="fit-line">{{ type_icon(t) }} {{ n }} <span class="muted">×{{ '{:,}'.format(qty) }}</span></div>{% endfor %}</div>
+          {% else %}<div class="small muted">Empty holds.</div>{% endfor %}</div>
+      </div>
+    </div>
+    {% endif %}
     <div class="small muted scope">
       Showing {{ lines | length }}{% if more %} of {{ lines | length + more }}{% endif %} item types · {{ shown_stacks }} stacks
       {% if scope %} in <strong>{{ scope | join(' › ') }}</strong>{% else %} across everything{% endif %}
@@ -124,7 +167,7 @@
       {% for ln in lines %}
         {% set places = ln.places | dictsort(by='value', reverse=true) %}
         <tr>
-          <td><img src="https://images.evetech.net/types/{{ ln.type_id }}/icon?size=32" width="20" height="20" alt="" loading="lazy"> {{ ln.name }}</td>
+          <td data-v="{{ ln.name }}">{{ type_icon(ln.type_id, ln.icon) }} {{ ln.name }}</td>
           <td class="num" data-v="{{ ln.quantity }}">{{ '{:,}'.format(ln.quantity) }}</td>
           <td class="num" data-v="{{ ln.stacks }}">{{ ln.stacks }}</td>
           <td class="small" data-v="{{ places[0][0] if places else '' }}">

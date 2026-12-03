@@ -48,8 +48,10 @@ class IndustrySummary:
 
 
 def _not_blocked():
+    """Couriers from issuers that aren't blocked (bulk jobs have their own summary)."""
     return Contract.issuer_id.not_in(
-        select(Customer.character_id).where(Customer.blocked.is_(True)))
+        select(Customer.character_id).where(Customer.blocked.is_(True))) & (
+        Contract.type == "courier")
 
 
 def hauling_summary(db: Session, now: datetime) -> HaulingSummary:
@@ -62,7 +64,7 @@ def hauling_summary(db: Session, now: datetime) -> HaulingSummary:
         .where(Contract.status == "in_progress", nb)).one()
     out.delivered_30d, out.reward_30d = db.execute(
         select(func.count(), func.coalesce(func.sum(Contract.reward_isk), 0))
-        .where(Contract.status.in_(FINISHED),
+        .where(Contract.status.in_(FINISHED), Contract.type == "courier",
                Contract.date_completed >= now - timedelta(days=30))).one()
     out.expiring_24h = db.scalar(select(func.count()).select_from(Contract).where(
         Contract.status == "outstanding", nb,
@@ -118,8 +120,21 @@ def attention(db: Session, now: datetime, *, bot_configured: bool, bot_ready: bo
                             .where(Notification.status == "pending")) or 0
         items.append(Attention("warn", f"Discord bot not connected ({pending} alerts pending)",
                                "/system"))
-    if update_available:
-        items.append(Attention("info", f"Update available: {latest}", "/system"))
+    # Skill queues: empty or paused, or running out within 30 days (alerts on only).
+    for r in skill_queues(db, now):
+        if r["level"] in ("ok", "muted"):
+            continue
+        ch = r["character"]
+        href = f"/characters?tab=queues#q{ch.character_id}"
+        if r["state"] == "Paused":
+            text = (f"{ch.name}'s skill queue is paused: start it, ignore the character "
+                    "(Alert off), or add Multiple Character Training if another one trains")
+        elif r["state"] == "Empty":
+            text = f"{ch.name}'s skill queue is empty"
+        else:
+            text = f"{ch.name}'s skill queue {r['state'].lower()}"
+        items.append(Attention(r["level"], text, href))
+    # An available update shows as the slide-down banner instead (base.html).
     return items
 
 
@@ -145,17 +160,32 @@ def isk_by_week(db: Session, now: datetime, weeks: int = 8) -> list[dict]:
     buckets = {d: {"start": d, "count": 0, "isk": 0.0} for d in starts}
     for done, reward in db.execute(
             select(Contract.date_completed, Contract.reward_isk).where(
-                Contract.status.in_(FINISHED), Contract.date_completed >= starts[0])):
+                Contract.status.in_(FINISHED), Contract.type == "courier",
+                Contract.date_completed >= starts[0])):
         wk = (done - timedelta(days=done.weekday())).replace(
             hour=0, minute=0, second=0, microsecond=0)
         if wk in buckets:
             buckets[wk]["count"] += 1
             buckets[wk]["isk"] += reward or 0
+    # Bulk jobs: upfront rewards when accepted, the rest when paid.
+    for done, isk in bulk_earnings(db, starts[0]):
+        wk = (done - timedelta(days=done.weekday())).replace(
+            hour=0, minute=0, second=0, microsecond=0)
+        if wk in buckets:
+            buckets[wk]["count"] += 1
+            buckets[wk]["isk"] += isk
     rows = [buckets[d] for d in starts]
     peak = max((r["isk"] for r in rows), default=0) or 1
     for r in rows:
         r["pct"] = round(100 * r["isk"] / peak)
     return rows
+
+
+def bulk_earnings(db: Session, since: datetime) -> list[tuple[datetime, float]]:
+    """(when, ISK) for bulk jobs earned since a date: upfront rewards when each contract
+    is accepted, priced-after jobs when the return is paid (see services/revenue)."""
+    from app.services.revenue import bulk_events
+    return [(w, isk) for w, isk, _job in bulk_events(db, since)]
 
 
 def top_customers(db: Session, now: datetime, limit: int = 5) -> list[dict]:
@@ -164,7 +194,8 @@ def top_customers(db: Session, now: datetime, limit: int = 5) -> list[dict]:
     q = (select(Customer.character_id, Customer.name, func.count(),
                 func.coalesce(func.sum(Contract.reward_isk), 0).label("isk"))
          .join(Contract, Contract.issuer_id == Customer.character_id)
-         .where(Contract.status.in_(FINISHED), Contract.date_completed >= month_start)
+         .where(Contract.status.in_(FINISHED), Contract.type == "courier",
+                Contract.date_completed >= month_start)
          .group_by(Customer.character_id, Customer.name)
          .order_by(func.sum(Contract.reward_isk).desc()).limit(limit))
     return [{"id": cid, "name": name or str(cid), "count": n, "isk": isk}
@@ -226,18 +257,26 @@ def skill_queues(db: Session, now: datetime) -> list[dict]:
         Character, Character.character_id == SkillQueue.character_id)
         .where(Character.track_skills.is_(True))).all()
     names = _names(db, {q.current_skill_id for q, _ in rows})
+    from app.services.charinfo import queue_heat
     out = []
     for q, ch in rows:
-        if q.length == 0:
+        heat = None
+        if not ch.queue_alerts and (q.length == 0 or q.queue_end is None):
+            state, level, order = ("Empty" if q.length == 0 else "Paused"), "muted", 5
+        elif q.length == 0:
             state, level, order = "Empty", "bad", 0
         elif q.queue_end is None:
             state, level, order = "Paused", "warn", 1
-        elif q.queue_end - now < timedelta(days=1):
-            state, level, order = "Ends soon", "warn", 2
+        elif ch.queue_alerts and (heat := queue_heat(q.queue_end - now)):
+            left = q.queue_end - now
+            when = (f"{int(left.total_seconds() // 3600)}h" if left < timedelta(days=1)
+                    else f"{left.days}d")
+            state = f"Ends in {when}"
+            level, order = {"extreme": ("bad", 2), "danger": ("warn", 3), "warn": ("info", 4)}[heat["level"]]
         else:
-            state, level, order = "Training", "ok", 3
+            state, level, order = "Training", "ok", 6
         out.append({"character": ch, "q": q, "state": state, "level": level, "order": order,
-                    "skill": names.get(q.current_skill_id) if q.current_skill_id else None})
+                    "heat": heat, "skill": names.get(q.current_skill_id) if q.current_skill_id else None})
     out.sort(key=lambda r: (r["order"], r["q"].queue_end or now, r["character"].name or ""))
     return out
 
@@ -273,5 +312,14 @@ def build(db: Session, **flags) -> dict:
             "isk_weeks": isk_by_week(db, now), "top_customers": top_customers(db, now),
             "deadlines": deadlines(db, now, limit=5), "jobs_24h": jobs_next_24h(db, now, limit=6),
             "idle": idle_characters(db), "queues": skill_queues(db, now),
-            "stock": stock_summary(db),
+            "stock": stock_summary(db), **_bulk_bits(db, now),
             "linked": db.scalar(select(func.count()).select_from(Character)) or 0}
+
+
+def _bulk_bits(db: Session, now) -> dict:
+    from app.models import BulkJob
+    from app.services import exposure
+    e = exposure.summary(db, now, days=1)
+    return {"exposure_now": e.now, "open_bulk": db.scalar(
+        select(func.count()).select_from(BulkJob).where(
+            BulkJob.status.in_(("new", "accepted", "hauling")))) or 0}

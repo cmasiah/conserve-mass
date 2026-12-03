@@ -8,7 +8,7 @@
   <span class="muted">{{ total }} job{{ 's' if total != 1 }}{% if groups | length != total %} · {{ groups | length }} line{{ 's' if groups | length != 1 }}{% endif %}</span>
   {% if ready %}<span class="pill ok">{{ ready }} ready to deliver</span>{% endif %}
   <span class="spacer"></span>
-  {{ sync_now(sync_feeds, "/industry/sync-now", csrf, now, back="/industry/jobs") }}
+  {{ sync_now(sync_feeds, "/industry/sync-now", csrf, now, back="/industry/jobs", only=["Industry jobs"]) }}
 </div>
 <div class="toolbar">
   <div class="tabs">

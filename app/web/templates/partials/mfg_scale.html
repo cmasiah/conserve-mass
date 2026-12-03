@@ -1,0 +1,14 @@
+{% if not sc %}<p class="small muted">Add something to the build first.</p>
+{% else %}
+<p class="small">Twice the build costs <strong>{{ sc.two | isk }}</strong> instead of 2 × {{ sc.one | isk }} = {{ (2 * sc.one) | isk }}:
+  <strong class="{{ 'ok-text' if sc.total > 0 else '' }}">{{ sc.total | isk }}</strong> less.
+  {% if sc.profit1 is not none and sc.profit2 is not none %}Profit {{ sc.profit1 | isk }} for one, {{ sc.profit2 | isk }} for two.{% endif %}</p>
+{% if sc.rows %}
+<table class="mfg-table scale-table sortable" data-sort-key="mfg_scale-0">
+  <thead><tr><th data-sort="text">Item</th><th class="num" data-sort="num">One build</th><th class="num" data-sort="num">Two builds</th><th class="num" data-sort="num">Saved by building two</th><th data-sort="text">Why</th></tr></thead>
+  <tbody>{% for r in sc.rows %}<tr><td>{{ r.name }}</td><td class="num">{{ r.one | isk }}</td><td class="num">{{ r.two | isk }}</td>
+    <td class="num {{ 'ok-text' if r.saved > 0 else 'bad-text' }}">{{ r.saved | isk }}</td><td class="small muted">{{ r.why }}</td></tr>{% endfor %}</tbody>
+</table>{% if sc.more %}<p class="small muted">and {{ sc.more }} smaller ones.</p>{% endif %}
+{% else %}<p class="small muted">Every item costs exactly twice as much: no savings from scale.</p>{% endif %}
+<p class="small muted">Costs per item: what's bought at its price, plus the job fees of what's made. Negative means two cost more than twice one (deeper in the order book).</p>
+{% endif %}

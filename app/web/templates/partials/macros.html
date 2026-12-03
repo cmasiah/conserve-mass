@@ -28,18 +28,18 @@
 
 {% macro contract_table(rows, now, show_customer=True) -%}
 {% if rows %}
-<table>
+<table class="sortable" data-sort-key="macros-0">
   <thead><tr>
-    <th>Status</th>{% if show_customer %}<th>Customer</th>{% endif %}
-    <th>From</th><th>To</th><th class="num">Volume</th><th class="num">Reward</th>
-    <th class="num">Collateral</th><th>Timing</th><th>Work</th>
+    <th data-sort="text">Status</th>{% if show_customer %}<th data-sort="text">Customer</th>{% endif %}
+    <th data-sort="text">From</th><th data-sort="text">To</th><th class="num" data-sort="num">Volume</th><th class="num" data-sort="num">Reward</th>
+    <th class="num" data-sort="num">Collateral</th><th data-sort="text">Timing</th><th data-sort="text">Work</th>
   </tr></thead>
   <tbody>
   {% for c in rows %}
     <tr>
       <td><a href="/contracts/{{ c.contract_id }}">{{ status_pill(c, now) }}</a></td>
       {% if show_customer %}
-      <td><a href="/customers/{{ c.issuer_id }}">{{ c.customer.name if c.customer and c.customer.name else c.issuer_id }}</a>
+      <td><a href="/customers/{{ c.issuer_id }}">{{ c.from_name }}</a>{% if c.via_name %} <span class="small muted">via {{ c.via_name }}</span>{% endif %}
         {% if c.customer and c.customer.tag %}<span class="pill small">{{ c.customer.tag }}</span>{% endif %}
         {{ silenced_pill(c.customer) }}</td>
       {% endif %}

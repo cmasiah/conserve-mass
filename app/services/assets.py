@@ -197,6 +197,18 @@ async def sync_assets() -> None:
         await resolve_types(db, watched, budget=TYPE_LOOKUPS_PER_RUN)
         await resolve_types(db, type_ids, budget=TYPE_LOOKUPS_PER_RUN // 3)
         db.commit()
+    # Haul tasks whose items have now arrived close themselves.
+    from app.services.mfg_supply import close_arrived_tasks
+    with session_scope() as db:
+        changed = close_arrived_tasks(db)
+        # Restock: haul tasks for stockpiles under their minimum, if switched on.
+        from app.models import Setting
+        from app.web.routes.assets import RESTOCK_AUTO_KEY
+        if db.get(Setting, RESTOCK_AUTO_KEY) is not None:
+            from app.services import restock
+            changed += restock.create_tasks(db)
+        if changed:
+            db.commit()
 
 
 # ------------------------------------------------------------------ watches
@@ -233,6 +245,8 @@ def toggle_watch(db: Session, kind: str, target_id: int, owner_id: int | None = 
         q = q.where(AssetWatch.owner_id == owner_id)
     existing = db.scalar(q)
     if existing:
+        from app.models.industry import PlaceTarget
+        db.execute(delete(PlaceTarget).where(PlaceTarget.watch_id == existing.id))
         db.delete(existing)
         return False
     db.add(AssetWatch(kind=kind, target_id=target_id, owner_id=owner_id,
@@ -257,6 +271,7 @@ MATERIAL_GROUPS: list[tuple[str, set[str], set[int]]] = [
                                  "Advanced Capital Construction Components",
                                  "Structure Components", "Subsystem Components"}, set()),
     ("Capital components", {"Capital Construction Components"}, set()),
+    ("Datacores", {"Datacores"}, set()),
     ("Planetary materials", set(), {42, 43}),
     ("Salvage", {"Salvaged Materials", "Ancient Salvage"}, set()),
 ]
@@ -285,6 +300,8 @@ class Line:
     group: str | None = None
     min_qty: int | None = None
     max_qty: int | None = None
+    icon: str = "icon"              # image server variant: icon | bp | bpc | skin (none)
+    where: list = field(default_factory=list)   # [(place, quantity)], biggest first
 
     @property
     def short(self) -> int:
@@ -293,6 +310,24 @@ class Line:
     @property
     def excess(self) -> int:
         return max(0, self.quantity - self.max_qty) if self.max_qty is not None else 0
+
+
+BLUEPRINT_CATEGORY, SKIN_CATEGORY = 9, 91
+
+
+def icon_variant(name: str, category: int | None, is_bpc: bool = False) -> str:
+    """Which picture the image server has: blueprints use bp / bpc (their /icon is
+    blank), SKINs have none (shown as a badge)."""
+    if category == BLUEPRINT_CATEGORY or name.endswith(" Blueprint") or name.endswith(" Blueprint (Copy)"):
+        return "bpc" if is_bpc or name.endswith("(Copy)") else "bp"
+    if category == SKIN_CATEGORY or " SKIN" in name:
+        return "skin"
+    return "icon"
+
+
+def categories(db: Session, type_ids: set[int]) -> dict[int, int | None]:
+    return {t.type_id: t.category_id for t in db.scalars(
+        select(TypeInfo).where(TypeInfo.type_id.in_(type_ids)))}
 
 
 def type_names(db: Session, type_ids: set[int]) -> dict[int, str]:
@@ -316,6 +351,12 @@ def material_lines(db: Session, scope: str) -> tuple[dict[str, list[Line]], list
     if scope != "all":
         stmt = stmt.where(watch_filter(db))
     totals = {tid: (int(qty or 0), n) for tid, qty, n in db.execute(stmt)}
+    # Goods from open bulk haul jobs are someone else's: leave them out.
+    from app.services.bulk import reserved_quantities
+    for tid, qty in reserved_quantities(db).items():
+        if tid in totals:
+            have, n = totals[tid]
+            totals[tid] = (max(0, have - qty), n)
     targets = {t.type_id: t for t in db.scalars(select(MaterialTarget))}
     type_ids = set(totals) | set(targets)
     infos = {t.type_id: t for t in db.scalars(select(TypeInfo).where(TypeInfo.type_id.in_(type_ids)))}
