@@ -165,8 +165,8 @@ form.lad button { margin-top: 4px; }
 .pk-drop-from { min-width: 220px; }
 
 /* Pickup tiles: the Product Tree card (same size, border, fill, hover and slide-in) */
-.pk-grid { display: flex; flex-wrap: wrap; gap: 12px 14px; align-items: flex-start; }
-.pk { position: relative; overflow: hidden; width: 244px; height: 61px; box-sizing: border-box; border: 1px solid var(--line); border-radius: var(--radius);
+.pk-grid { display: flex; flex-wrap: wrap; gap: 12px 14px; align-items: flex-start; justify-content: center; }
+.pk { position: relative; overflow: hidden; width: 244px; max-width: 100%; height: 61px; box-sizing: border-box; border: 1px solid var(--line); border-radius: var(--radius);
   background: linear-gradient(90deg, rgba(79,179,217,.2) var(--fill, 0%), transparent var(--fill, 0%)), var(--panel-2);
   transition: transform .12s, border-color .12s, box-shadow .12s, opacity .12s; }
 .pk:hover, .pk:focus-within { transform: translateY(-1px); border-color: var(--accent); box-shadow: 0 4px 14px rgba(0,0,0,.35); }
