@@ -438,6 +438,7 @@ async def planner(request: Request, job: int = 0, frm: str = "", to: str = "",
         price["elsewhere"] = sorted({c.end_location.name for c in open_couriers
                                      if c.contract_id in courier_ids and c.end_location and c.end_location.system_id
                                      and c.end_location.system_id != dest_id})
+        hp.attach_manifests(db, data, sel, pilots, taken)
         map_json, map_steps = hp.map_payload(db, data)
         data["timeline"] = hp.timeline(data)
     sysname = {s.system_id: s.name for s in db.scalars(select(MapSystem).where(

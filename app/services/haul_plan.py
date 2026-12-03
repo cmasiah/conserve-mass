@@ -46,6 +46,7 @@ class Stop:
     unaccepted: int = 0          # contracts there still to accept in game (planned anyway)
     unaccepted_m3: float = 0.0
     couriers: set[int] = field(default_factory=set)   # courier contract ids picked up here
+    items: dict[int, list] = field(default_factory=dict)   # type id -> [quantity, unit m3] (bulk contracts)
     custom: bool = False         # a one-off run you typed in (no contract)
     drop: int | None = None      # where this pickup's goods go (None: the plan's destination)
     mixed_drop: bool = False     # contracts here go to different places (planned to the first)
@@ -75,6 +76,11 @@ def stops_for(db: Session, job_ids: list[int], courier_ids: list[int] | None = N
         st.value += (c.value_isk if job is not None else c.collateral_isk) or 0
         st.contracts.append(c.contract_id)
         if job is not None:
+            for it in c.items:
+                if it.is_included and it.quantity:
+                    row = st.items.setdefault(it.type_id, [0, it.unit_m3 or 0])
+                    row[0] += it.quantity
+                    row[1] = row[1] or (it.unit_m3 or 0)
             st.jobs.add(job.id)
             if c.drop_system_id:
                 if st.drop is None:
@@ -370,7 +376,7 @@ def _fly_trip(db: Session, n: int, grp: list[tuple[Stop, float]], jfs: list[_JF]
             aboard[j.p.character_id] += m3 * share[j.p.character_id]
         fit_now = {j.p.character_id: smallest_fit(j.p, aboard[j.p.character_id]) for j in jfs}
         econ = [j.p.name for j in jfs if fit_now[j.p.character_id].ore == 0]
-        steps.append({"kind": "load", "at": s.system, "at_id": s.system_id, "sec": s.sec,
+        steps.append({"kind": "load", "key": s.key, "at": s.system, "at_id": s.system_id, "sec": s.sec,
                       "type_id": s.type_id, "place": s.place, "structure": s.structure,
                       "m3": round(m3), "per": per, "t": round(t, 1), "econ": econ,
                       "fits": {j.p.name: fit_now[j.p.character_id].label for j in jfs}})
@@ -560,7 +566,7 @@ def plan_tour(db: Session, o: Options) -> dict | None:
             after = split(sum(onboard.values()))
             t += STOP_MIN
             fit_now = {j.p.character_id: smallest_fit(j.p, after[j.p.character_id]) for j in fleet}
-            steps.append({"kind": "load", "at": it.stop.system, "at_id": it.sys, "sec": it.stop.sec,
+            steps.append({"kind": "load", "key": it.stop.key, "at": it.stop.system, "at_id": it.sys, "sec": it.stop.sec,
                           "type_id": it.stop.type_id, "place": it.stop.place, "structure": it.stop.structure,
                           "m3": round(m3), "t": round(t, 1),
                           "per": {j.p.name: round(after[j.p.character_id] - before[j.p.character_id]) for j in fleet},
@@ -798,3 +804,76 @@ def map_payload(db: Session, data: dict) -> tuple[dict | None, list[dict]]:
             roles[str(idx[d])] = "end"
     payload["roles"] = roles
     return payload, [c["map"] for c in timeline(data)]
+
+
+# ------------------------------------------------------------------ what goes in each JF
+
+LIST_MAX_QTY = 300      # a stack this small is a hull-type item worth listing
+LIST_MAX_LINES = 15     # a pickup with more kinds than this is too fine-grained to list
+
+
+def _draw(pool: list | None, m3: float) -> list[list]:
+    """Take about `m3` out of a pickup's items, bulkiest first, whole units only."""
+    out, rem = [], m3
+    for ln in pool or []:
+        if rem <= 1e-6:
+            break
+        name, qty, unit = ln
+        take = min(qty, int((rem + 1e-6) // unit)) if unit else qty
+        if take > 0:
+            ln[1] -= take
+            rem -= take * unit
+            out.append([name, take, unit])
+    return out
+
+
+def attach_manifests(db: Session, data: dict, stops: list[Stop], pilots: list[Profile],
+                     taken: dict[int, float] | None = None) -> None:
+    """For trips that carry a few bulky items ("20 Cerberus, 40 Falcon"), split them across
+    the trip's JFs with the hull fit each needs, as on the bulk-haul page, so each JF can
+    be loaded from a list. Pickups of hundreds of small items get no list, only a summary."""
+    from app.services import jump as jsvc
+    from app.services.assets import type_names
+    from app.services.bulk_plan import VOLUMES_KEY
+    vols = {int(k): v for k, v in (jsvc._get_json(db, VOLUMES_KEY, {}) or {}).items()}
+    ids = {t for s in stops for t in s.items}
+    names = type_names(db, ids) if ids else {}
+    pools: dict[int, list] = {}
+    for s in stops:
+        lines = [[names.get(t, f"Type {t}"), int(q), float(u or vols.get(t, 0))] for t, (q, u) in s.items.items()]
+        lines = [ln for ln in lines if ln[1] > 0 and ln[2] > 0]
+        if not lines or len([ln for ln in lines if ln[1] <= LIST_MAX_QTY]) > LIST_MAX_LINES \
+                or not any(ln[1] <= LIST_MAX_QTY for ln in lines):
+            continue
+        pools[s.key] = sorted(lines, key=lambda ln: -ln[2])
+    for k, m3 in (taken or {}).items():
+        _draw(pools.get(k), m3)
+    prof = {p.character_id: p for p in pilots}
+    for tr in data.get("trips", []):
+        if tr.get("kind") != "haul":
+            continue
+        drawn: list[list] = []
+        for st in tr["steps"]:
+            if st["kind"] == "load" and st.get("key") in pools:
+                drawn += _draw(pools[st["key"]], st["m3"])
+        if not drawn:
+            continue
+        haulers = [jsvc.Hauler(prof[j["id"]]) for j in tr["jfs"] if j["id"] in prof]
+        merged: dict[str, list] = {}
+        for name, qty, unit in drawn:
+            row = merged.setdefault(name, [name, 0, unit])
+            row[1] += qty
+        fine = {n for n, q, _u in merged.values() if q > LIST_MAX_QTY}
+        plan = jsvc.plan_haul([jsvc.Item(n, q, u) for n, q, u in merged.values()], haulers)
+        rows = []
+        for ld in plan.loads:
+            listed = [(n, q, m) for n, q, m in ld.items if n not in fine]
+            other = [(n, q, m) for n, q, m in ld.items if n in fine]
+            h = ld.hauler
+            rows.append({"pilot": h.profile.name, "ship": h.profile.ship_name, "wave": ld.wave,
+                         "fit": (f"{h.loaded_ore} ORE" + (f" + {jsvc.LOW_SLOTS - h.loaded_ore} econ" if h.loaded_ore < jsvc.LOW_SLOTS else "")),
+                         "m3": round(ld.m3), "cap": round(h.capacity), "lines": listed,
+                         "other": {"types": len(other), "m3": round(sum(m for _n, _q, m in other))} if other else None,
+                         "clip": "\n".join(f"{n} {q}" for n, q, _m in listed)})
+        if rows:
+            tr["manifest"] = rows

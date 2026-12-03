@@ -204,3 +204,8 @@ form.lad button { margin-top: 4px; }
 
 .route-line { margin: .2rem 0 0; padding-left: 1.3rem; }
 .route-line li { margin: .1rem 0; }
+
+.jf-split { display: flex; flex-wrap: wrap; gap: 10px; margin: 6px 0 4px; }
+.jf-card { flex: 1 1 250px; max-width: 360px; border: 1px solid var(--line); border-radius: var(--radius); background: var(--panel-2); padding: 6px 10px; }
+.jf-head { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; margin-bottom: 2px; }
+.jf-card table { width: 100%; }

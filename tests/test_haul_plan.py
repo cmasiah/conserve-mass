@@ -535,3 +535,21 @@ def test_opening_a_job_reads_drop_offs_from_titles_even_if_it_was_taken_in_witho
     page = client.get(f"/contracts/bulk/{job.id}").text
     assert "→ Y-2ANO" in page and "→ C-N4OD" in page
     assert page.count('class="pk ') == 2 and "pk-name" in page
+
+
+def test_bulky_pickups_get_a_per_jf_list_and_fine_grained_ones_do_not(db):
+    from app.services.haul_plan import attach_manifests
+    _world(db)
+    fleet = [nomad("A", 1), nomad("B", 2)]
+    bulky = _stop(1, 3, "B", 600_000)
+    bulky.items = {11: [20, 10_000.0], 12: [20, 20_000.0]}       # 20 x 10k + 20 x 20k m3
+    fine = _stop(2, 5, "D", 150_000)
+    fine.items = {13: [1_500_000, 0.1]}                           # a million small units
+    out = _plan(db, [bulky, fine], fleet, start={1: 4, 2: 4})
+    attach_manifests(db, out, [bulky, fine], fleet)
+    by_pick = {t["stops"][0]["system"]: t for t in out["trips"] if t["kind"] == "haul"}
+    rows = by_pick["B"]["manifest"]
+    assert {r["pilot"] for r in rows} == {"A", "B"} and sum(r["m3"] for r in rows) == 600_000
+    assert all(r["m3"] <= r["cap"] for r in rows) and all(r["lines"] for r in rows)
+    assert sum(q for r in rows for _n, q, _m in r["lines"]) == 40
+    assert "manifest" not in by_pick["D"]

@@ -204,6 +204,20 @@
         {% for s in tr.stops %}<input type="hidden" name="stop" value="{{ s.key }}:{{ s.m3 }}">{% endfor %}
         <button class="small" title="{{ 'Marks its pickups cleared (or the part of a big pickup), books its cost on the jobs and re-plans' if tr.kind == 'haul' else 'Books the leg home on the jobs' }}">{{ 'Trip done' if tr.kind == 'haul' else 'Leg home done' }}</button></form>
     </div>
+    {% if tr.manifest %}
+    {% from "partials/clip.html" import copy_button %}
+    <div class="jf-split">
+      {% for r in tr.manifest %}
+      <div class="jf-card">
+        <div class="jf-head"><strong>{{ r.pilot }}</strong> <span class="small muted">{{ r.ship }} · {{ r.fit }} out, 3 econ back</span>
+          <span class="spacer"></span><span class="small">{{ r.m3 | m3 }} / {{ r.cap | m3 }}</span>
+          {% if r.clip %}{{ copy_button(r.clip, "Copy", "small") }}{% endif %}</div>
+        <table class="compact" data-nosort>{% for n, q, m in r.lines %}<tr><td>{{ n }}</td><td class="num">{{ '{:,}'.format(q) }}</td><td class="num muted">{{ m | m3 }}</td></tr>{% endfor %}
+        {% if r.other %}<tr class="muted"><td colspan="2">+ {{ r.other.types }} other item type{{ 's' if r.other.types != 1 }} (loaded by volume)</td><td class="num">{{ r.other.m3 | m3 }}</td></tr>{% endif %}</table>
+      </div>
+      {% endfor %}
+    </div>
+    {% endif %}
     <details class="trip-more"><summary class="small muted">Each jump in this trip</summary>
     <ol class="trip-steps">
     {% for st in tr.steps %}
