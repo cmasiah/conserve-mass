@@ -810,6 +810,11 @@ def map_payload(db: Session, data: dict) -> tuple[dict | None, list[dict]]:
 
 LIST_MAX_QTY = 300      # a stack this small is a hull-type item worth listing
 LIST_MAX_LINES = 15     # a pickup with more kinds than this is too fine-grained to list
+LIST_MIN_M3 = 10_000    # and a stack must be at least this big in total (not 250 afterburners)
+
+
+def _listable(qty: float, unit: float) -> bool:
+    return qty <= LIST_MAX_QTY and qty * unit >= LIST_MIN_M3
 
 
 def _draw(pool: list | None, m3: float) -> list[list]:
@@ -842,8 +847,8 @@ def attach_manifests(db: Session, data: dict, stops: list[Stop], pilots: list[Pr
     for s in stops:
         lines = [[names.get(t, f"Type {t}"), int(q), float(u or vols.get(t, 0))] for t, (q, u) in s.items.items()]
         lines = [ln for ln in lines if ln[1] > 0 and ln[2] > 0]
-        if not lines or len([ln for ln in lines if ln[1] <= LIST_MAX_QTY]) > LIST_MAX_LINES \
-                or not any(ln[1] <= LIST_MAX_QTY for ln in lines):
+        listable = [ln for ln in lines if _listable(ln[1], ln[2])]
+        if not listable or len(listable) > LIST_MAX_LINES:
             continue
         pools[s.key] = sorted(lines, key=lambda ln: -ln[2])
     for k, m3 in (taken or {}).items():
@@ -863,7 +868,7 @@ def attach_manifests(db: Session, data: dict, stops: list[Stop], pilots: list[Pr
         for name, qty, unit in drawn:
             row = merged.setdefault(name, [name, 0, unit])
             row[1] += qty
-        fine = {n for n, q, _u in merged.values() if q > LIST_MAX_QTY}
+        fine = {n for n, q, u in merged.values() if not _listable(q, u)}
         plan = jsvc.plan_haul([jsvc.Item(n, q, u) for n, q, u in merged.values()], haulers)
         rows = []
         for ld in plan.loads:
