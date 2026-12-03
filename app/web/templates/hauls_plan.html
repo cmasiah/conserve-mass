@@ -66,17 +66,17 @@
     {% set on = s.key in picked %}{% set got = (s.contracts | length) - s.unaccepted %}
     {% set pct = (100 * got / (s.contracts | length)) | round(0) | int if s.contracts else 100 %}
     <div class="pk pk-pick {{ 'on' if on else 'off' }}" style="--fill: {{ pct }}%">
-      <label class="pk-main" title="{{ 'Click to leave this one for another night' if on else 'Click to haul this one tonight' }}">
+      <label class="pk-main" title="{{ s.place }} · {{ s.value | isk }}{{ ' · ' ~ (s.unaccepted ~ ' contract' ~ ('s' if s.unaccepted != 1) ~ ' to accept in game') if s.unaccepted }}. {{ 'Click to leave this one for another night' if on else 'Click to haul this one tonight' }}">
         <input type="hidden" name="shown" value="{{ s.key }}"><input type="checkbox" name="stop" value="{{ s.key }}" {{ 'checked' if on }} class="pk-cb">
         <span class="pk-ic">
-          {% if s.type_id %}<img src="https://images.evetech.net/types/{{ s.type_id }}/render?size=64" width="44" height="44" alt="" loading="lazy">{% else %}<span class="pk-ph">⬡</span>{% endif %}
-          <span class="pk-tick" aria-hidden="true">✓</span>
+          <span class="pk-badge" aria-hidden="true">✓</span>
+          {% if s.type_id %}<img src="https://images.evetech.net/types/{{ s.type_id }}/render?size=64" width="37" height="37" alt="" loading="lazy" onerror="this.onerror=null;this.style.visibility='hidden'">{% else %}<span class="pk-ph">⬡</span>{% endif %}
           {% if s.contracts %}<span class="pk-count {{ 'ok' if not s.unaccepted }}" title="{{ got }} of {{ s.contracts | length }} contracts accepted">{{ got }}/{{ s.contracts | length }}</span>{% endif %}
         </span>
-        <span class="pk-txt">
-          <span>{% if s.system_id in inc %}<span class="pill small incursion" title="Active incursion: not planned until it's gone">Incursion</span> {% endif %}<strong>{{ s.system }}</strong> {{ sec(s.sec) }}</span>
-          <span class="small muted pk-place" title="{{ s.place }}">{{ s.structure or s.place }}</span>
-          <span class="small">{{ s.m3 | m3 }} · {{ s.value | isk }}{% if s.unaccepted %} · <span class="warn-text" title="Not accepted in game yet">{{ 'to accept' if s.unaccepted == s.contracts | length else (s.unaccepted ~ ' to accept') }}</span>{% endif %}</span>
+        <span class="pk-text">
+          <span class="pk-name">{% if s.system_id in inc %}<span class="pill small incursion" title="Active incursion: not planned until it's gone">Incursion</span> {% endif %}<strong>{{ s.system }}</strong> {{ sec(s.sec) }}</span>
+          <span class="pk-sub">{{ s.structure or s.place.split(' - ', 1)[-1] }}</span>
+          <span class="pk-need"><strong>{{ '{:,}'.format(s.m3 | round | int) }}</strong> m³{% if s.drop %} <span class="pk-drop" title="Where the goods here are going">→ {{ sysname.get(s.drop, '') }}</span>{% endif %}</span>
         </span>
         <span class="pk-check" aria-hidden="true">✓</span>
       </label>

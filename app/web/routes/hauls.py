@@ -85,6 +85,8 @@ def job_page(request: Request, job_id: int, db: Session = Depends(get_db)):
         raise HTTPException(404)
     others = db.scalars(select(BulkJob).where(BulkJob.status.in_(hauls.OPEN), BulkJob.id != job.id)
                         .order_by(BulkJob.last_issued_at.desc())).all()
+    hauls.read_titles(db, job)            # jobs taken in before drop-offs were read from titles
+    db.commit()
     ledger = hauls.ledger(db, job)
     from app.services import haul_pricing
     return render(request, "hauls_job.html", q=haul_pricing.quote(db, job), job=job, s=hauls.summary(db, job),
@@ -381,6 +383,10 @@ async def planner(request: Request, job: int = 0, frm: str = "", to: str = "",
     profs = [p for p in jsvc.profiles(db, enabled_only=True) if p.ready]
     use = set(st.get("pilots") or [p.character_id for p in profs])
     pilots = [p for p in profs if p.character_id in use]
+    for jid in chosen:
+        if (j_ := db.get(BulkJob, jid)) is not None:
+            hauls.read_titles(db, j_)
+    db.commit()
     stops = hp.stops_for(db, chosen, courier_ids, custom)
     if custom and not (custom.get("to") and custom.get("m3")) and not chosen and not courier_ids:
         stops = []                         # a one-off run needs both ends and a load before it's planned
@@ -435,7 +441,8 @@ async def planner(request: Request, job: int = 0, frm: str = "", to: str = "",
         map_json, map_steps = hp.map_payload(db, data)
         data["timeline"] = hp.timeline(data)
     sysname = {s.system_id: s.name for s in db.scalars(select(MapSystem).where(
-        MapSystem.system_id.in_({v for v in (st.get("via") or {}).values()} | {x for x in [dest_id, end_id] if x})))}
+        MapSystem.system_id.in_({v for v in (st.get("via") or {}).values()} | {x for x in [dest_id, end_id] if x}
+                                | {s_.drop for s_ in stops if s_.drop})))}
     return render(request, "hauls_plan.html", st=st, open_jobs=open_jobs, chosen=chosen, stops=stops,
                   open_couriers=open_couriers, courier_ids=courier_ids, custom=custom,
                   custom_from=sysname_of(db, (custom or {}).get("sys")), custom_to=sysname_of(db, (custom or {}).get("to")),

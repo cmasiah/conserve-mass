@@ -144,7 +144,18 @@ def move_contract(db: Session, c: Contract, job: BulkJob | None) -> BulkJob:
         job = _new_job(db, c)
     c.job_id = job.id
     _tidy(db, {old, job.id} - {None})
+    read_titles(db, job)
     return job
+
+
+def read_titles(db: Session, job: BulkJob) -> None:
+    """Where the job goes and where each pickup's goods go, read from the contract titles
+    ("Bulk to C-N", "Bulk to R3W"). Contracts you set by hand are left alone."""
+    from app.services import bulk
+    db.flush()
+    db.refresh(job)
+    bulk.choose_destination(db, job)
+    bulk.read_drops(db, job)
 
 
 def merge_jobs(db: Session, src: BulkJob, dest: BulkJob) -> None:

@@ -36,24 +36,20 @@
   <div class="pk-grid">
   {% for p in pickups %}
     {% set pct = 100 if p.cleared else ((100 * p.accepted / (p.contracts | length)) | round(0) | int if p.contracts else 0) %}
+    {% set note = ('Assets: nothing left there' if p.left == 0 else 'Assets still show ' ~ '{:,}'.format(p.left) ~ ' units there') if (p.cleared and p.left is not none) else ('Assets show none of these items there' if (not p.cleared and p.left == 0 and p.accepted) else '') %}
     <div class="pk {{ 'done' if p.cleared }}" style="--fill: {{ pct }}%">
-      <div class="pk-main">
+      <div class="pk-main" title="{{ p.place }} · {{ p.value | isk }}{{ ' · ' ~ note if note }}">
         <span class="pk-ic">
-          {% if p.type_id %}<img src="https://images.evetech.net/types/{{ p.type_id }}/render?size=64" width="44" height="44" alt="" loading="lazy">{% else %}<span class="pk-ph">⬡</span>{% endif %}
-          <span class="pk-tick" aria-hidden="true">✓</span>
+          <span class="pk-badge" aria-hidden="true">✓</span>
+          {% if p.type_id %}<img src="https://images.evetech.net/types/{{ p.type_id }}/render?size=64" width="37" height="37" alt="" loading="lazy" onerror="this.onerror=null;this.style.visibility='hidden'">{% else %}<span class="pk-ph">⬡</span>{% endif %}
           <span class="pk-count {{ 'ok' if p.accepted == (p.contracts | length) }}" title="{{ p.accepted }} of {{ p.contracts | length }} contracts accepted">{{ p.accepted }}/{{ p.contracts | length }}</span>
         </span>
-        <div class="pk-txt">
-          <div>{% if p.incursion %}<span class="pill small incursion">Incursion</span> {% endif %}<strong>{{ p.system }}</strong>{% if p.sec is not none %} <span class="sec-t {{ 'hs' if p.sec >= 0.45 else ('ls' if p.sec > 0 else 'ns') }}">{{ '%.1f' | format(p.sec) }}</span>{% endif %}
-          <div class="small muted pk-place" title="{{ p.place }}">{{ p.place }}</div>
-          <div class="small">{{ p.m3 | m3 }} · {{ p.value | isk }}{% if p.drop %} · <span class="pk-drop" title="Where the goods here are going">→ {{ p.drop }}</span>{% endif %}</div>
-          {% if p.cleared and p.left is not none %}
-            <div class="small {{ 'ok-text' if p.left == 0 else 'warn-text' }}">{{ 'Assets: nothing left there' if p.left == 0 else 'Assets still show ' ~ '{:,}'.format(p.left) ~ ' units there' }}</div>
-          {% elif not p.cleared and p.left == 0 and p.accepted %}
-            <div class="small muted">Assets show none of these items there</div>
-          {% endif %}
-        </div>
-        {% if p.cleared %}<span class="pk-check" title="Loaded: everything at this pickup is hauled">✓</span>{% endif %}
+        <span class="pk-text">
+          <span class="pk-name">{% if p.incursion %}<span class="pill small incursion">Incursion</span> {% endif %}<strong>{{ p.system }}</strong>{% if p.sec is not none %} <span class="sec-t {{ 'hs' if p.sec >= 0.45 else ('ls' if p.sec > 0 else 'ns') }}">{{ '%.1f' | format(p.sec) }}</span>{% endif %}</span>
+          <span class="pk-sub">{{ p.place.split(' - ', 1)[-1] }}</span>
+          <span class="pk-need"><strong>{{ '{:,}'.format(p.m3 | round | int) }}</strong> m³{% if p.drop %} <span class="pk-drop" title="Where the goods here are going">→ {{ p.drop }}</span>{% endif %}</span>
+        </span>
+        <span class="pk-check" title="Loaded: everything at this pickup is hauled">✓</span>
       </div>
       {% if p.location_id and (p.cleared or p.accepted) %}
       <form method="post" action="/hauls/{{ job.id }}/pickup" class="pk-slide">
