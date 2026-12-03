@@ -145,6 +145,9 @@ def test_ledger_counts_items_across_contracts_and_pickups_track_hauling(client, 
     seeded.commit()
     page = client.get(f"/contracts/bulk/{job.id}").text
     assert "Afterburner II" in page and "6,000" in page and job.code in page
+    # Sync Now refreshes these parts in place (no page reload), so they must be marked.
+    for part in ("stage", "kpis", "pickups", "deliveries", "items", "returns"):
+        assert f'data-live="{part}"' in page
     client.post(f"/hauls/{job.id}/pickup", data={"csrf": _csrf(client), "location_id": 5001, "on": 1})
     seeded.expire_all()
     job = _jobs(seeded)[0]

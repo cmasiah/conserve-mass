@@ -89,13 +89,14 @@
   };
   tick(); fills(); setInterval(() => { tick(); fills(); }, 1000);
 
-  // Pressing Sync Now: stay on the page, show it working, and reload by itself as soon as the
-  // feed reports a fresh pull (or after a minute), so you never land on a stale 100% button.
+  // Pressing Sync Now: stay on the page, show it working, and refresh the marked parts of the page
+  // in place once the sync has finished writing (the page itself never reloads).
   document.addEventListener('submit', async (e) => {
     const f = e.target.closest && e.target.closest('.sync-now form');
     if (!f || e.defaultPrevented) return;
     e.preventDefault();
     const btn = f.querySelector('button'); if (!btn || btn.disabled) return;
+    const idx = [...document.querySelectorAll('.sync-fill')].indexOf(btn);
     const group = f.getAttribute('action').includes('/industry/') ? 'industry' : 'contracts';
     const status = async () => {
       const r = await fetch('/system/sync-status?group=' + group, { credentials: 'same-origin', cache: 'no-store' });
@@ -107,8 +108,30 @@
     try { await fetch(f.action, { method: 'POST', body: new FormData(f), credentials: 'same-origin', headers: { 'X-Requested-With': 'fetch' } }); }
     catch (err) { f.submit(); return; }
     const start = Date.now();
-    const done = () => { btn.textContent = 'Synced ✓'; setTimeout(() => location.reload(), 400); };
-    // Reload only once the sync job has finished writing (not just when ESI answered).
+    // Refresh in place: swap only the parts of the page marked data-live (and the button's own
+    // timers). The page itself never reloads, so anything you're typing or reading stays put.
+    const refresh = async () => {
+      const r = await fetch(location.href, { credentials: 'same-origin', cache: 'no-store', headers: { 'X-Requested-With': 'fetch' } });
+      const doc = new DOMParser().parseFromString(await r.text(), 'text/html');
+      doc.querySelectorAll('[data-live]').forEach((fresh) => {
+        const old = document.querySelector(`[data-live="${fresh.dataset.live}"]`);
+        if (!old) return;
+        if (old.classList.contains('fold')) fresh.classList.toggle('open', old.classList.contains('open'));
+        const flipped = old.querySelector('#valflip.on');
+        old.replaceWith(fresh);
+        if (flipped) { const nf = fresh.querySelector('#valflip'); if (nf) nf.classList.add('on'); }
+        if (window.cmassFolds) window.cmassFolds(fresh.parentNode);
+        if (window.cmassSortable) window.cmassSortable(fresh);
+      });
+      const olds = document.querySelectorAll('.sync-now'), news = doc.querySelectorAll('.sync-now');
+      olds.forEach((o, i) => { if (news[i]) o.replaceWith(news[i]); });
+    };
+    const done = async () => {
+      try { await refresh(); } catch (err) { /* keep the old view; the next press tries again */ }
+      const nb = document.querySelectorAll('.sync-fill')[idx] || btn;
+      nb.classList.add('synced'); setTimeout(() => nb.classList.remove('synced'), 1500);
+    };
+    // Refresh only once the sync job has finished writing (not just when ESI answered).
     const poll = async () => {
       try {
         const s = await status();

@@ -9,7 +9,7 @@
     <div class="small muted jh-sub">{% if job.issuer_name != job.requester %}via {{ job.issuer_name }} · {% endif %}{{ job.first_issued_at | dt }}{% if job.notes %} · {{ job.notes | truncate(80) }}{% endif %}</div>
     <h1><button type="button" class="job-name" data-copy="{{ job.title or job.requester }}" title="Click to copy the name">{{ job.title or job.requester }} <span class="copy-badge">copy</span></button></h1>
   </div>
-  <span class="stage-banner stage-{{ s.stage }}">{{ STAGES[s.stage] }}</span>
+  <span class="stage-banner stage-{{ s.stage }}" data-live="stage">{{ STAGES[s.stage] }}</span>
   {% if s.dest_incursion or s.incursion %}<span class="pill small incursion" title="Active incursion: no cyno, and incursion rats on the gates">Incursion</span>{% endif %}
   <div class="head-end">
     <button type="button" class="job-code" data-copy="{{ job.code }}" title="Put this in the Description of every return contract for this job. Click to copy."><span class="lbl">Code:</span> {{ job.code }} <span class="copy-badge">copy</span></button>
@@ -18,7 +18,7 @@
   </div>
 </div>
 
-<div class="kpis">
+<div class="kpis" data-live="kpis">
   <div><span class="v">{{ s.accepted }}<span class="of"> / {{ s.contracts }}</span></span>
     <span class="l">contracts accepted{% if s.awaiting %} · {{ s.awaiting }} to accept in game{% endif %}</span>
     <span class="l">{{ s.places }} station{{ 's' if s.places != 1 }} in {{ s.systems }} system{{ 's' if s.systems != 1 }}</span></div>
@@ -51,7 +51,7 @@
 {% if s.dest_incursion %}<div class="flash warn">{{ s.dest }} has an active incursion: the job can't be delivered until it's gone. Pick another destination below, or wait it out.</div>{% endif %}
 {% if s.incursion %}<div class="flash warn">Active incursion at pickup{{ 's' if s.incursion | length > 1 }} {{ s.incursion | join(', ') }}: {{ 'they' if s.incursion | length > 1 else 'it' }} can't be hauled until the incursion is gone, so the job can't finish before then.</div>{% endif %}
 
-<section class="card" id="pickups">
+<section class="card" id="pickups" data-live="pickups">
   <div class="sec-head"><h2 class="stations-h">Stations</h2></div>
   <div class="pk-grid">
   {% for p in pickups %}
@@ -92,7 +92,7 @@
 </section>
 
 {% if legs %}
-<section class="card" id="deliveries">
+<section class="card" id="deliveries" data-live="deliveries">
   <div class="sec-head"><h3>Deliveries</h3></div>
   {% for lg in legs %}
   {% set short = lg.rows | selectattr('received') | rejectattr('short', 'le', 0) | list | length %}
@@ -118,7 +118,7 @@
 </section>
 {% endif %}
 
-<section class="fold open" data-fold="job-items" id="items" data-tt data-tt-size="25">
+<section class="fold open" data-fold="job-items" id="items" data-live="items" data-tt data-tt-size="25">
   <button type="button" class="fold-head">
     <svg class="fold-chev" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 6l6 6-6 6"/></svg>
     <span class="fold-title">Items</span><span class="pill small">{{ ledger | length }} types</span>
@@ -157,7 +157,7 @@
   </div>
 </section>
 
-<section class="card" id="returns">
+<section class="card" id="returns" data-live="returns">
   <div class="sec-head"><h3>Returns</h3>
     <span class="small muted">Put <strong class="mono">{{ job.code }}</strong> anywhere in a return contract's Description and it links itself on the next sync. Or link one by its number.</span></div>
   {% if job.returns %}
@@ -207,7 +207,7 @@
     <input name="contract" placeholder="Contract #" inputmode="numeric" size="14"><button class="small">Link by number</button></form>
 </section>
 
-<section class="card px" id="cost">
+<section class="card px" id="cost" data-live="cost">
   <div class="sec-head"><h3>Cost &amp; quote</h3>
     <span class="small muted">Trips you mark done in the <a href="/hauls/plan?job={{ job.id }}">Haul planner</a> are booked here; the rest is estimated from {{ hubs[0].name if hubs else 'home' }}.</span></div>
   <div class="cost-cols">
@@ -251,7 +251,7 @@
   {% endif %}
 </section>
 
-<section class="fold open" data-fold="job-contracts" id="contracts" data-tt data-tt-size="25">
+<section class="fold open" data-fold="job-contracts" id="contracts" data-live="contracts" data-tt data-tt-size="25">
   <button type="button" class="fold-head">
     <svg class="fold-chev" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 6l6 6-6 6"/></svg>
     <span class="fold-title">Contracts</span><span class="pill small">{{ s.contracts }}</span>
@@ -321,21 +321,25 @@
 </section>
 <script>
 (() => {
-  const f = document.getElementById('valflip'); if (!f) return;
-  const flip = () => { const on = f.classList.toggle('on'); document.body.classList.toggle('sanitized', on); };
-  f.addEventListener('click', flip);
-  f.addEventListener('keydown', e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); flip(); } });
+  // Delegated, so the placards can be refreshed in place (Sync Now) without losing the flip.
+  const flip = (f) => { const on = f.classList.toggle('on'); document.body.classList.toggle('sanitized', on); };
+  document.addEventListener('click', e => { const f = e.target.closest('#valflip'); if (f) flip(f); });
+  document.addEventListener('keydown', e => {
+    const f = e.target.closest && e.target.closest('#valflip');
+    if (f && (e.key === 'Enter' || e.key === ' ')) { e.preventDefault(); flip(f); }
+  });
 })();
 </script>
 <script src="/static/tables.js?v={{ ASSET_V }}"></script>
 <script src="/static/tabletools.js?v={{ ASSET_V }}"></script>
 <script>
-document.querySelectorAll('[data-copy]').forEach(b => b.addEventListener('click', () => {
+document.addEventListener('click', e => {
+  const b = e.target.closest('[data-copy]'); if (!b) return;
   const t = b.dataset.copy;
   const done = () => { b.classList.add('copied'); setTimeout(() => b.classList.remove('copied'), 1200); };
   if (navigator.clipboard && window.isSecureContext) { navigator.clipboard.writeText(t).then(done); return; }
   const ta = document.createElement('textarea'); ta.value = t; ta.style.position = 'fixed'; ta.style.opacity = '0';
   document.body.appendChild(ta); ta.select(); try { document.execCommand('copy'); done(); } finally { ta.remove(); }
-}));
+});
 </script>
 {% endblock %}
