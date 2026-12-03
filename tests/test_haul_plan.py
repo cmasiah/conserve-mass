@@ -553,3 +553,17 @@ def test_bulky_pickups_get_a_per_jf_list_and_fine_grained_ones_do_not(db):
     assert all(r["m3"] <= r["cap"] for r in rows) and all(r["lines"] for r in rows)
     assert sum(q for r in rows for _n, q, _m in r["lines"]) == 40      # the 250 small ones are not listed
     assert "manifest" not in by_pick["D"]
+
+
+def test_job_page_header_stations_copy_and_sync(client, seeded, monkeypatch):
+    import re
+    job = _planner_world(seeded, monkeypatch)
+    page = client.get(f"/contracts/bulk/{job.id}").text
+    assert "stage-banner" in page and "Stations" in page and "Pickups</h3>" not in page
+    assert 'class="job-name"' in page and "Copy items" in page and "sync-now" in page
+    assert "Hover a pickup" not in page and "Done?" in page
+    csrf = re.search(r'name="csrf" value="([^"]+)"', page).group(1)
+    r = client.post("/system/sync-now", data={"csrf": csrf, "back": f"/contracts/bulk/{job.id}"}, follow_redirects=False)
+    assert r.headers["location"] == f"/contracts/bulk/{job.id}"
+    r = client.post("/system/sync-now", data={"csrf": csrf, "back": "//evil.example"}, follow_redirects=False)
+    assert r.headers["location"] == "/hauling"

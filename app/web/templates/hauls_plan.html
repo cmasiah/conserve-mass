@@ -60,13 +60,13 @@
 {% if waiting %}<div class="flash warn plan-wait">{{ waiting }} contract{{ 's' if waiting != 1 }} ({{ stops | sum(attribute='unaccepted_m3') | m3 }}) not accepted yet. They're planned anyway; accept them in game before you load.</div>{% endif %}
 <form method="post" action="/hauls/plan" class="card" id="pickups" data-auto>
   <input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="stops_form" value="1">
-  <div class="sec-head"><h3>Pickups</h3><span class="small muted">Click a pickup to leave it for another night, or back in.</span></div>
+  <div class="sec-head"><h2 class="stations-h">Stations</h2></div>
   <div class="pk-grid">
   {% for s in stops %}
     {% set on = s.key in picked %}{% set got = (s.contracts | length) - s.unaccepted %}
     {% set pct = (100 * got / (s.contracts | length)) | round(0) | int if s.contracts else 100 %}
     <div class="pk pk-pick {{ 'on' if on else 'off' }}" style="--fill: {{ pct }}%">
-      <label class="pk-main" title="{{ s.place }} · {{ s.value | isk }}{{ ' · ' ~ (s.unaccepted ~ ' contract' ~ ('s' if s.unaccepted != 1) ~ ' to accept in game') if s.unaccepted }}. {{ 'Click to leave this one for another night' if on else 'Click to haul this one tonight' }}">
+      <label class="pk-main" title="{{ s.place }} · {{ s.value | isk }}{{ ' · ' ~ (s.unaccepted ~ ' contract' ~ ('s' if s.unaccepted != 1) ~ ' to accept in game') if s.unaccepted }}. ">
         <input type="hidden" name="shown" value="{{ s.key }}"><input type="checkbox" name="stop" value="{{ s.key }}" {{ 'checked' if on }} class="pk-cb">
         <span class="pk-ic">
           <span class="pk-badge" aria-hidden="true">✓</span>
@@ -81,7 +81,7 @@
         <span class="pk-check" aria-hidden="true">✓</span>
       </label>
       {% if s.jobs and s.contracts and not s.unaccepted %}
-      <div class="pk-slide"><button class="small" formaction="/hauls/plan/loaded" name="key" value="{{ s.key }}" title="Everything here is loaded and hauled: take it off the plan">✓ Mark loaded</button></div>{% endif %}
+      <div class="pk-slide"><button class="small" formaction="/hauls/plan/loaded" name="key" value="{{ s.key }}" title="Everything here is loaded and hauled: take it off the plan">Done?</button></div>{% endif %}
     </div>
   {% endfor %}
   </div>
