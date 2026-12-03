@@ -388,3 +388,21 @@ def test_unlisted_requester_pings_once_and_can_be_trusted_in_one_click(client, s
     jobs = _jobs(seeded)
     assert [len(j.contracts) for j in jobs] == [3]
     assert "Trust Small" not in client.get("/contracts?view=inbox").text
+
+
+def test_undoing_a_station_sticks_automatic_ticks_happen_once(client, seeded, monkeypatch):
+    """A delivered / contracted-back job ticks its stations itself, once. Undo one and it
+    stays undone; the others are not touched."""
+    from app.models import BulkJob
+    from app.services import hauls
+    job, _items = _job_with_goods(seeded, monkeypatch)
+    job = seeded.get(BulkJob, job.id)
+    job.status = "delivered"
+    n = hauls.auto_clear(seeded, job)
+    seeded.commit()
+    assert n >= 2 and job.pickups_auto
+    done = sorted(hauls.cleared(job))
+    hauls.set_cleared(seeded, job, done[0], False)
+    seeded.commit()
+    assert hauls.auto_clear(seeded, seeded.get(BulkJob, job.id)) == 0
+    assert hauls.cleared(seeded.get(BulkJob, job.id)) == set(done[1:])

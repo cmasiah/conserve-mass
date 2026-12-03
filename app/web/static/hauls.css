@@ -136,7 +136,10 @@ form.lad button { margin-top: 4px; }
 .job-head .btn.primary { padding: 7px 16px; background: var(--sel-bg); border: 1px solid var(--sel-bd); color: #fff; box-shadow: 0 2px 10px rgba(0,0,0,.25); transition: background .16s ease, border-color .16s ease, filter .16s ease; }
 .job-head .btn.primary:hover { filter: brightness(1.15); text-decoration: none; }
 
-.job-head .head-end { margin-left: auto; display: flex; gap: 10px; align-items: center; }
+.job-head .head-end { margin-left: auto; display: flex; gap: 10px; align-items: center; flex-wrap: wrap; }
+.job-head .jh-name { flex: 0 1 auto; }
+.job-head .stage-banner { margin: 0 auto; }
+.sync-fill .sync-ic { vertical-align: -2px; margin-right: 5px; }
 .job-code .lbl { color: var(--muted); font-weight: 400; font-size: 13px; font-family: inherit; }
 .returns-dead td { opacity: .5; }
 /* Haul planner: one setup card, one pickups list */
@@ -213,21 +216,13 @@ form.lad button { margin-top: 4px; }
 .jf-card table { width: 100%; }
 
 /* job page header: copyable name, big centered status, bigger Stations */
-.job-name { all: unset; cursor: pointer; border-radius: 6px; padding: 0 4px; margin: 0 -4px; }
-.job-name:hover { background: rgba(232,163,60,.08); }
+.job-name { all: unset; cursor: pointer; display: inline-block; border: 1px dotted var(--accent-2, #4fb3d9); border-radius: 8px; padding: 3px 10px; color: var(--text); }
+.job-name:hover { background: rgba(79,179,217,.1); }
+.copy-badge { display: inline-block; vertical-align: middle; margin-left: 6px; font-size: 11px; font-weight: 600; font-family: inherit; letter-spacing: .03em; color: #fff;
+  border: 1px solid rgba(255,255,255,.55); border-radius: 999px; padding: 0 8px; line-height: 16px; }
 .job-name.copied::after { content: ' ✓'; color: var(--ok); font-size: .6em; }
-.stage-banner { display: block; width: fit-content; max-width: 100%; margin: 0 auto 10px; text-align: center; font-size: 20px; font-weight: 700; letter-spacing: .03em;
-  padding: 5px 24px; border: 2px solid var(--line); border-radius: 999px; background: rgba(255,255,255,.03); }
-.stations-h { margin: 0; font-size: 30px; line-height: 1.1; }
+.stage-banner { display: inline-block; margin: 0 auto; text-align: center; font-size: 18px; font-weight: 700; letter-spacing: .03em; white-space: nowrap;
+  padding: 4px 20px; border: 2px solid var(--line); border-radius: 999px; background: rgba(255,255,255,.03); }
+.stations-h { margin: 0; font-size: 30px; line-height: 1.1; text-transform: none; letter-spacing: 0; color: var(--text); }
 #pickups { padding-top: 10px; }
 #pickups .sec-head { margin-bottom: 10px; }
-.pk { width: 300px; height: 80px; }
-.pk-main { gap: 10px; padding: 0 38px 0 10px; }
-.pk-ic, .pk-ic img, .pk-ph { width: 50px; }
-.pk-ic img, .pk-ph { height: 50px; }
-.pk-count { font-size: 13px; line-height: 14px; }
-.pk-name, .pk-sub, .pk-need { font-size: 16px; line-height: 20px; }
-.pk-need strong { font-size: 17px; }
-.pk-badge { width: 22px; height: 22px; font-size: 14px; top: -6px; left: -6px; }
-.pk-check { font-size: 28px; right: 10px; margin-top: -16px; }
-.pk-slide button { font-size: 15px; padding: 6px 14px; }

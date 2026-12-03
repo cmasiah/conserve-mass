@@ -579,7 +579,7 @@ def planner_loaded(request: Request, csrf: str = Form(""), key: int = Form(...),
     n = 0
     for jid in st.get("jobs") or []:
         job = db.get(BulkJob, jid)
-        if job is not None:
+        if job is not None and any(c.start_location_id == key for c in job.live):
             hauls.set_cleared(db, job, key, True)
             n += 1
     db.commit()

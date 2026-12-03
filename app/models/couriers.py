@@ -196,6 +196,7 @@ class BulkJob(Base):
     issuer_id: Mapped[int] = mapped_column(BigInteger, ForeignKey("customers.character_id"),
                                            index=True)
     corporation_id: Mapped[int] = mapped_column(BigInteger)
+    pickups_auto: Mapped[bool] = mapped_column(Boolean, default=False, server_default="0")   # ticked by itself once
     title: Mapped[str | None] = mapped_column(String(128))
     first_issued_at: Mapped[datetime] = mapped_column(UTCDateTime)
     last_issued_at: Mapped[datetime] = mapped_column(UTCDateTime)

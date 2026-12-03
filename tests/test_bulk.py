@@ -492,7 +492,7 @@ def test_job_is_named_after_the_requesters_corporation(client, seeded, monkeypat
     assert "Gotime Industries" in client.get("/contracts?kind=bulk").text
     assert "via Gotime 3" in client.get("/contracts?kind=bulk").text
     page = client.get(f"/contracts/bulk/{job.id}").text
-    assert "Gotime Industries</button></h1>" in page and "via Gotime 3" in page
+    assert "Gotime Industries <span class=\"copy-badge\"" in page and "via Gotime 3" in page
 
 
 

@@ -5,19 +5,19 @@
 {% from "partials/sync.html" import sync_now %}
 <p class="small"><a href="/contracts?kind=bulk">← Hauls</a></p>
 <div class="job-head">
-  <div>
-    <h1><button type="button" class="job-name" data-copy="{{ job.title or job.requester }}" title="Click to copy the name">{{ job.title or job.requester }}</button></h1>
+  <div class="jh-name">
+    <h1><button type="button" class="job-name" data-copy="{{ job.title or job.requester }}" title="Click to copy the name">{{ job.title or job.requester }} <span class="copy-badge">copy</span></button></h1>
     <div class="small muted">{{ job.requester }}{% if job.issuer_name != job.requester %} · via {{ job.issuer_name }}{% endif %}
       · {{ job.first_issued_at | dt }}{% if job.notes %} · {{ job.notes | truncate(80) }}{% endif %}</div>
   </div>
+  <span class="stage-banner stage-{{ s.stage }}">{{ STAGES[s.stage] }}</span>
   {% if s.dest_incursion or s.incursion %}<span class="pill small incursion" title="Active incursion: no cyno, and incursion rats on the gates">Incursion</span>{% endif %}
   <div class="head-end">
-    {{ sync_now(sync_feeds, "/system/sync-now", csrf, now, back="/contracts/bulk/" ~ job.id, only=["Corp contracts"]) }}
-    <button type="button" class="job-code" data-copy="{{ job.code }}" title="Put this in the Description of every return contract for this job. Click to copy."><span class="lbl">Code:</span> {{ job.code }} <span class="small muted">copy</span></button>
+    <button type="button" class="job-code" data-copy="{{ job.code }}" title="Put this in the Description of every return contract for this job. Click to copy."><span class="lbl">Code:</span> {{ job.code }} <span class="copy-badge">copy</span></button>
     <a class="btn primary" href="/hauls/plan?job={{ job.id }}">Open route</a>
+    {{ sync_now(sync_feeds, "/system/sync-now", csrf, now, back="/contracts/bulk/" ~ job.id, only=["Corp contracts"], icon='<svg class="sync-ic" viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="5" cy="7" r="1.7"/><circle cx="12" cy="16.5" r="1.7"/><circle cx="19" cy="6" r="1.7"/><circle cx="18" cy="19" r="1.2"/><path d="M5 7l7 9.5L19 6"/></svg>') }}
   </div>
 </div>
-<div class="stage-banner stage-{{ s.stage }}">{{ STAGES[s.stage] }}</div>
 
 <div class="kpis">
   <div><span class="v">{{ s.accepted }}<span class="of"> / {{ s.contracts }}</span></span><span class="l">contracts accepted{% if s.awaiting %} · {{ s.awaiting }} to accept in game{% endif %}</span></div>
