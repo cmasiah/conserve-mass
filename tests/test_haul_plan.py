@@ -557,6 +557,29 @@ def test_title_naming_a_system_that_is_not_a_hub_sets_the_drop_and_the_job_desti
     assert "→ R3W-XU" in page and '<option value="77" selected>R3W-XU</option>' in page
 
 
+def test_changing_pilots_keeps_a_non_hub_drop_off(client, seeded, monkeypatch):
+    """The Deliver to box used to list only the hubs, so a job going to R3W showed the first
+    hub; saving the form (unticking a pilot) then swapped the drop-off for it."""
+    import re
+    from sqlalchemy import select
+    from app.models import Contract, MapSystem
+    job = _planner_world(seeded, monkeypatch)
+    seeded.add(MapSystem(system_id=77, name="R3W-XU", constellation_id=1, region_id=1,
+                         region_name="Fountain", security=-0.4, x=0.0, y=0.0, z=0.0))
+    for c in seeded.scalars(select(Contract).where(Contract.job_id == job.id)):
+        c.title, c.drop_system_id = "Bulk to R3W", None
+    seeded.commit()
+    page = client.get(f"/hauls/plan?job={job.id}").text
+    assert "as the job says (R3W-XU)" in page and '<option value="77"' in page
+    form = re.search(r'<form[^>]*id="setup".*?</form>', page, re.S).group(0)
+    data = {"csrf": re.search(r'name="csrf" value="([^"]+)"', form).group(1), "jobs_form": "1", "route_form": "1",
+            "job": str(job.id), "dest": "", "start": "home", "end": "home"}
+    client.post("/hauls/plan", data=data)
+    after = client.get("/hauls/plan").text
+    assert 'value="" selected>as the job says (R3W-XU)' in after      # still no override
+    assert "→ R3W-XU" in after
+
+
 def test_bulky_pickups_get_a_per_jf_list_and_fine_grained_ones_do_not(db):
     from app.services.haul_plan import attach_manifests
     _world(db)

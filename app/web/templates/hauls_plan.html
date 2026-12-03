@@ -30,7 +30,7 @@
         <label><span class="small muted">Value</span><input name="custom_value" value="{{ custom.value | isk if custom and custom.value else '' }}" size="7" placeholder="optional"></label>
       </span></div>
     <label class="setup-f"><span class="setup-l">Deliver to</span>
-      <select name="dest">{% if not chosen or multi %}<option value="" {{ 'selected' if not st.dest }}>{{ 'as each contract says' if multi else 'as the couriers / your run say' }}</option>{% endif %}{% for h in hubs %}<option value="{{ h.system_id }}" {{ 'selected' if h.system_id == dest_id and (st.dest or (chosen and not multi)) }}>{{ h.name }}{{ ' (incursion)' if h.system_id in inc }}</option>{% endfor %}</select></label>
+      <select name="dest"><option value="" {{ 'selected' if not st.dest }}>{{ 'as each contract says' if multi else ('as the job says' ~ (' (' ~ sysname.get(dest_id) ~ ')' if sysname.get(dest_id) else '') if chosen else 'as the couriers / your run say') }}</option>{% for h in dest_choices %}<option value="{{ h.system_id }}" {{ 'selected' if st.dest and h.system_id == dest_id }}>{{ h.name }}{{ ' (incursion)' if h.system_id in inc }}</option>{% endfor %}</select></label>
     <label class="setup-f"><span class="setup-l">JFs start</span>
       <select name="start">
         <option value="here" {{ 'selected' if start == 'here' }}>where they are now</option>
