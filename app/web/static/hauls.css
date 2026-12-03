@@ -139,7 +139,7 @@ form.lad button { margin-top: 4px; }
 .job-head .head-end { margin-left: auto; display: flex; gap: 10px; align-items: center; flex-wrap: wrap; }
 .job-head .jh-name { flex: 0 1 auto; }
 .job-head .stage-banner { margin: 0 auto; }
-.sync-fill .sync-ic { vertical-align: -2px; margin-right: 5px; }
+.job-head .btn.primary .map-ic { vertical-align: -5px; margin-right: 6px; }
 .job-code .lbl { color: var(--muted); font-weight: 400; font-size: 13px; font-family: inherit; }
 .returns-dead td { opacity: .5; }
 /* Haul planner: one setup card, one pickups list */

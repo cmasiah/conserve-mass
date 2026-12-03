@@ -14,8 +14,8 @@
   {% if s.dest_incursion or s.incursion %}<span class="pill small incursion" title="Active incursion: no cyno, and incursion rats on the gates">Incursion</span>{% endif %}
   <div class="head-end">
     <button type="button" class="job-code" data-copy="{{ job.code }}" title="Put this in the Description of every return contract for this job. Click to copy."><span class="lbl">Code:</span> {{ job.code }} <span class="copy-badge">copy</span></button>
-    <a class="btn primary" href="/hauls/plan?job={{ job.id }}">Open route</a>
-    {{ sync_now(sync_feeds, "/system/sync-now", csrf, now, back="/contracts/bulk/" ~ job.id, only=["Corp contracts"], icon='<svg class="sync-ic" viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="5" cy="7" r="1.7"/><circle cx="12" cy="16.5" r="1.7"/><circle cx="19" cy="6" r="1.7"/><circle cx="18" cy="19" r="1.2"/><path d="M5 7l7 9.5L19 6"/></svg>') }}
+    <a class="btn primary" href="/hauls/plan?job={{ job.id }}"><svg class="map-ic" viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2.5 6.5l6-2.5 7 2.5 6-2.5v13l-6 2.5-7-2.5-6 2.5z"/><path d="M8.5 4v13M15.5 6.5v13" stroke-opacity=".55"/><path d="M5.5 9.2v2.6M4.2 10.5h2.6M12 9.2v2.2M10.9 10.3h2.2M18.3 8.8v2.4M17.1 10h2.4" stroke-width="1.3"/><circle cx="6.5" cy="15.5" r=".7" fill="currentColor" stroke="none"/><circle cx="12.5" cy="14.5" r=".7" fill="currentColor" stroke="none"/><circle cx="18" cy="15.5" r=".7" fill="currentColor" stroke="none"/></svg> Open route</a>
+    {{ sync_now(sync_feeds, "/system/sync-now", csrf, now, back="/contracts/bulk/" ~ job.id, only=["Corp contracts"]) }}
   </div>
 </div>
 
