@@ -104,6 +104,29 @@ def _dest_options(db, hubs_, stops, dest_id):
     return out
 
 
+def _split_alternative(db, opts, data, price, value, m3):
+    """The same job flown the other way: equal trips (each can use a lighter, cheaper fit) vs
+    filling each trip first. Only offered when the trip count is the same and it costs less or
+    more by a visible amount."""
+    from dataclasses import replace
+    from app.services import haul_plan as hp
+    hauls_now = [t for t in data["trips"] if t["kind"] == "haul"]
+    if not hauls_now or not any(t["m3"] > 0 for t in hauls_now):
+        return None
+    alt = hp.plan_multi(db, replace(opts, even=not opts.even))
+    hauls_alt = [t for t in alt["trips"] if t["kind"] == "haul"]
+    if len(hauls_alt) != len(hauls_now) or [t["m3"] for t in hauls_alt] == [t["m3"] for t in hauls_now]:
+        return None
+    p2 = bulk_plan.price_breakdown(db, alt["totals"], value, m3)
+    saves = price["total"] - p2["total"]
+    if abs(saves) < max(1.0, price["total"] * 0.005):
+        return None
+    return {"title": "Equal trips" if not opts.even else "Fill each trip first",
+            "trips": " + ".join(f"{t['m3']:,} m³" for t in hauls_alt), "cost": p2["total"],
+            "now_cost": price["total"], "saves": saves,
+            "minutes": alt["totals"]["minutes"], "now_minutes": data["totals"]["minutes"]}
+
+
 def _acct(legs: list[dict]) -> dict | None:
     """All legs together: share at their drop-offs, share contracted back there, item types short."""
     have = [lg for lg in legs if lg["m3"]]
@@ -460,17 +483,19 @@ async def planner(request: Request, job: int = 0, frm: str = "", to: str = "",
         start_of = {p.character_id: sid for p in pilots}
     end = st.get("end", "home")
     end_id = None if end == "stay" else (home_id if end == "home" else int(end))
-    data, price, map_json, map_steps = None, None, None, []
+    data, price, map_json, map_steps, split_alt = None, None, None, [], None
     if picked_dest:                           # you chose one drop-off for everything
         for s_ in sel:
             s_.drop = None
     if dest_id and sel and pilots:
-        data = hp.plan_multi(db, hp.Options(stops=sel, dest_id=dest_id, end_id=end_id, start=start_of,
-                                      pilots=pilots, jfs_at={int(k): v for k, v in (st.get("jfs_at") or {}).items()},
-                                      via={int(k): v for k, v in (st.get("via") or {}).items()},
-                                      order=st.get("order") or []))
+        _po = hp.Options(stops=sel, dest_id=dest_id, end_id=end_id, start=start_of,
+                           pilots=pilots, jfs_at={int(k): v for k, v in (st.get("jfs_at") or {}).items()},
+                           via={int(k): v for k, v in (st.get("via") or {}).items()},
+                           order=st.get("order") or [], even=bool(st.get("even")))
+        data = hp.plan_multi(db, _po)
         value = sum(s.value for s in sel)
         price = bulk_plan.price_breakdown(db, data["totals"], value, sum(s.m3 for s in sel))
+        split_alt = _split_alternative(db, _po, data, price, value, sum(s.m3 for s in sel))
         home = hp.leg_totals(data["trips"])
         price["home"] = bulk_plan.price_breakdown(db, home, 0, 0) if home["jumps"] else None
         price["jobs"] = _split(db, sel, price)
@@ -627,6 +652,18 @@ def planner_loaded(request: Request, csrf: str = Form(""), key: int = Form(...),
             n += 1
     db.commit()
     flash(request, "Marked loaded: it's off the plan." if n else "Nothing to mark there.")
+    return _back("/hauls/plan")
+
+
+@router.post("/hauls/plan/split")
+def planner_split(request: Request, csrf: str = Form(""), even: str = Form("0"),
+                  db: Session = Depends(get_db)):
+    """Equal trips (lighter fits) or fill each trip first."""
+    require_csrf(request, csrf)
+    st = _opts(db)
+    st["even"] = even == "1"
+    _save_opts(db, st)
+    db.commit()
     return _back("/hauls/plan")
 
 

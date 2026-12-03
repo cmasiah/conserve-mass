@@ -127,6 +127,7 @@ class Options:
     jfs_at: dict[int, int] = field(default_factory=dict)  # stop key -> JFs to send
     via: dict[int, int] = field(default_factory=dict)     # stop key -> pinned midpoint
     order: list[int] = field(default_factory=list)        # stop keys, your order
+    even: bool = False                                    # split a big pickup into equal trips
 
 
 class _Routes:
@@ -191,6 +192,11 @@ def _group(o: Options, route: _Routes, fleet_cap: float) -> tuple[list[list[tupl
         if s.key in o.jfs_at:                       # you set how many JFs go there
             cap = min(fleet_cap, o.jfs_at[s.key] * (fleet_cap / max(len(o.pilots), 1)))
         m3 = s.m3
+        if o.even and m3 > cap + 1e-6:              # equal trips: each can use a lighter fit
+            k = math.ceil(m3 / cap - 1e-9)
+            for _ in range(k):
+                trips.append([(s, m3 / k)])
+            continue
         while m3 > cap + 1e-6:                      # full trips first
             trips.append([(s, cap)])
             m3 -= cap
@@ -322,6 +328,7 @@ def _jump_steps(r: Route, jfs: list[_JF], fit_of: dict[int, Fit], t: float, lit:
                       "to": lg.to.name, "sec": round(lg.to.security, 1), "ly": round(lg.ly, 3),
                       "wait": round(depart - t, 1), "t": round(depart, 1), "loaded": loaded,
                       "fuel": fuel, "fuel_types": {j.p.character_id: j.p.fuel_type for j in jfs},
+                      "fit": {j.p.name: fit_of[j.p.character_id].label for j in jfs},
                       "lit_before": lg.to.system_id in lit,
                       "pilots": pilots or [j.p.name for j in jfs],
                       "cooldown": round(max(j.ready_t for j in jfs) - depart, 1)})
@@ -719,6 +726,7 @@ def _merge_jumps(steps: list[dict]) -> list[tuple[dict, int]]:
                 m[k] = max(m[k], st[k])
             m["fuel"] = {**m["fuel"], **st["fuel"]}
             m["fuel_types"] = {**m.get("fuel_types", {}), **st.get("fuel_types", {})}
+            m["fit"] = {**m.get("fit", {}), **st.get("fit", {})}
             m["lit_before"] = m["lit_before"] or st["lit_before"]
             out[-1] = (m, n + 1)
         else:
@@ -770,7 +778,8 @@ def timeline(data: dict) -> list[dict]:
             if st["kind"] == "jump":
                 leg, k = jump_pos[jn] if jn < len(jump_pos) else (-1, 0)
                 jn += counts[i]
-                card = {"kicker": "jump", "kind": "jump", "trip": tr["n"], "fuel": _fuel_by_type(st), "system": st["to"], "sec": st["sec"],
+                card = {"kicker": "jump", "kind": "jump", "trip": tr["n"], "fuel": _fuel_by_type(st),
+                        "fit": _fit_text(st.get("fit")), "loaded": st.get("loaded", False), "system": st["to"], "sec": st["sec"],
                         "region": st["region"], "ly": st["ly"], "fatigue": st["fatigue"],
                         "timer": st["cooldown"], "wait": st["wait"], "same_cyno": st["lit_before"],
                         "pilots": st["pilots"], "all": len(st["pilots"]) == len(tr["jfs"]), "frm": st["frm"],
@@ -805,9 +814,17 @@ def timeline(data: dict) -> list[dict]:
     return out
 
 
+def _fit_text(fit: dict | None) -> str:
+    """'3 economizers' when every pilot has the same fit, else 'A: ... · B: ...'."""
+    if not fit:
+        return ""
+    labels = list(dict.fromkeys(fit.values()))
+    return labels[0] if len(labels) == 1 else " · ".join(f"{n}: {v}" for n, v in fit.items())
+
+
 def _stop_fields(st: dict) -> dict:
     if st["kind"] == "load":
-        return {"structure": st.get("structure"), "type_id": st.get("type_id"), "place": st.get("place"),
+        return {"refit": _fit_text(st.get("fits")), "structure": st.get("structure"), "type_id": st.get("type_id"), "place": st.get("place"),
                 "m3": st["m3"], "per": st.get("per") or {}, "econ": st.get("econ") or [], "load": True}
     return {"m3": st["m3"], "unload": True}
 

@@ -9,10 +9,12 @@
   {% if c.kind == 'start' %}<div><dt>Pilots</dt><dd>{{ c.pilots | join(', ') }}</dd></div>{% endif %}
   {% if c.kind == 'jump' %}
     <div><dt>Jump</dt><dd>{{ c.pilots | join(', ') }}{% if c.frm %} <span class="muted small">from {{ c.frm }} · {{ '%.2f' | format(c.ly) }} LY</span>{% endif %}</dd></div>
+    {% if c.fit %}<div><dt>Fit</dt><dd class="fit"><span class="fit-badge {{ 'loaded' if c.loaded else 'empty' }}">{{ 'loaded' if c.loaded else 'empty' }}</span> {{ c.fit }}</dd></div>{% endif %}
     <div><dt>Fatigue timer</dt><dd>{{ mins(c.timer) }} <span class="muted small">· fatigue {{ mins(c.fatigue) }}</span>{% if c.wait and c.wait >= 1 %} <span class="wait-text">· wait {{ mins(c.wait) }} first</span>{% endif %}</dd></div>
   {% endif %}
   {% if c.kind == 'gates' %}<div><dt>Gates</dt><dd>{{ c.gates if c.gates is not none else 'some' }} (no cyno there)</dd></div>{% endif %}
   {% if c.load %}<div><dt>Load</dt><dd>{{ c.m3 | m3 }}{% if c.per | length > 1 %} <span class="muted small">{% for n, m in c.per.items() %}{{ n }} {{ m | m3 }}{{ ' · ' if not loop.last }}{% endfor %}</span>{% endif %}</dd></div>{% endif %}
+  {% if c.load and c.refit %}<div><dt>Refit</dt><dd class="fit">{{ c.refit }} <span class="muted small">for the loaded jumps</span></dd></div>{% endif %}
   {% if c.unload %}<div><dt>Unload</dt><dd>{{ c.m3 | m3 }}</dd></div>{% endif %}
   {% if c.fuel %}<div><dt>Fuel</dt><dd class="fuel">{% for ft, n in c.fuel.items() %}{{ '{:,}'.format(n) }} {{ iso_name.get(ft, 'isotopes') }}{{ ' · ' if not loop.last }}{% endfor %}{% if c.fuel_isk %} <span class="muted small">≈ {{ c.fuel_isk | isk }}</span>{% endif %}</dd></div>{% endif %}
 </dl>
@@ -198,6 +200,16 @@
     <script id="jmap-steps" type="application/json">{{ map_steps | tojson }}</script>
     <script src="/static/jump-map.js?v={{ ASSET_V }}"></script>
   </details>
+  {% endif %}
+
+  {% if split_alt %}
+  <div class="split-alt card">
+    <strong>{{ split_alt.title }}</strong>
+    <div class="small">{{ split_alt.trips }} · fuel &amp; time cost <b>{{ split_alt.cost | isk }}</b> vs <b>{{ split_alt.now_cost | isk }}</b> now
+      <span class="{{ 'ok-text' if split_alt.saves > 0 else 'bad-text' }}">({{ 'saves ' ~ (split_alt.saves | isk) if split_alt.saves > 0 else 'costs ' ~ ((0 - split_alt.saves) | isk) ~ ' more' }})</span>
+      · {{ mins(split_alt.minutes) }} vs {{ mins(split_alt.now_minutes) }}</div>
+    <form method="post" action="/hauls/plan/split" class="inline"><input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="even" value="{{ '0' if st.even else '1' }}"><button class="small">{{ 'Use this split' }}</button></form>
+  </div>
   {% endif %}
 
   <div class="sub">Trips</div>
