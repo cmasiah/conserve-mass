@@ -36,7 +36,7 @@
           <span class="expiry-input"><input type="number" name="expiry_hours" min="1" max="720" value="{{ expiry_hours }}"> hours</span></label>
       {% endif %}
 
-      {% if group == 'Reminders' %}
+      {% if group == 'Characters' %}
         <div class="expiry-row"><span><strong>Your time</strong>
           <span class="small muted">Reminders only arrive between these hours in your time zone. The zone is picked up from this browser the first time you open the page.</span></span>
           <span class="expiry-input"><input type="text" name="reminder_tz" id="reminder-tz" value="{{ reminder_tz }}" placeholder="Time zone, e.g. America/New_York" size="22" autocomplete="off">

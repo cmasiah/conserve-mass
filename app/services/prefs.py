@@ -45,7 +45,7 @@ KINDS: list[Kind] = [
          "Hauling"),
     Kind("sp_free", "Free skillpoints (every Tuesday)",
          "A reminder to claim the free skillpoints in the New Eden Store. Sent once each Tuesday, during your waking hours.",
-         "Reminders"),
+         "Characters"),
     Kind("bulk_expiring", "Bulk job contracts expiring soon",
          "Some of a bulk job's contracts are still unaccepted and expire within the "
          "warning window below.", "Hauling", default=False),
