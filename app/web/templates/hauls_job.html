@@ -214,6 +214,12 @@
     <table class="compact price-table" data-nosort>
       <tr><td>Spent so far <span class="small muted">· {{ q.spent.m3 | m3 }} hauled, {{ q.spent.jumps }} JF jumps</span></td><td class="num">{{ q.spent.total | isk }}</td></tr>
       <tr class="small muted"><td>&nbsp;&nbsp;fuel {{ q.spent.fuel | isk }} · time {{ q.spent.time | isk }} · risk {{ q.spent.risk | isk }}</td><td></td></tr>
+      {% if q.rest and q.rest.fuel %}
+      <tr class="fuel-row"><td><strong>Fuel</strong> <span class="small muted">· still to haul: {% for n, u, isk_ in q.rest.fuel %}{{ '{:,}'.format(u | int) }} {{ n.split(' ')[0] }}{{ ' · ' if not loop.last }}{% endfor %}</span></td><td class="num">{{ q.rest.fuel_isk | isk }}</td></tr>
+      {% endif %}
+      {% if q.rest and q.rest.pilots %}
+      <tr class="fuel-row"><td><strong>Pilots</strong> <span class="small muted">· {{ q.rest.pilots | join(', ') }} ({{ q.rest.pilots | length }} JF{{ 's' if q.rest.pilots | length != 1 }})</span></td><td></td></tr>
+      {% endif %}
       {% if q.rest %}
       <tr><td>Still to haul <span class="small muted">· {{ q.rest.m3 | m3 }} in {{ q.rest.trips }} trip{{ 's' if q.rest.trips != 1 }}, {{ q.rest.jumps }} JF jumps (estimate)</span></td><td class="num">{{ q.rest.total | isk }}</td></tr>
       {% if q.rest.unreachable %}<tr><td colspan="2" class="small warn-text">Can't plan: {{ q.rest.unreachable | join(', ') }}</td></tr>{% endif %}
@@ -274,8 +280,8 @@
           <td class="small">{{ c.from_name }}{% if c.via_name %} <span class="muted">via {{ c.via_name }}</span>{% endif %}</td>
           <td><span class="pill small">{{ c.status | replace('_', ' ') }}</span></td>
           <td class="small">{{ c.start_location.system_name if c.start_location else '?' }} <span class="muted">{{ (c.start_location.name or '') | truncate(40) if c.start_location }}</span></td>
-          <td class="num" data-v="{{ c.volume_m3 or 0 }}">{{ c.volume_m3 | m3 }}</td>
-          <td class="num" data-v="{{ c.value_isk or 0 }}">{{ c.value_isk | isk }}</td>
+          <td class="num" data-v="{{ c.volume_m3 or 0 }}"><button type="button" class="cv" data-copy="{{ (c.volume_m3 or 0) | round(0) | int }}" title="Click to copy the m³ as a number">{{ c.volume_m3 | m3 }}</button></td>
+          <td class="num" data-v="{{ c.value_isk or 0 }}"><button type="button" class="cv" data-copy="{{ (c.value_isk or 0) | round(0) | int }}" title="Click to copy the value as a number">{{ c.value_isk | isk }}</button></td>
           <td class="small muted">{{ c.title or '' }}</td>
           <td class="nowrap">
             <form method="post" action="/hauls/contract/{{ c.contract_id }}/move" class="inline">

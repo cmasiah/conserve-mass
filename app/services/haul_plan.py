@@ -231,16 +231,12 @@ class _JF:
 
 
 def _pick_jfs(fleet: list[_JF], m3: float, want: int | None) -> list[_JF]:
+    """Every ticked JF flies, so ticking one more spreads the load over it too. Only when you
+    set how many JFs go to a pickup does that many (the biggest holds) fly."""
     by_cap = sorted(fleet, key=lambda j: -_caps(j.p)[0])
     if want:
         return by_cap[:max(1, min(want, len(by_cap)))]
-    out, cap = [], 0.0
-    for j in by_cap:
-        out.append(j)
-        cap += _caps(j.p)[0]
-        if cap + 1e-6 >= m3:
-            break
-    return out
+    return by_cap
 
 
 def plan(db: Session, o: Options) -> dict:
@@ -325,7 +321,8 @@ def _jump_steps(r: Route, jfs: list[_JF], fit_of: dict[int, Fit], t: float, lit:
                       "fatigue": round(max(j.fatigue for j in jfs), 1),
                       "to": lg.to.name, "sec": round(lg.to.security, 1), "ly": round(lg.ly, 3),
                       "wait": round(depart - t, 1), "t": round(depart, 1), "loaded": loaded,
-                      "fuel": fuel, "lit_before": lg.to.system_id in lit,
+                      "fuel": fuel, "fuel_types": {j.p.character_id: j.p.fuel_type for j in jfs},
+                      "lit_before": lg.to.system_id in lit,
                       "pilots": pilots or [j.p.name for j in jfs],
                       "cooldown": round(max(j.ready_t for j in jfs) - depart, 1)})
         lit.append(lg.to.system_id)
@@ -342,11 +339,11 @@ def _fly_trip(db: Session, n: int, grp: list[tuple[Stop, float]], jfs: list[_JF]
               route: _Routes, lit: list[int], t0: float, names: dict) -> dict:
     total = sum(x[1] for x in grp)
     # Loads: biggest holds first.
-    load, left = {}, total
+    # Spread by hold size, so every pilot carries a share (never more than their hold).
+    load = {}
+    caps_sum = sum(_caps(j.p)[0] for j in jfs) or 1.0
     for j in jfs:
-        take = min(_caps(j.p)[0], left)
-        load[j.p.character_id] = take
-        left -= take
+        load[j.p.character_id] = min(_caps(j.p)[0], total * _caps(j.p)[0] / caps_sum)
     empty = {j.p.character_id: fits(j.p)[0] for j in jfs}
     steps: list[dict] = []
     legs: list[tuple[str, str, Route]] = []
@@ -531,13 +528,11 @@ def plan_tour(db: Session, o: Options) -> dict | None:
         {v[0] for v in visits} | {start, end_id or start} | {j.pos for j in fleet})))}
     by_cap = sorted(fleet, key=lambda j: -_caps(j.p)[0])
 
+    caps_all = sum(_caps(j.p)[0] for j in fleet) or 1.0
+
     def split(total: float) -> dict[int, float]:
-        res, left = {}, total
-        for j in by_cap:
-            take = min(_caps(j.p)[0], left)
-            res[j.p.character_id] = take
-            left -= take
-        return res
+        """Spread by hold size so every pilot carries a share (never more than their hold)."""
+        return {j.p.character_id: min(_caps(j.p)[0], total * _caps(j.p)[0] / caps_all) for j in by_cap}
 
     lit: list[int] = []
     t = 0.0
@@ -710,6 +705,36 @@ def leg_totals(trips: list[dict], kinds=("home",)) -> dict:
 
 # ------------------------------------------------------------------ map
 
+def _merge_jumps(steps: list[dict]) -> list[tuple[dict, int]]:
+    """Pilots who jump the same hop one after another become one step: (step, how many)."""
+    out: list[tuple[dict, int]] = []
+    for st in steps:
+        if out and st["kind"] == "jump" and out[-1][0]["kind"] == "jump" \
+                and out[-1][0]["frm_id"] == st["frm_id"] and out[-1][0]["to_id"] == st["to_id"] \
+                and out[-1][0]["loaded"] == st["loaded"]:
+            m, n = out[-1]
+            m = dict(m)
+            m["pilots"] = list(dict.fromkeys(m["pilots"] + st["pilots"]))
+            for k in ("fatigue", "wait", "cooldown"):
+                m[k] = max(m[k], st[k])
+            m["fuel"] = {**m["fuel"], **st["fuel"]}
+            m["fuel_types"] = {**m.get("fuel_types", {}), **st.get("fuel_types", {})}
+            m["lit_before"] = m["lit_before"] or st["lit_before"]
+            out[-1] = (m, n + 1)
+        else:
+            out.append((st, 1))
+    return out
+
+
+def _fuel_by_type(st: dict) -> dict[int, int]:
+    out: dict[int, int] = {}
+    for cid, f in (st.get("fuel") or {}).items():
+        ft = (st.get("fuel_types") or {}).get(cid)
+        if ft:
+            out[ft] = out.get(ft, 0) + f
+    return out
+
+
 def timeline(data: dict) -> list[dict]:
     """The whole plan as one numbered list of cards (what the map walks through): a start
     per trip, each jump (merged with the load or unload at the system it lands in), gate
@@ -722,14 +747,16 @@ def timeline(data: dict) -> list[dict]:
         jump_pos = [(li + i, k) for i, r in enumerate(legs) for k in range(len(r.legs))]
         li += len(legs)
         jn = 0
-        steps = tr["steps"]
+        merged = _merge_jumps(tr["steps"])
+        steps = [m[0] for m in merged]
+        counts = [m[1] for m in merged]
         first = next((s for s in steps if s["kind"] == "jump"), None)
         trip = ("Trip " + str(tr["n"])) if tr["kind"] == "haul" else "Home"
         i = 0
         lead = True                                 # the trip's first card carries its start
         # Starting with a load right where the pilots are: "Trip 1 start · load".
         if first and steps and steps[0]["kind"] == "load" and steps[0].get("at_id") == first["frm_id"]:
-            card = {"kicker": f"{trip} start · load", "kind": "start", "system": first["frm"],
+            card = {"kicker": f"{trip} start · load", "kind": "start", "trip": tr["n"], "system": first["frm"],
                     "sec": first["frm_sec"], "region": first["frm_region"],
                     "pilots": [j["pilot"] for j in tr["jfs"]],
                     "map": {"kind": "stop", "stop": True, "leg": -1, "index": 0,
@@ -742,8 +769,8 @@ def timeline(data: dict) -> list[dict]:
             nxt = steps[i + 1] if i + 1 < len(steps) else None
             if st["kind"] == "jump":
                 leg, k = jump_pos[jn] if jn < len(jump_pos) else (-1, 0)
-                jn += 1
-                card = {"kicker": "jump", "kind": "jump", "system": st["to"], "sec": st["sec"],
+                jn += counts[i]
+                card = {"kicker": "jump", "kind": "jump", "trip": tr["n"], "fuel": _fuel_by_type(st), "system": st["to"], "sec": st["sec"],
                         "region": st["region"], "ly": st["ly"], "fatigue": st["fatigue"],
                         "timer": st["cooldown"], "wait": st["wait"], "same_cyno": st["lit_before"],
                         "pilots": st["pilots"], "all": len(st["pilots"]) == len(tr["jfs"]), "frm": st["frm"],
@@ -760,12 +787,12 @@ def timeline(data: dict) -> list[dict]:
                 out.append(card)
             elif st["kind"] == "gates":
                 lead = False
-                out.append({"kicker": "gate in", "kind": "gates", "system": st["to"], "gates": st["gates"],
+                out.append({"kicker": "gate in", "kind": "gates", "trip": tr["n"], "system": st["to"], "gates": st["gates"],
                             "map": {"kind": "stop", "stop": True, "leg": -1, "index": 0,
                                     "from_id": st["to_id"], "to_id": st["to_id"]}})
             else:
                 lead = False
-                card = {"kicker": "load" if st["kind"] == "load" else "unload", "kind": st["kind"],
+                card = {"kicker": "load" if st["kind"] == "load" else "unload", "kind": st["kind"], "trip": tr["n"],
                         "system": st["at"], "sec": st.get("sec") if st["kind"] == "load" else st.get("sec", dest.get("sec")),
                         "region": "" if st["kind"] == "load" else st.get("region", dest.get("region", "")),
                         "map": {"kind": "stop", "stop": True, "leg": -1, "index": 0,

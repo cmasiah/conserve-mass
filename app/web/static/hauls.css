@@ -259,3 +259,40 @@ body.sanitized .px { display: none; }
 .kpis .gold, .kpis .gold .of { color: var(--accent); }
 .kpis .l2 { font-size: 15px; line-height: 1.35; }
 .kpis .l2 strong { font-weight: 700; }
+
+/* ---- Planner: JF pilot cards (ship render + portrait, green check when in use) ---- */
+.jf-cards { display: flex; flex-wrap: wrap; gap: 8px; }
+.jfc { position: relative; display: flex; align-items: center; gap: 10px; padding: 8px 34px 8px 8px; min-width: 250px;
+  border: 1px solid var(--line); border-radius: 10px; background: var(--panel-2); cursor: pointer; opacity: .62;
+  transition: opacity .12s, border-color .12s, transform .12s; }
+.jfc:hover { opacity: 1; border-color: var(--accent); transform: translateY(-1px); }
+.jfc.on { opacity: 1; border-color: #3ecf8e; background: rgba(62,207,142,.07); }
+.jfc input { position: absolute; opacity: 0; pointer-events: none; }
+.jfc-img { position: relative; width: 78px; height: 56px; flex: none; border-radius: 8px; overflow: hidden; background: #0d0f14; }
+.jfc-ship { width: 100%; height: 100%; object-fit: cover; display: block; }
+.jfc-face { position: absolute; right: 3px; bottom: 3px; width: 28px; height: 28px; border-radius: 50%; border: 2px solid var(--panel-2); box-shadow: 0 0 0 1px var(--line); }
+.jfc-txt { display: flex; flex-direction: column; gap: 1px; line-height: 1.25; min-width: 0; }
+.jfc-check { position: absolute; top: 8px; right: 8px; width: 22px; height: 22px; border-radius: 50%; display: grid; place-items: center;
+  font-size: 14px; font-weight: 700; border: 1px solid var(--line); color: transparent; }
+.jfc.on .jfc-check { background: #3ecf8e; border-color: #3ecf8e; color: #07140d; }
+
+/* ---- Planner: short, scannable step facts ---- */
+.facts { margin: 5px 0 0; display: grid; gap: 2px; font-size: 13px; }
+.facts > div { display: grid; grid-template-columns: 104px 1fr; gap: 8px; align-items: baseline; }
+.facts dt { color: var(--muted); font-size: 12px; text-transform: uppercase; letter-spacing: .04em; }
+.facts dd { margin: 0; font-weight: 600; }
+.facts dd .muted, .facts dd .small { font-weight: 400; }
+.facts dd.fuel { color: var(--accent); }
+.facts.compact { margin-top: 2px; }
+.facts.compact > div { grid-template-columns: 92px 1fr; }
+.trip-ledger { margin: 6px 0 2px; padding: 0; list-style: none; display: flex; flex-direction: column; gap: 8px; }
+.tl-row { display: flex; gap: 8px; align-items: flex-start; padding-left: 2px; }
+.tl-row-n { flex: none; width: 20px; height: 20px; border-radius: 50%; display: grid; place-items: center; font-size: 11px;
+  background: var(--panel-2); border: 1px solid var(--line); color: var(--muted); margin-top: 1px; }
+.tl-row-load strong, .tl-row-unload strong { color: var(--accent); }
+
+/* ---- click-to-copy numbers in the Contracts table ---- */
+.cv { all: unset; cursor: copy; padding: 1px 6px; border-radius: 6px; border: 1px dashed transparent; }
+.cv:hover { border-color: var(--accent); color: var(--accent); }
+.cv.copied::after { content: ' ✓'; color: var(--ok); }
+.fuel-row td { padding-top: 2px; padding-bottom: 2px; }

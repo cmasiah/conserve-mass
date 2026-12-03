@@ -4,6 +4,20 @@
 {% macro mins(m) %}{% set m = (m or 0) | round(0) | int %}{% if m >= 60 %}{{ m // 60 }}h {{ m % 60 }}m{% else %}{{ m }}m{% endif %}{% endmacro %}
 {% macro sec(v) %}{% if v is not none %}<span class="sec-t {{ 'hs' if v >= 0.45 else ('ls' if v > 0 else 'ns') }}">{{ '%.1f' | format(v) }}</span>{% endif %}{% endmacro %}
 {% block content %}
+{% macro facts(c, compact=false) %}
+<dl class="facts{{ ' compact' if compact }}">
+  {% if c.kind == 'start' %}<div><dt>Pilots</dt><dd>{{ c.pilots | join(', ') }}</dd></div>{% endif %}
+  {% if c.kind == 'jump' %}
+    <div><dt>Jump</dt><dd>{{ c.pilots | join(', ') }}{% if c.frm %} <span class="muted small">from {{ c.frm }} · {{ '%.2f' | format(c.ly) }} LY</span>{% endif %}</dd></div>
+    <div><dt>Fatigue timer</dt><dd>{{ mins(c.timer) }} <span class="muted small">· fatigue {{ mins(c.fatigue) }}</span>{% if c.wait and c.wait >= 1 %} <span class="wait-text">· wait {{ mins(c.wait) }} first</span>{% endif %}</dd></div>
+  {% endif %}
+  {% if c.kind == 'gates' %}<div><dt>Gates</dt><dd>{{ c.gates if c.gates is not none else 'some' }} (no cyno there)</dd></div>{% endif %}
+  {% if c.load %}<div><dt>Load</dt><dd>{{ c.m3 | m3 }}{% if c.per | length > 1 %} <span class="muted small">{% for n, m in c.per.items() %}{{ n }} {{ m | m3 }}{{ ' · ' if not loop.last }}{% endfor %}</span>{% endif %}</dd></div>{% endif %}
+  {% if c.unload %}<div><dt>Unload</dt><dd>{{ c.m3 | m3 }}</dd></div>{% endif %}
+  {% if c.fuel %}<div><dt>Fuel</dt><dd class="fuel">{% for ft, n in c.fuel.items() %}{{ '{:,}'.format(n) }} {{ iso_name.get(ft, 'isotopes') }}{{ ' · ' if not loop.last }}{% endfor %}{% if c.fuel_isk %} <span class="muted small">≈ {{ c.fuel_isk | isk }}</span>{% endif %}</dd></div>{% endif %}
+</dl>
+{% if c.same_cyno or c.econ %}<div class="tl-badges">{% if c.same_cyno %}<span class="pill small ok">same cyno</span>{% endif %}{% if c.econ %}<span class="pill small econ" title="Fits with economizers only: cheaper jumps">economizers{% if c.per and c.econ | length < c.per | length %}: {{ c.econ | join(', ') }}{% endif %}</span>{% endif %}</div>{% endif %}
+{% endmacro %}
 <p class="small"><a href="/contracts?kind=bulk">← Hauls</a></p>
 <div class="toolbar"><h1 style="margin:0">Haul planner</h1>
   {% with active='plan', pilot=0 %}{% include "partials/planner_tabs.html" %}{% endwith %}</div>
@@ -43,10 +57,16 @@
         <option value="home" {{ 'selected' if end == 'home' }}>fly back to {{ hubs[0].name if hubs else 'home' }}</option>
         {% if end not in ('stay', 'home') %}<option value="{{ end }}" selected>{{ sysname.get(end_id) or end }}</option>{% endif %}
       </select></label>
-    <div class="setup-f"><span class="setup-l">JFs</span>
-      <span class="setup-jfs">{% for p in pilots_all %}<label class="check"><input type="checkbox" name="pilot" value="{{ p.character_id }}" {{ 'checked' if p.character_id in use }}> {{ p.name }}</label>{% else %}<span class="warn-text">None ready: <a href="/jump?tab=pilots">set up pilots</a></span>{% endfor %}</span></div>
+    <div class="setup-f setup-pilots"><span class="setup-l">JFs</span>
+      <span class="jf-cards">{% for p in pilots_all %}{% set on = p.character_id in use %}
+        <label class="jfc{{ ' on' if on }}" title="{{ 'In use: click to leave this pilot out and re-plan' if on else 'Click to add this pilot and re-plan' }}">
+          <input type="checkbox" name="pilot" value="{{ p.character_id }}" {{ 'checked' if on }}>
+          <span class="jfc-img"><img class="jfc-ship" src="{{ jf_img }}/types/{{ p.ship_type_id or 0 }}/render?size=128" alt="" loading="lazy" onerror="this.onerror=null;this.style.visibility='hidden'"><img class="jfc-face" src="{{ jf_img }}/characters/{{ p.character_id }}/portrait?size=64" width="40" height="40" alt="" loading="lazy"></span>
+          <span class="jfc-txt"><strong>{{ p.name }}</strong><span class="small muted">{{ p.ship_name or 'no ship' }}</span>
+            <span class="small muted">{{ p.cargo_m3 | m3 }} · {{ '%.1f' | format(p.range_ly) }} LY{% if start == 'here' and pos.get(p.character_id) %} · in {{ pos[p.character_id].system }}{% endif %}</span></span>
+          <span class="jfc-check" aria-hidden="true">✓</span>
+        </label>{% else %}<span class="warn-text">None ready: <a href="/jump?tab=pilots">set up pilots</a></span>{% endfor %}</span></div>
   </div>
-  {% if start == 'here' %}<div class="setup-note">{% for p in pilots_all if p.character_id in use %}{{ p.name }} is in {{ pos[p.character_id].system if pos.get(p.character_id) else 'an unknown system (home assumed)' }}{{ ' · ' if not loop.last }}{% endfor %}</div>{% endif %}
   <details class="setup-more"><summary>Start or end somewhere else</summary>
     <div class="setup-grid">
       <label class="setup-f"><span class="setup-l">Start system</span><span class="ac"><input name="start_sys" data-ac placeholder="type a system" autocomplete="off"></span></label>
@@ -167,16 +187,7 @@
               <div class="tl-kicker">{{ c.kicker }}</div>
               <div class="tl-sys"><span class="tl-name">{{ c.system }}</span> {{ sec(c.sec) }} <span class="small muted">{{ c.region }}</span></div>
               {% if c.structure or c.place %}<div class="tl-struct">{% if c.structure %}<span class="pill small chip">{{ c.structure }}</span>{% endif %}<span class="tl-place">{{ c.place }}</span></div>{% endif %}
-              <div class="tl-meta small">
-                {% if c.kind == 'jump' %}from {{ c.frm }} · {{ '%.2f' | format(c.ly) }} LY jump · fatigue {{ mins(c.fatigue) }} · timer {{ mins(c.timer) }}{% endif %}
-                {% if c.wait and c.wait >= 1 %} · <span class="wait-text">wait {{ mins(c.wait) }}</span> first{% endif %}
-                {% if c.load %} · load {{ c.m3 | m3 }}{% if c.per | length > 1 %} ({% for n, m in c.per.items() %}{{ n }} {{ m | m3 }}{{ ', ' if not loop.last }}{% endfor %}){% endif %}{% endif %}
-                {% if c.unload %} · unload {{ c.m3 | m3 }}{% endif %}
-                {% if c.kind == 'gates' %}{{ c.gates if c.gates is not none else 'some' }} gates in (no cyno there){% endif %}
-                {% if c.kind == 'start' %}{{ c.pilots | join(', ') }}{% endif %}
-                {% if c.kind == 'jump' and not c.all %} · {{ c.pilots | join(', ') }}{% endif %}
-              </div>
-              {% if c.same_cyno or c.econ %}<div class="tl-badges">{% if c.same_cyno %}<span class="pill small ok">same cyno</span>{% endif %}{% if c.econ %}<span class="pill small econ">economizers{% if c.per and c.econ | length < c.per | length %}: {{ c.econ | join(', ') }}{% endif %}</span>{% endif %}</div>{% endif %}
+              {{ facts(c) }}
             </div>
           </li>
         {% endfor %}
@@ -218,24 +229,12 @@
       {% endfor %}
     </div>
     {% endif %}
-    <details class="trip-more"><summary class="small muted">Each jump in this trip</summary>
-    <ol class="trip-steps">
-    {% for st in tr.steps %}
-      {% if st.kind == 'jump' %}
-        <li><span class="ico">↗</span> Jump to <strong>{{ st.to }}</strong> {{ sec(st.sec) }}
-          {% if st.wait >= 1 %}<span class="pill small wait" title="Jump cooldown from fatigue">wait {{ mins(st.wait) }}</span>{% endif %}
-          {% if st.lit_before %}<span class="pill small ok" title="A cyno was already lit here earlier in the plan">same cyno</span>{% endif %}
-          {% if st.pilots | length < tr.jfs | length %}<span class="small muted">{{ st.pilots | join(', ') }}</span>{% endif %}
-          <span class="small muted">{{ '%.2f' | format(st.ly) }} LY</span></li>
-      {% elif st.kind == 'load' %}
-        <li class="stop"><span class="ico">⬆</span> Load at <strong>{{ st.at }}</strong> <span class="small muted">{{ st.structure or '' }}</span> · {{ st.m3 | m3 }}
-          {% if st.per | length > 1 %}<span class="small muted">({% for n, m in st.per.items() %}{{ n }} {{ m | m3 }}{{ ', ' if not loop.last }}{% endfor %})</span>{% endif %}
-          {% if st.econ %}<span class="pill small econ" title="This load fits with economizers only: cheaper jumps">economizers{% if st.econ | length < st.per | length %}: {{ st.econ | join(', ') }}{% endif %}</span>{% endif %}</li>
-      {% elif st.kind == 'gates' %}
-        <li><span class="ico">⛩</span> Gate to <strong>{{ st.to }}</strong> <span class="small muted">{{ st.gates if st.gates is not none else 'some' }} gates (no jumping into high-sec or a jammed system)</span></li>
-      {% else %}
-        <li class="stop"><span class="ico">⬇</span> Unload at <strong>{{ st.at }}</strong> · {{ st.m3 | m3 }}</li>
-      {% endif %}
+    <details class="trip-more" open><summary class="small muted">Step by step · fuel per step</summary>
+    <ol class="trip-ledger">
+    {% for c in data.timeline if c.trip == tr.n %}
+      <li class="tl-row tl-row-{{ c.kind }}"><span class="tl-row-n">{{ c.n + 1 }}</span>
+        <div><strong>{{ c.system }}</strong> {{ sec(c.sec) }} <span class="small muted">{{ c.kicker }}</span>
+          {{ facts(c, true) }}</div></li>
     {% endfor %}
     </ol></details>
   </div>
