@@ -475,7 +475,8 @@ document.addEventListener('toggle', async e => {
     q('sc-view').hidden = !on; q('sc-view').innerHTML = '';
     sec.querySelector('.fp-list').hidden = on; q('fp-foot').hidden = on;
     sec.querySelector('[data-chain-back]').hidden = !on;
-    q('fp-title').textContent = on ? 'Supply chain drilldown' : 'Final products';
+    sec.querySelector('[data-chain-top]').hidden = trail.length < 2;
+    q('fp-title').textContent = on ? 'Supply chain drilldown' : 'Product Tree';
     if (on) {
       const copy = node.cloneNode(true);
       // The tile at the top of the view is the item being looked at: clicking it folds or unfolds
@@ -542,6 +543,7 @@ document.addEventListener('toggle', async e => {
     const c = e.target.closest('[data-chain]');
     if (c) { e.preventDefault(); if (trail[trail.length - 1] === c.dataset.chain) return; trail.push(c.dataset.chain); paint(); const s = q('finals'); if (s) s.scrollIntoView({ block: 'nearest' }); return; }
     if (e.target.closest('[data-chain-back]')) { trail.pop(); paint(); }
+    if (e.target.closest('[data-chain-top]')) { trail = []; paint(); }
   });
   window.cmassChain = { restore: () => { if (trail.length) paint(); applyFolds(); bind(); } };
   applyFolds();

@@ -198,3 +198,9 @@ button.busy { opacity: .75; cursor: progress; }
 .oneoff-fields .req-note { visibility: hidden; color: var(--bad, #f85149); font-size: 11px; }
 .oneoff-fields .is-missing .req-note { visibility: visible; }
 .oneoff-fields .is-missing input { border-color: var(--bad, #f85149); box-shadow: 0 0 0 1px var(--bad, #f85149); }
+
+/* Pilot, From and To share one baseline: the "*Required" note floats under its box instead of making that label taller */
+.plan-form label.req-f { position: relative; }
+.plan-form .req-note { position: absolute; top: 100%; left: 0; margin: 2px 0 0; white-space: nowrap; }
+.plan-form select, .plan-form input[name=frm], .plan-form input[name=to] { box-sizing: border-box; height: 34px; }
+.plan-form .ac { display: block; }

@@ -23,17 +23,39 @@ def _back(tab: str, **extra) -> RedirectResponse:
     return RedirectResponse(f"/jump?tab={tab}" + (f"&{q}" if q else ""), status_code=303)
 
 
+_bg: set = set()
+
+
+def _later(coro) -> None:
+    """Run an ESI refresh after the page is sent (keeps a reference so it isn't dropped)."""
+    import asyncio
+    t = asyncio.get_running_loop().create_task(coro)
+    _bg.add(t)
+    t.add_done_callback(_bg.discard)
+
+
 @router.get("")
 async def planner(request: Request, tab: str = "route", pilot: int = 0, frm: str = "",
                   to: str = "", cynos: int = 0, trip: str = "", leg: str = "",
                   db: Session = Depends(get_db)):
     status = svc.map_status(db)
+    # ESI lookups (incursions, where each pilot is) used to be waited for on every load, which
+    # made the page take seconds. With something already saved, show that now and refresh behind it.
     if status["systems"] and tab in ("route", "haul", "cynos"):
+        have_inc = bool((svc._get_json(db, svc.INCURSIONS_KEY, {}) or {}).get("at"))
         db.commit()
-        await svc.ensure_incursions()
+        if have_inc:
+            _later(svc.ensure_incursions())
+        else:
+            await svc.ensure_incursions()
     if tab in ("route", "haul", "pilots"):
+        ids = [jp.character_id for jp in db.scalars(select(JumpPilot))]
+        known = all(jf_fleet.live(db, cid) or not jf_fleet.has_location_scope(db.get(Character, cid)) for cid in ids)
         db.commit()
-        await jf_fleet.refresh_live([jp.character_id for jp in db.scalars(select(JumpPilot))])
+        if known:
+            _later(jf_fleet.refresh_live(ids))
+        else:
+            await jf_fleet.refresh_live(ids)
     profs = svc.profiles(db)
     ready = [p for p in profs if p.ready]
     chosen = next((p for p in ready if p.character_id == pilot), ready[0] if ready else None)
