@@ -2,20 +2,22 @@
 {% block title %}{{ job.title or job.requester }} · Bulk job · {{ APP_NAME }}{% endblock %}
 {% block head %}<link rel="stylesheet" href="/static/hauls.css?v={{ ASSET_V }}">{% endblock %}
 {% block content %}
+{% from "partials/sync.html" import sync_now %}
 <p class="small"><a href="/contracts?kind=bulk">← Hauls</a></p>
 <div class="job-head">
   <div>
-    <h1>{{ job.title or job.requester }}</h1>
+    <h1><button type="button" class="job-name" data-copy="{{ job.title or job.requester }}" title="Click to copy the name">{{ job.title or job.requester }}</button></h1>
     <div class="small muted">{{ job.requester }}{% if job.issuer_name != job.requester %} · via {{ job.issuer_name }}{% endif %}
       · {{ job.first_issued_at | dt }}{% if job.notes %} · {{ job.notes | truncate(80) }}{% endif %}</div>
   </div>
-  <span class="stage stage-{{ s.stage }}">{{ STAGES[s.stage] }}</span>
   {% if s.dest_incursion or s.incursion %}<span class="pill small incursion" title="Active incursion: no cyno, and incursion rats on the gates">Incursion</span>{% endif %}
   <div class="head-end">
+    {{ sync_now(sync_feeds, "/system/sync-now", csrf, now, back="/contracts/bulk/" ~ job.id, only=["Corp contracts"]) }}
     <button type="button" class="job-code" data-copy="{{ job.code }}" title="Put this in the Description of every return contract for this job. Click to copy."><span class="lbl">Code:</span> {{ job.code }} <span class="small muted">copy</span></button>
     <a class="btn primary" href="/hauls/plan?job={{ job.id }}">Open route</a>
   </div>
 </div>
+<div class="stage-banner stage-{{ s.stage }}">{{ STAGES[s.stage] }}</div>
 
 <div class="kpis">
   <div><span class="v">{{ s.accepted }}<span class="of"> / {{ s.contracts }}</span></span><span class="l">contracts accepted{% if s.awaiting %} · {{ s.awaiting }} to accept in game{% endif %}</span></div>
@@ -25,20 +27,20 @@
   <div><span class="v">{{ (100 * s.returned_pct) | round(0) | int }}%</span><span class="l">returned · {{ s.returns }} return contract{{ 's' if s.returns != 1 }}{% if s.returns_open %}, {{ s.returns_open }} waiting{% endif %}</span>
     <span class="bar ret"><span style="width: {{ (100 * s.returned_pct) | round(1) }}%"></span></span></div>
   <div><span class="v">{{ s.value | isk }}</span><span class="l">value (Jita sell)</span></div>
-  <div class="{{ 'kpi-bad' if s.dest_incursion }}"><span class="v">{{ s.dest or '?' }}</span><span class="l">deliver to{% if s.dest_incursion %} · <strong>incursion</strong>{% endif %}</span></div>
+  {% set ns = namespace(d=[]) %}{% for p in pickups if p.drop %}{% for d in p.drop.split(' + ') if d not in ns.d %}{% set ns.d = ns.d + [d] %}{% endfor %}{% endfor %}
+  <div class="{{ 'kpi-bad' if s.dest_incursion }}"><span class="v">{{ (ns.d | join(' · ')) if ns.d | length > 1 else (s.dest or '?') }}</span><span class="l">deliver to{% if ns.d | length > 1 %} · {{ ns.d | length }} systems{% endif %}{% if s.dest_incursion %} · <strong>incursion</strong>{% endif %}</span></div>
 </div>
 {% if s.dest_incursion %}<div class="flash warn">{{ s.dest }} has an active incursion: the job can't be delivered until it's gone. Pick another destination below, or wait it out.</div>{% endif %}
 {% if s.incursion %}<div class="flash warn">Active incursion at pickup{{ 's' if s.incursion | length > 1 }} {{ s.incursion | join(', ') }}: {{ 'they' if s.incursion | length > 1 else 'it' }} can't be hauled until the incursion is gone, so the job can't finish before then.</div>{% endif %}
 
 <section class="card" id="pickups">
-  <div class="sec-head"><h3>Pickups</h3>
-    <span class="small muted">Hover a pickup and mark it loaded when everything there is hauled; corp assets (hourly) confirm it. The fill follows the contracts accepted.</span></div>
+  <div class="sec-head"><h2 class="stations-h">Stations</h2></div>
   <div class="pk-grid">
   {% for p in pickups %}
     {% set pct = 100 if p.cleared else ((100 * p.accepted / (p.contracts | length)) | round(0) | int if p.contracts else 0) %}
     {% set note = ('Assets: nothing left there' if p.left == 0 else 'Assets still show ' ~ '{:,}'.format(p.left) ~ ' units there') if (p.cleared and p.left is not none) else ('Assets show none of these items there' if (not p.cleared and p.left == 0 and p.accepted) else '') %}
     <div class="pk {{ 'done' if p.cleared }}" style="--fill: {{ pct }}%">
-      <div class="pk-main" title="{{ p.place }} · {{ p.value | isk }}{{ ' · ' ~ note if note }}">
+      <div class="pk-main"{% if note %} title="{{ note }}"{% endif %}>
         <span class="pk-ic">
           <span class="pk-badge" aria-hidden="true">✓</span>
           {% if p.type_id %}<img src="https://images.evetech.net/types/{{ p.type_id }}/render?size=64" width="37" height="37" alt="" loading="lazy" onerror="this.onerror=null;this.style.visibility='hidden'">{% else %}<span class="pk-ph">⬡</span>{% endif %}
@@ -49,13 +51,13 @@
           <span class="pk-sub">{{ p.place.split(' - ', 1)[-1] }}</span>
           <span class="pk-need"><strong>{{ '{:,}'.format(p.m3 | round | int) }}</strong> m³{% if p.drop %} <span class="pk-drop" title="Where the goods here are going">→ {{ p.drop }}</span>{% endif %}</span>
         </span>
-        <span class="pk-check" title="Loaded: everything at this pickup is hauled">✓</span>
+        <span class="pk-check">✓</span>
       </div>
       {% if p.location_id and (p.cleared or p.accepted) %}
       <form method="post" action="/hauls/{{ job.id }}/pickup" class="pk-slide">
         <input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="location_id" value="{{ p.location_id }}">
         <input type="hidden" name="on" value="{{ 0 if p.cleared else 1 }}">
-        <button class="{{ 'on' if not p.cleared }}" title="{{ 'Mark not cleared' if p.cleared else 'Mark cleared (all loaded)' }}">{{ '↩ Not loaded' if p.cleared else '✓ Mark loaded' }}</button>
+        <button class="{{ 'on' if not p.cleared }}" title="{{ 'Not loaded after all' if p.cleared else 'Everything here is loaded and hauled' }}">{{ '↩ Undo' if p.cleared else 'Done?' }}</button>
       </form>{% endif %}
     </div>
   {% endfor %}
@@ -82,6 +84,9 @@
       <input type="search" data-tt-search placeholder="Search items…">
       <label class="check small"><input type="checkbox" data-tt-filter> Not fully returned</label>
       <span class="spacer"></span>
+      {% set items_text %}{% for ln in ledger if ln.received %}{{ ln.name }} {{ ln.received }}
+{% endfor %}{% endset %}
+      <button type="button" class="small" data-copy="{{ items_text }}" title="Item and quantity received, one per line: paste into Janice">📋 Copy items</button>
       <span class="tt-pager small"><button type="button" class="small" data-tt-prev>‹</button> <span data-tt-pos></span> <button type="button" class="small" data-tt-next>›</button></span>
     </div>
     <table class="compact ledger" data-nosort>

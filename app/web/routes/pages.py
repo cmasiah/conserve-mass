@@ -635,12 +635,12 @@ def test_discord(request: Request, csrf: str = Form(""), db: Session = Depends(g
 
 
 @router.post("/system/sync-now")
-def sync_now(request: Request, csrf: str = Form(""), db: Session = Depends(get_db)):
+def sync_now(request: Request, csrf: str = Form(""), back: str = Form(""), db: Session = Depends(get_db)):
     require_csrf(request, csrf)
     from app.jobs.scheduler import trigger_sync_now
     trigger_sync_now()
     flash(request, sync_info.pressed_message(db, "contracts"))
-    return _redirect("/hauling")
+    return _redirect(back if back.startswith("/") and not back.startswith("//") else "/hauling")
 
 
 @router.post("/system/sync-all")

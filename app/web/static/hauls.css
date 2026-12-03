@@ -23,7 +23,7 @@
   color: var(--accent); border: 1px dashed var(--accent); border-radius: 8px; padding: 4px 10px; }
 .job-code:hover { background: rgba(232,163,60,.08); }
 .job-code.copied::after { content: ' ✓'; color: var(--ok); }
-.kpis { display: grid; grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); gap: 8px; margin-bottom: 12px; }
+.kpis { display: grid; grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); gap: 8px; margin-bottom: 10px; }
 .kpis > div { border: 1px solid var(--line); border-radius: 8px; padding: 8px 10px; display: flex; flex-direction: column; gap: 2px; }
 .kpis .v { font-size: 18px; font-weight: 700; font-variant-numeric: tabular-nums; }
 .kpis .of { font-size: 13px; color: var(--muted); font-weight: 400; }
@@ -39,7 +39,8 @@
 .step-box:hover { border-color: var(--accent); }
 .step-box[aria-pressed="true"] { background: var(--ok); border-color: var(--ok); }
 .step-box:disabled { opacity: .35; cursor: default; }
-.bar.ret > span { background: var(--ok); }
+.bar > span, .bar.ret > span { background: var(--ok); }
+.kpis .bar { margin-top: auto; }
 .sub-head { margin: 12px 0 4px; color: var(--accent); text-transform: uppercase; letter-spacing: .05em; font-size: 11px; }
 .link-form { display: flex; gap: 6px; margin-top: 10px; }
 
@@ -132,7 +133,8 @@ form.lad button { margin-top: 4px; }
 .pct-none { color: var(--muted); }
 .pct-part { color: #f0a75a; background: rgba(240,167,90,.1); }
 .pct-done { color: var(--ok); background: rgba(80,200,120,.12); }
-.job-head .btn.primary { padding: 7px 16px; }
+.job-head .btn.primary { padding: 7px 16px; background: var(--sel-bg); border: 1px solid var(--sel-bd); color: #fff; box-shadow: 0 2px 10px rgba(0,0,0,.25); transition: background .16s ease, border-color .16s ease, filter .16s ease; }
+.job-head .btn.primary:hover { filter: brightness(1.15); text-decoration: none; }
 
 .job-head .head-end { margin-left: auto; display: flex; gap: 10px; align-items: center; }
 .job-code .lbl { color: var(--muted); font-weight: 400; font-size: 13px; font-family: inherit; }
@@ -209,3 +211,23 @@ form.lad button { margin-top: 4px; }
 .jf-card { flex: 1 1 250px; max-width: 360px; border: 1px solid var(--line); border-radius: var(--radius); background: var(--panel-2); padding: 6px 10px; }
 .jf-head { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; margin-bottom: 2px; }
 .jf-card table { width: 100%; }
+
+/* job page header: copyable name, big centered status, bigger Stations */
+.job-name { all: unset; cursor: pointer; border-radius: 6px; padding: 0 4px; margin: 0 -4px; }
+.job-name:hover { background: rgba(232,163,60,.08); }
+.job-name.copied::after { content: ' ✓'; color: var(--ok); font-size: .6em; }
+.stage-banner { display: block; text-align: center; font-size: 30px; font-weight: 700; letter-spacing: .02em; padding: 12px 16px; margin: 0 0 10px;
+  border: 1px solid var(--line); border-radius: var(--radius); }
+.stations-h { margin: 0; font-size: 30px; line-height: 1.1; }
+#pickups { padding-top: 10px; }
+#pickups .sec-head { margin-bottom: 10px; }
+.pk { width: 300px; height: 80px; }
+.pk-main { gap: 10px; padding: 0 38px 0 10px; }
+.pk-ic, .pk-ic img, .pk-ph { width: 50px; }
+.pk-ic img, .pk-ph { height: 50px; }
+.pk-count { font-size: 13px; line-height: 14px; }
+.pk-name, .pk-sub, .pk-need { font-size: 16px; line-height: 20px; }
+.pk-need strong { font-size: 17px; }
+.pk-badge { width: 22px; height: 22px; font-size: 14px; top: -6px; left: -6px; }
+.pk-check { font-size: 28px; right: 10px; margin-top: -16px; }
+.pk-slide button { font-size: 15px; padding: 6px 14px; }
