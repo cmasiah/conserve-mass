@@ -17,7 +17,7 @@
 .hauls-tools .inline-form { display: flex; gap: 8px; align-items: center; margin: 8px 0; flex-wrap: wrap; }
 .nowrap { white-space: nowrap; }
 
-.job-head { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; margin-bottom: 10px; }
+.job-head { display: flex; align-items: flex-end; gap: 12px; flex-wrap: wrap; margin-bottom: 10px; }
 .job-head h1 { margin: 0; }
 .job-code { all: unset; cursor: pointer; font-family: var(--mono, monospace); font-size: 16px; font-weight: 700;
   color: var(--accent); border: 1px dashed var(--accent); border-radius: 8px; padding: 4px 10px; }
@@ -234,3 +234,6 @@ form.lad button { margin-top: 4px; }
 .leg-bars { margin-left: auto; display: flex; gap: 16px; flex-wrap: wrap; }
 .leg-bar { display: flex; flex-direction: column; gap: 2px; min-width: 190px; }
 .leg-scroll { max-height: 340px; overflow: auto; margin-top: 4px; }
+
+.job-head .jh-sub { margin: 0 0 3px 2px; }
+.job-head h1 { line-height: 1; }
