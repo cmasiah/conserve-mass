@@ -5,19 +5,19 @@
 {% from "partials/sync.html" import sync_now %}
 <p class="small"><a href="/contracts?kind=bulk">← Hauls</a></p>
 <div class="job-head">
-  <div>
-    <h1><button type="button" class="job-name" data-copy="{{ job.title or job.requester }}" title="Click to copy the name">{{ job.title or job.requester }}</button></h1>
+  <div class="jh-name">
+    <h1><button type="button" class="job-name" data-copy="{{ job.title or job.requester }}" title="Click to copy the name">{{ job.title or job.requester }} <span class="copy-badge">copy</span></button></h1>
     <div class="small muted">{{ job.requester }}{% if job.issuer_name != job.requester %} · via {{ job.issuer_name }}{% endif %}
       · {{ job.first_issued_at | dt }}{% if job.notes %} · {{ job.notes | truncate(80) }}{% endif %}</div>
   </div>
+  <span class="stage-banner stage-{{ s.stage }}">{{ STAGES[s.stage] }}</span>
   {% if s.dest_incursion or s.incursion %}<span class="pill small incursion" title="Active incursion: no cyno, and incursion rats on the gates">Incursion</span>{% endif %}
   <div class="head-end">
-    {{ sync_now(sync_feeds, "/system/sync-now", csrf, now, back="/contracts/bulk/" ~ job.id, only=["Corp contracts"]) }}
-    <button type="button" class="job-code" data-copy="{{ job.code }}" title="Put this in the Description of every return contract for this job. Click to copy."><span class="lbl">Code:</span> {{ job.code }} <span class="small muted">copy</span></button>
+    <button type="button" class="job-code" data-copy="{{ job.code }}" title="Put this in the Description of every return contract for this job. Click to copy."><span class="lbl">Code:</span> {{ job.code }} <span class="copy-badge">copy</span></button>
     <a class="btn primary" href="/hauls/plan?job={{ job.id }}">Open route</a>
+    {{ sync_now(sync_feeds, "/system/sync-now", csrf, now, back="/contracts/bulk/" ~ job.id, only=["Corp contracts"], icon='<svg class="sync-ic" viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="5" cy="7" r="1.7"/><circle cx="12" cy="16.5" r="1.7"/><circle cx="19" cy="6" r="1.7"/><circle cx="18" cy="19" r="1.2"/><path d="M5 7l7 9.5L19 6"/></svg>') }}
   </div>
 </div>
-<div class="stage-banner stage-{{ s.stage }}">{{ STAGES[s.stage] }}</div>
 
 <div class="kpis">
   <div><span class="v">{{ s.accepted }}<span class="of"> / {{ s.contracts }}</span></span><span class="l">contracts accepted{% if s.awaiting %} · {{ s.awaiting }} to accept in game{% endif %}</span></div>
@@ -73,6 +73,33 @@
   </details>
 </section>
 
+{% if legs %}
+<section class="card" id="deliveries">
+  <div class="sec-head"><h3>Deliveries</h3></div>
+  {% for lg in legs %}
+  {% set short = lg.rows | selectattr('received') | rejectattr('short', 'le', 0) | list | length %}
+  <div class="leg">
+    <div class="leg-head"><strong>{{ lg.froms | join(' + ') }} → {{ lg.drop }}</strong>
+      <span class="small muted">{{ lg.m3 | m3 }} · {{ lg.types }} item type{{ 's' if lg.types != 1 }}</span>
+      <span class="leg-bars">
+        <span class="leg-bar"><span class="small">At {{ lg.drop }} {{ (100 * lg.at_dest_pct) | round(0) | int }}%</span><span class="bar"><span style="width: {{ (100 * lg.at_dest_pct) | round(1) }}%"></span></span></span>
+        <span class="leg-bar"><span class="small">Contracted back there {{ (100 * lg.returned_pct) | round(0) | int }}%</span><span class="bar"><span style="width: {{ (100 * lg.returned_pct) | round(1) }}%"></span></span></span>
+      </span></div>
+    <details class="leg-items"{{ ' open' if short and lg.types <= 12 }}><summary class="small muted">{% if short %}{{ short }} item type{{ 's' if short != 1 }} not at {{ lg.drop }} yet{% else %}Everything asked is at {{ lg.drop }}{% endif %}</summary>
+      <div class="leg-scroll"><table class="compact" data-nosort>
+        <thead><tr><th>Item</th><th class="num">Asked</th><th class="num">At {{ lg.drop }}</th><th class="num">Contracted back</th><th></th></tr></thead>
+        <tbody>{% for r in lg.rows %}
+          <tr><td>{{ r.name }}</td><td class="num">{{ '{:,}'.format(r.received) }}{% if r.awaiting %} <span class="small muted">+{{ '{:,}'.format(r.awaiting) }} to accept</span>{% endif %}</td>
+            <td class="num">{{ '{:,}'.format(r.at_dest) }}</td><td class="num">{{ '{:,}'.format(r.returned) }}</td>
+            <td class="small">{% if not r.received %}<span class="muted">not accepted yet</span>{% elif r.returned >= r.received %}<span class="ok-text">✓ contracted back</span>{% elif r.at_dest >= r.received %}<span class="warn-text">there · not contracted back</span>{% else %}<span class="bad-text">{{ '{:,}'.format(r.short) }} short</span>{% endif %}</td></tr>
+        {% endfor %}</tbody></table></div>
+    </details>
+  </div>
+  {% endfor %}
+  <p class="small muted">A delivery is each pickup's goods going to its own drop-off. Items count as arrived when they're in a return contract made in that system, or in corp assets there for pickups you've marked Done. Matched by item and quantity.</p>
+</section>
+{% endif %}
+
 <section class="fold open" data-fold="job-items" id="items" data-tt data-tt-size="25">
   <button type="button" class="fold-head">
     <svg class="fold-chev" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 6l6 6-6 6"/></svg>
@@ -124,8 +151,8 @@
         <td class="mono">#{{ r.contract_id }}</td>
         <td><span class="pill small">{{ (r.status or 'not seen yet') | replace('_', ' ') }}</span>{% if r.status in RETURN_FAILED %} <span class="small muted">not counted</span>{% endif %}</td>
         <td class="small">{% if not r.system_id %}<span class="muted">next sync</span>
-          {% elif r.system_id == job.dest_system_id %}<span class="ok-text" title="Contracted at the destination: counts as hauled">{{ sysnames.get(r.system_id) }} · hauled</span>
-          {% else %}<span class="warn-text" title="Contracted away from the destination: handed back, not hauled">{{ sysnames.get(r.system_id) or r.system_id }} · not hauled</span>{% endif %}</td>
+          {% elif r.system_id in drop_ids %}<span class="ok-text" title="Contracted at one of this job's drop-offs: counts as hauled">{{ sysnames.get(r.system_id) }} · hauled</span>
+          {% else %}<span class="warn-text" title="Contracted away from every drop-off of this job: handed back, not hauled">{{ sysnames.get(r.system_id) or r.system_id }} · not hauled</span>{% endif %}</td>
         <td class="small">{{ 'by code' if r.how == 'code' else 'by hand' }}</td>
         <td class="num">{% if r.items_loaded %}{{ '{:,}'.format(r.items | sum(attribute='quantity')) }}{% else %}<span class="small muted">next sync</span>{% endif %}</td>
         <td class="num">{{ r.price_isk | isk if r.price_isk else '—' }}</td>

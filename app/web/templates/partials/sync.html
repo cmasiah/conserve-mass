@@ -11,7 +11,7 @@
   </span>
 {%- endmacro %}
 
-{% macro sync_now(feeds, action, csrf, now, back=None, label="Sync Now", only=None) -%}
+{% macro sync_now(feeds, action, csrf, now, back=None, label="Sync Now", only=None, icon="") -%}
 {#- only: feed labels this page shows, first = the one the button's fill follows. -#}
 {%- set shown = [] -%}
 {%- if only -%}{%- for lab in only -%}{%- for f in feeds if f.label == lab -%}{%- set _ = shown.append(f) -%}{%- endfor -%}{%- endfor -%}
@@ -27,7 +27,7 @@
       {% if back %}<input type="hidden" name="back" value="{{ back }}">{% endif %}
       <button class="sync-fill{{ ' stale' if ns.stale }}"
         {% if lead and lead.pulled_ms %}data-pulled="{{ lead.pulled_ms }}" data-window="{{ (lead.esi_window.total_seconds() * 1000) | int }}"{% endif %}
-        style="--fill: {{ fp | round(0) | int }}%; --g: {{ gold | round(2) }}">{{ label }}</button></form>
+        style="--fill: {{ fp | round(0) | int }}%; --g: {{ gold | round(2) }}">{% if icon %}{{ icon | safe }}{% endif %}{{ label }}</button></form>
     <span class="tip-body tip-text tip-left sync-tip">
       <span class="tip-head">Syncs on its own</span>
       {% for f in shown %}

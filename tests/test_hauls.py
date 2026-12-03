@@ -388,3 +388,87 @@ def test_unlisted_requester_pings_once_and_can_be_trusted_in_one_click(client, s
     jobs = _jobs(seeded)
     assert [len(j.contracts) for j in jobs] == [3]
     assert "Trust Small" not in client.get("/contracts?view=inbox").text
+
+
+def test_undoing_a_station_sticks_automatic_ticks_happen_once(client, seeded, monkeypatch):
+    """A delivered / contracted-back job ticks its stations itself, once. Undo one and it
+    stays undone; the others are not touched."""
+    from app.models import BulkJob
+    from app.services import hauls
+    job, _items = _job_with_goods(seeded, monkeypatch)
+    job = seeded.get(BulkJob, job.id)
+    job.status = "delivered"
+    n = hauls.auto_clear(seeded, job)
+    seeded.commit()
+    assert n >= 2 and job.pickups_auto
+    done = sorted(hauls.cleared(job))
+    hauls.set_cleared(seeded, job, done[0], False)
+    seeded.commit()
+    assert hauls.auto_clear(seeded, seeded.get(BulkJob, job.id)) == 0
+    assert hauls.cleared(seeded.get(BulkJob, job.id)) == set(done[1:])
+
+def test_a_return_at_any_of_the_jobs_drop_offs_counts_as_hauled(client, seeded, monkeypatch):
+    """A job can deliver to several systems: a return contracted at a contract's own
+    drop-off counts as hauled, not just one at the job's main destination."""
+    from app.models import BulkJob, Contract, Location
+    from app.services import hauls
+    job, items = _job_with_goods(seeded, monkeypatch)
+    seeded.add(Location(location_id=6000, kind="structure", name="C-N4OD - Fort", system_id=2, system_name="C-N4OD"))
+    job.dest_system_id = 2
+    for c in seeded.get(BulkJob, job.id).live:         # the LJ-TZW goods are bound for LJ-TZW (system 11)
+        c.drop_system_id = 11
+    seeded.commit()
+    _issued(seeded, [_ret(801, job.code, start_location_id=5001)])
+    items.update({801: [{"record_id": 82, "type_id": 12068, "quantity": 1000}]})
+    _sync(seeded, monkeypatch, items)
+    job = seeded.get(BulkJob, job.id)
+    ret = job.returns[0]
+    assert ret.system_id in hauls.drop_systems(job) and hauls.at_destination(job, ret)
+
+def test_each_delivery_tracks_items_to_its_own_drop_off(client, seeded, monkeypatch):
+    """Asked quantities per drop-off; arrival counts from returns made there, or from corp
+    assets there once the pickup is ticked loaded (stock already there doesn't count)."""
+    from app.models import Asset, BulkJob, EntityName, Location
+    from app.services import hauls
+    _map(seeded)
+    seeded.add(EntityName(entity_id=12068, name="Afterburner II", category="inventory_type"))
+    seeded.add(EntityName(entity_id=438, name="Microwarpdrive", category="inventory_type"))
+    seeded.add(Location(location_id=6000, kind="structure", name="C-N4OD - Fort", system_id=2, system_name="C-N4OD"))
+    seeded.commit()
+    _store(seeded, [bulk_raw(1, 5001, 30, status="finished"), bulk_raw(2, 5002, 29, status="finished")])
+    ab = lambda n, rec: {"record_id": rec, "type_id": 12068, "quantity": n, "is_included": True}
+    mwd = lambda n, rec: {"record_id": rec, "type_id": 438, "quantity": n, "is_included": True}
+    items = {1: [ab(4000, 11), mwd(50, 12)], 2: [ab(2000, 21)]}
+    _sync(seeded, monkeypatch, items)
+    job = _jobs(seeded)[0]
+    job.dest_system_id = 2
+    seeded.commit()
+
+    def row(name):
+        (leg,) = hauls.legs(seeded, seeded.get(BulkJob, job.id))
+        return leg, {r["name"]: r for r in leg["rows"]}[name]
+    leg, ab_row = row("Afterburner II")
+    assert leg["drop"] == "C-N4OD" and ab_row["received"] == 6000 and ab_row["at_dest"] == 0 and ab_row["short"] == 6000
+    # Stock that was already at the destination does not count until the goods are loaded.
+    seeded.add(Asset(item_id=9001, owner_type="corporation", owner_id=CORP, type_id=12068,
+                     quantity=6000, location_id=6000, site_id=6000))
+    seeded.add(Asset(item_id=9002, owner_type="corporation", owner_id=CORP, type_id=438,
+                     quantity=50, location_id=6000, site_id=6000))
+    seeded.commit()
+    assert row("Afterburner II")[1]["at_dest"] == 0
+    for loc in (5001, 5002):
+        client.post(f"/hauls/{job.id}/pickup", data={"csrf": _csrf(client), "location_id": loc, "on": 1})
+    seeded.expire_all()
+    leg, ab_row = row("Afterburner II")
+    assert ab_row["at_dest"] == 6000 and row("Microwarpdrive")[1]["at_dest"] == 50 and leg["at_dest_pct"] > 0.99
+    assert ab_row["returned"] == 0 and leg["returned_pct"] == 0
+    # A return made at the destination covers 2,000 of them; one made at a pickup does not count there.
+    _issued(seeded, [_ret(800, job.code, start_location_id=6000), _ret(801, job.code, start_location_id=5001)])
+    items.update({800: [{"record_id": 81, "type_id": 12068, "quantity": 2000}],
+                  801: [{"record_id": 82, "type_id": 438, "quantity": 50}]})
+    _sync(seeded, monkeypatch, items)
+    seeded.expire_all()
+    leg, ab_row = row("Afterburner II")
+    assert ab_row["returned"] == 2000 and row("Microwarpdrive")[1]["returned"] == 0
+    page = client.get(f"/contracts/bulk/{job.id}").text
+    assert "Deliveries" in page and "C-N4OD" in page and "contracted back" in page

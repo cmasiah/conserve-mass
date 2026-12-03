@@ -91,7 +91,7 @@ def job_page(request: Request, job_id: int, db: Session = Depends(get_db)):
     from app.services import haul_pricing
     from app.services import sync_info
     return render(request, "hauls_job.html", q=haul_pricing.quote(db, job), job=job,
-                  sync_feeds=sync_info.feeds(db, "contracts"), s=hauls.summary(db, job),
+                  sync_feeds=sync_info.feeds(db, "contracts"), drop_ids=hauls.drop_systems(job), legs=hauls.legs(db, job), s=hauls.summary(db, job),
                   pickups=hauls.pickups(db, job), ledger=ledger, others=others,
                   hubs=bulk.hub_systems(db), now=utcnow(), STAGES=hauls.STAGES,
                   suggestions=hauls.suggestions(db, job), multi=hauls.multi_code(db, job),
@@ -579,7 +579,7 @@ def planner_loaded(request: Request, csrf: str = Form(""), key: int = Form(...),
     n = 0
     for jid in st.get("jobs") or []:
         job = db.get(BulkJob, jid)
-        if job is not None:
+        if job is not None and any(c.start_location_id == key for c in job.live):
             hauls.set_cleared(db, job, key, True)
             n += 1
     db.commit()
