@@ -39,6 +39,10 @@ KINDS: list[Kind] = [
          "more if it grows), with m³, pickups, value and whether it's paid upfront; and "
          "when the requester accepts your return contract.",
          "Hauling", default=False),
+    Kind("inbox_contract", "Contract waiting in the Hauls inbox",
+         "An item exchange to the corp from someone not on your bulk requesters list (or one that "
+         "asks for payment) arrived and needs you to take it in. One message per issuer per hour.",
+         "Hauling"),
     Kind("bulk_expiring", "Bulk job contracts expiring soon",
          "Some of a bulk job's contracts are still unaccepted and expire within the "
          "warning window below.", "Hauling", default=False),

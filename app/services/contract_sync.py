@@ -164,8 +164,31 @@ def _alert(db: Session, c: Contract, kind: str, title: str) -> None:
             line=_line(c), subject_id=c.issuer_id)
 
 
+def _inbox_alert(db: Session, r: ApplyResult) -> None:
+    """A new item exchange nobody has taken into a job (requester not on the bulk list, or paid)
+    waits in the Hauls inbox: say so once per issuer per hour, so a batch is one ping."""
+    from app.services import bulk
+    c = r.contract
+    if not r.is_new or c.status != "outstanding" or (c.date_expired and c.date_expired <= utcnow()):
+        return
+    if c.customer and c.customer.silenced:
+        return
+    if c.issuer_corp_id and c.issuer_corp_id == c.corporation_id:
+        return
+    if bulk.is_haul(c, c.corporation_id, bulk._allowed(db)):
+        return                                   # goes straight into a job: that alert covers it
+    who = c.from_name
+    enqueue(db, ref=f"inbox:{c.issuer_id}:{utcnow():%Y%m%d%H}", kind="inbox_contract",
+            title="📥 New contract in your Hauls inbox",
+            body=f"**From:** {who}\n**Note:** {c.title or '—'}\nNot from a requester on your bulk list: open Hauls › Inbox to take it in.",
+            url=f"{get_settings().base_url}/contracts?view=inbox", line=f"Inbox: contract from {who}",
+            subject_id=c.issuer_id)
+
+
 def _queue_alerts(db: Session, r: ApplyResult) -> None:
     c = r.contract
+    if c.type == "item_exchange":
+        _inbox_alert(db, r)
     if c.type != "courier":
         return  # bulk contracts: one alert per job instead (bulk.py)
     if c.customer and c.customer.silenced:
