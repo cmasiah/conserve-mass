@@ -25,19 +25,22 @@
   <div><span class="v">{{ s.m3_hauled | m3 }}<span class="of"> / {{ s.m3 | m3 }}</span></span>
     <span class="l">hauled · {{ (100 * s.pct) | round(0) | int }}% · {{ s.m3_left | m3 }} left</span>
     <span class="bar"><span style="width: {{ (100 * s.pct) | round(1) }}%"></span></span></div>
-  <div><span class="v">{% if acct %}{{ (100 * acct.back) | round(0) | int }}%<span class="of"> contracted back</span>{% else %}{{ (100 * s.returned_pct) | round(0) | int }}%<span class="of"> returned</span>{% endif %}</span>
-    <span class="l">{% if acct %}{{ (100 * acct.at) | round(0) | int }}% at destination{% if acct.short %} · <span class="warn-text">{{ acct.short }} item type{{ 's' if acct.short != 1 }} short</span>{% else %} · nothing short{% endif %}{% else %}{{ s.returns }} return contract{{ 's' if s.returns != 1 }}{% endif %}{% if s.returns_open %} · {{ s.returns_open }} waiting{% endif %}</span>
-    <span class="bar"><span style="width: {{ (100 * (acct.at if acct else s.returned_pct)) | round(1) }}%"></span></span>
-    <span class="bar ret"><span style="width: {{ (100 * (acct.back if acct else s.returned_pct)) | round(1) }}%"></span></span></div>
+  {% set at = (acct.at if acct else s.returned_pct) %}{% set back = (acct.back if acct else s.returned_pct) %}
+  <div><span class="v gold">{{ (100 * at) | round(0) | int }}% delivered</span>
+    <span class="l gold">{% if acct and acct.short %}<span class="warn-text">{{ acct.short }} item type{{ 's' if acct.short != 1 }} short</span>{% else %}nothing short{% endif %}{% if s.returns_open %} · {{ s.returns_open }} waiting{% endif %}</span>
+    <span class="l">{{ (100 * back) | round(0) | int }}% contracted back · {{ s.returns }} return contract{{ 's' if s.returns != 1 }}</span>
+    <span class="bar"><span style="width: {{ (100 * at) | round(1) }}%"></span></span>
+    <span class="bar ret"><span style="width: {{ (100 * back) | round(1) }}%"></span></span></div>
   <div class="flip" id="valflip" role="button" tabindex="0" title="Click to flip: hide the price, cost and profit (for screenshots)">
     <div class="flip-in">
       <div class="face front">
-        <span class="v">{{ s.value | isk }}</span><span class="l">value (Jita sell)</span>
-        {% if q.reward %}<span class="l">price <strong>{{ q.reward | isk }}</strong>{% if q.cost %} · cost {{ q.cost | isk }}{% endif %}</span>
-        {% if q.profit is not none %}<span class="l {{ 'ok-text' if q.profit >= 0 else 'bad-text' }}">{{ 'profit' if q.profit >= 0 else 'loss' }} <strong>{{ q.profit | isk }}</strong></span>{% endif %}
-        {% elif q.cost %}<span class="l">estimated cost <strong>{{ q.cost | isk }}</strong></span>{% endif %}
+        <span class="v">Value: {{ s.value | isk }} <span class="of">(JSV)</span></span>
+        {% if q.reward %}<span class="l2">Price <strong class="{{ 'ok-text' if q.reward > 0 else 'bad-text' }}">{{ q.reward | isk }}</strong></span>
+        {% if q.cost %}<span class="l2">Cost <strong>{{ q.cost | isk }}</strong></span>{% endif %}
+        {% if q.profit is not none %}<span class="l2">{{ 'Profit' if q.profit >= 0 else 'Loss' }} <strong class="{{ 'ok-text' if q.profit >= 0 else 'bad-text' }}">{{ q.profit | isk }}</strong></span>{% endif %}
+        {% elif q.cost %}<span class="l2">Estimated cost <strong>{{ q.cost | isk }}</strong></span>{% endif %}
         <span class="flip-hint" aria-hidden="true">⟳</span></div>
-      <div class="face back"><span class="v">{{ s.value | isk }}</span><span class="l">value (Jita sell)</span><span class="flip-hint" aria-hidden="true">⟳</span></div>
+      <div class="face back"><span class="v">Value: {{ s.value | isk }} <span class="of">(JSV)</span></span><span class="flip-hint" aria-hidden="true">⟳</span></div>
     </div>
   </div>
   {% set ns = namespace(d=[]) %}{% for p in pickups if p.drop %}{% for d in p.drop.split(' + ') if d not in ns.d %}{% set ns.d = ns.d + [d] %}{% endfor %}{% endfor %}

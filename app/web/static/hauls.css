@@ -250,3 +250,12 @@ form.lad button { margin-top: 4px; }
 .chips { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 2px; }
 .chip-sys { font-size: 15px; font-weight: 700; padding: 2px 10px; border: 1px solid var(--sel-bd); border-radius: 999px; background: var(--sel-bg); color: #fff; }
 body.sanitized .px { display: none; }
+
+/* placards: blue bars, bigger text, gold delivered line, readable value lines */
+.kpis .bar > span, .kpis .bar.ret > span { background: var(--accent-2, #4fb3d9); }
+.kpis .v { font-size: 22px; }
+.kpis .of { font-size: 14px; }
+.kpis .l { font-size: 13px; }
+.kpis .gold, .kpis .gold .of { color: var(--accent); }
+.kpis .l2 { font-size: 15px; line-height: 1.35; }
+.kpis .l2 strong { font-weight: 700; }
