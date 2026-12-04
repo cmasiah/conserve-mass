@@ -20,9 +20,10 @@ def spoke(ly=7.0):
 
 
 def y2_job():
-    """Y-2ANO -> C-N4OD from AC2E-3 via a mid: out empty 8 + 6, back loaded 6 + 8, home 5."""
-    return [L("AC2E-3", "MID", 8, False), L("MID", "Y-2ANO", 6, False), L("Y-2ANO", "MID", 6, True),
-            L("MID", "C-N4OD", 8, True), L("C-N4OD", "AC2E-3", 5, False)]
+    """Y-2ANO -> C-N4OD from AC2E-3 on the real distances: out empty 14.288 (two jumps), loaded
+    12.571 (two jumps), home 5.661. 32.52 LY in all."""
+    return [L("AC2E-3", "MID", 7.144, False), L("MID", "Y-2ANO", 7.144, False), L("Y-2ANO", "MID", 6.2855, True),
+            L("MID", "C-N4OD", 6.2855, True), L("C-N4OD", "AC2E-3", 5.661, False)]
 
 
 def loop(hulls=1):
@@ -69,14 +70,16 @@ def test_approved_bulk_gets_ten_percent_off_the_volume_but_never_under_cost_plus
     assert cour["discountAppliedIsk"] == 0                                       # courier never discounted
 
 
-def test_multi_jump_uses_260_and_the_70m_floor():
+def test_multi_jump_uses_260_and_the_trip_cost_decides_the_floor(monkeypatch):
     legs = [L("C-N4OD", "M1", 6, False), L("M1", "Far", 6, False),
             L("Far", "M1", 6, True), L("M1", "C-N4OD", 6, True)]               # 24 LY: 48M cost, 60M with margin
     small = jp.price_quote(legs, [Pickup("Far", 50_000, 12.0)])
-    assert small["volumeChargeIsk"] == 13 * M and small["finalQuoteIsk"] == 70 * M
-    assert jp.FLAG_MULTI_JUMP in small["flags"] and small["floors"]["multiJumpFloorApplies"]
+    assert small["volumeChargeIsk"] == 13 * M and small["finalQuoteIsk"] == 60 * M and jp.FLAG_PROFIT in small["flags"]
     big = jp.price_quote(legs, [Pickup("Far", 340_000, 12.0)])
     assert big["finalQuoteIsk"] == 88.4 * M and big["effectiveIskPerM3"] == 260.0 and big["flags"] == []
+    monkeypatch.setattr(jp, "MULTI_JUMP_FLOOR_ISK", 70 * M)                     # the optional flat floor, if you turn it on
+    flat = jp.price_quote(legs, [Pickup("Far", 50_000, 12.0)])
+    assert flat["finalQuoteIsk"] == 70 * M and jp.FLAG_MULTI_JUMP in flat["flags"]
 
 
 def test_minimum_contracts_trunk_vs_offroute():
@@ -88,15 +91,17 @@ def test_minimum_contracts_trunk_vs_offroute():
 
 def test_y2ano_to_cn_from_home_through_a_mid_is_covered_by_260():
     """Out AC2 -> mid -> Y-2, load, back via mid to C-N, then home: 33 LY, 66M of cost."""
-    pk = [Pickup("Y-2ANO", 340_000, 14.0)]
+    pk = [Pickup("Y-2ANO", 340_000, 12.571)]
     full = jp.price_quote(y2_job(), pk)
-    assert full["totalTripCostIsk"] == 66 * M and full["finalQuoteIsk"] == 88.4 * M
+    assert full["totalTripCostIsk"] == pytest.approx(65.04 * M, abs=1) and full["finalQuoteIsk"] == 88.4 * M
     assert full["effectiveIskPerM3"] == 260.0 and full["flags"] == []
-    assert full["estimatedNetProfitIsk"] == pytest.approx(22.4 * M)             # 34% over cost
-    part = jp.price_quote(y2_job(), [Pickup("Y-2ANO", 300_000, 14.0)])          # 78M < 82.5M
-    assert part["finalQuoteIsk"] == 82.5 * M and part["effectiveIskPerM3"] == 275.0
+    assert full["estimatedNetProfitIsk"] == pytest.approx(23.36 * M, abs=1)     # 36% over cost
+    part = jp.price_quote(y2_job(), [Pickup("Y-2ANO", 300_000, 12.571)])        # 78M < 81.3M
+    assert part["finalQuoteIsk"] == pytest.approx(81.3 * M, abs=1) and part["effectiveIskPerM3"] == pytest.approx(271.0)
     assert jp.FLAG_PROFIT in part["flags"]
-    assert part["advertisedRateCheck"]["volumeAtWhichAdvertisedRateHoldsM3"] == 317_308
+    assert part["advertisedRateCheck"]["volumeAtWhichAdvertisedRateHoldsM3"] == 312_693
+    small = jp.price_quote(y2_job(), [Pickup("Y-2ANO", 100_000, 12.571)])       # the competitor quoted 91.9M for this
+    assert small["finalQuoteIsk"] == pytest.approx(81.3 * M, abs=1)
 
 
 def test_chained_hub_spoke_loop_is_priced_by_volume_with_the_whole_loop_in_the_cost():
@@ -124,7 +129,7 @@ def test_more_hulls_never_raise_the_volume_charge_and_never_run_at_a_loss(hulls,
 
 
 def test_rate_is_exact_above_the_published_volume_and_never_below_it():
-    for legs, ly, tier in ((spoke(7.0), 7.0, 160.0), (y2_job(), 14.0, 260.0)):
+    for legs, ly, tier in ((spoke(7.0), 7.0, 160.0), (y2_job(), 12.571, 260.0)):
         start = jp.price_quote(legs, [Pickup("P", 100_000, ly)])["advertisedRateCheck"]["volumeAtWhichAdvertisedRateHoldsM3"]
         for vol in sorted({start, start + 1, 330_000, 340_000}):
             q = jp.price_quote(legs, [Pickup("P", vol, ly)])
@@ -137,10 +142,11 @@ def test_rate_is_exact_above_the_published_volume_and_never_below_it():
         assert q["finalQuoteIsk"] >= 1.25 * q["totalTripCostIsk"] - 0.01
 
 
-def test_rate_card_publishes_the_minimums():
+def test_rate_card_publishes_the_rates_and_minimums():
     c = jp.advertised_rate_card()
     assert c["oneJump"]["rateIskPerM3"] == 160 and c["multiJump"]["rateIskPerM3"] == 260
-    assert c["oneJump"]["rateAppliesFromM3"] == 93_750 and c["multiJump"]["rateAppliesFromM3"] == 269_231
+    assert c["oneJump"]["rateAppliesFromM3"] == 93_750 and c["multiJump"]["rateAppliesFromM3"] == 0
+    assert c["localTransfer"] == {"system": "AC2E-3", "rateIskPerM3": 5.0}
 
 
 # --------------------------------------------------------------- adapter and toggle
@@ -176,3 +182,46 @@ def test_the_toggle_turns_the_engine_off(monkeypatch):
     monkeypatch.setattr(jp, "ENABLE_JF_PRICING_ENGINE", False)
     data = _plan()
     assert jp.quote_plan(data) is None and jp.with_quote(data) is data
+
+
+# --------------------------------------------------------------- quote any pickup -> destination
+def _world(db):
+    from tests.test_haul_plan import _world as w          # AC2E-3 . A . B . C-N4OD . D . E, 4 LY apart, ids 1-6
+    w(db)
+
+
+def test_quote_job_builds_the_standard_trip_from_the_map_for_any_pair(db):
+    _world(db)
+    q = jp.quote_job(db, 5, 4, 100_000)                    # D -> C-N4OD: out 16, loaded 4, home 12
+    assert q["standardTrip"]["totalLy"] == pytest.approx(32, abs=0.01) and q["standardTrip"]["waves"] == [1]
+    assert q["totalTripCostIsk"] == pytest.approx(64 * M, rel=1e-4)
+    assert q["volumeChargeIsk"] == 16 * M and q["finalQuoteIsk"] == pytest.approx(80 * M, rel=1e-4)
+    full = jp.quote_job(db, "D", "C-N4OD", 340_000)        # names work too; 160 x 340k = 54.4M is still under cost + margin
+    assert full["finalQuoteIsk"] == pytest.approx(80 * M, rel=1e-4)
+    far = jp.quote_job(db, 6, 1, 100_000)                  # E -> AC2E-3 is 20 LY loaded: the 260 tier
+    assert far["advertisedRateCheck"]["advertisedIskPerM3"] == 260.0 and far["volumeChargeIsk"] == 26 * M
+    assert far["standardTrip"]["loadedLy"] == pytest.approx(20, abs=0.01) and far["finalQuoteIsk"] == pytest.approx(100 * M, rel=1e-4)
+
+
+def test_quote_job_scales_hulls_to_the_volume_and_caps_a_wave_at_three(db):
+    _world(db)
+    one = jp.quote_job(db, 5, 4, 340_000)
+    two = jp.quote_job(db, 5, 4, 400_000)                  # 2 hulls, one wave: every leg burns twice the fuel, one cyno
+    assert two["standardTrip"]["waves"] == [2] and two["requiredTrips"] == 2
+    assert two["finalQuoteIsk"] == pytest.approx(1.25 * (2 * 32 * 1_476_000 + 32 * 524_000), rel=1e-3)
+    assert two["finalQuoteIsk"] > one["finalQuoteIsk"] and jp.FLAG_MULTI_JF not in two["flags"]
+    assert jp.quote_job(db, 5, 4, 1_200_000)["standardTrip"]["waves"] == [3, 1]
+
+
+def test_moving_stock_inside_home_is_five_isk_per_m3_with_no_floors(db):
+    _world(db)
+    q = jp.quote_job(db, "AC2E-3", "AC2E-3", 200_000)
+    assert q["finalQuoteIsk"] == 1 * M and q["effectiveIskPerM3"] == 5.0 and q["flags"] == [jp.FLAG_LOCAL]
+    assert jp.quote_job(db, 1, 1, 10)["finalQuoteIsk"] == 50                    # no 15M minimum on a local move
+
+
+def test_quote_job_reports_a_missing_system_and_respects_the_toggle(db, monkeypatch):
+    _world(db)
+    assert "Unknown pickup" in jp.quote_job(db, "Nowhere-X", "C-N4OD", 1_000)["error"]
+    monkeypatch.setattr(jp, "ENABLE_JF_PRICING_ENGINE", False)
+    assert jp.quote_job(db, 5, 4, 1_000) is None

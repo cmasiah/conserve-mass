@@ -34,10 +34,13 @@ BASE_RATE_2J = 260.0                      # ISK/m3, loaded journey > MAX_JUMP_LY
 # Cyno liquid ozone and wear per LY flown (one cyno per fleet jump, not per hull): the
 # 2M ISK/LY all-in figure minus a Nomad's 2,460 isotopes/LY at 600 ISK.
 CYNO_OVERHEAD_ISK_PER_LY = 2_000_000.0 - 2460 * 600.0
+JUMP_TIME_COST_ISK = 0.0                  # optional per-jump cost for time / fatigue waits
 PROFIT_MARGIN = 0.25                      # quote >= trip cost x 1.25
+MAX_HULLS = 3                             # JFs you can fly at once; more volume = another wave
+LOCAL_RATE_ISK_PER_M3 = 5.0               # moving stock between structures inside HOME_SYSTEM
 COLLATERAL_FREE_ISK = 5_000_000_000
 COLLATERAL_FEE_RATE = 0.005               # on the part above COLLATERAL_FREE_ISK (courier only)
-MULTI_JUMP_FLOOR_ISK = 70_000_000
+MULTI_JUMP_FLOOR_ISK = 0.0                # flat floor for >10 LY runs; 0 = off, the trip-cost floor decides
 MIN_CONTRACT_TRUNK_ISK = 15_000_000       # run touches HOME_SYSTEM / HUB_SYSTEM
 MIN_CONTRACT_OFFROUTE_ISK = 25_000_000
 BULK_DISCOUNT = 0.10                      # approved bulk clients, on the volume charge only
@@ -50,6 +53,7 @@ FLAG_PROFIT = "PROFIT_FLOOR_TRIGGERED"
 FLAG_MULTI_JUMP = "MULTI_JUMP_FLOOR_TRIGGERED"
 FLAG_MIN_TRUNK = "MIN_CONTRACT_TRUNK_TRIGGERED"
 FLAG_MIN_OFF = "MIN_CONTRACT_OFFROUTE_TRIGGERED"
+FLAG_LOCAL = "LOCAL_TRANSFER"
 
 
 # ---------------------------------------------------------------- normalized inputs
@@ -63,6 +67,7 @@ class Leg:
     fuel_isotopes: float | None = None     # total over all hulls on this leg
     fuel_isk: float | None = None          # total over all hulls (from the fuel calculator)
     hull: str = DEFAULT_HULL
+    jumps: int = 1
 
 
 @dataclass
@@ -135,7 +140,7 @@ def _fuel_isk(leg: Leg) -> float:
 
 
 def _cost(leg: Leg) -> float:
-    return _fuel_isk(leg) + leg.ly * CYNO_OVERHEAD_ISK_PER_LY
+    return _fuel_isk(leg) + leg.ly * CYNO_OVERHEAD_ISK_PER_LY + leg.jumps * JUMP_TIME_COST_ISK
 
 
 def _money(x: float) -> float:
@@ -242,6 +247,71 @@ def with_quote(data: dict, **kw) -> dict:
     return data if q is None else {**data, "pricingQuote": q}
 
 
+# ---------------------------------------------------------------- quote any pickup -> destination
+def local_quote(volume_m3: float, system: str = HOME_SYSTEM) -> dict:
+    """Moving stock between structures inside the home system: a flat rate, no jumps."""
+    final = volume_m3 * LOCAL_RATE_ISK_PER_M3
+    return {"contractType": "local", "totalVolumeM3": float(volume_m3), "requiredTrips": 0, "ledger": [],
+            "volumeChargeIsk": _money(final), "discountAppliedIsk": 0.0, "collateralFeeIsk": 0.0,
+            "floors": {}, "flags": [FLAG_LOCAL], "preFloorIsk": _money(final), "finalQuoteIsk": _money(final),
+            "effectiveIskPerM3": LOCAL_RATE_ISK_PER_M3, "totalActualFuelCost": 0.0, "totalTripCostIsk": 0.0,
+            "estimatedNetProfitIsk": _money(final),
+            "advertisedRateCheck": {"advertisedIskPerM3": LOCAL_RATE_ISK_PER_M3,
+                                    "effectiveIskPerM3ExCollateral": LOCAL_RATE_ISK_PER_M3,
+                                    "floorLiftedAboveRate": False, "volumeAtWhichAdvertisedRateHoldsM3": 0},
+            "system": system}
+
+
+def quote_job(db, pickup, destination, volume_m3: float, *, collateral_isk: float = 0.0,
+              contract_type: str = "courier", client: str | None = None,
+              is_approved_bulk: bool | None = None) -> dict | None:
+    """Quote a job between any two systems (name or id) from the app's own star map.
+
+    The standard trip: HOME_SYSTEM -> pickup (empty), pickup -> destination (loaded), destination
+    -> HOME_SYSTEM (empty), each by the fewest-jump route a reference JF (10 LY range, Nomad
+    burn) can fly. One hull per 340k m3, up to MAX_HULLS at once, then another wave. How many
+    JFs you actually fly doesn't change the quote. Returns None when the engine is off, or
+    {"error": ...} when a system or route can't be found."""
+    if not ENABLE_JF_PRICING_ENGINE:
+        return None
+    from app.models import MapSystem
+    from app.services import jump as jsvc
+
+    def find(x):
+        return db.get(MapSystem, x) if isinstance(x, int) else jsvc.find_system(db, str(x))
+    home, a, b = find(HOME_SYSTEM), find(pickup), find(destination)
+    for what, s in (("home system", home), ("pickup", a), ("destination", b)):
+        if s is None:
+            return {"error": f"Unknown {what}."}
+    if a.system_id == b.system_id == home.system_id:
+        return local_quote(volume_m3, home.name)
+    ref = jsvc.Profile(0, "Quote reference", range_ly=MAX_JUMP_LY,
+                       fuel_per_ly=HULL_FUEL_PER_LY[DEFAULT_HULL])
+    trips = required_trips(volume_m3)
+    waves = []
+    left = trips
+    while left > 0:
+        waves.append(min(MAX_HULLS, left))
+        left -= waves[-1]
+    legs: list[Leg] = []
+    loaded_ly = 0.0
+    for wi, hulls in enumerate(waves):
+        for x, y, loaded in ((home, a, False), (a, b, True), (b, home, False)):
+            r = jsvc.plan_route(db, x.system_id, y.system_id, ref)
+            if r.error:
+                return {"error": f"{x.name} -> {y.name}: {r.error}"}
+            for lg in r.legs:
+                legs.append(Leg(lg.frm.name, lg.to.name, lg.ly, loaded, hulls, fuel_isotopes=lg.fuel * hulls))
+            if loaded and wi == 0:
+                loaded_ly = sum(lg.ly for lg in r.legs)
+    q = price_quote(legs, [Pickup(a.name, float(volume_m3), loaded_ly)], collateral_isk=collateral_isk,
+                    contract_type=contract_type, client=client, is_approved_bulk=is_approved_bulk,
+                    hull_trips=trips)
+    q["standardTrip"] = {"pickup": a.name, "destination": b.name, "waves": waves, "loadedLy": round(loaded_ly, 3),
+                         "totalLy": round(sum(l.ly for l in legs), 3)}
+    return q
+
+
 def advertised_rate_card() -> dict:
     """What to publish. `rateAppliesFromM3` is where the fixed minimum stops mattering; a
     long or multi-stop trip needs more, which `advertisedRateCheck` gives for each quote."""
@@ -252,6 +322,7 @@ def advertised_rate_card() -> dict:
                     "rateAppliesFromM3": be(MIN_CONTRACT_TRUNK_ISK, BASE_RATE_1J)},
         "multiJump": {"rateIskPerM3": BASE_RATE_2J, "minimumIsk": MULTI_JUMP_FLOOR_ISK,
                       "rateAppliesFromM3": be(MULTI_JUMP_FLOOR_ISK, BASE_RATE_2J)},
+        "localTransfer": {"system": HOME_SYSTEM, "rateIskPerM3": LOCAL_RATE_ISK_PER_M3},
         "offRouteMinimumIsk": MIN_CONTRACT_OFFROUTE_ISK,
         "collateral": {"freeUpToIsk": COLLATERAL_FREE_ISK, "feeAbove": COLLATERAL_FEE_RATE, "courierOnly": True},
         "approvedBulkDiscount": BULK_DISCOUNT, "profitMargin": PROFIT_MARGIN,
