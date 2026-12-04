@@ -38,6 +38,13 @@ JUMP_TIME_COST_ISK = 0.0                  # optional per-jump cost for time / fa
 PROFIT_MARGIN = 0.25                      # quote >= trip cost x 1.25
 MAX_HULLS = 3                             # JFs you can fly at once; more volume = another wave
 LOCAL_RATE_ISK_PER_M3 = 5.0               # moving stock between structures inside HOME_SYSTEM
+# Competitor-anchored route fee: they charge max(160 x m3, a fee that depends on the route and
+# not on the volume). These are their observed prices as (loaded one-way LY, ISK); a straight
+# line is fitted through them. Add points as you see more quotes; the fit gets better.
+COMPETITOR_ANCHOR_ENABLED = True
+COMPETITOR_POINTS: list[tuple[float, float]] = [(5.661, 43_800_000.0),     # AC2E-3 -> C-N4OD
+                                                (12.571, 91_916_800.0)]    # Y-2ANO -> C-N4OD
+UNDERCUT = 0.10                           # price this far under the competitor's route fee
 COLLATERAL_FREE_ISK = 5_000_000_000
 COLLATERAL_FEE_RATE = 0.005               # on the part above COLLATERAL_FREE_ISK (courier only)
 MULTI_JUMP_FLOOR_ISK = 0.0                # flat floor for >10 LY runs; 0 = off, the trip-cost floor decides
@@ -54,6 +61,7 @@ FLAG_MULTI_JUMP = "MULTI_JUMP_FLOOR_TRIGGERED"
 FLAG_MIN_TRUNK = "MIN_CONTRACT_TRUNK_TRIGGERED"
 FLAG_MIN_OFF = "MIN_CONTRACT_OFFROUTE_TRIGGERED"
 FLAG_LOCAL = "LOCAL_TRANSFER"
+FLAG_ANCHOR = "COMPETITOR_ANCHOR_APPLIED"
 
 
 # ---------------------------------------------------------------- normalized inputs
@@ -143,6 +151,21 @@ def _cost(leg: Leg) -> float:
     return _fuel_isk(leg) + leg.ly * CYNO_OVERHEAD_ISK_PER_LY + leg.jumps * JUMP_TIME_COST_ISK
 
 
+def competitor_route_fee(loaded_ly: float) -> float:
+    """The competitor's route fee for a loaded journey of this length: a least-squares line
+    through COMPETITOR_POINTS (0 when there are fewer than two points or no loaded journey)."""
+    pts = COMPETITOR_POINTS
+    if len(pts) < 2 or loaded_ly <= 0:
+        return 0.0
+    n = len(pts)
+    mx, my = sum(x for x, _ in pts) / n, sum(y for _, y in pts) / n
+    sxx = sum((x - mx) ** 2 for x, _ in pts)
+    if sxx == 0:
+        return my
+    b = sum((x - mx) * (y - my) for x, y in pts) / sxx
+    return max(0.0, my - b * mx + b * loaded_ly)
+
+
 def _money(x: float) -> float:
     return round(x, 2)
 
@@ -183,11 +206,20 @@ def price_quote(legs: list[Leg], pickups: list[Pickup] | None = None, *,
     multi_jump = any(p.loaded_ly > MAX_JUMP_LY + 1e-9 for p in pickups)
     applicable_floor = max(min_floor, MULTI_JUMP_FLOOR_ISK if multi_jump else 0.0)
 
+    # The competitor's route fee (longest loaded journey) less the undercut. Not applied to
+    # approved bulk clients, whose price is the discounted rate and the cost floor.
+    anchor = 0.0
+    if COMPETITOR_ANCHOR_ENABLED and not discount_on:
+        anchor = (1 - UNDERCUT) * competitor_route_fee(max(p.loaded_ly for p in pickups))
+
     pre_floor = volume_charge + collateral_fee
-    final = max(pre_floor, applicable_floor, cost_floor)
+    final = max(pre_floor, applicable_floor, cost_floor, anchor)
     flags: list[str] = []
     if final > pre_floor + 1e-6:
-        if cost_floor >= applicable_floor:
+        top = max(((anchor, "anchor"), (cost_floor, "cost"), (applicable_floor, "min")), key=lambda t: t[0])[1]
+        if top == "anchor":
+            flags.append(FLAG_ANCHOR)
+        elif top == "cost":
             flags.append(FLAG_MULTI_JF if flown > trips else FLAG_PROFIT)
         elif multi_jump and applicable_floor == MULTI_JUMP_FLOOR_ISK:
             flags.append(FLAG_MULTI_JUMP)
@@ -197,7 +229,7 @@ def price_quote(legs: list[Leg], pickups: list[Pickup] | None = None, *,
 
     # Collateral is its own advertised fee, so the rate comparison leaves it out.
     effective = (final - collateral_fee) / volume if volume else 0.0
-    needed = max(applicable_floor, cost_floor)
+    needed = max(applicable_floor, cost_floor, anchor)
 
     loaded_total = sum(l.ly for l in legs if l.loaded)
     ledger = [{"step": i, "route": f"{l.frm} -> {l.to}", "type": "loaded" if l.loaded else "empty",
@@ -212,7 +244,8 @@ def price_quote(legs: list[Leg], pickups: list[Pickup] | None = None, *,
         "collateralFeeIsk": _money(collateral_fee),
         "floors": {"minimumContractIsk": min_floor, "multiJumpFloorApplies": multi_jump,
                    "applicableMinimumFloorIsk": applicable_floor,
-                   "tripCostFloorIsk": _money(cost_floor), "floorTopUpIsk": _money(floor_topup)},
+                   "tripCostFloorIsk": _money(cost_floor), "competitorAnchorIsk": _money(anchor),
+                   "floorTopUpIsk": _money(floor_topup)},
         "flags": flags, "preFloorIsk": _money(pre_floor),
         "finalQuoteIsk": _money(final),
         "effectiveIskPerM3": round(final / volume, 2) if volume else 0.0,

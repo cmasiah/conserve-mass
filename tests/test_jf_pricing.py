@@ -10,6 +10,12 @@ from app.services.jf_pricing import Leg, Pickup
 M = 1_000_000
 
 
+@pytest.fixture(autouse=True)
+def _no_anchor(monkeypatch):
+    """The cost-floor tests below are about our own costs; the anchor has its own tests."""
+    monkeypatch.setattr(jp, "COMPETITOR_ANCHOR_ENABLED", False)
+
+
 def L(frm, to, ly, loaded, hulls=1):
     return Leg(frm, to, ly, loaded, hulls)
 
@@ -225,3 +231,39 @@ def test_quote_job_reports_a_missing_system_and_respects_the_toggle(db, monkeypa
     assert "Unknown pickup" in jp.quote_job(db, "Nowhere-X", "C-N4OD", 1_000)["error"]
     monkeypatch.setattr(jp, "ENABLE_JF_PRICING_ENGINE", False)
     assert jp.quote_job(db, 5, 4, 1_000) is None
+
+
+# --------------------------------------------------------------- undercut the competitor's route fee
+def ac2_to_cn():
+    return [L("AC2E-3", "C-N4OD", 5.661, True), L("C-N4OD", "AC2E-3", 5.661, False)]
+
+
+def test_price_is_ten_percent_under_the_competitors_route_fee_whatever_the_volume(monkeypatch):
+    monkeypatch.setattr(jp, "COMPETITOR_ANCHOR_ENABLED", True)
+    for vol in (30_000, 100_000, 230_000):                          # they quoted 43.8M for each of these
+        q = jp.price_quote(ac2_to_cn(), [Pickup("AC2E-3", vol, 5.661)])
+        assert q["finalQuoteIsk"] == pytest.approx(39.42 * M, abs=1) and jp.FLAG_ANCHOR in q["flags"]
+        assert q["floors"]["competitorAnchorIsk"] == pytest.approx(39.42 * M, abs=1)
+        assert q["estimatedNetProfitIsk"] > 0.5 * q["totalTripCostIsk"]
+    big = jp.price_quote(ac2_to_cn(), [Pickup("AC2E-3", 340_000, 5.661)])
+    assert big["finalQuoteIsk"] == 54.4 * M and big["flags"] == []     # 160/m3 is above their route fee
+
+
+def test_the_anchor_reproduces_their_y2ano_quote_and_never_undercuts_our_own_cost_floor(monkeypatch):
+    monkeypatch.setattr(jp, "COMPETITOR_ANCHOR_ENABLED", True)
+    q = jp.price_quote(y2_job(), [Pickup("Y-2ANO", 100_000, 12.571)])  # they quoted 91,916,800
+    assert q["finalQuoteIsk"] == pytest.approx(0.9 * 91_916_800, abs=1)
+    assert q["finalQuoteIsk"] > q["floors"]["tripCostFloorIsk"]
+    monkeypatch.setattr(jp, "UNDERCUT", 0.5)                            # an anchor under cost + margin is overruled
+    deep = jp.price_quote(y2_job(), [Pickup("Y-2ANO", 100_000, 12.571)])
+    assert deep["finalQuoteIsk"] == deep["floors"]["tripCostFloorIsk"] and jp.FLAG_PROFIT in deep["flags"]
+
+
+def test_anchor_skips_approved_bulk_and_local_moves_and_needs_two_points(monkeypatch):
+    monkeypatch.setattr(jp, "COMPETITOR_ANCHOR_ENABLED", True)
+    monkeypatch.setattr(jp, "APPROVED_BULK_ENTITIES", {"Friendly Corp"})
+    bulk = jp.price_quote(ac2_to_cn(), [Pickup("AC2E-3", 30_000, 5.661)], contract_type="bulk", client="Friendly Corp")
+    assert bulk["floors"]["competitorAnchorIsk"] == 0 and bulk["finalQuoteIsk"] == pytest.approx(28.305 * M, abs=1)
+    assert jp.local_quote(200_000)["finalQuoteIsk"] == 1 * M
+    monkeypatch.setattr(jp, "COMPETITOR_POINTS", [(5.661, 43_800_000.0)])
+    assert jp.competitor_route_fee(5.661) == 0.0
