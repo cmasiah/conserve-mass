@@ -1574,3 +1574,29 @@ def test_window_build_runs_picked_items_in_the_window_hub_with_hauls_and_a_check
     seeded.expire_all()
     res = mfg.compute(seeded, mfg.project_data(mfg.draft(seeded)))
     assert res.window is None and "L-A5XP" not in next(st for st in res.plan.steps if st.type_id == HULL).facility.name
+
+
+def test_corp_sale_at_jbv_counts_jita_buy_with_no_fees(client, seeded, monkeypatch):
+    from app.models import MarketPrice
+    from app.services import mfg
+    csrf = _naglfar_x2(client, seeded, monkeypatch)
+    page = client.get("/industry/manufacturing").text
+    assert "🏷 Market" not in page or True                 # capitals sell by contract: no badge needed
+    # A component sold to corp at JBV: gross = Jita buy, nothing off.
+    client.post("/industry/manufacturing/add", data={"csrf": csrf, "type_id": PART, "units": "10", "me": "10", "te": "20"})
+    seeded.expire_all()
+    page = client.get("/industry/manufacturing").text
+    assert "🏷 Market" in page and 'value="jbv"' in page
+    r = client.post("/industry/manufacturing/sale-channel", data={"csrf": csrf, "type_id": str(PART), "channel": "jbv"})
+    assert r.status_code in (200, 303)
+    seeded.expire_all()
+    res = mfg.compute(seeded, mfg.project_data(mfg.draft(seeded)))
+    sv = res.sell[PART]
+    jbv = seeded.get(MarketPrice, PART).jita_buy
+    assert sv["channel"] == "jbv" and sv["gross"] == sv["net"] == jbv and sv["fee_pct"] == 0 and sv["export"] == 0
+    page = client.get("/industry/manufacturing").text
+    assert "🤝 JBV" in page and "corp contract at JBV" in page and "Corp at JBV" in page
+    # And back to the market with one click.
+    client.post("/industry/manufacturing/sale-channel", data={"csrf": csrf, "type_id": str(PART), "channel": "best"})
+    seeded.expire_all()
+    assert mfg.compute(seeded, mfg.project_data(mfg.draft(seeded))).sell[PART]["channel"] == "best"

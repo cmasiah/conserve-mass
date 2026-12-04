@@ -385,8 +385,8 @@ def sell_fee_pct(s: dict, mode: str | None = None, market_name: str | None = Non
 # flat price (no fees, no shipping: they're jumped or bridged to the buyer); everything
 # else goes on the market, in Fountain (the home market structure) or Jita, whichever
 # brings more after fees, and for Jita the shipping there.
-SALE_CHANNELS = {"contract": "Contract (flat price)", "fountain": "Fountain market",
-                 "jita": "Jita market", "best": "Best of Fountain / Jita"}
+SALE_CHANNELS = {"contract": "Contract (flat price)", "jbv": "Corp at JBV",
+                 "fountain": "Fountain market", "jita": "Jita market", "best": "Best of Fountain / Jita"}
 CONTRACT_GROUPS = {"Carrier", "Dreadnought", "Lancer Dreadnought", "Force Auxiliary", "Supercarrier",
                    "Titan", "Capital Industrial Ship", "Freighter", "Jump Freighter",
                    "Industrial Command Ship"}
@@ -433,7 +433,7 @@ def sell_prices(db: Session, ids, s: dict) -> dict[int, dict]:
     """{product: {gross, net, source, note, channel, options, ...}} per unit.
 
     contract: your flat price as it is (no fees, no shipping); the Jita price stands in
-    until you set one. fountain: one tick under the cheapest sell order in your home
+    until you set one. jbv: sold to corp members on a contract at Jita buy value, nothing off. fountain: one tick under the cheapest sell order in your home
     market structure (Jita's when it has none), less your Fountain fees. jita: one tick
     under Jita's cheapest sell, less your Jita fees and the shipping there. best: the one
     of those two that brings more. A price you set is used as the listing price."""
@@ -469,6 +469,13 @@ def sell_prices(db: Session, ids, s: dict) -> dict[int, dict]:
                 {"gross": None, "net": None, "source": "no price", "note": None, "market": jita_sell,
                  "fee_pct": 0.0, "export": 0.0, "channel": channel, "options": {}, "home": home_sell,
                  "home_name": home_name}
+            continue
+        if channel == "jbv":
+            # Sold to corp members on a contract at Jita buy value: no fees, no shipping.
+            jbv = (j.jita_buy if j is not None else None) or None
+            out[tid] = {"gross": jbv, "net": jbv, "source": "Jita buy value (corp contract)" if jbv else "no Jita buy price yet",
+                        "note": None, "market": jita_sell, "jbv": jbv, "fee_pct": 0.0, "export": 0.0,
+                        "channel": channel, "options": {}, "home": home_sell, "home_name": home_name}
             continue
         vol = (tinfo[tid].packaged_volume or tinfo[tid].volume or 0) if tid in tinfo else 0
         opts = {}
