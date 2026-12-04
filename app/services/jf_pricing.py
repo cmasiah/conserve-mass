@@ -42,7 +42,7 @@ LOCAL_RATE_ISK_PER_M3 = 5.0               # moving stock between structures insi
 # not on the volume). These are their observed prices as (loaded one-way LY, ISK); a straight
 # line is fitted through them. Add points as you see more quotes; the fit gets better.
 COMPETITOR_ANCHOR_ENABLED = True
-COMPETITOR_POINTS: list[tuple[float, float]] = [(5.661, 43_800_000.0),     # AC2E-3 -> C-N4OD
+COMPETITOR_POINTS: list[tuple[float, float]] = [(5.661, 43_888_800.0),     # AC2E-3 -> C-N4OD, same from 5k to 230k m3
                                                 (12.571, 91_916_800.0)]    # Y-2ANO -> C-N4OD
 UNDERCUT = 0.10                           # price this far under the competitor's route fee
 COLLATERAL_FREE_ISK = 5_000_000_000

@@ -240,13 +240,14 @@ def ac2_to_cn():
 
 def test_price_is_ten_percent_under_the_competitors_route_fee_whatever_the_volume(monkeypatch):
     monkeypatch.setattr(jp, "COMPETITOR_ANCHOR_ENABLED", True)
-    for vol in (30_000, 100_000, 230_000):                          # they quoted 43.8M for each of these
+    for vol in (5_000, 30_000, 230_000):                            # they quoted 43,888,800 for each of these
         q = jp.price_quote(ac2_to_cn(), [Pickup("AC2E-3", vol, 5.661)])
-        assert q["finalQuoteIsk"] == pytest.approx(39.42 * M, abs=1) and jp.FLAG_ANCHOR in q["flags"]
-        assert q["floors"]["competitorAnchorIsk"] == pytest.approx(39.42 * M, abs=1)
+        assert q["finalQuoteIsk"] == pytest.approx(0.9 * 43_888_800, abs=1) and jp.FLAG_ANCHOR in q["flags"]
+        assert q["floors"]["competitorAnchorIsk"] == pytest.approx(0.9 * 43_888_800, abs=1)
         assert q["estimatedNetProfitIsk"] > 0.5 * q["totalTripCostIsk"]
-    big = jp.price_quote(ac2_to_cn(), [Pickup("AC2E-3", 340_000, 5.661)])
-    assert big["finalQuoteIsk"] == 54.4 * M and big["flags"] == []     # 160/m3 is above their route fee
+    for vol, theirs in ((290_000, 46.6 * M), (340_000, 54.4 * M)):      # above ~246k m3 our 160/m3 passes the anchor
+        big = jp.price_quote(ac2_to_cn(), [Pickup("AC2E-3", vol, 5.661)])
+        assert big["finalQuoteIsk"] == 160 * vol and big["flags"] == [] and big["finalQuoteIsk"] <= theirs
 
 
 def test_the_anchor_reproduces_their_y2ano_quote_and_never_undercuts_our_own_cost_floor(monkeypatch):
