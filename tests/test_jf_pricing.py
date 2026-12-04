@@ -12,8 +12,12 @@ M = 1_000_000
 
 @pytest.fixture(autouse=True)
 def _no_anchor(monkeypatch):
-    """The cost-floor tests below are about our own costs; the anchor has its own tests."""
+    """The tests below use round numbers: the anchor off, and a flat 2M ISK of cost per LY
+    flown (1.476M fuel + 524k overhead, no per-jump cyno cost). The real defaults are tested
+    at the end."""
     monkeypatch.setattr(jp, "COMPETITOR_ANCHOR_ENABLED", False)
+    monkeypatch.setattr(jp, "OPERATING_OVERHEAD_ISK_PER_LY", 524_000.0)
+    monkeypatch.setattr(jp, "CYNO_COST_PER_JUMP_ISK", 0.0)
 
 
 def L(frm, to, ly, loaded, hulls=1):
@@ -303,3 +307,27 @@ def test_a_bulk_job_that_ends_at_home_has_no_trip_home_to_pay_for(db):
     assert [x["base"] for x in q["hauls"]] == ["AC2E-3", "AC2E-3"]
     assert q["finalQuoteIsk"] == pytest.approx(160 * M, rel=1e-4)             # 16 LY out + 16 loaded: 260 tier, 80M each
     assert jp.quote_bulk_job(db, [], 1) == {"error": "No hauls."}
+
+
+# --------------------------------------------------------------- the real cost model: fuel plus a cyno per jump
+def test_default_cost_is_fuel_plus_liquid_ozone_for_one_cyno_per_jump(monkeypatch):
+    monkeypatch.undo()                                          # back to the module defaults
+    monkeypatch.setattr(jp, "COMPETITOR_ANCHOR_ENABLED", False)
+    assert jp.CYNO_COST_PER_JUMP_ISK == 800 * 85
+    q = jp.price_quote(ac2_to_cn(), [Pickup("AC2E-3", 100_000, 5.661)])
+    fuel = 2 * 5.661 * 2460 * 600
+    assert q["totalActualFuelCost"] == pytest.approx(fuel, rel=1e-6)
+    assert q["totalTripCostIsk"] == pytest.approx(fuel + 2 * 68_000, rel=1e-6)           # two jumps, two cynos
+    assert q["finalQuoteIsk"] == pytest.approx(1.25 * (fuel + 136_000), rel=1e-6) and q["finalQuoteIsk"] < 28.3 * M
+    three = jp.price_quote([L("A", "B", 5, False, hulls=3)], [Pickup("B", 1_000, 0.0)])
+    assert three["totalTripCostIsk"] == pytest.approx(3 * 5 * 2460 * 600 + 68_000)       # three hulls, still one cyno
+
+
+def test_the_nine_jump_bulk_job_costs_83m_not_112m(db, monkeypatch):
+    monkeypatch.undo()
+    monkeypatch.setattr(jp, "COMPETITOR_ANCHOR_ENABLED", False)
+    _world(db)
+    q = jp.quote_bulk_job(db, [(5, 100_000), (3, 100_000), (2, 100_000)], 4)
+    assert q["totalTripCostIsk"] == pytest.approx(56 * 1_476_000 + 9 * 68_000, rel=1e-3)   # 56 LY, 9 jumps
+    assert q["finalQuoteIsk"] == pytest.approx(1.25 * q["totalTripCostIsk"], rel=1e-3)
+    assert q["marginOverCost"] == pytest.approx(0.25, abs=2e-3)

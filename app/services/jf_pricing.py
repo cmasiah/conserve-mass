@@ -31,9 +31,12 @@ MAX_JUMP_LY = 10.0                        # one JF jump; beyond this is multi-ju
 HULL_CAPACITY_M3 = 340_000                # usable per hull per trip
 BASE_RATE_1J = 160.0                      # ISK/m3, loaded journey <= MAX_JUMP_LY
 BASE_RATE_2J = 260.0                      # ISK/m3, loaded journey > MAX_JUMP_LY
-# Cyno liquid ozone and wear per LY flown (one cyno per fleet jump, not per hull): the
-# 2M ISK/LY all-in figure minus a Nomad's 2,460 isotopes/LY at 600 ISK.
-CYNO_OVERHEAD_ISK_PER_LY = 2_000_000.0 - 2460 * 600.0
+# A cyno burns liquid ozone once per light (one per fleet jump, whatever the hull count):
+# 800 units for an industrial cyno, about 85 ISK each, so roughly 68k ISK a jump.
+LIQUID_OZONE_PRICE_ISK = 85.0
+CYNO_LIQUID_OZONE_UNITS = 800
+CYNO_COST_PER_JUMP_ISK = CYNO_LIQUID_OZONE_UNITS * LIQUID_OZONE_PRICE_ISK
+OPERATING_OVERHEAD_ISK_PER_LY = 0.0       # optional: wear, risk or time you want costed per LY flown
 JUMP_TIME_COST_ISK = 0.0                  # optional per-jump cost for time / fatigue waits
 PROFIT_MARGIN = 0.25                      # quote >= trip cost x 1.25
 MAX_HULLS = 3                             # JFs you can fly at once; more volume = another wave
@@ -155,7 +158,8 @@ def _fuel_isk(leg: Leg) -> float:
 
 
 def _cost(leg: Leg) -> float:
-    return _fuel_isk(leg) + leg.ly * CYNO_OVERHEAD_ISK_PER_LY + leg.jumps * JUMP_TIME_COST_ISK
+    return (_fuel_isk(leg) + leg.ly * OPERATING_OVERHEAD_ISK_PER_LY
+            + leg.jumps * (CYNO_COST_PER_JUMP_ISK + JUMP_TIME_COST_ISK))
 
 
 def competitor_route_fee(loaded_ly: float, jumps: int | None = None) -> float:
