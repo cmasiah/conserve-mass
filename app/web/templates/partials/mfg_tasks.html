@@ -8,13 +8,16 @@
   {% for t in tasks_open %}{% set items = task_items[t.id] %}
     <div class="task task-{{ t.kind }}">
       <div class="task-main">
-        <strong><span aria-hidden="true">{{ {'haul': '🚚', 'shop': '🛒', 'bp': '📘', 'hand': '🤝'}.get(t.kind, '•') }}</span> {{ t.title }}</strong>
+        <strong><span aria-hidden="true">{{ {'haul': '🚚', 'shop': '🛒', 'bp': '📘', 'hand': '📦'}.get(t.kind, '•') }}</span> {{ t.title }}</strong>
         {% if t.kind == 'hand' %}
         <div class="small">From <strong>{{ t.from_label }}</strong> → {{ t.to_label }}</div>
+        <div class="small task-ship">📦 Same structure: {{ '{:,.1f}'.format(t.volume) }} m³, no ship needed</div>
         <div class="small muted">{{ t.value | isk }} · {{ t.project }} · added {{ t.created_at | delta(now) }}</div>
         {% elif t.kind == 'haul' %}
         <div class="small">From <strong>{{ t.from_label }}</strong>{% if t.from_system %} ({{ t.from_system }}){% endif %} → {{ t.to_label }}{% if t.to_system %} ({{ t.to_system }}){% endif %}</div>
-        <div class="small muted">{{ '{:,.1f}'.format(t.volume) }} m³ · {{ t.value | isk }} · {{ t.project }} · added {{ t.created_at | delta(now) }}</div>
+        {% set jump = t.from_system and t.to_system and t.from_system != t.to_system %}
+        <div class="small task-ship">{% if jump %}🚀 Jump freighter · {{ t.from_system }} → {{ t.to_system }}{% else %}🚚 {{ local_ship(t.volume) }} · same system{% endif %} · <b>{{ '{:,.0f}'.format(t.volume) if t.volume >= 100 else '{:,.1f}'.format(t.volume) }} m³</b></div>
+        <div class="small muted">{{ t.value | isk }} · {{ t.project }} · added {{ t.created_at | delta(now) }}</div>
         {% else %}
         <div class="small muted">{% if t.value %}{{ t.value | isk }} · {% endif %}{{ t.project }} · added {{ t.created_at | delta(now) }}</div>
         {% endif %}
@@ -24,7 +27,8 @@
       <div class="task-act">
         {% if t.kind == 'shop' %}<a class="btn small" href="#buy" data-dock-close title="Go to the shopping list">Open ↘</a>
         {% elif t.kind == 'bp' %}<a class="btn small" href="#blueprints" data-dock-close title="Go to the blueprints">Open ↘</a>
-        {% elif t.from_system and t.to_system and t.from_system != t.to_system %}<a class="btn small" href="/jump?tab=route&frm={{ t.from_system | urlencode }}&to={{ t.to_system | urlencode }}">Route ↗</a>{% endif %}
+        {% elif t.kind == 'haul' and t.from_system and t.to_system and t.from_system != t.to_system %}<a class="btn small" href="/jump?tab=route&frm={{ t.from_system | urlencode }}&to={{ t.to_system | urlencode }}" title="Open the jump plan: route, fuel and cynos">Jump plan ↗</a>
+        {% elif t.kind in ('haul', 'hand') %}<a class="btn small" href="#haul" data-dock-close title="Go to the haul plan on this page">Haul plan ↘</a>{% endif %}
         <form method="post" action="/industry/manufacturing/tasks/{{ t.id }}" class="inline auto"><input type="hidden" name="csrf" value="{{ csrf }}"><button class="small" name="action" value="done" title="Mark it done">✓ Done</button></form>
         <form method="post" action="/industry/manufacturing/tasks/{{ t.id }}" class="inline auto"><input type="hidden" name="csrf" value="{{ csrf }}"><button class="icon-btn" name="action" value="clear" title="Clear this task">✕</button></form>
       </div>
