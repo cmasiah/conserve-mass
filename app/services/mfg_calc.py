@@ -64,6 +64,8 @@ class Facility:
     cost_index: float = 0.0            # system cost index for the activity (0.0523 = 5.23%)
     scc: float = SCC_SURCHARGE         # %
     name: str = ""
+    system: str = ""                   # solar system name, for explanations
+    index_src: str = ""                # esi / override / missing
 
     def role(self) -> tuple[str, float, float, float]:
         return STRUCTURES.get(self.structure, ("npc", 0.0, 0.0, 0.0))

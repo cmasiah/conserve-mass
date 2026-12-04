@@ -572,3 +572,26 @@ document.addEventListener('toggle', async e => {
     apply();
   });
 })();
+
+// Money › Costs: the card opens the cost breakdown; its Materials / Job fees lines open
+// the matching tab. Esc or a click outside closes it (dialog rule above).
+(() => {
+  const open = tab => {
+    const dlg = document.getElementById('cost-card');
+    if (!dlg) return;
+    const r = document.getElementById(tab === 'fee' ? 'cx-t-fee' : 'cx-t-mat');
+    if (r) r.checked = true;
+    document.querySelectorAll('details.pop[open]').forEach(d => { d.open = false; });
+    if (!dlg.open) { try { dlg.showModal(); } catch (e) { return; } }
+    dlg.scrollTop = 0;
+  };
+  document.addEventListener('click', e => {
+    if (e.target.closest('[data-cost-close]')) { const d = e.target.closest('dialog'); if (d) d.close(); return; }
+    const t = e.target.closest('[data-cost-open]');
+    if (t && !t.closest('dialog')) open(t.dataset.costOpen);
+  });
+  document.addEventListener('keydown', e => {
+    const card = e.target.closest && e.target.closest('.mc-open');
+    if (card && (e.key === 'Enter' || e.key === ' ')) { e.preventDefault(); open(card.dataset.costOpen); }
+  });
+})();

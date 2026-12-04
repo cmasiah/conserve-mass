@@ -1,0 +1,152 @@
+{# Money › Costs pop-up: why the materials and the job fees cost what they do. #}
+{% macro ic(tid, size=18) -%}<img class="type-icon" src="https://images.evetech.net/types/{{ tid }}/icon?size=32" width="{{ size }}" height="{{ size }}" alt="" loading="lazy" onerror="this.onerror=null;this.style.visibility='hidden'">{%- endmacro %}
+{% macro pct(x) -%}{{ ('%.2f' | format(x * 100)).rstrip('0').rstrip('.') }}%{%- endmacro %}
+{% macro notes(list) -%}
+  <ul class="cx-notes">{% for n in list %}
+    <li class="cx-note cx-{{ n.kind }}"><span class="cx-dot" aria-hidden="true"></span>
+      <span class="cx-nt"><strong>{{ n.title }}</strong><span class="muted">{{ n.text }}</span></span>
+      {% if n.isk %}<span class="cx-isk {{ 'neg' if n.neg else ('pos' if n.kind == 'good' else '') }}" title="{{ 'Saves this much' if n.kind == 'good' else ('Costs this much extra' if n.neg else '') }}">{% if n.kind == 'good' %}−{% elif n.neg %}+{% endif %}{{ n.isk | isk }}</span>{% endif %}</li>{% endfor %}
+  </ul>
+{%- endmacro %}
+{% set xm = cost_x.materials %}{% set xf = cost_x.fees %}
+<dialog id="cost-card" class="cost-dialog" aria-label="Cost breakdown">
+  <div class="cx-head">
+    <div class="cx-title"><h2>Cost breakdown</h2>
+      <div class="small muted">The whole build, with stock counted at today's price. Green saves you ISK, orange costs extra.</div></div>
+    <button type="button" class="small cx-close" data-cost-close title="Close (Esc)">✕</button>
+  </div>
+  <input type="radio" name="cx-tab" id="cx-t-mat" class="cx-r cx-r1" checked>
+  <input type="radio" name="cx-tab" id="cx-t-fee" class="cx-r cx-r2">
+  <div class="cx-tabs" role="tablist">
+    <label for="cx-t-mat" role="tab">Material cost <b>{{ xm.total | isk }}</b></label>
+    <label for="cx-t-fee" role="tab">Job fees <b>{{ xf.total | isk }}</b></label>
+  </div>
+
+  {# ------------------------------------------------------------ materials #}
+  <div class="cx-pane cx-p1">
+    <div class="cx-sum">
+      <div class="cx-eq">
+        <span><em>Bought materials</em><b>{{ xm.bought | isk }}</b></span>
+        {% if xm.credit > 1 %}<span class="op">−</span><span><em>Money back (unrefined)</em><b>{{ xm.credit | isk }}</b></span>{% endif %}
+        <span class="op">=</span><span class="cx-eq-tot"><em>Material cost</em><b>{{ xm.total | isk }}</b></span>
+      </div>
+      <p class="small muted">Every raw material the build needs, all the way down the tree, times what you pay for it. Items you build yourself
+        aren't bought: their own inputs are. How much each job takes is
+        <code>runs × base × (1 − ME) × (1 − structure bonus) × (1 − rig bonus)</code>, rounded up per job.</p>
+    </div>
+    <h3 class="cx-h">What moves it</h3>
+    {{ notes(xm.notes) }}
+
+    <h3 class="cx-h">Where the prices come from</h3>
+    <div class="cx-chips">{% for s in xm.sources %}
+      <span class="cx-chip"><b>{{ s.short }}</b> {{ s.count }} item{{ "s" if s.count != 1 }} · {{ s.isk | isk }} <span class="muted">({{ '%.0f' | format(s.share) }}%)</span></span>{% endfor %}
+    </div>
+    <table class="mfg-table cx-table sortable" data-sort-key="mfg-cost-mats">
+      <thead><tr><th data-sort="text">Material</th><th class="num" data-sort="num">Qty</th><th class="num" data-sort="num">Each</th>
+        <th data-sort="text">Price from</th><th class="num" data-sort="num" title="Import shipping included in Each">Ship / unit</th>
+        <th class="num" data-sort="num">Total</th><th class="num" data-sort="num">Share</th><th data-sort="text">Goes into</th></tr></thead>
+      <tbody>{% for r in xm.rows %}
+        <tr><td data-v="{{ r.name }}"><span class="nm">{{ ic(r.type_id) }}<span>{{ r.name }}</span></span>
+            {% if r.never %}<span class="pill small">never build</span>{% elif r.flipped %}<span class="pill small">set to buy</span>{% endif %}</td>
+          <td class="num" data-v="{{ r.qty }}">{{ '{:,}'.format(r.qty) }}</td>
+          <td class="num" data-v="{{ r.each }}">{{ r.each | isk if r.each else '—' }}</td>
+          <td data-v="{{ r.short }}" class="small"><b>{{ r.short }}</b> <span class="muted">{{ r.source }}{% if r.thin %} · <span class="warn-text">not enough listed</span>{% endif %}</span></td>
+          <td class="num small" data-v="{{ r.ship }}">{{ r.ship | isk if r.ship else '—' }}</td>
+          <td class="num" data-v="{{ r.isk }}"><strong>{{ r.isk | isk }}</strong></td>
+          <td class="num small" data-v="{{ r.share }}"><span class="cx-bar"><i style="width: {{ [r.share, 100] | min }}%"></i></span>{{ '%.1f' | format(r.share) }}%</td>
+          <td class="small muted cx-uses" data-v="{{ r.uses | join(', ') }}" title="{{ r.uses | join(', ') }}">{{ r.uses[:2] | join(', ') }}{% if r.uses | length > 2 %} +{{ r.uses | length - 2 }}{% endif %}</td></tr>{% endfor %}
+      </tbody>
+      <tfoot><tr><td colspan="5">Bought materials</td><td class="num"><strong>{{ xm.bought | isk }}</strong></td><td colspan="2"></td></tr></tfoot>
+    </table>
+
+    <h3 class="cx-h">How much each job takes</h3>
+    <p class="small muted">Value of each item's direct inputs (bought ones at their price, built ones at their build cost), and what each bonus saves on it.</p>
+    <table class="mfg-table cx-table sortable" data-sort-key="mfg-cost-steps">
+      <thead><tr><th data-sort="text">Item made</th><th class="num" data-sort="num">Runs · jobs</th><th data-sort="text">Where</th>
+        <th class="num" data-sort="num" title="Blueprint material efficiency">ME</th>
+        <th class="num" data-sort="num" title="Share of the base materials each job takes, before rounding">Takes</th>
+        <th class="num" data-sort="num">Inputs</th>
+        <th class="num" data-sort="num" title="Saved by blueprint ME">ME saves</th>
+        <th class="num" data-sort="num" title="Saved by the structure's role bonus">Structure</th>
+        <th class="num" data-sort="num" title="Saved by the ME rig">Rig</th>
+        <th class="num" data-sort="num" title="Lost to rounding up per job">Rounding</th></tr></thead>
+      <tbody>{% for s in xm.steps %}
+        <tr><td data-v="{{ s.name }}"><span class="nm">{{ ic(s.type_id) }}<span>{{ s.name }}</span></span>{% if s.top %} <span class="pill small">build list</span>{% endif %}
+            <div class="small muted">{{ s.act_label }}{% if s.excess %} · {{ '{:,}'.format(s.excess) }} spare{% endif %}</div></td>
+          <td class="num" data-v="{{ s.runs }}">{{ '{:,}'.format(s.runs) }}<div class="small muted">{{ s.jobs }} job{{ 's' if s.jobs != 1 }}</div></td>
+          <td class="small" data-v="{{ s.where }}">{{ s.where }}{% if s.moved %} <span class="pill small moved">moved</span>{% endif %}</td>
+          <td class="num" data-v="{{ s.me if s.me is not none else -1 }}">{{ s.me if s.me is not none else '—' }}</td>
+          <td class="num small" data-v="{{ s.modifier }}">{{ '%.2f' | format(s.modifier * 100) }}%</td>
+          <td class="num" data-v="{{ s.mats }}">{{ s.mats | isk }}</td>
+          <td class="num small ok-text" data-v="{{ s.save_me }}">{{ s.save_me | isk if s.save_me > 0 else '—' }}</td>
+          <td class="num small ok-text" data-v="{{ s.save_struct }}">{{ s.save_struct | isk if s.save_struct > 0 else '—' }}</td>
+          <td class="num small {{ 'ok-text' if s.save_rig > 0 else 'warn-text' if s.could_rig > 0 }}" data-v="{{ s.save_rig - s.could_rig }}"
+              {% if s.could_rig > 0 %}title="The rigs here don't cover this item: covered, they'd save {{ s.could_rig | isk }}"{% endif %}>{{ s.save_rig | isk if s.save_rig > 0 else ('not covered' if s.could_rig > 0 else '—') }}</td>
+          <td class="num small {{ 'warn-text' if s.waste > 0 }}" data-v="{{ s.waste }}">{{ s.waste | isk if s.waste >= 1 else '—' }}</td></tr>{% endfor %}
+      </tbody>
+    </table>
+  </div>
+
+  {# ------------------------------------------------------------ job fees #}
+  <div class="cx-pane cx-p2">
+    {% set t = xf.tot %}
+    <div class="cx-sum">
+      <div class="cx-eq">
+        <span><em>Cost index part</em><b>{{ t.gross | isk }}</b></span>
+        {% if t.bonus %}<span class="op">−</span><span><em>Structure bonus</em><b class="ok-text">{{ t.bonus | isk }}</b></span>{% endif %}
+        <span class="op">+</span><span><em>Facility tax</em><b>{{ t.tax_isk | isk }}</b></span>
+        <span class="op">+</span><span><em>SCC {{ xf.scc_pct | round(1) }}%</em><b>{{ t.scc_isk | isk }}</b></span>
+        <span class="op">=</span><span class="cx-eq-tot"><em>Job fees · {{ xf.jobs }} job{{ 's' if xf.jobs != 1 }}</em><b>{{ xf.total | isk }}</b></span>
+      </div>
+      <p class="small muted">Every job pays on its <b>EIV</b> (estimated item value): the blueprint's base materials at ME 0, times CCP's average
+        price, times runs. Fee = <code>EIV × (cost index × (1 − structure bonus) + facility tax + SCC)</code>.
+        Your ME, rigs and market prices don't change it. EIV of everything here: <b>{{ t.eiv | isk }}</b>.</p>
+    </div>
+    <h3 class="cx-h">What moves it</h3>
+    {{ notes(xf.notes) }}
+
+    <h3 class="cx-h">Where the jobs run</h3>
+    <div class="cx-facs">{% for f in xf.facs %}
+      <div class="cx-fac {{ 'cx-fac-npc' if f.npc }}">
+        <div class="cx-fac-h"><strong>{{ f.name }}</strong><span class="pill small">{{ f.act_label }}</span></div>
+        <div class="small muted">{{ f.structure if not f.npc else 'NPC station' }} · {{ f.system }} · {{ f.band }}</div>
+        <dl class="cx-kv">
+          <dt>Cost index</dt><dd>{{ pct(f.index) }} <span class="muted">{{ f.index_src_label }}</span></dd>
+          <dt>Structure bonus</dt><dd>{{ ('−' ~ pct(f.struct_cost) ~ ' of the index') if f.struct_cost else 'none' }}</dd>
+          <dt>Facility tax</dt><dd>{{ f.tax | round(2) }}%</dd>
+          <dt>SCC</dt><dd>{{ f.scc | round(2) }}%</dd>
+          <dt class="cx-tot">Pays</dt><dd class="cx-tot">{{ pct(f.rate) }} of EIV</dd>
+          <dt>Rigs</dt><dd>{% if f.npc %}none{% else %}ME {{ f.rig_label }}{% if f.rig_me %} ({{ pct(f.rig_me) }}){% endif %} · TE {{ f.te_rig_label }}{% if not f.rigged %} · <span class="warn-text">not for every item</span>{% endif %}<span class="muted"> · no effect on fees</span>{% endif %}</dd>
+          <dt>Jobs</dt><dd>{{ f.jobs }} · {{ f.fees | isk }}</dd>
+        </dl>
+      </div>{% endfor %}
+    </div>
+
+    <h3 class="cx-h">Every job's fee</h3>
+    <table class="mfg-table cx-table sortable" data-sort-key="mfg-cost-fees">
+      <thead><tr><th data-sort="text">Item made</th><th class="num" data-sort="num">Runs · jobs</th><th data-sort="text">Where</th>
+        <th class="num" data-sort="num" title="Estimated item value: base materials × CCP average price × runs">EIV</th>
+        <th class="num" data-sort="num">Index</th><th class="num" data-sort="num" title="EIV × cost index">Index part</th>
+        <th class="num" data-sort="num" title="Structure role bonus on the index part">Structure</th>
+        <th class="num" data-sort="num">Tax</th><th class="num" data-sort="num">SCC</th>
+        <th class="num" data-sort="num">Fee</th><th class="num" data-sort="num">Share</th></tr></thead>
+      <tbody>{% for s in xf.steps %}
+        <tr><td data-v="{{ s.name }}"><span class="nm">{{ ic(s.type_id) }}<span>{{ s.name }}</span></span>
+            <div class="small muted">{{ s.act_label }}{% if s.missing_adj %} · <span class="warn-text" title="No CCP price for: {{ s.missing_adj | join(', ') }}">EIV incomplete</span>{% endif %}</div></td>
+          <td class="num" data-v="{{ s.runs }}">{{ '{:,}'.format(s.runs) }}<div class="small muted">{{ s.jobs }} job{{ 's' if s.jobs != 1 }}</div></td>
+          <td class="small" data-v="{{ s.where }}">{{ s.where }}{% if s.moved %} <span class="pill small moved">moved</span>{% endif %}</td>
+          <td class="num" data-v="{{ s.eiv }}">{{ s.eiv | isk }}</td>
+          <td class="num small" data-v="{{ s.index }}">{{ pct(s.index) }}</td>
+          <td class="num" data-v="{{ s.gross }}">{{ s.gross | isk }}</td>
+          <td class="num small ok-text" data-v="{{ s.bonus }}">{{ ('−' ~ (s.bonus | isk)) if s.bonus else '—' }}</td>
+          <td class="num small" data-v="{{ s.tax }}">{{ s.tax | isk if s.tax else '—' }}</td>
+          <td class="num small" data-v="{{ s.scc }}">{{ s.scc | isk }}</td>
+          <td class="num" data-v="{{ s.fee }}"><strong>{{ s.fee | isk }}</strong></td>
+          <td class="num small" data-v="{{ s.fee_share }}"><span class="cx-bar"><i style="width: {{ [s.fee_share, 100] | min }}%"></i></span>{{ '%.1f' | format(s.fee_share) }}%</td></tr>{% endfor %}
+      </tbody>
+      <tfoot><tr><td colspan="3">All jobs</td><td class="num">{{ t.eiv | isk }}</td><td></td><td class="num">{{ t.gross | isk }}</td>
+        <td class="num ok-text">{{ ('−' ~ (t.bonus | isk)) if t.bonus else '—' }}</td><td class="num">{{ t.tax_isk | isk }}</td><td class="num">{{ t.scc_isk | isk }}</td>
+        <td class="num"><strong>{{ xf.total | isk }}</strong></td><td></td></tr></tfoot>
+    </table>
+  </div>
+</dialog>

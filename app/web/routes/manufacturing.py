@@ -18,6 +18,7 @@ from app.services import mfg, sde
 from app.services.industry import GOLD_SLOTS
 from app.services import mfg_calc as calc
 from app.services import mfg_supply as supply
+from app.services import mfg_explain
 from app.web.templating import flash, render
 
 router = APIRouter(prefix="/industry/manufacturing", dependencies=[Depends(require_user)])
@@ -396,6 +397,7 @@ def _page(loop: asyncio.AbstractEventLoop, request: Request, tab: str, db: Sessi
                                  if r.get("kind") == "capital" and r["type_id"] not in skip
                                  and res.sell.get(r["type_id"]) and res.sell[r["type_id"]]["note"] is None), None)
         ctx["money"] = _money(res, data)
+        ctx["cost_x"] = mfg_explain.explain(res, data)
         units: dict[int, int] = {}
         for r in data["rows"]:
             if r.get("enabled", True):

@@ -679,12 +679,14 @@ def facility(db: Session, system: MapSystem | None, activity: str, fam: str) -> 
     act_key = "reaction" if activity == "reaction" else "manufacturing"
     row = pinned(db, system.system_id, act_key) if system else None
     band = calc.security_band(system.security if system else None, system.system_id if system else None)
-    idx, _src = cost_index(db, system.system_id, act_key) if system else (0.0, "missing")
+    idx, src = cost_index(db, system.system_id, act_key) if system else (0.0, "missing")
+    sname = system.name if system else ""
     if row is None:
         return calc.Facility("NPC", band, "none", "none", False, 0.0, idx, calc.SCC_SURCHARGE,
-                             name="no structure pinned")
+                             name="no structure pinned", system=sname, index_src=src)
     return calc.Facility(structure_kind(db, row) or "NPC", band, row.me_rig, row.te_rig,
-                         fam in families(row), row.tax, idx, calc.SCC_SURCHARGE, name=row.name)
+                         fam in families(row), row.tax, idx, calc.SCC_SURCHARGE, name=row.name,
+                         system=sname, index_src=src)
 
 
 # ------------------------------------------------------------------ public ESI data

@@ -598,12 +598,12 @@
   <div class="sec-head cb-head"><h3>Cost breakdown</h3></div>
   {% if m.why %}<div class="callout warn-box small money-why"><strong>Why it's a loss</strong><ul>{% for w in m.why %}<li>{{ w }}</li>{% endfor %}</ul></div>{% endif %}
   <div class="money-cards">
-    <div class="mc">
-      <div class="mc-head">Costs</div>
+    <div class="mc mc-open" role="button" tabindex="0" data-cost-open="mat" title="Open the full breakdown: why the materials and job fees cost what they do">
+      <div class="mc-head">Costs <span class="mc-more">details ›</span></div>
       <div class="mc-kv mc-3">
         <span></span><em title="Everything, with stock at market value">Whole build</em><em title="After stock and running jobs: what you still pay">To go</em>
-        <span>Materials</span><b>{{ res.material_cost_before | isk }}</b><i>{{ m.to_go.materials | isk }}</i>
-        <span>Job fees</span><b>{{ res.job_cost_before | isk }}</b><i>{{ m.to_go.jobs | isk }}</i>
+        <span data-cost-open="mat">Materials</span><b data-cost-open="mat">{{ res.material_cost_before | isk }}</b><i data-cost-open="mat">{{ m.to_go.materials | isk }}</i>
+        <span data-cost-open="fee">Job fees</span><b data-cost-open="fee">{{ res.job_cost_before | isk }}</b><i data-cost-open="fee">{{ m.to_go.jobs | isk }}</i>
         {% if res.bpc_cost %}<span>Blueprint copies</span><b>{{ res.bpc_cost | isk }}</b><i>{{ m.to_go.bpc | isk }}</i>{% endif %}
         <span class="mc-tot">Total cost</span><b class="mc-tot">{{ m.total | isk }}</b><i class="mc-tot">{{ m.to_go.total | isk }}</i>
       </div>
@@ -717,6 +717,7 @@
   <button type="button" class="mg-fold" data-fold-group="g-money" title="Fold Money and go back to its top">▴ Collapse Money</button>
   </div>
 </details>
+{% if cost_x %}{% include 'partials/mfg_costs.html' %}{% endif %}
 {% macro avatar(c, size=22) -%}<img class="pl-av {{ 'is-home' if c.home }} {{ 'has-mats' if c.stocked }}" src="https://images.evetech.net/characters/{{ c.id }}/portrait?size=64" width="{{ size }}" height="{{ size }}" alt="" title="{{ c.name }}{{ ' · holds the materials' if c.stocked }}{{ ' · ' ~ c.jobs ~ ' job' ~ ('s' if c.jobs != 1) if c.jobs }}">{%- endmacro %}
 <details class="mgroup" id="g-plan">
   <summary class="mgroup-head"><span class="mg-title"><span class="mg-chev" aria-hidden="true"></span><span class="mg-ico">🗂</span><strong>Build Plan</strong></span><span class="mg-sum small"><b>{{ plan_view.rows | rejectattr('buy') | list | length }}</b> to make · <b>{{ p.steps | map(attribute='jobs') | map('length') | sum }}</b> jobs{% if plan_view.total %} · done in <b>{{ plan_view.total | duration }}</b>{% endif %}</span></summary>

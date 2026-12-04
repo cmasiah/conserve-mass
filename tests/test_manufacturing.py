@@ -1411,3 +1411,32 @@ def test_items_fold_is_not_the_trees_fold():
     js = Path("app/web/static/manufacturing.js").read_text()
     assert "closest('#finals [data-fold]')" in js           # the tree's fold only, so Items' buttons work
     assert "if (hit && head.contains(hit)) return;" in Path("app/web/static/tables.js").read_text()
+
+
+def test_costs_card_opens_a_breakdown_of_materials_and_job_fees(client, seeded, monkeypatch):
+    from app.services import mfg, mfg_explain
+    _naglfar_x2(client, seeded, monkeypatch)
+    data = mfg.project_data(mfg.draft(seeded))
+    res = mfg.compute(seeded, data)
+    x = mfg_explain.explain(res, data)
+    xm, xf = x["materials"], x["fees"]
+    # The parts add up to the figures on the Costs card.
+    assert xm["total"] == pytest.approx(res.material_cost_before)
+    assert sum(r["isk"] for r in xm["rows"]) == pytest.approx(xm["bought"])
+    assert xf["total"] == pytest.approx(res.job_cost_before)
+    t = xf["tot"]
+    assert t["gross"] - t["bonus"] + t["tax_isk"] + t["scc_isk"] == pytest.approx(xf["total"])
+    assert sum(s["fee"] for s in xf["steps"]) == pytest.approx(xf["total"])
+    # The rigs and the structure are called out, with what they save.
+    titles = " | ".join(n["title"] for n in xm["notes"])
+    assert "T1 ME rig" in titles and "Sotiyo role bonus" in titles and "T1 → T2 rig" in titles
+    assert "Blueprints below ME 10" in titles      # the hull was added at ME 0
+    assert all(n["isk"] > 0 for n in xm["notes"] if n["kind"] == "good" and n["isk"] is not None)
+    assert any(n["title"] == "Rigs don't change the fee" and "T1" in n["text"] for n in xf["notes"])
+    assert {f["structure"] for f in xf["facs"]} >= {"Sotiyo"}
+    # On the page: the card is a button and the dialog sits outside the folded group.
+    page = client.get("/industry/manufacturing").text
+    assert 'data-cost-open="mat"' in page and 'data-cost-open="fee"' in page
+    assert page.index('id="cost-card"') > page.index('id="g-money"')
+    assert "How much each job takes" in page and "Every job's fee" in page
+    assert "built-in method" not in page
