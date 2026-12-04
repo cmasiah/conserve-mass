@@ -358,7 +358,7 @@ def test_plan_waves_rows_and_bought_parts(client, seeded, monkeypatch):
     from app.web.routes.manufacturing import _build_order, _plan_view
     csrf = _naglfar_x2(client, seeded, monkeypatch)
     page = client.get("/industry/manufacturing").text
-    assert 'id="plan"' in page and "Wave 1" in page and "start now" in page and "after wave 2" in page
+    assert 'id="plan"' in page and "Wave 1" in page and "Start now" in page and "wave-when now" in page and "After wave 2" in page
     assert 'class="plan-table sortable"' in page and "Detail view" not in page
     seeded.expire_all()
     data = mfg.project_data(mfg.draft(seeded))
@@ -708,17 +708,27 @@ def test_short_build_stockpile_calls_out_hauls_and_makes_tasks(client, seeded, m
     moved = {r["type_id"]: r["qty"] for r in res.hauls[0]["items"]}
     assert res.hauling and moved[PART] == min(10, res.before.demand[PART] - 1)
     assert res.plan.from_stock[PART] == 1 + moved[PART]
-    # Tasks: one per place hauled from, done and reopened.
-    client.post("/industry/manufacturing/tasks/haul", data={"csrf": csrf})
+    # Tasks: made by themselves, one per haul; done and reopened.
+    client.get("/industry/manufacturing")
     seeded.expire_all()
-    t = seeded.scalar(select(MfgTask).where(MfgTask.kind == "haul"))
+    t = seeded.scalar(select(MfgTask).where(MfgTask.kind == "haul", MfgTask.from_label == "R3W-XU - Keepstar",
+                                            MfgTask.status == "open"))
     assert (t.from_label, t.from_system, t.to_label, t.to_system) == ("R3W-XU - Keepstar", "R3W-XU", "AC2E-3 - Sotiyo", "AC2E-3")
     assert t.status == "open" and "Capital Armor Plates" in t.items and t.to_site_id == 1_035_000_000_001
     page = client.get("/industry/manufacturing").text
     assert "Haul 2 item types to AC2E-3 - Sotiyo (jump freighter)" in page
+    assert 'action="/industry/manufacturing/tasks/haul"' not in page and "Tasks made automatically" in page
+    n_open = len(seeded.scalars(select(MfgTask).where(MfgTask.kind == "haul", MfgTask.status == "open")).all())
+    client.get("/industry/manufacturing")                       # no duplicates on a reload
+    seeded.expire_all()
+    assert len(seeded.scalars(select(MfgTask).where(MfgTask.kind == "haul", MfgTask.status == "open")).all()) == n_open
     client.post(f"/industry/manufacturing/tasks/{t.id}", data={"csrf": csrf, "action": "done"})
     seeded.expire_all()
     assert seeded.get(MfgTask, t.id).status == "done" and seeded.get(MfgTask, t.id).done_how == "by hand"
+    client.get("/industry/manufacturing")                       # done by hand: not made again
+    seeded.expire_all()
+    assert not seeded.scalars(select(MfgTask).where(MfgTask.kind == "haul", MfgTask.status == "open",
+                                                    MfgTask.from_label == "R3W-XU - Keepstar")).all()
     # Reopened, then the goods arrive in the build hangar: the task ticks itself off.
     client.post(f"/industry/manufacturing/tasks/{t.id}", data={"csrf": csrf, "action": "open"})
     from app.services import mfg_supply
@@ -1203,9 +1213,9 @@ def test_react_at_another_structure_routes_hauls_by_use(client, seeded, monkeypa
     assert GEL in hauls[(TAT_S, SOT_S, "after")]                 # reacted, then hauled over
     page = client.get("/industry/manufacturing").text
     assert "After reactions" in page and "react at AC2E-3 - Tatara" in page
-    client.post("/industry/manufacturing/tasks/haul", data={"csrf": csrf})
-    seeded.expire_all()
-    titles = sorted(t.title for t in seeded.scalars(select(MfgTask).where(MfgTask.kind == "haul")))
+    seeded.expire_all()                                          # the page made the tasks itself
+    titles = sorted(t.title for t in seeded.scalars(select(MfgTask).where(MfgTask.kind == "haul",
+                                                                          MfgTask.status == "open")))
     assert any("after reacting" in t for t in titles) and len(titles) == 3
     # Hide the plan, then show it again.
     client.post("/industry/manufacturing/haul/hide", data={"csrf": csrf, "hidden": "1"})
@@ -1243,7 +1253,7 @@ def test_build_in_another_hub_compares_moves_and_hauls(client, seeded, monkeypat
     seeded.expire_all()
     res = mfg.compute(seeded, mfg.project_data(mfg.draft(seeded)))
     cmp = {c["type_id"]: c for c in mfg.hub_compare(seeded, res, mfg.project_data(mfg.draft(seeded)))}
-    assert HULL not in cmp                       # the final product always stays home
+    assert HULL in cmp                           # the final product can be moved too
     part = cmp[PART]
     assert part["best"]["name"] == "R3W-XU" and part["best"]["delta"] < 0
     assert part["plan"]["name"] == "L-A5XP" and part["plan"]["planning"] and part["plan"]["runs_30d"] > 0
@@ -1258,12 +1268,13 @@ def test_build_in_another_hub_compares_moves_and_hauls(client, seeded, monkeypat
     page = client.get("/industry/manufacturing").text
     assert "↩ Move back" in page and "↩ Undo All" in page   # the row stays, with its undo
     assert 'class="moved-bar' not in page and 'class="icon-btn pl-undo"' in page and 'data-tbl-fold="where-build"' in page   # the Plan's own undo sits by the dropdown
-    # The hull can't be moved, and a planning-only hub can't be built in.
+    # The hull can be moved too (you pick it; nothing moves it by itself), but a planning-only
+    # hub can't be built in outside a window build.
     client.post("/industry/manufacturing/build-in", data={"csrf": csrf, "type_id": HULL, "system_id": "30000002"})
     client.post("/industry/manufacturing/build-in", data={"csrf": csrf, "type_id": PART, "system_id": "30000003"})
     seeded.expire_all()
     res3 = mfg.compute(seeded, mfg.project_data(mfg.draft(seeded)))
-    assert "R3W" not in next(st for st in res3.plan.steps if st.type_id == HULL).facility.name
+    assert "R3W" in next(st for st in res3.plan.steps if st.type_id == HULL).facility.name
     assert "L-A5XP" not in next(st for st in res3.plan.steps if st.type_id == PART).facility.name
     # Undo all.
     client.post("/industry/manufacturing/build-in/reset", data={"csrf": csrf})
@@ -1379,12 +1390,13 @@ def test_tasks_live_in_the_side_dock_and_follow_the_plan(client, seeded, monkeyp
     assert 'data-dock="tasks"' in page and 'data-pane-id="tasks"' in page and '<section class="card" id="tasks"' not in page
     assert "dock-tab beckon" in page
     tasks = {t.kind: t for t in seeded.scalars(select(MfgTask))}
-    assert set(tasks) == {"shop", "bp"} and tasks["shop"].status == "open"
+    assert {"shop", "bp"} <= set(tasks) and tasks["shop"].status == "open"
+    n_tasks = len(list(seeded.scalars(select(MfgTask))))
     assert "Buy " in tasks["shop"].title and json.loads(tasks["shop"].items)
     # Reloading never doubles them up.
     client.get("/industry/manufacturing")
     seeded.expire_all()
-    assert len(list(seeded.scalars(select(MfgTask)))) == 2
+    assert len(list(seeded.scalars(select(MfgTask)))) == n_tasks
     # Cleared by hand: stays cleared while the missing list is unchanged.
     r = client.post(f"/industry/manufacturing/tasks/{tasks['shop'].id}", data={"csrf": csrf, "action": "clear"})
     assert r.status_code in (200, 303)
@@ -1411,3 +1423,154 @@ def test_items_fold_is_not_the_trees_fold():
     js = Path("app/web/static/manufacturing.js").read_text()
     assert "closest('#finals [data-fold]')" in js           # the tree's fold only, so Items' buttons work
     assert "if (hit && head.contains(hit)) return;" in Path("app/web/static/tables.js").read_text()
+
+
+def test_costs_card_opens_a_breakdown_of_materials_and_job_fees(client, seeded, monkeypatch):
+    from app.services import mfg, mfg_explain
+    _naglfar_x2(client, seeded, monkeypatch)
+    data = mfg.project_data(mfg.draft(seeded))
+    res = mfg.compute(seeded, data)
+    x = mfg_explain.explain(res, data)
+    xm, xf = x["materials"], x["fees"]
+    # The parts add up to the figures on the Costs card.
+    assert xm["total"] == pytest.approx(res.material_cost_before)
+    assert sum(r["isk"] for r in xm["rows"]) == pytest.approx(xm["bought"])
+    assert xf["total"] == pytest.approx(res.job_cost_before)
+    t = xf["tot"]
+    assert t["gross"] - t["bonus"] + t["tax_isk"] + t["scc_isk"] == pytest.approx(xf["total"])
+    assert sum(s["fee"] for s in xf["steps"]) == pytest.approx(xf["total"])
+    # The rigs and the structure are called out, with what they save.
+    titles = " | ".join(n["title"] for n in xm["notes"])
+    assert "T1 ME rig" in titles and "Sotiyo role bonus" in titles and "T1 → T2 rig" in titles
+    assert "Blueprints below ME 10" in titles      # the hull was added at ME 0
+    assert all(n["isk"] > 0 for n in xm["notes"] if n["kind"] == "good" and n["isk"] is not None)
+    assert any(n["title"] == "Rigs don't change the fee" and "T1" in n["text"] for n in xf["notes"])
+    assert {f["structure"] for f in xf["facs"]} >= {"Sotiyo"}
+    # On the page: the card is a button and the dialog sits outside the folded group.
+    page = client.get("/industry/manufacturing").text
+    assert 'data-cost-open="mat"' in page and 'data-cost-open="fee"' in page
+    assert page.index('id="cost-card"') > page.index('id="g-money"')
+    assert "How much each job takes" in page and "Every job's fee" in page
+    assert "built-in method" not in page
+
+
+def test_stock_in_someone_elses_hangar_becomes_a_hand_over_task(client, seeded, monkeypatch):
+    from sqlalchemy import update
+    from tests.test_db_locking import CHARS
+    from app.models import Asset, AssetWatch, Character, Corporation, Location, MfgStructure, MfgTask
+    from app.services import mfg, mfg_handover, mfg_slots
+    csrf = _naglfar_x2(client, seeded, monkeypatch)
+    a, b = CHARS                                         # a: home corp; b: your main, outside it
+    for c in seeded.query(Corporation):
+        c.is_home = False
+    seeded.add(Corporation(corporation_id=98_999_998, name="Home Inc", ticker="HOM", is_home=True))
+    for cid in CHARS:
+        seeded.get(Character, cid).track_slots = True
+    seeded.get(Character, a).corporation_id = 98_999_998
+    full = {"Industry": 5, "Advanced Industry": 5, "Mass Production": 1, "Reactions": 5, "Capital Ship Construction": 3}
+    _skills(seeded, a, full)
+    _skills(seeded, b, full)
+    A = 1_035_000_000_031
+    seeded.execute(update(MfgStructure).where(MfgStructure.system_id == 30000001, MfgStructure.pinned_manufacturing.is_(True)).values(structure_id=A))
+    seeded.add_all([Location(location_id=A, kind="structure", name="AC2E-3 - Sotiyo", system_name="AC2E-3", system_id=30000001),
+                    AssetWatch(kind="site", target_id=A, label="Build")])
+    # 300 Tritanium in the main's own hangar, in the build structure.
+    seeded.add(Asset(item_id=7_000_001, owner_type="character", owner_id=b, type_id=TRIT, quantity=300,
+                     location_id=A, location_flag="Hangar", site_id=A))
+    seeded.commit()
+    client.post("/industry/manufacturing/stock", data={"csrf": csrf, "stock_mode": "watched"})
+    seeded.expire_all()
+
+    def leave_out(cid):                              # who builds: the other one
+        row = mfg.draft(seeded)
+        d = mfg.project_data(row)
+        d["slot_off"] = [cid]
+        mfg.save_project_data(row, d)
+        seeded.commit()
+        seeded.expire_all()
+
+    def moves():
+        data = mfg.project_data(mfg.draft(seeded))
+        res = mfg.compute(seeded, data)
+        sp = mfg_slots.plan_slots(seeded, res.plan, res.names, set(data["slot_off"]))
+        return res, mfg_handover.plan(seeded, res, sp)["moves"]
+    leave_out(b)
+    res, mv = moves()
+    assert res.plan.from_stock.get(TRIT)                 # the plan counts it as on hand...
+    m = next(x for x in mv if x["kind"] == "before")     # ...so the home-corp builder needs it handed over
+    assert m["from"] == ("char", b) and m["to"] == ("corp", 98_999_998)
+    assert {r["type_id"] for r in m["items"]} == {TRIT} and m["items"][0]["qty"] <= 300
+    assert "Home Inc corp hangar" in m["to_label"] and "contract" in mfg_handover.how(m).lower()
+    # It's on the page and a task, by itself.
+    page = client.get("/industry/manufacturing").text
+    assert "Hand-overs: into the builder" in page
+    seeded.expire_all()
+    t = seeded.scalar(select(MfgTask).where(MfgTask.kind == "hand", MfgTask.status == "open"))
+    assert t and "Home Inc corp hangar" in t.title and "Tritanium" in t.items
+    # The other way round: the main builds, the stock is in the corp hangar.
+    leave_out(a)
+    seeded.execute(update(Asset).where(Asset.item_id == 7_000_001).values(owner_type="corporation", owner_id=98_999_998,
+                                                                         location_flag="CorpSAG1"))
+    seeded.commit()
+    seeded.expire_all()
+    res, mv = moves()
+    m = next(x for x in mv if x["kind"] == "before")
+    assert m["from"] == ("corp", 98_999_998) and m["to"] == ("char", b)
+    # ...and what's bought or hauled in still has to reach the main's own hangar.
+    assert any(x["kind"] == "deliver" and x["to"] == ("char", b) for x in mv)
+    client.get("/industry/manufacturing")
+    seeded.expire_all()
+    open_hand = seeded.scalars(select(MfgTask).where(MfgTask.kind == "hand", MfgTask.status == "open")).all()
+    assert open_hand and all("Home Inc corp hangar in" not in x.title for x in open_hand)   # the old one closed itself
+
+
+def test_window_build_runs_picked_items_in_the_window_hub_with_hauls_and_a_checklist(client, seeded, monkeypatch):
+    from sqlalchemy import update
+    from app.models import AssetWatch, CostIndex, Location, MfgStructure, MfgTask
+    from app.services import mfg, mfg_window
+    csrf = _naglfar_x2(client, seeded, monkeypatch)
+    client.post("/industry/manufacturing/structures/add", data={"csrf": csrf, "manual": "1", "system": "L-A5XP", "kind": "Sotiyo"})
+    seeded.get(CostIndex, (30000003, "manufacturing")).cost_index = 0.0
+    seeded.commit()
+    client.post("/industry/manufacturing/hubs/planning", data={"csrf": csrf, "name": "L-A5XP", "on": "1"})
+    A, L = 1_035_000_000_041, 1_035_000_000_043
+    seeded.execute(update(MfgStructure).where(MfgStructure.system_id == 30000001, MfgStructure.pinned_manufacturing.is_(True)).values(structure_id=A))
+    seeded.execute(update(MfgStructure).where(MfgStructure.system_id == 30000003).values(structure_id=L))
+    seeded.add_all([Location(location_id=A, kind="structure", name="AC2E-3 - Sotiyo", system_name="AC2E-3", system_id=30000001),
+                    Location(location_id=L, kind="structure", name="L-A5XP - Sotiyo", system_name="L-A5XP", system_id=30000003),
+                    AssetWatch(kind="site", target_id=A, label="Build")])
+    seeded.commit()
+    client.post("/industry/manufacturing/stock", data={"csrf": csrf, "stock_mode": "watched"})
+    # The picker lists every manufacturing item with what L-A saves.
+    page = client.get("/industry/manufacturing").text
+    assert 'id="window"' in page and "Top + components" in page and "L-A5XP · window" in page
+    # Pick the hull (the top product) for the window, opening next month.
+    client.post("/industry/manufacturing/window", data={"csrf": csrf, "hub": "30000003", "at": "2099-01-01T11:00", "action": "save"})
+    client.post("/industry/manufacturing/window", data={"csrf": csrf, "hub": "30000003", "action": "top"})
+    seeded.expire_all()
+    data = mfg.project_data(mfg.draft(seeded))
+    assert data["window"]["items"] == [HULL] and data["window"]["at"] == "2099-01-01T11:00"
+    res = mfg.compute(seeded, data)
+    hull = next(st for st in res.plan.steps if st.type_id == HULL)
+    assert "L-A5XP" in hull.facility.name and res.item_site[HULL] == L     # planning-only hub, but in the window
+    part = next(st for st in res.plan.steps if st.type_id == PART)
+    assert "L-A5XP" not in part.facility.name                               # the parts are made at home...
+    assert any(h["site_id"] == A and h["to_site"] == L and h["stage"] == "after" for h in res.hauls)   # ...and hauled in
+    page = client.get("/industry/manufacturing").text
+    assert "Checklist" in page and "Window jobs · L-A5XP" in page and "Pack list" in page and "Blueprints to bring" in page
+    assert "opens in" in page
+    seeded.expire_all()
+    assert seeded.scalars(select(MfgTask).where(MfgTask.kind == "haul", MfgTask.status == "open",
+                                                MfgTask.to_label == "L-A5XP - Sotiyo")).all()
+    # Components too: the parts move to the window, the hull's inputs are hauled before.
+    client.post("/industry/manufacturing/window", data={"csrf": csrf, "hub": "30000003", "action": "top1"})
+    seeded.expire_all()
+    res = mfg.compute(seeded, mfg.project_data(mfg.draft(seeded)))
+    assert {HULL, PART} <= set(res.window["items"])
+    assert "L-A5XP" in next(st for st in res.plan.steps if st.type_id == PART).facility.name
+    assert mfg_window.parse_at("2099-01-01T11:00").tzinfo is not None
+    # Turn it off: back home.
+    client.post("/industry/manufacturing/window", data={"csrf": csrf, "action": "off"})
+    seeded.expire_all()
+    res = mfg.compute(seeded, mfg.project_data(mfg.draft(seeded)))
+    assert res.window is None and "L-A5XP" not in next(st for st in res.plan.steps if st.type_id == HULL).facility.name

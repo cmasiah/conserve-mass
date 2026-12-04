@@ -8,8 +8,11 @@
   {% for t in tasks_open %}{% set items = task_items[t.id] %}
     <div class="task task-{{ t.kind }}">
       <div class="task-main">
-        <strong><span aria-hidden="true">{{ {'haul': '🚚', 'shop': '🛒', 'bp': '📘'}.get(t.kind, '•') }}</span> {{ t.title }}</strong>
-        {% if t.kind == 'haul' %}
+        <strong><span aria-hidden="true">{{ {'haul': '🚚', 'shop': '🛒', 'bp': '📘', 'hand': '🤝'}.get(t.kind, '•') }}</span> {{ t.title }}</strong>
+        {% if t.kind == 'hand' %}
+        <div class="small">From <strong>{{ t.from_label }}</strong> → {{ t.to_label }}</div>
+        <div class="small muted">{{ t.value | isk }} · {{ t.project }} · added {{ t.created_at | delta(now) }}</div>
+        {% elif t.kind == 'haul' %}
         <div class="small">From <strong>{{ t.from_label }}</strong>{% if t.from_system %} ({{ t.from_system }}){% endif %} → {{ t.to_label }}{% if t.to_system %} ({{ t.to_system }}){% endif %}</div>
         <div class="small muted">{{ '{:,.1f}'.format(t.volume) }} m³ · {{ t.value | isk }} · {{ t.project }} · added {{ t.created_at | delta(now) }}</div>
         {% else %}
@@ -26,8 +29,8 @@
         <form method="post" action="/industry/manufacturing/tasks/{{ t.id }}" class="inline auto"><input type="hidden" name="csrf" value="{{ csrf }}"><button class="icon-btn" name="action" value="clear" title="Clear this task">✕</button></form>
       </div>
     </div>
-  {% else %}<p class="small muted dock-empty">Nothing to do. The shopping list, blueprint copies and any haul tasks you create show up here until they are done.</p>{% endfor %}
-  {% if tasks_open %}<p class="small muted">Shopping and blueprint tasks finish themselves when nothing is missing. A haul task ticks itself off once the asset sync sees the items at the destination.</p>{% endif %}
+  {% else %}<p class="small muted dock-empty">Nothing to do. The shopping list, blueprint copies, hauls and hand-overs show up here by themselves until they are done.</p>{% endfor %}
+  {% if tasks_open %}<p class="small muted">Shopping and blueprint tasks finish themselves when nothing is missing. Hauls and hand-overs tick themselves off once the asset sync sees the items where they're needed.</p>{% endif %}
   {% if tasks_done %}<details class="small task-done"><summary class="link">Recently done</summary>
     {% for t in tasks_done %}<div class="task done"><span>{{ t.title }} <span class="muted">· {{ 'arrived (seen in assets)' if t.done_how == 'arrived' else ('covered' if t.done_how == 'covered' else ('cleared' if t.done_how == 'cleared' else 'done')) }} {{ t.done_at | delta(now) if t.done_at else '' }}</span></span>
       <form method="post" action="/industry/manufacturing/tasks/{{ t.id }}" class="inline auto"><input type="hidden" name="csrf" value="{{ csrf }}"><button class="small" name="action" value="open">Reopen</button></form></div>{% endfor %}

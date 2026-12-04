@@ -1,0 +1,92 @@
+{# Money › Window build: stage a whole build for a hub that only opens in a short window. #}
+{% macro ic(tid, size=18) -%}<img class="type-icon" src="https://images.evetech.net/types/{{ tid }}/icon?size=32" width="{{ size }}" height="{{ size }}" alt="" loading="lazy" onerror="this.onerror=null;this.style.visibility='hidden'">{%- endmacro %}
+{% set W = window %}
+<section class="card win-card {{ 'win-on' if W }}" id="window">
+  <div class="sec-head"><h3>🪟 Window build</h3>
+    <span class="small muted">Build the parts at home, haul everything in, and start every job in the window (L-A5XP's 15 minutes each month). Quantities are the build list's units.</span></div>
+  {% if not window_hubs %}<p class="small muted">Add hubs in Settings first.</p>{% else %}
+  <form method="post" action="/industry/manufacturing/window" class="win-form">
+    <input type="hidden" name="csrf" value="{{ csrf }}">
+    <label>Window hub <select name="hub">{% for h in window_hubs %}<option value="{{ h.system_id }}" {{ 'selected' if h.system_id == window_hub }}>{{ h.name }}{{ ' · window' if h.name in (s.planning_hubs or []) }}</option>{% endfor %}</select></label>
+    <label title="EVE time (UTC)">Opens <input type="datetime-local" name="at" value="{{ (W.at.strftime('%Y-%m-%dT%H:%M') if W and W.at else (data.window or {}).get('at', '')) }}"> <span class="small muted">EVE</span></label>
+    <button class="small primary" name="action" value="save">Save</button>
+    {% if W %}<button class="small" name="action" value="off" title="Stop planning a window build: everything goes back to its usual hub">✕ Turn off</button>{% endif %}
+    {% if W and W.left is not none and W.left > 0 %}<span class="win-count">opens in <b>{{ W.left | duration }}</b></span>{% endif %}
+  </form>
+
+  {% if window_cands %}
+  <form method="post" action="/industry/manufacturing/window" class="win-pick">
+    <input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="hub" value="{{ window_hub }}">
+    <div class="win-pick-bar"><strong class="small">Runs in the window</strong>
+      <span class="seg">
+        <button class="small" name="action" value="top" title="Just the build list's products">Top products</button>
+        <button class="small" name="action" value="top1" title="The products and the parts that go straight into them">Top + components</button>
+        <button class="small" name="action" value="all" title="Every manufacturing job">Everything</button></span>
+      <span class="spacer"></span><button class="small primary" name="action" value="items">Use the ticked items</button></div>
+    <table class="mfg-table win-table sortable" data-sort-key="mfg-window-items">
+      <thead><tr><th data-sort="num" title="Run it in the window">In</th><th data-sort="text">Item</th><th class="num" data-sort="num">Runs</th>
+        <th class="num" data-sort="num" title="Fee and materials saved against your build hub">Saves</th><th class="num" data-sort="num">Each</th>
+        <th class="num" data-sort="num" title="Runs one slot finishes in 30 days there">30-day runs / slot</th></tr></thead>
+      <tbody>{% for c in window_cands %}
+        <tr class="{{ 'win-sel' if c.on }}"><td data-v="{{ 1 if c.on else 0 }}"><input type="checkbox" name="item" value="{{ c.type_id }}" {{ 'checked' if c.on }} aria-label="Run {{ c.name }} in the window"></td>
+          <td data-v="{{ c.name }}"><span class="nm">{{ ic(c.type_id) }}<span>{{ c.name }}</span></span> {% if c.top %}<span class="pill small">build list</span>{% endif %}</td>
+          <td class="num" data-v="{{ c.runs }}">{{ '{:,}'.format(c.runs) }}</td>
+          <td class="num {{ 'ok-text' if c.save and c.save > 0 else 'bad-text' if c.save and c.save < 0 }}" data-v="{{ c.save or 0 }}">{{ c.save | isk if c.save is not none else '—' }}</td>
+          <td class="num small" data-v="{{ c.save_each or 0 }}">{{ c.save_each | isk if c.save_each else '—' }}</td>
+          <td class="num small" data-v="{{ c.runs_30d }}">{{ '{:,}'.format(c.runs_30d) if c.runs_30d else '—' }}</td></tr>{% endfor %}
+      </tbody>
+    </table>
+    {% if not window_cands | selectattr('structure') | list %}<p class="small warn-text">No Manufacturing structure marked in this hub yet: savings and hauls need one (Settings › hubs).</p>{% endif %}
+  </form>
+  {% endif %}
+
+  {% if W %}
+  <h4 class="win-h">Checklist {% if W.ready %}<span class="pill ok small">ready</span>{% endif %}</h4>
+  <ul class="win-checks">{% for c in W.checks %}
+    <li class="{{ 'ok' if c.ok else 'todo' }}"><span class="wc-mark" aria-hidden="true">{{ '✓' if c.ok else '!' }}</span>
+      <span><strong>{{ c.title }}</strong> <span class="muted">{{ c.text }}</span></span>
+      {% if c.go %}<a class="small" href="#{{ c.go }}">go ›</a>{% endif %}</li>{% endfor %}
+  </ul>
+
+  <h4 class="win-h">Window jobs · {{ W.hub_name }}</h4>
+  <table class="mfg-table win-table sortable" data-sort-key="mfg-window-jobs">
+    <thead><tr><th data-sort="text">Item</th><th class="num" data-sort="num">Runs</th><th data-sort="text">Builder · runs · time</th>
+      <th class="num" data-sort="num">Longest</th><th data-sort="text">30 days</th><th class="num" data-sort="num">Fee</th></tr></thead>
+    <tbody>{% for r in W.rows %}
+      <tr><td data-v="{{ r.name }}"><span class="nm">{{ ic(r.type_id) }}<span>{{ r.name }}</span></span> {% if r.top %}<span class="pill small">build list</span>{% endif %}</td>
+        <td class="num" data-v="{{ r.runs }}">{{ '{:,}'.format(r.runs) }}<div class="small muted">{{ r.jobs }} job{{ 's' if r.jobs != 1 }}</div></td>
+        <td class="small" data-v="{{ r.builders[0].who if r.builders else '' }}">{% for j in r.builders %}<div>{{ j.who }} · {{ j.runs }} run{{ 's' if j.runs != 1 }} · {{ j.seconds | duration }}</div>{% else %}<span class="warn-text">no builder</span>{% endfor %}</td>
+        <td class="num" data-v="{{ r.longest }}">{{ r.longest | duration }}</td>
+        <td data-v="{{ 1 if r.fits else 0 }}">{% if r.fits %}<span class="ok-text">✓ fits</span>{% else %}<span class="warn-text">too long · ≤ {{ r.runs_30d }} runs/job</span>{% endif %}</td>
+        <td class="num" data-v="{{ r.fee }}">{{ r.fee | isk }}</td></tr>{% endfor %}
+    </tbody>
+    <tfoot><tr><td colspan="5">Job fees at the window</td><td class="num"><strong>{{ W.fee_total | isk }}</strong></td></tr></tfoot>
+  </table>
+
+  {% if W.per_char %}
+  <div class="win-chars">{% for c in W.per_char %}
+    <div class="win-char {{ 'warn' if c.slots and c.jobs > c.slots }}"><strong>{{ c.name }}</strong>{% if not c.home %} <span class="pill small">main</span>{% endif %}
+      <div class="small"><b>{{ c.jobs }}</b> job{{ 's' if c.jobs != 1 }} · {{ c.slots }} slot{{ 's' if c.slots != 1 }} · fees <b>{{ c.fees | isk }}</b></div>
+      <div class="small muted">longest {{ c.longest | duration }}</div></div>{% endfor %}
+  </div>{% endif %}
+
+  <h4 class="win-h">Pack list: everything the window jobs take</h4>
+  <table class="mfg-table win-table sortable" data-sort-key="mfg-window-pack">
+    <thead><tr><th data-sort="text">Item</th><th class="num" data-sort="num">Needed</th><th class="num" data-sort="num">Hauled in</th><th data-sort="text">Comes from</th></tr></thead>
+    <tbody>{% for r in W.pack %}
+      <tr><td data-v="{{ r.name }}"><span class="nm">{{ ic(r.type_id) }}<span>{{ r.name }}</span></span></td>
+        <td class="num" data-v="{{ r.qty }}">{{ '{:,}'.format(r.qty) }}</td>
+        <td class="num" data-v="{{ r.hauled }}">{{ '{:,}'.format(r.hauled) if r.hauled else '—' }}</td>
+        <td class="small" data-v="{{ 'made' if r.made else 'buy' if r.buy else 'there' }}">{% if r.made %}made at {{ W.home_label }}, hauled after{% elif r.buy %}buy, deliver to {{ W.hub_name }}{% elif r.hauled >= r.qty %}hauled from stock{% else %}already in {{ W.hub_name }}{% endif %}</td></tr>{% endfor %}
+    </tbody>
+  </table>
+  <p class="small muted">{{ W.hauls_in | length }} haul{{ 's' if W.hauls_in | length != 1 }} into {{ W.hub_name }} ({{ '{:,.0f}'.format(W.m3_in) }} m³){% if W.hands %} and {{ W.hands | length }} hand-over{{ 's' if W.hands | length != 1 }} there{% endif %}: all in Materials › Hauls and in Tasks.</p>
+
+  <h4 class="win-h">Blueprints to bring</h4>
+  <ul class="win-bps small">{% for b in W.bps %}
+    <li>{{ ic(b.type_id) }} {{ b.name }} · {% if b.bpo %}original{% else %}{{ b.copies }} cop{{ 'ies' if b.copies != 1 else 'y' }}, {{ b.runs }} run{{ 's' if b.runs != 1 }}{% endif %}
+      {% if b.status in ('short', 'missing') %}<span class="warn-text">· {{ b.status }}</span>{% endif %}</li>{% endfor %}
+  </ul>
+  {% endif %}
+  {% endif %}
+</section>

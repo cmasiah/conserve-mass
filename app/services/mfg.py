@@ -679,12 +679,14 @@ def facility(db: Session, system: MapSystem | None, activity: str, fam: str) -> 
     act_key = "reaction" if activity == "reaction" else "manufacturing"
     row = pinned(db, system.system_id, act_key) if system else None
     band = calc.security_band(system.security if system else None, system.system_id if system else None)
-    idx, _src = cost_index(db, system.system_id, act_key) if system else (0.0, "missing")
+    idx, src = cost_index(db, system.system_id, act_key) if system else (0.0, "missing")
+    sname = system.name if system else ""
     if row is None:
         return calc.Facility("NPC", band, "none", "none", False, 0.0, idx, calc.SCC_SURCHARGE,
-                             name="no structure pinned")
+                             name="no structure pinned", system=sname, index_src=src)
     return calc.Facility(structure_kind(db, row) or "NPC", band, row.me_rig, row.te_rig,
-                         fam in families(row), row.tax, idx, calc.SCC_SURCHARGE, name=row.name)
+                         fam in families(row), row.tax, idx, calc.SCC_SURCHARGE, name=row.name,
+                         system=sname, index_src=src)
 
 
 # ------------------------------------------------------------------ public ESI data
@@ -835,6 +837,8 @@ class Result:
     build_in: dict = None              # {product: system id} items moved to another hub
     hangar_leads: dict = None          # {product: [who holds its materials where]}
     auto_in: set = None                # moved by itself because someone holds the materials there
+    item_site: dict = None             # {product: structure} for items built away from the build structure
+    window: dict = None                # the window build, if one is set (see window_of)
 
     @property
     def total(self) -> float:
@@ -939,6 +943,20 @@ def hangar_leads(db: Session, steps, price: dict[int, float], finals: set[int]) 
     return out
 
 
+def window_of(data: dict) -> dict | None:
+    """The build's window plan: {"hub": system id, "items": [product ids], "at": ISO time or ""}.
+    Items listed run in the window hub; everything under them is built as usual."""
+    w = data.get("window") or {}
+    try:
+        hub = int(w.get("hub") or 0)
+    except (TypeError, ValueError):
+        hub = 0
+    if not hub:
+        return None
+    return {"hub": hub, "items": [int(x) for x in w.get("items") or []], "at": w.get("at") or "",
+            "on": bool(w.get("items"))}
+
+
 def compute(db: Session, data: dict) -> Result:
     """The build, costed. With "auto unrefined" on, a first pass finds the reaction products
     that are cheaper the unrefined way and the build is planned with those (unless you
@@ -973,9 +991,14 @@ def _compute(db: Session, data: dict) -> Result:
     # hubs (a monthly window) are compared but never built in.
     plan_only = {h.system_id for h in hub_systems(db) if h.name in (s.get("planning_hubs") or [])}
     hub_by_id = {h.system_id: h for h in hub_systems(db)}
-    finals = {r["type_id"] for r in data["rows"]}          # what you're building stays home
+    finals = {r["type_id"] for r in data["rows"]}          # never moved by itself (you can move it)
     build_in = {int(k): int(v) for k, v in (data.get("build_in") or {}).items()
-                if int(v) in hub_by_id and int(v) not in plan_only and int(k) not in finals}
+                if int(v) in hub_by_id and int(v) not in plan_only}
+    # Window build: the items picked run in the window hub (a planning-only hub included).
+    win = window_of(data)
+    if win and win["hub"] in hub_by_id:
+        for t in win["items"]:
+            build_in[t] = win["hub"]
     bp_type = {r.blueprint_type_id: t for t, r in rec.items()}
 
     def facility_for(recipe: calc.Recipe) -> calc.Facility:
@@ -1025,7 +1048,7 @@ def _compute(db: Session, data: dict) -> Result:
     default_sys = m_hub.system_id if m_hub else None
     for t, cands in leads.items():
         top = cands[0]
-        if (str(t) not in (data.get("build_in") or {}) and top["system_id"] != default_sys
+        if (str(t) not in (data.get("build_in") or {}) and t not in build_in and top["system_id"] != default_sys
                 and top["system_id"] in hub_by_id and top["system_id"] not in plan_only):
             build_in[t] = top["system_id"]
             auto_in.add(t)
@@ -1192,6 +1215,7 @@ def _compute(db: Session, data: dict) -> Result:
         stock_start=start, stock_used=used, stock_end=start - used + spare, spare_value=spare,
         coverage=supply.coverage(db, p.steps), prices_at=supply.prices_age(db, seen | products),
         assets_at=supply.assets_synced(db) if chosen_places else (None, None), all_ids=seen | products,
+        item_site=item_site, window=win if win and win["hub"] in hub_by_id else None,
         hauls=supply.haul_lists(db, moves, price, {k: v.name for k, v in tinfo.items()}, site_places,
                                 feeds=feeds)
         + supply.haul_lists(db, after, price, {k: v.name for k, v in tinfo.items()}, {}, stage="after",
@@ -1221,7 +1245,7 @@ def hub_compare(db: Session, res: Result, data: dict) -> list[dict]:
     out = []
     finals = {r["type_id"] for r in data["rows"]}
     for st in res.before.steps:
-        if st.recipe.activity == "reaction" or not st.eiv or st.type_id in finals:
+        if st.recipe.activity == "reaction" or not st.eiv:
             continue
         here_cost = (st.fee.total if st.fee else 0.0) + sum(q * res.price.get(m, 0) for m, q in st.materials.items())
         cur_sys = moved.get(st.type_id)

@@ -563,6 +563,27 @@ def watched_character_hangars(db: Session, flags: tuple[str, ...]) -> dict[tuple
     return dict(out)
 
 
+def watched_pockets(db: Session) -> dict[tuple[int, str, int], dict[int, int]]:
+    """{(structure id, "char" | "corp", owner id): {type: units}}: watched stock split by who
+    can reach it. A character's own assets (hangar, ships, containers) are theirs alone; a
+    corp's divisions belong to its members."""
+    stmt = select(Asset.type_id, Asset.site_id, Asset.owner_type, Asset.owner_id, Asset.division,
+                  Asset.container_path, func.sum(Asset.quantity)).where(
+        svc.watch_filter(db), Asset.is_bpc.is_(False)).group_by(
+        Asset.type_id, Asset.site_id, Asset.owner_type, Asset.owner_id, Asset.division, Asset.container_path)
+    watches = db.scalars(select(AssetWatch)).all()
+    rows = db.execute(stmt).all()
+    ctx = _place_ctx(db, [(r[0], r[1]) for r in rows])
+    out: dict[tuple[int, str, int], dict[int, int]] = defaultdict(dict)
+    for tid, site, otype, oid, div, path, qty in rows:
+        wid, _label = watch_covering(watches, ctx, site, otype, oid, div, path)
+        if wid is None or not qty or site is None or oid is None:
+            continue
+        d = out[(site, "corp" if otype in ("corporation", "corp") else "char", oid)]
+        d[tid] = d.get(tid, 0) + int(qty)
+    return dict(out)
+
+
 def material_places(db: Session, scope: str, ctx: dict) -> dict[int, list[dict]]:
     """Per item type: how much is in each watched place (or, for all assets, each
     structure), biggest first. Goods reserved for open bulk jobs are a negative line, so

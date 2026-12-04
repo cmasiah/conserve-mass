@@ -1,11 +1,14 @@
 """Tasks for the build on screen: things still to get before it can start.
 
-Haul tasks are made by hand (Hauls › Create haul tasks). The other two are kept by the app:
+All of them are kept by the app:
   shop  buy what the shopping list says
   bp    get the blueprint copies the plan needs
-Each is one open task per build while something is missing, updated as the plan changes, and
-finished by itself once nothing is missing. Clearing one by hand keeps it away until the list
-of missing things changes."""
+  haul  one per haul in the plan (from structure, to structure, before / after reacting)
+  hand  one per hand-over between hangars in a structure (see mfg_handover)
+Shopping and blueprints are one open task per build while something is missing. Hauls and
+hand-overs are one per move, kept by a key. Each is updated as the plan changes and finished
+by itself once the plan no longer needs it (or, for hauls, once the items have arrived).
+Clearing one by hand keeps it away until what it asks for changes."""
 from __future__ import annotations
 
 import json
@@ -53,6 +56,74 @@ def sync_plan_tasks(db: Session, project: str, buy: list[dict], buy_isk: float,
     b = len(blueprints)
     _sync_one(db, "bp", project, blueprints, f"Get {b} blueprint{'s' if b != 1 else ''}: copies the plan needs",
               0.0, "Blueprints")
+
+
+def _sync_keyed(db: Session, project: str, kind: str, moves: list[dict]) -> None:
+    """moves: [{key, title, from_label, from_system, to_label, to_system, items, value, volume,
+    to_site_id, held}] (held: what the destination holds now, for hauls closing on arrival)."""
+    rows = [r for r in db.scalars(select(MfgTask).where(MfgTask.kind == kind, MfgTask.project == project)
+                                  .order_by(MfgTask.created_at.desc()))]
+    meta = {r.id: json.loads(r.baseline or "{}") for r in rows}
+    keyed = [r for r in rows if meta[r.id].get("key")]
+    want = {m["key"]: m for m in moves}
+    for r in keyed:
+        if r.status == "open" and meta[r.id]["key"] not in want:
+            r.status, r.done_at, r.done_how = "done", utcnow(), "covered"
+    for key, m in want.items():
+        sig = _sig(m["items"]) + "|" + ",".join(str(i["qty"]) for i in sorted(m["items"], key=lambda i: i["type_id"]))
+        mine = [r for r in keyed if meta[r.id]["key"] == key]
+        open_t = next((r for r in mine if r.status == "open"), None)
+        items = json.dumps([{"type_id": i["type_id"], "name": i["name"], "qty": i["qty"]} for i in m["items"]])
+        if open_t:
+            b = meta[open_t.id]
+            held = b.get("held") or {}
+            for i in m["items"]:                       # new items: measure arrival from now
+                held.setdefault(str(i["type_id"]), (m.get("held") or {}).get(i["type_id"], 0))
+            open_t.title, open_t.items, open_t.value = m["title"][:200], items, m["value"]
+            open_t.volume = m.get("volume", 0.0)
+            open_t.from_label, open_t.to_label = m["from_label"][:200], m["to_label"][:200]
+            open_t.baseline = json.dumps({"key": key, "sig": sig, "held": held})
+            continue
+        last = mine[0] if mine else None
+        if last and last.done_how in ("cleared", "by hand", "done") and meta[last.id].get("sig") == sig:
+            continue                                   # cleared by hand and nothing changed
+        if last and last.done_how == "arrived" and meta[last.id].get("sig") == sig:
+            continue
+        db.add(MfgTask(kind=kind, title=m["title"][:200], from_label=m["from_label"][:200],
+                       from_system=(m.get("from_system") or "")[:64], to_label=m["to_label"][:200],
+                       to_system=(m.get("to_system") or "")[:64], items=items, value=m["value"],
+                       volume=m.get("volume", 0.0), project=project[:120], created_at=utcnow(),
+                       to_site_id=m.get("to_site_id"),
+                       baseline=json.dumps({"key": key, "sig": sig,
+                                            "held": {str(i["type_id"]): (m.get("held") or {}).get(i["type_id"], 0)
+                                                     for i in m["items"]}})))
+
+
+def sync_move_tasks(db: Session, project: str, hauls: list[dict], hands: list[dict],
+                    held_at: dict[int, dict[int, int]] | None = None) -> None:
+    """Hauls (res.hauls) and hand-overs (mfg_handover.plan moves) as tasks, kept in step."""
+    from app.services.mfg_handover import how
+    held_at = held_at or {}
+    hm = []
+    for h in hauls:
+        via = f" ({h['ship'].lower()})" if h.get("how") == "local" else " (jump freighter)"
+        when = " after reacting" if h.get("stage") == "after" else ""
+        n = len(h["items"])
+        hm.append({"key": f"haul:{h['site_id']}>{h['to_site']}:{h.get('stage', 'before')}",
+                   "title": f"Haul {n} item type{'s' if n != 1 else ''} to {h['to_label']}{via}{when}",
+                   "from_label": h["label"], "from_system": h["system"], "to_label": h["to_label"],
+                   "to_system": h.get("to_system") or "", "items": h["items"], "value": h["value"],
+                   "volume": h["m3"], "to_site_id": h["to_site"], "held": held_at.get(h["to_site"], {})})
+    _sync_keyed(db, project, "haul", hm)
+    km = []
+    for m in hands:
+        n = len(m["items"])
+        verb = {"before": "Hand over", "after": "After making, hand over", "deliver": "Deliver"}[m["kind"]]
+        km.append({"key": m["key"], "title": f"{verb} {n} item type{'s' if n != 1 else ''} to {m['to_label']} in {m['site_label']}",
+                   "from_label": m["from_label"], "from_system": m["system"],
+                   "to_label": f"{m['to_label']} · {how(m)}", "to_system": m["system"],
+                   "items": m["items"], "value": m["value"]})
+    _sync_keyed(db, project, "hand", km)
 
 
 def clear_all(db: Session) -> int:
