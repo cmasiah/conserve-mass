@@ -331,3 +331,46 @@ def test_the_nine_jump_bulk_job_costs_83m_not_112m(db, monkeypatch):
     assert q["totalTripCostIsk"] == pytest.approx(56 * 1_476_000 + 9 * 68_000, rel=1e-3)   # 56 LY, 9 jumps
     assert q["finalQuoteIsk"] == pytest.approx(1.25 * q["totalTripCostIsk"], rel=1e-3)
     assert q["marginOverCost"] == pytest.approx(0.25, abs=2e-3)
+
+
+# --------------------------------------------------------------- chains: triangles and fleets flown together
+def test_a_triangle_is_priced_leg_by_leg_from_where_the_fleet_is(db):
+    _world(db)       # AC2E-3 (1) . A (2) . B (3) . C-N4OD (4) . D (5); 4 LY apart. B stands in for R3W.
+    q = jp.quote_chain(db, [(1, 3, 100_000), (3, 4, 100_000), (3, 4, 100_000)])
+    assert [(h["base"], h["pickup"], h["destination"]) for h in q["hauls"]] == [
+        ("AC2E-3", "AC2E-3", "B"), ("B", "B", "C-N4OD"), ("C-N4OD", "B", "C-N4OD")]
+    assert [h["tripCostIsk"] for h in q["hauls"]] == pytest.approx([16 * M, 8 * M, 16 * M], rel=1e-4)
+    assert [h["priceIsk"] for h in q["hauls"]] == pytest.approx([20 * M, 16 * M, 20 * M], rel=1e-4)
+    assert q["returnHome"]["ly"] == pytest.approx(12, abs=0.01)              # C-N4OD -> AC2E-3 empty
+    assert q["finalQuoteIsk"] == pytest.approx(1.25 * (40 + 24) * M, rel=1e-4) and q["marginOverCost"] == pytest.approx(0.25, abs=1e-3)
+    assert q["finalQuoteIsk"] > 0 and q["estimatedNetProfitIsk"] > 0
+
+
+def test_one_courier_picked_up_at_d_dropped_at_f_and_back_home_always_clears_the_margin(db):
+    _world(db)
+    for pickup, drop, vol in ((5, 2, 50_000), (5, 6, 340_000), (3, 6, 10_000), (2, 5, 600_000)):
+        q = jp.quote_chain(db, [(pickup, drop, vol)], contract_type="courier")
+        assert q["estimatedNetProfitIsk"] >= 0.25 * q["totalTripCostIsk"] - 1, (pickup, drop, vol)
+        assert q["finalQuoteIsk"] >= jp.MIN_CONTRACT_TRUNK_ISK
+
+
+def test_three_jfs_flying_together_for_a_million_m3_pay_for_every_hull_on_every_leg(db):
+    _world(db)
+    q = jp.quote_chain(db, [(5, 4, 1_000_000)])                               # D -> C-N4OD, 3 hulls
+    assert q["fleetHulls"] == 3
+    per_ly = 3 * 1_476_000 + 524_000                                          # fuel for 3 hulls, one cyno-ish overhead
+    assert q["totalTripCostIsk"] == pytest.approx((16 + 4 + 12) * per_ly, rel=1e-3)     # out, loaded and home, all 3 hulls
+    assert q["returnHome"]["costIsk"] == pytest.approx(12 * per_ly, rel=1e-3)
+    assert q["finalQuoteIsk"] == pytest.approx(1.25 * 32 * per_ly, rel=1e-3) and q["marginOverCost"] == pytest.approx(0.25, abs=2e-3)
+    assert q["haulsSubtotalIsk"] == pytest.approx(160 * M, rel=1e-4)            # 160/m3 alone wouldn't cover the trip home
+    mixed = jp.quote_chain(db, [(5, 4, 1_000_000), (2, 4, 50_000)])
+    assert mixed["fleetHulls"] == 3 and mixed["hauls"][1]["tripCostIsk"] > 0
+
+
+def test_every_quote_can_show_a_list_price_with_ten_percent_off_without_changing_what_is_paid(db):
+    _world(db)
+    q = jp.quote_chain(db, [(5, 4, 100_000)])
+    d = q["display"]
+    assert d["youPayIsk"] == q["finalQuoteIsk"] and d["discountPct"] == 10.0
+    assert d["listPriceIsk"] == pytest.approx(q["finalQuoteIsk"] / 0.9, abs=1) and d["youSaveIsk"] > 0
+    assert jp.price_quote(ac2_to_cn(), [Pickup("AC2E-3", 100_000, 5.661)])["display"]["youPayIsk"] > 0

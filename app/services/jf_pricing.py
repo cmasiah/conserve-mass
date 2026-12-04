@@ -53,6 +53,10 @@ COMPETITOR_POINTS: list[tuple[float, int, float]] = [
     (5.661, 1, 43_888_800.0),      # AC2E-3 -> C-N4OD, same from 5k to 230k m3
     (12.571, 2, 91_916_800.0)]     # Y-2ANO -> C-N4OD, 100k m3
 UNDERCUT = 0.10                           # price this far under the competitor's route fee
+# Display only: show the price as a list price with this much off. What the customer pays is
+# unchanged. (Because the anchor sits UNDERCUT under the competitor's fee, the list price comes
+# out at about the competitor's own price.)
+DISPLAY_DISCOUNT = 0.10
 COLLATERAL_FREE_ISK = 5_000_000_000
 COLLATERAL_FEE_RATE = 0.005               # on the part above COLLATERAL_FREE_ISK (courier only)
 MULTI_JUMP_FLOOR_ISK = 0.0                # flat floor for >10 LY runs; 0 = off, the trip-cost floor decides
@@ -181,6 +185,15 @@ def competitor_route_fee(loaded_ly: float, jumps: int | None = None) -> float:
     return max(0.0, per_jump * n + per_ly * loaded_ly)
 
 
+def _display(final: float, volume: float) -> dict | None:
+    d = DISPLAY_DISCOUNT
+    if not d or not volume or final <= 0:
+        return None
+    lst = final / (1 - d)
+    return {"listPriceIsk": _money(lst), "listIskPerM3": round(lst / volume, 2), "discountPct": round(d * 100, 1),
+            "youPayIsk": _money(final), "youPayIskPerM3": round(final / volume, 2), "youSaveIsk": _money(lst - final)}
+
+
 def _money(x: float) -> float:
     return round(x, 2)
 
@@ -266,7 +279,7 @@ def price_quote(legs: list[Leg], pickups: list[Pickup] | None = None, *,
         "finalQuoteIsk": _money(final),
         "effectiveIskPerM3": round(final / volume, 2) if volume else 0.0,
         "totalActualFuelCost": _money(total_fuel), "totalTripCostIsk": _money(trip_cost),
-        "estimatedNetProfitIsk": _money(final - trip_cost),
+        "estimatedNetProfitIsk": _money(final - trip_cost), "display": _display(final, volume),
         "advertisedRateCheck": {
             "advertisedIskPerM3": round(adv_rate, 2),
             "effectiveIskPerM3ExCollateral": round(effective, 2),
@@ -369,42 +382,85 @@ def quote_job(db, pickup, destination, volume_m3: float, *, collateral_isk: floa
     return q
 
 
-def quote_bulk_job(db, hauls: list[tuple], destination, *, contract_type: str = "bulk",
-                   collateral_isk: float = 0.0, client: str | None = None,
-                   is_approved_bulk: bool | None = None, bill_return_home: bool = True) -> dict | None:
-    """Several hauls (pickup, m3), in flying order, all delivered to one destination.
+def _route_legs(db, a, b, loaded: bool, hulls: int):
+    """Legs flown from a to b by `hulls` JFs (none when already there), or an error string."""
+    if a.system_id == b.system_id:
+        return []
+    r = _reference_route(db, a, b)
+    if r.error:
+        return f"{a.name} -> {b.name}: {r.error}"
+    return [Leg(lg.frm.name, lg.to.name, lg.ly, loaded, hulls, fuel_isotopes=lg.fuel * hulls) for lg in r.legs]
 
-    Haul 1 starts at HOME_SYSTEM; the JFs then sit at the destination, so every later haul is
-    priced with the destination as its base (out to the pickup, loaded back). After the last
-    haul the JFs fly home once (nothing to add when the destination is home). With
-    bill_return_home that flight is in the job's cost floor; without it, it's your own cost
-    and only shows up in the profit. A minimum contract applies to the job, not to each haul."""
+
+def quote_chain(db, jobs: list[tuple], *, contract_type: str = "bulk", collateral_isk: float = 0.0,
+                client: str | None = None, is_approved_bulk: bool | None = None,
+                bill_return_home: bool = True, fleet_together: bool = True) -> dict | None:
+    """Price a run of jobs flown back to back. jobs = [(pickup, destination, m3), ...] in flying order.
+
+    The JFs start at HOME_SYSTEM and, after each delivery, are at that destination, so each job
+    is priced from where the fleet already is: out to the pickup (nothing when it's the same
+    system), loaded to the destination. After the last job they fly home once. This covers a
+    single courier, bulk hauls into one destination, and triangles (AC2 -> R3W, R3W -> C-N, ...).
+
+    A job bigger than one hull takes up to MAX_HULLS JFs, and more than that means repeat
+    trips. With fleet_together the whole run is flown by the biggest fleet any job needs (every
+    leg, including the way home, burns fuel for all of them, with one cyno per jump); without
+    it each job uses just the hulls it needs. Each job is priced like a courier (rate, cost
+    floor, competitor anchor); the minimum contract applies once to the run; and with
+    bill_return_home the trip home is in the run's cost floor, otherwise it's your own cost."""
     if not ENABLE_JF_PRICING_ENGINE:
         return None
-    dest, home = _find(db, destination), _find(db, HOME_SYSTEM)
-    if dest is None or home is None:
-        return {"error": "Unknown destination." if dest is None else "Unknown home system."}
-    if not hauls:
+    home = _find(db, HOME_SYSTEM)
+    if home is None:
+        return {"error": "Unknown home system."}
+    if not jobs:
         return {"error": "No hauls."}
-    quotes = []
-    for i, (pickup, m3) in enumerate(hauls):
-        q = quote_job(db, pickup, dest.system_id, m3, contract_type=contract_type, client=client,
-                      is_approved_bulk=is_approved_bulk, home=(home if i == 0 else dest).system_id,
-                      return_home=False, apply_minimum=False)
-        if q is None or "error" in q:
-            return q
+    resolved = []
+    for pickup, dest, m3 in jobs:
+        a, b = _find(db, pickup), _find(db, dest)
+        for what, sysm, name in (("pickup", a, pickup), ("destination", b, dest)):
+            if sysm is None:
+                return {"error": f"Unknown {what} {name}."}
+        resolved.append((a, b, float(m3)))
+    needs = [min(MAX_HULLS, required_trips(m3)) for _, _, m3 in resolved]
+    fleet = max(needs)
+    pos, last_hulls = home, 1
+    quotes, extra = [], []
+    for (a, b, m3), need in zip(resolved, needs):
+        if a.system_id == b.system_id == home.system_id:
+            quotes.append(local_quote(m3, home.name))
+            continue
+        h = fleet if fleet_together else need
+        trips, waves = required_trips(m3), []
+        left = trips
+        while left > 0:
+            waves.append(h if fleet_together else min(h, left))
+            left -= min(h, left)
+        legs: list[Leg] = []
+        loaded_ly, loaded_jumps = 0.0, 0
+        for wi, hulls in enumerate(waves):
+            for x, y, loaded in ((pos if wi == 0 else b, a, False), (a, b, True)):
+                got = _route_legs(db, x, y, loaded, hulls)
+                if isinstance(got, str):
+                    return {"error": got}
+                legs += got
+                if loaded and wi == 0:
+                    loaded_ly, loaded_jumps = sum(l.ly for l in got), len(got)
+        q = price_quote(legs, [Pickup(a.name, m3, loaded_ly, loaded_jumps or None)], contract_type=contract_type,
+                        client=client, is_approved_bulk=is_approved_bulk, hull_trips=sum(waves), apply_minimum=False)
+        q["standardTrip"] = {"base": pos.name, "pickup": a.name, "destination": b.name, "waves": waves,
+                             "loadedLy": round(loaded_ly, 3), "totalLy": round(sum(l.ly for l in legs), 3)}
         quotes.append(q)
+        pos, last_hulls = b, waves[-1]
     volume = sum(q["totalVolumeM3"] for q in quotes)
     subtotal = sum(q["finalQuoteIsk"] for q in quotes)
     legs_cost = sum(q["totalTripCostIsk"] for q in quotes)
     fuel = sum(q["totalActualFuelCost"] for q in quotes)
     ret_ly = ret_cost = 0.0
-    if dest.system_id != home.system_id:
-        hulls = (quotes[-1].get("standardTrip") and quotes[-1]["standardTrip"]["waves"][-1]) or 1
-        r = _reference_route(db, dest, home)
-        if r.error:
-            return {"error": f"{dest.name} -> {home.name}: {r.error}"}
-        back = [Leg(lg.frm.name, lg.to.name, lg.ly, False, hulls, fuel_isotopes=lg.fuel * hulls) for lg in r.legs]
+    if pos.system_id != home.system_id:
+        back = _route_legs(db, pos, home, False, fleet if fleet_together else last_hulls)
+        if isinstance(back, str):
+            return {"error": back}
         ret_ly, ret_cost = sum(l.ly for l in back), sum(_cost(l) for l in back)
         fuel += sum(_fuel_isk(l) for l in back)
     real = [q for q in quotes if q["contractType"] != "local"]
@@ -413,12 +469,12 @@ def quote_bulk_job(db, hauls: list[tuple], destination, *, contract_type: str = 
     floor = max(MIN_CONTRACT_TRUNK_ISK, cost_basis * (1 + PROFIT_MARGIN)) if real else 0.0
     final = max(subtotal + fee, floor)
     lift = max(0.0, final - subtotal - fee)
-    flags = [FLAG_RETURN_HOME] if lift > 0.005 and bill_return_home and ret_cost else []
     total_cost = legs_cost + ret_cost
     return {
-        "contractType": contract_type, "destination": dest.name, "totalVolumeM3": volume,
-        "hauls": [{"pickup": q["standardTrip"]["pickup"] if "standardTrip" in q else q.get("system"),
-                   "base": q["standardTrip"]["base"] if "standardTrip" in q else q.get("system"),
+        "contractType": contract_type, "totalVolumeM3": volume, "fleetHulls": fleet if fleet_together else None,
+        "hauls": [{"pickup": q["standardTrip"]["pickup"] if "standardTrip" in q else q["system"],
+                   "destination": q["standardTrip"]["destination"] if "standardTrip" in q else q["system"],
+                   "base": q["standardTrip"]["base"] if "standardTrip" in q else q["system"],
                    "m3": q["totalVolumeM3"], "priceIsk": q["finalQuoteIsk"],
                    "allocatedIsk": _money(q["finalQuoteIsk"] + (lift * q["totalVolumeM3"] / volume if volume else 0)),
                    "tripCostIsk": q["totalTripCostIsk"], "flags": q["flags"]} for q in quotes],
@@ -429,8 +485,14 @@ def quote_bulk_job(db, hauls: list[tuple], destination, *, contract_type: str = 
         "totalActualFuelCost": _money(fuel), "totalTripCostIsk": _money(total_cost),
         "estimatedNetProfitIsk": _money(final - total_cost),
         "marginOverCost": round((final - total_cost) / total_cost, 4) if total_cost else None,
-        "flags": flags,
+        "flags": [FLAG_RETURN_HOME] if lift > 0.005 and bill_return_home and ret_cost else [],
+        "display": _display(final, volume),
     }
+
+
+def quote_bulk_job(db, hauls: list[tuple], destination, **kw) -> dict | None:
+    """Several hauls (pickup, m3), in flying order, all delivered to one destination."""
+    return quote_chain(db, [(p, destination, m3) for p, m3 in hauls], **kw)
 
 
 def advertised_rate_card() -> dict:
