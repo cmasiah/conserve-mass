@@ -836,7 +836,9 @@ def close_arrived_tasks(db: Session, places: dict | None = None) -> int:
     closed = 0
     for t in tasks:
         here = at_site.get(t.to_site_id, {}) if t.to_site_id else places.get(t.to_watch_id, {})
-        base = {int(k): v for k, v in _json.loads(t.baseline or "{}").items()}
+        b = _json.loads(t.baseline or "{}")
+        b = b.get("held", {}) if "key" in b else b
+        base = {int(k): v for k, v in b.items() if str(k).lstrip("-").isdigit()}
         items = _json.loads(t.items or "[]")
         if items and all(here.get(i["type_id"], 0) >= base.get(i["type_id"], 0) + i["qty"] for i in items):
             t.status, t.done_at, t.done_how = "done", utcnow(), "arrived"

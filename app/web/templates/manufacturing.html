@@ -391,7 +391,7 @@
   <div><span class="muted small">Still to go</span><strong>{{ res.material_cost | isk }}</strong><span class="small muted">to buy</span></div>
 </div>
 {% endif %}
-{% if res.build_site and (res.hauls or res.hauling) %}
+{% if res.build_site and (res.hauls or res.hauling or (handover and handover.moves)) %}
 {% set first = res.hauls | selectattr('stage', 'equalto', 'before') | list %}{% set later = res.hauls | selectattr('stage', 'equalto', 'after') | list %}
 {% set h_m3 = first | sum(attribute='m3') %}{% set h_isk = first | sum(attribute='value') %}
 {% macro haul_box(h) -%}
@@ -418,8 +418,7 @@
     <form method="post" action="/industry/manufacturing/haul" class="inline auto">
       <input type="hidden" name="csrf" value="{{ csrf }}">
       <button name="haul" value="{{ '0' if res.hauling else '1' }}" class="toggle {{ 'on' if res.hauling }}" aria-pressed="{{ 'true' if res.hauling else 'false' }}">{{ '✓' if res.hauling else '○' }} Haul from other stockpiles before buying</button></form>
-    {% if res.hauls %}<form method="post" action="/industry/manufacturing/tasks/haul" class="inline auto"><input type="hidden" name="csrf" value="{{ csrf }}">
-      <button class="small primary" title="One task per haul, in the Tasks tab on the side">Create haul tasks</button></form>{% endif %}
+    {% if res.hauls or (handover and handover.moves) %}<span class="small muted" title="Every haul and hand-over below is a task in the Tasks tab on the side. They update as the plan changes and close themselves once done.">✓ Tasks made automatically</span>{% endif %}
     <form method="post" action="/industry/manufacturing/haul/hide" class="inline auto"><input type="hidden" name="csrf" value="{{ csrf }}"><button class="small" name="hidden" value="1" title="Hide the haul plan for this build">✕ Hide</button></form>
   </div>
   {% if res.hauling %}
@@ -432,6 +431,19 @@
   {% endif %}
   {% if first %}{% if later %}<h4 class="haul-stage">1 · Before you start</h4>{% endif %}<div class="haul-grid">{% for h in first %}{{ haul_box(h) }}{% endfor %}</div>{% endif %}
   {% if later %}<h4 class="haul-stage">{{ '2 · ' if first }}After reactions</h4><div class="haul-grid">{% for h in later %}{{ haul_box(h) }}{% endfor %}</div>{% endif %}
+  {% if handover and handover.moves %}
+  <h4 class="haul-stage">🤝 Hand-overs: into the builder's hangar</h4>
+  <p class="small muted">Each job's builder can only use their own hangar and their corp's. These items sit in the right structure but the wrong hangar, or are made by one character and used by another.</p>
+  <div class="haul-grid">{% for m in handover.moves %}
+    <div class="haul-src hand-{{ m.kind }}">
+      <div class="haul-head"><strong>{{ m.from_label }}</strong> <span class="muted">→</span> <strong>{{ m.to_label }}</strong><span class="spacer"></span>
+        <span class="pill small">{{ {'before': 'before you start', 'after': 'after making', 'deliver': 'on arrival'}[m.kind] }}</span></div>
+      <div class="small muted">{{ m.site_label }} · {{ m.value | isk }} · {{ m.how }}</div>
+      <table class="mfg-table haul-items" data-nosort><tbody>
+        {% for r in m['items'] %}<tr><td>{{ icon(r.type_id, 18) }} {{ r.name }}{% if r['for'] %}<div class="haul-for small muted">for {{ r['for'][:3] | join(', ') }}{% if r['for'] | length > 3 %} +{{ r['for'] | length - 3 }}{% endif %}</div>{% endif %}</td><td class="num">{{ '{:,}'.format(r.qty) }}</td></tr>{% endfor %}
+      </tbody></table>
+    </div>{% endfor %}</div>
+  {% endif %}
 </section>
 {% endif %}
 {% endif %}
@@ -663,7 +675,7 @@
     </tbody>
     <tfoot><tr><td colspan="3">Total {% if wt.moved %}<span class="small muted">· moved items save {{ wt.moved | isk }} so far</span>{% endif %}</td><td class="num ok-text"><strong>{{ wt.now | isk }}</strong></td><td></td>
       {% if wt.plan_hub %}<td></td><td></td><td class="num ok-text"><strong>{{ wt.plan_job | isk }}</strong></td><td class="num"><strong>{{ wt.plan_capital | isk }}</strong></td>{% endif %}</tr></tfoot></table>
-    <p class="small muted">Saves = job fee (and materials if rigs differ) against your Build system. {% if wt.plan_hub %}{{ wt.plan_hub }} is planning only: one slot running a 30-day job of each.{% endif %} Moving an item hauls its inputs there and the result back; your final product always stays home.</p>
+    <p class="small muted">Saves = job fee (and materials if rigs differ) against your Build system. {% if wt.plan_hub %}{{ wt.plan_hub }} is planning only: one slot running a 30-day job of each.{% endif %} Moving an item hauls its inputs there and the result back. The final product stays where you build it unless you move it too.</p>
     {% endif %}
   </div>{% endif %}
   {% if m.products | length > 1 %}
@@ -682,6 +694,7 @@
     <div class="scale-body small muted">Working it out…</div>
   </details>
 </section>
+{% if window_hubs is defined %}{% include 'partials/mfg_window.html' %}{% endif %}
 <section class="card" id="sell">
   <div class="sec-head"><h3>Selling</h3><span class="small muted">Contracts: your price, nothing off. Market: one tick under the cheapest sell order, less your fees (<a href="?tab=settings#prices">Settings</a>); Jita also less shipping from Fountain.</span></div>
   <table class="mfg-table sell-table" data-nosort>
@@ -732,7 +745,10 @@
   <div class="waves">
     {% for w in plan_view.waves %}
     <div class="wave">
-      <div class="wave-head"><strong>Wave {{ w.n }}</strong><span class="small muted">{{ 'start now' if loop.first else 'after wave ' ~ (w.n - 1) }} · {{ w.jobs }} job{{ 's' if w.jobs != 1 }}{% if w.seconds %} · up to {{ w.seconds | duration }}{% endif %}</span></div>
+      <div class="wave-head"><span class="wave-n">Wave {{ w.n }}</span>
+        <span class="wave-when {{ 'now' if loop.first }}">{{ '▶ Start now' if loop.first else '⏳ After wave ' ~ (w.n - 1) }}</span>
+        <span class="wave-stat"><b>{{ w.jobs }}</b> job{{ 's' if w.jobs != 1 }}</span>
+        {% if w.seconds %}<span class="wave-stat" title="The longest job in this wave">⏱ up to <b>{{ w.seconds | duration }}</b></span>{% endif %}</div>
       <div class="wave-items">{% for it in w['items'] %}
         <div class="wave-item {{ 'react' if it.activity == 'reaction' else 'build' }} {{ 'top' if it.top }}" title="{{ it.where }}">{{ icon(it.type_id, 22) }}
           <span class="wi-main"><strong>{{ it.name }}</strong>
