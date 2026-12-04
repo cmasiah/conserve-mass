@@ -394,7 +394,7 @@ def _route_legs(db, a, b, loaded: bool, hulls: int):
 
 def quote_chain(db, jobs: list[tuple], *, contract_type: str = "bulk", collateral_isk: float = 0.0,
                 client: str | None = None, is_approved_bulk: bool | None = None,
-                bill_return_home: bool = True, fleet_together: bool = True) -> dict | None:
+                bill_return_home: bool = True, fleet_together: bool = False) -> dict | None:
     """Price a run of jobs flown back to back. jobs = [(pickup, destination, m3), ...] in flying order.
 
     The JFs start at HOME_SYSTEM and, after each delivery, are at that destination, so each job
@@ -402,12 +402,13 @@ def quote_chain(db, jobs: list[tuple], *, contract_type: str = "bulk", collatera
     system), loaded to the destination. After the last job they fly home once. This covers a
     single courier, bulk hauls into one destination, and triangles (AC2 -> R3W, R3W -> C-N, ...).
 
-    A job bigger than one hull takes up to MAX_HULLS JFs, and more than that means repeat
-    trips. With fleet_together the whole run is flown by the biggest fleet any job needs (every
-    leg, including the way home, burns fuel for all of them, with one cyno per jump); without
-    it each job uses just the hulls it needs. Each job is priced like a courier (rate, cost
+    Each pickup sends only the JFs it needs: one for up to 340k m3, up to MAX_HULLS for more,
+    and beyond that repeat trips. When the next job needs fewer JFs than are out, the spare
+    ones fly home from where they are; when it needs more, the extra ones come out from home.
+    Whoever is left flies home at the end. (fleet_together=True instead flies the biggest fleet
+    any job needs on every leg, a worst case.) Each job is priced like a courier (rate, cost
     floor, competitor anchor); the minimum contract applies once to the run; and with
-    bill_return_home the trip home is in the run's cost floor, otherwise it's your own cost."""
+    bill_return_home the trips home are in the run's cost floor, otherwise they're your own cost."""
     if not ENABLE_JF_PRICING_ENGINE:
         return None
     home = _find(db, HOME_SYSTEM)
@@ -424,44 +425,60 @@ def quote_chain(db, jobs: list[tuple], *, contract_type: str = "bulk", collatera
         resolved.append((a, b, float(m3)))
     needs = [min(MAX_HULLS, required_trips(m3)) for _, _, m3 in resolved]
     fleet = max(needs)
-    pos, last_hulls = home, 1
-    quotes, extra = [], []
+    pos, prev = home, None                     # where the fleet is, and how many JFs are out
+    quotes = []
+    ret_ly = ret_cost = fuel_back = 0.0
     for (a, b, m3), need in zip(resolved, needs):
         if a.system_id == b.system_id == home.system_id:
             quotes.append(local_quote(m3, home.name))
             continue
         h = fleet if fleet_together else need
-        trips, waves = required_trips(m3), []
-        left = trips
+        if prev is None:
+            prev = h                           # the fleet leaves home together
+        if h < prev:                           # spare JFs go home from where they are
+            spare = _route_legs(db, pos, home, False, prev - h)
+            if isinstance(spare, str):
+                return {"error": spare}
+            ret_ly += sum(l.ly for l in spare)
+            ret_cost += sum(_cost(l) for l in spare)
+            fuel_back += sum(_fuel_isk(l) for l in spare)
+        trips, waves, left = required_trips(m3), [], required_trips(m3)
         while left > 0:
             waves.append(h if fleet_together else min(h, left))
             left -= min(h, left)
         legs: list[Leg] = []
         loaded_ly, loaded_jumps = 0.0, 0
         for wi, hulls in enumerate(waves):
-            for x, y, loaded in ((pos if wi == 0 else b, a, False), (a, b, True)):
-                got = _route_legs(db, x, y, loaded, hulls)
+            if wi == 0:
+                with_fleet = min(prev, hulls)
+                legs_out = _route_legs(db, pos, a, False, with_fleet) if with_fleet else []
+                joiners = _route_legs(db, home, a, False, hulls - with_fleet) if hulls > with_fleet else []
+                got_list = [legs_out, joiners]
+            else:
+                got_list = [_route_legs(db, b, a, False, hulls)]
+            got_list.append(_route_legs(db, a, b, True, hulls))
+            for gi, got in enumerate(got_list):
                 if isinstance(got, str):
                     return {"error": got}
                 legs += got
-                if loaded and wi == 0:
-                    loaded_ly, loaded_jumps = sum(l.ly for l in got), len(got)
+            if wi == 0:
+                loaded_ly, loaded_jumps = sum(l.ly for l in got_list[-1]), len(got_list[-1])
         q = price_quote(legs, [Pickup(a.name, m3, loaded_ly, loaded_jumps or None)], contract_type=contract_type,
                         client=client, is_approved_bulk=is_approved_bulk, hull_trips=sum(waves), apply_minimum=False)
         q["standardTrip"] = {"base": pos.name, "pickup": a.name, "destination": b.name, "waves": waves,
                              "loadedLy": round(loaded_ly, 3), "totalLy": round(sum(l.ly for l in legs), 3)}
         quotes.append(q)
-        pos, last_hulls = b, waves[-1]
+        pos, prev = b, h
     volume = sum(q["totalVolumeM3"] for q in quotes)
     subtotal = sum(q["finalQuoteIsk"] for q in quotes)
     legs_cost = sum(q["totalTripCostIsk"] for q in quotes)
-    fuel = sum(q["totalActualFuelCost"] for q in quotes)
-    ret_ly = ret_cost = 0.0
-    if pos.system_id != home.system_id:
-        back = _route_legs(db, pos, home, False, fleet if fleet_together else last_hulls)
+    fuel = sum(q["totalActualFuelCost"] for q in quotes) + fuel_back
+    if pos.system_id != home.system_id and prev:
+        back = _route_legs(db, pos, home, False, prev)
         if isinstance(back, str):
             return {"error": back}
-        ret_ly, ret_cost = sum(l.ly for l in back), sum(_cost(l) for l in back)
+        ret_ly += sum(l.ly for l in back)
+        ret_cost += sum(_cost(l) for l in back)
         fuel += sum(_fuel_isk(l) for l in back)
     real = [q for q in quotes if q["contractType"] != "local"]
     fee = max(0.0, collateral_isk - COLLATERAL_FREE_ISK) * COLLATERAL_FEE_RATE if contract_type == "courier" else 0.0

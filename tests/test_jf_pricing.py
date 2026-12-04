@@ -354,17 +354,47 @@ def test_one_courier_picked_up_at_d_dropped_at_f_and_back_home_always_clears_the
         assert q["finalQuoteIsk"] >= jp.MIN_CONTRACT_TRUNK_ISK
 
 
-def test_three_jfs_flying_together_for_a_million_m3_pay_for_every_hull_on_every_leg(db):
+def test_a_million_m3_needs_three_jfs_and_pays_for_every_hull_on_every_leg(db):
     _world(db)
     q = jp.quote_chain(db, [(5, 4, 1_000_000)])                               # D -> C-N4OD, 3 hulls
-    assert q["fleetHulls"] == 3
+    assert q["fleetHulls"] is None and q["hauls"][0]["base"] == "AC2E-3"
     per_ly = 3 * 1_476_000 + 524_000                                          # fuel for 3 hulls, one cyno-ish overhead
     assert q["totalTripCostIsk"] == pytest.approx((16 + 4 + 12) * per_ly, rel=1e-3)     # out, loaded and home, all 3 hulls
     assert q["returnHome"]["costIsk"] == pytest.approx(12 * per_ly, rel=1e-3)
     assert q["finalQuoteIsk"] == pytest.approx(1.25 * 32 * per_ly, rel=1e-3) and q["marginOverCost"] == pytest.approx(0.25, abs=2e-3)
     assert q["haulsSubtotalIsk"] == pytest.approx(160 * M, rel=1e-4)            # 160/m3 alone wouldn't cover the trip home
-    mixed = jp.quote_chain(db, [(5, 4, 1_000_000), (2, 4, 50_000)])
-    assert mixed["fleetHulls"] == 3 and mixed["hauls"][1]["tripCostIsk"] > 0
+
+
+def test_a_small_pickup_in_the_same_run_flies_with_one_jf_and_the_spares_go_home(db):
+    _world(db)
+    q = jp.quote_chain(db, [(5, 4, 1_000_000), (2, 4, 50_000)])             # D -> C-N (3 JFs), then A -> C-N (1 JF)
+    assert q["fleetHulls"] is None
+    assert q["hauls"][1]["tripCostIsk"] == pytest.approx((8 + 8) * 2 * M, rel=1e-3)         # A pickup: one hull, 8 out + 8 loaded
+    spare_home = 12 * (2 * 1_476_000 + 524_000)                                # 2 spare JFs C-N -> AC2
+    last_home = 12 * (1_476_000 + 524_000)                                     # the last JF, C-N -> AC2
+    assert q["returnHome"]["costIsk"] == pytest.approx(spare_home + last_home, rel=1e-3)
+    together = jp.quote_chain(db, [(5, 4, 1_000_000), (2, 4, 50_000)], fleet_together=True)
+    assert together["fleetHulls"] == 3 and together["hauls"][1]["tripCostIsk"] > q["hauls"][1]["tripCostIsk"]
+    assert together["totalTripCostIsk"] > q["totalTripCostIsk"]
+
+
+def test_a_big_pickup_after_a_small_one_brings_the_extra_jfs_out_from_home(db):
+    _world(db)
+    q = jp.quote_chain(db, [(2, 4, 50_000), (5, 4, 1_000_000)])             # one JF, then three
+    big = q["hauls"][1]["tripCostIsk"]
+    main = 4 * (1_476_000 + 524_000)                                           # the JF already at C-N: C-N -> D, 4 LY
+    joiners = 16 * (2 * 1_476_000 + 524_000)                                   # 2 more from AC2 -> D, 16 LY
+    loaded = 4 * (3 * 1_476_000 + 524_000)                                     # D -> C-N with all three
+    assert big == pytest.approx(main + joiners + loaded, rel=1e-3)
+    assert q["returnHome"]["costIsk"] == pytest.approx(12 * (3 * 1_476_000 + 524_000), rel=1e-3)   # all three home
+
+
+def test_runs_of_small_pickups_never_use_more_than_one_jf(db):
+    _world(db)
+    q = jp.quote_chain(db, [(5, 4, 300_000), (3, 4, 250_000), (2, 4, 100_000)])
+    assert [h["tripCostIsk"] for h in q["hauls"]] == pytest.approx([40 * M, 16 * M, 32 * M], rel=1e-3)   # one JF each
+    assert q["returnHome"]["costIsk"] == pytest.approx(12 * 2 * M, rel=1e-3)   # one JF home
+    assert q["finalQuoteIsk"] >= 1.25 * q["totalTripCostIsk"] - 1
 
 
 def test_every_quote_can_show_a_list_price_with_ten_percent_off_without_changing_what_is_paid(db):
