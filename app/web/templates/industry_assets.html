@@ -2,8 +2,9 @@
 {% from "partials/sync.html" import sync_now %}
 {% from "partials/clip.html" import copy_button, clip_script, watch_btn, type_icon %}
 {% block title %}Assets · {{ APP_NAME }}{% endblock %}
-{% block head %}<link rel="stylesheet" href="/static/assets.css?v={{ ASSET_V }}">{% endblock %}
+{% block head %}<link rel="stylesheet" href="/static/assets.css?v={{ ASSET_V }}"><link rel="stylesheet" href="/static/hud.css?v={{ ASSET_V }}">{% endblock %}
 {% block content %}
+<div class="hud flat">
 {%- set here = request.url.path ~ ('?' ~ request.url.query if request.url.query else '') -%}
 {%- macro link(site=0, owner='', division='', container=0) -%}
 /industry/assets?site={{ site }}&owner={{ owner }}&division={{ division }}&container={{ container }}&watched={{ watched }}&who={{ who }}&kind={{ kind }}&skip={{ skip }}&q={{ q | urlencode }}
@@ -21,14 +22,14 @@
     <div class="places-head">
       <strong>Places</strong>
       <span class="spacer"></span>
-      <button type="button" class="small" data-tree="expand" title="Open every system and structure">Expand all</button>
-      <button type="button" class="small" data-tree="collapse" title="Close everything">Collapse all</button>
+      <button type="button" class="small" data-tree="expand" data-tip="Open every system and structure">Expand all</button>
+      <button type="button" class="small" data-tree="collapse" data-tip="Close everything">Collapse all</button>
     </div>
     <div class="places-tools">
       <input type="search" id="place-q" placeholder="Find a structure, division or container…" autocomplete="off">
       <form method="get" class="who-form">
         {% for k, v in [('q', q), ('kind', kind), ('skip', skip), ('watched', watched)] %}{% if v %}<input type="hidden" name="{{ k }}" value="{{ v }}">{% endif %}{% endfor %}
-        <select name="who" title="Whose assets to show">
+        <select name="who" aria-label="Whose assets to show">
           <option value="" {{ 'selected' if not who }}>Everyone's</option>
           <option value="corp" {{ 'selected' if who == 'corp' }}>Corp hangars only</option>
           <option value="personal" {{ 'selected' if who == 'personal' }}>Personal only (all characters)</option>
@@ -42,16 +43,16 @@
       <summary class="ws-head small"><strong>★ Watched for stockpiles</strong> <span class="pill small ws-n">{{ watches | length }}</span>
         <span class="muted">· counted on Materials</span></summary>
       {% if watches %}<div class="ws-list">{% for w in watches %}
-          <span class="ws-item" title="{{ w.label }}">
+          <span class="ws-item" data-tip="{{ w.label }}">
             <span class="ws-label">{{ w.label or w.kind }}</span>
             <form class="inline watch-form" method="post" action="/industry/assets/watch">
               <input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="kind" value="{{ w.kind }}">
               <input type="hidden" name="target" value="{{ w.target_id }}"><input type="hidden" name="owner_id" value="{{ w.owner_id or 0 }}">
               <input type="hidden" name="division" value="{{ w.division }}"><input type="hidden" name="label" value="{{ w.label }}">
               <input type="hidden" name="back" value="{{ here }}">
-              <button class="ws-x" title="Stop watching {{ w.label }}">✕</button></form></span>
+              <button class="ws-x" data-tip="Stop watching {{ w.label }}">✕</button></form></span>
         {% endfor %}</div>
-      {% else %}<div class="small muted">Nothing yet. Click ☆ on the left of any system, structure, division or container to count it on Materials.</div>{% endif %}
+      {% else %}<div class="small muted" data-tip="Nothing yet. Click ☆ on the left of any system, structure, division or container to count it on Materials.">ⓘ</div>{% endif %}
       <div class="small muted ws-key"><span class="star on">★</span> watched · <span class="star inherited">★</span> inside a watched place · <span class="star partial">☆</span> something inside is watched</div>
     </details>
     <div id="places-tree" class="places-tree">
@@ -66,7 +67,7 @@
           <form class="inline pin-form" method="post" action="/industry/assets/pin">
             <input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="system" value="{{ s.name }}">
             <input type="hidden" name="back" value="{{ here }}">
-            <button class="pin {{ 'on' if s.pinned }}" title="{{ 'Unpin' if s.pinned else 'Pin to the top' }}: {{ s.name }}" aria-pressed="{{ 'true' if s.pinned else 'false' }}">📌</button>
+            <button class="pin {{ 'on' if s.pinned }}" data-tip="{{ 'Unpin' if s.pinned else 'Pin to the top' }}: {{ s.name }}" aria-pressed="{{ 'true' if s.pinned else 'false' }}">📌</button>
           </form>
         </div>
         <div class="sys-body">
@@ -112,7 +113,7 @@
       <p class="small muted">{% if who %}Nothing for this owner. <a href="/industry/assets">Show everyone's</a>.{% else %}Nothing synced yet. Assets sync hourly for characters with the <strong>Assets</strong>
         switch on (Characters page) and for switched-on corps through a Director+ character.{% endif %}</p>
     {% endfor %}
-    <p class="small muted place-none" hidden>No structure, division or container matches.</p>
+    <p class="small muted place-none" hidden>No match.</p>
     </div>
   </aside>
 
@@ -127,23 +128,23 @@
       {% if q or site or owner or container or watched or who or kind or skip %}<a class="small" href="/industry/assets">Clear</a>{% endif %}
       <span class="spacer"></span>
       {{ copy_button(clip, "Copy list", "primary") }}
-      <a class="small" href="/industry/assets/export.txt?{{ request.url.query }}" title="Same list as plain text, for other tools">.txt</a>
+      <a class="small" href="/industry/assets/export.txt?{{ request.url.query }}" data-tip="Same list as plain text, for other tools">.txt</a>
     </form>
     <div class="kind-chips">
       <a class="tgl-link {{ 'on' if ships == 'show' else 'off' }}" role="switch" aria-checked="{{ 'true' if ships == 'show' else 'false' }}"
          href="{{ link(site, owner, division, container) }}&ships={{ 'show' if ships == 'hide' else 'hide' }}"
-         title="Assembled ships, with what's fitted and in their holds: click to {{ 'include' if ships == 'hide' else 'leave out' }}"><i></i>Include fitted ships{% if ships == 'hide' and hidden_ships %} <span class="muted">({{ hidden_ships }} left out)</span>{% endif %}</a>
+         data-tip="Assembled ships, with what's fitted and in their holds: click to {{ 'include' if ships == 'hide' else 'leave out' }}"><i></i>Include fitted ships{% if ships == 'hide' and hidden_ships %} <span class="muted">({{ hidden_ships }} left out)</span>{% endif %}</a>
       <a class="chip" href="/industry/ships">🚀 Ship browser</a>
       <span class="chip-sep"></span>
       {%- macro kind_link(on, off) -%}/industry/assets?site={{ site }}&owner={{ owner }}&division={{ division }}&container={{ container }}&watched={{ watched }}&who={{ who }}&kind={{ on | join(',') }}&skip={{ off | join(',') }}&q={{ q | urlencode }}{%- endmacro %}
       {% set kon = kind.split(',') if kind else [] %}{% set koff = skip.split(',') if skip else [] %}
-      <a class="chip {{ 'on' if not kon and not koff }}" href="{{ kind_link([], []) }}" title="Every kind of item">All items</a>
+      <a class="chip {{ 'on' if not kon and not koff }}" href="{{ kind_link([], []) }}" data-tip="Every kind of item">All items</a>
       {% for key, spec in kinds.items() %}
         {% if key in kon %}{% set nxt_on = kon | reject('equalto', key) | list %}{% set nxt_off = koff + [key] %}{% set st = 'on' %}
         {% elif key in koff %}{% set nxt_on = kon %}{% set nxt_off = koff | reject('equalto', key) | list %}{% set st = 'off' %}
         {% else %}{% set nxt_on = kon + [key] %}{% set nxt_off = koff %}{% set st = '' %}{% endif %}
         <a class="chip kind-{{ st or 'idle' }} {{ st }}" href="{{ kind_link(nxt_on, nxt_off) }}" aria-pressed="{{ 'true' if st else 'false' }}"
-           title="{{ {'on': 'Included: click to leave it out instead', 'off': 'Left out: click to clear', '': 'Click to include only this (click more kinds to add them); click again to leave it out'}[st] }}">{{ '✓ ' if st == 'on' }}{{ '✕ ' if st == 'off' }}{{ spec[0] }}</a>
+           data-tip="{{ {'on': 'Included: click to leave it out instead', 'off': 'Left out: click to clear', '': 'Click to include only this (click more kinds to add them); click again to leave it out'}[st] }}">{{ '✓ ' if st == 'on' }}{{ '✕ ' if st == 'off' }}{{ spec[0] }}</a>
       {% endfor %}
     </div>
     {% if ship_hits %}<div class="callout small ship-hits">🚀 <strong>{{ ship_hits }} assembled ship{{ 's' if ship_hits != 1 }}</strong> match "{{ q }}" by type or name.
@@ -193,4 +194,5 @@
 <script src="/static/tables.js?v={{ ASSET_V }}"></script>
 <script src="/static/assets.js?v={{ ASSET_V }}"></script>
 {{ clip_script() }}
+</div>
 {% endblock %}

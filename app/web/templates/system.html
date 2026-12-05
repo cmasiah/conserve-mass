@@ -1,6 +1,8 @@
 {% extends "base.html" %}
 {% block title %}System · {{ APP_NAME }}{% endblock %}
+{% block head %}<link rel="stylesheet" href="/static/hud.css?v={{ ASSET_V }}">{% endblock %}
 {% block content %}
+<div class="hud flat">
 <h1>System</h1>
 
 <div id="updating" class="flash ok" {{ '' if (request.query_params.get('updating') or upd.pending) else 'hidden' }}>
@@ -11,14 +13,14 @@
   <div class="ver-main">
     <div>
       <div class="label small muted">VERSION</div>
-      <div class="ver-num" title="{{ ver.current_label }}">{{ ver.current }}
+      <div class="ver-num" data-tip="{{ ver.current_label }}">{{ ver.current }}
         {% if ver.channel == "beta" %}<span class="pill info small">beta</span>{% endif %}</div>
     </div>
     <div class="ver-status">
       {% if ver.update_available %}
         <span class="pill warn">{{ ver.available_text }}</span>
       {% elif ver.building %}
-        <span class="pill" id="ver-building" title="GitHub is still building and testing it; this checks again by itself">Update building…</span>
+        <span class="pill" id="ver-building" data-tip="GitHub is still building and testing it; this checks again by itself">Update building…</span>
       {% elif ver.latest %}<span class="pill ok">Up to date</span>
       {% else %}<span class="pill bad">Couldn't check</span>{% endif %}
       <span class="small muted">checked {{ ver.checked_at | delta(now) }}</span>
@@ -31,10 +33,10 @@
           onsubmit="return confirm('Pull the newest version and restart the app? It will be offline for about 30 seconds.')">
       <input type="hidden" name="csrf" value="{{ csrf }}">
       <button class="primary" {{ '' if upd.installed else 'disabled' }}
-              title="{{ 'Pull the newest image and restart' if upd.installed else 'The host updater is not running (see below)' }}">Update now</button>
+              data-tip="{{ 'Pull the newest image and restart' if upd.installed else 'The host updater is not running (see below)' }}">Update now</button>
     </form>
     {% else %}
-    <form class="inline" method="post" action="/system/check-updates"><input type="hidden" name="csrf" value="{{ csrf }}"><button title="Ask GitHub if there is a newer version">Check now</button></form>
+    <form class="inline" method="post" action="/system/check-updates"><input type="hidden" name="csrf" value="{{ csrf }}"><button data-tip="Ask GitHub if there is a newer version">Check now</button></form>
     {% endif %}
   </div>
 
@@ -153,17 +155,14 @@
     {% else %}<tr><td colspan="4" class="muted">No published builds found yet (press Check now).</td></tr>{% endfor %}
     </tbody>
   </table>
-  <p class="small muted">A rollback lasts until the next normal update. To stay on an older build, don't press Update now
-    (or pin it in <code>.env</code> with <code>CMASS_IMAGE_TAG</code>).</p>
+  <p class="small muted" data-tip="A rollback lasts until the next normal update. To stay on an older build, don't press Update now, or pin it in .env with CMASS_IMAGE_TAG.">Rollback lasts until the next update ⓘ</p>
 </div>
 </section>
 
 {% if unnamed %}
 <h2 id="structures">Structures I can't name</h2>
 <div class="card">
-  <p class="small muted">Structures where no linked character is on the docking access list, so ESI refuses to name them.
-    The app asks every character, then waits longer each time (12h, 1d, 2d, 4d) and stops after 5 rounds. Linking a new
-    character gets one more try. "Seen in" shows what points at the structure, which is the best clue to where it is.</p>
+  <p class="small muted" data-tip="Structures where no linked character is on the docking access list, so ESI refuses to name them. The app asks every character, then waits longer each time (12h, 1d, 2d, 4d) and stops after 5 rounds. Linking a new character gets one more try. &quot;Seen in&quot; shows what points at the structure, which is the best clue to where it is.">ⓘ</p>
   <table class="compact" data-nosort>
     <thead><tr><th>Structure ID</th><th>Seen in</th><th>Turned away</th><th>Status</th><th></th></tr></thead>
     <tbody>
@@ -208,7 +207,7 @@
     <table class="compact small" data-nosort>
       {% for r in esi_usage.rows %}
         <tr><td>{{ r.family }}</td><td class="num">{{ r.total }}</td>
-          <td class="num muted" title="unchanged (304)">{{ r.cached or 0 }} cached</td>
+          <td class="num muted" data-tip="unchanged (304)">{{ r.cached or 0 }} cached</td>
           <td class="num {{ 'bad-text' if r.error else 'muted' }}">{{ r.error or 0 }} err</td></tr>
       {% else %}<tr><td class="muted">No ESI calls since the app started.</td></tr>{% endfor %}
     </table>
@@ -216,9 +215,9 @@
 </div>
 
 {% macro lim_bar(pct, peak=0, label='') -%}
-  <span class="lim-bar {{ 'hot' if pct >= 75 else ('warm' if pct >= 40 else '') }}" title="{{ label }}">
+  <span class="lim-bar {{ 'hot' if pct >= 75 else ('warm' if pct >= 40 else '') }}" data-tip="{{ label }}">
     <span class="lim-fill" style="width: {{ pct | round(1) }}%"></span>
-    {% if peak and peak > pct %}<span class="lim-peak" style="left: {{ peak | round(1) }}%" title="Highest in the last hour: {{ peak | round(0) | int }}%"></span>{% endif %}
+    {% if peak and peak > pct %}<span class="lim-peak" style="left: {{ peak | round(1) }}%" data-tip="Highest in the last hour: {{ peak | round(0) | int }}%"></span>{% endif %}
   </span>
 {%- endmacro %}
 <div class="card esi-limits">
@@ -252,14 +251,14 @@
     {% endfor %}
   </details>
   {% else %}
-  <div class="small muted">No rate-limited calls yet since the app started. Groups appear here as ESI reports them.</div>
+  <div class="small muted" data-tip="No rate-limited calls yet since the app started. Groups appear here as ESI reports them.">ⓘ</div>
   {% endfor %}
-  <div class="small muted lim-foot">Bar = tokens spent in the current window by the busiest character (tokens return as the window slides). Tick = the highest it reached in the last hour. Click a group for each character.</div>
+  <div class="small muted lim-foot" data-tip="Bar = tokens spent in the current window by the busiest character (tokens return as the window slides). Tick = the highest it reached in the last hour. Click a group for each character.">ⓘ</div>
 </div>
 
 {% if esi_usage.failures %}
 <div class="card esi-fails">
-  <div class="label small muted">Recent ESI errors (newest first, since the app started)</div>
+  <div class="label small muted" data-tip="Recent ESI errors (newest first, since the app started)">ⓘ</div>
   <table class="compact small sortable" data-sort-key="system-0">
     <thead><tr><th data-sort="text">When</th><th data-sort="text">Status</th><th data-sort="text">Feed / request</th><th data-sort="text">ESI said</th></tr></thead>
     {% for f in esi_usage.failures %}
@@ -367,4 +366,5 @@
   setTimeout(tick, 30000);
 })();
 </script>
+</div>
 {% endblock %}

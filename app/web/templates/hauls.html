@@ -1,8 +1,9 @@
 {% extends "base.html" %}
 {% from "partials/sync.html" import sync_now %}
 {% block title %}Contracts · {{ APP_NAME }}{% endblock %}
-{% block head %}<link rel="stylesheet" href="/static/hauls.css?v={{ ASSET_V }}">{% endblock %}
+{% block head %}<link rel="stylesheet" href="/static/hauls.css?v={{ ASSET_V }}"><link rel="stylesheet" href="/static/hud.css?v={{ ASSET_V }}">{% endblock %}
 {% block content %}
+<div class="hud flat">
 <h1>Contracts</h1>
 <div class="toolbar">
   <div class="tabs">
@@ -28,12 +29,12 @@
 {% if view == 'inbox' %}
 <section class="card">
   <div class="sec-head"><h3>Inbox</h3>
-    <span class="small muted">Item exchanges to the corp that aren't in a job: paid ones, or from requesters not on the bulk list. Take in what is bulk work.</span></div>
+    <span class="small muted" data-tip="Item exchanges to the corp that aren't in a job: paid ones, or from requesters not on the bulk list. Take in what is bulk work.">ⓘ</span></div>
   {% if inbox %}
   <div class="inbox-trust small">
     {% for who, cs in inbox | rejectattr('price_isk') | groupby('from_name') %}
     <form method="post" action="/hauls/inbox/trust" class="inline"><input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="name" value="{{ who }}">
-      <button class="small primary" title="Adds {{ who }} to your bulk requesters, so their contracts become jobs by themselves from now on, and takes these {{ cs | length }} into one job">Trust {{ who }} · take in {{ cs | length }} ({{ cs | sum(attribute='volume_m3') | m3 }})</button></form>
+      <button class="small primary" data-tip="Adds {{ who }} to your bulk requesters, so their contracts become jobs by themselves from now on, and takes these {{ cs | length }} into one job">Trust {{ who }} · take in {{ cs | length }} ({{ cs | sum(attribute='volume_m3') | m3 }})</button></form>
     {% endfor %}
   </div>
   <table class="compact sortable" data-sort-key="hauls-0">
@@ -54,7 +55,7 @@
             <button class="small">Take in</button></form>
           <form method="post" action="/hauls/contract/{{ c.contract_id }}/not-haul" class="inline">
             <input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="back" value="inbox">
-            <button class="small subtle" title="Never show it here again">Not a haul</button></form></td></tr>
+            <button class="small subtle" data-tip="Never show it here again">Not a haul</button></form></td></tr>
     {% endfor %}
     </tbody>
   </table>
@@ -85,13 +86,13 @@
       <td><a href="/contracts/bulk/{{ j.id }}"><strong>{{ j.title or j.requester }}</strong></a>
         <div class="small muted">{% if j.issuer_name != j.requester %}via {{ j.issuer_name }} · {% endif %}{{ s.contracts }} contract{{ 's' if s.contracts != 1 }}{% if s.awaiting %} · {{ s.awaiting }} to accept{% endif %}</div></td>
       <td class="small">{{ s.places }} pickup{{ 's' if s.places != 1 }} in {{ s.systems }} system{{ 's' if s.systems != 1 }} → {{ s.dest or '?' }}
-        {% if s.dest_incursion or s.incursion %}<span class="pill small incursion" title="Active incursion at {{ (s.incursion + ([s.dest] if s.dest_incursion else [])) | join(', ') }}: can't finish until it's gone">Incursion</span>{% endif %}</td>
+        {% if s.dest_incursion or s.incursion %}<span class="pill small incursion" data-tip="Active incursion at {{ (s.incursion + ([s.dest] if s.dest_incursion else [])) | join(', ') }}: can't finish until it's gone">Incursion</span>{% endif %}</td>
       <td class="num">{{ s.m3 | m3 }}</td>
       <td class="prog-cell">{% if s.stage in ('hauled', 'contracted', 'closed') %}
-        <span class="bar ret" title="Items contracted back to {{ j.requester }}"><span style="width: {{ (100 * s.returned_pct) | round(1) }}%"></span></span>
+        <span class="bar ret" data-tip="Items contracted back to {{ j.requester }}"><span style="width: {{ (100 * s.returned_pct) | round(1) }}%"></span></span>
         <span class="small muted">{{ (100 * s.returned_pct) | round(0) | int }}% returned{% if s.returns_open %} · {{ s.returns_open }} waiting{% endif %}</span>
         {% else %}
-        <span class="bar" title="{{ s.m3_hauled | m3 }} of {{ s.m3 | m3 }} hauled · {{ s.places_done }}/{{ s.places }} pickups cleared"><span style="width: {{ (100 * s.pct) | round(1) }}%"></span></span>
+        <span class="bar" data-tip="{{ s.m3_hauled | m3 }} of {{ s.m3 | m3 }} hauled · {{ s.places_done }}/{{ s.places }} pickups cleared"><span style="width: {{ (100 * s.pct) | round(1) }}%"></span></span>
         <span class="small muted">{{ (100 * s.pct) | round(0) | int }}% hauled · {{ s.m3_left | m3 }} left</span>{% endif %}</td>
       <td class="num">{{ s.value | isk }}</td>
       <td class="small muted">{{ j.last_issued_at | delta(now) }}</td>
@@ -118,4 +119,5 @@
 {% endif %}
 {% endif %}
 <script src="/static/tables.js?v={{ ASSET_V }}"></script>
+</div>
 {% endblock %}

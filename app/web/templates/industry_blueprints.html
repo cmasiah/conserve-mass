@@ -1,7 +1,9 @@
 {% extends "base.html" %}
 {% from "partials/sync.html" import sync_now %}
 {% block title %}Blueprints · {{ APP_NAME }}{% endblock %}
+{% block head %}<link rel="stylesheet" href="/static/hud.css?v={{ ASSET_V }}">{% endblock %}
 {% block content %}
+<div class="hud flat">
 <div class="toolbar">
   <h1 style="margin:0">Blueprint Library</h1>
   <span class="muted">{{ total }} blueprint{{ 's' if total != 1 }}{% if combine and lines != total %} · {{ lines }} unique{% endif %}</span>
@@ -99,4 +101,5 @@
     <code>esi-characters.read_blueprints.v1</code>.</div>
 {% endfor %}
 <script src="/static/tables.js?v={{ ASSET_V }}"></script>
+</div>
 {% endblock %}
