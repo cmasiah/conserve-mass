@@ -469,7 +469,7 @@ def _page(loop: asyncio.AbstractEventLoop, request: Request, tab: str, db: Sessi
         # Window build (a hub open only in a short window, e.g. L-A5XP).
         plan_hubs = [h for h in mfg.hub_systems(db) if h.name in (s.get("planning_hubs") or [])]
         win_hub = (res.window or {}).get("hub") or (plan_hubs[0].system_id if plan_hubs else None)
-        ctx["window_hubs"] = sorted(mfg.hub_systems(db), key=lambda h: (h.name not in (s.get("planning_hubs") or []), h.name))
+        ctx["window_hubs"] = sorted([h for h in mfg.hub_systems(db) if h.name not in (s.get("super_hubs") or [])], key=lambda h: (h.name not in (s.get("planning_hubs") or []), h.name))
         ctx["window_hub"] = win_hub
         ctx["window_cands"] = mfg_window.candidates(res, cmp_rows, win_hub) if win_hub else []
         ctx["window"] = mfg_window.plan(res, ctx["slots"], ctx.get("handover"), cmp_rows,
@@ -1369,9 +1369,8 @@ def set_super_hub(request: Request, csrf: str = Form(""), name: str = Form(""), 
                   db: Session = Depends(get_db)):
     """Mark a hub as where supercarriers and titans are built (the final hull only)."""
     require_csrf(request, csrf)
-    cur = set(mfg.settings(db).get("super_hubs") or [])
-    (cur.add if on == "1" else cur.discard)(name)
-    mfg.save_settings(db, {"super_hubs": sorted(cur)})
+    # The alliance has one place for them: switching one on switches any other off.
+    mfg.save_settings(db, {"super_hubs": [name] if on == "1" and name else []})
     db.commit()
     return _back(request, "settings", "hubs")
 
@@ -1431,6 +1430,9 @@ def set_build_in(request: Request, csrf: str = Form(""), type_id: int = Form(0),
     data = mfg.project_data(row)
     moves = dict(data.get("build_in") or {})
     if system_id.isdigit():
+        sup = {h.system_id for h in mfg.hub_systems(db) if h.name in (mfg.settings(db).get("super_hubs") or [])}
+        if int(system_id) in sup and not mfg.is_super(db, type_id):
+            return _back(request, anchor="plan")      # only supers and titans may go to the alliance hub
         moves[str(type_id)] = int(system_id)
     else:
         moves[str(type_id)] = 0            # "stay in the default hub": a choice, so nothing auto-moves it

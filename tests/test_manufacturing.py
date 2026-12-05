@@ -1608,3 +1608,25 @@ def test_supers_and_titans_build_the_final_hull_in_the_alliance_hub(client, seed
     client.post("/industry/manufacturing/hubs/supers", data={"csrf": csrf, "name": "6F-H3W", "on": "1"})
     seeded.expire_all()
     assert mfg.compute(seeded, data).build_in.get(HULL) == 30000009
+
+
+def test_only_one_super_hub_and_only_supers_can_go_there(client, seeded, monkeypatch):
+    from app.models import MapSystem
+    from app.services import mfg
+    csrf = _naglfar_x2(client, seeded, monkeypatch)
+    seeded.add(MapSystem(system_id=30000009, name="6F-H3W", constellation_id=1, region_id=1,
+                         region_name="Fountain", security=-0.4, x=0.0, y=0.0, z=0.0))
+    seeded.commit()
+    client.post("/industry/manufacturing/hubs/supers", data={"csrf": csrf, "name": "R3W-XU", "on": "1"})
+    seeded.expire_all()
+    assert mfg.settings(seeded)["super_hubs"] == ["R3W-XU"]          # one place only
+    client.post("/industry/manufacturing/hubs/supers", data={"csrf": csrf, "name": "6F-H3W", "on": "1"})
+    seeded.expire_all()
+    assert mfg.settings(seeded)["super_hubs"] == ["6F-H3W"]
+    # A part can't be sent there, by hand or any other way.
+    client.post("/industry/manufacturing/build-in", data={"csrf": csrf, "type_id": PART, "system_id": "30000009"})
+    seeded.expire_all()
+    data = mfg.project_data(mfg.draft(seeded))
+    assert str(PART) not in (data.get("build_in") or {})
+    assert PART not in mfg.compute(seeded, data).build_in
+    assert not mfg.is_super(seeded, PART)

@@ -39,9 +39,9 @@
       <div class="set-row"><span>Hubs <span class="small muted">one system per line</span></span>
         <div class="set-f"><textarea name="hubs" rows="3">{{ s.hubs | join('\n') }}</textarea></div></div>
       <div class="set-row"><span>Build in</span>
-        <div class="set-f"><select name="build_hub">{% for h in hubs %}<option {{ 'selected' if s.build_hub == h.name }}>{{ h.name }}</option>{% endfor %}</select></div></div>
+        <div class="set-f"><select name="build_hub">{% for h in hubs if h.name not in (s.super_hubs or []) %}<option {{ 'selected' if s.build_hub == h.name }}>{{ h.name }}</option>{% endfor %}</select></div></div>
       <div class="set-row"><span>Reactions in</span>
-        <div class="set-f"><select name="reaction_hub">{% for h in hubs %}<option {{ 'selected' if s.reaction_hub == h.name }}>{{ h.name }}</option>{% endfor %}</select></div></div>
+        <div class="set-f"><select name="reaction_hub">{% for h in hubs if h.name not in (s.super_hubs or []) %}<option {{ 'selected' if s.reaction_hub == h.name }}>{{ h.name }}</option>{% endfor %}</select></div></div>
       <div class="toolbar" style="margin:10px 0 0"><span class="spacer"></span><button class="primary">Save</button></div>
     </form>
   </section>

@@ -70,6 +70,10 @@ DEFAULTS = {
     "super_hubs": ["6F-H3W"],
 }
 SUPER_GROUPS = {"Supercarrier", "Titan"}
+
+
+def is_super(db: Session, type_id: int) -> bool:
+    return supply.groups_for(db, {type_id}).get(type_id) in SUPER_GROUPS
 INDUSTRY_STRUCTURES = tuple(calc.STRUCTURES)    # Raitaru, Azbel, Sotiyo, Athanor, Tatara
 CAPITAL_HULL_GROUPS = {"Carrier", "Dreadnought", "Lancer Dreadnought", "Force Auxiliary",
                        "Supercarrier", "Titan", "Capital Industrial Ship", "Freighter"}
@@ -1000,6 +1004,10 @@ def _compute(db: Session, data: dict) -> Result:
     finals = {r["type_id"] for r in data["rows"]}          # never moved by itself (you can move it)
     build_in = {int(k): int(v) for k, v in (data.get("build_in") or {}).items()
                 if int(v) in hub_by_id and int(v) not in plan_only}
+    sup_now = {h.system_id for h in hub_systems(db) if h.name in (s.get("super_hubs") or [])}
+    if sup_now:
+        sg = supply.groups_for(db, set(build_in))
+        build_in = {t: v for t, v in build_in.items() if v not in sup_now or sg.get(t) in SUPER_GROUPS}
     # Supers and titans: only the final hull's install job runs in the alliance's hub (unless
     # you moved it yourself); components, parts and reactions stay in your other hubs.
     super_ids = {h.system_id for h in hub_systems(db) if h.name in (s.get("super_hubs") or [])
@@ -1270,8 +1278,8 @@ def hub_compare(db: Session, res: Result, data: dict) -> list[dict]:
         per_run_secs = (st.seconds / st.runs) if st.runs else 0.0
         opts = []
         for h in hubs:
-            if h.name in (s.get("super_hubs") or []) and cur_sys != h.system_id:
-                continue                # the alliance's super hub is only for the super itself
+            if h.name in (s.get("super_hubs") or []) and not is_super(db, st.type_id):
+                continue                # the alliance's super hub is only for supers and titans
             fac = facility(db, h, st.recipe.activity, st.recipe.family)
             fee = calc.job_fee(st.eiv, fac).total
             mod = calc.material_modifier(st.recipe.activity, st.me, fac)
