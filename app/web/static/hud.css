@@ -229,3 +229,14 @@
   font-style: normal; letter-spacing: 0; text-transform: none; line-height: 1.4; background: #0b1220; border: 1px solid var(--hud-line); color: var(--hud-text); pointer-events: none; }
 
 .hud .char-tabs a { display: inline-block; }
+
+/* Characters: the tab strip is its own section, easy to find under the Corporations table. */
+.hud .chars-h { margin-top: 2.6rem; padding-top: 1.4rem; border-top: 1px solid var(--hud-line); }
+.hud .char-tabs-bar { margin: 0 0 14px; padding: 6px; border-radius: 14px; background: var(--hud-glass); border: 1px solid var(--hud-line); width: fit-content; }
+.hud .char-tabs a { padding: 8px 20px; border-radius: 10px; font-size: .9rem; letter-spacing: .06em; text-transform: uppercase; color: var(--hud-dim); border: 1px solid transparent; }
+.hud .char-tabs a:hover { color: var(--hud-text); border-color: var(--hud-line); }
+.hud .char-tabs a.active { color: #04121c; background: var(--hud-cyan); border-color: var(--hud-cyan); box-shadow: 0 0 16px rgba(56, 189, 248, .45); }
+.hud .who-tags { flex-wrap: nowrap; }
+.hud .who-tags .wb { position: relative; }
+.hud .main-pill { color: var(--hud-amber); border-color: rgba(245, 158, 11, .5); background: rgba(245, 158, 11, .1); }
+.hud .who { border-top: 0; padding: 0; }  /* the sidebar user block shares this class name */
