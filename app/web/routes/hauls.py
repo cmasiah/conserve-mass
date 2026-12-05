@@ -433,9 +433,47 @@ def _known_routes(db) -> list[tuple[str, str, float]]:
     from app.services import jf_pricing
     from app.services.jump import _get_json
     rows = {jf_pricing._rk(a, b): (a, b, f) for a, b, f in jf_pricing.COMPETITOR_ROUTES}
-    for a, b, f in _get_json(db, jf_pricing.ROUTES_KEY, []) or []:
-        rows[jf_pricing._rk(a, b)] = (a, b, float(f))
+    for r in _get_json(db, jf_pricing.ROUTES_KEY, []) or []:
+        rows[jf_pricing._rk(r[0], r[1])] = (r[0], r[1], float(r[2]))
     return sorted(rows.values())
+
+
+CONST_KEY = "jfq:constellation_names"
+
+
+async def _constellation_names(db, ids: set) -> dict:
+    """{constellation id: name}, cached; only the ones not seen before are asked of ESI."""
+    from app.esi import client as esi
+    from app.services.jump import _get_json, _set_json
+    names = {int(k): v for k, v in (_get_json(db, CONST_KEY, {}) or {}).items()}
+    new = False
+    for i in sorted(ids - set(names)):
+        try:
+            names[i] = (await esi.get(f"/universe/constellations/{i}")).get("name") or ""
+            new = True
+        except Exception:  # noqa: BLE001 - ESI down: show the route without the name
+            continue
+    if new:
+        _set_json(db, CONST_KEY, {str(k): v for k, v in names.items()})
+        db.commit()
+    return names
+
+
+async def _route_rows(db) -> list[dict]:
+    """The saved competitor quotes with what helps spot a pattern: distance, volume, constellations."""
+    from app.services import jf_pricing
+    from app.services import jump as jsvc
+    vols = jf_pricing.route_volume_map(db)
+    rows = []
+    for a, b, f in _known_routes(db):
+        sa, sb = jsvc.find_system(db, a), jsvc.find_system(db, b)
+        rows.append({"a": a, "b": b, "fee": f, "volume": vols.get(jf_pricing._rk(a, b)),
+                     "ly": jsvc.ly(sa, sb) if sa and sb else None,
+                     "ca": sa.constellation_id if sa else None, "cb": sb.constellation_id if sb else None})
+    names = await _constellation_names(db, {c for r in rows for c in (r["ca"], r["cb"]) if c})
+    for r in rows:
+        r["ca"], r["cb"] = names.get(r["ca"], ""), names.get(r["cb"], "")
+    return rows
 
 
 @router.get("/hauls/quote")
@@ -455,12 +493,13 @@ async def quote_page(request: Request, lines: str = "", kind: str = "courier", c
     return render(request, "hauls_quote.html", lines=lines, kind=kind, collateral=collateral, back=back,
                   jobs=jobs, bad=bad, res=res, card=jf_pricing.advertised_rate_card(),
                   single=(jobs[0] if len(jobs) == 1 else None),
-                  routes=_known_routes(db))
+                  routes=await _route_rows(db))
 
 
 @router.post("/hauls/quote/competitor")
 def save_competitor_quote(request: Request, csrf: str = Form(""), pickup: str = Form(""),
-                          destination: str = Form(""), price: str = Form(""), db: Session = Depends(get_db)):
+                          destination: str = Form(""), price: str = Form(""), volume: str = Form(""),
+                          db: Session = Depends(get_db)):
     """Remember what the competitor quoted for one route, so our price there tracks theirs."""
     from app.services import jf_pricing
     require_csrf(request, csrf)
@@ -469,7 +508,7 @@ def save_competitor_quote(request: Request, csrf: str = Form(""), pickup: str = 
     if not a or not b or not fee or fee <= 0 or a.system_id == b.system_id:
         flash(request, "Need two different known systems and a price, like 49.9m.")
     else:
-        jf_pricing.save_competitor_route(db, a.name, b.name, fee)
+        jf_pricing.save_competitor_route(db, a.name, b.name, fee, _isk(volume) or 0.0)
         db.commit()
         flash(request, f"Saved: they charge {fee:,.0f} ISK for {a.name} \u2194 {b.name}.")
     return RedirectResponse("/hauls/quote", status_code=303)

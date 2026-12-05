@@ -124,3 +124,21 @@ def test_the_discord_quote_uses_your_fleet_and_the_icon_sits_top_right(db, monke
     own = freight.quote(db, "courier", "B", "C-N4OD", "100k", "1b", pilots=mine)
     assert own["internal"]["cost"] != ref["internal"]["cost"]
     assert freight_embed(own).thumbnail.url == f"attachment://{CORP_ICON.name}"
+
+
+def test_competitor_list_shows_ly_volume_and_constellation(client, seeded, monkeypatch):
+    from app.esi import client as esi
+    from app.models import MapSystem
+
+    async def fake_get(path, *a, **k):
+        return {"name": "Test Const"}
+    monkeypatch.setattr(esi, "get", fake_get)
+    _world(seeded)
+    seeded.query(MapSystem).update({MapSystem.constellation_id: 7})
+    seeded.commit()
+    r = client.post("/hauls/quote/competitor", data={"csrf": client.get("/hauls/quote").text.split('name="csrf" value="')[1].split('"')[0],
+                    "pickup": "B", "destination": "C-N4OD", "price": "80m", "volume": "250k"})
+    page = client.get("/hauls/quote").text
+    row = page.split("B ↔ C-N4OD")[1].split("</tr>")[0] if "B ↔ C-N4OD" in page else page.split("C-N4OD ↔ B")[1].split("</tr>")[0]
+    assert "250,000 m³" in row and "Test Const" in row
+    assert "<th class=\"num\" data-sort=\"num\">LY</th>" in page and "9-V00Q" in page and "300,000 m³" in page
