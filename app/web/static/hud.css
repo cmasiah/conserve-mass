@@ -226,7 +226,7 @@
 @layer hudtip { .hud [data-tip] { position: relative; } }  /* layered: any page rule that positions the element still wins */
 .hud [data-tip]:hover::after { content: attr(data-tip); position: absolute; left: 50%; transform: translateX(-50%); top: calc(100% + 6px); z-index: 60;
   width: max-content; max-width: 280px; white-space: pre-line; text-align: left; padding: .3rem .6rem; border-radius: 8px; font-size: .78rem; font-weight: 400;
-  font-style: normal; letter-spacing: 0; text-transform: none; line-height: 1.4; background: #0b1220; border: 1px solid var(--hud-line); color: var(--hud-text); pointer-events: none; }
+  font-style: normal; letter-spacing: 0; text-transform: none; line-height: 1.4; height: auto; right: auto; bottom: auto; margin: 0; display: block; background: #0b1220; border: 1px solid var(--hud-line); color: var(--hud-text); pointer-events: none; }
 
 .hud .char-tabs a { display: inline-block; }
 
@@ -240,3 +240,8 @@
 .hud .who-tags .wb { position: relative; }
 .hud .main-pill { color: var(--hud-amber); border-color: rgba(245, 158, 11, .5); background: rgba(245, 158, 11, .1); }
 .hud .who { border-top: 0; padding: 0; }  /* the sidebar user block shares this class name */
+.hud [data-tip]:has([data-tip]:hover)::after { display: none; }   /* a nested hover wins over its parent's */
+.hud .jump-badge s { text-decoration-thickness: 1.5px; }
+.hud .jump-badge { white-space: nowrap; }
+.hud .char-info td, .hud .char-info th { padding: .6rem .55rem; }   /* the info tables are wide: keep the implant chips from being squeezed */
+.hud .char-info .implant-list, .hud .char-info .implant-list > span, .hud .char-info .imp-line, .hud .char-info td, .hud .imp-attrs, .hud .imp-attrs .ia { overflow: visible; }   /* so their hover text is not cut off */

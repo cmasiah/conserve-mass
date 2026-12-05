@@ -185,7 +185,7 @@ img.accel-glow { animation: accel-glow 2s ease-in-out infinite; }
 [data-tab=implants] .char-info td:nth-child(5) { white-space: normal; line-height: 1.3; }
 /* A set one implant short: red marker in the box */
 .imp-attrs-gap { position: relative; }
-.imp-attrs-gap::after { content: ""; position: absolute; top: -3px; right: -3px; width: 7px; height: 7px; border-radius: 50%;
+.imp-attrs-gap::before { content: ""; position: absolute; top: -3px; right: -3px; width: 7px; height: 7px; border-radius: 50%;
   background: var(--bad); box-shadow: 0 0 0 2px var(--panel); }
 .imp-attrs .ia-gap { color: var(--bad); cursor: help; }
 .imp-attrs .ia-gap b { color: var(--bad); }
