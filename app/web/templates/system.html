@@ -159,14 +159,27 @@
 </section>
 
 {% if unnamed %}
-<h2 id="structures">Structures I can't name</h2>
-<div class="card">
-  <p class="small muted" data-tip="Structures where no linked character is on the docking access list, so ESI refuses to name them. The app asks every character, then waits longer each time (12h, 1d, 2d, 4d) and stops after 5 rounds. Linking a new character gets one more try. &quot;Seen in&quot; shows what points at the structure, which is the best clue to where it is.">No linked character has docking access</p>
-  <table class="compact" data-nosort>
-    <thead><tr><th>Structure ID</th><th>Seen in</th><th>Turned away</th><th>Status</th><th></th></tr></thead>
+{% set live = unnamed | rejectattr('kind', 'equalto', 'stopped') | list %}
+<section class="fold open" data-fold="sys-structures" id="structures" style="margin-top:16px">
+<button type="button" class="fold-head">
+  <svg class="fold-chev" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 6l6 6-6 6"/></svg>
+  <span class="fold-title">Structures I can't name</span>
+  <span class="pill small {{ 'warn' if live }}">{{ live | length }}</span>
+  <span class="small muted">No linked character has docking access{% if live | length != unnamed | length %} · {{ unnamed | length - live | length }} stopped, hidden{% endif %}</span>
+</button>
+<div class="fold-body">
+  <div class="toolbar">
+    <span class="small muted" data-tip="Structures where no linked character is on the docking access list, so ESI refuses to name them. The app asks every character, then waits longer each time (12h, 1d, 2d, 4d) and stops after 5 rounds. Linking a new character gets one more try. &quot;Seen in&quot; shows what points at the structure, which is the best clue to where it is.">What is this?</span>
+    <span class="spacer"></span>
+    {% if live | length != unnamed | length %}<label class="small"><input type="checkbox" data-pager-extra="struct-table"> Show {{ unnamed | length - live | length }} stopped</label>{% endif %}
+    <form class="inline" method="post" action="/system/structures/all/stop" onsubmit="return confirm('Stop asking about every structure?')"><input type="hidden" name="csrf" value="{{ csrf }}"><button class="small subtle" {{ 'disabled' if not live }}>Stop all</button></form>
+    <form class="inline" method="post" action="/system/structures/all/retry"><input type="hidden" name="csrf" value="{{ csrf }}"><button class="small subtle">Try all</button></form>
+  </div>
+  <table class="compact sortable" id="struct-table" data-sort-key="sys-structures" data-page-size="10">
+    <thead><tr><th data-sort="num">Structure ID</th><th data-sort="text">Seen in</th><th data-sort="text">Turned away</th><th data-sort="text">Status</th><th></th></tr></thead>
     <tbody>
     {% for u in unnamed %}
-      <tr><td class="mono">{{ u.id }}</td>
+      <tr {% if u.kind == 'stopped' %}data-hide-default="1"{% endif %}><td class="mono" data-v="{{ u.id }}">{{ u.id }}</td>
         <td>{{ u.seen | join(' · ') }}</td>
         <td class="small">{{ u.refused | join(', ') or '—' }}</td>
         <td class="small {{ 'muted' if u.kind == 'stopped' }}">{{ u.label }}</td>
@@ -178,6 +191,7 @@
     </tbody>
   </table>
 </div>
+</section>
 {% endif %}
 
 <h2>ESI usage</h2>
@@ -271,6 +285,7 @@
 {% endif %}
 
 <script src="/static/tables.js?v={{ ASSET_V }}"></script>
+<script src="/static/pager.js?v={{ ASSET_V }}"></script>
 <script>
 (() => {
   const banner = document.getElementById('updating');

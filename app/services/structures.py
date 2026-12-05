@@ -75,3 +75,23 @@ def stop_asking(db: Session, location_id: int) -> bool:
     loc.access_fails = max(loc.access_fails or 0, resolver.GIVE_UP_AFTER)
     loc.resolved_at = utcnow()
     return True
+
+
+def stop_all(db: Session) -> int:
+    """Stop asking about every unnamed structure still being asked about."""
+    n = 0
+    for loc in db.scalars(select(Location).where(Location.kind == "structure", Location.name.is_(None))):
+        if not resolver.gave_up(loc):
+            loc.access_fails = max(loc.access_fails or 0, resolver.GIVE_UP_AFTER)
+            loc.resolved_at = utcnow()
+            n += 1
+    return n
+
+
+def try_all(db: Session) -> int:
+    """Ask again, from scratch, about every unnamed structure."""
+    n = 0
+    for loc in db.scalars(select(Location).where(Location.kind == "structure", Location.name.is_(None))):
+        loc.access_fails, loc.denied, loc.resolved_at = 0, "", None
+        n += 1
+    return n

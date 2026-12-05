@@ -736,6 +736,19 @@ def sync_now(request: Request, csrf: str = Form(""), back: str = Form(""), db: S
     return _redirect(back if back.startswith("/") and not back.startswith("//") else "/hauling")
 
 
+@router.post("/system/structures/all/{action}")
+def structure_bulk(action: str, request: Request, csrf: str = Form(""), db: Session = Depends(get_db)):
+    """Every unnamed structure at once: stop asking, or try all again."""
+    require_csrf(request, csrf)
+    from app.services import structures
+    if action == "stop":
+        flash(request, f"Stopped asking about {structures.stop_all(db)} structures.")
+    elif action == "retry":
+        flash(request, f"{structures.try_all(db)} structures will be asked about again on the next sync.")
+    db.commit()
+    return _redirect("/system#structures")
+
+
 @router.post("/system/structures/{location_id}/{action}")
 def structure_action(location_id: int, action: str, request: Request, csrf: str = Form(""),
                      db: Session = Depends(get_db)):

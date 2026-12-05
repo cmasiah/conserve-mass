@@ -33,3 +33,23 @@ def test_unnamed_structures_are_listed_and_can_be_stopped_or_retried(client, see
     seeded.expire_all()
     loc = seeded.get(Location, STRUCT)
     assert loc.access_fails == 0 and not resolver.gave_up(loc)
+
+
+def test_bulk_stop_and_try_all_and_the_table_pages_and_hides_stopped(client, seeded):
+    from app.models import Location
+    from app.esi import resolver
+    for i in range(25):
+        seeded.add(Location(location_id=STRUCT + i, kind="structure", name=None, access_fails=1, denied="",
+                            resolved_at=utcnow() - timedelta(hours=1)))
+    seeded.commit()
+    page = client.get("/system").text
+    assert 'data-page-size="10"' in page and 'class="compact sortable"' in page and "Stop all" in page and "Try all" in page
+    token = _csrf(client)
+    client.post("/system/structures/all/stop", data={"csrf": token})
+    seeded.expire_all()
+    assert all(resolver.gave_up(seeded.get(Location, STRUCT + i)) for i in range(25))
+    stopped = client.get("/system").text
+    assert stopped.count("data-hide-default") == 25 and "25 stopped, hidden" in stopped
+    client.post("/system/structures/all/retry", data={"csrf": token})
+    seeded.expire_all()
+    assert not any(resolver.gave_up(seeded.get(Location, STRUCT + i)) for i in range(25))
