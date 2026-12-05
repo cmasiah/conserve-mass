@@ -212,6 +212,10 @@ def find(db: Session, q: str) -> list[dict]:
         name = names.get(r.type_id, f"Type {r.type_id}")
         if all(w in name.lower() for w in words):
             out.append({"type_id": r.type_id, "name": name, "kind": r.kind, "qty": r.quantity, "box": r.name})
+    for (tid, kind), n in _deductions(db).items():
+        name = names.get(tid)
+        if name and all(w in name.lower() for w in words) and n:
+            out.append({"type_id": tid, "name": name, "kind": kind, "qty": -n, "box": "On contracts (posted or accepted)"})
     out.sort(key=lambda x: (x["name"], -x["qty"]))
     return out
 
@@ -220,6 +224,7 @@ def hull_groups(db: Session) -> list[dict]:
     """[{label, total, hulls: [{type_id, bp_id, name, count, originals, boxes, min, state}]}]
     for every capital hull we hold, or have ever held (so "out" still shows)."""
     rows = _rows(db)
+    ded = _deductions(db)
     known = {int(x) for x in _get(db, KNOWN_KEY, [])}
     bp_ids = {r.type_id for r in rows if r.kind in ("bpc", "bpo")} | known
     if not bp_ids:
@@ -251,6 +256,11 @@ def hull_groups(db: Session) -> list[dict]:
                 else:
                     h["count"] += r.quantity
                     h["boxes"][r.name] += r.quantity
+    for g in per.values():
+        for h in g.values():
+            h["contracted"] = ded.get((h["bp_id"], "bpc"), 0)
+            h["count"] = max(0, h["count"] - h["contracted"])
+            h["originals"] = max(0, h["originals"] - ded.get((h["bp_id"], "bpo"), 0))
     out = []
     for label, _g in HULL_CLASSES:
         if label in per:
@@ -261,6 +271,11 @@ def hull_groups(db: Session) -> list[dict]:
             out.append({"label": label, "total": sum(h["count"] for h in hulls), "hulls": hulls,
                         "low": sum(1 for h in hulls if h["state"] != "ok")})
     return out
+
+
+def _deductions(db: Session) -> dict[tuple[int, str], int]:
+    from app.services.cherry_contracts import deductions
+    return deductions(db)
 
 
 def _hull_class(group: str | None, product_name: str) -> str | None:
@@ -289,6 +304,7 @@ def parts(db: Session) -> list[dict]:
     have: dict[int, int] = defaultdict(int)
     where: dict[int, dict[str, int]] = defaultdict(lambda: defaultdict(int))
     hulls = {h["bp_id"] for g in hull_groups(db) for h in g["hulls"]}
+    ded = _deductions(db)
     for r in rows:
         have[r.type_id] += r.quantity
         where[r.type_id][r.name] += r.quantity
@@ -305,8 +321,9 @@ def parts(db: Session) -> list[dict]:
         cat = category_of(name, t, grp, cat_map, item_cat)
         own = item_min.get(str(t))
         minimum = int(own) if own not in (None, "") else int(cat_min.get(cat) or 0)
-        qty = have.get(t, 0)
-        out.append({"type_id": t, "name": name, "category": cat, "have": qty, "min": minimum, "own_min": own,
+        gone = ded.get((t, "item"), 0)
+        qty = max(0, have.get(t, 0) - gone)
+        out.append({"type_id": t, "name": name, "category": cat, "have": qty, "contracted": gone, "min": minimum, "own_min": own,
                     "low": bool(minimum) and qty < minimum, "bp": name.endswith("Blueprint"),
                     "boxes": sorted(where[t].items(), key=lambda kv: -kv[1])})
     out.sort(key=lambda p: (p["category"] == OTHER, p["category"], not p["low"], p["name"]))

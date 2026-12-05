@@ -1,6 +1,8 @@
 """Cherry Repository: pasted containers, hull and part counts, search, alerts."""
 import re
 
+from tests.test_blueprints_esi import fake  # noqa: F401 (fixture)
+
 import pytest
 from sqlalchemy import select
 
@@ -114,3 +116,49 @@ def test_pages_render_and_forms_work(db, client, sde):
     assert "Box A" in client.get("/cherry?q=naglfar").text
     assert "Naglfar Blueprint\t2" in client.get("/cherry/export.txt").text
     assert client.get("/cherry?tab=parts").status_code == 200           # old bookmark
+
+
+# ------------------------------------------------------------------ Aldois's contracts
+
+ALDOIS = 2119000001
+
+
+def _aldois(db):
+    from tests.test_blueprints_esi import _add_char
+    _add_char(db, ALDOIS, "Aldois", "esi-contracts.read_character_contracts.v1")
+    db.commit()
+
+
+def _contract(cid, status, issued):
+    return {"contract_id": cid, "type": "item_exchange", "issuer_id": ALDOIS, "status": status,
+            "date_issued": issued, "price": 5_000_000, "title": ""}
+
+
+def test_contracts_come_off_stock_once_and_not_if_pasted_afterwards(db, sde, fake):
+    import asyncio
+    from datetime import datetime, timedelta, timezone
+    from app.models import CherryBox
+    from app.services import cherry, cherry_contracts as cc
+    _fill(db, "Box 1", "Naglfar Blueprint\t1\nNaglfar Blueprint\t1\nNaglfar Blueprint\t1\nLadar-FTL Interlink Communicator\t7")
+    later = (datetime.now(timezone.utc) + timedelta(hours=1)).strftime("%Y-%m-%dT%H:%M:%SZ")
+    _aldois(db)
+    fake({("GET", f"/characters/{ALDOIS}/contracts"): [
+              _contract(1, "outstanding", later), _contract(2, "finished", later), _contract(3, "deleted", later),
+              {**_contract(4, "outstanding", later), "type": "courier"}],
+          ("GET", f"/characters/{ALDOIS}/contracts/1/items/"): [{"type_id": BP_NAGLFAR, "quantity": 1, "is_included": True, "is_blueprint_copy": True}],
+          ("GET", f"/characters/{ALDOIS}/contracts/2/items/"): [{"type_id": BP_NAGLFAR, "quantity": 1, "is_included": True, "is_blueprint_copy": True},
+                                                               {"type_id": FTL, "quantity": 2, "is_included": True}],
+          ("GET", f"/characters/{ALDOIS}/contracts/3/items/"): [{"type_id": BP_NAGLFAR, "quantity": 1, "is_included": True, "is_blueprint_copy": True}]})
+    assert cc.tracked(db).name == "Aldois"
+    asyncio.run(cc.sync_contracts())
+    db.expire_all()
+    assert len(cc.contracts(db)) == 3                       # the courier one is ignored
+    hull = cherry.hull_groups(db)[0]["hulls"][0]
+    assert hull["count"] == 1 and hull["contracted"] == 2    # 3 pasted − posted − accepted (deleted doesn't count)
+    assert {p["name"]: p["have"] for p in cherry.parts(db)}["Ladar-FTL Interlink Communicator"] == 5
+    assert any(f["qty"] < 0 for f in cherry.find(db, "naglfar"))
+    # The container is pasted again after those contracts: its new count already reflects them.
+    box = db.scalar(select(CherryBox))
+    box.pasted_at = datetime.now(timezone.utc) + timedelta(hours=2)
+    db.commit()
+    assert cherry.hull_groups(db)[0]["hulls"][0]["count"] == 3

@@ -2,7 +2,7 @@
 the shared Asset / Blueprint tables so nothing leaks into the other pages."""
 from datetime import datetime
 
-from sqlalchemy import BigInteger, ForeignKey, Integer, String
+from sqlalchemy import BigInteger, Float, ForeignKey, Integer, String
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from app.db import Base, UTCDateTime, utcnow
@@ -27,3 +27,26 @@ class CherryItem(Base):
     quantity: Mapped[int] = mapped_column(BigInteger)
     kind: Mapped[str] = mapped_column(String(4), default="item")      # item | bpc | bpo
     box: Mapped[CherryBox] = relationship(back_populates="items")
+
+
+class CherryContract(Base):
+    """One of the tracked character's item-exchange contracts (read through ESI)."""
+    __tablename__ = "cherry_contracts"
+
+    contract_id: Mapped[int] = mapped_column(BigInteger, primary_key=True, autoincrement=False)
+    status: Mapped[str] = mapped_column(String(24))
+    title: Mapped[str] = mapped_column(String(200), default="")
+    price: Mapped[float] = mapped_column(Float, default=0)
+    date_issued: Mapped[datetime] = mapped_column(UTCDateTime)
+    date_completed: Mapped[datetime | None] = mapped_column(UTCDateTime)
+    items: Mapped[list["CherryContractItem"]] = relationship(cascade="all, delete-orphan")
+
+
+class CherryContractItem(Base):
+    __tablename__ = "cherry_contract_items"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    contract_id: Mapped[int] = mapped_column(BigInteger, ForeignKey("cherry_contracts.contract_id", ondelete="CASCADE"), index=True)
+    type_id: Mapped[int] = mapped_column(BigInteger)
+    quantity: Mapped[int] = mapped_column(BigInteger)
+    kind: Mapped[str] = mapped_column(String(4), default="item")      # item | bpc | bpo

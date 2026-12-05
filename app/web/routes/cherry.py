@@ -1,13 +1,16 @@
 """Cherry Repository: another corp's blueprint copies and parts, kept in containers you paste in."""
+import asyncio
+
 from fastapi import APIRouter, Depends, Form, Request
 from fastapi.responses import PlainTextResponse, RedirectResponse
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 from app.db import get_db, utcnow
-from app.models import CherryBox, CherryItem
+from app.models import Character, CherryBox, CherryItem
 from app.security import require_csrf, require_user
 from app.services import cherry as svc
+from app.services import cherry_contracts as cc
 from app.web.templating import flash, render
 
 router = APIRouter(prefix="/cherry", dependencies=[Depends(require_user)])
@@ -22,10 +25,14 @@ def page(request: Request, tab: str = "overview", q: str = "", db: Session = Dep
         tab = "overview"
     found = svc.find(db, q) if q.strip() else []
     low = svc.low_parts(db)
+    who = cc.tracked(db)
     groups = svc.part_groups(db) if tab == "overview" else []
     return render(request, "cherry.html", tab=tab, q=q, found=found, low=low, now=utcnow(),
                   hulls=svc.hull_groups(db) if tab == "overview" else [],
                   groups=groups, n_parts=sum(len(g["rows"]) for g in groups),
+                  contracts=cc.contracts(db) if tab == "overview" else [], who=who, linked=cc.has_scope(db, who),
+                  cstatus=cc.status(db).partition("|")[2] or cc.status(db),
+                  chars=list(db.scalars(select(Character).order_by(Character.name))),
                   boxes=svc.boxes(db), cats=svc.cats(db), hull_min=svc.hull_min(db),
                   cat_min=svc._get(db, svc.CAT_MIN_KEY, {}))
 
@@ -82,3 +89,26 @@ async def rules(request: Request, db: Session = Depends(get_db)):
 @router.get("/export.txt", response_class=PlainTextResponse)
 def export(db: Session = Depends(get_db)):
     return svc.export_text(db)
+
+
+_tasks: set = set()
+
+
+@router.post("/contracts/char")
+async def contract_char(request: Request, db: Session = Depends(get_db)):
+    form = await request.form()
+    require_csrf(request, str(form.get("csrf", "")))
+    if str(form.get("character_id", "")).isdigit():
+        cc.choose(db, int(form["character_id"]))
+        db.commit()
+    return RedirectResponse("/cherry", status_code=303)
+
+
+@router.post("/contracts/sync")
+async def contract_sync(request: Request, csrf: str = Form("")):
+    require_csrf(request, csrf)
+    task = asyncio.get_running_loop().create_task(cc.sync_contracts())
+    _tasks.add(task)
+    task.add_done_callback(_tasks.discard)
+    flash(request, "Reading contracts now. Refresh in a moment.")
+    return RedirectResponse("/cherry", status_code=303)

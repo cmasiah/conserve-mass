@@ -147,7 +147,7 @@ def save_login(tok: sso.TokenResult, pub: dict, corp_info: dict | None,
         token.refresh_token_enc = encrypt(tok.refresh_token)
         token.access_token_enc = encrypt(tok.access_token)
         token.access_expires_at = tok.expires_at
-        token.scopes = " ".join(tok.scopes)
+        token.scopes = " ".join(sorted(set(tok.scopes) | (token.scope_set if profile == "contracts" else set())))
         from app.models import Setting
         if set(sso.CLONE_SCOPES) <= set(tok.scopes):
             db.merge(Setting(key=sso.CLONES_OK_KEY, value="1"))

@@ -70,6 +70,33 @@
 {% endfor %}
 {% if not hulls and not groups %}<div class="card empty">Nothing here yet. Add your containers on the Containers tab, then paste what each one holds.</div>{% endif %}
 
+<h2>Contracts{% if who %} · {{ who.name }}{% endif %}
+  {% if who and linked %}<form method="post" action="/cherry/contracts/sync" class="inline"><input type="hidden" name="csrf" value="{{ csrf }}"><button class="btn small">Read contracts</button></form>{% endif %}</h2>
+{% if who and linked %}
+  {% if cstatus %}<div class="small muted">{{ cstatus }}</div>{% endif %}
+  {% if contracts %}
+  <table class="sortable" data-sort-key="cherry-contracts" data-page-size="10">
+    <thead><tr><th data-sort="num" data-default="desc">Issued</th><th data-sort="text">Status</th><th data-sort="text">Items</th><th class="num" data-sort="num">Price</th></tr></thead>
+    <tbody>{% for c in contracts %}<tr class="{{ '' if c.counted else 'muted' }}">
+      <td data-v="{{ c.issued.timestamp() }}">{{ c.issued | delta(now) }}</td>
+      <td data-v="{{ c.status }}">{% if c.counted %}<span class="pill {{ 'ok' if c.status == 'accepted' else 'warn' }} small">{{ c.status }}</span>{% else %}<span class="pill small">{{ c.raw }}</span>{% endif %}</td>
+      <td data-v="{{ c.items }}">{{ c.items }}</td>
+      <td class="num" data-v="{{ c.price }}">{{ '{:,.0f}'.format(c.price) }}</td></tr>{% endfor %}</tbody>
+  </table>
+  {% else %}<div class="card empty">No item contracts read yet.</div>{% endif %}
+{% else %}
+  <div class="card">
+    <form method="post" action="/cherry/contracts/char" class="inline">
+      <input type="hidden" name="csrf" value="{{ csrf }}">
+      <select name="character_id" aria-label="Contract seller">
+        {% for c in chars %}<option value="{{ c.character_id }}" {{ 'selected' if who and who.character_id == c.character_id }}>{{ c.name }}</option>{% endfor %}
+      </select>
+      <button class="btn">Use this character</button>
+    </form>
+    {% if who %}<a class="btn primary" href="/auth/login?profile=contracts">Allow {{ who.name }}'s contracts</a>{% endif %}
+  </div>
+{% endif %}
+
 <details class="boxes" style="margin-top:1.4rem">
   <summary>Alerts and sorting</summary>
   <form method="post" action="/cherry/rules">
