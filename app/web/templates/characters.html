@@ -117,7 +117,7 @@
 {% macro who(ch) -%}
   <td data-v="{{ ch.name }}" class="char-open who-cell" data-card="{{ ch.character_id }}"><div class="who"><img src="https://images.evetech.net/characters/{{ ch.character_id }}/portrait?size=32" width="24" height="24" style="border-radius:50%;vertical-align:middle" alt="" class="{{ 'accel-glow' if accel.get(ch.character_id) }}">
     <div class="who-txt"><span class="who-name" title="{{ ch.name }}">{{ ch.name }}</span>{% set a = accel.get(ch.character_id) %}{% if a or ch.is_admin %}
-      <span class="who-tags">{{ accel_badge(a) }}{% if ch.is_admin %}<span class="pill ok small">admin</span>{% endif %}</span>{% endif %}</div></div></td>
+      <span class="who-tags">{{ accel_badge(a) }}{% if ch.is_admin %}<span class="pill ok small">admin</span>{% endif %}</span>{% endif %}{% if ch.character_id == main_id %}<span class="who-tags"><span class="pill small" style="border-color:var(--gold,#d4a017);color:var(--gold,#d4a017)">main</span></span>{% endif %}</div></div></td>
 {%- endmacro %}
 {% set ROMAN = {1: 'I', 2: 'II', 3: 'III', 4: 'IV', 5: 'V'} %}
 {% if tab == 'list' %}
@@ -161,6 +161,7 @@
               <button class="{{ 'on' if ch.link_role == r }}" {{ 'disabled' if ch.link_role == r }}>{{ label }}</button></form>
           {% endfor %}
         </div>
+        {% if ch.account_id == my_account and ch.character_id != main_id %}<form method="post" action="/characters/{{ ch.character_id }}/main" class="inline"><input type="hidden" name="csrf" value="{{ csrf }}"><button class="small" title="Your builds and tasks stay with your account">Make main</button></form>{% endif %}
         {% if not t %}<span class="pill bad">no token</span>
         {% elif not t.is_valid %}<span class="pill bad" title="{{ t.last_error }}">re-link needed</span>
         {% elif is_dir and not corp_scopes <= has %}<a class="pill warn" href="/auth/login?profile=industry" title="Director+ needs the corp scopes: link this character again with Director+">re-link as Director+</a>{% endif %}

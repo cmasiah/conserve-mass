@@ -307,8 +307,12 @@ def _group_rows(db: Session) -> list[dict]:
 def characters(request: Request, tab: str = "list", db: Session = Depends(get_db)):
     from app.services import charinfo
     tab = tab if tab in dict(CHAR_TABS) else "list"
+    from app.services import accounts
     chars = db.scalars(select(Character).order_by(Character.is_admin.desc(),
                                                   Character.name)).all()
+    my_account = request.session["user"].get("account_id") or accounts.ensure(
+        db, request.session["user"]["character_id"])
+    main_id = accounts.main_of(db, my_account)
     # Skills, Queues and Implants only list characters whose Skills tracking is on.
     shown = [c for c in chars if c.track_skills] if tab in ("implants", "skills", "queues") else chars
     hidden = len(chars) - len(shown)
@@ -323,7 +327,8 @@ def characters(request: Request, tab: str = "list", db: Session = Depends(get_db
     by_corp: dict[int, list] = {}
     for c in chars:
         by_corp.setdefault(c.corporation_id, []).append(c)
-    return render(request, "characters.html", chars=chars, shown=shown, hidden=hidden,
+    return render(request, "characters.html", main_id=main_id, my_account=my_account,
+                  chars=chars, shown=shown, hidden=hidden,
                   corp=corp, corp_names=corp_names,
                   corp_list=corp_list, by_corp=by_corp,
                   toggles=char_svc.TOGGLES, missing={c.character_id: char_svc.missing_scopes(c)
@@ -340,6 +345,11 @@ def characters(request: Request, tab: str = "list", db: Session = Depends(get_db
                   queues=charinfo.queue_rows(db, shown) if tab == "queues" else {},
                   accel=charinfo.accelerators(db, chars),
                   now=utcnow(), sync_feeds=sync_info.feeds(db, "industry"))
+
+
+def accounts_main(db, account_id):
+    from app.services import accounts
+    return accounts.main_of(db, account_id)
 
 
 @router.get("/characters/{character_id}/card")
@@ -436,6 +446,22 @@ async def scope_groups(request: Request, db: Session = Depends(get_db)):
                    + (", ".join(label for key, label, _ok in OPTIONAL_GROUPS if key in on) or "the basic scopes only")
                    + ". Re-link characters to grant them.")
     return _redirect("/characters#extra-scopes")
+
+
+@router.post("/characters/{character_id}/main")
+def make_main(request: Request, character_id: int, csrf: str = Form(""), db: Session = Depends(get_db)):
+    """Make this character the main of your account. Everything saved stays with the account."""
+    from app.services import accounts
+    require_csrf(request, csrf)
+    user = request.session["user"]
+    aid = user.get("account_id") or accounts.ensure(db, user["character_id"])
+    char = db.get(Character, character_id)
+    if char is None or not accounts.set_main(db, aid, character_id):
+        flash(request, "That character isn't on your account.", "error")
+    else:
+        db.commit()
+        flash(request, f"{char.name} is your main now.")
+    return _redirect(f"/characters#c{character_id}")
 
 
 @router.post("/characters/{character_id}/role")
@@ -539,7 +565,10 @@ def delete_character(request: Request, character_id: int, csrf: str = Form(""),
                      db: Session = Depends(get_db)):
     require_csrf(request, csrf)
     char = db.get(Character, character_id)
-    if char and character_id != request.session["user"]["character_id"]:
+    if char and char.account_id and char.account_id == request.session["user"].get("account_id") \
+            and accounts_main(db, char.account_id) == character_id:
+        flash(request, "That's your main. Make another character your main first.", "error")
+    elif char and character_id != request.session["user"]["character_id"]:
         char_svc.remove(db, char)
         db.commit()
         flash(request, f"Removed {char.name}, its ESI token and its synced skills, jobs and "

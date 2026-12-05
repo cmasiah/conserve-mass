@@ -149,7 +149,7 @@ class MfgProject(Base):
     __tablename__ = "mfg_projects"
 
     id: Mapped[int] = mapped_column(Integer, primary_key=True)
-    owner_id: Mapped[int] = mapped_column(BigInteger, default=0, index=True)   # the character who owns it
+    owner_id: Mapped[str] = mapped_column(String(36), default="", index=True)   # the account that owns it
     name: Mapped[str] = mapped_column(String(120))
     description: Mapped[str] = mapped_column(Text, default="")
     data: Mapped[str] = mapped_column(Text, default="{}")             # JSON
@@ -188,7 +188,7 @@ class MfgTask(Base):
     value: Mapped[float] = mapped_column(Float, default=0.0)      # ISK
     project: Mapped[str] = mapped_column(String(120), default="")   # its name, for showing
     project_id: Mapped[int | None] = mapped_column(Integer, index=True)   # None: the unsaved build
-    owner_id: Mapped[int] = mapped_column(BigInteger, default=0, index=True)
+    owner_id: Mapped[str] = mapped_column(String(36), default="", index=True)
     status: Mapped[str] = mapped_column(String(8), default="open", index=True)  # open | done
     created_at: Mapped[datetime] = mapped_column(UTCDateTime, default=utcnow)
     done_at: Mapped[datetime | None] = mapped_column(UTCDateTime)

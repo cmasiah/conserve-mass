@@ -14,14 +14,14 @@ from tests.test_db_locking import seeded  # noqa: F401 (fixture)
 
 
 @pytest.fixture(autouse=True)
-def _as_logged_in_pilot():
-    """The page runs as the logged-in test pilot; direct calls to mfg.draft() should see the same build."""
-    from app.services import owner
-    from tests.test_db_locking import CHARS
+def _as_logged_in_pilot(monkeypatch):
+    """The page runs as the logged-in test pilot's account; direct calls to mfg.draft() see the same build."""
+    from app.services import accounts, owner
+    monkeypatch.setattr(accounts, "new_id", lambda: "test-account")
     owner._claimed = False
-    owner.bind(CHARS[0])
+    owner.bind("test-account")
     yield
-    owner.bind(0)
+    owner.bind("")
 
 LY = 9_460_730_472_580_800
 # Type ids used in the fake static data.
@@ -1681,13 +1681,15 @@ def test_builds_and_tasks_belong_to_the_logged_in_character(client, seeded, monk
     client.post("/industry/manufacturing/projects/save", data={"csrf": csrf, "name": "Mine"})
     seeded.expire_all()
     proj = seeded.scalar(select(MfgProject).where(MfgProject.name == "Mine"))
-    assert proj.owner_id == CHARS[0]
-    assert all(t.owner_id == CHARS[0] and t.project_id == proj.id for t in seeded.scalars(select(MfgTask)))
+    assert proj.owner_id == "test-account"
+    assert all(t.owner_id == "test-account" and t.project_id == proj.id for t in seeded.scalars(select(MfgTask)))
 
     async def login_b(request: Request):
         request.session["user"] = {"character_id": CHARS[1], "name": "Pilot 1"}
         return {"ok": True}
     app.add_api_route("/__test/login_b", login_b)
+    from app.services import accounts
+    monkeypatch.setattr(accounts, "new_id", lambda: "other-account")
     try:
         b = TestClient(app)
         b.get("/__test/login_b")
@@ -1710,3 +1712,31 @@ def test_builds_and_tasks_belong_to_the_logged_in_character(client, seeded, monk
 
 def _csrf_from(c):
     return re.search(r'name="csrf" value="([^"]+)"', c.get("/characters").text).group(1)
+
+
+def test_main_can_change_and_the_account_stays_the_same(client, seeded, monkeypatch):
+    from app.models import Account, Character
+    from app.services import accounts
+    from tests.test_db_locking import CHARS
+    csrf = _naglfar_x2(client, seeded, monkeypatch)
+    client.get("/industry/manufacturing")
+    seeded.expire_all()
+    a0, a1 = (seeded.get(Character, c) for c in CHARS[:2])
+    assert a0.account_id == "test-account"
+    assert seeded.get(Account, "test-account").main_character_id == CHARS[0]      # first in = main
+    # A character linked while logged in joins the same account; one on another account stays put.
+    assert accounts.join(seeded, a0.account_id, CHARS[1]) and a1.account_id == "test-account"
+    seeded.commit()
+    page = client.get("/characters").text
+    assert f'/characters/{CHARS[1]}/main' in page and f'/characters/{CHARS[0]}/main' not in page
+    client.post("/industry/manufacturing/projects/save", data={"csrf": csrf, "name": "Kept"})
+    r = client.post(f"/characters/{CHARS[1]}/main", data={"csrf": csrf}, follow_redirects=False)
+    assert r.status_code == 303
+    seeded.expire_all()
+    assert seeded.get(Account, "test-account").main_character_id == CHARS[1]
+    # The account (and what it saved) is the same whichever main or character is used.
+    assert "Kept" in client.get("/industry/manufacturing").text
+    # The main can't be removed.
+    client.post(f"/characters/{CHARS[1]}/delete", data={"csrf": csrf})
+    seeded.expire_all()
+    assert seeded.get(Character, CHARS[1]) is not None

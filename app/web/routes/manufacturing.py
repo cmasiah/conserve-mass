@@ -23,15 +23,21 @@ from app.services import mfg_explain, mfg_handover, mfg_window
 from app.web.templating import flash, render
 
 async def bind_owner(request: Request) -> None:
-    """Builds and tasks belong to the character logged in."""
-    from app.services import owner
+    """Builds and tasks belong to the account of whoever is logged in."""
+    from app.services import accounts
     user = request.session.get("user") or {}
-    me = int(user.get("character_id") or 0)
-    owner.bind(me)
-    if me and not owner._claimed:
+    aid = user.get("account_id") or ""
+    if not aid and user.get("character_id"):
         from app.db import SessionLocal
         with SessionLocal() as db:
-            owner.claim_legacy(db, me)
+            aid = accounts.ensure(db, int(user["character_id"]))
+            db.commit()
+        request.session["user"] = {**user, "account_id": aid}
+    owner.bind(aid)
+    if aid and not owner._claimed:
+        from app.db import SessionLocal
+        with SessionLocal() as db:
+            owner.claim_legacy(db, aid)
 
 
 router = APIRouter(prefix="/industry/manufacturing", dependencies=[Depends(require_user), Depends(bind_owner)])

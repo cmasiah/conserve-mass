@@ -1,5 +1,5 @@
 from app.models.core import (  # noqa: F401
-    Character, Corporation, EntityName, EsiToken, Location, Notification, Setting, SyncState,
+    Account, Character, Corporation, EntityName, EsiToken, Location, Notification, Setting, SyncState,
 )
 from app.models.couriers import (  # noqa: F401
     BulkCost, BulkJob, BulkPickup, BulkReturn, BulkReturnItem, Contract, ContractEvent, ContractItem, Customer,
