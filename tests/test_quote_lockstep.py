@@ -141,4 +141,4 @@ def test_competitor_list_shows_ly_volume_and_constellation(client, seeded, monke
     page = client.get("/hauls/quote").text
     row = page.split("B ↔ C-N4OD")[1].split("</tr>")[0] if "B ↔ C-N4OD" in page else page.split("C-N4OD ↔ B")[1].split("</tr>")[0]
     assert "250,000 m³" in row and "Test Const" in row
-    assert "<th class=\"num\" data-sort=\"num\">LY</th>" in page and "9-V00Q" in page and "300,000 m³" in page
+    assert "<th class=\"num\" data-sort=\"num\">LY</th>" in page and "9-VOOQ" in page and "300,000 m³" in page
