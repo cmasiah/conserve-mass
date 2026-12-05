@@ -62,4 +62,19 @@
 </section>
 {% endif %}
 {% endif %}
+
+<section class="card" id="competitor">
+  <div class="sub">Competitor quotes <span class="muted">· where we know their price for a route, ours is 10% under it</span></div>
+  <form method="post" action="/hauls/quote/competitor" class="quote-opts">
+    <input type="hidden" name="csrf" value="{{ csrf }}">
+    <label class="small">Pickup <input name="pickup" placeholder="YZS5-4" required></label>
+    <label class="small">Destination <input name="destination" placeholder="YVBE-E" required></label>
+    <label class="small">Their price <input name="price" placeholder="52m" required></label>
+    <button class="small">Save</button>
+  </form>
+  <table class="compact" data-nosort>
+    <tr><th>Route</th><th class="num">Their price</th><th class="num">Ours (10% under)</th></tr>
+    {% for a, b, f in routes %}<tr><td>{{ a }} ↔ {{ b }}</td><td class="num">{{ f | isk }}</td><td class="num">{{ (f * 0.9) | isk }}</td></tr>{% endfor %}
+  </table>
+</section>
 {% endblock %}

@@ -1,0 +1,99 @@
+"""The /freight and /freight_bulk quotes: parse what a person typed, check it, and price it with
+the same planner-driven engine the Haul planner uses. Pure of Discord so it can be tested."""
+from __future__ import annotations
+
+import math
+import re
+
+from sqlalchemy import func, select
+from sqlalchemy.orm import Session
+
+from app.models import MapSystem
+from app.services import jf_pricing
+
+REGION = "Fountain"
+MAX_M3 = 340_000                 # one jump freighter hold
+MAX_BULK_M3 = 10 * MAX_M3        # bulk is more than one hold; a few waves is plenty for a quote
+CORP = "Conserve Mass"
+EXPIRES, DAYS_TO_COMPLETE = "1 week", "7 days"
+_SUFFIX = {"k": 1e3, "m": 1e6, "b": 1e9, "t": 1e12}
+
+
+def parse_amount(text) -> float | None:
+    """'340,000', '340,000.00', '340k', '123,345,678.00', '123m', '12b', '49.865.600' -> number."""
+    t = re.sub(r"(isk|m3|m³|\s)", "", str(text or "").lower())
+    if not t:
+        return None
+    mult = 1.0
+    if t[-1] in _SUFFIX:
+        mult, t = _SUFFIX[t[-1]], t[:-1]
+    if not re.fullmatch(r"[\d.,]+", t):
+        return None
+    dots, commas = t.count("."), t.count(",")
+    if dots and commas:                                       # the last separator is the decimal point
+        dec = "." if t.rfind(".") > t.rfind(",") else ","
+        t = t.replace("," if dec == "." else ".", "").replace(dec, ".")
+    elif commas:                                              # 1,234 / 1,234,567 are thousands; 1,5 is a decimal
+        t = t.replace(",", "") if commas > 1 or len(t.split(",")[1]) == 3 else t.replace(",", ".")
+    elif dots > 1 or (dots == 1 and len(t.split(".")[1]) == 3 and mult == 1):   # 49.865.600 / 340.000
+        t = t.replace(".", "")
+    try:
+        v = float(t) * mult
+    except ValueError:
+        return None
+    return v if v >= 0 else None
+
+
+def fountain_system(db: Session, name: str) -> MapSystem | None:
+    n = (name or "").strip()
+    if not n:
+        return None
+    return db.scalars(select(MapSystem).where(func.lower(MapSystem.name) == n.lower(),
+                                              MapSystem.region_name == REGION)).first()
+
+
+def fountain_names(db: Session, prefix: str = "", limit: int = 25) -> list[str]:
+    stmt = select(MapSystem.name).where(MapSystem.region_name == REGION)
+    if prefix.strip():
+        stmt = stmt.where(func.lower(MapSystem.name).like(prefix.strip().lower() + "%"))
+    return list(db.scalars(stmt.order_by(MapSystem.name).limit(limit)))
+
+
+def quote(db: Session, kind: str, pickup: str, destination: str, volume, collateral=None,
+          pilots: list | None = None) -> dict:
+    """kind 'courier' or 'bulk'. Returns the customer-facing numbers, or {'error': ...}."""
+    bulk = kind == "bulk"
+    a, b = fountain_system(db, pickup), fountain_system(db, destination)
+    if a is None:
+        return {"error": f"“{pickup}” isn't a Fountain system. Pick one from the list."}
+    if b is None:
+        return {"error": f"“{destination}” isn't a Fountain system. Pick one from the list."}
+    m3 = parse_amount(volume)
+    cap = MAX_BULK_M3 if bulk else MAX_M3
+    if not m3 or m3 <= 0:
+        return {"error": "Volume must be a number, like 340,000 or 340k."}
+    if m3 > cap:
+        return {"error": f"Volume is at most {cap:,.0f} m³" + ("." if bulk else " for a courier; use /freight_bulk for more.")}
+    coll = 0.0
+    if not bulk:
+        coll = parse_amount(collateral) if str(collateral or "").strip() else 0.0
+        if coll is None:
+            return {"error": "Collateral must be a number, like 123,345,678.00, 123m or 12b."}
+    out = jf_pricing.quote_jobs(db, [(a.name, b.name, m3)], pilots=pilots, collateral_isk=coll,
+                                contract_type="bulk" if bulk else "courier")
+    if out is None:
+        return {"error": "Pricing is switched off."}
+    if out.get("error"):
+        return {"error": out["error"]}
+    q = out["quote"]
+    reward = math.ceil(q["finalQuoteIsk"])
+    fee = math.ceil(q.get("collateralFeeIsk") or 0)
+    ly = 0.0
+    if out.get("plan"):
+        pk = jf_pricing.from_plan(out["plan"])[1]
+        ly = max((p.loaded_ly for p in pk), default=0.0)
+    return {"kind": kind, "pickup": a.name, "destination": b.name, "volume": m3, "collateral": coll,
+            "ly": ly, "reward": reward, "collateral_fee": fee,
+            "rate": (reward - fee) / m3, "corp": CORP, "expires": EXPIRES, "days": DAYS_TO_COMPLETE,
+            "internal": {"cost": q["totalTripCostIsk"], "profit": q["estimatedNetProfitIsk"],
+                         "flags": q["flags"], "hulls": q.get("activeHullCount")}}

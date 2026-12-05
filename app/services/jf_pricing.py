@@ -97,6 +97,7 @@ class Pickup:
     m3: float
     loaded_ly: float                       # loaded LY this cargo rides before it's delivered
     loaded_jumps: int | None = None        # jumps that takes (estimated from the LY when unknown)
+    dest: str | None = None                # where it is unloaded, when known (for a saved competitor quote)
 
 
 def rate_for(loaded_ly: float) -> float:
@@ -133,6 +134,8 @@ def from_plan(data: dict, fuel_prices: dict[int, float] | None = None
                 open_pickups.append(p)
                 pickups.append(p)
             elif st["kind"] == "unload":
+                for p in open_pickups:
+                    p.dest = p.dest or st.get("at")
                 open_pickups = []
             elif st["kind"] == "jump":
                 fuel = st.get("fuel") or {}
@@ -165,6 +168,42 @@ def _fuel_isk(leg: Leg) -> float:
 def _cost(leg: Leg) -> float:
     return (_fuel_isk(leg) + leg.ly * OPERATING_OVERHEAD_ISK_PER_LY
             + leg.jumps * (CYNO_COST_PER_JUMP_ISK + JUMP_TIME_COST_ISK))
+
+
+# Competitor quotes seen for a specific pickup/destination. Their fee isn't a function of distance
+# alone (two 4.3 LY routes quoted 49.9M and 52.0M), so a route we have a quote for uses it as is;
+# every other route uses the distance model below. Same price either direction is assumed.
+COMPETITOR_ROUTES: list[tuple[str, str, float]] = [
+    ("AC2E-3", "C-N4OD", 43_888_800), ("B32-14", "C-N4OD", 30_000_000), ("3WE-KY", "C-N4OD", 37_124_000),
+    ("K8L-X7", "C-N4OD", 35_017_600), ("Y-2ANO", "C-N4OD", 91_916_800),
+    ("RE-C26", "6F-H3W", 49_865_600), ("YZS5-4", "YVBE-E", 51_982_400),
+]
+ROUTES_KEY = "jfq:competitor_routes"
+
+
+def _rk(a: str, b: str) -> frozenset:
+    return frozenset((a.strip().lower(), b.strip().lower()))
+
+
+def route_fee_map(db=None) -> dict:
+    """{route: their price}: the built-in quotes plus the ones saved from the Quote page."""
+    out = {_rk(a, b): float(f) for a, b, f in COMPETITOR_ROUTES}
+    if db is not None:
+        from app.services.jump import _get_json
+        for a, b, f in _get_json(db, ROUTES_KEY, []) or []:
+            out[_rk(a, b)] = float(f)
+    return out
+
+
+def save_competitor_route(db, a: str, b: str, fee: float) -> None:
+    from app.services.jump import _get_json, _set_json
+    rows = [r for r in (_get_json(db, ROUTES_KEY, []) or []) if _rk(r[0], r[1]) != _rk(a, b)]
+    rows.append([a.strip(), b.strip(), float(fee)])
+    _set_json(db, ROUTES_KEY, rows)
+
+
+def _saved_fee(route_fees: dict | None, p) -> float:
+    return float((route_fees or {}).get(_rk(p.system, p.dest), 0.0)) if getattr(p, "dest", None) else 0.0
 
 
 def competitor_route_fee(loaded_ly: float, jumps: int | None = None) -> float:
@@ -203,7 +242,7 @@ def price_quote(legs: list[Leg], pickups: list[Pickup] | None = None, *,
                 volume_m3: float | None = None, collateral_isk: float = 0.0,
                 contract_type: str = "courier", client: str | None = None,
                 is_approved_bulk: bool | None = None, hull_trips: int | None = None,
-                apply_minimum: bool = True) -> dict:
+                apply_minimum: bool = True, route_fees: dict | None = None) -> dict:
     """Price one job. `legs` are every leg flown, all hulls: out to the pickup, loaded, home."""
     if contract_type not in ("courier", "bulk"):
         raise ValueError("contract_type must be 'courier' or 'bulk'")
@@ -242,7 +281,8 @@ def price_quote(legs: list[Leg], pickups: list[Pickup] | None = None, *,
     anchor = 0.0
     core = volume_charge
     if COMPETITOR_ANCHOR_ENABLED and not discount_on:
-        fees = [(1 - UNDERCUT) * competitor_route_fee(p.loaded_ly, p.loaded_jumps) for p in pickups]
+        fees = [(1 - UNDERCUT) * (_saved_fee(route_fees, p) or competitor_route_fee(p.loaded_ly, p.loaded_jumps))
+                for p in pickups]
         anchor = sum(fees)
         core = sum(max(p.m3 * rate_for(p.loaded_ly), f) for p, f in zip(pickups, fees))
 
@@ -297,7 +337,7 @@ def price_quote(legs: list[Leg], pickups: list[Pickup] | None = None, *,
 
 def quote_plan(data: dict, *, collateral_isk: float = 0.0, contract_type: str = "courier",
                client: str | None = None, is_approved_bulk: bool | None = None,
-               fuel_prices: dict[int, float] | None = None) -> dict | None:
+               fuel_prices: dict[int, float] | None = None, route_fees: dict | None = None) -> dict | None:
     """Price a haul-planner result. Returns the pricingQuote, or None when the engine is off
     or the plan has nothing to price. The plan itself is never modified."""
     if not ENABLE_JF_PRICING_ENGINE:
@@ -306,7 +346,8 @@ def quote_plan(data: dict, *, collateral_isk: float = 0.0, contract_type: str = 
     if not legs or not pickups or not sum(p.m3 for p in pickups):
         return None
     return price_quote(legs, pickups, collateral_isk=collateral_isk, contract_type=contract_type,
-                       client=client, is_approved_bulk=is_approved_bulk, hull_trips=hull_trips)
+                       client=client, is_approved_bulk=is_approved_bulk, hull_trips=hull_trips,
+                       route_fees=route_fees)
 
 
 def with_quote(data: dict, **kw) -> dict:
@@ -404,7 +445,8 @@ def quote_jobs(db, jobs: list[tuple], *, pilots: list | None = None, contract_ty
         why = ", ".join(data.get("unreachable") or []) or "no route"
         return {"error": f"Can't plan that: {why}."}
     q = quote_plan(data, collateral_isk=collateral_isk, contract_type=contract_type, client=client,
-                   is_approved_bulk=is_approved_bulk, fuel_prices=fuel_prices_for(db, data))
+                   is_approved_bulk=is_approved_bulk, fuel_prices=fuel_prices_for(db, data),
+                   route_fees=route_fee_map(db))
     if q is None:
         return {"error": "Nothing to price."}
     if apply_minimum is False:

@@ -48,6 +48,7 @@ class Settings(BaseSettings):
     digest_threshold: int = 3
     # Hard cap on Discord messages per hour; anything beyond waits and gets digested.
     discord_max_messages_per_hour: int = 30
+    discord_freight_public: bool = False     # let anyone, not just the owner, use /freight and /freight_bulk
     # New location lookups per sync (each unknown structure is one ESI call).
     max_location_lookups_per_sync: int = 25
 

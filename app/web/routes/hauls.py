@@ -421,6 +421,15 @@ def _quote_lines(text: str) -> tuple[list[tuple], list[str]]:
     return jobs, bad
 
 
+def _known_routes(db) -> list[tuple[str, str, float]]:
+    from app.services import jf_pricing
+    from app.services.jump import _get_json
+    rows = {jf_pricing._rk(a, b): (a, b, f) for a, b, f in jf_pricing.COMPETITOR_ROUTES}
+    for a, b, f in _get_json(db, jf_pricing.ROUTES_KEY, []) or []:
+        rows[jf_pricing._rk(a, b)] = (a, b, float(f))
+    return sorted(rows.values())
+
+
 @router.get("/hauls/quote")
 async def quote_page(request: Request, lines: str = "", kind: str = "courier", collateral: str = "",
                      back: str = "1", db: Session = Depends(get_db)):
@@ -437,7 +446,25 @@ async def quote_page(request: Request, lines: str = "", kind: str = "courier", c
                                         collateral_isk=_isk(collateral) or 0.0, return_home=(back == "1"))
     return render(request, "hauls_quote.html", lines=lines, kind=kind, collateral=collateral, back=back,
                   jobs=jobs, bad=bad, res=res, card=jf_pricing.advertised_rate_card(),
-                  single=(jobs[0] if len(jobs) == 1 else None))
+                  single=(jobs[0] if len(jobs) == 1 else None),
+                  routes=_known_routes(db))
+
+
+@router.post("/hauls/quote/competitor")
+def save_competitor_quote(request: Request, csrf: str = Form(""), pickup: str = Form(""),
+                          destination: str = Form(""), price: str = Form(""), db: Session = Depends(get_db)):
+    """Remember what the competitor quoted for one route, so our price there tracks theirs."""
+    from app.services import jf_pricing
+    require_csrf(request, csrf)
+    fee = _isk(price)
+    a, b = jf_pricing._find(db, pickup.strip()), jf_pricing._find(db, destination.strip())
+    if not a or not b or not fee or fee <= 0 or a.system_id == b.system_id:
+        flash(request, "Need two different known systems and a price, like 49.9m.")
+    else:
+        jf_pricing.save_competitor_route(db, a.name, b.name, fee)
+        db.commit()
+        flash(request, f"Saved: they charge {fee:,.0f} ISK for {a.name} \u2194 {b.name}.")
+    return RedirectResponse("/hauls/quote", status_code=303)
 
 
 @router.get("/hauls/plan")
@@ -558,7 +585,7 @@ async def planner(request: Request, job: int = 0, frm: str = "", to: str = "",
         jfq = jf_pricing.quote_plan(
             data, contract_type="bulk" if is_bulk else "courier",
             collateral_isk=0.0 if is_bulk else sum(s_.value for s_ in sel),
-            fuel_prices=jf_pricing.fuel_prices_for(db, data))
+            fuel_prices=jf_pricing.fuel_prices_for(db, data), route_fees=jf_pricing.route_fee_map(db))
         if jfq and first_job is not None:
             agreed = first_job.earned_isk or 0.0
     sysname = {s.system_id: s.name for s in db.scalars(select(MapSystem).where(
