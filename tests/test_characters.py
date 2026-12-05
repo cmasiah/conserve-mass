@@ -487,5 +487,17 @@ def test_recent_notifications_live_on_the_notifications_page_with_readable_detai
     page = client.get("/settings/notifications").text
     assert "Recent notifications" in page and page.index("Recent notifications") > page.index("Save preferences")
     assert "<strong>From:</strong> Pilot &lt;b&gt;X&lt;/b&gt;<br>" in page and "3× Tritanium" in page
-    assert 'href="/contracts?view=inbox"' in page and '<section class="fold">' in page
+    assert 'href="/contracts?view=inbox"' in page and '<section class="fold panel-box">' in page
     assert "Recent notifications" not in client.get("/system").text
+
+
+def test_tracking_switch_can_be_flipped_in_place_without_a_redirect(client, seeded):
+    from app.models import Character
+    csrf = _csrf(client)
+    cid = CHARS[0]
+    assert 'class="trk-form"' in client.get("/characters").text
+    r = client.post(f"/characters/{cid}/track", data={"csrf": csrf, "what": "skills", "on": "0"},
+                    headers={"X-Requested-With": "fetch"}, follow_redirects=False)
+    assert r.status_code == 200 and r.json() == {"ok": True}
+    seeded.expire_all()
+    assert seeded.get(Character, cid).track_skills is False

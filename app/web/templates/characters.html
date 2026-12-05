@@ -176,7 +176,7 @@
       <td>
         <div class="tgl-row">
         {% for tg in toggles %}{% set on = tracking[ch.character_id][tg.key] %}
-          <form method="post" action="/characters/{{ ch.character_id }}/track">
+          <form method="post" action="/characters/{{ ch.character_id }}/track" class="trk-form">
             <input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="what" value="{{ tg.key }}">
             <input type="hidden" name="on" value="{{ '0' if on else '1' }}">
             <button class="tgl {{ 'on' if on else 'off' }}" role="switch" aria-checked="{{ 'true' if on else 'false' }}"
@@ -462,6 +462,27 @@
   });
   new MutationObserver(() => impFilter()).observe(host, { childList: true });
   impFilter();
+
+  // Tracking switches: flip in place, no reload, so the page stays where you are.
+  host.addEventListener('submit', e => {
+    const f = e.target;
+    if (!f.matches('.trk-form')) return;
+    e.preventDefault();
+    const body = new FormData(f);
+    const on = f.elements.on.value === '1';
+    const btn = f.querySelector('button');
+    const label = btn.textContent.trim();
+    btn.classList.toggle('on', on); btn.classList.toggle('off', !on);
+    btn.setAttribute('aria-checked', on);
+    f.elements.on.value = on ? '0' : '1';
+    const tip = btn.getAttribute('data-tip');
+    if (tip) btn.setAttribute('data-tip', tip.replace(/ (on|off) · /, ` ${on ? 'on' : 'off'} · `));
+    fetch(f.action, { method: 'POST', body, credentials: 'same-origin',
+                      headers: { 'X-Requested-With': 'fetch' } })
+      .then(r => { if (!r.ok) throw new Error(r.status); })
+      .catch(() => { btn.classList.toggle('on', !on); btn.classList.toggle('off', on);
+                     btn.setAttribute('aria-checked', !on); f.elements.on.value = on ? '1' : '0'; });
+  });
 
   // Queue alerts: flip the switch in place; switched-off characters sink to the bottom.
   host.addEventListener('submit', e => {

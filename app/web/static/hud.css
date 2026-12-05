@@ -286,3 +286,10 @@
 .hud .note-head { display: flex; gap: .8rem; align-items: baseline; justify-content: space-between; margin-bottom: .35rem; }
 .hud .note-body { line-height: 1.5; border-left: 3px solid var(--hud-cyan); padding: .1rem 0 .1rem .8rem; margin: .2rem 0 .5rem; }
 .hud .note-err { color: var(--hud-red); }
+
+/* Notifications: every group and the recent list is its own rounded box, like Characters */
+.hud.flat .notify-card { margin: 0; padding: 1.1rem 1.3rem 1.3rem; border: 1px solid var(--hud-line); border-radius: 16px;
+  background: linear-gradient(180deg, rgba(56, 189, 248, .045), rgba(15, 23, 42, .55)); box-shadow: 0 8px 28px rgba(0, 0, 0, .28); }
+.hud .notify-grid { gap: 1.6rem; margin-top: 1.2rem; }
+.hud .panel-box.fold .fold-head { background: none; border: 0; padding-left: 0; padding-right: 0; }
+.hud .panel-box.fold .fold-body { margin-top: .4rem; }

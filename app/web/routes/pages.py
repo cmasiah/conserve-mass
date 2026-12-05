@@ -407,6 +407,8 @@ def set_tracking(request: Request, character_id: int, csrf: str = Form(""),
     enabled = on == "1"
     char_svc.set_tracking(db, char, what, enabled)
     db.commit()
+    if request.headers.get("x-requested-with") == "fetch":     # flipped in place by the page
+        return JSONResponse({"ok": True})
     flash(request, f"{char.name}: {char_svc.BY_KEY[what].label} "
                    f"{'on' if enabled else 'off'}.")
     return _redirect(f"/characters#c{character_id}")
