@@ -237,12 +237,20 @@ class _JF:
 
 
 def _pick_jfs(fleet: list[_JF], m3: float, want: int | None) -> list[_JF]:
-    """Every ticked JF flies, so ticking one more spreads the load over it too. Only when you
-    set how many JFs go to a pickup does that many (the biggest holds) fly."""
+    """The JFs for one trip, biggest holds first. Auto sends only as many as the load needs
+    (one up to a hold's worth, two up to two, and so on), so ticking a pilot makes them
+    available, not busy; the rest stay where they are. Set how many go to a pickup and that
+    many fly, whatever the load."""
     by_cap = sorted(fleet, key=lambda j: -_caps(j.p)[0])
     if want:
         return by_cap[:max(1, min(want, len(by_cap)))]
-    return by_cap
+    out, have = [], 0.0
+    for j in by_cap:
+        out.append(j)
+        have += _caps(j.p)[0]
+        if have + 1e-6 >= m3:
+            break
+    return out
 
 
 def plan(db: Session, o: Options) -> dict:
@@ -526,10 +534,16 @@ def plan_tour(db: Session, o: Options) -> dict | None:
             items.append(_Item(s, s.system_id, d, s.m3))
     if not items:
         return out if out["unreachable"] or out["incursion"] else None
-    cap = sum(_caps(j.p)[0] for j in fleet)
-    found = _search_tour(items, start, cap, dist, end_id)
+    ranked = sorted(fleet, key=lambda j: -_caps(j.p)[0])
+    found = _search_tour(items, start, sum(_caps(j.p)[0] for j in fleet), dist, end_id)
     if found is None:
         return None
+    # Fly with the fewest JFs that don't add a jump to the tour; the others stay where they are.
+    for k in range(1, len(ranked)):
+        small = _search_tour(items, start, sum(_caps(j.p)[0] for j in ranked[:k]), dist, end_id)
+        if small is not None and small[0] <= found[0] + 1e-9:
+            fleet, found = ranked[:k], small
+            break
     visits = found[1]
     names = {m.system_id: m.name for m in db.scalars(select(MapSystem).where(MapSystem.system_id.in_(
         {v[0] for v in visits} | {start, end_id or start} | {j.pos for j in fleet})))}

@@ -38,17 +38,19 @@ def _route(trip):
     return [s["to"] for s in trip["steps"] if s["kind"] == "jump"]
 
 
-def test_every_ticked_jf_flies_and_shares_the_load_unless_you_set_the_count(db):
+def test_only_as_many_ticked_jfs_fly_as_the_load_needs_unless_you_set_the_count(db):
     _world(db)
     fleet = [nomad("A", 1), nomad("B", 2), nomad("C", 3)]
     out = _plan(db, [_stop(10, 3, "B", 200_000), _stop(11, 5, "D", 900_000)], fleet,
                 start={1: 4, 2: 4, 3: 4})
     by_pick = {t["stops"][0]["system"]: t for t in out["trips"]}
-    assert len(by_pick["B"]["jfs"]) == 3                               # ticked = used, load shared
-    assert [j["m3"] for j in by_pick["B"]["jfs"]] == pytest.approx([66_667] * 3, abs=2)
-    assert len(by_pick["D"]["jfs"]) == 3 and by_pick["D"]["m3"] == 900_000
+    assert [j["m3"] for j in by_pick["B"]["jfs"]] == [200_000]            # one hold's worth: one JF
+    assert len(by_pick["D"]["jfs"]) == 3 and by_pick["D"]["m3"] == 900_000  # 900k needs all three
+    assert [j["m3"] for j in by_pick["D"]["jfs"]] == pytest.approx([300_000] * 3, abs=2)
     one = _plan(db, [_stop(10, 3, "B", 200_000)], fleet, start={1: 4, 2: 4, 3: 4}, jfs_at={10: 1})
-    assert [j["pilot"] for j in one["trips"][0]["jfs"]] == ["A"]       # you asked for one there
+    assert [j["pilot"] for j in one["trips"][0]["jfs"]] == ["A"]
+    two = _plan(db, [_stop(10, 3, "B", 200_000)], fleet, start={1: 4, 2: 4, 3: 4}, jfs_at={10: 2})
+    assert [j["m3"] for j in two["trips"][0]["jfs"]] == pytest.approx([100_000] * 2, abs=2)   # you asked for two
     assert all(t["steps"][-1]["kind"] == "unload" for t in out["trips"])
     assert out["totals"]["m3"] == 1_100_000 and out["totals"]["trips"] == 2
 
@@ -57,7 +59,7 @@ def test_a_pickup_bigger_than_the_fleet_takes_several_trips(db):
     _world(db)
     out = _plan(db, [_stop(10, 5, "D", 1_500_000)], [nomad("A", 1), nomad("B", 2)], start={1: 4, 2: 4})
     assert [t["m3"] for t in out["trips"]] == pytest.approx([687_407, 687_407, 125_185], abs=2)
-    assert len(out["trips"][-1]["jfs"]) == 2
+    assert [len(t["jfs"]) for t in out["trips"]] == [2, 2, 1]               # the leftover 125k needs one JF
 
 
 def test_a_leftover_drop_off_choice_is_shown_cleared_by_open_route_and_by_one_click(client, seeded, monkeypatch):
@@ -87,7 +89,7 @@ def test_a_leftover_drop_off_choice_is_shown_cleared_by_open_route_and_by_one_cl
     assert "because you picked it here" not in after and "→ R3W-XU" in after
 
 
-def test_pilot_cards_and_ticking_a_pilot_spreads_the_load(client, seeded, monkeypatch):
+def test_pilot_cards_and_ticking_a_pilot_makes_them_available_not_busy(client, seeded, monkeypatch):
     import re
     from app.services import jump as jsvc
     job = _planner_world(seeded, monkeypatch)
@@ -110,7 +112,7 @@ def test_pilot_cards_and_ticking_a_pilot_spreads_the_load(client, seeded, monkey
     assert two.count('class="jfc on"') == 2 and "Hauler C" in two
     three = post([1, 2, 3])
     assert three.count('class="jfc on"') == 3
-    assert "(Hauler A, Hauler B, Hauler C)" in three or "Hauler C" in three.split("Trips")[-1]
+    assert "1 JF (Hauler A)" in three                                       # a 30k job: one JF, whoever is ticked
     one = post([1])
     assert one.count('class="jfc on"') == 1 and "1 JF (Hauler A)" in one
 
@@ -150,14 +152,14 @@ def test_pilots_jumping_the_same_hop_are_one_step_with_their_fuel(db):
     from app.services.haul_plan import timeline
     _world(db)
     fleet = [nomad("A", 1), nomad("B", 2)]
-    out = _plan(db, [_stop(10, 3, "B", 300_000)], fleet, start={1: 1, 2: 1})
+    out = _plan(db, [_stop(10, 3, "B", 600_000)], fleet, start={1: 1, 2: 1})   # 600k needs both JFs
     jumps = [s for s in out["trips"][0]["steps"] if s["kind"] == "jump"]
     cards = timeline(out)
     first = cards[0]
     assert first["kind"] == "jump" and first["kicker"].startswith("Trip 1 start") and "load" in first["kicker"]
     assert sorted(first["pilots"]) == ["A", "B"] and first["all"] and first["trip"] == 1
     assert len([c for c in cards if c["kind"] == "jump"]) < len(jumps)       # fewer cards than raw jumps
-    assert first["fuel"] and sum(first["fuel"].values()) > 0 and first["m3"] == 300_000
+    assert first["fuel"] and sum(first["fuel"].values()) > 0 and first["m3"] == 600_000
 
 
 def test_chaining_only_when_it_saves_jumps(db):
@@ -725,3 +727,18 @@ def test_job_placards_and_the_value_flip(client, seeded, monkeypatch):
     assert "delivering to" in page and "chip-sys" in page and "contracts accepted" in page
     assert 'id="cost"' in page and 'class="card px"' in page          # hidden while flipped
     assert "body.sanitized" not in page                               # the rule lives in the stylesheet
+
+
+def test_a_tour_flies_the_fewest_jfs_that_do_not_add_a_jump(db):
+    from app.services.haul_plan import Options, plan_tour
+    _world(db)
+    fleet = [nomad("A", 1), nomad("B", 2), nomad("C", 3)]
+
+    def tour(m3):
+        a, d = _stop(10, 2, "A", m3), _stop(11, 5, "D", m3)
+        a.drop, d.drop = 4, 3                                          # A -> C-N4OD and D -> B: two drop-offs
+        return plan_tour(db, Options(stops=[a, d], dest_id=4, end_id=1, pilots=fleet,
+                                     start={1: 1, 2: 1, 3: 1}))
+    small = tour(100_000)
+    assert {len(t["jfs"]) for t in small["trips"]} == {1}              # 200k in all: one JF is enough
+    assert max(len(t["jfs"]) for t in tour(1_000_000)["trips"]) == 3   # a million at once needs all three
