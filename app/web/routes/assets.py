@@ -419,10 +419,10 @@ def ship_list(db: Session, ctx: dict, who: str = "") -> list[dict]:
 
 
 # Clock positions on the in-game ring (degrees clockwise from 12 o'clock): (flag prefix, label,
-# first slot's angle, step per slot, radius %). Highs run 12 -> ~2, mids from 2 past 3, lows start
+# first slot's angle, step per slot, radius %). Highs start at 11 and run clockwise, mids from 2 past 3, lows start
 # at 6 and climb back toward 4, rigs sit at 10 heading toward 9, subsystems inside near 11.
-RING = (("HiSlot", "High", 0, 7, 45), ("MedSlot", "Mid", 60, 7, 45), ("LoSlot", "Low", 180, -7, 45),
-        ("RigSlot", "Rig", 300, -7, 45), ("SubSystemSlot", "Subsystem", 322, 8, 33))
+RING = (("HiSlot", "High", -30, 9, 45), ("MedSlot", "Mid", 58, 9, 45), ("LoSlot", "Low", 180, -9, 45),
+        ("RigSlot", "Rig", 300, -9, 45), ("SubSystemSlot", "Subsystem", 322, 9, 31))
 
 
 def ship_ring(db: Session, ship_id: int) -> list[dict]:
