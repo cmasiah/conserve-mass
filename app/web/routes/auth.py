@@ -7,7 +7,7 @@ from types import SimpleNamespace
 
 import httpx
 
-from fastapi import APIRouter, Form, Request
+from fastapi import APIRouter, Form, Query, Request
 from fastapi.responses import RedirectResponse
 from starlette.concurrency import run_in_threadpool
 from sqlalchemy import select
@@ -42,15 +42,21 @@ def _groups() -> dict[str, bool]:
 
 @router.get("/auth/login")
 def start_login(request: Request, profile: str = "courier", clones: int = 0, more: int = 0,
-                loc: int = 0):
+                loc: int = 0, scope: list[str] = Query(default=[])):
     if get_settings().missing_required():
         return RedirectResponse("/login", status_code=303)
     state = secrets.token_urlsafe(24)
     request.session["oauth_state"] = state
     request.session["oauth_profile"] = profile
-    on = _groups()
-    scopes = sso.scopes_for(profile, bool(clones) or on["clones"], bool(more) or on["more"],
-                            bool(loc) or on["loc"])
+    if profile in sso.PROFILE_CATALOG:
+        # Member / Director+: everything on by default; the Add characters panel can untick
+        # some. Remembered so "Add another character" asks for the same again.
+        scopes = sso.chosen_scopes(profile, scope)
+        request.session["link_choice"] = {"profile": profile, "scopes": scopes}
+    else:
+        on = _groups()
+        scopes = sso.scopes_for(profile, bool(clones) or on["clones"], bool(more) or on["more"],
+                                bool(loc) or on["loc"])
     return RedirectResponse(sso.authorize_url(state, scopes), status_code=303)
 
 
@@ -225,7 +231,7 @@ async def callback(request: Request, code: str = "", state: str = ""):
                             profile),
         what=f"saving login for {tok.character_name}")
     char = SimpleNamespace(character_id=tok.character_id, name=saved.name)
-    if saved.kept_existing:
+    if saved.kept_existing and profile not in sso.PROFILE_CATALOG:
         flash(request, f"{saved.name} already had broader access, so its existing token "
                        f"was kept.")
 
@@ -242,6 +248,11 @@ async def callback(request: Request, code: str = "", state: str = ""):
             onboard["linked"] = [n for n in onboard.get("linked", []) if n != char.name] + [char.name]
             request.session["onboard"] = onboard
             return RedirectResponse("/characters/onboard", status_code=303)
+        if profile in sso.PROFILE_CATALOG:
+            # One character done: offer another or finish (the same permissions again).
+            request.session["linked_last"] = {"id": char.character_id, "name": char.name,
+                                              "kept": saved.kept_existing}
+            return RedirectResponse("/characters/linked", status_code=303)
         if not saved.kept_existing:
             flash(request, f"Linked {char.name}.")
         return RedirectResponse("/characters", status_code=303)

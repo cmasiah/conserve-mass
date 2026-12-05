@@ -1,0 +1,21 @@
+{% extends "base.html" %}
+{% block title %}Character added · {{ APP_NAME }}{% endblock %}
+{% block head %}<link rel="stylesheet" href="/static/hud.css?v={{ ASSET_V }}">{% endblock %}
+{% block content %}
+<div class="hud flat">
+<div class="link-done">
+  <h1>Character added</h1>
+  <div class="link-pair">
+    <img class="link-portrait" src="https://images.evetech.net/characters/{{ who.id }}/portrait?size=128" alt="" width="128" height="128">
+    <span class="link-dash" aria-hidden="true"></span>
+    <img class="link-app" src="/static/icon.png?v={{ ASSET_V }}" alt="" width="108" height="108">
+  </div>
+  <p class="link-msg"><strong>{{ who.name }}</strong> was authenticated successfully{% if profile_label %} as <span class="pill {{ 'info' if profile_label == 'Director+' else 'ok' }}">{{ profile_label }}</span>{% endif %}.</p>
+  {% if who.kept %}<p class="small warn-text">It already had broader access, so its existing token was kept.</p>{% endif %}
+  <div class="link-buttons">
+    <a class="btn primary" href="/characters/link-next">Add another character</a>
+    <form method="post" action="/characters/linked/finish" class="inline"><input type="hidden" name="csrf" value="{{ csrf }}"><button class="btn">Finish</button></form>
+  </div>
+</div>
+</div>
+{% endblock %}

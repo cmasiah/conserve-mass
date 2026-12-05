@@ -293,3 +293,32 @@
 .hud .notify-grid { gap: 1.6rem; margin-top: 1.2rem; }
 .hud .panel-box.fold .fold-head { background: none; border: 0; padding-left: 0; padding-right: 0; }
 .hud .panel-box.fold .fold-body { margin-top: .4rem; }
+
+/* Add characters: login banner, Member / Director+ boxes, "Character added" */
+.hud .add-panel { margin: 0 0 1.4rem; padding: 1rem 1.2rem; border: 1px solid var(--hud-line); border-radius: 16px;
+  background: linear-gradient(180deg, rgba(56, 189, 248, .045), rgba(15, 23, 42, .55)); box-shadow: 0 8px 28px rgba(0, 0, 0, .28); }
+.hud .add-bar { display: flex; align-items: center; gap: 1.2rem; flex-wrap: wrap; }
+.hud .add-title { font-size: 1.05rem; }
+.hud .eve-login { display: inline-flex; align-items: stretch; height: 40px; padding: 0; border: 1px solid #3a3f47; border-radius: 3px;
+  background: linear-gradient(#2a2e34, #1c1f24); color: #e8eaed; cursor: pointer; overflow: hidden; }
+.hud .eve-login:hover { border-color: var(--hud-cyan); box-shadow: 0 0 0 1px var(--hud-cyan) inset, 0 0 14px rgba(56, 189, 248, .25); }
+.hud .eve-mark { display: flex; align-items: center; padding: 0 18px; font-weight: 800; letter-spacing: .32em; font-size: .95rem; background: #121417; border-right: 1px solid #3a3f47; }
+.hud .eve-text { display: flex; align-items: center; padding: 0 18px; font-size: .9rem; letter-spacing: .04em; text-transform: uppercase; }
+.hud .eve-text b { margin-left: .35em; font-weight: 700; }
+.hud .add-choices { display: grid; grid-template-columns: repeat(auto-fit, minmax(340px, 1fr)); gap: 1.2rem; margin-top: 1.1rem; }
+.hud .add-choices[hidden] { display: none; }
+.hud .role-box { display: flex; flex-direction: column; gap: .6rem; padding: 1rem 1.1rem; border: 1px solid var(--hud-line); border-radius: 14px; background: rgba(15, 23, 42, .6); }
+.hud .role-head { display: flex; align-items: center; gap: .7rem; }
+.hud .role-blurb { margin: 0; font-size: .88rem; color: var(--hud-dim); }
+.hud .scope-list summary { cursor: pointer; font-size: .8rem; letter-spacing: .1em; text-transform: uppercase; color: var(--hud-dim); padding: .2rem 0; }
+.hud .scope-scroll { max-height: 250px; overflow-y: auto; margin-top: .4rem; padding: .4rem .6rem; border: 1px solid var(--hud-line); border-radius: 10px; background: rgba(9, 13, 22, .7); }
+.hud .scope-group { margin: .6rem 0 .2rem; font-size: .72rem; letter-spacing: .12em; text-transform: uppercase; color: var(--hud-cyan); }
+.hud .scope-group:first-child { margin-top: .1rem; }
+.hud .scope-row { display: grid; grid-template-columns: auto 1fr; column-gap: .55rem; padding: .2rem 0; font-size: .85rem; cursor: pointer; }
+.hud .scope-row code { grid-column: 2; font-size: .68rem; color: var(--hud-dim); word-break: break-all; }
+.hud .role-box .btn { align-self: flex-start; margin-top: .3rem; }
+.hud .link-done { max-width: 34rem; margin: 3rem auto; text-align: center; }
+.hud .link-pair { display: flex; align-items: center; justify-content: center; gap: 0; margin: 1.6rem 0 1.2rem; }
+.hud .link-portrait, .hud .link-app { border-radius: 50%; border: 2px solid var(--hud-cyan); box-shadow: 0 0 22px rgba(56, 189, 248, .25); background: #0b1020; object-fit: cover; }
+.hud .link-dash { width: 120px; border-top: 2px dashed var(--hud-line); }
+.hud .link-buttons { display: flex; gap: .8rem; justify-content: center; margin-top: 1.4rem; }

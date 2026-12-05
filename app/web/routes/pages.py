@@ -296,11 +296,15 @@ CHAR_TABS = (("list", "Characters"), ("implants", "Implants"), ("skills", "Skill
              ("queues", "Queues"))
 
 
-def _group_rows(db: Session) -> list[dict]:
-    from app.esi.sso import OPTIONAL_GROUPS, enabled_groups, group_scopes
-    on = enabled_groups(db)
-    return [{"key": k, "label": label, "on": on[k], "scopes": group_scopes(k)}
-            for k, label, _ok in OPTIONAL_GROUPS]
+def sso_catalog() -> list[dict]:
+    """The two boxes on the Add characters panel."""
+    from app.esi.sso import PROFILE_CATALOG, full_scopes
+    blurbs = {"personal": "Any corp, no roles needed. Reads only the character's own data.",
+              "industry": "Member access plus the corp's contracts, jobs, blueprints and hangars. "
+                          "Needs in-game roles."}
+    return [{"profile": p, "label": PROFILE_LABELS[p], "blurb": blurbs[p],
+             "groups": PROFILE_CATALOG[p], "count": len(full_scopes(p))}
+            for p in ("personal", "industry")]
 
 
 @router.get("/characters")
@@ -337,7 +341,7 @@ def characters(request: Request, tab: str = "list", db: Session = Depends(get_db
                             for c in chars},
                   optional={c.character_id: char_svc.optional_missing(c) for c in chars},
                   scope_sum={c.character_id: char_svc.scope_summary(c) for c in chars},
-                  groups=_group_rows(db),
+                  catalog=sso_catalog(),
                   courier_scopes=set(COURIER_SCOPES), personal_scopes=set(PERSONAL_SCOPES),
                   corp_scopes=set(CORP_INDUSTRY_SCOPES), tab=tab, tabs=CHAR_TABS,
                   implants=charinfo.implant_rows(db, shown) if tab == "implants" else {},
@@ -429,25 +433,34 @@ def set_queue_alerts(request: Request, character_id: int, csrf: str = Form(""),
     return _redirect(f"/characters?tab=queues#q{character_id}")
 
 
-@router.post("/characters/scope-groups")
-async def scope_groups(request: Request, db: Session = Depends(get_db)):
-    """Which optional ESI groups every link asks for (they must be ticked on the EVE app)."""
-    from app.esi.sso import OPTIONAL_GROUPS
-    from app.models import Setting
-    form = await request.form()
-    require_csrf(request, str(form.get("csrf", "")))
-    on = set(form.getlist("group"))
-    for key, _label, ok in OPTIONAL_GROUPS:
-        row = db.get(Setting, ok)
-        if key in on and row is None:
-            db.add(Setting(key=ok, value="1"))
-        elif key not in on and row is not None:
-            db.delete(row)
-    db.commit()
-    flash(request, "Saved. Every Member / Director+ link now asks for "
-                   + (", ".join(label for key, label, _ok in OPTIONAL_GROUPS if key in on) or "the basic scopes only")
-                   + ". Re-link characters to grant them.")
-    return _redirect("/characters#extra-scopes")
+@router.get("/characters/linked")
+def character_linked(request: Request):
+    """After one EVE login: say who was added, then Add another or Finish."""
+    last = request.session.get("linked_last")
+    if not last:
+        return _redirect("/characters")
+    choice = request.session.get("link_choice") or {}
+    return render(request, "link_done.html", who=last,
+                  profile_label=PROFILE_LABELS.get(choice.get("profile"), ""))
+
+
+@router.get("/characters/link-next")
+def link_next(request: Request):
+    """Add another character with the same permissions as the last one."""
+    from urllib.parse import urlencode
+    choice = request.session.get("link_choice")
+    if not choice:
+        return _redirect("/characters")
+    q = urlencode([("profile", choice["profile"])] + [("scope", sc) for sc in choice["scopes"]])
+    return _redirect(f"/auth/login?{q}")
+
+
+@router.post("/characters/linked/finish")
+def link_finish(request: Request, csrf: str = Form("")):
+    require_csrf(request, csrf)
+    request.session.pop("linked_last", None)
+    request.session.pop("link_choice", None)
+    return _redirect("/characters")
 
 
 @router.post("/characters/{character_id}/main")

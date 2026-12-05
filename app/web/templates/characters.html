@@ -15,56 +15,43 @@
   {{ sync_now(sync_feeds, "/industry/sync-now", csrf, now, back="/characters" ~ ("?tab=" ~ tab if tab != "list" else "") ~ "#chars", only=["Skills & queues"]) }}
 </div>
 
-<div class="card link-card add-chars">
-  <div class="link-head"><strong>Add characters</strong></div>
-  <div class="link-actions">
-    <button type="button" class="btn primary" data-add="bulk">⚡ Bulk link</button>
-    <button type="button" class="btn" data-add="one">+ Link one</button>
+<section class="add-panel" id="add-chars">
+  <div class="add-bar">
+    <strong class="add-title">Add characters</strong>
+    <button type="button" class="eve-login" id="eve-login" aria-expanded="false" aria-controls="add-choices">
+      <span class="eve-mark">EVE</span><span class="eve-text">LOG IN with <b>EVE Online</b></span></button>
   </div>
-</div>
-
-<form method="post" action="/characters/scope-groups" class="card extra-scopes" id="extra-scopes">
-  <input type="hidden" name="csrf" value="{{ csrf }}">
-  <div class="link-head"><strong>Extra ESI permissions</strong>
-    <span class="small muted" data-tip="Asked on every link. If a scope isn\'t ticked on your EVE developer app, EVE refuses the login (invalid_scope).">Tick only after enabling them on <a href="https://developers.eveonline.com/applications" target="_blank" rel="noopener">your EVE app</a></span></div>
-  <div class="group-list">
-    {% for g in groups %}
-    <label class="check group-row"><input type="checkbox" name="group" value="{{ g.key }}" {{ 'checked' if g.on }}>
-      <span><strong data-tip="{{ g.scopes | join('\n') }}">{{ g.label }}</strong> <span class="small muted">{{ g.scopes | length }} scopes</span></span></label>
+  <div class="add-choices" id="add-choices" hidden>
+    {% for c in catalog %}
+    <form method="get" action="/auth/login" class="role-box">
+      <input type="hidden" name="profile" value="{{ c.profile }}">
+      <div class="role-head"><span class="pill {{ 'ok' if c.profile == 'personal' else 'info' }}">{{ c.label }}</span>
+        <span class="small muted">{{ c.count }} permissions</span></div>
+      <p class="role-blurb">{{ c.blurb }}</p>
+      <details class="scope-list">
+        <summary>ESI permissions</summary>
+        <div class="scope-scroll">
+        {% for label, rows in c.groups %}
+          <div class="scope-group">{{ label }}</div>
+          {% for sc, why in rows %}
+          <label class="scope-row"><input type="checkbox" name="scope" value="{{ sc }}" checked>
+            <span>{{ why }}</span><code>{{ sc }}</code></label>
+          {% endfor %}
+        {% endfor %}
+        </div>
+      </details>
+      <button class="btn primary">Continue to EVE login →</button>
+    </form>
     {% endfor %}
   </div>
-  <div class="toolbar" style="margin:8px 0 0"><span class="spacer"></span><button class="btn primary small">Save</button></div>
-</form>
-
-<dialog id="add-role" class="role-dialog">
-  <form method="dialog">
-    <h3 style="margin-top:0">What access should <span data-what>this character</span> grant?</h3>
-    <div class="role-choices">
-      <a class="role-choice" data-profile="personal" href="/auth/login?profile=personal">
-        <span class="pill ok">Member</span>
-        <span class="small muted">any corp · no roles needed</span>
-        <span class="small">Own skills, queue, implants, jobs, blueprints, assets. No corp data.</span></a>
-      <a class="role-choice" data-profile="industry" href="/auth/login?profile=industry">
-        <span class="pill info">Director+</span>
-        <span class="small muted">corp roles · personal + corp</span>
-        <span class="small">Member access plus corp contracts, jobs, blueprints, assets. Needs in-game roles.</span></a>
-    </div>
-    <div class="toolbar" style="margin:12px 0 0"><span class="spacer"></span><button class="btn" value="cancel">Cancel</button></div>
-  </form>
-</dialog>
+</section>
 <script>
 (() => {
-  const dlg = document.getElementById('add-role');
-  let mode = 'one';
-  document.querySelectorAll('[data-add]').forEach(b => b.addEventListener('click', () => {
-    mode = b.dataset.add;
-    dlg.querySelector('[data-what]').textContent = mode === 'bulk' ? 'these characters' : 'this character';
-    dlg.querySelectorAll('.role-choice').forEach(a => {
-      const p = a.dataset.profile;
-      a.href = mode === 'bulk' ? `/characters/onboard/start?profile=${p}` : `/auth/login?profile=${p}`;
-    });
-    dlg.showModal();
-  }));
+  const btn = document.getElementById('eve-login'), box = document.getElementById('add-choices');
+  btn.addEventListener('click', () => {
+    box.hidden = !box.hidden;
+    btn.setAttribute('aria-expanded', String(!box.hidden));
+  });
 })();
 </script>
 
@@ -168,7 +155,7 @@
               {% for sc, what in opt %}<span class="tip-para"><span class="mono scope-miss">{{ sc }}</span><br><span class="muted">{{ what }}</span></span>{% endfor %}
               <span class="tip-para">Re-link{% if ch.link_role == 'director' %} as Director+{% endif %} to add them.</span>
             </span></span>{% else %}<b class="sc-have">{{ ss.granted | length }}</b><span class="sc-of">/{{ ss.total }}</span> scopes{% endif %}</summary>
-          {% if opt %}<a class="small relink-link" href="/auth/login?profile={{ 'industry' if ch.link_role == 'director' else 'personal' }}" data-tip="Asks for every group switched on under Extra ESI permissions">Re-link to add {{ opt | length }} scope{{ 's' if opt | length != 1 }}</a>{% endif %}
+          {% if opt %}<a class="small relink-link" href="/auth/login?profile={{ 'industry' if ch.link_role == 'director' else 'personal' }}" data-tip="Opens the EVE login asking for every permission">Re-link to add {{ opt | length }} scope{{ 's' if opt | length != 1 }}</a>{% endif %}
           {% for sc, _w in ss.missing %}<div class="mono scope-miss" data-tip="Not granted: {{ _w }}">✕ {{ sc }}</div>{% endfor %}
           {% for sc, _w in ss.granted %}<div class="mono scope-ok" data-tip="{{ _w }}">✓ {{ sc }}</div>{% endfor %}
           {% for sc in ss.other %}<div class="mono muted">{{ sc }}</div>{% endfor %}</details>{% endif %}
