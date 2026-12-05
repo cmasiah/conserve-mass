@@ -191,3 +191,14 @@
 .hud.flat .meter.done > span { background: var(--hud-green); }
 .hud.flat .wb { position: relative; cursor: default; }
 .hud.flat .card.empty { background: transparent; border: 1px dashed var(--hud-line); color: var(--hud-dim); }
+
+/* Slots: the amber "under the target" cells and filter box keep their meaning, in the HUD amber. */
+.hud.flat .tab-box { border-radius: 999px; border-color: var(--hud-line); background: transparent; }
+.hud.flat .tab-box.short-box { background: rgba(245, 158, 11, .06); border-color: rgba(245, 158, 11, .35); }
+.hud.flat .tip.slotcell.short { background: rgba(245, 158, 11, .06); box-shadow: inset 2px 0 0 rgba(245, 158, 11, .55); }
+.hud.flat .tip.slotcell.short .cap-n { color: var(--hud-amber); }
+.hud.flat .tab-box a.wb, .hud.flat .tab-box span.wb { position: relative; }
+.hud.flat .card.stat { background: var(--hud-glass); border: 1px solid var(--hud-line); }
+.hud.flat .card.stat .value { font-variant-numeric: tabular-nums; font-family: ui-monospace, "SF Mono", Menlo, Consolas, monospace; }
+.hud.flat .card.stat .label { text-transform: uppercase; letter-spacing: .12em; font-size: .72rem; color: var(--hud-dim); }
+.hud.flat .remote-tag.wb { position: relative; }
