@@ -270,24 +270,6 @@
 </div>
 {% endif %}
 
-<section class="fold" data-fold="sys-esi-keys">
-<button type="button" class="fold-head">
-  <svg class="fold-chev" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 6l6 6-6 6"/></svg>
-  <span class="fold-title">ESI sync details</span><span class="pill small">{{ syncs | length }}</span>
-</button>
-<div class="fold-body">
-<table data-nosort>
-  <thead><tr><th>Key</th><th>Last success</th><th>Cache expires</th><th>Last error</th></tr></thead>
-  <tbody>
-  {% for s in syncs %}
-    <tr><td class="mono">{{ s.key }}</td><td>{{ s.last_success_at | dt }}</td><td>{{ s.expires_at | dt }}</td>
-      <td class="small">{{ s.last_error or '' }}</td></tr>
-  {% else %}<tr><td colspan="4" class="muted">No syncs yet.</td></tr>{% endfor %}
-  </tbody>
-</table>
-</div>
-</section>
-
 <script src="/static/tables.js?v={{ ASSET_V }}"></script>
 <script>
 (() => {
