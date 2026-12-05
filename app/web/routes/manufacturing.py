@@ -1902,6 +1902,8 @@ async def edit_structure(request: Request, sid: int, db: Session = Depends(get_d
         for k in ("me_rig", "te_rig"):
             if form.get(k) in calc.RIGS:
                 setattr(row, k, str(form.get(k)))
+        if form.get("research_rig") in calc.RESEARCH_RIGS:
+            row.research_rig = str(form.get("research_rig"))
         fams = form.getlist("families")
         row.rig_families = json.dumps(sorted(fams)) if fams or form.get("families_sent") else row.rig_families
     db.commit()

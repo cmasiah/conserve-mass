@@ -31,6 +31,8 @@ STRUCTURES = {
     "Athanor": ("refinery", 0.0, 0.0, 0.0),
     "Tatara": ("refinery", 0.0, 0.25, 0.0),
 }
+# Research rigs (time, cost) by tier, before the security multiplier.
+RESEARCH_RIGS = {"none": (0.0, 0.0), "t1": (0.20, 0.10), "t2": (0.24, 0.12)}
 # Rig bonus by tier: (material, time), before the security multiplier.
 RIGS = {"none": (0.0, 0.0), "t1": (0.02, 0.20), "t2": (0.024, 0.24)}
 # Security multipliers: engineering rigs and reactor rigs differ.

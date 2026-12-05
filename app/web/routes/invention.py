@@ -5,7 +5,7 @@ from sqlalchemy.orm import Session
 
 from app.db import get_db, session_scope, utcnow
 from app.security import require_user
-from app.services import industry, invention_advisor as adv, invention_scan as scan, research_cost as rc
+from app.services import mfg, industry, invention_advisor as adv, invention_scan as scan, research_cost as rc
 from app.web.templating import render
 
 router = APIRouter(prefix="/industry/invention", dependencies=[Depends(require_user)])
@@ -83,13 +83,13 @@ async def preset(request: Request, name: str = "ships", basis: str = "jita", db:
 async def research(request: Request, bp: int = 0, char: int = 0, price: str | None = None,
                    metallurgy: str | None = None, research: str | None = None, advind: str | None = None,
                    tbonus: str | None = None, cbonus: str | None = None, tax: str | None = None,
-                   index: str | None = None, db: Session = Depends(get_db)):
+                   index: str | None = None, hub: str = "", db: Session = Depends(get_db)):
     manual = {}
     for k, v in (("metallurgy", metallurgy), ("research", research), ("advind", advind)):
         n = _num(v, 0, 5)
         if n is not None:
             manual[k] = int(n)
-    ev = rc.evaluate(db, bp, char or None, manual, _num(price, 0, 1e13) or 0.0, _num(tbonus, 0, 100) or 0.0,
-                     _num(cbonus, 0, 100) or 0.0, _num(tax, 0, 100) or 0.0, _num(index, 0, 100)) if bp else None
-    return render(request, "partials/invention_research.html", rs=ev, ev=None, bps=rc.researchable(db), chars=_chars(db),
+    ev = rc.evaluate(db, bp, char or None, manual, _num(price, 0, 1e13) or 0.0, _num(tbonus, 0, 100),
+                     _num(cbonus, 0, 100), _num(tax, 0, 100), _num(index, 0, 100), hub or None) if bp else None
+    return render(request, "partials/invention_research.html", rs=ev, ev=None, bps=rc.researchable(db), hubs=[h.name for h in mfg.hub_systems(db)], fac=rc.facility(db, hub or None), chars=_chars(db),
                   bp=bp, q=dict(request.query_params), kpi=_kpi(db), now=utcnow())

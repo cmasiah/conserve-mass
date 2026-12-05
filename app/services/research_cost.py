@@ -84,9 +84,34 @@ def steps(base_seconds: float, eiv: float, index: float, mult: float, fee_mult: 
     return out
 
 
+def facility(db: Session, hub_name: str | None) -> dict:
+    """The hub's pinned research structure: its tax, rig bonuses (times the system's
+    security multiplier) and the system's research cost index."""
+    s = mfg.settings(db)
+    hubs = mfg.hub_systems(db)
+    hub = {h.name: h for h in hubs}.get(hub_name or s["build_hub"]) or (hubs[0] if hubs else None)
+    out = {"hub": hub.name if hub else "", "system_id": hub.system_id if hub else None, "structure": None,
+           "tax": 0.0, "time": 0.0, "cost": 0.0, "rig": "none", "band": "", "index": {}, "index_src": {}}
+    if hub is None:
+        return out
+    band = calc.security_band(hub.security, hub.system_id)
+    out["band"] = band
+    row = mfg.pinned(db, hub.system_id, "research")
+    if row is not None:
+        t, c = calc.RESEARCH_RIGS.get(row.research_rig or "none", (0.0, 0.0))
+        sec = calc.MFG_SEC[band]
+        out.update(structure=row.name, tax=row.tax or 0.0, time=t * sec * 100, cost=c * sec * 100,
+                   rig=row.research_rig or "none")
+    for k in ACT:
+        out["index"][k], out["index_src"][k] = mfg.cost_index(db, hub.system_id, ACT[k][1])
+    return out
+
+
 def evaluate(db: Session, bp: int, char_id: int | None = None, manual: dict | None = None,
-             price: float = 0.0, time_bonus: float = 0.0, cost_bonus: float = 0.0, tax: float = 0.0,
-             index_pct: float | None = None) -> dict | None:
+             price: float = 0.0, time_bonus: float | None = None, cost_bonus: float | None = None,
+             tax: float | None = None, index_pct: float | None = None, hub: str | None = None) -> dict | None:
+    """time_bonus / cost_bonus / tax / index_pct left as None come from the hub's pinned
+    research structure (and ESI); a number replaces them."""
     manual = manual or {}
     bt = {k: base_time(db, bp, k) for k in ACT}
     if not bt["me"] and not bt["te"]:
@@ -97,16 +122,11 @@ def evaluate(db: Session, bp: int, char_id: int | None = None, manual: dict | No
     rec = mfg.recipes(db).get(prod) if prod else None
     adjusted = mfg.adjusted_prices(db, set(rec.materials) if rec else set())
     eiv = calc.eiv(rec.materials, 1, adjusted) if rec else 0.0
-    s = mfg.settings(db)
-    hub = {h.name: h for h in mfg.hub_systems(db)}.get(s["build_hub"])
-    idx = {}
-    for k in ACT:
-        if index_pct is not None:
-            idx[k] = index_pct / 100
-        elif hub:
-            idx[k] = mfg.cost_index(db, hub.system_id, ACT[k][1])[0]
-        else:
-            idx[k] = 0.0
+    fac = facility(db, hub)
+    time_bonus = fac["time"] if time_bonus is None else time_bonus
+    cost_bonus = fac["cost"] if cost_bonus is None else cost_bonus
+    tax = fac["tax"] if tax is None else tax
+    idx = {k: (index_pct / 100 if index_pct is not None else fac["index"].get(k, 0.0)) for k in ACT}
     tb = 1 - time_bonus / 100
     mult = {"me": (1 - 0.05 * lv["metallurgy"]) * (1 - 0.03 * lv["advind"]) * tb,
             "te": (1 - 0.05 * lv["research"]) * (1 - 0.03 * lv["advind"]) * tb}
@@ -116,7 +136,8 @@ def evaluate(db: Session, bp: int, char_id: int | None = None, manual: dict | No
     me_s, te_s = plan.me[-1].cum_seconds, plan.te[-1].cum_seconds
     fees = plan.me[-1].cum_isk + plan.te[-1].cum_isk
     name = db.scalar(select(SdeType.name).where(SdeType.type_id == bp)) or str(bp)
-    return {"name": name, "plan": plan, "skills": lv, "source": who, "eiv": eiv, "index": idx,
+    return {"name": name, "plan": plan, "skills": lv, "source": who, "eiv": eiv, "index": idx, "fac": fac,
+            "time_bonus": time_bonus, "cost_bonus": cost_bonus, "tax": tax,
             "me_s": me_s, "te_s": te_s, "parallel_s": max(me_s, te_s), "serial_s": me_s + te_s,
             "fees": fees, "price": price, "total": fees + price,
             "no_eiv": eiv <= 0, "no_index": not any(idx.values())}

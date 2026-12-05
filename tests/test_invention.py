@@ -143,7 +143,7 @@ def _seed_research(db):
 def test_research_time_and_fee_follow_the_level_table(seeded):
     from app.services import research_cost as rc
     _seed_research(seeded)
-    ev = rc.evaluate(seeded, T2BP, None, {"metallurgy": 0, "research": 0, "advind": 0}, price=1_000_000, index_pct=2.0)
+    ev = rc.evaluate(seeded, T2BP, None, {"metallurgy": 0, "research": 0, "advind": 0}, price=1_000_000, time_bonus=0, cost_bonus=0, tax=0, index_pct=2.0)
     # ME 0->10 takes base x 256000/105; TE the same on its own base time
     assert ev["me_s"] == pytest.approx(210 * 256000 / 105)
     assert ev["te_s"] == pytest.approx(420 * 256000 / 105)
@@ -159,8 +159,8 @@ def test_research_time_and_fee_follow_the_level_table(seeded):
 def test_research_skills_and_bonuses_cut_time_and_cost(seeded):
     from app.services import research_cost as rc
     _seed_research(seeded)
-    a = rc.evaluate(seeded, T2BP, None, {"metallurgy": 0, "research": 0, "advind": 0}, index_pct=2.0)
-    b = rc.evaluate(seeded, T2BP, None, {"metallurgy": 5, "research": 5, "advind": 5}, time_bonus=20, cost_bonus=50, index_pct=2.0)
+    a = rc.evaluate(seeded, T2BP, None, {"metallurgy": 0, "research": 0, "advind": 0}, time_bonus=0, cost_bonus=0, tax=0, index_pct=2.0)
+    b = rc.evaluate(seeded, T2BP, None, {"metallurgy": 5, "research": 5, "advind": 5}, time_bonus=20, cost_bonus=50, tax=0.0, index_pct=2.0)
     assert b["me_s"] == pytest.approx(a["me_s"] * 0.75 * 0.85 * 0.8)
     assert b["te_s"] == pytest.approx(a["te_s"] * 0.75 * 0.85 * 0.8)
     assert b["fees"] < a["fees"]
@@ -172,3 +172,26 @@ def test_research_panel_renders_and_asks_for_the_data_when_missing(client, seede
     assert r.status_code == 200 and "True cost" in r.text and "Both in parallel" in r.text
     assert client.get("/industry/invention/research").status_code == 200
     assert "Blank BPO Research Cost" in client.get("/industry/invention").text
+
+
+def test_pinned_research_structure_sets_rigs_tax_and_the_page_can_change_them(client, seeded):
+    from app.models import MapSystem
+    from app.models.manufacturing import MfgStructure
+    from app.services import mfg, research_cost as rc
+    _seed_research(seeded)
+    seeded.merge(MapSystem(system_id=30000142, name="Jita", constellation_id=1, region_id=1, region_name="The Forge",
+                           security=0.9, x=0, y=0, z=0, sx=0, sy=0))
+    mfg.save_settings(seeded, {"hubs": ["Jita"], "build_hub": "Jita"})
+    seeded.add(MfgStructure(structure_id=1, name="Lab Raitaru", system_id=30000142, tax=1.0, research_rig="t2",
+                            pinned_research=True))
+    seeded.commit()
+    mfg.clear_caches()
+    fac = rc.facility(seeded, "Jita")
+    assert fac["structure"] == "Lab Raitaru" and fac["time"] == pytest.approx(24.0) and fac["cost"] == pytest.approx(12.0)
+    assert fac["tax"] == 1.0
+    plain = rc.evaluate(seeded, T2BP, None, {"metallurgy": 0, "research": 0, "advind": 0}, time_bonus=0, cost_bonus=0, tax=0, index_pct=2.0)
+    rigged = rc.evaluate(seeded, T2BP, None, {"metallurgy": 0, "research": 0, "advind": 0}, index_pct=2.0, hub="Jita")
+    assert rigged["me_s"] == pytest.approx(plain["me_s"] * 0.76)
+    page = client.get(f"/industry/invention/research?bp={T2BP}&index=2&hub=Jita").text
+    assert "Lab Raitaru" in page and "Set up structures" in page
+    assert "Research rigs" in client.get("/industry/manufacturing?tab=settings").text

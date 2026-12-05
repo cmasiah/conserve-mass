@@ -136,6 +136,7 @@ class MfgStructure(Base):
     tax: Mapped[float] = mapped_column(Float, default=0.0)            # facility tax, %
     me_rig: Mapped[str] = mapped_column(String(4), default="t2")      # none | t1 | t2
     te_rig: Mapped[str] = mapped_column(String(4), default="t2")
+    research_rig: Mapped[str] = mapped_column(String(4), default="none", server_default="none")  # ME/TE research rigs
     rig_families: Mapped[str] = mapped_column(Text, default="")       # JSON list; "" = all
     pinned_manufacturing: Mapped[bool] = mapped_column(Boolean, default=False)
     pinned_reaction: Mapped[bool] = mapped_column(Boolean, default=False)
