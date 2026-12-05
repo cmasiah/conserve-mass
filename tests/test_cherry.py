@@ -162,3 +162,14 @@ def test_contracts_come_off_stock_once_and_not_if_pasted_afterwards(db, sde, fak
     box.pasted_at = datetime.now(timezone.utc) + timedelta(hours=2)
     db.commit()
     assert cherry.hull_groups(db)[0]["hulls"][0]["count"] == 3
+
+
+def test_fill_can_save_in_place_without_a_page_reload(db, client, sde):
+    page = client.get("/cherry?tab=containers").text
+    token = re.search(r'name="csrf" value="([^"]+)"', page).group(1)
+    r = client.post("/cherry/fill", data={"csrf": token, "name": "Box A", "text": "Naglfar Blueprint\t2"},
+                    headers={"x-requested-with": "fetch"})
+    d = r.json()
+    assert d["ok"] and d["row"] == {"name": "Box A", "kinds": 1, "units": 2, "copies": 2}
+    assert client.post("/cherry/fill", data={"csrf": token, "name": "Box A", "text": "zzz\t1"},
+                       headers={"x-requested-with": "fetch"}).json()["ok"] is False

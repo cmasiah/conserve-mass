@@ -131,17 +131,43 @@
 {% if boxes %}
 <table class="sortable" data-sort-key="cherry-boxes" data-page-size="15">
   <thead><tr><th data-sort="text">Container</th><th class="num" data-sort="num">Item types</th><th class="num" data-sort="num">Units</th><th class="num" data-sort="num">Copies</th><th data-sort="num" data-default="asc">Pasted</th><th></th></tr></thead>
-  <tbody>{% for b in boxes %}<tr class="{{ 'ch-empty-box' if not b.kinds }}">
-    <td data-v="{{ b.name }}">{{ b.name }}{% if not b.kinds %} <span class="pill warn small">empty</span>{% endif %}</td>
-    <td class="num" data-v="{{ b.kinds }}">{{ b.kinds }}</td><td class="num" data-v="{{ b.units }}">{{ '{:,}'.format(b.units) }}</td>
-    <td class="num" data-v="{{ b.copies }}">{{ b.copies }}</td>
-    <td class="small muted" data-v="{{ b.at.timestamp() if b.at else 0 }}">{{ b.at | delta(now) if b.at else 'never' }}</td>
+  <tbody>{% for b in boxes %}<tr class="{{ 'ch-empty-box' if not b.kinds }}" data-box="{{ b.name }}">
+    <td data-v="{{ b.name }}" data-c="name">{{ b.name }}{% if not b.kinds %} <span class="pill warn small">empty</span>{% endif %}</td>
+    <td class="num" data-v="{{ b.kinds }}" data-c="kinds">{{ b.kinds }}</td><td class="num" data-v="{{ b.units }}" data-c="units">{{ '{:,}'.format(b.units) }}</td>
+    <td class="num" data-v="{{ b.copies }}" data-c="copies">{{ b.copies }}</td>
+    <td class="small muted" data-c="at" data-v="{{ b.at.timestamp() if b.at else 0 }}">{{ b.at | delta(now) if b.at else 'never' }}</td>
     <td class="nowrap"><button type="button" class="btn small" data-fill="{{ b.name }}">Paste into</button>
       <form method="post" action="/cherry/boxes/remove" class="inline"><input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="id" value="{{ b.id }}"><button class="icon-btn" data-tip="Remove this container">✕</button></form></td>
   </tr>{% endfor %}</tbody>
 </table>
 {% else %}<div class="card empty">No containers yet.</div>{% endif %}
+<div id="fill-msg" class="small" role="status"></div>
 <script>
+(function () {
+  var f = document.getElementById('fill-form'), msg = document.getElementById('fill-msg');
+  f.addEventListener('submit', function (e) {
+    e.preventDefault();
+    var btn = f.querySelector('button.primary'); btn.disabled = true; msg.textContent = 'Saving…';
+    fetch(f.action, {method: 'POST', body: new URLSearchParams(new FormData(f)), headers: {'X-Requested-With': 'fetch'}})
+      .then(function (r) { return r.json(); })
+      .then(function (d) {
+        msg.textContent = d.msg; msg.className = 'small ' + (d.ok ? 'ok-text' : 'warn-text');
+        var tr = d.row && Array.prototype.find.call(document.querySelectorAll('tr[data-box]'), function (t) { return t.dataset.box === d.row.name; });
+        if (d.ok && !tr) { location.reload(); return; }
+        if (d.ok) {
+          ['kinds', 'units', 'copies'].forEach(function (k) {
+            var c = tr.querySelector('[data-c=' + k + ']'); c.dataset.v = d.row[k]; c.textContent = d.row[k].toLocaleString('en-US');
+          });
+          var n = tr.querySelector('[data-c=name] .pill'); if (n) n.remove();
+          tr.classList.remove('ch-empty-box');
+          var a = tr.querySelector('[data-c=at]'); a.textContent = 'just now'; a.dataset.v = Math.floor(Date.now() / 1000);
+          f.text.value = ''; f.name.value = ''; f.name.focus();
+        }
+      })
+      .catch(function () { msg.textContent = 'Save failed. Try again.'; msg.className = 'small warn-text'; })
+      .then(function () { btn.disabled = false; });
+  });
+})();
 document.querySelectorAll('[data-fill]').forEach(function (b) {
   b.addEventListener('click', function () {
     var f = document.getElementById('fill-form');
