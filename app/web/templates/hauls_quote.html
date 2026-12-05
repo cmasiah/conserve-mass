@@ -2,7 +2,7 @@
 {% block title %}Quote a job · {{ APP_NAME }}{% endblock %}
 {% block head %}<link rel="stylesheet" href="/static/jump.css?v={{ ASSET_V }}"><link rel="stylesheet" href="/static/hauls.css?v={{ ASSET_V }}">{% endblock %}
 {% block content %}
-<p class="small"><a href="/contracts?kind=bulk">← Hauls</a></p>
+<p class="small"><a href="/contracts?kind=bulk">← Contracts</a></p>
 <div class="toolbar"><h1 style="margin:0">Quote a job</h1>
   {% with active='quote', pilot=0 %}{% include "partials/planner_tabs.html" %}{% endwith %}</div>
 
@@ -47,6 +47,7 @@
 {% if res.timeline %}
 <section class="card" id="steps">
   <div class="sub">Instructions that match this price</div>
+  {% if res.fatigue %}<p class="small muted">Fatigue peaks at {{ res.fatigue.peak | round(0) | int }}m (red timer); {{ res.fatigue.cooldown_wait | round(0) | int }}m of waiting on cooldowns.{% for tp in res.fatigue.tips %} Pause {{ tp.wait }}m at {{ tp.at }} to finish {{ tp.saves | round(0) | int }}m sooner.{% endfor %}</p>{% endif %}
   <ol class="tl-list">
   {% for c in res.timeline %}
     <li class="tl-item tl-{{ c.kind }}"><span class="tl-dot">{{ c.n + 1 }}</span>

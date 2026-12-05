@@ -771,3 +771,13 @@ def locate_returns(db: Session) -> list[int]:
         else:
             unknown.append(ret.location_id)
     return unknown
+
+
+def waiting_count(db: Session) -> int:
+    """Courier contracts issued to the corp that nobody has accepted yet (and haven't expired):
+    the number on the Contracts item in the sidebar."""
+    from sqlalchemy import func, or_
+    now = utcnow()
+    return int(db.scalar(select(func.count(Contract.contract_id)).where(
+        Contract.type == "courier", Contract.status == "outstanding",
+        or_(Contract.date_expired.is_(None), Contract.date_expired > now))) or 0)

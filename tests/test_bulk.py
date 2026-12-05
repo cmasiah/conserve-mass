@@ -149,7 +149,7 @@ def test_bulk_pages_and_editing(client, seeded):
     job = seeded.scalars(select(BulkJob)).one()
 
     html = client.get("/contracts").text
-    assert "<h1>Hauls</h1>" in html and ">Couriers</a>" in html and "Bulk jobs" in html
+    assert "<h1>Contracts</h1>" in html and ">Couriers</a>" in html and "Bulk jobs" in html
     assert f"/contracts/bulk/{job.id}" in html and job.code in html   # bulk jobs listed with couriers
     assert client.get("/contracts/bulk", follow_redirects=False).status_code == 303
     page = client.get(f"/contracts/bulk/{job.id}").text

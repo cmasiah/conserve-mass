@@ -11,7 +11,7 @@ from app.db import get_db, utcnow
 from app.models import BulkJob, Contract, Customer, MapSystem
 from app.models.couriers import OPEN_STATUSES
 from app.security import require_csrf, require_user
-from app.services import bulk, hauls
+from app.services import bulk, hauls, sync_info
 from app.services.corps import home_corp
 from app.web.templating import flash, render
 
@@ -33,6 +33,13 @@ def _back(path: str) -> RedirectResponse:
 def _isk(text: str) -> float | None:
     from app.web.routes.bulk import _isk as parse
     return parse(text)
+
+
+@router.get("/contracts/waiting.json")
+def waiting_json(db: Session = Depends(get_db)):
+    """Polled by the sidebar: how many courier contracts are waiting to be accepted."""
+    from fastapi.responses import JSONResponse
+    return JSONResponse({"count": hauls.waiting_count(db)}, headers={"Cache-Control": "no-store"})
 
 
 @router.get("/contracts")
@@ -70,7 +77,8 @@ def hauls_page(request: Request, view: str = "active", kind: str = "all", q: str
     jobs_open = db.scalars(select(BulkJob).where(BulkJob.status.in_(hauls.OPEN))
                           .order_by(BulkJob.last_issued_at.desc())).all() if view == "inbox" else []
     return render(request, "hauls.html", rows=rows, view=view, kind=kind, q=q, now=utcnow(),
-                  inbox=box, jobs_open=jobs_open, requesters=bulk.requesters(db))
+                  inbox=box, jobs_open=jobs_open, requesters=bulk.requesters(db),
+                  sync_feeds=sync_info.feeds(db, "contracts"))
 
 
 @router.get("/contracts/bulk")
@@ -575,6 +583,7 @@ async def planner(request: Request, job: int = 0, frm: str = "", to: str = "",
         hp.attach_manifests(db, data, sel, pilots, taken)
         map_json, map_steps = hp.map_payload(db, data)
         data["timeline"] = hp.timeline(data)
+        data["fatigue_report"] = hp.fatigue_report(data)
         from app.services import prices as _prices
         _fids = {ft for c in data["timeline"] for ft in c.get("fuel", {})}
         fuel_px = _prices.jita_buy(db, _fids) if _fids else {}

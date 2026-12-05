@@ -454,7 +454,7 @@ def quote_jobs(db, jobs: list[tuple], *, pilots: list | None = None, contract_ty
     if local_isk:
         q = {**q, "finalQuoteIsk": _money(q["finalQuoteIsk"] + local_isk),
              "localTransfersIsk": _money(local_isk)}
-    out.update(quote=q, plan=data, timeline=hp.timeline(data))
+    out.update(quote=q, plan=data, timeline=hp.timeline(data), fatigue=hp.fatigue_report(data))
     return out
 
 

@@ -42,9 +42,21 @@ def fmt_jobs(jobs) -> str:
 
 templates.env.filters.update(isk=fmt_isk, m3=fmt_m3, dt=fmt_dt, delta=fmt_delta,
                              duration=fmt_duration, jobs=fmt_jobs)
+def _contracts_waiting() -> int:
+    """Sidebar count of courier contracts waiting to be accepted; 0 if the database is busy."""
+    try:
+        from app.db import session_scope
+        from app.services import hauls
+        with session_scope() as db:
+            return hauls.waiting_count(db)
+    except Exception:  # noqa: BLE001
+        return 0
+
+
 templates.env.globals.update(APP_NAME=APP_NAME, APP_VERSION=APP_VERSION,
                              WORK_STATUSES=WORK_STATUSES,
                              version_info=version.cached,  # cached only, never blocks
+                             contracts_waiting=_contracts_waiting,
                              # Changes with every build, so browsers fetch fresh CSS/icons
                              # after an update instead of reusing a stale cached copy.
                              ASSET_V=(version.GIT_SHA[:10] or APP_VERSION))

@@ -3,7 +3,7 @@
 {% block head %}<link rel="stylesheet" href="/static/hauls.css?v={{ ASSET_V }}">{% endblock %}
 {% block content %}
 {% from "partials/sync.html" import sync_now %}
-<p class="small"><a href="/contracts?kind=bulk">← Hauls</a></p>
+<p class="small"><a href="/contracts?kind=bulk">← Contracts</a></p>
 <div class="job-head">
   <div class="jh-name">
     <div class="small muted jh-sub">{% if job.issuer_name != job.requester %}via {{ job.issuer_name }} · {% endif %}{{ job.first_issued_at | dt }}{% if job.notes %} · {{ job.notes | truncate(80) }}{% endif %}</div>

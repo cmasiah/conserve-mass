@@ -10,7 +10,7 @@
   {% if c.kind == 'jump' %}
     <div><dt>Jump</dt><dd>{{ c.pilots | join(', ') }}{% if c.frm %} <span class="muted small">from {{ c.frm }} · {{ '%.2f' | format(c.ly) }} LY</span>{% endif %}</dd></div>
     {% if c.fit %}<div><dt>Fit</dt><dd class="fit"><span class="fit-badge {{ 'loaded' if c.loaded else 'empty' }}">{{ 'loaded' if c.loaded else 'empty' }}</span> {{ c.fit }}</dd></div>{% endif %}
-    <div><dt>Fatigue timer</dt><dd>{{ mins(c.timer) }} <span class="muted small">· fatigue {{ mins(c.fatigue) }}</span>{% if c.wait and c.wait >= 1 %} <span class="wait-text">· wait {{ mins(c.wait) }} first</span>{% endif %}</dd></div>
+    <div><dt>Timers</dt><dd><span title="The blue timer: how long before this fleet can jump again">cooldown {{ mins(c.timer) }}</span> <span class="muted small" title="The red timer after this jump. It counts down in real time; under 10 minutes counts as 10.">· fatigue {{ mins(c.fatigue) }}</span>{% if c.wait and c.wait >= 1 %} <span class="wait-text">· wait {{ mins(c.wait) }} first</span>{% endif %}</dd></div>
   {% endif %}
   {% if c.kind == 'gates' %}<div><dt>Gates</dt><dd>{{ c.gates if c.gates is not none else 'some' }} (no cyno there)</dd></div>{% endif %}
   {% if c.load %}<div><dt>Load</dt><dd>{{ c.m3 | m3 }}{% if c.per | length > 1 %} <span class="muted small">{% for n, m in c.per.items() %}{{ n }} {{ m | m3 }}{{ ' · ' if not loop.last }}{% endfor %}</span>{% endif %}</dd></div>{% endif %}
@@ -89,7 +89,7 @@
   <div class="pk-grid">
   {% for s in stops %}
     {% set on = s.key in picked %}{% set got = (s.contracts | length) - s.unaccepted %}
-    {% set pct = (100 * got / (s.contracts | length)) | round(0) | int if s.contracts else 100 %}
+    {% set pct = (100 * got / (s.contracts | length)) | round(0) | int if s.contracts else 0 %}   {# blue = contracts accepted; a one-off run has none, so it starts empty #}
     <div class="pk pk-pick {{ 'on' if on else 'off' }}" style="--fill: {{ pct }}%">
       <label class="pk-main" title="{{ s.place }} · {{ s.value | isk }}{{ ' · ' ~ (s.unaccepted ~ ' contract' ~ ('s' if s.unaccepted != 1) ~ ' to accept in game') if s.unaccepted }}. ">
         <input type="hidden" name="shown" value="{{ s.key }}"><input type="checkbox" name="stop" value="{{ s.key }}" {{ 'checked' if on }} class="pk-cb">
@@ -139,6 +139,20 @@
     <div><span class="v">{{ mins(t.minutes) }}</span><span class="l">flying time with waits</span></div>
     <div class="kpi-main"><span class="v">{{ price.total | isk }}</span><span class="l">total cost</span></div>
   </div>
+
+  {% set fr = data.fatigue_report %}
+  {% if fr %}
+  <div class="fatigue-box" id="fatigue">
+    <div class="sub">Jump fatigue</div>
+    <p class="small">{{ fr.jumps }} jumps. Fatigue (the red timer) peaks at <strong>{{ mins(fr.peak) }}</strong>, and {{ mins(fr.cooldown_wait) }} of the flight is spent waiting on cooldowns (the blue timer).
+      The plan ends with {{ mins(fr.end) }} of fatigue.{% if fr.to_ten > 0 %} <span title="Under 10 minutes, the next jump starts as if you had none">Wait {{ mins(fr.to_ten) }} more before the next run and it is under 10 minutes</span> ({{ mins(fr.to_zero) }} to clear it).{% endif %}</p>
+    {% for tp in fr.tips %}
+      <p class="small fatigue-tip">💡 Pause <strong>{{ tp.wait }}m</strong> at {{ tp.at }} before jumping to {{ tp.to }}: it finishes {{ tp.saves }}m sooner and fatigue peaks at {{ mins(tp.peak) }} instead of {{ mins(tp.peak_before) }}.</p>
+    {% endfor %}
+    {% if fr.tips | length > 1 %}<p class="small muted">Together: {{ fr.faster | round(0) | int }}m sooner, fatigue peaking at {{ mins(fr.peak_after) }}.</p>{% endif %}
+    {% if not fr.tips %}<p class="small muted">No pause gets this plan done sooner; flying straight through is fastest.</p>{% endif %}
+  </div>
+  {% endif %}
 
   <div class="plan-cols">
     <div id="price">
