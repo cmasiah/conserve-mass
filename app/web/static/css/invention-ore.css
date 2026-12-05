@@ -19,6 +19,7 @@
 
 /* KPI strip with amber corner ticks */
 .ore-hud .ore-kpis { display: grid; grid-template-columns: repeat(4, 1fr); gap: 1px; margin-bottom: 1rem; }
+.ore-hud .ore-kpis-3 { grid-template-columns: repeat(3, 1fr); margin: 1rem 0; }
 .ore-hud .ore-kpi { position: relative; display: flex; flex-direction: column; gap: .3rem; padding: 1rem 1.2rem; background: var(--panel); border: 1px solid var(--line); border-radius: 2px;
   background-image:
     linear-gradient(var(--amber), var(--amber)), linear-gradient(var(--amber), var(--amber)),

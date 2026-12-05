@@ -43,6 +43,18 @@
   });
   form.addEventListener('submit', e => { e.preventDefault(); fromForm(null); });
 
+  // forms inside a swapped-in panel (the research calculator) recalculate that panel in place
+  const panelForm = f => { const p = new URLSearchParams(new FormData(f)); for (const [k, v] of [...p]) if (v === '') p.delete(k);
+    const a = document.activeElement, name = a && a.name, pos = a && a.selectionStart;
+    load(f.dataset.get + '?' + p.toString(), f.dataset.target).then(() => {     // the panel was rebuilt: keep typing where you were
+      const n = name && document.querySelector('.ore-rform [name="' + name + '"]');
+      if (n && a.tagName === 'INPUT') { n.focus(); try { n.setSelectionRange(pos, pos); } catch (_) {} }
+    }); };
+  document.addEventListener('change', e => { const f = e.target.closest('.ore-rform'); if (f) panelForm(f); });
+  document.addEventListener('input', e => { const f = e.target.closest('.ore-rform'); if (!f || e.target.tagName !== 'INPUT') return;
+    clearTimeout(timer); timer = setTimeout(() => panelForm(f), 300); });
+  document.addEventListener('submit', e => { if (e.target.closest('.ore-rform')) { e.preventDefault(); panelForm(e.target); } });
+
   document.addEventListener('click', e => {
     const set = e.target.closest('[data-set]');                 // a decryptor row picks that decryptor
     if (set) {

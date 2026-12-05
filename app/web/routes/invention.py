@@ -5,13 +5,14 @@ from sqlalchemy.orm import Session
 
 from app.db import get_db, session_scope, utcnow
 from app.security import require_user
-from app.services import industry, invention_advisor as adv, invention_scan as scan
+from app.services import industry, invention_advisor as adv, invention_scan as scan, research_cost as rc
 from app.web.templating import render
 
 router = APIRouter(prefix="/industry/invention", dependencies=[Depends(require_user)])
 
 PRESETS = (("ships", "High-Margin T2 Ships"), ("modules", "Fast-Turnover Modules / Rigs"),
            ("research", "Idle Slot BPO Research"))
+EXTRA = (("/industry/invention/research", "Blank BPO Research Cost"),)
 
 
 def _num(v: str | None, lo: float, hi: float) -> float | None:
@@ -42,7 +43,7 @@ def _kpi(db: Session) -> dict:
 
 @router.get("")
 async def page(request: Request, bp: int = 0, db: Session = Depends(get_db)):
-    return render(request, "invention_advisor.html", presets=PRESETS, bps=adv.invention_blueprints(db),
+    return render(request, "invention_advisor.html", presets=PRESETS, extra=EXTRA, bps=adv.invention_blueprints(db),
                   chars=_chars(db), decs=adv.decryptors(db), defaults=adv.DEFAULTS, bp=bp,
                   kpi=_kpi(db), now=utcnow())
 
@@ -76,3 +77,19 @@ async def preset(request: Request, name: str = "ships", basis: str = "jita", db:
         rows = await scan.rank(session_scope, name, basis if basis in adv.BASES else "jita")
     return render(request, "partials/invention_preset.html", kind=name, label=dict(PRESETS)[name],
                   rows=rows, slots=slots, gaps=gaps, kpi=_kpi(db), now=utcnow())
+
+
+@router.get("/research")
+async def research(request: Request, bp: int = 0, char: int = 0, price: str | None = None,
+                   metallurgy: str | None = None, research: str | None = None, advind: str | None = None,
+                   tbonus: str | None = None, cbonus: str | None = None, tax: str | None = None,
+                   index: str | None = None, db: Session = Depends(get_db)):
+    manual = {}
+    for k, v in (("metallurgy", metallurgy), ("research", research), ("advind", advind)):
+        n = _num(v, 0, 5)
+        if n is not None:
+            manual[k] = int(n)
+    ev = rc.evaluate(db, bp, char or None, manual, _num(price, 0, 1e13) or 0.0, _num(tbonus, 0, 100) or 0.0,
+                     _num(cbonus, 0, 100) or 0.0, _num(tax, 0, 100) or 0.0, _num(index, 0, 100)) if bp else None
+    return render(request, "partials/invention_research.html", rs=ev, ev=None, bps=rc.researchable(db), chars=_chars(db),
+                  bp=bp, q=dict(request.query_params), kpi=_kpi(db), now=utcnow())

@@ -16,6 +16,7 @@
     {% for key, label in presets %}
     <button type="button" class="ore-preset" data-get="/industry/invention/preset?name={{ key }}" data-target="#inv-main">{{ label }}</button>
     {% endfor %}
+    {% for url, label in extra %}<button type="button" class="ore-preset" data-get="{{ url }}" data-target="#inv-main">{{ label }}</button>{% endfor %}
   </nav>
 
   <form class="ore-form" id="inv-form" method="get" action="/industry/invention/calc"

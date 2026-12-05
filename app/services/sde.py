@@ -25,8 +25,8 @@ from app.services.jump import (SDE_LATEST_URL, SDE_ZIP_URL, _central_dir, _get_j
 log = logging.getLogger(__name__)
 
 STATUS_KEY = "mfg:sde_status"
-SCHEMA = 2          # bump when the import reads more of CCP's data (2: reprocessing)
-ACTIVITIES = ("manufacturing", "reaction", "invention", "copying")
+SCHEMA = 3          # bump when the import reads more of CCP's data (2: reprocessing, 3: research times)
+ACTIVITIES = ("manufacturing", "reaction", "invention", "copying", "research_material", "research_time")
 UA = {"User-Agent": "conserve-mass-ops"}
 
 # Decryptor dogma attributes.

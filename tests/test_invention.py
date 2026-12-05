@@ -129,3 +129,46 @@ def test_ore_css_is_fully_scoped_and_fonts_are_shipped_locally():
     for f in re.findall(r'url\("\.\./fonts/([^"]+)"\)', text):
         assert (root / "fonts" / f).exists()
     assert "googleapis" not in text and "#0b0c0e" in text and "Rajdhani" in text and "JetBrains Mono" in text
+
+
+def _seed_research(db):
+    from app.models.manufacturing import AdjustedPrice, SdeActivity
+    _seed(db)
+    db.add_all([SdeActivity(blueprint_type_id=T2BP, activity="research_material", time=210),
+                SdeActivity(blueprint_type_id=T2BP, activity="research_time", time=420)])
+    db.merge(AdjustedPrice(type_id=34, adjusted=10.0))
+    db.commit()
+
+
+def test_research_time_and_fee_follow_the_level_table(seeded):
+    from app.services import research_cost as rc
+    _seed_research(seeded)
+    ev = rc.evaluate(seeded, T2BP, None, {"metallurgy": 0, "research": 0, "advind": 0}, price=1_000_000, index_pct=2.0)
+    # ME 0->10 takes base x 256000/105; TE the same on its own base time
+    assert ev["me_s"] == pytest.approx(210 * 256000 / 105)
+    assert ev["te_s"] == pytest.approx(420 * 256000 / 105)
+    assert ev["plan"].te[-1].shown == 20 and ev["plan"].me[-1].shown == 10
+    assert ev["parallel_s"] == ev["te_s"] and ev["serial_s"] == pytest.approx(ev["me_s"] + ev["te_s"])
+    # EIV 10 000 (1000 x 10); fee = EIV x index x 2% x ratio, plus the 4% SCC surcharge on EIV x 2% x ratio
+    ratio = 256000 / 105
+    per = 10_000 * 0.02 * ratio
+    assert ev["plan"].me[-1].cum_isk == pytest.approx(per * 0.02 + per * 0.04)
+    assert ev["total"] == pytest.approx(ev["fees"] + 1_000_000)
+
+
+def test_research_skills_and_bonuses_cut_time_and_cost(seeded):
+    from app.services import research_cost as rc
+    _seed_research(seeded)
+    a = rc.evaluate(seeded, T2BP, None, {"metallurgy": 0, "research": 0, "advind": 0}, index_pct=2.0)
+    b = rc.evaluate(seeded, T2BP, None, {"metallurgy": 5, "research": 5, "advind": 5}, time_bonus=20, cost_bonus=50, index_pct=2.0)
+    assert b["me_s"] == pytest.approx(a["me_s"] * 0.75 * 0.85 * 0.8)
+    assert b["te_s"] == pytest.approx(a["te_s"] * 0.75 * 0.85 * 0.8)
+    assert b["fees"] < a["fees"]
+
+
+def test_research_panel_renders_and_asks_for_the_data_when_missing(client, seeded):
+    _seed_research(seeded)
+    r = client.get(f"/industry/invention/research?bp={T2BP}&price=2000000&index=2")
+    assert r.status_code == 200 and "True cost" in r.text and "Both in parallel" in r.text
+    assert client.get("/industry/invention/research").status_code == 200
+    assert "Blank BPO Research Cost" in client.get("/industry/invention").text
