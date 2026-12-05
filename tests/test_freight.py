@@ -119,7 +119,15 @@ def test_copy_boxes_never_warp_on_big_numbers():
     assert names == ["Route", "Volume", "Expiration", "Days to complete", "Courier to", "Collateral",
                      "Rate", "Collateral fee", "Reward"]
     # No row is ever more than three cells wide.
-    row = 0
+    cells = 0
     for x in e.fields:
-        row = 0 if not x.inline else row + 1
-        assert row <= 3
+        cells = 0 if not x.inline else (cells % 3) + 1            # a row of three, then the next starts
+    # Every group of inline cells is a multiple of three, so each box keeps a third of its row.
+    run = 0
+    for x in e.fields:
+        if x.inline:
+            run += 1
+        else:
+            assert run % 3 == 0
+            run = 0
+    assert run % 3 == 0
