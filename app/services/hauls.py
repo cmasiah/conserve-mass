@@ -774,10 +774,19 @@ def locate_returns(db: Session) -> list[int]:
 
 
 def waiting_count(db: Session) -> int:
-    """Courier contracts issued to the corp that nobody has accepted yet (and haven't expired):
-    the number on the Contracts item in the sidebar."""
+    """The number on the Contracts item in the sidebar: things waiting on you.
+    Each unaccepted courier counts one; a bulk job counts one however many contracts it
+    holds (14 linked hauls = 1) while nothing in it has been accepted; and each outstanding
+    contract sitting in the Inbox (buy orders and other one-offs) counts one."""
     from sqlalchemy import func, or_
+    from app.services import bulk
+    from app.services.corps import home_corp
     now = utcnow()
-    return int(db.scalar(select(func.count(Contract.contract_id)).where(
-        Contract.type == "courier", Contract.status == "outstanding",
-        or_(Contract.date_expired.is_(None), Contract.date_expired > now))) or 0)
+    live = or_(Contract.date_expired.is_(None), Contract.date_expired > now)
+    couriers = int(db.scalar(select(func.count(Contract.contract_id)).where(
+        Contract.type == "courier", Contract.status == "outstanding", live)) or 0)
+    jobs = int(db.scalar(select(func.count(BulkJob.id)).where(BulkJob.status == "new")) or 0)
+    corp = home_corp(db)
+    box = sum(1 for c in inbox(db, corp.corporation_id if corp else None, bulk._allowed(db))
+              if c.status == "outstanding" and (c.date_expired is None or c.date_expired > now))
+    return couriers + jobs + box

@@ -71,7 +71,7 @@
       {{ item('/hauling', 'Dashboard', 'dashboard', p.startswith('/hauling')) }}
       {% set waiting = contracts_waiting() %}
       {{ item('/contracts', 'Contracts', 'contracts', p.startswith('/contracts'),
-              '<span class="nav-count" data-waiting title="Courier contracts waiting to be accepted"' ~ ('' if waiting else ' hidden') ~ '>' ~ waiting ~ '</span>') }}
+              '<span class="nav-count" data-waiting title="Waiting on you: couriers, bulk jobs, inbox contracts"' ~ ('' if waiting else ' hidden') ~ '>' ~ waiting ~ '</span>') }}
       {{ item('/customers', 'Customers', 'customers', p.startswith('/customers')) }}
       {{ item('/jump', 'Jump Planner', 'jump', p.startswith('/jump')) }}
     {% endcall %}

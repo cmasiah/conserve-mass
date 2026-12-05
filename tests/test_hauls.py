@@ -475,3 +475,17 @@ def test_each_delivery_tracks_items_to_its_own_drop_off(client, seeded, monkeypa
     assert ab_row["returned"] == 2000 and row("Microwarpdrive")[1]["returned"] == 0
     page = client.get(f"/contracts/bulk/{job.id}").text
     assert "Deliveries" in page and "C-N4OD" in page and "contracted back" in page
+
+
+def test_sidebar_number_counts_couriers_one_per_bulk_job_and_each_inbox_contract(db, monkeypatch):
+    """2 couriers + 14 linked hauls (1 job) + 4 paid orders in the inbox = 7."""
+    from app.services import hauls
+    from tests.test_contract_sync import raw_contract
+    _map(db)
+    rows = [raw_contract(contract_id=900), raw_contract(contract_id=901)]               # couriers
+    rows += [bulk_raw(100 + i, 5001, 30 - i) for i in range(14)]                         # one burst = one job
+    rows += [bulk_raw(200 + i, 5002, 20, price=1_000_000.0) for i in range(4)]           # paid: inbox
+    _store(db, rows)
+    _sync(db, monkeypatch)
+    assert len(_jobs(db)) == 1
+    assert hauls.waiting_count(db) == 2 + 1 + 4
