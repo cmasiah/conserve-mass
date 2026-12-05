@@ -9,6 +9,8 @@ the write released before the next ESI call.
 """
 from __future__ import annotations
 
+from datetime import timedelta
+
 import json
 import logging
 
@@ -17,7 +19,7 @@ from sqlalchemy.orm import Session
 
 from app.db import session_scope, utcnow
 from app.esi import client as esi
-from app.models import MarketBest, MarketOrder, PiColony, WalletJournal, WalletTransaction
+from app.models import MarketBest, MarketOrder, PiColony, WalletBalance, WalletJournal, WalletTransaction
 from app.services.industry import _corp_get, _tokens_with, _tracked_corp_ids
 
 log = logging.getLogger(__name__)
@@ -71,9 +73,28 @@ def store_journal(db: Session, owner_type: str, owner_id: int, rows: list[dict],
             id=r["id"], owner_type=owner_type, owner_id=owner_id, division=division,
             date=_dt(r["date"]), ref_type=(r.get("ref_type") or "")[:48], amount=r.get("amount") or 0.0,
             context_id=r.get("context_id"), context_id_type=(r.get("context_id_type") or "")[:32],
-            description=(r.get("description") or "")[:300]))
+            description=(r.get("description") or "")[:300], balance=r.get("balance")))
         n += 1
     return n
+
+
+SNAPSHOT_EVERY = timedelta(hours=6)
+
+
+def record_balance(db: Session, owner_type: str, owner_id: int, division: int, balance) -> bool:
+    """Keep a balance snapshot when it changed, or when the last one is old enough that the
+    history would otherwise have a gap."""
+    if balance is None:
+        return False
+    now = utcnow()
+    last = db.scalar(select(WalletBalance).where(
+        WalletBalance.owner_type == owner_type, WalletBalance.owner_id == owner_id,
+        WalletBalance.division == division).order_by(WalletBalance.at.desc()).limit(1))
+    if last is not None and last.balance == float(balance) and now - last.at < SNAPSHOT_EVERY:
+        return False
+    db.add(WalletBalance(owner_type=owner_type, owner_id=owner_id, division=division, at=now,
+                         balance=float(balance)))
+    return True
 
 
 async def sync_wallets() -> None:
@@ -82,6 +103,11 @@ async def sync_wallets() -> None:
             cid = t.character_id
             try:
                 token = await esi.access_token(db, cid)
+                try:
+                    record_balance(db, "character", cid, 0, await esi.get(f"/characters/{cid}/wallet", token=token))
+                except esi.EsiError as e:
+                    log.info("Wallet balance for %s unavailable: %s", cid, e)
+                db.commit()
                 tx = await esi.get_cached_paged(db, f"wallet:tx:char:{cid}",
                                                 f"/characters/{cid}/wallet/transactions",
                                                 token=token, paged=False)
@@ -97,6 +123,15 @@ async def sync_wallets() -> None:
                 log.warning("Wallet sync failed for %s: %s", cid, e)
                 db.commit()
         for corp_id in _tracked_corp_ids(db):
+            try:
+                bal = await _corp_get(db, corp_id, SCOPE_CORP_WALLET, f"wallet:bal:corp:{corp_id}",
+                                      f"/corporations/{corp_id}/wallets", paged=False)
+                for w in (bal.data if bal is not None and isinstance(bal.data, list) else []):
+                    record_balance(db, "corporation", corp_id, int(w.get("division") or 0), w.get("balance"))
+                db.commit()
+            except esi.EsiError as e:
+                log.warning("Corp wallet balances %s failed: %s", corp_id, e)
+                db.commit()
             for div in CORP_DIVISIONS:
                 try:
                     tx = await _corp_get(db, corp_id, SCOPE_CORP_WALLET, f"wallet:tx:corp:{corp_id}:{div}",

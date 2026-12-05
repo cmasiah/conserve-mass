@@ -31,4 +31,5 @@ class CherryAsset(Base):
     quantity: Mapped[int] = mapped_column(BigInteger)
     division: Mapped[int | None] = mapped_column(Integer)
     place: Mapped[str] = mapped_column(String(200), default="")
+    source: Mapped[str] = mapped_column(String(8), default="esi", server_default="esi")   # esi | paste
     updated_at: Mapped[datetime] = mapped_column(UTCDateTime, default=utcnow)

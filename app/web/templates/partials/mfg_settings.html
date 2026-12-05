@@ -130,8 +130,8 @@
   </div>
   {% if h.structures %}
   <table class="mfg-table struct-table" data-nosort>
-    <colgroup><col class="c-name"><col class="c-use"><col class="c-rig"><col class="c-rig"><col class="c-tax"><col><col class="c-x"></colgroup>
-    <thead><tr><th>Structure</th><th>Used for</th><th>ME rig</th><th>TE rig</th><th class="num">Tax</th><th>Rigs cover</th><th></th></tr></thead>
+    <colgroup><col class="c-name"><col class="c-use"><col class="c-rig"><col class="c-rig"><col class="c-rig"><col class="c-tax"><col><col class="c-x"></colgroup>
+    <thead><tr><th>Structure</th><th>Used for</th><th>ME rig</th><th>TE rig</th><th>Research rigs</th><th class="num">Tax</th><th>Rigs cover</th><th></th></tr></thead>
     <tbody>
     {% for r in h.structures %}{% set kind = kinds[r.structure_id] %}{% set refinery = calc.STRUCTURES.get(kind, ('',))[0] == 'refinery' %}{% set fid = 'sf-' ~ (r.structure_id | string | replace('-', 'm')) %}
       <tr><td><strong>{{ r.name }}</strong><div class="small muted">{{ kind or 'Unknown type' }}{% if r.added_by_hand %} · by hand{% endif %}</div>
@@ -144,6 +144,7 @@
           </form></td>
         <td><select name="me_rig" form="{{ fid }}" aria-label="ME rig">{% for t in ('none', 't1', 't2') %}<option value="{{ t }}" {{ 'selected' if r.me_rig == t }}>{{ 'None' if t == 'none' else t | upper }}</option>{% endfor %}</select></td>
         <td><select name="te_rig" form="{{ fid }}" aria-label="TE rig">{% for t in ('none', 't1', 't2') %}<option value="{{ t }}" {{ 'selected' if r.te_rig == t }}>{{ 'None' if t == 'none' else t | upper }}</option>{% endfor %}</select></td>
+        <td><select name="research_rig" form="{{ fid }}" aria-label="Research rigs" title="ME/TE research rigs (Accelerator and Cost Optimization): T1 cuts research time 20% and cost 10%, T2 24% and 12%, times the system's security multiplier. Used by the blank-BPO research calculator.">{% for t in ('none', 't1', 't2') %}<option value="{{ t }}" {{ 'selected' if r.research_rig == t }}>{{ 'None' if t == 'none' else t | upper }}</option>{% endfor %}</select></td>
         <td class="num"><span class="tax-in"><input class="qty tiny" name="tax" form="{{ fid }}" value="{{ '%g' | format(r.tax) }}" inputmode="decimal" aria-label="Facility tax">%</span></td>
         <td><div class="fams">{% for k, label in (rfamilies if refinery else families).items() %}
           <label class="fam"><input type="checkbox" name="families" value="{{ k }}" form="{{ fid }}" {{ 'checked' if k in structure_families[r.structure_id] }}> {{ label }}</label>{% endfor %}</div></td>

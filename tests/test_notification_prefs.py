@@ -177,3 +177,13 @@ def test_reminder_stays_quiet_without_a_time_zone(db):
     from datetime import datetime
     from app.services import reminders
     assert not reminders.free_skillpoints(db, datetime(2026, 12, 1, 15, 0))
+
+
+from tests.test_characters import client, seeded      # noqa: E402,F401
+from tests.test_manufacturing import _as_logged_in_pilot   # noqa: E402,F401  (page runs as the test pilot)
+
+
+def test_notification_page_has_three_presets_and_one_fine_tune_drawer(client, seeded):
+    page = client.get("/settings/notifications").text
+    assert page.count("data-preset=") == 3 and "Essentials" in page and "Quiet" in page
+    assert page.count('class="hud-drawer"') == 1 and "Fine-tune" in page

@@ -349,8 +349,12 @@ def sso_catalog() -> list[dict]:
     blurbs = {"personal": "Any corp, no roles needed. Reads only the character's own data.",
               "industry": "Member access plus the corp's contracts, jobs, blueprints and hangars. "
                           "Needs in-game roles."}
+    from app.esi.sso import DIRECTOR_CATALOG, MEMBER_CATALOG
+    # Director+ shows what it adds on its own first, then everything the Member role includes.
+    sections = {"personal": [("", MEMBER_CATALOG)],
+                "industry": [("Director+ adds", DIRECTOR_CATALOG), ("Member roles", MEMBER_CATALOG)]}
     return [{"profile": p, "label": PROFILE_LABELS[p], "blurb": blurbs[p],
-             "groups": PROFILE_CATALOG[p], "count": len(full_scopes(p))}
+             "sections": sections[p], "count": len(full_scopes(p))}
             for p in ("personal", "industry")]
 
 
@@ -643,10 +647,9 @@ def delete_character(request: Request, character_id: int, csrf: str = Form(""),
 @router.get("/system")
 async def system(request: Request, db: Session = Depends(get_db)):
     s = get_settings()
-    syncs = db.scalars(select(SyncState)).all()
     backups = sorted(s.backup_dir.glob("conserve-mass-*.db"), reverse=True)[:5] \
         if s.backup_dir.exists() else []
-    return render(request, "system.html", syncs=syncs, backups=backups,
+    return render(request, "system.html", backups=backups,
                   settings=s, bot_ready=bot.is_ready_for_dm(), bot_configured=bot.configured,
                   ver=await version.check(), upd=updater.status(), now=utcnow(),
                   esi_usage=esi_usage.summary(), esi_expected=sync_info.expected_per_hour(db),
@@ -731,6 +734,19 @@ def sync_now(request: Request, csrf: str = Form(""), back: str = Form(""), db: S
     trigger_sync_now()
     flash(request, sync_info.pressed_message(db, "contracts"))
     return _redirect(back if back.startswith("/") and not back.startswith("//") else "/hauling")
+
+
+@router.post("/system/structures/all/{action}")
+def structure_bulk(action: str, request: Request, csrf: str = Form(""), db: Session = Depends(get_db)):
+    """Every unnamed structure at once: stop asking, or try all again."""
+    require_csrf(request, csrf)
+    from app.services import structures
+    if action == "stop":
+        flash(request, f"Stopped asking about {structures.stop_all(db)} structures.")
+    elif action == "retry":
+        flash(request, f"{structures.try_all(db)} structures will be asked about again on the next sync.")
+    db.commit()
+    return _redirect("/system#structures")
 
 
 @router.post("/system/structures/{location_id}/{action}")

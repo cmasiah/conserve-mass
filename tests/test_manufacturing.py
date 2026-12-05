@@ -1405,7 +1405,7 @@ def test_tasks_live_in_the_side_dock_and_follow_the_plan(client, seeded, monkeyp
     page = client.get("/industry/manufacturing").text
     # One home: the dock's Tasks tab and pane; the old Production section is gone.
     assert 'data-dock="tasks"' in page and 'data-pane-id="tasks"' in page and '<section class="card" id="tasks"' not in page
-    assert "dock-tab beckon" in page
+    assert "beckon" not in page                 # no glow or bounce; the tab just carries its count
     tasks = {t.kind: t for t in seeded.scalars(select(MfgTask))}
     assert {"shop", "bp"} <= set(tasks) and tasks["shop"].status == "open"
     n_tasks = len(list(seeded.scalars(select(MfgTask))))
@@ -1426,7 +1426,7 @@ def test_tasks_live_in_the_side_dock_and_follow_the_plan(client, seeded, monkeyp
     seeded.expire_all()
     assert not list(seeded.scalars(select(MfgTask).where(MfgTask.status == "open")))
     page = client.get("/industry/manufacturing").text
-    assert "dock-tab beckon" not in page
+    assert "beckon" not in page
 
 
 def test_next_button_goes_where_the_work_is(client, seeded, monkeypatch):
@@ -1883,3 +1883,21 @@ def test_job_sheet_lists_every_job_per_character_and_follows_the_split(client, s
     assert all(l["where"] for l in two["people"][0]["jobs"]) and all(l["of"] >= 1 for l in split)
     page = client.get("/industry/manufacturing").text
     assert 'id="sop"' in page and "Job sheet" in page and "Install each job in the order" in page
+
+
+def test_a_mistyped_sell_price_can_be_undone_or_purged(client, seeded, monkeypatch):
+    from app.services import mfg_supply as supply
+    csrf = _naglfar_x2(client, seeded, monkeypatch)
+    for v in ("3.2b", "35b"):                       # the second one is the typo
+        client.post("/industry/manufacturing/note", data={"csrf": csrf, "kind": "sell", "type_id": HULL, "value": v})
+    seeded.expire_all()
+    assert supply.latest_notes(seeded, "sell")[HULL].value == 35e9
+    r = client.post("/industry/manufacturing/note/undo", data={"csrf": csrf, "kind": "sell", "type_id": HULL}, follow_redirects=False)
+    assert "tab=prices" in r.headers["location"]
+    seeded.expire_all()
+    assert supply.latest_notes(seeded, "sell")[HULL].value == 3.2e9      # the earlier price counts again
+    page = client.get("/industry/manufacturing?tab=prices").text
+    assert "Purge" in page and "Undo" in page
+    client.post("/industry/manufacturing/note/purge", data={"csrf": csrf, "kind": "sell", "type_id": HULL})
+    seeded.expire_all()
+    assert HULL not in supply.latest_notes(seeded, "sell") and not supply.history(seeded, "sell", HULL)

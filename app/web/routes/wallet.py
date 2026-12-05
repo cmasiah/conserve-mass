@@ -1,0 +1,25 @@
+"""Wallet: personal and corp balances, history, and income by area."""
+from fastapi import APIRouter, Depends, Request
+from sqlalchemy.orm import Session
+
+from app.db import get_db, utcnow
+from app.security import require_user
+from app.services import wallet as svc
+from app.web.templating import render
+
+router = APIRouter(dependencies=[Depends(require_user)])
+
+
+@router.get("/wallet")
+def page(request: Request, range: str = "30d", who: str = "all", db: Session = Depends(get_db)):
+    days = dict(svc.RANGES).get(range, 30)
+    range = range if range in dict(svc.RANGES) else "30d"
+    who = who if who in dict(svc.SCOPES) else "all"
+    ws = svc.wallets(db)
+    pts = svc.series(db, days, who)
+    fl = svc.flows(db, days, who)
+    every = svc.series(db, 0, who)
+    return render(request, "wallet.html", ranges=[r for r, _ in svc.RANGES], scopes=svc.SCOPES, range=range, who=who,
+                  wallets=ws, tot=svc.totals(ws), chart=svc.chart(pts), flows=fl, months=svc.monthly(db, who),
+                  career=svc.career(db, every), journal=svc.journal(db, days, who), start=pts[0] if pts else None,
+                  end=pts[-1] if pts else None, now=utcnow())

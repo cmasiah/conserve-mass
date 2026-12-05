@@ -29,14 +29,18 @@
         <span class="small muted">{{ c.count }} permissions</span></div>
       <p class="role-blurb">{{ c.blurb }}</p>
       <details class="scope-list">
-        <summary>ESI permissions</summary>
+        <summary>Change ESI scopes</summary>
         <div class="scope-scroll">
-        {% for label, rows in c.groups %}
-          <div class="scope-group">{{ label }}</div>
-          {% for sc, why in rows %}
-          <label class="scope-row"><input type="checkbox" name="scope" value="{{ sc }}" checked>
-            <span>{{ why }}</span><code>{{ sc }}</code></label>
+        {% for title, groups in c.sections %}
+          <div class="scope-box">{% if title %}<div class="scope-box-h">{{ title }}</div>{% endif %}
+          {% for label, rows in groups %}
+            <div class="scope-group">{{ label }}</div>
+            {% for sc, why in rows %}
+            <label class="scope-row"><input type="checkbox" name="scope" value="{{ sc }}" checked>
+              <span>{{ why }}</span><code>{{ sc }}</code></label>
+            {% endfor %}
           {% endfor %}
+          </div>
         {% endfor %}
         </div>
       </details>
@@ -260,15 +264,13 @@
 {% set need_relink = implants.values() | rejectattr('has_implants_scope') | list %}
 {% if need_relink %}
 <div class="card relink-card">
-  <strong>Implants and clones need two extra ESI scopes.</strong> {{ need_relink | length }} character{{ 's' if need_relink | length != 1 }} don't have them yet.
-  <ol class="small">
-    <li>At <a href="https://developers.eveonline.com/applications" target="_blank" rel="noopener">developers.eveonline.com</a>, open this app and tick
-      <span class="mono">esi-clones.read_implants.v1</span> and <span class="mono">esi-clones.read_clones.v1</span>, then save.
-      <span class="muted">Skip this and EVE answers with an "invalid_scope" error page.</span></li>
-    <li>Link the characters again with implants:
-      <a class="btn small" href="/characters/onboard/start?profile=personal&clones=1">⚡ Bulk link Members</a>
-      <a class="btn small" href="/characters/onboard/start?profile=industry&clones=1">⚡ Bulk link Director+</a></li>
-  </ol>
+  <div class="toolbar"><strong>{{ need_relink | length }} character{{ 's' if need_relink | length != 1 }} need implant scopes</strong><span class="spacer"></span>
+    <a class="btn small" href="/characters/onboard/start?profile=personal&clones=1">⚡ Bulk link Members</a>
+    <a class="btn small" href="/characters/onboard/start?profile=industry&clones=1">⚡ Bulk link Director+</a></div>
+  <details class="hud-drawer"><summary>How</summary><div class="hud-drawer-body block">
+    On <a href="https://developers.eveonline.com/applications" target="_blank" rel="noopener">developers.eveonline.com</a> tick
+    <span class="mono">esi-clones.read_implants.v1</span> and <span class="mono">esi-clones.read_clones.v1</span> first, or EVE shows an "invalid_scope" error.
+  </div></details>
 </div>
 {% endif %}
 {% endif %}
@@ -347,7 +349,7 @@
   </tbody>
 </table>
 {% endif %}
-{% if tab in ('implants', 'skills', 'queues') and hidden %}<p class="small muted">{{ hidden }} character{{ 's' if hidden != 1 }} with Skills tracking off {{ 'are' if hidden != 1 else 'is' }} not listed (Characters tab › Tracking).</p>{% endif %}
+{% if tab in ('implants', 'skills', 'queues') and hidden %}<p class="small muted">{{ hidden }} hidden · Skills tracking off</p>{% endif %}
 
 </section>
 </div>

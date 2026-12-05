@@ -15,6 +15,7 @@ PILOT = 2117000001
 
 def _routes():
     return {
+        ("GET", f"/characters/{PILOT}/wallet"): 2.5e9,
         ("GET", f"/characters/{PILOT}/wallet/transactions"): [
             {"transaction_id": 1, "date": "2026-11-29T10:00:00Z", "type_id": 34, "quantity": 1000,
              "unit_price": 4.5, "is_buy": True, "location_id": JITA44, "journal_ref_id": 11},
@@ -58,6 +59,8 @@ def test_wallet_orders_and_planets_sync(db, fake):
     db.expire_all()
     assert db.scalar(select(func.count()).select_from(WalletTransaction)) == 2
     assert db.get(WalletJournal, 22).context_id == 501
+    from app.models import WalletBalance
+    assert [b.balance for b in db.scalars(select(WalletBalance))] == [2.5e9]       # one snapshot per sync that changed it
     o = db.get(MarketOrder, 77)
     assert o.price == 3.5e9 and not o.is_buy and o.character_id == PILOT
     b = db.get(MarketBest, (JITA44, 2001))

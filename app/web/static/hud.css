@@ -310,13 +310,21 @@
 .hud .role-box { display: flex; flex-direction: column; gap: .6rem; padding: 1rem 1.1rem; border: 1px solid var(--hud-line); border-radius: 14px; background: rgba(15, 23, 42, .6); }
 .hud .role-head { display: flex; align-items: center; gap: .7rem; }
 .hud .role-blurb { margin: 0; font-size: .88rem; color: var(--hud-dim); }
-.hud .scope-list summary { cursor: pointer; font-size: .8rem; letter-spacing: .1em; text-transform: uppercase; color: var(--hud-dim); padding: .2rem 0; }
+.hud .scope-list summary { display: inline-flex; align-items: center; gap: .4rem; cursor: pointer; font-size: .8rem; color: var(--hud-cyan); padding: .25rem .7rem; border: 1px solid var(--hud-line); border-radius: 999px; list-style: none; user-select: none; }
+.hud .scope-list summary::-webkit-details-marker { display: none; }
+.hud .scope-list summary::after { content: "▾"; font-size: .7rem; transition: transform .15s; }
+.hud .scope-list[open] summary::after { transform: rotate(180deg); }
+.hud .scope-list summary:hover { border-color: var(--hud-cyan); background: rgba(56, 189, 248, .08); }
+.hud .scope-box { margin: 0 0 .6rem; padding: .4rem .6rem .5rem; border: 1px solid var(--hud-line); border-radius: 10px; background: rgba(15, 23, 42, .55); }
+.hud .scope-box:last-child { margin-bottom: 0; }
+.hud .scope-box-h { font-size: .8rem; font-weight: 700; color: #e6e8eb; padding-bottom: .15rem; border-bottom: 1px solid var(--hud-line); }
 .hud .scope-scroll { max-height: 250px; overflow-y: auto; margin-top: .4rem; padding: .4rem .6rem; border: 1px solid var(--hud-line); border-radius: 10px; background: rgba(9, 13, 22, .7); }
 .hud .scope-group { margin: .6rem 0 .2rem; font-size: .72rem; letter-spacing: .12em; text-transform: uppercase; color: var(--hud-cyan); }
 .hud .scope-group:first-child { margin-top: .1rem; }
 .hud .scope-row { display: grid; grid-template-columns: auto 1fr; column-gap: .55rem; padding: .2rem 0; font-size: .85rem; cursor: pointer; }
 .hud .scope-row code { grid-column: 2; font-size: .68rem; color: var(--hud-dim); word-break: break-all; }
-.hud .role-box .btn { align-self: flex-start; margin-top: .3rem; }
+.hud .role-box .btn { align-self: flex-start; margin-top: auto; }
+.hud .role-box .scope-list { margin-bottom: .6rem; }
 .hud .link-done { max-width: 34rem; margin: 3rem auto; text-align: center; }
 .hud .link-pair { display: flex; align-items: center; justify-content: center; gap: 0; margin: 1.6rem 0 1.2rem; }
 .hud .link-portrait, .hud .link-app { border-radius: 50%; border: 2px solid var(--hud-cyan); box-shadow: 0 0 22px rgba(56, 189, 248, .25); background: #0b1020; object-fit: cover; }
@@ -324,16 +332,16 @@
 .hud .link-buttons { display: flex; gap: .8rem; justify-content: center; margin-top: 1.4rem; }
 
 /* Ship fit pop-up (Ships page): ring of slots around the hull, fitted list beside it */
-.hud .fit-dlg { border: 1px solid #3a3f47; border-radius: 6px; padding: 0; background: #11151a; color: #c9ccd1; width: min(760px, 95vw); box-shadow: 0 20px 60px rgba(0, 0, 0, .7); }
+.hud .fit-dlg { border: 1px solid #3a3f47; border-radius: 6px; padding: 0; background: #11151a; color: #c9ccd1; width: min(840px, 95vw); box-shadow: 0 20px 60px rgba(0, 0, 0, .7); }
 .hud .fit-dlg::backdrop { background: rgba(0, 0, 0, .55); }
 .hud .fitwin { padding: 0 1.2rem 1rem; }
 .hud .fitwin .fw-head { display: flex; justify-content: space-between; align-items: flex-start; margin: 0 -1.2rem .8rem; padding: .8rem 1.2rem; background: #1a1f25; border-bottom: 1px solid #2c3036; }
 .hud .fitwin .fw-type { font-size: 1.1rem; color: #e6e8eb; } .hud .fitwin .fw-name { color: #7ec8e3; margin-left: .4rem; }
 .hud .fitwin .fw-x { background: none; border: 0; color: #9aa0a8; font-size: 1rem; cursor: pointer; }
-.hud .fitwin .fw-body { display: grid; grid-template-columns: 440px 1fr; gap: 1.2rem; align-items: start; }
-.hud .fitwin .fw-ring { position: relative; width: 440px; height: 440px; border: 2px solid #2c3036; border-radius: 50%; background: radial-gradient(circle, #1d3140 0%, #0c1218 70%); }
-.hud .fitwin .fw-ship { position: absolute; left: 70px; top: 70px; width: 300px; height: 300px; border-radius: 50%; object-fit: cover; }
-.hud .fitwin .fw-slot { position: absolute; width: 26px; height: 26px; margin: -13px 0 0 -13px; border: 1px solid #4a5563; border-radius: 6px; background: #151b22; display: flex; align-items: center; justify-content: center; }
+.hud .fitwin .fw-body { display: grid; grid-template-columns: 480px 1fr; gap: 1.2rem; align-items: start; }
+.hud .fitwin .fw-ring { position: relative; width: 480px; height: 480px; border: 2px solid #2c3036; border-radius: 50%; background: radial-gradient(circle, #1d3140 0%, #0c1218 70%); }
+.hud .fitwin .fw-ship { position: absolute; left: 75px; top: 75px; width: 330px; height: 330px; border-radius: 50%; object-fit: cover; }
+.hud .fitwin .fw-slot { position: absolute; width: 32px; height: 32px; margin: -16px 0 0 -16px; border: 1px solid #4a5563; border-radius: 6px; background: #151b22; display: flex; align-items: center; justify-content: center; }
 .hud .fitwin .fw-slot:hover { border-color: var(--hud-cyan, #38bdf8); box-shadow: 0 0 10px rgba(56, 189, 248, .4); }
 .hud .fitwin .fw-slot img { display: block; }
 .hud .fitwin .fw-rig { border-color: #6b7280; } .hud .fitwin .fw-subsystem { border-color: #d4a017; }
@@ -342,3 +350,13 @@
 .hud .fitwin .fw-line { display: flex; align-items: center; gap: .4rem; padding: .1rem 0; }
 .hud .fitwin .fw-cargo { margin-top: 1rem; padding-top: .6rem; border-top: 1px solid #2c3036; max-height: 220px; overflow-y: auto; }
 .hud .fitwin .fw-foot { display: flex; justify-content: space-between; align-items: center; margin-top: .8rem; }
+
+.hud .fw-tip { position: fixed; z-index: 10000; max-width: 320px; padding: .35rem .6rem; border: 1px solid #4a5563; border-radius: 6px; background: #0b0f14; color: #e6e8eb; font-size: .8rem; pointer-events: none; box-shadow: 0 6px 20px rgba(0, 0, 0, .6); }
+.hud .fw-tip[hidden] { display: none; }
+.hud .oz-badge { display: inline-block; margin-left: .3rem; padding: 0 .45rem; border-radius: 999px; border: 1px solid #2a7fa6; color: #7ec8e3; background: rgba(56, 189, 248, .1); font-size: .72rem; }
+.hud .oz-badge.none { border-color: #c0392b; color: #e5484d; background: rgba(229, 72, 77, .1); text-decoration: line-through; }
+
+.hud button.hud-preset { font: inherit; cursor: pointer; text-align: left; }
+.hud .hud-drawer > summary .num { float: right; color: var(--hud-cyan); letter-spacing: .04em; }
+.hud .notify-body .notify-grid { flex: 1 1 100%; }
+.hud .hud-drawer-body.block { display: block; }

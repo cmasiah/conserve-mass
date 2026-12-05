@@ -35,20 +35,19 @@ Cyno = a cyno generator in a high slot; ozone = Liquid Ozone aboard">{{ total }}
 </div>
 
 <table class="sortable ships-table" data-sort-key="ships">
-  <thead><tr><th data-sort="text">Ship</th><th data-sort="text">Name</th><th data-sort="text">Cyno</th>
-    <th data-sort="text">Where</th><th data-sort="text">Owner</th><th data-sort="num" class="num">Fitted</th><th></th></tr></thead>
+  <thead><tr><th data-sort="text">Ship</th><th data-sort="text">Name</th>
+    <th data-sort="text">Where</th><th data-sort="text">Owner</th></tr></thead>
   {% for r in ships %}
   <tbody class="grp">
     <tr class="grp-row multi">
-      <td data-v="{{ r.type }}">{{ type_icon(r.type_id) }} <a href="/industry/assets?site={{ r.site_id }}&container={{ r.item_id }}&ships=show" class="fit-open" data-fit="{{ r.item_id }}" data-tip="Open the fit like the in-game window"><strong>{{ r.type }}</strong></a>{% if r.group %} <span class="small muted">{{ r.group }}</span>{% endif %}</td>
+      <td data-v="{{ r.type }}">{{ type_icon(r.type_id) }} <a href="/industry/assets?site={{ r.site_id }}&container={{ r.item_id }}&ships=show" class="fit-open" data-fit="{{ r.item_id }}" data-tip="Open the fit like the in-game window"><strong>{{ r.type }}</strong></a>{% if r.group %} <span class="small muted">{{ r.group }}</span>{% endif %}
+        {% if r.cyno %}<span class="pill small cyno-pill cy-{{ r.cyno }}" data-tip="A {{ cyno_label[r.cyno] | lower }} generator is fitted">{{ cyno_label[r.cyno] }}</span>{% endif %}
+        {% if r.cyno or r.ozone %}{% if r.ozone %}<span class="oz-badge" data-tip="{{ '{:,}'.format(r.ozone) }} ozone aboard">💧 Ozone</span>{% else %}<span class="oz-badge none" data-tip="No ozone aboard">💧 Ozone</span>{% endif %}{% endif %}</td>
       <td data-v="{{ r.name }}">{{ r.name or '—' }}</td>
-      <td data-v="{{ r.cyno or '' }}">{% if r.cyno %}<span class="pill small cyno-pill cy-{{ r.cyno }}">{{ cyno_label[r.cyno] }}</span>{% if r.ozone %} <span class="small muted" data-tip="Liquid Ozone aboard">{{ '{:,}'.format(r.ozone) }} ozone</span>{% else %} <span class="small warn-text" data-tip="No Liquid Ozone aboard">no ozone</span>{% endif %}{% else %}<span class="muted">—</span>{% endif %}</td>
       <td data-v="{{ r.system }} {{ r.place }}"><strong>{{ r.system or '—' }}</strong> <span class="small muted">{{ r.place }}{% if r.inside %} › {{ r.inside }}{% endif %}</span></td>
       <td class="small" data-v="{{ r.owner }}">{{ r.owner }}</td>
-      <td class="num" data-v="{{ r.modules }}">{{ r.modules or '—' }}</td>
-      <td class="small"><a href="/industry/assets?site={{ r.site_id }}&container={{ r.item_id }}&ships=show" data-tip="Open in Assets">open</a></td>
     </tr>
-    <tr class="grp-item"><td colspan="7">
+    <tr class="grp-item"><td colspan="4">
       <div class="fit-cols">
         <div><div class="fit-h">Fitted</div>
           {% for g, items in r.fitted %}<div class="fit-grp"><span class="muted small">{{ g }}</span>{% for t, n, qty in items %}<div class="fit-line">{{ type_icon(t) }} {{ n }}{% if qty > 1 %} <span class="muted">×{{ qty }}</span>{% endif %}</div>{% endfor %}</div>
@@ -59,7 +58,7 @@ Cyno = a cyno generator in a high slot; ozone = Liquid Ozone aboard">{{ total }}
       </div></td></tr>
   </tbody>
   {% else %}
-  <tbody><tr><td colspan="7" class="muted">{{ 'No ships match.' if total else 'No assembled ships synced yet.' }}</td></tr></tbody>
+  <tbody><tr><td colspan="4" class="muted">{{ 'No ships match.' if total else 'No assembled ships synced yet.' }}</td></tr></tbody>
   {% endfor %}
 </table>
 <dialog id="fit-dlg" class="fit-dlg"></dialog>
@@ -77,6 +76,21 @@ Cyno = a cyno generator in a high slot; ozone = Liquid Ozone aboard">{{ total }}
     }
     if (e.target.closest('[data-fit-close]') || e.target === dlg) dlg.close();
   }, true);
+  // Module hover: one fixed-position label inside the dialog, so the window's edge never clips it.
+  let tip = null;
+  const hide = () => { if (tip) tip.hidden = true; };
+  dlg.addEventListener('mouseover', e => {
+    const m = e.target.closest('[data-fw-tip]');
+    if (!m) return hide();
+    if (!tip || !tip.isConnected) { tip = document.createElement('div'); tip.className = 'fw-tip'; dlg.appendChild(tip); }
+    tip.textContent = m.dataset.fwTip; tip.hidden = false;
+    const r = m.getBoundingClientRect(), t = tip.getBoundingClientRect();
+    const x = Math.min(Math.max(8, r.left + r.width / 2 - t.width / 2), window.innerWidth - t.width - 8);
+    const y = r.top - t.height - 8 < 8 ? r.bottom + 8 : r.top - t.height - 8;
+    tip.style.left = x + 'px'; tip.style.top = y + 'px';
+  });
+  dlg.addEventListener('mouseleave', hide);
+  dlg.addEventListener('close', hide);
 })();
 </script>
 <script src="/static/tables.js?v={{ ASSET_V }}"></script>

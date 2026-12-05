@@ -20,7 +20,7 @@
 {% endif %}
 <div class="tabs">
   {% for key, label in (('blueprints', 'Blueprints'), ('hulls', 'Hulls'), ('parts', 'Parts'), ('setup', 'Setup')) %}
-    {% if pilot or key == 'setup' %}<a href="/cherry?tab={{ key }}" class="{{ 'active' if tab == key }}">{{ label }}{% if key == 'parts' and low %} <span class="tab-n">{{ low | length }}</span>{% endif %}</a>{% endif %}
+    {% if pilot or key in ('setup', 'parts') %}<a href="/cherry?tab={{ key }}" class="{{ 'active' if tab == key }}">{{ label }}{% if key == 'parts' and low %} <span class="tab-n">{{ low | length }}</span>{% endif %}</a>{% endif %}
   {% endfor %}
 </div>
 
@@ -82,6 +82,18 @@
 {% endfor %}
 
 {% elif tab == 'parts' %}
+<details class="boxes" {{ 'open' if not boxes }}>
+  <summary>Containers <span class="pill small">{{ boxes | length }}</span></summary>
+  {% if boxes %}<table data-nosort><thead><tr><th>Container</th><th class="num">Items</th><th class="num">Units</th><th>Pasted</th><th></th></tr></thead><tbody>
+    {% for b in boxes %}<tr><td>{{ b.label }}</td><td class="num">{{ b.kinds }}</td><td class="num">{{ '{:,}'.format(b.units) }}</td><td class="small muted">{{ b.at | delta(now) }}</td>
+      <td><form method="post" action="/cherry/containers/remove" class="inline"><input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="label" value="{{ b.label }}"><button class="icon-btn" data-tip="Remove">✕</button></form></td></tr>{% endfor %}</tbody></table>{% endif %}
+  <form method="post" action="/cherry/containers" class="box-form">
+    <input type="hidden" name="csrf" value="{{ csrf }}">
+    <input name="label" placeholder="Container name (same name replaces it)" required size="34">
+    <textarea name="text" rows="5" placeholder="Open it in game · Ctrl+A · Ctrl+C · paste here" required></textarea>
+    <button class="primary">Save container</button>
+  </form>
+</details>
 {% if low %}<div class="cherry-low">{% for p in low %}<span class="pill warn small">{{ p.name }} {{ '{:,}'.format(p.have) }}/{{ '{:,}'.format(p.min) }}</span> {% endfor %}</div>{% endif %}
 <form method="post" action="/cherry/rules">
   <input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="back" value="parts">
@@ -113,7 +125,7 @@ Min takes 10, 1k, 2.5m; empty uses the category minimum; 0 turns the alert off">
   <section>
     <h2>Character</h2>
     {% if pilot %}
-      <p>Reading through <strong>{{ pilot.name }}</strong>. Only the corp's blueprints and hangars are read, and nothing here reaches your other pages.</p>
+      <p>Reading through <strong>{{ pilot.name }}</strong>. Only the corp's blueprint copies are read, and nothing here reaches your other pages.</p>
       <p><a class="btn" href="/auth/login?profile=cherry">Link again</a>
       <form method="post" action="/cherry/stop" class="inline"><input type="hidden" name="csrf" value="{{ csrf }}"><button class="danger">Stop and clear</button></form></p>
     {% else %}

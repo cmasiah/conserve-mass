@@ -1,0 +1,283 @@
+"""The Wallet page: total ISK, balance history, and where the money came from and went.
+
+Personal and corp wallets are read separately and shown together. Balance history comes from
+the running balance on each journal line (ESI gives 30 days) plus a snapshot taken at every
+sync, so it keeps growing from the first sync on. Journal lines are sorted into areas
+(hauling, market, industry...) and into roles: money in/out of a job (flow), a fee or tax,
+or a transfer between wallets, which is neither a gain nor a loss.
+"""
+from __future__ import annotations
+
+from collections import defaultdict
+from datetime import datetime, timedelta, timezone
+
+from sqlalchemy import func, select
+from sqlalchemy.orm import Session
+
+from app.db import utcnow
+from app.models import Character, Corporation, WalletBalance, WalletJournal
+
+HAUL, MARKET, INDUSTRY, PVE, PLANETS, SERVICES, INSURANCE, TRANSFER, OTHER = (
+    "Hauling & contracts", "Market trading", "Industry", "Bounties & missions", "Planetary",
+    "Structures & services", "Insurance", "Transfers", "Other")
+
+# ref_type -> (area, role). role: flow (the sign says gain or spend), fee, transfer.
+REF: dict[str, tuple[str, str]] = {}
+
+
+def _put(area: str, role: str, *refs: str) -> None:
+    for r in refs:
+        REF[r] = (area, role)
+
+
+_put(HAUL, "flow", "contract_reward", "contract_reward_deposited", "contract_reward_refund",
+     "contract_collateral", "contract_collateral_refund", "contract_collateral_payout",
+     "contract_collateral_deposited_corp", "contract_deposit", "contract_deposit_refund",
+     "contract_price", "contract_price_payment_corp", "contract_auction_bid",
+     "contract_auction_bid_corp", "contract_auction_bid_refund", "contract_auction_sold")
+_put(HAUL, "fee", "contract_brokers_fee", "contract_brokers_fee_corp", "contract_sales_tax",
+     "contract_deposit_sales_tax")
+_put(MARKET, "flow", "market_transaction")
+_put(MARKET, "fee", "brokers_fee", "transaction_tax", "market_provider_tax")
+_put(MARKET, "transfer", "market_escrow")
+_put(INDUSTRY, "fee", "industry_job_tax", "manufacturing", "researching_material_productivity",
+     "researching_time_productivity", "copying", "reprocessing_tax", "reaction", "invention",
+     "researching_technology")
+_put(PVE, "flow", "bounty_prize", "bounty_prizes", "ess_escrow_transfer", "agent_mission_reward",
+     "agent_mission_time_bonus_reward", "corporate_reward_payout", "project_discovery_reward",
+     "daily_goal_payouts", "daily_goal_payouts_tax", "lp_store", "agent_donation")
+_put(PVE, "fee", "corporate_reward_tax", "bounty_surcharge", "bounty_prize_corporation_tax")
+_put(PLANETS, "fee", "planetary_import_tax", "planetary_export_tax", "planetary_construction")
+_put(INSURANCE, "flow", "insurance")
+_put(SERVICES, "fee", "office_rental_fee", "structure_gate_jump", "jump_clone_activation_fee",
+     "jump_clone_installation_fee", "asset_safety_recovery_tax", "docking_fee", "upkeep_fee",
+     "skill_purchase", "ship_fitting", "war_fee", "alliance_maintainance_fee", "contract_gsc_fee")
+_put(TRANSFER, "transfer", "player_donation", "corporation_account_withdrawal",
+     "corporation_dividend_payment", "player_trading", "corporation_payment",
+     "corporation_logo_change_cost", "transaction", "internal_security_tax")
+
+AREA_ORDER = (HAUL, MARKET, INDUSTRY, PVE, PLANETS, INSURANCE, SERVICES, OTHER, TRANSFER)
+RANGES = (("7d", 7), ("30d", 30), ("90d", 90), ("1y", 365), ("All", 0))
+SCOPES = (("all", "Everything"), ("character", "Personal"), ("corporation", "Corp"))
+
+
+def classify(ref_type: str) -> tuple[str, str]:
+    return REF.get(ref_type, (OTHER, "flow"))
+
+
+def nice(ref_type: str) -> str:
+    return ref_type.replace("_", " ").capitalize()
+
+
+# ------------------------------------------------------------------ wallets now
+
+def names(db: Session) -> tuple[dict[int, str], dict[int, str]]:
+    chars = {c.character_id: c.name for c in db.scalars(select(Character))}
+    corps = {c.corporation_id: (c.ticker or c.name or str(c.corporation_id)) for c in db.scalars(select(Corporation))}
+    return chars, corps
+
+
+def wallets(db: Session) -> list[dict]:
+    """The latest known balance of every wallet, with a name for its owner."""
+    chars, corps = names(db)
+    latest: dict[tuple, WalletBalance] = {}
+    for b in db.scalars(select(WalletBalance).order_by(WalletBalance.at, WalletBalance.id)):
+        latest[(b.owner_type, b.owner_id, b.division)] = b
+    out = []
+    for (otype, oid, div), b in latest.items():
+        who = chars.get(oid) if otype == "character" else corps.get(oid)
+        label = who or str(oid)
+        if otype == "corporation":
+            label = f"{label} · division {div}"
+        out.append({"type": otype, "id": oid, "division": div, "label": label, "balance": b.balance, "at": b.at})
+    out.sort(key=lambda w: (w["type"] != "character", -w["balance"]))
+    return out
+
+
+def totals(ws: list[dict]) -> dict:
+    p = sum(w["balance"] for w in ws if w["type"] == "character")
+    c = sum(w["balance"] for w in ws if w["type"] == "corporation")
+    return {"personal": p, "corp": c, "total": p + c}
+
+
+# ------------------------------------------------------------------ history
+
+def _aware(d: datetime) -> datetime:
+    return d if d.tzinfo else d.replace(tzinfo=timezone.utc)
+
+
+def _events(db: Session) -> dict[tuple, list[tuple[datetime, float]]]:
+    """Every known (time, balance) per wallet, oldest first: snapshots and journal lines."""
+    ev: dict[tuple, list[tuple[datetime, float]]] = defaultdict(list)
+    for b in db.scalars(select(WalletBalance)):
+        ev[(b.owner_type, b.owner_id, b.division)].append((_aware(b.at), b.balance))
+    for otype, oid, div, at, bal in db.execute(
+            select(WalletJournal.owner_type, WalletJournal.owner_id, WalletJournal.division,
+                   WalletJournal.date, WalletJournal.balance).where(WalletJournal.balance.is_not(None))):
+        ev[(otype, oid, div)].append((_aware(at), bal))
+    for v in ev.values():
+        v.sort(key=lambda x: x[0])
+    return ev
+
+
+def series(db: Session, days: int = 30, scope: str = "all") -> list[dict]:
+    """One point per day: personal, corp and total balance at the end of that day.
+    A wallet with nothing known before its first reading counts that reading backwards."""
+    ev = _events(db)
+    if scope != "all":
+        ev = {k: v for k, v in ev.items() if k[0] == scope}
+    if not ev:
+        return []
+    first = min(v[0][0] for v in ev.values()).date()
+    today = utcnow().date()
+    start = max(first, today - timedelta(days=days)) if days else first
+    out = []
+    day = start
+    while day <= today:
+        end = datetime(day.year, day.month, day.day, 23, 59, 59, tzinfo=timezone.utc)
+        p = c = 0.0
+        for (otype, _oid, _div), pts in ev.items():
+            val = pts[0][1]
+            for t, b in pts:
+                if t <= end:
+                    val = b
+                else:
+                    break
+            if otype == "character":
+                p += val
+            else:
+                c += val
+        out.append({"date": day, "personal": p, "corp": c, "total": p + c})
+        day += timedelta(days=1)
+    return out
+
+
+def chart(points: list[dict], width: int = 960, height: int = 260, pad: int = 8) -> dict:
+    """SVG polylines for the balance lines, with min / max for the axis."""
+    if len(points) < 2:
+        return {"ok": False}
+    keys = ("total", "personal", "corp")
+    lo = min(min(p[k] for p in points) for k in keys)
+    hi = max(max(p[k] for p in points) for k in keys)
+    span = (hi - lo) or 1.0
+    n = len(points) - 1
+
+    def xy(i, v):
+        return f"{pad + (width - 2 * pad) * i / n:.1f},{pad + (height - 2 * pad) * (1 - (v - lo) / span):.1f}"
+    lines = {k: " ".join(xy(i, p[k]) for i, p in enumerate(points)) for k in keys}
+    area = lines["total"] + f" {width - pad:.1f},{height - pad:.1f} {pad:.1f},{height - pad:.1f}"
+    return {"ok": True, "w": width, "h": height, "lines": lines, "area": area, "lo": lo, "hi": hi,
+            "from": points[0]["date"], "to": points[-1]["date"]}
+
+
+# ------------------------------------------------------------------ gains, fees, areas
+
+def _since(days: int):
+    return utcnow() - timedelta(days=days) if days else None
+
+
+def flows(db: Session, days: int = 30, scope: str = "all") -> dict:
+    """Journal money by area and role over the period: gains, spend, fees, transfers."""
+    q = select(WalletJournal.ref_type, WalletJournal.owner_type, func.sum(WalletJournal.amount),
+               func.count()).group_by(WalletJournal.ref_type, WalletJournal.owner_type)
+    since = _since(days)
+    if since is not None:
+        q = q.where(WalletJournal.date >= since)
+    if scope != "all":
+        q = q.where(WalletJournal.owner_type == scope)
+    areas: dict[str, dict] = {a: {"area": a, "gain": 0.0, "spend": 0.0, "fees": 0.0, "net": 0.0, "n": 0}
+                              for a in AREA_ORDER}
+    fees: dict[str, float] = defaultdict(float)
+    owner: dict[str, dict[str, float]] = {"character": defaultdict(float), "corporation": defaultdict(float)}
+    for ref, otype, amount, n in db.execute(q):
+        area, role = classify(ref)
+        amount = float(amount or 0.0)
+        row = areas[area]
+        row["n"] += n
+        if role == "transfer":
+            row["net"] += amount
+            continue
+        if role == "fee":
+            row["fees"] += -amount
+            fees[ref] += -amount
+            owner[otype]["fees"] += -amount
+        elif amount >= 0:
+            row["gain"] += amount
+            owner[otype]["gain"] += amount
+        else:
+            row["spend"] += -amount
+        row["net"] += amount
+    rows = [r for r in areas.values() if r["n"]]
+    gain = sum(r["gain"] for r in rows if r["area"] != TRANSFER)
+    spend = sum(r["spend"] for r in rows if r["area"] != TRANSFER)
+    feesum = sum(r["fees"] for r in rows if r["area"] != TRANSFER)
+    for r in rows:
+        r["share"] = (r["gain"] / gain) if gain and r["area"] != TRANSFER else 0.0
+    net = sum(r["net"] for r in rows if r["area"] != TRANSFER)
+    return {"areas": rows, "gain": gain, "spend": spend, "fees": feesum, "net": net,
+            "transfers": sum(r["net"] for r in rows if r["area"] == TRANSFER),
+            "fee_types": sorted(({"ref": k, "name": nice(k), "area": classify(k)[0], "amount": v}
+                                 for k, v in fees.items()), key=lambda r: -r["amount"]),
+            "owner": {k: dict(v) for k, v in owner.items()},
+            "fee_pct": (feesum / gain * 100) if gain else 0.0}
+
+
+def monthly(db: Session, scope: str = "all") -> list[dict]:
+    """Gains, fees and net per calendar month, oldest first."""
+    month = func.strftime("%Y-%m", WalletJournal.date)
+    q = select(month, WalletJournal.ref_type, func.sum(WalletJournal.amount)).group_by(month, WalletJournal.ref_type)
+    if scope != "all":
+        q = q.where(WalletJournal.owner_type == scope)
+    out: dict[str, dict] = {}
+    for m, ref, amount in db.execute(q):
+        area, role = classify(ref)
+        if role == "transfer":
+            continue
+        row = out.setdefault(m, {"month": m, "gain": 0.0, "fees": 0.0, "spend": 0.0})
+        amount = float(amount or 0.0)
+        if role == "fee":
+            row["fees"] += -amount
+        elif amount >= 0:
+            row["gain"] += amount
+        else:
+            row["spend"] += -amount
+    for r in out.values():
+        r["net"] = r["gain"] - r["fees"] - r["spend"]
+    rows = [out[k] for k in sorted(out)]
+    top = max((max(r["gain"], r["fees"] + r["spend"]) for r in rows), default=0) or 1
+    for r in rows:
+        r["gain_pct"] = r["gain"] / top * 100
+        r["cost_pct"] = (r["fees"] + r["spend"]) / top * 100
+    return rows
+
+
+def career(db: Session, pts: list[dict]) -> dict:
+    """Headline facts over everything tracked."""
+    first = db.scalar(select(func.min(WalletJournal.date)))
+    allf = flows(db, 0)
+    best = max(pts, key=lambda p: p["total"], default=None)
+    daily = {}
+    for d, amount in db.execute(select(func.strftime("%Y-%m-%d", WalletJournal.date), func.sum(WalletJournal.amount))
+                                .group_by(func.strftime("%Y-%m-%d", WalletJournal.date))):
+        daily[d] = amount
+    best_day = max(daily.items(), key=lambda kv: kv[1], default=None)
+    return {"since": first, "gain": allf["gain"], "fees": allf["fees"], "fee_pct": allf["fee_pct"], "net": allf["net"],
+            "peak": best["total"] if best else 0.0, "peak_on": best["date"] if best else None,
+            "best_day": best_day, "lines": db.scalar(select(func.count()).select_from(WalletJournal)) or 0}
+
+
+def journal(db: Session, days: int = 30, scope: str = "all", limit: int = 500) -> list[dict]:
+    chars, corps = names(db)
+    q = select(WalletJournal).order_by(WalletJournal.date.desc(), WalletJournal.id.desc()).limit(limit)
+    since = _since(days)
+    if since is not None:
+        q = q.where(WalletJournal.date >= since)
+    if scope != "all":
+        q = q.where(WalletJournal.owner_type == scope)
+    out = []
+    for j in db.scalars(q):
+        area, role = classify(j.ref_type)
+        who = chars.get(j.owner_id) if j.owner_type == "character" else corps.get(j.owner_id)
+        out.append({"date": j.date, "who": who or str(j.owner_id), "type": j.owner_type, "area": area, "role": role,
+                    "ref": nice(j.ref_type), "amount": j.amount, "text": j.description or ""})
+    return out

@@ -23,18 +23,19 @@ def page(request: Request, tab: str = "blueprints", q: str = "", kind: str = "al
     cid = svc.character_id(db)
     pilot = db.get(Character, cid) if cid else None
     st = svc.status(db)
-    if tab not in TABS or (pilot is None and tab != "setup"):
+    if tab not in TABS or (pilot is None and tab not in ("setup", "parts")):
         tab = "setup" if pilot is None else "blueprints"
     lines, total = svc.blueprint_lines(db, q, kind) if tab == "blueprints" else ([], 0)
     hulls = svc.hull_groups(db) if tab == "hulls" else []
     items = svc.parts(db) if tab == "parts" else []
-    low = svc.low_parts(db) if pilot else []
+    low = svc.low_parts(db)
     n_bp = sum(1 for _ in db.scalars(select(CherryBlueprint.item_id))) if pilot else 0
     return render(request, "cherry.html", tab=tab, pilot=pilot, status=st, q=q, kind=kind,
                   lines=lines, total=total, hulls=hulls, parts=items, low=low, n_bp=n_bp,
                   cats=svc.cats(db), unsorted=svc.UNSORTED, divnames=svc.division_names(db),
                   watched=svc.watched_divisions(db), now=utcnow(),
-                  cat_min=svc._get(db, svc.CAT_MIN_KEY, {}))
+                  cat_min=svc._get(db, svc.CAT_MIN_KEY, {}),
+                  boxes=svc.containers(db) if tab == "parts" else [])
 
 
 @router.post("/sync")
@@ -77,3 +78,23 @@ def stop(request: Request, csrf: str = Form(""), db: Session = Depends(get_db)):
     db.commit()
     flash(request, "Cherry Repository stopped and its data cleared.")
     return RedirectResponse("/cherry?tab=setup", status_code=303)
+
+
+@router.post("/containers")
+async def add_container(request: Request, db: Session = Depends(get_db)):
+    form = await request.form()
+    require_csrf(request, str(form.get("csrf", "")))
+    n, bad = svc.import_container(db, str(form.get("label", "")), str(form.get("text", "")))
+    db.commit()
+    flash(request, f"Saved {n} item type{'s' if n != 1 else ''}." + (f" Not recognised: {', '.join(bad[:5])}." if bad else "")
+          if n else "Nothing recognised in that paste.")
+    return RedirectResponse("/cherry?tab=parts", status_code=303)
+
+
+@router.post("/containers/remove")
+async def remove_container(request: Request, db: Session = Depends(get_db)):
+    form = await request.form()
+    require_csrf(request, str(form.get("csrf", "")))
+    svc.remove_container(db, str(form.get("label", "")))
+    db.commit()
+    return RedirectResponse("/cherry?tab=parts", status_code=303)

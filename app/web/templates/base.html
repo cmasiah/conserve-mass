@@ -20,7 +20,7 @@
   'slots': '<path d="M4 6h10M18 6h2M4 12h4M12 12h8M4 18h12M20 18h0"/><circle cx="16" cy="6" r="2"/><circle cx="10" cy="12" r="2"/><circle cx="18" cy="18" r="2"/>',
   'jobs': '<circle cx="12" cy="12" r="3"/><path d="M12 2v3M12 19v3M2 12h3M19 12h3M4.9 4.9l2.1 2.1M17 17l2.1 2.1M4.9 19.1L7 17M17 7l2.1-2.1"/>',
   'blueprints': '<path d="M12 3l9 5-9 5-9-5z"/><path d="M3 13l9 5 9-5"/>',
-  'jump': '<circle cx="12" cy="12" r="3"/><path d="M12 3v3M12 18v3M3 12h3M18 12h3"/><path d="M5.6 5.6l2.1 2.1M16.3 16.3l2.1 2.1M5.6 18.4l2.1-2.1M16.3 7.7l2.1-2.1"/>',
+  'jump': '<ellipse cx="8" cy="12" rx="3.8" ry="9.3" transform="rotate(10 8 12)"/><circle cx="16.4" cy="4.9" r="1.8" fill="currentColor" stroke="none"/><path d="M14.6 8.6l-2.7 5M14.6 8.8l3.4 2 2-1.2M14.3 9l-3.4-.4-1.4 1.8M11.9 13.6l3.6 1.8-.8 4.4M11.9 13.6l-2.8 2.4-3.4-.6"/>',
   'ships': '<path d="M12 3c3 3 4 7 4 11l-4 4-4-4c0-4 1-8 4-11z"/><circle cx="12" cy="10" r="1.6"/><path d="M8 14l-3 3v3l4-2M16 14l3 3v3l-4-2"/>',
   'assets': '<path d="M4 8l8-4 8 4v8l-8 4-8-4z"/><path d="M4 8l8 4 8-4M12 12v8"/>',
   'materials': '<path d="M5 20h14"/><path d="M7 20v-6h4v6M13 20V8h4v12"/><path d="M7 11l2-3 2 3"/>',
@@ -33,6 +33,7 @@
   'admin': '<circle cx="12" cy="12" r="3"/><path d="M12 3l2 2.2 3-.6.6 3L20 10l-1 2.6 1 2.6-2.4 1.4-.6 3-3-.6L12 21l-2-2-3 .6-.6-3L4 15.2 5 12.6 4 10l2.4-1.4.6-3 3 .6z"/>',
   'manufacturing': '<path d="M14.7 6.3a4 4 0 00-5.4 5.4L3 18l3 3 6.3-6.3a4 4 0 005.4-5.4l-2.5 2.5-2.4-.6-.6-2.4z"/>',
   'market': '<path d="M4 19V5"/><path d="M4 19h16"/><path d="M7 15l4-4 3 3 5-6"/>',
+  'wallet': '<path d="M3.5 8.5a2 2 0 012-2h13a2 2 0 012 2v9.5a2 2 0 01-2 2h-13a2 2 0 01-2-2z"/><path d="M5.5 6.5l10.2-3.2 1.3 3.2"/><path d="M16.5 11.5h4v4.5h-4a2.25 2.25 0 010-4.5z"/><circle cx="17.1" cy="13.75" r=".5" fill="currentColor"/><path d="M6.5 11h4.6l-4.6 5.6h4.6"/>',
   'planets': '<circle cx="12" cy="12" r="5"/><ellipse cx="12" cy="12" rx="10" ry="3.5" transform="rotate(-20 12 12)"/>',
   'chev': '<path d="M9 6l6 6-6 6"/>',
   'fold': '<path d="M15 6l-6 6 6 6"/><path d="M20 6l-6 6 6 6" opacity=".45"/>'
@@ -85,12 +86,14 @@
       {{ item('/cherry', 'Cherry Repository', 'blueprints', p.startswith('/cherry')) }}
     {% endcall %}
 
-    {% call section('industry', 'Industry', 'industry', p.startswith('/industry') and not in_assets) %}
+    {% call section('industry', 'Industry', 'industry', (p.startswith('/industry') and not in_assets) or p.startswith('/wallet')) %}
       {{ item('/industry/slots', 'Slots', 'slots', p.startswith('/industry/slots')) }}
       {{ item('/industry/jobs', 'Jobs', 'jobs', p.startswith('/industry/jobs')) }}
       {{ item('/industry/manufacturing', 'Manufacturing', 'manufacturing', p.startswith('/industry/manufacturing')) }}
+      {{ item('/industry/invention', 'Invention', 'blueprints', p.startswith('/industry/invention')) }}
       {{ item('/industry/market', 'Market', 'market', p.startswith('/industry/market')) }}
       {{ item('/industry/pi', 'Planets', 'planets', p.startswith('/industry/pi')) }}
+      {{ item('/wallet', 'Wallet', 'wallet', p.startswith('/wallet')) }}
     {% endcall %}
 
     {# named nav_update so it can't shadow page variables such as `upd` on the System page #}
@@ -165,9 +168,11 @@
   document.querySelectorAll('.nav-group, #nav-fold').forEach(b => b.addEventListener('click', () => setTimeout(edges, 260)));
   wrap.querySelectorAll('.nav-more').forEach(b => b.addEventListener('click', () =>
     nav.scrollBy({ top: b.dataset.dir * nav.clientHeight * 0.7, behavior: 'smooth' })));
-  // Keep the current page's link in view on load.
-  const act = nav.querySelector('.nav-item.active');
-  if (act && nav.scrollHeight > nav.clientHeight) act.scrollIntoView({ block: 'nearest' });
+  // The menu stays exactly where you left it when a page loads: remember its scroll position.
+  try { nav.scrollTop = +sessionStorage.getItem('cmass.navTop') || 0; } catch (e) {}
+  const keep = () => { try { sessionStorage.setItem('cmass.navTop', nav.scrollTop); } catch (e) {} };
+  nav.addEventListener('scroll', keep, { passive: true });
+  addEventListener('pagehide', keep);
   edges();
 })();
 </script>

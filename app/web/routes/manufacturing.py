@@ -1579,6 +1579,31 @@ def add_note(request: Request, csrf: str = Form(""), kind: str = Form(""), type_
     return _back(request, anchor="sell" if kind == "sell" else "blueprints")
 
 
+@router.post("/note/undo")
+def undo_note(request: Request, csrf: str = Form(""), kind: str = Form(""), type_id: int = Form(0),
+              db: Session = Depends(get_db)):
+    """Take back the newest hand-set price, so the one before it (or the market) counts again."""
+    require_csrf(request, csrf)
+    hist = supply.history(db, kind, type_id, 1)
+    if hist:
+        db.delete(hist[0])
+        db.commit()
+    return _back(request, "prices", "price-hand")
+
+
+@router.post("/note/purge")
+def purge_note(request: Request, csrf: str = Form(""), kind: str = Form(""), type_id: int = Form(0),
+               db: Session = Depends(get_db)):
+    """Delete every hand-set price (and its history) for one item."""
+    require_csrf(request, csrf)
+    from sqlalchemy import delete
+    from app.models import MfgPriceNote
+    if kind in ("sell", "bpc") and type_id:
+        db.execute(delete(MfgPriceNote).where(MfgPriceNote.kind == kind, MfgPriceNote.type_id == type_id))
+        db.commit()
+    return _back(request, "prices", "price-hand")
+
+
 @router.post("/prices/refresh")
 async def refresh_prices(request: Request, db: Session = Depends(get_db)):
     form = await request.form()
@@ -1902,6 +1927,8 @@ async def edit_structure(request: Request, sid: int, db: Session = Depends(get_d
         for k in ("me_rig", "te_rig"):
             if form.get(k) in calc.RIGS:
                 setattr(row, k, str(form.get(k)))
+        if form.get("research_rig") in calc.RESEARCH_RIGS:
+            row.research_rig = str(form.get("research_rig"))
         fams = form.getlist("families")
         row.rig_families = json.dumps(sorted(fams)) if fams or form.get("families_sent") else row.rig_families
     db.commit()

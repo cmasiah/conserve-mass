@@ -149,9 +149,9 @@ MEMBER_CATALOG = [
         ("esi-wallet.read_character_wallet.v1", "Wallet balance and profit tracking"),
         ("esi-markets.read_character_orders.v1", "Its market orders"),
         ("esi-planets.manage_planets.v1", "Planetary colonies and extractor timers")]),
-    ("Location & ship (JF pilots)", [
-        ("esi-location.read_location.v1", "Where it is, to start jump plans there"),
-        ("esi-location.read_ship_type.v1", "The ship it's flying (JF roles)"),
+    ("Location & ship", [
+        ("esi-location.read_location.v1", "Where it is, for jump plans"),
+        ("esi-location.read_ship_type.v1", "The ship it's flying"),
         ("esi-location.read_online.v1", "Whether it's online")]),
 ]
 DIRECTOR_CATALOG = [

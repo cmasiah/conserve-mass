@@ -61,10 +61,7 @@ def test_sync_fills_only_cherry_tables_through_aldois(db, fake):
     asyncio.run(cherry.sync_cherry())
     db.expire_all()
     assert db.scalar(select(func.count()).select_from(CherryBlueprint)) == 4
-    stacks = {a.item_id: a for a in db.scalars(select(CherryAsset))}
-    assert set(stacks) == {1001, 1002}                     # the container and blueprints aren't stock
-    assert stacks[1001].division == 3 and stacks[1001].place == "Phoenix parts"
-    assert stacks[1002].division == 5 and stacks[1002].place == ""
+    assert not list(db.scalars(select(CherryAsset)))       # hangar stock is no longer read from ESI
     bp = db.get(CherryBlueprint, 2100)
     assert bp.division == 3 and bp.place == "Phoenix parts"
     # Nothing leaked into the shared tables, and only Aldois's token was used.
@@ -116,7 +113,15 @@ def test_division_filter_hides_what_isnt_watched(db, fake):
     db.commit()
     lines, total = cherry.blueprint_lines(db)
     assert total == 1 and lines[0].count == 1             # only the Phoenix copy in division 3
-    assert [p["have"] for p in cherry.parts(db)] == [4]
+    assert cherry.parts(db) == []                          # no ESI stock; parts come from pasted containers
+
+
+def _paste_ten(db):
+    from app.models import CherryAsset
+    from app.services import cherry
+    db.add(CherryAsset(item_id=-1, type_id=21027, quantity=10, division=None, place="Box", source="paste"))
+    cherry._put(db, cherry.KNOWN_KEY, [21027])
+    db.commit()
 
 
 def test_parts_categories_minimums_and_zero_stock(db, fake):
@@ -125,6 +130,7 @@ def test_parts_categories_minimums_and_zero_stock(db, fake):
     _link(db)
     fake(_routes())
     asyncio.run(cherry.sync_cherry())
+    _paste_ten(db)
     db.merge(EntityName(entity_id=21027, name="Phoenix Core Temperature Unit", category="inventory_type"))
     cherry.save_rules(db, {"cats": "FTLs: ftl\nCore Temps: core temperature\nGenetics:",
                            "catmin:Core Temps": "12"})
@@ -153,6 +159,7 @@ def test_low_stock_raises_one_alert_once(db, fake):
     _link(db)
     fake(_routes())
     asyncio.run(cherry.sync_cherry())
+    _paste_ten(db)
     cherry.save_rules(db, {"itemmin:21027": "50"})
     db.commit()
     assert alerts.queue_alerts(db) == 1
@@ -232,3 +239,35 @@ def test_linking_for_cherry_keeps_the_pilot_out_of_everything_else(db):
     assert not (ch.track_skills or ch.track_slots or ch.track_industry or ch.track_assets
                 or ch.queue_alerts)
     assert db.get(Setting, "cherry:character_id").value == str(ALDOIS)
+
+
+def test_pasted_containers_count_as_stock_replace_by_name_and_survive_a_sync(db):
+    from app.models import CherryAsset, SdeType
+    from app.services import cherry
+    db.merge(SdeType(type_id=21027, name="Core Temperature Regulator", group_id=1, category_id=17, volume=1.0, published=True))
+    db.merge(SdeType(type_id=21028, name="Genetic Lattice", group_id=1, category_id=17, volume=1.0, published=True))
+    db.commit()
+    n, bad = cherry.import_container(db, "Warehouse 1", "Core Temperature Regulator\t300\nGenetic Lattice\t5\nNot An Item\t9")
+    db.commit()
+    assert n == 2 and bad == ["Not An Item"]
+    cherry.import_container(db, "Warehouse 2", "Core Temperature Regulator\t200")
+    db.commit()
+    have = {p["type_id"]: p["have"] for p in cherry.parts(db)}
+    assert have[21027] == 500 and have[21028] == 5
+    cherry.import_container(db, "warehouse 1".title(), "Core Temperature Regulator\t10")    # same name replaces
+    db.commit()
+    assert {p["type_id"]: p["have"] for p in cherry.parts(db)}[21027] == 210
+    assert [b["label"] for b in cherry.containers(db)] == ["Warehouse 1", "Warehouse 2"]
+    db.execute(__import__("sqlalchemy").delete(CherryAsset).where(CherryAsset.source == "esi"))
+    db.commit()
+    assert len(cherry.containers(db)) == 2
+    assert cherry.remove_container(db, "Warehouse 2") == 1
+
+
+def test_parts_tab_takes_a_pasted_container_without_a_linked_character(db, client):
+    import re as _re
+    page = client.get("/cherry?tab=parts").text
+    assert "Save container" in page
+    token = _re.search(r'name="csrf" value="([^"]+)"', page).group(1)
+    r = client.post("/cherry/containers", data={"csrf": token, "label": "Box A", "text": "Tritanium\t5"}, follow_redirects=False)
+    assert r.status_code == 303

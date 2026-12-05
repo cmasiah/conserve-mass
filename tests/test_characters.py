@@ -377,7 +377,7 @@ def test_skills_off_characters_are_hidden_and_queue_alerts_switch(client, seeded
     seeded.commit()
     html = client.get("/characters?tab=queues").text
     name1 = seeded.get(Character, CHARS[1]).name
-    assert "1 character with Skills tracking off is not listed" in html
+    assert "1 hidden · Skills tracking off" in html
     assert [r["state"] for r in home.skill_queues(seeded, utcnow())] == ["Paused"]
     r = client.post(f"/characters/{CHARS[0]}/queue-alerts", data={"csrf": _csrf(client), "on": "0"},
                     headers={"X-Requested-With": "fetch"})

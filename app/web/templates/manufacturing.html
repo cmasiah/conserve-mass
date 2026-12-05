@@ -97,7 +97,7 @@
 {% set dock_tabs %}
 <button type="button" class="dock-tab" data-dock="projects" title="Saved projects"><span class="dock-tab-l">Projects</span>{% if projects %}<span class="dock-tab-n">{{ projects | length }}</span>{% endif %}</button>
 <button type="button" class="dock-tab" data-dock="settings" title="Quick settings: prices and planning"><span class="dock-tab-l">Quick settings</span></button>
-<button type="button" class="dock-tab {{ 'beckon' if tasks_open }}" data-dock="tasks" title="{{ (tasks_open | length ~ ' thing' ~ ('s' if tasks_open | length != 1) ~ ' to do: hauls, shopping, blueprints') if tasks_open else 'Nothing to do: hauls, shopping and blueprints show up here' }}"><span class="dock-tab-l">Tasks</span>{% if tasks_open %}<span class="dock-tab-n">{{ tasks_open | length }}</span>{% endif %}</button>
+<button type="button" class="dock-tab" data-dock="tasks" title="{{ (tasks_open | length ~ ' thing' ~ ('s' if tasks_open | length != 1) ~ ' to do: hauls, shopping, blueprints') if tasks_open else 'Nothing to do: hauls, shopping and blueprints show up here' }}"><span class="dock-tab-l">Tasks</span>{% if tasks_open %}<span class="dock-tab-n">{{ tasks_open | length }}</span>{% endif %}</button>
 {% endset %}
 {% call dock("Projects, quick settings and tasks", dock_tabs) %}
     <section class="dock-pane" data-pane-id="projects">
@@ -126,9 +126,9 @@
         <input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="back" value="build">
         <div class="dock-card"><h4>Planning</h4>
           {{ auto_toggles(s) }}
-          <label class="dock-row">Reaction runs per job <input class="qty tiny" name="reaction_runs" value="{{ s.reaction_runs }}" inputmode="numeric"></label>
-          <label class="dock-row" title="No reaction job runs longer than this: the runs are spread over more jobs. Blank or 0 = off.">Split reactions over <input class="qty tiny" name="reaction_split_days" value="{{ s.reaction_split_days or '' }}" placeholder="off" inputmode="decimal"> days</label>
-          <label class="dock-row" title="Same for manufacturing jobs (originals and multi-run copies). Blank or 0 = off.">Split manufacturing over <input class="qty tiny" name="mfg_split_days" value="{{ s.mfg_split_days or '' }}" placeholder="off" inputmode="decimal"> days</label></div>
+          <label class="dock-row dock-num" data-tip="Reactions are split into jobs of at most this many runs"><span>Reaction runs per job</span><span class="dock-in"><input class="qty tiny" name="reaction_runs" value="{{ s.reaction_runs }}" inputmode="numeric"><i></i></span></label>
+          <label class="dock-row dock-num" data-tip="No reaction job runs longer than this; blank or 0 = off"><span>Split reactions over</span><span class="dock-in"><input class="qty tiny" name="reaction_split_days" value="{{ s.reaction_split_days or '' }}" placeholder="off" inputmode="decimal"><i>days</i></span></label>
+          <label class="dock-row dock-num" data-tip="Same for manufacturing jobs; blank or 0 = off"><span>Split manufacturing over</span><span class="dock-in"><input class="qty tiny" name="mfg_split_days" value="{{ s.mfg_split_days or '' }}" placeholder="off" inputmode="decimal"><i>days</i></span></label></div>
         <div class="dock-card"><h4>Buying</h4>{{ cat_rows(s, categories, source_choices, cat_defaults, cat_counts) }}</div>
         <div class="dock-card">{{ item_rules(never_lines, fixed_lines, item_src_rows, source_choices, never_hits) }}</div>
         <div class="dock-card"><h4>Shipping</h4>{{ ship_box(s) }}</div>
@@ -194,6 +194,7 @@
               <input type="hidden" name="kind" value="sell"><input type="hidden" name="type_id" value="{{ r.type_id }}">
               <label class="small">Sells for <input name="value" value="{{ '{:,.0f}'.format(sv.note.value) if sv.note else '' }}" placeholder="{{ sv.market | isk if sv.market else 'e.g. 2.3b' }}"></label>
               <span class="small muted">{{ 'Market: ' ~ (sv.market | isk) if sv.market else 'No market price' }} · empty = market</span>
+              <a class="small" href="?tab=prices#price-hand">All set prices · undo or purge →</a>
               <button class="small primary">Save</button></form>
           </details>{% endif %}</td>
         {% set bc = res.bpc_each.get(r.type_id) if res else none %}

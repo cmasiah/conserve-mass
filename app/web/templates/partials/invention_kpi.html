@@ -1,0 +1,9 @@
+<div class="ore-kpi"><span class="k-l">Idle science slots</span><span class="k-v num">{{ kpi.free }}<small>/{{ kpi.cap }}</small></span></div>
+<div class="ore-kpi"><span class="k-l">Blueprints to research</span><span class="k-v num">{{ kpi.gaps }}</span></div>
+{% if ev %}{% set o = ev.chosen %}
+<div class="ore-kpi"><span class="k-l">Success chance</span><span class="k-v num">{{ '%.1f' | format(o.chance * 100) }}<small>%</small></span></div>
+<div class="ore-kpi"><span class="k-l">Profit / T2 BPC</span><span class="k-v num {{ 'pos' if o.profit_bpc > 0 else 'neg' }}">{{ o.profit_bpc | isk }}</span></div>
+{% else %}
+<div class="ore-kpi"><span class="k-l">Success chance</span><span class="k-v num dim">—</span></div>
+<div class="ore-kpi"><span class="k-l">Profit / T2 BPC</span><span class="k-v num dim">—</span></div>
+{% endif %}
