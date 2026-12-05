@@ -172,3 +172,22 @@
 .hud .wb:hover .wb-tip { display: block; }
 .hud .none { padding: .5rem 0; border-top: 1px solid rgba(56, 189, 248, .1); color: var(--hud-dim); font-size: .8rem; text-transform: uppercase; letter-spacing: .14em; }
 .hud .home-card .home-head a { color: var(--hud-cyan); text-decoration: none; }
+
+/* Flat variant for table pages (Jobs): same palette and badges, solid surface, no blur or glow, so rows stay easy to scan. */
+.hud.flat { background: var(--hud-bg); padding: 1.1rem 1.25rem; }
+.hud.flat .toolbar h1 { font-size: 1.35rem; }
+.hud.flat .toolbar .muted { font-variant-numeric: tabular-nums; font-family: ui-monospace, "SF Mono", Menlo, Consolas, monospace; font-size: .85rem; }
+.hud.flat .tabs a { border: 1px solid transparent; border-radius: 999px; padding: 3px 12px; font-size: .85rem; }
+.hud.flat .tabs a:hover { color: var(--hud-text); border-color: var(--hud-line); }
+.hud.flat .tabs a.active { color: var(--hud-cyan); background: rgba(56, 189, 248, .1); border-color: rgba(56, 189, 248, .35); }
+.hud.flat table { border-collapse: collapse; width: 100%; background: transparent; }
+.hud.flat th { font-size: .72rem; text-transform: uppercase; letter-spacing: .12em; color: var(--hud-dim); font-weight: 600; border-bottom: 1px solid var(--hud-line); }
+.hud.flat td { border-bottom: 1px solid rgba(148, 163, 184, .1); font-variant-numeric: tabular-nums; }
+.hud.flat tbody.grp.open .grp-row td { background: rgba(56, 189, 248, .06); }
+.hud.flat .pill { font-family: ui-monospace, "SF Mono", Menlo, Consolas, monospace; background: rgba(148, 163, 184, .08); }
+.hud.flat .pill.ok { color: var(--hud-green); border-color: rgba(16, 185, 129, .4); background: rgba(16, 185, 129, .1); }
+.hud.flat .meter { height: 6px; background: rgba(148, 163, 184, .15); }
+.hud.flat .meter > span { background: var(--hud-cyan); }
+.hud.flat .meter.done > span { background: var(--hud-green); }
+.hud.flat .wb { position: relative; cursor: default; }
+.hud.flat .card.empty { background: transparent; border: 1px dashed var(--hud-line); color: var(--hud-dim); }
