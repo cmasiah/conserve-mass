@@ -83,7 +83,7 @@
       <a href="{{ flt('capital') }}" class="{{ 'active' if only == 'capital' }}">Capital builders <span class="tab-n">{{ capital_builders }}</span></a>
     </span>
     <span class="tab-box">
-      <span class="tab-group wb">Remote<i class="wb-tip">Can start jobs outside their own system</i></span>
+      <span class="tab-group wb"><span class="remote-tag"><span class="sig" aria-hidden="true">{% for i in range(5) %}<i class="on"></i>{% endfor %}</span></span> Remote<i class="wb-tip">Can start jobs outside their own system</i></span>
       {% for c in cats %}<a href="{{ flt('remote:' ~ c) }}" class="{{ 'active' if only == 'remote:' ~ c }}">{{ labels[c] }} <span class="tab-n">{{ remote_counts[c] }}</span></a>{% endfor %}
     </span>
   </div>
