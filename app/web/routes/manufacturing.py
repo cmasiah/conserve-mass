@@ -598,6 +598,7 @@ def _buy_rows(db: Session, res: mfg.Result) -> list[dict]:
                     "used_pct": (100 * stock / res.stock[t]) if stock and res.stock.get(t) else 0,
                     "buy": buy, "price": pr, "made": made,
                     "build": build, "covered": stock + jobs >= need,
+                    "compressed": t in comp_of,
                     "status": "buy" if buy else "build" if build else "stock",
                     "detail": res.price_detail.get(t), "uses": uses,
                     "goes": _goes_into(uses, res.names, groups)})

@@ -874,10 +874,13 @@ def test_compressed_gas_compared_and_swapped(client, seeded, monkeypatch):
     from app.web.routes.manufacturing import _buy_rows
     row = next(r for r in _buy_rows(seeded, auto) if r["type_id"] == CGAS)
     assert row["need"] == auto.gas[0]["need_c"] and not any(r["type_id"] == GAS for r in _buy_rows(seeded, auto))
+    assert row["compressed"]
+    assert 'comp-badge' in client.get("/industry/manufacturing").text         # the green "Compressed" badge
     # Picking raw sticks, even though compressed is cheaper.
     client.post("/industry/manufacturing/compressed", data={"csrf": csrf, "type_id": GAS, "on": "0"})
     seeded.expire_all()
     assert GAS in mfg.compute(seeded, mfg.project_data(mfg.draft(seeded))).plan.buy
+    assert 'class="pill ok small comp-badge"' not in client.get("/industry/manufacturing").text
     client.post("/industry/manufacturing/compressed", data={"csrf": csrf, "type_id": GAS, "on": "1"})
     # With auto off, nothing is swapped until you pick it.
     client.post("/industry/manufacturing/settings/prices", data={"csrf": csrf, "auto_compressed_gas": "0"})
