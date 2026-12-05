@@ -330,10 +330,10 @@
 .hud .fitwin .fw-head { display: flex; justify-content: space-between; align-items: flex-start; margin: 0 -1.2rem .8rem; padding: .8rem 1.2rem; background: #1a1f25; border-bottom: 1px solid #2c3036; }
 .hud .fitwin .fw-type { font-size: 1.1rem; color: #e6e8eb; } .hud .fitwin .fw-name { color: #7ec8e3; margin-left: .4rem; }
 .hud .fitwin .fw-x { background: none; border: 0; color: #9aa0a8; font-size: 1rem; cursor: pointer; }
-.hud .fitwin .fw-body { display: grid; grid-template-columns: 380px 1fr; gap: 1.2rem; align-items: start; }
-.hud .fitwin .fw-ring { position: relative; width: 380px; height: 380px; border: 2px solid #2c3036; border-radius: 50%; background: radial-gradient(circle, #1d3140 0%, #0c1218 70%); }
-.hud .fitwin .fw-ship { position: absolute; left: 60px; top: 60px; width: 260px; height: 260px; border-radius: 50%; object-fit: cover; }
-.hud .fitwin .fw-slot { position: absolute; width: 34px; height: 34px; margin: -17px 0 0 -17px; border: 1px solid #4a5563; border-radius: 6px; background: #151b22; display: flex; align-items: center; justify-content: center; }
+.hud .fitwin .fw-body { display: grid; grid-template-columns: 440px 1fr; gap: 1.2rem; align-items: start; }
+.hud .fitwin .fw-ring { position: relative; width: 440px; height: 440px; border: 2px solid #2c3036; border-radius: 50%; background: radial-gradient(circle, #1d3140 0%, #0c1218 70%); }
+.hud .fitwin .fw-ship { position: absolute; left: 70px; top: 70px; width: 300px; height: 300px; border-radius: 50%; object-fit: cover; }
+.hud .fitwin .fw-slot { position: absolute; width: 26px; height: 26px; margin: -13px 0 0 -13px; border: 1px solid #4a5563; border-radius: 6px; background: #151b22; display: flex; align-items: center; justify-content: center; }
 .hud .fitwin .fw-slot:hover { border-color: var(--hud-cyan, #38bdf8); box-shadow: 0 0 10px rgba(56, 189, 248, .4); }
 .hud .fitwin .fw-slot img { display: block; }
 .hud .fitwin .fw-rig { border-color: #6b7280; } .hud .fitwin .fw-subsystem { border-color: #d4a017; }

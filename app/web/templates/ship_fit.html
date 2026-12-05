@@ -4,10 +4,10 @@
     <button type="button" class="fw-x" data-fit-close aria-label="Close">✕</button></div>
   <div class="fw-body">
     <div class="fw-ring">
-      <img class="fw-ship" src="https://images.evetech.net/types/{{ r.type_id }}/render?size=512" alt="{{ r.type }}" width="260" height="260">
+      <img class="fw-ship" src="https://images.evetech.net/types/{{ r.type_id }}/render?size=512" alt="{{ r.type }}" width="300" height="300">
       {% for s in ring %}
       <span class="fw-slot fw-{{ s.bank | lower }}" style="left: {{ s.x }}%; top: {{ s.y }}%" data-tip="{{ s.bank }} slot {{ s.idx + 1 }}: {{ s.name }}{% if s.charge %}
-Loaded: {{ s.charge }}{% endif %}"><img src="https://images.evetech.net/types/{{ s.type_id }}/icon?size=64" width="30" height="30" alt="{{ s.name }}"></span>
+Loaded: {{ s.charge }}{% endif %}"><img src="https://images.evetech.net/types/{{ s.type_id }}/icon?size=64" width="22" height="22" alt="{{ s.name }}"></span>
       {% endfor %}
     </div>
     <div class="fw-list">
