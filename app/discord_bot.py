@@ -223,7 +223,10 @@ def freight_embed(res: dict) -> discord.Embed:
     if courier:
         embed.add_field(name="Collateral fee", value=f"{res['collateral_fee']:,.0f} ISK", inline=True)
     embed.add_field(name="\u200b", value="\u200b", inline=True)
-    embed.add_field(name="Reward", value=f"```{res['reward']:,}```", inline=False)
+    # Inline fields are a third of the card wide, so the copy boxes hug their text.
+    embed.add_field(name="Reward", value=f"```{res['reward']:,}```", inline=True)
+    embed.add_field(name="\u200b", value="\u200b", inline=True)
+    embed.add_field(name="\u200b", value="\u200b", inline=True)
     embed.set_footer(text="Conserve Mass Ops")
     return embed
 
