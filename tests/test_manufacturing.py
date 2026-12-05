@@ -1883,3 +1883,21 @@ def test_job_sheet_lists_every_job_per_character_and_follows_the_split(client, s
     assert all(l["where"] for l in two["people"][0]["jobs"]) and all(l["of"] >= 1 for l in split)
     page = client.get("/industry/manufacturing").text
     assert 'id="sop"' in page and "Job sheet" in page and "Install each job in the order" in page
+
+
+def test_a_mistyped_sell_price_can_be_undone_or_purged(client, seeded, monkeypatch):
+    from app.services import mfg_supply as supply
+    csrf = _naglfar_x2(client, seeded, monkeypatch)
+    for v in ("3.2b", "35b"):                       # the second one is the typo
+        client.post("/industry/manufacturing/note", data={"csrf": csrf, "kind": "sell", "type_id": HULL, "value": v})
+    seeded.expire_all()
+    assert supply.latest_notes(seeded, "sell")[HULL].value == 35e9
+    r = client.post("/industry/manufacturing/note/undo", data={"csrf": csrf, "kind": "sell", "type_id": HULL}, follow_redirects=False)
+    assert "tab=prices" in r.headers["location"]
+    seeded.expire_all()
+    assert supply.latest_notes(seeded, "sell")[HULL].value == 3.2e9      # the earlier price counts again
+    page = client.get("/industry/manufacturing?tab=prices").text
+    assert "Purge" in page and "Undo" in page
+    client.post("/industry/manufacturing/note/purge", data={"csrf": csrf, "kind": "sell", "type_id": HULL})
+    seeded.expire_all()
+    assert HULL not in supply.latest_notes(seeded, "sell") and not supply.history(seeded, "sell", HULL)

@@ -194,6 +194,7 @@
               <input type="hidden" name="kind" value="sell"><input type="hidden" name="type_id" value="{{ r.type_id }}">
               <label class="small">Sells for <input name="value" value="{{ '{:,.0f}'.format(sv.note.value) if sv.note else '' }}" placeholder="{{ sv.market | isk if sv.market else 'e.g. 2.3b' }}"></label>
               <span class="small muted">{{ 'Market: ' ~ (sv.market | isk) if sv.market else 'No market price' }} · empty = market</span>
+              <a class="small" href="?tab=prices#price-hand">All set prices · undo or purge →</a>
               <button class="small primary">Save</button></form>
           </details>{% endif %}</td>
         {% set bc = res.bpc_each.get(r.type_id) if res else none %}
