@@ -829,6 +829,37 @@
     </div>
   </section>
 
+  {% if job_sheet and job_sheet.people %}
+  <section class="fold open" data-fold="mfg-sop" id="sop">
+    <button type="button" class="fold-head fh-tight">
+      <svg class="fold-chev" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 6l6 6-6 6"/></svg>
+      <span class="fold-title">Job sheet</span><span class="pill small">{{ job_sheet.count }} jobs</span>
+      <span class="small muted">who installs what, in order</span>
+    </button>
+    <div class="fold-body">
+      <p class="small muted">Install each job in the order listed. Later jobs need earlier waves finished first; the time shows when each can start, counted from now.</p>
+      {% for pe in job_sheet.people %}
+      <div class="sop-who"><img src="https://images.evetech.net/characters/{{ pe.id }}/portrait?size=64" width="26" height="26" alt=""><strong>{{ pe.name }}</strong>
+        <span class="small muted">{{ pe.jobs | length }} job{{ 's' if pe.jobs | length != 1 }} · {{ '{:,}'.format(pe.runs) }} runs</span>
+        <button type="button" class="small" data-copy="{{ pe.text }}">Copy</button></div>
+      <table class="plan-table sop-table" data-nosort>
+        <thead><tr><th>#</th><th>Do</th><th>Item</th><th class="num">Runs</th><th>Where</th><th>Takes</th><th>Start after</th></tr></thead>
+        <tbody>{% for l in pe.jobs %}
+          <tr><td class="num">{{ loop.index }}</td>
+            <td><span class="act-badge {{ 'react' if l.activity == 'reaction' else 'build' }}">{{ 'React' if l.activity == 'reaction' else 'Build' }}</span></td>
+            <td>{{ icon(l.type_id, 20) }} <strong>{{ l.name }}</strong>{% if l.of > 1 %} <span class="small muted">job {{ l.nth }} of {{ l.of }}</span>{% endif %}</td>
+            <td class="num">{{ '{:,}'.format(l.runs) }}</td><td class="small">{{ l.where }}</td>
+            <td>{{ l.seconds | duration }}</td><td>{{ 'now' if l.start < 60 else l.start | duration }}</td></tr>{% endfor %}
+        </tbody>
+      </table>
+      {% endfor %}
+      {% if job_sheet.unassigned %}<div class="callout warn-box small"><strong>Nobody can start:</strong>
+        {% for u in job_sheet.unassigned %}<div>{{ u.name }} · {{ u.runs }} runs <span class="muted">· {{ u.why }}</span></div>{% endfor %}</div>{% endif %}
+      <button type="button" class="small" data-copy="{{ job_sheet.text }}">Copy the whole sheet</button>
+    </div>
+  </section>
+  {% endif %}
+
   {% if plan_view.cards %}
   {% if slots %}{% set sp = slots %}
   <h4 class="pl-h pl-h-chars"><a href="#slot-drawer" data-drawer="slot-drawer" title="Open the characters in this build: their slots, and who is left out">Characters <span aria-hidden="true">›</span></a>

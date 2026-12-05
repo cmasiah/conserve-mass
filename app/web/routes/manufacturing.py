@@ -471,6 +471,7 @@ def _page(loop: asyncio.AbstractEventLoop, request: Request, tab: str, db: Sessi
         ctx["plan_view"] = _plan_view(res, ctx["slots"], ctx["build_order"], ctx["hub_cmp"], mfg.recipes(db),
                                       _picks(data, s),
                                       supply.groups_for(db, set(res.plan.buy) | {st.type_id for st in res.plan.steps}))
+        ctx["job_sheet"] = _job_sheet(res, ctx["slots"])
         hub_names = {h.system_id: h.name for h in mfg.hub_systems(db)}
         ctx["where_moved"] = [{"type_id": t, "name": res.names.get(t, str(t)), "hub": hub_names.get(sid, "?")}
                               for t, sid in (res.build_in or {}).items()]
@@ -912,6 +913,39 @@ def _plan_view(res: mfg.Result, sp, order: list[list[dict]], hub_cmp: dict, rec:
     return {"rows": sorted(rows.values(), key=lambda r: (r["wave"], r["name"])), "groups": grouped,
             "waves": waves, "cards": cards,
             "total": total, "unused": (len(sp.builders) - len(cards)) if sp else 0}
+
+
+def _job_sheet(res: mfg.Result, sp) -> dict:
+    """The manual: for each character, every job to install in the order to start it:
+    item, runs, where, how long, and when it can start (after earlier waves finish)."""
+    where: dict[int, str] = {}
+    njobs: dict[int, int] = {}
+    for st in res.plan.steps:
+        where[st.type_id] = st.facility.name
+        njobs[st.type_id] = njobs.get(st.type_id, 0) + len(st.jobs)
+    seen: dict[int, int] = {}
+    people = []
+    for b in (sp.builders if sp else []):
+        if not b.jobs:
+            continue
+        lines = []
+        for j in sorted(b.jobs, key=lambda j: (j["start"], j["name"])):
+            seen[j["type_id"]] = seen.get(j["type_id"], 0) + 1
+            lines.append({"type_id": j["type_id"], "name": j["name"], "runs": j["runs"],
+                          "activity": j["activity"], "where": where.get(j["type_id"], ""),
+                          "seconds": j["seconds"], "start": j["start"], "end": j["end"],
+                          "nth": seen[j["type_id"]], "of": njobs.get(j["type_id"], 1)})
+        people.append({"id": b.character.character_id, "name": b.character.name, "home": b.home,
+                       "jobs": lines, "runs": sum(l["runs"] for l in lines)})
+    for pe in people:
+        text = [pe["name"]]
+        for n, l in enumerate(pe["jobs"], 1):
+            part = f" (job {l['nth']} of {l['of']})" if l["of"] > 1 else ""
+            text.append(f"{n}. {'React' if l['activity'] == 'reaction' else 'Build'} {l['name']}: {l['runs']:,} run"
+                        f"{'s' if l['runs'] != 1 else ''}{part} at {l['where']}")
+        pe["text"] = "\n".join(text)
+    return {"people": people, "count": sum(len(pe["jobs"]) for pe in people), "text": "\n\n".join(pe["text"] for pe in people),
+            "unassigned": list(sp.unassigned) if sp else []}
 
 
 COMMON_BUY_SWITCHES = 3        # switched to buy by hand this often = "you usually buy this"
