@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from fastapi import APIRouter, Depends, Form, HTTPException, Request
 from fastapi.responses import RedirectResponse
-from sqlalchemy import select
+from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 from app.db import get_db, utcnow
@@ -45,9 +45,17 @@ def waiting_json(db: Session = Depends(get_db)):
 @router.get("/contracts")
 def hauls_page(request: Request, view: str = "active", kind: str = "all", q: str = "",
                db: Session = Depends(get_db)):
+    corp_id, allowed = _corp_id(db), bulk._allowed(db)
+    if "view" not in request.query_params and "kind" not in request.query_params and not q:
+        # Opened plain: land where the work is. Inbox first; couriers when nothing else is open.
+        if hauls.inbox(db, corp_id, allowed):
+            view = "inbox"
+        elif (not db.scalar(select(func.count(BulkJob.id)).where(BulkJob.status.in_(hauls.OPEN)))
+              and db.scalar(select(func.count(Contract.contract_id)).where(
+                  Contract.type == "courier", Contract.status.in_(OPEN_STATUSES)))):
+            kind = "courier"
     view = view if view in VIEWS else "active"
     kind = kind if kind in KINDS else "all"
-    corp_id, allowed = _corp_id(db), bulk._allowed(db)
     rows: list[dict] = []
     if view != "inbox" and kind in ("all", "courier"):
         stmt = select(Contract).where(Contract.type == "courier").order_by(Contract.date_issued.desc())

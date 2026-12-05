@@ -535,9 +535,19 @@ def test_inbox_contract_opens_in_a_window_that_reads_like_the_game(client, seede
                     ContractItem(record_id=9002, contract_id=c.contract_id, type_id=35, quantity=1_000_000)])
     seeded.commit()
     page = client.get("/contracts?view=inbox").text
-    assert "cwin-dlg" in page and 'data-cwin="1"' in page
+    assert "cwin-dlg" in page and 'class="cwin-open" data-cwin="1"' in page and ">View</button>" not in page
+    assert "Inbox" in client.get("/contracts?view=active").text
+    assert 'tab-n' in client.get("/contracts").text and "asks 1" in client.get("/contracts").text    # plain open lands on the Inbox
     html = client.get(f"/contracts/{c.contract_id}/window").text
     assert "Item Exchange" in html and "You Will Pay" in html and "1,574,910,000" in html
     assert "You Will Get" in html and "250,000,000" in html and "1,000,000" in html
     assert "Issued By" in html and "Contractor" in html and "Availability" in html
     assert client.get("/contracts/999/window").status_code == 404
+
+
+def test_contracts_opens_on_inbox_then_couriers_when_nothing_else_is_open(client, seeded, monkeypatch):
+    _map(seeded)
+    _store(seeded, [bulk_raw(1, 5001, 30, price=2_000_000.0)])
+    _sync(seeded, monkeypatch)
+    assert "asks 2" in client.get("/contracts").text                      # inbox waiting: default to it
+    assert "asks 2" not in client.get("/contracts?view=active").text      # explicit choice is respected
