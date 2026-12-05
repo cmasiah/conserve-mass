@@ -29,14 +29,18 @@
         <span class="small muted">{{ c.count }} permissions</span></div>
       <p class="role-blurb">{{ c.blurb }}</p>
       <details class="scope-list">
-        <summary>ESI permissions</summary>
+        <summary>Change ESI scopes</summary>
         <div class="scope-scroll">
-        {% for label, rows in c.groups %}
-          <div class="scope-group">{{ label }}</div>
-          {% for sc, why in rows %}
-          <label class="scope-row"><input type="checkbox" name="scope" value="{{ sc }}" checked>
-            <span>{{ why }}</span><code>{{ sc }}</code></label>
+        {% for title, groups in c.sections %}
+          <div class="scope-box">{% if title %}<div class="scope-box-h">{{ title }}</div>{% endif %}
+          {% for label, rows in groups %}
+            <div class="scope-group">{{ label }}</div>
+            {% for sc, why in rows %}
+            <label class="scope-row"><input type="checkbox" name="scope" value="{{ sc }}" checked>
+              <span>{{ why }}</span><code>{{ sc }}</code></label>
+            {% endfor %}
           {% endfor %}
+          </div>
         {% endfor %}
         </div>
       </details>

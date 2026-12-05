@@ -310,13 +310,21 @@
 .hud .role-box { display: flex; flex-direction: column; gap: .6rem; padding: 1rem 1.1rem; border: 1px solid var(--hud-line); border-radius: 14px; background: rgba(15, 23, 42, .6); }
 .hud .role-head { display: flex; align-items: center; gap: .7rem; }
 .hud .role-blurb { margin: 0; font-size: .88rem; color: var(--hud-dim); }
-.hud .scope-list summary { cursor: pointer; font-size: .8rem; letter-spacing: .1em; text-transform: uppercase; color: var(--hud-dim); padding: .2rem 0; }
+.hud .scope-list summary { display: inline-flex; align-items: center; gap: .4rem; cursor: pointer; font-size: .8rem; color: var(--hud-cyan); padding: .25rem .7rem; border: 1px solid var(--hud-line); border-radius: 999px; list-style: none; user-select: none; }
+.hud .scope-list summary::-webkit-details-marker { display: none; }
+.hud .scope-list summary::after { content: "▾"; font-size: .7rem; transition: transform .15s; }
+.hud .scope-list[open] summary::after { transform: rotate(180deg); }
+.hud .scope-list summary:hover { border-color: var(--hud-cyan); background: rgba(56, 189, 248, .08); }
+.hud .scope-box { margin: 0 0 .6rem; padding: .4rem .6rem .5rem; border: 1px solid var(--hud-line); border-radius: 10px; background: rgba(15, 23, 42, .55); }
+.hud .scope-box:last-child { margin-bottom: 0; }
+.hud .scope-box-h { font-size: .8rem; font-weight: 700; color: #e6e8eb; padding-bottom: .15rem; border-bottom: 1px solid var(--hud-line); }
 .hud .scope-scroll { max-height: 250px; overflow-y: auto; margin-top: .4rem; padding: .4rem .6rem; border: 1px solid var(--hud-line); border-radius: 10px; background: rgba(9, 13, 22, .7); }
 .hud .scope-group { margin: .6rem 0 .2rem; font-size: .72rem; letter-spacing: .12em; text-transform: uppercase; color: var(--hud-cyan); }
 .hud .scope-group:first-child { margin-top: .1rem; }
 .hud .scope-row { display: grid; grid-template-columns: auto 1fr; column-gap: .55rem; padding: .2rem 0; font-size: .85rem; cursor: pointer; }
 .hud .scope-row code { grid-column: 2; font-size: .68rem; color: var(--hud-dim); word-break: break-all; }
-.hud .role-box .btn { align-self: flex-start; margin-top: .3rem; }
+.hud .role-box .btn { align-self: flex-start; margin-top: auto; }
+.hud .role-box .scope-list { margin-bottom: .6rem; }
 .hud .link-done { max-width: 34rem; margin: 3rem auto; text-align: center; }
 .hud .link-pair { display: flex; align-items: center; justify-content: center; gap: 0; margin: 1.6rem 0 1.2rem; }
 .hud .link-portrait, .hud .link-app { border-radius: 50%; border: 2px solid var(--hud-cyan); box-shadow: 0 0 22px rgba(56, 189, 248, .25); background: #0b1020; object-fit: cover; }

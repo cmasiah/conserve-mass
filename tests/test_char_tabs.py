@@ -362,3 +362,35 @@ def test_card_has_scopes_tab_and_explains_a_set_one_short(client, seeded):
     assert "+5 set, one short" in html and "Social Adaptation Chip - Improved" in html and "slot 5" in html
     page = client.get("/characters").text
     assert 'class="sc-have"' in page and "scope-miss" in page
+
+
+def test_add_panel_wording_and_director_sections(client, seeded):
+    page = client.get("/characters").text
+    assert "Change ESI scopes" in page and "JF pilots" not in page.split('id="add-choices"')[1].split("</section>")[0]
+    assert "Director+ adds" in page and "Member roles" in page
+    box = page.split("Director+ adds")[1]
+    assert box.index("esi-contracts.read_corporation_contracts.v1") < box.index("Member roles") < box.index("esi-skills.read_skills.v1")
+
+
+def test_corporations_are_refreshed_from_esi_affiliation(seeded, monkeypatch):
+    import asyncio
+
+    from app.models import Character, Corporation
+    from app.services import characters as char_svc
+    ch = seeded.query(Character).first()
+    ch.corporation_id = 98000999            # stale / wrong
+    seeded.commit()
+
+    async def post(path, json, token=None):
+        assert path == "/characters/affiliation"
+        return [{"character_id": c, "corporation_id": 98000111, "alliance_id": None} for c in json]
+
+    async def get(path, **k):
+        return {"name": "Real Corp", "ticker": "REAL"}
+    from app.esi import client as esi
+    monkeypatch.setattr(esi, "post", post)
+    monkeypatch.setattr(esi, "get", get)
+    assert asyncio.run(char_svc.refresh_corps()) >= 1
+    seeded.expire_all()
+    assert seeded.get(Character, ch.character_id).corporation_id == 98000111
+    assert seeded.get(Corporation, 98000111).name == "Real Corp"

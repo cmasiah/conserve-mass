@@ -158,3 +158,51 @@ def remove(db: Session, char: Character) -> None:
     from app.services import charinfo
     charinfo.drop(db, cid)
     db.delete(char)
+
+
+async def refresh_corps() -> int:
+    """Read every linked character's corporation and alliance from ESI (its public
+    affiliation lookup) and store them, so a character is shown in the corp it is really in.
+    Returns how many characters changed corp."""
+    import logging
+
+    from sqlalchemy import select
+
+    from app.db import session_scope
+    from app.esi import client as esi
+    from app.models import Corporation
+    from app.services import corps
+    with session_scope() as db:
+        ids = [c.character_id for c in db.scalars(select(Character))]
+    if not ids:
+        return 0
+    try:
+        rows = await esi.post("/characters/affiliation", ids)
+    except Exception as e:        # ESI down: keep what we have
+        logging.getLogger(__name__).info("Affiliation refresh failed: %s", e)
+        return 0
+    seen = {int(r["character_id"]): r for r in rows or []}
+    info: dict[int, dict] = {}
+    with session_scope() as db:
+        have = {c.corporation_id for c in db.scalars(select(Corporation)) if c.name}
+    for r in seen.values():
+        cid = int(r["corporation_id"])
+        if cid not in have and cid not in info:
+            try:
+                info[cid] = await esi.get(f"/corporations/{cid}")
+            except Exception:
+                info[cid] = {}
+    changed = 0
+    with session_scope() as db:
+        for cid, r in seen.items():
+            ch = db.get(Character, cid)
+            if ch is None:
+                continue
+            corp_id = int(r["corporation_id"])
+            if ch.corporation_id != corp_id:
+                ch.corporation_id, changed = corp_id, changed + 1
+            ch.alliance_id = r.get("alliance_id")
+            corp, _ = corps.ensure_corp(db, corp_id, info.get(corp_id))
+            if info.get(corp_id) and not corp.name:
+                corp.name, corp.ticker = info[corp_id].get("name"), info[corp_id].get("ticker")
+    return changed

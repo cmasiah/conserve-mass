@@ -349,8 +349,12 @@ def sso_catalog() -> list[dict]:
     blurbs = {"personal": "Any corp, no roles needed. Reads only the character's own data.",
               "industry": "Member access plus the corp's contracts, jobs, blueprints and hangars. "
                           "Needs in-game roles."}
+    from app.esi.sso import DIRECTOR_CATALOG, MEMBER_CATALOG
+    # Director+ shows what it adds on its own first, then everything the Member role includes.
+    sections = {"personal": [("", MEMBER_CATALOG)],
+                "industry": [("Director+ adds", DIRECTOR_CATALOG), ("Member roles", MEMBER_CATALOG)]}
     return [{"profile": p, "label": PROFILE_LABELS[p], "blurb": blurbs[p],
-             "groups": PROFILE_CATALOG[p], "count": len(full_scopes(p))}
+             "sections": sections[p], "count": len(full_scopes(p))}
             for p in ("personal", "industry")]
 
 

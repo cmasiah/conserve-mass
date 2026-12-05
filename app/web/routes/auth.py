@@ -217,6 +217,12 @@ async def callback(request: Request, code: str = "", state: str = ""):
     except (esi.EsiError, httpx.HTTPError):
         pub = {}
 
+    try:    # the affiliation lookup is ESI's own word on which corp the character is in right now
+        aff = await esi.post("/characters/affiliation", [tok.character_id])
+        if aff:
+            pub = {**pub, "corporation_id": aff[0]["corporation_id"], "alliance_id": aff[0].get("alliance_id")}
+    except (esi.EsiError, httpx.HTTPError):
+        pass
     corp_info = None
     char_corp = pub.get("corporation_id", known.char_corp_id)
     if char_corp and not await run_in_threadpool(
