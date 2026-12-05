@@ -124,7 +124,9 @@ def quote(db: Session, kind: str, pickup: str, destination: str, volume, collate
         ly = max((p.loaded_ly for p in pk), default=0.0)
     return {"kind": kind, "pickup": a.name, "destination": b.name, "volume": m3, "collateral": coll,
             "ly": ly, "reward": reward, "collateral_fee": fee,
-            "rate": (reward - fee) / m3, "corp": CORP, "expires": EXPIRES, "days": DAYS_TO_COMPLETE,
+            "rate": (reward - fee) / m3,
+            "undercut_pct": round(jf_pricing.UNDERCUT * 100) if jf_pricing.FLAG_ANCHOR in q["flags"] else 0,
+            "corp": CORP, "expires": EXPIRES, "days": DAYS_TO_COMPLETE,
             "internal": {"cost": q["totalTripCostIsk"], "profit": q["estimatedNetProfitIsk"],
                          "flags": q["flags"], "hulls": q.get("activeHullCount"),
                          "crew": crew_used(out.get("plan"))}}

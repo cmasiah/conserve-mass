@@ -69,20 +69,35 @@ def test_a_saved_competitor_route_sets_the_price(db):
 
 def test_the_embed_has_copy_fields_for_courier_collateral_reward(db):
     _fountain(db)
-    from app.discord_bot import freight_embed
+    from app.discord_bot import freight_embeds
     res = freight.quote(db, "courier", "B", "C-N4OD", "100k", "123,345,678")
-    e = freight_embed(res)
+    e, rw = freight_embeds(res)
     f = {x.name: x.value for x in e.fields}
     assert e.author.name == "Conserve Mass" and e.description.startswith("# B → C-N4OD · ")
     assert "Dynamic pricing" in e.description and "LY" in e.description
     assert f["Courier to"] == "```Conserve Mass```" and f["Collateral"] == "```123,345,678```"
-    assert f["Reward"] == f"```{res['reward']:,}```" and "ISK" not in f["Reward"]       # one copy box, no repeat line
+    assert f["Expiration"] == "1 week" and f["Days to complete"] == "7 days"
     order = [x.name for x in e.fields if x.name != "\u200b"]
     assert order == ["Route", "Volume", "Expiration", "Days to complete", "Courier to", "Collateral",
-                     "Rate", "Collateral fee", "Reward"]
-    assert f["Expiration"] == "1 week" and f["Days to complete"] == "7 days"
-    bulk = {x.name for x in freight_embed(freight.quote(db, "bulk", "B", "C-N4OD", "100k", None)).fields}
+                     "Rate", "Collateral fee"]
+    # Reward: one copy box under a bigger heading of its own, with no repeat line.
+    assert rw.description == "## Reward" and [x.value for x in rw.fields] == [f"```{res['reward']:,}```"]
+    bulk = {x.name for x in freight_embeds(freight.quote(db, "bulk", "B", "C-N4OD", "100k", None))[0].fields}
     assert "Collateral" not in bulk and "Collateral fee" not in bulk
+
+
+def test_the_rate_says_when_it_is_priced_under_the_market(db):
+    _fountain(db)
+    from app.discord_bot import freight_embeds
+    from app.services import jf_pricing
+    jf_pricing.save_competitor_route(db, "B", "C-N4OD", 80_000_000)
+    db.commit()
+    res = freight.quote(db, "courier", "B", "C-N4OD", "50k", "1b")
+    assert res["undercut_pct"] == 10
+    rate = next(x.value for x in freight_embeds(res)[0].fields if x.name == "Rate")
+    assert "−10% vs market" in rate
+    res["undercut_pct"] = 0
+    assert "market" not in next(x.value for x in freight_embeds(res)[0].fields if x.name == "Rate")
 
 
 def test_commands_are_registered_with_the_right_fields():
@@ -106,23 +121,22 @@ def test_the_owner_embed_lists_only_the_pilots_flown_in_plain_words(db):
 
 
 def test_copy_boxes_never_warp_on_big_numbers():
-    from app.discord_bot import freight_embed
+    from app.discord_bot import freight_embeds
     res = {"kind": "courier", "pickup": "AC2E-3", "destination": "R3W-XU", "ly": 1.72, "volume": 150_000.0,
-           "collateral": 50_000_000_000.0, "reward": 900_000_000, "collateral_fee": 225_000_000, "rate": 6000.0,
-           "corp": "Whatever", "expires": "1 week", "days": "7 days"}
-    e = freight_embed(res)
+           "collateral": 10_000_000_000.0, "reward": 900_000_000, "collateral_fee": 25_000_000, "rate": 6000.0,
+           "undercut_pct": 0, "corp": "Whatever", "expires": "1 week", "days": "7 days"}
+    e, rw = freight_embeds(res)
     by = {x.name: x for x in e.fields if x.name != "\u200b"}
     assert by["Courier to"].value == "```Conserve Mass```" and by["Courier to"].inline        # locked in
-    assert by["Collateral"].value == "```50,000,000,000```" and not by["Collateral"].inline   # too long for a third: own row
-    assert by["Reward"].value == "```900,000,000```" and by["Reward"].inline                  # fits a third
-    names = [x.name for x in e.fields if x.name != "\u200b"]
-    assert names == ["Route", "Volume", "Expiration", "Days to complete", "Courier to", "Collateral",
-                     "Rate", "Collateral fee", "Reward"]
-    # No row is ever more than three cells wide.
-    cells = 0
-    for x in e.fields:
-        cells = 0 if not x.inline else (cells % 3) + 1            # a row of three, then the next starts
-    # Every group of inline cells is a multiple of three, so each box keeps a third of its row.
+    assert by["Collateral"].value == "```10,000,000,000```" and by["Collateral"].inline      # 10b still a third
+    assert rw.fields[0].value == "```900,000,000```" and rw.fields[0].inline
+    # Courier to and Collateral are on separate rows: each is followed by its own blanks.
+    names = [x.name for x in e.fields]
+    assert names.index("Collateral") - names.index("Courier to") == 3
+    # Anything longer than 14 characters takes a full row instead of wrapping.
+    res["collateral"] = 100_000_000_000.0
+    assert not {x.name: x for x in freight_embeds(res)[0].fields}["Collateral"].inline
+    # No inline group is ever a partial row.
     run = 0
     for x in e.fields:
         if x.inline:
