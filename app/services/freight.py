@@ -67,6 +67,27 @@ def fleet(db: Session) -> list | None:
     return crew or None
 
 
+def crew_used(plan: dict | None) -> list[dict]:
+    """The pilots the plan actually flies: ship, jumps, and isotopes burned (with the isotope's name)."""
+    from app.services.jump import ISOTOPES
+    who: dict[int, dict] = {}
+    for tr in (plan or {}).get("trips", []):
+        for j in tr.get("jfs") or []:
+            who.setdefault(j["id"], {"pilot": j["pilot"], "ship": j.get("ship") or "JF", "jumps": 0,
+                                     "isotopes": 0, "isotope": ""})
+        for st in tr.get("steps", []):
+            if st.get("kind") != "jump":
+                continue
+            for cid, units in (st.get("fuel") or {}).items():
+                w = who.get(cid)
+                if w is None:
+                    continue
+                w["jumps"] += 1
+                w["isotopes"] += int(round(units))
+                w["isotope"] = ISOTOPES.get((st.get("fuel_types") or {}).get(cid), w["isotope"] or "isotopes")
+    return [w for w in who.values() if w["jumps"]]
+
+
 def quote(db: Session, kind: str, pickup: str, destination: str, volume, collateral=None,
           pilots: list | None = None) -> dict:
     """kind 'courier' or 'bulk'. Returns the customer-facing numbers, or {'error': ...}."""
@@ -105,4 +126,5 @@ def quote(db: Session, kind: str, pickup: str, destination: str, volume, collate
             "ly": ly, "reward": reward, "collateral_fee": fee,
             "rate": (reward - fee) / m3, "corp": CORP, "expires": EXPIRES, "days": DAYS_TO_COMPLETE,
             "internal": {"cost": q["totalTripCostIsk"], "profit": q["estimatedNetProfitIsk"],
-                         "flags": q["flags"], "hulls": q.get("activeHullCount")}}
+                         "flags": q["flags"], "hulls": q.get("activeHullCount"),
+                         "crew": crew_used(out.get("plan"))}}
