@@ -170,10 +170,10 @@ class ConserveMassBot(discord.Client):
                 await interaction.followup.send(res["error"], ephemeral=True)
                 return
             if CORP_ICON.exists():                         # top-right thumbnail, sent as an attachment
-                await interaction.followup.send(embed=freight_embed(res),
+                await interaction.followup.send(embeds=freight_embeds(res),
                                                 file=discord.File(CORP_ICON, filename=CORP_ICON.name))
             else:
-                await interaction.followup.send(embed=freight_embed(res))
+                await interaction.followup.send(embeds=freight_embeds(res))
             if owner_only(interaction):                    # the margin is for the owner's eyes only
                 await interaction.followup.send(embed=internal_embed(res), ephemeral=True)
 
@@ -200,19 +200,19 @@ class ConserveMassBot(discord.Client):
 
 
 COURIER_TO = "Conserve Mass"        # who the courier contract goes to: never changes
-BOX_CHARS = 11                      # up to 900,000,000 fits a third-width copy box; longer gets a full row
+BOX_CHARS = 14                      # room for 10,000,000,000; longer numbers get a full row instead of wrapping
 BLANK = "\u200b"
 
 
-def freight_embed(res: dict) -> discord.Embed:
-    """The quote as the customer sees it. Courier, Collateral and Reward are code blocks, which
-    Discord gives a copy button, to paste straight into the in-game contract (numbers have
-    thousands commas). Boxes sit in a third of the card so they hug their text; a number too
-    long for that (12 digits and up, e.g. 50b collateral) takes the full row instead of wrapping."""
+def freight_embeds(res: dict) -> list[discord.Embed]:
+    """The quote as the customer sees it: the details card, then the Reward under a big heading.
+    Courier, Collateral and Reward are code blocks, which Discord gives a copy button, to paste
+    straight into the in-game contract (numbers have thousands commas). A field is a third of the
+    card wide, so the boxes hug their text; each sits on its own row under its label."""
     courier = res["kind"] == "courier"
+    color = 0xF1C40F
     embed = discord.Embed(
-        description=f"# {res['pickup']} → {res['destination']} · {res['ly']:.2f} LY\nDynamic pricing",
-        color=0xF1C40F)
+        description=f"# {res['pickup']} → {res['destination']} · {res['ly']:.2f} LY\nDynamic pricing", color=color)
     embed.set_author(name=COURIER_TO)
     embed.set_thumbnail(url=f"attachment://{CORP_ICON.name}")
 
@@ -220,26 +220,39 @@ def freight_embed(res: dict) -> discord.Embed:
         for _ in range(n):
             embed.add_field(name=BLANK, value=BLANK, inline=True)
 
-    def row(*cells: tuple[str, str, bool]) -> None:
-        """cells: (name, text, True/"fixed" for a copy box). A copy box too long for a third goes on its own row."""
-        long = lambda c: c[2] is True and len(c[1]) > BOX_CHARS       # "fixed" boxes (Courier to) never move
-        small = [c for c in cells if not long(c)]
-        big = [c for c in cells if long(c)]
-        for name, text, box in small:
-            embed.add_field(name=name, value=f"```{text}```" if box else text, inline=True)
-        if small:
-            spacers(3 - len(small))
-        for name, text, _ in big:
-            embed.add_field(name=name, value=f"```{text}```", inline=False)
+    def row(name: str, text: str, box: bool = False, second: tuple[str, str] | None = None) -> None:
+        """One row of up to two cells (the rest left blank). A copy box too long for a third of the
+        card goes on a full row of its own, so it never wraps."""
+        wide = box and len(text) > BOX_CHARS
+        embed.add_field(name=name, value=f"```{text}```" if box else text, inline=not wide)
+        if wide:
+            return
+        if second:
+            embed.add_field(name=second[0], value=second[1], inline=True)
+        spacers(2 if not second else 1)
 
-    row(("Route", f"{res['pickup']} → {res['destination']}", False), ("Volume", f"{res['volume']:,.0f} m³", False))
-    row(("Expiration", res["expires"], False), ("Days to complete", res["days"], False))
-    row(("Courier to", COURIER_TO, "fixed"), *([("Collateral", f"{res['collateral']:,.0f}", True)] if courier else []))
-    row(("Rate", f"{res['rate']:,.2f} ISK/m³", False),
-        *([("Collateral fee", f"{res['collateral_fee']:,.0f} ISK", False)] if courier else []))
-    row(("Reward", f"{res['reward']:,}", True))
+    row("Route", f"{res['pickup']} → {res['destination']}", second=("Volume", f"{res['volume']:,.0f} m³"))
+    row("Expiration", res["expires"], second=("Days to complete", res["days"]))
+    row("Courier to", COURIER_TO, box=True)
+    if courier:
+        row("Collateral", f"{res['collateral']:,.0f}", box=True)
+    rate = f"{res['rate']:,.2f} ISK/m³"
+    row("Rate", rate, second=(("Collateral fee", f"{res['collateral_fee']:,.0f} ISK") if courier else None))
     embed.set_footer(text="Conserve Mass Ops")
-    return embed
+    # The Reward gets a big heading of its own (headings only work in a description, not in a field).
+    # With a discount the list price is struck through above the real reward, with a marker below.
+    off = res.get("discount_pct") and res.get("list_price", 0) > res["reward"]
+    reward = discord.Embed(description="## Reward" + (f"\n~~{res['list_price']:,} ISK~~" if off else ""),
+                           color=0xE74C3C if off else color)
+    reward.add_field(name=BLANK, value=f"```{res['reward']:,}```", inline=len(f"{res['reward']:,}") <= BOX_CHARS)
+    if off:
+        reward.add_field(name=BLANK, value=f"🔻 **Discount: −{res['discount_pct']}% applied**", inline=False)
+    return [embed, reward]
+
+
+def freight_embed(res: dict) -> discord.Embed:
+    """The main card (kept for callers that want a single embed)."""
+    return freight_embeds(res)[0]
 
 
 FLAG_TEXT = {

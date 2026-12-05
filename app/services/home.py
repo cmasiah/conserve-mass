@@ -99,26 +99,25 @@ def attention(db: Session, now: datetime, *, bot_configured: bool, bot_ready: bo
     for c in db.scalars(select(Customer).where(
             Customer.muted.is_(True), Customer.flagged_at.is_not(None),
             Customer.flagged_at >= now - timedelta(days=1))):
-        items.append(Attention("bad", f"{c.name or c.character_id} was auto-muted: {c.flag_reason}",
+        items.append(Attention("bad", f"{c.name or c.character_id} · auto-muted",
                                f"/customers/{c.character_id}"))
     for t in db.scalars(select(EsiToken).where(EsiToken.is_valid.is_(False))):
         name = t.character.name if t.character else t.character_id
-        items.append(Attention("bad", f"ESI login for {name} needs re-linking", "/characters"))
+        items.append(Attention("bad", f"{name} · re-link login", "/characters"))
     # One line for all failing syncs (role-parked "denied:" markers are expected, not errors).
     failing = db.scalars(select(SyncState).where(
         SyncState.last_error.is_not(None), ~SyncState.key.startswith("denied:"))
         .order_by(SyncState.last_attempt_at.desc())).all()
     if failing:
         newest = failing[0]
-        more = f" (+{len(failing) - 1} more)" if len(failing) > 1 else ""
-        items.append(Attention("warn", f"Sync error: {newest.key}: {newest.last_error[:90]}{more}",
-                               "/system"))
+        more = f" +{len(failing) - 1}" if len(failing) > 1 else ""
+        items.append(Attention("warn", f"Sync error · {newest.key}{more}", "/system"))
     if not bot_configured:
-        items.append(Attention("warn", "Discord isn't configured; alerts are queuing", "/system"))
+        items.append(Attention("warn", "Discord off · alerts queuing", "/system"))
     elif not bot_ready:
         pending = db.scalar(select(func.count()).select_from(Notification)
                             .where(Notification.status == "pending")) or 0
-        items.append(Attention("warn", f"Discord bot not connected ({pending} alerts pending)",
+        items.append(Attention("warn", f"Bot offline · {pending} pending",
                                "/system"))
     # Skill queues: empty or paused, or running out within 30 days (alerts on only).
     for r in skill_queues(db, now):
@@ -127,12 +126,11 @@ def attention(db: Session, now: datetime, *, bot_configured: bool, bot_ready: bo
         ch = r["character"]
         href = f"/characters?tab=queues#q{ch.character_id}"
         if r["state"] == "Paused":
-            text = (f"{ch.name}'s skill queue is paused: start it, ignore the character "
-                    "(Alert off), or add Multiple Character Training if another one trains")
+            text = f"{ch.name} · queue paused"
         elif r["state"] == "Empty":
-            text = f"{ch.name}'s skill queue is empty"
+            text = f"{ch.name} · queue empty"
         else:
-            text = f"{ch.name}'s skill queue {r['state'].lower()}"
+            text = f"{ch.name} · queue {r['state'].lower()}"
         items.append(Attention(r["level"], text, href))
     # An available update shows as the slide-down banner instead (base.html).
     return items

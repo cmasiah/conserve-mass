@@ -155,3 +155,20 @@
 .hud .home-card .short-meter > span { background: linear-gradient(90deg, rgba(245, 158, 11, .5), var(--hud-amber)); box-shadow: 0 0 10px rgba(245, 158, 11, .55); }
 .hud .weekbars .wb-bar { background: linear-gradient(180deg, var(--hud-cyan), rgba(56, 189, 248, .25)); }
 .hud .pill { border-radius: 999px; }
+
+/* Home: meters inside KPI tiles, data-only hovers, quiet empty states */
+.hud .kpi.amber::before { background: var(--hud-amber); box-shadow: 0 0 14px 1px var(--hud-amber); }
+.hud .kpi.good::before { background: var(--hud-green); box-shadow: 0 0 14px 1px var(--hud-green); }
+.hud .kpi.amber .kpi-v { color: var(--hud-amber); } .hud .kpi.good .kpi-v { color: var(--hud-green); }
+.hud .kpi { gap: .45rem; }
+.hud .kpi-m { display: block; height: 6px; margin: .15rem 0; }
+.hud .kpi-m.amber > span { background: linear-gradient(90deg, rgba(245, 158, 11, .5), var(--hud-amber)); box-shadow: 0 0 10px rgba(245, 158, 11, .55); }
+.hud .kpi-m.good > span { background: linear-gradient(90deg, rgba(16, 185, 129, .5), var(--hud-green)); box-shadow: 0 0 10px rgba(16, 185, 129, .55); }
+.hud .kpi-s { display: flex; flex-wrap: wrap; gap: .3rem; }
+.hud .hud-badge { text-decoration: none; }
+.hud .wb { position: relative; }
+.hud .wb .wb-tip { display: none; position: absolute; bottom: calc(100% + 6px); left: 50%; transform: translateX(-50%); z-index: 5; padding: .3rem .6rem; border-radius: 8px;
+  white-space: nowrap; font-style: normal; font-size: .78rem; background: #0b1220; border: 1px solid var(--hud-line); color: var(--hud-text); pointer-events: none; }
+.hud .wb:hover .wb-tip { display: block; }
+.hud .none { padding: .5rem 0; border-top: 1px solid rgba(56, 189, 248, .1); color: var(--hud-dim); font-size: .8rem; text-transform: uppercase; letter-spacing: .14em; }
+.hud .home-card .home-head a { color: var(--hud-cyan); text-decoration: none; }
