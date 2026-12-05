@@ -1364,6 +1364,18 @@ def set_planning_hub(request: Request, csrf: str = Form(""), name: str = Form(""
     return _back(request, "settings", "hubs")
 
 
+@router.post("/hubs/supers")
+def set_super_hub(request: Request, csrf: str = Form(""), name: str = Form(""), on: str = Form(""),
+                  db: Session = Depends(get_db)):
+    """Mark a hub as where supercarriers and titans are built (the final hull only)."""
+    require_csrf(request, csrf)
+    cur = set(mfg.settings(db).get("super_hubs") or [])
+    (cur.add if on == "1" else cur.discard)(name)
+    mfg.save_settings(db, {"super_hubs": sorted(cur)})
+    db.commit()
+    return _back(request, "settings", "hubs")
+
+
 @router.post("/window")
 async def set_window(request: Request, db: Session = Depends(get_db)):
     """Window build: hub, opening time and the items that run there (or switch it off)."""

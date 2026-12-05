@@ -1574,3 +1574,37 @@ def test_window_build_runs_picked_items_in_the_window_hub_with_hauls_and_a_check
     seeded.expire_all()
     res = mfg.compute(seeded, mfg.project_data(mfg.draft(seeded)))
     assert res.window is None and "L-A5XP" not in next(st for st in res.plan.steps if st.type_id == HULL).facility.name
+
+
+def test_supers_and_titans_build_the_final_hull_in_the_alliance_hub(client, seeded, monkeypatch):
+    from app.models import CostIndex, MapSystem
+    from app.db import utcnow
+    from app.services import mfg
+    csrf = _naglfar_x2(client, seeded, monkeypatch)
+    seeded.add(MapSystem(system_id=30000009, name="6F-H3W", constellation_id=1, region_id=1,
+                         region_name="Fountain", security=-0.4, x=0.0, y=0.0, z=0.0))
+    seeded.add(CostIndex(system_id=30000009, activity="manufacturing", cost_index=0.20, updated_at=utcnow()))
+    seeded.commit()
+    client.post("/industry/manufacturing/structures/add",
+                data={"csrf": csrf, "manual": "1", "system": "6F-H3W", "kind": "Sotiyo"})
+    monkeypatch.setattr(mfg, "SUPER_GROUPS", {"Dreadnought"})        # the test hull stands in for a titan
+    seeded.expire_all()
+    data = mfg.project_data(mfg.draft(seeded))
+    assert "6F-H3W" in mfg.settings(seeded)["hubs"]
+    res = mfg.compute(seeded, data)
+    assert res.build_in.get(HULL) == 30000009 and PART not in res.build_in      # final hull only
+    hull = next(s for s in res.before.steps if s.type_id == HULL)
+    part = next(s for s in res.before.steps if s.type_id == PART)
+    part_fee = part.fee.total
+    # Components keep the normal hub's index; switching the toggle off sends the hull home.
+    client.post("/industry/manufacturing/hubs/supers", data={"csrf": csrf, "name": "6F-H3W", "on": "0"})
+    seeded.expire_all()
+    home = mfg.compute(seeded, data)
+    assert HULL not in home.build_in
+    home_hull = next(s for s in home.before.steps if s.type_id == HULL)
+    assert hull.fee.total > home_hull.fee.total                      # 6F's 20% index vs 5% at home
+    assert next(s for s in home.before.steps if s.type_id == PART).fee.total == part_fee
+    # Moved by hand, the choice is kept.
+    client.post("/industry/manufacturing/hubs/supers", data={"csrf": csrf, "name": "6F-H3W", "on": "1"})
+    seeded.expire_all()
+    assert mfg.compute(seeded, data).build_in.get(HULL) == 30000009
