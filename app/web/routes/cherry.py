@@ -2,7 +2,7 @@
 import asyncio
 
 from fastapi import APIRouter, Depends, Form, Request
-from fastapi.responses import PlainTextResponse, RedirectResponse
+from fastapi.responses import JSONResponse, PlainTextResponse, RedirectResponse
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
@@ -59,6 +59,14 @@ async def fill(request: Request, db: Session = Depends(get_db)):
         return RedirectResponse("/cherry?tab=containers", status_code=303)
     kinds, units, bad = svc.fill_box(db, box, str(form.get("text", "")))
     db.commit()
+    if request.headers.get("x-requested-with") == "fetch":
+        # Saved in place from the Containers table, so it keeps its page and sort.
+        row = next((b for b in svc.boxes(db) if b["id"] == box.id), None)
+        msg = (f"{box.name}: {kinds} item type{'s' if kinds != 1 else ''}, {units:,} units saved."
+               + (f" Not recognised: {', '.join(bad[:5])}{'…' if len(bad) > 5 else ''}." if bad else "")
+               if kinds else f"Nothing recognised in that paste, so {box.name} was left as it was.")
+        return JSONResponse({"ok": bool(kinds), "msg": msg, "row": row and {
+            "name": row["name"], "kinds": row["kinds"], "units": row["units"], "copies": row["copies"]}})
     if kinds:
         flash(request, f"{box.name}: {kinds} item type{'s' if kinds != 1 else ''}, {units:,} units saved."
               + (f" Not recognised: {', '.join(bad[:5])}{'…' if len(bad) > 5 else ''}." if bad else ""))
