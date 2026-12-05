@@ -1,0 +1,40 @@
+<div data-oob="#inv-kpi">{% include "partials/invention_kpi.html" %}</div>
+<section class="ore-panel">
+  <h2>{{ label }}</h2>
+  {% if kind == 'research' %}
+  <div class="ore-cols">
+    <div>
+      <h3>Idle slots</h3>
+      <table class="ore-t" data-nosort><thead><tr><th>Character</th><th class="num">Free</th><th class="num">Next free</th></tr></thead><tbody>
+        {% for s in slots %}<tr><td>{{ s.name }}</td><td class="num {{ 'pos' if s.free }}">{{ s.free }}/{{ s.cap }}</td>
+          <td class="num">{% if s.free %}now{% elif s.next %}{{ s.next | delta(now) }}{% else %}—{% endif %}</td></tr>
+        {% else %}<tr><td colspan="3" class="dim">No characters with skills and Slots tracking on.</td></tr>{% endfor %}
+      </tbody></table>
+    </div>
+    <div>
+      <h3>Not at ME 10 / TE 20</h3>
+      <table class="ore-t" data-nosort><thead><tr><th>Blueprint</th><th>Owner</th><th class="num">ME</th><th class="num">TE</th></tr></thead><tbody>
+        {% for g in gaps %}<tr {% if g.invent %}class="is-link" data-get="/industry/invention/calc?bp={{ g.type_id }}" data-target="#inv-main"{% endif %}>
+          <td>{{ g.name }}{% if g.invent %} <span class="ore-chip" data-tip="Can be invented from">Invent</span>{% endif %}</td>
+          <td class="dim">{{ g.owner }}</td><td class="num">{{ g.me }}</td><td class="num">{{ g.te }}</td></tr>
+        {% else %}<tr><td colspan="4" class="dim">Every original is fully researched.</td></tr>{% endfor %}
+      </tbody></table>
+    </div>
+  </div>
+  {% else %}
+  <table class="ore-t" data-nosort>
+    <thead><tr><th>Makes</th><th>From</th><th>Decryptor</th><th class="num">Chance</th><th class="num">Runs</th><th class="num">ME/TE</th>
+      <th class="num">Profit / BPC</th><th class="num">{{ 'ISK / hour' if kind == 'modules' else 'EV / attempt' }}</th><th>Best</th></tr></thead>
+    <tbody>
+    {% for r in rows %}
+      <tr class="is-link" data-get="/industry/invention/calc?bp={{ r.bp }}&target={{ r.target }}" data-target="#inv-main">
+        <td>{{ r.name }}</td><td class="dim">{{ r.t1 }}</td><td>{{ r.dec | replace(' Decryptor', '') }}</td>
+        <td class="num">{{ '%.1f' | format(r.chance * 100) }}%</td><td class="num">{{ r.runs }}</td><td class="num">{{ r.me }}/{{ r.te }}</td>
+        <td class="num {{ 'pos' if r.profit_bpc > 0 else 'neg' }}">{{ r.profit_bpc | isk }}</td>
+        <td class="num pos">{{ (r.per_hour if kind == 'modules' else r.ev) | isk }}</td>
+        <td>{{ r.winner }}{% if r.sell_bpc %} <span class="dim num">{{ r.sell_bpc | isk }}</span>{% endif %}</td></tr>
+    {% else %}<tr><td colspan="9" class="dim">Nothing profitable with the prices on hand.</td></tr>{% endfor %}
+    </tbody>
+  </table>
+  {% endif %}
+</section>

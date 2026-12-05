@@ -1,0 +1,52 @@
+{% extends "base.html" %}
+{% block title %}Invention · {{ APP_NAME }}{% endblock %}
+{% block head %}<link rel="stylesheet" href="/static/css/invention-ore.css?v={{ ASSET_V }}">{% endblock %}
+{% block content %}
+<div class="ore-hud">
+  <header class="ore-head">
+    <h1>Invention Advisor</h1>
+    <span class="ore-sub">odds · decryptors · idle slots</span>
+  </header>
+
+  <section class="ore-kpis" id="inv-kpi">
+    {% include "partials/invention_kpi.html" %}
+  </section>
+
+  <nav class="ore-presets" aria-label="Presets">
+    {% for key, label in presets %}
+    <button type="button" class="ore-preset" data-get="/industry/invention/preset?name={{ key }}" data-target="#inv-main">{{ label }}</button>
+    {% endfor %}
+  </nav>
+
+  <form class="ore-form" id="inv-form" method="get" action="/industry/invention/calc"
+        data-get="/industry/invention/calc" data-target="#inv-main" data-trigger="change" data-push="1">
+    <label class="ore-f ore-f-wide"><span>Tech I blueprint</span>
+      <select name="bp" id="inv-bp"><option value="">Pick one…</option>
+        {% for id, name in bps %}<option value="{{ id }}" {{ 'selected' if id == bp }}>{{ name }}</option>{% endfor %}</select></label>
+    <label class="ore-f"><span>Makes</span><select name="target" id="inv-target"><option value="">—</option></select></label>
+    <label class="ore-f"><span>Skills from</span>
+      <select name="char"><option value="">Defaults ({{ defaults.science }}/{{ defaults.science }}/{{ defaults.encryption }})</option>
+        {% for id, name in chars %}<option value="{{ id }}">{{ name }}</option>{% endfor %}</select></label>
+    <label class="ore-f"><span>Decryptor</span>
+      <select name="dec" id="inv-dec"><option value="">Best</option><option value="0" data-none>None</option>
+        {% for d in decs %}<option value="{{ d.type_id }}">{{ d.name | replace(' Decryptor', '') }}</option>{% endfor %}</select></label>
+    <details class="ore-drawer">
+      <summary>Overrides</summary>
+      <div class="ore-drawer-grid">
+        <label class="ore-f"><span>Fee % of value</span><input name="fee" inputmode="decimal" placeholder="{{ defaults.fee_pct }}"></label>
+        <label class="ore-f"><span>T1 BPC cost</span><input name="t1" inputmode="decimal" placeholder="0"></label>
+        <label class="ore-f"><span>Science 1</span><input name="sci1" inputmode="numeric" maxlength="1" placeholder="auto"></label>
+        <label class="ore-f"><span>Science 2</span><input name="sci2" inputmode="numeric" maxlength="1" placeholder="auto"></label>
+        <label class="ore-f"><span>Encryption</span><input name="enc" inputmode="numeric" maxlength="1" placeholder="auto"></label>
+        <label class="ore-f"><span>Input prices</span>
+          <select name="basis"><option value="jita">Jita sell</option><option value="staging">Staging</option></select></label>
+      </div>
+    </details>
+  </form>
+
+  <div id="inv-main" class="ore-main" data-get="/industry/invention/{{ 'calc?bp=' ~ bp if bp else 'preset?name=ships' }}" data-trigger="load">
+    <p class="ore-empty">Loading…</p>
+  </div>
+</div>
+<script src="/static/invention.js?v={{ ASSET_V }}"></script>
+{% endblock %}

@@ -25,6 +25,7 @@ from app.web.routes import market as market_routes
 from app.web.routes import assets as assets_routes, auth, jump as jump_routes, industry, logs, pages, settings as settings_routes
 from app.web.routes import bulk as bulk_routes
 from app.web.routes import cherry as cherry_routes
+from app.web.routes import invention as invention_routes
 from app.web.routes import hauls as hauls_routes
 from app.web.templating import templates
 
@@ -163,6 +164,7 @@ def healthz():
 
 app.include_router(auth.router)
 app.include_router(cherry_routes.router)
+app.include_router(invention_routes.router)
 app.include_router(hauls_routes.router)  # Hauls page + bulk job page (before bulk/pages)
 app.include_router(bulk_routes.router)   # before pages: /contracts/bulk vs /contracts/{id}
 app.include_router(pages.router)
