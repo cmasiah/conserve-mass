@@ -322,3 +322,23 @@
 .hud .link-portrait, .hud .link-app { border-radius: 50%; border: 2px solid var(--hud-cyan); box-shadow: 0 0 22px rgba(56, 189, 248, .25); background: #0b1020; object-fit: cover; }
 .hud .link-dash { width: 120px; border-top: 2px dashed var(--hud-line); }
 .hud .link-buttons { display: flex; gap: .8rem; justify-content: center; margin-top: 1.4rem; }
+
+/* Ship fit pop-up (Ships page): ring of slots around the hull, fitted list beside it */
+.hud .fit-dlg { border: 1px solid #3a3f47; border-radius: 6px; padding: 0; background: #11151a; color: #c9ccd1; width: min(760px, 95vw); box-shadow: 0 20px 60px rgba(0, 0, 0, .7); }
+.hud .fit-dlg::backdrop { background: rgba(0, 0, 0, .55); }
+.hud .fitwin { padding: 0 1.2rem 1rem; }
+.hud .fitwin .fw-head { display: flex; justify-content: space-between; align-items: flex-start; margin: 0 -1.2rem .8rem; padding: .8rem 1.2rem; background: #1a1f25; border-bottom: 1px solid #2c3036; }
+.hud .fitwin .fw-type { font-size: 1.1rem; color: #e6e8eb; } .hud .fitwin .fw-name { color: #7ec8e3; margin-left: .4rem; }
+.hud .fitwin .fw-x { background: none; border: 0; color: #9aa0a8; font-size: 1rem; cursor: pointer; }
+.hud .fitwin .fw-body { display: grid; grid-template-columns: 380px 1fr; gap: 1.2rem; align-items: start; }
+.hud .fitwin .fw-ring { position: relative; width: 380px; height: 380px; border: 2px solid #2c3036; border-radius: 50%; background: radial-gradient(circle, #1d3140 0%, #0c1218 70%); }
+.hud .fitwin .fw-ship { position: absolute; left: 60px; top: 60px; width: 260px; height: 260px; border-radius: 50%; object-fit: cover; }
+.hud .fitwin .fw-slot { position: absolute; width: 34px; height: 34px; margin: -17px 0 0 -17px; border: 1px solid #4a5563; border-radius: 6px; background: #151b22; display: flex; align-items: center; justify-content: center; }
+.hud .fitwin .fw-slot:hover { border-color: var(--hud-cyan, #38bdf8); box-shadow: 0 0 10px rgba(56, 189, 248, .4); }
+.hud .fitwin .fw-slot img { display: block; }
+.hud .fitwin .fw-rig { border-color: #6b7280; } .hud .fitwin .fw-subsystem { border-color: #d4a017; }
+.hud .fitwin .fw-list, .hud .fitwin .fw-cargo { font-size: .85rem; }
+.hud .fitwin h4 { margin: .2rem 0 .4rem; font-size: .75rem; letter-spacing: .12em; text-transform: uppercase; color: var(--hud-cyan, #38bdf8); }
+.hud .fitwin .fw-line { display: flex; align-items: center; gap: .4rem; padding: .1rem 0; }
+.hud .fitwin .fw-cargo { margin-top: 1rem; padding-top: .6rem; border-top: 1px solid #2c3036; max-height: 220px; overflow-y: auto; }
+.hud .fitwin .fw-foot { display: flex; justify-content: space-between; align-items: center; margin-top: .8rem; }

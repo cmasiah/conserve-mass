@@ -40,7 +40,7 @@ Cyno = a cyno generator in a high slot; ozone = Liquid Ozone aboard">{{ total }}
   {% for r in ships %}
   <tbody class="grp">
     <tr class="grp-row multi">
-      <td data-v="{{ r.type }}">{{ type_icon(r.type_id) }} <strong>{{ r.type }}</strong>{% if r.group %} <span class="small muted">{{ r.group }}</span>{% endif %}</td>
+      <td data-v="{{ r.type }}">{{ type_icon(r.type_id) }} <a href="/industry/assets?site={{ r.site_id }}&container={{ r.item_id }}&ships=show" class="fit-open" data-fit="{{ r.item_id }}" data-tip="Open the fit like the in-game window"><strong>{{ r.type }}</strong></a>{% if r.group %} <span class="small muted">{{ r.group }}</span>{% endif %}</td>
       <td data-v="{{ r.name }}">{{ r.name or '—' }}</td>
       <td data-v="{{ r.cyno or '' }}">{% if r.cyno %}<span class="pill small cyno-pill cy-{{ r.cyno }}">{{ cyno_label[r.cyno] }}</span>{% if r.ozone %} <span class="small muted" data-tip="Liquid Ozone aboard">{{ '{:,}'.format(r.ozone) }} ozone</span>{% else %} <span class="small warn-text" data-tip="No Liquid Ozone aboard">no ozone</span>{% endif %}{% else %}<span class="muted">—</span>{% endif %}</td>
       <td data-v="{{ r.system }} {{ r.place }}"><strong>{{ r.system or '—' }}</strong> <span class="small muted">{{ r.place }}{% if r.inside %} › {{ r.inside }}{% endif %}</span></td>
@@ -62,6 +62,23 @@ Cyno = a cyno generator in a high slot; ozone = Liquid Ozone aboard">{{ total }}
   <tbody><tr><td colspan="7" class="muted">{{ 'No ships match.' if total else 'No assembled ships synced yet.' }}</td></tr></tbody>
   {% endfor %}
 </table>
+<dialog id="fit-dlg" class="fit-dlg"></dialog>
+<script>
+(() => {
+  const dlg = document.getElementById('fit-dlg');
+  document.addEventListener('click', async e => {
+    const b = e.target.closest('[data-fit]');
+    if (b) {
+      e.preventDefault(); e.stopPropagation();
+      const r = await fetch('/industry/ships/' + b.dataset.fit + '/fit');
+      dlg.innerHTML = r.ok ? await r.text() : '<div class="fitwin"><p class="muted">Could not load the fit.</p><button type="button" class="btn small" data-fit-close>Close</button></div>';
+      if (!dlg.open) dlg.showModal();
+      return;
+    }
+    if (e.target.closest('[data-fit-close]') || e.target === dlg) dlg.close();
+  }, true);
+})();
+</script>
 <script src="/static/tables.js?v={{ ASSET_V }}"></script>
 </div>
 {% endblock %}
