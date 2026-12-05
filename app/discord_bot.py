@@ -160,7 +160,6 @@ class ConserveMassBot(discord.Client):
                 with session_scope() as db:
                     crew = freight.fleet(db)                       # your JFs and pilots, as the planner sees them
                     res = freight.quote(db, kind, pickup, destination, volume, collateral, pilots=crew)
-                    res["fleet"] = [f"{p.name} ({p.ship_name or 'JF'}, {p.fuel_name})" for p in (crew or [])]
                     return res
             try:
                 await jsvc.ensure_incursions(30)            # keeps cyno-jammed systems out of the route
@@ -176,11 +175,7 @@ class ConserveMassBot(discord.Client):
             else:
                 await interaction.followup.send(embed=freight_embed(res))
             if owner_only(interaction):                    # the margin is for the owner's eyes only
-                i = res["internal"]
-                await interaction.followup.send(
-                    f"Cost {fmt_isk(i['cost'])} · profit {fmt_isk(i['profit'])} · {i['hulls']} JF · "
-                    f"{', '.join(i['flags']) or 'no floor hit'} · priced with "
-                    f"{', '.join(res.get('fleet') or []) or 'the reference Nomads'}", ephemeral=True)
+                await interaction.followup.send(embed=internal_embed(res), ephemeral=True)
 
         @self.tree.command(name="freight", description="Price a courier: pickup, destination, volume, collateral")
         @app_commands.describe(pickup_system="Fountain system to pick up in", destination="Fountain system to deliver to",
@@ -204,27 +199,80 @@ class ConserveMassBot(discord.Client):
             await run_quote(interaction, "bulk", pickup_system, destination, volume, None)
 
 
+COURIER_TO = "Conserve Mass"        # who the courier contract goes to: never changes
+BOX_CHARS = 11                      # up to 900,000,000 fits a third-width copy box; longer gets a full row
+BLANK = "\u200b"
+
+
 def freight_embed(res: dict) -> discord.Embed:
     """The quote as the customer sees it. Courier, Collateral and Reward are code blocks, which
-    Discord gives a copy button, to paste straight into the in-game contract."""
+    Discord gives a copy button, to paste straight into the in-game contract (numbers have
+    thousands commas). Boxes sit in a third of the card so they hug their text; a number too
+    long for that (12 digits and up, e.g. 50b collateral) takes the full row instead of wrapping."""
+    courier = res["kind"] == "courier"
     embed = discord.Embed(
-        title=res["corp"],
-        description=f"**{res['pickup']} → {res['destination']}** | {res['ly']:.2f} LY | Dynamic pricing",
+        description=f"# {res['pickup']} → {res['destination']} · {res['ly']:.2f} LY\nDynamic pricing",
         color=0xF1C40F)
+    embed.set_author(name=COURIER_TO)
     embed.set_thumbnail(url=f"attachment://{CORP_ICON.name}")
-    embed.add_field(name="Courier to", value=f"```{res['corp']}```", inline=False)
-    embed.add_field(name="Route", value=f"{res['pickup']} → {res['destination']}", inline=True)
-    embed.add_field(name="Volume", value=f"{res['volume']:,.0f} m³", inline=True)
-    if res["kind"] == "courier":
-        embed.add_field(name="Collateral", value=f"```{res['collateral']:.0f}```", inline=False)
-    embed.add_field(name="Expiration", value=res["expires"], inline=True)
-    embed.add_field(name="Days to complete", value=res["days"], inline=True)
-    embed.add_field(name="Rate", value=f"{res['rate']:,.2f} ISK/m³", inline=False)
-    if res["kind"] == "courier":
-        embed.add_field(name="Collateral fee", value=f"{res['collateral_fee']:,.0f} ISK", inline=True)
-    embed.add_field(name="Reward", value=f"```{res['reward']}```\n{res['reward']:,.0f} ISK", inline=False)
+
+    def spacers(n: int) -> None:
+        for _ in range(n):
+            embed.add_field(name=BLANK, value=BLANK, inline=True)
+
+    def row(*cells: tuple[str, str, bool]) -> None:
+        """cells: (name, text, True/"fixed" for a copy box). A copy box too long for a third goes on its own row."""
+        long = lambda c: c[2] is True and len(c[1]) > BOX_CHARS       # "fixed" boxes (Courier to) never move
+        small = [c for c in cells if not long(c)]
+        big = [c for c in cells if long(c)]
+        for name, text, box in small:
+            embed.add_field(name=name, value=f"```{text}```" if box else text, inline=True)
+        if small:
+            spacers(3 - len(small))
+        for name, text, _ in big:
+            embed.add_field(name=name, value=f"```{text}```", inline=False)
+
+    row(("Route", f"{res['pickup']} → {res['destination']}", False), ("Volume", f"{res['volume']:,.0f} m³", False))
+    row(("Expiration", res["expires"], False), ("Days to complete", res["days"], False))
+    row(("Courier to", COURIER_TO, "fixed"), *([("Collateral", f"{res['collateral']:,.0f}", True)] if courier else []))
+    row(("Rate", f"{res['rate']:,.2f} ISK/m³", False),
+        *([("Collateral fee", f"{res['collateral_fee']:,.0f} ISK", False)] if courier else []))
+    row(("Reward", f"{res['reward']:,}", True))
     embed.set_footer(text="Conserve Mass Ops")
     return embed
+
+
+FLAG_TEXT = {
+    "COMPETITOR_ANCHOR_APPLIED": "10% under the competitor's route fee",
+    "PROFIT_FLOOR_TRIGGERED": "Profit floor: trip cost + 25%",
+    "MULTI_JF_FUEL_FLOOR_TRIGGERED": "Fuel floor for several JFs",
+    "MULTI_JUMP_FLOOR_TRIGGERED": "Multi-jump floor",
+    "MIN_CONTRACT_TRUNK_TRIGGERED": "Minimum contract (trunk route)",
+    "MIN_CONTRACT_OFFROUTE_TRIGGERED": "Minimum contract (off route)",
+    "LOCAL_TRANSFER": "Local flat rate",
+    "RETURN_HOME_ADDED_TO_JOB": "Return trip included",
+}
+
+
+def internal_embed(res: dict) -> discord.Embed:
+    """The margin and who flies it: for the owner only (sent as an ephemeral reply)."""
+    i = res["internal"]
+    margin = (i["profit"] / res["reward"] * 100) if res["reward"] else 0.0
+    e = discord.Embed(title="Behind the quote", color=0x2ECC71 if i["profit"] >= 0 else 0xE74C3C,
+                      description=f"{res['pickup']} → {res['destination']} · only you can see this")
+    e.add_field(name="Trip cost", value=fmt_isk(i["cost"]), inline=True)
+    e.add_field(name="Profit", value=f"{fmt_isk(i['profit'])} ({margin:.0f}%)", inline=True)
+    e.add_field(name="JFs", value=str(i["hulls"] or len(i.get("crew") or []) or 1), inline=True)
+    basis = [FLAG_TEXT.get(f, f.replace("_", " ").capitalize()) for f in i["flags"]]
+    e.add_field(name="Priced by", value="\n".join(f"• {b}" for b in basis) or "• Distance rate, no floor hit", inline=False)
+    crew = i.get("crew") or []
+    if crew:
+        e.add_field(name="Flown by", value="\n".join(
+            f"**{c['pilot']}** · {c['ship']} · {c['jumps']} jump{'s' if c['jumps'] != 1 else ''} · "
+            f"{c['isotopes']:,} {c['isotope']}" for c in crew), inline=False)
+    else:
+        e.add_field(name="Flown by", value="Reference Nomads (no pilots set up)", inline=False)
+    return e
 
 
 bot = ConserveMassBot()

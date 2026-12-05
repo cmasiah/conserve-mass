@@ -73,9 +73,13 @@ def test_the_embed_has_copy_fields_for_courier_collateral_reward(db):
     res = freight.quote(db, "courier", "B", "C-N4OD", "100k", "123,345,678")
     e = freight_embed(res)
     f = {x.name: x.value for x in e.fields}
-    assert e.title == "Conserve Mass" and "Dynamic pricing" in e.description and "LY" in e.description
-    assert f["Courier to"] == "```Conserve Mass```" and f["Collateral"] == "```123345678```"
-    assert f["Reward"].startswith(f"```{res['reward']}```")
+    assert e.author.name == "Conserve Mass" and e.description.startswith("# B → C-N4OD · ")
+    assert "Dynamic pricing" in e.description and "LY" in e.description
+    assert f["Courier to"] == "```Conserve Mass```" and f["Collateral"] == "```123,345,678```"
+    assert f["Reward"] == f"```{res['reward']:,}```" and "ISK" not in f["Reward"]       # one copy box, no repeat line
+    order = [x.name for x in e.fields if x.name != "\u200b"]
+    assert order == ["Route", "Volume", "Expiration", "Days to complete", "Courier to", "Collateral",
+                     "Rate", "Collateral fee", "Reward"]
     assert f["Expiration"] == "1 week" and f["Days to complete"] == "7 days"
     bulk = {x.name for x in freight_embed(freight.quote(db, "bulk", "B", "C-N4OD", "100k", None)).fields}
     assert "Collateral" not in bulk and "Collateral fee" not in bulk
@@ -86,3 +90,44 @@ def test_commands_are_registered_with_the_right_fields():
     cmds = {c.name: [p.name for p in c.parameters] for c in bot.tree.get_commands()}
     assert cmds["freight"] == ["pickup_system", "destination", "volume", "collateral"]
     assert cmds["freight_bulk"] == ["pickup_system", "destination", "volume"]
+
+
+def test_the_owner_embed_lists_only_the_pilots_flown_in_plain_words(db):
+    _fountain(db)
+    from app.discord_bot import internal_embed
+    res = freight.quote(db, "courier", "B", "C-N4OD", "100k", "1b")
+    crew = res["internal"]["crew"]
+    assert crew and all(c["jumps"] > 0 and c["isotopes"] > 0 and c["isotope"].endswith("Isotopes") for c in crew)
+    e = internal_embed(res)
+    f = {x.name: x.value for x in e.fields}
+    assert {"Trip cost", "Profit", "JFs", "Priced by", "Flown by"} <= set(f)
+    assert "_TRIGGERED" not in f["Priced by"] and "APPLIED" not in f["Priced by"]
+    assert crew[0]["pilot"] in f["Flown by"]
+
+
+def test_copy_boxes_never_warp_on_big_numbers():
+    from app.discord_bot import freight_embed
+    res = {"kind": "courier", "pickup": "AC2E-3", "destination": "R3W-XU", "ly": 1.72, "volume": 150_000.0,
+           "collateral": 50_000_000_000.0, "reward": 900_000_000, "collateral_fee": 225_000_000, "rate": 6000.0,
+           "corp": "Whatever", "expires": "1 week", "days": "7 days"}
+    e = freight_embed(res)
+    by = {x.name: x for x in e.fields if x.name != "\u200b"}
+    assert by["Courier to"].value == "```Conserve Mass```" and by["Courier to"].inline        # locked in
+    assert by["Collateral"].value == "```50,000,000,000```" and not by["Collateral"].inline   # too long for a third: own row
+    assert by["Reward"].value == "```900,000,000```" and by["Reward"].inline                  # fits a third
+    names = [x.name for x in e.fields if x.name != "\u200b"]
+    assert names == ["Route", "Volume", "Expiration", "Days to complete", "Courier to", "Collateral",
+                     "Rate", "Collateral fee", "Reward"]
+    # No row is ever more than three cells wide.
+    cells = 0
+    for x in e.fields:
+        cells = 0 if not x.inline else (cells % 3) + 1            # a row of three, then the next starts
+    # Every group of inline cells is a multiple of three, so each box keeps a third of its row.
+    run = 0
+    for x in e.fields:
+        if x.inline:
+            run += 1
+        else:
+            assert run % 3 == 0
+            run = 0
+    assert run % 3 == 0

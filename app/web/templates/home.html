@@ -1,10 +1,11 @@
 {% extends "base.html" %}
 {% block head %}<meta http-equiv="refresh" content="120">
-<link rel="stylesheet" href="/static/home.css?v={{ ASSET_V }}">{% endblock %}
+<link rel="stylesheet" href="/static/home.css?v={{ ASSET_V }}"><link rel="stylesheet" href="/static/hud.css?v={{ ASSET_V }}">{% endblock %}
 {% block title %}Home · {{ APP_NAME }}{% endblock %}
 {% block content %}
 {%- set training = queues | selectattr('level', 'equalto', 'ok') | list -%}
 {%- set queue_alerts = queues | rejectattr('level', 'in', ['ok', 'muted']) | list -%}
+<div class="hud">
 
 <section class="hero" style="background-image: url('/static/banner.jpg?v={{ ASSET_V }}')" role="img"
          aria-label="Conserve Mass: a jump freighter leaving a cyno">
@@ -116,5 +117,6 @@
       {% if stock.short | length > 6 %}<div class="small muted">+{{ stock.short | length - 6 }} more on Materials</div>{% endif %}
     {% endif %}
   </section>
+</div>
 </div>
 {% endblock %}

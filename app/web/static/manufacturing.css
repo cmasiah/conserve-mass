@@ -911,3 +911,7 @@ tbody.pg.closed .pg-item { display: none; }
 .win-bps { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(auto-fill, minmax(300px, 1fr)); gap: 4px 12px; }
 .win-bps li { display: flex; align-items: center; gap: 6px; min-width: 0; overflow-wrap: anywhere; }
 .buy-name .comp-badge { flex: none; padding: 0 7px; line-height: 16px; }
+.split-box { margin: 0 0 12px; }
+.split-box .split-head { display: flex; align-items: baseline; gap: 10px; }
+.split-box .split-kv { margin: 8px 0; }
+.split-box .split-more { margin-top: 6px; }
