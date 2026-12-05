@@ -618,3 +618,6 @@ main a.card:hover { background: var(--hov-bg), var(--panel); border-color: var(-
 .ready-row:last-child { border-bottom: 0; }
 .sync-fill.syncing { opacity: .8; cursor: progress; }
 .sync-fill.synced { border-color: #3ecf8e; box-shadow: 0 0 0 1px rgba(62,207,142,.45); transition: box-shadow .3s, border-color .3s; }
+/* Assets kind filters: green = included, red crossed-out = left out */
+.chip.kind-on { color: var(--ok); border-color: #1f4d2a; background: rgba(60,170,90,.12); }
+.chip.kind-off { color: var(--bad); border-color: #6b2523; background: rgba(200,70,60,.10); text-decoration: line-through; }

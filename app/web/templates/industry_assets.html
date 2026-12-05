@@ -6,7 +6,7 @@
 {% block content %}
 {%- set here = request.url.path ~ ('?' ~ request.url.query if request.url.query else '') -%}
 {%- macro link(site=0, owner='', division='', container=0) -%}
-/industry/assets?site={{ site }}&owner={{ owner }}&division={{ division }}&container={{ container }}&watched={{ watched }}&who={{ who }}&kind={{ kind }}&q={{ q | urlencode }}
+/industry/assets?site={{ site }}&owner={{ owner }}&division={{ division }}&container={{ container }}&watched={{ watched }}&who={{ who }}&kind={{ kind }}&skip={{ skip }}&q={{ q | urlencode }}
 {%- endmacro %}
 <div class="toolbar">
   <h1 style="margin:0">Assets</h1>
@@ -27,7 +27,7 @@
     <div class="places-tools">
       <input type="search" id="place-q" placeholder="Find a structure, division or container…" autocomplete="off">
       <form method="get" class="who-form">
-        {% for k, v in [('q', q), ('kind', kind), ('watched', watched)] %}{% if v %}<input type="hidden" name="{{ k }}" value="{{ v }}">{% endif %}{% endfor %}
+        {% for k, v in [('q', q), ('kind', kind), ('skip', skip), ('watched', watched)] %}{% if v %}<input type="hidden" name="{{ k }}" value="{{ v }}">{% endif %}{% endfor %}
         <select name="who" title="Whose assets to show">
           <option value="" {{ 'selected' if not who }}>Everyone's</option>
           <option value="corp" {{ 'selected' if who == 'corp' }}>Corp hangars only</option>
@@ -121,10 +121,10 @@
       <input type="search" name="q" value="{{ q }}" placeholder="Search item name…">
       <input type="hidden" name="site" value="{{ site }}"><input type="hidden" name="owner" value="{{ owner }}">
       <input type="hidden" name="division" value="{{ division }}"><input type="hidden" name="container" value="{{ container }}">
-      <input type="hidden" name="who" value="{{ who }}"><input type="hidden" name="kind" value="{{ kind }}">
+      <input type="hidden" name="who" value="{{ who }}"><input type="hidden" name="kind" value="{{ kind }}"><input type="hidden" name="skip" value="{{ skip }}">
       <label class="small check"><input type="checkbox" name="watched" value="1" {{ 'checked' if watched }}> Watched places only</label>
       <button>Search</button>
-      {% if q or site or owner or container or watched or who or kind %}<a class="small" href="/industry/assets">Clear</a>{% endif %}
+      {% if q or site or owner or container or watched or who or kind or skip %}<a class="small" href="/industry/assets">Clear</a>{% endif %}
       <span class="spacer"></span>
       {{ copy_button(clip, "Copy list", "primary") }}
       <a class="small" href="/industry/assets/export.txt?{{ request.url.query }}" title="Same list as plain text, for other tools">.txt</a>
@@ -135,9 +135,16 @@
          title="Assembled ships, with what's fitted and in their holds: click to {{ 'include' if ships == 'hide' else 'leave out' }}"><i></i>Include fitted ships{% if ships == 'hide' and hidden_ships %} <span class="muted">({{ hidden_ships }} left out)</span>{% endif %}</a>
       <a class="chip" href="/industry/ships">🚀 Ship browser</a>
       <span class="chip-sep"></span>
-      {%- macro kind_link(k) -%}/industry/assets?site={{ site }}&owner={{ owner }}&division={{ division }}&container={{ container }}&watched={{ watched }}&who={{ who }}&kind={{ k }}&q={{ q | urlencode }}{%- endmacro %}
-      <a class="chip {{ 'on' if not kind }}" href="{{ kind_link('') }}">All items</a>
-      {% for key, spec in kinds.items() %}<a class="chip {{ 'on' if kind == key }}" href="{{ kind_link(key) }}">{{ spec[0] }}</a>{% endfor %}
+      {%- macro kind_link(on, off) -%}/industry/assets?site={{ site }}&owner={{ owner }}&division={{ division }}&container={{ container }}&watched={{ watched }}&who={{ who }}&kind={{ on | join(',') }}&skip={{ off | join(',') }}&q={{ q | urlencode }}{%- endmacro %}
+      {% set kon = kind.split(',') if kind else [] %}{% set koff = skip.split(',') if skip else [] %}
+      <a class="chip {{ 'on' if not kon and not koff }}" href="{{ kind_link([], []) }}" title="Every kind of item">All items</a>
+      {% for key, spec in kinds.items() %}
+        {% if key in kon %}{% set nxt_on = kon | reject('equalto', key) | list %}{% set nxt_off = koff + [key] %}{% set st = 'on' %}
+        {% elif key in koff %}{% set nxt_on = kon %}{% set nxt_off = koff | reject('equalto', key) | list %}{% set st = 'off' %}
+        {% else %}{% set nxt_on = kon + [key] %}{% set nxt_off = koff %}{% set st = '' %}{% endif %}
+        <a class="chip kind-{{ st or 'idle' }} {{ st }}" href="{{ kind_link(nxt_on, nxt_off) }}" aria-pressed="{{ 'true' if st else 'false' }}"
+           title="{{ {'on': 'Included: click to leave it out instead', 'off': 'Left out: click to clear', '': 'Click to include only this (click more kinds to add them); click again to leave it out'}[st] }}">{{ '✓ ' if st == 'on' }}{{ '✕ ' if st == 'off' }}{{ spec[0] }}</a>
+      {% endfor %}
     </div>
     {% if ship_hits %}<div class="callout small ship-hits">🚀 <strong>{{ ship_hits }} assembled ship{{ 's' if ship_hits != 1 }}</strong> match "{{ q }}" by type or name.
       <a href="/industry/ships?q={{ q | urlencode }}">See them with their fits in the Ship browser →</a></div>{% endif %}
