@@ -21,6 +21,7 @@ from app.models import (AdjustedPrice, CostIndex, IndustryJob, Location, MapSyst
 from app.services import memo
 from app.services import mfg_calc as calc
 from app.services import mfg_supply as supply
+from app.services import owner
 from app.services.jump import _get_json, _set_json
 
 log = logging.getLogger(__name__)
@@ -769,9 +770,10 @@ def adjusted_prices(db: Session, ids) -> dict[int, float]:
 # ------------------------------------------------------------------ projects
 
 def draft(db: Session) -> MfgProject:
-    row = db.scalar(select(MfgProject).where(MfgProject.is_draft.is_(True)))
+    me = owner.current()
+    row = db.scalar(select(MfgProject).where(MfgProject.is_draft.is_(True), MfgProject.owner_id == me))
     if row is None:
-        row = MfgProject(name="Unsaved build", data=json.dumps({"rows": []}), is_draft=True,
+        row = MfgProject(name="Unsaved build", data=json.dumps({"rows": []}), is_draft=True, owner_id=me,
                          created_at=utcnow(), updated_at=utcnow())
         db.add(row)
         db.flush()

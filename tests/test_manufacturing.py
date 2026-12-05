@@ -12,6 +12,17 @@ from sqlalchemy import select
 from tests.test_characters import client  # noqa: F401 (fixture)
 from tests.test_db_locking import seeded  # noqa: F401 (fixture)
 
+
+@pytest.fixture(autouse=True)
+def _as_logged_in_pilot():
+    """The page runs as the logged-in test pilot; direct calls to mfg.draft() should see the same build."""
+    from app.services import owner
+    from tests.test_db_locking import CHARS
+    owner._claimed = False
+    owner.bind(CHARS[0])
+    yield
+    owner.bind(0)
+
 LY = 9_460_730_472_580_800
 # Type ids used in the fake static data.
 TRIT, PYE, PART, HULL, GEL, GAS, SOT, TAT, ACC = 34, 35, 3001, 2001, 4001, 16634, 35827, 35836, 34201
@@ -1654,3 +1665,48 @@ def test_tasks_belong_to_the_build_on_screen(client, seeded, monkeypatch):
     client.get("/industry/manufacturing")
     seeded.expire_all()
     assert any(t.status == "open" and t.project == "Alpha" for t in seeded.scalars(select(MfgTask)))
+
+
+def test_builds_and_tasks_belong_to_the_logged_in_character(client, seeded, monkeypatch):
+    from datetime import timedelta
+    from fastapi.testclient import TestClient
+    from starlette.requests import Request
+    from app.db import utcnow
+    from app.main import app
+    from app.models import MfgProject, MfgTask
+    from app.services import mfg_tasks
+    from tests.test_db_locking import CHARS
+    csrf = _naglfar_x2(client, seeded, monkeypatch)
+    client.get("/industry/manufacturing")
+    client.post("/industry/manufacturing/projects/save", data={"csrf": csrf, "name": "Mine"})
+    seeded.expire_all()
+    proj = seeded.scalar(select(MfgProject).where(MfgProject.name == "Mine"))
+    assert proj.owner_id == CHARS[0]
+    assert all(t.owner_id == CHARS[0] and t.project_id == proj.id for t in seeded.scalars(select(MfgTask)))
+
+    async def login_b(request: Request):
+        request.session["user"] = {"character_id": CHARS[1], "name": "Pilot 1"}
+        return {"ok": True}
+    app.add_api_route("/__test/login_b", login_b)
+    try:
+        b = TestClient(app)
+        b.get("/__test/login_b")
+        bcsrf = _csrf_from(b)
+        assert b.post(f"/industry/manufacturing/projects/{proj.id}/load", data={"csrf": bcsrf}).status_code == 404
+        t = seeded.scalar(select(MfgTask))
+        assert b.post(f"/industry/manufacturing/tasks/{t.id}", data={"csrf": bcsrf, "action": "delete"}).status_code == 404
+    finally:
+        app.router.routes[:] = [r for r in app.router.routes if getattr(r, "path", "") != "/__test/login_b"]
+    seeded.expire_all()
+    assert seeded.get(MfgProject, proj.id) is not None and seeded.get(MfgTask, t.id) is not None
+    # Finished tasks go after a month.
+    old = seeded.scalar(select(MfgTask))
+    old.status, old.done_at = "done", utcnow() - timedelta(days=40)
+    seeded.commit()
+    mfg_tasks.prune(seeded)
+    seeded.commit()
+    assert seeded.get(MfgTask, old.id) is None
+
+
+def _csrf_from(c):
+    return re.search(r'name="csrf" value="([^"]+)"', c.get("/characters").text).group(1)
