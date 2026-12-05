@@ -162,7 +162,7 @@ def test_slots_filters_sorting_and_highlights(db):
         assert all(n in body for n in ("Alpha", "Bravo", "Charlie"))
         # Clicking the active filter again clears it.
         html = c.get("/industry/slots?only=gold").text
-        assert 'class="tab-group active" href="?sort=name&dir=asc"' in html
+        assert 'class="tab-group wb active" href="?sort=name&dir=asc"' in html
         body = c.get("/industry/slots?sort=capital&dir=desc").text.split("<tbody>")[1]
         assert body.index("Alpha") < body.index("Charlie") < body.index("Bravo")
         body = c.get("/industry/slots?sort=capital&dir=asc").text.split("<tbody>")[1]
