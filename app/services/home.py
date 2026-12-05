@@ -119,6 +119,11 @@ def attention(db: Session, now: datetime, *, bot_configured: bool, bot_ready: bo
                             .where(Notification.status == "pending")) or 0
         items.append(Attention("warn", f"Bot offline · {pending} pending",
                                "/system"))
+    from app.services import cherry
+    low = cherry.low_parts(db)
+    if low:
+        items.append(Attention("warn", f"Cherry Repository · {len(low)} part{'s' if len(low) != 1 else ''} low",
+                               "/cherry?tab=parts"))
     # Skill queues: empty or paused, or running out within 30 days (alerts on only).
     for r in skill_queues(db, now):
         if r["level"] in ("ok", "muted"):

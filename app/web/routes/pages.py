@@ -343,7 +343,7 @@ def characters(request: Request, tab: str = "list", db: Session = Depends(get_db
                   implants=charinfo.implant_rows(db, shown) if tab == "implants" else {},
                   skills=charinfo.skill_rows(db, shown) if tab == "skills" else {},
                   queues=charinfo.queue_rows(db, shown) if tab == "queues" else {},
-                  accel=charinfo.accelerators(db, chars),
+                  accel=charinfo.accelerators(db, chars), alpha_ids=charinfo.alpha_flags(db, shown),
                   now=utcnow(), sync_feeds=sync_info.feeds(db, "industry"))
 
 

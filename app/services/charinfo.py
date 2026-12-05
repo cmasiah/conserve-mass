@@ -7,6 +7,7 @@ import json
 import logging
 from datetime import datetime, timedelta
 
+from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app.db import session_scope, utcnow
@@ -393,6 +394,39 @@ _ATTR_RE = _re.compile(r"^(?P<limited>Limited )?(?P<base>" + "|".join(ATTRIBUTE_
 _SPECIAL_RE = _re.compile(r"'[^']+'")       # Zainou 'Beancounter' ..., Eifyr and Co. 'Alchemist' ...
 
 
+# What the named skill hardwirings do, by (series, code letters). The number in the code is the
+# bonus in per cent (BX-804 = 4%), the first digits are the slot (8; 10 for NR-1005).
+HARDWIRING_EFFECTS = {
+    ("beancounter", "BX"): "manufacturing time -{n}%", ("beancounter", "RX"): "refining waste -{n}%",
+    ("beancounter", "RR"): "blueprint time research +{n}%", ("beancounter", "MY"): "material research speed +{n}%",
+    ("beancounter", "SC"): "blueprint copying speed +{n}%",
+    ("alchemist", "BY"): "booster duration +{n}%", ("alchemist", "NC"): "booster side effects -{n}%",
+    ("alchemist", "NR"): "booster handling", ("alchemist", "GH"): "gas harvesting",
+}
+_HW_RE = _re.compile(r"^(?P<l>[A-Z]{1,4})-?(?P<d>\d{3,4})$")
+
+
+def implant_tip(name: str, series: str | None) -> str:
+    """Hover text for a named implant: its full name, then slot and what it does."""
+    code = (name or "").split()[-1] if name else ""
+    m = _HW_RE.match(code)
+    if not m:
+        return name
+    d = m["d"]
+    slot, n = (int(d[:1]), int(d[1:])) if len(d) == 3 else (int(d[:2]), int(d[2:]))
+    eff = HARDWIRING_EFFECTS.get(((series or "").lower(), m["l"]))
+    return f"{name}\nSlot {slot}" + (f" · {eff.format(n=n)}" if eff else "")
+
+
+def alpha_flags(db: Session, chars: list[Character]) -> set[int]:
+    """Characters synced as Alpha: some trained skill is above what the clone can use."""
+    ids = [c.character_id for c in chars]
+    if not ids:
+        return set()
+    return set(db.scalars(select(CharacterSkill.character_id).where(
+        CharacterSkill.character_id.in_(ids), CharacterSkill.active_level < CharacterSkill.trained_level).distinct()))
+
+
 def implant_label(name: str) -> dict:
     """Short label for the plain attribute implants (slots 1-5), e.g. "Improved +5" (Per);
     named hardwirings ('Beancounter', 'Alchemist', ...) are flagged special; anything else
@@ -417,7 +451,8 @@ def implant_label(name: str) -> dict:
         short = special.group(0).strip("'")
         if _CODE_RE.match(code):
             short += " " + code
-    return {"text": name, "short": short, "full": name,
+    tip = implant_tip(name, special.group(0).strip("'") if special else None)
+    return {"text": name, "short": short, "full": name, **({"tip": tip} if tip != name else {}),
             "kind": "special" if special else "other", "order": 6 if special else 7}
 
 

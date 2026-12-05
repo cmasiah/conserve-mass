@@ -52,7 +52,7 @@
               <input type="hidden" name="back" value="{{ here }}">
               <button class="ws-x" data-tip="Stop watching {{ w.label }}">✕</button></form></span>
         {% endfor %}</div>
-      {% else %}<div class="small muted" data-tip="Nothing yet. Click ☆ on the left of any system, structure, division or container to count it on Materials.">ⓘ</div>{% endif %}
+      {% else %}<div class="small muted">Click ☆ on a place to watch it.</div>{% endif %}
       <div class="small muted ws-key"><span class="star on">★</span> watched · <span class="star inherited">★</span> inside a watched place · <span class="star partial">☆</span> something inside is watched</div>
     </details>
     <div id="places-tree" class="places-tree">
@@ -110,8 +110,7 @@
         </div>
       </section>
     {% else %}
-      <p class="small muted">{% if who %}Nothing for this owner. <a href="/industry/assets">Show everyone's</a>.{% else %}Nothing synced yet. Assets sync hourly for characters with the <strong>Assets</strong>
-        switch on (Characters page) and for switched-on corps through a Director+ character.{% endif %}</p>
+      <p class="small muted">{% if who %}Nothing for this owner. <a href="/industry/assets">Show everyone's</a>.{% else %}Nothing synced yet. Turn on <strong>Assets</strong> for a character (Characters page) or a corp via a Director.{% endif %}</p>
     {% endfor %}
     <p class="small muted place-none" hidden>No match.</p>
     </div>
@@ -166,7 +165,7 @@
     <div class="small muted scope">
       Showing {{ lines | length }}{% if more %} of {{ lines | length + more }}{% endif %} item types · {{ shown_stacks }} stacks
       {% if scope %} in <strong>{{ scope | join(' › ') }}</strong>{% else %} across everything{% endif %}
-      {% if more %} · narrow it down to see the rest (the copy button includes all of them){% endif %}
+      {% if more %} · narrow to see the rest (copy includes all){% endif %}
     </div>
     <table class="sortable assets-table">
       <thead><tr><th data-sort="text">Item</th><th data-sort="num" class="num">Quantity</th>

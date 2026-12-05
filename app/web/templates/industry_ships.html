@@ -7,7 +7,8 @@
 <div class="hud flat">
 <div class="toolbar">
   <h1 style="margin:0">Ships</h1>
-  <span class="small muted">{{ total }} assembled ship{{ 's' if total != 1 }} · {{ counts.values() | sum }} with a cyno fitted</span>
+  <span class="small muted" data-tip="Click a ship for its fit
+Cyno = a cyno generator in a high slot; ozone = Liquid Ozone aboard">{{ total }} assembled ship{{ 's' if total != 1 }} · {{ counts.values() | sum }} with a cyno fitted</span>
   <span class="spacer"></span>
   <a class="btn" href="/industry/assets">Assets →</a>
   {{ sync_now(sync_feeds, "/industry/sync-now", csrf, now, back="/industry/ships", only=["Assets"]) }}
@@ -58,10 +59,9 @@
       </div></td></tr>
   </tbody>
   {% else %}
-  <tbody><tr><td colspan="7" class="muted">{{ 'No ships match.' if total else 'No assembled ships synced yet (ship types are looked up on the hourly asset sync).' }}</td></tr></tbody>
+  <tbody><tr><td colspan="7" class="muted">{{ 'No ships match.' if total else 'No assembled ships synced yet.' }}</td></tr></tbody>
   {% endfor %}
 </table>
-<p class="small muted" data-tip="Click a ship to see its fit. Cynos are spotted from what's fitted in a high slot (Cynosural, Covert and Industrial Cynosural Field Generators); ozone is the Liquid Ozone aboard.">ⓘ</p>
 <script src="/static/tables.js?v={{ ASSET_V }}"></script>
 </div>
 {% endblock %}
