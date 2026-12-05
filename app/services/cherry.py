@@ -1,51 +1,48 @@
-"""Cherry Repository: one other corp's blueprint copies (ESI) and part stock (pasted from containers).
+"""Cherry Repository: stock kept in containers you paste in from the game.
 
-A single character (linked from the Cherry page, role left as it was) reads that corp's
-blueprints and assets straight from ESI. Everything lands in its own tables and settings, so
-none of it reaches the Assets, Materials, Blueprints or stockpile pages, and none of the
-app's own corp syncs use the character's token.
+There's no ESI link: the game can't show what's inside a corp's containers to a script, so you
+open a container, copy its contents and paste them under that container's name. Everything is
+kept in its own tables, apart from the Assets, Materials and Blueprints pages.
 
-ESI decides what the character may see from its in-game roles; if it refuses, the page
-says so instead of failing quietly.
+The page answers three questions at a glance: how many copies of each capital hull we hold,
+how many of each part, and where a given item sits.
 """
 from __future__ import annotations
 
 import json
-import logging
+import re
 from collections import defaultdict
-from dataclasses import dataclass
 
-from sqlalchemy import delete, func, select
+from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
-from app.db import session_scope, utcnow
-from app.esi import client as esi
-from app.esi import resolver
-from app.models import (CherryAsset, CherryBlueprint, Character, EsiToken, SdeGroup, SdeProduct,
-                        SdeType, SyncState, Setting)
+from app.db import utcnow
+from app.models import CherryBox, CherryItem, SdeGroup, SdeProduct, SdeType, Setting
 
-log = logging.getLogger(__name__)
-
-CHAR_KEY = "cherry:character_id"
-STATUS_KEY = "cherry:status"
-DIVISIONS_KEY = "cherry:divisions"      # "1,2" -> watched; empty = every division
 CATS_KEY = "cherry:cats"                # {category: [keywords]}
 ITEM_CAT_KEY = "cherry:itemcat"         # {type_id: category}
 ITEM_MIN_KEY = "cherry:min"             # {type_id: minimum}
 CAT_MIN_KEY = "cherry:catmin"           # {category: default minimum}
-KNOWN_KEY = "cherry:known"              # part types ever seen (so "out of X" still shows)
-DEFAULT_CATS = {"FTLs": [], "Core Temps": [], "Genetics": []}
-UNSORTED = "Not sorted yet"
+HULL_MIN_KEY = "cherry:hullmin"         # default minimum copies per hull
+KNOWN_KEY = "cherry:known"              # types ever seen (so "out of X" still shows)
+DEFAULT_CATS = {"FTLs": ["FTL"], "Core Temps": ["Core Temperature"], "Triggers": ["Trigger"],
+                "Genetics": ["Genetic"]}
+DEFAULT_HULL_MIN = 2                    # the alert fires when only one is left
+OTHER = "Other parts"
+UNSORTED = OTHER
 
-# Hull classes on the Hulls tab, from the SDE group of what the blueprint makes.
+# Hull classes, from the SDE group of what the blueprint makes.
 HULL_CLASSES = [
+    ("Carriers", {"Carrier"}),
     ("Dreadnoughts", {"Dreadnought", "Lancer Dreadnought"}),
+    ("Force Auxiliaries", {"Force Auxiliary"}),
     ("Industrial", {"Freighter", "Industrial Command Ship", "Capital Industrial Ship"}),
     ("Jump Freighters", {"Jump Freighter"}),
-    ("Carriers", {"Carrier"}),
-    ("Other capitals", {"Supercarrier", "Titan", "Force Auxiliary"}),
+    ("Supers & Titans", {"Supercarrier", "Titan"}),
 ]
 INDUSTRIAL_NAMES = {"Avalanche"}
+COMPONENT_GROUP = "Capital Construction Components"
+COMPONENTS = "Capital components"
 
 
 # ------------------------------------------------------------------ settings helpers
@@ -64,332 +61,305 @@ def _put(db: Session, key: str, value) -> None:
     db.merge(Setting(key=key, value=json.dumps(value)))
 
 
-def character_id(db: Session) -> int | None:
-    row = db.get(Setting, CHAR_KEY)
-    return int(row.value) if row and row.value else None
+def cats(db: Session) -> dict[str, list[str]]:
+    return _get(db, CATS_KEY, None) or dict(DEFAULT_CATS)
 
 
-def status(db: Session) -> dict:
-    return _get(db, STATUS_KEY, {}) or {}
-
-
-def watched_divisions(db: Session) -> set[int] | None:
-    row = db.get(Setting, DIVISIONS_KEY)
-    if row is None or not row.value:
-        return None
-    return {int(x) for x in row.value.split(",") if x.strip().isdigit()}
-
-
-def set_divisions(db: Session, divs: list[int]) -> None:
-    value = ",".join(str(d) for d in sorted(set(divs)) if 1 <= d <= 7)
-    if value == ",".join(str(n) for n in range(1, 8)):
-        value = ""   # all ticked = no filter
-    db.merge(Setting(key=DIVISIONS_KEY, value=value))
-
-
-def division_names(db: Session) -> dict[int, str]:
-    out = {}
-    for n in range(1, 8):
-        row = db.get(Setting, f"cherry:divname:{n}")
-        out[n] = row.value if row and row.value else f"Division {n}"
-    return out
-
-
-def _in_view(division: int | None, watched: set[int] | None) -> bool:
-    return watched is None or (division is not None and division in watched)
-
-
-# ------------------------------------------------------------------ sync
-
-def _walk(item: dict, by_id: dict[int, dict]) -> tuple[int | None, list[int]]:
-    """(division, container ids innermost first) for an item or a blueprint row."""
-    parents: list[int] = []
-    cur, seen = item, set()
-    while cur is not None and id(cur) not in seen:
-        seen.add(id(cur))
-        flag = cur.get("location_flag") or ""
-        if flag.startswith("CorpSAG") and flag[7:].isdigit():
-            return int(flag[7:]), parents
-        parent = by_id.get(cur.get("location_id"))
-        if parent is not None:
-            parents.append(parent["item_id"])
-        cur = parent
-    return None, parents
-
-
-def _fail(db: Session, msg: str) -> None:
-    _put(db, STATUS_KEY, {"ok": False, "msg": msg, "at": utcnow().isoformat()})
-    db.commit()
-
-
-async def sync_cherry() -> None:
-    with session_scope() as db:
-        cid = character_id(db)
-        if cid is None:
-            return
-        ch, tok = db.get(Character, cid), db.get(EsiToken, cid)
-        if ch is None or tok is None or not tok.is_valid:
-            return _fail(db, "The linked character needs to be linked again.")
-        from app.esi.sso import CHERRY_SCOPES
-        missing = [s for s in CHERRY_SCOPES if s not in tok.scope_set]
-        if missing:
-            return _fail(db, "Link the character again from this page to grant the corp scopes.")
-        corp = ch.corporation_id
-        try:
-            token = await esi.access_token(db, cid)
-            bps = await esi.get_cached_paged(db, f"cherry:bps:{corp}",
-                                             f"/corporations/{corp}/blueprints", token=token)
-            assets = await esi.get_cached_paged(db, f"cherry:assets:{corp}",
-                                                f"/corporations/{corp}/assets", token=token)
-            if assets.not_modified and not bps.not_modified:
-                # Places are worked out from the assets, so read them in full again.
-                state = db.get(SyncState, f"cherry:assets:{corp}")
-                if state is not None:
-                    state.etag, state.expires_at = None, None
-                    db.flush()
-                assets = await esi.get_cached_paged(db, f"cherry:assets:{corp}",
-                                                    f"/corporations/{corp}/assets", token=token)
-        except esi.NoValidToken:
-            return _fail(db, "The linked character needs to be linked again.")
-        except esi.EsiError as e:
-            if e.status in (401, 403):
-                return _fail(db, f"ESI refused {ch.name}: his in-game corp roles don't allow "
-                                 "reading blueprints or hangars.")
-            log.warning("Cherry sync failed: %s", e)
-            return _fail(db, f"ESI error: {e}")
-        db.commit()
-
-        names: dict[int, str] = {}
-        if not assets.not_modified or not bps.not_modified:
-            by_id = {a["item_id"]: a for a in assets.data} if not assets.not_modified else {}
-            container_ids = {a["location_id"] for a in by_id.values() if a["location_id"] in by_id}
-            if container_ids:
-                try:
-                    for n in await esi.post(f"/corporations/{corp}/assets/names",
-                                            sorted(container_ids)[:1000], token=token):
-                        if n.get("name") and n["name"] != "None":
-                            names[n["item_id"]] = n["name"]
-                except esi.EsiError as e:
-                    log.info("Cherry container names unavailable: %s", e)
-            await _divisions(db, corp, token)
-            _store(db, bps, assets, by_id, names)
-
-        ids = set(db.scalars(select(CherryBlueprint.type_id).distinct())) | set(
-            db.scalars(select(CherryAsset.type_id).distinct())) | set(_get(db, KNOWN_KEY, []))
-        await resolver.resolve_names(db, ids)
-        from app.services.type_info import resolve_types
-        await resolve_types(db, ids, budget=200)
-        _put(db, STATUS_KEY, {"ok": True, "at": utcnow().isoformat(), "char": ch.name,
-                              "blueprints": db.scalar(select(func.count()).select_from(CherryBlueprint)) or 0,
-                              "assets": db.scalar(select(func.count()).select_from(CherryAsset)) or 0})
-        db.commit()
-
-
-async def _divisions(db: Session, corp: int, token: str) -> None:
-    try:
-        res = await esi.get_cached_paged(db, f"cherry:divisions:{corp}",
-                                         f"/corporations/{corp}/divisions", token=token,
-                                         paged=False)
-    except (esi.EsiError, esi.NoValidToken):
-        return   # names need a role the character may lack; "Division n" is fine
-    if res.not_modified or not isinstance(res.data, dict):
-        return
-    for d in res.data.get("hangar", []):
-        if d.get("division"):
-            db.merge(Setting(key=f"cherry:divname:{d['division']}",
-                             value=d.get("name") or f"Division {d['division']}"))
-    db.commit()
-
-
-def _place(parents: list[int], names: dict[int, str], by_id: dict[int, dict]) -> str:
-    bits = [names.get(p) or "container" for p in reversed(parents)
-            if by_id.get(p, {}).get("location_type") != "station"]
-    return " › ".join(bits)[:200]
-
-
-def _store(db: Session, bps, assets, by_id: dict[int, dict], names: dict[int, str]) -> None:
-    now = utcnow()
-    if not assets.not_modified:
-        # Hangar stock is no longer taken from ESI (it can't see inside containers): parts come
-        # from pasted containers. The asset list is read only to place blueprints in divisions.
-        db.execute(delete(CherryAsset).where(CherryAsset.source == "esi"))
-    if not bps.not_modified:
-        db.execute(delete(CherryBlueprint))
-        for b in bps.data:
-            div, parents = _walk(b, by_id)
-            db.add(CherryBlueprint(
-                item_id=b["item_id"], type_id=b["type_id"], quantity=b.get("quantity", -1),
-                material_efficiency=b.get("material_efficiency", 0),
-                time_efficiency=b.get("time_efficiency", 0), runs=b.get("runs", -1),
-                division=div, place=_place(parents, names, by_id), updated_at=now))
-    db.commit()
+def hull_min(db: Session) -> int:
+    v = _get(db, HULL_MIN_KEY, None)
+    return DEFAULT_HULL_MIN if v is None else int(v)
 
 
 # ------------------------------------------------------------------ names
 
 def type_names(db: Session, type_ids: set[int]) -> dict[int, str]:
     from app.services.assets import type_names as _tn
-    return _tn(db, type_ids)
+    names = _tn(db, type_ids)
+    missing = {t for t in type_ids if t not in names}
+    if missing:
+        for t in db.scalars(select(SdeType).where(SdeType.type_id.in_(missing))):
+            names[t.type_id] = t.name
+    return names
 
 
-# ------------------------------------------------------------------ blueprints
+# ------------------------------------------------------------------ pasting
 
-@dataclass
-class Line:
-    type_id: int
-    name: str
-    is_copy: bool
-    me: int
-    te: int
-    runs: int
-    count: int
-    where: dict[str, int]
+_COPY = re.compile(r"\(\s*copy\s*\)|\bBPC\b", re.I)
+_ORIG = re.compile(r"\(\s*original\s*\)|\bBPO\b", re.I)
 
 
-def blueprint_lines(db: Session, q: str = "", kind: str = "all") -> tuple[list[Line], int]:
-    watched = watched_divisions(db)
-    rows = [b for b in db.scalars(select(CherryBlueprint)) if _in_view(b.division, watched)]
-    names = type_names(db, {b.type_id for b in rows})
-    divs = division_names(db)
-    merged: dict[tuple, Line] = {}
-    for b in rows:
-        copy = b.quantity == -2
-        if kind == "bpc" and not copy or kind == "bpo" and copy:
+def parse_paste(db: Session, text: str) -> tuple[dict[tuple[int, str], int], list[str]]:
+    """An in-game inventory copy (or `name qty` lines) -> {(type, kind): units}, unread lines.
+    Blueprints count as copies unless the line says (Original)."""
+    from app.services.jump import parse_items
+    out: dict[tuple[int, str], int] = defaultdict(int)
+    bad: list[str] = []
+    rows: list[tuple[str, int, bool]] = []
+    for raw in (text or "").splitlines():
+        if not raw.strip():
             continue
-        name = names.get(b.type_id, f"Type {b.type_id}")
-        if q and q.lower() not in name.lower():
+        orig = bool(_ORIG.search(raw))
+        items, b = parse_items(_ORIG.sub("", _COPY.sub("", raw)))
+        bad += b
+        rows += [(it.name, int(it.qty), orig) for it in items]
+    ids = {t.name.lower(): t.type_id for t in db.scalars(
+        select(SdeType).where(func.lower(SdeType.name).in_({n.lower() for n, _q, _o in rows})))} if rows else {}
+    for name, qty, orig in rows:
+        tid = ids.get(name.lower())
+        if tid is None:
+            bad.append(name)
+        elif qty > 0:
+            kind = ("bpo" if orig else "bpc") if name.lower().endswith("blueprint") else "item"
+            out[(tid, kind)] += qty
+    return dict(out), bad
+
+
+def _clean(name: str) -> str:
+    return " ".join((name or "").split())[:200]
+
+
+def add_boxes(db: Session, text: str) -> tuple[int, int]:
+    """One container name per line -> (created, already there)."""
+    have = {n.lower() for n in db.scalars(select(CherryBox.name))}
+    made = dup = 0
+    for line in (text or "").splitlines():
+        # an in-game list copy is tab separated: the name comes first
+        name = _clean(line.split("\t")[0])
+        if not name:
             continue
-        n = b.quantity if b.quantity > 0 else 1
-        key = (b.type_id, copy, b.material_efficiency, b.time_efficiency,
-               b.runs if copy else -1)
-        line = merged.get(key) or merged.setdefault(
-            key, Line(b.type_id, name, copy, b.material_efficiency, b.time_efficiency,
-                      b.runs if copy else -1, 0, defaultdict(int)))
-        line.count += n
-        where = divs.get(b.division, "?") if b.division else "?"
-        line.where[f"{where} › {b.place}" if b.place else where] += n
-    lines = sorted(merged.values(), key=lambda x: (-x.count, x.name, x.is_copy))
-    return lines, sum(x.count for x in lines)
+        if name.lower() in have:
+            dup += 1
+            continue
+        db.add(CherryBox(name=name))
+        have.add(name.lower())
+        made += 1
+    db.flush()
+    return made, dup
 
 
-# ------------------------------------------------------------------ hulls
+def fill_box(db: Session, box: CherryBox, text: str) -> tuple[int, int, list[str]]:
+    """Replace what a container holds with a paste. Returns (item types, units, unread).
+    Nothing changes when the paste has no known items, so a bad paste can't empty a box."""
+    stock, bad = parse_paste(db, text)
+    if not stock:
+        return 0, 0, bad
+    box.items.clear()
+    db.flush()
+    for (tid, kind), qty in sorted(stock.items()):
+        box.items.append(CherryItem(type_id=tid, quantity=qty, kind=kind))
+    box.pasted_at = utcnow()
+    known = set(_get(db, KNOWN_KEY, []))
+    _put(db, KNOWN_KEY, sorted(known | {t for t, _k in stock}))
+    db.flush()
+    return len(stock), sum(stock.values()), bad
 
-def hull_class(group: str | None, product_name: str) -> str | None:
-    for label, groups in HULL_CLASSES:
-        if group in groups:
-            return label
-    if product_name in INDUSTRIAL_NAMES:
-        return "Industrial"
-    return None
+
+def box_named(db: Session, name: str, create: bool = True) -> CherryBox | None:
+    name = _clean(name)
+    box = db.scalar(select(CherryBox).where(func.lower(CherryBox.name) == name.lower()))
+    if box is None and create and name:
+        box = CherryBox(name=name)
+        db.add(box)
+        db.flush()
+    return box
+
+
+def remove_box(db: Session, box_id: int) -> None:
+    box = db.get(CherryBox, box_id)
+    if box:
+        db.delete(box)
+
+
+def export_text(db: Session) -> str:
+    """Every container's stock as `name<TAB>qty` blocks, a backup you can paste back."""
+    names = type_names(db, set(db.scalars(select(CherryItem.type_id))))
+    out = []
+    for box in db.scalars(select(CherryBox).order_by(CherryBox.name)):
+        out.append(f"## {box.name}")
+        out += [f"{names.get(i.type_id, i.type_id)}{' (Original)' if i.kind == 'bpo' else ''}\t{i.quantity}"
+                for i in sorted(box.items, key=lambda i: names.get(i.type_id, ""))]
+        out.append("")
+    return "\n".join(out)
+
+
+# ------------------------------------------------------------------ reading stock
+
+def boxes(db: Session) -> list[dict]:
+    names = {}
+    out = []
+    for b in db.scalars(select(CherryBox).order_by(CherryBox.name)):
+        out.append({"id": b.id, "name": b.name, "kinds": len(b.items), "units": sum(i.quantity for i in b.items),
+                    "copies": sum(i.quantity for i in b.items if i.kind != "item" and i.kind != "bpo"),
+                    "at": b.pasted_at})
+    del names
+    return out
+
+
+def _rows(db: Session):
+    return db.execute(select(CherryItem.type_id, CherryItem.quantity, CherryItem.kind, CherryBox.name)
+                      .join(CherryBox, CherryBox.id == CherryItem.box_id)).all()
+
+
+def find(db: Session, q: str) -> list[dict]:
+    """Where is it: every container holding an item whose name has all the words typed."""
+    words = [w for w in q.lower().split() if w]
+    if not words:
+        return []
+    rows = _rows(db)
+    names = type_names(db, {r.type_id for r in rows})
+    out = []
+    for r in rows:
+        name = names.get(r.type_id, f"Type {r.type_id}")
+        if all(w in name.lower() for w in words):
+            out.append({"type_id": r.type_id, "name": name, "kind": r.kind, "qty": r.quantity, "box": r.name})
+    out.sort(key=lambda x: (x["name"], -x["qty"]))
+    return out
 
 
 def hull_groups(db: Session) -> list[dict]:
-    """[{label, total, hulls: [{type_id, name, count, runs}]}] for copies of capital hulls."""
-    watched = watched_divisions(db)
-    rows = [b for b in db.scalars(select(CherryBlueprint).where(CherryBlueprint.quantity == -2))
-            if _in_view(b.division, watched)]
-    if not rows:
+    """[{label, total, hulls: [{type_id, bp_id, name, count, originals, boxes, min, state}]}]
+    for every capital hull we hold, or have ever held (so "out" still shows)."""
+    rows = _rows(db)
+    known = {int(x) for x in _get(db, KNOWN_KEY, [])}
+    bp_ids = {r.type_id for r in rows if r.kind in ("bpc", "bpo")} | known
+    if not bp_ids:
         return []
-    bp_ids = {b.type_id for b in rows}
     product = dict(db.execute(select(SdeProduct.blueprint_type_id, SdeProduct.type_id)
                               .where(SdeProduct.activity == "manufacturing",
                                      SdeProduct.blueprint_type_id.in_(bp_ids))).all())
-    ptypes = {t.type_id: t for t in db.scalars(select(SdeType).where(
-        SdeType.type_id.in_(set(product.values()))))}
+    ptypes = {t.type_id: t for t in db.scalars(select(SdeType).where(SdeType.type_id.in_(set(product.values()))))}
     groups = {g.group_id: g.name for g in db.scalars(select(SdeGroup))}
     per: dict[str, dict[int, dict]] = defaultdict(dict)
-    for b in rows:
-        pt = ptypes.get(product.get(b.type_id))
-        pname = pt.name if pt else ""
-        label = hull_class(groups.get(pt.group_id) if pt else None, pname)
+    default_min, item_min = hull_min(db), _get(db, ITEM_MIN_KEY, {})
+    for bp in bp_ids:
+        pt = ptypes.get(product.get(bp))
+        if pt is None:
+            continue
+        label = _hull_class(groups.get(pt.group_id), pt.name)
         if label is None:
             continue
-        hull = per[label].setdefault(product[b.type_id], {
-            "type_id": b.type_id, "name": pname, "count": 0, "runs": 0})
-        hull["count"] += 1
-        hull["runs"] += max(b.runs, 0)
+        own = item_min.get(str(pt.type_id))
+        per[label][bp] = {"type_id": pt.type_id, "bp_id": bp, "name": pt.name, "count": 0, "originals": 0,
+                          "boxes": defaultdict(int), "own_min": own,
+                          "min": int(own) if own not in (None, "") else default_min}
+    for r in rows:
+        for label in per:
+            h = per[label].get(r.type_id)
+            if h and r.kind in ("bpc", "bpo", "item"):
+                if r.kind == "bpo":
+                    h["originals"] += r.quantity
+                else:
+                    h["count"] += r.quantity
+                    h["boxes"][r.name] += r.quantity
     out = []
     for label, _g in HULL_CLASSES:
         if label in per:
-            hulls = sorted(per[label].values(), key=lambda h: (-h["count"], h["name"]))
-            out.append({"label": label, "total": sum(h["count"] for h in hulls), "hulls": hulls})
+            hulls = sorted(per[label].values(), key=lambda h: (h["count"] == 0, -h["count"], h["name"]))
+            for h in hulls:
+                h["boxes"] = sorted(h["boxes"].items(), key=lambda kv: -kv[1])
+                h["state"] = "out" if h["count"] == 0 else ("low" if h["min"] and h["count"] < h["min"] else "ok")
+            out.append({"label": label, "total": sum(h["count"] for h in hulls), "hulls": hulls,
+                        "low": sum(1 for h in hulls if h["state"] != "ok")})
     return out
+
+
+def _hull_class(group: str | None, product_name: str) -> str | None:
+    for label, groups in HULL_CLASSES:
+        if group in groups:
+            return label
+    return "Industrial" if product_name in INDUSTRIAL_NAMES else None
 
 
 # ------------------------------------------------------------------ parts and stock rules
 
-def cats(db: Session) -> dict[str, list[str]]:
-    return _get(db, CATS_KEY, None) or dict(DEFAULT_CATS)
-
-
-def category_of(name: str, type_id: int, cat_map: dict, item_cat: dict) -> str:
+def category_of(name: str, type_id: int, group: str, cat_map: dict, item_cat: dict) -> str:
     chosen = item_cat.get(str(type_id))
-    if chosen and (chosen in cat_map or chosen == UNSORTED):
+    if chosen and (chosen in cat_map or chosen in (OTHER, COMPONENTS)):
         return chosen
     low = name.lower()
     for cat, words in cat_map.items():
         if any(w and w.lower() in low for w in words):
             return cat
-    return UNSORTED
+    return COMPONENTS if group == COMPONENT_GROUP else OTHER
 
 
 def parts(db: Session) -> list[dict]:
-    """Stock by item type across the watched divisions, with its category and minimum."""
-    watched = watched_divisions(db)
+    """Stock by item type (blueprint copies and hulls excluded) with category and minimum."""
+    rows = _rows(db)
     have: dict[int, int] = defaultdict(int)
-    for a in db.scalars(select(CherryAsset)):
-        if a.source == "paste" or _in_view(a.division, watched):
-            have[a.type_id] += a.quantity
-    item_min = _get(db, ITEM_MIN_KEY, {})
-    cat_min = _get(db, CAT_MIN_KEY, {})
-    item_cat = _get(db, ITEM_CAT_KEY, {})
-    cat_map = cats(db)
-    ids = set(have) | {int(k) for k in item_min} | {int(k) for k in item_cat} | set(
-        _get(db, KNOWN_KEY, []))
+    where: dict[int, dict[str, int]] = defaultdict(lambda: defaultdict(int))
+    hulls = {h["bp_id"] for g in hull_groups(db) for h in g["hulls"]}
+    for r in rows:
+        have[r.type_id] += r.quantity
+        where[r.type_id][r.name] += r.quantity
+    item_min, cat_min = _get(db, ITEM_MIN_KEY, {}), _get(db, CAT_MIN_KEY, {})
+    item_cat, cat_map = _get(db, ITEM_CAT_KEY, {}), cats(db)
+    ids = (set(have) | {int(k) for k in item_min} | set(_get(db, KNOWN_KEY, []))) - hulls
     names = type_names(db, ids)
+    types = {t.type_id: t for t in db.scalars(select(SdeType).where(SdeType.type_id.in_(ids)))}
+    gnames = {g.group_id: g.name for g in db.scalars(select(SdeGroup))}
     out = []
     for t in ids:
         name = names.get(t, f"Type {t}")
-        cat = category_of(name, t, cat_map, item_cat)
+        grp = gnames.get(types[t].group_id, "") if t in types else ""
+        cat = category_of(name, t, grp, cat_map, item_cat)
         own = item_min.get(str(t))
         minimum = int(own) if own not in (None, "") else int(cat_min.get(cat) or 0)
         qty = have.get(t, 0)
-        out.append({"type_id": t, "name": name, "category": cat, "have": qty,
-                    "min": minimum, "own_min": own, "low": bool(minimum) and qty < minimum})
-    out.sort(key=lambda p: (p["category"] == UNSORTED, p["category"], not p["low"], p["name"]))
+        out.append({"type_id": t, "name": name, "category": cat, "have": qty, "min": minimum, "own_min": own,
+                    "low": bool(minimum) and qty < minimum, "bp": name.endswith("Blueprint"),
+                    "boxes": sorted(where[t].items(), key=lambda kv: -kv[1])})
+    out.sort(key=lambda p: (p["category"] == OTHER, p["category"], not p["low"], p["name"]))
     return out
 
 
+def part_groups(db: Session) -> list[dict]:
+    by: dict[str, list[dict]] = defaultdict(list)
+    for p in parts(db):
+        by[p["category"]].append(p)
+    return [{"label": c, "rows": items, "have": sum(p["have"] for p in items),
+             "low": sum(1 for p in items if p["low"])} for c, items in by.items()]
+
+
 def low_parts(db: Session) -> list[dict]:
-    if not db.scalar(select(CherryAsset.item_id).limit(1)):
-        return []   # nothing synced (or ESI refused): zero stock would be a false alarm
-    return [p for p in parts(db) if p["low"]]
+    """Parts and hulls under their minimum (for the Home list and alerts)."""
+    if not db.scalar(select(CherryItem.id).limit(1)):
+        return []   # nothing pasted yet: zero stock would be a false alarm
+    out = [p for p in parts(db) if p["low"]]
+    for g in hull_groups(db):
+        for h in g["hulls"]:
+            if h["state"] != "ok":
+                out.append({"type_id": h["type_id"], "name": f"{h['name']} hull copies", "category": g["label"],
+                            "have": h["count"], "min": h["min"], "low": True})
+    return out
 
 
 def save_rules(db: Session, form: dict) -> None:
-    """Categories (name + keywords), category minimums and per-item category / minimum."""
+    """Categories (name + keywords), minimums and per-item category / minimum."""
     cat_map = cats(db)
     if "cats" in form:
         cat_map = {}
         for line in str(form["cats"]).splitlines():
             name, _, words = line.partition(":")
             name = name.strip()
-            if name and name != UNSORTED:
+            if name and name not in (OTHER, COMPONENTS):
                 cat_map[name] = [w.strip() for w in words.split(",") if w.strip()]
         _put(db, CATS_KEY, cat_map or dict(DEFAULT_CATS))
     cat_min = _get(db, CAT_MIN_KEY, {})
     item_cat = _get(db, ITEM_CAT_KEY, {})
     item_min = _get(db, ITEM_MIN_KEY, {})
     for key, val in form.items():
-        if key.startswith("catmin:"):
-            c = key[7:]
-            _set_num(cat_min, c, val)
+        if key == "hullmin":
+            v = str(val).strip()
+            if v.isdigit():
+                _put(db, HULL_MIN_KEY, int(v))
+        elif key.startswith("catmin:"):
+            _set_num(cat_min, key[7:], val)
         elif key.startswith("itemcat:"):
-            t = key[8:]
             if val:
-                item_cat[t] = val
+                item_cat[key[8:]] = val
             else:
-                item_cat.pop(t, None)
+                item_cat.pop(key[8:], None)
         elif key.startswith("itemmin:"):
             _set_num(item_min, key[8:], val)
     _put(db, CAT_MIN_KEY, cat_min)
@@ -412,40 +382,3 @@ def _set_num(target: dict, key: str, val) -> None:
         target.pop(key, None)
     else:
         target[key] = n
-
-
-# ------------------------------------------------------------------ pasted containers
-
-def containers(db: Session) -> list[dict]:
-    """Containers you pasted in: name, item types, units, when."""
-    out = []
-    for place, kinds, units, at in db.execute(
-            select(CherryAsset.place, func.count(), func.sum(CherryAsset.quantity), func.max(CherryAsset.updated_at))
-            .where(CherryAsset.source == "paste").group_by(CherryAsset.place).order_by(CherryAsset.place)):
-        out.append({"label": place, "kinds": kinds, "units": int(units or 0), "at": at})
-    return out
-
-
-def import_container(db: Session, label: str, text: str) -> tuple[int, list[str]]:
-    """Save what an in-game inventory copy holds as one named container (pasting the same
-    name again replaces it). Returns (item types saved, names that aren't items)."""
-    from app.services.mfg_supply import manual_stock
-    label = " ".join((label or "").split())[:200] or "Container"
-    stock, bad = manual_stock(db, text)
-    if not stock:
-        return 0, bad
-    db.execute(delete(CherryAsset).where(CherryAsset.source == "paste", CherryAsset.place == label))
-    low = db.scalar(select(func.min(CherryAsset.item_id))) or 0
-    now = utcnow()
-    for n, (tid, qty) in enumerate(sorted(stock.items()), start=1):
-        db.add(CherryAsset(item_id=min(low, 0) - n, type_id=tid, quantity=qty, division=None,
-                           place=label, source="paste", updated_at=now))
-    known = set(_get(db, KNOWN_KEY, []))
-    _put(db, KNOWN_KEY, sorted(known | set(stock)))
-    db.flush()
-    return len(stock), bad
-
-
-def remove_container(db: Session, label: str) -> int:
-    return db.execute(delete(CherryAsset).where(CherryAsset.source == "paste",
-                                                CherryAsset.place == label)).rowcount or 0

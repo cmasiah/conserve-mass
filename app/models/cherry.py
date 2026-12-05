@@ -1,35 +1,29 @@
-"""Cherry Repository: one other corp's blueprint copies and hangar stock, kept entirely
-apart from the shared Blueprint / Asset tables so nothing leaks into the other pages."""
+"""Cherry Repository: containers you pasted in and what each holds. Kept entirely apart from
+the shared Asset / Blueprint tables so nothing leaks into the other pages."""
 from datetime import datetime
 
-from sqlalchemy import BigInteger, Integer, String
-from sqlalchemy.orm import Mapped, mapped_column
+from sqlalchemy import BigInteger, ForeignKey, Integer, String
+from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from app.db import Base, UTCDateTime, utcnow
 
 
-class CherryBlueprint(Base):
-    __tablename__ = "cherry_blueprints"
+class CherryBox(Base):
+    __tablename__ = "cherry_boxes"
 
-    item_id: Mapped[int] = mapped_column(BigInteger, primary_key=True, autoincrement=False)
-    type_id: Mapped[int] = mapped_column(BigInteger, index=True)
-    quantity: Mapped[int] = mapped_column(Integer)            # -1 original, -2 copy, >0 stack
-    material_efficiency: Mapped[int] = mapped_column(Integer, default=0)
-    time_efficiency: Mapped[int] = mapped_column(Integer, default=0)
-    runs: Mapped[int] = mapped_column(Integer, default=-1)
-    division: Mapped[int | None] = mapped_column(Integer)     # hangar division 1-7, if known
-    place: Mapped[str] = mapped_column(String(200), default="")   # container path
-    updated_at: Mapped[datetime] = mapped_column(UTCDateTime, default=utcnow)
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    name: Mapped[str] = mapped_column(String(200), unique=True)
+    pasted_at: Mapped[datetime | None] = mapped_column(UTCDateTime)    # None = never filled
+    created_at: Mapped[datetime] = mapped_column(UTCDateTime, default=utcnow)
+    items: Mapped[list["CherryItem"]] = relationship(back_populates="box", cascade="all, delete-orphan")
 
 
-class CherryAsset(Base):
-    """Items sitting in the corp's hangar divisions (blueprints are listed apart)."""
-    __tablename__ = "cherry_assets"
+class CherryItem(Base):
+    __tablename__ = "cherry_items"
 
-    item_id: Mapped[int] = mapped_column(BigInteger, primary_key=True, autoincrement=False)
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    box_id: Mapped[int] = mapped_column(Integer, ForeignKey("cherry_boxes.id", ondelete="CASCADE"), index=True)
     type_id: Mapped[int] = mapped_column(BigInteger, index=True)
     quantity: Mapped[int] = mapped_column(BigInteger)
-    division: Mapped[int | None] = mapped_column(Integer)
-    place: Mapped[str] = mapped_column(String(200), default="")
-    source: Mapped[str] = mapped_column(String(8), default="esi", server_default="esi")   # esi | paste
-    updated_at: Mapped[datetime] = mapped_column(UTCDateTime, default=utcnow)
+    kind: Mapped[str] = mapped_column(String(4), default="item")      # item | bpc | bpo
+    box: Mapped[CherryBox] = relationship(back_populates="items")

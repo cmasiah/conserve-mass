@@ -3,162 +3,127 @@
 {% block title %}Cherry Repository · {{ APP_NAME }}{% endblock %}
 {% block head %}<link rel="stylesheet" href="/static/hud.css?v={{ ASSET_V }}">{% endblock %}
 {% block content %}
+{% set n_hulls = hulls | sum(attribute='total') %}
 <div class="hud flat">
 <div class="toolbar">
   <h1 style="margin:0">Cherry Repository</h1>
-  {% if pilot %}<span class="muted">{{ n_bp }} blueprint{{ 's' if n_bp != 1 }} · {{ status.get('assets', 0) }} stacks{% if low %} · <span class="warn-text">{{ low | length }} low</span>{% endif %}</span>{% endif %}
   <span class="spacer"></span>
-  {% if pilot %}
-  <form method="post" action="/cherry/sync" class="inline"><input type="hidden" name="csrf" value="{{ csrf }}">
-    <input type="hidden" name="back" value="/cherry?tab={{ tab }}"><button class="btn">Sync Now</button></form>
-  {% endif %}
+  <a class="btn" href="/cherry/export.txt" data-tip="Every container as text, a backup you can paste back">Export</a>
 </div>
-{% if pilot and status %}
-  <p class="small muted cherry-status">
-    {% if status.ok %}Read through {{ status.char }} · {{ status.at[:16] | replace('T', ' ') }} UTC
-    {% else %}<span class="warn-text">{{ status.msg }}</span>{% endif %}</p>
-{% endif %}
 <div class="tabs">
-  {% for key, label in (('blueprints', 'Blueprints'), ('hulls', 'Hulls'), ('parts', 'Parts'), ('setup', 'Setup')) %}
-    {% if pilot or key in ('setup', 'parts') %}<a href="/cherry?tab={{ key }}" class="{{ 'active' if tab == key }}">{{ label }}{% if key == 'parts' and low %} <span class="tab-n">{{ low | length }}</span>{% endif %}</a>{% endif %}
-  {% endfor %}
+  <a href="/cherry" class="{{ 'active' if tab == 'overview' }}">Overview{% if low %} <span class="tab-n">{{ low | length }}</span>{% endif %}</a>
+  <a href="/cherry?tab=containers" class="{{ 'active' if tab == 'containers' }}">Containers <span class="tab-n">{{ boxes | length }}</span></a>
 </div>
 
-{% if tab == 'blueprints' %}
-<form method="get" class="toolbar">
-  <input type="hidden" name="tab" value="blueprints">
-  <input type="search" name="q" value="{{ q }}" placeholder="Search blueprints…" style="min-width:260px" aria-label="Search blueprints">
-  <select name="kind" onchange="this.form.submit()" aria-label="Originals or copies">
-    <option value="all" {{ 'selected' if kind == 'all' }}>Originals + copies</option>
-    <option value="bpo" {{ 'selected' if kind == 'bpo' }}>Originals (BPO)</option>
-    <option value="bpc" {{ 'selected' if kind == 'bpc' }}>Copies (BPC)</option>
-  </select>
-  <button>Filter</button>
-  <span class="spacer"></span><span class="pill">{{ total }} blueprint{{ 's' if total != 1 }}{% if lines | length != total %} · {{ lines | length }} unique{% endif %}</span>
+<form method="get" class="ch-find">
+  <input type="hidden" name="tab" value="overview">
+  <input type="search" name="q" value="{{ q }}" placeholder="Where is it? Try “Lif” or “Trigger”…" aria-label="Find an item" autofocus>
+  <button class="primary">Find</button>
 </form>
-{% if lines %}
-<table class="sortable bp-table" data-sort-key="cherry-bp">
-  <thead><tr>
-    <th class="num" data-sort="num" data-default="desc">Count</th>
-    <th data-sort="text">Blueprint</th><th data-sort="text">Type</th>
-    <th class="num" data-sort="num">ME</th><th class="num" data-sort="num">TE</th>
-    <th class="num" data-sort="num">Runs</th><th data-sort="text">Held in</th>
-  </tr></thead>
-  <tbody>
-  {% for l in lines %}
-    {% set places = l.where.items() | list | sort(attribute='1', reverse=true) %}
-    <tr>
-      <td class="num" data-v="{{ l.count }}">{% if l.count > 1 %}<span class="bp-count">×{{ l.count }}</span>{% else %}<span class="bp-count one">1</span>{% endif %}</td>
-      <td data-v="{{ l.name }}"><img src="https://images.evetech.net/types/{{ l.type_id }}/{{ 'bpc' if l.is_copy else 'bp' }}?size=32" width="24" height="24" style="vertical-align:middle" alt="" loading="lazy"> {{ l.name }}</td>
-      <td data-v="{{ 'copy' if l.is_copy else 'original' }}">{% if l.is_copy %}<span class="pill small">copy</span>{% else %}<span class="pill ok small">original</span>{% endif %}</td>
-      <td class="num" data-v="{{ l.me }}">{{ l.me }}</td>
-      <td class="num" data-v="{{ l.te }}">{{ l.te }}</td>
-      <td class="num" data-v="{{ 999999 if not l.is_copy else l.runs }}">{{ '∞' if not l.is_copy else l.runs }}</td>
-      <td class="small" data-v="{{ places[0][0] if places else '' }}">{{ places[0][0] if places else '' }}{% if places | length > 1 %} <span class="pill small wb" data-tip="{% for p, n in places %}{{ p }}: {{ n }}{{ '\n' if not loop.last }}{% endfor %}">+{{ places | length - 1 }}</span>{% endif %}</td>
-    </tr>
-  {% endfor %}
-  </tbody>
-</table>
-{% else %}
-  <div class="card empty">{% if status.ok %}No blueprints{{ ' match "' ~ q ~ '"' if q }} in the watched divisions.{% else %}Nothing synced yet.{% endif %}</div>
+{% if q %}
+  {% if found %}
+  <table class="sortable" data-sort-key="cherry-find" data-page-size="15">
+    <thead><tr><th data-sort="text">Item</th><th data-sort="text">Type</th><th class="num" data-sort="num" data-default="desc">Qty</th><th data-sort="text">Container</th></tr></thead>
+    <tbody>{% for f in found %}<tr>
+      <td data-v="{{ f.name }}">{{ type_icon(f.type_id) }} {{ f.name }}</td>
+      <td data-v="{{ f.kind }}">{% if f.kind == 'bpc' %}<span class="pill small">copy</span>{% elif f.kind == 'bpo' %}<span class="pill ok small">original</span>{% else %}<span class="muted">item</span>{% endif %}</td>
+      <td class="num" data-v="{{ f.qty }}">{{ '{:,}'.format(f.qty) }}</td><td data-v="{{ f.box }}">{{ f.box }}</td></tr>{% endfor %}</tbody>
+  </table>
+  {% else %}<div class="card empty">Nothing matching “{{ q }}” in any container.</div>{% endif %}
 {% endif %}
 
-{% elif tab == 'hulls' %}
+{% if tab == 'overview' %}
+<div class="ch-kpis">
+  <div class="ch-kpi"><b>{{ n_hulls }}</b><span>Hull copies</span></div>
+  <div class="ch-kpi"><b>{{ boxes | length }}</b><span>Containers</span></div>
+  <div class="ch-kpi"><b>{{ n_parts }}</b><span>Part types</span></div>
+  <div class="ch-kpi {{ 'bad' if low }}"><b>{{ low | length }}</b><span>Running low</span></div>
+</div>
+{% if low %}<div class="ch-low">{% for p in low %}<span class="pill warn small">{{ p.name }} {{ '{:,}'.format(p.have) }}/{{ '{:,}'.format(p.min) }}</span>{% endfor %}</div>{% endif %}
+
 {% for g in hulls %}
-<section class="cherry-group">
-  <h2>{{ g.label }} <span class="pill small">{{ g.total }} cop{{ 'ies' if g.total != 1 else 'y' }}</span></h2>
-  <div class="cherry-grid">
-    {% for h in g.hulls %}
-    <div class="cherry-tile" data-tip="{{ h.name }}&#10;{{ h.runs }} runs across {{ h.count }} cop{{ 'ies' if h.count != 1 else 'y' }}">
-      <img src="https://images.evetech.net/types/{{ h.type_id }}/bpc?size=64" width="64" height="64" alt="{{ h.name }} copy" loading="lazy">
-      <span class="cherry-n">{{ h.count }}</span>
-      <span class="cherry-name">{{ h.name }}</span>
-    </div>
-    {% endfor %}
+<h2>{{ g.label }} <span class="pill small">{{ g.total }}</span>{% if g.low %}<span class="pill warn small">{{ g.low }} low</span>{% endif %}</h2>
+<div class="ch-grid">
+  {% for h in g.hulls %}
+  <div class="ch-tile {{ h.state if h.state != 'ok' }}" data-tip="{{ h.name }} · {{ h.count }} cop{{ 'ies' if h.count != 1 else 'y' }}{% if h.originals %} · {{ h.originals }} original{{ 's' if h.originals != 1 }}{% endif %}{% for b, n in h.boxes[:8] %}&#10;{{ b }}: {{ n }}{% endfor %}">
+    {% if h.state == 'out' %}<span class="ch-flag">out</span>{% elif h.state == 'low' %}<span class="ch-flag">{{ 'last one' if h.count == 1 else 'low' }}</span>{% endif %}
+    <img src="https://images.evetech.net/types/{{ h.bp_id }}/bpc?size=64" width="56" height="56" alt="" loading="lazy">
+    <span class="n">{{ h.count }}</span><span class="nm">{{ h.name }}</span>
+    {% if h.min %}<span class="ch-bar"><i style="width: {{ [100, (h.count * 100 / h.min) | int] | min }}%"></i></span>{% endif %}
   </div>
-</section>
-{% else %}
-  <div class="card empty">No capital hull copies in the watched divisions.</div>
+  {% endfor %}
+</div>
 {% endfor %}
 
-{% elif tab == 'parts' %}
-<details class="boxes" {{ 'open' if not boxes }}>
-  <summary>Containers <span class="pill small">{{ boxes | length }}</span></summary>
-  {% if boxes %}<table data-nosort><thead><tr><th>Container</th><th class="num">Items</th><th class="num">Units</th><th>Pasted</th><th></th></tr></thead><tbody>
-    {% for b in boxes %}<tr><td>{{ b.label }}</td><td class="num">{{ b.kinds }}</td><td class="num">{{ '{:,}'.format(b.units) }}</td><td class="small muted">{{ b.at | delta(now) }}</td>
-      <td><form method="post" action="/cherry/containers/remove" class="inline"><input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="label" value="{{ b.label }}"><button class="icon-btn" data-tip="Remove">✕</button></form></td></tr>{% endfor %}</tbody></table>{% endif %}
-  <form method="post" action="/cherry/containers" class="box-form">
+{% for g in groups %}
+<h2>{{ g.label }} <span class="pill small">{{ '{:,}'.format(g.have) }}</span>{% if g.low %}<span class="pill warn small">{{ g.low }} low</span>{% endif %}</h2>
+<div class="ch-grid">
+  {% for p in g.rows %}
+  <div class="ch-tile {{ 'low' if p.low }}{{ ' out' if p.low and p.have == 0 }}" data-tip="{{ p.name }}{% for b, n in p.boxes[:8] %}&#10;{{ b }}: {{ '{:,}'.format(n) }}{% endfor %}">
+    {% if p.low %}<span class="ch-flag">{{ 'out' if p.have == 0 else 'low' }}</span>{% endif %}
+    <img src="https://images.evetech.net/types/{{ p.type_id }}/{{ 'bpc' if p.bp else 'icon' }}?size=64" width="48" height="48" alt="" loading="lazy">
+    <span class="n">{{ '{:,}'.format(p.have) }}</span><span class="nm">{{ p.name }}</span>
+    {% if p.min %}<span class="ch-bar"><i style="width: {{ [100, (p.have * 100 / p.min) | int] | min }}%"></i></span>{% endif %}
+  </div>
+  {% endfor %}
+</div>
+{% endfor %}
+{% if not hulls and not groups %}<div class="card empty">Nothing here yet. Add your containers on the Containers tab, then paste what each one holds.</div>{% endif %}
+
+<details class="boxes" style="margin-top:1.4rem">
+  <summary>Alerts and sorting</summary>
+  <form method="post" action="/cherry/rules">
     <input type="hidden" name="csrf" value="{{ csrf }}">
-    <input name="label" placeholder="Container name (same name replaces it)" required size="34">
-    <textarea name="text" rows="5" placeholder="Open it in game · Ctrl+A · Ctrl+C · paste here" required></textarea>
-    <button class="primary">Save container</button>
+    <p>Warn when a hull has fewer than <input type="text" name="hullmin" value="{{ hull_min }}" size="3" aria-label="Hull minimum"> copies.</p>
+    <textarea name="cats" rows="{{ cats | length + 1 }}" cols="60" aria-label="Categories">{% for c, w in cats.items() %}{{ c }}: {{ w | join(', ') }}
+{% endfor %}</textarea>
+    <table data-nosort class="cat-min"><tbody>
+    {% for c in cats %}<tr><td>{{ c }}</td><td class="num"><input type="text" name="catmin:{{ c }}" value="{{ cat_min.get(c, '') }}" size="7" aria-label="Minimum for {{ c }}" placeholder="min"></td></tr>{% endfor %}
+    </tbody></table>
+    <button class="primary">Save</button>
   </form>
 </details>
-{% if low %}<div class="cherry-low">{% for p in low %}<span class="pill warn small">{{ p.name }} {{ '{:,}'.format(p.have) }}/{{ '{:,}'.format(p.min) }}</span> {% endfor %}</div>{% endif %}
-<form method="post" action="/cherry/rules">
-  <input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="back" value="parts">
-  <div class="toolbar"><span class="small muted" data-tip="Sort each part into a category and set a minimum
-Min takes 10, 1k, 2.5m; empty uses the category minimum; 0 turns the alert off">Category and minimum</span><span class="spacer"></span><button class="primary">Save</button></div>
-  <table class="parts-table" data-nosort>
-    <thead><tr><th>Part</th><th>Category</th><th class="num">In stock</th><th class="num">Min</th><th>Status</th></tr></thead>
-    <tbody>
-    {% for p in parts %}
-      <tr class="{{ 'low' if p.low }}">
-        <td>{{ type_icon(p.type_id) }} {{ p.name }}</td>
-        <td><select name="itemcat:{{ p.type_id }}" aria-label="Category for {{ p.name }}">
-          <option value="">{{ p.category }}{{ ' (auto)' if p.category != unsorted else '' }}</option>
-          {% for c in cats %}{% if c != p.category %}<option value="{{ c }}">{{ c }}</option>{% endif %}{% endfor %}
-        </select></td>
-        <td class="num">{{ '{:,}'.format(p.have) }}</td>
-        <td class="num"><input type="text" name="itemmin:{{ p.type_id }}" value="{{ p.own_min if p.own_min is not none else '' }}" placeholder="{{ p.min or '–' }}" size="7" aria-label="Minimum for {{ p.name }}"></td>
-        <td>{% if p.low %}<span class="pill warn small">low</span>{% elif p.min %}<span class="pill ok small">ok</span>{% else %}<span class="muted">–</span>{% endif %}</td>
-      </tr>
-    {% else %}
-      <tr><td colspan="5" class="muted">No parts found in the watched divisions yet.</td></tr>
-    {% endfor %}
-    </tbody>
-  </table>
-</form>
 
 {% else %}
-<div class="cherry-setup">
-  <section>
-    <h2>Character</h2>
-    {% if pilot %}
-      <p>Reading through <strong>{{ pilot.name }}</strong>. Only the corp's blueprint copies are read, and nothing here reaches your other pages.</p>
-      <p><a class="btn" href="/auth/login?profile=cherry">Link again</a>
-      <form method="post" action="/cherry/stop" class="inline"><input type="hidden" name="csrf" value="{{ csrf }}"><button class="danger">Stop and clear</button></form></p>
-    {% else %}
-      <p>Log in with the character that has hangar access in the other corp. Its role in this app stays a plain member, so none of your own corp syncs use it.</p>
-      <p><a class="btn primary" href="/auth/login?profile=cherry">Link the character</a></p>
-    {% endif %}
-  </section>
-  {% if pilot %}
-  <section>
-    <h2>Watched divisions</h2>
-    <form method="post" action="/cherry/divisions">
-      <input type="hidden" name="csrf" value="{{ csrf }}">
-      <div class="div-checks">{% for n, name in divnames.items() %}
-        <label><input type="checkbox" name="div" value="{{ n }}" {{ 'checked' if watched is none or n in watched }}> {{ name }}</label>{% endfor %}</div>
-      <button class="primary">Save</button>
-    </form>
-  </section>
-  <section>
-    <h2>Part categories</h2>
-    <form method="post" action="/cherry/rules">
-      <input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="back" value="setup">
-      <textarea name="cats" rows="{{ cats | length + 1 }}" cols="60" aria-label="Categories">{% for c, w in cats.items() %}{{ c }}: {{ w | join(', ') }}
-{% endfor %}</textarea>
-      <p class="small muted" data-tip="One per line: Name: word, word. A part joins the category when its name has one of the words">Category: keywords</p>
-      <table data-nosort class="cat-min"><tbody>
-      {% for c in cats %}<tr><td>{{ c }}</td><td class="num"><input type="text" name="catmin:{{ c }}" value="{{ cat_min.get(c, '') }}" size="7" aria-label="Default minimum for {{ c }}" placeholder="min"></td></tr>{% endfor %}
-      </tbody></table>
-      <button class="primary">Save</button>
-    </form>
-  </section>
-  {% endif %}
+<div class="ch-forms">
+  <form method="post" action="/cherry/boxes">
+    <input type="hidden" name="csrf" value="{{ csrf }}">
+    <h2 style="margin-top:0">Add containers</h2>
+    <textarea name="names" rows="6" placeholder="One container name per line. Paste a whole list from the game." aria-label="Container names" required></textarea>
+    <button class="primary">Add names</button>
+  </form>
+  <form method="post" action="/cherry/fill" id="fill-form">
+    <input type="hidden" name="csrf" value="{{ csrf }}">
+    <h2 style="margin-top:0">Paste a container's contents</h2>
+    <input name="name" list="box-names" placeholder="Container name" required aria-label="Container name">
+    <datalist id="box-names">{% for b in boxes %}<option value="{{ b.name }}">{% endfor %}</datalist>
+    <textarea name="text" rows="5" placeholder="Open it in game · Ctrl+A · Ctrl+C · paste here. Saving replaces what it held." required aria-label="Contents"></textarea>
+    <button class="primary">Save contents</button>
+  </form>
 </div>
+{% if boxes %}
+<table class="sortable" data-sort-key="cherry-boxes" data-page-size="15">
+  <thead><tr><th data-sort="text">Container</th><th class="num" data-sort="num">Item types</th><th class="num" data-sort="num">Units</th><th class="num" data-sort="num">Copies</th><th data-sort="num" data-default="asc">Pasted</th><th></th></tr></thead>
+  <tbody>{% for b in boxes %}<tr class="{{ 'ch-empty-box' if not b.kinds }}">
+    <td data-v="{{ b.name }}">{{ b.name }}{% if not b.kinds %} <span class="pill warn small">empty</span>{% endif %}</td>
+    <td class="num" data-v="{{ b.kinds }}">{{ b.kinds }}</td><td class="num" data-v="{{ b.units }}">{{ '{:,}'.format(b.units) }}</td>
+    <td class="num" data-v="{{ b.copies }}">{{ b.copies }}</td>
+    <td class="small muted" data-v="{{ b.at.timestamp() if b.at else 0 }}">{{ b.at | delta(now) if b.at else 'never' }}</td>
+    <td class="nowrap"><button type="button" class="btn small" data-fill="{{ b.name }}">Paste into</button>
+      <form method="post" action="/cherry/boxes/remove" class="inline"><input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="id" value="{{ b.id }}"><button class="icon-btn" data-tip="Remove this container">✕</button></form></td>
+  </tr>{% endfor %}</tbody>
+</table>
+{% else %}<div class="card empty">No containers yet.</div>{% endif %}
+<script>
+document.querySelectorAll('[data-fill]').forEach(function (b) {
+  b.addEventListener('click', function () {
+    var f = document.getElementById('fill-form');
+    f.name.value = b.dataset.fill; f.text.focus(); f.scrollIntoView({behavior: 'smooth', block: 'center'});
+  });
+});
+</script>
 {% endif %}
 <script src="/static/tables.js?v={{ ASSET_V }}"></script>
+<script src="/static/pager.js?v={{ ASSET_V }}"></script>
 </div>
 {% endblock %}

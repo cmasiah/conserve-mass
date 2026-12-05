@@ -83,12 +83,9 @@ def start() -> None:
                       next_run_time=datetime.now() + timedelta(seconds=105))
     scheduler.add_job(_guarded(sync_assets), IntervalTrigger(minutes=s.assets_poll_minutes),
                       id="industry_assets", next_run_time=datetime.now() + timedelta(seconds=135))
-    from app.services.cherry import sync_cherry
     from app.services.characters import refresh_corps
     scheduler.add_job(_guarded(refresh_corps), IntervalTrigger(minutes=30), id="char_corps",
                       next_run_time=datetime.now() + timedelta(seconds=45))
-    scheduler.add_job(_guarded(sync_cherry), IntervalTrigger(minutes=30), id="cherry",
-                      next_run_time=datetime.now() + timedelta(seconds=165))
     # DB-only: catches jobs finishing between ESI syncs, no ESI calls.
     scheduler.add_job(_guarded(check_job_alerts), IntervalTrigger(minutes=1), id="industry_job_alerts")
     from app.services import mfg, sde
