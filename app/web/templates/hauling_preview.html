@@ -1,0 +1,149 @@
+{% extends "base.html" %}
+{% from "partials/sync.html" import sync_now %}
+{% block title %}Hauling · HUD preview · {{ APP_NAME }}{% endblock %}
+{% block head %}<link rel="stylesheet" href="/static/hud-preview.css?v={{ ASSET_V }}">{% endblock %}
+{% macro pct(a, b) %}{{ [[(100 * a / b) if b else 0, 0] | max, 100] | min | round(0) | int }}{% endmacro %}
+{% macro bars(key, label, unit) %}
+{% set peak = daily | map(attribute=key) | max if daily else 0 %}
+<section class="hud-card hud-chart">
+  <header><h3>{{ label }}</h3><span class="hud-badge">30 days</span><span class="hud-peak">{{ (peak | m3 if unit == 'm3' else peak | isk) if peak else '0' }} peak</span></header>
+  <div class="hud-bars">
+    {% for d in daily %}<span class="hud-bar{{ ' now' if loop.last }}" style="height: {{ [d[key ~ '_pct'], 2] | max if d[key] else 0 }}%"><i>{{ d.day.strftime('%b %d') }} · {{ (d[key] | m3 if unit == 'm3' else d[key] | isk) if d[key] else '—' }}</i></span>{% endfor %}
+  </div>
+</section>
+{% endmacro %}
+{% block content %}
+{% set awaiting = outstanding | length + bulk_waiting %}
+{% set gp = done_30d[1] - fuel_30d %}
+{% set ready = bulk_jobs | selectattr('id', 'in', job_drops) | list %}
+<div class="hud-preview">
+
+  <header class="hud-top">
+    <div>
+      <h1>{% if corp %}[{{ corp.ticker or '?' }}] {{ corp.name or corp.corporation_id }}{% else %}Hauling{% endif %}</h1>
+      <div class="hud-badges">
+        <span class="hud-badge cyan">HUD preview</span>
+        <span class="hud-badge {{ 'ok' if bot_ready else 'warn' }}">Bot {{ 'online' if bot_ready else 'offline' }}</span>
+        {% if sync %}<span class="hud-badge {{ 'bad' if sync.last_error else '' }}">Synced {{ sync.last_success_at | delta(now) }}</span>{% endif %}
+        <a class="hud-badge link" href="/hauling">Live page</a>
+      </div>
+    </div>
+    <div class="hud-sync">{{ sync_now(sync_feeds, "/system/sync-now", csrf, now, back="/hauling/preview") }}</div>
+  </header>
+
+  {% if not corp %}<div class="hud-alert bad">No corp</div>{% endif %}
+  {% if not bot_configured %}<div class="hud-alert bad">Discord off · {{ pending }} queued</div>{% endif %}
+  {% for f in flagged %}<div class="hud-alert warn"><a href="/customers/{{ f.character_id }}">{{ f.name or f.character_id }}</a> auto-muted</div>{% endfor %}
+
+  <nav class="hud-presets" aria-label="Presets">
+    <a class="hud-preset primary" href="{{ '/hauls/plan?job=' ~ ready[0].id if ready else '/hauls/plan' }}"><b>Plan</b><span>{{ ready | length }} ready</span></a>
+    <a class="hud-preset" href="/hauls/quote"><b>Quote</b><span>any job</span></a>
+    <a class="hud-preset" href="/contracts/bulk"><b>Bulk</b><span>{{ open_jobs }} open{% if new_jobs %} · {{ new_jobs }} new{% endif %}</span></a>
+    <a class="hud-preset" href="/contracts?view=active&kind=courier"><b>Accept</b><span>{{ awaiting }} waiting</span></a>
+  </nav>
+
+  <div class="hud-kpis">
+    <a class="hud-card hud-kpi" href="/contracts?view=active"><span class="hud-l">Awaiting</span>
+      <span class="hud-v">{{ awaiting }}</span>
+      <span class="hud-badges"><span class="hud-badge">{{ outstanding | length }} courier</span>{% if bulk_waiting %}<span class="hud-badge">{{ bulk_waiting }} bulk</span>{% endif %}</span>
+      <span class="hud-meter"><span style="width: {{ pct(awaiting, awaiting + in_progress | length) }}%"></span></span><span class="hud-sub">{{ pct(awaiting, awaiting + in_progress | length) }}% of open</span></a>
+    <a class="hud-card hud-kpi amber" href="/hauling/breakdown?what=exposure"><span class="hud-l">Exposure</span>
+      <span class="hud-v">{{ exposure.now | isk }}</span>
+      <span class="hud-badges"><span class="hud-badge">{{ exposure.couriers }} courier</span>{% if exposure.jobs %}<span class="hud-badge">{{ exposure.jobs }} bulk</span>{% endif %}</span>
+      <span class="hud-meter"><span style="width: {{ pct(exposure.now, exposure.hauled_30d) }}%"></span></span><span class="hud-sub">{{ pct(exposure.now, exposure.hauled_30d) }}% of 30d</span></a>
+    <a class="hud-card hud-kpi good" href="/hauling/revenue"><span class="hud-l">Reward 30d</span>
+      <span class="hud-v">{{ done_30d[1] | isk }}</span>
+      <span class="hud-badges"><span class="hud-badge {{ 'ok' if gp > 0 else ('bad' if gp < 0 else '') }}">Profit {{ gp | isk }}</span><span class="hud-badge">{{ done_30d[0] }} done</span></span>
+      <span class="hud-meter"><span style="width: {{ pct(gp, done_30d[1]) }}%"></span></span><span class="hud-sub">{{ pct(gp, done_30d[1]) }}% margin{% if not fuel_30d %} · no fuel{% endif %}</span></a>
+    <a class="hud-card hud-kpi" href="/hauling/breakdown?what=moved"><span class="hud-l">Moved 30d</span>
+      <span class="hud-v">{{ done_30d[2] | m3 }}</span>
+      <span class="hud-badges"><span class="hud-badge">{{ moved_all[0] | m3 }} all</span><span class="hud-badge amber">{{ exposure.hauled_30d | isk }} value</span></span>
+      <span class="hud-meter"><span style="width: {{ pct(done_30d[2], moved_all[0]) }}%"></span></span><span class="hud-sub">{{ pct(done_30d[2], moved_all[0]) }}% of all time</span></a>
+  </div>
+
+  <details class="hud-drawer">
+    <summary>Details</summary>
+    <div class="hud-drawer-body">
+      <a href="/hauling/breakdown?what=delivered">Delivered</a><a href="/hauling/breakdown?what=collateral">Collateral</a>
+      <a href="/hauling/revenue">Revenue</a><a href="/hauling/breakdown?what=exposure">Exposure</a>
+      <a href="/customers?blocked=1">Blocked{% if hidden_blocked %} <span class="hud-badge bad">{{ hidden_blocked }}</span>{% endif %}</a><a href="/hauls/plan">Planner</a>
+    </div>
+  </details>
+
+  <div class="hud-two">{{ bars('m3', 'm³ hauled', 'm3') }}{{ bars('isk', 'ISK reward', 'isk') }}</div>
+  {% if top_exposure %}<div class="hud-top-exp"><span class="hud-l">Most held</span>
+    {% for cust, v in top_exposure %}<a class="hud-badge amber" href="/customers/{{ cust.character_id }}">{{ cust.name or cust.character_id }} · {{ v | isk }}</a>{% endfor %}</div>{% endif %}
+
+  {% macro queue(rows, key) %}
+  {% if rows %}
+  <div class="hud-card hud-table-card">
+  <table class="sortable" data-sort-key="{{ key }}">
+    <thead><tr><th data-sort="text">Status</th><th data-sort="text">Customer</th><th data-sort="text">Route</th><th class="num" data-sort="num">m³</th><th class="num" data-sort="num">Reward</th><th class="num" data-sort="num">Collateral</th><th data-sort="num">Time</th></tr></thead>
+    <tbody>
+    {% for c in rows %}
+      {% set late = c.status == 'outstanding' and c.date_expired and c.date_expired < now %}
+      <tr>
+        <td><a class="hud-pill {{ 'expired' if late else c.status }}" href="/contracts/{{ c.contract_id }}">{{ 'expired' if late else (c.status | replace('_', ' ')) }}</a></td>
+        <td><a href="/customers/{{ c.issuer_id }}">{{ c.from_name }}</a>{% if c.customer and c.customer.blocked %} <span class="hud-badge bad">blocked</span>{% elif c.customer and c.customer.muted %} <span class="hud-badge warn">muted</span>{% endif %}</td>
+        <td class="hud-route">{{ (c.start_location.system_name if c.start_location else none) or '?' }} <i>→</i> {{ (c.end_location.system_name if c.end_location else none) or '?' }}</td>
+        <td class="num">{{ c.volume_m3 | m3 }}</td>
+        <td class="num">{{ c.reward_isk | isk }}</td>
+        <td class="num amber">{{ c.collateral_isk | isk }}</td>
+        <td data-v="{{ (c.deadline if c.status == 'in_progress' and c.deadline else (c.date_expired or c.date_issued)).timestamp() | int }}">
+          {% if c.status == 'in_progress' and c.deadline %}{{ c.deadline | delta(now) }}{% elif c.status == 'outstanding' %}{{ c.date_expired | delta(now) }}{% else %}{{ c.date_issued | delta(now) }}{% endif %}</td>
+      </tr>
+    {% endfor %}
+    </tbody>
+  </table></div>
+  {% else %}<div class="hud-card hud-empty">Clear</div>{% endif %}
+  {% endmacro %}
+
+  <h2>Awaiting <span class="hud-badge">{{ outstanding | length }}</span></h2>
+  {{ queue(outstanding, 'hud-awaiting') }}
+
+  {% if ready %}
+  <h2>Ready to haul <span class="hud-badge ok">{{ ready | length }}</span></h2>
+  <div class="hud-ready">
+    {% for j in ready %}{% set sm = job_sum[j.id] %}
+    <article class="hud-card hud-job">
+      <div class="hud-job-main">
+        <a class="hud-job-t" href="/contracts/bulk/{{ j.id }}">{{ j.title or ('Bulk · ' ~ j.requester) }}</a>
+        <div class="hud-badges">
+          <span class="hud-badge">{{ sm.places }} pickup{{ 's' if sm.places != 1 }}</span>
+          <span class="hud-badge">{{ sm.m3_left | m3 }} left</span>
+          <span class="hud-badge {{ 'ok' if sm.accepted == sm.contracts else 'amber' }}">{{ sm.accepted }}/{{ sm.contracts }} accepted</span>
+          {% if job_drops[j.id] %}<span class="hud-badge cyan">→ {{ job_drops[j.id] | join(', ') }}</span>{% endif %}
+        </div>
+        <span class="hud-meter"><span style="width: {{ pct(sm.accepted, sm.contracts) }}%"></span></span>
+      </div>
+      <a class="hud-btn" href="/hauls/plan?job={{ j.id }}">Plan →</a>
+    </article>
+    {% endfor %}
+  </div>
+  {% endif %}
+
+  {% if bulk_jobs %}
+  <h2>Bulk jobs {% if new_jobs %}<span class="hud-badge amber">{{ new_jobs }} new</span>{% endif %}</h2>
+  <div class="hud-card hud-table-card">
+  <table class="sortable" data-sort-key="hud-bulk">
+    <thead><tr><th data-sort="text">Job</th><th data-sort="text">Stage</th><th class="num" data-sort="num">To accept</th><th class="num" data-sort="num">Accepted</th><th class="num" data-sort="num">m³</th><th class="num" data-sort="num">Goods</th><th data-sort="text">Pay</th><th data-sort="text">Accept by</th></tr></thead>
+    <tbody>
+    {% for j in bulk_jobs %}{% set first = j.waiting | map(attribute='date_expired') | select | min if j.waiting else none %}
+      <tr><td><a href="/contracts/bulk/{{ j.id }}">{{ j.title or ('Bulk · ' ~ j.requester) }}</a></td>
+        <td><span class="hud-pill">{{ job_stage[j.id] }}</span></td>
+        <td class="num">{{ j.waiting | length or '' }}</td>
+        <td class="num">{{ (j.live | length) - (j.waiting | length) }}</td>
+        <td class="num">{{ j.m3 | m3 }}</td>
+        <td class="num amber">{{ j.value_isk | isk if j.value_isk else '—' }}</td>
+        <td>{{ (j.upfront_isk | isk) if j.price_mode == 'upfront' else 'after' }}</td>
+        <td data-v="{{ first.timestamp() | int if first else 0 }}">{{ first | delta(now) if first else '—' }}</td></tr>
+    {% endfor %}
+    </tbody>
+  </table></div>
+  {% endif %}
+
+  <h2>In transit <span class="hud-badge cyan">{{ in_progress | length }}</span></h2>
+  {{ queue(in_progress, 'hud-transit') }}
+</div>
+<script src="/static/tables.js?v={{ ASSET_V }}"></script>
+{% endblock %}
