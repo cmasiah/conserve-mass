@@ -177,7 +177,13 @@ COMPETITOR_ROUTES: list[tuple[str, str, float]] = [
     ("AC2E-3", "C-N4OD", 43_888_800), ("B32-14", "C-N4OD", 30_000_000), ("3WE-KY", "C-N4OD", 37_124_000),
     ("K8L-X7", "C-N4OD", 35_017_600), ("Y-2ANO", "C-N4OD", 91_916_800),
     ("RE-C26", "6F-H3W", 49_865_600), ("YZS5-4", "YVBE-E", 51_982_400),
+    ("9-V00Q", "NDH-NV", 50_947_200),
 ]
+# Volume (m3) behind a built-in quote, where known. Shown on the Quote page so a volume effect
+# can be spotted; the price model doesn't use it yet (one route, AC2E-3, read the same from 5k to
+# 230k m3, but that is a single route).
+COMPETITOR_VOLUMES: dict = {frozenset(("b32-14", "c-n4od")): 55_000, frozenset(("y-2ano", "c-n4od")): 100_000,
+                            frozenset(("9-v00q", "ndh-nv")): 300_000}
 ROUTES_KEY = "jfq:competitor_routes"
 
 
@@ -195,10 +201,21 @@ def route_fee_map(db=None) -> dict:
     return out
 
 
-def save_competitor_route(db, a: str, b: str, fee: float) -> None:
+def route_volume_map(db=None) -> dict:
+    """{route: m3 of the quote}: the built-in volumes plus the ones saved with a quote."""
+    out = dict(COMPETITOR_VOLUMES)
+    if db is not None:
+        from app.services.jump import _get_json
+        for r in _get_json(db, ROUTES_KEY, []) or []:
+            if len(r) > 3 and r[3]:
+                out[_rk(r[0], r[1])] = float(r[3])
+    return out
+
+
+def save_competitor_route(db, a: str, b: str, fee: float, volume: float = 0.0) -> None:
     from app.services.jump import _get_json, _set_json
     rows = [r for r in (_get_json(db, ROUTES_KEY, []) or []) if _rk(r[0], r[1]) != _rk(a, b)]
-    rows.append([a.strip(), b.strip(), float(fee)])
+    rows.append([a.strip(), b.strip(), float(fee)] + ([float(volume)] if volume else []))
     _set_json(db, ROUTES_KEY, rows)
 
 
