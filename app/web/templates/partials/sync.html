@@ -33,7 +33,7 @@
       {% for f in shown %}
         <span class="sync-feed">
           <span class="sync-name">{{ f.label }} <span class="muted small">· checked {{ f.every_text }}</span>
-            {%- if f.errors %} <span class="pill bad small" title="{{ f.errors[0] }}">error</span>{% endif %}</span>
+            {%- if f.errors %} <span class="pill bad small wb" data-tip="{{ f.errors[0] }}">error</span>{% endif %}</span>
           {% set same = f.next_run and f.cached_until and ((f.next_run.timestamp() - f.cached_until.timestamp()) | abs) < 120 %}
           {% if same %}{{ countdown("Next check · ESI has new data", f.next_start, f.next_run, now) }}
           {% else %}
@@ -45,12 +45,8 @@
           {% if f.last_success %}<span class="sync-line muted small">Last pulled {{ f.last_success | delta(now) }}</span>{% endif %}
         </span>
       {% endfor %}
-      <span class="tip-head" style="margin-top:4px">What Sync Now does</span>
-      <span class="tip-para">Runs those checks right away instead of waiting for the next one.</span>
-      <span class="tip-head" style="margin-top:4px">What it can't do</span>
-      <span class="tip-para">Beat ESI's cache. CCP serves the same answer for a while
-        ({% for f in shown %}{{ f.label | lower }} ~{{ f.esi_cache }}{{ ', ' if not loop.last }}{% endfor %}),
-        so pressing it before then changes nothing. Changes made in game show up once that cache refreshes.</span>
+      <span class="tip-para">Sync Now checks right away. It can't beat ESI's cache
+        ({% for f in shown %}{{ f.label | lower }} ~{{ f.esi_cache }}{{ ', ' if not loop.last }}{% endfor %}): new in-game changes appear when it refreshes.</span>
     </span>
   </span>
 </span>

@@ -163,7 +163,7 @@ def test_characters_page_has_toggles_poller_help_and_remove_last(client):
     assert "</i>Slots</button>" not in html
     for label in ("Skills", "Industry", "Assets"):
         assert f"</i>{label}</button>" in html
-    assert "Contract poller" in html and "switches which character" in html
+    assert "Contract poller" in html and "reads the home corp's courier contracts" in html
     assert "Member" in html and "Director+" in html and "profile=personal" in html
     assert "Add characters" in html and "Contracts only" not in html
     # Remove is in the last column of the row.
@@ -198,7 +198,7 @@ def test_slots_page_shows_capital_pips_tier_and_sync_help(client, seeded):
     head = html.split("<thead>")[1].split("</thead>")[0]
     assert head.index("Manufacturing") < head.index("Reactions") < head.index("Research")
     assert 'class="tip capcell"' in html
-    assert "What Sync Now does" in html and "Beat ESI" in html
+    assert "Sync Now checks right away" in html and "beat ESI" in html
 
 
 def test_onboarding_remembers_the_personal_profile(client):
@@ -435,3 +435,43 @@ def test_implant_grade_ranks_sets_and_flags_one_missing():
     assert five["missing_one"] is None and full_four["missing_one"] is None and three_fives["missing_one"] is None
     # Four +5s with a +3 in the fifth slot: still a +5 set short one.
     assert implant_grade(labs(Per=5, Mem=5, Wil=5, Int=5, Cha=3), 5)["missing_one"]["attr"] == "Cha"
+
+
+def test_implant_hover_says_slot_and_effect():
+    from app.services.charinfo import implant_label
+    lab = implant_label("Zainou 'Beancounter' Industry BX-804")
+    assert lab["tip"] == "Zainou 'Beancounter' Industry BX-804\nSlot 8 · manufacturing time -4%"
+    assert implant_label("Eifyr and Co. 'Alchemist' Biology BY-810")["tip"].endswith("Slot 8 · booster duration +10%")
+    assert implant_label("Eifyr and Co. 'Alchemist' Neurotoxin Recovery NR-1005")["tip"].endswith("Slot 10 · booster handling")
+    assert "tip" not in implant_label("High-grade Amulet Alpha")
+
+
+def test_alpha_badge_replaces_the_alpha_limited_column(client, seeded):
+    from app.models import Character, CharacterSkill
+    cid = seeded.query(Character).first().character_id
+    seeded.add(CharacterSkill(character_id=cid, skill_id=3300, trained_level=5, active_level=3))
+    seeded.commit()
+    page = client.get("/characters?tab=skills").text
+    assert "Alpha-limited" not in page and ">alpha<" in page
+
+
+def test_clone_jump_is_a_badge_green_when_available_red_struck_when_not(client, seeded):
+    import json
+    from datetime import timedelta
+    from app.db import utcnow
+    from app.models import Character, Setting
+    from app.services.charinfo import _key
+    ch = seeded.query(Character).first()
+    ch.token.scopes += " esi-clones.read_implants.v1 esi-clones.read_clones.v1"
+    def put(hours):
+        row = seeded.get(Setting, _key(ch.character_id)) or Setting(key=_key(ch.character_id), value="{}")
+        row.value = json.dumps({"implants": [], "clones": {"home_location": {"location_id": 1},
+                                "last_clone_jump_date": (utcnow() - timedelta(hours=hours)).isoformat(), "jump_clones": []}})
+        seeded.add(row)
+        seeded.commit()
+    put(48)
+    page = client.get("/characters?tab=implants").text
+    assert "Jump clone available" in page and "can jump" not in page and "<s>" not in page.split("jump-badge")[1][:200]
+    put(1)
+    page = client.get("/characters?tab=implants").text
+    assert "Next jump" in page and "<s>⇄ Available</s>" in page

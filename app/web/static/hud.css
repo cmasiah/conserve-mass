@@ -226,7 +226,7 @@
 @layer hudtip { .hud [data-tip] { position: relative; } }  /* layered: any page rule that positions the element still wins */
 .hud [data-tip]:hover::after { content: attr(data-tip); position: absolute; left: 50%; transform: translateX(-50%); top: calc(100% + 6px); z-index: 60;
   width: max-content; max-width: 280px; white-space: pre-line; text-align: left; padding: .3rem .6rem; border-radius: 8px; font-size: .78rem; font-weight: 400;
-  font-style: normal; letter-spacing: 0; text-transform: none; line-height: 1.4; background: #0b1220; border: 1px solid var(--hud-line); color: var(--hud-text); pointer-events: none; }
+  font-style: normal; letter-spacing: 0; text-transform: none; line-height: 1.4; height: auto; right: auto; bottom: auto; margin: 0; display: block; background: #0b1220; border: 1px solid var(--hud-line); color: var(--hud-text); pointer-events: none; }
 
 .hud .char-tabs a { display: inline-block; }
 
@@ -238,3 +238,30 @@
 .hud.flat table.assets-table th, .hud.flat table.mat-table th, .hud.flat table.ships-table th, .hud.flat table.bp-table th { padding: .55rem .7rem; }
 .hud.flat table.assets-table td:first-child, .hud.flat table.mat-table td:first-child, .hud.flat table.ships-table td:first-child, .hud.flat table.bp-table td:first-child { white-space: nowrap; }
 .hud.flat table.assets-table td.small { font-size: .78rem; color: var(--hud-dim); max-width: 16rem; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+/* Characters: the tab strip is its own section, easy to find under the Corporations table. */
+.hud .chars-h { margin-top: 2.6rem; padding-top: 1.4rem; border-top: 1px solid var(--hud-line); }
+.hud .char-tabs-bar { margin: 0 0 14px; padding: 6px; border-radius: 14px; background: var(--hud-glass); border: 1px solid var(--hud-line); width: fit-content; }
+.hud .char-tabs a { padding: 8px 20px; border-radius: 10px; font-size: .9rem; letter-spacing: .06em; text-transform: uppercase; color: var(--hud-dim); border: 1px solid transparent; }
+.hud .char-tabs a:hover { color: var(--hud-text); border-color: var(--hud-line); }
+.hud .char-tabs a.active { color: #04121c; background: var(--hud-cyan); border-color: var(--hud-cyan); box-shadow: 0 0 16px rgba(56, 189, 248, .45); }
+.hud .who-tags { flex-wrap: nowrap; }
+.hud .who-tags .wb { position: relative; }
+.hud .main-pill { color: var(--hud-amber); border-color: rgba(245, 158, 11, .5); background: rgba(245, 158, 11, .1); }
+.hud .who { border-top: 0; padding: 0; }  /* the sidebar user block shares this class name */
+.hud [data-tip]:has([data-tip]:hover)::after { display: none; }   /* a nested hover wins over its parent's */
+.hud .jump-badge s { text-decoration-thickness: 1.5px; }
+.hud .jump-badge { white-space: nowrap; }
+.hud .char-info td, .hud .char-info th { padding: .6rem .55rem; }   /* the info tables are wide: keep the implant chips from being squeezed */
+.hud .char-info .implant-list, .hud .char-info .implant-list > span, .hud .char-info .imp-line, .hud .char-info td, .hud .imp-attrs, .hud .imp-attrs .ia { overflow: visible; }   /* so their hover text is not cut off */
+.hud.flat #reminder-tz { width: 12.5rem; flex: none; }
+
+/* Slots filters: centred; All and Capital builders as tall as the 10+ / Under 10 boxes; Remote wraps centred under them. */
+.hud.flat .toolbar:has(.slot-filters) { justify-content: center; }
+.hud.flat .toolbar:has(.slot-filters) .spacer { display: none; }
+.hud.flat .slot-filters { display: flex; flex-wrap: wrap; justify-content: center; align-items: stretch; gap: 8px 6px; width: 100%; }
+.hud.flat .slot-filters > a { display: inline-flex; align-items: center; padding: 0 14px; border: 1px solid var(--hud-line); border-radius: 999px; }
+.hud.flat .slot-filters > .tab-box { align-items: center; }
+.hud.flat .slot-filters > .tab-box > a:only-child { align-self: stretch; display: inline-flex; align-items: center; }
+.hud.flat .slot-filters::after { content: ""; flex-basis: 100%; height: 0; order: 1; }   /* Remote always sits on its own row */
+.hud.flat .slot-filters > .tab-box:last-child { order: 2; }
+.hud.flat .slot-filters .tab-box a { padding-left: 7px; padding-right: 7px; }
