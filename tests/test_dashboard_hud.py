@@ -28,4 +28,17 @@ def test_every_hud_rule_is_scoped_to_the_dashboard_wrapper():
     assert selectors and all(s.startswith(".hud") for s in selectors)
     assert not [s for s in selectors if not re.match(r"^\.hud(\s|$|[.:\[])", s)]
     users = [p.name for p in (APP / "templates").rglob("*.html") if "hud.css" in p.read_text()]
-    assert users == ["dashboard.html"]
+    assert sorted(users) == ["dashboard.html", "home.html"]
+
+
+def test_home_uses_the_same_hud_look_and_keeps_its_numbers(client, seeded):
+    page = client.get("/").text
+    assert 'class="hud"' in page and "/static/hud.css" in page and "/static/home.css" not in page
+    for label in ("Awaiting pickup", "In transit", "Earned 30d", "Mfg slots free", "Jobs ready",
+                  "Materials below min", "Characters"):
+        assert f'hud-l">{label}</span>' in page
+    for preset in ("Plan", "Quote", "Build", "Stock"):
+        assert f"{preset}</b>" in page
+    for panel in ("Hauling", "Industry", "Skill queues", "Stockpile"):
+        assert f"<h3>{panel}</h3>" in page
+    assert "Welcome back" in page and 'class="hud-drawer"' in page

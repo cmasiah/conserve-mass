@@ -124,3 +124,25 @@
 /* the shared Sync Now button, in this look */
 .hud .sync-fill { border: 1px solid var(--hud-line); border-radius: 10px; padding: .55rem 1.1rem; color: var(--hud-text); font-size: .95rem;
   background: linear-gradient(90deg, rgba(56, 189, 248, .28) var(--fill, 0%), transparent var(--fill, 0%)), rgba(17, 24, 39, .72); }
+
+/* Home: banner header and the panels */
+.hud .hud-hero { position: relative; border-radius: 14px; overflow: hidden; aspect-ratio: 1856 / 576; max-height: 240px; width: 100%;
+  background-size: cover; background-position: center 40%; border: 1px solid var(--hud-line); margin-bottom: 1.1rem; box-shadow: 0 8px 28px rgba(0, 0, 0, .35); }
+.hud .hud-hero-strip { position: absolute; left: 0; right: 0; bottom: 0; display: flex; align-items: center; flex-wrap: wrap; gap: .6rem;
+  padding: .7rem 1.1rem; background: linear-gradient(180deg, transparent, rgba(9, 13, 22, .92)); }
+.hud .hud-hero-strip strong { font-size: 1.1rem; font-weight: 600; }
+.hud .hud-spacer { flex: 1; }
+.hud .hud-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(340px, 1fr)); gap: 1rem; margin-top: 1.25rem; align-items: start; }
+.hud .hud-panel header { display: flex; align-items: baseline; justify-content: space-between; gap: .6rem; margin-bottom: .6rem; }
+.hud .hud-panel header a { font-size: .85rem; text-decoration: none; }
+.hud .hud-subh { margin: 1rem 0 .2rem; color: var(--hud-dim); font-size: .75rem; text-transform: uppercase; letter-spacing: .14em; display: flex; justify-content: space-between; }
+.hud .hud-line { display: flex; justify-content: space-between; align-items: center; gap: .8rem; padding: .5rem 0; border-top: 1px solid rgba(56, 189, 248, .1);
+  color: var(--hud-text); text-decoration: none; font-size: .95rem; }
+.hud a.hud-line:hover { color: var(--hud-cyan); }
+.hud .hud-line .hud-dim { color: var(--hud-dim); font-size: .8rem; }
+.hud .hud-line .hud-meter { width: 80px; display: inline-block; vertical-align: middle; height: 5px; }
+.hud .hud-line .hud-nowrap { display: inline-flex; align-items: center; gap: .6rem; white-space: nowrap; }
+.hud .hud-bars.compact { height: 80px; }
+.hud .hud-bar .hud-lbl { display: none; }
+.hud .hud-dim { color: var(--hud-dim); }
+.hud .hud-note { color: var(--hud-dim); font-size: .9rem; }
