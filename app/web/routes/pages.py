@@ -185,6 +185,53 @@ def contract_detail(request: Request, contract_id: int, db: Session = Depends(ge
                   now=utcnow())
 
 
+@router.get("/contracts/{contract_id}/window")
+def contract_window(request: Request, contract_id: int, db: Session = Depends(get_db)):
+    """The contract laid out like the in-game window (loaded into a pop-up on the Inbox)."""
+    import json as _json
+
+    from app.models import Corporation, EntityName
+    from app.models.manufacturing import SdeCategory, SdeGroup, SdeType
+    c = db.get(Contract, contract_id)
+    if not c:
+        raise HTTPException(404)
+    try:
+        raw = _json.loads(c.raw_json or "{}")
+    except ValueError:
+        raw = {}
+    av = (raw.get("availability") or "").lower()
+    assignee = c.assignee_id or raw.get("assignee_id")
+    corp = db.get(Corporation, c.corporation_id)
+    an = None
+    if assignee:
+        row = db.get(Corporation, assignee) or db.get(EntityName, assignee)
+        an = row.name if row else str(assignee)
+    avail = {"public": "Public", "personal": "Private", "corporation": "Private",
+             "alliance": "Private"}.get(av, "Private")
+    if avail == "Private" and an:
+        avail += f" - {an}"
+    items = []
+    tids = {i.type_id for i in c.items}
+    types = {t.type_id: t for t in db.scalars(select(SdeType).where(SdeType.type_id.in_(tids)))} if tids else {}
+    groups = {g.group_id: g.name for g in db.scalars(select(SdeGroup))} if tids else {}
+    cats = {x.category_id: x.name for x in db.scalars(select(SdeCategory))} if tids else {}
+    from app.services.assets import type_names
+    names = type_names(db, tids) if tids else {}
+    for i in c.items:
+        t = types.get(i.type_id)
+        items.append({"type_id": i.type_id, "name": (t.name if t else None) or names.get(i.type_id) or f"Type {i.type_id}",
+                      "qty": i.quantity, "bpc": i.is_bpc, "included": i.is_included,
+                      "group": groups.get(t.group_id, "") if t else "",
+                      "category": cats.get(t.category_id, "") if t and t.category_id else "",
+                      "value": (i.unit_value or 0) * i.quantity})
+    got = [i for i in items if i["included"]]
+    give = [i for i in items if not i["included"]]
+    title = (f"[Multiple Items]" if len(got) + len(give) > 1 else
+             (f"{(got or give)[0]['name']}" if got or give else "[Item Exchange]"))
+    return render(request, "contract_window.html", c=c, avail=avail, contractor=an or (corp.name if corp else ""),
+                  got=got, give=give, title=title, now=utcnow())
+
+
 @router.post("/contracts/{contract_id}")
 def contract_update(request: Request, contract_id: int, work_status: str = Form(...),
                     notes: str = Form(""), csrf: str = Form(""),

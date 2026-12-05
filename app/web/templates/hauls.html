@@ -47,6 +47,7 @@
         <td class="num">{% if c.price_isk %}asks {{ c.price_isk | isk }}{% elif c.reward_isk %}pays {{ c.reward_isk | isk }}{% else %}0{% endif %}</td>
         <td class="small muted">{{ c.title or '' }}</td>
         <td class="nowrap">
+          <button type="button" class="small" data-cwin="{{ c.contract_id }}" data-tip="Open it like the in-game contract window">View</button>
           <form method="post" action="/hauls/contract/{{ c.contract_id }}/take" class="inline">
             <input type="hidden" name="csrf" value="{{ csrf }}">
             <select name="target" class="small"><option value="new">New job</option>
@@ -117,6 +118,22 @@
 </details>
 {% endif %}
 {% endif %}
+<dialog id="cwin-dlg" class="cwin-dlg"></dialog>
+<script>
+(() => {
+  const dlg = document.getElementById('cwin-dlg');
+  document.addEventListener('click', async e => {
+    const b = e.target.closest('[data-cwin]');
+    if (b) {
+      const r = await fetch('/contracts/' + b.dataset.cwin + '/window');
+      dlg.innerHTML = r.ok ? await r.text() : '<div class="cwin"><p class="cwin-dim">Could not load the contract.</p><button type="button" class="cwin-btn" data-cwin-close>Close</button></div>';
+      if (!dlg.open) dlg.showModal();
+      return;
+    }
+    if (e.target.closest('[data-cwin-close]') || e.target === dlg) dlg.close();
+  });
+})();
+</script>
 <script src="/static/tables.js?v={{ ASSET_V }}"></script>
 </div>
 {% endblock %}

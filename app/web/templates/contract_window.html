@@ -1,0 +1,32 @@
+<div class="cwin">
+  <div class="cwin-head"><span class="cwin-ico" aria-hidden="true">📜</span>
+    <div class="cwin-title">{{ title }} <span class="cwin-type">({{ 'Item Exchange' if c.type == 'item_exchange' else c.type | replace('_', ' ') | title }})</span></div>
+    <button type="button" class="cwin-x" data-cwin-close aria-label="Close">✕</button></div>
+  <dl class="cwin-info">
+    <dt>Type</dt><dd>{{ 'Item Exchange' if c.type == 'item_exchange' else c.type | replace('_', ' ') | title }}</dd>
+    <dt>Issued By</dt><dd class="cwin-hi">{{ c.from_name }}{% if c.via_name %} <span class="cwin-dim">via {{ c.via_name }}</span>{% endif %}</dd>
+    <dt>Availability</dt><dd class="cwin-hi">{{ avail }}</dd>
+    <dt>Contractor</dt><dd class="cwin-hi">{{ contractor or '—' }}</dd>
+    <dt>Status</dt><dd>{{ c.status | replace('_', ' ') | title }}</dd>
+    {% if c.start_location %}<dt>Location</dt><dd>{% if c.start_location.security is not none %}<span class="{{ 'cwin-red' if c.start_location.security < 0.45 else 'cwin-green' }}">{{ '%.1f' | format(c.start_location.security) }}</span> {% endif %}<span class="cwin-hi">{{ c.start_location.name or c.start_location.system_name or '?' }}</span></dd>{% endif %}
+    {% if c.title %}<dt>Description</dt><dd>{{ c.title }}</dd>{% endif %}
+    <dt>Date Issued</dt><dd>{{ c.date_issued | dt }}</dd>
+    {% if c.date_expired %}<dt>Expires</dt><dd>{{ c.date_expired | dt }}</dd>{% endif %}
+    {% if c.date_completed %}<dt>Date Completed</dt><dd>{{ c.date_completed | dt }}</dd>{% endif %}
+    {% if c.volume_m3 %}<dt>Volume</dt><dd>{{ c.volume_m3 | m3 }}</dd>{% endif %}
+  </dl>
+  {% if c.price_isk %}<div class="cwin-pay"><span class="cwin-lab">You Will Pay</span> <span class="cwin-red">{{ '{:,.0f}'.format(c.price_isk) }} ISK ({{ c.price_isk | isk }})</span></div>
+  {% elif c.reward_isk %}<div class="cwin-pay"><span class="cwin-lab">You Will Get</span> <span class="cwin-green">{{ '{:,.0f}'.format(c.reward_isk) }} ISK ({{ c.reward_isk | isk }})</span></div>
+  {% else %}<div class="cwin-pay"><span class="cwin-lab">You Will Pay</span> <span class="cwin-dim">0 ISK</span></div>{% endif %}
+  {% macro table(rows) %}
+  <table class="cwin-items" data-nosort><thead><tr><th>Name</th><th class="num">Qty</th><th>Type</th><th>Category</th></tr></thead>
+    <tbody>{% for i in rows | sort(attribute='name') %}
+      <tr><td><span class="cwin-name">{{ i.name }}{% if i.bpc %} <span class="cwin-dim">(Copy)</span>{% endif %}</span></td>
+        <td class="num">{{ '{:,}'.format(i.qty) }}</td><td>{{ i.group }}</td><td>{{ i.category }}</td></tr>{% endfor %}</tbody></table>
+  {% endmacro %}
+  {% if got %}<h4 class="cwin-sec cwin-green">You Will Get</h4>{{ table(got) }}{% endif %}
+  {% if give %}<h4 class="cwin-sec cwin-red">You Will Give</h4>{{ table(give) }}{% endif %}
+  {% if not got and not give %}<p class="cwin-dim cwin-none">Contents haven't been loaded yet. They arrive with the next contract sync.</p>{% endif %}
+  <div class="cwin-foot"><a href="/contracts/{{ c.contract_id }}" class="cwin-link">Open full details →</a>
+    <button type="button" class="cwin-btn" data-cwin-close>Close</button></div>
+</div>
