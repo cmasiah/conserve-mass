@@ -31,14 +31,15 @@ def test_every_hud_rule_is_scoped_to_the_dashboard_wrapper():
     assert sorted(users) == ["dashboard.html", "home.html"]
 
 
-def test_home_uses_the_same_hud_look_and_keeps_its_numbers(client, seeded):
+def test_home_keeps_its_layout_and_data_in_the_hud_look(client, seeded):
     page = client.get("/").text
-    assert 'class="hud"' in page and "/static/hud.css" in page and "/static/home.css" not in page
-    for label in ("Awaiting pickup", "In transit", "Earned 30d", "Mfg slots free", "Jobs ready",
-                  "Materials below min", "Characters"):
-        assert f'hud-l">{label}</span>' in page
-    for preset in ("Plan", "Quote", "Build", "Stock"):
-        assert f"{preset}</b>" in page
+    assert 'class="hud"' in page and "/static/hud.css" in page and "/static/home.css" in page
+    # Same pieces as before: the KPI strip, the four cards, the banner.
+    for label in ("awaiting pickup", "in transit", "earned · 30 days", "mfg slots free", "jobs ready",
+                  "materials below min", "characters"):
+        assert f'kpi-l">{label}</span>' in page
     for panel in ("Hauling", "Industry", "Skill queues", "Stockpile"):
-        assert f"<h3>{panel}</h3>" in page
-    assert "Welcome back" in page and 'class="hud-drawer"' in page
+        assert f"<h2>{panel}</h2>" in page
+    assert "Welcome back" in page and 'class="hero"' in page
+    # Not the dashboard's pieces: no presets, drawer or meter cards.
+    assert "hud-preset" not in page and "hud-drawer" not in page and "hud-kpi" not in page

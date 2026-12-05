@@ -1,130 +1,122 @@
 {% extends "base.html" %}
-{% block head %}<meta http-equiv="refresh" content="120"><link rel="stylesheet" href="/static/hud.css?v={{ ASSET_V }}">{% endblock %}
+{% block head %}<meta http-equiv="refresh" content="120">
+<link rel="stylesheet" href="/static/home.css?v={{ ASSET_V }}"><link rel="stylesheet" href="/static/hud.css?v={{ ASSET_V }}">{% endblock %}
 {% block title %}Home · {{ APP_NAME }}{% endblock %}
-{% macro pct(a, b) %}{{ [[(100 * a / b) if b else 0, 0] | max, 100] | min | round(0) | int }}{% endmacro %}
 {% block content %}
 {%- set training = queues | selectattr('level', 'equalto', 'ok') | list -%}
 {%- set queue_alerts = queues | rejectattr('level', 'in', ['ok', 'muted']) | list -%}
-{%- set mfg_busy = industry.total.manufacturing - industry.free.manufacturing -%}
-{%- set peak = isk_weeks | map(attribute='isk') | max if isk_weeks else 0 -%}
 <div class="hud">
 
-  <section class="hud-hero" style="background-image: url('/static/banner.jpg?v={{ ASSET_V }}')" role="img"
-           aria-label="Conserve Mass: a jump freighter leaving a cyno">
-    <div class="hud-hero-strip">
-      <span>Welcome back, <strong>{{ user.name }}</strong></span>
-      <span class="hud-spacer"></span>
-      {% if not attention %}<span class="hud-badge ok">All systems normal</span>{% endif %}
-      <span class="hud-badge">{{ now | dt }}</span>
+<section class="hero" style="background-image: url('/static/banner.jpg?v={{ ASSET_V }}')" role="img"
+         aria-label="Conserve Mass: a jump freighter leaving a cyno">
+  <div class="hero-strip">
+    <span>Welcome back, <strong>{{ user.name }}</strong></span>
+    <span class="spacer"></span>
+    <span class="small">{{ now | dt }}</span>
+  </div>
+</section>
+
+{% if attention %}
+<div class="attn-row">
+  {% for a in attention %}
+    <a class="attn {{ a.level }}" href="{{ a.href }}"><span class="dot"></span>{{ a.text }}</a>
+  {% endfor %}
+</div>
+{% else %}
+<div class="attn-row"><span class="attn ok"><span class="dot"></span>All systems normal</span></div>
+{% endif %}
+
+<div class="kpis">
+  <a class="kpi" href="/contracts?status=outstanding"><span class="kpi-v">{{ hauling.outstanding }}</span>
+    <span class="kpi-l">awaiting pickup</span>{% if hauling.expiring_24h %}<span class="kpi-s warn-text">{{ hauling.expiring_24h }} expire &lt;24h</span>{% endif %}</a>
+  <a class="kpi" href="/contracts?status=in_progress"><span class="kpi-v">{{ hauling.in_transit }}</span>
+    <span class="kpi-l">in transit</span><span class="kpi-s">{{ hauling.collateral_at_risk | isk }} collateral</span></a>
+  <a class="kpi" href="/hauling"><span class="kpi-v">{{ hauling.reward_30d | isk }}</span>
+    <span class="kpi-l">earned · 30 days</span><span class="kpi-s">{{ hauling.delivered_30d }} delivered</span></a>
+  <a class="kpi" href="/industry/slots"><span class="kpi-v">{{ industry.free.manufacturing }}<small>/{{ industry.total.manufacturing }}</small></span>
+    <span class="kpi-l">mfg slots free</span><span class="kpi-s">{{ industry.free.science }} sci · {{ industry.free.reactions }} react free</span></a>
+  <a class="kpi" href="/industry/jobs"><span class="kpi-v">{{ industry.ready_jobs }}</span>
+    <span class="kpi-l">jobs ready</span><span class="kpi-s">{{ industry.active_jobs }} running{% if industry.next_end %} · next {{ industry.next_end | delta(now) }}{% endif %}</span></a>
+  <a class="kpi" href="/industry/materials"><span class="kpi-v {{ 'warn-text' if stock.short }}">{{ stock.short | length }}</span>
+    <span class="kpi-l">materials below min</span><span class="kpi-s">{{ stock.excess }} above max · {{ stock.watched_places }} watched</span></a>
+  <a class="kpi" href="/characters"><span class="kpi-v">{{ linked }}</span>
+    <span class="kpi-l">characters</span><span class="kpi-s">{{ training | length }} training{% if queue_alerts %} · <span class="warn-text">{{ queue_alerts | length }} idle</span>{% endif %}</span></a>
+</div>
+
+<div class="home-grid">
+  <section class="card home-card">
+    <div class="home-head"><h2>Hauling</h2><a class="small" href="/hauling">Dashboard →</a></div>
+    <div class="weekbars compact-bars" role="img" aria-label="Courier reward delivered per week, last 8 weeks">
+      {% for w in isk_weeks %}
+      <div class="wb" title="Week of {{ w.start.strftime('%b %d') }}: {{ w.isk | isk }} from {{ w.count }} contract(s)">
+        <span class="wb-track"><span class="wb-bar" style="height: {{ [w.pct, 2] | max }}%"></span></span>
+        <span class="wb-lbl small muted">{{ w.start.strftime('%d') }}</span>
+      </div>
+      {% endfor %}
     </div>
+    <div class="line"><span class="muted small">Exposure now</span><span><strong>{{ exposure_now | isk }}</strong>{% if open_bulk %} <a class="small" href="/contracts/bulk">· {{ open_bulk }} bulk job{{ 's' if open_bulk != 1 }}</a>{% endif %}</span></div>
+    <div class="sub">Next deadlines</div>
+    {% for d in deadlines %}
+      <a class="line" href="/contracts/{{ d.c.contract_id }}">
+        <span>{{ d.c.from_name }}
+          <span class="muted small">{{ 'deliver' if d.kind == 'deliver' else 'accept' }}</span></span>
+        <span class="{{ 'pill ' ~ d.level ~ ' small' if d.level else 'small' }}">{{ d.at | delta(now) }}</span></a>
+    {% else %}<div class="muted small">No open contracts.</div>{% endfor %}
+    {% if top_customers %}
+      <div class="sub">Top customers this month</div>
+      {% for t in top_customers[:3] %}
+        <a class="line" href="/customers/{{ t.id }}"><span>{{ t.name }}</span><span class="small muted">{{ t.isk | isk }}</span></a>
+      {% endfor %}
+    {% endif %}
   </section>
 
-  {% for a in attention %}
-    {% if a.level in ('bad', 'warn') %}<a class="hud-alert {{ a.level }}" style="display:block;text-decoration:none" href="{{ a.href }}">{{ a.text }}</a>{% endif %}
-  {% endfor %}
-  {% set soft = attention | rejectattr('level', 'in', ['bad', 'warn']) | list %}
-  {% if soft %}<div class="hud-badges" style="margin-bottom:.9rem">{% for a in soft %}<a class="hud-badge {{ 'cyan' if a.level == 'info' else a.level }} link" href="{{ a.href }}">{{ a.text }}</a>{% endfor %}</div>{% endif %}
-
-  <nav class="hud-presets" aria-label="Presets">
-    <a class="hud-preset primary" href="/hauls/plan"><b>Plan</b><span>{{ hauling.outstanding }} waiting</span></a>
-    <a class="hud-preset" href="/hauls/quote"><b>Quote</b><span>any job</span></a>
-    <a class="hud-preset" href="/industry/manufacturing"><b>Build</b><span>{{ industry.free.manufacturing }} slots free</span></a>
-    <a class="hud-preset" href="/industry/materials"><b>Stock</b><span>{{ stock.short | length }} below min</span></a>
-  </nav>
-
-  <div class="hud-kpis">
-    <a class="hud-card hud-kpi {{ 'amber' if hauling.expiring_24h }}" href="/contracts?status=outstanding"><span class="hud-l">Awaiting pickup</span>
-      <span class="hud-v">{{ hauling.outstanding }}</span>
-      <span class="hud-badges">{% if hauling.expiring_24h %}<span class="hud-badge amber">{{ hauling.expiring_24h }} expire &lt;24h</span>{% else %}<span class="hud-badge">none expiring</span>{% endif %}</span>
-      <span class="hud-meter"><span style="width: {{ pct(hauling.outstanding, hauling.outstanding + hauling.in_transit) }}%"></span></span><span class="hud-sub">{{ pct(hauling.outstanding, hauling.outstanding + hauling.in_transit) }}% of open</span></a>
-    <a class="hud-card hud-kpi amber" href="/contracts?status=in_progress"><span class="hud-l">In transit</span>
-      <span class="hud-v">{{ hauling.in_transit }}</span>
-      <span class="hud-badges"><span class="hud-badge amber">{{ hauling.collateral_at_risk | isk }} collateral</span></span>
-      <span class="hud-meter"><span style="width: {{ pct(hauling.in_transit, hauling.outstanding + hauling.in_transit) }}%"></span></span><span class="hud-sub">{{ pct(hauling.in_transit, hauling.outstanding + hauling.in_transit) }}% of open</span></a>
-    <a class="hud-card hud-kpi good" href="/hauling"><span class="hud-l">Earned 30d</span>
-      <span class="hud-v">{{ hauling.reward_30d | isk }}</span>
-      <span class="hud-badges"><span class="hud-badge ok">{{ hauling.delivered_30d }} delivered</span></span>
-      <span class="hud-meter"><span style="width: {{ pct(isk_weeks[-1].isk if isk_weeks else 0, peak) }}%"></span></span><span class="hud-sub">this week vs best of 8</span></a>
-    <a class="hud-card hud-kpi" href="/industry/slots"><span class="hud-l">Mfg slots free</span>
-      <span class="hud-v">{{ industry.free.manufacturing }}<span class="hud-sub"> / {{ industry.total.manufacturing }}</span></span>
-      <span class="hud-badges"><span class="hud-badge">{{ industry.free.science }} sci free</span><span class="hud-badge">{{ industry.free.reactions }} react free</span></span>
-      <span class="hud-meter"><span style="width: {{ pct(mfg_busy, industry.total.manufacturing) }}%"></span></span><span class="hud-sub">{{ pct(mfg_busy, industry.total.manufacturing) }}% busy</span></a>
-    <a class="hud-card hud-kpi {{ 'good' if industry.ready_jobs }}" href="/industry/jobs"><span class="hud-l">Jobs ready</span>
-      <span class="hud-v">{{ industry.ready_jobs }}</span>
-      <span class="hud-badges"><span class="hud-badge">{{ industry.active_jobs }} running</span>{% if industry.next_end %}<span class="hud-badge cyan">next {{ industry.next_end | delta(now) }}</span>{% endif %}</span>
-      <span class="hud-meter"><span style="width: {{ pct(industry.active_jobs, industry.active_jobs + industry.ready_jobs) }}%"></span></span><span class="hud-sub">{{ pct(industry.active_jobs, industry.active_jobs + industry.ready_jobs) }}% still running</span></a>
-    <a class="hud-card hud-kpi {{ 'amber' if stock.short }}" href="/industry/materials"><span class="hud-l">Materials below min</span>
-      <span class="hud-v">{{ stock.short | length }}</span>
-      <span class="hud-badges"><span class="hud-badge">{{ stock.excess }} above max</span><span class="hud-badge">{{ stock.watched_places }} watched</span></span>
-      <span class="hud-meter"><span style="width: {{ pct(stock.short | length, stock.targets) }}%"></span></span><span class="hud-sub">{{ pct(stock.short | length, stock.targets) }}% of {{ stock.targets }} targets</span></a>
-    <a class="hud-card hud-kpi {{ 'amber' if queue_alerts }}" href="/characters"><span class="hud-l">Characters</span>
-      <span class="hud-v">{{ linked }}</span>
-      <span class="hud-badges"><span class="hud-badge ok">{{ training | length }} training</span>{% if queue_alerts %}<span class="hud-badge amber">{{ queue_alerts | length }} idle</span>{% endif %}</span>
-      <span class="hud-meter"><span style="width: {{ pct(training | length, linked) }}%"></span></span><span class="hud-sub">{{ pct(training | length, linked) }}% training</span></a>
-  </div>
-
-  <details class="hud-drawer">
-    <summary>Details</summary>
-    <div class="hud-drawer-body">
-      <a href="/hauling">Hauling dashboard</a><a href="/contracts">Contracts</a><a href="/industry/jobs">Jobs</a><a href="/industry/slots">Slots</a>
-      <a href="/industry/materials">Materials</a><a href="/industry/assets">Assets</a><a href="/characters?tab=queues#chars">Skill queues</a><a href="/customers">Customers</a>
-    </div>
-  </details>
-
-  <div class="hud-grid">
-    <section class="hud-card hud-panel">
-      <header><h3>Hauling</h3><a href="/hauling">Dashboard →</a></header>
-      <div class="hud-bars compact" role="img" aria-label="Courier reward delivered per week, last 8 weeks">
-        {% for w in isk_weeks %}<span class="hud-bar{{ ' now' if loop.last }}" style="height: {{ [w.pct, 2] | max }}%"><i>Week of {{ w.start.strftime('%b %d') }} · {{ w.isk | isk }} · {{ w.count }} contract{{ 's' if w.count != 1 }}</i></span>{% endfor %}
+  <section class="card home-card">
+    <div class="home-head"><h2>Industry</h2><a class="small" href="/industry/jobs">Jobs →</a></div>
+    <div class="sub">Finishing in the next 24h</div>
+    {% for j in jobs_24h %}
+      <div class="line">
+        <span>{{ j.what }}{% if j.runs > 1 %} <span class="small muted">×{{ j.runs }}</span>{% endif %}
+          <span class="muted small">· {{ j.who }}</span></span>
+        <span class="job-end"><span class="meter"><span style="width: {{ j.pct }}%"></span></span>
+          <span class="small">{{ j.end | delta(now) }}</span></span>
       </div>
-      <div class="hud-line"><span class="hud-dim">Exposure now</span><span><strong>{{ exposure_now | isk }}</strong>{% if open_bulk %} <a class="hud-badge" href="/contracts/bulk">{{ open_bulk }} bulk job{{ 's' if open_bulk != 1 }}</a>{% endif %}</span></div>
-      <div class="hud-subh">Next deadlines</div>
-      {% for d in deadlines %}
-        <a class="hud-line" href="/contracts/{{ d.c.contract_id }}"><span>{{ d.c.from_name }} <span class="hud-dim">{{ 'deliver' if d.kind == 'deliver' else 'accept' }}</span></span>
-          <span class="hud-badge {{ 'bad' if d.level == 'bad' else ('amber' if d.level == 'warn' else '') }}">{{ d.at | delta(now) }}</span></a>
-      {% else %}<div class="hud-note">No open contracts.</div>{% endfor %}
-      {% if top_customers %}<div class="hud-subh">Top customers this month</div>
-        {% for t in top_customers[:3] %}<a class="hud-line" href="/customers/{{ t.id }}"><span>{{ t.name }}</span><span class="hud-dim">{{ t.isk | isk }}</span></a>{% endfor %}{% endif %}
-    </section>
+    {% else %}<div class="muted small">Nothing finishes in the next 24 hours.</div>{% endfor %}
+    <div class="sub">Free slots <a class="small" href="/industry/slots">Slots →</a></div>
+    {% for r in idle[:5] %}
+      <div class="line"><span>{{ r.character.name }}{% if r.idle %} <span class="pill warn small">idle</span>{% endif %}</span>
+        <span class="small muted">{{ r.free.manufacturing }} mfg · {{ r.free.science }} sci · {{ r.free.reactions }} react</span></div>
+    {% else %}<div class="muted small">Every slot is busy.</div>{% endfor %}
+  </section>
 
-    <section class="hud-card hud-panel">
-      <header><h3>Industry</h3><a href="/industry/jobs">Jobs →</a></header>
-      <div class="hud-subh" style="margin-top:.2rem">Finishing in the next 24h</div>
-      {% for j in jobs_24h %}
-        <div class="hud-line"><span>{{ j.what }}{% if j.runs > 1 %} <span class="hud-dim">×{{ j.runs }}</span>{% endif %} <span class="hud-dim">· {{ j.who }}</span></span>
-          <span class="hud-nowrap"><span class="hud-meter"><span style="width: {{ j.pct }}%"></span></span><span class="hud-dim">{{ j.end | delta(now) }}</span></span></div>
-      {% else %}<div class="hud-note">Nothing finishes in the next 24 hours.</div>{% endfor %}
-      <div class="hud-subh">Free slots <a href="/industry/slots">Slots →</a></div>
-      {% for r in idle[:5] %}
-        <div class="hud-line"><span>{{ r.character.name }}{% if r.idle %} <span class="hud-badge amber">idle</span>{% endif %}</span>
-          <span class="hud-dim">{{ r.free.manufacturing }} mfg · {{ r.free.science }} sci · {{ r.free.reactions }} react</span></div>
-      {% else %}<div class="hud-note">Every slot is busy.</div>{% endfor %}
-    </section>
+  <section class="card home-card">
+    <div class="home-head"><h2>Skill queues</h2><a class="small" href="/characters?tab=queues#chars">Queues →</a></div>
+    {% for r in queue_alerts[:6] %}
+      <div class="line"><span>{{ r.character.name }}</span><span class="pill {{ r.level }} small">{{ r.state }}</span></div>
+    {% else %}<div class="small muted">{{ training | length }} queue{{ "s" if training | length != 1 }} training, none running out within 30 days.</div>{% endfor %}
+    {% if queue_alerts | length > 6 %}<div class="small muted">+{{ queue_alerts | length - 6 }} more on Queues</div>{% endif %}
+  </section>
 
-    <section class="hud-card hud-panel">
-      <header><h3>Skill queues</h3><a href="/characters?tab=queues#chars">Queues →</a></header>
-      {% for r in queue_alerts[:6] %}
-        <div class="hud-line"><span>{{ r.character.name }}</span><span class="hud-badge {{ 'bad' if r.level == 'bad' else 'amber' }}">{{ r.state }}</span></div>
-      {% else %}<div class="hud-note">{{ training | length }} queue{{ "s" if training | length != 1 }} training, none running out within 30 days.</div>{% endfor %}
-      {% if queue_alerts | length > 6 %}<div class="hud-note">+{{ queue_alerts | length - 6 }} more on Queues</div>{% endif %}
-    </section>
-
-    <section class="hud-card hud-panel">
-      <header><h3>Stockpile</h3><a href="/industry/materials">Materials →</a></header>
-      {% if not stock.stacks %}
-        <div class="hud-note">No assets synced yet. Turn on <strong>Assets</strong> for builders and <strong>Corp data</strong> for your corp on <a href="/characters">Characters</a>.</div>
-      {% elif not stock.watched_places %}
-        <div class="hud-note">{{ '{:,}'.format(stock.stacks) }} stacks tracked. Star your hubs on <a href="/industry/assets">Assets</a> to total them here.</div>
-      {% elif not stock.targets %}
-        <div class="hud-note">Watching {{ stock.watched_places }} place{{ 's' if stock.watched_places != 1 }}. Set min/max on <a href="/industry/materials">Materials</a> to get a shopping list here.</div>
-      {% else %}
-        <div class="hud-subh" style="margin-top:.2rem">Shopping list</div>
-        {% for name, n, lo in stock.short[:6] %}
-          <div class="hud-line"><span>{{ name }}</span><span class="hud-nowrap"><span class="hud-meter"><span style="width: {{ ((lo - n) / lo * 100) | round(0) if lo else 0 }}%"></span></span><span class="hud-dim">buy {{ '{:,}'.format(n) }}</span></span></div>
-        {% else %}<div class="hud-note"><span class="hud-badge ok">stocked</span> Everything is above its minimum.</div>{% endfor %}
-        {% if stock.short | length > 6 %}<div class="hud-note">+{{ stock.short | length - 6 }} more on Materials</div>{% endif %}
-      {% endif %}
-    </section>
-  </div>
+  <section class="card home-card">
+    <div class="home-head"><h2>Stockpile</h2><a class="small" href="/industry/materials">Materials →</a></div>
+    {% if not stock.stacks %}
+      <div class="muted small">No assets synced yet. Turn on <strong>Assets</strong> for builders and <strong>Corp data</strong>
+        for your corp on <a href="/characters">Characters</a>.</div>
+    {% elif not stock.watched_places %}
+      <div class="muted small">{{ '{:,}'.format(stock.stacks) }} stacks tracked. Star your hubs on
+        <a href="/industry/assets">Assets</a> to total them here.</div>
+    {% elif not stock.targets %}
+      <div class="muted small">Watching {{ stock.watched_places }} place{{ 's' if stock.watched_places != 1 }}. Set min/max on
+        <a href="/industry/materials">Materials</a> to get a shopping list here.</div>
+    {% else %}
+      <div class="sub">Shopping list</div>
+      {% for name, n, lo in stock.short[:6] %}
+        <div class="line"><span>{{ name }}</span><span class="small">
+          <span class="meter short-meter"><span style="width: {{ ((lo - n) / lo * 100) | round(0) if lo else 0 }}%"></span></span>
+          buy {{ '{:,}'.format(n) }}</span></div>
+      {% else %}<div class="small"><span class="pill ok small">stocked</span> Everything is above its minimum.</div>{% endfor %}
+      {% if stock.short | length > 6 %}<div class="small muted">+{{ stock.short | length - 6 }} more on Materials</div>{% endif %}
+    {% endif %}
+  </section>
+</div>
 </div>
 {% endblock %}
