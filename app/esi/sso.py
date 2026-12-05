@@ -73,11 +73,20 @@ CORP_INDUSTRY_SCOPES = [
     "esi-corporations.read_blueprints.v1",
     "esi-corporations.read_divisions.v1",   # corp hangar division names
 ]
+# Cherry Repository: one character reads ONE other corp's blueprints and hangar stock for
+# its own page. Corp scopes only answer if the character's in-game roles allow it.
+CHERRY_SCOPES = [
+    "esi-assets.read_corporation_assets.v1",
+    "esi-corporations.read_blueprints.v1",
+    "esi-corporations.read_divisions.v1",
+    "esi-universe.read_structures.v1",
+]
 INDUSTRY_SCOPES = [s for s in PERSONAL_SCOPES if s not in COURIER_SCOPES] + CORP_INDUSTRY_SCOPES
 SCOPE_PROFILES = {
     "courier": COURIER_SCOPES,
     "personal": PERSONAL_SCOPES,
     "industry": COURIER_SCOPES + INDUSTRY_SCOPES,
+    "cherry": PERSONAL_SCOPES + [s for s in CHERRY_SCOPES if s not in PERSONAL_SCOPES],
     "login": [],
 }
 CLONE_PROFILES = ("personal", "industry")

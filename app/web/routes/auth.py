@@ -129,6 +129,14 @@ def save_login(tok: sso.TokenResult, pub: dict, corp_info: dict | None,
 
         if profile in PROFILE_ROLE:
             char.link_role = PROFILE_ROLE[profile]
+        if profile == "cherry":
+            # Remembered only for the Cherry page; the character's role stays as it was, so
+            # none of the app's own corp syncs ever read through this token.
+            from app.models import Setting as _S
+            db.merge(_S(key="cherry:character_id", value=str(char.character_id)))
+            # ...and his own skills, jobs, blueprints and assets stay out of the app too.
+            char.track_skills = char.track_slots = char.track_industry = False
+            char.track_assets = char.queue_alerts = False
 
         token = db.get(EsiToken, char.character_id) or EsiToken(character_id=char.character_id)
         if (profile not in PROFILE_ROLE and token.is_valid and token.scopes

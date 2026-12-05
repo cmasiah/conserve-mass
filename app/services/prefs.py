@@ -58,6 +58,8 @@ KINDS: list[Kind] = [
          "Industry", default=False),
     Kind("stock_low", "Stockpile under its minimum",
          "A watched place is below the minimum set on Materials.", "Industry"),
+    Kind("cherry_low", "Cherry Repository part running low",
+         "A part in the Cherry Repository is under its minimum.", "Industry"),
     Kind("pi_extractor", "PI extractor ending",
          "An extractor stops within 6 hours or has stopped.", "Industry"),
     Kind("order_undercut", "Sell order undercut",

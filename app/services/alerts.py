@@ -119,6 +119,17 @@ def stock_alerts(db: Session) -> list[Alert]:
     return out
 
 
+def cherry_alerts(db: Session) -> list[Alert]:
+    from app.services import cherry
+    out = []
+    for p in cherry.low_parts(db):
+        out.append(Alert(f"cherry:{p['type_id']}", "cherry_low",
+                         f"🍒 {p['name']} low: {p['have']:,} of {p['min']:,}",
+                         f"{p['category']} · Cherry Repository", "/cherry?tab=parts",
+                         f"{p['name']}: {p['have']:,}/{p['min']:,}"))
+    return out
+
+
 def undercut_alerts(db: Session) -> list[Alert]:
     from app.services.assets import type_names
     out = []
@@ -141,7 +152,7 @@ def undercut_alerts(db: Session) -> list[Alert]:
 def collect(db: Session, now) -> list[Alert]:
     out: list[Alert] = []
     for fn, args in ((skill_queue_alerts, (db, now)), (slot_alerts, (db,)), (pi_alerts, (db, now)),
-                     (stock_alerts, (db,)), (undercut_alerts, (db,))):
+                     (stock_alerts, (db,)), (cherry_alerts, (db,)), (undercut_alerts, (db,))):
         try:
             out += fn(*args)
         except Exception:  # noqa: BLE001 — one broken check mustn't stop the others
