@@ -153,7 +153,7 @@ def test_contracts_come_off_stock_once_and_not_if_pasted_afterwards(db, sde, fak
     asyncio.run(cc.sync_contracts())
     db.expire_all()
     assert len(cc.contracts(db)) == 3                       # the courier one is ignored
-    hull = cherry.hull_groups(db)[0]["hulls"][0]
+    hull = {x["label"]: x for x in cherry.hull_groups(db)}["Dreadnoughts"]["hulls"][0]
     assert hull["count"] == 1 and hull["contracted"] == 2    # 3 pasted − posted − accepted (deleted doesn't count)
     assert {p["name"]: p["have"] for p in cherry.parts(db)}["Ladar-FTL Interlink Communicator"] == 5
     assert any(f["qty"] < 0 for f in cherry.find(db, "naglfar"))
@@ -161,7 +161,7 @@ def test_contracts_come_off_stock_once_and_not_if_pasted_afterwards(db, sde, fak
     box = db.scalar(select(CherryBox))
     box.pasted_at = datetime.now(timezone.utc) + timedelta(hours=2)
     db.commit()
-    assert cherry.hull_groups(db)[0]["hulls"][0]["count"] == 3
+    assert {x["label"]: x for x in cherry.hull_groups(db)}["Dreadnoughts"]["hulls"][0]["count"] == 3
 
 
 def test_fill_can_save_in_place_without_a_page_reload(db, client, sde):
@@ -173,3 +173,40 @@ def test_fill_can_save_in_place_without_a_page_reload(db, client, sde):
     assert d["ok"] and d["row"] == {"name": "Box A", "kinds": 1, "units": 2, "copies": 2}
     assert client.post("/cherry/fill", data={"csrf": token, "name": "Box A", "text": "zzz\t1"},
                        headers={"x-requested-with": "fetch"}).json()["ok"] is False
+
+
+def test_unowned_hulls_show_but_never_alert_and_groups_follow_the_rules(db, sde):
+    from app.services import cherry
+    # never-held hulls appear (so you can see what's missing) without raising alerts
+    g = {x["label"]: x for x in cherry.hull_groups(db)}
+    assert {h["name"]: h["state"] for h in g["Carriers"]["hulls"]} == {"Phoenix": "never"}
+    assert cherry.low_parts(db) == []
+    # class overrides by name; freighters apart from industrial
+    for tid, name, grp in ((30001, "Charon", 513), (30002, "Rorqual", 883), (30003, "Orca", 941), (30004, "Squall", 1000)):
+        db.add(SdeGroup(group_id=grp, name={513: "Freighter", 883: "Capital Industrial Ship", 941: "Industrial Command Ship", 1000: "Combat Frigate"}[grp], category_id=6))
+        db.add(SdeType(type_id=tid, name=name, group_id=grp, category_id=6, volume=1.0, published=True))
+        db.add(SdeProduct(blueprint_type_id=tid + 1000, activity="manufacturing", type_id=tid, quantity=1))
+    db.commit()
+    g = {x["label"]: [h["name"] for h in x["hulls"]] for x in cherry.hull_groups(db)}
+    assert g["Freighters"] == ["Charon"] and sorted(g["Industrial"]) == ["Orca", "Rorqual", "Squall"]
+
+
+def test_part_sorting_components_structures_neuro(db, sde):
+    from app.services import cherry
+    rows = [(40001, "Capital Thermonuclear Trigger Unit", 873, "Capital Construction Components", 17),
+            (40002, "Metenox Moon Drill", 1000, "Structure Moon Drill", 65),
+            (40003, "Neurolink Protection Cell", 10, "Intermediate", 17),
+            (40004, "Programmable Purification Membrane", 11, "Intermediate", 17)]
+    for tid, name, gid, gname, cat in rows:
+        db.add(SdeGroup(group_id=gid, name=gname, category_id=cat))
+        db.add(SdeType(type_id=tid, name=name, group_id=gid, category_id=cat, volume=1.0, published=True))
+        db.add(SdeType(type_id=tid + 100, name=name + " Blueprint", group_id=9, category_id=9, volume=1.0, published=True))
+        db.add(SdeProduct(blueprint_type_id=tid + 100, activity="manufacturing", type_id=tid, quantity=1))
+    db.commit()
+    _fill(db, "Vault", "Capital Thermonuclear Trigger Unit Blueprint\t1\nMetenox Moon Drill Blueprint\t1\n"
+                       "Neurolink Protection Cell Blueprint\t2\nProgrammable Purification Membrane Blueprint\t3\nR-O Trigger Neurolink Conduit\t4")
+    by = {g["label"]: [p["name"] for p in g["rows"]] for g in cherry.part_groups(db)}
+    assert by["Capital components"] == ["Capital Thermonuclear Trigger Unit Blueprint"]
+    assert by["Structures"] == ["Metenox Moon Drill Blueprint"]
+    assert sorted(by["Neuro & Genetics"]) == ["Neurolink Protection Cell Blueprint", "Programmable Purification Membrane Blueprint"]
+    assert by["Triggers"] == ["R-O Trigger Neurolink Conduit"]

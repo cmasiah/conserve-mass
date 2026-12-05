@@ -1,0 +1,63 @@
+/* Cherry Repository: ORE industrial look on top of invention-ore.css. Every rule lives under .ore-hud. */
+.ore-hud .ch-bar-top { display: flex; flex-wrap: wrap; align-items: center; gap: .6rem; margin-bottom: 1rem; }
+.ore-hud .ch-bar-top .spacer { flex: 1; }
+.ore-hud a.ore-preset { text-decoration: none; display: inline-block; }
+.ore-hud .ore-preset.active { border-color: var(--amber); color: var(--amber); }
+.ore-hud .ore-preset.small { padding: .3rem .7rem; font-size: .85rem; }
+.ore-hud .ch-n { display: inline-block; margin-left: .35rem; padding: 0 .4rem; border: 1px solid var(--amber); color: var(--amber); font-size: .75rem; border-radius: 2px; }
+.ore-hud .ch-find { display: flex; gap: .6rem; margin-bottom: 1rem; }
+.ore-hud .ch-find input { flex: 1; min-width: 220px; font-size: 1.05rem; padding: .6rem .8rem; }
+.ore-hud .ch-low { margin: 0 0 1rem; display: flex; flex-wrap: wrap; gap: .4rem; }
+.ore-hud .ch-pill { padding: .15rem .55rem; border: 1px solid var(--amber); color: var(--amber); border-radius: 2px; font-size: .8rem; }
+.ore-hud .ch-pill.ok { border-color: var(--green); color: var(--green); }
+.ore-hud .ch-pill.red { border-color: var(--red); color: var(--red); }
+.ore-hud .ch-pill.plain { border-color: var(--line); color: var(--steel); }
+
+/* One collapsible block per category */
+.ore-hud .ch-cat { margin: 0 0 .8rem; background: var(--panel); border: 1px solid var(--line); border-radius: 2px; }
+.ore-hud .ch-cat > summary { display: flex; align-items: center; gap: .7rem; padding: .6rem .9rem; cursor: pointer; list-style: none; color: var(--amber); font-size: 1.15rem; font-weight: 700; }
+.ore-hud .ch-cat > summary::-webkit-details-marker { display: none; }
+.ore-hud .ch-cat > summary::before { content: "▸"; color: var(--steel); }
+.ore-hud .ch-cat[open] > summary::before { content: "▾"; }
+.ore-hud .ch-cat .ch-total { color: var(--bone); font-family: "JetBrains Mono", ui-monospace, monospace; font-size: .95rem; }
+.ore-hud .ch-cat-body { padding: .2rem .9rem .9rem; }
+
+/* Tiles: large by default, compact on request */
+.ore-hud .ch-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: .6rem; }
+.ore-hud .ch-tile { position: relative; padding: .8rem .5rem .6rem; text-align: center; background: var(--canvas); border: 1px solid var(--line); border-radius: 2px; }
+.ore-hud .ch-tile img { display: block; margin: 0 auto .3rem; width: 64px; height: 64px; }
+.ore-hud .ch-tile .n { display: block; font-family: "JetBrains Mono", ui-monospace, monospace; font-size: 1.7rem; font-weight: 700; line-height: 1.1; color: var(--bone); }
+.ore-hud .ch-tile .nm { display: block; margin-top: .25rem; font-size: .85rem; line-height: 1.25; color: var(--steel); overflow-wrap: anywhere; }
+.ore-hud .ch-tile.low { border-color: var(--amber); } .ore-hud .ch-tile.low .n { color: var(--amber); }
+.ore-hud .ch-tile.out { border-color: var(--red); } .ore-hud .ch-tile.out .n { color: var(--red); }
+.ore-hud .ch-tile.never { opacity: .45; border-style: dashed; }
+.ore-hud .ch-tile .ch-flag { position: absolute; top: 4px; right: 6px; font-family: "Rajdhani", sans-serif; text-transform: uppercase; letter-spacing: .08em; font-size: .68rem; color: var(--amber); }
+.ore-hud .ch-tile.out .ch-flag { color: var(--red); }
+.ore-hud .ch-meter { display: block; height: 3px; margin: .45rem .5rem 0; background: var(--line); }
+.ore-hud .ch-meter i { display: block; height: 100%; background: var(--green); }
+.ore-hud .ch-tile.low .ch-meter i { background: var(--amber); } .ore-hud .ch-tile.out .ch-meter i { background: var(--red); }
+.ore-hud .ch-tile[data-tip]:hover::after { white-space: pre; z-index: 60; }
+
+.ore-hud .ch-wrap[data-size="compact"] .ch-grid { grid-template-columns: repeat(auto-fill, minmax(190px, 1fr)); gap: .35rem; }
+.ore-hud .ch-wrap[data-size="compact"] .ch-tile { display: grid; grid-template-columns: 34px 1fr auto; align-items: center; gap: .5rem; padding: .3rem .5rem; text-align: left; }
+.ore-hud .ch-wrap[data-size="compact"] .ch-tile img { width: 32px; height: 32px; margin: 0; }
+.ore-hud .ch-wrap[data-size="compact"] .ch-tile .nm { margin: 0; font-size: .78rem; grid-column: 2; grid-row: 1; }
+.ore-hud .ch-wrap[data-size="compact"] .ch-tile .n { grid-column: 3; grid-row: 1; font-size: 1.05rem; }
+.ore-hud .ch-wrap[data-size="compact"] .ch-tile .ch-flag { position: static; grid-column: 2; grid-row: 2; font-size: .62rem; }
+.ore-hud .ch-wrap[data-size="compact"] .ch-meter { grid-column: 1 / -1; margin: .1rem 0 0; }
+
+/* Containers tab */
+.ore-hud .ch-forms { display: grid; grid-template-columns: 1fr 2fr; gap: 1rem; margin: 0 0 1rem; }
+.ore-hud .ch-forms textarea { width: 100%; background: var(--canvas); color: var(--bone); border: 1px solid var(--line); border-radius: 2px; padding: .5rem .6rem; font-family: "JetBrains Mono", ui-monospace, monospace; font-size: .85rem; }
+.ore-hud .ch-forms input[name="name"] { width: 100%; margin-bottom: .5rem; }
+.ore-hud .ch-forms .ore-preset { margin-top: .5rem; }
+.ore-hud .ch-empty-box td:first-child { color: var(--amber); }
+.ore-hud .ore-t th[data-sort] { cursor: pointer; }
+.ore-hud .ore-t .nowrap { white-space: nowrap; }
+.ore-hud .ch-x { background: none; border: 1px solid var(--line); color: var(--steel); border-radius: 2px; cursor: pointer; padding: .2rem .5rem; }
+.ore-hud .ch-x:hover { border-color: var(--red); color: var(--red); }
+.ore-hud .ok-text { color: var(--green); } .ore-hud .warn-text { color: var(--amber); }
+.ore-hud .ch-rules { margin-top: 1rem; }
+.ore-hud .ch-rules textarea { background: var(--canvas); color: var(--bone); border: 1px solid var(--line); border-radius: 2px; padding: .5rem; }
+.ore-hud .ch-rules p { margin: .6rem 0; }
+@media (max-width: 900px) { .ore-hud .ch-forms { grid-template-columns: 1fr; } }

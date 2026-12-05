@@ -1,103 +1,117 @@
 {% extends "base.html" %}
 {% from "partials/clip.html" import type_icon %}
 {% block title %}Cherry Repository · {{ APP_NAME }}{% endblock %}
-{% block head %}<link rel="stylesheet" href="/static/hud.css?v={{ ASSET_V }}">{% endblock %}
+{% block head %}<link rel="stylesheet" href="/static/css/invention-ore.css?v={{ ASSET_V }}"><link rel="stylesheet" href="/static/css/cherry-ore.css?v={{ ASSET_V }}">{% endblock %}
 {% block content %}
 {% set n_hulls = hulls | sum(attribute='total') %}
-<div class="hud flat">
-<div class="toolbar">
-  <h1 style="margin:0">Cherry Repository</h1>
+<div class="ore-hud">
+<header class="ore-head">
+  <h1>Cherry Repository</h1><span class="ore-sub">containers · hulls · parts</span>
+</header>
+<div class="ch-bar-top">
+  <a href="/cherry" class="ore-preset {{ 'active' if tab == 'overview' }}">Overview{% if low %}<span class="ch-n">{{ low | length }}</span>{% endif %}</a>
+  <a href="/cherry?tab=containers" class="ore-preset {{ 'active' if tab == 'containers' }}">Containers<span class="ch-n">{{ boxes | length }}</span></a>
   <span class="spacer"></span>
-  <a class="btn" href="/cherry/export.txt" data-tip="Every container as text, a backup you can paste back">Export</a>
-</div>
-<div class="tabs">
-  <a href="/cherry" class="{{ 'active' if tab == 'overview' }}">Overview{% if low %} <span class="tab-n">{{ low | length }}</span>{% endif %}</a>
-  <a href="/cherry?tab=containers" class="{{ 'active' if tab == 'containers' }}">Containers <span class="tab-n">{{ boxes | length }}</span></a>
+  <a class="ore-preset small" href="/cherry/export.txt" data-tip="Every container as text, a backup you can paste back">Export</a>
 </div>
 
 <form method="get" class="ch-find">
   <input type="hidden" name="tab" value="overview">
   <input type="search" name="q" value="{{ q }}" placeholder="Where is it? Try “Lif” or “Trigger”…" aria-label="Find an item" autofocus>
-  <button class="primary">Find</button>
+  <button class="ore-preset">Find</button>
 </form>
 {% if q %}
   {% if found %}
-  <table class="sortable" data-sort-key="cherry-find" data-page-size="15">
+  <table class="sortable ore-t" data-sort-key="cherry-find" data-page-size="15">
     <thead><tr><th data-sort="text">Item</th><th data-sort="text">Type</th><th class="num" data-sort="num" data-default="desc">Qty</th><th data-sort="text">Container</th></tr></thead>
     <tbody>{% for f in found %}<tr>
       <td data-v="{{ f.name }}">{{ type_icon(f.type_id) }} {{ f.name }}</td>
-      <td data-v="{{ f.kind }}">{% if f.kind == 'bpc' %}<span class="pill small">copy</span>{% elif f.kind == 'bpo' %}<span class="pill ok small">original</span>{% else %}<span class="muted">item</span>{% endif %}</td>
+      <td data-v="{{ f.kind }}">{% if f.kind == 'bpc' %}<span class="ch-pill plain">copy</span>{% elif f.kind == 'bpo' %}<span class="ch-pill ok">original</span>{% else %}<span class="ch-pill plain">item</span>{% endif %}</td>
       <td class="num" data-v="{{ f.qty }}">{{ '{:,}'.format(f.qty) }}</td><td data-v="{{ f.box }}">{{ f.box }}</td></tr>{% endfor %}</tbody>
   </table>
-  {% else %}<div class="card empty">Nothing matching “{{ q }}” in any container.</div>{% endif %}
+  {% else %}<div class="ore-empty">Nothing matching “{{ q }}” in any container.</div>{% endif %}
 {% endif %}
 
 {% if tab == 'overview' %}
-<div class="ch-kpis">
-  <div class="ch-kpi"><b>{{ n_hulls }}</b><span>Hull copies</span></div>
-  <div class="ch-kpi"><b>{{ boxes | length }}</b><span>Containers</span></div>
-  <div class="ch-kpi"><b>{{ n_parts }}</b><span>Part types</span></div>
-  <div class="ch-kpi {{ 'bad' if low }}"><b>{{ low | length }}</b><span>Running low</span></div>
+<section class="ore-kpis">
+  <div class="ore-kpi"><span class="k-l">Hull copies</span><span class="k-v">{{ n_hulls }}</span></div>
+  <div class="ore-kpi"><span class="k-l">Containers</span><span class="k-v">{{ boxes | length }}</span></div>
+  <div class="ore-kpi"><span class="k-l">Part types</span><span class="k-v">{{ n_parts }}</span></div>
+  <div class="ore-kpi"><span class="k-l">Running low</span><span class="k-v {{ 'neg' if low }}">{{ low | length }}</span></div>
+</section>
+{% if low %}<div class="ch-low">{% for p in low %}<span class="ch-pill">{{ p.name }} {{ '{:,}'.format(p.have) }}/{{ '{:,}'.format(p.min) }}</span>{% endfor %}</div>{% endif %}
+
+<div class="ch-wrap" id="ch-wrap" data-size="large">
+<div class="ch-bar-top">
+  <button type="button" class="ore-preset small" data-size="large">Large</button>
+  <button type="button" class="ore-preset small" data-size="compact">Compact</button>
+  <span class="spacer"></span>
+  <button type="button" class="ore-preset small" data-all="open">Expand all</button>
+  <button type="button" class="ore-preset small" data-all="close">Collapse all</button>
 </div>
-{% if low %}<div class="ch-low">{% for p in low %}<span class="pill warn small">{{ p.name }} {{ '{:,}'.format(p.have) }}/{{ '{:,}'.format(p.min) }}</span>{% endfor %}</div>{% endif %}
 
 {% for g in hulls %}
-<h2>{{ g.label }} <span class="pill small">{{ g.total }}</span>{% if g.low %}<span class="pill warn small">{{ g.low }} low</span>{% endif %}</h2>
-<div class="ch-grid">
+<details class="ch-cat" open data-cat="hull:{{ g.label }}">
+  <summary>{{ g.label }} <span class="ch-total">{{ g.total }}</span>{% if g.low %}<span class="ch-pill">{{ g.low }} low</span>{% endif %}</summary>
+  <div class="ch-cat-body"><div class="ch-grid">
   {% for h in g.hulls %}
-  <div class="ch-tile {{ h.state if h.state != 'ok' }}" data-tip="{{ h.name }} · {{ h.count }} cop{{ 'ies' if h.count != 1 else 'y' }}{% if h.originals %} · {{ h.originals }} original{{ 's' if h.originals != 1 }}{% endif %}{% for b, n in h.boxes[:8] %}&#10;{{ b }}: {{ n }}{% endfor %}">
-    {% if h.state == 'out' %}<span class="ch-flag">out</span>{% elif h.state == 'low' %}<span class="ch-flag">{{ 'last one' if h.count == 1 else 'low' }}</span>{% endif %}
-    <img src="https://images.evetech.net/types/{{ h.bp_id }}/bpc?size=64" width="56" height="56" alt="" loading="lazy">
-    <span class="n">{{ h.count }}</span><span class="nm">{{ h.name }}</span>
-    {% if h.min %}<span class="ch-bar"><i style="width: {{ [100, (h.count * 100 / h.min) | int] | min }}%"></i></span>{% endif %}
-  </div>
+    <div class="ch-tile {{ h.state if h.state != 'ok' }}" data-tip="{{ h.name }}{% if h.state == 'never' %} · never held{% else %} · {{ h.count }} cop{{ 'ies' if h.count != 1 else 'y' }}{% endif %}{% if h.originals %} · {{ h.originals }} original{{ 's' if h.originals != 1 }}{% endif %}{% if h.contracted %} · {{ h.contracted }} on contract{% endif %}{% for b, n in h.boxes[:8] %}&#10;{{ b }}: {{ n }}{% endfor %}">
+      {% if h.state == 'out' %}<span class="ch-flag">out</span>{% elif h.state == 'low' %}<span class="ch-flag">{{ 'last one' if h.count == 1 else 'low' }}</span>{% endif %}
+      <img src="https://images.evetech.net/types/{{ h.type_id }}/icon?size=64" alt="" loading="lazy">
+      <span class="nm">{{ h.name }}</span><span class="n">{{ h.count }}</span>
+      {% if h.min and h.state != 'never' %}<span class="ch-meter"><i style="width: {{ [100, (h.count * 100 / h.min) | int] | min }}%"></i></span>{% endif %}
+    </div>
   {% endfor %}
-</div>
+  </div></div>
+</details>
 {% endfor %}
 
 {% for g in groups %}
-<h2>{{ g.label }} <span class="pill small">{{ '{:,}'.format(g.have) }}</span>{% if g.low %}<span class="pill warn small">{{ g.low }} low</span>{% endif %}</h2>
-<div class="ch-grid">
+<details class="ch-cat" open data-cat="part:{{ g.label }}">
+  <summary>{{ g.label }} <span class="ch-total">{{ '{:,}'.format(g.have) }}</span>{% if g.low %}<span class="ch-pill">{{ g.low }} low</span>{% endif %}</summary>
+  <div class="ch-cat-body"><div class="ch-grid">
   {% for p in g.rows %}
-  <div class="ch-tile {{ 'low' if p.low }}{{ ' out' if p.low and p.have == 0 }}" data-tip="{{ p.name }}{% for b, n in p.boxes[:8] %}&#10;{{ b }}: {{ '{:,}'.format(n) }}{% endfor %}">
-    {% if p.low %}<span class="ch-flag">{{ 'out' if p.have == 0 else 'low' }}</span>{% endif %}
-    <img src="https://images.evetech.net/types/{{ p.type_id }}/{{ 'bpc' if p.bp else 'icon' }}?size=64" width="48" height="48" alt="" loading="lazy">
-    <span class="n">{{ '{:,}'.format(p.have) }}</span><span class="nm">{{ p.name }}</span>
-    {% if p.min %}<span class="ch-bar"><i style="width: {{ [100, (p.have * 100 / p.min) | int] | min }}%"></i></span>{% endif %}
-  </div>
+    <div class="ch-tile {{ 'low' if p.low }}{{ ' out' if p.low and p.have == 0 }}" data-tip="{{ p.name }}{% for b, n in p.boxes[:8] %}&#10;{{ b }}: {{ '{:,}'.format(n) }}{% endfor %}">
+      {% if p.low %}<span class="ch-flag">{{ 'out' if p.have == 0 else 'low' }}</span>{% endif %}
+      <img src="https://images.evetech.net/types/{{ p.type_id }}/{{ 'bpc' if p.bp else 'icon' }}?size=64" alt="" loading="lazy">
+      <span class="nm">{{ p.name | replace(' Blueprint', '') }}</span><span class="n">{{ '{:,}'.format(p.have) }}</span>
+      {% if p.min %}<span class="ch-meter"><i style="width: {{ [100, (p.have * 100 / p.min) | int] | min }}%"></i></span>{% endif %}
+    </div>
   {% endfor %}
-</div>
+  </div></div>
+</details>
 {% endfor %}
-{% if not hulls and not groups %}<div class="card empty">Nothing here yet. Add your containers on the Containers tab, then paste what each one holds.</div>{% endif %}
+{% if not hulls and not groups %}<div class="ore-empty">Nothing here yet. Add your containers on the Containers tab, then paste what each one holds.</div>{% endif %}
+</div>
 
-<h2>Contracts{% if who %} · {{ who.name }}{% endif %}
-  {% if who and linked %}<form method="post" action="/cherry/contracts/sync" class="inline"><input type="hidden" name="csrf" value="{{ csrf }}"><button class="btn small">Read contracts</button></form>{% endif %}</h2>
+<h2 style="margin-top:1.4rem">Contracts{% if who %} · {{ who.name }}{% endif %}</h2>
+{% if who and linked %}<form method="post" action="/cherry/contracts/sync" class="inline"><input type="hidden" name="csrf" value="{{ csrf }}"><button class="ore-preset small">Read contracts</button></form>{% endif %}
 {% if who and linked %}
-  {% if cstatus %}<div class="small muted">{{ cstatus }}</div>{% endif %}
+  {% if cstatus %}<div class="ore-foot">{{ cstatus }}</div>{% endif %}
   {% if contracts %}
-  <table class="sortable" data-sort-key="cherry-contracts" data-page-size="10">
+  <table class="sortable ore-t" data-sort-key="cherry-contracts" data-page-size="10">
     <thead><tr><th data-sort="num" data-default="desc">Issued</th><th data-sort="text">Status</th><th data-sort="text">Items</th><th class="num" data-sort="num">Price</th></tr></thead>
     <tbody>{% for c in contracts %}<tr class="{{ '' if c.counted else 'muted' }}">
       <td data-v="{{ c.issued.timestamp() }}">{{ c.issued | delta(now) }}</td>
-      <td data-v="{{ c.status }}">{% if c.counted %}<span class="pill {{ 'ok' if c.status == 'accepted' else 'warn' }} small">{{ c.status }}</span>{% else %}<span class="pill small">{{ c.raw }}</span>{% endif %}</td>
+      <td data-v="{{ c.status }}">{% if c.counted %}<span class="ch-pill {{ 'ok' if c.status == 'accepted' else '' }}">{{ c.status }}</span>{% else %}<span class="ch-pill plain">{{ c.raw }}</span>{% endif %}</td>
       <td data-v="{{ c.items }}">{{ c.items }}</td>
       <td class="num" data-v="{{ c.price }}">{{ '{:,.0f}'.format(c.price) }}</td></tr>{% endfor %}</tbody>
   </table>
-  {% else %}<div class="card empty">No item contracts read yet.</div>{% endif %}
+  {% else %}<div class="ore-empty">No item contracts read yet.</div>{% endif %}
 {% else %}
-  <div class="card">
+  <div class="ch-bar-top">
     <form method="post" action="/cherry/contracts/char" class="inline">
       <input type="hidden" name="csrf" value="{{ csrf }}">
       <select name="character_id" aria-label="Contract seller">
         {% for c in chars %}<option value="{{ c.character_id }}" {{ 'selected' if who and who.character_id == c.character_id }}>{{ c.name }}</option>{% endfor %}
       </select>
-      <button class="btn">Use this character</button>
+      <button class="ore-preset">Use this character</button>
     </form>
-    {% if who %}<a class="btn primary" href="/auth/login?profile=contracts">Allow {{ who.name }}'s contracts</a>{% endif %}
+    {% if who %}<a class="ore-preset" href="/auth/login?profile=contracts">Allow {{ who.name }}'s contracts</a>{% endif %}
   </div>
 {% endif %}
 
-<details class="boxes" style="margin-top:1.4rem">
+<details class="ore-drawer ch-rules">
   <summary>Alerts and sorting</summary>
   <form method="post" action="/cherry/rules">
     <input type="hidden" name="csrf" value="{{ csrf }}">
@@ -107,7 +121,7 @@
     <table data-nosort class="cat-min"><tbody>
     {% for c in cats %}<tr><td>{{ c }}</td><td class="num"><input type="text" name="catmin:{{ c }}" value="{{ cat_min.get(c, '') }}" size="7" aria-label="Minimum for {{ c }}" placeholder="min"></td></tr>{% endfor %}
     </tbody></table>
-    <button class="primary">Save</button>
+    <button class="ore-preset small">Save</button>
   </form>
 </details>
 
@@ -115,32 +129,32 @@
 <div class="ch-forms">
   <form method="post" action="/cherry/boxes">
     <input type="hidden" name="csrf" value="{{ csrf }}">
-    <h2 style="margin-top:0">Add containers</h2>
+    <h2 style="margin-top:0;color:var(--amber)">Add containers</h2>
     <textarea name="names" rows="6" placeholder="One container name per line. Paste a whole list from the game." aria-label="Container names" required></textarea>
-    <button class="primary">Add names</button>
+    <button class="ore-preset">Add names</button>
   </form>
   <form method="post" action="/cherry/fill" id="fill-form">
     <input type="hidden" name="csrf" value="{{ csrf }}">
-    <h2 style="margin-top:0">Paste a container's contents</h2>
+    <h2 style="margin-top:0;color:var(--amber)">Paste a container's contents</h2>
     <input name="name" list="box-names" placeholder="Container name" required aria-label="Container name">
     <datalist id="box-names">{% for b in boxes %}<option value="{{ b.name }}">{% endfor %}</datalist>
     <textarea name="text" rows="5" placeholder="Open it in game · Ctrl+A · Ctrl+C · paste here. Saving replaces what it held." required aria-label="Contents"></textarea>
-    <button class="primary">Save contents</button>
+    <button class="ore-preset">Save contents</button>
   </form>
 </div>
 {% if boxes %}
-<table class="sortable" data-sort-key="cherry-boxes" data-page-size="15">
+<table class="sortable ore-t" data-sort-key="cherry-boxes" data-page-size="15">
   <thead><tr><th data-sort="text">Container</th><th class="num" data-sort="num">Item types</th><th class="num" data-sort="num">Units</th><th class="num" data-sort="num">Copies</th><th data-sort="num" data-default="asc">Pasted</th><th></th></tr></thead>
   <tbody>{% for b in boxes %}<tr class="{{ 'ch-empty-box' if not b.kinds }}" data-box="{{ b.name }}">
-    <td data-v="{{ b.name }}" data-c="name">{{ b.name }}{% if not b.kinds %} <span class="pill warn small">empty</span>{% endif %}</td>
+    <td data-v="{{ b.name }}" data-c="name">{{ b.name }}{% if not b.kinds %} <span class="ch-pill">empty</span>{% endif %}</td>
     <td class="num" data-v="{{ b.kinds }}" data-c="kinds">{{ b.kinds }}</td><td class="num" data-v="{{ b.units }}" data-c="units">{{ '{:,}'.format(b.units) }}</td>
     <td class="num" data-v="{{ b.copies }}" data-c="copies">{{ b.copies }}</td>
     <td class="small muted" data-c="at" data-v="{{ b.at.timestamp() if b.at else 0 }}">{{ b.at | delta(now) if b.at else 'never' }}</td>
-    <td class="nowrap"><button type="button" class="btn small" data-fill="{{ b.name }}">Paste into</button>
-      <form method="post" action="/cherry/boxes/remove" class="inline"><input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="id" value="{{ b.id }}"><button class="icon-btn" data-tip="Remove this container">✕</button></form></td>
+    <td class="nowrap"><button type="button" class="ore-preset small" data-fill="{{ b.name }}">Paste into</button>
+      <form method="post" action="/cherry/boxes/remove" class="inline"><input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="id" value="{{ b.id }}"><button class="ch-x" data-tip="Remove this container">✕</button></form></td>
   </tr>{% endfor %}</tbody>
 </table>
-{% else %}<div class="card empty">No containers yet.</div>{% endif %}
+{% else %}<div class="ore-empty">No containers yet.</div>{% endif %}
 <div id="fill-msg" class="small" role="status"></div>
 <script>
 (function () {
@@ -176,6 +190,26 @@ document.querySelectorAll('[data-fill]').forEach(function (b) {
 });
 </script>
 {% endif %}
+<script>
+(function () {
+  var wrap = document.getElementById('ch-wrap'); if (!wrap) return;
+  function get(k) { try { return JSON.parse(localStorage.getItem(k)); } catch (e) { return null; } }
+  function put(k, v) { try { localStorage.setItem(k, JSON.stringify(v)); } catch (e) {} }
+  wrap.dataset.size = get('cmass.cherry.size') || 'large';
+  wrap.querySelectorAll('[data-size]').forEach(function (b) {
+    if (b.tagName !== 'BUTTON') return;
+    b.addEventListener('click', function () { wrap.dataset.size = b.dataset.size; put('cmass.cherry.size', b.dataset.size); });
+  });
+  var shut = get('cmass.cherry.shut') || {};
+  wrap.querySelectorAll('details.ch-cat').forEach(function (d) {
+    if (shut[d.dataset.cat]) d.open = false;
+    d.addEventListener('toggle', function () { if (d.open) delete shut[d.dataset.cat]; else shut[d.dataset.cat] = 1; put('cmass.cherry.shut', shut); });
+  });
+  wrap.querySelectorAll('[data-all]').forEach(function (b) {
+    b.addEventListener('click', function () { wrap.querySelectorAll('details.ch-cat').forEach(function (d) { d.open = b.dataset.all === 'open'; }); });
+  });
+})();
+</script>
 <script src="/static/tables.js?v={{ ASSET_V }}"></script>
 <script src="/static/pager.js?v={{ ASSET_V }}"></script>
 </div>

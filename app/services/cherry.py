@@ -25,24 +25,31 @@ ITEM_MIN_KEY = "cherry:min"             # {type_id: minimum}
 CAT_MIN_KEY = "cherry:catmin"           # {category: default minimum}
 HULL_MIN_KEY = "cherry:hullmin"         # default minimum copies per hull
 KNOWN_KEY = "cherry:known"              # types ever seen (so "out of X" still shows)
+NEURO = "Neuro & Genetics"
 DEFAULT_CATS = {"FTLs": ["FTL"], "Core Temps": ["Core Temperature"], "Triggers": ["Trigger"],
-                "Genetics": ["Genetic"]}
+                NEURO: ["Genetic", "Neurolink Protection", "Neurolink Enhancer", "Programmable Purification"]}
 DEFAULT_HULL_MIN = 2                    # the alert fires when only one is left
 OTHER = "Other parts"
 UNSORTED = OTHER
+COMPONENTS = "Capital components"
+STRUCTURES = "Structures"
 
-# Hull classes, from the SDE group of what the blueprint makes.
+# Hull classes, from the SDE group of what the blueprint makes. A few hulls are placed by name
+# because their group is shared with ships that aren't capital hulls (or isn't what you'd expect).
 HULL_CLASSES = [
     ("Carriers", {"Carrier"}),
     ("Dreadnoughts", {"Dreadnought", "Lancer Dreadnought"}),
     ("Force Auxiliaries", {"Force Auxiliary"}),
-    ("Industrial", {"Freighter", "Industrial Command Ship", "Capital Industrial Ship"}),
+    ("Freighters", {"Freighter"}),
+    ("Industrial", {"Industrial Command Ship", "Capital Industrial Ship"}),
     ("Jump Freighters", {"Jump Freighter"}),
     ("Supers & Titans", {"Supercarrier", "Titan"}),
 ]
-INDUSTRIAL_NAMES = {"Avalanche"}
-COMPONENT_GROUP = "Capital Construction Components"
-COMPONENTS = "Capital components"
+NAME_CLASS = {"Avalanche": "Freighters", "Rorqual": "Industrial", "Orca": "Industrial",
+              "Bowhead": "Industrial", "Squall": "Industrial"}
+NOT_LISTED_UNOWNED = {"Industrial Command Ship"}    # groups that also hold small ships (Porpoise)
+COMPONENT_GROUP = "Capital Construction"
+STRUCTURE_CATEGORIES = {65, 66}
 
 
 # ------------------------------------------------------------------ settings helpers
@@ -62,7 +69,13 @@ def _put(db: Session, key: str, value) -> None:
 
 
 def cats(db: Session) -> dict[str, list[str]]:
-    return _get(db, CATS_KEY, None) or dict(DEFAULT_CATS)
+    saved = _get(db, CATS_KEY, None)
+    if not saved:
+        return dict(DEFAULT_CATS)
+    if "Genetics" in saved and NEURO not in saved:       # renamed: keep its place and words
+        saved = {(NEURO if k == "Genetics" else k): (v if k != "Genetics" else sorted(set(v) | set(DEFAULT_CATS[NEURO])))
+                 for k, v in saved.items()}
+    return saved
 
 
 def hull_min(db: Session) -> int:
@@ -226,14 +239,22 @@ def hull_groups(db: Session) -> list[dict]:
     rows = _rows(db)
     ded = _deductions(db)
     known = {int(x) for x in _get(db, KNOWN_KEY, [])}
-    bp_ids = {r.type_id for r in rows if r.kind in ("bpc", "bpo")} | known
+    groups = {g.group_id: g.name for g in db.scalars(select(SdeGroup))}
+    # every capital hull that can be built, so ones we've never held show as 0 too
+    want_groups = {g for _l, gs in HULL_CLASSES for g in gs} - NOT_LISTED_UNOWNED
+    gids = {gid for gid, n in groups.items() if n in want_groups}
+    hull_types = [t for t in db.scalars(select(SdeType).where(SdeType.published.is_(True))) if t.group_id in gids
+                  or t.name in NAME_CLASS]
+    unowned = dict(db.execute(select(SdeProduct.type_id, SdeProduct.blueprint_type_id)
+                              .where(SdeProduct.activity == "manufacturing",
+                                     SdeProduct.type_id.in_({t.type_id for t in hull_types}))).all()) if hull_types else {}
+    bp_ids = {r.type_id for r in rows if r.kind in ("bpc", "bpo")} | known | set(unowned.values())
     if not bp_ids:
         return []
     product = dict(db.execute(select(SdeProduct.blueprint_type_id, SdeProduct.type_id)
                               .where(SdeProduct.activity == "manufacturing",
                                      SdeProduct.blueprint_type_id.in_(bp_ids))).all())
     ptypes = {t.type_id: t for t in db.scalars(select(SdeType).where(SdeType.type_id.in_(set(product.values()))))}
-    groups = {g.group_id: g.name for g in db.scalars(select(SdeGroup))}
     per: dict[str, dict[int, dict]] = defaultdict(dict)
     default_min, item_min = hull_min(db), _get(db, ITEM_MIN_KEY, {})
     for bp in bp_ids:
@@ -267,9 +288,11 @@ def hull_groups(db: Session) -> list[dict]:
             hulls = sorted(per[label].values(), key=lambda h: (h["count"] == 0, -h["count"], h["name"]))
             for h in hulls:
                 h["boxes"] = sorted(h["boxes"].items(), key=lambda kv: -kv[1])
-                h["state"] = "out" if h["count"] == 0 else ("low" if h["min"] and h["count"] < h["min"] else "ok")
+                seen = h["bp_id"] in known or h["count"] or h["originals"] or h["contracted"]
+                h["state"] = ("never" if not seen else "out") if h["count"] == 0 else (
+                    "low" if h["min"] and h["count"] < h["min"] else "ok")
             out.append({"label": label, "total": sum(h["count"] for h in hulls), "hulls": hulls,
-                        "low": sum(1 for h in hulls if h["state"] != "ok")})
+                        "low": sum(1 for h in hulls if h["state"] in ("low", "out"))})
     return out
 
 
@@ -279,27 +302,35 @@ def _deductions(db: Session) -> dict[tuple[int, str], int]:
 
 
 def _hull_class(group: str | None, product_name: str) -> str | None:
+    if product_name in NAME_CLASS:
+        return NAME_CLASS[product_name]
     for label, groups in HULL_CLASSES:
         if group in groups:
             return label
-    return "Industrial" if product_name in INDUSTRIAL_NAMES else None
+    return None
 
 
 # ------------------------------------------------------------------ parts and stock rules
 
-def category_of(name: str, type_id: int, group: str, cat_map: dict, item_cat: dict) -> str:
+def category_of(name: str, type_id: int, group: str, cat_id: int | None, cat_map: dict, item_cat: dict) -> str:
+    """Your own choice first; then what the thing really is (capital components, structures);
+    then the keywords. Group and category are those of what a blueprint makes."""
     chosen = item_cat.get(str(type_id))
-    if chosen and (chosen in cat_map or chosen in (OTHER, COMPONENTS)):
+    if chosen and (chosen in cat_map or chosen in (OTHER, COMPONENTS, STRUCTURES)):
         return chosen
+    if COMPONENT_GROUP in group:
+        return COMPONENTS
+    if cat_id in STRUCTURE_CATEGORIES or group.startswith("Structure") or "Standup" in name:
+        return STRUCTURES
     low = name.lower()
     for cat, words in cat_map.items():
         if any(w and w.lower() in low for w in words):
             return cat
-    return COMPONENTS if group == COMPONENT_GROUP else OTHER
+    return OTHER
 
 
 def parts(db: Session) -> list[dict]:
-    """Stock by item type (blueprint copies and hulls excluded) with category and minimum."""
+    """Stock by item type (hull copies excluded) with category and minimum."""
     rows = _rows(db)
     have: dict[int, int] = defaultdict(int)
     where: dict[int, dict[str, int]] = defaultdict(lambda: defaultdict(int))
@@ -312,28 +343,33 @@ def parts(db: Session) -> list[dict]:
     item_cat, cat_map = _get(db, ITEM_CAT_KEY, {}), cats(db)
     ids = (set(have) | {int(k) for k in item_min} | set(_get(db, KNOWN_KEY, []))) - hulls
     names = type_names(db, ids)
-    types = {t.type_id: t for t in db.scalars(select(SdeType).where(SdeType.type_id.in_(ids)))}
+    made = dict(db.execute(select(SdeProduct.blueprint_type_id, SdeProduct.type_id)
+                           .where(SdeProduct.activity == "manufacturing", SdeProduct.blueprint_type_id.in_(ids))).all()) if ids else {}
+    types = {t.type_id: t for t in db.scalars(select(SdeType).where(SdeType.type_id.in_(ids | set(made.values()))))}
     gnames = {g.group_id: g.name for g in db.scalars(select(SdeGroup))}
     out = []
     for t in ids:
         name = names.get(t, f"Type {t}")
-        grp = gnames.get(types[t].group_id, "") if t in types else ""
-        cat = category_of(name, t, grp, cat_map, item_cat)
+        eff = types.get(made.get(t, t))           # a blueprint is sorted by what it makes
+        grp = gnames.get(eff.group_id, "") if eff else ""
+        cat = category_of(name, t, grp, eff.category_id if eff else None, cat_map, item_cat)
         own = item_min.get(str(t))
         minimum = int(own) if own not in (None, "") else int(cat_min.get(cat) or 0)
         gone = ded.get((t, "item"), 0)
         qty = max(0, have.get(t, 0) - gone)
-        out.append({"type_id": t, "name": name, "category": cat, "have": qty, "contracted": gone, "min": minimum, "own_min": own,
+        out.append({"type_id": t, "name": name, "category": cat, "have": qty, "contracted": gone,
+                    "min": minimum, "own_min": own,
                     "low": bool(minimum) and qty < minimum, "bp": name.endswith("Blueprint"),
                     "boxes": sorted(where[t].items(), key=lambda kv: -kv[1])})
-    out.sort(key=lambda p: (p["category"] == OTHER, p["category"], not p["low"], p["name"]))
+    order = [COMPONENTS, *cat_map, STRUCTURES, OTHER]
+    out.sort(key=lambda p: (order.index(p["category"]) if p["category"] in order else 50, not p["low"], p["name"]))
     return out
 
 
 def part_groups(db: Session) -> list[dict]:
-    by: dict[str, list[dict]] = defaultdict(list)
-    for p in parts(db):
-        by[p["category"]].append(p)
+    by: dict[str, list[dict]] = {}
+    for p in parts(db):                      # parts() is already in display order
+        by.setdefault(p["category"], []).append(p)
     return [{"label": c, "rows": items, "have": sum(p["have"] for p in items),
              "low": sum(1 for p in items if p["low"])} for c, items in by.items()]
 
@@ -345,7 +381,7 @@ def low_parts(db: Session) -> list[dict]:
     out = [p for p in parts(db) if p["low"]]
     for g in hull_groups(db):
         for h in g["hulls"]:
-            if h["state"] != "ok":
+            if h["state"] in ("low", "out"):
                 out.append({"type_id": h["type_id"], "name": f"{h['name']} hull copies", "category": g["label"],
                             "have": h["count"], "min": h["min"], "low": True})
     return out
@@ -359,7 +395,7 @@ def save_rules(db: Session, form: dict) -> None:
         for line in str(form["cats"]).splitlines():
             name, _, words = line.partition(":")
             name = name.strip()
-            if name and name not in (OTHER, COMPONENTS):
+            if name and name not in (OTHER, COMPONENTS, STRUCTURES):
                 cat_map[name] = [w.strip() for w in words.split(",") if w.strip()]
         _put(db, CATS_KEY, cat_map or dict(DEFAULT_CATS))
     cat_min = _get(db, CAT_MIN_KEY, {})
