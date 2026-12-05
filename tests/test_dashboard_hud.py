@@ -23,12 +23,12 @@ def test_dashboard_shows_the_hud_with_presets_and_the_live_counts(client, seeded
 
 
 def test_every_hud_rule_is_scoped_to_the_dashboard_wrapper():
-    css = re.sub(r"/\*.*?\*/", "", (APP / "static" / "hud.css").read_text(), flags=re.S)
+    css = re.sub(r"/\*.*?\*/", "", (APP / "static" / "hud.css").read_text(), flags=re.S).replace("@layer hudtip {", "")
     selectors = [s.strip() for block in re.findall(r"([^{}]+)\{", css) for s in block.split(",") if s.strip()]
     assert selectors and all(s.startswith(".hud") for s in selectors)
     assert not [s for s in selectors if not re.match(r"^\.hud(\s|$|[.:\[])", s)]
     users = [p.name for p in (APP / "templates").rglob("*.html") if "hud.css" in p.read_text()]
-    assert sorted(users) == ["dashboard.html", "home.html", "industry_jobs.html", "industry_slots.html"]
+    assert sorted(users) == sorted(["dashboard.html", "home.html", "industry_jobs.html", "industry_slots.html", "market.html", "pi.html", "industry_assets.html", "industry_materials.html", "industry_ships.html", "industry_blueprints.html", "hauls.html", "characters.html", "settings_notifications.html", "system.html", "logs.html"])
 
 
 def test_home_keeps_its_layout_and_data_in_the_hud_look(client, seeded):
@@ -47,7 +47,7 @@ def test_home_keeps_its_layout_and_data_in_the_hud_look(client, seeded):
 
 def test_hud_pages_follow_the_text_and_hover_rules(client, seeded):
     """Design spec: no native title= tooltips, no explainer paragraphs, short labels."""
-    for name in ("dashboard.html", "home.html", "industry_jobs.html", "industry_slots.html"):
+    for name in ("dashboard.html", "home.html", "industry_jobs.html", "industry_slots.html", "market.html", "pi.html", "industry_assets.html", "industry_materials.html", "industry_ships.html", "industry_blueprints.html", "hauls.html", "characters.html", "settings_notifications.html", "system.html", "logs.html"):
         src = (APP / "templates" / name).read_text()
         assert "title=" not in src.replace("{% block title", ""), name
         assert not re.search(r'class="[^"]*\b(small muted|muted small)\b[^"]*"[^>]*>[^<{]{40,}', src), name

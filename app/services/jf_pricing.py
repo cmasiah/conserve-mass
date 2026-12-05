@@ -177,13 +177,13 @@ COMPETITOR_ROUTES: list[tuple[str, str, float]] = [
     ("AC2E-3", "C-N4OD", 43_888_800), ("B32-14", "C-N4OD", 30_000_000), ("3WE-KY", "C-N4OD", 37_124_000),
     ("K8L-X7", "C-N4OD", 35_017_600), ("Y-2ANO", "C-N4OD", 91_916_800),
     ("RE-C26", "6F-H3W", 49_865_600), ("YZS5-4", "YVBE-E", 51_982_400),
-    ("9-V00Q", "NDH-NV", 50_947_200),
+    ("9-VOOQ", "NDH-NV", 50_947_200),
 ]
 # Volume (m3) behind a built-in quote, where known. Shown on the Quote page so a volume effect
 # can be spotted; the price model doesn't use it yet (one route, AC2E-3, read the same from 5k to
 # 230k m3, but that is a single route).
 COMPETITOR_VOLUMES: dict = {frozenset(("b32-14", "c-n4od")): 55_000, frozenset(("y-2ano", "c-n4od")): 100_000,
-                            frozenset(("9-v00q", "ndh-nv")): 300_000}
+                            frozenset(("9-vooq", "ndh-nv")): 300_000}
 ROUTES_KEY = "jfq:competitor_routes"
 
 

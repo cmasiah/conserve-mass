@@ -202,3 +202,30 @@
 .hud.flat .card.stat .value { font-variant-numeric: tabular-nums; font-family: ui-monospace, "SF Mono", Menlo, Consolas, monospace; }
 .hud.flat .card.stat .label { text-transform: uppercase; letter-spacing: .12em; font-size: .72rem; color: var(--hud-dim); }
 .hud.flat .remote-tag.wb { position: relative; }
+
+/* Market (flat) */
+.hud.flat .mkt-kpis .kpi { background: var(--hud-glass); border: 1px solid var(--hud-line); }
+.hud.flat .mkt-kpis .kpi-v { font-family: ui-monospace, "SF Mono", Menlo, Consolas, monospace; }
+.hud.flat .mkt-kpis .kpi-l { text-transform: uppercase; letter-spacing: .12em; font-size: .72rem; color: var(--hud-dim); }
+.hud.flat .mkt-table tr.beaten td:first-child { box-shadow: inset 3px 0 0 var(--hud-red); }
+.hud.flat .card { background: transparent; border: 0; padding: 0; box-shadow: none; }
+.hud.flat th.wb { position: relative; }
+.hud.flat th.wb .wb-tip { text-transform: none; letter-spacing: 0; font-weight: 400; }
+.hud.flat th.wb:hover .wb-tip { display: block; }
+/* Planets (glass) */
+.hud .pi-row { border-top: 1px solid rgba(56, 189, 248, .12); }
+.hud .pi-ready { position: relative; }
+.hud .pi-ready:hover .wb-tip { display: block; bottom: auto; top: calc(100% + 4px); }
+.hud .pi-bar { background: rgba(148, 163, 184, .15); border-color: var(--hud-line); }
+.hud .pi-bar > span { background: linear-gradient(90deg, rgba(56, 189, 248, .5), var(--hud-cyan)); box-shadow: 0 0 10px rgba(56, 189, 248, .45); }
+.hud .pi-col { background: var(--hud-glass); -webkit-backdrop-filter: blur(8px); backdrop-filter: blur(8px); border-color: var(--hud-line); }
+.hud .pi-col.stopped { border-color: rgba(248, 113, 113, .6); box-shadow: 0 0 14px rgba(248, 113, 113, .15); }
+.hud .pi-col .ex span:last-child, .hud .pi-who strong { font-variant-numeric: tabular-nums; font-family: ui-monospace, "SF Mono", Menlo, Consolas, monospace; }
+
+/* Hover text on the table pages: anything carrying data-tip shows it on hover (replaces the browser's title tooltip). */
+@layer hudtip { .hud [data-tip] { position: relative; } }  /* layered: any page rule that positions the element still wins */
+.hud [data-tip]:hover::after { content: attr(data-tip); position: absolute; left: 50%; transform: translateX(-50%); top: calc(100% + 6px); z-index: 60;
+  width: max-content; max-width: 280px; white-space: pre-line; text-align: left; padding: .3rem .6rem; border-radius: 8px; font-size: .78rem; font-weight: 400;
+  font-style: normal; letter-spacing: 0; text-transform: none; line-height: 1.4; background: #0b1220; border: 1px solid var(--hud-line); color: var(--hud-text); pointer-events: none; }
+
+.hud .char-tabs a { display: inline-block; }
