@@ -15,6 +15,7 @@
   <span class="mat-total" data-tip="Everything listed below at Jita buy (sell, or CCP's average, where there's no buy order)">
     <span class="muted small">Tied up</span> <strong>{{ grand | isk }}</strong>{% if pricing %} <span class="muted small">· updating prices…</span>{% endif %}</span>
   <span class="spacer"></span>
+  <button type="button" class="shop-toggle switch-tg" role="switch" aria-pressed="{{ 'true' if shop_mode else 'false' }}" data-tip="Show min / max, and what to buy or sell"><span class="sw"></span>Min / Max</button>
   <a class="btn" href="/industry/assets">← Assets</a>
   {{ sync_now(sync_feeds, "/industry/sync-now", csrf, now, back="/industry/materials", only=["Assets"]) }}
 </div>
@@ -54,7 +55,7 @@
 {# Shopping list: a side panel, like Projects on Manufacturing. #}
 {% from "partials/dock.html" import dock %}
 {% set dock_tabs %}
-<button type="button" class="dock-tab" data-dock="shop" data-tip="Buy and sell lists, copy buttons and stock levels"><span class="dock-tab-l">🛒 Shopping list</span>{% if shopping %}<span class="dock-tab-n">{{ shopping | length }}</span>{% endif %}</button>
+<button type="button" class="dock-tab" data-dock="shop" data-tip="Buy and sell lists, copy buttons and stock levels"><span class="dock-tab-l">🛒 Shopping list</span>{% if shopping or selling %}<span class="dock-tab-n">{{ (shopping | length) + (selling | length) }}</span>{% endif %}</button>
 {% endset %}
 {% call dock("Shopping list", dock_tabs) %}
     <section class="dock-pane" data-pane-id="shop">
@@ -163,7 +164,7 @@ An item in several stockpiles shows all together; open it to set each one">Min /
     const root = document.getElementById('materials');
     const on = !root.classList.contains('shop-mode');
     root.classList.toggle('shop-mode', on);
-    btn.setAttribute('aria-pressed', on);
+    document.querySelectorAll('.shop-toggle').forEach(b => b.setAttribute('aria-pressed', on));
     const u = new URL(location.href);
     if (on) u.searchParams.set('mode', 'shop'); else u.searchParams.delete('mode');
     history.replaceState(null, '', u);

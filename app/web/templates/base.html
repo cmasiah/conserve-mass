@@ -166,9 +166,11 @@
   document.querySelectorAll('.nav-group, #nav-fold').forEach(b => b.addEventListener('click', () => setTimeout(edges, 260)));
   wrap.querySelectorAll('.nav-more').forEach(b => b.addEventListener('click', () =>
     nav.scrollBy({ top: b.dataset.dir * nav.clientHeight * 0.7, behavior: 'smooth' })));
-  // Keep the current page's link in view on load.
-  const act = nav.querySelector('.nav-item.active');
-  if (act && nav.scrollHeight > nav.clientHeight) act.scrollIntoView({ block: 'nearest' });
+  // The menu stays exactly where you left it when a page loads: remember its scroll position.
+  try { nav.scrollTop = +sessionStorage.getItem('cmass.navTop') || 0; } catch (e) {}
+  const keep = () => { try { sessionStorage.setItem('cmass.navTop', nav.scrollTop); } catch (e) {} };
+  nav.addEventListener('scroll', keep, { passive: true });
+  addEventListener('pagehide', keep);
   edges();
 })();
 </script>

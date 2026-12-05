@@ -1405,7 +1405,7 @@ def test_tasks_live_in_the_side_dock_and_follow_the_plan(client, seeded, monkeyp
     page = client.get("/industry/manufacturing").text
     # One home: the dock's Tasks tab and pane; the old Production section is gone.
     assert 'data-dock="tasks"' in page and 'data-pane-id="tasks"' in page and '<section class="card" id="tasks"' not in page
-    assert "dock-tab beckon" in page
+    assert "beckon" not in page                 # no glow or bounce; the tab just carries its count
     tasks = {t.kind: t for t in seeded.scalars(select(MfgTask))}
     assert {"shop", "bp"} <= set(tasks) and tasks["shop"].status == "open"
     n_tasks = len(list(seeded.scalars(select(MfgTask))))
@@ -1426,7 +1426,7 @@ def test_tasks_live_in_the_side_dock_and_follow_the_plan(client, seeded, monkeyp
     seeded.expire_all()
     assert not list(seeded.scalars(select(MfgTask).where(MfgTask.status == "open")))
     page = client.get("/industry/manufacturing").text
-    assert "dock-tab beckon" not in page
+    assert "beckon" not in page
 
 
 def test_next_button_goes_where_the_work_is(client, seeded, monkeypatch):

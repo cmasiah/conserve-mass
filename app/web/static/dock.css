@@ -64,10 +64,10 @@ body.with-nav aside.side { z-index: 50; }
 @keyframes dock-nudge { 0%, 100% { transform: translate(-22px, -50%); } 30% { transform: translate(2px, -50%); } 55% { transform: translate(-8px, -50%); } 75% { transform: translate(0, -50%); } }
 .dock.open .dock-tabs { left: var(--dock-w); }
 .dock-tab { writing-mode: vertical-rl; display: flex; align-items: center; gap: 6px; padding: 12px 6px; font-size: 11.5px;
-  font-weight: 700; letter-spacing: .08em; color: var(--accent); background: rgba(15,19,26,.95);
+  font-weight: 700; letter-spacing: .08em; color: var(--accent); background: #0f131a;
   border: 1px solid rgba(232,163,60,.45); border-left: 0; border-radius: 0 12px 12px 0;
   box-shadow: 4px 4px 14px rgba(0,0,0,.45); cursor: pointer; transition: background .15s, color .15s, box-shadow .15s; }
-.dock-tab:hover { background: rgba(232,163,60,.12); box-shadow: 4px 4px 16px rgba(0,0,0,.5), 0 0 12px rgba(232,163,60,.2); }
+.dock-tab:hover { background: #2b2417; box-shadow: 4px 4px 16px rgba(0,0,0,.5), 0 0 12px rgba(232,163,60,.2); }
 .dock-tab.on { background: var(--accent); color: #141414; border-color: var(--accent); }
 .dock-tab-n { writing-mode: horizontal-tb; font-size: 10px; padding: 0 5px; border-radius: 999px; background: var(--accent); color: #111; }
 .dock-tab.on .dock-tab-n { background: #141414; color: var(--accent); }
@@ -102,19 +102,6 @@ body.with-nav aside.side { z-index: 50; }
 .dock-pin + .dock-tab { border-top-right-radius: 12px; }
 .dock-tab:last-child { border-bottom-right-radius: 12px; }
 
-/* Tasks waiting: the tab stays out and keeps inviting a click until the list is clear */
-.dock-tabs:has(.dock-tab.beckon) { transform: translate(0, -50%); }
-.dock-tab.beckon { animation: dock-beckon 2.2s ease-in-out infinite; color: #ffd9a0; }
-.dock-tab.beckon .dock-tab-n { animation: dock-beckon-n 2.2s ease-in-out infinite; }
-@keyframes dock-beckon {
-  0%, 100% { box-shadow: 4px 4px 14px rgba(0,0,0,.45), 0 0 0 rgba(232,163,60,0); background: rgba(15,19,26,.95); transform: translateX(0); }
-  45% { box-shadow: 4px 4px 14px rgba(0,0,0,.45), 0 0 18px rgba(232,163,60,.75); background: rgba(232,163,60,.22); transform: translateX(7px); }
-  70% { transform: translateX(2px); }
-}
-@keyframes dock-beckon-n { 0%, 100% { transform: scale(1); } 45% { transform: scale(1.3); } }
-.dock-tab.beckon.on { animation: none; transform: none; }
-@media (prefers-reduced-motion: reduce) { .dock-tab.beckon, .dock-tab.beckon .dock-tab-n { animation: none; box-shadow: 0 0 12px rgba(232,163,60,.55); } }
-
 /* Tasks pane */
 .task-list { display: flex; flex-direction: column; gap: 8px; }
 .dock .task { display: flex; flex-direction: column; gap: 8px; padding: 10px 12px; border-radius: 14px;
@@ -122,4 +109,17 @@ body.with-nav aside.side { z-index: 50; }
 .dock .task.done { flex-direction: row; justify-content: space-between; align-items: center; opacity: .75; }
 .dock .task-act { display: flex; gap: 6px; flex-wrap: wrap; align-items: center; }
 .dock .task-items { margin: 4px 0 0; padding-left: 18px; columns: 1; }
-.dock-tab.beckon:hover { animation-play-state: paused; }
+
+/* A dock swapped in after a background save appears in its open state at once. */
+.dock.instant, .dock.instant * { transition: none !important; animation: none !important; }
+/* Number rows in a pane: label on the left, box (and its unit) in one right-hand column. */
+.dock .dock-num { display: grid; grid-template-columns: 1fr 108px; align-items: center; gap: 10px; }
+.dock .dock-in { display: grid; grid-template-columns: 64px 36px; align-items: center; gap: 6px; justify-self: end; }
+.dock .dock-in input { width: 64px; box-sizing: border-box; text-align: right; }
+.dock .dock-in i { font-style: normal; color: var(--muted, #8a94a3); font-size: 12px; }
+
+/* A hover tip on a vertical tab reads left to right, beside the tab. */
+.dock-tab[data-tip] { position: relative; }
+.dock-tab[data-tip]:hover::after { content: attr(data-tip); writing-mode: horizontal-tb; position: absolute; left: calc(100% + 8px); top: 50%;
+  transform: translateY(-50%); z-index: 80; white-space: nowrap; padding: 6px 10px; border-radius: 8px; background: #0f131a; color: #e8edf5;
+  border: 1px solid rgba(232,163,60,.45); font-size: 12px; font-weight: 500; letter-spacing: 0; text-transform: none; pointer-events: none; }

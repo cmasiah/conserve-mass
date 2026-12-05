@@ -39,7 +39,15 @@
   window.cmassDock = { show };
   // After a save a page swaps its content in place: paint the new dock the same way.
   let last = null;
-  new MutationObserver(() => { const d = dock(); if (d && d !== last) { last = d; paint(); } })
+  new MutationObserver(() => {
+    const d = dock();
+    if (d && d !== last) {
+      last = d;
+      d.classList.add('instant');          // a swapped-in dock appears already open: no slide, no re-animation
+      paint();
+      requestAnimationFrame(() => requestAnimationFrame(() => d.classList.remove('instant')));
+    }
+  })
     .observe(document.body, { childList: true, subtree: true });
   last = dock(); paint();
 })();
@@ -73,7 +81,7 @@
   t.classList.add('peek-out');
   setTimeout(() => { const x = tabs(); if (x) x.classList.remove('peek-out'); }, 60000);
   setInterval(() => {
-    const x = tabs(); if (!x || pinned || x.closest('.dock.open') || x.querySelector('.beckon')) return;
+    const x = tabs(); if (!x || pinned || x.closest('.dock.open')) return;
     x.classList.remove('nudge'); void x.offsetWidth; x.classList.add('nudge');
   }, 180000);
 })();
