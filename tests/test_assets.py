@@ -491,6 +491,12 @@ def test_ship_browser_finds_cyno_ships_and_splits_fit_from_cargo(client, db):
     assert 'class="card fit-card"' in a and "Fitted" in a and "Carried" in a and "Cynosural Field Generator I" in a
     # The sidebar has its own Assets section with Ships under it.
     assert 'data-sec="assets"' in a and 'href="/industry/ships"' in a
+    # Click a ship: a fit window with each module on its slot, and the cargo underneath.
+    assert 'data-fit="500"' in page
+    win = client.get("/industry/ships/500/fit").text
+    assert "fw-ring" in win and win.count('class="fw-slot') == 2 and "Cynosural Field Generator I" in win
+    assert "Liquid Ozone" in win and "450" in win and "Cargo hold" in win
+    assert client.get("/industry/ships/424242/fit").status_code == 404
 
 
 def test_materials_shopping_list_lives_in_a_side_panel(client, db):
@@ -532,3 +538,4 @@ def test_every_table_is_sortable_or_says_why_not():
                 bad.append(f.name)
     assert not bad, f"tables neither sortable nor marked data-nosort: {bad}"
     assert "tbody tr:hover > :first-child::before" in Path("app/web/static/app.css").read_text()   # the hover box
+

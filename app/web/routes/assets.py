@@ -418,6 +418,50 @@ def ship_list(db: Session, ctx: dict, who: str = "") -> list[dict]:
     return sorted(out, key=lambda x: (x["type"].lower(), x["name"].lower()))
 
 
+# Clock positions on the in-game ring (degrees clockwise from 12 o'clock): (flag prefix, label,
+# first slot's angle, step per slot, radius %). Highs run 12 -> ~2, mids from 2 past 3, lows start
+# at 6 and climb back toward 4, rigs sit at 10 heading toward 9, subsystems inside near 11.
+RING = (("HiSlot", "High", 0, 7, 45), ("MedSlot", "Mid", 60, 7, 45), ("LoSlot", "Low", 180, -7, 45),
+        ("RigSlot", "Rig", 300, -7, 45), ("SubSystemSlot", "Subsystem", 322, 8, 33))
+
+
+def ship_ring(db: Session, ship_id: int) -> list[dict]:
+    """Fitted items placed around the ship like the in-game fitting window: each bank has
+    fixed positions on the ring, so a slot keeps its place. Loaded ammo / scripts ride along."""
+    import math
+    rows = db.execute(select(Asset.type_id, Asset.quantity, Asset.location_flag)
+                      .where(Asset.location_id == ship_id)).all()
+    names = svc.type_names(db, {r.type_id for r in rows})
+    out = []
+    for prefix, label, a0, step, rad in RING:
+        slots: dict[int, list] = {}
+        for r in rows:
+            f = r.location_flag or ""
+            if f.startswith(prefix) and f[len(prefix):].isdigit():
+                slots.setdefault(int(f[len(prefix):]), []).append(r)
+        for idx, items in sorted(slots.items()):
+            items.sort(key=lambda r: r.quantity)          # the module (1) first, loaded charges after
+            mod, extra = items[0], items[1:]
+            ang = math.radians(a0 + step * idx)
+            out.append({"bank": label, "idx": idx, "type_id": mod.type_id,
+                        "name": names.get(mod.type_id, f"Type {mod.type_id}"),
+                        "charge": ", ".join(f"{names.get(x.type_id, x.type_id)} x{x.quantity:,}" for x in extra),
+                        "x": round(50 + rad * math.sin(ang), 2), "y": round(50 - rad * math.cos(ang), 2)})
+    return out
+
+
+@router.get("/ships/{item_id}/fit")
+def ship_fit(request: Request, item_id: int, db: Session = Depends(get_db)):
+    """The fit pop-up for one assembled ship (loaded into a dialog on the Ships page)."""
+    from fastapi import HTTPException
+    a = db.scalar(select(Asset).where(Asset.item_id == item_id, Asset.is_singleton.is_(True)))
+    ctx = _context(db)
+    row = next((r for r in ship_list(db, ctx, "") if r["item_id"] == item_id), None) if a else None
+    if not row:
+        raise HTTPException(404)
+    return render(request, "ship_fit.html", r=row, ring=ship_ring(db, item_id))
+
+
 @router.get("/ships")
 def ships_page(request: Request, q: str = "", cyno: str = "", who: str = "", system: str = "",
                db: Session = Depends(get_db)):

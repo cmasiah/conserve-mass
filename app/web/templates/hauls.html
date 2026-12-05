@@ -41,7 +41,7 @@
     <tbody>
     {% for c in inbox %}
       <tr><td class="small">{{ c.date_issued | delta(now) }}</td>
-        <td>{{ c.from_name }}{% if c.via_name %} <span class="small muted">via {{ c.via_name }}</span>{% endif %}</td>
+        <td><a href="/contracts/{{ c.contract_id }}" class="cwin-open" data-cwin="{{ c.contract_id }}" data-tip="Open it like the in-game contract window">{{ c.from_name }}</a>{% if c.via_name %} <span class="small muted">via {{ c.via_name }}</span>{% endif %}</td>
         <td class="small">{{ c.start_location.name if c.start_location else '?' }}</td>
         <td class="num">{{ c.volume_m3 | m3 }}</td>
         <td class="num">{% if c.price_isk %}asks {{ c.price_isk | isk }}{% elif c.reward_isk %}pays {{ c.reward_isk | isk }}{% else %}0{% endif %}</td>
@@ -117,6 +117,23 @@
 </details>
 {% endif %}
 {% endif %}
+<dialog id="cwin-dlg" class="cwin-dlg"></dialog>
+<script>
+(() => {
+  const dlg = document.getElementById('cwin-dlg');
+  document.addEventListener('click', async e => {
+    const b = e.target.closest('[data-cwin]');
+    if (b) {
+      e.preventDefault();
+      const r = await fetch('/contracts/' + b.dataset.cwin + '/window');
+      dlg.innerHTML = r.ok ? await r.text() : '<div class="cwin"><p class="cwin-dim">Could not load the contract.</p><button type="button" class="cwin-btn" data-cwin-close>Close</button></div>';
+      if (!dlg.open) dlg.showModal();
+      return;
+    }
+    if (e.target.closest('[data-cwin-close]') || e.target === dlg) dlg.close();
+  });
+})();
+</script>
 <script src="/static/tables.js?v={{ ASSET_V }}"></script>
 </div>
 {% endblock %}

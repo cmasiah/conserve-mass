@@ -306,3 +306,32 @@ body.sanitized .px { display: none; }
 .fatigue-box { margin: 10px 0 4px; padding: 8px 12px; border: 1px solid var(--line); border-radius: var(--radius); background: var(--panel-2); }
 .fatigue-box p { margin: 4px 0; }
 .fatigue-tip { color: var(--text); }
+
+/* Contract pop-up: laid out like the in-game window */
+.cwin-dlg { border: 1px solid #3a3f47; border-radius: 4px; padding: 0; background: #14171b; color: #c9ccd1; width: min(560px, 94vw); box-shadow: 0 20px 60px rgba(0, 0, 0, .7); }
+.cwin-dlg::backdrop { background: rgba(0, 0, 0, .55); }
+.cwin { padding: 0 1.1rem 1rem; font-size: .88rem; }
+.cwin-head { display: flex; align-items: center; gap: .7rem; margin: 0 -1.1rem .8rem; padding: .7rem 1.1rem; background: #1d2126; border-bottom: 1px solid #2c3036; }
+.cwin-ico { font-size: 1.8rem; }
+.cwin-title { flex: 1; font-size: 1rem; color: #e6e8eb; }
+.cwin-type { color: #9aa0a8; }
+.cwin-x { background: none; border: 0; color: #9aa0a8; font-size: 1rem; cursor: pointer; }
+.cwin-info { display: grid; grid-template-columns: 8.5rem 1fr; gap: .2rem .8rem; margin: 0 0 .9rem; }
+.cwin-info dt { color: #e6e8eb; font-weight: 700; }
+.cwin-info dd { margin: 0; }
+.cwin-hi { font-weight: 700; color: #e6e8eb; }
+.cwin-dim { color: #8a9099; font-weight: 400; }
+.cwin-red { color: #e5484d; font-weight: 700; }
+.cwin-green { color: #3fb950; font-weight: 700; }
+.cwin-pay { padding: .6rem 0; border-top: 1px solid #2c3036; border-bottom: 1px solid #2c3036; margin-bottom: .8rem; font-weight: 700; }
+.cwin-lab { color: #e6e8eb; margin-right: .9rem; }
+.cwin-sec { margin: .4rem 0 .3rem; font-size: .95rem; }
+.cwin-items { width: 100%; border-collapse: collapse; margin-bottom: .6rem; }
+.cwin-items th { text-align: left; color: #9aa0a8; font-weight: 400; padding: .25rem .4rem; border-bottom: 1px solid #2c3036; }
+.cwin-items td { padding: .3rem .4rem; }
+.cwin-items .num { text-align: right; }
+.cwin-name { color: #e6e8eb; }
+.cwin-foot { display: flex; align-items: center; justify-content: space-between; margin-top: 1rem; }
+.cwin-link { color: #7aa7d9; font-size: .8rem; }
+.cwin-btn { background: #1d2126; border: 1px solid #3a3f47; color: #e6e8eb; padding: .4rem 1.6rem; border-radius: 3px; cursor: pointer; }
+.cwin-btn:hover { border-color: #5b8fd0; }

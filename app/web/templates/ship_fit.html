@@ -1,0 +1,28 @@
+<div class="fitwin">
+  <div class="fw-head"><div><strong class="fw-type">{{ r.type }}</strong>{% if r.name %} <span class="fw-name">{{ r.name }}</span>{% endif %}
+      <div class="small muted">{{ r.system or '—' }} · {{ r.place }}{% if r.inside %} › {{ r.inside }}{% endif %} · {{ r.owner }}</div></div>
+    <button type="button" class="fw-x" data-fit-close aria-label="Close">✕</button></div>
+  <div class="fw-body">
+    <div class="fw-ring">
+      <img class="fw-ship" src="https://images.evetech.net/types/{{ r.type_id }}/render?size=512" alt="{{ r.type }}" width="300" height="300">
+      {% for s in ring %}
+      <span class="fw-slot fw-{{ s.bank | lower }}" style="left: {{ s.x }}%; top: {{ s.y }}%" data-tip="{{ s.bank }} slot {{ s.idx + 1 }}: {{ s.name }}{% if s.charge %}
+Loaded: {{ s.charge }}{% endif %}"><img src="https://images.evetech.net/types/{{ s.type_id }}/icon?size=64" width="22" height="22" alt="{{ s.name }}"></span>
+      {% endfor %}
+    </div>
+    <div class="fw-list">
+      <h4>Fitted</h4>
+      {% for g, items in r.fitted %}<div class="fit-grp"><span class="muted small">{{ g }}</span>
+        {% for t, n, qty in items %}<div class="fw-line"><img src="https://images.evetech.net/types/{{ t }}/icon?size=32" width="22" height="22" alt=""> {{ n }}{% if qty > 1 %} <span class="muted">×{{ qty }}</span>{% endif %}</div>{% endfor %}</div>
+      {% else %}<div class="small muted">Nothing fitted.</div>{% endfor %}
+    </div>
+  </div>
+  <div class="fw-cargo">
+    <h4>Cargo &amp; bays</h4>
+    {% for g, items in r.carried %}<div class="fit-grp"><span class="muted small">{{ g }}</span>
+      {% for t, n, qty in items %}<div class="fw-line"><img src="https://images.evetech.net/types/{{ t }}/icon?size=32" width="22" height="22" alt=""> {{ n }} <span class="muted">×{{ '{:,}'.format(qty) }}</span></div>{% endfor %}</div>
+    {% else %}<div class="small muted">Empty holds.</div>{% endfor %}
+  </div>
+  <div class="fw-foot"><a class="small" href="/industry/assets?site={{ r.site_id }}&container={{ r.item_id }}&ships=show">Open in Assets →</a>
+    <button type="button" class="btn small" data-fit-close>Close</button></div>
+</div>

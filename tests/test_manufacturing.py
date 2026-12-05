@@ -1852,3 +1852,34 @@ def test_splitting_jobs_over_days_spreads_runs_and_shows_what_it_costs(client, s
     st = mfg.settings(seeded)
     assert st["reaction_split_days"] == 0.0 and st["mfg_split_days"] == 2.0
     assert "reaction_split_days" in client.get("/industry/manufacturing?tab=settings").text
+
+
+def test_job_sheet_lists_every_job_per_character_and_follows_the_split(client, seeded, monkeypatch):
+    from tests.test_db_locking import CHARS
+    from app.models import Character
+    from app.services import mfg, mfg_slots
+    from app.web.routes.manufacturing import _job_sheet
+    csrf = _naglfar_x2(client, seeded, monkeypatch)
+    for cid in CHARS:
+        seeded.get(Character, cid).track_slots = True
+    _skills(seeded, CHARS[0], {"Industry": 5, "Advanced Industry": 5, "Mass Production": 1, "Reactions": 5,
+                               "Capital Ship Construction": 3})
+    client.post("/industry/manufacturing/add", data={"csrf": csrf, "type_id": PART, "units": "4000", "me": "0", "te": "0"})
+    seeded.commit()
+
+    def sheet():
+        seeded.expire_all()
+        res = mfg.compute(seeded, mfg.project_data(mfg.draft(seeded)))
+        return res, _job_sheet(res, mfg_slots.plan_slots(seeded, res.plan, res.names))
+    res, one = sheet()
+    reacts = lambda sh: [l for p in sh["people"] for l in p["jobs"] if l["activity"] == "reaction"]
+    assert one["count"] >= 3 and reacts(one)
+    n0 = len(reacts(one))
+    client.post("/industry/manufacturing/settings/prices", data={"csrf": csrf, "reaction_split_days": "0.5"})
+    res2, two = sheet()
+    assert len(reacts(two)) > n0
+    split = reacts(two)
+    assert sum(l["runs"] for l in split) == sum(l["runs"] for l in reacts(one))
+    assert all(l["where"] for l in two["people"][0]["jobs"]) and all(l["of"] >= 1 for l in split)
+    page = client.get("/industry/manufacturing").text
+    assert 'id="sop"' in page and "Job sheet" in page and "Install each job in the order" in page

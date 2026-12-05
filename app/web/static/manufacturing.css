@@ -915,3 +915,8 @@ tbody.pg.closed .pg-item { display: none; }
 .split-box .split-head { display: flex; align-items: baseline; gap: 10px; }
 .split-box .split-kv { margin: 8px 0; }
 .split-box .split-more { margin-top: 6px; }
+
+/* Job sheet: who installs what */
+.sop-who { display: flex; align-items: center; gap: .6rem; margin: 1rem 0 .4rem; }
+.sop-who img { border-radius: 50%; }
+.sop-table td, .sop-table th { padding: .3rem .6rem; }
