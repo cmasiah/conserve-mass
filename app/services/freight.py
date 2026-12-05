@@ -13,7 +13,7 @@ from app.services import jf_pricing
 
 REGION = "Fountain"
 MAX_M3 = 340_000                 # one jump freighter hold
-MAX_BULK_M3 = 10 * MAX_M3        # bulk is more than one hold; a few waves is plenty for a quote
+SANITY_BULK_M3 = 50_000_000      # bulk has no real cap; this only stops a typo (an extra zero or three) from hanging the planner
 CORP = "Conserve Mass"
 EXPIRES, DAYS_TO_COMPLETE = "1 week", "7 days"
 _SUFFIX = {"k": 1e3, "m": 1e6, "b": 1e9, "t": 1e12}
@@ -69,11 +69,12 @@ def quote(db: Session, kind: str, pickup: str, destination: str, volume, collate
     if b is None:
         return {"error": f"“{destination}” isn't a Fountain system. Pick one from the list."}
     m3 = parse_amount(volume)
-    cap = MAX_BULK_M3 if bulk else MAX_M3
     if not m3 or m3 <= 0:
         return {"error": "Volume must be a number, like 340,000 or 340k."}
-    if m3 > cap:
-        return {"error": f"Volume is at most {cap:,.0f} m³" + ("." if bulk else " for a courier; use /freight_bulk for more.")}
+    if not bulk and m3 > MAX_M3:
+        return {"error": f"A courier is at most {MAX_M3:,.0f} m³; use /freight_bulk for more."}
+    if bulk and m3 > SANITY_BULK_M3:
+        return {"error": f"That's over {SANITY_BULK_M3:,.0f} m³ — check the volume."}
     coll = 0.0
     if not bulk:
         coll = parse_amount(collateral) if str(collateral or "").strip() else 0.0

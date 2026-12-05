@@ -52,7 +52,9 @@ def test_bulk_has_no_collateral_and_takes_more_than_one_hold(db):
     _fountain(db)
     r = freight.quote(db, "bulk", "B", "C-N4OD", "1.2m", None)
     assert r["collateral"] == 0 and r["collateral_fee"] == 0 and r["internal"]["hulls"] == 3
-    assert "at most" in freight.quote(db, "bulk", "B", "C-N4OD", "5m", None)["error"]
+    big = freight.quote(db, "bulk", "B", "C-N4OD", "5m", None)                  # no cap on bulk: 5M m3 is a quote
+    assert "error" not in big and big["internal"]["hulls"] == 3
+    assert "check the volume" in freight.quote(db, "bulk", "B", "C-N4OD", "5b", None)["error"]
     assert freight.quote(db, "courier", "B", "C-N4OD", "1.2m", "1b")["error"].endswith("use /freight_bulk for more.")
 
 
