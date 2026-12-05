@@ -202,3 +202,22 @@
 .hud.flat .card.stat .value { font-variant-numeric: tabular-nums; font-family: ui-monospace, "SF Mono", Menlo, Consolas, monospace; }
 .hud.flat .card.stat .label { text-transform: uppercase; letter-spacing: .12em; font-size: .72rem; color: var(--hud-dim); }
 .hud.flat .remote-tag.wb { position: relative; }
+
+/* Market (flat) */
+.hud.flat .mkt-kpis .kpi { background: var(--hud-glass); border: 1px solid var(--hud-line); }
+.hud.flat .mkt-kpis .kpi-v { font-family: ui-monospace, "SF Mono", Menlo, Consolas, monospace; }
+.hud.flat .mkt-kpis .kpi-l { text-transform: uppercase; letter-spacing: .12em; font-size: .72rem; color: var(--hud-dim); }
+.hud.flat .mkt-table tr.beaten td:first-child { box-shadow: inset 3px 0 0 var(--hud-red); }
+.hud.flat .card { background: transparent; border: 0; padding: 0; box-shadow: none; }
+.hud.flat th.wb { position: relative; }
+.hud.flat th.wb .wb-tip { text-transform: none; letter-spacing: 0; font-weight: 400; }
+.hud.flat th.wb:hover .wb-tip { display: block; }
+/* Planets (glass) */
+.hud .pi-row { border-top: 1px solid rgba(56, 189, 248, .12); }
+.hud .pi-ready { position: relative; }
+.hud .pi-ready:hover .wb-tip { display: block; bottom: auto; top: calc(100% + 4px); }
+.hud .pi-bar { background: rgba(148, 163, 184, .15); border-color: var(--hud-line); }
+.hud .pi-bar > span { background: linear-gradient(90deg, rgba(56, 189, 248, .5), var(--hud-cyan)); box-shadow: 0 0 10px rgba(56, 189, 248, .45); }
+.hud .pi-col { background: var(--hud-glass); -webkit-backdrop-filter: blur(8px); backdrop-filter: blur(8px); border-color: var(--hud-line); }
+.hud .pi-col.stopped { border-color: rgba(248, 113, 113, .6); box-shadow: 0 0 14px rgba(248, 113, 113, .15); }
+.hud .pi-col .ex span:last-child, .hud .pi-who strong { font-variant-numeric: tabular-nums; font-family: ui-monospace, "SF Mono", Menlo, Consolas, monospace; }

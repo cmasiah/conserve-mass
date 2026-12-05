@@ -1,11 +1,11 @@
 {% extends "base.html" %}
 {% from "partials/more_scopes.html" import more_scopes_card %}
 {% block title %}Market · {{ APP_NAME }}{% endblock %}
-{% block head %}<link rel="stylesheet" href="/static/market.css?v={{ ASSET_V }}">{% endblock %}
+{% block head %}<link rel="stylesheet" href="/static/market.css?v={{ ASSET_V }}"><link rel="stylesheet" href="/static/hud.css?v={{ ASSET_V }}">{% endblock %}
 {% block content %}
+<div class="hud flat">
 <div class="toolbar">
   <h1 style="margin:0">Market</h1>
-  <span class="small muted">Your open orders, checked against everyone else's at the same market every 20 minutes.</span>
 </div>
 {{ more_scopes_card(scopes, "Market") }}
 <div class="mkt-kpis">
@@ -18,7 +18,7 @@
 <table class="sortable mkt-table" data-sort-key="market-orders">
   <thead><tr><th data-sort="text">Item</th><th data-sort="text">Market</th><th data-sort="text">Owner</th>
     <th class="num" data-sort="num">Your price</th><th class="num" data-sort="num">Best other</th><th data-sort="num">Status</th>
-    <th class="num" data-sort="num">Left</th><th class="num" data-sort="num" title="Sold per day, last 14 days (wallet)">Per day</th>
+    <th class="num" data-sort="num">Left</th><th class="num wb" data-sort="num">Sold/day<i class="wb-tip">Last 14 days, from the wallet</i></th>
     <th class="num" data-sort="num">Days of stock</th><th data-sort="num">Expires</th></tr></thead>
   <tbody>
   {% for r in rows %}{% set o = r.order %}
@@ -40,6 +40,7 @@
   {% endfor %}
   </tbody>
 </table>
+</div>
 </div>
 <script src="/static/tables.js?v={{ ASSET_V }}"></script>
 {% endblock %}

@@ -1,11 +1,11 @@
 {% extends "base.html" %}
 {% from "partials/more_scopes.html" import more_scopes_card %}
 {% block title %}Planets · {{ APP_NAME }}{% endblock %}
-{% block head %}<link rel="stylesheet" href="/static/market.css?v={{ ASSET_V }}">{% endblock %}
+{% block head %}<link rel="stylesheet" href="/static/market.css?v={{ ASSET_V }}"><link rel="stylesheet" href="/static/hud.css?v={{ ASSET_V }}">{% endblock %}
 {% block content %}
+<div class="hud">
 <div class="toolbar">
   <h1 style="margin:0">Planets</h1>
-  <span class="small muted">Colonies, extractor timers and how ready each character is for planetary industry.</span>
 </div>
 {{ more_scopes_card(scopes, "Planets") }}
 <div class="card">
@@ -13,9 +13,10 @@
   <div class="pi-row">
     <div class="pi-who">
       <div class="who-line"><img src="https://images.evetech.net/characters/{{ ch.character_id }}/portrait?size=32" width="26" height="26" alt=""><strong>{{ ch.name }}</strong></div>
-      <div class="pi-ready" title="All five Planet Management skills at V = 100%">
+      <div class="pi-ready wb">
         <span><strong>{{ rd.pct }}%</strong> PI ready · {{ rd.planets }} planet{{ 's' if rd.planets != 1 }}, CC level {{ rd.cc }}</span>
         <div class="pi-bar"><span style="width:{{ rd.pct }}%"></span></div>
+        <i class="wb-tip">All five Planet Management skills at V = 100%</i>
         <div class="pi-skills">{% for n, _w, _l in skills %}<span>{{ n }}</span><b>{{ rd.levels[n] }}</b>{% endfor %}</div>
       </div>
     </div>
@@ -38,5 +39,6 @@
 {% else %}
   <p class="muted">No characters with skills synced yet.</p>
 {% endfor %}
+</div>
 </div>
 {% endblock %}
