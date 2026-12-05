@@ -336,7 +336,12 @@ table.list-table { overflow: visible; }
 .bpc-edit > summary { color: #e8a25a; opacity: .85; font-weight: 600; }
 .bpc-edit > summary:hover { background: rgba(232,163,60,.1); }
 .bpc-edit > summary:not(.set) { opacity: .55; font-weight: 400; }
-.fee-badge { cursor: help; margin-right: 4px; font-size: 13px; vertical-align: middle; }
+.fee-badge { cursor: pointer; margin-right: 4px; font-size: 11.5px; font-weight: 700; vertical-align: middle; padding: 1px 7px;
+  border-radius: 999px; border: 1px solid var(--line); background: rgba(255,255,255,.03); color: var(--muted); }
+.fee-badge:hover, .fee-badge:focus-visible { border-color: var(--accent-2); color: var(--accent-2); outline: none; }
+.fee-badge.is-jbv { color: var(--accent); border-color: rgba(232,163,60,.55); background: rgba(232,163,60,.08); }
+.sale-flip { display: inline; }
+.fee-tip { margin-right: 6px; }
 .row-price, .row-bpc { white-space: nowrap; }
 .headroom { color: var(--ok); cursor: help; font-weight: 600; }
 .headroom.none { color: var(--muted); font-weight: 400; }

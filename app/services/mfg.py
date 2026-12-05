@@ -1123,6 +1123,15 @@ def _compute(db: Session, data: dict) -> Result:
         seen_w = set()
         site_warn = [w for w in site_warn if (k := (w["system"], w["what"])) not in seen_w and not seen_w.add(k)]
     hauling = bool(site and data.get("haul", True))
+    # The structures your hubs build in are always yours to haul between, whatever the
+    # "haul from other stockpiles" switch says: picking another build hub never hides them.
+    hub_sites = set()
+    if site:
+        for h in hub_by_id.values():
+            for act in ("manufacturing", "reaction"):
+                row = pinned(db, h.system_id, act)
+                if row is not None and row.structure_id:
+                    hub_sites.add(row.structure_id)
     rsite = rsite if rsite and rsite != site else None
     homes = {site, rsite, *item_site.values()} - {None}
     on_hand: dict[int, int] = {}
@@ -1149,10 +1158,11 @@ def _compute(db: Session, data: dict) -> Result:
         if site:
             at_home[site][t] = at_home[site].get(t, 0) + n
     which = choice["mode"] if (chosen_places or manual) else ""
-    if hauling:
-        for d in others.values():
-            for t, n in d.items():
-                on_hand[t] = on_hand.get(t, 0) + n
+    pool = others if hauling else {st: d for st, d in others.items() if st in hub_sites}
+    far = {st: d for st, d in others.items() if st not in pool}
+    for d in pool.values():
+        for t, n in d.items():
+            on_hand[t] = on_hand.get(t, 0) + n
     coming, jobs = supply.running_jobs(db, rec) if data.get("use_jobs", True) else ({}, {})
     p = calc.plan(rows, rec, over, facility_for, adjusted, price, stock=on_hand,
                   in_production=coming, **args) if (on_hand or coming) else before
@@ -1176,10 +1186,12 @@ def _compute(db: Session, data: dict) -> Result:
     # other places; with it off, what still has to be bought but sits elsewhere.
     after: dict = {}
     feeds: dict = {}
-    if hauling:
-        moves, after, feeds = supply.plan_hauls(p, site, rsite, at_home, others, item_site)
-    else:
-        moves = {(src, site): d for src, d in supply.allocate(dict(p.buy), others).items()} if site else {}
+    suggest: dict = {}
+    moves: dict = {}
+    if site:
+        moves, after, feeds = supply.plan_hauls(p, site, rsite, at_home, pool, item_site)
+        if not hauling:      # what still has to be bought but sits in other places: suggestions
+            suggest = {(src, site): d for src, d in supply.allocate(dict(p.buy), far).items()}
     # Groups bought by depth: price them again for the quantity actually bought.
     qty = {t: max(before.need.get(t, 0), p.buy.get(t, 0)) for t in set(before.need) | set(p.buy)}
     if supply.depth_types(db, set(qty), s):
@@ -1246,7 +1258,9 @@ def _compute(db: Session, data: dict) -> Result:
         hauls=supply.haul_lists(db, moves, price, {k: v.name for k, v in tinfo.items()}, site_places,
                                 feeds=feeds)
         + supply.haul_lists(db, after, price, {k: v.name for k, v in tinfo.items()}, {}, stage="after",
-                            feeds=feeds),
+                            feeds=feeds)
+        + [dict(h, suggest=True) for h in supply.haul_lists(db, suggest, price, {k: v.name for k, v in tinfo.items()},
+                                                           site_places, feeds=feeds)],
         react_site=rsite, site_warn=site_warn, build_in=build_in, hangar_leads=leads, auto_in=auto_in,
         hauling=hauling, home_watch=home_wid, build_site=site, never=never, always=always,
         site_units={st: sum(d.values()) for (_w, st), d in chosen_sites.items()},

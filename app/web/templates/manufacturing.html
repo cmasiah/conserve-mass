@@ -177,9 +177,15 @@
         {% endif %}
         {% set sv = res.sell.get(r.type_id) if res else none %}
         <td class="num row-price">{% if sv %}
-          {% if sv.gross and sv.channel != 'contract' and (sv.fee_pct or sv.export) %}<span class="tip fee-badge" tabindex="0">🏷<span class="tip-body tip-text tip-left"><span class="tip-head">Fees{{ ' and shipping' if sv.export }} come off</span>
-            <span class="tip-para">Sold on the {{ 'Jita' if sv.sold_in == 'jita' else 'Fountain' }} market: {{ '%.2f' | format(sv.fee_pct) }}% broker fee and sales tax{% if sv.export %}, and {{ sv.export | isk }} to ship each one to Jita{% endif %}. Each brings {{ sv.net | isk }}.</span>
-            <span class="tip-para muted">Sold on a contract instead? Change "Sold by" under Money › Selling.</span></span></span>{% endif %}
+          {% if sv.channel != 'contract' %}<form method="post" action="/industry/manufacturing/sale-channel" class="inline auto sale-flip"><input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="type_id" value="{{ r.type_id }}">
+            <button class="fee-badge {{ 'is-jbv' if sv.channel == 'jbv' }}" name="channel" value="{{ 'best' if sv.channel == 'jbv' else 'jbv' }}"
+              aria-label="{{ 'Sold to corp at JBV: click to sell on the market instead' if sv.channel == 'jbv' else 'Sold on the market: click to sell to corp at JBV instead' }}">{{ '🤝 JBV' if sv.channel == 'jbv' else '🏷 Market' }}</button></form><span class="tip info-tip fee-tip" tabindex="0"><span class="info-dot" aria-label="How it's sold">i</span><span class="tip-body tip-text tip-left">
+            {% if sv.channel == 'jbv' %}<span class="tip-head">Sold to corp at JBV</span>
+            <span class="tip-para">An item exchange contract to corp members at Jita buy value: {{ sv.gross | isk if sv.gross else 'no price yet' }} each, no broker fee, no sales tax, no shipping.</span>
+            <span class="tip-para muted">Click the button for the market (JSV less fees and shipping) instead.</span>
+            {% else %}<span class="tip-head">Sold on the market</span>
+            <span class="tip-para">{% if sv.gross %}On the {{ 'Jita' if sv.sold_in == 'jita' else 'Fountain' }} market: listed at {{ sv.gross | isk }}, less {{ '%.2f' | format(sv.fee_pct) }}% broker fee and sales tax{% if sv.export %} and {{ sv.export | isk }} shipping to Jita{% endif %}: each brings {{ sv.net | isk }}.{% else %}No market price yet.{% endif %}</span>
+            <span class="tip-para muted">Click the button to sell to corp at JBV instead (no fees). More choices under Money › Selling.</span>{% endif %}</span></span>{% endif %}
           <details class="pop price-edit">
             <summary class="{{ 'set' if sv.note else '' }}" title="{{ sv.source }}{% if sv.note %} · set by you{% endif %}: click to change">{% if sv.gross %}<span class="isk-sym">💰</span>{{ sv.gross | isk }}{% else %}<span class="muted">set a price</span>{% endif %}</summary>
             <form method="post" action="/industry/manufacturing/note" class="auto price-pop"><input type="hidden" name="csrf" value="{{ csrf }}">
@@ -713,12 +719,13 @@
           {% if sv.channel == 'best' and fo and jo %}{% set diff = jo.net - fo.net %}
             <div class="small {{ 'ok-text' if diff > 0 else 'muted' }}">{{ ('Jita +' ~ (diff | isk)) if diff > 0 else ('Fountain +' ~ ((-diff) | isk)) }} each</div>{% endif %}</td>
         {% if sv.channel == 'contract' %}<td class="num muted" colspan="2">contract: no market</td>
+        {% elif sv.channel == 'jbv' %}<td class="num muted small" colspan="2" title="Item exchange contract to corp members at Jita buy value: no fees, no shipping">corp contract at JBV · no fees</td>
         {% else %}
         <td class="num {{ 'chosen-cell' if sv.sold_in == 'fountain' }}">{% if fo %}<strong>{{ fo.net | isk }}</strong><div class="small muted">list {{ fo.gross | isk }} · −{{ '%.2f' | format(fo.fee_pct) }}%{% if not sv.home %} · no orders seen{% endif %}</div>{% else %}—{% endif %}</td>
         <td class="num {{ 'chosen-cell' if sv.sold_in == 'jita' }}">{% if jo %}<strong>{{ jo.net | isk }}</strong><div class="small muted">list {{ jo.gross | isk }} · −{{ '%.2f' | format(jo.fee_pct) }}% · −{{ jo.export | isk }} ship</div>{% else %}—{% endif %}</td>
         {% endif %}
         <td class="num"><form method="post" action="/industry/manufacturing/note" class="inline auto note-form"><input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="kind" value="sell"><input type="hidden" name="type_id" value="{{ tid }}">
-            <input class="qty" name="value" value="{{ '{:,.0f}'.format(note.value) if note else '' }}" placeholder="{{ 'contract price' if sv.channel == 'contract' else 'undercut' }}"></form>
+            <input class="qty" name="value" value="{{ '{:,.0f}'.format(note.value) if note else '' }}" placeholder="{{ 'contract price' if sv.channel == 'contract' else 'JBV' if sv.channel == 'jbv' else 'undercut' }}" {{ 'disabled title="Corp sales use Jita buy value"' | safe if sv.channel == 'jbv' }}></form>
           {% if h %}<span class="tip" tabindex="0"><span class="hist-dot">⟲ {{ h | length }}</span><span class="tip-body tip-left"><span class="tip-head">Price history</span>{% for n in h %}<span class="tip-row"><span>{{ n.set_at.strftime('%Y-%m-%d %H:%M') }}</span><span></span><span class="tip-note">{{ n.value | isk if n.value else 'market' }}</span></span>{% endfor %}</span></span>{% endif %}</td>
         <td class="num"><strong>{{ (units * sv.net) | isk if sv.net else '—' }}</strong></td>
         <td class="num small muted">{% if res.sell | length == 1 and units %}{{ (res.total_before / units) | isk }}{% else %}—{% endif %}</td></tr>

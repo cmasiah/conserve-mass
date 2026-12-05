@@ -149,7 +149,7 @@ def sync_move_tasks(db: Session, project: tuple, hauls: list[dict], hands: list[
         km.append({"key": m["key"], "title": f"{verb} {n} item type{'s' if n != 1 else ''} to {m['to_label']} in {m['site_label']}",
                    "from_label": m["from_label"], "from_system": m["system"],
                    "to_label": f"{m['to_label']} · {how(m)}", "to_system": m["system"],
-                   "items": m["items"], "value": m["value"]})
+                   "items": m["items"], "value": m["value"], "volume": m.get("m3", 0.0)})
     _sync_keyed(db, project, "hand", km)
 
 

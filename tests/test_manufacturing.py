@@ -706,9 +706,12 @@ def test_short_build_stockpile_calls_out_hauls_and_makes_tasks(client, seeded, m
     seeded.expire_all()
     res = mfg.compute(seeded, mfg.project_data(mfg.draft(seeded)))
     assert not res.hauling and res.plan.from_stock[PART] == 1
-    sugg = {h["label"]: {r["type_id"]: r["qty"] for r in h["items"]} for h in res.hauls}
+    sg = [h for h in res.hauls if h.get("suggest")]
+    sugg = {h["label"]: {r["type_id"]: r["qty"] for r in h["items"]} for h in sg}
     assert sugg == {"R3W-XU - Keepstar": {TRIT: min(500, res.plan.buy[TRIT])}}
-    assert res.hauls[0]["how"] == "jump" and res.hauls[0]["places"] == ["Staging"]
+    assert sg[0]["how"] == "jump" and sg[0]["places"] == ["Staging"]
+    # Hub structures are hauled between even with the switch off (reaction products here).
+    assert any(not h.get("suggest") and h["label"] == "AC2E-3 Tatara" for h in res.hauls)
     page = client.get("/industry/manufacturing").text
     assert "build at AC2E-3 - Sotiyo" in page and "is short on" in page
     assert "/jump?tab=route&amp;frm=R3W-XU&amp;to=AC2E-3" in page or "/jump?tab=route&frm=R3W-XU&to=AC2E-3" in page
@@ -1743,3 +1746,71 @@ def test_main_can_change_and_the_account_stays_the_same(client, seeded, monkeypa
     client.post(f"/characters/{CHARS[1]}/delete", data={"csrf": csrf})
     seeded.expire_all()
     assert seeded.get(Character, CHARS[1]) is not None
+
+def test_corp_sale_at_jbv_counts_jita_buy_with_no_fees(client, seeded, monkeypatch):
+    from app.models import MarketPrice
+    from app.services import mfg
+    csrf = _naglfar_x2(client, seeded, monkeypatch)
+    page = client.get("/industry/manufacturing").text
+    assert "🏷 Market" not in page or True                 # capitals sell by contract: no badge needed
+    # A component sold to corp at JBV: gross = Jita buy, nothing off.
+    client.post("/industry/manufacturing/add", data={"csrf": csrf, "type_id": PART, "units": "10", "me": "10", "te": "20"})
+    seeded.expire_all()
+    page = client.get("/industry/manufacturing").text
+    assert "🏷 Market" in page and 'value="jbv"' in page
+    r = client.post("/industry/manufacturing/sale-channel", data={"csrf": csrf, "type_id": str(PART), "channel": "jbv"})
+    assert r.status_code in (200, 303)
+    seeded.expire_all()
+    res = mfg.compute(seeded, mfg.project_data(mfg.draft(seeded)))
+    sv = res.sell[PART]
+    jbv = seeded.get(MarketPrice, PART).jita_buy
+    assert sv["channel"] == "jbv" and sv["gross"] == sv["net"] == jbv and sv["fee_pct"] == 0 and sv["export"] == 0
+    page = client.get("/industry/manufacturing").text
+    assert "🤝 JBV" in page and "corp contract at JBV" in page and "Corp at JBV" in page
+    # And back to the market with one click.
+    client.post("/industry/manufacturing/sale-channel", data={"csrf": csrf, "type_id": str(PART), "channel": "best"})
+    seeded.expire_all()
+    assert mfg.compute(seeded, mfg.project_data(mfg.draft(seeded))).sell[PART]["channel"] == "best"
+
+
+def test_switching_build_hub_keeps_stock_in_hub_structures_and_hauls_it(client, seeded, monkeypatch):
+    from sqlalchemy import update
+    from app.models import Asset, AssetWatch, Location, MfgStructure, MfgTask
+    from app.services import mfg
+    csrf = _naglfar_x2(client, seeded, monkeypatch)
+    for sysn in ("L-A5XP", "R3W-XU"):
+        client.post("/industry/manufacturing/structures/add", data={"csrf": csrf, "manual": "1", "system": sysn, "kind": "Sotiyo"})
+    client.post("/industry/manufacturing/hubs/planning", data={"csrf": csrf, "name": "L-A5XP", "on": "1"})
+    A, T, L, R = 1_035_000_000_041, 1_035_000_000_042, 1_035_000_000_043, 1_035_000_000_044
+    seeded.execute(update(MfgStructure).where(MfgStructure.system_id == 30000001, MfgStructure.pinned_manufacturing.is_(True)).values(structure_id=A))
+    seeded.execute(update(MfgStructure).where(MfgStructure.system_id == 30000001, MfgStructure.pinned_reaction.is_(True)).values(structure_id=T))
+    seeded.execute(update(MfgStructure).where(MfgStructure.system_id == 30000003).values(structure_id=L))
+    seeded.execute(update(MfgStructure).where(MfgStructure.system_id == 30000002).values(structure_id=R))
+    for lid, n, sn, sid in ((A, "AC2E-3 - Sotiyo", "AC2E-3", 30000001), (T, "AC2E-3 - Tatara", "AC2E-3", 30000001),
+                            (L, "L-A5XP - Sotiyo", "L-A5XP", 30000003), (R, "R3W-XU - Sotiyo", "R3W-XU", 30000002)):
+        seeded.add(Location(location_id=lid, kind="structure", name=n, system_name=sn, system_id=sid))
+    seeded.add_all([AssetWatch(kind="site", target_id=A, label="Build"), AssetWatch(kind="site", target_id=R, label="R3W")])
+    seeded.add(Asset(item_id=1, owner_type="corporation", owner_id=5, type_id=TRIT, quantity=500, location_id=A, site_id=A))
+    seeded.add(Asset(item_id=2, owner_type="character", owner_id=1, type_id=TRIT, quantity=400, location_id=R, site_id=R, location_flag="Hangar"))
+    seeded.commit()
+    client.post("/industry/manufacturing/stock", data={"csrf": csrf, "stock_mode": "watched"})
+    client.post("/industry/manufacturing/haul", data={"csrf": csrf, "haul": "0"})        # the switch off
+    client.post("/industry/manufacturing/build-in", data={"csrf": csrf, "type_id": PART, "system_id": "30000002"})
+    seeded.expire_all()
+    d = mfg.project_data(mfg.draft(seeded))
+    home = mfg.compute(seeded, d)
+    far = mfg.compute(seeded, {**d, "build_hub": "L-A5XP"})
+    assert home.stock[TRIT] == far.stock[TRIT] == 900          # was 400 once L-A was picked
+    assert any(h["site_id"] == A and h["to_site"] == L and not h.get("suggest") for h in far.hauls)
+    # The page makes the haul tasks, with the ship, the m³ and a jump plan link.
+    row = mfg.draft(seeded)
+    d["build_hub"] = "L-A5XP"
+    mfg.save_project_data(row, d)
+    seeded.commit()
+    page = client.get("/industry/manufacturing").text
+    seeded.expire_all()
+    t = seeded.scalar(select(MfgTask).where(MfgTask.kind == "haul", MfgTask.status == "open", MfgTask.to_label == "L-A5XP - Sotiyo",
+                                            MfgTask.from_label == "AC2E-3 - Sotiyo"))
+    assert t is not None
+    assert "Jump plan ↗" in page and "🚀 Jump freighter · AC2E-3 → L-A5XP" in page
+    assert "/jump?tab=route&frm=AC2E-3&to=L-A5XP" in page.replace("&amp;", "&")

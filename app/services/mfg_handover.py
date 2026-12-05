@@ -133,6 +133,7 @@ def plan(db: Session, res, slots, held: dict | None = None) -> dict:
     out = []
     for (site, kind, frm, to), items in moves.items():
         rows = [{"type_id": t, "name": names.get(t, str(t)), "qty": n, "value": n * (res.price.get(t) or 0),
+                 "m3": n * _vol(res, t),
                  "for": sorted(names.get(p, str(p)) for p in move_for[(site, kind, frm, to)][t])}
                 for t, n in sorted(items.items(), key=lambda kv: names.get(kv[0], "")) if n > 0]
         if not rows:
@@ -140,12 +141,17 @@ def plan(db: Session, res, slots, held: dict | None = None) -> dict:
         s = info.get(site, {})
         out.append({"site": site, "site_label": s.get("name", str(site)), "system": s.get("system", ""),
                     "kind": kind, "from": frm, "to": to, "from_label": label(frm), "to_label": label(to),
-                    "items": rows, "value": sum(r["value"] for r in rows),
+                    "items": rows, "value": sum(r["value"] for r in rows), "m3": sum(r["m3"] for r in rows),
                     "key": f"hand:{site}:{kind}:{frm[0]}{frm[1]}>{to[0]}{to[1]}"})
     order_k = {"before": 0, "deliver": 1, "after": 2}
     out.sort(key=lambda m: (order_k[m["kind"]], -m["value"]))
     who_builds = {t: sorted(chars[c].name for c in d if c in chars) for t, d in share.items()}
     return {"moves": out, "builders": who_builds}
+
+
+def _vol(res, t: int) -> float:
+    ty = (res.types or {}).get(t)
+    return float((ty.packaged_volume or ty.volume or 0) if ty else 0)
 
 
 def how(m: dict) -> str:

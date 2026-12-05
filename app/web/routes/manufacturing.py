@@ -522,7 +522,7 @@ def _page(loop: asyncio.AbstractEventLoop, request: Request, tab: str, db: Sessi
             acc = held_at.setdefault(site_id, {})
             for k, v in d.items():
                 acc[k] = acc.get(k, 0) + v
-        mfg_tasks.sync_move_tasks(db, scope_, res.hauls if res.hauling else [],
+        mfg_tasks.sync_move_tasks(db, scope_, [h for h in res.hauls if not h.get("suggest")],
                                   (ctx.get("handover") or {}).get("moves") or [], held_at)
         db.flush()
     # Tasks belong to the build on screen: another project's (or an emptied list's) stay out of sight.
@@ -537,6 +537,7 @@ def _page(loop: asyncio.AbstractEventLoop, request: Request, tab: str, db: Sessi
     ctx["tasks_open"] = sorted((t for t in tasks if t.status == "open"), key=lambda t: kind_order.get(t.kind, 9))
     ctx["tasks_done"] = [t for t in tasks if t.status == "done"][:10]
     ctx["task_items"] = {t.id: json.loads(t.items or "[]") for t in tasks}
+    ctx["local_ship"] = supply.local_ship
     db.commit()
     _refresh_prices(loop, stale)
     if data["rows"] and st.get("blueprints") and ctx.get("res") is not None and deep:
