@@ -1,4 +1,4 @@
-"""Cherry Repository: one other corp's blueprint copies and hangar stock.
+"""Cherry Repository: one other corp's blueprint copies (ESI) and part stock (pasted from containers).
 
 A single character (linked from the Cherry page, role left as it was) reads that corp's
 blueprints and assets straight from ESI. Everything lands in its own tables and settings, so
@@ -210,21 +210,9 @@ def _place(parents: list[int], names: dict[int, str], by_id: dict[int, dict]) ->
 def _store(db: Session, bps, assets, by_id: dict[int, dict], names: dict[int, str]) -> None:
     now = utcnow()
     if not assets.not_modified:
-        bp_ids = {b["item_id"] for b in bps.data}
-        parents_of = {a["location_id"] for a in by_id.values()}
-        db.execute(delete(CherryAsset).where(CherryAsset.source == "esi"))   # pasted containers stay
-        known = set(_get(db, KNOWN_KEY, []))
-        for a in assets.data:
-            if a["item_id"] in bp_ids or a["item_id"] in parents_of:
-                continue   # blueprints are listed apart; containers aren't stock
-            div, parents = _walk(a, by_id)
-            if div is None:
-                continue
-            db.add(CherryAsset(item_id=a["item_id"], type_id=a["type_id"],
-                               quantity=a.get("quantity", 1), division=div,
-                               place=_place(parents, names, by_id), updated_at=now))
-            known.add(a["type_id"])
-        _put(db, KNOWN_KEY, sorted(known))
+        # Hangar stock is no longer taken from ESI (it can't see inside containers): parts come
+        # from pasted containers. The asset list is read only to place blueprints in divisions.
+        db.execute(delete(CherryAsset).where(CherryAsset.source == "esi"))
     if not bps.not_modified:
         db.execute(delete(CherryBlueprint))
         for b in bps.data:

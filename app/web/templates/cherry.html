@@ -125,7 +125,7 @@ Min takes 10, 1k, 2.5m; empty uses the category minimum; 0 turns the alert off">
   <section>
     <h2>Character</h2>
     {% if pilot %}
-      <p>Reading through <strong>{{ pilot.name }}</strong>. Only the corp's blueprints and hangars are read, and nothing here reaches your other pages.</p>
+      <p>Reading through <strong>{{ pilot.name }}</strong>. Only the corp's blueprint copies are read, and nothing here reaches your other pages.</p>
       <p><a class="btn" href="/auth/login?profile=cherry">Link again</a>
       <form method="post" action="/cherry/stop" class="inline"><input type="hidden" name="csrf" value="{{ csrf }}"><button class="danger">Stop and clear</button></form></p>
     {% else %}

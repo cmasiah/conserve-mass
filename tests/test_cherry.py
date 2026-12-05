@@ -61,10 +61,7 @@ def test_sync_fills_only_cherry_tables_through_aldois(db, fake):
     asyncio.run(cherry.sync_cherry())
     db.expire_all()
     assert db.scalar(select(func.count()).select_from(CherryBlueprint)) == 4
-    stacks = {a.item_id: a for a in db.scalars(select(CherryAsset))}
-    assert set(stacks) == {1001, 1002}                     # the container and blueprints aren't stock
-    assert stacks[1001].division == 3 and stacks[1001].place == "Phoenix parts"
-    assert stacks[1002].division == 5 and stacks[1002].place == ""
+    assert not list(db.scalars(select(CherryAsset)))       # hangar stock is no longer read from ESI
     bp = db.get(CherryBlueprint, 2100)
     assert bp.division == 3 and bp.place == "Phoenix parts"
     # Nothing leaked into the shared tables, and only Aldois's token was used.
@@ -116,7 +113,15 @@ def test_division_filter_hides_what_isnt_watched(db, fake):
     db.commit()
     lines, total = cherry.blueprint_lines(db)
     assert total == 1 and lines[0].count == 1             # only the Phoenix copy in division 3
-    assert [p["have"] for p in cherry.parts(db)] == [4]
+    assert cherry.parts(db) == []                          # no ESI stock; parts come from pasted containers
+
+
+def _paste_ten(db):
+    from app.models import CherryAsset
+    from app.services import cherry
+    db.add(CherryAsset(item_id=-1, type_id=21027, quantity=10, division=None, place="Box", source="paste"))
+    cherry._put(db, cherry.KNOWN_KEY, [21027])
+    db.commit()
 
 
 def test_parts_categories_minimums_and_zero_stock(db, fake):
@@ -125,6 +130,7 @@ def test_parts_categories_minimums_and_zero_stock(db, fake):
     _link(db)
     fake(_routes())
     asyncio.run(cherry.sync_cherry())
+    _paste_ten(db)
     db.merge(EntityName(entity_id=21027, name="Phoenix Core Temperature Unit", category="inventory_type"))
     cherry.save_rules(db, {"cats": "FTLs: ftl\nCore Temps: core temperature\nGenetics:",
                            "catmin:Core Temps": "12"})
@@ -153,6 +159,7 @@ def test_low_stock_raises_one_alert_once(db, fake):
     _link(db)
     fake(_routes())
     asyncio.run(cherry.sync_cherry())
+    _paste_ten(db)
     cherry.save_rules(db, {"itemmin:21027": "50"})
     db.commit()
     assert alerts.queue_alerts(db) == 1
