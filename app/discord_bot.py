@@ -199,34 +199,45 @@ class ConserveMassBot(discord.Client):
             await run_quote(interaction, "bulk", pickup_system, destination, volume, None)
 
 
+COURIER_TO = "Conserve Mass"        # who the courier contract goes to: never changes
+BOX_CHARS = 11                      # up to 900,000,000 fits a third-width copy box; longer gets a full row
+BLANK = "\u200b"
+
+
 def freight_embed(res: dict) -> discord.Embed:
     """The quote as the customer sees it. Courier, Collateral and Reward are code blocks, which
     Discord gives a copy button, to paste straight into the in-game contract (numbers have
-    thousands commas)."""
+    thousands commas). Boxes sit in a third of the card so they hug their text; a number too
+    long for that (12 digits and up, e.g. 50b collateral) takes the full row instead of wrapping."""
     courier = res["kind"] == "courier"
     embed = discord.Embed(
         description=f"# {res['pickup']} → {res['destination']} · {res['ly']:.2f} LY\nDynamic pricing",
         color=0xF1C40F)
-    embed.set_author(name=res["corp"])
+    embed.set_author(name=COURIER_TO)
     embed.set_thumbnail(url=f"attachment://{CORP_ICON.name}")
-    embed.add_field(name="Route", value=f"{res['pickup']} → {res['destination']}", inline=True)
-    embed.add_field(name="Volume", value=f"{res['volume']:,.0f} m³", inline=True)
-    embed.add_field(name="\u200b", value="\u200b", inline=True)
-    embed.add_field(name="Expiration", value=res["expires"], inline=True)
-    embed.add_field(name="Days to complete", value=res["days"], inline=True)
-    embed.add_field(name="\u200b", value="\u200b", inline=True)
-    embed.add_field(name="Courier to", value=f"```{res['corp']}```", inline=True)
-    if courier:
-        embed.add_field(name="Collateral", value=f"```{res['collateral']:,.0f}```", inline=True)
-    embed.add_field(name="\u200b", value="\u200b", inline=True)
-    embed.add_field(name="Rate", value=f"{res['rate']:,.2f} ISK/m³", inline=True)
-    if courier:
-        embed.add_field(name="Collateral fee", value=f"{res['collateral_fee']:,.0f} ISK", inline=True)
-    embed.add_field(name="\u200b", value="\u200b", inline=True)
-    # Inline fields are a third of the card wide, so the copy boxes hug their text.
-    embed.add_field(name="Reward", value=f"```{res['reward']:,}```", inline=True)
-    embed.add_field(name="\u200b", value="\u200b", inline=True)
-    embed.add_field(name="\u200b", value="\u200b", inline=True)
+
+    def spacers(n: int) -> None:
+        for _ in range(n):
+            embed.add_field(name=BLANK, value=BLANK, inline=True)
+
+    def row(*cells: tuple[str, str, bool]) -> None:
+        """cells: (name, text, True/"fixed" for a copy box). A copy box too long for a third goes on its own row."""
+        long = lambda c: c[2] is True and len(c[1]) > BOX_CHARS       # "fixed" boxes (Courier to) never move
+        small = [c for c in cells if not long(c)]
+        big = [c for c in cells if long(c)]
+        for name, text, box in small:
+            embed.add_field(name=name, value=f"```{text}```" if box else text, inline=True)
+        if small:
+            spacers(3 - len(small))
+        for name, text, _ in big:
+            embed.add_field(name=name, value=f"```{text}```", inline=False)
+
+    row(("Route", f"{res['pickup']} → {res['destination']}", False), ("Volume", f"{res['volume']:,.0f} m³", False))
+    row(("Expiration", res["expires"], False), ("Days to complete", res["days"], False))
+    row(("Courier to", COURIER_TO, "fixed"), *([("Collateral", f"{res['collateral']:,.0f}", True)] if courier else []))
+    row(("Rate", f"{res['rate']:,.2f} ISK/m³", False),
+        *([("Collateral fee", f"{res['collateral_fee']:,.0f} ISK", False)] if courier else []))
+    row(("Reward", f"{res['reward']:,}", True))
     embed.set_footer(text="Conserve Mass Ops")
     return embed
 

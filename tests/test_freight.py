@@ -103,3 +103,23 @@ def test_the_owner_embed_lists_only_the_pilots_flown_in_plain_words(db):
     assert {"Trip cost", "Profit", "JFs", "Priced by", "Flown by"} <= set(f)
     assert "_TRIGGERED" not in f["Priced by"] and "APPLIED" not in f["Priced by"]
     assert crew[0]["pilot"] in f["Flown by"]
+
+
+def test_copy_boxes_never_warp_on_big_numbers():
+    from app.discord_bot import freight_embed
+    res = {"kind": "courier", "pickup": "AC2E-3", "destination": "R3W-XU", "ly": 1.72, "volume": 150_000.0,
+           "collateral": 50_000_000_000.0, "reward": 900_000_000, "collateral_fee": 225_000_000, "rate": 6000.0,
+           "corp": "Whatever", "expires": "1 week", "days": "7 days"}
+    e = freight_embed(res)
+    by = {x.name: x for x in e.fields if x.name != "\u200b"}
+    assert by["Courier to"].value == "```Conserve Mass```" and by["Courier to"].inline        # locked in
+    assert by["Collateral"].value == "```50,000,000,000```" and not by["Collateral"].inline   # too long for a third: own row
+    assert by["Reward"].value == "```900,000,000```" and by["Reward"].inline                  # fits a third
+    names = [x.name for x in e.fields if x.name != "\u200b"]
+    assert names == ["Route", "Volume", "Expiration", "Days to complete", "Courier to", "Collateral",
+                     "Rate", "Collateral fee", "Reward"]
+    # No row is ever more than three cells wide.
+    row = 0
+    for x in e.fields:
+        row = 0 if not x.inline else row + 1
+        assert row <= 3
