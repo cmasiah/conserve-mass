@@ -475,3 +475,17 @@ def test_clone_jump_is_a_badge_green_when_available_red_struck_when_not(client, 
     put(1)
     page = client.get("/characters?tab=implants").text
     assert "Next jump" in page and "<s>⇄ Available</s>" in page
+
+
+def test_recent_notifications_live_on_the_notifications_page_with_readable_details(client, seeded):
+    from app.models import Notification
+    seeded.add(Notification(ref="r1", kind="inbox_contract", status="sent", sent_at=NOW,
+                            title="📥 New contract in your Contracts inbox",
+                            body="**From:** Pilot <b>X</b>\n**Offers:** 3× Tritanium",
+                            url="https://host.example/contracts?view=inbox"))
+    seeded.commit()
+    page = client.get("/settings/notifications").text
+    assert "Recent notifications" in page and page.index("Recent notifications") > page.index("Save preferences")
+    assert "<strong>From:</strong> Pilot &lt;b&gt;X&lt;/b&gt;<br>" in page and "3× Tritanium" in page
+    assert 'href="/contracts?view=inbox"' in page and '<section class="fold">' in page
+    assert "Recent notifications" not in client.get("/system").text

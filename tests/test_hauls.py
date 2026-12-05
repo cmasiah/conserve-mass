@@ -377,8 +377,10 @@ def test_unlisted_requester_pings_once_and_can_be_trusted_in_one_click(client, s
     from app.services import bulk
     _map(seeded)
     _store(seeded, [bulk_raw(1, 5001, 30), bulk_raw(2, 5001, 25), bulk_raw(3, 5002, 20)], authorize=False)
+    _flush_inbox(seeded, monkeypatch, {})
     pings = [n for n in seeded.scalars(select(Notification)) if n.ref.startswith("inbox:")]
     assert len(pings) == 1                                            # three contracts, one ping
+    assert "3 new contracts" in pings[0].title
     assert not _jobs(seeded)
     page = client.get("/contracts?view=inbox").text
     assert "Trust Small Industries Services" in page and "take in 3" in page
@@ -489,3 +491,36 @@ def test_sidebar_number_counts_couriers_one_per_bulk_job_and_each_inbox_contract
     _sync(db, monkeypatch)
     assert len(_jobs(db)) == 1
     assert hauls.waiting_count(db) == 2 + 1 + 4
+
+
+def _flush_inbox(db, monkeypatch, items):
+    from app.esi import client as esi
+    from app.services import inbox_alerts
+
+    async def get(path, token=None, params=None):
+        return items.get(int(path.rstrip("/").split("/")[-2]), [])
+
+    async def noop(*a, **k):
+        return None
+    monkeypatch.setattr(esi, "get", get)
+    monkeypatch.setattr(inbox_alerts.prices, "ensure", noop)
+    asyncio.run(inbox_alerts.flush(CORP, "tok"))
+    db.expire_all()
+
+
+def test_inbox_dm_says_what_is_in_the_contract_and_cuts_long_lists(db, monkeypatch):
+    from app.models import EntityName, MarketPrice, Notification
+    _map(db)
+    _store(db, [bulk_raw(1, 5001, 30, price=2_000_000.0, title="WTS minerals")], authorize=False)
+    for t, n in ((34, "Tritanium"), (35, "Pyerite")):
+        db.merge(EntityName(entity_id=t, name=n, category="inventory_type"))
+    db.merge(MarketPrice(type_id=34, jita_sell=5.0, source="test"))
+    db.commit()
+    stuff = [{"record_id": 100, "type_id": 34, "quantity": 1_000_000, "is_included": True}] + [
+        {"record_id": 101 + i, "type_id": 35, "quantity": 10 + i, "is_included": True} for i in range(10)]
+    _flush_inbox(db, monkeypatch, {1: stuff})
+    n = db.scalars(select(Notification).where(Notification.kind == "inbox_contract")).one()
+    assert "**Note:** WTS minerals" in n.body and "1,000,000× Tritanium" in n.body
+    assert "more…" in n.body                                   # 11 stacks, 8 listed
+    assert "**You pay:** 2.00M ISK" in n.body and "≈ 5.00M ISK at Jita sell" in n.body
+    assert "**Expires:**" in n.body

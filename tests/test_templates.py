@@ -72,6 +72,4 @@ def test_system_page_rollback_list_and_folded_notifications():
     # ESI errors are listed with ESI's own message and what it means.
     assert "Recent ESI errors" in html and "token is expired" in html and "Re-add it" in html
     usage.reset()
-    # Recent notifications sits in a collapsed fold with no remembered state.
-    i = html.index("Recent notifications")
-    assert '<section class="fold">' in html[html.rfind("<section", 0, i):i]
+    assert "Recent notifications" not in html          # moved to the Notifications page

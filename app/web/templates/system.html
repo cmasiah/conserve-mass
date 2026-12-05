@@ -288,33 +288,6 @@
 </div>
 </section>
 
-<section class="fold">
-<button type="button" class="fold-head">
-  <svg class="fold-chev" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 6l6 6-6 6"/></svg>
-  <span class="fold-title">Recent notifications</span><span class="pill small">{{ notes | length }}</span>
-</button>
-<div class="fold-body">
-<table data-nosort>
-  <thead><tr><th>Sent</th><th>Kind</th><th>Message</th><th>Status</th><th>Error</th></tr></thead>
-  {% for g in notes %}
-  {% set multi = g["items"] | length > 1 %}
-  <tbody class="grp">
-    <tr class="grp-row {{ 'multi' if multi }}">
-      <td class="small">{{ (g.sent_at or g.created_at) | dt }}</td>
-      <td class="mono small">{{ g.kind }}</td>
-      <td>{% if multi %}<span class="grp-toggle"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 6l6 6-6 6"/></svg></span>{% endif %}{{ g.title }}
-        {% if multi %}<span class="pill small">digest of {{ g["items"] | length }}</span>{% endif %}</td>
-      <td><span class="pill {{ 'ok' if g.status == 'sent' else ('bad' if g.status == 'failed' else 'warn') }}">{{ g.status }}</span></td>
-      <td class="small">{{ g.error or '' }}</td>
-    </tr>
-    {% if multi %}{% for n in g["items"] %}
-    <tr class="grp-item"><td class="small muted">{{ n.created_at | dt }}</td><td></td><td class="small">{{ n.title }}</td><td></td><td></td></tr>
-    {% endfor %}{% endif %}
-  </tbody>
-  {% else %}<tbody><tr><td colspan="5" class="muted">None yet.</td></tr></tbody>{% endfor %}
-</table>
-</div>
-</section>
 <script src="/static/tables.js?v={{ ASSET_V }}"></script>
 <script>
 (() => {

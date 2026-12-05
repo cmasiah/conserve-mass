@@ -581,13 +581,10 @@ def delete_character(request: Request, character_id: int, csrf: str = Form(""),
 @router.get("/system")
 async def system(request: Request, db: Session = Depends(get_db)):
     s = get_settings()
-    notes = db.scalars(select(Notification).order_by(
-        func.coalesce(Notification.sent_at, Notification.created_at).desc()).limit(60)).all()
-    notes = group_for_display(notes)[:20]
     syncs = db.scalars(select(SyncState)).all()
     backups = sorted(s.backup_dir.glob("conserve-mass-*.db"), reverse=True)[:5] \
         if s.backup_dir.exists() else []
-    return render(request, "system.html", notes=notes, syncs=syncs, backups=backups,
+    return render(request, "system.html", syncs=syncs, backups=backups,
                   settings=s, bot_ready=bot.is_ready_for_dm(), bot_configured=bot.configured,
                   ver=await version.check(), upd=updater.status(), now=utcnow(),
                   esi_usage=esi_usage.summary(), esi_expected=sync_info.expected_per_hour(db),
