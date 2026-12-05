@@ -81,23 +81,24 @@ def test_the_embed_has_copy_fields_for_courier_collateral_reward(db):
     assert order == ["Route", "Volume", "Expiration", "Days to complete", "Courier to", "Collateral",
                      "Rate", "Collateral fee"]
     # Reward: one copy box under a bigger heading of its own, with no repeat line.
-    assert rw.description == "## Reward" and [x.value for x in rw.fields] == [f"```{res['reward']:,}```"]
+    assert rw.description.startswith("## Reward") and rw.fields[0].value == f"```{res['reward']:,}```"
     bulk = {x.name for x in freight_embeds(freight.quote(db, "bulk", "B", "C-N4OD", "100k", None))[0].fields}
     assert "Collateral" not in bulk and "Collateral fee" not in bulk
 
 
-def test_the_rate_says_when_it_is_priced_under_the_market(db):
+def test_discount_shows_struck_list_price_and_marker(db):
     _fountain(db)
     from app.discord_bot import freight_embeds
-    from app.services import jf_pricing
-    jf_pricing.save_competitor_route(db, "B", "C-N4OD", 80_000_000)
-    db.commit()
     res = freight.quote(db, "courier", "B", "C-N4OD", "50k", "1b")
-    assert res["undercut_pct"] == 10
-    rate = next(x.value for x in freight_embeds(res)[0].fields if x.name == "Rate")
-    assert "−10% vs market" in rate
-    res["undercut_pct"] = 0
+    assert res["discount_pct"] == 10 and res["list_price"] > res["reward"]
+    reward = freight_embeds(res)[1]
+    assert f"~~{res['list_price']:,} ISK~~" in reward.description
+    assert f"```{res['reward']:,}```" == reward.fields[0].value
+    assert "Discount: −10% applied" in reward.fields[1].value
     assert "market" not in next(x.value for x in freight_embeds(res)[0].fields if x.name == "Rate")
+    res["discount_pct"] = 0
+    plain = freight_embeds(res)[1]
+    assert "~~" not in plain.description and len(plain.fields) == 1
 
 
 def test_commands_are_registered_with_the_right_fields():

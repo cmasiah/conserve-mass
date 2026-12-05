@@ -122,9 +122,12 @@ def quote(db: Session, kind: str, pickup: str, destination: str, volume, collate
     if out.get("plan"):
         pk = jf_pricing.from_plan(out["plan"])[1]
         ly = max((p.loaded_ly for p in pk), default=0.0)
+    disp = q.get("display") or {}
     return {"kind": kind, "pickup": a.name, "destination": b.name, "volume": m3, "collateral": coll,
             "ly": ly, "reward": reward, "collateral_fee": fee,
             "rate": (reward - fee) / m3,
+            "list_price": math.ceil(disp["listPriceIsk"]) if disp else 0,
+            "discount_pct": round(disp["discountPct"]) if disp else 0,
             "undercut_pct": round(jf_pricing.UNDERCUT * 100) if jf_pricing.FLAG_ANCHOR in q["flags"] else 0,
             "corp": CORP, "expires": EXPIRES, "days": DAYS_TO_COMPLETE,
             "internal": {"cost": q["totalTripCostIsk"], "profit": q["estimatedNetProfitIsk"],

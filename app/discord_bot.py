@@ -236,12 +236,17 @@ def freight_embeds(res: dict) -> list[discord.Embed]:
     row("Courier to", COURIER_TO, box=True)
     if courier:
         row("Collateral", f"{res['collateral']:,.0f}", box=True)
-    rate = f"{res['rate']:,.2f} ISK/m³" + (f"\n**−{res['undercut_pct']}% vs market**" if res.get("undercut_pct") else "")
+    rate = f"{res['rate']:,.2f} ISK/m³"
     row("Rate", rate, second=(("Collateral fee", f"{res['collateral_fee']:,.0f} ISK") if courier else None))
     embed.set_footer(text="Conserve Mass Ops")
     # The Reward gets a big heading of its own (headings only work in a description, not in a field).
-    reward = discord.Embed(description="## Reward", color=color)
+    # With a discount the list price is struck through above the real reward, with a marker below.
+    off = res.get("discount_pct") and res.get("list_price", 0) > res["reward"]
+    reward = discord.Embed(description="## Reward" + (f"\n~~{res['list_price']:,} ISK~~" if off else ""),
+                           color=0xE74C3C if off else color)
     reward.add_field(name=BLANK, value=f"```{res['reward']:,}```", inline=len(f"{res['reward']:,}") <= BOX_CHARS)
+    if off:
+        reward.add_field(name=BLANK, value=f"🔻 **Discount: −{res['discount_pct']}% applied**", inline=False)
     return [embed, reward]
 
 
