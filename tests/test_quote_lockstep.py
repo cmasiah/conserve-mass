@@ -1,0 +1,90 @@
+"""The quote and the planner are one engine: the price is read off the plan that gets flown."""
+import pytest
+
+from app.services import jf_pricing as jp
+from tests.test_characters import client  # noqa: F401 (fixture)
+from tests.test_db_locking import seeded  # noqa: F401 (fixture)
+from tests.test_haul_plan import _world
+
+
+def _iso(plan):
+    return sum(sum(st["fuel"].values()) for tr in plan["trips"] for st in tr["steps"]
+               if st["kind"] == "jump" and st.get("fuel"))
+
+
+def test_quote_burns_exactly_the_fuel_the_plan_burns(db):
+    _world(db)
+    out = jp.quote_jobs(db, [("B", "C-N4OD", 100_000)])
+    assert "error" not in out
+    assert out["quote"]["totalActualFuelCost"] == pytest.approx(_iso(out["plan"]) * jp.ISOTOPE_PRICE_ISK, rel=1e-6)
+
+
+def test_the_plan_is_what_the_price_says_hulls_and_all(db):
+    _world(db)
+    for m3, hulls in ((100_000, 1), (400_000, 2), (1_000_000, 3)):
+        out = jp.quote_jobs(db, [("B", "C-N4OD", m3)])
+        flown = max(len(t["jfs"]) for t in out["plan"]["trips"] if t["kind"] == "haul")
+        assert flown == hulls == out["quote"]["activeHullCount"]
+        assert out["quote"]["totalVolumeM3"] == m3
+
+
+def test_price_always_clears_the_margin_on_the_plan_it_describes(db):
+    _world(db)
+    for jobs in ([("B", "C-N4OD", 5_000)], [("E", "A", 340_000)],
+                 [("A", "C-N4OD", 300_000), ("E", "C-N4OD", 300_000)],
+                 [("A", "B", 50_000), ("B", "C-N4OD", 50_000)]):
+        out = jp.quote_jobs(db, jobs)
+        assert "error" not in out, out
+        q = out["quote"]
+        assert q["finalQuoteIsk"] >= q["totalTripCostIsk"] * (1 + jp.PROFIT_MARGIN) - 1
+
+
+def test_home_to_home_is_the_flat_local_rate_and_is_not_planned(db):
+    _world(db)
+    out = jp.quote_jobs(db, [("AC2E-3", "AC2E-3", 100_000)])
+    assert out["plan"] is None and out["quote"]["finalQuoteIsk"] == pytest.approx(100_000 * jp.LOCAL_RATE_ISK_PER_M3)
+    mix = jp.quote_jobs(db, [("AC2E-3", "AC2E-3", 10_000), ("B", "C-N4OD", 100_000)])
+    assert mix["quote"]["localTransfersIsk"] == pytest.approx(50_000)
+
+
+def test_returning_home_is_in_the_plan_and_in_the_price(db):
+    _world(db)
+    home = jp.quote_jobs(db, [("B", "C-N4OD", 100_000)])
+    stay = jp.quote_jobs(db, [("B", "C-N4OD", 100_000)], return_home=False)
+    assert home["quote"]["totalTripCostIsk"] > stay["quote"]["totalTripCostIsk"]
+    assert any(t["kind"] == "home" for t in home["plan"]["trips"])
+    assert not any(t["kind"] == "home" for t in stay["plan"]["trips"])
+
+
+def test_quote_plan_prices_a_planner_result_without_changing_it(db):
+    import copy
+    _world(db)
+    out = jp.quote_jobs(db, [("B", "C-N4OD", 100_000)])
+    before = copy.deepcopy([(t["steps"], t["jfs"]) for t in out["plan"]["trips"]])
+    assert jp.quote_plan(out["plan"])["finalQuoteIsk"] == pytest.approx(out["quote"]["finalQuoteIsk"])
+    assert [(t["steps"], t["jfs"]) for t in out["plan"]["trips"]] == before
+
+
+def test_unknown_system_is_an_error_not_a_crash(db):
+    _world(db)
+    assert "error" in jp.quote_jobs(db, [("Nowhere", "C-N4OD", 1000)])
+
+
+def test_quote_page_parses_lines_and_shows_price_and_matching_steps(client, seeded, monkeypatch):
+    from app.services import jump as jsvc
+
+    async def no_net(*a, **k):
+        return None
+    monkeypatch.setattr(jsvc, "ensure_incursions", no_net)
+    monkeypatch.setattr(jsvc, "profiles", lambda db_, enabled_only=False: [])
+    _world(seeded)
+    r = client.get("/hauls/quote", params={"lines": "B > C-N4OD 100k\nnonsense line"})
+    assert r.status_code == 200
+    assert "Instructions that match this price" in r.text and "Couldn" in r.text
+    assert client.get("/hauls/quote").status_code == 200
+
+
+def test_quote_line_parser():
+    from app.web.routes.hauls import _quote_lines
+    jobs, bad = _quote_lines("Y-2ANO > C-N4OD 300k\nA to B 1.5m\n x")
+    assert jobs == [("Y-2ANO", "C-N4OD", 300_000), ("A", "B", 1_500_000)] and bad == ["x"]

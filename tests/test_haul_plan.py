@@ -145,7 +145,9 @@ def test_split_choice_is_saved_and_the_planner_still_renders(client, seeded, mon
     client.post("/hauls/plan/split", data={"csrf": token, "even": "1"})
     seeded.expire_all()
     assert (_get_json(seeded, STATE_KEY, {}) or {}).get("even") is True
-    assert "Trip 1" in client.get("/hauls/plan").text
+    page = client.get("/hauls/plan").text
+    assert "Trip 1" in page
+    assert 'id="quote"' in page and "Cost floor" in page and "Use this quote" in page   # price rules on the plan
 
 
 def test_pilots_jumping_the_same_hop_are_one_step_with_their_fuel(db):

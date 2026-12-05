@@ -404,6 +404,42 @@ def sysname_of(db: Session, system_id) -> str:
     return ms.name if ms else ""
 
 
+def _quote_lines(text: str) -> tuple[list[tuple], list[str]]:
+    """'Y-2ANO > C-N4OD 300k' per line -> [(pickup, destination, m3)], plus lines it couldn't read."""
+    import re
+    jobs, bad = [], []
+    for raw in (text or "").splitlines():
+        line = raw.strip()
+        if not line:
+            continue
+        m = re.match(r"^(.+?)\s*(?:>|->|→|to)\s*(.+?)\s+([\d.,]+\s*[kKmM]?)\s*(?:m3|m³)?$", line)
+        v = _isk(m.group(3).replace(",", "")) if m else None
+        if not m or not v:
+            bad.append(line)
+        else:
+            jobs.append((m.group(1).strip(), m.group(2).strip(), v))
+    return jobs, bad
+
+
+@router.get("/hauls/quote")
+async def quote_page(request: Request, lines: str = "", kind: str = "courier", collateral: str = "",
+                     back: str = "1", db: Session = Depends(get_db)):
+    """Quote any job(s) with the haul planner itself: the price and the plan to fly are one result."""
+    from app.services import jf_pricing
+    from app.services import jump as jsvc
+    jobs, bad, res = [], [], None
+    if lines.strip():
+        jobs, bad = _quote_lines(lines)
+        if jobs:
+            await jsvc.ensure_incursions(30)
+            crew = [p for p in jsvc.profiles(db, enabled_only=True) if p.ready][:jf_pricing.MAX_HULLS] or None
+            res = jf_pricing.quote_jobs(db, jobs, pilots=crew, contract_type="bulk" if kind == "bulk" else "courier",
+                                        collateral_isk=_isk(collateral) or 0.0, return_home=(back == "1"))
+    return render(request, "hauls_quote.html", lines=lines, kind=kind, collateral=collateral, back=back,
+                  jobs=jobs, bad=bad, res=res, card=jf_pricing.advertised_rate_card(),
+                  single=(jobs[0] if len(jobs) == 1 else None))
+
+
 @router.get("/hauls/plan")
 async def planner(request: Request, job: int = 0, frm: str = "", to: str = "",
                   db: Session = Depends(get_db)):
@@ -489,6 +525,7 @@ async def planner(request: Request, job: int = 0, frm: str = "", to: str = "",
     end = st.get("end", "home")
     end_id = None if end == "stay" else (home_id if end == "home" else int(end))
     data, price, map_json, map_steps, split_alt = None, None, None, [], None
+    jfq, agreed = None, 0.0
     if picked_dest:                           # you chose one drop-off for everything
         for s_ in sel:
             s_.drop = None
@@ -516,6 +553,14 @@ async def planner(request: Request, job: int = 0, frm: str = "", to: str = "",
         fuel_px = _prices.jita_buy(db, _fids) if _fids else {}
         for c in data["timeline"]:
             c["fuel_isk"] = sum(v * fuel_px.get(ft, 0) for ft, v in c.get("fuel", {}).items())
+        from app.services import jf_pricing
+        is_bulk = any(s_.jobs for s_ in sel)
+        jfq = jf_pricing.quote_plan(
+            data, contract_type="bulk" if is_bulk else "courier",
+            collateral_isk=0.0 if is_bulk else sum(s_.value for s_ in sel),
+            fuel_prices=jf_pricing.fuel_prices_for(db, data))
+        if jfq and first_job is not None:
+            agreed = first_job.earned_isk or 0.0
     sysname = {s.system_id: s.name for s in db.scalars(select(MapSystem).where(
         MapSystem.system_id.in_({v for v in (st.get("via") or {}).values()} | {x for x in [dest_id, end_id, first_job.dest_system_id if first_job else None] if x}
                                 | {s_.drop for s_ in stops if s_.drop})))}
@@ -524,7 +569,7 @@ async def planner(request: Request, job: int = 0, frm: str = "", to: str = "",
                   custom_from=sysname_of(db, (custom or {}).get("sys")), custom_to=sysname_of(db, (custom or {}).get("to")),
                   picked=picked, pilots_all=profs, use=use, pos=pos, hubs=hubs, dest_choices=_dest_options(db, hubs, sel, dest_id), dest_id=dest_id,
                   job_dest=(first_job.dest_system_id if first_job else None), overridden=bool(picked_dest), multi=bool(not picked_dest and len({s_.drop or dest_id for s_ in sel}) > 1),
-                  start=start, end=end, end_id=end_id, data=data, price=price, map_json=map_json,
+                  start=start, end=end, end_id=end_id, data=data, price=price, jfq=jfq, agreed=agreed, first_job=first_job, map_json=map_json,
                   map_steps=map_steps, sysname=sysname, iso_name={k: v.split()[0] for k, v in __import__('app.services.jump', fromlist=['ISOTOPES']).ISOTOPES.items()}, jf_img="https://images.evetech.net", inc=jsvc.incursions(db), summaries={j.id: hauls.summary(db, j) for j in open_jobs},
                   now=utcnow(), ISOTOPES=jsvc.ISOTOPES)
 

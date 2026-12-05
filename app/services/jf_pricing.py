@@ -148,6 +148,7 @@ def from_plan(data: dict, fuel_prices: dict[int, float] | None = None
                 if loaded:
                     for p in open_pickups:
                         p.loaded_ly += ly
+                        p.loaded_jumps = (p.loaded_jumps or 0) + 1
     return legs, pickups, hull_trips
 
 
@@ -235,17 +236,22 @@ def price_quote(legs: list[Leg], pickups: list[Pickup] | None = None, *,
     multi_jump = any(p.loaded_ly > MAX_JUMP_LY + 1e-9 for p in pickups)
     applicable_floor = max(min_floor, MULTI_JUMP_FLOOR_ISK if multi_jump else 0.0)
 
-    # The competitor's route fee (longest loaded journey) less the undercut. Not applied to
-    # approved bulk clients, whose price is the discounted rate and the cost floor.
+    # The competitor charges per contract, so each pickup is priced at the higher of our rate
+    # and its own route fee less the undercut; the pickups add up. Not applied to approved
+    # bulk clients, whose price is the discounted rate and the cost floor.
     anchor = 0.0
+    core = volume_charge
     if COMPETITOR_ANCHOR_ENABLED and not discount_on:
-        anchor = (1 - UNDERCUT) * max(competitor_route_fee(p.loaded_ly, p.loaded_jumps) for p in pickups)
+        fees = [(1 - UNDERCUT) * competitor_route_fee(p.loaded_ly, p.loaded_jumps) for p in pickups]
+        anchor = sum(fees)
+        core = sum(max(p.m3 * rate_for(p.loaded_ly), f) for p, f in zip(pickups, fees))
 
     pre_floor = volume_charge + collateral_fee
-    final = max(pre_floor, applicable_floor, cost_floor, anchor)
+    final = max(core + collateral_fee, applicable_floor, cost_floor)
     flags: list[str] = []
     if final > pre_floor + 1e-6:
-        top = max(((anchor, "anchor"), (cost_floor, "cost"), (applicable_floor, "min")), key=lambda t: t[0])[1]
+        anchor_total = core + collateral_fee if core > volume_charge + 1e-6 else 0.0
+        top = max(((anchor_total, "anchor"), (cost_floor, "cost"), (applicable_floor, "min")), key=lambda t: t[0])[1]
         if top == "anchor":
             flags.append(FLAG_ANCHOR)
         elif top == "cost":
@@ -258,7 +264,7 @@ def price_quote(legs: list[Leg], pickups: list[Pickup] | None = None, *,
 
     # Collateral is its own advertised fee, so the rate comparison leaves it out.
     effective = (final - collateral_fee) / volume if volume else 0.0
-    needed = max(applicable_floor, cost_floor, anchor)
+    needed = max(applicable_floor, cost_floor, core)
 
     loaded_total = sum(l.ly for l in legs if l.loaded)
     ledger = [{"step": i, "route": f"{l.frm} -> {l.to}", "type": "loaded" if l.loaded else "empty",
@@ -505,6 +511,86 @@ def quote_chain(db, jobs: list[tuple], *, contract_type: str = "bulk", collatera
         "flags": [FLAG_RETURN_HOME] if lift > 0.005 and bill_return_home and ret_cost else [],
         "display": _display(final, volume),
     }
+
+
+def fuel_prices_for(db, data: dict) -> dict[int, float]:
+    """Jita buy for every isotope the plan burns, from the existing fuel calculator's prices."""
+    types = {t for tr in (data or {}).get("trips", []) for st in tr.get("steps", [])
+             if st.get("kind") == "jump" for t in (st.get("fuel_types") or {}).values() if t}
+    if not types:
+        return {}
+    from app.services import prices
+    return prices.jita_buy(db, types)
+
+
+def reference_pilots(n: int = MAX_HULLS) -> list:
+    """Stand-in JFs (Nomad, 10 LY, three ORE expanders) for quoting when none are set up."""
+    from app.services.jump import BONUS_DEFAULTS, Profile
+    out = []
+    for i in range(n):
+        p = Profile(-(i + 1), f"Reference JF {i + 1}", ship_name=DEFAULT_HULL, hull_cargo=354_203.7 / 1.29 ** 3,
+                    hull_fuel=HULL_FUEL_PER_LY[DEFAULT_HULL], range_ly=MAX_JUMP_LY,
+                    fuel_per_ly=HULL_FUEL_PER_LY[DEFAULT_HULL], ore=3, bonus=dict(BONUS_DEFAULTS))
+        p.fuel_type = 16274
+        out.append(p)
+    return out
+
+
+def quote_jobs(db, jobs: list[tuple], *, pilots: list | None = None, contract_type: str = "courier",
+               collateral_isk: float = 0.0, client: str | None = None, is_approved_bulk: bool | None = None,
+               home=None, return_home: bool = True, jfs_at: dict | None = None,
+               apply_minimum: bool = True) -> dict | None:
+    """Quote and plan one or several jobs `(pickup, destination, m3)` with the haul planner itself.
+
+    The plan returned is the plan that gets flown: same hulls, same jumps, same home leg, and
+    the price is read off that very plan, so the two cannot disagree. Jobs between home and
+    home are the flat local rate and never planned. Returns None when the engine is off,
+    or {"error": ...}."""
+    if not ENABLE_JF_PRICING_ENGINE:
+        return None
+    from dataclasses import replace
+    from app.services import haul_plan as hp
+    base = _find(db, home if home is not None else HOME_SYSTEM)
+    if base is None:
+        return {"error": "Unknown home system."}
+    stops, local_isk, local_m3 = [], 0.0, 0.0
+    for i, (a_, b_, m3) in enumerate(jobs):
+        a, b = _find(db, a_), _find(db, b_)
+        for what, sysm in (("pickup", a), ("destination", b)):
+            if sysm is None:
+                return {"error": f"Unknown {what}: {a_ if sysm is a else b_}."}
+        if a.system_id == b.system_id == base.system_id:
+            local_isk += local_quote(float(m3), base.name)["finalQuoteIsk"]
+            local_m3 += float(m3)
+            continue
+        st = hp.Stop(-(i + 1), a.system_id, a.name, "One-off run", a.security, None, None, m3=float(m3),
+                     custom=True)
+        st.drop = b.system_id
+        stops.append(st)
+    out: dict = {"localIsk": local_isk, "localM3": local_m3}
+    if not stops:
+        out["quote"] = local_quote(local_m3, base.name) if local_m3 else None
+        out["plan"] = None
+        return out
+    crew = pilots or reference_pilots()
+    opts = hp.Options(stops=stops, dest_id=stops[0].drop, end_id=base.system_id if return_home else None,
+                      start={p.character_id: base.system_id for p in crew}, pilots=crew,
+                      jfs_at=jfs_at or {})
+    data = hp.plan_multi(db, opts)
+    if data.get("unreachable") or not data.get("trips"):
+        why = ", ".join(data.get("unreachable") or []) or "no route"
+        return {"error": f"Can't plan that: {why}."}
+    q = quote_plan(data, collateral_isk=collateral_isk, contract_type=contract_type, client=client,
+                   is_approved_bulk=is_approved_bulk, fuel_prices=fuel_prices_for(db, data))
+    if q is None:
+        return {"error": "Nothing to price."}
+    if apply_minimum is False:
+        q = {**q}
+    if local_isk:
+        q = {**q, "finalQuoteIsk": _money(q["finalQuoteIsk"] + local_isk),
+             "localTransfersIsk": _money(local_isk)}
+    out.update(quote=q, plan=data, timeline=hp.timeline(data))
+    return out
 
 
 def quote_bulk_job(db, hauls: list[tuple], destination, **kw) -> dict | None:

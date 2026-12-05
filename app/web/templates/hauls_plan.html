@@ -149,6 +149,24 @@
         <tr><td>Risk · {{ price.risk_pct }}% of {{ price.value | isk }}</td><td class="num">{{ price.risk_isk | isk }}</td></tr>
         <tr class="cost-total"><td>Cost{% if price.home %} <span class="small muted">incl. the leg home ({{ price.home.fuel_isk | isk }} fuel)</span>{% endif %}</td><td class="num">{{ price.total | isk }}</td></tr>
       </table>
+      {% if jfq %}
+      <div class="sub" id="quote">Quote <span class="muted">· from this plan, with the price rules</span></div>
+      <table class="compact price-table" data-nosort>
+        <tr><td>Charge at the advertised rate{% if jfq.advertisedRateCheck.advertisedIskPerM3 %} <span class="small muted">({{ '{:,.0f}'.format(jfq.advertisedRateCheck.advertisedIskPerM3) }}/m³)</span>{% endif %}</td><td class="num">{{ jfq.volumeChargeIsk | isk }}</td></tr>
+        {% if jfq.floors.competitorAnchorIsk %}<tr><td>Competitor route fee less 10%</td><td class="num">{{ jfq.floors.competitorAnchorIsk | isk }}</td></tr>{% endif %}
+        <tr><td>Cost floor · {{ jfq.totalTripCostIsk | isk }} plan cost + 25%</td><td class="num">{{ jfq.floors.tripCostFloorIsk | isk }}</td></tr>
+        <tr><td>Minimum contract</td><td class="num">{{ jfq.floors.applicableMinimumFloorIsk | isk }}</td></tr>
+        <tr class="cost-total"><td>Quote <span class="small muted">{{ '{:,.0f}'.format(jfq.effectiveIskPerM3) }}/m³{% if jfq.flags %} · {{ jfq.flags | join(', ') | lower | replace('_', ' ') }}{% endif %}</span></td><td class="num"><strong>{{ jfq.finalQuoteIsk | isk }}</strong></td></tr>
+        <tr><td>Profit on this plan</td><td class="num">{{ jfq.estimatedNetProfitIsk | isk }}</td></tr>
+      </table>
+      {% if first_job and agreed %}
+        {% if agreed + 1 < jfq.finalQuoteIsk %}<p class="small warn-text">The agreed price {{ agreed | isk }} is {{ (jfq.finalQuoteIsk - agreed) | isk }} under this quote{% if agreed < jfq.floors.tripCostFloorIsk %} and under the cost floor, so the margin is short{% endif %}.</p>
+        {% else %}<p class="small">The agreed price {{ agreed | isk }} covers this quote.</p>{% endif %}
+      {% endif %}
+      {% if first_job %}<form method="post" action="/hauls/{{ first_job.id }}/quote" class="inline">
+        <input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="use" value="{{ jfq.finalQuoteIsk }}">
+        <button class="small" title="Set the job's agreed price to this quote">Use this quote</button></form>{% endif %}
+      {% endif %}
       <div class="ladder-pick">
         {% for r in price.ladder %}<label class="lad"><input type="radio" name="markup" value="{{ r.pct }}" {{ 'checked' if r.pct == 25 }}>
           <span class="lad-pct">+{{ r.pct }}%</span><span class="lad-isk">{{ r.charge | isk }}</span><span class="lad-m3">{{ '{:,.0f}'.format(r.per_m3) }}/m³</span></label>{% endfor %}
