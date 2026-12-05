@@ -96,9 +96,7 @@
   </div>
 </section>
 {% else %}
-  <div class="card empty">No blueprints{{ ' match "' ~ q ~ '"' if q }}. Corp hangars need
-    <code>esi-corporations.read_blueprints.v1</code> on a Director; personal blueprints need
-    <code>esi-characters.read_blueprints.v1</code>.</div>
+  <div class="card empty">No blueprints{{ ' match "' ~ q ~ '"' if q }}. Needs the blueprint scope: corp via a Director, personal per character.</div>
 {% endfor %}
 <script src="/static/tables.js?v={{ ASSET_V }}"></script>
 </div>

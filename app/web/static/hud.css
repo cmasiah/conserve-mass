@@ -229,3 +229,12 @@
   font-style: normal; letter-spacing: 0; text-transform: none; line-height: 1.4; background: #0b1220; border: 1px solid var(--hud-line); color: var(--hud-text); pointer-events: none; }
 
 .hud .char-tabs a { display: inline-block; }
+
+/* Dense tables (Assets, Materials, Ships, Blueprints): one-line rows, names in the normal font */
+.hud.flat table.assets-table td, .hud.flat table.mat-table td, .hud.flat table.ships-table td, .hud.flat table.bp-table td {
+  padding: .4rem .7rem; font-size: .85rem; line-height: 1.35; font-family: inherit; }
+.hud.flat table.assets-table td.num, .hud.flat table.mat-table td.num, .hud.flat table.ships-table td.num, .hud.flat table.bp-table td.num {
+  font-family: ui-monospace, "SF Mono", Menlo, Consolas, monospace; }
+.hud.flat table.assets-table th, .hud.flat table.mat-table th, .hud.flat table.ships-table th, .hud.flat table.bp-table th { padding: .55rem .7rem; }
+.hud.flat table.assets-table td:first-child, .hud.flat table.mat-table td:first-child, .hud.flat table.ships-table td:first-child, .hud.flat table.bp-table td:first-child { white-space: nowrap; }
+.hud.flat table.assets-table td.small { font-size: .78rem; color: var(--hud-dim); max-width: 16rem; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }

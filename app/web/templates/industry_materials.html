@@ -64,21 +64,20 @@
       <div class="dock-scroll dock-form">
         <div class="dock-card"><h4>Stock levels</h4>
           <button type="button" class="shop-toggle" aria-pressed="{{ 'true' if shop_mode else 'false' }}"
-            data-tip="Show the minimum / maximum you keep for each item, and what to buy or sell to get back to them">
+            data-tip="Show min / max and what to buy or sell
+Take 10k, 2.5m, 1b; empty = no target">
             <span class="on-t">✓ Showing min / max on the table</span><span class="off-t">Show min / max on the table</span></button>
-          <p class="small muted" style="margin:8px 0 0" data-tip="Min / Max accept plain numbers or 10k, 2.5m, 1b. Leave both empty for no target.">ⓘ</p></div>
-        <div class="dock-card"><h4>To buy <span class="pill {{ 'warn' if shopping else 'ok' }} small">{{ shopping | length }}</span></h4>
-          <div class="small muted" data-tip="Below minimum: how much to buy to get back to it.">ⓘ</div>
+          </div>
+        <div class="dock-card"><h4 data-tip="Below minimum: how much to buy to get back to it">To buy <span class="pill {{ 'warn' if shopping else 'ok' }} small">{{ shopping | length }}</span></h4>
           {% for name, n, place in shopping[:6] %}<div class="mat-row"><span>{{ name }}{% if place %} <span class="muted small">· {{ place }}</span>{% endif %}</span><span class="num">{{ '{:,}'.format(n) }}</span></div>{% endfor %}
           {% if shopping | length > 6 %}<div class="small muted">+{{ shopping | length - 6 }} more (all copied)</div>{% endif %}
           <div class="dock-row">{{ copy_button(clip_shop, "Copy buy list", "small primary") }}<a class="small" href="/industry/materials/export.txt?list=shopping&scope={{ scope }}">text</a></div></div>
-        <div class="dock-card"><h4>To sell <span class="pill {{ 'info' if selling else 'ok' }} small">{{ selling | length }}</span></h4>
-          <div class="small muted" data-tip="Above maximum: the excess you could sell.">ⓘ</div>
+        <div class="dock-card"><h4 data-tip="Above maximum: the excess you could sell">To sell <span class="pill {{ 'info' if selling else 'ok' }} small">{{ selling | length }}</span></h4>
           {% for name, n, place in selling[:6] %}<div class="mat-row"><span>{{ name }}{% if place %} <span class="muted small">· {{ place }}</span>{% endif %}</span><span class="num">{{ '{:,}'.format(n) }}</span></div>{% endfor %}
           {% if selling | length > 6 %}<div class="small muted">+{{ selling | length - 6 }} more (all copied)</div>{% endif %}
           <div class="dock-row">{{ copy_button(clip_sell, "Copy sell list", "small primary") }}<a class="small" href="/industry/materials/export.txt?list=sell&scope={{ scope }}">text</a></div></div>
         <div class="dock-card"><h4>Whole stockpile</h4>
-          <div class="small muted">Every material on the page as <code>Name Quantity</code> lines for Janice, Ravworks or your own tool.</div>
+          <div class="small muted"><code>Name Quantity</code> lines, for Janice or Ravworks.</div>
           <div class="dock-row">{{ copy_button(clip_all, "Copy stockpile", "small primary") }}<a class="small" href="/industry/materials/export.txt?scope={{ scope }}">text</a></div></div>
       </div>
     </section>
@@ -87,7 +86,8 @@
 <form method="post" action="/industry/materials/targets" id="targets">
   <input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="scope" value="{{ scope }}">
   <div class="toolbar shop-only">
-    <span class="small muted" data-tip="Min / Max accept plain numbers or 10k, 2.5m, 1b. Leave both empty for no target. An item in several stockpiles: its row is all of them together; open it to set levels per stockpile.">ⓘ</span>
+    <span class="small muted" data-tip="Take 10k, 2.5m, 1b; empty = no target
+An item in several stockpiles shows all together; open it to set each one">Min / Max</span>
     <span class="spacer"></span>
     <button class="primary">Save stock levels</button>
   </div>
