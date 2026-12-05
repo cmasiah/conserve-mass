@@ -149,7 +149,7 @@ def test_bulk_pages_and_editing(client, seeded):
     job = seeded.scalars(select(BulkJob)).one()
 
     html = client.get("/contracts").text
-    assert "<h1>Hauls</h1>" in html and ">Couriers</a>" in html and "Bulk jobs" in html
+    assert "<h1>Contracts</h1>" in html and ">Couriers</a>" in html and "Bulk jobs" in html
     assert f"/contracts/bulk/{job.id}" in html and job.code in html   # bulk jobs listed with couriers
     assert client.get("/contracts/bulk", follow_redirects=False).status_code == 303
     page = client.get(f"/contracts/bulk/{job.id}").text
@@ -213,7 +213,7 @@ def test_exposure_and_hauled_across_couriers_and_bulk(client, seeded):
     assert e.now == 3e9 and e.hauled_all == 47e9
 
     dash = client.get("/hauling").text
-    assert "In transit · exposure now" in dash and "Collateral / value moved" in dash and "exp-bar" in dash
+    assert 'hud-l">Exposure<' in dash and "value</span>" in dash and "hud-bar" in dash
     assert "/hauling/revenue" in dash and "all time" in dash
     for what in ("exposure", "delivered", "moved", "collateral"):
         assert f"/hauling/breakdown?what={what}" in dash
@@ -273,11 +273,11 @@ def test_dashboard_counts_bulk_work_and_new_sticker(client, seeded):
     bulk.assign_jobs(seeded, list(seeded.scalars(select(Contract))))
     seeded.commit()
     dash = client.get("/hauling").text
-    assert "2 bulk</a>" in dash and "<h2>Bulk jobs" in dash and "1 new" in dash
+    assert "2 bulk</span>" in dash and "Bulk jobs" in dash and "1 new" in dash
     assert "open courier contracts hidden" not in dash      # not a blocked-issuer count
-    assert "exp-y" in dash and "today" in dash
-    assert "m³ hauled, last 30 days" in dash and "ISK reward, last 30 days" in dash
-    assert "Exposure, last 30 days" not in dash and "Gross profit (30d)" in dash
+    assert "hud-bars" in dash
+    assert "m³ hauled" in dash and "ISK reward" in dash
+    assert "Exposure, last 30 days" not in dash and "Profit" in dash and "Reward 30d" in dash
     tabs = client.get("/contracts").text
     assert "Waiting to accept" in tabs
 
@@ -521,7 +521,7 @@ def test_dashboard_rolling_30_days_gross_profit_and_customer_volume(client, seed
     assert len(days) == 30 and days[-1]["day"].date() == now.date()
     assert sum(d["m3"] for d in days) >= 1000 and sum(d["isk"] for d in days) >= 1e8
     dash = client.get("/hauling").text
-    assert "Gross profit (30d)" in dash and "est. fuel" in dash and "Collateral / value moved (30d)" in dash
+    assert "Profit" in dash and "margin" in dash and "no fuel" not in dash and "value</span>" in dash
     assert "this month" not in dash
     # Customers: bulk volume counts, and the failed / withdrawn columns are gone.
     lst = client.get("/customers").text

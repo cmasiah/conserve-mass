@@ -89,7 +89,8 @@ def stops_for(db: Session, job_ids: list[int], courier_ids: list[int] | None = N
                     st.mixed_drop = True
         else:
             st.couriers.add(c.contract_id)
-        if c.status not in FINISHED_EX:
+        # Bulk contracts are accepted once they finish; a courier is accepted as soon as it is in progress.
+        if (c.status == "outstanding") if job is None else (c.status not in FINISHED_EX):
             st.unaccepted += 1
             st.unaccepted_m3 += c.volume_m3 or 0
 
@@ -237,12 +238,20 @@ class _JF:
 
 
 def _pick_jfs(fleet: list[_JF], m3: float, want: int | None) -> list[_JF]:
-    """Every ticked JF flies, so ticking one more spreads the load over it too. Only when you
-    set how many JFs go to a pickup does that many (the biggest holds) fly."""
+    """The JFs for one trip, biggest holds first. Auto sends only as many as the load needs
+    (one up to a hold's worth, two up to two, and so on), so ticking a pilot makes them
+    available, not busy; the rest stay where they are. Set how many go to a pickup and that
+    many fly, whatever the load."""
     by_cap = sorted(fleet, key=lambda j: -_caps(j.p)[0])
     if want:
         return by_cap[:max(1, min(want, len(by_cap)))]
-    return by_cap
+    out, have = [], 0.0
+    for j in by_cap:
+        out.append(j)
+        have += _caps(j.p)[0]
+        if have + 1e-6 >= m3:
+            break
+    return out
 
 
 def plan(db: Session, o: Options) -> dict:
@@ -526,10 +535,16 @@ def plan_tour(db: Session, o: Options) -> dict | None:
             items.append(_Item(s, s.system_id, d, s.m3))
     if not items:
         return out if out["unreachable"] or out["incursion"] else None
-    cap = sum(_caps(j.p)[0] for j in fleet)
-    found = _search_tour(items, start, cap, dist, end_id)
+    ranked = sorted(fleet, key=lambda j: -_caps(j.p)[0])
+    found = _search_tour(items, start, sum(_caps(j.p)[0] for j in fleet), dist, end_id)
     if found is None:
         return None
+    # Fly with the fewest JFs that don't add a jump to the tour; the others stay where they are.
+    for k in range(1, len(ranked)):
+        small = _search_tour(items, start, sum(_caps(j.p)[0] for j in ranked[:k]), dist, end_id)
+        if small is not None and small[0] <= found[0] + 1e-9:
+            fleet, found = ranked[:k], small
+            break
     visits = found[1]
     names = {m.system_id: m.name for m in db.scalars(select(MapSystem).where(MapSystem.system_id.in_(
         {v[0] for v in visits} | {start, end_id or start} | {j.pos for j in fleet})))}
@@ -708,6 +723,74 @@ def _totals(trips: list[dict]) -> dict:
 
 def leg_totals(trips: list[dict], kinds=("home",)) -> dict:
     return _totals([t for t in trips if t["kind"] in kinds])
+
+
+# ------------------------------------------------------------------ fatigue
+
+def _fatigue_jumps(data: dict) -> list[dict]:
+    """The plan's jumps in flying order, each with what the simulator needs: the LY, and the gap
+    between the previous jump leaving and the pilots being free to go again (stops, gates)."""
+    steps = [st for tr in data.get("trips", []) for st in tr.get("steps", []) if st.get("kind") == "jump"]
+    steps.sort(key=lambda st: st["t"])
+    out, prev_t = [], None
+    for st in steps:
+        free = st["t"] - (st.get("wait") or 0)
+        out.append({"ly": st["ly"], "free": free, "d": max(0.0, free - prev_t) if prev_t is not None else 0.0,
+                    "frm": st["frm"], "to": st["to"], "t": st["t"]})
+        prev_t = st["t"]
+    return out
+
+
+def _fatigue_sim(jumps: list[dict], pause: dict[int, float] | None = None) -> dict:
+    """Fly the same jumps with `pause` minutes added before the jump at each index. The same rules
+    as the plan: fatigue counts down in real time, a jump can't leave before the last cooldown ends."""
+    pause = pause or {}
+    f, last, ready, dep, peak, waited = 0.0, None, 0.0, 0.0, 0.0, 0.0
+    for i, j in enumerate(jumps):
+        free = (j["free"] if i == 0 else dep + j["d"]) + pause.get(i, 0.0)
+        depart = max(free, ready)
+        waited += depart - free
+        if last is not None:
+            f = max(0.0, f - (depart - last))
+        cd, f = jump_fatigue(f, j["ly"])
+        last, ready, dep, peak = depart, depart + cd, depart, max(peak, f)
+    return {"finish": dep, "peak": peak, "end": f, "cooldown_wait": waited}
+
+
+def fatigue_report(data: dict) -> dict | None:
+    """Fatigue over the whole plan, and the pauses that get it done sooner.
+
+    Fatigue is what the red timer shows; the blue cooldown before the next jump is the larger of
+    1 + 0.1 x LY minutes and a tenth of the fatigue. Both only grow while you keep jumping, and
+    fatigue under 10 minutes counts as 10, so a pause that brings it under that starts the next jump
+    as if fresh. Tips come from re-flying the plan with pauses and keeping the ones that finish sooner."""
+    jumps = _fatigue_jumps(data)
+    if not jumps:
+        return None
+    base = _fatigue_sim(jumps)
+    pause: dict[int, float] = {}
+    tips, cur = [], base
+    for _ in range(3):
+        best = None
+        for i in range(1, len(jumps)):
+            for m in range(1, 61):
+                trial = {**pause, i: pause.get(i, 0.0) + m}
+                r = _fatigue_sim(jumps, trial)
+                gain = cur["finish"] - r["finish"]
+                if gain >= 1.0 and (best is None or gain > best[0] + 1e-9):
+                    best = (gain, i, m, trial, r)
+        if best is None:
+            break
+        gain, i, m, pause, r = best
+        j = jumps[i]
+        tips.append({"at": j["frm"], "to": j["to"], "wait": m, "saves": round(gain, 1),
+                     "peak": round(r["peak"]), "peak_before": round(cur["peak"])})
+        cur = r
+    return {"jumps": len(jumps), "peak": round(base["peak"], 1), "end": round(base["end"], 1),
+            "finish": round(base["finish"], 1), "cooldown_wait": round(base["cooldown_wait"], 1),
+            "to_ten": round(max(0.0, base["end"] - 10), 1), "to_zero": round(base["end"], 1),
+            "tips": tips, "faster": round(base["finish"] - cur["finish"], 1) if tips else 0.0,
+            "peak_after": round(cur["peak"]) if tips else round(base["peak"])}
 
 
 # ------------------------------------------------------------------ map

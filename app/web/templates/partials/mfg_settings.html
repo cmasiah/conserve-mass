@@ -39,9 +39,9 @@
       <div class="set-row"><span>Hubs <span class="small muted">one system per line</span></span>
         <div class="set-f"><textarea name="hubs" rows="3">{{ s.hubs | join('\n') }}</textarea></div></div>
       <div class="set-row"><span>Build in</span>
-        <div class="set-f"><select name="build_hub">{% for h in hubs %}<option {{ 'selected' if s.build_hub == h.name }}>{{ h.name }}</option>{% endfor %}</select></div></div>
+        <div class="set-f"><select name="build_hub">{% for h in hubs if h.name not in (s.super_hubs or []) %}<option {{ 'selected' if s.build_hub == h.name }}>{{ h.name }}</option>{% endfor %}</select></div></div>
       <div class="set-row"><span>Reactions in</span>
-        <div class="set-f"><select name="reaction_hub">{% for h in hubs %}<option {{ 'selected' if s.reaction_hub == h.name }}>{{ h.name }}</option>{% endfor %}</select></div></div>
+        <div class="set-f"><select name="reaction_hub">{% for h in hubs if h.name not in (s.super_hubs or []) %}<option {{ 'selected' if s.reaction_hub == h.name }}>{{ h.name }}</option>{% endfor %}</select></div></div>
       <div class="toolbar" style="margin:10px 0 0"><span class="spacer"></span><button class="primary">Save</button></div>
     </form>
   </section>
@@ -115,6 +115,9 @@
       <div class="price-pop"><form method="post" action="/industry/manufacturing/hubs/planning" class="auto"><input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="name" value="{{ sys.name }}">
         <button name="on" value="1" class="small">Make it a monthly window (planning only)</button></form>
         <span class="small muted">For a system that opens for industry once a month: it's compared and planned, never built in.</span></div></details>{% endif %}
+    {% set supers = sys.name in (s.super_hubs or []) %}
+    <form method="post" action="/industry/manufacturing/hubs/supers" class="inline auto"><input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="name" value="{{ sys.name }}">
+      <button name="on" value="{{ '0' if supers else '1' }}" class="toggle small {{ 'on' if supers }}" aria-pressed="{{ 'true' if supers else 'false' }}" title="Supercarriers and titans are built here (the alliance's rule): only the final hull's install job; every part still builds in your other hubs.">{{ '✓ ' if supers }}Supers/Titans</button></form>
     <span class="spacer"></span>
     {% for act, label in [('manufacturing', 'Manufacturing'), ('reaction', 'Reaction')] %}{% set ix = h.index[act] %}
       <label class="small idx" title="{{ 'Your override' if ix[1] == 'override' else ('From ESI' if ix[1] == 'esi' else 'No index from ESI yet') }}">{{ label }} index

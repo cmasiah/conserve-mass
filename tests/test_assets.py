@@ -282,11 +282,19 @@ def test_blueprint_quantity_codes_become_one_each_and_copies_are_listed_apart(cl
     assert db.query(Asset).filter(Asset.is_bpc.is_(True)).count() == 2
     html = client.get("/industry/assets?kind=bp").text
     assert "Avatar Blueprint (Copy)" in html and "Tritanium" not in html
-    assert ">Blueprints</a>" in html and 'class="chip on"' in html
+    assert "✓ Blueprints</a>" in html and "chip kind-on on" in html
     export = client.get("/industry/assets/export.txt").text
     assert "Avatar Blueprint 1" in export and "Avatar Blueprint (Copy) 2" in export
     skins = client.get("/industry/assets?kind=skin").text
     assert "Nomad Kopis Edge SKIN" in skins and "Avatar Blueprint" not in skins
+    # Several kinds add together; crossed-out kinds are left out, and Copy list / .txt follow.
+    both = client.get("/industry/assets/export.txt?kind=bp,skin").text
+    assert "Avatar Blueprint 1" in both and "Nomad Kopis Edge SKIN 3" in both and "Tritanium" not in both
+    rest = client.get("/industry/assets/export.txt?skip=bp,skin").text
+    assert rest.strip() == "Tritanium 500"
+    page = client.get("/industry/assets?skip=bp").text
+    assert "✕ Blueprints</a>" in page and "chip kind-off off" in page and "Avatar Blueprint" not in page
+    assert "skip=bp,skin" in page or "skip=skin,bp" in page or "&skip=bp" in page
     # Pictures: blueprints use the bp / bpc art (their /icon is blank); SKINs a badge.
     assert "/types/23919/bpc?" in html and "/types/23919/bp?" in client.get("/industry/assets").text
     assert 'class="type-icon type-skin"' in skins and "/types/60000/" not in skins

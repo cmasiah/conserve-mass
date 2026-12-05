@@ -21,6 +21,7 @@ from app.models import (AdjustedPrice, CostIndex, IndustryJob, Location, MapSyst
 from app.services import memo
 from app.services import mfg_calc as calc
 from app.services import mfg_supply as supply
+from app.services import owner
 from app.services.jump import _get_json, _set_json
 
 log = logging.getLogger(__name__)
@@ -65,7 +66,15 @@ DEFAULTS = {
     "auto_compressed_gas": True,       # buy gas compressed wherever that's cheaper
     "auto_unrefined": False,           # make reaction products the unrefined way where cheaper
     "planning_hubs": [],               # hubs open only in a monthly window: compared, not built in
+    # Hubs the alliance makes you build supercarriers and titans in: the final hull's install
+    # job runs there (its cost index); every component and part stays in your other hubs.
+    "super_hubs": ["6F-H3W"],
 }
+SUPER_GROUPS = {"Supercarrier", "Titan"}
+
+
+def is_super(db: Session, type_id: int) -> bool:
+    return supply.groups_for(db, {type_id}).get(type_id) in SUPER_GROUPS
 INDUSTRY_STRUCTURES = tuple(calc.STRUCTURES)    # Raitaru, Azbel, Sotiyo, Athanor, Tatara
 CAPITAL_HULL_GROUPS = {"Carrier", "Dreadnought", "Lancer Dreadnought", "Force Auxiliary",
                        "Supercarrier", "Titan", "Capital Industrial Ship", "Freighter"}
@@ -107,6 +116,8 @@ def settings(db: Session) -> dict:
     s["markets"] = [dict(m, name="Fountain") if m.get("name") == "FTN" else m for m in s["markets"]]
     if s.get("sell_market") == "FTN":
         s["sell_market"] = "Fountain"
+    # A Supers/Titans hub is always a hub, even in settings saved before it existed.
+    s["hubs"] = list(s["hubs"]) + [n for n in (s.get("super_hubs") or []) if n not in s["hubs"]]
     return s
 
 
@@ -759,9 +770,10 @@ def adjusted_prices(db: Session, ids) -> dict[int, float]:
 # ------------------------------------------------------------------ projects
 
 def draft(db: Session) -> MfgProject:
-    row = db.scalar(select(MfgProject).where(MfgProject.is_draft.is_(True)))
+    me = owner.current()
+    row = db.scalar(select(MfgProject).where(MfgProject.is_draft.is_(True), MfgProject.owner_id == me))
     if row is None:
-        row = MfgProject(name="Unsaved build", data=json.dumps({"rows": []}), is_draft=True,
+        row = MfgProject(name="Unsaved build", data=json.dumps({"rows": []}), is_draft=True, owner_id=me,
                          created_at=utcnow(), updated_at=utcnow())
         db.add(row)
         db.flush()
@@ -994,6 +1006,20 @@ def _compute(db: Session, data: dict) -> Result:
     finals = {r["type_id"] for r in data["rows"]}          # never moved by itself (you can move it)
     build_in = {int(k): int(v) for k, v in (data.get("build_in") or {}).items()
                 if int(v) in hub_by_id and int(v) not in plan_only}
+    sup_now = {h.system_id for h in hub_systems(db) if h.name in (s.get("super_hubs") or [])}
+    if sup_now:
+        sg = supply.groups_for(db, set(build_in))
+        build_in = {t: v for t, v in build_in.items() if v not in sup_now or sg.get(t) in SUPER_GROUPS}
+    # Supers and titans: only the final hull's install job runs in the alliance's hub (unless
+    # you moved it yourself); components, parts and reactions stay in your other hubs.
+    super_ids = {h.system_id for h in hub_systems(db) if h.name in (s.get("super_hubs") or [])
+                 and h.system_id not in plan_only}
+    if super_ids:
+        fgroups = supply.groups_for(db, finals)
+        target = next(h.system_id for h in hub_systems(db) if h.system_id in super_ids)
+        for t in finals:
+            if fgroups.get(t) in SUPER_GROUPS and str(t) not in (data.get("build_in") or {}):
+                build_in[t] = target
     # Window build: the items picked run in the window hub (a planning-only hub included).
     win = window_of(data)
     if win and win["hub"] in hub_by_id:
@@ -1049,7 +1075,8 @@ def _compute(db: Session, data: dict) -> Result:
     for t, cands in leads.items():
         top = cands[0]
         if (str(t) not in (data.get("build_in") or {}) and t not in build_in and top["system_id"] != default_sys
-                and top["system_id"] in hub_by_id and top["system_id"] not in plan_only):
+                and top["system_id"] in hub_by_id and top["system_id"] not in plan_only
+                and top["system_id"] not in super_ids):
             build_in[t] = top["system_id"]
             auto_in.add(t)
     if auto_in:
@@ -1267,6 +1294,8 @@ def hub_compare(db: Session, res: Result, data: dict) -> list[dict]:
         per_run_secs = (st.seconds / st.runs) if st.runs else 0.0
         opts = []
         for h in hubs:
+            if h.name in (s.get("super_hubs") or []) and not is_super(db, st.type_id):
+                continue                # the alliance's super hub is only for supers and titans
             fac = facility(db, h, st.recipe.activity, st.recipe.family)
             fee = calc.job_fee(st.eiv, fac).total
             mod = calc.material_modifier(st.recipe.activity, st.me, fac)

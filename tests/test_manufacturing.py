@@ -12,6 +12,17 @@ from sqlalchemy import select
 from tests.test_characters import client  # noqa: F401 (fixture)
 from tests.test_db_locking import seeded  # noqa: F401 (fixture)
 
+
+@pytest.fixture(autouse=True)
+def _as_logged_in_pilot(monkeypatch):
+    """The page runs as the logged-in test pilot's account; direct calls to mfg.draft() see the same build."""
+    from app.services import accounts, owner
+    monkeypatch.setattr(accounts, "new_id", lambda: "test-account")
+    owner._claimed = False
+    owner.bind("test-account")
+    yield
+    owner.bind("")
+
 LY = 9_460_730_472_580_800
 # Type ids used in the fake static data.
 TRIT, PYE, PART, HULL, GEL, GAS, SOT, TAT, ACC = 34, 35, 3001, 2001, 4001, 16634, 35827, 35836, 34201
@@ -866,10 +877,13 @@ def test_compressed_gas_compared_and_swapped(client, seeded, monkeypatch):
     from app.web.routes.manufacturing import _buy_rows
     row = next(r for r in _buy_rows(seeded, auto) if r["type_id"] == CGAS)
     assert row["need"] == auto.gas[0]["need_c"] and not any(r["type_id"] == GAS for r in _buy_rows(seeded, auto))
+    assert row["compressed"]
+    assert 'comp-badge' in client.get("/industry/manufacturing").text         # the green "Compressed" badge
     # Picking raw sticks, even though compressed is cheaper.
     client.post("/industry/manufacturing/compressed", data={"csrf": csrf, "type_id": GAS, "on": "0"})
     seeded.expire_all()
     assert GAS in mfg.compute(seeded, mfg.project_data(mfg.draft(seeded))).plan.buy
+    assert 'class="pill ok small comp-badge"' not in client.get("/industry/manufacturing").text
     client.post("/industry/manufacturing/compressed", data={"csrf": csrf, "type_id": GAS, "on": "1"})
     # With auto off, nothing is swapped until you pick it.
     client.post("/industry/manufacturing/settings/prices", data={"csrf": csrf, "auto_compressed_gas": "0"})
@@ -1578,6 +1592,160 @@ def test_window_build_runs_picked_items_in_the_window_hub_with_hauls_and_a_check
     res = mfg.compute(seeded, mfg.project_data(mfg.draft(seeded)))
     assert res.window is None and "L-A5XP" not in next(st for st in res.plan.steps if st.type_id == HULL).facility.name
 
+
+def test_supers_and_titans_build_the_final_hull_in_the_alliance_hub(client, seeded, monkeypatch):
+    from app.models import CostIndex, MapSystem
+    from app.db import utcnow
+    from app.services import mfg
+    csrf = _naglfar_x2(client, seeded, monkeypatch)
+    seeded.add(MapSystem(system_id=30000009, name="6F-H3W", constellation_id=1, region_id=1,
+                         region_name="Fountain", security=-0.4, x=0.0, y=0.0, z=0.0))
+    seeded.add(CostIndex(system_id=30000009, activity="manufacturing", cost_index=0.20, updated_at=utcnow()))
+    seeded.commit()
+    client.post("/industry/manufacturing/structures/add",
+                data={"csrf": csrf, "manual": "1", "system": "6F-H3W", "kind": "Sotiyo"})
+    monkeypatch.setattr(mfg, "SUPER_GROUPS", {"Dreadnought"})        # the test hull stands in for a titan
+    seeded.expire_all()
+    data = mfg.project_data(mfg.draft(seeded))
+    assert "6F-H3W" in mfg.settings(seeded)["hubs"]
+    res = mfg.compute(seeded, data)
+    assert res.build_in.get(HULL) == 30000009 and PART not in res.build_in      # final hull only
+    hull = next(s for s in res.before.steps if s.type_id == HULL)
+    part = next(s for s in res.before.steps if s.type_id == PART)
+    part_fee = part.fee.total
+    # Components keep the normal hub's index; switching the toggle off sends the hull home.
+    client.post("/industry/manufacturing/hubs/supers", data={"csrf": csrf, "name": "6F-H3W", "on": "0"})
+    seeded.expire_all()
+    home = mfg.compute(seeded, data)
+    assert HULL not in home.build_in
+    home_hull = next(s for s in home.before.steps if s.type_id == HULL)
+    assert hull.fee.total > home_hull.fee.total                      # 6F's 20% index vs 5% at home
+    assert next(s for s in home.before.steps if s.type_id == PART).fee.total == part_fee
+    # Moved by hand, the choice is kept.
+    client.post("/industry/manufacturing/hubs/supers", data={"csrf": csrf, "name": "6F-H3W", "on": "1"})
+    seeded.expire_all()
+    assert mfg.compute(seeded, data).build_in.get(HULL) == 30000009
+
+
+def test_only_one_super_hub_and_only_supers_can_go_there(client, seeded, monkeypatch):
+    from app.models import MapSystem
+    from app.services import mfg
+    csrf = _naglfar_x2(client, seeded, monkeypatch)
+    seeded.add(MapSystem(system_id=30000009, name="6F-H3W", constellation_id=1, region_id=1,
+                         region_name="Fountain", security=-0.4, x=0.0, y=0.0, z=0.0))
+    seeded.commit()
+    client.post("/industry/manufacturing/hubs/supers", data={"csrf": csrf, "name": "R3W-XU", "on": "1"})
+    seeded.expire_all()
+    assert mfg.settings(seeded)["super_hubs"] == ["R3W-XU"]          # one place only
+    client.post("/industry/manufacturing/hubs/supers", data={"csrf": csrf, "name": "6F-H3W", "on": "1"})
+    seeded.expire_all()
+    assert mfg.settings(seeded)["super_hubs"] == ["6F-H3W"]
+    # A part can't be sent there, by hand or any other way.
+    client.post("/industry/manufacturing/build-in", data={"csrf": csrf, "type_id": PART, "system_id": "30000009"})
+    seeded.expire_all()
+    data = mfg.project_data(mfg.draft(seeded))
+    assert str(PART) not in (data.get("build_in") or {})
+    assert PART not in mfg.compute(seeded, data).build_in
+    assert not mfg.is_super(seeded, PART)
+
+
+def test_tasks_belong_to_the_build_on_screen(client, seeded, monkeypatch):
+    from app.models import MfgTask, MfgProject
+    csrf = _naglfar_x2(client, seeded, monkeypatch)
+    client.get("/industry/manufacturing")
+    seeded.expire_all()
+    assert any(t.status == "open" and t.project == "Unsaved build" for t in seeded.scalars(select(MfgTask)))
+    # Saving the build carries its tasks to the project's name.
+    client.post("/industry/manufacturing/projects/save", data={"csrf": csrf, "name": "Alpha"})
+    seeded.expire_all()
+    assert {t.project for t in seeded.scalars(select(MfgTask))} == {"Alpha"}
+    pid = seeded.scalar(select(MfgProject.id).where(MfgProject.name == "Alpha"))
+    # Clearing the list closes its tasks and shows none.
+    client.post("/industry/manufacturing/clear", data={"csrf": csrf})
+    seeded.expire_all()
+    assert not [t for t in seeded.scalars(select(MfgTask)) if t.status == "open"]
+    page = client.get("/industry/manufacturing").text
+    assert 'name="action" value="clear"' not in page
+    # Loading the project rescans: its tasks come back.
+    client.post(f"/industry/manufacturing/projects/{pid}/load", data={"csrf": csrf})
+    client.get("/industry/manufacturing")
+    seeded.expire_all()
+    assert any(t.status == "open" and t.project == "Alpha" for t in seeded.scalars(select(MfgTask)))
+
+
+def test_builds_and_tasks_belong_to_the_logged_in_character(client, seeded, monkeypatch):
+    from datetime import timedelta
+    from fastapi.testclient import TestClient
+    from starlette.requests import Request
+    from app.db import utcnow
+    from app.main import app
+    from app.models import MfgProject, MfgTask
+    from app.services import mfg_tasks
+    from tests.test_db_locking import CHARS
+    csrf = _naglfar_x2(client, seeded, monkeypatch)
+    client.get("/industry/manufacturing")
+    client.post("/industry/manufacturing/projects/save", data={"csrf": csrf, "name": "Mine"})
+    seeded.expire_all()
+    proj = seeded.scalar(select(MfgProject).where(MfgProject.name == "Mine"))
+    assert proj.owner_id == "test-account"
+    assert all(t.owner_id == "test-account" and t.project_id == proj.id for t in seeded.scalars(select(MfgTask)))
+
+    async def login_b(request: Request):
+        request.session["user"] = {"character_id": CHARS[1], "name": "Pilot 1"}
+        return {"ok": True}
+    app.add_api_route("/__test/login_b", login_b)
+    from app.services import accounts
+    monkeypatch.setattr(accounts, "new_id", lambda: "other-account")
+    try:
+        b = TestClient(app)
+        b.get("/__test/login_b")
+        bcsrf = _csrf_from(b)
+        assert b.post(f"/industry/manufacturing/projects/{proj.id}/load", data={"csrf": bcsrf}).status_code == 404
+        t = seeded.scalar(select(MfgTask))
+        assert b.post(f"/industry/manufacturing/tasks/{t.id}", data={"csrf": bcsrf, "action": "delete"}).status_code == 404
+    finally:
+        app.router.routes[:] = [r for r in app.router.routes if getattr(r, "path", "") != "/__test/login_b"]
+    seeded.expire_all()
+    assert seeded.get(MfgProject, proj.id) is not None and seeded.get(MfgTask, t.id) is not None
+    # Finished tasks go after a month.
+    old = seeded.scalar(select(MfgTask))
+    old.status, old.done_at = "done", utcnow() - timedelta(days=40)
+    seeded.commit()
+    mfg_tasks.prune(seeded)
+    seeded.commit()
+    assert seeded.get(MfgTask, old.id) is None
+
+
+def _csrf_from(c):
+    return re.search(r'name="csrf" value="([^"]+)"', c.get("/characters").text).group(1)
+
+
+def test_main_can_change_and_the_account_stays_the_same(client, seeded, monkeypatch):
+    from app.models import Account, Character
+    from app.services import accounts
+    from tests.test_db_locking import CHARS
+    csrf = _naglfar_x2(client, seeded, monkeypatch)
+    client.get("/industry/manufacturing")
+    seeded.expire_all()
+    a0, a1 = (seeded.get(Character, c) for c in CHARS[:2])
+    assert a0.account_id == "test-account"
+    assert seeded.get(Account, "test-account").main_character_id == CHARS[0]      # first in = main
+    # A character linked while logged in joins the same account; one on another account stays put.
+    assert accounts.join(seeded, a0.account_id, CHARS[1]) and a1.account_id == "test-account"
+    seeded.commit()
+    page = client.get("/characters").text
+    assert f'/characters/{CHARS[1]}/main' in page and f'/characters/{CHARS[0]}/main' not in page
+    client.post("/industry/manufacturing/projects/save", data={"csrf": csrf, "name": "Kept"})
+    r = client.post(f"/characters/{CHARS[1]}/main", data={"csrf": csrf}, follow_redirects=False)
+    assert r.status_code == 303
+    seeded.expire_all()
+    assert seeded.get(Account, "test-account").main_character_id == CHARS[1]
+    # The account (and what it saved) is the same whichever main or character is used.
+    assert "Kept" in client.get("/industry/manufacturing").text
+    # The main can't be removed.
+    client.post(f"/characters/{CHARS[1]}/delete", data={"csrf": csrf})
+    seeded.expire_all()
+    assert seeded.get(Character, CHARS[1]) is not None
 
 def test_corp_sale_at_jbv_counts_jita_buy_with_no_fees(client, seeded, monkeypatch):
     from app.models import MarketPrice

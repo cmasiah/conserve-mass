@@ -158,6 +158,17 @@ def save_login(tok: sso.TokenResult, pub: dict, corp_info: dict | None,
         return Saved(char.name)
 
 
+def _attach_account(character_id: int, logged_in_char: int | None) -> str:
+    from app.services import accounts
+    with session_scope() as db:
+        if logged_in_char and logged_in_char != character_id:
+            mine = accounts.ensure(db, logged_in_char)
+            if not accounts.join(db, mine, character_id):
+                return mine          # already someone else's: left where it is
+            return mine
+        return accounts.ensure(db, character_id)
+
+
 @router.get("/auth/callback")
 async def callback(request: Request, code: str = "", state: str = ""):
     expected = request.session.pop("oauth_state", None)
@@ -210,6 +221,11 @@ async def callback(request: Request, code: str = "", state: str = ""):
         flash(request, f"{saved.name} already had broader access, so its existing token "
                        f"was kept.")
 
+    # The first character to log in starts an account and is its main; characters linked while
+    # logged in join it.
+    account_id = await run_in_threadpool(
+        with_retry, partial(_attach_account, tok.character_id, (logged_in or {}).get("character_id")),
+        what="account")
     if logged_in:
         onboard = request.session.get("onboard")
         if onboard is not None:
@@ -222,7 +238,8 @@ async def callback(request: Request, code: str = "", state: str = ""):
             flash(request, f"Linked {char.name}.")
         return RedirectResponse("/characters", status_code=303)
 
-    request.session["user"] = {"character_id": char.character_id, "name": char.name}
+    request.session["user"] = {"character_id": char.character_id, "name": char.name,
+                               "account_id": account_id}
     flash(request, f"Welcome, {char.name}. Fly safe o7")
     return RedirectResponse("/", status_code=303)
 

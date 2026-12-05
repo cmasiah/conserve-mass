@@ -43,11 +43,12 @@
     <span class="nav-label">{{ label }}</span>{{ badge | safe }}
   </a>
 {%- endmacro %}
-{% macro section(key, label, icon, open) -%}
+{% macro section(key, label, icon, open, count=False) -%}
   <div class="nav-sec{{ ' open' if open }}" data-sec="{{ key }}" data-has-active="{{ 1 if open else 0 }}">
     <button type="button" class="nav-group" aria-expanded="{{ 'true' if open else 'false' }}" title="{{ label }}">
       <svg class="nav-ico" viewBox="0 0 24 24" aria-hidden="true">{{ ICONS[icon] | safe }}</svg>
       <span class="nav-label">{{ label }}</span>
+      {%- if count is not false %}<span class="nav-count nav-count-sec" data-waiting{{ '' if count else ' hidden' }}>{{ count }}</span>{% endif %}
       <svg class="nav-chev" viewBox="0 0 24 24" aria-hidden="true">{{ ICONS['chev'] | safe }}</svg>
     </button>
     <div class="nav-sub"><div class="nav-sub-inner">{{ caller() }}</div></div>
@@ -66,9 +67,11 @@
     {{ item('/', 'Home', 'home', p == '/') }}
 
     {% set in_hauling = p.startswith('/hauling') or p.startswith('/contracts') or p.startswith('/customers') or p.startswith('/jump') %}
-    {% call section('hauling', 'Hauling Services', 'hauling', in_hauling) %}
+    {% call section('hauling', 'Hauling Services', 'hauling', in_hauling, contracts_waiting()) %}
       {{ item('/hauling', 'Dashboard', 'dashboard', p.startswith('/hauling')) }}
-      {{ item('/contracts', 'Hauls', 'contracts', p.startswith('/contracts')) }}
+      {% set waiting = contracts_waiting() %}
+      {{ item('/contracts', 'Contracts', 'contracts', p.startswith('/contracts'),
+              '<span class="nav-count" data-waiting title="Courier contracts waiting to be accepted"' ~ ('' if waiting else ' hidden') ~ '>' ~ waiting ~ '</span>') }}
       {{ item('/customers', 'Customers', 'customers', p.startswith('/customers')) }}
       {{ item('/jump', 'Jump Planner', 'jump', p.startswith('/jump')) }}
     {% endcall %}
@@ -238,5 +241,6 @@
 </main>
 <script src="/static/wait.js?v={{ ASSET_V }}" defer></script>
 <script src="/static/sync.js?v={{ ASSET_V }}" defer></script>
+<script src="/static/nav-badge.js?v={{ ASSET_V }}" defer></script>
 </body>
 </html>

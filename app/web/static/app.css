@@ -113,6 +113,12 @@ body.with-nav.nav-mini { grid-template-columns: 68px minmax(0, 1fr); }
 .nav-item:focus-visible { outline: 2px solid var(--accent-2); outline-offset: 1px; }
 .nav-badge { font-size: 10px; font-weight: 700; text-transform: uppercase; letter-spacing: .05em;
   padding: 2px 7px; border-radius: 999px; color: #111; background: var(--warn); }
+.nav-count { margin-left: auto; min-width: 18px; height: 18px; padding: 0 5px; box-sizing: border-box; border-radius: 999px;
+  display: inline-flex; align-items: center; justify-content: center; font-size: 11px; font-weight: 700; line-height: 1;
+  color: #111; background: #f08a24; box-shadow: 0 0 0 2px rgba(240,138,36,.25); }
+.nav-count[hidden] { display: none; }
+.nav-count-sec { margin-left: 6px; margin-right: 2px; }
+.nav-sec.open .nav-count-sec { display: none; }      /* the number sits on Contracts itself once the group is open */
 .who { display: flex; align-items: center; gap: 8px; padding: 12px 6px 0; border-top: 1px solid var(--line);
   color: var(--muted); font-size: 13px; }
 .who img { width: 28px; height: 28px; border-radius: 50%; }
@@ -612,3 +618,6 @@ main a.card:hover { background: var(--hov-bg), var(--panel); border-color: var(-
 .ready-row:last-child { border-bottom: 0; }
 .sync-fill.syncing { opacity: .8; cursor: progress; }
 .sync-fill.synced { border-color: #3ecf8e; box-shadow: 0 0 0 1px rgba(62,207,142,.45); transition: box-shadow .3s, border-color .3s; }
+/* Assets kind filters: green = included, red crossed-out = left out */
+.chip.kind-on { color: var(--ok); border-color: #1f4d2a; background: rgba(60,170,90,.12); }
+.chip.kind-off { color: var(--bad); border-color: #6b2523; background: rgba(200,70,60,.10); text-decoration: line-through; }

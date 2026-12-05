@@ -302,3 +302,7 @@ body.sanitized .px { display: none; }
 .fit-badge.loaded { background: rgba(232,163,60,.2); color: var(--accent); }
 .facts dd.fit { font-weight: 500; }
 .split-alt { margin: 8px 0; padding: 8px 12px; display: flex; flex-wrap: wrap; align-items: center; gap: 4px 12px; border-color: var(--accent); }
+
+.fatigue-box { margin: 10px 0 4px; padding: 8px 12px; border: 1px solid var(--line); border-radius: var(--radius); background: var(--panel-2); }
+.fatigue-box p { margin: 4px 0; }
+.fatigue-tip { color: var(--text); }

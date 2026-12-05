@@ -14,6 +14,7 @@ from app.models import Location, MapSystem, MfgProject, MfgStructure
 from app.security import require_csrf, require_user
 from datetime import timedelta
 
+from app.services import owner
 from app.services import mfg, sde
 from app.services.industry import GOLD_SLOTS
 from app.services import mfg_calc as calc
@@ -21,7 +22,25 @@ from app.services import mfg_supply as supply
 from app.services import mfg_explain, mfg_handover, mfg_window
 from app.web.templating import flash, render
 
-router = APIRouter(prefix="/industry/manufacturing", dependencies=[Depends(require_user)])
+async def bind_owner(request: Request) -> None:
+    """Builds and tasks belong to the account of whoever is logged in."""
+    from app.services import accounts
+    user = request.session.get("user") or {}
+    aid = user.get("account_id") or ""
+    if not aid and user.get("character_id"):
+        from app.db import SessionLocal
+        with SessionLocal() as db:
+            aid = accounts.ensure(db, int(user["character_id"]))
+            db.commit()
+        request.session["user"] = {**user, "account_id": aid}
+    owner.bind(aid)
+    if aid and not owner._claimed:
+        from app.db import SessionLocal
+        with SessionLocal() as db:
+            owner.claim_legacy(db, aid)
+
+
+router = APIRouter(prefix="/industry/manufacturing", dependencies=[Depends(require_user), Depends(bind_owner)])
 _tasks: set = set()
 BASE = "/industry/manufacturing"
 
@@ -370,7 +389,7 @@ def _page(loop: asyncio.AbstractEventLoop, request: Request, tab: str, db: Sessi
     row = mfg.draft(db)
     data = mfg.project_data(row)
     ctx["data"] = data
-    ctx["projects"] = list(db.scalars(select(MfgProject).where(MfgProject.is_draft.is_(False))
+    ctx["projects"] = list(db.scalars(select(MfgProject).where(MfgProject.is_draft.is_(False), MfgProject.owner_id == owner.current())
                                       .order_by(MfgProject.updated_at.desc())))
     ctx["stockpiles"] = supply.stockpiles(db)
     ctx["stock_choice"] = supply.stock_choice(data)
@@ -469,7 +488,7 @@ def _page(loop: asyncio.AbstractEventLoop, request: Request, tab: str, db: Sessi
         # Window build (a hub open only in a short window, e.g. L-A5XP).
         plan_hubs = [h for h in mfg.hub_systems(db) if h.name in (s.get("planning_hubs") or [])]
         win_hub = (res.window or {}).get("hub") or (plan_hubs[0].system_id if plan_hubs else None)
-        ctx["window_hubs"] = sorted(mfg.hub_systems(db), key=lambda h: (h.name not in (s.get("planning_hubs") or []), h.name))
+        ctx["window_hubs"] = sorted([h for h in mfg.hub_systems(db) if h.name not in (s.get("super_hubs") or [])], key=lambda h: (h.name not in (s.get("planning_hubs") or []), h.name))
         ctx["window_hub"] = win_hub
         ctx["window_cands"] = mfg_window.candidates(res, cmp_rows, win_hub) if win_hub else []
         ctx["window"] = mfg_window.plan(res, ctx["slots"], ctx.get("handover"), cmp_rows,
@@ -488,23 +507,32 @@ def _page(loop: asyncio.AbstractEventLoop, request: Request, tab: str, db: Sessi
     if res is not None:
         from app.services import mfg_tasks
         proj = next((p for p in ctx["projects"] if p.id == data.get("project_id")), None)
+        scope_ = (proj.id if proj else None, proj.name if proj else mfg_tasks.UNSAVED)
+        mfg_tasks.prune(db)
         buy = [{"type_id": t, "name": res.names.get(t, str(t)), "qty": ctx["buffered"][t]}
                for t, n in sorted(res.plan.buy.items(), key=lambda kv: res.names.get(kv[0], "")) if n > 0]
         bp_missing = [d for d in res.coverage if d["status"] not in ("original", "covered")]
         bp_names = mfg.names(db, {d["blueprint_type_id"] for d in bp_missing})
         bps = [{"type_id": d["blueprint_type_id"], "name": bp_names.get(d["blueprint_type_id"], str(d["blueprint_type_id"])),
                 "qty": d["short_runs"]} for d in bp_missing]
-        mfg_tasks.sync_plan_tasks(db, (proj.name if proj else "Unsaved build"), buy,
+        mfg_tasks.sync_plan_tasks(db, scope_, buy,
                                   res.material_cost + (ctx.get("buffer_isk") or 0), bps)
         held_at: dict[int, dict[int, int]] = {}
         for (_w, site_id), d in supply.stock_by_site(db).items():
             acc = held_at.setdefault(site_id, {})
             for k, v in d.items():
                 acc[k] = acc.get(k, 0) + v
-        mfg_tasks.sync_move_tasks(db, (proj.name if proj else "Unsaved build"), [h for h in res.hauls if not h.get("suggest")],
+        mfg_tasks.sync_move_tasks(db, scope_, [h for h in res.hauls if not h.get("suggest")],
                                   (ctx.get("handover") or {}).get("moves") or [], held_at)
         db.flush()
-    tasks = list(db.scalars(select(MfgTask).order_by(MfgTask.status.desc(), MfgTask.created_at.desc())))
+    # Tasks belong to the build on screen: another project's (or an emptied list's) stay out of sight.
+    from sqlalchemy import and_, or_
+    from app.services import mfg_tasks as _mt
+    pid = next((p.id for p in ctx["projects"] if p.id == data.get("project_id")), None)
+    # Yours for this build, plus the corp-wide restock tasks (no project).
+    tasks = list(db.scalars(select(MfgTask).where(or_(
+        and_(*_mt.scope(pid)) if data["rows"] else False, MfgTask.project == ""))
+        .order_by(MfgTask.status.desc(), MfgTask.created_at.desc())))
     kind_order = {"shop": 0, "bp": 1, "haul": 2, "hand": 3}
     ctx["tasks_open"] = sorted((t for t in tasks if t.status == "open"), key=lambda t: kind_order.get(t.kind, 9))
     ctx["tasks_done"] = [t for t in tasks if t.status == "done"][:10]
@@ -571,6 +599,7 @@ def _buy_rows(db: Session, res: mfg.Result) -> list[dict]:
                     "used_pct": (100 * stock / res.stock[t]) if stock and res.stock.get(t) else 0,
                     "buy": buy, "price": pr, "made": made,
                     "build": build, "covered": stock + jobs >= need,
+                    "compressed": t in comp_of,
                     "status": "buy" if buy else "build" if build else "stock",
                     "detail": res.price_detail.get(t), "uses": uses,
                     "goes": _goes_into(uses, res.names, groups)})
@@ -1269,7 +1298,9 @@ def clear_all_tasks(request: Request, csrf: str = Form(""), db: Session = Depend
     """Clear every open task at once (override)."""
     from app.services import mfg_tasks
     require_csrf(request, csrf)
-    n = mfg_tasks.clear_all(db)
+    data = mfg.project_data(mfg.draft(db))
+    proj = _mine(db, data.get("project_id"))
+    n = mfg_tasks.clear_all(db, proj.id if proj else None)
     db.commit()
     if not n:
         flash(request, "No open tasks.", "error")
@@ -1282,7 +1313,7 @@ def edit_task(request: Request, tid: int, csrf: str = Form(""), action: str = Fo
     from app.models import MfgTask
     require_csrf(request, csrf)
     t = db.get(MfgTask, tid)
-    if t is None:
+    if t is None or (t.project != "" and t.owner_id != owner.current()):
         raise HTTPException(404)
     if action == "delete":
         db.delete(t)
@@ -1365,6 +1396,17 @@ def set_planning_hub(request: Request, csrf: str = Form(""), name: str = Form(""
     return _back(request, "settings", "hubs")
 
 
+@router.post("/hubs/supers")
+def set_super_hub(request: Request, csrf: str = Form(""), name: str = Form(""), on: str = Form(""),
+                  db: Session = Depends(get_db)):
+    """Mark a hub as where supercarriers and titans are built (the final hull only)."""
+    require_csrf(request, csrf)
+    # The alliance has one place for them: switching one on switches any other off.
+    mfg.save_settings(db, {"super_hubs": [name] if on == "1" and name else []})
+    db.commit()
+    return _back(request, "settings", "hubs")
+
+
 @router.post("/window")
 async def set_window(request: Request, db: Session = Depends(get_db)):
     """Window build: hub, opening time and the items that run there (or switch it off)."""
@@ -1420,6 +1462,9 @@ def set_build_in(request: Request, csrf: str = Form(""), type_id: int = Form(0),
     data = mfg.project_data(row)
     moves = dict(data.get("build_in") or {})
     if system_id.isdigit():
+        sup = {h.system_id for h in mfg.hub_systems(db) if h.name in (mfg.settings(db).get("super_hubs") or [])}
+        if int(system_id) in sup and not mfg.is_super(db, type_id):
+            return _back(request, anchor="plan")      # only supers and titans may go to the alliance hub
         moves[str(type_id)] = int(system_id)
     else:
         moves[str(type_id)] = 0            # "stay in the default hub": a choice, so nothing auto-moves it
@@ -1509,12 +1554,21 @@ BUILD_KEYS = ("rows", "buy", "overrides", "project_id", "price_skip", "slot_off"
               "tasks", "assign")
 
 
+def _mine(db: Session, pid) -> MfgProject | None:
+    """A saved project, only if it's yours."""
+    p = db.get(MfgProject, int(pid)) if pid else None
+    return p if p is not None and p.owner_id == owner.current() else None
+
+
 @router.post("/clear")
 def clear(request: Request, csrf: str = Form(""), db: Session = Depends(get_db)):
     """New build: empty the build list and what belongs to it; keep your choices."""
     require_csrf(request, csrf)
+    from app.services import mfg_tasks
     row = mfg.draft(db)
     data = mfg.project_data(row)
+    cur = _mine(db, data.get("project_id"))
+    mfg_tasks.clear_all(db, cur.id if cur else None, "build cleared")
     for k in BUILD_KEYS:
         data.pop(k, None)
     data.update(rows=[], buy=[], overrides={})
@@ -1547,9 +1601,12 @@ def save_project(request: Request, csrf: str = Form(""), name: str = Form(""),
                  db: Session = Depends(get_db)):
     require_csrf(request, csrf)
     d = mfg.draft(db)
-    target = db.get(MfgProject, project_id) if project_id else None
-    if target is None or target.is_draft:
-        target = MfgProject(name=(name.strip() or "Untitled build")[:120], created_at=utcnow())
+    from app.services import mfg_tasks
+    target = _mine(db, project_id)
+    fresh = target is None or target.is_draft
+    if fresh:
+        target = MfgProject(name=(name.strip() or "Untitled build")[:120], created_at=utcnow(),
+                            owner_id=owner.current())
         db.add(target)
     else:
         target.name = (name.strip() or target.name)[:120]
@@ -1557,6 +1614,10 @@ def save_project(request: Request, csrf: str = Form(""), name: str = Form(""),
     target.data = d.data
     target.updated_at = utcnow()
     db.flush()
+    if fresh:
+        mfg_tasks.adopt_unsaved(db, target.id, target.name)
+    else:
+        mfg_tasks.rename(db, target.id, target.name)
     data = mfg.project_data(d)
     data["project_id"] = target.id
     mfg.save_project_data(d, data)
@@ -1568,7 +1629,7 @@ def save_project(request: Request, csrf: str = Form(""), name: str = Form(""),
 @router.post("/projects/{pid}/load")
 def load_project(request: Request, pid: int, csrf: str = Form(""), db: Session = Depends(get_db)):
     require_csrf(request, csrf)
-    p = db.get(MfgProject, pid)
+    p = _mine(db, pid)
     if p is None or p.is_draft:
         raise HTTPException(404)
     d = mfg.draft(db)
@@ -1583,8 +1644,11 @@ def load_project(request: Request, pid: int, csrf: str = Form(""), db: Session =
 @router.post("/projects/{pid}/delete")
 def delete_project(request: Request, pid: int, csrf: str = Form(""), db: Session = Depends(get_db)):
     require_csrf(request, csrf)
-    p = db.get(MfgProject, pid)
+    p = _mine(db, pid)
     if p is not None and not p.is_draft:
+        from app.models import MfgTask
+        for t in db.scalars(select(MfgTask).where(MfgTask.project_id == p.id, MfgTask.owner_id == owner.current())):
+            db.delete(t)
         db.delete(p)
         db.commit()
         flash(request, f"Deleted “{p.name}”.")

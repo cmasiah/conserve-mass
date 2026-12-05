@@ -39,7 +39,7 @@ KINDS: list[Kind] = [
          "more if it grows), with m³, pickups, value and whether it's paid upfront; and "
          "when the requester accepts your return contract.",
          "Hauling", default=False),
-    Kind("inbox_contract", "Contract waiting in the Hauls inbox",
+    Kind("inbox_contract", "Contract waiting in the Contracts inbox",
          "An item exchange to the corp from someone not on your bulk requesters list (or one that "
          "asks for payment) arrived and needs you to take it in. One message per issuer per hour.",
          "Hauling"),

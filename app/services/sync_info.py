@@ -44,6 +44,14 @@ class Feed:
             return self.last_success
         return self.cached_until - self.esi_window
 
+    @property
+    def fill_window(self) -> timedelta:
+        """How long the button takes to fill: from our last pull to when ESI's cache runs out
+        (the moment new data can arrive), or the typical cache length when that isn't known."""
+        if self.last_success and self.cached_until and self.cached_until > self.last_success:
+            return self.cached_until - self.last_success
+        return self.esi_window
+
     def age(self, now: datetime) -> float | None:
         """Seconds since we last pulled this feed, or None if never."""
         if not self.last_success:
@@ -61,7 +69,7 @@ class Feed:
     def fill_pct(self, now: datetime) -> float:
         """How far through its refresh window the data is (0 fresh, 100 due)."""
         a = self.age(now)
-        return 100.0 if a is None else min(100.0, a / self.esi_window.total_seconds() * 100)
+        return 100.0 if a is None else min(100.0, a / self.fill_window.total_seconds() * 100)
 
     def stale(self, now: datetime) -> bool:
         a = self.age(now)

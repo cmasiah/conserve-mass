@@ -14,6 +14,16 @@ from sqlalchemy.orm import Mapped, mapped_column, relationship
 from app.db import Base, UTCDateTime, utcnow
 
 
+class Account(Base):
+    """One person: their characters and everything saved under them. The main character
+    can change; the account stays the same."""
+    __tablename__ = "accounts"
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True)          # uuid
+    main_character_id: Mapped[int | None] = mapped_column(BigInteger)
+    created_at: Mapped[datetime] = mapped_column(UTCDateTime, default=utcnow)
+
+
 class Character(Base):
     __tablename__ = "characters"
 
@@ -22,6 +32,7 @@ class Character(Base):
     corporation_id: Mapped[int | None] = mapped_column(BigInteger)
     alliance_id: Mapped[int | None] = mapped_column(BigInteger)
     is_admin: Mapped[bool] = mapped_column(Boolean, default=False)
+    account_id: Mapped[str | None] = mapped_column(String(36), index=True)   # whose character it is
     # What to sync and show for this character (Characters page toggles). All on by default.
     track_skills: Mapped[bool] = mapped_column(Boolean, default=True, server_default=true())
     track_slots: Mapped[bool] = mapped_column(Boolean, default=True, server_default=true())

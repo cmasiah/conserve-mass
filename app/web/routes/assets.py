@@ -77,6 +77,15 @@ KINDS = {
 }
 
 
+def kind_list(value: str) -> list[str]:
+    """'bp,ship' -> ['bp', 'ship'] (known kinds only)."""
+    out = []
+    for k in (value or "").split(","):
+        if k in KINDS and k not in out:
+            out.append(k)
+    return out
+
+
 def _who_filter(stmt, who: str):
     """who: '' everyone, 'corp', 'personal', or 'char:<id>'."""
     if who == "corp":
@@ -105,7 +114,8 @@ def _without_ships(stmt, ships: set[int]):
 
 
 def _filtered(db: Session, q: str, site: int, owner: str, division: str, container: int,
-              watched: bool, who: str = "", kind: str = "", ships: set[int] | None = None):
+              watched: bool, who: str = "", kind: str = "", ships: set[int] | None = None,
+              skip: str = ""):
     # Plain columns, not full ORM objects: ~3x faster on 100k stacks.
     stmt = select(Asset.type_id, Asset.quantity, Asset.site_id, Asset.is_bpc)
     if ships:
@@ -125,20 +135,23 @@ def _filtered(db: Session, q: str, site: int, owner: str, division: str, contain
     stmt = _who_filter(stmt, who)
     rows = db.execute(stmt).all()
     names = svc.type_names(db, {a.type_id for a in rows})
-    if kind in KINDS:
-        _label, cats, suffixes = KINDS[kind]
+    want, leave = kind_list(kind), [k for k in kind_list(skip) if k not in kind_list(kind)]
+    if want or leave:
         cat_of = {t.type_id: t.category_id for t in db.scalars(
             select(TypeInfo).where(TypeInfo.type_id.in_({a.type_id for a in rows})))}
 
-        def is_kind(tid):
+        def is_kind(k, tid):
+            _label, cats, suffixes = KINDS[k]
             c = cat_of.get(tid)
             if c is not None:
                 return c in cats
             name = names.get(tid, "")
-            if kind == "skin":
+            if k == "skin":
                 return " SKIN" in name          # e.g. "Nomad Ironblood SKIN (Permanent)"
             return any(name.endswith(sfx) for sfx in suffixes)
-        rows = [a for a in rows if is_kind(a.type_id)]
+        # Ticked kinds (green) are added together; crossed-out ones (red) are taken away.
+        rows = [a for a in rows if (not want or any(is_kind(k, a.type_id) for k in want))
+                and not any(is_kind(k, a.type_id) for k in leave)]
     if q:
         needle = q.lower()
         rows = [a for a in rows if needle in names.get(a.type_id, "").lower()]
@@ -250,9 +263,10 @@ def _owners(db: Session, ctx: dict) -> list[tuple[int, str]]:
 @router.get("/assets")
 def assets_page(request: Request, q: str = "", site: int = 0, owner: str = "",
                 division: str = "", container: int = 0, watched: int = 0, who: str = "",
-                kind: str = "", ships: str = "", db: Session = Depends(get_db)):
+                kind: str = "", skip: str = "", ships: str = "", db: Session = Depends(get_db)):
     ctx = _context(db)
-    kind = kind if kind in KINDS else ""
+    kind = ",".join(kind_list(kind))
+    skip = ",".join(k for k in kind_list(skip) if k not in kind_list(kind))
     # Assembled ships (and what's fitted / in their holds) are hidden unless asked for;
     # the choice is remembered in a cookie.
     if ships not in ("show", "hide"):
@@ -260,7 +274,7 @@ def assets_page(request: Request, q: str = "", site: int = 0, owner: str = "",
     hidden = fitted_ships(db) if ships == "hide" else set()
     if container and container in hidden:
         hidden = set()          # you opened a ship: show what's in it
-    rows, names = _filtered(db, q, site, owner, division, container, bool(watched), who, kind, hidden)
+    rows, names = _filtered(db, q, site, owner, division, container, bool(watched), who, kind, hidden, skip)
     lines = _aggregate(rows, names, ctx, svc.categories(db, {a.type_id for a in rows}))
     total_stacks = db.scalar(select(func.count()).select_from(Asset)) or 0
     scope = []
@@ -268,7 +282,9 @@ def assets_page(request: Request, q: str = "", site: int = 0, owner: str = "",
         scope.append({"corp": "Corp hangars", "personal": "Personal"}.get(
             who, ctx["pilots"].get(int(who[5:]), who) if who[5:].isdigit() else who))
     if kind:
-        scope.append(KINDS[kind][0])
+        scope.append(" + ".join(KINDS[k][0] for k in kind_list(kind)))
+    if skip:
+        scope.append("without " + ", ".join(KINDS[k][0] for k in kind_list(skip)))
     if watched:
         scope.append("watched places")
     if site:
@@ -300,7 +316,7 @@ def assets_page(request: Request, q: str = "", site: int = 0, owner: str = "",
                   more=max(0, len(lines) - MAX_LINES), shown_stacks=len(rows),
                   total_stacks=total_stacks, tree=places_tree(db, ctx, who, hidden), q=q, site=site,
                   owner=owner, division=division, container=container, watched=watched,
-                  who=who, kind=kind, kinds=KINDS, owners=_owners(db, ctx),
+                  who=who, kind=kind, skip=skip, kinds=KINDS, owners=_owners(db, ctx),
                   scope=scope, clip=svc.clipboard_text([(ln.name, ln.quantity) for ln in lines]),
                   watch_count=db.scalar(select(func.count()).select_from(AssetWatch)) or 0,
                   watches=db.scalars(select(AssetWatch).order_by(AssetWatch.label)).all(),
@@ -427,12 +443,12 @@ def ships_page(request: Request, q: str = "", cyno: str = "", who: str = "", sys
 @router.get("/assets/export.txt", response_class=PlainTextResponse)
 def assets_export(request: Request, q: str = "", site: int = 0, owner: str = "", division: str = "",
                   container: int = 0, watched: int = 0, who: str = "", kind: str = "",
-                  ships: str = "", db: Session = Depends(get_db)):
+                  skip: str = "", ships: str = "", db: Session = Depends(get_db)):
     """The same selection as the page, as `Name Quantity` lines (for other tools)."""
     if ships not in ("show", "hide"):
         ships = request.cookies.get(SHIPS_COOKIE, "hide")
     rows, names = _filtered(db, q, site, owner, division, container, bool(watched), who,
-                            kind if kind in KINDS else "", fitted_ships(db) if ships == "hide" else set())
+                            ",".join(kind_list(kind)), fitted_ships(db) if ships == "hide" else set(), skip)
     return svc.clipboard_text([(ln.name, ln.quantity) for ln in _aggregate(rows, names, _context(db))])
 
 

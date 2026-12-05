@@ -89,13 +89,59 @@
     document.dispatchEvent(new CustomEvent('cmass:refreshed'));
   };
 
+  // ---- automatic pulls --------------------------------------------------------------------
+  // When a button's fill reaches the end ESI's cache is over and the scheduled check is about to
+  // pull. Watch for that check to finish, then swap in the fresh buttons only (the page itself
+  // is left alone): the fill starts again from empty and the button flashes green once.
+  const seen = {};                       // group -> the last "finished" time we've shown
+  const statusOf = async (g) => {
+    const r = await fetch('/system/sync-status?group=' + g, { credentials: 'same-origin', cache: 'no-store' });
+    return r.json();
+  };
+  const groupOf = (b) => b.dataset.group || 'contracts';
+  const dueButtons = () => [...document.querySelectorAll('.sync-fill[data-pulled]')]
+    .filter((b) => !b.disabled && Date.now() - +b.dataset.pulled >= +b.dataset.window);
+  const swapButtons = async () => {
+    const r = await fetch(location.href, { credentials: 'same-origin', cache: 'no-store', headers: { 'X-Requested-With': 'fetch' } });
+    const doc = new DOMParser().parseFromString(await r.text(), 'text/html');
+    const olds = document.querySelectorAll('.sync-now'), news = doc.querySelectorAll('.sync-now');
+    olds.forEach((o, i) => {
+      if (!news[i]) return;
+      const nb = document.importNode(news[i], true);
+      o.replaceWith(nb);
+      const b = nb.querySelector('.sync-fill');
+      if (b && !b.classList.contains('stale')) { b.classList.add('synced'); setTimeout(() => b.classList.remove('synced'), 1500); }
+    });
+    tick(); fills();
+    document.dispatchEvent(new CustomEvent('cmass:synced'));
+  };
+  let watching = false;
+  const watch = async () => {
+    if (watching || document.hidden) return;
+    watching = true;
+    try {
+      for (const g of new Set(dueButtons().map(groupOf))) {
+        const s = await statusOf(g);
+        if (seen[g] === undefined) { seen[g] = s.done_ms; continue; }
+        if (!s.running && s.done_ms > seen[g]) { seen[g] = s.done_ms; await swapButtons(); }
+      }
+    } catch (err) { /* keep the old buttons; try again */ }
+    watching = false;
+  };
+  // Baseline for every group on the page, so a check that finishes later is noticed.
+  new Set([...document.querySelectorAll('.sync-fill')].map(groupOf)).forEach((g) => {
+    statusOf(g).then((s) => { if (seen[g] === undefined) seen[g] = s.done_ms; }).catch(() => {});
+  });
+  setInterval(watch, 8000);
+  document.addEventListener('visibilitychange', () => { if (!document.hidden) watch(); });
+
   document.addEventListener('submit', async (e) => {
     const f = e.target.closest && e.target.closest('.sync-now form');
     if (!f || e.defaultPrevented) return;
     e.preventDefault();
     const btn = f.querySelector('button'); if (!btn || btn.disabled) return;
     const idx = [...document.querySelectorAll('.sync-fill')].indexOf(btn);
-    const group = f.getAttribute('action').includes('/industry/') ? 'industry' : 'contracts';
+    const group = btn.dataset.group || (f.getAttribute('action').includes('/industry/') ? 'industry' : 'contracts');
     const status = async () => {
       const r = await fetch('/system/sync-status?group=' + group, { credentials: 'same-origin', cache: 'no-store' });
       return r.json();
@@ -107,6 +153,7 @@
     catch (err) { f.submit(); return; }
     const start = Date.now();
     const done = async () => {
+      try { seen[group] = (await status()).done_ms; } catch (err) { /* the watcher catches up */ }
       try { await refresh(); } catch (err) { /* keep the old view; the next press tries again */ }
       const nb = document.querySelectorAll('.sync-fill')[idx] || btn;
       nb.disabled = false; nb.classList.remove('syncing');

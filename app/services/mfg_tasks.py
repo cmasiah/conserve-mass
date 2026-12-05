@@ -20,15 +20,34 @@ from app.db import utcnow
 from app.models import MfgTask
 
 AUTO = ("shop", "bp")
+UNSAVED = "Unsaved build"
+KEEP_DONE_DAYS = 30
+
+
+def scope(project_id: int | None):
+    """Tasks of one person's build: the saved project, or the unsaved one (id None)."""
+    from app.services import owner
+    return (MfgTask.owner_id == owner.current(),
+            MfgTask.project_id == project_id if project_id else MfgTask.project_id.is_(None),
+            MfgTask.project != "")
+
+
+def prune(db: Session) -> None:
+    """Finished tasks go after a month."""
+    from datetime import timedelta
+    from sqlalchemy import delete
+    db.execute(delete(MfgTask).where(MfgTask.status == "done",
+                                     MfgTask.done_at < utcnow() - timedelta(days=KEEP_DONE_DAYS)))
 
 
 def _sig(items: list[dict]) -> str:
     return ",".join(str(i) for i in sorted(r["type_id"] for r in items))
 
 
-def _sync_one(db: Session, kind: str, project: str, items: list[dict], title: str,
+def _sync_one(db: Session, kind: str, project: tuple, items: list[dict], title: str,
               value: float, to_label: str) -> None:
-    rows = list(db.scalars(select(MfgTask).where(MfgTask.kind == kind, MfgTask.project == project)
+    pid, pname = project
+    rows = list(db.scalars(select(MfgTask).where(MfgTask.kind == kind, *scope(pid))
                            .order_by(MfgTask.created_at.desc())))
     open_t = next((t for t in rows if t.status == "open"), None)
     if not items:
@@ -41,13 +60,19 @@ def _sync_one(db: Session, kind: str, project: str, items: list[dict], title: st
         open_t.baseline = json.dumps({"sig": sig})
         return
     last = rows[0] if rows else None
-    if last and last.done_how != "covered" and json.loads(last.baseline or "{}").get("sig") == sig:
+    if last and last.done_how not in ("covered", "build cleared") and json.loads(last.baseline or "{}").get("sig") == sig:
         return                                    # cleared by hand and nothing new is missing
     db.add(MfgTask(kind=kind, title=title[:200], from_label="", to_label=to_label, items=json.dumps(items),
-                   value=value, project=project[:120], created_at=utcnow(), baseline=json.dumps({"sig": sig})))
+                   value=value, project=pname[:120], project_id=pid, owner_id=_me(),
+                   created_at=utcnow(), baseline=json.dumps({"sig": sig})))
 
 
-def sync_plan_tasks(db: Session, project: str, buy: list[dict], buy_isk: float,
+def _me() -> int:
+    from app.services import owner
+    return owner.current()
+
+
+def sync_plan_tasks(db: Session, project: tuple, buy: list[dict], buy_isk: float,
                     blueprints: list[dict]) -> None:
     """buy: [{type_id, name, qty}] the shopping list; blueprints: [{type_id, name, qty}] copies still needed (runs)."""
     n = len(buy)
@@ -58,10 +83,11 @@ def sync_plan_tasks(db: Session, project: str, buy: list[dict], buy_isk: float,
               0.0, "Blueprints")
 
 
-def _sync_keyed(db: Session, project: str, kind: str, moves: list[dict]) -> None:
+def _sync_keyed(db: Session, project: tuple, kind: str, moves: list[dict]) -> None:
     """moves: [{key, title, from_label, from_system, to_label, to_system, items, value, volume,
     to_site_id, held}] (held: what the destination holds now, for hauls closing on arrival)."""
-    rows = [r for r in db.scalars(select(MfgTask).where(MfgTask.kind == kind, MfgTask.project == project)
+    pid, pname = project
+    rows = [r for r in db.scalars(select(MfgTask).where(MfgTask.kind == kind, *scope(pid))
                                   .order_by(MfgTask.created_at.desc()))]
     meta = {r.id: json.loads(r.baseline or "{}") for r in rows}
     keyed = [r for r in rows if meta[r.id].get("key")]
@@ -92,14 +118,15 @@ def _sync_keyed(db: Session, project: str, kind: str, moves: list[dict]) -> None
         db.add(MfgTask(kind=kind, title=m["title"][:200], from_label=m["from_label"][:200],
                        from_system=(m.get("from_system") or "")[:64], to_label=m["to_label"][:200],
                        to_system=(m.get("to_system") or "")[:64], items=items, value=m["value"],
-                       volume=m.get("volume", 0.0), project=project[:120], created_at=utcnow(),
+                       volume=m.get("volume", 0.0), project=pname[:120], project_id=pid, owner_id=_me(),
+                       created_at=utcnow(),
                        to_site_id=m.get("to_site_id"),
                        baseline=json.dumps({"key": key, "sig": sig,
                                             "held": {str(i["type_id"]): (m.get("held") or {}).get(i["type_id"], 0)
                                                      for i in m["items"]}})))
 
 
-def sync_move_tasks(db: Session, project: str, hauls: list[dict], hands: list[dict],
+def sync_move_tasks(db: Session, project: tuple, hauls: list[dict], hands: list[dict],
                     held_at: dict[int, dict[int, int]] | None = None) -> None:
     """Hauls (res.hauls) and hand-overs (mfg_handover.plan moves) as tasks, kept in step."""
     from app.services.mfg_handover import how
@@ -126,9 +153,22 @@ def sync_move_tasks(db: Session, project: str, hauls: list[dict], hands: list[di
     _sync_keyed(db, project, "hand", km)
 
 
-def clear_all(db: Session) -> int:
+def clear_all(db: Session, project_id: int | None, how: str = "cleared") -> int:
+    """Close the open tasks of one build (the saved project, or the unsaved one)."""
     n = 0
-    for t in db.scalars(select(MfgTask).where(MfgTask.status == "open")):
-        t.status, t.done_at, t.done_how = "done", utcnow(), "cleared"
+    q = select(MfgTask).where(MfgTask.status == "open", *scope(project_id))
+    for t in db.scalars(q):
+        t.status, t.done_at, t.done_how = "done", utcnow(), how
         n += 1
     return n
+
+
+def adopt_unsaved(db: Session, project_id: int, name: str) -> None:
+    """The unsaved build was saved: its tasks go with the new project."""
+    for t in db.scalars(select(MfgTask).where(*scope(None))):
+        t.project_id, t.project = project_id, name[:120]
+
+
+def rename(db: Session, project_id: int, name: str) -> None:
+    for t in db.scalars(select(MfgTask).where(*scope(project_id))):
+        t.project = name[:120]

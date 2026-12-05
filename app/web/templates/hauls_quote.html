@@ -1,0 +1,81 @@
+{% extends "base.html" %}
+{% block title %}Quote a job · {{ APP_NAME }}{% endblock %}
+{% block head %}<link rel="stylesheet" href="/static/jump.css?v={{ ASSET_V }}"><link rel="stylesheet" href="/static/hauls.css?v={{ ASSET_V }}">{% endblock %}
+{% block content %}
+<p class="small"><a href="/contracts?kind=bulk">← Contracts</a></p>
+<div class="toolbar"><h1 style="margin:0">Quote a job</h1>
+  {% with active='quote', pilot=0 %}{% include "partials/planner_tabs.html" %}{% endwith %}</div>
+
+<form method="get" action="/hauls/quote" class="card quote-form">
+  <label class="small">One job per line: <span class="muted">pickup &gt; destination volume</span>
+    <textarea name="lines" rows="4" placeholder="Y-2ANO &gt; C-N4OD 300k&#10;B32-14 &gt; C-N4OD 55k" style="width:100%;box-sizing:border-box;display:block">{{ lines }}</textarea></label>
+  <div class="quote-opts">
+    <label class="small">Type <select name="kind"><option value="courier" {{ 'selected' if kind != 'bulk' }}>Courier</option><option value="bulk" {{ 'selected' if kind == 'bulk' }}>Bulk</option></select></label>
+    <label class="small">Collateral <input name="collateral" value="{{ collateral }}" placeholder="e.g. 1b"></label>
+    <label class="small">Trip home <select name="back"><option value="1" {{ 'selected' if back != '0' }}>Billed: fly home after</option><option value="0" {{ 'selected' if back == '0' }}>Stay at the end</option></select></label>
+    <button class="small">Quote</button>
+  </div>
+  <p class="small muted">Rates: {{ '{:,.0f}'.format(card.oneJump.rateIskPerM3) }}/m³ up to {{ card.oneJump.maxLy | int }} LY loaded, {{ '{:,.0f}'.format(card.multiJump.rateIskPerM3) }}/m³ beyond; home to home {{ card.localTransfer.rateIskPerM3 | int }}/m³.
+    The price is read off the same plan the planner would fly, so the steps below are the instructions for it.</p>
+</form>
+
+{% for b in bad %}<p class="small warn-text">Couldn't read: {{ b }} (use “pickup &gt; destination 300k”).</p>{% endfor %}
+
+{% if res and res.error %}<div class="flash warn">{{ res.error }}</div>
+{% elif res and res.quote %}{% set q = res.quote %}
+<section class="card" id="quote">
+  <div class="kpis">
+    <div class="kpi-main"><span class="v">{{ q.finalQuoteIsk | isk }}</span><span class="l">quote · {{ '{:,.0f}'.format(q.effectiveIskPerM3) }}/m³</span></div>
+    <div><span class="v">{{ q.totalVolumeM3 | m3 }}</span><span class="l">cargo</span></div>
+    <div><span class="v">{{ q.activeHullCount }}</span><span class="l">JF{{ 's' if q.activeHullCount != 1 }} flying</span></div>
+    <div><span class="v">{{ q.totalTripCostIsk | isk }}</span><span class="l">plan cost (fuel + cynos)</span></div>
+    <div><span class="v">{{ q.estimatedNetProfitIsk | isk }}</span><span class="l">profit</span></div>
+  </div>
+  {% if q.flags %}<p class="small">Lifted by: {{ q.flags | join(', ') | lower | replace('_', ' ') }}.</p>{% endif %}
+  {% if q.display %}<p class="small muted">List price shown to the customer: <s>{{ q.display.listPriceIsk | isk }}</s> ({{ q.display.discountPct | int }}% off)</p>{% endif %}
+  <table class="compact price-table" data-nosort>
+    <tr><td>Advertised rate on the cargo</td><td class="num">{{ q.volumeChargeIsk | isk }}</td></tr>
+    {% if q.floors.competitorAnchorIsk %}<tr><td>Competitor route fee less 10%</td><td class="num">{{ q.floors.competitorAnchorIsk | isk }}</td></tr>{% endif %}
+    <tr><td>Cost floor (plan cost + 25%)</td><td class="num">{{ q.floors.tripCostFloorIsk | isk }}</td></tr>
+    <tr><td>Minimum contract</td><td class="num">{{ q.floors.applicableMinimumFloorIsk | isk }}</td></tr>
+    {% if q.collateralFeeIsk %}<tr><td>Collateral fee</td><td class="num">{{ q.collateralFeeIsk | isk }}</td></tr>{% endif %}
+    {% if q.localTransfersIsk %}<tr><td>Home-to-home moves</td><td class="num">{{ q.localTransfersIsk | isk }}</td></tr>{% endif %}
+  </table>
+  {% if single %}<p class="small"><a href="/hauls/plan?frm={{ single[0] | urlencode }}&amp;to={{ single[1] | urlencode }}">Open this run in the Haul planner</a> <span class="muted">(then enter {{ single[2] | m3 }} as the load)</span></p>{% endif %}
+</section>
+
+{% if res.timeline %}
+<section class="card" id="steps">
+  <div class="sub">Instructions that match this price</div>
+  {% if res.fatigue %}<p class="small muted">Fatigue peaks at {{ res.fatigue.peak | round(0) | int }}m (red timer); {{ res.fatigue.cooldown_wait | round(0) | int }}m of waiting on cooldowns.{% for tp in res.fatigue.tips %} Pause {{ tp.wait }}m at {{ tp.at }} to finish {{ tp.saves | round(0) | int }}m sooner.{% endfor %}</p>{% endif %}
+  <ol class="tl-list">
+  {% for c in res.timeline %}
+    <li class="tl-item tl-{{ c.kind }}"><span class="tl-dot">{{ c.n + 1 }}</span>
+      <div class="tl-card"><div class="tl-kicker">{{ c.kicker }}</div>
+        <div class="tl-sys"><span class="tl-name">{{ c.system }}</span></div>
+        <div class="small muted">
+          {% if c.pilots %}{{ c.pilots | join(', ') }}{% endif %}
+          {% if c.load or c.unload %} · {{ 'load' if c.load else 'unload' }} {{ c.m3 | m3 }}{% endif %}
+          {% if c.kind == 'jump' %} · {{ '%.2f' | format(c.ly or 0) }} LY {{ 'loaded' if c.loaded else 'empty' }}{% endif %}
+        </div></div></li>
+  {% endfor %}
+  </ol>
+</section>
+{% endif %}
+{% endif %}
+
+<section class="card" id="competitor">
+  <div class="sub">Competitor quotes <span class="muted">· where we know their price for a route, ours is 10% under it</span></div>
+  <form method="post" action="/hauls/quote/competitor" class="quote-opts">
+    <input type="hidden" name="csrf" value="{{ csrf }}">
+    <label class="small">Pickup <input name="pickup" placeholder="YZS5-4" required></label>
+    <label class="small">Destination <input name="destination" placeholder="YVBE-E" required></label>
+    <label class="small">Their price <input name="price" placeholder="52m" required></label>
+    <button class="small">Save</button>
+  </form>
+  <table class="compact" data-nosort>
+    <tr><th>Route</th><th class="num">Their price</th><th class="num">Ours (10% under)</th></tr>
+    {% for a, b, f in routes %}<tr><td>{{ a }} ↔ {{ b }}</td><td class="num">{{ f | isk }}</td><td class="num">{{ (f * 0.9) | isk }}</td></tr>{% endfor %}
+  </table>
+</section>
+{% endblock %}
