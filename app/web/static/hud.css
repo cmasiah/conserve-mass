@@ -355,3 +355,8 @@
 .hud .fw-tip[hidden] { display: none; }
 .hud .oz-badge { display: inline-block; margin-left: .3rem; padding: 0 .45rem; border-radius: 999px; border: 1px solid #2a7fa6; color: #7ec8e3; background: rgba(56, 189, 248, .1); font-size: .72rem; }
 .hud .oz-badge.none { border-color: #c0392b; color: #e5484d; background: rgba(229, 72, 77, .1); text-decoration: line-through; }
+
+.hud button.hud-preset { font: inherit; cursor: pointer; text-align: left; }
+.hud .hud-drawer > summary .num { float: right; color: var(--hud-cyan); letter-spacing: .04em; }
+.hud .notify-body .notify-grid { flex: 1 1 100%; }
+.hud .hud-drawer-body.block { display: block; }

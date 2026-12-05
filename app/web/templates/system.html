@@ -56,8 +56,10 @@
       <span class="small muted">{{ upd.last_finished or upd.last_started or '' }}</span>
     {% endif %}
   </div>
+  {% if not upd.installed or upd.log_tail %}
+  <details class="hud-drawer"><summary>Updater details</summary><div class="hud-drawer-body block">
   {% if not upd.installed %}
-  <details class="small" style="margin-top:8px"><summary>{{ 'Fix the host updater' if upd.last_seen else 'Set up one-click updates' }}</summary>
+    <h4>{{ 'Fix the host updater' if upd.last_seen else 'Set up one-click updates' }}</h4>
     <ol>
       {% if upd.last_seen %}
       <li>Unraid → Settings → <strong>User Scripts</strong>: check <code>conserve-mass-updater</code> still has schedule <strong>Custom</strong> → <code>* * * * *</code>, then click <strong>Apply</strong> at the bottom (the schedule only saves on Apply).</li>
@@ -70,9 +72,10 @@
       <li>Schedule <strong>Custom</strong> → <code>* * * * *</code>, then <strong>Apply</strong>.</li>
       {% endif %}
     </ol>
-  </details>
   {% endif %}
-  {% if upd.log_tail %}<details class="small"><summary>Last update output</summary><pre class="small mono" style="white-space:pre-wrap">{{ upd.log_tail }}</pre></details>{% endif %}
+  {% if upd.log_tail %}<h4>Last update output</h4><pre class="small mono" style="white-space:pre-wrap">{{ upd.log_tail }}</pre>{% endif %}
+  </div></details>
+  {% endif %}
 </div>
 
 <div class="two-col">

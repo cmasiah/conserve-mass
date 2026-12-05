@@ -11,6 +11,14 @@
 </div>
 <form method="post" id="notify-form">
   <input type="hidden" name="csrf" value="{{ csrf }}">
+  <nav class="hud-presets" aria-label="Presets">
+    <button type="button" class="hud-preset" data-preset="all"><b>Everything</b><span>every alert</span></button>
+    <button type="button" class="hud-preset primary" data-preset="essentials"><b>Essentials</b><span>deadlines, queues, stock</span></button>
+    <button type="button" class="hud-preset" data-preset="quiet"><b>Quiet</b><span>safety only</span></button>
+  </nav>
+  <details class="hud-drawer">
+    <summary>Fine-tune <span id="on-count" class="num"></span></summary>
+    <div class="hud-drawer-body notify-body">
   <div class="notify-grid">
   {% for group, items in groups.items() %}
     <section class="card notify-card" data-group>
@@ -67,6 +75,8 @@
     </section>
   {% endfor %}
   </div>
+    </div>
+  </details>
 
   <div class="save-bar">
     <span class="small muted" id="dirty">No unsaved changes</span>
@@ -123,7 +133,20 @@
       const c = document.createElement('span'); c.className = 'chip'; c.textContent = s.toLowerCase(); return c;
     }));
   };
-  form.addEventListener('change', mark);
+  // One-click presets set the alert switches (not the watch chips) and save straight away.
+  const ESSENTIAL = ['new_contract', 'inbox_contract', 'expiring', 'delivery_due', 'status_progress', 'skill_queue',
+    'stock_low', 'industry_job_ready', 'token_invalid', 'spam_detected', 'update_available'];
+  const QUIET = ['token_invalid', 'spam_detected'];
+  const kinds = [...form.querySelectorAll('input[name^="kind_"]')];
+  const count = () => { const el = document.getElementById('on-count');
+    if (el) el.textContent = kinds.filter(c => c.checked).length + ' / ' + kinds.length + ' on'; };
+  document.querySelectorAll('[data-preset]').forEach(b => b.addEventListener('click', () => {
+    const want = { all: null, essentials: ESSENTIAL, quiet: QUIET }[b.dataset.preset];
+    kinds.forEach(c => { c.checked = want === null || want.includes(c.name.slice(5)); });
+    form.requestSubmit();
+  }));
+  form.addEventListener('change', () => { mark(); count(); });
+  count();
   if (kw) kw.addEventListener('input', () => { mark(); drawChips(); });
   form.querySelectorAll('[data-group]').forEach((card) => {
     card.querySelectorAll('[data-all]').forEach((b) => b.addEventListener('click', () => {
