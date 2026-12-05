@@ -122,7 +122,7 @@ def test_market_and_planets_pages(client, db, fake):
     html = client.get("/industry/market").text
     assert "undercut 1.43%" in html and "3,450,000,000.00" in html
     html = client.get("/industry/pi").text
-    assert "56%" in html and "5 planets, CC level 5" in html and "2 heads" in html
+    assert "64%" in html and "5 planets · CC 5" in html and "2 heads" in html and "Deluge" in html
     from app.web.routes.market import pi_readiness
     full = pi_readiness({n: 5 for n in ("Interplanetary Consolidation", "Command Center Upgrades", "Planetology",
                                         "Advanced Planetology", "Remote Sensing")})

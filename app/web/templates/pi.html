@@ -2,43 +2,53 @@
 {% from "partials/more_scopes.html" import more_scopes_card %}
 {% block title %}Planets · {{ APP_NAME }}{% endblock %}
 {% block head %}<link rel="stylesheet" href="/static/market.css?v={{ ASSET_V }}"><link rel="stylesheet" href="/static/hud.css?v={{ ASSET_V }}">{% endblock %}
+{% macro pips(t) %}
+  <div class="pp-skill" data-tip="{{ t.name }}: level {{ t.level }}{% if t.level < t.target %}, needs {{ t.target }}{% endif %}">
+    <span class="pp-name">{{ t.short }}</span>
+    <span class="pp-pips">{% for i in range(1, 6) %}<i class="{{ 'on' if i <= t.level }}{{ ' want' if i == t.target }}{{ ' extra' if i > t.target }}"></i>{% endfor %}</span>
+  </div>
+{% endmacro %}
 {% block content %}
 <div class="hud">
 <div class="toolbar">
   <h1 style="margin:0">Planets</h1>
+  <span class="spacer"></span>
+  <div class="tabs">
+    {% for k, label in (('pi', 'PI ready'), ('deluge', 'Deluge ready'), ('colonies', 'Next extractor')) %}
+      <a href="/industry/pi?sort={{ k }}" class="{{ 'active' if sort == k }}">{{ label }}</a>{% endfor %}
+  </div>
 </div>
 {{ more_scopes_card(scopes, "Planets") }}
-<div class="card">
-{% for r in rows %}{% set ch = r.character %}{% set rd = r.ready %}
-  <div class="pi-row">
-    <div class="pi-who">
-      <div class="who-line"><img src="https://images.evetech.net/characters/{{ ch.character_id }}/portrait?size=32" width="26" height="26" alt=""><strong>{{ ch.name }}</strong></div>
-      <div class="pi-ready wb">
-        <span><strong>{{ rd.pct }}%</strong> PI ready · {{ rd.planets }} planet{{ 's' if rd.planets != 1 }}, CC level {{ rd.cc }}</span>
-        <div class="pi-bar"><span style="width:{{ rd.pct }}%"></span></div>
-        <i class="wb-tip">All five Planet Management skills at V = 100%</i>
-        <div class="pi-skills">{% for n, _w, _l in skills %}<span>{{ n }}</span><b>{{ rd.levels[n] }}</b>{% endfor %}</div>
-      </div>
-    </div>
-    <div>
-      {% if r.colonies %}
-      <div class="pi-cols">
-      {% for c in r.colonies %}{% set col = c.colony %}
-        <div class="pi-col {{ 'stopped' if c.stopped }}">
-          <div><strong>{{ c.system }}</strong> <span class="muted small">{{ col.planet_type | title }} · CC {{ col.upgrade_level }} · {{ c.factories }} factor{{ 'ies' if c.factories != 1 else 'y' }}</span></div>
-          {% for e in c.extractors %}
-            <div class="ex small"><span>{{ e.product }}{% if e.heads %} <span class="muted">· {{ e.heads }} heads</span>{% endif %}</span>
-              <span class="{{ 'bad-text' if e.left and e.left.total_seconds() <= 0 else ('warn-text' if e.left and e.left.total_seconds() < 21600) }}">{% if e.end %}{{ 'stopped' if e.left.total_seconds() <= 0 else (e.end | delta(now)) }}{% else %}—{% endif %}</span></div>
-          {% else %}<div class="small muted">No extractors</div>{% endfor %}
-        </div>
-      {% endfor %}
-      </div>
-      {% else %}<span class="small muted">{{ 'No colonies.' if scopes.have else 'Colonies show once linked with the planets scope.' }}</span>{% endif %}
-    </div>
+{% for r in rows %}{% set ch = r.character %}{% set rd = r.ready %}{% set dl = r.deluge %}
+<div class="pp-card">
+  <div class="pp-who">
+    <img src="https://images.evetech.net/characters/{{ ch.character_id }}/portrait?size=64" width="44" height="44" alt="">
+    <strong>{{ ch.name }}</strong>
   </div>
-{% else %}
-  <p class="muted">No characters with skills synced yet.</p>
-{% endfor %}
+  <div class="pp-block">
+    <div class="pp-head"><span>PI</span><b class="{{ 'ok-text' if rd.pct == 100 }}">{{ rd.pct }}%</b></div>
+    <div class="pp-bar"><span style="width:{{ rd.pct }}%"></span></div>
+    <div class="pp-skills">{% for t in rd.skills %}{{ pips(t) }}{% endfor %}</div>
+    <div class="pp-foot">{{ rd.planets }} planet{{ 's' if rd.planets != 1 }} · CC {{ rd.cc }}</div>
+  </div>
+  <div class="pp-block">
+    <div class="pp-head"><span>Deluge</span><b class="{{ 'ok-text' if dl.pct == 100 }}">{{ dl.pct }}%</b>{% if dl.can_fly %}<span class="pill ok small">can fly</span>{% endif %}</div>
+    <div class="pp-bar deluge"><span style="width:{{ dl.pct }}%"></span></div>
+    <div class="pp-skills">{% for t in dl.skills %}{{ pips(t) }}{% endfor %}</div>
+  </div>
+  <div class="pp-cols">
+    {% for c in r.colonies %}{% set col = c.colony %}
+      {% set soon = c.extractors[0] if c.extractors else none %}
+      <div class="pp-col {{ 'stopped' if c.stopped else ('soon' if soon and soon.left and soon.left.total_seconds() < 21600) }}"
+           data-tip="{{ c.system }} · {{ col.planet_type | title }} · CC {{ col.upgrade_level }} · {{ c.factories }} factor{{ 'ies' if c.factories != 1 else 'y' }}{% for e in c.extractors %}&#10;{{ e.product }}{% if e.heads %} · {{ e.heads }} heads{% endif %}{% if e.end %} · {{ 'stopped' if e.left.total_seconds() <= 0 else (e.end | delta(now)) }}{% endif %}{% endfor %}">
+        <b>{{ c.system }}</b>
+        <span>{% if soon and soon.end %}{{ 'stopped' if soon.left.total_seconds() <= 0 else (soon.end | delta(now)) }}{% else %}no extractor{% endif %}</span>
+      </div>
+    {% else %}<span class="pp-none">{{ 'No colonies' if scopes.have else 'Link with the planets scope' }}</span>{% endfor %}
+  </div>
 </div>
+{% else %}
+  <div class="card empty">No characters with skills synced yet.</div>
+{% endfor %}
 </div>
 {% endblock %}
