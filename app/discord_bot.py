@@ -22,6 +22,7 @@ COLORS = {
 
 
 ICONS = {"sp_free": Path(__file__).parent / "web" / "static" / "free-skillpoints.png"}
+CORP_ICON = Path(__file__).parent / "web" / "static" / "conserve-mass-icon.png"
 COLORS["sp_free"] = 0x2EC4D6
 
 
@@ -157,7 +158,10 @@ class ConserveMassBot(discord.Client):
 
             def work():
                 with session_scope() as db:
-                    return freight.quote(db, kind, pickup, destination, volume, collateral)
+                    crew = freight.fleet(db)                       # your JFs and pilots, as the planner sees them
+                    res = freight.quote(db, kind, pickup, destination, volume, collateral, pilots=crew)
+                    res["fleet"] = [f"{p.name} ({p.ship_name or 'JF'}, {p.fuel_name})" for p in (crew or [])]
+                    return res
             try:
                 await jsvc.ensure_incursions(30)            # keeps cyno-jammed systems out of the route
             except Exception:  # noqa: BLE001
@@ -166,12 +170,17 @@ class ConserveMassBot(discord.Client):
             if res.get("error"):
                 await interaction.followup.send(res["error"], ephemeral=True)
                 return
-            await interaction.followup.send(embed=freight_embed(res))
+            if CORP_ICON.exists():                         # top-right thumbnail, sent as an attachment
+                await interaction.followup.send(embed=freight_embed(res),
+                                                file=discord.File(CORP_ICON, filename=CORP_ICON.name))
+            else:
+                await interaction.followup.send(embed=freight_embed(res))
             if owner_only(interaction):                    # the margin is for the owner's eyes only
                 i = res["internal"]
                 await interaction.followup.send(
                     f"Cost {fmt_isk(i['cost'])} · profit {fmt_isk(i['profit'])} · {i['hulls']} JF · "
-                    f"{', '.join(i['flags']) or 'no floor hit'}", ephemeral=True)
+                    f"{', '.join(i['flags']) or 'no floor hit'} · priced with "
+                    f"{', '.join(res.get('fleet') or []) or 'the reference Nomads'}", ephemeral=True)
 
         @self.tree.command(name="freight", description="Price a courier: pickup, destination, volume, collateral")
         @app_commands.describe(pickup_system="Fountain system to pick up in", destination="Fountain system to deliver to",
@@ -202,6 +211,7 @@ def freight_embed(res: dict) -> discord.Embed:
         title=res["corp"],
         description=f"**{res['pickup']} → {res['destination']}** | {res['ly']:.2f} LY | Dynamic pricing",
         color=0xF1C40F)
+    embed.set_thumbnail(url=f"attachment://{CORP_ICON.name}")
     embed.add_field(name="Courier to", value=f"```{res['corp']}```", inline=False)
     embed.add_field(name="Route", value=f"{res['pickup']} → {res['destination']}", inline=True)
     embed.add_field(name="Volume", value=f"{res['volume']:,.0f} m³", inline=True)

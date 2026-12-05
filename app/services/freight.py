@@ -59,6 +59,14 @@ def fountain_names(db: Session, prefix: str = "", limit: int = 25) -> list[str]:
     return list(db.scalars(stmt.order_by(MapSystem.name).limit(limit)))
 
 
+def fleet(db: Session) -> list | None:
+    """The JFs you have set up: enabled pilots whose ship and skills the app can read. None if there
+    are none, which prices with the reference Nomads instead."""
+    from app.services import jump as jsvc
+    crew = [p for p in jsvc.profiles(db, enabled_only=True) if p.ready]
+    return crew or None
+
+
 def quote(db: Session, kind: str, pickup: str, destination: str, volume, collateral=None,
           pilots: list | None = None) -> dict:
     """kind 'courier' or 'bulk'. Returns the customer-facing numbers, or {'error': ...}."""

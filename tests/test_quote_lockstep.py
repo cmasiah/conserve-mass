@@ -88,3 +88,39 @@ def test_quote_line_parser():
     from app.web.routes.hauls import _quote_lines
     jobs, bad = _quote_lines("Y-2ANO > C-N4OD 300k\nA to B 1.5m\n x")
     assert jobs == [("Y-2ANO", "C-N4OD", 300_000), ("A", "B", 1_500_000)] and bad == ["x"]
+
+
+def test_the_pilots_you_pick_set_the_hull_burn_and_the_isotope_price(db, monkeypatch):
+    """Cost follows the actual JFs: each pilot's own burn per LY and own isotope, at that isotope's price."""
+    from app.services import prices
+    from tests.test_bulk_plan import nomad
+    _world(db)
+    monkeypatch.setattr(prices, "jita_buy", lambda db_, ids: {16274: 500.0, 17888: 1500.0})
+    cheap, dear = nomad("Cheap", 1), nomad("Dear", 2)
+    dear.fuel_type, dear.fuel_per_ly, dear.hull_fuel = 17888, 2000, 2000        # a thirstier hull on pricier isotope
+    for crew in ([cheap], [dear], [cheap, dear]):
+        out = jp.quote_jobs(db, [("B", "C-N4OD", 100_000)], pilots=crew)
+        want = sum(v * {16274: 500.0, 17888: 1500.0}[st["fuel_types"][c]]
+                   for t in out["plan"]["trips"] for st in t["steps"] if st["kind"] == "jump"
+                   for c, v in (st.get("fuel") or {}).items())
+        assert out["quote"]["totalActualFuelCost"] == pytest.approx(want, rel=1e-3) and want > 0   # timeline rounds isotopes to whole units
+    a = jp.quote_jobs(db, [("B", "C-N4OD", 100_000)], pilots=[cheap])["quote"]["totalActualFuelCost"]
+    b = jp.quote_jobs(db, [("B", "C-N4OD", 100_000)], pilots=[dear])["quote"]["totalActualFuelCost"]
+    assert b == pytest.approx(a * 2 * 3, rel=1e-3)                              # 2x the burn at 3x the price
+
+
+def test_the_discord_quote_uses_your_fleet_and_the_icon_sits_top_right(db, monkeypatch):
+    from app.discord_bot import CORP_ICON, freight_embed
+    from app.services import freight
+    from tests.test_bulk_plan import nomad
+    _world(db)
+    for m in db.query(freight.MapSystem).all():
+        m.region_name = "Fountain"
+    db.commit()
+    assert CORP_ICON.exists()
+    mine = [nomad("Mine", 1)]
+    mine[0].fuel_per_ly = mine[0].hull_fuel = 3000
+    ref = freight.quote(db, "courier", "B", "C-N4OD", "100k", "1b")
+    own = freight.quote(db, "courier", "B", "C-N4OD", "100k", "1b", pilots=mine)
+    assert own["internal"]["cost"] != ref["internal"]["cost"]
+    assert freight_embed(own).thumbnail.url == f"attachment://{CORP_ICON.name}"
