@@ -1630,3 +1630,27 @@ def test_only_one_super_hub_and_only_supers_can_go_there(client, seeded, monkeyp
     assert str(PART) not in (data.get("build_in") or {})
     assert PART not in mfg.compute(seeded, data).build_in
     assert not mfg.is_super(seeded, PART)
+
+
+def test_tasks_belong_to_the_build_on_screen(client, seeded, monkeypatch):
+    from app.models import MfgTask, MfgProject
+    csrf = _naglfar_x2(client, seeded, monkeypatch)
+    client.get("/industry/manufacturing")
+    seeded.expire_all()
+    assert any(t.status == "open" and t.project == "Unsaved build" for t in seeded.scalars(select(MfgTask)))
+    # Saving the build carries its tasks to the project's name.
+    client.post("/industry/manufacturing/projects/save", data={"csrf": csrf, "name": "Alpha"})
+    seeded.expire_all()
+    assert {t.project for t in seeded.scalars(select(MfgTask))} == {"Alpha"}
+    pid = seeded.scalar(select(MfgProject.id).where(MfgProject.name == "Alpha"))
+    # Clearing the list closes its tasks and shows none.
+    client.post("/industry/manufacturing/clear", data={"csrf": csrf})
+    seeded.expire_all()
+    assert not [t for t in seeded.scalars(select(MfgTask)) if t.status == "open"]
+    page = client.get("/industry/manufacturing").text
+    assert 'name="action" value="clear"' not in page
+    # Loading the project rescans: its tasks come back.
+    client.post(f"/industry/manufacturing/projects/{pid}/load", data={"csrf": csrf})
+    client.get("/industry/manufacturing")
+    seeded.expire_all()
+    assert any(t.status == "open" and t.project == "Alpha" for t in seeded.scalars(select(MfgTask)))

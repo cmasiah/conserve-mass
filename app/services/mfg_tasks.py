@@ -41,7 +41,7 @@ def _sync_one(db: Session, kind: str, project: str, items: list[dict], title: st
         open_t.baseline = json.dumps({"sig": sig})
         return
     last = rows[0] if rows else None
-    if last and last.done_how != "covered" and json.loads(last.baseline or "{}").get("sig") == sig:
+    if last and last.done_how not in ("covered", "build cleared") and json.loads(last.baseline or "{}").get("sig") == sig:
         return                                    # cleared by hand and nothing new is missing
     db.add(MfgTask(kind=kind, title=title[:200], from_label="", to_label=to_label, items=json.dumps(items),
                    value=value, project=project[:120], created_at=utcnow(), baseline=json.dumps({"sig": sig})))
@@ -126,9 +126,24 @@ def sync_move_tasks(db: Session, project: str, hauls: list[dict], hands: list[di
     _sync_keyed(db, project, "hand", km)
 
 
-def clear_all(db: Session) -> int:
+UNSAVED = "Unsaved build"
+
+
+def clear_all(db: Session, project: str | None = None, how: str = "cleared") -> int:
+    """Close the open tasks (of one project, when given)."""
     n = 0
-    for t in db.scalars(select(MfgTask).where(MfgTask.status == "open")):
-        t.status, t.done_at, t.done_how = "done", utcnow(), "cleared"
+    q = select(MfgTask).where(MfgTask.status == "open")
+    if project is not None:
+        q = q.where(MfgTask.project == project)
+    for t in db.scalars(q):
+        t.status, t.done_at, t.done_how = "done", utcnow(), how
         n += 1
     return n
+
+
+def rename_project(db: Session, old: str, new: str) -> None:
+    """A build that was saved (or renamed) keeps its tasks."""
+    if old == new:
+        return
+    for t in db.scalars(select(MfgTask).where(MfgTask.project == old)):
+        t.project = new[:120]

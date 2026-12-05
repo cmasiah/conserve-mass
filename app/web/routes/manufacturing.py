@@ -504,7 +504,10 @@ def _page(loop: asyncio.AbstractEventLoop, request: Request, tab: str, db: Sessi
         mfg_tasks.sync_move_tasks(db, (proj.name if proj else "Unsaved build"), res.hauls if res.hauling else [],
                                   (ctx.get("handover") or {}).get("moves") or [], held_at)
         db.flush()
-    tasks = list(db.scalars(select(MfgTask).order_by(MfgTask.status.desc(), MfgTask.created_at.desc())))
+    # Tasks belong to the build on screen: another project's (or an emptied list's) stay out of sight.
+    pname = next((p.name for p in ctx["projects"] if p.id == data.get("project_id")), "Unsaved build")
+    tasks = list(db.scalars(select(MfgTask).where(MfgTask.project == pname)
+                            .order_by(MfgTask.status.desc(), MfgTask.created_at.desc()))) if data["rows"] else []
     kind_order = {"shop": 0, "bp": 1, "haul": 2, "hand": 3}
     ctx["tasks_open"] = sorted((t for t in tasks if t.status == "open"), key=lambda t: kind_order.get(t.kind, 9))
     ctx["tasks_done"] = [t for t in tasks if t.status == "done"][:10]
@@ -1268,7 +1271,9 @@ def clear_all_tasks(request: Request, csrf: str = Form(""), db: Session = Depend
     """Clear every open task at once (override)."""
     from app.services import mfg_tasks
     require_csrf(request, csrf)
-    n = mfg_tasks.clear_all(db)
+    data = mfg.project_data(mfg.draft(db))
+    proj = db.get(MfgProject, data.get("project_id")) if data.get("project_id") else None
+    n = mfg_tasks.clear_all(db, proj.name if proj else mfg_tasks.UNSAVED)
     db.commit()
     if not n:
         flash(request, "No open tasks.", "error")
@@ -1526,8 +1531,11 @@ BUILD_KEYS = ("rows", "buy", "overrides", "project_id", "price_skip", "slot_off"
 def clear(request: Request, csrf: str = Form(""), db: Session = Depends(get_db)):
     """New build: empty the build list and what belongs to it; keep your choices."""
     require_csrf(request, csrf)
+    from app.services import mfg_tasks
     row = mfg.draft(db)
     data = mfg.project_data(row)
+    cur = db.get(MfgProject, data.get("project_id")) if data.get("project_id") else None
+    mfg_tasks.clear_all(db, cur.name if cur else mfg_tasks.UNSAVED, "build cleared")
     for k in BUILD_KEYS:
         data.pop(k, None)
     data.update(rows=[], buy=[], overrides={})
@@ -1560,12 +1568,15 @@ def save_project(request: Request, csrf: str = Form(""), name: str = Form(""),
                  db: Session = Depends(get_db)):
     require_csrf(request, csrf)
     d = mfg.draft(db)
+    from app.services import mfg_tasks
     target = db.get(MfgProject, project_id) if project_id else None
+    old_name = target.name if target is not None and not target.is_draft else mfg_tasks.UNSAVED
     if target is None or target.is_draft:
         target = MfgProject(name=(name.strip() or "Untitled build")[:120], created_at=utcnow())
         db.add(target)
     else:
         target.name = (name.strip() or target.name)[:120]
+    mfg_tasks.rename_project(db, old_name, target.name)
     target.description = description.strip()
     target.data = d.data
     target.updated_at = utcnow()
