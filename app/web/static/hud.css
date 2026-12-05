@@ -239,7 +239,9 @@
 .hud.flat table.assets-table td:first-child, .hud.flat table.mat-table td:first-child, .hud.flat table.ships-table td:first-child, .hud.flat table.bp-table td:first-child { white-space: nowrap; }
 .hud.flat table.assets-table td.small { font-size: .78rem; color: var(--hud-dim); max-width: 16rem; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 /* Characters: the tab strip is its own section, easy to find under the Corporations table. */
-.hud .chars-h { margin-top: 2.6rem; padding-top: 1.4rem; border-top: 1px solid var(--hud-line); }
+.hud .panel-box { margin-top: 1.6rem; padding: 1.1rem 1.3rem 1.3rem; border: 1px solid var(--hud-line); border-radius: 16px;
+  background: linear-gradient(180deg, rgba(56, 189, 248, .045), rgba(15, 23, 42, .55)); box-shadow: 0 8px 28px rgba(0, 0, 0, .28); }
+.hud .panel-box > h2 { margin-top: 0; }
 .hud .char-tabs-bar { margin: 0 0 14px; padding: 6px; border-radius: 14px; background: var(--hud-glass); border: 1px solid var(--hud-line); width: fit-content; }
 .hud .char-tabs a { padding: 8px 20px; border-radius: 10px; font-size: .9rem; letter-spacing: .06em; text-transform: uppercase; color: var(--hud-dim); border: 1px solid transparent; }
 .hud .char-tabs a:hover { color: var(--hud-text); border-color: var(--hud-line); }

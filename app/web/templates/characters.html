@@ -68,6 +68,7 @@
 })();
 </script>
 
+<section class="panel-box">
 <h2 id="corps">Corporations {% call info("") %}<span class="tip-para">On: corp jobs, blueprints and hangars sync via a Director+. Off: nothing is pulled and old data is deleted.</span>{% endcall %}</h2>
 <table class="corps-table" data-nosort>
   <thead><tr><th>Corporation</th><th>Linked characters</th><th>Corp data</th><th>Courier contracts</th></tr></thead>
@@ -95,6 +96,8 @@
   </tbody>
 </table>
 
+</section>
+<section class="panel-box">
 <h2 class="chars-h">Linked characters</h2>
 <div class="toolbar char-tabs-bar" id="chars">
   <div class="tabs char-tabs">
@@ -359,6 +362,7 @@
 {% endif %}
 {% if tab in ('implants', 'skills', 'queues') and hidden %}<p class="small muted">{{ hidden }} character{{ 's' if hidden != 1 }} with Skills tracking off {{ 'are' if hidden != 1 else 'is' }} not listed (Characters tab › Tracking).</p>{% endif %}
 
+</section>
 </div>
 <script src="/static/tables.js?v={{ ASSET_V }}"></script>
 <script>
