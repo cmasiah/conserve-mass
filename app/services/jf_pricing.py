@@ -179,8 +179,9 @@ COMPETITOR_ROUTES: list[tuple[str, str, float]] = [
     ("RE-C26", "6F-H3W", 49_865_600), ("YZS5-4", "YVBE-E", 51_982_400),
     ("9-V00Q", "NDH-NV", 50_947_200),
 ]
-# Volume (m3) behind a built-in quote, where known. Their route fee ignores volume (AC2E-3 was
-# the same from 5k to 230k m3), so this is for reading the list, not for pricing.
+# Volume (m3) behind a built-in quote, where known. Shown on the Quote page so a volume effect
+# can be spotted; the price model doesn't use it yet (one route, AC2E-3, read the same from 5k to
+# 230k m3, but that is a single route).
 COMPETITOR_VOLUMES: dict = {frozenset(("b32-14", "c-n4od")): 55_000, frozenset(("y-2ano", "c-n4od")): 100_000,
                             frozenset(("9-v00q", "ndh-nv")): 300_000}
 ROUTES_KEY = "jfq:competitor_routes"
