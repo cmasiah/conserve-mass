@@ -212,7 +212,7 @@ def _store(db: Session, bps, assets, by_id: dict[int, dict], names: dict[int, st
     if not assets.not_modified:
         bp_ids = {b["item_id"] for b in bps.data}
         parents_of = {a["location_id"] for a in by_id.values()}
-        db.execute(delete(CherryAsset))
+        db.execute(delete(CherryAsset).where(CherryAsset.source == "esi"))   # pasted containers stay
         known = set(_get(db, KNOWN_KEY, []))
         for a in assets.data:
             if a["item_id"] in bp_ids or a["item_id"] in parents_of:
@@ -350,7 +350,7 @@ def parts(db: Session) -> list[dict]:
     watched = watched_divisions(db)
     have: dict[int, int] = defaultdict(int)
     for a in db.scalars(select(CherryAsset)):
-        if _in_view(a.division, watched):
+        if a.source == "paste" or _in_view(a.division, watched):
             have[a.type_id] += a.quantity
     item_min = _get(db, ITEM_MIN_KEY, {})
     cat_min = _get(db, CAT_MIN_KEY, {})
@@ -424,3 +424,40 @@ def _set_num(target: dict, key: str, val) -> None:
         target.pop(key, None)
     else:
         target[key] = n
+
+
+# ------------------------------------------------------------------ pasted containers
+
+def containers(db: Session) -> list[dict]:
+    """Containers you pasted in: name, item types, units, when."""
+    out = []
+    for place, kinds, units, at in db.execute(
+            select(CherryAsset.place, func.count(), func.sum(CherryAsset.quantity), func.max(CherryAsset.updated_at))
+            .where(CherryAsset.source == "paste").group_by(CherryAsset.place).order_by(CherryAsset.place)):
+        out.append({"label": place, "kinds": kinds, "units": int(units or 0), "at": at})
+    return out
+
+
+def import_container(db: Session, label: str, text: str) -> tuple[int, list[str]]:
+    """Save what an in-game inventory copy holds as one named container (pasting the same
+    name again replaces it). Returns (item types saved, names that aren't items)."""
+    from app.services.mfg_supply import manual_stock
+    label = " ".join((label or "").split())[:200] or "Container"
+    stock, bad = manual_stock(db, text)
+    if not stock:
+        return 0, bad
+    db.execute(delete(CherryAsset).where(CherryAsset.source == "paste", CherryAsset.place == label))
+    low = db.scalar(select(func.min(CherryAsset.item_id))) or 0
+    now = utcnow()
+    for n, (tid, qty) in enumerate(sorted(stock.items()), start=1):
+        db.add(CherryAsset(item_id=min(low, 0) - n, type_id=tid, quantity=qty, division=None,
+                           place=label, source="paste", updated_at=now))
+    known = set(_get(db, KNOWN_KEY, []))
+    _put(db, KNOWN_KEY, sorted(known | set(stock)))
+    db.flush()
+    return len(stock), bad
+
+
+def remove_container(db: Session, label: str) -> int:
+    return db.execute(delete(CherryAsset).where(CherryAsset.source == "paste",
+                                                CherryAsset.place == label)).rowcount or 0
