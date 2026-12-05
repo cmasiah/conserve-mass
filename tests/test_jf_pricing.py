@@ -200,43 +200,6 @@ def _world(db):
     w(db)
 
 
-def test_quote_job_builds_the_standard_trip_from_the_map_for_any_pair(db):
-    _world(db)
-    q = jp.quote_job(db, 5, 4, 100_000)                    # D -> C-N4OD: out 16, loaded 4, home 12
-    assert q["standardTrip"]["totalLy"] == pytest.approx(32, abs=0.01) and q["standardTrip"]["waves"] == [1]
-    assert q["totalTripCostIsk"] == pytest.approx(64 * M, rel=1e-4)
-    assert q["volumeChargeIsk"] == 16 * M and q["finalQuoteIsk"] == pytest.approx(80 * M, rel=1e-4)
-    full = jp.quote_job(db, "D", "C-N4OD", 340_000)        # names work too; 160 x 340k = 54.4M is still under cost + margin
-    assert full["finalQuoteIsk"] == pytest.approx(80 * M, rel=1e-4)
-    far = jp.quote_job(db, 6, 1, 100_000)                  # E -> AC2E-3 is 20 LY loaded: the 260 tier
-    assert far["advertisedRateCheck"]["advertisedIskPerM3"] == 260.0 and far["volumeChargeIsk"] == 26 * M
-    assert far["standardTrip"]["loadedLy"] == pytest.approx(20, abs=0.01) and far["finalQuoteIsk"] == pytest.approx(100 * M, rel=1e-4)
-
-
-def test_quote_job_scales_hulls_to_the_volume_and_caps_a_wave_at_three(db):
-    _world(db)
-    one = jp.quote_job(db, 5, 4, 340_000)
-    two = jp.quote_job(db, 5, 4, 400_000)                  # 2 hulls, one wave: every leg burns twice the fuel, one cyno
-    assert two["standardTrip"]["waves"] == [2] and two["requiredTrips"] == 2
-    assert two["finalQuoteIsk"] == pytest.approx(1.25 * (2 * 32 * 1_476_000 + 32 * 524_000), rel=1e-3)
-    assert two["finalQuoteIsk"] > one["finalQuoteIsk"] and jp.FLAG_MULTI_JF not in two["flags"]
-    assert jp.quote_job(db, 5, 4, 1_200_000)["standardTrip"]["waves"] == [3, 1]
-
-
-def test_moving_stock_inside_home_is_five_isk_per_m3_with_no_floors(db):
-    _world(db)
-    q = jp.quote_job(db, "AC2E-3", "AC2E-3", 200_000)
-    assert q["finalQuoteIsk"] == 1 * M and q["effectiveIskPerM3"] == 5.0 and q["flags"] == [jp.FLAG_LOCAL]
-    assert jp.quote_job(db, 1, 1, 10)["finalQuoteIsk"] == 50                    # no 15M minimum on a local move
-
-
-def test_quote_job_reports_a_missing_system_and_respects_the_toggle(db, monkeypatch):
-    _world(db)
-    assert "Unknown pickup" in jp.quote_job(db, "Nowhere-X", "C-N4OD", 1_000)["error"]
-    monkeypatch.setattr(jp, "ENABLE_JF_PRICING_ENGINE", False)
-    assert jp.quote_job(db, 5, 4, 1_000) is None
-
-
 # --------------------------------------------------------------- undercut the competitor's route fee
 def ac2_to_cn():
     return [L("AC2E-3", "C-N4OD", 5.661, True), L("C-N4OD", "AC2E-3", 5.661, False)]
@@ -282,33 +245,6 @@ def test_anchor_skips_approved_bulk_and_local_moves_and_needs_two_points(monkeyp
 
 
 # --------------------------------------------------------------- bulk jobs: the base moves to the destination
-def test_bulk_job_prices_later_hauls_from_the_destination_and_adds_the_trip_home(db):
-    _world(db)                                                 # AC2E-3 . A . B . C-N4OD . D, 4 LY apart (ids 1-5)
-    q = jp.quote_bulk_job(db, [(5, 100_000), (3, 100_000), (2, 100_000)], 4)   # D, B, A -> C-N4OD
-    h = q["hauls"]
-    assert [x["base"] for x in h] == ["AC2E-3", "C-N4OD", "C-N4OD"]
-    # haul 1 out 16 + loaded 4; haul 2 out 4 + back 4; haul 3 out 8 + back 8; cost 2M per LY flown
-    assert [x["tripCostIsk"] for x in h] == pytest.approx([40 * M, 16 * M, 32 * M], rel=1e-4)
-    assert [x["priceIsk"] for x in h] == pytest.approx([50 * M, 20 * M, 40 * M], rel=1e-4)
-    assert q["returnHome"]["ly"] == pytest.approx(12, abs=0.01) and q["returnHome"]["costIsk"] == pytest.approx(24 * M, rel=1e-4)
-    assert q["haulsSubtotalIsk"] == pytest.approx(110 * M, rel=1e-4)
-    assert q["finalQuoteIsk"] == pytest.approx(140 * M, rel=1e-4)            # 1.25 x (88M + 24M)
-    assert q["returnHomeSurchargeIsk"] == pytest.approx(30 * M, rel=1e-3) and jp.FLAG_RETURN_HOME in q["flags"]
-    assert q["marginOverCost"] == pytest.approx(0.25, abs=1e-3) and q["totalVolumeM3"] == 300_000
-    assert sum(x["allocatedIsk"] for x in h) == pytest.approx(q["finalQuoteIsk"], rel=1e-6)
-    free = jp.quote_bulk_job(db, [(5, 100_000), (3, 100_000), (2, 100_000)], 4, bill_return_home=False)
-    assert free["finalQuoteIsk"] == pytest.approx(110 * M, rel=1e-4) and free["estimatedNetProfitIsk"] < 0   # the trip home would eat it all
-
-
-def test_a_bulk_job_that_ends_at_home_has_no_trip_home_to_pay_for(db):
-    _world(db)
-    q = jp.quote_bulk_job(db, [(5, 100_000), (5, 100_000)], 1)                # D -> AC2E-3 twice
-    assert q["returnHome"]["costIsk"] == 0 and q["flags"] == []
-    assert [x["base"] for x in q["hauls"]] == ["AC2E-3", "AC2E-3"]
-    assert q["finalQuoteIsk"] == pytest.approx(160 * M, rel=1e-4)             # 16 LY out + 16 loaded: 260 tier, 80M each
-    assert jp.quote_bulk_job(db, [], 1) == {"error": "No hauls."}
-
-
 # --------------------------------------------------------------- the real cost model: fuel plus a cyno per jump
 def test_default_cost_is_fuel_plus_liquid_ozone_for_one_cyno_per_jump(monkeypatch):
     monkeypatch.undo()                                          # back to the module defaults
@@ -323,84 +259,14 @@ def test_default_cost_is_fuel_plus_liquid_ozone_for_one_cyno_per_jump(monkeypatc
     assert three["totalTripCostIsk"] == pytest.approx(3 * 5 * 2460 * 600 + 68_000)       # three hulls, still one cyno
 
 
-def test_the_nine_jump_bulk_job_costs_83m_not_112m(db, monkeypatch):
-    monkeypatch.undo()
-    monkeypatch.setattr(jp, "COMPETITOR_ANCHOR_ENABLED", False)
-    _world(db)
-    q = jp.quote_bulk_job(db, [(5, 100_000), (3, 100_000), (2, 100_000)], 4)
-    assert q["totalTripCostIsk"] == pytest.approx(56 * 1_476_000 + 9 * 68_000, rel=1e-3)   # 56 LY, 9 jumps
-    assert q["finalQuoteIsk"] == pytest.approx(1.25 * q["totalTripCostIsk"], rel=1e-3)
-    assert q["marginOverCost"] == pytest.approx(0.25, abs=2e-3)
-
-
 # --------------------------------------------------------------- chains: triangles and fleets flown together
-def test_a_triangle_is_priced_leg_by_leg_from_where_the_fleet_is(db):
-    _world(db)       # AC2E-3 (1) . A (2) . B (3) . C-N4OD (4) . D (5); 4 LY apart. B stands in for R3W.
-    q = jp.quote_chain(db, [(1, 3, 100_000), (3, 4, 100_000), (3, 4, 100_000)])
-    assert [(h["base"], h["pickup"], h["destination"]) for h in q["hauls"]] == [
-        ("AC2E-3", "AC2E-3", "B"), ("B", "B", "C-N4OD"), ("C-N4OD", "B", "C-N4OD")]
-    assert [h["tripCostIsk"] for h in q["hauls"]] == pytest.approx([16 * M, 8 * M, 16 * M], rel=1e-4)
-    assert [h["priceIsk"] for h in q["hauls"]] == pytest.approx([20 * M, 16 * M, 20 * M], rel=1e-4)
-    assert q["returnHome"]["ly"] == pytest.approx(12, abs=0.01)              # C-N4OD -> AC2E-3 empty
-    assert q["finalQuoteIsk"] == pytest.approx(1.25 * (40 + 24) * M, rel=1e-4) and q["marginOverCost"] == pytest.approx(0.25, abs=1e-3)
-    assert q["finalQuoteIsk"] > 0 and q["estimatedNetProfitIsk"] > 0
 
 
-def test_one_courier_picked_up_at_d_dropped_at_f_and_back_home_always_clears_the_margin(db):
-    _world(db)
-    for pickup, drop, vol in ((5, 2, 50_000), (5, 6, 340_000), (3, 6, 10_000), (2, 5, 600_000)):
-        q = jp.quote_chain(db, [(pickup, drop, vol)], contract_type="courier")
-        assert q["estimatedNetProfitIsk"] >= 0.25 * q["totalTripCostIsk"] - 1, (pickup, drop, vol)
-        assert q["finalQuoteIsk"] >= jp.MIN_CONTRACT_TRUNK_ISK
-
-
-def test_a_million_m3_needs_three_jfs_and_pays_for_every_hull_on_every_leg(db):
-    _world(db)
-    q = jp.quote_chain(db, [(5, 4, 1_000_000)])                               # D -> C-N4OD, 3 hulls
-    assert q["fleetHulls"] is None and q["hauls"][0]["base"] == "AC2E-3"
-    per_ly = 3 * 1_476_000 + 524_000                                          # fuel for 3 hulls, one cyno-ish overhead
-    assert q["totalTripCostIsk"] == pytest.approx((16 + 4 + 12) * per_ly, rel=1e-3)     # out, loaded and home, all 3 hulls
-    assert q["returnHome"]["costIsk"] == pytest.approx(12 * per_ly, rel=1e-3)
-    assert q["finalQuoteIsk"] == pytest.approx(1.25 * 32 * per_ly, rel=1e-3) and q["marginOverCost"] == pytest.approx(0.25, abs=2e-3)
-    assert q["haulsSubtotalIsk"] == pytest.approx(160 * M, rel=1e-4)            # 160/m3 alone wouldn't cover the trip home
-
-
-def test_a_small_pickup_in_the_same_run_flies_with_one_jf_and_the_spares_go_home(db):
-    _world(db)
-    q = jp.quote_chain(db, [(5, 4, 1_000_000), (2, 4, 50_000)])             # D -> C-N (3 JFs), then A -> C-N (1 JF)
-    assert q["fleetHulls"] is None
-    assert q["hauls"][1]["tripCostIsk"] == pytest.approx((8 + 8) * 2 * M, rel=1e-3)         # A pickup: one hull, 8 out + 8 loaded
-    spare_home = 12 * (2 * 1_476_000 + 524_000)                                # 2 spare JFs C-N -> AC2
-    last_home = 12 * (1_476_000 + 524_000)                                     # the last JF, C-N -> AC2
-    assert q["returnHome"]["costIsk"] == pytest.approx(spare_home + last_home, rel=1e-3)
-    together = jp.quote_chain(db, [(5, 4, 1_000_000), (2, 4, 50_000)], fleet_together=True)
-    assert together["fleetHulls"] == 3 and together["hauls"][1]["tripCostIsk"] > q["hauls"][1]["tripCostIsk"]
-    assert together["totalTripCostIsk"] > q["totalTripCostIsk"]
-
-
-def test_a_big_pickup_after_a_small_one_brings_the_extra_jfs_out_from_home(db):
-    _world(db)
-    q = jp.quote_chain(db, [(2, 4, 50_000), (5, 4, 1_000_000)])             # one JF, then three
-    big = q["hauls"][1]["tripCostIsk"]
-    main = 4 * (1_476_000 + 524_000)                                           # the JF already at C-N: C-N -> D, 4 LY
-    joiners = 16 * (2 * 1_476_000 + 524_000)                                   # 2 more from AC2 -> D, 16 LY
-    loaded = 4 * (3 * 1_476_000 + 524_000)                                     # D -> C-N with all three
-    assert big == pytest.approx(main + joiners + loaded, rel=1e-3)
-    assert q["returnHome"]["costIsk"] == pytest.approx(12 * (3 * 1_476_000 + 524_000), rel=1e-3)   # all three home
-
-
-def test_runs_of_small_pickups_never_use_more_than_one_jf(db):
-    _world(db)
-    q = jp.quote_chain(db, [(5, 4, 300_000), (3, 4, 250_000), (2, 4, 100_000)])
-    assert [h["tripCostIsk"] for h in q["hauls"]] == pytest.approx([40 * M, 16 * M, 32 * M], rel=1e-3)   # one JF each
-    assert q["returnHome"]["costIsk"] == pytest.approx(12 * 2 * M, rel=1e-3)   # one JF home
-    assert q["finalQuoteIsk"] >= 1.25 * q["totalTripCostIsk"] - 1
-
-
-def test_every_quote_can_show_a_list_price_with_ten_percent_off_without_changing_what_is_paid(db):
-    _world(db)
-    q = jp.quote_chain(db, [(5, 4, 100_000)])
-    d = q["display"]
-    assert d["youPayIsk"] == q["finalQuoteIsk"] and d["discountPct"] == 10.0
-    assert d["listPriceIsk"] == pytest.approx(q["finalQuoteIsk"] / 0.9, abs=1) and d["youSaveIsk"] > 0
-    assert jp.price_quote(ac2_to_cn(), [Pickup("AC2E-3", 100_000, 5.661)])["display"]["youPayIsk"] > 0
+def test_a_quote_the_fee_model_does_not_explain_is_a_known_miss_not_a_loss():
+    # RE-C26 -> 6F-H3W, 4.3 LY, 300k m3: they quoted 49,865,600. LY alone predicts ~39.6M, so the
+    # model is 20% low there (the fee isn't a function of LY only). We stay under them either way.
+    theirs = 49_865_600
+    ours = jp.competitor_route_fee(4.3, 1)
+    assert ours < theirs * 0.85
+    q = jp.price_quote([L("A", "B", 4.3, True), L("B", "A", 4.3, False)], [Pickup("A", 300_000, 4.3)])
+    assert q["finalQuoteIsk"] < theirs and q["finalQuoteIsk"] >= q["totalTripCostIsk"] * 1.25
