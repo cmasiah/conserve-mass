@@ -58,10 +58,9 @@
       </div></td></tr>
   </tbody>
   {% else %}
-  <tbody><tr><td colspan="7" class="muted">{{ 'No ships match.' if total else 'No assembled ships synced yet (ship types are looked up on the hourly asset sync).' }}</td></tr></tbody>
+  <tbody><tr><td colspan="7" class="muted">{{ 'No ships match.' if total else 'No ships synced yet' }}</td></tr></tbody>
   {% endfor %}
 </table>
-<p class="small muted" data-tip="Click a ship to see its fit. Cynos are spotted from what's fitted in a high slot (Cynosural, Covert and Industrial Cynosural Field Generators); ozone is the Liquid Ozone aboard.">ⓘ</p>
 <script src="/static/tables.js?v={{ ASSET_V }}"></script>
 </div>
 {% endblock %}

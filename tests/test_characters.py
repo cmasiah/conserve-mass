@@ -198,7 +198,7 @@ def test_slots_page_shows_capital_pips_tier_and_sync_help(client, seeded):
     head = html.split("<thead>")[1].split("</thead>")[0]
     assert head.index("Manufacturing") < head.index("Reactions") < head.index("Research")
     assert 'class="tip capcell"' in html
-    assert "What Sync Now does" in html and "Beat ESI" in html
+    assert "Sync Now checks right away" in html and "beat ESI" in html
 
 
 def test_onboarding_remembers_the_personal_profile(client):

@@ -245,3 +245,4 @@
 .hud .jump-badge { white-space: nowrap; }
 .hud .char-info td, .hud .char-info th { padding: .6rem .55rem; }   /* the info tables are wide: keep the implant chips from being squeezed */
 .hud .char-info .implant-list, .hud .char-info .implant-list > span, .hud .char-info .imp-line, .hud .char-info td, .hud .imp-attrs, .hud .imp-attrs .ia { overflow: visible; }   /* so their hover text is not cut off */
+.hud.flat #reminder-tz { width: 12.5rem; flex: none; }

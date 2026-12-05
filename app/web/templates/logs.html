@@ -18,7 +18,7 @@
 
 <div id="logbox" class="logbox"><div class="empty" id="empty">Waiting for log lines…</div></div>
 
-<p class="small muted"><span data-tip="Last 5,000 lines since the container started. Full history is kept in /config/logs (5 files × 5 MB, rotated).">Last 5,000 lines ⓘ</span> ·
+<p class="small muted"><span data-tip="Since the container started. Full history: /config/logs (5 files × 5 MB, rotated).">Last 5,000 lines</span> ·
   {% for name, size in files %}
     <a href="/logs/download/{{ name }}">{{ name }}</a> <span class="muted">({{ (size / 1024) | round(0) | int }} KB)</span>{{ ',' if not loop.last }}
   {% endfor %}

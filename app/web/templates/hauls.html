@@ -28,8 +28,7 @@
 
 {% if view == 'inbox' %}
 <section class="card">
-  <div class="sec-head"><h3>Inbox</h3>
-    <span class="small muted" data-tip="Item exchanges to the corp that aren't in a job: paid ones, or from requesters not on the bulk list. Take in what is bulk work.">ⓘ</span></div>
+  <div class="sec-head"><h3 data-tip="Item exchanges to the corp outside a job: paid, or from requesters not on the bulk list">Inbox</h3></div>
   {% if inbox %}
   <div class="inbox-trust small">
     {% for who, cs in inbox | rejectattr('price_isk') | groupby('from_name') %}

@@ -6,7 +6,7 @@
 <h1>System</h1>
 
 <div id="updating" class="flash ok" {{ '' if (request.query_params.get('updating') or upd.pending) else 'hidden' }}>
-  <strong>Updating…</strong> <span id="upd-msg">Waiting for the host updater to pick up the request (it checks every minute).</span>
+  <strong>Updating…</strong> <span id="upd-msg">Waiting for the updater…</span>
 </div>
 
 <div class="card ver-card" id="ver-card">
@@ -123,7 +123,7 @@
 <div class="fold-body">
   {% set can_roll = upd.installed and upd.watcher_version >= 2 %}
   {% if not upd.installed %}
-    <div class="flash error">The host updater isn't running, so the app can't switch builds. See "Set up one-click updates" above.</div>
+    <div class="flash error">Host updater not running: builds can't switch. See "Set up one-click updates" above.</div>
   {% elif upd.watcher_version < 2 %}
     <div class="flash error">Rolling back needs the newer host updater script. Press <strong>Update now</strong> once; it installs itself, and these buttons work from then on.</div>
   {% endif %}
@@ -155,14 +155,13 @@
     {% else %}<tr><td colspan="4" class="muted">No published builds found yet (press Check now).</td></tr>{% endfor %}
     </tbody>
   </table>
-  <p class="small muted" data-tip="A rollback lasts until the next normal update. To stay on an older build, don't press Update now, or pin it in .env with CMASS_IMAGE_TAG.">Rollback lasts until the next update ⓘ</p>
 </div>
 </section>
 
 {% if unnamed %}
 <h2 id="structures">Structures I can't name</h2>
 <div class="card">
-  <p class="small muted" data-tip="Structures where no linked character is on the docking access list, so ESI refuses to name them. The app asks every character, then waits longer each time (12h, 1d, 2d, 4d) and stops after 5 rounds. Linking a new character gets one more try. &quot;Seen in&quot; shows what points at the structure, which is the best clue to where it is.">ⓘ</p>
+  <p class="small muted" data-tip="Structures where no linked character is on the docking access list, so ESI refuses to name them. The app asks every character, then waits longer each time (12h, 1d, 2d, 4d) and stops after 5 rounds. Linking a new character gets one more try. &quot;Seen in&quot; shows what points at the structure, which is the best clue to where it is.">No linked character has docking access</p>
   <table class="compact" data-nosort>
     <thead><tr><th>Structure ID</th><th>Seen in</th><th>Turned away</th><th>Status</th><th></th></tr></thead>
     <tbody>
@@ -225,9 +224,9 @@
     <div class="label small muted">How close to CCP's limits</div>
     <span class="tip info-tip" tabindex="0"><span class="info-dot" aria-label="How the limits work">i</span>
       <span class="tip-body tip-text tip-left"><span class="tip-head">How ESI limits work</span>
-        <span class="tip-para">Routes are grouped. Each group has a bucket of tokens (e.g. 150 per 15 min) <strong>per character</strong> for logged-in routes, per IP for public ones.</span>
-        <span class="tip-para">A fresh answer costs 2 tokens, an unchanged one (304) 1, an error 5, a CCP server error 0. Tokens come back 15 minutes after they're spent.</span>
-        <span class="tip-para">An empty bucket gets 429s until tokens return; the app slows down at 10% left. Separately, more than 100 errors a minute from one IP gets everything blocked (420).</span>
+        <span class="tip-para">Token bucket per route group, per character (per IP when public).</span>
+        <span class="tip-para">Costs: new answer 2 · unchanged (304) 1 · error 5 · CCP error 0. Refills 15 min after spending.</span>
+        <span class="tip-para">Empty = 429s. The app slows at 10% left. 100+ errors a minute from one IP = blocked (420).</span>
       </span></span>
   </div>
   <div class="lim-row">
@@ -251,14 +250,14 @@
     {% endfor %}
   </details>
   {% else %}
-  <div class="small muted" data-tip="No rate-limited calls yet since the app started. Groups appear here as ESI reports them.">ⓘ</div>
+  <div class="small muted">No limited calls yet</div>
   {% endfor %}
-  <div class="small muted lim-foot" data-tip="Bar = tokens spent in the current window by the busiest character (tokens return as the window slides). Tick = the highest it reached in the last hour. Click a group for each character.">ⓘ</div>
+  <div class="small muted lim-foot" data-tip="Bar: tokens spent in the current window by the busiest character. Tick: the highest it reached in the last hour.">Bar: tokens in use · tick: hour peak</div>
 </div>
 
 {% if esi_usage.failures %}
 <div class="card esi-fails">
-  <div class="label small muted" data-tip="Recent ESI errors (newest first, since the app started)">ⓘ</div>
+  <div class="label small muted">Recent ESI errors</div>
   <table class="compact small sortable" data-sort-key="system-0">
     <thead><tr><th data-sort="text">When</th><th data-sort="text">Status</th><th data-sort="text">Feed / request</th><th data-sort="text">ESI said</th></tr></thead>
     {% for f in esi_usage.failures %}

@@ -9,8 +9,6 @@
   <a class="btn" href="/system" data-tip="System → Send Test Message (always sends)">Send a test DM…</a>
   <button form="notify-form" class="primary save-top">Save preferences</button>
 </div>
-<p class="muted small" style="margin-top:0" data-tip="Switching one off stops new alerts of that kind; anything already sent is unaffected. Alerts of one kind arriving together come as one digest. New kinds start off.">Choose which DMs you get ⓘ</p>
-
 <form method="post" id="notify-form">
   <input type="hidden" name="csrf" value="{{ csrf }}">
   <div class="notify-grid">
@@ -25,19 +23,17 @@
       {% for k, on in items if k.key != 'industry_job_ready' %}
         <label class="switch-row">
           <input type="checkbox" class="switch" name="kind_{{ k.key }}" value="1" {{ 'checked' if on }}>
-          <span><strong>{{ k.label }}</strong>{% if k.help %}<span class="small muted">{{ k.help }}</span>{% endif %}</span>
+          <span><strong{% if k.help %} data-tip="{{ k.help }}"{% endif %}>{{ k.label }}</strong></span>
         </label>
       {% endfor %}
 
       {% if group == 'Hauling' %}
-        <label class="expiry-row"><span><strong>Warning window</strong>
-          <span class="small muted" data-tip="How long before a deadline the &quot;expiring soon&quot; and &quot;delivery deadline&quot; alerts above fire. Your choice, not the game's.">ⓘ</span></span>
+        <label class="expiry-row"><span><strong data-tip="How long before a deadline the expiring and delivery alerts fire">Warning window</strong></span>
           <span class="expiry-input"><input type="number" name="expiry_hours" min="1" max="720" value="{{ expiry_hours }}"> hours</span></label>
       {% endif %}
 
       {% if group == 'Characters' %}
-        <div class="expiry-row"><span><strong>Your time</strong>
-          <span class="small muted" data-tip="Reminders only arrive between these hours in your time zone. The zone is picked up from this browser the first time you open the page.">ⓘ</span></span>
+        <div class="expiry-row"><span><strong data-tip="Reminders only arrive between these hours. The zone is taken from this browser.">Your time</strong></span>
           <span class="expiry-input"><input type="text" name="reminder_tz" id="reminder-tz" value="{{ reminder_tz }}" placeholder="Time zone, e.g. America/New_York" size="22" autocomplete="off">
             <input type="number" name="awake_from" min="0" max="23" value="{{ awake_from }}"> to <input type="number" name="awake_to" min="0" max="23" value="{{ awake_to }}"> h</span></div>
         {% if not reminder_tz %}<p class="small warn-text">No time zone yet: weekly reminders stay quiet until one is saved.</p>{% endif %}
@@ -49,7 +45,7 @@
           {% for k, on in watched %}
           <label class="switch-row watch-switch">
             <input type="checkbox" class="switch" name="kind_{{ k.key }}" value="1" {{ 'checked' if on }}>
-            <span><strong>{{ k.label }}</strong><span class="small muted" data-tip="A manufacturing job for anything picked below is ready for delivery.">ⓘ</span></span>
+            <span><strong data-tip="A manufacturing job for anything picked below is ready">{{ k.label }}</strong></span>
           </label>
           {% endfor %}
           <div class="chip-toggles">
@@ -61,7 +57,7 @@
             {% endfor %}
           </div>
           <label class="kw">
-            <span class="small"><strong>Also watch anything whose name contains</strong> <span class="muted">(comma separated)</span></span>
+            <span class="small"><strong>Also watch names containing</strong> <span class="muted">(comma separated)</span></span>
             <input type="text" name="industry_keywords" value="{{ keywords | join(', ') }}"
                    placeholder="e.g. Orca, Capital Construction Parts, Ragnarok" autocomplete="off">
           </label>
