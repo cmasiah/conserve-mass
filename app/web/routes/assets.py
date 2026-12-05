@@ -18,7 +18,8 @@ from app.models import (
 from app.security import require_csrf, require_user
 from app.services import assets as svc
 from app.services.assets import material_lines
-from app.services import industry, sync_info
+from app.services import industry, prices, sync_info
+from app.models.manufacturing import SdeType
 from app.services.places import is_system
 from app.web.templating import flash, render
 
@@ -427,11 +428,19 @@ RING = (("HiSlot", "High", -30, 9, 45), ("MedSlot", "Mid", 58, 9, 45), ("LoSlot"
 
 def ship_ring(db: Session, ship_id: int) -> list[dict]:
     """Fitted items placed around the ship like the in-game fitting window: each bank has
-    fixed positions on the ring, so a slot keeps its place. Loaded ammo / scripts ride along."""
+    fixed positions on the ring, so a slot keeps its place. A loaded charge (ammo, crystals,
+    scripts) is a separate asset with the same slot flag; it's told apart by its category,
+    not its count, and drawn as a small icon tucked against its gun."""
     import math
     rows = db.execute(select(Asset.type_id, Asset.quantity, Asset.location_flag)
                       .where(Asset.location_id == ship_id)).all()
-    names = svc.type_names(db, {r.type_id for r in rows})
+    ids = {r.type_id for r in rows}
+    names = svc.type_names(db, ids)
+    cats = {t.type_id: t.category_id for t in db.scalars(select(TypeInfo).where(TypeInfo.type_id.in_(ids)))}
+    for t in db.scalars(select(SdeType).where(SdeType.type_id.in_(ids))):
+        if cats.get(t.type_id) is None:
+            cats[t.type_id] = t.category_id
+    nm = lambda t: names.get(t, f"Type {t}")  # noqa: E731
     out = []
     for prefix, label, a0, step, rad in RING:
         slots: dict[int, list] = {}
@@ -440,14 +449,32 @@ def ship_ring(db: Session, ship_id: int) -> list[dict]:
             if f.startswith(prefix) and f[len(prefix):].isdigit():
                 slots.setdefault(int(f[len(prefix):]), []).append(r)
         for idx, items in sorted(slots.items()):
-            items.sort(key=lambda r: r.quantity)          # the module (1) first, loaded charges after
-            mod, extra = items[0], items[1:]
+            mods = [r for r in items if cats.get(r.type_id) != 8]
+            charges = [r for r in items if cats.get(r.type_id) == 8]
+            mod = (mods or items)[0]
+            if not mods:
+                charges = items[1:]
             ang = math.radians(a0 + step * idx)
-            out.append({"bank": label, "idx": idx, "type_id": mod.type_id,
-                        "name": names.get(mod.type_id, f"Type {mod.type_id}"),
-                        "charge": ", ".join(f"{names.get(x.type_id, x.type_id)} x{x.quantity:,}" for x in extra),
-                        "x": round(50 + rad * math.sin(ang), 2), "y": round(50 - rad * math.cos(ang), 2)})
+            x, y = round(50 + rad * math.sin(ang), 2), round(50 - rad * math.cos(ang), 2)
+            d = {"bank": label, "idx": idx, "type_id": mod.type_id, "name": nm(mod.type_id),
+                 "charge": None, "x": x, "y": y}
+            if charges:
+                c = max(charges, key=lambda r: r.quantity)
+                # tuck the ammo icon toward the middle of the ring, just overlapping its gun
+                ux, uy = (50 - x), (50 - y)
+                n = math.hypot(ux, uy) or 1
+                d["charge"] = {"type_id": c.type_id, "name": nm(c.type_id), "qty": sum(r.quantity for r in charges if r.type_id == c.type_id),
+                               "dx": round(ux / n * 24), "dy": round(uy / n * 24)}
+            out.append(d)
     return out
+
+
+def ship_value(db: Session, ship_type_id: int, ship_id: int) -> float:
+    """Jita sell value of hull + everything fitted + everything carried."""
+    rows = db.execute(select(Asset.type_id, Asset.quantity).where(Asset.location_id == ship_id)).all()
+    ids = {r.type_id for r in rows} | {ship_type_id}
+    px = prices.jita_sell(db, ids)
+    return px.get(ship_type_id, 0) + sum(px.get(r.type_id, 0) * r.quantity for r in rows)
 
 
 @router.get("/ships/{item_id}/fit")
@@ -459,7 +486,8 @@ def ship_fit(request: Request, item_id: int, db: Session = Depends(get_db)):
     row = next((r for r in ship_list(db, ctx, "") if r["item_id"] == item_id), None) if a else None
     if not row:
         raise HTTPException(404)
-    return render(request, "ship_fit.html", r=row, ring=ship_ring(db, item_id))
+    return render(request, "ship_fit.html", r=row, ring=ship_ring(db, item_id),
+                  value=ship_value(db, row["type_id"], item_id))
 
 
 @router.get("/ships")

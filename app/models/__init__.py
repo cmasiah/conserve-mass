@@ -8,7 +8,7 @@ from app.models.industry import (  # noqa: F401
     Asset, AssetNode, AssetWatch, Blueprint, CharacterSkill, IndustryJob, MarketGroup,
     MarketPrice, MaterialTarget, PlaceTarget, SkillQueue, TypeInfo,
 )  # noqa: F401
-from app.models.cherry import CherryAsset, CherryBlueprint  # noqa: F401
+from app.models.cherry import CherryBox, CherryContract, CherryContractItem, CherryItem  # noqa: F401
 from app.models.jump import CynoPoint, JumpPilot, MapGate, MapSystem  # noqa: F401,E402
 from app.models.manufacturing import (  # noqa: F401,E402
     AdjustedPrice, CostIndex, MarketDepth, MfgPriceNote, MfgProject, MfgStructure, MfgTask, SdeActivity, SdeBlueprint, SdeCategory,
