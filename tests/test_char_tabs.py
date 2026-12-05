@@ -66,18 +66,13 @@ def test_list_tab_is_the_default(client, seeded):
     assert "Contract poller" in html and 'class="active">Characters</a>' in html
 
 
-def test_clone_scopes_are_opt_in_until_a_link_proves_the_app_has_them(client, seeded,
-                                                                     monkeypatch):
-    """EVE rejects the whole login if the app lacks a requested scope, so plain links
-    must not ask for them until one 'with implants' link has worked."""
+def test_add_characters_panel_asks_for_everything_and_honours_unticked_boxes(client, seeded,
+                                                                          monkeypatch):
+    """Member / Director+ boxes list every permission (all ticked); the login asks for
+    exactly the ticked ones, ignores unknown ones, and falls back to the full list."""
     from urllib.parse import parse_qs, urlparse
 
-    from app.esi.sso import CLONE_SCOPES, CLONES_OK_KEY, PERSONAL_SCOPES, SCOPE_PROFILES
-    from app.models import Setting
-    for p in ("personal", "industry"):
-        assert not set(CLONE_SCOPES) & set(SCOPE_PROFILES[p])
-    assert not set(CLONE_SCOPES) & set(PERSONAL_SCOPES)
-
+    from app.esi import sso
     from app.web.routes import auth
     monkeypatch.setattr(auth, "get_settings",
                         lambda: type("S", (), {"missing_required": lambda self: []})())
@@ -85,22 +80,24 @@ def test_clone_scopes_are_opt_in_until_a_link_proves_the_app_has_them(client, se
     def asked(url):
         loc = client.get(url, follow_redirects=False).headers["location"]
         return set(parse_qs(urlparse(loc).query)["scope"][0].split())
-    assert not set(CLONE_SCOPES) & asked("/auth/login?profile=personal")
-    assert set(CLONE_SCOPES) <= asked("/auth/login?profile=personal&clones=1")
-    seeded.add(Setting(key=CLONES_OK_KEY, value="1")); seeded.commit()
-    assert set(CLONE_SCOPES) <= asked("/auth/login?profile=industry")
-    assert not set(CLONE_SCOPES) & asked("/auth/login?profile=courier")
-    # The Characters page switches: every link asks for the switched-on groups.
-    from app.esi.sso import LOCATION_SCOPES, MORE_SCOPES
     page = client.get("/characters").text
-    assert 'id="extra-scopes"' in page and "esi-location.read_location.v1" in page
-    csrf = __import__("re").search(r'name="csrf" value="([^"]+)"', page).group(1)
-    client.post("/characters/scope-groups", data={"csrf": csrf, "group": ["clones", "more", "loc"]})
-    got = asked("/auth/login?profile=personal")
-    assert set(MORE_SCOPES) | set(LOCATION_SCOPES) | set(CLONE_SCOPES) <= got
-    client.post("/characters/scope-groups", data={"csrf": csrf, "group": ["clones"]})
-    got = asked("/auth/login?profile=personal")
-    assert set(CLONE_SCOPES) <= got and not (set(MORE_SCOPES) | set(LOCATION_SCOPES)) & got
+    assert "Add characters" in page and "eve-login" in page
+    assert "Member" in page and "Director+" in page
+    assert "extra-scopes" not in page and "Extra ESI" not in page
+    for sc in ("esi-clones.read_implants.v1", "esi-wallet.read_character_wallet.v1",
+               "esi-location.read_location.v1", "esi-planets.manage_planets.v1"):
+        assert sc in page and sc in sso.full_scopes("personal")
+    assert asked("/auth/login?profile=personal") >= set(sso.full_scopes("personal"))
+    pick = ["esi-clones.read_implants.v1", "esi-bogus.read_nothing.v1"]
+    got = asked("/auth/login?profile=personal&" + "&".join(f"scope={x}" for x in pick))
+    assert "esi-clones.read_implants.v1" in got and "esi-bogus.read_nothing.v1" not in got
+    assert "esi-location.read_location.v1" not in got
+
+
+def test_linked_page_offers_another_or_finish(client, seeded):
+    import re
+    assert client.get("/characters/linked", follow_redirects=False).status_code in (302, 303, 307)
+    assert client.get("/characters/link-next", follow_redirects=False).status_code in (302, 303, 307)
 
 
 def test_jf_pilots_are_asked_for_location_scopes(seeded):

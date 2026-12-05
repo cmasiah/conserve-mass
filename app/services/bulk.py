@@ -28,7 +28,7 @@ from app.models import (
 from app.models.couriers import FINISHED_EX
 from app.services import prices
 from app.services.notifier import enqueue
-from app.utils import fmt_isk, fmt_m3
+from app.utils import fmt_delta, fmt_isk, fmt_m3
 
 log = logging.getLogger(__name__)
 
@@ -586,7 +586,9 @@ def job_line(db: Session, job: BulkJob) -> str:
     pay = (f"💰 {fmt_isk(job.upfront_isk)} ISK upfront" if job.price_mode == "upfront"
            else "🧾 price after")
     value = f" · {fmt_isk(job.value_isk)} ISK of goods" if job.value_isk else ""
-    return (f"{who}: {n} contract{'s' if n != 1 else ''}, {fmt_m3(job.m3)}, "
+    units = sum(i.quantity for c in job.live for i in c.items if i.is_included)
+    stuff = f", {units:,} items" if units else ""
+    return (f"{who}: {n} contract{'s' if n != 1 else ''}{stuff}, {fmt_m3(job.m3)}, "
             f"{len(ps)} pickup system{'s' if len(ps) != 1 else ''}{value} · {pay}")
 
 
@@ -599,7 +601,16 @@ def _notify_job(db: Session, job: BulkJob, is_new: bool) -> None:
     if not job.waiting or job.last_issued_at < utcnow() - timedelta(days=1):
         return
     dest = db.get(MapSystem, job.dest_system_id) if job.dest_system_id else None
-    body = job_line(db, job) + (f"\n**Nearest hub:** {dest.name}" if dest else "")
+    places = sorted({c.start_location.system_name for c in job.live
+                     if c.start_location and c.start_location.system_name})
+    soon = min((c.date_expired for c in job.waiting if c.date_expired), default=None)
+    body = job_line(db, job)
+    if places:
+        body += "\n**Pickups:** " + ", ".join(places[:6]) + (f" +{len(places) - 6} more…" if len(places) > 6 else "")
+    if dest:
+        body += f"\n**Nearest hub:** {dest.name}"
+    if soon:
+        body += f"\n**First expiry:** {fmt_delta(soon)}"
     url = f"{get_settings().base_url}/contracts/bulk/{job.id}"
     # One message per job; contracts that join later (same issuer, within 2h) update the
     # count via a second ref so a growing job is noticed once more, not per contract.

@@ -76,6 +76,40 @@
   </div>
 </form>
 
+<section class="fold panel-box">
+<button type="button" class="fold-head">
+  <svg class="fold-chev" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 6l6 6-6 6"/></svg>
+  <span class="fold-title">Recent notifications</span><span class="pill small">{{ notes | length }}</span>
+</button>
+<div class="fold-body">
+<table data-nosort class="notes-table">
+  <thead><tr><th>Sent</th><th>Kind</th><th>Message</th><th>Status</th></tr></thead>
+  {% for g in notes %}
+  {% set multi = g["items"] | length > 1 %}
+  <tbody class="grp">
+    <tr class="grp-row multi">
+      <td class="small">{{ (g.sent_at or g.created_at) | dt }}</td>
+      <td class="mono small">{{ g.kind }}</td>
+      <td><span class="grp-toggle"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 6l6 6-6 6"/></svg></span>{{ g.title }}
+        {% if multi %}<span class="pill small">digest of {{ g["items"] | length }}</span>{% endif %}</td>
+      <td><span class="pill {{ 'ok' if g.status == 'sent' else ('bad' if g.status == 'failed' else 'warn') }}">{{ g.status }}</span></td>
+    </tr>
+    {% for n in g["items"] %}
+    <tr class="grp-item"><td colspan="4">
+      <div class="note-detail">
+        <div class="note-head"><strong>{{ n.title }}</strong><span class="small muted">{{ n.created_at | dt }}{% if n.attempts > 1 %} · {{ n.attempts }} attempts{% endif %}</span></div>
+        {% if n.body %}<div class="note-body">{{ n.body | note_text }}</div>{% elif n.line %}<div class="note-body">{{ n.line }}</div>{% endif %}
+        {% if n.error %}<div class="note-err small">{{ n.error }}</div>{% endif %}
+        {% if n.url %}<a class="small" href="{{ n.url | note_path }}">Open in the app →</a>{% endif %}
+      </div>
+    </td></tr>
+    {% endfor %}
+  </tbody>
+  {% else %}<tbody><tr><td colspan="4" class="muted">None yet.</td></tr></tbody>{% endfor %}
+</table>
+</div>
+</section>
+<script src="/static/tables.js?v={{ ASSET_V }}"></script>
 <script>
 (() => {
   const form = document.getElementById('notify-form');

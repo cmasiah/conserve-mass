@@ -40,6 +40,22 @@ def fmt_jobs(jobs) -> str:
     return " + ".join(out)
 
 
+def _note_text(text: str):
+    """A notification body for the page: **bold** and line breaks, everything else escaped."""
+    import re as _re
+    from markupsafe import Markup, escape
+    html = _re.sub(r"\*\*(.+?)\*\*", r"<strong>\1</strong>", str(escape(text or "")))
+    return Markup(html.replace("\n", "<br>"))
+
+
+def _note_path(url: str) -> str:
+    """Links in DMs are absolute; on the page, stay on this site."""
+    from urllib.parse import urlsplit
+    u = urlsplit(url or "")
+    return (u.path + (f"?{u.query}" if u.query else "")) or "/"
+
+
+templates.env.filters.update(note_text=_note_text, note_path=_note_path)
 templates.env.filters.update(isk=fmt_isk, m3=fmt_m3, dt=fmt_dt, delta=fmt_delta,
                              duration=fmt_duration, jobs=fmt_jobs)
 def _contracts_waiting() -> int:

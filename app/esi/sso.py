@@ -129,6 +129,63 @@ def scopes_for(profile: str, clones: bool = False, more: bool = False,
     return scopes
 
 
+# What the "Add characters" panel lists, with a plain-words reason for each permission. Member
+# is everything about the character itself, always on by default; Director+ adds the corp
+# ones (they only return data if the character has the roles). Each can be unticked there.
+MEMBER_CATALOG = [
+    ("Skills & queue", [
+        ("esi-skills.read_skills.v1", "Trained skills, job slots and bonuses"),
+        ("esi-skills.read_skillqueue.v1", "Skill queue and its timing")]),
+    ("Industry & blueprints", [
+        ("esi-industry.read_character_jobs.v1", "Its running industry jobs"),
+        ("esi-characters.read_blueprints.v1", "Its blueprints")]),
+    ("Assets", [
+        ("esi-assets.read_assets.v1", "Its assets and where they are"),
+        ("esi-universe.read_structures.v1", "Names of the structures they sit in")]),
+    ("Implants & jump clones", [
+        ("esi-clones.read_implants.v1", "Implants plugged in"),
+        ("esi-clones.read_clones.v1", "Jump clones and the jump timer")]),
+    ("Wallet, market orders & planets", [
+        ("esi-wallet.read_character_wallet.v1", "Wallet balance and profit tracking"),
+        ("esi-markets.read_character_orders.v1", "Its market orders"),
+        ("esi-planets.manage_planets.v1", "Planetary colonies and extractor timers")]),
+    ("Location & ship (JF pilots)", [
+        ("esi-location.read_location.v1", "Where it is, to start jump plans there"),
+        ("esi-location.read_ship_type.v1", "The ship it's flying (JF roles)"),
+        ("esi-location.read_online.v1", "Whether it's online")]),
+]
+DIRECTOR_CATALOG = [
+    ("Corp contracts", [
+        ("esi-contracts.read_corporation_contracts.v1", "The corp's courier and bulk contracts")]),
+    ("Corp industry", [
+        ("esi-industry.read_corporation_jobs.v1", "Corp industry jobs"),
+        ("esi-assets.read_corporation_assets.v1", "Corp hangars and containers"),
+        ("esi-corporations.read_blueprints.v1", "Corp blueprints"),
+        ("esi-corporations.read_divisions.v1", "Names of the corp's hangar divisions")]),
+    ("Corp wallet & markets", [
+        ("esi-wallet.read_corporation_wallets.v1", "Corp wallet divisions"),
+        ("esi-markets.read_corporation_orders.v1", "Corp market orders"),
+        ("esi-markets.structure_markets.v1", "Prices in structure markets")]),
+]
+PROFILE_CATALOG = {"personal": MEMBER_CATALOG, "industry": MEMBER_CATALOG + DIRECTOR_CATALOG}
+
+
+def full_scopes(profile: str) -> list[str]:
+    """Everything a Member / Director+ link asks for by default."""
+    seen: list[str] = []
+    for _label, rows in PROFILE_CATALOG.get(profile, []):
+        seen += [sc for sc, _why in rows if sc not in seen]
+    return seen
+
+
+def chosen_scopes(profile: str, picked: list[str]) -> list[str]:
+    """The ticked scopes, limited to the profile's own list (nothing else can be asked for).
+    Nothing ticked means the full set."""
+    allowed = full_scopes(profile)
+    got = [sc for sc in allowed if sc in set(picked)]
+    return got or allowed
+
+
 PROFILE_LABELS = {"personal": "Member", "industry": "Director+", "courier": "Contracts only"}
 
 _jwks_client: PyJWKClient | None = None

@@ -29,17 +29,18 @@ def test_only_unaccepted_unexpired_couriers_count_as_waiting(seeded):
            raw_contract(contract_id=4, date_expired=iso(now - timedelta(hours=1))),         # expired
            raw_contract(contract_id=5, status="finished", acceptor_id=5),                   # done
            bulk_raw(6, 5001))                                                               # an item exchange isn't a courier
-    assert hauls.waiting_count(seeded) == 2
+    # 2 couriers + the item exchange (one bulk job, or an inbox item); the rest don't count.
+    assert hauls.waiting_count(seeded) == 3
 
 
 def test_sidebar_says_contracts_and_shows_the_waiting_number(client, seeded):
     page = client.get("/contracts").text
     assert re.search(r'<span class="nav-label">Contracts</span>', page) and "<h1>Contracts</h1>" in page
     assert "Hauls</span>" not in page
-    assert 'data-waiting title="Courier contracts waiting to be accepted" hidden>0<' in page      # none: hidden
+    assert 'data-waiting title="Waiting on you: couriers, bulk jobs, inbox contracts" hidden>0<' in page      # none: hidden
     _store(seeded, raw_contract(contract_id=11), raw_contract(contract_id=12))
     page = client.get("/contracts").text
-    assert re.search(r'data-waiting title="Courier contracts waiting to be accepted">2<', page)    # shown on Contracts
+    assert re.search(r'data-waiting title="Waiting on you: couriers, bulk jobs, inbox contracts">2<', page)    # shown on Contracts
     assert 'nav-count-sec" data-waiting>2<' in page                                                 # and on the group
 
 
