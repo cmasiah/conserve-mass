@@ -1,0 +1,34 @@
+{# Splitting jobs over days: what it does to time, materials and profit, against the same build unsplit. #}
+{% set sp = res.split_cmp %}
+{% if sp %}
+<div class="callout split-box {{ 'warn-box' if sp.is_loss or sp.extra > 0 and sp.turned_loss else '' }}" id="splitting">
+  <div class="split-head"><strong>Splitting jobs</strong>
+    <span class="small muted">{% if s.reaction_split_days %}reactions ≤ {{ '%g' | format(s.reaction_split_days) }} d{% endif %}{% if s.reaction_split_days and s.mfg_split_days %} · {% endif %}{% if s.mfg_split_days %}manufacturing ≤ {{ '%g' | format(s.mfg_split_days) }} d{% endif %}</span>
+    <a class="small" href="?tab=settings" style="margin-left:auto">Change</a></div>
+  {% if not sp.changed %}
+  <p class="small muted">Nothing needed splitting: every job is already within the limit.</p>
+  {% else %}
+  {% set b = split_base_slots %}
+  <div class="mc-kv mc-3 split-kv">
+    <span></span><em>Not split</em><em>Split</em>
+    {% for a, label in (('reaction', 'Reaction jobs'), ('manufacturing', 'Manufacturing jobs')) %}{% if sp.jobs[a][0] != sp.jobs[a][1] %}
+    <span>{{ label }}</span><b>{{ sp.jobs[a][0] }}</b><i>{{ sp.jobs[a][1] }}</i>
+    <span>Longest {{ label | lower | replace(' jobs', '') }} job</span><b>{{ sp.longest[a][0] | duration }}</b><i>{{ sp.longest[a][1] | duration }}</i>
+    {% endif %}{% endfor %}
+    <span title="With the characters and slots you have switched on">Done in</span><b>{{ b.total_seconds | duration if b else '—' }}</b><i>{{ slots.total_seconds | duration }}</i>
+    <span title="Splitting rounds each job's materials up on its own">Materials</span><b>{{ sp.materials[0] | isk }}</b><i class="{{ 'bad-text' if sp.materials[1] > sp.materials[0] }}">{{ sp.materials[1] | isk }}</i>
+    <span>Profit</span><b>{{ sp.profit[0] | isk if sp.profit[0] is not none else '—' }}</b><i class="{{ 'bad-text' if sp.is_loss else ('warn-text' if sp.extra > 0) }}">{{ sp.profit[1] | isk if sp.profit[1] is not none else '—' }}</i>
+  </div>
+  {% if b and b.total_seconds > slots.total_seconds %}<p class="small ok-text">Finishes {{ (b.total_seconds - slots.total_seconds) | duration }} sooner, for {{ sp.extra | abs | isk }} {{ 'more' if sp.extra > 0 else 'less' }} in materials.</p>
+  {% elif b %}<p class="small warn-text">It doesn't finish any sooner with the slots you have switched on, and costs {{ sp.extra | isk }} more. More characters or free slots are what make splitting pay.</p>{% endif %}
+  {% if sp.turned_loss %}<p class="small bad-text"><strong>Splitting turns this build into a loss.</strong> Unsplit it makes {{ sp.profit[0] | isk }}; split it loses {{ (sp.profit[1] | abs) | isk }}.</p>
+  {% elif sp.is_loss %}<p class="small bad-text">This build loses money{{ ' either way' if sp.profit[0] is not none and sp.profit[0] < 0 }}.</p>{% endif %}
+  {% if sp.rows %}<details class="split-more"><summary class="small">Where the extra material goes ({{ sp.rows | length }} item{{ 's' if sp.rows | length != 1 }})</summary>
+    <table class="mfg-table sortable" data-sort-key="split-0"><thead><tr><th data-sort="text">Item</th><th data-sort="num" class="num">Jobs</th><th data-sort="num" class="num">Longest</th><th data-sort="num" class="num">Extra materials</th></tr></thead>
+    <tbody>{% for r in sp.rows %}<tr><td>{{ r.name }} <span class="small muted">{{ 'reaction' if r.activity == 'reaction' else 'manufacturing' }}</span></td>
+      <td class="num" data-v="{{ r.jobs[1] }}">{{ r.jobs[0] }} → {{ r.jobs[1] }}</td>
+      <td class="num" data-v="{{ r.longest[1] }}">{{ r.longest[0] | duration }} → {{ r.longest[1] | duration }}</td>
+      <td class="num {{ 'bad-text' if r.extra > 0 }}" data-v="{{ r.extra }}">{{ r.extra | isk }}</td></tr>{% endfor %}</tbody></table></details>{% endif %}
+  {% endif %}
+</div>
+{% endif %}

@@ -108,6 +108,13 @@ def split_runs(runs: int, per_job: int | None) -> list[int]:
     return [per_job] * full + ([rest] if rest else [])
 
 
+def split_balanced(runs: int, n: int) -> list[int]:
+    """`runs` spread over n jobs as evenly as possible (250 over 5 -> 50 each)."""
+    n = max(1, min(n, runs))
+    base, extra = divmod(runs, n)
+    return [base + 1] * extra + [base] * (n - extra)
+
+
 def job_materials(materials: dict[int, int], jobs: list[int], modifier: float) -> dict[int, int]:
     """Total of each material over these jobs (each job rounded on its own)."""
     out: dict[int, int] = {}
@@ -307,7 +314,8 @@ def plan(rows: list[dict], recipes: dict[int, Recipe], settings: dict[int, Setti
          facility_for, adjusted: dict[int, float], price: dict[int, float],
          buy: set[int] = frozenset(), default: Settings | None = None,
          reaction_runs: int = 250, skills: dict[str, int] | None = None,
-         stock: dict[int, int] | None = None, in_production: dict[int, int] | None = None) -> Plan:
+         stock: dict[int, int] | None = None, in_production: dict[int, int] | None = None,
+         split_days: dict[str, float] | None = None) -> Plan:
     """Expand the build list into steps, all the way down.
 
     rows: [{"type_id", "units", "me", "te", "bpo", "runs_per_job"}] (the build list; each
@@ -352,6 +360,15 @@ def plan(rows: list[dict], recipes: dict[int, Recipe], settings: dict[int, Setti
             per_job = s.runs_per_job or recipe.max_runs
         jobs = split_runs(runs, per_job)
         fac = facility_for(recipe)
+        # Split over days: no job may run longer than the limit set for this kind of job; the
+        # runs are spread evenly over as many jobs as that takes (more jobs, so more slots).
+        limit = float((split_days or {}).get(recipe.activity) or 0) * 86400
+        if limit > 0 and runs > 1:
+            one = job_time(recipe.time, 1, recipe.activity, s.te if recipe.activity == "manufacturing" else 0,
+                           fac, skill_mult[recipe.activity])
+            need = math.ceil(runs * one / limit) if one > 0 else 1
+            if need > len(jobs):
+                jobs = split_balanced(runs, need)
         mod = material_modifier(recipe.activity, s.me, fac)
         mats = job_materials(recipe.materials, jobs, mod)
         value = eiv(recipe.materials, runs, adjusted)

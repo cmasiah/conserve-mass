@@ -66,6 +66,14 @@ def _float(v) -> float | None:
         return None
 
 
+def _split_days(vals: dict, form) -> None:
+    """Split-over-days settings: a number of days, or blank / 0 to turn it off."""
+    for k in ("reaction_split_days", "mfg_split_days"):
+        if k in form:
+            v = _float(form.get(k))
+            vals[k] = round(max(0.0, min(v, 30.0)), 2) if v else 0.0
+
+
 def _units(v) -> int | None:
     """'10', '1,000', '2.5k', '1m' -> a whole number."""
     t = str(v or "").strip().lower().replace(",", "").replace(" ", "")
@@ -445,6 +453,12 @@ def _page(loop: asyncio.AbstractEventLoop, request: Request, tab: str, db: Sessi
             {st.type_id for st in res.plan.steps if mfg.is_t2(res.types.get(st.type_id))},
             reserve=bool(s.get("slot_reserve", True)),
             prefer=_prefer(res, data, s))
+        if res.split_cmp and res.split_cmp["changed"]:
+            base = res.split_cmp["base"]
+            ctx["split_base_slots"] = mfg_slots.plan_slots(
+                db, base.plan, base.names, set(data.get("slot_off") or []),
+                {st.type_id for st in base.plan.steps if mfg.is_t2(base.types.get(st.type_id))},
+                reserve=bool(s.get("slot_reserve", True)), prefer=_prefer(base, data, s))
         ctx["buy_list"] = _buy_list(db, res, data, ctx["slots"], s)
         ctx["handover"] = mfg_handover.plan(db, res, ctx["slots"])
         for m in ctx["handover"]["moves"]:
@@ -1671,6 +1685,7 @@ async def save_settings(request: Request, db: Session = Depends(get_db)):
     vals["te"] = min(vals.get("te", 20), 20)
     vals["capital_te"] = min(vals.get("capital_te", 0), 20)
     vals["reaction_runs"] = max(1, vals.get("reaction_runs", 250))
+    _split_days(vals, form)
     if "slot_reserve_shown" in form:
         vals["slot_reserve"] = form.get("slot_reserve") == "1"
     hubs = [h.strip() for h in str(form.get("hubs", "")).replace(",", "\n").splitlines() if h.strip()]
@@ -1791,6 +1806,7 @@ async def save_price_settings(request: Request, db: Session = Depends(get_db)):
             vals[k] = str(form.get(k)) == "1"
     if "reaction_runs" in form and _int(form.get("reaction_runs")):
         vals["reaction_runs"] = max(1, min(_int(form.get("reaction_runs")), 10000))
+    _split_days(vals, form)
     mfg.save_settings(db, vals)
     db.commit()
     if not bad:

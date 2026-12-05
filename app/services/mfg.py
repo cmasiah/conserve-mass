@@ -65,6 +65,10 @@ DEFAULTS = {
     "alchemy_yield": 50.0,             # % reprocessing yield on unrefined reaction products
     "auto_compressed_gas": True,       # buy gas compressed wherever that's cheaper
     "auto_unrefined": False,           # make reaction products the unrefined way where cheaper
+    # Split jobs so none runs longer than this many days (0 = off): the runs are spread evenly
+    # over more jobs. Needs free slots; costs a little in rounding (shown on the build).
+    "reaction_split_days": 0.0,
+    "mfg_split_days": 0.0,
     "planning_hubs": [],               # hubs open only in a monthly window: compared, not built in
     # Hubs the alliance makes you build supercarriers and titans in: the final hull's install
     # job runs there (its cost index); every component and part stays in your other hubs.
@@ -851,6 +855,7 @@ class Result:
     auto_in: set = None                # moved by itself because someone holds the materials there
     item_site: dict = None             # {product: structure} for items built away from the build structure
     window: dict = None                # the window build, if one is set (see window_of)
+    split_cmp: dict = None             # splitting jobs vs not (see split_compare)
 
     @property
     def total(self) -> float:
@@ -973,6 +978,53 @@ def compute(db: Session, data: dict) -> Result:
     """The build, costed. With "auto unrefined" on, a first pass finds the reaction products
     that are cheaper the unrefined way and the build is planned with those (unless you
     picked the normal route for them)."""
+    res = _compute_alch(db, data)
+    s = settings(db)
+    if (s.get("reaction_split_days") or s.get("mfg_split_days")) and not data.get("_nosplit"):
+        res.split_cmp = split_compare(res, _compute_alch(db, {**data, "_nosplit": True}))
+    return res
+
+
+def _longest(plan: calc.Plan, activity: str | None = None) -> float:
+    return max((calc.job_time(st.recipe.time, r, st.recipe.activity, st.te, st.facility)
+                for st in plan.steps for r in st.jobs
+                if activity is None or st.recipe.activity == activity), default=0.0)
+
+
+def split_compare(res: "Result", base: "Result") -> dict:
+    """What splitting jobs does against the same build left as it was: more jobs, shorter
+    ones, and what the extra rounding costs in materials and profit."""
+    jobs = lambda r, a: sum(len(st.jobs) for st in r.before.steps if st.recipe.activity == a)
+    out = {"jobs": {a: (jobs(base, a), jobs(res, a)) for a in ("reaction", "manufacturing")},
+           "longest": {a: (_longest(base.before, a), _longest(res.before, a)) for a in ("reaction", "manufacturing")},
+           "materials": (base.material_cost_before, res.material_cost_before),
+           "cost": (base.total_before, res.total_before),
+           "profit": (base.profit, res.profit),
+           "base": base}
+    out["extra"] = res.total_before - base.total_before
+    # Where the extra rounding lands: per item, the materials bought for the split jobs vs the unsplit ones.
+    b_steps = {st.type_id: st for st in base.before.steps}
+    rows = []
+    for st in res.before.steps:
+        b = b_steps.get(st.type_id)
+        if b is None or len(b.jobs) == len(st.jobs):
+            continue
+        extra = sum(res.price.get(m, 0.0) * (q - b.materials.get(m, 0)) for m, q in st.materials.items())
+        rows.append({"type_id": st.type_id, "name": res.names.get(st.type_id, str(st.type_id)),
+                     "activity": st.recipe.activity, "jobs": (len(b.jobs), len(st.jobs)),
+                     "longest": (max((calc.job_time(b.recipe.time, r, b.recipe.activity, b.te, b.facility) for r in b.jobs), default=0.0),
+                                 max((calc.job_time(st.recipe.time, r, st.recipe.activity, st.te, st.facility) for r in st.jobs), default=0.0)),
+                     "extra": extra})
+    out["rows"] = sorted(rows, key=lambda r: -r["extra"])
+    out["changed"] = out["jobs"]["reaction"][0] != out["jobs"]["reaction"][1] or \
+        out["jobs"]["manufacturing"][0] != out["jobs"]["manufacturing"][1]
+    p0, p1 = out["profit"]
+    out["turned_loss"] = p0 is not None and p1 is not None and p0 >= 0 > p1
+    out["is_loss"] = p1 is not None and p1 < 0
+    return out
+
+
+def _compute_alch(db: Session, data: dict) -> "Result":
     s = settings(db)
     if not s.get("auto_unrefined"):
         return _compute(db, data)
@@ -1065,7 +1117,9 @@ def _compute(db: Session, data: dict) -> Result:
     never = {t for t in seen if t in rec and t not in always and supply.rule_hit(
         s.get("never_build") or [], t, groups.get(t, ""), tinfo0[t].name if t in tinfo0 else "")}
     args = dict(buy=(set(data["buy"]) | never) - always, default=calc.Settings(s["me"], s["te"]),
-                reaction_runs=s["reaction_runs"])
+                reaction_runs=s["reaction_runs"],
+                split_days=None if data.get("_nosplit") else
+                {"reaction": float(s.get("reaction_split_days") or 0), "manufacturing": float(s.get("mfg_split_days") or 0)})
     before = calc.plan(rows, rec, over, facility_for, adjusted, price, **args)
     # Who already holds the materials where a hub can build: that character builds it, and
     # the item is built in their hub unless you picked a place yourself (or moved it back).

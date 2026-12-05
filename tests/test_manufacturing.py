@@ -1814,3 +1814,41 @@ def test_switching_build_hub_keeps_stock_in_hub_structures_and_hauls_it(client, 
     assert t is not None
     assert "Jump plan ↗" in page and "🚀 Jump freighter · AC2E-3 → L-A5XP" in page
     assert "/jump?tab=route&frm=AC2E-3&to=L-A5XP" in page.replace("&amp;", "&")
+
+
+def test_splitting_jobs_over_days_spreads_runs_and_shows_what_it_costs(client, seeded, monkeypatch):
+    from app.services import mfg, mfg_calc as calc
+    assert calc.split_balanced(250, 5) == [50] * 5 and calc.split_balanced(7, 3) == [3, 2, 2]
+    csrf = _naglfar_x2(client, seeded, monkeypatch)
+    client.post("/industry/manufacturing/add", data={"csrf": csrf, "type_id": PART, "units": "4000", "me": "0", "te": "0"})
+    seeded.expire_all()
+    data = mfg.project_data(mfg.draft(seeded))
+    base = mfg.compute(seeded, data)
+    assert base.split_cmp is None
+    gel0 = next(s for s in base.before.steps if s.type_id == GEL)
+    runs = gel0.runs
+    assert gel0.seconds > 86400 * 1.5 and len(gel0.jobs) == 1
+    # Quick settings box takes it (blank = off): jobs of at most a day.
+    client.post("/industry/manufacturing/settings/prices", data={"csrf": csrf, "reaction_split_days": "1"})
+    seeded.expire_all()
+    assert mfg.settings(seeded)["reaction_split_days"] == 1.0
+    res = mfg.compute(seeded, data)
+    gel = next(s for s in res.before.steps if s.type_id == GEL)
+    per_job = [calc.job_time(gel.recipe.time, r, "reaction", 0, gel.facility, calc.skill_multiplier(
+        "reaction", {"Industry": 5, "Advanced Industry": 5, "Reactions": 5})) for r in gel.jobs]
+    assert len(gel.jobs) > 1 and sum(gel.jobs) == runs and max(gel.jobs) - min(gel.jobs) <= 1
+    assert max(per_job) <= 86400 and gel.seconds / (len(gel.jobs) - 1) > 86400      # as few jobs as the limit allows
+    sp = res.split_cmp
+    assert sp["changed"] and sp["jobs"]["reaction"] == (1, len(gel.jobs))
+    assert sp["longest"]["reaction"][1] < sp["longest"]["reaction"][0]
+    assert sp["extra"] >= 0 and sp["materials"][1] >= sp["materials"][0]       # rounding never saves material
+    assert any(r["type_id"] == GEL and r["jobs"][1] > 1 for r in sp["rows"])
+    page = client.get("/industry/manufacturing").text
+    assert 'id="splitting"' in page and "Reaction jobs" in page and "Done in" in page
+    # The full Settings page saves both, and 0 turns it off again.
+    client.post("/industry/manufacturing/settings", data={"csrf": csrf, "reaction_split_days": "0", "mfg_split_days": "2",
+                                                          "me": "10", "te": "20", "reaction_runs": "250"})
+    seeded.expire_all()
+    st = mfg.settings(seeded)
+    assert st["reaction_split_days"] == 0.0 and st["mfg_split_days"] == 2.0
+    assert "reaction_split_days" in client.get("/industry/manufacturing?tab=settings").text

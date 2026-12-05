@@ -126,7 +126,9 @@
         <input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="back" value="build">
         <div class="dock-card"><h4>Planning</h4>
           {{ auto_toggles(s) }}
-          <label class="dock-row">Reaction runs per job <input class="qty tiny" name="reaction_runs" value="{{ s.reaction_runs }}" inputmode="numeric"></label></div>
+          <label class="dock-row">Reaction runs per job <input class="qty tiny" name="reaction_runs" value="{{ s.reaction_runs }}" inputmode="numeric"></label>
+          <label class="dock-row" title="No reaction job runs longer than this: the runs are spread over more jobs. Blank or 0 = off.">Split reactions over <input class="qty tiny" name="reaction_split_days" value="{{ s.reaction_split_days or '' }}" placeholder="off" inputmode="decimal"> days</label>
+          <label class="dock-row" title="Same for manufacturing jobs (originals and multi-run copies). Blank or 0 = off.">Split manufacturing over <input class="qty tiny" name="mfg_split_days" value="{{ s.mfg_split_days or '' }}" placeholder="off" inputmode="decimal"> days</label></div>
         <div class="dock-card"><h4>Buying</h4>{{ cat_rows(s, categories, source_choices, cat_defaults, cat_counts) }}</div>
         <div class="dock-card">{{ item_rules(never_lines, fixed_lines, item_src_rows, source_choices, never_hits) }}</div>
         <div class="dock-card"><h4>Shipping</h4>{{ ship_box(s) }}</div>
@@ -613,6 +615,7 @@
   <div class="mgroup-body">
 <section class="card" id="money">
   {% set m = money %}{% set mp = money_prod or {} %}
+  {% include "partials/mfg_split.html" %}
   <div class="sec-head cb-head"><h3>Cost breakdown</h3></div>
   {% if m.why %}<div class="callout warn-box small money-why"><strong>Why it's a loss</strong><ul>{% for w in m.why %}<li>{{ w }}</li>{% endfor %}</ul></div>{% endif %}
   <div class="money-cards">
