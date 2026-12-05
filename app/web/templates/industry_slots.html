@@ -5,11 +5,11 @@
 {% macro pips(level, queued=0) -%}
   <span class="pips" aria-label="level {{ level }}{{ ', training to ' ~ queued if queued > level }}">{% for i in range(5) %}<i class="{{ 'on' if i < level else ('q' if i < queued) }}"></i>{% endfor %}</span>
 {%- endmacro %}
-{#- 📡 when a remote skill is trained (or queued); the range is in its hover and in the
+{#- Signal bars when a remote skill is trained (or queued); the range is in its hover and in the
     slot tooltip. Nothing = only jobs in the system you're in. -#}
 {% macro remote_tag(rm) -%}
   {%- if rm.level or rm.queued_jumps > rm.jumps -%}
-  <span class="remote-tag wb {{ 'queued' if not rm.level }}">📡<span class="sig" aria-hidden="true">{% for i in range(5) %}<i class="{{ 'on' if i < rm.level else ('q' if i < rm.queued) }}"></i>{% endfor %}</span>{% if rm.queued_jumps %}<span class="sig-n">{{ rm.jumps if rm.level else rm.queued_jumps }}j</span>{% endif %}<i class="wb-tip">{{ rm.name }} {{ rm.level }} · {{ rm.reach }}{{ ' · training to ' ~ rm.queued_jumps ~ ' jumps' if rm.queued_jumps > rm.jumps }}{{ '' if rm.level else ' · once trained' }}</i></span>
+  <span class="remote-tag wb {{ 'queued' if not rm.level }}"><span class="sig" aria-hidden="true">{% for i in range(5) %}<i class="{{ 'on' if i < rm.level else ('q' if i < rm.queued) }}"></i>{% endfor %}</span>{% if rm.queued_jumps %}<span class="sig-n">{{ rm.jumps if rm.level else rm.queued_jumps }}j</span>{% endif %}<i class="wb-tip">{{ rm.name }} {{ rm.level }} · {{ rm.reach }}{{ ' · training to ' ~ rm.queued_jumps ~ ' jumps' if rm.queued_jumps > rm.jumps }}{{ '' if rm.level else ' · once trained' }}</i></span>
   {%- endif -%}
 {%- endmacro %}
 {% macro slotcell(r, cat) -%}
@@ -83,7 +83,7 @@
       <a href="{{ flt('capital') }}" class="{{ 'active' if only == 'capital' }}">Capital builders <span class="tab-n">{{ capital_builders }}</span></a>
     </span>
     <span class="tab-box">
-      <span class="tab-group wb">📡 Remote<i class="wb-tip">Can start jobs outside their own system</i></span>
+      <span class="tab-group wb">Remote<i class="wb-tip">Can start jobs outside their own system</i></span>
       {% for c in cats %}<a href="{{ flt('remote:' ~ c) }}" class="{{ 'active' if only == 'remote:' ~ c }}">{{ labels[c] }} <span class="tab-n">{{ remote_counts[c] }}</span></a>{% endfor %}
     </span>
   </div>
