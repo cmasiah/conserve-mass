@@ -194,6 +194,25 @@ def test_report_lists_outages_critical_warning_and_heads_up(db, sde):
     assert "Naglfar hull (1)" in text and "R-O Trigger Neurolink Conduit (5)" in text and "Ladar-FTL Interlink Communicator (35)" in text
 
 
+def test_part_copies_come_off_stock_and_a_bpc_note_forces_copies(db, sde):
+    from datetime import datetime, timedelta, timezone
+    from app.models import CherryContract, CherryContractItem
+    from app.services import cherry, cherry_contracts as cc
+    db.add(SdeType(type_id=21099, name="Capital Armor Plates Blueprint", group_id=3, category_id=9, volume=.01, published=True))
+    db.commit()
+    _fill(db, "Box", "Capital Armor Plates Blueprint\t10")
+    later = datetime.now(timezone.utc) + timedelta(hours=1)
+    db.add(CherryContract(contract_id=50, status="outstanding", date_issued=later, title="",
+                          items=[CherryContractItem(type_id=21099, quantity=3, kind="bpc")]))
+    db.add(CherryContract(contract_id=51, status="finished", date_issued=later, title=" BPC ",
+                          items=[CherryContractItem(type_id=21099, quantity=2, kind="item")]))      # ESI didn't flag it
+    db.add(CherryContract(contract_id=52, status="finished", date_issued=later, title="",
+                          items=[CherryContractItem(type_id=21099, quantity=4, kind="item")]))      # no flag, no note: ignored
+    db.commit()
+    assert {p["name"]: p["have"] for p in cherry.parts(db)}["Capital Armor Plates Blueprint"] == 5      # 10 - 3 - 2
+    assert sorted(c["id"] for c in cc.contracts(db)) == [50, 51]
+
+
 def test_contract_item_kind_uses_copy_flag_or_raw_quantity():
     from app.services import cherry_contracts as cc
     assert cc._kind({"is_blueprint_copy": True}) == "bpc" and cc._kind({"raw_quantity": -2}) == "bpc"

@@ -441,7 +441,7 @@ def parts(db: Session) -> list[dict]:
         eff = types.get(made.get(t, t))           # a blueprint is sorted by what it makes
         grp = gnames.get(eff.group_id, "") if eff else ""
         cat = category_of(name, t, grp, eff.category_id if eff else None, cat_map, item_cat)
-        gone = ded.get((t, "item"), 0)
+        gone = ded.get((t, "bpc"), 0) + ded.get((t, "item"), 0)
         qty = max(0, have.get(t, 0) - gone)
         quiet = f"part:{cat}" in mute["cats"] or t in mute["skip"]
         bnd = 0 if quiet else band(qty, th)

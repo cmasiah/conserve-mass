@@ -206,7 +206,7 @@
   {% if who and linked %}<form method="post" action="/cherry/contracts/sync" class="inline"><input type="hidden" name="csrf" value="{{ csrf }}"><button class="ore-preset small">Read contracts</button></form>{% endif %}
   {% if who and not linked %}<a class="ore-preset" href="/auth/login?profile=contracts">Allow {{ who.name }}'s contracts</a>{% endif %}
 </div>
-<div class="small muted">Whose blueprint-copy contracts come off the stock.</div>
+<div class="small muted">Whose blueprint-copy contracts come off the stock. If ESI ever fails to show a contract's items as copies, type just <b>bpc</b> as its description and it counts.</div>
 {% if who and linked %}
   {% if cstatus %}<div class="ore-foot">{{ cstatus }}</div>{% endif %}
   {% if contracts %}

@@ -66,6 +66,11 @@ def since(db: Session):
     return datetime.fromisoformat(row.value).replace(tzinfo=None)
 
 
+def noted(c: CherryContract) -> bool:
+    """A contract whose description is just "bpc" counts as copies even if ESI doesn't flag them."""
+    return (c.title or "").strip().lower() == "bpc"
+
+
 def _n(d):
     return d.replace(tzinfo=None) if d is not None and d.tzinfo else d
 
@@ -79,6 +84,13 @@ def refresh_relevance(db: Session) -> None:
         return
     names = type_names(db, {i.type_id for c in rows for i in c.items})
     for c in rows:
+        if noted(c):                      # the safeguard: "bpc" typed in the description says these are copies
+            for i in c.items:
+                i.kind = "bpc"
+            ok = bool(c.items)
+            if c.relevant != ok:
+                c.relevant = ok
+            continue
         ok = bool(c.items) and all(i.kind == "bpc" and str(names.get(i.type_id, "")).endswith("Blueprint") for i in c.items)
         if c.relevant != ok:
             c.relevant = ok
