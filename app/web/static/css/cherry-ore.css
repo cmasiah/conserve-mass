@@ -163,3 +163,24 @@
 .ore-hud .ch-wrap[data-size="squish"] .ch-cat > summary .ch-total { font-size: .8rem; }
 .ore-hud .ch-wrap[data-size="squish"] .ch-bell { margin-left: auto; font-size: .75rem; padding: 0; }
 .ore-hud .ch-wrap[data-size="squish"] .ch-cat > summary .ch-total, .ore-hud .ch-wrap[data-size="squish"] .ch-bell { display: none; }
+
+/* Far-right placard: three counts side by side (red low, orange warn, yellow attention) */
+.ore-hud .ch-trio { display: flex; gap: 1.1rem; align-items: baseline; }
+.ore-hud .ch-trio .neg { color: var(--red); } .ore-hud .ch-trio .ch-o { color: var(--ch-orange); } .ore-hud .ch-trio .ch-y { color: var(--ch-yellow); }
+.ore-hud .ch-trio > span { display: flex; flex-direction: column; line-height: 1.1; } .ore-hud .ch-trio b { font-weight: 700; }
+.ore-hud .ch-trio small { font-size: .62rem; color: var(--steel); letter-spacing: .06em; text-transform: uppercase; margin: 0; }
+
+/* Far-right placard as a header row over a number row: LOW | WARN | ATTENTION */
+.ore-hud .ore-kpi.ch-trio { display: grid; grid-template-columns: repeat(3, 1fr); gap: .3rem 1rem; text-align: center; }
+.ore-hud .ore-kpi.ch-trio .k-l { text-transform: uppercase; letter-spacing: .06em; }
+.ore-hud .ore-kpi.ch-trio .k-l.neg, .ore-hud .ore-kpi.ch-trio .k-v.neg { color: var(--red); }
+.ore-hud .ore-kpi.ch-trio .ch-o { color: var(--ch-orange); } .ore-hud .ore-kpi.ch-trio .ch-y { color: var(--ch-yellow); }
+/* Bars between the three columns, running from the header row down past the numbers */
+.ore-hud .ore-kpi.ch-trio { gap: 0; padding-left: 0; padding-right: 0; }
+.ore-hud .ore-kpi.ch-trio > span { padding: .15rem .6rem; }
+.ore-hud .ore-kpi.ch-trio > span:nth-child(3n+2), .ore-hud .ore-kpi.ch-trio > span:nth-child(3n) { border-left: 1px solid var(--line); }
+.ore-hud .ore-kpi.ch-trio > .k-l { padding-bottom: .3rem; }
+
+/* Squish titles: one line, so every box has the same header height */
+.ore-hud .ch-wrap.tight[data-size="squish"] .ch-cat > summary { flex-wrap: nowrap; }
+.ore-hud .ch-wrap.tight[data-size="squish"] .ch-cat > summary .ch-name { flex: 1 1 0; min-width: 0; display: block; white-space: nowrap; overflow: hidden; }

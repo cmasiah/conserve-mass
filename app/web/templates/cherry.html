@@ -28,7 +28,9 @@
   <div class="ore-kpi"><span class="k-l">Hull copies</span><span class="k-v">{{ n_hulls }}</span></div>
   <div class="ore-kpi"><span class="k-l">Component copies</span><span class="k-v">{{ '{:,}'.format(n_comp) }}</span></div>
   <div class="ore-kpi"><span class="k-l">Part types</span><span class="k-v">{{ n_parts }}</span></div>
-  <div class="ore-kpi"><span class="k-l">Running low</span><span class="k-v {{ 'neg' if low }}">{{ low | length }}</span></div>
+  <div class="ore-kpi ch-trio">
+    <span class="k-l neg">Low</span><span class="k-l ch-o">Warn</span><span class="k-l ch-y">Attention</span>
+    <span class="k-v neg" data-band="3">{{ n_b3 }}</span><span class="k-v ch-o" data-band="2">{{ n_b2 }}</span><span class="k-v ch-y" data-band="1">{{ n_b1 }}</span></div>
 </section>
 
 <div class="ch-wrap" id="ch-wrap" data-size="large">
@@ -46,7 +48,7 @@
 
 {% for g in hulls %}
 <details class="ch-cat" open data-cat="hull:{{ g.label }}"{% if g.advanced %} data-adv{% endif %}>
-  <summary>{{ g.label }} <span class="ch-total">{{ g.total }}</span>{% if g.low %}<span class="ch-pill">{{ g.low }} low</span>{% endif %}<button type="button" class="ch-bell{{ ' off' if ('hull:' ~ g.label) in mute.cats }}" data-mute="hull:{{ g.label }}" data-tip="Category Alert On/Off" aria-label="Toggle alerts for {{ g.label }}">🔔</button></summary>
+  <summary><span class="ch-name" data-full="{{ g.label }}">{{ g.label }}</span> <span class="ch-total">{{ g.total }}</span>{% if g.low %}<span class="ch-pill">{{ g.low }} low</span>{% endif %}<button type="button" class="ch-bell{{ ' off' if ('hull:' ~ g.label) in mute.cats }}" data-mute="hull:{{ g.label }}" data-tip="Category Alert On/Off" aria-label="Toggle alerts for {{ g.label }}">🔔</button></summary>
   <div class="ch-cat-body"><div class="ch-grid">
   {% for h in g.hulls %}
     <div class="ch-tile hull b{{ h.band }}{{ ' miss' if h.count == 0 and not h.muted }}{{ ' lowish' if h.count and h.band }}"{% if h.advanced %} data-adv{% endif %} data-tid="{{ h.type_id }}" data-n="{{ h.count }}" data-st="{{ '' if h.muted else ('miss' if h.count == 0 else ('low' if h.band else '')) }}" data-name="{{ h.name | lower }}" data-tip="{{ h.name }}{% if h.state != 'never' %} · {{ h.count }} cop{{ 'ies' if h.count != 1 else 'y' }}{% endif %}{% if h.originals %} · {{ h.originals }} original{{ 's' if h.originals != 1 }}{% endif %}{% if h.contracted %} · {{ h.contracted }} on contract{% endif %}{% for b, n in h.boxes[:8] %}&#10;{{ b }}: {{ n }}{% endfor %}">
@@ -61,7 +63,7 @@
 
 {% for g in groups %}
 <details class="ch-cat" open data-cat="part:{{ g.label }}">
-  <summary>{{ g.label }} <span class="ch-total">{{ '{:,}'.format(g.have) }}</span>{% if g.low %}<span class="ch-pill">{{ g.low }} low</span>{% endif %}<button type="button" class="ch-bell{{ ' off' if ('part:' ~ g.label) in mute.cats }}" data-mute="part:{{ g.label }}" data-tip="Category Alert On/Off" aria-label="Toggle alerts for {{ g.label }}">🔔</button></summary>
+  <summary><span class="ch-name" data-full="{{ g.label }}">{{ g.label }}</span> <span class="ch-total">{{ '{:,}'.format(g.have) }}</span>{% if g.low %}<span class="ch-pill">{{ g.low }} low</span>{% endif %}<button type="button" class="ch-bell{{ ' off' if ('part:' ~ g.label) in mute.cats }}" data-mute="part:{{ g.label }}" data-tip="Category Alert On/Off" aria-label="Toggle alerts for {{ g.label }}">🔔</button></summary>
   <div class="ch-cat-body"><div class="ch-grid">
   {% for p in g.rows %}
     <div class="ch-tile b{{ p.band }}{{ ' miss' if p.have == 0 and not p.muted }}{{ ' lowish' if p.have and p.band }}" data-tid="{{ p.type_id }}" data-n="{{ p.have }}" data-st="{{ '' if p.muted else ('miss' if p.have == 0 else ('low' if p.band else '')) }}" data-name="{{ p.name | lower }}" data-tip="{{ p.name }}{% for b, n in p.boxes[:8] %}&#10;{{ b }}: {{ '{:,}'.format(n) }}{% endfor %}">
@@ -357,12 +359,35 @@
       if (hideAdv && t.hasAttribute('data-adv')) return;
       if (cnt[t.dataset.st] !== undefined) cnt[t.dataset.st]++;
     });
+    var bands = {1: 0, 2: 0, 3: 0};        // red / orange / yellow tiles, advanced ships hidden when that's switched on
+    wrap.querySelectorAll('.ch-tile').forEach(function (t) {
+      if (hideAdv && t.hasAttribute('data-adv')) return;
+      var m = /\bb([123])\b/.exec(t.className); if (m) bands[m[1]]++;
+    });
+    document.querySelectorAll('[data-band]').forEach(function (n) { n.textContent = bands[n.dataset.band]; });
     wrap.querySelectorAll('[data-count]').forEach(function (n) { n.textContent = cnt[n.dataset.count]; });
     attnPaint();
     pack();
   }
   // Squish: categories are boxes laid out in rows; a box that fits the space left in a row slides up into it.
+  // Squish titles stay on one line: a long name drops to a shorter form (Force Auxiliaries -> Force Aux -> FAX).
+  var SHORT = {'Force Auxiliaries': ['Force Auxiliaries', 'Force Aux', 'FAX'], 'Dreadnoughts': ['Dreadnoughts', 'Dreads'],
+               'Neuro & Genetics': ['Other'], 'Core Temps, Life & Autos': ['Core Temps, Life & Autos', "CT, L & A's"],
+               'Capital T2 production': ['Capital T2 production', 'T2 production', 'T2']};
+  function fitNames(squish) {
+    wrap.querySelectorAll('details.ch-cat .ch-name').forEach(function (n) {
+      var alts = squish ? (SHORT[n.dataset.full] || [n.dataset.full]) : [n.dataset.full];
+      for (var i = 0; i < alts.length; i++) {
+        n.textContent = alts[i];
+        if (!squish || n.scrollWidth <= n.clientWidth + 1) break;
+      }
+    });
+  }
+  function narrowed() { return !!(filt.miss || filt.low || (qin.value || '').trim()); }
   function pack() {
+    var tight = wrap.dataset.size === 'squish' && narrowed();       // one-line short titles only for Squish with a filter or search
+    wrap.classList.toggle('tight', tight);
+    fitNames(tight);
     var cats = Array.prototype.slice.call(wrap.querySelectorAll('details.ch-cat'));
     cats.forEach(function (d) { d.style.order = ''; d.style.width = ''; d.style.flex = ''; });
     if (wrap.dataset.size !== 'squish') return;
