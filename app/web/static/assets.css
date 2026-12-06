@@ -39,8 +39,8 @@ button.star:disabled, button.pin:disabled { opacity: .3; cursor: progress; }
 .places a.sel { color: var(--accent); font-weight: 600; }
 .watch-form { margin: 0; display: inline; }
 button.star { background: none; border: 0; padding: 0 2px; font-size: 15px; line-height: 1; color: var(--muted); cursor: pointer; }
-button.star:hover { color: var(--accent); }
-button.star.on { color: var(--accent); }
+button.star:hover { color: var(--watch,#e8a33c); }
+button.star.on { color: var(--watch,#e8a33c); }
 .star-pad { display: inline-block; width: 19px; }
 .items-filter { gap: 8px; flex-wrap: wrap; }
 .items-filter input[type=search] { min-width: 260px; }
@@ -55,7 +55,7 @@ button.copied { border-color: var(--ok); color: var(--ok); }
 input.qty { width: 120px; text-align: right; padding: 3px 6px; }
 .shop-mode .mat-table tr.low td:first-child { box-shadow: inset 3px 0 0 var(--warn); }
 .shop-mode .mat-table tr.high td:first-child { box-shadow: inset 3px 0 0 var(--accent-2); }
-.star.inherited { color: var(--accent); opacity: .4; padding: 0 2px; font-size: 15px; cursor: help; }
+.star.inherited { color: var(--watch,#e8a33c); opacity: .4; padding: 0 2px; font-size: 15px; cursor: help; }
 /* Same column widths in both views; the stock-level columns just go blank when the
    shopping list is off, so nothing moves. */
 .mat-table { width: 100%; table-layout: fixed; }
@@ -102,19 +102,19 @@ span.type-skin { background: linear-gradient(135deg, #5b3d8f, #1e6a8c); color: #
    bottom when the place is watched. */
 .places-tree .place-sys .prow::before { content: ""; display: block; position: absolute; left: -3px; top: 2px;
   bottom: 2px; width: 4px; border-radius: 2px; border: 1px solid transparent; box-sizing: border-box;
-  background: linear-gradient(var(--accent), var(--accent)) no-repeat bottom / 100% 0%;
+  background: linear-gradient(var(--watch,#e8a33c), var(--watch,#e8a33c)) no-repeat bottom / 100% 0%;
   transition: background-size .35s ease, border-color .15s; }
 .places-tree .place-sys .prow:hover::before { border-color: rgba(232, 163, 60, .8); }
-.places-tree .place-sys .prow.watched::before { border-color: var(--accent); background-size: 100% 100%; }
+.places-tree .place-sys .prow.watched::before { border-color: var(--watch,#e8a33c); background-size: 100% 100%; }
 .places-tree .place-sys .prow.covered::before { border-color: rgba(232, 163, 60, .35);
   background-image: linear-gradient(rgba(232, 163, 60, .35), rgba(232, 163, 60, .35)); background-size: 100% 100%; }
 .prow:hover { background: rgba(232, 163, 60, .06); }
-.prow.watched:hover { background: rgba(232, 163, 60, .14); }
+.prow.watched:hover { background: rgba(232, 163, 60, .24); }
 .pstar { flex: none; width: 26px; display: grid; place-items: center; }
 .pstar .watch-form { display: contents; }
 .prow button.star { font-size: 17px; color: #6d7380; padding: 0; }
 .prow:hover button.star:not(.on) { color: var(--accent); opacity: .85; }
-.prow.watched { background: rgba(232, 163, 60, .11); }
+.prow.watched { background: rgba(232, 163, 60, .16); }
 .prow.watched > a, .prow.watched .fold-title { color: #ffd9a0; }
 .prow.covered { background: rgba(232, 163, 60, .045); }
 .place-site > summary.prow { padding: 3px 6px 3px 0; }
@@ -154,9 +154,9 @@ details.watched-strip[open] > summary { margin-bottom: 8px; }
 .ws-key { margin-top: 8px; }
 .ws-key .star { font-size: 13px; }
 /* Stars: filled gold = watched; dim filled = inside a watched place; gold outline = part of it watched */
-button.star.partial, span.star.partial { color: var(--accent); }
-.prow button.star.partial { color: var(--accent); }
-.prow button.star.on { color: var(--accent); text-shadow: 0 0 6px rgba(232, 163, 60, .55); }
+button.star.partial, span.star.partial { color: var(--watch,#e8a33c); }
+.prow button.star.partial { color: var(--watch,#e8a33c); }
+.prow button.star.on { color: var(--watch,#e8a33c); text-shadow: 0 0 6px rgba(232, 163, 60, .55); }
 .star.inherited { opacity: .55; }
 .cont-icon { vertical-align: -3px; border-radius: 3px; }
 /* Materials cards keep one height whatever is in them, so the table below never moves */

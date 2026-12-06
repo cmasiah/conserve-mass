@@ -369,3 +369,19 @@
 .hud .pp-col b { font-weight: 600; } .hud .pp-col span { color: var(--hud-dim); }
 .hud .pp-col.soon { border-color: rgba(245, 158, 11, .6); } .hud .pp-col.stopped { border-color: rgba(248, 113, 113, .7); } .hud .pp-col.stopped span { color: var(--hud-red); }
 .hud .pp-none { color: var(--hud-dim); font-size: .8rem; }
+
+/* Assets: item table stays inside its frame (fixed columns, long names end in …) */
+.hud.flat table.assets-table { table-layout: fixed; width: 100%; }
+.hud.flat table.assets-table th:nth-child(2) { width: 9.5rem; }
+.hud.flat table.assets-table th:nth-child(3) { width: 6rem; }
+.hud.flat table.assets-table th:nth-child(4) { width: 36%; }
+.hud.flat table.assets-table td:first-child { overflow: hidden; text-overflow: ellipsis; }
+.hud.flat table.assets-table td .tip { display: flex; align-items: center; gap: .4rem; max-width: 100%; }
+.hud.flat table.assets-table td .tip .wn { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.hud.flat table.assets-table td .tip .pill { flex: none; }
+/* Copy list: the same quiet blue as the sidebar highlight, with the .txt download beside it */
+.hud .items-filter .export-pair { display: inline-flex; align-items: center; gap: .4rem; flex: none; }
+.hud .items-filter .clip button.primary, .hud .items-filter a.txt-link { background: linear-gradient(135deg, rgba(56, 189, 248, .22), rgba(56, 189, 248, .06));
+  border: 1px solid rgba(56, 189, 248, .55); color: var(--hud-cyan); font-weight: 600; box-shadow: none; }
+.hud .items-filter a.txt-link { display: inline-flex; align-items: center; padding: .42rem .7rem; border-radius: 8px; font-size: .85rem; text-decoration: none; }
+.hud .items-filter .clip button.primary:hover, .hud .items-filter a.txt-link:hover { filter: none; background: rgba(56, 189, 248, .3); }
