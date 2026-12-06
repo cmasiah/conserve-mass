@@ -16,8 +16,8 @@
     <button type="button" class="hud-preset primary" data-preset="essentials"><b>Essentials</b><span>deadlines, queues, stock</span></button>
     <button type="button" class="hud-preset" data-preset="quiet"><b>Quiet</b><span>safety only</span></button>
   </nav>
-  <details class="hud-drawer">
-    <summary>Fine-tune <span id="on-count" class="num"></span></summary>
+  <details class="hud-drawer" open>
+    <summary>Notifications <span id="on-count" class="num"></span></summary>
     <div class="hud-drawer-body notify-body">
   <div class="notify-grid">
   {% for group, items in groups.items() %}
