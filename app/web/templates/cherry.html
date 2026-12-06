@@ -17,21 +17,9 @@
 
 <form method="get" class="ch-find">
   <input type="hidden" name="tab" value="overview">
-  <input type="search" name="q" value="{{ q }}" placeholder="Where is it? Try “Lif” or “Trigger”…" aria-label="Find an item" autofocus>
-  <button class="ore-preset">Find</button>
+  <input type="search" name="q" value="{{ q }}" placeholder="Where is it? Try “Lif” or “Trigger”…" aria-label="Find an item" autocomplete="off" autofocus>
+  <button type="button" class="ore-preset" id="ch-clear" hidden>Clear</button>
 </form>
-{% if q %}
-  {% if found %}
-  <table class="sortable ore-t" data-sort-key="cherry-find" data-page-size="15">
-    <thead><tr><th data-sort="text">Item</th><th data-sort="text">Type</th><th class="num" data-sort="num" data-default="desc">Qty</th><th data-sort="text">Container</th></tr></thead>
-    <tbody>{% for f in found %}<tr>
-      <td data-v="{{ f.name }}">{{ type_icon(f.type_id) }} {{ f.name }}</td>
-      <td data-v="{{ f.kind }}">{% if f.kind == 'bpc' %}<span class="ch-pill plain">copy</span>{% elif f.kind == 'bpo' %}<span class="ch-pill ok">original</span>{% else %}<span class="ch-pill plain">item</span>{% endif %}</td>
-      <td class="num" data-v="{{ f.qty }}">{{ '{:,}'.format(f.qty) }}</td><td data-v="{{ f.box }}">{{ f.box }}</td></tr>{% endfor %}</tbody>
-  </table>
-  {% else %}<div class="ore-empty">Nothing matching “{{ q }}” in any container.</div>{% endif %}
-{% endif %}
-
 {% if tab == 'overview' %}
 <section class="ore-kpis">
   <div class="ore-kpi"><span class="k-l">Hull copies</span><span class="k-v">{{ n_hulls }}</span></div>
@@ -74,9 +62,10 @@
   <summary>{{ g.label }} <span class="ch-total">{{ g.total }}</span>{% if g.low %}<span class="ch-pill">{{ g.low }} low</span>{% endif %}</summary>
   <div class="ch-cat-body"><div class="ch-grid">
   {% for h in g.hulls %}
-    <div class="ch-tile b{{ h.band }}{{ ' miss' if h.count == 0 }}{{ ' lowish' if h.count and h.band }}"{% if h.advanced %} data-adv{% endif %} data-st="{{ 'miss' if h.count == 0 else ('low' if h.band else '') }}" data-tip="{{ h.name }}{% if h.state != 'never' %} · {{ h.count }} cop{{ 'ies' if h.count != 1 else 'y' }}{% endif %}{% if h.originals %} · {{ h.originals }} original{{ 's' if h.originals != 1 }}{% endif %}{% if h.contracted %} · {{ h.contracted }} on contract{% endif %}{% for b, n in h.boxes[:8] %}&#10;{{ b }}: {{ n }}{% endfor %}">
+    <div class="ch-tile b{{ h.band }}{{ ' miss' if h.count == 0 }}{{ ' lowish' if h.count and h.band }}"{% if h.advanced %} data-adv{% endif %} data-st="{{ 'miss' if h.count == 0 else ('low' if h.band else '') }}" data-name="{{ h.name | lower }}" data-tip="{{ h.name }}{% if h.state != 'never' %} · {{ h.count }} cop{{ 'ies' if h.count != 1 else 'y' }}{% endif %}{% if h.originals %} · {{ h.originals }} original{{ 's' if h.originals != 1 }}{% endif %}{% if h.contracted %} · {{ h.contracted }} on contract{% endif %}{% for b, n in h.boxes[:8] %}&#10;{{ b }}: {{ n }}{% endfor %}">
       {% if h.state == 'out' %}<span class="ch-flag">out</span>{% elif h.state == 'low' %}<span class="ch-flag">{{ 'last one' if h.count == 1 else 'low' }}</span>{% endif %}
       <span class="nm">{{ h.name }}</span><img src="https://images.evetech.net/types/{{ h.type_id }}/icon?size=64" alt="" loading="lazy"><span class="n">{{ h.count }}</span>
+      <span class="loc">{% for b, n in h.boxes %}<i>{{ b }} · {{ n }}</i>{% else %}<i>not in any container</i>{% endfor %}</span>
     </div>
   {% endfor %}
   </div></div>
@@ -88,9 +77,10 @@
   <summary>{{ g.label }} <span class="ch-total">{{ '{:,}'.format(g.have) }}</span>{% if g.low %}<span class="ch-pill">{{ g.low }} low</span>{% endif %}</summary>
   <div class="ch-cat-body"><div class="ch-grid">
   {% for p in g.rows %}
-    <div class="ch-tile b{{ p.band }}{{ ' miss' if p.have == 0 }}{{ ' lowish' if p.have and p.band }}" data-st="{{ 'miss' if p.have == 0 else ('low' if p.band else '') }}" data-tip="{{ p.name }}{% for b, n in p.boxes[:8] %}&#10;{{ b }}: {{ '{:,}'.format(n) }}{% endfor %}">
+    <div class="ch-tile b{{ p.band }}{{ ' miss' if p.have == 0 }}{{ ' lowish' if p.have and p.band }}" data-st="{{ 'miss' if p.have == 0 else ('low' if p.band else '') }}" data-name="{{ p.name | lower }}" data-tip="{{ p.name }}{% for b, n in p.boxes[:8] %}&#10;{{ b }}: {{ '{:,}'.format(n) }}{% endfor %}">
       {% if p.band == 3 %}<span class="ch-flag">{{ 'out' if p.have == 0 else 'low' }}</span>{% endif %}
       <span class="nm">{{ p.name | replace(' Blueprint', '') }}</span><img src="https://images.evetech.net/types/{{ p.type_id }}/{{ 'bpc' if p.bp else 'icon' }}?size=64" alt="" loading="lazy"><span class="n">{{ '{:,}'.format(p.have) }}</span>
+      <span class="loc">{% for b, n in p.boxes %}<i>{{ b }} · {{ '{:,}'.format(n) }}</i>{% else %}<i>not in any container</i>{% endfor %}</span>
     </div>
   {% endfor %}
   </div></div>
@@ -269,23 +259,31 @@ document.querySelectorAll('[data-fill]').forEach(function (b) {
   var adv = document.getElementById('ch-adv'), hideAdv = !!get('cmass.cherry.hideadv');
   var filt = get('cmass.cherry.filter') || {};                 // {miss: true, low: true}: both on shows either
   var fbtns = wrap.querySelectorAll('[data-filter]');
+  var qin = document.querySelector('.ch-find input[name=q]'), qclr = document.getElementById('ch-clear');
+  document.querySelector('.ch-find').addEventListener('submit', function (e) { e.preventDefault(); });
   function paint() {
+    var words = (qin.value || '').toLowerCase().split(/\s+/).filter(Boolean), looking = words.length > 0;
+    wrap.classList.toggle('searching', looking); qclr.hidden = !looking;
+    var hist = document.querySelector('details[data-cat="history"]'); if (hist) hist.hidden = looking;
     var any = filt.miss || filt.low;
     fbtns.forEach(function (b) { b.setAttribute('aria-pressed', filt[b.dataset.filter] ? 'true' : 'false'); });
     adv.checked = hideAdv;
     wrap.querySelectorAll('details.ch-cat').forEach(function (d) {
       var tiles = d.querySelectorAll('.ch-tile'), shown = 0;
       tiles.forEach(function (t) {
-        var off = (hideAdv && t.hasAttribute('data-adv')) || (any && !filt[t.dataset.st]);
+        var off = (hideAdv && t.hasAttribute('data-adv')) || (any && !filt[t.dataset.st]) ||
+          (looking && !words.every(function (w) { return t.dataset.name.indexOf(w) > -1; }));
         t.classList.toggle('ch-off', off); if (!off) shown++;
       });
-      d.hidden = (hideAdv && d.hasAttribute('data-adv')) || (tiles.length > 0 && shown === 0 && (any || hideAdv));
+      d.hidden = (hideAdv && d.hasAttribute('data-adv')) || (tiles.length > 0 && shown === 0 && (any || hideAdv || looking)) || (looking && !tiles.length);
     });
   }
   adv.addEventListener('change', function () { hideAdv = adv.checked; put('cmass.cherry.hideadv', hideAdv); paint(); });
   fbtns.forEach(function (b) {
     b.addEventListener('click', function () { filt[b.dataset.filter] = !filt[b.dataset.filter]; put('cmass.cherry.filter', filt); paint(); });
   });
+  qin.addEventListener('input', paint);
+  qclr.addEventListener('click', function () { qin.value = ''; paint(); qin.focus(); });
   paint();
   wrap.querySelectorAll('[data-all]').forEach(function (b) {
     b.addEventListener('click', function () { wrap.querySelectorAll('details.ch-cat').forEach(function (d) { d.open = b.dataset.all === 'open'; }); });

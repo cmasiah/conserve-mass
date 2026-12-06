@@ -105,3 +105,11 @@
 .ore-hud .ch-catset textarea, .ore-hud .ch-catset input { width: 100%; box-sizing: border-box; }
 .ore-hud .ch-catset textarea { background: var(--canvas); color: var(--bone); border: 1px solid var(--line); border-radius: 2px; padding: .4rem; font-size: .8rem; }
 .ore-hud .ch-th label { display: inline-flex; align-items: center; gap: .2rem; }
+
+/* Search: tiles are filtered live; each shows the containers it sits in */
+.ore-hud .ch-tile .loc { display: none; order: 3; width: 100%; margin-top: .35rem; font-size: .68rem; line-height: 1.3; color: var(--amber); }
+.ore-hud .ch-tile .loc i { display: block; font-style: normal; overflow-wrap: anywhere; }
+.ore-hud .ch-wrap.searching .ch-tile .loc { display: block; }
+.ore-hud .ch-wrap[data-size="squish"].searching .ch-tile { width: 120px; }
+.ore-hud .ch-wrap[data-size="squish"] .ch-tile .loc { font-size: .55rem; }
+.ore-hud .ch-wrap[data-size="compact"] .ch-tile .loc { grid-column: 1 / -1; }

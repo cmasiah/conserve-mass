@@ -142,7 +142,8 @@ def test_pages_render_and_forms_work(db, client, sde):
     assert db.scalar(select(CherryBox).where(CherryBox.name == "Box A")) is not None
     page = client.get("/cherry").text
     assert "Naglfar" in page and "Trigger" in page and "? Type" not in page
-    assert "Box A" in client.get("/cherry?q=naglfar").text
+    searched = client.get("/cherry?q=naglfar").text
+    assert "Box A" in searched and 'class="loc"' in searched and 'class="sortable ore-t" data-sort-key="cherry-find"' not in searched
     assert "Naglfar Blueprint\t2" in client.get("/cherry/export.txt").text
     assert client.get("/cherry?tab=parts").status_code == 200           # old bookmark
 
