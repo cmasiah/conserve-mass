@@ -2,12 +2,14 @@
 and per-character access-token management."""
 import asyncio
 import logging
+import time
 from dataclasses import dataclass
 from datetime import datetime, timedelta, timezone
 from email.utils import parsedate_to_datetime
 from typing import Any
 
 import httpx
+import jwt
 from sqlalchemy.orm import Session
 
 from app.config import get_settings
@@ -100,24 +102,67 @@ async def _respect_rate_limit(resp: httpx.Response) -> None:
         await asyncio.sleep(LOW_BUCKET_SLEEP)
 
 
+MAX_WAIT = 900          # never sleep longer than this on CCP's say-so
+NETWORK_RETRIES = 2     # extra tries after a timeout / dropped connection
+NETWORK_BACKOFF = 0.5   # seconds before the first extra try, doubling
+OUTAGE_MEMORY = 30      # after giving up, skip the extra tries for this long
+_unreachable_until = 0.0
+
+
+def _seconds(raw: str | None, default: int) -> int:
+    """A header that should be a number of seconds. CCP sends plain integers, but a proxy
+    may send an HTTP date in Retry-After, or junk: never let that crash a sync."""
+    if raw is None:
+        return default
+    try:
+        value = int(float(raw))
+    except (TypeError, ValueError):
+        try:
+            value = int((parsedate_to_datetime(raw).astimezone(timezone.utc) - utcnow()).total_seconds())
+        except (TypeError, ValueError):
+            value = default
+    return max(0, min(value, MAX_WAIT))
+
+
 async def _send(method: str, path: str, *, token: str | None = None,
                 params: dict | None = None, json: Any = None,
                 headers: dict | None = None) -> httpx.Response:
+    """One ESI request. A dropped connection or timeout is retried a few times and then
+    reported as an EsiError, so every caller that already copes with "ESI said no" also
+    copes with "ESI couldn't be reached". (Every call made here is a read, POSTs included,
+    so repeating one is safe.)"""
     # Never sit on the SQLite write lock while waiting for CCP (see app/db.py).
+    global _unreachable_until
     release_write_lock(f"ESI {path}")
     hdrs = dict(headers or {})
     if token:
         hdrs["Authorization"] = f"Bearer {token}"
-    for attempt in range(4):
-        resp = await client().request(method, path, params=params, json=json, headers=hdrs)
+    resp: httpx.Response | None = None
+    network_tries = 0
+    attempt = 0
+    while attempt < 4:
+        try:
+            resp = await client().request(method, path, params=params, json=json, headers=hdrs)
+        except httpx.TransportError as e:
+            network_tries += 1
+            # Once ESI has proved unreachable, later calls fail at once for a short while,
+            # so a page that asks ESI several things doesn't wait out every one of them.
+            if network_tries > NETWORK_RETRIES or time.monotonic() < _unreachable_until:
+                _unreachable_until = time.monotonic() + OUTAGE_MEMORY
+                log.warning("ESI unreachable for %s %s: %s", method, path, type(e).__name__)
+                raise EsiError(503, f"network error: {type(e).__name__}") from e
+            await asyncio.sleep(NETWORK_BACKOFF * 2 ** (network_tries - 1))
+            continue
+        _unreachable_until = 0.0
+        attempt += 1
         usage.record(path, resp.status_code, resp.headers, method=method,
                      body=resp.text if resp.status_code >= 400 else "",
                      who=usage.who_from_token(token))
 
         # Legacy error-limit: back off before CCP bans the IP.
         remain = resp.headers.get("X-ESI-Error-Limit-Remain")
-        if remain is not None and int(remain) < 20:
-            reset = int(resp.headers.get("X-ESI-Error-Limit-Reset", "60"))
+        if remain is not None and _seconds(remain, 100) < 20:
+            reset = _seconds(resp.headers.get("X-ESI-Error-Limit-Reset"), 60)
             log.warning("ESI error limit low (%s), sleeping %ss", remain, reset)
             await asyncio.sleep(reset + 1)
 
@@ -125,30 +170,39 @@ async def _send(method: str, path: str, *, token: str | None = None,
         await _respect_rate_limit(resp)
 
         if resp.status_code in (420, 429):
-            wait = int(resp.headers.get("Retry-After") or resp.headers.get(
-                "X-ESI-Error-Limit-Reset") or 60)
+            wait = _seconds(resp.headers.get("Retry-After")
+                            or resp.headers.get("X-ESI-Error-Limit-Reset"), 60)
             log.warning("ESI rate limited (%s); retrying in %ss", resp.status_code, wait)
             await asyncio.sleep(wait + 1)
             continue
-        if resp.status_code in (502, 503, 504) and attempt < 3:
-            await asyncio.sleep(2 ** attempt * 5)
+        if resp.status_code in (502, 503, 504) and attempt < 4:
+            await asyncio.sleep(2 ** (attempt - 1) * 5)
             continue
         return resp
     return resp
+
+
+def _json(resp: httpx.Response) -> Any:
+    """The body of a 200. A proxy's HTML error page with a 200 status is an ESI failure,
+    not a crash."""
+    try:
+        return resp.json()
+    except ValueError as e:
+        raise EsiError(502, "ESI sent a reply that isn't JSON") from e
 
 
 async def get(path: str, *, token: str | None = None, params: dict | None = None) -> Any:
     resp = await _send("GET", path, token=token, params=params)
     if resp.status_code != 200:
         raise EsiError(resp.status_code, resp.text[:300])
-    return resp.json()
+    return _json(resp)
 
 
 async def post(path: str, json: Any, *, token: str | None = None) -> Any:
     resp = await _send("POST", path, token=token, json=json)
     if resp.status_code != 200:
         raise EsiError(resp.status_code, resp.text[:300])
-    return resp.json()
+    return _json(resp)
 
 
 async def get_cached_paged(db: Session, key: str, path: str, *, token: str | None = None,
@@ -185,16 +239,19 @@ async def get_cached_paged(db: Session, key: str, path: str, *, token: str | Non
         state.expires_at = _parse_expires(resp)
         state.last_success_at = now
         state.last_error = None
-        return EsiResult(data=resp.json(), not_modified=False, expires_at=state.expires_at)
+        return EsiResult(data=_json(resp), not_modified=False, expires_at=state.expires_at)
 
-    data = list(resp.json())
-    pages = int(resp.headers.get("X-Pages", "1"))
+    data = list(_json(resp))
+    try:
+        pages = int(resp.headers.get("X-Pages", "1"))
+    except ValueError:
+        pages = 1
     for page in range(2, pages + 1):
         r = await _send("GET", path, token=token, params={**base_params, "page": page})
         if r.status_code != 200:
             state.last_error = f"page {page}: {r.status_code}"
             raise EsiError(r.status_code, r.text[:300])
-        data.extend(r.json())
+        data.extend(_json(r))
 
     # Only trust the ETag for single-page results (each page has its own ETag).
     state.etag = resp.headers.get("ETag") if pages == 1 else None
@@ -235,6 +292,11 @@ async def access_token(db: Session, character_id: int) -> str:
                     url=f"{get_settings().base_url}/characters")
             db.commit()
             raise NoValidToken(str(e)) from e
+        except (sso.SSOError, httpx.HTTPError, jwt.PyJWTError, KeyError, ValueError) as e:
+            # EVE's login server is down or unreachable. The token is still good: report
+            # it like any other ESI outage so the sync skips this character and retries.
+            log.warning("Token refresh for %s failed: %s", character_id, type(e).__name__)
+            raise EsiError(503, f"EVE SSO unavailable ({type(e).__name__})") from e
 
         tok.access_token_enc = encrypt(result.access_token)
         tok.refresh_token_enc = encrypt(result.refresh_token)

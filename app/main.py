@@ -1,5 +1,6 @@
 import asyncio
 import logging
+import secrets
 from contextlib import asynccontextmanager
 from pathlib import Path
 
@@ -60,9 +61,40 @@ async def lifespan(_app: FastAPI):
 
 app = FastAPI(title=APP_NAME, version=APP_VERSION, lifespan=lifespan,
               docs_url=None, redoc_url=None)
+# No SESSION_SECRET: sign with a key made up for this run, never a fixed one (a known key
+# lets anyone forge a login cookie). Sessions then end at each restart until it is set.
+_session_key = settings.session_secret or secrets.token_urlsafe(48)
+
+
+class SecurityHeaders:
+    """Every response: no framing by other sites, no content sniffing, no referrer to
+    outside links. Pure ASGI, so streaming and static files are untouched."""
+    HEADERS = ((b"x-frame-options", b"SAMEORIGIN"),
+               (b"x-content-type-options", b"nosniff"),
+               (b"referrer-policy", b"same-origin"))
+
+    def __init__(self, inner):
+        self.inner = inner
+
+    async def __call__(self, scope, receive, send):
+        if scope["type"] != "http":
+            return await self.inner(scope, receive, send)
+
+        async def send_with_headers(message):
+            if message["type"] == "http.response.start":
+                headers = list(message.get("headers") or [])
+                present = {k.lower() for k, _v in headers}
+                headers += [(k, v) for k, v in self.HEADERS if k not in present]
+                message = {**message, "headers": headers}
+            await send(message)
+
+        await self.inner(scope, receive, send_with_headers)
+
+
+app.add_middleware(SecurityHeaders)
 app.add_middleware(
     SessionMiddleware,
-    secret_key=settings.session_secret or "dev-only-insecure",
+    secret_key=_session_key,
     session_cookie="cmass_session",
     max_age=60 * 60 * 24 * 14,
     same_site="lax",

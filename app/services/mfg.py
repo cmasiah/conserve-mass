@@ -457,7 +457,7 @@ def buffered(qty: int, pct: float, rule: str = "gentle") -> int:
         return qty
     v = qty * (1 + max(0.0, pct) / 100)
     if v < 10:
-        return max(qty, math.ceil(v))
+        return max(qty, math.ceil(v - 1e-9))     # 5 x 1.2 must stay 6, not drift to 7
     return max(qty, _step_up(v, STEPS_125 if rule == "125" else GENTLE_STEPS))
 
 

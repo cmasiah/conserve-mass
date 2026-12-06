@@ -105,7 +105,7 @@ def rate_for(loaded_ly: float) -> float:
 
 
 def required_trips(volume_m3: float) -> int:
-    return max(1, math.ceil(volume_m3 / HULL_CAPACITY_M3))
+    return max(1, math.ceil(volume_m3 / HULL_CAPACITY_M3 - 1e-9))
 
 
 # ---------------------------------------------------------------- read-only adapter
@@ -477,7 +477,7 @@ def quote_jobs(db, jobs: list[tuple], *, pilots: list | None = None, contract_ty
 
 def quote_bulk_job(db, hauls: list[tuple], destination, **kw) -> dict | None:
     """Several hauls (pickup, m3), in flying order, all delivered to one destination."""
-    return quote_chain(db, [(p, destination, m3) for p, m3 in hauls], **kw)
+    return quote_jobs(db, [(p, destination, m3) for p, m3 in hauls], **kw)
 
 
 def advertised_rate_card() -> dict:

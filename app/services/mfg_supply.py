@@ -407,7 +407,10 @@ def undercut(price: float | None) -> float | None:
     (41,230,000 -> 41,220,000)."""
     if not price or price <= 0:
         return None
-    tick = 10 ** max(math.floor(math.log10(price)) - 3, -2)
+    exp = math.floor(math.log10(price))
+    if price == 10 ** exp:      # 10,000 -> 9,999: just under a round number the finer tick applies
+        exp -= 1
+    tick = 10 ** max(exp - 3, -2)
     return round(price - tick, 2)
 
 
