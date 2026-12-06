@@ -91,7 +91,7 @@ def test_hulls_by_class_low_and_out_and_where_is_it(db, sde):
 
 
 def test_colour_numbers_alert_switches_and_category_editing(db, sde):
-    from werkzeug.datastructures import MultiDict
+    from starlette.datastructures import FormData as MultiDict
     from app.services import cherry
     _fill(db, "Parts", "Ladar-FTL Interlink Communicator\t35\nR-O Trigger Neurolink Conduit\t5\nNaglfar Blueprint\t1")
     bands = {p["name"]: p["band"] for g in cherry.part_groups(db) for p in g["rows"]}
