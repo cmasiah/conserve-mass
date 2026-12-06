@@ -178,9 +178,14 @@
 /* Bars between the three columns, running from the header row down past the numbers */
 .ore-hud .ore-kpi.ch-trio { gap: 0; padding-left: 0; padding-right: 0; }
 .ore-hud .ore-kpi.ch-trio > span { padding: .15rem .6rem; }
-.ore-hud .ore-kpi.ch-trio > span:nth-child(3n+2), .ore-hud .ore-kpi.ch-trio > span:nth-child(3n) { border-left: 1px solid var(--line); }
 .ore-hud .ore-kpi.ch-trio > .k-l { padding-bottom: .3rem; }
 
 /* Squish titles: one line, so every box has the same header height */
 .ore-hud .ch-wrap.tight[data-size="squish"] .ch-cat > summary { flex-wrap: nowrap; }
 .ore-hud .ch-wrap.tight[data-size="squish"] .ch-cat > summary .ch-name { flex: 1 1 0; min-width: 0; display: block; white-space: nowrap; overflow: hidden; }
+
+/* Four columns now: OUT | LOW | WARN | ATTENTION */
+.ore-hud .ore-kpi.ch-trio { grid-template-columns: repeat(4, 1fr); }
+.ore-hud .ore-kpi.ch-trio .ch-r { color: #fb7185; }
+.ore-hud .ore-kpi.ch-trio > span { border-left: 0; }
+.ore-hud .ore-kpi.ch-trio > span:nth-child(4n+2), .ore-hud .ore-kpi.ch-trio > span:nth-child(4n+3), .ore-hud .ore-kpi.ch-trio > span:nth-child(4n+4) { border-left: 1px solid rgba(255, 255, 255, .16); }
