@@ -32,10 +32,11 @@ def page(request: Request, tab: str = "overview", q: str = "", db: Session = Dep
     return render(request, "cherry.html", tab=tab, q=q, found=found, low=low, now=utcnow(),
                   hulls=hulls, n_missing=sum(1 for n, _b in tiles if n == 0), n_low=sum(1 for n, b in tiles if n and b),
                   groups=groups, n_parts=sum(len(g["rows"]) for g in groups),
-                  contracts=cc.contracts(db) if tab == "overview" else [], history=cc.history(db) if tab == "overview" else [], who=who, linked=cc.has_scope(db, who),
+                  contracts=cc.contracts(db) if tab == "containers" else [], history=cc.history(db) if tab == "overview" else [], who=who, linked=cc.has_scope(db, who),
                   cstatus=cc.status(db).partition("|")[2],
                   chars=list(db.scalars(select(Character).order_by(Character.name))),
-                  boxes=svc.boxes(db), cats=svc.cats(db), th=svc.thresholds(db), alert_on=svc.alert_flags(db),
+                  boxes=svc.boxes(db), cats=svc.cats(db), th=svc.thresholds(db), alert_on=svc.alert_flags(db), mute=svc.muted(db),
+                  alert_items=svc.alert_items(hulls, groups),
                   cat_items=svc.category_items(db))
 
 
@@ -96,6 +97,28 @@ async def settings(request: Request, db: Session = Depends(get_db)):
     return RedirectResponse("/cherry", status_code=303)
 
 
+@router.post("/alerts")
+async def alerts(request: Request, db: Session = Depends(get_db)):
+    form = await request.form()
+    require_csrf(request, str(form.get("csrf", "")))
+    svc.save_alerts(db, form)
+    db.commit()
+    flash(request, "Alerts saved.")
+    return RedirectResponse("/cherry", status_code=303)
+
+
+@router.post("/alerts/category")
+async def alerts_category(request: Request, db: Session = Depends(get_db)):
+    form = await request.form()
+    require_csrf(request, str(form.get("csrf", "")))
+    key = str(form.get("cat", ""))
+    if not key.startswith(("hull:", "part:")):
+        return JSONResponse({"ok": False}, status_code=400)
+    now = svc.toggle_mute_cat(db, key)
+    db.commit()
+    return JSONResponse({"ok": True, "muted": now})
+
+
 @router.get("/export.txt", response_class=PlainTextResponse)
 def export(db: Session = Depends(get_db)):
     return svc.export_text(db)
@@ -111,7 +134,7 @@ async def contract_char(request: Request, db: Session = Depends(get_db)):
     if str(form.get("character_id", "")).isdigit():
         cc.choose(db, int(form["character_id"]))
         db.commit()
-    return RedirectResponse("/cherry", status_code=303)
+    return RedirectResponse("/cherry?tab=containers", status_code=303)
 
 
 @router.post("/contracts/sync")
@@ -121,7 +144,7 @@ async def contract_sync(request: Request, csrf: str = Form("")):
     _tasks.add(task)
     task.add_done_callback(_tasks.discard)
     flash(request, "Reading contracts now. Refresh in a moment.")
-    return RedirectResponse("/cherry", status_code=303)
+    return RedirectResponse("/cherry?tab=containers", status_code=303)
 
 
 @router.get("/contracts/{contract_id}")

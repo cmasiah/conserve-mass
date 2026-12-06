@@ -35,6 +35,7 @@ OTHER = "Other parts"
 UNSORTED = OTHER
 COMPONENTS = "Capital components"
 STRUCTURES = "Structures"
+T2_PROD = "Capital T2 production"
 
 # Hull classes, from the SDE group of what the blueprint makes. A few hulls are placed by name
 # because their group is shared with ships that aren't capital hulls (or isn't what you'd expect).
@@ -49,10 +50,14 @@ HULL_CLASSES = [
 ]
 ADVANCED_CLASSES = {"Supers & Titans", "Jump Freighters"}
 FACTION_META = 4
+ADVANCED_NAMES = {"Zirnitra"}         # hulls to hide with "advanced ships" whatever their meta group
+MUTE_CATS_KEY = "cherry:mute_cats"
+MUTE_ITEMS_KEY = "cherry:mute_items"
 NAME_CLASS = {"Avalanche": "Freighters", "Rorqual": "Industrial", "Orca": "Industrial",
               "Bowhead": "Industrial", "Squall": "Industrial"}
 NOT_LISTED_UNOWNED = {"Industrial Command Ship"}    # groups that also hold small ships (Porpoise)
-COMPONENT_GROUP = "Capital Construction"
+COMPONENT_GROUP = "Advanced Capital Construction Components"   # the normal carrier / dread / freighter parts
+T2_GROUP = "Capital Construction Components"                    # T2 capital production products
 STRUCTURE_CATEGORIES = {65, 66}
 
 
@@ -99,6 +104,37 @@ def band(n: int, th: list[int]) -> int:
 
 def alert_flags(db: Session) -> dict[str, bool]:
     return {"hulls": _get(db, ALERT_HULLS_KEY, True), "parts": _get(db, ALERT_PARTS_KEY, False)}
+
+
+def muted(db: Session) -> dict:
+    """Categories (keys like 'hull:Carriers' / 'part:Other parts') and type ids left out of every alert."""
+    return {"cats": set(_get(db, MUTE_CATS_KEY, [])), "skip": {int(t) for t in _get(db, MUTE_ITEMS_KEY, [])}}
+
+
+def save_alerts(db: Session, form) -> None:
+    """The Alerts pane: the two switches and the items left out."""
+    _put(db, ALERT_HULLS_KEY, form.get("alert_hulls") == "1")
+    _put(db, ALERT_PARTS_KEY, form.get("alert_parts") == "1")
+    _put(db, MUTE_ITEMS_KEY, sorted({int(t) for t in form.getlist("mute_item") if str(t).isdigit()}))
+
+
+def alert_items(hulls: list[dict], groups: list[dict]) -> list[dict]:
+    """Every tracked item for the Alerts pane's "leave out" list: reds first, then by name."""
+    rows = [{"type_id": h["type_id"], "name": h["name"] + " hull", "group": g["label"], "have": h["count"], "band": h["band"]}
+            for g in hulls for h in g["hulls"]]
+    rows += [{"type_id": p["type_id"], "name": p["name"].replace(" Blueprint", ""), "group": g["label"], "have": p["have"], "band": p["band"]}
+             for g in groups for p in g["rows"]]
+    rows.sort(key=lambda r: (-r["band"], r["name"].lower()))
+    return rows
+
+
+def toggle_mute_cat(db: Session, key: str) -> bool:
+    """Flip one category's alarms; returns True when it is now muted."""
+    cur = set(_get(db, MUTE_CATS_KEY, []))
+    now = key not in cur
+    cur.symmetric_difference_update({key})
+    _put(db, MUTE_CATS_KEY, sorted(cur))
+    return now
 
 
 # ------------------------------------------------------------------ names
@@ -285,7 +321,7 @@ def hull_groups(db: Session) -> list[dict]:
         per[label][bp] = {"type_id": pt.type_id, "bp_id": bp, "name": pt.name, "count": 0, "originals": 0,
                           "boxes": defaultdict(int),
                           "advanced": label in ADVANCED_CLASSES or groups.get(pt.group_id) == "Lancer Dreadnought"
-                          or pt.meta_group_id == FACTION_META}
+                          or pt.meta_group_id == FACTION_META or pt.name in ADVANCED_NAMES}
     for r in rows:
         for label in per:
             h = per[label].get(r.type_id)
@@ -337,16 +373,18 @@ def category_of(name: str, type_id: int, group: str, cat_id: int | None, cat_map
     """Your own choice first; then what the thing really is (capital components, structures);
     then the keywords. Group and category are those of what a blueprint makes."""
     chosen = item_cat.get(str(type_id))
-    if chosen and (chosen in cat_map or chosen in (OTHER, COMPONENTS, STRUCTURES)):
+    if chosen and (chosen in cat_map or chosen in (OTHER, COMPONENTS, STRUCTURES, T2_PROD)):
         return chosen
-    if COMPONENT_GROUP in group:
-        return COMPONENTS
+    low = name.lower()
+    keyword = next((cat for cat, words in cat_map.items() if any(w and w.lower() in low for w in words)), None)
+    if group in (COMPONENT_GROUP, T2_GROUP):
+        if keyword and not low.startswith("capital "):       # FTLs, Neurolink cells...: your own group first
+            return keyword
+        return COMPONENTS if group == COMPONENT_GROUP else T2_PROD
     if cat_id in STRUCTURE_CATEGORIES or group.startswith("Structure") or "Standup" in name:
         return STRUCTURES
-    low = name.lower()
-    for cat, words in cat_map.items():
-        if any(w and w.lower() in low for w in words):
-            return cat
+    if keyword:
+        return keyword
     return OTHER
 
 
@@ -379,7 +417,7 @@ def parts(db: Session) -> list[dict]:
         out.append({"type_id": t, "name": name, "category": cat, "have": qty, "contracted": gone,
                     "band": band(qty, th), "low": band(qty, th) == 3, "bp": name.endswith("Blueprint"),
                     "boxes": sorted(where[t].items(), key=lambda kv: -kv[1])})
-    order = [COMPONENTS, *cat_map, STRUCTURES, OTHER]
+    order = [COMPONENTS, T2_PROD, *cat_map, STRUCTURES, OTHER]
     out.sort(key=lambda p: (order.index(p["category"]) if p["category"] in order else 50, p["have"] > 0, p["name"]))
     return out
 
@@ -397,10 +435,14 @@ def critical(db: Session) -> list[dict]:
     if not db.scalar(select(CherryItem.id).limit(1)):
         return []   # nothing pasted yet: zero stock would be a false alarm
     th = thresholds(db)
-    out = [{**p, "min": th["parts"][2], "kind": "part"} for p in parts(db) if p["low"]]
+    mute = muted(db)
+    out = [{**p, "min": th["parts"][2], "kind": "part"} for p in parts(db)
+           if p["low"] and f"part:{p['category']}" not in mute["cats"] and p["type_id"] not in mute["skip"]]
     for g in hull_groups(db):
+        if f"hull:{g['label']}" in mute["cats"]:
+            continue
         for h in g["hulls"]:
-            if h["state"] in ("low", "out"):
+            if h["state"] in ("low", "out") and h["type_id"] not in mute["skip"]:
                 out.append({"type_id": h["type_id"], "name": f"{h['name']} hull copies", "category": g["label"],
                             "have": h["count"], "min": th["hulls"][2], "low": True, "kind": "hull"})
     return out
@@ -415,8 +457,6 @@ def low_parts(db: Session) -> list[dict]:
 def save_settings(db: Session, form) -> None:
     """The settings drawer: alert switches, colour numbers, and the part categories (rename, add,
     remove, match words, and the blueprint names pasted into each)."""
-    _put(db, ALERT_HULLS_KEY, form.get("alert_hulls") == "1")
-    _put(db, ALERT_PARTS_KEY, form.get("alert_parts") == "1")
     for field, key in (("th_parts", TH_PARTS_KEY), ("th_hulls", TH_HULLS_KEY)):
         nums = []
         for tier, default in zip(("y", "o", "r"), DEFAULT_TH[field[3:]]):
@@ -434,7 +474,7 @@ def save_settings(db: Session, form) -> None:
     for old, name, words, items in zip(form.getlist("cat_old"), form.getlist("cat_name"),
                                        form.getlist("cat_words"), form.getlist("cat_items")):
         name = " ".join(name.split())[:60]
-        if not name or name in (OTHER, COMPONENTS, STRUCTURES) or name in new_cats:
+        if not name or name in (OTHER, COMPONENTS, STRUCTURES, T2_PROD) or name in new_cats:
             continue
         new_cats[name] = [w.strip() for w in words.split(",") if w.strip()]
         if old and old != name:
@@ -443,15 +483,19 @@ def save_settings(db: Session, form) -> None:
     for t, c in list(item_cat.items()):          # carry assignments over a rename, drop removed categories
         if c in renamed:
             item_cat[t] = renamed[c]
-        elif c not in new_cats and c not in (OTHER, COMPONENTS, STRUCTURES):
+        elif c not in new_cats and c not in (OTHER, COMPONENTS, STRUCTURES, T2_PROD):
             del item_cat[t]
     for name, text in pasted.items():
         wanted = {_clean(l.split("\t")[0]).lower() for l in text.splitlines() if l.strip()}
+        wanted |= {w.removesuffix(" blueprint") + " blueprint" for w in wanted}    # the copies sit in boxes under the blueprint's name
         for t in [t for t, c in item_cat.items() if c == name]:
             del item_cat[t]                      # the box is the full list of what's put in by name
         if wanted:
-            for tid, tname in db.execute(select(SdeType.type_id, SdeType.name).where(func.lower(SdeType.name).in_(wanted))):
-                item_cat[str(tid)] = name
+            found = list(db.execute(select(SdeType.type_id, SdeType.name).where(func.lower(SdeType.name).in_(wanted))))
+            have_bp = {n.lower() for _t, n in found if n.endswith("Blueprint")}
+            for tid, tname in found:
+                if tname.endswith("Blueprint") or (tname + " Blueprint").lower() not in have_bp:
+                    item_cat[str(tid)] = name
     _put(db, CATS_KEY, new_cats or dict(DEFAULT_CATS))
     _put(db, ITEM_CAT_KEY, item_cat)
 

@@ -39,7 +39,7 @@
 .ore-hud .ch-tile.miss { border-color: var(--red); box-shadow: 0 0 10px rgba(239, 68, 68, .28); }
 .ore-hud .ch-tile.miss img { filter: grayscale(1); opacity: .7; }
 .ore-hud .ch-tile.miss .n { color: var(--red); }
-.ore-hud .ch-tile.ch-off { display: none; }
+.ore-hud .ch-tile.ch-off { display: none !important; }
 .ore-hud .ch-sep { width: 1rem; }
 .ore-hud .ore-preset[aria-pressed="true"] { border-color: var(--amber); color: var(--amber); background: rgba(245, 158, 11, .12); }
 .ore-hud .ch-tile .ch-flag { position: absolute; top: 4px; right: 6px; font-family: "Rajdhani", sans-serif; text-transform: uppercase; letter-spacing: .08em; font-size: .68rem; color: var(--red); }
@@ -94,7 +94,7 @@
 .ore-hud .ch-wrap[data-size="squish"] .ch-tile .n { order: 2; }
 .ore-hud .ch-wrap[data-size="squish"] .ch-tile .n { font-size: .95rem; margin-top: .1rem; }
 .ore-hud .ch-wrap[data-size="squish"] .ch-tile .ch-flag { display: none; }
-.ore-hud .ch-wrap details.ch-cat[hidden], .ore-hud .ch-wrap.hide-adv .ch-tile[data-adv] { display: none; }
+.ore-hud .ch-wrap details.ch-cat[hidden], .ore-hud .ch-wrap.hide-adv .ch-tile[data-adv] { display: none !important; }
 
 /* Settings drawer */
 .ore-hud .ch-chk { display: flex; align-items: center; gap: .5rem; margin: .3rem 0; }
@@ -113,3 +113,33 @@
 .ore-hud .ch-wrap[data-size="squish"].searching .ch-tile { width: 120px; }
 .ore-hud .ch-wrap[data-size="squish"] .ch-tile .loc { font-size: .55rem; }
 .ore-hud .ch-wrap[data-size="compact"] .ch-tile .loc { grid-column: 1 / -1; }
+
+/* Alerts: bell on each category title, and the pane's leave-out list */
+.ore-hud .ch-bell { margin-left: auto; background: none; border: 0; padding: 0 .3rem; cursor: pointer; font-size: .95rem; opacity: .9; }
+.ore-hud .ch-bell.off { opacity: .35; filter: grayscale(1); text-decoration: line-through; }
+.ore-hud .ch-mutelist { max-height: 50vh; overflow: auto; margin-top: .5rem; }
+.ore-hud .ch-mutelist label { display: flex; align-items: center; gap: .5rem; padding: .2rem 0; }
+.ore-hud .ch-mutelist label[hidden] { display: none; }
+.ore-hud .ch-mn { flex: 1; } .ore-hud .ch-mg { color: var(--steel); font-size: .7rem; }
+.ore-hud .ch-mc { font-family: "JetBrains Mono", ui-monospace, monospace; font-size: .8rem; }
+.ore-hud .ch-mc.b1 { color: var(--ch-yellow); } .ore-hud .ch-mc.b2 { color: var(--ch-orange); } .ore-hud .ch-mc.b3 { color: var(--red); }
+
+/* Squish: every tile flows on from the one before, across category boundaries, so the screen fills
+   left to right and top to bottom. A category's title is a small chip at the start of its tiles. */
+.ore-hud .ch-wrap[data-size="squish"] .ch-cat, .ore-hud .ch-wrap[data-size="squish"] .ch-cat-body,
+.ore-hud .ch-wrap[data-size="squish"] .ch-grid { display: contents; }
+.ore-hud .ch-wrap[data-size="squish"] .ch-cat:not([open]) .ch-tile { display: none; }
+.ore-hud .ch-wrap[data-size="squish"] .ch-cat > summary { min-width: 66px; max-width: 100px; height: 78px; box-sizing: border-box; flex-direction: column; overflow-wrap: anywhere; justify-content: center; align-items: center; gap: .15rem; padding: .2rem; text-align: center; font-size: .62rem; line-height: 1.1; background: var(--panel); border: 1px solid var(--amber); border-radius: 2px; }
+.ore-hud .ch-wrap[data-size="squish"] .ch-cat > summary::before { content: none; }
+.ore-hud .ch-wrap[data-size="squish"] .ch-cat > summary .ch-total { font-size: .85rem; }
+.ore-hud .ch-wrap[data-size="squish"] .ch-cat > summary .ch-pill, .ore-hud .ch-wrap[data-size="squish"] .ch-bell { display: none; }
+.ore-hud .ch-wrap[data-size="squish"] .ch-cat:not([open]) > summary { opacity: .55; }
+.ore-hud .ch-wrap[data-size="squish"] { gap: .25rem; }
+
+/* Low-stock flags: yellow "!" badge, orange "Warning", red out/low. Hover text only on the flag itself. */
+.ore-hud .ch-tile .ch-flag.b1 { color: var(--ch-yellow); }
+.ore-hud .ch-tile .ch-flag.b2 { color: var(--ch-orange); }
+.ore-hud .ch-tile .ch-flag.badge { display: inline-flex; align-items: center; justify-content: center; width: 16px; height: 16px; border-radius: 50%; background: var(--ch-yellow); color: #111; font-weight: 800; font-size: .72rem; letter-spacing: 0; }
+.ore-hud .ch-tile .ch-flag[data-tip]:hover::after { left: auto; right: 0; }
+.ore-hud .ch-tile[data-tip]:has(.ch-flag:hover)::after { display: none; }
+.ore-hud .ch-wrap[data-size="compact"] .ch-tile .ch-flag.badge { grid-column: 2; }
