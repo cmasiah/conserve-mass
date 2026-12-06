@@ -76,28 +76,6 @@
 {% if not hulls and not groups %}<div class="ore-empty">Nothing here yet. Add your containers on the Containers tab, then paste what each one holds.</div>{% endif %}
 </div>
 
-<h2 style="margin-top:1.4rem">Contracts{% if who %} · {{ who.name }}{% endif %}</h2>
-{% if who and linked %}<form method="post" action="/cherry/contracts/sync" class="inline"><input type="hidden" name="csrf" value="{{ csrf }}"><button class="ore-preset small">Read contracts</button></form>{% endif %}
-{% if who and linked %}
-  {% if cstatus %}<div class="ore-foot">{{ cstatus }}</div>{% endif %}
-  {% if contracts %}
-  <table class="sortable ore-t" data-sort-key="cherry-contracts" data-page-size="10">
-    <thead><tr><th data-sort="num" data-default="desc">Issued</th><th data-sort="text">Status</th><th data-sort="text">To</th><th data-sort="text">Copies</th><th class="num" data-sort="num">Price</th></tr></thead>
-    <tbody>{% for c in contracts %}<tr class="is-link {{ '' if c.counted else 'muted' }}" data-contract="{{ c.id }}">
-      <td data-v="{{ c.issued.timestamp() }}">{{ c.issued | delta(now) }}</td>
-      <td data-v="{{ c.status }}">{% if c.counted %}<span class="ch-pill {{ 'ok' if c.status == 'accepted' else '' }}">{{ c.status }}</span>{% else %}<span class="ch-pill plain">{{ c.raw }}</span>{% endif %}</td>
-      <td data-v="{{ c.to }}">{{ c.to }}</td>
-      <td data-v="{{ c.summary }}">{{ c.summary }}</td>
-      <td class="num" data-v="{{ c.price }}">{{ '{:,.0f}'.format(c.price) }}</td></tr>{% endfor %}</tbody>
-  </table>
-  {% else %}<div class="ore-empty">No blueprint-copy contracts read yet.</div>{% endif %}
-  <dialog id="ch-dlg" class="ch-dlg"></dialog>
-{% else %}
-  <div class="ore-empty">Pick whose contracts to watch on the Containers tab.</div>
-{% endif %}
-
-
-
 {% from "partials/dock.html" import dock %}
 {% set dock_tabs %}
 <button type="button" class="dock-tab" data-dock="cherry-set" data-tip="Categories and colour numbers"><span class="dock-tab-l">⚙ Settings</span></button>
@@ -177,34 +155,22 @@
   <input name="cat_words" value="" placeholder="Also match names containing… (comma list)" aria-label="Match words">
   <textarea name="cat_items" rows="3" placeholder="Paste blueprint names, one per line" aria-label="Items"></textarea></div></template>
 {% else %}
-<div class="ch-forms"><div>
-  <h2 style="margin-top:0;color:var(--amber)">Contracts seller</h2>
-  <div class="small muted" style="margin-bottom:.5rem">Whose blueprint-copy contracts come off the stock.</div>
-    <form method="post" action="/cherry/contracts/char" class="inline">
-      <input type="hidden" name="csrf" value="{{ csrf }}">
-      <select name="character_id" aria-label="Contract seller">
-        {% for c in chars %}<option value="{{ c.character_id }}" {{ 'selected' if who and who.character_id == c.character_id }}>{{ c.name }}</option>{% endfor %}
-      </select>
-      <button class="ore-preset">Use this character</button>
-    </form>
-    {% if who and not linked %}<a class="ore-preset" href="/auth/login?profile=contracts">Allow {{ who.name }}'s contracts</a>{% endif %}
-</div></div>
-<div class="ch-forms">
-  <form method="post" action="/cherry/boxes">
-    <input type="hidden" name="csrf" value="{{ csrf }}">
-    <h2 style="margin-top:0;color:var(--amber)">Add containers</h2>
-    <textarea name="names" rows="6" placeholder="One container name per line. Paste a whole list from the game." aria-label="Container names" required></textarea>
-    <button class="ore-preset">Add names</button>
-  </form>
-  <form method="post" action="/cherry/fill" id="fill-form">
-    <input type="hidden" name="csrf" value="{{ csrf }}">
-    <h2 style="margin-top:0;color:var(--amber)">Paste a container's contents</h2>
-    <input name="name" list="box-names" placeholder="Container name" required aria-label="Container name">
-    <datalist id="box-names">{% for b in boxes %}<option value="{{ b.name }}">{% endfor %}</datalist>
-    <textarea name="text" rows="5" placeholder="Open it in game · Ctrl+A · Ctrl+C · paste here. Saving replaces what it held." required aria-label="Contents"></textarea>
-    <button class="ore-preset">Save contents</button>
-  </form>
-</div>
+<div class="ch-bar-top"><button type="button" class="ore-preset" id="add-open">+ Add container</button>
+  <span class="small muted">Names only; then paste what each one holds with “Paste into”.</span></div>
+<dialog id="add-dlg" class="ch-dlg"><form method="post" action="/cherry/boxes" class="ch-dlg-body">
+  <input type="hidden" name="csrf" value="{{ csrf }}">
+  <div class="ch-dlg-head"><span>Add containers</span><span class="spacer"></span><button type="button" class="ch-x" data-dlg-close aria-label="Close">✕</button></div>
+  <textarea name="names" rows="8" placeholder="One container name per line. Paste a whole list from the game." aria-label="Container names" required style="width:100%"></textarea>
+  <div class="dock-row" style="margin-top:.7rem"><button class="ore-preset">Add names</button></div>
+</form></dialog>
+<dialog id="fill-dlg" class="ch-dlg"><form method="post" action="/cherry/fill" id="fill-form" class="ch-dlg-body">
+  <input type="hidden" name="csrf" value="{{ csrf }}">
+  <div class="ch-dlg-head"><span>Paste into <b id="fill-title"></b></span><span class="spacer"></span><button type="button" class="ch-x" data-dlg-close aria-label="Close">✕</button></div>
+  <input type="hidden" name="name" required>
+  <textarea name="text" rows="10" placeholder="Open it in game · Ctrl+A · Ctrl+C · then Ctrl+V here." required aria-label="Contents" style="width:100%"></textarea>
+  <div class="small muted" id="fill-note" style="margin:.4rem 0"></div>
+  <div class="dock-row"><button class="ore-preset">Save contents</button></div>
+</form></dialog>
 {% if boxes %}
 <table class="sortable ore-t" data-sort-key="cherry-boxes" data-page-size="15">
   <thead><tr><th data-sort="text">Container</th><th class="num" data-sort="num">Item types</th><th class="num" data-sort="num">Units</th><th class="num" data-sort="num">Copies</th><th data-sort="num" data-default="asc">Pasted</th><th></th></tr></thead>
@@ -219,12 +185,56 @@
 </table>
 {% else %}<div class="ore-empty">No containers yet.</div>{% endif %}
 <div id="fill-msg" class="small" role="status"></div>
+<h2 style="margin-top:1.4rem">Contracts{% if who %} · {{ who.name }}{% endif %}</h2>
+<div class="ch-bar-top">
+  <form method="post" action="/cherry/contracts/char" class="inline">
+    <input type="hidden" name="csrf" value="{{ csrf }}">
+    <select name="character_id" aria-label="Contract seller">
+      {% for c in chars %}<option value="{{ c.character_id }}" {{ 'selected' if who and who.character_id == c.character_id }}>{{ c.name }}</option>{% endfor %}
+    </select>
+    <button class="ore-preset">Use this character</button>
+  </form>
+  {% if who and linked %}<form method="post" action="/cherry/contracts/sync" class="inline"><input type="hidden" name="csrf" value="{{ csrf }}"><button class="ore-preset small">Read contracts</button></form>{% endif %}
+  {% if who and not linked %}<a class="ore-preset" href="/auth/login?profile=contracts">Allow {{ who.name }}'s contracts</a>{% endif %}
+</div>
+<div class="small muted">Whose blueprint-copy contracts come off the stock.</div>
+{% if who and linked %}
+  {% if cstatus %}<div class="ore-foot">{{ cstatus }}</div>{% endif %}
+  {% if contracts %}
+  <table class="sortable ore-t" data-sort-key="cherry-contracts" data-page-size="10">
+    <thead><tr><th data-sort="num" data-default="desc">Issued</th><th data-sort="text">Status</th><th data-sort="text">To</th><th data-sort="text">Copies</th><th class="num" data-sort="num">Price</th></tr></thead>
+    <tbody>{% for c in contracts %}<tr class="is-link {{ '' if c.counted else 'muted' }}" data-contract="{{ c.id }}">
+      <td data-v="{{ c.issued.timestamp() }}">{{ c.issued | delta(now) }}</td>
+      <td data-v="{{ c.status }}">{% if c.counted %}<span class="ch-pill {{ 'ok' if c.status == 'accepted' else '' }}">{{ c.status }}</span>{% else %}<span class="ch-pill plain">{{ c.raw }}</span>{% endif %}</td>
+      <td data-v="{{ c.to }}">{{ c.to }}</td>
+      <td data-v="{{ c.summary }}">{{ c.summary }}</td>
+      <td class="num" data-v="{{ c.price }}">{{ '{:,.0f}'.format(c.price) }}</td></tr>{% endfor %}</tbody>
+  </table>
+  {% else %}<div class="ore-empty">No blueprint-copy contracts read yet.</div>{% endif %}
+{% endif %}
 <script>
 (function () {
   var f = document.getElementById('fill-form'), msg = document.getElementById('fill-msg');
+  var addDlg = document.getElementById('add-dlg'), fillDlg = document.getElementById('fill-dlg');
+  [addDlg, fillDlg].forEach(function (d) {
+    d.addEventListener('click', function (e) { if (e.target === d || e.target.closest('[data-dlg-close]')) d.close(); });
+  });
+  document.getElementById('add-open').addEventListener('click', function () { addDlg.showModal(); addDlg.querySelector('textarea').focus(); });
+  document.querySelectorAll('[data-fill]').forEach(function (b) {
+    b.addEventListener('click', function () {
+      var tr = b.closest('tr');
+      f.name.value = b.dataset.fill; document.getElementById('fill-title').textContent = b.dataset.fill;
+      document.getElementById('fill-note').textContent = 'Saving replaces everything this container held now (' +
+        tr.querySelector('[data-c=kinds]').textContent + ' item types, pasted ' + tr.querySelector('[data-c=at]').textContent.trim() + '). A paste with no known items changes nothing.';
+      f.text.value = ''; fillDlg.showModal(); f.text.focus();
+      if (navigator.clipboard && navigator.clipboard.readText) {       // the clipboard is read automatically where the browser allows it
+        navigator.clipboard.readText().then(function (t) { if (t && !f.text.value) { f.text.value = t; } }).catch(function () {});
+      }
+    });
+  });
   f.addEventListener('submit', function (e) {
     e.preventDefault();
-    var btn = f.querySelector('button'); btn.disabled = true; msg.textContent = 'Saving…';
+    var btn = f.querySelector('.dock-row button'); btn.disabled = true; msg.textContent = 'Saving…';
     fetch(f.action, {method: 'POST', body: new URLSearchParams(new FormData(f)), headers: {'X-Requested-With': 'fetch'}})
       .then(function (r) { return r.json(); })
       .then(function (d) {
@@ -235,24 +245,19 @@
           ['kinds', 'units', 'copies'].forEach(function (k) {
             var c = tr.querySelector('[data-c=' + k + ']'); c.dataset.v = d.row[k]; c.textContent = d.row[k].toLocaleString('en-US');
           });
-          var n = tr.querySelector('[data-c=name] .pill'); if (n) n.remove();
+          var n = tr.querySelector('[data-c=name] .ch-pill'); if (n) n.remove();
           tr.classList.remove('ch-empty-box');
           var a = tr.querySelector('[data-c=at]'); a.textContent = 'just now'; a.dataset.v = Math.floor(Date.now() / 1000);
-          f.text.value = ''; f.name.value = ''; f.name.focus();
+          fillDlg.close();
         }
       })
       .catch(function () { msg.textContent = 'Save failed. Try again.'; msg.className = 'small warn-text'; })
       .then(function () { btn.disabled = false; });
   });
 })();
-document.querySelectorAll('[data-fill]').forEach(function (b) {
-  b.addEventListener('click', function () {
-    var f = document.getElementById('fill-form');
-    f.name.value = b.dataset.fill; f.text.focus(); f.scrollIntoView({behavior: 'smooth', block: 'center'});
-  });
-});
 </script>
 {% endif %}
+<dialog id="ch-dlg" class="ch-dlg"></dialog>
 <script>
 (function () {
   var dlg = document.getElementById('ch-dlg'); if (!dlg) return;

@@ -154,7 +154,7 @@ def test_pages_render_and_forms_work(db, client, sde):
     page = client.get("/cherry").text
     assert "Naglfar" in page and "Trigger" in page and "? Type" not in page
     assert 'class="ch-flag b3" data-tip="Stock levels low"' in page
-    assert "Contracts seller" in client.get("/cherry?tab=containers").text and "Contracts seller" not in page
+    assert "Use this character" in client.get("/cherry?tab=containers").text and "Use this character" not in page
     searched = client.get("/cherry?q=naglfar").text
     assert "Box A" in searched and 'class="loc"' in searched and 'class="sortable ore-t" data-sort-key="cherry-find"' not in searched
     assert "Naglfar Blueprint\t2" in client.get("/cherry/export.txt").text
@@ -276,6 +276,6 @@ def test_only_blueprint_copy_contracts_count_with_history_and_returns(db, sde, f
     cc.record_history(db)
     db.commit()
     assert all(h["name"] for h in cc.history(db)) and len(cc.history(db)) == 2
-    page = client.get("/cherry").text
+    page = client.get("/cherry?tab=containers").text + client.get("/cherry").text     # contracts: Containers tab; history: Overview pane
     assert "Recent history" in page and "Buyer Two" in page and "built-in method" not in page
     assert "Buyer Two" in client.get("/cherry/contracts/2").text
