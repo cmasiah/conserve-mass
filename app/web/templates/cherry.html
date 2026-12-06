@@ -309,10 +309,12 @@
   function get(k) { try { return JSON.parse(localStorage.getItem(k)); } catch (e) { return null; } }
   function put(k, v) { try { localStorage.setItem(k, JSON.stringify(v)); } catch (e) {} }
   wrap.dataset.size = get('cmass.cherry.size') || 'large';
-  wrap.querySelectorAll('[data-size]').forEach(function (b) {
-    if (b.tagName !== 'BUTTON') return;
-    b.addEventListener('click', function () { wrap.dataset.size = b.dataset.size; put('cmass.cherry.size', b.dataset.size); pack(); });
+  var sizeBtns = Array.prototype.filter.call(wrap.querySelectorAll('[data-size]'), function (b) { return b.tagName === 'BUTTON'; });
+  function sizePaint() { sizeBtns.forEach(function (b) { b.setAttribute('aria-pressed', b.dataset.size === wrap.dataset.size ? 'true' : 'false'); }); }
+  sizeBtns.forEach(function (b) {
+    b.addEventListener('click', function () { wrap.dataset.size = b.dataset.size; put('cmass.cherry.size', b.dataset.size); sizePaint(); pack(); });
   });
+  sizePaint();
   var shut = get('cmass.cherry.shut') || {};
   wrap.querySelectorAll('details.ch-cat').forEach(function (d) {
     if (shut[d.dataset.cat]) d.open = false;

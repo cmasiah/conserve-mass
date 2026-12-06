@@ -154,3 +154,11 @@
 .ore-hud .ch-attn.b1 .ch-av { color: var(--ch-yellow); } .ore-hud .ch-attn.b2 .ch-av { color: var(--ch-orange); } .ore-hud .ch-attn.b3 .ch-av { color: var(--red); }
 .ore-hud .ch-attn-x { background: none; border: 0; color: var(--red); font-size: 1rem; cursor: pointer; padding: 0 .2rem; }
 .ore-hud .ch-mutelist.only-muted label:not(:has(input:checked)) { display: none; }
+
+/* Squish: a category box hugs its tiles; the title wraps inside it instead of stretching the box */
+.ore-hud .ch-wrap[data-size="squish"] .ch-cat { min-width: 4.6rem; }
+.ore-hud .ch-wrap[data-size="squish"] .ch-cat > summary { width: 0; min-width: 100%; box-sizing: border-box; flex-wrap: wrap; gap: .1rem .3rem; padding: .2rem .35rem; font-size: .64rem; line-height: 1.15; overflow-wrap: anywhere; letter-spacing: 0; }
+.ore-hud .ch-wrap[data-size="squish"] .ch-cat > summary::before { content: none; }
+.ore-hud .ch-wrap[data-size="squish"] .ch-cat > summary .ch-pill { display: none; }
+.ore-hud .ch-wrap[data-size="squish"] .ch-cat > summary .ch-total { font-size: .8rem; }
+.ore-hud .ch-wrap[data-size="squish"] .ch-bell { margin-left: auto; font-size: .75rem; padding: 0; }
