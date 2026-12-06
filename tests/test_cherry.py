@@ -90,14 +90,43 @@ def test_hulls_by_class_low_and_out_and_where_is_it(db, sde):
     assert out["Phoenix"] == "out"
 
 
-def test_part_categories_minimums_and_alert(db, sde):
+def test_colour_numbers_alert_switches_and_category_editing(db, sde):
+    from werkzeug.datastructures import MultiDict
     from app.services import cherry
-    _fill(db, "Parts", "Ladar-FTL Interlink Communicator\t7\nR-O Trigger Neurolink Conduit\t3")
-    cherry.save_rules(db, {"catmin:FTLs": "10"})
+    _fill(db, "Parts", "Ladar-FTL Interlink Communicator\t35\nR-O Trigger Neurolink Conduit\t5\nNaglfar Blueprint\t1")
+    bands = {p["name"]: p["band"] for g in cherry.part_groups(db) for p in g["rows"]}
+    assert bands == {"Ladar-FTL Interlink Communicator": 1, "R-O Trigger Neurolink Conduit": 3}   # ≤40 yellow, ≤10 red
+    assert cherry.band(15, [40, 20, 10]) == 2 and cherry.band(41, [40, 20, 10]) == 0
+    assert {h["name"]: h["band"] for x in cherry.hull_groups(db) for h in x["hulls"]}["Naglfar"] == 3   # hulls: 1 copy is at the red number
+    assert [p["name"] for p in cherry.critical(db)] == ["R-O Trigger Neurolink Conduit", "Naglfar hull copies"]
+    assert [p["name"] for p in cherry.low_parts(db)] == ["Naglfar hull copies"]       # parts don't alert until switched on
+    form = MultiDict([("alert_parts", "1"), ("alert_hulls", "1"), ("th_parts_y", "100"), ("th_parts_o", "50"), ("th_parts_r", "40"),
+                      ("th_hulls_y", "5"), ("th_hulls_o", "10"), ("th_hulls_r", "15")])
+    cherry.save_settings(db, form)
     db.commit()
-    by = {g["label"]: g for g in cherry.part_groups(db)}
-    assert set(by) == {"FTLs", "Triggers"} and by["FTLs"]["low"] == 1 and by["Triggers"]["low"] == 0
-    assert [p["name"] for p in cherry.low_parts(db)] == ["Ladar-FTL Interlink Communicator"]
+    assert cherry.thresholds(db) == {"parts": [100, 50, 40], "hulls": [15, 10, 5]}    # sorted so yellow ≥ orange ≥ red
+    assert len(cherry.low_parts(db)) == 3
+    # rename, add and fill a category by pasted names; the old name's assignments carry over
+    form = MultiDict([("cat_old", "FTLs"), ("cat_name", "Comms"), ("cat_words", "FTL"), ("cat_items", ""),
+                      ("cat_old", ""), ("cat_name", "Specials"), ("cat_words", ""), ("cat_items", "R-O Trigger Neurolink Conduit\nNot Real")])
+    cherry.save_settings(db, form)
+    db.commit()
+    by = {g["label"]: [p["name"] for p in g["rows"]] for g in cherry.part_groups(db)}
+    assert by == {"Comms": ["Ladar-FTL Interlink Communicator"], "Specials": ["R-O Trigger Neurolink Conduit"]}
+    assert cherry.category_items(db) == {"Specials": ["R-O Trigger Neurolink Conduit"]}
+
+
+def test_core_temps_life_autos_and_advanced_flags(db, sde):
+    from app.services import cherry
+    assert "Core Temps, Life & Autos" in cherry.cats(db)
+    db.add(SdeGroup(group_id=30, name="Titan", category_id=6))
+    db.add(SdeType(type_id=60001, name="Avatar", group_id=30, category_id=6, volume=1.0, published=True, meta_group_id=1))
+    db.add(SdeType(type_id=60002, name="Chimera Variant", group_id=547, category_id=6, volume=1.0, published=True, meta_group_id=4))
+    for t in (60001, 60002):
+        db.add(SdeProduct(blueprint_type_id=t + 1000, activity="manufacturing", type_id=t, quantity=1))
+    db.commit()
+    adv = {h["name"]: h["advanced"] for g in cherry.hull_groups(db) for h in g["hulls"]}
+    assert adv["Avatar"] and adv["Chimera Variant"] and not adv["Phoenix"]
 
 
 def test_pages_render_and_forms_work(db, client, sde):
