@@ -147,6 +147,21 @@ def test_pages_render_and_forms_work(db, client, sde):
     assert client.get("/cherry?tab=parts").status_code == 200           # old bookmark
 
 
+def test_missing_and_low_filters_and_missing_sorted_first(db, client, sde):
+    page = client.get("/cherry?tab=containers").text
+    token = re.search(r'name="csrf" value="([^"]+)"', page).group(1)
+    client.post("/cherry/boxes", data={"csrf": token, "names": "Box A"}, follow_redirects=False)
+    client.post("/cherry/fill", data={"csrf": token, "name": "Box A", "text": "Naglfar Blueprint\t1\nR-O Trigger Neurolink Conduit\t5"},
+                follow_redirects=False)
+    page = client.get("/cherry").text
+    assert 'data-filter="miss"' in page and 'data-filter="low"' in page
+    assert 'data-st="miss"' in page and 'data-st="low"' in page
+    from app.services import cherry as svc
+    for g in svc.hull_groups(db):
+        counts = [h["count"] != 0 for h in g["hulls"]]
+        assert counts == sorted(counts)                     # missing hulls come first in each class
+
+
 # ------------------------------------------------------------------ Aldois's contracts
 
 ALDOIS = 2119000001
