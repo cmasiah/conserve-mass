@@ -169,3 +169,9 @@
 .ore-hud .ch-trio .neg { color: var(--red); } .ore-hud .ch-trio .ch-o { color: var(--ch-orange); } .ore-hud .ch-trio .ch-y { color: var(--ch-yellow); }
 .ore-hud .ch-trio > span { display: flex; flex-direction: column; line-height: 1.1; } .ore-hud .ch-trio b { font-weight: 700; }
 .ore-hud .ch-trio small { font-size: .62rem; color: var(--steel); letter-spacing: .06em; text-transform: uppercase; margin: 0; }
+
+/* Far-right placard as a header row over a number row: LOW | WARN | ATTENTION */
+.ore-hud .ore-kpi.ch-trio { display: grid; grid-template-columns: repeat(3, 1fr); gap: .3rem 1rem; text-align: center; }
+.ore-hud .ore-kpi.ch-trio .k-l { text-transform: uppercase; letter-spacing: .06em; }
+.ore-hud .ore-kpi.ch-trio .k-l.neg, .ore-hud .ore-kpi.ch-trio .k-v.neg { color: var(--red); }
+.ore-hud .ore-kpi.ch-trio .ch-o { color: var(--ch-orange); } .ore-hud .ore-kpi.ch-trio .ch-y { color: var(--ch-yellow); }

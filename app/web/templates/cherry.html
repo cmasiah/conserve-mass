@@ -28,8 +28,9 @@
   <div class="ore-kpi"><span class="k-l">Hull copies</span><span class="k-v">{{ n_hulls }}</span></div>
   <div class="ore-kpi"><span class="k-l">Component copies</span><span class="k-v">{{ '{:,}'.format(n_comp) }}</span></div>
   <div class="ore-kpi"><span class="k-l">Part types</span><span class="k-v">{{ n_parts }}</span></div>
-  <div class="ore-kpi"><span class="k-l">Stock alerts</span>
-    <span class="k-v ch-trio"><span class="neg"><b data-band="3">{{ n_b3 }}</b><small>Running low</small></span><span class="ch-o"><b data-band="2">{{ n_b2 }}</b><small>Warn</small></span><span class="ch-y"><b data-band="1">{{ n_b1 }}</b><small>Attention</small></span></span></div>
+  <div class="ore-kpi ch-trio">
+    <span class="k-l neg">Low</span><span class="k-l ch-o">Warn</span><span class="k-l ch-y">Attention</span>
+    <span class="k-v neg" data-band="3">{{ n_b3 }}</span><span class="k-v ch-o" data-band="2">{{ n_b2 }}</span><span class="k-v ch-y" data-band="1">{{ n_b1 }}</span></div>
 </section>
 
 <div class="ch-wrap" id="ch-wrap" data-size="large">
