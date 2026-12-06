@@ -43,7 +43,7 @@ def test_tabs_show_implants_remaps_and_clones(client, seeded):
         assert f">{tab}</a>" in html
     assert "Ocular Filter - Basic" in html and "/10" in html
     assert "Int</span> 27" in html and "Remap ready" in html and "+2 bonus" in html
-    assert "Jita IV - Moon 4" in html and "1 jump clone" in html and "Trade clone" in html
+    assert "Jita IV - Moon 4" in html and "1 JC" in html and "Trade clone" in html
     # 24h - 4h (Infomorph Synchronizing IV) = 20h; jumped 10h ago, so 10h to go.
     assert "jump in 9h" in html or "jump in 10h" in html
     assert "re-link to see implants" in html      # the second character's old token

@@ -248,13 +248,13 @@
         {% elif r.home or r.jump_clones %}
           {% if r.home %}<div><span class="muted">Home</span> {{ r.home }}</div>{% endif %}
           {% if r.jump_clones %}
-            <span class="tip" tabindex="0"><span class="pill info small">{{ r.jump_clones | length }} jump clone{{ 's' if r.jump_clones | length != 1 }}</span>
+            <span class="tip" tabindex="0"><span class="pill info small">{{ r.jump_clones | length }} JC</span>
               <span class="tip-body tip-text tip-left"><span class="tip-head">Jump clones</span>
                 {% for jc in r.jump_clones %}<span class="tip-para"><strong>{{ jc.name or jc.where }}</strong>{% if jc.name %} · {{ jc.where }}{% endif %}
                   <span class="muted">{{ jc.implants | join(', ') if jc.implants else 'no implants' }}</span></span>{% endfor %}
               </span></span>
           {% else %}<span class="muted">No jump clones</span>{% endif %}
-          {% if r.can_jump %}<span class="pill ok small wb jump-badge">⇄ Available<i class="wb-tip">Jump clone available</i></span>{% else %}<span class="pill bad small wb jump-badge"><s>⇄ Available</s><i class="wb-tip">Next jump {{ (r.jump_ready | delta) }} · {{ r.jump_ready | dt }}</i></span>{% endif %}
+          {% if r.can_jump %}<span class="pill ok small wb jump-badge jump-ico">⇄<i class="wb-tip">Jump Clone Available</i></span>{% else %}<span class="pill bad small wb jump-badge jump-ico">⇄<i class="wb-tip">Jump Clone Not Available · next jump {{ (r.jump_ready | delta) }} · {{ r.jump_ready | dt }}</i></span>{% endif %}
         {% else %}<span class="muted">{{ 'Syncing…' if ch.track_skills else 'Skills tracking is off' }}</span>{% endif %}
       </td>
     </tr>

@@ -192,8 +192,20 @@ def implant_rows(db: Session, chars: list[Character], now: datetime | None = Non
     return out
 
 
+def skills_checked(db: Session, ids) -> dict[int, datetime]:
+    """When ESI last confirmed each character's skills. The skill rows only change when a
+    skill does, so their own timestamp says when you last trained something, not when the
+    app last looked."""
+    from app.models import SyncState
+    ids = list(ids)
+    rows = db.execute(select(SyncState.key, SyncState.last_success_at)
+                      .where(SyncState.key.in_([f"skills:{i}" for i in ids]))).all()
+    return {int(k.split(":")[1]): t for k, t in rows if t}
+
+
 def skill_rows(db: Session, chars: list[Character]) -> dict:
     out = {}
+    checked = skills_checked(db, [c.character_id for c in chars])
     for ch in chars:
         info = get(db, ch.character_id)
         skills = db.query(CharacterSkill).filter(
@@ -204,7 +216,7 @@ def skill_rows(db: Session, chars: list[Character]) -> dict:
             "count": len(skills),
             "at_v": sum(1 for s in skills if s.trained_level == 5),
             "alpha_limited": sum(1 for s in skills if s.active_level < s.trained_level),
-            "updated": max((s.updated_at for s in skills), default=None),
+            "updated": checked.get(ch.character_id) or max((s.updated_at for s in skills), default=None),
         }
     return out
 
