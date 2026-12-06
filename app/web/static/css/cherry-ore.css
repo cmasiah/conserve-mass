@@ -175,3 +175,8 @@
 .ore-hud .ore-kpi.ch-trio .k-l { text-transform: uppercase; letter-spacing: .06em; }
 .ore-hud .ore-kpi.ch-trio .k-l.neg, .ore-hud .ore-kpi.ch-trio .k-v.neg { color: var(--red); }
 .ore-hud .ore-kpi.ch-trio .ch-o { color: var(--ch-orange); } .ore-hud .ore-kpi.ch-trio .ch-y { color: var(--ch-yellow); }
+/* Bars between the three columns, running from the header row down past the numbers */
+.ore-hud .ore-kpi.ch-trio { gap: 0; padding-left: 0; padding-right: 0; }
+.ore-hud .ore-kpi.ch-trio > span { padding: .15rem .6rem; }
+.ore-hud .ore-kpi.ch-trio > span:nth-child(3n+2), .ore-hud .ore-kpi.ch-trio > span:nth-child(3n) { border-left: 1px solid var(--line); }
+.ore-hud .ore-kpi.ch-trio > .k-l { padding-bottom: .3rem; }
