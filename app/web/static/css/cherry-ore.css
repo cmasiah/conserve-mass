@@ -162,3 +162,4 @@
 .ore-hud .ch-wrap[data-size="squish"] .ch-cat > summary .ch-pill { display: none; }
 .ore-hud .ch-wrap[data-size="squish"] .ch-cat > summary .ch-total { font-size: .8rem; }
 .ore-hud .ch-wrap[data-size="squish"] .ch-bell { margin-left: auto; font-size: .75rem; padding: 0; }
+.ore-hud .ch-wrap[data-size="squish"] .ch-cat > summary .ch-total, .ore-hud .ch-wrap[data-size="squish"] .ch-bell { display: none; }
