@@ -26,7 +26,7 @@
 {% if tab == 'overview' %}
 <section class="ore-kpis">
   <div class="ore-kpi"><span class="k-l">Hull copies</span><span class="k-v">{{ n_hulls }}</span></div>
-  <div class="ore-kpi"><span class="k-l">Containers</span><span class="k-v">{{ boxes | length }}</span></div>
+  <div class="ore-kpi"><span class="k-l">Component copies</span><span class="k-v">{{ '{:,}'.format(n_comp) }}</span></div>
   <div class="ore-kpi"><span class="k-l">Part types</span><span class="k-v">{{ n_parts }}</span></div>
   <div class="ore-kpi"><span class="k-l">Running low</span><span class="k-v {{ 'neg' if low }}">{{ low | length }}</span></div>
 </section>

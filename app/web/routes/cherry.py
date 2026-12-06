@@ -31,7 +31,7 @@ def page(request: Request, tab: str = "overview", q: str = "", db: Session = Dep
     tiles = [(h["count"], h["band"]) for g in hulls for h in g["hulls"] if not h["muted"]] + [(p["have"], p["band"]) for g in groups for p in g["rows"] if not p["muted"]]
     return render(request, "cherry.html", tab=tab, q=q, found=found, low=low, now=utcnow(),
                   hulls=hulls, n_missing=sum(1 for n, _b in tiles if n == 0), n_low=sum(1 for n, b in tiles if n and b),
-                  groups=groups, n_parts=sum(len(g["rows"]) for g in groups),
+                  groups=groups, n_comp=sum(g["have"] for g in groups if g["label"] == svc.COMPONENTS), n_parts=sum(len(g["rows"]) for g in groups),
                   contracts=cc.contracts(db) if tab == "containers" else [], history=cc.history(db) if tab == "overview" else [], who=who, linked=cc.has_scope(db, who),
                   cstatus=cc.status(db).partition("|")[2],
                   chars=list(db.scalars(select(Character).order_by(Character.name))),
