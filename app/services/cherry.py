@@ -478,7 +478,7 @@ def report(db: Session) -> str:
         lvl = "out" if p["have"] == 0 else {3: "crit", 2: "warn", 1: "head"}.get(p["band"])
         if lvl:
             levels[lvl].append((p["name"].replace(" Blueprint", ""), p["category"], p["have"]))
-    heads = {"out": "⛔ **OUTAGE** — none left", "crit": f"🔴 **CRITICAL LOW** — parts ≤ {th['parts'][2]}, hulls ≤ {th['hulls'][2]}",
+    heads = {"out": "🔴 **OUTAGE** — none left", "crit": f"🩷 **CRITICAL LOW** — parts ≤ {th['parts'][2]}, hulls ≤ {th['hulls'][2]}",
              "warn": f"🟠 **WARNING** — parts ≤ {th['parts'][1]}, hulls ≤ {th['hulls'][1]}",
              "head": f"🟡 **HEADS UP** — parts ≤ {th['parts'][0]}, hulls ≤ {th['hulls'][0]}"}
     lines = [f"**Cherry Repository stock report** — {utcnow():%Y-%m-%d %H:%M} UTC",
