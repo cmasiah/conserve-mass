@@ -174,6 +174,8 @@ def character_overview(db: Session) -> list[CharacterIndustry]:
     for r in rows:
         by_char.setdefault(r.character_id, []).append(r)
     any_skill = {cid for (cid,) in db.execute(select(CharacterSkill.character_id).distinct())}
+    from app.services.charinfo import skills_checked
+    checked = skills_checked(db, [c.character_id for c in chars])
     used = used_slots(db.scalars(select(IndustryJob)).all())
     queued_by_char: dict[int, dict[str, int]] = {}
     for q in db.scalars(select(SkillQueue).where(SkillQueue.queued.is_not(None))):
@@ -193,7 +195,7 @@ def character_overview(db: Session) -> list[CharacterIndustry]:
             character=c, has_skills=c.character_id in any_skill, levels=levels,
             capacity=slot_capacity(levels) if c.character_id in any_skill else {},
             used=used.get(c.character_id, {}), capital_level=lvl, capital_label=label,
-            skills_updated=max((s.updated_at for s in skills), default=None),
+            skills_updated=checked.get(c.character_id) or max((s.updated_at for s in skills), default=None),
             queued=queued_by_char.get(c.character_id, {})))
     return out
 

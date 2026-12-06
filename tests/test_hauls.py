@@ -81,6 +81,17 @@ def test_paid_item_exchange_waits_in_the_inbox_until_taken_in(client, seeded, mo
     assert "/hauls/contract/2/take" not in client.get("/contracts?view=inbox").text
 
 
+def test_inbox_contract_accepted_in_game_leaves_the_inbox(client, seeded, monkeypatch):
+    from app.models import Contract
+    _map(seeded)
+    _store(seeded, [bulk_raw(1, 5001, 30), bulk_raw(2, 5002, 25, price=2_000_000.0)])
+    _sync(seeded, monkeypatch)
+    assert "/hauls/contract/2/take" in client.get("/contracts?view=inbox").text
+    seeded.get(Contract, 2).status = "finished"
+    seeded.commit()
+    assert "/hauls/contract/2/take" not in client.get("/contracts?view=inbox").text
+
+
 def test_split_move_merge_and_not_a_haul(client, seeded, monkeypatch):
     from app.models import BulkJob, Contract
     _map(seeded)

@@ -471,10 +471,10 @@ def test_clone_jump_is_a_badge_green_when_available_red_struck_when_not(client, 
         seeded.commit()
     put(48)
     page = client.get("/characters?tab=implants").text
-    assert "Jump clone available" in page and "can jump" not in page and "<s>" not in page.split("jump-badge")[1][:200]
+    assert "Jump Clone Available" in page and "can jump" not in page and "Available</s>" not in page
     put(1)
     page = client.get("/characters?tab=implants").text
-    assert "Next jump" in page and "<s>⇄ Available</s>" in page
+    assert "Jump Clone Not Available · next jump" in page and "pill bad small wb jump-badge jump-ico" in page
 
 
 def test_recent_notifications_live_on_the_notifications_page_with_readable_details(client, seeded):

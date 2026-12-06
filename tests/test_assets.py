@@ -494,6 +494,7 @@ def test_ship_browser_finds_cyno_ships_and_splits_fit_from_cargo(client, db):
     # Click a ship: a fit window with each module on its slot, and the cargo underneath.
     assert 'data-fit="500"' in page
     win = client.get("/industry/ships/500/fit").text
+    assert "Copy EFT" in win and "Multi-buy" in win and "[" in win.split("clip-src")[1][:200]
     assert "fw-ring" in win and win.count('class="fw-slot') == 2 and "Cynosural Field Generator I" in win
     assert "Liquid Ozone" in win and "450" in win and "Cargo hold" in win
     assert client.get("/industry/ships/424242/fit").status_code == 404

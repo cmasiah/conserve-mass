@@ -68,14 +68,15 @@ async def calc(request: Request, bp: int = 0, target: int = 0, char: int = 0, de
 
 
 @router.get("/preset")
-async def preset(request: Request, name: str = "ships", basis: str = "jita", db: Session = Depends(get_db)):
+async def preset(request: Request, name: str = "ships", basis: str = "jita", scope: str = "", db: Session = Depends(get_db)):
     name = name if name in dict(PRESETS) else "ships"
     rows, slots, gaps = [], [], []
     if name == "research":
         slots, gaps = scan.idle_slots(db), scan.bpo_gaps(db)
     else:
-        rows = await scan.rank(session_scope, name, basis if basis in adv.BASES else "jita")
-    return render(request, "partials/invention_preset.html", kind=name, label=dict(PRESETS)[name],
+        scope = scope if scope in ("all", "mine", "not") else ("all" if name == "ships" else "mine")
+        rows = await scan.rank(session_scope, name, basis if basis in adv.BASES else "jita", scope=scope)
+    return render(request, "partials/invention_preset.html", kind=name, label=dict(PRESETS)[name], scope=scope,
                   rows=rows, slots=slots, gaps=gaps, kpi=_kpi(db), now=utcnow())
 
 
@@ -93,3 +94,11 @@ async def research(request: Request, bp: int = 0, char: int = 0, price: str | No
                      _num(cbonus, 0, 100), _num(tax, 0, 100), _num(index, 0, 100), hub or None) if bp else None
     return render(request, "partials/invention_research.html", rs=ev, ev=None, bps=rc.researchable(db), hubs=[h.name for h in mfg.hub_systems(db)], fac=rc.facility(db, hub or None), chars=_chars(db),
                   bp=bp, q=dict(request.query_params), kpi=_kpi(db), now=utcnow())
+
+
+@router.get("/source")
+async def source(request: Request, bp: int = 0):
+    """Where the nearest NPC sells this blueprint original (inline, under its row)."""
+    from app.services import npc_bpo
+    res = await npc_bpo.offers(session_scope, bp) if bp else {"home": None, "offers": [], "note": ""}
+    return render(request, "partials/invention_source.html", res=res)

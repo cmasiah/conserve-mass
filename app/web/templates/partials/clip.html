@@ -1,10 +1,10 @@
 {#- Copy-to-clipboard for `Name Quantity` lists. Works on plain-http LAN addresses too
     (navigator.clipboard needs https, so it falls back to a selected textarea). -#}
-{% macro copy_button(text, label="Copy to clipboard", cls="") -%}
+{% macro copy_button(text, label="Copy to clipboard", cls="", tip="") -%}
 <span class="clip">
   <textarea class="clip-src" readonly aria-hidden="true" tabindex="-1">{{ text }}</textarea>
   <button type="button" class="{{ cls }}" data-copy {{ 'disabled' if not text }}
-          title="{{ (text.count('\n') + 1) if text else 0 }} lines, `Name Quantity` (Janice / Ravworks / multibuy)">📋 {{ label }}</button>
+          title="{{ tip or ((text.count('\n') + 1) if text else 0) ~ ' lines, `Name Quantity` (Janice / Ravworks / multibuy)' }}">📋 {{ label }}</button>
 </span>
 {%- endmacro %}
 

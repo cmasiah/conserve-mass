@@ -116,6 +116,9 @@ def test_page_and_partials_render_with_live_hooks(client, seeded):
     assert "Idle slots" in research and "ME 10 / TE 20" in research
     ships = client.get("/industry/invention/preset?name=ships").text
     assert "Jaguar" in ships and "Rifter Blueprint" in ships and "EV / attempt" in ships
+    assert "I own it" in ships and "Where to buy" in ships                 # nothing owned here, so every row offers it
+    mine = client.get("/industry/invention/preset?name=ships&scope=mine").text
+    assert "Jaguar" not in mine and "Nothing profitable" in mine
 
 
 def test_ore_css_is_fully_scoped_and_fonts_are_shipped_locally():

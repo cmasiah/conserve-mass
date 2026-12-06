@@ -22,4 +22,23 @@ def test_value_sums_hull_fit_cargo(db):
     db.add(MarketPrice(type_id=1, jita_sell=100.0, source="fuzzwork"))
     db.add(MarketPrice(type_id=2, jita_sell=10.0, source="fuzzwork"))
     db.commit()
-    assert ship_value(db, 1, 9) == 120.0
+    assert ship_value(db, 1, 9) == (120.0, 0)
+
+
+def test_eft_and_multibuy_exports(db):
+    from app.models import Asset, EntityName, TypeInfo
+    from app.web.routes.assets import ship_exports
+    db.add_all([EntityName(entity_id=i, name=n, category="inventory_type") for i, n in
+                ((1, "Paladin"), (2, "Mega Pulse Laser II"), (3, "Scorch L"), (4, "Large Micro Jump Drive"),
+                 (5, "Hobgoblin II"), (6, "Tritanium"))])
+    db.add(TypeInfo(type_id=3, name="Scorch L", category_id=8))
+    for item, tid, q, flag in ((10, 2, 1, "HiSlot0"), (11, 3, 4, "HiSlot0"), (12, 4, 1, "MedSlot1"),
+                               (13, 5, 5, "DroneBay"), (14, 6, 1000, "Cargo")):
+        db.add(Asset(item_id=item, type_id=tid, quantity=q, location_id=9, location_flag=flag,
+                     owner_type="character", owner_id=1, site_id=1, is_singleton=tid in (2, 4)))
+    db.commit()
+    eft, multi = ship_exports(db, 1, 9, "Merry Christmas")
+    assert eft.splitlines() == ["[Paladin, Merry Christmas]", "[Empty Mid slot]", "Large Micro Jump Drive", "",
+                                "Mega Pulse Laser II, Scorch L", "", "Hobgoblin II x5", "", "Tritanium x1000"]
+    assert set(multi.splitlines()) == {"Paladin 1", "Mega Pulse Laser II 1", "Scorch L 4", "Large Micro Jump Drive 1",
+                                       "Hobgoblin II 5", "Tritanium 1000"}

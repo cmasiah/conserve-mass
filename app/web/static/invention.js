@@ -66,7 +66,7 @@
     if (!g) return;
     const url = g.dataset.get;
     const bp = new URL(url, location.origin).searchParams.get('bp');
-    if (bp && form.elements.bp) form.elements.bp.value = bp;     // keep the picker in step with a clicked row
+    if (bp && form.elements.bp && !url.includes('/source')) form.elements.bp.value = bp;     // keep the picker in step with a clicked row
     load(url, g.dataset.target);
   });
 

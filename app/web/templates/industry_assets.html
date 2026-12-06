@@ -126,8 +126,8 @@
       <button>Search</button>
       {% if q or site or owner or container or watched or who or kind or skip %}<a class="small" href="/industry/assets">Clear</a>{% endif %}
       <span class="spacer"></span>
-      {{ copy_button(clip, "Copy list", "primary") }}
-      <a class="small" href="/industry/assets/export.txt?{{ request.url.query }}" data-tip="Same list as plain text, for other tools">.txt</a>
+      <span class="export-pair">{{ copy_button(clip, "Copy list", "primary") }}
+      <a class="txt-link" href="/industry/assets/export.txt?{{ request.url.query }}" data-tip="Download the same list as a .txt file">⤓ .txt</a></span>
     </form>
     <div class="kind-chips">
       <a class="tgl-link {{ 'on' if ships == 'show' else 'off' }}" role="switch" aria-checked="{{ 'true' if ships == 'show' else 'false' }}"
@@ -178,7 +178,7 @@
           <td class="num" data-v="{{ ln.quantity }}">{{ '{:,}'.format(ln.quantity) }}</td>
           <td class="num" data-v="{{ ln.stacks }}">{{ ln.stacks }}</td>
           <td class="small" data-v="{{ places[0][0] if places else '' }}">
-            {% if places | length > 1 %}<span class="tip" tabindex="0">{{ places[0][0] }} <span class="pill small">+{{ places | length - 1 }}</span>
+            {% if places | length > 1 %}<span class="tip" tabindex="0"><span class="wn">{{ places[0][0] }}</span> <span class="pill small">+{{ places | length - 1 }}</span>
               <span class="tip-body tip-left"><span class="tip-head">{{ places | length }} places</span>
               {% for p, n in places %}<span class="tip-row"><span>{{ p }}</span><span></span><span class="tip-note">{{ '{:,}'.format(n) }}</span></span>{% endfor %}</span></span>
             {% elif places %}{{ places[0][0] }}{% endif %}</td>

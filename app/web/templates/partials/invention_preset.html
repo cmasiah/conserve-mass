@@ -22,18 +22,25 @@
     </div>
   </div>
   {% else %}
+  <div class="ore-presets inv-scope" role="group" aria-label="Which blueprints">
+    {% for key, lab in (('mine', 'I own it'), ('not', 'Not owned'), ('all', 'Everything')) %}
+    <button type="button" class="ore-preset small" aria-pressed="{{ 'true' if scope == key else 'false' }}" data-get="/industry/invention/preset?name={{ kind }}&scope={{ key }}" data-target="#inv-main">{{ lab }}</button>{% endfor %}
+  </div>
   <table class="ore-t" data-nosort>
-    <thead><tr><th>Makes</th><th>From</th><th>Decryptor</th><th class="num">Chance</th><th class="num">Runs</th><th class="num">ME/TE</th>
+    <thead><tr><th>Makes</th><th>From</th><th>Blueprint</th><th>Decryptor</th><th class="num">Chance</th><th class="num">Runs</th><th class="num">ME/TE</th>
       <th class="num">Profit / BPC</th><th class="num">{{ 'ISK / hour' if kind == 'modules' else 'EV / attempt' }}</th><th>Best</th></tr></thead>
     <tbody>
     {% for r in rows %}
       <tr class="is-link" data-get="/industry/invention/calc?bp={{ r.bp }}&target={{ r.target }}" data-target="#inv-main">
-        <td>{{ r.name }}</td><td class="dim">{{ r.t1 }}</td><td>{{ r.dec | replace(' Decryptor', '') }}</td>
+        <td>{{ r.name }}</td><td class="dim">{{ r.t1 }}</td>
+        <td>{% if r.owned == 'BPO' %}<span class="ore-chip" data-tip="You own the original: copy it, then invent from the copy">BPO · copy first</span>{% elif r.owned == 'BPC' %}<span class="ore-chip" data-tip="You hold a copy: ready to invent from">BPC · ready</span>{% else %}<button type="button" class="ore-chip" data-get="/industry/invention/source?bp={{ r.bp }}" data-target="#src-{{ loop.index }}" data-tip="Find the nearest NPC that sells this original">Where to buy</button>{% endif %}</td>
+        <td>{{ r.dec | replace(' Decryptor', '') }}</td>
         <td class="num">{{ '%.1f' | format(r.chance * 100) }}%</td><td class="num">{{ r.runs }}</td><td class="num">{{ r.me }}/{{ r.te }}</td>
         <td class="num {{ 'pos' if r.profit_bpc > 0 else 'neg' }}">{{ r.profit_bpc | isk }}</td>
         <td class="num pos">{{ (r.per_hour if kind == 'modules' else r.ev) | isk }}</td>
         <td>{{ r.winner }}{% if r.sell_bpc %} <span class="dim num">{{ r.sell_bpc | isk }}</span>{% endif %}</td></tr>
-    {% else %}<tr><td colspan="9" class="dim">Nothing profitable with the prices on hand.</td></tr>{% endfor %}
+      {% if not r.owned %}<tr class="src-row"><td colspan="10" id="src-{{ loop.index }}"></td></tr>{% endif %}
+    {% else %}<tr><td colspan="10" class="dim">Nothing profitable with the prices on hand.</td></tr>{% endfor %}
     </tbody>
   </table>
   {% endif %}

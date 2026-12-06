@@ -1,6 +1,6 @@
 {% extends "base.html" %}
 {% from "partials/sync.html" import sync_now %}
-{% from "partials/clip.html" import type_icon %}
+{% from "partials/clip.html" import type_icon, clip_script %}
 {% block title %}Ships · {{ APP_NAME }}{% endblock %}
 {% block head %}<link rel="stylesheet" href="/static/assets.css?v={{ ASSET_V }}"><link rel="stylesheet" href="/static/hud.css?v={{ ASSET_V }}">{% endblock %}
 {% block content %}
@@ -95,4 +95,5 @@ Cyno = a cyno generator in a high slot; ozone = Liquid Ozone aboard">{{ total }}
 </script>
 <script src="/static/tables.js?v={{ ASSET_V }}"></script>
 </div>
+{{ clip_script() }}
 {% endblock %}

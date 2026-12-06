@@ -29,6 +29,8 @@ GAP = timedelta(minutes=20)
 OPEN = ("new", "accepted", "hauling")
 CODE_ALPHABET = "ABCDEFGHJKMNPQRSTUVWXYZ23456789"     # no 0/O, 1/I/L
 INBOX_DAYS = 30
+# Accepted in game: dealt with there. With no "take in" it counts as a purchase, so it leaves the inbox.
+ACCEPTED = {"finished", "finished_issuer", "finished_contractor"}
 
 
 # ------------------------------------------------------------------ intake
@@ -215,11 +217,13 @@ def regroup(db: Session, corp_id: int | None, allowed: set[str]) -> int:
 
 def inbox(db: Session, corp_id: int | None, allowed: set[str]) -> list[Contract]:
     """Item exchanges to the corp that aren't in a job and weren't dismissed: paid ones,
-    and ones from requesters not on the allowed list. Last INBOX_DAYS days."""
+    and ones from requesters not on the allowed list. Last INBOX_DAYS days. A contract that
+    has been accepted in game is not waiting for anything: it drops out (a purchase)."""
     since = utcnow() - timedelta(days=INBOX_DAYS)
     rows = db.scalars(select(Contract).where(
         Contract.type == "item_exchange", Contract.job_id.is_(None),
         Contract.haul_mark.is_(None), Contract.date_issued >= since,
+        Contract.status.not_in(ACCEPTED),
     ).order_by(Contract.date_issued.desc())).unique().all()
     return [c for c in rows if not (corp_id and c.issuer_corp_id == corp_id)
             and not is_withdrawn(c) and not wanted(c, corp_id, allowed)]

@@ -99,13 +99,13 @@ An item in several stockpiles shows all together; open it to set each one">Min /
     <section class="fold open" data-fold="mat-{{ scope }}-{{ group | lower | replace(' ', '-') }}">
       <button type="button" class="fold-head">
         <svg class="fold-chev" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 6l6 6-6 6"/></svg>
-        <span class="fold-title">{{ group }}</span><span class="pill small">{{ lines | length }}</span>
+        <span class="fold-title">{{ group }}</span><span class="pill small fold-n">{{ lines | length }}</span>
         <span class="fold-isk {{ 'hot' if share >= 0.25 }}" data-tip="{{ (share * 100) | round(1) }}% of everything listed">
           <span class="fi-bar"><span style="width:{{ (gv / top * 100) if top else 0 }}%"></span></span>
           <strong>{{ gv | isk }}</strong></span>
         {% set short = lines | selectattr('short') | list %}{% set over = lines | selectattr('excess') | list %}
-        {% if short %}<span class="pill warn small shop-only">{{ short | length }} below min</span>{% endif %}
-        {% if over %}<span class="pill info small shop-only">{{ over | length }} above max</span>{% endif %}
+        <span class="fold-flags">{% if short %}<span class="pill warn small shop-only">{{ short | length }} below min</span>{% endif %}
+        {% if over %}<span class="pill info small shop-only">{{ over | length }} above max</span>{% endif %}</span>
       </button>
       <div class="fold-body">
         <table class="sortable mat-table">

@@ -327,7 +327,7 @@
 .hud .fitwin .fw-x { background: none; border: 0; color: #9aa0a8; font-size: 1rem; cursor: pointer; }
 .hud .fitwin .fw-body { display: grid; grid-template-columns: 480px 1fr; gap: 1.2rem; align-items: start; }
 .hud .fitwin .fw-ring { position: relative; width: 480px; height: 480px; border: 2px solid #2c3036; border-radius: 50%; background: radial-gradient(circle, #1d3140 0%, #0c1218 70%); }
-.hud .fitwin .fw-ship { position: absolute; left: 75px; top: 75px; width: 330px; height: 330px; border-radius: 50%; object-fit: cover; }
+.hud .fitwin .fw-ship { position: absolute; left: 48px; top: 48px; width: 384px; height: 384px; border-radius: 50%; object-fit: cover; }
 .hud .fitwin .fw-slot { position: absolute; width: 32px; height: 32px; margin: -16px 0 0 -16px; border: 1px solid #4a5563; border-radius: 6px; background: #151b22; display: flex; align-items: center; justify-content: center; }
 .hud .fitwin .fw-slot:hover { border-color: var(--hud-cyan, #38bdf8); box-shadow: 0 0 10px rgba(56, 189, 248, .4); }
 .hud .fitwin .fw-slot img { display: block; }
@@ -369,3 +369,24 @@
 .hud .pp-col b { font-weight: 600; } .hud .pp-col span { color: var(--hud-dim); }
 .hud .pp-col.soon { border-color: rgba(245, 158, 11, .6); } .hud .pp-col.stopped { border-color: rgba(248, 113, 113, .7); } .hud .pp-col.stopped span { color: var(--hud-red); }
 .hud .pp-none { color: var(--hud-dim); font-size: .8rem; }
+
+/* Assets: item table stays inside its frame (fixed columns, long names end in …) */
+.hud.flat table.assets-table { table-layout: fixed; width: 100%; }
+.hud.flat table.assets-table th:nth-child(2) { width: 9.5rem; }
+.hud.flat table.assets-table th:nth-child(3) { width: 6rem; }
+.hud.flat table.assets-table th:nth-child(4) { width: 36%; }
+.hud.flat table.assets-table td:first-child { overflow: hidden; text-overflow: ellipsis; }
+.hud.flat table.assets-table td .tip { display: flex; align-items: center; gap: .4rem; max-width: 100%; }
+.hud.flat table.assets-table td .tip .wn { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.hud.flat table.assets-table td .tip .pill { flex: none; }
+/* Copy list: the same quiet blue as the sidebar highlight, with the .txt download beside it */
+.hud .items-filter .export-pair { display: inline-flex; align-items: center; gap: .4rem; flex: none; }
+.hud .items-filter .clip button.primary, .hud .items-filter a.txt-link { background: linear-gradient(135deg, rgba(56, 189, 248, .22), rgba(56, 189, 248, .06));
+  border: 1px solid rgba(56, 189, 248, .55); color: var(--hud-cyan); font-weight: 600; box-shadow: none; }
+.hud .items-filter a.txt-link { display: inline-flex; align-items: center; padding: .42rem .7rem; border-radius: 8px; font-size: .85rem; text-decoration: none; }
+.hud .items-filter .clip button.primary:hover, .hud .items-filter a.txt-link:hover { filter: none; background: rgba(56, 189, 248, .3); }
+
+/* Jump clone state: just a small round symbol, green when a jump is available, red when not */
+.hud .jump-ico { display: inline-flex; align-items: center; justify-content: center; width: 20px; height: 20px; padding: 0; border-radius: 50%; font-size: .8rem; line-height: 1; vertical-align: middle; margin-left: .3rem; }
+.hud .fitwin .fw-copies { display: inline-flex; gap: .5rem; }
+.hud .fitwin .fw-copies .clip { display: inline-flex; }
