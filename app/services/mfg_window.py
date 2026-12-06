@@ -16,7 +16,6 @@ from __future__ import annotations
 
 from datetime import datetime, timezone
 
-from app.services import mfg_calc as calc
 
 WINDOW_DAYS = 30
 

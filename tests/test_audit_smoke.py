@@ -299,3 +299,92 @@ def test_a_failed_token_refresh_that_is_not_a_revocation_keeps_the_token(db, mon
         asyncio.run(esi_client.access_token(db, 7))
     assert e.value.status == 503
     assert db.get(EsiToken, 7).is_valid is True               # still good: retried next sync
+
+
+# ------------------------------------------------------------------ speed
+
+def _count_queries(fn) -> int:
+    from sqlalchemy import event
+    from app.db import engine
+    seen = [0]
+
+    def on_execute(*_a):
+        seen[0] += 1
+    event.listen(engine, "before_cursor_execute", on_execute)
+    try:
+        fn()
+    finally:
+        event.remove(engine, "before_cursor_execute", on_execute)
+    return seen[0]
+
+
+def test_the_contract_list_does_not_query_once_per_row(client, seeded):
+    """Each row shows its customer; that used to be one extra query per contract."""
+    from app.services.contract_sync import store_batch
+    from tests.test_contract_sync import CORP, raw_contract
+
+    def add(first: int, n: int) -> None:
+        store_batch(seeded, CORP, [raw_contract(contract_id=first + i, issuer_id=90000100 + first + i)
+                                   for i in range(n)], {})
+        seeded.commit()
+    add(2000, 5)
+    url = "/contracts?view=active&kind=courier"
+    assert "/contracts/2000" in client.get(url).text          # the rows really are on the page
+    few = _count_queries(lambda: client.get(url))
+    add(3000, 40)
+    many = _count_queries(lambda: client.get(url))
+    assert many <= few + 3, f"{few} queries for 5 contracts, {many} for 45"
+
+
+def test_system_search_reads_the_map_once_and_notices_a_new_import(db):
+    from app.models import MapSystem
+    from app.services import jump
+    _world(db)
+    names = lambda q: [h["name"] for h in jump.search_systems(db, q)]  # noqa: E731
+    assert names("ac2e") == ["AC2E-3"] and names("cn4") == ["C-N4OD"] and names("") == []
+    hit = jump.search_systems(db, "h")[0]
+    assert hit == {"name": "H", "region": "Fountain", "sec": 0.7, "cyno": False}
+    assert _count_queries(lambda: names("a")) == 1            # only the fingerprint, not the table
+    db.add(MapSystem(system_id=99, name="Zzz-9", constellation_id=1, region_id=1, region_name="Fountain",
+                     security=-0.5, x=0.0, y=0.0, z=0.0))
+    db.commit()
+    assert names("zzz") == ["Zzz-9"]                          # a changed map is seen straight away
+    jump.clear_system_index()
+    assert names("zzz") == ["Zzz-9"]
+
+
+def test_group_names_are_cached_until_the_next_import(db):
+    from app.models.manufacturing import SdeCategory, SdeGroup
+    from app.services import mfg
+    assert mfg.group_names(db) == {} and mfg.category_names(db) == {}
+    db.add(SdeCategory(category_id=6, name="Ship"))
+    db.add(SdeGroup(group_id=485, name="Dreadnought", category_id=6))
+    db.commit()
+    assert mfg.group_names(db) == {485: "Dreadnought"}        # an empty answer was not remembered
+    assert mfg.category_names(db) == {6: "Ship"}
+    assert _count_queries(lambda: mfg.group_names(db)) == 0
+    mfg.clear_caches()
+    assert _count_queries(lambda: mfg.group_names(db)) > 0
+
+
+def test_the_index_migration_matches_the_models_and_reverses(tmp_path):
+    import sqlite3
+    from tests.test_migrations import alembic
+    wanted = {"ix_notifications_status": "notifications", "ix_contracts_type_status": "contracts",
+              "ix_contracts_completed": "contracts", "ix_assets_location_id": "assets",
+              "ix_locations_system_id": "locations"}
+
+    def indexes() -> set[str]:
+        with sqlite3.connect(tmp_path / "conserve-mass.db") as con:
+            return {r[0] for r in con.execute("SELECT name FROM sqlite_master WHERE type='index'")}
+    alembic(tmp_path, "upgrade", "head")
+    assert set(wanted) <= indexes()
+    from app import models  # noqa: F401
+    from app.db import Base
+    for name, table in wanted.items():                        # the models declare the same ones
+        assert name in {i.name for i in Base.metadata.tables[table].indexes}, name
+    alembic(tmp_path, "downgrade", "0044_cherry_history")
+    assert not set(wanted) & indexes()
+    alembic(tmp_path, "upgrade", "head")
+    alembic(tmp_path, "upgrade", "head")                      # again: nothing to do
+    assert set(wanted) <= indexes()

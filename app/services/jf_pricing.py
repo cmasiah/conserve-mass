@@ -429,7 +429,6 @@ def quote_jobs(db, jobs: list[tuple], *, pilots: list | None = None, contract_ty
     or {"error": ...}."""
     if not ENABLE_JF_PRICING_ENGINE:
         return None
-    from dataclasses import replace
     from app.services import haul_plan as hp
     base = _find(db, home if home is not None else HOME_SYSTEM)
     if base is None:

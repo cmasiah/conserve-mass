@@ -45,6 +45,8 @@ class Contract(Base):
     __table_args__ = (
         Index("ix_contracts_status_issued", "status", "date_issued"),
         Index("ix_contracts_issuer", "issuer_id"),
+        Index("ix_contracts_type_status", "type", "status"),
+        Index("ix_contracts_completed", "date_completed"),
     )
 
     contract_id: Mapped[int] = mapped_column(BigInteger, primary_key=True, autoincrement=False)
@@ -89,7 +91,9 @@ class Contract(Base):
     last_seen_at: Mapped[datetime] = mapped_column(UTCDateTime, default=utcnow)
     raw_json: Mapped[str | None] = mapped_column(Text)
 
-    customer: Mapped[Customer] = relationship(back_populates="contracts")
+    # Joined like the two locations: lists show the customer on every row, and one query per
+    # row adds up (a 300-row page was 300 extra queries).
+    customer: Mapped[Customer] = relationship(back_populates="contracts", lazy="joined")
     start_location = relationship("Location", foreign_keys=[start_location_id], lazy="joined")
     end_location = relationship("Location", foreign_keys=[end_location_id], lazy="joined")
     events: Mapped[list["ContractEvent"]] = relationship(

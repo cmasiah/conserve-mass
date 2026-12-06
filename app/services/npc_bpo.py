@@ -6,7 +6,7 @@ jumps from home); results are kept for a few hours so the page doesn't keep aski
 import asyncio
 import time
 
-from sqlalchemy import func, select
+from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app.esi import client as esi

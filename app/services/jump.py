@@ -14,6 +14,7 @@ import heapq
 import json
 import logging
 import math
+import time
 from dataclasses import dataclass, field, replace
 from datetime import datetime
 
@@ -167,6 +168,7 @@ async def import_map(concurrency: int = 12) -> int:
             _set_json(db, "jump:map_status", {"state": "done", "finished": utcnow().isoformat(),
                                               "total": len(ids)})
         _GRAPHS.clear()
+        clear_system_index()
         with session_scope() as db:
             need_gates = db.query(MapGate).count() == 0
         if need_gates:
@@ -1581,6 +1583,29 @@ def _squash(s: str) -> str:
     return "".join(ch for ch in s.lower() if ch.isalnum())
 
 
+# The system list for the search box: static data, so it is read once and kept. A cheap
+# fingerprint of the table (how many systems, which ids) is checked on every search, so a
+# new map import is picked up at once; the time limit is only a backstop.
+SYSTEM_INDEX_TTL = 600
+_SYSTEM_INDEX: dict = {}
+
+
+def clear_system_index() -> None:
+    _SYSTEM_INDEX.clear()
+
+
+def _system_index(db: Session) -> list[tuple[str, str, str, float, bool]]:
+    """[(letters-only name, name, region, security, can a jump end here)] for every system."""
+    mark = tuple(db.execute(select(func.count(MapSystem.system_id), func.max(MapSystem.system_id),
+                                   func.sum(MapSystem.system_id))).one())
+    now = time.monotonic()
+    if _SYSTEM_INDEX.get("mark") != mark or now - _SYSTEM_INDEX.get("at", 0.0) > SYSTEM_INDEX_TTL:
+        rows = [(_squash(s.name), s.name, s.region_name or "", round(s.security, 1), can_cyno(s))
+                for s in db.scalars(select(MapSystem))]
+        _SYSTEM_INDEX.update(mark=mark, at=now, rows=rows)
+    return _SYSTEM_INDEX["rows"]
+
+
 def search_systems(db: Session, q: str, limit: int = 12) -> list[dict]:
     """Fuzzy: exact > starts with > contains > letters in order (ignores dashes/case).
     'ac2e' finds AC2E-3; 'jta' finds Jita."""
@@ -1588,8 +1613,8 @@ def search_systems(db: Session, q: str, limit: int = 12) -> list[dict]:
     if not q:
         return []
     scored = []
-    for s in db.scalars(select(MapSystem)):
-        n = _squash(s.name)
+    for row in _system_index(db):
+        n = row[0]
         if n == q:
             rank = 0
         elif n.startswith(q):
@@ -1601,7 +1626,7 @@ def search_systems(db: Session, q: str, limit: int = 12) -> list[dict]:
             if not all(ch in it for ch in q):
                 continue
             rank = 3
-        scored.append((rank, len(n), s))
-    scored.sort(key=lambda x: (x[0], x[1], x[2].name))
-    return [{"name": s.name, "region": s.region_name or "", "sec": round(s.security, 1),
-             "cyno": can_cyno(s)} for _r, _l, s in scored[:limit]]
+        scored.append((rank, len(n), row[1], row))
+    scored.sort(key=lambda x: x[:3])
+    return [{"name": name, "region": region, "sec": sec, "cyno": cyno}
+            for _r, _l, _n, (_sq, name, region, sec, cyno) in scored[:limit]]

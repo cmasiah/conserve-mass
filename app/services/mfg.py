@@ -141,6 +141,24 @@ def _groups(db: Session) -> dict[int, tuple[str, int]]:
     return _CACHE["groups"]
 
 
+def group_names(db: Session) -> dict[int, str]:
+    """Every item group's name. Static data: read once, kept until the next import
+    (sde.py clears the caches), so pages don't re-read the table. Do not mutate."""
+    if "group_names" not in _CACHE:
+        names = {gid: name for gid, (name, _cat) in _groups(db).items()}
+        if not names:               # nothing imported yet: don't remember an empty answer
+            _CACHE.pop("groups", None)
+            _CACHE.pop("cats", None)
+            return names
+        _CACHE["group_names"] = names
+    return _CACHE["group_names"]
+
+
+def category_names(db: Session) -> dict[int, str]:
+    """Every item category's name, cached with group_names. Do not mutate."""
+    return _CACHE["cats"] if group_names(db) else {}
+
+
 def _cat_name(db: Session, cid: int | None) -> str:
     _groups(db)
     return _CACHE["cats"].get(cid or 0, "")
@@ -1338,7 +1356,6 @@ def hub_compare(db: Session, res: Result, data: dict) -> list[dict]:
     default = s["build_hub"] if not data.get("build_hub") else data["build_hub"]
     moved = res.build_in or {}
     out = []
-    finals = {r["type_id"] for r in data["rows"]}
     for st in res.before.steps:
         if st.recipe.activity == "reaction" or not st.eiv:
             continue

@@ -17,7 +17,7 @@ from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 from app.db import utcnow
-from app.models import CherryBox, CherryItem, SdeGroup, SdeProduct, SdeType, Setting
+from app.models import CherryBox, CherryItem, SdeProduct, SdeType, Setting
 
 CATS_KEY = "cherry:cats"                # {category: [keywords]}
 ITEM_CAT_KEY = "cherry:itemcat"         # {type_id: category}
@@ -162,6 +162,11 @@ def toggle_mute_cat(db: Session, key: str) -> bool:
 
 
 # ------------------------------------------------------------------ names
+
+def _group_names(db: Session) -> dict[int, str]:
+    from app.services import mfg       # imported late: mfg pulls in most of the app
+    return mfg.group_names(db)
+
 
 def type_names(db: Session, type_ids: set[int]) -> dict[int, str]:
     from app.services.assets import type_names as _tn
@@ -317,7 +322,7 @@ def hull_groups(db: Session) -> list[dict]:
     rows = _rows(db)
     ded = _deductions(db)
     known = {int(x) for x in _get(db, KNOWN_KEY, [])}
-    groups = {g.group_id: g.name for g in db.scalars(select(SdeGroup))}
+    groups = _group_names(db)
     # every capital hull that can be built, so ones we've never held show as 0 too
     want_groups = {g for _l, gs in HULL_CLASSES for g in gs} - NOT_LISTED_UNOWNED
     gids = {gid for gid, n in groups.items() if n in want_groups}
@@ -434,7 +439,7 @@ def parts(db: Session) -> list[dict]:
     made = dict(db.execute(select(SdeProduct.blueprint_type_id, SdeProduct.type_id)
                            .where(SdeProduct.activity == "manufacturing", SdeProduct.blueprint_type_id.in_(ids))).all()) if ids else {}
     types = {t.type_id: t for t in db.scalars(select(SdeType).where(SdeType.type_id.in_(ids | set(made.values()))))}
-    gnames = {g.group_id: g.name for g in db.scalars(select(SdeGroup))}
+    gnames = _group_names(db)
     out = []
     for t in ids:
         name = names.get(t, f"Type {t}")

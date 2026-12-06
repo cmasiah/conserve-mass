@@ -66,7 +66,7 @@ Checked and found sound (no change needed):
 
 ### Code quality
 
-- Unused imports/variables reported by pyflakes in 11 modules; an f-string with no placeholders; an unreachable `return` in `advertised_rate_card`.
+- Unused imports/variables reported by pyflakes in 11 modules; an f-string with no placeholders.
 - Duplicated logic is limited: freight quoting is already shared between web and bot through `services/freight.py`; the remaining duplicate is the group-name lookup (P4).
 - No float money bugs beyond B5: ISK values are rounded to cents at the edges (`_money`), material maths uses `ceil(round(x, 2))`.
 - No blocking network calls on the event loop (all HTTP is `httpx.AsyncClient`); disk work for backups and icon pruning already runs in threads.

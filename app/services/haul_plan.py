@@ -559,7 +559,6 @@ def plan_tour(db: Session, o: Options) -> dict | None:
     lit: list[int] = []
     t = 0.0
     n = 0
-    aboard_total = 0.0
     onboard: dict[int, float] = {}                # item index -> m3 aboard
     pre: list[dict] = []
     pre_legs: list = []

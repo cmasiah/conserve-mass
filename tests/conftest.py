@@ -14,8 +14,10 @@ def db():
     from app.db import Base, SessionLocal, engine
     from app.models import Corporation
 
-    from app.services import prefs
+    from app.services import jump, mfg, prefs
     prefs.invalidate()
+    jump.clear_system_index()       # in-memory lookups must not outlive a test's database
+    mfg.clear_caches()
     Base.metadata.drop_all(engine)
     Base.metadata.create_all(engine)
     session = SessionLocal()

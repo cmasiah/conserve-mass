@@ -25,7 +25,7 @@ from app.services.backup import run_backup
 from app.services.customers import FINISHED, customer_stats
 from app.services import characters as char_svc, corps as corps_svc, home as home_svc, sync_info, updater, version
 from app.services import structures as structures_svc
-from app.services.notifier import cancel_for_subject, enqueue, group_for_display
+from app.services.notifier import cancel_for_subject, enqueue
 from app.web.templating import flash, render
 
 router = APIRouter(dependencies=[Depends(require_user)])
@@ -191,7 +191,7 @@ def contract_window(request: Request, contract_id: int, db: Session = Depends(ge
     import json as _json
 
     from app.models import Corporation, EntityName
-    from app.models.manufacturing import SdeCategory, SdeGroup, SdeType
+    from app.models.manufacturing import SdeType
     c = db.get(Contract, contract_id)
     if not c:
         raise HTTPException(404)
@@ -213,8 +213,9 @@ def contract_window(request: Request, contract_id: int, db: Session = Depends(ge
     items = []
     tids = {i.type_id for i in c.items}
     types = {t.type_id: t for t in db.scalars(select(SdeType).where(SdeType.type_id.in_(tids)))} if tids else {}
-    groups = {g.group_id: g.name for g in db.scalars(select(SdeGroup))} if tids else {}
-    cats = {x.category_id: x.name for x in db.scalars(select(SdeCategory))} if tids else {}
+    from app.services import mfg as mfg_svc
+    groups = mfg_svc.group_names(db) if tids else {}
+    cats = mfg_svc.category_names(db) if tids else {}
     from app.services.assets import type_names
     names = type_names(db, tids) if tids else {}
     for i in c.items:
@@ -226,7 +227,7 @@ def contract_window(request: Request, contract_id: int, db: Session = Depends(ge
                       "value": (i.unit_value or 0) * i.quantity})
     got = [i for i in items if i["included"]]
     give = [i for i in items if not i["included"]]
-    title = (f"[Multiple Items]" if len(got) + len(give) > 1 else
+    title = ("[Multiple Items]" if len(got) + len(give) > 1 else
              (f"{(got or give)[0]['name']}" if got or give else "[Item Exchange]"))
     return render(request, "contract_window.html", c=c, avail=avail, contractor=an or (corp.name if corp else ""),
                   got=got, give=give, title=title, now=utcnow())
@@ -345,7 +346,7 @@ CHAR_TABS = (("list", "Characters"), ("implants", "Implants"), ("skills", "Skill
 
 def sso_catalog() -> list[dict]:
     """The two boxes on the Add characters panel."""
-    from app.esi.sso import PROFILE_CATALOG, full_scopes
+    from app.esi.sso import full_scopes
     blurbs = {"personal": "Any corp, no roles needed. Reads only the character's own data.",
               "industry": "Member access plus the corp's contracts, jobs, blueprints and hangars. "
                           "Needs in-game roles."}
