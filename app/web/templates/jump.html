@@ -366,7 +366,7 @@
   <form method="post" action="/jump/pilots/{{ p.character_id }}" class="card pilot-card">
     <input type="hidden" name="csrf" value="{{ csrf }}">
     <div class="pilot-head">
-      <img src="https://images.evetech.net/characters/{{ p.character_id }}/portrait?size=64" width="40" height="40" alt="">
+      <img src="/img/characters/{{ p.character_id }}/portrait?size=64" width="40" height="40" alt="">
       <div><strong>{{ p.name }}</strong><div class="small muted">{{ p.ship_name or 'No ship picked' }}{% if p.fit_source == 'assets' %} · {{ fit_text({'economizer': p.economizers, 'ore': p.ore, 't2': p.t2}) }}{% endif %}</div>
         <div class="small">{% if live.get(p.character_id) %}{{ live_line(live.get(p.character_id)) }}
           {%- elif not loc_scope[p.character_id] %}<span class="muted">Location not shared ·</span>

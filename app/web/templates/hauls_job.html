@@ -61,7 +61,7 @@
       <div class="pk-main"{% if note %} title="{{ note }}"{% endif %}>
         <span class="pk-ic">
           <span class="pk-badge" aria-hidden="true">✓</span>
-          {% if p.type_id %}<img src="https://images.evetech.net/types/{{ p.type_id }}/render?size=64" width="37" height="37" alt="" loading="lazy" onerror="this.onerror=null;this.style.visibility='hidden'">{% else %}<span class="pk-ph">⬡</span>{% endif %}
+          {% if p.type_id %}<img src="/img/types/{{ p.type_id }}/render?size=64" width="37" height="37" alt="" loading="lazy" onerror="this.onerror=null;this.style.visibility='hidden'">{% else %}<span class="pk-ph">⬡</span>{% endif %}
           <span class="pk-count {{ 'ok' if p.accepted == (p.contracts | length) }}" title="{{ p.accepted }} of {{ p.contracts | length }} contracts accepted">{{ p.accepted }}/{{ p.contracts | length }}</span>
         </span>
         <span class="pk-text">

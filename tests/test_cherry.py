@@ -171,6 +171,7 @@ def test_own_categories_beat_the_component_group_and_t2_products_get_their_own(d
     assert cc("Ladar-FTL Interlink Communicator", "Advanced Capital Construction Components") == "FTLs"
     assert cc("Neurolink Protection Cell", "Capital Construction Components") == cherry.NEURO
     assert cc("Capital Thermonuclear Trigger Unit", "Advanced Capital Construction Components") == cherry.T2_PROD
+    assert cc("Capital Core Temperature Regulator", "Advanced Capital Construction Components") == "Core Temps, Life & Autos"
     assert cc("Capital Armor Plates", "Advanced Capital Construction Components") == cherry.T2_PROD
     assert cc("Capital Jump Drive", "Capital Construction Components") == cherry.COMPONENTS
 
@@ -271,7 +272,7 @@ def test_missing_and_low_filters_and_missing_sorted_first(db, client, sde):
                 follow_redirects=False)
     page = client.get("/cherry").text
     assert 'data-pane-id="cherry-alerts"' in page and 'data-mute="hull:' in page
-    assert 'data-band="3"' in page and 'data-band="2"' in page and 'data-band="1"' in page
+    assert 'data-band="0"' in page and 'data-band="3"' in page and 'data-band="2"' in page and 'data-band="1"' in page
     assert "Component copies" in page and ">Containers</span><span class=\"k-v\"" not in page
     assert re.search(r'class="ch-tile[^>]*data-tid="\d+" data-n="\d+"', page)        # tiles carry id and count for the live totals
     assert 'data-filter="miss"' in page and 'data-filter="low"' in page

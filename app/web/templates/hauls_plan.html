@@ -95,7 +95,7 @@
         <input type="hidden" name="shown" value="{{ s.key }}"><input type="checkbox" name="stop" value="{{ s.key }}" {{ 'checked' if on }} class="pk-cb">
         <span class="pk-ic">
           <span class="pk-badge" aria-hidden="true">✓</span>
-          {% if s.type_id %}<img src="https://images.evetech.net/types/{{ s.type_id }}/render?size=64" width="37" height="37" alt="" loading="lazy" onerror="this.onerror=null;this.style.visibility='hidden'">{% else %}<span class="pk-ph">⬡</span>{% endif %}
+          {% if s.type_id %}<img src="/img/types/{{ s.type_id }}/render?size=64" width="37" height="37" alt="" loading="lazy" onerror="this.onerror=null;this.style.visibility='hidden'">{% else %}<span class="pk-ph">⬡</span>{% endif %}
           {% if s.contracts %}<span class="pk-count {{ 'ok' if not s.unaccepted }}" title="{{ got }} of {{ s.contracts | length }} contracts accepted">{{ got }}/{{ s.contracts | length }}</span>{% endif %}
         </span>
         <span class="pk-text">

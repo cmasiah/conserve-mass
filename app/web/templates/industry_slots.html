@@ -109,7 +109,7 @@
   <tbody>
   {% for r in rows %}
     <tr>
-      <td><img src="https://images.evetech.net/characters/{{ r.character.character_id }}/portrait?size=32" width="24" height="24" style="border-radius:50%;vertical-align:middle" alt="">
+      <td><img src="/img/characters/{{ r.character.character_id }}/portrait?size=32" width="24" height="24" style="border-radius:50%;vertical-align:middle" alt="">
         {{ r.character.name }}</td>
       <td>{{ slotcell(r, 'manufacturing') }}</td>
       <td>{{ slotcell(r, 'reactions') }}</td>

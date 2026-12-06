@@ -29,8 +29,8 @@
   <div class="ore-kpi"><span class="k-l">Component copies</span><span class="k-v">{{ '{:,}'.format(n_comp) }}</span></div>
   <div class="ore-kpi"><span class="k-l">Part types</span><span class="k-v">{{ n_parts }}</span></div>
   <div class="ore-kpi ch-trio">
-    <span class="k-l neg">Low</span><span class="k-l ch-o">Warn</span><span class="k-l ch-y">Attention</span>
-    <span class="k-v neg" data-band="3">{{ n_b3 }}</span><span class="k-v ch-o" data-band="2">{{ n_b2 }}</span><span class="k-v ch-y" data-band="1">{{ n_b1 }}</span></div>
+    <span class="k-l neg">Out</span><span class="k-l ch-r">Low</span><span class="k-l ch-o">Warn</span><span class="k-l ch-y">Attention</span>
+    <span class="k-v neg" data-band="0">{{ n_out }}</span><span class="k-v ch-r" data-band="3">{{ n_b3 }}</span><span class="k-v ch-o" data-band="2">{{ n_b2 }}</span><span class="k-v ch-y" data-band="1">{{ n_b1 }}</span></div>
 </section>
 
 <div class="ch-wrap" id="ch-wrap" data-size="large">
@@ -52,8 +52,8 @@
   <div class="ch-cat-body"><div class="ch-grid">
   {% for h in g.hulls %}
     <div class="ch-tile hull b{{ h.band }}{{ ' miss' if h.count == 0 and not h.muted }}{{ ' lowish' if h.count and h.band }}"{% if h.advanced %} data-adv{% endif %} data-tid="{{ h.type_id }}" data-n="{{ h.count }}" data-st="{{ '' if h.muted else ('miss' if h.count == 0 else ('low' if h.band else '')) }}" data-name="{{ h.name | lower }}" data-tip="{{ h.name }}{% if h.state != 'never' %} · {{ h.count }} cop{{ 'ies' if h.count != 1 else 'y' }}{% endif %}{% if h.originals %} · {{ h.originals }} original{{ 's' if h.originals != 1 }}{% endif %}{% if h.contracted %} · {{ h.contracted }} on contract{% endif %}{% for b, n in h.boxes[:8] %}&#10;{{ b }}: {{ n }}{% endfor %}">
-      {% if h.state == 'out' %}<span class="ch-flag b3" data-tip="Stock levels low">out</span>{% elif h.state == 'low' %}<span class="ch-flag b3" data-tip="Stock levels low">{{ 'last one' if h.count == 1 else 'low' }}</span>{% elif h.band == 2 %}<span class="ch-flag b2" data-tip="Stock levels low">Warn</span>{% elif h.band == 1 %}<span class="ch-flag b1 badge" data-tip="Stock levels low">!</span>{% endif %}
-      <span class="nm">{{ h.name }}</span><img src="https://images.evetech.net/types/{{ h.type_id }}/icon?size=64" alt="" loading="lazy"><span class="n">{{ h.count }}</span>
+      {% if h.state == 'out' %}<span class="ch-flag out" data-tip="Stock levels low">out</span>{% elif h.state == 'low' %}<span class="ch-flag b3" data-tip="Stock levels low">{{ 'last one' if h.count == 1 else 'low' }}</span>{% elif h.band == 2 %}<span class="ch-flag b2" data-tip="Stock levels low">Warn</span>{% elif h.band == 1 %}<span class="ch-flag b1 badge" data-tip="Stock levels low">!</span>{% endif %}
+      <span class="nm">{{ h.name }}</span><img src="/img/types/{{ h.type_id }}/icon?size=64" alt="" loading="lazy" decoding="async"><span class="n">{{ h.count }}</span>
       <span class="loc">{% for b, n in h.boxes %}<i>{{ b }} · {{ n }}</i>{% else %}<i>not in any container</i>{% endfor %}</span>
     </div>
   {% endfor %}
@@ -67,8 +67,8 @@
   <div class="ch-cat-body"><div class="ch-grid">
   {% for p in g.rows %}
     <div class="ch-tile b{{ p.band }}{{ ' miss' if p.have == 0 and not p.muted }}{{ ' lowish' if p.have and p.band }}" data-tid="{{ p.type_id }}" data-n="{{ p.have }}" data-st="{{ '' if p.muted else ('miss' if p.have == 0 else ('low' if p.band else '')) }}" data-name="{{ p.name | lower }}" data-tip="{{ p.name }}{% for b, n in p.boxes[:8] %}&#10;{{ b }}: {{ '{:,}'.format(n) }}{% endfor %}">
-      {% if p.band == 3 %}<span class="ch-flag b3" data-tip="Stock levels low">{{ 'out' if p.have == 0 else 'low' }}</span>{% elif p.band == 2 %}<span class="ch-flag b2" data-tip="Stock levels low">Warn</span>{% elif p.band == 1 %}<span class="ch-flag b1 badge" data-tip="Stock levels low">!</span>{% endif %}
-      <span class="nm">{{ p.name | replace(' Blueprint', '') }}</span><img src="https://images.evetech.net/types/{{ p.type_id }}/{{ 'bpc' if p.bp else 'icon' }}?size=64" alt="" loading="lazy"><span class="n">{{ '{:,}'.format(p.have) }}</span>
+      {% if p.band == 3 %}<span class="ch-flag {{ 'out' if p.have == 0 else 'b3' }}" data-tip="Stock levels low">{{ 'out' if p.have == 0 else 'low' }}</span>{% elif p.band == 2 %}<span class="ch-flag b2" data-tip="Stock levels low">Warn</span>{% elif p.band == 1 %}<span class="ch-flag b1 badge" data-tip="Stock levels low">!</span>{% endif %}
+      <span class="nm">{{ p.name | replace(' Blueprint', '') }}</span><img src="/img/types/{{ p.type_id }}/{{ 'bpc' if p.bp else 'icon' }}?size=64" alt="" loading="lazy" decoding="async"><span class="n">{{ '{:,}'.format(p.have) }}</span>
       <span class="loc">{% for b, n in p.boxes %}<i>{{ b }} · {{ '{:,}'.format(n) }}</i>{% else %}<i>not in any container</i>{% endfor %}</span>
     </div>
   {% endfor %}
@@ -129,7 +129,7 @@
       <div class="small muted">Out, red, orange or yellow. ✕ silences an item: it leaves the page colours, alerts and reports, and stays under “Leave out” below so you can bring it back.</div>
       <div class="ch-attn-list" id="ch-attn-list">
       {% for a in attention %}
-        <div class="ch-attn b{{ a.band }}" data-tid="{{ a.type_id }}"{% if a.adv %} data-adv{% endif %}>
+        <div class="ch-attn b{{ a.band }}{{ ' out' if a.have == 0 }}" data-tid="{{ a.type_id }}"{% if a.adv %} data-adv{% endif %}>
           <span class="ch-an">{{ a.name }}</span><span class="ch-av">{{ '{:,}'.format(a.have) }}/{{ '{:,}'.format(a.min) }}</span>
           <button type="button" class="ch-attn-x" data-attn-x aria-label="Silence {{ a.name }}">✕</button></div>
       {% else %}<div class="ore-empty">Nothing needs attention.</div>{% endfor %}
@@ -139,7 +139,7 @@
       <div class="ch-mutelist" id="ch-mute-list">
       {% for it in alert_items %}
         <label class="ch-chk" data-name="{{ it.name | lower }}"><input type="checkbox" name="mute_item" value="{{ it.type_id }}" {{ 'checked' if it.type_id in mute.skip }}>
-          <span class="ch-mn">{{ it.name }}</span><span class="ch-mg">{{ it.group }}</span><span class="ch-mc b{{ it.band }}">{{ '{:,}'.format(it.have) }}</span></label>
+          <span class="ch-mn">{{ it.name }}</span><span class="ch-mg">{{ it.group }}</span><span class="ch-mc b{{ it.band }}{{ ' out' if it.have == 0 }}">{{ '{:,}'.format(it.have) }}</span></label>
       {% endfor %}
       </div></div>
     <div class="dock-row"><button class="ore-preset">Save</button></div>
@@ -359,9 +359,10 @@
       if (hideAdv && t.hasAttribute('data-adv')) return;
       if (cnt[t.dataset.st] !== undefined) cnt[t.dataset.st]++;
     });
-    var bands = {1: 0, 2: 0, 3: 0};        // red / orange / yellow tiles, advanced ships hidden when that's switched on
+    var bands = {0: 0, 1: 0, 2: 0, 3: 0};   // 0 = out; 3 = low (red, not out); 2 = warn; 1 = attention. Advanced ships hidden when switched on
     wrap.querySelectorAll('.ch-tile').forEach(function (t) {
       if (hideAdv && t.hasAttribute('data-adv')) return;
+      if (t.dataset.st === 'miss') { bands[0]++; return; }
       var m = /\bb([123])\b/.exec(t.className); if (m) bands[m[1]]++;
     });
     document.querySelectorAll('[data-band]').forEach(function (n) { n.textContent = bands[n.dataset.band]; });
@@ -475,6 +476,17 @@
 })();
 </script>
 <script src="/static/tables.js?v={{ ASSET_V }}"></script>
-<script src="/static/pager.js?v={{ ASSET_V }}"></script>
+<script src="/static/pager.js?v={{ ASSET_V }}">
+// Tile hover text: open toward the side/direction that has room, so it never runs off the screen.
+document.addEventListener('pointerover', function (e) {
+  var t = e.target.closest && e.target.closest('.ch-tile[data-tip]');
+  if (!t) return;
+  var r = t.getBoundingClientRect(), lines = (t.dataset.tip || '').split('\n'), w = 0;
+  lines.forEach(function (l) { w = Math.max(w, l.length); });
+  var tw = Math.min(w * 7.5 + 24, window.innerWidth - 16), th = lines.length * 18 + 16;
+  t.classList.toggle('tip-r', r.left + tw > window.innerWidth - 8 && r.right - tw > 8);
+  t.classList.toggle('tip-up', r.bottom + th + 6 > window.innerHeight - 8 && r.top - th - 6 > 8);
+});
+</script>
 </div>
 {% endblock %}

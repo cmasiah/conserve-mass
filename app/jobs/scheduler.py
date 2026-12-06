@@ -12,6 +12,7 @@ from sqlalchemy.exc import OperationalError
 from app.config import get_settings
 from app.db import is_locked_error
 from app.services.assets import sync_assets
+from app.services import imgcache
 from app.services.backup import run_backup
 from app.services.contract_sync import sync_corporation_contracts
 from app.services.industry import check_job_alerts, sync_blueprints, sync_jobs, sync_skills
@@ -60,6 +61,10 @@ def _guarded(fn):
     return run
 
 
+async def _img_prune_job() -> None:
+    await asyncio.to_thread(imgcache.prune)
+
+
 async def _backup_job() -> None:
     await asyncio.to_thread(run_backup)
 
@@ -70,6 +75,8 @@ def start() -> None:
                       id="contract_sync", next_run_time=datetime.now() + timedelta(seconds=10))
     scheduler.add_job(_guarded(dispatch_pending), IntervalTrigger(seconds=20), id="notify_dispatch")
     scheduler.add_job(_backup_job, CronTrigger(hour=4, minute=17), id="db_backup")
+    scheduler.add_job(_img_prune_job, CronTrigger(hour=4, minute=37), id="img_prune",
+                      next_run_time=datetime.now() + timedelta(seconds=20))
     scheduler.add_job(_guarded(version_job), IntervalTrigger(minutes=30), id="version_check",
                       next_run_time=datetime.now() + timedelta(seconds=30))
     # Industry: staggered first runs so a restart doesn't fire everything at once.

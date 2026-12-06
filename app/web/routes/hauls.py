@@ -653,7 +653,7 @@ async def planner(request: Request, job: int = 0, frm: str = "", to: str = "",
                   picked=picked, pilots_all=profs, use=use, pos=pos, hubs=hubs, dest_choices=_dest_options(db, hubs, sel, dest_id), dest_id=dest_id,
                   job_dest=(first_job.dest_system_id if first_job else None), overridden=bool(picked_dest), multi=bool(not picked_dest and len({s_.drop or dest_id for s_ in sel}) > 1),
                   start=start, end=end, end_id=end_id, data=data, price=price, jfq=jfq, agreed=agreed, first_job=first_job, map_json=map_json,
-                  map_steps=map_steps, sysname=sysname, iso_name={k: v.split()[0] for k, v in __import__('app.services.jump', fromlist=['ISOTOPES']).ISOTOPES.items()}, jf_img="https://images.evetech.net", inc=jsvc.incursions(db), summaries={j.id: hauls.summary(db, j) for j in open_jobs},
+                  map_steps=map_steps, sysname=sysname, iso_name={k: v.split()[0] for k, v in __import__('app.services.jump', fromlist=['ISOTOPES']).ISOTOPES.items()}, jf_img="/img", inc=jsvc.incursions(db), summaries={j.id: hauls.summary(db, j) for j in open_jobs},
                   now=utcnow(), ISOTOPES=jsvc.ISOTOPES)
 
 

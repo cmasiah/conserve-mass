@@ -4,24 +4,24 @@
     <button type="button" class="fw-x" data-fit-close aria-label="Close">✕</button></div>
   <div class="fw-body">
     <div class="fw-ring">
-      <img class="fw-ship" src="https://images.evetech.net/types/{{ r.type_id }}/render?size=512" alt="{{ r.type }}" width="330" height="330">
+      <img class="fw-ship" src="/img/types/{{ r.type_id }}/render?size=512" alt="{{ r.type }}" width="330" height="330">
       {% for s in ring %}
-      <span class="fw-slot fw-{{ s.bank | lower }}" style="left: {{ s.x }}%; top: {{ s.y }}%" data-fw-tip="{{ s.name }}"><img src="https://images.evetech.net/types/{{ s.type_id }}/icon?size=64" width="28" height="28" alt="{{ s.name }}"></span>
-      {% if s.charge %}<span class="fw-slot fw-ammo" style="left: calc({{ s.x }}% + {{ s.charge.dx }}px); top: calc({{ s.y }}% + {{ s.charge.dy }}px)" data-fw-tip="Loaded: {{ s.charge.name }}{% if s.charge.qty > 1 %} ×{{ '{:,}'.format(s.charge.qty) }}{% endif %}"><img src="https://images.evetech.net/types/{{ s.charge.type_id }}/icon?size=32" width="18" height="18" alt="{{ s.charge.name }}"></span>{% endif %}
+      <span class="fw-slot fw-{{ s.bank | lower }}" style="left: {{ s.x }}%; top: {{ s.y }}%" data-fw-tip="{{ s.name }}"><img src="/img/types/{{ s.type_id }}/icon?size=64" width="28" height="28" alt="{{ s.name }}"></span>
+      {% if s.charge %}<span class="fw-slot fw-ammo" style="left: calc({{ s.x }}% + {{ s.charge.dx }}px); top: calc({{ s.y }}% + {{ s.charge.dy }}px)" data-fw-tip="Loaded: {{ s.charge.name }}{% if s.charge.qty > 1 %} ×{{ '{:,}'.format(s.charge.qty) }}{% endif %}"><img src="/img/types/{{ s.charge.type_id }}/icon?size=32" width="18" height="18" alt="{{ s.charge.name }}"></span>{% endif %}
       {% endfor %}
       <div class="fw-value" data-fw-tip="Jita sell: hull + fit + cargo"><span class="muted small">Jita sell</span> <strong>{{ '{:,.0f}'.format(value) }} ISK</strong></div>
     </div>
     <div class="fw-list">
       <h4>Fitted</h4>
       {% for g, items in r.fitted %}<div class="fit-grp"><span class="muted small">{{ g }}</span>
-        {% for t, n, qty in items %}<div class="fw-line"><img src="https://images.evetech.net/types/{{ t }}/icon?size=32" width="22" height="22" alt=""> {{ n }}{% if qty > 1 %} <span class="muted">×{{ qty }}</span>{% endif %}</div>{% endfor %}</div>
+        {% for t, n, qty in items %}<div class="fw-line"><img src="/img/types/{{ t }}/icon?size=32" width="22" height="22" alt=""> {{ n }}{% if qty > 1 %} <span class="muted">×{{ qty }}</span>{% endif %}</div>{% endfor %}</div>
       {% else %}<div class="small muted">Nothing fitted.</div>{% endfor %}
     </div>
   </div>
   <div class="fw-cargo">
     <h4>Cargo &amp; bays</h4>
     {% for g, items in r.carried %}<div class="fit-grp"><span class="muted small">{{ g }}</span>
-      {% for t, n, qty in items %}<div class="fw-line"><img src="https://images.evetech.net/types/{{ t }}/icon?size=32" width="22" height="22" alt=""> {{ n }} <span class="muted">×{{ '{:,}'.format(qty) }}</span></div>{% endfor %}</div>
+      {% for t, n, qty in items %}<div class="fw-line"><img src="/img/types/{{ t }}/icon?size=32" width="22" height="22" alt=""> {{ n }} <span class="muted">×{{ '{:,}'.format(qty) }}</span></div>{% endfor %}</div>
     {% else %}<div class="small muted">Empty holds.</div>{% endfor %}
   </div>
   <div class="fw-foot"><a class="small" href="/industry/assets?site={{ r.site_id }}&container={{ r.item_id }}&ships=show">Open in Assets →</a>

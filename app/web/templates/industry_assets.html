@@ -99,7 +99,7 @@
                   <span class="tl tl-cont {{ 'last' if loop.last }} {{ 'up' if not o_last }}" aria-hidden="true"></span>
                   <span class="pstar">{{ watch_btn(csrf, 'container', c.id, st.name ~ ' › ' ~ c.label, c.watched, here, covered_by=c_cov) }}</span>
                   <a href="{{ link(site=st.id, owner=o.type ~ ':' ~ o.id, division=o.division, container=c.id) }}"
-                     class="{{ 'sel' if container == c.id }}"><img class="cont-icon" src="https://images.evetech.net/types/{{ c.type_id }}/icon?size=32" width="16" height="16" alt="" loading="lazy" onerror="this.remove()"> {{ c.label }}</a>
+                     class="{{ 'sel' if container == c.id }}"><img class="cont-icon" src="/img/types/{{ c.type_id }}/icon?size=32" width="16" height="16" alt="" loading="lazy" onerror="this.remove()"> {{ c.label }}</a>
                   <span class="muted small">{{ c.count }}</span>
                 </div>
               {% endfor %}

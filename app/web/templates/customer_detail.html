@@ -3,7 +3,7 @@
 {% block title %}{{ s.customer.name }} · {{ APP_NAME }}{% endblock %}
 {% block content %}
 <div class="toolbar">
-  <img src="https://images.evetech.net/characters/{{ s.customer.character_id }}/portrait?size=64" width="48" height="48" style="border-radius:50%" alt="">
+  <img src="/img/characters/{{ s.customer.character_id }}/portrait?size=64" width="48" height="48" style="border-radius:50%" alt="">
   <h1 style="margin:0">{{ s.customer.name or s.customer.character_id }}</h1>
   {% if s.customer.corporation_name %}<span class="muted">{{ s.customer.corporation_name }}</span>{% endif %}
   {{ silenced_pill(s.customer) }}

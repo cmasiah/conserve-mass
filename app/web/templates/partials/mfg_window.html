@@ -1,5 +1,5 @@
 {# Money › Window build: stage a whole build for a hub that only opens in a short window. #}
-{% macro ic(tid, size=18) -%}<img class="type-icon" src="https://images.evetech.net/types/{{ tid }}/icon?size=32" width="{{ size }}" height="{{ size }}" alt="" loading="lazy" onerror="this.onerror=null;this.style.visibility='hidden'">{%- endmacro %}
+{% macro ic(tid, size=18) -%}<img class="type-icon" src="/img/types/{{ tid }}/icon?size=32" width="{{ size }}" height="{{ size }}" alt="" loading="lazy" onerror="this.onerror=null;this.style.visibility='hidden'">{%- endmacro %}
 {% set W = window %}
 <section class="card win-card {{ 'win-on' if W }}" id="window">
   <div class="sec-head"><h3>🪟 Window build</h3>
