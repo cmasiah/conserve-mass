@@ -1,0 +1,9 @@
+<div class="inv-src">
+  {% if res.offers %}
+    <strong>NPC sells this original</strong> <span class="dim">· nearest to {{ res.home }}</span>
+    <table class="ore-t" data-nosort><thead><tr><th>Station</th><th>Region</th><th class="num">Jumps</th><th class="num">Price</th><th class="num">For sale</th></tr></thead><tbody>
+      {% for o in res.offers %}<tr><td>{{ o.station }} <span class="dim">· {{ o.system }}</span></td><td class="dim">{{ o.region }}</td>
+        <td class="num">{{ o.jumps if o.jumps is not none else '?' }}</td><td class="num">{{ o.price | isk }}</td><td class="num">{{ '{:,}'.format(o.volume) }}</td></tr>{% endfor %}
+    </tbody></table>
+  {% else %}<span class="dim">{{ res.note }}</span>{% endif %}
+</div>

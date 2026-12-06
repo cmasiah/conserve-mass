@@ -67,27 +67,45 @@ def bpo_gaps(db: Session, limit: int = 60) -> list[dict]:
     return out[:limit]
 
 
-def candidates(db: Session, kind: str) -> list[int]:
-    """Tech I blueprints a preset looks at: every ship with an invention route, or the
-    ones you hold copies/originals of for modules and rigs."""
+def owned_map(db: Session) -> dict[int, str]:
+    """Blueprints you hold, by type: 'BPO' when any original is held, else 'BPC'."""
+    out: dict[int, str] = {}
+    for tid, q in db.execute(select(Blueprint.type_id, Blueprint.quantity)):
+        if q == -1:
+            out[tid] = "BPO"
+        else:
+            out.setdefault(tid, "BPC")
+    return out
+
+
+MAX_CANDIDATES = 250      # keeps a wide scan from taking minutes
+
+
+def candidates(db: Session, kind: str, scope: str = "") -> list[int]:
+    """Tech I blueprints a preset looks at. Ships: every one with an invention route;
+    modules and rigs: the ones you hold. `scope` narrows either: 'mine' (you hold the
+    blueprint), 'not' (you don't), 'all' (no filter)."""
     inv = {bp for bp, _n in adv.invention_blueprints(db)}
+    mine = set(owned_map(db))
+    scope = scope or ("all" if kind == "ships" else "mine")
+    pool = inv & mine if scope == "mine" else (inv - mine if scope == "not" else inv)
     if kind == "ships":
         ships = set(db.scalars(select(SdeType.type_id).where(SdeType.category_id == SHIP_CATEGORY)))
         out = []
-        for bp in inv:
+        for bp in pool:
             rt = adv.route(db, bp)
             if rt and any(t.item_id in ships for t in rt.targets):
                 out.append(bp)
-        return out
-    mine = set(db.scalars(select(Blueprint.type_id)))
-    return sorted(inv & mine)
+        return out[:MAX_CANDIDATES]
+    return sorted(pool)[:MAX_CANDIDATES]
 
 
-async def rank(db_factory, kind: str, basis: str = "jita", limit: int = 12) -> list[dict]:
+async def rank(db_factory, kind: str, basis: str = "jita", limit: int = 20, scope: str = "") -> list[dict]:
     """The best Tech I blueprints to invent from, best expected profit per attempt first.
     "modules" ranks per hour of invention time instead (quick turnover)."""
     with db_factory() as db:
-        bps = candidates(db, kind)
+        bps = candidates(db, kind, scope)
+        held = owned_map(db)
         ids: set[int] = set()
         routes = {bp: adv.route(db, bp) for bp in bps}
         from app.services import mfg
@@ -121,7 +139,7 @@ async def rank(db_factory, kind: str, basis: str = "jita", limit: int = 12) -> l
                              "profit_bpc": o.profit_bpc, "ev": o.ev_attempt, "per_hour": o.ev_attempt / hours,
                              "per_success": o.per_success, "sell_bpc": sell_bpc,
                              "winner": ("Sell BPC" if sell_bpc > o.profit_bpc else "Build") if sell_bpc else "Build",
-                             "owned": ev["owned"]})
+                             "owned": held.get(bp, "")})
     key = "per_hour" if kind == "modules" else "ev"
     rows = [r for r in rows if r[key] > 0]
     rows.sort(key=lambda r: -r[key])

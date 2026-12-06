@@ -302,6 +302,26 @@ def gate_jumps(db: Session, a: int, b: int, limit: int = 80) -> int | None:
     return None
 
 
+def gate_distances(db: Session, a: int, limit: int = 60) -> dict[int, int]:
+    """Stargate jumps from system `a` to every system within `limit` jumps (empty when the
+    gate map has not been downloaded)."""
+    if not _ADJ:
+        for x, y in db.execute(select(MapGate.from_id, MapGate.to_id)):
+            _ADJ.setdefault(x, []).append(y)
+    dist, frontier = {a: 0}, [a]
+    for d in range(1, limit + 1):
+        nxt = []
+        for s in frontier:
+            for t in _ADJ.get(s, ()):
+                if t not in dist:
+                    dist[t] = d
+                    nxt.append(t)
+        frontier = nxt
+        if not frontier:
+            break
+    return dist if len(dist) > 1 else {}
+
+
 # ------------------------------------------------------------------ schematic layout
 
 # The in-game 2D map's positions ("position2D") are only in CCP's static data. Just the one

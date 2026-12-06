@@ -84,3 +84,11 @@
 .ore-hud [data-tip]:hover::after { content: attr(data-tip); position: absolute; left: 0; top: calc(100% + 6px); z-index: 50; white-space: nowrap; padding: .3rem .55rem; background: var(--canvas); color: var(--bone);
   border: 1px solid var(--line); border-radius: 2px; font-size: .8rem; font-family: "JetBrains Mono", ui-monospace, monospace; letter-spacing: 0; text-transform: none; }
 @media (max-width: 1100px) { .ore-hud .ore-cols { grid-template-columns: 1fr; } .ore-hud .ore-kpis { grid-template-columns: repeat(2, 1fr); } }
+
+.ore-hud .inv-scope { margin: 0 0 .6rem; }
+.ore-hud .inv-src { padding: .4rem .6rem .7rem; font-size: .85rem; }
+.ore-hud .src-row td { padding: 0; border: 0; }
+.ore-hud .src-row td:empty { display: none; }
+.ore-hud button.ore-chip { cursor: pointer; }
+.ore-hud .ore-preset.small { padding: .3rem .7rem; font-size: .85rem; }
+.ore-hud .ore-preset[aria-pressed="true"] { border-color: var(--amber); color: var(--amber); background: rgba(245, 158, 11, .12); }
