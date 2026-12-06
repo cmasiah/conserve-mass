@@ -4,7 +4,13 @@ import tempfile
 import pytest
 
 # Must be set before app.db is imported (engine is created at import time).
-os.environ.setdefault("CONFIG_DIR", tempfile.mkdtemp(prefix="cmass-test-"))
+# Under pytest-xdist every worker is its own process and inherits the parent's environment,
+# so a plain setdefault would make them all share one SQLite file: each worker gets a folder
+# of its own. (A serial run has no PYTEST_XDIST_WORKER and keeps the old behaviour.)
+if os.environ.get("PYTEST_XDIST_WORKER"):
+    os.environ["CONFIG_DIR"] = tempfile.mkdtemp(prefix="cmass-test-")
+else:
+    os.environ.setdefault("CONFIG_DIR", tempfile.mkdtemp(prefix="cmass-test-"))
 os.environ.setdefault("TOKEN_ENCRYPTION_KEY", "x2Qx9yN0S2H5nM6b3m3Hk2pZ6x8oYyq0yX9W1kq3l2A=")
 
 
