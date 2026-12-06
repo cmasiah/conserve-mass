@@ -196,3 +196,9 @@
 /* Tile hover that would run off the screen flips to the other side (see the script in cherry.html). */
 .ore-hud .ch-tile.tip-r[data-tip]:hover::after { left: auto; right: 0; }
 .ore-hud .ch-tile.tip-up[data-tip]:hover::after { top: auto; bottom: calc(100% + 6px); }
+
+/* Compact: every flag/badge sits bottom-right under the number, so it never shifts the icon. */
+.ore-hud .ch-wrap[data-size="compact"] .ch-tile { min-height: 52px; }
+.ore-hud .ch-wrap[data-size="compact"] .ch-tile .n { align-self: start; margin-top: .05rem; }
+.ore-hud .ch-wrap[data-size="compact"] .ch-tile .ch-flag,
+.ore-hud .ch-wrap[data-size="compact"] .ch-tile .ch-flag.badge { position: absolute; top: auto; bottom: 4px; right: 8px; grid-column: auto; grid-row: auto; }
