@@ -3,11 +3,11 @@ import asyncio
 
 from fastapi import APIRouter, Depends, Form, Request
 from fastapi.responses import JSONResponse, PlainTextResponse, RedirectResponse
-from sqlalchemy import func, select
+from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app.db import get_db, utcnow
-from app.models import Character, CherryBox, CherryItem
+from app.models import Character
 from app.security import require_csrf, require_user
 from app.services import cherry as svc
 from app.services import imgcache

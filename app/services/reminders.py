@@ -7,7 +7,6 @@ from zoneinfo import ZoneInfo
 
 from sqlalchemy.orm import Session
 
-from app.config import get_settings
 from app.services import prefs
 from app.services.notifier import enqueue
 

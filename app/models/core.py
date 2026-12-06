@@ -6,7 +6,7 @@ Industry modules (jobs, skills, stockpiles) will hang off `characters` and
 from datetime import datetime
 
 from sqlalchemy import (
-    BigInteger, Boolean, Float, ForeignKey, Integer, LargeBinary, String, Text,
+    BigInteger, Boolean, Float, ForeignKey, Index, Integer, LargeBinary, String, Text,
     UniqueConstraint, false, true,
 )
 from sqlalchemy.orm import Mapped, mapped_column, relationship
@@ -101,7 +101,7 @@ class Location(Base):
     location_id: Mapped[int] = mapped_column(BigInteger, primary_key=True, autoincrement=False)
     name: Mapped[str | None] = mapped_column(String(128))
     kind: Mapped[str] = mapped_column(String(16), default="unknown")  # station|structure|unknown
-    system_id: Mapped[int | None] = mapped_column(BigInteger)
+    system_id: Mapped[int | None] = mapped_column(BigInteger, index=True)
     system_name: Mapped[str | None] = mapped_column(String(64))
     security: Mapped[float | None] = mapped_column(Float)
     type_id: Mapped[int | None] = mapped_column(BigInteger)   # station / structure type
@@ -120,7 +120,8 @@ class Notification(Base):
     """Outbox for Discord DMs. UNIQUE(ref, kind) guarantees no duplicate alerts."""
 
     __tablename__ = "notifications"
-    __table_args__ = (UniqueConstraint("ref", "kind", name="uq_notification_ref_kind"),)
+    __table_args__ = (UniqueConstraint("ref", "kind", name="uq_notification_ref_kind"),
+                      Index("ix_notifications_status", "status"))   # the outbox is polled every 20s
 
     id: Mapped[int] = mapped_column(Integer, primary_key=True)
     ref: Mapped[str] = mapped_column(String(64))          # e.g. "contract:212345678"
