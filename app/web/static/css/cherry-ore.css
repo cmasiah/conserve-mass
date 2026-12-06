@@ -143,3 +143,7 @@
 .ore-hud .ch-tile .ch-flag[data-tip]:hover::after { left: auto; right: 0; }
 .ore-hud .ch-tile[data-tip]:has(.ch-flag:hover)::after { display: none; }
 .ore-hud .ch-wrap[data-size="compact"] .ch-tile .ch-flag.badge { grid-column: 2; }
+
+/* Header buttons sit at the right edge: open their hover text leftwards so it isn't cut off */
+.ore-hud .ch-bar-top .spacer ~ [data-tip]:hover::after { left: auto; right: 0; }
+.ore-hud .ch-rep { max-width: 720px; width: 90vw; }

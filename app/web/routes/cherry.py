@@ -119,6 +119,11 @@ async def alerts_category(request: Request, db: Session = Depends(get_db)):
     return JSONResponse({"ok": True, "muted": now})
 
 
+@router.get("/report.txt", response_class=PlainTextResponse)
+def report(db: Session = Depends(get_db)):
+    return svc.report(db)
+
+
 @router.get("/export.txt", response_class=PlainTextResponse)
 def export(db: Session = Depends(get_db)):
     return svc.export_text(db)

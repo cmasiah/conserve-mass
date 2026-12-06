@@ -430,6 +430,40 @@ def part_groups(db: Session) -> list[dict]:
              "low": sum(1 for p in items if p["low"])} for c, items in by.items()]
 
 
+def report(db: Session) -> str:
+    """A leadership-ready stock report (Discord markdown): outages, critical low, warnings, heads up."""
+    th = thresholds(db)
+    levels = {"out": [], "crit": [], "warn": [], "head": []}
+    for g in hull_groups(db):
+        for h in g["hulls"]:
+            if h["state"] == "never":
+                continue
+            lvl = "out" if h["count"] == 0 else {3: "crit", 2: "warn", 1: "head"}.get(h["band"])
+            if lvl:
+                levels[lvl].append((f"{h['name']} hull", g["label"], h["count"]))
+    for p in parts(db):
+        lvl = "out" if p["have"] == 0 else {3: "crit", 2: "warn", 1: "head"}.get(p["band"])
+        if lvl:
+            levels[lvl].append((p["name"].replace(" Blueprint", ""), p["category"], p["have"]))
+    heads = {"out": "⛔ **OUTAGE** — none left", "crit": f"🔴 **CRITICAL LOW** — parts ≤ {th['parts'][2]}, hulls ≤ {th['hulls'][2]}",
+             "warn": f"🟠 **WARNING** — parts ≤ {th['parts'][1]}, hulls ≤ {th['hulls'][1]}",
+             "head": f"🟡 **HEADS UP** — parts ≤ {th['parts'][0]}, hulls ≤ {th['hulls'][0]}"}
+    lines = [f"**Cherry Repository stock report** — {utcnow():%Y-%m-%d %H:%M} UTC",
+             f"{len(levels['out'])} out · {len(levels['crit'])} critical · {len(levels['warn'])} warning · {len(levels['head'])} heads up", ""]
+    for key in ("out", "crit", "warn", "head"):
+        items = sorted(levels[key], key=lambda x: (x[1], x[2], x[0].lower()))
+        lines.append(f"{heads[key]} ({len(items)})")
+        if not items:
+            lines.append("• None")
+        by: dict[str, list[str]] = {}
+        for name, cat, n in items:
+            by.setdefault(cat, []).append(name if key == "out" else f"{name} ({n:,})")
+        for cat, names in by.items():
+            lines.append(f"• *{cat}:* " + ", ".join(names))
+        lines.append("")
+    return "\n".join(lines).rstrip() + "\n"
+
+
 def critical(db: Session) -> list[dict]:
     """Everything at the red number: shown on the page whatever the alert switches say."""
     if not db.scalar(select(CherryItem.id).limit(1)):

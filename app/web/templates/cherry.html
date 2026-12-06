@@ -13,6 +13,7 @@
   <a href="/cherry?tab=containers" class="ore-preset {{ 'active' if tab == 'containers' }}">Containers<span class="ch-n">{{ boxes | length }}</span></a>
   <span class="spacer"></span>
   {% if tab == 'overview' %}<button type="button" class="ore-preset small" data-dock="cherry-hist">Recent history <span class="ch-n">{{ history | length }}</span></button>{% endif %}
+  <button type="button" class="ore-preset small" id="rep-open" data-tip="A stock report to paste into Discord">Report</button>
   <a class="ore-preset small" href="/cherry/export.txt" data-tip="Every container as text, a backup you can paste back">Export</a>
 </div>
 
@@ -258,6 +259,30 @@
 </script>
 {% endif %}
 <dialog id="ch-dlg" class="ch-dlg"></dialog>
+<dialog id="rep-dlg" class="ch-dlg ch-rep"><div class="ch-dlg-body">
+  <div class="ch-dlg-head"><span>Stock report</span><span class="spacer"></span><button type="button" class="ch-x" data-dlg-close aria-label="Close">✕</button></div>
+  <textarea id="rep-text" rows="18" readonly aria-label="Report" style="width:100%"></textarea>
+  <div class="dock-row" style="margin-top:.6rem"><button type="button" class="ore-preset" id="rep-copy">Copy</button><span class="small muted" id="rep-note"></span></div>
+</div></dialog>
+<script>
+(function () {
+  var d = document.getElementById('rep-dlg'), t = document.getElementById('rep-text'), note = document.getElementById('rep-note');
+  d.addEventListener('click', function (e) { if (e.target === d || e.target.closest('[data-dlg-close]')) d.close(); });
+  document.getElementById('rep-open').addEventListener('click', function () {
+    t.value = 'Building the report…'; note.textContent = ''; d.showModal();
+    fetch('/cherry/report.txt').then(function (r) { return r.text(); }).then(function (x) {
+      t.value = x; note.textContent = x.length.toLocaleString('en-US') + ' characters' + (x.length > 2000 ? ' · Discord messages stop at 2,000, so paste it in pieces' : '');
+    });
+  });
+  document.getElementById('rep-copy').addEventListener('click', function () {
+    t.focus(); t.select();
+    var ok = false;
+    try { ok = document.execCommand('copy'); } catch (e) { /* fall through */ }
+    if (!ok && navigator.clipboard) { navigator.clipboard.writeText(t.value).then(function () { note.textContent = 'Copied'; }); return; }
+    note.textContent = ok ? 'Copied' : 'Press Ctrl+C';
+  });
+})();
+</script>
 <script>
 (function () {
   var dlg = document.getElementById('ch-dlg'); if (!dlg) return;
