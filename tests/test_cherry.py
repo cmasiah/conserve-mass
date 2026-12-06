@@ -142,7 +142,7 @@ def test_core_temps_life_autos_and_advanced_flags(db, sde):
 
 def test_pages_render_and_forms_work(db, client, sde):
     page = client.get("/cherry").text
-    assert "Where is it?" in page
+    assert "Archon" in page and "Blueprint Dispensary" in page
     page = client.get("/cherry?tab=containers").text
     token = re.search(r'name="csrf" value="([^"]+)"', page).group(1)
     r = client.post("/cherry/boxes", data={"csrf": token, "names": "Box A\nBox B"}, follow_redirects=False)
@@ -153,6 +153,8 @@ def test_pages_render_and_forms_work(db, client, sde):
     assert db.scalar(select(CherryBox).where(CherryBox.name == "Box A")) is not None
     page = client.get("/cherry").text
     assert "Naglfar" in page and "Trigger" in page and "? Type" not in page
+    assert 'class="ch-flag b3" data-tip="Stock levels low"' in page
+    assert "Contracts seller" in client.get("/cherry?tab=containers").text and "Contracts seller" not in page
     searched = client.get("/cherry?q=naglfar").text
     assert "Box A" in searched and 'class="loc"' in searched and 'class="sortable ore-t" data-sort-key="cherry-find"' not in searched
     assert "Naglfar Blueprint\t2" in client.get("/cherry/export.txt").text

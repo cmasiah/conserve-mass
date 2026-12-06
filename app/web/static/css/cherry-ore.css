@@ -135,3 +135,11 @@
 .ore-hud .ch-wrap[data-size="squish"] .ch-cat > summary .ch-pill, .ore-hud .ch-wrap[data-size="squish"] .ch-bell { display: none; }
 .ore-hud .ch-wrap[data-size="squish"] .ch-cat:not([open]) > summary { opacity: .55; }
 .ore-hud .ch-wrap[data-size="squish"] { gap: .25rem; }
+
+/* Low-stock flags: yellow "!" badge, orange "Warning", red out/low. Hover text only on the flag itself. */
+.ore-hud .ch-tile .ch-flag.b1 { color: var(--ch-yellow); }
+.ore-hud .ch-tile .ch-flag.b2 { color: var(--ch-orange); }
+.ore-hud .ch-tile .ch-flag.badge { display: inline-flex; align-items: center; justify-content: center; width: 16px; height: 16px; border-radius: 50%; background: var(--ch-yellow); color: #111; font-weight: 800; font-size: .72rem; letter-spacing: 0; }
+.ore-hud .ch-tile .ch-flag[data-tip]:hover::after { left: auto; right: 0; }
+.ore-hud .ch-tile[data-tip]:has(.ch-flag:hover)::after { display: none; }
+.ore-hud .ch-wrap[data-size="compact"] .ch-tile .ch-flag.badge { grid-column: 2; }

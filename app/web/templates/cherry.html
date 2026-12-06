@@ -6,7 +6,7 @@
 {% set n_hulls = hulls | sum(attribute='total') %}
 <div class="ore-hud">
 <header class="ore-head">
-  <h1>Cherry Repository</h1><span class="ore-sub">containers · hulls · parts</span>
+  <h1>Cherry Repository</h1><span class="ore-sub">Blueprint Dispensary</span>
 </header>
 <div class="ch-bar-top">
   <a href="/cherry" class="ore-preset {{ 'active' if tab == 'overview' }}">Overview{% if low %}<span class="ch-n">{{ low | length }}</span>{% endif %}</a>
@@ -18,7 +18,7 @@
 
 <form method="get" class="ch-find">
   <input type="hidden" name="tab" value="overview">
-  <input type="search" name="q" value="{{ q }}" placeholder="Where is it? Try “Lif” or “Trigger”…" aria-label="Find an item" autocomplete="off" autofocus>
+  <input type="search" name="q" value="{{ q }}" placeholder="Type “Archon” or “Jump Drive”…" aria-label="Find an item" autocomplete="off" autofocus>
   {% if tab == 'overview' %}<button type="button" class="ore-preset" id="ch-exact" aria-pressed="false" data-tip="Exact matches whole words only: “Lif” finds Lif, not Life Support. Fuzzy matches any part of a name.">Fuzzy</button>{% endif %}
   <button type="button" class="ore-preset" id="ch-clear" hidden>Clear</button>
 </form>
@@ -50,7 +50,7 @@
   <div class="ch-cat-body"><div class="ch-grid">
   {% for h in g.hulls %}
     <div class="ch-tile b{{ h.band }}{{ ' miss' if h.count == 0 }}{{ ' lowish' if h.count and h.band }}"{% if h.advanced %} data-adv{% endif %} data-st="{{ 'miss' if h.count == 0 else ('low' if h.band else '') }}" data-name="{{ h.name | lower }}" data-tip="{{ h.name }}{% if h.state != 'never' %} · {{ h.count }} cop{{ 'ies' if h.count != 1 else 'y' }}{% endif %}{% if h.originals %} · {{ h.originals }} original{{ 's' if h.originals != 1 }}{% endif %}{% if h.contracted %} · {{ h.contracted }} on contract{% endif %}{% for b, n in h.boxes[:8] %}&#10;{{ b }}: {{ n }}{% endfor %}">
-      {% if h.state == 'out' %}<span class="ch-flag">out</span>{% elif h.state == 'low' %}<span class="ch-flag">{{ 'last one' if h.count == 1 else 'low' }}</span>{% endif %}
+      {% if h.state == 'out' %}<span class="ch-flag b3" data-tip="Stock levels low">out</span>{% elif h.state == 'low' %}<span class="ch-flag b3" data-tip="Stock levels low">{{ 'last one' if h.count == 1 else 'low' }}</span>{% elif h.band == 2 %}<span class="ch-flag b2" data-tip="Stock levels low">Warning</span>{% elif h.band == 1 %}<span class="ch-flag b1 badge" data-tip="Stock levels low">!</span>{% endif %}
       <span class="nm">{{ h.name }}</span><img src="https://images.evetech.net/types/{{ h.type_id }}/icon?size=64" alt="" loading="lazy"><span class="n">{{ h.count }}</span>
       <span class="loc">{% for b, n in h.boxes %}<i>{{ b }} · {{ n }}</i>{% else %}<i>not in any container</i>{% endfor %}</span>
     </div>
@@ -65,7 +65,7 @@
   <div class="ch-cat-body"><div class="ch-grid">
   {% for p in g.rows %}
     <div class="ch-tile b{{ p.band }}{{ ' miss' if p.have == 0 }}{{ ' lowish' if p.have and p.band }}" data-st="{{ 'miss' if p.have == 0 else ('low' if p.band else '') }}" data-name="{{ p.name | lower }}" data-tip="{{ p.name }}{% for b, n in p.boxes[:8] %}&#10;{{ b }}: {{ '{:,}'.format(n) }}{% endfor %}">
-      {% if p.band == 3 %}<span class="ch-flag">{{ 'out' if p.have == 0 else 'low' }}</span>{% endif %}
+      {% if p.band == 3 %}<span class="ch-flag b3" data-tip="Stock levels low">{{ 'out' if p.have == 0 else 'low' }}</span>{% elif p.band == 2 %}<span class="ch-flag b2" data-tip="Stock levels low">Warning</span>{% elif p.band == 1 %}<span class="ch-flag b1 badge" data-tip="Stock levels low">!</span>{% endif %}
       <span class="nm">{{ p.name | replace(' Blueprint', '') }}</span><img src="https://images.evetech.net/types/{{ p.type_id }}/{{ 'bpc' if p.bp else 'icon' }}?size=64" alt="" loading="lazy"><span class="n">{{ '{:,}'.format(p.have) }}</span>
       <span class="loc">{% for b, n in p.boxes %}<i>{{ b }} · {{ '{:,}'.format(n) }}</i>{% else %}<i>not in any container</i>{% endfor %}</span>
     </div>
@@ -93,16 +93,7 @@
   {% else %}<div class="ore-empty">No blueprint-copy contracts read yet.</div>{% endif %}
   <dialog id="ch-dlg" class="ch-dlg"></dialog>
 {% else %}
-  <div class="ch-bar-top">
-    <form method="post" action="/cherry/contracts/char" class="inline">
-      <input type="hidden" name="csrf" value="{{ csrf }}">
-      <select name="character_id" aria-label="Contract seller">
-        {% for c in chars %}<option value="{{ c.character_id }}" {{ 'selected' if who and who.character_id == c.character_id }}>{{ c.name }}</option>{% endfor %}
-      </select>
-      <button class="ore-preset">Use this character</button>
-    </form>
-    {% if who %}<a class="ore-preset" href="/auth/login?profile=contracts">Allow {{ who.name }}'s contracts</a>{% endif %}
-  </div>
+  <div class="ore-empty">Pick whose contracts to watch on the Containers tab.</div>
 {% endif %}
 
 
@@ -186,6 +177,18 @@
   <input name="cat_words" value="" placeholder="Also match names containing… (comma list)" aria-label="Match words">
   <textarea name="cat_items" rows="3" placeholder="Paste blueprint names, one per line" aria-label="Items"></textarea></div></template>
 {% else %}
+<div class="ch-forms"><div>
+  <h2 style="margin-top:0;color:var(--amber)">Contracts seller</h2>
+  <div class="small muted" style="margin-bottom:.5rem">Whose blueprint-copy contracts come off the stock.</div>
+    <form method="post" action="/cherry/contracts/char" class="inline">
+      <input type="hidden" name="csrf" value="{{ csrf }}">
+      <select name="character_id" aria-label="Contract seller">
+        {% for c in chars %}<option value="{{ c.character_id }}" {{ 'selected' if who and who.character_id == c.character_id }}>{{ c.name }}</option>{% endfor %}
+      </select>
+      <button class="ore-preset">Use this character</button>
+    </form>
+    {% if who and not linked %}<a class="ore-preset" href="/auth/login?profile=contracts">Allow {{ who.name }}'s contracts</a>{% endif %}
+</div></div>
 <div class="ch-forms">
   <form method="post" action="/cherry/boxes">
     <input type="hidden" name="csrf" value="{{ csrf }}">
