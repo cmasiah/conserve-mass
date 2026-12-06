@@ -35,6 +35,7 @@ OTHER = "Other parts"
 UNSORTED = OTHER
 COMPONENTS = "Capital components"
 STRUCTURES = "Structures"
+T2_PROD = "Capital T2 production"
 
 # Hull classes, from the SDE group of what the blueprint makes. A few hulls are placed by name
 # because their group is shared with ships that aren't capital hulls (or isn't what you'd expect).
@@ -55,7 +56,8 @@ MUTE_ITEMS_KEY = "cherry:mute_items"
 NAME_CLASS = {"Avalanche": "Freighters", "Rorqual": "Industrial", "Orca": "Industrial",
               "Bowhead": "Industrial", "Squall": "Industrial"}
 NOT_LISTED_UNOWNED = {"Industrial Command Ship"}    # groups that also hold small ships (Porpoise)
-COMPONENT_GROUP = "Capital Construction"
+COMPONENT_GROUP = "Advanced Capital Construction Components"   # the normal carrier / dread / freighter parts
+T2_GROUP = "Capital Construction Components"                    # T2 capital production products
 STRUCTURE_CATEGORIES = {65, 66}
 
 
@@ -371,16 +373,18 @@ def category_of(name: str, type_id: int, group: str, cat_id: int | None, cat_map
     """Your own choice first; then what the thing really is (capital components, structures);
     then the keywords. Group and category are those of what a blueprint makes."""
     chosen = item_cat.get(str(type_id))
-    if chosen and (chosen in cat_map or chosen in (OTHER, COMPONENTS, STRUCTURES)):
+    if chosen and (chosen in cat_map or chosen in (OTHER, COMPONENTS, STRUCTURES, T2_PROD)):
         return chosen
-    if COMPONENT_GROUP in group:
-        return COMPONENTS
+    low = name.lower()
+    keyword = next((cat for cat, words in cat_map.items() if any(w and w.lower() in low for w in words)), None)
+    if group in (COMPONENT_GROUP, T2_GROUP):
+        if keyword and not low.startswith("capital "):       # FTLs, Neurolink cells...: your own group first
+            return keyword
+        return COMPONENTS if group == COMPONENT_GROUP else T2_PROD
     if cat_id in STRUCTURE_CATEGORIES or group.startswith("Structure") or "Standup" in name:
         return STRUCTURES
-    low = name.lower()
-    for cat, words in cat_map.items():
-        if any(w and w.lower() in low for w in words):
-            return cat
+    if keyword:
+        return keyword
     return OTHER
 
 
@@ -413,7 +417,7 @@ def parts(db: Session) -> list[dict]:
         out.append({"type_id": t, "name": name, "category": cat, "have": qty, "contracted": gone,
                     "band": band(qty, th), "low": band(qty, th) == 3, "bp": name.endswith("Blueprint"),
                     "boxes": sorted(where[t].items(), key=lambda kv: -kv[1])})
-    order = [COMPONENTS, *cat_map, STRUCTURES, OTHER]
+    order = [COMPONENTS, T2_PROD, *cat_map, STRUCTURES, OTHER]
     out.sort(key=lambda p: (order.index(p["category"]) if p["category"] in order else 50, p["have"] > 0, p["name"]))
     return out
 
@@ -470,7 +474,7 @@ def save_settings(db: Session, form) -> None:
     for old, name, words, items in zip(form.getlist("cat_old"), form.getlist("cat_name"),
                                        form.getlist("cat_words"), form.getlist("cat_items")):
         name = " ".join(name.split())[:60]
-        if not name or name in (OTHER, COMPONENTS, STRUCTURES) or name in new_cats:
+        if not name or name in (OTHER, COMPONENTS, STRUCTURES, T2_PROD) or name in new_cats:
             continue
         new_cats[name] = [w.strip() for w in words.split(",") if w.strip()]
         if old and old != name:
@@ -479,15 +483,19 @@ def save_settings(db: Session, form) -> None:
     for t, c in list(item_cat.items()):          # carry assignments over a rename, drop removed categories
         if c in renamed:
             item_cat[t] = renamed[c]
-        elif c not in new_cats and c not in (OTHER, COMPONENTS, STRUCTURES):
+        elif c not in new_cats and c not in (OTHER, COMPONENTS, STRUCTURES, T2_PROD):
             del item_cat[t]
     for name, text in pasted.items():
         wanted = {_clean(l.split("\t")[0]).lower() for l in text.splitlines() if l.strip()}
+        wanted |= {w.removesuffix(" blueprint") + " blueprint" for w in wanted}    # the copies sit in boxes under the blueprint's name
         for t in [t for t, c in item_cat.items() if c == name]:
             del item_cat[t]                      # the box is the full list of what's put in by name
         if wanted:
-            for tid, tname in db.execute(select(SdeType.type_id, SdeType.name).where(func.lower(SdeType.name).in_(wanted))):
-                item_cat[str(tid)] = name
+            found = list(db.execute(select(SdeType.type_id, SdeType.name).where(func.lower(SdeType.name).in_(wanted))))
+            have_bp = {n.lower() for _t, n in found if n.endswith("Blueprint")}
+            for tid, tname in found:
+                if tname.endswith("Blueprint") or (tname + " Blueprint").lower() not in have_bp:
+                    item_cat[str(tid)] = name
     _put(db, CATS_KEY, new_cats or dict(DEFAULT_CATS))
     _put(db, ITEM_CAT_KEY, item_cat)
 

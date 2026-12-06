@@ -159,6 +159,28 @@ def test_pages_render_and_forms_work(db, client, sde):
     assert client.get("/cherry?tab=parts").status_code == 200           # old bookmark
 
 
+def test_own_categories_beat_the_component_group_and_t2_products_get_their_own(db):
+    from app.services import cherry
+    cm = cherry.cats(db)
+    cc = lambda n, g: cherry.category_of(n, 1, g, None, cm, {})
+    assert cc("Ladar-FTL Interlink Communicator", "Advanced Capital Construction Components") == "FTLs"
+    assert cc("Neurolink Protection Cell", "Capital Construction Components") == cherry.NEURO
+    assert cc("Capital Thermonuclear Trigger Unit", "Advanced Capital Construction Components") == cherry.COMPONENTS
+    assert cc("Capital Armor Plates", "Advanced Capital Construction Components") == cherry.COMPONENTS
+    assert cc("Capital Jump Drive", "Capital Construction Components") == cherry.T2_PROD
+
+
+def test_pasting_names_without_blueprint_still_files_the_copies(db, sde):
+    from starlette.datastructures import FormData as MultiDict
+    from app.services import cherry
+    db.add(SdeType(type_id=21099, name="Ladar-FTL Interlink Communicator Blueprint", group_id=3, category_id=9, volume=.01, published=True))
+    db.commit()
+    _fill(db, "Box", "Ladar-FTL Interlink Communicator Blueprint\t3")
+    cherry.save_settings(db, MultiDict([("cat_old", ""), ("cat_name", "Mine"), ("cat_words", ""), ("cat_items", "Ladar-FTL Interlink Communicator")]))
+    db.commit()
+    assert {g["label"] for g in cherry.part_groups(db)} == {"Mine"}
+
+
 def test_zirnitra_counts_as_advanced(db):
     from app.services import cherry
     assert "Zirnitra" in cherry.ADVANCED_NAMES

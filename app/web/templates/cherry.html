@@ -12,12 +12,14 @@
   <a href="/cherry" class="ore-preset {{ 'active' if tab == 'overview' }}">Overview{% if low %}<span class="ch-n">{{ low | length }}</span>{% endif %}</a>
   <a href="/cherry?tab=containers" class="ore-preset {{ 'active' if tab == 'containers' }}">Containers<span class="ch-n">{{ boxes | length }}</span></a>
   <span class="spacer"></span>
+  {% if tab == 'overview' %}<button type="button" class="ore-preset small" data-dock="cherry-hist">Recent history <span class="ch-n">{{ history | length }}</span></button>{% endif %}
   <a class="ore-preset small" href="/cherry/export.txt" data-tip="Every container as text, a backup you can paste back">Export</a>
 </div>
 
 <form method="get" class="ch-find">
   <input type="hidden" name="tab" value="overview">
   <input type="search" name="q" value="{{ q }}" placeholder="Where is it? Try “Lif” or “Trigger”…" aria-label="Find an item" autocomplete="off" autofocus>
+  {% if tab == 'overview' %}<button type="button" class="ore-preset" id="ch-exact" aria-pressed="false" data-tip="Exact matches whole words only: “Lif” finds Lif, not Life Support. Fuzzy matches any part of a name.">Fuzzy</button>{% endif %}
   <button type="button" class="ore-preset" id="ch-clear" hidden>Clear</button>
 </form>
 {% if tab == 'overview' %}
@@ -28,21 +30,6 @@
   <div class="ore-kpi"><span class="k-l">Running low</span><span class="k-v {{ 'neg' if low }}">{{ low | length }}</span></div>
 </section>
 {% if low %}<div class="ch-low">{% for p in low %}<span class="ch-pill">{{ p.name }} {{ '{:,}'.format(p.have) }}/{{ '{:,}'.format(p.min) }}</span>{% endfor %}</div>{% endif %}
-
-<details class="ch-cat" open data-cat="history">
-  <summary>Recent history <span class="ch-total">{{ history | length }}</span></summary>
-  <div class="ch-cat-body">
-  {% if history %}
-  <table class="ore-t" data-nosort data-page-size="8">
-    <tbody>{% for h in history %}<tr class="is-link" data-contract="{{ h.contract }}">
-      <td class="ch-when">{{ h.at | delta(now) }}</td>
-      <td class="{{ 'ch-neg' if h.delta < 0 else 'ch-pos' }}">{{ '−' if h.delta < 0 else '+' }}{{ h.delta | abs }} {{ h.name }}</td>
-      <td class="num ch-dim">{{ '{:,}'.format(h.before) }} → <b class="{{ 'ch-neg' if h.delta < 0 else 'ch-pos' }}">{{ '{:,}'.format(h.after) }}</b></td>
-    </tr>{% endfor %}</tbody>
-  </table>
-  {% else %}<div class="ore-empty">No contract stock changes yet.</div>{% endif %}
-  </div>
-</details>
 
 <div class="ch-wrap" id="ch-wrap" data-size="large">
 <div class="ch-bar-top">
@@ -124,6 +111,7 @@
 {% set dock_tabs %}
 <button type="button" class="dock-tab" data-dock="cherry-set" data-tip="Categories and colour numbers"><span class="dock-tab-l">⚙ Settings</span></button>
 <button type="button" class="dock-tab" data-dock="cherry-alerts" data-tip="What raises an alert, and what to leave out"><span class="dock-tab-l">🔔 Alerts</span></button>
+<button type="button" class="dock-tab" data-dock="cherry-hist" data-tip="Stock changes from contracts, kept 3 months"><span class="dock-tab-l">Recent history</span></button>
 {% endset %}
 {% call dock("Cherry settings", dock_tabs) %}
 <section class="dock-pane" data-pane-id="cherry-set">
@@ -153,7 +141,7 @@
         </div>
       {% endfor %}
       </div>
-      <div class="small muted">Capital components, Structures and Other parts sort themselves.</div></div>
+      <div class="small muted">Capital components, Capital T2 production, Structures and Other parts sort themselves.</div></div>
     <div class="dock-row"><button class="ore-preset">Save</button></div>
   </form>
 </section>
@@ -176,6 +164,21 @@
       </div></div>
     <div class="dock-row"><button class="ore-preset">Save</button></div>
   </form>
+</section>
+<section class="dock-pane" data-pane-id="cherry-hist">
+  <header class="dock-head"><div><span class="dock-kicker">Cherry Repository</span><div class="dock-title">Recent history</div></div>
+    <button type="button" class="icon-btn dock-x" data-dock-close data-tip="Close">✕</button></header>
+  <div class="dock-scroll ch-set">
+  {% if history %}
+  <table class="ore-t" data-nosort data-page-size="8">
+    <tbody>{% for h in history %}<tr class="is-link" data-contract="{{ h.contract }}">
+      <td class="ch-when">{{ h.at | delta(now) }}</td>
+      <td class="{{ 'ch-neg' if h.delta < 0 else 'ch-pos' }}">{{ '−' if h.delta < 0 else '+' }}{{ h.delta | abs }} {{ h.name }}</td>
+      <td class="num ch-dim">{{ '{:,}'.format(h.before) }} → <b class="{{ 'ch-neg' if h.delta < 0 else 'ch-pos' }}">{{ '{:,}'.format(h.after) }}</b></td>
+    </tr>{% endfor %}</tbody>
+  </table>
+  {% else %}<div class="ore-empty">No contract stock changes yet.</div>{% endif %}
+  </div>
 </section>
 {% endcall %}
 <template id="cat-tpl"><div class="ch-catset"><input type="hidden" name="cat_old" value="">
@@ -276,10 +279,13 @@ document.querySelectorAll('[data-fill]').forEach(function (b) {
   var adv = document.getElementById('ch-adv'), hideAdv = !!get('cmass.cherry.hideadv');
   var filt = get('cmass.cherry.filter') || {};                 // {miss: true, low: true}: both on shows either
   var fbtns = wrap.querySelectorAll('[data-filter]');
+  var exact = !!get('cmass.cherry.exact'), exb = document.getElementById('ch-exact');
+  exb.addEventListener('click', function () { exact = !exact; put('cmass.cherry.exact', exact); paint(); });
   var qin = document.querySelector('.ch-find input[name=q]'), qclr = document.getElementById('ch-clear');
   document.querySelector('.ch-find').addEventListener('submit', function (e) { e.preventDefault(); });
   function paint() {
     var words = (qin.value || '').toLowerCase().split(/\s+/).filter(Boolean), looking = words.length > 0;
+    exb.textContent = exact ? 'Exact' : 'Fuzzy'; exb.setAttribute('aria-pressed', exact ? 'true' : 'false');
     wrap.classList.toggle('searching', looking); qclr.hidden = !looking;
     var hist = document.querySelector('details[data-cat="history"]'); if (hist) hist.hidden = looking;
     var any = filt.miss || filt.low;
@@ -289,7 +295,8 @@ document.querySelectorAll('[data-fill]').forEach(function (b) {
       var tiles = d.querySelectorAll('.ch-tile'), shown = 0;
       tiles.forEach(function (t) {
         var off = (hideAdv && t.hasAttribute('data-adv')) || (any && !filt[t.dataset.st]) ||
-          (looking && !words.every(function (w) { return t.dataset.name.indexOf(w) > -1; }));
+          (looking && !words.every(function (w) {
+            return exact ? t.dataset.name.split(/[^a-z0-9]+/).indexOf(w) > -1 : t.dataset.name.indexOf(w) > -1; }));
         t.classList.toggle('ch-off', off); if (!off) shown++;
       });
       d.hidden = (hideAdv && d.hasAttribute('data-adv')) || (tiles.length > 0 && shown === 0 && (any || hideAdv || looking)) || (looking && !tiles.length);
