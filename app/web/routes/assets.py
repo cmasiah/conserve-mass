@@ -469,16 +469,91 @@ def ship_ring(db: Session, ship_id: int) -> list[dict]:
     return out
 
 
-def ship_value(db: Session, ship_type_id: int, ship_id: int) -> float:
-    """Jita sell value of hull + everything fitted + everything carried."""
-    rows = db.execute(select(Asset.type_id, Asset.quantity).where(Asset.location_id == ship_id)).all()
-    ids = {r.type_id for r in rows} | {ship_type_id}
+def ship_items(db: Session, ship_id: int) -> list[tuple[int, int, str]]:
+    """Everything in a ship as (type_id, quantity, slot flag): fitted modules, charges,
+    drones, cargo and the other bays, plus what sits inside containers carried in them
+    (up to three levels, flagged Cargo)."""
+    rows = db.execute(select(Asset.item_id, Asset.type_id, Asset.quantity, Asset.location_flag)
+                      .where(Asset.location_id == ship_id)).all()
+    out = [(r.type_id, r.quantity, r.location_flag or "") for r in rows]
+    frontier = [r.item_id for r in rows if r.item_id]
+    for _ in range(3):
+        if not frontier:
+            break
+        inner = db.execute(select(Asset.item_id, Asset.type_id, Asset.quantity)
+                           .where(Asset.location_id.in_(frontier))).all()
+        out += [(r.type_id, r.quantity, "Cargo") for r in inner]
+        frontier = [r.item_id for r in inner if r.item_id]
+    return out
+
+
+def ship_value(db: Session, ship_type_id: int, ship_id: int) -> tuple[float, int]:
+    """Jita sell value of hull + everything fitted + everything carried, and how many
+    item types had no price (counted as 0, so the value is at least this much)."""
+    items = ship_items(db, ship_id)
+    ids = {t for t, _q, _f in items} | {ship_type_id}
     px = prices.jita_sell(db, ids)
-    return px.get(ship_type_id, 0) + sum(px.get(r.type_id, 0) * r.quantity for r in rows)
+    total = px.get(ship_type_id, 0) + sum(px.get(t, 0) * q for t, q, _f in items)
+    return total, len([i for i in ids if not px.get(i)])
+
+
+BANKS = (("LoSlot", "Low"), ("MedSlot", "Mid"), ("HiSlot", "High"), ("RigSlot", "Rig"), ("SubSystemSlot", "Subsystem"))
+DRONE_FLAGS = ("DroneBay", "FighterBay", "FighterTube")
+
+
+def ship_exports(db: Session, ship_type_id: int, ship_id: int, fit_name: str | None) -> tuple[str, str]:
+    """(EFT fit, multi-buy list) for one ship. EFT: [Hull, name], then low, mid, high, rigs,
+    subsystems, drones, cargo; a charge follows its module after a comma. The multi-buy
+    list is every item in the ship, hull included, one 'Name quantity' line per type."""
+    from collections import Counter
+    items = ship_items(db, ship_id)
+    ids = {t for t, _q, _f in items} | {ship_type_id}
+    names = svc.type_names(db, ids)
+    cats = {t.type_id: t.category_id for t in db.scalars(select(TypeInfo).where(TypeInfo.type_id.in_(ids)))}
+    for t in db.scalars(select(SdeType).where(SdeType.type_id.in_(ids))):
+        if cats.get(t.type_id) is None:
+            cats[t.type_id] = t.category_id
+    nm = lambda t: names.get(t, f"Type {t}")  # noqa: E731
+    slots: dict[str, dict[int, dict]] = {p: {} for p, _l in BANKS}
+    drones: Counter = Counter()
+    cargo: Counter = Counter()
+    for t, q, f in items:
+        bank = next((p for p, _l in BANKS if f.startswith(p) and f[len(p):].isdigit()), None)
+        if bank:
+            slot = slots[bank].setdefault(int(f[len(bank):]), {"mod": None, "charge": None})
+            slot["charge" if cats.get(t) == 8 else "mod"] = t
+        elif f in DRONE_FLAGS:
+            drones[t] += q
+        else:
+            cargo[t] += q
+    blocks = []
+    for prefix, label in BANKS:
+        got = slots[prefix]
+        if not got:
+            continue
+        lines = []
+        for i in range(max(got) + 1):
+            sl = got.get(i)
+            if not sl or not sl["mod"]:
+                lines.append(f"[Empty {label} slot]")
+            else:
+                lines.append(nm(sl["mod"]) + (f", {nm(sl['charge'])}" if sl["charge"] else ""))
+        blocks.append("\n".join(lines))
+    if drones:
+        blocks.append("\n".join(f"{nm(t)} x{q}" for t, q in sorted(drones.items(), key=lambda x: nm(x[0]))))
+    if cargo:
+        blocks.append("\n".join(f"{nm(t)} x{q}" for t, q in sorted(cargo.items(), key=lambda x: nm(x[0]))))
+    header = f"[{nm(ship_type_id)}, {fit_name or nm(ship_type_id)}]"
+    eft = header + "\n" + "\n\n".join(blocks) + "\n"
+    total: Counter = Counter({ship_type_id: 1})
+    for t, q, _f in items:
+        total[t] += q
+    multi = "\n".join(f"{nm(t)} {q}" for t, q in sorted(total.items(), key=lambda x: nm(x[0]))) + "\n"
+    return eft, multi
 
 
 @router.get("/ships/{item_id}/fit")
-def ship_fit(request: Request, item_id: int, db: Session = Depends(get_db)):
+async def ship_fit(request: Request, item_id: int, db: Session = Depends(get_db)):
     """The fit pop-up for one assembled ship (loaded into a dialog on the Ships page)."""
     from fastapi import HTTPException
     a = db.scalar(select(Asset).where(Asset.item_id == item_id, Asset.is_singleton.is_(True)))
@@ -486,8 +561,14 @@ def ship_fit(request: Request, item_id: int, db: Session = Depends(get_db)):
     row = next((r for r in ship_list(db, ctx, "") if r["item_id"] == item_id), None) if a else None
     if not row:
         raise HTTPException(404)
-    return render(request, "ship_fit.html", r=row, ring=ship_ring(db, item_id),
-                  value=ship_value(db, row["type_id"], item_id))
+    # Price everything in the ship now (anything missing or over an hour old), so the value
+    # never rests on a price that was not fetched.
+    await prices.ensure({t for t, _q, _f in ship_items(db, item_id)} | {row["type_id"]})
+    db.expire_all()
+    value, unpriced = ship_value(db, row["type_id"], item_id)
+    eft, multi = ship_exports(db, row["type_id"], item_id, row.get("name"))
+    return render(request, "ship_fit.html", r=row, ring=ship_ring(db, item_id), value=value,
+                  unpriced=unpriced, eft=eft, multibuy=multi)
 
 
 @router.get("/ships")

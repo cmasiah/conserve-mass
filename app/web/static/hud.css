@@ -388,3 +388,5 @@
 
 /* Jump clone state: just a small round symbol, green when a jump is available, red when not */
 .hud .jump-ico { display: inline-flex; align-items: center; justify-content: center; width: 20px; height: 20px; padding: 0; border-radius: 50%; font-size: .8rem; line-height: 1; vertical-align: middle; margin-left: .3rem; }
+.hud .fitwin .fw-copies { display: inline-flex; gap: .5rem; }
+.hud .fitwin .fw-copies .clip { display: inline-flex; }
