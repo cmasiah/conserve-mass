@@ -153,6 +153,7 @@
       <td class="ch-when">{{ h.at | delta(now) }}</td>
       <td class="{{ 'ch-neg' if h.delta < 0 else 'ch-pos' }}">{{ '−' if h.delta < 0 else '+' }}{{ h.delta | abs }} {{ h.name }}</td>
       <td class="num ch-dim">{{ '{:,}'.format(h.before) }} → <b class="{{ 'ch-neg' if h.delta < 0 else 'ch-pos' }}">{{ '{:,}'.format(h.after) }}</b></td>
+      <td class="nowrap"><form method="post" action="/cherry/contracts/{{ h.contract }}/undo" class="inline"><input type="hidden" name="csrf" value="{{ csrf }}"><button class="ore-preset small" data-tip="Put these copies back into the stock">Undo</button></form></td>
     </tr>{% endfor %}</tbody>
   </table>
   {% else %}<div class="ore-empty">No contract stock changes yet.</div>{% endif %}
@@ -298,7 +299,7 @@
     var close = e.target.closest('[data-dlg-close]');
     if (close || e.target === dlg) { dlg.close(); return; }
     var row = e.target.closest('tr[data-contract]');
-    if (!row) return;
+    if (!row || e.target.closest('form')) return;
     fetch('/cherry/contracts/' + row.dataset.contract).then(function (r) { return r.ok ? r.text() : '<div class="ch-dlg-body"><p>That contract is no longer tracked.</p><button type="button" class="ch-x" data-dlg-close>Close</button></div>'; })
       .then(function (h) { dlg.innerHTML = h; if (!dlg.open) dlg.showModal(); });
   });

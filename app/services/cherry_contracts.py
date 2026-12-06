@@ -27,6 +27,7 @@ log = logging.getLogger(__name__)
 
 CHAR_KEY = "cherry:contract_char"
 STATUS_KEY = "cherry:contract_status"
+IGNORED_KEY = "cherry:contracts_undone"   # contracts whose deduction was undone by hand
 SINCE_KEY = "cherry:contracts_since"      # only contracts issued after this count: nothing is subtracted retroactively
 COUNTED = ("outstanding", "in_progress", "finished", "finished_issuer", "finished_contractor")
 LABEL = {"outstanding": "posted", "in_progress": "posted", "finished": "accepted",
@@ -69,6 +70,35 @@ def since(db: Session):
 def noted(c: CherryContract) -> bool:
     """A contract whose description is just "bpc" counts as copies even if ESI doesn't flag them."""
     return (c.title or "").strip().lower() == "bpc"
+
+
+def undone(db: Session) -> set[int]:
+    import json
+    row = db.get(Setting, IGNORED_KEY)
+    try:
+        return {int(x) for x in json.loads(row.value)} if row and row.value else set()
+    except ValueError:
+        return set()
+
+
+def _save_undone(db: Session, ids: set[int]) -> None:
+    import json
+    db.merge(Setting(key=IGNORED_KEY, value=json.dumps(sorted(ids))))
+
+
+def undo(db: Session, contract_id: int) -> None:
+    """Take a contract's effect back out: its copies return to the stock and its history lines go."""
+    _save_undone(db, undone(db) | {int(contract_id)})
+    db.execute(delete(CherryHistory).where(CherryHistory.contract_id == int(contract_id)))
+
+
+def redo(db: Session, contract_id: int) -> None:
+    """Count an undone contract again (its history line is written afresh)."""
+    _save_undone(db, undone(db) - {int(contract_id)})
+    c = db.get(CherryContract, int(contract_id))
+    if c is not None:
+        c.logged = False
+        c.returned = False
 
 
 def _n(d):
@@ -130,10 +160,11 @@ def contracts(db: Session) -> list[dict]:
     names = type_names(db, {i.type_id for c in rows for i in c.items})
     who = _names(db, {x for c in rows for x in (c.acceptor_id, c.assignee_id)})
     out = []
+    gone = undone(db)
     for c in rows:
         lines = [f"{i.quantity}× {_nice(names.get(i.type_id, i.type_id))}" for i in c.items]
-        out.append({"id": c.contract_id, "status": LABEL.get(c.status, c.status), "raw": c.status,
-                    "counted": c.status in COUNTED, "issued": c.date_issued, "price": c.price,
+        out.append({"id": c.contract_id, "status": "undone" if c.contract_id in gone else LABEL.get(c.status, c.status), "raw": "undone" if c.contract_id in gone else c.status,
+                    "counted": c.status in COUNTED and c.contract_id not in gone, "issued": c.date_issued, "price": c.price,
                     "summary": ", ".join(lines[:3]) + (f" +{len(lines) - 3} more" if len(lines) > 3 else ""),
                     "units": sum(i.quantity for i in c.items), "to": _to(c, who), "title": c.title})
     return out
@@ -155,7 +186,8 @@ def detail(db: Session, contract_id: int) -> dict | None:
             "issued": c.date_issued, "accepted": c.date_completed, "title": c.title,
             "to": _to(c, who), "went": "Accepted by" if c.acceptor_id else ("Offered to" if c.assignee_id else "Open to"),
             "items": sorted(((_nice(names.get(i.type_id, i.type_id)), i.quantity) for i in c.items), key=lambda x: x[0]),
-            "counted": c.status in COUNTED}
+            "counted": c.status in COUNTED and c.contract_id not in undone(db), "undone": c.contract_id in undone(db),
+            "can_undo": c.status in COUNTED}
 
 
 def deductions(db: Session) -> dict[tuple[int, str], int]:
@@ -168,7 +200,8 @@ def deductions(db: Session) -> dict[tuple[int, str], int]:
             select(CherryContractItem.type_id, CherryContractItem.kind, CherryContractItem.quantity,
                    CherryContract.date_issued)
             .join(CherryContract, CherryContract.contract_id == CherryContractItem.contract_id)
-            .where(CherryContract.status.in_(COUNTED), CherryContract.relevant.is_(True), CherryContract.date_issued >= start)):
+            .where(CherryContract.status.in_(COUNTED), CherryContract.relevant.is_(True), CherryContract.date_issued >= start,
+                   CherryContract.contract_id.notin_(undone(db) or {0}))):
         if tid in as_of and issued > as_of[tid]:
             out[(tid, kind)] = out.get((tid, kind), 0) + qty
     return out
@@ -203,7 +236,8 @@ def record_history(db: Session) -> int:
     for tid, qty in db.execute(select(CherryItem.type_id, CherryItem.quantity).where(CherryItem.kind == "bpc")):
         pasted[tid] = pasted.get(tid, 0) + qty
     refresh_relevance(db)
-    rows = list(db.scalars(select(CherryContract).where(CherryContract.relevant.is_(True), CherryContract.date_issued >= since(db))
+    rows = list(db.scalars(select(CherryContract).where(CherryContract.relevant.is_(True), CherryContract.date_issued >= since(db),
+                                                        CherryContract.contract_id.notin_(undone(db) or {0}))
                            .order_by(CherryContract.date_issued)))
     running = dict(pasted)
     for c in rows:                       # what's already been counted before the new ones

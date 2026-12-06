@@ -164,6 +164,27 @@ async def contract_sync(request: Request, csrf: str = Form("")):
     return RedirectResponse("/cherry?tab=containers", status_code=303)
 
 
+@router.post("/contracts/{contract_id}/undo")
+async def contract_undo(request: Request, contract_id: int, db: Session = Depends(get_db)):
+    form = await request.form()
+    require_csrf(request, str(form.get("csrf", "")))
+    cc.undo(db, contract_id)
+    db.commit()
+    flash(request, "Undone: those copies are back in the stock.")
+    return RedirectResponse("/cherry", status_code=303)
+
+
+@router.post("/contracts/{contract_id}/redo")
+async def contract_redo(request: Request, contract_id: int, db: Session = Depends(get_db)):
+    form = await request.form()
+    require_csrf(request, str(form.get("csrf", "")))
+    cc.redo(db, contract_id)
+    cc.record_history(db)
+    db.commit()
+    flash(request, "Counting that contract again.")
+    return RedirectResponse("/cherry?tab=containers", status_code=303)
+
+
 @router.get("/contracts/{contract_id}")
 def contract_detail(request: Request, contract_id: int, db: Session = Depends(get_db)):
     from fastapi import HTTPException

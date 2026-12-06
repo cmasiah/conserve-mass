@@ -213,6 +213,29 @@ def test_part_copies_come_off_stock_and_a_bpc_note_forces_copies(db, sde):
     assert sorted(c["id"] for c in cc.contracts(db)) == [50, 51]
 
 
+def test_undoing_a_deduction_returns_the_copies_and_can_be_redone(db, sde):
+    from datetime import datetime, timedelta, timezone
+    from app.models import CherryContract, CherryContractItem
+    from app.services import cherry, cherry_contracts as cc
+    _fill(db, "Box", "Naglfar Blueprint\t5")
+    db.add(CherryContract(contract_id=60, status="finished", date_issued=datetime.now(timezone.utc) + timedelta(hours=1), title="",
+                          items=[CherryContractItem(type_id=BP_NAGLFAR, quantity=2, kind="bpc")]))
+    db.commit()
+    count = lambda: {x["label"]: x for x in cherry.hull_groups(db)}["Dreadnoughts"]["hulls"][0]["count"]
+    assert count() == 3
+    cc.record_history(db)
+    db.commit()
+    assert len(cc.history(db)) == 1
+    cc.undo(db, 60)
+    db.commit()
+    assert count() == 5 and cc.history(db) == []
+    assert [c["status"] for c in cc.contracts(db)] == ["undone"] and cc.detail(db, 60)["undone"]
+    cc.redo(db, 60)
+    cc.record_history(db)
+    db.commit()
+    assert count() == 3 and len(cc.history(db)) == 1
+
+
 def test_contract_item_kind_uses_copy_flag_or_raw_quantity():
     from app.services import cherry_contracts as cc
     assert cc._kind({"is_blueprint_copy": True}) == "bpc" and cc._kind({"raw_quantity": -2}) == "bpc"
