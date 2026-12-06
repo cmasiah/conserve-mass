@@ -194,6 +194,12 @@ def test_report_lists_outages_critical_warning_and_heads_up(db, sde):
     assert "Naglfar hull (1)" in text and "R-O Trigger Neurolink Conduit (5)" in text and "Ladar-FTL Interlink Communicator (35)" in text
 
 
+def test_contract_item_kind_uses_copy_flag_or_raw_quantity():
+    from app.services import cherry_contracts as cc
+    assert cc._kind({"is_blueprint_copy": True}) == "bpc" and cc._kind({"raw_quantity": -2}) == "bpc"
+    assert cc._kind({"is_blueprint_copy": False}) == "bpo" and cc._kind({"raw_quantity": -1}) == "item" and cc._kind({}) == "item"
+
+
 def test_attention_list_and_silencing_one_item(db, sde):
     from app.services import cherry
     _fill(db, "Box", "Ladar-FTL Interlink Communicator\t35\nR-O Trigger Neurolink Conduit\t5\nNaglfar Blueprint\t1")

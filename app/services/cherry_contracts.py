@@ -231,6 +231,16 @@ def record_history(db: Session) -> int:
     return n
 
 
+def _kind(it: dict) -> str:
+    """bpc / bpo / item from an ESI contract item. A copy is flagged `is_blueprint_copy`, and ESI's
+    raw_quantity is -2 for a copy (-1 is an original); either marks it, so a missing field can't hide one."""
+    if it.get("is_blueprint_copy") or it.get("raw_quantity") == -2:
+        return "bpc"
+    if "is_blueprint_copy" in it:
+        return "bpo"
+    return "item"
+
+
 def _bpc_only(c: CherryContract) -> bool:
     return bool(c.items) and all(i.kind == "bpc" for i in c.items)
 
@@ -281,8 +291,7 @@ async def sync_contracts() -> None:
                     if not it.get("is_included", True):
                         continue
                     row.items.append(CherryContractItem(type_id=it["type_id"], quantity=it.get("quantity", 1),
-                                                        kind="bpc" if it.get("is_blueprint_copy") else
-                                                        ("bpo" if "is_blueprint_copy" in it else "item")))
+                                                        kind=_kind(it)))
                 row.relevant = _bpc_only(row)
             row.status = c.get("status", "outstanding")
             row.title = (c.get("title") or "")[:200]
