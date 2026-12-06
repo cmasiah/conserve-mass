@@ -38,8 +38,8 @@ jobs:
 
       - name: Install & test
         run: |
-          pip install -r requirements.txt pytest
-          pytest -q
+          pip install -r requirements.txt pytest pytest-xdist
+          pytest -q -n auto      # one worker per CPU; each gets its own database (tests/conftest.py)
 
   image:
     needs: test

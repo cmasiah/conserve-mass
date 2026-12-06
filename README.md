@@ -187,6 +187,7 @@ Within a minute the System tab shows the host updater as **active**. `update.sh`
 python -m venv .venv && . .venv/bin/activate
 pip install -r requirements.txt pytest
 CONFIG_DIR=./config pytest -q
+# faster, one worker per CPU (what CI does): pip install pytest-xdist, then pytest -q -n auto
 mkdir -p config && CONFIG_DIR=./config alembic upgrade head
 CONFIG_DIR=./config BASE_URL=http://localhost:8000 uvicorn app.main:app --reload
 ```
