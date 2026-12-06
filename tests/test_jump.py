@@ -3,7 +3,6 @@ import asyncio
 from datetime import timedelta
 
 import pytest
-from sqlalchemy import select
 
 from tests.test_blueprints_esi import NOW, fake  # noqa: F401 (fixture)
 
@@ -159,15 +158,29 @@ def test_highsec_destination_lands_nearby_and_gates_in(world):
     assert [leg.to.name for leg in r.legs] == ["Lowend"]
 
 
-def test_only_via_cyno_points(world):
-    from app.models import CynoPoint
+def test_marking_a_system_jammed_reroutes_the_next_plan(world, client):
+    """Found a jammer when you tried to jump: mark it, and the next plan goes around it."""
     from app.services import jump
-    world.add(CynoPoint(system_id=5, label="beacon"))   # Detour
-    world.add(CynoPoint(system_id=4, label="home"))
-    world.commit()
-    jump._GRAPHS.clear()
-    r = jump.plan_route(world, 30000142, 4, _profile(range_ly=10), only_cynos=True)
-    assert [leg.to.name for leg in r.legs] == ["Detour", "AC2E-3"]
+    from app.services.jump import plan_route
+    before = plan_route(world, 30000142, 4, _profile(range_ly=10))
+    assert [leg.to.name for leg in before.legs] == ["Low2", "AC2E-3"]
+    client.post("/jump/jammed/add", data={"csrf": "t", "system": "low2", "note": "seen tonight"})
+    after = plan_route(world, 30000142, 4, _profile(range_ly=10))
+    assert [leg.to.name for leg in after.legs] == ["Detour", "AC2E-3"]      # around it, no restart needed
+    client.post("/jump/jammed/2/delete", data={"csrf": "t"})
+    assert [leg.to.name for leg in plan_route(world, 30000142, 4, _profile(range_ly=10)).legs] == ["Low2", "AC2E-3"]
+    import inspect
+    assert list(inspect.signature(jump.graph).parameters) == ["db"]          # no cyno-point filter any more
+
+
+def test_the_route_page_has_no_cyno_point_controls(client, world):
+    html = client.get("/jump?tab=route").text
+    assert "Only via my cyno points" not in html and 'name="cynos"' not in html
+    assert "Jammed systems" in html and "Cyno points" not in html
+    tab = client.get("/jump?tab=cynos").text                                 # the old address still works
+    assert "Can't light a cyno here" in tab and "Add cyno point" not in tab
+    assert client.get("/jump?tab=route&cynos=1").status_code == 200          # an old link is ignored
+    assert client.post("/jump/cynos/add", data={"csrf": "t", "system": "null3"}).status_code in (404, 405)
 
 
 # ------------------------------------------------------------------ courier lanes
@@ -329,16 +342,9 @@ def test_gates_csv_is_read_both_ways():
     assert parse_gates_csv(text) == {(30000001, 30000002), (30000002, 30000001)}
 
 
-def test_pilots_and_cyno_pages(client, world):
-    from app.models import CynoPoint
+def test_pilots_and_jammed_pages(client, world):
     html = client.get("/jump?tab=pilots").text
     assert "Hauler" in html and "Bonus values" in html and 'name="range_override"' in html
-    r = client.post("/jump/cynos/add", data={"csrf": "t", "system": "HsMid"}, follow_redirects=False)
-    assert r.status_code == 303 and world.scalar(select(CynoPoint)) is None   # high-sec refused
-    client.post("/jump/cynos/add", data={"csrf": "t", "system": "null3", "label": "alt"})
-    world.expire_all()
-    assert world.get(CynoPoint, 3).label == "alt"
-    assert "Null3" in client.get("/jump?tab=cynos").text
     # Mark a cyno jammer; it's listed and can be removed.
     client.post("/jump/jammed/add", data={"csrf": "t", "system": "low2", "note": "Tenebrex"})
     html = client.get("/jump?tab=cynos").text

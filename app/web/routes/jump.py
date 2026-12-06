@@ -1,4 +1,4 @@
-"""Hauling › Jump Planner: routes, courier lanes, JF pilots, cyno points."""
+"""Hauling › Jump Planner: routes, courier lanes, JF pilots, jammed systems."""
 import asyncio
 
 from fastapi import APIRouter, Depends, Form, Request
@@ -8,7 +8,7 @@ from sqlalchemy.orm import Session
 
 from app.db import get_db, utcnow
 from app.esi import client as esi
-from app.models import Asset, Character, CynoPoint, JumpPilot, MapSystem
+from app.models import Asset, Character, JumpPilot, MapSystem
 from app.security import require_csrf, require_user
 from app.services import jf_fleet
 from app.services import jump as svc
@@ -36,7 +36,7 @@ def _later(coro) -> None:
 
 @router.get("")
 async def planner(request: Request, tab: str = "route", pilot: int = 0, frm: str = "",
-                  to: str = "", cynos: int = 0, trip: str = "", leg: str = "",
+                  to: str = "", trip: str = "", leg: str = "",
                   db: Session = Depends(get_db)):
     status = svc.map_status(db)
     # ESI lookups (incursions, where each pilot is) used to be waited for on every load, which
@@ -65,7 +65,7 @@ async def planner(request: Request, tab: str = "route", pilot: int = 0, frm: str
     trip = trip if trip in svc.TRIPS else ("empty" if leg == "empty" else "loaded")
     ctx = {"tab": tab, "status": status, "trip": trip, "trips": svc.TRIPS, "legs": [],
            "steps": [], "map": None, "gates_status": svc.gates_status(db), "schematic_status": svc.schematic_status(db), "profiles": profs, "ready": ready, "chosen": chosen,
-           "frm": frm, "to": to, "missing": ("to" if frm and not to else "frm" if to and not frm else ""), "cynos": cynos, "route": None, "lanes": [], "prices": {},
+           "frm": frm, "to": to, "missing": ("to" if frm and not to else "frm" if to and not frm else ""), "route": None, "lanes": [], "prices": {},
            "cyno_points": [], "bonus": svc.bonuses(db), "bonus_labels": svc.BONUS_LABELS,
            "now": utcnow(), "haul": None, "haul_form": {}, "live": live,
            "module_source": svc._get_json(db, "jump:module_source", {}),
@@ -86,18 +86,16 @@ async def planner(request: Request, tab: str = "route", pilot: int = 0, frm: str
             ctx["frm"], ctx["to"] = a.name, b.name
             _title, out_fit, back_fit = svc.TRIPS[trip]
             legs = [(f"{a.name} → {b.name}", out_fit,
-                     await svc.plan_trip_leg(db, a, b, chosen.for_leg(out_fit), bool(cynos)))]
+                     await svc.plan_trip_leg(db, a, b, chosen.for_leg(out_fit)))]
             if back_fit:
                 legs.append((f"{b.name} → {a.name}", back_fit,
-                             await svc.plan_trip_leg(db, b, a, chosen.for_leg(back_fit),
-                                                     bool(cynos))))
+                             await svc.plan_trip_leg(db, b, a, chosen.for_leg(back_fit))))
             ctx["legs"] = legs
             ctx["route"] = legs[0][2]
-            cyno_ids = set(db.scalars(select(CynoPoint.system_id)))
-            ctx["steps"] = svc.trip_steps(legs, cyno_ids)
+            ctx["steps"] = svc.trip_steps(legs)
             ctx["map"] = svc.map_data(db, legs, chosen.range_ly)
     if tab == "lanes" and status["systems"]:
-        ctx["lanes"] = svc.lanes(db, chosen, only_cynos=bool(cynos))
+        ctx["lanes"] = svc.lanes(db, chosen)
     if tab in ("route", "lanes") and chosen:
         ctx["prices"] = await svc.isotope_prices(db)
     if tab == "cynos":
@@ -107,9 +105,6 @@ async def planner(request: Request, tab: str = "route", pilot: int = 0, frm: str
         ctx["jammed_rows"] = sorted(((sid, names.get(sid), why, str(sid) in mine) for sid, why in jam.items()),
                                     key=lambda r: (not r[3], r[1].name if r[1] else ""))
         ctx["incursions_at"] = (svc._get_json(db, svc.INCURSIONS_KEY, {}) or {}).get("at")
-        rows = db.execute(select(CynoPoint, MapSystem).join(
-            MapSystem, MapSystem.system_id == CynoPoint.system_id, isouter=True)).all()
-        ctx["cyno_points"] = sorted(rows, key=lambda r: (r[1].name if r[1] else ""))
     if tab == "pilots":
         have = {p.character_id for p in profs}
         ctx["candidates"] = [c for c in db.scalars(select(Character).order_by(Character.name))
@@ -172,7 +167,7 @@ async def haul(request: Request, db: Session = Depends(get_db)):
     plan = svc.plan_haul(items, haulers, routes, round_trip)
     reward = _num(str(form.get("reward", "")))
     ctx = {"tab": "haul", "status": status, "profiles": svc.profiles(db), "ready": profs,
-           "chosen": None, "frm": a.name if a else frm, "to": b.name if b else to, "cynos": 0,
+           "chosen": None, "frm": a.name if a else frm, "to": b.name if b else to,
            "route": None, "lanes": [], "prices": await svc.isotope_prices(db) if haulers else {},
            "cyno_points": [], "bonus": svc.bonuses(db), "bonus_labels": svc.BONUS_LABELS,
            "bonus_units": svc.BONUS_UNITS, "isotopes": svc.ISOTOPES, "module_source": {}, "now": utcnow(),
@@ -335,36 +330,6 @@ async def save_bonuses(request: Request, db: Session = Depends(get_db)):
     db.commit()
     flash(request, "Bonus values saved.")
     return _back("pilots")
-
-
-@router.post("/cynos/add")
-def add_cyno(request: Request, csrf: str = Form(""), system: str = Form(""), label: str = Form(""),
-             db: Session = Depends(get_db)):
-    require_csrf(request, csrf)
-    s = svc.find_system(db, system)
-    if s is None:
-        flash(request, f"Unknown system: {system}", "error")
-    elif not svc.can_cyno(s):
-        flash(request, f"{s.name} is high-sec (or Pochven): cynos can't be lit there.", "error")
-    else:
-        row = db.get(CynoPoint, s.system_id) or CynoPoint(system_id=s.system_id)
-        row.label = label[:120]
-        db.add(row)
-        db.commit()
-        svc._GRAPHS.clear()
-        flash(request, f"Cyno point added: {s.name}.")
-    return _back("cynos")
-
-
-@router.post("/cynos/{system_id}/delete")
-def delete_cyno(request: Request, system_id: int, csrf: str = Form(""), db: Session = Depends(get_db)):
-    require_csrf(request, csrf)
-    row = db.get(CynoPoint, system_id)
-    if row:
-        db.delete(row)
-        db.commit()
-        svc._GRAPHS.clear()
-    return _back("cynos")
 
 
 @router.post("/jammed/add")
