@@ -128,6 +128,30 @@ def alert_items(hulls: list[dict], groups: list[dict]) -> list[dict]:
     return rows
 
 
+def mute_item(db: Session, type_id: int) -> None:
+    """Leave one item out of every alert and report; it stays listed in the Alerts pane so it can be brought back."""
+    _put(db, MUTE_ITEMS_KEY, sorted({int(t) for t in _get(db, MUTE_ITEMS_KEY, [])} | {int(type_id)}))
+
+
+def attention(db: Session, hulls: list[dict], groups: list[dict]) -> list[dict]:
+    """Everything needing a look: out, red, orange or yellow, and not silenced. Worst first."""
+    th = thresholds(db)
+    out = []
+    for g in hulls:
+        for h in g["hulls"]:
+            if not h["muted"] and (h["count"] == 0 or h["band"]):
+                out.append({"type_id": h["type_id"], "name": h["name"] + " hull", "have": h["count"], "band": h["band"] or 3,
+                            "min": th["hulls"][{1: 0, 2: 1, 3: 2}[h["band"] or 3]], "adv": h["advanced"], "group": g["label"]})
+    for g in groups:
+        for p in g["rows"]:
+            if not p["muted"] and (p["have"] == 0 or p["band"]):
+                b = p["band"] or 3
+                out.append({"type_id": p["type_id"], "name": p["name"].replace(" Blueprint", ""), "have": p["have"], "band": b,
+                            "min": th["parts"][{1: 0, 2: 1, 3: 2}[b]], "adv": False, "group": g["label"]})
+    out.sort(key=lambda r: (-r["band"], r["have"], r["name"].lower()))
+    return out
+
+
 def toggle_mute_cat(db: Session, key: str) -> bool:
     """Flip one category's alarms; returns True when it is now muted."""
     cur = set(_get(db, MUTE_CATS_KEY, []))

@@ -12,7 +12,7 @@ from __future__ import annotations
 
 import logging
 
-from datetime import timedelta
+from datetime import timedelta, timezone
 
 from sqlalchemy import delete, select
 from sqlalchemy.orm import Session
@@ -27,6 +27,7 @@ log = logging.getLogger(__name__)
 
 CHAR_KEY = "cherry:contract_char"
 STATUS_KEY = "cherry:contract_status"
+SINCE_KEY = "cherry:contracts_since"      # only contracts issued after this count: nothing is subtracted retroactively
 COUNTED = ("outstanding", "in_progress", "finished", "finished_issuer", "finished_contractor")
 LABEL = {"outstanding": "posted", "in_progress": "posted", "finished": "accepted",
          "finished_issuer": "accepted", "finished_contractor": "accepted"}
@@ -48,7 +49,40 @@ def has_scope(db: Session, char: Character | None) -> bool:
 
 
 def choose(db: Session, character_id: int) -> None:
+    cur = db.get(Setting, CHAR_KEY)
+    if cur is None or cur.value != str(int(character_id)):
+        db.merge(Setting(key=SINCE_KEY, value=utcnow().isoformat()))      # a different seller starts a clean slate
     db.merge(Setting(key=CHAR_KEY, value=str(int(character_id))))
+
+
+def since(db: Session):
+    """When monitoring began (set the first time contracts are read). Earlier contracts are ignored."""
+    from datetime import datetime
+    row = db.get(Setting, SINCE_KEY)
+    if row is None or not row.value:
+        db.merge(Setting(key=SINCE_KEY, value=utcnow().isoformat()))
+        db.commit()
+        return since(db)
+    return datetime.fromisoformat(row.value).replace(tzinfo=None)
+
+
+def _n(d):
+    return d.replace(tzinfo=None) if d is not None and d.tzinfo else d
+
+
+def refresh_relevance(db: Session) -> None:
+    """A contract counts only when everything in it is a blueprint copy: flagged as a copy by ESI and
+    really a blueprint in the SDE (a stack of ships is never one)."""
+    from app.services.cherry import type_names
+    rows = list(db.scalars(select(CherryContract)))
+    if not rows:
+        return
+    names = type_names(db, {i.type_id for c in rows for i in c.items})
+    for c in rows:
+        ok = bool(c.items) and all(i.kind == "bpc" and str(names.get(i.type_id, "")).endswith("Blueprint") for i in c.items)
+        if c.relevant != ok:
+            c.relevant = ok
+    db.flush()
 
 
 def status(db: Session) -> str:
@@ -78,7 +112,8 @@ def _to(c: CherryContract, names: dict[int, str]) -> str:
 
 def contracts(db: Session) -> list[dict]:
     from app.services.cherry import type_names
-    rows = list(db.scalars(select(CherryContract).where(CherryContract.relevant.is_(True))
+    refresh_relevance(db)
+    rows = list(db.scalars(select(CherryContract).where(CherryContract.relevant.is_(True), CherryContract.date_issued >= since(db))
                            .order_by(CherryContract.date_issued.desc())))
     names = type_names(db, {i.type_id for c in rows for i in c.items})
     who = _names(db, {x for c in rows for x in (c.acceptor_id, c.assignee_id)})
@@ -98,8 +133,9 @@ def _nice(name) -> str:
 
 def detail(db: Session, contract_id: int) -> dict | None:
     from app.services.cherry import type_names
+    refresh_relevance(db)
     c = db.get(CherryContract, contract_id)
-    if c is None or not c.relevant:
+    if c is None or not c.relevant or _n(c.date_issued) < since(db):
         return None
     names = type_names(db, {i.type_id for i in c.items})
     who = _names(db, {c.acceptor_id, c.assignee_id})
@@ -112,13 +148,15 @@ def detail(db: Session, contract_id: int) -> dict | None:
 
 def deductions(db: Session) -> dict[tuple[int, str], int]:
     """{(type, kind): units} to take off the pasted stock (posted or accepted, newer than the paste)."""
+    refresh_relevance(db)
     as_of = _as_of(db)
+    start = since(db)
     out: dict[tuple[int, str], int] = {}
     for tid, kind, qty, issued in db.execute(
             select(CherryContractItem.type_id, CherryContractItem.kind, CherryContractItem.quantity,
                    CherryContract.date_issued)
             .join(CherryContract, CherryContract.contract_id == CherryContractItem.contract_id)
-            .where(CherryContract.status.in_(COUNTED), CherryContract.relevant.is_(True))):
+            .where(CherryContract.status.in_(COUNTED), CherryContract.relevant.is_(True), CherryContract.date_issued >= start)):
         if tid in as_of and issued > as_of[tid]:
             out[(tid, kind)] = out.get((tid, kind), 0) + qty
     return out
@@ -152,7 +190,9 @@ def record_history(db: Session) -> int:
     pasted: dict[int, int] = {}
     for tid, qty in db.execute(select(CherryItem.type_id, CherryItem.quantity).where(CherryItem.kind == "bpc")):
         pasted[tid] = pasted.get(tid, 0) + qty
-    rows = list(db.scalars(select(CherryContract).where(CherryContract.relevant.is_(True)).order_by(CherryContract.date_issued)))
+    refresh_relevance(db)
+    rows = list(db.scalars(select(CherryContract).where(CherryContract.relevant.is_(True), CherryContract.date_issued >= since(db))
+                           .order_by(CherryContract.date_issued)))
     running = dict(pasted)
     for c in rows:                       # what's already been counted before the new ones
         if c.logged and c.status in COUNTED and not c.returned:
@@ -207,7 +247,10 @@ async def sync_contracts() -> None:
             res = await esi.get_cached_paged(db, f"cherry:contracts:{cid}", f"/characters/{cid}/contracts", token=token)
             if res.not_modified:
                 return
-            mine = [c for c in res.data if c.get("type") == "item_exchange" and c.get("issuer_id") == cid]
+            start = since(db).replace(tzinfo=timezone.utc)
+            mine = [c for c in res.data if c.get("type") == "item_exchange" and c.get("issuer_id") == cid
+                    and not c.get("for_corporation") and cid not in (c.get("assignee_id"), c.get("acceptor_id"))
+                    and _dt(c["date_issued"]) >= start]
             known = {c.contract_id: c for c in db.scalars(select(CherryContract))}
             fresh = {}
             for c in mine:
@@ -250,7 +293,8 @@ async def sync_contracts() -> None:
             row.date_completed = _dt(c["date_completed"]) if c.get("date_completed") else None
         db.flush()
         n = record_history(db)
-        shown = sum(1 for c in db.scalars(select(CherryContract)) if c.relevant)
+        refresh_relevance(db)
+        shown = sum(1 for c in db.scalars(select(CherryContract)) if c.relevant and _n(c.date_issued) >= since(db))
         _say(db, f"{shown} blueprint-copy contracts read" + (f", {n} stock changes logged" if n else ""))
 
 

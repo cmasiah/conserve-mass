@@ -30,7 +30,6 @@
   <div class="ore-kpi"><span class="k-l">Part types</span><span class="k-v">{{ n_parts }}</span></div>
   <div class="ore-kpi"><span class="k-l">Running low</span><span class="k-v {{ 'neg' if low }}">{{ low | length }}</span></div>
 </section>
-{% if low %}<div class="ch-low">{% for p in low %}<span class="ch-pill">{{ p.name }} {{ '{:,}'.format(p.have) }}/{{ '{:,}'.format(p.min) }}</span>{% endfor %}</div>{% endif %}
 
 <div class="ch-wrap" id="ch-wrap" data-size="large">
 <div class="ch-bar-top">
@@ -124,7 +123,16 @@
       <label class="ch-chk"><input type="checkbox" name="alert_hulls" value="1" {{ 'checked' if alert_on.hulls }}> Hulls at the red number</label>
       <label class="ch-chk"><input type="checkbox" name="alert_parts" value="1" {{ 'checked' if alert_on.parts }}> Parts at the red number</label>
       <div class="small muted">Goes to Home and to your notifications (set on Notifications, e.g. a Discord message). The bell on a category title silences that whole category.</div></div>
-    <div class="dock-card"><h4>Leave out <span class="small muted" id="ch-mute-n"></span></h4>
+    <div class="dock-card"><h4>Needs attention <span class="small muted" id="ch-attn-n"></span></h4>
+      <div class="small muted">Out, red, orange or yellow. ✕ silences an item: it leaves the page colours, alerts and reports, and stays under “Leave out” below so you can bring it back.</div>
+      <div class="ch-attn-list" id="ch-attn-list">
+      {% for a in attention %}
+        <div class="ch-attn b{{ a.band }}" data-tid="{{ a.type_id }}"{% if a.adv %} data-adv{% endif %}>
+          <span class="ch-an">{{ a.name }}</span><span class="ch-av">{{ '{:,}'.format(a.have) }}/{{ '{:,}'.format(a.min) }}</span>
+          <button type="button" class="ch-attn-x" data-attn-x aria-label="Silence {{ a.name }}">✕</button></div>
+      {% else %}<div class="ore-empty">Nothing needs attention.</div>{% endfor %}
+      </div></div>
+    <div class="dock-card"><h4>Leave out <span class="small muted" id="ch-mute-n"></span> <button type="button" class="ore-preset small" id="ch-mute-only" aria-pressed="false">Muted only</button></h4>
       <input type="search" id="ch-mute-q" placeholder="Filter items…" aria-label="Filter items" autocomplete="off">
       <div class="ch-mutelist" id="ch-mute-list">
       {% for it in alert_items %}
@@ -340,6 +348,7 @@
       if (cnt[t.dataset.st] !== undefined) cnt[t.dataset.st]++;
     });
     wrap.querySelectorAll('[data-count]').forEach(function (n) { n.textContent = cnt[n.dataset.count]; });
+    attnPaint();
     pack();
   }
   // Squish: categories are boxes laid out in rows; a box that fits the space left in a row slides up into it.
@@ -387,6 +396,33 @@
   mq.addEventListener('input', mutePaint);
   document.getElementById('ch-mute-list').addEventListener('change', mutePaint);
   mutePaint();
+  var attnN = document.getElementById('ch-attn-n');
+  function attnPaint() {
+    var n = 0;
+    document.querySelectorAll('#ch-attn-list .ch-attn').forEach(function (r) {
+      r.hidden = hideAdv && r.hasAttribute('data-adv'); if (!r.hidden) n++;
+    });
+    attnN.textContent = n ? '· ' + n : '';
+  }
+  document.getElementById('ch-attn-list').addEventListener('click', function (e) {
+    var x = e.target.closest('[data-attn-x]'); if (!x) return;
+    var row = x.closest('.ch-attn'), tid = row.dataset.tid, f = new FormData(); f.append('csrf', csrfTok); f.append('type_id', tid);
+    fetch('/cherry/alerts/item', {method: 'POST', body: f, headers: {'x-requested-with': 'fetch'}}).then(function (r) { return r.json(); }).then(function (j) {
+      if (!j.ok) return;
+      row.remove();
+      var cb = document.querySelector('#ch-mute-list input[value="' + tid + '"]'); if (cb) { cb.checked = true; mutePaint(); }
+      wrap.querySelectorAll('.ch-tile[data-tid="' + tid + '"]').forEach(function (t) {     // the tile goes back to plain
+        t.className = t.className.replace(/\b(b[123]|miss|lowish|out)\b/g, '').replace(/\s+/g, ' ') + ' b0';
+        t.dataset.st = ''; var fl = t.querySelector('.ch-flag'); if (fl) fl.remove();
+      });
+      paint();
+    });
+  });
+  var only = document.getElementById('ch-mute-only');
+  only.addEventListener('click', function () {
+    var on = only.getAttribute('aria-pressed') !== 'true'; only.setAttribute('aria-pressed', on ? 'true' : 'false');
+    document.getElementById('ch-mute-list').classList.toggle('only-muted', on);
+  });
   qin.addEventListener('input', paint);
   qclr.addEventListener('click', function () { qin.value = ''; paint(); qin.focus(); });
   paint();

@@ -194,6 +194,21 @@ def test_report_lists_outages_critical_warning_and_heads_up(db, sde):
     assert "Naglfar hull (1)" in text and "R-O Trigger Neurolink Conduit (5)" in text and "Ladar-FTL Interlink Communicator (35)" in text
 
 
+def test_attention_list_and_silencing_one_item(db, sde):
+    from app.services import cherry
+    _fill(db, "Box", "Ladar-FTL Interlink Communicator\t35\nR-O Trigger Neurolink Conduit\t5\nNaglfar Blueprint\t1")
+    def rows():
+        hulls, groups = cherry.hull_groups(db), cherry.part_groups(db)
+        return {a["name"]: a for a in cherry.attention(db, hulls, groups)}
+    got = rows()
+    assert got["R-O Trigger Neurolink Conduit"]["band"] == 3 and got["Ladar-FTL Interlink Communicator"]["band"] == 1
+    assert got["Phoenix hull"]["have"] == 0                                        # out counts too
+    cherry.mute_item(db, TRIG)
+    db.commit()
+    assert "R-O Trigger Neurolink Conduit" not in rows() and "R-O Trigger" not in cherry.report(db)
+    assert TRIG in cherry.muted(db)["skip"]
+
+
 def test_zirnitra_counts_as_advanced(db):
     from app.services import cherry
     assert "Zirnitra" in cherry.ADVANCED_NAMES
@@ -246,10 +261,14 @@ def test_only_blueprint_copy_contracts_count_with_history_and_returns(db, sde, f
                   {**_contract(2, "finished", later), "acceptor_id": 556},
                   _contract(3, "deleted", later),
                   _contract(5, "outstanding", later),                          # a copy plus an item: ignored
+                  _contract(6, "finished", later),                             # a stack of ships, not copies: ignored
+                  _contract(7, "finished", (datetime.now(timezone.utc) - timedelta(days=5)).strftime("%Y-%m-%dT%H:%M:%SZ")),   # before monitoring began
                   {**_contract(4, "outstanding", later), "type": "courier"}],
               ("GET", f"/characters/{ALDOIS}/contracts/1/items/"): [bpc()],
               ("GET", f"/characters/{ALDOIS}/contracts/2/items/"): [bpc()],
               ("GET", f"/characters/{ALDOIS}/contracts/3/items/"): [bpc()],
+              ("GET", f"/characters/{ALDOIS}/contracts/6/items/"): [{"type_id": NAGLFAR, "quantity": 6, "is_included": True}],
+              ("GET", f"/characters/{ALDOIS}/contracts/7/items/"): [bpc()],
               ("GET", f"/characters/{ALDOIS}/contracts/5/items/"): [bpc(), {"type_id": FTL, "quantity": 2, "is_included": True}],
               ("POST", "/universe/names"): [{"id": 555, "name": "Buyer One", "category": "character"},
                                             {"id": 556, "name": "Buyer Two", "category": "character"}]}
@@ -257,7 +276,13 @@ def test_only_blueprint_copy_contracts_count_with_history_and_returns(db, sde, f
     assert cc.tracked(db).name == "Aldois"
     asyncio.run(cc.sync_contracts())
     db.expire_all()
-    assert sorted(c["id"] for c in cc.contracts(db)) == [1, 2, 3]       # copies only; 4 is a courier, 5 has an item
+    assert sorted(c["id"] for c in cc.contracts(db)) == [1, 2, 3]       # copies only; 4 is a courier, 5 has an item, 6 is ships, 7 is older
+    # stale data can't sneak ships in: a row marked as copies whose type isn't a blueprint is dropped on read
+    from app.models import CherryContract, CherryContractItem
+    db.add(CherryContract(contract_id=99, status="finished", date_issued=datetime.now(timezone.utc) + timedelta(hours=1), relevant=True,
+                          items=[CherryContractItem(type_id=NAGLFAR, quantity=6, kind="bpc")]))
+    db.commit()
+    assert 99 not in [c["id"] for c in cc.contracts(db)] and cc.detail(db, 99) is None
     assert {c["id"]: c["to"] for c in cc.contracts(db)}[2] == "Buyer Two"
     hull = {x["label"]: x for x in cherry.hull_groups(db)}["Dreadnoughts"]["hulls"][0]
     assert hull["count"] == 1 and hull["contracted"] == 2               # 3 − posted − accepted (deleted doesn't count)

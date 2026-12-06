@@ -36,7 +36,7 @@ def page(request: Request, tab: str = "overview", q: str = "", db: Session = Dep
                   cstatus=cc.status(db).partition("|")[2],
                   chars=list(db.scalars(select(Character).order_by(Character.name))),
                   boxes=svc.boxes(db), cats=svc.cats(db), th=svc.thresholds(db), alert_on=svc.alert_flags(db), mute=svc.muted(db),
-                  alert_items=svc.alert_items(hulls, groups),
+                  alert_items=svc.alert_items(hulls, groups), attention=svc.attention(db, hulls, groups),
                   cat_items=svc.category_items(db))
 
 
@@ -105,6 +105,18 @@ async def alerts(request: Request, db: Session = Depends(get_db)):
     db.commit()
     flash(request, "Alerts saved.")
     return RedirectResponse("/cherry", status_code=303)
+
+
+@router.post("/alerts/item")
+async def alerts_item(request: Request, db: Session = Depends(get_db)):
+    form = await request.form()
+    require_csrf(request, str(form.get("csrf", "")))
+    tid = str(form.get("type_id", ""))
+    if not tid.isdigit():
+        return JSONResponse({"ok": False}, status_code=400)
+    svc.mute_item(db, int(tid))
+    db.commit()
+    return JSONResponse({"ok": True})
 
 
 @router.post("/alerts/category")
