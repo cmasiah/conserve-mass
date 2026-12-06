@@ -467,7 +467,7 @@ def report(db: Session) -> str:
     levels = {"out": [], "crit": [], "warn": [], "head": []}
     for g in hull_groups(db):
         for h in g["hulls"]:
-            if h["state"] == "never" or h["muted"]:
+            if h["muted"] or (h["state"] == "never" and h["advanced"]):     # hulls never held count as out, except the advanced ones
                 continue
             lvl = "out" if h["count"] == 0 else {3: "crit", 2: "warn", 1: "head"}.get(h["band"])
             if lvl:

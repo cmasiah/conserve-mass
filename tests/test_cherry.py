@@ -191,6 +191,7 @@ def test_report_lists_outages_critical_warning_and_heads_up(db, sde):
     _fill(db, "Box", "Ladar-FTL Interlink Communicator\t35\nR-O Trigger Neurolink Conduit\t5\nNaglfar Blueprint\t1")
     text = cherry.report(db)
     assert "OUTAGE" in text and "CRITICAL LOW" in text and "WARNING" in text and "HEADS UP" in text
+    assert "Phoenix hull" in text.split("CRITICAL")[0]          # a hull never held is an outage
     assert "Naglfar hull (1)" in text and "R-O Trigger Neurolink Conduit (5)" in text and "Ladar-FTL Interlink Communicator (35)" in text
 
 
