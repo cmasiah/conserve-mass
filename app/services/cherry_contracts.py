@@ -259,7 +259,6 @@ async def sync_contracts() -> None:
                 return
             start = since(db).replace(tzinfo=timezone.utc)
             mine = [c for c in res.data if c.get("type") == "item_exchange" and c.get("issuer_id") == cid
-                    and not c.get("for_corporation") and cid not in (c.get("assignee_id"), c.get("acceptor_id"))
                     and _dt(c["date_issued"]) >= start]
             known = {c.contract_id: c for c in db.scalars(select(CherryContract))}
             fresh = {}
