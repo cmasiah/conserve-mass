@@ -182,5 +182,5 @@
 .ore-hud .ore-kpi.ch-trio > .k-l { padding-bottom: .3rem; }
 
 /* Squish titles: one line, so every box has the same header height */
-.ore-hud .ch-wrap[data-size="squish"] .ch-cat > summary { flex-wrap: nowrap; }
-.ore-hud .ch-wrap[data-size="squish"] .ch-cat > summary .ch-name { flex: 1 1 0; min-width: 0; display: block; white-space: nowrap; overflow: hidden; }
+.ore-hud .ch-wrap.tight[data-size="squish"] .ch-cat > summary { flex-wrap: nowrap; }
+.ore-hud .ch-wrap.tight[data-size="squish"] .ch-cat > summary .ch-name { flex: 1 1 0; min-width: 0; display: block; white-space: nowrap; overflow: hidden; }

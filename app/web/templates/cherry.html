@@ -383,8 +383,11 @@
       }
     });
   }
+  function narrowed() { return !!(filt.miss || filt.low || (qin.value || '').trim()); }
   function pack() {
-    fitNames(wrap.dataset.size === 'squish');
+    var tight = wrap.dataset.size === 'squish' && narrowed();       // one-line short titles only for Squish with a filter or search
+    wrap.classList.toggle('tight', tight);
+    fitNames(tight);
     var cats = Array.prototype.slice.call(wrap.querySelectorAll('details.ch-cat'));
     cats.forEach(function (d) { d.style.order = ''; d.style.width = ''; d.style.flex = ''; });
     if (wrap.dataset.size !== 'squish') return;
