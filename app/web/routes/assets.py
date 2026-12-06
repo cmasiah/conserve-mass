@@ -423,7 +423,7 @@ def ship_list(db: Session, ctx: dict, who: str = "") -> list[dict]:
 # first slot's angle, step per slot, radius %). Highs start at 11 and run clockwise, mids from 2 past 3, lows start
 # at 6 and climb back toward 4, rigs sit at 10 heading toward 9, subsystems inside near 11.
 RING = (("HiSlot", "High", -30, 9, 45), ("MedSlot", "Mid", 58, 9, 45), ("LoSlot", "Low", 180, -9, 45),
-        ("RigSlot", "Rig", 300, -9, 45), ("SubSystemSlot", "Subsystem", 322, 9, 31))
+        ("RigSlot", "Rig", 300, -9, 45), ("SubSystemSlot", "Subsystem", 210, 12, 45))
 
 
 def ship_ring(db: Session, ship_id: int) -> list[dict]:
