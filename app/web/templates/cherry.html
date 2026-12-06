@@ -49,7 +49,7 @@
   <summary>{{ g.label }} <span class="ch-total">{{ g.total }}</span>{% if g.low %}<span class="ch-pill">{{ g.low }} low</span>{% endif %}<button type="button" class="ch-bell{{ ' off' if ('hull:' ~ g.label) in mute.cats }}" data-mute="hull:{{ g.label }}" data-tip="Category Alert On/Off" aria-label="Toggle alerts for {{ g.label }}">🔔</button></summary>
   <div class="ch-cat-body"><div class="ch-grid">
   {% for h in g.hulls %}
-    <div class="ch-tile hull b{{ h.band }}{{ ' miss' if h.count == 0 and not h.muted }}{{ ' lowish' if h.count and h.band }}"{% if h.advanced %} data-adv{% endif %} data-st="{{ '' if h.muted else ('miss' if h.count == 0 else ('low' if h.band else '')) }}" data-name="{{ h.name | lower }}" data-tip="{{ h.name }}{% if h.state != 'never' %} · {{ h.count }} cop{{ 'ies' if h.count != 1 else 'y' }}{% endif %}{% if h.originals %} · {{ h.originals }} original{{ 's' if h.originals != 1 }}{% endif %}{% if h.contracted %} · {{ h.contracted }} on contract{% endif %}{% for b, n in h.boxes[:8] %}&#10;{{ b }}: {{ n }}{% endfor %}">
+    <div class="ch-tile hull b{{ h.band }}{{ ' miss' if h.count == 0 and not h.muted }}{{ ' lowish' if h.count and h.band }}"{% if h.advanced %} data-adv{% endif %} data-tid="{{ h.type_id }}" data-n="{{ h.count }}" data-st="{{ '' if h.muted else ('miss' if h.count == 0 else ('low' if h.band else '')) }}" data-name="{{ h.name | lower }}" data-tip="{{ h.name }}{% if h.state != 'never' %} · {{ h.count }} cop{{ 'ies' if h.count != 1 else 'y' }}{% endif %}{% if h.originals %} · {{ h.originals }} original{{ 's' if h.originals != 1 }}{% endif %}{% if h.contracted %} · {{ h.contracted }} on contract{% endif %}{% for b, n in h.boxes[:8] %}&#10;{{ b }}: {{ n }}{% endfor %}">
       {% if h.state == 'out' %}<span class="ch-flag b3" data-tip="Stock levels low">out</span>{% elif h.state == 'low' %}<span class="ch-flag b3" data-tip="Stock levels low">{{ 'last one' if h.count == 1 else 'low' }}</span>{% elif h.band == 2 %}<span class="ch-flag b2" data-tip="Stock levels low">Warn</span>{% elif h.band == 1 %}<span class="ch-flag b1 badge" data-tip="Stock levels low">!</span>{% endif %}
       <span class="nm">{{ h.name }}</span><img src="https://images.evetech.net/types/{{ h.type_id }}/icon?size=64" alt="" loading="lazy"><span class="n">{{ h.count }}</span>
       <span class="loc">{% for b, n in h.boxes %}<i>{{ b }} · {{ n }}</i>{% else %}<i>not in any container</i>{% endfor %}</span>
@@ -64,7 +64,7 @@
   <summary>{{ g.label }} <span class="ch-total">{{ '{:,}'.format(g.have) }}</span>{% if g.low %}<span class="ch-pill">{{ g.low }} low</span>{% endif %}<button type="button" class="ch-bell{{ ' off' if ('part:' ~ g.label) in mute.cats }}" data-mute="part:{{ g.label }}" data-tip="Category Alert On/Off" aria-label="Toggle alerts for {{ g.label }}">🔔</button></summary>
   <div class="ch-cat-body"><div class="ch-grid">
   {% for p in g.rows %}
-    <div class="ch-tile b{{ p.band }}{{ ' miss' if p.have == 0 and not p.muted }}{{ ' lowish' if p.have and p.band }}" data-st="{{ '' if p.muted else ('miss' if p.have == 0 else ('low' if p.band else '')) }}" data-name="{{ p.name | lower }}" data-tip="{{ p.name }}{% for b, n in p.boxes[:8] %}&#10;{{ b }}: {{ '{:,}'.format(n) }}{% endfor %}">
+    <div class="ch-tile b{{ p.band }}{{ ' miss' if p.have == 0 and not p.muted }}{{ ' lowish' if p.have and p.band }}" data-tid="{{ p.type_id }}" data-n="{{ p.have }}" data-st="{{ '' if p.muted else ('miss' if p.have == 0 else ('low' if p.band else '')) }}" data-name="{{ p.name | lower }}" data-tip="{{ p.name }}{% for b, n in p.boxes[:8] %}&#10;{{ b }}: {{ '{:,}'.format(n) }}{% endfor %}">
       {% if p.band == 3 %}<span class="ch-flag b3" data-tip="Stock levels low">{{ 'out' if p.have == 0 else 'low' }}</span>{% elif p.band == 2 %}<span class="ch-flag b2" data-tip="Stock levels low">Warn</span>{% elif p.band == 1 %}<span class="ch-flag b1 badge" data-tip="Stock levels low">!</span>{% endif %}
       <span class="nm">{{ p.name | replace(' Blueprint', '') }}</span><img src="https://images.evetech.net/types/{{ p.type_id }}/{{ 'bpc' if p.bp else 'icon' }}?size=64" alt="" loading="lazy"><span class="n">{{ '{:,}'.format(p.have) }}</span>
       <span class="loc">{% for b, n in p.boxes %}<i>{{ b }} · {{ '{:,}'.format(n) }}</i>{% else %}<i>not in any container</i>{% endfor %}</span>
@@ -309,10 +309,12 @@
   function get(k) { try { return JSON.parse(localStorage.getItem(k)); } catch (e) { return null; } }
   function put(k, v) { try { localStorage.setItem(k, JSON.stringify(v)); } catch (e) {} }
   wrap.dataset.size = get('cmass.cherry.size') || 'large';
-  wrap.querySelectorAll('[data-size]').forEach(function (b) {
-    if (b.tagName !== 'BUTTON') return;
-    b.addEventListener('click', function () { wrap.dataset.size = b.dataset.size; put('cmass.cherry.size', b.dataset.size); pack(); });
+  var sizeBtns = Array.prototype.filter.call(wrap.querySelectorAll('[data-size]'), function (b) { return b.tagName === 'BUTTON'; });
+  function sizePaint() { sizeBtns.forEach(function (b) { b.setAttribute('aria-pressed', b.dataset.size === wrap.dataset.size ? 'true' : 'false'); }); }
+  sizeBtns.forEach(function (b) {
+    b.addEventListener('click', function () { wrap.dataset.size = b.dataset.size; put('cmass.cherry.size', b.dataset.size); sizePaint(); pack(); });
   });
+  sizePaint();
   var shut = get('cmass.cherry.shut') || {};
   wrap.querySelectorAll('details.ch-cat').forEach(function (d) {
     if (shut[d.dataset.cat]) d.open = false;
@@ -341,6 +343,13 @@
             return exact ? t.dataset.name.split(/[^a-z0-9]+/).indexOf(w) > -1 : t.dataset.name.indexOf(w) > -1; }));
         t.classList.toggle('ch-off', off); if (!off) shown++;
       });
+      var tot = d.querySelector('.ch-total');                    // the total follows what is shown
+      if (tot) {
+        if (tot.dataset.all === undefined) tot.dataset.all = tot.textContent;
+        var narrowed = any || hideAdv || looking, sum = 0;
+        tiles.forEach(function (t) { if (!t.classList.contains('ch-off')) sum += parseInt(t.dataset.n, 10) || 0; });
+        tot.textContent = narrowed ? sum.toLocaleString('en-US') : tot.dataset.all;
+      }
       d.hidden = (hideAdv && d.hasAttribute('data-adv')) || (tiles.length > 0 && shown === 0 && (any || hideAdv || looking)) || (looking && !tiles.length);
     });
     var cnt = {miss: 0, low: 0};          // the buttons count what the page can actually show (advanced ships hidden don't count)

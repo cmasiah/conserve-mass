@@ -271,6 +271,7 @@ def test_missing_and_low_filters_and_missing_sorted_first(db, client, sde):
     page = client.get("/cherry").text
     assert 'data-pane-id="cherry-alerts"' in page and 'data-mute="hull:' in page
     assert "Component copies" in page and ">Containers</span><span class=\"k-v\"" not in page
+    assert re.search(r'class="ch-tile[^>]*data-tid="\d+" data-n="\d+"', page)        # tiles carry id and count for the live totals
     assert 'data-filter="miss"' in page and 'data-filter="low"' in page
     assert 'data-st="miss"' in page and 'data-st="low"' in page
     from app.services import cherry as svc
