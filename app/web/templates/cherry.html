@@ -62,7 +62,6 @@
   <button type="button" class="ore-preset small" data-size="compact">Compact</button>
   <button type="button" class="ore-preset small" data-size="squish">Squish</button>
   <span class="spacer"></span>
-  <button type="button" class="ore-preset small" id="ch-adv" data-tip="Faction, Lancer, Super and Titan hulls, and Jump Freighters">Advanced ships: shown</button>
   <button type="button" class="ore-preset small" data-all="open">Expand all</button>
   <button type="button" class="ore-preset small" data-all="close">Collapse all</button>
 </div>
@@ -138,6 +137,9 @@
     <button type="button" class="icon-btn dock-x" data-dock-close data-tip="Close">✕</button></header>
   <form method="post" action="/cherry/settings" class="dock-scroll dock-form ch-set">
     <input type="hidden" name="csrf" value="{{ csrf }}">
+    <div class="dock-card"><h4>View</h4>
+      <label class="ch-chk"><input type="checkbox" id="ch-adv"> Hide advanced ships</label>
+      <div class="small muted">Faction, Lancer, Super and Titan hulls, and Jump Freighters. Remembered on this browser.</div></div>
     <div class="dock-card"><h4>Alerts</h4>
       <label class="ch-chk"><input type="checkbox" name="alert_hulls" value="1" {{ 'checked' if alert_on.hulls }}> Hulls at the red number</label>
       <label class="ch-chk"><input type="checkbox" name="alert_parts" value="1" {{ 'checked' if alert_on.parts }}> Parts at the red number</label>
@@ -264,13 +266,13 @@ document.querySelectorAll('[data-fill]').forEach(function (b) {
   var adv = document.getElementById('ch-adv'), hideAdv = !!get('cmass.cherry.hideadv');
   function paintAdv() {
     wrap.classList.toggle('hide-adv', hideAdv);
-    adv.textContent = hideAdv ? 'Advanced ships: hidden' : 'Advanced ships: shown';
+    adv.checked = hideAdv;
     wrap.querySelectorAll('details.ch-cat').forEach(function (d) {
       var tiles = d.querySelectorAll('.ch-tile'), vis = Array.prototype.filter.call(tiles, function (t) { return !(hideAdv && t.hasAttribute('data-adv')); });
       d.hidden = hideAdv && (d.hasAttribute('data-adv') || (tiles.length && !vis.length));
     });
   }
-  adv.addEventListener('click', function () { hideAdv = !hideAdv; put('cmass.cherry.hideadv', hideAdv); paintAdv(); });
+  adv.addEventListener('change', function () { hideAdv = adv.checked; put('cmass.cherry.hideadv', hideAdv); paintAdv(); });
   paintAdv();
   wrap.querySelectorAll('[data-all]').forEach(function (b) {
     b.addEventListener('click', function () { wrap.querySelectorAll('details.ch-cat').forEach(function (d) { d.open = b.dataset.all === 'open'; }); });
