@@ -2,7 +2,7 @@
 <div class="tabs planner-tabs">
   <a href="/hauls/plan" class="{{ 'active' if active == 'plan' }}">Haul planner</a>
   <a href="/hauls/quote" class="{{ 'active' if active == 'quote' }}">Quote a job</a>
-  {% for key, label in [('route', 'Route calculator'), ('lanes', 'Courier lanes'), ('haul', 'Haul calculator'), ('pilots', 'Pilots & ships'), ('cynos', 'Cyno points')] %}
+  {% for key, label in [('route', 'Route calculator'), ('lanes', 'Courier lanes'), ('haul', 'Haul calculator'), ('pilots', 'Pilots & ships'), ('cynos', 'Jammed systems')] %}
     <a href="/jump?tab={{ key }}{{ '&pilot=' ~ pilot if pilot }}" class="{{ 'active' if active == key }}">{{ label }}</a>
   {% endfor %}
 </div>

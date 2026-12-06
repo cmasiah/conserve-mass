@@ -523,7 +523,7 @@ def test_route_calculator_hands_a_run_to_the_haul_planner(client, seeded, monkey
     assert 'name="custom_from" value="Y-2ANO"' in page and 'name="custom_to" value="C-N4OD"' in page
     assert "m³ to carry" in page and "is-missing" in page          # a load is still needed
     tabs = client.get("/jump?tab=cynos").text
-    assert 'href="/hauls/plan"' in tabs and "Route calculator" in tabs
+    assert 'href="/hauls/plan"' in tabs and "Route calculator" in tabs and "Jammed systems" in tabs
 
 
 def test_finished_couriers_get_an_estimated_cost_until_you_book_the_trip(client, seeded, monkeypatch):

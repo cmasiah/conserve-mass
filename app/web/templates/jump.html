@@ -62,7 +62,6 @@
     {% endfor %}
   </div>
   {% endif %}
-  <label class="check"><input type="checkbox" name="cynos" value="1" {{ 'checked' if cynos }}> Only via my cyno points</label>
   <button class="primary" data-busy="{{ 'Planning…' if tab == 'route' else 'Updating…' }}"
           {{ 'disabled' if not status.systems or not ready }}>{{ 'Plan route' if tab == 'route' else 'Update' }}</button>
   {% if not status.systems %}<span class="small warn-text">Needs the star map: download it above first.</span>
@@ -144,7 +143,7 @@
             {% if st.kind == 'jump' %}
               <span class="jstep-n">{{ st.index + 1 }}</span>
               <span class="jstep-body"><span class="jstep-line"><strong>Jump to {{ st.to }}</strong> <span class="sec-t {{ 'hs' if st.sec >= 0.45 else ('ls' if st.sec > 0 else 'ns') }}">{{ st.sec }}</span>
-                <span class="pill small {{ 'ok' if st.role == 'destination' else ('info' if st.role == 'landing' else '') }}">{{ st.role }}</span>{% if st.my_cyno %} <span class="pill small ok" title="One of your cyno points">your cyno</span>{% endif %}</span>
+                <span class="pill small {{ 'ok' if st.role == 'destination' else ('info' if st.role == 'landing' else '') }}">{{ st.role }}</span></span>
                 <span class="small muted">Cyno lit in {{ st.to }}{{ ' · ' ~ st.region if st.region }} · {{ '%.3f' | format(st.ly) }} LY · {{ '{:,}'.format(st.fuel) }} {{ chosen.fuel_name }}</span></span>
             {% else %}
               <span class="jstep-n">⛩</span>
@@ -482,27 +481,6 @@
       </tbody>
     </table>
   </section>
-
-  <form method="post" action="/jump/cynos/add" class="card plan-form">
-    <input type="hidden" name="csrf" value="{{ csrf }}">
-    <label>System <span class="ac"><input name="system" data-ac placeholder="low/null-sec system" autocomplete="off" required></span></label>
-    <label>Note <input name="label" placeholder="e.g. cyno alt, Pharolux beacon"></label>
-    <button class="primary">Add cyno point</button>
-  </form>
-  <p class="small muted">With "Only via my cyno points" ticked, routes only jump to these systems (plus your
-    destination). Without it, any low or null-sec system counts.</p>
-  <table data-nosort>
-    <thead><tr><th>System</th><th>Region</th><th>Security</th><th>Note</th><th></th></tr></thead>
-    <tbody>
-    {% for cp, s in cyno_points %}
-      <tr><td>{{ s.name if s else cp.system_id }}</td><td class="small">{{ s.region_name if s else '' }}</td>
-        <td>{% if s %}<span class="sec {{ 'ls' if s.security > 0 else 'ns' }}">{{ '%.1f' | format(s.security) }}</span>{% endif %}</td>
-        <td class="small">{{ cp.label }}</td>
-        <td class="num"><form method="post" action="/jump/cynos/{{ cp.system_id }}/delete" class="inline">
-          <input type="hidden" name="csrf" value="{{ csrf }}"><button class="small subtle">Remove</button></form></td></tr>
-    {% else %}<tr><td colspan="5" class="muted">No cyno points yet.</td></tr>{% endfor %}
-    </tbody>
-  </table>
 {% endif %}
 
 <script src="/static/tables.js?v={{ ASSET_V }}"></script>

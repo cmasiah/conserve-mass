@@ -25,7 +25,7 @@ from app.db import session_scope, utcnow
 from app.esi import client as esi
 from app.models import (
     MapGate,
-    Asset, Character, CharacterSkill, Contract, CynoPoint, EntityName, JumpPilot, Location,
+    Asset, Character, CharacterSkill, Contract, EntityName, JumpPilot, Location,
     MapSystem, Setting, TypeInfo,
 )
 from app.services import memo
@@ -793,7 +793,7 @@ class Graph:
 # ------------------------------------------------------------------ cyno-jammed systems
 # A cyno can't be lit in a system with an active incursion (ESI /incursions, refreshed
 # every half hour) or with a cyno jammer (ESI doesn't list those: you mark them on the
-# Cyno points tab). Routes never land there; a jammed destination is reached like a
+# Jammed systems tab). Routes never land there; a jammed destination is reached like a
 # high-sec one: land in the nearest open system and take the gates.
 
 INCURSIONS_KEY = "jump:incursions"     # {"systems": {id: "state"}, "at": iso}
@@ -855,14 +855,14 @@ def set_jammed(db: Session, system_id: int, note: str | None) -> None:
 _GRAPHS: dict[tuple, Graph] = {}
 
 
-def graph(db: Session, only_cynos: bool) -> Graph:
-    cyno_ids = frozenset(db.scalars(select(CynoPoint.system_id))) if only_cynos else frozenset()
+def graph(db: Session) -> Graph:
+    """Where a jump can end: every low/null-sec system except the jammed ones. The cache is
+    keyed on the jammed set, so marking or clearing a system re-routes the very next plan."""
     blocked = frozenset(jammed(db))
-    key = (only_cynos, cyno_ids, blocked)
+    key = blocked
     if key not in _GRAPHS:
         systems = [s for s in db.scalars(select(MapSystem)) if can_cyno(s)
-                   and s.system_id not in blocked
-                   and (not only_cynos or s.system_id in cyno_ids)]
+                   and s.system_id not in blocked]
         _GRAPHS.clear()
         _GRAPHS[key] = Graph(systems, cell_ly=5.0)
     return _GRAPHS[key]
@@ -937,7 +937,7 @@ def shortest(g: Graph, origin: MapSystem, targets: set[int], range_ly: float,
 
 
 def plan_route(db: Session, origin_id: int, dest_id: int, p: Profile,
-               only_cynos: bool = False, gates: dict[int, int] | None = None,
+               gates: dict[int, int] | None = None,
                prefer: set[int] | None = None) -> Route:
     """gates: for a high-sec destination, gate jumps from candidate landing systems
     (filled by the caller from ESI /route); without it the nearest by LY is used."""
@@ -948,7 +948,7 @@ def plan_route(db: Session, origin_id: int, dest_id: int, p: Profile,
     if not p.ready:
         r.error = f"{p.name}'s jump range and fuel aren't known yet."
         return r
-    g = graph(db, only_cynos)
+    g = graph(db)
     if origin_id == dest_id:
         return r
     if can_cyno(d) and dest_id in g.sys:
@@ -970,8 +970,7 @@ def plan_route(db: Session, origin_id: int, dest_id: int, p: Profile,
             return r
     path = shortest(g, o, targets, p.range_ly, prefer)
     if path is None:
-        r.error = (f"No route within {p.range_ly:.2f} LY per jump"
-                   + (" using only your cyno points." if only_cynos else "."))
+        r.error = f"No route within {p.range_ly:.2f} LY per jump."
         return r
     frm = o
     for s, dist in path:
@@ -1064,16 +1063,15 @@ async def gate_counts(origins: list[int], dest: int) -> dict[int, int]:
     return {o: (len(p) - 1 if p else 99) for o, p in (await gate_paths(origins, dest)).items()}
 
 
-async def plan_trip_leg(db: Session, a: MapSystem, b: MapSystem, p: Profile,
-                        only_cynos: bool = False) -> "Route":
+async def plan_trip_leg(db: Session, a: MapSystem, b: MapSystem, p: Profile) -> "Route":
     """One direction, fitted as `p`; for a high-sec end, also the gates from the landing."""
     paths = None
     if not can_cyno(b):
-        cands = landing_candidates(db, b, graph(db, only_cynos))
+        cands = landing_candidates(db, b, graph(db))
         paths = await gate_paths([c.system_id for c in cands], b.system_id)
     # Only candidates with a known gate path count; unknown ones sort last, shown as "?".
     gates = {o: len(x) - 1 for o, x in (paths or {}).items() if x} or None
-    r = plan_route(db, a.system_id, b.system_id, p, only_cynos, gates)
+    r = plan_route(db, a.system_id, b.system_id, p, gates)
     if r.landing and paths:
         r.gate_path = paths.get(r.landing.system_id) or []
     return r
@@ -1087,7 +1085,7 @@ TRIPS = {
 }
 
 
-def trip_steps(legs: list[tuple[str, str, "Route"]], cyno_ids: set[int] = frozenset()) -> list[dict]:
+def trip_steps(legs: list[tuple[str, str, "Route"]]) -> list[dict]:
     """Step-by-step: each jump (with where the cyno has to be), then any gates."""
     steps = []
     for li, (title, fit, r) in enumerate(legs):
@@ -1102,8 +1100,7 @@ def trip_steps(legs: list[tuple[str, str, "Route"]], cyno_ids: set[int] = frozen
                 "to_id": lg.to.system_id, "ly": round(lg.ly, 4), "fuel": lg.fuel,
                 "sec": round(lg.to.security, 1), "region": lg.to.region_name or "",
                 "role": ("destination" if last and not r.landing else
-                         "landing" if last else f"mid {i + 1}"),
-                "my_cyno": lg.to.system_id in cyno_ids})
+                         "landing" if last else f"mid {i + 1}")})
         if r.landing:
             steps.append({
                 "leg": li, "leg_title": title, "fit": fit, "kind": "gates",
@@ -1199,8 +1196,7 @@ def pack(contracts: list[Contract], cargo: float, max_collateral: float | None) 
     return trips, unfit
 
 
-def lanes(db: Session, p: Profile | None, statuses=("outstanding", "in_progress"),
-          only_cynos: bool = False) -> list[Lane]:
+def lanes(db: Session, p: Profile | None, statuses=("outstanding", "in_progress")) -> list[Lane]:
     """Open courier contracts grouped by (pickup system, drop system), each with a route
     and trips packed for the chosen pilot; best ISK per jump first."""
     contracts = db.scalars(select(Contract).where(Contract.status.in_(statuses),
@@ -1220,7 +1216,7 @@ def lanes(db: Session, p: Profile | None, statuses=("outstanding", "in_progress"
             continue
         lane = Lane(start, end, cs)
         if p is not None:
-            lane.route = plan_route(db, sa, sb, p, only_cynos)
+            lane.route = plan_route(db, sa, sb, p)
             lane.trips, lane.unfit = pack(cs, p.hold_m3 or float("inf"), p.max_collateral)
         out.append(lane)
     out.sort(key=lambda ln: (-ln.per_jump, -ln.reward))
