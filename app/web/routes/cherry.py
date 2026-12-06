@@ -28,15 +28,15 @@ def page(request: Request, tab: str = "overview", q: str = "", db: Session = Dep
     who = cc.tracked(db)
     groups = svc.part_groups(db) if tab == "overview" else []
     hulls = svc.hull_groups(db) if tab == "overview" else []
-    tiles = [(h["count"], h["band"]) for g in hulls for h in g["hulls"]] + [(p["have"], p["band"]) for g in groups for p in g["rows"]]
+    tiles = [(h["count"], h["band"]) for g in hulls for h in g["hulls"] if not h["muted"]] + [(p["have"], p["band"]) for g in groups for p in g["rows"] if not p["muted"]]
     return render(request, "cherry.html", tab=tab, q=q, found=found, low=low, now=utcnow(),
                   hulls=hulls, n_missing=sum(1 for n, _b in tiles if n == 0), n_low=sum(1 for n, b in tiles if n and b),
-                  groups=groups, n_parts=sum(len(g["rows"]) for g in groups),
+                  groups=groups, n_comp=sum(g["have"] for g in groups if g["label"] == svc.COMPONENTS), n_parts=sum(len(g["rows"]) for g in groups),
                   contracts=cc.contracts(db) if tab == "containers" else [], history=cc.history(db) if tab == "overview" else [], who=who, linked=cc.has_scope(db, who),
                   cstatus=cc.status(db).partition("|")[2],
                   chars=list(db.scalars(select(Character).order_by(Character.name))),
                   boxes=svc.boxes(db), cats=svc.cats(db), th=svc.thresholds(db), alert_on=svc.alert_flags(db), mute=svc.muted(db),
-                  alert_items=svc.alert_items(hulls, groups),
+                  alert_items=svc.alert_items(hulls, groups), attention=svc.attention(db, hulls, groups),
                   cat_items=svc.category_items(db))
 
 
@@ -107,6 +107,18 @@ async def alerts(request: Request, db: Session = Depends(get_db)):
     return RedirectResponse("/cherry", status_code=303)
 
 
+@router.post("/alerts/item")
+async def alerts_item(request: Request, db: Session = Depends(get_db)):
+    form = await request.form()
+    require_csrf(request, str(form.get("csrf", "")))
+    tid = str(form.get("type_id", ""))
+    if not tid.isdigit():
+        return JSONResponse({"ok": False}, status_code=400)
+    svc.mute_item(db, int(tid))
+    db.commit()
+    return JSONResponse({"ok": True})
+
+
 @router.post("/alerts/category")
 async def alerts_category(request: Request, db: Session = Depends(get_db)):
     form = await request.form()
@@ -149,6 +161,27 @@ async def contract_sync(request: Request, csrf: str = Form("")):
     _tasks.add(task)
     task.add_done_callback(_tasks.discard)
     flash(request, "Reading contracts now. Refresh in a moment.")
+    return RedirectResponse("/cherry?tab=containers", status_code=303)
+
+
+@router.post("/contracts/{contract_id}/undo")
+async def contract_undo(request: Request, contract_id: int, db: Session = Depends(get_db)):
+    form = await request.form()
+    require_csrf(request, str(form.get("csrf", "")))
+    cc.undo(db, contract_id)
+    db.commit()
+    flash(request, "Undone: those copies are back in the stock.")
+    return RedirectResponse("/cherry", status_code=303)
+
+
+@router.post("/contracts/{contract_id}/redo")
+async def contract_redo(request: Request, contract_id: int, db: Session = Depends(get_db)):
+    form = await request.form()
+    require_csrf(request, str(form.get("csrf", "")))
+    cc.redo(db, contract_id)
+    cc.record_history(db)
+    db.commit()
+    flash(request, "Counting that contract again.")
     return RedirectResponse("/cherry?tab=containers", status_code=303)
 
 

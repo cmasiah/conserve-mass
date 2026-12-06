@@ -128,6 +128,30 @@ def alert_items(hulls: list[dict], groups: list[dict]) -> list[dict]:
     return rows
 
 
+def mute_item(db: Session, type_id: int) -> None:
+    """Leave one item out of every alert and report; it stays listed in the Alerts pane so it can be brought back."""
+    _put(db, MUTE_ITEMS_KEY, sorted({int(t) for t in _get(db, MUTE_ITEMS_KEY, [])} | {int(type_id)}))
+
+
+def attention(db: Session, hulls: list[dict], groups: list[dict]) -> list[dict]:
+    """Everything needing a look: out, red, orange or yellow, and not silenced. Worst first."""
+    th = thresholds(db)
+    out = []
+    for g in hulls:
+        for h in g["hulls"]:
+            if not h["muted"] and (h["count"] == 0 or h["band"]):
+                out.append({"type_id": h["type_id"], "name": h["name"] + " hull", "have": h["count"], "band": h["band"] or 3,
+                            "min": th["hulls"][{1: 0, 2: 1, 3: 2}[h["band"] or 3]], "adv": h["advanced"], "group": g["label"]})
+    for g in groups:
+        for p in g["rows"]:
+            if not p["muted"] and (p["have"] == 0 or p["band"]):
+                b = p["band"] or 3
+                out.append({"type_id": p["type_id"], "name": p["name"].replace(" Blueprint", ""), "have": p["have"], "band": b,
+                            "min": th["parts"][{1: 0, 2: 1, 3: 2}[b]], "adv": False, "group": g["label"]})
+    out.sort(key=lambda r: (-r["band"], r["have"], r["name"].lower()))
+    return out
+
+
 def toggle_mute_cat(db: Session, key: str) -> bool:
     """Flip one category's alarms; returns True when it is now muted."""
     cur = set(_get(db, MUTE_CATS_KEY, []))
@@ -336,6 +360,7 @@ def hull_groups(db: Session) -> list[dict]:
             h["contracted"] = ded.get((h["bp_id"], "bpc"), 0)
             h["count"] = max(0, h["count"] - h["contracted"])
             h["originals"] = max(0, h["originals"] - ded.get((h["bp_id"], "bpo"), 0))
+    mute = muted(db)
     out = []
     for label, _g in HULL_CLASSES:
         if label in per:
@@ -345,8 +370,11 @@ def hull_groups(db: Session) -> list[dict]:
                 seen = h["bp_id"] in known or h["count"] or h["originals"] or h["contracted"]
                 h["band"] = band(h["count"], th)
                 h["state"] = ("never" if not seen else "out") if h["count"] == 0 else ("low" if h["band"] == 3 else "ok")
-                if h["state"] == "never":
+                h["muted"] = f"hull:{label}" in mute["cats"] or h["type_id"] in mute["skip"]
+                if h["state"] == "never" or h["muted"]:      # silenced or never held: plain, no colour, no flag
                     h["band"] = 0
+                    if h["muted"] and h["state"] != "never":
+                        h["state"] = "ok"
             out.append({"label": label, "total": sum(h["count"] for h in hulls), "hulls": hulls,
                         "advanced": label in ADVANCED_CLASSES,
                         "low": sum(1 for h in hulls if h["state"] in ("low", "out"))})
@@ -380,7 +408,7 @@ def category_of(name: str, type_id: int, group: str, cat_id: int | None, cat_map
     if group in (COMPONENT_GROUP, T2_GROUP):
         if keyword and not low.startswith("capital "):       # FTLs, Neurolink cells...: your own group first
             return keyword
-        return COMPONENTS if group == COMPONENT_GROUP else T2_PROD
+        return T2_PROD if group == COMPONENT_GROUP else COMPONENTS
     if cat_id in STRUCTURE_CATEGORIES or group.startswith("Structure") or "Standup" in name:
         return STRUCTURES
     if keyword:
@@ -399,6 +427,7 @@ def parts(db: Session) -> list[dict]:
         have[r.type_id] += r.quantity
         where[r.type_id][r.name] += r.quantity
     th = thresholds(db)["parts"]
+    mute = muted(db)
     item_cat, cat_map = _get(db, ITEM_CAT_KEY, {}), cats(db)
     ids = (set(have) | set(_get(db, KNOWN_KEY, []))) - hulls
     names = type_names(db, ids)
@@ -412,12 +441,14 @@ def parts(db: Session) -> list[dict]:
         eff = types.get(made.get(t, t))           # a blueprint is sorted by what it makes
         grp = gnames.get(eff.group_id, "") if eff else ""
         cat = category_of(name, t, grp, eff.category_id if eff else None, cat_map, item_cat)
-        gone = ded.get((t, "item"), 0)
+        gone = ded.get((t, "bpc"), 0) + ded.get((t, "item"), 0)
         qty = max(0, have.get(t, 0) - gone)
-        out.append({"type_id": t, "name": name, "category": cat, "have": qty, "contracted": gone,
-                    "band": band(qty, th), "low": band(qty, th) == 3, "bp": name.endswith("Blueprint"),
+        quiet = f"part:{cat}" in mute["cats"] or t in mute["skip"]
+        bnd = 0 if quiet else band(qty, th)
+        out.append({"type_id": t, "name": name, "category": cat, "have": qty, "contracted": gone, "muted": quiet,
+                    "band": bnd, "low": bnd == 3, "bp": name.endswith("Blueprint"),
                     "boxes": sorted(where[t].items(), key=lambda kv: -kv[1])})
-    order = [COMPONENTS, T2_PROD, *cat_map, STRUCTURES, OTHER]
+    order = [COMPONENTS, *cat_map, T2_PROD, STRUCTURES, OTHER]
     out.sort(key=lambda p: (order.index(p["category"]) if p["category"] in order else 50, p["have"] > 0, p["name"]))
     return out
 
@@ -436,12 +467,14 @@ def report(db: Session) -> str:
     levels = {"out": [], "crit": [], "warn": [], "head": []}
     for g in hull_groups(db):
         for h in g["hulls"]:
-            if h["state"] == "never":
+            if h["state"] == "never" or h["muted"]:
                 continue
             lvl = "out" if h["count"] == 0 else {3: "crit", 2: "warn", 1: "head"}.get(h["band"])
             if lvl:
                 levels[lvl].append((f"{h['name']} hull", g["label"], h["count"]))
     for p in parts(db):
+        if p["muted"]:
+            continue
         lvl = "out" if p["have"] == 0 else {3: "crit", 2: "warn", 1: "head"}.get(p["band"])
         if lvl:
             levels[lvl].append((p["name"].replace(" Blueprint", ""), p["category"], p["have"]))
