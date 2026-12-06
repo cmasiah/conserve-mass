@@ -36,6 +36,7 @@ class Settings(BaseSettings):
     contract_poll_seconds: int = 60
     expiry_warning_hours: int = 24
     backup_keep_days: int = 14
+    img_cache_mb: int = 64          # most disk the icon cache may use
     log_level: str = "INFO"
 
     # GitHub repo checked for new versions (owner/name).

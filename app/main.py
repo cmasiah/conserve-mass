@@ -24,7 +24,9 @@ from app.web.routes import manufacturing as mfg_routes
 from app.web.routes import market as market_routes, wallet as wallet_routes
 from app.web.routes import assets as assets_routes, auth, jump as jump_routes, industry, logs, pages, settings as settings_routes
 from app.web.routes import bulk as bulk_routes
+from app.services import imgcache
 from app.web.routes import cherry as cherry_routes
+from app.web.routes import img as img_routes
 from app.web.routes import invention as invention_routes
 from app.web.routes import hauls as hauls_routes
 from app.web.templating import templates
@@ -44,6 +46,7 @@ async def lifespan(_app: FastAPI):
         log.warning("ESI_CONTACT is empty. CCP asks every app to send a contact email in its "
                     "User-Agent so they can reach you before throttling or banning it.")
     log.info("ESI User-Agent: %s", settings.user_agent)
+    imgcache.start(asyncio.get_running_loop())
     scheduler.start()
     bot.start_background()
     warm = asyncio.get_running_loop().run_in_executor(None, mfg.warm_caches)
@@ -52,6 +55,7 @@ async def lifespan(_app: FastAPI):
     scheduler.shutdown()
     await bot.stop()
     await close_client()
+    await imgcache.close()
 
 
 app = FastAPI(title=APP_NAME, version=APP_VERSION, lifespan=lifespan,
@@ -164,6 +168,7 @@ def healthz():
 
 app.include_router(auth.router)
 app.include_router(cherry_routes.router)
+app.include_router(img_routes.router)
 app.include_router(invention_routes.router)
 app.include_router(hauls_routes.router)  # Hauls page + bulk job page (before bulk/pages)
 app.include_router(bulk_routes.router)   # before pages: /contracts/bulk vs /contracts/{id}
