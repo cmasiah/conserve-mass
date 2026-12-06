@@ -30,8 +30,8 @@ def page(request: Request, tab: str = "overview", q: str = "", db: Session = Dep
     return render(request, "cherry.html", tab=tab, q=q, found=found, low=low, now=utcnow(),
                   hulls=svc.hull_groups(db) if tab == "overview" else [],
                   groups=groups, n_parts=sum(len(g["rows"]) for g in groups),
-                  contracts=cc.contracts(db) if tab == "overview" else [], who=who, linked=cc.has_scope(db, who),
-                  cstatus=cc.status(db).partition("|")[2] or cc.status(db),
+                  contracts=cc.contracts(db) if tab == "overview" else [], history=cc.history(db) if tab == "overview" else [], who=who, linked=cc.has_scope(db, who),
+                  cstatus=cc.status(db).partition("|")[2],
                   chars=list(db.scalars(select(Character).order_by(Character.name))),
                   boxes=svc.boxes(db), cats=svc.cats(db), hull_min=svc.hull_min(db),
                   cat_min=svc._get(db, svc.CAT_MIN_KEY, {}))
@@ -120,3 +120,12 @@ async def contract_sync(request: Request, csrf: str = Form("")):
     task.add_done_callback(_tasks.discard)
     flash(request, "Reading contracts now. Refresh in a moment.")
     return RedirectResponse("/cherry", status_code=303)
+
+
+@router.get("/contracts/{contract_id}")
+def contract_detail(request: Request, contract_id: int, db: Session = Depends(get_db)):
+    from fastapi import HTTPException
+    d = cc.detail(db, contract_id)
+    if d is None:
+        raise HTTPException(404)
+    return render(request, "cherry_contract.html", c=d, now=utcnow())

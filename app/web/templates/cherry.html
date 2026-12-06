@@ -41,6 +41,21 @@
 </section>
 {% if low %}<div class="ch-low">{% for p in low %}<span class="ch-pill">{{ p.name }} {{ '{:,}'.format(p.have) }}/{{ '{:,}'.format(p.min) }}</span>{% endfor %}</div>{% endif %}
 
+<details class="ch-cat" open data-cat="history">
+  <summary>Recent history <span class="ch-total">{{ history | length }}</span></summary>
+  <div class="ch-cat-body">
+  {% if history %}
+  <table class="ore-t" data-nosort data-page-size="8">
+    <tbody>{% for h in history %}<tr class="is-link" data-contract="{{ h.contract }}">
+      <td class="ch-when">{{ h.at | delta(now) }}</td>
+      <td class="{{ 'ch-neg' if h.delta < 0 else 'ch-pos' }}">{{ '−' if h.delta < 0 else '+' }}{{ h.delta | abs }} {{ h.name }}</td>
+      <td class="num ch-dim">{{ '{:,}'.format(h.before) }} → <b class="{{ 'ch-neg' if h.delta < 0 else 'ch-pos' }}">{{ '{:,}'.format(h.after) }}</b></td>
+    </tr>{% endfor %}</tbody>
+  </table>
+  {% else %}<div class="ore-empty">No contract stock changes yet.</div>{% endif %}
+  </div>
+</details>
+
 <div class="ch-wrap" id="ch-wrap" data-size="large">
 <div class="ch-bar-top">
   <button type="button" class="ore-preset small" data-size="large">Large</button>
@@ -90,14 +105,16 @@
   {% if cstatus %}<div class="ore-foot">{{ cstatus }}</div>{% endif %}
   {% if contracts %}
   <table class="sortable ore-t" data-sort-key="cherry-contracts" data-page-size="10">
-    <thead><tr><th data-sort="num" data-default="desc">Issued</th><th data-sort="text">Status</th><th data-sort="text">Items</th><th class="num" data-sort="num">Price</th></tr></thead>
-    <tbody>{% for c in contracts %}<tr class="{{ '' if c.counted else 'muted' }}">
+    <thead><tr><th data-sort="num" data-default="desc">Issued</th><th data-sort="text">Status</th><th data-sort="text">To</th><th data-sort="text">Copies</th><th class="num" data-sort="num">Price</th></tr></thead>
+    <tbody>{% for c in contracts %}<tr class="is-link {{ '' if c.counted else 'muted' }}" data-contract="{{ c.id }}">
       <td data-v="{{ c.issued.timestamp() }}">{{ c.issued | delta(now) }}</td>
       <td data-v="{{ c.status }}">{% if c.counted %}<span class="ch-pill {{ 'ok' if c.status == 'accepted' else '' }}">{{ c.status }}</span>{% else %}<span class="ch-pill plain">{{ c.raw }}</span>{% endif %}</td>
-      <td data-v="{{ c.items }}">{{ c.items }}</td>
+      <td data-v="{{ c.to }}">{{ c.to }}</td>
+      <td data-v="{{ c.summary }}">{{ c.summary }}</td>
       <td class="num" data-v="{{ c.price }}">{{ '{:,.0f}'.format(c.price) }}</td></tr>{% endfor %}</tbody>
   </table>
-  {% else %}<div class="ore-empty">No item contracts read yet.</div>{% endif %}
+  {% else %}<div class="ore-empty">No blueprint-copy contracts read yet.</div>{% endif %}
+  <dialog id="ch-dlg" class="ch-dlg"></dialog>
 {% else %}
   <div class="ch-bar-top">
     <form method="post" action="/cherry/contracts/char" class="inline">
@@ -191,6 +208,17 @@ document.querySelectorAll('[data-fill]').forEach(function (b) {
 </script>
 {% endif %}
 <script>
+(function () {
+  var dlg = document.getElementById('ch-dlg'); if (!dlg) return;
+  document.addEventListener('click', function (e) {
+    var close = e.target.closest('[data-dlg-close]');
+    if (close || e.target === dlg) { dlg.close(); return; }
+    var row = e.target.closest('tr[data-contract]');
+    if (!row) return;
+    fetch('/cherry/contracts/' + row.dataset.contract).then(function (r) { return r.ok ? r.text() : '<div class="ch-dlg-body"><p>That contract is no longer tracked.</p><button type="button" class="ch-x" data-dlg-close>Close</button></div>'; })
+      .then(function (h) { dlg.innerHTML = h; if (!dlg.open) dlg.showModal(); });
+  });
+})();
 (function () {
   var wrap = document.getElementById('ch-wrap'); if (!wrap) return;
   function get(k) { try { return JSON.parse(localStorage.getItem(k)); } catch (e) { return null; } }

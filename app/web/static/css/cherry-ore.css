@@ -61,3 +61,14 @@
 .ore-hud .ch-rules textarea { background: var(--canvas); color: var(--bone); border: 1px solid var(--line); border-radius: 2px; padding: .5rem; }
 .ore-hud .ch-rules p { margin: .6rem 0; }
 @media (max-width: 900px) { .ore-hud .ch-forms { grid-template-columns: 1fr; } }
+
+/* Contract rows, history lines and the contract pop-up */
+.ore-hud .ore-t tr.is-link { cursor: pointer; }
+.ore-hud .ch-neg { color: var(--red); } .ore-hud .ch-pos { color: var(--green); } .ore-hud .ch-dim { color: var(--steel); }
+.ore-hud .ch-when { color: var(--steel); width: 7rem; white-space: nowrap; }
+.ore-hud .ch-dlg { background: var(--panel); color: var(--bone); border: 1px solid var(--amber); border-radius: 2px; padding: 0; min-width: 360px; max-width: 520px; }
+.ore-hud .ch-dlg::backdrop { background: rgba(0, 0, 0, .6); }
+.ore-hud .ch-dlg-body { padding: 1rem 1.2rem; }
+.ore-hud .ch-dlg-head { display: flex; align-items: center; gap: .7rem; margin-bottom: .8rem; font-size: 1.2rem; color: var(--amber); }
+.ore-hud .ch-dlg-head .spacer { flex: 1; }
+.ore-hud .ch-dlg-who { margin-bottom: .8rem; display: flex; flex-direction: column; } .ore-hud .ch-dlg-who b { font-size: 1.3rem; }

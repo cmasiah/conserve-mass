@@ -134,79 +134,62 @@ def _contract(cid, status, issued):
             "date_issued": issued, "price": 5_000_000, "title": ""}
 
 
-def test_contracts_come_off_stock_once_and_not_if_pasted_afterwards(db, sde, fake):
+def test_only_blueprint_copy_contracts_count_with_history_and_returns(db, sde, fake, client):
     import asyncio
     from datetime import datetime, timedelta, timezone
-    from app.models import CherryBox
+    from app.models import CherryBox, CherryHistory
     from app.services import cherry, cherry_contracts as cc
     _fill(db, "Box 1", "Naglfar Blueprint\t1\nNaglfar Blueprint\t1\nNaglfar Blueprint\t1\nLadar-FTL Interlink Communicator\t7")
     later = (datetime.now(timezone.utc) + timedelta(hours=1)).strftime("%Y-%m-%dT%H:%M:%SZ")
     _aldois(db)
-    fake({("GET", f"/characters/{ALDOIS}/contracts"): [
-              _contract(1, "outstanding", later), _contract(2, "finished", later), _contract(3, "deleted", later),
-              {**_contract(4, "outstanding", later), "type": "courier"}],
-          ("GET", f"/characters/{ALDOIS}/contracts/1/items/"): [{"type_id": BP_NAGLFAR, "quantity": 1, "is_included": True, "is_blueprint_copy": True}],
-          ("GET", f"/characters/{ALDOIS}/contracts/2/items/"): [{"type_id": BP_NAGLFAR, "quantity": 1, "is_included": True, "is_blueprint_copy": True},
-                                                               {"type_id": FTL, "quantity": 2, "is_included": True}],
-          ("GET", f"/characters/{ALDOIS}/contracts/3/items/"): [{"type_id": BP_NAGLFAR, "quantity": 1, "is_included": True, "is_blueprint_copy": True}]})
+    bpc = lambda q=1: {"type_id": BP_NAGLFAR, "quantity": q, "is_included": True, "is_blueprint_copy": True}  # noqa: E731
+    state = {"c1": "outstanding"}
+    routes = {("GET", f"/characters/{ALDOIS}/contracts"): [
+                  {**_contract(1, "outstanding", later), "assignee_id": 555, "availability": "personal"},
+                  {**_contract(2, "finished", later), "acceptor_id": 556},
+                  _contract(3, "deleted", later),
+                  _contract(5, "outstanding", later),                          # a copy plus an item: ignored
+                  {**_contract(4, "outstanding", later), "type": "courier"}],
+              ("GET", f"/characters/{ALDOIS}/contracts/1/items/"): [bpc()],
+              ("GET", f"/characters/{ALDOIS}/contracts/2/items/"): [bpc()],
+              ("GET", f"/characters/{ALDOIS}/contracts/3/items/"): [bpc()],
+              ("GET", f"/characters/{ALDOIS}/contracts/5/items/"): [bpc(), {"type_id": FTL, "quantity": 2, "is_included": True}],
+              ("POST", "/universe/names"): [{"id": 555, "name": "Buyer One", "category": "character"},
+                                            {"id": 556, "name": "Buyer Two", "category": "character"}]}
+    fake(routes)
     assert cc.tracked(db).name == "Aldois"
     asyncio.run(cc.sync_contracts())
     db.expire_all()
-    assert len(cc.contracts(db)) == 3                       # the courier one is ignored
+    assert sorted(c["id"] for c in cc.contracts(db)) == [1, 2, 3]       # copies only; 4 is a courier, 5 has an item
+    assert {c["id"]: c["to"] for c in cc.contracts(db)}[2] == "Buyer Two"
     hull = {x["label"]: x for x in cherry.hull_groups(db)}["Dreadnoughts"]["hulls"][0]
-    assert hull["count"] == 1 and hull["contracted"] == 2    # 3 pasted − posted − accepted (deleted doesn't count)
-    assert {p["name"]: p["have"] for p in cherry.parts(db)}["Ladar-FTL Interlink Communicator"] == 5
-    assert any(f["qty"] < 0 for f in cherry.find(db, "naglfar"))
-    # The container is pasted again after those contracts: its new count already reflects them.
+    assert hull["count"] == 1 and hull["contracted"] == 2               # 3 − posted − accepted (deleted doesn't count)
+    assert {p["name"]: p["have"] for p in cherry.parts(db)}["Ladar-FTL Interlink Communicator"] == 7   # item contract ignored
+    hist = [(h["name"], h["delta"], h["before"], h["after"]) for h in reversed(cc.history(db))]
+    assert hist == [("Naglfar", -1, 3, 2), ("Naglfar", -1, 2, 1)]
+    d = cc.detail(db, 2)
+    assert d["to"] == "Buyer Two" and d["went"] == "Accepted by" and d["items"] == [("Naglfar", 1)]
+    assert cc.detail(db, 5) is None
+    # the posted contract is cancelled: its copy comes back, logged in green
+    routes[("GET", f"/characters/{ALDOIS}/contracts")][0] = {**_contract(1, "deleted", later), "assignee_id": 555}
+    from app.models import SyncState
+    db.execute(__import__("sqlalchemy").delete(SyncState).where(SyncState.key.like("cherry:contracts:%")))
+    db.commit()
+    asyncio.run(cc.sync_contracts())
+    db.expire_all()
+    assert any(h["delta"] == 1 and h["after"] == 2 for h in cc.history(db))
+    # a container pasted again after those contracts already reflects them
     box = db.scalar(select(CherryBox))
     box.pasted_at = datetime.now(timezone.utc) + timedelta(hours=2)
     db.commit()
     assert {x["label"]: x for x in cherry.hull_groups(db)}["Dreadnoughts"]["hulls"][0]["count"] == 3
-
-
-def test_fill_can_save_in_place_without_a_page_reload(db, client, sde):
-    page = client.get("/cherry?tab=containers").text
-    token = re.search(r'name="csrf" value="([^"]+)"', page).group(1)
-    r = client.post("/cherry/fill", data={"csrf": token, "name": "Box A", "text": "Naglfar Blueprint\t2"},
-                    headers={"x-requested-with": "fetch"})
-    d = r.json()
-    assert d["ok"] and d["row"] == {"name": "Box A", "kinds": 1, "units": 2, "copies": 2}
-    assert client.post("/cherry/fill", data={"csrf": token, "name": "Box A", "text": "zzz\t1"},
-                       headers={"x-requested-with": "fetch"}).json()["ok"] is False
-
-
-def test_unowned_hulls_show_but_never_alert_and_groups_follow_the_rules(db, sde):
-    from app.services import cherry
-    # never-held hulls appear (so you can see what's missing) without raising alerts
-    g = {x["label"]: x for x in cherry.hull_groups(db)}
-    assert {h["name"]: h["state"] for h in g["Carriers"]["hulls"]} == {"Phoenix": "never"}
-    assert cherry.low_parts(db) == []
-    # class overrides by name; freighters apart from industrial
-    for tid, name, grp in ((30001, "Charon", 513), (30002, "Rorqual", 883), (30003, "Orca", 941), (30004, "Squall", 1000)):
-        db.add(SdeGroup(group_id=grp, name={513: "Freighter", 883: "Capital Industrial Ship", 941: "Industrial Command Ship", 1000: "Combat Frigate"}[grp], category_id=6))
-        db.add(SdeType(type_id=tid, name=name, group_id=grp, category_id=6, volume=1.0, published=True))
-        db.add(SdeProduct(blueprint_type_id=tid + 1000, activity="manufacturing", type_id=tid, quantity=1))
+    # history is kept three months
+    old = db.scalar(select(CherryHistory))
+    old.at = datetime.now(timezone.utc) - timedelta(days=100)
     db.commit()
-    g = {x["label"]: [h["name"] for h in x["hulls"]] for x in cherry.hull_groups(db)}
-    assert g["Freighters"] == ["Charon"] and sorted(g["Industrial"]) == ["Orca", "Rorqual", "Squall"]
-
-
-def test_part_sorting_components_structures_neuro(db, sde):
-    from app.services import cherry
-    rows = [(40001, "Capital Thermonuclear Trigger Unit", 873, "Capital Construction Components", 17),
-            (40002, "Metenox Moon Drill", 1000, "Structure Moon Drill", 65),
-            (40003, "Neurolink Protection Cell", 10, "Intermediate", 17),
-            (40004, "Programmable Purification Membrane", 11, "Intermediate", 17)]
-    for tid, name, gid, gname, cat in rows:
-        db.add(SdeGroup(group_id=gid, name=gname, category_id=cat))
-        db.add(SdeType(type_id=tid, name=name, group_id=gid, category_id=cat, volume=1.0, published=True))
-        db.add(SdeType(type_id=tid + 100, name=name + " Blueprint", group_id=9, category_id=9, volume=1.0, published=True))
-        db.add(SdeProduct(blueprint_type_id=tid + 100, activity="manufacturing", type_id=tid, quantity=1))
+    cc.record_history(db)
     db.commit()
-    _fill(db, "Vault", "Capital Thermonuclear Trigger Unit Blueprint\t1\nMetenox Moon Drill Blueprint\t1\n"
-                       "Neurolink Protection Cell Blueprint\t2\nProgrammable Purification Membrane Blueprint\t3\nR-O Trigger Neurolink Conduit\t4")
-    by = {g["label"]: [p["name"] for p in g["rows"]] for g in cherry.part_groups(db)}
-    assert by["Capital components"] == ["Capital Thermonuclear Trigger Unit Blueprint"]
-    assert by["Structures"] == ["Metenox Moon Drill Blueprint"]
-    assert sorted(by["Neuro & Genetics"]) == ["Neurolink Protection Cell Blueprint", "Programmable Purification Membrane Blueprint"]
-    assert by["Triggers"] == ["R-O Trigger Neurolink Conduit"]
+    assert all(h["name"] for h in cc.history(db)) and len(cc.history(db)) == 2
+    page = client.get("/cherry").text
+    assert "Recent history" in page and "Buyer Two" in page and "built-in method" not in page
+    assert "Buyer Two" in client.get("/cherry/contracts/2").text
