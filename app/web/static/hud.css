@@ -327,7 +327,7 @@
 .hud .fitwin .fw-x { background: none; border: 0; color: #9aa0a8; font-size: 1rem; cursor: pointer; }
 .hud .fitwin .fw-body { display: grid; grid-template-columns: 480px 1fr; gap: 1.2rem; align-items: start; }
 .hud .fitwin .fw-ring { position: relative; width: 480px; height: 480px; border: 2px solid #2c3036; border-radius: 50%; background: radial-gradient(circle, #1d3140 0%, #0c1218 70%); }
-.hud .fitwin .fw-ship { position: absolute; left: 75px; top: 75px; width: 330px; height: 330px; border-radius: 50%; object-fit: cover; }
+.hud .fitwin .fw-ship { position: absolute; left: 48px; top: 48px; width: 384px; height: 384px; border-radius: 50%; object-fit: cover; }
 .hud .fitwin .fw-slot { position: absolute; width: 32px; height: 32px; margin: -16px 0 0 -16px; border: 1px solid #4a5563; border-radius: 6px; background: #151b22; display: flex; align-items: center; justify-content: center; }
 .hud .fitwin .fw-slot:hover { border-color: var(--hud-cyan, #38bdf8); box-shadow: 0 0 10px rgba(56, 189, 248, .4); }
 .hud .fitwin .fw-slot img { display: block; }

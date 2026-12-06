@@ -4,7 +4,7 @@
     <button type="button" class="fw-x" data-fit-close aria-label="Close">✕</button></div>
   <div class="fw-body">
     <div class="fw-ring">
-      <img class="fw-ship" src="/img/types/{{ r.type_id }}/render?size=512" alt="{{ r.type }}" width="330" height="330">
+      <img class="fw-ship" src="/img/types/{{ r.type_id }}/render?size=512" alt="{{ r.type }}" width="384" height="384">
       {% for s in ring %}
       <span class="fw-slot fw-{{ s.bank | lower }}" style="left: {{ s.x }}%; top: {{ s.y }}%" data-fw-tip="{{ s.name }}"><img src="/img/types/{{ s.type_id }}/icon?size=64" width="28" height="28" alt="{{ s.name }}"></span>
       {% if s.charge %}<span class="fw-slot fw-ammo" style="left: calc({{ s.x }}% + {{ s.charge.dx }}px); top: calc({{ s.y }}% + {{ s.charge.dy }}px)" data-fw-tip="Loaded: {{ s.charge.name }}{% if s.charge.qty > 1 %} ×{{ '{:,}'.format(s.charge.qty) }}{% endif %}"><img src="/img/types/{{ s.charge.type_id }}/icon?size=32" width="18" height="18" alt="{{ s.charge.name }}"></span>{% endif %}
