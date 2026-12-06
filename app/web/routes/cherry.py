@@ -24,17 +24,17 @@ def page(request: Request, tab: str = "overview", q: str = "", db: Session = Dep
     if tab not in TABS:
         tab = "overview"
     found = svc.find(db, q) if q.strip() else []
-    low = svc.low_parts(db)
+    low = svc.critical(db)
     who = cc.tracked(db)
     groups = svc.part_groups(db) if tab == "overview" else []
     return render(request, "cherry.html", tab=tab, q=q, found=found, low=low, now=utcnow(),
                   hulls=svc.hull_groups(db) if tab == "overview" else [],
                   groups=groups, n_parts=sum(len(g["rows"]) for g in groups),
-                  contracts=cc.contracts(db) if tab == "overview" else [], who=who, linked=cc.has_scope(db, who),
-                  cstatus=cc.status(db).partition("|")[2] or cc.status(db),
+                  contracts=cc.contracts(db) if tab == "overview" else [], history=cc.history(db) if tab == "overview" else [], who=who, linked=cc.has_scope(db, who),
+                  cstatus=cc.status(db).partition("|")[2],
                   chars=list(db.scalars(select(Character).order_by(Character.name))),
-                  boxes=svc.boxes(db), cats=svc.cats(db), hull_min=svc.hull_min(db),
-                  cat_min=svc._get(db, svc.CAT_MIN_KEY, {}))
+                  boxes=svc.boxes(db), cats=svc.cats(db), th=svc.thresholds(db), alert_on=svc.alert_flags(db),
+                  cat_items=svc.category_items(db))
 
 
 @router.post("/boxes")
@@ -84,11 +84,11 @@ async def remove_box(request: Request, db: Session = Depends(get_db)):
     return RedirectResponse("/cherry?tab=containers", status_code=303)
 
 
-@router.post("/rules")
-async def rules(request: Request, db: Session = Depends(get_db)):
+@router.post("/settings")
+async def settings(request: Request, db: Session = Depends(get_db)):
     form = await request.form()
     require_csrf(request, str(form.get("csrf", "")))
-    svc.save_rules(db, {k: v for k, v in form.items() if k not in ("csrf", "back")})
+    svc.save_settings(db, form)
     db.commit()
     flash(request, "Saved.")
     return RedirectResponse("/cherry", status_code=303)
@@ -120,3 +120,12 @@ async def contract_sync(request: Request, csrf: str = Form("")):
     task.add_done_callback(_tasks.discard)
     flash(request, "Reading contracts now. Refresh in a moment.")
     return RedirectResponse("/cherry", status_code=303)
+
+
+@router.get("/contracts/{contract_id}")
+def contract_detail(request: Request, contract_id: int, db: Session = Depends(get_db)):
+    from fastapi import HTTPException
+    d = cc.detail(db, contract_id)
+    if d is None:
+        raise HTTPException(404)
+    return render(request, "cherry_contract.html", c=d, now=utcnow())

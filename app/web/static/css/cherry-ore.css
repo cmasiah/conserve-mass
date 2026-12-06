@@ -27,14 +27,14 @@
 .ore-hud .ch-tile { position: relative; padding: .8rem .5rem .6rem; text-align: center; background: var(--canvas); border: 1px solid var(--line); border-radius: 2px; }
 .ore-hud .ch-tile img { display: block; margin: 0 auto .3rem; width: 64px; height: 64px; }
 .ore-hud .ch-tile .n { display: block; font-family: "JetBrains Mono", ui-monospace, monospace; font-size: 1.7rem; font-weight: 700; line-height: 1.1; color: var(--bone); }
-.ore-hud .ch-tile .nm { display: block; margin-top: .25rem; font-size: .85rem; line-height: 1.25; color: var(--steel); overflow-wrap: anywhere; }
-.ore-hud .ch-tile.low { border-color: var(--amber); } .ore-hud .ch-tile.low .n { color: var(--amber); }
-.ore-hud .ch-tile.out { border-color: var(--red); } .ore-hud .ch-tile.out .n { color: var(--red); }
+.ore-hud .ch-tile .nm { display: block; margin: 0 0 .3rem; font-size: .85rem; line-height: 1.25; color: var(--steel); overflow-wrap: anywhere; }
+/* colour numbers: yellow, orange, red by the thresholds in settings */
+.ore-hud { --ch-yellow: #f5c518; --ch-orange: #f97316; }
+.ore-hud .ch-tile.b1 .n { color: var(--ch-yellow); } .ore-hud .ch-tile.b1 { border-color: rgba(245, 197, 24, .45); }
+.ore-hud .ch-tile.b2 .n { color: var(--ch-orange); } .ore-hud .ch-tile.b2 { border-color: rgba(249, 115, 22, .55); }
+.ore-hud .ch-tile.b3 .n, .ore-hud .ch-tile.out .n { color: var(--red); } .ore-hud .ch-tile.b3, .ore-hud .ch-tile.out { border-color: var(--red); }
 .ore-hud .ch-tile.never { opacity: .45; border-style: dashed; }
-.ore-hud .ch-tile .ch-flag { position: absolute; top: 4px; right: 6px; font-family: "Rajdhani", sans-serif; text-transform: uppercase; letter-spacing: .08em; font-size: .68rem; color: var(--amber); }
-.ore-hud .ch-tile.out .ch-flag { color: var(--red); }
-.ore-hud .ch-meter { display: block; height: 3px; margin: .45rem .5rem 0; background: var(--line); }
-.ore-hud .ch-meter i { display: block; height: 100%; background: var(--green); }
+.ore-hud .ch-tile .ch-flag { position: absolute; top: 4px; right: 6px; font-family: "Rajdhani", sans-serif; text-transform: uppercase; letter-spacing: .08em; font-size: .68rem; color: var(--red); }
 .ore-hud .ch-tile.low .ch-meter i { background: var(--amber); } .ore-hud .ch-tile.out .ch-meter i { background: var(--red); }
 .ore-hud .ch-tile[data-tip]:hover::after { white-space: pre; z-index: 60; }
 
@@ -44,7 +44,6 @@
 .ore-hud .ch-wrap[data-size="compact"] .ch-tile .nm { margin: 0; font-size: .78rem; grid-column: 2; grid-row: 1; }
 .ore-hud .ch-wrap[data-size="compact"] .ch-tile .n { grid-column: 3; grid-row: 1; font-size: 1.05rem; }
 .ore-hud .ch-wrap[data-size="compact"] .ch-tile .ch-flag { position: static; grid-column: 2; grid-row: 2; font-size: .62rem; }
-.ore-hud .ch-wrap[data-size="compact"] .ch-meter { grid-column: 1 / -1; margin: .1rem 0 0; }
 
 /* Containers tab */
 .ore-hud .ch-forms { display: grid; grid-template-columns: 1fr 2fr; gap: 1rem; margin: 0 0 1rem; }
@@ -61,3 +60,39 @@
 .ore-hud .ch-rules textarea { background: var(--canvas); color: var(--bone); border: 1px solid var(--line); border-radius: 2px; padding: .5rem; }
 .ore-hud .ch-rules p { margin: .6rem 0; }
 @media (max-width: 900px) { .ore-hud .ch-forms { grid-template-columns: 1fr; } }
+
+/* Contract rows, history lines and the contract pop-up */
+.ore-hud .ore-t tr.is-link { cursor: pointer; }
+.ore-hud .ch-neg { color: var(--red); } .ore-hud .ch-pos { color: var(--green); } .ore-hud .ch-dim { color: var(--steel); }
+.ore-hud .ch-when { color: var(--steel); width: 7rem; white-space: nowrap; }
+.ore-hud .ch-dlg { background: var(--panel); color: var(--bone); border: 1px solid var(--amber); border-radius: 2px; padding: 0; min-width: 360px; max-width: 520px; }
+.ore-hud .ch-dlg::backdrop { background: rgba(0, 0, 0, .6); }
+.ore-hud .ch-dlg-body { padding: 1rem 1.2rem; }
+.ore-hud .ch-dlg-head { display: flex; align-items: center; gap: .7rem; margin-bottom: .8rem; font-size: 1.2rem; color: var(--amber); }
+.ore-hud .ch-dlg-head .spacer { flex: 1; }
+.ore-hud .ch-dlg-who { margin-bottom: .8rem; display: flex; flex-direction: column; } .ore-hud .ch-dlg-who b { font-size: 1.3rem; }
+
+/* Compact: one line per item. Squish: name, icon, number, packed so every group shares the rows. */
+.ore-hud .ch-wrap[data-size="compact"] .ch-tile img { order: 0; }
+.ore-hud .ch-wrap[data-size="squish"] { display: flex; flex-wrap: wrap; gap: .5rem; align-items: flex-start; }
+.ore-hud .ch-wrap[data-size="squish"] > .ch-bar-top { flex: 0 0 100%; }
+.ore-hud .ch-wrap[data-size="squish"] .ch-cat { margin: 0; flex: 0 1 auto; max-width: 100%; }
+.ore-hud .ch-wrap[data-size="squish"] .ch-cat > summary { padding: .25rem .5rem; font-size: .8rem; gap: .35rem; }
+.ore-hud .ch-wrap[data-size="squish"] .ch-cat-body { padding: .2rem .4rem .45rem; }
+.ore-hud .ch-wrap[data-size="squish"] .ch-grid { display: flex; flex-wrap: wrap; gap: .25rem; }
+.ore-hud .ch-wrap[data-size="squish"] .ch-tile { width: 66px; padding: .2rem .15rem .25rem; display: flex; flex-direction: column; align-items: center; }
+.ore-hud .ch-wrap[data-size="squish"] .ch-tile .nm { font-size: .56rem; line-height: 1.1; height: 2.2em; overflow: hidden; margin: 0 0 .1rem; text-align: center; }
+.ore-hud .ch-wrap[data-size="squish"] .ch-tile img { width: 32px; height: 32px; margin: 0; }
+.ore-hud .ch-wrap[data-size="squish"] .ch-tile .n { font-size: .95rem; margin-top: .1rem; }
+.ore-hud .ch-wrap[data-size="squish"] .ch-tile .ch-flag { display: none; }
+.ore-hud .ch-wrap details.ch-cat[hidden], .ore-hud .ch-wrap.hide-adv .ch-tile[data-adv] { display: none; }
+
+/* Settings drawer */
+.ore-hud .ch-chk { display: flex; align-items: center; gap: .5rem; margin: .3rem 0; }
+.ore-hud .ch-th { display: flex; align-items: center; gap: .4rem; margin: .4rem 0; } .ore-hud .ch-th > span { width: 3.5rem; }
+.ore-hud .ch-th input { width: 4.2rem; } .ore-hud .ch-th .y { color: var(--ch-yellow); } .ore-hud .ch-th .o { color: var(--ch-orange); } .ore-hud .ch-th .r { color: var(--red); }
+.ore-hud .ch-catset { padding: .5rem 0; border-top: 1px solid var(--line); display: flex; flex-direction: column; gap: .35rem; }
+.ore-hud .ch-catname { display: flex; gap: .3rem; } .ore-hud .ch-catname input { flex: 1; font-weight: 700; }
+.ore-hud .ch-catset textarea, .ore-hud .ch-catset input { width: 100%; box-sizing: border-box; }
+.ore-hud .ch-catset textarea { background: var(--canvas); color: var(--bone); border: 1px solid var(--line); border-radius: 2px; padding: .4rem; font-size: .8rem; }
+.ore-hud .ch-th label { display: inline-flex; align-items: center; gap: .2rem; }

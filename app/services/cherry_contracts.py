@@ -1,5 +1,8 @@
 """Cherry Repository: one character's item-exchange contracts (read through ESI).
 
+Only item exchanges that hold blueprint copies and nothing else count; every other contract is
+ignored. Each one that takes copies off the stock also writes a history line (kept three months).
+
 The tracked character (Aldois) sells copies by personal contract, not through the corp. Posting
 a contract takes the items out of the hangar, and an accepted contract keeps them gone, so
 both come off the pasted stock. A contract issued before a container was last pasted is
@@ -9,13 +12,15 @@ from __future__ import annotations
 
 import logging
 
-from sqlalchemy import select
+from datetime import timedelta
+
+from sqlalchemy import delete, select
 from sqlalchemy.orm import Session
 
 from app.db import session_scope, utcnow
 from app.esi import client as esi
-from app.models import (Character, CherryBox, CherryContract, CherryContractItem, CherryItem,
-                        EsiToken, Setting)
+from app.models import (Character, CherryBox, CherryContract, CherryContractItem, CherryHistory,
+                        CherryItem, EntityName, EsiToken, Setting)
 from app.esi.sso import CONTRACT_CHAR_SCOPES
 
 log = logging.getLogger(__name__)
@@ -56,39 +61,142 @@ def _say(db: Session, msg: str) -> None:
     db.commit()
 
 
+HISTORY_DAYS = 92
+
+
+def _names(db: Session, ids) -> dict[int, str]:
+    ids = {i for i in ids if i}
+    return {e.entity_id: e.name for e in db.scalars(select(EntityName).where(EntityName.entity_id.in_(ids)))} if ids else {}
+
+
+def _to(c: CherryContract, names: dict[int, str]) -> str:
+    who = c.acceptor_id or c.assignee_id
+    if who:
+        return names.get(who, str(who))
+    return "Anyone" if c.availability == "public" else "—"
+
+
 def contracts(db: Session) -> list[dict]:
     from app.services.cherry import type_names
-    rows = list(db.scalars(select(CherryContract).order_by(CherryContract.date_issued.desc())))
+    rows = list(db.scalars(select(CherryContract).where(CherryContract.relevant.is_(True))
+                           .order_by(CherryContract.date_issued.desc())))
     names = type_names(db, {i.type_id for c in rows for i in c.items})
+    who = _names(db, {x for c in rows for x in (c.acceptor_id, c.assignee_id)})
     out = []
     for c in rows:
-        lines = [f"{i.quantity}× {names.get(i.type_id, i.type_id)}" for i in c.items]
+        lines = [f"{i.quantity}× {_nice(names.get(i.type_id, i.type_id))}" for i in c.items]
         out.append({"id": c.contract_id, "status": LABEL.get(c.status, c.status), "raw": c.status,
                     "counted": c.status in COUNTED, "issued": c.date_issued, "price": c.price,
-                    "items": ", ".join(lines[:4]) + (f" +{len(lines) - 4} more" if len(lines) > 4 else ""),
-                    "units": sum(i.quantity for i in c.items), "title": c.title})
+                    "summary": ", ".join(lines[:3]) + (f" +{len(lines) - 3} more" if len(lines) > 3 else ""),
+                    "units": sum(i.quantity for i in c.items), "to": _to(c, who), "title": c.title})
     return out
+
+
+def _nice(name) -> str:
+    return str(name).removesuffix(" Blueprint")
+
+
+def detail(db: Session, contract_id: int) -> dict | None:
+    from app.services.cherry import type_names
+    c = db.get(CherryContract, contract_id)
+    if c is None or not c.relevant:
+        return None
+    names = type_names(db, {i.type_id for i in c.items})
+    who = _names(db, {c.acceptor_id, c.assignee_id})
+    return {"id": c.contract_id, "status": LABEL.get(c.status, c.status), "raw": c.status, "price": c.price,
+            "issued": c.date_issued, "accepted": c.date_completed, "title": c.title,
+            "to": _to(c, who), "went": "Accepted by" if c.acceptor_id else ("Offered to" if c.assignee_id else "Open to"),
+            "items": sorted(((_nice(names.get(i.type_id, i.type_id)), i.quantity) for i in c.items), key=lambda x: x[0]),
+            "counted": c.status in COUNTED}
 
 
 def deductions(db: Session) -> dict[tuple[int, str], int]:
     """{(type, kind): units} to take off the pasted stock (posted or accepted, newer than the paste)."""
-    as_of: dict[int, object] = {}
-    for tid, at in db.execute(select(CherryItem.type_id, CherryBox.pasted_at)
-                              .join(CherryBox, CherryBox.id == CherryItem.box_id)):
-        if at is not None and (tid not in as_of or at > as_of[tid]):
-            as_of[tid] = at
+    as_of = _as_of(db)
     out: dict[tuple[int, str], int] = {}
     for tid, kind, qty, issued in db.execute(
             select(CherryContractItem.type_id, CherryContractItem.kind, CherryContractItem.quantity,
                    CherryContract.date_issued)
             .join(CherryContract, CherryContract.contract_id == CherryContractItem.contract_id)
-            .where(CherryContract.status.in_(COUNTED))):
+            .where(CherryContract.status.in_(COUNTED), CherryContract.relevant.is_(True))):
         if tid in as_of and issued > as_of[tid]:
             out[(tid, kind)] = out.get((tid, kind), 0) + qty
     return out
 
 
+def _as_of(db: Session) -> dict[int, object]:
+    as_of: dict[int, object] = {}
+    for tid, at in db.execute(select(CherryItem.type_id, CherryBox.pasted_at)
+                              .join(CherryBox, CherryBox.id == CherryItem.box_id)):
+        if at is not None and (tid not in as_of or at > as_of[tid]):
+            as_of[tid] = at
+    return as_of
+
+
+def history(db: Session) -> list[dict]:
+    from app.services.cherry import type_names
+    cutoff = utcnow() - timedelta(days=HISTORY_DAYS)
+    rows = list(db.scalars(select(CherryHistory).where(CherryHistory.at >= cutoff).order_by(CherryHistory.at.desc(), CherryHistory.id.desc())))
+    names = type_names(db, {r.type_id for r in rows})
+    return [{"at": r.at, "contract": r.contract_id, "name": _nice(names.get(r.type_id, r.type_id)),
+             "delta": r.delta, "before": r.before, "after": r.after} for r in rows]
+
+
+def record_history(db: Session) -> int:
+    """Write a line for each contract that has newly taken copies off the stock (or given them back),
+    with the total before and after. Contracts older than a container's last paste are already in
+    that paste, so they get no line."""
+    now = utcnow()
+    db.execute(delete(CherryHistory).where(CherryHistory.at < now - timedelta(days=HISTORY_DAYS)))
+    as_of = _as_of(db)
+    pasted: dict[int, int] = {}
+    for tid, qty in db.execute(select(CherryItem.type_id, CherryItem.quantity).where(CherryItem.kind == "bpc")):
+        pasted[tid] = pasted.get(tid, 0) + qty
+    rows = list(db.scalars(select(CherryContract).where(CherryContract.relevant.is_(True)).order_by(CherryContract.date_issued)))
+    running = dict(pasted)
+    for c in rows:                       # what's already been counted before the new ones
+        if c.logged and c.status in COUNTED and not c.returned:
+            for i in c.items:
+                if i.type_id in as_of and c.date_issued > as_of[i.type_id]:
+                    running[i.type_id] = max(0, running.get(i.type_id, 0) - i.quantity)
+    for c in rows:                       # copies about to come back were still out until now
+        if c.logged and c.status not in COUNTED and not c.returned:
+            for i in c.items:
+                if i.type_id in as_of and c.date_issued > as_of[i.type_id]:
+                    running[i.type_id] = max(0, running.get(i.type_id, 0) - i.quantity)
+    n = 0
+    for c in rows:
+        if not c.logged:
+            c.logged = True
+            if c.status in COUNTED:
+                for i in c.items:
+                    if i.type_id in as_of and c.date_issued > as_of[i.type_id]:
+                        b = running.get(i.type_id, 0)
+                        a = max(0, b - i.quantity)
+                        running[i.type_id] = a
+                        db.add(CherryHistory(at=c.date_issued, contract_id=c.contract_id, type_id=i.type_id,
+                                             delta=-i.quantity, before=b, after=a))
+                        n += 1
+            else:
+                c.returned = True        # never took anything off the stock
+        elif c.status not in COUNTED and not c.returned:
+            c.returned = True            # cancelled, expired or rejected: the copies are back
+            for i in c.items:
+                if i.type_id in as_of and c.date_issued > as_of[i.type_id]:
+                    b = running.get(i.type_id, 0)
+                    running[i.type_id] = b + i.quantity
+                    db.add(CherryHistory(at=now, contract_id=c.contract_id, type_id=i.type_id,
+                                         delta=i.quantity, before=b, after=b + i.quantity))
+                    n += 1
+    return n
+
+
+def _bpc_only(c: CherryContract) -> bool:
+    return bool(c.items) and all(i.kind == "bpc" for i in c.items)
+
+
 async def sync_contracts() -> None:
+    from app.esi import resolver
     with session_scope() as db:
         char = tracked(db)
         if char is None or not has_scope(db, char):
@@ -103,14 +211,16 @@ async def sync_contracts() -> None:
             known = {c.contract_id: c for c in db.scalars(select(CherryContract))}
             fresh = {}
             for c in mine:
-                if c["contract_id"] in known:
-                    continue
+                row = known.get(c["contract_id"])
+                if row is not None and (row.items or not row.relevant):
+                    continue                      # items never change once read
                 try:
                     fresh[c["contract_id"]] = await esi.get(
                         f"/characters/{cid}/contracts/{c['contract_id']}/items/", token=token)
                 except esi.EsiError as e:
                     log.info("Cherry contract %s items unavailable: %s", c["contract_id"], e)
-                    fresh[c["contract_id"]] = []
+                    fresh[c["contract_id"]] = None
+            await resolver.resolve_names(db, {x for c in mine for x in (c.get("acceptor_id"), c.get("assignee_id")) if x})
         except esi.NoValidToken:
             return _say(db, f"{char.name} needs to be linked again.")
         except esi.EsiError as e:
@@ -120,18 +230,28 @@ async def sync_contracts() -> None:
             if row is None:
                 row = CherryContract(contract_id=c["contract_id"], date_issued=_dt(c["date_issued"]))
                 db.add(row)
-                for it in fresh.get(c["contract_id"], []):
+            items = fresh.get(c["contract_id"])
+            if row.items:
+                row.relevant = _bpc_only(row)
+            if items is not None and not row.items:
+                for it in items:
                     if not it.get("is_included", True):
                         continue
-                    kind = "item"
-                    if "is_blueprint_copy" in it:
-                        kind = "bpc" if it.get("is_blueprint_copy") else "bpo"
-                    row.items.append(CherryContractItem(type_id=it["type_id"], quantity=it.get("quantity", 1), kind=kind))
+                    row.items.append(CherryContractItem(type_id=it["type_id"], quantity=it.get("quantity", 1),
+                                                        kind="bpc" if it.get("is_blueprint_copy") else
+                                                        ("bpo" if "is_blueprint_copy" in it else "item")))
+                row.relevant = _bpc_only(row)
             row.status = c.get("status", "outstanding")
             row.title = (c.get("title") or "")[:200]
             row.price = float(c.get("price") or 0)
+            row.acceptor_id = c.get("acceptor_id") or None
+            row.assignee_id = c.get("assignee_id") or None
+            row.availability = c.get("availability", "")
             row.date_completed = _dt(c["date_completed"]) if c.get("date_completed") else None
-        _say(db, f"ok|{len(mine)} contracts read")
+        db.flush()
+        n = record_history(db)
+        shown = sum(1 for c in db.scalars(select(CherryContract)) if c.relevant)
+        _say(db, f"{shown} blueprint-copy contracts read" + (f", {n} stock changes logged" if n else ""))
 
 
 def _dt(s: str):

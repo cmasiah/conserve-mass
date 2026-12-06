@@ -41,25 +41,39 @@
 </section>
 {% if low %}<div class="ch-low">{% for p in low %}<span class="ch-pill">{{ p.name }} {{ '{:,}'.format(p.have) }}/{{ '{:,}'.format(p.min) }}</span>{% endfor %}</div>{% endif %}
 
+<details class="ch-cat" open data-cat="history">
+  <summary>Recent history <span class="ch-total">{{ history | length }}</span></summary>
+  <div class="ch-cat-body">
+  {% if history %}
+  <table class="ore-t" data-nosort data-page-size="8">
+    <tbody>{% for h in history %}<tr class="is-link" data-contract="{{ h.contract }}">
+      <td class="ch-when">{{ h.at | delta(now) }}</td>
+      <td class="{{ 'ch-neg' if h.delta < 0 else 'ch-pos' }}">{{ '−' if h.delta < 0 else '+' }}{{ h.delta | abs }} {{ h.name }}</td>
+      <td class="num ch-dim">{{ '{:,}'.format(h.before) }} → <b class="{{ 'ch-neg' if h.delta < 0 else 'ch-pos' }}">{{ '{:,}'.format(h.after) }}</b></td>
+    </tr>{% endfor %}</tbody>
+  </table>
+  {% else %}<div class="ore-empty">No contract stock changes yet.</div>{% endif %}
+  </div>
+</details>
+
 <div class="ch-wrap" id="ch-wrap" data-size="large">
 <div class="ch-bar-top">
   <button type="button" class="ore-preset small" data-size="large">Large</button>
   <button type="button" class="ore-preset small" data-size="compact">Compact</button>
+  <button type="button" class="ore-preset small" data-size="squish">Squish</button>
   <span class="spacer"></span>
   <button type="button" class="ore-preset small" data-all="open">Expand all</button>
   <button type="button" class="ore-preset small" data-all="close">Collapse all</button>
 </div>
 
 {% for g in hulls %}
-<details class="ch-cat" open data-cat="hull:{{ g.label }}">
+<details class="ch-cat" open data-cat="hull:{{ g.label }}"{% if g.advanced %} data-adv{% endif %}>
   <summary>{{ g.label }} <span class="ch-total">{{ g.total }}</span>{% if g.low %}<span class="ch-pill">{{ g.low }} low</span>{% endif %}</summary>
   <div class="ch-cat-body"><div class="ch-grid">
   {% for h in g.hulls %}
-    <div class="ch-tile {{ h.state if h.state != 'ok' }}" data-tip="{{ h.name }}{% if h.state == 'never' %} · never held{% else %} · {{ h.count }} cop{{ 'ies' if h.count != 1 else 'y' }}{% endif %}{% if h.originals %} · {{ h.originals }} original{{ 's' if h.originals != 1 }}{% endif %}{% if h.contracted %} · {{ h.contracted }} on contract{% endif %}{% for b, n in h.boxes[:8] %}&#10;{{ b }}: {{ n }}{% endfor %}">
+    <div class="ch-tile b{{ h.band }}{{ ' never' if h.state == 'never' }}{{ ' out' if h.state == 'out' }}"{% if h.advanced %} data-adv{% endif %} data-tip="{{ h.name }}{% if h.state != 'never' %} · {{ h.count }} cop{{ 'ies' if h.count != 1 else 'y' }}{% endif %}{% if h.originals %} · {{ h.originals }} original{{ 's' if h.originals != 1 }}{% endif %}{% if h.contracted %} · {{ h.contracted }} on contract{% endif %}{% for b, n in h.boxes[:8] %}&#10;{{ b }}: {{ n }}{% endfor %}">
       {% if h.state == 'out' %}<span class="ch-flag">out</span>{% elif h.state == 'low' %}<span class="ch-flag">{{ 'last one' if h.count == 1 else 'low' }}</span>{% endif %}
-      <img src="https://images.evetech.net/types/{{ h.type_id }}/icon?size=64" alt="" loading="lazy">
-      <span class="nm">{{ h.name }}</span><span class="n">{{ h.count }}</span>
-      {% if h.min and h.state != 'never' %}<span class="ch-meter"><i style="width: {{ [100, (h.count * 100 / h.min) | int] | min }}%"></i></span>{% endif %}
+      <span class="nm">{{ h.name }}</span><img src="https://images.evetech.net/types/{{ h.type_id }}/icon?size=64" alt="" loading="lazy"><span class="n">{{ h.count }}</span>
     </div>
   {% endfor %}
   </div></div>
@@ -71,11 +85,9 @@
   <summary>{{ g.label }} <span class="ch-total">{{ '{:,}'.format(g.have) }}</span>{% if g.low %}<span class="ch-pill">{{ g.low }} low</span>{% endif %}</summary>
   <div class="ch-cat-body"><div class="ch-grid">
   {% for p in g.rows %}
-    <div class="ch-tile {{ 'low' if p.low }}{{ ' out' if p.low and p.have == 0 }}" data-tip="{{ p.name }}{% for b, n in p.boxes[:8] %}&#10;{{ b }}: {{ '{:,}'.format(n) }}{% endfor %}">
-      {% if p.low %}<span class="ch-flag">{{ 'out' if p.have == 0 else 'low' }}</span>{% endif %}
-      <img src="https://images.evetech.net/types/{{ p.type_id }}/{{ 'bpc' if p.bp else 'icon' }}?size=64" alt="" loading="lazy">
-      <span class="nm">{{ p.name | replace(' Blueprint', '') }}</span><span class="n">{{ '{:,}'.format(p.have) }}</span>
-      {% if p.min %}<span class="ch-meter"><i style="width: {{ [100, (p.have * 100 / p.min) | int] | min }}%"></i></span>{% endif %}
+    <div class="ch-tile b{{ p.band }}{{ ' out' if p.have == 0 }}" data-tip="{{ p.name }}{% for b, n in p.boxes[:8] %}&#10;{{ b }}: {{ '{:,}'.format(n) }}{% endfor %}">
+      {% if p.band == 3 %}<span class="ch-flag">{{ 'out' if p.have == 0 else 'low' }}</span>{% endif %}
+      <span class="nm">{{ p.name | replace(' Blueprint', '') }}</span><img src="https://images.evetech.net/types/{{ p.type_id }}/{{ 'bpc' if p.bp else 'icon' }}?size=64" alt="" loading="lazy"><span class="n">{{ '{:,}'.format(p.have) }}</span>
     </div>
   {% endfor %}
   </div></div>
@@ -90,14 +102,16 @@
   {% if cstatus %}<div class="ore-foot">{{ cstatus }}</div>{% endif %}
   {% if contracts %}
   <table class="sortable ore-t" data-sort-key="cherry-contracts" data-page-size="10">
-    <thead><tr><th data-sort="num" data-default="desc">Issued</th><th data-sort="text">Status</th><th data-sort="text">Items</th><th class="num" data-sort="num">Price</th></tr></thead>
-    <tbody>{% for c in contracts %}<tr class="{{ '' if c.counted else 'muted' }}">
+    <thead><tr><th data-sort="num" data-default="desc">Issued</th><th data-sort="text">Status</th><th data-sort="text">To</th><th data-sort="text">Copies</th><th class="num" data-sort="num">Price</th></tr></thead>
+    <tbody>{% for c in contracts %}<tr class="is-link {{ '' if c.counted else 'muted' }}" data-contract="{{ c.id }}">
       <td data-v="{{ c.issued.timestamp() }}">{{ c.issued | delta(now) }}</td>
       <td data-v="{{ c.status }}">{% if c.counted %}<span class="ch-pill {{ 'ok' if c.status == 'accepted' else '' }}">{{ c.status }}</span>{% else %}<span class="ch-pill plain">{{ c.raw }}</span>{% endif %}</td>
-      <td data-v="{{ c.items }}">{{ c.items }}</td>
+      <td data-v="{{ c.to }}">{{ c.to }}</td>
+      <td data-v="{{ c.summary }}">{{ c.summary }}</td>
       <td class="num" data-v="{{ c.price }}">{{ '{:,.0f}'.format(c.price) }}</td></tr>{% endfor %}</tbody>
   </table>
-  {% else %}<div class="ore-empty">No item contracts read yet.</div>{% endif %}
+  {% else %}<div class="ore-empty">No blueprint-copy contracts read yet.</div>{% endif %}
+  <dialog id="ch-dlg" class="ch-dlg"></dialog>
 {% else %}
   <div class="ch-bar-top">
     <form method="post" action="/cherry/contracts/char" class="inline">
@@ -111,20 +125,53 @@
   </div>
 {% endif %}
 
-<details class="ore-drawer ch-rules">
-  <summary>Alerts and sorting</summary>
-  <form method="post" action="/cherry/rules">
-    <input type="hidden" name="csrf" value="{{ csrf }}">
-    <p>Warn when a hull has fewer than <input type="text" name="hullmin" value="{{ hull_min }}" size="3" aria-label="Hull minimum"> copies.</p>
-    <textarea name="cats" rows="{{ cats | length + 1 }}" cols="60" aria-label="Categories">{% for c, w in cats.items() %}{{ c }}: {{ w | join(', ') }}
-{% endfor %}</textarea>
-    <table data-nosort class="cat-min"><tbody>
-    {% for c in cats %}<tr><td>{{ c }}</td><td class="num"><input type="text" name="catmin:{{ c }}" value="{{ cat_min.get(c, '') }}" size="7" aria-label="Minimum for {{ c }}" placeholder="min"></td></tr>{% endfor %}
-    </tbody></table>
-    <button class="ore-preset small">Save</button>
-  </form>
-</details>
 
+
+{% from "partials/dock.html" import dock %}
+{% set dock_tabs %}
+<button type="button" class="dock-tab" data-dock="cherry-set" data-tip="Categories, colour numbers and alerts"><span class="dock-tab-l">⚙ Settings</span></button>
+{% endset %}
+{% call dock("Cherry settings", dock_tabs) %}
+<section class="dock-pane" data-pane-id="cherry-set">
+  <header class="dock-head"><div><span class="dock-kicker">Cherry Repository</span><div class="dock-title">Settings</div></div>
+    <button type="button" class="icon-btn dock-x" data-dock-close data-tip="Close">✕</button></header>
+  <form method="post" action="/cherry/settings" class="dock-scroll dock-form ch-set">
+    <input type="hidden" name="csrf" value="{{ csrf }}">
+    <div class="dock-card"><h4>View</h4>
+      <label class="ch-chk"><input type="checkbox" id="ch-adv"> Hide advanced ships</label>
+      <div class="small muted">Faction, Lancer, Super and Titan hulls, and Jump Freighters. Remembered on this browser.</div></div>
+    <div class="dock-card"><h4>Alerts</h4>
+      <label class="ch-chk"><input type="checkbox" name="alert_hulls" value="1" {{ 'checked' if alert_on.hulls }}> Hulls at the red number</label>
+      <label class="ch-chk"><input type="checkbox" name="alert_parts" value="1" {{ 'checked' if alert_on.parts }}> Parts at the red number</label>
+      <div class="small muted">Goes to Home and to your notifications (set on Notifications, e.g. a Discord message).</div></div>
+    <div class="dock-card"><h4>Colour numbers</h4>
+      <div class="small muted">A count at or under a number takes that colour.</div>
+      {% for key, label in (('parts', 'Parts'), ('hulls', 'Hulls')) %}
+      <div class="ch-th"><span>{{ label }}</span>
+        <label class="y">≤ <input type="number" min="0" name="th_{{ key }}_y" value="{{ th[key][0] }}" aria-label="{{ label }} yellow"></label>
+        <label class="o">≤ <input type="number" min="0" name="th_{{ key }}_o" value="{{ th[key][1] }}" aria-label="{{ label }} orange"></label>
+        <label class="r">≤ <input type="number" min="0" name="th_{{ key }}_r" value="{{ th[key][2] }}" aria-label="{{ label }} red"></label></div>
+      {% endfor %}</div>
+    <div class="dock-card"><h4>Categories <button type="button" class="ore-preset small" id="cat-add">+ Add</button></h4>
+      <div id="cat-list">
+      {% for c, words in cats.items() %}
+        <div class="ch-catset">
+          <input type="hidden" name="cat_old" value="{{ c }}">
+          <div class="ch-catname"><input name="cat_name" value="{{ c }}" aria-label="Category name"><button type="button" class="ch-x" data-cat-del data-tip="Remove this category">✕</button></div>
+          <input name="cat_words" value="{{ words | join(', ') }}" placeholder="Also match names containing… (comma list)" aria-label="Match words">
+          <textarea name="cat_items" rows="3" placeholder="Paste blueprint names, one per line" aria-label="Items">{{ (cat_items.get(c) or []) | join('\n') }}</textarea>
+        </div>
+      {% endfor %}
+      </div>
+      <div class="small muted">Capital components, Structures and Other parts sort themselves.</div></div>
+    <div class="dock-row"><button class="ore-preset">Save</button></div>
+  </form>
+</section>
+{% endcall %}
+<template id="cat-tpl"><div class="ch-catset"><input type="hidden" name="cat_old" value="">
+  <div class="ch-catname"><input name="cat_name" value="" placeholder="New category" aria-label="Category name"><button type="button" class="ch-x" data-cat-del>✕</button></div>
+  <input name="cat_words" value="" placeholder="Also match names containing… (comma list)" aria-label="Match words">
+  <textarea name="cat_items" rows="3" placeholder="Paste blueprint names, one per line" aria-label="Items"></textarea></div></template>
 {% else %}
 <div class="ch-forms">
   <form method="post" action="/cherry/boxes">
@@ -161,7 +208,7 @@
   var f = document.getElementById('fill-form'), msg = document.getElementById('fill-msg');
   f.addEventListener('submit', function (e) {
     e.preventDefault();
-    var btn = f.querySelector('button.primary'); btn.disabled = true; msg.textContent = 'Saving…';
+    var btn = f.querySelector('button'); btn.disabled = true; msg.textContent = 'Saving…';
     fetch(f.action, {method: 'POST', body: new URLSearchParams(new FormData(f)), headers: {'X-Requested-With': 'fetch'}})
       .then(function (r) { return r.json(); })
       .then(function (d) {
@@ -192,6 +239,17 @@ document.querySelectorAll('[data-fill]').forEach(function (b) {
 {% endif %}
 <script>
 (function () {
+  var dlg = document.getElementById('ch-dlg'); if (!dlg) return;
+  document.addEventListener('click', function (e) {
+    var close = e.target.closest('[data-dlg-close]');
+    if (close || e.target === dlg) { dlg.close(); return; }
+    var row = e.target.closest('tr[data-contract]');
+    if (!row) return;
+    fetch('/cherry/contracts/' + row.dataset.contract).then(function (r) { return r.ok ? r.text() : '<div class="ch-dlg-body"><p>That contract is no longer tracked.</p><button type="button" class="ch-x" data-dlg-close>Close</button></div>'; })
+      .then(function (h) { dlg.innerHTML = h; if (!dlg.open) dlg.showModal(); });
+  });
+})();
+(function () {
   var wrap = document.getElementById('ch-wrap'); if (!wrap) return;
   function get(k) { try { return JSON.parse(localStorage.getItem(k)); } catch (e) { return null; } }
   function put(k, v) { try { localStorage.setItem(k, JSON.stringify(v)); } catch (e) {} }
@@ -205,9 +263,28 @@ document.querySelectorAll('[data-fill]').forEach(function (b) {
     if (shut[d.dataset.cat]) d.open = false;
     d.addEventListener('toggle', function () { if (d.open) delete shut[d.dataset.cat]; else shut[d.dataset.cat] = 1; put('cmass.cherry.shut', shut); });
   });
+  var adv = document.getElementById('ch-adv'), hideAdv = !!get('cmass.cherry.hideadv');
+  function paintAdv() {
+    wrap.classList.toggle('hide-adv', hideAdv);
+    adv.checked = hideAdv;
+    wrap.querySelectorAll('details.ch-cat').forEach(function (d) {
+      var tiles = d.querySelectorAll('.ch-tile'), vis = Array.prototype.filter.call(tiles, function (t) { return !(hideAdv && t.hasAttribute('data-adv')); });
+      d.hidden = hideAdv && (d.hasAttribute('data-adv') || (tiles.length && !vis.length));
+    });
+  }
+  adv.addEventListener('change', function () { hideAdv = adv.checked; put('cmass.cherry.hideadv', hideAdv); paintAdv(); });
+  paintAdv();
   wrap.querySelectorAll('[data-all]').forEach(function (b) {
     b.addEventListener('click', function () { wrap.querySelectorAll('details.ch-cat').forEach(function (d) { d.open = b.dataset.all === 'open'; }); });
   });
+})();
+</script>
+<script>
+(function () {
+  var list = document.getElementById('cat-list'), add = document.getElementById('cat-add'), tpl = document.getElementById('cat-tpl');
+  if (!list) return;
+  add.addEventListener('click', function () { list.appendChild(tpl.content.cloneNode(true)); list.lastElementChild.querySelector('input[name=cat_name]').focus(); });
+  list.addEventListener('click', function (e) { var b = e.target.closest('[data-cat-del]'); if (b) b.closest('.ch-catset').remove(); });
 })();
 </script>
 <script src="/static/tables.js?v={{ ASSET_V }}"></script>
