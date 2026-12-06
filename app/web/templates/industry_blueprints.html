@@ -71,7 +71,7 @@
       {% for it in g.lines %}{% set b = it.b %}
         <tr>
           <td class="num" data-v="{{ it.count }}">{% if it.count > 1 %}<span class="bp-count">×{{ it.count }}</span>{% else %}<span class="bp-count one">1</span>{% endif %}</td>
-          <td data-v="{{ it.name }}"><img src="https://images.evetech.net/types/{{ b.type_id }}/{{ 'bpc' if b.is_copy else 'bp' }}?size=32" width="24" height="24" style="vertical-align:middle" alt="" loading="lazy"> {{ it.name }}</td>
+          <td data-v="{{ it.name }}"><img src="/img/types/{{ b.type_id }}/{{ 'bpc' if b.is_copy else 'bp' }}?size=32" width="24" height="24" style="vertical-align:middle" alt="" loading="lazy"> {{ it.name }}</td>
           <td class="small" data-v="{{ it.section }} {{ it.subsection }}">{{ it.subsection }}{% if not cat and it.subsection != it.section %}<div class="muted">{{ it.section }}</div>{% endif %}</td>
           <td data-v="{{ 'copy' if b.is_copy else 'original' }}">{% if b.is_copy %}<span class="pill small">copy</span>{% else %}<span class="pill ok small">original</span>{% endif %}</td>
           <td class="num" data-v="{{ b.material_efficiency }}">{{ b.material_efficiency }}</td>

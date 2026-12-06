@@ -22,10 +22,11 @@ from app.config import get_settings
 
 log = logging.getLogger("conserve-mass.img")
 
-SOURCE = "https://images.evetech.net/types/{tid}/{variant}?size={size}"
-VARIANTS = {"icon", "bpc", "bp", "render"}
-SIZES = {32, 64, 128}
-MAX_FILE = 256 * 1024          # a real icon is a few KB; anything bigger is not one
+SOURCE = "https://images.evetech.net/{kind}/{tid}/{variant}?size={size}"
+# what may be fetched: kind -> allowed variants
+KINDS = {"types": {"icon", "bpc", "bp", "render"}, "characters": {"portrait"}, "corporations": {"logo"}}
+SIZES = {32, 64, 128, 256, 512}
+MAX_FILE = 512 * 1024          # icons are a few KB, big renders ~100 KB; anything bigger is not one
 STALE_DAYS = 60                # unused this long -> pruned
 TOUCH_AFTER = 24 * 3600        # "last used" is refreshed at most once a day per file
 FETCHERS = 6                   # at most this many requests to CCP at once
@@ -58,12 +59,12 @@ def cap_bytes() -> int:
     return max(8, get_settings().img_cache_mb) * 1024 * 1024
 
 
-def valid(tid: int, variant: str, size: int) -> bool:
-    return 0 < tid < 10_000_000 and variant in VARIANTS and size in SIZES
+def valid(kind: str, tid: int, variant: str, size: int) -> bool:
+    return 0 < tid < 10_000_000_000 and variant in KINDS.get(kind, ()) and size in SIZES
 
 
-def _key(tid: int, variant: str, size: int) -> str:
-    return f"{tid}_{variant}_{size}"
+def _key(kind: str, tid: int, variant: str, size: int) -> str:
+    return f"{kind}_{tid}_{variant}_{size}"
 
 
 def _find(key: str) -> Path | None:
@@ -75,9 +76,9 @@ def _find(key: str) -> Path | None:
     return None
 
 
-def cached(tid: int, variant: str, size: int) -> Path | None:
+def cached(kind: str, tid: int, variant: str, size: int) -> Path | None:
     """The file on disk, or None. Refreshes its 'last used' time at most daily."""
-    p = _find(_key(tid, variant, size))
+    p = _find(_key(kind, tid, variant, size))
     if p is None:
         return None
     try:
@@ -151,13 +152,13 @@ def _store(key: str, data: bytes, ext: str) -> Path:
     return final
 
 
-async def _download(tid: int, variant: str, size: int) -> Path | None:
-    key = _key(tid, variant, size)
+async def _download(kind: str, tid: int, variant: str, size: int) -> Path | None:
+    key = _key(kind, tid, variant, size)
     client = _http()
     assert _sem is not None
     async with _sem:
         try:
-            r = await client.get(SOURCE.format(tid=tid, variant=variant, size=size))
+            r = await client.get(SOURCE.format(kind=kind, tid=tid, variant=variant, size=size))
         except httpx.HTTPError:
             _remember_failure(key, NEG_ERROR)
             return None
@@ -172,16 +173,16 @@ async def _download(tid: int, variant: str, size: int) -> Path | None:
     return await asyncio.to_thread(_store, key, data, ext)
 
 
-async def get(tid: int, variant: str, size: int) -> Path | None:
+async def get(kind: str, tid: int, variant: str, size: int) -> Path | None:
     """The icon's file: from disk, or fetched once. None when it cannot be had right now."""
-    if (hit := cached(tid, variant, size)) is not None:
+    if (hit := cached(kind, tid, variant, size)) is not None:
         return hit
-    key = _key(tid, variant, size)
+    key = _key(kind, tid, variant, size)
     if _skip(key):
         return None
     task = _inflight.get(key)
     if task is None:
-        task = asyncio.ensure_future(_download(tid, variant, size))
+        task = asyncio.ensure_future(_download(kind, tid, variant, size))
         _inflight[key] = task
         task.add_done_callback(lambda _t, k=key: _inflight.pop(k, None))
     try:
@@ -197,33 +198,33 @@ def start(loop: asyncio.AbstractEventLoop) -> None:
     _loop = loop
 
 
-def prewarm(pairs: list[tuple[int, str]], size: int = 64) -> None:
+def prewarm(pairs: list[tuple[str, int, str]], size: int = 64) -> None:
     """Fetch the icons a page is about to ask for, in the background, a few at a time.
     Safe to call from a worker thread; does nothing when the app loop is not running."""
     loop = _loop
     if loop is None or not loop.is_running():
         return
     todo = []
-    for tid, variant in dict.fromkeys(pairs):
-        if not valid(tid, variant, size):
+    for kind, tid, variant in dict.fromkeys(pairs):
+        if not valid(kind, tid, variant, size):
             continue
-        key = _key(tid, variant, size)
+        key = _key(kind, tid, variant, size)
         if _skip(key) or _find(key) is not None:
             continue
-        todo.append((tid, variant))
+        todo.append((kind, tid, variant))
         if len(todo) >= MAX_PREWARM:
             break
     if todo:
         loop.call_soon_threadsafe(_start_prewarm, todo, size)
 
 
-def _start_prewarm(todo: list[tuple[int, str]], size: int) -> None:
+def _start_prewarm(todo: list[tuple[str, int, str]], size: int) -> None:
     global _prewarm
     if _prewarm is not None and not _prewarm.done():
         return
 
     async def run() -> None:
-        await asyncio.gather(*(get(t, v, size) for t, v in todo), return_exceptions=True)
+        await asyncio.gather(*(get(k, t, v, size) for k, t, v in todo), return_exceptions=True)
 
     _prewarm = asyncio.ensure_future(run())
 

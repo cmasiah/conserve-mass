@@ -10,11 +10,11 @@ LONG = {"Cache-Control": "private, max-age=2592000, immutable"}
 SHORT = {"Cache-Control": "private, max-age=60"}
 
 
-@router.get("/types/{type_id}/{variant}")
-async def type_icon(type_id: int, variant: str, size: int = 64):
-    if not imgcache.valid(type_id, variant, size):
+@router.get("/{kind}/{type_id}/{variant}")
+async def image(kind: str, type_id: int, variant: str, size: int = 64):
+    if not imgcache.valid(kind, type_id, variant, size):
         return Response(status_code=404)
-    path = await imgcache.get(type_id, variant, size)
+    path = await imgcache.get(kind, type_id, variant, size)
     if path is None:      # CCP is slow or has no such image: a quiet placeholder, retried soon
         return Response(imgcache.PLACEHOLDER, media_type="image/svg+xml", headers=SHORT)
     return FileResponse(path, media_type="image/png" if path.suffix == ".png" else "image/jpeg", headers=LONG)

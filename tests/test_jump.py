@@ -554,7 +554,7 @@ def test_hangar_knows_what_a_pilot_can_fly_and_owns(client, world):
     assert jump.detect_ship(world, 1, flying=200)[3] == 200
     assert jump.detect_ship(world, 1, item_id=100, flying=200)[1]["economizer"] == 1
     html = client.get("/jump?tab=pilots").text
-    assert "images.evetech.net/types/28846/render" in html and "Needs Gallente Freighter 5" in html
+    assert "/img/types/28846/render" in html and "Needs Gallente Freighter 5" in html
     assert "share location" in html                       # no location scope yet
 
 

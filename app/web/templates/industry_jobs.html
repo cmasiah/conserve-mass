@@ -53,7 +53,7 @@
       <td class="num" data-v="{{ g.count }}">
         {% if multi %}<span class="grp-toggle"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 6l6 6-6 6"/></svg></span><span class="bp-count">×{{ g.count }}</span>
         {% else %}<span class="bp-count one">1</span>{% endif %}</td>
-      <td data-v="{{ g.what }}"><img src="https://images.evetech.net/{{ g.icon }}?size=32" width="24" height="24" style="vertical-align:middle" alt="" loading="lazy"> {{ g.what }}</td>
+      <td data-v="{{ g.what }}"><img src="/img/{{ g.icon }}?size=32" width="24" height="24" style="vertical-align:middle" alt="" loading="lazy"> {{ g.what }}</td>
       <td data-v="{{ g.activity }}">{{ g.activity }}</td>
       <td class="num" data-v="{{ g.runs }}">{{ g.runs }}</td>
       <td data-v="{{ g.who[0] }}">{{ g.who[0] }}{% if g.who | length > 1 %} <span class="pill small wb">+{{ g.who | length - 1 }}<i class="wb-tip">{{ g.who | join(', ') }}</i></span>{% endif %}</td>

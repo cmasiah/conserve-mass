@@ -22,7 +22,7 @@
     const esc = s => s.replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
     const draw = () => {
       list.innerHTML = items.map((it, i) => `<li role="option" data-i="${i}" class="${i === active ? 'on' : ''}">
-        <img src="https://images.evetech.net/types/${it.type_id}/icon?size=32" width="20" height="20" alt="" onerror="this.style.visibility='hidden'">
+        <img src="/img/types/${it.type_id}/icon?size=32" width="20" height="20" alt="" onerror="this.style.visibility='hidden'">
         <span>${esc(it.name)}</span><span class="small muted">${esc(it.group)}</span>
         ${it.t2 ? '<span class="pill small info">T2</span>' : ''}${it.capital ? '<span class="pill small warn">capital</span>' : ''}
         ${it.activity === 'reaction' ? '<span class="pill small">reaction</span>' : ''}</li>`).join('')

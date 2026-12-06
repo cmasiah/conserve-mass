@@ -7,7 +7,7 @@
   <span class="tip info-tip" tabindex="0"><span class="info-dot" aria-label="What's this?">i</span>
     <span class="tip-body tip-text">{% if title %}<span class="tip-head">{{ title }}</span>{% endif %}{{ caller() }}</span></span>
 {%- endmacro %}
-{% macro icon(tid, size=20) -%}<img class="type-icon" src="https://images.evetech.net/types/{{ tid }}/icon?size=32" width="{{ size }}" height="{{ size }}" alt="" loading="lazy" onerror="this.onerror=null;this.style.visibility='hidden'">{%- endmacro %}
+{% macro icon(tid, size=20) -%}<img class="type-icon" src="/img/types/{{ tid }}/icon?size=32" width="{{ size }}" height="{{ size }}" alt="" loading="lazy" onerror="this.onerror=null;this.style.visibility='hidden'">{%- endmacro %}
 {% macro pct(v) %}{{ '%.2f' | format(v * 100) }}%{% endmacro %}
 {% macro stepper(name, value, step, max, cls='qty tiny', id='') -%}
 <span class="stepper"><input class="{{ cls }}" name="{{ name }}" {% if id %}id="{{ id }}"{% endif %} value="{{ value }}" inputmode="numeric" data-step="{{ step }}" data-min="0" data-max="{{ max }}" title="Scroll or use the arrows: steps of {{ step }}, 0–{{ max }}"><span class="st-btns"><button type="button" class="st-up" tabindex="-1" aria-label="Up">▲</button><button type="button" class="st-dn" tabindex="-1" aria-label="Down">▼</button></span></span>
@@ -279,7 +279,7 @@
       {% if f.raw or not f.kids %}<div class="fp-main">{% elif top %}<a class="fp-main" href="#fold" data-fold="{{ f.key }}" title="Fold or unfold what it needs">{% else %}<a class="fp-main" href="#chain" data-chain="{{ f.key }}" title="Follow it down: what it needs">{% endif %}
         <span class="fp-ic">
           {% if f.full %}<span class="fp-badge ok" title="Fully in stock">✓</span>{% elif f.buy %}<span class="fp-badge buy tipped" title="{{ f.price_tip or "Buying it: it's on the shopping list" }}">$</span>{% endif %}
-          <img class="fp-icon" src="https://images.evetech.net/types/{{ f.type_id }}/icon?size=64" width="44" height="44" alt="" loading="lazy" onerror="this.onerror=null;this.style.visibility='hidden'">
+          <img class="fp-icon" src="/img/types/{{ f.type_id }}/icon?size=64" width="44" height="44" alt="" loading="lazy" onerror="this.onerror=null;this.style.visibility='hidden'">
           {% if f.buy and not f.full and f.imported %}<span class="fp-badge ship tipped" title="{{ f.ship_tip or 'Priced with shipping: it has to be brought in' }}"><svg viewBox="0 0 24 24" width="12" height="12" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-label="Shipping"><path d="M2 6h11v10H2zM13 9h5l3 3v4h-8"/><circle cx="7" cy="18" r="1.6"/><circle cx="17" cy="18" r="1.6"/></svg></span>{% endif %}
         </span>
         <span class="fp-text"><span class="fp-name" title="{{ f.name }}">{{ f.name }}</span>
@@ -742,7 +742,7 @@
   </div>
 </details>
 {% if cost_x %}{% include 'partials/mfg_costs.html' %}{% endif %}
-{% macro avatar(c, size=22) -%}<img class="pl-av {{ 'is-home' if c.home }} {{ 'has-mats' if c.stocked }}" src="https://images.evetech.net/characters/{{ c.id }}/portrait?size=64" width="{{ size }}" height="{{ size }}" alt="" title="{{ c.name }}{{ ' · holds the materials' if c.stocked }}{{ ' · ' ~ c.jobs ~ ' job' ~ ('s' if c.jobs != 1) if c.jobs }}">{%- endmacro %}
+{% macro avatar(c, size=22) -%}<img class="pl-av {{ 'is-home' if c.home }} {{ 'has-mats' if c.stocked }}" src="/img/characters/{{ c.id }}/portrait?size=64" width="{{ size }}" height="{{ size }}" alt="" title="{{ c.name }}{{ ' · holds the materials' if c.stocked }}{{ ' · ' ~ c.jobs ~ ' job' ~ ('s' if c.jobs != 1) if c.jobs }}">{%- endmacro %}
 <details class="mgroup" id="g-plan">
   <summary class="mgroup-head"><span class="mg-title"><span class="mg-chev" aria-hidden="true"></span><span class="mg-ico">🗂</span><strong>Build Plan</strong></span><span class="mg-sum small"><b>{{ plan_view.rows | rejectattr('buy') | list | length }}</b> to make · <b>{{ p.steps | map(attribute='jobs') | map('length') | sum }}</b> jobs{% if plan_view.total %} · done in <b>{{ plan_view.total | duration }}</b>{% endif %}</span></summary>
   <div class="mgroup-body">
@@ -795,7 +795,7 @@
       <td data-v="">{% if g.who %}<details class="pop pl-assign"><summary title="Give every item in this group to one character">Assign all…</summary>
         <div class="price-pop pl-assign-pop"><strong>Who builds the {{ g.name }}?</strong>
           <div class="pl-opts">{% for o in g.who %}<form method="post" action="/industry/manufacturing/assign-bulk" class="inline auto"><input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="ids" value="{{ o.ids | join(',') }}">
-            <button class="pl-opt" name="character_id" value="{{ o.id }}" title="{{ o.name }} can build {{ o.ids | length }} of the {{ g.ids | length }} you are building here"><img class="pl-av {{ 'is-home' if o.home }}" src="https://images.evetech.net/characters/{{ o.id }}/portrait?size=64" width="22" height="22" alt=""><span>{{ o.name }}</span><span class="small muted">{{ o.ids | length }}/{{ g.ids | length }}</span></button></form>{% endfor %}</div>
+            <button class="pl-opt" name="character_id" value="{{ o.id }}" title="{{ o.name }} can build {{ o.ids | length }} of the {{ g.ids | length }} you are building here"><img class="pl-av {{ 'is-home' if o.home }}" src="/img/characters/{{ o.id }}/portrait?size=64" width="22" height="22" alt=""><span>{{ o.name }}</span><span class="small muted">{{ o.ids | length }}/{{ g.ids | length }}</span></button></form>{% endfor %}</div>
           <form method="post" action="/industry/manufacturing/assign-bulk" class="inline auto"><input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="ids" value="{{ g.ids | join(',') }}"><button class="small" name="character_id" value="">↩ Back to automatic</button></form>
           <span class="small muted">Sets each item they can build; the rest stay as they are. Your pick is kept for later builds.</span></div></details>{% endif %}</td>
     </tr>
@@ -818,7 +818,7 @@
         {% else %}<details class="pop pl-assign"><summary title="Click to choose who builds it">{% for c in r.chars %}<span class="pl-chip">{{ avatar(c, 24) }}<span class="small">{{ c.name }}</span></span>{% else %}<span class="small warn-text" title="Job planning found no character who can start it. Click to pick one.">{{ r.why or 'no free slot' }}</span>{% endfor %}{% if r.picked %}<span class="pill small" title="You picked this character. It is kept for later builds.">set</span>{% endif %}</summary>
           <div class="price-pop pl-assign-pop"><strong>Who builds {{ r.name }}?</strong>
             <div class="pl-opts">{% for o in r.options %}<form method="post" action="/industry/manufacturing/assign" class="inline auto"><input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="type_id" value="{{ r.type_id }}">
-              <button class="pl-opt {{ 'on' if o.on }}" name="character_id" value="{{ o.id }}"><img class="pl-av {{ 'is-home' if o.home }}" src="https://images.evetech.net/characters/{{ o.id }}/portrait?size=64" width="22" height="22" alt=""><span>{{ o.name }}</span></button></form>
+              <button class="pl-opt {{ 'on' if o.on }}" name="character_id" value="{{ o.id }}"><img class="pl-av {{ 'is-home' if o.home }}" src="/img/characters/{{ o.id }}/portrait?size=64" width="22" height="22" alt=""><span>{{ o.name }}</span></button></form>
             {% else %}<span class="small muted">Nobody has the skills and a free slot for it.</span>{% endfor %}</div>
             {% if r.picked %}<form method="post" action="/industry/manufacturing/assign" class="inline auto"><input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="type_id" value="{{ r.type_id }}"><button class="small" name="character_id" value="">↩ Back to automatic</button></form>{% endif %}
             <span class="small muted">Only characters with the skills and a free slot are listed. Your pick is kept for later builds.</span></div></details>{% endif %}</td>
@@ -840,7 +840,7 @@
     <div class="fold-body">
       <p class="small muted">Install each job in the order listed. Later jobs need earlier waves finished first; the time shows when each can start, counted from now.</p>
       {% for pe in job_sheet.people %}
-      <div class="sop-who"><img src="https://images.evetech.net/characters/{{ pe.id }}/portrait?size=64" width="26" height="26" alt=""><strong>{{ pe.name }}</strong>
+      <div class="sop-who"><img src="/img/characters/{{ pe.id }}/portrait?size=64" width="26" height="26" alt=""><strong>{{ pe.name }}</strong>
         <span class="small muted">{{ pe.jobs | length }} job{{ 's' if pe.jobs | length != 1 }} · {{ '{:,}'.format(pe.runs) }} runs</span>
         <button type="button" class="small" data-copy="{{ pe.text }}">Copy</button></div>
       <table class="plan-table sop-table" data-nosort>
@@ -879,13 +879,13 @@
         {% for b in sp.builders %}{% set c = b.character %}
         <form method="post" action="/industry/manufacturing/slots" class="auto"><input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="character_id" value="{{ c.character_id }}">
           <button class="dsl-row on" name="on" value="0" title="Leave {{ c.name }} out of this build">
-            <span class="dsl-who"><img src="https://images.evetech.net/characters/{{ c.character_id }}/portrait?size=64" width="26" height="26" alt=""><span>{{ c.name }}</span></span>
+            <span class="dsl-who"><img src="/img/characters/{{ c.character_id }}/portrait?size=64" width="26" height="26" alt=""><span>{{ c.name }}</span></span>
             {{ dslot(b, 'manufacturing') }}{{ dslot(b, 'reactions') }}</button></form>
         {% endfor %}
         {% for b in sp.left_out_builders %}{% set c = b.character %}
         <form method="post" action="/industry/manufacturing/slots" class="auto"><input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="character_id" value="{{ c.character_id }}">
           <button class="dsl-row off" name="on" value="1" title="Bring {{ c.name }} back into this build">
-            <span class="dsl-who"><img src="https://images.evetech.net/characters/{{ c.character_id }}/portrait?size=64" width="26" height="26" alt=""><span>{{ c.name }}<small class="muted"> · left out</small></span></span>
+            <span class="dsl-who"><img src="/img/characters/{{ c.character_id }}/portrait?size=64" width="26" height="26" alt=""><span>{{ c.name }}<small class="muted"> · left out</small></span></span>
             {{ dslot(b, 'manufacturing') }}{{ dslot(b, 'reactions') }}</button></form>
         {% endfor %}
       </div>
@@ -897,7 +897,7 @@
   <div class="cc-grid">
     {% for c in plan_view.cards %}
     <div class="cc">
-      <div class="cc-portrait {{ 'is-home' if c.home }}"><img src="https://images.evetech.net/characters/{{ c.id }}/portrait?size=128" width="64" height="64" alt="">
+      <div class="cc-portrait {{ 'is-home' if c.home }}"><img src="/img/characters/{{ c.id }}/portrait?size=128" width="64" height="64" alt="">
 </div>
       <div class="cc-body"><strong class="cc-name">{{ c.name }}</strong>
         <span class="cc-busy"><b>{{ c.jobs }} job{{ 's' if c.jobs != 1 }}</b><span>busy {{ c.busy_until | duration }}</span></span>

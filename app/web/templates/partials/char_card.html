@@ -11,7 +11,7 @@
 {%- endmacro %}
 <div class="cc" data-cid="{{ ch.character_id }}">
   <header class="cc-head {{ 'full-set' if imp.full_set }}">
-    <img class="cc-portrait {{ 'accel-glow' if imp.accelerator }}" src="https://images.evetech.net/characters/{{ ch.character_id }}/portrait?size=128" width="96" height="96" alt="">
+    <img class="cc-portrait {{ 'accel-glow' if imp.accelerator }}" src="/img/characters/{{ ch.character_id }}/portrait?size=128" width="96" height="96" alt="">
     <div class="cc-title">
       <h2>{{ ch.name }}</h2>
       <div class="muted small">{{ corp_name or 'Unknown corporation' }}{% if ch.is_admin %} · <span class="pill ok small">admin</span>{% endif %}</div>

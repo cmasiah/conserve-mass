@@ -102,7 +102,7 @@ BLUEPRINT_PRODUCT = {3: "bp", 4: "bp", 5: "bpc", 8: "bpc"}  # TE, ME, copying, i
 
 
 def job_icon(activity_id: int, product_type_id: int | None, blueprint_type_id: int) -> str:
-    """images.evetech.net path for a job's item. Research/copy/invention produce blueprints,
+    """/img path for a job's item. Research/copy/invention produce blueprints,
     which need the bp/bpc variant (the plain `icon` variant shows the wrong picture)."""
     variant = BLUEPRINT_PRODUCT.get(activity_id)
     if variant:

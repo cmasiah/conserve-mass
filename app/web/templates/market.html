@@ -23,7 +23,7 @@
   <tbody>
   {% for r in rows %}{% set o = r.order %}
     <tr class="{{ 'beaten' if r.beaten }}">
-      <td data-v="{{ r.name }}"><img src="https://images.evetech.net/types/{{ o.type_id }}/icon?size=32" width="20" height="20" alt="" loading="lazy" onerror="this.remove()"> {{ r.name }}
+      <td data-v="{{ r.name }}"><img src="/img/types/{{ o.type_id }}/icon?size=32" width="20" height="20" alt="" loading="lazy" onerror="this.remove()"> {{ r.name }}
         {% if o.is_buy %}<span class="pill small">buy</span>{% endif %}</td>
       <td class="small" data-v="{{ r.where }}">{{ r.where }}</td>
       <td class="small" data-v="{{ r.who }}">{{ r.who }}</td>

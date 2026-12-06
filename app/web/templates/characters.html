@@ -67,7 +67,7 @@
   {% for c in corp_list %}{% set members = by_corp.get(c.corporation_id, []) %}
     {% set directors = members | selectattr('link_role', 'equalto', 'director') | list %}
     <tr>
-      <td><img src="https://images.evetech.net/corporations/{{ c.corporation_id }}/logo?size=32" width="22" height="22" style="vertical-align:middle;border-radius:4px" alt="">
+      <td><img src="/img/corporations/{{ c.corporation_id }}/logo?size=32" width="22" height="22" style="vertical-align:middle;border-radius:4px" alt="">
         {{ c.name or c.corporation_id }}{% if c.ticker %} <span class="muted small">[{{ c.ticker }}]</span>{% endif %}
         {% if c.is_home %}<span class="pill ok small">home</span>{% endif %}</td>
       <td class="small">{{ members | length }}{% if members %} <span class="muted">· {{ directors | length }} Director+</span>{% endif %}
@@ -109,7 +109,7 @@
   {%- endif -%}
 {%- endmacro %}
 {% macro who(ch) -%}
-  <td data-v="{{ ch.name }}" class="char-open who-cell" data-card="{{ ch.character_id }}"><div class="who"><img src="https://images.evetech.net/characters/{{ ch.character_id }}/portrait?size=32" width="24" height="24" style="border-radius:50%;vertical-align:middle" alt="" class="{{ 'accel-glow' if accel.get(ch.character_id) }}">
+  <td data-v="{{ ch.name }}" class="char-open who-cell" data-card="{{ ch.character_id }}"><div class="who"><img src="/img/characters/{{ ch.character_id }}/portrait?size=32" width="24" height="24" style="border-radius:50%;vertical-align:middle" alt="" class="{{ 'accel-glow' if accel.get(ch.character_id) }}">
     <div class="who-txt"><span class="who-name" data-tip="{{ ch.name }}">{{ ch.name }}</span>{{ badges(ch) }}</div></div></td>
 {%- endmacro %}
 {% set ROMAN = {1: 'I', 2: 'II', 3: 'III', 4: 'IV', 5: 'V'} %}
@@ -218,7 +218,7 @@
   <tbody>
   {% for ch in shown %}{% set r = implants[ch.character_id] %}
     <tr class="{{ 'full-set' if r.full_set }} char-row" data-card="{{ ch.character_id }}" data-empty="{{ '0' if r.implants else '1' }}">
-      <td data-v="{{ ch.name }}" class="who-cell"><div class="who"><img src="https://images.evetech.net/characters/{{ ch.character_id }}/portrait?size=32" width="24" height="24" style="border-radius:50%;vertical-align:middle" alt="" class="{{ 'accel-glow' if accel.get(ch.character_id) }}">
+      <td data-v="{{ ch.name }}" class="who-cell"><div class="who"><img src="/img/characters/{{ ch.character_id }}/portrait?size=32" width="24" height="24" style="border-radius:50%;vertical-align:middle" alt="" class="{{ 'accel-glow' if accel.get(ch.character_id) }}">
         <div class="who-txt"><span class="who-name" data-tip="{{ ch.name }}">{{ ch.name }}</span>{{ badges(ch, ('<span class="pill small set-pill wb">+5 set<i class="wb-tip">All five attribute implants at +5</i></span>' | safe) if r.full_set else '') }}</div></div></td>
       <td class="small" data-v="{{ r.sort_key }}">
         {% if not r.has_implants_scope %}<a class="pill warn" href="/auth/login?profile={{ 'industry' if ch.link_role == 'director' else 'personal' }}&clones=1" data-tip="Link this character again to grant the implants scope (tick the scopes on your EVE app first, see above)">re-link to see implants</a>

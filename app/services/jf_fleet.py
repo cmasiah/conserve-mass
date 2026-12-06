@@ -22,7 +22,7 @@ from app.services import jump
 log = logging.getLogger(__name__)
 
 LIVE_FRESH = timedelta(seconds=20)      # don't ask again sooner (CCP caches 5 s anyway)
-IMG = "https://images.evetech.net/types/{}/render?size=128"
+IMG = "/img/types/{}/render?size=128"
 
 
 def live_key(cid: int) -> str:
