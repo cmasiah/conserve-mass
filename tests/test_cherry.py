@@ -171,6 +171,7 @@ def test_own_categories_beat_the_component_group_and_t2_products_get_their_own(d
     assert cc("Ladar-FTL Interlink Communicator", "Advanced Capital Construction Components") == "FTLs"
     assert cc("Neurolink Protection Cell", "Capital Construction Components") == cherry.NEURO
     assert cc("Capital Thermonuclear Trigger Unit", "Advanced Capital Construction Components") == cherry.T2_PROD
+    assert cc("Capital Core Temperature Regulator", "Advanced Capital Construction Components") == "Core Temps, Life & Autos"
     assert cc("Capital Armor Plates", "Advanced Capital Construction Components") == cherry.T2_PROD
     assert cc("Capital Jump Drive", "Capital Construction Components") == cherry.COMPONENTS
 

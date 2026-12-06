@@ -406,7 +406,7 @@ def category_of(name: str, type_id: int, group: str, cat_id: int | None, cat_map
     low = name.lower()
     keyword = next((cat for cat, words in cat_map.items() if any(w and w.lower() in low for w in words)), None)
     if group in (COMPONENT_GROUP, T2_GROUP):
-        if keyword and not low.startswith("capital "):       # FTLs, Neurolink cells...: your own group first
+        if keyword and "thermonuclear trigger" not in low:    # FTLs, Neurolink cells, core temps...: your own group first
             return keyword
         return T2_PROD if group == COMPONENT_GROUP else COMPONENTS
     if cat_id in STRUCTURE_CATEGORIES or group.startswith("Structure") or "Standup" in name:
