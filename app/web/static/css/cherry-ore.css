@@ -192,3 +192,7 @@
 .ore-hud .ore-kpi.ch-trio .ch-r { color: var(--ch-pink); }
 .ore-hud .ore-kpi.ch-trio > span { border-left: 0; }
 .ore-hud .ore-kpi.ch-trio > span:nth-child(4n+2), .ore-hud .ore-kpi.ch-trio > span:nth-child(4n+3), .ore-hud .ore-kpi.ch-trio > span:nth-child(4n+4) { border-left: 1px solid rgba(255, 255, 255, .16); }
+
+/* Tile hover that would run off the screen flips to the other side (see the script in cherry.html). */
+.ore-hud .ch-tile.tip-r[data-tip]:hover::after { left: auto; right: 0; }
+.ore-hud .ch-tile.tip-up[data-tip]:hover::after { top: auto; bottom: calc(100% + 6px); }

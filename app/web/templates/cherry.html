@@ -476,6 +476,17 @@
 })();
 </script>
 <script src="/static/tables.js?v={{ ASSET_V }}"></script>
-<script src="/static/pager.js?v={{ ASSET_V }}"></script>
+<script src="/static/pager.js?v={{ ASSET_V }}">
+// Tile hover text: open toward the side/direction that has room, so it never runs off the screen.
+document.addEventListener('pointerover', function (e) {
+  var t = e.target.closest && e.target.closest('.ch-tile[data-tip]');
+  if (!t) return;
+  var r = t.getBoundingClientRect(), lines = (t.dataset.tip || '').split('\n'), w = 0;
+  lines.forEach(function (l) { w = Math.max(w, l.length); });
+  var tw = Math.min(w * 7.5 + 24, window.innerWidth - 16), th = lines.length * 18 + 16;
+  t.classList.toggle('tip-r', r.left + tw > window.innerWidth - 8 && r.right - tw > 8);
+  t.classList.toggle('tip-up', r.bottom + th + 6 > window.innerHeight - 8 && r.top - th - 6 > 8);
+});
+</script>
 </div>
 {% endblock %}
