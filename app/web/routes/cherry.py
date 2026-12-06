@@ -35,7 +35,8 @@ def page(request: Request, tab: str = "overview", q: str = "", db: Session = Dep
                   contracts=cc.contracts(db) if tab == "overview" else [], history=cc.history(db) if tab == "overview" else [], who=who, linked=cc.has_scope(db, who),
                   cstatus=cc.status(db).partition("|")[2],
                   chars=list(db.scalars(select(Character).order_by(Character.name))),
-                  boxes=svc.boxes(db), cats=svc.cats(db), th=svc.thresholds(db), alert_on=svc.alert_flags(db),
+                  boxes=svc.boxes(db), cats=svc.cats(db), th=svc.thresholds(db), alert_on=svc.alert_flags(db), mute=svc.muted(db),
+                  alert_items=svc.alert_items(hulls, groups),
                   cat_items=svc.category_items(db))
 
 
@@ -94,6 +95,28 @@ async def settings(request: Request, db: Session = Depends(get_db)):
     db.commit()
     flash(request, "Saved.")
     return RedirectResponse("/cherry", status_code=303)
+
+
+@router.post("/alerts")
+async def alerts(request: Request, db: Session = Depends(get_db)):
+    form = await request.form()
+    require_csrf(request, str(form.get("csrf", "")))
+    svc.save_alerts(db, form)
+    db.commit()
+    flash(request, "Alerts saved.")
+    return RedirectResponse("/cherry", status_code=303)
+
+
+@router.post("/alerts/category")
+async def alerts_category(request: Request, db: Session = Depends(get_db)):
+    form = await request.form()
+    require_csrf(request, str(form.get("csrf", "")))
+    key = str(form.get("cat", ""))
+    if not key.startswith(("hull:", "part:")):
+        return JSONResponse({"ok": False}, status_code=400)
+    now = svc.toggle_mute_cat(db, key)
+    db.commit()
+    return JSONResponse({"ok": True, "muted": now})
 
 
 @router.get("/export.txt", response_class=PlainTextResponse)

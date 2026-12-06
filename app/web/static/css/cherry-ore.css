@@ -113,3 +113,13 @@
 .ore-hud .ch-wrap[data-size="squish"].searching .ch-tile { width: 120px; }
 .ore-hud .ch-wrap[data-size="squish"] .ch-tile .loc { font-size: .55rem; }
 .ore-hud .ch-wrap[data-size="compact"] .ch-tile .loc { grid-column: 1 / -1; }
+
+/* Alerts: bell on each category title, and the pane's leave-out list */
+.ore-hud .ch-bell { margin-left: auto; background: none; border: 0; padding: 0 .3rem; cursor: pointer; font-size: .95rem; opacity: .9; }
+.ore-hud .ch-bell.off { opacity: .35; filter: grayscale(1); text-decoration: line-through; }
+.ore-hud .ch-mutelist { max-height: 50vh; overflow: auto; margin-top: .5rem; }
+.ore-hud .ch-mutelist label { display: flex; align-items: center; gap: .5rem; padding: .2rem 0; }
+.ore-hud .ch-mutelist label[hidden] { display: none; }
+.ore-hud .ch-mn { flex: 1; } .ore-hud .ch-mg { color: var(--steel); font-size: .7rem; }
+.ore-hud .ch-mc { font-family: "JetBrains Mono", ui-monospace, monospace; font-size: .8rem; }
+.ore-hud .ch-mc.b1 { color: var(--ch-yellow); } .ore-hud .ch-mc.b2 { color: var(--ch-orange); } .ore-hud .ch-mc.b3 { color: var(--red); }

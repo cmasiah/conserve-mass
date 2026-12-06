@@ -59,7 +59,7 @@
 
 {% for g in hulls %}
 <details class="ch-cat" open data-cat="hull:{{ g.label }}"{% if g.advanced %} data-adv{% endif %}>
-  <summary>{{ g.label }} <span class="ch-total">{{ g.total }}</span>{% if g.low %}<span class="ch-pill">{{ g.low }} low</span>{% endif %}</summary>
+  <summary>{{ g.label }} <span class="ch-total">{{ g.total }}</span>{% if g.low %}<span class="ch-pill">{{ g.low }} low</span>{% endif %}<button type="button" class="ch-bell{{ ' off' if ('hull:' ~ g.label) in mute.cats }}" data-mute="hull:{{ g.label }}" data-tip="Alerts for this category: click to silence or turn back on" aria-label="Toggle alerts for {{ g.label }}">🔔</button></summary>
   <div class="ch-cat-body"><div class="ch-grid">
   {% for h in g.hulls %}
     <div class="ch-tile b{{ h.band }}{{ ' miss' if h.count == 0 }}{{ ' lowish' if h.count and h.band }}"{% if h.advanced %} data-adv{% endif %} data-st="{{ 'miss' if h.count == 0 else ('low' if h.band else '') }}" data-name="{{ h.name | lower }}" data-tip="{{ h.name }}{% if h.state != 'never' %} · {{ h.count }} cop{{ 'ies' if h.count != 1 else 'y' }}{% endif %}{% if h.originals %} · {{ h.originals }} original{{ 's' if h.originals != 1 }}{% endif %}{% if h.contracted %} · {{ h.contracted }} on contract{% endif %}{% for b, n in h.boxes[:8] %}&#10;{{ b }}: {{ n }}{% endfor %}">
@@ -74,7 +74,7 @@
 
 {% for g in groups %}
 <details class="ch-cat" open data-cat="part:{{ g.label }}">
-  <summary>{{ g.label }} <span class="ch-total">{{ '{:,}'.format(g.have) }}</span>{% if g.low %}<span class="ch-pill">{{ g.low }} low</span>{% endif %}</summary>
+  <summary>{{ g.label }} <span class="ch-total">{{ '{:,}'.format(g.have) }}</span>{% if g.low %}<span class="ch-pill">{{ g.low }} low</span>{% endif %}<button type="button" class="ch-bell{{ ' off' if ('part:' ~ g.label) in mute.cats }}" data-mute="part:{{ g.label }}" data-tip="Alerts for this category: click to silence or turn back on" aria-label="Toggle alerts for {{ g.label }}">🔔</button></summary>
   <div class="ch-cat-body"><div class="ch-grid">
   {% for p in g.rows %}
     <div class="ch-tile b{{ p.band }}{{ ' miss' if p.have == 0 }}{{ ' lowish' if p.have and p.band }}" data-st="{{ 'miss' if p.have == 0 else ('low' if p.band else '') }}" data-name="{{ p.name | lower }}" data-tip="{{ p.name }}{% for b, n in p.boxes[:8] %}&#10;{{ b }}: {{ '{:,}'.format(n) }}{% endfor %}">
@@ -122,7 +122,8 @@
 
 {% from "partials/dock.html" import dock %}
 {% set dock_tabs %}
-<button type="button" class="dock-tab" data-dock="cherry-set" data-tip="Categories, colour numbers and alerts"><span class="dock-tab-l">⚙ Settings</span></button>
+<button type="button" class="dock-tab" data-dock="cherry-set" data-tip="Categories and colour numbers"><span class="dock-tab-l">⚙ Settings</span></button>
+<button type="button" class="dock-tab" data-dock="cherry-alerts" data-tip="What raises an alert, and what to leave out"><span class="dock-tab-l">🔔 Alerts</span></button>
 {% endset %}
 {% call dock("Cherry settings", dock_tabs) %}
 <section class="dock-pane" data-pane-id="cherry-set">
@@ -133,10 +134,6 @@
     <div class="dock-card"><h4>View</h4>
       <label class="ch-chk"><input type="checkbox" id="ch-adv"> Hide advanced ships</label>
       <div class="small muted">Faction, Lancer, Super and Titan hulls, and Jump Freighters. Remembered on this browser.</div></div>
-    <div class="dock-card"><h4>Alerts</h4>
-      <label class="ch-chk"><input type="checkbox" name="alert_hulls" value="1" {{ 'checked' if alert_on.hulls }}> Hulls at the red number</label>
-      <label class="ch-chk"><input type="checkbox" name="alert_parts" value="1" {{ 'checked' if alert_on.parts }}> Parts at the red number</label>
-      <div class="small muted">Goes to Home and to your notifications (set on Notifications, e.g. a Discord message).</div></div>
     <div class="dock-card"><h4>Colour numbers</h4>
       <div class="small muted">A count at or under a number takes that colour.</div>
       {% for key, label in (('parts', 'Parts'), ('hulls', 'Hulls')) %}
@@ -157,6 +154,26 @@
       {% endfor %}
       </div>
       <div class="small muted">Capital components, Structures and Other parts sort themselves.</div></div>
+    <div class="dock-row"><button class="ore-preset">Save</button></div>
+  </form>
+</section>
+<section class="dock-pane" data-pane-id="cherry-alerts">
+  <header class="dock-head"><div><span class="dock-kicker">Cherry Repository</span><div class="dock-title">Alerts</div></div>
+    <button type="button" class="icon-btn dock-x" data-dock-close data-tip="Close">✕</button></header>
+  <form method="post" action="/cherry/alerts" class="dock-scroll dock-form ch-set">
+    <input type="hidden" name="csrf" value="{{ csrf }}">
+    <div class="dock-card"><h4>Raise an alert for</h4>
+      <label class="ch-chk"><input type="checkbox" name="alert_hulls" value="1" {{ 'checked' if alert_on.hulls }}> Hulls at the red number</label>
+      <label class="ch-chk"><input type="checkbox" name="alert_parts" value="1" {{ 'checked' if alert_on.parts }}> Parts at the red number</label>
+      <div class="small muted">Goes to Home and to your notifications (set on Notifications, e.g. a Discord message). The bell on a category title silences that whole category.</div></div>
+    <div class="dock-card"><h4>Leave out <span class="small muted" id="ch-mute-n"></span></h4>
+      <input type="search" id="ch-mute-q" placeholder="Filter items…" aria-label="Filter items" autocomplete="off">
+      <div class="ch-mutelist" id="ch-mute-list">
+      {% for it in alert_items %}
+        <label class="ch-chk" data-name="{{ it.name | lower }}"><input type="checkbox" name="mute_item" value="{{ it.type_id }}" {{ 'checked' if it.type_id in mute.skip }}>
+          <span class="ch-mn">{{ it.name }}</span><span class="ch-mg">{{ it.group }}</span><span class="ch-mc b{{ it.band }}">{{ '{:,}'.format(it.have) }}</span></label>
+      {% endfor %}
+      </div></div>
     <div class="dock-row"><button class="ore-preset">Save</button></div>
   </form>
 </section>
@@ -282,6 +299,27 @@ document.querySelectorAll('[data-fill]').forEach(function (b) {
   fbtns.forEach(function (b) {
     b.addEventListener('click', function () { filt[b.dataset.filter] = !filt[b.dataset.filter]; put('cmass.cherry.filter', filt); paint(); });
   });
+  var csrfTok = (document.querySelector('input[name=csrf]') || {}).value || '';
+  wrap.querySelectorAll('.ch-bell').forEach(function (b) {
+    b.addEventListener('click', function (e) {
+      e.preventDefault(); e.stopPropagation();
+      var f = new FormData(); f.append('csrf', csrfTok); f.append('cat', b.dataset.mute);
+      fetch('/cherry/alerts/category', {method: 'POST', body: f, headers: {'x-requested-with': 'fetch'}})
+        .then(function (r) { return r.json(); }).then(function (j) { if (j.ok) b.classList.toggle('off', j.muted); });
+    });
+  });
+  var mq = document.getElementById('ch-mute-q'), mrows = document.querySelectorAll('#ch-mute-list label');
+  function mutePaint() {
+    var w = (mq.value || '').toLowerCase().split(/\s+/).filter(Boolean), n = 0;
+    mrows.forEach(function (l) {
+      l.hidden = !w.every(function (x) { return l.dataset.name.indexOf(x) > -1; });
+      if (l.querySelector('input').checked) n++;
+    });
+    document.getElementById('ch-mute-n').textContent = n ? '· ' + n + ' left out' : '';
+  }
+  mq.addEventListener('input', mutePaint);
+  document.getElementById('ch-mute-list').addEventListener('change', mutePaint);
+  mutePaint();
   qin.addEventListener('input', paint);
   qclr.addEventListener('click', function () { qin.value = ''; paint(); qin.focus(); });
   paint();

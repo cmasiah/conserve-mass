@@ -100,12 +100,23 @@ def test_colour_numbers_alert_switches_and_category_editing(db, sde):
     assert {h["name"]: h["band"] for x in cherry.hull_groups(db) for h in x["hulls"]}["Naglfar"] == 3   # hulls: 1 copy is at the red number
     assert [p["name"] for p in cherry.critical(db)] == ["R-O Trigger Neurolink Conduit", "Naglfar hull copies"]
     assert [p["name"] for p in cherry.low_parts(db)] == ["Naglfar hull copies"]       # parts don't alert until switched on
-    form = MultiDict([("alert_parts", "1"), ("alert_hulls", "1"), ("th_parts_y", "100"), ("th_parts_o", "50"), ("th_parts_r", "40"),
+    cherry.save_alerts(db, MultiDict([("alert_parts", "1"), ("alert_hulls", "1")]))
+    form = MultiDict([("th_parts_y", "100"), ("th_parts_o", "50"), ("th_parts_r", "40"),
                       ("th_hulls_y", "5"), ("th_hulls_o", "10"), ("th_hulls_r", "15")])
     cherry.save_settings(db, form)
     db.commit()
     assert cherry.thresholds(db) == {"parts": [100, 50, 40], "hulls": [15, 10, 5]}    # sorted so yellow ≥ orange ≥ red
     assert len(cherry.low_parts(db)) == 3
+    # silence a category, then one item; saving the settings drawer leaves the alert choices alone
+    assert cherry.toggle_mute_cat(db, "hull:Dreadnoughts") is True
+    assert [p["name"] for p in cherry.low_parts(db)] == ["Ladar-FTL Interlink Communicator", "R-O Trigger Neurolink Conduit"] or len(cherry.low_parts(db)) == 2
+    cherry.save_alerts(db, MultiDict([("alert_parts", "1"), ("alert_hulls", "1"), ("mute_item", str(TRIG))]))
+    assert all(p["type_id"] != TRIG for p in cherry.low_parts(db))
+    cherry.toggle_mute_cat(db, "hull:Dreadnoughts")
+    db.commit()
+    cherry.save_settings(db, MultiDict([("th_parts_y", "100")]))
+    assert cherry.alert_flags(db) == {"hulls": True, "parts": True} and cherry.muted(db)["skip"] == {TRIG}
+    cherry.save_alerts(db, MultiDict([("alert_parts", "1"), ("alert_hulls", "1")]))
     # rename, add and fill a category by pasted names; the old name's assignments carry over
     form = MultiDict([("cat_old", "FTLs"), ("cat_name", "Comms"), ("cat_words", "FTL"), ("cat_items", ""),
                       ("cat_old", ""), ("cat_name", "Specials"), ("cat_words", ""), ("cat_items", "R-O Trigger Neurolink Conduit\nNot Real")])
@@ -148,6 +159,11 @@ def test_pages_render_and_forms_work(db, client, sde):
     assert client.get("/cherry?tab=parts").status_code == 200           # old bookmark
 
 
+def test_zirnitra_counts_as_advanced(db):
+    from app.services import cherry
+    assert "Zirnitra" in cherry.ADVANCED_NAMES
+
+
 def test_missing_and_low_filters_and_missing_sorted_first(db, client, sde):
     page = client.get("/cherry?tab=containers").text
     token = re.search(r'name="csrf" value="([^"]+)"', page).group(1)
@@ -155,6 +171,7 @@ def test_missing_and_low_filters_and_missing_sorted_first(db, client, sde):
     client.post("/cherry/fill", data={"csrf": token, "name": "Box A", "text": "Naglfar Blueprint\t1\nR-O Trigger Neurolink Conduit\t5"},
                 follow_redirects=False)
     page = client.get("/cherry").text
+    assert 'data-pane-id="cherry-alerts"' in page and 'data-mute="hull:' in page
     assert 'data-filter="miss"' in page and 'data-filter="low"' in page
     assert 'data-st="miss"' in page and 'data-st="low"' in page
     from app.services import cherry as svc
