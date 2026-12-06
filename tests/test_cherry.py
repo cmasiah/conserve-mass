@@ -183,6 +183,14 @@ def test_pasting_names_without_blueprint_still_files_the_copies(db, sde):
     assert {g["label"] for g in cherry.part_groups(db)} == {"Mine"}
 
 
+def test_report_lists_outages_critical_warning_and_heads_up(db, sde):
+    from app.services import cherry
+    _fill(db, "Box", "Ladar-FTL Interlink Communicator\t35\nR-O Trigger Neurolink Conduit\t5\nNaglfar Blueprint\t1")
+    text = cherry.report(db)
+    assert "OUTAGE" in text and "CRITICAL LOW" in text and "WARNING" in text and "HEADS UP" in text
+    assert "Naglfar hull (1)" in text and "R-O Trigger Neurolink Conduit (5)" in text and "Ladar-FTL Interlink Communicator (35)" in text
+
+
 def test_zirnitra_counts_as_advanced(db):
     from app.services import cherry
     assert "Zirnitra" in cherry.ADVANCED_NAMES
