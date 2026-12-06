@@ -28,7 +28,8 @@
   <div class="ore-kpi"><span class="k-l">Hull copies</span><span class="k-v">{{ n_hulls }}</span></div>
   <div class="ore-kpi"><span class="k-l">Component copies</span><span class="k-v">{{ '{:,}'.format(n_comp) }}</span></div>
   <div class="ore-kpi"><span class="k-l">Part types</span><span class="k-v">{{ n_parts }}</span></div>
-  <div class="ore-kpi"><span class="k-l">Running low</span><span class="k-v {{ 'neg' if low }}">{{ low | length }}</span></div>
+  <div class="ore-kpi"><span class="k-l">Stock alerts</span>
+    <span class="k-v ch-trio"><span class="neg"><b data-band="3">{{ n_b3 }}</b><small>Running low</small></span><span class="ch-o"><b data-band="2">{{ n_b2 }}</b><small>Warn</small></span><span class="ch-y"><b data-band="1">{{ n_b1 }}</b><small>Attention</small></span></span></div>
 </section>
 
 <div class="ch-wrap" id="ch-wrap" data-size="large">
@@ -357,6 +358,12 @@
       if (hideAdv && t.hasAttribute('data-adv')) return;
       if (cnt[t.dataset.st] !== undefined) cnt[t.dataset.st]++;
     });
+    var bands = {1: 0, 2: 0, 3: 0};        // red / orange / yellow tiles, advanced ships hidden when that's switched on
+    wrap.querySelectorAll('.ch-tile').forEach(function (t) {
+      if (hideAdv && t.hasAttribute('data-adv')) return;
+      var m = /\bb([123])\b/.exec(t.className); if (m) bands[m[1]]++;
+    });
+    document.querySelectorAll('[data-band]').forEach(function (n) { n.textContent = bands[n.dataset.band]; });
     wrap.querySelectorAll('[data-count]').forEach(function (n) { n.textContent = cnt[n.dataset.count]; });
     attnPaint();
     pack();
