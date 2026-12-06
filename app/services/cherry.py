@@ -303,7 +303,7 @@ def hull_groups(db: Session) -> list[dict]:
     out = []
     for label, _g in HULL_CLASSES:
         if label in per:
-            hulls = sorted(per[label].values(), key=lambda h: (h["count"] == 0, -h["count"], h["name"]))
+            hulls = sorted(per[label].values(), key=lambda h: (h["count"] != 0, -h["count"], h["name"]))
             for h in hulls:
                 h["boxes"] = sorted(h["boxes"].items(), key=lambda kv: -kv[1])
                 seen = h["bp_id"] in known or h["count"] or h["originals"] or h["contracted"]
@@ -380,7 +380,7 @@ def parts(db: Session) -> list[dict]:
                     "band": band(qty, th), "low": band(qty, th) == 3, "bp": name.endswith("Blueprint"),
                     "boxes": sorted(where[t].items(), key=lambda kv: -kv[1])})
     order = [COMPONENTS, *cat_map, STRUCTURES, OTHER]
-    out.sort(key=lambda p: (order.index(p["category"]) if p["category"] in order else 50, p["name"]))
+    out.sort(key=lambda p: (order.index(p["category"]) if p["category"] in order else 50, p["have"] > 0, p["name"]))
     return out
 
 
