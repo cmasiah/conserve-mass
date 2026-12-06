@@ -124,19 +124,7 @@
 .ore-hud .ch-mc { font-family: "JetBrains Mono", ui-monospace, monospace; font-size: .8rem; }
 .ore-hud .ch-mc.b1 { color: var(--ch-yellow); } .ore-hud .ch-mc.b2 { color: var(--ch-orange); } .ore-hud .ch-mc.b3 { color: var(--red); }
 
-/* Squish: every tile flows on from the one before, across category boundaries, so the screen fills
-   left to right and top to bottom. A category's title is a small chip at the start of its tiles. */
-.ore-hud .ch-wrap[data-size="squish"] .ch-cat, .ore-hud .ch-wrap[data-size="squish"] .ch-cat-body,
-.ore-hud .ch-wrap[data-size="squish"] .ch-grid { display: contents; }
-.ore-hud .ch-wrap[data-size="squish"] .ch-cat:not([open]) .ch-tile { display: none; }
-.ore-hud .ch-wrap[data-size="squish"] .ch-cat > summary { min-width: 66px; max-width: 100px; height: 78px; box-sizing: border-box; flex-direction: column; overflow-wrap: anywhere; justify-content: center; align-items: center; gap: .15rem; padding: .2rem; text-align: center; font-size: .62rem; line-height: 1.1; background: var(--panel); border: 1px solid var(--amber); border-radius: 2px; }
-.ore-hud .ch-wrap[data-size="squish"] .ch-cat > summary::before { content: none; }
-.ore-hud .ch-wrap[data-size="squish"] .ch-cat > summary .ch-total { font-size: .85rem; }
-.ore-hud .ch-wrap[data-size="squish"] .ch-cat > summary .ch-pill, .ore-hud .ch-wrap[data-size="squish"] .ch-bell { display: none; }
-.ore-hud .ch-wrap[data-size="squish"] .ch-cat:not([open]) > summary { opacity: .55; }
-.ore-hud .ch-wrap[data-size="squish"] { gap: .25rem; }
-
-/* Low-stock flags: yellow "!" badge, orange "Warning", red out/low. Hover text only on the flag itself. */
+/* Low-stock flags: yellow "!" badge, orange "Warn", red out/low. Hover text only on the flag itself. */
 .ore-hud .ch-tile .ch-flag.b1 { color: var(--ch-yellow); }
 .ore-hud .ch-tile .ch-flag.b2 { color: var(--ch-orange); }
 .ore-hud .ch-tile .ch-flag.badge { display: inline-flex; align-items: center; justify-content: center; width: 16px; height: 16px; border-radius: 50%; background: var(--ch-yellow); color: #111; font-weight: 800; font-size: .72rem; letter-spacing: 0; }
@@ -150,3 +138,10 @@
 
 /* Search hint: quiet, so it reads as a hint and not as content */
 .ore-hud .ch-find input::placeholder { color: var(--steel); opacity: .45; font-size: .92rem; font-style: italic; }
+
+/* Hull copies at 0: greyed icon and red number, but no red outline */
+.ore-hud .ch-tile.hull.miss { border-color: var(--line); box-shadow: none; }
+/* Category bell: short hover text, above everything else */
+.ore-hud .ch-bell[data-tip]:hover::after { top: auto; bottom: calc(100% + 6px); left: auto; right: 0; z-index: 999; }
+.ore-hud .ch-cat:has(.ch-bell:hover) { position: relative; z-index: 60; }
+.ore-hud .ch-cat > summary .ch-bell { position: relative; }

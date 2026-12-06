@@ -112,6 +112,9 @@ def test_colour_numbers_alert_switches_and_category_editing(db, sde):
     assert [p["name"] for p in cherry.low_parts(db)] == ["Ladar-FTL Interlink Communicator", "R-O Trigger Neurolink Conduit"] or len(cherry.low_parts(db)) == 2
     cherry.save_alerts(db, MultiDict([("alert_parts", "1"), ("alert_hulls", "1"), ("mute_item", str(TRIG))]))
     assert all(p["type_id"] != TRIG for p in cherry.low_parts(db))
+    nag = next(h for g in cherry.hull_groups(db) for h in g["hulls"] if h["name"] == "Naglfar")
+    assert nag["band"] == 0 and nag["state"] == "ok" and nag["muted"]            # silenced: plain, no flag, no colour
+    assert "Naglfar" not in cherry.report(db)
     cherry.toggle_mute_cat(db, "hull:Dreadnoughts")
     db.commit()
     cherry.save_settings(db, MultiDict([("th_parts_y", "100")]))
@@ -167,9 +170,9 @@ def test_own_categories_beat_the_component_group_and_t2_products_get_their_own(d
     cc = lambda n, g: cherry.category_of(n, 1, g, None, cm, {})
     assert cc("Ladar-FTL Interlink Communicator", "Advanced Capital Construction Components") == "FTLs"
     assert cc("Neurolink Protection Cell", "Capital Construction Components") == cherry.NEURO
-    assert cc("Capital Thermonuclear Trigger Unit", "Advanced Capital Construction Components") == cherry.COMPONENTS
-    assert cc("Capital Armor Plates", "Advanced Capital Construction Components") == cherry.COMPONENTS
-    assert cc("Capital Jump Drive", "Capital Construction Components") == cherry.T2_PROD
+    assert cc("Capital Thermonuclear Trigger Unit", "Advanced Capital Construction Components") == cherry.T2_PROD
+    assert cc("Capital Armor Plates", "Advanced Capital Construction Components") == cherry.T2_PROD
+    assert cc("Capital Jump Drive", "Capital Construction Components") == cherry.COMPONENTS
 
 
 def test_pasting_names_without_blueprint_still_files_the_copies(db, sde):

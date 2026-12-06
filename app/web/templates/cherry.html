@@ -38,8 +38,8 @@
   <button type="button" class="ore-preset small" data-size="compact">Compact</button>
   <button type="button" class="ore-preset small" data-size="squish">Squish</button>
   <span class="ch-sep"></span>
-  <button type="button" class="ore-preset small" data-filter="miss" aria-pressed="false">Missing <span class="ch-n">{{ n_missing }}</span></button>
-  <button type="button" class="ore-preset small" data-filter="low" aria-pressed="false">Low <span class="ch-n">{{ n_low }}</span></button>
+  <button type="button" class="ore-preset small" data-filter="miss" aria-pressed="false">Missing <span class="ch-n" data-count="miss">{{ n_missing }}</span></button>
+  <button type="button" class="ore-preset small" data-filter="low" aria-pressed="false">Low <span class="ch-n" data-count="low">{{ n_low }}</span></button>
   <span class="spacer"></span>
   <button type="button" class="ore-preset small" data-all="open">Expand all</button>
   <button type="button" class="ore-preset small" data-all="close">Collapse all</button>
@@ -47,11 +47,11 @@
 
 {% for g in hulls %}
 <details class="ch-cat" open data-cat="hull:{{ g.label }}"{% if g.advanced %} data-adv{% endif %}>
-  <summary>{{ g.label }} <span class="ch-total">{{ g.total }}</span>{% if g.low %}<span class="ch-pill">{{ g.low }} low</span>{% endif %}<button type="button" class="ch-bell{{ ' off' if ('hull:' ~ g.label) in mute.cats }}" data-mute="hull:{{ g.label }}" data-tip="Alerts for this category: click to silence or turn back on" aria-label="Toggle alerts for {{ g.label }}">🔔</button></summary>
+  <summary>{{ g.label }} <span class="ch-total">{{ g.total }}</span>{% if g.low %}<span class="ch-pill">{{ g.low }} low</span>{% endif %}<button type="button" class="ch-bell{{ ' off' if ('hull:' ~ g.label) in mute.cats }}" data-mute="hull:{{ g.label }}" data-tip="Category Alert On/Off" aria-label="Toggle alerts for {{ g.label }}">🔔</button></summary>
   <div class="ch-cat-body"><div class="ch-grid">
   {% for h in g.hulls %}
-    <div class="ch-tile b{{ h.band }}{{ ' miss' if h.count == 0 }}{{ ' lowish' if h.count and h.band }}"{% if h.advanced %} data-adv{% endif %} data-st="{{ 'miss' if h.count == 0 else ('low' if h.band else '') }}" data-name="{{ h.name | lower }}" data-tip="{{ h.name }}{% if h.state != 'never' %} · {{ h.count }} cop{{ 'ies' if h.count != 1 else 'y' }}{% endif %}{% if h.originals %} · {{ h.originals }} original{{ 's' if h.originals != 1 }}{% endif %}{% if h.contracted %} · {{ h.contracted }} on contract{% endif %}{% for b, n in h.boxes[:8] %}&#10;{{ b }}: {{ n }}{% endfor %}">
-      {% if h.state == 'out' %}<span class="ch-flag b3" data-tip="Stock levels low">out</span>{% elif h.state == 'low' %}<span class="ch-flag b3" data-tip="Stock levels low">{{ 'last one' if h.count == 1 else 'low' }}</span>{% elif h.band == 2 %}<span class="ch-flag b2" data-tip="Stock levels low">Warning</span>{% elif h.band == 1 %}<span class="ch-flag b1 badge" data-tip="Stock levels low">!</span>{% endif %}
+    <div class="ch-tile hull b{{ h.band }}{{ ' miss' if h.count == 0 and not h.muted }}{{ ' lowish' if h.count and h.band }}"{% if h.advanced %} data-adv{% endif %} data-st="{{ '' if h.muted else ('miss' if h.count == 0 else ('low' if h.band else '')) }}" data-name="{{ h.name | lower }}" data-tip="{{ h.name }}{% if h.state != 'never' %} · {{ h.count }} cop{{ 'ies' if h.count != 1 else 'y' }}{% endif %}{% if h.originals %} · {{ h.originals }} original{{ 's' if h.originals != 1 }}{% endif %}{% if h.contracted %} · {{ h.contracted }} on contract{% endif %}{% for b, n in h.boxes[:8] %}&#10;{{ b }}: {{ n }}{% endfor %}">
+      {% if h.state == 'out' %}<span class="ch-flag b3" data-tip="Stock levels low">out</span>{% elif h.state == 'low' %}<span class="ch-flag b3" data-tip="Stock levels low">{{ 'last one' if h.count == 1 else 'low' }}</span>{% elif h.band == 2 %}<span class="ch-flag b2" data-tip="Stock levels low">Warn</span>{% elif h.band == 1 %}<span class="ch-flag b1 badge" data-tip="Stock levels low">!</span>{% endif %}
       <span class="nm">{{ h.name }}</span><img src="https://images.evetech.net/types/{{ h.type_id }}/icon?size=64" alt="" loading="lazy"><span class="n">{{ h.count }}</span>
       <span class="loc">{% for b, n in h.boxes %}<i>{{ b }} · {{ n }}</i>{% else %}<i>not in any container</i>{% endfor %}</span>
     </div>
@@ -62,11 +62,11 @@
 
 {% for g in groups %}
 <details class="ch-cat" open data-cat="part:{{ g.label }}">
-  <summary>{{ g.label }} <span class="ch-total">{{ '{:,}'.format(g.have) }}</span>{% if g.low %}<span class="ch-pill">{{ g.low }} low</span>{% endif %}<button type="button" class="ch-bell{{ ' off' if ('part:' ~ g.label) in mute.cats }}" data-mute="part:{{ g.label }}" data-tip="Alerts for this category: click to silence or turn back on" aria-label="Toggle alerts for {{ g.label }}">🔔</button></summary>
+  <summary>{{ g.label }} <span class="ch-total">{{ '{:,}'.format(g.have) }}</span>{% if g.low %}<span class="ch-pill">{{ g.low }} low</span>{% endif %}<button type="button" class="ch-bell{{ ' off' if ('part:' ~ g.label) in mute.cats }}" data-mute="part:{{ g.label }}" data-tip="Category Alert On/Off" aria-label="Toggle alerts for {{ g.label }}">🔔</button></summary>
   <div class="ch-cat-body"><div class="ch-grid">
   {% for p in g.rows %}
-    <div class="ch-tile b{{ p.band }}{{ ' miss' if p.have == 0 }}{{ ' lowish' if p.have and p.band }}" data-st="{{ 'miss' if p.have == 0 else ('low' if p.band else '') }}" data-name="{{ p.name | lower }}" data-tip="{{ p.name }}{% for b, n in p.boxes[:8] %}&#10;{{ b }}: {{ '{:,}'.format(n) }}{% endfor %}">
-      {% if p.band == 3 %}<span class="ch-flag b3" data-tip="Stock levels low">{{ 'out' if p.have == 0 else 'low' }}</span>{% elif p.band == 2 %}<span class="ch-flag b2" data-tip="Stock levels low">Warning</span>{% elif p.band == 1 %}<span class="ch-flag b1 badge" data-tip="Stock levels low">!</span>{% endif %}
+    <div class="ch-tile b{{ p.band }}{{ ' miss' if p.have == 0 and not p.muted }}{{ ' lowish' if p.have and p.band }}" data-st="{{ '' if p.muted else ('miss' if p.have == 0 else ('low' if p.band else '')) }}" data-name="{{ p.name | lower }}" data-tip="{{ p.name }}{% for b, n in p.boxes[:8] %}&#10;{{ b }}: {{ '{:,}'.format(n) }}{% endfor %}">
+      {% if p.band == 3 %}<span class="ch-flag b3" data-tip="Stock levels low">{{ 'out' if p.have == 0 else 'low' }}</span>{% elif p.band == 2 %}<span class="ch-flag b2" data-tip="Stock levels low">Warn</span>{% elif p.band == 1 %}<span class="ch-flag b1 badge" data-tip="Stock levels low">!</span>{% endif %}
       <span class="nm">{{ p.name | replace(' Blueprint', '') }}</span><img src="https://images.evetech.net/types/{{ p.type_id }}/{{ 'bpc' if p.bp else 'icon' }}?size=64" alt="" loading="lazy"><span class="n">{{ '{:,}'.format(p.have) }}</span>
       <span class="loc">{% for b, n in p.boxes %}<i>{{ b }} · {{ '{:,}'.format(n) }}</i>{% else %}<i>not in any container</i>{% endfor %}</span>
     </div>
@@ -302,12 +302,12 @@
   wrap.dataset.size = get('cmass.cherry.size') || 'large';
   wrap.querySelectorAll('[data-size]').forEach(function (b) {
     if (b.tagName !== 'BUTTON') return;
-    b.addEventListener('click', function () { wrap.dataset.size = b.dataset.size; put('cmass.cherry.size', b.dataset.size); });
+    b.addEventListener('click', function () { wrap.dataset.size = b.dataset.size; put('cmass.cherry.size', b.dataset.size); pack(); });
   });
   var shut = get('cmass.cherry.shut') || {};
   wrap.querySelectorAll('details.ch-cat').forEach(function (d) {
     if (shut[d.dataset.cat]) d.open = false;
-    d.addEventListener('toggle', function () { if (d.open) delete shut[d.dataset.cat]; else shut[d.dataset.cat] = 1; put('cmass.cherry.shut', shut); });
+    d.addEventListener('toggle', function () { if (d.open) delete shut[d.dataset.cat]; else shut[d.dataset.cat] = 1; put('cmass.cherry.shut', shut); pack(); });
   });
   var adv = document.getElementById('ch-adv'), hideAdv = !!get('cmass.cherry.hideadv');
   var filt = get('cmass.cherry.filter') || {};                 // {miss: true, low: true}: both on shows either
@@ -334,7 +334,34 @@
       });
       d.hidden = (hideAdv && d.hasAttribute('data-adv')) || (tiles.length > 0 && shown === 0 && (any || hideAdv || looking)) || (looking && !tiles.length);
     });
+    var cnt = {miss: 0, low: 0};          // the buttons count what the page can actually show (advanced ships hidden don't count)
+    wrap.querySelectorAll('.ch-tile').forEach(function (t) {
+      if (hideAdv && t.hasAttribute('data-adv')) return;
+      if (cnt[t.dataset.st] !== undefined) cnt[t.dataset.st]++;
+    });
+    wrap.querySelectorAll('[data-count]').forEach(function (n) { n.textContent = cnt[n.dataset.count]; });
+    pack();
   }
+  // Squish: categories are boxes laid out in rows; a box that fits the space left in a row slides up into it.
+  function pack() {
+    var cats = Array.prototype.slice.call(wrap.querySelectorAll('details.ch-cat'));
+    cats.forEach(function (d) { d.style.order = ''; d.style.width = ''; d.style.flex = ''; });
+    if (wrap.dataset.size !== 'squish') return;
+    var shown = cats.filter(function (d) { return !d.hidden; });
+    shown.forEach(function (d) { d.style.flex = 'none'; d.style.width = 'max-content'; d.style.maxWidth = 'none'; });
+    var W = wrap.clientWidth, gap = parseFloat(getComputedStyle(wrap).columnGap) || 8;
+    var items = shown.map(function (d) { return {d: d, w: Math.min(d.offsetWidth, W)}; });
+    shown.forEach(function (d) { d.style.width = ''; d.style.maxWidth = ''; d.style.flex = '0 0 auto'; });
+    var order = 1;
+    while (items.length) {
+      var first = items.shift(), room = W - first.w - gap; first.d.style.order = order++;
+      if (first.w >= W) { first.d.style.flex = '0 0 100%'; continue; }
+      for (var i = 0; i < items.length; ) {
+        if (items[i].w <= room) { room -= items[i].w + gap; items[i].d.style.order = order++; items.splice(i, 1); } else i++;
+      }
+    }
+  }
+  window.addEventListener('resize', function () { pack(); });
   adv.addEventListener('change', function () { hideAdv = adv.checked; put('cmass.cherry.hideadv', hideAdv); paint(); });
   fbtns.forEach(function (b) {
     b.addEventListener('click', function () { filt[b.dataset.filter] = !filt[b.dataset.filter]; put('cmass.cherry.filter', filt); paint(); });
