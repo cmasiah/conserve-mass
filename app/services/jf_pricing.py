@@ -196,8 +196,8 @@ def route_fee_map(db=None) -> dict:
     out = {_rk(a, b): float(f) for a, b, f in COMPETITOR_ROUTES}
     if db is not None:
         from app.services.jump import _get_json
-        for a, b, f in _get_json(db, ROUTES_KEY, []) or []:
-            out[_rk(a, b)] = float(f)
+        for r in _get_json(db, ROUTES_KEY, []) or []:    # [from, to, fee] or [from, to, fee, m3]
+            out[_rk(r[0], r[1])] = float(r[2])
     return out
 
 

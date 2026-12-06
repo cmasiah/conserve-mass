@@ -388,3 +388,17 @@ def test_the_index_migration_matches_the_models_and_reverses(tmp_path):
     alembic(tmp_path, "upgrade", "head")
     alembic(tmp_path, "upgrade", "head")                      # again: nothing to do
     assert set(wanted) <= indexes()
+
+
+def test_saved_quotes_with_a_volume_still_load_their_fees(db):
+    """A quote saved with its m3 is a four-value row; reading the fees as three values
+    crashed the Haul planner for as long as one was saved."""
+    from app.services import jf_pricing as jp
+    jp.save_competitor_route(db, "Aaa-1", "Bbb-2", 90_000_000, volume=288_000)
+    jp.save_competitor_route(db, "Ccc-3", "Ddd-4", 50_000_000)
+    db.commit()
+    fees = jp.route_fee_map(db)
+    assert fees[jp._rk("aaa-1", "BBB-2")] == 90_000_000
+    assert fees[jp._rk("Ccc-3", "ddd-4")] == 50_000_000
+    assert jp.route_volume_map(db)[jp._rk("Aaa-1", "Bbb-2")] == 288_000
+    assert len(fees) >= len(jp.COMPETITOR_ROUTES) + 2
