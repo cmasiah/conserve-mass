@@ -8,6 +8,7 @@
       <span><i>Fuel</i><b class="num">{{ run.isk | isk }}</b></span>
       <span><i>LY</i><b class="num">{{ '{:,.1f}'.format(run.ly) }}</b></span>
       <span><i>Cynos</i><b class="num">{{ run.cyno_lights }}</b></span>
+      {% if run.cyno_systems %}<span><i>Cyno systems</i><b class="num">{{ run.cyno_systems }}</b></span>{% endif %}
       {% if run.loads %}<span><i>Loads</i><b class="num">{{ run.loads }}</b></span>{% endif %}
       {% if run.saving >= 1000000 %}<span><i>Paired saves</i><b class="num pos">{{ run.saving | isk }}</b></span>{% endif %}
     </div>

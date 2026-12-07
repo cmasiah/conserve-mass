@@ -293,6 +293,54 @@ def test_fewer_hulls_burn_less_and_more_hulls_light_fewer_cynos(db):
     assert solo.hull_jumps <= pair.hull_jumps + 2
 
 
+def test_a_long_job_brings_the_whole_crew_out_together_and_shares_the_trips(db):
+    a, b, c = _pilot("A", 1), _pilot("B", 2, saving=0.07), _pilot("C", 3, hull="Anshar", fuel=1150.0)
+    p = _planner(db, [a, b, c])
+    stops = [pl.Stop(5, 4 * 300_000), pl.Stop(6, 4 * 300_000)]                # 8 loads in D and E, hub C-N4OD
+    assert p.bulk([pl.Stop(5, 900_000)], 4, hulls=1).pilots == ["A"]          # a number still caps it
+    short = p.bulk([pl.Stop(5, 300_000), pl.Stop(6, 300_000)], 4)
+    assert short.pilots == ["A"]                                              # two loads: no second hull for that
+    plan = p.bulk(stops, 4)
+    jumps = [st for st in plan.steps if st["kind"] == "jump"]
+    assert jumps[0]["pilots"] == ["A", "B", "C"]                              # every hull the job uses leaves on the first jump
+    assert all(len(st["pilots"]) == 3 for st in jumps[:2])                    # ... and reaches the hub with it
+    flown = {n: sum(st["ly"] for st in jumps if n in st["pilots"]) for n in "ABC"}
+    assert max(flown.values()) - min(flown.values()) <= 16.01                 # within one round trip of each other
+    loaded = {n: sum(1 for st in plan.steps if st["kind"] == "load" and n in st["m3"]) for n in "ABC"}
+    assert sorted(loaded.values()) in ([2, 2, 2], [2, 3, 3]) and plan.loads == sum(loaded.values())
+    assert sum(plan.job_fuel.values()) == pytest.approx(plan.isk)
+    assert jumps[-1]["pilots"] == ["A", "B", "C"] and jumps[-1]["to"] == "AC2E-3"       # and home together
+
+
+def test_pickups_share_a_midpoint_instead_of_each_taking_its_nearest(db):
+    """Hub at 0; two pickups 14 LY out, 5 LY either side of the line. Each has its own nearest
+    midpoint (M1, M2) that the other cannot use; M0 on the line reaches both."""
+    from app.models import MapSystem
+    from app.services import jump
+    from tests.test_haul_plan import LY
+    for sid, name, x, z in ((1, "AC2E-3", -5, 0), (4, "C-N4OD", 0, 0), (10, "P1", 14, 5), (11, "P2", 14, -5),
+                            (12, "M1", 7, 4), (13, "M2", 7, -4), (14, "M0", 7, 0)):
+        db.add(MapSystem(system_id=sid, name=name, constellation_id=1, region_id=1, region_name="Fountain",
+                         security=-0.3, x=x * LY, y=0.0, z=z * LY))
+    db.commit()
+    jump._GRAPHS.clear()
+    p = pl.Planner(db, [_pilot()], prices=PRICES)
+    assert [h.to for h in p.leg(p.pilots[0], 4, 10).hops] == ["M1", "P1"]     # on its own: the shortest way
+    plan = p.bulk([pl.Stop(10, 300_000), pl.Stop(11, 300_000)], 4)
+    mids = {st["to"] for st in plan.steps if st["kind"] == "jump"} - {"AC2E-3", "C-N4OD", "P1", "P2"}
+    assert mids == {"M0"} and plan.cyno_systems == 5                          # one shared midpoint, both ways
+    assert p.cynos is None and p.fleet is None                                # a courier planned next is unaffected
+
+
+def test_a_crew_flies_at_the_shortest_range_so_every_jump_is_shared(db):
+    far = _pilot("B", 2)
+    far.profile.range_ly = 13.0                                               # could skip a midpoint the other needs
+    p = _planner(db, [_pilot("A", 1), far])
+    plan = p.bulk([pl.Stop(6, 600_000)], 4)                                   # E is 20 LY from home
+    jumps = [st for st in plan.steps if st["kind"] == "jump"]
+    assert all(st["pilots"] == ["A", "B"] for st in jumps) and plan.cyno_lights == len(jumps)
+
+
 def test_the_first_pickup_is_the_one_that_saves_the_most_and_fuel_is_split_by_job(db):
     p = _planner(db)
     stops = [pl.Stop(5, 200_000, (("job-1", 150_000), ("job-2", 50_000))), pl.Stop(2, 100_000, (("job-2", 100_000),))]
@@ -301,7 +349,7 @@ def test_the_first_pickup_is_the_one_that_saves_the_most_and_fuel_is_split_by_jo
     assert plan.legs[0].to == "A" and [leg.to for leg in plan.legs if leg.purpose == "haul"] == ["C-N4OD", "C-N4OD"]
     assert set(plan.job_fuel) == {"job-1", "job-2"} and sum(plan.job_fuel.values()) == pytest.approx(plan.isk)
     assert plan.job_fuel["job-1"] < plan.job_fuel["job-2"]                    # job 2 also owns the trip to A
-    assert plan.isk <= p._bulk(list(reversed(stops)), 4, 1, True).isk + 1e-6
+    assert plan.isk <= p._bulk(list(reversed(stops)), 4, p.pilots[:1], True).isk + 1e-6
     with pytest.raises(pl.PlanError):
         p.bulk([], 4)
 

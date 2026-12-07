@@ -906,18 +906,22 @@ def fuel_for(distance_ly: float, fuel_per_ly: float) -> int:
 
 
 def shortest(g: Graph, origin: MapSystem, targets: set[int], range_ly: float,
-             prefer: set[int] | None = None) -> list[tuple[MapSystem, float]] | None:
-    """Fewest jumps, then fewest LY, from origin to any target. Returns [(system, ly)].
-    prefer: systems that already have a cyno; landing anywhere else counts as one more
-    jump, so routes reuse them when it costs at most a jump."""
+             prefer: set[int] | None = None, reuse: set[int] | None = None) -> list[tuple[MapSystem, float]] | None:
+    """Fewest jumps, then fewest new cyno systems, then fewest LY, from origin to any target.
+    Returns [(system, ly)].
+    prefer: systems worth landing in (a tether); landing anywhere else counts as one more
+    jump, so routes use them when it costs at most a jump.
+    reuse: systems this plan already lights a cyno in; between routes of the same length the
+    one that lands in fewer other systems wins, so a plan keeps coming back to the same cynos."""
     prefer = prefer or set()
-    best: dict[int, tuple[int, float]] = {origin.system_id: (0, 0.0)}
+    far = (10 ** 9, 10 ** 9, 1e18)
+    best: dict[int, tuple[int, int, float]] = {origin.system_id: (0, 0, 0.0)}
     prev: dict[int, tuple[int, float]] = {}
     nodes = {origin.system_id: origin}
-    heap = [(0, 0.0, origin.system_id)]
+    heap = [(0, 0, 0.0, origin.system_id)]
     while heap:
-        jumps, dist, sid = heapq.heappop(heap)
-        if best.get(sid, (1e9, 1e18)) < (jumps, dist):
+        jumps, fresh, dist, sid = heapq.heappop(heap)
+        if best.get(sid, far) < (jumps, fresh, dist):
             continue
         if sid in targets and sid != origin.system_id:
             path, cur = [], sid
@@ -927,19 +931,21 @@ def shortest(g: Graph, origin: MapSystem, targets: set[int], range_ly: float,
                 cur = p
             return list(reversed(path))
         for t, d in g.near(nodes[sid], range_ly):
-            step = 1 if (not prefer or t.system_id in prefer or t.system_id in targets) else 2
-            cand = (jumps + step, dist + d)
-            if cand < best.get(t.system_id, (1e9, 1e18)):
+            end = t.system_id in targets
+            step = 1 if (not prefer or t.system_id in prefer or end) else 2
+            new = 0 if (reuse is None or end or t.system_id in reuse) else 1
+            cand = (jumps + step, fresh + new, dist + d)
+            if cand < best.get(t.system_id, far):
                 best[t.system_id] = cand
                 prev[t.system_id] = (sid, d)
                 nodes[t.system_id] = t
-                heapq.heappush(heap, (cand[0], cand[1], t.system_id))
+                heapq.heappush(heap, (*cand, t.system_id))
     return None
 
 
 def plan_route(db: Session, origin_id: int, dest_id: int, p: Profile,
                gates: dict[int, int] | None = None,
-               prefer: set[int] | None = None, avoid=None) -> Route:
+               prefer: set[int] | None = None, avoid=None, reuse: set[int] | None = None) -> Route:
     """gates: for a high-sec destination, gate jumps from candidate landing systems
     (filled by the caller from ESI /route); without it the nearest by LY is used.
     avoid: systems this plan must not jump into (as if jammed, for this plan only)."""
@@ -970,7 +976,7 @@ def plan_route(db: Session, origin_id: int, dest_id: int, p: Profile,
         targets = {cands[0].system_id}
         if cands[0].system_id == origin_id:
             return r
-    path = shortest(g, o, targets, p.range_ly, prefer)
+    path = shortest(g, o, targets, p.range_ly, prefer, reuse)
     if path is None:
         r.error = f"No route within {p.range_ly:.2f} LY per jump."
         return r

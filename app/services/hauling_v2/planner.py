@@ -10,6 +10,10 @@ Everything is costed leg by leg, per hull, at the real route flown (midpoints in
   and home once at the end. The plan says what that saves against flying each alone.
 - A bulk job is re-based at its hub: out from where the hulls are to the first pickup, to
   the hub, then hub -> pickup -> hub for every other load, and home once at the end.
+  It is flown as one crew, for time rather than fuel: every hull the job will use leaves on
+  the first trip, the trips are handed to whoever has flown least (so fatigue stays level),
+  every hull flies the same hops (one cyno per fleet jump), and the routes keep to as few
+  cyno systems as they can: a midpoint that serves several pickups is used for all of them.
 - Midpoints prefer systems with a tether; a jump that must land elsewhere says so.
 - Fatigue: a jump made with the red timer at or under ten minutes counts as fresh, so the
   plan marks the jumps where a short hold finishes the run sooner.
@@ -43,6 +47,7 @@ BADGE_GATES = "GATES"
 
 MAX_EXACT_ORDER = 7                       # couriers ordered by trying every order up to this many
 MIN_HOLD_SAVING = 1.0                     # minutes a hold must save before it is suggested
+LOADS_PER_HULL = 4                        # a bulk job brings one more hull for every this many loads
 
 
 class PlanError(Exception):
@@ -115,6 +120,11 @@ class Plan:
     def cyno_lights(self) -> int:
         """One cyno per fleet jump: hulls that jump together share it."""
         return sum(1 for st in self.steps if st["kind"] == "jump")
+
+    @property
+    def cyno_systems(self) -> int:
+        """Different systems a cyno is lit in."""
+        return len({st["to_id"] for st in self.steps if st["kind"] == "jump"})
 
     @property
     def isotopes(self) -> dict[int, int]:
@@ -243,6 +253,8 @@ class Planner:
         self.home_id = home.system_id
         self._routes: dict = {}
         self._names: dict[int, str] = {}
+        self.fleet: Pilot | None = None            # bulk: the shortest-ranged hull; every route is flown at its range
+        self.cynos: set[int] | None = None         # bulk: systems the plan already lights a cyno in
 
     # -- systems and routes
 
@@ -264,13 +276,16 @@ class Planner:
         return pilot.system_id or self.home_id
 
     def route(self, pilot: Pilot, a: int, b: int) -> jump.Route:
-        key = (round(pilot.range_ly, 4), a, b)
+        lead = self.fleet or pilot
+        key = (round(lead.range_ly, 4), a, b, self.cynos is not None)
         if key not in self._routes:
-            r = jump.plan_route(self.db, a, b, pilot.profile, prefer=self.tether or None,
-                                avoid=(self.avoid - {a, b}) or None)
+            r = jump.plan_route(self.db, a, b, lead.profile, prefer=self.tether or None,
+                                avoid=(self.avoid - {a, b}) or None, reuse=self.cynos)
             if r.error:
                 raise PlanError(f"{self.name(a)} → {self.name(b)}: {r.error}")
             self._routes[key] = r
+        if self.cynos is not None:
+            self.cynos.update(h.to.system_id for h in self._routes[key].legs)
         return self._routes[key]
 
     def leg(self, pilot: Pilot, a: int, b: int, *, m3: float = 0.0, jobs: dict | None = None,
@@ -483,30 +498,77 @@ class Planner:
                 left -= take
         return loads
 
+    def _crew(self, stops: list[Stop], limit: int) -> list[Pilot]:
+        """The hulls this job flies with, cheapest first: as many as its biggest pickup needs
+        at once, and one more for every LOADS_PER_HULL loads so a long job is shared out."""
+        from app.services.hauling_v2.fleet import rank
+        ranked = rank(self.pilots, self.prices)[:limit]
+        at_once = max(len(self._wave(st.m3, limit, ranked)) for st in stops)
+        hold = max(p.hold for p in ranked)
+        loads = sum(math.ceil(st.m3 / hold - 1e-9) for st in stops) if hold else 0
+        return ranked[:min(limit, max(at_once, math.ceil(loads / LOADS_PER_HULL)))]
+
+    def _seed_midpoints(self, stops: list[Stop], hub_id: int) -> None:
+        """Pick the midpoints before any route is drawn: for the pickups one jump out of the
+        hub's reach, the fewest systems that between them are in range of the hub and of every
+        such pickup (the one serving most pickups first; a tether when there is one)."""
+        g = jump.graph(self.db, self.avoid or None)
+        hub = g.sys.get(hub_id)
+        if hub is None:
+            return
+        reach = self.fleet.range_ly
+        near_hub = {t.system_id: d for t, d in g.near(hub, reach)}
+        options: dict[int, dict[int, float]] = {}
+        for sid in {st.system_id for st in stops}:
+            sysm = g.sys.get(sid)
+            if sysm is None or sid == hub_id or sid in near_hub:
+                continue
+            via = {t.system_id: near_hub[t.system_id] + d for t, d in g.near(sysm, reach) if t.system_id in near_hub}
+            if self.tether and any(m in self.tether for m in via):
+                via = {m: d for m, d in via.items() if m in self.tether}
+            if via:
+                options[sid] = via
+        while options:
+            score: dict[int, tuple[int, float]] = {}
+            for via in options.values():
+                for mid, d in via.items():
+                    n, total = score.get(mid, (0, 0.0))
+                    score[mid] = (n + 1, total + d)
+            mid = min(score, key=lambda m: (-score[m][0], m not in self.cynos, score[m][1] / score[m][0], m))
+            self.cynos.add(mid)
+            options = {sid: via for sid, via in options.items() if mid not in via}
+
     def bulk(self, stops: list[Stop], hub_id: int, *, hulls: int | str = "auto",
              return_home: bool = True) -> Plan:
-        """A bulk job to one hub. `hulls`: "auto" sends as many as each pickup needs; a number
-        caps it (1 = the cheapest hull does every trip). Tries each pickup as the first one
-        (the only choice that changes the fuel once trips are re-based) and keeps the best."""
+        """A bulk job to one hub, flown as one crew. `hulls`: "auto" brings as many as the job
+        needs (see _crew); a number caps it (1 = the cheapest hull does every trip). Tries each
+        pickup as the first one and keeps the plan with the fewest fleet jumps, then the least fuel."""
         stops = [st for st in stops if st.m3 > 1e-6]
         if not stops:
             raise PlanError("Nothing to plan.")
         limit = len(self.pilots) if hulls == "auto" else max(1, min(int(hulls), len(self.pilots)))
-        best: Plan | None = None
-        for first in stops:
-            rest = sorted((st for st in stops if st is not first),
-                          key=lambda st: (st.system_id != first.system_id, self.name(st.system_id)))
-            plan = self._bulk([first] + rest, hub_id, limit, return_home)
-            if best is None or (round(plan.isk, 2), plan.cyno_lights) < (round(best.isk, 2), best.cyno_lights):
-                best = plan
-        return best
+        crew = self._crew(stops, limit)
+        self.fleet = min(crew, key=lambda p: p.range_ly)
+        self.cynos = {self.home_id, hub_id} | {st.system_id for st in stops} | {self.where(p) for p in crew}
+        try:
+            self._seed_midpoints(stops, hub_id)
+            best: Plan | None = None
+            for first in stops:
+                rest = sorted((st for st in stops if st is not first),
+                              key=lambda st: (st.system_id != first.system_id, self.name(st.system_id)))
+                plan = self._bulk([first] + rest, hub_id, crew, return_home)
+                if best is None or (plan.cyno_lights, round(plan.isk, 2)) < (best.cyno_lights, round(best.isk, 2)):
+                    best = plan
+            return best
+        finally:
+            self.fleet, self.cynos = None, None
 
-    def _bulk(self, order: list[Stop], hub_id: int, limit: int, return_home: bool) -> Plan:
-        from app.services.hauling_v2.fleet import rank
-        ranked = rank(self.pilots, self.prices)
-        by = {p.id: p for p in ranked}
-        at = {p.id: self.where(p) for p in ranked}
-        plan, used, first = Plan("bulk"), [], True
+    def _bulk(self, order: list[Stop], hub_id: int, crew: list[Pilot], return_home: bool) -> Plan:
+        by = {p.id: p for p in crew}
+        seat = {p.id: i for i, p in enumerate(crew)}
+        at = {p.id: self.where(p) for p in crew}
+        flown = {p.id: 0.0 for p in crew}                   # LY so far: the next trip goes to whoever has least
+        plan, first = Plan("bulk"), True
         all_jobs: dict = {}
         for stop in order:
             shares = stop.shares()
@@ -514,23 +576,25 @@ class Planner:
                 all_jobs[ref] = all_jobs.get(ref, 0.0) + m3
             remaining = stop.m3
             while remaining > 1e-6:
-                loads = self._wave(remaining, limit, ranked)
+                turn = sorted(crew, key=lambda p: (round(flown[p.id], 3), seat[p.id]))
+                loads = self._wave(remaining, len(crew), turn)
                 if not loads:
                     raise PlanError("No hull can carry this.")
                 carried = sum(loads.values())
                 jobs = {ref: m3 * carried / stop.m3 for ref, m3 in shares.items()}
+                # The first trip takes the whole crew out: a hull with nothing to load yet flies along empty.
+                flying = {p.id: loads.get(p.id, 0.0) for p in crew} if first else loads
                 approach, haul = [], []
-                for pid, m3 in loads.items():
+                for pid, m3 in flying.items():
                     p = by[pid]
-                    if pid not in used:
-                        used.append(pid)
-                    leg = self.leg(p, at[pid], stop.system_id, purpose="approach")
-                    if leg is not None:
-                        approach.append(leg)
+                    approach.append(self.leg(p, at[pid], stop.system_id, purpose="approach"))
                     haul.append(self.leg(p, stop.system_id, hub_id, m3=m3,
-                                         jobs={ref: v * m3 / carried for ref, v in jobs.items()}))
+                                         jobs={ref: v * m3 / carried for ref, v in jobs.items()} if m3 else None))
                     at[pid] = hub_id
+                approach = [leg for leg in approach if leg is not None]
                 haul = [leg for leg in haul if leg is not None]
+                for leg in approach + haul:
+                    flown[leg.pilot_id] += leg.ly
                 plan.legs += approach + haul
                 plan.steps += self._jump_steps(approach, first)
                 plan.steps.append(self._load_step(stop.system_id, loads))
@@ -541,7 +605,7 @@ class Planner:
                 remaining -= carried
                 first = False
         if return_home:
-            home = [leg for leg in (self.leg(by[pid], at[pid], self.home_id, purpose="home") for pid in used)
+            home = [leg for leg in (self.leg(p, at[p.id], self.home_id, purpose="home") for p in crew)
                     if leg is not None]
             plan.legs += home
             plan.steps += self._jump_steps(home)

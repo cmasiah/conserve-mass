@@ -217,6 +217,7 @@ def _finish_run(db: Session, run: dict) -> dict:
                          for t, n in sorted(run["isotopes"].items())]
     run["avoid"] = [(i, m.name) for i, m in ((i, db.get(MapSystem, i)) for i in run["avoid_ids"]) if m]
     run["jumps"] = sum(1 for st in run["steps"] if st["kind"] == "jump")
+    run["cyno_systems"] = len({st["to_id"] for st in run["steps"] if st["kind"] == "jump"})
     # what each hull burns on this run, next to what it has aboard
     run["fuel_need"] = fuel.needs(run, {} if run["stand_in"] else fuel.aboard(db, run["pilots"]))
     return run
