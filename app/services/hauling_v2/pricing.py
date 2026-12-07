@@ -470,10 +470,11 @@ def explain(q: "Quote") -> dict:
     rows: list[dict] = []
 
     def row(label, amount, op="", note="", lever="", final=False):
-        rows.append({"label": label, "amount": amount, "op": op, "note": note, "lever": lever, "final": final})
+        rows.append({"label": label, "amount": amount, "op": op, "note": note, "lever": lever, "final": final,
+                     "per_m3": amount / q.m3 if q.m3 else None})
 
     if q.refusal:
-        return {"rows": [], "verdict": ""}
+        return {"rows": [], "verdict": "", "loads": [], "model": {}}
     pct = lambda x: f"{x * 100:+g}%".replace("-", "−")  # noqa: E731
     src = {"quote": "a real quote on file", "estimate": "the fitted estimate", "mixed": "quotes and estimates"}
     if q.rule == RULE_LOCAL:
@@ -484,10 +485,6 @@ def explain(q: "Quote") -> dict:
     elif q.rule == RULE_SMALL:
         row("Small courier", q.price, note=f"under {t.get('small_max_m3', 0):,.0f} m³: one fixed price for everyone, no fuel", lever="Small courier price")
     elif q.kind == "bulk":
-        for i, ld in enumerate(q.loads, 1):
-            row(f"Load {i} · {ld['m3']:,.0f} m³", ld["price"],
-                note=f"{ld['from']} → {ld['to']} · class {ld['load_class']}: their {ld['competitor']:,.0f} "
-                     f"× {1 - t.get('undercut', 0):g} × {1 + ld['step']:g}", lever="Load steps")
         row("Competitor, load by load", q.competitor, note=f"sum of what they would charge for each load ({src.get(q.competitor_source, '')})",
             lever="Competitor quotes")
         row("Undercut and load classes", sum(ld["price"] for ld in q.loads),
@@ -515,4 +512,10 @@ def explain(q: "Quote") -> dict:
         if q.rule in (RULE_FLOOR, RULE_LIFTED):
             verdict += f"; the floor (fuel plus minimum profit) then lifted it to {q.price:,.0f}"
         verdict += "."
-    return {"rows": rows, "verdict": verdict}
+    formula = q.rule in (RULE_UNDERCUT, RULE_LIFTED, RULE_FLOOR, RULE_BULK)
+    loads = [{**ld, "you": ld["price"] * (1 + t.get("handling", 0))} for ld in q.loads]
+    model = {"kind": q.kind, "formula": formula, "m3": q.m3, "fuel": q.fuel, "floor": q.floor, "price": q.price,
+             "competitor": q.competitor, "undercut": t.get("undercut", 0), "handling": t.get("handling", 0),
+             "discount": q.discount, "fee": q.collateral_fee,
+             "loads": [[ld["competitor"], ld["step"]] for ld in q.loads] or [[q.competitor, q.step]]}
+    return {"rows": rows, "verdict": verdict, "loads": loads, "model": model}

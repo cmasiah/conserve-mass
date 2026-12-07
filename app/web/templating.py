@@ -56,7 +56,7 @@ def _note_path(url: str) -> str:
 
 
 templates.env.filters.update(note_text=_note_text, note_path=_note_path)
-templates.env.filters.update(isk=fmt_isk, m3=fmt_m3, dt=fmt_dt, delta=fmt_delta,
+templates.env.filters.update(per_m3=lambda v: f"{v:,.0f}/m³" if v else "", isk=fmt_isk, m3=fmt_m3, dt=fmt_dt, delta=fmt_delta,
                              duration=fmt_duration, jobs=fmt_jobs)
 def _contracts_waiting() -> int:
     """Sidebar count of courier contracts waiting to be accepted; 0 if the database is busy."""

@@ -324,11 +324,12 @@ def test_a_courier_simulation_prices_like_the_engine_and_draws_its_round_trip(cl
     assert loaded and all(st["rate"] > 0 and st["fuel_m3"] >= 0 for st in loaded)
     assert sum(st["rate"] * st["m3_on"] for st in loaded) == pytest.approx(quote.total)
     assert all("rate" not in st for st in sim["run"]["steps"] if st["kind"] == "jump" and not st["loaded"])
-    assert "Isk / m³ · you" in page and "Isk / m³ · them" in page and 'class="st-rate"' in page
+    assert 'class="hv-per num"' in page and page.count('<em class="per">') >= 2 and 'class="st-rate"' in page   # isk/m³ beside you, competitor, rate card
     # the price explained: each step from the competitor to the final price, with the setting that moves it
-    assert "Why this price" in page and "<th>Undercut</th>" in page and 'class="lever">Undercut %' in page
+    assert "data-why" in page and '<dialog class="hv-why-dlg"' in page and "<th>Undercut</th>" in page and 'class="lever">Undercut %' in page
+    assert 'data-wi="undercut"' in page and 'data-wi="flat"' in page and "<details" not in page.split('hv-why-dlg')[1].split("</dialog>")[0]
     bulk_page = client.get("/hauling-v2?mode=quote&kind=bulk&to=C-N4OD&pickups=A+120k%0AB+300k").text
-    assert "<th>Bulk handling</th>" in bulk_page and "Load 1" in bulk_page
+    assert "<th>Bulk handling</th>" in bulk_page and 'data-sort-key="hv2.why.loads"' in bulk_page and 'data-wi="handling"' in bulk_page
 
 
 def test_a_bulk_simulation_reads_pickup_lines_and_pasted_items(client, center):
