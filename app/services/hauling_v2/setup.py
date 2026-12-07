@@ -21,6 +21,8 @@ TIERS = (("", "Auto"), (pricing.TIER_INITIATIVE, "Initiative"), (pricing.TIER_CH
 PRICING_MAIN = (("undercut", "Undercut %", "pct"), ("min_profit", "Minimum profit", "isk"),
                 ("bulk_handling", "Bulk handling %", "pct"), ("collateral_free", "Collateral free up to", "isk"),
                 ("collateral_rate", "Collateral fee %", "pct"), ("courier_max_m3", "Courier max m³", "m3"),
+                ("small_max_m3", "Small courier under m³", "m3"), ("small_price", "Small courier price", "isk"),
+                ("small_collateral_free", "Small courier collateral free up to", "isk"), ("local_rate", "Home system ISK/m³", "num"),
                 ("courier_max_collateral", "Courier max collateral", "isk"), ("exposure_cap", "Collateral held cap", "isk"),
                 ("upfront_tolerance", "Up-front tolerance %", "pct"), ("home", "Home", "text"))
 PRICING_MORE = (("card_rate_near", "Rate card ISK/m³ near", "num"), ("card_rate_far", "Rate card ISK/m³ far", "num"),

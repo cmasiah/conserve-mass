@@ -351,7 +351,7 @@ def _strip(quote: pricing.Quote, paid: float | None = None) -> dict:
             "flags": list(quote.flags), "refusal": pricing.refusal_text(quote.refusal) if quote.refusal else "", "loads": len(quote.loads) or 1,
             "load_class": quote.load_class, "m3": quote.m3,
             "you_m3": _per_m3(quote.total, quote.m3), "competitor_m3": _per_m3(quote.competitor, quote.m3),
-            "paid_m3": _per_m3(paid, quote.m3)}
+            "paid_m3": _per_m3(paid, quote.m3), "why": pricing.explain(quote)}
 
 
 def _per_m3(isk: float | None, m3: float) -> float | None:

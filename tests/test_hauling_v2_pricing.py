@@ -110,8 +110,8 @@ def test_when_fuel_alone_demands_it_the_floor_is_quoted_above_the_competitor():
 
 def test_collateral_fee_is_on_the_part_above_five_billion():
     r = p.Route("AC2E-3", "C-N4OD", 5.661)
-    assert p.courier_quote(r, 1000, M, collateral=5e9).collateral_fee == 0
-    q = p.courier_quote(r, 1000, M, collateral=25e9, saved=SAVED)
+    assert p.courier_quote(r, 20_000, M, collateral=5e9).collateral_fee == 0
+    q = p.courier_quote(r, 20_000, M, collateral=25e9, saved=SAVED)
     assert q.collateral_fee == pytest.approx(100 * M) and q.total == pytest.approx(q.price + 100 * M)
 
 
@@ -132,8 +132,8 @@ def test_cherry_members_pay_the_hub_price_in_either_direction():
         assert (q.rule, q.price) == (p.RULE_HUB, price * M), (frm, to)
         assert q.competitor > 0 and not q.flags
     # everyone else, and hub-to-hub runs that skip home, use the formula
-    assert p.courier_quote(p.Route("AC2E-3", "R3W-XU", 1.725, 5.661), 1000, 4 * M).rule == p.RULE_UNDERCUT
-    assert p.courier_quote(p.Route("R3W-XU", "6F-H3W", 2.932, 4.613), 1000, 8 * M,
+    assert p.courier_quote(p.Route("AC2E-3", "R3W-XU", 1.725, 5.661), 10_000, 4 * M).rule == p.RULE_UNDERCUT
+    assert p.courier_quote(p.Route("R3W-XU", "6F-H3W", 2.932, 4.613), 10_000, 8 * M,
                            tier=p.TIER_CHERRY).rule == p.RULE_UNDERCUT
     assert p.DEFAULTS.hub_price("AC2E-3", "AC2E-3") is None and p.DEFAULTS.hub_price("AC2E-3", "Jita") is None
 
@@ -149,7 +149,7 @@ def test_a_customer_discount_never_goes_under_the_floor():
     assert q.price == pytest.approx(43_888_800 * 0.9 * 0.9) and q.discount == 0.10 and not q.flags
     tight = p.courier_quote(r, 20_000, 23 * M, discount=0.10, saved=SAVED)       # floor 38M, target 39.5M
     assert tight.price == pytest.approx(38 * M) and tight.flags == [p.FLAG_DISCOUNT_CAPPED]
-    lifted = p.courier_quote(p.Route("B32-14", "C-N4OD", 1.185), 1000, 14.8 * M, discount=0.2, saved=SAVED)
+    lifted = p.courier_quote(p.Route("B32-14", "C-N4OD", 1.185), 10_000, 14.8 * M, discount=0.2, saved=SAVED)
     assert lifted.price == pytest.approx(29.8 * M)                               # already at the floor
 
 
