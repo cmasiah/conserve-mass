@@ -1,4 +1,4 @@
-"""Cherry Repository: one character's item-exchange contracts (read through ESI).
+"""Cherry Orchard: one character's item-exchange contracts (read through ESI).
 
 Only item exchanges that hold blueprint copies and nothing else count; every other contract is
 ignored. Each one that takes copies off the stock also writes a history line (kept three months).

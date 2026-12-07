@@ -302,3 +302,5 @@
 .ore-hud .hv-steps li.is-focus { border-color: var(--amber); }
 @keyframes hv-beacon { 0% { opacity: .95; transform: scale(.35); } 100% { opacity: 0; transform: scale(1.7); } }
 @media (prefers-reduced-motion: reduce) { .ore-hud .hv-svg.has-focus .leg.is-focus, .ore-hud .hv-svg .beacon.is-on { animation: none; opacity: 1; } }
+.ore-hud .hv-who { display: inline-flex; align-items: center; gap: .5rem; }
+.ore-hud .hv-who img { width: 32px; height: 32px; border-radius: 2px; border: 1px solid var(--line); }

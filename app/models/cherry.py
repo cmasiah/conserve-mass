@@ -1,4 +1,4 @@
-"""Cherry Repository: containers you pasted in and what each holds. Kept entirely apart from
+"""Cherry Orchard: containers you pasted in and what each holds. Kept entirely apart from
 the shared Asset / Blueprint tables so nothing leaks into the other pages."""
 from datetime import datetime
 

@@ -407,6 +407,7 @@ def _fleet_rows(db: Session, s: pricing.Settings) -> list[dict]:
     for p in fleet.detect(db, s):
         char = db.get(Character, p.id)
         out.append({"pilot": p, "empty": p.per_ly(jump.LOW_SLOTS), "loaded": p.per_ly(0),
+                    "bare": p.limits[0] if p.limits else p.profile.hold_m3,       # no expander fitted
                     "fatigue_scope": fleet.has_fatigue_scope(char),
                     "relink": f"/auth/login?profile={'industry' if char and char.link_role == 'director' else 'personal'}&fat=1"})
     return out

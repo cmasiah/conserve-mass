@@ -1,4 +1,4 @@
-"""Cherry Repository: another corp's blueprint copies and parts, kept in containers you paste in."""
+"""Cherry Orchard: another corp's blueprint copies and parts, kept in containers you paste in."""
 import asyncio
 
 from fastapi import APIRouter, Depends, Form, Request

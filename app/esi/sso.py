@@ -79,7 +79,7 @@ CORP_INDUSTRY_SCOPES = [
     "esi-corporations.read_divisions.v1",   # corp hangar division names
 ]
 INDUSTRY_SCOPES = [s for s in PERSONAL_SCOPES if s not in COURIER_SCOPES] + CORP_INDUSTRY_SCOPES
-# Cherry Repository: a character's own item-exchange contracts (what they've posted and what
+# Cherry Orchard: a character's own item-exchange contracts (what they've posted and what
 # was accepted come off the Cherry stock). Added on top of whatever the token already has.
 CONTRACT_CHAR_SCOPES = ["esi-contracts.read_character_contracts.v1"]
 SCOPE_PROFILES = {

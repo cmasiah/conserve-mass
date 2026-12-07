@@ -621,3 +621,11 @@ main a.card:hover { background: var(--hov-bg), var(--panel); border-color: var(-
 /* Assets kind filters: green = included, red crossed-out = left out */
 .chip.kind-on { color: var(--ok); border-color: #1f4d2a; background: rgba(60,170,90,.12); }
 .chip.kind-off { color: var(--bad); border-color: #6b2523; background: rgba(200,70,60,.10); text-decoration: line-through; }
+
+/* Slots filters: a compact row; All and Cap Builders are the same width */
+main .tabs.slot-filters { gap: 4px; font-size: .68rem; }
+main .tabs.slot-filters .tab-box { gap: 1px; padding: 1px 2px 1px 5px; }
+main .tabs.slot-filters .tab-box a, main .tabs.slot-filters .tab-box .tab-group { padding: 1px 5px; font-size: .68rem; line-height: 1.5; }
+main .tabs.slot-filters .tab-n { font-size: .6rem; margin-left: 1px; }
+main .tabs.slot-filters .tab-box.tab-solo { padding: 1px 2px; width: 7.2rem; justify-content: center; }
+main .tabs.slot-filters .tab-box.tab-solo a { flex: 1; text-align: center; }

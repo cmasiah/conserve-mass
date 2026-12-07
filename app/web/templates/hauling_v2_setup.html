@@ -103,11 +103,12 @@
     {% if fleet %}
     <table class="ore-t sortable" data-sort-key="hv2.fleet">
       <thead><tr><th data-sort="text">Pilot</th><th data-sort="text">Hull</th><th data-sort="text">Economizer</th><th class="num" data-sort="num">Iso/LY empty</th><th class="num" data-sort="num">Iso/LY full</th>
-        <th class="num" data-sort="num">Range</th><th class="num" data-sort="num">Hold</th><th data-sort="text">Where</th><th data-sort="text">Fatigue</th><th></th></tr></thead>
+        <th class="num" data-sort="num">Hold</th><th class="num" data-sort="num">Expanded</th><th data-sort="text">Where</th><th data-sort="text">Fatigue</th><th></th></tr></thead>
       <tbody>{% for r in fleet %}{% set p = r.pilot %}
-        <tr><td>{{ p.name }}</td><td>{{ p.hull }}</td><td>{{ p.econ_name or '—' }} · {{ '{:g}'.format(p.econ_saving * 100) }}%</td>
+        <tr><td data-v="{{ p.name }}"><span class="hv-who"><img src="/img/characters/{{ p.id }}/portrait?size=64" width="32" height="32" alt="" loading="lazy">{{ p.name }}</span></td>
+          <td data-v="{{ p.hull }}"><span class="hv-who">{% if p.profile.ship_type_id %}<img src="/img/types/{{ p.profile.ship_type_id }}/icon?size=64" width="32" height="32" alt="" loading="lazy">{% endif %}{{ p.hull }}</span></td><td>{{ p.econ_name or '—' }} · {{ '{:g}'.format(p.econ_saving * 100) }}%</td>
           <td class="num" data-v="{{ r.empty }}">{{ '{:,.0f}'.format(r.empty) }}</td><td class="num" data-v="{{ r.loaded }}">{{ '{:,.0f}'.format(r.loaded) }}</td>
-          <td class="num" data-v="{{ p.range_ly }}">{{ '{:.2f}'.format(p.range_ly) }} LY</td><td class="num" data-v="{{ p.hold }}">{{ '{:,.0f}'.format(p.hold) }}</td>
+          <td class="num" data-v="{{ r.bare }}">{{ '{:,.0f}'.format(r.bare) }}</td><td class="num" data-v="{{ p.hold }}">{{ '{:,.0f}'.format(p.hold) }}</td>
           <td>{{ p.system or settings.home }}</td>
           <td class="num">{% if not r.fatigue_scope %}—{% elif p.fatigue_min <= 10 %}RESTED{% else %}{{ hms(p.fatigue_min) }}{% endif %}</td>
           <td>{% if r.fatigue_scope %}<i class="hv-pill hv-pill-ok">LIVE FATIGUE</i>{% else %}<a class="hv-pill hv-pill-front" href="{{ r.relink }}">Re-link for fatigue</a>{% endif %}</td></tr>{% endfor %}</tbody>
