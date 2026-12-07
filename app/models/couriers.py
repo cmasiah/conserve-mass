@@ -180,6 +180,9 @@ class ContractItem(Base):
     quantity: Mapped[int] = mapped_column(BigInteger)
     is_included: Mapped[bool] = mapped_column(Boolean, default=True)   # False = asked for
     is_bpc: Mapped[bool] = mapped_column(Boolean, default=False)
+    # Assembled (ESI is_singleton): an assembled ship can't ride loose in a hold. None = not
+    # recorded (items read before this was kept).
+    is_singleton: Mapped[bool | None] = mapped_column(Boolean)
     unit_m3: Mapped[float | None] = mapped_column(Float)      # packaged volume, if known
     unit_value: Mapped[float | None] = mapped_column(Float)   # Jita buy when priced
 
