@@ -150,32 +150,55 @@ class ConserveMassBot(discord.Client):
 
         async def run_quote(interaction: discord.Interaction, kind: str, pickup: str, destination: str,
                             volume: str, collateral: str | None) -> None:
-            if not may_quote(interaction):
-                await interaction.response.send_message("Not authorized.", ephemeral=True)
-                return
-            await interaction.response.defer(thinking=True)
-            from app.services import freight, jump as jsvc
+            """Hauling v2: the same engine as the Command Center. Who may ask is decided
+            first (a blocked person gets their own message, privately)."""
+            from app.services import jump as jsvc
+            from app.services.hauling_v2 import discord_quotes as dq
+            cfg = get_settings()
+            who = dict(discord_user_id=interaction.user.id, is_owner=owner_only(interaction),
+                       public=cfg.discord_freight_public, link_ready=cfg.link_ready)
+
+            def allowed():
+                with session_scope() as db:
+                    return dq.may_ask(db, who["discord_user_id"], is_owner=who["is_owner"], public=who["public"],
+                                      link_ready=who["link_ready"])
 
             def work():
                 with session_scope() as db:
-                    crew = freight.fleet(db)                       # your JFs and pilots, as the planner sees them
-                    res = freight.quote(db, kind, pickup, destination, volume, collateral, pilots=crew)
-                    return res
+                    ans = dq.answer(db, discord_name=str(interaction.user), kind=kind, pickup=pickup,
+                                    destination=destination, volume=volume, collateral=collateral, **who)
+                    db.commit()
+                    return ans
+            no = await asyncio.to_thread(allowed)
+            if no is not None:
+                await interaction.response.send_message(no.text, ephemeral=True)
+                return
+            await interaction.response.defer(thinking=True)
             try:
                 await jsvc.ensure_incursions(30)            # keeps cyno-jammed systems out of the route
             except Exception:  # noqa: BLE001
                 log.warning("Incursion refresh failed; quoting with what we have")
-            res = await asyncio.to_thread(work)
-            if res.get("error"):
-                await interaction.followup.send(res["error"], ephemeral=True)
+            ans = await asyncio.to_thread(work)
+            if not ans.public:
+                await interaction.followup.send(ans.text, ephemeral=True)
                 return
             if CORP_ICON.exists():                         # top-right thumbnail, sent as an attachment
-                await interaction.followup.send(embeds=freight_embeds(res),
+                await interaction.followup.send(embed=quote_embed(ans, thumbnail=True),
                                                 file=discord.File(CORP_ICON, filename=CORP_ICON.name))
             else:
-                await interaction.followup.send(embeds=freight_embeds(res))
-            if owner_only(interaction):                    # the margin is for the owner's eyes only
-                await interaction.followup.send(embed=internal_embed(res), ephemeral=True)
+                await interaction.followup.send(embed=quote_embed(ans))
+            if who["is_owner"]:                            # the margin is for the owner's eyes only
+                await interaction.followup.send(embed=private_embed(ans), ephemeral=True)
+
+        @self.tree.command(name="link", description="Link your EVE character so the bot can quote you")
+        @ctx
+        @inst
+        async def link_cmd(interaction: discord.Interaction) -> None:
+            from app.services.hauling_v2 import linking
+            url = linking.link_url(interaction.user.id, str(interaction.user))
+            await interaction.response.send_message(
+                f"Sign in with EVE here to link your character (good for {linking.LINK_MINUTES} minutes):\n{url}"
+                if url else "Linking isn't set up yet.", ephemeral=True)
 
         @self.tree.command(name="freight", description="Price a courier: pickup, destination, volume, collateral")
         @app_commands.describe(pickup_system="Fountain system to pick up in", destination="Fountain system to deliver to",
@@ -197,6 +220,24 @@ class ConserveMassBot(discord.Client):
         async def freight_bulk_cmd(interaction: discord.Interaction, pickup_system: str, destination: str,
                                    volume: str) -> None:
             await run_quote(interaction, "bulk", pickup_system, destination, volume, None)
+
+
+def quote_embed(ans, thumbnail: bool = False) -> discord.Embed:
+    """A Hauling v2 quote as everyone sees it: the route, the volume, the price. Nothing private."""
+    e = discord.Embed(title="Conserve Mass freight quote", description=f"**{ans.label}**", colour=0xF59E0B)
+    for name, value in ans.lines:
+        e.add_field(name=name, value=value, inline=name not in ("Contract",))
+    if thumbnail:
+        e.set_thumbnail(url=f"attachment://{CORP_ICON.name}")
+    return e
+
+
+def private_embed(ans) -> discord.Embed:
+    """The owner's view of the same quote: the three prices, fuel, floor and profit."""
+    e = discord.Embed(title="For your eyes only", description=ans.label, colour=0x71717A)
+    for name, value in ans.private:
+        e.add_field(name=name, value=value, inline=True)
+    return e
 
 
 COURIER_TO = "Conserve Mass"        # who the courier contract goes to: never changes

@@ -31,6 +31,7 @@ from app.web.routes import img as img_routes
 from app.web.routes import invention as invention_routes
 from app.web.routes import hauls as hauls_routes
 from app.web.routes import hauling_v2 as hauling_v2_routes
+from app.web.routes import link as link_routes
 from app.web.templating import templates
 
 settings = get_settings()
@@ -92,7 +93,37 @@ class SecurityHeaders:
         await self.inner(scope, receive, send_with_headers)
 
 
+class LinkHostOnly:
+    """The public link address (a tunnel) shows the link page and nothing else. A request
+    that arrives under that host name gets /link, its callback and the static files; every
+    other address answers 404 there, so the rest of the app is not reachable from outside
+    even if the tunnel forwards everything."""
+    OPEN = ("/static/css/", "/static/fonts/", "/static/icon.png", "/static/favicon.png")
+
+    def __init__(self, inner):
+        self.inner = inner
+
+    @staticmethod
+    def public_host() -> str | None:
+        from urllib.parse import urlparse
+        s = get_settings()
+        link, own = urlparse(s.link_base_url).hostname, urlparse(s.base_url).hostname
+        return link.lower() if link and link != own else None
+
+    async def __call__(self, scope, receive, send):
+        if scope["type"] == "http" and (host := self.public_host()):
+            asked = dict(scope.get("headers") or []).get(b"host", b"").decode("latin-1").split(":")[0].lower()
+            path = scope.get("path", "")
+            if asked == host and not (path == "/link" or path.startswith("/link/") or path.startswith(self.OPEN)):
+                await send({"type": "http.response.start", "status": 404,
+                            "headers": [(b"content-type", b"text/plain; charset=utf-8")]})
+                await send({"type": "http.response.body", "body": b"Not found"})
+                return
+        await self.inner(scope, receive, send)
+
+
 app.add_middleware(SecurityHeaders)
+app.add_middleware(LinkHostOnly)
 app.add_middleware(
     SessionMiddleware,
     secret_key=_session_key,
@@ -204,6 +235,7 @@ app.include_router(cherry_routes.router)
 app.include_router(img_routes.router)
 app.include_router(invention_routes.router)
 app.include_router(hauling_v2_routes.router)
+app.include_router(link_routes.router)       # public: the customer link page
 app.include_router(hauls_routes.router)  # Hauls page + bulk job page (before bulk/pages)
 app.include_router(bulk_routes.router)   # before pages: /contracts/bulk vs /contracts/{id}
 app.include_router(pages.router)

@@ -50,6 +50,12 @@ class Settings(BaseSettings):
     # Hard cap on Discord messages per hour; anything beyond waits and gets digested.
     discord_max_messages_per_hour: int = 30
     discord_freight_public: bool = False     # let anyone, not just the owner, use /freight and /freight_bulk
+    # Hauling v2 linking: customers prove their EVE character to the bot on a public page.
+    # A second EVE application with NO scopes, and the public address that page is reached at
+    # (a tunnel that exposes /link only). All three empty = linking is off.
+    link_client_id: str = ""
+    link_client_secret: str = ""
+    link_base_url: str = ""
     # New location lookups per sync (each unknown structure is one ESI call).
     max_location_lookups_per_sync: int = 25
 
@@ -94,6 +100,14 @@ class Settings(BaseSettings):
     @property
     def sso_callback_url(self) -> str:
         return f"{self.base_url}/auth/callback"
+
+    @property
+    def link_ready(self) -> bool:
+        return bool(self.link_client_id and self.link_client_secret and self.link_base_url)
+
+    @property
+    def link_callback_url(self) -> str:
+        return f"{self.link_base_url.rstrip('/')}/link/callback"
 
     @property
     def user_agent(self) -> str:

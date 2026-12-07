@@ -99,6 +99,15 @@ class Settings:
 DEFAULTS = Settings()
 
 
+def refusal_text(code: str, s: Settings = DEFAULTS) -> str:
+    """Why a courier isn't quoted, in words for the customer."""
+    if code == "volume":
+        return f"A courier is at most {s.courier_max_m3:,.0f} m³. For more, ask for a bulk quote."
+    if code == "collateral":
+        return f"Collateral is at most {s.courier_max_collateral / 1e9:g}B ISK per contract."
+    return code
+
+
 # ------------------------------------------------------------------ typed numbers
 
 _SUFFIX = {"k": 1e3, "m": 1e6, "b": 1e9, "t": 1e12}

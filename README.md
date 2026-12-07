@@ -134,7 +134,19 @@ The previous dashboard is now **Hauling Services → Dashboard** (`/hauling`).
 - **Setup** (`/hauling-v2/setup`): customers (link a main, its alts and an alt corp into one; trust, price tier, discount, no-quote message), Discord accounts that get a message instead of a quote, the detected fleet, every pricing value, competitor quotes, and the tether, kick-out and jammed lists.
 - **Live jump fatigue** needs one more ESI scope, `esi-characters.read_fatigue.v1`. Tick it on your EVE developer application first, then use **Re-link for fatigue** beside each pilot on the Setup page. It is never asked for otherwise, because a scope that isn't ticked on the application makes sign-in fail.
 
+- **Discord quotes:** `/freight` and `/freight_bulk` use the same engine as the Command Center. A courier over the volume or collateral limit is refused. Every quote given is kept in the Ledger. Someone you blocked on the Setup page (their Discord account, or the customer they belong to) gets your message instead of a quote, shown only to them.
+
 The current hauling pages keep working unchanged until the new screen replaces them.
+
+### Letting customers ask the bot for quotes (optional)
+By default the freight commands answer only you. To open them to alliance members:
+1. **A second EVE application.** At https://developers.eveonline.com/applications create another application with **no scopes**. Its only job is to tell the app which character signed in; no token is kept.
+2. **A public address for one page.** Customers sign in on `/link`, so that page must be reachable from the internet. Point a tunnel (for example Cloudflare Tunnel) at the app and use its hostname as `LINK_BASE_URL`. Set the second application's Callback URL to `LINK_BASE_URL` + `/link/callback`.
+3. In the app's `.env` set `LINK_CLIENT_ID`, `LINK_CLIENT_SECRET`, `LINK_BASE_URL` and `DISCORD_FREIGHT_PUBLIC=true`, then restart.
+
+What is exposed: requests that arrive under the `LINK_BASE_URL` hostname get the link page, its sign-in callback and the stylesheet, fonts and icon it needs. Every other address answers 404 under that hostname, even if the tunnel forwards everything. Your normal address is unchanged and still needs no internet access.
+
+How it goes for a customer: they run `/link` in Discord and get a private sign-in address good for 15 minutes; they sign in with EVE; the app stores their character, corporation and alliance against their Discord account. From then on `/freight` answers them if their alliance is one you serve (Setup → Map lists → Alliance IDs served; your own alliance when left empty) or you marked their customer group Trusted. Their price tier and discount come from the customer group their character is linked to on the Setup page.
 
 ## Industry
 The left menu's **Industry** section covers:

@@ -1,0 +1,33 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="robots" content="noindex">
+  <title>Conserve Mass · Link your character</title>
+  <link rel="icon" type="image/png" href="/static/favicon.png?v={{ ASSET_V }}">
+  <link rel="stylesheet" href="/static/css/invention-ore.css?v={{ ASSET_V }}">
+  <link rel="stylesheet" href="/static/css/hauling-ore.css?v={{ ASSET_V }}">
+</head>
+<body class="ore-hud hv-link">
+  <main class="hv-link-box">
+    <img src="/static/icon.png?v={{ ASSET_V }}" alt="" width="72" height="72">
+    <h1>Conserve Mass</h1>
+    <span class="ore-sub">Jump freight · Fountain</span>
+    {% if state == 'start' %}
+    <div class="hv-facts"><span><i>Discord account</i><b>{{ discord_name or 'yours' }}</b></span><span><i>Asks for</i><b>Your character's name only</b></span></div>
+    <a class="ore-preset hv-go" href="/link/start?t={{ token | urlencode }}">Sign in with EVE Online</a>
+    {% elif state == 'done' %}
+    <span class="hv-pill hv-pill-ok">LINKED</span>
+    <div class="hv-facts"><span><i>Character</i><b>{{ character }}</b></span><span><i>Discord account</i><b>{{ discord_name or 'yours' }}</b></span></div>
+    <span class="ore-sub">Back to Discord · /freight</span>
+    {% elif state == 'off' %}
+    <span class="hv-pill hv-pill-cap">LINKING IS OFF</span>
+    {% elif state == 'failed' %}
+    <span class="hv-pill hv-pill-cap">SIGN-IN FAILED</span><span class="ore-sub">Run /link again</span>
+    {% else %}
+    <span class="hv-pill hv-pill-cap">LINK EXPIRED</span><span class="ore-sub">Run /link again in Discord</span>
+    {% endif %}
+  </main>
+</body>
+</html>

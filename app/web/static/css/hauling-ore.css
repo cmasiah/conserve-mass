@@ -232,3 +232,9 @@
 .ore-hud .hv-row .hv-check input, .ore-hud .hv-grid .hv-check input { width: 1rem; flex: 0 0 1rem; }
 .ore-hud .hv-check span { white-space: nowrap; }
 .ore-hud .hv-row .hv-check { margin-right: .6rem; padding-bottom: .1rem; }
+
+/* The public link page: one box, nothing else of the app */
+.ore-hud.hv-link { font-family: system-ui, -apple-system, "Segoe UI", sans-serif; min-height: 100vh; margin: 0; padding: 1rem; border-radius: 0; display: flex; align-items: center; justify-content: center; }
+.ore-hud .hv-link-box { display: flex; flex-direction: column; align-items: center; gap: .9rem; width: min(26rem, 100%); padding: 2rem 1.6rem; background: var(--panel); border: 1px solid var(--line); border-radius: 2px; text-align: center; }
+.ore-hud .hv-link-box .hv-facts { justify-content: center; gap: .5rem 1.6rem; }
+.ore-hud .hv-link-box .hv-go { padding: .7rem 1.4rem; }
