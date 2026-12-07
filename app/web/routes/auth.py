@@ -42,7 +42,7 @@ def _groups() -> dict[str, bool]:
 
 @router.get("/auth/login")
 def start_login(request: Request, profile: str = "courier", clones: int = 0, more: int = 0,
-                loc: int = 0, scope: list[str] = Query(default=[])):
+                loc: int = 0, fat: int = 0, scope: list[str] = Query(default=[])):
     if get_settings().missing_required():
         return RedirectResponse("/login", status_code=303)
     state = secrets.token_urlsafe(24)
@@ -57,6 +57,12 @@ def start_login(request: Request, profile: str = "courier", clones: int = 0, mor
         on = _groups()
         scopes = sso.scopes_for(profile, bool(clones) or on["clones"], bool(more) or on["more"],
                                 bool(loc) or on["loc"])
+    if profile in sso.CLONE_PROFILES and sso.FATIGUE_SCOPE not in scopes:
+        with session_scope() as db:
+            from app.models import Setting
+            proven = db.get(Setting, sso.FAT_OK_KEY) is not None
+        if fat or proven:                      # jump fatigue: only on request, or once it has worked
+            scopes = scopes + [sso.FATIGUE_SCOPE]
     return RedirectResponse(sso.authorize_url(state, scopes), status_code=303)
 
 
@@ -155,6 +161,8 @@ def save_login(tok: sso.TokenResult, pub: dict, corp_info: dict | None,
             db.merge(Setting(key=sso.MORE_OK_KEY, value="1"))
         if set(sso.LOCATION_SCOPES) <= set(tok.scopes):
             db.merge(Setting(key=sso.LOC_OK_KEY, value="1"))
+        if sso.FATIGUE_SCOPE in tok.scopes:
+            db.merge(Setting(key=sso.FAT_OK_KEY, value="1"))
         token.is_valid = True
         token.last_error = None
         token.updated_at = utcnow()

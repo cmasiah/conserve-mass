@@ -1,0 +1,256 @@
+"""Hauling v2 phase 5: the Ledger (finished work frozen with its three prices) and Setup
+(customers and groups, quote blocks, fleet, pricing, competitor quotes, map lists)."""
+import json
+import re
+from pathlib import Path
+
+import pytest
+
+from app.services.hauling_v2 import competitors, customers, ledger, pricing, setup
+from tests.test_assets import client  # noqa: F401 (fixture: signed in, csrf "t")
+from tests.test_hauling_v2_center import center  # noqa: F401 (fixture: the test world with jobs)
+
+APP = Path(__file__).resolve().parents[1] / "app" / "web"
+M = 1_000_000
+T = {"csrf": "t"}
+
+
+def _finish(db, cid):
+    from app.db import utcnow
+    from app.models import Contract
+    c = db.get(Contract, cid)
+    c.status, c.date_completed = "finished", utcnow()
+    return c
+
+
+# ------------------------------------------------------------------ Ledger
+
+def test_finished_work_is_frozen_once_with_what_was_paid_and_the_three_prices(center):  # noqa: F811
+    db, job = center
+    from app.models import BulkCost, HaulPriceSnapshot
+    from app.services.hauling_v2 import quoting
+    from sqlalchemy import select
+    assert ledger.freeze(db) == 0                                           # nothing finished yet
+    _finish(db, 1)
+    _finish(db, 2)
+    db.add(BulkCost(contract_id=2, kind="trip", fuel_isk=9 * M))             # the fuel actually booked
+    db.add(BulkCost(contract_id=1, kind="auto", fuel_isk=3 * M))             # an estimate: not a booking
+    job.status = "closed"                                                   # done, but no price agreed
+    db.commit()
+    assert ledger.freeze(db) == 2 and ledger.freeze(db) == 0
+    one, two = (db.scalar(select(HaulPriceSnapshot).where(HaulPriceSnapshot.contract_id == i)) for i in (1, 2))
+    quote, _plan = quoting.courier(db, "A", "C-N4OD", 100_000)
+    assert (one.source, one.kind, one.price, one.competitor, one.rate_card) == ("job", "courier", 60 * M, quote.competitor, quote.rate_card)
+    assert one.fuel == quote.fuel and json.loads(one.data)["engine_price"] == quote.price
+    assert one.label == "Regular · A → C-N4OD · 100,000 m³" and two.fuel == 9 * M and two.price == 70 * M
+    job.agreed_reward_isk = 120 * M                                         # now it has a price
+    db.commit()
+    assert ledger.freeze(db) == 1
+    bulk = db.scalar(select(HaulPriceSnapshot).where(HaulPriceSnapshot.job_id == job.id))
+    assert bulk.kind == "bulk" and bulk.price == 120 * M and bulk.label.startswith("Bulk Bob · ") and "→ C-N4OD · 420,000 m³" in bulk.label
+    # frozen means frozen: a new competitor quote changes nothing already in the Ledger
+    competitors.add(db, "A", "C-N4OD", 99 * M)
+    db.commit()
+    assert ledger.freeze(db) == 0 and db.get(HaulPriceSnapshot, one.id).competitor == quote.competitor
+
+
+def test_the_ledger_page_lists_jobs_and_quotes_with_totals_for_the_period(client, center):  # noqa: F811
+    db, _job = center
+    from app.services.hauling_v2 import board
+    _finish(db, 1)
+    db.commit()
+    board.save_simulation(db, board.simulate(db, kind="courier", frm="D", to="C-N4OD", m3=200_000)["sim"])
+    db.commit()
+    page = client.get("/hauling-v2/ledger").text                             # the page freezes what is due
+    rows = ledger.rows(db, 30)
+    assert [r["source"] for r in rows] == ["quote", "job"] or [r["source"] for r in rows] == ["job", "quote"]
+    t = ledger.totals(rows)
+    assert (t["count"], t["quotes"], t["revenue"]) == (1, 1, 60 * M)         # a quote was never paid
+    assert "Hauling Ledger" in page and "Regular · A → C-N4OD" in page and ">QUOTE</i>" in page
+    for label in ("Revenue", "Fuel", "Profit", "Vs competitor", "Vs rate card", "Left on table"):
+        assert f'k-l">{label}</span>' in page
+    assert 'class="ore-t sortable"' in page and 'href="/contracts/1"' in page and "Credit ledger" not in page
+    assert 'aria-pressed="true">Ledger</a>' in page and 'aria-pressed="true">30 days</a>' in page
+    assert client.get("/hauling-v2/ledger?days=0").status_code == 200
+    # the navigation is on every v2 page
+    assert 'href="/hauling-v2/ledger"' in client.get("/hauling-v2").text
+
+
+def test_credit_entries_show_once_there_are_any(client, center):  # noqa: F811
+    db, _job = center
+    from app.models import HaulCreditEntry
+    group = customers.create_group(db, name="Paired Pat")
+    db.add(HaulCreditEntry(group_id=group.id, kind="recorded", paid=100 * M, fuel_flown=30 * M, fuel_saved=12 * M))
+    db.commit()
+    page = client.get("/hauling-v2/ledger").text
+    assert "Credit ledger" in page and "Paired Pat" in page and "12.00M" in page
+
+
+# ------------------------------------------------------------------ Setup: customers
+
+def test_a_customer_is_built_by_linking_names_and_its_settings_reach_every_member(client, center):  # noqa: F811
+    db, _job = center
+    from app.models import Contract
+    page = client.get("/hauling-v2/setup").text
+    assert "Hauling Setup" in page and '<option value="Cold Caller">' in page and '<option value="Cold Caller Corp">' in page
+    for section in ("customers", "discord", "fleet", "pricing", "competitor", "lists"):
+        assert f'id="{section}"' in page
+    client.post("/hauling-v2/setup/group", data={**T, "name": "cold caller"})
+    db.expire_all()
+    group = setup.member_group(db, "character", 9005)
+    assert group is not None and group.display_name == "Cold Caller" and not group.trusted
+    client.post(f"/hauling-v2/setup/group/{group.id}/link", data={**T, "name": "Seller Corp"})        # an alt corp
+    client.post(f"/hauling-v2/setup/group/{group.id}", data={**T, "tier": "cherry", "trusted": "1", "discount": "5",
+                                                              "quotes_blocked": "1", "block_message": "Not today."})
+    db.expire_all()
+    group = setup.member_group(db, "corporation", 5004)
+    assert group.display_name == "Seller Corp" and (group.tier, group.trusted, group.discount) == ("cherry", True, 0.05)
+    for cid in (4, 5):                                                      # both senders inherit it
+        who = customers.profile_of(db, db.get(Contract, cid))
+        assert (who.tier, who.trusted, who.discount, who.group_id) == ("cherry", True, 0.05, group.id)
+    assert customers.quote_block(db, character_id=9005) == "Not today."
+    page = client.get("/hauling-v2/setup").text
+    assert "NO QUOTES" in page and "Seller Corp · corp ✕" in page and f'id="g{group.id}"' in page
+    client.post("/hauling-v2/setup/unlink", data={**T, "kind": "corporation", "entity_id": 5004})
+    client.post("/hauling-v2/setup/unlink", data={**T, "kind": "character", "entity_id": 9005})
+    db.expire_all()
+    assert setup.member_group(db, "character", 9005) is None                 # the last member took the group with it
+    assert "Nobody called Nobody Atall" in client.post("/hauling-v2/setup/group", data={**T, "name": "Nobody Atall"}).text
+
+
+def test_a_discord_account_can_be_blocked_with_its_own_message_before_it_ever_links(client, center):  # noqa: F811
+    db, _job = center
+    client.post("/hauling-v2/setup/discord", data={**T, "discord_user_id": "424242", "name": "rival", "blocked": 1,
+                                                   "message": "Try my service instead."})
+    db.expire_all()
+    assert customers.quote_block(db, discord_user_id=424242) == "Try my service instead."
+    assert customers.quote_block(db, discord_user_id=7) is None
+    page = client.get("/hauling-v2/setup").text
+    assert "rival" in page and "424242" in page and ">BLOCKED</i>" in page
+    client.post("/hauling-v2/setup/discord", data={**T, "discord_user_id": "424242", "blocked": 0})
+    db.expire_all()
+    assert customers.quote_block(db, discord_user_id=424242) is None
+    bad = client.post("/hauling-v2/setup/discord", data={**T, "discord_user_id": "rival#1"}, follow_redirects=False)
+    assert bad.status_code == 303 and len(setup.discord_users(db)) == 1
+
+
+# ------------------------------------------------------------------ Setup: pricing, competitor, lists
+
+def test_pricing_values_are_typed_the_short_way_and_bad_ones_change_nothing(client, center):  # noqa: F811
+    db, _job = center
+    form = setup.pricing_form(pricing.DEFAULTS)
+    shown = {f["name"]: f["value"] for f in form["main"] + form["more"]}
+    assert (shown["undercut"], shown["min_profit"], shown["courier_max_m3"], shown["collateral_free"]) == ("10", "15m", "340k", "5b")
+    assert form["load_steps"] == "3, 6, 10" and "L-A5XP 25m" in form["hub_prices"]
+    saved = client.post("/hauling-v2/setup/pricing", data={**T, "undercut": "12", "min_profit": "20m", "load_steps": "3, 6, 12",
+                                                           "hubs": "ac2e-3, c-n4od", "hub_prices": "C-N4OD 40m",
+                                                           "courier_max_m3": "lots", "fuel_low": "150k"}).text
+    db.expire_all()
+    s = pricing.load_settings(db)
+    assert (s.undercut, s.min_profit, s.load_steps) == (0.12, 20 * M, (0.0, 0.03, 0.06, 0.12))
+    assert s.hubs == ("AC2E-3", "C-N4OD") and s.hub_prices == (("C-N4OD", 40 * M),)
+    assert s.courier_max_m3 == 340_000                                       # unreadable: left alone
+    from app.services.hauling_v2 import fuel
+    assert fuel.low_under(db) == 150_000
+    assert "Saved, except: Courier max m³" in saved
+    client.post("/hauling-v2/setup/pricing", data={**T, "reset": "1"})
+    db.expire_all()
+    assert pricing.load_settings(db) == pricing.DEFAULTS
+
+
+def test_competitor_quotes_are_added_and_removed_and_used_at_once(client, center):  # noqa: F811
+    db, _job = center
+    client.post("/hauling-v2/setup/competitor", data={**T, "frm": "a", "to": "c-n4od", "m3": "250k", "price": "57.7m",
+                                                      "on": "2026-12-06", "note": "asked in Discord"})
+    db.expire_all()
+    row = next(q for q in setup.competitor_quotes(db) if q.note == "asked in Discord")
+    assert (row.from_system, row.to_system, row.m3, row.price, row.quoted_on.day) == ("A", "C-N4OD", 250_000, 57.7 * M, 6)
+    assert pricing.competitor_price(pricing.route_between(db, "A", "C-N4OD"), competitors.saved_map(db), pricing.DEFAULTS) \
+        == (57.7 * M, "quote")
+    assert "asked in Discord" in client.get("/hauling-v2/setup").text
+    client.post(f"/hauling-v2/setup/competitor/{row.id}/delete", data=T)
+    db.expire_all()
+    assert not [q for q in setup.competitor_quotes(db) if q.note == "asked in Discord"]
+    bad = client.post("/hauling-v2/setup/competitor", data={**T, "frm": "A", "to": "Nowhere", "price": "1m"}, follow_redirects=False)
+    assert bad.status_code == 303
+
+
+def test_map_lists_are_typed_by_name_and_unknown_systems_are_named(client, center):  # noqa: F811
+    db, _job = center
+    from app.services import jump
+    from app.services.hauling_v2.planner import KICKOUT_KEY, TETHER_KEY, marked_systems
+    page = client.post("/hauling-v2/setup/lists", data={**T, "tether": "A, b\nNowhere", "kickout": "D", "jam": "E",
+                                                        "alliances": "99000001, 99000002", "cherry": "Cherry Defence Systems, Pit Crew",
+                                                        "block_message": "No quotes here."}).text
+    db.expire_all()
+    assert marked_systems(db, TETHER_KEY) == {2, 3} and marked_systems(db, KICKOUT_KEY) == {5} and 6 in jump.jammed(db)
+    assert customers.our_alliances(db) == {99000001, 99000002} and customers.is_cherry(db, None, "pit crew")
+    assert customers.default_block_message(db) == "No quotes here."
+    assert "not on the map: Nowhere" in page and "JAMMED E ✕" in page and ">A, B</textarea>" in page
+    client.post("/hauling-v2/jam", data={**T, "system_id": 6, "on": 0, "back": "/hauling-v2/setup#lists"})
+    db.expire_all()
+    assert 6 not in jump.jammed(db)
+
+
+def test_every_setup_action_needs_the_csrf_token(client, center):  # noqa: F811
+    for path, data in (("/setup/group", {"name": "x"}), ("/setup/group/1", {}), ("/setup/group/1/link", {"name": "x"}),
+                       ("/setup/unlink", {"kind": "character", "entity_id": 1}), ("/setup/discord", {"discord_user_id": "1"}),
+                       ("/setup/pricing", {}), ("/setup/competitor", {}), ("/setup/competitor/1/delete", {}), ("/setup/lists", {})):
+        assert client.post(f"/hauling-v2{path}", data=data, follow_redirects=False).status_code == 403, path
+
+
+# ------------------------------------------------------------------ fleet: live fatigue
+
+def test_the_fatigue_scope_is_only_asked_for_on_request_or_once_it_has_worked(client, db, monkeypatch):  # noqa: F811
+    from urllib.parse import parse_qs, urlparse
+
+    from app.esi import sso
+    from app.models import Setting
+    from app.web.routes import auth
+    monkeypatch.setattr(auth, "get_settings", lambda: type("S", (), {"missing_required": lambda self: []})())
+
+    def asked(url):
+        loc = client.get(url, follow_redirects=False).headers["location"]
+        return set(parse_qs(urlparse(loc).query)["scope"][0].split())
+    assert sso.FATIGUE_SCOPE not in asked("/auth/login?profile=personal")    # never by default: it would break sign-in
+    assert sso.FATIGUE_SCOPE in asked("/auth/login?profile=personal&fat=1")
+    assert sso.FATIGUE_SCOPE not in asked("/auth/login?profile=courier&fat=1")
+    db.add(Setting(key=sso.FAT_OK_KEY, value="1"))                           # a sign-in granted it once
+    db.commit()
+    assert sso.FATIGUE_SCOPE in asked("/auth/login?profile=industry")
+
+
+def test_the_fleet_table_offers_a_re_link_and_the_page_refreshes_live_data_behind_itself(client, db, monkeypatch):  # noqa: F811
+    from app.services import jf_fleet, jump
+    from app.services.hauling_v2 import fleet
+    from tests.test_haul_plan import _world
+    from tests.test_hauling_v2_planner import _char_with_jf
+    _world(db)
+    _char_with_jf(db, 11, "Zed")
+    db.commit()
+    page = client.get("/hauling-v2/setup").text
+    assert "Zed" in page and "Prototype Jump Drive Economizer · 10%" in page
+    assert 'href="/auth/login?profile=personal&amp;fat=1"' in page and "Re-link for fatigue" in page
+    calls = []
+
+    async def fake(*a, **k):
+        calls.append(a)
+        return 1
+    monkeypatch.setattr(jump, "ensure_incursions", fake)
+    monkeypatch.setattr(jf_fleet, "refresh_live", fake)
+    monkeypatch.setattr(fleet, "refresh_fatigue", fake)
+    assert client.get("/hauling-v2/live").json() == {"pilots": 1, "fatigue_read": 1}
+    assert calls[-1] == ([11],) and "fetch('/hauling-v2/live'" in (APP / "static" / "hauling-v2.js").read_text()
+
+
+# ------------------------------------------------------------------ the look
+
+def test_the_new_pages_keep_the_ore_rules():
+    for name in ("hauling_v2_ledger.html", "hauling_v2_setup.html", "partials/hv2_nav.html", "partials/hv2_fuel.html"):
+        html = (APP / "templates" / name).read_text()
+        assert "title=" not in html and "<p>" not in html and "<p " not in html, name
+        for m in re.finditer(r"<table([^>]*)>", html):
+            assert "sortable" in m.group(1) or "data-nosort" in m.group(1)
+    for name in ("hauling_v2_ledger.html", "hauling_v2_setup.html"):
+        html = (APP / "templates" / name).read_text()
+        assert 'class="ore-hud hv hv-page"' in html and "hauling-ore.css" in html and "Customize Parameters" in html or "ledger" in name

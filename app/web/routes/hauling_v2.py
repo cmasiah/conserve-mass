@@ -9,12 +9,13 @@ from fastapi import APIRouter, Depends, Form, HTTPException, Request
 from fastapi.responses import RedirectResponse
 from sqlalchemy.orm import Session
 
+from app.config import get_settings
 from app.db import get_db
-from app.models import BulkJob, Contract, MapSystem
+from app.models import BulkJob, Character, Contract, HaulCompetitorQuote, HaulCustomerGroup, MapSystem
 from app.security import require_csrf, require_user
 from app.services import bulk as bulk_svc
 from app.services import corps, hauls, jump
-from app.services.hauling_v2 import board, competitors, customers, fuel, pricing
+from app.services.hauling_v2 import board, competitors, customers, fleet, fuel, ledger, pricing, setup
 from app.web.templating import flash, render
 
 router = APIRouter(prefix="/hauling-v2", dependencies=[Depends(require_user)])
@@ -308,3 +309,225 @@ def sim_unpin(request: Request, csrf: str = Form(""), sim_id: int = Form(...), d
         db.commit()
         flash(request, "Removed from the Board")
     return _back("/hauling-v2")
+
+
+# ------------------------------------------------------------------ the link page, previewed
+
+@router.get("/link-preview")
+def link_preview(request: Request, state: str = "start"):
+    """What a customer sees on the public link page, shown to the owner with their own
+    character. Nothing is linked and no sign-in happens: it is the page, not the flow."""
+    from app.web.templating import templates
+    user = request.session.get("user") or {}
+    ctx = {"state": "done" if state == "done" else "start", "preview": True, "discord_name": "you#0001",
+           "character": user.get("name") or "Your character", "character_id": user.get("character_id"),
+           "next_url": "/hauling-v2/link-preview?state=done", "token": ""}
+    return templates.TemplateResponse(request, "hv2_link.html", ctx)
+
+
+# ------------------------------------------------------------------ live data
+
+@router.get("/live")
+async def live(db: Session = Depends(get_db)):
+    """Asked for by the page after it has loaded: refresh where each pilot is, its jump
+    fatigue and the incursion list from ESI, without holding the page up."""
+    from datetime import datetime, timedelta
+
+    from app.db import utcnow
+    from app.services import jf_fleet
+    s = pricing.load_settings(db)
+    ids = [p.id for p in fleet.detect(db, s)]
+    stale = []
+    for cid in ids:
+        saved = jump._get_json(db, fleet.fatigue_key(cid), None) or {}
+        try:
+            fresh = saved.get("at") and utcnow() - datetime.fromisoformat(saved["at"]) < timedelta(minutes=5)
+        except ValueError:
+            fresh = False
+        if not fresh:
+            stale.append(cid)
+    db.commit()                                        # nothing held open while ESI is asked
+    try:
+        await jump.ensure_incursions()
+        await jf_fleet.refresh_live(ids)
+        read = await fleet.refresh_fatigue(stale)
+    except Exception:  # noqa: BLE001 — the page works without it
+        read = 0
+    return {"pilots": len(ids), "fatigue_read": read}
+
+
+# ------------------------------------------------------------------ Ledger
+
+@router.get("/ledger")
+def ledger_page(request: Request, days: int = 30, db: Session = Depends(get_db)):
+    competitors.ensure_seeded(db)
+    if ledger.freeze(db):
+        db.commit()
+    days = days if days in dict(ledger.PERIODS) else 30
+    found = ledger.rows(db, days)
+    return render(request, "hauling_v2_ledger.html", rows=found, totals=ledger.totals(found), days=days,
+                  periods=ledger.PERIODS, credit=ledger.credit(db), pct=_pct, page="ledger",
+                  settings=pricing.load_settings(db))
+
+
+# ------------------------------------------------------------------ Setup
+
+def _fleet_rows(db: Session, s: pricing.Settings) -> list[dict]:
+    out = []
+    for p in fleet.detect(db, s):
+        char = db.get(Character, p.id)
+        out.append({"pilot": p, "empty": p.per_ly(jump.LOW_SLOTS), "loaded": p.per_ly(0),
+                    "fatigue_scope": fleet.has_fatigue_scope(char),
+                    "relink": f"/auth/login?profile={'industry' if char and char.link_role == 'director' else 'personal'}&fat=1"})
+    return out
+
+
+@router.get("/setup")
+def setup_page(request: Request, db: Session = Depends(get_db)):
+    competitors.ensure_seeded(db)
+    s = pricing.load_settings(db)
+    return render(request, "hauling_v2_setup.html", page="setup", settings=s, groups=setup.groups(db),
+                  tiers=setup.TIERS, names=setup.known_names(db), discord=setup.discord_users(db),
+                  fleet=_fleet_rows(db, s), form=setup.pricing_form(s), quotes=setup.competitor_quotes(db),
+                  lists=setup.lists(db), hms=_hms, short=_short, low_under=fuel.low_under(db),
+                  link_ready=get_settings().link_ready)
+
+
+def _setup(anchor: str = "") -> RedirectResponse:
+    return RedirectResponse("/hauling-v2/setup" + (f"#{anchor}" if anchor else ""), status_code=303)
+
+
+def _group(db: Session, gid: int) -> HaulCustomerGroup:
+    group = db.get(HaulCustomerGroup, gid)
+    if group is None:
+        raise HTTPException(404, "No such customer")
+    return group
+
+
+@router.post("/setup/group")
+def group_new(request: Request, csrf: str = Form(""), name: str = Form(""), db: Session = Depends(get_db)):
+    """A new customer, started from a sender the app has seen."""
+    require_csrf(request, csrf)
+    who = setup.resolve_name(db, name)
+    if who is None:
+        flash(request, f"Nobody called {name.strip() or '?'} has sent a contract", "error")
+        return _setup("customers")
+    kind, entity_id, shown = who
+    group = setup.member_group(db, kind, entity_id) or customers.create_group(db)
+    customers.link(db, group, kind, entity_id, shown)
+    db.commit()
+    flash(request, f"{shown} is a customer")
+    return _setup(f"g{group.id}")
+
+
+@router.post("/setup/group/{gid}")
+async def group_save(request: Request, gid: int, db: Session = Depends(get_db)):
+    form = await request.form()
+    require_csrf(request, str(form.get("csrf", "")))
+    group = _group(db, gid)
+    setup.save_group(db, group, form)
+    db.commit()
+    flash(request, f"{group.display_name} saved")
+    return _setup(f"g{gid}")
+
+
+@router.post("/setup/group/{gid}/link")
+def group_link(request: Request, gid: int, csrf: str = Form(""), name: str = Form(""), db: Session = Depends(get_db)):
+    """Link to…: attach a character or corporation to this customer (moving it if it was elsewhere)."""
+    require_csrf(request, csrf)
+    group = _group(db, gid)
+    who = setup.resolve_name(db, name)
+    if who is None:
+        flash(request, f"Nobody called {name.strip() or '?'} has sent a contract", "error")
+        return _setup(f"g{gid}")
+    customers.link(db, group, who[0], who[1], who[2])
+    db.commit()
+    flash(request, f"{who[2]} linked to {group.display_name}")
+    return _setup(f"g{gid}")
+
+
+@router.post("/setup/unlink")
+def group_unlink(request: Request, csrf: str = Form(""), kind: str = Form(""), entity_id: int = Form(...),
+                 db: Session = Depends(get_db)):
+    require_csrf(request, csrf)
+    if customers.unlink(db, kind, entity_id):
+        db.commit()
+        flash(request, "Detached")
+    return _setup("customers")
+
+
+@router.post("/setup/discord")
+def discord_block(request: Request, csrf: str = Form(""), discord_user_id: str = Form(""), name: str = Form(""),
+                  blocked: int = Form(0), message: str = Form(""), db: Session = Depends(get_db)):
+    """Block (or unblock) one Discord account from quotes, with its own message."""
+    require_csrf(request, csrf)
+    if not discord_user_id.strip().isdigit():
+        flash(request, "A Discord user ID is a long number", "error")
+        return _setup("discord")
+    customers.set_discord_block(db, int(discord_user_id), bool(blocked), message, name.strip() or None)
+    db.commit()
+    flash(request, "Quote block saved" if blocked else "Quote block lifted")
+    return _setup("discord")
+
+
+@router.post("/setup/pricing")
+async def pricing_save(request: Request, db: Session = Depends(get_db)):
+    form = await request.form()
+    require_csrf(request, str(form.get("csrf", "")))
+    if form.get("reset"):
+        pricing.save_settings(db, pricing.DEFAULTS)
+        db.commit()
+        flash(request, "Pricing back to the agreed values")
+        return _setup("pricing")
+    s, bad = setup.apply_pricing(db, pricing.load_settings(db), form)
+    pricing.save_settings(db, s)
+    low = pricing.parse_amount(form.get("fuel_low"))
+    if low is not None:
+        fuel.set_low_under(db, low)
+    db.commit()
+    flash(request, ("Saved, except: " + ", ".join(bad)) if bad else "Pricing saved", "error" if bad else "ok")
+    return _setup("pricing")
+
+
+@router.post("/setup/competitor")
+def competitor_add(request: Request, csrf: str = Form(""), frm: str = Form(""), to: str = Form(""),
+                   m3: str = Form(""), price: str = Form(""), on: str = Form(""), note: str = Form(""),
+                   db: Session = Depends(get_db)):
+    require_csrf(request, csrf)
+    a, b, isk = jump.find_system(db, frm.strip()), jump.find_system(db, to.strip()), pricing.parse_amount(price)
+    if a is None or b is None or not isk:
+        flash(request, "From, to and a price expected", "error")
+        return _setup("competitor")
+    competitors.add(db, a.name, b.name, isk, m3=pricing.parse_amount(m3), quoted_on=setup.day(on), note=note.strip() or None)
+    db.commit()
+    flash(request, f"{a.name} → {b.name} saved")
+    return _setup("competitor")
+
+
+@router.post("/setup/competitor/{qid}/delete")
+def competitor_delete(request: Request, qid: int, csrf: str = Form(""), db: Session = Depends(get_db)):
+    require_csrf(request, csrf)
+    row = db.get(HaulCompetitorQuote, qid)
+    if row is not None:
+        db.delete(row)
+        db.commit()
+        flash(request, "Quote removed")
+    return _setup("competitor")
+
+
+@router.post("/setup/lists")
+async def lists_save(request: Request, db: Session = Depends(get_db)):
+    form = await request.form()
+    require_csrf(request, str(form.get("csrf", "")))
+    unknown = setup.save_lists(db, form)
+    name = str(form.get("jam", "")).strip()
+    if name:
+        ms = jump.find_system(db, name)
+        if ms is None:
+            unknown.append(name)
+        else:
+            jump.set_jammed(db, ms.system_id, "")
+    db.commit()
+    flash(request, ("Saved, but not on the map: " + ", ".join(unknown)) if unknown else "Lists saved",
+          "error" if unknown else "ok")
+    return _setup("lists")

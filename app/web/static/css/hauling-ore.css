@@ -200,3 +200,61 @@
 .ore-hud.hv .hv-pill-btn:hover, .ore-hud.hv button.hv-pill-cap:hover { background: none !important; border-color: var(--red) !important; color: var(--red) !important; }
 .ore-hud.hv .hv-menu button:hover { border-color: transparent !important; }
 .ore-hud.hv button.hv-pilot:hover { background: var(--panel) !important; border-color: var(--amber) !important; color: var(--bone) !important; }
+
+/* Ledger and Setup: ordinary pages in the same look */
+.ore-hud.hv-page { display: flex; flex-direction: column; gap: .8rem; }
+.ore-hud.hv-page > .ore-head, .ore-hud.hv-page > .ore-presets, .ore-hud.hv-page > .ore-kpis { margin-bottom: 0; }
+.ore-hud .hv-kpis-6 { grid-template-columns: repeat(6, 1fr); }
+.ore-hud .hv-kpis-6 .k-v small { display: block; margin: .1rem 0 0; }
+.ore-hud .hv-src { font-style: normal; color: var(--steel); font-size: .7rem; margin-left: .25rem; }
+.ore-hud .hv-row { display: flex; flex-wrap: wrap; gap: .5rem .7rem; align-items: flex-end; margin: 0 0 .6rem; }
+.ore-hud .hv-row .ore-f { min-width: 8rem; flex: 0 1 11rem; }
+.ore-hud .hv-row .ore-f-wide { flex: 1 1 14rem; min-width: 12rem; }
+.ore-hud .hv-row .hv-f-s { flex: 0 1 6rem; min-width: 5rem; }
+.ore-hud .hv-row input, .ore-hud .hv-row select, .ore-hud .hv-grid input, .ore-hud .hv-grid textarea { width: 100%; }
+.ore-hud .hv-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(13rem, 1fr)); gap: .6rem .8rem; margin: 0 0 .7rem; }
+.ore-hud .hv-span2 { grid-column: span 2; }
+.ore-hud .hv-custs { display: grid; grid-template-columns: repeat(auto-fill, minmax(24rem, 1fr)); gap: .6rem; }
+.ore-hud .hv-cust { padding: .65rem .75rem; background: var(--canvas); border: 1px solid var(--line); border-radius: 2px; scroll-margin-top: 1rem; }
+.ore-hud .hv-cust:target { border-color: var(--amber); }
+.ore-hud .hv-cust header { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: .3rem .6rem; margin-bottom: .5rem; }
+.ore-hud .hv-cust h3 { margin: 0; color: var(--bone); font-size: 1rem; }
+.ore-hud .hv-cust header .hv-pills { margin: 0; }
+.ore-hud .hv-cust .hv-row:last-child { margin-bottom: 0; }
+.ore-hud .hv-members { display: flex; flex-wrap: wrap; gap: .3rem; margin: 0 0 .6rem; }
+.ore-hud .hv-members form { margin: 0; display: inline-flex; }
+.ore-hud .hv-members .hv-pill-btn { opacity: 1; }
+.ore-hud a.hv-pill { text-decoration: none; }
+.ore-hud .ore-t td form { margin: 0; }
+.ore-hud .ore-panel { scroll-margin-top: 1rem; }
+.ore-hud .ore-panel h2 .ore-tag { font-size: .8rem; }
+@media (max-width: 1100px) { .ore-hud .hv-kpis-6 { grid-template-columns: repeat(3, 1fr); } }
+.ore-hud .hv-row .hv-check input, .ore-hud .hv-grid .hv-check input { width: 1rem; flex: 0 0 1rem; }
+.ore-hud .hv-check span { white-space: nowrap; }
+.ore-hud .hv-row .hv-check { margin-right: .6rem; padding-bottom: .1rem; }
+
+/* The public link page: one box, nothing else of the app */
+.ore-hud.hv-link { font-family: system-ui, -apple-system, "Segoe UI", sans-serif; min-height: 100vh; margin: 0; padding: 1rem; border-radius: 0; display: flex; align-items: center; justify-content: center; }
+.ore-hud .hv-link-box { display: flex; flex-direction: column; align-items: center; gap: .9rem; width: min(26rem, 100%); padding: 2rem 1.6rem; background: var(--panel); border: 1px solid var(--line); border-radius: 2px; text-align: center; }
+.ore-hud .hv-link-box .hv-facts { justify-content: center; gap: .5rem 1.6rem; }
+.ore-hud .hv-link-box .hv-go { padding: .7rem 1.4rem; }
+/* Character — line — Conserve Mass. The line waits (steel, slow) until the sign-in is done, then flows green. */
+.ore-hud .hv-duo { display: flex; align-items: center; justify-content: center; width: 100%; }
+.ore-hud .hv-face { position: relative; flex: 0 0 112px; width: 112px; height: 112px; display: flex; align-items: center; justify-content: center; background: var(--canvas); border: 1px solid var(--amber); border-radius: 2px; overflow: hidden; }
+.ore-hud .hv-face img { display: block; width: 100%; height: 100%; object-fit: cover; }
+.ore-hud .hv-face b { font-family: "Rajdhani", sans-serif; font-size: 3rem; color: var(--steel); animation: hv-wait 1.8s ease-in-out infinite; }
+.ore-hud .hv-duo .hv-face-who { border-color: var(--steel); border-style: dashed; }
+.ore-hud .hv-duo.is-done .hv-face-who { border-color: var(--green); border-style: solid; animation: hv-arrive .9s ease-out both; }
+.ore-hud .hv-duo.is-done .hv-face { border-color: var(--green); }
+.ore-hud .hv-wire { position: relative; flex: 1 1 auto; max-width: 9rem; height: 4px; margin: 0 .2rem; overflow: visible; }
+.ore-hud .hv-wire svg { display: block; width: 100%; height: 4px; overflow: visible; }
+.ore-hud .hv-wire line { stroke: var(--steel); stroke-width: 2; stroke-dasharray: 7 7; vector-effect: non-scaling-stroke; animation: hv-flow 1.6s linear infinite; opacity: .7; }
+.ore-hud .hv-wire em { position: absolute; top: -2px; left: 0; width: 8px; height: 8px; background: var(--green); border-radius: 2px; opacity: 0; }
+.ore-hud .hv-duo.is-done .hv-wire line { stroke: var(--green); animation-duration: .5s; opacity: 1; }
+.ore-hud .hv-duo.is-done .hv-wire em { animation: hv-spark 1.4s ease-in-out infinite; }
+.ore-hud .hv-duo.is-failed .hv-wire line, .ore-hud .hv-duo.is-expired .hv-wire line, .ore-hud .hv-duo.is-off .hv-wire line { stroke: var(--red); animation: none; }
+@keyframes hv-flow { to { stroke-dashoffset: -14; } }
+@keyframes hv-spark { 0% { left: 0; opacity: 0; } 15% { opacity: 1; } 85% { opacity: 1; } 100% { left: calc(100% - 8px); opacity: 0; } }
+@keyframes hv-wait { 0%, 100% { opacity: .35; } 50% { opacity: 1; } }
+@keyframes hv-arrive { 0% { opacity: 0; transform: scale(.82); } 60% { opacity: 1; transform: scale(1.04); } 100% { transform: scale(1); } }
+@media (prefers-reduced-motion: reduce) { .ore-hud .hv-wire line, .ore-hud .hv-wire em, .ore-hud .hv-face b, .ore-hud .hv-duo.is-done .hv-face-who { animation: none; } }

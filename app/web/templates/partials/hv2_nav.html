@@ -1,0 +1,5 @@
+<nav class="hv-modes" aria-label="Hauling v2">
+  {% for key, href, label in (('board', '/hauling-v2', 'Board'), ('quote', '/hauling-v2?mode=quote', 'Quote & Simulate'), ('ledger', '/hauling-v2/ledger', 'Ledger'), ('setup', '/hauling-v2/setup', 'Setup')) %}
+  <a class="ore-preset small" href="{{ href }}" aria-pressed="{{ 'true' if page == key else 'false' }}">{{ label }}</a>
+  {% endfor %}
+</nav>

@@ -348,7 +348,7 @@ def _strip(quote: pricing.Quote, paid: float | None = None) -> dict:
             "vs_rate_card": quote.vs_rate_card, "fuel": quote.fuel, "floor": quote.floor,
             "profit": (paid if paid else quote.total) - quote.fuel, "rule": quote.rule,
             "paid": paid, "vs_quote": (paid / quote.total - 1) if paid and quote.total else None,
-            "flags": list(quote.flags), "refusal": quote.refusal, "loads": len(quote.loads) or 1,
+            "flags": list(quote.flags), "refusal": pricing.refusal_text(quote.refusal) if quote.refusal else "", "loads": len(quote.loads) or 1,
             "load_class": quote.load_class}
 
 
@@ -535,7 +535,7 @@ def simulate(db: Session, *, kind: str, frm: str = "", to: str = "", m3: float =
 def discord_line(label: str, quote: pricing.Quote) -> str:
     """The quote as one message to paste to a customer: the route, the price, nothing private."""
     if quote.refusal:
-        return f"{label}: {quote.refusal}"
+        return f"{label}: {pricing.refusal_text(quote.refusal)}"
     line = f"**{label}**\nPrice: **{quote.price:,.0f} ISK**"
     if quote.collateral_fee:
         line += f" + {quote.collateral_fee:,.0f} ISK collateral fee = **{quote.total:,.0f} ISK**"

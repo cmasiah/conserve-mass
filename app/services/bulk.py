@@ -485,6 +485,14 @@ async def after_sync(corp_id: int, token: str) -> None:
         except Exception as e:  # noqa: BLE001 — an estimate must never stop the sync
             db.rollback()
             log.info("Courier cost estimates unavailable: %s", e)
+    with session_scope() as db:                    # Hauling v2 Ledger: freeze what just finished
+        try:
+            from app.services.hauling_v2 import ledger
+            if ledger.freeze(db):
+                db.commit()
+        except Exception as e:  # noqa: BLE001 — the Ledger must never stop the sync
+            db.rollback()
+            log.info("Ledger freeze skipped: %s", e)
 
 def _drop_non_hauls(db: Session, contracts: list[Contract]) -> None:
     """Take contracts that aren't haul requests out of their jobs; delete jobs left empty
