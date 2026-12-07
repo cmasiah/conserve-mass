@@ -65,7 +65,7 @@ def test_a_blocked_person_gets_their_message_instead_of_a_quote(served):
 
 def test_a_courier_quote_is_the_engines_price_and_says_nothing_private(served):
     db = served
-    from app.discord_bot import private_embed, quote_embed
+    from app.discord_bot import private_embed, quote_embeds
     from app.models import HaulPriceSnapshot
     from sqlalchemy import select
     got = _ask(db, MEMBER, collateral="7b")
@@ -74,9 +74,13 @@ def test_a_courier_quote_is_the_engines_price_and_says_nothing_private(served):
     lines = dict(got.lines)
     assert lines["Reward"] == f"{quote.total:,.0f} ISK" and lines["Includes collateral fee"] == "10,000,000 ISK"
     assert "Courier to Conserve Mass" in lines["Contract"]
-    shown = quote_embed(got).to_dict()
-    text = str(shown)
-    assert shown["title"] == "Conserve Mass freight quote" and f"{quote.total:,.0f}" in text
+    card, reward = (e.to_dict() for e in quote_embeds(got))
+    text = str(card) + str(reward)
+    assert card["description"].startswith("# A → C-N4OD · ") and card["author"]["name"] == "Conserve Mass"
+    boxes = {f["name"]: f["value"] for f in card["fields"]}
+    assert boxes["Courier to"] == "```Conserve Mass```" and boxes["Collateral"] == "```7,000,000,000```"
+    assert boxes["Collateral fee"] == "10,000,000 ISK" and boxes["Volume"] == "100,000 m³"
+    assert reward["description"] == "## Reward" and reward["fields"][0]["value"] == f"```{quote.total:,.0f}```"
     for secret in ("Fuel", "Profit", "Floor", "Competitor", "Rate card", f"{quote.fuel:,.0f}"):
         assert secret not in text
     mine = {f["name"]: f["value"] for f in private_embed(got).to_dict()["fields"]}
@@ -97,6 +101,20 @@ def test_refusals_errors_bulk_quotes_and_a_customers_own_terms(served):
     quote, _plan = quoting.bulk(db, [("A", 420_000)], "C-N4OD")
     assert bulk.outcome == dq.QUOTE and bulk.quote.price == quote.price and dict(bulk.lines)["Price"] == f"{quote.price:,.0f} ISK"
     assert "Item exchange to Conserve Mass at 0 ISK" in dict(bulk.lines)["Contract"]
+    from app.discord_bot import quote_embeds
+    card, price = (e.to_dict() for e in quote_embeds(bulk))
+    names = {f["name"] for f in card["fields"]}
+    assert "Item exchange to" in names and "Collateral" not in names and price["description"] == "## Price"
+    # a discount strikes the list price through above the real one
+    group = customers.create_group(db, name="Regular")
+    group.discount = 0.1
+    customers.link(db, group, "character", 9001, "Regular")
+    db.flush()
+    cut = _ask(db, MEMBER, collateral="1b")
+    assert cut.quote.list_price > cut.quote.price
+    shown = quote_embeds(cut)[1].to_dict()
+    assert f"~~{cut.quote.list_price:,.0f} ISK~~" in shown["description"] and "−10%" in str(shown["fields"])
+    db.delete(group); db.flush()
     # the linked character's customer group sets the tier and the discount
     group = customers.create_group(db, tier=pricing.TIER_CHERRY)
     customers.link(db, group, "character", 9001, "Regular")

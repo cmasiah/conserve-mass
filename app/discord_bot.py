@@ -183,10 +183,10 @@ class ConserveMassBot(discord.Client):
                 await interaction.followup.send(ans.text, ephemeral=True)
                 return
             if CORP_ICON.exists():                         # top-right thumbnail, sent as an attachment
-                await interaction.followup.send(embed=quote_embed(ans, thumbnail=True),
+                await interaction.followup.send(embeds=quote_embeds(ans, thumbnail=True),
                                                 file=discord.File(CORP_ICON, filename=CORP_ICON.name))
             else:
-                await interaction.followup.send(embed=quote_embed(ans))
+                await interaction.followup.send(embeds=quote_embeds(ans))
             if who["is_owner"]:                            # the margin is for the owner's eyes only
                 await interaction.followup.send(embed=private_embed(ans), ephemeral=True)
 
@@ -222,14 +222,51 @@ class ConserveMassBot(discord.Client):
             await run_quote(interaction, "bulk", pickup_system, destination, volume, None)
 
 
-def quote_embed(ans, thumbnail: bool = False) -> discord.Embed:
-    """A Hauling v2 quote as everyone sees it: the route, the volume, the price. Nothing private."""
-    e = discord.Embed(title="Conserve Mass freight quote", description=f"**{ans.label}**", colour=0xF59E0B)
-    for name, value in ans.lines:
-        e.add_field(name=name, value=value, inline=name not in ("Contract",))
+def quote_embeds(ans, thumbnail: bool = False) -> list[discord.Embed]:
+    """A Hauling v2 quote as everyone sees it: the details card, then the Reward under a big
+    heading. Courier to, Collateral and Reward are code blocks, which Discord gives a copy
+    button, to paste straight into the in-game contract. Nothing private."""
+    q, courier, color = ans.quote, ans.kind == "courier", 0xF1C40F
+    card = discord.Embed(description=f"# {ans.route.frm} → {ans.route.to} · {ans.route.ly:.2f} LY", color=color)
+    card.set_author(name=COURIER_TO)
     if thumbnail:
-        e.set_thumbnail(url=f"attachment://{CORP_ICON.name}")
-    return e
+        card.set_thumbnail(url=f"attachment://{CORP_ICON.name}")
+
+    def row(name: str, text: str, box: bool = False, second: tuple[str, str] | None = None) -> None:
+        """One row of up to two cells (the rest left blank). A copy box too long for a third of
+        the card goes on a full row of its own, so it never wraps."""
+        wide = box and len(text) > BOX_CHARS
+        card.add_field(name=name, value=f"```{text}```" if box else text, inline=not wide)
+        if wide:
+            return
+        if second:
+            card.add_field(name=second[0], value=second[1], inline=True)
+        for _ in range(1 if second else 2):
+            card.add_field(name=BLANK, value=BLANK, inline=True)
+
+    row("Route", f"{ans.route.frm} → {ans.route.to}", second=("Volume", f"{ans.m3:,.0f} m³"))
+    rate = f"{q.price / ans.m3:,.2f} ISK/m³" if ans.m3 else "—"
+    if courier:
+        row("Expiration", "1 week", second=("Days to complete", "7 days"))
+        row("Courier to", COURIER_TO, box=True)
+        row("Collateral", f"{ans.collateral:,.0f}", box=True)
+        row("Rate", rate, second=("Collateral fee", f"{q.collateral_fee:,.0f} ISK"))
+    else:
+        row("Item exchange to", COURIER_TO, box=True)
+        row("Rate", rate, second=("Contract price", "0 ISK"))
+        card.add_field(name="Payment", value="Paid on the return contract", inline=False)
+    card.set_footer(text="Conserve Mass Ops")
+    # The Reward gets a big heading of its own (headings only work in a description, not a field).
+    # With a discount the list price is struck through above it, with a marker below.
+    total = round(q.total)
+    listed = round(q.list_price + q.collateral_fee) if q.list_price else 0
+    off = q.discount and listed > total
+    reward = discord.Embed(description=("## Reward" if courier else "## Price") + (f"\n~~{listed:,} ISK~~" if off else ""),
+                           color=0xE74C3C if off else color)
+    reward.add_field(name=BLANK, value=f"```{total:,}```", inline=len(f"{total:,}") <= BOX_CHARS)
+    if off:
+        reward.add_field(name=BLANK, value=f"🔻 **Discount: −{q.discount * 100:g}% applied**", inline=False)
+    return [card, reward]
 
 
 def private_embed(ans) -> discord.Embed:

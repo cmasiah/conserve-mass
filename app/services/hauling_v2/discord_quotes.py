@@ -34,6 +34,10 @@ class Answer:
     quote: pricing.Quote | None = None
     lines: list[tuple[str, str]] = field(default_factory=list)      # the public reply, label and value
     private: list[tuple[str, str]] = field(default_factory=list)    # for the owner's eyes only
+    kind: str = "courier"
+    route: pricing.Route | None = None
+    m3: float = 0.0
+    collateral: float = 0.0
 
     @property
     def public(self) -> bool:
@@ -129,4 +133,4 @@ def answer(db: Session, *, discord_user_id: int, discord_name: str = "", is_owne
                ("Profit", f"{quote.profit:,.0f}"), ("Tier", tier + (f" · −{discount * 100:g}%" if discount else ""))]
     if record:
         snapshots.record(db, quote, label=f"{label} · Discord {discord_name or discord_user_id}"[:160], source="quote")
-    return Answer(QUOTE, "", label, quote, lines, private)
+    return Answer(QUOTE, "", label, quote, lines, private, kind=kind, route=route, m3=m3, collateral=value)
