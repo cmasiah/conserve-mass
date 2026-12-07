@@ -141,10 +141,13 @@ The current hauling pages keep working unchanged until the new screen replaces t
 ### Letting customers ask the bot for quotes (optional)
 By default the freight commands answer only you. To open them to alliance members:
 1. **A second EVE application.** At https://developers.eveonline.com/applications create another application with **no scopes**. Its only job is to tell the app which character signed in; no token is kept.
-2. **A public address for one page.** Customers sign in on `/link`, so that page must be reachable from the internet. Point a tunnel (for example Cloudflare Tunnel) at the app and use its hostname as `LINK_BASE_URL`. Set the second application's Callback URL to `LINK_BASE_URL` + `/link/callback`.
+2. **A public address for one page.** Customers sign in on `/link`, so that page must be reachable from the internet. With Cloudflare Tunnel (needs a domain on Cloudflare):
+   - Cloudflare dashboard → **Networking → Tunnels → Create a tunnel**, and run the `cloudflared` connector it gives you on the server (on Unraid: the `cloudflared` container from Community Applications, with the tunnel token).
+   - On the tunnel's **Routes** tab → **Add route → Published application**. Hostname: a subdomain such as `link` on your domain. Service URL: `http://<the server's LAN address>:<the app's web port>`. Leave **Path** empty and leave the HTTP Host Header setting alone.
+   - Use `https://<that hostname>` as `LINK_BASE_URL`, and set the second application's Callback URL to `LINK_BASE_URL` + `/link/callback`.
 3. In the app's `.env` set `LINK_CLIENT_ID`, `LINK_CLIENT_SECRET`, `LINK_BASE_URL` and `DISCORD_FREIGHT_PUBLIC=true`, then restart.
 
-What is exposed: requests that arrive under the `LINK_BASE_URL` hostname get the link page, its sign-in callback and the stylesheet, fonts and icon it needs. Every other address answers 404 under that hostname, even if the tunnel forwards everything. Your normal address is unchanged and still needs no internet access.
+What is exposed: requests that arrive under the `LINK_BASE_URL` hostname get the link page, its sign-in callback and the stylesheet, fonts and icon it needs. Every other address answers 404 under that hostname, even if the tunnel forwards everything. The same holds for anything that arrives through Cloudflare under a name other than your `BASE_URL` hostname. You can see the page before setting any of this up: **Setup → Quote blocks → Preview link page**. Your normal address is unchanged and still needs no internet access.
 
 How it goes for a customer: they run `/link` in Discord and get a private sign-in address good for 15 minutes; they sign in with EVE; the app stores their character, corporation and alliance against their Discord account. From then on `/freight` answers them if their alliance is one you serve (Setup → Map lists → Alliance IDs served; your own alliance when left empty) or you marked their customer group Trusted. Their price tier and discount come from the customer group their character is linked to on the Setup page.
 

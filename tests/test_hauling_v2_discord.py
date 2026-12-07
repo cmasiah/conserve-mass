@@ -157,6 +157,9 @@ def test_the_link_page_signs_a_customer_in_without_a_login_and_stores_who_they_a
     db.commit()
     done = anon.get("/link/callback", params={"code": "abc", "state": token})
     assert done.status_code == 200 and "LINKED" in done.text and "Regular" in done.text
+    # the character's portrait joins Conserve Mass, straight from CCP (the app's own image route isn't public)
+    assert 'class="hv-duo is-done"' in done.text and "https://images.evetech.net/characters/9001/portrait?size=256" in done.text
+    assert 'class="hv-duo is-start"' in page.text and "/img/" not in done.text
     db.expire_all()
     row = db.get(HaulDiscordUser, 424242)
     assert (row.character_id, row.character_name, row.corporation_id, row.alliance_id) == (9001, "Regular", 5001, 99000001)
@@ -187,3 +190,32 @@ def test_the_public_address_shows_the_link_page_and_nothing_else(db, link_on):
     assert outside.post("/hauling-v2/jam", data={"system_id": 1}).status_code == 404
     inside = TestClient(app)                                                # the app's own address is untouched
     assert inside.get("/login").status_code == 200 and inside.get("/healthz").status_code == 200
+    # a tunnel that rewrites the host name still can't open the app: Cloudflare's own headers give it away
+    rewritten = TestClient(app, base_url="http://some-other-name:8000", headers={"cf-ray": "abc", "cf-connecting-ip": "203.0.113.9"})
+    assert rewritten.get("/login").status_code == 404 and rewritten.get("/link", params={"t": token}).status_code == 200
+    proxied_own = TestClient(app, headers={"cf-ray": "abc"}, base_url="http://localhost:8000")   # your own address behind Cloudflare
+    assert proxied_own.get("/login").status_code == 200
+
+
+def test_the_owner_can_preview_the_link_page_without_setting_linking_up(db):
+    from fastapi.testclient import TestClient
+
+    from app.main import app
+    from tests.test_assets import client as _client  # noqa: F401
+    anon = TestClient(app)
+    assert anon.get("/hauling-v2/link-preview", follow_redirects=False).status_code == 303      # signed in only
+    from starlette.requests import Request
+
+    async def login(request: Request):
+        request.session["user"] = {"character_id": 2112000001, "name": "Boss"}
+        return {}
+    app.add_api_route("/__test/login-preview", login)
+    try:
+        anon.get("/__test/login-preview")
+        start = anon.get("/hauling-v2/link-preview").text
+        assert "PREVIEW" in start and 'href="/hauling-v2/link-preview?state=done"' in start and "is-start" in start
+        done = anon.get("/hauling-v2/link-preview?state=done").text
+        assert "LINKED" in done and "Boss" in done and "characters/2112000001/portrait" in done and "is-done" in done
+        assert "Preview link page" in anon.get("/hauling-v2/setup").text and "LINKING OFF" in anon.get("/hauling-v2/setup").text
+    finally:
+        app.router.routes[:] = [r for r in app.router.routes if getattr(r, "path", "") != "/__test/login-preview"]

@@ -104,17 +104,24 @@ class LinkHostOnly:
         self.inner = inner
 
     @staticmethod
-    def public_host() -> str | None:
+    def hosts() -> tuple[str | None, str | None]:
+        """(the public link host, the app's own host); the first is None when linking has no
+        address of its own."""
         from urllib.parse import urlparse
         s = get_settings()
         link, own = urlparse(s.link_base_url).hostname, urlparse(s.base_url).hostname
-        return link.lower() if link and link != own else None
+        return (link.lower() if link and link != own else None), (own.lower() if own else None)
 
     async def __call__(self, scope, receive, send):
-        if scope["type"] == "http" and (host := self.public_host()):
-            asked = dict(scope.get("headers") or []).get(b"host", b"").decode("latin-1").split(":")[0].lower()
+        link, own = self.hosts() if scope["type"] == "http" else (None, None)
+        if link:
+            headers = dict(scope.get("headers") or [])
+            asked = headers.get(b"host", b"").decode("latin-1").split(":")[0].lower()
+            # Also anything that came in through Cloudflare and wasn't addressed to the app's
+            # own name: a tunnel set up to rewrite the host must not open the rest of the app.
+            outside = asked == link or ((b"cf-ray" in headers or b"cf-connecting-ip" in headers) and asked != own)
             path = scope.get("path", "")
-            if asked == host and not (path == "/link" or path.startswith("/link/") or path.startswith(self.OPEN)):
+            if outside and not (path == "/link" or path.startswith("/link/") or path.startswith(self.OPEN)):
                 await send({"type": "http.response.start", "status": 404,
                             "headers": [(b"content-type", b"text/plain; charset=utf-8")]})
                 await send({"type": "http.response.body", "body": b"Not found"})

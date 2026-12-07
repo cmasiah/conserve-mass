@@ -49,4 +49,4 @@ async def callback(request: Request, code: str = "", state: str = "", db: Sessio
     corp_id, alliance_id = await linking.affiliation(character_id)
     linking.store(db, who[0], who[1], character_id, name, corp_id, alliance_id)
     db.commit()
-    return _page(request, state="done", character=name, discord_name=who[1])
+    return _page(request, state="done", character=name, character_id=character_id, discord_name=who[1])

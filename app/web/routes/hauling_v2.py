@@ -9,6 +9,7 @@ from fastapi import APIRouter, Depends, Form, HTTPException, Request
 from fastapi.responses import RedirectResponse
 from sqlalchemy.orm import Session
 
+from app.config import get_settings
 from app.db import get_db
 from app.models import BulkJob, Character, Contract, HaulCompetitorQuote, HaulCustomerGroup, MapSystem
 from app.security import require_csrf, require_user
@@ -310,6 +311,20 @@ def sim_unpin(request: Request, csrf: str = Form(""), sim_id: int = Form(...), d
     return _back("/hauling-v2")
 
 
+# ------------------------------------------------------------------ the link page, previewed
+
+@router.get("/link-preview")
+def link_preview(request: Request, state: str = "start"):
+    """What a customer sees on the public link page, shown to the owner with their own
+    character. Nothing is linked and no sign-in happens: it is the page, not the flow."""
+    from app.web.templating import templates
+    user = request.session.get("user") or {}
+    ctx = {"state": "done" if state == "done" else "start", "preview": True, "discord_name": "you#0001",
+           "character": user.get("name") or "Your character", "character_id": user.get("character_id"),
+           "next_url": "/hauling-v2/link-preview?state=done", "token": ""}
+    return templates.TemplateResponse(request, "hv2_link.html", ctx)
+
+
 # ------------------------------------------------------------------ live data
 
 @router.get("/live")
@@ -374,7 +389,8 @@ def setup_page(request: Request, db: Session = Depends(get_db)):
     return render(request, "hauling_v2_setup.html", page="setup", settings=s, groups=setup.groups(db),
                   tiers=setup.TIERS, names=setup.known_names(db), discord=setup.discord_users(db),
                   fleet=_fleet_rows(db, s), form=setup.pricing_form(s), quotes=setup.competitor_quotes(db),
-                  lists=setup.lists(db), hms=_hms, short=_short, low_under=fuel.low_under(db))
+                  lists=setup.lists(db), hms=_hms, short=_short, low_under=fuel.low_under(db),
+                  link_ready=get_settings().link_ready)
 
 
 def _setup(anchor: str = "") -> RedirectResponse:

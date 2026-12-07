@@ -11,16 +11,24 @@
 </head>
 <body class="ore-hud hv-link">
   <main class="hv-link-box">
-    <img src="/static/icon.png?v={{ ASSET_V }}" alt="" width="72" height="72">
+    {# The character on one side, Conserve Mass on the other, and the line between them:
+       waiting until the sign-in is done, then flowing. #}
+    <div class="hv-duo is-{{ state }}" aria-hidden="true">
+      <span class="hv-face hv-face-who">{% if state == 'done' and character_id %}<img src="https://images.evetech.net/characters/{{ character_id }}/portrait?size=256" alt="" width="112" height="112" referrerpolicy="no-referrer">{% else %}<b>?</b>{% endif %}</span>
+      <span class="hv-wire"><svg viewBox="0 0 100 4" preserveAspectRatio="none"><line x1="0" y1="2" x2="100" y2="2"/></svg><em></em></span>
+      <span class="hv-face"><img src="/static/icon.png?v={{ ASSET_V }}" alt="" width="112" height="112"></span>
+    </div>
     <h1>Conserve Mass</h1>
     <span class="ore-sub">Jump freight · Fountain</span>
+    {% if preview %}<span class="hv-pill hv-pill-expected">PREVIEW · ONLY YOU SEE THIS</span>{% endif %}
     {% if state == 'start' %}
     <div class="hv-facts"><span><i>Discord account</i><b>{{ discord_name or 'yours' }}</b></span><span><i>Asks for</i><b>Your character's name only</b></span></div>
-    <a class="ore-preset hv-go" href="/link/start?t={{ token | urlencode }}">Sign in with EVE Online</a>
+    <a class="ore-preset hv-go" href="{{ next_url or ('/link/start?t=' ~ (token | urlencode)) }}">Sign in with EVE Online</a>
     {% elif state == 'done' %}
     <span class="hv-pill hv-pill-ok">LINKED</span>
     <div class="hv-facts"><span><i>Character</i><b>{{ character }}</b></span><span><i>Discord account</i><b>{{ discord_name or 'yours' }}</b></span></div>
     <span class="ore-sub">Back to Discord · /freight</span>
+    {% if preview %}<a class="ore-preset small" href="/hauling-v2/link-preview">Preview again</a>{% endif %}
     {% elif state == 'off' %}
     <span class="hv-pill hv-pill-cap">LINKING IS OFF</span>
     {% elif state == 'failed' %}
