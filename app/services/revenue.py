@@ -106,35 +106,6 @@ def moved(db: Session, since: datetime | None = None) -> tuple[float, float]:
     return m3, value
 
 
-def summarize(rows: list[Line]) -> dict:
-    by_kind: dict[str, dict] = {}
-    by_customer: dict[str, dict] = {}
-    for r in rows:
-        k = by_kind.setdefault(r.kind, {"count": 0, "isk": 0.0, "m3": 0.0})
-        k["count"] += 1
-        k["isk"] += r.isk
-        k["m3"] += r.m3
-        c = by_customer.setdefault(r.customer, {"count": 0, "isk": 0.0, "id": r.customer_id})
-        c["count"] += 1
-        c["isk"] += r.isk
-    total = sum(r.isk for r in rows)
-    customers = sorted(by_customer.items(), key=lambda kv: -kv[1]["isk"])
-    return {"total": total, "by_kind": by_kind, "customers": customers}
-
-
-def fuel_cost(db: Session, since: datetime | None = None) -> float:
-    """Jump fuel booked from the trips you marked done in the haul planner, priced at
-    Jita buy when they were booked. An estimate: couriers flown outside the planner
-    aren't in it."""
-    from sqlalchemy import func
-
-    from app.models import BulkCost
-    q = select(func.coalesce(func.sum(BulkCost.fuel_isk), 0))
-    if since is not None:
-        q = q.where(BulkCost.at >= since)
-    return float(db.scalar(q) or 0)
-
-
 def daily(db: Session, now: datetime, days: int = 30) -> list[dict]:
     """Per day for the last `days` days (the last one is today): m³ delivered and ISK
     earned, from the same events the dashboard totals count."""
@@ -161,3 +132,4 @@ def daily(db: Session, now: datetime, days: int = 30) -> list[dict]:
         for d in out:
             d[key + "_pct"] = round(100 * d[key] / peak)
     return out
+

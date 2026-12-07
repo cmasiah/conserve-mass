@@ -52,45 +52,6 @@ def _job_shares(db: Session, stops: list[tuple[int, float]], job_ids: list[int],
     return out
 
 
-def record_trip(db: Session, kind: str, fuel_by_type: dict[str, int], jumps: int,
-                stops: list[tuple[int, float]], job_ids: list[int], note: str | None = None,
-                courier_ids: list[int] | None = None, custom: dict | None = None) -> list[BulkCost]:
-    """Book a flown trip's cost against what it carried: bulk jobs, couriers (a row per
-    contract) or a one-off run (no contract). A trip home (no cargo) is split between the
-    session's jobs and couriers by their size."""
-    p = price_breakdown(db, {"fuel_by_type": fuel_by_type, "jumps": jumps}, 0, 0)
-    shares = _job_shares(db, stops, job_ids, courier_ids, custom)
-    # A booked trip replaces the automatic estimate made when the courier completed.
-    for cid in {ident for (what, ident) in shares if what == "courier"}:
-        for old in db.scalars(select(BulkCost).where(BulkCost.contract_id == cid, BulkCost.kind == "auto")):
-            db.delete(old)
-    if not shares:                                  # the leg home: by size
-        for j in (db.get(BulkJob, i) for i in job_ids):
-            if j is not None and j.m3:
-                shares[("job", j.id)] = {"m3": j.m3, "value": 0.0}
-        for c in (db.get(Contract, i) for i in (courier_ids or [])):
-            if c is not None and c.volume_m3:
-                shares[("courier", c.contract_id)] = {"m3": c.volume_m3, "value": 0.0}
-        if custom and custom.get("sys") and float(custom.get("m3") or 0):
-            shares[("custom", 0)] = {"m3": float(custom["m3"]), "value": 0.0}
-        if not shares and custom and custom.get("sys"):
-            shares[("custom", 0)] = {"m3": 1.0, "value": 0.0}
-    total_m3 = sum(r["m3"] for r in shares.values()) or 1
-    rows = []
-    for (what, ident), r in shares.items():
-        f = r["m3"] / total_m3
-        row = BulkCost(job_id=ident if what == "job" else None,
-                       contract_id=ident if what == "courier" else None,
-                       at=utcnow(), kind=kind, m3=r["m3"] if kind == "trip" else 0.0,
-                       value=r["value"], jumps=round(jumps * f),
-                       fuel_isk=p["fuel_isk"] * f, time_isk=p["time_isk"] * f,
-                       risk_isk=p["risk_pct"] / 100 * r["value"], note=note)
-        db.add(row)
-        rows.append(row)
-    db.flush()
-    return rows
-
-
 def spent(job: BulkJob) -> dict:
     rows = job.costs
     return {"rows": rows, "total": sum(r.total for r in rows),
@@ -162,7 +123,6 @@ def auto_estimate_couriers(db: Session, limit: int = 5, days: int = 60) -> int:
     """Couriers that finished without a booked trip get an estimated cost: you jump from
     home to the pickup, deliver, and jump home, with the first ready JF. Booked as kind
     "auto"; pressing Trip done in the haul planner replaces it. Returns how many it made."""
-    from app.models.couriers import FINISHED_EX  # noqa: F401  (statuses: see customers.FINISHED)
     from app.services import bulk, jump as jsvc
     from app.services import haul_plan as hp
     from app.services.customers import FINISHED
@@ -219,3 +179,4 @@ def auto_estimate_couriers(db: Session, limit: int = 5, days: int = 60) -> int:
             made += 1
     db.flush()
     return made
+

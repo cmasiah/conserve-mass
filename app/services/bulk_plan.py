@@ -65,10 +65,6 @@ def fits(p: Profile) -> list[Fit]:
     return out
 
 
-def empty_fit(p: Profile) -> Fit:
-    return fits(p)[0]
-
-
 def smallest_fit(p: Profile, m3: float) -> Fit:
     opts = fits(p)
     return next((f for f in opts if f.cap + 1e-6 >= m3), opts[-1])
@@ -112,15 +108,6 @@ def pricing_settings(db) -> dict[str, float]:
     return out
 
 
-def save_pricing(db, isk_per_jump: float, risk_pct: float) -> None:
-    from app.models import Setting
-    for k, v in (("isk_per_jump", max(0.0, isk_per_jump)), ("risk_pct", max(0.0, min(100.0, risk_pct)))):
-        key = PRICING_KEYS[k][0]
-        row = db.get(Setting, key) or Setting(key=key, value="0")
-        row.value = str(v)
-        db.merge(row)
-
-
 def price_breakdown(db, totals: dict, value: float, m3: float) -> dict:
     """Cost of a tour (fuel at Jita buy + your ISK per jump + a risk share of the cargo
     value) and suggested charges at each markup."""
@@ -141,3 +128,4 @@ def price_breakdown(db, totals: dict, value: float, m3: float) -> dict:
             "ladder": [{"pct": pct, "charge": total * (1 + pct / 100),
                         "per_m3": total * (1 + pct / 100) / m3 if m3 else 0} for pct in LADDER],
             **s}
+

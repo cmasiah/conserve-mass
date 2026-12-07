@@ -212,18 +212,6 @@ def test_exposure_and_hauled_across_couriers_and_bulk(client, seeded):
     e = exposure.summary(seeded, utcnow())
     assert e.now == 3e9 and e.hauled_all == 47e9
 
-    dash = client.get("/hauling").text
-    assert 'hud-l">Exposure<' in dash and "value</span>" in dash and "hud-bar" in dash
-    assert "/hauling/revenue" in dash and "all time" in dash
-    for what in ("exposure", "delivered", "moved", "collateral"):
-        assert f"/hauling/breakdown?what={what}" in dash
-    # Drill-downs: what each number is made of.
-    page = client.get("/hauling/breakdown?what=exposure").text
-    assert "/contracts/10" in page and "3.00B" in page and "/contracts/11" not in page
-    page = client.get("/hauling/breakdown?what=collateral&period=all").text
-    assert "/contracts/11" in page and "/contracts/bulk/" in page and "47.00B" in page
-    page = client.get("/hauling/breakdown?what=moved").text
-    assert "/contracts/11" in page
     cust = client.get(f"/hauling-v2/customer/{ISSUER}").text          # the record opens from the Ledger
     assert "Collateral carried" in cust and "In hand now" in cust and "<html" not in cust
     lst = client.get("/hauling-v2/ledger").text    # a bulk-only customer is listed
@@ -273,12 +261,6 @@ def test_dashboard_counts_bulk_work_and_new_sticker(client, seeded):
     _store(seeded, [bulk_raw(1, 5001, 30), bulk_raw(2, 5002, 20)])
     bulk.assign_jobs(seeded, list(seeded.scalars(select(Contract))))
     seeded.commit()
-    dash = client.get("/hauling").text
-    assert "2 bulk</span>" in dash and "Bulk jobs" in dash and "1 new" in dash
-    assert "open courier contracts hidden" not in dash      # not a blocked-issuer count
-    assert "hud-bars" in dash
-    assert "m³ hauled" in dash and "ISK reward" in dash
-    assert "Exposure, last 30 days" not in dash and "Profit" in dash and "Reward 30d" in dash
     tabs = client.get("/contracts").text
     assert "Waiting to accept" in tabs
 
@@ -436,26 +418,6 @@ def _sis_job_with_items(db, monkeypatch, return_items):
     asyncio.run(bulk.after_sync(CORP, "tok"))
 
 
-def test_revenue_page_lists_every_item(client, seeded):
-    from app.models import BulkJob, Contract
-    from app.services import bulk
-    now = datetime.now(timezone.utc)
-    _store(seeded, [raw_contract(contract_id=11, status="finished", reward=30e6, collateral=2e9,
-                                 date_accepted=_iso(now - timedelta(days=2)),
-                                 date_completed=_iso(now - timedelta(days=1)))])
-    _store(seeded, [bulk_raw(1, 5001, 60 * 24 * 2, status="finished",
-                             date_completed=_iso(now - timedelta(days=2)))])
-    bulk.assign_jobs(seeded, list(seeded.scalars(select(Contract).where(
-        Contract.type == "item_exchange"))))
-    job = seeded.scalars(select(BulkJob)).one()
-    job.status, job.delivered_at, job.agreed_reward_isk, job.paid_at = "delivered", now, 2.32e9, now
-    seeded.commit()
-    page = client.get("/hauling/revenue").text
-    assert "Every item counted" in page and "Bulk · paid on return" in page
-    assert "2.35B" in page or "2,350,000,000" in page or "2.35b" in page.lower()
-    assert client.get("/hauling/revenue?days=0").status_code == 200
-
-
 def test_affiliation_lookup_skips_non_characters_and_isolates_bad_ids(monkeypatch, db):
     """ESI rejects the whole affiliation request if any id isn't a character."""
     from app.esi import client as esi
@@ -496,42 +458,7 @@ def test_job_is_named_after_the_requesters_corporation(client, seeded, monkeypat
     assert "<h1>Gotime Industries</h1>" in page and "via Gotime 3" in page
 
 
-
-
-def test_dashboard_rolling_30_days_gross_profit_and_customer_volume(client, seeded):
-    from app.models import BulkCost, BulkJob, Contract
-    from app.services import bulk, exposure, revenue
-    from app.db import utcnow
-    now = utcnow()
-    _map(seeded)
-    # A courier delivered 20 days ago still counts (a calendar month would have reset).
-    _store(seeded, [raw_contract(contract_id=11, status="finished", collateral=2e9, reward=1e8, volume=1000,
-                                 date_accepted=_iso(now - timedelta(days=21)),
-                                 date_completed=_iso(now - timedelta(days=20)))])
-    seeded.commit()
-    assert exposure.summary(seeded, now).hauled_30d == 2e9
-    # Fuel booked from a flown trip is taken off the reward for gross profit.
-    _store(seeded, [bulk_raw(1, 5001, 30, status="finished", date_completed=_iso(now - timedelta(days=2)))])
-    bulk.assign_jobs(seeded, list(seeded.scalars(select(Contract).where(Contract.type == "item_exchange"))))
-    job = seeded.scalars(select(BulkJob)).one()
-    job.status, job.delivered_at = "delivered", now - timedelta(days=1)
-    seeded.add(BulkCost(job_id=job.id, at=now - timedelta(days=1), fuel_isk=30e6, kind="trip"))
-    seeded.commit()
-    assert revenue.fuel_cost(seeded, now - timedelta(days=30)) == 30e6
-    days = revenue.daily(seeded, now)
-    assert len(days) == 30 and days[-1]["day"].date() == now.date()
-    assert sum(d["m3"] for d in days) >= 1000 and sum(d["isk"] for d in days) >= 1e8
-    dash = client.get("/hauling").text
-    assert "Profit" in dash and "margin" in dash and "no fuel" not in dash and "value</span>" in dash
-    assert "this month" not in dash
-    # Customers: bulk volume counts, and the failed / withdrawn columns are gone.
-    lst = client.get("/hauling-v2/ledger").text
-    assert "m³ hauled" in lst and ">Withdrawn<" not in lst
-    per = exposure.per_customer(seeded)[ISSUER]
-    assert per["bulk_moved_m3"] == job.m3 > 0
-
-
-def test_finished_job_ticks_its_pickups_and_dashboard_shows_the_stage(client, seeded):
+def test_finished_job_ticks_its_pickups_and_its_page_shows_the_stage(client, seeded):
     from app.models import Contract
     from app.services import bulk, hauls
     from app.db import utcnow
@@ -548,7 +475,7 @@ def test_finished_job_ticks_its_pickups_and_dashboard_shows_the_stage(client, se
     assert hauls.auto_clear(seeded, job) == 0                                # only once
     job.status = "hauling"
     seeded.commit()
-    assert hauls.STAGES[hauls.summary(seeded, job)["stage"]] in client.get("/hauling").text
+    assert hauls.STAGES[hauls.summary(seeded, job)["stage"]] in client.get(f"/contracts/bulk/{job.id}").text
 
 
 def test_inbox_keeps_the_filter_tabs(client, seeded):
@@ -557,14 +484,11 @@ def test_inbox_keeps_the_filter_tabs(client, seeded):
     assert "?view=active&kind=courier" in page
 
 
-def test_jump_planner_marks_the_missing_system_instead_of_an_error(client, seeded):
-    page = client.get("/jump?tab=route&frm=Jita").text
-    assert "Pick both" not in page and 'class="req-f is-missing"' in page and "*Required" in page
-    assert page.index("is-missing") > page.index('name="frm"') - 200 and 'name="frm" value="Jita"' in page
-
-
 def test_the_job_record_lists_stations_with_a_done_button():
     from pathlib import Path
     html = Path("app/web/templates/hauling_v2_job.html").read_text()
     stations = html.split('id="pickups"')[1].split("</section>")[0]
     assert "Done?" in stations and "/pickup" in stations and "/drop" in stations and "data-nosort" in stations
+
+
+

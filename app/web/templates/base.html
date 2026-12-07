@@ -69,7 +69,6 @@
 
     {% set in_hauling = p.startswith('/hauling') or p.startswith('/contracts') or p.startswith('/jump') %}
     {% call section('hauling', 'Hauling Services', 'hauling', in_hauling, contracts_waiting()) %}
-      {{ item('/hauling', 'Dashboard', 'dashboard', p == '/hauling' or p.startswith('/hauling/')) }}
       {{ item('/hauling-v2', 'Command Center', 'jump', p.startswith('/hauling-v2')) }}
       {% set waiting = contracts_waiting() %}
       {{ item('/contracts', 'Contracts', 'contracts', p.startswith('/contracts'),

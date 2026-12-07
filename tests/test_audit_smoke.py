@@ -9,8 +9,7 @@ import pytest
 
 from tests.test_characters import client  # noqa: F401 (fixture)
 from tests.test_db_locking import seeded  # noqa: F401 (fixture)
-from tests.test_bulk_plan import nomad
-from tests.test_haul_plan import _stop, _world
+from tests.test_haul_plan import _world
 
 PUBLIC = {"/healthz", "/login", "/auth/login", "/auth/callback", "/logout",
           "/link", "/link/start", "/link/callback"}      # the customer link page (Hauling v2)
@@ -163,53 +162,6 @@ def test_material_rounding_and_zero_edges():
     assert ship_cost({}, 1000, 1e9) == 0.0
     assert calc.job_quantity(9, 10, 0.9) == 81 and calc.job_quantity(1, 3, 0.9) == 3     # never under 1 per run
     assert calc.job_quantity(5, 0, 0.9) == 0 and calc.job_quantity(0, 5, 0.9) == 0
-
-
-def test_bulk_job_quote_runs(db):
-    """quote_bulk_job used to call a function that no longer exists."""
-    from app.services import jf_pricing as jp
-    _world(db)
-    out = jp.quote_bulk_job(db, [("D", 100_000.0)], "C-N4OD", home="AC2E-3")
-    assert out is None or "error" in out or out.get("quote") is not None
-    assert jp.quote_bulk_job(db, [("Nowhere", 1.0)], "C-N4OD", home="AC2E-3") in (
-        None, {"error": "Unknown pickup: Nowhere."})
-
-
-def test_the_other_split_is_priced(db, monkeypatch):
-    """The equal-trips comparison used to raise NameError the moment it had something to say."""
-    from app.services import bulk_plan, haul_plan as hp, prices
-    from app.web.routes import hauls as routes
-    _world(db)
-    monkeypatch.setattr(prices, "jita_buy", lambda _db, ids: {i: 1_000.0 for i in ids})
-    opts = hp.Options(stops=[_stop(11, 5, "D", 500_000)], dest_id=4, pilots=[nomad("A", 1)],
-                      start={1: 4})
-    data = hp.plan_multi(db, opts)
-    price = bulk_plan.price_breakdown(db, data["totals"], 0, 500_000)
-    alt = routes._split_alternative(db, opts, data, price, 0, 500_000)
-    assert alt is not None and alt["title"] == "Equal trips" and alt["trips"].count("m³") == 2
-    assert alt["now_cost"] == price["total"] and alt["cost"] != alt["now_cost"]
-    assert alt["saves"] == pytest.approx(alt["now_cost"] - alt["cost"])
-    # the same question asked from the other side gives the opposite answer
-    from dataclasses import replace
-    even = replace(opts, even=True)
-    data2 = hp.plan_multi(db, even)
-    back = routes._split_alternative(db, even, data2, bulk_plan.price_breakdown(db, data2["totals"], 0, 500_000),
-                                     0, 500_000)
-    assert back["title"] == "Fill each trip first" and back["saves"] == pytest.approx(-alt["saves"])
-
-
-def test_the_other_split_reaches_the_plan_page(client, seeded, monkeypatch):
-    """...and its answer was never handed to the template, so the card could not show."""
-    from app.web.routes import hauls as routes
-    from tests.test_haul_plan import _planner_world
-    job = _planner_world(seeded, monkeypatch)
-    plain = client.get(f"/hauls/plan?job={job.id}").text
-    assert "Trip 1" in plain and "Use this split" not in plain        # one small trip: nothing to compare
-    monkeypatch.setattr(routes, "_split_alternative", lambda *a, **k: {
-        "title": "Equal trips", "trips": "250,000 m³ + 250,000 m³", "cost": 9e6, "now_cost": 1e7,
-        "saves": 1e6, "minutes": 50, "now_minutes": 61})
-    page = client.get(f"/hauls/plan?job={job.id}").text
-    assert "Equal trips" in page and "Use this split" in page and "1h 1m" in page
 
 
 # ------------------------------------------------------------------ ESI client
@@ -391,20 +343,6 @@ def test_the_index_migration_matches_the_models_and_reverses(tmp_path):
     assert set(wanted) <= indexes()
 
 
-def test_saved_quotes_with_a_volume_still_load_their_fees(db):
-    """A quote saved with its m3 is a four-value row; reading the fees as three values
-    crashed the Haul planner for as long as one was saved."""
-    from app.services import jf_pricing as jp
-    jp.save_competitor_route(db, "Aaa-1", "Bbb-2", 90_000_000, volume=288_000)
-    jp.save_competitor_route(db, "Ccc-3", "Ddd-4", 50_000_000)
-    db.commit()
-    fees = jp.route_fee_map(db)
-    assert fees[jp._rk("aaa-1", "BBB-2")] == 90_000_000
-    assert fees[jp._rk("Ccc-3", "ddd-4")] == 50_000_000
-    assert jp.route_volume_map(db)[jp._rk("Aaa-1", "Bbb-2")] == 288_000
-    assert len(fees) >= len(jp.COMPETITOR_ROUTES) + 2
-
-
 def test_tracked_competitor_quotes_carry_their_volume_and_real_system_names():
     from app.services import jf_pricing as jp
     fees, vols = jp.route_fee_map(), jp.route_volume_map()
@@ -414,3 +352,5 @@ def test_tracked_competitor_quotes_carry_their_volume_and_real_system_names():
         assert vols[jp._rk(a, b)] == 250_000
     assert jp._rk("9-VO0Q", "NDH-NV") in fees and jp._rk("9-VOOQ", "NDH-NV") not in fees   # zero, not O
     assert len(jp.COMPETITOR_POINTS) == 5      # tracking only: the distance model's points are unchanged
+
+

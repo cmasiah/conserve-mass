@@ -25,7 +25,7 @@ from app.db import session_scope, utcnow
 from app.esi import client as esi
 from app.models import (
     MapGate,
-    Asset, Character, CharacterSkill, Contract, EntityName, JumpPilot, Location,
+    Asset, Character, CharacterSkill, EntityName, JumpPilot,
     MapSystem, Setting, TypeInfo,
 )
 from app.services import memo
@@ -1060,33 +1060,6 @@ async def gate_paths(origins: list[int], dest: int) -> dict[int, list[int]]:
     return dict(await asyncio.gather(*(one(o) for o in origins)))
 
 
-async def gate_counts(origins: list[int], dest: int) -> dict[int, int]:
-    """Gate jumps from each candidate to the destination."""
-    return {o: (len(p) - 1 if p else 99) for o, p in (await gate_paths(origins, dest)).items()}
-
-
-async def plan_trip_leg(db: Session, a: MapSystem, b: MapSystem, p: Profile) -> "Route":
-    """One direction, fitted as `p`; for a high-sec end, also the gates from the landing."""
-    paths = None
-    if not can_cyno(b):
-        cands = landing_candidates(db, b, graph(db))
-        paths = await gate_paths([c.system_id for c in cands], b.system_id)
-    # Only candidates with a known gate path count; unknown ones sort last, shown as "?".
-    gates = {o: len(x) - 1 for o, x in (paths or {}).items() if x} or None
-    r = plan_route(db, a.system_id, b.system_id, p, gates)
-    if r.landing and paths:
-        r.gate_path = paths.get(r.landing.system_id) or []
-    return r
-
-
-TRIPS = {
-    "loaded": ("One way, loaded", "loaded", None),
-    "empty": ("One way, empty", "empty", None),
-    "empty_loaded": ("Out empty, back loaded", "empty", "loaded"),
-    "loaded_empty": ("Out loaded, back empty", "loaded", "empty"),
-}
-
-
 def trip_steps(legs: list[tuple[str, str, "Route"]]) -> list[dict]:
     """Step-by-step: each jump (with where the cyno has to be), then any gates."""
     steps = []
@@ -1137,92 +1110,6 @@ def find_system(db: Session, text: str) -> MapSystem | None:
 
 
 # ------------------------------------------------------------------ courier lanes
-
-@dataclass
-class Trip:
-    contracts: list[Contract]
-    volume: float
-    reward: float
-    collateral: float
-
-
-@dataclass
-class Lane:
-    start: MapSystem
-    end: MapSystem
-    contracts: list[Contract]
-    route: Route | None = None
-    trips: list[Trip] = field(default_factory=list)
-    unfit: list[Contract] = field(default_factory=list)   # too big / too much collateral
-
-    @property
-    def reward(self) -> float:
-        return sum(c.reward_isk or 0 for c in self.contracts)
-
-    @property
-    def volume(self) -> float:
-        return sum(c.volume_m3 or 0 for c in self.contracts)
-
-    @property
-    def collateral(self) -> float:
-        return sum(c.collateral_isk or 0 for c in self.contracts)
-
-    @property
-    def per_jump(self) -> float:
-        """ISK per jump flown for the first (best) trip: what the ranking uses."""
-        if not self.trips or not self.route or self.route.error:
-            return 0.0
-        return self.trips[0].reward / max(1, self.route.jumps)
-
-
-def pack(contracts: list[Contract], cargo: float, max_collateral: float | None) -> tuple[list[Trip], list[Contract]]:
-    """Fill trips best-paying-per-m3 first, within cargo and the collateral limit."""
-    def fits(c):
-        return (c.volume_m3 or 0) <= cargo and (not max_collateral or (c.collateral_isk or 0) <= max_collateral)
-    ok = sorted((c for c in contracts if fits(c)),
-                key=lambda c: -((c.reward_isk or 0) / max(1.0, c.volume_m3 or 0)))
-    unfit = [c for c in contracts if not fits(c)]
-    trips: list[Trip] = []
-    for c in ok:
-        for t in trips:
-            if (t.volume + (c.volume_m3 or 0) <= cargo and
-                    (not max_collateral or t.collateral + (c.collateral_isk or 0) <= max_collateral)):
-                t.contracts.append(c)
-                t.volume += c.volume_m3 or 0
-                t.reward += c.reward_isk or 0
-                t.collateral += c.collateral_isk or 0
-                break
-        else:
-            trips.append(Trip([c], c.volume_m3 or 0, c.reward_isk or 0, c.collateral_isk or 0))
-    trips.sort(key=lambda t: -t.reward)
-    return trips, unfit
-
-
-def lanes(db: Session, p: Profile | None, statuses=("outstanding", "in_progress")) -> list[Lane]:
-    """Open courier contracts grouped by (pickup system, drop system), each with a route
-    and trips packed for the chosen pilot; best ISK per jump first."""
-    contracts = db.scalars(select(Contract).where(Contract.status.in_(statuses),
-                                                  Contract.type == "courier")).all()
-    locs = {loc.location_id: loc for loc in db.scalars(select(Location).where(
-        Location.location_id.in_({c.start_location_id for c in contracts}
-                                 | {c.end_location_id for c in contracts})))}
-    groups: dict[tuple[int, int], list[Contract]] = {}
-    for c in contracts:
-        a, b = locs.get(c.start_location_id), locs.get(c.end_location_id)
-        if a and b and a.system_id and b.system_id:
-            groups.setdefault((a.system_id, b.system_id), []).append(c)
-    out = []
-    for (sa, sb), cs in groups.items():
-        start, end = db.get(MapSystem, sa), db.get(MapSystem, sb)
-        if start is None or end is None:
-            continue
-        lane = Lane(start, end, cs)
-        if p is not None:
-            lane.route = plan_route(db, sa, sb, p)
-            lane.trips, lane.unfit = pack(cs, p.hold_m3 or float("inf"), p.max_collateral)
-        out.append(lane)
-    out.sort(key=lambda ln: (-ln.per_jump, -ln.reward))
-    return out
 
 
 # ------------------------------------------------------------------ module game data
@@ -1351,40 +1238,6 @@ def parse_items(text: str) -> tuple[list[Item], list[str]]:
         if vol is not None and qty:
             it.unit_m3 = vol / qty if it.unit_m3 is None else it.unit_m3
     return list(items.values()), bad
-
-
-async def fill_volumes(db: Session, items: list[Item]) -> list[str]:
-    """Look up the packaged volume per unit for items pasted without one (ESI, cached)."""
-    cache = _get_json(db, "jump:volumes", {})
-    missing = [it for it in items if it.unit_m3 is None]
-    for it in missing:
-        if it.name.lower() in cache:
-            it.unit_m3 = cache[it.name.lower()]
-    todo = [it for it in missing if it.unit_m3 is None]
-    unknown: list[str] = []
-    for start in range(0, len(todo), 500):
-        chunk = todo[start:start + 500]
-        try:
-            res = await esi.post("/universe/ids", [it.name for it in chunk])
-        except esi.EsiError:
-            unknown += [it.name for it in chunk]
-            continue
-        ids = {t["name"].lower(): t["id"] for t in res.get("inventory_types", [])}
-        for it in chunk:
-            tid = ids.get(it.name.lower())
-            if not tid:
-                unknown.append(it.name)
-                continue
-            try:
-                info = await esi.get(f"/universe/types/{tid}")
-            except esi.EsiError:
-                unknown.append(it.name)
-                continue
-            it.unit_m3 = info.get("packaged_volume") or info.get("volume") or 0
-            cache[it.name.lower()] = it.unit_m3
-    _set_json(db, "jump:volumes", cache)
-    db.commit()
-    return unknown
 
 
 @dataclass
@@ -1628,3 +1481,4 @@ def search_systems(db: Session, q: str, limit: int = 12) -> list[dict]:
     scored.sort(key=lambda x: x[:3])
     return [{"name": name, "region": region, "sec": sec, "cyno": cyno}
             for _r, _l, _n, (_sq, name, region, sec, cyno) in scored[:limit]]
+

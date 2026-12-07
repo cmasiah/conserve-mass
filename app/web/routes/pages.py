@@ -4,7 +4,7 @@ from datetime import timedelta
 
 from fastapi import APIRouter, Depends, Form, HTTPException, Request
 from fastapi.responses import JSONResponse, RedirectResponse
-from sqlalchemy import func, select
+from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app.config import get_settings
@@ -16,16 +16,15 @@ from app.esi.sso import (
     COURIER_SCOPES, CORP_INDUSTRY_SCOPES, PERSONAL_SCOPES, PROFILE_LABELS,
 )
 from app.models import (
-    Character, Contract, ContractEvent, Corporation, Customer, EntityName, Notification,
-    SyncState,
+    Character, Contract, ContractEvent, Corporation, EntityName, Notification,
 )
-from app.models.couriers import OPEN_STATUSES, WORK_STATUSES
+from app.models.couriers import WORK_STATUSES
 from app.security import require_csrf, require_user
 from app.services.backup import run_backup
-from app.services.customers import FINISHED, customer_stats
+from app.services.customers import customer_stats
 from app.services import characters as char_svc, corps as corps_svc, home as home_svc, sync_info, updater, version
 from app.services import structures as structures_svc
-from app.services.notifier import cancel_for_subject, enqueue
+from app.services.notifier import enqueue
 from app.web.templating import flash, render
 
 router = APIRouter(dependencies=[Depends(require_user)])
@@ -51,128 +50,6 @@ BREAKDOWNS = {
     "exposure": ("In transit and exposure now", "Couriers you've accepted but not delivered, with their "
                  "collateral, and bulk jobs whose goods are in your hands."),
 }
-
-
-@router.get("/hauling/breakdown")
-def hauling_breakdown(request: Request, what: str = "exposure", period: str = "",
-                      db: Session = Depends(get_db)):
-    """What makes up a number on the Hauling dashboard, line by line."""
-    from app.models import BulkJob
-    from app.services import revenue
-    from app.services.exposure import OPEN_JOB, _job_value
-    what = what if what in BREAKDOWNS else "exposure"
-    now = utcnow()
-    since = {"delivered": now - timedelta(days=30), "moved": now - timedelta(days=30),
-             "collateral": now - timedelta(days=30)}.get(what)
-    if period == "all":
-        since = None
-    rows = []
-
-    def courier(c, when):
-        return {"kind": "Courier", "when": when, "who": (c.customer.name if c.customer else str(c.issuer_id)),
-                "what": f"{c.start_location.name if c.start_location else c.start_location_id} → "
-                        f"{c.end_location.name if c.end_location else c.end_location_id}",
-                "href": f"/contracts/{c.contract_id}", "m3": c.volume_m3 or 0, "isk": c.collateral_isk or 0,
-                "reward": c.reward_isk or 0}
-
-    def job(j, when, isk, reward=None):
-        return {"kind": "Bulk job", "when": when, "who": j.requester, "what": j.title or f"Bulk job #{j.id}",
-                "href": f"/contracts/bulk/{j.id}", "m3": j.m3, "isk": isk, "reward": reward}
-
-    if what == "exposure":
-        for c in db.scalars(select(Contract).where(Contract.type == "courier", Contract.status == "in_progress")
-                            .order_by(Contract.date_accepted)):
-            rows.append(courier(c, c.date_accepted))
-        for j in db.scalars(select(BulkJob).where(BulkJob.status.in_(OPEN_JOB))):
-            if j.exposure_isk:
-                rows.append(job(j, j.first_issued_at, j.exposure_isk))
-    else:
-        q = select(Contract).where(Contract.type == "courier", Contract.status.in_(FINISHED))
-        if since is not None:
-            q = q.where(Contract.date_completed >= since)
-        for c in db.scalars(q):
-            rows.append(courier(c, c.date_completed))
-        if what == "delivered":
-            for when, isk, j in revenue.bulk_events(db, since):
-                rows.append(job(j, when, j.value_isk, isk))
-        else:
-            for j in db.scalars(select(BulkJob).where(BulkJob.status == "delivered")):
-                if since is None or (j.delivered_at and j.delivered_at >= since):
-                    rows.append(job(j, j.delivered_at, _job_value(j), j.earned_isk))
-    rows.sort(key=lambda r: r["when"] or now, reverse=True)
-    title, help_ = BREAKDOWNS[what]
-    return render(request, "hauling_breakdown.html", rows=rows, what=what, title=title, help=help_,
-                  period=period, since=since, breakdowns=BREAKDOWNS, now=now,
-                  totals={"m3": sum(r["m3"] for r in rows), "isk": sum(r["isk"] for r in rows),
-                          "reward": sum(r["reward"] or 0 for r in rows)})
-
-
-@router.get("/hauling")
-def dashboard(request: Request, db: Session = Depends(get_db)):
-    now = utcnow()
-    not_blocked = Contract.issuer_id.not_in(
-        select(Customer.character_id).where(Customer.blocked.is_(True))) & (
-        Contract.type == "courier")
-    outstanding = db.scalars(select(Contract).where(Contract.status == "outstanding", not_blocked)
-                             .order_by(Contract.date_issued)).all()
-    in_progress = db.scalars(select(Contract).where(Contract.status == "in_progress", not_blocked)
-                             .order_by(Contract.date_accepted)).all()
-    hidden_blocked = db.scalar(select(func.count()).select_from(Contract).where(
-        Contract.status.in_(OPEN_STATUSES), Contract.type == "courier",
-        Contract.issuer_id.in_(select(Customer.character_id).where(Customer.blocked.is_(True)))))
-    flagged = db.scalars(select(Customer).where(Customer.muted.is_(True),
-                                                Customer.flagged_at.is_not(None),
-                                                Customer.flagged_at >= now - timedelta(days=1))
-                         ).all()
-    month_ago = now - timedelta(days=30)
-    done_30d = db.execute(
-        select(func.count(), func.coalesce(func.sum(Contract.reward_isk), 0),
-               func.coalesce(func.sum(Contract.volume_m3), 0))
-        .where(Contract.status.in_(FINISHED), Contract.type == "courier",
-               Contract.date_completed >= month_ago)
-    ).one()
-    # Bulk jobs earned in the last 30 days count toward delivered and revenue.
-    from app.services import revenue
-    bulk_30 = home_svc.bulk_earnings(db, month_ago)
-    moved_30 = revenue.moved(db, month_ago)
-    done_30d = (done_30d[0] + len(bulk_30), done_30d[1] + sum(v for _w, v in bulk_30), moved_30[0])
-    moved_all = revenue.moved(db)
-    corp = corps_svc.home_corp(db)
-    sync = db.get(SyncState, f"corp_contracts:{corp.corporation_id}") if corp else None
-    pending = db.scalar(select(func.count()).select_from(Notification)
-                        .where(Notification.status == "pending"))
-    from app.models import BulkJob
-    from app.services import exposure
-    from app.web.routes.bulk import new_job_count, open_job_count
-    bulk_jobs = db.scalars(select(BulkJob).where(BulkJob.status.in_(("new", "accepted", "hauling")))
-                           .order_by(BulkJob.first_issued_at)).all()
-    bulk_waiting = sum(len(j.waiting) for j in bulk_jobs)
-    from app.services import hauls as hauls_svc
-    job_sum = {j.id: hauls_svc.summary(db, j) for j in bulk_jobs}
-    job_stage = {k: hauls_svc.STAGES[v["stage"]] for k, v in job_sum.items()}
-    job_drops = {j.id: sorted({p["drop"] for p in hauls_svc.pickups(db, j) if p["drop"]}) for j in bulk_jobs
-                 if job_sum[j.id]["stage"] in ("collecting", "waiting")}
-    daily = revenue.daily(db, now)
-    fuel_30d = revenue.fuel_cost(db, month_ago)
-    return render(request, "dashboard.html", daily=daily, fuel_30d=fuel_30d, job_stage=job_stage, job_sum=job_sum, job_drops=job_drops, outstanding=outstanding, in_progress=in_progress,
-                  bulk_jobs=bulk_jobs, bulk_waiting=bulk_waiting, new_jobs=new_job_count(db),
-                  exposure=exposure.summary(db, now), top_exposure=exposure.top_exposure(db),
-                  open_jobs=open_job_count(db),
-                  done_30d=done_30d, moved_all=moved_all, corp=corp, sync=sync, pending=pending, now=now,
-                  bot_ready=bot.is_ready_for_dm(), bot_configured=bot.configured,
-                  hidden_blocked=hidden_blocked, flagged=flagged,
-                  sync_feeds=sync_info.feeds(db, "contracts", now))
-
-
-@router.get("/hauling/revenue")
-def revenue_page(request: Request, days: int = 30, db: Session = Depends(get_db)):
-    """Every courier and bulk job behind the dashboard's revenue, and how each counted."""
-    from app.services import revenue
-    days = days if days in (7, 30, 90, 365, 0) else 30
-    since = utcnow() - timedelta(days=days) if days else None
-    rows = revenue.lines(db, since)
-    return render(request, "revenue.html", rows=rows, days=days,
-                  summary=revenue.summarize(rows), moved=revenue.moved(db, since))
 
 
 @router.get("/contracts/{contract_id}")
@@ -645,7 +522,7 @@ def sync_now(request: Request, csrf: str = Form(""), back: str = Form(""), db: S
     from app.jobs.scheduler import trigger_sync_now
     trigger_sync_now()
     flash(request, sync_info.pressed_message(db, "contracts"))
-    return _redirect(back if back.startswith("/") and not back.startswith("//") else "/hauling")
+    return _redirect(back if back.startswith("/") and not back.startswith("//") else "/hauling-v2")
 
 
 @router.post("/system/structures/all/{action}")

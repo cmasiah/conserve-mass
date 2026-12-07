@@ -158,34 +158,6 @@ def test_highsec_destination_lands_nearby_and_gates_in(world):
     assert [leg.to.name for leg in r.legs] == ["Lowend"]
 
 
-def test_marking_a_system_jammed_reroutes_the_next_plan(world, client):
-    """Found a jammer when you tried to jump: mark it, and the next plan goes around it."""
-    from app.services import jump
-    from app.services.jump import plan_route
-    before = plan_route(world, 30000142, 4, _profile(range_ly=10))
-    assert [leg.to.name for leg in before.legs] == ["Low2", "AC2E-3"]
-    client.post("/jump/jammed/add", data={"csrf": "t", "system": "low2", "note": "seen tonight"})
-    after = plan_route(world, 30000142, 4, _profile(range_ly=10))
-    assert [leg.to.name for leg in after.legs] == ["Detour", "AC2E-3"]      # around it, no restart needed
-    client.post("/jump/jammed/2/delete", data={"csrf": "t"})
-    assert [leg.to.name for leg in plan_route(world, 30000142, 4, _profile(range_ly=10)).legs] == ["Low2", "AC2E-3"]
-    import inspect
-    # no cyno-point filter any more; `avoid` is one plan going around systems (Command Center)
-    assert list(inspect.signature(jump.graph).parameters) == ["db", "avoid"]
-    around = plan_route(world, 30000142, 4, _profile(range_ly=10), avoid={2})
-    assert [leg.to.name for leg in around.legs] == ["Detour", "AC2E-3"] and 2 not in jump.jammed(world)
-
-
-def test_the_route_page_has_no_cyno_point_controls(client, world):
-    html = client.get("/jump?tab=route").text
-    assert "Only via my cyno points" not in html and 'name="cynos"' not in html
-    assert "Jammed systems" in html and "Cyno points" not in html
-    tab = client.get("/jump?tab=cynos").text                                 # the old address still works
-    assert "Can't light a cyno here" in tab and "Add cyno point" not in tab
-    assert client.get("/jump?tab=route&cynos=1").status_code == 200          # an old link is ignored
-    assert client.post("/jump/cynos/add", data={"csrf": "t", "system": "null3"}).status_code in (404, 405)
-
-
 # ------------------------------------------------------------------ courier lanes
 
 def _contract(db, cid, start, end, vol, reward, coll, status="outstanding"):
@@ -195,38 +167,6 @@ def _contract(db, cid, start, end, vol, reward, coll, status="outstanding"):
     db.add(Contract(contract_id=cid, corporation_id=98000001, issuer_id=90000001, type="courier",
                     status=status, start_location_id=start, end_location_id=end, volume_m3=vol,
                     reward_isk=reward, collateral_isk=coll, date_issued=NOW - timedelta(hours=1)))
-
-
-def test_pack_respects_cargo_and_collateral():
-    from app.models import Contract
-    from app.services.jump import pack
-    cs = [Contract(contract_id=i, volume_m3=v, reward_isk=r, collateral_isk=c)
-          for i, (v, r, c) in enumerate([(200_000, 100e6, 1e9), (200_000, 90e6, 1e9),
-                                          (100_000, 80e6, 5e9), (400_000, 50e6, 1e9)])]
-    trips, unfit = pack(cs, cargo=350_000, max_collateral=6e9)
-    assert [c.contract_id for c in unfit] == [3]                 # bigger than the hold
-    assert [sorted(c.contract_id for c in t.contracts) for t in trips] == [[0, 2], [1]]
-    assert all(t.volume <= 350_000 and t.collateral <= 6e9 for t in trips)
-
-
-def test_lanes_group_route_and_rank_by_isk_per_jump(world):
-    from app.models import Location
-    from app.services.jump import lanes
-    for lid, sid in [(60003760, 30000142), (1040000000001, 4), (1040000000002, 3)]:
-        world.add(Location(location_id=lid, name=f"Station {sid}", system_id=sid, kind="structure"))
-    _contract(world, 1, 60003760, 1040000000001, 300_000, 200e6, 2e9)
-    _contract(world, 2, 60003760, 1040000000001, 50_000, 60e6, 1e9)
-    _contract(world, 3, 60003760, 1040000000002, 100_000, 150e6, 1e9, status="in_progress")
-    world.commit()
-    out = lanes(world, _profile(range_ly=10, cargo=320_000))
-    # Jita→AC2E-3's best trip pays 200M over 2 jumps; Jita→Null3 pays 150M over 2.
-    assert [(ln.start.name, ln.end.name) for ln in out] == [("Jita", "AC2E-3"), ("Jita", "Null3")]
-    jita_ac = out[0]
-    assert jita_ac.per_jump == pytest.approx(200e6 / 2)
-    # 300k + 50k m³ doesn't fit a 320k hold: two trips, the bigger payer first.
-    assert jita_ac.route.jumps == 2 and len(jita_ac.trips) == 2
-    assert jita_ac.trips[0].reward == 200e6
-    assert out[1].per_jump == pytest.approx(150e6 / 2)
 
 
 # ------------------------------------------------------------------ map import + pages
@@ -278,50 +218,6 @@ def client(world):
                             if getattr(r, "path", "") != "/__test/login7"]
 
 
-def test_route_page_shows_legs_fuel_and_cost(client):
-    html = client.get("/jump?tab=route&frm=jita&to=ac2e-3").text
-    assert "<strong>Low2</strong>" in html and "<strong>AC2E-3</strong>" in html
-    assert "18,000" in html and "Hydrogen Isotopes" in html
-    assert 'data-ac' in html                              # autocomplete on From / To
-    hits = client.get("/jump/systems?q=ac2e").json()
-    assert hits[0]["name"] == "AC2E-3" and hits[0]["region"] == "Fountain"
-
-
-def test_trip_modes_plan_each_leg_with_its_own_fit(client, monkeypatch):
-    import json
-    import re
-
-    from app.services import jump as svc
-
-    async def paths(origins, dest):          # ESI /route: 2 gates from each candidate
-        return {o: [o, 99, dest] for o in origins}
-    monkeypatch.setattr(svc, "gate_paths", paths)
-    fuel_of = lambda html: [int(v.replace(",", "")) for v in re.findall(
-        r'kpi-v">([\d,]+)</span>\s*<span class="kpi-l">[^<]*?(?:📦 loaded|⛽ empty)', html)]
-    loaded = client.get("/jump?tab=route&frm=jita&to=ac2e-3&trip=loaded").text
-    empty = client.get("/jump?tab=route&frm=jita&to=ac2e-3&trip=empty").text
-    rt = client.get("/jump?tab=route&frm=jita&to=ac2e-3&trip=empty_loaded").text
-    (fl,), (fe,) = fuel_of(loaded), fuel_of(empty)
-    assert fe < fl
-    out, back = fuel_of(rt)                        # empty out, loaded back
-    assert out == fe and back > 0 and "round trip" in rt
-    assert "AC2E-3 → Jita" in rt                 # the return leg is planned on its own
-    # The map's data and the steps are embedded for the browser.
-    data = json.loads(re.search(r'id="jmap-data" type="application/json">(.*?)</script>',
-                                rt, re.S).group(1))
-    assert len(data["legs"]) == 2 and data["legs"][0]["fit"] == "empty"
-    steps = json.loads(re.search(r'id="jmap-steps" type="application/json">(.*?)</script>',
-                                 rt, re.S).group(1))
-    assert steps[0]["kind"] == "jump" and steps[0]["role"].startswith("mid")
-    assert any(st["role"] == "destination" for st in steps)
-    assert "Step by step" in rt and "Jump to" in rt
-    assert any(st["kind"] == "gates" and st["gates"] == 2 for st in steps)   # into Jita
-
-
-def test_old_leg_parameter_still_works(client):
-    assert "⛽ empty" in client.get("/jump?tab=route&frm=jita&to=ac2e-3&leg=empty").text
-
-
 def test_map_data_north_up_gates_and_borders(world):
     from app.models import MapGate, MapSystem
     from app.services.jump import Leg, Route, map_data
@@ -345,17 +241,6 @@ def test_gates_csv_is_read_both_ways():
     assert parse_gates_csv(text) == {(30000001, 30000002), (30000002, 30000001)}
 
 
-def test_pilots_and_jammed_pages(client, world):
-    html = client.get("/jump?tab=pilots").text
-    assert "Hauler" in html and "Bonus values" in html and 'name="range_override"' in html
-    # Mark a cyno jammer; it's listed and can be removed.
-    client.post("/jump/jammed/add", data={"csrf": "t", "system": "low2", "note": "Tenebrex"})
-    html = client.get("/jump?tab=cynos").text
-    assert "Can't light a cyno here" in html and "cyno jammer: Tenebrex" in html
-    client.post("/jump/jammed/2/delete", data={"csrf": "t"})
-    assert "cyno jammer: Tenebrex" not in client.get("/jump?tab=cynos").text
-
-
 # ------------------------------------------------------------------ search, feedback, ledger
 
 def test_fuzzy_system_search(world):
@@ -366,25 +251,6 @@ def test_fuzzy_system_search(world):
     assert names("jta") == ["Jita"]               # letters in order
     assert names("low")[:2] == ["Low1", "Low2"]  # starts-with before contains
     assert search_systems(world, "hsmid")[0]["cyno"] is False
-
-
-def test_plan_route_without_map_or_pilot_explains_why(db):
-    from fastapi.testclient import TestClient
-    from starlette.requests import Request
-    from app.main import app
-
-    async def login(request: Request):
-        request.session["user"] = {"character_id": 1, "name": "x"}
-        return {}
-    app.add_api_route("/__test/login8", login)
-    try:
-        c = TestClient(app)
-        c.get("/__test/login8")
-        html = c.get("/jump?tab=route&frm=jita&to=ac2e").text
-        assert "Download the star map first" in html
-        assert "Needs the star map" in html and "disabled" in html.split("Plan route")[0][-200:]
-    finally:
-        app.router.routes[:] = [r for r in app.router.routes if getattr(r, "path", "") != "/__test/login8"]
 
 
 def test_parse_items_inventory_paste_and_plain_lines():
@@ -477,26 +343,6 @@ def test_bulk_haul_never_overfills_overflow_loads():
         assert ld.m3 <= jf.capacity + 1e-6
 
 
-def test_haul_page_end_to_end(client, world):
-    html = client.post("/jump/haul", data={
-        "csrf": "t", "items": "Tritanium\t50,000,000\tMineral\t\t\t500,000 m3",
-        "frm": "jita", "to": "ac2e", "reward": "500m", "round_trip": "1", "pilot": "1",
-        "ore_1": "3", "econ_1": "3"}).text
-    assert "Wave 1" in html and "Wave 2" in html            # 500k m3 over a ~318k hold
-    assert "jumps in total" in html and "reward per jump" in html
-
-
-def test_esi_unreachable_still_plans_a_high_sec_trip(client, monkeypatch):
-    """No gate data from ESI (down, or unreachable): still plan, just without gate counts."""
-    from app.esi import client as esi
-
-    async def boom(*a, **k):
-        raise ConnectionError("ESI unreachable")
-    monkeypatch.setattr(esi, "get", boom)
-    html = client.get("/jump?tab=route&frm=jita&to=ac2e-3&trip=loaded_empty").text
-    assert "AC2E-3 → Jita" in html and "round trip" in html
-
-
 def test_incursion_and_jammed_systems_are_never_landed_in(world, monkeypatch):
     from app.services import jump
     from app.services.jump import plan_route
@@ -551,56 +397,6 @@ def _hangar_world(db):
     db.commit()
 
 
-def test_hangar_knows_what_a_pilot_can_fly_and_owns(client, world):
-    from app.services import jf_fleet, jump
-    _hangar_world(world)
-    h = {x["name"]: x for x in jf_fleet.hangar(world, 1, picked_item=200)}
-    assert h["Nomad"]["can_fly"] and not h["Anshar"]["can_fly"]
-    assert h["Anshar"]["missing"] == [("Gallente Freighter", 5, 3)]
-    fits = {x["item_id"]: (x["fit"], x["picked"]) for x in h["Nomad"]["hulls"]}
-    assert fits[100][0]["economizer"] == 1 and fits[200] == ({"economizer": 0, "ore": 3, "t2": 0}, True)
-    # The hull being flown wins when nothing is picked; a picked hull wins over it.
-    assert jump.detect_ship(world, 1, flying=200)[3] == 200
-    assert jump.detect_ship(world, 1, item_id=100, flying=200)[1]["economizer"] == 1
-    html = client.get("/jump?tab=pilots").text
-    assert "/img/types/28846/render" in html and "Needs Gallente Freighter 5" in html
-    assert "share location" in html                       # no location scope yet
-
-
-def test_picking_a_hull_saves_it_and_route_starts_where_the_jf_is(client, world):
-    from app.models import JumpPilot
-    from app.services import jf_fleet, jump
-    _hangar_world(world)
-    client.post("/jump/pilots/1", data={"csrf": "t", "ship": "i:200", "enabled": "1",
-                                        "fit_mode": "auto"})
-    world.expire_all()
-    jp = world.get(JumpPilot, 1)
-    assert jp.ship_item_id == 200 and jp.ship_type_id == 28846
-    jump._set_json(world, jf_fleet.live_key(1), {
-        "system": "Low1", "system_id": 1, "place": None, "ship": "Capsule", "ship_type_id": 670,
-        "ship_item_id": 9, "in_jf": False, "online": True, "at": "2026-11-29T00:00:00+00:00"})
-    world.commit()
-    html = client.get("/jump?tab=route").text
-    assert 'name="frm" value="Low1"' in html and "not in a JF" in html
-    assert 'name="frm" value="Jita"' in client.get("/jump?tab=route&frm=jita&to=low2").text
-
-
-def test_automatic_picks_a_hull_the_pilot_can_fly(client, world):
-    from app.models import Asset, JumpPilot
-    from app.services import jump
-    _hangar_world(world)
-    # An Anshar (can't fly: Gallente Freighter 3) with a lower item id than the Nomads.
-    world.add(Asset(item_id=50, type_id=28850, owner_type="character", owner_id=1, quantity=1,
-                    location_id=30000142, is_singleton=True, site_id=30000142))
-    jp = world.get(JumpPilot, 1)
-    jp.ship_type_id = None
-    world.commit()
-    assert jump.detect_ship(world, 1)[0] == 28846           # a Nomad, not the Anshar
-    assert jump.can_fly(world, 1, 28850) is False and jump.can_fly(world, 1, 28846)
-    html = client.get("/jump?tab=pilots").text
-    assert "→ <strong>Nomad</strong>" in html
-
-
 def test_jf_positions_from_live_location_or_the_parked_hull(world):
     from app.models import Character, JumpPilot
     from app.services import jf_fleet, jump
@@ -615,3 +411,158 @@ def test_jf_positions_from_live_location_or_the_parked_hull(world):
     pos = jf_fleet.positions(world, [p])
     assert pos[1]["system"] == "Low2" and pos[1]["how"] == "flying"
     assert jf_fleet.positions_label({1: pos[1], 2: pos[1], 3: {"system": "Jita"}}) == "Low2 ×2, Jita"
+
+
+
+# ------------------------------------------------------------------ the route finder (any ship you can fly)
+
+CARRIER, DREAD = 23757, 19724
+
+
+def _fleet_world(db, skilled=True):
+    """A catalog of two hulls and a pilot; the dread needs a skill the pilot lacks."""
+    from app.models import Character, CharacterSkill, EntityName
+    from app.services import jump, jump_finder
+    db.add(Character(character_id=1, name="Hauler"))
+    for i, n in ((3380, "Carrier"), (3327, "Capital Ships"), (21611, "Jump Drive Calibration"),
+                 (21610, "Jump Fuel Conservation")):
+        db.add(EntityName(entity_id=i, name=n, category="inventory_type"))
+    if skilled:
+        db.add(CharacterSkill(character_id=1, skill_id=3380, active_level=4))
+        db.add(CharacterSkill(character_id=1, skill_id=21611, active_level=4))
+        db.add(CharacterSkill(character_id=1, skill_id=21610, active_level=3))
+    jump._set_json(db, f"jump:ship:{CARRIER}", {"name": "Archon", "range": 5.0, "fuel": 1000, "fuel_type": 16274,
+                                                "cargo": 0, "req": {"3380": 4}})
+    jump._set_json(db, f"jump:ship:{DREAD}", {"name": "Revelation", "range": 5.0, "fuel": 1500, "fuel_type": 16274,
+                                              "cargo": 0, "req": {"3380": 5}})
+    jump._set_json(db, jump_finder.CATALOG_KEY, {"Carrier": [{"type_id": CARRIER, "name": "Archon"}],
+                                                 "Dreadnought": [{"type_id": DREAD, "name": "Revelation"}]})
+    jump._set_json(db, "jump:isotope_prices", {"at": 9e12, "prices": {"16274": 500.0}})
+    db.commit()
+    return db.get(Character, 1)
+
+
+def test_only_ships_the_pilot_can_fly_are_offered_and_skills_set_range_and_fuel(world):
+    from app.services import jump_finder
+    char = _fleet_world(world)
+    assert {k: [s["name"] for s in v] for k, v in jump_finder.flyable(world, 1).items()} == {"Carrier": ["Archon"]}
+    p = jump_finder.profile_for(world, char, CARRIER)
+    assert p.range_ly == pytest.approx(5.0 * (1 + 0.2 * 4)) and p.fuel_per_ly == pytest.approx(1000 * (1 - 0.1 * 3))
+    low = jump_finder.profile_for(world, char, CARRIER, jdc=0, jfc=0)           # a level typed in wins over the trained one
+    assert low.range_ly == 5.0 and low.fuel_per_ly == 1000
+    assert jump_finder.class_of(world, DREAD) == "Dreadnought" and jump_finder.class_of(world, 1) == ""
+
+
+def test_the_finder_goes_around_kickout_systems_and_prefers_tether_systems(world):
+    from app.services.hauling_v2.planner import KICKOUT_KEY, TETHER_KEY
+    from app.services import jump, jump_finder
+    char = _fleet_world(world)
+    jump._set_json(world, "jump:ship:%d" % CARRIER, {"name": "Archon", "range": 10.0, "fuel": 1000, "fuel_type": 16274,
+                                                     "cargo": 0, "req": {"3380": 4}})
+    plain = asyncio.run(jump_finder.find(world, char, CARRIER, "Jita", "AC2E-3", jdc=0, jfc=0))
+    assert [j["to"] for j in plain.jumps] == ["Low2", "AC2E-3"] and plain.totals["jumps"] == 2
+    assert plain.totals["fuel"] == 18_000 and plain.totals["isk"] == 18_000 * 500
+    jump._set_json(world, KICKOUT_KEY, [2])                                       # Low2 has a kick-out station
+    around = asyncio.run(jump_finder.find(world, char, CARRIER, "Jita", "AC2E-3", jdc=0, jfc=0))
+    assert [j["to"] for j in around.jumps] == ["Detour", "AC2E-3"] and not around.kickout_used
+    jump._set_json(world, KICKOUT_KEY, [1, 2, 3, 5])                                  # no way round: used, and said so
+    forced = asyncio.run(jump_finder.find(world, char, CARRIER, "Jita", "AC2E-3", jdc=0, jfc=0))
+    assert forced.kickout_used and any("KICK-OUT" in j["badges"] for j in forced.jumps)
+    jump._set_json(world, KICKOUT_KEY, [])
+    jump._set_json(world, TETHER_KEY, [5])                                        # a tether on Detour wins over the straight way
+    tethered = asyncio.run(jump_finder.find(world, char, CARRIER, "Jita", "AC2E-3", jdc=0, jfc=0))
+    assert [j["to"] for j in tethered.jumps] == ["Detour", "AC2E-3"] and "TETHER" in tethered.jumps[0]["badges"]
+    jump.set_jammed(world, 2, "jammer")                                           # jammed systems are never landed in
+    jump._set_json(world, TETHER_KEY, [])
+    assert "Low2" not in [j["to"] for j in asyncio.run(jump_finder.find(world, char, CARRIER, "Jita", "AC2E-3", jdc=0, jfc=0)).jumps]
+    jump.set_jammed(world, 2, None)
+
+
+def test_the_finder_counts_fatigue_and_gates_into_high_sec(world, monkeypatch):
+    from app.services import jump, jump_finder
+    char = _fleet_world(world)
+    jump._set_json(world, "jump:ship:%d" % CARRIER, {"name": "Archon", "range": 10.0, "fuel": 1000, "fuel_type": 16274,
+                                                     "cargo": 0, "req": {"3380": 4}})
+
+    async def paths(origins, dest):
+        return {o: [o, 99, dest] for o in origins}
+    monkeypatch.setattr(jump, "gate_paths", paths)
+    got = asyncio.run(jump_finder.find(world, char, CARRIER, "AC2E-3", "HsEnd", jdc=0, jfc=0, fatigue=120.0))
+    assert got.totals["landing"].name == "Lowend" and got.totals["gates"] == 2
+    assert got.jumps[0]["fatigue"] > 120 and any(st["kind"] == "gates" for st in got.steps)
+    bad = asyncio.run(jump_finder.find(world, char, CARRIER, "Nowhere", "Jita"))
+    assert "Unknown system" in bad.error
+
+
+def test_the_catalog_is_loaded_from_esi_groups(world, monkeypatch):
+    from app.esi import client as esi
+    from app.services import jump, jump_finder
+
+    async def get(path, **kw):
+        if path.startswith("/universe/groups/"):
+            return {"types": [CARRIER]} if path.endswith("/547") else {"types": []}
+        return {"name": "Archon", "capacity": 0, "dogma_attributes": [
+            {"attribute_id": 866, "value": 16274}, {"attribute_id": 867, "value": 5.0}, {"attribute_id": 868, "value": 1000},
+            {"attribute_id": 182, "value": 3380}, {"attribute_id": 277, "value": 4}]}
+    monkeypatch.setattr(esi, "get", get)
+    assert asyncio.run(jump_finder.refresh_catalog(world)) == 1
+    assert jump_finder.catalog(world) == {"Carrier": [{"type_id": CARRIER, "name": "Archon"}]}
+
+
+@pytest.fixture()
+def finder_client(world):
+    from fastapi.testclient import TestClient
+    from starlette.requests import Request
+    from app.main import app
+    _fleet_world(world)
+
+    async def login(request: Request):
+        request.session["user"] = {"character_id": 1, "name": "Hauler"}
+        request.session["csrf"] = "t"
+        return {}
+    app.add_api_route("/__test/login9", login)
+    c = TestClient(app)
+    c.get("/__test/login9")
+    yield c
+    app.router.routes[:] = [r for r in app.router.routes if getattr(r, "path", "") != "/__test/login9"]
+
+
+def test_the_jump_planner_page_is_a_plain_route_finder(finder_client, world):
+    import json
+    import re
+    page = finder_client.get(f"/jump?pilot=1&ship={CARRIER}&frm=jita&to=ac2e-3&jdc=0&jfc=0").text
+    assert "Archon" in page and "Revelation" not in page and 'data-ac' in page
+    assert "<b>AC2E-3</b>" in page and "18,000" in page and "Fatigue after" in page
+    data = json.loads(re.search(r'id="jmap-data" type="application/json">(.*?)</script>', page, re.S).group(1))
+    assert len(data["legs"]) == 1
+    # what the old planner carried is gone
+    for gone in ("One way", "Round trip", "Haul calculator", "Jammed systems", "Courier lanes", "Pilots &amp; ships", "not in a JF"):
+        assert gone not in page, gone
+    assert 'name="trip"' not in page and 'name="items"' not in page
+    for old in ("/jump?tab=haul", "/jump?tab=cynos", "/jump?tab=lanes", "/jump?tab=pilots"):
+        assert finder_client.get(old).status_code == 200                       # an old address just shows the planner
+    assert finder_client.post("/jump/haul", data={"csrf": "t"}).status_code in (404, 405)
+    assert finder_client.post("/jump/jammed/add", data={"csrf": "t", "system": "low2"}).status_code in (404, 405)
+
+
+def test_the_planner_starts_where_the_pilot_is_and_says_what_is_missing(finder_client, world):
+    from app.services import jf_fleet, jump
+    jump._set_json(world, jf_fleet.live_key(1), {"system": "Low1", "system_id": 1, "place": None, "ship": "Archon",
+                                                 "ship_type_id": CARRIER, "ship_item_id": 9, "in_jf": False,
+                                                 "online": True, "at": "2026-11-29T00:00:00+00:00"})
+    world.commit()
+    page = finder_client.get("/jump?pilot=1").text
+    assert 'name="frm" value="Low1"' in page and f'value="{CARRIER}" selected' in page
+    jump._set_json(world, "jump:catalog", {})
+    world.commit()
+    assert "No ships loaded yet" in finder_client.get("/jump?pilot=1").text
+
+
+def test_setup_holds_the_pilots_bonus_values_and_star_map(finder_client, world):
+    page = finder_client.get("/hauling-v2/setup").text
+    assert 'id="starmap"' in page and "/jump/map/import" in page and "/jump/map/gates" in page and "/jump/map/schematic" in page
+    assert "Bonus values" in page and "/jump/bonuses" in page and "Jump freighter pilots" in page and "/jump/pilots/refresh" in page
+    for post in ("/jump/bonuses", "/jump/pilots/refresh"):
+        r = finder_client.post(post, data={"csrf": "t"}, follow_redirects=False)
+        assert r.status_code == 303 and r.headers["location"].startswith("/hauling-v2/setup#")
+

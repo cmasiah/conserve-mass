@@ -1,0 +1,57 @@
+{# Setup › Fleet: who may fly for the hauling engine (jump freighters), the bonus values, and the star map downloads. #}
+<details class="ore-drawer hv-fold" id="pilots">
+  <summary>Jump freighter pilots</summary>
+  <div class="hv-row">
+    <form method="post" action="/jump/pilots/add" class="hv-row"><input type="hidden" name="csrf" value="{{ csrf }}">
+      <label class="ore-f"><span>Add a pilot</span><select name="character_id">{% for c in jp.candidates %}<option value="{{ c.character_id }}">{{ c.name }}</option>{% endfor %}</select></label>
+      <button type="submit" class="ore-preset small" {{ 'disabled' if not jp.candidates }}>Add</button></form>
+    <form method="post" action="/jump/pilots/refresh"><input type="hidden" name="csrf" value="{{ csrf }}">
+      <button type="submit" class="ore-preset small">Refresh ship data</button></form>
+  </div>
+  {% for p in jp.profiles %}{% set row = jp.rows[p.character_id] %}
+  <form method="post" action="/jump/pilots/{{ p.character_id }}" class="hv-cust">
+    <input type="hidden" name="csrf" value="{{ csrf }}">
+    <header><h3><span class="hv-who"><img src="/img/characters/{{ p.character_id }}/portrait?size=64" width="32" height="32" alt="">{{ p.name }}</span></h3>
+      <span class="hv-pills"><i class="hv-pill">{{ p.ship_name or 'NO SHIP' }}</i>{% if p.fit_source == 'assets' %}<i class="hv-pill">{{ jp.fit_text({'economizer': p.economizers, 'ore': p.ore, 't2': p.t2}) }}</i>{% endif %}</span></header>
+    {% for msg in p.problems %}<span class="hv-err">{{ msg }}</span>{% endfor %}
+    <div class="hv-row">
+      <label class="ore-f ore-f-wide"><span>Ship</span><select name="ship">
+        <option value="" {{ 'selected' if not row.ship_item_id and not row.ship_type_id }}>Automatic · the JF they sit in, else one they can fly</option>
+        {% for h in jp.hangars[p.character_id] %}{% if h.can_fly or h.hulls %}
+          {% for hl in h.hulls %}<option value="i:{{ hl.item_id }}" {{ 'selected' if hl.picked }} {{ 'disabled' if hl.packaged }}>{{ h.name }} · {{ hl.where | truncate(30, True, '…') }} · {{ jp.fit_text(hl.fit) }}{{ ' · flying' if hl.flying }}</option>
+          {% else %}<option value="t:{{ h.type_id }}" {{ 'selected' if row.ship_type_id == h.type_id and not row.ship_item_id }}>{{ h.name }} · none owned, plan with one</option>{% endfor %}
+        {% endif %}{% endfor %}
+      </select></label>
+      <label class="hv-check"><input type="checkbox" name="enabled" value="1" {{ 'checked' if row.enabled }}><span>In the hauling fleet</span></label>
+    </div>
+    <div class="hv-row">
+      <label class="hv-check"><input type="radio" name="fit_mode" value="auto" {{ 'checked' if p.fit_source != 'manual' }}><span>Fit from assets</span></label>
+      <label class="hv-check"><input type="radio" name="fit_mode" value="manual" {{ 'checked' if p.fit_source == 'manual' }}><span>Set it</span></label>
+      <label class="ore-f hv-f-s"><span>Economizers</span><input type="number" name="econ" min="0" max="3" value="{{ p.economizers }}"></label>
+      <label class="ore-f hv-f-s"><span>ORE expanders</span><input type="number" name="ore" min="0" max="3" value="{{ p.ore }}"></label>
+      <label class="ore-f hv-f-s"><span>Expanded II</span><input type="number" name="t2" min="0" max="3" value="{{ p.t2 }}"></label>
+    </div>
+    <div class="hv-row">
+      {% for attr, label, unit, ov in [('range_ly', 'Max range', 'LY', row.range_override), ('fuel_per_ly', 'Fuel per LY', p.fuel_name, row.fuel_override), ('cargo_m3', 'Cargo', 'm³', row.cargo_override)] %}
+      <label class="ore-f hv-f-s"><span>{{ label }} · {{ unit }}</span><input name="{{ attr.split('_')[0] }}_override" value="{{ ov if ov else '' }}" placeholder="{{ ('%.3f' | format(p[attr])) if attr == 'range_ly' else '{:,.0f}'.format(p[attr]) }}"></label>
+      {% endfor %}
+      <label class="ore-f hv-f-s"><span>Max collateral</span><input name="max_collateral" value="{{ '{:,.0f}'.format(row.max_collateral) if row.max_collateral else '' }}" placeholder="no limit"></label>
+      <button type="submit" class="ore-preset small hv-go">Save</button>
+      <button type="submit" name="remove" value="1" class="ore-preset small">Remove</button>
+    </div>
+  </form>
+  {% else %}<span class="ore-empty">No pilots set up</span>{% endfor %}
+</details>
+
+<details class="ore-drawer hv-fold" id="bonuses">
+  <summary>Bonus values</summary>
+  <form method="post" action="/jump/bonuses">
+    <input type="hidden" name="csrf" value="{{ csrf }}">
+    <div class="hv-row">
+      {% for k, label in jp.labels.items() %}{% set pct = jp.units[k] == '%' %}
+      <label class="ore-f"><span>{{ label }} · {{ jp.units[k] }}</span><input name="{{ k }}" value="{{ '%g' | format(jp.bonus[k] * 100) if pct else '{:,.0f}'.format(jp.bonus[k]) }}"></label>
+      {% endfor %}
+    </div>
+    <div class="hv-row"><button type="submit" class="ore-preset small hv-go">Save bonus values</button></div>
+  </form>
+</details>

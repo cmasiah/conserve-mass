@@ -7,6 +7,7 @@ from urllib.parse import urlencode
 
 from fastapi import APIRouter, Depends, Form, HTTPException, Request
 from fastapi.responses import RedirectResponse
+from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app.config import get_settings
@@ -476,7 +477,22 @@ def setup_page(request: Request, db: Session = Depends(get_db)):
                   tiers=setup.TIERS, names=setup.known_names(db), discord=setup.discord_users(db),
                   fleet=_fleet_rows(db, s), form=setup.pricing_form(s), quotes=setup.competitor_quotes(db),
                   lists=setup.lists(db), systems=_fountain(db), hms=_hms, short=_short, low_under=fuel.low_under(db),
-                  link_ready=get_settings().link_ready)
+                  link_ready=get_settings().link_ready, jp=_jump_setup(db))
+
+
+def _jump_setup(db: Session) -> dict:
+    """What Setup shows for the jump pilots, bonus values and star map (it used to be the Jump Planner's tabs)."""
+    from app.models import JumpPilot
+    from app.services import jf_fleet
+    profs = jump.profiles(db)
+    rows = {j.character_id: j for j in db.scalars(select(JumpPilot))}
+    have = {p.character_id for p in profs}
+    return {"profiles": profs, "rows": rows, "fit_text": jf_fleet.fit_text,
+            "candidates": [c for c in db.scalars(select(Character).order_by(Character.name)) if c.character_id not in have],
+            "hangars": {p.character_id: jf_fleet.hangar(db, p.character_id, rows[p.character_id].ship_item_id
+                        or (p.ship_item_id if rows[p.character_id].ship_type_id else None)) for p in profs},
+            "bonus": jump.bonuses(db), "labels": jump.BONUS_LABELS, "units": jump.BONUS_UNITS,
+            "map": jump.map_status(db), "gates": jump.gates_status(db), "schematic": jump.schematic_status(db)}
 
 
 def _fountain(db: Session) -> list[str]:

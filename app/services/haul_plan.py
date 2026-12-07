@@ -720,10 +720,6 @@ def _totals(trips: list[dict]) -> dict:
             "minutes": max((t["end_t"] for t in trips), default=0)}
 
 
-def leg_totals(trips: list[dict], kinds=("home",)) -> dict:
-    return _totals([t for t in trips if t["kind"] in kinds])
-
-
 # ------------------------------------------------------------------ fatigue
 
 def _fatigue_jumps(data: dict) -> list[dict]:
@@ -957,54 +953,3 @@ def _draw(pool: list | None, m3: float) -> list[list]:
             out.append([name, take, unit])
     return out
 
-
-def attach_manifests(db: Session, data: dict, stops: list[Stop], pilots: list[Profile],
-                     taken: dict[int, float] | None = None) -> None:
-    """For trips that carry a few bulky items ("20 Cerberus, 40 Falcon"), split them across
-    the trip's JFs with the hull fit each needs, as on the bulk-haul page, so each JF can
-    be loaded from a list. Pickups of hundreds of small items get no list, only a summary."""
-    from app.services import jump as jsvc
-    from app.services.assets import type_names
-    from app.services.bulk_plan import VOLUMES_KEY
-    vols = {int(k): v for k, v in (jsvc._get_json(db, VOLUMES_KEY, {}) or {}).items()}
-    ids = {t for s in stops for t in s.items}
-    names = type_names(db, ids) if ids else {}
-    pools: dict[int, list] = {}
-    for s in stops:
-        lines = [[names.get(t, f"Type {t}"), int(q), float(u or vols.get(t, 0))] for t, (q, u) in s.items.items()]
-        lines = [ln for ln in lines if ln[1] > 0 and ln[2] > 0]
-        listable = [ln for ln in lines if _listable(ln[1], ln[2])]
-        if not listable or len(listable) > LIST_MAX_LINES:
-            continue
-        pools[s.key] = sorted(lines, key=lambda ln: -ln[2])
-    for k, m3 in (taken or {}).items():
-        _draw(pools.get(k), m3)
-    prof = {p.character_id: p for p in pilots}
-    for tr in data.get("trips", []):
-        if tr.get("kind") != "haul":
-            continue
-        drawn: list[list] = []
-        for st in tr["steps"]:
-            if st["kind"] == "load" and st.get("key") in pools:
-                drawn += _draw(pools[st["key"]], st["m3"])
-        if not drawn:
-            continue
-        haulers = [jsvc.Hauler(prof[j["id"]]) for j in tr["jfs"] if j["id"] in prof]
-        merged: dict[str, list] = {}
-        for name, qty, unit in drawn:
-            row = merged.setdefault(name, [name, 0, unit])
-            row[1] += qty
-        fine = {n for n, q, u in merged.values() if not _listable(q, u)}
-        plan = jsvc.plan_haul([jsvc.Item(n, q, u) for n, q, u in merged.values()], haulers)
-        rows = []
-        for ld in plan.loads:
-            listed = [(n, q, m) for n, q, m in ld.items if n not in fine]
-            other = [(n, q, m) for n, q, m in ld.items if n in fine]
-            h = ld.hauler
-            rows.append({"pilot": h.profile.name, "ship": h.profile.ship_name, "wave": ld.wave,
-                         "fit": (f"{h.loaded_ore} ORE" + (f" + {jsvc.LOW_SLOTS - h.loaded_ore} econ" if h.loaded_ore < jsvc.LOW_SLOTS else "")),
-                         "m3": round(ld.m3), "cap": round(h.capacity), "lines": listed,
-                         "other": {"types": len(other), "m3": round(sum(m for _n, _q, m in other))} if other else None,
-                         "clip": "\n".join(f"{n} {q}" for n, q, _m in listed)})
-        if rows:
-            tr["manifest"] = rows

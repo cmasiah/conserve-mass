@@ -58,15 +58,6 @@ def test_bulk_has_no_collateral_and_takes_more_than_one_hold(db):
     assert freight.quote(db, "courier", "B", "C-N4OD", "1.2m", "1b")["error"].endswith("use /freight_bulk for more.")
 
 
-def test_a_saved_competitor_route_sets_the_price(db):
-    _fountain(db)
-    from app.services import jf_pricing
-    jf_pricing.save_competitor_route(db, "B", "C-N4OD", 80_000_000)
-    db.commit()
-    r = freight.quote(db, "courier", "B", "C-N4OD", "50k", "1b")
-    assert r["reward"] == pytest.approx(0.9 * 80_000_000, rel=1e-3)
-
-
 def test_the_embed_has_copy_fields_for_courier_collateral_reward(db):
     _fountain(db)
     from app.discord_bot import freight_embeds
@@ -146,3 +137,4 @@ def test_copy_boxes_never_warp_on_big_numbers():
             assert run % 3 == 0
             run = 0
     assert run % 3 == 0
+
