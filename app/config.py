@@ -106,8 +106,15 @@ class Settings(BaseSettings):
         return bool(self.link_client_id and self.link_client_secret and self.link_base_url)
 
     @property
+    def link_root(self) -> str:
+        """LINK_BASE_URL as the bare address: no trailing slash, and no /link on the end
+        (pasting the page's own address there would hand out /link/link, which doesn't exist)."""
+        root = self.link_base_url.strip().rstrip("/")
+        return root[:-len("/link")] if root.lower().endswith("/link") else root
+
+    @property
     def link_callback_url(self) -> str:
-        return f"{self.link_base_url.rstrip('/')}/link/callback"
+        return f"{self.link_root}/link/callback"
 
     @property
     def user_agent(self) -> str:

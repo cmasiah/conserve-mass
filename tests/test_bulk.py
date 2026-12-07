@@ -224,10 +224,11 @@ def test_exposure_and_hauled_across_couriers_and_bulk(client, seeded):
     assert "/contracts/11" in page and "/contracts/bulk/" in page and "47.00B" in page
     page = client.get("/hauling/breakdown?what=moved").text
     assert "/contracts/11" in page
-    cust = client.get(f"/customers/{ISSUER}").text
-    assert "Bulk jobs" in cust and "Collateral hauled" in cust
-    lst = client.get("/customers").text            # bulk-only customer is listed
-    assert f"/customers/{ISSUER}" in lst and "In hand now" in lst
+    cust = client.get(f"/hauling-v2/customer/{ISSUER}").text          # the record opens from the Ledger
+    assert "Collateral carried" in cust and "In hand now" in cust and "<html" not in cust
+    lst = client.get("/hauling-v2/ledger").text    # a bulk-only customer is listed
+    assert f'data-cust="{ISSUER}"' in lst and 'id="customers"' in lst
+    assert client.get("/customers", follow_redirects=False).status_code == 404
 
 
 def test_only_real_haul_requests_become_jobs_and_dead_jobs_close(db, monkeypatch):
@@ -524,8 +525,8 @@ def test_dashboard_rolling_30_days_gross_profit_and_customer_volume(client, seed
     assert "Profit" in dash and "margin" in dash and "no fuel" not in dash and "value</span>" in dash
     assert "this month" not in dash
     # Customers: bulk volume counts, and the failed / withdrawn columns are gone.
-    lst = client.get("/customers").text
-    assert "Volume moved" in lst and ">Failed<" not in lst and ">Withdrawn<" not in lst
+    lst = client.get("/hauling-v2/ledger").text
+    assert "m³ hauled" in lst and ">Withdrawn<" not in lst
     per = exposure.per_customer(seeded)[ISSUER]
     assert per["bulk_moved_m3"] == job.m3 > 0
 

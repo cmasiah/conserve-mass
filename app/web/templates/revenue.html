@@ -37,7 +37,7 @@
     <thead><tr><th data-sort="text">Customer</th><th class="num" data-sort="num">Items</th><th class="num" data-sort="num">ISK</th><th class="num" data-sort="num">Share</th></tr></thead>
     <tbody>
     {% for name, c in summary.customers %}
-      <tr><td>{% if c.id %}<a href="/customers/{{ c.id }}">{{ name }}</a>{% else %}{{ name }}{% endif %}</td>
+      <tr><td>{% if c.id %}<a href="/hauling-v2/ledger?customer={{ c.id }}#customers">{{ name }}</a>{% else %}{{ name }}{% endif %}</td>
         <td class="num">{{ c.count }}</td><td class="num">{{ c.isk | isk }}</td>
         <td class="num">{{ ((100 * c.isk / summary.total) if summary.total else 0) | round(1) }}%</td></tr>
     {% endfor %}

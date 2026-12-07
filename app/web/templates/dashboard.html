@@ -31,7 +31,7 @@
 
   {% if not corp %}<div class="hud-alert bad">No corp</div>{% endif %}
   {% if not bot_configured %}<div class="hud-alert bad">Discord off · {{ pending }} queued</div>{% endif %}
-  {% for f in flagged %}<div class="hud-alert warn"><a href="/customers/{{ f.character_id }}">{{ f.name or f.character_id }}</a> auto-muted</div>{% endfor %}
+  {% for f in flagged %}<div class="hud-alert warn"><a href="/hauling-v2/ledger?customer={{ f.character_id }}#customers">{{ f.name or f.character_id }}</a> auto-muted</div>{% endfor %}
 
   <nav class="hud-presets" aria-label="Presets">
     <a class="hud-preset primary" href="{{ '/hauls/plan?job=' ~ ready[0].id if ready else '/hauls/plan' }}"><b>Plan</b><span>{{ ready | length }} ready</span></a>
@@ -64,13 +64,13 @@
     <div class="hud-drawer-body">
       <a href="/hauling/breakdown?what=delivered">Delivered</a><a href="/hauling/breakdown?what=collateral">Collateral</a>
       <a href="/hauling/revenue">Revenue</a><a href="/hauling/breakdown?what=exposure">Exposure</a>
-      <a href="/customers?blocked=1">Blocked{% if hidden_blocked %} <span class="hud-badge bad">{{ hidden_blocked }}</span>{% endif %}</a><a href="/hauls/plan">Planner</a>
+      <a href="/hauling-v2/ledger#customers">Blocked{% if hidden_blocked %} <span class="hud-badge bad">{{ hidden_blocked }}</span>{% endif %}</a><a href="/hauls/plan">Planner</a>
     </div>
   </details>
 
   <div class="hud-two">{{ bars('m3', 'm³ hauled', 'm3') }}{{ bars('isk', 'ISK reward', 'isk') }}</div>
   {% if top_exposure %}<div class="hud-top-exp"><span class="hud-l">Most held</span>
-    {% for cust, v in top_exposure %}<a class="hud-badge amber" href="/customers/{{ cust.character_id }}">{{ cust.name or cust.character_id }} · {{ v | isk }}</a>{% endfor %}</div>{% endif %}
+    {% for cust, v in top_exposure %}<a class="hud-badge amber" href="/hauling-v2/ledger?customer={{ cust.character_id }}#customers">{{ cust.name or cust.character_id }} · {{ v | isk }}</a>{% endfor %}</div>{% endif %}
 
   {% macro queue(rows, key) %}
   {% if rows %}
@@ -82,7 +82,7 @@
       {% set late = c.status == 'outstanding' and c.date_expired and c.date_expired < now %}
       <tr>
         <td><a class="hud-pill {{ 'expired' if late else c.status }}" href="/contracts/{{ c.contract_id }}">{{ 'expired' if late else (c.status | replace('_', ' ')) }}</a></td>
-        <td><a href="/customers/{{ c.issuer_id }}">{{ c.from_name }}</a>{% if c.customer and c.customer.blocked %} <span class="hud-badge bad">blocked</span>{% elif c.customer and c.customer.muted %} <span class="hud-badge warn">muted</span>{% endif %}</td>
+        <td><a href="/hauling-v2/ledger?customer={{ c.issuer_id }}#customers">{{ c.from_name }}</a>{% if c.customer and c.customer.blocked %} <span class="hud-badge bad">blocked</span>{% elif c.customer and c.customer.muted %} <span class="hud-badge warn">muted</span>{% endif %}</td>
         <td class="hud-route">{{ (c.start_location.system_name if c.start_location else none) or '?' }} <i>→</i> {{ (c.end_location.system_name if c.end_location else none) or '?' }}</td>
         <td class="num">{{ c.volume_m3 | m3 }}</td>
         <td class="num">{{ c.reward_isk | isk }}</td>

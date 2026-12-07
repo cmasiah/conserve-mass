@@ -39,7 +39,7 @@
     <tr>
       <td><a href="/contracts/{{ c.contract_id }}">{{ status_pill(c, now) }}</a></td>
       {% if show_customer %}
-      <td><a href="/customers/{{ c.issuer_id }}">{{ c.from_name }}</a>{% if c.via_name %} <span class="small muted">via {{ c.via_name }}</span>{% endif %}
+      <td><a href="/hauling-v2/ledger?customer={{ c.issuer_id }}#customers">{{ c.from_name }}</a>{% if c.via_name %} <span class="small muted">via {{ c.via_name }}</span>{% endif %}
         {% if c.customer and c.customer.tag %}<span class="pill small">{{ c.customer.tag }}</span>{% endif %}
         {{ silenced_pill(c.customer) }}</td>
       {% endif %}

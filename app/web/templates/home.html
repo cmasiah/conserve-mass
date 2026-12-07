@@ -78,7 +78,7 @@
     {% if top_customers %}
       <div class="sub">Top customers</div>
       {% for t in top_customers[:3] %}
-        <a class="line" href="/customers/{{ t.id }}"><span>{{ t.name }}</span><span class="hud-dim">{{ t.isk | isk }}</span></a>
+        <a class="line" href="/hauling-v2/ledger?customer={{ t.id }}#customers"><span>{{ t.name }}</span><span class="hud-dim">{{ t.isk | isk }}</span></a>
       {% endfor %}
     {% endif %}
   </section>

@@ -55,7 +55,7 @@ def link_url(discord_user_id: int, discord_name: str = "") -> str | None:
     s = get_settings()
     if not s.link_ready:
         return None
-    return f"{s.link_base_url.rstrip('/')}/link?{urlencode({'t': make_token(discord_user_id, discord_name)})}"
+    return f"{s.link_root}/link?{urlencode({'t': make_token(discord_user_id, discord_name)})}"
 
 
 def authorize_url(token: str) -> str:
