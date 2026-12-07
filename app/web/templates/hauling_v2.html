@@ -1,0 +1,166 @@
+{% extends "base.html" %}
+{% block title %}Command Center · {{ APP_NAME }}{% endblock %}
+{% block head %}<link rel="stylesheet" href="/static/css/invention-ore.css?v={{ ASSET_V }}">
+<link rel="stylesheet" href="/static/css/hauling-ore.css?v={{ ASSET_V }}">{% endblock %}
+{% block content %}
+<div class="ore-hud hv" data-mode="{{ mode }}">
+  <header class="ore-head">
+    <h1>Hauling Command Center</h1>
+    <span class="ore-sub">{{ settings.home }} · v2</span>
+    <nav class="hv-modes" aria-label="Mode">
+      <a class="ore-preset small" href="/hauling-v2" aria-pressed="{{ 'true' if mode == 'board' else 'false' }}">Board</a>
+      <a class="ore-preset small" href="/hauling-v2?mode=quote" aria-pressed="{{ 'true' if mode == 'quote' else 'false' }}">Quote &amp; Simulate</a>
+    </nav>
+  </header>
+
+  <section class="hv-top">
+    <div class="hv-fleet" aria-label="Fleet">
+      {% for p in fleet %}
+      <button type="button" class="hv-pilot{{ '' if p.rested else ' is-tired' }}{{ ' is-low' if p.fuel_low }}" data-fuel>
+        <b>{{ p.hull }}</b><span>{{ p.name }}</span><span class="num">{{ p.system }}</span><span class="hv-fit">{{ p.fit }}</span>
+        <span class="num {{ 'neg' if p.fuel_low else '' }}">FUEL {{ short(p.fuel) }}</span>
+        <span class="num {{ 'pos' if p.rested else 'warn' }}">{% if not p.fatigue_known %}FATIGUE ?{% elif p.rested %}RESTED{% else %}{{ hms(p.fatigue) }}{% endif %}</span>
+      </button>
+      {% endfor %}
+    </div>
+    {% if board %}
+    <div class="ore-kpis hv-kpis">
+      <div class="ore-kpi"><span class="k-l">Needs you</span><span class="k-v {{ 'warn' if board.counts.needs }}">{{ board.counts.needs }}</span></div>
+      <div class="ore-kpi"><span class="k-l">Ready</span><span class="k-v">{{ board.counts.ready }}<small>{{ '{:,.0f}'.format(board.m3_ready) }} m³</small></span></div>
+      <div class="ore-kpi"><span class="k-l">In flight</span><span class="k-v">{{ board.counts.flight }}</span></div>
+      <div class="ore-kpi"><span class="k-l">Collateral held</span><span class="k-v">{{ board.exposure | isk }}<small>/ {{ board.exposure_cap | isk }}</small></span>
+        <span class="hv-bar"><i class="{{ 'is-bad' if board.exposure_pct >= 100 }}" style="width: {{ board.exposure_pct }}%"></i></span></div>
+    </div>
+    {% endif %}
+  </section>
+
+  <div class="hv-cols">
+    {% if mode == 'board' %}
+    <section class="hv-board" id="hv-board" aria-label="Board">
+      {% for key, label in lanes %}
+      <div class="hv-lane" data-lane="{{ key }}">
+        <h2>{{ label }}<span class="num">{{ board.counts[key] }}</span></h2>
+        {% if key == 'ready' and board.pair %}
+        <a class="hv-pair" href="/hauling-v2?{% for i in board.pair.ids %}courier={{ i }}{{ '&' if not loop.last }}{% endfor %}">Pair {{ board.pair.count }} · saves <b class="num">{{ board.pair.saving | isk }}</b></a>
+        {% endif %}
+        {% for c in board.lanes[key] %}
+        {% set what, ident = c.key.split(':') %}
+        {% set on = (what in ('job', 'courier', 'sim')) and (ident | int) in sel[what] %}
+        <article class="hv-card{{ ' is-on' if on }}" data-key="{{ c.key }}">
+          {% if c.selectable %}<input type="checkbox" class="hv-pick" value="{{ c.key }}" aria-label="Plan {{ c.title }}"{{ ' checked' if on }}>{% else %}<span class="hv-nopick"></span>{% endif %}
+          <button type="button" class="hv-open" data-card="{{ c.key }}">
+            <span class="hv-c-t">{{ c.title }}</span>
+            <span class="hv-c-s">{{ c.sub }}</span>
+            <span class="hv-c-n num">{{ '{:,.0f}'.format(c.m3) }} m³{% if c.isk %} · {{ c.isk | isk }}{% endif %}</span>
+            {% if c.pills %}<span class="hv-pills">{% for pill in c.pills %}<i class="hv-pill hv-pill-{{ pill.split(' ')[-1] | lower }}">{{ pill }}</i>{% endfor %}</span>{% endif %}
+            {% if c.pct is defined and c.pct %}<span class="hv-bar"><i style="width: {{ c.pct }}%"></i></span>{% endif %}
+          </button>
+        </article>
+        {% else %}
+        <span class="hv-none">—</span>
+        {% endfor %}
+      </div>
+      {% endfor %}
+    </section>
+    {% else %}
+    <section class="hv-board hv-sim" aria-label="Quote and Simulate">
+      <nav class="ore-presets" aria-label="Presets">
+        {% for key, label in sim_kinds %}
+        <a class="ore-preset small" href="/hauling-v2?mode=quote&amp;kind={{ key }}" aria-pressed="{{ 'true' if form.kind == key else 'false' }}">{{ label }}</a>
+        {% endfor %}
+      </nav>
+      <form class="ore-form hv-simform" method="get" action="/hauling-v2">
+        <input type="hidden" name="mode" value="quote"><input type="hidden" name="kind" value="{{ form.kind }}">
+        {% if form.kind == 'courier' %}
+        <label class="ore-f"><span>From</span><input name="frm" value="{{ form.frm }}" autocomplete="off" required></label>
+        <label class="ore-f"><span>To</span><input name="to" value="{{ form.to }}" autocomplete="off" required></label>
+        <label class="ore-f"><span>Volume m³</span><input name="m3" value="{{ form.m3 }}" placeholder="250k" autocomplete="off" required></label>
+        {% elif form.kind == 'bulk' %}
+        <label class="ore-f ore-f-wide"><span>Pickups · system m³</span><textarea name="pickups" rows="4" placeholder="B-DBYQ 320k&#10;LJ-TZW 150k" required>{{ form.pickups }}</textarea></label>
+        <label class="ore-f"><span>Hub</span><select name="to">{% for h in settings.hubs %}<option {{ 'selected' if form.to == h }}>{{ h }}</option>{% endfor %}</select></label>
+        {% elif form.kind == 'items' %}
+        <label class="ore-f ore-f-wide"><span>Items · paste</span><textarea name="items" rows="5" required>{{ form.items }}</textarea></label>
+        <label class="ore-f"><span>Pickup systems</span><input name="frm" value="{{ form.frm }}" placeholder="B-DBYQ, LJ-TZW" autocomplete="off" required></label>
+        <label class="ore-f"><span>Deliver to</span><input name="to" value="{{ form.to }}" autocomplete="off" required></label>
+        {% else %}
+        <label class="ore-f ore-f-wide"><span>Bulk job</span><select name="reprice"><option value="">Pick one…</option>
+          {% for j in old_jobs %}<option value="{{ j.id }}" {{ 'selected' if form.reprice == j.id | string }}>{{ j.requester }} · {{ j.code or j.id }} · {{ j.last_issued_at.strftime('%Y-%m-%d') }}</option>{% endfor %}</select></label>
+        {% endif %}
+        <details class="ore-drawer"{{ ' open' if form.collateral or form.discount or form.hulls != 'auto' or form.tier != 'initiative' }}>
+          <summary>Customize Parameters</summary>
+          <div class="ore-drawer-grid">
+            {% if form.kind in ('courier', 'items') %}
+            <label class="ore-f"><span>Collateral</span><input name="collateral" value="{{ form.collateral }}" placeholder="{{ 'Jita sell' if form.kind == 'items' else '0' }}" autocomplete="off"></label>
+            <label class="ore-f"><span>Customer</span><select name="tier">{% for key, label in tiers %}<option value="{{ key }}" {{ 'selected' if form.tier == key }}>{{ label }}</option>{% endfor %}</select></label>
+            {% endif %}
+            {% if form.kind != 'old' %}<label class="ore-f"><span>Discount %</span><input name="discount" value="{{ form.discount }}" placeholder="0" inputmode="decimal" autocomplete="off"></label>{% endif %}
+            {% if form.kind != 'courier' %}<label class="ore-f"><span>Hulls</span><select name="hulls">{% for key, label in hull_presets %}<option value="{{ key }}" {{ 'selected' if form.hulls == key }}>{{ label }}</option>{% endfor %}<option value="3" {{ 'selected' if form.hulls == '3' }}>Three hulls</option></select></label>{% endif %}
+          </div>
+        </details>
+        <button type="submit" class="ore-preset hv-go">{{ 'Re-price' if form.kind == 'old' else 'Simulate' }}</button>
+        {% if form.kind == 'old' and old_jobs %}<a class="ore-preset small" href="/hauling-v2?mode=quote&amp;kind=old&amp;all=1">Re-price last {{ old_jobs | length }}</a>{% endif %}
+      </form>
+      {% if items %}
+      <div class="hv-facts">
+        <span><i>Lines</i><b class="num">{{ items.lines }}</b></span>
+        <span><i>Volume</i><b class="num">{{ '{:,.0f}'.format(items.m3) }} m³</b></span>
+        <span><i>Jita sell</i><b class="num">{{ items.value | isk }}</b></span>
+        {% if items.unknown %}<span class="hv-unknown" data-tip="{{ items.unknown[:8] | join(' · ') }}"><i class="hv-pill hv-pill-cap">{{ items.unknown | length }} UNKNOWN</i><i class="hv-pill">PARTIAL</i></span>{% endif %}
+        {% if items.unpriced %}<span><i class="hv-pill">{{ items.unpriced }} UNPRICED</i></span>{% endif %}
+      </div>
+      {% endif %}
+      {% if notes %}<div class="hv-pills">{% for n in notes %}<i class="hv-pill">{{ n }}</i>{% endfor %}</div>{% endif %}
+      {% if old_rows %}
+      <table class="ore-t sortable" id="hv-old" data-sort-key="hv2.old">
+        <thead><tr><th data-sort="text">Job</th><th class="num" data-sort="num">Charged</th><th class="num" data-sort="num">Engine</th><th class="num" data-sort="num">Gap</th></tr></thead>
+        <tbody>
+          {% for r in old_rows.rows %}
+          <tr><td><a href="/hauling-v2?mode=quote&amp;kind=old&amp;reprice={{ r.job_id }}">{{ r.requester }} · {{ r.code or r.job_id }}</a></td>
+            <td class="num" data-v="{{ r.charged }}">{{ r.charged | isk if r.charged else '—' }}</td>
+            <td class="num" data-v="{{ r.should if r.quote else 0 }}">{{ r.should | isk if r.quote else 'NO PLAN' }}</td>
+            <td class="num {{ 'neg' if r.quote and r.charged and r.difference < 0 else 'pos' if r.quote and r.charged else 'dim' }}" data-v="{{ r.difference if r.quote and r.charged else 0 }}">{{ pct(r.difference_share) if r.quote and r.charged else '—' }}</td></tr>
+          {% endfor %}
+        </tbody>
+        <tfoot><tr><td>{{ old_rows.counted }} priced · {{ old_rows.under }} under · {{ old_rows.over }} over</td><td class="num">{{ old_rows.charged | isk }}</td><td class="num">{{ old_rows.should | isk }}</td><td class="num {{ 'neg' if old_rows.difference < 0 else 'pos' }}">{{ pct(old_rows.difference_share) }}</td></tr></tfoot>
+      </table>
+      {% endif %}
+    </section>
+    {% endif %}
+
+    <section class="hv-map" aria-label="Map">
+      <div class="hv-map-bar">
+        <div class="hv-seg" role="group" aria-label="Layout">
+          <button type="button" data-view="schematic" aria-pressed="true">Schematic</button>
+          <button type="button" data-view="true" aria-pressed="false">True LY</button>
+        </div>
+        <div class="hv-seg hv-layers" role="group" aria-label="Layers">
+          {% for key, label in (('jam', 'Jammed'), ('tether', 'Tether'), ('hubs', 'Hubs'), ('pilots', 'Pilots'), ('gates', 'Gates'), ('names', 'Names')) %}
+          <button type="button" data-layer="{{ key }}" aria-pressed="{{ 'false' if key == 'names' else 'true' }}">{{ label }}</button>
+          {% endfor %}
+        </div>
+      </div>
+      <div class="hv-map-box" id="hv-map">
+        <svg class="hv-svg" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="Star map"></svg>
+        <div class="hv-tip" hidden></div>
+        <div class="hv-menu" hidden>
+          <b class="hv-menu-name"></b>
+          <button type="button" data-act="jam">Mark jammed</button>
+          <button type="button" data-act="clear">Clear jammed</button>
+          <button type="button" data-act="avoid">Reroute around</button>
+        </div>
+      </div>
+      <form id="hv-jam-form" method="post" action="/hauling-v2/jam" hidden>
+        <input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="system_id"><input type="hidden" name="on" value="1"><input type="hidden" name="back">
+      </form>
+    </section>
+
+    <section class="hv-manifest" id="hv-run" aria-label="Flight Manifest">
+      {% include "partials/hv2_run.html" %}
+    </section>
+  </div>
+
+  <aside class="hv-drawer" id="hv-drawer" hidden aria-label="Details"></aside>
+</div>
+<script src="/static/tables.js?v={{ ASSET_V }}"></script>
+<script src="/static/hauling-v2.js?v={{ ASSET_V }}"></script>
+{% endblock %}

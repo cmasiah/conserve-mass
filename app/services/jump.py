@@ -855,10 +855,11 @@ def set_jammed(db: Session, system_id: int, note: str | None) -> None:
 _GRAPHS: dict[tuple, Graph] = {}
 
 
-def graph(db: Session) -> Graph:
-    """Where a jump can end: every low/null-sec system except the jammed ones. The cache is
-    keyed on the jammed set, so marking or clearing a system re-routes the very next plan."""
-    blocked = frozenset(jammed(db))
+def graph(db: Session, avoid=None) -> Graph:
+    """Where a jump can end: every low/null-sec system except the jammed ones (and any the
+    caller wants this one plan to go around). The cache is keyed on that set, so marking or
+    clearing a system re-routes the very next plan."""
+    blocked = frozenset(jammed(db)) | frozenset(avoid or ())
     key = blocked
     if key not in _GRAPHS:
         systems = [s for s in db.scalars(select(MapSystem)) if can_cyno(s)
@@ -938,9 +939,10 @@ def shortest(g: Graph, origin: MapSystem, targets: set[int], range_ly: float,
 
 def plan_route(db: Session, origin_id: int, dest_id: int, p: Profile,
                gates: dict[int, int] | None = None,
-               prefer: set[int] | None = None) -> Route:
+               prefer: set[int] | None = None, avoid=None) -> Route:
     """gates: for a high-sec destination, gate jumps from candidate landing systems
-    (filled by the caller from ESI /route); without it the nearest by LY is used."""
+    (filled by the caller from ESI /route); without it the nearest by LY is used.
+    avoid: systems this plan must not jump into (as if jammed, for this plan only)."""
     o, d = db.get(MapSystem, origin_id), db.get(MapSystem, dest_id)
     if o is None or d is None:
         return Route(o, d, error="Unknown system (is the star map downloaded?)")
@@ -948,7 +950,7 @@ def plan_route(db: Session, origin_id: int, dest_id: int, p: Profile,
     if not p.ready:
         r.error = f"{p.name}'s jump range and fuel aren't known yet."
         return r
-    g = graph(db)
+    g = graph(db, avoid)
     if origin_id == dest_id:
         return r
     if can_cyno(d) and dest_id in g.sys:

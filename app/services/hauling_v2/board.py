@@ -1,0 +1,650 @@
+"""Hauling v2 Command Center: the Board, the plan for what is ticked on it, the simulator
+and the map.
+
+The Board is one list of everything, grouped by what it needs from the owner:
+
+    NEEDS YOU   purchases that arrived, untrusted or outside senders, couriers over a cap
+    READY       jobs to fly (and simulations pinned as expected work)
+    IN FLIGHT   what is being hauled now
+    DELIVERED   done, awaiting payment or a return contract
+
+Ticking cards builds one run: bulk jobs hub by hub, then the couriers, then home.
+"""
+from __future__ import annotations
+
+import json
+from dataclasses import replace
+from datetime import timedelta
+
+from sqlalchemy import func, select
+from sqlalchemy.orm import Session
+
+from app.db import utcnow
+from app.models import BulkCost, BulkJob, Contract, HaulPriceSnapshot, MapGate, MapSystem, SdeType
+from app.services import bulk as bulk_svc
+from app.services import corps, hauls, jump
+from app.services.hauling_v2 import customers, fleet, fuel, intake, pricing, quoting, snapshots, triage
+from app.services.hauling_v2.planner import (
+    KICKOUT_KEY, TETHER_KEY, Courier, Plan, PlanError, Planner, Stop, marked_systems,
+)
+
+LANES = (("needs", "Needs you"), ("ready", "Ready"), ("flight", "In flight"), ("delivered", "Delivered"))
+DELIVERED_DAYS = 3
+MAP_REACH_LY = 12.0             # systems shown around home, the hubs and the plan
+MAP_MAX = 900
+PAIR_MAX = 6                    # couriers tried together for the pairing suggestion
+PILL_EXPECTED = "EXPECTED"
+PILL_REPACKAGE = "REPACKAGE"
+
+
+# ------------------------------------------------------------------ the Board
+
+def _route_name(c: Contract) -> str:
+    a = c.start_location.system_name if c.start_location else None
+    b = c.end_location.system_name if c.end_location else None
+    return f"{a or '?'} → {b or '?'}"
+
+
+def _flyable(c: Contract) -> bool:
+    return bool(c.start_location and c.end_location and c.start_location.system_id
+                and c.end_location.system_id and c.status in ("outstanding", "in_progress"))
+
+
+def _courier_card(c: Contract, who: customers.Profile, t: triage.Triage) -> dict:
+    return {"key": f"courier:{c.contract_id}", "kind": "courier", "title": who.name, "sub": _route_name(c),
+            "m3": c.volume_m3 or 0.0, "isk": c.reward_isk or 0.0, "pills": list(t.pills),
+            "selectable": _flyable(c), "id": c.contract_id}
+
+
+def _contract_card(c: Contract, who: customers.Profile, t: triage.Triage) -> dict:
+    """An item exchange waiting on the owner (a purchase, or a haul from someone untrusted)."""
+    isk = (c.price_isk or 0.0) if t.kind == triage.KIND_PURCHASE else (c.reward_isk or 0.0)
+    where = c.start_location.system_name if c.start_location else None
+    return {"key": f"contract:{c.contract_id}", "kind": t.kind, "title": who.name,
+            "sub": (c.title or "").strip()[:48] or (where or "Item exchange"), "m3": c.volume_m3 or 0.0,
+            "isk": isk, "pills": list(t.pills), "selectable": False, "id": c.contract_id}
+
+
+def _job_card(db: Session, job: BulkJob) -> tuple[str, dict]:
+    """(lane, card) for a bulk job."""
+    s = hauls.summary(db, job)
+    stage = s["stage"]
+    lane = ("ready" if stage == "waiting" or (stage == "collecting" and not s["places_done"])
+            else "flight" if stage == "collecting" else "delivered")
+    pills = []
+    if job.price_mode == "upfront":
+        pills.append(triage.PILL_UPFRONT)
+    if s["incursion"] or s["dest_incursion"]:
+        pills.append("INCURSION")
+    if s["awaiting"]:
+        pills.append(f"{s['awaiting']} TO ACCEPT")
+    n = s["systems"]
+    card = {"key": f"job:{job.id}", "kind": "bulk", "title": job.requester,
+            "sub": f"{n} pickup{'s' if n != 1 else ''} → {s['dest'] or '?'}",
+            "m3": s["m3"] if lane == "delivered" else s["m3_left"],
+            "isk": job.upfront_isk or (job.agreed_reward_isk or 0.0), "pills": pills,
+            "selectable": lane != "delivered" and s["m3_left"] > 0, "id": job.id,
+            "pct": round(s["pct"] * 100)}
+    return lane, card
+
+
+def _sim_of(row: HaulPriceSnapshot) -> dict | None:
+    try:
+        data = json.loads(row.data or "{}")
+    except ValueError:
+        return None
+    return data.get("sim") if data.get("pinned") else None
+
+
+def pinned(db: Session) -> list[tuple[HaulPriceSnapshot, dict]]:
+    """Simulations kept on the Board as expected work, newest first."""
+    rows = db.scalars(select(HaulPriceSnapshot).where(HaulPriceSnapshot.source == "quote",
+                                                      HaulPriceSnapshot.data.like('%"pinned": true%'))
+                      .order_by(HaulPriceSnapshot.created_at.desc()))
+    return [(r, sim) for r, sim in ((r, _sim_of(r)) for r in rows) if sim]
+
+
+def _sim_card(row: HaulPriceSnapshot, sim: dict) -> dict:
+    return {"key": f"sim:{row.id}", "kind": sim.get("kind", "courier"), "title": sim.get("name") or "Simulation",
+            "sub": row.label[:48], "m3": float(sim.get("m3") or 0.0), "isk": row.price,
+            "pills": [PILL_EXPECTED], "selectable": True, "id": row.id}
+
+
+def pairing(db: Session, ready: list[dict], s: pricing.Settings) -> dict | None:
+    """Flying the ready couriers as one run instead of one by one: what it saves. None when
+    there is nothing to pair or nothing to gain."""
+    ids = [c["id"] for c in ready if c["kind"] == "courier" and c["key"].startswith("courier:")
+           and c["selectable"]][:PAIR_MAX]
+    if len(ids) < 2:
+        return None
+    try:
+        run = plan_selection(db, [], ids, s=s)
+    except PlanError:
+        return None
+    saving = sum(p.saving or 0.0 for p in run["plans"])
+    if run["errors"] or saving < 1_000_000:
+        return None
+    return {"ids": ids, "saving": saving, "count": len(ids)}
+
+
+def board(db: Session, s: pricing.Settings | None = None) -> dict:
+    """{lane key: [cards]} with the counts for the strip."""
+    s = s or pricing.load_settings(db)
+    lanes: dict[str, list[dict]] = {key: [] for key, _label in LANES}
+    recent = utcnow() - timedelta(days=DELIVERED_DAYS)
+    for c, who, t in intake.sweep(db, s):
+        if t.kind == triage.KIND_COURIER:
+            if t.needs_owner:
+                lanes["needs"].append(_courier_card(c, who, t))
+            elif c.status == "outstanding":
+                lanes["ready"].append(_courier_card(c, who, t))
+            elif c.status == "in_progress":
+                lanes["flight"].append(_courier_card(c, who, t))
+            elif c.date_completed and c.date_completed >= recent:
+                lanes["delivered"].append(_courier_card(c, who, t))
+        elif t.needs_owner and c.job_id is None:
+            lanes["needs"].append(_contract_card(c, who, t))
+    for job in db.scalars(select(BulkJob).where(BulkJob.status.in_(hauls.OPEN))
+                          .order_by(BulkJob.last_issued_at.desc())):
+        if job.live:
+            lane, card = _job_card(db, job)
+            lanes[lane].append(card)
+    lanes["ready"] += [_sim_card(row, sim) for row, sim in pinned(db)]
+    held = intake.exposure(db)
+    return {"lanes": lanes, "counts": {k: len(v) for k, v in lanes.items()},
+            "m3_ready": sum(c["m3"] for c in lanes["ready"]),
+            "exposure": held, "exposure_cap": s.exposure_cap,
+            "exposure_pct": min(100, round(held / s.exposure_cap * 100)) if s.exposure_cap else 0,
+            "pair": pairing(db, lanes["ready"], s)}
+
+
+# ------------------------------------------------------------------ the fleet strip
+
+def crew(db: Session, s: pricing.Settings) -> tuple[list[fleet.Pilot], bool]:
+    """(the pilots to plan with, whether they are the stand-in Nomad because nobody is ready)."""
+    pilots = fleet.detect(db, s)
+    return (pilots or [quoting.reference_pilot(s)]), not pilots
+
+
+def fleet_strip(pilots: list[fleet.Pilot], stand_in: bool, home: str, fuel_rows: list[dict] | None = None) -> list[dict]:
+    """One pill per pilot: hull, where it is, what is fitted, fuel aboard, fatigue."""
+    out = []
+    tanks = {r["id"]: r for r in fuel_rows or []}
+    for p in pilots:
+        fit = (f"{p.profile.economizers} ECON" if p.profile.economizers
+               else f"{p.profile.ore} ORE" if p.profile.ore else "FIT UNKNOWN")
+        out.append({"name": "NO PILOT LINKED" if stand_in else p.name, "hull": p.hull.upper(),
+                    "system": p.system or home, "fit": "REFERENCE" if stand_in else fit,
+                    "fatigue": p.fatigue_min, "fatigue_known": p.fatigue_known,
+                    "rested": p.fatigue_min <= 10.0,
+                    "fuel": None if stand_in else tanks.get(p.id, {}).get("units"),
+                    "fuel_low": bool(tanks.get(p.id, {}).get("low"))})
+    return out
+
+
+# ------------------------------------------------------------------ the run for a selection
+
+def _new_run(pilots: list[fleet.Pilot], stand_in: bool, avoid=()) -> dict:
+    return {"plans": [], "steps": [], "job_fuel": {}, "errors": [], "stand_in": stand_in, "pilots": pilots,
+            "isk": 0.0, "ly": 0.0, "cyno_lights": 0, "loads": 0, "isotopes": {}, "fatigue": {},
+            "price_estimated": False, "avoid": [], "avoid_ids": sorted(set(avoid)), "saving": 0.0}
+
+
+def _absorb(run: dict, plan: Plan) -> None:
+    base_isk, base_ly = run["isk"], run["ly"]
+    for st in plan.steps:
+        st = dict(st)
+        st["total_isk"] = base_isk + st.get("total_isk", 0.0)
+        st["total_ly"] = round(base_ly + st.get("total_ly", 0.0), 3)
+        st["n"] = len(run["steps"]) + 1
+        run["steps"].append(st)
+    run["plans"].append(plan)
+    for ref, isk in plan.job_fuel.items():
+        run["job_fuel"][ref] = run["job_fuel"].get(ref, 0.0) + isk
+    for t, n in plan.isotopes.items():
+        run["isotopes"][t] = run["isotopes"].get(t, 0) + n
+    run["isk"] += plan.isk
+    run["ly"] += plan.ly
+    run["cyno_lights"] += plan.cyno_lights
+    run["loads"] += plan.loads
+    run["saving"] += plan.saving or 0.0
+    run["price_estimated"] = run["price_estimated"] or plan.price_estimated
+    run["fatigue"].update(plan.fatigue)
+
+
+def _finish_run(db: Session, run: dict) -> dict:
+    run["fuel_lines"] = [{"name": jump.ISOTOPES.get(t, "Isotopes"), "units": n}
+                         for t, n in sorted(run["isotopes"].items())]
+    run["avoid"] = [(i, m.name) for i, m in ((i, db.get(MapSystem, i)) for i in run["avoid_ids"]) if m]
+    run["jumps"] = sum(1 for st in run["steps"] if st["kind"] == "jump")
+    # what each hull burns on this run, next to what it has aboard
+    run["fuel_need"] = fuel.needs(run, {} if run["stand_in"] else fuel.aboard(db, run["pilots"]))
+    return run
+
+
+def _job_stops(db: Session, job: BulkJob) -> tuple[MapSystem | None, dict[int, float], set[int]]:
+    """(hub, {pickup system id: m3 still to haul}, the pickup locations behind them) for a
+    bulk job. Pickups already ticked as collected are left out."""
+    hub = db.get(MapSystem, job.dest_system_id) if job.dest_system_id else bulk_svc.nearest_hub(db, job)
+    done = hauls.cleared(job)
+    out: dict[int, float] = {}
+    places: set[int] = set()
+    for c in job.live:
+        loc = c.start_location
+        if loc is None or not loc.system_id or c.start_location_id in done:
+            continue
+        if hub is not None and loc.system_id == hub.system_id:
+            continue
+        out[loc.system_id] = out.get(loc.system_id, 0.0) + (c.volume_m3 or 0.0)
+        places.add(c.start_location_id)
+    return hub, {sid: m3 for sid, m3 in out.items() if m3 > 0}, places
+
+
+def plan_selection(db: Session, job_ids: list[int], courier_ids: list[int], sim_ids: list[int] | None = None,
+                   *, hulls: int | str = "auto", avoid=(), s: pricing.Settings | None = None) -> dict:
+    """One run for everything ticked: bulk jobs hub by hub (the hulls re-base at each hub),
+    then the couriers chained, then home. Returns the steps as one list, the fuel each job
+    carries and anything that could not be planned."""
+    s = s or pricing.load_settings(db)
+    pilots, stand_in = crew(db, s)
+    pilots = [replace(p) for p in pilots]
+    run = _new_run(pilots, stand_in, avoid)
+    try:
+        planner = Planner(db, pilots, s, avoid=avoid)
+    except PlanError as e:
+        run["errors"].append(str(e))
+        return _finish_run(db, run)
+    by_hub: dict[int, dict[int, dict]] = {}
+    couriers: list[Courier] = []
+    for jid in job_ids:
+        job = db.get(BulkJob, jid)
+        if job is None:
+            continue
+        hub, stops, _places = _job_stops(db, job)
+        if hub is None:
+            run["errors"].append(f"{job.requester}: no destination set")
+            continue
+        for sid, m3 in stops.items():
+            by_hub.setdefault(hub.system_id, {}).setdefault(sid, {})[f"job:{jid}"] = m3
+    for cid in courier_ids:
+        c = db.get(Contract, cid)
+        if c is not None and c.type == "courier" and _flyable(c) \
+                and c.start_location.system_id != c.end_location.system_id:
+            couriers.append(Courier(f"courier:{cid}", c.start_location.system_id, c.end_location.system_id,
+                                    c.volume_m3 or 0.0))
+    for sid_ in sim_ids or []:
+        row = db.get(HaulPriceSnapshot, sid_)
+        sim = _sim_of(row) if row is not None else None
+        if not sim:
+            continue
+        try:
+            if sim.get("kind") == "bulk":
+                hub_id = planner.system_id(sim["to"])
+                for name, m3 in sim.get("pickups") or []:
+                    by_hub.setdefault(hub_id, {}).setdefault(planner.system_id(name), {})[f"sim:{row.id}"] = float(m3)
+            else:
+                couriers.append(Courier(f"sim:{row.id}", planner.system_id(sim["frm"]),
+                                        planner.system_id(sim["to"]), float(sim.get("m3") or 0.0)))
+        except (PlanError, KeyError) as e:
+            run["errors"].append(str(e))
+    sections = [("bulk", hub_id, stops) for hub_id, stops in by_hub.items()]
+    if couriers:
+        sections.append(("couriers", None, couriers))
+    for i, (kind, hub_id, payload) in enumerate(sections):
+        try:
+            if kind == "bulk":
+                stops = [Stop(sid, sum(jobs.values()), tuple(jobs.items())) for sid, jobs in payload.items()]
+                plan = planner.bulk(stops, hub_id, hulls=hulls, return_home=i == len(sections) - 1)
+            else:
+                plan = planner.couriers(payload, return_home=True)
+        except PlanError as e:
+            run["errors"].append(str(e))
+            continue
+        _absorb(run, plan)
+        ends = {leg.pilot_id: leg.to_id for leg in plan.legs}     # the last leg of each hull wins
+        for p in pilots:                                          # where this section left the hulls
+            if p.id in ends:
+                p.system_id, p.system = ends[p.id], planner.name(ends[p.id])
+                p.fatigue_min = plan.fatigue.get(p.name, {}).get("end", p.fatigue_min)
+    return _finish_run(db, run)
+
+
+def book(db: Session, run: dict, fuel_isk: float, *, collected: bool = True) -> int:
+    """The run was flown: book the fuel actually burnt to the jobs on it, split the way the
+    plan split it, and tick the bulk pickups it covered as collected. Returns the rows."""
+    shares = {ref: isk for ref, isk in run["job_fuel"].items() if isk > 0 and not ref.startswith("sim:")}
+    total = sum(run["job_fuel"].values()) or 1.0
+    rows = 0
+    for ref, isk in shares.items():
+        what, ident = ref.split(":")
+        f = isk / total
+        if what == "courier":
+            for old in db.scalars(select(BulkCost).where(BulkCost.contract_id == int(ident), BulkCost.kind == "auto")):
+                db.delete(old)                 # a booked trip replaces the automatic estimate
+            c = db.get(Contract, int(ident))
+            db.add(BulkCost(contract_id=int(ident), kind="trip", m3=(c.volume_m3 or 0.0) if c else 0.0,
+                            jumps=round(run["jumps"] * f), fuel_isk=fuel_isk * f, note="Command Center"))
+        else:
+            job = db.get(BulkJob, int(ident))
+            if job is None:
+                continue
+            _hub, stops, places = _job_stops(db, job)
+            db.add(BulkCost(job_id=job.id, kind="trip", m3=sum(stops.values()),
+                            jumps=round(run["jumps"] * f), fuel_isk=fuel_isk * f, note="Command Center"))
+            if collected:
+                for loc in places:
+                    hauls.set_cleared(db, job, loc, True)
+        rows += 1
+    db.flush()
+    return rows
+
+
+# ------------------------------------------------------------------ what a card is worth
+
+def _strip(quote: pricing.Quote, paid: float | None = None) -> dict:
+    """YOU · COMPETITOR · gap · RATE CARD · gap, with fuel and profit."""
+    return {"you": quote.total, "competitor": quote.competitor, "competitor_source": quote.competitor_source,
+            "vs_competitor": quote.vs_competitor, "rate_card": quote.rate_card,
+            "vs_rate_card": quote.vs_rate_card, "fuel": quote.fuel, "floor": quote.floor,
+            "profit": (paid if paid else quote.total) - quote.fuel, "rule": quote.rule,
+            "paid": paid, "vs_quote": (paid / quote.total - 1) if paid and quote.total else None,
+            "flags": list(quote.flags), "refusal": quote.refusal, "loads": len(quote.loads) or 1,
+            "load_class": quote.load_class}
+
+
+def _items(db: Session, contracts: list[Contract], limit: int = 12) -> dict:
+    """What is being hauled: the biggest lines by volume, and assembled ships to repackage."""
+    lines: dict[int, dict] = {}
+    for c in contracts:
+        for it in c.items:
+            if not it.is_included:
+                continue
+            row = lines.setdefault(it.type_id, {"type_id": it.type_id, "qty": 0, "m3": 0.0})
+            row["qty"] += it.quantity
+            row["m3"] += (it.unit_m3 or 0.0) * it.quantity
+    names = {t.type_id: t.name for t in db.scalars(select(SdeType).where(SdeType.type_id.in_(lines)))} if lines else {}
+    ships = {t.type_id for t in db.scalars(select(SdeType).where(SdeType.type_id.in_(lines), SdeType.category_id == 6))} \
+        if lines else set()
+    for row in lines.values():
+        row["name"] = names.get(row["type_id"], f"Type {row['type_id']}")
+    every = [it for c in contracts for it in c.items if it.is_included]
+    rows = sorted(lines.values(), key=lambda r: -r["m3"])
+    return {"rows": rows[:limit], "more": max(0, len(rows) - limit), "count": len(rows),
+            "repackage": len(triage.needs_repackaging(every, lambda tid: tid in ships))}
+
+
+def card(db: Session, key: str, s: pricing.Settings | None = None) -> dict | None:
+    """Everything the drawer shows for one card: who, what, the three prices, cost, profit."""
+    s = s or pricing.load_settings(db)
+    what, _, ident = key.partition(":")
+    if not ident.isdigit():
+        return None
+    ident = int(ident)
+    allowed = bulk_svc._allowed(db)
+    if what == "job":
+        job = db.get(BulkJob, ident)
+        if job is None:
+            return None
+        who = customers.profile_of(db, job.live[0], allowed) if job.live else None
+        r = quoting.reprice_job(db, job, s=s)
+        paid = r["charged"] or None
+        out = {"key": key, "kind": "bulk", "title": job.requester, "code": job.code, "who": who,
+               "sub": f"{len(job.live)} contract{'s' if len(job.live) != 1 else ''} → {r.get('hub') or '?'}",
+               "m3": sum(c.volume_m3 or 0.0 for c in job.live), "cargo": _items(db, job.live),
+               "strip": _strip(r["quote"], paid) if r["quote"] else None, "error": r["error"],
+               "booked": r["booked_fuel"], "old": f"/contracts/bulk/{job.id}", "pills": [],
+               "pickups": r.get("pickups") or [], "check": None}
+        if out["cargo"]["repackage"]:
+            out["pills"].append(PILL_REPACKAGE)
+        if job.price_mode == "upfront" and r["quote"]:
+            out["pills"].append(triage.PILL_UPFRONT)
+            out["check"] = pricing.upfront_check(job.upfront_isk, r["quote"].price, r["quote"].fuel,
+                                                 tolerant=bool(who and who.upfront_tolerant), s=s)
+        return out
+    if what in ("courier", "contract"):
+        c = db.get(Contract, ident)
+        if c is None:
+            return None
+        who = customers.profile_of(db, c, allowed)
+        home = corps.home_corp(db)
+        t = triage.triage(c, who, home_corp_id=home.corporation_id if home else None,
+                          exposure_isk=intake.exposure(db), s=s)
+        out = {"key": key, "kind": t.kind, "title": who.name, "code": None, "who": who, "sub": _route_name(c),
+               "m3": c.volume_m3 or 0.0, "cargo": _items(db, [c]), "strip": None, "error": None,
+               "booked": float(sum(r.fuel_isk or 0.0 for r in db.scalars(
+                   select(BulkCost).where(BulkCost.contract_id == c.contract_id)))),
+               "old": f"/contracts/{c.contract_id}", "pills": list(t.pills), "pickups": [], "check": None,
+               "contract_id": c.contract_id, "collateral": c.collateral_isk or 0.0,
+               "can_trust": triage.PILL_UNTRUSTED in t.pills or triage.PILL_OUTSIDE in t.pills,
+               "can_take": what == "contract" and t.kind in (triage.KIND_BULK, triage.KIND_UPFRONT),
+               "price": c.price_isk or 0.0}
+        if c.type == "courier" and c.start_location and c.end_location \
+                and c.start_location.system_name and c.end_location.system_name:
+            try:
+                quote, _plan = quoting.courier(db, c.start_location.system_name, c.end_location.system_name,
+                                               c.volume_m3 or 0.0, collateral=c.collateral_isk or 0.0,
+                                               tier=who.tier, discount=who.discount, s=s)
+                out["strip"] = _strip(quote, c.reward_isk or None)
+            except PlanError as e:
+                out["error"] = str(e)
+        return out
+    if what == "sim":
+        row = db.get(HaulPriceSnapshot, ident)
+        sim = _sim_of(row) if row is not None else None
+        if not sim:
+            return None
+        st = snapshots.strip(row)
+        st.update(paid=None, vs_quote=None, flags=[], refusal=None, floor=None, loads=1, load_class=None)
+        return {"key": key, "kind": sim.get("kind", "courier"), "title": sim.get("name") or "Simulation",
+                "code": None, "who": None, "sub": row.label, "m3": float(sim.get("m3") or 0.0),
+                "cargo": {"rows": [], "more": 0, "count": 0, "repackage": 0}, "strip": st, "error": None,
+                "booked": 0.0, "old": None, "pills": [PILL_EXPECTED], "pickups": sim.get("pickups") or [],
+                "check": None, "sim_id": row.id}
+    return None
+
+
+# ------------------------------------------------------------------ the simulator
+
+def read_items(db: Session, text: str) -> dict:
+    """Items pasted from an inventory or contract window: total m³ and Jita sell value.
+    Names that aren't items are skipped and listed; the totals are then partial."""
+    from app.services.prices import jita_sell
+    items, bad = jump.parse_items(text or "")
+    names = {it.name.lower() for it in items}
+    types = {t.name.lower(): t for t in db.scalars(select(SdeType).where(func.lower(SdeType.name).in_(names)))} \
+        if names else {}
+    sell = jita_sell(db, {t.type_id for t in types.values()}) if types else {}
+    m3 = value = 0.0
+    unknown = [line.strip() for line in bad]
+    unpriced = 0
+    for it in items:
+        t = types.get(it.name.lower())
+        if t is None and it.unit_m3 is None:
+            unknown.append(it.name)
+            continue
+        unit = it.unit_m3 if it.unit_m3 is not None else (t.packaged_volume or t.volume or 0.0)
+        m3 += unit * it.qty
+        price = sell.get(t.type_id) if t is not None else None
+        if price:
+            value += price * it.qty
+        else:
+            unpriced += 1
+    return {"m3": m3, "value": value, "lines": len(items), "unknown": unknown, "unpriced": unpriced}
+
+
+def read_pickups(text: str) -> tuple[list[tuple[str, float]], list[str]]:
+    """'B-DBYQ 120k' per line (or separated by ';') -> [(system, m3)], and what didn't read."""
+    out, bad = [], []
+    for raw in (text or "").replace(";", "\n").splitlines():
+        parts = raw.split()
+        if not parts:
+            continue
+        m3 = pricing.parse_amount(parts[-1]) if len(parts) > 1 else None
+        if m3 is None or m3 <= 0:
+            bad.append(raw.strip())
+        else:
+            out.append((" ".join(parts[:-1]), m3))
+    return out, bad
+
+
+def simulate(db: Session, *, kind: str, frm: str = "", to: str = "", m3: float = 0.0,
+             pickups: list[tuple[str, float]] | None = None, collateral: float = 0.0,
+             tier: str = pricing.TIER_INITIATIVE, discount: float = 0.0, hulls: int | str = "auto",
+             avoid=(), s: pricing.Settings | None = None) -> dict:
+    """A route and a volume in; the quote, the run and the Discord line out. Nothing is
+    stored. `error` is set (and the rest empty) when it can't be priced."""
+    s = s or pricing.load_settings(db)
+    pilots, stand_in = crew(db, s)
+    run = _new_run(pilots, stand_in, avoid)
+    out = {"kind": kind, "quote": None, "strip": None, "run": run, "error": None, "label": "", "sim": None}
+    try:
+        if kind == "bulk":
+            if not pickups or not to:
+                raise PlanError("Pickups and a hub expected")
+            quote, plan = quoting.bulk(db, pickups, to, discount=discount, hulls=hulls, s=s, avoid=avoid)
+            total = sum(v for _n, v in pickups)
+            hub = jump.find_system(db, to)
+            names = [pricing.route_between(db, n, to, s).frm for n, _v in pickups]
+            out["label"] = f"{' + '.join(dict.fromkeys(names))} → {hub.name} · {total:,.0f} m³"
+            out["sim"] = {"kind": "bulk", "to": hub.name, "pickups": [[n, v] for n, v in zip(names, (v for _n, v in pickups))],
+                          "m3": total, "discount": discount}
+        else:
+            if not frm or not to or m3 <= 0:
+                raise PlanError("From, to and m³ expected")
+            quote, plan = quoting.courier(db, frm, to, m3, collateral=collateral, tier=tier,
+                                          discount=discount, s=s, avoid=avoid)
+            route = pricing.route_between(db, frm, to, s)
+            if plan is not None:               # the same round trip from home, with its steps to read
+                planner, _stand_in = quoting.planner_for(db, s, avoid)
+                plan = planner.couriers([Courier("quote", planner.system_id(route.frm),
+                                                 planner.system_id(route.to), m3)], from_home=True)
+            out["label"] = f"{route.frm} → {route.to} · {m3:,.0f} m³"
+            out["sim"] = {"kind": "courier", "frm": route.frm, "to": route.to, "m3": m3,
+                          "collateral": collateral, "tier": tier, "discount": discount}
+    except PlanError as e:
+        out["error"] = str(e)
+        _finish_run(db, run)
+        return out
+    if plan is not None:
+        _absorb(run, plan)
+    _finish_run(db, run)
+    out.update(quote=quote, strip=_strip(quote), discord=discord_line(out["label"], quote))
+    return out
+
+
+def discord_line(label: str, quote: pricing.Quote) -> str:
+    """The quote as one message to paste to a customer: the route, the price, nothing private."""
+    if quote.refusal:
+        return f"{label}: {quote.refusal}"
+    line = f"**{label}**\nPrice: **{quote.price:,.0f} ISK**"
+    if quote.collateral_fee:
+        line += f" + {quote.collateral_fee:,.0f} ISK collateral fee = **{quote.total:,.0f} ISK**"
+    return line
+
+
+def save_simulation(db: Session, sim: dict, *, pin: bool = False, name: str = "",
+                    s: pricing.Settings | None = None) -> HaulPriceSnapshot | None:
+    """Keep a simulation: priced again now and frozen in the Ledger; pinned, it also sits on
+    the Board as expected work until removed."""
+    r = simulate(db, kind=sim.get("kind", "courier"), frm=sim.get("frm", ""), to=sim.get("to", ""),
+                 m3=float(sim.get("m3") or 0.0), pickups=[(n, float(v)) for n, v in sim.get("pickups") or []],
+                 collateral=float(sim.get("collateral") or 0.0), tier=sim.get("tier") or pricing.TIER_INITIATIVE,
+                 discount=float(sim.get("discount") or 0.0), s=s)
+    if r["quote"] is None or r["quote"].refusal:
+        return None
+    row = snapshots.record(db, r["quote"], label=r["label"], source="quote")
+    data = json.loads(row.data)
+    data.update(sim={**r["sim"], "name": name.strip()[:60]}, pinned=bool(pin))
+    row.data = json.dumps(data)
+    db.flush()
+    return row
+
+
+def unpin(db: Session, snapshot_id: int) -> bool:
+    row = db.get(HaulPriceSnapshot, snapshot_id)
+    if row is None or not _sim_of(row):
+        return False
+    data = json.loads(row.data)
+    data["pinned"] = False
+    row.data = json.dumps(data)
+    db.flush()
+    return True
+
+
+def old_jobs(db: Session, limit: int = 12) -> list[BulkJob]:
+    """Bulk jobs that already happened, newest first, for re-pricing."""
+    return list(db.scalars(select(BulkJob).where(BulkJob.status.in_(("delivered", "closed")))
+                           .order_by(BulkJob.last_issued_at.desc()).limit(limit)))
+
+
+def reprice(db: Session, job: BulkJob, *, hulls: int | str = "auto", s: pricing.Settings | None = None) -> dict:
+    """An old bulk job through today's engine, shaped like a simulation."""
+    s = s or pricing.load_settings(db)
+    r = quoting.reprice_job(db, job, hulls=hulls, s=s)
+    pilots, stand_in = crew(db, s)
+    run = _new_run(pilots, stand_in)
+    if r["plan"] is not None:
+        _absorb(run, r["plan"])
+    _finish_run(db, run)
+    label = f"{job.requester} · {job.code or job.id}"
+    out = {"kind": "bulk", "quote": r["quote"], "run": run, "error": r["error"], "label": label, "sim": None,
+           "strip": _strip(r["quote"], r["charged"] or None) if r["quote"] else None, "job": job,
+           "charged": r["charged"], "booked": r["booked_fuel"], "difference": r.get("difference"),
+           "difference_share": r.get("difference_share"), "skipped_m3": r["skipped_m3"]}
+    if r["quote"]:
+        out["discord"] = discord_line(label, r["quote"])
+    return out
+
+
+# ------------------------------------------------------------------ the map
+
+def map_payload(db: Session, steps: list[dict], pilots: list[fleet.Pilot], stand_in: bool = False,
+                s: pricing.Settings | None = None) -> dict | None:
+    """Plain data for the map: the systems around home, the hubs and the plan (true
+    positions and the in-game 2D layout), their gates, the layers (hubs, tether, jammed,
+    incursion, kick-out, where each pilot is) and the plan's jumps in step order."""
+    s = s or pricing.load_settings(db)
+    home = jump.find_system(db, s.home)
+    if home is None:
+        return None
+    on_plan: set[int] = set()
+    for st in steps:
+        if st["kind"] == "jump":
+            on_plan |= {st["from_id"], st["to_id"]}
+    hubs = {h.system_id: h for h in (jump.find_system(db, n) for n in s.hubs) if h is not None}
+    anchors = {a.system_id: a for a in [home, *hubs.values(),
+                                        *(m for m in (db.get(MapSystem, i) for i in on_plan) if m is not None)]}
+    xs, zs = [a.x for a in anchors.values()], [a.z for a in anchors.values()]
+    pad = MAP_REACH_LY * jump.LY_M
+    rows = [m for m in db.scalars(select(MapSystem).where(
+        MapSystem.x >= min(xs) - pad, MapSystem.x <= max(xs) + pad,
+        MapSystem.z >= min(zs) - pad, MapSystem.z <= max(zs) + pad)) if m.system_id < 31_000_000]
+    if len(rows) > MAP_MAX:                      # too many to draw: keep the nearest to an anchor
+        rows = sorted(rows, key=lambda m: min(jump.ly(a, m) for a in anchors.values()))[:MAP_MAX]
+    systems = {m.system_id: m for m in rows} | anchors
+    ids = list(systems)
+    idx = {sid: i for i, sid in enumerate(ids)}
+    tether, kick = marked_systems(db, TETHER_KEY), marked_systems(db, KICKOUT_KEY)
+    jam, inc = jump.jammed(db), jump.incursions(db)
+    schematic = all(m.sx is not None and m.sy is not None for m in systems.values())
+    nodes = []
+    for sid, m in systems.items():
+        node = {"id": sid, "n": m.name, "s": round(m.security or 0.0, 1), "x": round(m.x / jump.LY_M, 3),
+                "y": round(-m.z / jump.LY_M, 3)}
+        if schematic:
+            node["sx"], node["sy"] = round(m.sx / jump.LY_M, 3), round(-m.sy / jump.LY_M, 3)
+        flags = ("o" if sid == home.system_id else "") + ("h" if sid in hubs else "") + \
+                ("t" if sid in tether else "") + ("k" if sid in kick else "") + \
+                ("i" if sid in inc else "j" if sid in jam else "")
+        if flags:
+            node["f"] = flags
+        nodes.append(node)
+    gates = [[idx[a], idx[b]] for a, b in db.execute(select(MapGate.from_id, MapGate.to_id).where(
+        MapGate.from_id.in_(ids), MapGate.to_id.in_(ids))) if a < b]
+    jumps = [{"n": st["n"], "a": idx[st["from_id"]], "b": idx[st["to_id"]], "ly": st["ly"],
+              "loaded": st["loaded"], "pilots": st["pilots"]}
+             for st in steps if st["kind"] == "jump" and st["from_id"] in idx and st["to_id"] in idx]
+    where = [] if stand_in else [{"name": p.name, "hull": p.hull,
+                                  "at": idx.get(p.system_id or home.system_id, idx[home.system_id])} for p in pilots]
+    return {"nodes": nodes, "gates": gates, "jumps": jumps, "pilots": where, "schematic": schematic,
+            "range": round(max((p.range_ly for p in pilots), default=10.0), 2), "home": idx[home.system_id]}

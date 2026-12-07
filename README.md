@@ -122,6 +122,16 @@ The landing page pulls together what needs a look right now, from data the app a
 
 The previous dashboard is now **Hauling Services → Dashboard** (`/hauling`).
 
+## Hauling Command Center (v2, in progress)
+**Hauling Services → Command Center** (`/hauling-v2`) is the new hauling screen, built beside the current pages and reading the same contracts and jobs:
+- **Board:** everything in four groups: Needs you, Ready, In flight, Delivered. Tick cards to plan them as one run; click a card for its items, customer, prices, cost and profit.
+- **Map:** hubs, tether systems, jammed and incursion systems, pilots and the planned run. Schematic or true light-year layout. Right-click a system to mark it jammed or to route this plan around it.
+- **Flight Manifest:** the run step by step (light years, isotopes, ISK, running totals, refits, fatigue holds). Tick steps off as you fly, mark a system jammed from its step, then book the fuel you burnt.
+- **Fuel:** each pilot's pill shows the isotopes aboard its hull, in red when under your limit (100,000 by default; a Discord ping can be switched on or off under Notifications). Click a pill for the Fuel panel: range left, isotopes burnt in 7 and 30 days, days left at that rate, and every spare stack on any linked character or corp with where it sits. A planned run says what each hull burns and warns when it is short. All of it comes from the regular asset sync.
+- **Quote & Simulate:** price a courier or a bulk job from a route, from pickup lines or from pasted items; save it, pin it to the Board as expected work, or copy it for Discord. Old bulk jobs can be re-priced with today's rules.
+
+The current hauling pages keep working unchanged until the new screen replaces them.
+
 ## Industry
 The left menu's **Industry** section covers:
 

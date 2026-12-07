@@ -170,7 +170,10 @@ def test_marking_a_system_jammed_reroutes_the_next_plan(world, client):
     client.post("/jump/jammed/2/delete", data={"csrf": "t"})
     assert [leg.to.name for leg in plan_route(world, 30000142, 4, _profile(range_ly=10)).legs] == ["Low2", "AC2E-3"]
     import inspect
-    assert list(inspect.signature(jump.graph).parameters) == ["db"]          # no cyno-point filter any more
+    # no cyno-point filter any more; `avoid` is one plan going around systems (Command Center)
+    assert list(inspect.signature(jump.graph).parameters) == ["db", "avoid"]
+    around = plan_route(world, 30000142, 4, _profile(range_ly=10), avoid={2})
+    assert [leg.to.name for leg in around.legs] == ["Detour", "AC2E-3"] and 2 not in jump.jammed(world)
 
 
 def test_the_route_page_has_no_cyno_point_controls(client, world):

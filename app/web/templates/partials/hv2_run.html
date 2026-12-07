@@ -1,0 +1,124 @@
+{% set RULES = {'undercut': 'Undercut', 'lifted': 'Lifted to floor', 'floor': 'Floor', 'hub_price': 'Hub price', 'bulk': 'Bulk', 'refused': 'Refused'} %}
+{% set back = '/hauling-v2' ~ ('?' ~ query if query else '') %}
+<div class="hv-run" data-query="{{ query }}" data-mode="{{ mode }}" data-back="{{ back }}">
+  <header class="hv-run-head">
+    <h2>Flight Manifest</h2>
+    {% if run and run.steps %}
+    <div class="hv-facts">
+      <span><i>Fuel</i><b class="num">{{ run.isk | isk }}</b></span>
+      <span><i>LY</i><b class="num">{{ '{:,.1f}'.format(run.ly) }}</b></span>
+      <span><i>Cynos</i><b class="num">{{ run.cyno_lights }}</b></span>
+      {% if run.loads %}<span><i>Loads</i><b class="num">{{ run.loads }}</b></span>{% endif %}
+      {% if run.saving >= 1000000 %}<span><i>Paired saves</i><b class="num pos">{{ run.saving | isk }}</b></span>{% endif %}
+    </div>
+    {% endif %}
+  </header>
+
+  {% if sim and sim.strip %}
+  {% set q = sim.strip %}
+  <section class="hv-quote">
+    <div class="hv-price">
+      <span class="k-l">{{ 'Engine price' if sim.job is defined else 'Your price' }}</span>
+      <span class="k-v">{% if q.refusal %}—{% else %}{{ '{:,.0f}'.format(q.you) }}{% endif %}</span>
+      <span class="hv-pills"><i class="hv-pill hv-pill-rule">{{ RULES.get(q.rule, q.rule) }}</i>
+        {% if q.loads > 1 %}<i class="hv-pill">{{ q.loads }} LOADS</i>{% elif q.load_class %}<i class="hv-pill">CLASS {{ q.load_class }}</i>{% endif %}
+        {% for f in q.flags %}<i class="hv-pill hv-pill-cap">{{ f | replace('_', ' ') }}</i>{% endfor %}
+        {% if run.stand_in %}<i class="hv-pill">REFERENCE NOMAD</i>{% endif %}
+        {% if run.price_estimated %}<i class="hv-pill hv-pill-cap">FUEL PRICE ASSUMED</i>{% endif %}</span>
+    </div>
+    {% if q.refusal %}<span class="hv-err">{{ q.refusal }}</span>{% else %}
+    <dl class="hv-strip3">
+      {% if q.paid %}<div><dt>Charged</dt><dd class="num">{{ q.paid | isk }} <b class="{{ 'neg' if q.vs_quote < 0 else 'pos' }}">{{ pct(q.vs_quote) }}</b></dd></div>{% endif %}
+      <div><dt>Competitor · {{ q.competitor_source }}</dt><dd class="num">{{ q.competitor | isk }} <b class="dim">{{ pct(q.vs_competitor) }}</b></dd></div>
+      <div><dt>Rate card</dt><dd class="num">{{ q.rate_card | isk }} <b class="dim">{{ pct(q.vs_rate_card) }}</b></dd></div>
+      <div><dt>Fuel</dt><dd class="num">{{ q.fuel | isk }}</dd></div>
+      <div><dt>Floor</dt><dd class="num">{{ q.floor | isk }}</dd></div>
+      <div><dt>Profit</dt><dd class="num {{ 'pos' if q.profit >= 0 else 'neg' }}">{{ q.profit | isk }}</dd></div>
+      {% if sim.booked is defined and sim.booked %}<div><dt>Fuel booked</dt><dd class="num">{{ sim.booked | isk }}</dd></div>{% endif %}
+    </dl>
+    <div class="hv-acts">
+      {% if sim.sim %}
+      <form method="post" action="/hauling-v2/sim/save"><input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="sim" value="{{ sim.sim | tojson | forceescape }}"><input type="hidden" name="back" value="{{ back }}">
+        <button type="submit" class="ore-chip">Save</button></form>
+      <form method="post" action="/hauling-v2/sim/save"><input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="sim" value="{{ sim.sim | tojson | forceescape }}"><input type="hidden" name="pin" value="1"><input type="hidden" name="back" value="{{ back }}">
+        <button type="submit" class="ore-chip">Turn into job</button></form>
+      {% endif %}
+      {% if sim.discord is defined %}<button type="button" class="ore-chip" data-copy="{{ sim.discord }}">Copy for Discord</button>{% endif %}
+    </div>
+    {% endif %}
+  </section>
+  {% elif sim and sim.error %}
+  <span class="hv-err">{{ sim.error }}</span>
+  {% endif %}
+
+  {% if mode == 'board' and run %}
+  <nav class="ore-presets" aria-label="Presets">
+    {% for key, label in hull_presets %}
+    <button type="button" class="ore-preset small" data-hulls="{{ key }}" aria-pressed="{{ 'true' if sel.hulls == key else 'false' }}">{{ label }}</button>
+    {% endfor %}
+    <details class="ore-drawer">
+      <summary>Customize Parameters</summary>
+      <div class="ore-drawer-grid">
+        <label class="ore-f"><span>Hulls per pickup</span><select class="hv-hulls">{% for key, label in hull_presets %}<option value="{{ key }}" {{ 'selected' if sel.hulls == key }}>{{ label }}</option>{% endfor %}<option value="3" {{ 'selected' if sel.hulls == '3' }}>Three hulls</option></select></label>
+      </div>
+    </details>
+  </nav>
+  {% endif %}
+
+  {% if run and run.avoid %}
+  <div class="hv-pills">{% for id, name in run.avoid %}<button type="button" class="hv-pill hv-pill-cap" data-unavoid="{{ id }}">AVOIDING {{ name }} ✕</button>{% endfor %}</div>
+  {% endif %}
+  {% if run %}{% for e in run.errors %}<span class="hv-err">{{ e }}</span>{% endfor %}{% endif %}
+
+  {% if run and run.steps %}
+  <ol class="ore-steps hv-steps">
+    {% for st in run.steps %}
+    <li class="hv-step hv-{{ st.kind }}{{ ' is-loaded' if st.kind == 'jump' and st.loaded }}" data-step="{{ st.n }}">
+      <label class="hv-tickbox"><input type="checkbox" class="hv-tick" value="{{ st.n }}" aria-label="Step {{ st.n }} flown"><span class="st-n">{{ st.n }}</span></label>
+      <div class="st-b">
+        {% if st.kind == 'jump' %}
+        <span class="st-l">{{ 'Loaded' if st.loaded else 'Empty' }} · {{ st.pilots | join(' + ') }}</span>
+        <span class="st-v">{{ st.from }} → {{ st.to }}{% if st.gates_to %}<small> · gate to {{ st.gates_to }}</small>{% endif %}</span>
+        <span class="st-m">{{ '{:.2f}'.format(st.ly) }} LY · {{ '{:,}'.format(st.isotopes.values() | sum) }} iso · {{ st.isk | isk }}<em>Σ {{ st.total_isk | isk }} · {{ '{:.1f}'.format(st.total_ly) }} LY</em></span>
+        <div class="hv-pills">
+          {% for b in st.badges %}<i class="hv-pill{{ ' hv-pill-cap' if b in ('NO TETHER', 'ONLY ROUTE', 'KICK-OUT') }}">{{ b }}</i>{% endfor %}
+          {% for name, h in (st.holds or {}).items() %}<i class="hv-pill hv-pill-hold">{{ name }} HOLD {{ hms(h.minutes) }} · SAVES {{ hms(h.saves) }}</i>{% endfor %}
+          <form method="post" action="/hauling-v2/jam" class="hv-jam"><input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="system_id" value="{{ st.to_id }}"><input type="hidden" name="back" value="{{ back }}">
+            <button type="submit" class="hv-pill hv-pill-btn">Mark jammed</button></form>
+        </div>
+        {% else %}
+        <span class="st-l">{{ 'Unload' if st.kind == 'unload' else 'Load' }}</span>
+        <span class="st-v">{{ st.system }}</span>
+        <span class="st-m">{% for name, m3 in st.m3.items() %}{{ name }} {{ '{:,.0f}'.format(m3) }} m³{{ ' · ' if not loop.last }}{% endfor %}</span>
+        {% if st.badges or st.expanders %}<span class="hv-pills">
+          {% for b in st.badges %}<i class="hv-pill hv-pill-refit">{{ b }}</i>{% endfor %}
+          {% for name, k in st.expanders.items() %}<i class="hv-pill">{{ name }} · {{ k }} ORE</i>{% endfor %}</span>{% endif %}
+        {% endif %}
+      </div>
+    </li>
+    {% endfor %}
+  </ol>
+  {% if mode == 'board' %}{% for n in run.fuel_need if n.short %}
+  <span class="hv-err">{{ n.name }} short {{ '{:,}'.format(n.short) }} isotopes · {{ '{:,}'.format(n.aboard) }} aboard</span>
+  {% endfor %}{% endif %}
+  <footer class="ore-foot">
+    {% for n in run.fuel_need %}<span>{{ n.name }} burns {{ '{:,}'.format(n.need) }}{% if mode == 'board' and n.aboard is not none %} of {{ '{:,}'.format(n.aboard) }}{% endif %}</span>{% endfor %}
+    {% for f in run.fuel_lines %}<span>{{ f.name }} {{ '{:,}'.format(f.units) }}</span>{% endfor %}
+    {% for name, f in run.fatigue.items() %}<span>{{ name }} fatigue ends {{ hms(f.end) }}</span>{% endfor %}
+    {% if run.stand_in and not sim %}<span class="warn">REFERENCE NOMAD</span>{% endif %}
+    {% if run.price_estimated and not sim %}<span class="warn">FUEL PRICE ASSUMED</span>{% endif %}
+  </footer>
+  {% if bookable %}
+  <form class="hv-book" method="post" action="/hauling-v2/book">
+    <input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="hulls" value="{{ sel.hulls }}">
+    {% for k in ('job', 'courier', 'sim', 'avoid') %}{% for v in sel[k] %}<input type="hidden" name="{{ k }}" value="{{ v }}">{% endfor %}{% endfor %}
+    <label class="ore-f"><span>Fuel burnt · ISK</span><input name="fuel" value="{{ '{:.0f}'.format(run.isk) }}" inputmode="decimal" autocomplete="off"></label>
+    <label class="hv-check"><input type="checkbox" name="collected" value="1" checked><span>Pickups collected</span></label>
+    <button type="submit" class="ore-preset small">Book run</button>
+  </form>
+  {% endif %}
+  {% elif not (sim and (sim.strip or sim.error)) and not (run and run.errors) %}
+  <span class="ore-empty">{{ 'No selection' if mode == 'board' else 'No simulation' }}</span>
+  {% endif %}
+  <script type="application/json" id="hv-map-data">{{ (map or {}) | tojson }}</script>
+</div>
