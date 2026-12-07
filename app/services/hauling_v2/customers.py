@@ -32,6 +32,10 @@ CORP_ALLIANCE_KEY = "hv2:corp_alliance"    # {corporation id: alliance id, 0 = n
 BLOCK_MESSAGE_KEY = "hv2:block_message"
 DEFAULT_CHERRY = ["Cherry Defence Systems"]
 DEFAULT_BLOCK_MESSAGE = "Quotes aren't available for this account."
+REPLIES_KEY = "hv2:bot_replies"            # {which: text}: the bot's wording when it gives no quote
+REPLY_LABELS = (("unlinked", "Not linked yet"), ("outside", "Not in an alliance served"), ("closed", "Quotes closed to others"))
+DEFAULT_REPLIES = {"unlinked": "Link your EVE character first with /link, then ask again.",
+                   "outside": "This service is for alliance members.", "closed": "Not authorized."}
 
 
 def _json(db: Session, key: str, default):
@@ -142,6 +146,11 @@ class Profile:
     def key(self) -> tuple[str, int]:
         """What jobs are grouped by: the customer group when there is one, else the sender."""
         return ("group", self.group_id) if self.group_id else (self.kind, self.entity_id)
+
+
+def reply(db: Session, which: str) -> str:
+    """The bot's wording for one kind of no (set on Setup, else the built-in one)."""
+    return str((_json(db, REPLIES_KEY, {}) or {}).get(which) or DEFAULT_REPLIES[which])
 
 
 def default_block_message(db: Session) -> str:

@@ -22,6 +22,7 @@ router = APIRouter(prefix="/hauling-v2", dependencies=[Depends(require_user)])
 
 HULL_PRESETS = (("auto", "Auto fleet"), ("1", "One hull"), ("2", "Two hulls"))
 SIM_KINDS = (("courier", "Courier"), ("bulk", "Bulk"), ("items", "From items"), ("old", "Old job"))
+LEDGER_SHOWS = (("jobs", "Jobs"), ("quotes", "Quotes"), ("all", "All"))
 TIERS = ((pricing.TIER_INITIATIVE, "Initiative"), (pricing.TIER_CHERRY, "Cherry"), (pricing.TIER_OUTSIDE, "Outside"))
 
 
@@ -276,6 +277,9 @@ async def book(request: Request, db: Session = Depends(get_db)):
     run = board.plan_selection(db, ints("job"), ints("courier"), ints("sim"),
                                hulls=_hulls(str(form.get("hulls", "auto"))), avoid=ints("avoid"))
     rows = board.book(db, run, fuel, collected=bool(form.get("collected")))
+    if rows:                                           # a customer's own couriers flown together: noted privately
+        from app.services.hauling_v2 import credit
+        credit.record_run(db, run, fuel)
     db.commit()
     flash(request, f"Booked {fuel:,.0f} ISK of fuel to {rows} job{'s' if rows != 1 else ''}" if rows
           else "Nothing to book", "ok" if rows else "error")
@@ -358,16 +362,39 @@ async def live(db: Session = Depends(get_db)):
 
 # ------------------------------------------------------------------ Ledger
 
+def _credit_summary(db: Session) -> list[dict]:
+    from app.services.hauling_v2 import credit
+    return credit.summary(db)
+
+
 @router.get("/ledger")
-def ledger_page(request: Request, days: int = 30, db: Session = Depends(get_db)):
+def ledger_page(request: Request, days: int = 30, show: str = "jobs", db: Session = Depends(get_db)):
     competitors.ensure_seeded(db)
     if ledger.freeze(db):
         db.commit()
     days = days if days in dict(ledger.PERIODS) else 30
     found = ledger.rows(db, days)
-    return render(request, "hauling_v2_ledger.html", rows=found, totals=ledger.totals(found), days=days,
-                  periods=ledger.PERIODS, credit=ledger.credit(db), pct=_pct, page="ledger",
+    show = show if show in dict(LEDGER_SHOWS) else "jobs"
+    listed = found if show == "all" else [r for r in found if (r["source"] == "quote") == (show == "quotes")]
+    return render(request, "hauling_v2_ledger.html", rows=listed, totals=ledger.totals(found), days=days,
+                  show=show, shows=LEDGER_SHOWS,
+                  periods=ledger.PERIODS, credit=ledger.credit(db), credit_by=_credit_summary(db), pct=_pct, page="ledger",
                   settings=pricing.load_settings(db))
+
+
+@router.post("/ledger/refund")
+def ledger_refund(request: Request, csrf: str = Form(""), group_id: int = Form(...), amount: str = Form(""),
+                  note: str = Form(""), db: Session = Depends(get_db)):
+    """Refunded in ISK: a payout to a customer, noted in the private credit ledger."""
+    from app.services.hauling_v2 import credit
+    require_csrf(request, csrf)
+    isk = pricing.parse_amount(amount)
+    if not isk or credit.refund(db, group_id, isk, note) is None:
+        flash(request, "A customer and an amount expected", "error")
+    else:
+        db.commit()
+        flash(request, f"Refund of {isk:,.0f} ISK noted")
+    return RedirectResponse("/hauling-v2/ledger#credit", status_code=303)
 
 
 # ------------------------------------------------------------------ Setup
@@ -515,19 +542,35 @@ def competitor_delete(request: Request, qid: int, csrf: str = Form(""), db: Sess
     return _setup("competitor")
 
 
-@router.post("/setup/lists")
-async def lists_save(request: Request, db: Session = Depends(get_db)):
+@router.post("/setup/system")
+def system_mark(request: Request, csrf: str = Form(""), which: str = Form(""), name: str = Form(""),
+                system_id: int = Form(0), on: int = Form(1), db: Session = Depends(get_db)):
+    """Add a system to a map list (tether, kick-out, jammed) by name, or take one off."""
+    require_csrf(request, csrf)
+    found = setup.mark_system(db, which, name=name, system_id=system_id or None, on=bool(on))
+    if found is None:
+        flash(request, f"Not on the map: {name.strip() or system_id}", "error")
+    else:
+        db.commit()
+        flash(request, f"{found} {'added' if on else 'removed'}")
+    return _setup("lists")
+
+
+@router.post("/setup/served")
+async def served_save(request: Request, db: Session = Depends(get_db)):
     form = await request.form()
     require_csrf(request, str(form.get("csrf", "")))
-    unknown = setup.save_lists(db, form)
-    name = str(form.get("jam", "")).strip()
-    if name:
-        ms = jump.find_system(db, name)
-        if ms is None:
-            unknown.append(name)
-        else:
-            jump.set_jammed(db, ms.system_id, "")
+    setup.save_served(db, form)
     db.commit()
-    flash(request, ("Saved, but not on the map: " + ", ".join(unknown)) if unknown else "Lists saved",
-          "error" if unknown else "ok")
-    return _setup("lists")
+    flash(request, "Saved")
+    return _setup("served")
+
+
+@router.post("/setup/replies")
+async def replies_save(request: Request, db: Session = Depends(get_db)):
+    form = await request.form()
+    require_csrf(request, str(form.get("csrf", "")))
+    setup.save_replies(db, form)
+    db.commit()
+    flash(request, "Bot replies saved")
+    return _setup("discord")

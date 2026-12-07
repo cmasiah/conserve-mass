@@ -212,6 +212,7 @@ class Quote:
     load_class: int = 1
     step: float = 0.0
     discount: float = 0.0                       # the customer's own, as a fraction
+    list_price: float = 0.0                     # the price before that discount (0 when there is none)
     m3: float = 0.0
     flags: list[str] = field(default_factory=list)
     loads: list[dict] = field(default_factory=list)   # bulk: one row per hull-load
@@ -259,6 +260,7 @@ def _discounted(q: Quote, discount: float) -> None:
     if discount <= 0:
         return
     q.discount = discount
+    q.list_price = q.price
     cut = q.price * (1 - discount)
     if cut < q.floor:
         cut = min(q.price, q.floor)

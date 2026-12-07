@@ -11,7 +11,7 @@
   </header>
 
   <nav class="ore-presets" aria-label="Period">
-    {% for d, label in periods %}<a class="ore-preset small" href="/hauling-v2/ledger?days={{ d }}" aria-pressed="{{ 'true' if d == days else 'false' }}">{{ label }}</a>{% endfor %}
+    {% for d, label in periods %}<a class="ore-preset small" href="/hauling-v2/ledger?days={{ d }}&show={{ show }}" aria-pressed="{{ 'true' if d == days else 'false' }}">{{ label }}</a>{% endfor %}
   </nav>
 
   <section class="ore-kpis hv-kpis hv-kpis-6">
@@ -24,7 +24,10 @@
   </section>
 
   <section class="ore-panel">
-    <h2>Jobs and quotes<span class="ore-tag">{{ rows | length }}{% if totals.quotes %} · {{ totals.quotes }} quotes{% endif %}</span></h2>
+    <h2>Jobs and quotes<span class="ore-tag">{{ totals.count }} jobs · {{ totals.quotes }} quotes</span></h2>
+    <nav class="ore-presets" aria-label="Show">
+      {% for k, label in shows %}<a class="ore-preset small" href="/hauling-v2/ledger?days={{ days }}&show={{ k }}" aria-pressed="{{ 'true' if k == show else 'false' }}">{{ label }}</a>{% endfor %}
+    </nav>
     {% if rows %}
     <table class="ore-t sortable" data-sort-key="hv2.ledger">
       <thead><tr><th data-sort="text" data-default="desc">Date</th><th data-sort="text">Job</th><th data-sort="text">Kind</th>
@@ -50,19 +53,29 @@
       </tbody>
     </table>
     {% else %}
-    <span class="ore-empty">Nothing finished yet</span>
+    <span class="ore-empty">{{ 'No quotes yet' if show == 'quotes' else 'Nothing finished yet' }}</span>
     {% endif %}
   </section>
 
   {% if credit %}
-  <section class="ore-panel">
-    <h2>Credit ledger<span class="ore-tag">private</span></h2>
+  <section class="ore-panel" id="credit">
+    <h2>Credit ledger<span class="ore-tag">private · recorded only</span></h2>
+    <div class="hv-facts">
+      {% for c in credit_by %}<span><i>{{ c.who }} · {{ c.runs }} run{{ 's' if c.runs != 1 }}</i><b class="num pos">{{ c.saved | isk }} saved{% if c.refunded %} · <span class="warn">{{ c.refunded | isk }} refunded</span>{% endif %}</b></span>{% endfor %}
+    </div>
+    <form class="hv-row" method="post" action="/hauling-v2/ledger/refund">
+      <input type="hidden" name="csrf" value="{{ csrf }}">
+      <label class="ore-f"><span>Customer</span><select name="group_id">{% for c in credit_by %}<option value="{{ c.group_id }}">{{ c.who }}</option>{% endfor %}</select></label>
+      <label class="ore-f hv-f-s"><span>ISK</span><input name="amount" placeholder="5m" autocomplete="off" required></label>
+      <label class="ore-f ore-f-wide"><span>Note</span><input name="note" autocomplete="off"></label>
+      <button type="submit" class="ore-preset small">Refunded in ISK</button>
+    </form>
     <table class="ore-t sortable" data-sort-key="hv2.credit">
       <thead><tr><th data-sort="text">Date</th><th data-sort="text">Customer</th><th data-sort="text">Entry</th><th class="num" data-sort="num">Credit</th>
         <th class="num" data-sort="num">Paid</th><th class="num" data-sort="num">Fuel flown</th><th class="num" data-sort="num">Fuel saved</th><th class="num" data-sort="num">Paired quote</th></tr></thead>
       <tbody>{% for c in credit %}{% set e = c.entry %}
         <tr><td class="num">{{ c.at.strftime('%Y-%m-%d') }}</td><td>{{ c.who }}</td><td><i class="hv-pill">{{ e.kind }}</i></td>
-          <td class="num" data-v="{{ e.amount }}">{{ e.amount | isk }}</td><td class="num" data-v="{{ e.paid or 0 }}">{{ e.paid | isk }}</td>
+          <td class="num" data-v="{{ e.amount }}">{{ e.amount | isk if e.amount else '—' }}</td><td class="num" data-v="{{ e.paid or 0 }}">{{ e.paid | isk }}</td>
           <td class="num" data-v="{{ e.fuel_flown or 0 }}">{{ e.fuel_flown | isk }}</td><td class="num pos" data-v="{{ e.fuel_saved or 0 }}">{{ e.fuel_saved | isk }}</td>
           <td class="num" data-v="{{ e.paired_quote or 0 }}">{{ e.paired_quote | isk }}</td></tr>{% endfor %}</tbody>
     </table>
