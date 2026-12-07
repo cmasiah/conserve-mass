@@ -1,0 +1,52 @@
+{% set c = rec.customer %}{% set f = rec.figures %}
+<header class="hv-d-head">
+  <div><h2>{{ c.name or c.character_id }}</h2><span class="ore-sub">{{ c.corporation_name or 'no corp on record' }}</span></div>
+  <button type="button" class="hv-x" data-close aria-label="Close">✕</button>
+</header>
+<div class="hv-who"><img src="/img/characters/{{ c.character_id }}/portrait?size=128" width="64" height="64" alt="" loading="lazy">
+  <span class="hv-pills">
+    {% if rec.group %}<i class="hv-pill">{{ rec.group.display_name }}</i>{% if rec.group.tier %}<i class="hv-pill">{{ rec.group.tier }}</i>{% endif %}
+    {% if rec.group.trusted %}<i class="hv-pill hv-pill-ok">TRUSTED</i>{% endif %}{% if rec.group.discount %}<i class="hv-pill">−{{ '{:g}'.format(rec.group.discount * 100) }}%</i>{% endif %}{% endif %}
+    {% if c.tag %}<i class="hv-pill hv-pill-rule">{{ c.tag }}</i>{% endif %}
+    {% if c.blocked %}<i class="hv-pill hv-pill-cap">BLOCKED</i>{% elif c.muted %}<i class="hv-pill hv-pill-cap">MUTED</i>{% endif %}</span></div>
+<dl class="hv-strip3">
+  <div><dt>Jobs done</dt><dd class="num">{{ f.jobs }}</dd></div>
+  <div><dt>Couriers · bulk</dt><dd class="num">{{ f.couriers }} · {{ f.bulk }}</dd></div>
+  <div><dt>m³ hauled</dt><dd class="num">{{ '{:,.0f}'.format(f.m3) }}</dd></div>
+  <div><dt>ISK earned</dt><dd class="num">{{ f.earned | isk }}</dd></div>
+  <div><dt>Collateral carried</dt><dd class="num">{{ f.collateral | isk }}</dd></div>
+  <div><dt>Fuel</dt><dd class="num hv-burn">{{ '−' ~ (f.fuel | isk) if f.priced else '—' }}</dd></div>
+  <div><dt>Profit</dt><dd class="num {{ 'pos' if f.profit >= 0 else 'neg' }}">{{ f.profit | isk if f.priced else '—' }}{% if rec.margin is not none %} <b class="dim">{{ '{:.0f}'.format(rec.margin * 100) }}%</b>{% endif %}</dd></div>
+  <div><dt>In hand now</dt><dd class="num {{ 'warn' if f.in_hand }}">{{ f.in_hand | isk if f.in_hand else '—' }} <b class="dim">{{ f.open }} open</b></dd></div>
+  <div><dt>Quotes asked</dt><dd class="num">{{ f.quotes }}</dd></div>
+  <div><dt>Failed</dt><dd class="num {{ 'neg' if f.failed else 'dim' }}">{{ f.failed or '—' }}</dd></div>
+</dl>
+{% if rec.credit %}<div class="hv-pills"><i class="hv-pill">CREDIT · {{ rec.credit.runs }} paired run{{ 's' if rec.credit.runs != 1 }}</i><i class="hv-pill hv-pill-ok">{{ rec.credit.saved | isk }} saved</i>{% if rec.credit.refunded %}<i class="hv-pill hv-pill-expected">{{ rec.credit.refunded | isk }} refunded</i>{% endif %}</div>{% endif %}
+{% if rec.jobs %}
+<table class="ore-t sortable" data-sort-key="hv2.customer.jobs">
+  <thead><tr><th data-sort="text" data-default="desc">Date</th><th data-sort="text">Job</th><th class="num" data-sort="num">m³</th><th class="num" data-sort="num">Paid</th><th class="num" data-sort="num">Profit</th></tr></thead>
+  <tbody>{% for j in rec.jobs %}
+    <tr><td class="num" data-v="{{ j.at.isoformat() }}">{{ j.at.strftime('%Y-%m-%d') }}</td>
+      <td><a href="{{ j.href }}">{{ j.what }}</a> <i class="hv-pill{{ ' hv-pill-cap' if j.status == 'failed' }}">{{ j.status | replace('_', ' ') }}</i></td>
+      <td class="num" data-v="{{ j.m3 }}">{{ '{:,.0f}'.format(j.m3) }}</td><td class="num" data-v="{{ j.paid }}">{{ j.paid | isk }}</td>
+      <td class="num {{ 'dim' if j.profit is none else 'pos' if j.profit >= 0 else 'neg' }}" data-v="{{ j.profit or 0 }}">{{ j.profit | isk if j.profit is not none else '—' }}</td></tr>{% endfor %}</tbody>
+</table>
+{% if rec.more %}<span class="hv-none">+ {{ rec.more }} older</span>{% endif %}
+{% else %}<span class="ore-empty">No jobs yet</span>{% endif %}
+<form method="post" action="/hauling-v2/customer/{{ c.character_id }}" class="hv-stack">
+  <input type="hidden" name="csrf" value="{{ csrf }}">
+  <label class="ore-f"><span>Tag</span><input name="tag" value="{{ c.tag or '' }}" maxlength="32" autocomplete="off"></label>
+  <label class="ore-f"><span>Notes</span><input name="notes" value="{{ c.notes or '' }}" autocomplete="off"></label>
+  <div class="hv-row"><button type="submit" class="ore-chip">Save</button></div>
+</form>
+<div class="hv-acts">
+  {% for act, label, on in (('unmute' if c.muted else 'mute', 'Unmute' if c.muted else 'Mute alerts', c.muted), ('unblock' if c.blocked else 'block', 'Unblock' if c.blocked else 'Block', c.blocked)) %}
+  <form method="post" action="/hauling-v2/customer/{{ c.character_id }}"><input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="action" value="{{ act }}">
+    <button type="submit" class="hv-pill hv-pill-btn">{{ label }}</button></form>{% endfor %}
+</div>
+{% for u in rec.accounts %}
+<div class="hv-row"><span class="k-l">Discord</span><b>{{ u.discord_name or u.discord_user_id }}</b>
+  <form method="post" action="/hauling-v2/setup/discord/unlink"><input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="discord_user_id" value="{{ u.discord_user_id }}"><input type="hidden" name="customer" value="{{ c.character_id }}">
+    <button type="submit" class="hv-pill hv-pill-btn">Unlink</button></form></div>
+{% endfor %}
+{% if c.flag_reason %}<span class="hv-none">{{ c.flag_reason }}</span>{% endif %}

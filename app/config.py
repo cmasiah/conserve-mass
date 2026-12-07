@@ -106,8 +106,18 @@ class Settings(BaseSettings):
         return bool(self.link_client_id and self.link_client_secret and self.link_base_url)
 
     @property
+    def link_root(self) -> str:
+        """LINK_BASE_URL as the bare address (scheme and host only). The link page always
+        lives at /link under it, so a path pasted on the end (the page's own address, or the
+        callback's) is dropped; kept, it would hand out an address that doesn't exist."""
+        from urllib.parse import urlparse
+        raw = self.link_base_url.strip().strip('"\'')
+        u = urlparse(raw)
+        return f"{u.scheme}://{u.netloc}" if u.scheme and u.netloc else raw.rstrip("/")
+
+    @property
     def link_callback_url(self) -> str:
-        return f"{self.link_base_url.rstrip('/')}/link/callback"
+        return f"{self.link_root}/link/callback"
 
     @property
     def user_agent(self) -> str:

@@ -21,18 +21,12 @@ def _page(request: Request, **ctx):
 
 
 @router.get("")
-def landing(request: Request, t: str = ""):
-    if not get_settings().link_ready:
-        return _page(request, state="off", status=503)
-    who = linking.read_token(t)
-    if who is None:
-        return _page(request, state="expired", status=400)
-    return _page(request, state="start", token=t, discord_name=who[1])
-
-
 @router.get("/start")
 def start(request: Request, t: str = ""):
-    if not get_settings().link_ready or linking.read_token(t) is None:
+    """An older link, or one opened by hand: straight on to EVE's sign-in."""
+    if not get_settings().link_ready:
+        return _page(request, state="off", status=503)
+    if linking.read_token(t) is None:
         return _page(request, state="expired", status=400)
     return RedirectResponse(linking.authorize_url(t), status_code=303)
 

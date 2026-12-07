@@ -65,7 +65,7 @@ def test_a_blocked_person_gets_their_message_instead_of_a_quote(served):
 
 def test_a_courier_quote_is_the_engines_price_and_says_nothing_private(served):
     db = served
-    from app.discord_bot import private_embed, quote_embeds
+    from app.discord_bot import private_embed, quote_embed
     from app.models import HaulPriceSnapshot
     from sqlalchemy import select
     got = _ask(db, MEMBER, collateral="7b")
@@ -74,13 +74,14 @@ def test_a_courier_quote_is_the_engines_price_and_says_nothing_private(served):
     lines = dict(got.lines)
     assert lines["Reward"] == f"{quote.total:,.0f} ISK" and lines["Includes collateral fee"] == "10,000,000 ISK"
     assert "Courier to Conserve Mass" in lines["Contract"]
-    card, reward = (e.to_dict() for e in quote_embeds(got))
-    text = str(card) + str(reward)
+    card = quote_embed(got).to_dict()
+    text = str(card)
     assert card["description"].startswith("# A → C-N4OD · ") and card["author"]["name"] == "Conserve Mass"
     boxes = {f["name"]: f["value"] for f in card["fields"]}
     assert boxes["Courier to"] == "```Conserve Mass```" and boxes["Collateral"] == "```7,000,000,000```"
     assert boxes["Collateral fee"] == "10,000,000 ISK" and boxes["Volume"] == "100,000 m³"
-    assert reward["description"] == "## Reward" and reward["fields"][0]["value"] == f"```{quote.total:,.0f}```"
+    assert card["fields"][-1]["name"] == "Reward" and card["fields"][-1]["value"] == f"```{quote.total:,.0f}```"
+    assert "embeds" not in card
     for secret in ("Fuel", "Profit", "Floor", "Competitor", "Rate card", f"{quote.fuel:,.0f}"):
         assert secret not in text
     mine = {f["name"]: f["value"] for f in private_embed(got).to_dict()["fields"]}
@@ -101,10 +102,10 @@ def test_refusals_errors_bulk_quotes_and_a_customers_own_terms(served):
     quote, _plan = quoting.bulk(db, [("A", 420_000)], "C-N4OD")
     assert bulk.outcome == dq.QUOTE and bulk.quote.price == quote.price and dict(bulk.lines)["Price"] == f"{quote.price:,.0f} ISK"
     assert "Item exchange to Conserve Mass at 0 ISK" in dict(bulk.lines)["Contract"]
-    from app.discord_bot import quote_embeds
-    card, price = (e.to_dict() for e in quote_embeds(bulk))
+    from app.discord_bot import quote_embed
+    card = quote_embed(bulk).to_dict()
     names = {f["name"] for f in card["fields"]}
-    assert "Item exchange to" in names and "Collateral" not in names and price["description"] == "## Price"
+    assert "Item exchange to" in names and "Collateral" not in names and card["fields"][-1]["name"] == "Price"
     # a discount strikes the list price through above the real one
     group = customers.create_group(db, name="Regular")
     group.discount = 0.1
@@ -112,8 +113,8 @@ def test_refusals_errors_bulk_quotes_and_a_customers_own_terms(served):
     db.flush()
     cut = _ask(db, MEMBER, collateral="1b")
     assert cut.quote.list_price > cut.quote.price
-    shown = quote_embeds(cut)[1].to_dict()
-    assert f"~~{cut.quote.list_price:,.0f} ISK~~" in shown["description"] and "−10%" in str(shown["fields"])
+    shown = quote_embed(cut).to_dict()
+    assert f"~~{cut.quote.list_price:,.0f} ISK~~" in str(shown["fields"]) and "−10%" in str(shown["fields"])
     db.delete(group); db.flush()
     # the linked character's customer group sets the tier and the discount
     group = customers.create_group(db, tier=pricing.TIER_CHERRY)
@@ -134,16 +135,22 @@ def link_on(monkeypatch):
 
 
 def test_a_link_is_signed_short_lived_and_only_handed_out_when_linking_is_set_up(link_on, monkeypatch):
-    url = linking.link_url(424242, "rival#1")
-    assert url.startswith("https://link.example.test/link?t=")
-    token = url.split("t=")[1]
-    from urllib.parse import unquote
+    from urllib.parse import parse_qs, unquote, urlparse
+    url = linking.login_url(424242, "rival#1")                    # the button goes straight to EVE's sign-in
+    assert url.startswith("https://login.eveonline.com/")
+    assert parse_qs(urlparse(url).query)["redirect_uri"] == ["https://link.example.test/link/callback"]
+    for pasted in ("https://link.example.test/link/", "https://link.example.test/link/callback", '"https://link.example.test"'):
+        monkeypatch.setattr(link_on, "link_base_url", pasted)                            # a path or quotes pasted in
+        assert parse_qs(urlparse(linking.login_url(424242, "rival#1")).query)["redirect_uri"] == ["https://link.example.test/link/callback"]
+        assert link_on.link_callback_url == "https://link.example.test/link/callback"
+    monkeypatch.setattr(link_on, "link_base_url", "https://link.example.test")
+    token = parse_qs(urlparse(url).query)["state"][0]
     assert linking.read_token(unquote(token)) == (424242, "rival#1")
     assert linking.read_token(unquote(token)[:-2] + "xx") is None and linking.read_token("") is None
     monkeypatch.setattr(linking, "LINK_MINUTES", -1)
     assert linking.read_token(unquote(token)) is None                        # too old
     monkeypatch.setattr(get_settings(), "link_client_secret", "")
-    assert linking.link_url(424242) is None
+    assert linking.login_url(424242) is None
 
 
 def test_the_link_page_signs_a_customer_in_without_a_login_and_stores_who_they_are(db, link_on, monkeypatch):
@@ -154,10 +161,7 @@ def test_the_link_page_signs_a_customer_in_without_a_login_and_stores_who_they_a
     from app.models import HaulDiscordUser
     anon = TestClient(app)
     token = linking.make_token(424242, "newbro#7")
-    page = anon.get("/link", params={"t": token})
-    assert page.status_code == 200 and "newbro#7" in page.text and "Sign in with EVE Online" in page.text
-    assert "nav-item" not in page.text and 'href="/hauling' not in page.text and "title=" not in page.text     # nothing of the app
-    go = anon.get("/link/start", params={"t": token}, follow_redirects=False)
+    go = anon.get("/link", params={"t": token}, follow_redirects=False)           # no landing page: straight to EVE
     asked = parse_qs(urlparse(go.headers["location"]).query, keep_blank_values=True)
     assert go.status_code == 303 and go.headers["location"].startswith("https://login.eveonline.com/")
     assert asked["client_id"] == ["link-app"] and asked["scope"] == [""] and asked["state"] == [token]
@@ -177,7 +181,8 @@ def test_the_link_page_signs_a_customer_in_without_a_login_and_stores_who_they_a
     assert done.status_code == 200 and "LINKED" in done.text and "Regular" in done.text
     # the character's portrait joins Conserve Mass, straight from CCP (the app's own image route isn't public)
     assert 'class="hv-duo is-done"' in done.text and "https://images.evetech.net/characters/9001/portrait?size=256" in done.text
-    assert 'class="hv-duo is-start"' in page.text and "/img/" not in done.text
+    assert "hv-linked" in done.text and "You may now close this browser window." in done.text and "/img/" not in done.text
+    assert "nav-item" not in done.text and 'href="/hauling' not in done.text and "title=" not in done.text     # nothing of the app
     db.expire_all()
     row = db.get(HaulDiscordUser, 424242)
     assert (row.character_id, row.character_name, row.corporation_id, row.alliance_id) == (9001, "Regular", 5001, 99000001)
@@ -200,7 +205,8 @@ def test_the_public_address_shows_the_link_page_and_nothing_else(db, link_on):
     from app.main import app
     outside = TestClient(app, base_url="https://link.example.test")
     token = linking.make_token(1, "x")
-    assert outside.get("/link", params={"t": token}).status_code == 200
+    assert outside.get("/link", params={"t": token}, follow_redirects=False).status_code == 303
+    assert outside.get("/link", params={"t": "nope"}).status_code == 400
     assert outside.get("/static/css/hauling-ore.css").status_code == 200
     for path in ("/", "/login", "/hauling-v2", "/hauling-v2/setup", "/healthz", "/auth/login", "/static/app.css",
                  "/img/types/587/icon?size=64"):
@@ -227,7 +233,7 @@ def test_the_public_address_shows_the_link_page_and_nothing_else(db, link_on):
     assert inside.get("/login").status_code == 200 and inside.get("/healthz").status_code == 200
     # a tunnel that rewrites the host name still can't open the app: Cloudflare's own headers give it away
     rewritten = TestClient(app, base_url="http://some-other-name:8000", headers={"cf-ray": "abc", "cf-connecting-ip": "203.0.113.9"})
-    assert rewritten.get("/login").status_code == 404 and rewritten.get("/link", params={"t": token}).status_code == 200
+    assert rewritten.get("/login").status_code == 404 and rewritten.get("/link", params={"t": token}, follow_redirects=False).status_code == 303
     proxied_own = TestClient(app, headers={"cf-ray": "abc"}, base_url="http://localhost:8000")   # your own address behind Cloudflare
     assert proxied_own.get("/login").status_code == 200
 
@@ -247,10 +253,8 @@ def test_the_owner_can_preview_the_link_page_without_setting_linking_up(db):
     app.add_api_route("/__test/login-preview", login)
     try:
         anon.get("/__test/login-preview")
-        start = anon.get("/hauling-v2/link-preview").text
-        assert "PREVIEW" in start and 'href="/hauling-v2/link-preview?state=done"' in start and "is-start" in start
-        done = anon.get("/hauling-v2/link-preview?state=done").text
-        assert "LINKED" in done and "Boss" in done and "characters/2112000001/portrait" in done and "is-done" in done
+        done = anon.get("/hauling-v2/link-preview").text
+        assert "PREVIEW" in done and "close this browser window" in done and "LINKED" in done and "Boss" in done and "characters/2112000001/portrait" in done and "is-done" in done
         assert "Preview link page" in anon.get("/hauling-v2/setup").text and "LINKING OFF" in anon.get("/hauling-v2/setup").text
     finally:
         app.router.routes[:] = [r for r in app.router.routes if getattr(r, "path", "") != "/__test/login-preview"]

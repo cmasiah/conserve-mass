@@ -77,6 +77,44 @@ def test_the_ledger_page_lists_jobs_and_quotes_with_totals_for_the_period(client
     assert 'class="ore-t sortable"' in page and 'href="/contracts/1"' in page and "Credit ledger" not in page
     assert 'aria-pressed="true">Ledger</a>' in page and 'aria-pressed="true">30 days</a>' in page
     assert client.get("/hauling-v2/ledger?days=0").status_code == 200
+    # customers: who the money came from, by character or by corp; a name opens their record
+    from app.models import Contract
+    from app.services.hauling_v2 import records
+    who = db.get(Contract, 1).issuer_id
+    me = next(p for p in records.rows(db) if p["id"] == who)
+    assert (me["jobs"], me["couriers"], me["earned"], me["priced"]) == (1, 1, 60 * M, 1) and me["profit"] == 60 * M - me["fuel"]
+    assert 'id="customers"' in page and f'data-cust="{who}"' in page and "ISK earned" in page
+    assert sum(c["earned"] for c in records.corps(records.rows(db))) == sum(p["earned"] for p in records.rows(db))
+    assert 'aria-pressed="true">Corps</a>' in client.get("/hauling-v2/ledger?by=corp").text
+    rec = client.get(f"/hauling-v2/customer/{who}").text
+    assert "<html" not in rec and "Jobs done" in rec and "Collateral carried" in rec and 'href="/contracts/1"' in rec
+    assert client.get("/hauling-v2/customer/999999").status_code == 404
+    client.post(f"/hauling-v2/customer/{who}", data={**T, "tag": "vip", "notes": "pays fast"})
+    client.post(f"/hauling-v2/customer/{who}", data={**T, "action": "mute"})
+    db.expire_all()
+    cust = db.get(Contract, 1).customer
+    assert (cust.tag, cust.notes, cust.muted) == ("vip", "pays fast", True)
+    assert client.post(f"/hauling-v2/customer/{who}", data={"tag": "x"}, follow_redirects=False).status_code == 403
+    # a Discord account linked to the wrong character is cleared from the popout or from Setup, and can link again
+    from app.services.hauling_v2 import linking
+    linking.store(db, 555, "mistake#1", who, "Regular", 5001, None)
+    customers.set_discord_block(db, 777, True, "No.")                       # a block outlives the link
+    linking.store(db, 777, "blocked#2", 9999, "Other", None, None)
+    db.commit()
+    rec = client.get(f"/hauling-v2/customer/{who}").text
+    assert "mistake#1" in rec and "/hauling-v2/setup/discord/unlink" in rec
+    assert "Unlink" in client.get("/hauling-v2/setup").text
+    assert client.post("/hauling-v2/setup/discord/unlink", data={"discord_user_id": 555}, follow_redirects=False).status_code == 403
+    out = client.post("/hauling-v2/setup/discord/unlink", data={**T, "discord_user_id": 555, "customer": who}, follow_redirects=False)
+    assert out.status_code == 303 and out.headers["location"] == f"/hauling-v2/ledger?customer={who}#customers"
+    client.post("/hauling-v2/setup/discord/unlink", data={**T, "discord_user_id": 777})
+    db.expire_all()
+    from app.models import HaulDiscordUser
+    assert db.get(HaulDiscordUser, 555) is None
+    kept = db.get(HaulDiscordUser, 777)
+    assert kept.character_id is None and kept.quotes_blocked
+    assert linking.unlink(db, 555) is None
+    assert f'data-open="{who}"' in client.get(f"/hauling-v2/ledger?customer={who}").text
     # the navigation is on every v2 page
     assert 'href="/hauling-v2/ledger"' in client.get("/hauling-v2").text
 

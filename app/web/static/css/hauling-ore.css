@@ -186,7 +186,7 @@
 /* Drawer: a card's details */
 .ore-hud .hv-drawer { position: fixed; top: 0; right: 0; bottom: 0; z-index: 60; width: min(440px, 92vw); display: flex; flex-direction: column; gap: .7rem; padding: 1rem 1.1rem; overflow-y: auto; background: var(--panel); border-left: 1px solid var(--amber); box-shadow: -18px 0 40px rgba(0, 0, 0, .55); }
 .ore-hud .hv-d-head { display: flex; justify-content: space-between; align-items: flex-start; gap: .6rem; padding-bottom: .5rem; border-bottom: 1px solid var(--line); }
-.ore-hud .hv-x { background: none; border: 1px solid var(--line); border-radius: 2px; color: var(--steel); width: 1.8rem; height: 1.8rem; cursor: pointer; }
+.ore-hud .hv-x { display: grid; place-items: center; padding: 2px 0 0; line-height: 1; font-size: .95rem; background: none; border: 1px solid var(--line); border-radius: 2px; color: var(--steel); width: 1.8rem; height: 1.8rem; cursor: pointer; }
 .ore-hud .hv-x:hover { border-color: var(--amber); color: var(--amber); }
 .ore-hud .hv-drawer .hv-pills { margin: 0; }
 
@@ -317,3 +317,16 @@
 .ore-hud .hv-jobbar .hv-code { display: inline-flex; align-items: center; gap: .5rem; margin: 0; }
 .ore-hud .hv-job .pk.done td { color: var(--steel); }
 .ore-hud .hv-tight input { width: auto; } .ore-hud .hv-tight > span { white-space: nowrap; }
+
+/* Ledger: customer names and profit figures open that customer's record */
+.ore-hud .hv-link { background: none; border: 0; padding: 0; font: inherit; color: var(--amber); cursor: pointer; text-align: inherit; }
+.ore-hud .hv-link:hover { color: #fff; }
+.ore-hud td.pos .hv-link { color: var(--green); } .ore-hud td.neg .hv-link { color: var(--red); }
+.ore-hud .hv-drawer-wide { width: min(560px, 94vw); }
+.ore-hud .hv-drawer .hv-who img { width: 64px; height: 64px; }
+
+.ore-hud .hv-steps .st-rate { display: flex; flex-wrap: wrap; gap: 0 .6rem; font-size: .78rem; color: var(--bone); }
+.ore-hud .hv-steps .st-rate b { color: var(--amber); font-weight: 600; font-size: .9rem; }
+.ore-hud .hv-steps .st-rate i, .ore-hud .hv-steps .st-rate em { font-style: normal; color: var(--steel); }
+.ore-hud .hv-link-box .hv-linked { font-size: 1.9rem; padding: .15rem 1.1rem; letter-spacing: .18em; }
+.ore-hud .hv-link-box .hv-close { color: var(--steel); font-size: .82rem; margin-top: .4rem; }

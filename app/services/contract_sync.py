@@ -234,7 +234,7 @@ def detect_spam(db: Session, issuer_ids: set[int]) -> list[Customer]:
                       f"about them. {dropped} pending alert(s) were dropped.\n\n"
                       f"Review on their customer page to unmute or block. "
                       f"Reject the contracts in-game if they're junk."),
-                url=f"{s.base_url}/customers/{issuer_id}")
+                url=f"{s.base_url}/hauling-v2/ledger?customer={issuer_id}#customers")
         flagged.append(cust)
     return flagged
 

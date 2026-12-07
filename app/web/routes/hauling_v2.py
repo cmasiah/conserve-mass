@@ -12,6 +12,7 @@ from sqlalchemy.orm import Session
 from app.config import get_settings
 from app.db import get_db
 from app.models import BulkJob, Character, Contract, HaulCompetitorQuote, HaulCustomerGroup, MapSystem
+from app.db import utcnow
 from app.security import require_csrf, require_user
 from app.services import bulk as bulk_svc
 from app.services import corps, hauls, jump
@@ -321,14 +322,14 @@ def sim_unpin(request: Request, csrf: str = Form(""), sim_id: int = Form(...), d
 # ------------------------------------------------------------------ the link page, previewed
 
 @router.get("/link-preview")
-def link_preview(request: Request, state: str = "start"):
+def link_preview(request: Request):
     """What a customer sees on the public link page, shown to the owner with their own
     character. Nothing is linked and no sign-in happens: it is the page, not the flow."""
     from app.web.templating import templates
     user = request.session.get("user") or {}
-    ctx = {"state": "done" if state == "done" else "start", "preview": True, "discord_name": "you#0001",
+    ctx = {"state": "done", "preview": True, "discord_name": "you#0001",
            "character": user.get("name") or "Your character", "character_id": user.get("character_id"),
-           "next_url": "/hauling-v2/link-preview?state=done", "token": ""}
+           "token": ""}
     return templates.TemplateResponse(request, "hv2_link.html", ctx)
 
 
@@ -379,10 +380,64 @@ def ledger_page(request: Request, days: int = 30, show: str = "jobs", db: Sessio
     found = ledger.rows(db, days)
     show = show if show in dict(LEDGER_SHOWS) else "jobs"
     listed = found if show == "all" else [r for r in found if (r["source"] == "quote") == (show == "quotes")]
+    from app.services.hauling_v2 import records
+    by_contract, by_job = records._issuers(db)
+    for r in found:                                           # whose job it was: the name opens their record
+        snap = r["snap"]
+        r["cust"] = by_contract.get(snap.contract_id) if snap.contract_id else by_job.get(snap.job_id)
+    people = records.rows(db)
     return render(request, "hauling_v2_ledger.html", rows=listed, totals=ledger.totals(found), days=days,
-                  show=show, shows=LEDGER_SHOWS,
+                  show=show, shows=LEDGER_SHOWS, people=people, corps=records.corps(people),
+                  by=("corp" if request.query_params.get("by") == "corp" else "character"),
+                  names={p["id"]: p["name"] for p in people},
+                  open_customer=request.query_params.get("customer", ""),
                   periods=ledger.PERIODS, credit=ledger.credit(db), credit_by=_credit_summary(db), pct=_pct, page="ledger",
                   settings=pricing.load_settings(db))
+
+
+@router.get("/customer/{character_id}")
+def customer_record(request: Request, character_id: int, db: Session = Depends(get_db)):
+    """One customer's record, as the popout on the Ledger."""
+    from app.services.hauling_v2 import records
+    rec = records.record(db, character_id)
+    if rec is None:
+        raise HTTPException(404, "No such customer")
+    return render(request, "partials/hv2_customer.html", rec=rec, pct=_pct)
+
+
+@router.post("/customer/{character_id}")
+def customer_save(request: Request, character_id: int, csrf: str = Form(""), tag: str = Form(""), notes: str = Form(""),
+                  action: str = Form(""), reason: str = Form(""), db: Session = Depends(get_db)):
+    """Tag and notes; or mute / block (no alerts; a blocked customer is hidden) and back."""
+    from app.models import Customer
+    from app.services.notifier import cancel_for_subject
+    require_csrf(request, csrf)
+    cust = db.get(Customer, character_id)
+    if cust is None or action not in ("", "mute", "unmute", "block", "unblock"):
+        raise HTTPException(400)
+    who = cust.name or character_id
+    if not action:
+        cust.tag, cust.notes = tag.strip()[:32] or None, notes.strip() or None
+        msg = f"{who} saved"
+    elif action in ("mute", "block"):
+        if action == "mute":
+            cust.muted = True
+        else:
+            cust.blocked = True
+        cust.flag_reason = reason.strip() or cust.flag_reason or f"{action}d manually"
+        cust.flagged_at = utcnow()
+        msg = f"{who} {'muted' if action == 'mute' else 'blocked'} · {cancel_for_subject(db, character_id)} pending alerts dropped"
+    else:
+        if action == "unblock":
+            cust.blocked = False
+        else:
+            cust.muted = False
+        if not cust.muted and not cust.blocked:
+            cust.flag_reason, cust.flagged_at = None, None
+        msg = f"{who} {'unmuted' if action == 'unmute' else 'unblocked'}"
+    db.commit()
+    flash(request, msg)
+    return RedirectResponse(f"/hauling-v2/ledger?customer={character_id}#customers", status_code=303)
 
 
 @router.post("/ledger/refund")
@@ -503,6 +558,20 @@ def discord_block(request: Request, csrf: str = Form(""), discord_user_id: str =
     customers.set_discord_block(db, int(discord_user_id), bool(blocked), message, name.strip() or None)
     db.commit()
     flash(request, "Quote block saved" if blocked else "Quote block lifted")
+    return _setup("discord")
+
+
+@router.post("/setup/discord/unlink")
+def discord_unlink(request: Request, csrf: str = Form(""), discord_user_id: int = Form(...),
+                   customer: int = Form(0), db: Session = Depends(get_db)):
+    """Forget a Discord account's linked character; it can run /link again."""
+    from app.services.hauling_v2 import linking
+    require_csrf(request, csrf)
+    name = linking.unlink(db, discord_user_id)
+    db.commit()
+    flash(request, f"{name} unlinked from that Discord account" if name else "Nothing was linked")
+    if customer:
+        return RedirectResponse(f"/hauling-v2/ledger?customer={customer}#customers", status_code=303)
     return _setup("discord")
 
 

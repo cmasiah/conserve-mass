@@ -93,7 +93,9 @@
           <td><i class="hv-pill {{ 'hv-pill-cap' if u.quotes_blocked else 'hv-pill-ok' }}">{{ 'BLOCKED' if u.quotes_blocked else 'OK' }}</i></td>
           <td>{{ u.block_message or '' }}</td>
           <td><form method="post" action="/hauling-v2/setup/discord"><input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="discord_user_id" value="{{ u.discord_user_id }}"><input type="hidden" name="blocked" value="{{ 0 if u.quotes_blocked else 1 }}"><input type="hidden" name="message" value="{{ u.block_message or '' }}">
-            <button type="submit" class="hv-pill hv-pill-btn">{{ 'Lift' if u.quotes_blocked else 'Block' }}</button></form></td></tr>{% endfor %}</tbody>
+            <button type="submit" class="hv-pill hv-pill-btn">{{ 'Lift' if u.quotes_blocked else 'Block' }}</button></form>
+            {% if u.character_id %}<form method="post" action="/hauling-v2/setup/discord/unlink"><input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="discord_user_id" value="{{ u.discord_user_id }}">
+            <button type="submit" class="hv-pill hv-pill-btn">Unlink</button></form>{% endif %}</td></tr>{% endfor %}</tbody>
     </table>
     {% endif %}
   </section>

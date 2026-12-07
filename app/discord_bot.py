@@ -183,10 +183,10 @@ class ConserveMassBot(discord.Client):
                 await interaction.followup.send(ans.text, ephemeral=True)
                 return
             if CORP_ICON.exists():                         # top-right thumbnail, sent as an attachment
-                await interaction.followup.send(embeds=quote_embeds(ans, thumbnail=True),
+                await interaction.followup.send(embed=quote_embed(ans, thumbnail=True),
                                                 file=discord.File(CORP_ICON, filename=CORP_ICON.name))
             else:
-                await interaction.followup.send(embeds=quote_embeds(ans))
+                await interaction.followup.send(embed=quote_embed(ans))
             if who["is_owner"]:                            # the margin is for the owner's eyes only
                 await interaction.followup.send(embed=private_embed(ans), ephemeral=True)
 
@@ -195,10 +195,20 @@ class ConserveMassBot(discord.Client):
         @inst
         async def link_cmd(interaction: discord.Interaction) -> None:
             from app.services.hauling_v2 import linking
-            url = linking.link_url(interaction.user.id, str(interaction.user))
-            await interaction.response.send_message(
-                f"Sign in with EVE here to link your character (good for {linking.LINK_MINUTES} minutes):\n{url}"
-                if url else "Linking isn't set up yet.", ephemeral=True)
+            await interaction.response.defer(ephemeral=True)          # answer Discord at once, whatever happens next
+            try:
+                url = linking.login_url(interaction.user.id, str(interaction.user))
+                if not url:
+                    await interaction.followup.send("Linking isn't set up yet.", ephemeral=True)
+                    return
+                card = discord.Embed(title="Link your EVE character", description=LINK_TEXT.format(minutes=linking.LINK_MINUTES),
+                                     color=0xF1C40F)
+                view = discord.ui.View()
+                view.add_item(discord.ui.Button(style=discord.ButtonStyle.link, label="Sign in with EVE Online", url=url))
+                await interaction.followup.send(embed=card, view=view, ephemeral=True)
+            except Exception:  # noqa: BLE001 — say so in Discord and keep the reason in the log
+                log.exception("/link failed")
+                await interaction.followup.send("Couldn't make a link just now. The reason is in the app's log.", ephemeral=True)
 
         @self.tree.command(name="freight", description="Price a courier: pickup, destination, volume, collateral")
         @app_commands.describe(pickup_system="Fountain system to pick up in", destination="Fountain system to deliver to",
@@ -222,10 +232,11 @@ class ConserveMassBot(discord.Client):
             await run_quote(interaction, "bulk", pickup_system, destination, volume, None)
 
 
-def quote_embeds(ans, thumbnail: bool = False) -> list[discord.Embed]:
-    """A Hauling v2 quote as everyone sees it: the details card, then the Reward under a big
-    heading. Courier to, Collateral and Reward are code blocks, which Discord gives a copy
-    button, to paste straight into the in-game contract. Nothing private."""
+def quote_embed(ans, thumbnail: bool = False) -> discord.Embed:
+    """A Hauling v2 quote as everyone sees it, in one card: route, volume, who it goes to,
+    collateral, rate and the Reward last. Courier to, Collateral and Reward are code blocks,
+    which Discord gives a copy button, to paste straight into the in-game contract.
+    Nothing private."""
     q, courier, color = ans.quote, ans.kind == "courier", 0xF1C40F
     card = discord.Embed(description=f"# {ans.route.frm} → {ans.route.to} · {ans.route.ly:.2f} LY", color=color)
     card.set_author(name=COURIER_TO)
@@ -256,17 +267,16 @@ def quote_embeds(ans, thumbnail: bool = False) -> list[discord.Embed]:
         row("Rate", rate, second=("Contract price", "0 ISK"))
         card.add_field(name="Payment", value="Paid on the return contract", inline=False)
     card.set_footer(text="Conserve Mass Ops")
-    # The Reward gets a big heading of its own (headings only work in a description, not a field).
-    # With a discount the list price is struck through above it, with a marker below.
+    # The Reward closes the card, full width. With a discount the list price is struck through
+    # above it, with a marker below.
     total = round(q.total)
     listed = round(q.list_price + q.collateral_fee) if q.list_price else 0
     off = q.discount and listed > total
-    reward = discord.Embed(description=("## Reward" if courier else "## Price") + (f"\n~~{listed:,} ISK~~" if off else ""),
-                           color=0xE74C3C if off else color)
-    reward.add_field(name=BLANK, value=f"```{total:,}```", inline=len(f"{total:,}") <= BOX_CHARS)
+    card.add_field(name="Reward" if courier else "Price",
+                   value=(f"~~{listed:,} ISK~~\n" if off else "") + f"```{total:,}```", inline=False)
     if off:
-        reward.add_field(name=BLANK, value=f"🔻 **Discount: −{q.discount * 100:g}% applied**", inline=False)
-    return [card, reward]
+        card.add_field(name=BLANK, value=f"🔻 **Discount: −{q.discount * 100:g}% applied**", inline=False)
+    return card
 
 
 def private_embed(ans) -> discord.Embed:
@@ -276,6 +286,13 @@ def private_embed(ans) -> discord.Embed:
         e.add_field(name=name, value=value, inline=True)
     return e
 
+
+LINK_TEXT = ("Press the button. It opens **EVE Online's own sign-in page** (login.eveonline.com): pick your "
+             "character and approve.\n\n"
+             "**What this does:** it tells Conserve Mass which character is yours, so /freight can quote you. "
+             "It asks for **no permissions**: only your character's name, corporation and alliance are read. "
+             "Your EVE password never reaches us, and nothing in-game can be done with it.\n\n"
+             "The button works for {minutes} minutes. Wrong character? Run /link again and sign in with the right one.")
 
 COURIER_TO = "Conserve Mass"        # who the courier contract goes to: never changes
 BOX_CHARS = 14                      # room for 10,000,000,000; longer numbers get a full row instead of wrapping

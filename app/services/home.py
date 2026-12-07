@@ -100,7 +100,7 @@ def attention(db: Session, now: datetime, *, bot_configured: bool, bot_ready: bo
             Customer.muted.is_(True), Customer.flagged_at.is_not(None),
             Customer.flagged_at >= now - timedelta(days=1))):
         items.append(Attention("bad", f"{c.name or c.character_id} · auto-muted",
-                               f"/customers/{c.character_id}"))
+                               f"/hauling-v2/ledger?customer={c.character_id}#customers"))
     for t in db.scalars(select(EsiToken).where(EsiToken.is_valid.is_(False))):
         name = t.character.name if t.character else t.character_id
         items.append(Attention("bad", f"{name} · re-link login", "/characters"))

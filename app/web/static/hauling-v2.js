@@ -219,10 +219,10 @@
     ship.removeAttribute('display');
     ship.setAttribute('transform', `translate(${p[0]} ${p[1]}) rotate(${ang})`);
     const lit = t > 0.72 && t < 0.98;
-    if (lit && !flash.classList.contains('is-lit')) {
+    if (lit) {                                             // follows the system if the map is moved meanwhile
       flash.setAttribute('cx', leg.c[2][0]); flash.setAttribute('cy', leg.c[2][1]);
       flash.classList.add('is-lit');
-    } else if (!lit) flash.classList.remove('is-lit');
+    } else flash.classList.remove('is-lit');
   }
 
   function applyLayers() {
@@ -456,6 +456,9 @@
     if (e.key !== 'Escape') return;
     if (drawer.hidden && menu.hidden && focus !== null) setFocus(focus, false);      // back to the whole plan
     drawer.hidden = true; menu.hidden = true;
+  });
+  document.addEventListener('pointerdown', e => {          // a click anywhere outside the drawer closes it
+    if (!drawer.hidden && !e.target.closest('#hv-drawer, [data-card], [data-fuel]')) drawer.hidden = true;
   });
   document.addEventListener('pointerdown', e => { if (!menu.hidden && !e.target.closest('.hv-menu')) menu.hidden = true; });
 
