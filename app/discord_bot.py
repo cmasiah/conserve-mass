@@ -195,10 +195,15 @@ class ConserveMassBot(discord.Client):
         @inst
         async def link_cmd(interaction: discord.Interaction) -> None:
             from app.services.hauling_v2 import linking
-            url = linking.link_url(interaction.user.id, str(interaction.user))
-            await interaction.response.send_message(
-                f"Sign in with EVE here to link your character (good for {linking.LINK_MINUTES} minutes):\n{url}"
-                if url else "Linking isn't set up yet.", ephemeral=True)
+            await interaction.response.defer(ephemeral=True)          # answer Discord at once, whatever happens next
+            try:
+                url = linking.link_url(interaction.user.id, str(interaction.user))
+                text = (f"Sign in with EVE here to link your character (good for {linking.LINK_MINUTES} minutes):\n{url}"
+                        if url else "Linking isn't set up yet.")
+            except Exception:  # noqa: BLE001 — say so in Discord and keep the reason in the log
+                log.exception("/link failed")
+                text = "Couldn't make a link just now. The reason is in the app's log."
+            await interaction.followup.send(text, ephemeral=True)
 
         @self.tree.command(name="freight", description="Price a courier: pickup, destination, volume, collateral")
         @app_commands.describe(pickup_system="Fountain system to pick up in", destination="Fountain system to deliver to",
