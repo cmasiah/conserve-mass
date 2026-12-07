@@ -44,4 +44,9 @@
   <form method="post" action="/hauling-v2/customer/{{ c.character_id }}"><input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="action" value="{{ act }}">
     <button type="submit" class="hv-pill hv-pill-btn">{{ label }}</button></form>{% endfor %}
 </div>
+{% for u in rec.accounts %}
+<div class="hv-row"><span class="k-l">Discord</span><b>{{ u.discord_name or u.discord_user_id }}</b>
+  <form method="post" action="/hauling-v2/setup/discord/unlink"><input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="discord_user_id" value="{{ u.discord_user_id }}"><input type="hidden" name="customer" value="{{ c.character_id }}">
+    <button type="submit" class="hv-pill hv-pill-btn">Unlink</button></form></div>
+{% endfor %}
 {% if c.flag_reason %}<span class="hv-none">{{ c.flag_reason }}</span>{% endif %}

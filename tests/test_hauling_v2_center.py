@@ -318,6 +318,13 @@ def test_a_courier_simulation_prices_like_the_engine_and_draws_its_round_trip(cl
     assert "Refused" in over and "Copy for Discord" not in over
     assert "Unknown system" in client.get("/hauling-v2?mode=quote&kind=courier&frm=Nowhere&to=C-N4OD&m3=1k").text
     assert "No simulation" in client.get("/hauling-v2?mode=quote").text
+    # isk per m³: on the card, and on every loaded jump (the shares add back up to the price)
+    assert sim["strip"]["you_m3"] == pytest.approx(quote.total / 100_000) and sim["strip"]["competitor_m3"] > 0
+    loaded = [st for st in sim["run"]["steps"] if st["kind"] == "jump" and st["loaded"]]
+    assert loaded and all(st["rate"] > 0 and st["fuel_m3"] >= 0 for st in loaded)
+    assert sum(st["rate"] * st["m3_on"] for st in loaded) == pytest.approx(quote.total)
+    assert all("rate" not in st for st in sim["run"]["steps"] if st["kind"] == "jump" and not st["loaded"])
+    assert "Isk / m³ · you" in page and "Isk / m³ · them" in page and 'class="st-rate"' in page
 
 
 def test_a_bulk_simulation_reads_pickup_lines_and_pasted_items(client, center):

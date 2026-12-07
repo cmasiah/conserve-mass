@@ -324,3 +324,9 @@
 .ore-hud td.pos .hv-link { color: var(--green); } .ore-hud td.neg .hv-link { color: var(--red); }
 .ore-hud .hv-drawer-wide { width: min(560px, 94vw); }
 .ore-hud .hv-drawer .hv-who img { width: 64px; height: 64px; }
+
+.ore-hud .hv-steps .st-rate { display: flex; flex-wrap: wrap; gap: 0 .6rem; font-size: .78rem; color: var(--bone); }
+.ore-hud .hv-steps .st-rate b { color: var(--amber); font-weight: 600; font-size: .9rem; }
+.ore-hud .hv-steps .st-rate i, .ore-hud .hv-steps .st-rate em { font-style: normal; color: var(--steel); }
+.ore-hud .hv-link-box .hv-linked { font-size: 1.9rem; padding: .15rem 1.1rem; letter-spacing: .18em; }
+.ore-hud .hv-link-box .hv-close { color: var(--steel); font-size: .82rem; margin-top: .4rem; }

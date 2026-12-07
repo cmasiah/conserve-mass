@@ -322,14 +322,14 @@ def sim_unpin(request: Request, csrf: str = Form(""), sim_id: int = Form(...), d
 # ------------------------------------------------------------------ the link page, previewed
 
 @router.get("/link-preview")
-def link_preview(request: Request, state: str = "start"):
+def link_preview(request: Request):
     """What a customer sees on the public link page, shown to the owner with their own
     character. Nothing is linked and no sign-in happens: it is the page, not the flow."""
     from app.web.templating import templates
     user = request.session.get("user") or {}
-    ctx = {"state": "done" if state == "done" else "start", "preview": True, "discord_name": "you#0001",
+    ctx = {"state": "done", "preview": True, "discord_name": "you#0001",
            "character": user.get("name") or "Your character", "character_id": user.get("character_id"),
-           "next_url": "/hauling-v2/link-preview?state=done", "token": ""}
+           "token": ""}
     return templates.TemplateResponse(request, "hv2_link.html", ctx)
 
 
@@ -558,6 +558,20 @@ def discord_block(request: Request, csrf: str = Form(""), discord_user_id: str =
     customers.set_discord_block(db, int(discord_user_id), bool(blocked), message, name.strip() or None)
     db.commit()
     flash(request, "Quote block saved" if blocked else "Quote block lifted")
+    return _setup("discord")
+
+
+@router.post("/setup/discord/unlink")
+def discord_unlink(request: Request, csrf: str = Form(""), discord_user_id: int = Form(...),
+                   customer: int = Form(0), db: Session = Depends(get_db)):
+    """Forget a Discord account's linked character; it can run /link again."""
+    from app.services.hauling_v2 import linking
+    require_csrf(request, csrf)
+    name = linking.unlink(db, discord_user_id)
+    db.commit()
+    flash(request, f"{name} unlinked from that Discord account" if name else "Nothing was linked")
+    if customer:
+        return RedirectResponse(f"/hauling-v2/ledger?customer={customer}#customers", status_code=303)
     return _setup("discord")
 
 

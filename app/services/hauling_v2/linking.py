@@ -50,19 +50,19 @@ def read_token(token: str) -> tuple[int, str] | None:
         return None
 
 
-def link_url(discord_user_id: int, discord_name: str = "") -> str | None:
-    """The address /link hands out, or None when linking isn't set up."""
-    s = get_settings()
-    if not s.link_ready:
-        return None
-    return f"{s.link_root}/link?{urlencode({'t': make_token(discord_user_id, discord_name)})}"
-
-
 def authorize_url(token: str) -> str:
     """EVE sign-in with no scopes; the signed link rides along as the state."""
     s = get_settings()
     return f"{sso.AUTHORIZE_URL}?" + urlencode({"response_type": "code", "redirect_uri": s.link_callback_url,
                                                 "client_id": s.link_client_id, "scope": "", "state": token})
+
+
+def login_url(discord_user_id: int, discord_name: str = "") -> str | None:
+    """The address behind /link's button: EVE Online's own sign-in, with a signed 15-minute
+    link riding along. None when linking isn't set up."""
+    if not get_settings().link_ready:
+        return None
+    return authorize_url(make_token(discord_user_id, discord_name))
 
 
 def _claims(access_token: str) -> dict:
@@ -115,3 +115,18 @@ def store(db: Session, discord_user_id: int, discord_name: str, character_id: in
     row.corporation_id, row.alliance_id, row.linked_at = corporation_id, alliance_id, utcnow()
     db.flush()
     return row
+
+
+def unlink(db: Session, discord_user_id: int) -> str | None:
+    """Forget which character this Discord account proved to be, so it can run /link again
+    (for another character, say). A quote block set on the account stays. Returns the
+    character's name, or None when nothing was linked."""
+    row = db.get(HaulDiscordUser, discord_user_id)
+    if row is None or row.character_id is None:
+        return None
+    name = row.character_name or str(row.character_id)
+    row.character_id = row.character_name = row.corporation_id = row.alliance_id = row.linked_at = None
+    if not row.quotes_blocked and not row.block_message:
+        db.delete(row)
+    db.flush()
+    return name

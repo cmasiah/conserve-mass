@@ -349,7 +349,30 @@ def _strip(quote: pricing.Quote, paid: float | None = None) -> dict:
             "profit": (paid if paid else quote.total) - quote.fuel, "rule": quote.rule,
             "paid": paid, "vs_quote": (paid / quote.total - 1) if paid and quote.total else None,
             "flags": list(quote.flags), "refusal": pricing.refusal_text(quote.refusal) if quote.refusal else "", "loads": len(quote.loads) or 1,
-            "load_class": quote.load_class}
+            "load_class": quote.load_class, "m3": quote.m3,
+            "you_m3": _per_m3(quote.total, quote.m3), "competitor_m3": _per_m3(quote.competitor, quote.m3),
+            "paid_m3": _per_m3(paid, quote.m3)}
+
+
+def _per_m3(isk: float | None, m3: float) -> float | None:
+    return isk / m3 if isk and m3 else None
+
+
+def rate_segments(steps: list[dict], price: float) -> None:
+    """isk/m³ for every loaded jump. The price is shared out over the loaded jumps in
+    proportion to what each one burns (the engine's own measure of how hard a jump is), so a
+    long jump with a big hold shows more per m³ than a short one, and the shares add back
+    up to the price. `fuel_m3` is what that jump's fuel alone costs per m³."""
+    loaded = [st for st in steps if st["kind"] == "jump" and st.get("loaded") and sum(st["m3"].values()) > 0]
+    weight = [st["isk"] or st["ly"] for st in loaded]
+    total = sum(weight)
+    if not loaded or not total or price <= 0:
+        return
+    for st, w in zip(loaded, weight):
+        m3 = sum(st["m3"].values())
+        st["m3_on"] = m3
+        st["rate"] = price * w / total / m3
+        st["fuel_m3"] = st["isk"] / m3
 
 
 def _items(db: Session, contracts: list[Contract], limit: int = 12) -> dict:
@@ -451,7 +474,9 @@ def card(db: Session, key: str, s: pricing.Settings | None = None) -> dict | Non
         if not sim:
             return None
         st = snapshots.strip(row)
-        st.update(paid=None, vs_quote=None, flags=[], refusal=None, floor=None, loads=1, load_class=None)
+        m3 = float(sim.get("m3") or 0.0)
+        st.update(paid=None, vs_quote=None, flags=[], refusal=None, floor=None, loads=1, load_class=None,
+                  m3=m3, you_m3=_per_m3(row.price, m3), competitor_m3=_per_m3(row.competitor, m3), paid_m3=None)
         return {"key": key, "kind": sim.get("kind", "courier"), "title": sim.get("name") or "Simulation",
                 "code": None, "who": None, "sub": row.label, "m3": float(sim.get("m3") or 0.0),
                 "cargo": {"rows": [], "more": 0, "count": 0, "repackage": 0}, "strip": st, "error": None,
@@ -545,6 +570,8 @@ def simulate(db: Session, *, kind: str, frm: str = "", to: str = "", m3: float =
     if plan is not None:
         _absorb(run, plan)
     _finish_run(db, run)
+    if not quote.refusal:
+        rate_segments(run["steps"], quote.total)
     out.update(quote=quote, strip=_strip(quote), discord=discord_line(out["label"], quote))
     return out
 
@@ -603,6 +630,8 @@ def reprice(db: Session, job: BulkJob, *, hulls: int | str = "auto", s: pricing.
     if r["plan"] is not None:
         _absorb(run, r["plan"])
     _finish_run(db, run)
+    if r["quote"] and not r["quote"].refusal:
+        rate_segments(run["steps"], r["quote"].total)
     label = f"{job.requester} · {job.code or job.id}"
     out = {"kind": "bulk", "quote": r["quote"], "run": run, "error": r["error"], "label": label, "sim": None,
            "strip": _strip(r["quote"], r["charged"] or None) if r["quote"] else None, "job": job,

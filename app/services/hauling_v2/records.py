@@ -143,7 +143,8 @@ def record(db: Session, character_id: int) -> dict | None:
             else:
                 credit["saved"] += e.fuel_saved or 0.0
                 credit["runs"] += 1
-    return {"customer": cust, "group": group, "figures": figures, "jobs": jobs[:60], "more": max(0, len(jobs) - 60),
+    accounts = list(db.scalars(select(HaulDiscordUser).where(HaulDiscordUser.character_id == character_id)))
+    return {"customer": cust, "group": group, "figures": figures, "accounts": accounts, "jobs": jobs[:60], "more": max(0, len(jobs) - 60),
             "credit": credit if credit["runs"] or credit["refunded"] else None,
             "margin": figures["profit"] / (figures["profit"] + figures["fuel"])
             if figures["priced"] and (figures["profit"] + figures["fuel"]) else None}

@@ -31,6 +31,9 @@
       {% if q.paid %}<div><dt>Charged</dt><dd class="num">{{ q.paid | isk }} <b class="{{ 'neg' if q.vs_quote < 0 else 'pos' }}">{{ pct(q.vs_quote) }}</b></dd></div>{% endif %}
       <div><dt>Competitor · {{ q.competitor_source }}</dt><dd class="num">{{ q.competitor | isk }} <b class="dim">{{ pct(q.vs_competitor) }}</b></dd></div>
       <div><dt>Rate card</dt><dd class="num">{{ q.rate_card | isk }} <b class="dim">{{ pct(q.vs_rate_card) }}</b></dd></div>
+      {% if q.you_m3 %}<div><dt>Isk / m³ · you</dt><dd class="num">{{ '{:,.0f}'.format(q.you_m3) }}</dd></div>
+      {% if q.paid_m3 %}<div><dt>Isk / m³ · charged</dt><dd class="num">{{ '{:,.0f}'.format(q.paid_m3) }}</dd></div>{% endif %}
+      {% if q.competitor_m3 %}<div><dt>Isk / m³ · them</dt><dd class="num">{{ '{:,.0f}'.format(q.competitor_m3) }}</dd></div>{% endif %}{% endif %}
       <div><dt>Fuel</dt><dd class="num">{{ q.fuel | isk }}</dd></div>
       <div><dt>Floor</dt><dd class="num">{{ q.floor | isk }}</dd></div>
       <div><dt>Profit</dt><dd class="num {{ 'pos' if q.profit >= 0 else 'neg' }}">{{ q.profit | isk }}</dd></div>
@@ -80,6 +83,7 @@
         <span class="st-l">{{ 'Loaded' if st.loaded else 'Empty' }} · {{ st.pilots | join(' + ') }}</span>
         <span class="st-v">{{ st.from }} → {{ st.to }}{% if st.gates_to %}<small> · gate to {{ st.gates_to }}</small>{% endif %}</span>
         <span class="st-m"><span>{{ '{:.2f}'.format(st.ly) }} LY · {{ '{:,}'.format(st.isotopes.values() | sum) }} iso · <b class="hv-burn">−{{ st.isk | isk }}</b></span><em>Σ {{ st.total_isk | isk }} · {{ '{:.1f}'.format(st.total_ly) }} LY</em></span>
+        {% if st.rate %}<span class="st-rate"><b class="num">{{ '{:,.0f}'.format(st.rate) }}</b> isk/m³ <i>on {{ '{:,.0f}'.format(st.m3_on) }} m³</i><em>fuel {{ '{:,.0f}'.format(st.fuel_m3) }}/m³</em></span>{% endif %}
         <div class="hv-pills">
           {% for b in st.badges %}<i class="hv-pill{{ ' hv-pill-cap' if b in ('NO TETHER', 'ONLY ROUTE', 'KICK-OUT') }}{{ ' hv-pill-econ' if b == 'ECONOMIZERS' }}">{{ b }}</i>{% endfor %}
           {% for name, h in (st.holds or {}).items() %}<i class="hv-pill hv-pill-hold">{{ name }} HOLD {{ hms(h.minutes) }} · SAVES {{ hms(h.saves) }}</i>{% endfor %}
