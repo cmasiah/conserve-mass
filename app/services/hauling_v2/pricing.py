@@ -255,7 +255,6 @@ class Quote:
 FLAG_HUB_UNDER_FLOOR = "HUB_PRICE_UNDER_FLOOR"
 FLAG_OVER_COMPETITOR = "OVER_COMPETITOR"
 FLAG_DISCOUNT_CAPPED = "DISCOUNT_STOPPED_AT_FLOOR"
-FLAG_FIXED_UNDER_FLOOR = "FIXED_PRICE_UNDER_FLOOR"
 
 
 def home_to_home(route: "Route", s: Settings = DEFAULTS) -> bool:
@@ -310,16 +309,16 @@ def courier_quote(route: Route, m3: float, fuel_isk: float, *, collateral: float
         q.floor, q.target, q.fuel = 0.0, q.price, 0.0
         q.terms.update(local_rate=s.local_rate)
         free = s.collateral_free
+    elif m3 < s.small_max_m3 - 1e-6:
+        # Everyone, Cherry included: a blockade runner takes it, so there is no fuel to cover.
+        q.price, q.rule = s.small_price, RULE_SMALL
+        q.floor, q.fuel = 0.0, 0.0
+        q.terms.update(small_max_m3=s.small_max_m3, small_collateral_free=s.small_collateral_free)
+        free = s.small_collateral_free
     elif hub is not None:
         q.price, q.rule = hub, RULE_HUB
         if hub < q.floor:
             q.flags.append(FLAG_HUB_UNDER_FLOOR)       # shown to the owner; the price stands
-    elif m3 < s.small_max_m3 - 1e-6:
-        q.price, q.rule = s.small_price, RULE_SMALL    # fixed: the floor is shown, not enforced
-        q.terms.update(small_max_m3=s.small_max_m3, small_collateral_free=s.small_collateral_free)
-        free = s.small_collateral_free
-        if q.price < q.floor:
-            q.flags.append(FLAG_FIXED_UNDER_FLOOR)
     else:
         q.price, q.rule = _settle(q.target, q.floor, q.competitor)
         if q.rule == RULE_FLOOR:
@@ -483,8 +482,7 @@ def explain(q: "Quote") -> dict:
         row("Hub price", q.price, note="fixed price between home and the hub", lever="Hub prices")
         row("Floor", q.floor, note=f"fuel {q.fuel:,.0f} + minimum profit {t.get('min_profit', 0):,.0f}; shown, not applied", lever="Minimum profit")
     elif q.rule == RULE_SMALL:
-        row("Small courier", q.price, note=f"under {t.get('small_max_m3', 0):,.0f} m³: one fixed price", lever="Small courier price")
-        row("Floor", q.floor, note=f"fuel {q.fuel:,.0f} + minimum profit {t.get('min_profit', 0):,.0f}; shown, not applied", lever="Minimum profit")
+        row("Small courier", q.price, note=f"under {t.get('small_max_m3', 0):,.0f} m³: one fixed price for everyone, no fuel", lever="Small courier price")
     elif q.kind == "bulk":
         for i, ld in enumerate(q.loads, 1):
             row(f"Load {i} · {ld['m3']:,.0f} m³", ld["price"],

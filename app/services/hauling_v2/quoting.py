@@ -44,8 +44,9 @@ def courier(db: Session, frm: str, to: str, m3: float, *, collateral: float = 0.
     if route is None:
         raise PlanError(f"Unknown system: {frm if jump.find_system(db, frm) is None else to}")
     saved = competitors.saved_map(db)
-    if m3 > s.courier_max_m3 or collateral > s.courier_max_collateral or pricing.home_to_home(route, s):
-        # refused, or inside the home system: nothing to plan, the rule needs no fuel
+    if m3 > s.courier_max_m3 or collateral > s.courier_max_collateral or pricing.home_to_home(route, s) \
+            or m3 < s.small_max_m3 - 1e-6:
+        # refused, in the home system, or small enough for a blockade runner: no fuel to plan
         return pricing.courier_quote(route, m3, 0.0, collateral=collateral, tier=tier, saved=saved, s=s), None
     planner, _stand_in = planner_for(db, s, avoid)
     plan = planner.standalone(Courier("quote", planner.system_id(route.frm), planner.system_id(route.to), m3))

@@ -31,9 +31,9 @@ def test_a_bigger_courier_keeps_the_five_billion_allowance():
     assert q.collateral_fee == 0
 
 
-def test_a_fixed_price_under_the_floor_is_flagged_not_changed():
-    q = pricing.courier_quote(ROUTE, 5_000, 40_000_000, s=S)
-    assert q.price == 10_000_000 and pricing.FLAG_FIXED_UNDER_FLOOR in q.flags
+def test_a_small_courier_has_no_fuel_and_cherry_pays_it_too():
+    q = pricing.courier_quote(pricing.Route("AC2E-3", "C-N4OD", 5.0), 5_000, 40_000_000, tier=pricing.TIER_CHERRY, s=S)
+    assert q.rule == pricing.RULE_SMALL and q.price == 10_000_000 and q.fuel == 0 and not q.flags
 
 
 def test_a_small_courier_takes_no_customer_discount():
@@ -44,6 +44,12 @@ def test_inside_the_home_system_it_is_a_flat_rate_per_m3():
     q = pricing.courier_quote(HOME, 100_000, 0, s=S)
     assert q.rule == pricing.RULE_LOCAL and q.price == 500_000 and q.fuel == 0
     assert pricing.courier_quote(HOME, 5_000, 0, s=S).price == 25_000      # not the small-courier price
+
+
+def test_a_small_courier_is_quoted_without_planning_a_trip(db):
+    _world(db)
+    q, plan = quoting.courier(db, "B", "C-N4OD", 5_000)
+    assert plan is None and q.rule == pricing.RULE_SMALL and q.price == 10_000_000
 
 
 def test_the_home_rate_is_quoted_without_planning_a_trip(db):
