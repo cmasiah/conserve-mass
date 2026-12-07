@@ -13,12 +13,14 @@ from app.services.hauling_v2 import competitors, fleet, pricing
 from app.services.hauling_v2.planner import Courier, Plan, PlanError, Planner, Stop
 
 
+NOMAD_FUEL_PER_LY = 2460.0        # isotopes per LY at 0.30, before economizers
+
+
 def reference_pilot(s: pricing.Settings = pricing.DEFAULTS) -> fleet.Pilot:
     """A stand-in Nomad with Prototype economizers, for quoting before any pilot is linked
     (or when hull data hasn't loaded): 2,460 isotopes per LY, 10 LY, the reference holds."""
-    from app.services import jf_pricing
-    p = jump.Profile(0, "Reference Nomad", ship_name="Nomad", hull_fuel=jf_pricing.HULL_FUEL_PER_LY["Nomad"],
-                     range_ly=10.0, fuel_per_ly=jf_pricing.HULL_FUEL_PER_LY["Nomad"],
+    p = jump.Profile(0, "Reference Nomad", ship_name="Nomad", hull_fuel=NOMAD_FUEL_PER_LY,
+                     range_ly=10.0, fuel_per_ly=NOMAD_FUEL_PER_LY,
                      bonus=dict(jump.BONUS_DEFAULTS), fuel_type=17889)
     return fleet.Pilot(p, econ_saving=0.10, limits=tuple(s.load_limits))
 

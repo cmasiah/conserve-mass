@@ -78,45 +78,6 @@ def test_sync_script_watches_for_the_automatic_pull_and_swaps_only_the_buttons(c
     assert "'.sync-now'" in js.split("const swapButtons")[1].split("let watching")[0]       # the buttons, not <main>
 
 
-def test_a_courier_in_progress_counts_as_accepted_so_its_card_is_not_filled_for_nothing(seeded, monkeypatch):
-    from app.services import haul_plan as hp
-    from tests.test_haul_plan import _planner_world
-    _planner_world(seeded, monkeypatch)
-    _store(seeded, raw_contract(contract_id=31, status="in_progress", start_location_id=5002, end_location_id=5001,
-                                volume=30000.0, acceptor_id=5),
-           raw_contract(contract_id=32, start_location_id=5001, end_location_id=5002, volume=10000.0))
-    taken = hp.stops_for(seeded, [], [31])[0]
-    waiting = hp.stops_for(seeded, [], [32])[0]
-    assert taken.unaccepted == 0 and waiting.unaccepted == 1            # in progress = accepted; outstanding = still to accept
-    custom = hp.stops_for(seeded, [], None, custom={"sys": 12, "m3": 5000})
-    assert custom and custom[0].contracts == []                          # a one-off run has no contracts to fill its card
-
-
-# ------------------------------------------------------------------ fatigue
-def _fake_chain(n, ly=9.0, stop=1.0):
-    from app.services import haul_plan as hp
-    jumps, t, f, ready, last = [], 0.0, 0.0, 0.0, None
-    steps = []
-    for i in range(n):
-        free = t + (stop if i else 0.0)
-        depart = max(free, ready)
-        if last is not None:
-            f = max(0.0, f - (depart - last))
-        cd, f = hp.jump_fatigue(f, ly)
-        steps.append({"kind": "jump", "t": depart, "wait": depart - free, "ly": ly, "frm": f"S{i}", "to": f"S{i + 1}",
-                      "fatigue": f})
-        last, ready, t = depart, depart + cd, depart
-    return {"trips": [{"steps": steps}]}
-
-
-def test_the_fatigue_simulation_reproduces_the_plan_it_is_given():
-    from app.services import haul_plan as hp
-    plan = _fake_chain(8)
-    sim = hp._fatigue_sim(hp._fatigue_jumps(plan))
-    assert sim["finish"] == pytest.approx(plan["trips"][0]["steps"][-1]["t"], abs=1e-6)
-    assert sim["peak"] == pytest.approx(plan["trips"][0]["steps"][-1]["fatigue"], abs=1e-6)
-
-
 def test_fatigue_grows_with_each_jump_and_the_cooldown_follows_it():
     from app.services.bulk_plan import jump_fatigue
     f, cds = 0.0, []
@@ -126,21 +87,4 @@ def test_fatigue_grows_with_each_jump_and_the_cooldown_follows_it():
     assert cds[0] == pytest.approx(1.9) and cds[-1] > 5 * cds[0] and f > 100
 
 
-def test_long_chains_get_pause_suggestions_that_really_finish_sooner():
-    from app.services import haul_plan as hp
-    plan = _fake_chain(12)
-    rep = hp.fatigue_report(plan)
-    assert rep["peak"] > 100 and rep["tips"] and rep["faster"] >= 1
-    tip = rep["tips"][0]
-    jumps = hp._fatigue_jumps(plan)
-    idx = next(i for i, j in enumerate(jumps) if j["frm"] == tip["at"])
-    assert hp._fatigue_sim(jumps, {idx: tip["wait"]})["finish"] < hp._fatigue_sim(jumps)["finish"] - 0.9
-    assert rep["to_ten"] == pytest.approx(rep["end"] - 10, abs=0.1)
-
-
-def test_a_short_plan_gets_no_pointless_pause():
-    from app.services import haul_plan as hp
-    rep = hp.fatigue_report(_fake_chain(2, ly=4.0))
-    assert rep["tips"] == [] and rep["faster"] == 0
-    assert hp.fatigue_report({"trips": []}) is None
 

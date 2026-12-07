@@ -144,15 +144,6 @@ def test_shopping_buffer_never_drifts_up_a_unit():
             assert got == max(qty, exact) or qty * (100 + pct) / 100 >= 10, (qty, pct, got)
 
 
-def test_trips_are_whole_hulls_with_no_float_drift():
-    from app.services import jf_pricing as jp
-    cap = jp.HULL_CAPACITY_M3
-    assert jp.required_trips(0) == 1 and jp.required_trips(1) == 1
-    for n in range(1, 40):
-        assert jp.required_trips(cap * n) == n, n            # an exact multiple is n, never n + 1
-        assert jp.required_trips(cap * n + 1) == n + 1
-
-
 def test_material_rounding_and_zero_edges():
     from app.services import mfg_calc as calc
     from app.services.mfg_supply import ship_cost, walk
@@ -342,15 +333,5 @@ def test_the_index_migration_matches_the_models_and_reverses(tmp_path):
     alembic(tmp_path, "upgrade", "head")                      # again: nothing to do
     assert set(wanted) <= indexes()
 
-
-def test_tracked_competitor_quotes_carry_their_volume_and_real_system_names():
-    from app.services import jf_pricing as jp
-    fees, vols = jp.route_fee_map(), jp.route_volume_map()
-    for a, b, fee in (("LJ-TZW", "C-N4OD", 57_733_600), ("ZUE-NS", "C-N4OD", 84_294_400),
-                      ("KVN-36", "6F-H3W", 79_868_800), ("TEG-SD", "YVBE-E", 78_396_000)):
-        assert fees[jp._rk(a, b)] == fee and fees[jp._rk(b, a)] == fee        # either direction
-        assert vols[jp._rk(a, b)] == 250_000
-    assert jp._rk("9-VO0Q", "NDH-NV") in fees and jp._rk("9-VOOQ", "NDH-NV") not in fees   # zero, not O
-    assert len(jp.COMPETITOR_POINTS) == 5      # tracking only: the distance model's points are unchanged
 
 
