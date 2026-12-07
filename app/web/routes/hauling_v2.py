@@ -276,6 +276,9 @@ async def book(request: Request, db: Session = Depends(get_db)):
     run = board.plan_selection(db, ints("job"), ints("courier"), ints("sim"),
                                hulls=_hulls(str(form.get("hulls", "auto"))), avoid=ints("avoid"))
     rows = board.book(db, run, fuel, collected=bool(form.get("collected")))
+    if rows:                                           # a customer's own couriers flown together: noted privately
+        from app.services.hauling_v2 import credit
+        credit.record_run(db, run, fuel)
     db.commit()
     flash(request, f"Booked {fuel:,.0f} ISK of fuel to {rows} job{'s' if rows != 1 else ''}" if rows
           else "Nothing to book", "ok" if rows else "error")
@@ -358,6 +361,11 @@ async def live(db: Session = Depends(get_db)):
 
 # ------------------------------------------------------------------ Ledger
 
+def _credit_summary(db: Session) -> list[dict]:
+    from app.services.hauling_v2 import credit
+    return credit.summary(db)
+
+
 @router.get("/ledger")
 def ledger_page(request: Request, days: int = 30, db: Session = Depends(get_db)):
     competitors.ensure_seeded(db)
@@ -366,8 +374,23 @@ def ledger_page(request: Request, days: int = 30, db: Session = Depends(get_db))
     days = days if days in dict(ledger.PERIODS) else 30
     found = ledger.rows(db, days)
     return render(request, "hauling_v2_ledger.html", rows=found, totals=ledger.totals(found), days=days,
-                  periods=ledger.PERIODS, credit=ledger.credit(db), pct=_pct, page="ledger",
+                  periods=ledger.PERIODS, credit=ledger.credit(db), credit_by=_credit_summary(db), pct=_pct, page="ledger",
                   settings=pricing.load_settings(db))
+
+
+@router.post("/ledger/refund")
+def ledger_refund(request: Request, csrf: str = Form(""), group_id: int = Form(...), amount: str = Form(""),
+                  note: str = Form(""), db: Session = Depends(get_db)):
+    """Refunded in ISK: a payout to a customer, noted in the private credit ledger."""
+    from app.services.hauling_v2 import credit
+    require_csrf(request, csrf)
+    isk = pricing.parse_amount(amount)
+    if not isk or credit.refund(db, group_id, isk, note) is None:
+        flash(request, "A customer and an amount expected", "error")
+    else:
+        db.commit()
+        flash(request, f"Refund of {isk:,.0f} ISK noted")
+    return RedirectResponse("/hauling-v2/ledger#credit", status_code=303)
 
 
 # ------------------------------------------------------------------ Setup
