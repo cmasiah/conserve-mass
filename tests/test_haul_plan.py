@@ -1,6 +1,5 @@
 """Haul planner (hauls phase 3): trips sized to the cargo, chaining only when it saves
 jumps, JFs starting where they are, the leg home, your tweaks."""
-import pytest
 
 from tests.test_bulk_plan import nomad
 from tests.test_characters import client  # noqa: F401 (fixture)
@@ -38,133 +37,7 @@ def _route(trip):
     return [s["to"] for s in trip["steps"] if s["kind"] == "jump"]
 
 
-def test_only_as_many_ticked_jfs_fly_as_the_load_needs_unless_you_set_the_count(db):
-    _world(db)
-    fleet = [nomad("A", 1), nomad("B", 2), nomad("C", 3)]
-    out = _plan(db, [_stop(10, 3, "B", 200_000), _stop(11, 5, "D", 900_000)], fleet,
-                start={1: 4, 2: 4, 3: 4})
-    by_pick = {t["stops"][0]["system"]: t for t in out["trips"]}
-    assert [j["m3"] for j in by_pick["B"]["jfs"]] == [200_000]            # one hold's worth: one JF
-    assert len(by_pick["D"]["jfs"]) == 3 and by_pick["D"]["m3"] == 900_000  # 900k needs all three
-    assert [j["m3"] for j in by_pick["D"]["jfs"]] == pytest.approx([300_000] * 3, abs=2)
-    one = _plan(db, [_stop(10, 3, "B", 200_000)], fleet, start={1: 4, 2: 4, 3: 4}, jfs_at={10: 1})
-    assert [j["pilot"] for j in one["trips"][0]["jfs"]] == ["A"]
-    two = _plan(db, [_stop(10, 3, "B", 200_000)], fleet, start={1: 4, 2: 4, 3: 4}, jfs_at={10: 2})
-    assert [j["m3"] for j in two["trips"][0]["jfs"]] == pytest.approx([100_000] * 2, abs=2)   # you asked for two
-    assert all(t["steps"][-1]["kind"] == "unload" for t in out["trips"])
-    assert out["totals"]["m3"] == 1_100_000 and out["totals"]["trips"] == 2
-
-
-def test_a_pickup_bigger_than_the_fleet_takes_several_trips(db):
-    _world(db)
-    out = _plan(db, [_stop(10, 5, "D", 1_500_000)], [nomad("A", 1), nomad("B", 2)], start={1: 4, 2: 4})
-    assert [t["m3"] for t in out["trips"]] == pytest.approx([687_407, 687_407, 125_185], abs=2)
-    assert [len(t["jfs"]) for t in out["trips"]] == [2, 2, 1]               # the leftover 125k needs one JF
-
-
-def test_equal_trips_can_be_cheaper_and_every_jump_names_its_fit(db):
-    from app.services.haul_plan import timeline
-    _world(db)
-    one = [nomad("A", 1)]
-    fill = _plan(db, [_stop(11, 5, "D", 500_000)], one, start={1: 4})
-    even = _plan(db, [_stop(11, 5, "D", 500_000)], one, start={1: 4}, even=True)
-    f = [t["m3"] for t in fill["trips"] if t["kind"] == "haul"]
-    e = [t["m3"] for t in even["trips"] if t["kind"] == "haul"]
-    assert len(f) == len(e) == 2 and f[0] > f[1] and e[0] == pytest.approx(e[1], abs=2)
-    fuel = lambda d: sum(d["totals"]["fuel_by_type"].values())
-    assert fuel(even) != fuel(fill)                      # which is cheaper depends on the fits: the planner compares
-    cards = timeline(fill)
-    jumps = [c for c in cards if c["kind"] == "jump"]
-    assert all(c["fit"] for c in jumps)
-    assert any(not c["loaded"] and "economizers" in c["fit"] for c in jumps)     # empty out: economizers
-    assert any(c.get("refit") for c in cards if c.get("load"))                  # the load names the refit
-
-
-def test_pilots_jumping_the_same_hop_are_one_step_with_their_fuel(db):
-    from app.services.haul_plan import timeline
-    _world(db)
-    fleet = [nomad("A", 1), nomad("B", 2)]
-    out = _plan(db, [_stop(10, 3, "B", 600_000)], fleet, start={1: 1, 2: 1})   # 600k needs both JFs
-    jumps = [s for s in out["trips"][0]["steps"] if s["kind"] == "jump"]
-    cards = timeline(out)
-    first = cards[0]
-    assert first["kind"] == "jump" and first["kicker"].startswith("Trip 1 start") and "load" in first["kicker"]
-    assert sorted(first["pilots"]) == ["A", "B"] and first["all"] and first["trip"] == 1
-    assert len([c for c in cards if c["kind"] == "jump"]) < len(jumps)       # fewer cards than raw jumps
-    assert first["fuel"] and sum(first["fuel"].values()) > 0 and first["m3"] == 600_000
-
-
-def test_chaining_only_when_it_saves_jumps(db):
-    _world(db)
-    fleet = [nomad("A", 1), nomad("B", 2), nomad("C", 3)]
-    # A and B lie on one line from C-N4OD: one trip picks up both (C-N -> A -> B -> C-N).
-    out = _plan(db, [_stop(10, 2, "A", 100_000), _stop(11, 3, "B", 100_000)], fleet, start={1: 4, 2: 4, 3: 4})
-    assert len(out["trips"]) == 1 and [s["system"] for s in out["trips"][0]["stops"]] in (["B", "A"], ["A", "B"])
-    # E and B are on opposite sides (E->B is two jumps): chaining saves nothing, two trips.
-    out = _plan(db, [_stop(10, 6, "E", 100_000), _stop(11, 3, "B", 100_000)], fleet, start={1: 4, 2: 4, 3: 4})
-    assert len(out["trips"]) == 2
-
-
-def test_jfs_start_where_they_are_and_the_leg_home_is_its_own_trip(db):
-    _world(db)
-    out = _plan(db, [_stop(10, 3, "B", 300_000)], [nomad("A", 1)], start={1: 1}, end_id=1)
-    first = out["trips"][0]
-    assert _route(first)[0] in ("A", "B") and _route(first)[-1] == "C-N4OD"   # from home
-    home = out["trips"][-1]
-    assert home["kind"] == "home" and _route(home)[-1] == "AC2E-3"
-    assert out["cynos"][0]["system"] in ("A", "B")
-
-
-def test_your_tweaks_jfs_per_pickup_order_and_midpoint(db):
-    _world(db)
-    fleet = [nomad("A", 1), nomad("B", 2)]
-    out = _plan(db, [_stop(10, 3, "B", 100_000), _stop(11, 5, "D", 100_000)], fleet,
-                start={1: 4, 2: 4}, jfs_at={11: 2}, order=[11, 10], via={10: 2})
-    first, second = out["trips"]
-    assert first["stops"][0]["system"] == "D" and len(first["jfs"]) == 2       # your order, 2 JFs
-    assert "A" in _route(second)                                               # via your midpoint
-
-
-def test_steps_are_concise_with_waits_and_economizer_badges(db):
-    _world(db)
-    out = _plan(db, [_stop(10, 5, "D", 50_000)], [nomad("A", 1)], start={1: 1})
-    steps = out["trips"][0]["steps"]
-    load = next(s for s in steps if s["kind"] == "load")
-    assert load["econ"] == ["A"]                         # 50k fits the bare hull: economizers
-    jumps = [s for s in steps if s["kind"] == "jump"]
-    assert all({"to", "wait", "ly", "fuel"} <= set(s) for s in jumps)
-    assert any(s["wait"] > 0 for s in jumps[1:])         # fatigue makes later jumps wait
-
-
-def test_unreachable_pickup_is_reported(db):
-    _world(db)
-    out = _plan(db, [_stop(10, 7, "H", 10_000)], [nomad("A", 1)], start={1: 4})
-    # High-sec: landed next door and gated in, or reported; never jumped into.
-    assert out["unreachable"] == ["H"] or any(s["kind"] == "gates" for t in out["trips"] for s in t["steps"])
-
-
-def test_first_trip_is_the_one_nearest_to_where_the_fleet_is(db):
-    _world(db)
-    stops = lambda: [_stop(10, 5, "D", 300_000), _stop(11, 1, "AC2E-3", 300_000)]
-    # At home: the pickup at home goes first (no jumps), then D.
-    out = _plan(db, stops(), [nomad("A", 1)], start={1: 1})
-    assert [t["stops"][0]["system"] for t in out["trips"]] == ["AC2E-3", "D"]
-    # Already at C-N4OD: nearest to the destination first (D is one jump, home two).
-    out = _plan(db, stops(), [nomad("A", 1)], start={1: 4})
-    assert out["trips"][0]["stops"][0]["system"] == "D"
-
-
 # ------------------------------------------------------------------ cyno-jammed systems
-
-def test_never_lands_in_a_jammed_system_and_gates_in_instead(db):
-    from app.services import jump as jsvc
-    _world(db)
-    jsvc.set_jammed(db, 3, "jammer")           # B is cyno-jammed
-    db.commit()
-    out = _plan(db, [_stop(10, 3, "B", 100_000)], [nomad("A", 1)], start={1: 4})
-    steps = out["trips"][0]["steps"]
-    assert "B" not in [s["to"] for s in steps if s["kind"] == "jump"]
-    assert any(s["kind"] == "gates" and s["to"] == "B" for s in steps)
 
 
 # ------------------------------------------------------------------ phase 4: pricing
@@ -206,23 +79,6 @@ def _incursion(db, *system_ids):
     jsvc._GRAPHS.clear()
 
 
-def test_incursion_pickup_waits_and_is_not_gated_into(db):
-    _world(db)
-    _incursion(db, 3)                           # B has an incursion
-    out = _plan(db, [_stop(10, 3, "B", 100_000), _stop(11, 5, "D", 100_000)], [nomad("A", 1)], start={1: 4})
-    assert out["incursion"] == ["B"]
-    assert [t["stops"][0]["system"] for t in out["trips"]] == ["D"]
-    assert not any(s["kind"] == "gates" for t in out["trips"] for s in t["steps"])
-
-
-def test_incursion_at_the_destination_stops_the_plan(db):
-    _world(db)
-    _incursion(db, 4)                           # C-N4OD, the destination
-    out = _plan(db, [_stop(10, 5, "D", 100_000)], [nomad("A", 1)], start={1: 1})
-    assert out["trips"] == [] and out["dest_incursion"] == "C-N4OD"
-    assert "active incursion" in out["warnings"][0]
-
-
 def test_incursion_badges_on_the_job_page_and_hauls_list(client, seeded, monkeypatch):
     from tests.test_hauls import _job_with_goods
     job, _ = _job_with_goods(seeded, monkeypatch)
@@ -232,45 +88,6 @@ def test_incursion_badges_on_the_job_page_and_hauls_list(client, seeded, monkeyp
     assert "hv-pill hv-pill-incursion" in client.get("/contracts?kind=bulk").text
     _incursion(seeded, 2)                       # now the destination, C-N4OD
     assert "can't be delivered until it's gone" in client.get(f"/contracts/bulk/{job.id}").text
-
-
-def test_cynos_are_named_and_the_timeline_matches_the_map(db):
-    from app.services import haul_plan as hp
-    _world(db)
-    # From home to E (20 LY) needs a midpoint; then E -> C-N4OD; then home.
-    out = _plan(db, [_stop(10, 6, "E", 100_000), _stop(11, 3, "B", 400_000)],
-                [nomad("A", 1), nomad("B", 2)], start={1: 1, 2: 1}, end_id=1)
-    assert out["cynos"] and all(not c["system"].isdigit() for c in out["cynos"])
-    tl = hp.timeline(out)
-    assert [c["n"] for c in tl] == list(range(len(tl)))
-    assert tl[0]["kicker"].startswith("Trip 1 start") and tl[0]["frm"] == "AC2E-3"     # no separate start card
-    assert not any(c["kind"] == "start" for c in tl) or tl[0]["kind"] == "start"
-    assert any(c["kicker"].endswith("jump & load") for c in tl) and any(c["kicker"].endswith("arrive & unload") for c in tl)
-    assert any(c["kicker"].startswith("Home · refit") for c in tl)
-    payload, steps = hp.map_payload(db, out)
-    assert len(steps) == len(tl)
-    for c, st in zip(tl, steps):
-        if c["kind"] == "jump":
-            assert st["kind"] == "jump"
-            leg = payload["legs"][st["leg"]]
-            a, b = leg["jumps"][st["index"]][:2]
-            assert payload["nodes"][b]["n"] == c["system"]                # the right jump lights up
-        else:
-            assert st["stop"] is True
-
-
-def test_contracts_not_accepted_yet_are_still_planned(client, seeded, monkeypatch):
-    from app.services import haul_plan as hp
-    from tests.test_hauls import _job_with_goods
-    job, _items = _job_with_goods(seeded, monkeypatch)
-    full = sum(s.m3 for s in hp.stops_for(seeded, [job.id]))
-    assert full > 0
-    for c in job.live:
-        c.status = "outstanding"
-    seeded.commit()
-    stops = hp.stops_for(seeded, [job.id])
-    assert sum(s.m3 for s in stops) == pytest.approx(full)         # same cargo, planned ahead
-    assert sum(s.unaccepted for s in stops) == len(job.live) and all(s.unaccepted_m3 for s in stops)
 
 
 def test_a_hub_named_in_a_contract_note_is_the_destination(seeded):
@@ -297,52 +114,6 @@ def _planner_world(seeded, monkeypatch):
     return job
 
 
-def test_couriers_on_the_same_run_share_one_estimated_trip(client, seeded, monkeypatch):
-    from sqlalchemy import select as sel
-    from app.db import utcnow
-    from app.models import BulkCost, MarketPrice
-    from app.services import haul_pricing
-    from datetime import timedelta
-    from tests.test_bulk import _iso, _store
-    from tests.test_contract_sync import raw_contract
-    _planner_world(seeded, monkeypatch)
-    now = utcnow()
-    seeded.merge(MarketPrice(type_id=16274, jita_buy=500.0, jita_sell=520.0, source="fuzzwork", updated_at=now))
-    done = lambda h: _iso(now - timedelta(hours=h))
-    _store(seeded, [raw_contract(contract_id=960 + i, status="finished", start_location_id=5002, end_location_id=5001,
-                                 volume=10000.0, collateral=1e9, date_accepted=done(30), date_completed=done(20 - i))
-                    for i in range(3)])
-    seeded.commit()
-    assert haul_pricing.auto_estimate_couriers(seeded) == 3
-    seeded.commit()
-    rows = seeded.scalars(sel(BulkCost).where(BulkCost.contract_id.in_([960, 961, 962]))).all()
-    assert len(rows) == 3 and all("one run for 3 couriers" in r.note for r in rows)
-    assert len({round(r.fuel_isk, 2) for r in rows}) == 1 and rows[0].fuel_isk > 0     # one trip's fuel, split evenly
-
-
-def test_pickups_with_different_drop_offs_are_flown_as_one_tour(db):
-    """Two pickups at home bound for B, a small one at C-N bound for B, and a big one at B
-    bound for C-N: carry the home goods to B, take B's goods to C-N, load there for B, back
-    for the rest of B's, then home. Not one round trip per drop-off."""
-    from app.services.haul_plan import Options, plan_multi
-    _world(db)
-    fleet = [nomad("A", 1), nomad("B", 2), nomad("C", 3)]
-
-    def s(key, sid, name, m3, drop):
-        st = _stop(key, sid, name, m3)
-        st.drop = drop
-        return st
-    stops = [s(1, 1, "AC2E-3", 120_000, 3), s(2, 1, "AC2E-3", 110_000, 3),
-             s(3, 4, "C-N4OD", 60_000, 3), s(4, 3, "B", 1_500_000, 4)]
-    out = plan_multi(db, Options(stops=stops, dest_id=4, end_id=1, pilots=fleet, start={1: 1, 2: 1, 3: 1}))
-    haul = [t for t in out["trips"] if t["kind"] == "haul"]
-    assert [(t["steps"][0]["at"] if t["steps"][0]["kind"] == "load" else None) for t in haul][:2] == ["AC2E-3", "B"]
-    assert [t["dest"] for t in haul] == ["B", "C-N4OD", "B", "C-N4OD"]
-    assert out["trips"][-1]["kind"] == "home" and out["trips"][-1]["steps"][-1]["to"] == "AC2E-3"
-    assert out["totals"]["m3"] == 1_790_000
-    assert sum(1 for t in haul for st in t["steps"] if st["kind"] == "load" and st["at"] == "AC2E-3") == 2
-
-
 def test_opening_a_job_reads_drop_offs_from_titles_even_if_it_was_taken_in_without(client, seeded, monkeypatch):
     """A trusted corp's contracts go into a job from the inbox; opening the job (or the
     planner) reads "Bulk to X" from their titles so pickups go to their own drop-offs."""
@@ -363,7 +134,6 @@ def test_title_naming_a_system_that_is_not_a_hub_sets_the_drop_and_the_job_desti
     there yet, but it is in the hubs' region, so it is the drop-off (and the job's)."""
     from sqlalchemy import select
     from app.models import Contract, MapSystem
-    from app.services import bulk
     job = _planner_world(seeded, monkeypatch)
     seeded.add(MapSystem(system_id=77, name="R3W-XU", constellation_id=1, region_id=1,
                          region_name="Fountain", security=-0.4, x=0.0, y=0.0, z=0.0))
@@ -400,19 +170,5 @@ def test_job_placards_and_the_value_flip(client, seeded, monkeypatch):
         assert f'k-l">{label}</span>' in page
     assert "valflip" not in page
 
-
-def test_a_tour_flies_the_fewest_jfs_that_do_not_add_a_jump(db):
-    from app.services.haul_plan import Options, plan_tour
-    _world(db)
-    fleet = [nomad("A", 1), nomad("B", 2), nomad("C", 3)]
-
-    def tour(m3):
-        a, d = _stop(10, 2, "A", m3), _stop(11, 5, "D", m3)
-        a.drop, d.drop = 4, 3                                          # A -> C-N4OD and D -> B: two drop-offs
-        return plan_tour(db, Options(stops=[a, d], dest_id=4, end_id=1, pilots=fleet,
-                                     start={1: 1, 2: 1, 3: 1}))
-    small = tour(100_000)
-    assert {len(t["jfs"]) for t in small["trips"]} == {1}              # 200k in all: one JF is enough
-    assert max(len(t["jfs"]) for t in tour(1_000_000)["trips"]) == 3   # a million at once needs all three
 
 

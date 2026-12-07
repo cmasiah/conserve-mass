@@ -13,12 +13,14 @@ from app.services.hauling_v2 import competitors, fleet, pricing
 from app.services.hauling_v2.planner import Courier, Plan, PlanError, Planner, Stop
 
 
+NOMAD_FUEL_PER_LY = 2460.0        # isotopes per LY at 0.30, before economizers
+
+
 def reference_pilot(s: pricing.Settings = pricing.DEFAULTS) -> fleet.Pilot:
     """A stand-in Nomad with Prototype economizers, for quoting before any pilot is linked
     (or when hull data hasn't loaded): 2,460 isotopes per LY, 10 LY, the reference holds."""
-    from app.services import jf_pricing
-    p = jump.Profile(0, "Reference Nomad", ship_name="Nomad", hull_fuel=jf_pricing.HULL_FUEL_PER_LY["Nomad"],
-                     range_ly=10.0, fuel_per_ly=jf_pricing.HULL_FUEL_PER_LY["Nomad"],
+    p = jump.Profile(0, "Reference Nomad", ship_name="Nomad", hull_fuel=NOMAD_FUEL_PER_LY,
+                     range_ly=10.0, fuel_per_ly=NOMAD_FUEL_PER_LY,
                      bonus=dict(jump.BONUS_DEFAULTS), fuel_type=17889)
     return fleet.Pilot(p, econ_saving=0.10, limits=tuple(s.load_limits))
 
@@ -42,7 +44,9 @@ def courier(db: Session, frm: str, to: str, m3: float, *, collateral: float = 0.
     if route is None:
         raise PlanError(f"Unknown system: {frm if jump.find_system(db, frm) is None else to}")
     saved = competitors.saved_map(db)
-    if m3 > s.courier_max_m3 or collateral > s.courier_max_collateral:
+    if m3 > s.courier_max_m3 or collateral > s.courier_max_collateral or pricing.home_to_home(route, s) \
+            or m3 < s.small_max_m3 - 1e-6:
+        # refused, in the home system, or small enough for a blockade runner: no fuel to plan
         return pricing.courier_quote(route, m3, 0.0, collateral=collateral, tier=tier, saved=saved, s=s), None
     planner, _stand_in = planner_for(db, s, avoid)
     plan = planner.standalone(Courier("quote", planner.system_id(route.frm), planner.system_id(route.to), m3))

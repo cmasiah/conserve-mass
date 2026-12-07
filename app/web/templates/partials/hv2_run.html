@@ -1,4 +1,4 @@
-{% set RULES = {'undercut': 'Undercut', 'lifted': 'Lifted to floor', 'floor': 'Floor', 'hub_price': 'Hub price', 'bulk': 'Bulk', 'refused': 'Refused'} %}
+{% set RULES = {'undercut': 'Undercut', 'lifted': 'Lifted to floor', 'floor': 'Floor', 'hub_price': 'Hub price', 'bulk': 'Bulk', 'local': 'Home system', 'small': 'Small courier', 'refused': 'Refused'} %}
 {% set back = '/hauling-v2' ~ ('?' ~ query if query else '') %}
 <div class="hv-run" data-query="{{ query }}" data-mode="{{ mode }}" data-back="{{ back }}">
   <header class="hv-run-head">
@@ -39,6 +39,20 @@
       <div><dt>Profit</dt><dd class="num {{ 'pos' if q.profit >= 0 else 'neg' }}">{{ q.profit | isk }}</dd></div>
       {% if sim.booked is defined and sim.booked %}<div><dt>Fuel booked</dt><dd class="num">{{ sim.booked | isk }}</dd></div>{% endif %}
     </dl>
+    {% if q.why and q.why.rows %}
+    <details class="hv-why">
+      <summary>Why this price</summary>
+      {% if q.why.verdict %}<div class="hv-why-v">{{ q.why.verdict }}</div>{% endif %}
+      <table class="hv-why-t" data-nosort>
+        <tbody>
+        {% for r in q.why.rows %}
+          <tr class="{{ 'is-final' if r.final }}"><th>{{ r.label }}</th><td class="op">{{ r.op }}</td><td class="num">{{ '{:,.0f}'.format(r.amount) }}</td>
+            <td class="note">{{ r.note }}{% if r.lever %}<i class="lever">{{ r.lever }}</i>{% endif %}</td></tr>
+        {% endfor %}
+        </tbody>
+      </table>
+    </details>
+    {% endif %}
     <div class="hv-acts">
       {% if sim.sim %}
       <form method="post" action="/hauling-v2/sim/save"><input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="sim" value="{{ sim.sim | tojson | forceescape }}"><input type="hidden" name="back" value="{{ back }}">

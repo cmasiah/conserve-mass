@@ -40,6 +40,8 @@ RULE_LIFTED = "lifted"              # the floor lifted it, still at or under the
 RULE_FLOOR = "floor"                # the floor is above the competitor's price
 RULE_HUB = "hub_price"              # a fixed hub price
 RULE_BULK = "bulk"                  # loads as couriers + handling
+RULE_LOCAL = "local"                # inside the home system: a flat rate per m3
+RULE_SMALL = "small"                # a small courier: one fixed price
 RULE_REFUSED = "refused"
 
 
@@ -61,6 +63,12 @@ class Settings:
     collateral_free: float = 5_000_000_000       # couriers only
     collateral_rate: float = 0.005               # on the part above collateral_free
     courier_max_m3: float = 340_000
+    # Inside the home system (pickup and drop both home): no jumps, a flat rate per m3.
+    local_rate: float = 5.0
+    # Small couriers: under this volume the price is fixed, with its own collateral allowance.
+    small_max_m3: float = 9_000
+    small_price: float = 10_000_000
+    small_collateral_free: float = 1_000_000_000
     courier_max_collateral: float = 40_000_000_000
     exposure_cap: float = 50_000_000_000         # collateral held across all open jobs
     upfront_tolerance: float = 0.05              # for customers with the tolerance switch on
@@ -216,6 +224,7 @@ class Quote:
     m3: float = 0.0
     flags: list[str] = field(default_factory=list)
     loads: list[dict] = field(default_factory=list)   # bulk: one row per hull-load
+    terms: dict = field(default_factory=dict)         # the settings this price was built from (for the breakdown)
 
     @property
     def total(self) -> float:
@@ -246,6 +255,12 @@ class Quote:
 FLAG_HUB_UNDER_FLOOR = "HUB_PRICE_UNDER_FLOOR"
 FLAG_OVER_COMPETITOR = "OVER_COMPETITOR"
 FLAG_DISCOUNT_CAPPED = "DISCOUNT_STOPPED_AT_FLOOR"
+
+
+def home_to_home(route: "Route", s: Settings = DEFAULTS) -> bool:
+    """Pickup and drop are both the home system."""
+    home = s.home.strip().lower()
+    return route.frm.strip().lower() == home and route.to.strip().lower() == home
 
 
 def _settle(target: float, floor: float, competitor: float) -> tuple[float, str]:
@@ -285,8 +300,22 @@ def courier_quote(route: Route, m3: float, fuel_isk: float, *, collateral: float
     q.load_class, q.step = load_class(m3, s), load_step(m3, s)
     q.target = q.competitor * (1 - s.undercut) * (1 + q.step)
     q.floor = fuel_isk + s.min_profit
+    q.terms = {"undercut": s.undercut, "min_profit": s.min_profit, "collateral_free": s.collateral_free,
+               "collateral_rate": s.collateral_rate}
     hub = s.hub_price(route.frm, route.to) if tier == TIER_CHERRY else None
-    if hub is not None:
+    free = s.collateral_free
+    if home_to_home(route, s):
+        q.price, q.rule = m3 * s.local_rate, RULE_LOCAL        # a flat rate: no jumps, no floor, no discount
+        q.floor, q.target, q.fuel = 0.0, q.price, 0.0
+        q.terms.update(local_rate=s.local_rate)
+        free = s.collateral_free
+    elif m3 < s.small_max_m3 - 1e-6:
+        # Everyone, Cherry included: a blockade runner takes it, so there is no fuel to cover.
+        q.price, q.rule = s.small_price, RULE_SMALL
+        q.floor, q.fuel = 0.0, 0.0
+        q.terms.update(small_max_m3=s.small_max_m3, small_collateral_free=s.small_collateral_free)
+        free = s.small_collateral_free
+    elif hub is not None:
         q.price, q.rule = hub, RULE_HUB
         if hub < q.floor:
             q.flags.append(FLAG_HUB_UNDER_FLOOR)       # shown to the owner; the price stands
@@ -295,7 +324,8 @@ def courier_quote(route: Route, m3: float, fuel_isk: float, *, collateral: float
         if q.rule == RULE_FLOOR:
             q.flags.append(FLAG_OVER_COMPETITOR)
         _discounted(q, discount)
-    q.collateral_fee = max(0.0, collateral - s.collateral_free) * s.collateral_rate
+    q.terms["collateral_free"] = free
+    q.collateral_fee = max(0.0, collateral - free) * s.collateral_rate
     return q
 
 
@@ -329,6 +359,7 @@ def bulk_quote(pickups: list[Pickup], plan_fuel_isk: float, *, discount: float =
     q.load_class = max((ld["load_class"] for ld in q.loads), default=1)
     q.target = sum(ld["price"] for ld in q.loads) * (1 + s.bulk_handling)
     q.floor = plan_fuel_isk + s.min_profit * len(q.loads)
+    q.terms = {"undercut": s.undercut, "min_profit": s.min_profit, "handling": s.bulk_handling}
     if q.target >= q.floor:
         q.price = q.target
     else:
@@ -427,3 +458,61 @@ def route_between(db, frm: str, to: str, s: Settings = DEFAULTS) -> Route | None
         return None
     hub = jump.find_system(db, s.comp_hub)
     return Route(a.name, b.name, jump.ly(a, b), jump.ly(hub, a) if hub is not None else 0.0)
+
+
+# ------------------------------------------------------------------ the price, explained
+
+def explain(q: "Quote") -> dict:
+    """Why the price is what it is, step by step, for the owner: {"rows": [...], "verdict": "..."}.
+    Each row is a label, an operation on the running figure (op), the figure after it (amount),
+    a note, and the setting that moves it (lever). Pure: it reads only the quote."""
+    t = q.terms or {}
+    rows: list[dict] = []
+
+    def row(label, amount, op="", note="", lever="", final=False):
+        rows.append({"label": label, "amount": amount, "op": op, "note": note, "lever": lever, "final": final})
+
+    if q.refusal:
+        return {"rows": [], "verdict": ""}
+    pct = lambda x: f"{x * 100:+g}%".replace("-", "−")  # noqa: E731
+    src = {"quote": "a real quote on file", "estimate": "the fitted estimate", "mixed": "quotes and estimates"}
+    if q.rule == RULE_LOCAL:
+        row("Home system", q.price, note=f"{q.m3:,.0f} m³ × {t.get('local_rate', 0):g} ISK: no jumps, no floor", lever="Home-system rate")
+    elif q.rule == RULE_HUB:
+        row("Hub price", q.price, note="fixed price between home and the hub", lever="Hub prices")
+        row("Floor", q.floor, note=f"fuel {q.fuel:,.0f} + minimum profit {t.get('min_profit', 0):,.0f}; shown, not applied", lever="Minimum profit")
+    elif q.rule == RULE_SMALL:
+        row("Small courier", q.price, note=f"under {t.get('small_max_m3', 0):,.0f} m³: one fixed price for everyone, no fuel", lever="Small courier price")
+    elif q.kind == "bulk":
+        for i, ld in enumerate(q.loads, 1):
+            row(f"Load {i} · {ld['m3']:,.0f} m³", ld["price"],
+                note=f"{ld['from']} → {ld['to']} · class {ld['load_class']}: their {ld['competitor']:,.0f} "
+                     f"× {1 - t.get('undercut', 0):g} × {1 + ld['step']:g}", lever="Load steps")
+        row("Competitor, load by load", q.competitor, note=f"sum of what they would charge for each load ({src.get(q.competitor_source, '')})",
+            lever="Competitor quotes")
+        row("Undercut and load classes", sum(ld["price"] for ld in q.loads),
+            op=pct(-t.get("undercut", 0)), note="each load priced as its own courier", lever="Undercut %")
+        row("Bulk handling", q.target, op=pct(t.get("handling", 0)), note="collection and sorting, on the sum", lever="Bulk handling %")
+        row("Floor", q.floor, note=f"fuel {q.fuel:,.0f} + {t.get('min_profit', 0):,.0f} × {len(q.loads)} loads", lever="Minimum profit")
+    else:
+        row("Competitor", q.competitor, note=src.get(q.competitor_source, ""), lever="Competitor quotes")
+        row("Undercut", q.competitor * (1 - t.get("undercut", 0)), op=pct(-t.get("undercut", 0)), lever="Undercut %")
+        row(f"Load class {q.load_class}", q.target, op=pct(q.step), note="a fuller hold means fewer economizers", lever="Load steps")
+        row("Floor", q.floor, note=f"fuel {q.fuel:,.0f} + minimum profit {t.get('min_profit', 0):,.0f}", lever="Minimum profit")
+    if q.discount:
+        row("List price", q.list_price)
+        row("Customer discount", q.price, op=pct(-q.discount), lever="Customer discount")
+    row("Price", q.price, final=True)
+    if q.collateral_fee:
+        row("Collateral fee", q.collateral_fee, note=f"{t.get('collateral_rate', 0) * 100:g}% above {t.get('collateral_free', 0):,.0f}",
+            lever="Collateral fee %")
+        row("Total to the customer", q.total, final=True)
+    verdict = ""
+    if q.competitor and q.rule in (RULE_UNDERCUT, RULE_LIFTED, RULE_FLOOR, RULE_BULK):
+        gap = q.target / q.competitor - 1
+        side = "above" if gap > 0.0005 else "below" if gap < -0.0005 else "level with"
+        verdict = f"The formula alone lands {abs(gap) * 100:.1f}% {side} the competitor"
+        if q.rule in (RULE_FLOOR, RULE_LIFTED):
+            verdict += f"; the floor (fuel plus minimum profit) then lifted it to {q.price:,.0f}"
+        verdict += "."
+    return {"rows": rows, "verdict": verdict}
