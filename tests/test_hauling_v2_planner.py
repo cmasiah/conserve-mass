@@ -7,6 +7,7 @@ import pytest
 
 from app.services.hauling_v2 import fleet, planner as pl, pricing, quoting
 from tests.test_bulk_plan import HULL, nomad
+from tests.test_db_locking import seeded  # noqa: F401 (fixture)
 from tests.test_haul_plan import _world
 
 M = 1_000_000
@@ -394,3 +395,48 @@ def test_a_bulk_job_is_quoted_on_its_real_plan(db):
     assert set(plan.job_fuel) == {"D", "A"} and q.rule in (pricing.RULE_BULK, pricing.RULE_FLOOR)
     with pytest.raises(pl.PlanError):
         quoting.bulk(db, [("Nowhere", 1000)], "C-N4OD")
+
+
+# ------------------------------------------------------------------ old jobs, re-priced
+
+def test_an_old_bulk_job_is_repriced_from_its_own_pickups(seeded, monkeypatch):  # noqa: F811
+    from app.models import BulkCost
+    from tests.test_haul_plan import _planner_world
+    job = _planner_world(seeded, monkeypatch)
+    job.agreed_reward_isk = 40 * M
+    seeded.add(BulkCost(job_id=job.id, m3=job.m3, fuel_isk=9 * M))
+    seeded.commit()
+    r = quoting.reprice_job(seeded, job)
+    assert r["error"] is None and r["quote"].kind == "bulk" and r["plan"].kind == "bulk"
+    assert sum(m3 for _name, m3 in r["pickups"]) + r["skipped_m3"] == pytest.approx(job.m3)
+    assert r["charged"] == 40 * M and r["booked_fuel"] == 9 * M and r["should"] == r["quote"].price
+    assert r["difference"] == pytest.approx(40 * M - r["quote"].price) and r["should"] >= r["quote"].floor
+    assert r["plan"].legs[0].frm == "AC2E-3" and r["plan"].legs[-1].to == "AC2E-3"     # priced from home, not from tonight
+    assert r["hub"] and r["requester"] and not r["upfront"]
+    # the same job with one hull only: never more expensive in fuel than the default
+    assert quoting.reprice_job(seeded, job, hulls=1)["plan"].isk <= r["plan"].isk + 1e-6
+    job.dest_system_id = None
+    again = quoting.reprice_job(seeded, job)
+    assert again["hub"]                                                      # falls back to the nearest hub
+    totals = quoting.reprice_jobs(seeded, [job])
+    assert totals["counted"] == 1 and totals["charged"] == 40 * M and totals["should"] == pytest.approx(again["should"])
+    assert totals["under"] + totals["over"] == 1 and totals["failed"] == 0
+
+
+def test_a_job_that_cannot_be_planned_says_why(seeded, monkeypatch):  # noqa: F811
+    from app.services import bulk as bulk_svc
+    from tests.test_haul_plan import _planner_world
+    job = _planner_world(seeded, monkeypatch)
+    real = bulk_svc.pickups(seeded, job)
+
+    def no_route(self, *a, **k):
+        raise pl.PlanError("Y-2ANO → C-N4OD: No route within 10.00 LY per jump.")
+    monkeypatch.setattr(quoting.Planner, "bulk", no_route)
+    r = quoting.reprice_job(seeded, job)
+    assert r["quote"] is None and "No route" in r["error"] and r["charged"] == 0
+    totals = quoting.reprice_jobs(seeded, [job])
+    assert totals["failed"] == 1 and totals["counted"] == 0 and totals["difference_share"] is None
+    # pickups whose system was never resolved can't be priced: they are reported, not guessed
+    monkeypatch.setattr(bulk_svc, "pickups", lambda db, j: [bulk_svc.Pickup(None, m3=p.m3) for p in real])
+    lost = quoting.reprice_job(seeded, job)
+    assert lost["quote"] is None and lost["skipped_m3"] == pytest.approx(job.m3) and "Nothing" in lost["error"]

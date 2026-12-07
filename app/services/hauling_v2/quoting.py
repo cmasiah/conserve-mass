@@ -65,3 +65,81 @@ def bulk(db: Session, pickups: list[tuple[str, float]], hub: str, *, discount: f
         priced.append(pricing.Pickup(route, m3))
     plan = planner.bulk(stops, hub_id, hulls=hulls)
     return pricing.bulk_quote(priced, plan.isk, discount=discount, saved=competitors.saved_map(db), s=s), plan
+
+
+# ------------------------------------------------------------------ old jobs, re-priced
+
+def _at_home(pilots: list[fleet.Pilot]) -> list[fleet.Pilot]:
+    """The fleet as if staged at home and rested: an old job is priced on its own merits,
+    not on where the hulls happen to be tonight."""
+    from dataclasses import replace
+    return [replace(p, system_id=None, system=None, fatigue_min=0.0) for p in pilots]
+
+
+def reprice_job(db: Session, job, *, hulls: int | str = "auto", s: pricing.Settings | None = None) -> dict:
+    """Run a bulk job that already happened through the engine: what it would be quoted
+    today, next to what was actually charged. Uses the job's own pickups and destination,
+    the customer's current discount, today's isotope prices and the competitor quotes now
+    on file, so it answers "what should this have been under the new rules?", not "what
+    was the market that day?".
+
+    Returns the quote and plan (None with an `error` when it can't be planned), what was
+    charged, the difference (positive = you charged more than the quote) and the fuel you
+    booked when you flew it."""
+    from app.models import MapSystem
+    from app.services import bulk as bulk_svc
+    from app.services.hauling_v2 import customers
+    s = s or pricing.load_settings(db)
+    out = {"job_id": job.id, "code": job.code, "requester": job.requester, "m3": job.m3,
+           "issued": job.first_issued_at, "status": job.status, "quote": None, "plan": None,
+           "error": None, "skipped_m3": 0.0}
+    out["charged"] = float(job.upfront_isk if job.price_mode == "upfront" else (job.agreed_reward_isk or 0.0))
+    out["upfront"] = job.price_mode == "upfront"
+    out["booked_fuel"] = float(sum(c.fuel_isk or 0.0 for c in job.costs))
+    hub = db.get(MapSystem, job.dest_system_id) if job.dest_system_id else bulk_svc.nearest_hub(db, job)
+    if hub is None:
+        out["error"] = "No destination is set for this job."
+        return out
+    out["hub"] = hub.name
+    stops, priced = [], []
+    for p in bulk_svc.pickups(db, job):
+        if p.system is None or p.m3 <= 0:
+            out["skipped_m3"] += p.m3            # a pickup whose system was never resolved
+            continue
+        if p.system.system_id == hub.system_id:
+            out["skipped_m3"] += p.m3            # already at the hub: nothing to haul
+            continue
+        route = pricing.route_between(db, p.system.name, hub.name, s)
+        stops.append(Stop(p.system.system_id, p.m3, ((p.system.name, p.m3),)))
+        priced.append(pricing.Pickup(route, p.m3))
+    out["pickups"] = [(pk.route.frm, pk.m3) for pk in priced]
+    if not stops:
+        out["error"] = "Nothing in this job needs hauling to its destination."
+        return out
+    pilots = fleet.detect(db, s)
+    stand_in = not pilots
+    try:
+        planner = Planner(db, _at_home(pilots) if pilots else [reference_pilot(s)], s)
+        plan = planner.bulk(stops, hub.system_id, hulls=hulls)
+    except PlanError as e:
+        out["error"] = str(e)
+        return out
+    who = customers.profile_of(db, job.live[0]) if job.live else None
+    quote = pricing.bulk_quote(priced, plan.isk, discount=who.discount if who else 0.0,
+                               saved=competitors.saved_map(db), s=s)
+    out.update(quote=quote, plan=plan, stand_in_fleet=stand_in, should=quote.price,
+               difference=out["charged"] - quote.price,
+               difference_share=(out["charged"] / quote.price - 1) if quote.price else None)
+    return out
+
+
+def reprice_jobs(db: Session, jobs, **kw) -> dict:
+    """Several old jobs at once, with totals: what you charged, what the engine would
+    have, and how far apart they are. Jobs that can't be planned are listed, not counted."""
+    rows = [reprice_job(db, j, **kw) for j in jobs]
+    ok = [r for r in rows if r["quote"] is not None and r["charged"] > 0]
+    charged, should = sum(r["charged"] for r in ok), sum(r["should"] for r in ok)
+    return {"rows": rows, "counted": len(ok), "unpriced": sum(1 for r in rows if r["quote"] is not None and r["charged"] <= 0),
+            "failed": sum(1 for r in rows if r["quote"] is None), "charged": charged, "should": should,
+            "difference": charged - should, "difference_share": (charged / should - 1) if should else None,
+            "under": sum(1 for r in ok if r["difference"] < 0), "over": sum(1 for r in ok if r["difference"] > 0)}
