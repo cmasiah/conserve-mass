@@ -139,16 +139,23 @@
     <h2>Pricing</h2>
     <form method="post" action="/hauling-v2/setup/pricing">
       <input type="hidden" name="csrf" value="{{ csrf }}">
-      <div class="hv-grid">
-        {% for f in form.main %}<label class="ore-f"><span>{{ f.label }}</span><input name="{{ f.name }}" value="{{ f.value }}" autocomplete="off"></label>{% endfor %}
-        <label class="ore-f"><span>Load steps % · class 2, 3, 4</span><input name="load_steps" value="{{ form.load_steps }}" autocomplete="off"></label>
-        <label class="ore-f"><span>Fuel low under</span><input name="fuel_low" value="{{ short(low_under) }}" autocomplete="off"></label>
-        <label class="ore-f hv-span2"><span>Hubs</span><input name="hubs" value="{{ form.hubs }}" autocomplete="off"></label>
-        <label class="ore-f hv-span2"><span>Cherry hub prices · system price</span><textarea name="hub_prices" rows="4">{{ form.hub_prices }}</textarea></label>
-      </div>
+      {% macro price_rows(groups) %}
+      {% for g in groups %}
+      <fieldset class="hv-set">
+        <legend>{{ g.title }}</legend>
+        {% for f in g.fields %}
+        <label class="hv-set-row"><span class="hv-set-l">{{ f.label }}</span>
+          {% if f.kind == 'hub_prices' %}<textarea name="{{ f.name }}" rows="4">{{ f.value }}</textarea>
+          {% else %}<input name="{{ f.name }}" value="{{ f.value }}" autocomplete="off"{{ ' class="wide"' | safe if f.kind == 'hubs' }}>{% endif %}
+          <span class="hv-set-h">{{ f.hint }}</span></label>
+        {% endfor %}
+      </fieldset>
+      {% endfor %}
+      {% endmacro %}
+      <div class="hv-sets">{{ price_rows(form.groups) }}</div>
       <details class="ore-drawer">
         <summary>Customize Parameters</summary>
-        <div class="hv-grid">{% for f in form.more %}<label class="ore-f"><span>{{ f.label }}</span><input name="{{ f.name }}" value="{{ f.value }}" autocomplete="off"></label>{% endfor %}</div>
+        <div class="hv-sets">{{ price_rows(form.more) }}</div>
       </details>
       <div class="hv-row"><button type="submit" class="ore-preset small hv-go">Save pricing</button><button type="submit" name="reset" value="1" class="ore-preset small">Agreed values</button></div>
     </form>

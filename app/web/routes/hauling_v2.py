@@ -475,7 +475,7 @@ def setup_page(request: Request, db: Session = Depends(get_db)):
     s = pricing.load_settings(db)
     return render(request, "hauling_v2_setup.html", page="setup", settings=s, groups=setup.groups(db),
                   tiers=setup.TIERS, names=setup.known_names(db), discord=setup.discord_users(db),
-                  fleet=_fleet_rows(db, s), form=setup.pricing_form(s), quotes=setup.competitor_quotes(db),
+                  fleet=_fleet_rows(db, s), form=setup.pricing_form(s, _short(fuel.low_under(db))), quotes=setup.competitor_quotes(db),
                   lists=setup.lists(db), systems=_fountain(db), hms=_hms, short=_short, low_under=fuel.low_under(db),
                   link_ready=get_settings().link_ready, jp=_jump_setup(db))
 

@@ -182,9 +182,11 @@ def test_a_discord_account_can_be_blocked_with_its_own_message_before_it_ever_li
 def test_pricing_values_are_typed_the_short_way_and_bad_ones_change_nothing(client, center):  # noqa: F811
     db, _job = center
     form = setup.pricing_form(pricing.DEFAULTS)
-    shown = {f["name"]: f["value"] for f in form["main"] + form["more"]}
+    shown = {f["name"]: f["value"] for g in form["groups"] + form["more"] for f in g["fields"]}
+    assert [g["title"] for g in form["groups"]] == ["The formula", "Fixed prices", "Collateral", "Limits and places"]
+    assert all(f["hint"] for g in form["groups"] + form["more"] for f in g["fields"])          # every value says what it does
     assert (shown["undercut"], shown["min_profit"], shown["courier_max_m3"], shown["collateral_free"]) == ("10", "15m", "340k", "5b")
-    assert form["load_steps"] == "3, 6, 10" and "L-A5XP 25m" in form["hub_prices"]
+    assert shown["load_steps"] == "3, 6, 10" and "L-A5XP 25m" in shown["hub_prices"]
     saved = client.post("/hauling-v2/setup/pricing", data={**T, "undercut": "12", "min_profit": "20m", "load_steps": "3, 6, 12",
                                                            "hubs": "ac2e-3, c-n4od", "hub_prices": "C-N4OD 40m",
                                                            "courier_max_m3": "lots", "fuel_low": "150k"}).text
