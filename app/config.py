@@ -107,10 +107,13 @@ class Settings(BaseSettings):
 
     @property
     def link_root(self) -> str:
-        """LINK_BASE_URL as the bare address: no trailing slash, and no /link on the end
-        (pasting the page's own address there would hand out /link/link, which doesn't exist)."""
-        root = self.link_base_url.strip().rstrip("/")
-        return root[:-len("/link")] if root.lower().endswith("/link") else root
+        """LINK_BASE_URL as the bare address (scheme and host only). The link page always
+        lives at /link under it, so a path pasted on the end (the page's own address, or the
+        callback's) is dropped; kept, it would hand out an address that doesn't exist."""
+        from urllib.parse import urlparse
+        raw = self.link_base_url.strip().strip('"\'')
+        u = urlparse(raw)
+        return f"{u.scheme}://{u.netloc}" if u.scheme and u.netloc else raw.rstrip("/")
 
     @property
     def link_callback_url(self) -> str:

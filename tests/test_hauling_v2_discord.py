@@ -136,9 +136,10 @@ def link_on(monkeypatch):
 def test_a_link_is_signed_short_lived_and_only_handed_out_when_linking_is_set_up(link_on, monkeypatch):
     url = linking.link_url(424242, "rival#1")
     assert url.startswith("https://link.example.test/link?t=")
-    monkeypatch.setattr(link_on, "link_base_url", "https://link.example.test/link/")     # the page's own address pasted in
-    assert linking.link_url(424242, "rival#1").startswith("https://link.example.test/link?t=")
-    assert link_on.link_callback_url == "https://link.example.test/link/callback"
+    for pasted in ("https://link.example.test/link/", "https://link.example.test/link/callback", '"https://link.example.test"'):
+        monkeypatch.setattr(link_on, "link_base_url", pasted)                            # a path or quotes pasted in
+        assert linking.link_url(424242, "rival#1").startswith("https://link.example.test/link?t=")
+        assert link_on.link_callback_url == "https://link.example.test/link/callback"
     monkeypatch.setattr(link_on, "link_base_url", "https://link.example.test")
     token = url.split("t=")[1]
     from urllib.parse import unquote
