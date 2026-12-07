@@ -121,7 +121,8 @@ class LinkHostOnly:
             # own name: a tunnel set up to rewrite the host must not open the rest of the app.
             outside = asked == link or ((b"cf-ray" in headers or b"cf-connecting-ip" in headers) and asked != own)
             path = scope.get("path", "")
-            if outside and not (path == "/link" or path.startswith("/link/") or path.startswith(self.OPEN)):
+            ok = path == "/link" or path.startswith("/link/") or path.startswith(self.OPEN)
+            if outside and (not ok or ".." in path or "\\" in path or "%" in path):     # no climbing out of the open folders
                 await send({"type": "http.response.start", "status": 404,
                             "headers": [(b"content-type", b"text/plain; charset=utf-8")]})
                 await send({"type": "http.response.body", "body": b"Not found"})

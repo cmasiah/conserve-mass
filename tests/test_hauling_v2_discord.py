@@ -188,6 +188,23 @@ def test_the_public_address_shows_the_link_page_and_nothing_else(db, link_on):
                  "/img/types/587/icon?size=64"):
         assert outside.get(path, follow_redirects=False).status_code == 404, path
     assert outside.post("/hauling-v2/jam", data={"system_id": 1}).status_code == 404
+    from app.main import LinkHostOnly
+    import asyncio
+
+    async def status(path):
+        sent = []
+
+        async def inner(scope, receive, send):
+            sent.append(200)
+
+        async def send(message):
+            if message["type"] == "http.response.start":
+                sent.append(message["status"])
+        await LinkHostOnly(inner)({"type": "http", "path": path, "headers": [(b"host", b"link.example.test")]}, None, send)
+        return sent[0]
+    for path in ("/static/css/../app.css", "/static/css/..%2f..%2fmain.py", "/link/../hauling-v2", "/static/css\\..\\x"):
+        assert asyncio.run(status(path)) == 404, path                         # no climbing out of the open folders
+    assert asyncio.run(status("/static/css/hauling-ore.css")) == 200
     inside = TestClient(app)                                                # the app's own address is untouched
     assert inside.get("/login").status_code == 200 and inside.get("/healthz").status_code == 200
     # a tunnel that rewrites the host name still can't open the app: Cloudflare's own headers give it away
