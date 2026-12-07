@@ -369,3 +369,4 @@
 .ore-hud .hv-set-row input.wide + .hv-set-h, .ore-hud .hv-set-row textarea + .hv-set-h { grid-column: 2 / 4; }
 .ore-hud .hv-set-row:has(textarea) { align-items: start; }
 @media (max-width: 640px) { .ore-hud .hv-set-row { grid-template-columns: 1fr 7rem; } .ore-hud .hv-set-h { grid-column: 1 / 3; } }
+.ore-hud .hv-unsaved { align-self: center; color: var(--amber); font-size: .8rem; }

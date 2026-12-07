@@ -148,7 +148,7 @@
 
   <section class="ore-panel" id="pricing">
     <h2>Pricing</h2>
-    <form method="post" action="/hauling-v2/setup/pricing">
+    <form method="post" action="/hauling-v2/setup/pricing" data-unsaved>
       <input type="hidden" name="csrf" value="{{ csrf }}">
       {% macro price_rows(groups) %}
       {% for g in groups %}
@@ -168,7 +168,7 @@
         <summary>Customize Parameters</summary>
         <div class="hv-sets">{{ price_rows(form.more) }}</div>
       </details>
-      <div class="hv-row"><button type="submit" class="ore-preset small hv-go">Save pricing</button><button type="submit" name="reset" value="1" class="ore-preset small">Agreed values</button></div>
+      <div class="hv-row"><button type="submit" class="ore-preset small hv-go">Save pricing</button><button type="submit" name="reset" value="1" class="ore-preset small">Agreed values</button><span class="hv-unsaved" hidden>Not saved yet</span></div>
     </form>
   </section>
 

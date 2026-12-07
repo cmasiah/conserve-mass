@@ -189,11 +189,12 @@ def test_pricing_values_are_typed_the_short_way_and_bad_ones_change_nothing(clie
     assert shown["load_steps"] == "3, 6, 10" and "L-A5XP 25m" in shown["hub_prices"]
     saved = client.post("/hauling-v2/setup/pricing", data={**T, "undercut": "12", "min_profit": "20m", "load_steps": "3, 6, 12",
                                                            "hubs": "ac2e-3, c-n4od", "hub_prices": "C-N4OD 40m",
-                                                           "courier_max_m3": "lots", "fuel_low": "150k"}).text
+                                                           "courier_max_m3": "lots", "fuel_low": "150k", "bulk_handling": "0"}).text
     db.expire_all()
     s = pricing.load_settings(db)
     assert (s.undercut, s.min_profit, s.load_steps) == (0.12, 20 * M, (0.0, 0.03, 0.06, 0.12))
     assert s.hubs == ("AC2E-3", "C-N4OD") and s.hub_prices == (("C-N4OD", 40 * M),)
+    assert s.bulk_handling == 0.0                                            # a typed 0 is kept, not reset to the 10% default
     assert s.courier_max_m3 == 340_000                                       # unreadable: left alone
     from app.services.hauling_v2 import fuel
     assert fuel.low_under(db) == 150_000

@@ -63,6 +63,28 @@ def test_a_blocked_person_gets_their_message_instead_of_a_quote(served):
 
 # ------------------------------------------------------------------ what they are told
 
+def test_a_pickup_or_drop_in_a_jammed_or_incursion_system_gets_a_reply_not_a_quote(served):
+    db = served
+    from app.services import jump
+    ok = _ask(db, MEMBER, record=False)
+    assert ok.outcome == dq.QUOTE
+    jump.set_jammed(db, 2, "jammer")                                           # A, the pickup
+    got = _ask(db, MEMBER)
+    assert got.outcome == dq.JAMMED and not got.public and "A" in got.text and "cyno jammer" in got.text
+    assert "{" not in got.text
+    assert _ask(db, MEMBER, kind="bulk").outcome == dq.JAMMED
+    jump.set_jammed(db, 2, None)
+    jump._set_json(db, jump.INCURSIONS_KEY, {"systems": {"4": "Established"}, "at": "2026-12-07T00:00:00+00:00"})
+    db.flush()
+    drop = _ask(db, MEMBER)                                                    # C-N4OD, the drop
+    assert drop.outcome == dq.JAMMED and "C-N4OD" in drop.text and "incursion" in drop.text
+    customers_reply = {"jammed": "Nope: {system} ({why})."}
+    jump._set_json(db, customers.REPLIES_KEY, customers_reply)
+    assert _ask(db, MEMBER).text == "Nope: C-N4OD (incursion (Established))."
+    jump._set_json(db, jump.INCURSIONS_KEY, {"systems": {}, "at": "2026-12-07T00:00:00+00:00"})
+    assert _ask(db, MEMBER, record=False).outcome == dq.QUOTE
+
+
 def test_a_randomized_account_is_quoted_higher_and_nothing_in_the_reply_says_so(served):
     db = served
     from app.discord_bot import quote_embed

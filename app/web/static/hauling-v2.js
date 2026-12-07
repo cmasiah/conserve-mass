@@ -507,3 +507,14 @@
   });
   document.addEventListener('input', e => { const d = e.target.closest('dialog.hv-why-dlg'); if (d) recalc(d); });
 })();
+
+// A form marked data-unsaved says so when edited and asks before the page is left (pricing saves on the Save button).
+(() => {
+  document.querySelectorAll('form[data-unsaved]').forEach(f => {
+    let dirty = false;
+    const tag = f.querySelector('.hv-unsaved');
+    f.addEventListener('input', () => { dirty = true; if (tag) tag.hidden = false; });
+    f.addEventListener('submit', () => { dirty = false; });
+    window.addEventListener('beforeunload', e => { if (dirty) { e.preventDefault(); e.returnValue = ''; } });
+  });
+})();

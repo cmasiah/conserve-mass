@@ -21,8 +21,8 @@ from app.models import Customer, EntityName, HaulDiscordUser
 from app.services.hauling_v2 import customers, pricing, quoting, snapshots
 from app.services.hauling_v2.planner import PlanError
 
-BLOCKED, UNLINKED, OUTSIDE, CLOSED, ERROR, REFUSED, QUOTE = ("blocked", "unlinked", "outside", "closed", "error",
-                                                             "refused", "quote")
+BLOCKED, UNLINKED, OUTSIDE, CLOSED, ERROR, REFUSED, QUOTE, JAMMED = ("blocked", "unlinked", "outside", "closed", "error",
+                                                                     "refused", "quote", "jammed")
 COURIER_TO = "Conserve Mass"
 
 
@@ -70,6 +70,18 @@ def standing(db: Session, user: HaulDiscordUser | None) -> tuple[str, float]:
     return tier, float(group.discount or 0.0) if group is not None else 0.0
 
 
+def jammed_end(db: Session, *names: str) -> tuple[str, str] | None:
+    """(system, why) for the first of these systems that no cyno can be lit in (an incursion
+    or a cyno jammer), else None. Nothing can be collected or delivered there."""
+    from app.services import jump
+    bad = jump.jammed(db)
+    for name in names:
+        ms = jump.find_system(db, name or "")
+        if ms is not None and ms.system_id in bad:
+            return ms.name, bad[ms.system_id]
+    return None
+
+
 def may_ask(db: Session, discord_user_id: int, *, is_owner: bool, public: bool, link_ready: bool) -> Answer | None:
     """None when this person may be quoted; otherwise what to tell them instead."""
     block = customers.quote_block(db, discord_user_id=discord_user_id)
@@ -107,6 +119,9 @@ def answer(db: Session, *, discord_user_id: int, discord_name: str = "", is_owne
         value = pricing.parse_amount(collateral)
         if value is None:
             return Answer(ERROR, "Collateral must be an ISK amount, like 1.5b or 250m.")
+    stuck = jammed_end(db, pickup, destination)
+    if stuck is not None:
+        return Answer(JAMMED, customers.reply(db, "jammed").replace("{system}", stuck[0]).replace("{why}", stuck[1]))
     tier, discount = standing(db, db.get(HaulDiscordUser, discord_user_id))
     try:
         if kind == "bulk":
