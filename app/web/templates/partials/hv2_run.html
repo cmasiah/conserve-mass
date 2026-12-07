@@ -73,7 +73,7 @@
   {% if run and run.steps %}
   <ol class="ore-steps hv-steps">
     {% for st in run.steps %}
-    <li class="hv-step hv-{{ st.kind }}{{ ' is-loaded' if st.kind == 'jump' and st.loaded }}" data-step="{{ st.n }}">
+    <li class="hv-step hv-{{ st.kind }}{{ ' is-loaded' if st.kind == 'jump' and st.loaded }}" data-step="{{ st.n }}"{% if st.kind != 'jump' %} data-system="{{ st.system }}"{% endif %}>
       <label class="hv-tickbox"><input type="checkbox" class="hv-tick" value="{{ st.n }}" aria-label="Step {{ st.n }} flown"><span class="st-n">{{ st.n }}</span></label>
       <div class="st-b">
         {% if st.kind == 'jump' %}

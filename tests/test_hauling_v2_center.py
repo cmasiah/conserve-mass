@@ -310,6 +310,7 @@ def test_a_courier_simulation_prices_like_the_engine_and_draws_its_round_trip(cl
     assert 'list="hv-systems"' in page and '<option value="C-N4OD">' in page and 'data-act="from">Set pickup' in page
     assert 'class="ore-t hv-sum" data-nosort' in page and "hv-pill-econ" in page and 'class="hv-burn">−' in page
     assert 'data-confirm="Jam ' in page and "ore-foot" not in page
+    assert 'data-step="2" data-system="A"' in page                 # a load step lights its system when picked
     assert "Your price" in page and f"{quote.price:,.0f}" in page and "Copy for Discord" in page
     assert "Turn into job" in page and 'data-step="1"' in page and "Book run" not in page
     assert 'aria-pressed="true">Quote &amp; Simulate</a>' in page and "<h2>Needs you" not in page

@@ -60,7 +60,7 @@
 
   // ------------------------------------------------------------ the map
   let M = null, W = 0, H = 0, marks = [], legs = [], pilots = [], ship = null, bubble = null, flash = null, world = null;
-  let ticks = new Set(), focus = null, nextLeg = null, raf = 0, t0 = 0;
+  let ticks = new Set(), focus = null, focusNode = null, beacon = null, nextLeg = null, raf = 0, t0 = 0;
   let view = mem.get('hv:view', 'schematic');
   const layers = Object.assign({ jam: true, tether: true, hubs: true, pilots: true, gates: true, names: false }, mem.get('hv:layers', {}));
   const cam = { cx: 0, cy: 0, k: 20 };
@@ -87,7 +87,7 @@
   function build() {
     cancelAnimationFrame(raf);
     svg.textContent = '';
-    marks = []; legs = []; pilots = []; ship = bubble = flash = null;
+    marks = []; legs = []; pilots = []; ship = bubble = flash = beacon = null;
     if (!M || !M.nodes || !M.nodes.length) return;
     world = el('g', {}, svg);
     let d = '';
@@ -125,6 +125,7 @@
     });
     nameG = el('g', { class: 'm-name' }, overG);
     flash = el('circle', { class: 'flash', r: 16 }, overG);
+    beacon = el('circle', { class: 'beacon', r: 18 }, overG);
     M.pilots.forEach((p, i) => {
       const g = el('g', { class: 'm-pilot' }, overG);
       el('path', { d: 'M0 -7L5.5 5L0 2.5L-5.5 5Z' }, g);
@@ -148,7 +149,19 @@
   function place() {
     if (!world) return;
     world.setAttribute('transform', `matrix(${cam.k} 0 0 ${cam.k} ${W / 2 - cam.cx * cam.k} ${H / 2 - cam.cy * cam.k})`);
-    for (const m of marks) { const s = S(m.node); m.g.setAttribute('transform', `translate(${s[0]} ${s[1]})`); }
+    // A step picked in the manifest takes the stage: its jump (or its stop) is lit, the rest fades back.
+    const FL = focus === null ? null : legs.find(l => l.j.n === focus) || null;
+    const lit = new Set(FL ? [M.nodes[FL.j.a], M.nodes[FL.j.b]] : focusNode ? [focusNode] : []);
+    svg.classList.toggle('has-focus', focus !== null);
+    for (const m of marks) {
+      const s = S(m.node);
+      m.g.setAttribute('transform', `translate(${s[0]} ${s[1]})`);
+      m.g.classList.toggle('is-lit', lit.has(m.node));
+    }
+    if (beacon) {
+      if (focusNode && !FL) { const s = S(focusNode); beacon.setAttribute('cx', s[0]); beacon.setAttribute('cy', s[1]); }
+      beacon.classList.toggle('is-on', !!(focusNode && !FL));
+    }
     nextLeg = null;
     for (const L of legs) {
       L.c = curve(S(M.nodes[L.j.a]), S(M.nodes[L.j.b]));
@@ -160,7 +173,9 @@
       L.path.classList.toggle('is-done', done); L.num.classList.toggle('is-done', done);
       L.path.classList.toggle('is-next', L === nextLeg);
       L.path.classList.toggle('is-focus', focus === L.j.n);
+      L.num.classList.toggle('is-focus', focus === L.j.n);
     }
+    if (FL) overG.insertBefore(FL.path, FL.num);          // drawn over the faded ones
     // each hull sits where its last ticked jump left it
     for (const q of pilots) {
       let at = q.p.at;
@@ -168,7 +183,7 @@
       const s = S(M.nodes[at]);
       q.g.style.transform = `translate(${s[0]}px, ${s[1]}px)`;
     }
-    const from = nextLeg ? M.nodes[nextLeg.j.a] : null;
+    const from = FL ? M.nodes[FL.j.a] : focus !== null ? null : nextLeg ? M.nodes[nextLeg.j.a] : null;
     if (from) {
       const s = S(from);
       bubble.setAttribute('cx', s[0]); bubble.setAttribute('cy', s[1]);
@@ -194,16 +209,18 @@
   function frame(now) {                                   // the ship flies the next leg, a cyno lights where it lands
     raf = requestAnimationFrame(frame);
     if (!ship) return;
-    if (!nextLeg || !nextLeg.c) { ship.setAttribute('display', 'none'); return; }
+    const picked = focus === null ? null : legs.find(l => l.j.n === focus);
+    const leg = focus === null ? nextLeg : picked;         // the picked step flies; otherwise the next one
+    if (!leg || !leg.c) { ship.setAttribute('display', 'none'); flash.classList.remove('is-lit'); return; }
     const span = 2600, t = ((now - t0) % span) / span, f = Math.min(1, t / 0.72);
     const e = f < 0.5 ? 2 * f * f : 1 - Math.pow(-2 * f + 2, 2) / 2;
-    const p = along(nextLeg.c, e), q = along(nextLeg.c, Math.min(1, e + 0.02));
+    const p = along(leg.c, e), q = along(leg.c, Math.min(1, e + 0.02));
     const ang = Math.atan2(q[1] - p[1], q[0] - p[0]) * 180 / Math.PI + 90;
     ship.removeAttribute('display');
     ship.setAttribute('transform', `translate(${p[0]} ${p[1]}) rotate(${ang})`);
     const lit = t > 0.72 && t < 0.98;
     if (lit && !flash.classList.contains('is-lit')) {
-      flash.setAttribute('cx', nextLeg.c[2][0]); flash.setAttribute('cy', nextLeg.c[2][1]);
+      flash.setAttribute('cx', leg.c[2][0]); flash.setAttribute('cy', leg.c[2][1]);
       flash.classList.add('is-lit');
     } else if (!lit) flash.classList.remove('is-lit');
   }
@@ -325,9 +342,17 @@
 
   function setFocus(n, scroll) {
     focus = focus === n && !scroll ? null : n;
-    runBox.querySelectorAll('.hv-step').forEach(li => li.classList.toggle('is-focus', Number(li.dataset.step) === focus));
+    focusNode = null;
+    runBox.querySelectorAll('.hv-step').forEach(li => {
+      const on = focus !== null && Number(li.dataset.step) === focus;
+      li.classList.toggle('is-focus', on);
+      if (on && li.dataset.system && M) focusNode = M.nodes.find(x => x.n === li.dataset.system) || null;
+    });
+    runBox.classList.toggle('has-focus', focus !== null);
+    t0 = performance.now();
     if (scroll) { const li = runBox.querySelector(`.hv-step[data-step="${n}"]`); if (li) li.scrollIntoView({ block: 'nearest', behavior: 'smooth' }); }
     const L = legs.find(l => l.j.n === focus);
+    if (!L && focusNode && !scroll) { const s = S(focusNode); if (s[0] < 20 || s[1] < 20 || s[0] > W - 20 || s[1] > H - 20) { const p = P(focusNode); cam.cx = p[0]; cam.cy = p[1]; } }
     if (L && !scroll) {                                   // bring the leg into view if it is off the map
       const a = S(M.nodes[L.j.a]), b = S(M.nodes[L.j.b]), off = p => p[0] < 20 || p[1] < 20 || p[0] > W - 20 || p[1] > H - 20;
       if (off(a) || off(b)) { const p = P(M.nodes[L.j.a]), q = P(M.nodes[L.j.b]); cam.cx = (p[0] + q[0]) / 2; cam.cy = (p[1] + q[1]) / 2; }
@@ -354,7 +379,8 @@
     try { M = JSON.parse(src ? src.textContent : '{}'); } catch (_) { M = null; }
     if (M && !M.nodes) M = null;
     ticks = new Set(mem.get(tickKey(), []));
-    focus = null;
+    focus = null; focusNode = null;
+    runBox.classList.remove('has-focus');
     size(); fit(); build(); paintTicks(false);
   }
 
@@ -423,9 +449,14 @@
   root.addEventListener('mouseover', e => {
     const li = e.target.closest('.hv-step.hv-jump');
     const n = li ? Number(li.dataset.step) : null;
-    for (const L of legs) L.path.classList.toggle('is-focus', L.j.n === n || L.j.n === focus);
+    if (focus !== null) return;                           // a picked step holds the stage
+    for (const L of legs) L.path.classList.toggle('is-focus', L.j.n === n);
   });
-  document.addEventListener('keydown', e => { if (e.key === 'Escape') { drawer.hidden = true; menu.hidden = true; } });
+  document.addEventListener('keydown', e => {
+    if (e.key !== 'Escape') return;
+    if (drawer.hidden && menu.hidden && focus !== null) setFocus(focus, false);      // back to the whole plan
+    drawer.hidden = true; menu.hidden = true;
+  });
   document.addEventListener('pointerdown', e => { if (!menu.hidden && !e.target.closest('.hv-menu')) menu.hidden = true; });
 
   initRun();

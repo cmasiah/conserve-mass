@@ -285,3 +285,20 @@
 .ore-hud .hv-fold { margin: .2rem 0 .8rem; }
 .ore-hud .hv-fold form { margin-top: .6rem; }
 .ore-hud .hv-simform input.is-set { border-color: var(--amber); }
+
+/* A step picked in the manifest: its jump flows and is lit, everything else fades far back */
+.ore-hud .hv-svg.has-focus .leg:not(.is-focus) { opacity: .07; }
+.ore-hud .hv-svg.has-focus .leg-n:not(.is-focus) { opacity: .1; }
+.ore-hud .hv-svg.has-focus .g-gates, .ore-hud .hv-svg.has-focus .g-dots { opacity: .35; }
+.ore-hud .hv-svg.has-focus .m-stop:not(.is-lit), .ore-hud .hv-svg.has-focus .m-hub:not(.is-lit), .ore-hud .hv-svg.has-focus .m-tether:not(.is-lit),
+.ore-hud .hv-svg.has-focus .m-kick:not(.is-lit), .ore-hud .hv-svg.has-focus .m-jam:not(.is-lit), .ore-hud .hv-svg.has-focus .m-pilot { opacity: .18; }
+.ore-hud .hv-svg.has-focus .leg.is-focus { stroke: var(--bone); stroke-width: 3.6; stroke-dasharray: 8 6; opacity: 1; animation: hv-flow .45s linear infinite; }
+.ore-hud .hv-svg.has-focus .leg.is-focus.is-loaded { stroke: var(--amber); }
+.ore-hud .hv-svg.has-focus .leg-n.is-focus { font-size: 22px; fill: var(--amber); opacity: 1; }
+.ore-hud .hv-svg .is-lit text { font-size: 13px; fill: var(--amber); }
+.ore-hud .hv-svg .beacon { fill: none; stroke: var(--amber); stroke-width: 2; opacity: 0; transform-box: fill-box; transform-origin: center; }
+.ore-hud .hv-svg .beacon.is-on { animation: hv-beacon 1.3s ease-out infinite; }
+.ore-hud .has-focus .hv-steps li:not(.is-focus) { opacity: .38; }
+.ore-hud .hv-steps li.is-focus { border-color: var(--amber); }
+@keyframes hv-beacon { 0% { opacity: .95; transform: scale(.35); } 100% { opacity: 0; transform: scale(1.7); } }
+@media (prefers-reduced-motion: reduce) { .ore-hud .hv-svg.has-focus .leg.is-focus, .ore-hud .hv-svg .beacon.is-on { animation: none; opacity: 1; } }
