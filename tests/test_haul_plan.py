@@ -328,7 +328,7 @@ def test_trip_done_books_its_cost_on_the_job_and_the_quote_covers_the_rest(clien
     assert q["spent"]["total"] == row.total and q["rest"] and q["rest"]["m3"] == 50_000
     assert q["cost"] == q["spent"]["total"] + q["rest"]["total"]
     jp = client.get(f"/contracts/bulk/{job.id}").text
-    assert "Cost &amp; quote" in jp and "Spent so far" in jp and "Still to haul" in jp and "+25%" in jp
+    assert "Trips booked" in jp and f"/hauls/{job.id}/costs/{row.id}/delete" in jp and "Fuel booked" in jp       # the v2 record
     # Take +25% as the agreed price; a booked trip can be removed.
     use = round(q["ladder"][1]["charge"])
     client.post(f"/hauls/{job.id}/quote", data={"csrf": csrf, "use": str(use)})
@@ -404,8 +404,8 @@ def test_incursion_badges_on_the_job_page_and_hauls_list(client, seeded, monkeyp
     job, _ = _job_with_goods(seeded, monkeypatch)
     _incursion(seeded, 11)                      # LJ-TZW, one of the pickups
     page = client.get(f"/contracts/bulk/{job.id}").text
-    assert "pill small incursion" in page and "Active incursion at pickup LJ-TZW" in page
-    assert "pill small incursion" in client.get("/contracts?kind=bulk").text
+    assert "hv-pill hv-pill-incursion" in page and "Active incursion at pickup LJ-TZW" in page
+    assert "hv-pill hv-pill-incursion" in client.get("/contracts?kind=bulk").text
     _incursion(seeded, 2)                       # now the destination, C-N4OD
     assert "can't be delivered until it's gone" in client.get(f"/contracts/bulk/{job.id}").text
 
@@ -710,10 +710,9 @@ def test_job_page_header_stations_copy_and_sync(client, seeded, monkeypatch):
     job = _planner_world(seeded, monkeypatch)
     page = client.get(f"/contracts/bulk/{job.id}").text
     assert "stage-banner" in page and "Stations" in page and "Pickups</h3>" not in page
-    assert 'class="job-name"' in page and "Copy items" in page and "sync-now" in page
+    assert ">Copy name</button>" in page and "Copy items" in page and "sync-now" in page
+    assert 'class="ore-hud hv hv-page hv-job"' in page and "Plan in Command Center" in page and "/hauls/plan" not in page
     assert "Hover a pickup" not in page and "Done?" in page
-    assert page.count('class="cv" data-copy=') >= 2            # contract m3 and value copy on click
-    assert "<strong>Pilots</strong>" in page and "<strong>Fuel</strong>" in page
     csrf = re.search(r'name="csrf" value="([^"]+)"', page).group(1)
     r = client.post("/system/sync-now", data={"csrf": csrf, "back": f"/contracts/bulk/{job.id}"}, follow_redirects=False)
     assert r.headers["location"] == f"/contracts/bulk/{job.id}"
@@ -724,11 +723,9 @@ def test_job_page_header_stations_copy_and_sync(client, seeded, monkeypatch):
 def test_job_placards_and_the_value_flip(client, seeded, monkeypatch):
     job = _planner_world(seeded, monkeypatch)
     page = client.get(f"/contracts/bulk/{job.id}").text
-    assert page.count('class="kpis"') == 1 and 'id="valflip"' in page
-    assert 'class="face front"' in page and 'class="face back"' in page
-    assert "delivering to" in page and "chip-sys" in page and "contracts accepted" in page
-    assert 'id="cost"' in page and 'class="card px"' in page          # hidden while flipped
-    assert "body.sanitized" not in page                               # the rule lives in the stylesheet
+    for label in ("Contracts accepted", "Hauled", "Delivered", "Contracted back", "Value", "Delivering to"):
+        assert f'k-l">{label}</span>' in page
+    assert "valflip" not in page
 
 
 def test_a_tour_flies_the_fewest_jfs_that_do_not_add_a_jump(db):

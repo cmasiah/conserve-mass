@@ -47,17 +47,17 @@ def hauls_page(request: Request, view: str = "active", kind: str = "all", q: str
                db: Session = Depends(get_db)):
     corp_id, allowed = _corp_id(db), bulk._allowed(db)
     if "view" not in request.query_params and "kind" not in request.query_params and not q:
-        # Opened plain: land where the work is. Inbox first; couriers when nothing else is open.
-        if hauls.inbox(db, corp_id, allowed):
-            view = "inbox"
-        elif (not db.scalar(select(func.count(BulkJob.id)).where(BulkJob.status.in_(hauls.OPEN)))
-              and db.scalar(select(func.count(Contract.contract_id)).where(
-                  Contract.type == "courier", Contract.status.in_(OPEN_STATUSES)))):
+        # Opened plain with only couriers open: show those.
+        if (not db.scalar(select(func.count(BulkJob.id)).where(BulkJob.status.in_(hauls.OPEN)))
+                and db.scalar(select(func.count(Contract.contract_id)).where(
+                    Contract.type == "courier", Contract.status.in_(OPEN_STATUSES)))):
             kind = "courier"
+    if view == "inbox":                                  # the Inbox is always on the page now
+        view = "active"
     view = view if view in VIEWS else "active"
     kind = kind if kind in KINDS else "all"
     rows: list[dict] = []
-    if view != "inbox" and kind in ("all", "courier"):
+    if kind in ("all", "courier"):
         stmt = select(Contract).where(Contract.type == "courier").order_by(Contract.date_issued.desc())
         if view == "active":
             stmt = stmt.where(Contract.status.in_(OPEN_STATUSES))
@@ -68,7 +68,7 @@ def hauls_page(request: Request, view: str = "active", kind: str = "all", q: str
         for c in db.scalars(stmt.limit(300)).unique():
             key, label = hauls.courier_stage(c)
             rows.append({"kind": "courier", "c": c, "stage": key, "label": label, "at": c.date_issued})
-    if view != "inbox" and kind in ("all", "bulk"):
+    if kind in ("all", "bulk"):
         stmt = select(BulkJob).order_by(BulkJob.last_issued_at.desc())
         if view == "active":
             stmt = stmt.where(BulkJob.status.in_(hauls.OPEN))
@@ -83,9 +83,14 @@ def hauls_page(request: Request, view: str = "active", kind: str = "all", q: str
     rows.sort(key=lambda r: r["at"], reverse=True)
     box = hauls.inbox(db, corp_id, allowed)
     jobs_open = db.scalars(select(BulkJob).where(BulkJob.status.in_(hauls.OPEN))
-                          .order_by(BulkJob.last_issued_at.desc())).all() if view == "inbox" else []
-    return render(request, "hauls.html", rows=rows, view=view, kind=kind, q=q, now=utcnow(),
-                  inbox=box, jobs_open=jobs_open, requesters=bulk.requesters(db),
+                          .order_by(BulkJob.last_issued_at.desc())).all() if box else []
+    now = utcnow()
+    live = [c for c in box if c.status == "outstanding" and (c.date_expired is None or c.date_expired > now)]
+    total = hauls.waiting_count(db)
+    jobs_new = int(db.scalar(select(func.count(BulkJob.id)).where(BulkJob.status == "new")) or 0)
+    waiting = {"total": total, "jobs": jobs_new, "couriers": max(0, total - jobs_new - len(live))}
+    return render(request, "contracts.html", rows=rows, view=view, kind=kind, q=q, now=now,
+                  inbox=box, jobs_open=jobs_open, requesters=bulk.requesters(db), waiting=waiting,
                   sync_feeds=sync_info.feeds(db, "contracts"))
 
 
@@ -164,10 +169,17 @@ def job_page(request: Request, job_id: int, db: Session = Depends(get_db)):
     hauls.read_titles(db, job)            # jobs taken in before drop-offs were read from titles
     db.commit()
     ledger = hauls.ledger(db, job)
-    from app.services import haul_pricing
+    from app.models import BulkCost
     from app.services import sync_info
+    from app.services.hauling_v2 import board
+    from app.web.routes.hauling_v2 import _pct
     _legs = hauls.legs(db, job)
-    return render(request, "hauls_job.html", q=haul_pricing.quote(db, job), job=job,
+    try:
+        card = board.card(db, f"job:{job.id}")
+    except Exception:  # noqa: BLE001 — the record still opens when a price can't be worked out
+        card = None
+    return render(request, "hauling_v2_job.html", job=job, card=card, pct=_pct, page="board",
+                  trips=db.scalars(select(BulkCost).where(BulkCost.job_id == job.id).order_by(BulkCost.at.desc())).all(),
                   sync_feeds=sync_info.feeds(db, "contracts"), drop_ids=hauls.drop_systems(job), legs=_legs, acct=_acct(_legs), s=hauls.summary(db, job),
                   pickups=hauls.pickups(db, job), ledger=ledger, others=others,
                   hubs=_dest_choices(db, job), now=utcnow(), STAGES=hauls.STAGES,
