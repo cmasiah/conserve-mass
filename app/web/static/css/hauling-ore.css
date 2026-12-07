@@ -1,0 +1,195 @@
+/* Hauling Command Center: ORE industrial telemetry. Builds on invention-ore.css (the shared
+   base); every rule lives under .ore-hud. */
+.ore-hud.hv { --hv-h: clamp(460px, calc(100vh - 262px), 940px);
+  position: relative; left: 50%; width: max(100%, min(100vw - 300px, 1800px));
+  margin-left: calc(max(100%, min(100vw - 300px, 1800px)) / -2); padding: .9rem 1.1rem 1.2rem; min-height: 0; }
+.ore-hud.hv .ore-head { align-items: center; margin-bottom: .7rem; padding-bottom: .5rem; }
+.ore-hud.hv h1 { font-size: 1.55rem; }
+.ore-hud .hv-modes { margin-left: auto; display: flex; gap: .4rem; }
+.ore-hud a.ore-preset { text-decoration: none; display: inline-block; }
+.ore-hud .hv-err { display: block; color: var(--red); font-family: "Rajdhani", sans-serif; text-transform: uppercase; letter-spacing: .08em; font-size: .85rem; padding: .3rem 0; }
+.ore-hud .hv-none { display: block; color: var(--steel); font-size: .8rem; padding: .15rem .1rem; }
+.ore-hud span.ore-empty { display: block; font-family: "Rajdhani", sans-serif; text-transform: uppercase; letter-spacing: .12em; }
+
+/* Top strip: the fleet, then the counts */
+.ore-hud .hv-top { display: flex; flex-direction: column; gap: .5rem; margin-bottom: .7rem; }
+.ore-hud .hv-fleet { display: flex; flex-wrap: wrap; gap: .4rem; }
+.ore-hud .hv-pilot { display: flex; align-items: baseline; gap: .55rem; padding: .28rem .6rem; background: var(--panel); border: 1px solid var(--line); border-left: 2px solid var(--green); border-radius: 2px; font-size: .8rem; white-space: nowrap; }
+.ore-hud .hv-pilot.is-tired { border-left-color: var(--amber); }
+.ore-hud .hv-pilot b { font-family: "Rajdhani", sans-serif; letter-spacing: .1em; color: var(--amber); }
+.ore-hud .hv-fit { color: var(--steel); font-family: "Rajdhani", sans-serif; letter-spacing: .08em; }
+.ore-hud .hv-kpis { margin-bottom: 0; }
+.ore-hud .hv-kpis .ore-kpi { padding: .45rem .8rem .5rem; gap: .1rem; }
+.ore-hud .hv-kpis .k-l { font-size: .74rem; }
+.ore-hud .hv-kpis .k-v { font-size: 1.3rem; }
+.ore-hud .hv-kpis .k-v small { font-size: .75rem; margin-left: .5rem; }
+.ore-hud .hv-bar { display: block; height: 3px; background: var(--line); border-radius: 2px; overflow: hidden; }
+.ore-hud .hv-bar i { display: block; height: 100%; background: var(--amber); }
+.ore-hud .hv-bar i.is-bad { background: var(--red); }
+
+/* Three columns: Board, map, Flight Manifest */
+.ore-hud .hv-cols { display: grid; grid-template-columns: clamp(225px, 17%, 290px) minmax(0, 1fr) clamp(320px, 28%, 440px); gap: .7rem; align-items: start; }
+.ore-hud .hv-board, .ore-hud .hv-manifest, .ore-hud .hv-map { background: var(--panel); border: 1px solid var(--line); border-radius: 2px; height: var(--hv-h); min-width: 0; }
+.ore-hud .hv-board, .ore-hud .hv-manifest { overflow-y: auto; overflow-x: hidden; padding: .6rem .65rem; scrollbar-width: thin; scrollbar-color: var(--line) transparent; }
+
+/* Board */
+.ore-hud .hv-lane { margin-bottom: .8rem; }
+.ore-hud .hv-lane h2 { display: flex; justify-content: space-between; align-items: baseline; margin: 0 0 .35rem; padding-bottom: .2rem; border-bottom: 1px solid var(--line); font-size: .9rem; font-weight: 700; color: var(--steel); }
+.ore-hud .hv-lane[data-lane="needs"] h2 { color: var(--amber); }
+.ore-hud .hv-lane h2 .num { color: var(--bone); font-size: .85rem; }
+.ore-hud .hv-card { display: grid; grid-template-columns: 1.15rem minmax(0, 1fr); gap: .45rem; align-items: start; padding: .4rem .45rem; margin-bottom: .3rem; background: var(--canvas); border: 1px solid var(--line); border-radius: 2px; }
+.ore-hud .hv-card:hover { border-color: var(--steel); }
+.ore-hud .hv-card.is-on { border-color: var(--amber); box-shadow: inset 2px 0 0 var(--amber); }
+.ore-hud .hv-pick, .ore-hud .hv-tick, .ore-hud .hv-check input { appearance: none; width: 1rem; height: 1rem; margin: .15rem 0 0; padding: 0; border: 1px solid var(--steel); border-radius: 2px; background: var(--canvas); cursor: pointer; }
+.ore-hud .hv-pick:checked, .ore-hud .hv-check input:checked { background: var(--amber); border-color: var(--amber); box-shadow: inset 0 0 0 2px var(--canvas); }
+.ore-hud .hv-nopick { width: 1rem; }
+.ore-hud .hv-open { display: flex; flex-direction: column; gap: .1rem; min-width: 0; padding: 0; background: none; border: 0; color: inherit; text-align: left; font: inherit; cursor: pointer; }
+.ore-hud .hv-c-t { font-family: "Rajdhani", sans-serif; font-weight: 700; letter-spacing: .04em; font-size: .95rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ore-hud .hv-c-s { color: var(--steel); font-size: .78rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ore-hud .hv-c-n { font-size: .74rem; white-space: nowrap; }
+.ore-hud .hv-pair { display: block; margin-bottom: .3rem; padding: .3rem .45rem; border: 1px dashed var(--green); border-radius: 2px; color: var(--green); text-decoration: none; font-family: "Rajdhani", sans-serif; text-transform: uppercase; letter-spacing: .08em; font-size: .8rem; }
+
+/* Pills */
+.ore-hud .hv-pills { display: flex; flex-wrap: wrap; gap: .25rem; align-items: center; margin-top: .15rem; }
+.ore-hud .hv-pill { display: inline-block; padding: 0 .35rem; border: 1px solid var(--steel); border-radius: 2px; background: none; color: var(--steel); font-family: "Rajdhani", sans-serif; font-style: normal; font-weight: 600; font-size: .7rem; line-height: 1.35; letter-spacing: .1em; text-transform: uppercase; white-space: nowrap; }
+.ore-hud .hv-pill-cap, .ore-hud .hv-pill-untrusted, .ore-hud .hv-pill-alliance, .ore-hud .hv-pill-incursion { border-color: var(--red); color: var(--red); }
+.ore-hud .hv-pill-purchase, .ore-hud .hv-pill-front, .ore-hud .hv-pill-accept, .ore-hud .hv-pill-hold, .ore-hud .hv-pill-refit, .ore-hud .hv-pill-repackage, .ore-hud .hv-pill-rule { border-color: var(--amber); color: var(--amber); }
+.ore-hud .hv-pill-ok { border-color: var(--green); color: var(--green); }
+.ore-hud .hv-pill-expected { border-style: dashed; }
+.ore-hud button.hv-pill { cursor: pointer; }
+.ore-hud .hv-pill-btn { cursor: pointer; opacity: .55; }
+.ore-hud .hv-pill-btn:hover { opacity: 1; border-color: var(--red); color: var(--red); }
+.ore-hud .hv-jam { display: inline-flex; margin: 0 0 0 auto; }
+
+/* Facts: label over number, in a row */
+.ore-hud .hv-facts { display: flex; flex-wrap: wrap; gap: .3rem 1rem; align-items: flex-end; }
+.ore-hud .hv-facts span { display: flex; flex-direction: column; min-width: 0; }
+.ore-hud .hv-facts i { font-style: normal; font-family: "Rajdhani", sans-serif; text-transform: uppercase; letter-spacing: .1em; color: var(--steel); font-size: .7rem; font-weight: 600; }
+.ore-hud .hv-facts b { font-weight: 700; font-size: .92rem; }
+.ore-hud .hv-facts .hv-unknown { flex-direction: row; gap: .25rem; }
+
+/* Flight Manifest */
+.ore-hud .hv-run { display: flex; flex-direction: column; gap: .55rem; }
+.ore-hud .hv-run-head { display: flex; flex-wrap: wrap; justify-content: space-between; gap: .4rem .8rem; align-items: flex-end; padding-bottom: .4rem; border-bottom: 1px solid var(--line); }
+.ore-hud .hv-run-head h2, .ore-hud .hv-d-head h2 { margin: 0; font-size: 1.05rem; font-weight: 700; color: var(--amber); }
+.ore-hud .hv-run .ore-presets { margin: 0; gap: .35rem; align-items: center; }
+.ore-hud .hv-run .ore-drawer { flex-basis: 100%; }
+.ore-hud .hv-steps { gap: .3rem; }
+.ore-hud .hv-steps li { grid-template-columns: 1.7rem minmax(0, 1fr); gap: .55rem; padding: .4rem .5rem; cursor: pointer; }
+.ore-hud .hv-steps li.hv-jump { border-left: 2px solid var(--steel); }
+.ore-hud .hv-steps li.hv-jump.is-loaded { border-left-color: var(--amber); }
+.ore-hud .hv-steps li.is-focus { border-color: var(--amber); background: rgba(245, 158, 11, .07); }
+.ore-hud .hv-steps li.is-done { opacity: .42; }
+.ore-hud .hv-steps li.is-next .st-n { background: var(--amber); color: var(--canvas); }
+.ore-hud .hv-tickbox { position: relative; display: block; width: 1.7rem; height: 1.7rem; cursor: pointer; }
+.ore-hud .hv-tickbox .hv-tick { position: absolute; inset: 0; width: 100%; height: 100%; margin: 0; opacity: 0; }
+.ore-hud .hv-tickbox .st-n { width: 1.7rem; height: 1.7rem; font-size: .8rem; font-family: "JetBrains Mono", ui-monospace, monospace; }
+.ore-hud .hv-tick:checked + .st-n { background: var(--green); border-color: var(--green); color: var(--canvas); }
+.ore-hud .hv-tick:focus-visible + .st-n { outline: 1px solid var(--bone); }
+.ore-hud .hv-steps .st-l { font-size: .72rem; }
+.ore-hud .hv-steps .st-v { font-family: "Rajdhani", sans-serif; font-weight: 700; letter-spacing: .04em; font-size: 1rem; }
+.ore-hud .hv-steps .st-v small { color: var(--steel); font-weight: 600; font-size: .75rem; text-transform: uppercase; letter-spacing: .08em; }
+.ore-hud .hv-steps .st-m { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 0 .6rem; font-size: .74rem; color: var(--bone); }
+.ore-hud .hv-steps .st-m em { font-style: normal; color: var(--steel); }
+.ore-hud .hv-run .ore-foot { margin: 0; font-size: .74rem; gap: .2rem .9rem; }
+.ore-hud .hv-book { display: flex; flex-wrap: wrap; gap: .5rem .7rem; align-items: flex-end; padding-top: .55rem; border-top: 1px solid var(--line); }
+.ore-hud .hv-book .ore-f { min-width: 0; flex: 1 1 8rem; }
+.ore-hud .hv-book input[name="fuel"] { width: 100%; }
+.ore-hud .hv-check { display: flex; align-items: center; gap: .4rem; font-family: "Rajdhani", sans-serif; text-transform: uppercase; letter-spacing: .08em; font-size: .78rem; color: var(--steel); cursor: pointer; }
+.ore-hud .hv-check input { margin: 0; }
+
+/* The price: your number, then the three-price strip */
+.ore-hud .hv-quote { display: flex; flex-direction: column; gap: .5rem; padding: .6rem .7rem; background: var(--canvas); border: 1px solid var(--line); border-radius: 2px; }
+.ore-hud .hv-price { display: flex; flex-direction: column; gap: .1rem; }
+.ore-hud .hv-price .k-v { font-size: 1.6rem; color: var(--amber); }
+.ore-hud .hv-strip3 { display: grid; grid-template-columns: repeat(auto-fill, minmax(7.2rem, 1fr)); gap: .45rem .8rem; margin: 0; }
+.ore-hud .hv-strip3 div { min-width: 0; }
+.ore-hud .hv-strip3 dt { font-family: "Rajdhani", sans-serif; text-transform: uppercase; letter-spacing: .1em; color: var(--steel); font-size: .7rem; font-weight: 600; }
+.ore-hud .hv-strip3 dd { margin: 0; font-size: .88rem; white-space: nowrap; }
+.ore-hud .hv-strip3 dd b { font-weight: 400; font-size: .76rem; margin-left: .25rem; }
+.ore-hud .hv-acts { display: flex; flex-wrap: wrap; gap: .4rem; align-items: center; }
+.ore-hud .hv-acts form { margin: 0; display: inline-flex; }
+.ore-hud .hv-acts .ore-chip { margin: 0; padding: .15rem .55rem; background: none; font-size: .78rem; text-decoration: none; cursor: pointer; }
+.ore-hud .hv-acts .ore-chip:hover { background: rgba(245, 158, 11, .12); }
+
+/* Quote & Simulate */
+.ore-hud .hv-sim { display: flex; flex-direction: column; gap: .6rem; }
+.ore-hud .hv-sim .ore-presets { margin: 0; gap: .3rem; }
+.ore-hud .hv-simform { flex-direction: column; align-items: stretch; flex-wrap: nowrap; gap: .55rem; padding: 0; margin: 0; background: none; border: 0; }
+.ore-hud .hv-simform .ore-f, .ore-hud .hv-simform .ore-f-wide { min-width: 0; }
+.ore-hud .hv-simform input, .ore-hud .hv-simform select, .ore-hud .hv-simform textarea { width: 100%; }
+.ore-hud textarea { background: var(--canvas); color: var(--bone); border: 1px solid var(--line); border-radius: 2px; padding: .45rem .6rem; font-family: "JetBrains Mono", ui-monospace, monospace; font-size: .82rem; resize: vertical; }
+.ore-hud textarea:focus { outline: 1px solid var(--amber); border-color: var(--amber); }
+.ore-hud .hv-simform .ore-drawer-grid { flex-direction: column; flex-wrap: nowrap; }
+.ore-hud .hv-simform .ore-drawer-grid input { width: 100%; }
+.ore-hud .hv-go { border-color: var(--amber); color: var(--amber); }
+.ore-hud .hv-go:hover { background: rgba(245, 158, 11, .12); }
+.ore-hud .hv-sim .ore-t td, .ore-hud .hv-sim .ore-t th, .ore-hud .hv-drawer .ore-t td, .ore-hud .hv-drawer .ore-t th { padding: .3rem .35rem; font-size: .78rem; }
+.ore-hud .ore-t tfoot td { color: var(--steel); border-bottom: 0; }
+.ore-hud .ore-t a { color: var(--bone); text-decoration: none; }
+.ore-hud .ore-t a:hover { color: var(--amber); }
+
+/* Map */
+.ore-hud .hv-map { display: flex; flex-direction: column; }
+.ore-hud .hv-map-bar { display: flex; flex-wrap: wrap; justify-content: space-between; gap: .35rem; padding: .4rem .5rem; border-bottom: 1px solid var(--line); }
+.ore-hud .hv-seg { display: flex; }
+.ore-hud .hv-seg button { background: var(--canvas); color: var(--steel); border: 1px solid var(--line); margin-left: -1px; padding: .2rem .55rem; border-radius: 0; cursor: pointer; font-family: "Rajdhani", sans-serif; font-weight: 600; font-size: .76rem; letter-spacing: .1em; text-transform: uppercase; }
+.ore-hud .hv-seg button:first-child { margin-left: 0; }
+.ore-hud .hv-seg button[aria-pressed="true"] { color: var(--amber); border-color: var(--amber); position: relative; z-index: 1; background: rgba(245, 158, 11, .1); }
+.ore-hud .hv-map-box { position: relative; flex: 1; min-height: 0; overflow: hidden; background: var(--canvas); cursor: grab; touch-action: none; user-select: none; }
+.ore-hud .hv-map-box.is-drag { cursor: grabbing; }
+.ore-hud .hv-svg { position: absolute; inset: 0; width: 100%; height: 100%; display: block; }
+.ore-hud .hv-tip { position: absolute; z-index: 5; pointer-events: none; padding: .2rem .45rem; background: var(--panel); border: 1px solid var(--line); border-radius: 2px; font-family: "JetBrains Mono", ui-monospace, monospace; font-size: .74rem; white-space: nowrap; }
+.ore-hud .hv-menu { position: absolute; z-index: 6; display: flex; flex-direction: column; min-width: 10.5rem; background: var(--panel); border: 1px solid var(--amber); border-radius: 2px; }
+.ore-hud .hv-menu[hidden], .ore-hud .hv-tip[hidden], .ore-hud .hv-drawer[hidden], .ore-hud .hv-menu button[hidden] { display: none; }
+.ore-hud .hv-menu b { padding: .3rem .6rem; border-bottom: 1px solid var(--line); font-family: "Rajdhani", sans-serif; letter-spacing: .08em; }
+.ore-hud .hv-menu button { background: none; border: 0; color: var(--bone); text-align: left; padding: .35rem .6rem; cursor: pointer; font-family: "Rajdhani", sans-serif; font-weight: 600; font-size: .82rem; letter-spacing: .1em; text-transform: uppercase; }
+.ore-hud .hv-menu button:hover { background: rgba(245, 158, 11, .12); color: var(--amber); }
+
+.ore-hud .hv-svg .g-gates { fill: none; stroke: #272a30; stroke-width: 1; vector-effect: non-scaling-stroke; }
+.ore-hud .hv-svg .g-dots { fill: none; stroke: #52525b; stroke-width: 3.2; stroke-linecap: round; vector-effect: non-scaling-stroke; }
+.ore-hud .hv-svg.no-gates .g-gates, .ore-hud .hv-svg.no-jam .m-jam, .ore-hud .hv-svg.no-tether .m-tether, .ore-hud .hv-svg.no-tether .m-kick,
+.ore-hud .hv-svg.no-hubs .m-hub, .ore-hud .hv-svg.no-pilots .m-pilot, .ore-hud .hv-svg.no-names .m-name { display: none; }
+.ore-hud .hv-svg text { font-family: "JetBrains Mono", ui-monospace, monospace; font-size: 10px; fill: var(--steel); pointer-events: none; }
+.ore-hud .hv-svg .m-hub rect { fill: var(--canvas); stroke: var(--amber); stroke-width: 1.5; }
+.ore-hud .hv-svg .m-hub.is-home rect { fill: var(--amber); }
+.ore-hud .hv-svg .m-hub text, .ore-hud .hv-svg .m-stop text { fill: var(--bone); font-size: 11px; font-weight: 700; }
+.ore-hud .hv-svg .m-tether circle { fill: none; stroke: var(--green); stroke-width: 1.2; }
+.ore-hud .hv-svg .m-kick circle { fill: none; stroke: var(--amber); stroke-width: 1.2; stroke-dasharray: 2 2; }
+.ore-hud .hv-svg .m-jam path { fill: none; stroke: var(--red); stroke-width: 1.8; }
+.ore-hud .hv-svg .m-jam circle { fill: rgba(239, 68, 68, .14); stroke: var(--red); stroke-width: 1; }
+.ore-hud .hv-svg .m-stop circle { fill: var(--canvas); stroke: var(--bone); stroke-width: 1.5; }
+.ore-hud .hv-svg .m-pilot path { fill: var(--bone); stroke: var(--canvas); stroke-width: 1; }
+.ore-hud .hv-svg .m-pilot text { fill: var(--bone); font-size: 9.5px; }
+.ore-hud .hv-svg.is-glide .m-pilot { transition: transform .7s ease; }
+.ore-hud .hv-svg .leg { fill: none; stroke: var(--steel); stroke-width: 1.6; stroke-dasharray: 5 4; }
+.ore-hud .hv-svg .leg.is-loaded { stroke: var(--amber); stroke-dasharray: none; stroke-width: 2; }
+.ore-hud .hv-svg .leg.is-done { opacity: .22; }
+.ore-hud .hv-svg .leg.is-next { stroke-width: 2.6; }
+.ore-hud .hv-svg .leg.is-focus { stroke: var(--bone); stroke-width: 3; opacity: 1; }
+.ore-hud .hv-svg .leg-n { fill: var(--bone); font-size: 9.5px; font-weight: 700; text-anchor: middle; paint-order: stroke; stroke: var(--canvas); stroke-width: 3; }
+.ore-hud .hv-svg .leg-n.is-done { opacity: .3; }
+.ore-hud .hv-svg .ship { fill: var(--amber); stroke: var(--canvas); stroke-width: 1; }
+.ore-hud .hv-svg .bubble { fill: rgba(245, 158, 11, .05); stroke: var(--amber); stroke-width: 1; stroke-dasharray: 3 4; transform-box: fill-box; transform-origin: center; animation: hv-pulse 2.6s ease-in-out infinite; }
+.ore-hud .hv-svg .flash { fill: none; stroke: var(--bone); stroke-width: 1.5; opacity: 0; transform-box: fill-box; transform-origin: center; }
+.ore-hud .hv-svg .flash.is-lit { animation: hv-flash .7s ease-out; }
+@keyframes hv-pulse { 0%, 100% { opacity: .55; transform: scale(.985); } 50% { opacity: 1; transform: scale(1); } }
+@keyframes hv-flash { 0% { opacity: .95; transform: scale(.2); } 100% { opacity: 0; transform: scale(1.6); } }
+@media (prefers-reduced-motion: reduce) { .ore-hud .hv-svg .bubble { animation: none; } .ore-hud .hv-svg .flash.is-lit { animation: none; } }
+
+/* Drawer: a card's details */
+.ore-hud .hv-drawer { position: fixed; top: 0; right: 0; bottom: 0; z-index: 60; width: min(440px, 92vw); display: flex; flex-direction: column; gap: .7rem; padding: 1rem 1.1rem; overflow-y: auto; background: var(--panel); border-left: 1px solid var(--amber); box-shadow: -18px 0 40px rgba(0, 0, 0, .55); }
+.ore-hud .hv-d-head { display: flex; justify-content: space-between; align-items: flex-start; gap: .6rem; padding-bottom: .5rem; border-bottom: 1px solid var(--line); }
+.ore-hud .hv-x { background: none; border: 1px solid var(--line); border-radius: 2px; color: var(--steel); width: 1.8rem; height: 1.8rem; cursor: pointer; }
+.ore-hud .hv-x:hover { border-color: var(--amber); color: var(--amber); }
+.ore-hud .hv-drawer .hv-pills { margin: 0; }
+
+@media (max-width: 1100px) { .ore-hud .hv-cols { grid-template-columns: 1fr; } .ore-hud .hv-board, .ore-hud .hv-manifest { height: auto; max-height: var(--hv-h); } }
+
+/* The app's global button look is outranked here on purpose: 2px corners and amber states */
+.ore-hud.hv button, .ore-hud.hv a.ore-preset { border-radius: 2px !important; }
+.ore-hud.hv button:hover { background: rgba(245, 158, 11, .1) !important; border-color: var(--amber) !important; color: var(--amber) !important; }
+.ore-hud.hv button[aria-pressed="true"] { background: rgba(245, 158, 11, .12) !important; border-color: var(--amber) !important; color: var(--amber) !important; }
+.ore-hud.hv .hv-open:hover { background: none !important; border-color: transparent !important; color: inherit !important; }
+.ore-hud.hv .hv-pill-btn:hover, .ore-hud.hv button.hv-pill-cap:hover { background: none !important; border-color: var(--red) !important; color: var(--red) !important; }
+.ore-hud.hv .hv-menu button:hover { border-color: transparent !important; }

@@ -226,10 +226,11 @@ def marked_systems(db: Session, key: str) -> set[int]:
 
 class Planner:
     def __init__(self, db: Session, pilots: list[Pilot], s: Settings = DEFAULTS,
-                 prices: dict[int, float] | None = None):
+                 prices: dict[int, float] | None = None, avoid=None):
         if not pilots:
             raise PlanError("No jump freighter pilot is ready.")
         self.db, self.pilots, self.s = db, pilots, s
+        self.avoid = frozenset(avoid or ())        # go around these, for this plan only
         self.price_estimated = False
         if prices is None:
             prices, self.price_estimated = isotope_prices(db, pilots)
@@ -265,7 +266,8 @@ class Planner:
     def route(self, pilot: Pilot, a: int, b: int) -> jump.Route:
         key = (round(pilot.range_ly, 4), a, b)
         if key not in self._routes:
-            r = jump.plan_route(self.db, a, b, pilot.profile, prefer=self.tether or None)
+            r = jump.plan_route(self.db, a, b, pilot.profile, prefer=self.tether or None,
+                                avoid=(self.avoid - {a, b}) or None)
             if r.error:
                 raise PlanError(f"{self.name(a)} → {self.name(b)}: {r.error}")
             self._routes[key] = r

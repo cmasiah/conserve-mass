@@ -44,6 +44,15 @@ def seed(db: Session) -> int:
     return len(rows)
 
 
+def ensure_seeded(db: Session) -> None:
+    """For pages: do the one-time copy now and save it, so later reads only read. (A page
+    that merely looks never commits; without this it would redo the copy on every load.)"""
+    from app.services.jump import _get_json
+    if not _get_json(db, SEEDED_KEY, False):
+        seed(db)
+        db.commit()
+
+
 def saved_map(db: Session, competitor: str = COMPETITOR_1) -> dict:
     """{route: price} for pricing.competitor_price: the newest quote per route, either
     direction. Seeds the table on first use."""

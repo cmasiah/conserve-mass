@@ -30,6 +30,7 @@ from app.web.routes import cherry as cherry_routes
 from app.web.routes import img as img_routes
 from app.web.routes import invention as invention_routes
 from app.web.routes import hauls as hauls_routes
+from app.web.routes import hauling_v2 as hauling_v2_routes
 from app.web.templating import templates
 
 settings = get_settings()
@@ -202,6 +203,7 @@ app.include_router(auth.router)
 app.include_router(cherry_routes.router)
 app.include_router(img_routes.router)
 app.include_router(invention_routes.router)
+app.include_router(hauling_v2_routes.router)
 app.include_router(hauls_routes.router)  # Hauls page + bulk job page (before bulk/pages)
 app.include_router(bulk_routes.router)   # before pages: /contracts/bulk vs /contracts/{id}
 app.include_router(pages.router)

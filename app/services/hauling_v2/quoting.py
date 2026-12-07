@@ -23,17 +23,18 @@ def reference_pilot(s: pricing.Settings = pricing.DEFAULTS) -> fleet.Pilot:
     return fleet.Pilot(p, econ_saving=0.10, limits=tuple(s.load_limits))
 
 
-def planner_for(db: Session, s: pricing.Settings | None = None) -> tuple[Planner, bool]:
-    """(a planner over the real fleet, or over the reference Nomad when nobody is ready;
-    whether the stand-in was used)."""
+def planner_for(db: Session, s: pricing.Settings | None = None, avoid=None) -> tuple[Planner, bool]:
+    """(a planner over the real fleet, staged at home and rested, or over the reference
+    Nomad when nobody is ready; whether the stand-in was used)."""
     s = s or pricing.load_settings(db)
     pilots = fleet.detect(db, s)
-    return Planner(db, pilots or [reference_pilot(s)], s), not pilots
+    # A quote is priced from a standing start at home, so it is the same whenever it is asked for.
+    return Planner(db, _at_home(pilots) if pilots else [reference_pilot(s)], s, avoid=avoid), not pilots
 
 
 def courier(db: Session, frm: str, to: str, m3: float, *, collateral: float = 0.0,
             tier: str = pricing.TIER_INITIATIVE, discount: float = 0.0,
-            s: pricing.Settings | None = None) -> tuple[pricing.Quote, Plan | None]:
+            s: pricing.Settings | None = None, avoid=None) -> tuple[pricing.Quote, Plan | None]:
     """Price one courier between two systems by name. The plan is the standalone round
     trip from home the floor was built on (None when the quote was refused)."""
     s = s or pricing.load_settings(db)
@@ -43,7 +44,7 @@ def courier(db: Session, frm: str, to: str, m3: float, *, collateral: float = 0.
     saved = competitors.saved_map(db)
     if m3 > s.courier_max_m3 or collateral > s.courier_max_collateral:
         return pricing.courier_quote(route, m3, 0.0, collateral=collateral, tier=tier, saved=saved, s=s), None
-    planner, _stand_in = planner_for(db, s)
+    planner, _stand_in = planner_for(db, s, avoid)
     plan = planner.standalone(Courier("quote", planner.system_id(route.frm), planner.system_id(route.to), m3))
     quote = pricing.courier_quote(route, m3, plan.isk, collateral=collateral, tier=tier,
                                   discount=discount, saved=saved, s=s)
@@ -51,10 +52,10 @@ def courier(db: Session, frm: str, to: str, m3: float, *, collateral: float = 0.
 
 
 def bulk(db: Session, pickups: list[tuple[str, float]], hub: str, *, discount: float = 0.0,
-         hulls: int | str = "auto", s: pricing.Settings | None = None) -> tuple[pricing.Quote, Plan]:
+         hulls: int | str = "auto", s: pricing.Settings | None = None, avoid=None) -> tuple[pricing.Quote, Plan]:
     """Price a bulk job: [(pickup system, m3)] to one hub, on the real re-based plan."""
     s = s or pricing.load_settings(db)
-    planner, _stand_in = planner_for(db, s)
+    planner, _stand_in = planner_for(db, s, avoid)
     hub_id = planner.system_id(hub)
     stops, priced = [], []
     for name, m3 in pickups:
