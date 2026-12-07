@@ -169,13 +169,14 @@
 
   <section class="ore-panel" id="lists">
     <h2>Map</h2>
+    <datalist id="hv-systems">{% for n in systems %}<option value="{{ n }}">{% endfor %}</datalist>
     <div class="hv-lists">
       {% for which, label, rows in lists.systems %}
       <article class="hv-list">
         <header><h3>{{ label }}</h3><span class="ore-tag">{{ rows | length }}</span></header>
         <form class="hv-row" method="post" action="/hauling-v2/setup/system">
           <input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="which" value="{{ which }}">
-          <label class="ore-f ore-f-wide"><span>System</span><input name="name" autocomplete="off" required></label>
+          <label class="ore-f ore-f-wide"><span>System</span><input name="name" list="hv-systems" autocomplete="off" required></label>
           <button type="submit" class="ore-preset small">Add</button>
         </form>
         <div class="hv-members">

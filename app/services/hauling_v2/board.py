@@ -373,6 +373,22 @@ def _items(db: Session, contracts: list[Contract], limit: int = 12) -> dict:
             "repackage": len(triage.needs_repackaging(every, lambda tid: tid in ships))}
 
 
+def _handed_back(db: Session, job: BulkJob) -> dict | None:
+    """How much of what the job took in has been contracted back (by m³), and what is still
+    owed or was sent on top. Returns are linked by the job's code in the contract title."""
+    from app.services import hauls
+    led = hauls.ledger(db, job)
+    if not any(ln["received"] for ln in led):
+        return None
+    sde = {t.type_id: t.name for t in db.scalars(select(SdeType).where(SdeType.type_id.in_([ln["type_id"] for ln in led])))}
+    for ln in led:
+        ln["name"] = sde.get(ln["type_id"], ln["name"])
+    missing = [{"name": ln["name"], "qty": ln["received"] - ln["returned"]} for ln in led if ln["received"] > ln["returned"]]
+    extra = [{"name": ln["name"], "qty": ln["extra"]} for ln in led if ln["extra"]]
+    return {"pct": hauls._returned_share(led), "accepted": hauls._returned_share(led, "back"), "returns": len(job.returns),
+            "missing": missing[:8], "missing_more": max(0, len(missing) - 8), "missing_count": len(missing), "extra": extra[:8]}
+
+
 def card(db: Session, key: str, s: pricing.Settings | None = None) -> dict | None:
     """Everything the drawer shows for one card: who, what, the three prices, cost, profit."""
     s = s or pricing.load_settings(db)
@@ -394,6 +410,7 @@ def card(db: Session, key: str, s: pricing.Settings | None = None) -> dict | Non
                "strip": _strip(r["quote"], paid) if r["quote"] else None, "error": r["error"],
                "booked": r["booked_fuel"], "old": f"/contracts/bulk/{job.id}", "pills": [],
                "pickups": r.get("pickups") or [], "check": None}
+        out["back"] = _handed_back(db, job)
         if out["cargo"]["repackage"]:
             out["pills"].append(PILL_REPACKAGE)
         if job.price_mode == "upfront" and r["quote"]:

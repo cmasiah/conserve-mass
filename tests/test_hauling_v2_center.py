@@ -207,6 +207,20 @@ def test_a_card_opens_as_a_drawer_with_the_three_prices(client, center):
     for label in ("You", "Competitor · ", "Rate card", "Fuel", "Profit"):
         assert f"<dt>{label}" in d
     assert "TRUSTED" in d and "Open record" in d and f'/contracts/bulk/{job.id}' in d and "Re-price" in d
+    # the job's code to paste into the return contract, and how much has come back
+    assert f'data-copy="{job.code}"' in d and "Return contract title" in d
+    from app.models import BulkReturn, BulkReturnItem, Contract
+    for c in job.live:
+        c.status = "finished"
+    db.add_all([BulkReturn(contract_id=900, job_id=job.id, how="code", status="outstanding", items_loaded=True),
+                BulkReturnItem(contract_id=900, type_id=34, quantity=9_000_000)])
+    db.commit()
+    db.expire_all()
+    back = board.card(db, f"job:{job.id}")["back"]
+    assert back["pct"] == pytest.approx(0.75) and back["accepted"] == 0 and back["returns"] == 1
+    assert back["missing"] == [{"name": "Tritanium", "qty": 3_000_000}]
+    d = client.get(f"/hauling-v2/card?key=job:{job.id}").text
+    assert "Contracted back" in d and ">75%<" in d and "OWED 3,000,000 Tritanium" in d
     cold = client.get("/hauling-v2/card?key=contract:5").text
     assert "Trust bulk requester" in cold and "Take in once" in cold and "Not a haul" in cold and "UNTRUSTED" in cold
     buy = client.get("/hauling-v2/card?key=contract:4").text

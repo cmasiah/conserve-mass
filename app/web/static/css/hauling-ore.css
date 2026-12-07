@@ -270,3 +270,5 @@
 .ore-hud .hv-stack input { width: 100%; }
 @media (max-width: 900px) { .ore-hud .hv-lists { grid-template-columns: 1fr; } }
 .ore-hud .hv-list .ore-empty { padding: 0; }
+.ore-hud .hv-code { align-items: center; gap: .6rem; margin: .5rem 0; }
+.ore-hud .hv-code b { font-size: 1rem; color: var(--amber); letter-spacing: .08em; }

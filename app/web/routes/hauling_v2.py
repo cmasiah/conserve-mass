@@ -137,6 +137,9 @@ def _page_ctx(db: Session, request: Request) -> tuple:
     ctx = _sim_ctx(db, request, s) if request.query_params.get("mode") == "quote" else _run_ctx(db, request, s)
     pilots, stand_in = board.crew(db, s)
     steps = ctx["run"]["steps"] if ctx["run"] else []
+    if ctx.get("mode") == "quote":
+        from app.services import freight
+        ctx["systems"] = freight.fountain_names(db, limit=500)          # offered as you type
     ctx.update(settings=s, hms=_hms, pct=_pct, short=_short, hull_presets=HULL_PRESETS, sim_kinds=SIM_KINDS, tiers=TIERS,
                map=board.map_payload(db, steps, pilots, stand_in, s), stand_in=stand_in,
                path=str(request.url.path) + (f"?{request.url.query}" if request.url.query else ""))
@@ -416,8 +419,13 @@ def setup_page(request: Request, db: Session = Depends(get_db)):
     return render(request, "hauling_v2_setup.html", page="setup", settings=s, groups=setup.groups(db),
                   tiers=setup.TIERS, names=setup.known_names(db), discord=setup.discord_users(db),
                   fleet=_fleet_rows(db, s), form=setup.pricing_form(s), quotes=setup.competitor_quotes(db),
-                  lists=setup.lists(db), hms=_hms, short=_short, low_under=fuel.low_under(db),
+                  lists=setup.lists(db), systems=_fountain(db), hms=_hms, short=_short, low_under=fuel.low_under(db),
                   link_ready=get_settings().link_ready)
+
+
+def _fountain(db: Session) -> list[str]:
+    from app.services import freight
+    return freight.fountain_names(db, limit=500)
 
 
 def _setup(anchor: str = "") -> RedirectResponse:
