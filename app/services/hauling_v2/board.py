@@ -663,5 +663,8 @@ def map_payload(db: Session, steps: list[dict], pilots: list[fleet.Pilot], stand
              for st in steps if st["kind"] == "jump" and st["from_id"] in idx and st["to_id"] in idx]
     where = [] if stand_in else [{"name": p.name, "hull": p.hull,
                                   "at": idx.get(p.system_id or home.system_id, idx[home.system_id])} for p in pilots]
+    for w in where:                                  # light-years from this hull to every system shown
+        here = systems[ids[w["at"]]]
+        w["ly"] = [round(jump.ly(here, systems[sid]), 1) for sid in ids]
     return {"nodes": nodes, "gates": gates, "jumps": jumps, "pilots": where, "schematic": schematic,
             "range": round(max((p.range_ly for p in pilots), default=10.0), 2), "home": idx[home.system_id]}

@@ -207,6 +207,7 @@ def test_map_lists_take_one_system_at_a_time_and_bot_replies_are_set_on_setup(cl
     assert dq.may_ask(db, 555, is_owner=False, public=True, link_ready=True).text == "Run /link first."
     assert dq.may_ask(db, 555, is_owner=False, public=False, link_ready=True).text == "Closed."
     assert customers.reply(db, "outside") == customers.DEFAULT_REPLIES["outside"]
+    assert '<details class="ore-drawer hv-fold" id="replies">' in page
     assert customers.default_block_message(db) == "No quotes here." and 'value="Run /link first."' in page
 
 

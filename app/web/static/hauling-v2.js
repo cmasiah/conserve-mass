@@ -106,21 +106,21 @@
     }
     const stops = new Set(M.jumps.flatMap(j => [j.a, j.b]));
     M.nodes.forEach((n, i) => {
-      if (has(n, 't')) el('circle', { r: 6 }, mark('m-tether', n));
-      if (has(n, 'k')) el('circle', { r: 8.5 }, mark('m-kick', n));
+      if (has(n, 't')) el('circle', { r: 10 }, mark('m-tether', n));
+      if (has(n, 'k')) el('circle', { r: 13 }, mark('m-kick', n));
       if (has(n, 'j') || has(n, 'i')) {
         const g = mark('m-jam', n);
-        if (has(n, 'i')) el('circle', { r: 9 }, g);
+        if (has(n, 'i')) el('circle', { r: 12 }, g);
         el('path', { d: 'M-4 -4L4 4M-4 4L4 -4' }, g);
       }
       if (has(n, 'h') || has(n, 'o')) {
         const g = mark('m-hub' + (has(n, 'o') ? ' is-home' : ''), n);
-        el('rect', { x: -4.5, y: -4.5, width: 9, height: 9, transform: 'rotate(45)' }, g);
-        el('text', { x: 9, y: 3.5 }, g).textContent = n.n;
+        el('rect', { x: -6.5, y: -6.5, width: 13, height: 13, transform: 'rotate(45)' }, g);
+        el('text', { x: 14, y: 3.5 }, g).textContent = n.n;
       } else if (stops.has(i)) {
         const g = mark('m-stop', n);
-        el('circle', { r: 3.5 }, g);
-        el('text', { x: 8, y: 3.5 }, g).textContent = n.n;
+        el('circle', { r: 7 }, g);
+        el('text', { x: 12, y: 3.5 }, g).textContent = n.n;
       }
     });
     nameG = el('g', { class: 'm-name' }, overG);
@@ -154,7 +154,7 @@
       L.c = curve(S(M.nodes[L.j.a]), S(M.nodes[L.j.b]));
       L.path.setAttribute('d', `M${L.c[0][0]} ${L.c[0][1]}Q${L.c[1][0]} ${L.c[1][1]} ${L.c[2][0]} ${L.c[2][1]}`);
       const mid = along(L.c, 0.5);
-      L.num.setAttribute('x', mid[0]); L.num.setAttribute('y', mid[1] + 3.5);
+      L.num.setAttribute('x', mid[0]); L.num.setAttribute('y', mid[1] + 5.5);
       const done = ticks.has(L.j.n);
       if (!done && !nextLeg) nextLeg = L;
       L.path.classList.toggle('is-done', done); L.num.classList.toggle('is-done', done);
@@ -188,7 +188,7 @@
       seen.push([n, s]);
       if (seen.length > 140) return void (nameG.textContent = '');     // zoomed too far out to read
     }
-    for (const [n, s] of seen) el('text', { x: s[0] + 6, y: s[1] + 3 }, nameG).textContent = n.n;
+    for (const [n, s] of seen) el('text', { x: s[0] + 9, y: s[1] + 3 }, nameG).textContent = n.n;
   }
 
   function frame(now) {                                   // the ship flies the next leg, a cyno lights where it lands
@@ -219,6 +219,22 @@
     for (const n of M ? M.nodes : []) { const s = S(n), d = (s[0] - px) ** 2 + (s[1] - py) ** 2; if (d < bd) { bd = d; best = n; } }
     return best;
   }
+  // Simulating a courier: a click on a system fills From, then To, then replaces them in turn.
+  const simField = name => root.querySelector(`.hv-simform input[name="${name}"][list]`);
+  let fillTurn = 'frm';
+  function setField(name, value) {
+    const f = simField(name);
+    if (!f) return false;
+    f.value = value;
+    f.classList.add('is-set'); setTimeout(() => f.classList.remove('is-set'), 900);
+    fillTurn = name === 'frm' ? 'to' : 'frm';
+    return true;
+  }
+  function fillFrom(value) {
+    const a = simField('frm'), b = simField('to');
+    if (!a || !b) return false;
+    return setField(!a.value.trim() ? 'frm' : !b.value.trim() ? 'to' : fillTurn, value);
+  }
   const local = e => { const r = box.getBoundingClientRect(); return [e.clientX - r.left, e.clientY - r.top]; };
 
   function zoomAt(px, py, f) {
@@ -248,8 +264,11 @@
     if (!n) { tip.hidden = true; return; }
     const tags = [has(n, 'o') ? 'HOME' : has(n, 'h') ? 'HUB' : '', has(n, 't') ? 'TETHER' : '', has(n, 'k') ? 'KICK-OUT' : '',
                   has(n, 'i') ? 'INCURSION' : has(n, 'j') ? 'JAMMED' : ''].filter(Boolean);
-    tip.textContent = [n.n, n.s.toFixed(1)].concat(tags).join(' · ');
-    tip.style.left = Math.min(x + 12, W - 150) + 'px'; tip.style.top = (y + 14) + 'px';
+    const i = M.nodes.indexOf(n);                          // how far each hull is from here, nearest first
+    const far = M.pilots.filter(p => p.ly).map(p => [p.ly[i], p.name]).sort((a, b) => a[0] - b[0])
+      .map(([ly, name]) => `${name} · ${ly ? ly.toFixed(1) + ' LY' : 'here'}${ly > M.range ? ' · out of range' : ''}`);
+    tip.textContent = [[n.n, n.s.toFixed(1)].concat(tags).join(' · ')].concat(far).join('\n');
+    tip.style.left = Math.min(x + 12, W - 230) + 'px'; tip.style.top = (y + 14) + 'px';
     tip.hidden = false;
   });
   const drop = e => {
@@ -258,6 +277,7 @@
     if (moved || e.type !== 'pointerup') return;
     const [x, y] = local(e), n = nearest(x, y, 12);          // a click on a stop focuses its step
     if (!n) return;
+    if (fillFrom(n.n)) return;
     const i = M.nodes.indexOf(n), L = legs.find(l => l.j.b === i && !ticks.has(l.j.n)) || legs.find(l => l.j.b === i || l.j.a === i);
     if (L) setFocus(L.j.n, true);
   };
@@ -271,6 +291,11 @@
     tip.hidden = true;
     menu.querySelector('.hv-menu-name').textContent = n.n;
     menu.dataset.id = n.id;
+    const courier = !!(simField('frm') && simField('to'));
+    menu.querySelector('[data-act="from"]').hidden = menu.querySelector('[data-act="to"]').hidden = !courier;
+    menu.dataset.name = n.n;
+    const jamBtn = menu.querySelector('[data-act="jam"]');
+    jamBtn.textContent = 'Mark jammed'; jamBtn.classList.remove('is-ask');
     menu.querySelector('[data-act="jam"]').hidden = has(n, 'j') || has(n, 'i');
     menu.querySelector('[data-act="clear"]').hidden = !has(n, 'j');
     menu.querySelector('[data-act="avoid"]').hidden = !(M.jumps.length) || state.avoid.includes(String(n.id));
@@ -280,8 +305,13 @@
   menu.addEventListener('click', e => {
     const b = e.target.closest('button');
     if (!b) return;
+    if (b.dataset.act === 'jam' && !b.classList.contains('is-ask')) {     // asked once before it reroutes everything
+      b.classList.add('is-ask'); b.textContent = `Jam ${menu.dataset.name}?`;
+      return;
+    }
     menu.hidden = true;
     const id = menu.dataset.id;
+    if (b.dataset.act === 'from' || b.dataset.act === 'to') return void setField(b.dataset.act === 'from' ? 'frm' : 'to', menu.dataset.name);
     if (b.dataset.act === 'avoid') { state.avoid.push(id); return reload(); }
     jamForm.elements.system_id.value = id;
     jamForm.elements.on.value = b.dataset.act === 'jam' ? '1' : '0';
@@ -380,6 +410,15 @@
     if (pick('[data-close]')) { drawer.hidden = true; return; }
     if (pick('.hv-tickbox, form, button, a, summary, select, input')) return;
     if ((b = pick('.hv-step'))) setFocus(Number(b.dataset.step), false);
+  });
+  root.addEventListener('submit', e => {                  // "Mark jammed" on a step asks once
+    const f = e.target.closest('form[data-confirm]');
+    if (!f || f.dataset.asked) return;
+    e.preventDefault();
+    f.dataset.asked = '1';
+    const b = f.querySelector('button');
+    const old = b.textContent; b.textContent = f.dataset.confirm; b.classList.add('is-ask');
+    setTimeout(() => { delete f.dataset.asked; b.textContent = old; b.classList.remove('is-ask'); }, 4000);
   });
   root.addEventListener('mouseover', e => {
     const li = e.target.closest('.hv-step.hv-jump');
