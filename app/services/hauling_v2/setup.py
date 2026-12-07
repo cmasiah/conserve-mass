@@ -185,6 +185,9 @@ def save_group(db: Session, group: HaulCustomerGroup, form) -> None:
     discount = pricing.parse_amount(str(form.get("discount", "")).rstrip("%"))
     group.discount = min(0.9, max(0.0, (discount or 0.0) / 100))
     customers.set_group_block(db, group, bool(form.get("quotes_blocked")), str(form.get("block_message", "")))
+    raise_by = customers.parse_markup(str(form.get("markup", "")))
+    if raise_by is not None:
+        group.markup_min, group.markup_max = raise_by
 
 
 def discord_users(db: Session) -> list[HaulDiscordUser]:

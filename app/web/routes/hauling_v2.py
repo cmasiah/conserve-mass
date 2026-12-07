@@ -476,7 +476,7 @@ def setup_page(request: Request, db: Session = Depends(get_db)):
     return render(request, "hauling_v2_setup.html", page="setup", settings=s, groups=setup.groups(db),
                   tiers=setup.TIERS, names=setup.known_names(db), discord=setup.discord_users(db),
                   fleet=_fleet_rows(db, s), form=setup.pricing_form(s, _short(fuel.low_under(db))), quotes=setup.competitor_quotes(db),
-                  lists=setup.lists(db), systems=_fountain(db), hms=_hms, short=_short, low_under=fuel.low_under(db),
+                  lists=setup.lists(db), systems=_fountain(db), hms=_hms, short=_short, show_markup=customers.show_markup, low_under=fuel.low_under(db),
                   link_ready=get_settings().link_ready, jp=_jump_setup(db))
 
 
@@ -574,6 +574,21 @@ def discord_block(request: Request, csrf: str = Form(""), discord_user_id: str =
     customers.set_discord_block(db, int(discord_user_id), bool(blocked), message, name.strip() or None)
     db.commit()
     flash(request, "Quote block saved" if blocked else "Quote block lifted")
+    return _setup("discord")
+
+
+@router.post("/setup/discord/markup")
+def discord_markup(request: Request, csrf: str = Form(""), discord_user_id: str = Form(""), name: str = Form(""),
+                   markup: str = Form(""), db: Session = Depends(get_db)):
+    """Quote one Discord account at a quietly higher price ("30-80" = between 30% and 80% more; blank = stop)."""
+    require_csrf(request, csrf)
+    raise_by = customers.parse_markup(markup)
+    if not discord_user_id.strip().isdigit() or raise_by is None:
+        flash(request, "A Discord user ID is a long number; the range is typed like 30-80", "error")
+        return _setup("discord")
+    customers.set_discord_markup(db, int(discord_user_id), *raise_by, name.strip() or None)
+    db.commit()
+    flash(request, "Randomized quotes on" if raise_by[1] > 0 else "Randomized quotes off")
     return _setup("discord")
 
 

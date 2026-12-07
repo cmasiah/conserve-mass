@@ -63,6 +63,37 @@ def test_a_blocked_person_gets_their_message_instead_of_a_quote(served):
 
 # ------------------------------------------------------------------ what they are told
 
+def test_a_randomized_account_is_quoted_higher_and_nothing_in_the_reply_says_so(served):
+    db = served
+    from app.discord_bot import quote_embed
+    from app.models import HaulPriceSnapshot
+    from sqlalchemy import select
+    assert customers.parse_markup("30-80") == (0.3, 0.8) and customers.parse_markup("50%") == (0.5, 0.5)
+    assert customers.parse_markup("") == (0.0, 0.0) and customers.parse_markup("lots") is None
+    honest = _ask(db, MEMBER, record=False)
+    customers.set_discord_markup(db, MEMBER, 0.3, 0.8)
+    got, again = _ask(db, MEMBER), _ask(db, MEMBER, record=False)
+    extra = got.quote.price / honest.quote.price - 1
+    assert 0.3 <= extra <= 0.8 and got.quote.price == again.quote.price        # raised, and the same every time
+    bigger = _ask(db, MEMBER, volume="200k", record=False)
+    assert bigger.quote.price > honest.quote.price * 1.3                       # the same route keeps its raise at any size
+    other = _ask(db, MEMBER, pickup="B", record=False)
+    assert other.outcome == dq.QUOTE
+    assert got.label == honest.label and "andom" not in str(quote_embed(got).to_dict()) and "andom" not in str(got.lines)
+    assert dict(got.lines)["Reward"] == f"{got.quote.total:,.0f} ISK"
+    snap = db.scalars(select(HaulPriceSnapshot).order_by(HaulPriceSnapshot.id.desc())).first()
+    assert "randomized +" in snap.label                                        # the owner's record says what was done
+    assert _ask(db, OWNER, record=False).quote.price == honest.quote.price     # never the owner's own quotes
+    customers.set_discord_markup(db, MEMBER, 0.0, 0.0)
+    assert _ask(db, MEMBER, record=False).quote.price == honest.quote.price
+    # set on the customer group instead: every member's account inherits it
+    group = customers.create_group(db, name="Rival")
+    customers.link(db, group, "character", 9001, "Member")
+    group.markup_min, group.markup_max = 0.5, 0.5
+    db.flush()
+    assert _ask(db, MEMBER, record=False).quote.price == pytest.approx(honest.quote.price * 1.5, abs=1)
+
+
 def test_a_courier_quote_is_the_engines_price_and_says_nothing_private(served):
     db = served
     from app.discord_bot import private_embed, quote_embed

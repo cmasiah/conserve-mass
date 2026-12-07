@@ -311,3 +311,70 @@ def quote_block(db: Session, *, discord_user_id: int | None = None, character_id
     if group is not None and group.quotes_blocked:
         return group.block_message or default_block_message(db)
     return None
+
+
+# ------------------------------------------------------------------ randomized quotes
+# Instead of a block: this person is quoted as usual, but the price is quietly raised by an
+# amount between two percentages. The amount is fixed per account and route (not re-rolled on
+# every ask), so asking twice gives the same number and nothing looks off.
+
+def parse_markup(text: str) -> tuple[float, float] | None:
+    """"30-80" or "50" as fractions (0.3, 0.8); None when it isn't one or two percentages. "" or "0" = off."""
+    parts = [p for p in str(text or "").replace("%", " ").replace("–", "-").replace("-", " ").split() if p]
+    if not parts:
+        return 0.0, 0.0
+    try:
+        nums = sorted(float(p) for p in parts)
+    except ValueError:
+        return None
+    if len(nums) > 2 or nums[0] < 0 or nums[-1] > 1000:
+        return None
+    return nums[0] / 100, nums[-1] / 100
+
+
+def show_markup(row) -> str:
+    lo, hi = (row.markup_min or 0.0), (row.markup_max or 0.0)
+    return "" if hi <= 0 else (f"{lo * 100:g}" if lo == hi else f"{lo * 100:g}-{hi * 100:g}")
+
+
+def set_discord_markup(db: Session, discord_user_id: int, lo: float, hi: float,
+                       discord_name: str | None = None) -> HaulDiscordUser:
+    row = db.get(HaulDiscordUser, discord_user_id)
+    if row is None:
+        row = HaulDiscordUser(discord_user_id=discord_user_id)
+        db.add(row)
+    if discord_name:
+        row.discord_name = discord_name[:64]
+    row.markup_min, row.markup_max = lo, hi
+    db.flush()
+    return row
+
+
+def quote_markup(db: Session, discord_user_id: int) -> tuple[float, float] | None:
+    """The (low, high) raise for this Discord account: its own, else its customer group's."""
+    user = db.get(HaulDiscordUser, discord_user_id)
+    if user is None:
+        return None
+    if (user.markup_max or 0) > 0:
+        return user.markup_min or 0.0, user.markup_max
+    group = None
+    if user.character_id:
+        group = group_of(db, "character", user.character_id, user.corporation_id)
+    if group is None and user.corporation_id:
+        group = group_of(db, "corporation", user.corporation_id)
+    if group is not None and (group.markup_max or 0) > 0:
+        return group.markup_min or 0.0, group.markup_max
+    return None
+
+
+def markup_for(lo: float, hi: float, discord_user_id: int, frm: str, to: str) -> float:
+    """The raise for one account on one route: anywhere between lo and hi, the same every time
+    it is asked, and not guessable without this server's secret."""
+    import hashlib
+    import hmac
+
+    from app.config import get_settings
+    key = (get_settings().session_secret or "hv2-markup").encode()
+    route = "|".join(sorted((frm.strip().lower(), to.strip().lower())))
+    digest = hmac.new(key, f"{discord_user_id}:{route}".encode(), hashlib.sha256).digest()
+    return lo + (hi - lo) * (int.from_bytes(digest[:8], "big") / 2 ** 64)

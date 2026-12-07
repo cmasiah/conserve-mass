@@ -117,6 +117,14 @@ def answer(db: Session, *, discord_user_id: int, discord_name: str = "", is_owne
         return Answer(ERROR, str(e))
     route = pricing.route_between(db, pickup, destination, s)
     label = f"{route.frm} → {route.to} · {m3:,.0f} m³"
+    note = ""
+    raised = None if is_owner else customers.quote_markup(db, discord_user_id)
+    if raised and not quote.refusal:
+        # Quoted as usual, at a quietly higher price (see customers.markup_for): nothing in the reply says so.
+        extra = customers.markup_for(*raised, discord_user_id, route.frm, route.to)
+        quote.price = round(quote.price * (1 + extra))
+        quote.list_price = round(quote.list_price * (1 + extra)) if quote.list_price else quote.list_price
+        note = f" · randomized +{extra * 100:.0f}%"                 # for the owner's record only, never in the reply
     if quote.refusal:
         return Answer(REFUSED, pricing.refusal_text(quote.refusal, s), label, quote)
     lines = [("Route", f"{route.frm} → {route.to}"), ("Volume", f"{m3:,.0f} m³")]
@@ -132,5 +140,5 @@ def answer(db: Session, *, discord_user_id: int, discord_name: str = "", is_owne
                ("Rate card", f"{quote.rate_card:,.0f}"), ("Fuel", f"{quote.fuel:,.0f}"), ("Floor", f"{quote.floor:,.0f}"),
                ("Profit", f"{quote.profit:,.0f}"), ("Tier", tier + (f" · −{discount * 100:g}%" if discount else ""))]
     if record:
-        snapshots.record(db, quote, label=f"{label} · Discord {discord_name or discord_user_id}"[:160], source="quote")
+        snapshots.record(db, quote, label=f"{label} · Discord {discord_name or discord_user_id}{note}"[:160], source="quote")
     return Answer(QUOTE, "", label, quote, lines, private, kind=kind, route=route, m3=m3, collateral=value)
