@@ -402,10 +402,9 @@ def save_settings(db, s: Settings) -> None:
 
 
 def saved_competitor_quotes(db) -> dict:
-    """Real quotes on file, by route. (Until the competitor table lands these are the
-    built-in ones plus those saved from the Quote page.)"""
-    from app.services import jf_pricing
-    return jf_pricing.route_fee_map(db)
+    """Real quotes on file, by route (the newest for each), from the competitor table."""
+    from app.services.hauling_v2 import competitors
+    return competitors.saved_map(db)
 
 
 def route_between(db, frm: str, to: str, s: Settings = DEFAULTS) -> Route | None:

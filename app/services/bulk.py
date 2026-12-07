@@ -340,7 +340,8 @@ def store_items(db: Session, contract_id: int, rows: list[dict]) -> None:
         db.add(ContractItem(record_id=r["record_id"], contract_id=contract_id,
                             type_id=r["type_id"], quantity=qty if qty > 0 else 1,
                             is_included=r.get("is_included", True),
-                            is_bpc=r.get("raw_quantity") == -2))
+                            is_bpc=r.get("raw_quantity") == -2,
+                            is_singleton=r.get("is_singleton")))
 
 
 # ------------------------------------------------------------------ after each sync
