@@ -72,7 +72,9 @@ def test_a_bulk_quote_shows_each_load_the_handling_and_the_floor():
     q = pricing.bulk_quote(pick, 20_000_000, saved={pricing._rk("B", "C-N4OD"): 40_000_000}, s=S)
     why = pricing.explain(q)
     labels = [r["label"] for r in why["rows"]]
-    assert labels[0].startswith("Load 1") and "Bulk handling" in labels and "Floor" in labels
+    assert "Bulk handling" in labels and "Floor" in labels
+    assert len(why["loads"]) == len(q.loads) and sum(ld["you"] for ld in why["loads"]) == pytest.approx(q.target)
+    assert why["model"]["formula"] and why["model"]["loads"][0] == [q.loads[0]["competitor"], q.loads[0]["step"]]
     assert why["rows"][-1]["amount"] == pytest.approx(q.price)
 
 

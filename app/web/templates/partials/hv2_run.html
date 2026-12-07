@@ -8,6 +8,7 @@
       <span><i>Fuel</i><b class="num">{{ run.isk | isk }}</b></span>
       <span><i>LY</i><b class="num">{{ '{:,.1f}'.format(run.ly) }}</b></span>
       <span><i>Cynos</i><b class="num">{{ run.cyno_lights }}</b></span>
+      {% if run.cyno_systems %}<span><i>Cyno systems</i><b class="num">{{ run.cyno_systems }}</b></span>{% endif %}
       {% if run.loads %}<span><i>Loads</i><b class="num">{{ run.loads }}</b></span>{% endif %}
       {% if run.saving >= 1000000 %}<span><i>Paired saves</i><b class="num pos">{{ run.saving | isk }}</b></span>{% endif %}
     </div>
@@ -20,6 +21,7 @@
     <div class="hv-price">
       <span class="k-l">{{ 'Engine price' if sim.job is defined else 'Your price' }}</span>
       <span class="k-v">{% if q.refusal %}—{% else %}{{ '{:,.0f}'.format(q.you) }}{% endif %}</span>
+      {% if not q.refusal and q.you_m3 %}<span class="hv-per num">{{ q.you_m3 | per_m3 }}</span>{% endif %}
       <span class="hv-pills"><i class="hv-pill hv-pill-rule">{{ RULES.get(q.rule, q.rule) }}</i>
         {% if q.loads > 1 %}<i class="hv-pill">{{ q.loads }} LOADS</i>{% elif q.load_class %}<i class="hv-pill">CLASS {{ q.load_class }}</i>{% endif %}
         {% for f in q.flags %}<i class="hv-pill hv-pill-cap">{{ f | replace('_', ' ') }}</i>{% endfor %}
@@ -28,32 +30,16 @@
     </div>
     {% if q.refusal %}<span class="hv-err">{{ q.refusal }}</span>{% else %}
     <dl class="hv-strip3">
-      {% if q.paid %}<div><dt>Charged</dt><dd class="num">{{ q.paid | isk }} <b class="{{ 'neg' if q.vs_quote < 0 else 'pos' }}">{{ pct(q.vs_quote) }}</b></dd></div>{% endif %}
-      <div><dt>Competitor · {{ q.competitor_source }}</dt><dd class="num">{{ q.competitor | isk }} <b class="dim">{{ pct(q.vs_competitor) }}</b></dd></div>
-      <div><dt>Rate card</dt><dd class="num">{{ q.rate_card | isk }} <b class="dim">{{ pct(q.vs_rate_card) }}</b></dd></div>
-      {% if q.you_m3 %}<div><dt>Isk / m³ · you</dt><dd class="num">{{ '{:,.0f}'.format(q.you_m3) }}</dd></div>
-      {% if q.paid_m3 %}<div><dt>Isk / m³ · charged</dt><dd class="num">{{ '{:,.0f}'.format(q.paid_m3) }}</dd></div>{% endif %}
-      {% if q.competitor_m3 %}<div><dt>Isk / m³ · them</dt><dd class="num">{{ '{:,.0f}'.format(q.competitor_m3) }}</dd></div>{% endif %}{% endif %}
-      <div><dt>Fuel</dt><dd class="num">{{ q.fuel | isk }}</dd></div>
+      {% if q.paid %}<div><dt>Charged</dt><dd class="num">{{ q.paid | isk }} <b class="{{ 'neg' if q.vs_quote < 0 else 'pos' }}">{{ pct(q.vs_quote) }}</b><em class="per">{{ q.paid_m3 | per_m3 }}</em></dd></div>{% endif %}
+      <div><dt>Competitor · {{ q.competitor_source }}</dt><dd class="num">{{ q.competitor | isk }} <b class="dim">{{ pct(q.vs_competitor) }}</b><em class="per">{{ q.competitor_m3 | per_m3 }}</em></dd></div>
+      <div><dt>Rate card</dt><dd class="num">{{ q.rate_card | isk }} <b class="dim">{{ pct(q.vs_rate_card) }}</b><em class="per">{{ q.rate_card_m3 | per_m3 }}</em></dd></div>
+      <div><dt>Fuel</dt><dd class="num">{{ q.fuel | isk }}<em class="per">{{ q.fuel_m3 | per_m3 }}</em></dd></div>
       <div><dt>Floor</dt><dd class="num">{{ q.floor | isk }}</dd></div>
       <div><dt>Profit</dt><dd class="num {{ 'pos' if q.profit >= 0 else 'neg' }}">{{ q.profit | isk }}</dd></div>
       {% if sim.booked is defined and sim.booked %}<div><dt>Fuel booked</dt><dd class="num">{{ sim.booked | isk }}</dd></div>{% endif %}
     </dl>
-    {% if q.why and q.why.rows %}
-    <details class="hv-why">
-      <summary>Why this price</summary>
-      {% if q.why.verdict %}<div class="hv-why-v">{{ q.why.verdict }}</div>{% endif %}
-      <table class="hv-why-t" data-nosort>
-        <tbody>
-        {% for r in q.why.rows %}
-          <tr class="{{ 'is-final' if r.final }}"><th>{{ r.label }}</th><td class="op">{{ r.op }}</td><td class="num">{{ '{:,.0f}'.format(r.amount) }}</td>
-            <td class="note">{{ r.note }}{% if r.lever %}<i class="lever">{{ r.lever }}</i>{% endif %}</td></tr>
-        {% endfor %}
-        </tbody>
-      </table>
-    </details>
-    {% endif %}
     <div class="hv-acts">
+      {% include "partials/hv2_why.html" %}
       {% if sim.sim %}
       <form method="post" action="/hauling-v2/sim/save"><input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="sim" value="{{ sim.sim | tojson | forceescape }}"><input type="hidden" name="back" value="{{ back }}">
         <button type="submit" class="ore-chip">Save</button></form>

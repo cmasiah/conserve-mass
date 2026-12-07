@@ -217,6 +217,7 @@ def _finish_run(db: Session, run: dict) -> dict:
                          for t, n in sorted(run["isotopes"].items())]
     run["avoid"] = [(i, m.name) for i, m in ((i, db.get(MapSystem, i)) for i in run["avoid_ids"]) if m]
     run["jumps"] = sum(1 for st in run["steps"] if st["kind"] == "jump")
+    run["cyno_systems"] = len({st["to_id"] for st in run["steps"] if st["kind"] == "jump"})
     # what each hull burns on this run, next to what it has aboard
     run["fuel_need"] = fuel.needs(run, {} if run["stand_in"] else fuel.aboard(db, run["pilots"]))
     return run
@@ -351,7 +352,8 @@ def _strip(quote: pricing.Quote, paid: float | None = None) -> dict:
             "flags": list(quote.flags), "refusal": pricing.refusal_text(quote.refusal) if quote.refusal else "", "loads": len(quote.loads) or 1,
             "load_class": quote.load_class, "m3": quote.m3,
             "you_m3": _per_m3(quote.total, quote.m3), "competitor_m3": _per_m3(quote.competitor, quote.m3),
-            "paid_m3": _per_m3(paid, quote.m3), "why": pricing.explain(quote)}
+            "paid_m3": _per_m3(paid, quote.m3), "rate_card_m3": _per_m3(quote.rate_card, quote.m3),
+            "fuel_m3": _per_m3(quote.fuel, quote.m3), "why": pricing.explain(quote)}
 
 
 def _per_m3(isk: float | None, m3: float) -> float | None:

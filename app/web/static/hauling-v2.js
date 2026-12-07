@@ -466,3 +466,44 @@
   // pilot positions, fatigue and incursions refresh behind the page; the next load shows them
   fetch('/hauling-v2/live', { headers: { 'X-Requested-With': 'fetch' } }).catch(() => {});
 })();
+
+// Why this price: a pop-out with the steps, the loads and a what-if on the same formula the engine uses.
+(() => {
+  const fmt = n => Math.round(n).toLocaleString('en-US');
+  const pct = x => (x >= 0 ? '+' : '−') + Math.abs(x * 100).toFixed(1) + '%';
+  function recalc(dlg) {
+    const m = JSON.parse(dlg.dataset.whatif || '{}');
+    const inp = k => dlg.querySelector(`[data-wi="${k}"]`);
+    const out = (k, v, cls) => { const el = dlg.querySelector(`[data-wo="${k}"]`); if (!el) return; el.textContent = v; if (cls !== undefined) el.className = 'num ' + cls; };
+    const flat = parseFloat(inp('flat').value);
+    let price = m.price, floored = false;
+    if (flat >= 0 && inp('flat').value !== '') price = flat * m.m3;
+    else if (m.formula) {
+      const u = (parseFloat(inp('undercut').value) || 0) / 100;
+      const h = inp('handling') ? (parseFloat(inp('handling').value) || 0) / 100 : 0;
+      const steps = inp('steps').value === '1';
+      let t = m.loads.reduce((a, [c, st]) => a + c * (1 - u) * (1 + (steps ? st : 0)), 0) * (1 + h);
+      if (t < m.floor) { t = m.floor; floored = true; }
+      price = m.discount ? Math.max(m.floor, t * (1 - m.discount)) : t;
+    }
+    const total = price + (m.fee || 0), now = m.price + (m.fee || 0), profit = total - m.fuel;
+    out('price', fmt(total)); out('per', m.m3 ? fmt(total / m.m3) + '/m³' : '');
+    out('vs', m.competitor ? pct(total / m.competitor - 1) : '—');
+    out('delta', (total >= now ? '+' : '−') + fmt(Math.abs(total - now)), total >= now ? 'pos' : 'neg');
+    out('profit', fmt(profit), profit >= 0 ? 'pos' : 'neg'); out('margin', total ? pct(profit / total).replace('+', '') + ' of price' : '');
+    dlg.querySelector('[data-wo="floor"]').hidden = !floored;
+    dlg.querySelector('[data-wo="loss"]').hidden = profit >= 0;
+  }
+  document.addEventListener('click', e => {
+    const open = e.target.closest('[data-why]');
+    if (open) { const d = open.parentElement.querySelector('dialog.hv-why-dlg'); if (d) { d.showModal(); recalc(d); } return; }
+    const dlg = e.target.closest('dialog.hv-why-dlg');
+    if (!dlg) return;
+    if (e.target.closest('[data-why-close]') || e.target === dlg) return dlg.close();      // the X, or the backdrop
+    if (e.target.closest('[data-wi-reset]')) {
+      dlg.querySelectorAll('[data-wi]').forEach(i => { i.value = i.defaultValue ?? i.value; if (i.tagName === 'SELECT') i.value = '1'; });
+      recalc(dlg);
+    }
+  });
+  document.addEventListener('input', e => { const d = e.target.closest('dialog.hv-why-dlg'); if (d) recalc(d); });
+})();

@@ -331,16 +331,28 @@
 .ore-hud .hv-link-box .hv-linked { font-size: 1.9rem; padding: .15rem 1.1rem; letter-spacing: .18em; }
 .ore-hud .hv-link-box .hv-close { color: var(--steel); font-size: .82rem; margin-top: .4rem; }
 
-/* Why this price: the steps from the competitor to the final price */
-.ore-hud .hv-why { margin: .6rem 0 0; }
-.ore-hud .hv-why > summary { cursor: pointer; font-family: "Rajdhani", sans-serif; text-transform: uppercase; letter-spacing: .1em; font-size: .75rem; font-weight: 600; color: var(--steel); }
-.ore-hud .hv-why-v { margin: .4rem 0 .3rem; color: var(--steel); font-size: .85rem; }
-.ore-hud .hv-why-t { width: 100%; border-collapse: collapse; font-size: .82rem; }
-.ore-hud .hv-why-t th { text-align: left; font-weight: 500; padding: .22rem .5rem .22rem 0; white-space: nowrap; }
-.ore-hud .hv-why-t td { padding: .22rem .5rem; vertical-align: top; }
-.ore-hud .hv-why-t td.op { color: var(--steel); text-align: right; white-space: nowrap; }
-.ore-hud .hv-why-t td.num { text-align: right; white-space: nowrap; }
-.ore-hud .hv-why-t td.note { color: var(--steel); }
-.ore-hud .hv-why-t tr.is-final th, .ore-hud .hv-why-t tr.is-final td.num { font-weight: 700; }
-.ore-hud .hv-why-t tr + tr th, .ore-hud .hv-why-t tr + tr td { border-top: 1px solid rgba(255,255,255,.06); }
-.ore-hud .hv-why-t .lever { display: inline-block; margin-left: .5rem; padding: 0 .35rem; border: 1px solid currentColor; border-radius: 2px; font-style: normal; font-size: .68rem; letter-spacing: .06em; text-transform: uppercase; opacity: .75; }
+/* Why this price: a pop-out with the steps, the loads and a what-if */
+.ore-hud .hv-per { align-self: baseline; color: var(--steel); font-size: .85rem; }
+.ore-hud .hv-strip3 dd em.per { display: block; font-style: normal; color: var(--steel); font-size: .74rem; }
+.ore-hud .hv-why-dlg { width: min(1040px, 94vw); max-height: 90vh; padding: 1rem 1.2rem 1.2rem; overflow-y: auto; background: var(--panel); color: var(--bone); border: 1px solid var(--amber); border-radius: 2px; }
+.ore-hud .hv-why-dlg::backdrop { background: rgba(0, 0, 0, .6); }
+.ore-hud .hv-why-dlg > header { display: flex; align-items: center; justify-content: space-between; margin-bottom: .5rem; }
+.ore-hud .hv-why-dlg h3, .ore-hud .hv-why-dlg h4 { margin: 0; font-family: "Rajdhani", sans-serif; text-transform: uppercase; letter-spacing: .1em; font-weight: 600; }
+.ore-hud .hv-why-dlg h3 { font-size: 1rem; color: var(--amber); }
+.ore-hud .hv-why-dlg h4 { margin: 1rem 0 .4rem; font-size: .78rem; color: var(--steel); }
+.ore-hud .hv-why-v { margin: 0 0 .6rem; color: var(--steel); font-size: .88rem; }
+.ore-hud .hv-why-cmp { display: flex; flex-wrap: wrap; gap: .5rem 1.6rem; margin: 0 0 .8rem; }
+.ore-hud .hv-why-cmp span { display: flex; flex-direction: column; }
+.ore-hud .hv-why-cmp i { font-family: "Rajdhani", sans-serif; font-style: normal; text-transform: uppercase; letter-spacing: .1em; color: var(--steel); font-size: .7rem; font-weight: 600; }
+.ore-hud .hv-why-cmp b { font-weight: 500; font-size: 1.05rem; }
+.ore-hud .hv-why-cmp em { font-style: normal; color: var(--steel); font-size: .78rem; }
+.ore-hud .hv-why-cmp b.pos { color: var(--green, #6fbf73); }
+.ore-hud .hv-why-cmp b.neg { color: var(--red); }
+.ore-hud .hv-why-t th { text-align: left; font-weight: 500; white-space: nowrap; }
+.ore-hud .hv-why-t td.op, .ore-hud .hv-why-t td.note { color: var(--steel); }
+.ore-hud .hv-why-t tr.is-final th, .ore-hud .hv-why-t tr.is-final td.num { font-weight: 700; color: var(--amber); }
+.ore-hud .hv-why-t .lever { padding: 0 .35rem; border: 1px solid var(--line); border-radius: 2px; font-style: normal; font-size: .68rem; letter-spacing: .06em; text-transform: uppercase; color: var(--steel); white-space: nowrap; }
+.ore-hud .hv-why-scroll { max-height: 38vh; overflow: auto; }
+.ore-hud .hv-whatif { display: flex; flex-wrap: wrap; align-items: end; gap: .6rem 1rem; margin-bottom: .8rem; }
+.ore-hud .hv-whatif label { display: flex; flex-direction: column; gap: .15rem; font-family: "Rajdhani", sans-serif; text-transform: uppercase; letter-spacing: .1em; color: var(--steel); font-size: .7rem; font-weight: 600; }
+.ore-hud .hv-whatif input, .ore-hud .hv-whatif select { width: 7rem; }
