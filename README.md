@@ -130,6 +130,10 @@ The previous dashboard is now **Hauling Services → Dashboard** (`/hauling`).
 - **Fuel:** each pilot's pill shows the isotopes aboard its hull, in red when under your limit (100,000 by default; a Discord ping can be switched on or off under Notifications). Click a pill for the Fuel panel: range left, isotopes burnt in 7 and 30 days, days left at that rate, and every spare stack on any linked character or corp with where it sits. A planned run says what each hull burns and warns when it is short. All of it comes from the regular asset sync.
 - **Quote & Simulate:** price a courier or a bulk job from a route, from pickup lines or from pasted items; save it, pin it to the Board as expected work, or copy it for Discord. Old bulk jobs can be re-priced with today's rules.
 
+- **Ledger** (`/hauling-v2/ledger`): every finished courier and paid bulk job, and every saved quote, with what was paid next to the competitor's price and the rate card, the fuel and the profit. Each job is frozen once when it finishes and never recalculated. Totals for 30 days, 90 days or everything.
+- **Setup** (`/hauling-v2/setup`): customers (link a main, its alts and an alt corp into one; trust, price tier, discount, no-quote message), Discord accounts that get a message instead of a quote, the detected fleet, every pricing value, competitor quotes, and the tether, kick-out and jammed lists.
+- **Live jump fatigue** needs one more ESI scope, `esi-characters.read_fatigue.v1`. Tick it on your EVE developer application first, then use **Re-link for fatigue** beside each pilot on the Setup page. It is never asked for otherwise, because a scope that isn't ticked on the application makes sign-in fail.
+
 The current hauling pages keep working unchanged until the new screen replaces them.
 
 ## Industry

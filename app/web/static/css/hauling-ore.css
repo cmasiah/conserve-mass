@@ -200,3 +200,35 @@
 .ore-hud.hv .hv-pill-btn:hover, .ore-hud.hv button.hv-pill-cap:hover { background: none !important; border-color: var(--red) !important; color: var(--red) !important; }
 .ore-hud.hv .hv-menu button:hover { border-color: transparent !important; }
 .ore-hud.hv button.hv-pilot:hover { background: var(--panel) !important; border-color: var(--amber) !important; color: var(--bone) !important; }
+
+/* Ledger and Setup: ordinary pages in the same look */
+.ore-hud.hv-page { display: flex; flex-direction: column; gap: .8rem; }
+.ore-hud.hv-page > .ore-head, .ore-hud.hv-page > .ore-presets, .ore-hud.hv-page > .ore-kpis { margin-bottom: 0; }
+.ore-hud .hv-kpis-6 { grid-template-columns: repeat(6, 1fr); }
+.ore-hud .hv-kpis-6 .k-v small { display: block; margin: .1rem 0 0; }
+.ore-hud .hv-src { font-style: normal; color: var(--steel); font-size: .7rem; margin-left: .25rem; }
+.ore-hud .hv-row { display: flex; flex-wrap: wrap; gap: .5rem .7rem; align-items: flex-end; margin: 0 0 .6rem; }
+.ore-hud .hv-row .ore-f { min-width: 8rem; flex: 0 1 11rem; }
+.ore-hud .hv-row .ore-f-wide { flex: 1 1 14rem; min-width: 12rem; }
+.ore-hud .hv-row .hv-f-s { flex: 0 1 6rem; min-width: 5rem; }
+.ore-hud .hv-row input, .ore-hud .hv-row select, .ore-hud .hv-grid input, .ore-hud .hv-grid textarea { width: 100%; }
+.ore-hud .hv-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(13rem, 1fr)); gap: .6rem .8rem; margin: 0 0 .7rem; }
+.ore-hud .hv-span2 { grid-column: span 2; }
+.ore-hud .hv-custs { display: grid; grid-template-columns: repeat(auto-fill, minmax(24rem, 1fr)); gap: .6rem; }
+.ore-hud .hv-cust { padding: .65rem .75rem; background: var(--canvas); border: 1px solid var(--line); border-radius: 2px; scroll-margin-top: 1rem; }
+.ore-hud .hv-cust:target { border-color: var(--amber); }
+.ore-hud .hv-cust header { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: .3rem .6rem; margin-bottom: .5rem; }
+.ore-hud .hv-cust h3 { margin: 0; color: var(--bone); font-size: 1rem; }
+.ore-hud .hv-cust header .hv-pills { margin: 0; }
+.ore-hud .hv-cust .hv-row:last-child { margin-bottom: 0; }
+.ore-hud .hv-members { display: flex; flex-wrap: wrap; gap: .3rem; margin: 0 0 .6rem; }
+.ore-hud .hv-members form { margin: 0; display: inline-flex; }
+.ore-hud .hv-members .hv-pill-btn { opacity: 1; }
+.ore-hud a.hv-pill { text-decoration: none; }
+.ore-hud .ore-t td form { margin: 0; }
+.ore-hud .ore-panel { scroll-margin-top: 1rem; }
+.ore-hud .ore-panel h2 .ore-tag { font-size: .8rem; }
+@media (max-width: 1100px) { .ore-hud .hv-kpis-6 { grid-template-columns: repeat(3, 1fr); } }
+.ore-hud .hv-row .hv-check input, .ore-hud .hv-grid .hv-check input { width: 1rem; flex: 0 0 1rem; }
+.ore-hud .hv-check span { white-space: nowrap; }
+.ore-hud .hv-row .hv-check { margin-right: .6rem; padding-bottom: .1rem; }

@@ -7,10 +7,7 @@
   <header class="ore-head">
     <h1>Hauling Command Center</h1>
     <span class="ore-sub">{{ settings.home }} · v2</span>
-    <nav class="hv-modes" aria-label="Mode">
-      <a class="ore-preset small" href="/hauling-v2" aria-pressed="{{ 'true' if mode == 'board' else 'false' }}">Board</a>
-      <a class="ore-preset small" href="/hauling-v2?mode=quote" aria-pressed="{{ 'true' if mode == 'quote' else 'false' }}">Quote &amp; Simulate</a>
-    </nav>
+    {% set page = mode %}{% include "partials/hv2_nav.html" %}
   </header>
 
   <section class="hv-top">

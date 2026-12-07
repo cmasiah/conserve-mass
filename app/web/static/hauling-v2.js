@@ -390,4 +390,6 @@
   document.addEventListener('pointerdown', e => { if (!menu.hidden && !e.target.closest('.hv-menu')) menu.hidden = true; });
 
   initRun();
+  // pilot positions, fatigue and incursions refresh behind the page; the next load shows them
+  fetch('/hauling-v2/live', { headers: { 'X-Requested-With': 'fetch' } }).catch(() => {});
 })();

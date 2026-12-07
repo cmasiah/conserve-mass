@@ -14,7 +14,7 @@ CONTAINERS = (".dock-card", ".dock-head", ".proj-item", ".kpi", ".kpi-pl", ".car
               ".proj-panel", ".st-bub", ".fresh-bar", ".haul-src", ".shop-secs", ".stock-row", "button", ".btn",
               # ORE pages (Command Center)
               ".ore-kpi", ".ore-head", ".hv-pilot", ".hv-card", ".hv-quote", ".hv-steps li", ".hv-map-bar", ".hv-run-head",
-              ".hv-book", ".hv-simform", ".hv-top", ".hv-facts")
+              ".hv-book", ".hv-simform", ".hv-top", ".hv-facts", ".hv-cust", ".hv-row", ".hv-grid")
 
 JS = """(sel) => {
   const out = [];

@@ -1,0 +1,73 @@
+{% extends "base.html" %}
+{% block title %}Ledger · {{ APP_NAME }}{% endblock %}
+{% block head %}<link rel="stylesheet" href="/static/css/invention-ore.css?v={{ ASSET_V }}">
+<link rel="stylesheet" href="/static/css/hauling-ore.css?v={{ ASSET_V }}">{% endblock %}
+{% block content %}
+<div class="ore-hud hv hv-page">
+  <header class="ore-head">
+    <h1>Hauling Ledger</h1>
+    <span class="ore-sub">{{ settings.home }} · v2</span>
+    {% include "partials/hv2_nav.html" %}
+  </header>
+
+  <nav class="ore-presets" aria-label="Period">
+    {% for d, label in periods %}<a class="ore-preset small" href="/hauling-v2/ledger?days={{ d }}" aria-pressed="{{ 'true' if d == days else 'false' }}">{{ label }}</a>{% endfor %}
+  </nav>
+
+  <section class="ore-kpis hv-kpis hv-kpis-6">
+    <div class="ore-kpi"><span class="k-l">Revenue</span><span class="k-v">{{ totals.revenue | isk }}<small>{{ totals.count }} jobs</small></span></div>
+    <div class="ore-kpi"><span class="k-l">Fuel</span><span class="k-v">{{ totals.fuel | isk }}</span></div>
+    <div class="ore-kpi"><span class="k-l">Profit</span><span class="k-v {{ 'pos' if totals.profit >= 0 else 'neg' }}">{{ totals.profit | isk }}</span></div>
+    <div class="ore-kpi"><span class="k-l">Vs competitor</span><span class="k-v">{{ pct(totals.avg_vs_competitor) }}<small>{{ totals.under }} under · {{ totals.level }} level · {{ totals.over }} over</small></span></div>
+    <div class="ore-kpi"><span class="k-l">Vs rate card</span><span class="k-v">{{ pct(totals.avg_vs_rate_card) }}</span></div>
+    <div class="ore-kpi"><span class="k-l">Left on table</span><span class="k-v {{ 'warn' if totals.left_on_table }}">{{ totals.left_on_table | isk }}<small>{{ totals.floor_over_competitor }} floor over</small></span></div>
+  </section>
+
+  <section class="ore-panel">
+    <h2>Jobs and quotes<span class="ore-tag">{{ rows | length }}{% if totals.quotes %} · {{ totals.quotes }} quotes{% endif %}</span></h2>
+    {% if rows %}
+    <table class="ore-t sortable" data-sort-key="hv2.ledger">
+      <thead><tr><th data-sort="text" data-default="desc">Date</th><th data-sort="text">Job</th><th data-sort="text">Kind</th>
+        <th class="num" data-sort="num">You</th><th class="num" data-sort="num">Competitor</th><th class="num" data-sort="num">Gap</th>
+        <th class="num" data-sort="num">Rate card</th><th class="num" data-sort="num">Gap</th><th class="num" data-sort="num">Fuel</th>
+        <th class="num" data-sort="num">Profit</th><th data-sort="text">Rule</th></tr></thead>
+      <tbody>
+        {% for r in rows %}
+        <tr>
+          <td class="num" data-v="{{ r.at.isoformat() }}">{{ r.at.strftime('%Y-%m-%d') }}</td>
+          <td>{% if r.href %}<a href="{{ r.href }}">{{ r.label }}</a>{% else %}{{ r.label }}{% endif %}</td>
+          <td><i class="hv-pill{{ ' hv-pill-expected' if r.source == 'quote' }}">{{ 'QUOTE' if r.source == 'quote' else r.kind }}</i></td>
+          <td class="num" data-v="{{ r.you }}">{{ r.you | isk }}</td>
+          <td class="num" data-v="{{ r.competitor }}">{{ r.competitor | isk }}<i class="hv-src">{{ 'Q' if r.competitor_source == 'quote' else 'E' }}</i></td>
+          <td class="num {{ 'dim' if r.vs_competitor is none else 'neg' if r.vs_competitor > 0.005 else 'pos' if r.vs_competitor < -0.105 else '' }}" data-v="{{ r.vs_competitor or 0 }}">{{ pct(r.vs_competitor) }}</td>
+          <td class="num" data-v="{{ r.rate_card }}">{{ r.rate_card | isk }}</td>
+          <td class="num dim" data-v="{{ r.vs_rate_card or 0 }}">{{ pct(r.vs_rate_card) }}</td>
+          <td class="num" data-v="{{ r.fuel }}">{{ r.fuel | isk }}</td>
+          <td class="num {{ 'pos' if r.profit >= 0 else 'neg' }}" data-v="{{ r.profit }}">{{ r.profit | isk }}</td>
+          <td><i class="hv-pill">{{ r.rule | replace('_', ' ') }}</i></td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+    {% else %}
+    <span class="ore-empty">Nothing finished yet</span>
+    {% endif %}
+  </section>
+
+  {% if credit %}
+  <section class="ore-panel">
+    <h2>Credit ledger<span class="ore-tag">private</span></h2>
+    <table class="ore-t sortable" data-sort-key="hv2.credit">
+      <thead><tr><th data-sort="text">Date</th><th data-sort="text">Customer</th><th data-sort="text">Entry</th><th class="num" data-sort="num">Credit</th>
+        <th class="num" data-sort="num">Paid</th><th class="num" data-sort="num">Fuel flown</th><th class="num" data-sort="num">Fuel saved</th><th class="num" data-sort="num">Paired quote</th></tr></thead>
+      <tbody>{% for c in credit %}{% set e = c.entry %}
+        <tr><td class="num">{{ c.at.strftime('%Y-%m-%d') }}</td><td>{{ c.who }}</td><td><i class="hv-pill">{{ e.kind }}</i></td>
+          <td class="num" data-v="{{ e.amount }}">{{ e.amount | isk }}</td><td class="num" data-v="{{ e.paid or 0 }}">{{ e.paid | isk }}</td>
+          <td class="num" data-v="{{ e.fuel_flown or 0 }}">{{ e.fuel_flown | isk }}</td><td class="num pos" data-v="{{ e.fuel_saved or 0 }}">{{ e.fuel_saved | isk }}</td>
+          <td class="num" data-v="{{ e.paired_quote or 0 }}">{{ e.paired_quote | isk }}</td></tr>{% endfor %}</tbody>
+    </table>
+  </section>
+  {% endif %}
+</div>
+<script src="/static/tables.js?v={{ ASSET_V }}"></script>
+{% endblock %}

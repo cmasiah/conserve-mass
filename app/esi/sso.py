@@ -67,6 +67,11 @@ LOCATION_SCOPES = [
     "esi-location.read_online.v1",
 ]
 LOC_OK_KEY = "sso:location_scopes_ok"
+# A JF pilot's jump fatigue (Command Center). Never asked for by default: a scope that isn't
+# ticked on the EVE developer app makes every sign-in fail. Asked for on a "fatigue" link,
+# and from then on once one such sign-in has worked.
+FATIGUE_SCOPE = "esi-characters.read_fatigue.v1"
+FAT_OK_KEY = "sso:fatigue_scope_ok"
 CORP_INDUSTRY_SCOPES = [
     "esi-industry.read_corporation_jobs.v1",
     "esi-assets.read_corporation_assets.v1",
