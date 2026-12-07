@@ -66,11 +66,12 @@
         <a class="ore-preset small" href="/hauling-v2?mode=quote&amp;kind={{ key }}" aria-pressed="{{ 'true' if form.kind == key else 'false' }}">{{ label }}</a>
         {% endfor %}
       </nav>
+      <datalist id="hv-systems">{% for n in systems %}<option value="{{ n }}">{% endfor %}</datalist>
       <form class="ore-form hv-simform" method="get" action="/hauling-v2">
         <input type="hidden" name="mode" value="quote"><input type="hidden" name="kind" value="{{ form.kind }}">
         {% if form.kind == 'courier' %}
-        <label class="ore-f"><span>From</span><input name="frm" value="{{ form.frm }}" autocomplete="off" required></label>
-        <label class="ore-f"><span>To</span><input name="to" value="{{ form.to }}" autocomplete="off" required></label>
+        <label class="ore-f"><span>From</span><input name="frm" value="{{ form.frm }}" list="hv-systems" autocomplete="off" required></label>
+        <label class="ore-f"><span>To</span><input name="to" value="{{ form.to }}" list="hv-systems" autocomplete="off" required></label>
         <label class="ore-f"><span>Volume m³</span><input name="m3" value="{{ form.m3 }}" placeholder="250k" autocomplete="off" required></label>
         {% elif form.kind == 'bulk' %}
         <label class="ore-f ore-f-wide"><span>Pickups · system m³</span><textarea name="pickups" rows="4" placeholder="B-DBYQ 320k&#10;LJ-TZW 150k" required>{{ form.pickups }}</textarea></label>
@@ -78,7 +79,7 @@
         {% elif form.kind == 'items' %}
         <label class="ore-f ore-f-wide"><span>Items · paste</span><textarea name="items" rows="5" required>{{ form.items }}</textarea></label>
         <label class="ore-f"><span>Pickup systems</span><input name="frm" value="{{ form.frm }}" placeholder="B-DBYQ, LJ-TZW" autocomplete="off" required></label>
-        <label class="ore-f"><span>Deliver to</span><input name="to" value="{{ form.to }}" autocomplete="off" required></label>
+        <label class="ore-f"><span>Deliver to</span><input name="to" value="{{ form.to }}" list="hv-systems" autocomplete="off" required></label>
         {% else %}
         <label class="ore-f ore-f-wide"><span>Bulk job</span><select name="reprice"><option value="">Pick one…</option>
           {% for j in old_jobs %}<option value="{{ j.id }}" {{ 'selected' if form.reprice == j.id | string }}>{{ j.requester }} · {{ j.code or j.id }} · {{ j.last_issued_at.strftime('%Y-%m-%d') }}</option>{% endfor %}</select></label>
@@ -141,6 +142,8 @@
         <div class="hv-tip" hidden></div>
         <div class="hv-menu" hidden>
           <b class="hv-menu-name"></b>
+          <button type="button" data-act="from">Set pickup</button>
+          <button type="button" data-act="to">Set drop-off</button>
           <button type="button" data-act="jam">Mark jammed</button>
           <button type="button" data-act="clear">Clear jammed</button>
           <button type="button" data-act="avoid">Reroute around</button>

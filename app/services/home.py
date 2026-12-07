@@ -122,7 +122,7 @@ def attention(db: Session, now: datetime, *, bot_configured: bool, bot_ready: bo
     from app.services import cherry
     low = cherry.low_parts(db)
     if low:
-        items.append(Attention("warn", f"Cherry Repository · {len(low)} part{'s' if len(low) != 1 else ''} low",
+        items.append(Attention("warn", f"Cherry Orchard · {len(low)} part{'s' if len(low) != 1 else ''} low",
                                "/cherry"))
     # Skill queues: empty or paused, or running out within 30 days (alerts on only).
     for r in skill_queues(db, now):

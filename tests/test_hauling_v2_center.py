@@ -207,6 +207,20 @@ def test_a_card_opens_as_a_drawer_with_the_three_prices(client, center):
     for label in ("You", "Competitor · ", "Rate card", "Fuel", "Profit"):
         assert f"<dt>{label}" in d
     assert "TRUSTED" in d and "Open record" in d and f'/contracts/bulk/{job.id}' in d and "Re-price" in d
+    # the job's code to paste into the return contract, and how much has come back
+    assert f'data-copy="{job.code}"' in d and "Return contract title" in d
+    from app.models import BulkReturn, BulkReturnItem, Contract
+    for c in job.live:
+        c.status = "finished"
+    db.add_all([BulkReturn(contract_id=900, job_id=job.id, how="code", status="outstanding", items_loaded=True),
+                BulkReturnItem(contract_id=900, type_id=34, quantity=9_000_000)])
+    db.commit()
+    db.expire_all()
+    back = board.card(db, f"job:{job.id}")["back"]
+    assert back["pct"] == pytest.approx(0.75) and back["accepted"] == 0 and back["returns"] == 1
+    assert back["missing"] == [{"name": "Tritanium", "qty": 3_000_000}]
+    d = client.get(f"/hauling-v2/card?key=job:{job.id}").text
+    assert "Contracted back" in d and ">75%<" in d and "OWED 3,000,000 Tritanium" in d
     cold = client.get("/hauling-v2/card?key=contract:5").text
     assert "Trust bulk requester" in cold and "Take in once" in cold and "Not a haul" in cold and "UNTRUSTED" in cold
     buy = client.get("/hauling-v2/card?key=contract:4").text
@@ -293,6 +307,10 @@ def test_a_courier_simulation_prices_like_the_engine_and_draws_its_round_trip(cl
     assert sim["discord"] == f"**A → C-N4OD · 100,000 m³**\nPrice: **{quote.price:,.0f} ISK**"
     assert str(round(quote.fuel)) not in sim["discord"]                      # nothing private in the message
     page = client.get("/hauling-v2?mode=quote&kind=courier&frm=A&to=C-N4OD&m3=100k").text
+    assert 'list="hv-systems"' in page and '<option value="C-N4OD">' in page and 'data-act="from">Set pickup' in page
+    assert 'class="ore-t hv-sum" data-nosort' in page and "hv-pill-econ" in page and 'class="hv-burn">−' in page
+    assert 'data-confirm="Jam ' in page and "ore-foot" not in page
+    assert 'data-step="2" data-system="A"' in page                 # a load step lights its system when picked
     assert "Your price" in page and f"{quote.price:,.0f}" in page and "Copy for Discord" in page
     assert "Turn into job" in page and 'data-step="1"' in page and "Book run" not in page
     assert 'aria-pressed="true">Quote &amp; Simulate</a>' in page and "<h2>Needs you" not in page
@@ -408,3 +426,8 @@ def test_the_map_data_marks_hubs_tether_and_jammed_systems(center):
     assert (flags["AC2E-3"], flags["A"], flags["C-N4OD"], flags["D"], flags["E"]) == ("oh", "t", "h", "k", "j")
     assert "H" in flags and [j["n"] for j in data["jumps"]] == [st["n"] for st in run["steps"] if st["kind"] == "jump"]
     assert data["nodes"][data["home"]]["n"] == "AC2E-3" and data["gates"] == [] and not data["schematic"]
+    for w in data["pilots"]:                                  # the hover shows how far each hull is from a system
+        assert len(w["ly"]) == len(data["nodes"]) and w["ly"][w["at"]] == 0
+    solo = board.map_payload(db, run["steps"], [board.quoting.reference_pilot(s)] if stand_in else pilots[:1], False, s)
+    names = [n["n"] for n in solo["nodes"]]
+    assert solo["pilots"][0]["ly"][names.index("A")] == pytest.approx(4.0, abs=0.05)

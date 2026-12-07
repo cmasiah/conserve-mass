@@ -73,17 +73,17 @@
   {% if run and run.steps %}
   <ol class="ore-steps hv-steps">
     {% for st in run.steps %}
-    <li class="hv-step hv-{{ st.kind }}{{ ' is-loaded' if st.kind == 'jump' and st.loaded }}" data-step="{{ st.n }}">
+    <li class="hv-step hv-{{ st.kind }}{{ ' is-loaded' if st.kind == 'jump' and st.loaded }}" data-step="{{ st.n }}"{% if st.kind != 'jump' %} data-system="{{ st.system }}"{% endif %}>
       <label class="hv-tickbox"><input type="checkbox" class="hv-tick" value="{{ st.n }}" aria-label="Step {{ st.n }} flown"><span class="st-n">{{ st.n }}</span></label>
       <div class="st-b">
         {% if st.kind == 'jump' %}
         <span class="st-l">{{ 'Loaded' if st.loaded else 'Empty' }} · {{ st.pilots | join(' + ') }}</span>
         <span class="st-v">{{ st.from }} → {{ st.to }}{% if st.gates_to %}<small> · gate to {{ st.gates_to }}</small>{% endif %}</span>
-        <span class="st-m">{{ '{:.2f}'.format(st.ly) }} LY · {{ '{:,}'.format(st.isotopes.values() | sum) }} iso · {{ st.isk | isk }}<em>Σ {{ st.total_isk | isk }} · {{ '{:.1f}'.format(st.total_ly) }} LY</em></span>
+        <span class="st-m"><span>{{ '{:.2f}'.format(st.ly) }} LY · {{ '{:,}'.format(st.isotopes.values() | sum) }} iso · <b class="hv-burn">−{{ st.isk | isk }}</b></span><em>Σ {{ st.total_isk | isk }} · {{ '{:.1f}'.format(st.total_ly) }} LY</em></span>
         <div class="hv-pills">
-          {% for b in st.badges %}<i class="hv-pill{{ ' hv-pill-cap' if b in ('NO TETHER', 'ONLY ROUTE', 'KICK-OUT') }}">{{ b }}</i>{% endfor %}
+          {% for b in st.badges %}<i class="hv-pill{{ ' hv-pill-cap' if b in ('NO TETHER', 'ONLY ROUTE', 'KICK-OUT') }}{{ ' hv-pill-econ' if b == 'ECONOMIZERS' }}">{{ b }}</i>{% endfor %}
           {% for name, h in (st.holds or {}).items() %}<i class="hv-pill hv-pill-hold">{{ name }} HOLD {{ hms(h.minutes) }} · SAVES {{ hms(h.saves) }}</i>{% endfor %}
-          <form method="post" action="/hauling-v2/jam" class="hv-jam"><input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="system_id" value="{{ st.to_id }}"><input type="hidden" name="back" value="{{ back }}">
+          <form method="post" action="/hauling-v2/jam" class="hv-jam" data-confirm="Jam {{ st.to }}?"><input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="system_id" value="{{ st.to_id }}"><input type="hidden" name="back" value="{{ back }}">
             <button type="submit" class="hv-pill hv-pill-btn">Mark jammed</button></form>
         </div>
         {% else %}
@@ -91,7 +91,7 @@
         <span class="st-v">{{ st.system }}</span>
         <span class="st-m">{% for name, m3 in st.m3.items() %}{{ name }} {{ '{:,.0f}'.format(m3) }} m³{{ ' · ' if not loop.last }}{% endfor %}</span>
         {% if st.badges or st.expanders %}<span class="hv-pills">
-          {% for b in st.badges %}<i class="hv-pill hv-pill-refit">{{ b }}</i>{% endfor %}
+          {% for b in st.badges %}<i class="hv-pill {{ 'hv-pill-econ' if b == 'ECONOMIZERS' else 'hv-pill-refit' }}">{{ b }}</i>{% endfor %}
           {% for name, k in st.expanders.items() %}<i class="hv-pill">{{ name }} · {{ k }} ORE</i>{% endfor %}</span>{% endif %}
         {% endif %}
       </div>
@@ -101,13 +101,22 @@
   {% if mode == 'board' %}{% for n in run.fuel_need if n.short %}
   <span class="hv-err">{{ n.name }} short {{ '{:,}'.format(n.short) }} isotopes · {{ '{:,}'.format(n.aboard) }} aboard</span>
   {% endfor %}{% endif %}
-  <footer class="ore-foot">
-    {% for n in run.fuel_need %}<span>{{ n.name }} burns {{ '{:,}'.format(n.need) }}{% if mode == 'board' and n.aboard is not none %} of {{ '{:,}'.format(n.aboard) }}{% endif %}</span>{% endfor %}
-    {% for f in run.fuel_lines %}<span>{{ f.name }} {{ '{:,}'.format(f.units) }}</span>{% endfor %}
-    {% for name, f in run.fatigue.items() %}<span>{{ name }} fatigue ends {{ hms(f.end) }}</span>{% endfor %}
-    {% if run.stand_in and not sim %}<span class="warn">REFERENCE NOMAD</span>{% endif %}
-    {% if run.price_estimated and not sim %}<span class="warn">FUEL PRICE ASSUMED</span>{% endif %}
-  </footer>
+  <table class="ore-t hv-sum" data-nosort>
+    <thead><tr><th>Pilot</th><th class="num">Burns</th>{% if mode == 'board' %}<th class="num">Aboard</th><th class="num">After</th>{% endif %}<th class="num">Fatigue ends</th></tr></thead>
+    <tbody>
+      {% for n in run.fuel_need %}{% set f = run.fatigue.get(n.name) %}
+      <tr><td>{{ n.name }}</td><td class="num">{{ '{:,}'.format(n.need) }}</td>
+        {% if mode == 'board' %}<td class="num">{{ '{:,}'.format(n.aboard) if n.aboard is not none else '—' }}</td>
+        <td class="num {{ 'neg' if n.short else '' }}">{{ '{:,}'.format(n.aboard - n.need) if n.aboard is not none else '—' }}</td>{% endif %}
+        <td class="num">{{ hms(f.end) if f else '—' }}</td></tr>
+      {% endfor %}
+    </tbody>
+    <tfoot>
+      {% for f in run.fuel_lines %}<tr><td>{{ f.name }}</td><td class="num">{{ '{:,}'.format(f.units) }}</td><td colspan="{{ 3 if mode == 'board' else 1 }}"></td></tr>{% endfor %}
+      <tr><td>Fuel</td><td class="num hv-burn">−{{ run.isk | isk }}</td><td colspan="{{ 3 if mode == 'board' else 1 }}" class="num">{{ '{:,.1f}'.format(run.ly) }} LY · {{ run.cyno_lights }} cyno{{ 's' if run.cyno_lights != 1 }}</td></tr>
+    </tfoot>
+  </table>
+  {% if (run.stand_in or run.price_estimated) and not sim %}<div class="hv-pills">{% if run.stand_in %}<i class="hv-pill">REFERENCE NOMAD</i>{% endif %}{% if run.price_estimated %}<i class="hv-pill hv-pill-cap">FUEL PRICE ASSUMED</i>{% endif %}</div>{% endif %}
   {% if bookable %}
   <form class="hv-book" method="post" action="/hauling-v2/book">
     <input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="hulls" value="{{ sel.hulls }}">

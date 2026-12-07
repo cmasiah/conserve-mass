@@ -60,7 +60,7 @@
 
   // ------------------------------------------------------------ the map
   let M = null, W = 0, H = 0, marks = [], legs = [], pilots = [], ship = null, bubble = null, flash = null, world = null;
-  let ticks = new Set(), focus = null, nextLeg = null, raf = 0, t0 = 0;
+  let ticks = new Set(), focus = null, focusNode = null, beacon = null, nextLeg = null, raf = 0, t0 = 0;
   let view = mem.get('hv:view', 'schematic');
   const layers = Object.assign({ jam: true, tether: true, hubs: true, pilots: true, gates: true, names: false }, mem.get('hv:layers', {}));
   const cam = { cx: 0, cy: 0, k: 20 };
@@ -87,7 +87,7 @@
   function build() {
     cancelAnimationFrame(raf);
     svg.textContent = '';
-    marks = []; legs = []; pilots = []; ship = bubble = flash = null;
+    marks = []; legs = []; pilots = []; ship = bubble = flash = beacon = null;
     if (!M || !M.nodes || !M.nodes.length) return;
     world = el('g', {}, svg);
     let d = '';
@@ -106,25 +106,26 @@
     }
     const stops = new Set(M.jumps.flatMap(j => [j.a, j.b]));
     M.nodes.forEach((n, i) => {
-      if (has(n, 't')) el('circle', { r: 6 }, mark('m-tether', n));
-      if (has(n, 'k')) el('circle', { r: 8.5 }, mark('m-kick', n));
+      if (has(n, 't')) el('circle', { r: 10 }, mark('m-tether', n));
+      if (has(n, 'k')) el('circle', { r: 13 }, mark('m-kick', n));
       if (has(n, 'j') || has(n, 'i')) {
         const g = mark('m-jam', n);
-        if (has(n, 'i')) el('circle', { r: 9 }, g);
+        if (has(n, 'i')) el('circle', { r: 12 }, g);
         el('path', { d: 'M-4 -4L4 4M-4 4L4 -4' }, g);
       }
       if (has(n, 'h') || has(n, 'o')) {
         const g = mark('m-hub' + (has(n, 'o') ? ' is-home' : ''), n);
-        el('rect', { x: -4.5, y: -4.5, width: 9, height: 9, transform: 'rotate(45)' }, g);
-        el('text', { x: 9, y: 3.5 }, g).textContent = n.n;
+        el('rect', { x: -6.5, y: -6.5, width: 13, height: 13, transform: 'rotate(45)' }, g);
+        el('text', { x: 14, y: 3.5 }, g).textContent = n.n;
       } else if (stops.has(i)) {
         const g = mark('m-stop', n);
-        el('circle', { r: 3.5 }, g);
-        el('text', { x: 8, y: 3.5 }, g).textContent = n.n;
+        el('circle', { r: 7 }, g);
+        el('text', { x: 12, y: 3.5 }, g).textContent = n.n;
       }
     });
     nameG = el('g', { class: 'm-name' }, overG);
     flash = el('circle', { class: 'flash', r: 16 }, overG);
+    beacon = el('circle', { class: 'beacon', r: 18 }, overG);
     M.pilots.forEach((p, i) => {
       const g = el('g', { class: 'm-pilot' }, overG);
       el('path', { d: 'M0 -7L5.5 5L0 2.5L-5.5 5Z' }, g);
@@ -148,19 +149,33 @@
   function place() {
     if (!world) return;
     world.setAttribute('transform', `matrix(${cam.k} 0 0 ${cam.k} ${W / 2 - cam.cx * cam.k} ${H / 2 - cam.cy * cam.k})`);
-    for (const m of marks) { const s = S(m.node); m.g.setAttribute('transform', `translate(${s[0]} ${s[1]})`); }
+    // A step picked in the manifest takes the stage: its jump (or its stop) is lit, the rest fades back.
+    const FL = focus === null ? null : legs.find(l => l.j.n === focus) || null;
+    const lit = new Set(FL ? [M.nodes[FL.j.a], M.nodes[FL.j.b]] : focusNode ? [focusNode] : []);
+    svg.classList.toggle('has-focus', focus !== null);
+    for (const m of marks) {
+      const s = S(m.node);
+      m.g.setAttribute('transform', `translate(${s[0]} ${s[1]})`);
+      m.g.classList.toggle('is-lit', lit.has(m.node));
+    }
+    if (beacon) {
+      if (focusNode && !FL) { const s = S(focusNode); beacon.setAttribute('cx', s[0]); beacon.setAttribute('cy', s[1]); }
+      beacon.classList.toggle('is-on', !!(focusNode && !FL));
+    }
     nextLeg = null;
     for (const L of legs) {
       L.c = curve(S(M.nodes[L.j.a]), S(M.nodes[L.j.b]));
       L.path.setAttribute('d', `M${L.c[0][0]} ${L.c[0][1]}Q${L.c[1][0]} ${L.c[1][1]} ${L.c[2][0]} ${L.c[2][1]}`);
       const mid = along(L.c, 0.5);
-      L.num.setAttribute('x', mid[0]); L.num.setAttribute('y', mid[1] + 3.5);
+      L.num.setAttribute('x', mid[0]); L.num.setAttribute('y', mid[1] + 5.5);
       const done = ticks.has(L.j.n);
       if (!done && !nextLeg) nextLeg = L;
       L.path.classList.toggle('is-done', done); L.num.classList.toggle('is-done', done);
       L.path.classList.toggle('is-next', L === nextLeg);
       L.path.classList.toggle('is-focus', focus === L.j.n);
+      L.num.classList.toggle('is-focus', focus === L.j.n);
     }
+    if (FL) overG.insertBefore(FL.path, FL.num);          // drawn over the faded ones
     // each hull sits where its last ticked jump left it
     for (const q of pilots) {
       let at = q.p.at;
@@ -168,7 +183,7 @@
       const s = S(M.nodes[at]);
       q.g.style.transform = `translate(${s[0]}px, ${s[1]}px)`;
     }
-    const from = nextLeg ? M.nodes[nextLeg.j.a] : null;
+    const from = FL ? M.nodes[FL.j.a] : focus !== null ? null : nextLeg ? M.nodes[nextLeg.j.a] : null;
     if (from) {
       const s = S(from);
       bubble.setAttribute('cx', s[0]); bubble.setAttribute('cy', s[1]);
@@ -188,22 +203,24 @@
       seen.push([n, s]);
       if (seen.length > 140) return void (nameG.textContent = '');     // zoomed too far out to read
     }
-    for (const [n, s] of seen) el('text', { x: s[0] + 6, y: s[1] + 3 }, nameG).textContent = n.n;
+    for (const [n, s] of seen) el('text', { x: s[0] + 9, y: s[1] + 3 }, nameG).textContent = n.n;
   }
 
   function frame(now) {                                   // the ship flies the next leg, a cyno lights where it lands
     raf = requestAnimationFrame(frame);
     if (!ship) return;
-    if (!nextLeg || !nextLeg.c) { ship.setAttribute('display', 'none'); return; }
+    const picked = focus === null ? null : legs.find(l => l.j.n === focus);
+    const leg = focus === null ? nextLeg : picked;         // the picked step flies; otherwise the next one
+    if (!leg || !leg.c) { ship.setAttribute('display', 'none'); flash.classList.remove('is-lit'); return; }
     const span = 2600, t = ((now - t0) % span) / span, f = Math.min(1, t / 0.72);
     const e = f < 0.5 ? 2 * f * f : 1 - Math.pow(-2 * f + 2, 2) / 2;
-    const p = along(nextLeg.c, e), q = along(nextLeg.c, Math.min(1, e + 0.02));
+    const p = along(leg.c, e), q = along(leg.c, Math.min(1, e + 0.02));
     const ang = Math.atan2(q[1] - p[1], q[0] - p[0]) * 180 / Math.PI + 90;
     ship.removeAttribute('display');
     ship.setAttribute('transform', `translate(${p[0]} ${p[1]}) rotate(${ang})`);
     const lit = t > 0.72 && t < 0.98;
     if (lit && !flash.classList.contains('is-lit')) {
-      flash.setAttribute('cx', nextLeg.c[2][0]); flash.setAttribute('cy', nextLeg.c[2][1]);
+      flash.setAttribute('cx', leg.c[2][0]); flash.setAttribute('cy', leg.c[2][1]);
       flash.classList.add('is-lit');
     } else if (!lit) flash.classList.remove('is-lit');
   }
@@ -218,6 +235,22 @@
     let best = null, bd = reach * reach;
     for (const n of M ? M.nodes : []) { const s = S(n), d = (s[0] - px) ** 2 + (s[1] - py) ** 2; if (d < bd) { bd = d; best = n; } }
     return best;
+  }
+  // Simulating a courier: a click on a system fills From, then To, then replaces them in turn.
+  const simField = name => root.querySelector(`.hv-simform input[name="${name}"][list]`);
+  let fillTurn = 'frm';
+  function setField(name, value) {
+    const f = simField(name);
+    if (!f) return false;
+    f.value = value;
+    f.classList.add('is-set'); setTimeout(() => f.classList.remove('is-set'), 900);
+    fillTurn = name === 'frm' ? 'to' : 'frm';
+    return true;
+  }
+  function fillFrom(value) {
+    const a = simField('frm'), b = simField('to');
+    if (!a || !b) return false;
+    return setField(!a.value.trim() ? 'frm' : !b.value.trim() ? 'to' : fillTurn, value);
   }
   const local = e => { const r = box.getBoundingClientRect(); return [e.clientX - r.left, e.clientY - r.top]; };
 
@@ -248,8 +281,11 @@
     if (!n) { tip.hidden = true; return; }
     const tags = [has(n, 'o') ? 'HOME' : has(n, 'h') ? 'HUB' : '', has(n, 't') ? 'TETHER' : '', has(n, 'k') ? 'KICK-OUT' : '',
                   has(n, 'i') ? 'INCURSION' : has(n, 'j') ? 'JAMMED' : ''].filter(Boolean);
-    tip.textContent = [n.n, n.s.toFixed(1)].concat(tags).join(' · ');
-    tip.style.left = Math.min(x + 12, W - 150) + 'px'; tip.style.top = (y + 14) + 'px';
+    const i = M.nodes.indexOf(n);                          // how far each hull is from here, nearest first
+    const far = M.pilots.filter(p => p.ly).map(p => [p.ly[i], p.name]).sort((a, b) => a[0] - b[0])
+      .map(([ly, name]) => `${name} · ${ly ? ly.toFixed(1) + ' LY' : 'here'}${ly > M.range ? ' · out of range' : ''}`);
+    tip.textContent = [[n.n, n.s.toFixed(1)].concat(tags).join(' · ')].concat(far).join('\n');
+    tip.style.left = Math.min(x + 12, W - 230) + 'px'; tip.style.top = (y + 14) + 'px';
     tip.hidden = false;
   });
   const drop = e => {
@@ -258,6 +294,7 @@
     if (moved || e.type !== 'pointerup') return;
     const [x, y] = local(e), n = nearest(x, y, 12);          // a click on a stop focuses its step
     if (!n) return;
+    if (fillFrom(n.n)) return;
     const i = M.nodes.indexOf(n), L = legs.find(l => l.j.b === i && !ticks.has(l.j.n)) || legs.find(l => l.j.b === i || l.j.a === i);
     if (L) setFocus(L.j.n, true);
   };
@@ -271,6 +308,11 @@
     tip.hidden = true;
     menu.querySelector('.hv-menu-name').textContent = n.n;
     menu.dataset.id = n.id;
+    const courier = !!(simField('frm') && simField('to'));
+    menu.querySelector('[data-act="from"]').hidden = menu.querySelector('[data-act="to"]').hidden = !courier;
+    menu.dataset.name = n.n;
+    const jamBtn = menu.querySelector('[data-act="jam"]');
+    jamBtn.textContent = 'Mark jammed'; jamBtn.classList.remove('is-ask');
     menu.querySelector('[data-act="jam"]').hidden = has(n, 'j') || has(n, 'i');
     menu.querySelector('[data-act="clear"]').hidden = !has(n, 'j');
     menu.querySelector('[data-act="avoid"]').hidden = !(M.jumps.length) || state.avoid.includes(String(n.id));
@@ -280,8 +322,13 @@
   menu.addEventListener('click', e => {
     const b = e.target.closest('button');
     if (!b) return;
+    if (b.dataset.act === 'jam' && !b.classList.contains('is-ask')) {     // asked once before it reroutes everything
+      b.classList.add('is-ask'); b.textContent = `Jam ${menu.dataset.name}?`;
+      return;
+    }
     menu.hidden = true;
     const id = menu.dataset.id;
+    if (b.dataset.act === 'from' || b.dataset.act === 'to') return void setField(b.dataset.act === 'from' ? 'frm' : 'to', menu.dataset.name);
     if (b.dataset.act === 'avoid') { state.avoid.push(id); return reload(); }
     jamForm.elements.system_id.value = id;
     jamForm.elements.on.value = b.dataset.act === 'jam' ? '1' : '0';
@@ -295,9 +342,17 @@
 
   function setFocus(n, scroll) {
     focus = focus === n && !scroll ? null : n;
-    runBox.querySelectorAll('.hv-step').forEach(li => li.classList.toggle('is-focus', Number(li.dataset.step) === focus));
+    focusNode = null;
+    runBox.querySelectorAll('.hv-step').forEach(li => {
+      const on = focus !== null && Number(li.dataset.step) === focus;
+      li.classList.toggle('is-focus', on);
+      if (on && li.dataset.system && M) focusNode = M.nodes.find(x => x.n === li.dataset.system) || null;
+    });
+    runBox.classList.toggle('has-focus', focus !== null);
+    t0 = performance.now();
     if (scroll) { const li = runBox.querySelector(`.hv-step[data-step="${n}"]`); if (li) li.scrollIntoView({ block: 'nearest', behavior: 'smooth' }); }
     const L = legs.find(l => l.j.n === focus);
+    if (!L && focusNode && !scroll) { const s = S(focusNode); if (s[0] < 20 || s[1] < 20 || s[0] > W - 20 || s[1] > H - 20) { const p = P(focusNode); cam.cx = p[0]; cam.cy = p[1]; } }
     if (L && !scroll) {                                   // bring the leg into view if it is off the map
       const a = S(M.nodes[L.j.a]), b = S(M.nodes[L.j.b]), off = p => p[0] < 20 || p[1] < 20 || p[0] > W - 20 || p[1] > H - 20;
       if (off(a) || off(b)) { const p = P(M.nodes[L.j.a]), q = P(M.nodes[L.j.b]); cam.cx = (p[0] + q[0]) / 2; cam.cy = (p[1] + q[1]) / 2; }
@@ -324,7 +379,8 @@
     try { M = JSON.parse(src ? src.textContent : '{}'); } catch (_) { M = null; }
     if (M && !M.nodes) M = null;
     ticks = new Set(mem.get(tickKey(), []));
-    focus = null;
+    focus = null; focusNode = null;
+    runBox.classList.remove('has-focus');
     size(); fit(); build(); paintTicks(false);
   }
 
@@ -381,12 +437,26 @@
     if (pick('.hv-tickbox, form, button, a, summary, select, input')) return;
     if ((b = pick('.hv-step'))) setFocus(Number(b.dataset.step), false);
   });
+  root.addEventListener('submit', e => {                  // "Mark jammed" on a step asks once
+    const f = e.target.closest('form[data-confirm]');
+    if (!f || f.dataset.asked) return;
+    e.preventDefault();
+    f.dataset.asked = '1';
+    const b = f.querySelector('button');
+    const old = b.textContent; b.textContent = f.dataset.confirm; b.classList.add('is-ask');
+    setTimeout(() => { delete f.dataset.asked; b.textContent = old; b.classList.remove('is-ask'); }, 4000);
+  });
   root.addEventListener('mouseover', e => {
     const li = e.target.closest('.hv-step.hv-jump');
     const n = li ? Number(li.dataset.step) : null;
-    for (const L of legs) L.path.classList.toggle('is-focus', L.j.n === n || L.j.n === focus);
+    if (focus !== null) return;                           // a picked step holds the stage
+    for (const L of legs) L.path.classList.toggle('is-focus', L.j.n === n);
   });
-  document.addEventListener('keydown', e => { if (e.key === 'Escape') { drawer.hidden = true; menu.hidden = true; } });
+  document.addEventListener('keydown', e => {
+    if (e.key !== 'Escape') return;
+    if (drawer.hidden && menu.hidden && focus !== null) setFocus(focus, false);      // back to the whole plan
+    drawer.hidden = true; menu.hidden = true;
+  });
   document.addEventListener('pointerdown', e => { if (!menu.hidden && !e.target.closest('.hv-menu')) menu.hidden = true; });
 
   initRun();

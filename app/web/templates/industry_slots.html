@@ -70,7 +70,7 @@
   {#- Clicking the active filter again clears it. -#}
   {%- macro flt(key) -%}?sort={{ sort }}&dir={{ ds }}{{ '&only=' ~ key if only != key }}{%- endmacro %}
   <div class="tabs slot-filters">
-    <span class="tab-box"><a href="?sort={{ sort }}&dir={{ ds }}" class="{{ 'active' if not only }}">All</a></span>
+    <span class="tab-box tab-solo"><a href="?sort={{ sort }}&dir={{ ds }}" class="{{ 'active' if not only }}">All</a></span>
     <span class="tab-box">
       <a class="tab-group wb {{ 'active' if only == 'gold' }}" href="{{ flt('gold') }}">{{ gold }}+ slots <span class="tab-n">{{ gold_counts['any'] }}</span><i class="wb-tip">{{ gold }} or more slots in any activity</i></a>
       {% for c in cats %}<a href="{{ flt('gold:' ~ c) }}" class="{{ 'active' if only == 'gold:' ~ c }}">{{ labels[c] }} <span class="tab-n">{{ gold_counts[c] }}</span></a>{% endfor %}
@@ -79,8 +79,8 @@
       <a class="tab-group wb {{ 'active' if only == 'under' }}" href="{{ flt('under') }}">Under {{ gold }} <span class="tab-n">{{ under_counts['any'] }}</span><i class="wb-tip">{{ gold - 1 }} or fewer slots in any activity</i></a>
       {% for c in cats %}<a href="{{ flt('under:' ~ c) }}" class="{{ 'active' if only == 'under:' ~ c }}">{{ labels[c] }} <span class="tab-n">{{ under_counts[c] }}</span></a>{% endfor %}
     </span>
-    <span class="tab-box">
-      <a href="{{ flt('capital') }}" class="{{ 'active' if only == 'capital' }}">Capital Builders <span class="tab-n">{{ capital_builders }}</span></a>
+    <span class="tab-box tab-solo">
+      <a href="{{ flt('capital') }}" class="{{ 'active' if only == 'capital' }}">Cap Builders <span class="tab-n">{{ capital_builders }}</span></a>
     </span>
     <span class="tab-box">
       <span class="tab-group wb"><span class="remote-tag"><span class="sig" aria-hidden="true">{% for i in range(5) %}<i class="on"></i>{% endfor %}</span></span> Remote<i class="wb-tip">Can start jobs outside their own system</i></span>

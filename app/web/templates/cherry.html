@@ -1,12 +1,12 @@
 {% extends "base.html" %}
 {% from "partials/clip.html" import type_icon %}
-{% block title %}Cherry Repository · {{ APP_NAME }}{% endblock %}
+{% block title %}Cherry Orchard · {{ APP_NAME }}{% endblock %}
 {% block head %}<link rel="stylesheet" href="/static/css/invention-ore.css?v={{ ASSET_V }}"><link rel="stylesheet" href="/static/css/cherry-ore.css?v={{ ASSET_V }}">{% endblock %}
 {% block content %}
 {% set n_hulls = hulls | sum(attribute='total') %}
 <div class="ore-hud">
 <header class="ore-head">
-  <h1>Cherry Repository</h1><span class="ore-sub">Blueprint Dispensary</span>
+  <h1>Cherry Orchard</h1><span class="ore-sub">Blueprint Dispensary</span>
 </header>
 <div class="ch-bar-top">
   <a href="/cherry" class="ore-preset {{ 'active' if tab == 'overview' }}">Overview{% if low %}<span class="ch-n">{{ low | length }}</span>{% endif %}</a>
@@ -86,7 +86,7 @@
 {% endset %}
 {% call dock("Cherry settings", dock_tabs) %}
 <section class="dock-pane" data-pane-id="cherry-set">
-  <header class="dock-head"><div><span class="dock-kicker">Cherry Repository</span><div class="dock-title">Settings</div></div>
+  <header class="dock-head"><div><span class="dock-kicker">Cherry Orchard</span><div class="dock-title">Settings</div></div>
     <button type="button" class="icon-btn dock-x" data-dock-close data-tip="Close">✕</button></header>
   <form method="post" action="/cherry/settings" class="dock-scroll dock-form ch-set">
     <input type="hidden" name="csrf" value="{{ csrf }}">
@@ -117,7 +117,7 @@
   </form>
 </section>
 <section class="dock-pane" data-pane-id="cherry-alerts">
-  <header class="dock-head"><div><span class="dock-kicker">Cherry Repository</span><div class="dock-title">Alerts</div></div>
+  <header class="dock-head"><div><span class="dock-kicker">Cherry Orchard</span><div class="dock-title">Alerts</div></div>
     <button type="button" class="icon-btn dock-x" data-dock-close data-tip="Close">✕</button></header>
   <form method="post" action="/cherry/alerts" class="dock-scroll dock-form ch-set">
     <input type="hidden" name="csrf" value="{{ csrf }}">
@@ -146,7 +146,7 @@
   </form>
 </section>
 <section class="dock-pane" data-pane-id="cherry-hist">
-  <header class="dock-head"><div><span class="dock-kicker">Cherry Repository</span><div class="dock-title">Recent history</div></div>
+  <header class="dock-head"><div><span class="dock-kicker">Cherry Orchard</span><div class="dock-title">Recent history</div></div>
     <button type="button" class="icon-btn dock-x" data-dock-close data-tip="Close">✕</button></header>
   <div class="dock-scroll ch-set">
   {% if history %}

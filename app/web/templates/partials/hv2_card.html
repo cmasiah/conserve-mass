@@ -36,6 +36,20 @@
   <div><dt>Owed</dt><dd class="num {{ 'warn' if card.check.owed else 'dim' }}">{{ card.check.owed | isk if card.check.owed else '—' }}</dd></div>
 </dl>
 {% endif %}
+{% if card.code %}
+<div class="hv-row hv-code"><span class="k-l">Return contract title</span><b class="num">{{ card.code }}</b><button type="button" class="ore-chip" data-copy="{{ card.code }}">Copy code</button></div>
+{% endif %}
+{% if card.back is defined and card.back %}{% set b = card.back %}
+<dl class="hv-strip3">
+  <div><dt>Contracted back</dt><dd class="num {{ 'pos' if b.pct >= 0.999 else 'warn' if b.pct else 'dim' }}">{{ '{:.0f}'.format(b.pct * 100) }}%</dd></div>
+  <div><dt>Accepted</dt><dd class="num {{ 'pos' if b.accepted >= 0.999 else 'dim' }}">{{ '{:.0f}'.format(b.accepted * 100) }}%</dd></div>
+  <div><dt>Returns</dt><dd class="num">{{ b.returns }}</dd></div>
+</dl>
+{% if b.returns and b.missing %}
+<div class="hv-pills">{% for m in b.missing %}<i class="hv-pill hv-pill-cap">OWED {{ '{:,}'.format(m.qty) }} {{ m.name }}</i>{% endfor %}{% if b.missing_more %}<i class="hv-pill">+ {{ b.missing_more }} more</i>{% endif %}</div>
+{% endif %}
+{% if b.extra %}<div class="hv-pills">{% for m in b.extra %}<i class="hv-pill hv-pill-expected">EXTRA {{ '{:,}'.format(m.qty) }} {{ m.name }}</i>{% endfor %}</div>{% endif %}
+{% endif %}
 {% if card.cargo.rows %}
 <table class="ore-t sortable" data-sort-key="hv2.items">
   <thead><tr><th data-sort="text">Item</th><th class="num" data-sort="num">Qty</th><th class="num" data-sort="num" data-default="desc">m³</th></tr></thead>

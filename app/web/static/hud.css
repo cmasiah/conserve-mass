@@ -390,3 +390,9 @@
 .hud .jump-ico { display: inline-flex; align-items: center; justify-content: center; width: 20px; height: 20px; padding: 0; border-radius: 50%; font-size: .8rem; line-height: 1; vertical-align: middle; margin-left: .3rem; }
 .hud .fitwin .fw-copies { display: inline-flex; gap: .5rem; }
 .hud .fitwin .fw-copies .clip { display: inline-flex; }
+
+/* Ships: the cyno and ozone badges sit at the right edge of the Ship column, against Name */
+.hud .ship-cell { display: flex; align-items: center; justify-content: space-between; gap: .6rem; }
+.hud .ship-badges { display: inline-flex; align-items: center; gap: .3rem; flex: 0 0 auto; }
+.hud .ship-badges .oz-badge { margin-left: 0; }
+.hud .cyno-pill.cy-industrial { border-color: rgba(245, 158, 11, .7); color: #f5b942; }

@@ -145,7 +145,7 @@
 .ore-hud .hv-map-box { position: relative; flex: 1; min-height: 0; overflow: hidden; background: var(--canvas); cursor: grab; touch-action: none; user-select: none; }
 .ore-hud .hv-map-box.is-drag { cursor: grabbing; }
 .ore-hud .hv-svg { position: absolute; inset: 0; width: 100%; height: 100%; display: block; }
-.ore-hud .hv-tip { position: absolute; z-index: 5; pointer-events: none; padding: .2rem .45rem; background: var(--panel); border: 1px solid var(--line); border-radius: 2px; font-family: "JetBrains Mono", ui-monospace, monospace; font-size: .74rem; white-space: nowrap; }
+.ore-hud .hv-tip { position: absolute; z-index: 5; pointer-events: none; padding: .2rem .45rem; background: var(--panel); border: 1px solid var(--line); border-radius: 2px; font-family: "JetBrains Mono", ui-monospace, monospace; font-size: .74rem; white-space: pre; line-height: 1.5; }
 .ore-hud .hv-menu { position: absolute; z-index: 6; display: flex; flex-direction: column; min-width: 10.5rem; background: var(--panel); border: 1px solid var(--amber); border-radius: 2px; }
 .ore-hud .hv-menu[hidden], .ore-hud .hv-tip[hidden], .ore-hud .hv-drawer[hidden], .ore-hud .hv-menu button[hidden] { display: none; }
 .ore-hud .hv-menu b { padding: .3rem .6rem; border-bottom: 1px solid var(--line); font-family: "Rajdhani", sans-serif; letter-spacing: .08em; }
@@ -153,7 +153,7 @@
 .ore-hud .hv-menu button:hover { background: rgba(245, 158, 11, .12); color: var(--amber); }
 
 .ore-hud .hv-svg .g-gates { fill: none; stroke: #272a30; stroke-width: 1; vector-effect: non-scaling-stroke; }
-.ore-hud .hv-svg .g-dots { fill: none; stroke: #52525b; stroke-width: 3.2; stroke-linecap: round; vector-effect: non-scaling-stroke; }
+.ore-hud .hv-svg .g-dots { fill: none; stroke: #52525b; stroke-width: 6.4; stroke-linecap: round; vector-effect: non-scaling-stroke; }
 .ore-hud .hv-svg.no-gates .g-gates, .ore-hud .hv-svg.no-jam .m-jam, .ore-hud .hv-svg.no-tether .m-tether, .ore-hud .hv-svg.no-tether .m-kick,
 .ore-hud .hv-svg.no-hubs .m-hub, .ore-hud .hv-svg.no-pilots .m-pilot, .ore-hud .hv-svg.no-names .m-name { display: none; }
 .ore-hud .hv-svg text { font-family: "JetBrains Mono", ui-monospace, monospace; font-size: 10px; fill: var(--steel); pointer-events: none; }
@@ -173,7 +173,7 @@
 .ore-hud .hv-svg .leg.is-done { opacity: .22; }
 .ore-hud .hv-svg .leg.is-next { stroke-width: 2.6; }
 .ore-hud .hv-svg .leg.is-focus { stroke: var(--bone); stroke-width: 3; opacity: 1; }
-.ore-hud .hv-svg .leg-n { fill: var(--bone); font-size: 9.5px; font-weight: 700; text-anchor: middle; paint-order: stroke; stroke: var(--canvas); stroke-width: 3; }
+.ore-hud .hv-svg .leg-n { fill: var(--bone); font-size: 15px; font-weight: 700; text-anchor: middle; paint-order: stroke; stroke: var(--canvas); stroke-width: 3; }
 .ore-hud .hv-svg .leg-n.is-done { opacity: .3; }
 .ore-hud .hv-svg .ship { fill: var(--amber); stroke: var(--canvas); stroke-width: 1; }
 .ore-hud .hv-svg .bubble { fill: rgba(245, 158, 11, .05); stroke: var(--amber); stroke-width: 1; stroke-dasharray: 3 4; transform-box: fill-box; transform-origin: center; animation: hv-pulse 2.6s ease-in-out infinite; }
@@ -270,3 +270,37 @@
 .ore-hud .hv-stack input { width: 100%; }
 @media (max-width: 900px) { .ore-hud .hv-lists { grid-template-columns: 1fr; } }
 .ore-hud .hv-list .ore-empty { padding: 0; }
+.ore-hud .hv-code { align-items: center; gap: .6rem; margin: .5rem 0; }
+.ore-hud .hv-code b { font-size: 1rem; color: var(--amber); letter-spacing: .08em; }
+
+/* Manifest: the economizer sign (soft sky, lit), fuel spent in faint red, the summary table */
+.ore-hud .hv-pill-econ { border-color: #7dd3fc; color: #bae6fd; background: rgba(125, 211, 252, .14); box-shadow: 0 0 6px rgba(125, 211, 252, .55), inset 0 0 4px rgba(125, 211, 252, .25); text-shadow: 0 0 5px rgba(125, 211, 252, .8); }
+.ore-hud .hv-burn { font-weight: 400; color: rgba(248, 113, 113, .78); }
+.ore-hud .hv-sum { margin: .2rem 0 .4rem; font-size: .78rem; }
+.ore-hud .hv-sum th, .ore-hud .hv-sum td { padding: .25rem .5rem; }
+.ore-hud .hv-sum tfoot td { color: var(--steel); border-top: 1px solid var(--line); }
+.ore-hud .hv-sum tfoot tr:last-child td { color: var(--bone); font-weight: 600; }
+.ore-hud .hv-sum tfoot td.hv-burn { color: rgba(248, 113, 113, .78); }
+.ore-hud .hv-pill-btn.is-ask, .ore-hud .hv-menu button.is-ask { color: var(--red); border-color: var(--red); opacity: 1; }
+.ore-hud .hv-fold { margin: .2rem 0 .8rem; }
+.ore-hud .hv-fold form { margin-top: .6rem; }
+.ore-hud .hv-simform input.is-set { border-color: var(--amber); }
+
+/* A step picked in the manifest: its jump flows and is lit, everything else fades far back */
+.ore-hud .hv-svg.has-focus .leg:not(.is-focus) { opacity: .07; }
+.ore-hud .hv-svg.has-focus .leg-n:not(.is-focus) { opacity: .1; }
+.ore-hud .hv-svg.has-focus .g-gates, .ore-hud .hv-svg.has-focus .g-dots { opacity: .35; }
+.ore-hud .hv-svg.has-focus .m-stop:not(.is-lit), .ore-hud .hv-svg.has-focus .m-hub:not(.is-lit), .ore-hud .hv-svg.has-focus .m-tether:not(.is-lit),
+.ore-hud .hv-svg.has-focus .m-kick:not(.is-lit), .ore-hud .hv-svg.has-focus .m-jam:not(.is-lit), .ore-hud .hv-svg.has-focus .m-pilot { opacity: .18; }
+.ore-hud .hv-svg.has-focus .leg.is-focus { stroke: var(--bone); stroke-width: 3.6; stroke-dasharray: 8 6; opacity: 1; animation: hv-flow .45s linear infinite; }
+.ore-hud .hv-svg.has-focus .leg.is-focus.is-loaded { stroke: var(--amber); }
+.ore-hud .hv-svg.has-focus .leg-n.is-focus { font-size: 22px; fill: var(--amber); opacity: 1; }
+.ore-hud .hv-svg .is-lit text { font-size: 13px; fill: var(--amber); }
+.ore-hud .hv-svg .beacon { fill: none; stroke: var(--amber); stroke-width: 2; opacity: 0; transform-box: fill-box; transform-origin: center; }
+.ore-hud .hv-svg .beacon.is-on { animation: hv-beacon 1.3s ease-out infinite; }
+.ore-hud .has-focus .hv-steps li:not(.is-focus) { opacity: .38; }
+.ore-hud .hv-steps li.is-focus { border-color: var(--amber); }
+@keyframes hv-beacon { 0% { opacity: .95; transform: scale(.35); } 100% { opacity: 0; transform: scale(1.7); } }
+@media (prefers-reduced-motion: reduce) { .ore-hud .hv-svg.has-focus .leg.is-focus, .ore-hud .hv-svg .beacon.is-on { animation: none; opacity: 1; } }
+.ore-hud .hv-who { display: inline-flex; align-items: center; gap: .5rem; }
+.ore-hud .hv-who img { width: 32px; height: 32px; border-radius: 2px; border: 1px solid var(--line); }

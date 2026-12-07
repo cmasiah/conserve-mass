@@ -71,17 +71,19 @@
       <label class="ore-f ore-f-wide"><span>Message instead of a quote</span><input name="message" placeholder="{{ lists.block_message }}" autocomplete="off"></label>
       <button type="submit" class="ore-preset small">Block</button>
     </form>
-    <form method="post" action="/hauling-v2/setup/replies" id="replies">
-      <input type="hidden" name="csrf" value="{{ csrf }}">
-      <h3 class="hv-h3">Bot replies</h3>
-      <div class="hv-stack">
-        {% for key, label, text, builtin in lists.replies %}
-        <label class="ore-f"><span>{{ label }}</span><input name="{{ key }}" value="{{ text if text != builtin else '' }}" placeholder="{{ builtin }}" maxlength="300" autocomplete="off"></label>
-        {% endfor %}
-        <label class="ore-f"><span>Blocked</span><input name="block_message" value="{{ lists.block_message }}" maxlength="300" autocomplete="off"></label>
-      </div>
-      <div class="hv-row"><button type="submit" class="ore-preset small hv-go">Save replies</button></div>
-    </form>
+    <details class="ore-drawer hv-fold" id="replies">
+      <summary>Bot replies</summary>
+      <form method="post" action="/hauling-v2/setup/replies">
+        <input type="hidden" name="csrf" value="{{ csrf }}">
+        <div class="hv-stack">
+          {% for key, label, text, builtin in lists.replies %}
+          <label class="ore-f"><span>{{ label }}</span><input name="{{ key }}" value="{{ text if text != builtin else '' }}" placeholder="{{ builtin }}" maxlength="300" autocomplete="off"></label>
+          {% endfor %}
+          <label class="ore-f"><span>Blocked</span><input name="block_message" value="{{ lists.block_message }}" maxlength="300" autocomplete="off"></label>
+        </div>
+        <div class="hv-row"><button type="submit" class="ore-preset small hv-go">Save replies</button></div>
+      </form>
+    </details>
     {% if discord %}
     <table class="ore-t sortable" data-sort-key="hv2.discord">
       <thead><tr><th data-sort="text">Discord</th><th data-sort="text">ID</th><th data-sort="text">Character</th><th data-sort="text">Linked</th><th data-sort="text">Quotes</th><th data-sort="text">Message</th><th></th></tr></thead>
@@ -101,11 +103,12 @@
     {% if fleet %}
     <table class="ore-t sortable" data-sort-key="hv2.fleet">
       <thead><tr><th data-sort="text">Pilot</th><th data-sort="text">Hull</th><th data-sort="text">Economizer</th><th class="num" data-sort="num">Iso/LY empty</th><th class="num" data-sort="num">Iso/LY full</th>
-        <th class="num" data-sort="num">Range</th><th class="num" data-sort="num">Hold</th><th data-sort="text">Where</th><th data-sort="text">Fatigue</th><th></th></tr></thead>
+        <th class="num" data-sort="num">Hold</th><th class="num" data-sort="num">Expanded</th><th data-sort="text">Where</th><th data-sort="text">Fatigue</th><th></th></tr></thead>
       <tbody>{% for r in fleet %}{% set p = r.pilot %}
-        <tr><td>{{ p.name }}</td><td>{{ p.hull }}</td><td>{{ p.econ_name or '—' }} · {{ '{:g}'.format(p.econ_saving * 100) }}%</td>
+        <tr><td data-v="{{ p.name }}"><span class="hv-who"><img src="/img/characters/{{ p.id }}/portrait?size=64" width="32" height="32" alt="" loading="lazy">{{ p.name }}</span></td>
+          <td data-v="{{ p.hull }}"><span class="hv-who">{% if p.profile.ship_type_id %}<img src="/img/types/{{ p.profile.ship_type_id }}/icon?size=64" width="32" height="32" alt="" loading="lazy">{% endif %}{{ p.hull }}</span></td><td>{{ p.econ_name or '—' }} · {{ '{:g}'.format(p.econ_saving * 100) }}%</td>
           <td class="num" data-v="{{ r.empty }}">{{ '{:,.0f}'.format(r.empty) }}</td><td class="num" data-v="{{ r.loaded }}">{{ '{:,.0f}'.format(r.loaded) }}</td>
-          <td class="num" data-v="{{ p.range_ly }}">{{ '{:.2f}'.format(p.range_ly) }} LY</td><td class="num" data-v="{{ p.hold }}">{{ '{:,.0f}'.format(p.hold) }}</td>
+          <td class="num" data-v="{{ r.bare }}">{{ '{:,.0f}'.format(r.bare) }}</td><td class="num" data-v="{{ p.hold }}">{{ '{:,.0f}'.format(p.hold) }}</td>
           <td>{{ p.system or settings.home }}</td>
           <td class="num">{% if not r.fatigue_scope %}—{% elif p.fatigue_min <= 10 %}RESTED{% else %}{{ hms(p.fatigue_min) }}{% endif %}</td>
           <td>{% if r.fatigue_scope %}<i class="hv-pill hv-pill-ok">LIVE FATIGUE</i>{% else %}<a class="hv-pill hv-pill-front" href="{{ r.relink }}">Re-link for fatigue</a>{% endif %}</td></tr>{% endfor %}</tbody>
@@ -169,13 +172,14 @@
 
   <section class="ore-panel" id="lists">
     <h2>Map</h2>
+    <datalist id="hv-systems">{% for n in systems %}<option value="{{ n }}">{% endfor %}</datalist>
     <div class="hv-lists">
       {% for which, label, rows in lists.systems %}
       <article class="hv-list">
         <header><h3>{{ label }}</h3><span class="ore-tag">{{ rows | length }}</span></header>
         <form class="hv-row" method="post" action="/hauling-v2/setup/system">
           <input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="which" value="{{ which }}">
-          <label class="ore-f ore-f-wide"><span>System</span><input name="name" autocomplete="off" required></label>
+          <label class="ore-f ore-f-wide"><span>System</span><input name="name" list="hv-systems" autocomplete="off" required></label>
           <button type="submit" class="ore-preset small">Add</button>
         </form>
         <div class="hv-members">

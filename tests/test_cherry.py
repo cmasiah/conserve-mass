@@ -1,4 +1,4 @@
-"""Cherry Repository: pasted containers, hull and part counts, search, alerts."""
+"""Cherry Orchard: pasted containers, hull and part counts, search, alerts."""
 import re
 
 from tests.test_blueprints_esi import fake  # noqa: F401 (fixture)

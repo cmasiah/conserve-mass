@@ -1,4 +1,4 @@
-"""Cherry Repository: stock kept in containers you paste in from the game.
+"""Cherry Orchard: stock kept in containers you paste in from the game.
 
 There's no ESI link: the game can't show what's inside a corp's containers to a script, so you
 open a container, copy its contents and paste them under that container's name. Everything is
@@ -486,7 +486,7 @@ def report(db: Session) -> str:
     heads = {"out": "🔴 **OUTAGE** — none left", "crit": f"🩷 **CRITICAL LOW** — parts ≤ {th['parts'][2]}, hulls ≤ {th['hulls'][2]}",
              "warn": f"🟠 **WARNING** — parts ≤ {th['parts'][1]}, hulls ≤ {th['hulls'][1]}",
              "head": f"🟡 **HEADS UP** — parts ≤ {th['parts'][0]}, hulls ≤ {th['hulls'][0]}"}
-    lines = [f"**Cherry Repository stock report** — {utcnow():%Y-%m-%d %H:%M} UTC",
+    lines = [f"**Cherry Orchard stock report** — {utcnow():%Y-%m-%d %H:%M} UTC",
              f"{len(levels['out'])} out · {len(levels['crit'])} critical · {len(levels['warn'])} warning · {len(levels['head'])} heads up", ""]
     for key in ("out", "crit", "warn", "head"):
         items = sorted(levels[key], key=lambda x: (x[1], x[2], x[0].lower()))

@@ -1,4 +1,4 @@
-/* Cherry Repository: ORE industrial look on top of invention-ore.css. Every rule lives under .ore-hud. */
+/* Cherry Orchard: ORE industrial look on top of invention-ore.css. Every rule lives under .ore-hud. */
 .ore-hud .ch-bar-top { display: flex; flex-wrap: wrap; align-items: center; gap: .6rem; margin-bottom: 1rem; }
 .ore-hud .ch-bar-top .spacer { flex: 1; }
 .ore-hud a.ore-preset { text-decoration: none; display: inline-block; }
@@ -204,3 +204,8 @@
 .ore-hud .ch-wrap[data-size="compact"] .ch-tile .n { align-self: start; margin-top: .05rem; }
 .ore-hud .ch-wrap[data-size="compact"] .ch-tile .ch-flag,
 .ore-hud .ch-wrap[data-size="compact"] .ch-tile .ch-flag.badge { position: absolute; top: auto; bottom: 4px; right: 8px; grid-column: auto; grid-row: auto; }
+
+/* Tiles light up under the pointer in every size; the name turns white */
+.ore-hud .ch-tile { transition: border-color .12s ease, background .12s ease, box-shadow .12s ease; }
+.ore-hud .ch-tile:hover { border-color: var(--amber); background: rgba(245, 158, 11, .08); box-shadow: 0 0 10px rgba(245, 158, 11, .25); }
+.ore-hud .ch-tile:hover .nm { color: #fff; }

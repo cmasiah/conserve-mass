@@ -40,9 +40,9 @@ Cyno = a cyno generator in a high slot; ozone = Liquid Ozone aboard">{{ total }}
   {% for r in ships %}
   <tbody class="grp">
     <tr class="grp-row multi">
-      <td data-v="{{ r.type }}">{{ type_icon(r.type_id) }} <a href="/industry/assets?site={{ r.site_id }}&container={{ r.item_id }}&ships=show" class="fit-open" data-fit="{{ r.item_id }}" data-tip="Open the fit like the in-game window"><strong>{{ r.type }}</strong></a>{% if r.group %} <span class="small muted">{{ r.group }}</span>{% endif %}
-        {% if r.cyno %}<span class="pill small cyno-pill cy-{{ r.cyno }}" data-tip="A {{ cyno_label[r.cyno] | lower }} generator is fitted">{{ cyno_label[r.cyno] }}</span>{% endif %}
-        {% if r.cyno or r.ozone %}{% if r.ozone %}<span class="oz-badge" data-tip="{{ '{:,}'.format(r.ozone) }} ozone aboard">💧 Ozone</span>{% else %}<span class="oz-badge dry" data-tip="No ozone aboard">💧 Ozone</span>{% endif %}{% endif %}</td>
+      <td data-v="{{ r.type }}"><div class="ship-cell"><span>{{ type_icon(r.type_id) }} <a href="/industry/assets?site={{ r.site_id }}&container={{ r.item_id }}&ships=show" class="fit-open" data-fit="{{ r.item_id }}" data-tip="Open the fit like the in-game window"><strong>{{ r.type }}</strong></a>{% if r.group %} <span class="small muted">{{ r.group }}</span>{% endif %}</span>
+        <span class="ship-badges">{% if r.cyno %}<span class="pill small cyno-pill cy-{{ r.cyno }}" data-tip="{{ cyno_tip[r.cyno] }}">Cyno</span>{% endif %}
+        {% if r.cyno or r.ozone %}{% if r.ozone %}<span class="oz-badge" data-tip="{{ '{:,}'.format(r.ozone) }} ozone aboard">💧 Ozone</span>{% else %}<span class="oz-badge dry" data-tip="No ozone aboard">💧 Ozone</span>{% endif %}{% endif %}</span></div></td>
       <td data-v="{{ r.name }}">{{ r.name or '—' }}</td>
       <td data-v="{{ r.system }} {{ r.place }}"><strong>{{ r.system or '—' }}</strong> <span class="small muted">{{ r.place }}{% if r.inside %} › {{ r.inside }}{% endif %}</span></td>
       <td class="small" data-v="{{ r.owner }}">{{ r.owner }}</td>

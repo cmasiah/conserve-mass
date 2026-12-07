@@ -125,7 +125,7 @@ def cherry_alerts(db: Session) -> list[Alert]:
     for p in cherry.low_parts(db):
         out.append(Alert(f"cherry:{p['type_id']}", "cherry_low",
                          f"🍒 {p['name']} low: {p['have']:,} of {p['min']:,}",
-                         f"{p['category']} · Cherry Repository", "/cherry",
+                         f"{p['category']} · Cherry Orchard", "/cherry",
                          f"{p['name']}: {p['have']:,}/{p['min']:,}"))
     return out
 

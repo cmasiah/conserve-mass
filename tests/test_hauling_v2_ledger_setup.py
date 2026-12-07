@@ -190,6 +190,7 @@ def test_map_lists_take_one_system_at_a_time_and_bot_replies_are_set_on_setup(cl
     page = client.post("/hauling-v2/setup/system", data={**T, "which": "tether", "name": "Nowhere"}).text
     db.expire_all()
     assert marked_systems(db, TETHER_KEY) == {2, 3} and marked_systems(db, KICKOUT_KEY) == {5} and 6 in jump.jammed(db)
+    assert '<datalist id="hv-systems">' in page and 'list="hv-systems"' in page
     assert "Not on the map: Nowhere" in page and 'aria-label="Remove E"' in page and "<textarea" not in page.split('id="lists"')[1]
     client.post("/hauling-v2/setup/system", data={**T, "which": "jammed", "system_id": 6, "on": 0})
     client.post("/hauling-v2/setup/system", data={**T, "which": "tether", "system_id": 3, "on": 0})
@@ -206,6 +207,7 @@ def test_map_lists_take_one_system_at_a_time_and_bot_replies_are_set_on_setup(cl
     assert dq.may_ask(db, 555, is_owner=False, public=True, link_ready=True).text == "Run /link first."
     assert dq.may_ask(db, 555, is_owner=False, public=False, link_ready=True).text == "Closed."
     assert customers.reply(db, "outside") == customers.DEFAULT_REPLIES["outside"]
+    assert '<details class="ore-drawer hv-fold" id="replies">' in page
     assert customers.default_block_message(db) == "No quotes here." and 'value="Run /link first."' in page
 
 

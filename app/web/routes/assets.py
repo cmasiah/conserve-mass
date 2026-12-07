@@ -347,6 +347,8 @@ BAYS = {"DroneBay": "Drone bay", "FighterBay": "Fighter bay", "Cargo": "Cargo ho
 CYNO_KINDS = (("Covert Cynosural Field Generator", "covert"), ("Industrial Cynosural Field Generator", "industrial"),
               ("Cynosural Field Generator", "cyno"))
 CYNO_LABEL = {"cyno": "Cyno", "covert": "Covert cyno", "industrial": "Industrial cyno"}
+CYNO_TIP = {"cyno": "Normal cyno generator fitted", "covert": "Covert cyno generator fitted",
+            "industrial": "Industrial cyno generator fitted"}
 OZONE = "Liquid Ozone"
 
 
@@ -589,7 +591,7 @@ def ships_page(request: Request, q: str = "", cyno: str = "", who: str = "", sys
     counts = {k: sum(1 for r in all_ships if r["cyno"] == k) for k in CYNO_LABEL}
     systems = sorted({r["system"] for r in all_ships if r["system"]})
     return render(request, "industry_ships.html", ships=rows, total=len(all_ships), q=q, cyno=cyno,
-                  who=who, system=system, systems=systems, counts=counts, cyno_label=CYNO_LABEL,
+                  who=who, system=system, systems=systems, counts=counts, cyno_label=CYNO_LABEL, cyno_tip=CYNO_TIP,
                   owners=_owners(db, ctx), now=utcnow(), sync_feeds=sync_info.feeds(db, "industry"))
 
 
