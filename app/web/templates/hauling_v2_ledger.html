@@ -129,7 +129,7 @@
   document.addEventListener('click', e => {
     const b = e.target.closest('[data-cust]');
     if (b) return open(b.dataset.cust);
-    if (e.target.closest('[data-close]')) drawer.hidden = true;
+    if (e.target.closest('[data-close]') || (!drawer.hidden && !e.target.closest('#hv-drawer'))) drawer.hidden = true;   // the X, or a click outside
   });
   document.addEventListener('keydown', e => { if (e.key === 'Escape') drawer.hidden = true; });
   if (/^\d+$/.test(drawer.dataset.open)) open(drawer.dataset.open);

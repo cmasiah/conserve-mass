@@ -186,7 +186,7 @@
 /* Drawer: a card's details */
 .ore-hud .hv-drawer { position: fixed; top: 0; right: 0; bottom: 0; z-index: 60; width: min(440px, 92vw); display: flex; flex-direction: column; gap: .7rem; padding: 1rem 1.1rem; overflow-y: auto; background: var(--panel); border-left: 1px solid var(--amber); box-shadow: -18px 0 40px rgba(0, 0, 0, .55); }
 .ore-hud .hv-d-head { display: flex; justify-content: space-between; align-items: flex-start; gap: .6rem; padding-bottom: .5rem; border-bottom: 1px solid var(--line); }
-.ore-hud .hv-x { background: none; border: 1px solid var(--line); border-radius: 2px; color: var(--steel); width: 1.8rem; height: 1.8rem; cursor: pointer; }
+.ore-hud .hv-x { display: grid; place-items: center; padding: 2px 0 0; line-height: 1; font-size: .95rem; background: none; border: 1px solid var(--line); border-radius: 2px; color: var(--steel); width: 1.8rem; height: 1.8rem; cursor: pointer; }
 .ore-hud .hv-x:hover { border-color: var(--amber); color: var(--amber); }
 .ore-hud .hv-drawer .hv-pills { margin: 0; }
 
