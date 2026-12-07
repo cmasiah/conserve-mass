@@ -311,3 +311,9 @@
 .ore-hud .hv-tight { gap: .35rem; margin: 0; flex-wrap: nowrap; align-items: center; }
 .ore-hud .hv-tight select { width: auto; max-width: 12rem; }
 .ore-hud .ore-t td .dim { color: var(--steel); }
+
+/* Job record */
+.ore-hud .hv-jobbar { align-items: center; gap: .7rem; margin: 0; }
+.ore-hud .hv-jobbar .hv-code { display: inline-flex; align-items: center; gap: .5rem; margin: 0; }
+.ore-hud .hv-job .pk.done td { color: var(--steel); }
+.ore-hud .hv-tight input { width: auto; } .ore-hud .hv-tight > span { white-space: nowrap; }

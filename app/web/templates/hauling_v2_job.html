@@ -1,0 +1,237 @@
+{% extends "base.html" %}
+{% from "partials/sync.html" import sync_now %}
+{% block title %}{{ job.title or job.requester }} · Bulk job · {{ APP_NAME }}{% endblock %}
+{% block head %}<link rel="stylesheet" href="/static/css/invention-ore.css?v={{ ASSET_V }}">
+<link rel="stylesheet" href="/static/css/hauling-ore.css?v={{ ASSET_V }}">{% endblock %}
+{% block content %}
+{% set RULES = {'undercut': 'Undercut', 'lifted': 'Lifted to floor', 'floor': 'Floor', 'hub_price': 'Hub price', 'bulk': 'Bulk', 'refused': 'Refused'} %}
+{% set open = job.status not in ('delivered', 'closed') %}
+<div class="ore-hud hv hv-page hv-job">
+  <header class="ore-head">
+    <h1>{{ job.title or job.requester }}</h1>
+    <span class="ore-sub">bulk job{% if job.issuer_name != job.requester %} · via {{ job.issuer_name }}{% endif %} · {{ job.first_issued_at | dt }}</span>
+    {% include "partials/hv2_nav.html" %}
+  </header>
+
+  <div class="hv-row hv-jobbar">
+    <i data-live="stage" class="hv-pill stage-banner stage-{{ s.stage }}{{ ' hv-pill-ok' if s.stage == 'closed' else ' hv-pill-front' }}">{{ STAGES[s.stage] }}</i>
+    {% if s.dest_incursion or s.incursion %}<i class="hv-pill hv-pill-incursion">Incursion</i>{% endif %}
+    <span class="hv-code"><span class="k-l">Return contract title</span><b class="num">{{ job.code }}</b><button type="button" class="ore-chip" data-copy="{{ job.code }}">Copy code</button></span>
+    <button type="button" class="ore-chip" data-copy="{{ job.title or job.requester }}">Copy name</button>
+    <span class="hv-head-r">{{ sync_now(sync_feeds, "/system/sync-now", csrf, now, back="/contracts/bulk/" ~ job.id, only=["Corp contracts"]) }}
+      {% if open %}<a class="ore-preset small hv-go" href="/hauling-v2?job={{ job.id }}">Plan in Command Center</a>{% endif %}
+      <a class="ore-preset small" href="/contracts?kind=bulk">Contracts</a></span>
+  </div>
+  {% if s.dest_incursion %}<span class="hv-err">{{ s.dest }} has an active incursion: the job can't be delivered until it's gone.</span>{% endif %}
+  {% if s.incursion %}<span class="hv-err">Active incursion at pickup{{ 's' if s.incursion | length > 1 }} {{ s.incursion | join(', ') }}</span>{% endif %}
+
+  {% set at = (acct.at if acct else s.returned_pct) %}{% set back = (acct.back if acct else s.returned_pct) %}
+  {% set ns = namespace(d=[]) %}{% for p in pickups if p.drop %}{% for d in p.drop.split(' + ') if d not in ns.d %}{% set ns.d = ns.d + [d] %}{% endfor %}{% endfor %}
+  {% set drops = ns.d if ns.d else ([s.dest] if s.dest else []) %}
+  <section class="ore-kpis hv-kpis hv-kpis-6" data-live="kpis">
+    <div class="ore-kpi"><span class="k-l">Contracts accepted</span><span class="k-v">{{ s.accepted }} / {{ s.contracts }}<small>{% if s.awaiting %}{{ s.awaiting }} to accept in game{% else %}{{ s.places }} station{{ 's' if s.places != 1 }}{% endif %}</small></span></div>
+    <div class="ore-kpi"><span class="k-l">Hauled</span><span class="k-v">{{ (100 * s.pct) | round(0) | int }}%<small>{{ s.m3_hauled | m3 }} of {{ s.m3 | m3 }}</small></span></div>
+    <div class="ore-kpi"><span class="k-l">Delivered</span><span class="k-v {{ 'pos' if at >= 0.999 }}">{{ (100 * at) | round(0) | int }}%<small>{% if acct and acct.short %}{{ acct.short }} item type{{ 's' if acct.short != 1 }} short{% else %}nothing short{% endif %}</small></span></div>
+    <div class="ore-kpi"><span class="k-l">Contracted back</span><span class="k-v {{ 'pos' if back >= 0.999 }}">{{ (100 * back) | round(0) | int }}%<small>{{ s.returns }} return{{ 's' if s.returns != 1 }}{% if s.returns_open %} · {{ s.returns_open }} waiting{% endif %}</small></span></div>
+    <div class="ore-kpi"><span class="k-l">Value</span><span class="k-v">{{ s.value | isk }}<small>Jita sell</small></span></div>
+    <div class="ore-kpi"><span class="k-l">Delivering to</span><span class="k-v">{{ drops | join(' · ') or '?' }}</span></div>
+  </section>
+
+  {% if card and card.strip %}{% set q = card.strip %}
+  <section class="ore-panel" id="price">
+    <h2>Price<span class="ore-tag">{{ 'paid upfront' if job.price_mode == 'upfront' else 'set on the return contract' }}</span></h2>
+    <section class="hv-quote">
+      <div class="hv-price"><span class="k-l">{{ 'Paid' if q.paid else 'Quote' }}</span><span class="k-v">{{ '{:,.0f}'.format(q.paid or q.you) }}</span>
+        <span class="hv-pills"><i class="hv-pill hv-pill-rule">{{ RULES.get(q.rule, q.rule) }}</i>{% for f in q.flags %}<i class="hv-pill hv-pill-cap">{{ f | replace('_', ' ') }}</i>{% endfor %}</span></div>
+      <dl class="hv-strip3">
+        <div><dt>You</dt><dd class="num">{{ q.you | isk }}{% if q.paid %} <b class="{{ 'neg' if q.vs_quote < 0 else 'pos' }}">{{ pct(q.vs_quote) }}</b>{% endif %}</dd></div>
+        <div><dt>Competitor · {{ q.competitor_source }}</dt><dd class="num">{{ q.competitor | isk }} <b class="dim">{{ pct(q.vs_competitor) }}</b></dd></div>
+        <div><dt>Rate card</dt><dd class="num">{{ q.rate_card | isk }} <b class="dim">{{ pct(q.vs_rate_card) }}</b></dd></div>
+        <div><dt>Fuel</dt><dd class="num">{{ q.fuel | isk }}</dd></div>
+        <div><dt>Fuel booked</dt><dd class="num">{{ card.booked | isk if card.booked else '—' }}</dd></div>
+        <div><dt>Profit</dt><dd class="num {{ 'pos' if q.profit >= 0 else 'neg' }}">{{ q.profit | isk }}</dd></div>
+      </dl>
+    </section>
+    {% if card.check %}
+    <dl class="hv-strip3">
+      <div><dt>Reward vs fuel</dt><dd class="num {{ 'neg' if card.check.loses_money else 'pos' }}">{{ card.check.profit | isk }}</dd></div>
+      <div><dt>Short of quote</dt><dd class="num {{ 'neg' if card.check.flagged else 'dim' }}">{{ card.check.shortfall | isk if card.check.shortfall else '—' }}</dd></div>
+      <div><dt>Owed</dt><dd class="num {{ 'warn' if card.check.owed else 'dim' }}">{{ card.check.owed | isk if card.check.owed else '—' }}</dd></div>
+    </dl>
+    {% endif %}
+  </section>
+  {% elif card and card.error %}<span class="hv-err">{{ card.error }}</span>{% endif %}
+
+  <section class="ore-panel" id="pickups" data-live="pickups">
+    <h2>Stations<span class="ore-tag">{{ pickups | length }}</span></h2>
+    <table class="ore-t" data-nosort>
+      <thead><tr><th>System</th><th>Station</th><th class="num">m³</th><th class="num">Accepted</th><th>Drop-off</th><th>Assets</th><th></th></tr></thead>
+      <tbody>
+      {% for p in pickups %}
+        {% set note = ('Assets: nothing left there' if p.left == 0 else 'Assets still show ' ~ '{:,}'.format(p.left) ~ ' units there') if (p.cleared and p.left is not none) else '' %}
+        <tr class="pk {{ 'done' if p.cleared }}">
+          <td class="pk-name">{% if p.incursion %}<i class="hv-pill hv-pill-incursion">Incursion</i> {% endif %}<b>{{ p.system }}</b></td>
+          <td class="dim">{{ p.place.split(' - ', 1)[-1] }}</td>
+          <td class="num">{{ '{:,}'.format(p.m3 | round | int) }}</td>
+          <td class="num {{ 'pos' if p.accepted == (p.contracts | length) }}">{{ p.accepted }}/{{ p.contracts | length }}</td>
+          <td>{% if p.location_id %}<form method="post" action="/hauls/{{ job.id }}/drop" class="hv-row hv-tight"><input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="location_id" value="{{ p.location_id }}">
+            <span>→ {{ p.drop or '?' }}</span><input name="system" value="" placeholder="change" aria-label="Drop-off for {{ p.system }}" autocomplete="off" size="9">
+            <button type="submit" class="hv-pill hv-pill-btn">Set</button></form>{% else %}→ {{ p.drop or '?' }}{% endif %}</td>
+          <td class="{{ 'warn' if p.cleared and p.left }}">{{ note }}</td>
+          <td>{% if p.location_id and (p.cleared or p.accepted) %}
+            <form method="post" action="/hauls/{{ job.id }}/pickup"><input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="location_id" value="{{ p.location_id }}"><input type="hidden" name="on" value="{{ 0 if p.cleared else 1 }}">
+              <button type="submit" class="{{ 'hv-pill hv-pill-btn' if p.cleared else 'ore-chip' }}">{{ '↩ Undo' if p.cleared else 'Done?' }}</button></form>{% endif %}</td>
+        </tr>
+      {% endfor %}
+      </tbody>
+    </table>
+  </section>
+
+  {% if legs %}
+  <section class="ore-panel" id="deliveries" data-live="deliveries">
+    <h2>Deliveries<span class="ore-tag">{{ legs | length }}</span></h2>
+    <table class="ore-t" data-nosort>
+      <thead><tr><th>Route</th><th class="num">m³</th><th class="num">Item types</th><th class="num">At the drop-off</th><th class="num">Contracted back</th><th class="num">Short</th></tr></thead>
+      <tbody>{% for lg in legs %}{% set short_n = lg.rows | selectattr('received') | rejectattr('short', 'le', 0) | list | length %}
+        <tr><td><b>{{ lg.froms | join(' + ') }} → {{ lg.drop }}</b></td><td class="num">{{ lg.m3 | m3 }}</td><td class="num">{{ lg.types }}</td>
+          <td class="num {{ 'pos' if lg.at_dest_pct >= 0.999 }}">{{ (100 * lg.at_dest_pct) | round(0) | int }}%</td>
+          <td class="num {{ 'pos' if lg.returned_pct >= 0.999 }}">{{ (100 * lg.returned_pct) | round(0) | int }}%</td>
+          <td class="num {{ 'neg' if short_n else 'dim' }}">{{ short_n or '—' }}</td></tr>{% endfor %}</tbody>
+    </table>
+  </section>
+  {% endif %}
+
+  <section class="ore-panel" id="items" data-live="items">
+    {% set items_text %}{% for ln in ledger if ln.received %}{{ ln.name }} {{ ln.received }}
+{% endfor %}{% endset %}
+    <h2>Items<span class="ore-tag">{{ ledger | length }} types</span></h2>
+    <div class="hv-row"><button type="button" class="ore-chip" data-copy="{{ items_text }}">Copy items</button></div>
+    {% if ledger %}
+    <table class="ore-t sortable" data-sort-key="hv2.job.items">
+      <thead><tr><th data-sort="text">Item</th><th class="num" data-sort="num">Received</th><th class="num" data-sort="num">Hauled</th><th class="num" data-sort="num">Contracted back</th>
+        <th class="num" data-sort="num">Owed</th><th class="num" data-sort="num" data-default="desc">m³</th><th class="num" data-sort="num">Value</th></tr></thead>
+      <tbody>{% for ln in ledger %}{% set owed = [ln.received - ln.returned, 0] | max %}
+        <tr><td>{{ ln.name }}{% if ln.awaiting %} <span class="dim">+{{ '{:,}'.format(ln.awaiting) }} to accept</span>{% endif %}</td>
+          <td class="num" data-v="{{ ln.received }}">{{ '{:,}'.format(ln.received) }}</td>
+          <td class="num {{ 'pos' if ln.received and ln.hauled >= ln.received }}" data-v="{{ ln.hauled_pct }}">{{ '{:,}'.format(ln.hauled) }}</td>
+          <td class="num {{ 'pos' if ln.received and ln.returned >= ln.received }}" data-v="{{ ln.returned_pct }}">{{ '{:,}'.format(ln.returned) }}{% if ln.extra %} <b class="warn">+{{ '{:,}'.format(ln.extra) }} extra</b>{% endif %}</td>
+          <td class="num {{ 'neg' if owed and s.returns else 'dim' }}" data-v="{{ owed }}">{{ '{:,}'.format(owed) if owed else '—' }}</td>
+          <td class="num" data-v="{{ ln.m3 }}">{{ '{:,.0f}'.format(ln.m3) }}</td><td class="num" data-v="{{ ln.value }}">{{ ln.value | isk }}</td></tr>{% endfor %}</tbody>
+    </table>
+    {% else %}<span class="ore-empty">No items read yet</span>{% endif %}
+  </section>
+
+  <section class="ore-panel" id="returns" data-live="returns">
+    <h2>Returns<span class="ore-tag">{{ job.returns | length }} · linked by code {{ job.code }}</span></h2>
+    {% if job.returns %}
+    <table class="ore-t sortable" data-sort-key="hv2.job.returns">
+      <thead><tr><th data-sort="text">Contract</th><th data-sort="text">Status</th><th data-sort="text">Where</th><th data-sort="text">Linked</th><th class="num" data-sort="num">Items</th><th class="num" data-sort="num">Price</th><th data-sort="text">Title</th><th></th></tr></thead>
+      <tbody>{% for r in job.returns %}{% set dead = r.status in RETURN_FAILED %}
+        <tr><td class="num">#{{ r.contract_id }}</td>
+          <td><i class="hv-pill{{ ' hv-pill-cap' if dead }}">{{ (r.status or 'not seen yet') | replace('_', ' ') }}</i>{% if dead %} <span class="dim">not counted</span>{% endif %}</td>
+          <td class="{{ 'dim' if not r.system_id else 'pos' if r.system_id in drop_ids else 'warn' }}">{% if not r.system_id %}next sync{% elif r.system_id in drop_ids %}{{ sysnames.get(r.system_id) }} · hauled{% else %}{{ sysnames.get(r.system_id) or r.system_id }} · not hauled{% endif %}</td>
+          <td class="dim">{{ 'by code' if r.how == 'code' else 'by hand' }}</td>
+          <td class="num" data-v="{{ r.items | sum(attribute='quantity') if r.items_loaded else 0 }}">{{ '{:,}'.format(r.items | sum(attribute='quantity')) if r.items_loaded else 'next sync' }}</td>
+          <td class="num" data-v="{{ r.price_isk or 0 }}">{{ r.price_isk | isk if r.price_isk else '—' }}</td>
+          <td class="dim">{{ r.title or '' }}</td>
+          <td><form method="post" action="/hauls/{{ job.id }}/returns/{{ r.contract_id }}/unlink"><input type="hidden" name="csrf" value="{{ csrf }}">
+            <button type="submit" class="hv-pill hv-pill-btn">{{ 'Remove' if dead else 'Unlink' }}</button></form></td></tr>{% endfor %}</tbody>
+    </table>
+    {% else %}<span class="ore-empty">No return contract yet</span>{% endif %}
+    {% if short and open and s.returns %}
+    <div class="hv-pills"><i class="hv-pill">Still owed</i>{% for ln in short[:8] %}<i class="hv-pill hv-pill-cap">{{ '{:,}'.format(ln.received - ln.returned) }} {{ ln.name }}</i>{% endfor %}{% if short | length > 8 %}<i class="hv-pill">+ {{ short | length - 8 }} more</i>{% endif %}</div>
+    {% endif %}
+    {% if extras %}<div class="hv-pills"><i class="hv-pill">Not in this job</i>{% for ln in extras[:8] %}<i class="hv-pill hv-pill-expected">+{{ '{:,}'.format(ln.extra) }} {{ ln.name }}</i>{% endfor %}</div>{% endif %}
+    {% for m in multi %}<span class="hv-err">Contract #{{ m.contract_id }} carries several codes ({{ m.codes | join(', ') }}), so it isn't linked</span>{% endfor %}
+    {% if suggestions %}
+    <h3 class="hv-h3">Possible returns</h3>
+    <table class="ore-t" data-nosort>
+      <tbody>{% for r in suggestions[:10] %}
+        <tr><td class="num">#{{ r.contract_id }}</td><td class="dim">{{ r.issued_at | delta(now) }}</td><td><i class="hv-pill">{{ r.status | replace('_', ' ') }}</i></td>
+          <td class="num">{{ r.price | isk if r.price else '—' }}</td><td class="dim">{{ r.title or '' }}</td>
+          <td><div class="hv-row hv-tight"><form method="post" action="/hauls/{{ job.id }}/returns/link"><input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="contract" value="{{ r.contract_id }}"><button type="submit" class="ore-chip">Link</button></form>
+            <form method="post" action="/hauls/{{ job.id }}/returns/{{ r.contract_id }}/dismiss"><input type="hidden" name="csrf" value="{{ csrf }}"><button type="submit" class="hv-pill hv-pill-btn">Not this job</button></form></div></td></tr>{% endfor %}</tbody>
+    </table>
+    {% endif %}
+    <form method="post" action="/hauls/{{ job.id }}/returns/link" class="hv-row">
+      <input type="hidden" name="csrf" value="{{ csrf }}">
+      <label class="ore-f"><span>Contract number</span><input name="contract" inputmode="numeric" autocomplete="off"></label>
+      <button type="submit" class="ore-preset small">Link by number</button></form>
+  </section>
+
+  {% if trips %}
+  <section class="ore-panel" id="trips">
+    <h2>Trips booked<span class="ore-tag">{{ trips | length }}</span></h2>
+    <table class="ore-t sortable" data-sort-key="hv2.job.trips">
+      <thead><tr><th data-sort="text">When</th><th data-sort="text">Kind</th><th class="num" data-sort="num">m³</th><th class="num" data-sort="num">Fuel</th><th data-sort="text">Note</th><th></th></tr></thead>
+      <tbody>{% for r in trips %}<tr><td class="num" data-v="{{ r.at.isoformat() }}">{{ r.at | dt }}</td><td>{{ 'Leg home' if r.kind == 'home' else 'Trip' }}</td>
+        <td class="num" data-v="{{ r.m3 or 0 }}">{{ r.m3 | m3 if r.m3 else '—' }}</td><td class="num hv-burn" data-v="{{ r.fuel_isk }}">−{{ r.fuel_isk | isk }}</td><td class="dim">{{ r.note or '' }}</td>
+        <td><form method="post" action="/hauls/{{ job.id }}/costs/{{ r.id }}/delete"><input type="hidden" name="csrf" value="{{ csrf }}"><button type="submit" class="hv-pill hv-pill-btn">Remove</button></form></td></tr>{% endfor %}</tbody>
+    </table>
+  </section>
+  {% endif %}
+
+  <section class="ore-panel" id="contracts">
+    <h2>Contracts<span class="ore-tag">{{ s.contracts }}</span></h2>
+    <table class="ore-t sortable" data-sort-key="hv2.job.contracts">
+      <thead><tr><th data-sort="text">Issued</th><th data-sort="text">From</th><th data-sort="text">Status</th><th data-sort="text">Pickup</th><th class="num" data-sort="num">m³</th><th class="num" data-sort="num">Value</th><th data-sort="text">Title</th><th></th></tr></thead>
+      <tbody>{% for c in job.contracts %}
+        <tr><td class="num" data-v="{{ c.date_issued.isoformat() }}">{{ c.date_issued | dt }}</td>
+          <td>{{ c.from_name }}{% if c.via_name %} <span class="dim">via {{ c.via_name }}</span>{% endif %}</td>
+          <td><i class="hv-pill{{ ' hv-pill-front' if c.status == 'outstanding' }}">{{ c.status | replace('_', ' ') }}</i></td>
+          <td>{{ c.start_location.system_name if c.start_location else '?' }} <span class="dim">{{ (c.start_location.name or '') | truncate(40) if c.start_location }}</span></td>
+          <td class="num" data-v="{{ c.volume_m3 or 0 }}">{{ c.volume_m3 | m3 }}</td><td class="num" data-v="{{ c.value_isk or 0 }}">{{ c.value_isk | isk }}</td>
+          <td class="dim">{{ c.title or '' }}</td>
+          <td><div class="hv-row hv-tight"><form method="post" action="/hauls/contract/{{ c.contract_id }}/move" class="hv-row hv-tight"><input type="hidden" name="csrf" value="{{ csrf }}">
+              <select name="target" aria-label="Move"><option value="new">Split into new job</option>{% for o in others %}<option value="{{ o.id }}">Move to {{ o.code }} · {{ o.title or o.requester }}</option>{% endfor %}</select>
+              <button type="submit" class="ore-chip">Go</button></form>
+            <form method="post" action="/hauls/contract/{{ c.contract_id }}/not-haul"><input type="hidden" name="csrf" value="{{ csrf }}"><button type="submit" class="hv-pill hv-pill-btn">Not a haul</button></form></div></td></tr>{% endfor %}</tbody>
+    </table>
+  </section>
+
+  <section class="ore-panel" id="job">
+    <h2>Job</h2>
+    <form method="post" action="/hauls/{{ job.id }}/edit" class="hv-row">
+      <input type="hidden" name="csrf" value="{{ csrf }}">
+      <label class="ore-f"><span>Name</span><input name="title" value="{{ job.title or '' }}" placeholder="{{ job.requester }}" autocomplete="off"></label>
+      <label class="ore-f"><span>Deliver to</span><select name="dest">{% for h in hubs %}<option value="{{ h.system_id }}" {{ 'selected' if h.system_id == job.dest_system_id }}>{{ h.name }}</option>{% endfor %}</select></label>
+      <label class="ore-f"><span>Price</span><select name="price_type">
+        <option value="quote" {{ 'selected' if (job.price_type or job.price_mode) in ('quote', 'after') }}>I set the price (0 ISK)</option>
+        <option value="upfront" {{ 'selected' if (job.price_type or job.price_mode) == 'upfront' }}>Paid upfront</option></select></label>
+      <label class="ore-f hv-f-s"><span>Agreed ISK</span><input name="agreed" value="{{ job.agreed_reward_isk | isk if job.agreed_reward_isk else '' }}" placeholder="1.2b" autocomplete="off"></label>
+      <label class="ore-f ore-f-wide"><span>Notes</span><input name="notes" value="{{ job.notes or '' }}" autocomplete="off"></label>
+      <button type="submit" class="ore-preset small hv-go">Save</button>
+    </form>
+    <div class="hv-row">
+      {% if others %}
+      <form method="post" action="/hauls/{{ job.id }}/merge" class="hv-row hv-tight" data-confirm="Merge into that job?"><input type="hidden" name="csrf" value="{{ csrf }}">
+        <select name="into" aria-label="Merge into">{% for o in others %}<option value="{{ o.id }}">{{ o.code }} · {{ o.title or o.requester }}</option>{% endfor %}</select>
+        <button type="submit" class="hv-pill hv-pill-btn">Merge into</button></form>
+      {% endif %}
+      <form method="post" action="/hauls/{{ job.id }}/close" class="hv-row hv-tight"><input type="hidden" name="csrf" value="{{ csrf }}">
+        {% if not open %}<input type="hidden" name="reopen" value="1"><button type="submit" class="hv-pill hv-pill-btn">Reopen job</button>
+        {% else %}<input name="note" placeholder="why" aria-label="Why" autocomplete="off" size="14"><button type="submit" class="hv-pill hv-pill-btn">Close job</button>{% endif %}</form>
+    </div>
+  </section>
+</div>
+<script>
+(() => {
+  document.addEventListener('click', async e => {
+    const b = e.target.closest('[data-copy]');
+    if (!b) return;
+    try { await navigator.clipboard.writeText(b.dataset.copy); } catch (_) { return; }
+    const old = b.textContent; b.textContent = 'Copied'; setTimeout(() => { b.textContent = old; }, 1200);
+  });
+  document.addEventListener('submit', e => {
+    const f = e.target.closest('form[data-confirm]');
+    if (!f || f.dataset.asked) return;
+    e.preventDefault();
+    f.dataset.asked = '1';
+    const b = f.querySelector('button'), old = b.textContent;
+    b.textContent = f.dataset.confirm; b.classList.add('is-ask');
+    setTimeout(() => { delete f.dataset.asked; b.textContent = old; b.classList.remove('is-ask'); }, 4000);
+  });
+})();
+</script>
+<script src="/static/tables.js?v={{ ASSET_V }}"></script>
+{% endblock %}

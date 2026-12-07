@@ -380,7 +380,7 @@ def test_deleted_return_is_not_counted_and_full_returns_await_acceptance(client,
     s = hauls.summary(seeded, job)
     assert s["stage"] == "contracted" and hauls.STAGES["contracted"].startswith("Contracted back")
     page = client.get(f"/contracts/bulk/{job.id}").text
-    assert "not counted" in page and ">Remove</button>" in page and "Code:</span>" in page
+    assert "not counted" in page and ">Remove</button>" in page and f'data-copy="{job.code}">Copy code</button>' in page
 
 
 def test_unlisted_requester_pings_once_and_can_be_trusted_in_one_click(client, seeded, monkeypatch):
@@ -487,7 +487,7 @@ def test_each_delivery_tracks_items_to_its_own_drop_off(client, seeded, monkeypa
     leg, ab_row = row("Afterburner II")
     assert ab_row["returned"] == 2000 and row("Microwarpdrive")[1]["returned"] == 0
     page = client.get(f"/contracts/bulk/{job.id}").text
-    assert "Deliveries" in page and "C-N4OD" in page and "contracted back" in page
+    assert "Deliveries" in page and "C-N4OD" in page and "Contracted back" in page
 
 
 def test_sidebar_number_counts_couriers_one_per_bulk_job_and_each_inbox_contract(db, monkeypatch):

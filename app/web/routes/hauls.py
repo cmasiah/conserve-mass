@@ -169,10 +169,17 @@ def job_page(request: Request, job_id: int, db: Session = Depends(get_db)):
     hauls.read_titles(db, job)            # jobs taken in before drop-offs were read from titles
     db.commit()
     ledger = hauls.ledger(db, job)
-    from app.services import haul_pricing
+    from app.models import BulkCost
     from app.services import sync_info
+    from app.services.hauling_v2 import board
+    from app.web.routes.hauling_v2 import _pct
     _legs = hauls.legs(db, job)
-    return render(request, "hauls_job.html", q=haul_pricing.quote(db, job), job=job,
+    try:
+        card = board.card(db, f"job:{job.id}")
+    except Exception:  # noqa: BLE001 — the record still opens when a price can't be worked out
+        card = None
+    return render(request, "hauling_v2_job.html", job=job, card=card, pct=_pct, page="board",
+                  trips=db.scalars(select(BulkCost).where(BulkCost.job_id == job.id).order_by(BulkCost.at.desc())).all(),
                   sync_feeds=sync_info.feeds(db, "contracts"), drop_ids=hauls.drop_systems(job), legs=_legs, acct=_acct(_legs), s=hauls.summary(db, job),
                   pickups=hauls.pickups(db, job), ledger=ledger, others=others,
                   hubs=_dest_choices(db, job), now=utcnow(), STAGES=hauls.STAGES,
