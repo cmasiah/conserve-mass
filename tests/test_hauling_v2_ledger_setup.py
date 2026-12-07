@@ -66,7 +66,12 @@ def test_the_ledger_page_lists_jobs_and_quotes_with_totals_for_the_period(client
     assert [r["source"] for r in rows] == ["quote", "job"] or [r["source"] for r in rows] == ["job", "quote"]
     t = ledger.totals(rows)
     assert (t["count"], t["quotes"], t["revenue"]) == (1, 1, 60 * M)         # a quote was never paid
-    assert "Hauling Ledger" in page and "Regular · A → C-N4OD" in page and ">QUOTE</i>" in page
+    assert "Hauling Ledger" in page and "Regular · A → C-N4OD" in page and ">QUOTE</i>" not in page   # jobs by default
+    assert 'aria-pressed="true">Jobs</a>' in page and "1 jobs · 1 quotes" in page
+    quotes = client.get("/hauling-v2/ledger?show=quotes").text
+    assert ">QUOTE</i>" in quotes and "Regular · A → C-N4OD" not in quotes and 'aria-pressed="true">Quotes</a>' in quotes
+    both = client.get("/hauling-v2/ledger?show=all").text
+    assert ">QUOTE</i>" in both and "Regular · A → C-N4OD" in both
     for label in ("Revenue", "Fuel", "Profit", "Vs competitor", "Vs rate card", "Left on table"):
         assert f'k-l">{label}</span>' in page
     assert 'class="ore-t sortable"' in page and 'href="/contracts/1"' in page and "Credit ledger" not in page

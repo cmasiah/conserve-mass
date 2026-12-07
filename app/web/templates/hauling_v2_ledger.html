@@ -11,7 +11,7 @@
   </header>
 
   <nav class="ore-presets" aria-label="Period">
-    {% for d, label in periods %}<a class="ore-preset small" href="/hauling-v2/ledger?days={{ d }}" aria-pressed="{{ 'true' if d == days else 'false' }}">{{ label }}</a>{% endfor %}
+    {% for d, label in periods %}<a class="ore-preset small" href="/hauling-v2/ledger?days={{ d }}&show={{ show }}" aria-pressed="{{ 'true' if d == days else 'false' }}">{{ label }}</a>{% endfor %}
   </nav>
 
   <section class="ore-kpis hv-kpis hv-kpis-6">
@@ -24,7 +24,10 @@
   </section>
 
   <section class="ore-panel">
-    <h2>Jobs and quotes<span class="ore-tag">{{ rows | length }}{% if totals.quotes %} · {{ totals.quotes }} quotes{% endif %}</span></h2>
+    <h2>Jobs and quotes<span class="ore-tag">{{ totals.count }} jobs · {{ totals.quotes }} quotes</span></h2>
+    <nav class="ore-presets" aria-label="Show">
+      {% for k, label in shows %}<a class="ore-preset small" href="/hauling-v2/ledger?days={{ days }}&show={{ k }}" aria-pressed="{{ 'true' if k == show else 'false' }}">{{ label }}</a>{% endfor %}
+    </nav>
     {% if rows %}
     <table class="ore-t sortable" data-sort-key="hv2.ledger">
       <thead><tr><th data-sort="text" data-default="desc">Date</th><th data-sort="text">Job</th><th data-sort="text">Kind</th>
@@ -50,7 +53,7 @@
       </tbody>
     </table>
     {% else %}
-    <span class="ore-empty">Nothing finished yet</span>
+    <span class="ore-empty">{{ 'No quotes yet' if show == 'quotes' else 'Nothing finished yet' }}</span>
     {% endif %}
   </section>
 

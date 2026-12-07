@@ -22,6 +22,7 @@ router = APIRouter(prefix="/hauling-v2", dependencies=[Depends(require_user)])
 
 HULL_PRESETS = (("auto", "Auto fleet"), ("1", "One hull"), ("2", "Two hulls"))
 SIM_KINDS = (("courier", "Courier"), ("bulk", "Bulk"), ("items", "From items"), ("old", "Old job"))
+LEDGER_SHOWS = (("jobs", "Jobs"), ("quotes", "Quotes"), ("all", "All"))
 TIERS = ((pricing.TIER_INITIATIVE, "Initiative"), (pricing.TIER_CHERRY, "Cherry"), (pricing.TIER_OUTSIDE, "Outside"))
 
 
@@ -367,13 +368,16 @@ def _credit_summary(db: Session) -> list[dict]:
 
 
 @router.get("/ledger")
-def ledger_page(request: Request, days: int = 30, db: Session = Depends(get_db)):
+def ledger_page(request: Request, days: int = 30, show: str = "jobs", db: Session = Depends(get_db)):
     competitors.ensure_seeded(db)
     if ledger.freeze(db):
         db.commit()
     days = days if days in dict(ledger.PERIODS) else 30
     found = ledger.rows(db, days)
-    return render(request, "hauling_v2_ledger.html", rows=found, totals=ledger.totals(found), days=days,
+    show = show if show in dict(LEDGER_SHOWS) else "jobs"
+    listed = found if show == "all" else [r for r in found if (r["source"] == "quote") == (show == "quotes")]
+    return render(request, "hauling_v2_ledger.html", rows=listed, totals=ledger.totals(found), days=days,
+                  show=show, shows=LEDGER_SHOWS,
                   periods=ledger.PERIODS, credit=ledger.credit(db), credit_by=_credit_summary(db), pct=_pct, page="ledger",
                   settings=pricing.load_settings(db))
 
