@@ -62,61 +62,6 @@ def test_a_pickup_bigger_than_the_fleet_takes_several_trips(db):
     assert [len(t["jfs"]) for t in out["trips"]] == [2, 2, 1]               # the leftover 125k needs one JF
 
 
-def test_a_leftover_drop_off_choice_is_shown_cleared_by_open_route_and_by_one_click(client, seeded, monkeypatch):
-    import re
-    from sqlalchemy import select
-    from app.models import Contract, MapSystem
-    from app.services.haul_plan import STATE_KEY
-    from app.services.jump import _get_json, _set_json
-    job = _planner_world(seeded, monkeypatch)
-    seeded.add(MapSystem(system_id=77, name="R3W-XU", constellation_id=1, region_id=1,
-                         region_name="Fountain", security=-0.4, x=0.0, y=0.0, z=0.0))
-    for c in seeded.scalars(select(Contract).where(Contract.job_id == job.id)):
-        c.title, c.drop_system_id = "Bulk to R3W https://janice.example/a/c-n4od-ac2", None
-    seeded.commit()
-    _set_json(seeded, STATE_KEY, {"jobs": [job.id], "dest": 1, "dest_job": job.id})
-    seeded.commit()
-    page = client.get("/hauls/plan").text                                 # the planner on its own: override stands
-    assert "because you picked it here" in page and "as the job says (R3W-XU)" in page
-    token = re.search(r'name="csrf" value="([^"]+)"', page).group(1)
-    client.post("/hauls/plan", data={"csrf": token, "jobs_form": "1", "route_form": "1", "job": str(job.id),
-                                     "dest": "1", "reset_dest": "1", "start": "home", "end": "home"})
-    seeded.expire_all()
-    assert not (_get_json(seeded, STATE_KEY, {}) or {}).get("dest")
-    _set_json(seeded, STATE_KEY, {"jobs": [job.id], "dest": 1, "dest_job": job.id})
-    seeded.commit()
-    after = client.get(f"/hauls/plan?job={job.id}").text                    # Open route from the job page
-    assert "because you picked it here" not in after and "→ R3W-XU" in after
-
-
-def test_pilot_cards_and_ticking_a_pilot_makes_them_available_not_busy(client, seeded, monkeypatch):
-    import re
-    from app.services import jump as jsvc
-    job = _planner_world(seeded, monkeypatch)
-    pilots = [nomad("Hauler A", 1), nomad("Hauler B", 2), nomad("Hauler C", 3)]
-
-    async def no_net(*a, **k):
-        return None
-    monkeypatch.setattr(jsvc, "ensure_incursions", no_net)
-    monkeypatch.setattr(jsvc, "profiles", lambda db, enabled_only=False: pilots)
-    page = client.get(f"/hauls/plan?job={job.id}").text
-    assert page.count('class="jfc on"') == 3 and "jfc-check" in page and "/portrait?size=64" in page
-    form = re.search(r'<form[^>]*id="setup".*?</form>', page, re.S).group(0)
-    token = re.search(r'name="csrf" value="([^"]+)"', form).group(1)
-
-    def post(ids):
-        client.post("/hauls/plan", data={"csrf": token, "jobs_form": "1", "route_form": "1", "job": str(job.id),
-                                         "dest": "", "start": "home", "end": "home", "pilot": [str(i) for i in ids]})
-        return client.get("/hauls/plan").text
-    two = post([1, 2])
-    assert two.count('class="jfc on"') == 2 and "Hauler C" in two
-    three = post([1, 2, 3])
-    assert three.count('class="jfc on"') == 3
-    assert "1 JF (Hauler A)" in three                                       # a 30k job: one JF, whoever is ticked
-    one = post([1])
-    assert one.count('class="jfc on"') == 1 and "1 JF (Hauler A)" in one
-
-
 def test_equal_trips_can_be_cheaper_and_every_jump_names_its_fit(db):
     from app.services.haul_plan import timeline
     _world(db)
@@ -133,21 +78,6 @@ def test_equal_trips_can_be_cheaper_and_every_jump_names_its_fit(db):
     assert all(c["fit"] for c in jumps)
     assert any(not c["loaded"] and "economizers" in c["fit"] for c in jumps)     # empty out: economizers
     assert any(c.get("refit") for c in cards if c.get("load"))                  # the load names the refit
-
-
-def test_split_choice_is_saved_and_the_planner_still_renders(client, seeded, monkeypatch):
-    import re
-    from app.services.haul_plan import STATE_KEY
-    from app.services.jump import _get_json
-    job = _planner_world(seeded, monkeypatch)
-    page = client.get(f"/hauls/plan?job={job.id}").text
-    token = re.search(r'name="csrf" value="([^"]+)"', page).group(1)
-    client.post("/hauls/plan/split", data={"csrf": token, "even": "1"})
-    seeded.expire_all()
-    assert (_get_json(seeded, STATE_KEY, {}) or {}).get("even") is True
-    page = client.get("/hauls/plan").text
-    assert "Trip 1" in page
-    assert 'id="quote"' in page and "Cost floor" in page and "Use this quote" in page   # price rules on the plan
 
 
 def test_pilots_jumping_the_same_hop_are_one_step_with_their_fuel(db):
@@ -213,42 +143,6 @@ def test_unreachable_pickup_is_reported(db):
     assert out["unreachable"] == ["H"] or any(s["kind"] == "gates" for t in out["trips"] for s in t["steps"])
 
 
-def test_planner_page_plans_tweaks_and_trip_done(client, seeded, monkeypatch):
-    import re
-    from app.models import BulkJob
-    from app.services import jump as jsvc
-    from tests.test_hauls import _job_with_goods
-    job, _items = _job_with_goods(seeded, monkeypatch)
-    jsvc._GRAPHS.clear()
-
-    async def no_net(*a, **k):
-        return None
-    monkeypatch.setattr(jsvc, "ensure_incursions", no_net)
-    monkeypatch.setattr(jsvc, "profiles", lambda db, enabled_only=False: [nomad("Hauler A", 1)])
-    page = client.get(f"/hauls/plan?job={job.id}").text
-    assert "Haul planner" in page and "LJ-TZW" in page and "Y-2ANO" in page
-    assert "Trip 1" in page and "What to charge" in page and "jmap-data" in page
-    assert "<dt>Unload</dt>" in page and "<strong>C-N4OD</strong>" in page
-    csrf = re.search(r'name="csrf" value="([^"]+)"', page).group(1)
-    # Leave Y-2ANO for another night; send 1 JF to LJ-TZW via Y-2ANO (it starts at AC2E-3).
-    client.post("/hauls/plan", data={"csrf": csrf, "stops_form": "1", "stop": ["5001"], "shown": ["5001", "5002"],
-                                     "jfs_5001": "1", "via_5001": "Y-2ANO"})
-    page = client.get("/hauls/plan").text
-    assert page.count("trip-card") == 2 and "<dt>Jump</dt>" in page and "<dt>Fuel</dt>" in page      # the trip, then the way home (the default)
-    # Fly it: the pickup is cleared on the job and drops out of the next plan.
-    client.post("/hauls/plan/done", data={"csrf": csrf, "stop": ["5001:50000"]})
-    seeded.expire_all()
-    assert 5001 in {p.location_id for p in seeded.get(BulkJob, job.id).pickups_done}
-    page = client.get("/hauls/plan").text
-    assert "Trip 1" not in page
-    client.post("/hauls/plan/reset", data={"csrf": csrf})
-    assert "Y-2ANO" in client.get("/hauls/plan").text
-    from app.services.bulk_plan import pricing_settings
-    client.post("/hauls/plan/pricing", data={"csrf": csrf, "isk_per_jump": "5m", "risk_pct": "1"})
-    seeded.expire_all()
-    assert pricing_settings(seeded) == {"isk_per_jump": 5e6, "risk_pct": 1.0}
-
-
 def test_first_trip_is_the_one_nearest_to_where_the_fleet_is(db):
     _world(db)
     stops = lambda: [_stop(10, 5, "D", 300_000), _stop(11, 1, "AC2E-3", 300_000)]
@@ -298,44 +192,9 @@ def _setup_job(client, seeded, monkeypatch):
     for cid in (1, 2):
         seeded.get(Contract, cid).value_isk = 1e9
     seeded.commit()
-    page = client.get(f"/hauls/plan?job={job.id}").text
+    page = client.get(f"/contracts/bulk/{job.id}").text
     csrf = re.search(r'name="csrf" value="([^"]+)"', page).group(1)
     return job, page, csrf
-
-
-def test_trip_done_books_its_cost_on_the_job_and_the_quote_covers_the_rest(client, seeded, monkeypatch):
-    import re
-    from app.models import BulkJob
-    from app.services import haul_pricing
-    job, page, csrf = _setup_job(client, seeded, monkeypatch)
-    # The first trip's form, as the page posts it.
-    form = re.search(r'<form method="post" action="/hauls/plan/done".*?</form>', page, re.S).group(0)
-    data = {"csrf": csrf}
-    stops = []
-    for name, value in re.findall(r'name="([^"]+)" value="([^"]+)"', form):
-        if name == "stop":
-            stops.append(value)
-        elif name != "csrf":
-            data[name] = value
-    data["stop"] = stops
-    client.post("/hauls/plan/done", data=data)
-    seeded.expire_all()
-    job = seeded.get(BulkJob, job.id)
-    row = job.costs[0]
-    assert row.kind == "trip" and row.m3 == 50_000 and row.jumps > 0
-    assert row.time_isk == 5e6 * row.jumps and row.risk_isk == 0.01 * 1e9 and row.fuel_isk > 0
-    q = haul_pricing.quote(seeded, job)
-    assert q["spent"]["total"] == row.total and q["rest"] and q["rest"]["m3"] == 50_000
-    assert q["cost"] == q["spent"]["total"] + q["rest"]["total"]
-    jp = client.get(f"/contracts/bulk/{job.id}").text
-    assert "Trips booked" in jp and f"/hauls/{job.id}/costs/{row.id}/delete" in jp and "Fuel booked" in jp       # the v2 record
-    # Take +25% as the agreed price; a booked trip can be removed.
-    use = round(q["ladder"][1]["charge"])
-    client.post(f"/hauls/{job.id}/quote", data={"csrf": csrf, "use": str(use)})
-    client.post(f"/hauls/{job.id}/costs/{row.id}/delete", data={"csrf": csrf})
-    seeded.expire_all()
-    job = seeded.get(BulkJob, job.id)
-    assert job.agreed_reward_isk == use and job.price_type == "quote" and job.costs == []
 
 
 def test_a_trip_for_two_jobs_splits_its_cost_and_the_leg_home_by_size(seeded, monkeypatch):
@@ -473,59 +332,6 @@ def _planner_world(seeded, monkeypatch):
     return job
 
 
-def test_couriers_and_one_off_runs_plan_with_the_same_pricing_and_book_their_fuel(client, seeded, monkeypatch):
-    import re
-    from sqlalchemy import select as sel
-    from app.models import BulkCost, MapSystem
-    from app.services import haul_plan as hp, haul_pricing, revenue
-    from app.db import utcnow
-    from datetime import timedelta
-    from tests.test_bulk import _store
-    from tests.test_contract_sync import raw_contract
-    job = _planner_world(seeded, monkeypatch)
-    _store(seeded, [raw_contract(contract_id=900, status="in_progress", start_location_id=5002,
-                                 end_location_id=5001, volume=30000.0, collateral=2e9)])
-    seeded.commit()
-    # A courier is a pickup like a bulk job's; with no job picked the plan is only the courier.
-    stops = hp.stops_for(seeded, [], [900])
-    assert [s.system for s in stops] == ["Y-2ANO"] and stops[0].couriers == {900} and stops[0].value == 2e9
-    page = client.get("/hauls/plan").text
-    assert 'name="courier" value="900"' in page and 'name="custom_from"' in page
-    csrf = re.search(r'name="csrf" value="([^"]+)"', page).group(1)
-    client.post("/hauls/plan", data={"csrf": csrf, "jobs_form": "1", "route_form": "1", "courier": "900", "dest": ""})
-    page = client.get("/hauls/plan").text
-    assert "What to charge" in page and "Courier " in page and "Trip 1" in page
-    # Fly it: the courier comes out of the plan and its fuel is booked on the contract.
-    client.post("/hauls/plan/done", data={"csrf": csrf, "stop": ["5002:30000"], "jumps": "4", "fuel_16273": "9000"})
-    seeded.expire_all()
-    row = seeded.scalars(sel(BulkCost)).one()
-    assert row.contract_id == 900 and row.job_id is None and row.fuel_isk >= 0
-    assert 'name="courier" value="900" checked' not in client.get("/hauls/plan").text
-    # A one-off run from a typed system needs both ends, then plans like the rest.
-    csrf = re.search(r'name="csrf" value="([^"]+)"', client.get("/hauls/plan").text).group(1)
-    client.post("/hauls/plan", data={"csrf": csrf, "jobs_form": "1", "route_form": "1", "custom_from": "Y-2ANO", "custom_m3": "20000"})
-    page = client.get("/hauls/plan").text
-    assert "*Required" in page and 'class="req-f is-missing"' in page and "Trip 1" not in page
-    client.post("/hauls/plan", data={"csrf": csrf, "jobs_form": "1", "route_form": "1", "custom_from": "Y-2ANO",
-                                     "custom_to": "C-N4OD", "custom_m3": "20000", "dest": ""})
-    page = client.get("/hauls/plan").text
-    assert "One-off run" in page and "Trip 1" in page
-    y = seeded.scalars(sel(MapSystem).where(MapSystem.name == "Y-2ANO")).one().system_id
-    client.post("/hauls/plan/done", data={"csrf": csrf, "stop": [f"{y}:20000"], "jumps": "2", "fuel_16273": "5000"})
-    seeded.expire_all()
-    assert len(seeded.scalars(sel(BulkCost)).all()) == 2
-    assert revenue.fuel_cost(seeded, utcnow() - timedelta(days=1)) >= 0
-
-
-def test_route_calculator_hands_a_run_to_the_haul_planner(client, seeded, monkeypatch):
-    _planner_world(seeded, monkeypatch)
-    page = client.get("/hauls/plan?frm=Y-2ANO&to=C-N4OD").text
-    assert 'name="custom_from" value="Y-2ANO"' in page and 'name="custom_to" value="C-N4OD"' in page
-    assert "m³ to carry" in page and "is-missing" in page          # a load is still needed
-    tabs = client.get("/jump?tab=cynos").text
-    assert 'href="/hauls/plan"' in tabs and "Route calculator" in tabs and "Jammed systems" in tabs
-
-
 def test_finished_couriers_get_an_estimated_cost_until_you_book_the_trip(client, seeded, monkeypatch):
     from sqlalchemy import select as sel
     from app.db import utcnow
@@ -576,34 +382,6 @@ def test_couriers_on_the_same_run_share_one_estimated_trip(client, seeded, monke
     rows = seeded.scalars(sel(BulkCost).where(BulkCost.contract_id.in_([960, 961, 962]))).all()
     assert len(rows) == 3 and all("one run for 3 couriers" in r.note for r in rows)
     assert len({round(r.fuel_isk, 2) for r in rows}) == 1 and rows[0].fuel_isk > 0     # one trip's fuel, split evenly
-
-
-def test_contracts_with_different_drop_offs_are_read_from_titles_and_planned_as_a_chain(client, seeded, monkeypatch):
-    import re
-    from app.models import BulkJob, Contract
-    from app.services import bulk
-    job = _planner_world(seeded, monkeypatch)
-    a, b = sorted(seeded.scalars(select_contracts := __import__("sqlalchemy").select(Contract).where(
-        Contract.job_id == job.id)), key=lambda c: c.start_location_id)
-    a.title, b.title = "to Y-2ANO please", "R3W stuff: to C-N"            # a is at LJ-TZW, b at Y-2ANO
-    seeded.commit()
-    n = bulk.read_drops(seeded, seeded.get(BulkJob, job.id))
-    assert n >= 1
-    seeded.commit()
-    ids = {c.start_location_id: c.drop_system_id for c in (a, b)}
-    assert len(set(ids.values())) == 2 and None not in ids.values()
-    page = client.get(f"/hauls/plan?job={job.id}").text
-    assert "as each contract says" in page
-    assert page.count("trip-card") >= 2 and "→ Y-2ANO" in page and "→ C-N4OD" in page
-    # Setting one by hand wins over the title, and a blank reads the titles again.
-    csrf = re.search(r'name="csrf" value="([^"]+)"', client.get(f"/contracts/bulk/{job.id}").text).group(1)
-    client.post(f"/hauls/{job.id}/drop", data={"csrf": csrf, "location_id": str(a.start_location_id), "system": "C-N4OD"})
-    seeded.expire_all()
-    assert seeded.get(Contract, a.contract_id).drop_manual and seeded.get(Contract, a.contract_id).drop_system_id == ids[b.start_location_id]
-    client.post(f"/hauls/{job.id}/drop", data={"csrf": csrf, "location_id": str(a.start_location_id), "system": ""})
-    seeded.expire_all()
-    assert not seeded.get(Contract, a.contract_id).drop_manual and seeded.get(Contract, a.contract_id).drop_system_id == ids[a.start_location_id]
-    assert "Ready to haul" in client.get("/hauling").text
 
 
 def test_pickups_with_different_drop_offs_are_flown_as_one_tour(db):
@@ -664,29 +442,6 @@ def test_title_naming_a_system_that_is_not_a_hub_sets_the_drop_and_the_job_desti
     assert "→ R3W-XU" in page and '<option value="77" selected>R3W-XU</option>' in page
 
 
-def test_changing_pilots_keeps_a_non_hub_drop_off(client, seeded, monkeypatch):
-    """The Deliver to box used to list only the hubs, so a job going to R3W showed the first
-    hub; saving the form (unticking a pilot) then swapped the drop-off for it."""
-    import re
-    from sqlalchemy import select
-    from app.models import Contract, MapSystem
-    job = _planner_world(seeded, monkeypatch)
-    seeded.add(MapSystem(system_id=77, name="R3W-XU", constellation_id=1, region_id=1,
-                         region_name="Fountain", security=-0.4, x=0.0, y=0.0, z=0.0))
-    for c in seeded.scalars(select(Contract).where(Contract.job_id == job.id)):
-        c.title, c.drop_system_id = "Bulk to R3W", None
-    seeded.commit()
-    page = client.get(f"/hauls/plan?job={job.id}").text
-    assert "as the job says (R3W-XU)" in page and '<option value="77"' in page
-    form = re.search(r'<form[^>]*id="setup".*?</form>', page, re.S).group(0)
-    data = {"csrf": re.search(r'name="csrf" value="([^"]+)"', form).group(1), "jobs_form": "1", "route_form": "1",
-            "job": str(job.id), "dest": "", "start": "home", "end": "home"}
-    client.post("/hauls/plan", data=data)
-    after = client.get("/hauls/plan").text
-    assert 'value="" selected>as the job says (R3W-XU)' in after      # still no override
-    assert "→ R3W-XU" in after
-
-
 def test_bulky_pickups_get_a_per_jf_list_and_fine_grained_ones_do_not(db):
     from app.services.haul_plan import attach_manifests
     _world(db)
@@ -717,7 +472,7 @@ def test_job_page_header_stations_copy_and_sync(client, seeded, monkeypatch):
     r = client.post("/system/sync-now", data={"csrf": csrf, "back": f"/contracts/bulk/{job.id}"}, follow_redirects=False)
     assert r.headers["location"] == f"/contracts/bulk/{job.id}"
     r = client.post("/system/sync-now", data={"csrf": csrf, "back": "//evil.example"}, follow_redirects=False)
-    assert r.headers["location"] == "/hauling"
+    assert r.headers["location"] == "/hauling-v2"
 
 
 def test_job_placards_and_the_value_flip(client, seeded, monkeypatch):
@@ -741,3 +496,4 @@ def test_a_tour_flies_the_fewest_jfs_that_do_not_add_a_jump(db):
     small = tour(100_000)
     assert {len(t["jfs"]) for t in small["trips"]} == {1}              # 200k in all: one JF is enough
     assert max(len(t["jfs"]) for t in tour(1_000_000)["trips"]) == 3   # a million at once needs all three
+

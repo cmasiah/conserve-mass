@@ -168,10 +168,10 @@ def test_the_command_center_page_shows_the_board_the_map_and_the_manifest(client
     data = json.loads(re.search(r'id="hv-map-data">(.*?)</script>', page, re.S).group(1))
     flags = {n["n"]: n.get("f", "") for n in data["nodes"]}
     assert flags["AC2E-3"] == "oh" and flags["C-N4OD"] == "h" and data["jumps"] == [] and data["pilots"] == []
-    # the sidebar: the new link is lit, the old Dashboard is not
-    assert re.search(r'href="/hauling-v2" class="nav-item active"', page)
-    assert re.search(r'href="/hauling" class="nav-item"', page)
-    assert re.search(r'href="/hauling" class="nav-item active"', client.get("/hauling").text)
+    # the sidebar: the Command Center is lit and the old Dashboard link is gone
+    assert re.search(r'href="/hauling-v2" class="nav-item active"', page) and 'href="/hauling" ' not in page
+    for gone in ("/hauling", "/hauling/revenue", "/hauling/breakdown", "/hauls/plan", "/hauls/quote"):
+        assert client.get(gone, follow_redirects=False).status_code == 404, gone
     # looking at the page saved the one-time competitor copy, so later loads only read
     from app.services.hauling_v2.competitors import SEEDED_KEY
     from app.services.jump import _get_json

@@ -34,7 +34,7 @@
     <span class="kpi-v">{{ hauling.in_transit }}</span>
     {{ meter(hauling.in_transit, open_n, 'amber') }}
     <span class="kpi-s"><span class="hud-badge amber">{{ hauling.collateral_at_risk | isk }}</span></span></a>
-  <a class="kpi good" href="/hauling"><span class="kpi-l">Earned 30d</span>
+  <a class="kpi good" href="/hauling-v2/ledger"><span class="kpi-l">Earned 30d</span>
     <span class="kpi-v">{{ hauling.reward_30d | isk }}</span>
     {{ meter(isk_weeks[-1].isk if isk_weeks else 0, peak, 'good') }}
     <span class="kpi-s"><span class="hud-badge ok">{{ hauling.delivered_30d }} delivered</span></span></a>
@@ -58,7 +58,7 @@
 
 <div class="home-grid">
   <section class="card home-card">
-    <div class="home-head"><h2>Hauling</h2><a class="small" href="/hauling">Dashboard →</a></div>
+    <div class="home-head"><h2>Hauling</h2><a class="small" href="/hauling-v2">Command Center →</a></div>
     <div class="weekbars compact-bars" role="img" aria-label="Weekly reward">
       {% for w in isk_weeks %}
       <div class="wb">

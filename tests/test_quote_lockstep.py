@@ -2,8 +2,6 @@
 import pytest
 
 from app.services import jf_pricing as jp
-from tests.test_characters import client  # noqa: F401 (fixture)
-from tests.test_db_locking import seeded  # noqa: F401 (fixture)
 from tests.test_haul_plan import _world
 
 
@@ -70,26 +68,6 @@ def test_unknown_system_is_an_error_not_a_crash(db):
     assert "error" in jp.quote_jobs(db, [("Nowhere", "C-N4OD", 1000)])
 
 
-def test_quote_page_parses_lines_and_shows_price_and_matching_steps(client, seeded, monkeypatch):
-    from app.services import jump as jsvc
-
-    async def no_net(*a, **k):
-        return None
-    monkeypatch.setattr(jsvc, "ensure_incursions", no_net)
-    monkeypatch.setattr(jsvc, "profiles", lambda db_, enabled_only=False: [])
-    _world(seeded)
-    r = client.get("/hauls/quote", params={"lines": "B > C-N4OD 100k\nnonsense line"})
-    assert r.status_code == 200
-    assert "Instructions that match this price" in r.text and "Couldn" in r.text
-    assert client.get("/hauls/quote").status_code == 200
-
-
-def test_quote_line_parser():
-    from app.web.routes.hauls import _quote_lines
-    jobs, bad = _quote_lines("Y-2ANO > C-N4OD 300k\nA to B 1.5m\n x")
-    assert jobs == [("Y-2ANO", "C-N4OD", 300_000), ("A", "B", 1_500_000)] and bad == ["x"]
-
-
 def test_the_pilots_you_pick_set_the_hull_burn_and_the_isotope_price(db, monkeypatch):
     """Cost follows the actual JFs: each pilot's own burn per LY and own isotope, at that isotope's price."""
     from app.services import prices
@@ -125,20 +103,3 @@ def test_the_discord_quote_uses_your_fleet_and_the_icon_sits_top_right(db, monke
     assert own["internal"]["cost"] != ref["internal"]["cost"]
     assert freight_embed(own).thumbnail.url == f"attachment://{CORP_ICON.name}"
 
-
-def test_competitor_list_shows_ly_volume_and_constellation(client, seeded, monkeypatch):
-    from app.esi import client as esi
-    from app.models import MapSystem
-
-    async def fake_get(path, *a, **k):
-        return {"name": "Test Const"}
-    monkeypatch.setattr(esi, "get", fake_get)
-    _world(seeded)
-    seeded.query(MapSystem).update({MapSystem.constellation_id: 7})
-    seeded.commit()
-    r = client.post("/hauls/quote/competitor", data={"csrf": client.get("/hauls/quote").text.split('name="csrf" value="')[1].split('"')[0],
-                    "pickup": "B", "destination": "C-N4OD", "price": "80m", "volume": "250k"})
-    page = client.get("/hauls/quote").text
-    row = page.split("B ↔ C-N4OD")[1].split("</tr>")[0] if "B ↔ C-N4OD" in page else page.split("C-N4OD ↔ B")[1].split("</tr>")[0]
-    assert "250,000 m³" in row and "Test Const" in row
-    assert "<th class=\"num\" data-sort=\"num\">LY</th>" in page and "9-VO0Q" in page and "300,000 m³" in page

@@ -85,7 +85,6 @@
   {% for title, fit, r in legs %}{% if r.error %}<div class="flash error">{{ title }}: {{ r.error }}</div>{% endif %}{% endfor %}
   {% set good = legs | rejectattr('2.error') | list %}
   {% if good %}
-  <p class="small"><a class="btn small" href="/hauls/plan?frm={{ frm | urlencode }}&to={{ to | urlencode }}" title="Plan it with the haul planner: cost, what to charge, the way home, step by step">Price &amp; plan this in the Haul planner →</a></p>
   <div class="route-sum">
     {% set tj = namespace(j=0, ly=0, f=0, g=0, unknown=false) %}
     {% for title, fit, r in good %}{% set tj.j = tj.j + r.jumps %}{% set tj.ly = tj.ly + r.total_ly %}{% set tj.f = tj.f + r.fuel %}{% set tj.g = tj.g + (r.gate_jumps or 0) %}{% if r.landing and r.gate_jumps is none %}{% set tj.unknown = true %}{% endif %}{% endfor %}
@@ -229,8 +228,7 @@
 {% if tab == 'haul' %}
 <section class="card">
   <div class="sec-head"><h3>Bulk hauls</h3></div>
-  <p>Bulk jobs are planned in the <a href="/hauls/plan"><strong>Haul planner</strong></a>: pick the pickups for tonight, start from where the JFs are, and get trips, cynos, the map and what to charge.</p>
-  <a class="btn primary small" href="/hauls/plan">Open the Haul planner</a>
+  <p>Bulk jobs are planned in the <a href="/hauling-v2"><strong>Command Center</strong></a>.</p>
 </section>
 
 <details class="card paste-haul" {{ 'open' if haul }}>

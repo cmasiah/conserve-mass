@@ -54,10 +54,10 @@ def test_the_count_endpoint_and_the_script_that_polls_it(client, seeded):
     assert "/static/nav-badge.js" in client.get("/contracts").text
 
 
-def test_contracts_page_and_dashboard_use_the_one_sync_now(client, seeded):
+def test_contracts_page_and_home_use_the_one_sync_now(client, seeded):
     page = client.get("/contracts").text
     assert ">Sync Now</button>" in page and "Sync Contracts" not in page
-    assert "Sync Contracts" not in client.get("/").text and "Sync Contracts" not in client.get("/hauling").text
+    assert "Sync Contracts" not in client.get("/").text and "Sync Contracts" not in client.get("/hauling-v2").text
 
 
 def test_sync_button_fills_to_the_moment_esi_has_new_data(client, seeded):
@@ -90,18 +90,6 @@ def test_a_courier_in_progress_counts_as_accepted_so_its_card_is_not_filled_for_
     assert taken.unaccepted == 0 and waiting.unaccepted == 1            # in progress = accepted; outstanding = still to accept
     custom = hp.stops_for(seeded, [], None, custom={"sys": 12, "m3": 5000})
     assert custom and custom[0].contracts == []                          # a one-off run has no contracts to fill its card
-
-
-def test_a_one_off_run_card_is_not_filled_blue(client, seeded, monkeypatch):
-    from tests.test_haul_plan import _planner_world
-    _planner_world(seeded, monkeypatch)
-    page = client.get("/hauls/plan").text
-    csrf = re.search(r'name="csrf" value="([^"]+)"', page).group(1)
-    client.post("/hauls/plan", data={"csrf": csrf, "jobs_form": "1", "route_form": "1", "dest": "",
-                                     "custom_from": "Y-2ANO", "custom_to": "C-N4OD", "custom_m3": "50000"})
-    page = client.get("/hauls/plan").text
-    card = re.search(r'class="pk pk-pick on" style="--fill: (\d+)%"', page)
-    assert card and card.group(1) == "0"
 
 
 # ------------------------------------------------------------------ fatigue
@@ -156,10 +144,3 @@ def test_a_short_plan_gets_no_pointless_pause():
     assert rep["tips"] == [] and rep["faster"] == 0
     assert hp.fatigue_report({"trips": []}) is None
 
-
-def test_the_planner_labels_cooldown_and_fatigue_separately_and_shows_the_box(client, seeded, monkeypatch):
-    from tests.test_haul_plan import _planner_world
-    job = _planner_world(seeded, monkeypatch)
-    page = client.get(f"/hauls/plan?job={job.id}").text
-    assert 'id="fatigue"' in page and "Jump fatigue" in page and "Fatigue timer" not in page
-    assert "cooldown" in page and "red timer" in page
