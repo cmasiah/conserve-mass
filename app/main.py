@@ -184,7 +184,7 @@ def error_page(request: Request, status: int, *, icon: str, title: str, message:
 
 # A POST-only page opened with GET (refreshing after a form, the back button, a restart
 # mid-click): go to the page it belongs to instead of a bare "Method Not Allowed".
-GET_HOMES = {"/jump/haul": "/jump?tab=haul"}
+GET_HOMES: dict[str, str] = {}
 
 
 def _get_home(path: str) -> str:

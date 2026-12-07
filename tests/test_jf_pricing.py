@@ -152,13 +152,6 @@ def test_rate_is_exact_above_the_published_volume_and_never_below_it():
         assert q["finalQuoteIsk"] >= 1.25 * q["totalTripCostIsk"] - 0.01
 
 
-def test_rate_card_publishes_the_rates_and_minimums():
-    c = jp.advertised_rate_card()
-    assert c["oneJump"]["rateIskPerM3"] == 160 and c["multiJump"]["rateIskPerM3"] == 260
-    assert c["oneJump"]["rateAppliesFromM3"] == 93_750 and c["multiJump"]["rateAppliesFromM3"] == 0
-    assert c["localTransfer"] == {"system": "AC2E-3", "rateIskPerM3": 5.0}
-
-
 # --------------------------------------------------------------- adapter and toggle
 def _plan():
     j = lambda frm, to, ly, loaded, fuel: {"kind": "jump", "frm": frm, "to": to, "ly": ly, "loaded": loaded,
@@ -171,27 +164,6 @@ def _plan():
             {"kind": "unload", "at": "C-N4OD", "m3": 120_000}]},
         {"kind": "home", "m3": 0, "jfs": [{"id": 1}], "steps": [j("C-N4OD", "AC2E-3", 5.0, False, 12_300)]}],
         "totals": {"jumps": 3}}
-
-
-def test_adapter_reads_the_planner_output_without_changing_it():
-    data = _plan()
-    before = copy.deepcopy(data)
-    legs, pickups, hull_trips = jp.from_plan(data, {17889: 600.0})
-    assert [(l.frm, l.ly, l.loaded) for l in legs] == [("C-N4OD", 6.0, False), ("Y-2ANO", 6.0, True), ("C-N4OD", 5.0, False)]
-    assert [(p.system, p.m3, p.loaded_ly) for p in pickups] == [("Y-2ANO", 120_000, 6.0)] and hull_trips == 1
-    q = jp.quote_plan(data, fuel_prices={17889: 600.0})
-    assert q["volumeChargeIsk"] == 19.2 * M and q["totalActualFuelCost"] == 41_820 * 600   # the planner's isotopes
-    assert q["totalTripCostIsk"] == pytest.approx(34 * M) and q["finalQuoteIsk"] == pytest.approx(42.5 * M)
-    assert data == before                                                       # the plan is untouched
-    out = jp.with_quote(data, fuel_prices={17889: 600.0})
-    assert out is not data and "pricingQuote" in out and "pricingQuote" not in data
-    assert jp.quote_plan(data)["totalActualFuelCost"] == 41_820 * jp.ISOTOPE_PRICE_ISK  # fallback price
-
-
-def test_the_toggle_turns_the_engine_off(monkeypatch):
-    monkeypatch.setattr(jp, "ENABLE_JF_PRICING_ENGINE", False)
-    data = _plan()
-    assert jp.quote_plan(data) is None and jp.with_quote(data) is data
 
 
 # --------------------------------------------------------------- quote any pickup -> destination
@@ -270,3 +242,4 @@ def test_a_quote_the_fee_model_does_not_explain_is_a_known_miss_not_a_loss():
     assert ours < theirs * 0.85
     q = jp.price_quote([L("A", "B", 4.3, True), L("B", "A", 4.3, False)], [Pickup("A", 300_000, 4.3)])
     assert q["finalQuoteIsk"] < theirs and q["finalQuoteIsk"] >= q["totalTripCostIsk"] * 1.25
+

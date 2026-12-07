@@ -219,13 +219,6 @@ def route_volume_map(db=None) -> dict:
     return out
 
 
-def save_competitor_route(db, a: str, b: str, fee: float, volume: float = 0.0) -> None:
-    from app.services.jump import _get_json, _set_json
-    rows = [r for r in (_get_json(db, ROUTES_KEY, []) or []) if _rk(r[0], r[1]) != _rk(a, b)]
-    rows.append([a.strip(), b.strip(), float(fee)] + ([float(volume)] if volume else []))
-    _set_json(db, ROUTES_KEY, rows)
-
-
 def _saved_fee(route_fees: dict | None, p) -> float:
     return float((route_fees or {}).get(_rk(p.system, p.dest), 0.0)) if getattr(p, "dest", None) else 0.0
 
@@ -374,12 +367,6 @@ def quote_plan(data: dict, *, collateral_isk: float = 0.0, contract_type: str = 
                        route_fees=route_fees)
 
 
-def with_quote(data: dict, **kw) -> dict:
-    """The route output next to its quote: a new dict, the original untouched."""
-    q = quote_plan(data, **kw)
-    return data if q is None else {**data, "pricingQuote": q}
-
-
 # ---------------------------------------------------------------- quote any pickup -> destination
 def local_quote(volume_m3: float, system: str = HOME_SYSTEM) -> dict:
     """Moving stock between structures inside the home system: a flat rate, no jumps."""
@@ -480,24 +467,3 @@ def quote_jobs(db, jobs: list[tuple], *, pilots: list | None = None, contract_ty
     out.update(quote=q, plan=data, timeline=hp.timeline(data), fatigue=hp.fatigue_report(data))
     return out
 
-
-def quote_bulk_job(db, hauls: list[tuple], destination, **kw) -> dict | None:
-    """Several hauls (pickup, m3), in flying order, all delivered to one destination."""
-    return quote_jobs(db, [(p, destination, m3) for p, m3 in hauls], **kw)
-
-
-def advertised_rate_card() -> dict:
-    """What to publish. `rateAppliesFromM3` is where the fixed minimum stops mattering; a
-    long or multi-stop trip needs more, which `advertisedRateCheck` gives for each quote."""
-    def be(floor: float, rate: float) -> int:
-        return math.ceil(floor / rate)
-    return {
-        "oneJump": {"rateIskPerM3": BASE_RATE_1J, "maxLy": MAX_JUMP_LY, "minimumIsk": MIN_CONTRACT_TRUNK_ISK,
-                    "rateAppliesFromM3": be(MIN_CONTRACT_TRUNK_ISK, BASE_RATE_1J)},
-        "multiJump": {"rateIskPerM3": BASE_RATE_2J, "minimumIsk": MULTI_JUMP_FLOOR_ISK,
-                      "rateAppliesFromM3": be(MULTI_JUMP_FLOOR_ISK, BASE_RATE_2J)},
-        "localTransfer": {"system": HOME_SYSTEM, "rateIskPerM3": LOCAL_RATE_ISK_PER_M3},
-        "offRouteMinimumIsk": MIN_CONTRACT_OFFROUTE_ISK,
-        "collateral": {"freeUpToIsk": COLLATERAL_FREE_ISK, "feeAbove": COLLATERAL_FEE_RATE, "courierOnly": True},
-        "approvedBulkDiscount": BULK_DISCOUNT, "profitMargin": PROFIT_MARGIN,
-    }

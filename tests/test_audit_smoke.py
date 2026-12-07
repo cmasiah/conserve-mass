@@ -164,16 +164,6 @@ def test_material_rounding_and_zero_edges():
     assert calc.job_quantity(5, 0, 0.9) == 0 and calc.job_quantity(0, 5, 0.9) == 0
 
 
-def test_bulk_job_quote_runs(db):
-    """quote_bulk_job used to call a function that no longer exists."""
-    from app.services import jf_pricing as jp
-    _world(db)
-    out = jp.quote_bulk_job(db, [("D", 100_000.0)], "C-N4OD", home="AC2E-3")
-    assert out is None or "error" in out or out.get("quote") is not None
-    assert jp.quote_bulk_job(db, [("Nowhere", 1.0)], "C-N4OD", home="AC2E-3") in (
-        None, {"error": "Unknown pickup: Nowhere."})
-
-
 # ------------------------------------------------------------------ ESI client
 
 @pytest.fixture()
@@ -353,20 +343,6 @@ def test_the_index_migration_matches_the_models_and_reverses(tmp_path):
     assert set(wanted) <= indexes()
 
 
-def test_saved_quotes_with_a_volume_still_load_their_fees(db):
-    """A quote saved with its m3 is a four-value row; reading the fees as three values
-    crashed the Haul planner for as long as one was saved."""
-    from app.services import jf_pricing as jp
-    jp.save_competitor_route(db, "Aaa-1", "Bbb-2", 90_000_000, volume=288_000)
-    jp.save_competitor_route(db, "Ccc-3", "Ddd-4", 50_000_000)
-    db.commit()
-    fees = jp.route_fee_map(db)
-    assert fees[jp._rk("aaa-1", "BBB-2")] == 90_000_000
-    assert fees[jp._rk("Ccc-3", "ddd-4")] == 50_000_000
-    assert jp.route_volume_map(db)[jp._rk("Aaa-1", "Bbb-2")] == 288_000
-    assert len(fees) >= len(jp.COMPETITOR_ROUTES) + 2
-
-
 def test_tracked_competitor_quotes_carry_their_volume_and_real_system_names():
     from app.services import jf_pricing as jp
     fees, vols = jp.route_fee_map(), jp.route_volume_map()
@@ -376,4 +352,5 @@ def test_tracked_competitor_quotes_carry_their_volume_and_real_system_names():
         assert vols[jp._rk(a, b)] == 250_000
     assert jp._rk("9-VO0Q", "NDH-NV") in fees and jp._rk("9-VOOQ", "NDH-NV") not in fees   # zero, not O
     assert len(jp.COMPETITOR_POINTS) == 5      # tracking only: the distance model's points are unchanged
+
 

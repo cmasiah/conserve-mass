@@ -21,11 +21,12 @@
 .hud h3 { margin: 0; font-size: 1rem; font-weight: 600; }
 
 /* numbers */
-.hud .hud-v, .hud .hud-sub, .hud .hud-badge, .hud td.num, .hud .hud-peak,
-.hud table td, .hud .hud-preset span, .hud .hud-bar i { font-variant-numeric: tabular-nums; font-family: ui-monospace, "SF Mono", "Cascadia Mono", Menlo, Consolas, monospace; }
-
-/* header, badges */
-.hud .hud-top { display: flex; justify-content: space-between; align-items: flex-start; gap: 1rem; flex-wrap: wrap; margin-bottom: 1.25rem; }
+.hud .hud-v,
+.hud .hud-sub,
+.hud .hud-badge,
+.hud td.num,
+.hud table td,
+.hud .hud-preset span { font-variant-numeric: tabular-nums; font-family: ui-monospace, "SF Mono", "Cascadia Mono", Menlo, Consolas, monospace; }
 .hud .hud-badges { display: flex; flex-wrap: wrap; gap: .4rem; align-items: center; }
 .hud .hud-badge { display: inline-flex; align-items: center; padding: .12rem .6rem; border-radius: 999px; font-size: .8rem; line-height: 1.4;
   color: var(--hud-text); background: rgba(148, 163, 184, .1); border: 1px solid rgba(148, 163, 184, .2); text-decoration: none; white-space: nowrap; }
@@ -65,8 +66,6 @@
 .hud .hud-kpi.amber .hud-v { color: var(--hud-amber); }
 .hud .hud-kpi.good .hud-v { color: var(--hud-green); }
 .hud .hud-sub { color: var(--hud-dim); font-size: .8rem; }
-.hud .hud-meter { display: block; height: 6px; border-radius: 999px; background: rgba(148, 163, 184, .14); overflow: hidden; }
-.hud .hud-meter > span { display: block; height: 100%; border-radius: 999px; background: linear-gradient(90deg, rgba(56, 189, 248, .5), var(--hud-cyan)); box-shadow: 0 0 10px rgba(56, 189, 248, .6); }
 .hud .hud-kpi.amber .hud-meter > span { background: linear-gradient(90deg, rgba(245, 158, 11, .5), var(--hud-amber)); box-shadow: 0 0 10px rgba(245, 158, 11, .55); }
 .hud .hud-kpi.good .hud-meter > span { background: linear-gradient(90deg, rgba(16, 185, 129, .5), var(--hud-green)); box-shadow: 0 0 10px rgba(16, 185, 129, .55); }
 
@@ -80,22 +79,6 @@
 .hud .hud-drawer-body { display: flex; flex-wrap: wrap; gap: .6rem; padding: .2rem 1.2rem 1.1rem; }
 .hud .hud-drawer-body a { padding: .35rem .9rem; border: 1px solid var(--hud-line); border-radius: 999px; text-decoration: none; }
 .hud .hud-drawer-body a:hover { border-color: var(--hud-cyan); background: rgba(56, 189, 248, .08); }
-
-/* charts: hover shows the day in a small popover */
-.hud .hud-two { display: grid; grid-template-columns: repeat(auto-fit, minmax(340px, 1fr)); gap: 1rem; margin-top: 1.25rem; }
-.hud .hud-chart header { display: flex; align-items: center; gap: .6rem; margin-bottom: 1rem; }
-.hud .hud-peak { margin-left: auto; color: var(--hud-dim); font-size: .8rem; }
-.hud .hud-bars { display: flex; align-items: flex-end; gap: 3px; height: 130px; border-bottom: 1px solid var(--hud-line); }
-.hud .hud-bar { position: relative; flex: 1; min-height: 2px; border-radius: 3px 3px 0 0; background: linear-gradient(180deg, var(--hud-cyan), rgba(56, 189, 248, .25)); opacity: .8; }
-.hud .hud-bar.now { opacity: 1; box-shadow: 0 0 10px var(--hud-cyan); }
-.hud .hud-bar:hover { opacity: 1; }
-.hud .hud-bar i { display: none; position: absolute; bottom: calc(100% + 8px); left: 50%; transform: translateX(-50%); z-index: 5; padding: .3rem .6rem; border-radius: 8px; white-space: nowrap;
-  font-style: normal; font-size: .78rem; background: #0b1220; border: 1px solid var(--hud-line); color: var(--hud-text); pointer-events: none; }
-.hud .hud-bar:hover i { display: block; }
-.hud .hud-top-exp { display: flex; flex-wrap: wrap; align-items: center; gap: .5rem; margin-top: 1rem; }
-
-/* tables */
-.hud .hud-table-card { padding: .4rem .6rem; overflow-x: auto; }
 .hud table { width: 100%; border: 0; background: none; border-collapse: separate; border-spacing: 0; font-size: .95rem; }
 .hud th { background: none; color: var(--hud-dim); font-size: .75rem; text-transform: uppercase; letter-spacing: .12em; padding: .9rem 1rem; border-bottom: 1px solid var(--hud-line); }
 .hud td { padding: .9rem 1rem; border-bottom: 1px solid rgba(56, 189, 248, .08); vertical-align: middle; }
@@ -103,23 +86,6 @@
 .hud tr:hover td { background: rgba(56, 189, 248, .06); }
 .hud tbody tr:hover > :first-child::before { border-color: var(--hud-cyan); }
 .hud td.amber { color: var(--hud-amber); }
-.hud .hud-route i { font-style: normal; color: var(--hud-cyan); margin: 0 .25rem; }
-.hud .hud-pill { display: inline-block; padding: .12rem .75rem; border-radius: 999px; font-size: .8rem; text-transform: uppercase; letter-spacing: .08em; text-decoration: none;
-  color: var(--hud-cyan); background: rgba(56, 189, 248, .1); border: 1px solid rgba(56, 189, 248, .4); }
-.hud .hud-pill.outstanding { color: var(--hud-amber); background: rgba(245, 158, 11, .1); border-color: rgba(245, 158, 11, .45); }
-.hud .hud-pill.in_progress { color: var(--hud-cyan); }
-.hud .hud-pill.expired, .hud .hud-pill.failed { color: var(--hud-red); background: rgba(248, 113, 113, .1); border-color: rgba(248, 113, 113, .45); }
-.hud .hud-pill.finished, .hud .hud-pill.finished_issuer, .hud .hud-pill.finished_contractor { color: var(--hud-green); background: rgba(16, 185, 129, .1); border-color: rgba(16, 185, 129, .45); }
-.hud .hud-empty { color: var(--hud-dim); text-align: center; padding: 1.4rem; text-transform: uppercase; letter-spacing: .14em; font-size: .85rem; }
-
-/* ready-to-haul cards */
-.hud .hud-ready { display: grid; gap: .8rem; }
-.hud .hud-job { display: flex; align-items: center; justify-content: space-between; gap: 1.2rem; }
-.hud .hud-job-main { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: .6rem; }
-.hud .hud-job-t { font-size: 1.1rem; font-weight: 600; text-decoration: none; }
-.hud .hud-btn { flex: none; padding: .6rem 1.3rem; border-radius: 10px; text-decoration: none; font-weight: 600; letter-spacing: .04em; color: #04121c; background: var(--hud-cyan);
-  box-shadow: 0 0 16px rgba(56, 189, 248, .4); transition: transform .15s, box-shadow .15s; }
-.hud .hud-btn:hover { transform: translateY(-1px); box-shadow: 0 0 22px rgba(56, 189, 248, .6); }
 
 /* the shared Sync Now button, in this look */
 .hud .sync-fill { border: 1px solid var(--hud-line); border-radius: 10px; padding: .55rem 1.1rem; color: var(--hud-text); font-size: .95rem;

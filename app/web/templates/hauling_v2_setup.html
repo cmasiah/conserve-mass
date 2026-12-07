@@ -11,7 +11,7 @@
     {% include "partials/hv2_nav.html" %}
   </header>
   <nav class="ore-presets" aria-label="Sections">
-    {% for id, label in (('customers', 'Customers'), ('discord', 'Quote blocks'), ('fleet', 'Fleet'), ('pricing', 'Pricing'), ('competitor', 'Competitor'), ('served', 'Served'), ('lists', 'Map')) %}
+    {% for id, label in (('customers', 'Customers'), ('discord', 'Quote blocks'), ('fleet', 'Fleet'), ('starmap', 'Star map'), ('pricing', 'Pricing'), ('competitor', 'Competitor'), ('served', 'Served'), ('lists', 'Map')) %}
     <a class="ore-preset small" href="#{{ id }}">{{ label }}</a>{% endfor %}
   </nav>
   <datalist id="hv-names">{% for n in names %}<option value="{{ n }}">{% endfor %}</datalist>
@@ -118,6 +118,21 @@
     {% else %}
     <span class="ore-empty">No pilot linked</span>
     {% endif %}
+    {% include "partials/hv2_pilots.html" %}
+  </section>
+
+  <section class="ore-panel" id="starmap">
+    <h2>Star map<span class="ore-tag">for the Jump Planner</span></h2>
+    <div class="hv-row">
+      <i class="hv-pill {{ 'hv-pill-ok' if jp.map.systems else 'hv-pill-cap' }}">{{ ('SYSTEMS ' ~ jp.map.systems) if jp.map.systems else 'NOT DOWNLOADED' }}</i>
+      <i class="hv-pill {{ 'hv-pill-ok' if jp.gates.gates else '' }}">{{ 'GATES DOWNLOADING' if jp.gates.state == 'running' else 'GATES' }}</i>
+      <i class="hv-pill {{ 'hv-pill-ok' if jp.schematic.state == 'done' else '' }}">{{ '2D LAYOUT DOWNLOADING' if jp.schematic.state == 'running' else '2D LAYOUT' }}</i>
+    </div>
+    <div class="hv-row">
+      {% for label, action in (('Download star map', '/jump/map/import'), ('Download stargates', '/jump/map/gates'), ('Download 2D layout', '/jump/map/schematic')) %}
+      <form method="post" action="{{ action }}"><input type="hidden" name="csrf" value="{{ csrf }}"><button type="submit" class="ore-preset small">{{ label }}</button></form>{% endfor %}
+    </div>
+    {% if jp.map.state == 'failed' %}<span class="hv-err">Last star map download failed: {{ jp.map.error }}</span>{% endif %}
   </section>
 
   <section class="ore-panel" id="pricing">

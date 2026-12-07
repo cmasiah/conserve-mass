@@ -326,21 +326,6 @@ def test_blocking_a_customer_group_covers_every_linked_character_and_account(db)
 
 # ------------------------------------------------------------------ competitor table
 
-def test_existing_quotes_are_carried_into_the_table_once(db):
-    from app.models import HaulCompetitorQuote
-    from app.services import jf_pricing
-    from sqlalchemy import func, select
-    jf_pricing.save_competitor_route(db, "Aaa-1", "Bbb-2", 61 * M, volume=120_000)
-    db.flush()
-    saved = competitors.saved_map(db)
-    n = db.scalar(select(func.count(HaulCompetitorQuote.id)))
-    assert n == len(jf_pricing.COMPETITOR_ROUTES) + 1
-    assert saved[pricing._rk("C-N4OD", "AC2E-3")] == 43_888_800 and saved[pricing._rk("bbb-2", "aaa-1")] == 61 * M
-    row = db.scalar(select(HaulCompetitorQuote).where(HaulCompetitorQuote.from_system == "Aaa-1"))
-    assert row.m3 == 120_000 and row.competitor == competitors.COMPETITOR_1
-    assert competitors.seed(db) == 0 and db.scalar(select(func.count(HaulCompetitorQuote.id))) == n
-    assert pricing.saved_competitor_quotes(db) == saved
-
 
 def test_the_newest_quote_for_a_route_is_the_one_used(db):
     competitors.seed(db)
@@ -436,3 +421,4 @@ def test_the_v2_tables_migrate_up_and_back(tmp_path):
     assert not wanted & tables and "is_singleton" not in cols and "contract_items" in tables
     alembic(tmp_path, "upgrade", "head")
     assert wanted <= state()[0]
+

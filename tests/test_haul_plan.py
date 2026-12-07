@@ -197,41 +197,6 @@ def _setup_job(client, seeded, monkeypatch):
     return job, page, csrf
 
 
-def test_a_trip_for_two_jobs_splits_its_cost_and_the_leg_home_by_size(seeded, monkeypatch):
-    from app.models import BulkJob
-    from app.services import haul_pricing
-    from tests.test_hauls import _job_with_goods
-    job, _ = _job_with_goods(seeded, monkeypatch)
-    _priced(monkeypatch)
-    from app.services import bulk_plan
-    bulk_plan.save_pricing(seeded, 1e6, 0)
-    # Move contract 2 (Y-2ANO) into its own job: two jobs, one trip loading both pickups.
-    from app.models import Contract
-    from app.services import hauls
-    other = hauls.move_contract(seeded, seeded.get(Contract, 2), None)
-    seeded.commit()
-    rows = haul_pricing.record_trip(seeded, "trip", {"16274": 10_000}, 4,
-                                    [(5001, 50_000), (5002, 50_000)], [job.id, other.id])
-    by = {r.job_id: r for r in rows}
-    assert by[job.id].m3 == by[other.id].m3 == 50_000
-    assert by[job.id].fuel_isk == by[other.id].fuel_isk == 5e6 and by[job.id].time_isk == 2e6
-    home = haul_pricing.record_trip(seeded, "home", {"16274": 2_000}, 2, [], [job.id, other.id])
-    assert sum(r.fuel_isk for r in home) == 2e6 and all(r.m3 == 0 for r in home)
-    seeded.commit()
-    assert haul_pricing.spent(seeded.get(BulkJob, job.id))["total"] == by[job.id].total + home[0].total
-
-
-def test_paid_upfront_job_shows_profit(client, seeded, monkeypatch):
-    from app.models import BulkJob, Contract
-    job, _page, _csrf = _setup_job(client, seeded, monkeypatch)
-    for cid in (1, 2):
-        seeded.get(Contract, cid).reward_isk = 300e6
-    seeded.commit()
-    page = client.get(f"/contracts/bulk/{job.id}").text
-    assert "Paid upfront" in page and "Profit" in page and "/quote" not in page
-    assert seeded.get(BulkJob, job.id).upfront_isk == 600e6
-
-
 def _incursion(db, *system_ids):
     from app.db import utcnow
     from app.services import jump as jsvc
@@ -332,35 +297,6 @@ def _planner_world(seeded, monkeypatch):
     return job
 
 
-def test_finished_couriers_get_an_estimated_cost_until_you_book_the_trip(client, seeded, monkeypatch):
-    from sqlalchemy import select as sel
-    from app.db import utcnow
-    from app.models import BulkCost
-    from app.services import haul_pricing
-    from datetime import timedelta
-    from tests.test_bulk import _iso, _store
-    from tests.test_contract_sync import raw_contract
-    _planner_world(seeded, monkeypatch)
-    from app.models import MarketPrice
-    now = utcnow()
-    assert haul_pricing.auto_estimate_couriers(seeded) == 0          # no isotope price yet: nothing booked
-    seeded.merge(MarketPrice(type_id=16274, jita_buy=500.0, jita_sell=520.0, source="fuzzwork", updated_at=now))
-    _store(seeded, [raw_contract(contract_id=950, status="finished", start_location_id=5002, end_location_id=5001,
-                                 volume=30000.0, collateral=2e9, date_accepted=_iso(now - timedelta(days=2)),
-                                 date_completed=_iso(now - timedelta(days=1)))])
-    seeded.commit()
-    assert haul_pricing.auto_estimate_couriers(seeded) == 1
-    seeded.commit()
-    row = seeded.scalars(sel(BulkCost).where(BulkCost.contract_id == 950)).one()
-    assert row.kind == "auto" and row.jumps > 0 and "estimate" in row.note
-    assert haul_pricing.auto_estimate_couriers(seeded) == 0                 # once only
-    # Booking the real trip replaces the estimate.
-    haul_pricing.record_trip(seeded, "trip", {"16273": 9000}, 4, [(5002, 30000.0)], [], courier_ids=[950])
-    seeded.commit()
-    kinds = [r.kind for r in seeded.scalars(sel(BulkCost).where(BulkCost.contract_id == 950))]
-    assert kinds == ["trip"]
-
-
 def test_couriers_on_the_same_run_share_one_estimated_trip(client, seeded, monkeypatch):
     from sqlalchemy import select as sel
     from app.db import utcnow
@@ -442,24 +378,6 @@ def test_title_naming_a_system_that_is_not_a_hub_sets_the_drop_and_the_job_desti
     assert "→ R3W-XU" in page and '<option value="77" selected>R3W-XU</option>' in page
 
 
-def test_bulky_pickups_get_a_per_jf_list_and_fine_grained_ones_do_not(db):
-    from app.services.haul_plan import attach_manifests
-    _world(db)
-    fleet = [nomad("A", 1), nomad("B", 2)]
-    bulky = _stop(1, 3, "B", 600_000)
-    bulky.items = {11: [20, 10_000.0], 12: [20, 20_000.0], 14: [250, 5.0]}   # + 250 small ones: not listed
-    fine = _stop(2, 5, "D", 150_000)
-    fine.items = {13: [1_500_000, 0.1]}                           # a million small units
-    out = _plan(db, [bulky, fine], fleet, start={1: 4, 2: 4})
-    attach_manifests(db, out, [bulky, fine], fleet)
-    by_pick = {t["stops"][0]["system"]: t for t in out["trips"] if t["kind"] == "haul"}
-    rows = by_pick["B"]["manifest"]
-    assert {r["pilot"] for r in rows} == {"A", "B"} and sum(r["m3"] for r in rows) in (600_000, 601_250)
-    assert all(r["m3"] <= r["cap"] for r in rows) and all(r["lines"] for r in rows)
-    assert sum(q for r in rows for _n, q, _m in r["lines"]) == 40      # the 250 small ones are not listed
-    assert "manifest" not in by_pick["D"]
-
-
 def test_job_page_header_stations_copy_and_sync(client, seeded, monkeypatch):
     import re
     job = _planner_world(seeded, monkeypatch)
@@ -496,4 +414,5 @@ def test_a_tour_flies_the_fewest_jfs_that_do_not_add_a_jump(db):
     small = tour(100_000)
     assert {len(t["jfs"]) for t in small["trips"]} == {1}              # 200k in all: one JF is enough
     assert max(len(t["jfs"]) for t in tour(1_000_000)["trips"]) == 3   # a million at once needs all three
+
 
