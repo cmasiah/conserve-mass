@@ -405,7 +405,7 @@ def test_incursion_badges_on_the_job_page_and_hauls_list(client, seeded, monkeyp
     _incursion(seeded, 11)                      # LJ-TZW, one of the pickups
     page = client.get(f"/contracts/bulk/{job.id}").text
     assert "pill small incursion" in page and "Active incursion at pickup LJ-TZW" in page
-    assert "pill small incursion" in client.get("/contracts?kind=bulk").text
+    assert "hv-pill hv-pill-incursion" in client.get("/contracts?kind=bulk").text
     _incursion(seeded, 2)                       # now the destination, C-N4OD
     assert "can't be delivered until it's gone" in client.get(f"/contracts/bulk/{job.id}").text
 

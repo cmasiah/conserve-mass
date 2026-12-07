@@ -1,0 +1,155 @@
+{% extends "base.html" %}
+{% from "partials/sync.html" import sync_now %}
+{% block title %}Contracts · {{ APP_NAME }}{% endblock %}
+{% block head %}<link rel="stylesheet" href="/static/hauls.css?v={{ ASSET_V }}">
+<link rel="stylesheet" href="/static/css/invention-ore.css?v={{ ASSET_V }}">
+<link rel="stylesheet" href="/static/css/hauling-ore.css?v={{ ASSET_V }}">{% endblock %}
+{% block content %}
+<div class="ore-hud hv hv-page">
+  <header class="ore-head">
+    <h1>Contracts</h1>
+    <span class="ore-sub">inbox · couriers · bulk jobs</span>
+    <span class="hv-head-r">{{ sync_now(sync_feeds, "/system/sync-now", csrf, now, back="/contracts") }}
+      <a class="ore-preset small" href="/hauling-v2">Command Center</a></span>
+  </header>
+
+  <section class="ore-kpis hv-kpis hv-kpis-4">
+    <div class="ore-kpi"><span class="k-l">Waiting on you</span><span class="k-v {{ 'warn' if waiting.total }}">{{ waiting.total }}</span></div>
+    <div class="ore-kpi"><span class="k-l">Needs a decision</span><span class="k-v">{{ inbox | length }}</span></div>
+    <div class="ore-kpi"><span class="k-l">Couriers to accept</span><span class="k-v">{{ waiting.couriers }}</span></div>
+    <div class="ore-kpi"><span class="k-l">New bulk jobs</span><span class="k-v">{{ waiting.jobs }}</span></div>
+  </section>
+
+  <section class="ore-panel" id="inbox">
+    <h2>Inbox<span class="ore-tag">{{ inbox | length }} · needs a decision</span></h2>
+    {% if inbox %}
+    <div class="hv-row">
+      {% for who, cs in inbox | rejectattr('price_isk') | groupby('from_name') %}
+      <form method="post" action="/hauls/inbox/trust"><input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="name" value="{{ who }}">
+        <button type="submit" class="ore-preset small hv-go">Trust {{ who }} · take in {{ cs | length }} ({{ cs | sum(attribute='volume_m3') | m3 }})</button></form>
+      {% endfor %}
+    </div>
+    <table class="ore-t sortable" data-sort-key="contracts.inbox">
+      <thead><tr><th data-sort="text">Issued</th><th data-sort="text">From</th><th data-sort="text">Pickup</th><th class="num" data-sort="num">m³</th>
+        <th class="num" data-sort="num">Price</th><th data-sort="text">Title</th><th></th></tr></thead>
+      <tbody>
+      {% for c in inbox %}
+        <tr><td class="num" data-v="{{ c.date_issued.isoformat() }}">{{ c.date_issued | delta(now) }}</td>
+          <td><a href="/contracts/{{ c.contract_id }}" class="cwin-open" data-cwin="{{ c.contract_id }}">{{ c.from_name }}</a>{% if c.via_name %} <span class="dim">via {{ c.via_name }}</span>{% endif %}</td>
+          <td>{{ c.start_location.name if c.start_location else '?' }}</td>
+          <td class="num" data-v="{{ c.volume_m3 or 0 }}">{{ c.volume_m3 | m3 }}</td>
+          <td class="num" data-v="{{ c.price_isk or c.reward_isk or 0 }}">{% if c.price_isk %}<i class="hv-pill hv-pill-purchase">asks {{ c.price_isk | isk }}</i>{% elif c.reward_isk %}pays {{ c.reward_isk | isk }}{% else %}0{% endif %}</td>
+          <td class="dim">{{ c.title or '' }}</td>
+          <td><div class="hv-row hv-tight">
+            <form method="post" action="/hauls/contract/{{ c.contract_id }}/take" class="hv-row hv-tight">
+              <input type="hidden" name="csrf" value="{{ csrf }}">
+              <select name="target" aria-label="Into"><option value="new">New job</option>
+                {% for j in jobs_open %}<option value="{{ j.id }}">{{ j.code }} · {{ j.title or j.requester }}</option>{% endfor %}</select>
+              <button type="submit" class="ore-chip">Take in</button></form>
+            <form method="post" action="/hauls/contract/{{ c.contract_id }}/not-haul">
+              <input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="back" value="inbox">
+              <button type="submit" class="hv-pill hv-pill-btn">Not a haul</button></form></div></td></tr>
+      {% endfor %}
+      </tbody>
+    </table>
+    {% else %}<span class="ore-empty">Nothing waiting</span>{% endif %}
+  </section>
+
+  <section class="ore-panel" id="list">
+    <h2>Contracts<span class="ore-tag">{{ rows | length }}</span></h2>
+    <div class="hv-row">
+      <nav class="ore-presets" aria-label="Stage">
+        {% for key, label in [('active', 'Active'), ('done', 'Done'), ('all', 'All')] %}
+        <a class="ore-preset small" href="?view={{ key }}&kind={{ kind }}{% if q %}&q={{ q | urlencode }}{% endif %}#list" aria-pressed="{{ 'true' if view == key else 'false' }}">{{ label }}</a>{% endfor %}
+      </nav>
+      <nav class="ore-presets" aria-label="Kind">
+        {% for key, label in [('all', 'Everything'), ('courier', 'Couriers'), ('bulk', 'Bulk jobs')] %}
+        <a class="ore-preset small" href="?view={{ view }}&kind={{ key }}{% if q %}&q={{ q | urlencode }}{% endif %}#list" aria-pressed="{{ 'true' if kind == key else 'false' }}">{{ label }}</a>{% endfor %}
+      </nav>
+      <form method="get" class="hv-row hv-tight"><input type="hidden" name="view" value="{{ view }}"><input type="hidden" name="kind" value="{{ kind }}">
+        <label class="ore-f"><span>Search</span><input type="search" name="q" value="{{ q }}" autocomplete="off"></label></form>
+    </div>
+    {% if rows %}
+    <table class="ore-t sortable" data-sort-key="contracts.list">
+      <thead><tr><th data-sort="text">Stage</th><th data-sort="text">Kind</th><th data-sort="text">Who</th><th data-sort="text">Route</th><th class="num" data-sort="num">m³</th>
+        <th class="num" data-sort="num">Done</th><th class="num" data-sort="num">ISK</th><th data-sort="text">When</th><th></th></tr></thead>
+      <tbody>
+      {% for r in rows %}
+        {% if r.kind == 'courier' %}{% set c = r.c %}
+        <tr>
+          <td><a href="/contracts/{{ c.contract_id }}" class="hv-pill stage-{{ r.stage }}{{ ' hv-pill-front' if r.stage == 'awaiting' else ' hv-pill-ok' if r.stage == 'completed' else ' hv-pill-cap' if r.stage == 'failed' }}">{{ r.label }}</a></td>
+          <td class="dim">Courier</td>
+          <td>{{ c.from_name }}{% if c.via_name %} <span class="dim">via {{ c.via_name }}</span>{% endif %}</td>
+          <td>{{ (c.start_location.system_name if c.start_location else '?') }} → {{ (c.end_location.system_name if c.end_location else '?') }}</td>
+          <td class="num" data-v="{{ c.volume_m3 or 0 }}">{{ c.volume_m3 | m3 }}</td>
+          <td class="num dim" data-v="{{ 1 if r.stage == 'completed' else 0 }}">{{ '100%' if r.stage == 'completed' else '—' }}</td>
+          <td class="num" data-v="{{ c.reward_isk or 0 }}">{{ c.reward_isk | isk }}</td>
+          <td class="dim" data-v="{{ r.at.isoformat() }}">{% if c.status == 'in_progress' and c.deadline %}due {{ c.deadline | delta(now) }}{% elif c.status == 'outstanding' %}expires {{ c.date_expired | delta(now) }}{% else %}{{ (c.date_completed or c.date_issued) | delta(now) }}{% endif %}</td>
+          <td>{% if c.status in ('outstanding', 'in_progress') %}<a class="ore-chip" href="/hauling-v2?courier={{ c.contract_id }}">Plan</a>{% endif %}</td>
+        </tr>
+        {% else %}{% set j = r.j %}{% set s = r.s %}
+        <tr>
+          <td><a href="/contracts/bulk/{{ j.id }}" class="hv-pill stage-{{ r.stage }}{{ ' hv-pill-front' if r.stage == 'waiting' else ' hv-pill-ok' if r.stage == 'closed' }}">{{ r.label }}</a></td>
+          <td class="dim">Bulk <b class="num">{{ j.code }}</b></td>
+          <td><a href="/contracts/bulk/{{ j.id }}">{{ j.title or j.requester }}</a>
+            <span class="dim">{% if j.issuer_name != j.requester %}via {{ j.issuer_name }} · {% endif %}{{ s.contracts }} contract{{ 's' if s.contracts != 1 }}{% if s.awaiting %} · {{ s.awaiting }} to accept{% endif %}</span></td>
+          <td>{{ s.places }} pickup{{ 's' if s.places != 1 }} in {{ s.systems }} system{{ 's' if s.systems != 1 }} → {{ s.dest or '?' }}
+            {% if s.dest_incursion or s.incursion %}<i class="hv-pill hv-pill-incursion">Incursion</i>{% endif %}</td>
+          <td class="num" data-v="{{ s.m3 }}">{{ s.m3 | m3 }}</td>
+          {% set back = s.stage in ('hauled', 'contracted', 'closed') %}
+          <td class="num" data-v="{{ s.returned_pct if back else s.pct }}">{{ (100 * (s.returned_pct if back else s.pct)) | round(0) | int }}% <span class="dim">{{ 'returned' if back else 'hauled' }}</span></td>
+          <td class="num" data-v="{{ s.value or 0 }}">{{ s.value | isk }}</td>
+          <td class="dim" data-v="{{ r.at.isoformat() }}">{{ j.last_issued_at | delta(now) }}</td>
+          <td>{% if s.stage in ('waiting', 'collecting') %}<a class="ore-chip" href="/hauling-v2?job={{ j.id }}">Plan</a>{% endif %}</td>
+        </tr>
+        {% endif %}
+      {% endfor %}
+      </tbody>
+    </table>
+    {% else %}<span class="ore-empty">Nothing here</span>{% endif %}
+  </section>
+
+  <section class="ore-panel" id="intake">
+    <details class="ore-drawer hv-fold">
+      <summary>Bulk intake settings</summary>
+      <form method="post" action="/contracts/bulk/requesters">
+        <input type="hidden" name="csrf" value="{{ csrf }}">
+        <div class="hv-stack"><label class="ore-f"><span>Trusted bulk requesters · one per line</span><textarea name="names" rows="4">{{ requesters | join('\n') }}</textarea></label></div>
+        <div class="hv-row"><button type="submit" class="ore-preset small hv-go">Save requesters</button></div>
+      </form>
+      <form method="post" action="/hauls/regroup" data-confirm="Regroup every open job?">
+        <input type="hidden" name="csrf" value="{{ csrf }}">
+        <div class="hv-row"><button type="submit" class="hv-pill hv-pill-btn">Regroup open jobs</button></div>
+      </form>
+    </details>
+  </section>
+
+  <dialog id="cwin-dlg" class="cwin-dlg"></dialog>
+</div>
+<script>
+(() => {
+  const dlg = document.getElementById('cwin-dlg');
+  document.addEventListener('click', async e => {
+    const b = e.target.closest('[data-cwin]');
+    if (b) {
+      e.preventDefault();
+      const r = await fetch('/contracts/' + b.dataset.cwin + '/window');
+      dlg.innerHTML = r.ok ? await r.text() : '<div class="cwin"><p class="cwin-dim">Could not load the contract.</p><button type="button" class="cwin-btn" data-cwin-close>Close</button></div>';
+      if (!dlg.open) dlg.showModal();
+      return;
+    }
+    if (e.target.closest('[data-cwin-close]') || e.target === dlg) dlg.close();
+  });
+  document.addEventListener('submit', e => {               // asks once before it regroups
+    const f = e.target.closest('form[data-confirm]');
+    if (!f || f.dataset.asked) return;
+    e.preventDefault();
+    f.dataset.asked = '1';
+    const b = f.querySelector('button'), old = b.textContent;
+    b.textContent = f.dataset.confirm; b.classList.add('is-ask');
+    setTimeout(() => { delete f.dataset.asked; b.textContent = old; b.classList.remove('is-ask'); }, 4000);
+  });
+})();
+</script>
+<script src="/static/tables.js?v={{ ASSET_V }}"></script>
+{% endblock %}

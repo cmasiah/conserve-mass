@@ -548,7 +548,9 @@ def test_inbox_contract_opens_in_a_window_that_reads_like_the_game(client, seede
     page = client.get("/contracts?view=inbox").text
     assert "cwin-dlg" in page and 'class="cwin-open" data-cwin="1"' in page and ">View</button>" not in page
     assert "Inbox" in client.get("/contracts?view=active").text
-    assert 'tab-n' in client.get("/contracts").text and "asks 1" in client.get("/contracts").text    # plain open lands on the Inbox
+    plain = client.get("/contracts").text                             # the Inbox is always on the page
+    assert "needs a decision" in plain and "asks 1" in plain and 'class="ore-hud hv hv-page"' in plain
+    assert "Haul planner" not in plain and 'k-l">Waiting on you</span>' in plain
     html = client.get(f"/contracts/{c.contract_id}/window").text
     assert "Item Exchange" in html and "You Will Pay" in html and "1,574,910,000" in html
     assert "You Will Get" in html and "250,000,000" in html and "1,000,000" in html
@@ -560,5 +562,5 @@ def test_contracts_opens_on_inbox_then_couriers_when_nothing_else_is_open(client
     _map(seeded)
     _store(seeded, [bulk_raw(1, 5001, 30, price=2_000_000.0)])
     _sync(seeded, monkeypatch)
-    assert "asks 2" in client.get("/contracts").text                      # inbox waiting: default to it
-    assert "asks 2" not in client.get("/contracts?view=active").text      # explicit choice is respected
+    assert "asks 2" in client.get("/contracts").text                      # the inbox shows whatever the list filter
+    assert "asks 2" in client.get("/contracts?view=done").text

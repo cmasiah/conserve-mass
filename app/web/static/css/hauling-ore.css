@@ -304,3 +304,10 @@
 @media (prefers-reduced-motion: reduce) { .ore-hud .hv-svg.has-focus .leg.is-focus, .ore-hud .hv-svg .beacon.is-on { animation: none; opacity: 1; } }
 .ore-hud .hv-who { display: inline-flex; align-items: center; gap: .5rem; }
 .ore-hud .hv-who img { width: 32px; height: 32px; border-radius: 2px; border: 1px solid var(--line); }
+
+/* Contracts page */
+.ore-hud .hv-kpis-4 { grid-template-columns: repeat(4, 1fr); }
+.ore-hud .hv-head-r { margin-left: auto; display: inline-flex; align-items: center; gap: .6rem; }
+.ore-hud .hv-tight { gap: .35rem; margin: 0; flex-wrap: nowrap; align-items: center; }
+.ore-hud .hv-tight select { width: auto; max-width: 12rem; }
+.ore-hud .ore-t td .dim { color: var(--steel); }
