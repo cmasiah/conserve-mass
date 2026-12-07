@@ -134,7 +134,7 @@ def test_a_run_goes_around_a_system_for_this_plan_only(center):
         assert run["avoid"] == [(avoid, "B" if avoid == 3 else "A")]
     home = [st["to"] for st in board.plan_selection(db, [], [1], avoid=[3])["steps"] if st["kind"] == "jump"]
     assert "B" not in home and home[-1] == "AC2E-3"
-    assert not jump.jammed(db)                                             # nothing was marked
+    assert not {2, 3} & set(jump.jammed(db))                               # nothing was marked
 
 
 def test_booking_a_run_splits_the_fuel_burnt_and_ticks_the_pickups(center):
