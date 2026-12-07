@@ -1,0 +1,49 @@
+<header class="hv-d-head">
+  <div><h2>Fuel</h2><span class="ore-sub">isotopes · from the asset sync</span></div>
+  <button type="button" class="hv-x" data-close aria-label="Close">✕</button>
+</header>
+{% for p in fuel.pilots %}
+<section class="hv-quote hv-tank{{ ' is-low' if p.low }}">
+  <div class="hv-price">
+    <span class="k-l">{{ p.hull }} · {{ p.name }} · {{ p.isotope }}</span>
+    <span class="k-v {{ 'neg' if p.low else '' }}">{{ '{:,}'.format(p.units) if p.units is not none else '—' }}</span>
+    <span class="hv-pills">{% if p.low %}<i class="hv-pill hv-pill-cap">LOW</i>{% endif %}{% if p.units is none %}<i class="hv-pill">HULL NOT IN ASSETS</i>{% endif %}{% if not p.logged %}<i class="hv-pill">NO BURN YET</i>{% endif %}</span>
+    {% if p.units is not none %}<span class="hv-bar"><i class="{{ 'is-bad' if p.low }}" style="width: {{ [100, (p.units / (fuel.low_under * 4) * 100) | round | int] | min if fuel.low_under else 100 }}%"></i></span>{% endif %}
+  </div>
+  <dl class="hv-strip3">
+    <div><dt>Range loaded</dt><dd class="num">{{ '{:,.0f} LY'.format(p.ly_loaded) if p.ly_loaded is not none else '—' }}</dd></div>
+    <div><dt>Range empty</dt><dd class="num">{{ '{:,.0f} LY'.format(p.ly_empty) if p.ly_empty is not none else '—' }}</dd></div>
+    <div><dt>Burnt 7 d</dt><dd class="num">{{ '{:,}'.format(p.week) }}</dd></div>
+    <div><dt>Burnt 30 d</dt><dd class="num">{{ '{:,}'.format(p.month) }}</dd></div>
+    <div><dt>Per day</dt><dd class="num">{{ '{:,.0f}'.format(p.per_day) if p.per_day else '—' }}</dd></div>
+    <div><dt>Days left</dt><dd class="num {{ 'warn' if p.days_left is not none and p.days_left < 7 else '' }}">{{ '{:,.0f}'.format(p.days_left) if p.days_left is not none else '—' }}</dd></div>
+    <div><dt>Spare elsewhere</dt><dd class="num">{{ '{:,}'.format(p.spare) }}</dd></div>
+  </dl>
+  {% if p.refuel and (p.low or (p.days_left is not none and p.days_left < 7)) %}
+  <div class="hv-facts"><span><i>Refuel from</i><b>{{ p.refuel.system }} · {{ p.refuel.box or p.refuel.site }}</b></span><span><i>Holds</i><b class="num">{{ '{:,}'.format(p.refuel.units) }}</b></span><span><i>Owner</i><b>{{ p.refuel.owner }}</b></span></div>
+  {% endif %}
+</section>
+{% else %}
+<span class="ore-empty">No pilot linked</span>
+{% endfor %}
+
+<div class="hv-facts">
+  {% for name, units in fuel.totals %}<span><i>Spare {{ name }}</i><b class="num">{{ '{:,}'.format(units) }}</b></span>{% endfor %}
+</div>
+{% if fuel.reserves %}
+<table class="ore-t sortable" data-sort-key="hv2.fuel">
+  <thead><tr><th data-sort="text">Isotope</th><th class="num" data-sort="num" data-default="desc">Units</th><th data-sort="text">Where</th><th data-sort="text">In</th><th data-sort="text">Owner</th></tr></thead>
+  <tbody>{% for r in fuel.reserves %}<tr><td>{{ r.isotope }}</td><td class="num" data-v="{{ r.units }}">{{ '{:,}'.format(r.units) }}</td><td>{{ r.system }}</td><td>{{ r.box or r.site }}</td><td>{{ r.owner }}</td></tr>{% endfor %}</tbody>
+</table>
+{% else %}
+<span class="hv-none">No spare isotopes in anyone's assets</span>
+{% endif %}
+
+<details class="ore-drawer">
+  <summary>Customize Parameters</summary>
+  <form class="hv-book" method="post" action="/hauling-v2/fuel/low">
+    <input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="back" value="{{ back }}">
+    <label class="ore-f"><span>Low under · isotopes</span><input name="units" value="{{ fuel.low_under }}" inputmode="numeric" autocomplete="off"></label>
+    <button type="submit" class="ore-preset small">Save</button>
+  </form>
+</details>

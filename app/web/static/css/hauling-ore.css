@@ -16,6 +16,12 @@
 .ore-hud .hv-fleet { display: flex; flex-wrap: wrap; gap: .4rem; }
 .ore-hud .hv-pilot { display: flex; align-items: baseline; gap: .55rem; padding: .28rem .6rem; background: var(--panel); border: 1px solid var(--line); border-left: 2px solid var(--green); border-radius: 2px; font-size: .8rem; white-space: nowrap; }
 .ore-hud .hv-pilot.is-tired { border-left-color: var(--amber); }
+.ore-hud button.hv-pilot { color: var(--bone); font-family: inherit; cursor: pointer; }
+.ore-hud .hv-pilot.is-low { border-color: var(--red); }
+.ore-hud .hv-tank.is-low { border-color: var(--red); }
+.ore-hud .hv-tank .hv-price .k-v { color: var(--bone); }
+.ore-hud .hv-tank .hv-price .k-v.neg { color: var(--red); }
+.ore-hud .hv-drawer .hv-book { border-top: 0; padding-top: .6rem; }
 .ore-hud .hv-pilot b { font-family: "Rajdhani", sans-serif; letter-spacing: .1em; color: var(--amber); }
 .ore-hud .hv-fit { color: var(--steel); font-family: "Rajdhani", sans-serif; letter-spacing: .08em; }
 .ore-hud .hv-kpis { margin-bottom: 0; }
@@ -193,3 +199,4 @@
 .ore-hud.hv .hv-open:hover { background: none !important; border-color: transparent !important; color: inherit !important; }
 .ore-hud.hv .hv-pill-btn:hover, .ore-hud.hv button.hv-pill-cap:hover { background: none !important; border-color: var(--red) !important; color: var(--red) !important; }
 .ore-hud.hv .hv-menu button:hover { border-color: transparent !important; }
+.ore-hud.hv button.hv-pilot:hover { background: var(--panel) !important; border-color: var(--amber) !important; color: var(--bone) !important; }

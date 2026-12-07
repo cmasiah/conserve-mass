@@ -14,7 +14,7 @@ from app.models import BulkJob, Contract, MapSystem
 from app.security import require_csrf, require_user
 from app.services import bulk as bulk_svc
 from app.services import corps, hauls, jump
-from app.services.hauling_v2 import board, competitors, customers, pricing
+from app.services.hauling_v2 import board, competitors, customers, fuel, pricing
 from app.web.templating import flash, render
 
 router = APIRouter(prefix="/hauling-v2", dependencies=[Depends(require_user)])
@@ -37,6 +37,13 @@ def _hms(minutes: float) -> str:
     secs = int(round((minutes or 0) * 60))
     return f"{secs // 3600:02d}:{secs % 3600 // 60:02d}:{secs % 60:02d}" if secs >= 3600 \
         else f"{secs // 60:02d}:{secs % 60:02d}"
+
+
+def _short(units: float | None) -> str:
+    """240k, 10.0M: isotopes at a glance."""
+    if units is None:
+        return "?"
+    return f"{units / 1e6:.1f}M" if units >= 1e6 else f"{units / 1e3:.0f}k" if units >= 1e3 else f"{units:.0f}"
 
 
 def _pct(share: float | None) -> str:
@@ -128,7 +135,7 @@ def _page_ctx(db: Session, request: Request) -> tuple:
     ctx = _sim_ctx(db, request, s) if request.query_params.get("mode") == "quote" else _run_ctx(db, request, s)
     pilots, stand_in = board.crew(db, s)
     steps = ctx["run"]["steps"] if ctx["run"] else []
-    ctx.update(settings=s, hms=_hms, pct=_pct, hull_presets=HULL_PRESETS, sim_kinds=SIM_KINDS, tiers=TIERS,
+    ctx.update(settings=s, hms=_hms, pct=_pct, short=_short, hull_presets=HULL_PRESETS, sim_kinds=SIM_KINDS, tiers=TIERS,
                map=board.map_payload(db, steps, pilots, stand_in, s), stand_in=stand_in,
                path=str(request.url.path) + (f"?{request.url.query}" if request.url.query else ""))
     return ctx, pilots, stand_in, s
@@ -137,8 +144,9 @@ def _page_ctx(db: Session, request: Request) -> tuple:
 @router.get("")
 def command_center(request: Request, db: Session = Depends(get_db)):
     ctx, pilots, stand_in, s = _page_ctx(db, request)
+    tanks = [] if stand_in else fuel.status(db, pilots)["pilots"]
     return render(request, "hauling_v2.html", board=board.board(db, s) if ctx["mode"] == "board" else None,
-                  fleet=board.fleet_strip(pilots, stand_in, s.home), lanes=board.LANES, **ctx)
+                  fleet=board.fleet_strip(pilots, stand_in, s.home, tanks), lanes=board.LANES, **ctx)
 
 
 @router.get("/plan")
@@ -155,6 +163,15 @@ def card_partial(request: Request, key: str = "", db: Session = Depends(get_db))
     if card is None:
         raise HTTPException(404, "No such card")
     return render(request, "partials/hv2_card.html", card=card, pct=_pct,
+                  back=request.query_params.get("back") or "/hauling-v2")
+
+
+@router.get("/fuel")
+def fuel_partial(request: Request, db: Session = Depends(get_db)):
+    """The Fuel panel: isotopes aboard each hull, the burn, and where the spare ones sit."""
+    s = pricing.load_settings(db)
+    pilots, stand_in = board.crew(db, s)
+    return render(request, "partials/hv2_fuel.html", fuel=fuel.status(db, [] if stand_in else pilots), short=_short,
                   back=request.query_params.get("back") or "/hauling-v2")
 
 
@@ -227,6 +244,21 @@ def jam(request: Request, csrf: str = Form(""), system_id: int = Form(...), on: 
     jump.set_jammed(db, system_id, "" if on else None)
     db.commit()
     flash(request, f"{ms.name} {'marked jammed · rerouted' if on else 'cleared'}")
+    return _back(back)
+
+
+@router.post("/fuel/low")
+def fuel_low(request: Request, csrf: str = Form(""), units: str = Form(""), back: str = Form(""),
+             db: Session = Depends(get_db)):
+    """How few isotopes aboard counts as low (the warning on the pilot pill and the Discord ping)."""
+    require_csrf(request, csrf)
+    value = pricing.parse_amount(units)
+    if value is None:
+        flash(request, "Isotopes expected, like 100k", "error")
+        return _back(back)
+    fuel.set_low_under(db, value)
+    db.commit()
+    flash(request, f"Low fuel warning under {int(value):,} isotopes")
     return _back(back)
 
 

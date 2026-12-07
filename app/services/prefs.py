@@ -43,6 +43,8 @@ KINDS: list[Kind] = [
     Kind("sp_free", "Free skillpoints (every Tuesday)",
          "Claim them in the New Eden Store. Once each Tuesday, while you're awake.",
          "Characters"),
+    Kind("jf_fuel_low", "Jump freighter low on isotopes",
+         "A hull has fewer isotopes aboard than the limit set in the Command Center's Fuel panel.", "Hauling"),
     Kind("bulk_expiring", "Bulk job contracts expiring soon",
          "Unaccepted contracts of a bulk job expire within the warning window.", "Hauling", default=False),
     Kind("industry_job_ready", "Watched ship or item built",

@@ -209,6 +209,14 @@ async def sync_assets() -> None:
             changed += restock.create_tasks(db)
         if changed:
             db.commit()
+    with session_scope() as db:                    # jump freighter fuel: note what is aboard now
+        try:
+            from app.services.hauling_v2 import fuel
+            if fuel.note_after_sync(db):
+                db.commit()
+        except Exception as e:  # noqa: BLE001 — a fuel note must never stop the sync
+            db.rollback()
+            log.info("Fuel note skipped: %s", e)
 
 
 # ------------------------------------------------------------------ watches

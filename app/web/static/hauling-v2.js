@@ -355,8 +355,9 @@
 
   async function openCard(key) {
     let html;
+    const url = key === 'fuel' ? '/hauling-v2/fuel?' : '/hauling-v2/card?key=' + encodeURIComponent(key) + '&';
     try {
-      const r = await fetch('/hauling-v2/card?key=' + encodeURIComponent(key) + '&back=' + encodeURIComponent(back()), { headers: { 'X-Requested-With': 'fetch' } });
+      const r = await fetch(url + 'back=' + encodeURIComponent(back()), { headers: { 'X-Requested-With': 'fetch' } });
       if (!r.ok) return;
       html = await r.text();
     } catch (_) { return; }
@@ -375,6 +376,7 @@
     if ((b = pick('[data-unavoid]'))) { state.avoid = state.avoid.filter(a => a !== b.dataset.unavoid); return reload(); }
     if ((b = pick('[data-copy]'))) return copy(b.dataset.copy, b);
     if ((b = pick('[data-card]'))) return openCard(b.dataset.card);
+    if (pick('[data-fuel]')) return openCard('fuel');
     if (pick('[data-close]')) { drawer.hidden = true; return; }
     if (pick('.hv-tickbox, form, button, a, summary, select, input')) return;
     if ((b = pick('.hv-step'))) setFocus(Number(b.dataset.step), false);

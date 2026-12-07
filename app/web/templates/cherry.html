@@ -53,7 +53,7 @@
   {% for h in g.hulls %}
     <div class="ch-tile hull b{{ h.band }}{{ ' miss' if h.count == 0 and not h.muted }}{{ ' lowish' if h.count and h.band }}"{% if h.advanced %} data-adv{% endif %} data-tid="{{ h.type_id }}" data-n="{{ h.count }}" data-st="{{ '' if h.muted else ('miss' if h.count == 0 else ('low' if h.band else '')) }}" data-name="{{ h.name | lower }}" data-tip="{{ h.name }}{% if h.state != 'never' %} · {{ h.count }} cop{{ 'ies' if h.count != 1 else 'y' }}{% endif %}{% if h.originals %} · {{ h.originals }} original{{ 's' if h.originals != 1 }}{% endif %}{% if h.contracted %} · {{ h.contracted }} on contract{% endif %}{% for b, n in h.boxes[:8] %}&#10;{{ b }}: {{ n }}{% endfor %}">
       {% if h.state == 'out' %}<span class="ch-flag out" data-tip="Stock levels low">out</span>{% elif h.state == 'low' %}<span class="ch-flag b3" data-tip="Stock levels low">{{ 'last one' if h.count == 1 else 'low' }}</span>{% elif h.band == 2 %}<span class="ch-flag b2" data-tip="Stock levels low">Warn</span>{% elif h.band == 1 %}<span class="ch-flag b1 badge" data-tip="Stock levels low">!</span>{% endif %}
-      <span class="nm">{{ h.name }}</span><img src="/img/types/{{ h.type_id }}/icon?size=64" alt="" loading="lazy" decoding="async"><span class="n">{{ h.count }}</span>
+      <span class="nm">{{ h.name }}</span><img src="/img/types/{{ h.type_id }}/icon?size=64" data-sm="/img/types/{{ h.type_id }}/icon?size=64" data-big="/img/types/{{ h.type_id }}/render?size=256" alt="" loading="lazy" decoding="async"><span class="n">{{ h.count }}</span>
       <span class="loc">{% for b, n in h.boxes %}<i>{{ b }} · {{ n }}</i>{% else %}<i>not in any container</i>{% endfor %}</span>
     </div>
   {% endfor %}
@@ -312,7 +312,12 @@
   function put(k, v) { try { localStorage.setItem(k, JSON.stringify(v)); } catch (e) {} }
   wrap.dataset.size = get('cmass.cherry.size') || 'large';
   var sizeBtns = Array.prototype.filter.call(wrap.querySelectorAll('[data-size]'), function (b) { return b.tagName === 'BUTTON'; });
-  function sizePaint() { sizeBtns.forEach(function (b) { b.setAttribute('aria-pressed', b.dataset.size === wrap.dataset.size ? 'true' : 'false'); }); }
+  // Large tiles show the hull's full render; the small sizes keep the 64px icon.
+  function sizeImgs() {
+    var big = wrap.dataset.size === 'large';
+    wrap.querySelectorAll('img[data-big]').forEach(function (i) { var want = big ? i.dataset.big : i.dataset.sm; if (i.getAttribute('src') !== want) i.setAttribute('src', want); });
+  }
+  function sizePaint() { sizeBtns.forEach(function (b) { b.setAttribute('aria-pressed', b.dataset.size === wrap.dataset.size ? 'true' : 'false'); }); sizeImgs(); }
   sizeBtns.forEach(function (b) {
     b.addEventListener('click', function () { wrap.dataset.size = b.dataset.size; put('cmass.cherry.size', b.dataset.size); sizePaint(); pack(); });
   });

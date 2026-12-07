@@ -98,7 +98,11 @@
     </li>
     {% endfor %}
   </ol>
+  {% if mode == 'board' %}{% for n in run.fuel_need if n.short %}
+  <span class="hv-err">{{ n.name }} short {{ '{:,}'.format(n.short) }} isotopes · {{ '{:,}'.format(n.aboard) }} aboard</span>
+  {% endfor %}{% endif %}
   <footer class="ore-foot">
+    {% for n in run.fuel_need %}<span>{{ n.name }} burns {{ '{:,}'.format(n.need) }}{% if mode == 'board' and n.aboard is not none %} of {{ '{:,}'.format(n.aboard) }}{% endif %}</span>{% endfor %}
     {% for f in run.fuel_lines %}<span>{{ f.name }} {{ '{:,}'.format(f.units) }}</span>{% endfor %}
     {% for name, f in run.fatigue.items() %}<span>{{ name }} fatigue ends {{ hms(f.end) }}</span>{% endfor %}
     {% if run.stand_in and not sim %}<span class="warn">REFERENCE NOMAD</span>{% endif %}

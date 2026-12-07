@@ -16,10 +16,11 @@
   <section class="hv-top">
     <div class="hv-fleet" aria-label="Fleet">
       {% for p in fleet %}
-      <div class="hv-pilot{{ '' if p.rested else ' is-tired' }}">
+      <button type="button" class="hv-pilot{{ '' if p.rested else ' is-tired' }}{{ ' is-low' if p.fuel_low }}" data-fuel>
         <b>{{ p.hull }}</b><span>{{ p.name }}</span><span class="num">{{ p.system }}</span><span class="hv-fit">{{ p.fit }}</span>
+        <span class="num {{ 'neg' if p.fuel_low else '' }}">FUEL {{ short(p.fuel) }}</span>
         <span class="num {{ 'pos' if p.rested else 'warn' }}">{% if not p.fatigue_known %}FATIGUE ?{% elif p.rested %}RESTED{% else %}{{ hms(p.fatigue) }}{% endif %}</span>
-      </div>
+      </button>
       {% endfor %}
     </div>
     {% if board %}

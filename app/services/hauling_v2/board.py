@@ -23,7 +23,7 @@ from app.db import utcnow
 from app.models import BulkCost, BulkJob, Contract, HaulPriceSnapshot, MapGate, MapSystem, SdeType
 from app.services import bulk as bulk_svc
 from app.services import corps, hauls, jump
-from app.services.hauling_v2 import customers, fleet, intake, pricing, quoting, snapshots, triage
+from app.services.hauling_v2 import customers, fleet, fuel, intake, pricing, quoting, snapshots, triage
 from app.services.hauling_v2.planner import (
     KICKOUT_KEY, TETHER_KEY, Courier, Plan, PlanError, Planner, Stop, marked_systems,
 )
@@ -166,16 +166,19 @@ def crew(db: Session, s: pricing.Settings) -> tuple[list[fleet.Pilot], bool]:
     return (pilots or [quoting.reference_pilot(s)]), not pilots
 
 
-def fleet_strip(pilots: list[fleet.Pilot], stand_in: bool, home: str) -> list[dict]:
-    """One pill per pilot: hull, where it is, what is fitted, fatigue."""
+def fleet_strip(pilots: list[fleet.Pilot], stand_in: bool, home: str, fuel_rows: list[dict] | None = None) -> list[dict]:
+    """One pill per pilot: hull, where it is, what is fitted, fuel aboard, fatigue."""
     out = []
+    tanks = {r["id"]: r for r in fuel_rows or []}
     for p in pilots:
         fit = (f"{p.profile.economizers} ECON" if p.profile.economizers
                else f"{p.profile.ore} ORE" if p.profile.ore else "FIT UNKNOWN")
         out.append({"name": "NO PILOT LINKED" if stand_in else p.name, "hull": p.hull.upper(),
                     "system": p.system or home, "fit": "REFERENCE" if stand_in else fit,
                     "fatigue": p.fatigue_min, "fatigue_known": p.fatigue_known,
-                    "rested": p.fatigue_min <= 10.0})
+                    "rested": p.fatigue_min <= 10.0,
+                    "fuel": None if stand_in else tanks.get(p.id, {}).get("units"),
+                    "fuel_low": bool(tanks.get(p.id, {}).get("low"))})
     return out
 
 
@@ -214,6 +217,8 @@ def _finish_run(db: Session, run: dict) -> dict:
                          for t, n in sorted(run["isotopes"].items())]
     run["avoid"] = [(i, m.name) for i, m in ((i, db.get(MapSystem, i)) for i in run["avoid_ids"]) if m]
     run["jumps"] = sum(1 for st in run["steps"] if st["kind"] == "jump")
+    # what each hull burns on this run, next to what it has aboard
+    run["fuel_need"] = fuel.needs(run, {} if run["stand_in"] else fuel.aboard(db, run["pilots"]))
     return run
 
 
