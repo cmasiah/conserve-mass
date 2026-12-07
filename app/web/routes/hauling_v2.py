@@ -542,19 +542,35 @@ def competitor_delete(request: Request, qid: int, csrf: str = Form(""), db: Sess
     return _setup("competitor")
 
 
-@router.post("/setup/lists")
-async def lists_save(request: Request, db: Session = Depends(get_db)):
+@router.post("/setup/system")
+def system_mark(request: Request, csrf: str = Form(""), which: str = Form(""), name: str = Form(""),
+                system_id: int = Form(0), on: int = Form(1), db: Session = Depends(get_db)):
+    """Add a system to a map list (tether, kick-out, jammed) by name, or take one off."""
+    require_csrf(request, csrf)
+    found = setup.mark_system(db, which, name=name, system_id=system_id or None, on=bool(on))
+    if found is None:
+        flash(request, f"Not on the map: {name.strip() or system_id}", "error")
+    else:
+        db.commit()
+        flash(request, f"{found} {'added' if on else 'removed'}")
+    return _setup("lists")
+
+
+@router.post("/setup/served")
+async def served_save(request: Request, db: Session = Depends(get_db)):
     form = await request.form()
     require_csrf(request, str(form.get("csrf", "")))
-    unknown = setup.save_lists(db, form)
-    name = str(form.get("jam", "")).strip()
-    if name:
-        ms = jump.find_system(db, name)
-        if ms is None:
-            unknown.append(name)
-        else:
-            jump.set_jammed(db, ms.system_id, "")
+    setup.save_served(db, form)
     db.commit()
-    flash(request, ("Saved, but not on the map: " + ", ".join(unknown)) if unknown else "Lists saved",
-          "error" if unknown else "ok")
-    return _setup("lists")
+    flash(request, "Saved")
+    return _setup("served")
+
+
+@router.post("/setup/replies")
+async def replies_save(request: Request, db: Session = Depends(get_db)):
+    form = await request.form()
+    require_csrf(request, str(form.get("csrf", "")))
+    setup.save_replies(db, form)
+    db.commit()
+    flash(request, "Bot replies saved")
+    return _setup("discord")

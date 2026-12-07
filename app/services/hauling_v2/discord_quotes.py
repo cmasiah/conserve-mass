@@ -78,16 +78,16 @@ def may_ask(db: Session, discord_user_id: int, *, is_owner: bool, public: bool, 
     if is_owner:
         return None
     if not public:
-        return Answer(CLOSED, "Not authorized.")
+        return Answer(CLOSED, customers.reply(db, "closed"))
     user = db.get(HaulDiscordUser, discord_user_id)
     if user is None or not user.character_id:
-        return Answer(UNLINKED, "Link your EVE character first with /link, then ask again." if link_ready
+        return Answer(UNLINKED, customers.reply(db, "unlinked") if link_ready
                       else "Quotes are for linked members, and linking isn't set up yet.")
     ours = customers.our_alliances(db)
     group = customers.group_of(db, "character", user.character_id, user.corporation_id)
     trusted = bool(group is not None and group.trusted)
     if ours and user.alliance_id not in ours and not trusted:
-        return Answer(OUTSIDE, "This service is for alliance members.")
+        return Answer(OUTSIDE, customers.reply(db, "outside"))
     return None
 
 

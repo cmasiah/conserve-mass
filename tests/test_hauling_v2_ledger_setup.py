@@ -98,7 +98,7 @@ def test_a_customer_is_built_by_linking_names_and_its_settings_reach_every_membe
     from app.models import Contract
     page = client.get("/hauling-v2/setup").text
     assert "Hauling Setup" in page and '<option value="Cold Caller">' in page and '<option value="Cold Caller Corp">' in page
-    for section in ("customers", "discord", "fleet", "pricing", "competitor", "lists"):
+    for section in ("customers", "discord", "fleet", "pricing", "competitor", "served", "lists", "replies"):
         assert f'id="{section}"' in page
     client.post("/hauling-v2/setup/group", data={**T, "name": "cold caller"})
     db.expire_all()
@@ -180,27 +180,40 @@ def test_competitor_quotes_are_added_and_removed_and_used_at_once(client, center
     assert bad.status_code == 303
 
 
-def test_map_lists_are_typed_by_name_and_unknown_systems_are_named(client, center):  # noqa: F811
+def test_map_lists_take_one_system_at_a_time_and_bot_replies_are_set_on_setup(client, center):  # noqa: F811
     db, _job = center
     from app.services import jump
+    from app.services.hauling_v2 import discord_quotes as dq
     from app.services.hauling_v2.planner import KICKOUT_KEY, TETHER_KEY, marked_systems
-    page = client.post("/hauling-v2/setup/lists", data={**T, "tether": "A, b\nNowhere", "kickout": "D", "jam": "E",
-                                                        "alliances": "99000001, 99000002", "cherry": "Cherry Defence Systems, Pit Crew",
-                                                        "block_message": "No quotes here."}).text
+    for which, name in (("tether", "A"), ("tether", "b"), ("kickout", "D"), ("jammed", "E")):
+        client.post("/hauling-v2/setup/system", data={**T, "which": which, "name": name})
+    page = client.post("/hauling-v2/setup/system", data={**T, "which": "tether", "name": "Nowhere"}).text
     db.expire_all()
     assert marked_systems(db, TETHER_KEY) == {2, 3} and marked_systems(db, KICKOUT_KEY) == {5} and 6 in jump.jammed(db)
-    assert customers.our_alliances(db) == {99000001, 99000002} and customers.is_cherry(db, None, "pit crew")
-    assert customers.default_block_message(db) == "No quotes here."
-    assert "not on the map: Nowhere" in page and "JAMMED E ✕" in page and ">A, B</textarea>" in page
-    client.post("/hauling-v2/jam", data={**T, "system_id": 6, "on": 0, "back": "/hauling-v2/setup#lists"})
+    assert "Not on the map: Nowhere" in page and 'aria-label="Remove E"' in page and "<textarea" not in page.split('id="lists"')[1]
+    client.post("/hauling-v2/setup/system", data={**T, "which": "jammed", "system_id": 6, "on": 0})
+    client.post("/hauling-v2/setup/system", data={**T, "which": "tether", "system_id": 3, "on": 0})
     db.expire_all()
-    assert 6 not in jump.jammed(db)
+    assert 6 not in jump.jammed(db) and marked_systems(db, TETHER_KEY) == {2}
+    client.post("/hauling-v2/setup/served", data={**T, "alliances": "99000001, 99000002", "cherry": "Cherry Defence Systems, Pit Crew"})
+    db.expire_all()
+    assert customers.our_alliances(db) == {99000001, 99000002} and customers.is_cherry(db, None, "pit crew")
+    # what the bot says instead of a quote
+    assert dq.may_ask(db, 555, is_owner=False, public=True, link_ready=True).text == customers.DEFAULT_REPLIES["unlinked"]
+    page = client.post("/hauling-v2/setup/replies", data={**T, "unlinked": "Run /link first.", "outside": "", "closed": "Closed.",
+                                                          "block_message": "No quotes here."}).text
+    db.expire_all()
+    assert dq.may_ask(db, 555, is_owner=False, public=True, link_ready=True).text == "Run /link first."
+    assert dq.may_ask(db, 555, is_owner=False, public=False, link_ready=True).text == "Closed."
+    assert customers.reply(db, "outside") == customers.DEFAULT_REPLIES["outside"]
+    assert customers.default_block_message(db) == "No quotes here." and 'value="Run /link first."' in page
 
 
 def test_every_setup_action_needs_the_csrf_token(client, center):  # noqa: F811
     for path, data in (("/setup/group", {"name": "x"}), ("/setup/group/1", {}), ("/setup/group/1/link", {"name": "x"}),
                        ("/setup/unlink", {"kind": "character", "entity_id": 1}), ("/setup/discord", {"discord_user_id": "1"}),
-                       ("/setup/pricing", {}), ("/setup/competitor", {}), ("/setup/competitor/1/delete", {}), ("/setup/lists", {})):
+                       ("/setup/pricing", {}), ("/setup/competitor", {}), ("/setup/competitor/1/delete", {}), ("/setup/system", {}),
+                       ("/setup/served", {}), ("/setup/replies", {})):
         assert client.post(f"/hauling-v2{path}", data=data, follow_redirects=False).status_code == 403, path
 
 

@@ -165,46 +165,55 @@ def day(text: str) -> datetime | None:
         return None
 
 
-def system_names(db: Session, key: str) -> list[str]:
+SYSTEM_LISTS = {"tether": TETHER_KEY, "kickout": KICKOUT_KEY}        # 'jammed' is kept by the jump planner
+
+
+def system_rows(db: Session, key: str) -> list[tuple[str, int]]:
     ids = marked_systems(db, key)
-    return sorted(m.name for m in db.scalars(select(MapSystem).where(MapSystem.system_id.in_(ids)))) if ids else []
+    found = db.scalars(select(MapSystem).where(MapSystem.system_id.in_(ids))) if ids else []
+    return sorted((m.name, m.system_id) for m in found)
 
 
-def set_systems(db: Session, key: str, text: str) -> list[str]:
-    """Save a list of systems typed by name (commas or lines). Returns the names not found;
-    those are left out."""
-    ids, unknown = [], []
-    for name in str(text or "").replace("\n", ",").split(","):
-        if not name.strip():
-            continue
-        ms = jump.find_system(db, name.strip())
-        if ms is None:
-            unknown.append(name.strip())
-        else:
-            ids.append(ms.system_id)
-    jump._set_json(db, key, sorted(set(ids)))
-    return unknown
+def mark_system(db: Session, which: str, *, name: str = "", system_id: int | None = None, on: bool = True) -> str | None:
+    """Put a system on a map list (tether, kickout, jammed) or take it off. Returns its
+    name, or None when it is not on the map or the list is unknown."""
+    ms = db.get(MapSystem, system_id) if system_id else jump.find_system(db, name.strip()) if name.strip() else None
+    if ms is None or which not in (*SYSTEM_LISTS, "jammed"):
+        return None
+    if which == "jammed":
+        jump.set_jammed(db, ms.system_id, "" if on else None)
+    else:
+        ids = marked_systems(db, SYSTEM_LISTS[which])
+        ids = ids | {ms.system_id} if on else ids - {ms.system_id}
+        jump._set_json(db, SYSTEM_LISTS[which], sorted(ids))
+        jump._GRAPHS.clear()
+    return ms.name
 
 
 def lists(db: Session) -> dict:
     jam = jump.jammed(db)
     inc = jump.incursions(db)
-    marked = [(sid, why) for sid, why in jam.items() if sid not in inc]
     names = {m.system_id: m.name for m in db.scalars(select(MapSystem).where(MapSystem.system_id.in_(list(jam))))} if jam else {}
-    return {"tether": ", ".join(system_names(db, TETHER_KEY)), "kickout": ", ".join(system_names(db, KICKOUT_KEY)),
-            "jammed": sorted((names.get(sid, str(sid)), sid) for sid, _why in marked),
+    return {"systems": (("tether", "Tether systems", system_rows(db, TETHER_KEY)),
+                        ("kickout", "Kick-out station systems", system_rows(db, KICKOUT_KEY)),
+                        ("jammed", "Jammed systems", sorted((names.get(sid, str(sid)), sid) for sid in jam if sid not in inc))),
             "incursions": sorted(names.get(sid, str(sid)) for sid in inc),
             "alliances": ", ".join(str(a) for a in sorted(customers._json(db, customers.ALLIANCES_KEY, []) or [])),
             "serving": sorted(customers.our_alliances(db)),
             "cherry": ", ".join(customers._json(db, customers.CHERRY_KEY, None) or customers.DEFAULT_CHERRY),
-            "block_message": customers.default_block_message(db)}
+            "block_message": customers.default_block_message(db),
+            "replies": [(k, label, customers.reply(db, k), customers.DEFAULT_REPLIES[k]) for k, label in customers.REPLY_LABELS]}
 
 
-def save_lists(db: Session, form) -> list[str]:
-    unknown = set_systems(db, TETHER_KEY, form.get("tether", "")) + set_systems(db, KICKOUT_KEY, form.get("kickout", ""))
+def save_served(db: Session, form) -> None:
     ids = [int(a) for a in str(form.get("alliances", "")).replace(",", " ").split() if a.isdigit()]
     jump._set_json(db, customers.ALLIANCES_KEY, ids)
     cherry = [c.strip() for c in str(form.get("cherry", "")).split(",") if c.strip()]
     jump._set_json(db, customers.CHERRY_KEY, cherry or customers.DEFAULT_CHERRY)
-    jump._set_json(db, customers.BLOCK_MESSAGE_KEY, str(form.get("block_message", "")).strip())
-    return unknown
+
+
+def save_replies(db: Session, form) -> None:
+    """What the bot says instead of a quote. A blank field goes back to the built-in wording."""
+    saved = {k: str(form.get(k, "")).strip()[:300] for k, _label in customers.REPLY_LABELS}
+    jump._set_json(db, customers.REPLIES_KEY, {k: v for k, v in saved.items() if v and v != customers.DEFAULT_REPLIES[k]})
+    jump._set_json(db, customers.BLOCK_MESSAGE_KEY, str(form.get("block_message", "")).strip()[:300])

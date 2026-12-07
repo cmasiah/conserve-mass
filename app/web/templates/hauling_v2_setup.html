@@ -11,7 +11,7 @@
     {% include "partials/hv2_nav.html" %}
   </header>
   <nav class="ore-presets" aria-label="Sections">
-    {% for id, label in (('customers', 'Customers'), ('discord', 'Quote blocks'), ('fleet', 'Fleet'), ('pricing', 'Pricing'), ('competitor', 'Competitor'), ('lists', 'Map lists')) %}
+    {% for id, label in (('customers', 'Customers'), ('discord', 'Quote blocks'), ('fleet', 'Fleet'), ('pricing', 'Pricing'), ('competitor', 'Competitor'), ('served', 'Served'), ('lists', 'Map')) %}
     <a class="ore-preset small" href="#{{ id }}">{{ label }}</a>{% endfor %}
   </nav>
   <datalist id="hv-names">{% for n in names %}<option value="{{ n }}">{% endfor %}</datalist>
@@ -70,6 +70,17 @@
       <label class="ore-f"><span>Name</span><input name="name" autocomplete="off"></label>
       <label class="ore-f ore-f-wide"><span>Message instead of a quote</span><input name="message" placeholder="{{ lists.block_message }}" autocomplete="off"></label>
       <button type="submit" class="ore-preset small">Block</button>
+    </form>
+    <form method="post" action="/hauling-v2/setup/replies" id="replies">
+      <input type="hidden" name="csrf" value="{{ csrf }}">
+      <h3 class="hv-h3">Bot replies</h3>
+      <div class="hv-stack">
+        {% for key, label, text, builtin in lists.replies %}
+        <label class="ore-f"><span>{{ label }}</span><input name="{{ key }}" value="{{ text if text != builtin else '' }}" placeholder="{{ builtin }}" maxlength="300" autocomplete="off"></label>
+        {% endfor %}
+        <label class="ore-f"><span>Blocked</span><input name="block_message" value="{{ lists.block_message }}" maxlength="300" autocomplete="off"></label>
+      </div>
+      <div class="hv-row"><button type="submit" class="ore-preset small hv-go">Save replies</button></div>
     </form>
     {% if discord %}
     <table class="ore-t sortable" data-sort-key="hv2.discord">
@@ -146,26 +157,36 @@
     {% endif %}
   </section>
 
-  <section class="ore-panel" id="lists">
-    <h2>Map lists</h2>
-    <form method="post" action="/hauling-v2/setup/lists">
+  <section class="ore-panel" id="served">
+    <h2>Served</h2>
+    <form class="hv-row" method="post" action="/hauling-v2/setup/served">
       <input type="hidden" name="csrf" value="{{ csrf }}">
-      <div class="hv-grid">
-        <label class="ore-f hv-span2"><span>Tether systems</span><textarea name="tether" rows="3">{{ lists.tether }}</textarea></label>
-        <label class="ore-f hv-span2"><span>Kick-out stations · systems</span><textarea name="kickout" rows="3">{{ lists.kickout }}</textarea></label>
-        <label class="ore-f"><span>Mark jammed</span><input name="jam" autocomplete="off"></label>
-        <label class="ore-f"><span>Alliance IDs served{% if not lists.alliances and lists.serving %} · auto {{ lists.serving | join(', ') }}{% endif %}</span><input name="alliances" value="{{ lists.alliances }}" autocomplete="off"></label>
-        <label class="ore-f"><span>Hub-price corps</span><input name="cherry" value="{{ lists.cherry }}" autocomplete="off"></label>
-        <label class="ore-f"><span>Default no-quote message</span><input name="block_message" value="{{ lists.block_message }}" autocomplete="off"></label>
-      </div>
-      <div class="hv-row"><button type="submit" class="ore-preset small hv-go">Save lists</button></div>
+      <label class="ore-f ore-f-wide"><span>Alliance IDs{% if not lists.alliances and lists.serving %} · auto {{ lists.serving | join(', ') }}{% endif %}</span><input name="alliances" value="{{ lists.alliances }}" autocomplete="off"></label>
+      <label class="ore-f ore-f-wide"><span>Hub-price corps</span><input name="cherry" value="{{ lists.cherry }}" autocomplete="off"></label>
+      <button type="submit" class="ore-preset small">Save</button>
     </form>
-    <div class="hv-members">
-      {% for name, sid in lists.jammed %}
-      <form method="post" action="/hauling-v2/jam"><input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="system_id" value="{{ sid }}"><input type="hidden" name="on" value="0"><input type="hidden" name="back" value="/hauling-v2/setup#lists">
-        <button type="submit" class="hv-pill hv-pill-cap" aria-label="Clear {{ name }}">JAMMED {{ name }} ✕</button></form>
+  </section>
+
+  <section class="ore-panel" id="lists">
+    <h2>Map</h2>
+    <div class="hv-lists">
+      {% for which, label, rows in lists.systems %}
+      <article class="hv-list">
+        <header><h3>{{ label }}</h3><span class="ore-tag">{{ rows | length }}</span></header>
+        <form class="hv-row" method="post" action="/hauling-v2/setup/system">
+          <input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="which" value="{{ which }}">
+          <label class="ore-f ore-f-wide"><span>System</span><input name="name" autocomplete="off" required></label>
+          <button type="submit" class="ore-preset small">Add</button>
+        </form>
+        <div class="hv-members">
+          {% for name, sid in rows %}
+          <form method="post" action="/hauling-v2/setup/system"><input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="which" value="{{ which }}"><input type="hidden" name="system_id" value="{{ sid }}"><input type="hidden" name="on" value="0">
+            <button type="submit" class="hv-pill hv-pill-btn" aria-label="Remove {{ name }}">{{ name }} ✕</button></form>
+          {% else %}<span class="ore-empty">None</span>{% endfor %}
+          {% if which == 'jammed' %}{% for name in lists.incursions %}<i class="hv-pill hv-pill-incursion">INCURSION {{ name }}</i>{% endfor %}{% endif %}
+        </div>
+      </article>
       {% endfor %}
-      {% for name in lists.incursions %}<i class="hv-pill hv-pill-incursion">INCURSION {{ name }}</i>{% endfor %}
     </div>
   </section>
 </div>

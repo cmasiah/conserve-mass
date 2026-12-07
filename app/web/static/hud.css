@@ -343,7 +343,7 @@
 .hud .fw-tip { position: fixed; z-index: 10000; max-width: 320px; padding: .35rem .6rem; border: 1px solid #4a5563; border-radius: 6px; background: #0b0f14; color: #e6e8eb; font-size: .8rem; pointer-events: none; box-shadow: 0 6px 20px rgba(0, 0, 0, .6); }
 .hud .fw-tip[hidden] { display: none; }
 .hud .oz-badge { display: inline-block; margin-left: .3rem; padding: 0 .45rem; border-radius: 999px; border: 1px solid #2a7fa6; color: #7ec8e3; background: rgba(56, 189, 248, .1); font-size: .72rem; }
-.hud .oz-badge.none { border-color: #c0392b; color: #e5484d; background: rgba(229, 72, 77, .1); text-decoration: line-through; }
+.hud .oz-badge.dry { border-color: #c0392b; color: #e5484d; background: rgba(229, 72, 77, .1); text-decoration: line-through; }
 
 .hud button.hud-preset { font: inherit; cursor: pointer; text-align: left; }
 .hud .hud-drawer > summary .num { float: right; color: var(--hud-cyan); letter-spacing: .04em; }
