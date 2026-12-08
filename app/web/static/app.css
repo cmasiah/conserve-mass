@@ -677,3 +677,18 @@ main .tabs.slot-filters .tab-box.tab-solo a { flex: 1; text-align: center; }
 .nav-ico .fm-g2 { animation-direction: reverse; }
 @keyframes fm-gear { to { transform: rotate(360deg); } }
 @media (prefers-reduced-motion: reduce) { .nav-ico [class*="jx-"], .nav-ico [class*="rk-"], .nav-ico [class*="mk-"], .nav-ico [class*="pn-"], .nav-ico [class*="fm-"] { animation: none !important; } .nav-ico .fm-s { opacity: 0; } }
+
+/* Jobs (turning gear), Blueprints (a schematic being drawn), Notifications (a ringing bell). */
+.nav-ico .jb-gear { transform-box: fill-box; transform-origin: center; animation: jb-turn 6s linear infinite; }
+@keyframes jb-turn { to { transform: rotate(360deg); } }
+.nav-ico .bp-ring { stroke-dasharray: 1; animation: bp-draw 3.2s ease-in-out infinite; }
+.nav-ico .bp-dim { animation: bp-fade 3.2s ease-in-out infinite; }
+@keyframes bp-draw { 0% { stroke-dashoffset: 1; } 55%, 90% { stroke-dashoffset: 0; } 100% { stroke-dashoffset: 0; opacity: 0; } }
+@keyframes bp-fade { 0%, 40% { opacity: 0; } 60%, 90% { opacity: 1; } 100% { opacity: 0; } }
+.nav-ico .bl-swing { transform-box: view-box; transform-origin: 12px 4px; animation: bl-ring 3s ease-in-out infinite; }
+.nav-ico .bl-clap { animation: bl-clap 3s ease-in-out infinite; }
+.nav-ico .bl-wave { animation: bl-wave 3s ease-in-out infinite; opacity: 0; }
+@keyframes bl-ring { 0%, 45%, 100% { transform: rotate(0); } 5% { transform: rotate(14deg); } 12% { transform: rotate(-12deg); } 19% { transform: rotate(9deg); } 26% { transform: rotate(-6deg); } 33% { transform: rotate(3deg); } 40% { transform: rotate(0); } }
+@keyframes bl-clap { 0%, 45%, 100% { transform: translateX(0); } 5% { transform: translateX(-1.4px); } 12% { transform: translateX(1.4px); } 19% { transform: translateX(-1px); } 26% { transform: translateX(.8px); } 33% { transform: translateX(-.4px); } }
+@keyframes bl-wave { 0%, 45%, 100% { opacity: 0; } 5%, 30% { opacity: .7; } }
+@media (prefers-reduced-motion: reduce) { .nav-ico [class*="jb-"], .nav-ico [class*="bp-"], .nav-ico [class*="bl-"] { animation: none !important; } .nav-ico .bl-wave, .nav-ico .bp-dim { opacity: 0; } }
