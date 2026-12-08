@@ -56,6 +56,8 @@ class Settings(BaseSettings):
     link_client_id: str = ""
     link_client_secret: str = ""
     link_base_url: str = ""
+    # Janice (janice.e-351.com): lets /freight_bulk take a pasted appraisal link. Needs a key from its developer; empty = off.
+    janice_api_key: str = ""
     # New location lookups per sync (each unknown structure is one ESI call).
     max_location_lookups_per_sync: int = 25
 

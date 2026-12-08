@@ -15,7 +15,7 @@ def test_commands_are_registered_with_the_right_fields():
     from app.discord_bot import bot
     cmds = {c.name: [p.name for p in c.parameters] for c in bot.tree.get_commands()}
     assert cmds["freight"] == ["pickup_system", "destination", "volume", "collateral"]
-    assert cmds["freight_bulk"] == ["pickup_system", "destination", "volume"]
+    assert cmds["freight_bulk"] == ["pickup_system", "destination", "volume", "items"]
 
 
 def test_copy_boxes_never_warp_on_big_numbers():

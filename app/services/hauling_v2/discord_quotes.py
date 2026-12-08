@@ -18,7 +18,7 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app.models import Customer, EntityName, HaulDiscordUser
-from app.services.hauling_v2 import customers, pricing, quoting, snapshots
+from app.services.hauling_v2 import board, customers, janice, pricing, quoting, snapshots
 from app.services.hauling_v2.planner import PlanError
 
 BLOCKED, UNLINKED, OUTSIDE, CLOSED, ERROR, REFUSED, QUOTE, JAMMED = ("blocked", "unlinked", "outside", "closed", "error",
@@ -70,6 +70,17 @@ def standing(db: Session, user: HaulDiscordUser | None) -> tuple[str, float]:
     return tier, float(group.discount or 0.0) if group is not None else 0.0
 
 
+def tally_items(db: Session, text: str) -> dict:
+    """{"m3", "value", "lines"} for a Janice link or code, or for pasted `Name Quantity` lines."""
+    code = janice.code_of(text)
+    if code:
+        return janice.tally(code)
+    got = board.read_items(db, text)
+    if got["m3"] <= 0:
+        raise janice.JaniceError("none of those lines were items I know")
+    return {"m3": got["m3"], "value": got["value"], "lines": got["lines"], "unknown": len(got["unknown"])}
+
+
 def jammed_end(db: Session, *names: str) -> tuple[str, str] | None:
     """(system, why) for the first of these systems that no cyno can be lit in (an incursion
     or a cyno jammer), else None. Nothing can be collected or delivered there."""
@@ -105,15 +116,23 @@ def may_ask(db: Session, discord_user_id: int, *, is_owner: bool, public: bool, 
 
 def answer(db: Session, *, discord_user_id: int, discord_name: str = "", is_owner: bool = False, public: bool = False,
            link_ready: bool = False, kind: str = "courier", pickup: str = "", destination: str = "",
-           volume: str = "", collateral: str | None = None, record: bool = True) -> Answer:
+           volume: str = "", collateral: str | None = None, record: bool = True, items: str = "") -> Answer:
     """The reply to /freight (kind 'courier') or /freight_bulk (kind 'bulk')."""
     no = may_ask(db, discord_user_id, is_owner=is_owner, public=public, link_ready=link_ready)
     if no is not None:
         return no
     s = pricing.load_settings(db)
+    tallied = None
+    if kind == "bulk" and (items or janice.code_of(volume)):
+        try:
+            tallied = tally_items(db, items or volume)
+        except janice.JaniceError as e:
+            return Answer(ERROR, f"I couldn't use that: {e}. Paste the items instead (one `Name Quantity` per line), or give the volume in m³.")
+        volume = f"{tallied['m3']:.2f}"
     m3 = pricing.parse_amount(volume)
     if m3 is None or m3 <= 0:
-        return Answer(ERROR, "Volume must be a number of m³, like 340,000 or 340k.")
+        return Answer(ERROR, "Volume must be a number of m³, like 340,000 or 340k." if kind != "bulk"
+                      else "Give the volume in m³ (340,000 · 340k · 1.2m), or a Janice link or pasted items.")
     value = 0.0
     if kind == "courier":
         value = pricing.parse_amount(collateral)
@@ -149,6 +168,9 @@ def answer(db: Session, *, discord_user_id: int, discord_name: str = "", is_owne
             lines.append(("Includes collateral fee", f"{quote.collateral_fee:,.0f} ISK"))
         lines.append(("Contract", f"Courier to {COURIER_TO}, reward and collateral as above"))
     else:
+        if tallied:
+            lines.append(("Items", f"{tallied['lines']:,} lines · {tallied['value']:,.0f} ISK Jita sell"
+                          + (f" · {tallied['unknown']} not recognised" if tallied.get("unknown") else "")))
         lines += [("Price", f"{quote.price:,.0f} ISK"),
                   ("Contract", f"Item exchange to {COURIER_TO} at 0 ISK; the price is paid on the return contract")]
     private = [("Rule", quote.rule.replace("_", " ")), ("Competitor", f"{quote.competitor:,.0f} ({quote.competitor_source})"),

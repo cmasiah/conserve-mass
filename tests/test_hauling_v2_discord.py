@@ -85,6 +85,55 @@ def test_a_pickup_or_drop_in_a_jammed_or_incursion_system_gets_a_reply_not_a_quo
     assert _ask(db, MEMBER, record=False).outcome == dq.QUOTE
 
 
+def test_janice_links_and_codes_are_told_apart_from_volumes_and_items():
+    from app.services.hauling_v2 import janice
+    assert janice.code_of("https://janice.e-351.com/a/AbC123x") == "AbC123x"
+    assert janice.code_of("see janice.e-351.com/a/Zz90abQ please") == "Zz90abQ"
+    assert janice.code_of("AbC123x") == "AbC123x"
+    for not_one in ("340k", "1.2m", "340000", "Tritanium 1000", "", "Tritanium"):
+        assert janice.code_of(not_one) is None or not_one == "Tritanium"       # a lone word is only a code to Janice, which will say no
+
+
+def test_a_janice_appraisal_is_read_from_its_totals_or_its_lines():
+    from app.services.hauling_v2 import janice
+    full = {"code": "AbC123x", "totalPackagedVolume": 1200.5, "immediatePrices": {"totalSellPrice": 5e6}, "items": [{}, {}]}
+    assert janice.read(full) == {"m3": 1200.5, "value": 5e6, "lines": 2, "code": "AbC123x"}
+    lines = {"items": [{"amount": 10, "itemType": {"volume": 5.0, "packagedVolume": 2.0}, "immediatePrices": {"sellPrice": 100.0}},
+                       {"amount": 2, "totalVolume": 8.0, "immediatePrices": {"totalSellPrice": 50.0}}]}
+    got = janice.read(lines)
+    assert got["m3"] == 28.0 and got["value"] == 1050.0 and got["lines"] == 2
+    with pytest.raises(janice.JaniceError):
+        janice.read({"items": []})
+
+
+def test_a_bulk_quote_takes_a_janice_link_or_pasted_items_and_says_what_it_tallied(served, monkeypatch):
+    db = served
+    from app.config import get_settings
+    from app.services.hauling_v2 import janice
+    plain = _ask(db, MEMBER, kind="bulk", volume="300k", record=False)
+    monkeypatch.setattr(get_settings(), "janice_api_key", "k")
+    calls = []
+    monkeypatch.setattr(janice, "tally", lambda code: calls.append(code) or {"m3": 300_000.0, "value": 2.5e9, "lines": 14, "code": code})
+    got = _ask(db, MEMBER, kind="bulk", volume="", items="https://janice.e-351.com/a/AbC123x", record=False)
+    assert calls == ["AbC123x"] and got.outcome == dq.QUOTE and got.quote.price == plain.quote.price and got.m3 == 300_000
+    assert dict(got.lines)["Items"] == "14 lines · 2,500,000,000 ISK Jita sell"
+    assert _ask(db, MEMBER, kind="bulk", volume="https://janice.e-351.com/a/AbC123x", record=False).outcome == dq.QUOTE   # a link in the volume box works too
+    assert "Items" not in dict(plain.lines)
+    monkeypatch.setattr(janice, "tally", lambda code: (_ for _ in ()).throw(janice.JaniceError("Janice didn't answer")))
+    bad = _ask(db, MEMBER, kind="bulk", volume="", items="AbC123x", record=False)
+    assert bad.outcome == dq.ERROR and "Janice didn't answer" in bad.text and "Paste the items" in bad.text
+    assert _ask(db, MEMBER, kind="bulk", volume="", record=False).outcome == dq.ERROR     # nothing given
+    typed = _ask(db, MEMBER, kind="bulk", volume="", items="Nonexistent Thing 5", record=False)
+    assert typed.outcome == dq.ERROR and "items I know" in typed.text
+
+
+def test_without_a_janice_key_a_link_is_answered_with_a_way_forward(served):
+    from app.config import get_settings
+    assert not get_settings().janice_api_key
+    got = _ask(served, MEMBER, kind="bulk", volume="", items="https://janice.e-351.com/a/AbC123x", record=False)
+    assert got.outcome == dq.ERROR and "no Janice key" in got.text and "Paste the items" in got.text
+
+
 def test_a_randomized_account_is_quoted_higher_and_nothing_in_the_reply_says_so(served):
     db = served
     from app.discord_bot import quote_embed

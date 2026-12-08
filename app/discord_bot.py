@@ -149,7 +149,7 @@ class ConserveMassBot(discord.Client):
             return [app_commands.Choice(name=n, value=n) for n in names]
 
         async def run_quote(interaction: discord.Interaction, kind: str, pickup: str, destination: str,
-                            volume: str, collateral: str | None) -> None:
+                            volume: str, collateral: str | None, items: str = "") -> None:
             """Hauling v2: the same engine as the Command Center. Who may ask is decided
             first (a blocked person gets their own message, privately)."""
             from app.services import jump as jsvc
@@ -166,7 +166,7 @@ class ConserveMassBot(discord.Client):
             def work():
                 with session_scope() as db:
                     ans = dq.answer(db, discord_name=str(interaction.user), kind=kind, pickup=pickup,
-                                    destination=destination, volume=volume, collateral=collateral, **who)
+                                    destination=destination, volume=volume, collateral=collateral, items=items, **who)
                     db.commit()
                     return ans
             no = await asyncio.to_thread(allowed)
@@ -221,15 +221,16 @@ class ConserveMassBot(discord.Client):
                               volume: str, collateral: str) -> None:
             await run_quote(interaction, "courier", pickup_system, destination, volume, collateral)
 
-        @self.tree.command(name="freight_bulk", description="Price a bulk haul: pickup, destination, volume")
+        @self.tree.command(name="freight_bulk", description="Price a bulk haul: pickup, destination, then volume or a Janice link")
         @app_commands.describe(pickup_system="Fountain system to pick up in", destination="Fountain system to deliver to",
-                               volume="m³ (340,000 · 340k · 1.2m)")
+                               volume="m³ (340,000 · 340k · 1.2m)",
+                               items="A Janice link, or items pasted one per line (Name Quantity), instead of the volume")
         @app_commands.autocomplete(pickup_system=systems, destination=systems)
         @ctx
         @inst
         async def freight_bulk_cmd(interaction: discord.Interaction, pickup_system: str, destination: str,
-                                   volume: str) -> None:
-            await run_quote(interaction, "bulk", pickup_system, destination, volume, None)
+                                   volume: str = "", items: str = "") -> None:
+            await run_quote(interaction, "bulk", pickup_system, destination, volume, None, items)
 
 
 def quote_embed(ans, thumbnail: bool = False) -> discord.Embed:
