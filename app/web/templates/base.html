@@ -261,12 +261,14 @@
   const hulls = el.dataset.hulls.split(',').filter(Boolean), sec = el.dataset.section;
   let st = {};
   try { st = JSON.parse(sessionStorage.getItem('cmass.bg') || '{}'); } catch (e) {}
-  let hull = st.section === sec && hulls.includes(st.hull) ? st.hull : null;
+  let hull = st.section === sec && hulls.includes(st.hull) ? st.hull : null, side = st.side || 'right';
   if (!hull) {
     const pool = hulls.length > 1 ? hulls.filter(h => h !== st.hull) : hulls;
     hull = pool[Math.floor(Math.random() * pool.length)];
-    try { sessionStorage.setItem('cmass.bg', JSON.stringify({ section: sec, hull })); } catch (e) {}
+    side = Math.random() < 0.4 ? 'left' : 'right';           // now and then it sits on the left
+    try { sessionStorage.setItem('cmass.bg', JSON.stringify({ section: sec, hull, side })); } catch (e) {}
   }
+  el.classList.toggle('bg-left', side === 'left');
   el.querySelector('image').setAttribute('href', '/img/types/' + hull + '/render?size=512');
   el.classList.add('on');
 })();

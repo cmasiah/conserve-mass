@@ -158,11 +158,11 @@
             <span class="tip-body tip-text"><span class="tip-head">{{ opt | length }} scope{{ 's' if opt | length != 1 }} not granted</span>
               {% for sc, what in opt %}<span class="tip-para"><span class="mono scope-miss">{{ sc }}</span><br><span class="muted">{{ what }}</span></span>{% endfor %}
               <span class="tip-para">Re-link{% if ch.link_role == 'director' %} as Director+{% endif %} to add them.</span>
-            </span></span>{% else %}<b class="sc-have">{{ ss.granted | length }}</b><span class="sc-of">/{{ ss.total }}</span> scopes{% endif %}</summary>
+            </span></span>{% else %}<b class="sc-have">{{ ss.granted | length }}</b><span class="sc-of">/{{ ss.total }}</span> scopes{% endif %}{% if ss.extra %} <span class="pill small ok">+{{ ss.extra | length }} extra</span>{% endif %}</summary>
           {% if opt %}<a class="small relink-link" href="/auth/login?profile={{ 'industry' if ch.link_role == 'director' else 'personal' }}" data-tip="Opens the EVE login asking for every permission">Re-link to add {{ opt | length }} scope{{ 's' if opt | length != 1 }}</a>{% endif %}
           {% for sc, _w in ss.missing %}<div class="mono scope-miss" data-tip="Not granted: {{ _w }}">✕ {{ sc }}</div>{% endfor %}
           {% for sc, _w in ss.granted %}<div class="mono scope-ok" data-tip="{{ _w }}">✓ {{ sc }}</div>{% endfor %}
-          {% for sc in ss.other %}<div class="mono muted">{{ sc }}</div>{% endfor %}</details>{% endif %}
+          {% for sc, _w in ss.extra %}<div class="mono scope-ok" data-tip="{{ _w }}">✓ {{ sc }} <span class="muted">· {{ _w }}</span></div>{% endfor %}</details>{% endif %}
       </td>
       <td>
         <div class="tgl-row">
