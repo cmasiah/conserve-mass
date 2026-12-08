@@ -22,3 +22,17 @@ def test_schematics_page_lists_capital_hulls_with_the_filter(client, seeded):
     css = Path("app/web/static/css/schematic.css").read_text()
     sels = [s.strip() for b in re.findall(r"([^{}]+)\{", re.sub(r"/\*.*?\*/", "", css, flags=re.S)) for s in b.split(",") if s.strip()]
     assert sels and all(s.startswith(".ore-hud") for s in sels)
+
+
+def test_a_random_hull_sits_faintly_behind_every_page(client, seeded):
+    from app.models.manufacturing import SdeGroup, SdeType
+    from app.web import templating
+    seeded.add(SdeGroup(group_id=547, name="Carrier", category_id=6))
+    seeded.add(SdeType(type_id=23757, name="Archon", group_id=547, published=True))
+    seeded.commit()
+    templating._HULLS["at"] = 0
+    page = client.get("/industry/schematics").text
+    assert 'class="bg-schem"' in page and "/img/types/23757/render?size=512" in page.split('class="bg-schem"')[1]
+    templating._HULLS.update(at=9e18, ids=[])
+    assert 'class="bg-schem"' not in client.get("/industry/schematics").text      # nothing loaded: no background
+    templating._HULLS["at"] = 0
