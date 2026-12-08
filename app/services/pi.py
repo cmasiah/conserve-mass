@@ -57,6 +57,23 @@ def schematics(db: Session) -> dict[int, dict]:
     return {int(k): v for k, v in raw.items()}
 
 
+def schematic_ids(db: Session) -> set[int]:
+    """Every factory schematic in the stored colonies."""
+    return {p["schematic_id"] for c in db.scalars(select(PiColony))
+            for p in json.loads(c.pins or "[]") if p.get("schematic_id")}
+
+
+def missing_schematics(db: Session) -> set[int]:
+    return schematic_ids(db) - set(schematics(db))
+
+
+async def resolve_schematics_bg() -> None:
+    """For the page: fetch names it couldn't show, after the response has gone."""
+    from app.db import session_scope
+    with session_scope() as db:
+        await resolve_schematics(db, missing_schematics(db))
+
+
 async def resolve_schematics(db: Session, ids: set[int]) -> None:
     """Name and cycle time of each factory schematic we haven't seen (public ESI, cached for good)."""
     have = schematics(db)
@@ -120,7 +137,7 @@ def colonies(db: Session, now: datetime) -> dict[int, list[dict]]:
                 cycle = s.get("cycle") or 0
                 started = _dt(p.get("last_cycle_start"))
                 running = bool(cycle and started and started + timedelta(seconds=cycle) > now)
-                fac.append({"name": s.get("name") or f"Schematic {p['schematic_id']}", "cycle": cycle,
+                fac.append({"name": s.get("name") or "", "cycle": cycle,
                             "running": running, "known": bool(cycle and started)})
             elif kind in CAPACITY:
                 vol = sum((sde[i["type_id"]].volume or 0) * i["amount"] for i in p.get("contents") or []
@@ -130,6 +147,13 @@ def colonies(db: Session, now: datetime) -> dict[int, list[dict]]:
                               "contents": [(names.get(i["type_id"], str(i["type_id"])), i["amount"])
                                         for i in sorted(p.get("contents") or [], key=lambda x: -x["amount"])][:4]})
         ext.sort(key=lambda e: e["end"] or now + timedelta(days=999))
+        # The same schematic in several factories is one line with a count.
+        groups: dict[str, dict] = {}
+        for f in fac:
+            g = groups.setdefault(f["name"], {"name": f["name"], "n": 0, "running": 0, "idle": 0})
+            g["n"] += 1
+            g["running"] += f["running"]
+            g["idle"] += f["known"] and not f["running"]
         idle = sum(1 for f in fac if f["known"] and not f["running"])
         full = any(s["pct"] >= 90 for s in store if s["kind"] != "command")
         first = ext[0] if ext else None
@@ -141,7 +165,8 @@ def colonies(db: Session, now: datetime) -> dict[int, list[dict]]:
             "colony": c, "system": sysrow.name if sysrow else str(c.solar_system_id),
             "planet": c.planet_type if c.planet_type in PLANET_TYPES else "barren",
             "planet_id": PLANET_TYPE_ID.get(c.planet_type, 2016),
-            "extractors": ext, "factories": fac, "storage": store, "idle": idle, "full": full,
+            "extractors": ext, "factories": fac, "fac_groups": sorted(groups.values(), key=lambda g: (g["name"] == "", g["name"])),
+            "storage": store, "idle": idle, "full": full,
             "per_hour": sum(e["per_hour"] for e in ext), "heads": sum(e["heads"] for e in ext),
             "next_end": first["end"] if first else None, "state": state,
             "attention": state in ("stopped", "soon", "idle") or full or idle > 0})

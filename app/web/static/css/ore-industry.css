@@ -136,3 +136,6 @@
 .hud.ore .card { overflow-x: auto; }
 .ore-hud .pl-wrap { position: relative; display: inline-block; width: 34px; height: 34px; flex: none; }
 .ore-hud .pl-wrap img { position: absolute; inset: 0; width: 34px; height: 34px; border-radius: 50%; object-fit: cover; }
+.ore-hud .pi-ex { grid-template-columns: minmax(7rem, 9.5rem) 6.2rem 3.5rem 5.2rem; }
+.ore-hud .pi-prod { overflow: hidden; text-overflow: ellipsis; }
+.ore-hud .pi-n { font: 700 .8rem "JetBrains Mono", ui-monospace, monospace; color: var(--steel); }

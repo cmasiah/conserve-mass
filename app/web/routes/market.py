@@ -5,7 +5,7 @@ import json
 from collections import defaultdict
 from datetime import timedelta
 
-from fastapi import APIRouter, Depends, Request
+from fastapi import APIRouter, BackgroundTasks, Depends, Request
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
@@ -117,7 +117,7 @@ def deluge_readiness(levels: dict[str, int]) -> dict:
 
 
 @router.get("/pi")
-def pi_page(request: Request, sort: str = "pi", db: Session = Depends(get_db)):
+def pi_page(request: Request, background: BackgroundTasks, sort: str = "pi", db: Session = Depends(get_db)):
     now = utcnow()
     chars = list(db.scalars(select(Character).order_by(Character.name)))
     names = {e.entity_id: e.name for e in db.scalars(select(EntityName).where(EntityName.name.in_(ALL_SKILLS)))}
@@ -129,6 +129,8 @@ def pi_page(request: Request, sort: str = "pi", db: Session = Depends(get_db)):
         for s in db.scalars(select(CharacterSkill).where(CharacterSkill.skill_id.in_(list(by_name.values())))):
             levels[s.character_id][names[s.skill_id]] = s.active_level or 0
     from app.services import pi
+    if pi.missing_schematics(db):
+        background.add_task(pi.resolve_schematics_bg)       # names show on the next visit
     by_char = pi.colonies(db, now)
     rows = []
     for ch in chars:
