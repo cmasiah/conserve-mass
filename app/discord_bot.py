@@ -190,25 +190,25 @@ class ConserveMassBot(discord.Client):
             if who["is_owner"]:                            # the margin is for the owner's eyes only
                 await interaction.followup.send(embed=private_embed(ans), ephemeral=True)
 
-        @self.tree.command(name="link", description="Link your EVE character so the bot can quote you")
+        @self.tree.command(name="login", description="Log in with your EVE character so the bot can quote you")
         @ctx
         @inst
-        async def link_cmd(interaction: discord.Interaction) -> None:
+        async def login_cmd(interaction: discord.Interaction) -> None:
             from app.services.hauling_v2 import linking
             await interaction.response.defer(ephemeral=True)          # answer Discord at once, whatever happens next
             try:
                 url = linking.login_url(interaction.user.id, str(interaction.user))
                 if not url:
-                    await interaction.followup.send("Linking isn't set up yet.", ephemeral=True)
+                    await interaction.followup.send("Login isn't set up yet.", ephemeral=True)
                     return
-                card = discord.Embed(title="Link your EVE character", description=LINK_TEXT.format(minutes=linking.LINK_MINUTES),
+                card = discord.Embed(title="Log in with your EVE character", description=LINK_TEXT.format(minutes=linking.LINK_MINUTES),
                                      color=0xF1C40F)
                 view = discord.ui.View()
                 view.add_item(discord.ui.Button(style=discord.ButtonStyle.link, label="Sign in with EVE Online", url=url))
                 await interaction.followup.send(embed=card, view=view, ephemeral=True)
             except Exception:  # noqa: BLE001 — say so in Discord and keep the reason in the log
-                log.exception("/link failed")
-                await interaction.followup.send("Couldn't make a link just now. The reason is in the app's log.", ephemeral=True)
+                log.exception("/login failed")
+                await interaction.followup.send("Couldn't make a login button just now. The reason is in the app's log.", ephemeral=True)
 
         @self.tree.command(name="freight", description="Price a courier: pickup, destination, volume, collateral")
         @app_commands.describe(pickup_system="Fountain system to pick up in", destination="Fountain system to deliver to",
@@ -293,7 +293,7 @@ LINK_TEXT = ("Press the button. It opens **EVE Online's own sign-in page** (logi
              "**What this does:** it tells Conserve Mass which character is yours, so /freight can quote you. "
              "It asks for **no permissions**: only your character's name, corporation and alliance are read. "
              "Your EVE password never reaches us, and nothing in-game can be done with it.\n\n"
-             "The button works for {minutes} minutes. Wrong character? Run /link again and sign in with the right one.")
+             "The button works for {minutes} minutes. Wrong character? Run /login again and sign in with the right one.")
 
 COURIER_TO = "Conserve Mass"        # who the courier contract goes to: never changes
 BOX_CHARS = 14                      # room for 10,000,000,000; longer numbers get a full row instead of wrapping

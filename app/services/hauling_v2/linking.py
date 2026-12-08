@@ -1,6 +1,6 @@
 """Hauling v2 linking: a customer proves which EVE character they are to the Discord bot.
 
-/link in Discord answers privately with an address on the public link page. There the
+/login in Discord answers privately with an address on the public link page. There the
 customer signs in with EVE through a second EVE application that asks for no scopes, so
 the app learns the character's name and id and nothing else. The character, its
 corporation and alliance are stored against the Discord account; no token is kept.
@@ -58,7 +58,7 @@ def authorize_url(token: str) -> str:
 
 
 def login_url(discord_user_id: int, discord_name: str = "") -> str | None:
-    """The address behind /link's button: EVE Online's own sign-in, with a signed 15-minute
+    """The address behind /login's button: EVE Online's own sign-in, with a signed 15-minute
     link riding along. None when linking isn't set up."""
     if not get_settings().link_ready:
         return None
@@ -118,7 +118,7 @@ def store(db: Session, discord_user_id: int, discord_name: str, character_id: in
 
 
 def unlink(db: Session, discord_user_id: int) -> str | None:
-    """Forget which character this Discord account proved to be, so it can run /link again
+    """Forget which character this Discord account proved to be, so it can run /login again
     (for another character, say). A quote block set on the account stays. Returns the
     character's name, or None when nothing was linked."""
     row = db.get(HaulDiscordUser, discord_user_id)

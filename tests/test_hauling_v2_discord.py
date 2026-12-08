@@ -36,7 +36,7 @@ def test_only_the_owner_and_linked_alliance_members_are_quoted(served):
     db = served
     assert _ask(db, OWNER).outcome == dq.QUOTE and _ask(db, MEMBER).outcome == dq.QUOTE
     cold = _ask(db, STRANGER)
-    assert cold.outcome == dq.UNLINKED and "/link" in cold.text and not cold.public
+    assert cold.outcome == dq.UNLINKED and "/login" in cold.text and not cold.public
     assert "isn't set up" in _ask(db, STRANGER, link_ready=False).text
     assert _ask(db, MEMBER, public=False).outcome == dq.CLOSED               # quotes not opened to others
     assert _ask(db, OWNER, public=False).outcome == dq.QUOTE
@@ -280,7 +280,7 @@ def test_the_link_page_signs_a_customer_in_without_a_login_and_stores_who_they_a
     customers.set_discord_block(db, 424242, True, "No.", "newbro#7")          # a block set before linking stays
     db.commit()
     done = anon.get("/link/callback", params={"code": "abc", "state": token})
-    assert done.status_code == 200 and "LINKED" in done.text and "Regular" in done.text
+    assert done.status_code == 200 and "LOGGED IN" in done.text and "Regular" in done.text
     # the character's portrait joins Conserve Mass, straight from CCP (the app's own image route isn't public)
     assert 'class="hv-duo is-done"' in done.text and "https://images.evetech.net/characters/9001/portrait?size=256" in done.text
     assert "hv-linked" in done.text and "You may now close this browser window." in done.text and "/img/" not in done.text
@@ -290,7 +290,7 @@ def test_the_link_page_signs_a_customer_in_without_a_login_and_stores_who_they_a
     assert (row.character_id, row.character_name, row.corporation_id, row.alliance_id) == (9001, "Regular", 5001, 99000001)
     assert row.linked_at is not None and row.quotes_blocked and row.discord_name == "newbro#7"
     assert anon.get("/link/callback", params={"code": "abc", "state": "forged"}).status_code == 400
-    assert "LINK EXPIRED" in anon.get("/link", params={"t": "nope"}).text
+    assert "LOGIN EXPIRED" in anon.get("/link", params={"t": "nope"}).text
 
     async def refused(code):
         raise linking.LinkError("no")
@@ -298,7 +298,7 @@ def test_the_link_page_signs_a_customer_in_without_a_login_and_stores_who_they_a
     assert "SIGN-IN FAILED" in anon.get("/link/callback", params={"code": "abc", "state": token}).text
     monkeypatch.setattr(get_settings(), "link_client_id", "")
     off = anon.get("/link", params={"t": token})
-    assert off.status_code == 503 and "LINKING IS OFF" in off.text
+    assert off.status_code == 503 and "LOGIN IS OFF" in off.text
 
 
 def test_the_public_address_shows_the_link_page_and_nothing_else(db, link_on):
@@ -356,7 +356,7 @@ def test_the_owner_can_preview_the_link_page_without_setting_linking_up(db):
     try:
         anon.get("/__test/login-preview")
         done = anon.get("/hauling-v2/link-preview").text
-        assert "PREVIEW" in done and "close this browser window" in done and "LINKED" in done and "Boss" in done and "characters/2112000001/portrait" in done and "is-done" in done
-        assert "Preview link page" in anon.get("/hauling-v2/setup").text and "LINKING OFF" in anon.get("/hauling-v2/setup").text
+        assert "PREVIEW" in done and "close this browser window" in done and "LOGGED IN" in done and "Boss" in done and "characters/2112000001/portrait" in done and "is-done" in done
+        assert "Preview login page" in anon.get("/hauling-v2/setup").text and "LOGIN OFF" in anon.get("/hauling-v2/setup").text
     finally:
         app.router.routes[:] = [r for r in app.router.routes if getattr(r, "path", "") != "/__test/login-preview"]

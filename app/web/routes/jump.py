@@ -33,45 +33,33 @@ def _later(coro) -> None:
     t.add_done_callback(_bg.discard)
 
 
-def _level(v: str) -> int | None:
-    return max(0, min(5, int(v))) if str(v).strip().isdigit() else None
+def _level(v: str) -> int:
+    """The skill level asked for: 4 or 5 (5 unless 4 was picked)."""
+    return 4 if str(v).strip() == "4" else 5
 
 
 @router.get("")
-async def planner(request: Request, pilot: int = 0, ship: int = 0, frm: str = "", to: str = "",
+async def planner(request: Request, ship: int = 0, frm: str = "", to: str = "",
                   jdc: str = "", jfc: str = "", jf: str = "", db: Session = Depends(get_db)):
     status = svc.map_status(db)
-    chars = jump_finder.pilots(db)
-    char = next((c for c in chars if c.character_id == pilot), None) or (chars[0] if chars else None)
-    live = jf_fleet.live(db, char.character_id) if char else None
-    if char:
-        db.commit()
-        _later(jf_fleet.refresh_live([char.character_id]))
-    ships = jump_finder.flyable(db, char.character_id) if char else {}
+    ships = jump_finder.flyable_by_any(db)
     flat = [s for group in ships.values() for s in group]
     if not any(s["type_id"] == ship for s in flat):
-        in_ship = (live or {}).get("ship_type_id")
-        ship = in_ship if any(s["type_id"] == in_ship for s in flat) else (flat[0]["type_id"] if flat else 0)
-    if not frm and not to and live and live.get("system"):
-        frm = live["system"]                                  # start where the pilot is; editable
-    levels = svc._skill_levels(db, char.character_id) if char else {}
-    ctx = {"status": status, "chars": chars, "char": char, "ships": ships, "ship": ship, "frm": frm, "to": to,
-           "live": live, "skills_known": bool(levels), "levels": levels, "catalog": bool(jump_finder.catalog(db)),
-           "jdc": jdc, "jfc": jfc, "jf": jf, "is_jf": bool(ship) and jump_finder.class_of(db, ship) == "Jump Freighter",
+        ship = flat[0]["type_id"] if flat else 0
+    ctx = {"status": status, "ships": ships, "ship": ship, "frm": frm, "to": to,
+           "catalog": bool(jump_finder.catalog(db)), "jdc": str(_level(jdc)), "jfc": str(_level(jfc)), "jf": str(_level(jf)),
+           "is_jf": bool(ship) and jump_finder.class_of(db, ship) == "Jump Freighter",
            "found": None, "map": None, "gates_status": svc.gates_status(db),
            "schematic_status": svc.schematic_status(db), "now": utcnow(), "hms": _hms, "ship_name": ""}
-    if frm and to and char and ship and status["systems"]:
-        fatigue, _known = jump_finder.live_fatigue(db, char.character_id)
-        found = await jump_finder.find(db, char, ship, frm, to, jdc=_level(jdc), jfc=_level(jfc), jf=_level(jf),
-                                       fatigue=fatigue)
+    if frm and to and ship and status["systems"]:
+        found = await jump_finder.find(db, None, ship, frm, to, jdc=_level(jdc), jfc=_level(jfc), jf=_level(jf))
         ctx["found"] = found
         if found.error:
             flash(request, found.error, "error")
         elif found.route:
             ctx["frm"], ctx["to"] = found.route.origin.name, found.route.dest.name
-            prof = jump_finder.profile_for(db, char, ship, jdc=_level(jdc), jfc=_level(jfc), jf=_level(jf))
+            prof = jump_finder.profile_for(db, None, ship, jdc=_level(jdc), jfc=_level(jfc), jf=_level(jf))
             ctx["map"] = svc.map_data(db, [(f"{ctx['frm']} → {ctx['to']}", "loaded", found.route)], prof.range_ly)
-            ctx["fatigue_in"] = fatigue
             ctx["ship_name"] = prof.ship_name
     return render(request, "jump.html", **ctx)
 

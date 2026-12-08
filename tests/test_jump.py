@@ -530,9 +530,9 @@ def finder_client(world):
 def test_the_jump_planner_page_is_a_plain_route_finder(finder_client, world):
     import json
     import re
-    page = finder_client.get(f"/jump?pilot=1&ship={CARRIER}&frm=jita&to=ac2e-3&jdc=0&jfc=0").text
+    page = finder_client.get(f"/jump?ship={CARRIER}&frm=jita&to=ac2e-3&jdc=4&jfc=4").text
     assert "Archon" in page and "Revelation" not in page and 'data-ac' in page
-    assert "<b>AC2E-3</b>" in page and "18,000" in page and "Fatigue after" in page
+    assert "<b>AC2E-3</b>" in page and "Fatigue after" in page
     data = json.loads(re.search(r'id="jmap-data" type="application/json">(.*?)</script>', page, re.S).group(1))
     assert len(data["legs"]) == 1
     # what the old planner carried is gone
@@ -545,17 +545,20 @@ def test_the_jump_planner_page_is_a_plain_route_finder(finder_client, world):
     assert finder_client.post("/jump/jammed/add", data={"csrf": "t", "system": "low2"}).status_code in (404, 405)
 
 
-def test_the_planner_starts_where_the_pilot_is_and_says_what_is_missing(finder_client, world):
-    from app.services import jf_fleet, jump
-    jump._set_json(world, jf_fleet.live_key(1), {"system": "Low1", "system_id": 1, "place": None, "ship": "Archon",
-                                                 "ship_type_id": CARRIER, "ship_item_id": 9, "in_jf": False,
-                                                 "online": True, "at": "2026-11-29T00:00:00+00:00"})
-    world.commit()
-    page = finder_client.get("/jump?pilot=1").text
-    assert 'name="frm" value="Low1"' in page and f'value="{CARRIER}" selected' in page
+import re
+
+
+def test_the_planner_picks_a_ship_not_a_pilot_and_levels_are_four_or_five(finder_client, world):
+    from app.services import jump
+    page = finder_client.get("/jump").text
+    assert 'name="pilot"' not in page and "Archon" in page and "Revelation" not in page      # any character's ships
+    assert re.search(r'name="jdc">.*?<option value="4".*?<option value="5" selected', page, re.S)
+    assert re.search(r'name="jfc">.*?<option value="4".*?<option value="5" selected', page, re.S)
+    assert 'id="jf-f" hidden' in page                                                          # a carrier has no JF skill
     jump._set_json(world, "jump:catalog", {})
     world.commit()
-    assert "No ships loaded yet" in finder_client.get("/jump?pilot=1").text
+    assert "No ships loaded yet" in finder_client.get("/jump").text
+
 
 
 def test_setup_holds_the_pilots_bonus_values_and_star_map(finder_client, world):

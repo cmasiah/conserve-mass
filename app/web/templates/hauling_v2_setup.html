@@ -64,7 +64,7 @@
 
   <section class="ore-panel" id="discord">
     <h2>Quote blocks<span class="ore-tag">Discord accounts</span></h2>
-    <div class="hv-row"><i class="hv-pill {{ 'hv-pill-ok' if link_ready else '' }}">{{ 'LINKING ON' if link_ready else 'LINKING OFF' }}</i><a class="ore-chip" href="/hauling-v2/link-preview">Preview link page</a></div>
+    <div class="hv-row"><i class="hv-pill {{ 'hv-pill-ok' if link_ready else '' }}">{{ 'LOGIN ON' if link_ready else 'LOGIN OFF' }}</i><a class="ore-chip" href="/hauling-v2/link-preview">Preview login page</a></div>
     <form class="hv-row" method="post" action="/hauling-v2/setup/discord">
       <input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="blocked" value="1">
       <label class="ore-f"><span>Discord user ID</span><input name="discord_user_id" inputmode="numeric" autocomplete="off" required></label>
@@ -95,9 +95,9 @@
     </details>
     {% if discord %}
     <table class="ore-t sortable" data-sort-key="hv2.discord">
-      <thead><tr><th data-sort="text">Discord</th><th data-sort="text">ID</th><th data-sort="text">Character</th><th data-sort="text">Linked</th><th data-sort="text">Quotes</th><th data-sort="text">Message</th><th></th></tr></thead>
+      <thead><tr><th data-sort="text">Character</th><th data-sort="text">Discord name</th><th data-sort="text">Discord ID</th><th data-sort="text">Logged in</th><th data-sort="text">Quotes</th><th data-sort="text">Message</th><th></th></tr></thead>
       <tbody>{% for u in discord %}
-        <tr><td>{{ u.discord_name or '—' }}</td><td class="num">{{ u.discord_user_id }}</td><td>{{ u.character_name or '—' }}</td>
+        <tr><td>{{ u.character_name or '—' }}</td><td>{{ u.discord_name or '—' }}</td><td class="num">{{ u.discord_user_id }}</td>
           <td class="num">{{ u.linked_at.strftime('%Y-%m-%d') if u.linked_at else '—' }}</td>
           <td><i class="hv-pill {{ 'hv-pill-cap' if u.quotes_blocked else 'hv-pill-ok' }}">{{ 'BLOCKED' if u.quotes_blocked else 'OK' }}</i>{% if show_markup(u) %}<i class="hv-pill hv-pill-cap">RANDOM +{{ show_markup(u) }}%</i>{% endif %}</td>
           <td>{{ u.block_message or '' }}</td>
@@ -106,7 +106,7 @@
             {% if show_markup(u) %}<form method="post" action="/hauling-v2/setup/discord/markup"><input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="discord_user_id" value="{{ u.discord_user_id }}"><input type="hidden" name="markup" value="">
             <button type="submit" class="hv-pill hv-pill-btn">Stop random</button></form>{% endif %}
             {% if u.character_id %}<form method="post" action="/hauling-v2/setup/discord/unlink"><input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="discord_user_id" value="{{ u.discord_user_id }}">
-            <button type="submit" class="hv-pill hv-pill-btn">Unlink</button></form>{% endif %}</td></tr>{% endfor %}</tbody>
+            <button type="submit" class="hv-pill hv-pill-btn">Log out</button></form>{% endif %}</td></tr>{% endfor %}</tbody>
     </table>
     {% endif %}
   </section>
@@ -124,10 +124,10 @@
           <td class="num" data-v="{{ r.bare }}">{{ '{:,.0f}'.format(r.bare) }}</td><td class="num" data-v="{{ p.hold }}">{{ '{:,.0f}'.format(p.hold) }}</td>
           <td>{{ p.system or settings.home }}</td>
           <td class="num">{% if not r.fatigue_scope %}—{% elif p.fatigue_min <= 10 %}RESTED{% else %}{{ hms(p.fatigue_min) }}{% endif %}</td>
-          <td>{% if r.fatigue_scope %}<i class="hv-pill hv-pill-ok">LIVE FATIGUE</i>{% else %}<a class="hv-pill hv-pill-front" href="{{ r.relink }}">Re-link for fatigue</a>{% endif %}</td></tr>{% endfor %}</tbody>
+          <td>{% if r.fatigue_scope %}<i class="hv-pill hv-pill-ok">LIVE FATIGUE</i>{% else %}<a class="hv-pill hv-pill-front" href="{{ r.relink }}">Log in again for fatigue</a>{% endif %}</td></tr>{% endfor %}</tbody>
     </table>
     {% else %}
-    <span class="ore-empty">No pilot linked</span>
+    <span class="ore-empty">No pilot logged in</span>
     {% endif %}
     {% include "partials/hv2_pilots.html" %}
   </section>

@@ -103,7 +103,7 @@ def test_the_ledger_page_lists_jobs_and_quotes_with_totals_for_the_period(client
     db.commit()
     rec = client.get(f"/hauling-v2/customer/{who}").text
     assert "mistake#1" in rec and "/hauling-v2/setup/discord/unlink" in rec
-    assert "Unlink" in client.get("/hauling-v2/setup").text
+    assert "Log out" in client.get("/hauling-v2/setup").text
     assert client.post("/hauling-v2/setup/discord/unlink", data={"discord_user_id": 555}, follow_redirects=False).status_code == 403
     out = client.post("/hauling-v2/setup/discord/unlink", data={**T, "discord_user_id": 555, "customer": who}, follow_redirects=False)
     assert out.status_code == 303 and out.headers["location"] == f"/hauling-v2/ledger?customer={who}#customers"
@@ -291,7 +291,7 @@ def test_the_fleet_table_offers_a_re_link_and_the_page_refreshes_live_data_behin
     db.commit()
     page = client.get("/hauling-v2/setup").text
     assert "Zed" in page and "Prototype Jump Drive Economizer · 10%" in page
-    assert 'href="/auth/login?profile=personal&amp;fat=1"' in page and "Re-link for fatigue" in page
+    assert 'href="/auth/login?profile=personal&amp;fat=1"' in page and "Log in again for fatigue" in page
     calls = []
 
     async def fake(*a, **k):
