@@ -139,3 +139,28 @@
 .ore-hud .pi-ex { grid-template-columns: minmax(7rem, 9.5rem) 6.2rem 3.5rem 5.2rem; }
 .ore-hud .pi-prod { overflow: hidden; text-overflow: ellipsis; }
 .ore-hud .pi-n { font: 700 .8rem "JetBrains Mono", ui-monospace, monospace; color: var(--steel); }
+
+/* Slots: filter pills read clearly (counts beside their label), All centred, glass placards */
+.hud.ore .slot-filters .tab-box { border-radius: 2px; }
+.hud.ore .slot-filters .tab-box.tab-solo { justify-content: center; }
+.hud.ore .slot-filters .tab-box.tab-solo a { display: flex; align-items: center; justify-content: center; text-align: center; width: 100%; }
+.hud.ore .slot-filters .tab-group { display: inline-flex; align-items: center; gap: .4rem; white-space: nowrap; font-size: .8rem; }
+.hud.ore .slot-filters .tab-box a, .hud.ore .slot-filters .tab-box .tab-group { font-size: .8rem; }
+.hud.ore .slot-filters .tab-n { display: inline-block; min-width: 1.4rem; margin-left: .35rem; padding: 0 .3rem; border: 1px solid rgba(245, 158, 11, .45); border-radius: 2px;
+  font: 700 .82rem "JetBrains Mono", ui-monospace, monospace; color: #e4e4e7; text-align: center; vertical-align: middle; }
+.hud.ore .slot-filters a.active .tab-n { border-color: #f59e0b; color: #f59e0b; }
+.hud.ore .card.stat { position: relative; padding: 1rem 1.2rem; border: 1px solid rgba(245, 158, 11, .28); border-radius: 2px; color: #e4e4e7;
+  background: linear-gradient(180deg, rgba(255, 255, 255, .07), rgba(255, 255, 255, .015) 45%, rgba(245, 158, 11, .04)), #15171c;
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, .09), inset 0 0 22px rgba(245, 158, 11, .05), 0 8px 24px rgba(0, 0, 0, .35);
+  backdrop-filter: blur(8px); -webkit-backdrop-filter: blur(8px); transition: border-color .15s, box-shadow .15s; }
+.hud.ore .card.stat::before, .hud.ore .card.stat::after { content: ""; position: absolute; width: 8px; height: 8px; border: 0 solid #f59e0b; pointer-events: none; }
+.hud.ore .card.stat::before { left: -1px; top: -1px; border-top-width: 1px; border-left-width: 1px; }
+.hud.ore .card.stat::after { right: -1px; bottom: -1px; border-bottom-width: 1px; border-right-width: 1px; }
+.hud.ore .card.stat:hover { border-color: #f59e0b; box-shadow: inset 0 1px 0 rgba(255, 255, 255, .12), inset 0 0 26px rgba(245, 158, 11, .1), 0 8px 24px rgba(0, 0, 0, .35); }
+.hud.ore .card.stat .label { font: 600 .82rem "Rajdhani", sans-serif; letter-spacing: .1em; text-transform: uppercase; color: #a1a1aa; }
+.hud.ore .card.stat .value { font: 700 2rem "JetBrains Mono", ui-monospace, monospace; line-height: 1.15; }
+.hud.ore .card.stat .meter { margin-top: .4rem; height: 4px; background: rgba(255, 255, 255, .06); }
+.hud.ore .card.stat .meter > span { background: #f59e0b; box-shadow: 0 0 8px rgba(245, 158, 11, .5); }
+.hud.ore .slot-filters .tab-box > a.tab-group, .hud.ore .slot-filters .tab-box > span.tab-group { flex-direction: row !important; display: inline-flex; align-items: center; width: auto; }
+.hud.ore .slot-filters .tab-box.tab-solo > a { flex-direction: row !important; }
+.hud.ore .slot-filters .tab-box a { white-space: nowrap; }

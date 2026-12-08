@@ -92,6 +92,18 @@ async def import_schematic(request: Request, csrf: str = Form("")):
     return _back("starmap")
 
 
+@router.post("/kickouts/import")
+async def import_kickouts(request: Request, csrf: str = Form("")):
+    """Read every NPC station's type from CCP's static data, in the background."""
+    require_csrf(request, csrf)
+    from app.services import kickout
+    t = asyncio.get_running_loop().create_task(kickout.import_stations())
+    _tasks.add(t)
+    t.add_done_callback(_tasks.discard)
+    flash(request, "Reading NPC stations from the static data; refresh in a minute.")
+    return _back("lists")
+
+
 @router.post("/map/import")
 async def map_import(request: Request, csrf: str = Form(""), db: Session = Depends(get_db)):
     require_csrf(request, csrf)
