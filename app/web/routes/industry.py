@@ -1,4 +1,5 @@
 """Industry pages: slots & skills, job tracker, blueprint library."""
+from datetime import timedelta
 from collections import Counter
 
 from fastapi import APIRouter, Depends, Form, Request
@@ -172,9 +173,10 @@ def jobs(request: Request, cat: str = "", who: int = 0, owner: str = "",
                      "owner": (corps[j.owner_id].ticker or "Corp") if j.owner_type ==
                      "corporation" and j.owner_id in corps else "Personal"})
     ready = sum(1 for v in view if v["done"])
+    soon = sum(1 for v in view if not v["done"] and v["j"].end_date - now < timedelta(hours=6))
     return render(request, "industry_jobs.html", groups=group_jobs(view), total=len(view),
                   cat=cat, who=who, owner=owner, cats=CATS, labels=industry.CATEGORY_LABELS,
-                  installers=installers, ready=ready, now=now,
+                  installers=installers, ready=ready, soon=soon, now=now,
                   sync_feeds=sync_info.feeds(db, "industry", now))
 
 

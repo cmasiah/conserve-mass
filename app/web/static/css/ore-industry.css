@@ -1,0 +1,136 @@
+/* Industry pages in the ORE look: Planets (built as .ore-hud) and Jobs, Slots, Market, Wallet
+   (the older .hud pages, re-skinned by .hud.ore). Nothing here reaches any other page. */
+@font-face { font-family: "Rajdhani"; font-weight: 600; font-display: swap; src: url("../fonts/rajdhani-latin-600-normal.woff2") format("woff2"); }
+@font-face { font-family: "Rajdhani"; font-weight: 700; font-display: swap; src: url("../fonts/rajdhani-latin-700-normal.woff2") format("woff2"); }
+@font-face { font-family: "JetBrains Mono"; font-weight: 400; font-display: swap; src: url("../fonts/jetbrains-mono-latin-400-normal.woff2") format("woff2"); }
+@font-face { font-family: "JetBrains Mono"; font-weight: 700; font-display: swap; src: url("../fonts/jetbrains-mono-latin-700-normal.woff2") format("woff2"); }
+
+/* ---------------------------------------------------------------- shared bits (both looks) */
+.ore-hud .ore-bar, .hud.ore .ore-bar { display: flex; flex-wrap: wrap; align-items: center; gap: .6rem; margin: 0 0 .9rem; }
+.ore-hud .ore-spacer, .hud.ore .ore-spacer { flex: 1; }
+.ore-hud .ore-note { display: flex; align-items: center; gap: .6rem; margin: 0 0 .9rem; padding: .5rem .8rem; border: 1px solid var(--amber); border-radius: 2px; color: var(--amber);
+  font-family: "Rajdhani", sans-serif; letter-spacing: .08em; text-transform: uppercase; font-weight: 600; }
+.ore-hud .ore-note a, .ore-hud a.ore-chip { text-decoration: none; }
+.ore-hud .k-m, .hud.ore .k-m { color: var(--steel); font-size: .82rem; font-family: "JetBrains Mono", ui-monospace, monospace; }
+.ore-hud a.ore-preset { text-decoration: none; display: inline-block; }
+.ore-hud .ore-presets { margin: 0; }
+.ore-hud .is-loading, .hud.ore .is-loading { opacity: .55; transition: opacity .15s; }
+.ore-copied { display: inline-block; margin-left: .4rem; padding: 0 .4rem; border: 1px solid #10b981; border-radius: 2px; color: #10b981; font: 600 .7rem "Rajdhani", sans-serif; letter-spacing: .1em; }
+.ore-hud [data-copy], .hud.ore [data-copy] { cursor: copy; }
+.ore-hud .ore-spin, .hud.ore .ore-spin { display: inline-block; width: .7rem; height: .7rem; margin-left: .4rem; border: 2px solid var(--steel, #71717a); border-top-color: var(--amber, #f59e0b); border-radius: 50%; animation: ore-spin .7s linear infinite; }
+@keyframes ore-spin { to { transform: rotate(360deg); } }
+.ore-toast { position: fixed; right: 1.2rem; bottom: 1.2rem; z-index: 90; max-width: 24rem; padding: .6rem .9rem; background: #131519; border: 1px solid #ef4444; border-radius: 2px; color: #e4e4e7; font: .9rem "JetBrains Mono", ui-monospace, monospace; }
+
+/* ---------------------------------------------------------------- Planets */
+.ore-hud.ore-ind .pi-char { margin: 0 0 1rem; }
+.ore-hud .pi-head { display: flex; flex-wrap: wrap; align-items: center; gap: .3rem .8rem; margin-bottom: .6rem; }
+.ore-hud .pi-head img { border-radius: 2px; }
+.ore-hud .pi-head h2 { margin: 0; font-size: 1.25rem; }
+.ore-hud .pi-ready summary { display: flex; gap: .9rem; list-style: none; cursor: pointer; font-size: .82rem; color: var(--steel); }
+.ore-hud .pi-ready summary::-webkit-details-marker { display: none; }
+.ore-hud .pi-ready summary span::before { content: ""; }
+.ore-hud .pi-ready[open] summary { color: var(--bone); }
+.ore-hud .pi-skills { display: flex; flex-wrap: wrap; gap: 1.6rem; margin-top: .6rem; padding: .7rem .9rem; background: var(--canvas); border: 1px solid var(--line); border-radius: 2px; }
+.ore-hud .pi-ready { position: relative; }
+.ore-hud .pi-ready[open] { flex-basis: 100%; }
+.ore-hud .pp-skill { display: flex; justify-content: space-between; gap: 1.2rem; min-width: 12rem; font-size: .85rem; color: var(--steel); padding: .1rem 0; }
+.ore-hud .pp-pips { display: inline-flex; gap: 3px; align-items: center; }
+.ore-hud .pp-pips i { width: 11px; height: 5px; background: #20232a; border-radius: 1px; }
+.ore-hud .pp-pips i.on { background: var(--amber); }
+.ore-hud .pp-pips i.want { outline: 1px solid var(--bone); outline-offset: 1px; }
+.ore-hud .pi-t td, .ore-hud .pi-t th { vertical-align: top; }
+.ore-hud .pi-row td:first-child { box-shadow: inset 3px 0 0 var(--line); }
+.ore-hud .pi-row.st-stopped td:first-child { box-shadow: inset 3px 0 0 var(--red); }
+.ore-hud .pi-row.st-soon td:first-child { box-shadow: inset 3px 0 0 var(--amber); }
+.ore-hud .pi-row.st-ok td:first-child { box-shadow: inset 3px 0 0 var(--green); }
+.ore-hud .pi-row.is-hidden { display: none; }
+.ore-hud .pi-planet { display: flex; align-items: center; gap: .6rem; }
+.ore-hud .pi-planet small { display: block; white-space: nowrap; color: var(--steel); font-size: .78rem; }
+.ore-hud .pl .b { fill: #3f3f46; stroke: #71717a; stroke-width: 1; }
+.ore-hud .pl .band { fill: none; stroke: rgba(228, 228, 231, .22); stroke-width: 1; }
+.ore-hud .pl .hi { fill: none; stroke: rgba(228, 228, 231, .45); stroke-width: 1.2; stroke-linecap: round; }
+.ore-hud .pl-barren .b { fill: #57534e; } .ore-hud .pl-gas .b { fill: #854d0e; } .ore-hud .pl-ice .b { fill: #a1a1aa; }
+.ore-hud .pl-lava .b { fill: #991b1b; } .ore-hud .pl-oceanic .b { fill: #0f766e; } .ore-hud .pl-plasma .b { fill: #b45309; }
+.ore-hud .pl-storm .b { fill: #52525b; } .ore-hud .pl-temperate .b { fill: #166534; }
+.ore-hud .pl-barren .band, .ore-hud .pl-ice .band, .ore-hud .pl-temperate .band { display: none; }
+.ore-hud .pi-ex, .ore-hud .pi-st { display: grid; grid-template-columns: 6.5rem 6.2rem 3.5rem 5.2rem; align-items: center; gap: .5rem; white-space: nowrap; padding: .12rem 0; font-size: .88rem; }
+.ore-hud .pi-st { grid-template-columns: 4.5rem 4rem 2.6rem; white-space: nowrap; }
+.ore-hud .pi-st small { grid-column: 1 / -1; font-size: .74rem; margin-bottom: .2rem; white-space: normal; max-width: 12rem; }
+.ore-hud .pi-m, .ore-hud .pi-t { font-family: "JetBrains Mono", ui-monospace, monospace; font-variant-numeric: tabular-nums; font-size: .82rem; color: var(--steel); }
+.ore-hud .pi-ex .pi-t { text-align: right; color: var(--bone); }
+.ore-hud .pi-ex.st-soon .pi-t { color: var(--amber); } .ore-hud .pi-ex.st-stopped .pi-t { color: var(--red); }
+.ore-hud .pi-k { text-transform: uppercase; letter-spacing: .08em; font: 600 .75rem "Rajdhani", sans-serif; color: var(--steel); }
+.ore-hud .pi-bar { display: block; height: 5px; background: #20232a; border-radius: 1px; overflow: hidden; }
+.ore-hud .pi-bar i { display: block; height: 100%; background: var(--green); }
+.ore-hud .pi-ex.st-soon .pi-bar i { background: var(--amber); } .ore-hud .pi-ex.st-stopped .pi-bar i { background: var(--red); }
+.ore-hud .pi-bar.mid i { background: var(--amber); } .ore-hud .pi-bar.full i { background: var(--red); }
+.ore-hud .pi-fac { white-space: nowrap; display: flex; align-items: center; gap: .5rem; font-size: .88rem; padding: .12rem 0; }
+.ore-hud .pi-fac small { font: 600 .72rem "Rajdhani", sans-serif; letter-spacing: .1em; }
+.ore-hud .dot { display: inline-block; width: 7px; height: 7px; border-radius: 50%; background: #3f3f46; }
+.ore-hud .dot.on { background: var(--green); } .ore-hud .dot.off { background: var(--amber); }
+.ore-hud .pill-s { display: inline-block; padding: 0 .4rem; border: 1px solid var(--line); border-radius: 2px; font: 600 .72rem "Rajdhani", sans-serif; letter-spacing: .1em; }
+.ore-hud .pill-s.warn { border-color: var(--amber); }
+.ore-hud .pi-next { font-family: "JetBrains Mono", ui-monospace, monospace; font-size: .95rem; white-space: nowrap; }
+@media (max-width: 900px) { .ore-hud .pi-ex { grid-template-columns: 1fr 1fr; } }
+
+/* ---------------------------------------------------------------- Jobs, Slots, Market, Wallet: the older pages in the ORE look */
+.hud.ore { --hud-bg: #0b0c0e; --hud-glass: #131519; --hud-line: #272a30; --hud-cyan: #f59e0b; --hud-text: #e4e4e7; --hud-dim: #71717a;
+  --panel: #131519; --panel-2: #17191e; --line: #272a30; --accent: #f59e0b; --accent-2: #f59e0b; --amber: #f59e0b; --steel: #71717a; --bone: #e4e4e7; --green: #10b981; --red: #ef4444;
+  background: #0b0c0e; border: 1px solid #272a30; border-radius: 2px; padding: 1.2rem 1.4rem 2rem; }
+.hud.ore h1, .hud.ore h2, .hud.ore h3, .hud.ore th, .hud.ore .kpi-l, .hud.ore .hud-l, .hud.ore .tabs a, .hud.ore .pill, .hud.ore .hud-badge, .hud.ore .ore-preset {
+  font-family: "Rajdhani", "Arial Narrow", sans-serif; text-transform: uppercase; letter-spacing: .08em; }
+.hud.ore h1 { font-size: 1.9rem; font-weight: 700; }
+.hud.ore h2 { color: var(--steel); letter-spacing: .08em; font-size: 1rem; }
+.hud.ore .num, .hud.ore td, .hud.ore .kpi-v, .hud.ore .hud-v, .hud.ore .hud-sub, .hud.ore .hud-badge, .hud.ore .small {
+  font-family: "JetBrains Mono", ui-monospace, monospace; font-variant-numeric: tabular-nums; }
+.hud.ore th { font-size: .78rem; color: var(--steel); }
+.hud.ore .pill, .hud.ore .hud-badge, .hud.ore .tabs a, .hud.ore .tab-box, .hud.ore .slot-filters > a, .hud.ore .hud-alert, .hud.ore .sync-fill, .hud.ore .meter, .hud.ore .meter > span,
+.hud.ore .kpi, .hud.ore .hud-kpi, .hud.ore .hud-card, .hud.ore .home-card, .hud.ore .tip-body, .hud.ore .wb .wb-tip, .hud.ore .panel-box { border-radius: 2px; }
+.hud.ore .kpi, .hud.ore .hud-kpi, .hud.ore .hud-card, .hud.ore .home-card, .hud.ore .panel-box { background: #131519; backdrop-filter: none; -webkit-backdrop-filter: none; box-shadow: none; overflow: visible;
+  background-image: linear-gradient(#f59e0b, #f59e0b), linear-gradient(#f59e0b, #f59e0b), linear-gradient(#f59e0b, #f59e0b), linear-gradient(#f59e0b, #f59e0b),
+    linear-gradient(#f59e0b, #f59e0b), linear-gradient(#f59e0b, #f59e0b), linear-gradient(#f59e0b, #f59e0b), linear-gradient(#f59e0b, #f59e0b);
+  background-repeat: no-repeat; background-size: 6px 1px, 1px 6px, 6px 1px, 1px 6px, 6px 1px, 1px 6px, 6px 1px, 1px 6px;
+  background-position: top left, top left, top right, top right, bottom left, bottom left, bottom right, bottom right; }
+.hud.ore .kpi::before, .hud.ore .hud-kpi::before { display: none; }
+.hud.ore .kpi:hover, .hud.ore .hud-kpi:hover { transform: none; border-color: var(--amber); }
+.hud.ore .kpi-v, .hud.ore .hud-v { font-size: 2rem; font-weight: 700; }
+.hud.ore .kpi.amber .kpi-v, .hud.ore .hud-kpi.amber .hud-v { color: var(--amber); } .hud.ore .kpi.good .kpi-v, .hud.ore .hud-kpi.good .hud-v { color: var(--green); }
+.hud.ore .meter { background: #20232a; height: 5px; } .hud.ore .meter > span, .hud.ore .hud-meter > span, .hud.ore .kpi-m > span { background: var(--amber); box-shadow: none; }
+.hud.ore .meter.done > span { background: var(--green); }
+.hud.ore .tabs a.active, .hud.ore .wl-pills a.on { color: var(--amber); border-color: var(--amber); background: rgba(245, 158, 11, .12); }
+.hud.ore .tabs a, .hud.ore .wl-pills a { border-radius: 2px; }
+.hud.ore .wl-pills a { border-radius: 2px; }
+.hud.ore .sync-fill { background: #131519; }
+.hud.ore .hud-alert { border-radius: 2px; }
+.hud.ore .panel-box, .hud.ore .notify-card, .hud.ore .add-panel { background: #131519; border-radius: 2px; box-shadow: none; }
+.hud.ore .wl-chart .fill { opacity: .12; }
+.hud.ore table.sortable thead th { position: sticky; top: 0; z-index: 3; background: #131519; }
+.hud.ore tbody tr:hover { background: rgba(245, 158, 11, .06); }
+.hud.ore a { color: var(--amber); }
+.hud.ore .pill.ok { color: var(--green); border-color: rgba(16, 185, 129, .5); } .hud.ore .pill.bad { color: var(--red); border-color: rgba(239, 68, 68, .5); }
+.hud.ore .pill.warn { color: var(--amber); border-color: rgba(245, 158, 11, .5); }
+.hud.ore .ore-presets { display: flex; gap: .5rem; flex-wrap: wrap; }
+.hud.ore .ore-preset { background: #131519; color: #e4e4e7; border: 1px solid #272a30; border-radius: 2px; padding: .3rem .7rem; font-size: .85rem; font-weight: 600; cursor: pointer; text-decoration: none; }
+.hud.ore .ore-preset:hover { border-color: var(--amber); color: var(--amber); }
+.hud.ore .ore-preset[aria-pressed="true"] { border-color: var(--amber); color: var(--amber); background: rgba(245, 158, 11, .12); }
+.hud.ore .ore-find { background: #0b0c0e; color: #e4e4e7; border: 1px solid #272a30; border-radius: 2px; padding: .35rem .6rem; font: .9rem "JetBrains Mono", ui-monospace, monospace; min-width: 12rem; }
+.hud.ore .ore-find:focus { outline: 1px solid var(--amber); border-color: var(--amber); }
+.hud.ore .ore-kpis { display: grid; grid-template-columns: repeat(4, 1fr); gap: 1px; margin: .8rem 0; }
+.hud.ore .ore-kpi { display: flex; flex-direction: column; gap: .3rem; padding: 1rem 1.2rem; background: #131519; border: 1px solid #272a30; border-radius: 2px;
+  background-image: linear-gradient(#f59e0b, #f59e0b), linear-gradient(#f59e0b, #f59e0b), linear-gradient(#f59e0b, #f59e0b), linear-gradient(#f59e0b, #f59e0b),
+    linear-gradient(#f59e0b, #f59e0b), linear-gradient(#f59e0b, #f59e0b), linear-gradient(#f59e0b, #f59e0b), linear-gradient(#f59e0b, #f59e0b);
+  background-repeat: no-repeat; background-size: 6px 1px, 1px 6px, 6px 1px, 1px 6px, 6px 1px, 1px 6px, 6px 1px, 1px 6px;
+  background-position: top left, top left, top right, top right, bottom left, bottom left, bottom right, bottom right; }
+.hud.ore .ore-kpi .k-l { color: #71717a; font: 600 .85rem "Rajdhani", sans-serif; letter-spacing: .08em; text-transform: uppercase; }
+.hud.ore .ore-kpi .k-v { font: 700 2rem "JetBrains Mono", ui-monospace, monospace; line-height: 1.1; }
+.hud.ore .ore-kpi .k-v small { font-size: .95rem; color: #71717a; margin-left: .2rem; }
+.hud.ore .ore-kpi .warn, .hud.ore .warn { color: var(--amber); } .hud.ore .ore-kpi .neg { color: var(--red); } .hud.ore .ore-kpi .pos { color: var(--green); } .hud.ore .ore-kpi .dim { color: #71717a; }
+.hud.ore tr.is-hidden { display: none; }
+@media (max-width: 900px) { .hud.ore .ore-kpis { grid-template-columns: repeat(2, 1fr); } }
+.hud.ore tbody.is-hidden { display: none; }
+.hud.ore .card.stat, .hud.ore .sync-now, .hud.ore .sync-now button, .hud.ore .wl-pills, .hud.ore .wl-pills a, .hud.ore .tab-group, .hud.ore .slotcell, .hud.ore .mkt-kpis .kpi, .hud.ore button, .hud.ore select { border-radius: 2px; }
+.hud.ore .card.stat { background: #131519; border: 1px solid #272a30; }
+.hud.ore .card.stat:hover { border-color: var(--amber); }
+.hud.ore .sync-now button { border-color: #272a30; background: #131519; color: #e4e4e7; font-family: "Rajdhani", sans-serif; text-transform: uppercase; letter-spacing: .08em; font-weight: 600; }
+.hud.ore .sync-now button:hover { border-color: var(--amber); color: var(--amber); }
+.hud.ore .card { overflow-x: auto; }
