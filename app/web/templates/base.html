@@ -246,9 +246,30 @@
   </script>
   {% block content %}{% endblock %}
 </main>
-{% set bg = bg_schematic() if user else none %}{% if bg %}{% from "partials/schematic.html" import schematic_defs %}
+{% set hulls = bg_hulls() if user else [] %}{% if hulls %}{% from "partials/schematic.html" import schematic_defs %}
 {{ schematic_defs() }}
-<div class="bg-schem" aria-hidden="true"><svg viewBox="0 0 512 512"><image href="/img/types/{{ bg }}/render?size=512" width="512" height="512" filter="url(#schem-amber)"/></svg></div>
+{#- One hull per main page: it stays while you move around inside that page (quotes, ledger,
+    tabs) and changes when you open another page from the sidebar. Picked in the browser. -#}
+<div class="bg-schem" aria-hidden="true" data-hulls="{{ hulls | join(',') }}" data-section="{{ bg_section(request.url.path) }}">
+  <svg viewBox="0 0 512 512"><defs><radialGradient id="bg-fade" cx="50%" cy="50%" r="50%"><stop offset="55%" stop-color="#fff"/><stop offset="100%" stop-color="#000"/></radialGradient>
+    <mask id="bg-mask" maskUnits="userSpaceOnUse" x="0" y="0" width="512" height="512"><rect width="512" height="512" fill="url(#bg-fade)"/></mask></defs>
+    <image width="512" height="512" filter="url(#schem-blue)" mask="url(#bg-mask)"/></svg></div>
+<script>
+(() => {
+  const el = document.querySelector('.bg-schem'); if (!el) return;
+  const hulls = el.dataset.hulls.split(',').filter(Boolean), sec = el.dataset.section;
+  let st = {};
+  try { st = JSON.parse(sessionStorage.getItem('cmass.bg') || '{}'); } catch (e) {}
+  let hull = st.section === sec && hulls.includes(st.hull) ? st.hull : null;
+  if (!hull) {
+    const pool = hulls.length > 1 ? hulls.filter(h => h !== st.hull) : hulls;
+    hull = pool[Math.floor(Math.random() * pool.length)];
+    try { sessionStorage.setItem('cmass.bg', JSON.stringify({ section: sec, hull })); } catch (e) {}
+  }
+  el.querySelector('image').setAttribute('href', '/img/types/' + hull + '/render?size=512');
+  el.classList.add('on');
+})();
+</script>
 {% endif %}
 <script src="/static/wait.js?v={{ ASSET_V }}" defer></script>
 <script src="/static/sync.js?v={{ ASSET_V }}" defer></script>

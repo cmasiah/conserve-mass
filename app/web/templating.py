@@ -72,10 +72,17 @@ def _contracts_waiting() -> int:
 _HULLS: dict = {"at": 0.0, "ids": []}
 
 
-def _bg_schematic() -> int | None:
-    """A random capital or freight hull for the faint schematic behind each page (the list is
-    re-read hourly; None until the static data is loaded)."""
-    import random
+def _bg_section(path: str) -> str:
+    """Which main page this address belongs to: the background hull changes only between these."""
+    parts = [p for p in path.split("/") if p]
+    if not parts:
+        return "home"
+    return "/".join(parts[:2]) if parts[0] in ("industry", "characters", "settings") and len(parts) > 1 else parts[0]
+
+
+def _bg_hulls() -> list[int]:
+    """Capital and freight hulls for the faint schematic behind each page (the list is re-read
+    hourly; empty until the static data is loaded)."""
     import time
     if time.time() - _HULLS["at"] > 3600:
         try:
@@ -90,10 +97,10 @@ def _bg_schematic() -> int | None:
         except Exception:  # noqa: BLE001 — a missing background is never worth an error
             _HULLS["ids"] = []
         _HULLS["at"] = time.time()
-    return random.choice(_HULLS["ids"]) if _HULLS["ids"] else None
+    return _HULLS["ids"]
 
 
-templates.env.globals.update(APP_NAME=APP_NAME, APP_VERSION=APP_VERSION, bg_schematic=_bg_schematic,
+templates.env.globals.update(APP_NAME=APP_NAME, APP_VERSION=APP_VERSION, bg_hulls=_bg_hulls, bg_section=_bg_section,
                              WORK_STATUSES=WORK_STATUSES,
                              version_info=version.cached,  # cached only, never blocks
                              contracts_waiting=_contracts_waiting,

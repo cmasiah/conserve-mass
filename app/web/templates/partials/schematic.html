@@ -17,7 +17,7 @@
       <feComposite in="x" in2="y" operator="arithmetic" k2="1" k3="1" result="e"/>
       <feComponentTransfer in="e" result="eb"><feFuncR type="linear" slope="3" intercept="-.18"/><feFuncG type="linear" slope="3" intercept="-.18"/><feFuncB type="linear" slope="3" intercept="-.18"/></feComponentTransfer>
       <feColorMatrix in="eb" type="matrix" values="0 0 0 0 {{ rgb[0] }}  0 0 0 0 {{ rgb[1] }}  0 0 0 0 {{ rgb[2] }}  .3 .3 .3 0 0" result="lines"/>
-      <feComponentTransfer in="g0" result="gb"><feFuncR type="linear" slope="1.6"/><feFuncG type="linear" slope="1.6"/><feFuncB type="linear" slope="1.6"/></feComponentTransfer>
+      <feComponentTransfer in="g0" result="gb"><feFuncR type="linear" slope="2.2" intercept="-.24"/><feFuncG type="linear" slope="2.2" intercept="-.24"/><feFuncB type="linear" slope="2.2" intercept="-.24"/></feComponentTransfer>
       <feColorMatrix in="gb" type="matrix" values="0 0 0 0 {{ rgb[0] }}  0 0 0 0 {{ rgb[1] }}  0 0 0 0 {{ rgb[2] }}  .045 .045 .045 0 0" result="body"/>
       <feMerge><feMergeNode in="body"/><feMergeNode in="lines"/></feMerge>
     </filter>

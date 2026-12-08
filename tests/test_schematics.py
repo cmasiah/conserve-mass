@@ -24,7 +24,7 @@ def test_schematics_page_lists_capital_hulls_with_the_filter(client, seeded):
     assert sels and all(s.startswith(".ore-hud") for s in sels)
 
 
-def test_a_random_hull_sits_faintly_behind_every_page(client, seeded):
+def test_a_hull_sits_faintly_behind_every_page_and_keeps_to_its_section(client, seeded):
     from app.models.manufacturing import SdeGroup, SdeType
     from app.web import templating
     seeded.add(SdeGroup(group_id=547, name="Carrier", category_id=6))
@@ -32,7 +32,11 @@ def test_a_random_hull_sits_faintly_behind_every_page(client, seeded):
     seeded.commit()
     templating._HULLS["at"] = 0
     page = client.get("/industry/schematics").text
-    assert 'class="bg-schem"' in page and "/img/types/23757/render?size=512" in page.split('class="bg-schem"')[1]
+    bg = page.split('class="bg-schem"')[1]
+    assert 'data-hulls="23757"' in bg and 'data-section="industry/schematics"' in bg and "schem-blue" in bg and 'mask="url(#bg-mask)"' in bg
+    s = templating._bg_section
+    assert s("/hauling-v2") == s("/hauling-v2/ledger") == s("/hauling-v2/job/5") == "hauling-v2"
+    assert s("/industry/invention/calc") == s("/industry/invention") != s("/industry/jobs") and s("/") == "home"
     templating._HULLS.update(at=9e18, ids=[])
     assert 'class="bg-schem"' not in client.get("/industry/schematics").text      # nothing loaded: no background
     templating._HULLS["at"] = 0
