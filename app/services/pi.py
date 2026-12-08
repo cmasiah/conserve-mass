@@ -23,6 +23,8 @@ SCHEMATICS_KEY = "pi:schematics"          # {schematic_id: {"name", "cycle"}}
 SOON = timedelta(hours=6)                 # an extractor ending inside this is amber
 # m3 a structure holds; anything not listed has no storage of its own
 CAPACITY = {"launchpad": 10_000.0, "storage": 12_000.0, "command": 500.0, "spaceport": 10_000.0}
+# EVE type ids of the planet classes (CCP's image server has an icon for each)
+PLANET_TYPE_ID = {"temperate": 11, "ice": 12, "gas": 13, "oceanic": 2014, "lava": 2015, "barren": 2016, "storm": 2017, "plasma": 2063}
 PLANET_TYPES = ("barren", "gas", "ice", "lava", "oceanic", "plasma", "storm", "temperate")
 
 
@@ -138,6 +140,7 @@ def colonies(db: Session, now: datetime) -> dict[int, list[dict]]:
         out.setdefault(c.character_id, []).append({
             "colony": c, "system": sysrow.name if sysrow else str(c.solar_system_id),
             "planet": c.planet_type if c.planet_type in PLANET_TYPES else "barren",
+            "planet_id": PLANET_TYPE_ID.get(c.planet_type, 2016),
             "extractors": ext, "factories": fac, "storage": store, "idle": idle, "full": full,
             "per_hour": sum(e["per_hour"] for e in ext), "heads": sum(e["heads"] for e in ext),
             "next_end": first["end"] if first else None, "state": state,

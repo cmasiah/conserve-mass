@@ -134,3 +134,5 @@
 .hud.ore .sync-now button { border-color: #272a30; background: #131519; color: #e4e4e7; font-family: "Rajdhani", sans-serif; text-transform: uppercase; letter-spacing: .08em; font-weight: 600; }
 .hud.ore .sync-now button:hover { border-color: var(--amber); color: var(--amber); }
 .hud.ore .card { overflow-x: auto; }
+.ore-hud .pl-wrap { position: relative; display: inline-block; width: 34px; height: 34px; flex: none; }
+.ore-hud .pl-wrap img { position: absolute; inset: 0; width: 34px; height: 34px; border-radius: 50%; object-fit: cover; }

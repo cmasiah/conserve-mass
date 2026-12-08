@@ -8,8 +8,8 @@
     <span class="pp-pips">{% for i in range(1, 6) %}<i class="{{ 'on' if i <= t.level }}{{ ' want' if i == t.target }}{{ ' extra' if i > t.target }}"></i>{% endfor %}</span>
   </div>
 {% endmacro %}
-{% macro planet(kind) -%}
-  <svg class="pl pl-{{ kind }}" viewBox="0 0 24 24" width="26" height="26" aria-hidden="true"><circle cx="12" cy="12" r="9.5" class="b"/><path d="M5 9c4 2 10 2 14 0M4.6 14c5 2.4 10 2.4 14.8 0" class="band"/><path d="M7 6.5a8 8 0 0 1 6-2" class="hi"/></svg>
+{% macro planet(kind, tid) -%}
+  <span class="pl-wrap"><svg class="pl pl-{{ kind }}" viewBox="0 0 24 24" width="34" height="34" aria-hidden="true"><circle cx="12" cy="12" r="9.5" class="b"/><path d="M5 9c4 2 10 2 14 0M4.6 14c5 2.4 10 2.4 14.8 0" class="band"/><path d="M7 6.5a8 8 0 0 1 6-2" class="hi"/></svg><img src="/img/types/{{ tid }}/icon?size=64" width="34" height="34" alt="" loading="lazy" onerror="this.remove()"></span>
 {%- endmacro %}
 {% macro left(end, now, state) -%}
   {%- if state == 'stopped' %}STOPPED{% elif end %}{{ end | delta(now) }}{% else %}—{% endif -%}
@@ -65,7 +65,7 @@
       <thead><tr><th data-sort="num" data-default="asc">Planet</th><th data-sort="text">Extractors</th><th data-sort="text">Factories</th><th data-sort="num">Storage</th></tr></thead>
       <tbody>{% for c in r.colonies %}
         <tr class="pi-row st-{{ c.state }}" data-tags="{{ c.state }}{{ ' attn' if c.attention }}">
-          <td data-v="{{ c.next_end.timestamp() if c.next_end else 9e12 }}"><span class="pi-planet">{{ planet(c.planet) }}<span><b>{{ c.system }}</b><small>{{ c.planet | title }} · CC {{ c.colony.upgrade_level }}</small></span></span></td>
+          <td data-v="{{ c.next_end.timestamp() if c.next_end else 9e12 }}"><span class="pi-planet">{{ planet(c.planet, c.planet_id) }}<span><b>{{ c.system }}</b><small>{{ c.planet | title }} · CC {{ c.colony.upgrade_level }}</small></span></span></td>
           <td data-v="{{ c.extractors | length }}">{% for e in c.extractors %}
             <div class="pi-ex st-{{ e.state }}"><span class="pi-prod">{{ e.product }}</span><span class="pi-m">{{ e.heads }}× {{ '{:,.0f}'.format(e.per_hour) }}/h</span>
               <span class="pi-bar"><i style="width: {{ e.pct }}%"></i></span><span class="pi-t">{{ left(e.end, now, e.state) }}</span></div>
