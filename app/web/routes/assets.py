@@ -969,3 +969,21 @@ async def save_targets(request: Request, db: Session = Depends(get_db)):
     flash(request, f"Saved stock levels ({changed} changed).")
     scope = str(form.get("scope", "watched"))
     return RedirectResponse(f"/industry/materials?scope={scope}&mode=shop", status_code=303)
+
+
+# ------------------------------------------------------------------ ship schematics
+
+SCHEMATIC_GROUPS = ("Titan", "Supercarrier", "Carrier", "Force Auxiliary", "Dreadnought", "Lancer Dreadnought",
+                    "Capital Industrial Ship", "Jump Freighter", "Freighter", "Industrial Command Ship")
+
+
+@router.get("/schematics")
+def schematics_page(request: Request, tone: str = "blue", db: Session = Depends(get_db)):
+    """Every capital and freight hull drawn as a translucent blueprint (CCP's renders, edge-traced)."""
+    from app.models.manufacturing import SdeGroup, SdeType
+    groups = {g.group_id: g.name for g in db.scalars(select(SdeGroup).where(SdeGroup.name.in_(SCHEMATIC_GROUPS)))}
+    by: dict[str, list] = {}
+    for t in db.scalars(select(SdeType).where(SdeType.group_id.in_(list(groups)), SdeType.published.is_(True)).order_by(SdeType.name)):
+        by.setdefault(groups[t.group_id], []).append(t)
+    sections = [(g, by[g]) for g in SCHEMATIC_GROUPS if by.get(g)]
+    return render(request, "schematics.html", sections=sections, tone="amber" if tone == "amber" else "blue")
