@@ -1,4 +1,5 @@
 """Industry pages: slots & skills, job tracker, blueprint library."""
+from datetime import timedelta
 from collections import Counter
 
 from fastapi import APIRouter, Depends, Form, Request
@@ -102,7 +103,7 @@ BLUEPRINT_PRODUCT = {3: "bp", 4: "bp", 5: "bpc", 8: "bpc"}  # TE, ME, copying, i
 
 
 def job_icon(activity_id: int, product_type_id: int | None, blueprint_type_id: int) -> str:
-    """images.evetech.net path for a job's item. Research/copy/invention produce blueprints,
+    """/img path for a job's item. Research/copy/invention produce blueprints,
     which need the bp/bpc variant (the plain `icon` variant shows the wrong picture)."""
     variant = BLUEPRINT_PRODUCT.get(activity_id)
     if variant:
@@ -172,9 +173,10 @@ def jobs(request: Request, cat: str = "", who: int = 0, owner: str = "",
                      "owner": (corps[j.owner_id].ticker or "Corp") if j.owner_type ==
                      "corporation" and j.owner_id in corps else "Personal"})
     ready = sum(1 for v in view if v["done"])
+    soon = sum(1 for v in view if not v["done"] and v["j"].end_date - now < timedelta(hours=6))
     return render(request, "industry_jobs.html", groups=group_jobs(view), total=len(view),
                   cat=cat, who=who, owner=owner, cats=CATS, labels=industry.CATEGORY_LABELS,
-                  installers=installers, ready=ready, now=now,
+                  installers=installers, ready=ready, soon=soon, now=now,
                   sync_feeds=sync_info.feeds(db, "industry", now))
 
 

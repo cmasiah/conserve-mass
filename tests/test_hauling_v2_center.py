@@ -1,0 +1,445 @@
+"""Hauling v2 phase 4: the Command Center. The Board's lanes, the run for what is ticked,
+the drawer, the simulator, the actions and the ORE look."""
+import json
+import re
+from datetime import timedelta
+from pathlib import Path
+
+import pytest
+
+from app.services.hauling_v2 import board, competitors, customers, pricing
+from tests.test_assets import client  # noqa: F401 (fixture: signed in, csrf "t")
+from tests.test_haul_plan import _world
+
+APP = Path(__file__).resolve().parents[1] / "app" / "web"
+HOME = 98000001
+M = 1_000_000
+
+
+def _loc(db, lid, sid, name):
+    from app.models import Location
+    db.add(Location(location_id=lid, name=f"{name} - Keepstar", kind="structure", system_id=sid, system_name=name))
+
+
+def _contract(db, cid, *, issuer=9001, name="Regular", corp=5001, kind="courier", frm=102, to=104, volume=100_000.0,
+              reward=0.0, price=0.0, collateral=0.0, status="outstanding", title=None, minutes=30):
+    from app.db import utcnow
+    from app.models import Contract, Customer
+    if db.get(Customer, issuer) is None:
+        db.add(Customer(character_id=issuer, name=name, corporation_id=corp, corporation_name=f"{name} Corp"))
+    c = Contract(contract_id=cid, corporation_id=HOME, issuer_id=issuer, issuer_corp_id=corp, type=kind, status=status,
+                 title=title, price_isk=price, reward_isk=reward, volume_m3=volume, collateral_isk=collateral,
+                 start_location_id=frm, end_location_id=to if kind == "courier" else frm,
+                 date_issued=utcnow() - timedelta(minutes=minutes), raw_json=json.dumps({"for_corporation": False}))
+    db.add(c)
+    db.flush()
+    return c
+
+
+@pytest.fixture()
+def center(db):
+    """AC2E-3 (1) . A (2) . B (3) . C-N4OD (4) . D (5) . E (6), 4 LY apart. Two couriers ready,
+    one over the collateral cap, a purchase, an untrusted bulk order and a trusted bulk job."""
+    from app.services import hauls
+    _world(db)
+    for lid, sid, name in ((101, 1, "AC2E-3"), (102, 2, "A"), (103, 3, "B"), (104, 4, "C-N4OD"), (105, 5, "D")):
+        _loc(db, lid, sid, name)
+    _contract(db, 1, frm=102, to=104, volume=100_000, reward=60 * M)                       # A -> C-N4OD
+    _contract(db, 2, issuer=9002, name="Second", corp=5002, frm=105, to=103, volume=150_000, reward=70 * M)
+    _contract(db, 3, issuer=9003, name="Rich", corp=5003, collateral=45e9)                 # over the 40B cap
+    _contract(db, 4, issuer=9004, name="Seller", corp=5004, kind="item_exchange", price=50 * M, frm=101)
+    _contract(db, 5, issuer=9005, name="Cold Caller", corp=5005, kind="item_exchange", frm=103, volume=80_000)
+    a = _contract(db, 6, issuer=9006, name="Bulk Bob", corp=5006, kind="item_exchange", frm=102, volume=120_000,
+                  title="Bulk to C-N")
+    b = _contract(db, 7, issuer=9006, name="Bulk Bob", corp=5006, kind="item_exchange", frm=103, volume=300_000,
+                  title="Bulk to C-N")
+    customers.trust_sender(db, a)
+    job = hauls.take_in(db, a, None)
+    hauls.take_in(db, b, job)
+    job.dest_system_id = 4
+    db.commit()
+    competitors.ensure_seeded(db)          # the one-time copy, so reads below only read
+    return db, job
+
+
+def _keys(lane):
+    return [c["key"] for c in lane]
+
+
+# ------------------------------------------------------------------ the Board
+
+def test_the_board_sorts_everything_by_what_it_needs(center):
+    db, job = center
+    b = board.board(db)
+    assert set(_keys(b["lanes"]["needs"])) == {"courier:3", "contract:4", "contract:5"}
+    assert set(_keys(b["lanes"]["ready"])) == {"courier:1", "courier:2", f"job:{job.id}"}
+    assert b["counts"] == {"needs": 3, "ready": 3, "flight": 0, "delivered": 0}
+    cards = {c["key"]: c for lane in b["lanes"].values() for c in lane}
+    assert cards["courier:3"]["pills"] == ["OVER CAP"] and cards["contract:4"]["pills"] == ["PURCHASE"]
+    assert "UNTRUSTED" in cards["contract:5"]["pills"] and not cards["contract:5"]["selectable"]
+    assert cards[f"job:{job.id}"]["sub"] == "2 pickups → C-N4OD" and cards[f"job:{job.id}"]["m3"] == 420_000
+    assert cards["courier:1"]["sub"] == "A → C-N4OD" and cards["courier:1"]["selectable"]
+    assert b["m3_ready"] == 670_000 and b["exposure"] == 0
+    # a courier being flown is in flight and holds its collateral
+    from app.models import Contract
+    c = db.get(Contract, 1)
+    c.status, c.collateral_isk = "in_progress", 5e9
+    db.commit()
+    b = board.board(db)
+    assert "courier:1" in _keys(b["lanes"]["flight"]) and b["exposure"] == 5e9 and b["exposure_pct"] == 10
+
+
+def test_ready_couriers_are_offered_as_a_pair_when_that_saves_fuel(center):
+    db, _job = center
+    pair = board.board(db)["pair"]
+    assert pair and pair["ids"] == [2, 1] and pair["count"] == 2 and pair["saving"] > M
+    run = board.plan_selection(db, [], [1, 2])
+    assert run["saving"] == pytest.approx(pair["saving"])
+    from app.models import Contract
+    db.get(Contract, 2).status = "finished"
+    db.commit()
+    assert board.board(db)["pair"] is None                        # one courier: nothing to pair
+
+
+# ------------------------------------------------------------------ the run
+
+def test_ticked_cards_become_one_run_bulk_first_then_couriers_then_home(center):
+    db, job = center
+    run = board.plan_selection(db, [job.id], [1])
+    assert not run["errors"] and run["stand_in"] and [p.kind for p in run["plans"]] == ["bulk", "couriers"]
+    steps = run["steps"]
+    assert [st["n"] for st in steps] == list(range(1, len(steps) + 1))
+    jumps = [st for st in steps if st["kind"] == "jump"]
+    assert jumps[0]["from"] == "AC2E-3" and jumps[-1]["to"] == "AC2E-3"             # out from home, home at the end
+    assert steps[-1]["total_isk"] == pytest.approx(run["isk"]) and steps[-1]["total_ly"] == pytest.approx(run["ly"], abs=0.01)
+    assert set(run["job_fuel"]) == {f"job:{job.id}", "courier:1"}
+    assert sum(run["job_fuel"].values()) == pytest.approx(run["isk"])
+    assert run["loads"] >= 2 and run["jumps"] == run["cyno_lights"] == len(jumps)
+    assert run["fuel_lines"][0]["units"] == sum(sum(st["isotopes"].values()) for st in jumps)
+    # pickups ticked as collected drop out of the run
+    from app.services import hauls
+    hauls.set_cleared(db, job, 103, True)
+    db.commit()
+    less = board.plan_selection(db, [job.id], [])
+    assert {st["system"] for st in less["steps"] if st["kind"] == "load"} == {"A"}
+
+
+def test_a_run_goes_around_a_system_for_this_plan_only(center):
+    db, _job = center
+    from app.services import jump
+    for avoid, other in ((3, "A"), (2, "B")):
+        run = board.plan_selection(db, [], [1], avoid=[avoid])            # A -> C-N4OD and home: 12 LY needs a midpoint
+        landed = {st["to"] for st in run["steps"] if st["kind"] == "jump"}
+        assert not run["errors"] and {"A", "B"} & landed - {"A"} <= {other}
+        assert run["avoid"] == [(avoid, "B" if avoid == 3 else "A")]
+    home = [st["to"] for st in board.plan_selection(db, [], [1], avoid=[3])["steps"] if st["kind"] == "jump"]
+    assert "B" not in home and home[-1] == "AC2E-3"
+    assert not {2, 3} & set(jump.jammed(db))                               # nothing was marked
+
+
+def test_booking_a_run_splits_the_fuel_burnt_and_ticks_the_pickups(center):
+    db, job = center
+    from app.models import BulkCost
+    from app.services import hauls
+    from sqlalchemy import select
+    run = board.plan_selection(db, [job.id], [1])
+    assert board.book(db, run, 50 * M) == 2
+    db.commit()
+    rows = db.scalars(select(BulkCost)).all()
+    assert sum(r.fuel_isk for r in rows) == pytest.approx(50 * M) and {r.kind for r in rows} == {"trip"}
+    by = {("job", r.job_id) if r.job_id else ("courier", r.contract_id): r for r in rows}
+    share = run["job_fuel"][f"job:{job.id}"] / run["isk"]
+    assert by[("job", job.id)].fuel_isk == pytest.approx(50 * M * share) and by[("job", job.id)].m3 == 420_000
+    assert by[("courier", 1)].m3 == 100_000
+    assert hauls.cleared(job) == {102, 103}
+
+
+# ------------------------------------------------------------------ the page
+
+def test_the_command_center_page_shows_the_board_the_map_and_the_manifest(client, center):
+    db, job = center
+    page = client.get("/hauling-v2").text
+    assert 'class="ore-hud hv"' in page and "/static/css/hauling-ore.css" in page and "/static/hauling-v2.js" in page
+    for lane in ("Needs you", "Ready", "In flight", "Delivered"):
+        assert f"<h2>{lane}<span" in page
+    assert f'value="job:{job.id}"' in page and 'value="courier:1"' in page and 'value="contract:5"' not in page
+    assert "OVER CAP" in page and "PURCHASE" in page and "UNTRUSTED" in page and "NO PILOT LINKED" in page
+    assert re.search(r'k-l">Needs you</span><span class="k-v warn">3<', page) and "No selection" in page
+    data = json.loads(re.search(r'id="hv-map-data">(.*?)</script>', page, re.S).group(1))
+    flags = {n["n"]: n.get("f", "") for n in data["nodes"]}
+    assert flags["AC2E-3"] == "oh" and flags["C-N4OD"] == "h" and data["jumps"] == [] and data["pilots"] == []
+    # the sidebar: the Command Center is lit and the old Dashboard link is gone
+    assert re.search(r'href="/hauling-v2" class="nav-item active"', page) and 'href="/hauling" ' not in page
+    for gone in ("/hauling", "/hauling/revenue", "/hauling/breakdown", "/hauls/plan", "/hauls/quote"):
+        assert client.get(gone, follow_redirects=False).status_code == 404, gone
+    # looking at the page saved the one-time competitor copy, so later loads only read
+    from app.services.hauling_v2.competitors import SEEDED_KEY
+    from app.services.jump import _get_json
+    db.expire_all()
+    assert _get_json(db, SEEDED_KEY, False) is True
+
+
+def test_ticking_cards_plans_them_on_the_page_and_as_a_partial(client, center):
+    db, job = center
+    page = client.get(f"/hauling-v2?job={job.id}&courier=1").text
+    assert page.count('class="hv-card is-on"') == 2 and "No selection" not in page
+    assert 'data-step="1"' in page and "Mark jammed" in page and "Book run" in page and "ORE CARGO REFIT" in page
+    for preset in ("Auto fleet", "One hull", "Two hulls"):
+        assert f">{preset}</button>" in page
+    assert "Customize Parameters" in page
+    data = json.loads(re.search(r'id="hv-map-data">(.*?)</script>', page, re.S).group(1))
+    assert data["jumps"] and data["jumps"][0]["n"] == 1 and data["range"] == 10.0
+    part = client.get(f"/hauling-v2/plan?job={job.id}&courier=1").text
+    assert "<html" not in part and 'data-step="1"' in part and f'data-query="job={job.id}&amp;courier=1"' in part
+    assert 'id="hv-map-data"' in part
+    empty = client.get("/hauling-v2/plan").text
+    assert "No selection" in empty and "Book run" not in empty
+
+
+def test_a_card_opens_as_a_drawer_with_the_three_prices(client, center):
+    db, job = center
+    from app.models import ContractItem, SdeType
+    db.add_all([SdeType(type_id=34, name="Tritanium", group_id=18, category_id=4, volume=0.01),
+                ContractItem(record_id=1, contract_id=6, type_id=34, quantity=12_000_000, unit_m3=0.01)])
+    db.commit()
+    d = client.get(f"/hauling-v2/card?key=job:{job.id}").text
+    assert "<html" not in d and "Bulk Bob" in d and "Tritanium" in d and "120,000" in d
+    for label in ("You", "Competitor · ", "Rate card", "Fuel", "Profit"):
+        assert f"<dt>{label}" in d
+    assert "TRUSTED" in d and "Open record" in d and f'/contracts/bulk/{job.id}' in d and "Re-price" in d
+    # the job's code to paste into the return contract, and how much has come back
+    assert f'data-copy="{job.code}"' in d and "Return contract title" in d
+    from app.models import BulkReturn, BulkReturnItem, Contract
+    for c in job.live:
+        c.status = "finished"
+    db.add_all([BulkReturn(contract_id=900, job_id=job.id, how="code", status="outstanding", items_loaded=True),
+                BulkReturnItem(contract_id=900, type_id=34, quantity=9_000_000)])
+    db.commit()
+    db.expire_all()
+    back = board.card(db, f"job:{job.id}")["back"]
+    assert back["pct"] == pytest.approx(0.75) and back["accepted"] == 0 and back["returns"] == 1
+    assert back["missing"] == [{"name": "Tritanium", "qty": 3_000_000}]
+    d = client.get(f"/hauling-v2/card?key=job:{job.id}").text
+    assert "Contracted back" in d and ">75%<" in d and "OWED 3,000,000 Tritanium" in d
+    cold = client.get("/hauling-v2/card?key=contract:5").text
+    assert "Trust bulk requester" in cold and "Take in once" in cold and "Not a haul" in cold and "UNTRUSTED" in cold
+    buy = client.get("/hauling-v2/card?key=contract:4").text
+    assert "You pay" in buy and "Trust bulk requester" not in buy and "Take in once" not in buy
+    courier = board.card(db, "courier:1")
+    assert courier["strip"]["paid"] == 60 * M and courier["strip"]["you"] > 0
+    assert courier["strip"]["vs_quote"] == pytest.approx(60 * M / courier["strip"]["you"] - 1)
+    assert client.get("/hauling-v2/card?key=job:999").status_code == 404
+    assert client.get("/hauling-v2/card?key=nonsense").status_code == 404
+
+
+# ------------------------------------------------------------------ actions
+
+def test_every_action_needs_the_csrf_token_and_only_returns_to_the_command_center(client, center):
+    for path, data in (("/trust", {"contract_id": 5}), ("/take", {"contract_id": 5}), ("/not-haul", {"contract_id": 5}),
+                       ("/jam", {"system_id": 3}), ("/book", {"fuel": "1m", "courier": 1}),
+                       ("/sim/save", {"sim": "{}"}), ("/sim/unpin", {"sim_id": 1})):
+        assert client.post(f"/hauling-v2{path}", data=data, follow_redirects=False).status_code == 403, path
+    r = client.post("/hauling-v2/jam", data={"csrf": "t", "system_id": 3, "back": "//elsewhere.example/x"},
+                    follow_redirects=False)
+    assert r.status_code == 303 and r.headers["location"] == "/hauling-v2"
+
+
+def test_trusting_a_sender_takes_their_contracts_into_a_job(client, center):
+    db, _job = center
+    from app.models import Contract
+    r = client.post("/hauling-v2/trust", data={"csrf": "t", "contract_id": 5, "back": "/hauling-v2"}, follow_redirects=False)
+    assert r.status_code == 303
+    db.expire_all()
+    c = db.get(Contract, 5)
+    assert c.job_id is not None and customers.profile_of(db, c).trusted
+    b = board.board(db)
+    assert "contract:5" not in _keys(b["lanes"]["needs"]) and f"job:{c.job_id}" in _keys(b["lanes"]["ready"])
+    # not a haul: gone from the Board for good
+    client.post("/hauling-v2/not-haul", data={"csrf": "t", "contract_id": 4})
+    assert "contract:4" not in _keys(board.board(db)["lanes"]["needs"])
+
+
+def test_marking_a_system_jammed_reroutes_and_can_be_cleared(client, center):
+    db, _job = center
+    from app.services import jump
+    back = "/hauling-v2?courier=1"
+    r = client.post("/hauling-v2/jam", data={"csrf": "t", "system_id": 3, "back": back}, follow_redirects=False)
+    assert r.headers["location"] == back
+    db.expire_all()
+    assert 3 in jump.jammed(db)
+    page = client.get(back).text
+    data = json.loads(re.search(r'id="hv-map-data">(.*?)</script>', page, re.S).group(1))
+    names = {i: n["n"] for i, n in enumerate(data["nodes"])}
+    assert "B" not in {names[j["b"]] for j in data["jumps"]}
+    assert {n["n"]: n.get("f", "") for n in data["nodes"]}["B"] == "j"
+    client.post("/hauling-v2/jam", data={"csrf": "t", "system_id": 3, "on": 0})
+    db.expire_all()
+    assert 3 not in jump.jammed(db)
+
+
+def test_booking_from_the_page_moves_the_job_along(client, center):
+    db, job = center
+    from app.models import BulkCost, Contract
+    from sqlalchemy import select
+    for cid in (6, 7):
+        db.get(Contract, cid).status = "finished"                       # accepted in game
+    db.commit()
+    r = client.post("/hauling-v2/book", data={"csrf": "t", "job": job.id, "fuel": "42.5m", "collected": "1"},
+                    follow_redirects=False)
+    assert r.status_code == 303
+    db.expire_all()
+    assert db.scalars(select(BulkCost.fuel_isk)).all() == [pytest.approx(42.5 * M)]
+    b = board.board(db)
+    assert f"job:{job.id}" in _keys(b["lanes"]["delivered"])
+    bad = client.post("/hauling-v2/book", data={"csrf": "t", "job": job.id, "fuel": "lots"}, follow_redirects=False)
+    assert bad.status_code == 303 and len(db.scalars(select(BulkCost)).all()) == 1
+
+
+# ------------------------------------------------------------------ Quote & Simulate
+
+def test_a_courier_simulation_prices_like_the_engine_and_draws_its_round_trip(client, center):
+    db, _job = center
+    from app.services.hauling_v2 import quoting
+    sim = board.simulate(db, kind="courier", frm="a", to="c-n4od", m3=100_000)
+    quote, plan = quoting.courier(db, "A", "C-N4OD", 100_000)
+    assert sim["quote"].price == quote.price and sim["run"]["isk"] == pytest.approx(plan.isk)
+    assert sim["label"] == "A → C-N4OD · 100,000 m³" and sim["strip"]["you"] == quote.total
+    assert sim["discord"] == f"**A → C-N4OD · 100,000 m³**\nPrice: **{quote.price:,.0f} ISK**"
+    assert str(round(quote.fuel)) not in sim["discord"]                      # nothing private in the message
+    page = client.get("/hauling-v2?mode=quote&kind=courier&frm=A&to=C-N4OD&m3=100k").text
+    assert 'list="hv-systems"' in page and '<option value="C-N4OD">' in page and 'data-act="from">Set pickup' in page
+    assert 'class="ore-t hv-sum" data-nosort' in page and "hv-pill-econ" in page and 'class="hv-burn">−' in page
+    assert 'data-confirm="Jam ' in page and "ore-foot" not in page
+    assert 'data-step="2" data-system="A"' in page                 # a load step lights its system when picked
+    assert "Your price" in page and f"{quote.price:,.0f}" in page and "Copy for Discord" in page
+    assert "Turn into job" in page and 'data-step="1"' in page and "Book run" not in page
+    assert 'aria-pressed="true">Quote &amp; Simulate</a>' in page and "<h2>Needs you" not in page
+    over = client.get("/hauling-v2?mode=quote&kind=courier&frm=A&to=C-N4OD&m3=400k").text
+    assert "Refused" in over and "Copy for Discord" not in over
+    assert "Unknown system" in client.get("/hauling-v2?mode=quote&kind=courier&frm=Nowhere&to=C-N4OD&m3=1k").text
+    assert "No simulation" in client.get("/hauling-v2?mode=quote").text
+    # isk per m³: on the card, and on every loaded jump (the shares add back up to the price)
+    assert sim["strip"]["you_m3"] == pytest.approx(quote.total / 100_000) and sim["strip"]["competitor_m3"] > 0
+    loaded = [st for st in sim["run"]["steps"] if st["kind"] == "jump" and st["loaded"]]
+    assert loaded and all(st["rate"] > 0 and st["fuel_m3"] >= 0 for st in loaded)
+    assert sum(st["rate"] * st["m3_on"] for st in loaded) == pytest.approx(quote.total)
+    assert all("rate" not in st for st in sim["run"]["steps"] if st["kind"] == "jump" and not st["loaded"])
+    assert 'class="hv-per num"' in page and page.count('<em class="per">') >= 2 and 'class="st-rate"' in page   # isk/m³ beside you, competitor, rate card
+    # the price explained: each step from the competitor to the final price, with the setting that moves it
+    assert "data-why" in page and '<dialog class="hv-why-dlg"' in page and "<th>Undercut</th>" in page and 'class="lever">Undercut %' in page
+    assert 'data-wi="undercut"' in page and 'data-wi="flat"' in page and "<details" not in page.split('hv-why-dlg')[1].split("</dialog>")[0]
+    bulk_page = client.get("/hauling-v2?mode=quote&kind=bulk&to=C-N4OD&pickups=A+120k%0AB+300k").text
+    assert "<th>Bulk handling</th>" in bulk_page and 'data-sort-key="hv2.why.loads"' in bulk_page and 'data-wi="handling"' in bulk_page
+
+
+def test_a_bulk_simulation_reads_pickup_lines_and_pasted_items(client, center):
+    db, _job = center
+    from app.models import MarketPrice, SdeType
+    assert board.read_pickups("A 120k\nB 300,000; junk\n") == ([("A", 120_000.0), ("B", 300_000.0)], ["junk"])
+    sim = board.simulate(db, kind="bulk", to="C-N4OD", pickups=[("A", 120_000), ("B", 300_000)])
+    assert sim["quote"].kind == "bulk" and sim["label"] == "A + B → C-N4OD · 420,000 m³" and sim["run"]["loads"] >= 2
+    page = client.get("/hauling-v2?mode=quote&kind=bulk&to=C-N4OD&pickups=A+120k%0AB+300k%0Ajunk").text
+    assert f"{sim['quote'].price:,.0f}" in page and "UNREAD · junk" in page and "LOADS" in page
+    db.add_all([SdeType(type_id=34, name="Tritanium", group_id=18, category_id=4, volume=0.01),
+                MarketPrice(type_id=34, jita_buy=4.0, jita_sell=5.0, source="test")])
+    db.commit()
+    items = board.read_items(db, "Tritanium\t10,000,000\nMystery Box\t3\nnot a line")
+    assert items["m3"] == 100_000 and items["value"] == 50 * M and items["lines"] == 2
+    assert items["unknown"] == ["not a line", "Mystery Box"]
+    page = client.get("/hauling-v2", params={"mode": "quote", "kind": "items", "frm": "A", "to": "C-N4OD",
+                                             "items": "Tritanium\t10,000,000\nMystery Box\t3"}).text
+    assert "1 UNKNOWN" in page and "PARTIAL" in page and "100,000 m³" in page and "Your price" in page
+
+
+def test_a_simulation_can_be_saved_or_pinned_to_the_board_as_expected_work(client, center):
+    db, _job = center
+    from app.models import HaulPriceSnapshot
+    from sqlalchemy import select
+    sim = board.simulate(db, kind="courier", frm="D", to="C-N4OD", m3=200_000)["sim"]
+    r = client.post("/hauling-v2/sim/save", data={"csrf": "t", "sim": json.dumps(sim), "back": "/hauling-v2?mode=quote"},
+                    follow_redirects=False)
+    assert r.headers["location"] == "/hauling-v2?mode=quote"
+    db.expire_all()
+    saved = db.scalars(select(HaulPriceSnapshot)).all()
+    assert len(saved) == 1 and saved[0].source == "quote" and saved[0].label == "D → C-N4OD · 200,000 m³"
+    assert not board.pinned(db)                                               # saved only: in the Ledger, not on the Board
+    client.post("/hauling-v2/sim/save", data={"csrf": "t", "sim": json.dumps(sim), "pin": 1, "name": "Friday run"})
+    db.expire_all()
+    (row, kept), = board.pinned(db)
+    ready = {c["key"]: c for c in board.board(db)["lanes"]["ready"]}
+    assert ready[f"sim:{row.id}"]["pills"] == ["EXPECTED"] and ready[f"sim:{row.id}"]["title"] == "Friday run"
+    run = board.plan_selection(db, [], [], [row.id])
+    assert not run["errors"] and f"sim:{row.id}" in run["job_fuel"]
+    assert board.book(db, run, 10 * M) == 0                                   # nothing real to book fuel to
+    assert "Remove" in client.get(f"/hauling-v2/card?key=sim:{row.id}").text
+    client.post("/hauling-v2/sim/unpin", data={"csrf": "t", "sim_id": row.id})
+    db.expire_all()
+    assert not board.pinned(db)
+    bad = client.post("/hauling-v2/sim/save", data={"csrf": "t", "sim": "[1]"}, follow_redirects=False)
+    assert bad.status_code == 400
+
+
+def test_an_old_bulk_job_goes_back_through_the_simulator(client, center):
+    db, job = center
+    job.status, job.agreed_reward_isk = "closed", 90 * M
+    db.commit()
+    assert [j.id for j in board.old_jobs(db)] == [job.id]
+    r = board.reprice(db, job)
+    assert r["charged"] == 90 * M and r["difference"] == pytest.approx(90 * M - r["quote"].price)
+    assert r["strip"]["paid"] == 90 * M and r["run"]["steps"]
+    page = client.get(f"/hauling-v2?mode=quote&kind=old&reprice={job.id}").text
+    assert "Engine price" in page and "<dt>Charged</dt>" in page and f"{r['quote'].price:,.0f}" in page
+    table = client.get("/hauling-v2?mode=quote&kind=old&all=1").text
+    assert 'class="ore-t sortable"' in table and "1 priced" in table and "Bulk Bob" in table
+
+
+# ------------------------------------------------------------------ the look
+
+def test_the_stylesheet_is_scoped_and_the_fonts_are_bundled():
+    root = APP / "static"
+    text = (root / "css" / "hauling-ore.css").read_text()
+    css = re.sub(r"/\*.*?\*/", "", text, flags=re.S)
+    css = re.sub(r"@keyframes[^{]*\{(?:[^{}]*\{[^}]*\})*\s*\}", "", css)
+    css = re.sub(r"@media[^{]*\{", "", css)
+    sels = [s.strip() for b in re.findall(r"([^{}]+)\{", css) for s in b.split(",") if s.strip()]
+    assert sels and all(re.match(r"^\.ore-hud(\s|$|[.:\[])", s) for s in sels)
+    assert "border-radius: 2px" in text and not re.search(r"border-radius:\s*(?!2px|0)\d", text)      # 2px corners only
+    assert not re.search(r"blue|#[0-9a-f]{0,2}[0-9a-f]{2}ff\b|gradient", text, re.I)
+    base = (root / "css" / "invention-ore.css").read_text()
+    for f in re.findall(r'url\("\.\./fonts/([^"]+)"\)', base):
+        assert (root / "fonts" / f).exists()
+    js = (root / "hauling-v2.js").read_text()
+    assert "http://" not in js.replace("http://www.w3.org/2000/svg", "") and "https://" not in js
+
+
+def test_the_pages_carry_no_tooltips_and_no_explainer_paragraphs():
+    for name in ("hauling_v2.html", "partials/hv2_run.html", "partials/hv2_card.html"):
+        html = (APP / "templates" / name).read_text()
+        assert "title=" not in html and "<p>" not in html and "<p " not in html, name
+        for m in re.finditer(r"<table([^>]*)>", html):
+            assert "sortable" in m.group(1) or "data-nosort" in m.group(1)
+    page = (APP / "templates" / "hauling_v2.html").read_text()
+    assert 'class="ore-hud hv"' in page and "invention-ore.css" in page and "hauling-ore.css" in page
+
+
+def test_the_map_data_marks_hubs_tether_and_jammed_systems(center):
+    db, _job = center
+    from app.models import Setting
+    from app.services import jump
+    from app.services.hauling_v2.planner import KICKOUT_KEY, TETHER_KEY
+    db.add_all([Setting(key=TETHER_KEY, value=json.dumps([2])), Setting(key=KICKOUT_KEY, value=json.dumps([5]))])
+    jump.set_jammed(db, 6, "")
+    db.commit()
+    s = pricing.load_settings(db)
+    pilots, stand_in = board.crew(db, s)
+    run = board.plan_selection(db, [], [1])
+    data = board.map_payload(db, run["steps"], pilots, stand_in, s)
+    flags = {n["n"]: n.get("f", "") for n in data["nodes"]}
+    assert (flags["AC2E-3"], flags["A"], flags["C-N4OD"], flags["D"], flags["E"]) == ("oh", "t", "h", "k", "j")
+    assert "H" in flags and [j["n"] for j in data["jumps"]] == [st["n"] for st in run["steps"] if st["kind"] == "jump"]
+    assert data["nodes"][data["home"]]["n"] == "AC2E-3" and data["gates"] == [] and not data["schematic"]
+    for w in data["pilots"]:                                  # the hover shows how far each hull is from a system
+        assert len(w["ly"]) == len(data["nodes"]) and w["ly"][w["at"]] == 0
+    solo = board.map_payload(db, run["steps"], [board.quoting.reference_pilot(s)] if stand_in else pilots[:1], False, s)
+    names = [n["n"] for n in solo["nodes"]]
+    assert solo["pilots"][0]["ly"][names.index("A")] == pytest.approx(4.0, abs=0.05)

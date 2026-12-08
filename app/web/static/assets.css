@@ -39,8 +39,8 @@ button.star:disabled, button.pin:disabled { opacity: .3; cursor: progress; }
 .places a.sel { color: var(--accent); font-weight: 600; }
 .watch-form { margin: 0; display: inline; }
 button.star { background: none; border: 0; padding: 0 2px; font-size: 15px; line-height: 1; color: var(--muted); cursor: pointer; }
-button.star:hover { color: var(--accent); }
-button.star.on { color: var(--accent); }
+button.star:hover { color: var(--star,#f2b632); }
+button.star.on { color: var(--star,#f2b632); }
 .star-pad { display: inline-block; width: 19px; }
 .items-filter { gap: 8px; flex-wrap: wrap; }
 .items-filter input[type=search] { min-width: 260px; }
@@ -55,7 +55,7 @@ button.copied { border-color: var(--ok); color: var(--ok); }
 input.qty { width: 120px; text-align: right; padding: 3px 6px; }
 .shop-mode .mat-table tr.low td:first-child { box-shadow: inset 3px 0 0 var(--warn); }
 .shop-mode .mat-table tr.high td:first-child { box-shadow: inset 3px 0 0 var(--accent-2); }
-.star.inherited { color: var(--accent); opacity: .4; padding: 0 2px; font-size: 15px; cursor: help; }
+.star.inherited { color: var(--star,#f2b632); opacity: .4; padding: 0 2px; font-size: 15px; cursor: help; }
 /* Same column widths in both views; the stock-level columns just go blank when the
    shopping list is off, so nothing moves. */
 .mat-table { width: 100%; table-layout: fixed; }
@@ -104,19 +104,19 @@ span.type-skin { background: linear-gradient(135deg, #5b3d8f, #1e6a8c); color: #
   bottom: 2px; width: 4px; border-radius: 2px; border: 1px solid transparent; box-sizing: border-box;
   background: linear-gradient(var(--accent), var(--accent)) no-repeat bottom / 100% 0%;
   transition: background-size .35s ease, border-color .15s; }
-.places-tree .place-sys .prow:hover::before { border-color: rgba(232, 163, 60, .8); }
+.places-tree .place-sys .prow:hover::before { border-color: color-mix(in srgb, var(--accent) 80%, transparent); }
 .places-tree .place-sys .prow.watched::before { border-color: var(--accent); background-size: 100% 100%; }
-.places-tree .place-sys .prow.covered::before { border-color: rgba(232, 163, 60, .35);
-  background-image: linear-gradient(rgba(232, 163, 60, .35), rgba(232, 163, 60, .35)); background-size: 100% 100%; }
-.prow:hover { background: rgba(232, 163, 60, .06); }
-.prow.watched:hover { background: rgba(232, 163, 60, .14); }
+.places-tree .place-sys .prow.covered::before { border-color: color-mix(in srgb, var(--accent) 35%, transparent);
+  background-image: linear-gradient(color-mix(in srgb, var(--accent) 35%, transparent), color-mix(in srgb, var(--accent) 35%, transparent)); background-size: 100% 100%; }
+.prow:hover { background: color-mix(in srgb, var(--accent) 7%, transparent); }
+.prow.watched:hover { background: color-mix(in srgb, var(--accent) 22%, transparent); }
 .pstar { flex: none; width: 26px; display: grid; place-items: center; }
 .pstar .watch-form { display: contents; }
 .prow button.star { font-size: 17px; color: #6d7380; padding: 0; }
 .prow:hover button.star:not(.on) { color: var(--accent); opacity: .85; }
-.prow.watched { background: rgba(232, 163, 60, .11); }
-.prow.watched > a, .prow.watched .fold-title { color: #ffd9a0; }
-.prow.covered { background: rgba(232, 163, 60, .045); }
+.prow.watched { background: color-mix(in srgb, var(--accent) 13%, transparent); }
+.prow.watched > a, .prow.watched .fold-title { color: color-mix(in srgb, var(--accent) 55%, #fff); }
+.prow.covered { background: color-mix(in srgb, var(--accent) 5%, transparent); }
 .place-site > summary.prow { padding: 3px 6px 3px 0; }
 .place-site > summary::before { content: none; }
 .pchev::before { content: "▸"; color: var(--muted); font-size: 11px; display: inline-block; width: 10px; }
@@ -154,9 +154,9 @@ details.watched-strip[open] > summary { margin-bottom: 8px; }
 .ws-key { margin-top: 8px; }
 .ws-key .star { font-size: 13px; }
 /* Stars: filled gold = watched; dim filled = inside a watched place; gold outline = part of it watched */
-button.star.partial, span.star.partial { color: var(--accent); }
-.prow button.star.partial { color: var(--accent); }
-.prow button.star.on { color: var(--accent); text-shadow: 0 0 6px rgba(232, 163, 60, .55); }
+button.star.partial, span.star.partial { color: var(--star,#f2b632); }
+.prow button.star.partial { color: var(--star,#f2b632); }
+.prow button.star.on { color: var(--star,#f2b632); text-shadow: 0 0 6px rgba(232, 163, 60, .55); }
 .star.inherited { opacity: .55; }
 .cont-icon { vertical-align: -3px; border-radius: 3px; }
 /* Materials cards keep one height whatever is in them, so the table below never moves */
@@ -240,3 +240,19 @@ input.qty.small-qty { padding: 2px 6px; font-size: 12px; }
 .shop-toggle[aria-pressed="false"] .off-t { display: inline; }
 .shop-toggle[aria-pressed="false"] .on-t { display: none; }
 .dock .mat-row { display: flex; justify-content: space-between; gap: 10px; padding: 3px 0; font-size: 13px; }
+
+/* Min / Max slider on the page */
+.switch-tg { display: inline-flex; align-items: center; gap: 8px; cursor: pointer; }
+.switch-tg .sw { position: relative; width: 34px; height: 18px; border-radius: 999px; background: #3a3f48; transition: background .15s; }
+.switch-tg .sw::after { content: ""; position: absolute; top: 2px; left: 2px; width: 14px; height: 14px; border-radius: 50%; background: #cfd6e0; transition: transform .15s; }
+.switch-tg[aria-pressed="true"] .sw { background: var(--accent); }
+.switch-tg[aria-pressed="true"] .sw::after { transform: translateX(16px); background: #141414; }
+
+/* Materials group rows: count, bar and ISK each have their own fixed column, so they line up
+   from one group to the next; the title takes whatever room is left. */
+#materials .fold-head .fold-title { flex: 1 1 auto; min-width: 0; }
+#materials .fold-head .fold-n { flex: none; min-width: 3rem; text-align: center; margin-right: 1rem; }
+#materials .fold-isk { flex: none; margin-left: 0; gap: 14px; }
+#materials .fold-isk .fi-bar { width: 220px; height: 8px; }
+#materials .fold-isk strong { display: inline-block; width: 11rem; text-align: right; }
+#materials .fold-flags { flex: none; display: inline-flex; justify-content: flex-end; gap: 6px; width: 14rem; margin-left: 1rem; }

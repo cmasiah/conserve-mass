@@ -29,6 +29,8 @@ GAP = timedelta(minutes=20)
 OPEN = ("new", "accepted", "hauling")
 CODE_ALPHABET = "ABCDEFGHJKMNPQRSTUVWXYZ23456789"     # no 0/O, 1/I/L
 INBOX_DAYS = 30
+# Accepted in game: dealt with there. With no "take in" it counts as a purchase, so it leaves the inbox.
+ACCEPTED = {"finished", "finished_issuer", "finished_contractor"}
 
 
 # ------------------------------------------------------------------ intake
@@ -215,11 +217,13 @@ def regroup(db: Session, corp_id: int | None, allowed: set[str]) -> int:
 
 def inbox(db: Session, corp_id: int | None, allowed: set[str]) -> list[Contract]:
     """Item exchanges to the corp that aren't in a job and weren't dismissed: paid ones,
-    and ones from requesters not on the allowed list. Last INBOX_DAYS days."""
+    and ones from requesters not on the allowed list. Last INBOX_DAYS days. A contract that
+    has been accepted in game is not waiting for anything: it drops out (a purchase)."""
     since = utcnow() - timedelta(days=INBOX_DAYS)
     rows = db.scalars(select(Contract).where(
         Contract.type == "item_exchange", Contract.job_id.is_(None),
         Contract.haul_mark.is_(None), Contract.date_issued >= since,
+        Contract.status.not_in(ACCEPTED),
     ).order_by(Contract.date_issued.desc())).unique().all()
     return [c for c in rows if not (corp_id and c.issuer_corp_id == corp_id)
             and not is_withdrawn(c) and not wanted(c, corp_id, allowed)]
@@ -771,3 +775,22 @@ def locate_returns(db: Session) -> list[int]:
         else:
             unknown.append(ret.location_id)
     return unknown
+
+
+def waiting_count(db: Session) -> int:
+    """The number on the Contracts item in the sidebar: things waiting on you.
+    Each unaccepted courier counts one; a bulk job counts one however many contracts it
+    holds (14 linked hauls = 1) while nothing in it has been accepted; and each outstanding
+    contract sitting in the Inbox (buy orders and other one-offs) counts one."""
+    from sqlalchemy import func, or_
+    from app.services import bulk
+    from app.services.corps import home_corp
+    now = utcnow()
+    live = or_(Contract.date_expired.is_(None), Contract.date_expired > now)
+    couriers = int(db.scalar(select(func.count(Contract.contract_id)).where(
+        Contract.type == "courier", Contract.status == "outstanding", live)) or 0)
+    jobs = int(db.scalar(select(func.count(BulkJob.id)).where(BulkJob.status == "new")) or 0)
+    corp = home_corp(db)
+    box = sum(1 for c in inbox(db, corp.corporation_id if corp else None, bulk._allowed(db))
+              if c.status == "outstanding" and (c.date_expired is None or c.date_expired > now))
+    return couriers + jobs + box

@@ -1,0 +1,75 @@
+{% set RULES = {'undercut': 'Undercut', 'lifted': 'Lifted to floor', 'floor': 'Floor', 'hub_price': 'Hub price', 'bulk': 'Bulk', 'refused': 'Refused'} %}
+<header class="hv-d-head">
+  <div><h2>{{ card.title }}</h2><span class="ore-sub">{{ card.kind }}{% if card.code %} · {{ card.code }}{% endif %}</span></div>
+  <button type="button" class="hv-x" data-close aria-label="Close">✕</button>
+</header>
+<div class="hv-facts">
+  <span><i>Route</i><b>{{ card.sub }}</b></span>
+  <span><i>Volume</i><b class="num">{{ '{:,.0f}'.format(card.m3) }} m³</b></span>
+  {% if card.collateral is defined and card.collateral %}<span><i>Collateral</i><b class="num">{{ card.collateral | isk }}</b></span>{% endif %}
+  {% if card.kind == 'purchase' %}<span><i>You pay</i><b class="num">{{ card.price | isk }}</b></span>{% endif %}
+</div>
+<div class="hv-pills">
+  {% for pill in card.pills %}<i class="hv-pill hv-pill-{{ pill.split(' ')[-1] | lower }}">{{ pill }}</i>{% endfor %}
+  {% if card.who %}<i class="hv-pill">{{ card.who.tier }}</i>{% if card.who.trusted %}<i class="hv-pill hv-pill-ok">TRUSTED</i>{% endif %}
+  {% if card.who.discount %}<i class="hv-pill">−{{ '{:.0f}'.format(card.who.discount * 100) }}%</i>{% endif %}
+  {% if card.who.group_name %}<i class="hv-pill">{{ card.who.group_name }}</i>{% endif %}{% endif %}
+</div>
+{% if card.strip %}{% set q = card.strip %}
+<section class="hv-quote">
+  <div class="hv-price"><span class="k-l">{{ 'Paid' if q.paid else 'Quote' }}</span><span class="k-v">{{ '{:,.0f}'.format(q.paid or q.you) }}</span><span class="hv-per num">{{ (q.paid_m3 or q.you_m3) | per_m3 }}</span>
+    <span class="hv-pills"><i class="hv-pill hv-pill-rule">{{ RULES.get(q.rule, q.rule) }}</i>{% for f in q.flags %}<i class="hv-pill hv-pill-cap">{{ f | replace('_', ' ') }}</i>{% endfor %}</span></div>
+  <dl class="hv-strip3">
+    <div><dt>You</dt><dd class="num">{{ q.you | isk }}{% if q.paid %} <b class="{{ 'neg' if q.vs_quote < 0 else 'pos' }}">{{ pct(q.vs_quote) }}</b>{% endif %}<em class="per">{{ q.you_m3 | per_m3 }}</em></dd></div>
+    <div><dt>Competitor · {{ q.competitor_source }}</dt><dd class="num">{{ q.competitor | isk }} <b class="dim">{{ pct(q.vs_competitor) }}</b><em class="per">{{ q.competitor_m3 | per_m3 }}</em></dd></div>
+    <div><dt>Rate card</dt><dd class="num">{{ q.rate_card | isk }} <b class="dim">{{ pct(q.vs_rate_card) }}</b><em class="per">{{ q.rate_card_m3 | per_m3 }}</em></dd></div>
+    <div><dt>Fuel</dt><dd class="num">{{ q.fuel | isk }}<em class="per">{{ q.fuel_m3 | per_m3 }}</em></dd></div>
+    {% if card.booked %}<div><dt>Fuel booked</dt><dd class="num">{{ card.booked | isk }}</dd></div>{% endif %}
+    <div><dt>Profit</dt><dd class="num {{ 'pos' if q.profit >= 0 else 'neg' }}">{{ q.profit | isk }}</dd></div>
+  </dl>
+</section>
+{% elif card.error %}<span class="hv-err">{{ card.error }}</span>{% endif %}
+{% if card.check %}
+<dl class="hv-strip3">
+  <div><dt>Reward vs fuel</dt><dd class="num {{ 'neg' if card.check.loses_money else 'pos' }}">{{ card.check.profit | isk }}</dd></div>
+  <div><dt>Short of quote</dt><dd class="num {{ 'neg' if card.check.flagged else 'dim' }}">{{ card.check.shortfall | isk if card.check.shortfall else '—' }}</dd></div>
+  <div><dt>Owed</dt><dd class="num {{ 'warn' if card.check.owed else 'dim' }}">{{ card.check.owed | isk if card.check.owed else '—' }}</dd></div>
+</dl>
+{% endif %}
+{% if card.code %}
+<div class="hv-row hv-code"><span class="k-l">Return contract title</span><b class="num">{{ card.code }}</b><button type="button" class="ore-chip" data-copy="{{ card.code }}">Copy code</button></div>
+{% endif %}
+{% if card.back is defined and card.back %}{% set b = card.back %}
+<dl class="hv-strip3">
+  <div><dt>Contracted back</dt><dd class="num {{ 'pos' if b.pct >= 0.999 else 'warn' if b.pct else 'dim' }}">{{ '{:.0f}'.format(b.pct * 100) }}%</dd></div>
+  <div><dt>Accepted</dt><dd class="num {{ 'pos' if b.accepted >= 0.999 else 'dim' }}">{{ '{:.0f}'.format(b.accepted * 100) }}%</dd></div>
+  <div><dt>Returns</dt><dd class="num">{{ b.returns }}</dd></div>
+</dl>
+{% if b.returns and b.missing %}
+<div class="hv-pills">{% for m in b.missing %}<i class="hv-pill hv-pill-cap">OWED {{ '{:,}'.format(m.qty) }} {{ m.name }}</i>{% endfor %}{% if b.missing_more %}<i class="hv-pill">+ {{ b.missing_more }} more</i>{% endif %}</div>
+{% endif %}
+{% if b.extra %}<div class="hv-pills">{% for m in b.extra %}<i class="hv-pill hv-pill-expected">EXTRA {{ '{:,}'.format(m.qty) }} {{ m.name }}</i>{% endfor %}</div>{% endif %}
+{% endif %}
+{% if card.cargo.rows %}
+<table class="ore-t sortable" data-sort-key="hv2.items">
+  <thead><tr><th data-sort="text">Item</th><th class="num" data-sort="num">Qty</th><th class="num" data-sort="num" data-default="desc">m³</th></tr></thead>
+  <tbody>{% for r in card.cargo.rows %}<tr><td>{{ r.name }}</td><td class="num" data-v="{{ r.qty }}">{{ '{:,}'.format(r.qty) }}</td><td class="num" data-v="{{ r.m3 }}">{{ '{:,.0f}'.format(r.m3) }}</td></tr>{% endfor %}</tbody>
+</table>
+{% if card.cargo.more %}<span class="hv-none">+ {{ card.cargo.more }} more</span>{% endif %}
+{% endif %}
+<div class="hv-acts">
+  {% if card.can_trust is defined and card.can_trust %}
+  <form method="post" action="/hauling-v2/trust"><input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="contract_id" value="{{ card.contract_id }}"><input type="hidden" name="back" value="{{ back }}">
+    <button type="submit" class="ore-chip">Trust bulk requester</button></form>{% endif %}
+  {% if card.can_take is defined and card.can_take %}
+  <form method="post" action="/hauling-v2/take"><input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="contract_id" value="{{ card.contract_id }}"><input type="hidden" name="back" value="{{ back }}">
+    <button type="submit" class="ore-chip">Take in once</button></form>{% endif %}
+  {% if card.contract_id is defined and card.kind != 'courier' %}
+  <form method="post" action="/hauling-v2/not-haul"><input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="contract_id" value="{{ card.contract_id }}"><input type="hidden" name="back" value="{{ back }}">
+    <button type="submit" class="ore-chip">Not a haul</button></form>{% endif %}
+  {% if card.sim_id is defined %}
+  <form method="post" action="/hauling-v2/sim/unpin"><input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="sim_id" value="{{ card.sim_id }}">
+    <button type="submit" class="ore-chip">Remove</button></form>{% endif %}
+  {% if card.kind == 'bulk' and card.old %}<a class="ore-chip" href="/hauling-v2?mode=quote&amp;kind=old&amp;reprice={{ card.key.split(':')[1] }}">Re-price</a>{% endif %}
+  {% if card.old %}<a class="ore-chip" href="{{ card.old }}">Open record</a>{% endif %}
+</div>

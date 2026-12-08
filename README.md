@@ -122,6 +122,36 @@ The landing page pulls together what needs a look right now, from data the app a
 
 The previous dashboard is now **Hauling Services → Dashboard** (`/hauling`).
 
+## Hauling Command Center (v2, in progress)
+**Hauling Services → Command Center** (`/hauling-v2`) is the new hauling screen, built beside the current pages and reading the same contracts and jobs:
+- **Board:** everything in four groups: Needs you, Ready, In flight, Delivered. Tick cards to plan them as one run; click a card for its items, customer, prices, cost and profit.
+- **Map:** hubs, tether systems, jammed and incursion systems, pilots and the planned run. Schematic or true light-year layout. Right-click a system to mark it jammed or to route this plan around it.
+- **Flight Manifest:** the run step by step (light years, isotopes, ISK, running totals, refits, fatigue holds). Tick steps off as you fly, mark a system jammed from its step, then book the fuel you burnt.
+- **Fuel:** each pilot's pill shows the isotopes aboard its hull, in red when under your limit (100,000 by default; a Discord ping can be switched on or off under Notifications). Click a pill for the Fuel panel: range left, isotopes burnt in 7 and 30 days, days left at that rate, and every spare stack on any linked character or corp with where it sits. A planned run says what each hull burns and warns when it is short. All of it comes from the regular asset sync.
+- **Quote & Simulate:** price a courier or a bulk job from a route, from pickup lines or from pasted items; save it, pin it to the Board as expected work, or copy it for Discord. Old bulk jobs can be re-priced with today's rules.
+
+- **Ledger** (`/hauling-v2/ledger`): every finished courier and paid bulk job, and every saved quote, with what was paid next to the competitor's price and the rate card, the fuel and the profit. Each job is frozen once when it finishes and never recalculated. Totals for 30 days, 90 days or everything.
+- **Credit ledger (private):** when you book a run that carried two or more couriers from the same customer, the Ledger notes what they paid, the fuel flown for them, what flying them together saved and what the pair would have been quoted as one run. It only records; nothing is shown to customers or taken off a price. A payout made by hand is noted with **Refunded in ISK**.
+- **Setup** (`/hauling-v2/setup`): customers (link a main, its alts and an alt corp into one; trust, price tier, discount, no-quote message), Discord accounts that get a message instead of a quote, the detected fleet, every pricing value, competitor quotes, and the tether, kick-out and jammed lists.
+- **Live jump fatigue** needs one more ESI scope, `esi-characters.read_fatigue.v1`. Tick it on your EVE developer application first, then use **Re-link for fatigue** beside each pilot on the Setup page. It is never asked for otherwise, because a scope that isn't ticked on the application makes sign-in fail.
+
+- **Discord quotes:** `/freight` and `/freight_bulk` use the same engine as the Command Center. A courier over the volume or collateral limit is refused. Every quote given is kept in the Ledger. Someone you blocked on the Setup page (their Discord account, or the customer they belong to) gets your message instead of a quote, shown only to them.
+
+The current hauling pages keep working unchanged until the new screen replaces them.
+
+### Letting customers ask the bot for quotes (optional)
+By default the freight commands answer only you. To open them to alliance members:
+1. **A second EVE application.** At https://developers.eveonline.com/applications create another application with **no scopes**. Its only job is to tell the app which character signed in; no token is kept.
+2. **A public address for one page.** Customers sign in on `/link`, so that page must be reachable from the internet. With Cloudflare Tunnel (needs a domain on Cloudflare):
+   - Cloudflare dashboard → **Networking → Tunnels → Create a tunnel**, and run the `cloudflared` connector it gives you on the server (on Unraid: the `cloudflared` container from Community Applications, with the tunnel token).
+   - On the tunnel's **Routes** tab → **Add route → Published application**. Hostname: a subdomain such as `link` on your domain. Service URL: `http://<the server's LAN address>:<the app's web port>`. Leave **Path** empty and leave the HTTP Host Header setting alone.
+   - Use `https://<that hostname>` as `LINK_BASE_URL`, and set the second application's Callback URL to `LINK_BASE_URL` + `/link/callback`.
+3. In the app's `.env` set `LINK_CLIENT_ID`, `LINK_CLIENT_SECRET`, `LINK_BASE_URL` and `DISCORD_FREIGHT_PUBLIC=true`, then restart.
+
+What is exposed: requests that arrive under the `LINK_BASE_URL` hostname get the link page, its sign-in callback and the stylesheet, fonts and icon it needs. Every other address answers 404 under that hostname, even if the tunnel forwards everything. The same holds for anything that arrives through Cloudflare under a name other than your `BASE_URL` hostname. You can see the page before setting any of this up: **Setup → Quote blocks → Preview link page**. Your normal address is unchanged and still needs no internet access.
+
+How it goes for a customer: they run `/link` in Discord and get a private sign-in address good for 15 minutes; they sign in with EVE; the app stores their character, corporation and alliance against their Discord account. From then on `/freight` answers them if their alliance is one you serve (Setup → Served → Alliance IDs; your own alliance when left empty) or you marked their customer group Trusted. Their price tier and discount come from the customer group their character is linked to on the Setup page. What the bot says when it gives no quote (not linked, outside the alliances served, quotes closed, blocked) is set under Setup → Quote blocks → Bot replies.
+
 ## Industry
 The left menu's **Industry** section covers:
 
@@ -187,6 +217,7 @@ Within a minute the System tab shows the host updater as **active**. `update.sh`
 python -m venv .venv && . .venv/bin/activate
 pip install -r requirements.txt pytest
 CONFIG_DIR=./config pytest -q
+# faster, one worker per CPU (what CI does): pip install pytest-xdist, then pytest -q -n auto
 mkdir -p config && CONFIG_DIR=./config alembic upgrade head
 CONFIG_DIR=./config BASE_URL=http://localhost:8000 uvicorn app.main:app --reload
 ```

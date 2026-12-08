@@ -1,0 +1,67 @@
+<div data-oob="#inv-kpi">{% include "partials/invention_kpi.html" %}</div>
+<section class="ore-panel" data-crumb="Blank BPO Research Cost">
+  <h2>Blank BPO research <span class="ore-tag">ME 0→10 · TE 0→20</span></h2>
+  <form class="ore-form ore-rform" data-get="/industry/invention/research" data-target="#inv-main">
+    <label class="ore-f ore-f-wide"><span>Blueprint</span>
+      <select name="bp"><option value="">Pick one…</option>
+        {% for id, name in bps %}<option value="{{ id }}" {{ 'selected' if id == bp }}>{{ name }}</option>{% endfor %}</select></label>
+    <label class="ore-f"><span>Skills from</span>
+      <select name="char"><option value="">Max (5/5/5)</option>
+        {% for id, name in chars %}<option value="{{ id }}" {{ 'selected' if q.get('char') == id|string }}>{{ name }}</option>{% endfor %}</select></label>
+    <label class="ore-f"><span>Hub</span>
+      <select name="hub">{% for h in hubs %}<option {{ 'selected' if h == fac.hub }}>{{ h }}</option>{% endfor %}</select></label>
+    <label class="ore-f"><span>BPO purchase price</span><input name="price" inputmode="decimal" placeholder="0" value="{{ q.get('price', '') }}"></label>
+    <details class="ore-drawer"{{ ' open' if q.get('tbonus') or q.get('cbonus') or q.get('tax') or q.get('index') or q.get('metallurgy') or q.get('research') or q.get('advind') }}>
+      <summary>Overrides</summary>
+      <div class="ore-drawer-grid">
+        <label class="ore-f"><span>Time bonus % (rigs, implants)</span><input name="tbonus" inputmode="decimal" placeholder="{{ '%.1f' | format(fac.time) }}" value="{{ q.get('tbonus', '') }}"></label>
+        <label class="ore-f"><span>Cost bonus % (rigs)</span><input name="cbonus" inputmode="decimal" placeholder="{{ '%.1f' | format(fac.cost) }}" value="{{ q.get('cbonus', '') }}"></label>
+        <label class="ore-f"><span>Facility tax %</span><input name="tax" inputmode="decimal" placeholder="{{ '%g' | format(fac.tax) }}" value="{{ q.get('tax', '') }}"></label>
+        <label class="ore-f"><span>Cost index %</span><input name="index" inputmode="decimal" placeholder="auto" value="{{ q.get('index', '') }}"></label>
+        <label class="ore-f"><span>Metallurgy</span><input name="metallurgy" inputmode="numeric" maxlength="1" placeholder="auto" value="{{ q.get('metallurgy', '') }}"></label>
+        <label class="ore-f"><span>Research</span><input name="research" inputmode="numeric" maxlength="1" placeholder="auto" value="{{ q.get('research', '') }}"></label>
+        <label class="ore-f"><span>Advanced Industry</span><input name="advind" inputmode="numeric" maxlength="1" placeholder="auto" value="{{ q.get('advind', '') }}"></label>
+      </div>
+    </details>
+  </form>
+  <p class="ore-foot num">
+    {% if fac.structure %}<span data-tip="Pinned for Research in {{ fac.hub }}: rigs {{ fac.rig | upper }}, tax {{ '%g' | format(fac.tax) }}%">{{ fac.structure }}</span>
+      <span>time −{{ '%.1f' | format(fac.time) }}%</span><span>cost −{{ '%.1f' | format(fac.cost) }}%</span><span>tax {{ '%g' | format(fac.tax) }}%</span>
+    {% else %}<span class="warn" data-tip="No structure is marked Research in {{ fac.hub }}, so it's priced as an NPC station with no rig bonuses">No research structure in {{ fac.hub or 'any hub' }}</span>{% endif %}
+    <a href="/industry/manufacturing?tab=settings#hubs" data-tip="Add structures, set rigs and tax, and press Research on the one that does your research">Set up structures →</a>
+  </p>
+  {% if not bps %}
+  <p class="ore-empty">Research times aren't in the static data yet. Re-import it on the System page (it re-imports itself on the next update).</p>
+  {% elif not rs %}
+  <p class="ore-empty">Pick a blueprint to see the time and cost.</p>
+  {% else %}
+  <div class="ore-kpis ore-kpis-3">
+    <div class="ore-kpi"><span class="k-l">Both in parallel</span><span class="k-v num">{{ rs.parallel_s | duration }}</span></div>
+    <div class="ore-kpi"><span class="k-l">One slot, back to back</span><span class="k-v num">{{ rs.serial_s | duration }}</span></div>
+    <div class="ore-kpi"><span class="k-l">True cost</span><span class="k-v num">{{ rs.total | isk }}</span></div>
+  </div>
+  <p class="ore-foot num">
+    <span>BPO {{ rs.price | isk }}</span>
+    <span data-tip="ME job fees {{ rs.plan.me[-1].cum_isk | isk }} + TE job fees {{ rs.plan.te[-1].cum_isk | isk }}">Research fees {{ rs.fees | isk }}</span>
+    <span data-tip="One run at ME 0 priced at CCP's adjusted prices">Job value {{ rs.eiv | isk }}</span>
+    <span data-tip="Metallurgy / Research / Advanced Industry">Skills {{ rs.skills.metallurgy }}/{{ rs.skills.research }}/{{ rs.skills.advind }} · {{ rs.source }}</span>
+    <span data-tip="Cost index used for ME / TE research">Index {{ '%.2f' | format(rs.index.me * 100) }}% / {{ '%.2f' | format(rs.index.te * 100) }}%</span>
+    {% if rs.no_eiv %}<span class="warn" data-tip="No adjusted prices or recipe, so fees show as 0">No job value</span>{% endif %}
+    {% if rs.no_index and not q.get('index') %}<span class="warn" data-tip="No research cost index for your build system; enter one under Overrides">No cost index</span>{% endif %}
+  </p>
+  <div class="ore-cols">
+    {% for label, rows in (("Material efficiency", rs.plan.me), ("Time efficiency", rs.plan.te)) %}
+    <div>
+      <h3>{{ label }}</h3>
+      <table class="ore-t" data-nosort>
+        <thead><tr><th class="num">To</th><th class="num">Time</th><th class="num">Fee</th><th class="num">Total time</th><th class="num">Total fee</th></tr></thead>
+        <tbody>{% for r in rows %}
+          <tr><td class="num">{{ r.shown }}</td><td class="num">{{ r.seconds | duration }}</td><td class="num">{{ r.isk | isk }}</td>
+            <td class="num">{{ r.cum_seconds | duration }}</td><td class="num">{{ r.cum_isk | isk }}</td></tr>
+        {% endfor %}</tbody>
+      </table>
+    </div>
+    {% endfor %}
+  </div>
+  {% endif %}
+</section>

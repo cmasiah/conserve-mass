@@ -1,42 +1,90 @@
 {% extends "base.html" %}
-{% from "partials/more_scopes.html" import more_scopes_card %}
 {% block title %}Planets · {{ APP_NAME }}{% endblock %}
-{% block head %}<link rel="stylesheet" href="/static/market.css?v={{ ASSET_V }}">{% endblock %}
-{% block content %}
-<div class="toolbar">
-  <h1 style="margin:0">Planets</h1>
-  <span class="small muted">Colonies, extractor timers and how ready each character is for planetary industry.</span>
-</div>
-{{ more_scopes_card(scopes, "Planets") }}
-<div class="card">
-{% for r in rows %}{% set ch = r.character %}{% set rd = r.ready %}
-  <div class="pi-row">
-    <div class="pi-who">
-      <div class="who-line"><img src="https://images.evetech.net/characters/{{ ch.character_id }}/portrait?size=32" width="26" height="26" alt=""><strong>{{ ch.name }}</strong></div>
-      <div class="pi-ready" title="All five Planet Management skills at V = 100%">
-        <span><strong>{{ rd.pct }}%</strong> PI ready · {{ rd.planets }} planet{{ 's' if rd.planets != 1 }}, CC level {{ rd.cc }}</span>
-        <div class="pi-bar"><span style="width:{{ rd.pct }}%"></span></div>
-        <div class="pi-skills">{% for n, _w, _l in skills %}<span>{{ n }}</span><b>{{ rd.levels[n] }}</b>{% endfor %}</div>
-      </div>
-    </div>
-    <div>
-      {% if r.colonies %}
-      <div class="pi-cols">
-      {% for c in r.colonies %}{% set col = c.colony %}
-        <div class="pi-col {{ 'stopped' if c.stopped }}">
-          <div><strong>{{ c.system }}</strong> <span class="muted small">{{ col.planet_type | title }} · CC {{ col.upgrade_level }} · {{ c.factories }} factor{{ 'ies' if c.factories != 1 else 'y' }}</span></div>
-          {% for e in c.extractors %}
-            <div class="ex small"><span>{{ e.product }}{% if e.heads %} <span class="muted">· {{ e.heads }} heads</span>{% endif %}</span>
-              <span class="{{ 'bad-text' if e.left and e.left.total_seconds() <= 0 else ('warn-text' if e.left and e.left.total_seconds() < 21600) }}">{% if e.end %}{{ 'stopped' if e.left.total_seconds() <= 0 else (e.end | delta(now)) }}{% else %}—{% endif %}</span></div>
-          {% else %}<div class="small muted">No extractors</div>{% endfor %}
-        </div>
-      {% endfor %}
-      </div>
-      {% else %}<span class="small muted">{{ 'No colonies.' if scopes.have else 'Colonies show once linked with the planets scope.' }}</span>{% endif %}
-    </div>
+{% block head %}<link rel="stylesheet" href="/static/css/invention-ore.css?v={{ ASSET_V }}">
+<link rel="stylesheet" href="/static/css/ore-industry.css?v={{ ASSET_V }}">{% endblock %}
+{% macro pips(t) %}
+  <div class="pp-skill">
+    <span class="pp-name">{{ t.short }}</span>
+    <span class="pp-pips">{% for i in range(1, 6) %}<i class="{{ 'on' if i <= t.level }}{{ ' want' if i == t.target }}{{ ' extra' if i > t.target }}"></i>{% endfor %}</span>
   </div>
-{% else %}
-  <p class="muted">No characters with skills synced yet.</p>
-{% endfor %}
+{% endmacro %}
+{% macro planet(kind, tid) -%}
+  <span class="pl-wrap"><svg class="pl pl-{{ kind }}" viewBox="0 0 24 24" width="34" height="34" aria-hidden="true"><circle cx="12" cy="12" r="9.5" class="b"/><path d="M5 9c4 2 10 2 14 0M4.6 14c5 2.4 10 2.4 14.8 0" class="band"/><path d="M7 6.5a8 8 0 0 1 6-2" class="hi"/></svg><img src="/img/types/{{ tid }}/icon?size=64" width="34" height="34" alt="" loading="lazy" onerror="this.remove()"></span>
+{%- endmacro %}
+{% macro left(end, now, state) -%}
+  {%- if state == 'stopped' %}STOPPED{% elif end %}{{ end | delta(now) }}{% else %}—{% endif -%}
+{%- endmacro %}
+{% block content %}
+<div class="ore-hud ore-ind" id="live" data-poll="300">
+  <header class="ore-head">
+    <h1>Planets</h1>
+    <span class="ore-sub">Colonies · {{ tot.heads }} extractor head{{ 's' if tot.heads != 1 }}</span>
+  </header>
+
+  {% if scopes.missing %}<div class="ore-note">{{ scopes.missing }} character{{ 's' if scopes.missing != 1 }} without the planets scope<a class="ore-chip" href="/characters/onboard/start?profile=personal&amp;clones=1&amp;more=1">Log in again</a></div>{% endif %}
+
+  <div class="ore-kpis">
+    <div class="ore-kpi"><span class="k-l">Colonies</span><span class="k-v">{{ tot.colonies }}</span></div>
+    <div class="ore-kpi"><span class="k-l">Raw output</span><span class="k-v">{{ '{:,.0f}'.format(tot.per_hour) }}<small>/h</small></span></div>
+    <div class="ore-kpi"><span class="k-l">Stopped</span><span class="k-v {{ 'neg' if tot.stopped else 'dim' }}">{{ tot.stopped }}</span></div>
+    <div class="ore-kpi"><span class="k-l">Ending &lt; 6h</span><span class="k-v {{ 'warn' if tot.soon else 'dim' }}">{{ tot.soon }}</span>
+      {% if tot.idle or tot.full %}<span class="k-m">{% if tot.idle %}{{ tot.idle }} idle factor{{ 'ies' if tot.idle != 1 else 'y' }}{% endif %}{{ ' · ' if tot.idle and tot.full }}{% if tot.full %}{{ tot.full }} storage full{% endif %}</span>{% endif %}</div>
+  </div>
+
+  <div class="ore-bar">
+    <nav class="ore-presets" aria-label="Show">
+      <button type="button" class="ore-preset small" data-tag="" aria-pressed="true">All</button>
+      <button type="button" class="ore-preset small" data-tag="attn" aria-pressed="false">Needs attention</button>
+      <button type="button" class="ore-preset small" data-tag="stopped" aria-pressed="false">Stopped</button>
+      <button type="button" class="ore-preset small" data-tag="soon" aria-pressed="false">Ending soon</button>
+    </nav>
+    <span class="ore-spacer"></span>
+    <nav class="ore-presets" aria-label="Order">
+      {% for k, label in (('soon', 'Soonest'), ('pi', 'PI ready'), ('deluge', 'Deluge ready')) %}
+      <a class="ore-preset small" data-live href="/industry/pi?sort={{ k }}" aria-pressed="{{ 'true' if sort == k else 'false' }}">{{ label }}</a>{% endfor %}
+    </nav>
+  </div>
+
+  {% for r in rows %}{% set ch = r.character %}{% set rd = r.ready %}{% set dl = r.deluge %}
+  <section class="ore-panel pi-char">
+    <div class="pi-head">
+      <img src="/img/characters/{{ ch.character_id }}/portrait?size=64" width="36" height="36" alt="">
+      <h2>{{ ch.name }}</h2>
+      <span class="ore-sub">{{ r.colonies | length }} colon{{ 'ies' if r.colonies | length != 1 else 'y' }}{% if r.attention %} · <b class="warn">{{ r.attention }} need{{ 's' if r.attention == 1 }} you</b>{% endif %}</span>
+      <span class="ore-spacer"></span>
+      <details class="pi-ready">
+        <summary><span class="{{ 'pos' if rd.pct == 100 else 'dim' }}">PI {{ rd.pct }}%</span><span class="{{ 'pos' if dl.pct == 100 else 'dim' }}">Deluge {{ dl.pct }}%</span>{% if dl.can_fly %}<span class="dim">can fly</span>{% endif %}</summary>
+        <div class="pi-skills">
+          <div><h3>PI · {{ rd.planets }} planet{{ 's' if rd.planets != 1 }} · CC {{ rd.cc }}</h3>{% for t in rd.skills %}{{ pips(t) }}{% endfor %}</div>
+          <div><h3>Deluge</h3>{% for t in dl.skills %}{{ pips(t) }}{% endfor %}</div>
+        </div>
+      </details>
+    </div>
+    {% if r.colonies %}
+    <table class="ore-t sortable pi-t" data-sort-key="pi-colonies-{{ ch.character_id }}">
+      <thead><tr><th data-sort="num" data-default="asc">Planet</th><th data-sort="text">Extractors</th><th data-sort="text">Factories</th><th data-sort="num">Storage</th></tr></thead>
+      <tbody>{% for c in r.colonies %}
+        <tr class="pi-row st-{{ c.state }}" data-tags="{{ c.state }}{{ ' attn' if c.attention }}">
+          <td data-v="{{ c.next_end.timestamp() if c.next_end else 9e12 }}"><span class="pi-planet">{{ planet(c.planet, c.planet_id) }}<span><b>{{ c.system }}</b><small>{{ c.planet | title }} · CC {{ c.colony.upgrade_level }}</small></span></span></td>
+          <td data-v="{{ c.extractors | length }}">{% for e in c.extractors %}
+            <div class="pi-ex st-{{ e.state }}"><span class="pi-prod">{{ e.product }}</span><span class="pi-m">{{ e.heads }}× {{ '{:,.0f}'.format(e.per_hour) }}/h</span>
+              <span class="pi-bar"><i style="width: {{ e.pct }}%"></i></span><span class="pi-t">{{ left(e.end, now, e.state) }}</span></div>
+            {% else %}<span class="pill-s warn">NO EXTRACTOR</span>{% endfor %}</td>
+          <td data-v="{{ c.factories | length }}">{% for f in c.factories %}
+            <div class="pi-fac"><i class="dot {{ 'on' if f.running else ('off' if f.known else '') }}"></i><span>{{ f.name }}</span>{% if f.known and not f.running %}<small class="warn">IDLE</small>{% endif %}</div>
+            {% else %}<span class="dim">—</span>{% endfor %}</td>
+          <td data-v="{{ (c.storage | map(attribute='pct') | max) if c.storage else 0 }}">{% for s in c.storage %}{% if s.kind != 'command' or s.used %}
+            <div class="pi-st"><span class="pi-k">{{ s.kind }}</span><span class="pi-bar {{ 'full' if s.pct >= 90 else ('mid' if s.pct >= 60) }}"><i style="width: {{ s.pct }}%"></i></span><span class="pi-t">{{ s.pct }}%</span>
+              {% if s.contents %}<small class="dim">{% for n, q in s.contents %}{{ n }} {{ '{:,}'.format(q) }}{{ ', ' if not loop.last }}{% endfor %}</small>{% endif %}</div>{% endif %}
+            {% else %}<span class="dim">—</span>{% endfor %}</td></tr>{% endfor %}
+      </tbody>
+    </table>
+    {% else %}<span class="ore-empty">{{ 'No colonies' if scopes.have else 'Log in again with the planets scope' }}</span>{% endif %}
+  </section>
+  {% else %}
+  <div class="ore-panel"><span class="ore-empty">No characters with skills synced yet</span></div>
+  {% endfor %}
 </div>
+<script src="/static/tables.js?v={{ ASSET_V }}"></script>
+<script src="/static/ore-industry.js?v={{ ASSET_V }}"></script>
 {% endblock %}

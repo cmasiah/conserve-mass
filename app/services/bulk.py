@@ -23,12 +23,12 @@ from app.db import session_scope, utcnow
 from app.esi import client as esi
 from app.esi import resolver
 from app.models import (
-    BulkJob, Contract, ContractItem, Customer, MapSystem, Setting,
+    BulkJob, Contract, ContractItem, Customer, Location, MapSystem, Setting,
 )
 from app.models.couriers import FINISHED_EX
 from app.services import prices
 from app.services.notifier import enqueue
-from app.utils import fmt_isk, fmt_m3
+from app.utils import fmt_delta, fmt_isk, fmt_m3
 
 log = logging.getLogger(__name__)
 
@@ -225,19 +225,48 @@ def _aliases(name: str) -> list[str]:
     return sorted(out, key=len, reverse=True)
 
 
+_URL = re.compile(r"https?://\S+|www\.\S+", re.I)
+
+
+def _plain(text: str | None) -> str:
+    """The note without links (a Janice link's random letters must not read as a system)."""
+    return _URL.sub(" ", text or "")
+
+
 def hub_in_text(text: str, hubs_: list[MapSystem]) -> MapSystem | None:
     """The one hub a note names ('C-N please'), or None if it names none or several."""
-    low = (text or "").lower()
+    low = _plain(text).lower()
     found = {h.system_id: h for h in hubs_
              if any(re.search(rf"(?<![a-z0-9]){re.escape(a)}(?![a-z0-9])", low) for a in _aliases(h.name))}
     return next(iter(found.values())) if len(found) == 1 else None
 
 
 def systems_named(text: str, systems: list[MapSystem]) -> list[MapSystem]:
-    """The systems a note names ('R3W', 'to C-N'), by their short forms."""
-    low = (text or "").lower()
-    return [m for m in systems
-            if any(re.search(rf"(?<![a-z0-9]){re.escape(a)}(?![a-z0-9])", low) for a in _aliases(m.name))]
+    """The systems a note names ('R3W', 'to C-N'), by their short forms. When it names
+    several, the one after "to" is the drop-off ("AC2 to R3W")."""
+    low = _plain(text).lower()
+    found = [m for m in systems
+             if any(re.search(rf"(?<![a-z0-9]){re.escape(a)}(?![a-z0-9])", low) for a in _aliases(m.name))]
+    if len(found) > 1:
+        after_to = [m for m in found
+                    if any(re.search(rf"\bto\s+{re.escape(a)}(?![a-z0-9])", low) for a in _aliases(m.name))]
+        if len(after_to) == 1:
+            return after_to
+    return found
+
+
+def known_systems(db: Session) -> list[MapSystem]:
+    """Systems a contract title can name: everything in your hubs' regions plus every system
+    you've dealt with in a contract (pickups and drop-offs), so "Bulk to R3W" works even
+    when R3W isn't one of your two hubs."""
+    hubs_ = hub_systems(db)
+    ids = {h.system_id for h in hubs_}
+    seen = select(Contract.start_location_id).union(select(Contract.end_location_id))
+    ids |= {i for i in db.scalars(select(Location.system_id).where(Location.location_id.in_(seen))) if i}
+    regions = {h.region_id for h in hubs_ if h.region_id}
+    q = select(MapSystem).where(MapSystem.system_id.in_(ids) | MapSystem.region_id.in_(regions)) \
+        if regions else select(MapSystem).where(MapSystem.system_id.in_(ids))
+    return list(db.scalars(q)) if (ids or regions) else []
 
 
 def read_drops(db: Session, job: BulkJob) -> int:
@@ -245,13 +274,13 @@ def read_drops(db: Session, job: BulkJob) -> int:
     among the systems in play (your hubs, the job's destination, where its goods are) the
     one it names, not counting the system the goods are in. Contracts you set by hand are
     left alone. Returns how many it set."""
-    ids = {h.system_id for h in hub_systems(db)}
-    if job.dest_system_id:
-        ids.add(job.dest_system_id)
-    for c in job.live:
-        if c.start_location and c.start_location.system_id:
-            ids.add(c.start_location.system_id)
-    systems = list(db.scalars(select(MapSystem).where(MapSystem.system_id.in_(ids)))) if ids else []
+    systems = known_systems(db)
+    have = {m.system_id for m in systems}
+    extra = {job.dest_system_id} | {c.start_location.system_id for c in job.live
+                                    if c.start_location and c.start_location.system_id}
+    extra = {i for i in extra if i and i not in have}
+    if extra:
+        systems += list(db.scalars(select(MapSystem).where(MapSystem.system_id.in_(extra))))
     n = 0
     for c in job.live:
         if c.drop_manual:
@@ -268,8 +297,15 @@ def read_drops(db: Session, job: BulkJob) -> int:
 def choose_destination(db: Session, job: BulkJob) -> None:
     if job.dest_override:
         return
-    named = hub_in_text(" ".join(filter(None, [job.title or "", job.notes or ""] + [c.title or "" for c in job.live])),
-                        hub_systems(db))
+    text = " ".join(filter(None, [job.title or "", job.notes or ""] + [c.title or "" for c in job.live]))
+    # A system the notes name that isn't where the goods already are ("Bulk to R3W" for goods
+    # in C-N), even if it isn't one of your hubs.
+    here = {c.start_location.system_id for c in job.live if c.start_location and c.start_location.system_id}
+    away = [m for m in systems_named(text, known_systems(db)) if m.system_id not in here]
+    if len(away) == 1:
+        job.dest_system_id = away[0].system_id
+        return
+    named = hub_in_text(text, hub_systems(db))
     if named:
         job.dest_system_id = named.system_id
         return
@@ -304,7 +340,8 @@ def store_items(db: Session, contract_id: int, rows: list[dict]) -> None:
         db.add(ContractItem(record_id=r["record_id"], contract_id=contract_id,
                             type_id=r["type_id"], quantity=qty if qty > 0 else 1,
                             is_included=r.get("is_included", True),
-                            is_bpc=r.get("raw_quantity") == -2))
+                            is_bpc=r.get("raw_quantity") == -2,
+                            is_singleton=r.get("is_singleton")))
 
 
 # ------------------------------------------------------------------ after each sync
@@ -440,14 +477,15 @@ async def after_sync(corp_id: int, token: str) -> None:
         await prices.ensure(set(ISOTOPES))         # fuel is priced at Jita buy
     except Exception as e:  # noqa: BLE001
         log.info("Isotope prices unavailable: %s", e)
-    with session_scope() as db:                    # finished couriers: an estimated cost until you book the trip
+    with session_scope() as db:                    # Hauling v2 Ledger: freeze what just finished
         try:
-            from app.services import haul_pricing
-            haul_pricing.auto_estimate_couriers(db)
-            db.commit()
-        except Exception as e:  # noqa: BLE001 — an estimate must never stop the sync
+            from app.services.hauling_v2 import ledger
+            if ledger.freeze(db):
+                db.commit()
+        except Exception as e:  # noqa: BLE001 — the Ledger must never stop the sync
             db.rollback()
-            log.info("Courier cost estimates unavailable: %s", e)
+            log.info("Ledger freeze skipped: %s", e)
+
 
 def _drop_non_hauls(db: Session, contracts: list[Contract]) -> None:
     """Take contracts that aren't haul requests out of their jobs; delete jobs left empty
@@ -550,7 +588,9 @@ def job_line(db: Session, job: BulkJob) -> str:
     pay = (f"💰 {fmt_isk(job.upfront_isk)} ISK upfront" if job.price_mode == "upfront"
            else "🧾 price after")
     value = f" · {fmt_isk(job.value_isk)} ISK of goods" if job.value_isk else ""
-    return (f"{who}: {n} contract{'s' if n != 1 else ''}, {fmt_m3(job.m3)}, "
+    units = sum(i.quantity for c in job.live for i in c.items if i.is_included)
+    stuff = f", {units:,} items" if units else ""
+    return (f"{who}: {n} contract{'s' if n != 1 else ''}{stuff}, {fmt_m3(job.m3)}, "
             f"{len(ps)} pickup system{'s' if len(ps) != 1 else ''}{value} · {pay}")
 
 
@@ -563,7 +603,16 @@ def _notify_job(db: Session, job: BulkJob, is_new: bool) -> None:
     if not job.waiting or job.last_issued_at < utcnow() - timedelta(days=1):
         return
     dest = db.get(MapSystem, job.dest_system_id) if job.dest_system_id else None
-    body = job_line(db, job) + (f"\n**Nearest hub:** {dest.name}" if dest else "")
+    places = sorted({c.start_location.system_name for c in job.live
+                     if c.start_location and c.start_location.system_name})
+    soon = min((c.date_expired for c in job.waiting if c.date_expired), default=None)
+    body = job_line(db, job)
+    if places:
+        body += "\n**Pickups:** " + ", ".join(places[:6]) + (f" +{len(places) - 6} more…" if len(places) > 6 else "")
+    if dest:
+        body += f"\n**Nearest hub:** {dest.name}"
+    if soon:
+        body += f"\n**First expiry:** {fmt_delta(soon)}"
     url = f"{get_settings().base_url}/contracts/bulk/{job.id}"
     # One message per job; contracts that join later (same issuer, within 2h) update the
     # count via a second ref so a growing job is noticed once more, not per contract.

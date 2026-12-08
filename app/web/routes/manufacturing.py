@@ -14,13 +14,33 @@ from app.models import Location, MapSystem, MfgProject, MfgStructure
 from app.security import require_csrf, require_user
 from datetime import timedelta
 
+from app.services import owner
 from app.services import mfg, sde
 from app.services.industry import GOLD_SLOTS
 from app.services import mfg_calc as calc
 from app.services import mfg_supply as supply
+from app.services import mfg_explain, mfg_handover, mfg_window
 from app.web.templating import flash, render
 
-router = APIRouter(prefix="/industry/manufacturing", dependencies=[Depends(require_user)])
+async def bind_owner(request: Request) -> None:
+    """Builds and tasks belong to the account of whoever is logged in."""
+    from app.services import accounts
+    user = request.session.get("user") or {}
+    aid = user.get("account_id") or ""
+    if not aid and user.get("character_id"):
+        from app.db import SessionLocal
+        with SessionLocal() as db:
+            aid = accounts.ensure(db, int(user["character_id"]))
+            db.commit()
+        request.session["user"] = {**user, "account_id": aid}
+    owner.bind(aid)
+    if aid and not owner._claimed:
+        from app.db import SessionLocal
+        with SessionLocal() as db:
+            owner.claim_legacy(db, aid)
+
+
+router = APIRouter(prefix="/industry/manufacturing", dependencies=[Depends(require_user), Depends(bind_owner)])
 _tasks: set = set()
 BASE = "/industry/manufacturing"
 
@@ -44,6 +64,14 @@ def _float(v) -> float | None:
         return float(str(v).replace(",", "").replace("%", "").strip())
     except (TypeError, ValueError):
         return None
+
+
+def _split_days(vals: dict, form) -> None:
+    """Split-over-days settings: a number of days, or blank / 0 to turn it off."""
+    for k in ("reaction_split_days", "mfg_split_days"):
+        if k in form:
+            v = _float(form.get(k))
+            vals[k] = round(max(0.0, min(v, 30.0)), 2) if v else 0.0
 
 
 def _units(v) -> int | None:
@@ -369,7 +397,7 @@ def _page(loop: asyncio.AbstractEventLoop, request: Request, tab: str, db: Sessi
     row = mfg.draft(db)
     data = mfg.project_data(row)
     ctx["data"] = data
-    ctx["projects"] = list(db.scalars(select(MfgProject).where(MfgProject.is_draft.is_(False))
+    ctx["projects"] = list(db.scalars(select(MfgProject).where(MfgProject.is_draft.is_(False), MfgProject.owner_id == owner.current())
                                       .order_by(MfgProject.updated_at.desc())))
     ctx["stockpiles"] = supply.stockpiles(db)
     ctx["stock_choice"] = supply.stock_choice(data)
@@ -396,6 +424,7 @@ def _page(loop: asyncio.AbstractEventLoop, request: Request, tab: str, db: Sessi
                                  if r.get("kind") == "capital" and r["type_id"] not in skip
                                  and res.sell.get(r["type_id"]) and res.sell[r["type_id"]]["note"] is None), None)
         ctx["money"] = _money(res, data)
+        ctx["cost_x"] = mfg_explain.explain(res, data)
         units: dict[int, int] = {}
         for r in data["rows"]:
             if r.get("enabled", True):
@@ -424,7 +453,16 @@ def _page(loop: asyncio.AbstractEventLoop, request: Request, tab: str, db: Sessi
             {st.type_id for st in res.plan.steps if mfg.is_t2(res.types.get(st.type_id))},
             reserve=bool(s.get("slot_reserve", True)),
             prefer=_prefer(res, data, s))
+        if res.split_cmp and res.split_cmp["changed"]:
+            base = res.split_cmp["base"]
+            ctx["split_base_slots"] = mfg_slots.plan_slots(
+                db, base.plan, base.names, set(data.get("slot_off") or []),
+                {st.type_id for st in base.plan.steps if mfg.is_t2(base.types.get(st.type_id))},
+                reserve=bool(s.get("slot_reserve", True)), prefer=_prefer(base, data, s))
         ctx["buy_list"] = _buy_list(db, res, data, ctx["slots"], s)
+        ctx["handover"] = mfg_handover.plan(db, res, ctx["slots"])
+        for m in ctx["handover"]["moves"]:
+            m["how"] = mfg_handover.how(m)
         _money_market(db, ctx["money"])
         ctx["bp_small"] = _small_jobs(res, int(s.get("reaction_runs") or 250),
                                     {r["type_id"] for r in data["rows"] if r.get("kind") == "capital" and not r.get("bpo")})
@@ -433,6 +471,7 @@ def _page(loop: asyncio.AbstractEventLoop, request: Request, tab: str, db: Sessi
         ctx["plan_view"] = _plan_view(res, ctx["slots"], ctx["build_order"], ctx["hub_cmp"], mfg.recipes(db),
                                       _picks(data, s),
                                       supply.groups_for(db, set(res.plan.buy) | {st.type_id for st in res.plan.steps}))
+        ctx["job_sheet"] = _job_sheet(res, ctx["slots"])
         hub_names = {h.system_id: h.name for h in mfg.hub_systems(db)}
         ctx["where_moved"] = [{"type_id": t, "name": res.names.get(t, str(t)), "hub": hub_names.get(sid, "?")}
                               for t, sid in (res.build_in or {}).items()]
@@ -461,6 +500,15 @@ def _page(loop: asyncio.AbstractEventLoop, request: Request, tab: str, db: Sessi
                             "plan_capital": sum(r.get("plan_capital", 0) for r in where),
                             "plan_hub": next((r["plan"]["name"] for r in where if r["plan"]), None)}
         ctx["money_prod"] = _money_production(res, ctx["slots"], data)
+        # Window build (a hub open only in a short window, e.g. L-A5XP).
+        plan_hubs = [h for h in mfg.hub_systems(db) if h.name in (s.get("planning_hubs") or [])]
+        win_hub = (res.window or {}).get("hub") or (plan_hubs[0].system_id if plan_hubs else None)
+        ctx["window_hubs"] = sorted([h for h in mfg.hub_systems(db) if h.name not in (s.get("super_hubs") or [])], key=lambda h: (h.name not in (s.get("planning_hubs") or []), h.name))
+        ctx["window_hub"] = win_hub
+        ctx["window_cands"] = mfg_window.candidates(res, cmp_rows, win_hub) if win_hub else []
+        ctx["window"] = mfg_window.plan(res, ctx["slots"], ctx.get("handover"), cmp_rows,
+                                        hub_names.get(win_hub, "the window hub"),
+                                        ctx.get("home_label") or "home", coverage=res.coverage) if res.window else None
         stale = supply.unpriced(db, res.all_ids, PRICE_MAX_AGE)
         deep = supply.depth_wanted(db, set(res.before.need) | set(res.plan.buy), s)
         ctx["pricing"] = bool(stale or deep)
@@ -474,20 +522,37 @@ def _page(loop: asyncio.AbstractEventLoop, request: Request, tab: str, db: Sessi
     if res is not None:
         from app.services import mfg_tasks
         proj = next((p for p in ctx["projects"] if p.id == data.get("project_id")), None)
+        scope_ = (proj.id if proj else None, proj.name if proj else mfg_tasks.UNSAVED)
+        mfg_tasks.prune(db)
         buy = [{"type_id": t, "name": res.names.get(t, str(t)), "qty": ctx["buffered"][t]}
                for t, n in sorted(res.plan.buy.items(), key=lambda kv: res.names.get(kv[0], "")) if n > 0]
         bp_missing = [d for d in res.coverage if d["status"] not in ("original", "covered")]
         bp_names = mfg.names(db, {d["blueprint_type_id"] for d in bp_missing})
         bps = [{"type_id": d["blueprint_type_id"], "name": bp_names.get(d["blueprint_type_id"], str(d["blueprint_type_id"])),
                 "qty": d["short_runs"]} for d in bp_missing]
-        mfg_tasks.sync_plan_tasks(db, (proj.name if proj else "Unsaved build"), buy,
+        mfg_tasks.sync_plan_tasks(db, scope_, buy,
                                   res.material_cost + (ctx.get("buffer_isk") or 0), bps)
+        held_at: dict[int, dict[int, int]] = {}
+        for (_w, site_id), d in supply.stock_by_site(db).items():
+            acc = held_at.setdefault(site_id, {})
+            for k, v in d.items():
+                acc[k] = acc.get(k, 0) + v
+        mfg_tasks.sync_move_tasks(db, scope_, [h for h in res.hauls if not h.get("suggest")],
+                                  (ctx.get("handover") or {}).get("moves") or [], held_at)
         db.flush()
-    tasks = list(db.scalars(select(MfgTask).order_by(MfgTask.status.desc(), MfgTask.created_at.desc())))
-    kind_order = {"shop": 0, "bp": 1, "haul": 2}
+    # Tasks belong to the build on screen: another project's (or an emptied list's) stay out of sight.
+    from sqlalchemy import and_, or_
+    from app.services import mfg_tasks as _mt
+    pid = next((p.id for p in ctx["projects"] if p.id == data.get("project_id")), None)
+    # Yours for this build, plus the corp-wide restock tasks (no project).
+    tasks = list(db.scalars(select(MfgTask).where(or_(
+        and_(*_mt.scope(pid)) if data["rows"] else False, MfgTask.project == ""))
+        .order_by(MfgTask.status.desc(), MfgTask.created_at.desc())))
+    kind_order = {"shop": 0, "bp": 1, "haul": 2, "hand": 3}
     ctx["tasks_open"] = sorted((t for t in tasks if t.status == "open"), key=lambda t: kind_order.get(t.kind, 9))
     ctx["tasks_done"] = [t for t in tasks if t.status == "done"][:10]
     ctx["task_items"] = {t.id: json.loads(t.items or "[]") for t in tasks}
+    ctx["local_ship"] = supply.local_ship
     db.commit()
     _refresh_prices(loop, stale)
     if data["rows"] and st.get("blueprints") and ctx.get("res") is not None and deep:
@@ -549,6 +614,7 @@ def _buy_rows(db: Session, res: mfg.Result) -> list[dict]:
                     "used_pct": (100 * stock / res.stock[t]) if stock and res.stock.get(t) else 0,
                     "buy": buy, "price": pr, "made": made,
                     "build": build, "covered": stock + jobs >= need,
+                    "compressed": t in comp_of,
                     "status": "buy" if buy else "build" if build else "stock",
                     "detail": res.price_detail.get(t), "uses": uses,
                     "goes": _goes_into(uses, res.names, groups)})
@@ -847,6 +913,39 @@ def _plan_view(res: mfg.Result, sp, order: list[list[dict]], hub_cmp: dict, rec:
     return {"rows": sorted(rows.values(), key=lambda r: (r["wave"], r["name"])), "groups": grouped,
             "waves": waves, "cards": cards,
             "total": total, "unused": (len(sp.builders) - len(cards)) if sp else 0}
+
+
+def _job_sheet(res: mfg.Result, sp) -> dict:
+    """The manual: for each character, every job to install in the order to start it:
+    item, runs, where, how long, and when it can start (after earlier waves finish)."""
+    where: dict[int, str] = {}
+    njobs: dict[int, int] = {}
+    for st in res.plan.steps:
+        where[st.type_id] = st.facility.name
+        njobs[st.type_id] = njobs.get(st.type_id, 0) + len(st.jobs)
+    seen: dict[int, int] = {}
+    people = []
+    for b in (sp.builders if sp else []):
+        if not b.jobs:
+            continue
+        lines = []
+        for j in sorted(b.jobs, key=lambda j: (j["start"], j["name"])):
+            seen[j["type_id"]] = seen.get(j["type_id"], 0) + 1
+            lines.append({"type_id": j["type_id"], "name": j["name"], "runs": j["runs"],
+                          "activity": j["activity"], "where": where.get(j["type_id"], ""),
+                          "seconds": j["seconds"], "start": j["start"], "end": j["end"],
+                          "nth": seen[j["type_id"]], "of": njobs.get(j["type_id"], 1)})
+        people.append({"id": b.character.character_id, "name": b.character.name, "home": b.home,
+                       "jobs": lines, "runs": sum(l["runs"] for l in lines)})
+    for pe in people:
+        text = [pe["name"]]
+        for n, l in enumerate(pe["jobs"], 1):
+            part = f" (job {l['nth']} of {l['of']})" if l["of"] > 1 else ""
+            text.append(f"{n}. {'React' if l['activity'] == 'reaction' else 'Build'} {l['name']}: {l['runs']:,} run"
+                        f"{'s' if l['runs'] != 1 else ''}{part} at {l['where']}")
+        pe["text"] = "\n".join(text)
+    return {"people": people, "count": sum(len(pe["jobs"]) for pe in people), "text": "\n\n".join(pe["text"] for pe in people),
+            "unassigned": list(sp.unassigned) if sp else []}
 
 
 COMMON_BUY_SWITCHES = 3        # switched to buy by hand this often = "you usually buy this"
@@ -1242,45 +1341,14 @@ def hide_hauls(request: Request, csrf: str = Form(""), hidden: str = Form("1"),
     return _back(request, anchor="haul")
 
 
-@router.post("/tasks/haul")
-def create_haul_tasks(request: Request, csrf: str = Form(""), db: Session = Depends(get_db)):
-    """One haul task per place to haul from, for the build as it stands."""
-    from app.models import MfgTask
-    require_csrf(request, csrf)
-    data = mfg.project_data(mfg.draft(db))
-    res = mfg.compute(db, data) if data["rows"] else None
-    if not res or not res.hauls:
-        flash(request, "Nothing to haul for this build.", "error")
-        return _back(request, anchor="haul")
-    held: dict[int, dict[int, int]] = {}                 # what each destination holds now
-    for (_w, st), d in supply.stock_by_site(db).items():
-        acc = held.setdefault(st, {})
-        for k, v in d.items():
-            acc[k] = acc.get(k, 0) + v
-    proj = db.get(MfgProject, data.get("project_id")) if data.get("project_id") else None
-    for h in res.hauls:
-        how = f" ({h['ship'].lower()})" if h.get("how") == "local" else " (jump freighter)"
-        when = " after reacting" if h.get("stage") == "after" else ""
-        here = held.get(h["to_site"], {})
-        db.add(MfgTask(kind="haul", title=f"Haul {len(h['items'])} item type{'s' if len(h['items']) != 1 else ''} to {h['to_label']}{how}{when}"[:200],
-                       from_label=h["label"][:200], from_system=h["system"][:64], to_label=h["to_label"][:200],
-                       to_system=(h.get("to_system") or "")[:64], volume=h["m3"], value=h["value"],
-                       items=json.dumps([{"type_id": r["type_id"], "name": r["name"], "qty": r["qty"]}
-                                         for r in h["items"]]),
-                       project=(proj.name if proj else "Unsaved build")[:120], created_at=utcnow(),
-                       to_site_id=h["to_site"],
-                       baseline=json.dumps({str(r["type_id"]): here.get(r["type_id"], 0) for r in h["items"]})))
-    db.commit()
-    flash(request, f"Added {len(res.hauls)} haul task{'s' if len(res.hauls) != 1 else ''}.")
-    return _back(request)
-
-
 @router.post("/tasks-clear")
 def clear_all_tasks(request: Request, csrf: str = Form(""), db: Session = Depends(get_db)):
     """Clear every open task at once (override)."""
     from app.services import mfg_tasks
     require_csrf(request, csrf)
-    n = mfg_tasks.clear_all(db)
+    data = mfg.project_data(mfg.draft(db))
+    proj = _mine(db, data.get("project_id"))
+    n = mfg_tasks.clear_all(db, proj.id if proj else None)
     db.commit()
     if not n:
         flash(request, "No open tasks.", "error")
@@ -1293,7 +1361,7 @@ def edit_task(request: Request, tid: int, csrf: str = Form(""), action: str = Fo
     from app.models import MfgTask
     require_csrf(request, csrf)
     t = db.get(MfgTask, tid)
-    if t is None:
+    if t is None or (t.project != "" and t.owner_id != owner.current()):
         raise HTTPException(404)
     if action == "delete":
         db.delete(t)
@@ -1376,6 +1444,51 @@ def set_planning_hub(request: Request, csrf: str = Form(""), name: str = Form(""
     return _back(request, "settings", "hubs")
 
 
+@router.post("/hubs/supers")
+def set_super_hub(request: Request, csrf: str = Form(""), name: str = Form(""), on: str = Form(""),
+                  db: Session = Depends(get_db)):
+    """Mark a hub as where supercarriers and titans are built (the final hull only)."""
+    require_csrf(request, csrf)
+    # The alliance has one place for them: switching one on switches any other off.
+    mfg.save_settings(db, {"super_hubs": [name] if on == "1" and name else []})
+    db.commit()
+    return _back(request, "settings", "hubs")
+
+
+@router.post("/window")
+async def set_window(request: Request, db: Session = Depends(get_db)):
+    """Window build: hub, opening time and the items that run there (or switch it off)."""
+    form = await request.form()
+    require_csrf(request, form.get("csrf", ""))
+    row = mfg.draft(db)
+    data = mfg.project_data(row)
+    action = form.get("action", "save")
+    if action == "off":
+        data["window"] = {}
+    else:
+        w = dict(data.get("window") or {})
+        hub = form.get("hub", "")
+        if hub.isdigit():
+            if w.get("hub") and int(hub) != int(w["hub"]):
+                w["items"] = []
+            w["hub"] = int(hub)
+        if "at" in form:
+            w["at"] = (form.get("at") or "").strip()
+        if action == "items":
+            w["items"] = sorted({int(x) for x in form.getlist("item") if str(x).isdigit()})
+        elif action in ("top", "top1", "all"):
+            res = mfg.compute(db, {**data, "window": {}})
+            fin = {st.type_id for st in res.before.steps if st.row is not None}
+            mf = [st for st in res.before.steps if st.recipe.activity == "manufacturing"]
+            pick = {st.type_id for st in mf if st.type_id in fin or (action == "top1" and st.depth <= 1)
+                    or action == "all"}
+            w["items"] = sorted(pick)
+        data["window"] = w
+    mfg.save_project_data(row, data)
+    db.commit()
+    return _back(request, anchor="window")
+
+
 @router.post("/build-in/reset")
 def reset_build_in(request: Request, csrf: str = Form(""), db: Session = Depends(get_db)):
     """Undo every move: everything is built in the default hub again."""
@@ -1397,6 +1510,9 @@ def set_build_in(request: Request, csrf: str = Form(""), type_id: int = Form(0),
     data = mfg.project_data(row)
     moves = dict(data.get("build_in") or {})
     if system_id.isdigit():
+        sup = {h.system_id for h in mfg.hub_systems(db) if h.name in (mfg.settings(db).get("super_hubs") or [])}
+        if int(system_id) in sup and not mfg.is_super(db, type_id):
+            return _back(request, anchor="plan")      # only supers and titans may go to the alliance hub
         moves[str(type_id)] = int(system_id)
     else:
         moves[str(type_id)] = 0            # "stay in the default hub": a choice, so nothing auto-moves it
@@ -1463,6 +1579,31 @@ def add_note(request: Request, csrf: str = Form(""), kind: str = Form(""), type_
     return _back(request, anchor="sell" if kind == "sell" else "blueprints")
 
 
+@router.post("/note/undo")
+def undo_note(request: Request, csrf: str = Form(""), kind: str = Form(""), type_id: int = Form(0),
+              db: Session = Depends(get_db)):
+    """Take back the newest hand-set price, so the one before it (or the market) counts again."""
+    require_csrf(request, csrf)
+    hist = supply.history(db, kind, type_id, 1)
+    if hist:
+        db.delete(hist[0])
+        db.commit()
+    return _back(request, "prices", "price-hand")
+
+
+@router.post("/note/purge")
+def purge_note(request: Request, csrf: str = Form(""), kind: str = Form(""), type_id: int = Form(0),
+               db: Session = Depends(get_db)):
+    """Delete every hand-set price (and its history) for one item."""
+    require_csrf(request, csrf)
+    from sqlalchemy import delete
+    from app.models import MfgPriceNote
+    if kind in ("sell", "bpc") and type_id:
+        db.execute(delete(MfgPriceNote).where(MfgPriceNote.kind == kind, MfgPriceNote.type_id == type_id))
+        db.commit()
+    return _back(request, "prices", "price-hand")
+
+
 @router.post("/prices/refresh")
 async def refresh_prices(request: Request, db: Session = Depends(get_db)):
     form = await request.form()
@@ -1486,12 +1627,21 @@ BUILD_KEYS = ("rows", "buy", "overrides", "project_id", "price_skip", "slot_off"
               "tasks", "assign")
 
 
+def _mine(db: Session, pid) -> MfgProject | None:
+    """A saved project, only if it's yours."""
+    p = db.get(MfgProject, int(pid)) if pid else None
+    return p if p is not None and p.owner_id == owner.current() else None
+
+
 @router.post("/clear")
 def clear(request: Request, csrf: str = Form(""), db: Session = Depends(get_db)):
     """New build: empty the build list and what belongs to it; keep your choices."""
     require_csrf(request, csrf)
+    from app.services import mfg_tasks
     row = mfg.draft(db)
     data = mfg.project_data(row)
+    cur = _mine(db, data.get("project_id"))
+    mfg_tasks.clear_all(db, cur.id if cur else None, "build cleared")
     for k in BUILD_KEYS:
         data.pop(k, None)
     data.update(rows=[], buy=[], overrides={})
@@ -1524,9 +1674,12 @@ def save_project(request: Request, csrf: str = Form(""), name: str = Form(""),
                  db: Session = Depends(get_db)):
     require_csrf(request, csrf)
     d = mfg.draft(db)
-    target = db.get(MfgProject, project_id) if project_id else None
-    if target is None or target.is_draft:
-        target = MfgProject(name=(name.strip() or "Untitled build")[:120], created_at=utcnow())
+    from app.services import mfg_tasks
+    target = _mine(db, project_id)
+    fresh = target is None or target.is_draft
+    if fresh:
+        target = MfgProject(name=(name.strip() or "Untitled build")[:120], created_at=utcnow(),
+                            owner_id=owner.current())
         db.add(target)
     else:
         target.name = (name.strip() or target.name)[:120]
@@ -1534,6 +1687,10 @@ def save_project(request: Request, csrf: str = Form(""), name: str = Form(""),
     target.data = d.data
     target.updated_at = utcnow()
     db.flush()
+    if fresh:
+        mfg_tasks.adopt_unsaved(db, target.id, target.name)
+    else:
+        mfg_tasks.rename(db, target.id, target.name)
     data = mfg.project_data(d)
     data["project_id"] = target.id
     mfg.save_project_data(d, data)
@@ -1545,7 +1702,7 @@ def save_project(request: Request, csrf: str = Form(""), name: str = Form(""),
 @router.post("/projects/{pid}/load")
 def load_project(request: Request, pid: int, csrf: str = Form(""), db: Session = Depends(get_db)):
     require_csrf(request, csrf)
-    p = db.get(MfgProject, pid)
+    p = _mine(db, pid)
     if p is None or p.is_draft:
         raise HTTPException(404)
     d = mfg.draft(db)
@@ -1560,8 +1717,11 @@ def load_project(request: Request, pid: int, csrf: str = Form(""), db: Session =
 @router.post("/projects/{pid}/delete")
 def delete_project(request: Request, pid: int, csrf: str = Form(""), db: Session = Depends(get_db)):
     require_csrf(request, csrf)
-    p = db.get(MfgProject, pid)
+    p = _mine(db, pid)
     if p is not None and not p.is_draft:
+        from app.models import MfgTask
+        for t in db.scalars(select(MfgTask).where(MfgTask.project_id == p.id, MfgTask.owner_id == owner.current())):
+            db.delete(t)
         db.delete(p)
         db.commit()
         flash(request, f"Deleted “{p.name}”.")
@@ -1584,6 +1744,7 @@ async def save_settings(request: Request, db: Session = Depends(get_db)):
     vals["te"] = min(vals.get("te", 20), 20)
     vals["capital_te"] = min(vals.get("capital_te", 0), 20)
     vals["reaction_runs"] = max(1, vals.get("reaction_runs", 250))
+    _split_days(vals, form)
     if "slot_reserve_shown" in form:
         vals["slot_reserve"] = form.get("slot_reserve") == "1"
     hubs = [h.strip() for h in str(form.get("hubs", "")).replace(",", "\n").splitlines() if h.strip()]
@@ -1704,6 +1865,7 @@ async def save_price_settings(request: Request, db: Session = Depends(get_db)):
             vals[k] = str(form.get(k)) == "1"
     if "reaction_runs" in form and _int(form.get("reaction_runs")):
         vals["reaction_runs"] = max(1, min(_int(form.get("reaction_runs")), 10000))
+    _split_days(vals, form)
     mfg.save_settings(db, vals)
     db.commit()
     if not bad:
@@ -1765,6 +1927,8 @@ async def edit_structure(request: Request, sid: int, db: Session = Depends(get_d
         for k in ("me_rig", "te_rig"):
             if form.get(k) in calc.RIGS:
                 setattr(row, k, str(form.get(k)))
+        if form.get("research_rig") in calc.RESEARCH_RIGS:
+            row.research_rig = str(form.get("research_rig"))
         fams = form.getlist("families")
         row.rig_families = json.dumps(sorted(fams)) if fams or form.get("families_sent") else row.rig_families
     db.commit()

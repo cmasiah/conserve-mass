@@ -46,9 +46,9 @@ def test_home_summary_counts(db):
     i = d["industry"]
     assert (i.ready_jobs, i.active_jobs) == (2, 1)
     texts = " | ".join(a.text for a in d["attention"])
-    assert "Spammer was auto-muted" in texts
-    assert "Lapsed needs re-linking" in texts
-    assert "502: bad gateway" in texts
+    assert "Spammer · auto-muted" in texts
+    assert "Lapsed · re-link login" in texts
+    assert "Sync error · corp_contracts:98000001" in texts          # the error text itself lives on System
     assert "9.9.9" not in texts          # an update shows as the slide-down banner instead
     assert "Discord" not in texts
 
@@ -57,7 +57,7 @@ def test_home_empty_database(db):
     from app.services import home
     d = home.build(db, bot_configured=False, bot_ready=False, update_available=False, latest=None)
     assert d["hauling"].outstanding == 0 and d["industry"].characters == 0
-    assert [a.text for a in d["attention"]] == ["Discord isn't configured; alerts are queuing"]
+    assert [a.text for a in d["attention"]] == ["Discord off · alerts queuing"]
 
 
 def test_home_widgets(db):
@@ -114,8 +114,8 @@ def test_home_widgets(db):
     bob_row = next(r for r in d["queues"] if r["character"].name == "Busy Bob")
     assert bob_row["level"] == "bad" and bob_row["heat"]["level"] == "extreme"
     texts = [a.text for a in d["attention"]]
-    assert any("Busy Bob's skill queue ends in" in t for t in texts)
-    assert any("Idle Ivy's skill queue is empty" in t for t in texts)
+    assert any("Busy Bob · queue ends in" in t for t in texts)
+    assert any("Idle Ivy · queue empty" in t for t in texts)
     from app.services.industry import character_overview
     bob = next(r for r in character_overview(db) if r.character.name == "Busy Bob")
     assert bob.queued == {"Mass Production": 5}              # queued levels feed the Slots pips

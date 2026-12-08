@@ -9,7 +9,7 @@ APP_NAME = "Conserve Mass Ops"
 # Set by hand only for a release (0.7.0, 0.8.0 ...). Beta builds number themselves from
 # it: each merge into beta is the next patch (0.7.1, 0.7.2 ...), worked out by CI and
 # baked into the image as APP_BUILD_VERSION.
-APP_VERSION = "0.9.0"
+APP_VERSION = "0.10.0"
 APP_VERSION = os.environ.get("APP_BUILD_VERSION", "").strip() or APP_VERSION
 
 
@@ -36,6 +36,7 @@ class Settings(BaseSettings):
     contract_poll_seconds: int = 60
     expiry_warning_hours: int = 24
     backup_keep_days: int = 14
+    img_cache_mb: int = 64          # most disk the icon cache may use
     log_level: str = "INFO"
 
     # GitHub repo checked for new versions (owner/name).
@@ -48,6 +49,15 @@ class Settings(BaseSettings):
     digest_threshold: int = 3
     # Hard cap on Discord messages per hour; anything beyond waits and gets digested.
     discord_max_messages_per_hour: int = 30
+    discord_freight_public: bool = False     # let anyone, not just the owner, use /freight and /freight_bulk
+    # Hauling v2 linking: customers prove their EVE character to the bot on a public page.
+    # A second EVE application with NO scopes, and the public address that page is reached at
+    # (a tunnel that exposes /link only). All three empty = linking is off.
+    link_client_id: str = ""
+    link_client_secret: str = ""
+    link_base_url: str = ""
+    # Janice (janice.e-351.com): lets /freight_bulk take a pasted appraisal link. Needs a key from its developer; empty = off.
+    janice_api_key: str = ""
     # New location lookups per sync (each unknown structure is one ESI call).
     max_location_lookups_per_sync: int = 25
 
@@ -92,6 +102,24 @@ class Settings(BaseSettings):
     @property
     def sso_callback_url(self) -> str:
         return f"{self.base_url}/auth/callback"
+
+    @property
+    def link_ready(self) -> bool:
+        return bool(self.link_client_id and self.link_client_secret and self.link_base_url)
+
+    @property
+    def link_root(self) -> str:
+        """LINK_BASE_URL as the bare address (scheme and host only). The link page always
+        lives at /link under it, so a path pasted on the end (the page's own address, or the
+        callback's) is dropped; kept, it would hand out an address that doesn't exist."""
+        from urllib.parse import urlparse
+        raw = self.link_base_url.strip().strip('"\'')
+        u = urlparse(raw)
+        return f"{u.scheme}://{u.netloc}" if u.scheme and u.netloc else raw.rstrip("/")
+
+    @property
+    def link_callback_url(self) -> str:
+        return f"{self.link_root}/link/callback"
 
     @property
     def user_agent(self) -> str:

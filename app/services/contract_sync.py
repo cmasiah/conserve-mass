@@ -147,6 +147,10 @@ def _summary(c: Contract) -> str:
         lines.append(f"**Expires:** {fmt_delta(c.date_expired)}")
     if c.deadline:
         lines.append(f"**Deliver by:** {fmt_delta(c.deadline)}")
+    if c.volume_m3 and c.reward_isk:
+        lines.append(f"**Pays:** {fmt_isk(c.reward_isk / c.volume_m3)} ISK/m³")
+    if c.volume_m3 and c.collateral_isk and c.status == "outstanding":
+        lines.append(f"**Collateral per m³:** {fmt_isk(c.collateral_isk / c.volume_m3)} ISK")
     if c.customer:
         delivered = sum(1 for k in c.customer.contracts
                         if k.status in FINISHED and k.type == "courier")
@@ -166,8 +170,9 @@ def _alert(db: Session, c: Contract, kind: str, title: str) -> None:
 
 def _inbox_alert(db: Session, r: ApplyResult) -> None:
     """A new item exchange nobody has taken into a job (requester not on the bulk list, or paid)
-    waits in the Hauls inbox: say so once per issuer per hour, so a batch is one ping."""
-    from app.services import bulk
+    waits in the Contracts inbox. It's parked until the sync has read its items, then one DM
+    per sender says what's in it (inbox_alerts.flush)."""
+    from app.services import bulk, inbox_alerts
     c = r.contract
     if not r.is_new or c.status != "outstanding" or (c.date_expired and c.date_expired <= utcnow()):
         return
@@ -177,12 +182,9 @@ def _inbox_alert(db: Session, r: ApplyResult) -> None:
         return
     if bulk.is_haul(c, c.corporation_id, bulk._allowed(db)):
         return                                   # goes straight into a job: that alert covers it
-    who = c.from_name
-    enqueue(db, ref=f"inbox:{c.issuer_id}:{utcnow():%Y%m%d%H}", kind="inbox_contract",
-            title="📥 New contract in your Hauls inbox",
-            body=f"**From:** {who}\n**Note:** {c.title or '—'}\nNot from a requester on your bulk list: open Hauls › Inbox to take it in.",
-            url=f"{get_settings().base_url}/contracts?view=inbox", line=f"Inbox: contract from {who}",
-            subject_id=c.issuer_id)
+    from app.services import prefs
+    if prefs.is_enabled(db, "inbox_contract"):
+        inbox_alerts.remember(db, c.contract_id)
 
 
 def _queue_alerts(db: Session, r: ApplyResult) -> None:
@@ -232,7 +234,7 @@ def detect_spam(db: Session, issuer_ids: set[int]) -> list[Customer]:
                       f"about them. {dropped} pending alert(s) were dropped.\n\n"
                       f"Review on their customer page to unmute or block. "
                       f"Reject the contracts in-game if they're junk."),
-                url=f"{s.base_url}/customers/{issuer_id}")
+                url=f"{s.base_url}/hauling-v2/ledger?customer={issuer_id}#customers")
         flagged.append(cust)
     return flagged
 
@@ -398,3 +400,8 @@ async def sync_corporation_contracts() -> None:
         await bulk.after_sync(corp_id, token)
     except Exception:  # noqa: BLE001 — never let bulk processing break courier sync
         log.exception("Bulk job processing failed")
+    try:
+        from app.services import inbox_alerts
+        await inbox_alerts.flush(corp_id, token)
+    except Exception:  # noqa: BLE001 — a missing detail must never stop the sync
+        log.exception("Inbox alerts failed")

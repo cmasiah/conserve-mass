@@ -21,6 +21,7 @@ from app.models import (AdjustedPrice, CostIndex, IndustryJob, Location, MapSyst
 from app.services import memo
 from app.services import mfg_calc as calc
 from app.services import mfg_supply as supply
+from app.services import owner
 from app.services.jump import _get_json, _set_json
 
 log = logging.getLogger(__name__)
@@ -64,8 +65,20 @@ DEFAULTS = {
     "alchemy_yield": 50.0,             # % reprocessing yield on unrefined reaction products
     "auto_compressed_gas": True,       # buy gas compressed wherever that's cheaper
     "auto_unrefined": False,           # make reaction products the unrefined way where cheaper
+    # Split jobs so none runs longer than this many days (0 = off): the runs are spread evenly
+    # over more jobs. Needs free slots; costs a little in rounding (shown on the build).
+    "reaction_split_days": 0.0,
+    "mfg_split_days": 0.0,
     "planning_hubs": [],               # hubs open only in a monthly window: compared, not built in
+    # Hubs the alliance makes you build supercarriers and titans in: the final hull's install
+    # job runs there (its cost index); every component and part stays in your other hubs.
+    "super_hubs": ["6F-H3W"],
 }
+SUPER_GROUPS = {"Supercarrier", "Titan"}
+
+
+def is_super(db: Session, type_id: int) -> bool:
+    return supply.groups_for(db, {type_id}).get(type_id) in SUPER_GROUPS
 INDUSTRY_STRUCTURES = tuple(calc.STRUCTURES)    # Raitaru, Azbel, Sotiyo, Athanor, Tatara
 CAPITAL_HULL_GROUPS = {"Carrier", "Dreadnought", "Lancer Dreadnought", "Force Auxiliary",
                        "Supercarrier", "Titan", "Capital Industrial Ship", "Freighter"}
@@ -107,6 +120,8 @@ def settings(db: Session) -> dict:
     s["markets"] = [dict(m, name="Fountain") if m.get("name") == "FTN" else m for m in s["markets"]]
     if s.get("sell_market") == "FTN":
         s["sell_market"] = "Fountain"
+    # A Supers/Titans hub is always a hub, even in settings saved before it existed.
+    s["hubs"] = list(s["hubs"]) + [n for n in (s.get("super_hubs") or []) if n not in s["hubs"]]
     return s
 
 
@@ -124,6 +139,24 @@ def _groups(db: Session) -> dict[int, tuple[str, int]]:
         _CACHE["groups"] = {g.group_id: (g.name, g.category_id) for g in db.scalars(select(SdeGroup))}
         _CACHE["cats"] = {c.category_id: c.name for c in db.scalars(select(SdeCategory))}
     return _CACHE["groups"]
+
+
+def group_names(db: Session) -> dict[int, str]:
+    """Every item group's name. Static data: read once, kept until the next import
+    (sde.py clears the caches), so pages don't re-read the table. Do not mutate."""
+    if "group_names" not in _CACHE:
+        names = {gid: name for gid, (name, _cat) in _groups(db).items()}
+        if not names:               # nothing imported yet: don't remember an empty answer
+            _CACHE.pop("groups", None)
+            _CACHE.pop("cats", None)
+            return names
+        _CACHE["group_names"] = names
+    return _CACHE["group_names"]
+
+
+def category_names(db: Session) -> dict[int, str]:
+    """Every item category's name, cached with group_names. Do not mutate."""
+    return _CACHE["cats"] if group_names(db) else {}
 
 
 def _cat_name(db: Session, cid: int | None) -> str:
@@ -442,7 +475,7 @@ def buffered(qty: int, pct: float, rule: str = "gentle") -> int:
         return qty
     v = qty * (1 + max(0.0, pct) / 100)
     if v < 10:
-        return max(qty, math.ceil(v))
+        return max(qty, math.ceil(v - 1e-9))     # 5 x 1.2 must stay 6, not drift to 7
     return max(qty, _step_up(v, STEPS_125 if rule == "125" else GENTLE_STEPS))
 
 
@@ -679,12 +712,14 @@ def facility(db: Session, system: MapSystem | None, activity: str, fam: str) -> 
     act_key = "reaction" if activity == "reaction" else "manufacturing"
     row = pinned(db, system.system_id, act_key) if system else None
     band = calc.security_band(system.security if system else None, system.system_id if system else None)
-    idx, _src = cost_index(db, system.system_id, act_key) if system else (0.0, "missing")
+    idx, src = cost_index(db, system.system_id, act_key) if system else (0.0, "missing")
+    sname = system.name if system else ""
     if row is None:
         return calc.Facility("NPC", band, "none", "none", False, 0.0, idx, calc.SCC_SURCHARGE,
-                             name="no structure pinned")
+                             name="no structure pinned", system=sname, index_src=src)
     return calc.Facility(structure_kind(db, row) or "NPC", band, row.me_rig, row.te_rig,
-                         fam in families(row), row.tax, idx, calc.SCC_SURCHARGE, name=row.name)
+                         fam in families(row), row.tax, idx, calc.SCC_SURCHARGE, name=row.name,
+                         system=sname, index_src=src)
 
 
 # ------------------------------------------------------------------ public ESI data
@@ -757,9 +792,10 @@ def adjusted_prices(db: Session, ids) -> dict[int, float]:
 # ------------------------------------------------------------------ projects
 
 def draft(db: Session) -> MfgProject:
-    row = db.scalar(select(MfgProject).where(MfgProject.is_draft.is_(True)))
+    me = owner.current()
+    row = db.scalar(select(MfgProject).where(MfgProject.is_draft.is_(True), MfgProject.owner_id == me))
     if row is None:
-        row = MfgProject(name="Unsaved build", data=json.dumps({"rows": []}), is_draft=True,
+        row = MfgProject(name="Unsaved build", data=json.dumps({"rows": []}), is_draft=True, owner_id=me,
                          created_at=utcnow(), updated_at=utcnow())
         db.add(row)
         db.flush()
@@ -835,6 +871,9 @@ class Result:
     build_in: dict = None              # {product: system id} items moved to another hub
     hangar_leads: dict = None          # {product: [who holds its materials where]}
     auto_in: set = None                # moved by itself because someone holds the materials there
+    item_site: dict = None             # {product: structure} for items built away from the build structure
+    window: dict = None                # the window build, if one is set (see window_of)
+    split_cmp: dict = None             # splitting jobs vs not (see split_compare)
 
     @property
     def total(self) -> float:
@@ -939,10 +978,71 @@ def hangar_leads(db: Session, steps, price: dict[int, float], finals: set[int]) 
     return out
 
 
+def window_of(data: dict) -> dict | None:
+    """The build's window plan: {"hub": system id, "items": [product ids], "at": ISO time or ""}.
+    Items listed run in the window hub; everything under them is built as usual."""
+    w = data.get("window") or {}
+    try:
+        hub = int(w.get("hub") or 0)
+    except (TypeError, ValueError):
+        hub = 0
+    if not hub:
+        return None
+    return {"hub": hub, "items": [int(x) for x in w.get("items") or []], "at": w.get("at") or "",
+            "on": bool(w.get("items"))}
+
+
 def compute(db: Session, data: dict) -> Result:
     """The build, costed. With "auto unrefined" on, a first pass finds the reaction products
     that are cheaper the unrefined way and the build is planned with those (unless you
     picked the normal route for them)."""
+    res = _compute_alch(db, data)
+    s = settings(db)
+    if (s.get("reaction_split_days") or s.get("mfg_split_days")) and not data.get("_nosplit"):
+        res.split_cmp = split_compare(res, _compute_alch(db, {**data, "_nosplit": True}))
+    return res
+
+
+def _longest(plan: calc.Plan, activity: str | None = None) -> float:
+    return max((calc.job_time(st.recipe.time, r, st.recipe.activity, st.te, st.facility)
+                for st in plan.steps for r in st.jobs
+                if activity is None or st.recipe.activity == activity), default=0.0)
+
+
+def split_compare(res: "Result", base: "Result") -> dict:
+    """What splitting jobs does against the same build left as it was: more jobs, shorter
+    ones, and what the extra rounding costs in materials and profit."""
+    jobs = lambda r, a: sum(len(st.jobs) for st in r.before.steps if st.recipe.activity == a)
+    out = {"jobs": {a: (jobs(base, a), jobs(res, a)) for a in ("reaction", "manufacturing")},
+           "longest": {a: (_longest(base.before, a), _longest(res.before, a)) for a in ("reaction", "manufacturing")},
+           "materials": (base.material_cost_before, res.material_cost_before),
+           "cost": (base.total_before, res.total_before),
+           "profit": (base.profit, res.profit),
+           "base": base}
+    out["extra"] = res.total_before - base.total_before
+    # Where the extra rounding lands: per item, the materials bought for the split jobs vs the unsplit ones.
+    b_steps = {st.type_id: st for st in base.before.steps}
+    rows = []
+    for st in res.before.steps:
+        b = b_steps.get(st.type_id)
+        if b is None or len(b.jobs) == len(st.jobs):
+            continue
+        extra = sum(res.price.get(m, 0.0) * (q - b.materials.get(m, 0)) for m, q in st.materials.items())
+        rows.append({"type_id": st.type_id, "name": res.names.get(st.type_id, str(st.type_id)),
+                     "activity": st.recipe.activity, "jobs": (len(b.jobs), len(st.jobs)),
+                     "longest": (max((calc.job_time(b.recipe.time, r, b.recipe.activity, b.te, b.facility) for r in b.jobs), default=0.0),
+                                 max((calc.job_time(st.recipe.time, r, st.recipe.activity, st.te, st.facility) for r in st.jobs), default=0.0)),
+                     "extra": extra})
+    out["rows"] = sorted(rows, key=lambda r: -r["extra"])
+    out["changed"] = out["jobs"]["reaction"][0] != out["jobs"]["reaction"][1] or \
+        out["jobs"]["manufacturing"][0] != out["jobs"]["manufacturing"][1]
+    p0, p1 = out["profit"]
+    out["turned_loss"] = p0 is not None and p1 is not None and p0 >= 0 > p1
+    out["is_loss"] = p1 is not None and p1 < 0
+    return out
+
+
+def _compute_alch(db: Session, data: dict) -> "Result":
     s = settings(db)
     if not s.get("auto_unrefined"):
         return _compute(db, data)
@@ -973,9 +1073,28 @@ def _compute(db: Session, data: dict) -> Result:
     # hubs (a monthly window) are compared but never built in.
     plan_only = {h.system_id for h in hub_systems(db) if h.name in (s.get("planning_hubs") or [])}
     hub_by_id = {h.system_id: h for h in hub_systems(db)}
-    finals = {r["type_id"] for r in data["rows"]}          # what you're building stays home
+    finals = {r["type_id"] for r in data["rows"]}          # never moved by itself (you can move it)
     build_in = {int(k): int(v) for k, v in (data.get("build_in") or {}).items()
-                if int(v) in hub_by_id and int(v) not in plan_only and int(k) not in finals}
+                if int(v) in hub_by_id and int(v) not in plan_only}
+    sup_now = {h.system_id for h in hub_systems(db) if h.name in (s.get("super_hubs") or [])}
+    if sup_now:
+        sg = supply.groups_for(db, set(build_in))
+        build_in = {t: v for t, v in build_in.items() if v not in sup_now or sg.get(t) in SUPER_GROUPS}
+    # Supers and titans: only the final hull's install job runs in the alliance's hub (unless
+    # you moved it yourself); components, parts and reactions stay in your other hubs.
+    super_ids = {h.system_id for h in hub_systems(db) if h.name in (s.get("super_hubs") or [])
+                 and h.system_id not in plan_only}
+    if super_ids:
+        fgroups = supply.groups_for(db, finals)
+        target = next(h.system_id for h in hub_systems(db) if h.system_id in super_ids)
+        for t in finals:
+            if fgroups.get(t) in SUPER_GROUPS and str(t) not in (data.get("build_in") or {}):
+                build_in[t] = target
+    # Window build: the items picked run in the window hub (a planning-only hub included).
+    win = window_of(data)
+    if win and win["hub"] in hub_by_id:
+        for t in win["items"]:
+            build_in[t] = win["hub"]
     bp_type = {r.blueprint_type_id: t for t, r in rec.items()}
 
     def facility_for(recipe: calc.Recipe) -> calc.Facility:
@@ -1016,7 +1135,9 @@ def _compute(db: Session, data: dict) -> Result:
     never = {t for t in seen if t in rec and t not in always and supply.rule_hit(
         s.get("never_build") or [], t, groups.get(t, ""), tinfo0[t].name if t in tinfo0 else "")}
     args = dict(buy=(set(data["buy"]) | never) - always, default=calc.Settings(s["me"], s["te"]),
-                reaction_runs=s["reaction_runs"])
+                reaction_runs=s["reaction_runs"],
+                split_days=None if data.get("_nosplit") else
+                {"reaction": float(s.get("reaction_split_days") or 0), "manufacturing": float(s.get("mfg_split_days") or 0)})
     before = calc.plan(rows, rec, over, facility_for, adjusted, price, **args)
     # Who already holds the materials where a hub can build: that character builds it, and
     # the item is built in their hub unless you picked a place yourself (or moved it back).
@@ -1025,8 +1146,9 @@ def _compute(db: Session, data: dict) -> Result:
     default_sys = m_hub.system_id if m_hub else None
     for t, cands in leads.items():
         top = cands[0]
-        if (str(t) not in (data.get("build_in") or {}) and top["system_id"] != default_sys
-                and top["system_id"] in hub_by_id and top["system_id"] not in plan_only):
+        if (str(t) not in (data.get("build_in") or {}) and t not in build_in and top["system_id"] != default_sys
+                and top["system_id"] in hub_by_id and top["system_id"] not in plan_only
+                and top["system_id"] not in super_ids):
             build_in[t] = top["system_id"]
             auto_in.add(t)
     if auto_in:
@@ -1073,6 +1195,15 @@ def _compute(db: Session, data: dict) -> Result:
         seen_w = set()
         site_warn = [w for w in site_warn if (k := (w["system"], w["what"])) not in seen_w and not seen_w.add(k)]
     hauling = bool(site and data.get("haul", True))
+    # The structures your hubs build in are always yours to haul between, whatever the
+    # "haul from other stockpiles" switch says: picking another build hub never hides them.
+    hub_sites = set()
+    if site:
+        for h in hub_by_id.values():
+            for act in ("manufacturing", "reaction"):
+                row = pinned(db, h.system_id, act)
+                if row is not None and row.structure_id:
+                    hub_sites.add(row.structure_id)
     rsite = rsite if rsite and rsite != site else None
     homes = {site, rsite, *item_site.values()} - {None}
     on_hand: dict[int, int] = {}
@@ -1099,10 +1230,11 @@ def _compute(db: Session, data: dict) -> Result:
         if site:
             at_home[site][t] = at_home[site].get(t, 0) + n
     which = choice["mode"] if (chosen_places or manual) else ""
-    if hauling:
-        for d in others.values():
-            for t, n in d.items():
-                on_hand[t] = on_hand.get(t, 0) + n
+    pool = others if hauling else {st: d for st, d in others.items() if st in hub_sites}
+    far = {st: d for st, d in others.items() if st not in pool}
+    for d in pool.values():
+        for t, n in d.items():
+            on_hand[t] = on_hand.get(t, 0) + n
     coming, jobs = supply.running_jobs(db, rec) if data.get("use_jobs", True) else ({}, {})
     p = calc.plan(rows, rec, over, facility_for, adjusted, price, stock=on_hand,
                   in_production=coming, **args) if (on_hand or coming) else before
@@ -1126,10 +1258,12 @@ def _compute(db: Session, data: dict) -> Result:
     # other places; with it off, what still has to be bought but sits elsewhere.
     after: dict = {}
     feeds: dict = {}
-    if hauling:
-        moves, after, feeds = supply.plan_hauls(p, site, rsite, at_home, others, item_site)
-    else:
-        moves = {(src, site): d for src, d in supply.allocate(dict(p.buy), others).items()} if site else {}
+    suggest: dict = {}
+    moves: dict = {}
+    if site:
+        moves, after, feeds = supply.plan_hauls(p, site, rsite, at_home, pool, item_site)
+        if not hauling:      # what still has to be bought but sits in other places: suggestions
+            suggest = {(src, site): d for src, d in supply.allocate(dict(p.buy), far).items()}
     # Groups bought by depth: price them again for the quantity actually bought.
     qty = {t: max(before.need.get(t, 0), p.buy.get(t, 0)) for t in set(before.need) | set(p.buy)}
     if supply.depth_types(db, set(qty), s):
@@ -1192,10 +1326,13 @@ def _compute(db: Session, data: dict) -> Result:
         stock_start=start, stock_used=used, stock_end=start - used + spare, spare_value=spare,
         coverage=supply.coverage(db, p.steps), prices_at=supply.prices_age(db, seen | products),
         assets_at=supply.assets_synced(db) if chosen_places else (None, None), all_ids=seen | products,
+        item_site=item_site, window=win if win and win["hub"] in hub_by_id else None,
         hauls=supply.haul_lists(db, moves, price, {k: v.name for k, v in tinfo.items()}, site_places,
                                 feeds=feeds)
         + supply.haul_lists(db, after, price, {k: v.name for k, v in tinfo.items()}, {}, stage="after",
-                            feeds=feeds),
+                            feeds=feeds)
+        + [dict(h, suggest=True) for h in supply.haul_lists(db, suggest, price, {k: v.name for k, v in tinfo.items()},
+                                                           site_places, feeds=feeds)],
         react_site=rsite, site_warn=site_warn, build_in=build_in, hangar_leads=leads, auto_in=auto_in,
         hauling=hauling, home_watch=home_wid, build_site=site, never=never, always=always,
         site_units={st: sum(d.values()) for (_w, st), d in chosen_sites.items()},
@@ -1219,9 +1356,8 @@ def hub_compare(db: Session, res: Result, data: dict) -> list[dict]:
     default = s["build_hub"] if not data.get("build_hub") else data["build_hub"]
     moved = res.build_in or {}
     out = []
-    finals = {r["type_id"] for r in data["rows"]}
     for st in res.before.steps:
-        if st.recipe.activity == "reaction" or not st.eiv or st.type_id in finals:
+        if st.recipe.activity == "reaction" or not st.eiv:
             continue
         here_cost = (st.fee.total if st.fee else 0.0) + sum(q * res.price.get(m, 0) for m, q in st.materials.items())
         cur_sys = moved.get(st.type_id)
@@ -1229,6 +1365,8 @@ def hub_compare(db: Session, res: Result, data: dict) -> list[dict]:
         per_run_secs = (st.seconds / st.runs) if st.runs else 0.0
         opts = []
         for h in hubs:
+            if h.name in (s.get("super_hubs") or []) and not is_super(db, st.type_id):
+                continue                # the alliance's super hub is only for supers and titans
             fac = facility(db, h, st.recipe.activity, st.recipe.family)
             fee = calc.job_fee(st.eiv, fac).total
             mod = calc.material_modifier(st.recipe.activity, st.me, fac)

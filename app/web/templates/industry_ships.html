@@ -1,12 +1,14 @@
 {% extends "base.html" %}
 {% from "partials/sync.html" import sync_now %}
-{% from "partials/clip.html" import type_icon %}
+{% from "partials/clip.html" import type_icon, clip_script %}
 {% block title %}Ships · {{ APP_NAME }}{% endblock %}
-{% block head %}<link rel="stylesheet" href="/static/assets.css?v={{ ASSET_V }}">{% endblock %}
+{% block head %}<link rel="stylesheet" href="/static/assets.css?v={{ ASSET_V }}"><link rel="stylesheet" href="/static/hud.css?v={{ ASSET_V }}">{% endblock %}
 {% block content %}
+<div class="hud flat">
 <div class="toolbar">
   <h1 style="margin:0">Ships</h1>
-  <span class="small muted">{{ total }} assembled ship{{ 's' if total != 1 }} · {{ counts.values() | sum }} with a cyno fitted</span>
+  <span class="small muted" data-tip="Click a ship for its fit
+Cyno = a cyno generator in a high slot; ozone = Liquid Ozone aboard">{{ total }} assembled ship{{ 's' if total != 1 }} · {{ counts.values() | sum }} with a cyno fitted</span>
   <span class="spacer"></span>
   <a class="btn" href="/industry/assets">Assets →</a>
   {{ sync_now(sync_feeds, "/industry/sync-now", csrf, now, back="/industry/ships", only=["Assets"]) }}
@@ -14,13 +16,13 @@
 
 <form method="get" class="toolbar ships-filter">
   <input type="search" name="q" value="{{ q }}" placeholder="Ship type, name, group, place…" autofocus>
-  <select name="who" title="Whose ships">
+  <select name="who" aria-label="Whose ships">
     <option value="" {{ 'selected' if not who }}>Everyone's</option>
     <option value="corp" {{ 'selected' if who == 'corp' }}>Corp hangars</option>
     <option value="personal" {{ 'selected' if who == 'personal' }}>Personal (all characters)</option>
     {% if owners %}<optgroup label="One character">{% for cid, name in owners %}<option value="char:{{ cid }}" {{ 'selected' if who == 'char:' ~ cid }}>{{ name }}</option>{% endfor %}</optgroup>{% endif %}
   </select>
-  <select name="system" title="System"><option value="">Every system</option>{% for s in systems %}<option {{ 'selected' if s == system }}>{{ s }}</option>{% endfor %}</select>
+  <select name="system" aria-label="System"><option value="">Every system</option>{% for s in systems %}<option {{ 'selected' if s == system }}>{{ s }}</option>{% endfor %}</select>
   <input type="hidden" name="cyno" value="{{ cyno }}">
   <button>Search</button>
   {% if q or cyno or who or system %}<a class="small" href="/industry/ships">Clear</a>{% endif %}
@@ -33,20 +35,19 @@
 </div>
 
 <table class="sortable ships-table" data-sort-key="ships">
-  <thead><tr><th data-sort="text">Ship</th><th data-sort="text">Name</th><th data-sort="text">Cyno</th>
-    <th data-sort="text">Where</th><th data-sort="text">Owner</th><th data-sort="num" class="num">Fitted</th><th></th></tr></thead>
+  <thead><tr><th data-sort="text">Ship</th><th data-sort="text">Name</th>
+    <th data-sort="text">Where</th><th data-sort="text">Owner</th></tr></thead>
   {% for r in ships %}
   <tbody class="grp">
     <tr class="grp-row multi">
-      <td data-v="{{ r.type }}">{{ type_icon(r.type_id) }} <strong>{{ r.type }}</strong>{% if r.group %} <span class="small muted">{{ r.group }}</span>{% endif %}</td>
+      <td data-v="{{ r.type }}"><div class="ship-cell"><span>{{ type_icon(r.type_id) }} <a href="/industry/assets?site={{ r.site_id }}&container={{ r.item_id }}&ships=show" class="fit-open" data-fit="{{ r.item_id }}" data-tip="Open the fit like the in-game window"><strong>{{ r.type }}</strong></a>{% if r.group %} <span class="small muted">{{ r.group }}</span>{% endif %}</span>
+        <span class="ship-badges">{% if r.cyno %}<span class="pill small cyno-pill cy-{{ r.cyno }}" data-tip="{{ cyno_tip[r.cyno] }}">Cyno</span>{% endif %}
+        {% if r.cyno or r.ozone %}{% if r.ozone %}<span class="oz-badge" data-tip="{{ '{:,}'.format(r.ozone) }} ozone aboard">💧 Ozone</span>{% else %}<span class="oz-badge dry" data-tip="No ozone aboard">💧 Ozone</span>{% endif %}{% endif %}</span></div></td>
       <td data-v="{{ r.name }}">{{ r.name or '—' }}</td>
-      <td data-v="{{ r.cyno or '' }}">{% if r.cyno %}<span class="pill small cyno-pill cy-{{ r.cyno }}">{{ cyno_label[r.cyno] }}</span>{% if r.ozone %} <span class="small muted" title="Liquid Ozone aboard">{{ '{:,}'.format(r.ozone) }} ozone</span>{% else %} <span class="small warn-text" title="No Liquid Ozone aboard">no ozone</span>{% endif %}{% else %}<span class="muted">—</span>{% endif %}</td>
       <td data-v="{{ r.system }} {{ r.place }}"><strong>{{ r.system or '—' }}</strong> <span class="small muted">{{ r.place }}{% if r.inside %} › {{ r.inside }}{% endif %}</span></td>
       <td class="small" data-v="{{ r.owner }}">{{ r.owner }}</td>
-      <td class="num" data-v="{{ r.modules }}">{{ r.modules or '—' }}</td>
-      <td class="small"><a href="/industry/assets?site={{ r.site_id }}&container={{ r.item_id }}&ships=show" title="Open in Assets">open</a></td>
     </tr>
-    <tr class="grp-item"><td colspan="7">
+    <tr class="grp-item"><td colspan="4">
       <div class="fit-cols">
         <div><div class="fit-h">Fitted</div>
           {% for g, items in r.fitted %}<div class="fit-grp"><span class="muted small">{{ g }}</span>{% for t, n, qty in items %}<div class="fit-line">{{ type_icon(t) }} {{ n }}{% if qty > 1 %} <span class="muted">×{{ qty }}</span>{% endif %}</div>{% endfor %}</div>
@@ -57,9 +58,42 @@
       </div></td></tr>
   </tbody>
   {% else %}
-  <tbody><tr><td colspan="7" class="muted">{{ 'No ships match.' if total else 'No assembled ships synced yet (ship types are looked up on the hourly asset sync).' }}</td></tr></tbody>
+  <tbody><tr><td colspan="4" class="muted">{{ 'No ships match.' if total else 'No assembled ships synced yet.' }}</td></tr></tbody>
   {% endfor %}
 </table>
-<p class="small muted">Click a ship to see its fit. Cynos are spotted from what's fitted in a high slot (Cynosural, Covert and Industrial Cynosural Field Generators); ozone is the Liquid Ozone aboard.</p>
+<dialog id="fit-dlg" class="fit-dlg"></dialog>
+<script>
+(() => {
+  const dlg = document.getElementById('fit-dlg');
+  document.addEventListener('click', async e => {
+    const b = e.target.closest('[data-fit]');
+    if (b) {
+      e.preventDefault(); e.stopPropagation();
+      const r = await fetch('/industry/ships/' + b.dataset.fit + '/fit');
+      dlg.innerHTML = r.ok ? await r.text() : '<div class="fitwin"><p class="muted">Could not load the fit.</p><button type="button" class="btn small" data-fit-close>Close</button></div>';
+      if (!dlg.open) dlg.showModal();
+      return;
+    }
+    if (e.target.closest('[data-fit-close]') || e.target === dlg) dlg.close();
+  }, true);
+  // Module hover: one fixed-position label inside the dialog, so the window's edge never clips it.
+  let tip = null;
+  const hide = () => { if (tip) tip.hidden = true; };
+  dlg.addEventListener('mouseover', e => {
+    const m = e.target.closest('[data-fw-tip]');
+    if (!m) return hide();
+    if (!tip || !tip.isConnected) { tip = document.createElement('div'); tip.className = 'fw-tip'; dlg.appendChild(tip); }
+    tip.textContent = m.dataset.fwTip; tip.hidden = false;
+    const r = m.getBoundingClientRect(), t = tip.getBoundingClientRect();
+    const x = Math.min(Math.max(8, r.left + r.width / 2 - t.width / 2), window.innerWidth - t.width - 8);
+    const y = r.top - t.height - 8 < 8 ? r.bottom + 8 : r.top - t.height - 8;
+    tip.style.left = x + 'px'; tip.style.top = y + 'px';
+  });
+  dlg.addEventListener('mouseleave', hide);
+  dlg.addEventListener('close', hide);
+})();
+</script>
 <script src="/static/tables.js?v={{ ASSET_V }}"></script>
+</div>
+{{ clip_script() }}
 {% endblock %}

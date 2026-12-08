@@ -1,0 +1,246 @@
+/* Cherry Orchard: ORE industrial look on top of invention-ore.css. Every rule lives under .ore-hud. */
+.ore-hud .ch-bar-top { display: flex; flex-wrap: wrap; align-items: center; gap: .6rem; margin-bottom: 1rem; }
+.ore-hud .ch-bar-top .spacer { flex: 1; }
+.ore-hud a.ore-preset { text-decoration: none; display: inline-block; }
+.ore-hud .ore-preset.active { border-color: var(--amber); color: var(--amber); }
+.ore-hud .ore-preset.small { padding: .3rem .7rem; font-size: .85rem; }
+.ore-hud .ch-n { display: inline-block; margin-left: .35rem; padding: 0 .4rem; border: 1px solid var(--amber); color: var(--amber); font-size: .75rem; border-radius: 2px; }
+.ore-hud .ch-find { display: flex; gap: .6rem; margin-bottom: 1rem; }
+.ore-hud .ch-find input { flex: 1; min-width: 220px; font-size: 1.05rem; padding: .6rem .8rem; }
+.ore-hud .ch-low { margin: 0 0 1rem; display: flex; flex-wrap: wrap; gap: .4rem; }
+.ore-hud .ch-pill { padding: .15rem .55rem; border: 1px solid var(--amber); color: var(--amber); border-radius: 2px; font-size: .8rem; }
+.ore-hud .ch-pill.ok { border-color: var(--green); color: var(--green); }
+.ore-hud .ch-pill.red { border-color: var(--red); color: var(--red); }
+.ore-hud .ch-pill.plain { border-color: var(--line); color: var(--steel); }
+
+/* One collapsible block per category */
+.ore-hud .ch-cat { margin: 0 0 .8rem; background: var(--panel); border: 1px solid var(--line); border-radius: 2px; }
+.ore-hud .ch-cat > summary { display: flex; align-items: center; gap: .7rem; padding: .6rem .9rem; cursor: pointer; list-style: none; color: var(--amber); font-size: 1.15rem; font-weight: 700; }
+.ore-hud .ch-cat > summary::-webkit-details-marker { display: none; }
+.ore-hud .ch-cat > summary::before { content: "▸"; color: var(--steel); }
+.ore-hud .ch-cat[open] > summary::before { content: "▾"; }
+.ore-hud .ch-cat .ch-total { color: var(--bone); font-family: "JetBrains Mono", ui-monospace, monospace; font-size: .95rem; }
+.ore-hud .ch-cat-body { padding: .2rem .9rem .9rem; }
+
+/* Tiles: large by default, compact on request */
+.ore-hud .ch-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: .6rem; }
+.ore-hud .ch-tile { position: relative; display: flex; flex-direction: column; align-items: center; padding: .45rem .45rem .55rem; text-align: center; background: var(--canvas); border: 1px solid var(--line); border-radius: 2px; }
+/* Large: the picture is most of the card. Hulls fill the width with their render; parts only exist as 64px icons, shown at 96px. */
+.ore-hud .ch-tile img { display: block; margin: 0 auto .35rem; width: 96px; height: 96px; border-radius: 2px; }
+.ore-hud .ch-tile.hull img { width: 100%; height: auto; aspect-ratio: 1 / 1; object-fit: cover; }
+.ore-hud .ch-tile .n { display: block; font-family: "JetBrains Mono", ui-monospace, monospace; font-size: 1.7rem; font-weight: 700; line-height: 1.1; color: var(--bone); }
+.ore-hud .ch-tile img { order: 0; } .ore-hud .ch-tile .nm { order: 1; } .ore-hud .ch-tile .n { order: 2; }
+/* Large: picture on top, then a two-line name block with the text pinned to its bottom, then the number */
+.ore-hud .ch-tile .nm { display: flex; align-items: flex-end; justify-content: center; width: 100%; min-height: 2.5em; margin: 0 0 .25rem; font-size: .85rem; line-height: 1.25; color: var(--steel); overflow: hidden; overflow-wrap: anywhere; }
+/* colour numbers: yellow, orange, red by the thresholds in settings */
+.ore-hud { --ch-yellow: #f5c518; --ch-orange: #f97316; }
+.ore-hud .ch-tile.b1 .n { color: var(--ch-yellow); } .ore-hud .ch-tile.b1 { border-color: rgba(245, 197, 24, .45); }
+.ore-hud .ch-tile.b2 .n { color: var(--ch-orange); } .ore-hud .ch-tile.b2 { border-color: rgba(249, 115, 22, .55); }
+.ore-hud { --ch-pink: #fb7185; }
+.ore-hud .ch-tile.b3 .n { color: var(--ch-pink); } .ore-hud .ch-tile.b3 { border-color: var(--ch-pink); }
+.ore-hud .ch-tile.out .n { color: var(--red); } .ore-hud .ch-tile.out { border-color: var(--red); }
+/* Missing (nothing in stock): greyed icon, thin red border and glow */
+.ore-hud .ch-tile.miss { border-color: var(--red); box-shadow: 0 0 10px rgba(239, 68, 68, .28); }
+.ore-hud .ch-tile.miss img { filter: grayscale(1); opacity: .7; }
+.ore-hud .ch-tile.miss .n { color: var(--red); }
+.ore-hud .ch-tile.ch-off { display: none !important; }
+.ore-hud .ch-sep { width: 1rem; }
+.ore-hud .ore-preset[aria-pressed="true"] { border-color: var(--amber); color: var(--amber); background: rgba(245, 158, 11, .12); }
+.ore-hud .ch-tile .ch-flag { position: absolute; top: 4px; right: 6px; font-family: "Rajdhani", sans-serif; text-transform: uppercase; letter-spacing: .08em; font-size: .68rem; color: var(--ch-pink); }
+.ore-hud .ch-tile .ch-flag.out { color: var(--red); }
+.ore-hud .ch-tile.low .ch-meter i { background: var(--amber); } .ore-hud .ch-tile.out .ch-meter i { background: var(--red); }
+.ore-hud .ch-tile[data-tip]:hover::after { white-space: pre; z-index: 60; }
+
+.ore-hud .ch-wrap[data-size="compact"] .ch-grid { grid-template-columns: repeat(auto-fill, minmax(190px, 1fr)); gap: .35rem; }
+.ore-hud .ch-wrap[data-size="compact"] .ch-tile { display: grid; grid-template-columns: 34px 1fr auto; align-items: center; gap: .5rem; padding: .3rem .5rem; text-align: left; }
+.ore-hud .ch-wrap[data-size="compact"] .ch-tile img, .ore-hud .ch-wrap[data-size="compact"] .ch-tile.hull img { width: 32px; height: 32px; margin: 0; }
+.ore-hud .ch-wrap[data-size="compact"] .ch-tile .nm { display: block; min-height: 0; margin: 0; font-size: .78rem; grid-column: 2; grid-row: 1; }
+.ore-hud .ch-wrap[data-size="compact"] .ch-tile .n { grid-column: 3; grid-row: 1; font-size: 1.05rem; }
+.ore-hud .ch-wrap[data-size="compact"] .ch-tile .ch-flag { position: static; grid-column: 2; grid-row: 2; font-size: .62rem; }
+
+/* Containers tab */
+.ore-hud .ch-forms { display: grid; grid-template-columns: 1fr 2fr; gap: 1rem; margin: 0 0 1rem; }
+.ore-hud .ch-forms textarea { width: 100%; background: var(--canvas); color: var(--bone); border: 1px solid var(--line); border-radius: 2px; padding: .5rem .6rem; font-family: "JetBrains Mono", ui-monospace, monospace; font-size: .85rem; }
+.ore-hud .ch-forms input[name="name"] { width: 100%; margin-bottom: .5rem; }
+.ore-hud .ch-forms .ore-preset { margin-top: .5rem; }
+.ore-hud .ch-empty-box td:first-child { color: var(--amber); }
+.ore-hud .ore-t th[data-sort] { cursor: pointer; }
+.ore-hud .ore-t .nowrap { white-space: nowrap; }
+.ore-hud .ch-x { background: none; border: 1px solid var(--line); color: var(--steel); border-radius: 2px; cursor: pointer; padding: .2rem .5rem; }
+.ore-hud .ch-x:hover { border-color: var(--red); color: var(--red); }
+.ore-hud .ok-text { color: var(--green); } .ore-hud .warn-text { color: var(--amber); }
+.ore-hud .ch-rules { margin-top: 1rem; }
+.ore-hud .ch-rules textarea { background: var(--canvas); color: var(--bone); border: 1px solid var(--line); border-radius: 2px; padding: .5rem; }
+.ore-hud .ch-rules p { margin: .6rem 0; }
+@media (max-width: 900px) { .ore-hud .ch-forms { grid-template-columns: 1fr; } }
+
+/* Contract rows, history lines and the contract pop-up */
+.ore-hud .ore-t tr.is-link { cursor: pointer; }
+.ore-hud .ch-neg { color: var(--red); } .ore-hud .ch-pos { color: var(--green); } .ore-hud .ch-dim { color: var(--steel); }
+.ore-hud .ch-when { color: var(--steel); width: 7rem; white-space: nowrap; }
+.ore-hud .ch-dlg { background: var(--panel); color: var(--bone); border: 1px solid var(--amber); border-radius: 2px; padding: 0; min-width: 360px; max-width: 520px; }
+.ore-hud .ch-dlg::backdrop { background: rgba(0, 0, 0, .6); }
+.ore-hud .ch-dlg-body { padding: 1rem 1.2rem; }
+.ore-hud .ch-dlg-head { display: flex; align-items: center; gap: .7rem; margin-bottom: .8rem; font-size: 1.2rem; color: var(--amber); }
+.ore-hud .ch-dlg-head .spacer { flex: 1; }
+.ore-hud .ch-dlg-who { margin-bottom: .8rem; display: flex; flex-direction: column; } .ore-hud .ch-dlg-who b { font-size: 1.3rem; }
+
+/* Compact: one line per item. Squish: name, icon, number, packed so every group shares the rows. */
+.ore-hud .ch-wrap[data-size="compact"] .ch-tile img { order: 0; }
+.ore-hud .ch-wrap[data-size="squish"] { display: flex; flex-wrap: wrap; gap: .5rem; align-items: flex-start; }
+.ore-hud .ch-wrap[data-size="squish"] > .ch-bar-top { flex: 0 0 100%; }
+.ore-hud .ch-wrap[data-size="squish"] .ch-cat { margin: 0; flex: 0 1 auto; max-width: 100%; }
+.ore-hud .ch-wrap[data-size="squish"] .ch-cat > summary { padding: .25rem .5rem; font-size: .8rem; gap: .35rem; }
+.ore-hud .ch-wrap[data-size="squish"] .ch-cat-body { padding: .2rem .4rem .45rem; }
+.ore-hud .ch-wrap[data-size="squish"] .ch-grid { display: flex; flex-wrap: wrap; gap: .25rem; }
+.ore-hud .ch-wrap[data-size="squish"] .ch-tile { width: 66px; padding: .2rem .15rem .25rem; display: flex; flex-direction: column; align-items: center; }
+.ore-hud .ch-wrap[data-size="squish"] .ch-tile .nm { display: block; min-height: 0; order: 0; font-size: .56rem; line-height: 1.1; height: 2.2em; overflow: hidden; margin: 0 0 .1rem; text-align: center; }
+.ore-hud .ch-wrap[data-size="squish"] .ch-tile img, .ore-hud .ch-wrap[data-size="squish"] .ch-tile.hull img { width: 32px; height: 32px; margin: 0; order: 1; }
+.ore-hud .ch-wrap[data-size="squish"] .ch-tile .n { order: 2; }
+.ore-hud .ch-wrap[data-size="squish"] .ch-tile .n { font-size: .95rem; margin-top: .1rem; }
+.ore-hud .ch-wrap[data-size="squish"] .ch-tile .ch-flag { display: none; }
+.ore-hud .ch-wrap details.ch-cat[hidden], .ore-hud .ch-wrap.hide-adv .ch-tile[data-adv] { display: none !important; }
+
+/* Settings drawer */
+.ore-hud .ch-chk { display: flex; align-items: center; gap: .5rem; margin: .3rem 0; }
+.ore-hud .ch-th { display: flex; align-items: center; gap: .4rem; margin: .4rem 0; } .ore-hud .ch-th > span { width: 3.5rem; }
+.ore-hud .ch-th input { width: 4.2rem; } .ore-hud .ch-th .y { color: var(--ch-yellow); } .ore-hud .ch-th .o { color: var(--ch-orange); } .ore-hud .ch-th .r { color: var(--ch-pink); }
+.ore-hud .ch-catset { padding: .5rem 0; border-top: 1px solid var(--line); display: flex; flex-direction: column; gap: .35rem; }
+.ore-hud .ch-catname { display: flex; gap: .3rem; } .ore-hud .ch-catname input { flex: 1; font-weight: 700; }
+.ore-hud .ch-catset textarea, .ore-hud .ch-catset input { width: 100%; box-sizing: border-box; }
+.ore-hud .ch-catset textarea { background: var(--canvas); color: var(--bone); border: 1px solid var(--line); border-radius: 2px; padding: .4rem; font-size: .8rem; }
+.ore-hud .ch-th label { display: inline-flex; align-items: center; gap: .2rem; }
+
+/* Search: tiles are filtered live; each shows the containers it sits in */
+.ore-hud .ch-tile .loc { display: none; order: 3; width: 100%; margin-top: .35rem; font-size: .68rem; line-height: 1.3; color: var(--amber); }
+.ore-hud .ch-tile .loc i { display: block; font-style: normal; overflow-wrap: anywhere; }
+.ore-hud .ch-wrap.searching .ch-tile .loc { display: block; }
+.ore-hud .ch-wrap[data-size="squish"].searching .ch-tile { width: 120px; }
+.ore-hud .ch-wrap[data-size="squish"] .ch-tile .loc { font-size: .55rem; }
+.ore-hud .ch-wrap[data-size="compact"] .ch-tile .loc { grid-column: 1 / -1; }
+
+/* Alerts: bell on each category title, and the pane's leave-out list */
+.ore-hud .ch-bell { margin-left: auto; background: none; border: 0; padding: 0 .3rem; cursor: pointer; font-size: .95rem; opacity: .9; }
+.ore-hud .ch-bell.off { opacity: .35; filter: grayscale(1); text-decoration: line-through; }
+.ore-hud .ch-mutelist { max-height: 50vh; overflow: auto; margin-top: .5rem; }
+.ore-hud .ch-mutelist label { display: flex; align-items: center; gap: .5rem; padding: .2rem 0; }
+.ore-hud .ch-mutelist label[hidden] { display: none; }
+.ore-hud .ch-mn { flex: 1; } .ore-hud .ch-mg { color: var(--steel); font-size: .7rem; }
+.ore-hud .ch-mc { font-family: "JetBrains Mono", ui-monospace, monospace; font-size: .8rem; }
+.ore-hud .ch-mc.b1 { color: var(--ch-yellow); } .ore-hud .ch-mc.b2 { color: var(--ch-orange); } .ore-hud .ch-mc.b3 { color: var(--ch-pink); } .ore-hud .ch-mc.out { color: var(--red); }
+
+/* Low-stock flags: yellow "!" badge, orange "Warn", red out/low. Hover text only on the flag itself. */
+.ore-hud .ch-tile .ch-flag.b1 { color: var(--ch-yellow); }
+.ore-hud .ch-tile .ch-flag.b2 { color: var(--ch-orange); }
+.ore-hud .ch-tile .ch-flag.badge { display: inline-flex; align-items: center; justify-content: center; width: 16px; height: 16px; border-radius: 50%; background: var(--ch-yellow); color: #111; font-weight: 800; font-size: .72rem; letter-spacing: 0; }
+.ore-hud .ch-tile .ch-flag[data-tip]:hover::after { left: auto; right: 0; }
+.ore-hud .ch-tile[data-tip]:has(.ch-flag:hover)::after { display: none; }
+.ore-hud .ch-wrap[data-size="compact"] .ch-tile .ch-flag.badge { grid-column: 2; }
+
+/* Header buttons sit at the right edge: open their hover text leftwards so it isn't cut off */
+.ore-hud .ch-bar-top .spacer ~ [data-tip]:hover::after { left: auto; right: 0; }
+.ore-hud .ch-rep { max-width: 720px; width: 90vw; }
+
+/* Search hint: quiet, so it reads as a hint and not as content */
+.ore-hud .ch-find input::placeholder { color: var(--steel); opacity: .45; font-size: .92rem; font-style: italic; }
+
+/* Hull copies at 0: greyed icon and red number, but no red outline */
+.ore-hud .ch-tile.hull.miss { border-color: var(--line); box-shadow: none; }
+/* Category bell: short hover text, above everything else */
+.ore-hud .ch-bell[data-tip]:hover::after { top: auto; bottom: calc(100% + 6px); left: auto; right: 0; z-index: 999; }
+.ore-hud .ch-cat:has(.ch-bell:hover) { position: relative; z-index: 60; }
+.ore-hud .ch-cat > summary .ch-bell { position: relative; }
+/* Alerts pane: what needs attention, one orange block per item with a red ✕ */
+.ore-hud .ch-attn-list { display: flex; flex-direction: column; gap: .35rem; margin-top: .5rem; max-height: 45vh; overflow: auto; }
+.ore-hud .ch-attn { display: flex; align-items: center; gap: .6rem; padding: .3rem .5rem; border: 1px solid var(--amber); border-radius: 2px; background: rgba(245, 158, 11, .08); }
+.ore-hud .ch-attn[hidden] { display: none; }
+.ore-hud .ch-attn .ch-an { flex: 1; }
+.ore-hud .ch-attn .ch-av { font-family: "JetBrains Mono", ui-monospace, monospace; font-size: .85rem; }
+.ore-hud .ch-attn.b1 .ch-av { color: var(--ch-yellow); } .ore-hud .ch-attn.b2 .ch-av { color: var(--ch-orange); } .ore-hud .ch-attn.b3 .ch-av { color: var(--ch-pink); } .ore-hud .ch-attn.out .ch-av { color: var(--red); }
+.ore-hud .ch-attn-x { background: none; border: 0; color: var(--red); font-size: 1rem; cursor: pointer; padding: 0 .2rem; }
+.ore-hud .ch-mutelist.only-muted label:not(:has(input:checked)) { display: none; }
+
+/* Squish: a category box hugs its tiles; the title wraps inside it instead of stretching the box */
+.ore-hud .ch-wrap[data-size="squish"] .ch-cat { min-width: 4.6rem; }
+.ore-hud .ch-wrap[data-size="squish"] .ch-cat > summary { width: 0; min-width: 100%; box-sizing: border-box; flex-wrap: wrap; gap: .1rem .3rem; padding: .2rem .35rem; font-size: .64rem; line-height: 1.15; overflow-wrap: anywhere; letter-spacing: 0; }
+.ore-hud .ch-wrap[data-size="squish"] .ch-cat > summary::before { content: none; }
+.ore-hud .ch-wrap[data-size="squish"] .ch-cat > summary .ch-pill { display: none; }
+.ore-hud .ch-wrap[data-size="squish"] .ch-cat > summary .ch-total { font-size: .8rem; }
+.ore-hud .ch-wrap[data-size="squish"] .ch-bell { margin-left: auto; font-size: .75rem; padding: 0; }
+.ore-hud .ch-wrap[data-size="squish"] .ch-cat > summary .ch-total, .ore-hud .ch-wrap[data-size="squish"] .ch-bell { display: none; }
+
+/* Far-right placard: three counts side by side (red low, orange warn, yellow attention) */
+.ore-hud .ch-trio { display: flex; gap: 1.1rem; align-items: baseline; }
+.ore-hud .ch-trio .neg { color: var(--red); } .ore-hud .ch-trio .ch-o { color: var(--ch-orange); } .ore-hud .ch-trio .ch-y { color: var(--ch-yellow); }
+.ore-hud .ch-trio > span { display: flex; flex-direction: column; line-height: 1.1; } .ore-hud .ch-trio b { font-weight: 700; }
+.ore-hud .ch-trio small { font-size: .62rem; color: var(--steel); letter-spacing: .06em; text-transform: uppercase; margin: 0; }
+
+/* Far-right placard as a header row over a number row: LOW | WARN | ATTENTION */
+.ore-hud .ore-kpi.ch-trio { display: grid; grid-template-columns: repeat(3, 1fr); gap: .3rem 1rem; text-align: center; }
+.ore-hud .ore-kpi.ch-trio .k-l { text-transform: uppercase; letter-spacing: .06em; }
+.ore-hud .ore-kpi.ch-trio .k-l.neg, .ore-hud .ore-kpi.ch-trio .k-v.neg { color: var(--red); }
+.ore-hud .ore-kpi.ch-trio .ch-o { color: var(--ch-orange); } .ore-hud .ore-kpi.ch-trio .ch-y { color: var(--ch-yellow); }
+/* Bars between the three columns, running from the header row down past the numbers */
+.ore-hud .ore-kpi.ch-trio { gap: 0; padding-left: 0; padding-right: 0; }
+.ore-hud .ore-kpi.ch-trio > span { padding: .15rem .6rem; }
+.ore-hud .ore-kpi.ch-trio > .k-l { padding-bottom: .3rem; }
+
+/* Squish titles: one line, so every box has the same header height */
+.ore-hud .ch-wrap.tight[data-size="squish"] .ch-cat > summary { flex-wrap: nowrap; }
+.ore-hud .ch-wrap.tight[data-size="squish"] .ch-cat > summary .ch-name { flex: 1 1 0; min-width: 0; display: block; white-space: nowrap; overflow: hidden; }
+
+/* Four columns now: OUT | LOW | WARN | ATTENTION */
+.ore-hud .ore-kpi.ch-trio { grid-template-columns: repeat(4, 1fr); }
+.ore-hud .ore-kpi.ch-trio .ch-r { color: var(--ch-pink); }
+.ore-hud .ore-kpi.ch-trio > span { border-left: 0; }
+.ore-hud .ore-kpi.ch-trio > span:nth-child(4n+2), .ore-hud .ore-kpi.ch-trio > span:nth-child(4n+3), .ore-hud .ore-kpi.ch-trio > span:nth-child(4n+4) { border-left: 1px solid rgba(255, 255, 255, .16); }
+
+/* Tile hover that would run off the screen flips to the other side (see the script in cherry.html). */
+.ore-hud .ch-tile.tip-r[data-tip]:hover::after { left: auto; right: 0; }
+.ore-hud .ch-tile.tip-up[data-tip]:hover::after { top: auto; bottom: calc(100% + 6px); }
+
+/* Compact: every flag/badge sits bottom-right under the number, so it never shifts the icon. */
+.ore-hud .ch-wrap[data-size="compact"] .ch-tile { min-height: 52px; }
+.ore-hud .ch-wrap[data-size="compact"] .ch-tile .n { align-self: start; margin-top: .05rem; }
+.ore-hud .ch-wrap[data-size="compact"] .ch-tile .ch-flag,
+.ore-hud .ch-wrap[data-size="compact"] .ch-tile .ch-flag.badge { position: absolute; top: auto; bottom: 4px; right: 8px; grid-column: auto; grid-row: auto; }
+
+/* Tiles light up under the pointer in every size; the name turns white */
+.ore-hud .ch-tile { transition: border-color .12s ease, background .12s ease, box-shadow .12s ease; }
+.ore-hud .ch-tile:hover { border-color: var(--amber); background: rgba(245, 158, 11, .08); box-shadow: 0 0 10px rgba(245, 158, 11, .25); }
+.ore-hud .ch-tile:hover .nm { color: #fff; }
+
+/* Side panes (Settings, Alerts, History): the ORE look, only while a Cherry pane is showing */
+.ore-hud .ch-i { display: inline-flex; align-items: center; justify-content: center; width: 14px; height: 14px; margin-left: .35rem; border: 1px solid var(--steel); border-radius: 2px; color: var(--steel); font: 600 .68rem "Rajdhani", sans-serif; text-transform: none; letter-spacing: 0; cursor: help; vertical-align: middle; }
+.ore-hud .ch-i[data-tip]:hover::after { left: auto; right: 0; top: calc(100% + 6px); white-space: normal; width: 15rem; line-height: 1.35; }
+.ore-hud .ch-cnt { margin-left: .4rem; padding: 0 .4rem; border: 1px solid var(--amber); border-radius: 2px; color: var(--amber); font-size: .8rem; }
+.ore-hud .dock[data-pane^="cherry"] .dock-panel { background: var(--canvas); border: 1px solid var(--line); border-left: 0; border-radius: 0 2px 2px 0; box-shadow: none; }
+.ore-hud .dock[data-pane^="cherry"] .dock-glow { display: none; }
+.ore-hud .dock[data-pane^="cherry"] .dock-head { padding: 1rem 1rem .7rem; border-bottom: 1px solid var(--line); }
+.ore-hud .dock[data-pane^="cherry"] .dock-kicker { font: 600 .78rem "Rajdhani", sans-serif; letter-spacing: .12em; color: var(--steel); }
+.ore-hud .dock[data-pane^="cherry"] .dock-title { font: 700 1.5rem "Rajdhani", sans-serif; letter-spacing: .08em; text-transform: uppercase; color: var(--bone); }
+.ore-hud .dock[data-pane^="cherry"] .dock-pane.is-dirty .dock-title::after { content: "UNSAVED"; margin-left: .7rem; padding: 0 .4rem; border: 1px solid var(--amber); border-radius: 2px; color: var(--amber); font-size: .75rem; letter-spacing: .1em; vertical-align: middle; }
+.ore-hud .dock[data-pane^="cherry"] .dock-x { border-radius: 2px; border: 1px solid var(--line); background: var(--panel); color: var(--steel); }
+.ore-hud .dock[data-pane^="cherry"] .dock-x:hover { border-color: var(--amber); color: var(--amber); }
+.ore-hud .dock[data-pane^="cherry"] .dock-scroll { padding: .8rem 1rem 1rem; }
+.ore-hud .dock[data-pane^="cherry"] .dock-card { background: var(--panel); border: 1px solid var(--line); border-radius: 2px; padding: .8rem .9rem; margin-bottom: .7rem; }
+.ore-hud .dock[data-pane^="cherry"] .dock-card h4 { display: flex; align-items: center; margin: 0 0 .6rem; font: 700 .95rem "Rajdhani", sans-serif; letter-spacing: .1em; color: var(--amber); }
+.ore-hud .dock[data-pane^="cherry"] .dock-card h4 .ore-preset { margin-left: auto; }
+.ore-hud .dock[data-pane^="cherry"] input, .ore-hud .dock[data-pane^="cherry"] textarea { border-radius: 2px; }
+.ore-hud .dock[data-pane^="cherry"] input[type="number"] { font-family: "JetBrains Mono", ui-monospace, monospace; text-align: right; }
+.ore-hud .dock[data-pane^="cherry"] .ch-th > span { font: 600 .85rem "Rajdhani", sans-serif; letter-spacing: .08em; text-transform: uppercase; color: var(--steel); }
+.ore-hud .dock[data-pane^="cherry"] .ch-th .y::before, .ore-hud .dock[data-pane^="cherry"] .ch-th .o::before, .ore-hud .dock[data-pane^="cherry"] .ch-th .r::before { content: ""; display: inline-block; width: 8px; height: 8px; margin-right: .2rem; background: currentColor; border-radius: 1px; }
+.ore-hud .dock[data-pane^="cherry"] .dock-save { position: sticky; bottom: 0; margin: 0 -1rem -1rem; padding: .7rem 1rem; background: var(--canvas); border-top: 1px solid var(--line); justify-content: flex-end; }
+.ore-hud .dock[data-pane^="cherry"] .dock-save .ore-preset { border-color: var(--amber); color: var(--amber); }
+.ore-hud .dock[data-pane^="cherry"] .dock-save .ore-preset:disabled { opacity: .6; cursor: default; }
+.ore-hud .dock[data-pane^="cherry"] .ch-attn { border-radius: 2px; }
+.ore-hud .dock[data-pane^="cherry"] .ore-t td { font-size: .88rem; }
+.ore-hud .dock[data-pane^="cherry"] .ch-when { white-space: nowrap; color: var(--steel); font-family: "JetBrains Mono", ui-monospace, monospace; font-size: .8rem; }
+.ore-hud .dock[data-pane^="cherry"] .ch-pos { color: var(--green); } .ore-hud .dock[data-pane^="cherry"] .ch-neg { color: var(--red); }
+.ore-hud .dock[data-pane^="cherry"] .dock-tab { border-radius: 0; background: var(--panel); color: var(--bone); border-color: var(--line); font-family: "Rajdhani", sans-serif; letter-spacing: .1em; text-transform: uppercase; font-weight: 600; }
+.ore-hud .dock[data-pane^="cherry"] .dock-tab:hover { color: var(--amber); border-color: var(--amber); box-shadow: none; background: var(--panel); }
+.ore-hud .dock[data-pane^="cherry"] .dock-tab.on { background: var(--amber); color: #0b0c0e; border-color: var(--amber); }
+.ore-hud .ch-spin { display: inline-block; width: .7rem; height: .7rem; margin-left: .4rem; border: 2px solid var(--steel); border-top-color: var(--amber); border-radius: 50%; animation: ore-spin .7s linear infinite; vertical-align: middle; }
+@keyframes ore-spin { to { transform: rotate(360deg); } }
+.ore-hud .dock[data-pane^="cherry"] .ch-th { gap: .3rem; } .ore-hud .dock[data-pane^="cherry"] .ch-th input { width: 3.3rem; padding: .35rem .3rem; }
+.ore-hud .dock[data-pane^="cherry"] input[type="checkbox"] { accent-color: var(--amber); }

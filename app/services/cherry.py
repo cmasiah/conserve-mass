@@ -1,0 +1,582 @@
+"""Cherry Orchard: stock kept in containers you paste in from the game.
+
+There's no ESI link: the game can't show what's inside a corp's containers to a script, so you
+open a container, copy its contents and paste them under that container's name. Everything is
+kept in its own tables, apart from the Assets, Materials and Blueprints pages.
+
+The page answers three questions at a glance: how many copies of each capital hull we hold,
+how many of each part, and where a given item sits.
+"""
+from __future__ import annotations
+
+import json
+import re
+from collections import defaultdict
+
+from sqlalchemy import func, select
+from sqlalchemy.orm import Session
+
+from app.db import utcnow
+from app.models import CherryBox, CherryItem, SdeProduct, SdeType, Setting
+
+CATS_KEY = "cherry:cats"                # {category: [keywords]}
+ITEM_CAT_KEY = "cherry:itemcat"         # {type_id: category}
+TH_PARTS_KEY = "cherry:th_parts"        # [yellow, orange, red]: a count at or under each number
+TH_HULLS_KEY = "cherry:th_hulls"
+ALERT_HULLS_KEY = "cherry:alert_hulls"  # send an alert when a hull reaches the red number
+ALERT_PARTS_KEY = "cherry:alert_parts"
+KNOWN_KEY = "cherry:known"              # types ever seen (so "out of X" still shows)
+NEURO = "Neuro & Genetics"
+CORE = "Core Temps, Life & Autos"
+DEFAULT_CATS = {"FTLs": ["FTL"], CORE: ["Core Temperature", "Life Support Backup", "Auto-Integrity"], "Triggers": ["Trigger"],
+                NEURO: ["Genetic", "Neurolink Protection", "Neurolink Enhancer", "Programmable Purification"]}
+DEFAULT_TH = {"parts": [40, 20, 10], "hulls": [3, 2, 1]}
+OTHER = "Other parts"
+UNSORTED = OTHER
+COMPONENTS = "Capital components"
+STRUCTURES = "Structures"
+T2_PROD = "Capital T2 production"
+
+# Hull classes, from the SDE group of what the blueprint makes. A few hulls are placed by name
+# because their group is shared with ships that aren't capital hulls (or isn't what you'd expect).
+HULL_CLASSES = [
+    ("Carriers", {"Carrier"}),
+    ("Dreadnoughts", {"Dreadnought", "Lancer Dreadnought"}),
+    ("Force Auxiliaries", {"Force Auxiliary"}),
+    ("Freighters", {"Freighter"}),
+    ("Industrial", {"Industrial Command Ship", "Capital Industrial Ship"}),
+    ("Jump Freighters", {"Jump Freighter"}),
+    ("Supers & Titans", {"Supercarrier", "Titan"}),
+]
+ADVANCED_CLASSES = {"Supers & Titans", "Jump Freighters"}
+FACTION_META = 4
+ADVANCED_NAMES = {"Zirnitra"}         # hulls to hide with "advanced ships" whatever their meta group
+MUTE_CATS_KEY = "cherry:mute_cats"
+MUTE_ITEMS_KEY = "cherry:mute_items"
+NAME_CLASS = {"Avalanche": "Freighters", "Rorqual": "Industrial", "Orca": "Industrial",
+              "Bowhead": "Industrial", "Squall": "Industrial"}
+NOT_LISTED_UNOWNED = {"Industrial Command Ship"}    # groups that also hold small ships (Porpoise)
+COMPONENT_GROUP = "Advanced Capital Construction Components"   # the normal carrier / dread / freighter parts
+T2_GROUP = "Capital Construction Components"                    # T2 capital production products
+STRUCTURE_CATEGORIES = {65, 66}
+
+
+# ------------------------------------------------------------------ settings helpers
+
+def _get(db: Session, key: str, default=None):
+    row = db.get(Setting, key)
+    if row is None or not row.value:
+        return default
+    try:
+        return json.loads(row.value)
+    except ValueError:
+        return default
+
+
+def _put(db: Session, key: str, value) -> None:
+    db.merge(Setting(key=key, value=json.dumps(value)))
+
+
+def cats(db: Session) -> dict[str, list[str]]:
+    saved = _get(db, CATS_KEY, None)
+    if not saved:
+        return dict(DEFAULT_CATS)
+    renames = {"Genetics": NEURO, "Core Temps": CORE}   # renamed in code: keep their place, add the new words
+    if any(k in saved and v not in saved for k, v in renames.items()):
+        saved = {renames[k] if k in renames and renames[k] not in saved else k:
+                 (sorted(set(w) | set(DEFAULT_CATS[renames[k]])) if k in renames and renames[k] not in saved else w)
+                 for k, w in saved.items()}
+    return saved
+
+
+def thresholds(db: Session) -> dict[str, list[int]]:
+    out = {}
+    for key, name in ((TH_PARTS_KEY, "parts"), (TH_HULLS_KEY, "hulls")):
+        v = _get(db, key, None)
+        out[name] = [int(x) for x in v] if isinstance(v, list) and len(v) == 3 else list(DEFAULT_TH[name])
+    return out
+
+
+def band(n: int, th: list[int]) -> int:
+    """0 fine, 1 yellow, 2 orange, 3 red: the count is at or under that tier's number."""
+    return 3 if n <= th[2] else 2 if n <= th[1] else 1 if n <= th[0] else 0
+
+
+def alert_flags(db: Session) -> dict[str, bool]:
+    return {"hulls": _get(db, ALERT_HULLS_KEY, True), "parts": _get(db, ALERT_PARTS_KEY, False)}
+
+
+def muted(db: Session) -> dict:
+    """Categories (keys like 'hull:Carriers' / 'part:Other parts') and type ids left out of every alert."""
+    return {"cats": set(_get(db, MUTE_CATS_KEY, [])), "skip": {int(t) for t in _get(db, MUTE_ITEMS_KEY, [])}}
+
+
+def save_alerts(db: Session, form) -> None:
+    """The Alerts pane: the two switches and the items left out."""
+    _put(db, ALERT_HULLS_KEY, form.get("alert_hulls") == "1")
+    _put(db, ALERT_PARTS_KEY, form.get("alert_parts") == "1")
+    _put(db, MUTE_ITEMS_KEY, sorted({int(t) for t in form.getlist("mute_item") if str(t).isdigit()}))
+
+
+def alert_items(hulls: list[dict], groups: list[dict]) -> list[dict]:
+    """Every tracked item for the Alerts pane's "leave out" list: reds first, then by name."""
+    rows = [{"type_id": h["type_id"], "name": h["name"] + " hull", "group": g["label"], "have": h["count"], "band": h["band"]}
+            for g in hulls for h in g["hulls"]]
+    rows += [{"type_id": p["type_id"], "name": p["name"].replace(" Blueprint", ""), "group": g["label"], "have": p["have"], "band": p["band"]}
+             for g in groups for p in g["rows"]]
+    rows.sort(key=lambda r: (-r["band"], r["name"].lower()))
+    return rows
+
+
+def mute_item(db: Session, type_id: int) -> None:
+    """Leave one item out of every alert and report; it stays listed in the Alerts pane so it can be brought back."""
+    _put(db, MUTE_ITEMS_KEY, sorted({int(t) for t in _get(db, MUTE_ITEMS_KEY, [])} | {int(type_id)}))
+
+
+def attention(db: Session, hulls: list[dict], groups: list[dict]) -> list[dict]:
+    """Everything needing a look: out, red, orange or yellow, and not silenced. Worst first."""
+    th = thresholds(db)
+    out = []
+    for g in hulls:
+        for h in g["hulls"]:
+            if not h["muted"] and (h["count"] == 0 or h["band"]):
+                out.append({"type_id": h["type_id"], "name": h["name"] + " hull", "have": h["count"], "band": h["band"] or 3,
+                            "min": th["hulls"][{1: 0, 2: 1, 3: 2}[h["band"] or 3]], "adv": h["advanced"], "group": g["label"]})
+    for g in groups:
+        for p in g["rows"]:
+            if not p["muted"] and (p["have"] == 0 or p["band"]):
+                b = p["band"] or 3
+                out.append({"type_id": p["type_id"], "name": p["name"].replace(" Blueprint", ""), "have": p["have"], "band": b,
+                            "min": th["parts"][{1: 0, 2: 1, 3: 2}[b]], "adv": False, "group": g["label"]})
+    out.sort(key=lambda r: (-r["band"], r["have"], r["name"].lower()))
+    return out
+
+
+def toggle_mute_cat(db: Session, key: str) -> bool:
+    """Flip one category's alarms; returns True when it is now muted."""
+    cur = set(_get(db, MUTE_CATS_KEY, []))
+    now = key not in cur
+    cur.symmetric_difference_update({key})
+    _put(db, MUTE_CATS_KEY, sorted(cur))
+    return now
+
+
+# ------------------------------------------------------------------ names
+
+def _group_names(db: Session) -> dict[int, str]:
+    from app.services import mfg       # imported late: mfg pulls in most of the app
+    return mfg.group_names(db)
+
+
+def type_names(db: Session, type_ids: set[int]) -> dict[int, str]:
+    from app.services.assets import type_names as _tn
+    names = _tn(db, type_ids)
+    missing = {t for t in type_ids if t not in names}
+    if missing:
+        for t in db.scalars(select(SdeType).where(SdeType.type_id.in_(missing))):
+            names[t.type_id] = t.name
+    return names
+
+
+# ------------------------------------------------------------------ pasting
+
+_COPY = re.compile(r"\(\s*copy\s*\)|\bBPC\b", re.I)
+_ORIG = re.compile(r"\(\s*original\s*\)|\bBPO\b", re.I)
+
+
+def parse_paste(db: Session, text: str) -> tuple[dict[tuple[int, str], int], list[str]]:
+    """An in-game inventory copy (or `name qty` lines) -> {(type, kind): units}, unread lines.
+    Blueprints count as copies unless the line says (Original)."""
+    from app.services.jump import parse_items
+    out: dict[tuple[int, str], int] = defaultdict(int)
+    bad: list[str] = []
+    rows: list[tuple[str, int, bool]] = []
+    for raw in (text or "").splitlines():
+        if not raw.strip():
+            continue
+        orig = bool(_ORIG.search(raw))
+        items, b = parse_items(_ORIG.sub("", _COPY.sub("", raw)))
+        bad += b
+        rows += [(it.name, int(it.qty), orig) for it in items]
+    ids = {t.name.lower(): t.type_id for t in db.scalars(
+        select(SdeType).where(func.lower(SdeType.name).in_({n.lower() for n, _q, _o in rows})))} if rows else {}
+    for name, qty, orig in rows:
+        tid = ids.get(name.lower())
+        if tid is None:
+            bad.append(name)
+        elif qty > 0:
+            kind = ("bpo" if orig else "bpc") if name.lower().endswith("blueprint") else "item"
+            out[(tid, kind)] += qty
+    return dict(out), bad
+
+
+def _clean(name: str) -> str:
+    return " ".join((name or "").split())[:200]
+
+
+def add_boxes(db: Session, text: str) -> tuple[int, int]:
+    """One container name per line -> (created, already there)."""
+    have = {n.lower() for n in db.scalars(select(CherryBox.name))}
+    made = dup = 0
+    for line in (text or "").splitlines():
+        # an in-game list copy is tab separated: the name comes first
+        name = _clean(line.split("\t")[0])
+        if not name:
+            continue
+        if name.lower() in have:
+            dup += 1
+            continue
+        db.add(CherryBox(name=name))
+        have.add(name.lower())
+        made += 1
+    db.flush()
+    return made, dup
+
+
+def fill_box(db: Session, box: CherryBox, text: str) -> tuple[int, int, list[str]]:
+    """Replace what a container holds with a paste. Returns (item types, units, unread).
+    Nothing changes when the paste has no known items, so a bad paste can't empty a box."""
+    stock, bad = parse_paste(db, text)
+    if not stock:
+        return 0, 0, bad
+    box.items.clear()
+    db.flush()
+    for (tid, kind), qty in sorted(stock.items()):
+        box.items.append(CherryItem(type_id=tid, quantity=qty, kind=kind))
+    box.pasted_at = utcnow()
+    known = set(_get(db, KNOWN_KEY, []))
+    _put(db, KNOWN_KEY, sorted(known | {t for t, _k in stock}))
+    db.flush()
+    return len(stock), sum(stock.values()), bad
+
+
+def box_named(db: Session, name: str, create: bool = True) -> CherryBox | None:
+    name = _clean(name)
+    box = db.scalar(select(CherryBox).where(func.lower(CherryBox.name) == name.lower()))
+    if box is None and create and name:
+        box = CherryBox(name=name)
+        db.add(box)
+        db.flush()
+    return box
+
+
+def remove_box(db: Session, box_id: int) -> None:
+    box = db.get(CherryBox, box_id)
+    if box:
+        db.delete(box)
+
+
+def export_text(db: Session) -> str:
+    """Every container's stock as `name<TAB>qty` blocks, a backup you can paste back."""
+    names = type_names(db, set(db.scalars(select(CherryItem.type_id))))
+    out = []
+    for box in db.scalars(select(CherryBox).order_by(CherryBox.name)):
+        out.append(f"## {box.name}")
+        out += [f"{names.get(i.type_id, i.type_id)}{' (Original)' if i.kind == 'bpo' else ''}\t{i.quantity}"
+                for i in sorted(box.items, key=lambda i: names.get(i.type_id, ""))]
+        out.append("")
+    return "\n".join(out)
+
+
+# ------------------------------------------------------------------ reading stock
+
+def boxes(db: Session) -> list[dict]:
+    names = {}
+    out = []
+    for b in db.scalars(select(CherryBox).order_by(CherryBox.name)):
+        out.append({"id": b.id, "name": b.name, "kinds": len(b.items), "units": sum(i.quantity for i in b.items),
+                    "copies": sum(i.quantity for i in b.items if i.kind != "item" and i.kind != "bpo"),
+                    "at": b.pasted_at})
+    del names
+    return out
+
+
+def _rows(db: Session):
+    return db.execute(select(CherryItem.type_id, CherryItem.quantity, CherryItem.kind, CherryBox.name)
+                      .join(CherryBox, CherryBox.id == CherryItem.box_id)).all()
+
+
+def find(db: Session, q: str) -> list[dict]:
+    """Where is it: every container holding an item whose name has all the words typed."""
+    words = [w for w in q.lower().split() if w]
+    if not words:
+        return []
+    rows = _rows(db)
+    names = type_names(db, {r.type_id for r in rows})
+    out = []
+    for r in rows:
+        name = names.get(r.type_id, f"Type {r.type_id}")
+        if all(w in name.lower() for w in words):
+            out.append({"type_id": r.type_id, "name": name, "kind": r.kind, "qty": r.quantity, "box": r.name})
+    for (tid, kind), n in _deductions(db).items():
+        name = names.get(tid)
+        if name and all(w in name.lower() for w in words) and n:
+            out.append({"type_id": tid, "name": name, "kind": kind, "qty": -n, "box": "On contracts (posted or accepted)"})
+    out.sort(key=lambda x: (x["name"], -x["qty"]))
+    return out
+
+
+def hull_groups(db: Session) -> list[dict]:
+    """[{label, total, hulls: [{type_id, bp_id, name, count, originals, boxes, min, state}]}]
+    for every capital hull we hold, or have ever held (so "out" still shows)."""
+    rows = _rows(db)
+    ded = _deductions(db)
+    known = {int(x) for x in _get(db, KNOWN_KEY, [])}
+    groups = _group_names(db)
+    # every capital hull that can be built, so ones we've never held show as 0 too
+    want_groups = {g for _l, gs in HULL_CLASSES for g in gs} - NOT_LISTED_UNOWNED
+    gids = {gid for gid, n in groups.items() if n in want_groups}
+    hull_types = [t for t in db.scalars(select(SdeType).where(SdeType.published.is_(True))) if t.group_id in gids
+                  or t.name in NAME_CLASS]
+    unowned = dict(db.execute(select(SdeProduct.type_id, SdeProduct.blueprint_type_id)
+                              .where(SdeProduct.activity == "manufacturing",
+                                     SdeProduct.type_id.in_({t.type_id for t in hull_types}))).all()) if hull_types else {}
+    bp_ids = {r.type_id for r in rows if r.kind in ("bpc", "bpo")} | known | set(unowned.values())
+    if not bp_ids:
+        return []
+    product = dict(db.execute(select(SdeProduct.blueprint_type_id, SdeProduct.type_id)
+                              .where(SdeProduct.activity == "manufacturing",
+                                     SdeProduct.blueprint_type_id.in_(bp_ids))).all())
+    ptypes = {t.type_id: t for t in db.scalars(select(SdeType).where(SdeType.type_id.in_(set(product.values()))))}
+    per: dict[str, dict[int, dict]] = defaultdict(dict)
+    th = thresholds(db)["hulls"]
+    for bp in bp_ids:
+        pt = ptypes.get(product.get(bp))
+        if pt is None:
+            continue
+        label = _hull_class(groups.get(pt.group_id), pt.name)
+        if label is None:
+            continue
+        per[label][bp] = {"type_id": pt.type_id, "bp_id": bp, "name": pt.name, "count": 0, "originals": 0,
+                          "boxes": defaultdict(int),
+                          "advanced": label in ADVANCED_CLASSES or groups.get(pt.group_id) == "Lancer Dreadnought"
+                          or pt.meta_group_id == FACTION_META or pt.name in ADVANCED_NAMES}
+    for r in rows:
+        for label in per:
+            h = per[label].get(r.type_id)
+            if h and r.kind in ("bpc", "bpo", "item"):
+                if r.kind == "bpo":
+                    h["originals"] += r.quantity
+                else:
+                    h["count"] += r.quantity
+                    h["boxes"][r.name] += r.quantity
+    for g in per.values():
+        for h in g.values():
+            h["contracted"] = ded.get((h["bp_id"], "bpc"), 0)
+            h["count"] = max(0, h["count"] - h["contracted"])
+            h["originals"] = max(0, h["originals"] - ded.get((h["bp_id"], "bpo"), 0))
+    mute = muted(db)
+    out = []
+    for label, _g in HULL_CLASSES:
+        if label in per:
+            hulls = sorted(per[label].values(), key=lambda h: (h["count"] != 0, -h["count"], h["name"]))
+            for h in hulls:
+                h["boxes"] = sorted(h["boxes"].items(), key=lambda kv: -kv[1])
+                seen = h["bp_id"] in known or h["count"] or h["originals"] or h["contracted"]
+                h["band"] = band(h["count"], th)
+                h["state"] = ("never" if not seen else "out") if h["count"] == 0 else ("low" if h["band"] == 3 else "ok")
+                h["muted"] = f"hull:{label}" in mute["cats"] or h["type_id"] in mute["skip"]
+                if h["state"] == "never" or h["muted"]:      # silenced or never held: plain, no colour, no flag
+                    h["band"] = 0
+                    if h["muted"] and h["state"] != "never":
+                        h["state"] = "ok"
+            out.append({"label": label, "total": sum(h["count"] for h in hulls), "hulls": hulls,
+                        "advanced": label in ADVANCED_CLASSES,
+                        "low": sum(1 for h in hulls if h["state"] in ("low", "out"))})
+    return out
+
+
+def _deductions(db: Session) -> dict[tuple[int, str], int]:
+    from app.services.cherry_contracts import deductions
+    return deductions(db)
+
+
+def _hull_class(group: str | None, product_name: str) -> str | None:
+    if product_name in NAME_CLASS:
+        return NAME_CLASS[product_name]
+    for label, groups in HULL_CLASSES:
+        if group in groups:
+            return label
+    return None
+
+
+# ------------------------------------------------------------------ parts and stock rules
+
+def category_of(name: str, type_id: int, group: str, cat_id: int | None, cat_map: dict, item_cat: dict) -> str:
+    """Your own choice first; then what the thing really is (capital components, structures);
+    then the keywords. Group and category are those of what a blueprint makes."""
+    chosen = item_cat.get(str(type_id))
+    if chosen and (chosen in cat_map or chosen in (OTHER, COMPONENTS, STRUCTURES, T2_PROD)):
+        return chosen
+    low = name.lower()
+    keyword = next((cat for cat, words in cat_map.items() if any(w and w.lower() in low for w in words)), None)
+    if group in (COMPONENT_GROUP, T2_GROUP):
+        if keyword and "thermonuclear trigger" not in low:    # FTLs, Neurolink cells, core temps...: your own group first
+            return keyword
+        return T2_PROD if group == COMPONENT_GROUP else COMPONENTS
+    if cat_id in STRUCTURE_CATEGORIES or group.startswith("Structure") or "Standup" in name:
+        return STRUCTURES
+    if keyword:
+        return keyword
+    return OTHER
+
+
+def parts(db: Session) -> list[dict]:
+    """Stock by item type (hull copies excluded) with category and minimum."""
+    rows = _rows(db)
+    have: dict[int, int] = defaultdict(int)
+    where: dict[int, dict[str, int]] = defaultdict(lambda: defaultdict(int))
+    hulls = {h["bp_id"] for g in hull_groups(db) for h in g["hulls"]}
+    ded = _deductions(db)
+    for r in rows:
+        have[r.type_id] += r.quantity
+        where[r.type_id][r.name] += r.quantity
+    th = thresholds(db)["parts"]
+    mute = muted(db)
+    item_cat, cat_map = _get(db, ITEM_CAT_KEY, {}), cats(db)
+    ids = (set(have) | set(_get(db, KNOWN_KEY, []))) - hulls
+    names = type_names(db, ids)
+    made = dict(db.execute(select(SdeProduct.blueprint_type_id, SdeProduct.type_id)
+                           .where(SdeProduct.activity == "manufacturing", SdeProduct.blueprint_type_id.in_(ids))).all()) if ids else {}
+    types = {t.type_id: t for t in db.scalars(select(SdeType).where(SdeType.type_id.in_(ids | set(made.values()))))}
+    gnames = _group_names(db)
+    out = []
+    for t in ids:
+        name = names.get(t, f"Type {t}")
+        eff = types.get(made.get(t, t))           # a blueprint is sorted by what it makes
+        grp = gnames.get(eff.group_id, "") if eff else ""
+        cat = category_of(name, t, grp, eff.category_id if eff else None, cat_map, item_cat)
+        gone = ded.get((t, "bpc"), 0) + ded.get((t, "item"), 0)
+        qty = max(0, have.get(t, 0) - gone)
+        quiet = f"part:{cat}" in mute["cats"] or t in mute["skip"]
+        bnd = 0 if quiet else band(qty, th)
+        out.append({"type_id": t, "name": name, "category": cat, "have": qty, "contracted": gone, "muted": quiet,
+                    "band": bnd, "low": bnd == 3, "bp": name.endswith("Blueprint"),
+                    "boxes": sorted(where[t].items(), key=lambda kv: -kv[1])})
+    order = [COMPONENTS, *cat_map, T2_PROD, STRUCTURES, OTHER]
+    out.sort(key=lambda p: (order.index(p["category"]) if p["category"] in order else 50, p["have"] > 0, p["name"]))
+    return out
+
+
+def part_groups(db: Session) -> list[dict]:
+    by: dict[str, list[dict]] = {}
+    for p in parts(db):                      # parts() is already in display order
+        by.setdefault(p["category"], []).append(p)
+    return [{"label": c, "rows": items, "have": sum(p["have"] for p in items),
+             "low": sum(1 for p in items if p["low"])} for c, items in by.items()]
+
+
+def report(db: Session) -> str:
+    """A leadership-ready stock report (Discord markdown): outages, critical low, warnings, heads up."""
+    th = thresholds(db)
+    levels = {"out": [], "crit": [], "warn": [], "head": []}
+    for g in hull_groups(db):
+        for h in g["hulls"]:
+            if h["muted"] or (h["state"] == "never" and h["advanced"]):     # hulls never held count as out, except the advanced ones
+                continue
+            lvl = "out" if h["count"] == 0 else {3: "crit", 2: "warn", 1: "head"}.get(h["band"])
+            if lvl:
+                levels[lvl].append((f"{h['name']} hull", g["label"], h["count"]))
+    for p in parts(db):
+        if p["muted"]:
+            continue
+        lvl = "out" if p["have"] == 0 else {3: "crit", 2: "warn", 1: "head"}.get(p["band"])
+        if lvl:
+            levels[lvl].append((p["name"].replace(" Blueprint", ""), p["category"], p["have"]))
+    heads = {"out": "🔴 **OUTAGE** — none left", "crit": f"🩷 **CRITICAL LOW** — parts ≤ {th['parts'][2]}, hulls ≤ {th['hulls'][2]}",
+             "warn": f"🟠 **WARNING** — parts ≤ {th['parts'][1]}, hulls ≤ {th['hulls'][1]}",
+             "head": f"🟡 **HEADS UP** — parts ≤ {th['parts'][0]}, hulls ≤ {th['hulls'][0]}"}
+    lines = [f"**Cherry Orchard stock report** — {utcnow():%Y-%m-%d %H:%M} UTC",
+             f"{len(levels['out'])} out · {len(levels['crit'])} critical · {len(levels['warn'])} warning · {len(levels['head'])} heads up", ""]
+    for key in ("out", "crit", "warn", "head"):
+        items = sorted(levels[key], key=lambda x: (x[1], x[2], x[0].lower()))
+        lines.append(f"{heads[key]} ({len(items)})")
+        if not items:
+            lines.append("• None")
+        by: dict[str, list[str]] = {}
+        for name, cat, n in items:
+            by.setdefault(cat, []).append(name if key == "out" else f"{name} ({n:,})")
+        for cat, names in by.items():
+            lines.append(f"• *{cat}:* " + ", ".join(names))
+        lines.append("")
+    return "\n".join(lines).rstrip() + "\n"
+
+
+def critical(db: Session) -> list[dict]:
+    """Everything at the red number: shown on the page whatever the alert switches say."""
+    if not db.scalar(select(CherryItem.id).limit(1)):
+        return []   # nothing pasted yet: zero stock would be a false alarm
+    th = thresholds(db)
+    mute = muted(db)
+    out = [{**p, "min": th["parts"][2], "kind": "part"} for p in parts(db)
+           if p["low"] and f"part:{p['category']}" not in mute["cats"] and p["type_id"] not in mute["skip"]]
+    for g in hull_groups(db):
+        if f"hull:{g['label']}" in mute["cats"]:
+            continue
+        for h in g["hulls"]:
+            if h["state"] in ("low", "out") and h["type_id"] not in mute["skip"]:
+                out.append({"type_id": h["type_id"], "name": f"{h['name']} hull copies", "category": g["label"],
+                            "have": h["count"], "min": th["hulls"][2], "low": True, "kind": "hull"})
+    return out
+
+
+def low_parts(db: Session) -> list[dict]:
+    """What raises an alert (Home list, notifications): reds, for the kinds switched on."""
+    on = alert_flags(db)
+    return [p for p in critical(db) if on["hulls" if p["kind"] == "hull" else "parts"]]
+
+
+def save_settings(db: Session, form) -> None:
+    """The settings drawer: alert switches, colour numbers, and the part categories (rename, add,
+    remove, match words, and the blueprint names pasted into each)."""
+    for field, key in (("th_parts", TH_PARTS_KEY), ("th_hulls", TH_HULLS_KEY)):
+        nums = []
+        for tier, default in zip(("y", "o", "r"), DEFAULT_TH[field[3:]]):
+            v = str(form.get(f"{field}_{tier}", "")).strip().replace(",", "")
+            nums.append(int(v) if v.isdigit() else default)
+        nums.sort(reverse=True)                 # yellow >= orange >= red
+        _put(db, key, nums)
+    if "cat_name" not in form and not form.getlist("cat_name"):
+        return
+    old_cats = cats(db)
+    item_cat = _get(db, ITEM_CAT_KEY, {})
+    new_cats: dict[str, list[str]] = {}
+    renamed: dict[str, str] = {}
+    pasted: dict[str, str] = {}
+    for old, name, words, items in zip(form.getlist("cat_old"), form.getlist("cat_name"),
+                                       form.getlist("cat_words"), form.getlist("cat_items")):
+        name = " ".join(name.split())[:60]
+        if not name or name in (OTHER, COMPONENTS, STRUCTURES, T2_PROD) or name in new_cats:
+            continue
+        new_cats[name] = [w.strip() for w in words.split(",") if w.strip()]
+        if old and old != name:
+            renamed[old] = name
+        pasted[name] = items
+    for t, c in list(item_cat.items()):          # carry assignments over a rename, drop removed categories
+        if c in renamed:
+            item_cat[t] = renamed[c]
+        elif c not in new_cats and c not in (OTHER, COMPONENTS, STRUCTURES, T2_PROD):
+            del item_cat[t]
+    for name, text in pasted.items():
+        wanted = {_clean(l.split("\t")[0]).lower() for l in text.splitlines() if l.strip()}
+        wanted |= {w.removesuffix(" blueprint") + " blueprint" for w in wanted}    # the copies sit in boxes under the blueprint's name
+        for t in [t for t, c in item_cat.items() if c == name]:
+            del item_cat[t]                      # the box is the full list of what's put in by name
+        if wanted:
+            found = list(db.execute(select(SdeType.type_id, SdeType.name).where(func.lower(SdeType.name).in_(wanted))))
+            have_bp = {n.lower() for _t, n in found if n.endswith("Blueprint")}
+            for tid, tname in found:
+                if tname.endswith("Blueprint") or (tname + " Blueprint").lower() not in have_bp:
+                    item_cat[str(tid)] = name
+    _put(db, CATS_KEY, new_cats or dict(DEFAULT_CATS))
+    _put(db, ITEM_CAT_KEY, item_cat)
+
+
+def category_items(db: Session) -> dict[str, list[str]]:
+    """Names put into each category by hand, for the settings box."""
+    item_cat = _get(db, ITEM_CAT_KEY, {})
+    names = type_names(db, {int(t) for t in item_cat})
+    out: dict[str, list[str]] = defaultdict(list)
+    for t, c in item_cat.items():
+        out[c].append(names.get(int(t), f"Type {t}"))
+    return {c: sorted(v) for c, v in out.items()}

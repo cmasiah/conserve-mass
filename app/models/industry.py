@@ -132,7 +132,7 @@ class Asset(Base):
     owner_id: Mapped[int] = mapped_column(BigInteger, index=True)
     type_id: Mapped[int] = mapped_column(BigInteger, index=True)
     quantity: Mapped[int] = mapped_column(BigInteger)
-    location_id: Mapped[int] = mapped_column(BigInteger)          # as ESI gives it
+    location_id: Mapped[int] = mapped_column(BigInteger, index=True)  # as ESI gives it
     location_flag: Mapped[str] = mapped_column(String(40), default="")
     is_singleton: Mapped[bool] = mapped_column(Boolean, default=False)
     is_bpc: Mapped[bool] = mapped_column(Boolean, default=False)   # blueprint copy

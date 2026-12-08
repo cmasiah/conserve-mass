@@ -22,7 +22,7 @@
     const esc = s => s.replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
     const draw = () => {
       list.innerHTML = items.map((it, i) => `<li role="option" data-i="${i}" class="${i === active ? 'on' : ''}">
-        <img src="https://images.evetech.net/types/${it.type_id}/icon?size=32" width="20" height="20" alt="" onerror="this.style.visibility='hidden'">
+        <img src="/img/types/${it.type_id}/icon?size=32" width="20" height="20" alt="" onerror="this.style.visibility='hidden'">
         <span>${esc(it.name)}</span><span class="small muted">${esc(it.group)}</span>
         ${it.t2 ? '<span class="pill small info">T2</span>' : ''}${it.capital ? '<span class="pill small warn">capital</span>' : ''}
         ${it.activity === 'reaction' ? '<span class="pill small">reaction</span>' : ''}</li>`).join('')
@@ -570,5 +570,28 @@ document.addEventListener('toggle', async e => {
     st[b.dataset.tableFold] = !st[b.dataset.tableFold];
     try { localStorage.setItem(KEY, JSON.stringify(st)); } catch (err) { /* private mode */ }
     apply();
+  });
+})();
+
+// Money › Costs: the card opens the cost breakdown; its Materials / Job fees lines open
+// the matching tab. Esc or a click outside closes it (dialog rule above).
+(() => {
+  const open = tab => {
+    const dlg = document.getElementById('cost-card');
+    if (!dlg) return;
+    const r = document.getElementById(tab === 'fee' ? 'cx-t-fee' : 'cx-t-mat');
+    if (r) r.checked = true;
+    document.querySelectorAll('details.pop[open]').forEach(d => { d.open = false; });
+    if (!dlg.open) { try { dlg.showModal(); } catch (e) { return; } }
+    dlg.scrollTop = 0;
+  };
+  document.addEventListener('click', e => {
+    if (e.target.closest('[data-cost-close]')) { const d = e.target.closest('dialog'); if (d) d.close(); return; }
+    const t = e.target.closest('[data-cost-open]');
+    if (t && !t.closest('dialog')) open(t.dataset.costOpen);
+  });
+  document.addEventListener('keydown', e => {
+    const card = e.target.closest && e.target.closest('.mc-open');
+    if (card && (e.key === 'Enter' || e.key === ' ')) { e.preventDefault(); open(card.dataset.costOpen); }
   });
 })();

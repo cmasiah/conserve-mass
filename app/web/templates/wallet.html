@@ -1,0 +1,124 @@
+{% extends "base.html" %}
+{% block title %}Wallet · {{ APP_NAME }}{% endblock %}
+{% block head %}<link rel="stylesheet" href="/static/hud.css?v={{ ASSET_V }}"><link rel="stylesheet" href="/static/wallet.css?v={{ ASSET_V }}"><link rel="stylesheet" href="/static/css/ore-industry.css?v={{ ASSET_V }}">{% endblock %}
+{% block content %}
+<div class="hud ore" id="live" data-poll="600">
+  <header class="wl-top">
+    <h1>Wallet</h1>
+    <nav class="wl-pills" aria-label="Period">{% for r in ranges %}<a data-live href="?range={{ r }}&who={{ who }}" class="{{ 'on' if r == range }}">{{ r }}</a>{% endfor %}</nav>
+    <nav class="wl-pills" aria-label="Whose">{% for k, label in scopes %}<a data-live href="?range={{ range }}&who={{ k }}" class="{{ 'on' if k == who }}">{{ label }}</a>{% endfor %}</nav>
+  </header>
+
+  {% if not wallets and not journal %}
+  <div class="hud-alert warn">No wallet data yet · <a href="/characters">link characters with the wallet scopes</a></div>
+  {% else %}
+  <div class="hud-kpis wl-kpis">
+    <div class="hud-card hud-kpi"><span class="hud-l">Total ISK</span><span class="hud-v">{{ tot.total | isk }}</span>
+      <span class="hud-badges"><span class="hud-badge">{{ wallets | length }} wallet{{ 's' if wallets | length != 1 }}</span></span></div>
+    <div class="hud-card hud-kpi amber"><span class="hud-l">Personal</span><span class="hud-v">{{ tot.personal | isk }}</span>
+      <span class="hud-sub">{{ wallets | selectattr('type', 'equalto', 'character') | list | length }} characters</span></div>
+    <div class="hud-card hud-kpi good"><span class="hud-l">Corp</span><span class="hud-v">{{ tot.corp | isk }}</span>
+      <span class="hud-sub">{{ wallets | selectattr('type', 'equalto', 'corporation') | list | length }} divisions</span></div>
+    <div class="hud-card hud-kpi {{ 'good' if flows.net >= 0 else 'amber' }}"><span class="hud-l">Net · {{ range }}</span><span class="hud-v">{{ flows.net | isk }}</span>
+      <span class="hud-badges"><span class="hud-badge">in {{ flows.gain | isk }}</span><span class="hud-badge">fees {{ flows.fees | isk }}</span></span></div>
+    <div class="hud-card hud-kpi"><span class="hud-l">Fee rate</span><span class="hud-v">{{ '%.1f' | format(flows.fee_pct) }}%</span><span class="hud-sub">of ISK in</span></div>
+  </div>
+
+  <h2>Balance</h2>
+  <div class="hud-card">
+    {% if chart.ok %}
+    <svg class="wl-chart" viewBox="0 0 {{ chart.w }} {{ chart.h }}" preserveAspectRatio="none" role="img" aria-label="Balance over time">
+      <polygon class="fill" points="{{ chart.area }}"/>
+      <polyline class="ln corp" points="{{ chart.lines.corp }}"/>
+      <polyline class="ln personal" points="{{ chart.lines.personal }}"/>
+      <polyline class="ln total" points="{{ chart.lines.total }}"/>
+    </svg>
+    <div class="wl-axis"><span>{{ chart.from }}</span><span>{{ chart.lo | isk }} – {{ chart.hi | isk }}</span><span>{{ chart.to }}</span></div>
+    <div class="wl-legend"><span><i style="background: var(--hud-cyan)"></i>Total</span><span><i style="background: var(--hud-amber)"></i>Personal</span><span><i style="background: var(--hud-green)"></i>Corp</span></div>
+    {% else %}<span class="hud-sub">Builds up from each sync · needs two days</span>{% endif %}
+  </div>
+
+  <h2>Where it came from</h2>
+  <div class="wl-cols">
+    <div class="hud-card">
+      <table class="sortable" data-sort-key="wallet-areas">
+        <thead><tr><th data-sort="text">Area</th><th class="num" data-sort="num">In</th><th class="num" data-sort="num">Spent</th><th class="num" data-sort="num">Fees</th><th class="num" data-sort="num">Net</th><th data-sort="num">Share of in</th></tr></thead>
+        <tbody>{% for a in flows.areas %}
+          <tr><td data-v="{{ a.area }}">{{ a.area }}</td>
+            <td class="num pos" data-v="{{ a.gain }}">{{ a.gain | isk if a.gain else '—' }}</td>
+            <td class="num" data-v="{{ a.spend }}">{{ a.spend | isk if a.spend else '—' }}</td>
+            <td class="num neg" data-v="{{ a.fees }}">{{ a.fees | isk if a.fees else '—' }}</td>
+            <td class="num {{ 'pos' if a.net > 0 else 'neg' if a.net < 0 }}" data-v="{{ a.net }}">{{ a.net | isk }}</td>
+            <td data-v="{{ a.share }}"><span class="wl-share"><b style="width: {{ (a.share * 100) | round(1) }}%"></b></span></td></tr>
+        {% else %}<tr><td colspan="6" class="hud-sub">Nothing in this period</td></tr>{% endfor %}</tbody>
+      </table>
+    </div>
+    <div class="hud-card">
+      <table class="sortable" data-sort-key="wallet-fees">
+        <thead><tr><th data-sort="text">Fee</th><th data-sort="text">Area</th><th class="num" data-sort="num">Paid</th></tr></thead>
+        <tbody>{% for f in flows.fee_types %}
+          <tr><td data-v="{{ f.name }}">{{ f.name }}</td><td data-v="{{ f.area }}">{{ f.area }}</td><td class="num neg" data-v="{{ f.amount }}">{{ f.amount | isk }}</td></tr>
+        {% else %}<tr><td colspan="3" class="hud-sub">No fees in this period</td></tr>{% endfor %}</tbody>
+      </table>
+      <div class="hud-badges" style="margin-top:.8rem">
+        <span class="hud-badge" data-tip="ISK in, personal wallets">Personal in {{ (flows.owner.character.gain or 0) | isk }}</span>
+        <span class="hud-badge" data-tip="ISK in, corp wallets">Corp in {{ (flows.owner.corporation.gain or 0) | isk }}</span>
+        <span class="hud-badge" data-tip="Fees paid, personal + corp">Fees {{ flows.fees | isk }}</span>
+        <span class="hud-badge" data-tip="Moved between wallets: neither gained nor lost">Transfers {{ flows.transfers | isk }}</span>
+      </div>
+    </div>
+  </div>
+
+  <h2>Month by month</h2>
+  <div class="hud-card">
+    {% if months %}
+    <div class="wl-months">{% for m in months %}<div class="wl-m" data-tip="{{ m.month }} · in {{ m.gain | isk }} · out {{ (m.fees + m.spend) | isk }} · net {{ m.net | isk }}"><div class="pair"><span class="g" style="height: {{ m.gain_pct | round(1) }}%"></span><span class="c" style="height: {{ m.cost_pct | round(1) }}%"></span></div></div>{% endfor %}</div>
+    <div class="wl-ml">{% for m in months %}<span>{{ m.month[2:] }}</span>{% endfor %}</div>
+    <div class="wl-legend"><span><i style="background: var(--hud-green)"></i>In</span><span><i style="background: var(--hud-red)"></i>Fees and spending</span></div>
+    {% else %}<span class="hud-sub">No journal yet</span>{% endif %}
+  </div>
+
+  <h2>Wallets</h2>
+  <div class="hud-card">
+    <table class="sortable" data-sort-key="wallet-list">
+      <thead><tr><th data-sort="text">Wallet</th><th data-sort="text">Kind</th><th class="num" data-sort="num">Balance</th><th data-sort="num">Read</th></tr></thead>
+      <tbody>{% for w in wallets %}
+        <tr><td data-v="{{ w.label }}">{{ w.label }}</td><td>{{ 'Personal' if w.type == 'character' else 'Corp' }}</td>
+          <td class="num" data-v="{{ w.balance }}">{{ w.balance | isk }}</td><td data-v="{{ w.at.timestamp() }}">{{ w.at | delta(now) }}</td></tr>
+      {% else %}<tr><td colspan="4" class="hud-sub">No balances yet · next sync</td></tr>{% endfor %}</tbody>
+    </table>
+  </div>
+
+  <section class="fold" data-fold="wallet-career">
+    <button type="button" class="fold-head"><svg class="fold-chev" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 6l6 6-6 6"/></svg><span class="fold-title">Career</span></button>
+    <div class="fold-body"><div class="wl-facts">
+      <div><span>Tracking since</span><b>{{ career.since | dt if career.since else '—' }}</b></div>
+      <div><span>ISK in, all time</span><b class="pos">{{ career.gain | isk }}</b></div>
+      <div><span>Fees, all time</span><b class="neg">{{ career.fees | isk }}</b></div>
+      <div><span>Net, all time</span><b>{{ career.net | isk }}</b></div>
+      <div><span>Fee rate</span><b>{{ '%.1f' | format(career.fee_pct) }}%</b></div>
+      <div><span>Peak balance</span><b>{{ career.peak | isk }}{% if career.peak_on %} <small>{{ career.peak_on }}</small>{% endif %}</b></div>
+      <div><span>Best day</span><b>{% if career.best_day %}{{ career.best_day[1] | isk }} <small>{{ career.best_day[0] }}</small>{% else %}—{% endif %}</b></div>
+      <div><span>Journal lines</span><b>{{ '{:,}'.format(career.lines) }}</b></div>
+    </div></div>
+  </section>
+
+  <section class="fold" data-fold="wallet-journal">
+    <button type="button" class="fold-head"><svg class="fold-chev" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 6l6 6-6 6"/></svg><span class="fold-title">Journal</span><span class="pill small">{{ journal | length }}</span></button>
+    <div class="fold-body">
+      <table class="sortable" id="wallet-journal" data-sort-key="wallet-journal" data-page-size="15">
+        <thead><tr><th data-sort="num">When</th><th data-sort="text">Wallet</th><th data-sort="text">Area</th><th data-sort="text">What</th><th class="num" data-sort="num">Amount</th></tr></thead>
+        <tbody>{% for j in journal %}
+          <tr><td data-v="{{ j.date.timestamp() }}">{{ j.date | dt }}</td><td data-v="{{ j.who }}">{{ j.who }}</td><td data-v="{{ j.area }}">{{ j.area }}</td>
+            <td data-v="{{ j.ref }}">{{ j.ref }}</td>
+            <td class="num {{ 'pos' if j.amount > 0 else 'neg' }}" data-v="{{ j.amount }}">{{ j.amount | isk }}</td></tr>
+        {% else %}<tr><td colspan="5" class="hud-sub">Nothing in this period</td></tr>{% endfor %}</tbody>
+      </table>
+    </div>
+  </section>
+  {% endif %}
+</div>
+<script src="/static/tables.js?v={{ ASSET_V }}"></script>
+<script src="/static/pager.js?v={{ ASSET_V }}"></script>
+<script src="/static/ore-industry.js?v={{ ASSET_V }}"></script>
+{% endblock %}

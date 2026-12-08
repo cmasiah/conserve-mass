@@ -43,7 +43,7 @@ def test_tabs_show_implants_remaps_and_clones(client, seeded):
         assert f">{tab}</a>" in html
     assert "Ocular Filter - Basic" in html and "/10" in html
     assert "Int</span> 27" in html and "Remap ready" in html and "+2 bonus" in html
-    assert "Jita IV - Moon 4" in html and "1 jump clone" in html and "Trade clone" in html
+    assert "Jita IV - Moon 4" in html and "1 JC" in html and "Trade clone" in html
     # 24h - 4h (Infomorph Synchronizing IV) = 20h; jumped 10h ago, so 10h to go.
     assert "jump in 9h" in html or "jump in 10h" in html
     assert "re-link to see implants" in html      # the second character's old token
@@ -66,18 +66,13 @@ def test_list_tab_is_the_default(client, seeded):
     assert "Contract poller" in html and 'class="active">Characters</a>' in html
 
 
-def test_clone_scopes_are_opt_in_until_a_link_proves_the_app_has_them(client, seeded,
-                                                                     monkeypatch):
-    """EVE rejects the whole login if the app lacks a requested scope, so plain links
-    must not ask for them until one 'with implants' link has worked."""
+def test_add_characters_panel_asks_for_everything_and_honours_unticked_boxes(client, seeded,
+                                                                          monkeypatch):
+    """Member / Director+ boxes list every permission (all ticked); the login asks for
+    exactly the ticked ones, ignores unknown ones, and falls back to the full list."""
     from urllib.parse import parse_qs, urlparse
 
-    from app.esi.sso import CLONE_SCOPES, CLONES_OK_KEY, PERSONAL_SCOPES, SCOPE_PROFILES
-    from app.models import Setting
-    for p in ("personal", "industry"):
-        assert not set(CLONE_SCOPES) & set(SCOPE_PROFILES[p])
-    assert not set(CLONE_SCOPES) & set(PERSONAL_SCOPES)
-
+    from app.esi import sso
     from app.web.routes import auth
     monkeypatch.setattr(auth, "get_settings",
                         lambda: type("S", (), {"missing_required": lambda self: []})())
@@ -85,22 +80,24 @@ def test_clone_scopes_are_opt_in_until_a_link_proves_the_app_has_them(client, se
     def asked(url):
         loc = client.get(url, follow_redirects=False).headers["location"]
         return set(parse_qs(urlparse(loc).query)["scope"][0].split())
-    assert not set(CLONE_SCOPES) & asked("/auth/login?profile=personal")
-    assert set(CLONE_SCOPES) <= asked("/auth/login?profile=personal&clones=1")
-    seeded.add(Setting(key=CLONES_OK_KEY, value="1")); seeded.commit()
-    assert set(CLONE_SCOPES) <= asked("/auth/login?profile=industry")
-    assert not set(CLONE_SCOPES) & asked("/auth/login?profile=courier")
-    # The Characters page switches: every link asks for the switched-on groups.
-    from app.esi.sso import LOCATION_SCOPES, MORE_SCOPES
     page = client.get("/characters").text
-    assert 'id="extra-scopes"' in page and "esi-location.read_location.v1" in page
-    csrf = __import__("re").search(r'name="csrf" value="([^"]+)"', page).group(1)
-    client.post("/characters/scope-groups", data={"csrf": csrf, "group": ["clones", "more", "loc"]})
-    got = asked("/auth/login?profile=personal")
-    assert set(MORE_SCOPES) | set(LOCATION_SCOPES) | set(CLONE_SCOPES) <= got
-    client.post("/characters/scope-groups", data={"csrf": csrf, "group": ["clones"]})
-    got = asked("/auth/login?profile=personal")
-    assert set(CLONE_SCOPES) <= got and not (set(MORE_SCOPES) | set(LOCATION_SCOPES)) & got
+    assert "Add characters" in page and "eve-login" in page
+    assert "Member" in page and "Director+" in page
+    assert "extra-scopes" not in page and "Extra ESI" not in page
+    for sc in ("esi-clones.read_implants.v1", "esi-wallet.read_character_wallet.v1",
+               "esi-location.read_location.v1", "esi-planets.manage_planets.v1"):
+        assert sc in page and sc in sso.full_scopes("personal")
+    assert asked("/auth/login?profile=personal") >= set(sso.full_scopes("personal"))
+    pick = ["esi-clones.read_implants.v1", "esi-bogus.read_nothing.v1"]
+    got = asked("/auth/login?profile=personal&" + "&".join(f"scope={x}" for x in pick))
+    assert "esi-clones.read_implants.v1" in got and "esi-bogus.read_nothing.v1" not in got
+    assert "esi-location.read_location.v1" not in got
+
+
+def test_linked_page_offers_another_or_finish(client, seeded):
+    import re
+    assert client.get("/characters/linked", follow_redirects=False).status_code in (302, 303, 307)
+    assert client.get("/characters/link-next", follow_redirects=False).status_code in (302, 303, 307)
 
 
 def test_jf_pilots_are_asked_for_location_scopes(seeded):
@@ -365,3 +362,35 @@ def test_card_has_scopes_tab_and_explains_a_set_one_short(client, seeded):
     assert "+5 set, one short" in html and "Social Adaptation Chip - Improved" in html and "slot 5" in html
     page = client.get("/characters").text
     assert 'class="sc-have"' in page and "scope-miss" in page
+
+
+def test_add_panel_wording_and_director_sections(client, seeded):
+    page = client.get("/characters").text
+    assert "Change ESI scopes" in page and "JF pilots" not in page.split('id="add-choices"')[1].split("</section>")[0]
+    assert "Director+ adds" in page and "Member roles" in page
+    box = page.split("Director+ adds")[1]
+    assert box.index("esi-contracts.read_corporation_contracts.v1") < box.index("Member roles") < box.index("esi-skills.read_skills.v1")
+
+
+def test_corporations_are_refreshed_from_esi_affiliation(seeded, monkeypatch):
+    import asyncio
+
+    from app.models import Character, Corporation
+    from app.services import characters as char_svc
+    ch = seeded.query(Character).first()
+    ch.corporation_id = 98000999            # stale / wrong
+    seeded.commit()
+
+    async def post(path, json, token=None):
+        assert path == "/characters/affiliation"
+        return [{"character_id": c, "corporation_id": 98000111, "alliance_id": None} for c in json]
+
+    async def get(path, **k):
+        return {"name": "Real Corp", "ticker": "REAL"}
+    from app.esi import client as esi
+    monkeypatch.setattr(esi, "post", post)
+    monkeypatch.setattr(esi, "get", get)
+    assert asyncio.run(char_svc.refresh_corps()) >= 1
+    seeded.expire_all()
+    assert seeded.get(Character, ch.character_id).corporation_id == 98000111
+    assert seeded.get(Corporation, 98000111).name == "Real Corp"

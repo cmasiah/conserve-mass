@@ -18,7 +18,8 @@ from app.models import (
 from app.security import require_csrf, require_user
 from app.services import assets as svc
 from app.services.assets import material_lines
-from app.services import industry, sync_info
+from app.services import industry, prices, sync_info
+from app.models.manufacturing import SdeType
 from app.services.places import is_system
 from app.web.templating import flash, render
 
@@ -77,6 +78,15 @@ KINDS = {
 }
 
 
+def kind_list(value: str) -> list[str]:
+    """'bp,ship' -> ['bp', 'ship'] (known kinds only)."""
+    out = []
+    for k in (value or "").split(","):
+        if k in KINDS and k not in out:
+            out.append(k)
+    return out
+
+
 def _who_filter(stmt, who: str):
     """who: '' everyone, 'corp', 'personal', or 'char:<id>'."""
     if who == "corp":
@@ -105,7 +115,8 @@ def _without_ships(stmt, ships: set[int]):
 
 
 def _filtered(db: Session, q: str, site: int, owner: str, division: str, container: int,
-              watched: bool, who: str = "", kind: str = "", ships: set[int] | None = None):
+              watched: bool, who: str = "", kind: str = "", ships: set[int] | None = None,
+              skip: str = ""):
     # Plain columns, not full ORM objects: ~3x faster on 100k stacks.
     stmt = select(Asset.type_id, Asset.quantity, Asset.site_id, Asset.is_bpc)
     if ships:
@@ -125,20 +136,23 @@ def _filtered(db: Session, q: str, site: int, owner: str, division: str, contain
     stmt = _who_filter(stmt, who)
     rows = db.execute(stmt).all()
     names = svc.type_names(db, {a.type_id for a in rows})
-    if kind in KINDS:
-        _label, cats, suffixes = KINDS[kind]
+    want, leave = kind_list(kind), [k for k in kind_list(skip) if k not in kind_list(kind)]
+    if want or leave:
         cat_of = {t.type_id: t.category_id for t in db.scalars(
             select(TypeInfo).where(TypeInfo.type_id.in_({a.type_id for a in rows})))}
 
-        def is_kind(tid):
+        def is_kind(k, tid):
+            _label, cats, suffixes = KINDS[k]
             c = cat_of.get(tid)
             if c is not None:
                 return c in cats
             name = names.get(tid, "")
-            if kind == "skin":
+            if k == "skin":
                 return " SKIN" in name          # e.g. "Nomad Ironblood SKIN (Permanent)"
             return any(name.endswith(sfx) for sfx in suffixes)
-        rows = [a for a in rows if is_kind(a.type_id)]
+        # Ticked kinds (green) are added together; crossed-out ones (red) are taken away.
+        rows = [a for a in rows if (not want or any(is_kind(k, a.type_id) for k in want))
+                and not any(is_kind(k, a.type_id) for k in leave)]
     if q:
         needle = q.lower()
         rows = [a for a in rows if needle in names.get(a.type_id, "").lower()]
@@ -250,9 +264,10 @@ def _owners(db: Session, ctx: dict) -> list[tuple[int, str]]:
 @router.get("/assets")
 def assets_page(request: Request, q: str = "", site: int = 0, owner: str = "",
                 division: str = "", container: int = 0, watched: int = 0, who: str = "",
-                kind: str = "", ships: str = "", db: Session = Depends(get_db)):
+                kind: str = "", skip: str = "", ships: str = "", db: Session = Depends(get_db)):
     ctx = _context(db)
-    kind = kind if kind in KINDS else ""
+    kind = ",".join(kind_list(kind))
+    skip = ",".join(k for k in kind_list(skip) if k not in kind_list(kind))
     # Assembled ships (and what's fitted / in their holds) are hidden unless asked for;
     # the choice is remembered in a cookie.
     if ships not in ("show", "hide"):
@@ -260,7 +275,7 @@ def assets_page(request: Request, q: str = "", site: int = 0, owner: str = "",
     hidden = fitted_ships(db) if ships == "hide" else set()
     if container and container in hidden:
         hidden = set()          # you opened a ship: show what's in it
-    rows, names = _filtered(db, q, site, owner, division, container, bool(watched), who, kind, hidden)
+    rows, names = _filtered(db, q, site, owner, division, container, bool(watched), who, kind, hidden, skip)
     lines = _aggregate(rows, names, ctx, svc.categories(db, {a.type_id for a in rows}))
     total_stacks = db.scalar(select(func.count()).select_from(Asset)) or 0
     scope = []
@@ -268,7 +283,9 @@ def assets_page(request: Request, q: str = "", site: int = 0, owner: str = "",
         scope.append({"corp": "Corp hangars", "personal": "Personal"}.get(
             who, ctx["pilots"].get(int(who[5:]), who) if who[5:].isdigit() else who))
     if kind:
-        scope.append(KINDS[kind][0])
+        scope.append(" + ".join(KINDS[k][0] for k in kind_list(kind)))
+    if skip:
+        scope.append("without " + ", ".join(KINDS[k][0] for k in kind_list(skip)))
     if watched:
         scope.append("watched places")
     if site:
@@ -300,7 +317,7 @@ def assets_page(request: Request, q: str = "", site: int = 0, owner: str = "",
                   more=max(0, len(lines) - MAX_LINES), shown_stacks=len(rows),
                   total_stacks=total_stacks, tree=places_tree(db, ctx, who, hidden), q=q, site=site,
                   owner=owner, division=division, container=container, watched=watched,
-                  who=who, kind=kind, kinds=KINDS, owners=_owners(db, ctx),
+                  who=who, kind=kind, skip=skip, kinds=KINDS, owners=_owners(db, ctx),
                   scope=scope, clip=svc.clipboard_text([(ln.name, ln.quantity) for ln in lines]),
                   watch_count=db.scalar(select(func.count()).select_from(AssetWatch)) or 0,
                   watches=db.scalars(select(AssetWatch).order_by(AssetWatch.label)).all(),
@@ -330,6 +347,8 @@ BAYS = {"DroneBay": "Drone bay", "FighterBay": "Fighter bay", "Cargo": "Cargo ho
 CYNO_KINDS = (("Covert Cynosural Field Generator", "covert"), ("Industrial Cynosural Field Generator", "industrial"),
               ("Cynosural Field Generator", "cyno"))
 CYNO_LABEL = {"cyno": "Cyno", "covert": "Covert cyno", "industrial": "Industrial cyno"}
+CYNO_TIP = {"cyno": "Normal cyno generator fitted", "covert": "Covert cyno generator fitted",
+            "industrial": "Industrial cyno generator fitted"}
 OZONE = "Liquid Ozone"
 
 
@@ -402,6 +421,158 @@ def ship_list(db: Session, ctx: dict, who: str = "") -> list[dict]:
     return sorted(out, key=lambda x: (x["type"].lower(), x["name"].lower()))
 
 
+# Clock positions on the in-game ring (degrees clockwise from 12 o'clock): (flag prefix, label,
+# first slot's angle, step per slot, radius %). Highs start at 11 and run clockwise, mids from 2 past 3, lows start
+# at 6 and climb back toward 4, rigs sit at 10 heading toward 9, subsystems inside near 11.
+RING = (("HiSlot", "High", -30, 9, 45), ("MedSlot", "Mid", 58, 9, 45), ("LoSlot", "Low", 180, -9, 45),
+        ("RigSlot", "Rig", 300, -9, 45), ("SubSystemSlot", "Subsystem", 210, 12, 45))
+
+
+def ship_ring(db: Session, ship_id: int) -> list[dict]:
+    """Fitted items placed around the ship like the in-game fitting window: each bank has
+    fixed positions on the ring, so a slot keeps its place. A loaded charge (ammo, crystals,
+    scripts) is a separate asset with the same slot flag; it's told apart by its category,
+    not its count, and drawn as a small icon tucked against its gun."""
+    import math
+    rows = db.execute(select(Asset.type_id, Asset.quantity, Asset.location_flag)
+                      .where(Asset.location_id == ship_id)).all()
+    ids = {r.type_id for r in rows}
+    names = svc.type_names(db, ids)
+    cats = {t.type_id: t.category_id for t in db.scalars(select(TypeInfo).where(TypeInfo.type_id.in_(ids)))}
+    for t in db.scalars(select(SdeType).where(SdeType.type_id.in_(ids))):
+        if cats.get(t.type_id) is None:
+            cats[t.type_id] = t.category_id
+    nm = lambda t: names.get(t, f"Type {t}")  # noqa: E731
+    out = []
+    for prefix, label, a0, step, rad in RING:
+        slots: dict[int, list] = {}
+        for r in rows:
+            f = r.location_flag or ""
+            if f.startswith(prefix) and f[len(prefix):].isdigit():
+                slots.setdefault(int(f[len(prefix):]), []).append(r)
+        for idx, items in sorted(slots.items()):
+            mods = [r for r in items if cats.get(r.type_id) != 8]
+            charges = [r for r in items if cats.get(r.type_id) == 8]
+            mod = (mods or items)[0]
+            if not mods:
+                charges = items[1:]
+            ang = math.radians(a0 + step * idx)
+            x, y = round(50 + rad * math.sin(ang), 2), round(50 - rad * math.cos(ang), 2)
+            d = {"bank": label, "idx": idx, "type_id": mod.type_id, "name": nm(mod.type_id),
+                 "charge": None, "x": x, "y": y}
+            if charges:
+                c = max(charges, key=lambda r: r.quantity)
+                # tuck the ammo icon toward the middle of the ring, just overlapping its gun
+                ux, uy = (50 - x), (50 - y)
+                n = math.hypot(ux, uy) or 1
+                d["charge"] = {"type_id": c.type_id, "name": nm(c.type_id), "qty": sum(r.quantity for r in charges if r.type_id == c.type_id),
+                               "dx": round(ux / n * 24), "dy": round(uy / n * 24)}
+            out.append(d)
+    return out
+
+
+def ship_items(db: Session, ship_id: int) -> list[tuple[int, int, str]]:
+    """Everything in a ship as (type_id, quantity, slot flag): fitted modules, charges,
+    drones, cargo and the other bays, plus what sits inside containers carried in them
+    (up to three levels, flagged Cargo)."""
+    rows = db.execute(select(Asset.item_id, Asset.type_id, Asset.quantity, Asset.location_flag)
+                      .where(Asset.location_id == ship_id)).all()
+    out = [(r.type_id, r.quantity, r.location_flag or "") for r in rows]
+    frontier = [r.item_id for r in rows if r.item_id]
+    for _ in range(3):
+        if not frontier:
+            break
+        inner = db.execute(select(Asset.item_id, Asset.type_id, Asset.quantity)
+                           .where(Asset.location_id.in_(frontier))).all()
+        out += [(r.type_id, r.quantity, "Cargo") for r in inner]
+        frontier = [r.item_id for r in inner if r.item_id]
+    return out
+
+
+def ship_value(db: Session, ship_type_id: int, ship_id: int) -> tuple[float, int]:
+    """Jita sell value of hull + everything fitted + everything carried, and how many
+    item types had no price (counted as 0, so the value is at least this much)."""
+    items = ship_items(db, ship_id)
+    ids = {t for t, _q, _f in items} | {ship_type_id}
+    px = prices.jita_sell(db, ids)
+    total = px.get(ship_type_id, 0) + sum(px.get(t, 0) * q for t, q, _f in items)
+    return total, len([i for i in ids if not px.get(i)])
+
+
+BANKS = (("LoSlot", "Low"), ("MedSlot", "Mid"), ("HiSlot", "High"), ("RigSlot", "Rig"), ("SubSystemSlot", "Subsystem"))
+DRONE_FLAGS = ("DroneBay", "FighterBay", "FighterTube")
+
+
+def ship_exports(db: Session, ship_type_id: int, ship_id: int, fit_name: str | None) -> tuple[str, str]:
+    """(EFT fit, multi-buy list) for one ship. EFT: [Hull, name], then low, mid, high, rigs,
+    subsystems, drones, cargo; a charge follows its module after a comma. The multi-buy
+    list is every item in the ship, hull included, one 'Name quantity' line per type."""
+    from collections import Counter
+    items = ship_items(db, ship_id)
+    ids = {t for t, _q, _f in items} | {ship_type_id}
+    names = svc.type_names(db, ids)
+    cats = {t.type_id: t.category_id for t in db.scalars(select(TypeInfo).where(TypeInfo.type_id.in_(ids)))}
+    for t in db.scalars(select(SdeType).where(SdeType.type_id.in_(ids))):
+        if cats.get(t.type_id) is None:
+            cats[t.type_id] = t.category_id
+    nm = lambda t: names.get(t, f"Type {t}")  # noqa: E731
+    slots: dict[str, dict[int, dict]] = {p: {} for p, _l in BANKS}
+    drones: Counter = Counter()
+    cargo: Counter = Counter()
+    for t, q, f in items:
+        bank = next((p for p, _l in BANKS if f.startswith(p) and f[len(p):].isdigit()), None)
+        if bank:
+            slot = slots[bank].setdefault(int(f[len(bank):]), {"mod": None, "charge": None})
+            slot["charge" if cats.get(t) == 8 else "mod"] = t
+        elif f in DRONE_FLAGS:
+            drones[t] += q
+        else:
+            cargo[t] += q
+    blocks = []
+    for prefix, label in BANKS:
+        got = slots[prefix]
+        if not got:
+            continue
+        lines = []
+        for i in range(max(got) + 1):
+            sl = got.get(i)
+            if not sl or not sl["mod"]:
+                lines.append(f"[Empty {label} slot]")
+            else:
+                lines.append(nm(sl["mod"]) + (f", {nm(sl['charge'])}" if sl["charge"] else ""))
+        blocks.append("\n".join(lines))
+    if drones:
+        blocks.append("\n".join(f"{nm(t)} x{q}" for t, q in sorted(drones.items(), key=lambda x: nm(x[0]))))
+    if cargo:
+        blocks.append("\n".join(f"{nm(t)} x{q}" for t, q in sorted(cargo.items(), key=lambda x: nm(x[0]))))
+    header = f"[{nm(ship_type_id)}, {fit_name or nm(ship_type_id)}]"
+    eft = header + "\n" + "\n\n".join(blocks) + "\n"
+    total: Counter = Counter({ship_type_id: 1})
+    for t, q, _f in items:
+        total[t] += q
+    multi = "\n".join(f"{nm(t)} {q}" for t, q in sorted(total.items(), key=lambda x: nm(x[0]))) + "\n"
+    return eft, multi
+
+
+@router.get("/ships/{item_id}/fit")
+async def ship_fit(request: Request, item_id: int, db: Session = Depends(get_db)):
+    """The fit pop-up for one assembled ship (loaded into a dialog on the Ships page)."""
+    from fastapi import HTTPException
+    a = db.scalar(select(Asset).where(Asset.item_id == item_id, Asset.is_singleton.is_(True)))
+    ctx = _context(db)
+    row = next((r for r in ship_list(db, ctx, "") if r["item_id"] == item_id), None) if a else None
+    if not row:
+        raise HTTPException(404)
+    # Price everything in the ship now (anything missing or over an hour old), so the value
+    # never rests on a price that was not fetched.
+    await prices.ensure({t for t, _q, _f in ship_items(db, item_id)} | {row["type_id"]})
+    db.expire_all()
+    value, unpriced = ship_value(db, row["type_id"], item_id)
+    eft, multi = ship_exports(db, row["type_id"], item_id, row.get("name"))
+    return render(request, "ship_fit.html", r=row, ring=ship_ring(db, item_id), value=value,
+                  unpriced=unpriced, eft=eft, multibuy=multi)
+
+
 @router.get("/ships")
 def ships_page(request: Request, q: str = "", cyno: str = "", who: str = "", system: str = "",
                db: Session = Depends(get_db)):
@@ -420,19 +591,19 @@ def ships_page(request: Request, q: str = "", cyno: str = "", who: str = "", sys
     counts = {k: sum(1 for r in all_ships if r["cyno"] == k) for k in CYNO_LABEL}
     systems = sorted({r["system"] for r in all_ships if r["system"]})
     return render(request, "industry_ships.html", ships=rows, total=len(all_ships), q=q, cyno=cyno,
-                  who=who, system=system, systems=systems, counts=counts, cyno_label=CYNO_LABEL,
+                  who=who, system=system, systems=systems, counts=counts, cyno_label=CYNO_LABEL, cyno_tip=CYNO_TIP,
                   owners=_owners(db, ctx), now=utcnow(), sync_feeds=sync_info.feeds(db, "industry"))
 
 
 @router.get("/assets/export.txt", response_class=PlainTextResponse)
 def assets_export(request: Request, q: str = "", site: int = 0, owner: str = "", division: str = "",
                   container: int = 0, watched: int = 0, who: str = "", kind: str = "",
-                  ships: str = "", db: Session = Depends(get_db)):
+                  skip: str = "", ships: str = "", db: Session = Depends(get_db)):
     """The same selection as the page, as `Name Quantity` lines (for other tools)."""
     if ships not in ("show", "hide"):
         ships = request.cookies.get(SHIPS_COOKIE, "hide")
     rows, names = _filtered(db, q, site, owner, division, container, bool(watched), who,
-                            kind if kind in KINDS else "", fitted_ships(db) if ships == "hide" else set())
+                            ",".join(kind_list(kind)), fitted_ships(db) if ships == "hide" else set(), skip)
     return svc.clipboard_text([(ln.name, ln.quantity) for ln in _aggregate(rows, names, _context(db))])
 
 
@@ -559,6 +730,27 @@ def watched_character_hangars(db: Session, flags: tuple[str, ...]) -> dict[tuple
         if wid is None or not qty or site is None:
             continue
         d = out[(oid, site)]
+        d[tid] = d.get(tid, 0) + int(qty)
+    return dict(out)
+
+
+def watched_pockets(db: Session) -> dict[tuple[int, str, int], dict[int, int]]:
+    """{(structure id, "char" | "corp", owner id): {type: units}}: watched stock split by who
+    can reach it. A character's own assets (hangar, ships, containers) are theirs alone; a
+    corp's divisions belong to its members."""
+    stmt = select(Asset.type_id, Asset.site_id, Asset.owner_type, Asset.owner_id, Asset.division,
+                  Asset.container_path, func.sum(Asset.quantity)).where(
+        svc.watch_filter(db), Asset.is_bpc.is_(False)).group_by(
+        Asset.type_id, Asset.site_id, Asset.owner_type, Asset.owner_id, Asset.division, Asset.container_path)
+    watches = db.scalars(select(AssetWatch)).all()
+    rows = db.execute(stmt).all()
+    ctx = _place_ctx(db, [(r[0], r[1]) for r in rows])
+    out: dict[tuple[int, str, int], dict[int, int]] = defaultdict(dict)
+    for tid, site, otype, oid, div, path, qty in rows:
+        wid, _label = watch_covering(watches, ctx, site, otype, oid, div, path)
+        if wid is None or not qty or site is None or oid is None:
+            continue
+        d = out[(site, "corp" if otype in ("corporation", "corp") else "char", oid)]
         d[tid] = d.get(tid, 0) + int(qty)
     return dict(out)
 

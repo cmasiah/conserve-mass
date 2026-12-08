@@ -81,6 +81,17 @@ def test_paid_item_exchange_waits_in_the_inbox_until_taken_in(client, seeded, mo
     assert "/hauls/contract/2/take" not in client.get("/contracts?view=inbox").text
 
 
+def test_inbox_contract_accepted_in_game_leaves_the_inbox(client, seeded, monkeypatch):
+    from app.models import Contract
+    _map(seeded)
+    _store(seeded, [bulk_raw(1, 5001, 30), bulk_raw(2, 5002, 25, price=2_000_000.0)])
+    _sync(seeded, monkeypatch)
+    assert "/hauls/contract/2/take" in client.get("/contracts?view=inbox").text
+    seeded.get(Contract, 2).status = "finished"
+    seeded.commit()
+    assert "/hauls/contract/2/take" not in client.get("/contracts?view=inbox").text
+
+
 def test_split_move_merge_and_not_a_haul(client, seeded, monkeypatch):
     from app.models import BulkJob, Contract
     _map(seeded)
@@ -145,6 +156,9 @@ def test_ledger_counts_items_across_contracts_and_pickups_track_hauling(client, 
     seeded.commit()
     page = client.get(f"/contracts/bulk/{job.id}").text
     assert "Afterburner II" in page and "6,000" in page and job.code in page
+    # Sync Now refreshes these parts in place (no page reload), so they must be marked.
+    for part in ("stage", "kpis", "pickups", "deliveries", "items", "returns"):
+        assert f'data-live="{part}"' in page
     client.post(f"/hauls/{job.id}/pickup", data={"csrf": _csrf(client), "location_id": 5001, "on": 1})
     seeded.expire_all()
     job = _jobs(seeded)[0]
@@ -366,7 +380,7 @@ def test_deleted_return_is_not_counted_and_full_returns_await_acceptance(client,
     s = hauls.summary(seeded, job)
     assert s["stage"] == "contracted" and hauls.STAGES["contracted"].startswith("Contracted back")
     page = client.get(f"/contracts/bulk/{job.id}").text
-    assert "not counted" in page and ">Remove</button>" in page and "Code:</span>" in page
+    assert "not counted" in page and ">Remove</button>" in page and f'data-copy="{job.code}">Copy code</button>' in page
 
 
 def test_unlisted_requester_pings_once_and_can_be_trusted_in_one_click(client, seeded, monkeypatch):
@@ -374,8 +388,10 @@ def test_unlisted_requester_pings_once_and_can_be_trusted_in_one_click(client, s
     from app.services import bulk
     _map(seeded)
     _store(seeded, [bulk_raw(1, 5001, 30), bulk_raw(2, 5001, 25), bulk_raw(3, 5002, 20)], authorize=False)
+    _flush_inbox(seeded, monkeypatch, {})
     pings = [n for n in seeded.scalars(select(Notification)) if n.ref.startswith("inbox:")]
     assert len(pings) == 1                                            # three contracts, one ping
+    assert "3 new contracts" in pings[0].title
     assert not _jobs(seeded)
     page = client.get("/contracts?view=inbox").text
     assert "Trust Small Industries Services" in page and "take in 3" in page
@@ -471,4 +487,80 @@ def test_each_delivery_tracks_items_to_its_own_drop_off(client, seeded, monkeypa
     leg, ab_row = row("Afterburner II")
     assert ab_row["returned"] == 2000 and row("Microwarpdrive")[1]["returned"] == 0
     page = client.get(f"/contracts/bulk/{job.id}").text
-    assert "Deliveries" in page and "C-N4OD" in page and "contracted back" in page
+    assert "Deliveries" in page and "C-N4OD" in page and "Contracted back" in page
+
+
+def test_sidebar_number_counts_couriers_one_per_bulk_job_and_each_inbox_contract(db, monkeypatch):
+    """2 couriers + 14 linked hauls (1 job) + 4 paid orders in the inbox = 7."""
+    from app.services import hauls
+    from tests.test_contract_sync import raw_contract
+    _map(db)
+    rows = [raw_contract(contract_id=900), raw_contract(contract_id=901)]               # couriers
+    rows += [bulk_raw(100 + i, 5001, 30 - i) for i in range(14)]                         # one burst = one job
+    rows += [bulk_raw(200 + i, 5002, 20, price=1_000_000.0) for i in range(4)]           # paid: inbox
+    _store(db, rows)
+    _sync(db, monkeypatch)
+    assert len(_jobs(db)) == 1
+    assert hauls.waiting_count(db) == 2 + 1 + 4
+
+
+def _flush_inbox(db, monkeypatch, items):
+    from app.esi import client as esi
+    from app.services import inbox_alerts
+
+    async def get(path, token=None, params=None):
+        return items.get(int(path.rstrip("/").split("/")[-2]), [])
+
+    async def noop(*a, **k):
+        return None
+    monkeypatch.setattr(esi, "get", get)
+    monkeypatch.setattr(inbox_alerts.prices, "ensure", noop)
+    asyncio.run(inbox_alerts.flush(CORP, "tok"))
+    db.expire_all()
+
+
+def test_inbox_dm_says_what_is_in_the_contract_and_cuts_long_lists(db, monkeypatch):
+    from app.models import EntityName, MarketPrice, Notification
+    _map(db)
+    _store(db, [bulk_raw(1, 5001, 30, price=2_000_000.0, title="WTS minerals")], authorize=False)
+    for t, n in ((34, "Tritanium"), (35, "Pyerite")):
+        db.merge(EntityName(entity_id=t, name=n, category="inventory_type"))
+    db.merge(MarketPrice(type_id=34, jita_sell=5.0, source="test"))
+    db.commit()
+    stuff = [{"record_id": 100, "type_id": 34, "quantity": 1_000_000, "is_included": True}] + [
+        {"record_id": 101 + i, "type_id": 35, "quantity": 10 + i, "is_included": True} for i in range(10)]
+    _flush_inbox(db, monkeypatch, {1: stuff})
+    n = db.scalars(select(Notification).where(Notification.kind == "inbox_contract")).one()
+    assert "**Note:** WTS minerals" in n.body and "1,000,000× Tritanium" in n.body
+    assert "more…" in n.body                                   # 11 stacks, 8 listed
+    assert "**You pay:** 2.00M ISK" in n.body and "≈ 5.00M ISK at Jita sell" in n.body
+    assert "**Expires:**" in n.body
+
+
+def test_inbox_contract_opens_in_a_window_that_reads_like_the_game(client, seeded):
+    from app.models import Contract, ContractItem
+    _map(seeded)
+    _store(seeded, [bulk_raw(1, 5001, 30, price=1_574_910_000.0)])
+    c = seeded.get(Contract, 1)
+    seeded.add_all([ContractItem(record_id=9001, contract_id=c.contract_id, type_id=34, quantity=250_000_000),
+                    ContractItem(record_id=9002, contract_id=c.contract_id, type_id=35, quantity=1_000_000)])
+    seeded.commit()
+    page = client.get("/contracts?view=inbox").text
+    assert "cwin-dlg" in page and 'class="cwin-open" data-cwin="1"' in page and ">View</button>" not in page
+    assert "Inbox" in client.get("/contracts?view=active").text
+    plain = client.get("/contracts").text                             # the Inbox is always on the page
+    assert "needs a decision" in plain and "asks 1" in plain and 'class="ore-hud hv hv-page"' in plain
+    assert "Haul planner" not in plain and 'k-l">Waiting on you</span>' in plain
+    html = client.get(f"/contracts/{c.contract_id}/window").text
+    assert "Item Exchange" in html and "You Will Pay" in html and "1,574,910,000" in html
+    assert "You Will Get" in html and "250,000,000" in html and "1,000,000" in html
+    assert "Issued By" in html and "Contractor" in html and "Availability" in html
+    assert client.get("/contracts/999/window").status_code == 404
+
+
+def test_contracts_opens_on_inbox_then_couriers_when_nothing_else_is_open(client, seeded, monkeypatch):
+    _map(seeded)
+    _store(seeded, [bulk_raw(1, 5001, 30, price=2_000_000.0)])
+    _sync(seeded, monkeypatch)
+    assert "asks 2" in client.get("/contracts").text                      # the inbox shows whatever the list filter
+    assert "asks 2" in client.get("/contracts?view=done").text

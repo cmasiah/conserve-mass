@@ -1,5 +1,6 @@
 import asyncio
 import logging
+import secrets
 from contextlib import asynccontextmanager
 from pathlib import Path
 
@@ -21,10 +22,16 @@ from app.logbuffer import setup_logging
 from app.services import mfg
 from app.security import LoginRequired
 from app.web.routes import manufacturing as mfg_routes
-from app.web.routes import market as market_routes
+from app.web.routes import market as market_routes, wallet as wallet_routes
 from app.web.routes import assets as assets_routes, auth, jump as jump_routes, industry, logs, pages, settings as settings_routes
 from app.web.routes import bulk as bulk_routes
+from app.services import imgcache
+from app.web.routes import cherry as cherry_routes
+from app.web.routes import img as img_routes
+from app.web.routes import invention as invention_routes
 from app.web.routes import hauls as hauls_routes
+from app.web.routes import hauling_v2 as hauling_v2_routes
+from app.web.routes import link as link_routes
 from app.web.templating import templates
 
 settings = get_settings()
@@ -42,6 +49,7 @@ async def lifespan(_app: FastAPI):
         log.warning("ESI_CONTACT is empty. CCP asks every app to send a contact email in its "
                     "User-Agent so they can reach you before throttling or banning it.")
     log.info("ESI User-Agent: %s", settings.user_agent)
+    imgcache.start(asyncio.get_running_loop())
     scheduler.start()
     bot.start_background()
     warm = asyncio.get_running_loop().run_in_executor(None, mfg.warm_caches)
@@ -50,13 +58,83 @@ async def lifespan(_app: FastAPI):
     scheduler.shutdown()
     await bot.stop()
     await close_client()
+    await imgcache.close()
 
 
 app = FastAPI(title=APP_NAME, version=APP_VERSION, lifespan=lifespan,
               docs_url=None, redoc_url=None)
+# No SESSION_SECRET: sign with a key made up for this run, never a fixed one (a known key
+# lets anyone forge a login cookie). Sessions then end at each restart until it is set.
+_session_key = settings.session_secret or secrets.token_urlsafe(48)
+
+
+class SecurityHeaders:
+    """Every response: no framing by other sites, no content sniffing, no referrer to
+    outside links. Pure ASGI, so streaming and static files are untouched."""
+    HEADERS = ((b"x-frame-options", b"SAMEORIGIN"),
+               (b"x-content-type-options", b"nosniff"),
+               (b"referrer-policy", b"same-origin"))
+
+    def __init__(self, inner):
+        self.inner = inner
+
+    async def __call__(self, scope, receive, send):
+        if scope["type"] != "http":
+            return await self.inner(scope, receive, send)
+
+        async def send_with_headers(message):
+            if message["type"] == "http.response.start":
+                headers = list(message.get("headers") or [])
+                present = {k.lower() for k, _v in headers}
+                headers += [(k, v) for k, v in self.HEADERS if k not in present]
+                message = {**message, "headers": headers}
+            await send(message)
+
+        await self.inner(scope, receive, send_with_headers)
+
+
+class LinkHostOnly:
+    """The public link address (a tunnel) shows the link page and nothing else. A request
+    that arrives under that host name gets /link, its callback and the static files; every
+    other address answers 404 there, so the rest of the app is not reachable from outside
+    even if the tunnel forwards everything."""
+    OPEN = ("/static/css/", "/static/fonts/", "/static/icon.png", "/static/favicon.png")
+
+    def __init__(self, inner):
+        self.inner = inner
+
+    @staticmethod
+    def hosts() -> tuple[str | None, str | None]:
+        """(the public link host, the app's own host); the first is None when linking has no
+        address of its own."""
+        from urllib.parse import urlparse
+        s = get_settings()
+        link, own = urlparse(s.link_base_url).hostname, urlparse(s.base_url).hostname
+        return (link.lower() if link and link != own else None), (own.lower() if own else None)
+
+    async def __call__(self, scope, receive, send):
+        link, own = self.hosts() if scope["type"] == "http" else (None, None)
+        if link:
+            headers = dict(scope.get("headers") or [])
+            asked = headers.get(b"host", b"").decode("latin-1").split(":")[0].lower()
+            # Also anything that came in through Cloudflare and wasn't addressed to the app's
+            # own name: a tunnel set up to rewrite the host must not open the rest of the app.
+            outside = asked == link or ((b"cf-ray" in headers or b"cf-connecting-ip" in headers) and asked != own)
+            path = scope.get("path", "")
+            ok = path == "/link" or path.startswith("/link/") or path.startswith(self.OPEN)
+            if outside and (not ok or ".." in path or "\\" in path or "%" in path):     # no climbing out of the open folders
+                await send({"type": "http.response.start", "status": 404,
+                            "headers": [(b"content-type", b"text/plain; charset=utf-8")]})
+                await send({"type": "http.response.body", "body": b"Not found"})
+                return
+        await self.inner(scope, receive, send)
+
+
+app.add_middleware(SecurityHeaders)
+app.add_middleware(LinkHostOnly)
 app.add_middleware(
     SessionMiddleware,
-    secret_key=settings.session_secret or "dev-only-insecure",
+    secret_key=_session_key,
     session_cookie="cmass_session",
     max_age=60 * 60 * 24 * 14,
     same_site="lax",
@@ -106,7 +184,7 @@ def error_page(request: Request, status: int, *, icon: str, title: str, message:
 
 # A POST-only page opened with GET (refreshing after a form, the back button, a restart
 # mid-click): go to the page it belongs to instead of a bare "Method Not Allowed".
-GET_HOMES = {"/jump/haul": "/jump?tab=haul"}
+GET_HOMES: dict[str, str] = {}
 
 
 def _get_home(path: str) -> str:
@@ -161,6 +239,11 @@ def healthz():
 
 
 app.include_router(auth.router)
+app.include_router(cherry_routes.router)
+app.include_router(img_routes.router)
+app.include_router(invention_routes.router)
+app.include_router(hauling_v2_routes.router)
+app.include_router(link_routes.router)       # public: the customer link page
 app.include_router(hauls_routes.router)  # Hauls page + bulk job page (before bulk/pages)
 app.include_router(bulk_routes.router)   # before pages: /contracts/bulk vs /contracts/{id}
 app.include_router(pages.router)
@@ -169,5 +252,6 @@ app.include_router(industry.router)
 app.include_router(assets_routes.router)
 app.include_router(mfg_routes.router)
 app.include_router(market_routes.router)
+app.include_router(wallet_routes.router)
 app.include_router(jump_routes.router)
 app.include_router(settings_routes.router)

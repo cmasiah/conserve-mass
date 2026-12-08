@@ -1,0 +1,375 @@
+"""Cherry Orchard: pasted containers, hull and part counts, search, alerts."""
+import re
+
+from tests.test_blueprints_esi import fake  # noqa: F401 (fixture)
+
+import pytest
+from sqlalchemy import select
+
+from app.models import CherryBox, CherryItem, SdeGroup, SdeProduct, SdeType
+
+BP_NAGLFAR, BP_PHOENIX = 22457, 19725
+NAGLFAR, PHOENIX = 19722, 19724
+FTL, TRIG = 21027, 21028
+
+
+@pytest.fixture()
+def sde(db):
+    db.add(SdeGroup(group_id=485, name="Dreadnought", category_id=6))
+    db.add(SdeGroup(group_id=547, name="Carrier", category_id=6))
+    for tid, name, grp in ((NAGLFAR, "Naglfar", 485), (PHOENIX, "Phoenix", 547),
+                           (BP_NAGLFAR, "Naglfar Blueprint", 1), (BP_PHOENIX, "Phoenix Blueprint", 1),
+                           (FTL, "Ladar-FTL Interlink Communicator", 2), (TRIG, "R-O Trigger Neurolink Conduit", 2)):
+        db.add(SdeType(type_id=tid, name=name, group_id=grp, category_id=17, volume=1.0, published=True))
+    db.add(SdeProduct(blueprint_type_id=BP_NAGLFAR, activity="manufacturing", type_id=NAGLFAR, quantity=1))
+    db.add(SdeProduct(blueprint_type_id=BP_PHOENIX, activity="manufacturing", type_id=PHOENIX, quantity=1))
+    db.commit()
+
+
+@pytest.fixture()
+def client(db):
+    from fastapi.testclient import TestClient
+    from starlette.requests import Request
+
+    from app.main import app
+
+    async def fake_login(request: Request):
+        request.session["user"] = {"character_id": 1, "name": "Boss"}
+        return {"ok": True}
+    app.add_api_route("/__test/login", fake_login)
+    c = TestClient(app)
+    c.get("/__test/login")
+    try:
+        yield c
+    finally:
+        app.router.routes[:] = [r for r in app.router.routes if getattr(r, "path", "") != "/__test/login"]
+
+
+def _fill(db, name, text):
+    from app.services import cherry
+    box = cherry.box_named(db, name)
+    out = cherry.fill_box(db, box, text)
+    db.commit()
+    return out
+
+
+def test_mass_names_then_contents_replace_and_unknown_pastes_change_nothing(db, sde):
+    from app.services import cherry
+    made, dup = cherry.add_boxes(db, "Box A\nBox B\tx\nbox a\n\n")
+    db.commit()
+    assert (made, dup) == (2, 1)
+    kinds, units, bad = _fill(db, "Box A", "Naglfar Blueprint\t1\nNaglfar Blueprint\t1\nR-O Trigger Neurolink Conduit\t300\nNope\t3")
+    assert (kinds, units, bad) == (2, 302, ["Nope"])
+    assert _fill(db, "Box A", "Nothing Real\t4")[0] == 0          # a bad paste leaves the box alone
+    assert sum(i.quantity for i in db.scalars(select(CherryItem))) == 302
+    _fill(db, "box a", "R-O Trigger Neurolink Conduit\t10")       # same name replaces
+    assert [(b["name"], b["units"]) for b in cherry.boxes(db)] == [("Box A", 10), ("Box B", 0)]
+
+
+def test_names_resolve_from_the_sde_and_copies_vs_originals(db, sde):
+    from app.services import cherry
+    _fill(db, "Vault", "Phoenix Blueprint (Copy)\t1\nPhoenix Blueprint (Original)\t1\nLadar-FTL Interlink Communicator\t7")
+    kinds = {(i.type_id, i.kind): i.quantity for i in db.scalars(select(CherryItem))}
+    assert kinds == {(BP_PHOENIX, "bpc"): 1, (BP_PHOENIX, "bpo"): 1, (FTL, "item"): 7}
+    assert {p["name"] for p in cherry.parts(db)} == {"Ladar-FTL Interlink Communicator"}   # no "Type 123"
+
+
+def test_hulls_by_class_low_and_out_and_where_is_it(db, sde):
+    from app.services import cherry
+    _fill(db, "Box 1", "Naglfar Blueprint\t1\nNaglfar Blueprint\t1\nNaglfar Blueprint\t1\nPhoenix Blueprint\t1")
+    _fill(db, "Box 2", "Naglfar Blueprint\t1")
+    g = {x["label"]: x for x in cherry.hull_groups(db)}
+    dread, carrier = g["Dreadnoughts"]["hulls"][0], g["Carriers"]["hulls"][0]
+    assert dread["name"] == "Naglfar" and dread["count"] == 4 and dread["state"] == "ok"
+    assert dread["boxes"][0] == ("Box 1", 3)
+    assert carrier["count"] == 1 and carrier["state"] == "low"           # one left: alert
+    assert [p["name"] for p in cherry.low_parts(db)] == ["Phoenix hull copies"]
+    assert [(f["box"], f["qty"]) for f in cherry.find(db, "naglfar")] == [("Box 1", 3), ("Box 2", 1)]
+    _fill(db, "Box 1", "Naglfar Blueprint\t1")                              # Phoenix leaves: it shows as out
+    out = {h["name"]: h["state"] for x in cherry.hull_groups(db) for h in x["hulls"]}
+    assert out["Phoenix"] == "out"
+
+
+def test_colour_numbers_alert_switches_and_category_editing(db, sde):
+    from starlette.datastructures import FormData as MultiDict
+    from app.services import cherry
+    _fill(db, "Parts", "Ladar-FTL Interlink Communicator\t35\nR-O Trigger Neurolink Conduit\t5\nNaglfar Blueprint\t1")
+    bands = {p["name"]: p["band"] for g in cherry.part_groups(db) for p in g["rows"]}
+    assert bands == {"Ladar-FTL Interlink Communicator": 1, "R-O Trigger Neurolink Conduit": 3}   # ≤40 yellow, ≤10 red
+    assert cherry.band(15, [40, 20, 10]) == 2 and cherry.band(41, [40, 20, 10]) == 0
+    assert {h["name"]: h["band"] for x in cherry.hull_groups(db) for h in x["hulls"]}["Naglfar"] == 3   # hulls: 1 copy is at the red number
+    assert [p["name"] for p in cherry.critical(db)] == ["R-O Trigger Neurolink Conduit", "Naglfar hull copies"]
+    assert [p["name"] for p in cherry.low_parts(db)] == ["Naglfar hull copies"]       # parts don't alert until switched on
+    cherry.save_alerts(db, MultiDict([("alert_parts", "1"), ("alert_hulls", "1")]))
+    form = MultiDict([("th_parts_y", "100"), ("th_parts_o", "50"), ("th_parts_r", "40"),
+                      ("th_hulls_y", "5"), ("th_hulls_o", "10"), ("th_hulls_r", "15")])
+    cherry.save_settings(db, form)
+    db.commit()
+    assert cherry.thresholds(db) == {"parts": [100, 50, 40], "hulls": [15, 10, 5]}    # sorted so yellow ≥ orange ≥ red
+    assert len(cherry.low_parts(db)) == 3
+    # silence a category, then one item; saving the settings drawer leaves the alert choices alone
+    assert cherry.toggle_mute_cat(db, "hull:Dreadnoughts") is True
+    assert [p["name"] for p in cherry.low_parts(db)] == ["Ladar-FTL Interlink Communicator", "R-O Trigger Neurolink Conduit"] or len(cherry.low_parts(db)) == 2
+    cherry.save_alerts(db, MultiDict([("alert_parts", "1"), ("alert_hulls", "1"), ("mute_item", str(TRIG))]))
+    assert all(p["type_id"] != TRIG for p in cherry.low_parts(db))
+    nag = next(h for g in cherry.hull_groups(db) for h in g["hulls"] if h["name"] == "Naglfar")
+    assert nag["band"] == 0 and nag["state"] == "ok" and nag["muted"]            # silenced: plain, no flag, no colour
+    assert "Naglfar" not in cherry.report(db)
+    cherry.toggle_mute_cat(db, "hull:Dreadnoughts")
+    db.commit()
+    cherry.save_settings(db, MultiDict([("th_parts_y", "100")]))
+    assert cherry.alert_flags(db) == {"hulls": True, "parts": True} and cherry.muted(db)["skip"] == {TRIG}
+    cherry.save_alerts(db, MultiDict([("alert_parts", "1"), ("alert_hulls", "1")]))
+    # rename, add and fill a category by pasted names; the old name's assignments carry over
+    form = MultiDict([("cat_old", "FTLs"), ("cat_name", "Comms"), ("cat_words", "FTL"), ("cat_items", ""),
+                      ("cat_old", ""), ("cat_name", "Specials"), ("cat_words", ""), ("cat_items", "R-O Trigger Neurolink Conduit\nNot Real")])
+    cherry.save_settings(db, form)
+    db.commit()
+    by = {g["label"]: [p["name"] for p in g["rows"]] for g in cherry.part_groups(db)}
+    assert by == {"Comms": ["Ladar-FTL Interlink Communicator"], "Specials": ["R-O Trigger Neurolink Conduit"]}
+    assert cherry.category_items(db) == {"Specials": ["R-O Trigger Neurolink Conduit"]}
+
+
+def test_core_temps_life_autos_and_advanced_flags(db, sde):
+    from app.services import cherry
+    assert "Core Temps, Life & Autos" in cherry.cats(db)
+    db.add(SdeGroup(group_id=30, name="Titan", category_id=6))
+    db.add(SdeType(type_id=60001, name="Avatar", group_id=30, category_id=6, volume=1.0, published=True, meta_group_id=1))
+    db.add(SdeType(type_id=60002, name="Chimera Variant", group_id=547, category_id=6, volume=1.0, published=True, meta_group_id=4))
+    for t in (60001, 60002):
+        db.add(SdeProduct(blueprint_type_id=t + 1000, activity="manufacturing", type_id=t, quantity=1))
+    db.commit()
+    adv = {h["name"]: h["advanced"] for g in cherry.hull_groups(db) for h in g["hulls"]}
+    assert adv["Avatar"] and adv["Chimera Variant"] and not adv["Phoenix"]
+
+
+def test_pages_render_and_forms_work(db, client, sde):
+    page = client.get("/cherry").text
+    assert "Archon" in page and "Blueprint Dispensary" in page
+    page = client.get("/cherry?tab=containers").text
+    token = re.search(r'name="csrf" value="([^"]+)"', page).group(1)
+    r = client.post("/cherry/boxes", data={"csrf": token, "names": "Box A\nBox B"}, follow_redirects=False)
+    assert r.status_code == 303
+    r = client.post("/cherry/fill", data={"csrf": token, "name": "Box A", "text": "Naglfar Blueprint\t2\nR-O Trigger Neurolink Conduit\t5"},
+                    follow_redirects=False)
+    assert r.status_code == 303
+    assert db.scalar(select(CherryBox).where(CherryBox.name == "Box A")) is not None
+    page = client.get("/cherry").text
+    assert "Naglfar" in page and "Trigger" in page and "? Type" not in page
+    assert 'class="ch-flag b3" data-tip="Stock levels low"' in page
+    assert "Use this character" in client.get("/cherry?tab=containers").text and "Use this character" not in page
+    searched = client.get("/cherry?q=naglfar").text
+    assert "Box A" in searched and 'class="loc"' in searched and 'class="sortable ore-t" data-sort-key="cherry-find"' not in searched
+    assert "Naglfar Blueprint\t2" in client.get("/cherry/export.txt").text
+    assert client.get("/cherry?tab=parts").status_code == 200           # old bookmark
+
+
+def test_own_categories_beat_the_component_group_and_t2_products_get_their_own(db):
+    from app.services import cherry
+    cm = cherry.cats(db)
+    cc = lambda n, g: cherry.category_of(n, 1, g, None, cm, {})
+    assert cc("Ladar-FTL Interlink Communicator", "Advanced Capital Construction Components") == "FTLs"
+    assert cc("Neurolink Protection Cell", "Capital Construction Components") == cherry.NEURO
+    assert cc("Capital Thermonuclear Trigger Unit", "Advanced Capital Construction Components") == cherry.T2_PROD
+    assert cc("Capital Core Temperature Regulator", "Advanced Capital Construction Components") == "Core Temps, Life & Autos"
+    assert cc("Capital Armor Plates", "Advanced Capital Construction Components") == cherry.T2_PROD
+    assert cc("Capital Jump Drive", "Capital Construction Components") == cherry.COMPONENTS
+
+
+def test_pasting_names_without_blueprint_still_files_the_copies(db, sde):
+    from starlette.datastructures import FormData as MultiDict
+    from app.services import cherry
+    db.add(SdeType(type_id=21099, name="Ladar-FTL Interlink Communicator Blueprint", group_id=3, category_id=9, volume=.01, published=True))
+    db.commit()
+    _fill(db, "Box", "Ladar-FTL Interlink Communicator Blueprint\t3")
+    cherry.save_settings(db, MultiDict([("cat_old", ""), ("cat_name", "Mine"), ("cat_words", ""), ("cat_items", "Ladar-FTL Interlink Communicator")]))
+    db.commit()
+    assert {g["label"] for g in cherry.part_groups(db)} == {"Mine"}
+
+
+def test_report_lists_outages_critical_warning_and_heads_up(db, sde):
+    from app.services import cherry
+    _fill(db, "Box", "Ladar-FTL Interlink Communicator\t35\nR-O Trigger Neurolink Conduit\t5\nNaglfar Blueprint\t1")
+    text = cherry.report(db)
+    assert "OUTAGE" in text and "CRITICAL LOW" in text and "WARNING" in text and "HEADS UP" in text
+    assert "Phoenix hull" in text.split("CRITICAL")[0]          # a hull never held is an outage
+    assert "Naglfar hull (1)" in text and "R-O Trigger Neurolink Conduit (5)" in text and "Ladar-FTL Interlink Communicator (35)" in text
+
+
+def test_part_copies_come_off_stock_and_a_bpc_note_forces_copies(db, sde):
+    from datetime import datetime, timedelta, timezone
+    from app.models import CherryContract, CherryContractItem
+    from app.services import cherry, cherry_contracts as cc
+    db.add(SdeType(type_id=21099, name="Capital Armor Plates Blueprint", group_id=3, category_id=9, volume=.01, published=True))
+    db.commit()
+    _fill(db, "Box", "Capital Armor Plates Blueprint\t10")
+    later = datetime.now(timezone.utc) + timedelta(hours=1)
+    db.add(CherryContract(contract_id=50, status="outstanding", date_issued=later, title="",
+                          items=[CherryContractItem(type_id=21099, quantity=3, kind="bpc")]))
+    db.add(CherryContract(contract_id=51, status="finished", date_issued=later, title=" BPC ",
+                          items=[CherryContractItem(type_id=21099, quantity=2, kind="item")]))      # ESI didn't flag it
+    db.add(CherryContract(contract_id=52, status="finished", date_issued=later, title="",
+                          items=[CherryContractItem(type_id=21099, quantity=4, kind="item")]))      # no flag, no note: ignored
+    db.commit()
+    assert {p["name"]: p["have"] for p in cherry.parts(db)}["Capital Armor Plates Blueprint"] == 5      # 10 - 3 - 2
+    assert sorted(c["id"] for c in cc.contracts(db)) == [50, 51]
+
+
+def test_undoing_a_deduction_returns_the_copies_and_can_be_redone(db, sde):
+    from datetime import datetime, timedelta, timezone
+    from app.models import CherryContract, CherryContractItem
+    from app.services import cherry, cherry_contracts as cc
+    _fill(db, "Box", "Naglfar Blueprint\t5")
+    db.add(CherryContract(contract_id=60, status="finished", date_issued=datetime.now(timezone.utc) + timedelta(hours=1), title="",
+                          items=[CherryContractItem(type_id=BP_NAGLFAR, quantity=2, kind="bpc")]))
+    db.commit()
+    count = lambda: {x["label"]: x for x in cherry.hull_groups(db)}["Dreadnoughts"]["hulls"][0]["count"]
+    assert count() == 3
+    cc.record_history(db)
+    db.commit()
+    assert len(cc.history(db)) == 1
+    cc.undo(db, 60)
+    db.commit()
+    assert count() == 5 and cc.history(db) == []
+    assert [c["status"] for c in cc.contracts(db)] == ["undone"] and cc.detail(db, 60)["undone"]
+    cc.redo(db, 60)
+    cc.record_history(db)
+    db.commit()
+    assert count() == 3 and len(cc.history(db)) == 1
+
+
+def test_contract_item_kind_uses_copy_flag_or_raw_quantity():
+    from app.services import cherry_contracts as cc
+    assert cc._kind({"is_blueprint_copy": True}) == "bpc" and cc._kind({"raw_quantity": -2}) == "bpc"
+    assert cc._kind({"is_blueprint_copy": False}) == "bpo" and cc._kind({"raw_quantity": -1}) == "item" and cc._kind({}) == "item"
+
+
+def test_attention_list_and_silencing_one_item(db, sde):
+    from app.services import cherry
+    _fill(db, "Box", "Ladar-FTL Interlink Communicator\t35\nR-O Trigger Neurolink Conduit\t5\nNaglfar Blueprint\t1")
+    def rows():
+        hulls, groups = cherry.hull_groups(db), cherry.part_groups(db)
+        return {a["name"]: a for a in cherry.attention(db, hulls, groups)}
+    got = rows()
+    assert got["R-O Trigger Neurolink Conduit"]["band"] == 3 and got["Ladar-FTL Interlink Communicator"]["band"] == 1
+    assert got["Phoenix hull"]["have"] == 0                                        # out counts too
+    cherry.mute_item(db, TRIG)
+    db.commit()
+    assert "R-O Trigger Neurolink Conduit" not in rows() and "R-O Trigger" not in cherry.report(db)
+    assert TRIG in cherry.muted(db)["skip"]
+
+
+def test_zirnitra_counts_as_advanced(db):
+    from app.services import cherry
+    assert "Zirnitra" in cherry.ADVANCED_NAMES
+
+
+def test_missing_and_low_filters_and_missing_sorted_first(db, client, sde):
+    page = client.get("/cherry?tab=containers").text
+    token = re.search(r'name="csrf" value="([^"]+)"', page).group(1)
+    client.post("/cherry/boxes", data={"csrf": token, "names": "Box A"}, follow_redirects=False)
+    client.post("/cherry/fill", data={"csrf": token, "name": "Box A", "text": "Naglfar Blueprint\t1\nR-O Trigger Neurolink Conduit\t5"},
+                follow_redirects=False)
+    page = client.get("/cherry").text
+    assert 'data-pane-id="cherry-alerts"' in page and 'data-mute="hull:' in page
+    assert 'data-band="0"' in page and 'data-band="3"' in page and 'data-band="2"' in page and 'data-band="1"' in page
+    assert "Component copies" in page and ">Containers</span><span class=\"k-v\"" not in page
+    assert re.search(r'class="ch-tile[^>]*data-tid="\d+" data-n="\d+"', page)        # tiles carry id and count for the live totals
+    # Large tiles are mostly picture: hulls carry their full render, swapped in by the size switch
+    assert re.search(r'data-sm="/img/types/\d+/icon\?size=64" data-big="/img/types/\d+/render\?size=256"', page)
+    from pathlib import Path
+    css = Path("app/web/static/css/cherry-ore.css").read_text()
+    assert ".ore-hud .ch-tile.hull img { width: 100%;" in css and "sizeImgs()" in page
+    assert 'data-filter="miss"' in page and 'data-filter="low"' in page
+    assert 'data-st="miss"' in page and 'data-st="low"' in page
+    from app.services import cherry as svc
+    for g in svc.hull_groups(db):
+        counts = [h["count"] != 0 for h in g["hulls"]]
+        assert counts == sorted(counts)                     # missing hulls come first in each class
+
+
+# ------------------------------------------------------------------ Aldois's contracts
+
+ALDOIS = 2119000001
+
+
+def _aldois(db):
+    from tests.test_blueprints_esi import _add_char
+    _add_char(db, ALDOIS, "Aldois", "esi-contracts.read_character_contracts.v1")
+    db.commit()
+
+
+def _contract(cid, status, issued):
+    return {"contract_id": cid, "type": "item_exchange", "issuer_id": ALDOIS, "status": status,
+            "date_issued": issued, "price": 5_000_000, "title": ""}
+
+
+def test_only_blueprint_copy_contracts_count_with_history_and_returns(db, sde, fake, client):
+    import asyncio
+    from datetime import datetime, timedelta, timezone
+    from app.models import CherryBox, CherryHistory
+    from app.services import cherry, cherry_contracts as cc
+    _fill(db, "Box 1", "Naglfar Blueprint\t1\nNaglfar Blueprint\t1\nNaglfar Blueprint\t1\nLadar-FTL Interlink Communicator\t7")
+    later = (datetime.now(timezone.utc) + timedelta(hours=1)).strftime("%Y-%m-%dT%H:%M:%SZ")
+    _aldois(db)
+    bpc = lambda q=1: {"type_id": BP_NAGLFAR, "quantity": q, "is_included": True, "is_blueprint_copy": True}  # noqa: E731
+    state = {"c1": "outstanding"}
+    routes = {("GET", f"/characters/{ALDOIS}/contracts"): [
+                  {**_contract(1, "outstanding", later), "assignee_id": 555, "availability": "personal"},
+                  {**_contract(2, "finished", later), "acceptor_id": 556},
+                  _contract(3, "deleted", later),
+                  _contract(5, "outstanding", later),                          # a copy plus an item: ignored
+                  _contract(6, "finished", later),                             # a stack of ships, not copies: ignored
+                  _contract(7, "finished", (datetime.now(timezone.utc) - timedelta(days=5)).strftime("%Y-%m-%dT%H:%M:%SZ")),   # before monitoring began
+                  {**_contract(4, "outstanding", later), "type": "courier"}],
+              ("GET", f"/characters/{ALDOIS}/contracts/1/items/"): [bpc()],
+              ("GET", f"/characters/{ALDOIS}/contracts/2/items/"): [bpc()],
+              ("GET", f"/characters/{ALDOIS}/contracts/3/items/"): [bpc()],
+              ("GET", f"/characters/{ALDOIS}/contracts/6/items/"): [{"type_id": NAGLFAR, "quantity": 6, "is_included": True}],
+              ("GET", f"/characters/{ALDOIS}/contracts/7/items/"): [bpc()],
+              ("GET", f"/characters/{ALDOIS}/contracts/5/items/"): [bpc(), {"type_id": FTL, "quantity": 2, "is_included": True}],
+              ("POST", "/universe/names"): [{"id": 555, "name": "Buyer One", "category": "character"},
+                                            {"id": 556, "name": "Buyer Two", "category": "character"}]}
+    fake(routes)
+    assert cc.tracked(db).name == "Aldois"
+    asyncio.run(cc.sync_contracts())
+    db.expire_all()
+    assert sorted(c["id"] for c in cc.contracts(db)) == [1, 2, 3]       # copies only; 4 is a courier, 5 has an item, 6 is ships, 7 is older
+    # stale data can't sneak ships in: a row marked as copies whose type isn't a blueprint is dropped on read
+    from app.models import CherryContract, CherryContractItem
+    db.add(CherryContract(contract_id=99, status="finished", date_issued=datetime.now(timezone.utc) + timedelta(hours=1), relevant=True,
+                          items=[CherryContractItem(type_id=NAGLFAR, quantity=6, kind="bpc")]))
+    db.commit()
+    assert 99 not in [c["id"] for c in cc.contracts(db)] and cc.detail(db, 99) is None
+    assert {c["id"]: c["to"] for c in cc.contracts(db)}[2] == "Buyer Two"
+    hull = {x["label"]: x for x in cherry.hull_groups(db)}["Dreadnoughts"]["hulls"][0]
+    assert hull["count"] == 1 and hull["contracted"] == 2               # 3 − posted − accepted (deleted doesn't count)
+    assert {p["name"]: p["have"] for p in cherry.parts(db)}["Ladar-FTL Interlink Communicator"] == 7   # item contract ignored
+    hist = [(h["name"], h["delta"], h["before"], h["after"]) for h in reversed(cc.history(db))]
+    assert hist == [("Naglfar", -1, 3, 2), ("Naglfar", -1, 2, 1)]
+    d = cc.detail(db, 2)
+    assert d["to"] == "Buyer Two" and d["went"] == "Accepted by" and d["items"] == [("Naglfar", 1)]
+    assert cc.detail(db, 5) is None
+    # the posted contract is cancelled: its copy comes back, logged in green
+    routes[("GET", f"/characters/{ALDOIS}/contracts")][0] = {**_contract(1, "deleted", later), "assignee_id": 555}
+    from app.models import SyncState
+    db.execute(__import__("sqlalchemy").delete(SyncState).where(SyncState.key.like("cherry:contracts:%")))
+    db.commit()
+    asyncio.run(cc.sync_contracts())
+    db.expire_all()
+    assert any(h["delta"] == 1 and h["after"] == 2 for h in cc.history(db))
+    # a container pasted again after those contracts already reflects them
+    box = db.scalar(select(CherryBox))
+    box.pasted_at = datetime.now(timezone.utc) + timedelta(hours=2)
+    db.commit()
+    assert {x["label"]: x for x in cherry.hull_groups(db)}["Dreadnoughts"]["hulls"][0]["count"] == 3
+    # history is kept three months
+    old = db.scalar(select(CherryHistory))
+    old.at = datetime.now(timezone.utc) - timedelta(days=100)
+    db.commit()
+    cc.record_history(db)
+    db.commit()
+    assert all(h["name"] for h in cc.history(db)) and len(cc.history(db)) == 2
+    page = client.get("/cherry?tab=containers").text + client.get("/cherry").text     # contracts: Containers tab; history: Overview pane
+    assert "Recent history" in page and "Buyer Two" in page and "built-in method" not in page
+    assert "Buyer Two" in client.get("/cherry/contracts/2").text

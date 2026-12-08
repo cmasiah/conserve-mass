@@ -14,7 +14,14 @@ router = APIRouter(prefix="/settings", dependencies=[Depends(require_user)])
 
 @router.get("/notifications")
 def notifications(request: Request, db: Session = Depends(get_db)):
-    return render(request, "settings_notifications.html", **prefs.snapshot(db))
+    from sqlalchemy import func, select
+
+    from app.models import Notification
+    from app.services.notifier import group_for_display
+    notes = db.scalars(select(Notification).order_by(
+        func.coalesce(Notification.sent_at, Notification.created_at).desc()).limit(60)).all()
+    return render(request, "settings_notifications.html", notes=group_for_display(notes)[:20],
+                  **prefs.snapshot(db))
 
 
 @router.post("/notifications")

@@ -4,7 +4,7 @@ from datetime import timedelta
 
 from fastapi import APIRouter, Depends, Form, HTTPException, Request
 from fastapi.responses import JSONResponse, RedirectResponse
-from sqlalchemy import func, select
+from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app.config import get_settings
@@ -16,15 +16,15 @@ from app.esi.sso import (
     COURIER_SCOPES, CORP_INDUSTRY_SCOPES, PERSONAL_SCOPES, PROFILE_LABELS,
 )
 from app.models import (
-    Character, Contract, ContractEvent, Corporation, Customer, EntityName, Notification,
-    SyncState,
+    Character, Contract, ContractEvent, Corporation, EntityName, Notification,
 )
-from app.models.couriers import OPEN_STATUSES, WORK_STATUSES
+from app.models.couriers import WORK_STATUSES
 from app.security import require_csrf, require_user
 from app.services.backup import run_backup
-from app.services.customers import FINISHED, customer_stats
+from app.services.customers import customer_stats
 from app.services import characters as char_svc, corps as corps_svc, home as home_svc, sync_info, updater, version
-from app.services.notifier import cancel_for_subject, enqueue, group_for_display
+from app.services import structures as structures_svc
+from app.services.notifier import enqueue
 from app.web.templating import flash, render
 
 router = APIRouter(dependencies=[Depends(require_user)])
@@ -52,128 +52,6 @@ BREAKDOWNS = {
 }
 
 
-@router.get("/hauling/breakdown")
-def hauling_breakdown(request: Request, what: str = "exposure", period: str = "",
-                      db: Session = Depends(get_db)):
-    """What makes up a number on the Hauling dashboard, line by line."""
-    from app.models import BulkJob
-    from app.services import revenue
-    from app.services.exposure import OPEN_JOB, _job_value
-    what = what if what in BREAKDOWNS else "exposure"
-    now = utcnow()
-    since = {"delivered": now - timedelta(days=30), "moved": now - timedelta(days=30),
-             "collateral": now - timedelta(days=30)}.get(what)
-    if period == "all":
-        since = None
-    rows = []
-
-    def courier(c, when):
-        return {"kind": "Courier", "when": when, "who": (c.customer.name if c.customer else str(c.issuer_id)),
-                "what": f"{c.start_location.name if c.start_location else c.start_location_id} → "
-                        f"{c.end_location.name if c.end_location else c.end_location_id}",
-                "href": f"/contracts/{c.contract_id}", "m3": c.volume_m3 or 0, "isk": c.collateral_isk or 0,
-                "reward": c.reward_isk or 0}
-
-    def job(j, when, isk, reward=None):
-        return {"kind": "Bulk job", "when": when, "who": j.requester, "what": j.title or f"Bulk job #{j.id}",
-                "href": f"/contracts/bulk/{j.id}", "m3": j.m3, "isk": isk, "reward": reward}
-
-    if what == "exposure":
-        for c in db.scalars(select(Contract).where(Contract.type == "courier", Contract.status == "in_progress")
-                            .order_by(Contract.date_accepted)):
-            rows.append(courier(c, c.date_accepted))
-        for j in db.scalars(select(BulkJob).where(BulkJob.status.in_(OPEN_JOB))):
-            if j.exposure_isk:
-                rows.append(job(j, j.first_issued_at, j.exposure_isk))
-    else:
-        q = select(Contract).where(Contract.type == "courier", Contract.status.in_(FINISHED))
-        if since is not None:
-            q = q.where(Contract.date_completed >= since)
-        for c in db.scalars(q):
-            rows.append(courier(c, c.date_completed))
-        if what == "delivered":
-            for when, isk, j in revenue.bulk_events(db, since):
-                rows.append(job(j, when, j.value_isk, isk))
-        else:
-            for j in db.scalars(select(BulkJob).where(BulkJob.status == "delivered")):
-                if since is None or (j.delivered_at and j.delivered_at >= since):
-                    rows.append(job(j, j.delivered_at, _job_value(j), j.earned_isk))
-    rows.sort(key=lambda r: r["when"] or now, reverse=True)
-    title, help_ = BREAKDOWNS[what]
-    return render(request, "hauling_breakdown.html", rows=rows, what=what, title=title, help=help_,
-                  period=period, since=since, breakdowns=BREAKDOWNS, now=now,
-                  totals={"m3": sum(r["m3"] for r in rows), "isk": sum(r["isk"] for r in rows),
-                          "reward": sum(r["reward"] or 0 for r in rows)})
-
-
-@router.get("/hauling")
-def dashboard(request: Request, db: Session = Depends(get_db)):
-    now = utcnow()
-    not_blocked = Contract.issuer_id.not_in(
-        select(Customer.character_id).where(Customer.blocked.is_(True))) & (
-        Contract.type == "courier")
-    outstanding = db.scalars(select(Contract).where(Contract.status == "outstanding", not_blocked)
-                             .order_by(Contract.date_issued)).all()
-    in_progress = db.scalars(select(Contract).where(Contract.status == "in_progress", not_blocked)
-                             .order_by(Contract.date_accepted)).all()
-    hidden_blocked = db.scalar(select(func.count()).select_from(Contract).where(
-        Contract.status.in_(OPEN_STATUSES), Contract.type == "courier",
-        Contract.issuer_id.in_(select(Customer.character_id).where(Customer.blocked.is_(True)))))
-    flagged = db.scalars(select(Customer).where(Customer.muted.is_(True),
-                                                Customer.flagged_at.is_not(None),
-                                                Customer.flagged_at >= now - timedelta(days=1))
-                         ).all()
-    month_ago = now - timedelta(days=30)
-    done_30d = db.execute(
-        select(func.count(), func.coalesce(func.sum(Contract.reward_isk), 0),
-               func.coalesce(func.sum(Contract.volume_m3), 0))
-        .where(Contract.status.in_(FINISHED), Contract.type == "courier",
-               Contract.date_completed >= month_ago)
-    ).one()
-    # Bulk jobs earned in the last 30 days count toward delivered and revenue.
-    from app.services import revenue
-    bulk_30 = home_svc.bulk_earnings(db, month_ago)
-    moved_30 = revenue.moved(db, month_ago)
-    done_30d = (done_30d[0] + len(bulk_30), done_30d[1] + sum(v for _w, v in bulk_30), moved_30[0])
-    moved_all = revenue.moved(db)
-    corp = corps_svc.home_corp(db)
-    sync = db.get(SyncState, f"corp_contracts:{corp.corporation_id}") if corp else None
-    pending = db.scalar(select(func.count()).select_from(Notification)
-                        .where(Notification.status == "pending"))
-    from app.models import BulkJob
-    from app.services import exposure
-    from app.web.routes.bulk import new_job_count, open_job_count
-    bulk_jobs = db.scalars(select(BulkJob).where(BulkJob.status.in_(("new", "accepted", "hauling")))
-                           .order_by(BulkJob.first_issued_at)).all()
-    bulk_waiting = sum(len(j.waiting) for j in bulk_jobs)
-    from app.services import hauls as hauls_svc
-    job_sum = {j.id: hauls_svc.summary(db, j) for j in bulk_jobs}
-    job_stage = {k: hauls_svc.STAGES[v["stage"]] for k, v in job_sum.items()}
-    job_drops = {j.id: sorted({p["drop"] for p in hauls_svc.pickups(db, j) if p["drop"]}) for j in bulk_jobs
-                 if job_sum[j.id]["stage"] in ("collecting", "waiting")}
-    daily = revenue.daily(db, now)
-    fuel_30d = revenue.fuel_cost(db, month_ago)
-    return render(request, "dashboard.html", daily=daily, fuel_30d=fuel_30d, job_stage=job_stage, job_sum=job_sum, job_drops=job_drops, outstanding=outstanding, in_progress=in_progress,
-                  bulk_jobs=bulk_jobs, bulk_waiting=bulk_waiting, new_jobs=new_job_count(db),
-                  exposure=exposure.summary(db, now), top_exposure=exposure.top_exposure(db),
-                  open_jobs=open_job_count(db),
-                  done_30d=done_30d, moved_all=moved_all, corp=corp, sync=sync, pending=pending, now=now,
-                  bot_ready=bot.is_ready_for_dm(), bot_configured=bot.configured,
-                  hidden_blocked=hidden_blocked, flagged=flagged,
-                  sync_feeds=sync_info.feeds(db, "contracts", now))
-
-
-@router.get("/hauling/revenue")
-def revenue_page(request: Request, days: int = 30, db: Session = Depends(get_db)):
-    """Every courier and bulk job behind the dashboard's revenue, and how each counted."""
-    from app.services import revenue
-    days = days if days in (7, 30, 90, 365, 0) else 30
-    since = utcnow() - timedelta(days=days) if days else None
-    rows = revenue.lines(db, since)
-    return render(request, "revenue.html", rows=rows, days=days,
-                  summary=revenue.summarize(rows), moved=revenue.moved(db, since))
-
-
 @router.get("/contracts/{contract_id}")
 def contract_detail(request: Request, contract_id: int, db: Session = Depends(get_db)):
     c = db.get(Contract, contract_id)
@@ -182,6 +60,54 @@ def contract_detail(request: Request, contract_id: int, db: Session = Depends(ge
     stats = customer_stats(db, c.issuer_id)
     return render(request, "contract_detail.html", c=c, stats=stats[0] if stats else None,
                   now=utcnow())
+
+
+@router.get("/contracts/{contract_id}/window")
+def contract_window(request: Request, contract_id: int, db: Session = Depends(get_db)):
+    """The contract laid out like the in-game window (loaded into a pop-up on the Inbox)."""
+    import json as _json
+
+    from app.models import Corporation, EntityName
+    from app.models.manufacturing import SdeType
+    c = db.get(Contract, contract_id)
+    if not c:
+        raise HTTPException(404)
+    try:
+        raw = _json.loads(c.raw_json or "{}")
+    except ValueError:
+        raw = {}
+    av = (raw.get("availability") or "").lower()
+    assignee = c.assignee_id or raw.get("assignee_id")
+    corp = db.get(Corporation, c.corporation_id)
+    an = None
+    if assignee:
+        row = db.get(Corporation, assignee) or db.get(EntityName, assignee)
+        an = row.name if row else str(assignee)
+    avail = {"public": "Public", "personal": "Private", "corporation": "Private",
+             "alliance": "Private"}.get(av, "Private")
+    if avail == "Private" and an:
+        avail += f" - {an}"
+    items = []
+    tids = {i.type_id for i in c.items}
+    types = {t.type_id: t for t in db.scalars(select(SdeType).where(SdeType.type_id.in_(tids)))} if tids else {}
+    from app.services import mfg as mfg_svc
+    groups = mfg_svc.group_names(db) if tids else {}
+    cats = mfg_svc.category_names(db) if tids else {}
+    from app.services.assets import type_names
+    names = type_names(db, tids) if tids else {}
+    for i in c.items:
+        t = types.get(i.type_id)
+        items.append({"type_id": i.type_id, "name": (t.name if t else None) or names.get(i.type_id) or f"Type {i.type_id}",
+                      "qty": i.quantity, "bpc": i.is_bpc, "included": i.is_included,
+                      "group": groups.get(t.group_id, "") if t else "",
+                      "category": cats.get(t.category_id, "") if t and t.category_id else "",
+                      "value": (i.unit_value or 0) * i.quantity})
+    got = [i for i in items if i["included"]]
+    give = [i for i in items if not i["included"]]
+    title = ("[Multiple Items]" if len(got) + len(give) > 1 else
+             (f"{(got or give)[0]['name']}" if got or give else "[Item Exchange]"))
+    return render(request, "contract_window.html", c=c, avail=avail, contractor=an or (corp.name if corp else ""),
+                  got=got, give=give, title=title, now=utcnow())
 
 
 @router.post("/contracts/{contract_id}")
@@ -202,112 +128,35 @@ def contract_update(request: Request, contract_id: int, work_status: str = Form(
     return _redirect(f"/contracts/{contract_id}")
 
 
-@router.get("/customers")
-def customers(request: Request, sort: str = "completed", all: int = 0, blocked: int = 0,
-              db: Session = Depends(get_db)):
-    from app.services import exposure
-    extra = exposure.per_customer(db)
-    rows = customer_stats(db, order=sort, completed_only=False)
-    if blocked:
-        rows = [s for s in rows if s.customer.blocked or s.customer.muted]
-    elif not all:
-        # Customers: a delivered courier, or any bulk job.
-        rows = [s for s in rows if s.completed or extra.get(s.customer.character_id, {}).get("bulk_jobs")]
-    blank = {"exposure": 0.0, "hauled": 0.0, "bulk_jobs": 0, "bulk_m3": 0.0, "bulk_moved_m3": 0.0,
-             "bulk_earned": 0.0}
-    if sort == "exposure":
-        rows.sort(key=lambda s: -extra.get(s.customer.character_id, blank)["exposure"])
-    elif sort == "hauled":
-        rows.sort(key=lambda s: -extra.get(s.customer.character_id, blank)["hauled"])
-    return render(request, "customers.html", rows=rows, sort=sort, show_all=bool(all),
-                  ext=extra, blank=blank, only_blocked=bool(blocked))
-
-
-@router.get("/customers/{character_id}")
-def customer_detail(request: Request, character_id: int, db: Session = Depends(get_db)):
-    stats = customer_stats(db, character_id)
-    if not stats:
-        raise HTTPException(404)
-    rows = db.scalars(select(Contract).where(Contract.issuer_id == character_id,
-                                             Contract.type == "courier")
-                      .order_by(Contract.date_issued.desc())).unique().all()
-    from app.models import BulkJob
-    from app.services import exposure
-    jobs = db.scalars(select(BulkJob).where(BulkJob.issuer_id == character_id)
-                      .order_by(BulkJob.first_issued_at.desc())).all()
-    e = exposure.per_customer(db).get(character_id, {"exposure": 0.0, "hauled": 0.0,
-                                                     "bulk_jobs": 0, "bulk_m3": 0.0,
-                                                     "bulk_moved_m3": 0.0, "bulk_earned": 0.0})
-    return render(request, "customer_detail.html", s=stats[0], rows=rows, now=utcnow(),
-                  jobs=jobs, e=e)
-
-
-@router.post("/customers/{character_id}")
-def customer_update(request: Request, character_id: int, tag: str = Form(""),
-                    notes: str = Form(""), csrf: str = Form(""),
-                    db: Session = Depends(get_db)):
-    require_csrf(request, csrf)
-    cust = db.get(Customer, character_id)
-    if not cust:
-        raise HTTPException(404)
-    cust.tag = tag.strip() or None
-    cust.notes = notes.strip() or None
-    db.commit()
-    flash(request, "Customer updated.")
-    return _redirect(f"/customers/{character_id}")
-
-
-@router.post("/customers/{character_id}/moderate")
-def customer_moderate(request: Request, character_id: int, action: str = Form(...),
-                      reason: str = Form(""), csrf: str = Form(""),
-                      db: Session = Depends(get_db)):
-    require_csrf(request, csrf)
-    cust = db.get(Customer, character_id)
-    if not cust or action not in ("mute", "unmute", "block", "unblock"):
-        raise HTTPException(400)
-    who = cust.name or character_id
-    if action in ("mute", "block"):
-        if action == "mute":
-            cust.muted = True
-        else:
-            cust.blocked = True
-        cust.flag_reason = reason.strip() or cust.flag_reason or f"{action}d manually"
-        cust.flagged_at = utcnow()
-        dropped = cancel_for_subject(db, character_id)
-        msg = (f"{who} {'muted' if action == 'mute' else 'blocked'}. "
-               f"{dropped} pending alert(s) dropped.")
-        if action == "block":
-            msg += " Remember to reject their contracts in-game."
-    else:
-        if action == "unblock":
-            cust.blocked = False
-        else:
-            cust.muted = False
-        if not cust.muted and not cust.blocked:
-            cust.flag_reason, cust.flagged_at = None, None
-        msg = f"{who} {'unmuted' if action == 'unmute' else 'unblocked'}."
-    db.commit()
-    flash(request, msg)
-    return _redirect(f"/customers/{character_id}")
-
-
 CHAR_TABS = (("list", "Characters"), ("implants", "Implants"), ("skills", "Skills"),
              ("queues", "Queues"))
 
 
-def _group_rows(db: Session) -> list[dict]:
-    from app.esi.sso import OPTIONAL_GROUPS, enabled_groups, group_scopes
-    on = enabled_groups(db)
-    return [{"key": k, "label": label, "on": on[k], "scopes": group_scopes(k)}
-            for k, label, _ok in OPTIONAL_GROUPS]
+def sso_catalog() -> list[dict]:
+    """The two boxes on the Add characters panel."""
+    from app.esi.sso import full_scopes
+    blurbs = {"personal": "Any corp, no roles needed. Reads only the character's own data.",
+              "industry": "Member access plus the corp's contracts, jobs, blueprints and hangars. "
+                          "Needs in-game roles."}
+    from app.esi.sso import DIRECTOR_CATALOG, MEMBER_CATALOG
+    # Director+ shows what it adds on its own first, then everything the Member role includes.
+    sections = {"personal": [("", MEMBER_CATALOG)],
+                "industry": [("Director+ adds", DIRECTOR_CATALOG), ("Member roles", MEMBER_CATALOG)]}
+    return [{"profile": p, "label": PROFILE_LABELS[p], "blurb": blurbs[p],
+             "sections": sections[p], "count": len(full_scopes(p))}
+            for p in ("personal", "industry")]
 
 
 @router.get("/characters")
 def characters(request: Request, tab: str = "list", db: Session = Depends(get_db)):
     from app.services import charinfo
     tab = tab if tab in dict(CHAR_TABS) else "list"
+    from app.services import accounts
     chars = db.scalars(select(Character).order_by(Character.is_admin.desc(),
                                                   Character.name)).all()
+    my_account = request.session["user"].get("account_id") or accounts.ensure(
+        db, request.session["user"]["character_id"])
+    main_id = accounts.main_of(db, my_account)
     # Skills, Queues and Implants only list characters whose Skills tracking is on.
     shown = [c for c in chars if c.track_skills] if tab in ("implants", "skills", "queues") else chars
     hidden = len(chars) - len(shown)
@@ -322,7 +171,8 @@ def characters(request: Request, tab: str = "list", db: Session = Depends(get_db
     by_corp: dict[int, list] = {}
     for c in chars:
         by_corp.setdefault(c.corporation_id, []).append(c)
-    return render(request, "characters.html", chars=chars, shown=shown, hidden=hidden,
+    return render(request, "characters.html", main_id=main_id, my_account=my_account,
+                  chars=chars, shown=shown, hidden=hidden,
                   corp=corp, corp_names=corp_names,
                   corp_list=corp_list, by_corp=by_corp,
                   toggles=char_svc.TOGGLES, missing={c.character_id: char_svc.missing_scopes(c)
@@ -331,14 +181,19 @@ def characters(request: Request, tab: str = "list", db: Session = Depends(get_db
                             for c in chars},
                   optional={c.character_id: char_svc.optional_missing(c) for c in chars},
                   scope_sum={c.character_id: char_svc.scope_summary(c) for c in chars},
-                  groups=_group_rows(db),
+                  catalog=sso_catalog(),
                   courier_scopes=set(COURIER_SCOPES), personal_scopes=set(PERSONAL_SCOPES),
                   corp_scopes=set(CORP_INDUSTRY_SCOPES), tab=tab, tabs=CHAR_TABS,
                   implants=charinfo.implant_rows(db, shown) if tab == "implants" else {},
                   skills=charinfo.skill_rows(db, shown) if tab == "skills" else {},
                   queues=charinfo.queue_rows(db, shown) if tab == "queues" else {},
-                  accel=charinfo.accelerators(db, chars),
+                  accel=charinfo.accelerators(db, chars), alpha_ids=charinfo.alpha_flags(db, shown),
                   now=utcnow(), sync_feeds=sync_info.feeds(db, "industry"))
+
+
+def accounts_main(db, account_id):
+    from app.services import accounts
+    return accounts.main_of(db, account_id)
 
 
 @router.get("/characters/{character_id}/card")
@@ -396,6 +251,8 @@ def set_tracking(request: Request, character_id: int, csrf: str = Form(""),
     enabled = on == "1"
     char_svc.set_tracking(db, char, what, enabled)
     db.commit()
+    if request.headers.get("x-requested-with") == "fetch":     # flipped in place by the page
+        return JSONResponse({"ok": True})
     flash(request, f"{char.name}: {char_svc.BY_KEY[what].label} "
                    f"{'on' if enabled else 'off'}.")
     return _redirect(f"/characters#c{character_id}")
@@ -416,25 +273,50 @@ def set_queue_alerts(request: Request, character_id: int, csrf: str = Form(""),
     return _redirect(f"/characters?tab=queues#q{character_id}")
 
 
-@router.post("/characters/scope-groups")
-async def scope_groups(request: Request, db: Session = Depends(get_db)):
-    """Which optional ESI groups every link asks for (they must be ticked on the EVE app)."""
-    from app.esi.sso import OPTIONAL_GROUPS
-    from app.models import Setting
-    form = await request.form()
-    require_csrf(request, str(form.get("csrf", "")))
-    on = set(form.getlist("group"))
-    for key, _label, ok in OPTIONAL_GROUPS:
-        row = db.get(Setting, ok)
-        if key in on and row is None:
-            db.add(Setting(key=ok, value="1"))
-        elif key not in on and row is not None:
-            db.delete(row)
-    db.commit()
-    flash(request, "Saved. Every Member / Director+ link now asks for "
-                   + (", ".join(label for key, label, _ok in OPTIONAL_GROUPS if key in on) or "the basic scopes only")
-                   + ". Re-link characters to grant them.")
-    return _redirect("/characters#extra-scopes")
+@router.get("/characters/linked")
+def character_linked(request: Request):
+    """After one EVE login: say who was added, then Add another or Finish."""
+    last = request.session.get("linked_last")
+    if not last:
+        return _redirect("/characters")
+    choice = request.session.get("link_choice") or {}
+    return render(request, "link_done.html", who=last,
+                  profile_label=PROFILE_LABELS.get(choice.get("profile"), ""))
+
+
+@router.get("/characters/link-next")
+def link_next(request: Request):
+    """Add another character with the same permissions as the last one."""
+    from urllib.parse import urlencode
+    choice = request.session.get("link_choice")
+    if not choice:
+        return _redirect("/characters")
+    q = urlencode([("profile", choice["profile"])] + [("scope", sc) for sc in choice["scopes"]])
+    return _redirect(f"/auth/login?{q}")
+
+
+@router.post("/characters/linked/finish")
+def link_finish(request: Request, csrf: str = Form("")):
+    require_csrf(request, csrf)
+    request.session.pop("linked_last", None)
+    request.session.pop("link_choice", None)
+    return _redirect("/characters")
+
+
+@router.post("/characters/{character_id}/main")
+def make_main(request: Request, character_id: int, csrf: str = Form(""), db: Session = Depends(get_db)):
+    """Make this character the main of your account. Everything saved stays with the account."""
+    from app.services import accounts
+    require_csrf(request, csrf)
+    user = request.session["user"]
+    aid = user.get("account_id") or accounts.ensure(db, user["character_id"])
+    char = db.get(Character, character_id)
+    if char is None or not accounts.set_main(db, aid, character_id):
+        flash(request, "That character isn't on your account.", "error")
+    else:
+        db.commit()
+        flash(request, f"{char.name} is your main now.")
+    return _redirect(f"/characters#c{character_id}")
 
 
 @router.post("/characters/{character_id}/role")
@@ -538,7 +420,10 @@ def delete_character(request: Request, character_id: int, csrf: str = Form(""),
                      db: Session = Depends(get_db)):
     require_csrf(request, csrf)
     char = db.get(Character, character_id)
-    if char and character_id != request.session["user"]["character_id"]:
+    if char and char.account_id and char.account_id == request.session["user"].get("account_id") \
+            and accounts_main(db, char.account_id) == character_id:
+        flash(request, "That's your main. Make another character your main first.", "error")
+    elif char and character_id != request.session["user"]["character_id"]:
         char_svc.remove(db, char)
         db.commit()
         flash(request, f"Removed {char.name}, its ESI token and its synced skills, jobs and "
@@ -551,18 +436,15 @@ def delete_character(request: Request, character_id: int, csrf: str = Form(""),
 @router.get("/system")
 async def system(request: Request, db: Session = Depends(get_db)):
     s = get_settings()
-    notes = db.scalars(select(Notification).order_by(
-        func.coalesce(Notification.sent_at, Notification.created_at).desc()).limit(60)).all()
-    notes = group_for_display(notes)[:20]
-    syncs = db.scalars(select(SyncState)).all()
     backups = sorted(s.backup_dir.glob("conserve-mass-*.db"), reverse=True)[:5] \
         if s.backup_dir.exists() else []
-    return render(request, "system.html", notes=notes, syncs=syncs, backups=backups,
+    return render(request, "system.html", backups=backups,
                   settings=s, bot_ready=bot.is_ready_for_dm(), bot_configured=bot.configured,
                   ver=await version.check(), upd=updater.status(), now=utcnow(),
                   esi_usage=esi_usage.summary(), esi_expected=sync_info.expected_per_hour(db),
                   esi_limits=esi_usage.limits(),
-                  char_names={c.character_id: c.name for c in db.scalars(select(Character))})
+                  char_names={c.character_id: c.name for c in db.scalars(select(Character))},
+                  unnamed=structures_svc.unnamed(db))
 
 
 @router.post("/system/check-updates")
@@ -640,7 +522,42 @@ def sync_now(request: Request, csrf: str = Form(""), back: str = Form(""), db: S
     from app.jobs.scheduler import trigger_sync_now
     trigger_sync_now()
     flash(request, sync_info.pressed_message(db, "contracts"))
-    return _redirect(back if back.startswith("/") and not back.startswith("//") else "/hauling")
+    return _redirect(back if back.startswith("/") and not back.startswith("//") else "/hauling-v2")
+
+
+@router.post("/system/structures/all/{action}")
+def structure_bulk(action: str, request: Request, csrf: str = Form(""), db: Session = Depends(get_db)):
+    """Every unnamed structure at once: stop asking, or try all again."""
+    require_csrf(request, csrf)
+    from app.services import structures
+    if action == "stop":
+        flash(request, f"Stopped asking about {structures.stop_all(db)} structures.")
+    elif action == "retry":
+        flash(request, f"{structures.try_all(db)} structures will be asked about again on the next sync.")
+    db.commit()
+    return _redirect("/system#structures")
+
+
+@router.post("/system/structures/{location_id}/{action}")
+def structure_action(location_id: int, action: str, request: Request, csrf: str = Form(""),
+                     db: Session = Depends(get_db)):
+    """Per unnamed structure: stop asking ESI about it for good, or ask again from scratch."""
+    require_csrf(request, csrf)
+    from app.services import structures
+    if action == "stop" and structures.stop_asking(db, location_id):
+        flash(request, "Stopped asking about that structure.")
+    elif action == "retry" and structures.try_again(db, location_id):
+        flash(request, "It will be asked about again on the next sync.")
+    db.commit()
+    return _redirect("/system#structures")
+
+
+@router.get("/system/sync-status")
+def sync_status(group: str = "contracts"):
+    """Polled by the Sync Now button: is the sync still running, and when did it last finish."""
+    from fastapi.responses import JSONResponse
+    from app.jobs.scheduler import sync_status as _status
+    return JSONResponse(_status(group))
 
 
 @router.post("/system/sync-all")

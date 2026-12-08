@@ -1,0 +1,138 @@
+{% extends "base.html" %}
+{% block title %}Ledger · {{ APP_NAME }}{% endblock %}
+{% block head %}<link rel="stylesheet" href="/static/css/invention-ore.css?v={{ ASSET_V }}">
+<link rel="stylesheet" href="/static/css/hauling-ore.css?v={{ ASSET_V }}">{% endblock %}
+{% block content %}
+<div class="ore-hud hv hv-page">
+  <header class="ore-head">
+    <h1>Hauling Ledger</h1>
+    <span class="ore-sub">{{ settings.home }} · v2</span>
+    {% include "partials/hv2_nav.html" %}
+  </header>
+
+  <nav class="ore-presets" aria-label="Period">
+    {% for d, label in periods %}<a class="ore-preset small" href="/hauling-v2/ledger?days={{ d }}&show={{ show }}" aria-pressed="{{ 'true' if d == days else 'false' }}">{{ label }}</a>{% endfor %}
+  </nav>
+
+  <section class="ore-kpis hv-kpis hv-kpis-6">
+    <div class="ore-kpi"><span class="k-l">Revenue</span><span class="k-v">{{ totals.revenue | isk }}<small>{{ totals.count }} jobs</small></span></div>
+    <div class="ore-kpi"><span class="k-l">Fuel</span><span class="k-v">{{ totals.fuel | isk }}</span></div>
+    <div class="ore-kpi"><span class="k-l">Profit</span><span class="k-v {{ 'pos' if totals.profit >= 0 else 'neg' }}">{{ totals.profit | isk }}</span></div>
+    <div class="ore-kpi"><span class="k-l">Vs competitor</span><span class="k-v">{{ pct(totals.avg_vs_competitor) }}<small>{{ totals.under }} under · {{ totals.level }} level · {{ totals.over }} over</small></span></div>
+    <div class="ore-kpi"><span class="k-l">Vs rate card</span><span class="k-v">{{ pct(totals.avg_vs_rate_card) }}</span></div>
+    <div class="ore-kpi"><span class="k-l">Left on table</span><span class="k-v {{ 'warn' if totals.left_on_table }}">{{ totals.left_on_table | isk }}<small>{{ totals.floor_over_competitor }} floor over</small></span></div>
+  </section>
+
+  <section class="ore-panel">
+    <h2>Jobs and quotes<span class="ore-tag">{{ totals.count }} jobs · {{ totals.quotes }} quotes</span></h2>
+    <nav class="ore-presets" aria-label="Show">
+      {% for k, label in shows %}<a class="ore-preset small" href="/hauling-v2/ledger?days={{ days }}&show={{ k }}" aria-pressed="{{ 'true' if k == show else 'false' }}">{{ label }}</a>{% endfor %}
+    </nav>
+    {% if rows %}
+    <table class="ore-t sortable" data-sort-key="hv2.ledger">
+      <thead><tr><th data-sort="text" data-default="desc">Date</th><th data-sort="text">Job</th><th data-sort="text">Customer</th><th data-sort="text">Kind</th>
+        <th class="num" data-sort="num">You</th><th class="num" data-sort="num">Competitor</th><th class="num" data-sort="num">Gap</th>
+        <th class="num" data-sort="num">Rate card</th><th class="num" data-sort="num">Gap</th><th class="num" data-sort="num">Fuel</th>
+        <th class="num" data-sort="num">Profit</th><th data-sort="text">Rule</th></tr></thead>
+      <tbody>
+        {% for r in rows %}
+        <tr>
+          <td class="num" data-v="{{ r.at.isoformat() }}">{{ r.at.strftime('%Y-%m-%d') }}</td>
+          <td>{% if r.href %}<a href="{{ r.href }}">{{ r.label }}</a>{% else %}{{ r.label }}{% endif %}</td>
+          <td>{% if r.cust and names.get(r.cust) %}<button type="button" class="hv-link" data-cust="{{ r.cust }}">{{ names[r.cust] }}</button>{% else %}<span class="dim">—</span>{% endif %}</td>
+          <td><i class="hv-pill{{ ' hv-pill-expected' if r.source == 'quote' }}">{{ 'QUOTE' if r.source == 'quote' else r.kind }}</i></td>
+          <td class="num" data-v="{{ r.you }}">{{ r.you | isk }}</td>
+          <td class="num" data-v="{{ r.competitor }}">{{ r.competitor | isk }}<i class="hv-src">{{ 'Q' if r.competitor_source == 'quote' else 'E' }}</i></td>
+          <td class="num {{ 'dim' if r.vs_competitor is none else 'neg' if r.vs_competitor > 0.005 else 'pos' if r.vs_competitor < -0.105 else '' }}" data-v="{{ r.vs_competitor or 0 }}">{{ pct(r.vs_competitor) }}</td>
+          <td class="num" data-v="{{ r.rate_card }}">{{ r.rate_card | isk }}</td>
+          <td class="num dim" data-v="{{ r.vs_rate_card or 0 }}">{{ pct(r.vs_rate_card) }}</td>
+          <td class="num" data-v="{{ r.fuel }}">{{ r.fuel | isk }}</td>
+          <td class="num {{ 'pos' if r.profit >= 0 else 'neg' }}" data-v="{{ r.profit }}">{% if r.cust and names.get(r.cust) %}<button type="button" class="hv-link" data-cust="{{ r.cust }}">{{ r.profit | isk }}</button>{% else %}{{ r.profit | isk }}{% endif %}</td>
+          <td><i class="hv-pill">{{ r.rule | replace('_', ' ') }}</i></td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+    {% else %}
+    <span class="ore-empty">{{ 'No quotes yet' if show == 'quotes' else 'Nothing finished yet' }}</span>
+    {% endif %}
+  </section>
+
+  <section class="ore-panel" id="customers">
+    <h2>Customers<span class="ore-tag">{{ people | length }} · all time</span></h2>
+    <nav class="ore-presets" aria-label="By">
+      {% for k, label in (('character', 'Characters'), ('corp', 'Corps')) %}<a class="ore-preset small" href="/hauling-v2/ledger?days={{ days }}&show={{ show }}&by={{ k }}#customers" aria-pressed="{{ 'true' if k == by else 'false' }}">{{ label }}</a>{% endfor %}
+    </nav>
+    {% if people and by == 'corp' %}
+    <table class="ore-t sortable" data-sort-key="hv2.corps">
+      <thead><tr><th data-sort="text">Corp</th><th class="num" data-sort="num">Members</th><th class="num" data-sort="num">Jobs</th><th class="num" data-sort="num">m³ hauled</th><th class="num" data-sort="num" data-default="desc">ISK earned</th>
+        <th class="num" data-sort="num">Collateral</th><th class="num" data-sort="num">Fuel</th><th class="num" data-sort="num">Profit</th><th class="num" data-sort="num">In hand</th><th class="num" data-sort="num">Quotes</th></tr></thead>
+      <tbody>{% for p in corps %}
+        <tr><td>{{ p.corp }}</td><td class="num">{{ p.members }}</td><td class="num">{{ p.jobs }}</td><td class="num" data-v="{{ p.m3 }}">{{ '{:,.0f}'.format(p.m3) }}</td><td class="num" data-v="{{ p.earned }}">{{ p.earned | isk }}</td>
+          <td class="num" data-v="{{ p.collateral }}">{{ p.collateral | isk }}</td><td class="num hv-burn" data-v="{{ p.fuel }}">{{ p.fuel | isk if p.priced else '—' }}</td>
+          <td class="num {{ 'pos' if p.profit >= 0 else 'neg' }}" data-v="{{ p.profit }}">{{ p.profit | isk if p.priced else '—' }}</td>
+          <td class="num {{ 'warn' if p.in_hand else 'dim' }}" data-v="{{ p.in_hand }}">{{ p.in_hand | isk if p.in_hand else '—' }}</td><td class="num">{{ p.quotes }}</td></tr>{% endfor %}</tbody>
+    </table>
+    {% elif people %}
+    <table class="ore-t sortable" data-sort-key="hv2.customers">
+      <thead><tr><th data-sort="text">Character</th><th data-sort="text">Corp</th><th class="num" data-sort="num">Jobs</th><th class="num" data-sort="num">m³ hauled</th><th class="num" data-sort="num" data-default="desc">ISK earned</th>
+        <th class="num" data-sort="num">Collateral</th><th class="num" data-sort="num">Fuel</th><th class="num" data-sort="num">Profit</th><th class="num" data-sort="num">In hand</th><th class="num" data-sort="num">Quotes</th><th data-sort="text">Last</th></tr></thead>
+      <tbody>{% for p in people %}
+        <tr><td data-v="{{ p.name }}"><button type="button" class="hv-link" data-cust="{{ p.id }}">{{ p.name }}</button>{% if p.customer.blocked %} <i class="hv-pill hv-pill-cap">BLOCKED</i>{% elif p.customer.muted %} <i class="hv-pill hv-pill-cap">MUTED</i>{% endif %}{% if p.group and p.group.trusted %} <i class="hv-pill hv-pill-ok">TRUSTED</i>{% endif %}</td>
+          <td class="dim">{{ p.corp }}</td><td class="num">{{ p.jobs }}</td><td class="num" data-v="{{ p.m3 }}">{{ '{:,.0f}'.format(p.m3) }}</td><td class="num" data-v="{{ p.earned }}">{{ p.earned | isk }}</td>
+          <td class="num" data-v="{{ p.collateral }}">{{ p.collateral | isk }}</td><td class="num hv-burn" data-v="{{ p.fuel }}">{{ p.fuel | isk if p.priced else '—' }}</td>
+          <td class="num {{ 'pos' if p.profit >= 0 else 'neg' }}" data-v="{{ p.profit }}">{% if p.priced %}<button type="button" class="hv-link" data-cust="{{ p.id }}">{{ p.profit | isk }}</button>{% else %}—{% endif %}</td>
+          <td class="num {{ 'warn' if p.in_hand else 'dim' }}" data-v="{{ p.in_hand }}">{{ p.in_hand | isk if p.in_hand else '—' }}</td><td class="num">{{ p.quotes }}</td>
+          <td class="num dim" data-v="{{ p.last.isoformat() if p.last else '' }}">{{ p.last.strftime('%Y-%m-%d') if p.last else '—' }}</td></tr>{% endfor %}</tbody>
+    </table>
+    {% else %}<span class="ore-empty">No customers yet</span>{% endif %}
+  </section>
+
+  {% if credit %}
+  <section class="ore-panel" id="credit">
+    <h2>Credit ledger<span class="ore-tag">private · recorded only</span></h2>
+    <div class="hv-facts">
+      {% for c in credit_by %}<span><i>{{ c.who }} · {{ c.runs }} run{{ 's' if c.runs != 1 }}</i><b class="num pos">{{ c.saved | isk }} saved{% if c.refunded %} · <span class="warn">{{ c.refunded | isk }} refunded</span>{% endif %}</b></span>{% endfor %}
+    </div>
+    <form class="hv-row" method="post" action="/hauling-v2/ledger/refund">
+      <input type="hidden" name="csrf" value="{{ csrf }}">
+      <label class="ore-f"><span>Customer</span><select name="group_id">{% for c in credit_by %}<option value="{{ c.group_id }}">{{ c.who }}</option>{% endfor %}</select></label>
+      <label class="ore-f hv-f-s"><span>ISK</span><input name="amount" placeholder="5m" autocomplete="off" required></label>
+      <label class="ore-f ore-f-wide"><span>Note</span><input name="note" autocomplete="off"></label>
+      <button type="submit" class="ore-preset small">Refunded in ISK</button>
+    </form>
+    <table class="ore-t sortable" data-sort-key="hv2.credit">
+      <thead><tr><th data-sort="text">Date</th><th data-sort="text">Customer</th><th data-sort="text">Entry</th><th class="num" data-sort="num">Credit</th>
+        <th class="num" data-sort="num">Paid</th><th class="num" data-sort="num">Fuel flown</th><th class="num" data-sort="num">Fuel saved</th><th class="num" data-sort="num">Paired quote</th></tr></thead>
+      <tbody>{% for c in credit %}{% set e = c.entry %}
+        <tr><td class="num">{{ c.at.strftime('%Y-%m-%d') }}</td><td>{{ c.who }}</td><td><i class="hv-pill">{{ e.kind }}</i></td>
+          <td class="num" data-v="{{ e.amount }}">{{ e.amount | isk if e.amount else '—' }}</td><td class="num" data-v="{{ e.paid or 0 }}">{{ e.paid | isk }}</td>
+          <td class="num" data-v="{{ e.fuel_flown or 0 }}">{{ e.fuel_flown | isk }}</td><td class="num pos" data-v="{{ e.fuel_saved or 0 }}">{{ e.fuel_saved | isk }}</td>
+          <td class="num" data-v="{{ e.paired_quote or 0 }}">{{ e.paired_quote | isk }}</td></tr>{% endfor %}</tbody>
+    </table>
+  </section>
+  {% endif %}
+  <aside class="hv-drawer hv-drawer-wide" id="hv-drawer" hidden aria-label="Customer" data-open="{{ open_customer }}"></aside>
+</div>
+<script src="/static/tables.js?v={{ ASSET_V }}"></script>
+<script>
+(() => {                                                    // a customer's record opens as a panel on the right
+  const drawer = document.getElementById('hv-drawer');
+  async function open(id) {
+    let r;
+    try { r = await fetch('/hauling-v2/customer/' + encodeURIComponent(id), { headers: { 'X-Requested-With': 'fetch' } }); } catch (_) { return; }
+    if (!r.ok) return;
+    drawer.innerHTML = await r.text();
+    drawer.hidden = false;
+    if (window.cmassSortable) window.cmassSortable(drawer);
+  }
+  document.addEventListener('click', e => {
+    const b = e.target.closest('[data-cust]');
+    if (b) return open(b.dataset.cust);
+    if (e.target.closest('[data-close]') || (!drawer.hidden && !e.target.closest('#hv-drawer'))) drawer.hidden = true;   // the X, or a click outside
+  });
+  document.addEventListener('keydown', e => { if (e.key === 'Escape') drawer.hidden = true; });
+  if (/^\d+$/.test(drawer.dataset.open)) open(drawer.dataset.open);
+})();
+</script>
+{% endblock %}

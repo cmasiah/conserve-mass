@@ -1,0 +1,13 @@
+<div class="ch-dlg-body">
+  <div class="ch-dlg-head"><strong>Contract</strong>
+    <span class="ch-pill {{ 'ok' if c.status == 'accepted' else ('' if c.counted else 'plain') }}">{{ c.status if c.counted else c.raw }}</span>
+    <span class="spacer"></span><button type="button" class="ch-x" data-dlg-close aria-label="Close">✕</button></div>
+  <div class="ch-dlg-who"><span class="k-l">{{ c.went }}</span><b>{{ c.to }}</b></div>
+  <table class="ore-t" data-nosort>
+    <thead><tr><th>Item</th><th class="num">Copies</th></tr></thead>
+    <tbody>{% for n, q in c['items'] %}<tr><td>{{ n }}</td><td class="num">{{ q }}</td></tr>{% endfor %}</tbody>
+  </table>
+  <div class="ore-foot"><span>Price {{ '{:,.0f}'.format(c.price) }} ISK</span><span>Issued {{ c.issued | delta(now) }}</span>{% if c.accepted %}<span>Finished {{ c.accepted | delta(now) }}</span>{% endif %}{% if c.title %}<span>“{{ c.title }}”</span>{% endif %}</div>
+  {% if c.undone %}<form method="post" action="/cherry/contracts/{{ c.id }}/redo" class="dock-row"><input type="hidden" name="csrf" value="{{ csrf }}"><button class="ore-preset">Count it again</button><span class="small muted">Undone: its copies are back in the stock.</span></form>
+  {% elif c.can_undo %}<form method="post" action="/cherry/contracts/{{ c.id }}/undo" class="dock-row"><input type="hidden" name="csrf" value="{{ csrf }}"><button class="ore-preset">Undo this deduction</button><span class="small muted">Puts its copies back into the stock.</span></form>{% endif %}
+</div>

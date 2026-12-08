@@ -34,7 +34,7 @@
 
 {% if pending %}
 <h2>Still missing {{ profile_label }} access</h2>
-<div class="chips">{% for c in pending %}<span class="chip"><img src="https://images.evetech.net/characters/{{ c.character_id }}/portrait?size=32" alt="">{{ c.name }}</span>{% endfor %}</div>
+<div class="chips">{% for c in pending %}<span class="chip"><img src="/img/characters/{{ c.character_id }}/portrait?size=32" alt="">{{ c.name }}</span>{% endfor %}</div>
 <p class="small muted">Characters you haven't linked at all yet won't appear here; just keep linking.</p>
 {% endif %}
 {% if linked %}

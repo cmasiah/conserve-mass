@@ -1,19 +1,24 @@
 {% extends "base.html" %}
 {% block title %}Notifications · {{ APP_NAME }}{% endblock %}
-{% block head %}<link rel="stylesheet" href="/static/notify.css?v={{ ASSET_V }}">{% endblock %}
+{% block head %}<link rel="stylesheet" href="/static/notify.css?v={{ ASSET_V }}"><link rel="stylesheet" href="/static/hud.css?v={{ ASSET_V }}">{% endblock %}
 {% block content %}
+<div class="hud flat">
 <div class="toolbar">
   <h1 style="margin:0">Discord notifications</h1>
   <span class="spacer"></span>
-  <a class="btn" href="/system" title="System → Send Test Message (always sends)">Send a test DM…</a>
+  <a class="btn" href="/system" data-tip="System → Send Test Message (always sends)">Send a test DM…</a>
   <button form="notify-form" class="primary save-top">Save preferences</button>
 </div>
-<p class="muted small" style="margin-top:0">Pick which DMs you get. Switching one off stops new alerts of that kind; anything
-  already sent is unaffected. Several alerts of the same kind arriving together still come as one digest message.
-  New kinds of alert always start <strong>off</strong>.</p>
-
 <form method="post" id="notify-form">
   <input type="hidden" name="csrf" value="{{ csrf }}">
+  <nav class="hud-presets" aria-label="Presets">
+    <button type="button" class="hud-preset" data-preset="all"><b>Everything</b><span>every alert</span></button>
+    <button type="button" class="hud-preset primary" data-preset="essentials"><b>Essentials</b><span>deadlines, queues, stock</span></button>
+    <button type="button" class="hud-preset" data-preset="quiet"><b>Quiet</b><span>safety only</span></button>
+  </nav>
+  <details class="hud-drawer" open>
+    <summary>Notifications <span id="on-count" class="num"></span></summary>
+    <div class="hud-drawer-body notify-body">
   <div class="notify-grid">
   {% for group, items in groups.items() %}
     <section class="card notify-card" data-group>
@@ -26,19 +31,17 @@
       {% for k, on in items if k.key != 'industry_job_ready' %}
         <label class="switch-row">
           <input type="checkbox" class="switch" name="kind_{{ k.key }}" value="1" {{ 'checked' if on }}>
-          <span><strong>{{ k.label }}</strong>{% if k.help %}<span class="small muted">{{ k.help }}</span>{% endif %}</span>
+          <span><strong{% if k.help %} data-tip="{{ k.help }}"{% endif %}>{{ k.label }}</strong></span>
         </label>
       {% endfor %}
 
       {% if group == 'Hauling' %}
-        <label class="expiry-row"><span><strong>Warning window</strong>
-          <span class="small muted">How long before a deadline the "expiring soon" and "delivery deadline" alerts above fire. Your choice, not the game's.</span></span>
+        <label class="expiry-row"><span><strong data-tip="How long before a deadline the expiring and delivery alerts fire">Warning window</strong></span>
           <span class="expiry-input"><input type="number" name="expiry_hours" min="1" max="720" value="{{ expiry_hours }}"> hours</span></label>
       {% endif %}
 
       {% if group == 'Characters' %}
-        <div class="expiry-row"><span><strong>Your time</strong>
-          <span class="small muted">Reminders only arrive between these hours in your time zone. The zone is picked up from this browser the first time you open the page.</span></span>
+        <div class="expiry-row"><span><strong data-tip="Reminders only arrive between these hours. The zone is taken from this browser.">Your time</strong></span>
           <span class="expiry-input"><input type="text" name="reminder_tz" id="reminder-tz" value="{{ reminder_tz }}" placeholder="Time zone, e.g. America/New_York" size="22" autocomplete="off">
             <input type="number" name="awake_from" min="0" max="23" value="{{ awake_from }}"> to <input type="number" name="awake_to" min="0" max="23" value="{{ awake_to }}"> h</span></div>
         {% if not reminder_tz %}<p class="small warn-text">No time zone yet: weekly reminders stay quiet until one is saved.</p>{% endif %}
@@ -50,19 +53,19 @@
           {% for k, on in watched %}
           <label class="switch-row watch-switch">
             <input type="checkbox" class="switch" name="kind_{{ k.key }}" value="1" {{ 'checked' if on }}>
-            <span><strong>{{ k.label }}</strong><span class="small muted">A manufacturing job for anything picked below is ready for delivery.</span></span>
+            <span><strong data-tip="A manufacturing job for anything picked below is ready">{{ k.label }}</strong></span>
           </label>
           {% endfor %}
           <div class="chip-toggles">
             {% for key, label, help, on in rules %}
-              <label class="chip-toggle" title="{{ help }}">
+              <label class="chip-toggle" data-tip="{{ help }}">
                 <input type="checkbox" name="rule_{{ key }}" value="1" {{ 'checked' if on }}>
                 <span>{{ label }}</span>
               </label>
             {% endfor %}
           </div>
           <label class="kw">
-            <span class="small"><strong>Also watch anything whose name contains</strong> <span class="muted">(comma separated)</span></span>
+            <span class="small"><strong>Also watch names containing</strong> <span class="muted">(comma separated)</span></span>
             <input type="text" name="industry_keywords" value="{{ keywords | join(', ') }}"
                    placeholder="e.g. Orca, Capital Construction Parts, Ragnarok" autocomplete="off">
           </label>
@@ -72,6 +75,8 @@
     </section>
   {% endfor %}
   </div>
+    </div>
+  </details>
 
   <div class="save-bar">
     <span class="small muted" id="dirty">No unsaved changes</span>
@@ -81,6 +86,40 @@
   </div>
 </form>
 
+<section class="fold panel-box">
+<button type="button" class="fold-head">
+  <svg class="fold-chev" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 6l6 6-6 6"/></svg>
+  <span class="fold-title">Recent notifications</span><span class="pill small">{{ notes | length }}</span>
+</button>
+<div class="fold-body">
+<table data-nosort class="notes-table">
+  <thead><tr><th>Sent</th><th>Kind</th><th>Message</th><th>Status</th></tr></thead>
+  {% for g in notes %}
+  {% set multi = g["items"] | length > 1 %}
+  <tbody class="grp">
+    <tr class="grp-row multi">
+      <td class="small">{{ (g.sent_at or g.created_at) | dt }}</td>
+      <td class="mono small">{{ g.kind }}</td>
+      <td><span class="grp-toggle"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 6l6 6-6 6"/></svg></span>{{ g.title }}
+        {% if multi %}<span class="pill small">digest of {{ g["items"] | length }}</span>{% endif %}</td>
+      <td><span class="pill {{ 'ok' if g.status == 'sent' else ('bad' if g.status == 'failed' else 'warn') }}">{{ g.status }}</span></td>
+    </tr>
+    {% for n in g["items"] %}
+    <tr class="grp-item"><td colspan="4">
+      <div class="note-detail">
+        <div class="note-head"><strong>{{ n.title }}</strong><span class="small muted">{{ n.created_at | dt }}{% if n.attempts > 1 %} · {{ n.attempts }} attempts{% endif %}</span></div>
+        {% if n.body %}<div class="note-body">{{ n.body | note_text }}</div>{% elif n.line %}<div class="note-body">{{ n.line }}</div>{% endif %}
+        {% if n.error %}<div class="note-err small">{{ n.error }}</div>{% endif %}
+        {% if n.url %}<a class="small" href="{{ n.url | note_path }}">Open in the app →</a>{% endif %}
+      </div>
+    </td></tr>
+    {% endfor %}
+  </tbody>
+  {% else %}<tbody><tr><td colspan="4" class="muted">None yet.</td></tr></tbody>{% endfor %}
+</table>
+</div>
+</section>
+<script src="/static/tables.js?v={{ ASSET_V }}"></script>
 <script>
 (() => {
   const form = document.getElementById('notify-form');
@@ -94,7 +133,20 @@
       const c = document.createElement('span'); c.className = 'chip'; c.textContent = s.toLowerCase(); return c;
     }));
   };
-  form.addEventListener('change', mark);
+  // One-click presets set the alert switches (not the watch chips) and save straight away.
+  const ESSENTIAL = ['new_contract', 'inbox_contract', 'expiring', 'delivery_due', 'status_progress', 'skill_queue',
+    'stock_low', 'industry_job_ready', 'token_invalid', 'spam_detected', 'update_available'];
+  const QUIET = ['token_invalid', 'spam_detected'];
+  const kinds = [...form.querySelectorAll('input[name^="kind_"]')];
+  const count = () => { const el = document.getElementById('on-count');
+    if (el) el.textContent = kinds.filter(c => c.checked).length + ' / ' + kinds.length + ' on'; };
+  document.querySelectorAll('[data-preset]').forEach(b => b.addEventListener('click', () => {
+    const want = { all: null, essentials: ESSENTIAL, quiet: QUIET }[b.dataset.preset];
+    kinds.forEach(c => { c.checked = want === null || want.includes(c.name.slice(5)); });
+    form.requestSubmit();
+  }));
+  form.addEventListener('change', () => { mark(); count(); });
+  count();
   if (kw) kw.addEventListener('input', () => { mark(); drawChips(); });
   form.querySelectorAll('[data-group]').forEach((card) => {
     card.querySelectorAll('[data-all]').forEach((b) => b.addEventListener('click', () => {
@@ -119,4 +171,5 @@
     .then(() => { const w = el.closest('section').querySelector('.warn-text'); if (w) w.remove(); });
 })();
 </script>
+</div>
 {% endblock %}

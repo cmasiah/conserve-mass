@@ -1,0 +1,362 @@
+"""Hauling v2 phase 6: /freight and /freight_bulk on the new engine (who may ask, what
+they are told), /link and the public link page."""
+import pytest
+
+from app.config import get_settings
+from app.services.hauling_v2 import customers, discord_quotes as dq, linking, pricing, quoting
+from tests.test_hauling_v2_center import center  # noqa: F401 (fixture: the test world)
+
+M = 1_000_000
+OWNER, MEMBER, STRANGER, RIVAL = 1, 2, 3, 4
+
+
+def _linked(db, discord_id, character_id, corp_id=5001, alliance_id=99000001, name="Member"):
+    return linking.store(db, discord_id, f"{name}#0", character_id, name, corp_id, alliance_id)
+
+
+@pytest.fixture()
+def served(center):  # noqa: F811
+    db, _job = center
+    from app.services import jump
+    jump._set_json(db, customers.ALLIANCES_KEY, [99000001])
+    _linked(db, MEMBER, 9001)
+    db.commit()
+    return db
+
+
+def _ask(db, who, **kw):
+    base = dict(discord_user_id=who, discord_name=f"user{who}", is_owner=who == OWNER, public=True, link_ready=True,
+                kind="courier", pickup="A", destination="C-N4OD", volume="100k", collateral="1b")
+    return dq.answer(db, **{**base, **kw})
+
+
+# ------------------------------------------------------------------ who may ask
+
+def test_only_the_owner_and_linked_alliance_members_are_quoted(served):
+    db = served
+    assert _ask(db, OWNER).outcome == dq.QUOTE and _ask(db, MEMBER).outcome == dq.QUOTE
+    cold = _ask(db, STRANGER)
+    assert cold.outcome == dq.UNLINKED and "/login" in cold.text and not cold.public
+    assert "isn't set up" in _ask(db, STRANGER, link_ready=False).text
+    assert _ask(db, MEMBER, public=False).outcome == dq.CLOSED               # quotes not opened to others
+    assert _ask(db, OWNER, public=False).outcome == dq.QUOTE
+    _linked(db, STRANGER, 9002, corp_id=5002, alliance_id=99000002, name="Outsider")
+    assert _ask(db, STRANGER).outcome == dq.OUTSIDE
+    group = customers.create_group(db, trusted=True)                         # an outsider you chose to serve
+    customers.link(db, group, "character", 9002, "Outsider")
+    assert _ask(db, STRANGER).outcome == dq.QUOTE
+
+
+def test_a_blocked_person_gets_their_message_instead_of_a_quote(served):
+    db = served
+    customers.set_discord_block(db, RIVAL, True, "Try my service instead.", "rival")
+    got = _ask(db, RIVAL)
+    assert (got.outcome, got.text, got.quote) == (dq.BLOCKED, "Try my service instead.", None)
+    _linked(db, RIVAL, 9001)                                                 # linking doesn't lift a block
+    assert _ask(db, RIVAL).outcome == dq.BLOCKED
+    group = customers.create_group(db, name="Regular")                       # a block on the customer covers its members
+    customers.link(db, group, "character", 9001, "Regular")
+    customers.set_group_block(db, group, True, None)
+    assert _ask(db, MEMBER).text == customers.default_block_message(db)
+    assert dq.may_ask(db, MEMBER, is_owner=False, public=True, link_ready=True).outcome == dq.BLOCKED
+
+
+# ------------------------------------------------------------------ what they are told
+
+def test_a_pickup_or_drop_in_a_jammed_or_incursion_system_gets_a_reply_not_a_quote(served):
+    db = served
+    from app.services import jump
+    ok = _ask(db, MEMBER, record=False)
+    assert ok.outcome == dq.QUOTE
+    jump.set_jammed(db, 2, "jammer")                                           # A, the pickup
+    got = _ask(db, MEMBER)
+    assert got.outcome == dq.JAMMED and not got.public and "A" in got.text and "cyno jammer" in got.text
+    assert "{" not in got.text
+    assert _ask(db, MEMBER, kind="bulk").outcome == dq.JAMMED
+    jump.set_jammed(db, 2, None)
+    jump._set_json(db, jump.INCURSIONS_KEY, {"systems": {"4": "Established"}, "at": "2026-12-07T00:00:00+00:00"})
+    db.flush()
+    drop = _ask(db, MEMBER)                                                    # C-N4OD, the drop
+    assert drop.outcome == dq.JAMMED and "C-N4OD" in drop.text and "incursion" in drop.text
+    customers_reply = {"jammed": "Nope: {system} ({why})."}
+    jump._set_json(db, customers.REPLIES_KEY, customers_reply)
+    assert _ask(db, MEMBER).text == "Nope: C-N4OD (incursion (Established))."
+    jump._set_json(db, jump.INCURSIONS_KEY, {"systems": {}, "at": "2026-12-07T00:00:00+00:00"})
+    assert _ask(db, MEMBER, record=False).outcome == dq.QUOTE
+
+
+def test_janice_links_and_codes_are_told_apart_from_volumes_and_items():
+    from app.services.hauling_v2 import janice
+    assert janice.code_of("https://janice.e-351.com/a/AbC123x") == "AbC123x"
+    assert janice.code_of("see janice.e-351.com/a/Zz90abQ please") == "Zz90abQ"
+    assert janice.code_of("AbC123x") == "AbC123x"
+    for not_one in ("340k", "1.2m", "340000", "Tritanium 1000", "", "Tritanium"):
+        assert janice.code_of(not_one) is None or not_one == "Tritanium"       # a lone word is only a code to Janice, which will say no
+
+
+def test_a_janice_appraisal_is_read_from_its_totals_or_its_lines():
+    from app.services.hauling_v2 import janice
+    full = {"code": "AbC123x", "totalPackagedVolume": 1200.5, "immediatePrices": {"totalSellPrice": 5e6}, "items": [{}, {}]}
+    assert janice.read(full) == {"m3": 1200.5, "value": 5e6, "lines": 2, "code": "AbC123x"}
+    lines = {"items": [{"amount": 10, "itemType": {"volume": 5.0, "packagedVolume": 2.0}, "immediatePrices": {"sellPrice": 100.0}},
+                       {"amount": 2, "totalVolume": 8.0, "immediatePrices": {"totalSellPrice": 50.0}}]}
+    got = janice.read(lines)
+    assert got["m3"] == 28.0 and got["value"] == 1050.0 and got["lines"] == 2
+    with pytest.raises(janice.JaniceError):
+        janice.read({"items": []})
+
+
+def test_a_bulk_quote_takes_a_janice_link_or_pasted_items_and_says_what_it_tallied(served, monkeypatch):
+    db = served
+    from app.config import get_settings
+    from app.services.hauling_v2 import janice
+    plain = _ask(db, MEMBER, kind="bulk", volume="300k", record=False)
+    monkeypatch.setattr(get_settings(), "janice_api_key", "k")
+    calls = []
+    monkeypatch.setattr(janice, "tally", lambda code: calls.append(code) or {"m3": 300_000.0, "value": 2.5e9, "lines": 14, "code": code})
+    got = _ask(db, MEMBER, kind="bulk", volume="", items="https://janice.e-351.com/a/AbC123x", record=False)
+    assert calls == ["AbC123x"] and got.outcome == dq.QUOTE and got.quote.price == plain.quote.price and got.m3 == 300_000
+    assert dict(got.lines)["Items"] == "14 lines · 2,500,000,000 ISK Jita sell"
+    assert _ask(db, MEMBER, kind="bulk", volume="https://janice.e-351.com/a/AbC123x", record=False).outcome == dq.QUOTE   # a link in the volume box works too
+    assert "Items" not in dict(plain.lines)
+    monkeypatch.setattr(janice, "tally", lambda code: (_ for _ in ()).throw(janice.JaniceError("Janice didn't answer")))
+    bad = _ask(db, MEMBER, kind="bulk", volume="", items="AbC123x", record=False)
+    assert bad.outcome == dq.ERROR and "Janice didn't answer" in bad.text and "Paste the items" in bad.text
+    assert _ask(db, MEMBER, kind="bulk", volume="", record=False).outcome == dq.ERROR     # nothing given
+    typed = _ask(db, MEMBER, kind="bulk", volume="", items="Nonexistent Thing 5", record=False)
+    assert typed.outcome == dq.ERROR and "items I know" in typed.text
+
+
+def test_without_a_janice_key_a_link_is_answered_with_a_way_forward(served):
+    from app.config import get_settings
+    assert not get_settings().janice_api_key
+    got = _ask(served, MEMBER, kind="bulk", volume="", items="https://janice.e-351.com/a/AbC123x", record=False)
+    assert got.outcome == dq.ERROR and "no Janice key" in got.text and "Paste the items" in got.text
+
+
+def test_a_randomized_account_is_quoted_higher_and_nothing_in_the_reply_says_so(served):
+    db = served
+    from app.discord_bot import quote_embed
+    from app.models import HaulPriceSnapshot
+    from sqlalchemy import select
+    assert customers.parse_markup("30-80") == (0.3, 0.8) and customers.parse_markup("50%") == (0.5, 0.5)
+    assert customers.parse_markup("") == (0.0, 0.0) and customers.parse_markup("lots") is None
+    honest = _ask(db, MEMBER, record=False)
+    customers.set_discord_markup(db, MEMBER, 0.3, 0.8)
+    got, again = _ask(db, MEMBER), _ask(db, MEMBER, record=False)
+    extra = got.quote.price / honest.quote.price - 1
+    assert 0.3 <= extra <= 0.8 and got.quote.price == again.quote.price        # raised, and the same every time
+    bigger = _ask(db, MEMBER, volume="200k", record=False)
+    assert bigger.quote.price > honest.quote.price * 1.3                       # the same route keeps its raise at any size
+    other = _ask(db, MEMBER, pickup="B", record=False)
+    assert other.outcome == dq.QUOTE
+    assert got.label == honest.label and "andom" not in str(quote_embed(got).to_dict()) and "andom" not in str(got.lines)
+    assert dict(got.lines)["Reward"] == f"{got.quote.total:,.0f} ISK"
+    snap = db.scalars(select(HaulPriceSnapshot).order_by(HaulPriceSnapshot.id.desc())).first()
+    assert "randomized +" in snap.label                                        # the owner's record says what was done
+    assert _ask(db, OWNER, record=False).quote.price == honest.quote.price     # never the owner's own quotes
+    customers.set_discord_markup(db, MEMBER, 0.0, 0.0)
+    assert _ask(db, MEMBER, record=False).quote.price == honest.quote.price
+    # set on the customer group instead: every member's account inherits it
+    group = customers.create_group(db, name="Rival")
+    customers.link(db, group, "character", 9001, "Member")
+    group.markup_min, group.markup_max = 0.5, 0.5
+    db.flush()
+    assert _ask(db, MEMBER, record=False).quote.price == pytest.approx(honest.quote.price * 1.5, abs=1)
+
+
+def test_a_courier_quote_is_the_engines_price_and_says_nothing_private(served):
+    db = served
+    from app.discord_bot import private_embed, quote_embed
+    from app.models import HaulPriceSnapshot
+    from sqlalchemy import select
+    got = _ask(db, MEMBER, collateral="7b")
+    quote, _plan = quoting.courier(db, "A", "C-N4OD", 100_000, collateral=7e9)
+    assert got.quote.price == quote.price and got.quote.collateral_fee == 10 * M and got.label == "A → C-N4OD · 100,000 m³"
+    lines = dict(got.lines)
+    assert lines["Reward"] == f"{quote.total:,.0f} ISK" and lines["Includes collateral fee"] == "10,000,000 ISK"
+    assert "Courier to Conserve Mass" in lines["Contract"]
+    card = quote_embed(got).to_dict()
+    text = str(card)
+    assert card["description"].startswith("# A → C-N4OD · ") and card["author"]["name"] == "Conserve Mass"
+    boxes = {f["name"]: f["value"] for f in card["fields"]}
+    assert boxes["Courier to"] == "```Conserve Mass```" and boxes["Collateral"] == "```7,000,000,000```"
+    assert boxes["Collateral fee"] == "10,000,000 ISK" and boxes["Volume"] == "100,000 m³"
+    assert card["fields"][-1]["name"] == "Reward" and card["fields"][-1]["value"] == f"```{quote.total:,.0f}```"
+    assert "embeds" not in card
+    for secret in ("Fuel", "Profit", "Floor", "Competitor", "Rate card", f"{quote.fuel:,.0f}"):
+        assert secret not in text
+    mine = {f["name"]: f["value"] for f in private_embed(got).to_dict()["fields"]}
+    assert mine["Fuel"] == f"{quote.fuel:,.0f}" and mine["Profit"] == f"{quote.profit:,.0f}" and mine["Tier"] == "initiative"
+    # every quote given is kept for the Ledger
+    snap = db.scalars(select(HaulPriceSnapshot).order_by(HaulPriceSnapshot.id.desc())).first()
+    assert snap.source == "quote" and snap.label == "A → C-N4OD · 100,000 m³ · Discord user2"
+
+
+def test_refusals_errors_bulk_quotes_and_a_customers_own_terms(served):
+    db = served
+    over = _ask(db, MEMBER, volume="340,001")
+    assert over.outcome == dq.REFUSED and "340,000" in over.text and not over.public
+    assert "Volume must be" in _ask(db, MEMBER, volume="lots").text
+    assert "Collateral must be" in _ask(db, MEMBER, collateral="plenty").text
+    assert "Unknown system" in _ask(db, MEMBER, pickup="Nowhere").text
+    bulk = _ask(db, MEMBER, kind="bulk", volume="420k", collateral=None)
+    quote, _plan = quoting.bulk(db, [("A", 420_000)], "C-N4OD")
+    assert bulk.outcome == dq.QUOTE and bulk.quote.price == quote.price and dict(bulk.lines)["Price"] == f"{quote.price:,.0f} ISK"
+    assert "Item exchange to Conserve Mass at 0 ISK" in dict(bulk.lines)["Contract"]
+    from app.discord_bot import quote_embed
+    card = quote_embed(bulk).to_dict()
+    names = {f["name"] for f in card["fields"]}
+    assert "Item exchange to" in names and "Collateral" not in names and card["fields"][-1]["name"] == "Price"
+    # a discount strikes the list price through above the real one
+    group = customers.create_group(db, name="Regular")
+    group.discount = 0.1
+    customers.link(db, group, "character", 9001, "Regular")
+    db.flush()
+    cut = _ask(db, MEMBER, collateral="1b")
+    assert cut.quote.list_price > cut.quote.price
+    shown = quote_embed(cut).to_dict()
+    assert f"~~{cut.quote.list_price:,.0f} ISK~~" in str(shown["fields"]) and "−10%" in str(shown["fields"])
+    db.delete(group); db.flush()
+    # the linked character's customer group sets the tier and the discount
+    group = customers.create_group(db, tier=pricing.TIER_CHERRY)
+    customers.link(db, group, "character", 9001, "Regular")
+    hub = _ask(db, MEMBER, pickup="AC2E-3", destination="C-N4OD")
+    assert hub.quote.price == 35 * M and hub.quote.rule == pricing.RULE_HUB and dict(hub.private)["Tier"] == "cherry"
+
+
+# ------------------------------------------------------------------ linking
+
+@pytest.fixture()
+def link_on(monkeypatch):
+    s = get_settings()
+    monkeypatch.setattr(s, "link_client_id", "link-app")
+    monkeypatch.setattr(s, "link_client_secret", "shh")
+    monkeypatch.setattr(s, "link_base_url", "https://link.example.test")
+    return s
+
+
+def test_a_link_is_signed_short_lived_and_only_handed_out_when_linking_is_set_up(link_on, monkeypatch):
+    from urllib.parse import parse_qs, unquote, urlparse
+    url = linking.login_url(424242, "rival#1")                    # the button goes straight to EVE's sign-in
+    assert url.startswith("https://login.eveonline.com/")
+    assert parse_qs(urlparse(url).query)["redirect_uri"] == ["https://link.example.test/link/callback"]
+    for pasted in ("https://link.example.test/link/", "https://link.example.test/link/callback", '"https://link.example.test"'):
+        monkeypatch.setattr(link_on, "link_base_url", pasted)                            # a path or quotes pasted in
+        assert parse_qs(urlparse(linking.login_url(424242, "rival#1")).query)["redirect_uri"] == ["https://link.example.test/link/callback"]
+        assert link_on.link_callback_url == "https://link.example.test/link/callback"
+    monkeypatch.setattr(link_on, "link_base_url", "https://link.example.test")
+    token = parse_qs(urlparse(url).query)["state"][0]
+    assert linking.read_token(unquote(token)) == (424242, "rival#1")
+    assert linking.read_token(unquote(token)[:-2] + "xx") is None and linking.read_token("") is None
+    monkeypatch.setattr(linking, "LINK_MINUTES", -1)
+    assert linking.read_token(unquote(token)) is None                        # too old
+    monkeypatch.setattr(get_settings(), "link_client_secret", "")
+    assert linking.login_url(424242) is None
+
+
+def test_the_link_page_signs_a_customer_in_without_a_login_and_stores_who_they_are(db, link_on, monkeypatch):
+    from fastapi.testclient import TestClient
+    from urllib.parse import parse_qs, urlparse
+
+    from app.main import app
+    from app.models import HaulDiscordUser
+    anon = TestClient(app)
+    token = linking.make_token(424242, "newbro#7")
+    go = anon.get("/link", params={"t": token}, follow_redirects=False)           # no landing page: straight to EVE
+    asked = parse_qs(urlparse(go.headers["location"]).query, keep_blank_values=True)
+    assert go.status_code == 303 and go.headers["location"].startswith("https://login.eveonline.com/")
+    assert asked["client_id"] == ["link-app"] and asked["scope"] == [""] and asked["state"] == [token]
+    assert asked["redirect_uri"] == ["https://link.example.test/link/callback"]
+
+    async def signed_in(code):
+        assert code == "abc"
+        return 9001, "Regular"
+
+    async def member_of(cid):
+        return 5001, 99000001
+    monkeypatch.setattr(linking, "who_signed_in", signed_in)
+    monkeypatch.setattr(linking, "affiliation", member_of)
+    customers.set_discord_block(db, 424242, True, "No.", "newbro#7")          # a block set before linking stays
+    db.commit()
+    done = anon.get("/link/callback", params={"code": "abc", "state": token})
+    assert done.status_code == 200 and "LOGGED IN" in done.text and "Regular" in done.text
+    # the character's portrait joins Conserve Mass, straight from CCP (the app's own image route isn't public)
+    assert 'class="hv-duo is-done"' in done.text and "https://images.evetech.net/characters/9001/portrait?size=256" in done.text
+    assert "hv-linked" in done.text and "You may now close this browser window." in done.text and "/img/" not in done.text
+    assert "nav-item" not in done.text and 'href="/hauling' not in done.text and "title=" not in done.text     # nothing of the app
+    db.expire_all()
+    row = db.get(HaulDiscordUser, 424242)
+    assert (row.character_id, row.character_name, row.corporation_id, row.alliance_id) == (9001, "Regular", 5001, 99000001)
+    assert row.linked_at is not None and row.quotes_blocked and row.discord_name == "newbro#7"
+    assert anon.get("/link/callback", params={"code": "abc", "state": "forged"}).status_code == 400
+    assert "LOGIN EXPIRED" in anon.get("/link", params={"t": "nope"}).text
+
+    async def refused(code):
+        raise linking.LinkError("no")
+    monkeypatch.setattr(linking, "who_signed_in", refused)
+    assert "SIGN-IN FAILED" in anon.get("/link/callback", params={"code": "abc", "state": token}).text
+    monkeypatch.setattr(get_settings(), "link_client_id", "")
+    off = anon.get("/link", params={"t": token})
+    assert off.status_code == 503 and "LOGIN IS OFF" in off.text
+
+
+def test_the_public_address_shows_the_link_page_and_nothing_else(db, link_on):
+    from fastapi.testclient import TestClient
+
+    from app.main import app
+    outside = TestClient(app, base_url="https://link.example.test")
+    token = linking.make_token(1, "x")
+    assert outside.get("/link", params={"t": token}, follow_redirects=False).status_code == 303
+    assert outside.get("/link", params={"t": "nope"}).status_code == 400
+    assert outside.get("/static/css/hauling-ore.css").status_code == 200
+    for path in ("/", "/login", "/hauling-v2", "/hauling-v2/setup", "/healthz", "/auth/login", "/static/app.css",
+                 "/img/types/587/icon?size=64"):
+        assert outside.get(path, follow_redirects=False).status_code == 404, path
+    assert outside.post("/hauling-v2/jam", data={"system_id": 1}).status_code == 404
+    from app.main import LinkHostOnly
+    import asyncio
+
+    async def status(path):
+        sent = []
+
+        async def inner(scope, receive, send):
+            sent.append(200)
+
+        async def send(message):
+            if message["type"] == "http.response.start":
+                sent.append(message["status"])
+        await LinkHostOnly(inner)({"type": "http", "path": path, "headers": [(b"host", b"link.example.test")]}, None, send)
+        return sent[0]
+    for path in ("/static/css/../app.css", "/static/css/..%2f..%2fmain.py", "/link/../hauling-v2", "/static/css\\..\\x"):
+        assert asyncio.run(status(path)) == 404, path                         # no climbing out of the open folders
+    assert asyncio.run(status("/static/css/hauling-ore.css")) == 200
+    inside = TestClient(app)                                                # the app's own address is untouched
+    assert inside.get("/login").status_code == 200 and inside.get("/healthz").status_code == 200
+    # a tunnel that rewrites the host name still can't open the app: Cloudflare's own headers give it away
+    rewritten = TestClient(app, base_url="http://some-other-name:8000", headers={"cf-ray": "abc", "cf-connecting-ip": "203.0.113.9"})
+    assert rewritten.get("/login").status_code == 404 and rewritten.get("/link", params={"t": token}, follow_redirects=False).status_code == 303
+    proxied_own = TestClient(app, headers={"cf-ray": "abc"}, base_url="http://localhost:8000")   # your own address behind Cloudflare
+    assert proxied_own.get("/login").status_code == 200
+
+
+def test_the_owner_can_preview_the_link_page_without_setting_linking_up(db):
+    from fastapi.testclient import TestClient
+
+    from app.main import app
+    from tests.test_assets import client as _client  # noqa: F401
+    anon = TestClient(app)
+    assert anon.get("/hauling-v2/link-preview", follow_redirects=False).status_code == 303      # signed in only
+    from starlette.requests import Request
+
+    async def login(request: Request):
+        request.session["user"] = {"character_id": 2112000001, "name": "Boss"}
+        return {}
+    app.add_api_route("/__test/login-preview", login)
+    try:
+        anon.get("/__test/login-preview")
+        done = anon.get("/hauling-v2/link-preview").text
+        assert "PREVIEW" in done and "close this browser window" in done and "LOGGED IN" in done and "Boss" in done and "characters/2112000001/portrait" in done and "is-done" in done
+        assert "Preview login page" in anon.get("/hauling-v2/setup").text and "LOGIN OFF" in anon.get("/hauling-v2/setup").text
+    finally:
+        app.router.routes[:] = [r for r in app.router.routes if getattr(r, "path", "") != "/__test/login-preview"]

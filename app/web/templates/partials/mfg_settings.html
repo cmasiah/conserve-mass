@@ -33,15 +33,18 @@
         <div class="set-f"><label>ME <input class="qty tiny" name="capital_me" value="{{ s.capital_me }}"></label><label>TE <input class="qty tiny" name="capital_te" value="{{ s.capital_te }}"></label></div></div>
       <div class="set-row"><span>Reaction runs per job {% call info("Reaction run limit") %}<span class="tip-para">Reactions are split into jobs of this many runs. <strong>250</strong> or <strong>500</strong> keep slots turning over; fewer, bigger jobs round a little less.</span>{% endcall %}</span>
         <div class="set-f"><input class="qty tiny" name="reaction_runs" value="{{ s.reaction_runs }}"><span class="small muted">250 or 500</span></div></div>
+      <div class="set-row"><span>Split jobs over days {% call info("Split jobs over days") %}<span class="tip-para">No job runs longer than this many days: the runs are spread evenly over more jobs (a 5-day reaction at <strong>1</strong> day becomes 5 jobs of about a day each), so more slots and characters work on it at once and it finishes sooner.</span><span class="tip-para">Each job rounds its materials up on its own, so more jobs use a little more material. Every build with splitting on shows what that costs you and what it does to profit. 0 or blank turns it off.</span>{% endcall %}</span>
+        <div class="set-f"><label>Reactions <input class="qty tiny" name="reaction_split_days" value="{{ s.reaction_split_days or '' }}" placeholder="off" inputmode="decimal"> days</label>
+          <label>Manufacturing <input class="qty tiny" name="mfg_split_days" value="{{ s.mfg_split_days or '' }}" placeholder="off" inputmode="decimal"> days</label></div></div>
       <div class="set-row"><span>Slot plan {% call info("Keep a slot free") %}<span class="tip-para">One slot stays free on each character for quick jobs. It's still used for a job done within 20 hours, or when no other slot can take it.</span>{% endcall %}</span>
         <div class="set-f"><input type="hidden" name="slot_reserve_shown" value="1">
         <label class="small"><input type="checkbox" name="slot_reserve" value="1" {{ 'checked' if s.get('slot_reserve', true) }}> keep one slot free per character</label></div></div>
       <div class="set-row"><span>Hubs <span class="small muted">one system per line</span></span>
         <div class="set-f"><textarea name="hubs" rows="3">{{ s.hubs | join('\n') }}</textarea></div></div>
       <div class="set-row"><span>Build in</span>
-        <div class="set-f"><select name="build_hub">{% for h in hubs %}<option {{ 'selected' if s.build_hub == h.name }}>{{ h.name }}</option>{% endfor %}</select></div></div>
+        <div class="set-f"><select name="build_hub">{% for h in hubs if h.name not in (s.super_hubs or []) %}<option {{ 'selected' if s.build_hub == h.name }}>{{ h.name }}</option>{% endfor %}</select></div></div>
       <div class="set-row"><span>Reactions in</span>
-        <div class="set-f"><select name="reaction_hub">{% for h in hubs %}<option {{ 'selected' if s.reaction_hub == h.name }}>{{ h.name }}</option>{% endfor %}</select></div></div>
+        <div class="set-f"><select name="reaction_hub">{% for h in hubs if h.name not in (s.super_hubs or []) %}<option {{ 'selected' if s.reaction_hub == h.name }}>{{ h.name }}</option>{% endfor %}</select></div></div>
       <div class="toolbar" style="margin:10px 0 0"><span class="spacer"></span><button class="primary">Save</button></div>
     </form>
   </section>
@@ -115,6 +118,9 @@
       <div class="price-pop"><form method="post" action="/industry/manufacturing/hubs/planning" class="auto"><input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="name" value="{{ sys.name }}">
         <button name="on" value="1" class="small">Make it a monthly window (planning only)</button></form>
         <span class="small muted">For a system that opens for industry once a month: it's compared and planned, never built in.</span></div></details>{% endif %}
+    {% set supers = sys.name in (s.super_hubs or []) %}
+    <form method="post" action="/industry/manufacturing/hubs/supers" class="inline auto"><input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="name" value="{{ sys.name }}">
+      <button name="on" value="{{ '0' if supers else '1' }}" class="toggle small {{ 'on' if supers }}" aria-pressed="{{ 'true' if supers else 'false' }}" title="Supercarriers and titans are built here (the alliance's rule): only the final hull's install job; every part still builds in your other hubs.">{{ '✓ ' if supers }}Supers/Titans</button></form>
     <span class="spacer"></span>
     {% for act, label in [('manufacturing', 'Manufacturing'), ('reaction', 'Reaction')] %}{% set ix = h.index[act] %}
       <label class="small idx" title="{{ 'Your override' if ix[1] == 'override' else ('From ESI' if ix[1] == 'esi' else 'No index from ESI yet') }}">{{ label }} index
@@ -124,8 +130,8 @@
   </div>
   {% if h.structures %}
   <table class="mfg-table struct-table" data-nosort>
-    <colgroup><col class="c-name"><col class="c-use"><col class="c-rig"><col class="c-rig"><col class="c-tax"><col><col class="c-x"></colgroup>
-    <thead><tr><th>Structure</th><th>Used for</th><th>ME rig</th><th>TE rig</th><th class="num">Tax</th><th>Rigs cover</th><th></th></tr></thead>
+    <colgroup><col class="c-name"><col class="c-use"><col class="c-rig"><col class="c-rig"><col class="c-rig"><col class="c-tax"><col><col class="c-x"></colgroup>
+    <thead><tr><th>Structure</th><th>Used for</th><th>ME rig</th><th>TE rig</th><th>Research rigs</th><th class="num">Tax</th><th>Rigs cover</th><th></th></tr></thead>
     <tbody>
     {% for r in h.structures %}{% set kind = kinds[r.structure_id] %}{% set refinery = calc.STRUCTURES.get(kind, ('',))[0] == 'refinery' %}{% set fid = 'sf-' ~ (r.structure_id | string | replace('-', 'm')) %}
       <tr><td><strong>{{ r.name }}</strong><div class="small muted">{{ kind or 'Unknown type' }}{% if r.added_by_hand %} · by hand{% endif %}</div>
@@ -138,6 +144,7 @@
           </form></td>
         <td><select name="me_rig" form="{{ fid }}" aria-label="ME rig">{% for t in ('none', 't1', 't2') %}<option value="{{ t }}" {{ 'selected' if r.me_rig == t }}>{{ 'None' if t == 'none' else t | upper }}</option>{% endfor %}</select></td>
         <td><select name="te_rig" form="{{ fid }}" aria-label="TE rig">{% for t in ('none', 't1', 't2') %}<option value="{{ t }}" {{ 'selected' if r.te_rig == t }}>{{ 'None' if t == 'none' else t | upper }}</option>{% endfor %}</select></td>
+        <td><select name="research_rig" form="{{ fid }}" aria-label="Research rigs" title="ME/TE research rigs (Accelerator and Cost Optimization): T1 cuts research time 20% and cost 10%, T2 24% and 12%, times the system's security multiplier. Used by the blank-BPO research calculator.">{% for t in ('none', 't1', 't2') %}<option value="{{ t }}" {{ 'selected' if r.research_rig == t }}>{{ 'None' if t == 'none' else t | upper }}</option>{% endfor %}</select></td>
         <td class="num"><span class="tax-in"><input class="qty tiny" name="tax" form="{{ fid }}" value="{{ '%g' | format(r.tax) }}" inputmode="decimal" aria-label="Facility tax">%</span></td>
         <td><div class="fams">{% for k, label in (rfamilies if refinery else families).items() %}
           <label class="fam"><input type="checkbox" name="families" value="{{ k }}" form="{{ fid }}" {{ 'checked' if k in structure_families[r.structure_id] }}> {{ label }}</label>{% endfor %}</div></td>

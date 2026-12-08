@@ -385,8 +385,8 @@ def sell_fee_pct(s: dict, mode: str | None = None, market_name: str | None = Non
 # flat price (no fees, no shipping: they're jumped or bridged to the buyer); everything
 # else goes on the market, in Fountain (the home market structure) or Jita, whichever
 # brings more after fees, and for Jita the shipping there.
-SALE_CHANNELS = {"contract": "Contract (flat price)", "fountain": "Fountain market",
-                 "jita": "Jita market", "best": "Best of Fountain / Jita"}
+SALE_CHANNELS = {"contract": "Contract (flat price)", "jbv": "Corp at JBV",
+                 "fountain": "Fountain market", "jita": "Jita market", "best": "Best of Fountain / Jita"}
 CONTRACT_GROUPS = {"Carrier", "Dreadnought", "Lancer Dreadnought", "Force Auxiliary", "Supercarrier",
                    "Titan", "Capital Industrial Ship", "Freighter", "Jump Freighter",
                    "Industrial Command Ship"}
@@ -407,7 +407,10 @@ def undercut(price: float | None) -> float | None:
     (41,230,000 -> 41,220,000)."""
     if not price or price <= 0:
         return None
-    tick = 10 ** max(math.floor(math.log10(price)) - 3, -2)
+    exp = math.floor(math.log10(price))
+    if price == 10 ** exp:      # 10,000 -> 9,999: just under a round number the finer tick applies
+        exp -= 1
+    tick = 10 ** max(exp - 3, -2)
     return round(price - tick, 2)
 
 
@@ -433,7 +436,7 @@ def sell_prices(db: Session, ids, s: dict) -> dict[int, dict]:
     """{product: {gross, net, source, note, channel, options, ...}} per unit.
 
     contract: your flat price as it is (no fees, no shipping); the Jita price stands in
-    until you set one. fountain: one tick under the cheapest sell order in your home
+    until you set one. jbv: sold to corp members on a contract at Jita buy value, nothing off. fountain: one tick under the cheapest sell order in your home
     market structure (Jita's when it has none), less your Fountain fees. jita: one tick
     under Jita's cheapest sell, less your Jita fees and the shipping there. best: the one
     of those two that brings more. A price you set is used as the listing price."""
@@ -469,6 +472,13 @@ def sell_prices(db: Session, ids, s: dict) -> dict[int, dict]:
                 {"gross": None, "net": None, "source": "no price", "note": None, "market": jita_sell,
                  "fee_pct": 0.0, "export": 0.0, "channel": channel, "options": {}, "home": home_sell,
                  "home_name": home_name}
+            continue
+        if channel == "jbv":
+            # Sold to corp members on a contract at Jita buy value: no fees, no shipping.
+            jbv = (j.jita_buy if j is not None else None) or None
+            out[tid] = {"gross": jbv, "net": jbv, "source": "Jita buy value (corp contract)" if jbv else "no Jita buy price yet",
+                        "note": None, "market": jita_sell, "jbv": jbv, "fee_pct": 0.0, "export": 0.0,
+                        "channel": channel, "options": {}, "home": home_sell, "home_name": home_name}
             continue
         vol = (tinfo[tid].packaged_volume or tinfo[tid].volume or 0) if tid in tinfo else 0
         opts = {}
@@ -836,7 +846,9 @@ def close_arrived_tasks(db: Session, places: dict | None = None) -> int:
     closed = 0
     for t in tasks:
         here = at_site.get(t.to_site_id, {}) if t.to_site_id else places.get(t.to_watch_id, {})
-        base = {int(k): v for k, v in _json.loads(t.baseline or "{}").items()}
+        b = _json.loads(t.baseline or "{}")
+        b = b.get("held", {}) if "key" in b else b
+        base = {int(k): v for k, v in b.items() if str(k).lstrip("-").isdigit()}
         items = _json.loads(t.items or "[]")
         if items and all(here.get(i["type_id"], 0) >= base.get(i["type_id"], 0) + i["qty"] for i in items):
             t.status, t.done_at, t.done_how = "done", utcnow(), "arrived"

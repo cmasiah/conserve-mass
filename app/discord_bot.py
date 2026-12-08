@@ -22,6 +22,7 @@ COLORS = {
 
 
 ICONS = {"sp_free": Path(__file__).parent / "web" / "static" / "free-skillpoints.png"}
+CORP_ICON = Path(__file__).parent / "web" / "static" / "conserve-mass-icon.png"
 COLORS["sp_free"] = 0x2EC4D6
 
 
@@ -136,6 +137,251 @@ class ConserveMassBot(discord.Client):
             trigger_sync_now()
             await interaction.response.send_message(
                 "Sync queued (ESI caches contracts for ~5 min).", ephemeral=True)
+
+        # ---- freight quotes: the same engine the Haul planner prices with
+        def may_quote(interaction: discord.Interaction) -> bool:
+            return get_settings().discord_freight_public or owner_only(interaction)
+
+        async def systems(interaction: discord.Interaction, current: str):
+            from app.services import freight
+            with session_scope() as db:
+                names = freight.fountain_names(db, current)
+            return [app_commands.Choice(name=n, value=n) for n in names]
+
+        async def run_quote(interaction: discord.Interaction, kind: str, pickup: str, destination: str,
+                            volume: str, collateral: str | None, items: str = "") -> None:
+            """Hauling v2: the same engine as the Command Center. Who may ask is decided
+            first (a blocked person gets their own message, privately)."""
+            from app.services import jump as jsvc
+            from app.services.hauling_v2 import discord_quotes as dq
+            cfg = get_settings()
+            who = dict(discord_user_id=interaction.user.id, is_owner=owner_only(interaction),
+                       public=cfg.discord_freight_public, link_ready=cfg.link_ready)
+
+            def allowed():
+                with session_scope() as db:
+                    return dq.may_ask(db, who["discord_user_id"], is_owner=who["is_owner"], public=who["public"],
+                                      link_ready=who["link_ready"])
+
+            def work():
+                with session_scope() as db:
+                    ans = dq.answer(db, discord_name=str(interaction.user), kind=kind, pickup=pickup,
+                                    destination=destination, volume=volume, collateral=collateral, items=items, **who)
+                    db.commit()
+                    return ans
+            no = await asyncio.to_thread(allowed)
+            if no is not None:
+                await interaction.response.send_message(no.text, ephemeral=True)
+                return
+            await interaction.response.defer(thinking=True)
+            try:
+                await jsvc.ensure_incursions(30)            # keeps cyno-jammed systems out of the route
+            except Exception:  # noqa: BLE001
+                log.warning("Incursion refresh failed; quoting with what we have")
+            ans = await asyncio.to_thread(work)
+            if not ans.public:
+                await interaction.followup.send(ans.text, ephemeral=True)
+                return
+            if CORP_ICON.exists():                         # top-right thumbnail, sent as an attachment
+                await interaction.followup.send(embed=quote_embed(ans, thumbnail=True),
+                                                file=discord.File(CORP_ICON, filename=CORP_ICON.name))
+            else:
+                await interaction.followup.send(embed=quote_embed(ans))
+            if who["is_owner"]:                            # the margin is for the owner's eyes only
+                await interaction.followup.send(embed=private_embed(ans), ephemeral=True)
+
+        @self.tree.command(name="login", description="Log in with your EVE character so the bot can quote you")
+        @ctx
+        @inst
+        async def login_cmd(interaction: discord.Interaction) -> None:
+            from app.services.hauling_v2 import linking
+            await interaction.response.defer(ephemeral=True)          # answer Discord at once, whatever happens next
+            try:
+                url = linking.login_url(interaction.user.id, str(interaction.user))
+                if not url:
+                    await interaction.followup.send("Login isn't set up yet.", ephemeral=True)
+                    return
+                card = discord.Embed(title="Log in with your EVE character", description=LINK_TEXT.format(minutes=linking.LINK_MINUTES),
+                                     color=0xF1C40F)
+                view = discord.ui.View()
+                view.add_item(discord.ui.Button(style=discord.ButtonStyle.link, label="Sign in with EVE Online", url=url))
+                await interaction.followup.send(embed=card, view=view, ephemeral=True)
+            except Exception:  # noqa: BLE001 — say so in Discord and keep the reason in the log
+                log.exception("/login failed")
+                await interaction.followup.send("Couldn't make a login button just now. The reason is in the app's log.", ephemeral=True)
+
+        @self.tree.command(name="freight", description="Price a courier: pickup, destination, volume, collateral")
+        @app_commands.describe(pickup_system="Fountain system to pick up in", destination="Fountain system to deliver to",
+                               volume="m³, up to 340,000 (340,000 · 340,000.00 · 340k)",
+                               collateral="ISK (123,345,678.00 · 123m · 12b). No fee up to 5b")
+        @app_commands.autocomplete(pickup_system=systems, destination=systems)
+        @ctx
+        @inst
+        async def freight_cmd(interaction: discord.Interaction, pickup_system: str, destination: str,
+                              volume: str, collateral: str) -> None:
+            await run_quote(interaction, "courier", pickup_system, destination, volume, collateral)
+
+        @self.tree.command(name="freight_bulk", description="Price a bulk haul: pickup, destination, then volume or a Janice link")
+        @app_commands.describe(pickup_system="Fountain system to pick up in", destination="Fountain system to deliver to",
+                               volume="m³ (340,000 · 340k · 1.2m)",
+                               items="A Janice link, or items pasted one per line (Name Quantity), instead of the volume")
+        @app_commands.autocomplete(pickup_system=systems, destination=systems)
+        @ctx
+        @inst
+        async def freight_bulk_cmd(interaction: discord.Interaction, pickup_system: str, destination: str,
+                                   volume: str = "", items: str = "") -> None:
+            await run_quote(interaction, "bulk", pickup_system, destination, volume, None, items)
+
+
+def quote_embed(ans, thumbnail: bool = False) -> discord.Embed:
+    """A Hauling v2 quote as everyone sees it, in one card: route, volume, who it goes to,
+    collateral, rate and the Reward last. Courier to, Collateral and Reward are code blocks,
+    which Discord gives a copy button, to paste straight into the in-game contract.
+    Nothing private."""
+    q, courier, color = ans.quote, ans.kind == "courier", 0xF1C40F
+    card = discord.Embed(description=f"# {ans.route.frm} → {ans.route.to} · {ans.route.ly:.2f} LY", color=color)
+    card.set_author(name=COURIER_TO)
+    if thumbnail:
+        card.set_thumbnail(url=f"attachment://{CORP_ICON.name}")
+
+    def row(name: str, text: str, box: bool = False, second: tuple[str, str] | None = None) -> None:
+        """One row of up to two cells (the rest left blank). A copy box too long for a third of
+        the card goes on a full row of its own, so it never wraps."""
+        wide = box and len(text) > BOX_CHARS
+        card.add_field(name=name, value=f"```{text}```" if box else text, inline=not wide)
+        if wide:
+            return
+        if second:
+            card.add_field(name=second[0], value=second[1], inline=True)
+        for _ in range(1 if second else 2):
+            card.add_field(name=BLANK, value=BLANK, inline=True)
+
+    row("Route", f"{ans.route.frm} → {ans.route.to}", second=("Volume", f"{ans.m3:,.0f} m³"))
+    rate = f"{q.price / ans.m3:,.2f} ISK/m³" if ans.m3 else "—"
+    if courier:
+        row("Expiration", "1 week", second=("Days to complete", "7 days"))
+        row("Courier to", COURIER_TO, box=True)
+        row("Collateral", f"{ans.collateral:,.0f}", box=True)
+        row("Rate", rate, second=("Collateral fee", f"{q.collateral_fee:,.0f} ISK"))
+    else:
+        row("Item exchange to", COURIER_TO, box=True)
+        row("Rate", rate, second=("Contract price", "0 ISK"))
+        card.add_field(name="Payment", value="Paid on the return contract", inline=False)
+    card.set_footer(text="Conserve Mass Ops")
+    # The Reward closes the card, full width. With a discount the list price is struck through
+    # above it, with a marker below.
+    total = round(q.total)
+    listed = round(q.list_price + q.collateral_fee) if q.list_price else 0
+    off = q.discount and listed > total
+    card.add_field(name="Reward" if courier else "Price",
+                   value=(f"~~{listed:,} ISK~~\n" if off else "") + f"```{total:,}```", inline=False)
+    if off:
+        card.add_field(name=BLANK, value=f"🔻 **Discount: −{q.discount * 100:g}% applied**", inline=False)
+    return card
+
+
+def private_embed(ans) -> discord.Embed:
+    """The owner's view of the same quote: the three prices, fuel, floor and profit."""
+    e = discord.Embed(title="For your eyes only", description=ans.label, colour=0x71717A)
+    for name, value in ans.private:
+        e.add_field(name=name, value=value, inline=True)
+    return e
+
+
+LINK_TEXT = ("Press the button. It opens **EVE Online's own sign-in page** (login.eveonline.com): pick your "
+             "character and approve.\n\n"
+             "**What this does:** it tells Conserve Mass which character is yours, so /freight can quote you. "
+             "It asks for **no permissions**: only your character's name, corporation and alliance are read. "
+             "Your EVE password never reaches us, and nothing in-game can be done with it.\n\n"
+             "The button works for {minutes} minutes. Wrong character? Run /login again and sign in with the right one.")
+
+COURIER_TO = "Conserve Mass"        # who the courier contract goes to: never changes
+BOX_CHARS = 14                      # room for 10,000,000,000; longer numbers get a full row instead of wrapping
+BLANK = "\u200b"
+
+
+def freight_embeds(res: dict) -> list[discord.Embed]:
+    """The quote as the customer sees it: the details card, then the Reward under a big heading.
+    Courier, Collateral and Reward are code blocks, which Discord gives a copy button, to paste
+    straight into the in-game contract (numbers have thousands commas). A field is a third of the
+    card wide, so the boxes hug their text; each sits on its own row under its label."""
+    courier = res["kind"] == "courier"
+    color = 0xF1C40F
+    embed = discord.Embed(
+        description=f"# {res['pickup']} → {res['destination']} · {res['ly']:.2f} LY\nDynamic pricing", color=color)
+    embed.set_author(name=COURIER_TO)
+    embed.set_thumbnail(url=f"attachment://{CORP_ICON.name}")
+
+    def spacers(n: int) -> None:
+        for _ in range(n):
+            embed.add_field(name=BLANK, value=BLANK, inline=True)
+
+    def row(name: str, text: str, box: bool = False, second: tuple[str, str] | None = None) -> None:
+        """One row of up to two cells (the rest left blank). A copy box too long for a third of the
+        card goes on a full row of its own, so it never wraps."""
+        wide = box and len(text) > BOX_CHARS
+        embed.add_field(name=name, value=f"```{text}```" if box else text, inline=not wide)
+        if wide:
+            return
+        if second:
+            embed.add_field(name=second[0], value=second[1], inline=True)
+        spacers(2 if not second else 1)
+
+    row("Route", f"{res['pickup']} → {res['destination']}", second=("Volume", f"{res['volume']:,.0f} m³"))
+    row("Expiration", res["expires"], second=("Days to complete", res["days"]))
+    row("Courier to", COURIER_TO, box=True)
+    if courier:
+        row("Collateral", f"{res['collateral']:,.0f}", box=True)
+    rate = f"{res['rate']:,.2f} ISK/m³"
+    row("Rate", rate, second=(("Collateral fee", f"{res['collateral_fee']:,.0f} ISK") if courier else None))
+    embed.set_footer(text="Conserve Mass Ops")
+    # The Reward gets a big heading of its own (headings only work in a description, not in a field).
+    # With a discount the list price is struck through above the real reward, with a marker below.
+    off = res.get("discount_pct") and res.get("list_price", 0) > res["reward"]
+    reward = discord.Embed(description="## Reward" + (f"\n~~{res['list_price']:,} ISK~~" if off else ""),
+                           color=0xE74C3C if off else color)
+    reward.add_field(name=BLANK, value=f"```{res['reward']:,}```", inline=len(f"{res['reward']:,}") <= BOX_CHARS)
+    if off:
+        reward.add_field(name=BLANK, value=f"🔻 **Discount: −{res['discount_pct']}% applied**", inline=False)
+    return [embed, reward]
+
+
+def freight_embed(res: dict) -> discord.Embed:
+    """The main card (kept for callers that want a single embed)."""
+    return freight_embeds(res)[0]
+
+
+FLAG_TEXT = {
+    "COMPETITOR_ANCHOR_APPLIED": "10% under the competitor's route fee",
+    "PROFIT_FLOOR_TRIGGERED": "Profit floor: trip cost + 25%",
+    "MULTI_JF_FUEL_FLOOR_TRIGGERED": "Fuel floor for several JFs",
+    "MULTI_JUMP_FLOOR_TRIGGERED": "Multi-jump floor",
+    "MIN_CONTRACT_TRUNK_TRIGGERED": "Minimum contract (trunk route)",
+    "MIN_CONTRACT_OFFROUTE_TRIGGERED": "Minimum contract (off route)",
+    "LOCAL_TRANSFER": "Local flat rate",
+    "RETURN_HOME_ADDED_TO_JOB": "Return trip included",
+}
+
+
+def internal_embed(res: dict) -> discord.Embed:
+    """The margin and who flies it: for the owner only (sent as an ephemeral reply)."""
+    i = res["internal"]
+    margin = (i["profit"] / res["reward"] * 100) if res["reward"] else 0.0
+    e = discord.Embed(title="Behind the quote", color=0x2ECC71 if i["profit"] >= 0 else 0xE74C3C,
+                      description=f"{res['pickup']} → {res['destination']} · only you can see this")
+    e.add_field(name="Trip cost", value=fmt_isk(i["cost"]), inline=True)
+    e.add_field(name="Profit", value=f"{fmt_isk(i['profit'])} ({margin:.0f}%)", inline=True)
+    e.add_field(name="JFs", value=str(i["hulls"] or len(i.get("crew") or []) or 1), inline=True)
+    basis = [FLAG_TEXT.get(f, f.replace("_", " ").capitalize()) for f in i["flags"]]
+    e.add_field(name="Priced by", value="\n".join(f"• {b}" for b in basis) or "• Distance rate, no floor hit", inline=False)
+    crew = i.get("crew") or []
+    if crew:
+        e.add_field(name="Flown by", value="\n".join(
+            f"**{c['pilot']}** · {c['ship']} · {c['jumps']} jump{'s' if c['jumps'] != 1 else ''} · "
+            f"{c['isotopes']:,} {c['isotope']}" for c in crew), inline=False)
+    else:
+        e.add_field(name="Flown by", value="Reference Nomads (no pilots set up)", inline=False)
+    return e
 
 
 bot = ConserveMassBot()

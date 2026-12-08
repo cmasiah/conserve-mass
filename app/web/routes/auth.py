@@ -7,7 +7,7 @@ from types import SimpleNamespace
 
 import httpx
 
-from fastapi import APIRouter, Form, Request
+from fastapi import APIRouter, Form, Query, Request
 from fastapi.responses import RedirectResponse
 from starlette.concurrency import run_in_threadpool
 from sqlalchemy import select
@@ -42,15 +42,27 @@ def _groups() -> dict[str, bool]:
 
 @router.get("/auth/login")
 def start_login(request: Request, profile: str = "courier", clones: int = 0, more: int = 0,
-                loc: int = 0):
+                loc: int = 0, fat: int = 0, scope: list[str] = Query(default=[])):
     if get_settings().missing_required():
         return RedirectResponse("/login", status_code=303)
     state = secrets.token_urlsafe(24)
     request.session["oauth_state"] = state
     request.session["oauth_profile"] = profile
-    on = _groups()
-    scopes = sso.scopes_for(profile, bool(clones) or on["clones"], bool(more) or on["more"],
-                            bool(loc) or on["loc"])
+    if profile in sso.PROFILE_CATALOG:
+        # Member / Director+: everything on by default; the Add characters panel can untick
+        # some. Remembered so "Add another character" asks for the same again.
+        scopes = sso.chosen_scopes(profile, scope)
+        request.session["link_choice"] = {"profile": profile, "scopes": scopes}
+    else:
+        on = _groups()
+        scopes = sso.scopes_for(profile, bool(clones) or on["clones"], bool(more) or on["more"],
+                                bool(loc) or on["loc"])
+    if profile in sso.CLONE_PROFILES and sso.FATIGUE_SCOPE not in scopes:
+        with session_scope() as db:
+            from app.models import Setting
+            proven = db.get(Setting, sso.FAT_OK_KEY) is not None
+        if fat or proven:                      # jump fatigue: only on request, or once it has worked
+            scopes = scopes + [sso.FATIGUE_SCOPE]
     return RedirectResponse(sso.authorize_url(state, scopes), status_code=303)
 
 
@@ -141,7 +153,7 @@ def save_login(tok: sso.TokenResult, pub: dict, corp_info: dict | None,
         token.refresh_token_enc = encrypt(tok.refresh_token)
         token.access_token_enc = encrypt(tok.access_token)
         token.access_expires_at = tok.expires_at
-        token.scopes = " ".join(tok.scopes)
+        token.scopes = " ".join(sorted(set(tok.scopes) | (token.scope_set if profile == "contracts" else set())))
         from app.models import Setting
         if set(sso.CLONE_SCOPES) <= set(tok.scopes):
             db.merge(Setting(key=sso.CLONES_OK_KEY, value="1"))
@@ -149,6 +161,8 @@ def save_login(tok: sso.TokenResult, pub: dict, corp_info: dict | None,
             db.merge(Setting(key=sso.MORE_OK_KEY, value="1"))
         if set(sso.LOCATION_SCOPES) <= set(tok.scopes):
             db.merge(Setting(key=sso.LOC_OK_KEY, value="1"))
+        if sso.FATIGUE_SCOPE in tok.scopes:
+            db.merge(Setting(key=sso.FAT_OK_KEY, value="1"))
         token.is_valid = True
         token.last_error = None
         token.updated_at = utcnow()
@@ -156,6 +170,17 @@ def save_login(tok: sso.TokenResult, pub: dict, corp_info: dict | None,
         db.flush()
         _link_corp(db, char, set(tok.scopes), corp_info)
         return Saved(char.name)
+
+
+def _attach_account(character_id: int, logged_in_char: int | None) -> str:
+    from app.services import accounts
+    with session_scope() as db:
+        if logged_in_char and logged_in_char != character_id:
+            mine = accounts.ensure(db, logged_in_char)
+            if not accounts.join(db, mine, character_id):
+                return mine          # already someone else's: left where it is
+            return mine
+        return accounts.ensure(db, character_id)
 
 
 @router.get("/auth/callback")
@@ -192,6 +217,12 @@ async def callback(request: Request, code: str = "", state: str = ""):
     except (esi.EsiError, httpx.HTTPError):
         pub = {}
 
+    try:    # the affiliation lookup is ESI's own word on which corp the character is in right now
+        aff = await esi.post("/characters/affiliation", [tok.character_id])
+        if aff:
+            pub = {**pub, "corporation_id": aff[0]["corporation_id"], "alliance_id": aff[0].get("alliance_id")}
+    except (esi.EsiError, httpx.HTTPError):
+        pass
     corp_info = None
     char_corp = pub.get("corporation_id", known.char_corp_id)
     if char_corp and not await run_in_threadpool(
@@ -206,10 +237,15 @@ async def callback(request: Request, code: str = "", state: str = ""):
                             profile),
         what=f"saving login for {tok.character_name}")
     char = SimpleNamespace(character_id=tok.character_id, name=saved.name)
-    if saved.kept_existing:
+    if saved.kept_existing and profile not in sso.PROFILE_CATALOG:
         flash(request, f"{saved.name} already had broader access, so its existing token "
                        f"was kept.")
 
+    # The first character to log in starts an account and is its main; characters linked while
+    # logged in join it.
+    account_id = await run_in_threadpool(
+        with_retry, partial(_attach_account, tok.character_id, (logged_in or {}).get("character_id")),
+        what="account")
     if logged_in:
         onboard = request.session.get("onboard")
         if onboard is not None:
@@ -218,11 +254,17 @@ async def callback(request: Request, code: str = "", state: str = ""):
             onboard["linked"] = [n for n in onboard.get("linked", []) if n != char.name] + [char.name]
             request.session["onboard"] = onboard
             return RedirectResponse("/characters/onboard", status_code=303)
+        if profile in sso.PROFILE_CATALOG:
+            # One character done: offer another or finish (the same permissions again).
+            request.session["linked_last"] = {"id": char.character_id, "name": char.name,
+                                              "kept": saved.kept_existing}
+            return RedirectResponse("/characters/linked", status_code=303)
         if not saved.kept_existing:
             flash(request, f"Linked {char.name}.")
         return RedirectResponse("/characters", status_code=303)
 
-    request.session["user"] = {"character_id": char.character_id, "name": char.name}
+    request.session["user"] = {"character_id": char.character_id, "name": char.name,
+                               "account_id": account_id}
     flash(request, f"Welcome, {char.name}. Fly safe o7")
     return RedirectResponse("/", status_code=303)
 

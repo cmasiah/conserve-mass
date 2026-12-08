@@ -119,6 +119,35 @@ def stock_alerts(db: Session) -> list[Alert]:
     return out
 
 
+def cherry_alerts(db: Session) -> list[Alert]:
+    from app.services import cherry
+    out = []
+    for p in cherry.low_parts(db):
+        out.append(Alert(f"cherry:{p['type_id']}", "cherry_low",
+                         f"🍒 {p['name']} low: {p['have']:,} of {p['min']:,}",
+                         f"{p['category']} · Cherry Orchard", "/cherry",
+                         f"{p['name']}: {p['have']:,}/{p['min']:,}"))
+    return out
+
+
+def fuel_alerts(db: Session) -> list[Alert]:
+    """A jump freighter with fewer isotopes aboard than the limit set in the Command Center."""
+    from app.services.hauling_v2 import fleet, fuel, pricing
+    pilots = fleet.detect(db, pricing.load_settings(db))
+    out = []
+    for r in fuel.status(db, pilots)["pilots"] if pilots else []:
+        if not r["low"]:
+            continue
+        spare = r["refuel"]
+        where = (f"Nearest spare: {spare['units']:,} in {spare['system']} ({spare['owner']})." if spare
+                 else "No spare isotopes of that kind in anyone's assets.")
+        out.append(Alert(f"jffuel:{r['id']}", "jf_fuel_low",
+                         f"⛽ {r['name']}: {r['units']:,} isotopes aboard",
+                         f"About {r['ly_loaded']:.0f} LY loaded in the {r['hull']}. {where}", "/hauling-v2",
+                         f"{r['name']}: {r['units']:,} isotopes"))
+    return out
+
+
 def undercut_alerts(db: Session) -> list[Alert]:
     from app.services.assets import type_names
     out = []
@@ -141,7 +170,8 @@ def undercut_alerts(db: Session) -> list[Alert]:
 def collect(db: Session, now) -> list[Alert]:
     out: list[Alert] = []
     for fn, args in ((skill_queue_alerts, (db, now)), (slot_alerts, (db,)), (pi_alerts, (db, now)),
-                     (stock_alerts, (db,)), (undercut_alerts, (db,))):
+                     (stock_alerts, (db,)), (cherry_alerts, (db,)), (fuel_alerts, (db,)),
+                     (undercut_alerts, (db,))):
         try:
             out += fn(*args)
         except Exception:  # noqa: BLE001 — one broken check mustn't stop the others

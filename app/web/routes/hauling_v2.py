@@ -1,0 +1,685 @@
+"""Hauling v2: the Command Center. One screen: the Board, the map, the Flight Manifest,
+a drawer for a card's details, and Quote & Simulate as a mode of the same screen."""
+from __future__ import annotations
+
+import json
+from urllib.parse import urlencode
+
+from fastapi import APIRouter, Depends, Form, HTTPException, Request
+from fastapi.responses import RedirectResponse
+from sqlalchemy import select
+from sqlalchemy.orm import Session
+
+from app.config import get_settings
+from app.db import get_db
+from app.models import BulkJob, Character, Contract, HaulCompetitorQuote, HaulCustomerGroup, MapSystem
+from app.db import utcnow
+from app.security import require_csrf, require_user
+from app.services import bulk as bulk_svc
+from app.services import corps, hauls, jump
+from app.services.hauling_v2 import board, competitors, customers, fleet, fuel, ledger, pricing, setup
+from app.web.templating import flash, render
+
+router = APIRouter(prefix="/hauling-v2", dependencies=[Depends(require_user)])
+
+HULL_PRESETS = (("auto", "Auto fleet"), ("1", "One hull"), ("2", "Two hulls"))
+SIM_KINDS = (("courier", "Courier"), ("bulk", "Bulk"), ("items", "From items"), ("old", "Old job"))
+LEDGER_SHOWS = (("jobs", "Jobs"), ("quotes", "Quotes"), ("all", "All"))
+TIERS = ((pricing.TIER_INITIATIVE, "Initiative"), (pricing.TIER_CHERRY, "Cherry"), (pricing.TIER_OUTSIDE, "Outside"))
+
+
+def _ints(request: Request, name: str) -> list[int]:
+    """Ids from the query string, in one order whatever order they were ticked in."""
+    return sorted({int(v) for v in request.query_params.getlist(name) if v.isdigit()})
+
+
+def _hulls(text: str) -> int | str:
+    return int(text) if text.isdigit() and 1 <= int(text) <= 9 else "auto"
+
+
+def _hms(minutes: float) -> str:
+    secs = int(round((minutes or 0) * 60))
+    return f"{secs // 3600:02d}:{secs % 3600 // 60:02d}:{secs % 60:02d}" if secs >= 3600 \
+        else f"{secs // 60:02d}:{secs % 60:02d}"
+
+
+def _short(units: float | None) -> str:
+    """240k, 10.0M: isotopes at a glance."""
+    if units is None:
+        return "?"
+    return f"{units / 1e6:.1f}M" if units >= 1e6 else f"{units / 1e3:.0f}k" if units >= 1e3 else f"{units:.0f}"
+
+
+def _pct(share: float | None) -> str:
+    return "—" if share is None else f"{share * 100:+.0f}%"
+
+
+def _selection(request: Request) -> dict:
+    return {"job": _ints(request, "job"), "courier": _ints(request, "courier"), "sim": _ints(request, "sim"),
+            "avoid": _ints(request, "avoid"), "hulls": request.query_params.get("hulls", "auto")}
+
+
+def _query(sel: dict, **extra) -> str:
+    pairs = [(k, v) for k in ("job", "courier", "sim", "avoid") for v in sel.get(k, [])]
+    if str(sel.get("hulls", "auto")) != "auto":
+        pairs.append(("hulls", sel["hulls"]))
+    pairs += [(k, v) for k, v in extra.items() if v not in (None, "")]
+    return urlencode(pairs)
+
+
+def _run_ctx(db: Session, request: Request, s: pricing.Settings) -> dict:
+    """The manifest and the map for what is ticked (or nothing)."""
+    sel = _selection(request)
+    run = None
+    if sel["job"] or sel["courier"] or sel["sim"]:
+        run = board.plan_selection(db, sel["job"], sel["courier"], sel["sim"], hulls=_hulls(sel["hulls"]),
+                                   avoid=sel["avoid"], s=s)
+    return {"sel": sel, "run": run, "sim": None, "mode": "board", "query": _query(sel),
+            "bookable": bool(run and any(not r.startswith("sim:") for r in run["job_fuel"]))}
+
+
+def _sim_ctx(db: Session, request: Request, s: pricing.Settings) -> dict:
+    """Quote & Simulate: the form as typed and, when there is enough to price, the result."""
+    q = request.query_params
+    kind = q.get("kind", "courier") if q.get("kind") in dict(SIM_KINDS) else "courier"
+    form = {"kind": kind, "frm": q.get("frm", "").strip(), "to": q.get("to", "").strip(), "m3": q.get("m3", "").strip(),
+            "pickups": q.get("pickups", ""), "items": q.get("items", ""), "collateral": q.get("collateral", "").strip(),
+            "tier": q.get("tier", pricing.TIER_INITIATIVE), "discount": q.get("discount", "").strip(),
+            "hulls": q.get("hulls", "auto"), "reprice": q.get("reprice", "")}
+    sel = {"job": [], "courier": [], "sim": [], "avoid": _ints(request, "avoid"), "hulls": form["hulls"]}
+    ctx = {"sel": sel, "form": form, "sim": None, "run": None, "mode": "quote", "bookable": False,
+           "items": None, "notes": [], "old_jobs": [], "old_rows": None, "query": ""}
+    discount = (pricing.parse_amount(form["discount"]) or 0.0) / 100
+    collateral = pricing.parse_amount(form["collateral"]) or 0.0
+    m3 = pricing.parse_amount(form["m3"]) or 0.0
+    hulls, avoid = _hulls(form["hulls"]), sel["avoid"]
+    tier = form["tier"] if form["tier"] in dict(TIERS) else pricing.TIER_INITIATIVE
+    if kind == "old":
+        ctx["old_jobs"] = board.old_jobs(db)
+        if form["reprice"].isdigit() and (job := db.get(BulkJob, int(form["reprice"]))) is not None:
+            ctx["sim"] = board.reprice(db, job, hulls=hulls, s=s)
+        elif q.get("all"):
+            from app.services.hauling_v2 import quoting
+            ctx["old_rows"] = quoting.reprice_jobs(db, ctx["old_jobs"], s=s)
+    elif kind == "bulk":
+        pickups, bad = board.read_pickups(form["pickups"])
+        ctx["notes"] += [f"UNREAD · {b}" for b in bad]
+        if pickups and form["to"]:
+            ctx["sim"] = board.simulate(db, kind="bulk", to=form["to"], pickups=pickups, discount=discount,
+                                        hulls=hulls, avoid=avoid, s=s)
+    elif kind == "items":
+        if form["items"].strip():
+            ctx["items"] = items = board.read_items(db, form["items"])
+            names = [n.strip() for n in form["frm"].replace(";", ",").replace("\n", ",").split(",") if n.strip()]
+            if names and form["to"] and items["m3"] > 0:
+                if len(names) == 1 and items["m3"] <= s.courier_max_m3:
+                    ctx["sim"] = board.simulate(db, kind="courier", frm=names[0], to=form["to"], m3=items["m3"],
+                                                collateral=collateral or items["value"], tier=tier,
+                                                discount=discount, avoid=avoid, s=s)
+                else:
+                    if len(names) > 1:
+                        ctx["notes"].append("EVEN SPLIT")
+                    ctx["sim"] = board.simulate(db, kind="bulk", to=form["to"],
+                                                pickups=[(n, items["m3"] / len(names)) for n in names],
+                                                discount=discount, hulls=hulls, avoid=avoid, s=s)
+    elif form["frm"] and form["to"] and m3 > 0:
+        ctx["sim"] = board.simulate(db, kind="courier", frm=form["frm"], to=form["to"], m3=m3,
+                                    collateral=collateral, tier=tier, discount=discount, avoid=avoid, s=s)
+    if ctx["sim"]:
+        ctx["run"] = ctx["sim"]["run"]
+    pairs = [(k, v) for k, v in form.items() if v and not (k == "hulls" and v == "auto") and not (k == "tier" and v == pricing.TIER_INITIATIVE)]
+    ctx["query"] = urlencode([("mode", "quote")] + pairs + [("avoid", a) for a in avoid])
+    ctx["base_query"] = urlencode([("mode", "quote")] + [(k, v) for k, v in pairs if k != "hulls"])
+    return ctx
+
+
+def _page_ctx(db: Session, request: Request) -> tuple:
+    competitors.ensure_seeded(db)
+    s = pricing.load_settings(db)
+    ctx = _sim_ctx(db, request, s) if request.query_params.get("mode") == "quote" else _run_ctx(db, request, s)
+    pilots, stand_in = board.crew(db, s)
+    steps = ctx["run"]["steps"] if ctx["run"] else []
+    if ctx.get("mode") == "quote":
+        from app.services import freight
+        ctx["systems"] = freight.fountain_names(db, limit=500)          # offered as you type
+    ctx.update(settings=s, hms=_hms, pct=_pct, short=_short, hull_presets=HULL_PRESETS, sim_kinds=SIM_KINDS, tiers=TIERS,
+               map=board.map_payload(db, steps, pilots, stand_in, s), stand_in=stand_in,
+               path=str(request.url.path) + (f"?{request.url.query}" if request.url.query else ""))
+    return ctx, pilots, stand_in, s
+
+
+@router.get("")
+def command_center(request: Request, db: Session = Depends(get_db)):
+    ctx, pilots, stand_in, s = _page_ctx(db, request)
+    tanks = [] if stand_in else fuel.status(db, pilots)["pilots"]
+    return render(request, "hauling_v2.html", board=board.board(db, s) if ctx["mode"] == "board" else None,
+                  fleet=board.fleet_strip(pilots, stand_in, s.home, tanks), lanes=board.LANES, **ctx)
+
+
+@router.get("/plan")
+def plan_partial(request: Request, db: Session = Depends(get_db)):
+    """The manifest and the map data for the ticked cards, swapped in without a reload."""
+    ctx, _pilots, _stand_in, _s = _page_ctx(db, request)
+    return render(request, "partials/hv2_run.html", **ctx)
+
+
+@router.get("/card")
+def card_partial(request: Request, key: str = "", db: Session = Depends(get_db)):
+    competitors.ensure_seeded(db)
+    card = board.card(db, key)
+    if card is None:
+        raise HTTPException(404, "No such card")
+    return render(request, "partials/hv2_card.html", card=card, pct=_pct,
+                  back=request.query_params.get("back") or "/hauling-v2")
+
+
+@router.get("/fuel")
+def fuel_partial(request: Request, db: Session = Depends(get_db)):
+    """The Fuel panel: isotopes aboard each hull, the burn, and where the spare ones sit."""
+    s = pricing.load_settings(db)
+    pilots, stand_in = board.crew(db, s)
+    return render(request, "partials/hv2_fuel.html", fuel=fuel.status(db, [] if stand_in else pilots), short=_short,
+                  back=request.query_params.get("back") or "/hauling-v2")
+
+
+# ------------------------------------------------------------------ actions
+
+def _back(path: str) -> RedirectResponse:
+    """Back to the Command Center as it was (never anywhere else)."""
+    ok = path.startswith("/hauling-v2") and "//" not in path and "\\" not in path
+    return RedirectResponse(path if ok else "/hauling-v2", status_code=303)
+
+
+def _contract(db: Session, cid: int) -> Contract:
+    c = db.get(Contract, cid)
+    if c is None:
+        raise HTTPException(404, "No such contract")
+    return c
+
+
+@router.post("/trust")
+def trust(request: Request, csrf: str = Form(""), contract_id: int = Form(...), back: str = Form(""),
+          db: Session = Depends(get_db)):
+    """Trust bulk requester: the sender's group is trusted from now on, and what they have
+    waiting goes into one job."""
+    require_csrf(request, csrf)
+    c = _contract(db, contract_id)
+    customers.trust_sender(db, c)
+    name = c.from_name
+    names = bulk_svc.requesters(db)                   # the current Hauls intake keeps grouping until v2 takes over
+    if name.casefold() not in {n.casefold() for n in names}:
+        bulk_svc.save_requesters(db, "\n".join(names + [name]))
+    home = corps.home_corp(db)
+    job, taken = None, 0
+    for other in sorted(hauls.inbox(db, home.corporation_id if home else None, set()), key=lambda x: x.date_issued):
+        if other.from_name.casefold() == name.casefold() and not (other.price_isk or 0) > 0:
+            job = hauls.take_in(db, other, job)
+            taken += 1
+    db.commit()
+    flash(request, f"{name} trusted · {taken} contract{'s' if taken != 1 else ''} taken in")
+    return _back(back)
+
+
+@router.post("/take")
+def take(request: Request, csrf: str = Form(""), contract_id: int = Form(...), back: str = Form(""),
+         db: Session = Depends(get_db)):
+    require_csrf(request, csrf)
+    job = hauls.take_in(db, _contract(db, contract_id), None)
+    db.commit()
+    flash(request, f"Taken in as job {job.code}")
+    return _back(back)
+
+
+@router.post("/not-haul")
+def not_haul(request: Request, csrf: str = Form(""), contract_id: int = Form(...), back: str = Form(""),
+             db: Session = Depends(get_db)):
+    require_csrf(request, csrf)
+    hauls.mark_not_haul(db, _contract(db, contract_id))
+    db.commit()
+    flash(request, "Marked not a haul")
+    return _back(back)
+
+
+@router.post("/jam")
+def jam(request: Request, csrf: str = Form(""), system_id: int = Form(...), on: int = Form(1),
+        back: str = Form(""), db: Session = Depends(get_db)):
+    """Mark a system jammed (the next plan routes around it), or clear the mark."""
+    require_csrf(request, csrf)
+    ms = db.get(MapSystem, system_id)
+    if ms is None:
+        raise HTTPException(404, "No such system")
+    jump.set_jammed(db, system_id, "" if on else None)
+    db.commit()
+    flash(request, f"{ms.name} {'marked jammed · rerouted' if on else 'cleared'}")
+    return _back(back)
+
+
+@router.post("/fuel/low")
+def fuel_low(request: Request, csrf: str = Form(""), units: str = Form(""), back: str = Form(""),
+             db: Session = Depends(get_db)):
+    """How few isotopes aboard counts as low (the warning on the pilot pill and the Discord ping)."""
+    require_csrf(request, csrf)
+    value = pricing.parse_amount(units)
+    if value is None:
+        flash(request, "Isotopes expected, like 100k", "error")
+        return _back(back)
+    fuel.set_low_under(db, value)
+    db.commit()
+    flash(request, f"Low fuel warning under {int(value):,} isotopes")
+    return _back(back)
+
+
+@router.post("/book")
+async def book(request: Request, db: Session = Depends(get_db)):
+    """The run was flown: book the actual fuel to its jobs and tick their pickups collected."""
+    form = await request.form()
+    require_csrf(request, str(form.get("csrf", "")))
+    ints = lambda name: [int(v) for v in form.getlist(name) if str(v).isdigit()]  # noqa: E731
+    fuel = pricing.parse_amount(form.get("fuel"))
+    if fuel is None or fuel <= 0:
+        flash(request, "Fuel ISK expected", "error")
+        return _back(str(form.get("back", "")))
+    run = board.plan_selection(db, ints("job"), ints("courier"), ints("sim"),
+                               hulls=_hulls(str(form.get("hulls", "auto"))), avoid=ints("avoid"))
+    rows = board.book(db, run, fuel, collected=bool(form.get("collected")))
+    if rows:                                           # a customer's own couriers flown together: noted privately
+        from app.services.hauling_v2 import credit
+        credit.record_run(db, run, fuel)
+    db.commit()
+    flash(request, f"Booked {fuel:,.0f} ISK of fuel to {rows} job{'s' if rows != 1 else ''}" if rows
+          else "Nothing to book", "ok" if rows else "error")
+    return _back("/hauling-v2")
+
+
+@router.post("/sim/save")
+def sim_save(request: Request, csrf: str = Form(""), sim: str = Form(""), pin: int = Form(0),
+             name: str = Form(""), back: str = Form(""), db: Session = Depends(get_db)):
+    """Keep a simulation in the Ledger; pinned, it also sits on the Board as expected work."""
+    require_csrf(request, csrf)
+    try:
+        data = json.loads(sim)
+    except ValueError:
+        data = None
+    if not isinstance(data, dict):
+        raise HTTPException(400, "Simulation expected")
+    row = board.save_simulation(db, data, pin=bool(pin), name=name)
+    db.commit()
+    if row is None:
+        flash(request, "That simulation can't be priced", "error")
+        return _back(back)
+    flash(request, "Pinned to the Board" if pin else "Saved to the Ledger")
+    return _back("/hauling-v2" if pin else back)
+
+
+@router.post("/sim/unpin")
+def sim_unpin(request: Request, csrf: str = Form(""), sim_id: int = Form(...), db: Session = Depends(get_db)):
+    require_csrf(request, csrf)
+    if board.unpin(db, sim_id):
+        db.commit()
+        flash(request, "Removed from the Board")
+    return _back("/hauling-v2")
+
+
+# ------------------------------------------------------------------ the link page, previewed
+
+@router.get("/link-preview")
+def link_preview(request: Request):
+    """What a customer sees on the public link page, shown to the owner with their own
+    character. Nothing is linked and no sign-in happens: it is the page, not the flow."""
+    from app.web.templating import templates
+    user = request.session.get("user") or {}
+    ctx = {"state": "done", "preview": True, "discord_name": "you#0001",
+           "character": user.get("name") or "Your character", "character_id": user.get("character_id"),
+           "token": ""}
+    return templates.TemplateResponse(request, "hv2_link.html", ctx)
+
+
+# ------------------------------------------------------------------ live data
+
+@router.get("/live")
+async def live(db: Session = Depends(get_db)):
+    """Asked for by the page after it has loaded: refresh where each pilot is, its jump
+    fatigue and the incursion list from ESI, without holding the page up."""
+    from datetime import datetime, timedelta
+
+    from app.db import utcnow
+    from app.services import jf_fleet
+    s = pricing.load_settings(db)
+    ids = [p.id for p in fleet.detect(db, s)]
+    stale = []
+    for cid in ids:
+        saved = jump._get_json(db, fleet.fatigue_key(cid), None) or {}
+        try:
+            fresh = saved.get("at") and utcnow() - datetime.fromisoformat(saved["at"]) < timedelta(minutes=5)
+        except ValueError:
+            fresh = False
+        if not fresh:
+            stale.append(cid)
+    db.commit()                                        # nothing held open while ESI is asked
+    try:
+        await jump.ensure_incursions()
+        await jf_fleet.refresh_live(ids)
+        read = await fleet.refresh_fatigue(stale)
+    except Exception:  # noqa: BLE001 — the page works without it
+        read = 0
+    return {"pilots": len(ids), "fatigue_read": read}
+
+
+# ------------------------------------------------------------------ Ledger
+
+def _credit_summary(db: Session) -> list[dict]:
+    from app.services.hauling_v2 import credit
+    return credit.summary(db)
+
+
+@router.get("/ledger")
+def ledger_page(request: Request, days: int = 30, show: str = "jobs", db: Session = Depends(get_db)):
+    competitors.ensure_seeded(db)
+    if ledger.freeze(db):
+        db.commit()
+    days = days if days in dict(ledger.PERIODS) else 30
+    found = ledger.rows(db, days)
+    show = show if show in dict(LEDGER_SHOWS) else "jobs"
+    listed = found if show == "all" else [r for r in found if (r["source"] == "quote") == (show == "quotes")]
+    from app.services.hauling_v2 import records
+    by_contract, by_job = records._issuers(db)
+    for r in found:                                           # whose job it was: the name opens their record
+        snap = r["snap"]
+        r["cust"] = by_contract.get(snap.contract_id) if snap.contract_id else by_job.get(snap.job_id)
+    people = records.rows(db)
+    return render(request, "hauling_v2_ledger.html", rows=listed, totals=ledger.totals(found), days=days,
+                  show=show, shows=LEDGER_SHOWS, people=people, corps=records.corps(people),
+                  by=("corp" if request.query_params.get("by") == "corp" else "character"),
+                  names={p["id"]: p["name"] for p in people},
+                  open_customer=request.query_params.get("customer", ""),
+                  periods=ledger.PERIODS, credit=ledger.credit(db), credit_by=_credit_summary(db), pct=_pct, page="ledger",
+                  settings=pricing.load_settings(db))
+
+
+@router.get("/customer/{character_id}")
+def customer_record(request: Request, character_id: int, db: Session = Depends(get_db)):
+    """One customer's record, as the popout on the Ledger."""
+    from app.services.hauling_v2 import records
+    rec = records.record(db, character_id)
+    if rec is None:
+        raise HTTPException(404, "No such customer")
+    return render(request, "partials/hv2_customer.html", rec=rec, pct=_pct)
+
+
+@router.post("/customer/{character_id}")
+def customer_save(request: Request, character_id: int, csrf: str = Form(""), tag: str = Form(""), notes: str = Form(""),
+                  action: str = Form(""), reason: str = Form(""), db: Session = Depends(get_db)):
+    """Tag and notes; or mute / block (no alerts; a blocked customer is hidden) and back."""
+    from app.models import Customer
+    from app.services.notifier import cancel_for_subject
+    require_csrf(request, csrf)
+    cust = db.get(Customer, character_id)
+    if cust is None or action not in ("", "mute", "unmute", "block", "unblock"):
+        raise HTTPException(400)
+    who = cust.name or character_id
+    if not action:
+        cust.tag, cust.notes = tag.strip()[:32] or None, notes.strip() or None
+        msg = f"{who} saved"
+    elif action in ("mute", "block"):
+        if action == "mute":
+            cust.muted = True
+        else:
+            cust.blocked = True
+        cust.flag_reason = reason.strip() or cust.flag_reason or f"{action}d manually"
+        cust.flagged_at = utcnow()
+        msg = f"{who} {'muted' if action == 'mute' else 'blocked'} · {cancel_for_subject(db, character_id)} pending alerts dropped"
+    else:
+        if action == "unblock":
+            cust.blocked = False
+        else:
+            cust.muted = False
+        if not cust.muted and not cust.blocked:
+            cust.flag_reason, cust.flagged_at = None, None
+        msg = f"{who} {'unmuted' if action == 'unmute' else 'unblocked'}"
+    db.commit()
+    flash(request, msg)
+    return RedirectResponse(f"/hauling-v2/ledger?customer={character_id}#customers", status_code=303)
+
+
+@router.post("/ledger/refund")
+def ledger_refund(request: Request, csrf: str = Form(""), group_id: int = Form(...), amount: str = Form(""),
+                  note: str = Form(""), db: Session = Depends(get_db)):
+    """Refunded in ISK: a payout to a customer, noted in the private credit ledger."""
+    from app.services.hauling_v2 import credit
+    require_csrf(request, csrf)
+    isk = pricing.parse_amount(amount)
+    if not isk or credit.refund(db, group_id, isk, note) is None:
+        flash(request, "A customer and an amount expected", "error")
+    else:
+        db.commit()
+        flash(request, f"Refund of {isk:,.0f} ISK noted")
+    return RedirectResponse("/hauling-v2/ledger#credit", status_code=303)
+
+
+# ------------------------------------------------------------------ Setup
+
+def _fleet_rows(db: Session, s: pricing.Settings) -> list[dict]:
+    out = []
+    for p in fleet.detect(db, s):
+        char = db.get(Character, p.id)
+        out.append({"pilot": p, "empty": p.per_ly(jump.LOW_SLOTS), "loaded": p.per_ly(0),
+                    "bare": p.limits[0] if p.limits else p.profile.hold_m3,       # no expander fitted
+                    "fatigue_scope": fleet.has_fatigue_scope(char),
+                    "relink": f"/auth/login?profile={'industry' if char and char.link_role == 'director' else 'personal'}&fat=1"})
+    return out
+
+
+@router.get("/setup")
+def setup_page(request: Request, db: Session = Depends(get_db)):
+    competitors.ensure_seeded(db)
+    s = pricing.load_settings(db)
+    return render(request, "hauling_v2_setup.html", page="setup", settings=s, groups=setup.groups(db),
+                  tiers=setup.TIERS, names=setup.known_names(db), discord=setup.discord_users(db),
+                  fleet=_fleet_rows(db, s), form=setup.pricing_form(s, _short(fuel.low_under(db))), quotes=setup.competitor_quotes(db),
+                  lists=setup.lists(db), systems=_fountain(db), hms=_hms, short=_short, show_markup=customers.show_markup, low_under=fuel.low_under(db),
+                  link_ready=get_settings().link_ready, jp=_jump_setup(db))
+
+
+def _jump_setup(db: Session) -> dict:
+    """What Setup shows for the jump pilots, bonus values and star map (it used to be the Jump Planner's tabs)."""
+    from app.models import JumpPilot
+    from app.services import jf_fleet
+    profs = jump.profiles(db)
+    rows = {j.character_id: j for j in db.scalars(select(JumpPilot))}
+    have = {p.character_id for p in profs}
+    return {"profiles": profs, "rows": rows, "fit_text": jf_fleet.fit_text,
+            "candidates": [c for c in db.scalars(select(Character).order_by(Character.name)) if c.character_id not in have],
+            "hangars": {p.character_id: jf_fleet.hangar(db, p.character_id, rows[p.character_id].ship_item_id
+                        or (p.ship_item_id if rows[p.character_id].ship_type_id else None)) for p in profs},
+            "bonus": jump.bonuses(db), "labels": jump.BONUS_LABELS, "units": jump.BONUS_UNITS,
+            "map": jump.map_status(db), "gates": jump.gates_status(db), "schematic": jump.schematic_status(db)}
+
+
+def _fountain(db: Session) -> list[str]:
+    from app.services import freight
+    return freight.fountain_names(db, limit=500)
+
+
+def _setup(anchor: str = "") -> RedirectResponse:
+    return RedirectResponse("/hauling-v2/setup" + (f"#{anchor}" if anchor else ""), status_code=303)
+
+
+def _group(db: Session, gid: int) -> HaulCustomerGroup:
+    group = db.get(HaulCustomerGroup, gid)
+    if group is None:
+        raise HTTPException(404, "No such customer")
+    return group
+
+
+@router.post("/setup/group")
+def group_new(request: Request, csrf: str = Form(""), name: str = Form(""), db: Session = Depends(get_db)):
+    """A new customer, started from a sender the app has seen."""
+    require_csrf(request, csrf)
+    who = setup.resolve_name(db, name)
+    if who is None:
+        flash(request, f"Nobody called {name.strip() or '?'} has sent a contract", "error")
+        return _setup("customers")
+    kind, entity_id, shown = who
+    group = setup.member_group(db, kind, entity_id) or customers.create_group(db)
+    customers.link(db, group, kind, entity_id, shown)
+    db.commit()
+    flash(request, f"{shown} is a customer")
+    return _setup(f"g{group.id}")
+
+
+@router.post("/setup/group/{gid}")
+async def group_save(request: Request, gid: int, db: Session = Depends(get_db)):
+    form = await request.form()
+    require_csrf(request, str(form.get("csrf", "")))
+    group = _group(db, gid)
+    setup.save_group(db, group, form)
+    db.commit()
+    flash(request, f"{group.display_name} saved")
+    return _setup(f"g{gid}")
+
+
+@router.post("/setup/group/{gid}/link")
+def group_link(request: Request, gid: int, csrf: str = Form(""), name: str = Form(""), db: Session = Depends(get_db)):
+    """Link to…: attach a character or corporation to this customer (moving it if it was elsewhere)."""
+    require_csrf(request, csrf)
+    group = _group(db, gid)
+    who = setup.resolve_name(db, name)
+    if who is None:
+        flash(request, f"Nobody called {name.strip() or '?'} has sent a contract", "error")
+        return _setup(f"g{gid}")
+    customers.link(db, group, who[0], who[1], who[2])
+    db.commit()
+    flash(request, f"{who[2]} linked to {group.display_name}")
+    return _setup(f"g{gid}")
+
+
+@router.post("/setup/unlink")
+def group_unlink(request: Request, csrf: str = Form(""), kind: str = Form(""), entity_id: int = Form(...),
+                 db: Session = Depends(get_db)):
+    require_csrf(request, csrf)
+    if customers.unlink(db, kind, entity_id):
+        db.commit()
+        flash(request, "Detached")
+    return _setup("customers")
+
+
+@router.post("/setup/discord")
+def discord_block(request: Request, csrf: str = Form(""), discord_user_id: str = Form(""), name: str = Form(""),
+                  blocked: int = Form(0), message: str = Form(""), db: Session = Depends(get_db)):
+    """Block (or unblock) one Discord account from quotes, with its own message."""
+    require_csrf(request, csrf)
+    if not discord_user_id.strip().isdigit():
+        flash(request, "A Discord user ID is a long number", "error")
+        return _setup("discord")
+    customers.set_discord_block(db, int(discord_user_id), bool(blocked), message, name.strip() or None)
+    db.commit()
+    flash(request, "Quote block saved" if blocked else "Quote block lifted")
+    return _setup("discord")
+
+
+@router.post("/setup/discord/markup")
+def discord_markup(request: Request, csrf: str = Form(""), discord_user_id: str = Form(""), name: str = Form(""),
+                   markup: str = Form(""), db: Session = Depends(get_db)):
+    """Quote one Discord account at a quietly higher price ("30-80" = between 30% and 80% more; blank = stop)."""
+    require_csrf(request, csrf)
+    raise_by = customers.parse_markup(markup)
+    if not discord_user_id.strip().isdigit() or raise_by is None:
+        flash(request, "A Discord user ID is a long number; the range is typed like 30-80", "error")
+        return _setup("discord")
+    customers.set_discord_markup(db, int(discord_user_id), *raise_by, name.strip() or None)
+    db.commit()
+    flash(request, "Randomized quotes on" if raise_by[1] > 0 else "Randomized quotes off")
+    return _setup("discord")
+
+
+@router.post("/setup/discord/unlink")
+def discord_unlink(request: Request, csrf: str = Form(""), discord_user_id: int = Form(...),
+                   customer: int = Form(0), db: Session = Depends(get_db)):
+    """Forget a Discord account's linked character; it can run /link again."""
+    from app.services.hauling_v2 import linking
+    require_csrf(request, csrf)
+    name = linking.unlink(db, discord_user_id)
+    db.commit()
+    flash(request, f"{name} unlinked from that Discord account" if name else "Nothing was linked")
+    if customer:
+        return RedirectResponse(f"/hauling-v2/ledger?customer={customer}#customers", status_code=303)
+    return _setup("discord")
+
+
+@router.post("/setup/pricing")
+async def pricing_save(request: Request, db: Session = Depends(get_db)):
+    form = await request.form()
+    require_csrf(request, str(form.get("csrf", "")))
+    if form.get("reset"):
+        pricing.save_settings(db, pricing.DEFAULTS)
+        db.commit()
+        flash(request, "Pricing back to the agreed values")
+        return _setup("pricing")
+    s, bad = setup.apply_pricing(db, pricing.load_settings(db), form)
+    pricing.save_settings(db, s)
+    low = pricing.parse_amount(form.get("fuel_low"))
+    if low is not None:
+        fuel.set_low_under(db, low)
+    db.commit()
+    flash(request, ("Saved, except: " + ", ".join(bad)) if bad else "Pricing saved", "error" if bad else "ok")
+    return _setup("pricing")
+
+
+@router.post("/setup/competitor")
+def competitor_add(request: Request, csrf: str = Form(""), frm: str = Form(""), to: str = Form(""),
+                   m3: str = Form(""), price: str = Form(""), on: str = Form(""), note: str = Form(""),
+                   db: Session = Depends(get_db)):
+    require_csrf(request, csrf)
+    a, b, isk = jump.find_system(db, frm.strip()), jump.find_system(db, to.strip()), pricing.parse_amount(price)
+    if a is None or b is None or not isk:
+        flash(request, "From, to and a price expected", "error")
+        return _setup("competitor")
+    competitors.add(db, a.name, b.name, isk, m3=pricing.parse_amount(m3), quoted_on=setup.day(on), note=note.strip() or None)
+    db.commit()
+    flash(request, f"{a.name} → {b.name} saved")
+    return _setup("competitor")
+
+
+@router.post("/setup/competitor/{qid}/delete")
+def competitor_delete(request: Request, qid: int, csrf: str = Form(""), db: Session = Depends(get_db)):
+    require_csrf(request, csrf)
+    row = db.get(HaulCompetitorQuote, qid)
+    if row is not None:
+        db.delete(row)
+        db.commit()
+        flash(request, "Quote removed")
+    return _setup("competitor")
+
+
+@router.post("/setup/system")
+def system_mark(request: Request, csrf: str = Form(""), which: str = Form(""), name: str = Form(""),
+                system_id: int = Form(0), on: int = Form(1), db: Session = Depends(get_db)):
+    """Add a system to a map list (tether, kick-out, jammed) by name, or take one off."""
+    require_csrf(request, csrf)
+    found = setup.mark_system(db, which, name=name, system_id=system_id or None, on=bool(on))
+    if found is None:
+        flash(request, f"Not on the map: {name.strip() or system_id}", "error")
+    else:
+        db.commit()
+        flash(request, f"{found} {'added' if on else 'removed'}")
+    return _setup("lists")
+
+
+@router.post("/setup/served")
+async def served_save(request: Request, db: Session = Depends(get_db)):
+    form = await request.form()
+    require_csrf(request, str(form.get("csrf", "")))
+    setup.save_served(db, form)
+    db.commit()
+    flash(request, "Saved")
+    return _setup("served")
+
+
+@router.post("/setup/replies")
+async def replies_save(request: Request, db: Session = Depends(get_db)):
+    form = await request.form()
+    require_csrf(request, str(form.get("csrf", "")))
+    setup.save_replies(db, form)
+    db.commit()
+    flash(request, "Bot replies saved")
+    return _setup("discord")

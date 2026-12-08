@@ -1,6 +1,8 @@
 {% extends "base.html" %}
 {% block title %}Logs · {{ APP_NAME }}{% endblock %}
+{% block head %}<link rel="stylesheet" href="/static/hud.css?v={{ ASSET_V }}">{% endblock %}
 {% block content %}
+<div class="hud flat">
 <div class="toolbar">
   <h1 style="margin:0">Logs</h1>
   <span id="counts" class="small"></span>
@@ -16,8 +18,7 @@
 
 <div id="logbox" class="logbox"><div class="empty" id="empty">Waiting for log lines…</div></div>
 
-<p class="small muted">Shows the last 5,000 lines since the container started. The full history is kept in
-  <code>/config/logs</code> (5 files × 5 MB, rotated).
+<p class="small muted"><span data-tip="Since the container started. Full history: /config/logs (5 files × 5 MB, rotated).">Last 5,000 lines</span> ·
   {% for name, size in files %}
     <a href="/logs/download/{{ name }}">{{ name }}</a> <span class="muted">({{ (size / 1024) | round(0) | int }} KB)</span>{{ ',' if not loop.last }}
   {% endfor %}
@@ -124,4 +125,5 @@
   poll(true);
 })();
 </script>
+</div>
 {% endblock %}

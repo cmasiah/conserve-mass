@@ -1,0 +1,116 @@
+/* Invention Advisor: ORE industrial telemetry. Every rule lives under .ore-hud. */
+@font-face { font-family: "Rajdhani"; font-weight: 600; font-display: swap; src: url("../fonts/rajdhani-latin-600-normal.woff2") format("woff2"); }
+@font-face { font-family: "Rajdhani"; font-weight: 700; font-display: swap; src: url("../fonts/rajdhani-latin-700-normal.woff2") format("woff2"); }
+@font-face { font-family: "JetBrains Mono"; font-weight: 400; font-display: swap; src: url("../fonts/jetbrains-mono-latin-400-normal.woff2") format("woff2"); }
+@font-face { font-family: "JetBrains Mono"; font-weight: 700; font-display: swap; src: url("../fonts/jetbrains-mono-latin-700-normal.woff2") format("woff2"); }
+
+.ore-hud { --canvas: #0b0c0e; --panel: #131519; --line: #272a30; --amber: #f59e0b; --green: #10b981;
+  --bone: #e4e4e7; --steel: #71717a; --red: #ef4444;
+  background: var(--canvas); color: var(--bone); padding: 1.2rem 1.4rem 2rem; border-radius: 2px; min-height: 70vh;
+  font-size: 1rem; }
+.ore-hud * { box-sizing: border-box; }
+.ore-hud h1, .ore-hud h2, .ore-hud h3, .ore-hud .k-l, .ore-hud .ore-preset, .ore-hud summary, .ore-hud .ore-f span,
+.ore-hud .ore-t th { font-family: "Rajdhani", "Arial Narrow", sans-serif; text-transform: uppercase; letter-spacing: .08em; }
+.ore-hud .num, .ore-hud .ore-t td.num, .ore-hud .k-v, .ore-hud input, .ore-hud .st-m, .ore-hud .ore-foot {
+  font-family: "JetBrains Mono", ui-monospace, monospace; font-variant-numeric: tabular-nums; }
+.ore-hud .ore-head { display: flex; align-items: baseline; gap: 1rem; margin-bottom: 1rem; border-bottom: 1px solid var(--line); padding-bottom: .6rem; }
+.ore-hud h1 { margin: 0; font-size: 1.9rem; font-weight: 700; color: var(--bone); }
+.ore-hud .ore-sub { color: var(--steel); font-family: "Rajdhani", sans-serif; letter-spacing: .12em; text-transform: uppercase; }
+
+/* KPI strip with amber corner ticks */
+.ore-hud .ore-kpis { display: grid; grid-template-columns: repeat(4, 1fr); gap: 1px; margin-bottom: 1rem; }
+.ore-hud .ore-kpis-3 { grid-template-columns: repeat(3, 1fr); margin: 1rem 0; }
+.ore-hud .ore-kpi { position: relative; display: flex; flex-direction: column; gap: .3rem; padding: 1rem 1.2rem; background: var(--panel); border: 1px solid var(--line); border-radius: 2px;
+  background-image:
+    linear-gradient(var(--amber), var(--amber)), linear-gradient(var(--amber), var(--amber)),
+    linear-gradient(var(--amber), var(--amber)), linear-gradient(var(--amber), var(--amber)),
+    linear-gradient(var(--amber), var(--amber)), linear-gradient(var(--amber), var(--amber)),
+    linear-gradient(var(--amber), var(--amber)), linear-gradient(var(--amber), var(--amber));
+  background-repeat: no-repeat;
+  background-size: 6px 1px, 1px 6px, 6px 1px, 1px 6px, 6px 1px, 1px 6px, 6px 1px, 1px 6px;
+  background-position: top left, top left, top right, top right, bottom left, bottom left, bottom right, bottom right; }
+.ore-hud .k-l { color: var(--steel); font-size: .85rem; font-weight: 600; }
+.ore-hud .k-v { font-size: 2.1rem; font-weight: 700; color: var(--bone); line-height: 1.1; }
+.ore-hud .k-v small { font-size: 1rem; color: var(--steel); margin-left: .15rem; }
+.ore-hud .pos { color: var(--green); } .ore-hud .neg { color: var(--red); } .ore-hud .dim { color: var(--steel); } .ore-hud .warn { color: var(--amber); }
+
+/* Presets and controls */
+.ore-hud .ore-presets { display: flex; gap: .6rem; flex-wrap: wrap; margin-bottom: .9rem; }
+.ore-hud .ore-preset { background: var(--panel); color: var(--bone); border: 1px solid var(--line); border-radius: 2px; padding: .55rem 1.1rem; font-size: 1rem; font-weight: 600; cursor: pointer; }
+.ore-hud .ore-preset:hover { border-color: var(--amber); color: var(--amber); }
+.ore-hud .ore-form { display: flex; flex-wrap: wrap; gap: .8rem 1rem; align-items: flex-end; padding: .9rem 1rem; background: var(--panel); border: 1px solid var(--line); border-radius: 2px; margin-bottom: 1rem; }
+.ore-hud .ore-f { display: flex; flex-direction: column; gap: .25rem; min-width: 9rem; }
+.ore-hud .ore-f-wide { min-width: 18rem; flex: 1; }
+.ore-hud .ore-f span { color: var(--steel); font-size: .78rem; font-weight: 600; }
+.ore-hud select, .ore-hud input { background: var(--canvas); color: var(--bone); border: 1px solid var(--line); border-radius: 2px; padding: .45rem .6rem; font-size: .95rem; }
+.ore-hud select:focus, .ore-hud input:focus { outline: 1px solid var(--amber); border-color: var(--amber); }
+.ore-hud .ore-drawer { flex-basis: 100%; }
+.ore-hud .ore-drawer summary { cursor: pointer; color: var(--amber); font-weight: 600; font-size: .9rem; list-style: none; }
+.ore-hud .ore-drawer summary::before { content: "+ "; }
+.ore-hud .ore-drawer[open] summary::before { content: "− "; }
+.ore-hud .ore-drawer-grid { display: flex; flex-wrap: wrap; gap: .8rem 1rem; margin-top: .7rem; padding-top: .7rem; border-top: 1px solid var(--line); }
+.ore-hud .ore-drawer-grid input { width: 7rem; }
+
+/* Panels and tables */
+.ore-hud .ore-main.is-loading { opacity: .55; transition: opacity .15s; }
+.ore-hud .ore-cols { display: grid; grid-template-columns: minmax(0, 2.3fr) minmax(0, 1fr); gap: 1rem; align-items: start; }
+.ore-hud .ore-panel { background: var(--panel); border: 1px solid var(--line); border-radius: 2px; padding: 1rem 1.1rem; }
+.ore-hud .ore-panel h2 { margin: 0 0 .7rem; font-size: 1.15rem; font-weight: 700; color: var(--amber); }
+.ore-hud .ore-panel h3 { margin: 0 0 .5rem; font-size: .95rem; color: var(--steel); font-weight: 600; }
+.ore-hud .ore-tag { color: var(--steel); font-weight: 400; margin-left: .5rem; letter-spacing: .04em; }
+.ore-hud .ore-t { width: 100%; border-collapse: collapse; }
+.ore-hud .ore-t th { text-align: left; color: var(--steel); font-size: .78rem; font-weight: 600; padding: .4rem .5rem; white-space: nowrap; border-bottom: 1px solid var(--line); }
+.ore-hud .ore-panel { overflow-x: auto; }
+.ore-hud .ore-t td { padding: .55rem .5rem; border-bottom: 1px solid var(--line); font-size: .95rem; }
+.ore-hud .ore-t .num { text-align: right; }
+.ore-hud .ore-t tr[data-set], .ore-hud .ore-t tr.is-link { cursor: pointer; }
+.ore-hud .ore-t tbody tr:hover { background: rgba(245, 158, 11, .06); }
+.ore-hud .ore-t tr.is-chosen { background: rgba(245, 158, 11, .12); box-shadow: inset 2px 0 0 var(--amber); }
+.ore-hud .ore-chip { display: inline-block; margin-left: .4rem; padding: 0 .4rem; border: 1px solid var(--amber); border-radius: 2px; color: var(--amber); font-family: "Rajdhani", sans-serif; font-size: .72rem; letter-spacing: .1em; text-transform: uppercase; }
+.ore-hud .ore-foot { display: flex; flex-wrap: wrap; gap: .4rem 1.4rem; margin: .8rem 0 0; color: var(--steel); font-size: .85rem; }
+.ore-hud .ore-empty { color: var(--steel); padding: 2rem 0; text-align: center; }
+
+/* Walkthrough */
+.ore-hud .ore-steps { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: .5rem; }
+.ore-hud .ore-steps li { display: grid; grid-template-columns: 2rem 1fr; gap: .8rem; padding: .6rem .7rem; border: 1px solid var(--line); border-radius: 2px; background: var(--canvas); }
+.ore-hud .st-n { display: flex; align-items: center; justify-content: center; width: 2rem; height: 2rem; border: 1px solid var(--amber); color: var(--amber); font-weight: 700; border-radius: 2px; }
+.ore-hud .st-b { display: flex; flex-direction: column; gap: .1rem; min-width: 0; }
+.ore-hud .st-l { font-family: "Rajdhani", sans-serif; text-transform: uppercase; letter-spacing: .08em; color: var(--steel); font-size: .8rem; font-weight: 600; }
+.ore-hud .st-v { font-size: 1.05rem; overflow-wrap: anywhere; }
+.ore-hud .st-m { color: var(--steel); font-size: .85rem; }
+
+/* Hover text (replaces the browser's title tooltips) */
+.ore-hud [data-tip] { position: relative; }
+.ore-hud [data-tip]:hover::after { content: attr(data-tip); position: absolute; left: 0; top: calc(100% + 6px); z-index: 50; white-space: nowrap; padding: .3rem .55rem; background: var(--canvas); color: var(--bone);
+  border: 1px solid var(--line); border-radius: 2px; font-size: .8rem; font-family: "JetBrains Mono", ui-monospace, monospace; letter-spacing: 0; text-transform: none; }
+@media (max-width: 1100px) { .ore-hud .ore-cols { grid-template-columns: 1fr; } .ore-hud .ore-kpis { grid-template-columns: repeat(2, 1fr); } }
+
+.ore-hud .inv-scope { margin: 0 0 .6rem; }
+.ore-hud .inv-src { padding: .4rem .6rem .7rem; font-size: .85rem; }
+.ore-hud .src-row td { padding: 0; border: 0; }
+.ore-hud .src-row td:empty { display: none; }
+.ore-hud button.ore-chip { cursor: pointer; }
+.ore-hud .ore-preset.small { padding: .3rem .7rem; font-size: .85rem; }
+.ore-hud .ore-preset[aria-pressed="true"] { border-color: var(--amber); color: var(--amber); background: rgba(245, 158, 11, .12); }
+
+/* Find by item, the Back trail, floating hover text, the item heading */
+.ore-hud .inv-find input { width: 100%; font-size: 1.05rem; }
+.ore-hud .inv-bp-f select { width: 100%; }
+.ore-hud .inv-crumb { display: flex; flex-wrap: wrap; align-items: center; gap: .5rem; min-height: 2rem; margin: 0 0 .7rem; font-family: "Rajdhani", sans-serif; text-transform: uppercase; letter-spacing: .08em; }
+.ore-hud .inv-crumb .inv-step { color: var(--steel); font-size: .85rem; }
+.ore-hud .inv-crumb .inv-step::after { content: "\203A"; margin-left: .5rem; }
+.ore-hud .inv-crumb .inv-here { color: var(--amber); font-weight: 700; font-size: .9rem; }
+.ore-hud .inv-crumb .inv-back { margin-right: .6rem; border-color: var(--amber); color: var(--amber); }
+.ore-hud.inv-tips [data-tip]:hover::after { display: none; }
+.ore-hud .inv-tip { position: fixed; z-index: 1000; max-width: 22rem; padding: .35rem .6rem; background: var(--canvas); color: var(--bone); border: 1px solid var(--amber); border-radius: 2px; font: .8rem "JetBrains Mono", ui-monospace, monospace; pointer-events: none; }
+.ore-hud .inv-tip[hidden] { display: none; }
+.ore-hud .inv-title { display: flex; flex-wrap: wrap; align-items: center; gap: .8rem; margin: 0 0 .8rem; }
+.ore-hud .inv-title img { border-radius: 2px; border: 1px solid var(--line); }
+.ore-hud .inv-title h2 { margin: 0; font-size: 1.5rem; color: var(--bone); }
+.ore-hud .inv-title .ore-preset { margin-left: auto; }
+.ore-hud .inv-src-box:not(:empty) { margin: 0 0 1rem; padding: .6rem .8rem; background: var(--panel); border: 1px solid var(--line); border-radius: 2px; }
+.ore-hud .inv-wait { color: var(--amber); font-size: .85rem; }
+.ore-hud .inv-err { color: var(--red); font-size: .85rem; }
+.ore-hud .ore-preset[aria-pressed="true"] { border-color: var(--amber); color: var(--amber); }
+.ore-hud .chip-dim, .ore-hud .ore-chip.dim { border-color: var(--line); color: var(--steel); }
+@media (max-width: 1500px) { .ore-hud .inv-cols { grid-template-columns: 1fr; } }

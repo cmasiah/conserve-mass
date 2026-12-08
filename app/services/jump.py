@@ -14,6 +14,7 @@ import heapq
 import json
 import logging
 import math
+import time
 from dataclasses import dataclass, field, replace
 from datetime import datetime
 
@@ -24,7 +25,7 @@ from app.db import session_scope, utcnow
 from app.esi import client as esi
 from app.models import (
     MapGate,
-    Asset, Character, CharacterSkill, Contract, CynoPoint, EntityName, JumpPilot, Location,
+    Asset, Character, CharacterSkill, EntityName, JumpPilot,
     MapSystem, Setting, TypeInfo,
 )
 from app.services import memo
@@ -167,6 +168,7 @@ async def import_map(concurrency: int = 12) -> int:
             _set_json(db, "jump:map_status", {"state": "done", "finished": utcnow().isoformat(),
                                               "total": len(ids)})
         _GRAPHS.clear()
+        clear_system_index()
         with session_scope() as db:
             need_gates = db.query(MapGate).count() == 0
         if need_gates:
@@ -300,6 +302,26 @@ def gate_jumps(db: Session, a: int, b: int, limit: int = 80) -> int | None:
                     nxt.append(t)
         frontier = nxt
     return None
+
+
+def gate_distances(db: Session, a: int, limit: int = 60) -> dict[int, int]:
+    """Stargate jumps from system `a` to every system within `limit` jumps (empty when the
+    gate map has not been downloaded)."""
+    if not _ADJ:
+        for x, y in db.execute(select(MapGate.from_id, MapGate.to_id)):
+            _ADJ.setdefault(x, []).append(y)
+    dist, frontier = {a: 0}, [a]
+    for d in range(1, limit + 1):
+        nxt = []
+        for s in frontier:
+            for t in _ADJ.get(s, ()):
+                if t not in dist:
+                    dist[t] = d
+                    nxt.append(t)
+        frontier = nxt
+        if not frontier:
+            break
+    return dist if len(dist) > 1 else {}
 
 
 # ------------------------------------------------------------------ schematic layout
@@ -771,7 +793,7 @@ class Graph:
 # ------------------------------------------------------------------ cyno-jammed systems
 # A cyno can't be lit in a system with an active incursion (ESI /incursions, refreshed
 # every half hour) or with a cyno jammer (ESI doesn't list those: you mark them on the
-# Cyno points tab). Routes never land there; a jammed destination is reached like a
+# Jammed systems tab). Routes never land there; a jammed destination is reached like a
 # high-sec one: land in the nearest open system and take the gates.
 
 INCURSIONS_KEY = "jump:incursions"     # {"systems": {id: "state"}, "at": iso}
@@ -833,14 +855,15 @@ def set_jammed(db: Session, system_id: int, note: str | None) -> None:
 _GRAPHS: dict[tuple, Graph] = {}
 
 
-def graph(db: Session, only_cynos: bool) -> Graph:
-    cyno_ids = frozenset(db.scalars(select(CynoPoint.system_id))) if only_cynos else frozenset()
-    blocked = frozenset(jammed(db))
-    key = (only_cynos, cyno_ids, blocked)
+def graph(db: Session, avoid=None) -> Graph:
+    """Where a jump can end: every low/null-sec system except the jammed ones (and any the
+    caller wants this one plan to go around). The cache is keyed on that set, so marking or
+    clearing a system re-routes the very next plan."""
+    blocked = frozenset(jammed(db)) | frozenset(avoid or ())
+    key = blocked
     if key not in _GRAPHS:
         systems = [s for s in db.scalars(select(MapSystem)) if can_cyno(s)
-                   and s.system_id not in blocked
-                   and (not only_cynos or s.system_id in cyno_ids)]
+                   and s.system_id not in blocked]
         _GRAPHS.clear()
         _GRAPHS[key] = Graph(systems, cell_ly=5.0)
     return _GRAPHS[key]
@@ -883,18 +906,22 @@ def fuel_for(distance_ly: float, fuel_per_ly: float) -> int:
 
 
 def shortest(g: Graph, origin: MapSystem, targets: set[int], range_ly: float,
-             prefer: set[int] | None = None) -> list[tuple[MapSystem, float]] | None:
-    """Fewest jumps, then fewest LY, from origin to any target. Returns [(system, ly)].
-    prefer: systems that already have a cyno; landing anywhere else counts as one more
-    jump, so routes reuse them when it costs at most a jump."""
+             prefer: set[int] | None = None, reuse: set[int] | None = None) -> list[tuple[MapSystem, float]] | None:
+    """Fewest jumps, then fewest new cyno systems, then fewest LY, from origin to any target.
+    Returns [(system, ly)].
+    prefer: systems worth landing in (a tether); landing anywhere else counts as one more
+    jump, so routes use them when it costs at most a jump.
+    reuse: systems this plan already lights a cyno in; between routes of the same length the
+    one that lands in fewer other systems wins, so a plan keeps coming back to the same cynos."""
     prefer = prefer or set()
-    best: dict[int, tuple[int, float]] = {origin.system_id: (0, 0.0)}
+    far = (10 ** 9, 10 ** 9, 1e18)
+    best: dict[int, tuple[int, int, float]] = {origin.system_id: (0, 0, 0.0)}
     prev: dict[int, tuple[int, float]] = {}
     nodes = {origin.system_id: origin}
-    heap = [(0, 0.0, origin.system_id)]
+    heap = [(0, 0, 0.0, origin.system_id)]
     while heap:
-        jumps, dist, sid = heapq.heappop(heap)
-        if best.get(sid, (1e9, 1e18)) < (jumps, dist):
+        jumps, fresh, dist, sid = heapq.heappop(heap)
+        if best.get(sid, far) < (jumps, fresh, dist):
             continue
         if sid in targets and sid != origin.system_id:
             path, cur = [], sid
@@ -904,21 +931,24 @@ def shortest(g: Graph, origin: MapSystem, targets: set[int], range_ly: float,
                 cur = p
             return list(reversed(path))
         for t, d in g.near(nodes[sid], range_ly):
-            step = 1 if (not prefer or t.system_id in prefer or t.system_id in targets) else 2
-            cand = (jumps + step, dist + d)
-            if cand < best.get(t.system_id, (1e9, 1e18)):
+            end = t.system_id in targets
+            step = 1 if (not prefer or t.system_id in prefer or end) else 2
+            new = 0 if (reuse is None or end or t.system_id in reuse) else 1
+            cand = (jumps + step, fresh + new, dist + d)
+            if cand < best.get(t.system_id, far):
                 best[t.system_id] = cand
                 prev[t.system_id] = (sid, d)
                 nodes[t.system_id] = t
-                heapq.heappush(heap, (cand[0], cand[1], t.system_id))
+                heapq.heappush(heap, (*cand, t.system_id))
     return None
 
 
 def plan_route(db: Session, origin_id: int, dest_id: int, p: Profile,
-               only_cynos: bool = False, gates: dict[int, int] | None = None,
-               prefer: set[int] | None = None) -> Route:
+               gates: dict[int, int] | None = None,
+               prefer: set[int] | None = None, avoid=None, reuse: set[int] | None = None) -> Route:
     """gates: for a high-sec destination, gate jumps from candidate landing systems
-    (filled by the caller from ESI /route); without it the nearest by LY is used."""
+    (filled by the caller from ESI /route); without it the nearest by LY is used.
+    avoid: systems this plan must not jump into (as if jammed, for this plan only)."""
     o, d = db.get(MapSystem, origin_id), db.get(MapSystem, dest_id)
     if o is None or d is None:
         return Route(o, d, error="Unknown system (is the star map downloaded?)")
@@ -926,7 +956,7 @@ def plan_route(db: Session, origin_id: int, dest_id: int, p: Profile,
     if not p.ready:
         r.error = f"{p.name}'s jump range and fuel aren't known yet."
         return r
-    g = graph(db, only_cynos)
+    g = graph(db, avoid)
     if origin_id == dest_id:
         return r
     if can_cyno(d) and dest_id in g.sys:
@@ -946,10 +976,9 @@ def plan_route(db: Session, origin_id: int, dest_id: int, p: Profile,
         targets = {cands[0].system_id}
         if cands[0].system_id == origin_id:
             return r
-    path = shortest(g, o, targets, p.range_ly, prefer)
+    path = shortest(g, o, targets, p.range_ly, prefer, reuse)
     if path is None:
-        r.error = (f"No route within {p.range_ly:.2f} LY per jump"
-                   + (" using only your cyno points." if only_cynos else "."))
+        r.error = f"No route within {p.range_ly:.2f} LY per jump."
         return r
     frm = o
     for s, dist in path:
@@ -1037,35 +1066,7 @@ async def gate_paths(origins: list[int], dest: int) -> dict[int, list[int]]:
     return dict(await asyncio.gather(*(one(o) for o in origins)))
 
 
-async def gate_counts(origins: list[int], dest: int) -> dict[int, int]:
-    """Gate jumps from each candidate to the destination."""
-    return {o: (len(p) - 1 if p else 99) for o, p in (await gate_paths(origins, dest)).items()}
-
-
-async def plan_trip_leg(db: Session, a: MapSystem, b: MapSystem, p: Profile,
-                        only_cynos: bool = False) -> "Route":
-    """One direction, fitted as `p`; for a high-sec end, also the gates from the landing."""
-    paths = None
-    if not can_cyno(b):
-        cands = landing_candidates(db, b, graph(db, only_cynos))
-        paths = await gate_paths([c.system_id for c in cands], b.system_id)
-    # Only candidates with a known gate path count; unknown ones sort last, shown as "?".
-    gates = {o: len(x) - 1 for o, x in (paths or {}).items() if x} or None
-    r = plan_route(db, a.system_id, b.system_id, p, only_cynos, gates)
-    if r.landing and paths:
-        r.gate_path = paths.get(r.landing.system_id) or []
-    return r
-
-
-TRIPS = {
-    "loaded": ("One way, loaded", "loaded", None),
-    "empty": ("One way, empty", "empty", None),
-    "empty_loaded": ("Out empty, back loaded", "empty", "loaded"),
-    "loaded_empty": ("Out loaded, back empty", "loaded", "empty"),
-}
-
-
-def trip_steps(legs: list[tuple[str, str, "Route"]], cyno_ids: set[int] = frozenset()) -> list[dict]:
+def trip_steps(legs: list[tuple[str, str, "Route"]]) -> list[dict]:
     """Step-by-step: each jump (with where the cyno has to be), then any gates."""
     steps = []
     for li, (title, fit, r) in enumerate(legs):
@@ -1080,8 +1081,7 @@ def trip_steps(legs: list[tuple[str, str, "Route"]], cyno_ids: set[int] = frozen
                 "to_id": lg.to.system_id, "ly": round(lg.ly, 4), "fuel": lg.fuel,
                 "sec": round(lg.to.security, 1), "region": lg.to.region_name or "",
                 "role": ("destination" if last and not r.landing else
-                         "landing" if last else f"mid {i + 1}"),
-                "my_cyno": lg.to.system_id in cyno_ids})
+                         "landing" if last else f"mid {i + 1}")})
         if r.landing:
             steps.append({
                 "leg": li, "leg_title": title, "fit": fit, "kind": "gates",
@@ -1116,93 +1116,6 @@ def find_system(db: Session, text: str) -> MapSystem | None:
 
 
 # ------------------------------------------------------------------ courier lanes
-
-@dataclass
-class Trip:
-    contracts: list[Contract]
-    volume: float
-    reward: float
-    collateral: float
-
-
-@dataclass
-class Lane:
-    start: MapSystem
-    end: MapSystem
-    contracts: list[Contract]
-    route: Route | None = None
-    trips: list[Trip] = field(default_factory=list)
-    unfit: list[Contract] = field(default_factory=list)   # too big / too much collateral
-
-    @property
-    def reward(self) -> float:
-        return sum(c.reward_isk or 0 for c in self.contracts)
-
-    @property
-    def volume(self) -> float:
-        return sum(c.volume_m3 or 0 for c in self.contracts)
-
-    @property
-    def collateral(self) -> float:
-        return sum(c.collateral_isk or 0 for c in self.contracts)
-
-    @property
-    def per_jump(self) -> float:
-        """ISK per jump flown for the first (best) trip: what the ranking uses."""
-        if not self.trips or not self.route or self.route.error:
-            return 0.0
-        return self.trips[0].reward / max(1, self.route.jumps)
-
-
-def pack(contracts: list[Contract], cargo: float, max_collateral: float | None) -> tuple[list[Trip], list[Contract]]:
-    """Fill trips best-paying-per-m3 first, within cargo and the collateral limit."""
-    def fits(c):
-        return (c.volume_m3 or 0) <= cargo and (not max_collateral or (c.collateral_isk or 0) <= max_collateral)
-    ok = sorted((c for c in contracts if fits(c)),
-                key=lambda c: -((c.reward_isk or 0) / max(1.0, c.volume_m3 or 0)))
-    unfit = [c for c in contracts if not fits(c)]
-    trips: list[Trip] = []
-    for c in ok:
-        for t in trips:
-            if (t.volume + (c.volume_m3 or 0) <= cargo and
-                    (not max_collateral or t.collateral + (c.collateral_isk or 0) <= max_collateral)):
-                t.contracts.append(c)
-                t.volume += c.volume_m3 or 0
-                t.reward += c.reward_isk or 0
-                t.collateral += c.collateral_isk or 0
-                break
-        else:
-            trips.append(Trip([c], c.volume_m3 or 0, c.reward_isk or 0, c.collateral_isk or 0))
-    trips.sort(key=lambda t: -t.reward)
-    return trips, unfit
-
-
-def lanes(db: Session, p: Profile | None, statuses=("outstanding", "in_progress"),
-          only_cynos: bool = False) -> list[Lane]:
-    """Open courier contracts grouped by (pickup system, drop system), each with a route
-    and trips packed for the chosen pilot; best ISK per jump first."""
-    contracts = db.scalars(select(Contract).where(Contract.status.in_(statuses),
-                                                  Contract.type == "courier")).all()
-    locs = {loc.location_id: loc for loc in db.scalars(select(Location).where(
-        Location.location_id.in_({c.start_location_id for c in contracts}
-                                 | {c.end_location_id for c in contracts})))}
-    groups: dict[tuple[int, int], list[Contract]] = {}
-    for c in contracts:
-        a, b = locs.get(c.start_location_id), locs.get(c.end_location_id)
-        if a and b and a.system_id and b.system_id:
-            groups.setdefault((a.system_id, b.system_id), []).append(c)
-    out = []
-    for (sa, sb), cs in groups.items():
-        start, end = db.get(MapSystem, sa), db.get(MapSystem, sb)
-        if start is None or end is None:
-            continue
-        lane = Lane(start, end, cs)
-        if p is not None:
-            lane.route = plan_route(db, sa, sb, p, only_cynos)
-            lane.trips, lane.unfit = pack(cs, p.hold_m3 or float("inf"), p.max_collateral)
-        out.append(lane)
-    out.sort(key=lambda ln: (-ln.per_jump, -ln.reward))
-    return out
 
 
 # ------------------------------------------------------------------ module game data
@@ -1331,40 +1244,6 @@ def parse_items(text: str) -> tuple[list[Item], list[str]]:
         if vol is not None and qty:
             it.unit_m3 = vol / qty if it.unit_m3 is None else it.unit_m3
     return list(items.values()), bad
-
-
-async def fill_volumes(db: Session, items: list[Item]) -> list[str]:
-    """Look up the packaged volume per unit for items pasted without one (ESI, cached)."""
-    cache = _get_json(db, "jump:volumes", {})
-    missing = [it for it in items if it.unit_m3 is None]
-    for it in missing:
-        if it.name.lower() in cache:
-            it.unit_m3 = cache[it.name.lower()]
-    todo = [it for it in missing if it.unit_m3 is None]
-    unknown: list[str] = []
-    for start in range(0, len(todo), 500):
-        chunk = todo[start:start + 500]
-        try:
-            res = await esi.post("/universe/ids", [it.name for it in chunk])
-        except esi.EsiError:
-            unknown += [it.name for it in chunk]
-            continue
-        ids = {t["name"].lower(): t["id"] for t in res.get("inventory_types", [])}
-        for it in chunk:
-            tid = ids.get(it.name.lower())
-            if not tid:
-                unknown.append(it.name)
-                continue
-            try:
-                info = await esi.get(f"/universe/types/{tid}")
-            except esi.EsiError:
-                unknown.append(it.name)
-                continue
-            it.unit_m3 = info.get("packaged_volume") or info.get("volume") or 0
-            cache[it.name.lower()] = it.unit_m3
-    _set_json(db, "jump:volumes", cache)
-    db.commit()
-    return unknown
 
 
 @dataclass
@@ -1561,6 +1440,29 @@ def _squash(s: str) -> str:
     return "".join(ch for ch in s.lower() if ch.isalnum())
 
 
+# The system list for the search box: static data, so it is read once and kept. A cheap
+# fingerprint of the table (how many systems, which ids) is checked on every search, so a
+# new map import is picked up at once; the time limit is only a backstop.
+SYSTEM_INDEX_TTL = 600
+_SYSTEM_INDEX: dict = {}
+
+
+def clear_system_index() -> None:
+    _SYSTEM_INDEX.clear()
+
+
+def _system_index(db: Session) -> list[tuple[str, str, str, float, bool]]:
+    """[(letters-only name, name, region, security, can a jump end here)] for every system."""
+    mark = tuple(db.execute(select(func.count(MapSystem.system_id), func.max(MapSystem.system_id),
+                                   func.sum(MapSystem.system_id))).one())
+    now = time.monotonic()
+    if _SYSTEM_INDEX.get("mark") != mark or now - _SYSTEM_INDEX.get("at", 0.0) > SYSTEM_INDEX_TTL:
+        rows = [(_squash(s.name), s.name, s.region_name or "", round(s.security, 1), can_cyno(s))
+                for s in db.scalars(select(MapSystem))]
+        _SYSTEM_INDEX.update(mark=mark, at=now, rows=rows)
+    return _SYSTEM_INDEX["rows"]
+
+
 def search_systems(db: Session, q: str, limit: int = 12) -> list[dict]:
     """Fuzzy: exact > starts with > contains > letters in order (ignores dashes/case).
     'ac2e' finds AC2E-3; 'jta' finds Jita."""
@@ -1568,8 +1470,8 @@ def search_systems(db: Session, q: str, limit: int = 12) -> list[dict]:
     if not q:
         return []
     scored = []
-    for s in db.scalars(select(MapSystem)):
-        n = _squash(s.name)
+    for row in _system_index(db):
+        n = row[0]
         if n == q:
             rank = 0
         elif n.startswith(q):
@@ -1581,7 +1483,8 @@ def search_systems(db: Session, q: str, limit: int = 12) -> list[dict]:
             if not all(ch in it for ch in q):
                 continue
             rank = 3
-        scored.append((rank, len(n), s))
-    scored.sort(key=lambda x: (x[0], x[1], x[2].name))
-    return [{"name": s.name, "region": s.region_name or "", "sec": round(s.security, 1),
-             "cyno": can_cyno(s)} for _r, _l, s in scored[:limit]]
+        scored.append((rank, len(n), row[1], row))
+    scored.sort(key=lambda x: x[:3])
+    return [{"name": name, "region": region, "sec": sec, "cyno": cyno}
+            for _r, _l, _n, (_sq, name, region, sec, cyno) in scored[:limit]]
+

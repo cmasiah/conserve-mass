@@ -45,6 +45,8 @@ DIGEST_TITLES = {
     "skill_queue": "📚 {n} skill queues need attention",
     "slots_idle": "🏭 {n} characters with free industry slots",
     "stock_low": "📦 {n} stockpiles under their minimum",
+    "cherry_low": "🍒 {n} Cherry Orchard parts running low",
+    "jf_fuel_low": "⛽ {n} jump freighters low on isotopes",
     "pi_extractor": "🪐 {n} PI extractors ending",
     "order_undercut": "💸 {n} sell orders undercut",
 }

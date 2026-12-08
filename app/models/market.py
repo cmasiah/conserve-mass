@@ -40,6 +40,20 @@ class WalletJournal(Base):
     context_id: Mapped[int | None] = mapped_column(BigInteger, index=True)
     context_id_type: Mapped[str] = mapped_column(String(32), default="")
     description: Mapped[str] = mapped_column(String(300), default="")
+    balance: Mapped[float | None] = mapped_column(Float)            # the wallet's balance after this line
+
+
+class WalletBalance(Base):
+    """A wallet's balance at a moment, taken at each sync, so the history outlives ESI's
+    30 days of journal. division 0 = a character wallet."""
+    __tablename__ = "wallet_balances"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    owner_type: Mapped[str] = mapped_column(String(12), index=True)
+    owner_id: Mapped[int] = mapped_column(BigInteger, index=True)
+    division: Mapped[int] = mapped_column(Integer, default=0)
+    at: Mapped[datetime] = mapped_column(UTCDateTime, default=utcnow, index=True)
+    balance: Mapped[float] = mapped_column(Float)
 
 
 class MarketOrder(Base):

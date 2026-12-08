@@ -163,7 +163,7 @@ def test_characters_page_has_toggles_poller_help_and_remove_last(client):
     assert "</i>Slots</button>" not in html
     for label in ("Skills", "Industry", "Assets"):
         assert f"</i>{label}</button>" in html
-    assert "Contract poller" in html and "switches which character" in html
+    assert "Contract poller" in html and "reads the home corp's courier contracts" in html
     assert "Member" in html and "Director+" in html and "profile=personal" in html
     assert "Add characters" in html and "Contracts only" not in html
     # Remove is in the last column of the row.
@@ -198,7 +198,7 @@ def test_slots_page_shows_capital_pips_tier_and_sync_help(client, seeded):
     head = html.split("<thead>")[1].split("</thead>")[0]
     assert head.index("Manufacturing") < head.index("Reactions") < head.index("Research")
     assert 'class="tip capcell"' in html
-    assert "What Sync Now does" in html and "Beat ESI" in html
+    assert "Sync Now checks right away" in html and "beat ESI" in html
 
 
 def test_onboarding_remembers_the_personal_profile(client):
@@ -238,7 +238,8 @@ def test_sync_now_hover_has_live_timer_bars(client, seeded):
     html = client.get("/industry/jobs").text
     assert ">Sync Now</button>" in html and "Sync now" not in html
     assert 'class="sync-timer esi"' in html and "ESI has new data" in html
-    assert "setInterval(() => { tick(); fills(); }, 1000)" in html
+    assert "/static/sync.js" in html
+    assert "setInterval(() => { tick(); fills(); }, 1000)" in client.get("/static/sync.js").text
     import re
     assert 38 <= int(re.search(r"--fill: (\d+)%", html).group(1)) <= 70 and "stale" not in html.split("sync-fill")[1][:30]
     assert "ESI has new data" in html and "Skills" not in html.split("sync-tip")[1].split("</span>\n    </span>")[0]  # only this page's feeds
@@ -376,7 +377,7 @@ def test_skills_off_characters_are_hidden_and_queue_alerts_switch(client, seeded
     seeded.commit()
     html = client.get("/characters?tab=queues").text
     name1 = seeded.get(Character, CHARS[1]).name
-    assert "1 character with Skills tracking off is not listed" in html
+    assert "1 hidden · Skills tracking off" in html
     assert [r["state"] for r in home.skill_queues(seeded, utcnow())] == ["Paused"]
     r = client.post(f"/characters/{CHARS[0]}/queue-alerts", data={"csrf": _csrf(client), "on": "0"},
                     headers={"X-Requested-With": "fetch"})
@@ -434,3 +435,69 @@ def test_implant_grade_ranks_sets_and_flags_one_missing():
     assert five["missing_one"] is None and full_four["missing_one"] is None and three_fives["missing_one"] is None
     # Four +5s with a +3 in the fifth slot: still a +5 set short one.
     assert implant_grade(labs(Per=5, Mem=5, Wil=5, Int=5, Cha=3), 5)["missing_one"]["attr"] == "Cha"
+
+
+def test_implant_hover_says_slot_and_effect():
+    from app.services.charinfo import implant_label
+    lab = implant_label("Zainou 'Beancounter' Industry BX-804")
+    assert lab["tip"] == "Zainou 'Beancounter' Industry BX-804\nSlot 8 · manufacturing time -4%"
+    assert implant_label("Eifyr and Co. 'Alchemist' Biology BY-810")["tip"].endswith("Slot 8 · booster duration +10%")
+    assert implant_label("Eifyr and Co. 'Alchemist' Neurotoxin Recovery NR-1005")["tip"].endswith("Slot 10 · booster handling")
+    assert "tip" not in implant_label("High-grade Amulet Alpha")
+
+
+def test_alpha_badge_replaces_the_alpha_limited_column(client, seeded):
+    from app.models import Character, CharacterSkill
+    cid = seeded.query(Character).first().character_id
+    seeded.add(CharacterSkill(character_id=cid, skill_id=3300, trained_level=5, active_level=3))
+    seeded.commit()
+    page = client.get("/characters?tab=skills").text
+    assert "Alpha-limited" not in page and ">alpha<" in page
+
+
+def test_clone_jump_is_a_badge_green_when_available_red_struck_when_not(client, seeded):
+    import json
+    from datetime import timedelta
+    from app.db import utcnow
+    from app.models import Character, Setting
+    from app.services.charinfo import _key
+    ch = seeded.query(Character).first()
+    ch.token.scopes += " esi-clones.read_implants.v1 esi-clones.read_clones.v1"
+    def put(hours):
+        row = seeded.get(Setting, _key(ch.character_id)) or Setting(key=_key(ch.character_id), value="{}")
+        row.value = json.dumps({"implants": [], "clones": {"home_location": {"location_id": 1},
+                                "last_clone_jump_date": (utcnow() - timedelta(hours=hours)).isoformat(), "jump_clones": []}})
+        seeded.add(row)
+        seeded.commit()
+    put(48)
+    page = client.get("/characters?tab=implants").text
+    assert "Jump Clone Available" in page and "can jump" not in page and "Available</s>" not in page
+    put(1)
+    page = client.get("/characters?tab=implants").text
+    assert "Jump Clone Not Available · next jump" in page and "pill bad small wb jump-badge jump-ico" in page
+
+
+def test_recent_notifications_live_on_the_notifications_page_with_readable_details(client, seeded):
+    from app.models import Notification
+    seeded.add(Notification(ref="r1", kind="inbox_contract", status="sent", sent_at=NOW,
+                            title="📥 New contract in your Contracts inbox",
+                            body="**From:** Pilot <b>X</b>\n**Offers:** 3× Tritanium",
+                            url="https://host.example/contracts?view=inbox"))
+    seeded.commit()
+    page = client.get("/settings/notifications").text
+    assert "Recent notifications" in page and page.index("Recent notifications") > page.index("Save preferences")
+    assert "<strong>From:</strong> Pilot &lt;b&gt;X&lt;/b&gt;<br>" in page and "3× Tritanium" in page
+    assert 'href="/contracts?view=inbox"' in page and '<section class="fold panel-box">' in page
+    assert "Recent notifications" not in client.get("/system").text
+
+
+def test_tracking_switch_can_be_flipped_in_place_without_a_redirect(client, seeded):
+    from app.models import Character
+    csrf = _csrf(client)
+    cid = CHARS[0]
+    assert 'class="trk-form"' in client.get("/characters").text
+    r = client.post(f"/characters/{cid}/track", data={"csrf": csrf, "what": "skills", "on": "0"},
+                    headers={"X-Requested-With": "fetch"}, follow_redirects=False)
+    assert r.status_code == 200 and r.json() == {"ok": True}
+    seeded.expire_all()
+    assert seeded.get(Character, cid).track_skills is False

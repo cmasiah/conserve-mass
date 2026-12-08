@@ -1,0 +1,59 @@
+{# Why this price: a pop-out with every step, each load, and a what-if. Needs q (a strip). #}
+{% if q.why and q.why.rows %}
+<button type="button" class="ore-chip" data-why>Why this price</button>
+<dialog class="hv-why-dlg" data-whatif="{{ q.why.model | tojson | forceescape }}">
+  <header><h3>Why this price</h3><button type="button" class="hv-x" data-why-close aria-label="Close">×</button></header>
+  {% if q.why.verdict %}<div class="hv-why-v">{{ q.why.verdict }}</div>{% endif %}
+  <div class="hv-why-cmp">
+    <span><i>You</i><b class="num">{{ q.you | isk }}</b><em class="num">{{ q.you_m3 | per_m3 }}</em></span>
+    {% if q.paid %}<span><i>Charged</i><b class="num">{{ q.paid | isk }}</b><em class="num">{{ q.paid_m3 | per_m3 }}</em></span>{% endif %}
+    <span><i>Competitor</i><b class="num">{{ q.competitor | isk }}</b><em class="num">{{ q.competitor_m3 | per_m3 }}</em></span>
+    <span><i>Rate card</i><b class="num">{{ q.rate_card | isk }}</b><em class="num">{{ q.rate_card_m3 | per_m3 }}</em></span>
+    <span><i>Fuel</i><b class="num">{{ q.fuel | isk }}</b><em class="num">{{ q.fuel_m3 | per_m3 }}</em></span>
+  </div>
+  <table class="ore-t hv-why-t" data-nosort>
+    <thead><tr><th>Step</th><th></th><th class="num">ISK</th><th class="num">ISK/m³</th><th>How</th><th>Setting</th></tr></thead>
+    <tbody>
+    {% for r in q.why.rows if not r.load %}
+      <tr class="{{ 'is-final' if r.final }}"><th>{{ r.label }}</th><td class="op">{{ r.op }}</td><td class="num">{{ '{:,.0f}'.format(r.amount) }}</td>
+        <td class="num">{{ r.per_m3 | per_m3 }}</td><td class="note">{{ r.note }}</td><td>{% if r.lever %}<i class="lever">{{ r.lever }}</i>{% endif %}</td></tr>
+    {% endfor %}
+    </tbody>
+  </table>
+  {% if q.why.loads %}
+  <h4>Loads</h4>
+  <div class="hv-why-scroll">
+  <table class="ore-t sortable" data-sort-key="hv2.why.loads">
+    <thead><tr><th>Route</th><th class="num">LY</th><th class="num">m³</th><th class="num">Class</th><th class="num">Competitor</th><th class="num">/m³</th>
+      <th class="num">Rate card</th><th class="num">/m³</th><th class="num">You</th><th class="num">/m³</th></tr></thead>
+    <tbody>
+    {% for ld in q.why.loads %}
+      <tr><td>{{ ld.from }} → {{ ld.to }}</td><td class="num">{{ '{:,.1f}'.format(ld.ly) }}</td><td class="num">{{ '{:,.0f}'.format(ld.m3) }}</td><td class="num">{{ ld.load_class }}</td>
+        <td class="num">{{ '{:,.0f}'.format(ld.competitor) }}</td><td class="num">{{ '{:,.0f}'.format(ld.competitor / ld.m3) }}</td>
+        <td class="num">{{ '{:,.0f}'.format(ld.rate_card) }}</td><td class="num">{{ '{:,.0f}'.format(ld.rate_card / ld.m3) }}</td>
+        <td class="num">{{ '{:,.0f}'.format(ld.you) }}</td><td class="num">{{ '{:,.0f}'.format(ld.you / ld.m3) }}</td></tr>
+    {% endfor %}
+    </tbody>
+  </table>
+  </div>
+  {% endif %}
+  <h4>What if</h4>
+  <div class="hv-whatif">
+    {% if q.why.model.formula %}
+    <label>Undercut %<input type="number" step="1" data-wi="undercut" value="{{ '%g' % (q.why.model.undercut * 100) }}"></label>
+    {% if q.why.model.kind == 'bulk' %}<label>Bulk handling %<input type="number" step="1" data-wi="handling" value="{{ '%g' % (q.why.model.handling * 100) }}"></label>{% endif %}
+    <label>Load steps<select data-wi="steps"><option value="1">On</option><option value="0">Off</option></select></label>
+    {% endif %}
+    <label>Or a flat ISK/m³<input type="number" step="5" min="0" data-wi="flat" placeholder="—"></label>
+    <button type="button" class="ore-chip" data-wi-reset>Reset</button>
+  </div>
+  <div class="hv-why-cmp hv-whatif-out">
+    <span><i>Price</i><b class="num" data-wo="price"></b><em class="num" data-wo="per"></em></span>
+    <span><i>vs competitor</i><b class="num" data-wo="vs"></b></span>
+    <span><i>vs now</i><b class="num" data-wo="delta"></b></span>
+    <span><i>After fuel</i><b class="num" data-wo="profit"></b><em class="num" data-wo="margin"></em></span>
+    <span data-wo="floor" hidden><i class="hv-pill hv-pill-cap">FLOOR APPLIES</i></span>
+    <span data-wo="loss" hidden><i class="hv-pill hv-pill-cap">BELOW FUEL</i></span>
+  </div>
+</dialog>
+{% endif %}

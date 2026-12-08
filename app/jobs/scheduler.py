@@ -12,6 +12,7 @@ from sqlalchemy.exc import OperationalError
 from app.config import get_settings
 from app.db import is_locked_error
 from app.services.assets import sync_assets
+from app.services import imgcache
 from app.services.backup import run_backup
 from app.services.contract_sync import sync_corporation_contracts
 from app.services.industry import check_job_alerts, sync_blueprints, sync_jobs, sync_skills
@@ -24,18 +25,44 @@ scheduler = AsyncIOScheduler(job_defaults={"coalesce": True, "max_instances": 1,
                                            "misfire_grace_time": 120})
 
 
+# Which sync jobs are running and when each last finished, so the Sync Now button can wait
+# until the data is really stored (ESI's "pulled" time is stamped before the write).
+_running: set[str] = set()
+_finished: dict[str, int] = {}
+SYNC_GROUPS = {
+    "contracts": ("sync_corporation_contracts",),
+    "industry": ("sync_skills", "sync_jobs", "sync_blueprints", "sync_assets"),
+}
+
+
+def sync_status(group: str) -> dict:
+    """{running, done_ms, now_ms}: done_ms is the oldest "last finished" across the group."""
+    names = SYNC_GROUPS.get(group, SYNC_GROUPS["contracts"])
+    return {"running": any(n in _running for n in names),
+            "done_ms": min(_finished.get(n, 0) for n in names),
+            "now_ms": int(datetime.now().timestamp() * 1000)}
+
+
 def _guarded(fn):
     """A busy database is a passing condition, not a crash: log one line and let the
     next scheduled run pick the work up, instead of a traceback every time."""
     @functools.wraps(fn)
     async def run() -> None:
+        _running.add(fn.__name__)
         try:
             await fn()
         except OperationalError as e:
             if not is_locked_error(e):
                 raise
             log.warning("%s skipped: database busy (%s); retrying next run", fn.__name__, e.orig)
+        finally:
+            _running.discard(fn.__name__)
+            _finished[fn.__name__] = int(datetime.now().timestamp() * 1000)
     return run
+
+
+async def _img_prune_job() -> None:
+    await asyncio.to_thread(imgcache.prune)
 
 
 async def _backup_job() -> None:
@@ -48,6 +75,8 @@ def start() -> None:
                       id="contract_sync", next_run_time=datetime.now() + timedelta(seconds=10))
     scheduler.add_job(_guarded(dispatch_pending), IntervalTrigger(seconds=20), id="notify_dispatch")
     scheduler.add_job(_backup_job, CronTrigger(hour=4, minute=17), id="db_backup")
+    scheduler.add_job(_img_prune_job, CronTrigger(hour=4, minute=37), id="img_prune",
+                      next_run_time=datetime.now() + timedelta(seconds=20))
     scheduler.add_job(_guarded(version_job), IntervalTrigger(minutes=30), id="version_check",
                       next_run_time=datetime.now() + timedelta(seconds=30))
     # Industry: staggered first runs so a restart doesn't fire everything at once.
@@ -61,6 +90,12 @@ def start() -> None:
                       next_run_time=datetime.now() + timedelta(seconds=105))
     scheduler.add_job(_guarded(sync_assets), IntervalTrigger(minutes=s.assets_poll_minutes),
                       id="industry_assets", next_run_time=datetime.now() + timedelta(seconds=135))
+    from app.services.characters import refresh_corps
+    scheduler.add_job(_guarded(refresh_corps), IntervalTrigger(minutes=30), id="char_corps",
+                      next_run_time=datetime.now() + timedelta(seconds=45))
+    from app.services.cherry_contracts import sync_contracts
+    scheduler.add_job(_guarded(sync_contracts), IntervalTrigger(minutes=15), id="cherry_contracts",
+                      next_run_time=datetime.now() + timedelta(seconds=165))
     # DB-only: catches jobs finishing between ESI syncs, no ESI calls.
     scheduler.add_job(_guarded(check_job_alerts), IntervalTrigger(minutes=1), id="industry_job_alerts")
     from app.services import mfg, sde

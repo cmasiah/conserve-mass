@@ -1,29 +1,45 @@
 {% extends "base.html" %}
 {% from "partials/sync.html" import sync_now %}
 {% block title %}Industry Jobs · {{ APP_NAME }}{% endblock %}
-{% block head %}<meta http-equiv="refresh" content="120">{% endblock %}
+{% block head %}<link rel="stylesheet" href="/static/hud.css?v={{ ASSET_V }}"><link rel="stylesheet" href="/static/css/ore-industry.css?v={{ ASSET_V }}">{% endblock %}
 {% block content %}
+<div class="hud flat ore" id="live" data-poll="120">
 <div class="toolbar">
   <h1 style="margin:0">Industry Jobs</h1>
-  <span class="muted">{{ total }} job{{ 's' if total != 1 }}{% if groups | length != total %} · {{ groups | length }} line{{ 's' if groups | length != 1 }}{% endif %}</span>
-  {% if ready %}<span class="pill ok">{{ ready }} ready to deliver</span>{% endif %}
   <span class="spacer"></span>
   {{ sync_now(sync_feeds, "/industry/sync-now", csrf, now, back="/industry/jobs", only=["Industry jobs"]) }}
 </div>
+<div class="ore-kpis">
+  <div class="ore-kpi"><span class="k-l">Active jobs</span><span class="k-v">{{ total }}</span><span class="k-m">{{ groups | length }} line{{ 's' if groups | length != 1 }}</span></div>
+  <div class="ore-kpi"><span class="k-l">Ready</span><span class="k-v {{ 'pos' if ready else 'dim' }}">{{ ready }}</span></div>
+  <div class="ore-kpi"><span class="k-l">Ending &lt; 6h</span><span class="k-v {{ 'warn' if soon else 'dim' }}">{{ soon }}</span></div>
+  <div class="ore-kpi"><span class="k-l">Installers</span><span class="k-v">{{ installers | length }}</span></div>
+</div>
+<div class="ore-bar">
+  <nav class="ore-presets" aria-label="Show">
+    <button type="button" class="ore-preset" data-tag="" aria-pressed="true">All</button>
+    <button type="button" class="ore-preset" data-tag="ready" aria-pressed="false">Ready now</button>
+    <button type="button" class="ore-preset" data-tag="soon" aria-pressed="false">Ending soon</button>
+    <button type="button" class="ore-preset" data-tag="corp" aria-pressed="false">Corp</button>
+    <button type="button" class="ore-preset" data-tag="personal" aria-pressed="false">Personal</button>
+  </nav>
+  <span class="ore-spacer"></span>
+  <input class="ore-find" data-search type="search" placeholder="Find ( / )" autocomplete="off">
+</div>
 <div class="toolbar">
   <div class="tabs">
-    <a href="?who={{ who }}&owner={{ owner }}" class="{{ 'active' if not cat }}">All</a>
-    {% for c in cats %}<a href="?cat={{ c }}&who={{ who }}&owner={{ owner }}" class="{{ 'active' if cat == c }}">{{ labels[c] }}</a>{% endfor %}
+    <a data-live href="?who={{ who }}&owner={{ owner }}" class="{{ 'active' if not cat }}">All</a>
+    {% for c in cats %}<a data-live href="?cat={{ c }}&who={{ who }}&owner={{ owner }}" class="{{ 'active' if cat == c }}">{{ labels[c] }}</a>{% endfor %}
   </div>
   <span class="spacer"></span>
-  <form method="get" class="inline-filters">
+  <form method="get" class="inline-filters" data-live>
     <input type="hidden" name="cat" value="{{ cat }}">
-    <select name="owner" onchange="this.form.submit()">
+    <select name="owner">
       <option value="" {{ 'selected' if not owner }}>Corp + personal</option>
       <option value="corporation" {{ 'selected' if owner == 'corporation' }}>Corp jobs</option>
       <option value="character" {{ 'selected' if owner == 'character' }}>Personal jobs</option>
     </select>
-    <select name="who" onchange="this.form.submit()">
+    <select name="who">
       <option value="0">All installers</option>
       {% for iid, nm in installers %}<option value="{{ iid }}" {{ 'selected' if who == iid }}>{{ nm }}</option>{% endfor %}
     </select>
@@ -47,15 +63,15 @@
   </tr></thead>
   {% for g in groups %}
   {% set multi = g.count > 1 %}
-  <tbody class="grp">
+  <tbody class="grp" data-find data-tags="{{ 'ready ' if g.ready }}{{ 'soon ' if g.ready < g.count and (g.first_end - now).total_seconds() < 21600 }}{{ 'corp ' if g.owners | reject('equalto', 'Personal') | list }}{{ 'personal' if 'Personal' in g.owners }}">
     <tr class="grp-row {{ 'multi' if multi }}">
       <td class="num" data-v="{{ g.count }}">
         {% if multi %}<span class="grp-toggle"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 6l6 6-6 6"/></svg></span><span class="bp-count">×{{ g.count }}</span>
         {% else %}<span class="bp-count one">1</span>{% endif %}</td>
-      <td data-v="{{ g.what }}"><img src="https://images.evetech.net/{{ g.icon }}?size=32" width="24" height="24" style="vertical-align:middle" alt="" loading="lazy"> {{ g.what }}</td>
+      <td data-v="{{ g.what }}"><img src="/img/{{ g.icon }}?size=32" width="24" height="24" style="vertical-align:middle" alt="" loading="lazy"> {{ g.what }}</td>
       <td data-v="{{ g.activity }}">{{ g.activity }}</td>
       <td class="num" data-v="{{ g.runs }}">{{ g.runs }}</td>
-      <td data-v="{{ g.who[0] }}">{{ g.who[0] }}{% if g.who | length > 1 %} <span class="pill small" title="{{ g.who | join(', ') }}">+{{ g.who | length - 1 }}</span>{% endif %}</td>
+      <td data-v="{{ g.who[0] }}">{{ g.who[0] }}{% if g.who | length > 1 %} <span class="pill small wb">+{{ g.who | length - 1 }}<i class="wb-tip">{{ g.who | join(', ') }}</i></span>{% endif %}</td>
       <td class="small" data-v="{{ g.owners | join(', ') }}">{{ g.owners | join(', ') }}</td>
       <td style="min-width:140px" data-v="{{ g.pct }}">{{ progress(g.pct, g.ready == g.count) }}</td>
       <td class="small" data-v="{{ g.first_end.timestamp() }}">
@@ -80,8 +96,10 @@
   {% endfor %}
 </table>
 {% else %}
-<div class="card empty">No active industry jobs. Personal jobs need <code>esi-industry.read_character_jobs.v1</code>;
-  corp jobs need <code>esi-industry.read_corporation_jobs.v1</code> and the Factory Manager role.</div>
+<div class="card empty">No active jobs
+  <span class="pill small wb">Missing scopes?<i class="wb-tip">Personal: esi-industry.read_character_jobs.v1 · Corp: esi-industry.read_corporation_jobs.v1 + Factory Manager</i></span></div>
 {% endif %}
+</div>
 <script src="/static/tables.js?v={{ ASSET_V }}"></script>
+<script src="/static/ore-industry.js?v={{ ASSET_V }}"></script>
 {% endblock %}

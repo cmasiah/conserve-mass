@@ -1,7 +1,9 @@
 {% extends "base.html" %}
 {% from "partials/sync.html" import sync_now %}
 {% block title %}Blueprints · {{ APP_NAME }}{% endblock %}
+{% block head %}<link rel="stylesheet" href="/static/hud.css?v={{ ASSET_V }}">{% endblock %}
 {% block content %}
+<div class="hud flat">
 <div class="toolbar">
   <h1 style="margin:0">Blueprint Library</h1>
   <span class="muted">{{ total }} blueprint{{ 's' if total != 1 }}{% if combine and lines != total %} · {{ lines }} unique{% endif %}</span>
@@ -69,7 +71,7 @@
       {% for it in g.lines %}{% set b = it.b %}
         <tr>
           <td class="num" data-v="{{ it.count }}">{% if it.count > 1 %}<span class="bp-count">×{{ it.count }}</span>{% else %}<span class="bp-count one">1</span>{% endif %}</td>
-          <td data-v="{{ it.name }}"><img src="https://images.evetech.net/types/{{ b.type_id }}/{{ 'bpc' if b.is_copy else 'bp' }}?size=32" width="24" height="24" style="vertical-align:middle" alt="" loading="lazy"> {{ it.name }}</td>
+          <td data-v="{{ it.name }}"><img src="/img/types/{{ b.type_id }}/{{ 'bpc' if b.is_copy else 'bp' }}?size=32" width="24" height="24" style="vertical-align:middle" alt="" loading="lazy"> {{ it.name }}</td>
           <td class="small" data-v="{{ it.section }} {{ it.subsection }}">{{ it.subsection }}{% if not cat and it.subsection != it.section %}<div class="muted">{{ it.section }}</div>{% endif %}</td>
           <td data-v="{{ 'copy' if b.is_copy else 'original' }}">{% if b.is_copy %}<span class="pill small">copy</span>{% else %}<span class="pill ok small">original</span>{% endif %}</td>
           <td class="num" data-v="{{ b.material_efficiency }}">{{ b.material_efficiency }}</td>
@@ -94,9 +96,8 @@
   </div>
 </section>
 {% else %}
-  <div class="card empty">No blueprints{{ ' match "' ~ q ~ '"' if q }}. Corp hangars need
-    <code>esi-corporations.read_blueprints.v1</code> on a Director; personal blueprints need
-    <code>esi-characters.read_blueprints.v1</code>.</div>
+  <div class="card empty">No blueprints{{ ' match "' ~ q ~ '"' if q }}. Needs the blueprint scope: corp via a Director, personal per character.</div>
 {% endfor %}
 <script src="/static/tables.js?v={{ ASSET_V }}"></script>
+</div>
 {% endblock %}
