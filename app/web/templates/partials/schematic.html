@@ -22,6 +22,21 @@
       <feMerge><feMergeNode in="body"/><feMergeNode in="lines"/></feMerge>
     </filter>
     {% endfor %}
+    {# Lines only, with the faint texture dropped: for the page background, where the render's own
+       dark backdrop must never show as a box. #}
+    <filter id="schem-line" x="0" y="0" width="100%" height="100%" color-interpolation-filters="sRGB">
+      <feColorMatrix in="SourceGraphic" type="saturate" values="0" result="g0"/>
+      <feGaussianBlur in="g0" stdDeviation=".9" result="g"/>
+      <feConvolveMatrix in="g" order="3" kernelMatrix="-1 0 1 -2 0 2 -1 0 1" preserveAlpha="true" result="x1"/>
+      <feConvolveMatrix in="g" order="3" kernelMatrix="1 0 -1 2 0 -2 1 0 -1" preserveAlpha="true" result="x2"/>
+      <feConvolveMatrix in="g" order="3" kernelMatrix="-1 -2 -1 0 0 0 1 2 1" preserveAlpha="true" result="y1"/>
+      <feConvolveMatrix in="g" order="3" kernelMatrix="1 2 1 0 0 0 -1 -2 -1" preserveAlpha="true" result="y2"/>
+      <feComposite in="x1" in2="x2" operator="arithmetic" k2="1" k3="1" result="x"/>
+      <feComposite in="y1" in2="y2" operator="arithmetic" k2="1" k3="1" result="y"/>
+      <feComposite in="x" in2="y" operator="arithmetic" k2="1" k3="1" result="e"/>
+      <feComponentTransfer in="e" result="eb"><feFuncR type="linear" slope="3.2" intercept="-.3"/><feFuncG type="linear" slope="3.2" intercept="-.3"/><feFuncB type="linear" slope="3.2" intercept="-.3"/></feComponentTransfer>
+      <feColorMatrix in="eb" type="matrix" values="0 0 0 0 .86  0 0 0 0 .93  0 0 0 0 1  .33 .33 .33 0 0"/>
+    </filter>
   </defs>
 </svg>
 {%- endmacro %}
