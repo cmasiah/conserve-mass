@@ -220,6 +220,17 @@ class ConserveMassBot(discord.Client):
                               volume: str, collateral: str) -> None:
             await run_quote(interaction, "courier", pickup_system, destination, volume, collateral)
 
+        @self.tree.command(name="quote", description="Same as /freight: price a courier")
+        @app_commands.describe(pickup_system="Fountain system to pick up in", destination="Fountain system to deliver to",
+                               volume="m³, up to 340,000 (340,000 · 340,000.00 · 340k)",
+                               collateral="ISK (123,345,678.00 · 123m · 12b). No fee up to 5b")
+        @app_commands.autocomplete(pickup_system=systems, destination=systems)
+        @ctx
+        @inst
+        async def quote_cmd(interaction: discord.Interaction, pickup_system: str, destination: str,
+                            volume: str, collateral: str) -> None:
+            await run_quote(interaction, "courier", pickup_system, destination, volume, collateral)
+
         @self.tree.command(name="freight_bulk", description="Price a bulk haul: pickup, destination, then volume or a Janice link")
         @app_commands.describe(pickup_system="Fountain system to pick up in", destination="Fountain system to deliver to",
                                volume="m³ (340,000 · 340k · 1.2m)",
