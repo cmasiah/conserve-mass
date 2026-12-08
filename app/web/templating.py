@@ -69,7 +69,31 @@ def _contracts_waiting() -> int:
         return 0
 
 
-templates.env.globals.update(APP_NAME=APP_NAME, APP_VERSION=APP_VERSION,
+_HULLS: dict = {"at": 0.0, "ids": []}
+
+
+def _bg_schematic() -> int | None:
+    """A random capital or freight hull for the faint schematic behind each page (the list is
+    re-read hourly; None until the static data is loaded)."""
+    import random
+    import time
+    if time.time() - _HULLS["at"] > 3600:
+        try:
+            from sqlalchemy import select
+            from app.db import session_scope
+            from app.models.manufacturing import SdeGroup, SdeType
+            from app.web.routes.assets import SCHEMATIC_GROUPS
+            with session_scope() as db:
+                gids = list(db.scalars(select(SdeGroup.group_id).where(SdeGroup.name.in_(SCHEMATIC_GROUPS))))
+                _HULLS["ids"] = list(db.scalars(select(SdeType.type_id).where(SdeType.group_id.in_(gids),
+                                                                              SdeType.published.is_(True)))) if gids else []
+        except Exception:  # noqa: BLE001 — a missing background is never worth an error
+            _HULLS["ids"] = []
+        _HULLS["at"] = time.time()
+    return random.choice(_HULLS["ids"]) if _HULLS["ids"] else None
+
+
+templates.env.globals.update(APP_NAME=APP_NAME, APP_VERSION=APP_VERSION, bg_schematic=_bg_schematic,
                              WORK_STATUSES=WORK_STATUSES,
                              version_info=version.cached,  # cached only, never blocks
                              contracts_waiting=_contracts_waiting,

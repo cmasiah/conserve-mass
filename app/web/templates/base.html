@@ -246,6 +246,10 @@
   </script>
   {% block content %}{% endblock %}
 </main>
+{% set bg = bg_schematic() if user else none %}{% if bg %}{% from "partials/schematic.html" import schematic_defs %}
+{{ schematic_defs() }}
+<div class="bg-schem" aria-hidden="true"><svg viewBox="0 0 512 512"><image href="/img/types/{{ bg }}/render?size=512" width="512" height="512" filter="url(#schem-amber)"/></svg></div>
+{% endif %}
 <script src="/static/wait.js?v={{ ASSET_V }}" defer></script>
 <script src="/static/sync.js?v={{ ASSET_V }}" defer></script>
 <script src="/static/nav-badge.js?v={{ ASSET_V }}" defer></script>
