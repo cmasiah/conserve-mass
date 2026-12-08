@@ -652,3 +652,28 @@ main .tabs.slot-filters .tab-box.tab-solo a { flex: 1; text-align: center; }
 @keyframes ch-sway { 0%, 100% { transform: rotate(-5deg); } 50% { transform: rotate(5deg); } }
 @keyframes ch-fall { 0% { transform: translate(0, 0) rotate(0); opacity: 0; } 15% { opacity: 1; } 100% { transform: translate(-5px, 17px) rotate(200deg); opacity: 0; } }
 @media (prefers-reduced-motion: reduce) { .nav-ico .ch-sway, .nav-ico .ch-fall { animation: none !important; } }
+
+/* Sidebar icons in motion: Jump Planner, Ships, Market, Planets, Manufacturing. All slow; still when motion is reduced. */
+.nav-ico .jx-man { transform-box: view-box; transform-origin: 8px 12px; animation: jx-out 3.6s ease-out infinite; }
+.nav-ico .jx-portal { animation: hx-pulse 3.6s ease-in-out infinite; opacity: 1; }
+@keyframes jx-out { 0% { transform: scale(.2); opacity: 0; } 35% { opacity: 1; } 55%, 85% { transform: scale(1); opacity: 1; } 100% { transform: scale(1); opacity: 0; } }
+.nav-ico .rk-ship { animation: rk-lift 1.6s ease-in-out infinite; }
+.nav-ico .rk-fl { transform-box: fill-box; transform-origin: top center; animation: rk-flame .22s ease-in-out infinite alternate; }
+.nav-ico .rk-spd { animation: rk-speed 1.1s linear infinite; }
+@keyframes rk-lift { 0%, 100% { transform: translateY(0); } 50% { transform: translateY(-.8px); } }
+@keyframes rk-flame { from { transform: scaleY(.7); } to { transform: scaleY(1.25); } }
+@keyframes rk-speed { 0% { transform: translateY(-2px); opacity: 0; } 30% { opacity: .6; } 100% { transform: translateY(5px); opacity: 0; } }
+.nav-ico .mk-line { stroke-dasharray: 1; animation: mk-draw 3s ease-in-out infinite; }
+.nav-ico .mk-tip { animation: mk-tip 3s ease-in-out infinite; }
+@keyframes mk-draw { 0% { stroke-dashoffset: 1; opacity: 1; } 55%, 88% { stroke-dashoffset: 0; opacity: 1; } 100% { stroke-dashoffset: 0; opacity: 0; } }
+@keyframes mk-tip { 0%, 50% { opacity: 0; } 60%, 88% { opacity: 1; } 100% { opacity: 0; } }
+.nav-ico .pn-mer { animation: hx-sx 6s linear infinite; }
+.nav-ico .pn-ring { stroke-dasharray: 5 2.5; animation: pn-spin 2.4s linear infinite; }
+@keyframes pn-spin { to { stroke-dashoffset: -7.5; } }
+.nav-ico .fm-s { transform-box: fill-box; transform-origin: center; animation: fm-smoke 2.4s ease-out infinite; opacity: 0; }
+.nav-ico .fm-s2 { animation-delay: 1.2s; }
+@keyframes fm-smoke { 0% { transform: translate(0, 0) scale(.6); opacity: 0; } 20% { opacity: .9; } 100% { transform: translate(1.2px, -2.6px) scale(1.5); opacity: 0; } }
+.nav-ico .fm-g1, .nav-ico .fm-g2 { transform-box: fill-box; transform-origin: center; animation: fm-gear 2.4s linear infinite; }
+.nav-ico .fm-g2 { animation-direction: reverse; }
+@keyframes fm-gear { to { transform: rotate(360deg); } }
+@media (prefers-reduced-motion: reduce) { .nav-ico [class*="jx-"], .nav-ico [class*="rk-"], .nav-ico [class*="mk-"], .nav-ico [class*="pn-"], .nav-ico [class*="fm-"] { animation: none !important; } .nav-ico .fm-s { opacity: 0; } }
