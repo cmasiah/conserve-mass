@@ -134,7 +134,39 @@ def skills_for(db: Session, rt: Route, char_id: int | None = None, manual: dict 
 # ------------------------------------------------------------------ prices
 
 def decryptors(db: Session) -> list[SdeDecryptor]:
-    return sorted(db.scalars(select(SdeDecryptor)), key=lambda d: d.name)
+    """The eight invention decryptors. Older static-data loads stored none (CCP renamed their
+    group), so when the table is empty they are built from the item names and the published
+    values, rather than every result quietly saying "No decryptor"."""
+    rows = list(db.scalars(select(SdeDecryptor)))
+    if not rows:
+        from app.services.sde import DECRYPTOR_FALLBACK
+        found = db.execute(select(SdeType.type_id, SdeType.name).where(SdeType.name.in_(list(DECRYPTOR_FALLBACK)))).all()
+        rows = [SdeDecryptor(type_id=t, name=n, probability=DECRYPTOR_FALLBACK[n][0], me=DECRYPTOR_FALLBACK[n][1],
+                             te=DECRYPTOR_FALLBACK[n][2], runs=DECRYPTOR_FALLBACK[n][3]) for t, n in found]
+    return sorted(rows, key=lambda d: d.name)
+
+
+def invention_index(db: Session) -> list[dict]:
+    """Everything the search box can find: each Tech II item (what you want to make), with
+    the Tech I blueprint it is invented from, plus the Tech I blueprints themselves."""
+    inv = list(db.scalars(select(SdeProduct).where(SdeProduct.activity == "invention")))
+    if not inv:
+        return []
+    t2_bps = {p.type_id for p in inv}
+    makes = {p.blueprint_type_id: p.type_id for p in db.scalars(select(SdeProduct).where(
+        SdeProduct.blueprint_type_id.in_(t2_bps), SdeProduct.activity == "manufacturing"))}
+    ids = {p.blueprint_type_id for p in inv} | set(makes.values())
+    names = {t.type_id: t.name for t in db.scalars(select(SdeType).where(SdeType.type_id.in_(ids)))}
+    out = []
+    for p in inv:
+        item = makes.get(p.type_id)
+        if item and item in names and p.blueprint_type_id in names:
+            out.append({"label": names[item], "from": names[p.blueprint_type_id], "bp": p.blueprint_type_id,
+                        "target": p.type_id, "kind": "t2"})
+    for bp in {p.blueprint_type_id for p in inv}:
+        if bp in names:
+            out.append({"label": names[bp], "from": "", "bp": bp, "target": 0, "kind": "t1"})
+    return sorted(out, key=lambda r: (r["label"].lower(), r["kind"]))
 
 
 def input_prices(db: Session, ids: set[int], basis: str = "jita") -> dict[int, float]:
@@ -204,6 +236,7 @@ class Option:
     profit_bpc: float = 0.0       # per successful copy
     ev_attempt: float = 0.0       # expected profit per attempt
     best: bool = False
+    priced: bool = True           # False: no price for this decryptor, so it can't be judged
 
 
 def options(*, base: float, sk: Skills, runs0: int, datacore_cost: float, fee: float, t1_cost: float,
@@ -221,6 +254,7 @@ def options(*, base: float, sk: Skills, runs0: int, datacore_cost: float, fee: f
         p = chance(base, sk.sci1, sk.sci2, sk.enc, mult)
         o = Option(d.type_id if d else None, d.name if d else "No decryptor",
                    dec_price.get(d.type_id, 0.0) if d else 0.0, p, runs, me, te)
+        o.priced = d is None or bool(dec_price.get(d.type_id))
         o.attempt = datacore_cost + o.price + fee + t1_cost
         o.per_success = o.attempt / p if p else 0.0
         o.per_run = o.per_success / runs if runs else 0.0
@@ -230,8 +264,9 @@ def options(*, base: float, sk: Skills, runs0: int, datacore_cost: float, fee: f
         o.profit_bpc = o.profit_run * runs
         o.ev_attempt = p * runs * margin_run - o.attempt
         out.append(o)
-    if out:
-        max(out, key=lambda o: o.ev_attempt).best = True
+    judged = [o for o in out if o.priced]           # an unpriced decryptor would look free and always win
+    if judged:
+        max(judged, key=lambda o: o.ev_attempt).best = True
     return out
 
 

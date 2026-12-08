@@ -1,5 +1,5 @@
 <div data-oob="#inv-kpi">{% include "partials/invention_kpi.html" %}</div>
-<section class="ore-panel">
+<section class="ore-panel" data-crumb="{{ label }}">
   <h2>{{ label }}</h2>
   {% if kind == 'research' %}
   <div class="ore-cols">
@@ -14,7 +14,7 @@
     <div>
       <h3>Not at ME 10 / TE 20</h3>
       <table class="ore-t" data-nosort><thead><tr><th>Blueprint</th><th>Owner</th><th class="num">ME</th><th class="num">TE</th></tr></thead><tbody>
-        {% for g in gaps %}<tr {% if g.invent %}class="is-link" data-get="/industry/invention/calc?bp={{ g.type_id }}" data-target="#inv-main"{% endif %}>
+        {% for g in gaps %}<tr {% if g.invent %}class="is-link" data-get="/industry/invention/calc?bp={{ g.type_id }}" data-target="#inv-main" data-nav{% endif %}>
           <td>{{ g.name }}{% if g.invent %} <span class="ore-chip" data-tip="Can be invented from">Invent</span>{% endif %}</td>
           <td class="dim">{{ g.owner }}</td><td class="num">{{ g.me }}</td><td class="num">{{ g.te }}</td></tr>
         {% else %}<tr><td colspan="4" class="dim">Every original is fully researched.</td></tr>{% endfor %}
@@ -24,14 +24,14 @@
   {% else %}
   <div class="ore-presets inv-scope" role="group" aria-label="Which blueprints">
     {% for key, lab in (('mine', 'I own it'), ('not', 'Not owned'), ('all', 'Everything')) %}
-    <button type="button" class="ore-preset small" aria-pressed="{{ 'true' if scope == key else 'false' }}" data-get="/industry/invention/preset?name={{ kind }}&scope={{ key }}" data-target="#inv-main">{{ lab }}</button>{% endfor %}
+    <button type="button" class="ore-preset small" aria-pressed="{{ 'true' if scope == key else 'false' }}" data-get="/industry/invention/preset?name={{ kind }}&scope={{ key }}" data-target="#inv-main" data-nav="replace">{{ lab }}</button>{% endfor %}
   </div>
   <table class="ore-t" data-nosort>
     <thead><tr><th>Makes</th><th>From</th><th>Blueprint</th><th>Decryptor</th><th class="num">Chance</th><th class="num">Runs</th><th class="num">ME/TE</th>
       <th class="num">Profit / BPC</th><th class="num">{{ 'ISK / hour' if kind == 'modules' else 'EV / attempt' }}</th><th>Best</th></tr></thead>
     <tbody>
     {% for r in rows %}
-      <tr class="is-link" data-get="/industry/invention/calc?bp={{ r.bp }}&target={{ r.target }}" data-target="#inv-main">
+      <tr class="is-link" data-get="/industry/invention/calc?bp={{ r.bp }}&target={{ r.target }}" data-target="#inv-main" data-nav>
         <td>{{ r.name }}</td><td class="dim">{{ r.t1 }}</td>
         <td>{% if r.owned == 'BPO' %}<span class="ore-chip" data-tip="You own the original: copy it, then invent from the copy">BPO · copy first</span>{% elif r.owned == 'BPC' %}<span class="ore-chip" data-tip="You hold a copy: ready to invent from">BPC · ready</span>{% else %}<button type="button" class="ore-chip" data-get="/industry/invention/source?bp={{ r.bp }}" data-target="#src-{{ loop.index }}" data-tip="Find the nearest NPC that sells this original">Where to buy</button>{% endif %}</td>
         <td>{{ r.dec | replace(' Decryptor', '') }}</td>

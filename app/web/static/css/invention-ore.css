@@ -92,3 +92,25 @@
 .ore-hud button.ore-chip { cursor: pointer; }
 .ore-hud .ore-preset.small { padding: .3rem .7rem; font-size: .85rem; }
 .ore-hud .ore-preset[aria-pressed="true"] { border-color: var(--amber); color: var(--amber); background: rgba(245, 158, 11, .12); }
+
+/* Find by item, the Back trail, floating hover text, the item heading */
+.ore-hud .inv-find input { width: 100%; font-size: 1.05rem; }
+.ore-hud .inv-bp-f select { width: 100%; }
+.ore-hud .inv-crumb { display: flex; flex-wrap: wrap; align-items: center; gap: .5rem; min-height: 2rem; margin: 0 0 .7rem; font-family: "Rajdhani", sans-serif; text-transform: uppercase; letter-spacing: .08em; }
+.ore-hud .inv-crumb .inv-step { color: var(--steel); font-size: .85rem; }
+.ore-hud .inv-crumb .inv-step::after { content: "\203A"; margin-left: .5rem; }
+.ore-hud .inv-crumb .inv-here { color: var(--amber); font-weight: 700; font-size: .9rem; }
+.ore-hud .inv-crumb .inv-back { margin-right: .6rem; border-color: var(--amber); color: var(--amber); }
+.ore-hud.inv-tips [data-tip]:hover::after { display: none; }
+.ore-hud .inv-tip { position: fixed; z-index: 1000; max-width: 22rem; padding: .35rem .6rem; background: var(--canvas); color: var(--bone); border: 1px solid var(--amber); border-radius: 2px; font: .8rem "JetBrains Mono", ui-monospace, monospace; pointer-events: none; }
+.ore-hud .inv-tip[hidden] { display: none; }
+.ore-hud .inv-title { display: flex; flex-wrap: wrap; align-items: center; gap: .8rem; margin: 0 0 .8rem; }
+.ore-hud .inv-title img { border-radius: 2px; border: 1px solid var(--line); }
+.ore-hud .inv-title h2 { margin: 0; font-size: 1.5rem; color: var(--bone); }
+.ore-hud .inv-title .ore-preset { margin-left: auto; }
+.ore-hud .inv-src-box:not(:empty) { margin: 0 0 1rem; padding: .6rem .8rem; background: var(--panel); border: 1px solid var(--line); border-radius: 2px; }
+.ore-hud .inv-wait { color: var(--amber); font-size: .85rem; }
+.ore-hud .inv-err { color: var(--red); font-size: .85rem; }
+.ore-hud .ore-preset[aria-pressed="true"] { border-color: var(--amber); color: var(--amber); }
+.ore-hud .chip-dim, .ore-hud .ore-chip.dim { border-color: var(--line); color: var(--steel); }
+@media (max-width: 1500px) { .ore-hud .inv-cols { grid-template-columns: 1fr; } }

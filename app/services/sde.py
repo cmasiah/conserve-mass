@@ -236,8 +236,11 @@ async def import_sde(force: bool = False) -> dict:
                         levels[s["typeID"]] = max(levels.get(s["typeID"], 0), s["level"])
                     skills.extend({"blueprint_type_id": bid, "activity": act, "skill_id": k,
                                    "level": v} for k, v in levels.items())
-            dec_group = {gid for gid, (n, _c) in groups.items() if n == "Decryptors"}
-            dec_types = {t["type_id"]: t["name"] for t in types if t["group_id"] in dec_group and t["published"]}
+            # The eight invention decryptors (CCP's group for them is "Generic Decryptor"; the
+            # older "Decryptors - <race>" groups hold the Tech III ones). Matched by name too.
+            dec_group = {gid for gid, (n, _c) in groups.items() if n in ("Decryptors", "Generic Decryptor")}
+            dec_types = {t["type_id"]: t["name"] for t in types if t["published"]
+                         and (t["group_id"] in dec_group or t["name"] in DECRYPTOR_FALLBACK)}
             decryptors = {}
             if dec_types:
                 await step("decryptors")

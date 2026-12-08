@@ -5,7 +5,13 @@
 {% set rt = ev.route %}{% set sk = ev.skills %}
 <div data-oob="#inv-target"><select name="target" id="inv-target">
   {% for t in rt.targets %}<option value="{{ t.blueprint_id }}" {{ 'selected' if t.blueprint_id == ev.target.blueprint_id }}>{{ t.name }}</option>{% endfor %}</select></div>
-<div class="ore-cols">
+<div class="inv-title" data-crumb="{{ ev.target.name }}">
+  <img src="/img/types/{{ ev.target.item_id }}/icon?size=64" width="40" height="40" alt="" onerror="this.remove()">
+  <div><h2>{{ ev.target.name }}</h2><span class="ore-sub">Invented from {{ rt.name }}{% if ev.owned %} · <b class="pos">{{ ev.owned }} owned</b>{% else %} · <b class="warn">not owned</b>{% endif %}</span></div>
+  {% if not ev.owned %}<button type="button" class="ore-preset small" data-get="/industry/invention/source?bp={{ rt.t1_blueprint }}" data-target="#inv-src-calc">Where to buy {{ rt.name | replace(' Blueprint', '') }} BPO</button>{% endif %}
+</div>
+<div id="inv-src-calc" class="inv-src-box"></div>
+<div class="ore-cols inv-cols">
   <section class="ore-panel">
     <h2>Decryptors <span class="ore-tag">{{ ev.target.name }}</span></h2>
     <table class="ore-t" data-nosort>
@@ -14,7 +20,7 @@
       <tbody>
       {% for o in ev.options %}
         <tr class="{{ 'is-chosen' if o.id == ev.chosen.id }} {{ 'is-best' if o.best }}" data-set="#inv-dec" data-value="{{ o.id if o.id is not none else 0 }}">
-          <td>{{ o.name | replace(' Decryptor', '') }}{% if o.best %} <span class="ore-chip" data-tip="Best expected profit per attempt">Best</span>{% endif %}</td>
+          <td>{{ o.name | replace(' Decryptor', '') }}{% if o.best %} <span class="ore-chip" data-tip="Best expected profit per attempt">Best</span>{% endif %}{% if not o.priced %} <span class="ore-chip dim" data-tip="No market price for this decryptor yet, so it isn't ranked">No price</span>{% endif %}</td>
           <td class="num">{{ '%.1f' | format(o.chance * 100) }}%</td>
           <td class="num">{{ o.runs }}</td>
           <td class="num">{{ o.me }}/{{ o.te }}</td>

@@ -1,12 +1,12 @@
 {% extends "base.html" %}
 {% block title %}Wallet · {{ APP_NAME }}{% endblock %}
-{% block head %}<link rel="stylesheet" href="/static/hud.css?v={{ ASSET_V }}"><link rel="stylesheet" href="/static/wallet.css?v={{ ASSET_V }}">{% endblock %}
+{% block head %}<link rel="stylesheet" href="/static/hud.css?v={{ ASSET_V }}"><link rel="stylesheet" href="/static/wallet.css?v={{ ASSET_V }}"><link rel="stylesheet" href="/static/css/ore-industry.css?v={{ ASSET_V }}">{% endblock %}
 {% block content %}
-<div class="hud">
+<div class="hud ore" id="live" data-poll="600">
   <header class="wl-top">
     <h1>Wallet</h1>
-    <nav class="wl-pills" aria-label="Period">{% for r in ranges %}<a href="?range={{ r }}&who={{ who }}" class="{{ 'on' if r == range }}">{{ r }}</a>{% endfor %}</nav>
-    <nav class="wl-pills" aria-label="Whose">{% for k, label in scopes %}<a href="?range={{ range }}&who={{ k }}" class="{{ 'on' if k == who }}">{{ label }}</a>{% endfor %}</nav>
+    <nav class="wl-pills" aria-label="Period">{% for r in ranges %}<a data-live href="?range={{ r }}&who={{ who }}" class="{{ 'on' if r == range }}">{{ r }}</a>{% endfor %}</nav>
+    <nav class="wl-pills" aria-label="Whose">{% for k, label in scopes %}<a data-live href="?range={{ range }}&who={{ k }}" class="{{ 'on' if k == who }}">{{ label }}</a>{% endfor %}</nav>
   </header>
 
   {% if not wallets and not journal %}
@@ -120,4 +120,5 @@
 </div>
 <script src="/static/tables.js?v={{ ASSET_V }}"></script>
 <script src="/static/pager.js?v={{ ASSET_V }}"></script>
+<script src="/static/ore-industry.js?v={{ ASSET_V }}"></script>
 {% endblock %}

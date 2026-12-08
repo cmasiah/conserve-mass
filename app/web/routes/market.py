@@ -128,42 +128,22 @@ def pi_page(request: Request, sort: str = "pi", db: Session = Depends(get_db)):
     if by_name:
         for s in db.scalars(select(CharacterSkill).where(CharacterSkill.skill_id.in_(list(by_name.values())))):
             levels[s.character_id][names[s.skill_id]] = s.active_level or 0
-    colonies = list(db.scalars(select(PiColony)))
-    systems = {m.system_id: m.name for m in db.scalars(select(MapSystem).where(
-        MapSystem.system_id.in_({c.solar_system_id for c in colonies})))} if colonies else {}
-    products = type_names(db, {p.get("product_type_id") for c in colonies for p in json.loads(c.pins or "[]")
-                               if p.get("product_type_id")})
-    per_char: dict[int, list[dict]] = defaultdict(list)
-    for c in colonies:
-        pins = json.loads(c.pins or "[]")
-        extractors = []
-        for p in pins:
-            if p.get("product_type_id"):
-                end = _dt(p.get("expiry_time"))
-                extractors.append({"product": products.get(p["product_type_id"], str(p["product_type_id"])),
-                                   "end": end, "left": (end - now) if end else None,
-                                   "heads": p.get("heads"), "per_hour": (p.get("qty_per_cycle") or 0) * 3600 /
-                                   (p.get("cycle_time") or 3600)})
-        ends = [e["end"] for e in extractors if e["end"]]
-        per_char[c.character_id].append({
-            "colony": c, "system": systems.get(c.solar_system_id, str(c.solar_system_id)),
-            "extractors": sorted(extractors, key=lambda e: e["end"] or now),
-            "factories": sum(1 for p in pins if p.get("schematic_id")),
-            "next_end": min(ends) if ends else None,
-            "stopped": bool(ends) and min(ends) <= now})
+    from app.services import pi
+    by_char = pi.colonies(db, now)
     rows = []
     for ch in chars:
-        cols = sorted(per_char.get(ch.character_id, []), key=lambda x: x["next_end"] or now + timedelta(days=999))
+        cols = by_char.get(ch.character_id, [])
         if not cols and not levels.get(ch.character_id):
             continue
         lv = levels.get(ch.character_id, {})
-        rows.append({"character": ch, "ready": pi_readiness(lv), "deluge": deluge_readiness(lv),
-                     "colonies": cols, "next_end": min((x["next_end"] for x in cols if x["next_end"]), default=None)})
+        rows.append({"character": ch, "ready": pi_readiness(lv), "deluge": deluge_readiness(lv), "colonies": cols,
+                     "next_end": min((x["next_end"] for x in cols if x["next_end"]), default=None),
+                     "attention": sum(1 for x in cols if x["attention"])})
     if sort == "deluge":
         rows.sort(key=lambda r: (-r["deluge"]["pct"], -r["ready"]["pct"], r["character"].name))
-    elif sort == "colonies":
-        rows.sort(key=lambda r: (r["next_end"] is None, r["next_end"] or now, r["character"].name))
-    else:
-        sort = "pi"
+    elif sort == "pi":
         rows.sort(key=lambda r: (-r["ready"]["pct"], -r["deluge"]["pct"], r["character"].name))
-    return render(request, "pi.html", rows=rows, now=now, scopes=scope_status(db), sort=sort)
+    else:
+        sort = "soon"
+        rows.sort(key=lambda r: (r["next_end"] is None, r["next_end"] or now, r["character"].name))
+    return render(request, "pi.html", rows=rows, now=now, scopes=scope_status(db), sort=sort, tot=pi.totals(by_char))

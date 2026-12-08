@@ -14,15 +14,19 @@
 
   <nav class="ore-presets" aria-label="Presets">
     {% for key, label in presets %}
-    <button type="button" class="ore-preset" data-get="/industry/invention/preset?name={{ key }}" data-target="#inv-main">{{ label }}</button>
+    <button type="button" class="ore-preset" data-get="/industry/invention/preset?name={{ key }}" data-target="#inv-main" data-nav>{{ label }}</button>
     {% endfor %}
-    {% for url, label in extra %}<button type="button" class="ore-preset" data-get="{{ url }}" data-target="#inv-main">{{ label }}</button>{% endfor %}
+    {% for url, label in extra %}<button type="button" class="ore-preset" data-get="{{ url }}" data-target="#inv-main" data-nav>{{ label }}</button>{% endfor %}
   </nav>
 
   <form class="ore-form" id="inv-form" method="get" action="/industry/invention/calc"
         data-get="/industry/invention/calc" data-target="#inv-main" data-trigger="change" data-push="1">
-    <label class="ore-f ore-f-wide"><span>Tech I blueprint</span>
-      <select name="bp" id="inv-bp"><option value="">Pick one…</option>
+    <label class="ore-f ore-f-wide inv-find"><span>What do you want to make?</span>
+      <input type="search" id="inv-q" list="inv-index" placeholder="Paladin, Damage Control II… ( / )" autocomplete="off" aria-label="Find an item or blueprint"></label>
+    <datalist id="inv-index">{% for r in index %}<option value="{{ r.label }}{{ ' · from ' ~ r.from if r.from }}"></option>{% endfor %}</datalist>
+    <script type="application/json" id="inv-index-data">{{ index | tojson }}</script>
+    <label class="ore-f ore-f-wide inv-bp-f"><span>Invented from</span>
+      <select name="bp" id="inv-bp"><option value="">Tech I blueprint…</option>
         {% for id, name in bps %}<option value="{{ id }}" {{ 'selected' if id == bp }}>{{ name }}</option>{% endfor %}</select></label>
     <label class="ore-f"><span>Makes</span><select name="target" id="inv-target"><option value="">—</option></select></label>
     <label class="ore-f"><span>Skills from</span>
@@ -45,7 +49,8 @@
     </details>
   </form>
 
-  <div id="inv-main" class="ore-main" data-get="/industry/invention/{{ 'calc?bp=' ~ bp if bp else 'preset?name=ships' }}" data-trigger="load">
+  <nav class="inv-crumb" id="inv-crumb" aria-label="Where you are"></nav>
+  <div id="inv-main" class="ore-main" data-get="{{ view }}" data-trigger="load">
     <p class="ore-empty">Loading…</p>
   </div>
 </div>

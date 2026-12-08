@@ -209,3 +209,38 @@
 .ore-hud .ch-tile { transition: border-color .12s ease, background .12s ease, box-shadow .12s ease; }
 .ore-hud .ch-tile:hover { border-color: var(--amber); background: rgba(245, 158, 11, .08); box-shadow: 0 0 10px rgba(245, 158, 11, .25); }
 .ore-hud .ch-tile:hover .nm { color: #fff; }
+
+/* Side panes (Settings, Alerts, History): the ORE look, only while a Cherry pane is showing */
+.ore-hud .ch-i { display: inline-flex; align-items: center; justify-content: center; width: 14px; height: 14px; margin-left: .35rem; border: 1px solid var(--steel); border-radius: 2px; color: var(--steel); font: 600 .68rem "Rajdhani", sans-serif; text-transform: none; letter-spacing: 0; cursor: help; vertical-align: middle; }
+.ore-hud .ch-i[data-tip]:hover::after { left: auto; right: 0; top: calc(100% + 6px); white-space: normal; width: 15rem; line-height: 1.35; }
+.ore-hud .ch-cnt { margin-left: .4rem; padding: 0 .4rem; border: 1px solid var(--amber); border-radius: 2px; color: var(--amber); font-size: .8rem; }
+.ore-hud .dock[data-pane^="cherry"] .dock-panel { background: var(--canvas); border: 1px solid var(--line); border-left: 0; border-radius: 0 2px 2px 0; box-shadow: none; }
+.ore-hud .dock[data-pane^="cherry"] .dock-glow { display: none; }
+.ore-hud .dock[data-pane^="cherry"] .dock-head { padding: 1rem 1rem .7rem; border-bottom: 1px solid var(--line); }
+.ore-hud .dock[data-pane^="cherry"] .dock-kicker { font: 600 .78rem "Rajdhani", sans-serif; letter-spacing: .12em; color: var(--steel); }
+.ore-hud .dock[data-pane^="cherry"] .dock-title { font: 700 1.5rem "Rajdhani", sans-serif; letter-spacing: .08em; text-transform: uppercase; color: var(--bone); }
+.ore-hud .dock[data-pane^="cherry"] .dock-pane.is-dirty .dock-title::after { content: "UNSAVED"; margin-left: .7rem; padding: 0 .4rem; border: 1px solid var(--amber); border-radius: 2px; color: var(--amber); font-size: .75rem; letter-spacing: .1em; vertical-align: middle; }
+.ore-hud .dock[data-pane^="cherry"] .dock-x { border-radius: 2px; border: 1px solid var(--line); background: var(--panel); color: var(--steel); }
+.ore-hud .dock[data-pane^="cherry"] .dock-x:hover { border-color: var(--amber); color: var(--amber); }
+.ore-hud .dock[data-pane^="cherry"] .dock-scroll { padding: .8rem 1rem 1rem; }
+.ore-hud .dock[data-pane^="cherry"] .dock-card { background: var(--panel); border: 1px solid var(--line); border-radius: 2px; padding: .8rem .9rem; margin-bottom: .7rem; }
+.ore-hud .dock[data-pane^="cherry"] .dock-card h4 { display: flex; align-items: center; margin: 0 0 .6rem; font: 700 .95rem "Rajdhani", sans-serif; letter-spacing: .1em; color: var(--amber); }
+.ore-hud .dock[data-pane^="cherry"] .dock-card h4 .ore-preset { margin-left: auto; }
+.ore-hud .dock[data-pane^="cherry"] input, .ore-hud .dock[data-pane^="cherry"] textarea { border-radius: 2px; }
+.ore-hud .dock[data-pane^="cherry"] input[type="number"] { font-family: "JetBrains Mono", ui-monospace, monospace; text-align: right; }
+.ore-hud .dock[data-pane^="cherry"] .ch-th > span { font: 600 .85rem "Rajdhani", sans-serif; letter-spacing: .08em; text-transform: uppercase; color: var(--steel); }
+.ore-hud .dock[data-pane^="cherry"] .ch-th .y::before, .ore-hud .dock[data-pane^="cherry"] .ch-th .o::before, .ore-hud .dock[data-pane^="cherry"] .ch-th .r::before { content: ""; display: inline-block; width: 8px; height: 8px; margin-right: .2rem; background: currentColor; border-radius: 1px; }
+.ore-hud .dock[data-pane^="cherry"] .dock-save { position: sticky; bottom: 0; margin: 0 -1rem -1rem; padding: .7rem 1rem; background: var(--canvas); border-top: 1px solid var(--line); justify-content: flex-end; }
+.ore-hud .dock[data-pane^="cherry"] .dock-save .ore-preset { border-color: var(--amber); color: var(--amber); }
+.ore-hud .dock[data-pane^="cherry"] .dock-save .ore-preset:disabled { opacity: .6; cursor: default; }
+.ore-hud .dock[data-pane^="cherry"] .ch-attn { border-radius: 2px; }
+.ore-hud .dock[data-pane^="cherry"] .ore-t td { font-size: .88rem; }
+.ore-hud .dock[data-pane^="cherry"] .ch-when { white-space: nowrap; color: var(--steel); font-family: "JetBrains Mono", ui-monospace, monospace; font-size: .8rem; }
+.ore-hud .dock[data-pane^="cherry"] .ch-pos { color: var(--green); } .ore-hud .dock[data-pane^="cherry"] .ch-neg { color: var(--red); }
+.ore-hud .dock[data-pane^="cherry"] .dock-tab { border-radius: 0; background: var(--panel); color: var(--bone); border-color: var(--line); font-family: "Rajdhani", sans-serif; letter-spacing: .1em; text-transform: uppercase; font-weight: 600; }
+.ore-hud .dock[data-pane^="cherry"] .dock-tab:hover { color: var(--amber); border-color: var(--amber); box-shadow: none; background: var(--panel); }
+.ore-hud .dock[data-pane^="cherry"] .dock-tab.on { background: var(--amber); color: #0b0c0e; border-color: var(--amber); }
+.ore-hud .ch-spin { display: inline-block; width: .7rem; height: .7rem; margin-left: .4rem; border: 2px solid var(--steel); border-top-color: var(--amber); border-radius: 50%; animation: ore-spin .7s linear infinite; vertical-align: middle; }
+@keyframes ore-spin { to { transform: rotate(360deg); } }
+.ore-hud .dock[data-pane^="cherry"] .ch-th { gap: .3rem; } .ore-hud .dock[data-pane^="cherry"] .ch-th input { width: 3.3rem; padding: .35rem .3rem; }
+.ore-hud .dock[data-pane^="cherry"] input[type="checkbox"] { accent-color: var(--amber); }

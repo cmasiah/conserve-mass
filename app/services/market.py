@@ -351,9 +351,13 @@ async def sync_planets() -> None:
                                     last_update=_dt(p.get("last_update")), pins=json.dumps(pins), updated_at=now))
                 db.commit()
                 from app.esi import resolver
-                await resolver.resolve_names(db, {p.get("product_type_id") for _c, pins in colonies
-                                                  for p in pins if p.get("product_type_id")})
+                await resolver.resolve_names(db, {i for _c, pins in colonies for p in pins
+                                                  for i in [p.get("product_type_id"), p.get("type_id"),
+                                                            *[x["type_id"] for x in p.get("contents") or []]] if i})
                 db.commit()
+                from app.services import pi
+                await pi.resolve_schematics(db, {p.get("schematic_id") for _c, pins in colonies
+                                                 for p in pins if p.get("schematic_id")})
             except (esi.EsiError, esi.NoValidToken) as e:
                 log.warning("Planet sync failed for %s: %s", cid, e)
                 db.commit()
