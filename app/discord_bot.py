@@ -171,7 +171,11 @@ class ConserveMassBot(discord.Client):
                     return ans
             no = await asyncio.to_thread(allowed)
             if no is not None:
-                await interaction.response.send_message(no.text, ephemeral=True)
+                card = login_card(interaction.user) if no.outcome == dq.UNLINKED else None
+                if card:                                   # not logged in yet: the login button right here
+                    await interaction.response.send_message(no.text, embed=card[0], view=card[1], ephemeral=True)
+                else:
+                    await interaction.response.send_message(no.text, ephemeral=True)
                 return
             await interaction.response.defer(thinking=True)
             try:
@@ -194,18 +198,13 @@ class ConserveMassBot(discord.Client):
         @ctx
         @inst
         async def login_cmd(interaction: discord.Interaction) -> None:
-            from app.services.hauling_v2 import linking
             await interaction.response.defer(ephemeral=True)          # answer Discord at once, whatever happens next
             try:
-                url = linking.login_url(interaction.user.id, str(interaction.user))
-                if not url:
+                card = login_card(interaction.user)
+                if card is None:
                     await interaction.followup.send("Login isn't set up yet.", ephemeral=True)
                     return
-                card = discord.Embed(title="Log in with your EVE character", description=LINK_TEXT.format(minutes=linking.LINK_MINUTES),
-                                     color=0xF1C40F)
-                view = discord.ui.View()
-                view.add_item(discord.ui.Button(style=discord.ButtonStyle.link, label="Sign in with EVE Online", url=url))
-                await interaction.followup.send(embed=card, view=view, ephemeral=True)
+                await interaction.followup.send(embed=card[0], view=card[1], ephemeral=True)
             except Exception:  # noqa: BLE001 — say so in Discord and keep the reason in the log
                 log.exception("/login failed")
                 await interaction.followup.send("Couldn't make a login button just now. The reason is in the app's log.", ephemeral=True)
@@ -294,6 +293,24 @@ LINK_TEXT = ("Press the button. It opens **EVE Online's own sign-in page** (logi
              "It asks for **no permissions**: only your character's name, corporation and alliance are read. "
              "Your EVE password never reaches us, and nothing in-game can be done with it.\n\n"
              "The button works for {minutes} minutes. Wrong character? Run /login again and sign in with the right one.")
+
+def login_card(user) -> tuple | None:
+    """The private "log in" message: EVE's LOG IN banner and a button to EVE's own sign-in.
+    Discord buttons can't be pictures, so the banner sits in the card and the title and button
+    both open the sign-in. None when login isn't set up."""
+    from app.services.hauling_v2 import linking
+    url = linking.login_url(user.id, str(user))
+    if not url:
+        return None
+    card = discord.Embed(title="LOG IN with EVE Online", url=url, description=LINK_TEXT.format(minutes=linking.LINK_MINUTES),
+                         color=0xF1C40F)
+    root = get_settings().link_root
+    if root.startswith("https://"):
+        card.set_image(url=f"{root}/link/eve-login.png")
+    view = discord.ui.View()
+    view.add_item(discord.ui.Button(style=discord.ButtonStyle.link, label="LOG IN with EVE Online", url=url))
+    return card, view
+
 
 COURIER_TO = "Conserve Mass"        # who the courier contract goes to: never changes
 BOX_CHARS = 14                      # room for 10,000,000,000; longer numbers get a full row instead of wrapping
