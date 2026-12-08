@@ -629,3 +629,19 @@ main .tabs.slot-filters .tab-box a, main .tabs.slot-filters .tab-box .tab-group 
 main .tabs.slot-filters .tab-n { font-size: .6rem; margin-left: 1px; }
 main .tabs.slot-filters .tab-box.tab-solo { padding: 1px 2px; width: 7.2rem; justify-content: center; }
 main .tabs.slot-filters .tab-box.tab-solo a { flex: 1; text-align: center; }
+
+/* Command Center's icon: a hologram globe over a command deck. Slow and quiet; still when motion is reduced. */
+.nav-ico .hx-dim { opacity: .45; }
+.nav-ico .hx-fx { transform-box: fill-box; transform-origin: center; }
+.nav-ico .hx-sx { animation: hx-sx 5s linear infinite; }
+.nav-ico .hx-sx2 { animation: hx-sx2 5s linear infinite; }
+.nav-ico .hx-bob { animation: hx-bob 3s ease-in-out infinite; }
+.nav-ico .hx-p1 { animation: hx-pulse 1.8s ease-in-out infinite; }
+.nav-ico .hx-p2 { animation: hx-pulse 1.8s ease-in-out .9s infinite; }
+.nav-ico .hx-fl { stroke-dasharray: 1.5 1.5; animation: hx-flow 1s linear infinite; }
+@keyframes hx-sx { 0% { transform: scaleX(1); } 50% { transform: scaleX(-1); } 100% { transform: scaleX(1); } }
+@keyframes hx-sx2 { 0% { transform: scaleX(.2); } 50% { transform: scaleX(1); } 100% { transform: scaleX(.2); } }
+@keyframes hx-bob { 0%, 100% { transform: translateY(0); } 50% { transform: translateY(-1px); } }
+@keyframes hx-pulse { 0%, 100% { opacity: .25; } 50% { opacity: 1; } }
+@keyframes hx-flow { to { stroke-dashoffset: -6; } }
+@media (prefers-reduced-motion: reduce) { .nav-ico [class*="hx-"] { animation: none !important; } }
