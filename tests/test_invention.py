@@ -198,3 +198,29 @@ def test_pinned_research_structure_sets_rigs_tax_and_the_page_can_change_them(cl
     page = client.get(f"/industry/invention/research?bp={T2BP}&index=2&hub=Jita").text
     assert "Lab Raitaru" in page and "Set up structures" in page
     assert "Research rigs" in client.get("/industry/manufacturing?tab=settings").text
+
+
+def test_find_by_what_you_make_and_decryptors_without_their_table(client, seeded):
+    from sqlalchemy import delete
+    from app.models.manufacturing import SdeDecryptor, SdeType
+    from app.services import invention_advisor as adv
+    _seed(seeded)
+    idx = adv.invention_index(seeded)
+    jag = next(r for r in idx if r["label"] == "Jaguar")
+    assert jag == {"label": "Jaguar", "from": "Rifter Blueprint", "bp": T1BP, "target": T2BP, "kind": "t2"}
+    page = client.get("/industry/invention").text
+    assert 'id="inv-q"' in page and "Jaguar · from Rifter Blueprint" in page and 'id="inv-crumb"' in page
+    assert client.get("/industry/invention?view=/industry/invention/preset?name=modules").text.count('data-get="/industry/invention/preset?name=modules"') >= 1
+    assert 'data-get="https://x.test/' not in client.get("/industry/invention?view=https://x.test/").text      # only its own panels
+    calc = client.get(f"/industry/invention/calc?bp={T1BP}").text
+    assert 'data-crumb="Jaguar"' in calc and "Invented from Rifter Blueprint" in calc and "Where to buy Rifter BPO" in calc
+    # an older static-data load stored no decryptors: they come from the item names instead
+    seeded.execute(delete(SdeDecryptor))
+    seeded.merge(SdeType(type_id=DEC_A, name="Accelerant Decryptor", group_id=1, published=True))
+    seeded.commit()
+    decs = adv.decryptors(seeded)
+    assert [(d.name, d.probability, d.runs) for d in decs] == [("Accelerant Decryptor", 1.2, 1)]
+    # a decryptor with no price can't be ranked best
+    opts = adv.options(base=.3, sk=adv.Skills(4, 4, 4, "default"), runs0=1, datacore_cost=0, fee=0, t1_cost=0,
+                       dec_rows=decs, dec_price={}, unit_net=1e8, units_per_run=1)
+    assert not opts[1].priced and opts[0].best

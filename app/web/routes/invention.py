@@ -41,11 +41,17 @@ def _kpi(db: Session) -> dict:
             "gaps": len(scan.bpo_gaps(db, limit=500))}
 
 
+def _view(v: str) -> str:
+    """A partial's address to open the page on (what the browser's Back button returns to)."""
+    return v if v.startswith("/industry/invention/") and "//" not in v and "\\" not in v else ""
+
+
 @router.get("")
-async def page(request: Request, bp: int = 0, db: Session = Depends(get_db)):
+async def page(request: Request, bp: int = 0, view: str = "", db: Session = Depends(get_db)):
+    view = _view(view) or (f"/industry/invention/calc?bp={bp}" if bp else "/industry/invention/preset?name=ships")
     return render(request, "invention_advisor.html", presets=PRESETS, extra=EXTRA, bps=adv.invention_blueprints(db),
-                  chars=_chars(db), decs=adv.decryptors(db), defaults=adv.DEFAULTS, bp=bp,
-                  kpi=_kpi(db), now=utcnow())
+                  index=adv.invention_index(db), chars=_chars(db), decs=adv.decryptors(db), defaults=adv.DEFAULTS,
+                  bp=bp, view=view, kpi=_kpi(db), now=utcnow())
 
 
 @router.get("/calc")

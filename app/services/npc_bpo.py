@@ -15,7 +15,7 @@ from app.models.jump import MapSystem
 from app.services import jump
 
 NPC_MIN_DURATION = 91
-REGIONS_TO_SEARCH = 14      # nearest regions looked at, in batches
+REGIONS_TO_SEARCH = 40      # nearest regions looked at, in batches (stops at the first that has one)
 BATCH = 5
 KEEP = 6 * 3600
 _cache: dict[tuple[int, int], tuple[float, dict]] = {}
@@ -55,7 +55,7 @@ async def offers(db_factory, bp_type_id: int) -> dict:
         hit = _cache.get((bp_type_id, home.system_id))
         if hit and time.time() - hit[0] < KEEP:
             return hit[1]
-        dist = jump.gate_distances(db, home.system_id)
+        dist = jump.gate_distances(db, home.system_id, limit=150)
         if not dist:
             return {"home": home.name, "offers": [], "note": "Download the gate map on the Jump Planner first, so distances can be worked out."}
         regions = _regions_by_distance(db, dist)[:REGIONS_TO_SEARCH]
