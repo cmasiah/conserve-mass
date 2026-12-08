@@ -716,3 +716,12 @@ main .tabs.slot-filters .tab-box.tab-solo a { flex: 1; text-align: center; }
 @keyframes sl-swing { 0%, 100% { transform: rotate(-25deg); } 50% { transform: rotate(25deg); } }
 @keyframes sl-flash { 0%, 40%, 100% { opacity: 0; } 50%, 60% { opacity: 1; } }
 @media (prefers-reduced-motion: reduce) { .nav-ico [class*="ic-"], .nav-ico [class*="jp-"], .nav-ico [class*="sl-"] { animation: none !important; } .nav-ico .jp-sp, .nav-ico .sl-fl { opacity: 0; } .nav-ico .jp-bx { opacity: 1; } }
+
+/* Invention: a conical flask bubbling, with bubbles rising out of the neck. */
+.nav-ico .fk-b { animation: fk-rise 1.8s ease-in infinite; opacity: 0; }
+.nav-ico .fk-b2 { animation-delay: .6s; } .nav-ico .fk-b3 { animation-delay: 1.2s; }
+.nav-ico .fk-o { animation: fk-out 1.8s ease-out infinite; opacity: 0; }
+.nav-ico .fk-o2 { animation-delay: .9s; }
+@keyframes fk-rise { 0% { transform: translateY(0); opacity: 0; } 20% { opacity: 1; } 100% { transform: translateY(-9px); opacity: 0; } }
+@keyframes fk-out { 0% { transform: translate(0, 2px); opacity: 0; } 30% { opacity: 1; } 100% { transform: translate(2px, -3px); opacity: 0; } }
+@media (prefers-reduced-motion: reduce) { .nav-ico [class*="fk-"] { animation: none !important; } .nav-ico .fk-b { opacity: 1; } }
