@@ -26,6 +26,8 @@ class HaulCustomerGroup(Base):
     upfront_tolerant: Mapped[bool] = mapped_column(Boolean, default=False)
     quotes_blocked: Mapped[bool] = mapped_column(Boolean, default=False)
     block_message: Mapped[str | None] = mapped_column(Text)       # None = the default message
+    markup_min: Mapped[float] = mapped_column(Float, default=0.0)  # quotes raised by a hidden amount between
+    markup_max: Mapped[float] = mapped_column(Float, default=0.0)  # these two fractions (0 and 0 = off)
     notes: Mapped[str | None] = mapped_column(Text)
     created_at: Mapped[datetime] = mapped_column(UTCDateTime, default=utcnow)
 
@@ -133,4 +135,6 @@ class HaulDiscordUser(Base):
     linked_at: Mapped[datetime | None] = mapped_column(UTCDateTime)
     quotes_blocked: Mapped[bool] = mapped_column(Boolean, default=False)
     block_message: Mapped[str | None] = mapped_column(Text)
+    markup_min: Mapped[float] = mapped_column(Float, default=0.0)  # as on a group: a hidden raise on this account's quotes
+    markup_max: Mapped[float] = mapped_column(Float, default=0.0)
     created_at: Mapped[datetime] = mapped_column(UTCDateTime, default=utcnow)

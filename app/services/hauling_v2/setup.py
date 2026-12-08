@@ -17,20 +17,58 @@ from app.services.hauling_v2.planner import KICKOUT_KEY, TETHER_KEY, marked_syst
 TIERS = (("", "Auto"), (pricing.TIER_INITIATIVE, "Initiative"), (pricing.TIER_CHERRY, "Cherry"),
          (pricing.TIER_OUTSIDE, "Outside"))
 
-# (field, label, how it is typed). pct = a percentage, isk/m3 = an amount (30m, 340k), num = a plain number.
-PRICING_MAIN = (("undercut", "Undercut %", "pct"), ("min_profit", "Minimum profit", "isk"),
-                ("bulk_handling", "Bulk handling %", "pct"), ("collateral_free", "Collateral free up to", "isk"),
-                ("collateral_rate", "Collateral fee %", "pct"), ("courier_max_m3", "Courier max m³", "m3"),
-                ("small_max_m3", "Small courier under m³", "m3"), ("small_price", "Small courier price", "isk"),
-                ("small_collateral_free", "Small courier collateral free up to", "isk"), ("local_rate", "Home system ISK/m³", "num"),
-                ("courier_max_collateral", "Courier max collateral", "isk"), ("exposure_cap", "Collateral held cap", "isk"),
-                ("upfront_tolerance", "Up-front tolerance %", "pct"), ("home", "Home", "text"))
-PRICING_MORE = (("card_rate_near", "Rate card ISK/m³ near", "num"), ("card_rate_far", "Rate card ISK/m³ far", "num"),
-                ("card_min_near", "Rate card minimum near", "isk"), ("card_min_far", "Rate card minimum far", "isk"),
-                ("card_split_ly", "Rate card split LY", "num"), ("comp_hub", "Competitor hub", "text"),
-                ("comp_base", "Competitor base", "isk"), ("comp_per_ly", "Competitor per LY", "isk"),
-                ("comp_jump_ly", "Competitor jump LY", "num"), ("comp_second_jump", "Competitor second jump", "isk"),
-                ("comp_off_base", "Competitor off-hub base", "isk"), ("comp_off_per_ly", "Competitor off-hub per LY", "isk"))
+# The pricing form, in the order it is shown: (group, ((field, label, how it is typed, what it does), ...)).
+# pct = a percentage, isk/m3 = an amount (30m, 340k), num = a plain number, text = a name. The four
+# fields that are not one number (steps, hubs, hub_prices, fuel_low) are read by their own code.
+PRICING_GROUPS = (
+    ("The formula", (
+        ("undercut", "Undercut %", "pct", "How far under the competitor's price every load starts."),
+        ("load_steps", "Load steps %", "steps", "Added back for a fuller hold: class 2, 3, 4 (one, two, three economizers off). A full hold is class 4."),
+        ("bulk_handling", "Bulk handling %", "pct", "Added to a bulk job's total for collecting and sorting. 0 = bulk costs the same as its couriers."),
+        ("min_profit", "Minimum profit", "isk", "The floor: the price never goes under fuel plus this (per load on a bulk job)."),
+    )),
+    ("Fixed prices", (
+        ("small_max_m3", "Small courier under", "m3", "Couriers under this volume skip the formula."),
+        ("small_price", "Small courier price", "isk", "What a small courier costs, for everyone."),
+        ("local_rate", "Home system ISK/m³", "num", "Pickup and drop both in the home system: this rate per m³, no jumps."),
+        ("hub_prices", "Cherry hub prices", "hub_prices", "One per line, system then price. Cherry pays this between home and that hub."),
+    )),
+    ("Collateral", (
+        ("collateral_rate", "Collateral fee %", "pct", "Charged on the collateral above the free amount."),
+        ("collateral_free", "Free up to", "isk", "Collateral up to this adds no fee."),
+        ("small_collateral_free", "Free up to · small courier", "isk", "The same, for small couriers."),
+        ("courier_max_collateral", "Most on one courier", "isk", "A courier with more collateral than this is refused."),
+        ("exposure_cap", "Most held at once", "isk", "Collateral across all open jobs; past it, new couriers are flagged."),
+    )),
+    ("Limits and places", (
+        ("courier_max_m3", "Courier max m³", "m3", "A bigger courier is refused (it is a bulk job)."),
+        ("upfront_tolerance", "Up-front tolerance %", "pct", "How far under the quote a trusted customer may pay before it is flagged."),
+        ("home", "Home", "text", "Where the freighters live. Every trip is costed from here and back."),
+        ("hubs", "Hubs", "hubs", "Systems a bulk job can deliver to, separated by commas."),
+        ("fuel_low", "Fuel low under", "fuel_low", "A freighter with fewer isotopes aboard is marked LOW."),
+    )),
+)
+PRICING_MORE_GROUPS = (
+    ("Rate card · comparison only", (
+        ("card_rate_near", "ISK/m³ near", "num", "Their rate up to the split distance."),
+        ("card_rate_far", "ISK/m³ far", "num", "Their rate past it."),
+        ("card_min_near", "Minimum near", "isk", "Their smallest charge, near."),
+        ("card_min_far", "Minimum far", "isk", "Their smallest charge, far."),
+        ("card_split_ly", "Split LY", "num", "Where near ends and far begins."),
+    )),
+    ("Competitor estimate · used when no real quote is on file", (
+        ("comp_hub", "Their hub", "text", "Routes touching it are cheapest."),
+        ("comp_base", "Base", "isk", "Their price for a zero-distance run to the hub."),
+        ("comp_per_ly", "Per LY", "isk", "Added for each light year."),
+        ("comp_jump_ly", "One-jump reach LY", "num", "Past this the run needs a second jump."),
+        ("comp_second_jump", "Second jump", "isk", "Added once the run needs it."),
+        ("comp_off_base", "Off-hub base", "isk", "Added when the run does not touch their hub."),
+        ("comp_off_per_ly", "Off-hub per LY", "isk", "And this per light year from their hub to the pickup."),
+    )),
+)
+_OWN = ("steps", "hubs", "hub_prices", "fuel_low")       # read by their own code, not as one number
+PRICING_MAIN = tuple((n, label, how) for _g, fields in PRICING_GROUPS for n, label, how, _h in fields if how not in _OWN)
+PRICING_MORE = tuple((n, label, how) for _g, fields in PRICING_MORE_GROUPS for n, label, how, _h in fields)
 
 
 def _show(value, how: str) -> str:
@@ -44,12 +82,17 @@ def _show(value, how: str) -> str:
     return f"{value:g}" if isinstance(value, float) else str(value)
 
 
-def pricing_form(s: pricing.Settings) -> dict:
-    """The pricing values as the form shows them."""
-    field = lambda spec: [{"name": n, "label": label, "value": _show(getattr(s, n), how)} for n, label, how in spec]  # noqa: E731
-    return {"main": field(PRICING_MAIN), "more": field(PRICING_MORE),
-            "load_steps": ", ".join(f"{v * 100:g}" for v in s.load_steps[1:]), "hubs": ", ".join(s.hubs),
-            "hub_prices": "\n".join(f"{n} {_show(p, 'isk')}" for n, p in s.hub_prices)}
+def pricing_form(s: pricing.Settings, fuel_low: str = "") -> dict:
+    """The pricing values as the form shows them: groups of rows, each a label, a value and what it does."""
+    own = {"steps": ", ".join(f"{v * 100:g}" for v in s.load_steps[1:]), "hubs": ", ".join(s.hubs),
+           "hub_prices": "\n".join(f"{n} {_show(p, 'isk')}" for n, p in s.hub_prices), "fuel_low": fuel_low}
+
+    def rows(groups):
+        return [{"title": title, "fields": [
+            {"name": n, "label": label, "hint": hint, "kind": how if how in _OWN else "value",
+             "value": own[how] if how in _OWN else _show(getattr(s, n), how)}
+            for n, label, how, hint in fields]} for title, fields in groups]
+    return {"groups": rows(PRICING_GROUPS), "more": rows(PRICING_MORE_GROUPS)}
 
 
 def apply_pricing(db: Session, s: pricing.Settings, form) -> tuple[pricing.Settings, list[str]]:
@@ -142,6 +185,9 @@ def save_group(db: Session, group: HaulCustomerGroup, form) -> None:
     discount = pricing.parse_amount(str(form.get("discount", "")).rstrip("%"))
     group.discount = min(0.9, max(0.0, (discount or 0.0) / 100))
     customers.set_group_block(db, group, bool(form.get("quotes_blocked")), str(form.get("block_message", "")))
+    raise_by = customers.parse_markup(str(form.get("markup", "")))
+    if raise_by is not None:
+        group.markup_min, group.markup_max = raise_by
 
 
 def discord_users(db: Session) -> list[HaulDiscordUser]:

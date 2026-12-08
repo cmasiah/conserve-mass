@@ -8,7 +8,7 @@
 <div class="ore-hud hv hv-page hv-jp">
   <header class="ore-head">
     <h1>Jump Planner</h1>
-    <span class="ore-sub">Any jump ship you can fly</span>
+    <span class="ore-sub">Any jump ship the corp can fly</span>
   </header>
 
   {% if not status.systems or status.state == 'running' %}
@@ -25,13 +25,9 @@
   <form method="get" class="ore-panel hv-jp-form" id="plan-form" novalidate>
     <h2>Route<span class="ore-tag">Fewest jumps · fewest light years</span></h2>
     <div class="hv-row">
-      <label class="ore-f"><span>Pilot</span>
-        <select name="pilot" onchange="this.form.ship.value='';this.form.jdc.value='';this.form.jfc.value='';this.form.jf.value='';this.form.submit()">
-          {% for c in chars %}<option value="{{ c.character_id }}" {{ 'selected' if char and c.character_id == char.character_id }}>{{ c.name }}</option>{% endfor %}
-        </select></label>
       <label class="ore-f"><span>Ship</span>
-        <select name="ship">
-          {% for group, list in ships.items() %}<optgroup label="{{ group }}">
+        <select name="ship" onchange="var o=this.selectedOptions[0];document.getElementById('jf-f').hidden=!(o&&o.parentNode.hasAttribute('data-jf'))">
+          {% for group, list in ships.items() %}<optgroup label="{{ group }}" {{ 'data-jf' if group == 'Jump Freighter' }}>
             {% for s in list %}<option value="{{ s.type_id }}" {{ 'selected' if s.type_id == ship }}>{{ s.name }}</option>{% endfor %}</optgroup>
           {% else %}<option value="">No ships loaded</option>{% endfor %}
         </select></label>
@@ -39,14 +35,12 @@
     <div class="hv-row">
       <label class="ore-f req-f"><span>From</span><span class="ac"><input name="frm" value="{{ frm }}" data-ac placeholder="Jita" autocomplete="off"></span></label>
       <label class="ore-f req-f"><span>To</span><span class="ac"><input name="to" value="{{ to }}" data-ac placeholder="AC2E-3" autocomplete="off"></span></label>
-      <label class="ore-f hv-f-s"><span>Calibration</span><select name="jdc"><option value="">{{ 'Trained ' ~ levels.get('Jump Drive Calibration', 0) if skills_known else 'Level' }}</option>{% for i in range(6) %}<option value="{{ i }}" {{ 'selected' if jdc == i|string }}>{{ i }}</option>{% endfor %}</select></label>
-      <label class="ore-f hv-f-s"><span>Fuel conservation</span><select name="jfc"><option value="">{{ 'Trained ' ~ levels.get('Jump Fuel Conservation', 0) if skills_known else 'Level' }}</option>{% for i in range(6) %}<option value="{{ i }}" {{ 'selected' if jfc == i|string }}>{{ i }}</option>{% endfor %}</select></label>
-      {% if is_jf %}<label class="ore-f hv-f-s"><span>Jump Freighters</span><select name="jf"><option value="">{{ 'Trained ' ~ levels.get('Jump Freighters', 0) if skills_known else 'Level' }}</option>{% for i in range(6) %}<option value="{{ i }}" {{ 'selected' if jf == i|string }}>{{ i }}</option>{% endfor %}</select></label>{% endif %}
+      <label class="ore-f hv-f-s"><span>Calibration</span><select name="jdc">{% for i in (4, 5) %}<option value="{{ i }}" {{ 'selected' if jdc == i|string }}>{{ i }}</option>{% endfor %}</select></label>
+      <label class="ore-f hv-f-s"><span>Fuel conservation</span><select name="jfc">{% for i in (4, 5) %}<option value="{{ i }}" {{ 'selected' if jfc == i|string }}>{{ i }}</option>{% endfor %}</select></label>
+      <label class="ore-f hv-f-s" id="jf-f" {{ '' if is_jf else 'hidden' }}><span>Jump Freighters</span><select name="jf">{% for i in (4, 5) %}<option value="{{ i }}" {{ 'selected' if jf == i|string }}>{{ i }}</option>{% endfor %}</select></label>
       <button type="submit" class="ore-preset small hv-go" {{ 'disabled' if not status.systems or not ship }}>Plan route</button>
     </div>
-    {% if live and live.system %}<div class="hv-row"><span class="hv-none">{{ char.name }} is in {{ live.place or live.system }}{{ ' · ' ~ live.ship if live.ship }}</span></div>{% endif %}
-    {% if not catalog %}<div class="hv-row"><span class="hv-err">No ships loaded yet. Press Refresh ship data in <a href="/hauling-v2/setup#fleet">Setup</a>.</span></div>
-    {% elif char and not skills_known %}<div class="hv-row"><span class="hv-none">No skills synced for {{ char.name }}: every ship is listed. Switch Skills on for the character to see only the ones they can fly.</span></div>{% endif %}
+    {% if not catalog %}<div class="hv-row"><span class="hv-err">No ships loaded yet. Press Refresh ship data in <a href="/hauling-v2/setup#fleet">Setup</a>.</span></div>{% endif %}
   </form>
 
   {% if t %}
@@ -63,7 +57,6 @@
       {% if t.jumps > 1 %}<span><i>Done in</i><b class="num">{{ hms(t.finish) }}</b></span>{% endif %}
     </div>
     {% if found.kickout_used %}<div class="hv-pills"><i class="hv-pill hv-pill-cap">NO ROUTE WITHOUT A KICK-OUT SYSTEM</i></div>{% endif %}
-    {% if fatigue_in %}<div class="hv-row"><span class="hv-none">Starting with {{ '{:,.0f}'.format(fatigue_in) }} min of jump fatigue</span></div>{% endif %}
   </section>
 
   {% if map %}

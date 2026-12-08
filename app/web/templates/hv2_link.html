@@ -4,7 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="robots" content="noindex">
-  <title>Conserve Mass · Link your character</title>
+  <title>Conserve Mass · Log in</title>
   <link rel="icon" type="image/png" href="/static/favicon.png?v={{ ASSET_V }}">
   <link rel="stylesheet" href="/static/css/invention-ore.css?v={{ ASSET_V }}">
   <link rel="stylesheet" href="/static/css/hauling-ore.css?v={{ ASSET_V }}">
@@ -22,17 +22,17 @@
     <span class="ore-sub">Jump freight · Fountain</span>
     {% if preview %}<span class="hv-pill hv-pill-expected">PREVIEW · ONLY YOU SEE THIS</span>{% endif %}
     {% if state == 'done' %}
-    <span class="hv-pill hv-pill-ok hv-linked">LINKED</span>
+    <span class="hv-pill hv-pill-ok hv-linked">LOGGED IN</span>
     <div class="hv-facts"><span><i>Character</i><b>{{ character }}</b></span><span><i>Discord account</i><b>{{ discord_name or 'yours' }}</b></span></div>
     <span class="ore-sub">Back to Discord · /freight</span>
     <span class="hv-close">You may now close this browser window.</span>
     {% if preview %}<a class="ore-preset small" href="/hauling-v2/link-preview">Preview again</a>{% endif %}
     {% elif state == 'off' %}
-    <span class="hv-pill hv-pill-cap">LINKING IS OFF</span>
+    <span class="hv-pill hv-pill-cap">LOGIN IS OFF</span>
     {% elif state == 'failed' %}
-    <span class="hv-pill hv-pill-cap">SIGN-IN FAILED</span><span class="ore-sub">Run /link again</span>
+    <span class="hv-pill hv-pill-cap">SIGN-IN FAILED</span><span class="ore-sub">Run /login again</span>
     {% else %}
-    <span class="hv-pill hv-pill-cap">LINK EXPIRED</span><span class="ore-sub">Run /link again in Discord</span>
+    <span class="hv-pill hv-pill-cap">LOGIN EXPIRED</span><span class="ore-sub">Run /login again in Discord</span>
     {% endif %}
   </main>
 </body>

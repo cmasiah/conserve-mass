@@ -103,7 +103,7 @@ def test_the_ledger_page_lists_jobs_and_quotes_with_totals_for_the_period(client
     db.commit()
     rec = client.get(f"/hauling-v2/customer/{who}").text
     assert "mistake#1" in rec and "/hauling-v2/setup/discord/unlink" in rec
-    assert "Unlink" in client.get("/hauling-v2/setup").text
+    assert "Log out" in client.get("/hauling-v2/setup").text
     assert client.post("/hauling-v2/setup/discord/unlink", data={"discord_user_id": 555}, follow_redirects=False).status_code == 403
     out = client.post("/hauling-v2/setup/discord/unlink", data={**T, "discord_user_id": 555, "customer": who}, follow_redirects=False)
     assert out.status_code == 303 and out.headers["location"] == f"/hauling-v2/ledger?customer={who}#customers"
@@ -182,16 +182,19 @@ def test_a_discord_account_can_be_blocked_with_its_own_message_before_it_ever_li
 def test_pricing_values_are_typed_the_short_way_and_bad_ones_change_nothing(client, center):  # noqa: F811
     db, _job = center
     form = setup.pricing_form(pricing.DEFAULTS)
-    shown = {f["name"]: f["value"] for f in form["main"] + form["more"]}
+    shown = {f["name"]: f["value"] for g in form["groups"] + form["more"] for f in g["fields"]}
+    assert [g["title"] for g in form["groups"]] == ["The formula", "Fixed prices", "Collateral", "Limits and places"]
+    assert all(f["hint"] for g in form["groups"] + form["more"] for f in g["fields"])          # every value says what it does
     assert (shown["undercut"], shown["min_profit"], shown["courier_max_m3"], shown["collateral_free"]) == ("10", "15m", "340k", "5b")
-    assert form["load_steps"] == "3, 6, 10" and "L-A5XP 25m" in form["hub_prices"]
+    assert shown["load_steps"] == "3, 6, 10" and "L-A5XP 25m" in shown["hub_prices"]
     saved = client.post("/hauling-v2/setup/pricing", data={**T, "undercut": "12", "min_profit": "20m", "load_steps": "3, 6, 12",
                                                            "hubs": "ac2e-3, c-n4od", "hub_prices": "C-N4OD 40m",
-                                                           "courier_max_m3": "lots", "fuel_low": "150k"}).text
+                                                           "courier_max_m3": "lots", "fuel_low": "150k", "bulk_handling": "0"}).text
     db.expire_all()
     s = pricing.load_settings(db)
     assert (s.undercut, s.min_profit, s.load_steps) == (0.12, 20 * M, (0.0, 0.03, 0.06, 0.12))
     assert s.hubs == ("AC2E-3", "C-N4OD") and s.hub_prices == (("C-N4OD", 40 * M),)
+    assert s.bulk_handling == 0.0                                            # a typed 0 is kept, not reset to the 10% default
     assert s.courier_max_m3 == 340_000                                       # unreadable: left alone
     from app.services.hauling_v2 import fuel
     assert fuel.low_under(db) == 150_000
@@ -288,7 +291,7 @@ def test_the_fleet_table_offers_a_re_link_and_the_page_refreshes_live_data_behin
     db.commit()
     page = client.get("/hauling-v2/setup").text
     assert "Zed" in page and "Prototype Jump Drive Economizer · 10%" in page
-    assert 'href="/auth/login?profile=personal&amp;fat=1"' in page and "Re-link for fatigue" in page
+    assert 'href="/auth/login?profile=personal&amp;fat=1"' in page and "Log in again for fatigue" in page
     calls = []
 
     async def fake(*a, **k):

@@ -1,6 +1,6 @@
-"""The Jump Planner: a plain route finder for any jump-capable ship a pilot can fly.
+"""The Jump Planner: a plain route finder for any jump-capable ship the corp can fly.
 
-Pick a pilot, a ship and two systems and get the jumps in order, each with its distance,
+Pick a ship, its skill levels and two systems and get the jumps in order, each with its distance,
 fuel and the jump fatigue it leaves. The routing rules are the corp's own:
 
 - never land in a cyno-jammed system or one with an incursion;
@@ -84,13 +84,25 @@ def flyable(db: Session, character_id: int) -> dict[str, list[dict]]:
     return out
 
 
+def flyable_by_any(db: Session) -> dict[str, list[dict]]:
+    """Every ship that at least one of the corp's characters can fly (a ship nobody's skills
+    rule out counts: unknown skills don't exclude it)."""
+    ids = [c.character_id for c in pilots(db)]
+    out: dict[str, list[dict]] = {}
+    for label, ships in catalog(db).items():
+        keep = [s for s in ships if not ids or any(jump.can_fly(db, cid, s["type_id"]) is not False for cid in ids)]
+        if keep:
+            out[label] = keep
+    return out
+
+
 def skills_known(db: Session, character_id: int) -> bool:
     return bool(jump._skill_levels(db, character_id))
 
 
 # ------------------------------------------------------------------ one ship, one pilot
 
-def profile_for(db: Session, char: Character, type_id: int, *, jdc: int | None = None, jfc: int | None = None,
+def profile_for(db: Session, char: Character | None, type_id: int, *, jdc: int | None = None, jfc: int | None = None,
                 jf: int | None = None) -> jump.Profile | None:
     """The ship as this pilot flies it: base range and fuel with the skills applied (the
     pilot's own levels unless a level is given). None until the ship data is loaded."""
@@ -98,11 +110,11 @@ def profile_for(db: Session, char: Character, type_id: int, *, jdc: int | None =
     if not base:
         return None
     bonus = jump.bonuses(db)
-    levels = jump._skill_levels(db, char.character_id)
+    levels = jump._skill_levels(db, char.character_id) if char else {}
     lv_jdc = levels.get(SKILL_JDC, 0) if jdc is None else jdc
     lv_jfc = levels.get(SKILL_JFC, 0) if jfc is None else jfc
     lv_jf = levels.get(SKILL_JF, 0) if jf is None else jf
-    p = jump.Profile(char.character_id, char.name, ship_type_id=type_id, ship_name=base.get("name"), base=base,
+    p = jump.Profile(char.character_id if char else 0, char.name if char else "", ship_type_id=type_id, ship_name=base.get("name"), base=base,
                      bonus=bonus, fuel_type=base.get("fuel_type"))
     p.range_ly = base["range"] * (1 + bonus["range_per_jdc"] * lv_jdc)
     fuel = base["fuel"] * (1 - bonus["fuel_per_jfc"] * lv_jfc)
@@ -139,7 +151,7 @@ async def _leg(db: Session, a, b, p: jump.Profile, avoid: set[int], prefer: set[
     return r
 
 
-async def find(db: Session, char: Character, type_id: int, frm: str, to: str, *, jdc: int | None = None,
+async def find(db: Session, char: Character | None, type_id: int, frm: str, to: str, *, jdc: int | None = None,
                jfc: int | None = None, jf: int | None = None, fatigue: float = 0.0) -> Found:
     """Everything the page shows for one run. Nothing is stored."""
     out = Found()

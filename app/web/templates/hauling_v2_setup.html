@@ -29,7 +29,7 @@
         <form method="post" action="/hauling-v2/setup/group/{{ g.id }}">
           <input type="hidden" name="csrf" value="{{ csrf }}">
           <header><h3>{{ g.display_name }}</h3>
-            <span class="hv-pills">{% if g.trusted %}<i class="hv-pill hv-pill-ok">TRUSTED</i>{% endif %}{% if g.tier %}<i class="hv-pill">{{ g.tier }}</i>{% endif %}{% if g.discount %}<i class="hv-pill">−{{ '{:g}'.format(g.discount * 100) }}%</i>{% endif %}{% if g.quotes_blocked %}<i class="hv-pill hv-pill-cap">NO QUOTES</i>{% endif %}</span></header>
+            <span class="hv-pills">{% if g.trusted %}<i class="hv-pill hv-pill-ok">TRUSTED</i>{% endif %}{% if g.tier %}<i class="hv-pill">{{ g.tier }}</i>{% endif %}{% if g.discount %}<i class="hv-pill">−{{ '{:g}'.format(g.discount * 100) }}%</i>{% endif %}{% if show_markup(g) %}<i class="hv-pill hv-pill-cap">RANDOM +{{ show_markup(g) }}%</i>{% endif %}{% if g.quotes_blocked %}<i class="hv-pill hv-pill-cap">NO QUOTES</i>{% endif %}</span></header>
           <div class="hv-row">
             <label class="ore-f"><span>Shown as</span><input name="name" value="{{ g.name or '' }}" placeholder="{{ g.display_name }}" autocomplete="off"></label>
             <label class="ore-f"><span>Price tier</span><select name="tier">{% for key, label in tiers %}<option value="{{ key }}" {{ 'selected' if (g.tier or '') == key }}>{{ label }}</option>{% endfor %}</select></label>
@@ -37,6 +37,7 @@
           </div>
           <div class="hv-row">
             {{ check('trusted', 'Trusted', g.trusted) }}{{ check('upfront_tolerant', '5% under ok', g.upfront_tolerant) }}{{ check('quotes_blocked', 'No quotes', g.quotes_blocked) }}
+            <label class="ore-f hv-f-s"><span>Randomize +%</span><input name="markup" value="{{ show_markup(g) }}" placeholder="30-80" autocomplete="off"></label>
           </div>
           <div class="hv-row">
             <label class="ore-f ore-f-wide"><span>Message instead of a quote</span><input name="block_message" value="{{ g.block_message or '' }}" placeholder="{{ lists.block_message }}" autocomplete="off"></label>
@@ -63,13 +64,21 @@
 
   <section class="ore-panel" id="discord">
     <h2>Quote blocks<span class="ore-tag">Discord accounts</span></h2>
-    <div class="hv-row"><i class="hv-pill {{ 'hv-pill-ok' if link_ready else '' }}">{{ 'LINKING ON' if link_ready else 'LINKING OFF' }}</i><a class="ore-chip" href="/hauling-v2/link-preview">Preview link page</a></div>
+    <div class="hv-row"><i class="hv-pill {{ 'hv-pill-ok' if link_ready else '' }}">{{ 'LOGIN ON' if link_ready else 'LOGIN OFF' }}</i><a class="ore-chip" href="/hauling-v2/link-preview">Preview login page</a></div>
     <form class="hv-row" method="post" action="/hauling-v2/setup/discord">
       <input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="blocked" value="1">
       <label class="ore-f"><span>Discord user ID</span><input name="discord_user_id" inputmode="numeric" autocomplete="off" required></label>
       <label class="ore-f"><span>Name</span><input name="name" autocomplete="off"></label>
       <label class="ore-f ore-f-wide"><span>Message instead of a quote</span><input name="message" placeholder="{{ lists.block_message }}" autocomplete="off"></label>
       <button type="submit" class="ore-preset small">Block</button>
+    </form>
+    <form class="hv-row" method="post" action="/hauling-v2/setup/discord/markup">
+      <input type="hidden" name="csrf" value="{{ csrf }}">
+      <label class="ore-f"><span>Discord user ID</span><input name="discord_user_id" inputmode="numeric" autocomplete="off" required></label>
+      <label class="ore-f"><span>Name</span><input name="name" autocomplete="off"></label>
+      <label class="ore-f hv-f-s"><span>Randomize +%</span><input name="markup" value="30-80" autocomplete="off"></label>
+      <button type="submit" class="ore-preset small">Randomize</button>
+      <span class="hv-set-h">Quoted as usual, at a hidden higher price: the same for the same route every time.</span>
     </form>
     <details class="ore-drawer hv-fold" id="replies">
       <summary>Bot replies</summary>
@@ -86,16 +95,18 @@
     </details>
     {% if discord %}
     <table class="ore-t sortable" data-sort-key="hv2.discord">
-      <thead><tr><th data-sort="text">Discord</th><th data-sort="text">ID</th><th data-sort="text">Character</th><th data-sort="text">Linked</th><th data-sort="text">Quotes</th><th data-sort="text">Message</th><th></th></tr></thead>
+      <thead><tr><th data-sort="text">Character</th><th data-sort="text">Discord name</th><th data-sort="text">Discord ID</th><th data-sort="text">Logged in</th><th data-sort="text">Quotes</th><th data-sort="text">Message</th><th></th></tr></thead>
       <tbody>{% for u in discord %}
-        <tr><td>{{ u.discord_name or '—' }}</td><td class="num">{{ u.discord_user_id }}</td><td>{{ u.character_name or '—' }}</td>
+        <tr><td>{{ u.character_name or '—' }}</td><td>{{ u.discord_name or '—' }}</td><td class="num">{{ u.discord_user_id }}</td>
           <td class="num">{{ u.linked_at.strftime('%Y-%m-%d') if u.linked_at else '—' }}</td>
-          <td><i class="hv-pill {{ 'hv-pill-cap' if u.quotes_blocked else 'hv-pill-ok' }}">{{ 'BLOCKED' if u.quotes_blocked else 'OK' }}</i></td>
+          <td><i class="hv-pill {{ 'hv-pill-cap' if u.quotes_blocked else 'hv-pill-ok' }}">{{ 'BLOCKED' if u.quotes_blocked else 'OK' }}</i>{% if show_markup(u) %}<i class="hv-pill hv-pill-cap">RANDOM +{{ show_markup(u) }}%</i>{% endif %}</td>
           <td>{{ u.block_message or '' }}</td>
           <td><form method="post" action="/hauling-v2/setup/discord"><input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="discord_user_id" value="{{ u.discord_user_id }}"><input type="hidden" name="blocked" value="{{ 0 if u.quotes_blocked else 1 }}"><input type="hidden" name="message" value="{{ u.block_message or '' }}">
             <button type="submit" class="hv-pill hv-pill-btn">{{ 'Lift' if u.quotes_blocked else 'Block' }}</button></form>
+            {% if show_markup(u) %}<form method="post" action="/hauling-v2/setup/discord/markup"><input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="discord_user_id" value="{{ u.discord_user_id }}"><input type="hidden" name="markup" value="">
+            <button type="submit" class="hv-pill hv-pill-btn">Stop random</button></form>{% endif %}
             {% if u.character_id %}<form method="post" action="/hauling-v2/setup/discord/unlink"><input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="discord_user_id" value="{{ u.discord_user_id }}">
-            <button type="submit" class="hv-pill hv-pill-btn">Unlink</button></form>{% endif %}</td></tr>{% endfor %}</tbody>
+            <button type="submit" class="hv-pill hv-pill-btn">Log out</button></form>{% endif %}</td></tr>{% endfor %}</tbody>
     </table>
     {% endif %}
   </section>
@@ -113,10 +124,10 @@
           <td class="num" data-v="{{ r.bare }}">{{ '{:,.0f}'.format(r.bare) }}</td><td class="num" data-v="{{ p.hold }}">{{ '{:,.0f}'.format(p.hold) }}</td>
           <td>{{ p.system or settings.home }}</td>
           <td class="num">{% if not r.fatigue_scope %}—{% elif p.fatigue_min <= 10 %}RESTED{% else %}{{ hms(p.fatigue_min) }}{% endif %}</td>
-          <td>{% if r.fatigue_scope %}<i class="hv-pill hv-pill-ok">LIVE FATIGUE</i>{% else %}<a class="hv-pill hv-pill-front" href="{{ r.relink }}">Re-link for fatigue</a>{% endif %}</td></tr>{% endfor %}</tbody>
+          <td>{% if r.fatigue_scope %}<i class="hv-pill hv-pill-ok">LIVE FATIGUE</i>{% else %}<a class="hv-pill hv-pill-front" href="{{ r.relink }}">Log in again for fatigue</a>{% endif %}</td></tr>{% endfor %}</tbody>
     </table>
     {% else %}
-    <span class="ore-empty">No pilot linked</span>
+    <span class="ore-empty">No pilot logged in</span>
     {% endif %}
     {% include "partials/hv2_pilots.html" %}
   </section>
@@ -137,20 +148,27 @@
 
   <section class="ore-panel" id="pricing">
     <h2>Pricing</h2>
-    <form method="post" action="/hauling-v2/setup/pricing">
+    <form method="post" action="/hauling-v2/setup/pricing" data-unsaved>
       <input type="hidden" name="csrf" value="{{ csrf }}">
-      <div class="hv-grid">
-        {% for f in form.main %}<label class="ore-f"><span>{{ f.label }}</span><input name="{{ f.name }}" value="{{ f.value }}" autocomplete="off"></label>{% endfor %}
-        <label class="ore-f"><span>Load steps % · class 2, 3, 4</span><input name="load_steps" value="{{ form.load_steps }}" autocomplete="off"></label>
-        <label class="ore-f"><span>Fuel low under</span><input name="fuel_low" value="{{ short(low_under) }}" autocomplete="off"></label>
-        <label class="ore-f hv-span2"><span>Hubs</span><input name="hubs" value="{{ form.hubs }}" autocomplete="off"></label>
-        <label class="ore-f hv-span2"><span>Cherry hub prices · system price</span><textarea name="hub_prices" rows="4">{{ form.hub_prices }}</textarea></label>
-      </div>
+      {% macro price_rows(groups) %}
+      {% for g in groups %}
+      <fieldset class="hv-set">
+        <legend>{{ g.title }}</legend>
+        {% for f in g.fields %}
+        <label class="hv-set-row"><span class="hv-set-l">{{ f.label }}</span>
+          {% if f.kind == 'hub_prices' %}<textarea name="{{ f.name }}" rows="4">{{ f.value }}</textarea>
+          {% else %}<input name="{{ f.name }}" value="{{ f.value }}" autocomplete="off"{{ ' class="wide"' | safe if f.kind == 'hubs' }}>{% endif %}
+          <span class="hv-set-h">{{ f.hint }}</span></label>
+        {% endfor %}
+      </fieldset>
+      {% endfor %}
+      {% endmacro %}
+      <div class="hv-sets">{{ price_rows(form.groups) }}</div>
       <details class="ore-drawer">
         <summary>Customize Parameters</summary>
-        <div class="hv-grid">{% for f in form.more %}<label class="ore-f"><span>{{ f.label }}</span><input name="{{ f.name }}" value="{{ f.value }}" autocomplete="off"></label>{% endfor %}</div>
+        <div class="hv-sets">{{ price_rows(form.more) }}</div>
       </details>
-      <div class="hv-row"><button type="submit" class="ore-preset small hv-go">Save pricing</button><button type="submit" name="reset" value="1" class="ore-preset small">Agreed values</button></div>
+      <div class="hv-row"><button type="submit" class="ore-preset small hv-go">Save pricing</button><button type="submit" name="reset" value="1" class="ore-preset small">Agreed values</button><span class="hv-unsaved" hidden>Not saved yet</span></div>
     </form>
   </section>
 

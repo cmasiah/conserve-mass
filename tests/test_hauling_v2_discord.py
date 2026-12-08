@@ -36,7 +36,7 @@ def test_only_the_owner_and_linked_alliance_members_are_quoted(served):
     db = served
     assert _ask(db, OWNER).outcome == dq.QUOTE and _ask(db, MEMBER).outcome == dq.QUOTE
     cold = _ask(db, STRANGER)
-    assert cold.outcome == dq.UNLINKED and "/link" in cold.text and not cold.public
+    assert cold.outcome == dq.UNLINKED and "/login" in cold.text and not cold.public
     assert "isn't set up" in _ask(db, STRANGER, link_ready=False).text
     assert _ask(db, MEMBER, public=False).outcome == dq.CLOSED               # quotes not opened to others
     assert _ask(db, OWNER, public=False).outcome == dq.QUOTE
@@ -62,6 +62,108 @@ def test_a_blocked_person_gets_their_message_instead_of_a_quote(served):
 
 
 # ------------------------------------------------------------------ what they are told
+
+def test_a_pickup_or_drop_in_a_jammed_or_incursion_system_gets_a_reply_not_a_quote(served):
+    db = served
+    from app.services import jump
+    ok = _ask(db, MEMBER, record=False)
+    assert ok.outcome == dq.QUOTE
+    jump.set_jammed(db, 2, "jammer")                                           # A, the pickup
+    got = _ask(db, MEMBER)
+    assert got.outcome == dq.JAMMED and not got.public and "A" in got.text and "cyno jammer" in got.text
+    assert "{" not in got.text
+    assert _ask(db, MEMBER, kind="bulk").outcome == dq.JAMMED
+    jump.set_jammed(db, 2, None)
+    jump._set_json(db, jump.INCURSIONS_KEY, {"systems": {"4": "Established"}, "at": "2026-12-07T00:00:00+00:00"})
+    db.flush()
+    drop = _ask(db, MEMBER)                                                    # C-N4OD, the drop
+    assert drop.outcome == dq.JAMMED and "C-N4OD" in drop.text and "incursion" in drop.text
+    customers_reply = {"jammed": "Nope: {system} ({why})."}
+    jump._set_json(db, customers.REPLIES_KEY, customers_reply)
+    assert _ask(db, MEMBER).text == "Nope: C-N4OD (incursion (Established))."
+    jump._set_json(db, jump.INCURSIONS_KEY, {"systems": {}, "at": "2026-12-07T00:00:00+00:00"})
+    assert _ask(db, MEMBER, record=False).outcome == dq.QUOTE
+
+
+def test_janice_links_and_codes_are_told_apart_from_volumes_and_items():
+    from app.services.hauling_v2 import janice
+    assert janice.code_of("https://janice.e-351.com/a/AbC123x") == "AbC123x"
+    assert janice.code_of("see janice.e-351.com/a/Zz90abQ please") == "Zz90abQ"
+    assert janice.code_of("AbC123x") == "AbC123x"
+    for not_one in ("340k", "1.2m", "340000", "Tritanium 1000", "", "Tritanium"):
+        assert janice.code_of(not_one) is None or not_one == "Tritanium"       # a lone word is only a code to Janice, which will say no
+
+
+def test_a_janice_appraisal_is_read_from_its_totals_or_its_lines():
+    from app.services.hauling_v2 import janice
+    full = {"code": "AbC123x", "totalPackagedVolume": 1200.5, "immediatePrices": {"totalSellPrice": 5e6}, "items": [{}, {}]}
+    assert janice.read(full) == {"m3": 1200.5, "value": 5e6, "lines": 2, "code": "AbC123x"}
+    lines = {"items": [{"amount": 10, "itemType": {"volume": 5.0, "packagedVolume": 2.0}, "immediatePrices": {"sellPrice": 100.0}},
+                       {"amount": 2, "totalVolume": 8.0, "immediatePrices": {"totalSellPrice": 50.0}}]}
+    got = janice.read(lines)
+    assert got["m3"] == 28.0 and got["value"] == 1050.0 and got["lines"] == 2
+    with pytest.raises(janice.JaniceError):
+        janice.read({"items": []})
+
+
+def test_a_bulk_quote_takes_a_janice_link_or_pasted_items_and_says_what_it_tallied(served, monkeypatch):
+    db = served
+    from app.config import get_settings
+    from app.services.hauling_v2 import janice
+    plain = _ask(db, MEMBER, kind="bulk", volume="300k", record=False)
+    monkeypatch.setattr(get_settings(), "janice_api_key", "k")
+    calls = []
+    monkeypatch.setattr(janice, "tally", lambda code: calls.append(code) or {"m3": 300_000.0, "value": 2.5e9, "lines": 14, "code": code})
+    got = _ask(db, MEMBER, kind="bulk", volume="", items="https://janice.e-351.com/a/AbC123x", record=False)
+    assert calls == ["AbC123x"] and got.outcome == dq.QUOTE and got.quote.price == plain.quote.price and got.m3 == 300_000
+    assert dict(got.lines)["Items"] == "14 lines · 2,500,000,000 ISK Jita sell"
+    assert _ask(db, MEMBER, kind="bulk", volume="https://janice.e-351.com/a/AbC123x", record=False).outcome == dq.QUOTE   # a link in the volume box works too
+    assert "Items" not in dict(plain.lines)
+    monkeypatch.setattr(janice, "tally", lambda code: (_ for _ in ()).throw(janice.JaniceError("Janice didn't answer")))
+    bad = _ask(db, MEMBER, kind="bulk", volume="", items="AbC123x", record=False)
+    assert bad.outcome == dq.ERROR and "Janice didn't answer" in bad.text and "Paste the items" in bad.text
+    assert _ask(db, MEMBER, kind="bulk", volume="", record=False).outcome == dq.ERROR     # nothing given
+    typed = _ask(db, MEMBER, kind="bulk", volume="", items="Nonexistent Thing 5", record=False)
+    assert typed.outcome == dq.ERROR and "items I know" in typed.text
+
+
+def test_without_a_janice_key_a_link_is_answered_with_a_way_forward(served):
+    from app.config import get_settings
+    assert not get_settings().janice_api_key
+    got = _ask(served, MEMBER, kind="bulk", volume="", items="https://janice.e-351.com/a/AbC123x", record=False)
+    assert got.outcome == dq.ERROR and "no Janice key" in got.text and "Paste the items" in got.text
+
+
+def test_a_randomized_account_is_quoted_higher_and_nothing_in_the_reply_says_so(served):
+    db = served
+    from app.discord_bot import quote_embed
+    from app.models import HaulPriceSnapshot
+    from sqlalchemy import select
+    assert customers.parse_markup("30-80") == (0.3, 0.8) and customers.parse_markup("50%") == (0.5, 0.5)
+    assert customers.parse_markup("") == (0.0, 0.0) and customers.parse_markup("lots") is None
+    honest = _ask(db, MEMBER, record=False)
+    customers.set_discord_markup(db, MEMBER, 0.3, 0.8)
+    got, again = _ask(db, MEMBER), _ask(db, MEMBER, record=False)
+    extra = got.quote.price / honest.quote.price - 1
+    assert 0.3 <= extra <= 0.8 and got.quote.price == again.quote.price        # raised, and the same every time
+    bigger = _ask(db, MEMBER, volume="200k", record=False)
+    assert bigger.quote.price > honest.quote.price * 1.3                       # the same route keeps its raise at any size
+    other = _ask(db, MEMBER, pickup="B", record=False)
+    assert other.outcome == dq.QUOTE
+    assert got.label == honest.label and "andom" not in str(quote_embed(got).to_dict()) and "andom" not in str(got.lines)
+    assert dict(got.lines)["Reward"] == f"{got.quote.total:,.0f} ISK"
+    snap = db.scalars(select(HaulPriceSnapshot).order_by(HaulPriceSnapshot.id.desc())).first()
+    assert "randomized +" in snap.label                                        # the owner's record says what was done
+    assert _ask(db, OWNER, record=False).quote.price == honest.quote.price     # never the owner's own quotes
+    customers.set_discord_markup(db, MEMBER, 0.0, 0.0)
+    assert _ask(db, MEMBER, record=False).quote.price == honest.quote.price
+    # set on the customer group instead: every member's account inherits it
+    group = customers.create_group(db, name="Rival")
+    customers.link(db, group, "character", 9001, "Member")
+    group.markup_min, group.markup_max = 0.5, 0.5
+    db.flush()
+    assert _ask(db, MEMBER, record=False).quote.price == pytest.approx(honest.quote.price * 1.5, abs=1)
+
 
 def test_a_courier_quote_is_the_engines_price_and_says_nothing_private(served):
     db = served
@@ -178,7 +280,7 @@ def test_the_link_page_signs_a_customer_in_without_a_login_and_stores_who_they_a
     customers.set_discord_block(db, 424242, True, "No.", "newbro#7")          # a block set before linking stays
     db.commit()
     done = anon.get("/link/callback", params={"code": "abc", "state": token})
-    assert done.status_code == 200 and "LINKED" in done.text and "Regular" in done.text
+    assert done.status_code == 200 and "LOGGED IN" in done.text and "Regular" in done.text
     # the character's portrait joins Conserve Mass, straight from CCP (the app's own image route isn't public)
     assert 'class="hv-duo is-done"' in done.text and "https://images.evetech.net/characters/9001/portrait?size=256" in done.text
     assert "hv-linked" in done.text and "You may now close this browser window." in done.text and "/img/" not in done.text
@@ -188,7 +290,7 @@ def test_the_link_page_signs_a_customer_in_without_a_login_and_stores_who_they_a
     assert (row.character_id, row.character_name, row.corporation_id, row.alliance_id) == (9001, "Regular", 5001, 99000001)
     assert row.linked_at is not None and row.quotes_blocked and row.discord_name == "newbro#7"
     assert anon.get("/link/callback", params={"code": "abc", "state": "forged"}).status_code == 400
-    assert "LINK EXPIRED" in anon.get("/link", params={"t": "nope"}).text
+    assert "LOGIN EXPIRED" in anon.get("/link", params={"t": "nope"}).text
 
     async def refused(code):
         raise linking.LinkError("no")
@@ -196,7 +298,7 @@ def test_the_link_page_signs_a_customer_in_without_a_login_and_stores_who_they_a
     assert "SIGN-IN FAILED" in anon.get("/link/callback", params={"code": "abc", "state": token}).text
     monkeypatch.setattr(get_settings(), "link_client_id", "")
     off = anon.get("/link", params={"t": token})
-    assert off.status_code == 503 and "LINKING IS OFF" in off.text
+    assert off.status_code == 503 and "LOGIN IS OFF" in off.text
 
 
 def test_the_public_address_shows_the_link_page_and_nothing_else(db, link_on):
@@ -254,7 +356,7 @@ def test_the_owner_can_preview_the_link_page_without_setting_linking_up(db):
     try:
         anon.get("/__test/login-preview")
         done = anon.get("/hauling-v2/link-preview").text
-        assert "PREVIEW" in done and "close this browser window" in done and "LINKED" in done and "Boss" in done and "characters/2112000001/portrait" in done and "is-done" in done
-        assert "Preview link page" in anon.get("/hauling-v2/setup").text and "LINKING OFF" in anon.get("/hauling-v2/setup").text
+        assert "PREVIEW" in done and "close this browser window" in done and "LOGGED IN" in done and "Boss" in done and "characters/2112000001/portrait" in done and "is-done" in done
+        assert "Preview login page" in anon.get("/hauling-v2/setup").text and "LOGIN OFF" in anon.get("/hauling-v2/setup").text
     finally:
         app.router.routes[:] = [r for r in app.router.routes if getattr(r, "path", "") != "/__test/login-preview"]
