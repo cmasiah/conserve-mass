@@ -360,3 +360,22 @@ def test_the_owner_can_preview_the_link_page_without_setting_linking_up(db):
         assert "Preview login page" in anon.get("/hauling-v2/setup").text and "LOGIN OFF" in anon.get("/hauling-v2/setup").text
     finally:
         app.router.routes[:] = [r for r in app.router.routes if getattr(r, "path", "") != "/__test/login-preview"]
+
+
+def test_the_login_card_carries_the_eve_banner_and_a_sign_in_button(link_on, db):
+    from types import SimpleNamespace
+
+    from fastapi.testclient import TestClient
+
+    from app.discord_bot import login_card
+    from app.main import app
+    import asyncio
+
+    async def make():
+        return login_card(SimpleNamespace(id=424242))
+    card, view = asyncio.run(make())
+    assert card.title == "LOG IN with EVE Online" and card.url.startswith("https://login.eveonline.com/")
+    assert card.image.url == "https://link.example.test/link/eve-login.png"
+    assert view.children[0].url == card.url and view.children[0].label == "LOG IN with EVE Online"
+    r = TestClient(app).get("/link/eve-login.png")                     # reachable without logging in
+    assert r.status_code == 200 and r.headers["content-type"] == "image/png"

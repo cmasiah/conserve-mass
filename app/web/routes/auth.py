@@ -57,6 +57,12 @@ def start_login(request: Request, profile: str = "courier", clones: int = 0, mor
         on = _groups()
         scopes = sso.scopes_for(profile, bool(clones) or on["clones"], bool(more) or on["more"],
                                 bool(loc) or on["loc"])
+    if profile in sso.CLONE_PROFILES:
+        # What other pages added (Cherry contracts): asked for again so re-linking keeps it.
+        with session_scope() as db:
+            from app.models import EsiToken
+            extra = set(sso.CONTRACT_CHAR_SCOPES) & {s for t in db.scalars(select(EsiToken)) for s in t.scope_set}
+        scopes = scopes + sorted(extra - set(scopes))
     if profile in sso.CLONE_PROFILES and sso.FATIGUE_SCOPE not in scopes:
         with session_scope() as db:
             from app.models import Setting

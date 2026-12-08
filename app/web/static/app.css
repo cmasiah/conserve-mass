@@ -725,3 +725,5 @@ main .tabs.slot-filters .tab-box.tab-solo a { flex: 1; text-align: center; }
 @keyframes fk-rise { 0% { transform: translateY(0); opacity: 0; } 20% { opacity: 1; } 100% { transform: translateY(-9px); opacity: 0; } }
 @keyframes fk-out { 0% { transform: translate(0, 2px); opacity: 0; } 30% { opacity: 1; } 100% { transform: translate(2px, -3px); opacity: 0; } }
 @media (prefers-reduced-motion: reduce) { .nav-ico [class*="fk-"] { animation: none !important; } .nav-ico .fk-b { opacity: 1; } }
+.bg-schem.bg-left { right: auto; left: calc(232px + 2vw); transform: rotate(8deg) scaleX(-1); }
+.nav-mini .bg-schem.bg-left { left: calc(68px + 2vw); }

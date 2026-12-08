@@ -194,6 +194,12 @@ async def find(db: Session, char: Character | None, type_id: int, frm: str, to: 
                           "fatigue": after, "badges": badges, "last": i == len(r.legs) - 1})
         wait_total += hold
         f = max(0.0, after - cooldown)
+    from app.services import kickout
+    for j, lg in zip(out.jumps, r.legs):
+        st = kickout.in_system(db, lg.to.system_id)
+        j["stations"] = st
+        if st["kick"]:
+            j["kick_names"] = list((await kickout.names_for(db, st["kick"])).values())
     out.steps = jump.trip_steps([(f"{a.name} → {b.name}", "loaded", r)])
     fuel = r.fuel
     out.totals = {"jumps": r.jumps, "ly": r.total_ly, "fuel": fuel, "isk": fuel * price, "price": price,

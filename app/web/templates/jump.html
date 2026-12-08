@@ -72,6 +72,7 @@
         <span><i class="k jump"></i>jump</span><span><i class="k gate"></i>stargate</span><span><i class="k gpath"></i>gates to high-sec</span>
         <span><i class="k ring"></i>{{ map.range }} LY range</span>
       </div>
+      {% if not map.schematic %}<div class="jmap-nogates small" style="top:46px">This is a top-down projection. For the in-game map layout, press Download 2D layout in <a href="/hauling-v2/setup#starmap">Setup</a>.</div>{% endif %}
       {% if not map.has_gates %}<div class="jmap-nogates small">Stargate lines need a one-time download in <a href="/hauling-v2/setup#starmap">Setup</a>.</div>{% endif %}
     </div>
     <div class="jsteps">
@@ -117,6 +118,7 @@
           <td class="num">{{ '{:,.0f}'.format(j.fatigue) }} min</td>
           <td class="num">{{ '{:,.1f}'.format(j.cooldown) }} min{% if j.hold %} <i class="hv-pill hv-pill-hold">HOLD {{ '{:,.0f}'.format(j.hold) }} MIN</i>{% endif %}</td>
           <td>{% for b in j.badges %}<i class="hv-pill{{ ' hv-pill-cap' if b in ('NO TETHER', 'KICK-OUT') else ' hv-pill-ok' }}">{{ b }}</i> {% endfor %}</td></tr>
+        {% if j.kick_names %}<tr class="jp-kick"><td></td><td colspan="7"><i class="hv-pill hv-pill-cap">DON'T DOCK</i> {{ j.kick_names | join(' · ') }}<span class="dim"> · {{ 'every station kicks out' if not j.stations.safe else (j.stations.safe ~ ' other station' ~ ('s' if j.stations.safe != 1 else '') ~ ' fine') }}</span></td></tr>{% endif %}
       {% else %}<tr><td colspan="8" class="dim">{{ 'Gates only.' if t.landing else 'Already there.' }}</td></tr>{% endfor %}
       {% if t.landing %}<tr><td class="num">⛩</td><td colspan="7">Then <b>{{ t.gates if t.gates is not none else 'some' }} gate jump{{ 's' if t.gates != 1 }}</b> from {{ t.landing.name }} to {{ found.route.dest.name }} ({{ found.route.landing_why }}).</td></tr>{% endif %}
       </tbody>

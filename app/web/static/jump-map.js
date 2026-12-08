@@ -15,8 +15,8 @@
   const idxOf = new Map(N.map((n, i) => [n.id, i]));
   // Layout: real positions (top-down), or the in-game 2D map's schematic positions once
   // they're downloaded. The choice is remembered in this browser.
-  let layout = 'geo';
-  try { layout = localStorage.getItem('jmap-layout') || 'geo'; } catch (e) { /* private mode */ }
+  let layout = 'schematic';                        // the in-game 2D map, like the game shows it
+  try { layout = localStorage.getItem('jmap-layout2') || 'schematic'; } catch (e) { /* private mode */ }
   const SCHEMATIC = !!D.schematic && layout === 'schematic';
   if (SCHEMATIC) N.forEach(n => { n.x = n.sx; n.y = n.sy; });
   N.forEach(n => { n.ox = n.x; n.oy = n.y; });
@@ -314,7 +314,7 @@
     b.textContent = SCHEMATIC ? '3D' : '2D';
     b.title = SCHEMATIC ? 'Real positions (jump distances to scale)' : 'In-game 2D map layout';
     b.addEventListener('click', () => {
-      try { localStorage.setItem('jmap-layout', SCHEMATIC ? 'geo' : 'schematic'); } catch (e) { /* ignore */ }
+      try { localStorage.setItem('jmap-layout2', SCHEMATIC ? 'geo' : 'schematic'); } catch (e) { /* ignore */ }
       location.reload();
     });
     tools && tools.appendChild(b);

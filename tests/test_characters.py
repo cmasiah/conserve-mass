@@ -501,3 +501,17 @@ def test_tracking_switch_can_be_flipped_in_place_without_a_redirect(client, seed
     assert r.status_code == 200 and r.json() == {"ok": True}
     seeded.expire_all()
     assert seeded.get(Character, cid).track_skills is False
+
+
+def test_scopes_other_pages_added_show_on_the_characters_page(seeded):
+    from app.esi.sso import FAT_OK_KEY, FATIGUE_SCOPE
+    from app.models import Character, JumpPilot, Setting
+    from app.services import characters as cs
+    ch = seeded.scalars(__import__("sqlalchemy").select(Character)).first()
+    seeded.add(JumpPilot(character_id=ch.character_id))
+    seeded.merge(Setting(key=FAT_OK_KEY, value="1"))
+    ch.token.scopes = ch.token.scopes + " " + FATIGUE_SCOPE + " esi-search.search_structures.v1"
+    seeded.commit()
+    ss = cs.scope_summary(ch)
+    assert (FATIGUE_SCOPE, cs.SCOPE_FEATURES[FATIGUE_SCOPE]) in ss["granted"]          # a JF pilot's fatigue counts
+    assert ("esi-search.search_structures.v1", "Granted on another page") in ss["extra"]

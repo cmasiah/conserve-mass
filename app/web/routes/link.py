@@ -31,6 +31,16 @@ def start(request: Request, t: str = ""):
     return RedirectResponse(linking.authorize_url(t), status_code=303)
 
 
+@router.get("/eve-login.png")
+def banner():
+    """The LOG IN with EVE Online banner the Discord bot shows (the bot can only show images
+    it can reach, and only /link is reachable from outside)."""
+    from pathlib import Path
+    from fastapi.responses import FileResponse
+    return FileResponse(Path(__file__).resolve().parents[1] / "static" / "eve-login.png", media_type="image/png",
+                        headers={"Cache-Control": "public, max-age=86400"})
+
+
 @router.get("/callback")
 async def callback(request: Request, code: str = "", state: str = "", db: Session = Depends(get_db)):
     who = linking.read_token(state)
