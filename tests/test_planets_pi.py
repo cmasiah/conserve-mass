@@ -45,3 +45,23 @@ def test_planets_show_what_each_colony_is_doing(client, db):
     for name, url in (("planets", "/industry/pi"), ("jobs", "/industry/jobs"), ("slots", "/industry/slots"), ("market", "/industry/market"), ("wallet", "/wallet")):
         r = client.get(url)
         assert r.status_code == 200, (name, r.status_code)
+
+
+def test_factories_are_grouped_by_schematic_and_names_are_fetched(db, monkeypatch):
+    import asyncio
+    from app.services import pi
+    db.add(PiColony(character_id=1, planet_id=9, planet_type="gas", solar_system_id=1, upgrade_level=5, num_pins=3,
+                    pins=json.dumps([{"pin_id": i, "type_id": 5, "schematic_id": 124} for i in range(3)] +
+                                    [{"pin_id": 9, "type_id": 5, "schematic_id": 66}])))
+    db.commit()
+    assert pi.missing_schematics(db) == {66, 124}
+    got = []
+
+    async def fake_get(path, **_kw):
+        got.append(path)
+        return {"schematic_name": {"/universe/schematics/124": "Oxygen", "/universe/schematics/66": "Coolant"}[path], "cycle_time": 3600}
+    monkeypatch.setattr(pi.esi, "get", fake_get)
+    asyncio.run(pi.resolve_schematics(db, pi.missing_schematics(db)))
+    assert not pi.missing_schematics(db) and len(got) == 2
+    col = pi.colonies(db, utcnow())[1][0]
+    assert [(g["name"], g["n"]) for g in col["fac_groups"]] == [("Coolant", 1), ("Oxygen", 3)]

@@ -70,8 +70,8 @@
             <div class="pi-ex st-{{ e.state }}"><span class="pi-prod">{{ e.product }}</span><span class="pi-m">{{ e.heads }}× {{ '{:,.0f}'.format(e.per_hour) }}/h</span>
               <span class="pi-bar"><i style="width: {{ e.pct }}%"></i></span><span class="pi-t">{{ left(e.end, now, e.state) }}</span></div>
             {% else %}<span class="pill-s warn">NO EXTRACTOR</span>{% endfor %}</td>
-          <td data-v="{{ c.factories | length }}">{% for f in c.factories %}
-            <div class="pi-fac"><i class="dot {{ 'on' if f.running else ('off' if f.known else '') }}"></i><span>{{ f.name }}</span>{% if f.known and not f.running %}<small class="warn">IDLE</small>{% endif %}</div>
+          <td data-v="{{ c.factories | length }}">{% for g in c.fac_groups %}
+            <div class="pi-fac"><i class="dot {{ 'on' if g.running else ('off' if g.idle else '') }}"></i><span class="{{ '' if g.name else 'dim' }}">{{ g.name or 'Name loading' }}</span>{% if g.n > 1 %}<b class="pi-n">×{{ g.n }}</b>{% endif %}{% if g.idle %}<small class="warn">{{ g.idle }} IDLE</small>{% endif %}</div>
             {% else %}<span class="dim">—</span>{% endfor %}</td>
           <td data-v="{{ (c.storage | map(attribute='pct') | max) if c.storage else 0 }}">{% for s in c.storage %}{% if s.kind != 'command' or s.used %}
             <div class="pi-st"><span class="pi-k">{{ s.kind }}</span><span class="pi-bar {{ 'full' if s.pct >= 90 else ('mid' if s.pct >= 60) }}"><i style="width: {{ s.pct }}%"></i></span><span class="pi-t">{{ s.pct }}%</span>

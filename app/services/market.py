@@ -361,3 +361,6 @@ async def sync_planets() -> None:
             except (esi.EsiError, esi.NoValidToken) as e:
                 log.warning("Planet sync failed for %s: %s", cid, e)
                 db.commit()
+        # Factory names: also for colonies ESI didn't resend (unchanged since the last sync).
+        from app.services import pi
+        await pi.resolve_schematics(db, pi.schematic_ids(db))

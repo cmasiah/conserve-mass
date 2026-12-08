@@ -695,9 +695,33 @@ main .tabs.slot-filters .tab-box.tab-solo a { flex: 1; text-align: center; }
 
 /* A faint schematic of a random capital hull, drifting behind every page (base.html). It sits
    over the page backgrounds with a screen blend, so it only lifts dark areas and never blocks clicks. */
-.bg-schem { position: fixed; right: -6vw; bottom: -8vh; width: min(62vw, 980px); aspect-ratio: 1 / 1; z-index: 1; pointer-events: none;
-  opacity: .07; mix-blend-mode: screen; transform: rotate(-8deg); animation: bg-schem-in 1.2s ease-out both; }
+.bg-schem { position: fixed; right: 4vw; bottom: 7vh; width: min(58vw, 920px); aspect-ratio: 1 / 1; z-index: 1; pointer-events: none;
+  opacity: 0; mix-blend-mode: screen; transform: rotate(-8deg); transition: opacity 1.2s ease-out; }
+.bg-schem.on { opacity: .09; }
 .bg-schem svg { display: block; width: 100%; height: 100%; }
-@keyframes bg-schem-in { from { opacity: 0; } to { opacity: .07; } }
 @media (max-width: 900px), print { .bg-schem { display: none; } }
-@media (prefers-reduced-motion: reduce) { .bg-schem { animation: none; } }
+@media (prefers-reduced-motion: reduce) { .bg-schem { transition: none; } }
+
+/* Invention (meshing gears), Jobs (press and conveyor), Slots (robot arm welding). */
+.nav-ico .ic-g1 { animation: jb-turn 3s linear infinite; }
+.nav-ico .ic-g2 { animation: jb-turn 3s linear infinite reverse; }
+.nav-ico .jp-st { animation: jp-stamp 1.6s ease-in-out infinite; }
+.nav-ico .jp-sp { animation: jp-spark 1.6s linear infinite; opacity: 0; }
+.nav-ico .jp-bx { animation: jp-belt 2s linear infinite; }
+@keyframes jp-stamp { 0%, 40%, 100% { transform: translateY(0); } 55%, 65% { transform: translateY(5px); } }
+@keyframes jp-spark { 0%, 50%, 100% { opacity: 0; } 58% { opacity: 1; } 72% { opacity: 0; } }
+@keyframes jp-belt { 0% { transform: translateX(-7px); opacity: 0; } 15%, 85% { opacity: 1; } 100% { transform: translateX(7px); opacity: 0; } }
+.nav-ico .sl-arm { transform-box: view-box; transform-origin: 7px 19px; animation: sl-swing 2.4s ease-in-out infinite; }
+.nav-ico .sl-fl { animation: sl-flash 1.2s linear infinite; opacity: 0; }
+@keyframes sl-swing { 0%, 100% { transform: rotate(-25deg); } 50% { transform: rotate(25deg); } }
+@keyframes sl-flash { 0%, 40%, 100% { opacity: 0; } 50%, 60% { opacity: 1; } }
+@media (prefers-reduced-motion: reduce) { .nav-ico [class*="ic-"], .nav-ico [class*="jp-"], .nav-ico [class*="sl-"] { animation: none !important; } .nav-ico .jp-sp, .nav-ico .sl-fl { opacity: 0; } .nav-ico .jp-bx { opacity: 1; } }
+
+/* Invention: a conical flask bubbling, with bubbles rising out of the neck. */
+.nav-ico .fk-b { animation: fk-rise 1.8s ease-in infinite; opacity: 0; }
+.nav-ico .fk-b2 { animation-delay: .6s; } .nav-ico .fk-b3 { animation-delay: 1.2s; }
+.nav-ico .fk-o { animation: fk-out 1.8s ease-out infinite; opacity: 0; }
+.nav-ico .fk-o2 { animation-delay: .9s; }
+@keyframes fk-rise { 0% { transform: translateY(0); opacity: 0; } 20% { opacity: 1; } 100% { transform: translateY(-9px); opacity: 0; } }
+@keyframes fk-out { 0% { transform: translate(0, 2px); opacity: 0; } 30% { opacity: 1; } 100% { transform: translate(2px, -3px); opacity: 0; } }
+@media (prefers-reduced-motion: reduce) { .nav-ico [class*="fk-"] { animation: none !important; } .nav-ico .fk-b { opacity: 1; } }
