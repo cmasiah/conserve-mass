@@ -1,0 +1,17 @@
+/* Ship schematics (partials/schematic.html). Every rule lives under .ore-hud. */
+.ore-hud .schem { position: relative; margin: 0; aspect-ratio: 1 / 1; border: 1px solid var(--line); border-radius: 2px; overflow: hidden; }
+.ore-hud .schem svg { display: block; width: 100%; height: 100%; }
+.ore-hud .schem-blue { background-color: #13233d;
+  background-image: linear-gradient(rgba(150, 190, 255, .09) 1px, transparent 1px), linear-gradient(90deg, rgba(150, 190, 255, .09) 1px, transparent 1px),
+    linear-gradient(rgba(150, 190, 255, .045) 1px, transparent 1px), linear-gradient(90deg, rgba(150, 190, 255, .045) 1px, transparent 1px);
+  background-size: 64px 64px, 64px 64px, 16px 16px, 16px 16px; }
+.ore-hud .schem-amber { background-color: #0b0c0e;
+  background-image: linear-gradient(rgba(245, 158, 11, .08) 1px, transparent 1px), linear-gradient(90deg, rgba(245, 158, 11, .08) 1px, transparent 1px),
+    linear-gradient(rgba(245, 158, 11, .035) 1px, transparent 1px), linear-gradient(90deg, rgba(245, 158, 11, .035) 1px, transparent 1px);
+  background-size: 64px 64px, 64px 64px, 16px 16px, 16px 16px; }
+.ore-hud .schem figcaption { position: absolute; left: .7rem; right: .7rem; bottom: .55rem; display: flex; justify-content: space-between; gap: .6rem;
+  font: 600 .72rem "Rajdhani", sans-serif; letter-spacing: .14em; text-transform: uppercase; white-space: nowrap; pointer-events: none; }
+.ore-hud .schem-blue figcaption { color: rgba(220, 235, 255, .7); }
+.ore-hud .schem-amber figcaption { color: rgba(245, 158, 11, .75); }
+.ore-hud .schem-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); gap: 1rem; }
+.ore-hud .schem-sec h2 { margin: 1.4rem 0 .7rem; }
