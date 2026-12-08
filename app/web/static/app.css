@@ -645,3 +645,10 @@ main .tabs.slot-filters .tab-box.tab-solo a { flex: 1; text-align: center; }
 @keyframes hx-pulse { 0%, 100% { opacity: .25; } 50% { opacity: 1; } }
 @keyframes hx-flow { to { stroke-dashoffset: -6; } }
 @media (prefers-reduced-motion: reduce) { .nav-ico [class*="hx-"] { animation: none !important; } }
+
+/* Cherry Orchard's icon: a cherry pair swinging from its stem, with one petal drifting down. */
+.nav-ico .ch-sway { transform-box: view-box; transform-origin: 12px 4px; animation: ch-sway 3.4s ease-in-out infinite; }
+.nav-ico .ch-fall { animation: ch-fall 4s ease-in infinite; }
+@keyframes ch-sway { 0%, 100% { transform: rotate(-5deg); } 50% { transform: rotate(5deg); } }
+@keyframes ch-fall { 0% { transform: translate(0, 0) rotate(0); opacity: 0; } 15% { opacity: 1; } 100% { transform: translate(-5px, 17px) rotate(200deg); opacity: 0; } }
+@media (prefers-reduced-motion: reduce) { .nav-ico .ch-sway, .nav-ico .ch-fall { animation: none !important; } }
