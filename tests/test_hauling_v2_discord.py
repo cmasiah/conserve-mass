@@ -374,8 +374,17 @@ def test_the_login_card_carries_the_eve_banner_and_a_sign_in_button(link_on, db)
     async def make():
         return login_card(SimpleNamespace(id=424242))
     card, view = asyncio.run(make())
-    assert card.title == "LOG IN with EVE Online" and card.url.startswith("https://login.eveonline.com/")
-    assert card.image.url == "https://link.example.test/link/eve-login.png"
-    assert view.children[0].url == card.url and view.children[0].label == "LOG IN with EVE Online"
-    r = TestClient(app).get("/link/eve-login.png")                     # reachable without logging in
-    assert r.status_code == 200 and r.headers["content-type"] == "image/png"
+    assert card.image.url == "https://link.example.test/link/card.png?u=424242&a="
+    assert "15 minutes" in card.description and "/login again" in card.description
+    assert view.children[0].url.startswith("https://login.eveonline.com/") and view.children[0].label == "LOG IN with EVE Online"
+    from app.services.hauling_v2 import login_card as lc
+
+    async def no_net(u, a):
+        return lc.render(None)
+    import pytest
+    mp = pytest.MonkeyPatch()
+    mp.setattr(lc, "card", no_net)
+    r = TestClient(app).get("/link/card.png?u=424242&a=")                # reachable without logging in
+    assert r.status_code == 200 and r.headers["content-type"] == "image/png" and r.content[:4] == b"\x89PNG"
+    assert TestClient(app).get("/link/card.png?u=1&a=../x").status_code == 404
+    mp.undo()

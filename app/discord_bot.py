@@ -306,21 +306,25 @@ LINK_TEXT = ("Press the button. It opens **EVE Online's own sign-in page** (logi
              "The button works for {minutes} minutes. Wrong character? Run /login again and sign in with the right one.")
 
 def login_card(user) -> tuple | None:
-    """The private "log in" message: EVE's LOG IN banner and a button to EVE's own sign-in.
-    Discord buttons can't be pictures, so the banner sits in the card and the title and button
-    both open the sign-in. None when login isn't set up."""
+    """The private "log in" message: a picture of their Discord avatar linked to the corp
+    (CONSERVE MASS · JUMP FREIGHT · FOUNTAIN · YOU MUST LOG IN), the 15-minute note, and the
+    button to EVE's own sign-in. None when login isn't set up."""
     from app.services.hauling_v2 import linking
     url = linking.login_url(user.id, str(user))
     if not url:
         return None
-    card = discord.Embed(title="LOG IN with EVE Online", url=url, description=LINK_TEXT.format(minutes=linking.LINK_MINUTES),
-                         color=0xF1C40F)
+    card = discord.Embed(description=LINK_FOOT.format(minutes=linking.LINK_MINUTES), color=0x10B981)
     root = get_settings().link_root
     if root.startswith("https://"):
-        card.set_image(url=f"{root}/link/eve-login.png")
+        av = getattr(user, "avatar", None)
+        key = getattr(av, "key", "") or ""
+        card.set_image(url=f"{root}/link/card.png?u={user.id}&a={key}")
     view = discord.ui.View()
     view.add_item(discord.ui.Button(style=discord.ButtonStyle.link, label="LOG IN with EVE Online", url=url))
     return card, view
+
+
+LINK_FOOT = ("The link works for {minutes} minutes. Wrong character? Run /login again and sign in with the right one.")
 
 
 COURIER_TO = "Conserve Mass"        # who the courier contract goes to: never changes

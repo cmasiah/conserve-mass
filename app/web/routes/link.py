@@ -41,6 +41,18 @@ def banner():
                         headers={"Cache-Control": "public, max-age=86400"})
 
 
+@router.get("/card.png")
+async def login_picture(u: str = "", a: str = ""):
+    """The picture on the bot's login message (the person's Discord avatar linked to the corp).
+    Public like the rest of /link, since Discord has to fetch it."""
+    from fastapi import HTTPException
+    from fastapi.responses import Response
+    from app.services.hauling_v2 import login_card
+    if not login_card.valid(u, a):
+        raise HTTPException(404)
+    return Response(await login_card.card(u, a), media_type="image/png", headers={"Cache-Control": "public, max-age=3600"})
+
+
 @router.get("/callback")
 async def callback(request: Request, code: str = "", state: str = "", db: Session = Depends(get_db)):
     who = linking.read_token(state)

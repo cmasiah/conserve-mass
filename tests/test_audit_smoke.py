@@ -13,7 +13,7 @@ from tests.test_haul_plan import _world
 
 PUBLIC = {"/healthz", "/login", "/auth/login", "/auth/callback", "/logout",
           "/link", "/link/start", "/link/callback",       # the customer link page (Hauling v2)
-          "/link/eve-login.png"}                          # the LOG IN banner the Discord bot shows
+          "/link/eve-login.png", "/link/card.png"}                          # the LOG IN banner the Discord bot shows
 
 
 # ------------------------------------------------------------------ startup
