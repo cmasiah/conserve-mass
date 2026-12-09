@@ -37,41 +37,11 @@
   };
   const routeNodes = () => { const r = N.filter(n => n.on); return r.length ? r : N; };
 
-  // ---- de-clutter: push systems apart until names fit (wider than tall), but keep each
-  // one pulled toward where it really is.
+  // Positions are drawn exactly as CCP gives them (no nudging), so the map matches the game:
+  // in 3D the distances are true light-years, in 2D it is the in-game map. Names that would
+  // overlap are simply not shown (the route's own names always are).
   const k0 = fitView(routeNodes()).k;
-  const REF = k0 * 1.8;                 // zoom at which labels must not overlap
-  const DX = 92 / REF, DY = 40 / REF;   // space a label needs, in map units
-  (function relax(iters) {
-    for (let it = 0; it < iters; it++) {
-      const grid = new Map();
-      const cell = (x, y) => Math.floor(x / DX) + ',' + Math.floor(y / DY);
-      N.forEach((n, i) => { const c = cell(n.x, n.y); (grid.get(c) || grid.set(c, []).get(c)).push(i); });
-      let moved = 0;
-      N.forEach((a, i) => {
-        const gx = Math.floor(a.x / DX), gy = Math.floor(a.y / DY);
-        for (let dx = -1; dx <= 1; dx++) for (let dy = -1; dy <= 1; dy++) {
-          const list = grid.get((gx + dx) + ',' + (gy + dy));
-          if (!list) continue;
-          for (const j of list) {
-            if (j <= i) continue;
-            const b = N[j];
-            let vx = b.x - a.x, vy = b.y - a.y;
-            const ex = Math.abs(vx) / DX, ey = Math.abs(vy) / DY;  // elliptical distance
-            const d = Math.hypot(ex, ey);
-            if (d >= 1) continue;
-            if (d < 1e-6) { vx = (Math.random() - 0.5) * DX; vy = (Math.random() - 0.5) * DY; }
-            const len = Math.hypot(vx / DX, vy / DY) || 1;
-            const push = (1 - d) / 2;
-            const ux = (vx / DX) / len * DX * push, uy = (vy / DY) / len * DY * push;
-            a.x -= ux; a.y -= uy; b.x += ux; b.y += uy; moved++;
-          }
-        }
-      });
-      N.forEach(n => { n.x += (n.ox - n.x) * 0.03; n.y += (n.oy - n.y) * 0.03; });
-      if (!moved) break;
-    }
-  })(90);
+  const REF = k0 * 1.8;
 
   // ---- build the drawing once; update() only moves things.
   const el = (tag, attrs, parent) => {
@@ -135,7 +105,7 @@
   const nodeEls = N.map((n, i) => {
     const role = roles.get(i);
     const g = el('g', { class: 'jm-node ' + (role ? 'on ' + role : 'off') }, L.nodes);
-    const shape = role ? el('circle', {}, g) : el('polygon', {}, g);
+    const shape = el('circle', {}, g);
     el('title', {}, g).textContent = `${n.n} (${n.s.toFixed(1)})${n.rn ? ' · ' + n.rn : ''}`;
     const t = el('text', { class: 'jm-label' + (role ? ' on' : '') }, L.labels);
     t.textContent = n.n + ' ';
@@ -174,17 +144,24 @@
       j.t.setAttribute('x', (mx + cx) / 2 - dy / len * off);
       j.t.setAttribute('y', (my + cy) / 2 + dx / len * off + 4);
     }
-    N.forEach((n, i) => {
-      const e = nodeEls[i], x = sx(n), y = sy(n);
-      if (e.role) {
-        e.shape.setAttribute('cx', x); e.shape.setAttribute('cy', y);
-        e.shape.setAttribute('r', e.role === 'mid' ? h + 1.5 : h + 3);
-      } else {
-        e.shape.setAttribute('points', `${x},${y - h} ${x + h},${y} ${x},${y + h} ${x - h},${y}`);
-      }
-      e.t.setAttribute('x', x); e.t.setAttribute('y', y + h + 13);
-      e.t.style.display = (showLabels || e.role) ? '' : 'none';
-    });
+    const placed = [];                                  // label boxes already shown, screen space
+    const fits = (x, y, w) => {
+      const box = [x - w / 2, y - 7, x + w / 2, y + 7];
+      if (box[2] < 0 || box[0] > W || box[3] < 0 || box[1] > H) return false;
+      for (const p of placed) if (box[0] < p[2] && box[2] > p[0] && box[1] < p[3] && box[3] > p[1]) return false;
+      placed.push(box); return true;
+    };
+    const order = N.map((n, i) => i).sort((i, j) => (nodeEls[j].role ? 1 : 0) - (nodeEls[i].role ? 1 : 0));
+    for (const i of order) {
+      const n = N[i], e = nodeEls[i], x = sx(n), y = sy(n);
+      e.shape.setAttribute('cx', x); e.shape.setAttribute('cy', y);
+      e.shape.setAttribute('r', e.role ? (e.role === 'mid' ? h + 1.5 : h + 3) : Math.max(1.4, h * 0.45));
+      const ly = y + (e.role ? h + 13 : h + 9);
+      e.t.setAttribute('x', x); e.t.setAttribute('y', ly);
+      const w = (n.n.length + 4) * (e.role ? 7.2 : 6);
+      const show = e.role ? (fits(x, ly - 4, w), true) : (showLabels && fits(x, ly - 4, w));
+      e.t.style.display = show ? '' : 'none';
+    }
     if (active >= 0) placeRing();
   }
 
@@ -197,8 +174,7 @@
     const a = N[idxOf.get(st.from_id)];
     ring.style.display = '';
     ring.setAttribute('cx', sx(a)); ring.setAttribute('cy', sy(a));
-    // Range ring around where this jump starts. Map units are LY, but systems were nudged
-    // apart a little, so treat it as a guide.
+    // Range ring around where this jump starts: map units are true light-years in 3D.
     ring.setAttribute('r', D.range * view.k);
   }
   function setStep(i) {
