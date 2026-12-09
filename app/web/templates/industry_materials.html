@@ -101,7 +101,7 @@ An item in several stockpiles shows all together; open it to set each one">Min /
         <svg class="fold-chev" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 6l6 6-6 6"/></svg>
         <span class="fold-title">{{ group }}</span><span class="pill small fold-n">{{ lines | length }}</span>
         <span class="fold-isk {{ 'hot' if share >= 0.25 }}" data-tip="{{ (share * 100) | round(1) }}% of everything listed">
-          <span class="fi-bar"><span style="width:{{ (gv / top * 100) if top else 0 }}%"></span></span>
+          <span class="fi-bar"><span style="width:{{ (gv / top * 100) if top else 0 }}%"></span></span><span class="fi-pct">{{ (share * 100) | round(0) | int }}%</span>
           <strong>{{ gv | isk }}</strong></span>
         {% set short = lines | selectattr('short') | list %}{% set over = lines | selectattr('excess') | list %}
         <span class="fold-flags">{% if short %}<span class="pill warn small shop-only">{{ short | length }} below min</span>{% endif %}

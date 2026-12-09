@@ -114,3 +114,13 @@
 .ore-hud .ore-preset[aria-pressed="true"] { border-color: var(--amber); color: var(--amber); }
 .ore-hud .chip-dim, .ore-hud .ore-chip.dim { border-color: var(--line); color: var(--steel); }
 @media (max-width: 1500px) { .ore-hud .inv-cols { grid-template-columns: 1fr; } }
+
+/* A set of exclusive choices: one joined control with a small label, the chosen one filled. */
+.ore-hud .ore-seg { display: inline-flex; align-items: stretch; border: 1px solid var(--line); border-radius: 2px; background: var(--canvas); overflow: hidden; }
+.ore-hud .ore-seg-l { display: flex; align-items: center; padding: 0 .55rem; font: 600 .7rem "Rajdhani", sans-serif; letter-spacing: .12em; text-transform: uppercase;
+  color: var(--steel); background: var(--panel); border-right: 1px solid var(--line); }
+.ore-hud .ore-seg-b { display: flex; align-items: center; padding: .32rem .7rem; font: 600 .8rem "Rajdhani", sans-serif; letter-spacing: .08em; text-transform: uppercase;
+  color: var(--bone); text-decoration: none; border-left: 1px solid var(--line); }
+.ore-hud .ore-seg-l + .ore-seg-b { border-left: 0; }
+.ore-hud .ore-seg-b:hover { color: var(--amber); }
+.ore-hud .ore-seg-b[aria-pressed="true"] { background: var(--amber); color: #0b0c0e; }
