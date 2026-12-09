@@ -28,3 +28,18 @@ def test_accepted_and_expiring_contracts_each_send_one_dm(db):
     notes = {n.kind: n for n in db.scalars(select(Notification))}
     assert "Corp Mate" in notes["char_accepted"].body and "250" in notes["char_accepted"].body
     assert "to **Corp Mate**" in notes["char_expiring"].body and "up 5 days" in notes["char_expiring"].body
+
+
+def test_the_accepted_dm_lists_the_items(db):
+    db.add(EntityName(entity_id=2112000099, name="Corp Mate", category="character"))
+    db.commit()
+    owners = {2112000001: "Aldois"}
+    char_contracts.evaluate(db, [_row(4, "outstanding")], owners)
+    rows = [_row(4, "finished", acceptor_id=2112000099)]
+    assert [r["contract_id"] for r in char_contracts.accepting(db, rows)] == [4]
+    text = char_contracts.items_text(
+        [{"type_id": 1, "quantity": 2, "is_included": True}, {"type_id": 2, "quantity": 5000, "is_included": False}],
+        {1: "Nomad", 2: "Tritanium"})
+    assert char_contracts.evaluate(db, rows, owners, items={4: text}) == 1
+    body = db.scalars(select(Notification).where(Notification.kind == "char_accepted")).one().body
+    assert "**Items:**\n• 2 × Nomad" in body and "**In return:**\n• 5,000 × Tritanium" in body
