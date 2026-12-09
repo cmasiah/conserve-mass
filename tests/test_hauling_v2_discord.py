@@ -357,7 +357,7 @@ def test_the_owner_can_preview_the_link_page_without_setting_linking_up(db):
         anon.get("/__test/login-preview")
         done = anon.get("/hauling-v2/link-preview").text
         assert "PREVIEW" in done and "close this browser window" in done and "LOGGED IN" in done and "Boss" in done and "characters/2112000001/portrait" in done and "is-done" in done
-        assert "Preview login page" in anon.get("/hauling-v2/setup").text and "LOGIN OFF" in anon.get("/hauling-v2/setup").text
+        assert "Preview login page" in anon.get("/hauling-v2/setup").text and "LOGIN NOT SET UP" in anon.get("/hauling-v2/setup").text
     finally:
         app.router.routes[:] = [r for r in app.router.routes if getattr(r, "path", "") != "/__test/login-preview"]
 
@@ -374,8 +374,37 @@ def test_the_login_card_carries_the_eve_banner_and_a_sign_in_button(link_on, db)
     async def make():
         return login_card(SimpleNamespace(id=424242))
     card, view = asyncio.run(make())
-    assert card.title == "LOG IN with EVE Online" and card.url.startswith("https://login.eveonline.com/")
-    assert card.image.url == "https://link.example.test/link/eve-login.png"
-    assert view.children[0].url == card.url and view.children[0].label == "LOG IN with EVE Online"
-    r = TestClient(app).get("/link/eve-login.png")                     # reachable without logging in
-    assert r.status_code == 200 and r.headers["content-type"] == "image/png"
+    assert card.image.url == "https://link.example.test/link/card.png?u=424242&a="
+    assert "15 minutes" in card.description and "/login again" in card.description
+    assert view.children[0].url.startswith("https://login.eveonline.com/") and view.children[0].label == "LOG IN with EVE Online"
+    from app.services.hauling_v2 import login_card as lc
+
+    async def no_net(u, a):
+        return lc.render(None)
+    import pytest
+    mp = pytest.MonkeyPatch()
+    mp.setattr(lc, "card", no_net)
+    r = TestClient(app).get("/link/card.png?u=424242&a=")                # reachable without logging in
+    assert r.status_code == 200 and r.headers["content-type"] == "image/png" and r.content[:4] == b"\x89PNG"
+    assert TestClient(app).get("/link/card.png?u=1&a=../x").status_code == 404
+    mp.undo()
+
+
+def test_lifting_a_block_clears_its_message_and_login_can_be_switched_off(link_on, served):  # noqa: F811
+    from app.models import HaulDiscordUser
+    db = served
+    customers.set_discord_block(db, 555, True, "Go away")
+    assert customers.quote_block(db, discord_user_id=555) == "Go away"
+    customers.set_discord_block(db, 555, False, "Go away")              # the Lift button sends the old message along
+    assert db.get(HaulDiscordUser, 555).block_message is None and customers.quote_block(db, discord_user_id=555) is None
+    db.commit()
+    # login off: no login link, /link refuses, and a stranger gets the 'paused' reply
+    from app.models import Setting
+    db.merge(Setting(key=linking.PAUSED_KEY, value="1"))
+    db.commit()
+    assert linking.login_url(424242, "x") is None and not linking.ready()
+    no = dq.may_ask(db, 777777, is_owner=False, public=True, link_ready=linking.ready())
+    assert no.outcome == dq.CLOSED and "new customers" in no.text
+    db.merge(Setting(key=linking.PAUSED_KEY, value="0"))
+    db.commit()
+    assert linking.ready()

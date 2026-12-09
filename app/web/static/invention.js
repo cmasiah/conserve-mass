@@ -6,7 +6,10 @@
   const main = document.getElementById('inv-main');
   const crumb = document.getElementById('inv-crumb');
   const root = document.querySelector('.ore-hud');
-  const seq = {};                                   // one counter per target: a slow lookup doesn't block the rest
+  const seq = {};
+  let leaving = false;
+  window.addEventListener('pagehide', () => { leaving = true; });
+  window.addEventListener('pageshow', () => { leaving = false; });                                   // one counter per target: a slow lookup doesn't block the rest
 
   // ---------- loading a panel
   async function load(url, targetSel) {
@@ -19,13 +22,27 @@
     if (small) el.innerHTML = '<span class="inv-wait">Searching the nearest NPC markets…</span>';
     let html;
     try {
-      const r = await fetch(url, { headers: { 'X-Requested-With': 'fetch' }, credentials: 'same-origin' });
-      if (!r.ok) throw new Error('HTTP ' + r.status);
-      html = await r.text();
+      // A dropped connection (a browser cancelling a request while the page settles, or the
+      // app restarting) is retried quietly twice before anything is shown.
+      for (let attempt = 0; ; attempt++) {
+        try {
+          const r = await fetch(url, { headers: { 'X-Requested-With': 'fetch' }, credentials: 'same-origin' });
+          if (!r.ok && r.status >= 500 && attempt < 2) throw new TypeError('HTTP ' + r.status);
+          if (!r.ok) throw new Error('HTTP ' + r.status);
+          html = await r.text();
+          break;
+        } catch (e) {
+          if (!(e instanceof TypeError) || attempt >= 2 || leaving) throw e;
+          await new Promise(res => setTimeout(res, attempt ? 1500 : 500));
+          if (n !== seq[key]) return;
+        }
+      }
     } catch (err) {
-      if (n !== seq[key]) return;
+      if (n !== seq[key] || leaving) return;
       el.classList.remove('is-loading');
-      el.innerHTML = '<span class="inv-err">Couldn’t load this (' + err.message + '). Try again in a moment.</span>';
+      el.innerHTML = '<span class="inv-err">Couldn’t load this (' + err.message + '). <button type="button" class="ore-preset small" data-retry>Try again</button></span>';
+      const again = el.querySelector('[data-retry]');
+      if (again) again.addEventListener('click', ev => { ev.stopPropagation(); load(url, key); });
       return;
     }
     if (n !== seq[key]) return;                     // a newer request for the same place is already running

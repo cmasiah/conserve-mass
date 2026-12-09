@@ -156,7 +156,7 @@ class ConserveMassBot(discord.Client):
             from app.services.hauling_v2 import discord_quotes as dq
             cfg = get_settings()
             who = dict(discord_user_id=interaction.user.id, is_owner=owner_only(interaction),
-                       public=cfg.discord_freight_public, link_ready=cfg.link_ready)
+                       public=cfg.discord_freight_public, link_ready=__import__("app.services.hauling_v2.linking", fromlist=["ready"]).ready())
 
             def allowed():
                 with session_scope() as db:
@@ -218,6 +218,17 @@ class ConserveMassBot(discord.Client):
         @inst
         async def freight_cmd(interaction: discord.Interaction, pickup_system: str, destination: str,
                               volume: str, collateral: str) -> None:
+            await run_quote(interaction, "courier", pickup_system, destination, volume, collateral)
+
+        @self.tree.command(name="quote", description="Same as /freight: price a courier")
+        @app_commands.describe(pickup_system="Fountain system to pick up in", destination="Fountain system to deliver to",
+                               volume="m³, up to 340,000 (340,000 · 340,000.00 · 340k)",
+                               collateral="ISK (123,345,678.00 · 123m · 12b). No fee up to 5b")
+        @app_commands.autocomplete(pickup_system=systems, destination=systems)
+        @ctx
+        @inst
+        async def quote_cmd(interaction: discord.Interaction, pickup_system: str, destination: str,
+                            volume: str, collateral: str) -> None:
             await run_quote(interaction, "courier", pickup_system, destination, volume, collateral)
 
         @self.tree.command(name="freight_bulk", description="Price a bulk haul: pickup, destination, then volume or a Janice link")
@@ -295,21 +306,25 @@ LINK_TEXT = ("Press the button. It opens **EVE Online's own sign-in page** (logi
              "The button works for {minutes} minutes. Wrong character? Run /login again and sign in with the right one.")
 
 def login_card(user) -> tuple | None:
-    """The private "log in" message: EVE's LOG IN banner and a button to EVE's own sign-in.
-    Discord buttons can't be pictures, so the banner sits in the card and the title and button
-    both open the sign-in. None when login isn't set up."""
+    """The private "log in" message: a picture of their Discord avatar linked to the corp
+    (CONSERVE MASS · JUMP FREIGHT · FOUNTAIN · YOU MUST LOG IN), the 15-minute note, and the
+    button to EVE's own sign-in. None when login isn't set up."""
     from app.services.hauling_v2 import linking
     url = linking.login_url(user.id, str(user))
     if not url:
         return None
-    card = discord.Embed(title="LOG IN with EVE Online", url=url, description=LINK_TEXT.format(minutes=linking.LINK_MINUTES),
-                         color=0xF1C40F)
+    card = discord.Embed(description=LINK_FOOT.format(minutes=linking.LINK_MINUTES), color=0x10B981)
     root = get_settings().link_root
     if root.startswith("https://"):
-        card.set_image(url=f"{root}/link/eve-login.png")
+        av = getattr(user, "avatar", None)
+        key = getattr(av, "key", "") or ""
+        card.set_image(url=f"{root}/link/card.png?u={user.id}&a={key}")
     view = discord.ui.View()
     view.add_item(discord.ui.Button(style=discord.ButtonStyle.link, label="LOG IN with EVE Online", url=url))
     return card, view
+
+
+LINK_FOOT = ("The link works for {minutes} minutes. Wrong character? Run /login again and sign in with the right one.")
 
 
 COURIER_TO = "Conserve Mass"        # who the courier contract goes to: never changes

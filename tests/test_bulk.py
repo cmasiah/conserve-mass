@@ -87,7 +87,7 @@ def test_after_sync_reads_items_values_them_picks_hub_and_notifies(db, monkeypat
     from app.models import BulkJob, Contract, ContractItem, Notification
     from app.services import bulk, prefs, prices
     _map(db)
-    prefs.save(db, {"kind_bulk_job": "1"})
+    prefs.save(db, {"kind_new_contract": "1"})
     db.commit()
     _store(db, [bulk_raw(1, 5001, 30, status="finished"), bulk_raw(2, 5001, 20),
                 bulk_raw(3, 5002, 25)])
@@ -117,8 +117,9 @@ def test_after_sync_reads_items_values_them_picks_hub_and_notifies(db, monkeypat
     # 100k m3 picked up at LJ-TZW (2 LY from C-N4OD) vs 50k at Y-2ANO (1 LY from AC2E-3).
     assert job.dest_system_id == 2
     assert job.exposure_isk == 4_500_000                 # only the accepted contract
-    note = db.scalars(select(Notification).where(Notification.kind == "bulk_job")).one()
-    assert "3 contracts" in note.line and "price after" in note.line
+    note = db.scalars(select(Notification).where(Notification.kind == "new_contract")).one()
+    assert "bulk" in note.line and "3 contracts" in note.body and "to be quoted" in note.body
+    assert "Pickups" not in note.body                     # the pickup list stays in the app
     # Its goods aren't ours: Materials must not count them.
     assert bulk.reserved_quantities(db) == {34: 1_000_000, 23919: 1}
 
@@ -282,7 +283,7 @@ def test_only_authorized_requesters_market_sales_are_not_returns_and_no_retry_lo
     from app.esi import client as esi
     from app.models import BulkJob, Customer, Notification
     from app.services import bulk, prefs
-    prefs.save(db, {"kind_bulk_job": "1"})
+    prefs.save(db, {"kind_new_contract": "1"})
     now = datetime.now(timezone.utc)
     _store(db, [bulk_raw(1, 5001, 30),                                   # Small Industries
                 bulk_raw(2, 5001, 30, issuer=91000001),                  # a hauler alt
@@ -301,7 +302,7 @@ def test_only_authorized_requesters_market_sales_are_not_returns_and_no_retry_lo
     jobs = db.scalars(select(BulkJob)).all()
     assert [j.issuer_id for j in jobs] == [ISSUER]
     # A job with contracts still to accept, issued now: one alert.
-    assert db.scalars(select(Notification).where(Notification.kind == "bulk_job")).all()
+    assert db.scalars(select(Notification).where(Notification.kind == "new_contract")).all()
 
     # A market sale to Small Industries while nothing is in our hands: not a return.
     sale = {"contract_id": 900, "type": "item_exchange", "status": "finished", "price": 9e9,
@@ -324,14 +325,14 @@ def test_old_jobs_do_not_alert(db, monkeypatch):
     from app.esi import client as esi
     from app.models import Notification
     from app.services import bulk, prefs
-    prefs.save(db, {"kind_bulk_job": "1"})
+    prefs.save(db, {"kind_new_contract": "1"})
     _store(db, [bulk_raw(1, 5001, 60 * 24 * 5, status="finished")])    # 5 days old, accepted
 
     async def get(path, token=None, params=None):
         return []
     monkeypatch.setattr(esi, "get", get)
     asyncio.run(bulk.after_sync(CORP, "tok"))
-    assert not db.scalars(select(Notification).where(Notification.kind == "bulk_job")).all()
+    assert not db.scalars(select(Notification).where(Notification.kind == "new_contract")).all()
 
 
 def test_requesters_are_saved_from_the_page(client, seeded):
@@ -492,3 +493,22 @@ def test_the_job_record_lists_stations_with_a_done_button():
 
 
 
+
+
+def test_a_return_contract_nobody_accepts_warns_before_it_expires(db):
+    from app.db import utcnow
+    from app.models import BulkJob, BulkReturn, Notification
+    from app.services import bulk
+    from app.services.jump import _set_json
+    _store(db, [bulk_raw(1, 5001, 30, status="finished")])
+    job = db.scalars(select(BulkJob)).first() or BulkJob(issuer_id=ISSUER, corporation_id=CORP,
+                                                          first_issued_at=utcnow(), last_issued_at=utcnow())
+    db.add(job)
+    db.flush()
+    db.add(BulkReturn(contract_id=777, job_id=job.id, status="outstanding", assignee_id=ISSUER, price_isk=5e8))
+    exp = (utcnow() + timedelta(hours=10)).isoformat()
+    _set_json(db, bulk.ISSUED_KEY, [{"contract_id": 777, "status": "outstanding", "date_expired": exp}])
+    db.commit()
+    bulk.queue_expiry_alerts(db)
+    note = db.scalars(select(Notification).where(Notification.kind == "expiring")).one()
+    assert "return contract" in note.title and "500" in note.body

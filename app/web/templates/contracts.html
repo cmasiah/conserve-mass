@@ -58,13 +58,13 @@
   <section class="ore-panel" id="list">
     <h2>Contracts<span class="ore-tag">{{ rows | length }}</span></h2>
     <div class="hv-row">
-      <nav class="ore-presets" aria-label="Stage">
+      <nav class="ore-seg" aria-label="Stage"><span class="ore-seg-l">Stage</span>
         {% for key, label in [('active', 'Active'), ('done', 'Done'), ('all', 'All')] %}
-        <a class="ore-preset small" href="?view={{ key }}&kind={{ kind }}{% if q %}&q={{ q | urlencode }}{% endif %}#list" aria-pressed="{{ 'true' if view == key else 'false' }}">{{ label }}</a>{% endfor %}
+        <a class="ore-seg-b" href="?view={{ key }}&kind={{ kind }}{% if q %}&q={{ q | urlencode }}{% endif %}#list" aria-pressed="{{ 'true' if view == key else 'false' }}">{{ label }}</a>{% endfor %}
       </nav>
-      <nav class="ore-presets" aria-label="Kind">
+      <nav class="ore-seg" aria-label="Kind"><span class="ore-seg-l">Show</span>
         {% for key, label in [('all', 'Everything'), ('courier', 'Couriers'), ('bulk', 'Bulk jobs')] %}
-        <a class="ore-preset small" href="?view={{ view }}&kind={{ key }}{% if q %}&q={{ q | urlencode }}{% endif %}#list" aria-pressed="{{ 'true' if kind == key else 'false' }}">{{ label }}</a>{% endfor %}
+        <a class="ore-seg-b" href="?view={{ view }}&kind={{ key }}{% if q %}&q={{ q | urlencode }}{% endif %}#list" aria-pressed="{{ 'true' if kind == key else 'false' }}">{{ label }}</a>{% endfor %}
       </nav>
       <form method="get" class="hv-row hv-tight"><input type="hidden" name="view" value="{{ view }}"><input type="hidden" name="kind" value="{{ kind }}">
         <label class="ore-f"><span>Search</span><input type="search" name="q" value="{{ q }}" autocomplete="off"></label></form>

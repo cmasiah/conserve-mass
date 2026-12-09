@@ -204,3 +204,11 @@ button.busy { opacity: .75; cursor: progress; }
 .plan-form .req-note { position: absolute; top: 100%; left: 0; margin: 2px 0 0; white-space: nowrap; }
 .plan-form select, .plan-form input[name=frm], .plan-form input[name=to] { box-sizing: border-box; height: 34px; }
 .plan-form .ac { display: block; }
+
+/* In-game look: faint gates, small grey stars, quiet names; the route stands out. */
+.jmap .jm-gate { stroke: rgba(170, 170, 170, .38); stroke-width: 1; }
+.jmap .jm-gate.g2 { stroke: rgba(176, 90, 154, .35); }
+.jmap .jm-node.off circle { fill: #b9b9b9; stroke: none; }
+.jmap .jm-label { fill: rgba(214, 214, 214, .72); font-size: 9.5px; letter-spacing: .04em; }
+.jmap .jm-label.on { fill: #fff; }
+.jmap .jm-region { fill: rgba(255, 255, 255, .78); font-size: 10.5px; letter-spacing: .4em; }

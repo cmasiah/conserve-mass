@@ -18,5 +18,5 @@ from app.models.hauling_v2 import (  # noqa: F401,E402
     HaulCompetitorQuote, HaulCreditEntry, HaulCustomerGroup, HaulDiscordUser, HaulGroupMember, HaulPriceSnapshot,
 )
 from app.models.market import (  # noqa: F401,E402
-    MarketBest, MarketOrder, PiColony, WalletBalance, WalletJournal, WalletTransaction,
+    MarketBest, MarketOrder, PiColony, PiSample, WalletBalance, WalletJournal, WalletTransaction,
 )

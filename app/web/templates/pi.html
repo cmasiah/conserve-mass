@@ -18,14 +18,14 @@
 <div class="ore-hud ore-ind" id="live" data-poll="300">
   <header class="ore-head">
     <h1>Planets</h1>
-    <span class="ore-sub">Colonies · {{ tot.heads }} extractor head{{ 's' if tot.heads != 1 }}</span>
+    <span class="ore-sub">{{ tot.colonies }} colonies · {{ tot.heads }} extractor head{{ 's' if tot.heads != 1 }}</span>
   </header>
 
   {% if scopes.missing %}<div class="ore-note">{{ scopes.missing }} character{{ 's' if scopes.missing != 1 }} without the planets scope<a class="ore-chip" href="/characters/onboard/start?profile=personal&amp;clones=1&amp;more=1">Log in again</a></div>{% endif %}
 
   <div class="ore-kpis">
-    <div class="ore-kpi"><span class="k-l">Colonies</span><span class="k-v">{{ tot.colonies }}</span></div>
-    <div class="ore-kpi"><span class="k-l">Raw output</span><span class="k-v">{{ '{:,.0f}'.format(tot.per_hour) }}<small>/h</small></span></div>
+    <div class="ore-kpi"><span class="k-l">ISK / hour now</span><span class="k-v {{ 'pos' if led.isk_h else 'dim' }}">{{ led.isk_h | isk }}</span><span class="k-m">{{ '{:,.0f}'.format(tot.per_hour) }} raw/h extracted</span></div>
+    <div class="ore-kpi"><span class="k-l">Made this month</span><span class="k-v">{{ led.this_month | isk }}</span><span class="k-m">{% if led.since %}tracking since {{ led.since.strftime('%b %-d') }}{% else %}starts with the next sync{% endif %}</span></div>
     <div class="ore-kpi"><span class="k-l">Stopped</span><span class="k-v {{ 'neg' if tot.stopped else 'dim' }}">{{ tot.stopped }}</span></div>
     <div class="ore-kpi"><span class="k-l">Ending &lt; 6h</span><span class="k-v {{ 'warn' if tot.soon else 'dim' }}">{{ tot.soon }}</span>
       {% if tot.idle or tot.full %}<span class="k-m">{% if tot.idle %}{{ tot.idle }} idle factor{{ 'ies' if tot.idle != 1 else 'y' }}{% endif %}{{ ' · ' if tot.idle and tot.full }}{% if tot.full %}{{ tot.full }} storage full{% endif %}</span>{% endif %}</div>
@@ -62,10 +62,10 @@
     </div>
     {% if r.colonies %}
     <table class="ore-t sortable pi-t" data-sort-key="pi-colonies-{{ ch.character_id }}">
-      <thead><tr><th data-sort="num" data-default="asc">Planet</th><th data-sort="text">Extractors</th><th data-sort="text">Factories</th><th data-sort="num">Storage</th></tr></thead>
+      <thead><tr><th data-sort="num" data-default="asc">Planet</th><th data-sort="text">Extractors</th><th data-sort="text">Factories</th><th data-sort="num">Storage</th><th class="num" data-sort="num">Value</th></tr></thead>
       <tbody>{% for c in r.colonies %}
         <tr class="pi-row st-{{ c.state }}" data-tags="{{ c.state }}{{ ' attn' if c.attention }}">
-          <td data-v="{{ c.next_end.timestamp() if c.next_end else 9e12 }}"><span class="pi-planet">{{ planet(c.planet, c.planet_id) }}<span><b>{{ c.system }}</b><small>{{ c.planet | title }} · CC {{ c.colony.upgrade_level }}</small></span></span></td>
+          <td data-v="{{ c.next_end.timestamp() if c.next_end else 9e12 }}"><span class="pi-planet">{{ planet(c.planet, c.planet_id) }}<span><b>{{ c.system }}</b><small>{{ c.planet | title }} · CC {{ c.colony.upgrade_level }}</small>{% if c.colony.last_update %}<small class="pi-seen">storage as of {{ c.colony.last_update | delta(now) }}</small>{% endif %}</span></span></td>
           <td data-v="{{ c.extractors | length }}">{% for e in c.extractors %}
             <div class="pi-ex st-{{ e.state }}"><span class="pi-prod">{{ e.product }}</span><span class="pi-m">{{ e.heads }}× {{ '{:,.0f}'.format(e.per_hour) }}/h</span>
               <span class="pi-bar"><i style="width: {{ e.pct }}%"></i></span><span class="pi-t">{{ left(e.end, now, e.state) }}</span></div>
@@ -74,9 +74,14 @@
             <div class="pi-fac"><i class="dot {{ 'on' if g.running else ('off' if g.idle else '') }}"></i><span class="{{ '' if g.name else 'dim' }}">{{ g.name or 'Name loading' }}</span>{% if g.n > 1 %}<b class="pi-n">×{{ g.n }}</b>{% endif %}{% if g.idle %}<small class="warn">{{ g.idle }} IDLE</small>{% endif %}</div>
             {% else %}<span class="dim">—</span>{% endfor %}</td>
           <td data-v="{{ (c.storage | map(attribute='pct') | max) if c.storage else 0 }}">{% for s in c.storage %}{% if s.kind != 'command' or s.used %}
-            <div class="pi-st"><span class="pi-k">{{ s.kind }}</span><span class="pi-bar {{ 'full' if s.pct >= 90 else ('mid' if s.pct >= 60) }}"><i style="width: {{ s.pct }}%"></i></span><span class="pi-t">{{ s.pct }}%</span>
+            <div class="pi-st"><span class="pi-k">{{ s.kind }}</span><span class="pi-bar {{ 'full' if s.pct >= 99 else ('mid' if s.pct >= 75) }}"><i style="width: {{ s.pct }}%"></i></span><span class="pi-t">{{ s.pct }}%</span>
               {% if s.contents %}<small class="dim">{% for n, q in s.contents %}{{ n }} {{ '{:,}'.format(q) }}{{ ', ' if not loop.last }}{% endfor %}</small>{% endif %}</div>{% endif %}
-            {% else %}<span class="dim">—</span>{% endfor %}</td></tr>{% endfor %}
+            {% else %}<span class="dim">—</span>{% endfor %}{% if c.full %}<div><i class="pill-s warn">FULL · INPUTS DROPPED</i></div>{% endif %}</td>
+          {% set v = c.value %}<td class="num pi-val" data-v="{{ v.isk_h if v else 0 }}">{% if v %}
+            <b class="{{ 'pos' if v.isk_h else 'dim' }}">{{ v.isk_h | isk }}<small>/h</small></b>
+            <small>made {{ v.made | isk }}</small>{% if v.hauled %}<small>hauled {{ v.hauled | isk }}</small>{% endif %}
+            {% if v.down_h >= 1 %}<small class="neg">{{ '%.0f' | format(v.down_h) }}h stopped</small>{% endif %}{% if v.full_h >= 1 %}<small class="warn">{{ '%.0f' | format(v.full_h) }}h full</small>{% endif %}
+            {% else %}<span class="dim">tracking from next sync</span>{% endif %}</td></tr>{% endfor %}
       </tbody>
     </table>
     {% else %}<span class="ore-empty">{{ 'No colonies' if scopes.have else 'Log in again with the planets scope' }}</span>{% endif %}
@@ -84,6 +89,16 @@
   {% else %}
   <div class="ore-panel"><span class="ore-empty">No characters with skills synced yet</span></div>
   {% endfor %}
+{% if led.months %}
+  <section class="ore-panel pi-months">
+    <h2>By month <span class="ore-sub">finished goods that appeared in storage, at Jita sell on the day</span></h2>
+    <table class="ore-t sortable" data-sort-key="pi-months">
+      <thead><tr><th data-sort="text" data-default="desc">Month</th><th class="num" data-sort="num">Made</th><th class="num" data-sort="num">Hauled out</th><th class="num" data-sort="num">Stopped</th><th class="num" data-sort="num">Storage full</th></tr></thead>
+      <tbody>{% for m, v in led.months.items() %}<tr><td>{{ m }}</td><td class="num pos" data-v="{{ v.made }}">{{ v.made | isk }}</td><td class="num" data-v="{{ v.hauled }}">{{ v.hauled | isk }}</td>
+        <td class="num" data-v="{{ v.down_h }}">{{ '%.0f' | format(v.down_h) }} h</td><td class="num" data-v="{{ v.full_h }}">{{ '%.0f' | format(v.full_h) }} h</td></tr>{% endfor %}</tbody>
+    </table>
+  </section>
+  {% endif %}
 </div>
 <script src="/static/tables.js?v={{ ASSET_V }}"></script>
 <script src="/static/ore-industry.js?v={{ ASSET_V }}"></script>

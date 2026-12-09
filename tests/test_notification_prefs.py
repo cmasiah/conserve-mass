@@ -137,21 +137,18 @@ def test_settings_page_renders_groups_switches_and_keywords(db):
                                 if getattr(r, "path", "") != "/__test/login4"]
 
 
-def test_contract_updates_are_two_combined_switches(db):
+def test_hauling_and_character_corp_switches(db):
     from app.services import prefs
     labels = [sw.label for sw in prefs.SWITCHES if sw.group == "Hauling"]
-    assert labels == ["New courier received", "Unaccepted contract expiring soon",
-                      "Delivery deadline approaching", "Contract accepted, delivered, or failed",
-                      "Contract cancelled, deleted, or rejected", "Bulk job assigned, paid or delivered",
-                      "Contract waiting in the Contracts inbox", "Jump freighter low on isotopes",
-                      "Bulk job contracts expiring soon"]
-    # New kinds start off.
-    assert not prefs.is_enabled(db, "bulk_job") and not prefs.is_enabled(db, "bulk_expiring")
-    assert prefs.is_enabled(db, "jf_fuel_low")              # a warning asked for by name: on, like low stock
-    prefs.save(db, {"kind_status_progress": "1"})          # closed group left off
-    for k in ("status_accepted", "status_finished", "status_failed"):
-        assert prefs.is_enabled(db, k)
-    for k in ("status_cancelled", "status_deleted", "status_rejected"):
+    assert labels == ["New courier or bulk job received", "Unaccepted contract expiring soon",
+                      "Delivery deadline approaching", "Return contract accepted",
+                      "Contract cancelled, failed, deleted or rejected",
+                      "Contract waiting in the Contracts inbox", "Jump freighter low on isotopes"]
+    assert [sw.label for sw in prefs.SWITCHES if sw.group == "Character/Corp"][:2] == [
+        "Your contract accepted", "Your contract expiring unaccepted"]
+    assert prefs.is_enabled(db, "char_accepted") and prefs.is_enabled(db, "char_expiring")
+    prefs.save(db, {"kind_new_contract": "1"})                 # closed group left off
+    for k in ("status_failed", "status_cancelled", "status_deleted", "status_rejected"):
         assert not prefs.is_enabled(db, k)
 
 

@@ -132,6 +132,10 @@ def pi_page(request: Request, background: BackgroundTasks, sort: str = "pi", db:
     if pi.missing_schematics(db):
         background.add_task(pi.resolve_schematics_bg)       # names show on the next visit
     by_char = pi.colonies(db, now)
+    led = pi.ledger(db, now)
+    for lst in by_char.values():
+        for c in lst:
+            c["value"] = led["planets"].get((c["colony"].character_id, c["colony"].planet_id))
     rows = []
     for ch in chars:
         cols = by_char.get(ch.character_id, [])
@@ -148,4 +152,4 @@ def pi_page(request: Request, background: BackgroundTasks, sort: str = "pi", db:
     else:
         sort = "soon"
         rows.sort(key=lambda r: (r["next_end"] is None, r["next_end"] or now, r["character"].name))
-    return render(request, "pi.html", rows=rows, now=now, scopes=scope_status(db), sort=sort, tot=pi.totals(by_char))
+    return render(request, "pi.html", rows=rows, now=now, scopes=scope_status(db), sort=sort, tot=pi.totals(by_char), led=led)

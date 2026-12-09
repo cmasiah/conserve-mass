@@ -477,7 +477,7 @@ def setup_page(request: Request, db: Session = Depends(get_db)):
                   tiers=setup.TIERS, names=setup.known_names(db), discord=setup.discord_users(db),
                   fleet=_fleet_rows(db, s), form=setup.pricing_form(s, _short(fuel.low_under(db))), quotes=setup.competitor_quotes(db),
                   lists=setup.lists(db), systems=_fountain(db), hms=_hms, short=_short, show_markup=customers.show_markup, low_under=fuel.low_under(db),
-                  link_ready=get_settings().link_ready, jp=_jump_setup(db))
+                  link_ready=get_settings().link_ready, login_paused=__import__("app.services.hauling_v2.linking", fromlist=["paused"]).paused(), jp=_jump_setup(db))
 
 
 def _jump_setup(db: Session) -> dict:
@@ -561,6 +561,19 @@ def group_unlink(request: Request, csrf: str = Form(""), kind: str = Form(""), e
         db.commit()
         flash(request, "Detached")
     return _setup("customers")
+
+
+@router.post("/setup/login")
+def login_switch(request: Request, csrf: str = Form(""), on: int = Form(0), db: Session = Depends(get_db)):
+    """Turn login (onboarding new people through /login) off or back on."""
+    from app.models import Setting
+    from app.services.hauling_v2 import linking
+    require_csrf(request, csrf)
+    db.merge(Setting(key=linking.PAUSED_KEY, value="0" if on else "1"))
+    db.commit()
+    flash(request, "Login is on: new people can log in with /login" if on else
+          "Login is off: /login is closed, and anyone not logged in yet gets the 'Login turned off' reply")
+    return _setup("discord")
 
 
 @router.post("/setup/discord")

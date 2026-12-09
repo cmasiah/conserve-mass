@@ -104,6 +104,9 @@ def may_ask(db: Session, discord_user_id: int, *, is_owner: bool, public: bool, 
         return Answer(CLOSED, customers.reply(db, "closed"))
     user = db.get(HaulDiscordUser, discord_user_id)
     if user is None or not user.character_id:
+        from app.services.hauling_v2 import linking
+        if not link_ready and linking.paused():
+            return Answer(CLOSED, customers.reply(db, "paused"))
         return Answer(UNLINKED, customers.reply(db, "unlinked") if link_ready
                       else "Quotes are for linked members, and linking isn't set up yet.")
     ours = customers.our_alliances(db)

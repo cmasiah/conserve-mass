@@ -150,7 +150,7 @@ def test_slots_filters_sorting_and_highlights(db):
         c.get("/__test/login3")
         html = c.get("/industry/slots?only=under:manufacturing").text
         assert "Bravo" in html and "Alpha" not in html.split("<tbody>")[1]
-        assert "slotcell short" in html
+        assert "slotcell cat-manufacturing short" in html
         html = c.get("/industry/slots?only=gold:manufacturing").text
         body = html.split("<tbody>")[1]
         assert "Alpha" in body and "Charlie" in body and "Bravo" not in body
