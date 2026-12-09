@@ -164,3 +164,9 @@
 .hud.ore .slot-filters .tab-box > a.tab-group, .hud.ore .slot-filters .tab-box > span.tab-group { flex-direction: row !important; display: inline-flex; align-items: center; width: auto; }
 .hud.ore .slot-filters .tab-box.tab-solo > a { flex-direction: row !important; }
 .hud.ore .slot-filters .tab-box a { white-space: nowrap; }
+.ore-hud .pi-val b { display: block; font: 700 .95rem "JetBrains Mono", ui-monospace, monospace; }
+.ore-hud .pi-val b small { font-size: .75rem; color: var(--steel); }
+.ore-hud .pi-val small { display: block; font: .74rem "JetBrains Mono", ui-monospace, monospace; color: var(--steel); white-space: nowrap; }
+.ore-hud .pi-val small.neg { color: var(--red); } .ore-hud .pi-val small.warn { color: var(--amber); }
+.ore-hud .pi-months { margin-top: 1rem; }
+.ore-hud .pi-val { min-width: 8.5rem; } .ore-hud .pi-val b { white-space: nowrap; }

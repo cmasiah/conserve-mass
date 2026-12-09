@@ -101,3 +101,15 @@ class PiColony(Base):
     last_update: Mapped[datetime | None] = mapped_column(UTCDateTime)
     pins: Mapped[str] = mapped_column(Text, default="[]")
     updated_at: Mapped[datetime] = mapped_column(UTCDateTime, default=utcnow)
+
+
+class PiSample(Base):
+    """What one colony looked like at one planet sync: storage contents, which factories ran,
+    the extractor programs and Jita prices then. Real output is worked out from these."""
+    __tablename__ = "pi_samples"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    character_id: Mapped[int] = mapped_column(BigInteger, index=True)
+    planet_id: Mapped[int] = mapped_column(BigInteger, index=True)
+    taken_at: Mapped[datetime] = mapped_column(UTCDateTime, default=utcnow, index=True)
+    data: Mapped[str] = mapped_column(Text, default="{}")
