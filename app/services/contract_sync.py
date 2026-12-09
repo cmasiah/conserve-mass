@@ -22,9 +22,8 @@ log = logging.getLogger(__name__)
 
 TRACKED_FIELDS = ("status", "acceptor_id", "date_accepted", "date_completed")
 TRACKED_TYPES = ("courier", "item_exchange")
+# A courier being accepted or delivered is your own doing, so no DM for those.
 ALERT_STATUS_CHANGES = {
-    "in_progress": ("📦 Contract accepted", "accepted"),
-    "finished": ("✅ Contract delivered", "finished"),
     "failed": ("❌ Contract FAILED", "failed"),
     "cancelled": ("🚫 Contract cancelled by issuer", "cancelled"),
     "deleted": ("🗑️ Contract deleted by issuer", "deleted"),

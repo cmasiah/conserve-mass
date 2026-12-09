@@ -23,7 +23,7 @@ from app.db import session_scope, utcnow
 from app.esi import client as esi
 from app.esi import resolver
 from app.models import (
-    BulkJob, Contract, ContractItem, Customer, Location, MapSystem, Setting,
+    BulkJob, BulkReturn, Contract, ContractItem, Customer, Location, MapSystem, Setting,
 )
 from app.models.couriers import FINISHED_EX
 from app.services import prices
@@ -515,7 +515,8 @@ def remember_issued(db: Session, corp_id: int, rows: list[dict]) -> None:
     when it changed."""
     from app.services.jump import _set_json
     keep = ("contract_id", "type", "status", "issuer_corporation_id", "for_corporation",
-            "assignee_id", "price", "title", "start_location_id", "date_issued", "date_completed")
+            "assignee_id", "price", "title", "start_location_id", "date_issued", "date_completed",
+            "date_expired", "acceptor_id", "issuer_id")
     ours = [{k: r.get(k) for k in keep} for r in rows
             if r.get("type") in ("item_exchange", "courier")
             and r.get("issuer_corporation_id") == corp_id and r.get("for_corporation")
@@ -571,8 +572,8 @@ def _notify_done(db: Session, job: BulkJob, price: float | None) -> None:
     if cust and cust.silenced:
         return
     who = cust.name if cust and cust.name else str(job.issuer_id)
-    enqueue(db, ref=f"bulkdone:{job.id}", kind="bulk_job",
-            title="💰 Bulk job paid" if price else "✅ Bulk job delivered",
+    enqueue(db, ref=f"bulkdone:{job.id}", kind="status_accepted",
+            title="✅ Return contract accepted",
             body=f"{who} accepted the return contract." + (
                 f"\n**Earned:** {fmt_isk(price)} ISK" if price else ""),
             url=f"{get_settings().base_url}/contracts/bulk/{job.id}", subject_id=job.issuer_id)
@@ -595,51 +596,63 @@ def job_line(db: Session, job: BulkJob) -> str:
 
 
 def _notify_job(db: Session, job: BulkJob, is_new: bool) -> None:
+    """New bulk job: one short DM (m³ and the price, or that it's to be quoted). No pickup
+    list: that's for the Command Center."""
     cust = db.get(Customer, job.issuer_id)
     if cust and cust.silenced:
         return
     # Only live work: a job with contracts still to accept, issued in the last day (never
     # a flood of old jobs when the app first reads the corp's history).
-    if not job.waiting or job.last_issued_at < utcnow() - timedelta(days=1):
+    if not is_new or not job.waiting or job.last_issued_at < utcnow() - timedelta(days=1):
         return
-    dest = db.get(MapSystem, job.dest_system_id) if job.dest_system_id else None
-    places = sorted({c.start_location.system_name for c in job.live
-                     if c.start_location and c.start_location.system_name})
+    who = cust.name if cust and cust.name else str(job.issuer_id)
+    n = len(job.live)
+    price = job.agreed_reward_isk or (job.upfront_isk if job.price_mode == "upfront" else None)
+    lines = [f"**From:** {who}", f"**Volume:** {fmt_m3(job.m3)} in {n} contract{'s' if n != 1 else ''}"]
+    lines.append(f"**Price:** {fmt_isk(price)} ISK" if price else "**Price:** to be quoted")
+    if job.value_isk:
+        lines.append(f"**Goods worth:** {fmt_isk(job.value_isk)} ISK")
     soon = min((c.date_expired for c in job.waiting if c.date_expired), default=None)
-    body = job_line(db, job)
-    if places:
-        body += "\n**Pickups:** " + ", ".join(places[:6]) + (f" +{len(places) - 6} more…" if len(places) > 6 else "")
-    if dest:
-        body += f"\n**Nearest hub:** {dest.name}"
     if soon:
-        body += f"\n**First expiry:** {fmt_delta(soon)}"
-    url = f"{get_settings().base_url}/contracts/bulk/{job.id}"
-    # One message per job; contracts that join later (same issuer, within 2h) update the
-    # count via a second ref so a growing job is noticed once more, not per contract.
-    ref = f"bulkjob:{job.id}" if is_new else f"bulkjob:{job.id}:{len(job.contracts)}"
-    enqueue(db, ref=ref, kind="bulk_job",
-            title=("📦 Bulk job assigned to the corp" if is_new
-                   else "📦 Bulk job grew"),
-            body=body, url=url, line=job_line(db, job), subject_id=job.issuer_id)
+        lines.append(f"**First expiry:** {fmt_delta(soon)}")
+    enqueue(db, ref=f"bulkjob:{job.id}", kind="new_contract", title="📦 New bulk job",
+            body="\n".join(lines), url=f"{get_settings().base_url}/hauling-v2",
+            line=f"{who}: bulk, {fmt_m3(job.m3)}" + (f", {fmt_isk(price)} ISK" if price else ""),
+            subject_id=job.issuer_id)
 
 
 def queue_expiry_alerts(db: Session) -> None:
-    """One heads-up per job when unaccepted contracts expire within the warning window."""
+    """Unaccepted bulk contracts to the corp, and your return contracts the requester hasn't
+    accepted, expiring within the warning window: one heads-up each (kind "expiring")."""
+    from app.services.jump import _get_json
     from app.services.prefs import expiry_hours
     horizon = utcnow() + timedelta(hours=expiry_hours(db))
     now = utcnow()
     for job in db.scalars(select(BulkJob).where(BulkJob.status.in_(("new", "accepted")))):
-        waiting = [c for c in job.waiting if c.date_expired]
-        soon = [c for c in waiting if now < c.date_expired <= horizon]
+        cust = db.get(Customer, job.issuer_id)
+        if cust and cust.silenced:
+            continue
+        soon = [c for c in job.waiting if c.date_expired and now < c.date_expired <= horizon]
         if not soon:
             continue
         first = min(c.date_expired for c in soon)
-        enqueue(db, ref=f"bulkexp:{job.id}:{first:%Y%m%d}", kind="bulk_expiring",
-                title="⏳ Bulk job contracts expiring soon",
-                body=f"{job_line(db, job)}\n**{len(soon)}** not accepted yet; the first "
-                     f"expires {first:%Y-%m-%d %H:%M} EVE.",
-                url=f"{get_settings().base_url}/contracts/bulk/{job.id}",
+        enqueue(db, ref=f"bulkexp:{job.id}:{first:%Y%m%d}", kind="expiring",
+                title="⏳ Bulk contracts expiring unaccepted",
+                body=f"{job_line(db, job)}\n**{len(soon)}** not accepted yet; the first expires {fmt_delta(first)}.",
+                url=f"{get_settings().base_url}/hauling-v2", line=f"bulk job · {len(soon)} expiring",
                 subject_id=job.issuer_id)
+    issued = {r["contract_id"]: r for r in _get_json(db, ISSUED_KEY, []) or []}
+    for ret in db.scalars(select(BulkReturn).where(BulkReturn.status == "outstanding")):
+        r = issued.get(ret.contract_id)
+        exp = _dt(r.get("date_expired")) if r else None
+        if not exp or not (now < exp <= horizon):
+            continue
+        job = db.get(BulkJob, ret.job_id)
+        who = job.requester if job else str(ret.assignee_id)
+        enqueue(db, ref=f"retexp:{ret.contract_id}", kind="expiring",
+                title="⏳ Your return contract expires unaccepted",
+                body=f"**To:** {who}\n**Expires:** {fmt_delta(exp)}" + (f"\n**Price:** {fmt_isk(ret.price_isk)} ISK" if ret.price_isk else ""),
+                url=f"{get_settings().base_url}/hauling-v2", line=f"return to {who} · expires {fmt_delta(exp)}")
 
 
 # ------------------------------------------------------------------ stockpile exclusion

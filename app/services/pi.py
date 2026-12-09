@@ -155,7 +155,7 @@ def colonies(db: Session, now: datetime) -> dict[int, list[dict]]:
             g["running"] += f["running"]
             g["idle"] += f["known"] and not f["running"]
         idle = sum(1 for f in fac if f["known"] and not f["running"])
-        full = any(s["pct"] >= 90 for s in store if s["kind"] != "command")
+        full = any(s["pct"] >= 99 for s in store if s["kind"] != "command")
         first = ext[0] if ext else None
         state = ("stopped" if any(e["state"] == "stopped" for e in ext) else
                  "idle" if not ext else
@@ -191,7 +191,7 @@ def totals(by_char: dict[int, list[dict]]) -> dict:
 #   * a finished product (the top tier made on that planet) going up in storage was made;
 #   * going down was taken off the planet (to the skyhook or a launch), so it is counted as
 #     hauled out, never as lost;
-#   * storage at 90%+ means new output and extractor yield is being dropped: counted as full hours;
+#   * storage at 99%+ means new output and extractor yield is being dropped: counted as full hours;
 #   * every extractor expired means the planet was stopped: counted as downtime.
 # Values are at Jita sell on the day of each snapshot.
 
@@ -240,7 +240,7 @@ def _snapshot(db: Session, c: PiColony, names: dict[int, str], by_name: dict[str
                 vol_ids = [i["type_id"] for i in p.get("contents") or []]
                 vols = {t.type_id: t.volume or 0 for t in db.scalars(select(SdeType).where(SdeType.type_id.in_(vol_ids)))} if vol_ids else {}
                 used = sum(vols.get(i["type_id"], 0) * i["amount"] for i in p.get("contents") or [])
-                full = full or used >= CAPACITY[kind] * 0.9
+                full = full or used >= CAPACITY[kind] * 0.99
     return {"storage": storage, "full": full, "factories": factories, "extractors": extractors,
             "colony_update": c.last_update.isoformat() if c.last_update else None}
 

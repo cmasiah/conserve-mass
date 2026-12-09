@@ -115,6 +115,9 @@ def start() -> None:
                       next_run_time=datetime.now() + timedelta(minutes=4))
     scheduler.add_job(_guarded(market.sync_planets), IntervalTrigger(minutes=30), id="planets",
                       next_run_time=datetime.now() + timedelta(minutes=6))
+    from app.services import char_contracts
+    scheduler.add_job(_guarded(char_contracts.check), IntervalTrigger(minutes=15), id="char_contracts",
+                      replace_existing=True, max_instances=1, coalesce=True)
     scheduler.add_job(_guarded(alerts.run), IntervalTrigger(minutes=10), id="alerts",
                       next_run_time=datetime.now() + timedelta(minutes=8))
     scheduler.start()

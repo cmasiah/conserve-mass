@@ -65,7 +65,7 @@
       <thead><tr><th data-sort="num" data-default="asc">Planet</th><th data-sort="text">Extractors</th><th data-sort="text">Factories</th><th data-sort="num">Storage</th><th class="num" data-sort="num">Value</th></tr></thead>
       <tbody>{% for c in r.colonies %}
         <tr class="pi-row st-{{ c.state }}" data-tags="{{ c.state }}{{ ' attn' if c.attention }}">
-          <td data-v="{{ c.next_end.timestamp() if c.next_end else 9e12 }}"><span class="pi-planet">{{ planet(c.planet, c.planet_id) }}<span><b>{{ c.system }}</b><small>{{ c.planet | title }} · CC {{ c.colony.upgrade_level }}</small></span></span></td>
+          <td data-v="{{ c.next_end.timestamp() if c.next_end else 9e12 }}"><span class="pi-planet">{{ planet(c.planet, c.planet_id) }}<span><b>{{ c.system }}</b><small>{{ c.planet | title }} · CC {{ c.colony.upgrade_level }}</small>{% if c.colony.last_update %}<small class="pi-seen">storage as of {{ c.colony.last_update | delta(now) }}</small>{% endif %}</span></span></td>
           <td data-v="{{ c.extractors | length }}">{% for e in c.extractors %}
             <div class="pi-ex st-{{ e.state }}"><span class="pi-prod">{{ e.product }}</span><span class="pi-m">{{ e.heads }}× {{ '{:,.0f}'.format(e.per_hour) }}/h</span>
               <span class="pi-bar"><i style="width: {{ e.pct }}%"></i></span><span class="pi-t">{{ left(e.end, now, e.state) }}</span></div>
@@ -74,7 +74,7 @@
             <div class="pi-fac"><i class="dot {{ 'on' if g.running else ('off' if g.idle else '') }}"></i><span class="{{ '' if g.name else 'dim' }}">{{ g.name or 'Name loading' }}</span>{% if g.n > 1 %}<b class="pi-n">×{{ g.n }}</b>{% endif %}{% if g.idle %}<small class="warn">{{ g.idle }} IDLE</small>{% endif %}</div>
             {% else %}<span class="dim">—</span>{% endfor %}</td>
           <td data-v="{{ (c.storage | map(attribute='pct') | max) if c.storage else 0 }}">{% for s in c.storage %}{% if s.kind != 'command' or s.used %}
-            <div class="pi-st"><span class="pi-k">{{ s.kind }}</span><span class="pi-bar {{ 'full' if s.pct >= 90 else ('mid' if s.pct >= 60) }}"><i style="width: {{ s.pct }}%"></i></span><span class="pi-t">{{ s.pct }}%</span>
+            <div class="pi-st"><span class="pi-k">{{ s.kind }}</span><span class="pi-bar {{ 'full' if s.pct >= 99 else ('mid' if s.pct >= 75) }}"><i style="width: {{ s.pct }}%"></i></span><span class="pi-t">{{ s.pct }}%</span>
               {% if s.contents %}<small class="dim">{% for n, q in s.contents %}{{ n }} {{ '{:,}'.format(q) }}{{ ', ' if not loop.last }}{% endfor %}</small>{% endif %}</div>{% endif %}
             {% else %}<span class="dim">—</span>{% endfor %}{% if c.full %}<div><i class="pill-s warn">FULL · INPUTS DROPPED</i></div>{% endif %}</td>
           {% set v = c.value %}<td class="num pi-val" data-v="{{ v.isk_h if v else 0 }}">{% if v %}
