@@ -17,7 +17,7 @@
   {%- else -%}
     {%- set d = detail[r.character.character_id][cat] -%}
     {%- set cap = d.capacity -%}{%- set used = r.used.get(cat, 0) -%}
-    <div class="tip slotcell {{ 'short' if 0 < cap < gold }}" tabindex="0">
+    <div class="tip slotcell cat-{{ cat }} {{ 'short' if 0 < cap < gold }}" tabindex="0">
       {% if cap %}
         <div class="nums"><strong>{{ used }}</strong><span class="muted cap-n"> / {{ cap }}</span>
           <span class="small muted">in use</span>{{ remote_tag(d.remote) }}</div>
@@ -93,16 +93,16 @@
 {% if rows %}
 <table class="slots-table" data-nosort>
   <thead><tr>
-    {%- macro sorth(key, label) -%}
+    {%- macro sorth(key, label, cls='') -%}
       {%- set active = sort == key -%}
       {%- set next = ('asc' if desc else 'desc') if active else ('asc' if key == 'name' else 'desc') -%}
-      <th class="{{ 'sorted' if active }}"><a href="?sort={{ key }}&dir={{ next }}&only={{ only }}" data-live>{{ label }}
+      <th class="{{ 'sorted' if active }} {{ cls }}"><a href="?sort={{ key }}&dir={{ next }}&only={{ only }}" data-live>{{ label }}
         <span class="sort-arrow">{{ ('▼' if desc else '▲') if active else '↕' }}</span></a></th>
     {%- endmacro %}
     {{ sorth('name', 'Character') }}
     {{ sorth('manufacturing', 'Manufacturing') }}
-    {{ sorth('reactions', 'Reactions') }}
-    {{ sorth('science', 'Research') }}
+    {{ sorth('reactions', 'Reactions', 'cat-reactions') }}
+    {{ sorth('science', 'Research', 'cat-science') }}
     {{ sorth('capital', 'Capital Construction') }}
     <th>Synced</th>
   </tr></thead>
