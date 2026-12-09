@@ -66,7 +66,7 @@ KINDS: list[Kind] = [
     Kind("cherry_low", "Cherry Orchard hull or part running low",
          "A hull or part in the Cherry Orchard is at its red number (set in the Cherry settings).", "Industry"),
     Kind("pi_extractor", "PI extractor ending",
-         "An extractor stops within 6 hours or has stopped.", "Industry"),
+         "Per character: how many planets have an extractor stopping within 4 hours (or stopped), with the planets listed.", "Industry"),
     Kind("order_undercut", "Sell order undercut",
          "Someone lists the same item cheaper in the same market.",
          "Industry"),
