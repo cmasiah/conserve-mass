@@ -156,7 +156,7 @@ class ConserveMassBot(discord.Client):
             from app.services.hauling_v2 import discord_quotes as dq
             cfg = get_settings()
             who = dict(discord_user_id=interaction.user.id, is_owner=owner_only(interaction),
-                       public=cfg.discord_freight_public, link_ready=cfg.link_ready)
+                       public=cfg.discord_freight_public, link_ready=__import__("app.services.hauling_v2.linking", fromlist=["ready"]).ready())
 
             def allowed():
                 with session_scope() as db:

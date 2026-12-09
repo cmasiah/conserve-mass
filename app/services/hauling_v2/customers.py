@@ -34,11 +34,13 @@ DEFAULT_CHERRY = ["Cherry Defence Systems"]
 DEFAULT_BLOCK_MESSAGE = "Quotes aren't available for this account."
 REPLIES_KEY = "hv2:bot_replies"            # {which: text}: the bot's wording when it gives no quote
 REPLY_LABELS = (("unlinked", "Not logged in yet"), ("outside", "Not in an alliance served"), ("closed", "Quotes closed to others"),
-                ("jammed", "Pickup or drop in a jammed system (use {system} and {why})"))
+                ("jammed", "Pickup or drop in a jammed system (use {system} and {why})"),
+                ("paused", "Login turned off (new people)"))
 DEFAULT_REPLIES = {"unlinked": "Log in with your EVE character first using /login, then ask again.",
                    "outside": "This service is for alliance members.", "closed": "Not authorized.",
                    "jammed": "No cyno can be lit in {system} right now ({why}), so we can't pick up or deliver there. "
-                             "Pick another system, or ask again once it clears."}
+                             "Pick another system, or ask again once it clears.",
+                   "paused": "We're not taking on new customers right now."}
 
 
 def _json(db: Session, key: str, default):
@@ -276,7 +278,7 @@ def trust_sender(db: Session, c: Contract) -> HaulCustomerGroup:
 
 def set_group_block(db: Session, group: HaulCustomerGroup, blocked: bool, message: str | None = None) -> None:
     group.quotes_blocked = blocked
-    group.block_message = (message or "").strip() or None
+    group.block_message = ((message or "").strip() or None) if blocked else None
     db.flush()
 
 
@@ -290,7 +292,7 @@ def set_discord_block(db: Session, discord_user_id: int, blocked: bool, message:
     if discord_name:
         row.discord_name = discord_name[:64]
     row.quotes_blocked = blocked
-    row.block_message = (message or "").strip() or None
+    row.block_message = ((message or "").strip() or None) if blocked else None    # lifted: its message goes too
     db.flush()
     return row
 
