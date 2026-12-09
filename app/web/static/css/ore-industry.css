@@ -181,3 +181,6 @@
 .hud.ore th.cat-reactions a { color: #b9a8f5; }
 .hud.ore th.cat-science a { color: #8db8ef; }
 .hud.ore .tip.slotcell.short.cat-reactions .cap-n, .hud.ore .tip.slotcell.short.cat-science .cap-n { color: var(--hud-amber); }
+/* Under the slot threshold, the amber warning edge wins in every column; the activity colour
+   stays in the wash and the bar. */
+.hud.ore .tip.slotcell.short.cat-reactions, .hud.ore .tip.slotcell.short.cat-science { box-shadow: inset 2px 0 0 rgba(245, 158, 11, .55); }
