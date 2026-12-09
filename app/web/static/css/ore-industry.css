@@ -197,7 +197,8 @@
   border: 1px solid rgba(255, 255, 255, .09); border-radius: 2px; background: rgba(255, 255, 255, .018); }
 .hud.ore .slot-filters .tab-box.short-box { border-color: rgba(245, 158, 11, .22); }
 .hud.ore .slot-filters .tab-box > a, .hud.ore .slot-filters .tab-box > .tab-group { border: 0; }
-@media (max-width: 1000px) { .hud.ore .tabs.slot-filters { grid-template-columns: auto auto; } .hud.ore .slot-filters .f-under { grid-column: 1 / -1; grid-row: auto; } }
+@media (max-width: 1100px) { .hud.ore .tabs.slot-filters { grid-template-columns: auto auto; } .hud.ore .slot-filters .f-under { grid-column: 1 / -1; grid-row: auto; } }
 .hud.ore .slot-filters .tab-box > a, .hud.ore .slot-filters .tab-box > .tab-group { padding: .32rem .5rem; font-size: .74rem; letter-spacing: .06em; }
 .hud.ore .slot-filters .tab-n { margin-left: .25rem; font-size: .76rem; min-width: 1.2rem; }
-@media (max-width: 1400px) { .hud.ore .tabs.slot-filters { grid-template-columns: auto auto; } .hud.ore .slot-filters .f-under { grid-column: 2; grid-row: 2; } .hud.ore .slot-filters .f-remote { grid-column: 2; grid-row: 3; } .hud.ore .slot-filters .f-cap { grid-row: 2; } }
+@media (max-width: 1500px) { .hud.ore .slot-filters .tab-box > a, .hud.ore .slot-filters .tab-box > .tab-group { padding: .3rem .38rem; font-size: .7rem; letter-spacing: .04em; }
+  .hud.ore .tabs.slot-filters { gap: .4rem .4rem; } }
