@@ -273,17 +273,29 @@
 </div>
 
 {% if esi_usage.failures %}
-<div class="card esi-fails">
-  <div class="label small muted">Recent ESI errors</div>
-  <table class="compact small sortable" data-sort-key="system-0">
-    <thead><tr><th data-sort="text">When</th><th data-sort="text">Status</th><th data-sort="text">Feed / request</th><th data-sort="text">ESI said</th></tr></thead>
-    {% for f in esi_usage.failures %}
-      <tr><td class="nowrap">{{ f.at | dt }}<div class="muted">{{ f.at | delta }}</div></td>
-        <td><span class="pill small bad">{{ f.status }}</span></td>
-        <td>{{ f.family }}<div class="mono muted">{{ f.method }} {{ f.path }}</div></td>
+{% set live = esi_usage.failures | rejectattr('downtime') | list %}{% set dt = esi_usage.failures | selectattr('downtime') | list %}
+{% macro fail_rows(rows) %}
+    {% for f in rows %}
+      <tr><td class="nowrap">{{ f.at | dt }}<div class="muted">{{ f.at | delta }}{% if f.count > 1 %} · since {{ f.first.strftime('%H:%M') }}{% endif %}</div></td>
+        <td><span class="pill small bad">{{ f.status }}</span>{% if f.count > 1 %} <b class="small">×{{ f.count }}</b>{% endif %}</td>
+        <td>{{ f.family }}{% for p in f.paths %}<div class="mono muted">{{ f.method }} {{ p }}</div>{% endfor %}</td>
         <td>{{ f.message or '–' }}{% if f.hint %}<div class="muted">{{ f.hint }}</div>{% endif %}</td></tr>
     {% endfor %}
+{% endmacro %}
+<div class="card esi-fails">
+  <div class="label small muted">Recent ESI errors{% if not live %} <span class="pill small ok">none outside daily downtime</span>{% endif %}</div>
+  {% if live %}
+  <table class="compact small sortable" data-sort-key="system-0">
+    <thead><tr><th data-sort="text">When</th><th data-sort="text">Status</th><th data-sort="text">Feed / request</th><th data-sort="text">ESI said</th></tr></thead>
+    {{ fail_rows(live) }}
   </table>
+  {% endif %}
+  {% if dt %}
+  <details class="esi-dt"><summary class="small muted">Around daily downtime (11:00 EVE): {{ dt | sum(attribute='count') }} error{{ 's' if dt | sum(attribute='count') != 1 }}, expected</summary>
+  <table class="compact small" data-nosort>
+    {{ fail_rows(dt) }}
+  </table></details>
+  {% endif %}
 </div>
 {% endif %}
 
