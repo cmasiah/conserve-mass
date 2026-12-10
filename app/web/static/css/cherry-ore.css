@@ -244,3 +244,10 @@
 @keyframes ore-spin { to { transform: rotate(360deg); } }
 .ore-hud .dock[data-pane^="cherry"] .ch-th { gap: .3rem; } .ore-hud .dock[data-pane^="cherry"] .ch-th input { width: 3.3rem; padding: .35rem .3rem; }
 .ore-hud .dock[data-pane^="cherry"] input[type="checkbox"] { accent-color: var(--amber); }
+
+/* Cherry tabs and buttons are solid: nothing behind them shows through, hovered or pressed */
+.ore-hud .dock .dock-tab, .ore-hud .dock .dock-tab:hover, .ore-hud .dock[data-pane^="cherry"] .dock-tab:hover { background: #131519 !important; }
+.ore-hud .dock .dock-tab.on, .ore-hud .dock .dock-tab.on:hover { background: var(--amber) !important; color: #141414; }
+.ore-hud .ch-wrap .ore-preset, .ore-hud .ch-bar-top .ore-preset, .ore-hud .ch-find .ore-preset { background: #131519; }
+.ore-hud .ch-wrap .ore-preset:hover, .ore-hud .ch-bar-top .ore-preset:hover, .ore-hud .ch-find .ore-preset:hover { background: #1a1d23; }
+.ore-hud .ch-wrap .ore-preset[aria-pressed="true"], .ore-hud .ch-bar-top .ore-preset.active, .ore-hud .ch-wrap .ore-preset[aria-pressed="true"]:hover { background: #2e2617 !important; }
