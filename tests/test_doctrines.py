@@ -79,3 +79,18 @@ def test_doctrines_tab_renders_with_every_bundled_doctrine(client):
     assert "To be ready" in page and 'href="/industry/ships/doctrines"' in client.get("/industry/ships").text
     form = client.get("/industry/ships/doctrines?edit=voidhawk").text
     assert "Megathron Navy Issue" in form and "Remove doctrine" in form
+
+
+def test_an_owned_doctrine_ship_opens_its_fit_like_the_ships_tab(client, seeded):
+    from app.models import Asset, TypeInfo
+    from app.models.manufacturing import SdeType
+    from app.services import doctrines
+    seeded.merge(SdeType(type_id=587, name="Rifter", group_id=25, category_id=6))
+    seeded.merge(TypeInfo(type_id=587, name="Rifter", category_id=6, group_name="Frigate"))
+    doctrines.save_listing(seeded, [{"key": "r", "name": "Rifters", "need": 1, "eft": "[Rifter, R]\n"}])
+    seeded.add(Asset(item_id=77, owner_type="character", owner_id=CHARS[0], type_id=587, quantity=1,
+                     location_id=60003760, is_singleton=True, site_id=60003760))
+    seeded.commit()
+    page = client.get("/industry/ships/doctrines").text
+    assert 'data-fit="77"' in page and 'id="fit-dlg"' in page and "ship-fit.js" in page
+    assert "ship-fit.js" in client.get("/industry/ships").text
