@@ -64,6 +64,19 @@ def test_a_bulk_job_inside_one_system_is_priced_at_the_single_system_rate(db, mo
     assert "IN-SYSTEM" in small["pills"] and small["selectable"] is False
 
 
+def test_the_map_circles_the_system_of_an_in_system_job(db, monkeypatch):
+    from app.services.hauling_v2 import board, pricing
+    _freighter_world(db)
+    _store(db, [bulk_raw(700, 6001, end_location_id=6002, volume=8_100_000.0, title="Sotiyo please")])
+    _sync(db, monkeypatch)
+    job = _jobs(db)[0]
+    local = board.local_jobs(db)
+    assert [(j["system_id"], j["code"]) for j in local] == [(1, job.code)]
+    pilots, stand_in = board.crew(db, pricing.load_settings(db))
+    m = board.map_payload(db, [], pilots, stand_in, pricing.load_settings(db), local=local)
+    assert m["local"] == [{"at": next(i for i, n in enumerate(m["nodes"]) if n["id"] == 1), "codes": [job.code]}]
+
+
 def test_a_lent_ship_is_not_a_haul_and_sends_no_dm(db, monkeypatch):
     from app.models import Contract, EntityName, Notification
     from app.models.manufacturing import SdeType
@@ -77,6 +90,25 @@ def test_a_lent_ship_is_not_a_haul_and_sends_no_dm(db, monkeypatch):
     c = db.get(Contract, 801)
     assert c.haul_mark == "loan" and c.job_id is None and not _jobs(db)
     assert db.scalar(select(Notification).where(Notification.ref.like("%801%"))) is None     # no DM for a loan
+
+
+def test_a_lent_fitted_ship_is_a_loan_but_ship_plus_cargo_is_not(db, monkeypatch):
+    """A lent Obelisk with 3 cargo expanders fitted (ESI lists the modules on their own) is
+    a loan; the same hull with ore in the contract is cargo to haul."""
+    from app.models import Contract
+    from app.models.manufacturing import SdeType
+    _map(db)
+    db.merge(SdeType(type_id=20187, name="Obelisk", group_id=513, category_id=6))
+    db.merge(SdeType(type_id=1319, name="Expanded Cargohold II", group_id=762, category_id=7))
+    db.merge(SdeType(type_id=1230, name="Veldspar", group_id=462, category_id=25))
+    db.commit()
+    _store(db, [bulk_raw(802, 5001, volume=1_300_015.0), bulk_raw(803, 5001, volume=1_300_100.0)])
+    ship = {"record_id": 1, "type_id": 20187, "quantity": 1, "is_included": True, "is_singleton": True}
+    mods = {"record_id": 2, "type_id": 1319, "quantity": 3, "is_included": True, "is_singleton": False}
+    ore = {"record_id": 3, "type_id": 1230, "quantity": 1000, "is_included": True, "is_singleton": False}
+    _sync(db, monkeypatch, items={802: [ship, mods], 803: [ship, ore]})
+    assert db.get(Contract, 802).haul_mark == "loan"
+    assert db.get(Contract, 803).haul_mark != "loan"
 
 
 def test_a_bulk_dm_lists_a_few_items_but_not_many(db, monkeypatch):

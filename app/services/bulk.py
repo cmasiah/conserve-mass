@@ -419,6 +419,7 @@ async def after_sync(corp_id: int, token: str) -> None:
         allowed = _allowed(db)
         every = list(db.scalars(select(Contract).where(
             Contract.corporation_id == corp_id, Contract.type == "item_exchange")))
+        await _loan_categories(db, every)
         mark_loans(db, every)                       # a lent ship is not cargo
         bulk = [c for c in every if hauls.wanted(c, corp_id, allowed)]
         _drop_non_hauls(db, [c for c in every if not hauls.wanted(c, corp_id, allowed)])
@@ -596,22 +597,43 @@ SHIP_CATEGORY = 6
 ITEMS_IN_DM = 4                  # a bulk DM lists the items when there are this many kinds or fewer
 
 
+FIT_CATEGORIES = {7, 8, 18, 32, 87}   # modules, charges, drones, subsystems, fighters
+
+
+def _category(db: Session, type_id: int) -> int | None:
+    from app.models import TypeInfo
+    from app.models.manufacturing import SdeType
+    return db.scalar(select(SdeType.category_id).where(SdeType.type_id == type_id)) \
+        or db.scalar(select(TypeInfo.category_id).where(TypeInfo.type_id == type_id))
+
+
+async def _loan_categories(db: Session, contracts: list[Contract]) -> None:
+    """Categories for the items of free item exchanges holding something assembled (maybe a
+    lent ship and its fitting), when CCP's static data here doesn't know them."""
+    ids = {i.type_id for c in contracts if c.haul_mark is None and (c.price_isk or 0) <= 0
+           and any(i.is_singleton for i in c.items) for i in c.items}
+    unknown = {t for t in ids if _category(db, t) is None}
+    if not unknown:
+        return
+    try:
+        from app.services import type_info
+        await type_info.resolve_types(db, unknown)
+    except Exception as e:  # noqa: BLE001 — unknown stays cargo
+        log.info("Item categories unavailable: %s", e)
+
+
 def is_ship_loan(db: Session, c: Contract) -> bool:
-    """A 0-ISK item exchange holding only assembled ships: someone lending you a hull (a
-    freighter for a job, say). Not cargo to haul: an assembled ship can't ride in a hold."""
+    """A 0-ISK item exchange of assembled ships, fitted or not: someone lending you a hull (a
+    freighter for a job, say, with its cargo expanders). Not cargo to haul: an assembled ship
+    can't ride in a hold. ESI lists a fitted ship's modules (and its charges and drones) as
+    items of their own, so those may come along; anything else makes it cargo."""
     if c.type != "item_exchange" or (c.price_isk or 0) > 0:
         return False
     got = [i for i in c.items if i.is_included]
-    if not got or not all(i.is_singleton for i in got):
+    ships = [i for i in got if i.is_singleton and _category(db, i.type_id) == SHIP_CATEGORY]
+    if not ships:
         return False
-    from app.models import TypeInfo
-    from app.models.manufacturing import SdeType
-    for i in got:
-        cat = db.scalar(select(SdeType.category_id).where(SdeType.type_id == i.type_id)) \
-            or db.scalar(select(TypeInfo.category_id).where(TypeInfo.type_id == i.type_id))
-        if cat != SHIP_CATEGORY:
-            return False
-    return True
+    return all(i in ships or _category(db, i.type_id) in FIT_CATEGORIES for i in got)
 
 
 def item_lines(db: Session, contracts: list[Contract], limit: int = ITEMS_IN_DM) -> list[str]:

@@ -245,6 +245,24 @@ def _job_stops(db: Session, job: BulkJob) -> tuple[MapSystem | None, dict[int, f
     return hub, {sid: m3 for sid, m3 in out.items() if m3 > 0}, places
 
 
+def local_jobs(db: Session) -> list[dict]:
+    """Open bulk jobs that stay inside one system (structure to structure): for the map,
+    which circles that system instead of drawing a run."""
+    out = []
+    for job in db.scalars(select(BulkJob).where(BulkJob.status.in_(hauls.OPEN))):
+        if not job.live:
+            continue
+        hub, stops, _places = _job_stops(db, job)
+        if hub is None or stops:
+            continue
+        s = hauls.summary(db, job)
+        if s["m3_left"] <= 0:
+            continue
+        out.append({"system_id": hub.system_id, "code": job.code, "title": job.title or job.requester,
+                    "m3": s["m3_left"]})
+    return out
+
+
 def unit_volumes(db: Session) -> dict[int, float]:
     """Packaged m³ per unit, as read from CCP's game data when the items were stored."""
     from app.services.bulk_plan import VOLUMES_KEY
@@ -772,7 +790,7 @@ def reprice(db: Session, job: BulkJob, *, hulls: int | str = "auto", s: pricing.
 # ------------------------------------------------------------------ the map
 
 def map_payload(db: Session, steps: list[dict], pilots: list[fleet.Pilot], stand_in: bool = False,
-                s: pricing.Settings | None = None) -> dict | None:
+                s: pricing.Settings | None = None, local: list[dict] | None = None) -> dict | None:
     """Plain data for the map: the systems around home, the hubs and the plan (true
     positions and the in-game 2D layout), their gates, the layers (hubs, tether, jammed,
     incursion, kick-out, where each pilot is) and the plan's jumps in step order."""
@@ -786,7 +804,8 @@ def map_payload(db: Session, steps: list[dict], pilots: list[fleet.Pilot], stand
             on_plan |= {st["from_id"], st["to_id"]}
     hubs = {h.system_id: h for h in (jump.find_system(db, n) for n in s.hubs) if h is not None}
     anchors = {a.system_id: a for a in [home, *hubs.values(),
-                                        *(m for m in (db.get(MapSystem, i) for i in on_plan) if m is not None)]}
+                                        *(m for m in (db.get(MapSystem, i) for i in on_plan | {
+                                            j["system_id"] for j in local or []}) if m is not None)]}
     xs, zs = [a.x for a in anchors.values()], [a.z for a in anchors.values()]
     pad = MAP_REACH_LY * jump.LY_M
     rows = [m for m in db.scalars(select(MapSystem).where(
@@ -822,5 +841,10 @@ def map_payload(db: Session, steps: list[dict], pilots: list[fleet.Pilot], stand
     for w in where:                                  # light-years from this hull to every system shown
         here = systems[ids[w["at"]]]
         w["ly"] = [round(jump.ly(here, systems[sid]), 1) for sid in ids]
-    return {"nodes": nodes, "gates": gates, "jumps": jumps, "pilots": where, "schematic": schematic,
+    here = {}                                    # in-system jobs, one ring per system
+    for j in local or []:
+        if j["system_id"] in idx:
+            here.setdefault(idx[j["system_id"]], []).append(j["code"] or j["title"])
+    return {"local": [{"at": i, "codes": c} for i, c in here.items()],
+            "nodes": nodes, "gates": gates, "jumps": jumps, "pilots": where, "schematic": schematic,
             "range": round(max((p.range_ly for p in pilots), default=10.0), 2), "home": idx[home.system_id]}

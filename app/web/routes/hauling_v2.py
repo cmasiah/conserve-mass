@@ -143,7 +143,9 @@ def _page_ctx(db: Session, request: Request) -> tuple:
         from app.services import freight
         ctx["systems"] = freight.fountain_names(db, limit=500)          # offered as you type
     ctx.update(settings=s, hms=_hms, pct=_pct, short=_short, hull_presets=HULL_PRESETS, sim_kinds=SIM_KINDS, tiers=TIERS,
-               map=board.map_payload(db, steps, pilots, stand_in, s), stand_in=stand_in,
+               map=board.map_payload(db, steps, pilots, stand_in, s,
+                                     local=board.local_jobs(db) if ctx.get("mode") != "quote" else None),
+               stand_in=stand_in,
                path=str(request.url.path) + (f"?{request.url.query}" if request.url.query else ""))
     return ctx, pilots, stand_in, s
 
