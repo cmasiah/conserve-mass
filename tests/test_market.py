@@ -127,3 +127,24 @@ def test_market_and_planets_pages(client, db, fake):
     full = pi_readiness({n: 5 for n in ("Interplanetary Consolidation", "Command Center Upgrades", "Planetology",
                                         "Advanced Planetology", "Remote Sensing")})
     assert full["pct"] == 100 and full["planets"] == 6
+
+
+def test_pi_alert_is_one_line_per_character_with_its_planets(db):
+    import json as _j
+    from datetime import timedelta as td
+
+    from app.db import utcnow
+    from app.models import PiColony
+    from app.services import alerts
+    now = utcnow()
+    iso = lambda h: (now + td(hours=h)).strftime("%Y-%m-%dT%H:%M:%SZ")
+    _add_char(db, PILOT, "Aldois", ALL_SCOPES + MORE)
+    for pid, h in ((1, 3), (2, 3.5), (3, -1), (4, 9)):          # 3 inside 4h (one stopped), 1 later
+        db.add(PiColony(character_id=PILOT, planet_id=pid, planet_type="gas", solar_system_id=30000142, upgrade_level=5,
+                        num_pins=1, pins=_j.dumps([{"pin_id": 1, "product_type_id": 2268, "expiry_time": iso(h)}])))
+    db.commit()
+    got = alerts.pi_alerts(db, now)
+    assert len(got) == 1
+    a = got[0]
+    assert a.title == "🪐 Aldois: 3 planets ending within 4h (1 already stopped)"
+    assert a.body.count("\n") == 2 and "stopped" in a.body.splitlines()[0]

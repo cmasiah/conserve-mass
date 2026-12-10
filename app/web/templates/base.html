@@ -47,11 +47,12 @@
     <span class="nav-label">{{ label }}</span>{{ badge | safe }}
   </a>
 {%- endmacro %}
-{% macro section(key, label, icon, open, count=False) -%}
+{% macro section(key, label, icon, open, count=False, upd=None) -%}
   <div class="nav-sec{{ ' open' if open }}" data-sec="{{ key }}" data-has-active="{{ 1 if open else 0 }}">
     <button type="button" class="nav-group" aria-expanded="{{ 'true' if open else 'false' }}" title="{{ label }}">
       <svg class="nav-ico" viewBox="0 0 24 24" aria-hidden="true">{{ ICONS[icon] | safe }}</svg>
       <span class="nav-label">{{ label }}</span>
+      {%- if upd is not none %}<span class="nav-upd-dot" data-upd-badge aria-label="Update available"{{ '' if upd else ' hidden' }}></span>{% endif %}
       {%- if count is not false %}<span class="nav-count nav-count-sec" data-waiting{{ '' if count else ' hidden' }}>{{ count }}</span>{% endif %}
       <svg class="nav-chev" viewBox="0 0 24 24" aria-hidden="true">{{ ICONS['chev'] | safe }}</svg>
     </button>
@@ -100,11 +101,11 @@
 
     {# named nav_update so it can't shadow page variables such as `upd` on the System page #}
     {% set nav_update = version_info().update_available %}
-    {% call section('admin', 'Admin', 'admin', p.startswith('/characters') or p.startswith('/settings') or p.startswith('/system') or p.startswith('/logs')) %}
+    {% call section('admin', 'Admin', 'admin', p.startswith('/characters') or p.startswith('/settings') or p.startswith('/system') or p.startswith('/logs'), upd=nav_update) %}
       {{ item('/characters', 'Characters', 'characters', p.startswith('/characters')) }}
       {{ item('/settings/notifications', 'Notifications', 'notifications', p.startswith('/settings')) }}
       {{ item('/system', 'System', 'system', p.startswith('/system'),
-              ' <span class="nav-badge">update</span>' if nav_update else '') }}
+              ' <span class="nav-badge" data-upd-badge>update</span>' if nav_update else ' <span class="nav-badge" data-upd-badge hidden>update</span>') }}
       {{ item('/logs', 'Logs', 'logs', p.startswith('/logs')) }}
     {% endcall %}
   </nav>
@@ -187,15 +188,22 @@
        {% if lv in ('ok', 'update-ok') %}data-autohide="5"{% endif %}><span class="ud-icon">{{ '✓' if lv in ('ok', 'update-ok') else '⬆' if lv == 'update' else '!' }}</span><span>{{ flash.msg }}</span>
     <button type="button" class="ud-x" aria-label="Close">✕</button>{% if lv in ('ok', 'update-ok') %}<button type="button" class="ud-peek" aria-label="Show again" title="Show again"></button>{% endif %}</div>
   {% endif %}
-  {% set vi = version_info() %}
-  {% if vi.update_available and not (flash and flash.level in ('update', 'update-ok')) %}
-  <div class="update-drop ud-version" role="status" data-key="upd:{{ vi.available_text }}" data-autohide="5" data-once="1"><span class="ud-icon">⬆</span>
-    <a class="ud-go" href="/system" title="Open the System page to update">{{ vi.available_text }}</a>
-    <button type="button" class="ud-x" aria-label="Dismiss">✕</button><button type="button" class="ud-peek" aria-label="Show again" title="Show again"></button></div>
+  {#- Update available: a slim bar on every page (kept live by version-banner.js, which asks the
+      server every few minutes, so a page left open still learns about a new build). -#}
+  {% if user %}{% set vi = version_info() %}
+  <div class="update-drop ud-version" role="status" id="ud-version" data-csrf="{{ csrf }}"
+       data-state="{{ {'update_available': vi.update_available, 'text': vi.available_text if vi.newer else '', 'can_update': updater_ready() if vi.update_available else false} | tojson | forceescape }}"
+       data-suppress="{{ '1' if flash and flash.level in ('update', 'update-ok') else '' }}" hidden>
+    <span class="ud-icon">⬆</span><span class="ud-text"></span>
+    <form method="post" action="/system/update-now" class="ud-form"
+          onsubmit="return confirm('Pull the newest version and restart the app? It will be offline for about 30 seconds.')">
+      <input type="hidden" name="csrf" value="{{ csrf }}"><button class="ud-btn" type="submit">Update now</button></form>
+    <a class="ud-go" href="/system">Details</a>
+    <button type="button" class="ud-x" aria-label="Later">✕</button><button type="button" class="ud-peek" aria-label="Show again"></button></div>
   {% endif %}
   <script>
   (() => {
-    document.querySelectorAll('.update-drop').forEach(el => {
+    document.querySelectorAll('.update-drop:not(.ud-version)').forEach(el => {
       const key = el.dataset.key;
       try { if (key && sessionStorage.getItem(key)) { el.remove(); return; } } catch (e) {}
       // The version banner shows once per browser session, then stays tucked away (its small tab
@@ -224,34 +232,13 @@
     });
   })();
   </script>
-  <script>
-  // Hover tips: pinned to the viewport so tables and scroll boxes don't clip them.
-  (() => {
-    function place(tip) {
-      const body = tip.querySelector(':scope > .tip-body');
-      if (!body) return;
-      body.classList.add('tip-fixed');
-      const r = tip.getBoundingClientRect(), w = body.offsetWidth, h = body.offsetHeight;
-      let left = body.classList.contains('tip-left') ? r.right - w : r.left;
-      left = Math.max(8, Math.min(left, innerWidth - w - 8));
-      let top = r.bottom + 8;
-      if (top + h > innerHeight - 8 && r.top - h - 8 > 8) top = r.top - h - 8;
-      body.style.left = left + 'px';
-      body.style.top = top + 'px';
-    }
-    const hit = e => { const t = e.target.closest && e.target.closest('.tip'); if (t) place(t); };
-    document.addEventListener('mouseover', hit);
-    document.addEventListener('focusin', hit);
-    addEventListener('scroll', () => document.querySelectorAll('.tip:hover, .tip:focus-within').forEach(place), true);
-  })();
-  </script>
   {% block content %}{% endblock %}
 </main>
 {% set hulls = bg_hulls() if user else [] %}{% if hulls %}{% from "partials/schematic.html" import schematic_defs %}
 {{ schematic_defs() }}
 {#- One hull per main page: it stays while you move around inside that page (quotes, ledger,
     tabs) and changes when you open another page from the sidebar. Picked in the browser. -#}
-<div class="bg-schem" aria-hidden="true" data-hulls="{{ hulls | join(',') }}" data-section="{{ bg_section(request.url.path) }}">
+<div class="bg-schem" aria-hidden="true" data-hulls="{{ hulls | join(',') }}" data-names="{{ bg_names() | tojson | forceescape }}" data-section="{{ bg_section(request.url.path) }}">
   <svg viewBox="0 0 512 512"><defs><radialGradient id="bg-fade" cx="50%" cy="50%" r="50%"><stop offset="35%" stop-color="#fff"/><stop offset="92%" stop-color="#000"/></radialGradient>
     <mask id="bg-mask" maskUnits="userSpaceOnUse" x="0" y="0" width="512" height="512"><rect width="512" height="512" fill="url(#bg-fade)"/></mask></defs>
     <image width="512" height="512" filter="url(#schem-line)" mask="url(#bg-mask)"/>
@@ -266,6 +253,7 @@
       <path d="M380 120l40-40h56M150 380l-46 46h-58" opacity=".5"/>
       <text x="256" y="500" text-anchor="middle" fill="#dbeeff" stroke="none" font-size="11" letter-spacing="3" font-family="Rajdhani, sans-serif" opacity=".8">CONFIDENTIAL - CHERRY DEFENCE</text>
     </g></svg></div>
+<div class="bg-name" aria-hidden="true"><span class="bg-name-k">HULL REF</span><b></b><span class="bg-name-k bg-name-id"></span></div>
 <script>
 (() => {
   const el = document.querySelector('.bg-schem'); if (!el) return;
@@ -280,13 +268,24 @@
     try { sessionStorage.setItem('cmass.bg', JSON.stringify({ section: sec, hull, side })); } catch (e) {}
   }
   el.classList.toggle('bg-left', side === 'left');
+  const tag = document.querySelector('.bg-name');
+  if (tag) {                                                 // the hull's name, on its own side of the screen
+    let names = {}; try { names = JSON.parse(el.dataset.names || '{}'); } catch (e) {}
+    const nm = names[hull] || '';
+    tag.querySelector('b').textContent = nm.toUpperCase();
+    tag.querySelector('.bg-name-id').textContent = 'T-' + hull;
+    tag.classList.toggle('bg-left', side === 'left');
+    if (nm) tag.classList.add('on');
+  }
   el.querySelector('image').setAttribute('href', '/img/types/' + hull + '/render?size=512');
   el.classList.add('on');
 })();
 </script>
 {% endif %}
+<script src="/static/tips.js?v={{ ASSET_V }}" defer></script>
 <script src="/static/wait.js?v={{ ASSET_V }}" defer></script>
 <script src="/static/sync.js?v={{ ASSET_V }}" defer></script>
 <script src="/static/nav-badge.js?v={{ ASSET_V }}" defer></script>
+<script src="/static/version-banner.js?v={{ ASSET_V }}" defer></script>
 </body>
 </html>

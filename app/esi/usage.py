@@ -158,12 +158,28 @@ def reset() -> None:
 
 
 def recent_failures(limit: int = 20) -> list[dict]:
-    """Newest first: when, what, the status, ESI's own message and what it usually means."""
+    """Newest first, with the same error from the same feed folded into one row: when (first
+    and last), how many, the status, ESI's own message and what it usually means. Errors in
+    the half hour around daily downtime (11:00 EVE) are marked, so the page can tuck them away."""
     from datetime import datetime, timezone
-    return [{"at": datetime.fromtimestamp(f.at, timezone.utc), "method": f.method, "path": f.path, "family": f.family,
-             "status": f.status, "message": f.message,
-             "hint": hint(f.status, f.path)}
-            for f in reversed(list(_failures)[-limit:])]
+    groups: dict[tuple, dict] = {}
+    for f in reversed(list(_failures)):
+        at = datetime.fromtimestamp(f.at, timezone.utc)
+        key = (f.status, f.family, f.message)
+        g = groups.get(key)
+        if g is None:
+            if len(groups) >= limit:
+                continue
+            groups[key] = g = {"at": at, "first": at, "count": 0, "method": f.method, "path": f.path, "paths": [],
+                               "family": f.family, "status": f.status, "message": f.message,
+                               "hint": hint(f.status, f.path), "downtime": True}
+        g["count"] += 1
+        g["first"] = at
+        if f.path not in g["paths"] and len(g["paths"]) < 3:
+            g["paths"].append(f.path)
+        mins = at.hour * 60 + at.minute
+        g["downtime"] = g["downtime"] and 10 * 60 + 50 <= mins < 11 * 60 + 30
+    return list(groups.values())
 
 
 def limits(now: float | None = None) -> dict:

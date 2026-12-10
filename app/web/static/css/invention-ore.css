@@ -101,9 +101,6 @@
 .ore-hud .inv-crumb .inv-step::after { content: "\203A"; margin-left: .5rem; }
 .ore-hud .inv-crumb .inv-here { color: var(--amber); font-weight: 700; font-size: .9rem; }
 .ore-hud .inv-crumb .inv-back { margin-right: .6rem; border-color: var(--amber); color: var(--amber); }
-.ore-hud.inv-tips [data-tip]:hover::after { display: none; }
-.ore-hud .inv-tip { position: fixed; z-index: 1000; max-width: 22rem; padding: .35rem .6rem; background: var(--canvas); color: var(--bone); border: 1px solid var(--amber); border-radius: 2px; font: .8rem "JetBrains Mono", ui-monospace, monospace; pointer-events: none; }
-.ore-hud .inv-tip[hidden] { display: none; }
 .ore-hud .inv-title { display: flex; flex-wrap: wrap; align-items: center; gap: .8rem; margin: 0 0 .8rem; }
 .ore-hud .inv-title img { border-radius: 2px; border: 1px solid var(--line); }
 .ore-hud .inv-title h2 { margin: 0; font-size: 1.5rem; color: var(--bone); }

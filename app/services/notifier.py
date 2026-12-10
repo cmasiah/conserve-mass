@@ -47,7 +47,7 @@ DIGEST_TITLES = {
     "stock_low": "📦 {n} stockpiles under their minimum",
     "cherry_low": "🍒 {n} Cherry Orchard parts running low",
     "jf_fuel_low": "⛽ {n} jump freighters low on isotopes",
-    "pi_extractor": "🪐 {n} PI extractors ending",
+    "pi_extractor": "🪐 PI extractors ending on {n} characters",
     "order_undercut": "💸 {n} sell orders undercut",
 }
 

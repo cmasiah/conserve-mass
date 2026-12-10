@@ -515,3 +515,30 @@ def test_scopes_other_pages_added_show_on_the_characters_page(seeded):
     ss = cs.scope_summary(ch)
     assert (FATIGUE_SCOPE, cs.SCOPE_FEATURES[FATIGUE_SCOPE]) in ss["granted"]          # a JF pilot's fatigue counts
     assert ("esi-search.search_structures.v1", "Granted on another page") in ss["extra"]
+
+
+def test_relink_asks_for_the_missing_scopes(client, monkeypatch):
+    """The Characters page's Re-link link names the missing scopes; the login asks for them."""
+    from urllib.parse import parse_qs, urlparse
+
+    from app.web.routes import auth
+    monkeypatch.setattr(auth, "get_settings",
+                        lambda: type("S", (), {"missing_required": lambda self: []})())
+    sc = "esi-contracts.read_character_contracts.v1"
+    loc = client.get(f"/auth/login?profile=personal&add={sc},esi-bogus.v1",
+                     follow_redirects=False).headers["location"]
+    got = set(parse_qs(urlparse(loc).query)["scope"][0].split())
+    assert sc in got and "esi-bogus.v1" not in got
+
+
+def test_system_page_and_version_json_use_the_cached_answer(client, monkeypatch):
+    from app.services import version
+
+    async def boom(force=False):
+        raise AssertionError("waited on GitHub")
+    monkeypatch.setattr(version, "check", boom)
+    monkeypatch.setattr(version, "refresh_soon", lambda: None)
+    page = client.get("/system").text
+    assert 'class="sys-tiles"' in page and "Builds · roll back" in page and "Configuration" in page
+    d = client.get("/system/version.json").json()
+    assert set(d) >= {"update_available", "text", "can_update", "current"}

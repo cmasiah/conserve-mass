@@ -1,6 +1,7 @@
 """Jita 4-4 prices for valuing cargo (bulk jobs, collateral) and fuel.
 
-Source: Fuzzwork's market aggregates (one request covers hundreds of item types, no key).
+Source: Janice (janice.e-351.com) when an API key is set on the System page, otherwise
+Fuzzwork's market aggregates (one request covers hundreds of item types, no key).
 "Jita buy" is the top 5% of buy orders by volume (what you'd get selling now, without one
 odd high order skewing it). If Fuzzwork can't be reached, CCP's universe-wide average
 price is used instead and marked as an estimate.
@@ -8,6 +9,7 @@ price is used instead and marked as an estimate.
 Prices are cached in market_prices for about an hour.
 """
 import logging
+import os
 from datetime import timedelta
 
 import httpx
@@ -60,6 +62,57 @@ async def _fuzzwork(type_ids: list[int]) -> dict[int, tuple]:
     return out
 
 
+JANICE_URL = "https://janice.e-351.com/api/rest/v2/pricer"
+JANICE_KEY = "prices:janice_key"     # settings row; JANICE_API_KEY in .env works too
+JITA_MARKET = 2                      # Janice's market id for Jita 4-4
+
+
+def janice_key(db: Session | None = None) -> str:
+    """The Janice API key: the one saved on the System page, else JANICE_API_KEY from .env."""
+    from app.models import Setting
+    if db is None:
+        with session_scope() as s:
+            return janice_key(s)
+    row = db.get(Setting, JANICE_KEY)
+    return (row.value if row and row.value else os.environ.get("JANICE_API_KEY", "")).strip()
+
+
+def set_janice_key(db: Session, key: str) -> None:
+    from app.models import Setting
+    key = (key or "").strip()
+    row = db.get(Setting, JANICE_KEY)
+    if not key:
+        if row is not None:
+            db.delete(row)
+        return
+    db.merge(Setting(key=JANICE_KEY, value=key))
+
+
+def parse_janice(data) -> dict[int, tuple[float | None, float | None]]:
+    """{type_id: (jita_buy, jita_sell)} from Janice's pricer answer (a list, one per item):
+    the top-5% averages when given, else the immediate prices."""
+    out = {}
+    for row in data if isinstance(data, list) else []:
+        tid = ((row or {}).get("itemType") or {}).get("eid")
+        if not tid:
+            continue
+        top, now = row.get("top5AveragePrices") or {}, row.get("immediatePrices") or {}
+        out[int(tid)] = (_num(top.get("buyPrice")) or _num(now.get("buyPrice")),
+                         _num(top.get("sellPrice")) or _num(now.get("sellPrice")))
+    return out
+
+
+async def _janice(type_ids: list[int], key: str) -> dict[int, tuple]:
+    out = {}
+    async with httpx.AsyncClient(timeout=30, headers={"User-Agent": "conserve-mass-ops", "X-ApiKey": key,
+                                                      "Content-Type": "text/plain", "Accept": "application/json"}) as c:
+        for i in range(0, len(type_ids), CHUNK):
+            r = await c.post(JANICE_URL, params={"market": JITA_MARKET}, content="\n".join(map(str, type_ids[i:i + CHUNK])))
+            r.raise_for_status()
+            out.update(parse_janice(r.json()))
+    return out
+
+
 async def _esi_average() -> dict[int, tuple]:
     rows = await esi.get("/markets/prices")
     return {r["type_id"]: (_num(r.get("average_price")), None) for r in rows or []}
@@ -74,9 +127,18 @@ async def ensure(type_ids: set[int], force: bool = False) -> None:
     need = sorted(set(type_ids) - fresh)
     if not need:
         return
-    source = "fuzzwork"
+    source, got = "fuzzwork", {}
+    key = janice_key()
+    if key:
+        try:
+            got = await _janice(need, key)
+            source = "janice"
+        except Exception as e:  # noqa: BLE001 — Fuzzwork next
+            log.info("Janice prices unavailable (%s); using Fuzzwork", e)
+            got = {}
     try:
-        got = await _fuzzwork(need)
+        if not got:
+            source, got = "fuzzwork", await _fuzzwork(need)
     except Exception as e:  # noqa: BLE001 — fall back to CCP's averages
         log.info("Jita prices unavailable from Fuzzwork (%s); using ESI averages", e)
         source, got = "esi", {}
@@ -108,4 +170,4 @@ def jita_sell(db: Session, type_ids: set[int]) -> dict[int, float]:
 def source_of(db: Session, type_ids: set[int]) -> str:
     """'fuzzwork', 'esi' (estimate) or '' when nothing is priced."""
     srcs = set(db.scalars(select(MarketPrice.source).where(MarketPrice.type_id.in_(type_ids))))
-    return "esi" if "esi" in srcs else ("fuzzwork" if srcs else "")
+    return "esi" if "esi" in srcs else ("janice" if srcs == {"janice"} else ("fuzzwork" if srcs else ""))

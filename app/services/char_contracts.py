@@ -50,7 +50,34 @@ def _fmt(v: float | None) -> str:
     return fmt_isk(v or 0)
 
 
-def evaluate(db: Session, rows: list[dict], owners: dict[int, str], now: datetime | None = None) -> int:
+MAX_ITEMS = 10
+
+
+def items_text(items: list[dict], names: dict[int, str]) -> str:
+    """The contract's items for the DM: what changed hands, a few lines at most."""
+    out = []
+    for label, inc in (("Items", True), ("In return", False)):
+        rows = sorted((r for r in items if bool(r.get("is_included", True)) == inc), key=lambda r: -r.get("quantity", 0))
+        if not rows:
+            continue
+        lines = [f"• {r.get('quantity', 1):,} × {names.get(r['type_id'], 'Item ' + str(r['type_id']))}" for r in rows[:MAX_ITEMS]]
+        if len(rows) > MAX_ITEMS:
+            lines.append(f"… and {len(rows) - MAX_ITEMS} more")
+        out.append(f"**{label}:**\n" + "\n".join(lines))
+    return "\n".join(out)
+
+
+def accepting(db: Session, rows: list[dict]) -> list[dict]:
+    """The contracts that this look will report as accepted (their items are worth reading)."""
+    from app.services.jump import _get_json
+    seen = {int(k): v for k, v in (_get_json(db, SEEN_KEY, {}) or {}).items()}
+    if not seen:
+        return []
+    return [r for r in rows if r.get("status") in DONE and seen.get(int(r["contract_id"])) == "outstanding"]
+
+
+def evaluate(db: Session, rows: list[dict], owners: dict[int, str], now: datetime | None = None,
+             items: dict[int, str] | None = None) -> int:
     """Queue the DMs for these contracts (already filtered to ours). Returns how many."""
     from app.services.jump import _get_json, _set_json
     from app.services.prefs import expiry_hours
@@ -74,7 +101,8 @@ def evaluate(db: Session, rows: list[dict], owners: dict[int, str], now: datetim
             if enqueue(db, ref=f"characc:{cid}", kind="char_accepted", title="🤝 Your contract was accepted",
                        body="\n".join(x for x in (f"**{who}** accepted {whose}'s {kind.lower()}.",
                                                   f"**Price:** {_fmt(price)} ISK" if price else "",
-                                                  f"**Note:** {what}" if what else "") if x),
+                                                  f"**Note:** {what}" if what else "",
+                                                  (items or {}).get(cid, "")) if x),
                        url=url, line=f"{who} accepted {whose}'s {kind.lower()}" + (f" · {_fmt(price)} ISK" if price else "")):
                 n += 1
         exp = _dt(r.get("date_expired"))
@@ -136,12 +164,44 @@ async def check() -> int:
             _set_json(db, f"charcon:rows:{cid}", mine)
             db.commit()
             rows += mine
+    # The items of contracts that were just accepted (personal: that character; corp: the sync director).
+    texts: dict[int, str] = {}
+    with session_scope() as db:
+        todo = accepting(db, rows)
+        corp_row = db.scalar(select(Corporation).where(Corporation.is_home.is_(True)))
+        corp_id = corp_row.corporation_id if corp_row else None
+        corp_char = corp_row.sync_character_id if corp_row else None
+    got: dict[int, list[dict]] = {}
+    for r in todo[:10]:
+        cid = int(r["contract_id"])
+        mine = r.get("issuer_id") if r.get("issuer_id") in dict(chars) else None
+        with session_scope() as db:
+            try:
+                if mine:
+                    tok = await esi.access_token(db, mine)
+                    got[cid] = await esi.get(f"/characters/{mine}/contracts/{cid}/items/", token=tok) or []
+                elif corp_id and corp_char:
+                    tok = await esi.access_token(db, corp_char)
+                    got[cid] = await esi.get(f"/corporations/{corp_id}/contracts/{cid}/items", token=tok) or []
+            except (esi.EsiError, esi.NoValidToken) as e:
+                log.info("Items of contract %s unavailable: %s", cid, e)
+    if got:
+        type_ids = {i["type_id"] for rows_ in got.values() for i in rows_}
+        with session_scope() as db:
+            try:
+                await resolver.resolve_names(db, type_ids)
+                db.commit()
+            except Exception as e:  # noqa: BLE001 — an unnamed item still shows by number
+                log.info("Item names unavailable: %s", e)
+            from app.services.assets import type_names
+            names = type_names(db, type_ids)
+            texts = {cid: items_text(rows_, names) for cid, rows_ in got.items() if rows_}
     with session_scope() as db:
         ids = {r.get(k) for r in rows for k in ("acceptor_id", "assignee_id") if r.get(k)}
         try:
             await resolver.resolve_names(db, ids)
         except Exception as e:  # noqa: BLE001 — names are cosmetic
             log.info("Names unavailable: %s", e)
-        n = evaluate(db, rows, owners)
+        n = evaluate(db, rows, owners, items=texts)
         db.commit()
     return n

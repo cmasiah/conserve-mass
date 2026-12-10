@@ -1,10 +1,10 @@
 """Dashboard, contracts, customers, characters, system pages."""
 import asyncio
-from datetime import timedelta
+from datetime import datetime, timedelta, timezone
 
 from fastapi import APIRouter, Depends, Form, HTTPException, Request
 from fastapi.responses import JSONResponse, RedirectResponse
-from sqlalchemy import select
+from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 from app.config import get_settings
@@ -438,9 +438,15 @@ async def system(request: Request, db: Session = Depends(get_db)):
     s = get_settings()
     backups = sorted(s.backup_dir.glob("conserve-mass-*.db"), reverse=True)[:5] \
         if s.backup_dir.exists() else []
-    return render(request, "system.html", backups=backups,
+    backup_at = datetime.fromtimestamp(backups[0].stat().st_mtime, tz=timezone.utc) if backups else None
+    version.refresh_soon()          # never waits on GitHub: the scheduler keeps this fresh
+    failed_n = db.scalar(select(func.count()).select_from(Notification).where(Notification.status == "failed")) or 0
+    from app.services import prices as prices_svc
+    jk = prices_svc.janice_key(db)
+    return render(request, "system.html", backups=backups, backup_at=backup_at, failed_n=failed_n,
+                  janice_tail=jk[-4:] if jk else "",
                   settings=s, bot_ready=bot.is_ready_for_dm(), bot_configured=bot.configured,
-                  ver=await version.check(), upd=updater.status(), now=utcnow(),
+                  ver=version.cached(), upd=updater.status(), now=utcnow(),
                   esi_usage=esi_usage.summary(), esi_expected=sync_info.expected_per_hour(db),
                   esi_limits=esi_usage.limits(),
                   char_names={c.character_id: c.name for c in db.scalars(select(Character))},
@@ -458,6 +464,15 @@ async def check_updates(request: Request, csrf: str = Form("")):
     else:
         flash(request, f"You're up to date ({info.current_label}).", "update-ok")
     return _redirect("/system")
+
+
+@router.get("/system/version.json")
+def version_json():
+    """Every page's update bar polls this: the cached answer only, never a GitHub call."""
+    version.refresh_soon()
+    info = version.cached()
+    return JSONResponse({**version.as_json(info),
+                         "can_update": updater.status().installed if info.update_available else False})
 
 
 @router.get("/system/version-status")
@@ -504,6 +519,27 @@ def rollback(request: Request, csrf: str = Form(""), tag: str = Form("")):
         updater.request_update(request.session["user"]["name"], tag=tag)
         return _redirect("/system?updating=1")
     return _redirect("/system")
+
+
+@router.post("/system/janice-key")
+def janice_key(request: Request, csrf: str = Form(""), key: str = Form(""), clear: str = Form(""),
+               db: Session = Depends(get_db)):
+    """Save (or remove) the Janice API key used for Jita prices. Kept in the database, never in the code."""
+    from app.services import prices as prices_svc
+    from app.models import MarketPrice
+    require_csrf(request, csrf)
+    if clear:
+        prices_svc.set_janice_key(db, "")
+        flash(request, "Janice key removed; prices come from Fuzzwork.")
+    elif key.strip():
+        prices_svc.set_janice_key(db, key)
+        flash(request, "Janice key saved; prices refresh from Janice.")
+    else:
+        return _redirect("/system#config")
+    from datetime import datetime as _dt
+    db.query(MarketPrice).update({MarketPrice.updated_at: _dt(2000, 1, 1, tzinfo=timezone.utc)})  # stale: re-priced on next use
+    db.commit()
+    return _redirect("/system#config")
 
 
 @router.post("/system/test-discord")

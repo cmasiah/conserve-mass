@@ -237,7 +237,7 @@
     return best;
   }
   // Simulating a courier: a click on a system fills From, then To, then replaces them in turn.
-  const simField = name => root.querySelector(`.hv-simform input[name="${name}"][list]`);
+  const simField = name => root.querySelector(`.hv-simform input[name="${name}"]:is([list], [data-ac])`);
   let fillTurn = 'frm';
   function setField(name, value) {
     const f = simField(name);
@@ -464,7 +464,7 @@
 
   initRun();
   // pilot positions, fatigue and incursions refresh behind the page; the next load shows them
-  fetch('/hauling-v2/live', { headers: { 'X-Requested-With': 'fetch' } }).catch(() => {});
+  if (mode !== 'jump') fetch('/hauling-v2/live', { headers: { 'X-Requested-With': 'fetch' } }).catch(() => {});
 })();
 
 // Why this price: a pop-out with the steps, the loads and a what-if on the same formula the engine uses.

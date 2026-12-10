@@ -5,7 +5,7 @@
 <link rel="stylesheet" href="/static/jump.css?v={{ ASSET_V }}">{% endblock %}
 {% block content %}
 {% set t = found.totals if found and not found.error else None %}
-<div class="ore-hud hv hv-page hv-jp">
+<div class="ore-hud hv hv-page hv-jp" data-mode="jump">
   <header class="ore-head">
     <h1>Jump Planner</h1>
     <span class="ore-sub">Any jump ship the corp can fly</span>
@@ -22,109 +22,118 @@
   </section>
   {% endif %}
 
-  <form method="get" class="ore-panel hv-jp-form" id="plan-form" novalidate>
-    <h2>Route<span class="ore-tag">Fewest jumps · fewest light years</span></h2>
+  <form method="get" class="ore-panel hv-jp-form hv-simform" id="plan-form" novalidate>
     <div class="hv-row">
       <label class="ore-f"><span>Ship</span>
-        <select name="ship" onchange="var o=this.selectedOptions[0];document.getElementById('jf-f').hidden=!(o&&o.parentNode.hasAttribute('data-jf'))">
+        <select name="ship" id="jp-ship">
           {% for group, list in ships.items() %}<optgroup label="{{ group }}" {{ 'data-jf' if group == 'Jump Freighter' }}>
             {% for s in list %}<option value="{{ s.type_id }}" {{ 'selected' if s.type_id == ship }}>{{ s.name }}</option>{% endfor %}</optgroup>
           {% else %}<option value="">No ships loaded</option>{% endfor %}
         </select></label>
-    </div>
-    <div class="hv-row">
       <label class="ore-f req-f"><span>From</span><span class="ac"><input name="frm" value="{{ frm }}" data-ac placeholder="Jita" autocomplete="off"></span></label>
       <label class="ore-f req-f"><span>To</span><span class="ac"><input name="to" value="{{ to }}" data-ac placeholder="AC2E-3" autocomplete="off"></span></label>
-      <label class="ore-f hv-f-s"><span>Calibration</span><select name="jdc">{% for i in (4, 5) %}<option value="{{ i }}" {{ 'selected' if jdc == i|string }}>{{ i }}</option>{% endfor %}</select></label>
-      <label class="ore-f hv-f-s"><span>Fuel conservation</span><select name="jfc">{% for i in (4, 5) %}<option value="{{ i }}" {{ 'selected' if jfc == i|string }}>{{ i }}</option>{% endfor %}</select></label>
-      <label class="ore-f hv-f-s" id="jf-f" {{ '' if is_jf else 'hidden' }}><span>Jump Freighters</span><select name="jf">{% for i in (4, 5) %}<option value="{{ i }}" {{ 'selected' if jf == i|string }}>{{ i }}</option>{% endfor %}</select></label>
+      <label class="ore-f hv-f-s"><span>Calibration</span><select name="jdc">{% for i in range(6) %}<option value="{{ i }}" {{ 'selected' if jdc == i|string }}>{{ i }}</option>{% endfor %}</select></label>
+      <label class="ore-f hv-f-s"><span>Fuel cons.</span><select name="jfc">{% for i in range(6) %}<option value="{{ i }}" {{ 'selected' if jfc == i|string }}>{{ i }}</option>{% endfor %}</select></label>
+      <label class="ore-f hv-f-s" id="jf-f" {{ '' if is_jf else 'hidden' }}><span>JF skill</span><select name="jf">{% for i in range(6) %}<option value="{{ i }}" {{ 'selected' if jf == i|string }}>{{ i }}</option>{% endfor %}</select></label>
       <button type="submit" class="ore-preset small hv-go" {{ 'disabled' if not status.systems or not ship }}>Plan route</button>
     </div>
+    {#- Who can fly the picked hull, best trained first; a click copies their jump skills into the form. -#}
+    <div class="jp-crew" id="jp-crew" aria-live="polite"></div>
     {% if not catalog %}<div class="hv-row"><span class="hv-err">No ships loaded yet. Press Refresh ship data in <a href="/hauling-v2/setup#fleet">Setup</a>.</span></div>{% endif %}
   </form>
+  <script id="jp-crew-data" type="application/json">{{ ship_pilots | tojson }}</script>
 
   {% if t %}
-  <section class="ore-panel">
-    <h2>{{ found.route.origin.name }} → {{ found.route.dest.name }}<span class="ore-tag">{{ ship_name }}</span></h2>
-    <div class="hv-facts">
-      <span><i>Jumps</i><b class="num">{{ t.jumps }}</b></span>
-      <span><i>Distance</i><b class="num">{{ '{:,.2f}'.format(t.ly) }} LY</b></span>
-      <span><i>Range</i><b class="num">{{ '{:,.2f}'.format(t.range) }} LY</b></span>
-      <span><i>Fuel</i><b class="num">{{ '{:,}'.format(t.fuel) }} <small>{{ t.fuel_name | replace(' Isotopes', '') }}</small></b></span>
-      {% if t.price %}<span><i>Fuel cost</i><b class="num hv-burn">{{ t.isk | isk }}</b></span>{% endif %}
-      <span><i>Per light year</i><b class="num">{{ '{:,.1f}'.format(t.per_ly) }}</b></span>
-      {% if t.gates %}<span><i>Then gates</i><b class="num">{{ t.gates }}</b></span>{% endif %}
-      {% if t.jumps > 1 %}<span><i>Done in</i><b class="num">{{ hms(t.finish) }}</b></span>{% endif %}
-    </div>
-    {% if found.kickout_used %}<div class="hv-pills"><i class="hv-pill hv-pill-cap">NO ROUTE WITHOUT A KICK-OUT SYSTEM</i></div>{% endif %}
-  </section>
+  <div class="hv-cols hv-cols-jp">
+    <section class="hv-map" aria-label="Map">
+      <div class="hv-map-bar">
+        <div class="hv-seg" role="group" aria-label="Layout">
+          <button type="button" data-view="schematic" aria-pressed="true">Schematic</button>
+          <button type="button" data-view="true" aria-pressed="false">True LY</button>
+        </div>
+        <div class="hv-seg hv-layers" role="group" aria-label="Layers">
+          {% for key, label in (('jam', 'Jammed'), ('tether', 'Tether'), ('hubs', 'Hubs'), ('gates', 'Gates'), ('names', 'Names')) %}
+          <button type="button" data-layer="{{ key }}" aria-pressed="{{ 'false' if key == 'names' else 'true' }}">{{ label }}</button>
+          {% endfor %}
+        </div>
+      </div>
+      <div class="hv-map-box" id="hv-map">
+        <svg class="hv-svg" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="Star map"></svg>
+        <div class="hv-tip" hidden></div>
+        <div class="hv-menu" hidden>
+          <b class="hv-menu-name"></b>
+          <button type="button" data-act="from">Set From</button>
+          <button type="button" data-act="to">Set To</button>
+          <button type="button" data-act="jam">Mark jammed</button>
+          <button type="button" data-act="clear">Clear jammed</button>
+          <button type="button" data-act="avoid">Reroute around</button>
+        </div>
+      </div>
+      <form id="hv-jam-form" method="post" action="/hauling-v2/jam" hidden>
+        <input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="system_id"><input type="hidden" name="on" value="1"><input type="hidden" name="back">
+      </form>
+    </section>
 
-  {% if map %}
-  <section class="ore-panel jmap-card">
-    <div class="jmap-wrap">
-      <svg id="jmap" class="jmap" role="img" aria-label="Map of the planned jumps"></svg>
-      <div class="jmap-tools">
-        <button type="button" data-zoom="in">+</button>
-        <button type="button" data-zoom="out">−</button>
-        <button type="button" data-zoom="fit">⤢</button>
-      </div>
-      <div class="jmap-legend small">
-        <span><i class="k jump"></i>jump</span><span><i class="k gate"></i>stargate</span><span><i class="k gpath"></i>gates to high-sec</span>
-        <span><i class="k ring"></i>{{ map.range }} LY range</span>
-      </div>
-      {% if not map.schematic %}<div class="jmap-nogates small" style="top:46px">This is a top-down projection. For the in-game map layout, press Download 2D layout in <a href="/hauling-v2/setup#starmap">Setup</a>.</div>{% endif %}
-      {% if not map.has_gates %}<div class="jmap-nogates small">Stargate lines need a one-time download in <a href="/hauling-v2/setup#starmap">Setup</a>.</div>{% endif %}
-    </div>
-    <div class="jsteps">
-      <div class="jsteps-head">
-        <strong>Step by step</strong><span class="spacer"></span>
-        <button type="button" class="small" data-step="prev">‹</button>
-        <span class="small muted" id="jstep-pos">All</span>
-        <button type="button" class="small" data-step="next">›</button>
-      </div>
-      <ol class="jsteps-list">
-        {% for st in found.steps %}
-        <li class="jstep" data-i="{{ loop.index0 }}" tabindex="0">
-          {% if st.kind == 'jump' %}
-          <span class="jstep-n">{{ st.index + 1 }}</span>
-          <span class="jstep-body"><span class="jstep-line"><strong>Jump to {{ st.to }}</strong> <span class="sec-t {{ 'hs' if st.sec >= 0.45 else ('ls' if st.sec > 0 else 'ns') }}">{{ st.sec }}</span>
-            <span class="pill small {{ 'ok' if st.role == 'destination' else ('info' if st.role == 'landing' else '') }}">{{ st.role }}</span></span>
-            <span class="small muted">Cyno lit in {{ st.to }}{{ ' · ' ~ st.region if st.region }} · {{ '%.3f' | format(st.ly) }} LY · {{ '{:,}'.format(st.fuel) }}</span></span>
-          {% else %}
-          <span class="jstep-n">⛩</span>
-          <span class="jstep-body"><strong>Gate to {{ st.to }}</strong>
-            <span class="small muted">{{ st.gates if st.gates is not none else 'Some' }} gate{{ 's' if st.gates != 1 }} from {{ st.from }}: {{ st.why or "high-sec can't be jumped into" }}</span></span>
+    <section class="hv-manifest" id="hv-run" aria-label="Flight Manifest">
+      <div class="hv-run" data-query="jump:{{ query }}" data-mode="jump" data-back="{{ back }}">
+        <header class="hv-run-head">
+          <h2>Flight Manifest</h2>
+          <div class="hv-facts">
+            <span><i>Jumps</i><b class="num">{{ t.jumps }}</b></span>
+            <span><i>LY</i><b class="num">{{ '{:,.1f}'.format(t.ly) }}</b></span>
+            <span><i>Fuel</i><b class="num {{ 'hv-burn' if t.price }}">{{ t.isk | isk if t.price else '{:,}'.format(t.fuel) }}</b></span>
+            {% if t.jumps > 1 %}<span><i>Done in</i><b class="num">{{ hms(t.finish) }}</b></span>{% endif %}
+          </div>
+        </header>
+        <div class="hv-pills"><i class="hv-pill hv-pill-rule">{{ ship_name }}</i><i class="hv-pill">{{ '{:,.2f}'.format(t.range) }} LY RANGE</i><i class="hv-pill">{{ '{:,.0f}'.format(t.per_ly) }} {{ t.fuel_name | replace(' Isotopes', '') | upper }}/LY</i>
+          {% if found.kickout_used %}<i class="hv-pill hv-pill-cap">ONLY ROUTE USES A KICK-OUT</i>{% endif %}</div>
+        {% if avoid %}<div class="hv-pills">{% for id, name in avoid %}<button type="button" class="hv-pill hv-pill-cap" data-unavoid="{{ id }}">AVOIDING {{ name }} ✕</button>{% endfor %}</div>{% endif %}
+        <ol class="ore-steps hv-steps">
+          {% for j in found.jumps %}
+          <li class="hv-step hv-jump is-loaded" data-step="{{ j.n }}">
+            <label class="hv-tickbox"><input type="checkbox" class="hv-tick" value="{{ j.n }}" aria-label="Jump {{ j.n }} done"><span class="st-n">{{ j.n }}</span></label>
+            <div class="st-b">
+              <span class="st-l">Cyno in {{ j.to }} · <span class="sec {{ 'ls' if j.sec > 0 else 'ns' }}">{{ '%.1f' | format(j.sec) }}</span>{{ ' · ' ~ j.region if j.region }}</span>
+              <span class="st-v">{{ j.from }} → {{ j.to }}</span>
+              <span class="st-m"><span>{{ '{:.2f}'.format(j.ly) }} LY · {{ '{:,}'.format(j.fuel) }} iso{% if j.isk %} · <b class="hv-burn">−{{ j.isk | isk }}</b>{% endif %}</span>
+                <em data-tip="Jump fatigue after this jump · the cooldown before the next one">fatigue {{ hms(j.fatigue) }} · cd {{ hms(j.cooldown) }}</em></span>
+              <div class="hv-pills">
+                {% if j.hold %}<i class="hv-pill hv-pill-hold">HOLD {{ hms(j.hold) }}</i>{% endif %}
+                {% for b in j.badges %}<i class="hv-pill{{ ' hv-pill-cap' if b in ('NO TETHER', 'KICK-OUT') else ' hv-pill-ok' }}">{{ b }}</i>{% endfor %}
+                {% if j.kick_names %}<i class="hv-pill hv-pill-cap" data-tip="Kicks you out on undock:
+{{ j.kick_names | join('\n') }}{{ '\n\nEvery station here kicks out.' if not j.stations.safe else '\n\n' ~ j.stations.safe ~ ' other station' ~ ('s' if j.stations.safe != 1 else '') ~ ' fine.' }}">DON'T DOCK · {{ j.kick_names | length }}</i>{% endif %}
+                <form method="post" action="/hauling-v2/jam" class="hv-jam" data-confirm="Jam {{ j.to }}?"><input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="system_id" value="{{ found.route.legs[loop.index0].to.system_id }}"><input type="hidden" name="back" value="{{ back }}">
+                  <button type="submit" class="hv-pill hv-pill-btn">Mark jammed</button></form>
+              </div>
+            </div>
+          </li>
+          {% endfor %}
+          {% if t.landing %}
+          <li class="hv-step hv-gates" data-step="{{ found.jumps | length + 1 }}" data-system="{{ found.route.dest.name }}">
+            <label class="hv-tickbox"><input type="checkbox" class="hv-tick" value="{{ found.jumps | length + 1 }}" aria-label="Gates done"><span class="st-n">⛩</span></label>
+            <div class="st-b">
+              <span class="st-l">Gates</span>
+              <span class="st-v">{{ t.landing.name }} → {{ found.route.dest.name }}</span>
+              <span class="st-m">{{ t.gates if t.gates is not none else 'Some' }} gate jump{{ 's' if t.gates != 1 }} · {{ found.route.landing_why }}</span>
+            </div>
+          </li>
           {% endif %}
-        </li>
-        {% endfor %}
-      </ol>
-    </div>
-  </section>
-  <script id="jmap-data" type="application/json">{{ map | tojson }}</script>
-  <script id="jmap-steps" type="application/json">{{ found.steps | tojson }}</script>
-  <script src="/static/jump-map.js?v={{ ASSET_V }}"></script>
-  {% endif %}
-
-  <section class="ore-panel">
-    <h2>Jumps<span class="ore-tag">{{ t.jumps }}</span></h2>
-    <table class="ore-t" data-nosort>
-      <thead><tr><th>#</th><th>From</th><th>To</th><th class="num">Distance</th><th class="num">Fuel</th><th class="num">Fatigue after</th><th class="num">Cooldown</th><th></th></tr></thead>
-      <tbody>
-      {% for j in found.jumps %}
-        <tr><td class="num">{{ j.n }}</td><td>{{ j.from }}</td>
-          <td><b>{{ j.to }}</b> <span class="sec {{ 'ls' if j.sec > 0 else 'ns' }}">{{ '%.1f' | format(j.sec) }}</span> <span class="dim">{{ j.region }}</span></td>
-          <td class="num">{{ '%.3f' | format(j.ly) }} LY</td>
-          <td class="num">{{ '{:,}'.format(j.fuel) }}{% if j.isk %} <b class="hv-burn">−{{ j.isk | isk }}</b>{% endif %}</td>
-          <td class="num">{{ '{:,.0f}'.format(j.fatigue) }} min</td>
-          <td class="num">{{ '{:,.1f}'.format(j.cooldown) }} min{% if j.hold %} <i class="hv-pill hv-pill-hold">HOLD {{ '{:,.0f}'.format(j.hold) }} MIN</i>{% endif %}</td>
-          <td>{% for b in j.badges %}<i class="hv-pill{{ ' hv-pill-cap' if b in ('NO TETHER', 'KICK-OUT') else ' hv-pill-ok' }}">{{ b }}</i> {% endfor %}</td></tr>
-        {% if j.kick_names %}<tr class="jp-kick"><td></td><td colspan="7"><i class="hv-pill hv-pill-cap">DON'T DOCK</i> {{ j.kick_names | join(' · ') }}<span class="dim"> · {{ 'every station kicks out' if not j.stations.safe else (j.stations.safe ~ ' other station' ~ ('s' if j.stations.safe != 1 else '') ~ ' fine') }}</span></td></tr>{% endif %}
-      {% else %}<tr><td colspan="8" class="dim">{{ 'Gates only.' if t.landing else 'Already there.' }}</td></tr>{% endfor %}
-      {% if t.landing %}<tr><td class="num">⛩</td><td colspan="7">Then <b>{{ t.gates if t.gates is not none else 'some' }} gate jump{{ 's' if t.gates != 1 }}</b> from {{ t.landing.name }} to {{ found.route.dest.name }} ({{ found.route.landing_why }}).</td></tr>{% endif %}
-      </tbody>
-    </table>
-  </section>
+        </ol>
+        <table class="ore-t hv-sum" data-nosort>
+          <tbody>
+            <tr><td>{{ t.fuel_name }}</td><td class="num">{{ '{:,}'.format(t.fuel) }}</td><td class="num hv-burn">{{ ('−' ~ (t.isk | isk)) if t.price else '' }}</td></tr>
+            <tr><td>Distance</td><td class="num">{{ '{:,.2f}'.format(t.ly) }} LY</td><td class="num">{{ t.jumps }} cyno{{ 's' if t.jumps != 1 }}</td></tr>
+            {% if t.jumps > 1 %}<tr><td>Fatigue peak</td><td class="num">{{ hms(t.peak) }}</td><td class="num" data-tip="Holding where marked keeps fatigue lower; without holds it would take {{ hms(t.plain_finish) }}">done in {{ hms(t.finish) }}</td></tr>{% endif %}
+          </tbody>
+        </table>
+      </div>
+      <script type="application/json" id="hv-map-data">{{ (map or {}) | tojson }}</script>
+    </section>
+  </div>
+  <aside class="hv-drawer" id="hv-drawer" hidden aria-label="Details"></aside>
   {% endif %}
 </div>
 <script src="/static/jump.js?v={{ ASSET_V }}"></script>
+{% if t %}<script src="/static/tables.js?v={{ ASSET_V }}"></script>
+<script src="/static/hauling-v2.js?v={{ ASSET_V }}"></script>{% endif %}
 {% endblock %}

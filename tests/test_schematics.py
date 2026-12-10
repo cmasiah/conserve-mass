@@ -34,6 +34,7 @@ def test_a_hull_sits_faintly_behind_every_page_and_keeps_to_its_section(client, 
     page = client.get("/industry/schematics").text
     bg = page.split('class="bg-schem"')[1]
     assert 'data-hulls="23757"' in bg and 'data-section="industry/schematics"' in bg and "schem-line" in bg and 'mask="url(#bg-mask)"' in bg
+    assert "Archon \\u00b7 Carrier" in bg and 'class="bg-name"' in bg                 # its name rides the screen edge
     s = templating._bg_section
     assert s("/hauling-v2") == s("/hauling-v2/ledger") == s("/hauling-v2/job/5") == "hauling-v2"
     assert s("/industry/invention/calc") == s("/industry/invention") != s("/industry/jobs") and s("/") == "home"
