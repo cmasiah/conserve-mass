@@ -15,11 +15,20 @@
   {% if card.who.discount %}<i class="hv-pill">−{{ '{:.0f}'.format(card.who.discount * 100) }}%</i>{% endif %}
   {% if card.who.group_name %}<i class="hv-pill">{{ card.who.group_name }}</i>{% endif %}{% endif %}
 </div>
-{% if card.who and card.strip %}{% set T = {'initiative': 'Initiative rates', 'cherry': 'Cherry rates', 'outside': 'Outside rates'} %}
-<div class="hv-basis" data-tip="{% if card.who.tier == 'cherry' %}Cherry rates: fixed prices between home and each hub (either way) on couriers. Other routes use the formula.{% elif card.who.tier == 'outside' %}Not in an alliance served and not linked to Cherry. To give an alt corp Cherry rates, put it in a customer group with the Cherry corp (Setup › Customers), or set that group's tier.{% else %}Alliance member: the formula (competitor less the undercut, never under fuel plus minimum profit).{% endif %}{{ '
-Trusted only lets their bulk contracts in by themselves; it does not change the price.' if card.who.trusted }}">
-  <span class="k-l">Priced as</span> <b>{{ T.get(card.who.tier, card.who.tier) }}</b>{% if card.who.group_name %} <span class="dim">· group {{ card.who.group_name }}</span>{% else %} <span class="dim">· no customer group</span>{% endif %}
-</div>
+{% if card.who and (card.strip or card.error) %}{% set T = {'initiative': 'Initiative', 'cherry': 'Cherry', 'outside': 'Outside'} %}{% set w = card.who %}
+{#- How this customer is priced, set right here: saved on their customer group at once and the card reprices. -#}
+<form class="hv-rates" method="post" action="/hauling-v2/rates" data-autosave data-swap="#hv-drawer">
+  <input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="key" value="{{ card.key }}"><input type="hidden" name="back" value="{{ back or '/hauling-v2' }}"><input type="hidden" name="trusted_set" value="1">
+  <div class="hv-rates-row">
+    <span class="k-l">Price as</span>
+    <div class="hv-seg" role="radiogroup" aria-label="Price this customer as">
+      {% for k, label in (('', 'Auto · ' ~ T.get(w.auto_tier, w.auto_tier)), ('initiative', 'Initiative'), ('cherry', 'Cherry'), ('outside', 'Outside')) %}
+      <label class="hv-seg-b{{ ' on' if w.chosen_tier == k }}" data-tip="{% if k == '' %}Decided for you: Cherry for the Cherry corp and groups holding it, Initiative for alliances you serve, Outside for everyone else{% elif k == 'cherry' %}Fixed hub prices between home and each hub, either way; other legs use the formula{% elif k == 'initiative' %}The formula: competitor less the undercut, never under fuel plus minimum profit{% else %}The formula at outside rates{% endif %}"><input type="radio" name="tier" value="{{ k }}"{{ ' checked' if w.chosen_tier == k }}>{{ label }}</label>{% endfor %}
+    </div>
+    <label class="hv-check" data-tip="Their bulk contracts are taken in by themselves. Doesn't change the price."><input type="checkbox" name="trusted" value="1"{{ ' checked' if w.trusted }}><span>Trusted</span></label>
+  </div>
+  <div class="hv-rates-for dim">{% if w.group_name %}Saved for customer <b>{{ w.group_name }}</b>{% elif w.kind == 'character' and w.corp_name %}Saves for <b>{{ w.corp_name }}</b> (the whole corp){% else %}Saves for <b>{{ w.name }}</b>{% endif %} · <a href="/hauling-v2/setup#customers">all customers</a> <span data-saved></span></div>
+</form>
 {% endif %}
 {% if card.strip %}{% set q = card.strip %}
 <section class="hv-quote">

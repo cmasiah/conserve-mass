@@ -1,0 +1,14 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="robots" content="noindex, nofollow">
+  <title>{% block title %}Cherry Orchard{% endblock %}</title>
+  <link rel="icon" href="/static/orchard/logo.png">
+  <link rel="stylesheet" href="/static/orchard/orchard.css?v={{ ASSET_V }}">
+</head>
+<body class="{% block body_class %}{% endblock %}">
+{% block body %}{% endblock %}
+</body>
+</html>

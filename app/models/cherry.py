@@ -69,3 +69,45 @@ class CherryHistory(Base):
     delta: Mapped[int] = mapped_column(Integer)
     before: Mapped[int] = mapped_column(Integer)
     after: Mapped[int] = mapped_column(Integer)
+
+
+class OrchardMember(Base):
+    """A corp mate who signed in to the public Orchard page (EVE SSO, no scopes: nothing of
+    theirs is stored but who they are). role: member | officer, set by the admin."""
+    __tablename__ = "orchard_members"
+
+    character_id: Mapped[int] = mapped_column(BigInteger, primary_key=True, autoincrement=False)
+    name: Mapped[str] = mapped_column(String(100))
+    corporation_id: Mapped[int | None] = mapped_column(BigInteger)
+    role: Mapped[str] = mapped_column(String(12), default="member")
+    first_seen: Mapped[datetime] = mapped_column(UTCDateTime, default=utcnow)
+    last_seen: Mapped[datetime] = mapped_column(UTCDateTime, default=utcnow)
+    checked_at: Mapped[datetime] = mapped_column(UTCDateTime, default=utcnow)   # corp membership last confirmed
+
+
+class OrchardOrder(Base):
+    """A blueprint request from the Orchard page: pending, then filled or declined by the admin."""
+    __tablename__ = "orchard_orders"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    character_id: Mapped[int] = mapped_column(BigInteger, index=True)
+    name: Mapped[str] = mapped_column(String(100))
+    status: Mapped[str] = mapped_column(String(12), default="pending", index=True)   # pending | filled | declined
+    note: Mapped[str] = mapped_column(String(300), default="")           # theirs
+    reply: Mapped[str] = mapped_column(String(300), default="")          # yours, on fill / decline
+    created_at: Mapped[datetime] = mapped_column(UTCDateTime, default=utcnow)
+    decided_at: Mapped[datetime | None] = mapped_column(UTCDateTime)
+    contract_id: Mapped[int | None] = mapped_column(BigInteger)          # the contract that filled it, if seen
+    lines: Mapped[list["OrchardOrderLine"]] = relationship(cascade="all, delete-orphan")
+
+
+class OrchardOrderLine(Base):
+    __tablename__ = "orchard_order_lines"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    order_id: Mapped[int] = mapped_column(Integer, ForeignKey("orchard_orders.id", ondelete="CASCADE"), index=True)
+    type_id: Mapped[int] = mapped_column(BigInteger)
+    name: Mapped[str] = mapped_column(String(200))
+    asked: Mapped[int] = mapped_column(Integer)        # what they typed
+    runs: Mapped[int] = mapped_column(Integer)         # rounded up to whole copies
+    copies: Mapped[int] = mapped_column(Integer, default=1)   # blueprint copies that makes (what a contract holds)

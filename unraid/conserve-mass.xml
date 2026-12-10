@@ -18,6 +18,7 @@
   <Icon>https://raw.githubusercontent.com/cmasiah/conserve-mass/main/unraid/icon.png</Icon>
   <ExtraParams>--restart unless-stopped --env-file /mnt/user/appdata/conserve-mass/.env</ExtraParams>
   <Config Name="WebUI Port" Target="8000" Default="8000" Mode="tcp" Type="Port" Display="always" Required="true">8000</Config>
+  <Config Name="Orchard Port" Target="3001" Default="3001" Mode="tcp" Type="Port" Display="always" Required="false" Description="Cherry Orchard for corp mates, served alone on this port. Point your tunnel here. Off until ORCHARD_* is set in .env.">3001</Config>
   <Config Name="AppData" Target="/config" Default="/mnt/user/appdata/conserve-mass" Mode="rw" Type="Path" Display="always" Required="true">/mnt/user/appdata/conserve-mass</Config>
   <Config Name="PUID" Target="PUID" Default="99" Type="Variable" Display="advanced" Required="true">99</Config>
   <Config Name="PGID" Target="PGID" Default="100" Type="Variable" Display="advanced" Required="true">100</Config>

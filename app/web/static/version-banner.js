@@ -26,6 +26,8 @@
   if (go) go.addEventListener('click', (e) => {
     e.preventDefault(); e.stopPropagation();
     const open = more.hidden;
+    // The bar keeps the size it had closed; the details wrap inside it.
+    bar.style.width = open ? bar.getBoundingClientRect().width + 'px' : '';
     if (open) fillMore();
     more.hidden = !open; go.setAttribute('aria-expanded', open ? 'true' : 'false');
     bar.classList.toggle('has-more', open);

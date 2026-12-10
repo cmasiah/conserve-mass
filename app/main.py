@@ -39,6 +39,21 @@ setup_logging(settings)
 log = logging.getLogger("conserve-mass")
 
 
+def _start_orchard():
+    """The Orchard (Cherry Orchard for corp mates) on its own port, serving only itself. Off
+    until its ORCHARD_* settings are filled in."""
+    if not settings.orchard_ready:
+        return None
+    import uvicorn
+    from app.orchard_app import app as orchard_app
+    server = uvicorn.Server(uvicorn.Config(orchard_app, host="0.0.0.0", port=settings.orchard_port,
+                                           proxy_headers=True, forwarded_allow_ips="*", log_config=None,
+                                           access_log=False))
+    server.install_signal_handlers = lambda: None       # the main server owns the signals
+    log.info("Orchard listening on port %s (%s)", settings.orchard_port, settings.orchard_root)
+    return server, asyncio.get_running_loop().create_task(server.serve())
+
+
 @asynccontextmanager
 async def lifespan(_app: FastAPI):
     missing = settings.missing_required()
@@ -53,7 +68,14 @@ async def lifespan(_app: FastAPI):
     scheduler.start()
     bot.start_background()
     warm = asyncio.get_running_loop().run_in_executor(None, mfg.warm_caches)
+    orchard = _start_orchard()
     yield
+    if orchard is not None:
+        orchard[0].should_exit = True
+        try:
+            await asyncio.wait_for(orchard[1], timeout=5)
+        except Exception:  # noqa: BLE001 — shutting down anyway
+            orchard[1].cancel()
     warm.cancel()
     scheduler.shutdown()
     await bot.stop()

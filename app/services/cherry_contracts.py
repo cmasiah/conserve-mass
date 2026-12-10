@@ -291,11 +291,74 @@ def _bpc_only(c: CherryContract) -> bool:
     return bool(c.items) and all(i.kind == "bpc" for i in c.items)
 
 
+async def _from_corp() -> int:
+    """Contracts the tracked character made to your corporation (copies handed to yourself,
+    say) are also in the corp's own contract list: take them from there, reading their items
+    with the corp's login, so they count even without the character's contracts allowed."""
+    from app.models import Contract, ContractItem
+    from app.services import bulk, corps
+    with session_scope() as db:
+        char, home = tracked(db), corps.home_corp(db)
+        if char is None or home is None or not home.sync_character_id:
+            return 0
+        start = since(db)
+        known = set(db.scalars(select(CherryContract.contract_id)))
+        rows = [c for c in db.scalars(select(Contract).where(
+            Contract.corporation_id == home.corporation_id, Contract.type == "item_exchange",
+            Contract.issuer_id == char.character_id)) if c.contract_id not in known and _n(c.date_issued) >= start]
+        if not rows:
+            return 0
+        need = [c.contract_id for c in rows if not c.items]
+        corp_id, who = home.corporation_id, home.sync_character_id
+        try:
+            token = await esi.access_token(db, who) if need else None
+            db.commit()
+        except (esi.EsiError, esi.NoValidToken):
+            token = None
+    fetched: dict[int, list[dict]] = {}
+    for cid in need if token else []:
+        try:
+            fetched[cid] = await esi.get(f"/corporations/{corp_id}/contracts/{cid}/items", token=token) or []
+        except esi.EsiError as e:
+            log.info("Cherry: corp contract %s items unavailable: %s", cid, e)
+    n = 0
+    with session_scope() as db:
+        for cid, items in fetched.items():
+            bulk.store_items(db, cid, items)
+        db.flush()
+        for c in db.scalars(select(Contract).where(Contract.contract_id.in_([r.contract_id for r in rows]))):
+            if not c.items or db.get(CherryContract, c.contract_id) is not None:
+                continue
+            row = CherryContract(contract_id=c.contract_id, date_issued=c.date_issued, status=c.status or "outstanding",
+                                 title=(c.title or "")[:200], price=float(c.price_isk or 0), acceptor_id=c.acceptor_id,
+                                 assignee_id=c.assignee_id, availability="corporation", date_completed=c.date_completed)
+            row.items = [CherryContractItem(type_id=i.type_id, quantity=i.quantity, kind="bpc" if i.is_bpc else "item")
+                         for i in c.items if i.is_included]
+            row.relevant = _bpc_only(row)
+            db.add(row)
+            n += 1
+        for row in db.scalars(select(CherryContract).where(CherryContract.availability == "corporation")):
+            c = db.get(Contract, row.contract_id)                   # keep the status up to date
+            if c is not None:
+                row.status, row.acceptor_id, row.date_completed = c.status or row.status, c.acceptor_id, c.date_completed
+        db.commit()
+    return n
+
+
 async def sync_contracts() -> None:
     from app.esi import resolver
+    try:
+        await _from_corp()
+    except Exception as e:  # noqa: BLE001 — the personal list below still counts
+        log.info("Cherry: corp contracts skipped: %s", e)
     with session_scope() as db:
         char = tracked(db)
         if char is None or not has_scope(db, char):
+            n = record_history(db)
+            if char is not None:
+                _say(db, f"{char.name}'s own contracts aren't allowed yet: only ones to the corporation count"
+                         + (f" · {n} stock changes logged" if n else ""))
+            db.commit()
             return
         cid = char.character_id
         try:
@@ -348,6 +411,11 @@ async def sync_contracts() -> None:
         db.flush()
         n = record_history(db)
         refresh_relevance(db)
+        try:
+            from app.services import orchard
+            orchard.auto_fill(db)              # a contract matching a corp mate's order fills it
+        except Exception as e:  # noqa: BLE001 — never stops the stock sync
+            log.info("Orchard auto-fill skipped: %s", e)
         shown = sum(1 for c in db.scalars(select(CherryContract)) if c.relevant and _n(c.date_issued) >= since(db))
         _say(db, f"{shown} blueprint-copy contracts read" + (f", {n} stock changes logged" if n else ""))
 

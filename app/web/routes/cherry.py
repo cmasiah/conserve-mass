@@ -12,6 +12,8 @@ from app.security import require_csrf, require_user
 from app.services import cherry as svc
 from app.services import imgcache
 from app.services import cherry_contracts as cc
+from app.services import orchard
+from app.config import get_settings
 from app.web.templating import flash, render
 
 router = APIRouter(prefix="/cherry", dependencies=[Depends(require_user)])
@@ -41,7 +43,11 @@ def page(request: Request, tab: str = "overview", q: str = "", db: Session = Dep
                   chars=list(db.scalars(select(Character).order_by(Character.name))),
                   boxes=svc.boxes(db), cats=svc.cats(db), th=svc.thresholds(db), alert_on=svc.alert_flags(db), mute=svc.muted(db),
                   alert_items=svc.alert_items(hulls, groups), attention=svc.attention(db, hulls, groups),
-                  cat_items=svc.category_items(db))
+                  cat_items=svc.category_items(db),
+                  requests=orchard.requests(db) if tab == "overview" else [], n_requests=orchard.pending_count(db),
+                  orchard_members=orchard.members(db), orchard_rules=orchard.rules_text(db),
+                  orchard_stock=orchard.show_stock(db), orchard_ready=get_settings().orchard_ready,
+                  orchard_corp=orchard.corp(db), orchard_stock_of={it["id"]: it["stock"] for it in orchard.catalogue(db)} if tab == "overview" and orchard.pending_count(db) else {})
 
 
 @router.post("/boxes")
@@ -96,6 +102,20 @@ async def settings(request: Request, db: Session = Depends(get_db)):
     form = await request.form()
     require_csrf(request, str(form.get("csrf", "")))
     svc.save_settings(db, form)
+    if "orchard_rules" in form:
+        orchard.save_rules(db, str(form.get("orchard_rules", "")))
+        svc._put(db, orchard.SHOW_STOCK_KEY, form.get("orchard_stock") == "1")
+        err = await orchard.set_corp(db, str(form.get("orchard_corp", "")))
+        if err:
+            db.commit()
+            flash(request, err, "error")
+            return RedirectResponse("/cherry", status_code=303)
+        for m in orchard.members(db):
+            role = str(form.get(f"orchard_role_{m.character_id}", ""))
+            if role == "remove":
+                orchard.remove_member(db, m.character_id)
+            elif role:
+                orchard.set_role(db, m.character_id, role)
     db.commit()
     flash(request, "Saved.")
     return RedirectResponse("/cherry", status_code=303)
@@ -196,3 +216,15 @@ def contract_detail(request: Request, contract_id: int, db: Session = Depends(ge
     if d is None:
         raise HTTPException(404)
     return render(request, "cherry_contract.html", c=d, now=utcnow())
+
+
+@router.post("/requests/{order_id}")
+async def decide_request(request: Request, order_id: int, db: Session = Depends(get_db)):
+    """Fill, decline or reopen a corp mate's blueprint request."""
+    form = await request.form()
+    require_csrf(request, str(form.get("csrf", "")))
+    o = orchard.decide(db, order_id, str(form.get("status", "")), str(form.get("reply", "")))
+    db.commit()
+    if o is not None:
+        flash(request, f"Request #{o.id} from {o.name}: {o.status}.")
+    return RedirectResponse("/cherry#requests", status_code=303)

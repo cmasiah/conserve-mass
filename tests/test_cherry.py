@@ -373,3 +373,33 @@ def test_only_blueprint_copy_contracts_count_with_history_and_returns(db, sde, f
     page = client.get("/cherry?tab=containers").text + client.get("/cherry").text     # contracts: Containers tab; history: Overview pane
     assert "Recent history" in page and "Buyer Two" in page and "built-in method" not in page
     assert "Buyer Two" in client.get("/cherry/contracts/2").text
+
+
+def test_copies_aldois_contracts_to_the_corp_count_without_his_contracts_allowed(db, sde, fake):
+    """A hand-out to your own corporation is in the corp's contract list too: its copies come off
+    the stock (with a history line) even when Aldois hasn't allowed his own contracts."""
+    import asyncio
+    from datetime import datetime, timedelta, timezone
+    from app.models import Contract, Corporation, Customer
+    from app.services import cherry, cherry_contracts as cc
+    from tests.test_blueprints_esi import CORP as HOME, _add_char
+    _fill(db, "Box 1", "Naglfar Blueprint\t1\nNaglfar Blueprint\t1\nNaglfar Blueprint\t1")
+    _add_char(db, ALDOIS, "Aldois", "")                                      # no contracts scope
+    _add_char(db, 2113999999, "Director", "esi-contracts.read_corporation_contracts.v1")
+    db.merge(Corporation(corporation_id=HOME, name="Home Corp", is_home=True, sync_character_id=2113999999))
+    later = datetime.now(timezone.utc) + timedelta(hours=1)
+    db.add(Customer(character_id=ALDOIS, name="Aldois"))
+    db.flush()
+    db.add(Contract(contract_id=700, corporation_id=HOME, issuer_id=ALDOIS, issuer_corp_id=98000777, assignee_id=HOME,
+                    type="item_exchange", status="outstanding", title="", date_issued=later, volume_m3=0.04))
+    db.commit()
+    fake({("GET", f"/corporations/{HOME}/contracts/700/items"): [
+        {"record_id": 1, "type_id": BP_NAGLFAR, "quantity": 1, "is_included": True, "raw_quantity": -2},
+        {"record_id": 2, "type_id": BP_NAGLFAR, "quantity": 1, "is_included": True, "raw_quantity": -2}]})
+    asyncio.run(cc.sync_contracts())
+    db.expire_all()
+    assert [c["id"] for c in cc.contracts(db)] == [700]
+    assert {x["label"]: x for x in cherry.hull_groups(db)}["Dreadnoughts"]["hulls"][0]["count"] == 1
+    assert [(h["delta"], h["before"], h["after"]) for h in reversed(cc.history(db))] == [(-1, 3, 2), (-1, 2, 1)] or \
+        [(h["delta"], h["before"], h["after"]) for h in reversed(cc.history(db))] == [(-2, 3, 1)]
+    assert "aren't allowed yet" in cc.status(db)
