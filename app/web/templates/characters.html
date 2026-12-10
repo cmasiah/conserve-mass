@@ -80,13 +80,13 @@
         </form>
         {% if c.is_tracked and not directors %}<div class="small warn-text">No Director+ character here, so there's nothing to read it with.</div>{% endif %}
       </td>
-      <td>
+      <td>{% if c.corporation_id == orchard_corp_id or c.copy_jobs %}
         <form method="post" action="/corporations/{{ c.corporation_id }}/copy-jobs">
           <input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="on" value="{{ '0' if c.copy_jobs else '1' }}">
           <button class="tgl {{ 'on' if c.copy_jobs else 'off' }}" role="switch" aria-checked="{{ 'true' if c.copy_jobs else 'false' }}" data-tip="Reads only this corp's copying jobs, for the Cherry Orchard tiles. They never appear in Jobs."><i></i>{{ 'Reading' if c.copy_jobs else 'Off' }}</button>
         </form>
         {% if c.copy_jobs and not c.is_tracked and not directors %}<div class="small warn-text">No Director+ character here, so there's nothing to read it with.</div>{% endif %}
-      </td>
+        {% else %}<span class="muted">—</span>{% endif %}</td>
       <td class="small">{% if c.is_home %}Polled{% set p = (members | selectattr('character_id', 'equalto', c.sync_character_id) | list) %}{% if p %} by {{ p[0].name }}{% endif %}
         {% else %}<span class="muted">—</span>{% endif %}</td>
     </tr>

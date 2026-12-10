@@ -171,7 +171,9 @@ def characters(request: Request, tab: str = "list", db: Session = Depends(get_db
     by_corp: dict[int, list] = {}
     for c in chars:
         by_corp.setdefault(c.corporation_id, []).append(c)
+    from app.services import orchard
     return render(request, "characters.html", main_id=main_id, my_account=my_account,
+                  orchard_corp_id=orchard.corp(db)[0],
                   chars=chars, shown=shown, hidden=hidden,
                   corp=corp, corp_names=corp_names,
                   corp_list=corp_list, by_corp=by_corp,
@@ -345,6 +347,10 @@ def set_corp_copy_jobs(request: Request, corporation_id: int, csrf: str = Form("
     corp = db.get(Corporation, corporation_id)
     if corp is None:
         raise HTTPException(404)
+    from app.services import orchard
+    if on == "1" and corporation_id != orchard.corp(db)[0]:
+        flash(request, "Copy jobs are only read for the Cherry Orchard's own corporation.")
+        return _redirect("/characters#corps")
     corps_svc.set_copy_jobs(db, corp, on == "1")
     db.commit()
     label = corp.name or corp.corporation_id
