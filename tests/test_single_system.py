@@ -169,3 +169,37 @@ def test_the_drawer_and_setup_show_the_freighters(client, seeded, monkeypatch):
     assert "Obelisk (planned)" in html and "1,094,371" in html
     setup = client.get("/hauling-v2/setup").text
     assert 'id="freighters"' in setup and "Plan a freighter" in setup and "1,081,935 m³" in setup
+
+
+def test_a_lent_ship_taken_in_before_its_items_were_read_becomes_a_loan_once(db, monkeypatch):
+    """Take in (or Trust on the sender) marks a contract as a haul before its items have ever
+    been read. When they arrive, a lent fitted ship is taken back out as a loan; real cargo
+    stays; and a contract you take in again afterwards is left alone."""
+    from app.models import Contract
+    from app.models.manufacturing import SdeType
+    from app.services import hauls
+    _map(db)
+    db.merge(SdeType(type_id=20187, name="Obelisk", group_id=513, category_id=6))
+    db.merge(SdeType(type_id=1319, name="Expanded Cargohold II", group_id=762, category_id=7))
+    db.merge(SdeType(type_id=1230, name="Veldspar", group_id=462, category_id=25))
+    db.commit()
+    _store(db, [bulk_raw(806, 5001, volume=1_300_015.0), bulk_raw(807, 5001, volume=1_300_100.0)])
+    for cid in (806, 807):
+        hauls.take_in(db, db.get(Contract, cid), None)
+    db.commit()
+    assert db.get(Contract, 806).haul_mark == "haul"
+    ship = {"record_id": 21, "type_id": 20187, "quantity": 1, "is_included": True, "is_singleton": True}
+    mods = {"record_id": 22, "type_id": 1319, "quantity": 3, "is_included": True, "is_singleton": True}
+    ship2 = dict(ship, record_id=23)
+    ore = {"record_id": 24, "type_id": 1230, "quantity": 1000, "is_included": True, "is_singleton": False}
+    _sync(db, monkeypatch, items={806: [ship, mods], 807: [ship2, ore]})
+    db.expire_all()
+    loan, cargo = db.get(Contract, 806), db.get(Contract, 807)
+    assert loan.haul_mark == "loan" and loan.job_id is None
+    assert cargo.haul_mark == "haul" and cargo.job_id is not None
+    assert all(806 not in [c.contract_id for c in j.contracts] for j in _jobs(db))
+    hauls.take_in(db, loan, None)               # you insist: it was looked at once, so your mark stands
+    db.commit()
+    _sync(db, monkeypatch)
+    db.expire_all()
+    assert db.get(Contract, 806).haul_mark == "haul" and db.get(Contract, 806).job_id is not None
