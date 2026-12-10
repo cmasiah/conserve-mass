@@ -72,6 +72,15 @@ def is_authorized(c: Contract, allowed: set[str]) -> bool:
     return any(n and n.casefold() in allowed for n in names)
 
 
+def nothing_to_haul(c: Contract) -> bool:
+    """A contract with nothing a freighter could carry: blueprint copies only (a hand-out,
+    like copies from the Cherry library), or no volume at all."""
+    got = [i for i in c.items if i.is_included]
+    if got and all(i.is_bpc for i in got):
+        return True
+    return c.volume_m3 is not None and c.volume_m3 < 1
+
+
 def is_haul(c: Contract, home_corp_id: int | None, allowed: set[str] | None = None) -> bool:
     """A haul request: a 0-ISK item exchange assigned to the corp by an authorized bulk
     requester (by character or corp name). Everything else (market sales, your own
@@ -79,6 +88,8 @@ def is_haul(c: Contract, home_corp_id: int | None, allowed: set[str] | None = No
     if c.type != "item_exchange" or (c.price_isk or 0) > 0:
         return False
     if home_corp_id and c.issuer_corp_id == home_corp_id:
+        return False
+    if nothing_to_haul(c):
         return False
     return bool(allowed) and is_authorized(c, allowed)
 HUBS_KEY = "bulk:hubs"
@@ -342,7 +353,7 @@ def store_items(db: Session, contract_id: int, rows: list[dict]) -> None:
         db.add(ContractItem(record_id=r["record_id"], contract_id=contract_id,
                             type_id=r["type_id"], quantity=qty if qty > 0 else 1,
                             is_included=r.get("is_included", True),
-                            is_bpc=r.get("raw_quantity") == -2,
+                            is_bpc=r.get("raw_quantity") == -2 or bool(r.get("is_blueprint_copy")),
                             is_singleton=r.get("is_singleton")))
 
 
@@ -421,6 +432,18 @@ async def after_sync(corp_id: int, token: str) -> None:
             Contract.corporation_id == corp_id, Contract.type == "item_exchange")))
         await _loan_categories(db, every)
         mark_loans(db, every)                       # a lent ship is not cargo
+        reread = _loan_rereads(db, every)
+        db.commit()
+    if reread:
+        await _reread_items(corp_id, token, reread)
+    with session_scope() as db:
+        from app.services import hauls
+        allowed = _allowed(db)
+        every = list(db.scalars(select(Contract).where(
+            Contract.corporation_id == corp_id, Contract.type == "item_exchange")))
+        if reread:
+            await _loan_categories(db, every)
+            mark_loans(db, every)
         bulk = [c for c in every if hauls.wanted(c, corp_id, allowed)]
         _drop_non_hauls(db, [c for c in every if not hauls.wanted(c, corp_id, allowed)])
         price = prices.jita_sell(db, {it.type_id for c in bulk for it in c.items})
@@ -622,6 +645,42 @@ async def _loan_categories(db: Session, contracts: list[Contract]) -> None:
         log.info("Item categories unavailable: %s", e)
 
 
+REREAD_KEY = "bulk:items_reread"      # contracts whose items were read again (once is enough)
+
+
+def _loan_rereads(db: Session, contracts: list[Contract]) -> list[int]:
+    """Free item exchanges holding a ship whose items were read before 'assembled' was kept:
+    without it a lent ship can't be told from cargo, so they're read once more."""
+    from app.services.jump import _get_json
+    done = set(_get_json(db, REREAD_KEY, []) or [])
+    out = []
+    for c in contracts:
+        if c.haul_mark is not None or (c.price_isk or 0) > 0 or c.contract_id in done:
+            continue
+        if any(i.is_singleton is None and _category(db, i.type_id) == SHIP_CATEGORY for i in c.items):
+            out.append(c.contract_id)
+    return out[:ITEM_FETCH_PER_SYNC]
+
+
+async def _reread_items(corp_id: int, token: str, ids: list[int]) -> None:
+    from app.services.jump import _get_json, _set_json
+    got: dict[int, list[dict]] = {}
+    for cid in ids:
+        try:
+            got[cid] = await esi.get(f"/corporations/{corp_id}/contracts/{cid}/items", token=token) or []
+        except esi.EsiError as e:
+            log.info("Items for contract %s unavailable again: %s", cid, e)
+            got[cid] = []
+    with session_scope() as db:
+        for cid, rows in got.items():
+            for r in rows:
+                it = db.get(ContractItem, r["record_id"])
+                if it is not None and it.is_singleton is None and r.get("is_singleton") is not None:
+                    it.is_singleton = bool(r["is_singleton"])
+        _set_json(db, REREAD_KEY, sorted(set(_get_json(db, REREAD_KEY, []) or []) | set(got))[-2000:])
+        db.commit()
+
+
 def is_ship_loan(db: Session, c: Contract) -> bool:
     """A 0-ISK item exchange of assembled ships, fitted or not: someone lending you a hull (a
     freighter for a job, say, with its cargo expanders). Not cargo to haul: an assembled ship
@@ -630,10 +689,14 @@ def is_ship_loan(db: Session, c: Contract) -> bool:
     if c.type != "item_exchange" or (c.price_isk or 0) > 0:
         return False
     got = [i for i in c.items if i.is_included]
-    ships = [i for i in got if i.is_singleton and _category(db, i.type_id) == SHIP_CATEGORY]
+    cat = {i.type_id: _category(db, i.type_id) for i in got}
+    fit = [i for i in got if cat[i.type_id] in FIT_CATEGORIES]
+    # Assembled, or (read before that was kept) a single hull with its fitting alongside.
+    ships = [i for i in got if cat[i.type_id] == SHIP_CATEGORY
+             and (i.is_singleton or (i.is_singleton is None and i.quantity == 1 and fit))]
     if not ships:
         return False
-    return all(i in ships or _category(db, i.type_id) in FIT_CATEGORIES for i in got)
+    return all(i in ships or i in fit for i in got)
 
 
 def item_lines(db: Session, contracts: list[Contract], limit: int = ITEMS_IN_DM) -> list[str]:

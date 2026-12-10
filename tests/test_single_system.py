@@ -111,6 +111,34 @@ def test_a_lent_fitted_ship_is_a_loan_but_ship_plus_cargo_is_not(db, monkeypatch
     assert db.get(Contract, 803).haul_mark != "loan"
 
 
+def test_a_fitted_loan_read_before_assembled_was_kept_is_still_a_loan(db, monkeypatch):
+    from app.models import Contract
+    from app.models.manufacturing import SdeType
+    _map(db)
+    db.merge(SdeType(type_id=20187, name="Obelisk", group_id=513, category_id=6))
+    db.merge(SdeType(type_id=1319, name="Expanded Cargohold II", group_id=762, category_id=7))
+    db.commit()
+    _store(db, [bulk_raw(804, 5001, volume=1_300_015.0)])
+    ship = {"record_id": 11, "type_id": 20187, "quantity": 1, "is_included": True}          # no is_singleton
+    mods = {"record_id": 12, "type_id": 1319, "quantity": 3, "is_included": True}
+    _sync(db, monkeypatch, items={804: [ship, mods]})
+    assert db.get(Contract, 804).haul_mark == "loan"
+
+
+def test_blueprint_copies_handed_to_the_corp_are_not_a_haul(db, monkeypatch):
+    """Copies from the blueprint library to yourself: 0 ISK, nothing to carry. Not a haul,
+    not waiting on you."""
+    from app.models import Contract
+    from app.services.hauling_v2 import triage
+    _map(db)
+    _store(db, [bulk_raw(805, 5001, volume=0.04)])
+    bpc = {"record_id": 21, "type_id": 1319, "quantity": 1, "is_included": True, "raw_quantity": -2, "is_blueprint_copy": True}
+    _sync(db, monkeypatch, items={805: [bpc]})
+    c = db.get(Contract, 805)
+    assert c.job_id is None
+    assert triage.kind_of(c, None) == triage.KIND_OTHER
+
+
 def test_a_bulk_dm_lists_a_few_items_but_not_many(db, monkeypatch):
     from app.models import EntityName, Notification
     _map(db)
