@@ -192,7 +192,8 @@ async def learn_names(db: Session, names: set[str]) -> int:
 
 def _contents(db: Session, ship_ids: list[int]) -> dict[int, dict[str, Counter]]:
     """Per ship: fitted modules, drones and everything else aboard (by type id)."""
-    out: dict[int, dict[str, Counter]] = {i: {"modules": Counter(), "drones": Counter(), "cargo": Counter()} for i in ship_ids}
+    out: dict[int, dict[str, Counter]] = {i: {"modules": Counter(), "drones": Counter(), "cargo": Counter(),
+                                              "rigs": Counter()} for i in ship_ids}
     if not ship_ids:
         return out
     rows = db.execute(select(Asset.item_id, Asset.location_id, Asset.type_id, Asset.quantity, Asset.location_flag)
@@ -204,6 +205,8 @@ def _contents(db: Session, ship_ids: list[int]) -> dict[int, dict[str, Counter]]
         box = out[r.location_id]
         if any(flag.startswith(p) and flag[len(p):].isdigit() for p in SLOT_FLAGS):
             box["cargo" if cats.get(r.type_id) == CHARGE_CAT else "modules"][r.type_id] += r.quantity if cats.get(r.type_id) == CHARGE_CAT else 1
+            if flag.startswith("RigSlot"):
+                box["rigs"][r.type_id] += 1
         elif flag in DRONE_FLAGS:
             box["drones"][r.type_id] += r.quantity
         else:
@@ -248,12 +251,16 @@ def is_upgrade(need: tuple | None, have: tuple | None) -> bool:
     return bool(n_mg and n_mg == h_mg and h_meta == T2_META and (n_meta or 1) == 1)
 
 
-def _pair_upgrades(miss: Counter, extra: Counter, meta: dict[int, tuple]) -> Counter:
-    """Counts a Tech II module fitted in place of the fit's Tech I as the right one: takes
-    each such pair out of missing and wrong. Returns {fitted upgrade: count}."""
+def _pair_upgrades(miss: Counter, extra: Counter, meta: dict[int, tuple], rigs: Counter | None = None) -> Counter:
+    """Counts a Tech II rig fitted in place of the fit's Tech I rig as the right one (a free
+    upgrade; SRP pays the Tech I price): takes each such pair out of missing and wrong.
+    Rigs only: for other modules the fit's exact choice stands (a meta module may be asked
+    for on purpose, and SRP checks the fit). Returns {fitted upgrade: count}."""
     ups = Counter()
     for need_t in list(miss):
         for have_t in list(extra):
+            if rigs is not None and not rigs.get(have_t):
+                continue
             if miss[need_t] and extra[have_t] and is_upgrade(meta.get(need_t), meta.get(have_t)):
                 n = min(miss[need_t], extra[have_t])
                 miss[need_t] -= n
@@ -320,7 +327,7 @@ def status(db: Session, ships: list[dict], prices: dict[int, float] | None = Non
                 continue
             have = inside[s["item_id"]]
             miss_m, extra_m = _diff(need_mods, have["modules"])
-            ups = _pair_upgrades(miss_m, extra_m, meta)
+            ups = _pair_upgrades(miss_m, extra_m, meta, have["rigs"])
             miss_d, _extra_d = _diff(need_drones, have["drones"])
             miss_c, _ = _diff(need_cargo, have["cargo"] + (have["modules"] - need_mods))
             cands.append({"ship": s, "packaged": False, "miss_mods": miss_m, "wrong": extra_m, "miss_drones": miss_d, "ups": ups,

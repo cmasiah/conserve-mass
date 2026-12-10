@@ -526,9 +526,15 @@ def item_lines(db: Session, contracts: list[Contract], limit: int = ITEMS_IN_DM)
     return [f"{q:,} × {names.get(t, f'Type {t}')}" for t, q in sorted(qty.items(), key=lambda kv: -kv[1])]
 
 
+def main_type_of(db: Session, contracts: list[Contract]) -> int | None:
+    """The item a job's DM picture shows (a ship if any, else the most valuable line)."""
+    from app.services import dm_art
+    return dm_art.main_type(db, [i for c in contracts for i in c.items])
+
+
 def mark_loans(db: Session, contracts: list[Contract]) -> list[Contract]:
-    """Take ship loans out of the bulk flow (no job, no inbox, no hauled value or m³) and
-    DM once that a ship was lent. Returns the contracts newly marked."""
+    """Take ship loans out of the bulk flow: no job, no inbox, no DM, no hauled value or m³.
+    Returns the contracts newly marked."""
     from app.services.hauls import _tidy
     marked, jobs = [], set()
     for c in contracts:
@@ -539,14 +545,6 @@ def mark_loans(db: Session, contracts: list[Contract]) -> list[Contract]:
             jobs.add(c.job_id)
             c.job_id = None
         marked.append(c)
-        if c.date_issued and c.date_issued >= utcnow() - timedelta(days=1):
-            who = c.from_name or str(c.issuer_id)
-            lines = item_lines(db, [c], limit=10)
-            enqueue(db, ref=f"loan:{c.contract_id}", kind="new_contract", title="🚢 Ship lent to you",
-                    body="\n".join([f"**From:** {who}", *(f"**Ship:** {ln}" for ln in lines),
-                                     "Not a haul: it won't count toward hauled value or m³."]),
-                    url=f"{get_settings().base_url}/contracts/{c.contract_id}",
-                    line=f"{who}: lent " + (", ".join(lines) or "a ship"), subject_id=c.issuer_id)
     if jobs:
         _tidy(db, jobs)
     return marked
@@ -686,7 +684,7 @@ def _notify_job(db: Session, job: BulkJob, is_new: bool) -> None:
     enqueue(db, ref=f"bulkjob:{job.id}", kind="new_contract", title="📦 New bulk job",
             body="\n".join(lines), url=f"{get_settings().base_url}/hauling-v2",
             line=f"{who}: bulk, {fmt_m3(job.m3)}" + (f", {fmt_isk(price)} ISK" if price else ""),
-            subject_id=job.issuer_id)
+            subject_id=job.issuer_id, type_id=main_type_of(db, job.live))
 
 
 def queue_expiry_alerts(db: Session) -> None:

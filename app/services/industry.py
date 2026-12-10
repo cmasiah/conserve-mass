@@ -510,7 +510,8 @@ def _manufacturing_alerts(db: Session) -> int:
                    body=(f"**{j.runs}× {ti.name}** ({ti.group_name or 'item'}) finished.\n"
                          f"**Installer:** {who} · {_owner_text(j, corps)}\n"
                          f"**Watched because:** {rule}"),
-                   url=f"{base}/industry/jobs", line=f"{j.runs}× {ti.name} · {who}"):
+                   url=f"{base}/industry/jobs", line=f"{j.runs}× {ti.name} · {who}",
+                   type_id=j.product_type_id, author_id=j.installer_id):
             queued += 1
     return queued
 
@@ -539,7 +540,8 @@ def _research_alerts(db: Session) -> int:
                    title=f"🔬 {activity} finished: {what}",
                    body=(f"**{activity}** of **{what}** ({j.runs} run{'s' if j.runs != 1 else ''})"
                          f" is ready to deliver.\n**Installer:** {who} · {_owner_text(j, corps)}"),
-                   url=f"{base}/industry/jobs", line=f"{activity}: {what} · {who}"):
+                   url=f"{base}/industry/jobs", line=f"{activity}: {what} · {who}",
+                   type_id=j.blueprint_type_id, author_id=j.installer_id):
             queued += 1
     return queued
 

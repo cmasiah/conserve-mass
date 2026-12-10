@@ -140,7 +140,8 @@ def _summary(c: Contract) -> str:
         f"**From:** {who}",
         f"**Route:** {_route(c)}",
         f"**Volume:** {fmt_m3(c.volume_m3)}",
-        f"**Reward:** {fmt_isk(c.reward_isk)} ISK · **Collateral:** {fmt_isk(c.collateral_isk)} ISK",
+        f"**Reward:** {fmt_isk(c.reward_isk)} ISK",
+        f"**Collateral:** {fmt_isk(c.collateral_isk)} ISK",
     ]
     if c.status == "outstanding" and c.date_expired:
         lines.append(f"**Expires:** {fmt_delta(c.date_expired)}")

@@ -64,7 +64,7 @@ def test_a_bulk_job_inside_one_system_is_priced_at_the_single_system_rate(db, mo
     assert "IN-SYSTEM" in small["pills"] and small["selectable"] is False
 
 
-def test_a_lent_ship_is_not_a_haul_and_is_told_with_its_name(db, monkeypatch):
+def test_a_lent_ship_is_not_a_haul_and_sends_no_dm(db, monkeypatch):
     from app.models import Contract, EntityName, Notification
     from app.models.manufacturing import SdeType
     _map(db)
@@ -76,8 +76,7 @@ def test_a_lent_ship_is_not_a_haul_and_is_told_with_its_name(db, monkeypatch):
                                          "is_singleton": True}]})
     c = db.get(Contract, 801)
     assert c.haul_mark == "loan" and c.job_id is None and not _jobs(db)
-    n = db.scalar(select(Notification).where(Notification.ref == "loan:801"))
-    assert n and "Ship lent" in n.title and "1 × Obelisk" in n.body
+    assert db.scalar(select(Notification).where(Notification.ref.like("%801%"))) is None     # no DM for a loan
 
 
 def test_a_bulk_dm_lists_a_few_items_but_not_many(db, monkeypatch):
