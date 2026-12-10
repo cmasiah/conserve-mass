@@ -11,10 +11,13 @@ CORP = 98000001
 
 
 def _world(db):
-    from app.models import Corporation
+    from app.models import Character, Corporation
+    from app.services import cherry_contracts
+    db.merge(Corporation(corporation_id=1, name="Alt Indy", is_home=True))      # the app's own corp: not who signs in
+    db.merge(Character(character_id=4000, name="Aldois", corporation_id=CORP))  # the tracked seller: their corp is
+    cherry_contracts.choose(db, 4000)
     from app.models.cherry import CherryBox, CherryItem
     from app.models.manufacturing import SdeType
-    db.merge(Corporation(corporation_id=CORP, name="Test Corp", is_home=True))
     names = {9001: "Genetic Lock Preserver Blueprint", 9002: "Neurolink Protection Cell Blueprint",
              9003: "Capital Core Temperature Regulator Blueprint", 9004: "Auto-Integrity Preservation Seal Blueprint",
              9005: "Neurolink Enhancer Reservoir Blueprint"}
@@ -105,22 +108,23 @@ def test_a_member_browses_orders_and_sees_the_order_while_stock_stays_hidden(por
     assert ">Stock<" not in page and 'data-stock="5"' not in page
     csrf = re.search(r'data-csrf="([^"]+)"', page).group(1)
     d = portal.post("/bulk", json={"csrf": csrf, "text": "Genetic Lock Preserver\t735\nNeurolink Protection Cell 21\nWhatever 3"}).json()
-    assert {l["name"]: l["runs"] for l in d["lines"]} == {"Genetic Lock Preserver": 800, "Neurolink Protection Cell": 40}
+    assert {l["name"]: (l["runs"], l["copies"]) for l in d["lines"]} == {"Genetic Lock Preserver": (800, 2),
+                                                                         "Neurolink Protection Cell": (40, 2)}
     assert d["unknown"] == ["Whatever 3"]
     assert portal.post("/order", json={"csrf": "bad", "lines": []}).status_code == 403
     r = portal.post("/order", json={"csrf": csrf, "lines": [{"id": 9001, "runs": 735}, {"id": 9003, "runs": 4}], "note": "for the dread"})
     assert r.status_code == 200
     db.expire_all()
     o = db.scalars(select(OrchardOrder)).one()
-    assert {(ln.name, ln.asked, ln.runs) for ln in o.lines} == {("Genetic Lock Preserver", 735, 800),
-                                                               ("Capital Core Temperature Regulator", 4, 4)}
+    assert {(ln.name, ln.asked, ln.runs, ln.copies) for ln in o.lines} == {
+        ("Genetic Lock Preserver", 735, 800, 2), ("Capital Core Temperature Regulator", 4, 4, 1)}
     dm = db.scalars(select(Notification).where(Notification.kind == "orchard_order")).one()
-    assert "Mate One" in dm.body and "800 × Genetic Lock Preserver" in dm.body
+    assert "Mate One" in dm.body and "2 BPC Genetic Lock Preserver (800 runs)" in dm.body
     mine = portal.get("/orders").text
     assert f"#{o.id}" in mine and "pending" in mine and "asked 735" in mine
     # The admin's Cherry page: the request, then filled with a reply the member sees.
     admin = client.get("/cherry").text
-    assert 'id="requests"' in admin and "Mate One" in admin and "800 × Genetic Lock Preserver" in admin
+    assert 'id="requests"' in admin and "Mate One" in admin and "2 BPC Genetic Lock Preserver" in admin
     tok = re.search(r'name="csrf" value="([^"]+)"', admin).group(1)
     client.post(f"/cherry/requests/{o.id}", data={"csrf": tok, "status": "filled", "reply": "contracted"})
     mine = portal.get("/orders").text
@@ -166,3 +170,41 @@ def test_someone_who_left_the_corp_is_signed_out_at_the_hourly_check(portal, db,
     assert portal.get("/", follow_redirects=False).headers["location"] == "/login"
     db.expire_all()
     assert db.get(OrchardMember, 555) is None
+
+
+def test_a_matching_contract_from_the_tracked_character_fills_the_order(portal, db, monkeypatch):
+    """Exactly the copies asked for, contracted to the person who ordered, after the order."""
+    import re
+    from datetime import timedelta
+    from app.db import utcnow
+    from app.models import CherryContract, CherryContractItem, OrchardOrder
+    from app.services import orchard
+    _sign_in(portal, monkeypatch)
+    csrf = re.search(r'data-csrf="([^"]+)"', portal.get("/").text).group(1)
+    portal.post("/order", json={"csrf": csrf, "lines": [{"id": 9001, "runs": 735}, {"id": 9004, "runs": 10}]})
+    db.expire_all()
+
+    def contract(cid, items, to=555, when=None):
+        c = CherryContract(contract_id=cid, status="outstanding", date_issued=when or utcnow() + timedelta(minutes=5),
+                           assignee_id=to, relevant=True)
+        c.items = [CherryContractItem(type_id=t, quantity=q, kind="bpc") for t, q in items]
+        db.add(c)
+        db.commit()
+    contract(1, [(9001, 2), (9004, 1)], to=999)                                # someone else
+    contract(2, [(9001, 1), (9004, 1)])                                        # one copy short
+    contract(3, [(9001, 2), (9004, 1)], when=utcnow() - timedelta(days=1))     # older than the order
+    assert orchard.auto_fill(db) == 0
+    contract(4, [(9001, 2), (9004, 1)])
+    assert orchard.auto_fill(db) == 1
+    db.commit()
+    o = db.scalars(select(OrchardOrder)).one()
+    assert o.status == "filled" and o.contract_id == 4
+    assert "filled" in portal.get("/orders").text
+
+
+def test_the_corporation_is_the_blueprint_holders_not_the_apps_home_corp(db):
+    from app.services import cherry, orchard
+    _world(db)
+    assert orchard.corp(db)[0] == CORP
+    cherry._put(db, orchard.CORP_KEY, {"id": 777, "name": "Chosen Corp"})
+    assert orchard.corp(db) == (777, "Chosen Corp")

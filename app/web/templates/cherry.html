@@ -41,7 +41,7 @@
     <thead><tr><th data-sort="num">#</th><th data-sort="text">From</th><th data-sort="text">Asked</th><th>Blueprints</th><th data-sort="text">Status</th><th></th></tr></thead>
     <tbody>{% for o in requests %}
       <tr><td class="num" data-v="{{ o.id }}">{{ o.id }}</td><td>{{ o.name }}</td><td class="ch-when" data-v="{{ o.created_at.isoformat() }}">{{ o.created_at | delta(now) }}</td>
-        <td>{% for ln in o.lines %}<span class="ch-req-l" data-clip="{{ ln.name }}">{{ '{:,}'.format(ln.runs) }} × {{ ln.name }}</span>{% endfor %}{% if o.note %}<span class="ch-req-note">“{{ o.note }}”</span>{% endif %}{% if o.reply %}<span class="ch-req-note">↳ {{ o.reply }}</span>{% endif %}</td>
+        <td>{% for ln in o.lines %}<span class="ch-req-l" data-clip="{{ ln.name }}">{{ ln.copies }} BPC {{ ln.name }} <i>{{ '{:,}'.format(ln.runs) }} runs</i>{% if o.status == 'pending' and ln.type_id in orchard_stock_of and orchard_stock_of[ln.type_id] < ln.copies %} <b class="warn">only {{ orchard_stock_of[ln.type_id] }} in stock</b>{% endif %}</span>{% endfor %}{% if o.note %}<span class="ch-req-note">“{{ o.note }}”</span>{% endif %}{% if o.reply %}<span class="ch-req-note">↳ {{ o.reply }}{% if o.contract_id %} · <a href="/cherry/contracts/{{ o.contract_id }}">contract</a>{% endif %}</span>{% endif %}</td>
         <td data-v="{{ o.status }}"><span class="ch-req-st {{ o.status }}">{{ o.status }}</span></td>
         <td class="nowrap"><form method="post" action="/cherry/requests/{{ o.id }}" class="ch-req-f"><input type="hidden" name="csrf" value="{{ csrf }}">
           {% if o.status == 'pending' %}<input name="reply" placeholder="Reply (optional)" aria-label="Reply to {{ o.name }}" autocomplete="off">
@@ -130,6 +130,8 @@
       </div></div>
     <div class="dock-card"><h4>Orchard page <span class="ch-i" data-tip="The page corp mates sign in to with EVE and order from. Served alone on its own port.">i</span></h4>
       {% if not orchard_ready %}<div class="small muted">Off: set ORCHARD_CLIENT_ID, ORCHARD_CLIENT_SECRET and ORCHARD_BASE_URL.</div>{% endif %}
+      <label class="ch-lbl">Corporation <span class="ch-i" data-tip="Only its members can sign in. Type the exact name to change it; empty goes back to the corporation of the character whose contracts are tracked.">i</span></label>
+      <input name="orchard_corp" value="{{ orchard_corp[1] }}" placeholder="Not set: nobody can sign in" aria-label="Corporation" autocomplete="off">
       <label class="ch-chk"><input type="checkbox" name="orchard_stock" value="1" {{ 'checked' if orchard_stock }}> Members see stock numbers</label>
       <label class="ch-lbl">Copy sizes <span class="ch-i" data-tip="Runs round up to whole copies. One per line: words in the name = runs per copy. First match wins. Hulls and structures are always 1.">i</span></label>
       <textarea name="orchard_rules" rows="8" spellcheck="false" aria-label="Copy sizes">{{ orchard_rules }}</textarea>

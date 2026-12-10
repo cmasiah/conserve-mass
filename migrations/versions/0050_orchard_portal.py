@@ -33,7 +33,8 @@ def upgrade() -> None:
         sa.Column("note", sa.String(300), nullable=False, server_default=""),
         sa.Column("reply", sa.String(300), nullable=False, server_default=""),
         sa.Column("created_at", sa.DateTime, nullable=False),
-        sa.Column("decided_at", sa.DateTime))
+        sa.Column("decided_at", sa.DateTime),
+        sa.Column("contract_id", sa.BigInteger))
     op.create_table(
         "orchard_order_lines",
         sa.Column("id", sa.Integer, primary_key=True),
@@ -41,7 +42,8 @@ def upgrade() -> None:
         sa.Column("type_id", sa.BigInteger, nullable=False),
         sa.Column("name", sa.String(200), nullable=False),
         sa.Column("asked", sa.Integer, nullable=False),
-        sa.Column("runs", sa.Integer, nullable=False))
+        sa.Column("runs", sa.Integer, nullable=False),
+        sa.Column("copies", sa.Integer, nullable=False, server_default="1"))
 
 
 def downgrade() -> None:

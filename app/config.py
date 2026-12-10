@@ -62,7 +62,7 @@ class Settings(BaseSettings):
     orchard_client_id: str = ""
     orchard_client_secret: str = ""
     orchard_base_url: str = ""
-    orchard_port: int = 8001
+    orchard_port: int = 3001
     # Janice (janice.e-351.com): lets /freight_bulk take a pasted appraisal link. Needs a key from its developer; empty = off.
     janice_api_key: str = ""
     # New location lookups per sync (each unknown structure is one ESI call).

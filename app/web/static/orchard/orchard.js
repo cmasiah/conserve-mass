@@ -11,6 +11,7 @@
     n = Math.max(1, Math.min(parseInt(String(n).replace(/[^\d]/g, ''), 10) || 1, 100000));
     return (exact && n < exact) ? n : Math.ceil(n / step) * step;
   };
+  const copies = (runs, step, exact) => (exact && runs < exact) ? 1 : Math.max(1, Math.ceil(runs / step));   // stock is in copies
   const meta = r => ({ step: +r.dataset.step || 1, exact: +r.dataset.exact || 0 });
 
   // ---- runs boxes: arrows and the wheel move one copy at a time; typing rounds up when you leave the box
@@ -18,6 +19,8 @@
     const m = meta(r), v = roundUp(n, m.step, m.exact);
     if (String(v) !== input.value.replace(/,/g, '')) { input.classList.remove('rounded'); void input.offsetWidth; input.classList.add('rounded'); }
     input.value = v;
+    const note = input.closest('td, li') && input.closest('td, li').querySelector('.or-bpc');
+    if (note) note.textContent = copies(v, m.step, m.exact) + ' BPC' + (m.step > 1 ? ' · ' + m.step + ' runs each' : '');
     return v;
   }
   function nudge(input, r, dir) {
@@ -80,14 +83,16 @@
   }
   function paint() {
     list.textContent = '';
-    let n = 0, total = 0;
+    let n = 0, total = 0, bpcs = 0;
     for (const id of Object.keys(cart)) {
       const r = byId.get(id);
       if (!r || r.dataset.ok !== '1') { delete cart[id]; continue; }       // gone or unavailable since
-      n++; total += cart[id];
+      const mm = meta(r), k = copies(cart[id], mm.step, mm.exact);
+      n++; total += cart[id]; bpcs += k;
       const li = document.createElement('li');
       const img = document.createElement('img'); img.src = r.querySelector('img').src; img.alt = '';
       const nm = document.createElement('span'); nm.className = 'nm'; nm.textContent = r.dataset.name;
+      const sm = document.createElement('small'); sm.className = 'or-bpc'; sm.textContent = k + ' BPC' + (mm.step > 1 ? ' · ' + mm.step + ' runs each' : ''); nm.appendChild(sm);
       const box = document.createElement('span'); box.className = 'or-runs';
       const input = document.createElement('input'); input.type = 'text'; input.inputMode = 'numeric'; input.value = cart[id];
       input.setAttribute('aria-label', 'Runs of ' + r.dataset.name);
@@ -105,7 +110,7 @@
     save();
     const badge = $('or-cart-n'); badge.textContent = n; badge.hidden = !n;
     $('or-cart-empty').hidden = n > 0; $('or-order').disabled = !n;
-    $('or-sum-n').textContent = n + (n === 1 ? ' blueprint' : ' blueprints'); $('or-sum-r').textContent = fmt(total) + ' runs';
+    $('or-sum-n').textContent = n + (n === 1 ? ' blueprint' : ' blueprints'); $('or-sum-r').textContent = fmt(bpcs) + ' BPC · ' + fmt(total) + ' runs';
   }
   $('or-cart-open').addEventListener('click', () => open(true));
   $('or-cart-close').addEventListener('click', () => open(false));
@@ -144,7 +149,7 @@
       d.lines.forEach(l => {
         if (!l.available) return line(l.name, 'unavailable, left out', 'bad');
         checked.push(l);
-        line(l.name, l.asked === l.runs ? fmt(l.runs) + ' runs' : fmt(l.asked) + ' → ' + fmt(l.runs) + ' runs', l.asked === l.runs ? '' : 'up');
+        line(l.name, (l.asked === l.runs ? fmt(l.runs) + ' runs' : fmt(l.asked) + ' → ' + fmt(l.runs) + ' runs') + ' · ' + l.copies + ' BPC', l.asked === l.runs ? '' : 'up');
       });
       d.unknown.forEach(u => line(u, 'not recognised', 'bad'));
       if (!d.lines.length && !d.unknown.length) line('Nothing to read', '', 'bad');

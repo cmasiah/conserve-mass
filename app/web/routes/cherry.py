@@ -46,7 +46,8 @@ def page(request: Request, tab: str = "overview", q: str = "", db: Session = Dep
                   cat_items=svc.category_items(db),
                   requests=orchard.requests(db) if tab == "overview" else [], n_requests=orchard.pending_count(db),
                   orchard_members=orchard.members(db), orchard_rules=orchard.rules_text(db),
-                  orchard_stock=orchard.show_stock(db), orchard_ready=get_settings().orchard_ready)
+                  orchard_stock=orchard.show_stock(db), orchard_ready=get_settings().orchard_ready,
+                  orchard_corp=orchard.corp(db), orchard_stock_of={it["id"]: it["stock"] for it in orchard.catalogue(db)} if tab == "overview" and orchard.pending_count(db) else {})
 
 
 @router.post("/boxes")
@@ -104,6 +105,11 @@ async def settings(request: Request, db: Session = Depends(get_db)):
     if "orchard_rules" in form:
         orchard.save_rules(db, str(form.get("orchard_rules", "")))
         svc._put(db, orchard.SHOW_STOCK_KEY, form.get("orchard_stock") == "1")
+        err = await orchard.set_corp(db, str(form.get("orchard_corp", "")))
+        if err:
+            db.commit()
+            flash(request, err, "error")
+            return RedirectResponse("/cherry", status_code=303)
         for m in orchard.members(db):
             role = str(form.get(f"orchard_role_{m.character_id}", ""))
             if role == "remove":

@@ -97,6 +97,7 @@ class OrchardOrder(Base):
     reply: Mapped[str] = mapped_column(String(300), default="")          # yours, on fill / decline
     created_at: Mapped[datetime] = mapped_column(UTCDateTime, default=utcnow)
     decided_at: Mapped[datetime | None] = mapped_column(UTCDateTime)
+    contract_id: Mapped[int | None] = mapped_column(BigInteger)          # the contract that filled it, if seen
     lines: Mapped[list["OrchardOrderLine"]] = relationship(cascade="all, delete-orphan")
 
 
@@ -109,3 +110,4 @@ class OrchardOrderLine(Base):
     name: Mapped[str] = mapped_column(String(200))
     asked: Mapped[int] = mapped_column(Integer)        # what they typed
     runs: Mapped[int] = mapped_column(Integer)         # rounded up to whole copies
+    copies: Mapped[int] = mapped_column(Integer, default=1)   # blueprint copies that makes (what a contract holds)

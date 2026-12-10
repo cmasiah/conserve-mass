@@ -120,3 +120,4 @@ a { color: var(--teal); }
 .or-reply { color: var(--teal); }
 @media (max-width: 720px) { .or-list .ct, .or-who { display: none; } .or-top { gap: .5rem; padding: .5rem .7rem; } }
 @media (prefers-reduced-motion: reduce) { * { animation: none !important; } }
+.or-drawer li .nm small { display: block; color: var(--dim); font: .74rem system-ui, sans-serif; }

@@ -81,6 +81,14 @@ def step_of(name: str, preset: str, rls: list[tuple[str, int, int]]) -> tuple[in
     return PRESET_STEP.get(preset, 1), 0
 
 
+def copies_of(runs: int, step: int, exact_under: int = 0) -> int:
+    """How many blueprint copies that many runs is (stock is counted in copies, each good for
+    `step` runs). An exact small ask is one short copy."""
+    if exact_under and runs < exact_under:
+        return 1
+    return max(1, int(math.ceil(runs / step)))
+
+
 def round_up(n: int, step: int, exact_under: int = 0) -> int:
     """Whole copies, never fewer runs than asked."""
     n = max(1, min(int(n), MAX_RUNS))
@@ -147,8 +155,12 @@ def parse_bulk(db: Session, text: str) -> tuple[list[dict], list[str]]:
             continue
         asked[it["id"]] = asked.get(it["id"], 0) + qty
     items = {it["id"]: it for it in by_name.values()}
-    lines = [{"id": i, "name": items[i]["name"], "asked": n, "available": items[i]["available"],
-              "runs": round_up(n, items[i]["step"], items[i]["exact"])} for i, n in asked.items()]
+    lines = []
+    for i, n in asked.items():
+        it = items[i]
+        runs = round_up(n, it["step"], it["exact"])
+        lines.append({"id": i, "name": it["name"], "asked": n, "available": it["available"], "runs": runs,
+                      "copies": copies_of(runs, it["step"], it["exact"])})
     return lines, unknown
 
 
@@ -174,9 +186,11 @@ def place_order(db: Session, member: OrchardMember, wanted: list[dict], note: st
         raise OrchardError("Not available right now: " + ", ".join(gone[:5]))
     order = OrchardOrder(character_id=member.character_id, name=member.name, note=" ".join((note or "").split())[:300],
                          created_at=utcnow())
-    order.lines = [OrchardOrderLine(type_id=t, name=items[t]["name"], asked=n,
-                                    runs=round_up(n, items[t]["step"], items[t]["exact"]))
-                   for t, n in total.items()]
+    for t, n in total.items():
+        it = items[t]
+        runs = round_up(n, it["step"], it["exact"])
+        order.lines.append(OrchardOrderLine(type_id=t, name=it["name"], asked=n, runs=runs,
+                                            copies=copies_of(runs, it["step"], it["exact"])))
     db.add(order)
     db.flush()
     _notify(db, order)
@@ -185,7 +199,7 @@ def place_order(db: Session, member: OrchardMember, wanted: list[dict], note: st
 
 def _notify(db: Session, order: OrchardOrder) -> None:
     from app.services.notifier import enqueue
-    lines = [f"{ln.runs:,} × {ln.name}" for ln in order.lines]
+    lines = [f"{ln.copies:,} BPC {ln.name} ({ln.runs:,} runs)" for ln in order.lines]
     body = [f"**From:** {order.name}", "**Items:** " + " · ".join(lines[:8])
             + (f" · +{len(lines) - 8} more" if len(lines) > 8 else "")]
     if order.note:
@@ -212,10 +226,46 @@ def pending_count(db: Session) -> int:
     return int(db.scalar(select(func.count(OrchardOrder.id)).where(OrchardOrder.status == "pending")) or 0)
 
 
+def auto_fill(db: Session) -> int:
+    """Mark a pending order filled when the tracked Cherry character has put up a contract to
+    the person who ordered, made after the order, holding exactly the copies asked for (the
+    same blueprints, the same number of each). ESI doesn't say how many runs a copy has, so
+    the match is on blueprint and count. One contract fills one order."""
+    from app.models import CherryContract
+    from app.services.cherry_contracts import COUNTED, _n
+    pending = list(db.scalars(select(OrchardOrder).where(OrchardOrder.status == "pending")
+                              .order_by(OrchardOrder.created_at)))
+    if not pending:
+        return 0
+    used = set(db.scalars(select(OrchardOrder.contract_id).where(OrchardOrder.contract_id.is_not(None))))
+    contracts = [c for c in db.scalars(select(CherryContract).where(CherryContract.status.in_(COUNTED)))
+                 if c.contract_id not in used and c.assignee_id]
+    n = 0
+    for o in pending:
+        want: dict[int, int] = {}
+        for ln in o.lines:
+            want[ln.type_id] = want.get(ln.type_id, 0) + ln.copies
+        for c in contracts:
+            if c.contract_id in used or c.assignee_id != o.character_id or _n(c.date_issued) < _n(o.created_at):
+                continue
+            got: dict[int, int] = {}
+            for i in c.items:
+                got[i.type_id] = got.get(i.type_id, 0) + i.quantity
+            if got == want:
+                o.status, o.decided_at, o.contract_id = "filled", utcnow(), c.contract_id
+                o.reply = o.reply or "Contract sent in game"
+                used.add(c.contract_id)
+                n += 1
+                break
+    return n
+
+
 def decide(db: Session, order_id: int, status: str, reply: str = "") -> OrchardOrder | None:
     order = db.get(OrchardOrder, order_id)
     if order is None or status not in ("filled", "declined", "pending"):
         return None
+    if status == "pending":
+        order.contract_id = None
     order.status = status
     order.reply = " ".join((reply or "").split())[:300]
     order.decided_at = None if status == "pending" else utcnow()
@@ -254,10 +304,49 @@ def can(db: Session, m: OrchardMember, what: str) -> bool:
     return role in ("officer", "admin")
 
 
+CORP_KEY = "orchard:corp"              # {"id", "name"}: the corporation whose members may sign in
+
+
+def corp(db: Session) -> tuple[int | None, str]:
+    """(id, name) of the corporation whose members may sign in: the one chosen in Cherry
+    settings, else the corporation of the character whose contracts Cherry tracks (the one
+    holding the blueprints). Never the app's own home corporation by default."""
+    saved = cherry._get(db, CORP_KEY, None)
+    if saved and saved.get("id"):
+        return int(saved["id"]), str(saved.get("name") or "")
+    from app.models import EntityName
+    from app.services.cherry_contracts import tracked
+    ch = tracked(db)
+    if ch is None or not ch.corporation_id:
+        return None, ""
+    ent = db.get(EntityName, ch.corporation_id)
+    return ch.corporation_id, (ent.name if ent and ent.name else "")
+
+
 def home_corp_id(db: Session) -> int | None:
-    from app.services.corps import home_corp
-    corp = home_corp(db)
-    return corp.corporation_id if corp else None
+    return corp(db)[0]
+
+
+async def set_corp(db: Session, name: str) -> str | None:
+    """Choose the corporation by its exact name (looked up with EVE). '' = back to the default.
+    Returns an error to show, or None."""
+    from app.esi import client as esi
+    name = " ".join((name or "").split())
+    cur = corp(db)
+    if not name:
+        cherry._put(db, CORP_KEY, None)
+        return None
+    if name.lower() == cur[1].lower():
+        return None
+    try:
+        found = await esi.post("/universe/ids", [name])
+    except Exception as e:  # noqa: BLE001
+        return f"Couldn't look up that corporation: {e}"
+    hit = next(iter((found or {}).get("corporations") or []), None)
+    if not hit:
+        return f"No corporation is called exactly “{name}”."
+    cherry._put(db, CORP_KEY, {"id": int(hit["id"]), "name": hit["name"]})
+    return None
 
 
 async def corp_now(character_id: int) -> int | None:

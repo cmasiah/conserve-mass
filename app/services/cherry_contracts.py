@@ -348,6 +348,11 @@ async def sync_contracts() -> None:
         db.flush()
         n = record_history(db)
         refresh_relevance(db)
+        try:
+            from app.services import orchard
+            orchard.auto_fill(db)              # a contract matching a corp mate's order fills it
+        except Exception as e:  # noqa: BLE001 — never stops the stock sync
+            log.info("Orchard auto-fill skipped: %s", e)
         shown = sum(1 for c in db.scalars(select(CherryContract)) if c.relevant and _n(c.date_issued) >= since(db))
         _say(db, f"{shown} blueprint-copy contracts read" + (f", {n} stock changes logged" if n else ""))
 

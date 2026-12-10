@@ -24,7 +24,7 @@
         <td><i class="or-badge {{ 'ok' if it.available else 'no' }}">{{ 'Available' if it.available else 'Unavailable' }}</i></td>
         {% if stock %}<td class="num">{{ '{:,}'.format(it.stock) }}</td>{% endif %}
         <td class="num"><span class="or-runs"><button type="button" class="dn" aria-label="Fewer" {{ 'disabled' if not it.available }}>−</button><input type="text" inputmode="numeric" value="{{ it.step }}" aria-label="Runs of {{ it.name }}" {{ 'disabled' if not it.available }}><button type="button" class="up" aria-label="More" {{ 'disabled' if not it.available }}>+</button></span>
-          {% if it.step > 1 %}<small>copies of {{ it.step }}</small>{% endif %}</td>
+          <small class="or-bpc">{% if it.step > 1 %}1 BPC · {{ it.step }} runs each{% else %}1 BPC{% endif %}</small></td>
         <td><button type="button" class="or-btn or-add" {{ 'disabled' if not it.available }}>Add</button></td>
       </tr>
     {% endfor %}
@@ -49,7 +49,7 @@
 
 <dialog class="or-dlg" id="or-bulk">
   <h2>Bulk request</h2>
-  <p>One per line: name, then how many runs. Runs round up to whole copies.</p>
+  <p>One per line: name, then how many runs. Runs round up to whole blueprint copies.</p>
   <textarea id="or-bulk-text" rows="9" placeholder="Genetic Lock Preserver	735&#10;Neurolink Protection Cell	40" spellcheck="false"></textarea>
   <div id="or-bulk-out"></div>
   <div class="or-dlg-b"><button type="button" class="or-btn or-quiet" id="or-bulk-x">Cancel</button>
