@@ -140,23 +140,79 @@ def mark_log(db: Session, days: int = 92) -> list[dict]:
              "unavailable": r.unavailable, "by": r.by_name} for r in rows]
 
 
+# ------------------------------------------------------------------ what members see
+
+HIDDEN_KEY = "orchard:hidden"    # {"cat:<hull|part>:<label>": bool, "t:<tile id>": bool} set with the eye
+
+
+def hidden_choices(db: Session) -> dict:
+    return dict(cherry._get(db, HIDDEN_KEY, {}) or {})
+
+
+def cat_hidden(ov: dict, cat: str, advanced: bool = False) -> bool:
+    """Is a whole category kept off the members' page? Your choice, else: Other parts (whatever
+    happens to be in the containers) and the advanced hull classes start hidden."""
+    v = ov.get("cat:" + cat)
+    return bool(v) if v is not None else (advanced or cat == "part:" + cherry.OTHER)
+
+
+def item_hidden(ov: dict, tile: int, advanced: bool = False) -> bool:
+    """Is one blueprint kept off the members' page? Your choice, else the advanced hulls are."""
+    v = ov.get(f"t:{tile}")
+    return bool(v) if v is not None else bool(advanced)
+
+
+def set_hidden(db: Session, key: str, hidden: bool) -> bool:
+    """The eye on a category ("cat:hull:Dreadnoughts", "cat:part:Structures") or on one blueprint ("t:<id>")."""
+    key = key.strip()[:120]
+    if not re.match(r"^(cat:(hull|part):.{1,80}|t:\d{1,12})$", key):
+        raise ValueError("bad key")
+    ov = hidden_choices(db)
+    ov[key] = bool(hidden)
+    cherry._put(db, HIDDEN_KEY, ov)
+    return bool(hidden)
+
+
+def visibility(db: Session, hulls: list[dict], groups: list[dict]) -> dict:
+    """For the stock page's eyes: {cats: {"hull:Label" | "part:Label": hidden}, tiles: {tile id: hidden}}."""
+    ov = hidden_choices(db)
+    cats, items = {}, {}
+    for g in hulls:
+        cats["hull:" + g["label"]] = cat_hidden(ov, "hull:" + g["label"], g.get("advanced"))
+        for h in g["hulls"]:
+            items[h["type_id"]] = item_hidden(ov, h["type_id"], h.get("advanced"))
+    for g in groups:
+        cats["part:" + g["label"]] = cat_hidden(ov, "part:" + g["label"])
+        for p in g["rows"]:
+            items[p["type_id"]] = item_hidden(ov, p["type_id"])
+    return {"cats": cats, "tiles": items}
+
+
 def catalogue(db: Session, shop: bool = False) -> list[dict]:
     """Every blueprint the Orchard lists: {id, name, icon, variant, preset, category, stock,
     available, step, exact}. id is the blueprint's type id.
 
-    `shop`: as corp mates see and order it. The advanced hulls (faction, Lancer, Super, Titan,
-    Jump Freighter) are left out, and what is unavailable goes to the end."""
+    `shop`: as corp mates see and order it. Whatever is hidden with the eye is left out (by
+    default the advanced hulls: faction, Lancer, Super, Titan, Jump Freighter; and Other parts),
+    and what is unavailable goes to the end."""
+    ov = hidden_choices(db) if shop else {}
     rls = rules(db)
     off = marked(db)
     out = []
     for g in cherry.hull_groups(db):
+        if shop and cat_hidden(ov, "hull:" + g["label"], g.get("advanced")):
+            continue
         for h in g["hulls"]:
-            if shop and h.get("advanced"):
+            if shop and item_hidden(ov, h["type_id"], h.get("advanced")):
                 continue
             out.append({"id": h["bp_id"], "name": h["name"], "icon": h["bp_id"], "variant": "bpc",
                         "preset": HULL, "category": g["label"], "stock": h["count"], "tile": h["type_id"]})
     for g in cherry.part_groups(db):
+        if shop and cat_hidden(ov, "part:" + g["label"]):
+            continue
         for p in g["rows"]:
+            if shop and item_hidden(ov, p["type_id"]):
+                continue
             out.append({"id": p["type_id"], "name": p["name"].replace(" Blueprint", ""), "icon": p["type_id"],
                         "variant": "bpc" if p["bp"] else "icon", "preset": _preset(g["label"]),
                         "category": g["label"], "stock": p["have"], "tile": p["type_id"]})

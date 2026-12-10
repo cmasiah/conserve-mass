@@ -559,3 +559,26 @@ def test_a_standard_hull_with_no_copies_reads_empty_even_if_never_held(db, sde, 
     tile = page[page.index('data-name="phoenix"'):]
     tile = tile[:tile.index('<span class="loc">')]
     assert 'class="ch-flag out"' in tile and '<span class="ch-st out">Empty</span>' in tile and "Never held" not in tile
+
+
+def test_history_is_grouped_by_contract_with_who_it_went_to(db, sde):
+    from datetime import datetime, timedelta, timezone
+    from app.models import CherryContract, CherryContractItem, EntityName, OrchardOrder
+    from app.services import cherry_contracts as cc
+    _fill(db, "Box", "Naglfar Blueprint\t5\nPhoenix Blueprint\t4")
+    later = datetime.now(timezone.utc) + timedelta(hours=1)
+    db.add_all([EntityName(entity_id=98000123, name="Alt Indy Corp", category="corporation"),
+                EntityName(entity_id=7001, name="Buyer One", category="character")])
+    db.add(CherryContract(contract_id=80, status="finished", date_issued=later, title="", assignee_id=98000123, acceptor_id=7001, relevant=True,
+                          items=[CherryContractItem(type_id=BP_NAGLFAR, quantity=1, kind="bpc"), CherryContractItem(type_id=BP_NAGLFAR, quantity=1, kind="bpc"),
+                                 CherryContractItem(type_id=BP_PHOENIX, quantity=1, kind="bpc")]))
+    db.add(OrchardOrder(character_id=7001, name="Buyer One", status="delivered", contract_id=80, contract_to="Alt Indy Corp"))
+    db.commit()
+    cc.record_history(db)
+    db.commit()
+    got = cc.history_by_contract(db)
+    assert len(got) == 1 and len(cc.history(db)) == 3
+    h = got[0]
+    assert (h["contract"], h["delta"], h["to"], h["by"]) == (80, -3, "Alt Indy Corp", "Buyer One")
+    assert h["order"]["contract_to"] == "Alt Indy Corp" and h["order"]["name"] == "Buyer One"
+    assert [(ln["name"], ln["delta"], ln["before"], ln["after"]) for ln in h["lines"]] == [("Naglfar", -2, 5, 3), ("Phoenix", -1, 4, 3)]

@@ -34,13 +34,14 @@ def page_ctx(db: Session, tab: str = "overview", q: str = "") -> dict:
                 hulls=hulls, n_missing=sum(1 for n, _b in tiles if n == 0),
                 n_out=sum(1 for n, _b in tiles if n == 0), n_b3=sum(1 for n, b in tiles if b == 3 and n), n_b2=sum(1 for _n, b in tiles if b == 2), n_b1=sum(1 for _n, b in tiles if b == 1), n_low=sum(1 for n, b in tiles if n and b),
                 groups=groups, n_comp=sum(g["have"] for g in groups if g["label"] == svc.COMPONENTS), n_parts=sum(len(g["rows"]) for g in groups),
-                contracts=cc.contracts(db) if tab == "containers" else [], history=cc.history(db) if tab == "overview" else [], who=who, linked=cc.has_scope(db, who),
+                contracts=cc.contracts(db) if tab == "containers" else [], history=cc.history_by_contract(db) if tab == "overview" else [], who=who, linked=cc.has_scope(db, who),
                 cstatus=cc.status(db).partition("|")[2],
                 boxes=svc.boxes(db), cats=svc.cats(db), th=svc.thresholds(db), alert_on=svc.alert_flags(db), mute=svc.muted(db),
                 alert_items=svc.alert_items(hulls, groups), attention=svc.attention(db, hulls, groups),
                 cat_items=svc.category_items(db),
                 cooking=svc.cooking(db) if tab == "overview" else {},
-                marks=orchard.marked(db) if tab == "overview" else {}, mark_log=orchard.mark_log(db) if tab == "overview" else [])
+                marks=orchard.marked(db) if tab == "overview" else {}, mark_log=orchard.mark_log(db) if tab == "overview" else [],
+                vis=orchard.visibility(db, hulls, groups))
 
 
 @router.get("")
@@ -236,6 +237,19 @@ async def decide_request(request: Request, order_id: int, db: Session = Depends(
     if o is not None:
         flash(request, f"Request #{o.id} from {o.name}: {o.status}.")
     return RedirectResponse("/cherry#requests", status_code=303)
+
+
+@router.post("/hide")
+async def hide(request: Request, db: Session = Depends(get_db)):
+    """The eye on a category or a tile: kept off the members' page (or shown again)."""
+    form = await request.form()
+    require_csrf(request, str(form.get("csrf", "")))
+    try:
+        hidden = orchard.set_hidden(db, str(form.get("key", "")), form.get("hidden") == "1")
+    except ValueError:
+        return JSONResponse({"ok": False}, status_code=400)
+    db.commit()
+    return JSONResponse({"ok": True, "hidden": hidden})
 
 
 @router.post("/mark")
