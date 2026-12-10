@@ -338,6 +338,22 @@ def set_role(request: Request, character_id: int, csrf: str = Form(""), role: st
     return _redirect(f"/characters#c{character_id}")
 
 
+@router.post("/corporations/{corporation_id}/copy-jobs")
+def set_corp_copy_jobs(request: Request, corporation_id: int, csrf: str = Form(""),
+                       on: str = Form(""), db: Session = Depends(get_db)):
+    require_csrf(request, csrf)
+    corp = db.get(Corporation, corporation_id)
+    if corp is None:
+        raise HTTPException(404)
+    corps_svc.set_copy_jobs(db, corp, on == "1")
+    db.commit()
+    label = corp.name or corp.corporation_id
+    flash(request, f"{label}'s copying jobs will show on the Orchard's blueprint tiles after the next "
+                   "industry sync. Nothing else of its jobs is read." if on == "1" else
+                   f"{label}'s copying jobs are no longer read.")
+    return _redirect("/characters#corps")
+
+
 @router.post("/corporations/{corporation_id}/track")
 def set_corp_tracking(request: Request, corporation_id: int, csrf: str = Form(""),
                       on: str = Form(""), db: Session = Depends(get_db)):

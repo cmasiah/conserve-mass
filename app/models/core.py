@@ -80,6 +80,9 @@ class Corporation(Base):
     is_tracked: Mapped[bool] = mapped_column(Boolean, default=False)   # sync corp data
     is_home: Mapped[bool] = mapped_column(Boolean, default=False,       # contracts corp
                                           server_default=false())
+    # Read only this corp's copying jobs, for the Orchard's "being copied" bars; they never
+    # reach the Jobs views, alerts or slot counts (own table). Independent of is_tracked.
+    copy_jobs: Mapped[bool] = mapped_column(Boolean, default=False, server_default=false())
     sync_character_id: Mapped[int | None] = mapped_column(
         BigInteger, ForeignKey("characters.character_id", ondelete="SET NULL"))
 

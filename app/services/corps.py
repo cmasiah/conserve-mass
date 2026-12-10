@@ -34,6 +34,17 @@ def set_tracked(db: Session, corp: Corporation, on: bool) -> None:
     db.execute(delete(SyncState).where(SyncState.key.in_(corp_sync_keys(cid))))
 
 
+def set_copy_jobs(db: Session, corp: Corporation, on: bool) -> None:
+    """Read this corp's copying jobs for the Orchard, and nothing else. Off deletes them and the
+    ESI marker so switching back on refetches."""
+    from app.models import CherryCopyJob
+    corp.copy_jobs = on
+    if on:
+        return
+    db.execute(delete(CherryCopyJob).where(CherryCopyJob.corporation_id == corp.corporation_id))
+    db.execute(delete(SyncState).where(SyncState.key == f"cjobs:corp:{corp.corporation_id}"))
+
+
 def ensure_corp(db: Session, corp_id: int, info: dict | None) -> tuple[Corporation, bool]:
     """Make sure a linked character's corp is listed. Returns (corp, is_new).
     The first corp (or CORPORATION_ID) becomes home and is tracked; others start off."""

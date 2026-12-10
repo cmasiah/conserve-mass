@@ -2,6 +2,7 @@
 import re
 
 from tests.test_blueprints_esi import fake  # noqa: F401 (fixture)
+from tests.test_db_locking import seeded  # noqa: F401 (fixture)
 
 import pytest
 from sqlalchemy import select
@@ -427,3 +428,45 @@ def test_copies_cooking_show_on_the_tile_with_progress_and_who(db, sde, client):
     assert "Aldois" in ck[BP_NAGLFAR]["tip"]
     page = client.get("/cherry").text
     assert 'class="ch-cook"' in page and ">+10</b>" in page and "+10 copying, Aldois" in page
+
+
+def test_corp_copy_jobs_feed_the_tiles_and_nothing_else(db, sde, client):
+    """"Orchard copy jobs" on a corp reads only its copying jobs into their own table: the tile
+    shows them, the Jobs data stays empty, and switching it off clears them."""
+    from datetime import datetime, timedelta, timezone
+    from app.models import Character, CherryCopyJob, Corporation, IndustryJob
+    from app.services import cherry, cherry_contracts as cc, corps as corps_svc
+    from app.services.industry import _replace_copy_jobs
+    _fill(db, "Box 1", "Naglfar Blueprint\t1")
+    db.add(Character(character_id=ALDOIS, name="Aldois", corporation_id=98000777))
+    corp = Corporation(corporation_id=98000777, name="Cherry Defence Shipyards", is_tracked=False)
+    db.add(corp)
+    cc.choose(db, ALDOIS)
+    db.commit()
+    now = datetime.now(timezone.utc)
+    iso = lambda d: (now + d).strftime("%Y-%m-%dT%H:%M:%SZ")  # noqa: E731
+    row = lambda jid, act, status="active": {"job_id": jid, "installer_id": 5, "activity_id": act,  # noqa: E731
+        "blueprint_type_id": BP_NAGLFAR, "runs": 7, "status": status,
+        "start_date": iso(timedelta(days=-1)), "end_date": iso(timedelta(days=1))}
+    kept = _replace_copy_jobs(db, 98000777, [row(1, 5), row(2, 1), row(3, 5, "delivered")])
+    db.commit()
+    assert kept == 1 and db.query(IndustryJob).count() == 0       # Jobs views see none of it
+    assert cherry.cooking(db)[BP_NAGLFAR]["copies"] == 7
+    assert 'class="ch-cook"' in client.get("/cherry").text
+    corps_svc.set_copy_jobs(db, corp, False)
+    db.commit()
+    assert db.query(CherryCopyJob).count() == 0 and not cherry.cooking(db)
+
+
+def test_copy_jobs_switch_on_the_characters_page(client, seeded):
+    from app.models import Corporation
+    seeded.add(Corporation(corporation_id=98805299, name="Cherry Defence Shipyards", is_tracked=False))
+    seeded.commit()
+    html = client.get("/characters").text
+    assert 'action="/corporations/98805299/copy-jobs"' in html
+    csrf = re.search(r'name="csrf" value="([^"]+)"', html).group(1)
+    r = client.post("/corporations/98805299/copy-jobs", data={"csrf": csrf, "on": "1"}, follow_redirects=False)
+    assert r.status_code == 303
+    seeded.expire_all()
+    c = seeded.get(Corporation, 98805299)
+    assert c.copy_jobs and not c.is_tracked          # corp data stays off

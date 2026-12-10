@@ -125,3 +125,20 @@ class OrchardMark(Base):
     unavailable: Mapped[bool] = mapped_column(Boolean, default=True)
     by_name: Mapped[str] = mapped_column(String(100), default="")
     at: Mapped[datetime] = mapped_column(UTCDateTime, default=utcnow)
+
+
+class CherryCopyJob(Base):
+    """A copying job of a corporation that has "copy jobs" on: only what the Orchard's
+    being-copied bars need, in its own table so the Jobs views and alerts never see it."""
+
+    __tablename__ = "cherry_copy_jobs"
+
+    job_id: Mapped[int] = mapped_column(BigInteger, primary_key=True, autoincrement=False)
+    corporation_id: Mapped[int] = mapped_column(BigInteger, index=True)
+    installer_id: Mapped[int] = mapped_column(BigInteger)
+    blueprint_type_id: Mapped[int] = mapped_column(BigInteger)
+    runs: Mapped[int] = mapped_column(Integer, default=1)      # copies being made
+    status: Mapped[str] = mapped_column(String(16))
+    start_date: Mapped[datetime] = mapped_column(UTCDateTime)
+    end_date: Mapped[datetime] = mapped_column(UTCDateTime)
+    last_seen_at: Mapped[datetime] = mapped_column(UTCDateTime, default=utcnow)
