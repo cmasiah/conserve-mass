@@ -142,7 +142,7 @@
 
 /* Slots: filter pills read clearly (counts beside their label), All centred, glass placards */
 .hud.ore .slot-filters .tab-box { border-radius: 2px; }
-.hud.ore .slot-filters .tab-box.tab-solo { justify-content: center; }
+.hud.ore .slot-filters .tab-box.tab-solo { justify-content: center; width: auto; min-width: 7.2rem; padding: 3px 6px; box-sizing: border-box; }
 .hud.ore .slot-filters .tab-box.tab-solo a { display: flex; align-items: center; justify-content: center; text-align: center; width: 100%; }
 .hud.ore .slot-filters .tab-group { display: inline-flex; align-items: center; gap: .4rem; white-space: nowrap; font-size: .8rem; }
 .hud.ore .slot-filters .tab-box a, .hud.ore .slot-filters .tab-box .tab-group { font-size: .8rem; }
