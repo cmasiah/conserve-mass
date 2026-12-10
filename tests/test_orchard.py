@@ -126,9 +126,9 @@ def test_a_member_browses_orders_and_sees_the_order_while_stock_stays_hidden(por
     admin = client.get("/cherry").text
     assert 'id="requests"' in admin and "Mate One" in admin and "2 BPC Genetic Lock Preserver" in admin
     tok = re.search(r'name="csrf" value="([^"]+)"', admin).group(1)
-    client.post(f"/cherry/requests/{o.id}", data={"csrf": tok, "status": "filled", "reply": "contracted"})
+    client.post(f"/cherry/requests/{o.id}", data={"csrf": tok, "status": "delivered", "reply": "sent it"})
     mine = portal.get("/orders").text
-    assert "filled" in mine and "contracted" in mine
+    assert "delivered" in mine and "sent it" in mine
     # Settings: stock for members, and an officer always sees it.
     cherry._put(db, orchard.SHOW_STOCK_KEY, True)
     db.commit()
@@ -198,8 +198,14 @@ def test_a_matching_contract_from_the_tracked_character_fills_the_order(portal, 
     assert orchard.auto_fill(db) == 1
     db.commit()
     o = db.scalars(select(OrchardOrder)).one()
-    assert o.status == "filled" and o.contract_id == 4
-    assert "filled" in portal.get("/orders").text
+    assert o.status == "contracted" and o.contract_id == 4
+    assert "contracted" in portal.get("/orders?status=contracted").text
+    c = db.get(CherryContract, 4)
+    c.status = "finished"
+    db.commit()
+    assert orchard.auto_fill(db) == 1
+    db.commit()
+    assert db.scalars(select(OrchardOrder)).one().status == "delivered"
 
 
 def test_the_corporation_is_the_blueprint_holders_not_the_apps_home_corp(db):
@@ -244,3 +250,38 @@ def test_officers_get_the_stock_page_and_mark_a_blueprint_unavailable(portal, cl
     db.expire_all()
     assert 9001 not in orchard.marked(db)
     assert [m["unavailable"] for m in orchard.mark_log(db)] == [False, True]
+
+
+def test_contract_to_an_alt_corp_is_carried_copied_and_matched(portal, client, db, monkeypatch):
+    """'Contract to': their alt corp goes with the order (you copy it from the Requests list or
+    the Discord message), and a contract to that corp fills the order."""
+    import re
+    from datetime import timedelta
+    from app.db import utcnow
+    from app.models import CherryContract, CherryContractItem, Notification, OrchardOrder
+    from app.services import orchard
+    _sign_in(portal, monkeypatch)
+
+    async def corp_of(name):
+        return 98111222 if name == "Mate Alt Corp" else None
+    monkeypatch.setattr(orchard, "corp_id_of", corp_of)
+    page = portal.get("/").text
+    assert 'id="or-to"' in page and "Remembered in this browser only" in page
+    csrf = re.search(r'data-csrf="([^"]+)"', page).group(1)
+    portal.post("/order", json={"csrf": csrf, "lines": [{"id": 9002, "runs": 40}], "contract_to": "  Mate  Alt Corp "})
+    db.expire_all()
+    o = db.scalars(select(OrchardOrder)).one()
+    assert (o.contract_to, o.contract_to_id) == ("Mate Alt Corp", 98111222)
+    dm = db.scalars(select(Notification).where(Notification.kind == "orchard_order")).one()
+    assert "**Contract to:** `Mate Alt Corp`" in dm.body and "**From:** `Mate One`" in dm.body
+    admin = client.get("/cherry").text
+    assert 'data-clip="Mate Alt Corp"' in admin and 'data-clip="Mate One"' in admin
+    assert '<span class="nav-count" data-tip="Blueprint requests waiting">1</span>' in admin
+    hist = portal.get("/orders?status=pending").text
+    assert "Contract to: <b>Mate Alt Corp</b>" in hist and "Pending" not in hist.split("Order history")[0]
+    c = CherryContract(contract_id=77, status="outstanding", date_issued=utcnow() + timedelta(minutes=5),
+                       assignee_id=98111222, relevant=True)
+    c.items = [CherryContractItem(type_id=9002, quantity=2, kind="bpc")]
+    db.add(c)
+    db.commit()
+    assert orchard.auto_fill(db) == 1

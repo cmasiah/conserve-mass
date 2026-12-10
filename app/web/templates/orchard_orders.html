@@ -1,16 +1,22 @@
 {% extends "orchard_base.html" %}
-{% block title %}My orders · Cherry Orchard{% endblock %}
+{% block title %}Order history · Cherry Orchard{% endblock %}
 {% block body %}
 {% with here = 'orders' %}{% include "partials/orchard_top.html" %}{% endwith %}
+{% set B = {'pending': 'wait', 'contracted': 'go', 'delivered': 'ok', 'declined': 'no'} %}
 <main class="or-main">
-  <h1 class="or-h1">My orders</h1>
+  <h1 class="or-h1">Order history</h1>
+  <div class="or-chips" role="group" aria-label="Status">
+    <a class="or-chip{{ ' on' if not status }}" href="/orders">All <b>{{ counts.values() | sum }}</b></a>
+    {% for s in statuses %}<a class="or-chip{{ ' on' if status == s }}" href="/orders?status={{ s }}">{{ s }} <b>{{ counts.get(s, 0) }}</b></a>{% endfor %}
+  </div>
   {% for o in orders %}
   <section class="or-order">
-    <header><b>#{{ o.id }}</b><span>{{ o.created_at | dt }}</span><i class="or-badge {{ {'pending': 'wait', 'filled': 'ok', 'declined': 'no'}[o.status] }}">{{ o.status }}</i></header>
+    <header><b>#{{ o.id }}</b><span>{{ o.created_at | dt }}</span><i class="or-badge {{ B.get(o.status, '') }}">{{ o.status }}</i></header>
     <ul>{% for ln in o.lines %}<li><span>{{ ln.name }}</span><b>{{ ln.copies }} BPC · {{ '{:,}'.format(ln.runs) }} runs</b>{% if ln.asked != ln.runs %}<small>asked {{ '{:,}'.format(ln.asked) }}</small>{% endif %}</li>{% endfor %}</ul>
+    <p class="or-note">Contract to: <b>{{ o.contract_to or o.name }}</b></p>
     {% if o.note %}<p class="or-note">You: {{ o.note }}</p>{% endif %}
     {% if o.reply %}<p class="or-note or-reply">Reply: {{ o.reply }}</p>{% endif %}
   </section>
-  {% else %}<p class="or-empty">No orders yet. <a href="/">Browse the catalogue</a></p>{% endfor %}
+  {% else %}<p class="or-empty">{% if status %}No {{ status }} orders.{% else %}No orders yet.{% endif %} <a href="/">Browse the catalogue</a></p>{% endfor %}
 </main>
 {% endblock %}

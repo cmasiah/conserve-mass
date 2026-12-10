@@ -276,3 +276,11 @@
 .ore-hud .ch-wrap[data-size="compact"] .ch-tile .ch-mark { width: 16px; height: 16px; line-height: 14px; font-size: .66rem; top: 1px; left: 1px; }
 .ore-hud .ch-wrap[data-size="squish"] .ch-tile .ch-mark { width: 16px; height: 16px; line-height: 14px; font-size: .66rem; top: 1px; left: 1px; }
 .ore-hud .ch-marks-h { margin: 1rem 0 .3rem; font-size: .8rem; letter-spacing: .1em; text-transform: uppercase; color: var(--steel); }
+.ore-hud .ch-req-st.contracted { color: var(--teal, #6fb4be); } .ore-hud .ch-req-st.delivered { color: var(--green); }
+.ore-hud .ch-req-bp { min-width: 20rem; }
+.ore-hud .ch-req-bp .ch-req-l { display: block; width: max-content; max-width: 100%; }
+.ore-hud .ch-req td { vertical-align: top; }
+.ore-hud .ch-req table { table-layout: auto; }
+.ore-hud .ch-req .ch-req-f { flex-wrap: wrap; max-width: 17rem; }
+.ore-hud .ch-req .ch-req-f input[name="reply"] { width: 100%; }
+.ore-hud .ch-req td:nth-child(2), .ore-hud .ch-req td:nth-child(3) { white-space: nowrap; }

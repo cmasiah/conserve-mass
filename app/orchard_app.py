@@ -158,9 +158,12 @@ def shop(request: Request, m: OrchardMember = Depends(member), db: Session = Dep
 
 
 @app.get("/orders")
-def orders(request: Request, m: OrchardMember = Depends(member), db: Session = Depends(get_db)):
-    return _page(request, "orchard_orders.html", me=m, role=svc.role_of(db, m),
-                 orders=svc.orders_of(db, m.character_id))
+def orders(request: Request, status: str = "", m: OrchardMember = Depends(member), db: Session = Depends(get_db)):
+    """Order history: everything they ordered, by status."""
+    status = status if status in svc.STATUSES else ""
+    return _page(request, "orchard_orders.html", me=m, role=svc.role_of(db, m), status=status,
+                 orders=svc.history(db, m.character_id, status), counts=svc.counts_of(db, m.character_id),
+                 statuses=svc.STATUSES)
 
 
 def _csrf_json(request: Request, data: dict) -> bool:
@@ -181,8 +184,12 @@ async def order(request: Request, m: OrchardMember = Depends(member), db: Sessio
     data = await request.json()
     if not _csrf_json(request, data):
         return JSONResponse({"error": "Reload the page and try again."}, status_code=403)
+    to = " ".join(str(data.get("contract_to") or "").split())[:100]
+    if to.lower() == m.name.lower():
+        to = ""                                    # themselves: the default anyway
+    to_id = await svc.corp_id_of(to) if to else None
     try:
-        o = svc.place_order(db, m, list(data.get("lines") or []), str(data.get("note") or ""))
+        o = svc.place_order(db, m, list(data.get("lines") or []), str(data.get("note") or ""), to, to_id)
     except svc.OrchardError as e:
         return JSONResponse({"error": str(e)}, status_code=400)
     db.commit()

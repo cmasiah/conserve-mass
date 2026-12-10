@@ -1,6 +1,6 @@
 <header class="or-top">
   <a class="or-brand" href="/"><img src="/static/orchard/logo.png" alt="" width="96" height="48"><span>Cherry Orchard</span></a>
-  <nav class="or-nav"><a href="/" class="{{ 'on' if here == 'shop' }}">Catalogue</a><a href="/orders" class="{{ 'on' if here == 'orders' }}">My orders</a>{% if role in ('officer', 'admin') %}<a href="/stock" class="{{ 'on' if here == 'stock' }}">Stock</a>{% endif %}</nav>
+  <nav class="or-nav"><a href="/" class="{{ 'on' if here == 'shop' }}">Catalogue</a><a href="/orders" class="{{ 'on' if here == 'orders' }}">Order history</a>{% if role in ('officer', 'admin') %}<a href="/stock" class="{{ 'on' if here == 'stock' }}">Stock</a>{% endif %}</nav>
   <span class="or-who">{{ me.name }}{% if role != 'member' %} <i class="or-role">{{ role }}</i>{% endif %}</span>
   <form method="post" action="/logout"><input type="hidden" name="csrf" value="{{ csrf }}"><button type="submit" class="or-btn or-quiet">Log out</button></form>
   {% if here == 'shop' %}<button type="button" class="or-cartbtn" id="or-cart-open" aria-label="Cart">

@@ -196,7 +196,11 @@ def parse_bulk(db: Session, text: str) -> tuple[list[dict], list[str]]:
 
 # ------------------------------------------------------------------ orders
 
-def place_order(db: Session, member: OrchardMember, wanted: list[dict], note: str = "") -> OrchardOrder:
+STATUSES = ("pending", "contracted", "delivered", "declined")
+
+
+def place_order(db: Session, member: OrchardMember, wanted: list[dict], note: str = "",
+                contract_to: str = "", contract_to_id: int | None = None) -> OrchardOrder:
     """wanted: [{id, runs}]. Rounded again here (never trust the page); unavailable or unknown
     items are refused."""
     items = {it["id"]: it for it in catalogue(db)}
@@ -215,6 +219,7 @@ def place_order(db: Session, member: OrchardMember, wanted: list[dict], note: st
     if gone:
         raise OrchardError("Not available right now: " + ", ".join(gone[:5]))
     order = OrchardOrder(character_id=member.character_id, name=member.name, note=" ".join((note or "").split())[:300],
+                         contract_to=" ".join((contract_to or "").split())[:100], contract_to_id=contract_to_id,
                          created_at=utcnow())
     for t, n in total.items():
         it = items[t]
@@ -230,7 +235,9 @@ def place_order(db: Session, member: OrchardMember, wanted: list[dict], note: st
 def _notify(db: Session, order: OrchardOrder) -> None:
     from app.services.notifier import enqueue
     lines = [f"{ln.copies:,} BPC {ln.name} ({ln.runs:,} runs)" for ln in order.lines]
-    body = [f"**From:** {order.name}", "**Items:** " + " · ".join(lines[:8])
+    # Names in `code` so they copy cleanly from Discord, straight into the contract's "Contract to".
+    body = [f"**From:** `{order.name}`", f"**Contract to:** `{order.contract_to or order.name}`",
+            "**Items:** " + " · ".join(lines[:8])
             + (f" · +{len(lines) - 8} more" if len(lines) > 8 else "")]
     if order.note:
         body.append(f"**Note:** {order.note}")
@@ -246,9 +253,24 @@ def orders_of(db: Session, character_id: int, limit: int = 50) -> list[OrchardOr
 
 
 def requests(db: Session, limit: int = 60) -> list[OrchardOrder]:
-    """For the admin: pending first, then the newest decided."""
+    """For the admin: pending first, then contracted, then the newest of the rest."""
     rows = list(db.scalars(select(OrchardOrder).order_by(OrchardOrder.created_at.desc()).limit(limit)))
-    return sorted(rows, key=lambda o: o.status != "pending")
+    order = {"pending": 0, "contracted": 1}
+    return sorted(rows, key=lambda o: order.get(o.status, 2))
+
+
+def history(db: Session, character_id: int, status: str = "") -> list[OrchardOrder]:
+    q = select(OrchardOrder).where(OrchardOrder.character_id == character_id)
+    if status in STATUSES:
+        q = q.where(OrchardOrder.status == status)
+    return list(db.scalars(q.order_by(OrchardOrder.created_at.desc()).limit(200)))
+
+
+def counts_of(db: Session, character_id: int) -> dict[str, int]:
+    from sqlalchemy import func
+    rows = db.execute(select(OrchardOrder.status, func.count(OrchardOrder.id))
+                      .where(OrchardOrder.character_id == character_id).group_by(OrchardOrder.status))
+    return {s: int(n) for s, n in rows}
 
 
 def pending_count(db: Session) -> int:
@@ -257,33 +279,47 @@ def pending_count(db: Session) -> int:
 
 
 def auto_fill(db: Session) -> int:
-    """Mark a pending order filled when the tracked Cherry character has put up a contract to
-    the person who ordered, made after the order, holding exactly the copies asked for (the
-    same blueprints, the same number of each). ESI doesn't say how many runs a copy has, so
-    the match is on blueprint and count. One contract fills one order."""
+    """Follow orders by the tracked Cherry character's contracts. A pending order becomes
+    contracted when he puts up a contract, made after the order, to the person who ordered
+    (or the corporation they asked for), holding exactly the copies asked for (the same
+    blueprints, the same number of each; ESI doesn't say a copy's runs). It becomes delivered
+    when that contract is accepted, and goes back to pending if it's cancelled or expires.
+    One contract answers one order. Returns how many orders changed."""
     from app.models import CherryContract
     from app.services.cherry_contracts import COUNTED, _n
+    n = 0
+    for o in db.scalars(select(OrchardOrder).where(OrchardOrder.status == "contracted",
+                                                   OrchardOrder.contract_id.is_not(None))):
+        c = db.get(CherryContract, o.contract_id)
+        if c is None:
+            continue
+        if c.status in ("finished", "finished_issuer", "finished_contractor"):
+            o.status, o.decided_at = "delivered", utcnow()
+            n += 1
+        elif c.status not in COUNTED:                     # cancelled, expired, rejected: not sent after all
+            o.status, o.contract_id, o.decided_at = "pending", None, None
+            n += 1
     pending = list(db.scalars(select(OrchardOrder).where(OrchardOrder.status == "pending")
                               .order_by(OrchardOrder.created_at)))
     if not pending:
-        return 0
+        return n
     used = set(db.scalars(select(OrchardOrder.contract_id).where(OrchardOrder.contract_id.is_not(None))))
     contracts = [c for c in db.scalars(select(CherryContract).where(CherryContract.status.in_(COUNTED)))
                  if c.contract_id not in used and c.assignee_id]
-    n = 0
     for o in pending:
         want: dict[int, int] = {}
         for ln in o.lines:
             want[ln.type_id] = want.get(ln.type_id, 0) + ln.copies
+        to = {o.character_id, o.contract_to_id} - {None}
         for c in contracts:
-            if c.contract_id in used or c.assignee_id != o.character_id or _n(c.date_issued) < _n(o.created_at):
+            if c.contract_id in used or c.assignee_id not in to or _n(c.date_issued) < _n(o.created_at):
                 continue
             got: dict[int, int] = {}
             for i in c.items:
                 got[i.type_id] = got.get(i.type_id, 0) + i.quantity
             if got == want:
-                o.status, o.decided_at, o.contract_id = "filled", utcnow(), c.contract_id
-                o.reply = o.reply or "Contract sent in game"
+                done = c.status in ("finished", "finished_issuer", "finished_contractor")
+                o.status, o.decided_at, o.contract_id = ("delivered" if done else "contracted"), utcnow(), c.contract_id
                 used.add(c.contract_id)
                 n += 1
                 break
@@ -292,7 +328,7 @@ def auto_fill(db: Session) -> int:
 
 def decide(db: Session, order_id: int, status: str, reply: str = "") -> OrchardOrder | None:
     order = db.get(OrchardOrder, order_id)
-    if order is None or status not in ("filled", "declined", "pending"):
+    if order is None or status not in STATUSES:
         return None
     if status == "pending":
         order.contract_id = None
@@ -379,6 +415,20 @@ async def set_corp(db: Session, name: str) -> str | None:
         return f"No corporation is called exactly “{name}”."
     cherry._put(db, CORP_KEY, {"id": int(hit["id"]), "name": hit["name"]})
     return None
+
+
+async def corp_id_of(name: str) -> int | None:
+    """The corporation called exactly that (EVE's name lookup), or None."""
+    from app.esi import client as esi
+    name = " ".join((name or "").split())
+    if not name:
+        return None
+    try:
+        found = await esi.post("/universe/ids", [name])
+    except Exception:  # noqa: BLE001 — unknown: kept as typed
+        return None
+    hit = next(iter((found or {}).get("corporations") or []), None)
+    return int(hit["id"]) if hit else None
 
 
 async def corp_now(character_id: int) -> int | None:

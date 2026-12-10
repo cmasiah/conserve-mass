@@ -92,12 +92,14 @@ class OrchardOrder(Base):
     id: Mapped[int] = mapped_column(Integer, primary_key=True)
     character_id: Mapped[int] = mapped_column(BigInteger, index=True)
     name: Mapped[str] = mapped_column(String(100))
-    status: Mapped[str] = mapped_column(String(12), default="pending", index=True)   # pending | filled | declined
+    status: Mapped[str] = mapped_column(String(12), default="pending", index=True)   # pending | contracted | delivered | declined
     note: Mapped[str] = mapped_column(String(300), default="")           # theirs
     reply: Mapped[str] = mapped_column(String(300), default="")          # yours, on fill / decline
     created_at: Mapped[datetime] = mapped_column(UTCDateTime, default=utcnow)
     decided_at: Mapped[datetime | None] = mapped_column(UTCDateTime)
     contract_id: Mapped[int | None] = mapped_column(BigInteger)          # the contract that filled it, if seen
+    contract_to: Mapped[str] = mapped_column(String(100), default="")   # "Contract to:" an alt corp, typed by them
+    contract_to_id: Mapped[int | None] = mapped_column(BigInteger)      # that corp, when EVE knows the name
     lines: Mapped[list["OrchardOrderLine"]] = relationship(cascade="all, delete-orphan")
 
 

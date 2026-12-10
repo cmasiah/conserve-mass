@@ -40,6 +40,8 @@
   <ul id="or-lines"></ul>
   <p class="or-empty" id="or-cart-empty">Your cart is empty.</p>
   <footer>
+    <label>Contract to <input type="text" id="or-to" maxlength="100" placeholder="{{ me.name }}" autocomplete="off" aria-describedby="or-to-hint"></label>
+    <small class="or-hint" id="or-to-hint">Leave empty for {{ me.name }}, or type your alt corporation's exact name. Remembered in this browser only.</small>
     <label>Note <input type="text" id="or-note" maxlength="300" placeholder="Optional" autocomplete="off"></label>
     <p class="or-sum"><span id="or-sum-n">0 blueprints</span><span id="or-sum-r">0 runs</span></p>
     <p class="or-err" id="or-err" hidden></p>
@@ -59,7 +61,7 @@
     <button type="button" class="or-btn or-go" id="or-bulk-add" disabled>Add to cart</button></div>
 </dialog>
 
-<dialog class="or-dlg" id="or-done"><h2>Order placed</h2><p>Your request <b id="or-done-id"></b> was sent. Track it under My orders.</p>
-  <div class="or-dlg-b"><a class="or-btn" href="/orders">My orders</a><button type="button" class="or-btn or-go" id="or-done-x">Keep browsing</button></div></dialog>
+<dialog class="or-dlg" id="or-done"><h2>Order placed</h2><p>Your order <b id="or-done-id"></b> is in. It shows as pending in your Order history until it's contracted.</p>
+  <div class="or-dlg-b"><a class="or-btn" href="/orders">Order history</a><button type="button" class="or-btn or-go" id="or-done-x">Keep browsing</button></div></dialog>
 <script src="/static/orchard/orchard.js?v={{ ASSET_V }}" defer></script>
 {% endblock %}

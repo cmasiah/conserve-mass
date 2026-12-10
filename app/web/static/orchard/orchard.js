@@ -3,7 +3,11 @@
 (() => {
   const shop = document.getElementById('or-shop'); if (!shop) return;
   const $ = id => document.getElementById(id);
-  const csrf = shop.dataset.csrf, KEY = 'orchard.cart.' + shop.dataset.me;
+  const csrf = shop.dataset.csrf, KEY = 'orchard.cart.' + shop.dataset.me, TO_KEY = 'orchard.to.' + shop.dataset.me;
+  // "Contract to": kept in this browser only (never a cookie, never on the server until an order carries it)
+  const toBox = $('or-to');
+  try { toBox.value = localStorage.getItem(TO_KEY) || ''; } catch (_) { /* private mode */ }
+  toBox.addEventListener('change', () => { try { const v = toBox.value.trim(); v ? localStorage.setItem(TO_KEY, v) : localStorage.removeItem(TO_KEY); } catch (_) {} });
   const rows = [...document.querySelectorAll('#or-list tbody tr')];
   const byId = new Map(rows.map(r => [r.dataset.id, r]));
   const fmt = n => Number(n).toLocaleString('en-US');
@@ -128,7 +132,7 @@
   $('or-order').addEventListener('click', async () => {
     const err = $('or-err'), btn = $('or-order'); err.hidden = true; btn.disabled = true;
     try {
-      const d = await post('/order', { lines: Object.keys(cart).map(id => ({ id: +id, runs: cart[id] })), note: $('or-note').value });
+      const d = await post('/order', { lines: Object.keys(cart).map(id => ({ id: +id, runs: cart[id] })), note: $('or-note').value, contract_to: toBox.value.trim() });
       cart = {}; save(); paint(); $('or-note').value = ''; open(false);
       $('or-done-id').textContent = '#' + d.id; $('or-done').showModal();
     } catch (e) { err.textContent = e.message; err.hidden = false; btn.disabled = false; }

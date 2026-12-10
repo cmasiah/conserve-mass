@@ -41,15 +41,19 @@
 <section class="ch-cat ch-req" id="requests">
   <h2 class="ch-req-h">Requests <span class="ch-total">{{ n_requests }} pending</span></h2>
   <table class="ore-t sortable" data-sort-key="cherry-requests" data-page-size="8">
-    <thead><tr><th data-sort="num">#</th><th data-sort="text">From</th><th data-sort="text">Asked</th><th>Blueprints</th><th data-sort="text">Status</th><th></th></tr></thead>
-    <tbody>{% for o in requests %}
-      <tr><td class="num" data-v="{{ o.id }}">{{ o.id }}</td><td>{{ o.name }}</td><td class="ch-when" data-v="{{ o.created_at.isoformat() }}">{{ o.created_at | delta(now) }}</td>
-        <td>{% for ln in o.lines %}<span class="ch-req-l" data-clip="{{ ln.name }}">{{ ln.copies }} BPC {{ ln.name }} <i>{{ '{:,}'.format(ln.runs) }} runs</i>{% if o.status == 'pending' and ln.type_id in orchard_stock_of and orchard_stock_of[ln.type_id] < ln.copies %} <b class="warn">only {{ orchard_stock_of[ln.type_id] }} in stock</b>{% endif %}</span>{% endfor %}{% if o.note %}<span class="ch-req-note">“{{ o.note }}”</span>{% endif %}{% if o.reply %}<span class="ch-req-note">↳ {{ o.reply }}{% if o.contract_id %} · <a href="/cherry/contracts/{{ o.contract_id }}">contract</a>{% endif %}</span>{% endif %}</td>
-        <td data-v="{{ o.status }}"><span class="ch-req-st {{ o.status }}">{{ o.status }}</span></td>
+    <thead><tr><th data-sort="num">#</th><th data-sort="text">From</th><th data-sort="text">Contract to</th><th data-sort="num">Asked</th><th>Blueprints</th><th data-sort="num" data-default="asc">Status</th><th></th></tr></thead>
+    <tbody>{% for o in requests %}{% set ST = {'pending': 0, 'contracted': 1, 'delivered': 2, 'declined': 3} %}
+      <tr><td class="num" data-v="{{ o.id }}">{{ o.id }}</td>
+        <td data-v="{{ o.name }}"><span data-clip="{{ o.name }}">{{ o.name }}</span></td>
+        <td data-v="{{ o.contract_to or o.name }}"><span data-clip="{{ o.contract_to or o.name }}">{{ o.contract_to or o.name }}</span>{% if o.contract_to and not o.contract_to_id %} <b class="warn" data-tip="EVE doesn't know a corporation by exactly that name: check it with them">?</b>{% endif %}</td>
+        <td class="ch-when" data-v="{{ o.created_at.timestamp() }}">{{ o.created_at | delta(now) }}</td>
+        <td class="ch-req-bp">{% for ln in o.lines %}<span class="ch-req-l" data-clip="{{ ln.name }}">{{ ln.copies }} BPC {{ ln.name }} <i>{{ '{:,}'.format(ln.runs) }} runs</i>{% if o.status == 'pending' and ln.type_id in orchard_stock_of and orchard_stock_of[ln.type_id] < ln.copies %} <b class="warn">only {{ orchard_stock_of[ln.type_id] }} in stock</b>{% endif %}</span>{% endfor %}{% if o.note %}<span class="ch-req-note">“{{ o.note }}”</span>{% endif %}{% if o.reply %}<span class="ch-req-note">↳ {{ o.reply }}</span>{% endif %}{% if o.contract_id %}<span class="ch-req-note">contract {{ o.contract_id }}</span>{% endif %}</td>
+        <td data-v="{{ ST.get(o.status, 9) }}"><span class="ch-req-st {{ o.status }}">{{ o.status }}</span></td>
         <td class="nowrap"><form method="post" action="/cherry/requests/{{ o.id }}" class="ch-req-f"><input type="hidden" name="csrf" value="{{ csrf }}">
-          {% if o.status == 'pending' %}<input name="reply" placeholder="Reply (optional)" aria-label="Reply to {{ o.name }}" autocomplete="off">
-          <button class="ore-preset small" name="status" value="filled">Filled</button><button class="ore-preset small" name="status" value="declined">Decline</button>
-          {% else %}<button class="ore-preset small" name="status" value="pending">Reopen</button>{% endif %}</form></td></tr>
+          {% if o.status in ('pending', 'contracted') %}<input name="reply" placeholder="Reply (optional)" aria-label="Reply to {{ o.name }}" autocomplete="off">{% endif %}
+          {% if o.status == 'pending' %}<button class="ore-preset small" name="status" value="contracted">Contracted</button>{% endif %}
+          {% if o.status in ('pending', 'contracted') %}<button class="ore-preset small" name="status" value="delivered">Delivered</button><button class="ore-preset small" name="status" value="declined">Decline</button>{% endif %}
+          {% if o.status != 'pending' %}<button class="ore-preset small" name="status" value="pending">Reopen</button>{% endif %}</form></td></tr>
     {% endfor %}</tbody>
   </table>
 </section>
