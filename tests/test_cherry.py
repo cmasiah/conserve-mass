@@ -279,7 +279,7 @@ def test_missing_and_low_filters_and_missing_sorted_first(db, client, sde):
     assert re.search(r'<img src="/img/types/\d+/bpc\?size=64"', page) and "/render?size=256" not in page.split("bg-schem")[0]
     from pathlib import Path
     css = Path("app/web/static/css/cherry-ore.css").read_text()
-    assert ".ore-hud .ch-tile.hull img { width: 100%;" in css and "sizeImgs()" in page
+    assert ".ore-hud .ch-tile.hull img { width: 100%;" not in css          # hulls show their blueprint copy at tile size
     assert 'data-filter="miss"' in page and 'data-filter="low"' in page
     assert 'data-st="miss"' in page and 'data-st="low"' in page
     from app.services import cherry as svc
