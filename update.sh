@@ -8,12 +8,22 @@
 set -euo pipefail
 
 cd "$(dirname "$0")"
-CONTAINER=conserve-mass
+# The container may have been renamed (Docker tab: Edit > Name): find the one running our image.
+# Set CMASS_CONTAINER to pick one by name when there are several.
+find_container() {
+    docker ps -a --format '{{.Names}} {{.Image}}' 2>/dev/null \
+        | awk '$2 ~ /^ghcr\.io\/cmasiah\/conserve-mass(:|$)/ {print $1}'
+}
+CONTAINER=${CMASS_CONTAINER:-}
+if [ -z "$CONTAINER" ]; then
+    found=$(find_container)
+    if [ "$(printf '%s\n' "$found" | grep -c .)" = 1 ]; then CONTAINER=$found; else CONTAINER=conserve-mass; fi
+fi
 
 # Two ways to run it on Unraid: Docker Compose (this folder), or a Docker-tab template
-# (my-conserve-mass.xml, edited with the container's Edit button). A template container has
+# (my-<container name>.xml, edited with the container's Edit button). A template container has
 # no compose label; its channel is the tag on the template's Repository line.
-TEMPLATE=/boot/config/plugins/dockerMan/templates-user/my-conserve-mass.xml
+TEMPLATE=/boot/config/plugins/dockerMan/templates-user/my-$CONTAINER.xml
 UPDATE_CONTAINER=/usr/local/emhttp/plugins/dynamix.docker.manager/scripts/update_container
 MODE=compose
 if docker inspect "$CONTAINER" >/dev/null 2>&1 \
@@ -31,7 +41,16 @@ else
           | tr -d "\"' \r" || true)
 fi
 TAG=${TAG:-latest}
-echo "==> Running as: $MODE"
+if [ "$MODE" = compose ] && [ -z "${CMASS_CONTAINER:-}" ]; then
+    other=$(find_container | grep -vx "$CONTAINER" || true)
+    if [ -n "$other" ]; then
+        echo "!! Found a container using this image under another name: $(echo $other)."
+        echo "   Running compose would start a second copy. Set CMASS_CONTAINER=<name> and run again,"
+        echo "   or update it from the Docker tab."
+        exit 2
+    fi
+fi
+echo "==> Running as: $MODE ($CONTAINER)"
 case "$TAG" in
     beta) BRANCH=beta ;;
     *)    BRANCH=main ;;
