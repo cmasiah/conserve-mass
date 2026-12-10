@@ -182,10 +182,18 @@ def cooking(db: Session) -> dict[int, dict]:
     the copying jobs the app can see (linked characters' own, and tracked corporations'),
     kept to the blueprint holder's corporation when that is known. pct and left are those of
     the job finishing first; jobs = [{copies, pct, left, who, done}] soonest first."""
-    from app.models import Character, EntityName, IndustryJob
+    from app.models import Character, CherryCopyJob, EntityName, IndustryJob
     from app.services import orchard
     rows = list(db.scalars(select(IndustryJob).where(IndustryJob.activity_id == COPYING,
                                                      IndustryJob.status.in_(("active", "ready")))))
+    seen = {j.job_id for j in rows}
+    # a corp's copying jobs read just for this (see Corporations on the Characters page)
+    for c in db.scalars(select(CherryCopyJob).where(CherryCopyJob.status.in_(("active", "ready")))):
+        if c.job_id not in seen:
+            rows.append(IndustryJob(job_id=c.job_id, owner_type="corporation", owner_id=c.corporation_id,
+                                    installer_id=c.installer_id, activity_id=COPYING,
+                                    blueprint_type_id=c.blueprint_type_id, runs=c.runs, status=c.status,
+                                    start_date=c.start_date, end_date=c.end_date))
     if not rows:
         return {}
     corp = orchard.corp(db)[0]
