@@ -30,6 +30,8 @@ services:
       - ${CMASS_APPDATA:-/mnt/user/appdata/conserve-mass}:/config
     ports:
       - "${CMASS_PORT:-8000}:8000"
+      # The Orchard: Cherry Orchard for corp mates, alone on this port (point the tunnel here).
+      - "${CMASS_ORCHARD_PORT:-8001}:8001"
     labels:
       # Unraid Docker tab: icon + "WebUI" menu entry for a Compose-managed container.
       net.unraid.docker.icon: "https://raw.githubusercontent.com/cmasiah/conserve-mass/main/unraid/icon.png"

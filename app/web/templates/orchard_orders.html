@@ -1,0 +1,16 @@
+{% extends "orchard_base.html" %}
+{% block title %}My orders · Cherry Orchard{% endblock %}
+{% block body %}
+{% with here = 'orders' %}{% include "partials/orchard_top.html" %}{% endwith %}
+<main class="or-main">
+  <h1 class="or-h1">My orders</h1>
+  {% for o in orders %}
+  <section class="or-order">
+    <header><b>#{{ o.id }}</b><span>{{ o.created_at | dt }}</span><i class="or-badge {{ {'pending': 'wait', 'filled': 'ok', 'declined': 'no'}[o.status] }}">{{ o.status }}</i></header>
+    <ul>{% for ln in o.lines %}<li><span>{{ ln.name }}</span><b>{{ '{:,}'.format(ln.runs) }} runs</b>{% if ln.asked != ln.runs %}<small>asked {{ '{:,}'.format(ln.asked) }}</small>{% endif %}</li>{% endfor %}</ul>
+    {% if o.note %}<p class="or-note">You: {{ o.note }}</p>{% endif %}
+    {% if o.reply %}<p class="or-note or-reply">Reply: {{ o.reply }}</p>{% endif %}
+  </section>
+  {% else %}<p class="or-empty">No orders yet. <a href="/">Browse the catalogue</a></p>{% endfor %}
+</main>
+{% endblock %}

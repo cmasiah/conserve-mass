@@ -1,0 +1,321 @@
+"""The Orchard: Cherry Orchard for corp mates. A shop-like page (catalogue, cart, orders) on
+its own port, signed in to with EVE SSO (no scopes), open only to the home corporation.
+
+Roles: member (catalogue, cart, own orders), officer (set by the admin; sees stock numbers).
+Runs always round UP to whole blueprint copies (rules are in Cherry settings)."""
+from __future__ import annotations
+
+import asyncio
+import base64
+import math
+import re
+from datetime import timedelta
+from urllib.parse import urlencode
+
+import httpx
+import jwt
+from sqlalchemy import select
+from sqlalchemy.orm import Session
+
+from app.config import get_settings
+from app.db import utcnow
+from app.esi import sso
+from app.models import Character, OrchardMember, OrchardOrder, OrchardOrderLine
+from app.services import cherry
+
+RULES_KEY = "orchard:rules"            # text: "keyword = step[, exact under N]" per line, first match wins
+SHOW_STOCK_KEY = "orchard:show_stock"  # members see stock numbers (officers always do)
+RECHECK = timedelta(hours=1)           # corp membership is confirmed again this often
+MAX_RUNS = 100_000
+MAX_LINES = 200
+
+HULL, CAPS, MISC, ADV, STRUCT = "Hull", "Cap Components", "Miscellaneous", "Advanced Components", "Structures"
+PRESETS = [HULL, CAPS, MISC, ADV, STRUCT]
+PRESET_STEP = {HULL: 1, STRUCT: 1, CAPS: 40, ADV: 40, MISC: 1}
+DEFAULT_RULES = """Capital Core Temperature = 40, exact under 10
+Core Temperature = 40
+Life Support Backup = 200
+Auto-Integrity = 200
+Trigger = 200
+Genetic = 400
+Neurolink Enhancer = 40
+Neurolink Protection = 20
+Programmable Purification = 40
+FTL = 40"""
+_RULE = re.compile(r"^\s*(.+?)\s*=\s*(\d+)\s*(?:,\s*exact\s+under\s+(\d+))?\s*$", re.I)
+
+
+class OrchardError(Exception):
+    pass
+
+
+# ------------------------------------------------------------------ rounding
+
+def rules_text(db: Session) -> str:
+    return cherry._get(db, RULES_KEY, None) or DEFAULT_RULES
+
+
+def save_rules(db: Session, text: str) -> None:
+    lines = [ln.strip() for ln in (text or "").splitlines() if _RULE.match(ln)]
+    cherry._put(db, RULES_KEY, "\n".join(lines) if lines else None)
+
+
+def rules(db: Session) -> list[tuple[str, int, int]]:
+    """[(keyword, step, exact_under)] in order; the first keyword found in a name decides."""
+    out = []
+    for ln in rules_text(db).splitlines():
+        m = _RULE.match(ln)
+        if m and int(m.group(2)) > 0:
+            out.append((m.group(1).lower(), int(m.group(2)), int(m.group(3) or 0)))
+    return out
+
+
+def step_of(name: str, preset: str, rls: list[tuple[str, int, int]]) -> tuple[int, int]:
+    """(copy size in runs, exact-under) for an item."""
+    if preset in (HULL, STRUCT):
+        return 1, 0
+    low = name.lower()
+    for word, step, exact in rls:
+        if word in low:
+            return step, exact
+    return PRESET_STEP.get(preset, 1), 0
+
+
+def round_up(n: int, step: int, exact_under: int = 0) -> int:
+    """Whole copies, never fewer runs than asked."""
+    n = max(1, min(int(n), MAX_RUNS))
+    if exact_under and n < exact_under:
+        return n
+    return int(math.ceil(n / step) * step)
+
+
+# ------------------------------------------------------------------ the catalogue
+
+def show_stock(db: Session) -> bool:
+    return bool(cherry._get(db, SHOW_STOCK_KEY, False))
+
+
+def _preset(label: str) -> str:
+    if label == cherry.COMPONENTS:
+        return CAPS
+    if label == cherry.T2_PROD:
+        return ADV
+    if label == cherry.STRUCTURES:
+        return STRUCT
+    return MISC
+
+
+def catalogue(db: Session) -> list[dict]:
+    """Every blueprint the Orchard lists: {id, name, icon, variant, preset, category, stock,
+    available, step, exact}. id is the blueprint's type id."""
+    rls = rules(db)
+    out = []
+    for g in cherry.hull_groups(db):
+        for h in g["hulls"]:
+            out.append({"id": h["bp_id"], "name": h["name"], "icon": h["type_id"], "variant": "icon",
+                        "preset": HULL, "category": g["label"], "stock": h["count"]})
+    for g in cherry.part_groups(db):
+        for p in g["rows"]:
+            out.append({"id": p["type_id"], "name": p["name"].replace(" Blueprint", ""), "icon": p["type_id"],
+                        "variant": "bpc" if p["bp"] else "icon", "preset": _preset(g["label"]),
+                        "category": g["label"], "stock": p["have"]})
+    for it in out:
+        it["available"] = it["stock"] > 0
+        it["step"], it["exact"] = step_of(it["name"], it["preset"], rls)
+    return out
+
+
+def _norm(name: str) -> str:
+    return " ".join(name.lower().replace(" blueprint", "").split())
+
+
+def parse_bulk(db: Session, text: str) -> tuple[list[dict], list[str]]:
+    """'Name<tab or spaces>Quantity' lines -> ([{id, name, asked, runs, available}], [lines not
+    understood]). The same item on several lines adds up before rounding."""
+    by_name = {_norm(it["name"]): it for it in catalogue(db)}
+    asked: dict[int, int] = {}
+    unknown = []
+    for raw in (text or "").splitlines()[:MAX_LINES * 2]:
+        ln = raw.strip()
+        if not ln:
+            continue
+        m = re.match(r"^(.*?)[\s\t]+x?([\d,\.]+)\s*$", ln)
+        it = by_name.get(_norm(m.group(1))) if m else None
+        qty = int(re.sub(r"[^\d]", "", m.group(2)) or 0) if m else 0
+        if it is None or qty <= 0:
+            unknown.append(ln[:120])
+            continue
+        asked[it["id"]] = asked.get(it["id"], 0) + qty
+    items = {it["id"]: it for it in by_name.values()}
+    lines = [{"id": i, "name": items[i]["name"], "asked": n, "available": items[i]["available"],
+              "runs": round_up(n, items[i]["step"], items[i]["exact"])} for i, n in asked.items()]
+    return lines, unknown
+
+
+# ------------------------------------------------------------------ orders
+
+def place_order(db: Session, member: OrchardMember, wanted: list[dict], note: str = "") -> OrchardOrder:
+    """wanted: [{id, runs}]. Rounded again here (never trust the page); unavailable or unknown
+    items are refused."""
+    items = {it["id"]: it for it in catalogue(db)}
+    total: dict[int, int] = {}
+    for w in wanted[:MAX_LINES]:
+        try:
+            tid, n = int(w.get("id")), int(w.get("runs"))
+        except (TypeError, ValueError):
+            raise OrchardError("That order couldn't be read.") from None
+        if tid not in items or n <= 0:
+            raise OrchardError("Something in the cart isn't in the catalogue any more.")
+        total[tid] = total.get(tid, 0) + n
+    if not total:
+        raise OrchardError("The cart is empty.")
+    gone = [items[t]["name"] for t in total if not items[t]["available"]]
+    if gone:
+        raise OrchardError("Not available right now: " + ", ".join(gone[:5]))
+    order = OrchardOrder(character_id=member.character_id, name=member.name, note=" ".join((note or "").split())[:300],
+                         created_at=utcnow())
+    order.lines = [OrchardOrderLine(type_id=t, name=items[t]["name"], asked=n,
+                                    runs=round_up(n, items[t]["step"], items[t]["exact"]))
+                   for t, n in total.items()]
+    db.add(order)
+    db.flush()
+    _notify(db, order)
+    return order
+
+
+def _notify(db: Session, order: OrchardOrder) -> None:
+    from app.services.notifier import enqueue
+    lines = [f"{ln.runs:,} × {ln.name}" for ln in order.lines]
+    body = [f"**From:** {order.name}", "**Items:** " + " · ".join(lines[:8])
+            + (f" · +{len(lines) - 8} more" if len(lines) > 8 else "")]
+    if order.note:
+        body.append(f"**Note:** {order.note}")
+    enqueue(db, ref=f"orchard:{order.id}", kind="orchard_order", title="🍒 Blueprint request",
+            body="\n".join(body), url=f"{get_settings().base_url}/cherry#requests",
+            line=f"{order.name}: {len(lines)} blueprint{'s' if len(lines) != 1 else ''}",
+            author_id=order.character_id, type_id=order.lines[0].type_id if order.lines else None)
+
+
+def orders_of(db: Session, character_id: int, limit: int = 50) -> list[OrchardOrder]:
+    return list(db.scalars(select(OrchardOrder).where(OrchardOrder.character_id == character_id)
+                           .order_by(OrchardOrder.created_at.desc()).limit(limit)))
+
+
+def requests(db: Session, limit: int = 60) -> list[OrchardOrder]:
+    """For the admin: pending first, then the newest decided."""
+    rows = list(db.scalars(select(OrchardOrder).order_by(OrchardOrder.created_at.desc()).limit(limit)))
+    return sorted(rows, key=lambda o: o.status != "pending")
+
+
+def pending_count(db: Session) -> int:
+    from sqlalchemy import func
+    return int(db.scalar(select(func.count(OrchardOrder.id)).where(OrchardOrder.status == "pending")) or 0)
+
+
+def decide(db: Session, order_id: int, status: str, reply: str = "") -> OrchardOrder | None:
+    order = db.get(OrchardOrder, order_id)
+    if order is None or status not in ("filled", "declined", "pending"):
+        return None
+    order.status = status
+    order.reply = " ".join((reply or "").split())[:300]
+    order.decided_at = None if status == "pending" else utcnow()
+    return order
+
+
+# ------------------------------------------------------------------ members and roles
+
+def members(db: Session) -> list[OrchardMember]:
+    return list(db.scalars(select(OrchardMember).order_by(OrchardMember.role.desc(), OrchardMember.name)))
+
+
+def set_role(db: Session, character_id: int, role: str) -> None:
+    m = db.get(OrchardMember, character_id)
+    if m is not None and role in ("member", "officer"):
+        m.role = role
+
+
+def remove_member(db: Session, character_id: int) -> None:
+    m = db.get(OrchardMember, character_id)
+    if m is not None:
+        db.delete(m)
+
+
+def role_of(db: Session, m: OrchardMember) -> str:
+    """admin (an admin character of the app itself), officer or member."""
+    ch = db.get(Character, m.character_id)
+    return "admin" if ch is not None and ch.is_admin else m.role
+
+
+def can(db: Session, m: OrchardMember, what: str) -> bool:
+    """One place for who may do what, so a permission can move between roles later."""
+    role = role_of(db, m)
+    if what == "stock":
+        return role in ("officer", "admin") or show_stock(db)
+    return role in ("officer", "admin")
+
+
+def home_corp_id(db: Session) -> int | None:
+    from app.services.corps import home_corp
+    corp = home_corp(db)
+    return corp.corporation_id if corp else None
+
+
+async def corp_now(character_id: int) -> int | None:
+    """The corporation the character is in right now (public ESI)."""
+    from app.esi import client as esi
+    try:
+        aff = await esi.post("/characters/affiliation", [character_id])
+        return int(aff[0]["corporation_id"]) if aff else None
+    except Exception:  # noqa: BLE001 — ESI down: the caller decides
+        return None
+
+
+def remember(db: Session, character_id: int, name: str, corp_id: int) -> OrchardMember:
+    m = db.get(OrchardMember, character_id)
+    if m is None:
+        m = OrchardMember(character_id=character_id, name=name, role="member", first_seen=utcnow())
+        db.add(m)
+    m.name, m.corporation_id = name or m.name, corp_id
+    m.last_seen = m.checked_at = utcnow()
+    db.flush()
+    return m
+
+
+# ------------------------------------------------------------------ EVE sign-in (no scopes)
+
+def callback_url() -> str:
+    return f"{get_settings().orchard_root}/auth/callback"
+
+
+def authorize_url(state: str) -> str:
+    s = get_settings()
+    return f"{sso.AUTHORIZE_URL}?" + urlencode({"response_type": "code", "redirect_uri": callback_url(),
+                                                "client_id": s.orchard_client_id, "scope": "", "state": state})
+
+
+def _claims(access_token: str) -> dict:
+    client = jwt.PyJWKClient(sso.JWKS_URL, cache_keys=True, lifespan=3600)
+    key = client.get_signing_key_from_jwt(access_token)
+    claims = jwt.decode(access_token, key.key, algorithms=["RS256"],
+                        audience=[get_settings().orchard_client_id, "EVE Online"],
+                        options={"verify_iss": False}, leeway=30)
+    if claims.get("iss") not in sso.ISSUERS:
+        raise OrchardError("Unexpected token issuer")
+    return claims
+
+
+async def who_signed_in(code: str) -> tuple[int, str]:
+    """(character id, name) for a sign-in code. The token is read once and thrown away."""
+    s = get_settings()
+    basic = "Basic " + base64.b64encode(f"{s.orchard_client_id}:{s.orchard_client_secret}".encode()).decode()
+    async with httpx.AsyncClient(timeout=20) as client:
+        resp = await client.post(sso.TOKEN_URL, data={"grant_type": "authorization_code", "code": code},
+                                 headers={"Authorization": basic, "User-Agent": s.user_agent,
+                                          "Content-Type": "application/x-www-form-urlencoded"})
+    if resp.status_code != 200:
+        raise OrchardError(f"EVE sign-in failed ({resp.status_code})")
+    try:
+        claims = await asyncio.to_thread(_claims, resp.json()["access_token"])
+        return int(str(claims["sub"]).split(":")[-1]), str(claims.get("name") or "")
+    except (jwt.PyJWTError, KeyError, ValueError) as e:
+        raise OrchardError("EVE sign-in could not be verified") from e

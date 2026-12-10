@@ -182,6 +182,16 @@ Polling (in minutes, ESI's cache timers apply on top): skills `INDUSTRY_SKILLS_P
 **Logs** in the left menu (Admin) shows a live view of the app's logs: level filter, text search, expandable tracebacks and an error/warning count.
 It holds the last 5,000 lines in memory. Full history is written to `/config/logs/conserve-mass.log` (rotated, 5 × 5 MB) and can be downloaded from the page.
 
+### The Orchard: Cherry Orchard for corp mates (optional)
+
+A shop-like page where members of your corporation sign in with EVE, browse the blueprints, fill a cart and send you a request. It is served alone on its own port (8001 in the container): a tunnel pointed at that port can reach the sign-in, the catalogue, a member's own orders and nothing else.
+
+1. Create another EVE application at <https://developers.eveonline.com> with **no scopes**. Its Callback URL is your public address + `/auth/callback` (for example `https://orchard.example.test/auth/callback`).
+2. Point a tunnel (Cloudflare or similar) for that hostname at port 8001 of the container.
+3. In `.env` set `ORCHARD_CLIENT_ID`, `ORCHARD_CLIENT_SECRET` and `ORCHARD_BASE_URL`, then restart.
+
+Who gets in: characters in your home corporation, checked with EVE at sign-in and again every hour. Nothing of theirs is stored but their name. Requests arrive as a Discord message and in **Cherry Orchard → Requests**, where you mark them filled or declined; members see that under My orders. In Cherry's Settings drawer you choose who is an Officer (they see stock numbers), whether members see stock, and the copy sizes that runs round up to.
+
 ## 5. Backups & updates
 - A nightly backup runs at 04:17 to `/config/backups/` and is kept for `BACKUP_KEEP_DAYS`. You can also trigger one from the System page. CA Appdata Backup will pick these up too.
 - To update: `bash /mnt/user/appdata/conserve-mass-src/update.sh`. It pulls the newest image and restarts. Database migrations run automatically on start.

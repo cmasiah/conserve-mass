@@ -1,0 +1,63 @@
+{% extends "orchard_base.html" %}
+{% block body %}
+{% with here = 'shop' %}{% include "partials/orchard_top.html" %}{% endwith %}
+<main class="or-main" id="or-shop" data-csrf="{{ csrf }}" data-me="{{ me.character_id }}">
+  <div class="or-bar">
+    <div class="or-chips" role="group" aria-label="Category">
+      <button type="button" class="or-chip on" data-preset="">All</button>
+      {% for p in presets %}<button type="button" class="or-chip" data-preset="{{ p }}">{{ p }}</button>{% endfor %}
+    </div>
+    <label class="or-only"><input type="checkbox" id="or-avail"> Available only</label>
+    <input type="search" id="or-q" placeholder="Search blueprints" autocomplete="off" aria-label="Search blueprints">
+    <button type="button" class="or-btn" id="or-bulk-open">Bulk request</button>
+  </div>
+
+  <table class="or-list" id="or-list" data-nosort>
+    <thead><tr><th></th><th data-sort="name">Blueprint</th><th data-sort="cat">Category</th><th data-sort="st">Status</th>
+      {% if stock %}<th class="num" data-sort="stock">Stock</th>{% endif %}<th class="num">Runs</th><th></th></tr></thead>
+    <tbody>
+    {% for it in items %}
+      <tr data-id="{{ it.id }}" data-name="{{ it.name }}" data-preset="{{ it.preset }}" data-cat="{{ it.category }}" data-step="{{ it.step }}" data-exact="{{ it.exact }}" data-ok="{{ 1 if it.available else 0 }}" data-stock="{{ it.stock if stock else 0 }}">
+        <td class="ic"><img src="/img/types/{{ it.icon }}/{{ it.variant }}?size=64" alt="" width="40" height="40" loading="lazy" decoding="async"></td>
+        <td class="nm">{{ it.name }}</td>
+        <td class="ct">{{ it.category }}</td>
+        <td><i class="or-badge {{ 'ok' if it.available else 'no' }}">{{ 'Available' if it.available else 'Unavailable' }}</i></td>
+        {% if stock %}<td class="num">{{ '{:,}'.format(it.stock) }}</td>{% endif %}
+        <td class="num"><span class="or-runs"><button type="button" class="dn" aria-label="Fewer" {{ 'disabled' if not it.available }}>−</button><input type="text" inputmode="numeric" value="{{ it.step }}" aria-label="Runs of {{ it.name }}" {{ 'disabled' if not it.available }}><button type="button" class="up" aria-label="More" {{ 'disabled' if not it.available }}>+</button></span>
+          {% if it.step > 1 %}<small>copies of {{ it.step }}</small>{% endif %}</td>
+        <td><button type="button" class="or-btn or-add" {{ 'disabled' if not it.available }}>Add</button></td>
+      </tr>
+    {% endfor %}
+    </tbody>
+  </table>
+  <p class="or-empty" id="or-none" hidden>Nothing matches.</p>
+</main>
+
+<aside class="or-drawer" id="or-drawer" aria-label="Cart" hidden>
+  <header><h2>Cart</h2><button type="button" class="or-btn or-quiet" id="or-cart-close" aria-label="Close">✕</button></header>
+  <ul id="or-lines"></ul>
+  <p class="or-empty" id="or-cart-empty">Your cart is empty.</p>
+  <footer>
+    <label>Note <input type="text" id="or-note" maxlength="300" placeholder="Optional" autocomplete="off"></label>
+    <p class="or-sum"><span id="or-sum-n">0 blueprints</span><span id="or-sum-r">0 runs</span></p>
+    <p class="or-err" id="or-err" hidden></p>
+    <button type="button" class="or-btn or-go" id="or-order" disabled>Order now</button>
+    <button type="button" class="or-btn or-quiet" id="or-clear">Empty cart</button>
+  </footer>
+</aside>
+<div class="or-shade" id="or-shade" hidden></div>
+
+<dialog class="or-dlg" id="or-bulk">
+  <h2>Bulk request</h2>
+  <p>One per line: name, then how many runs. Runs round up to whole copies.</p>
+  <textarea id="or-bulk-text" rows="9" placeholder="Genetic Lock Preserver	735&#10;Neurolink Protection Cell	40" spellcheck="false"></textarea>
+  <div id="or-bulk-out"></div>
+  <div class="or-dlg-b"><button type="button" class="or-btn or-quiet" id="or-bulk-x">Cancel</button>
+    <button type="button" class="or-btn" id="or-bulk-check">Check</button>
+    <button type="button" class="or-btn or-go" id="or-bulk-add" disabled>Add to cart</button></div>
+</dialog>
+
+<dialog class="or-dlg" id="or-done"><h2>Order placed</h2><p>Your request <b id="or-done-id"></b> was sent. Track it under My orders.</p>
+  <div class="or-dlg-b"><a class="or-btn" href="/orders">My orders</a><button type="button" class="or-btn or-go" id="or-done-x">Keep browsing</button></div></dialog>
+<script src="/static/orchard/orchard.js?v={{ ASSET_V }}" defer></script>
+{% endblock %}

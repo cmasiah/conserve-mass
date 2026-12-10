@@ -68,6 +68,8 @@ KINDS: list[Kind] = [
          "A watched place is below the minimum set on Materials.", "Industry"),
     Kind("cherry_low", "Cherry Orchard hull or part running low",
          "A hull or part in the Cherry Orchard is at its red number (set in the Cherry settings).", "Industry"),
+    Kind("orchard_order", "Blueprint request from a corp mate",
+         "Someone ordered blueprints on the Orchard page.", "Industry"),
     Kind("pi_extractor", "PI extractor ending",
          "Per character: how many planets have an extractor stopping within 4 hours (or stopped), with the planets listed.", "Industry"),
     Kind("order_undercut", "Sell order undercut",

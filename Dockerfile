@@ -37,6 +37,8 @@ ENV APP_CHANNEL=$RELEASE_CHANNEL \
 
 VOLUME ["/config"]
 EXPOSE 8000
+# The Orchard (corp-facing Cherry Orchard), served alone; only listens when ORCHARD_* is set.
+EXPOSE 8001
 
 HEALTHCHECK --interval=60s --timeout=5s --start-period=30s --retries=3 \
   CMD curl -fsS http://127.0.0.1:8000/healthz || exit 1

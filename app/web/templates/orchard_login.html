@@ -1,0 +1,14 @@
+{% extends "orchard_base.html" %}
+{% block title %}Sign in · Cherry Orchard{% endblock %}
+{% block body_class %}or-login{% endblock %}
+{% block body %}
+<main class="or-gate">
+  <img class="or-logo" src="/static/orchard/logo.png" alt="Cherry Defence Shipyards" width="900" height="450">
+  <h1>Cherry Orchard</h1>
+  <p class="or-tag">Blueprint dispensary · corporation members only</p>
+  {% if flash %}<p class="or-flash">{{ flash }}</p>{% endif %}
+  {% if ready %}<a class="or-sso" href="/auth/start">Log in with EVE Online</a>
+  <p class="or-fine">Only your character's name is read. Nothing else is asked for or kept.</p>
+  {% else %}<p class="or-flash">Sign-in isn't set up yet.</p>{% endif %}
+</main>
+{% endblock %}

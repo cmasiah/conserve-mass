@@ -12,6 +12,7 @@
   <a href="/cherry" class="ore-preset {{ 'active' if tab == 'overview' }}">Overview{% if low %}<span class="ch-n">{{ low | length }}</span>{% endif %}</a>
   <a href="/cherry?tab=containers" class="ore-preset {{ 'active' if tab == 'containers' }}">Containers<span class="ch-n">{{ boxes | length }}</span></a>
   <span class="spacer"></span>
+  {% if tab == 'overview' and requests %}<a class="ore-preset small" href="#requests">Requests{% if n_requests %} <span class="ch-n">{{ n_requests }}</span>{% endif %}</a>{% endif %}
   {% if tab == 'overview' %}<button type="button" class="ore-preset small" data-dock="cherry-hist">Recent history <span class="ch-n">{{ history | length }}</span></button>{% endif %}
   <button type="button" class="ore-preset small" id="rep-open" data-tip="A stock report to paste into Discord">Report</button>
   <a class="ore-preset small" href="/cherry/export.txt" data-tip="Every container as text, a backup you can paste back">Export</a>
@@ -33,6 +34,23 @@
     <span class="k-v neg" data-band="0">{{ n_out }}</span><span class="k-v ch-r" data-band="3">{{ n_b3 }}</span><span class="k-v ch-o" data-band="2">{{ n_b2 }}</span><span class="k-v ch-y" data-band="1">{{ n_b1 }}</span></div>
 </section>
 
+{% if tab == 'overview' and requests %}
+<section class="ch-cat ch-req" id="requests">
+  <h2 class="ch-req-h">Requests <span class="ch-total">{{ n_requests }} pending</span></h2>
+  <table class="ore-t sortable" data-sort-key="cherry-requests" data-page-size="8">
+    <thead><tr><th data-sort="num">#</th><th data-sort="text">From</th><th data-sort="text">Asked</th><th>Blueprints</th><th data-sort="text">Status</th><th></th></tr></thead>
+    <tbody>{% for o in requests %}
+      <tr><td class="num" data-v="{{ o.id }}">{{ o.id }}</td><td>{{ o.name }}</td><td class="ch-when" data-v="{{ o.created_at.isoformat() }}">{{ o.created_at | delta(now) }}</td>
+        <td>{% for ln in o.lines %}<span class="ch-req-l" data-clip="{{ ln.name }}">{{ '{:,}'.format(ln.runs) }} × {{ ln.name }}</span>{% endfor %}{% if o.note %}<span class="ch-req-note">“{{ o.note }}”</span>{% endif %}{% if o.reply %}<span class="ch-req-note">↳ {{ o.reply }}</span>{% endif %}</td>
+        <td data-v="{{ o.status }}"><span class="ch-req-st {{ o.status }}">{{ o.status }}</span></td>
+        <td class="nowrap"><form method="post" action="/cherry/requests/{{ o.id }}" class="ch-req-f"><input type="hidden" name="csrf" value="{{ csrf }}">
+          {% if o.status == 'pending' %}<input name="reply" placeholder="Reply (optional)" aria-label="Reply to {{ o.name }}" autocomplete="off">
+          <button class="ore-preset small" name="status" value="filled">Filled</button><button class="ore-preset small" name="status" value="declined">Decline</button>
+          {% else %}<button class="ore-preset small" name="status" value="pending">Reopen</button>{% endif %}</form></td></tr>
+    {% endfor %}</tbody>
+  </table>
+</section>
+{% endif %}
 <div class="ch-wrap" id="ch-wrap" data-size="large">
 <div class="ch-bar-top">
   <button type="button" class="ore-preset small" data-size="large">Large</button>
@@ -110,6 +128,16 @@
         </div>
       {% endfor %}
       </div></div>
+    <div class="dock-card"><h4>Orchard page <span class="ch-i" data-tip="The page corp mates sign in to with EVE and order from. Served alone on its own port.">i</span></h4>
+      {% if not orchard_ready %}<div class="small muted">Off: set ORCHARD_CLIENT_ID, ORCHARD_CLIENT_SECRET and ORCHARD_BASE_URL.</div>{% endif %}
+      <label class="ch-chk"><input type="checkbox" name="orchard_stock" value="1" {{ 'checked' if orchard_stock }}> Members see stock numbers</label>
+      <label class="ch-lbl">Copy sizes <span class="ch-i" data-tip="Runs round up to whole copies. One per line: words in the name = runs per copy. First match wins. Hulls and structures are always 1.">i</span></label>
+      <textarea name="orchard_rules" rows="8" spellcheck="false" aria-label="Copy sizes">{{ orchard_rules }}</textarea>
+      <label class="ch-lbl">People <span class="ch-i" data-tip="Corp mates who have signed in. Officers see stock numbers.">i</span></label>
+      {% for m in orchard_members %}
+      <div class="ch-member"><span>{{ m.name }}</span><select name="orchard_role_{{ m.character_id }}" aria-label="Role of {{ m.name }}">
+        <option value="member" {{ 'selected' if m.role == 'member' }}>Member</option><option value="officer" {{ 'selected' if m.role == 'officer' }}>Officer</option><option value="remove">Remove</option></select></div>
+      {% else %}<div class="small muted">Nobody has signed in yet.</div>{% endfor %}</div>
     <div class="dock-row dock-save"><button class="ore-preset">Save</button></div>
   </form>
 </section>

@@ -1,0 +1,168 @@
+"""The Orchard: the corp-facing Cherry Orchard on its own port (sign-in, catalogue, cart
+orders, rounding to whole copies) and its Requests section on the Cherry page."""
+import pytest
+from fastapi.testclient import TestClient
+from sqlalchemy import select
+
+from tests.test_characters import client  # noqa: F401 (fixture)
+from tests.test_db_locking import seeded  # noqa: F401 (fixture)
+
+CORP = 98000001
+
+
+def _world(db):
+    from app.models import Corporation
+    from app.models.cherry import CherryBox, CherryItem
+    from app.models.manufacturing import SdeType
+    db.merge(Corporation(corporation_id=CORP, name="Test Corp", is_home=True))
+    names = {9001: "Genetic Lock Preserver Blueprint", 9002: "Neurolink Protection Cell Blueprint",
+             9003: "Capital Core Temperature Regulator Blueprint", 9004: "Auto-Integrity Preservation Seal Blueprint",
+             9005: "Neurolink Enhancer Reservoir Blueprint"}
+    for tid, n in names.items():
+        db.merge(SdeType(type_id=tid, name=n, group_id=1, category_id=9, published=True))
+    box = CherryBox(name="Box A")
+    box.items = [CherryItem(type_id=t, quantity=5, kind="bpc") for t in (9001, 9002, 9003, 9004)]
+    db.add(box)
+    db.commit()
+
+
+@pytest.fixture
+def portal(db):
+    from app.orchard_app import app
+    _world(db)
+    with TestClient(app) as c:
+        yield c
+
+
+def _sign_in(portal, monkeypatch, cid=555, name="Mate One", corp=CORP):
+    from app.services import orchard
+
+    async def who(code):
+        return cid, name
+
+    async def corp_now(character_id):
+        return corp
+    monkeypatch.setattr(orchard, "who_signed_in", who)
+    monkeypatch.setattr(orchard, "corp_now", corp_now)
+    monkeypatch.setattr(orchard.get_settings(), "orchard_client_id", "x", raising=False)
+    import app.orchard_app as oa
+    monkeypatch.setattr(oa.settings, "orchard_client_id", "id")
+    monkeypatch.setattr(oa.settings, "orchard_client_secret", "s")
+    monkeypatch.setattr(oa.settings, "orchard_base_url", "https://orchard.example.test")
+    r = portal.get("/auth/start", follow_redirects=False)
+    state = r.headers["location"].split("state=")[1]
+    return portal.get(f"/auth/callback?code=c&state={state}", follow_redirects=False)
+
+
+def test_rounding_is_always_up_to_whole_copies(db):
+    from app.services import orchard as o
+    rls = o.rules(db)
+    step = lambda n, p=o.MISC: o.step_of(n, p, rls)          # noqa: E731
+    assert o.round_up(735, *step("Genetic Lock Preserver")) == 800
+    assert o.round_up(172, *step("Genetic Safeguard Filter")) == 400
+    assert o.round_up(20, *step("Neurolink Enhancer Reservoir")) == 40
+    assert o.round_up(40, *step("Neurolink Protection Cell")) == 40
+    assert o.round_up(21, *step("Neurolink Protection Cell")) == 40
+    assert o.round_up(15, *step("Programmable Purification Membrane")) == 40
+    assert o.round_up(1, *step("Capital Armor Plates", o.CAPS)) == 40
+    assert o.round_up(41, *step("U-C Trigger Neurolink Conduit")) == 200
+    assert o.round_up(3, *step("Life Support Backup Unit")) == 200
+    assert o.round_up(7, *step("Capital Core Temperature Regulator")) == 7       # under 10: exact
+    assert o.round_up(10, *step("Capital Core Temperature Regulator")) == 40
+    assert o.round_up(5, *step("Core Temperature Regulator")) == 40
+    assert o.round_up(3, *step("Genetic Hull", o.HULL)) == 3                     # hulls: one at a time
+    o.save_rules(db, "Genetic = 100\nnonsense")
+    assert o.round_up(101, *o.step_of("Genetic Lock Preserver", o.MISC, o.rules(db))) == 200
+
+
+def test_only_the_orchard_exists_on_its_port_and_it_needs_a_sign_in(portal):
+    assert portal.get("/", follow_redirects=False).headers["location"] == "/login"
+    assert "Log in with EVE Online" not in portal.get("/login").text          # not set up: no button
+    for path in ("/cherry", "/system", "/characters", "/static/app.css", "/static/../config.py", "/docs", "/openapi.json"):
+        assert portal.get(path, follow_redirects=False).status_code == 404
+    assert portal.post("/order", json={}).status_code == 401
+    assert portal.get("/img/types/9001/bpc").status_code == 401
+
+
+def test_only_corp_members_get_in(portal, db, monkeypatch):
+    from app.models import OrchardMember
+    r = _sign_in(portal, monkeypatch, cid=777, name="Stranger", corp=12345)
+    assert r.headers["location"] == "/login" and db.get(OrchardMember, 777) is None
+    assert "not a member" in portal.get("/login").text
+    r = _sign_in(portal, monkeypatch)
+    assert r.headers["location"] == "/"
+    db.expire_all()
+    assert db.get(OrchardMember, 555).role == "member"
+
+
+def test_a_member_browses_orders_and_sees_the_order_while_stock_stays_hidden(portal, client, db, monkeypatch):
+    import re
+    from app.models import Notification, OrchardOrder
+    from app.services import cherry, orchard
+    _sign_in(portal, monkeypatch)
+    page = portal.get("/").text
+    assert "Genetic Lock Preserver" in page and "Available" in page
+    assert ">Stock<" not in page and 'data-stock="5"' not in page
+    csrf = re.search(r'data-csrf="([^"]+)"', page).group(1)
+    d = portal.post("/bulk", json={"csrf": csrf, "text": "Genetic Lock Preserver\t735\nNeurolink Protection Cell 21\nWhatever 3"}).json()
+    assert {l["name"]: l["runs"] for l in d["lines"]} == {"Genetic Lock Preserver": 800, "Neurolink Protection Cell": 40}
+    assert d["unknown"] == ["Whatever 3"]
+    assert portal.post("/order", json={"csrf": "bad", "lines": []}).status_code == 403
+    r = portal.post("/order", json={"csrf": csrf, "lines": [{"id": 9001, "runs": 735}, {"id": 9003, "runs": 4}], "note": "for the dread"})
+    assert r.status_code == 200
+    db.expire_all()
+    o = db.scalars(select(OrchardOrder)).one()
+    assert {(ln.name, ln.asked, ln.runs) for ln in o.lines} == {("Genetic Lock Preserver", 735, 800),
+                                                               ("Capital Core Temperature Regulator", 4, 4)}
+    dm = db.scalars(select(Notification).where(Notification.kind == "orchard_order")).one()
+    assert "Mate One" in dm.body and "800 × Genetic Lock Preserver" in dm.body
+    mine = portal.get("/orders").text
+    assert f"#{o.id}" in mine and "pending" in mine and "asked 735" in mine
+    # The admin's Cherry page: the request, then filled with a reply the member sees.
+    admin = client.get("/cherry").text
+    assert 'id="requests"' in admin and "Mate One" in admin and "800 × Genetic Lock Preserver" in admin
+    tok = re.search(r'name="csrf" value="([^"]+)"', admin).group(1)
+    client.post(f"/cherry/requests/{o.id}", data={"csrf": tok, "status": "filled", "reply": "contracted"})
+    mine = portal.get("/orders").text
+    assert "filled" in mine and "contracted" in mine
+    # Settings: stock for members, and an officer always sees it.
+    cherry._put(db, orchard.SHOW_STOCK_KEY, True)
+    db.commit()
+    assert ">Stock<" in portal.get("/").text
+    cherry._put(db, orchard.SHOW_STOCK_KEY, False)
+    orchard.set_role(db, 555, "officer")
+    db.commit()
+    page = portal.get("/").text
+    assert ">Stock<" in page and "officer" in page
+
+
+def test_an_unavailable_blueprint_cannot_be_ordered(portal, db, monkeypatch):
+    import re
+    from app.models.cherry import CherryItem
+    _sign_in(portal, monkeypatch)
+    for it in db.scalars(select(CherryItem).where(CherryItem.type_id == 9002)):
+        it.quantity = 0
+    db.commit()
+    page = portal.get("/").text
+    assert "Unavailable" in page
+    csrf = re.search(r'data-csrf="([^"]+)"', page).group(1)
+    r = portal.post("/order", json={"csrf": csrf, "lines": [{"id": 9002, "runs": 20}]})
+    assert r.status_code == 400 and "Not available" in r.json()["error"]
+
+
+def test_someone_who_left_the_corp_is_signed_out_at_the_hourly_check(portal, db, monkeypatch):
+    from datetime import timedelta
+    from app.db import utcnow
+    from app.models import OrchardMember
+    from app.services import orchard
+    _sign_in(portal, monkeypatch)
+    m = db.get(OrchardMember, 555)
+    m.checked_at = utcnow() - timedelta(hours=2)
+    db.commit()
+
+    async def gone(character_id):
+        return 4242
+    monkeypatch.setattr(orchard, "corp_now", gone)
+    assert portal.get("/", follow_redirects=False).headers["location"] == "/login"
+    db.expire_all()
+    assert db.get(OrchardMember, 555) is None
