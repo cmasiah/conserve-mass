@@ -10,12 +10,12 @@ body { margin: 0; background: var(--bg); color: var(--text);
   font: 14px/1.5 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; }
 a { color: var(--accent-2); text-decoration: none; }
 a:hover { text-decoration: underline; }
-main { max-width: 1320px; margin: 0 auto; padding: 24px; }
+main { max-width: 1320px; margin: 0 auto; padding: 24px; position: relative; z-index: 1; }   /* above the faint hull in the background */
 
 /* ---- left sidebar ---- */
 body.with-nav { display: grid; grid-template-columns: 232px minmax(0, 1fr); min-height: 100vh; }
 body.with-nav main { width: 100%; }
-aside.side { position: sticky; top: 0; height: 100vh; display: flex; flex-direction: column;
+aside.side { position: sticky; z-index: 2; top: 0; height: 100vh; display: flex; flex-direction: column;
   background: linear-gradient(180deg, #121923 0%, #0f151d 100%); border-right: 1px solid var(--line);
   padding: 16px 12px; box-shadow: 4px 0 18px rgba(0,0,0,.25); }
 .brand-block { display: flex; align-items: center; gap: 11px; padding: 4px 6px 16px;
@@ -713,7 +713,7 @@ main .tabs.slot-filters .tab-box.tab-solo a { flex: 1; text-align: center; }
 
 /* A faint schematic of a random capital hull, drifting behind every page (base.html). It sits
    over the page backgrounds with a screen blend, so it only lifts dark areas and never blocks clicks. */
-.bg-schem { position: fixed; right: -1vw; bottom: 1vh; width: min(60vw, 960px); aspect-ratio: 1 / 1; z-index: 1; pointer-events: none;
+.bg-schem { position: fixed; right: -1vw; bottom: 1vh; width: min(60vw, 960px); aspect-ratio: 1 / 1; z-index: 0; pointer-events: none;
   opacity: 0; mix-blend-mode: screen; transform: rotate(-8deg); transition: opacity 1.2s ease-out; }
 .bg-schem.on { opacity: .09; }
 .bg-schem svg { display: block; width: 100%; height: 100%; }
@@ -746,7 +746,7 @@ main .tabs.slot-filters .tab-box.tab-solo a { flex: 1; text-align: center; }
 .bg-schem.bg-left { right: auto; left: calc(232px - 3vw); transform: rotate(8deg) scaleX(-1); }
 .nav-mini .bg-schem.bg-left { left: calc(68px - 3vw); }
 /* The hull's name, standing along the screen edge on the hull's side. */
-.bg-name { position: fixed; top: 50%; right: 4px; z-index: 1; pointer-events: none; writing-mode: vertical-rl;
+.bg-name { position: fixed; top: 50%; right: 4px; z-index: 0; pointer-events: none; writing-mode: vertical-rl;
   transform: translateY(-50%); display: flex; align-items: center; gap: 14px; opacity: 0; transition: opacity 1.2s ease-out;
   font-family: Rajdhani, sans-serif; color: #cfe6ff; letter-spacing: .42em; font-size: 12px; white-space: nowrap; }
 .bg-name.on { opacity: .32; }

@@ -186,7 +186,7 @@ def fuel_partial(request: Request, db: Session = Depends(get_db)):
 
 def _back(path: str) -> RedirectResponse:
     """Back to the Command Center as it was (never anywhere else)."""
-    ok = path.startswith("/hauling-v2") and "//" not in path and "\\" not in path
+    ok = (path.startswith("/hauling-v2") or path.startswith("/jump")) and "//" not in path and "\\" not in path
     return RedirectResponse(path if ok else "/hauling-v2", status_code=303)
 
 

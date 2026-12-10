@@ -34,33 +34,52 @@ def _later(coro) -> None:
 
 
 def _level(v: str) -> int:
-    """The skill level asked for: 4 or 5 (5 unless 4 was picked)."""
-    return 4 if str(v).strip() == "4" else 5
+    """The skill level asked for, 0-5 (5 unless another level was picked)."""
+    v = str(v).strip()
+    return int(v) if v in ("0", "1", "2", "3", "4") else 5
 
 
 @router.get("")
 async def planner(request: Request, ship: int = 0, frm: str = "", to: str = "",
                   jdc: str = "", jfc: str = "", jf: str = "", db: Session = Depends(get_db)):
+    from urllib.parse import urlencode
+
+    from app.services.hauling_v2 import board, pricing
     status = svc.map_status(db)
     ships = jump_finder.flyable_by_any(db)
     flat = [s for group in ships.values() for s in group]
     if not any(s["type_id"] == ship for s in flat):
         ship = flat[0]["type_id"] if flat else 0
+    avoid = {int(a) for a in request.query_params.getlist("avoid") if a.isdigit()}
+    query = urlencode([("ship", ship), ("frm", frm), ("to", to), ("jdc", _level(jdc)), ("jfc", _level(jfc)), ("jf", _level(jf))]
+                      + [("avoid", a) for a in sorted(avoid)])
     ctx = {"status": status, "ships": ships, "ship": ship, "frm": frm, "to": to,
            "catalog": bool(jump_finder.catalog(db)), "jdc": str(_level(jdc)), "jfc": str(_level(jfc)), "jf": str(_level(jf)),
            "is_jf": bool(ship) and jump_finder.class_of(db, ship) == "Jump Freighter",
-           "found": None, "map": None, "gates_status": svc.gates_status(db),
-           "schematic_status": svc.schematic_status(db), "now": utcnow(), "hms": _hms, "ship_name": ""}
+           "found": None, "map": None, "gates_status": svc.gates_status(db), "avoid": [],
+           "schematic_status": svc.schematic_status(db), "now": utcnow(), "hms": _hms, "ship_name": "",
+           "ship_pilots": jump_finder.ship_pilots(db, [x["type_id"] for x in flat]),
+           "query": query, "back": "/jump?" + query}
     if frm and to and ship and status["systems"]:
-        found = await jump_finder.find(db, None, ship, frm, to, jdc=_level(jdc), jfc=_level(jfc), jf=_level(jf))
+        found = await jump_finder.find(db, None, ship, frm, to, jdc=_level(jdc), jfc=_level(jfc), jf=_level(jf),
+                                       avoid=avoid)
         ctx["found"] = found
         if found.error:
             flash(request, found.error, "error")
         elif found.route:
-            ctx["frm"], ctx["to"] = found.route.origin.name, found.route.dest.name
+            r = found.route
+            ctx["frm"], ctx["to"] = r.origin.name, r.dest.name
             prof = jump_finder.profile_for(db, None, ship, jdc=_level(jdc), jfc=_level(jfc), jf=_level(jf))
-            ctx["map"] = svc.map_data(db, [(f"{ctx['frm']} → {ctx['to']}", "loaded", found.route)], prof.range_ly)
             ctx["ship_name"] = prof.ship_name
+            # The same map as the Command Center: its systems, layers and the jumps in order.
+            legs = [{"kind": "jump", "n": i + 1, "from_id": lg.frm.system_id, "to_id": lg.to.system_id,
+                     "ly": round(lg.ly, 2), "loaded": True, "pilots": []} for i, lg in enumerate(r.legs)]
+            m = board.map_payload(db, legs, [], True, pricing.load_settings(db))
+            if m:
+                m["range"] = round(prof.range_ly, 2)
+            ctx["map"] = m
+            from app.models import MapSystem
+            ctx["avoid"] = [(a, (db.get(MapSystem, a).name if db.get(MapSystem, a) else str(a))) for a in sorted(avoid)]
     return render(request, "jump.html", **ctx)
 
 

@@ -96,6 +96,47 @@ def flyable_by_any(db: Session) -> dict[str, list[dict]]:
     return out
 
 
+def ship_pilots(db: Session, type_ids: list[int]) -> dict[int, list[dict]]:
+    """For each hull: the corp's characters who can fly it, best trained first, with the skills
+    the hull needs in CCP's order (the first is the hull's own class skill) (Carrier 1 = can sit in it, 4-5 = trained for it), their jump skills and fatigue.
+    Characters with no skills synced are listed at the end as unknown."""
+    from app.models import CharacterSkill, EntityName
+    chars = pilots(db)
+    have: dict[int, dict[int, int]] = {}
+    for cid, sid, lvl in db.execute(select(CharacterSkill.character_id, CharacterSkill.skill_id, CharacterSkill.active_level)):
+        have.setdefault(cid, {})[sid] = lvl
+    reqs = {t: {int(k): v for k, v in ((jump._get_json(db, f"jump:ship:{t}", None) or {}).get("req") or {}).items()}
+            for t in type_ids}
+    named = {SKILL_JDC, SKILL_JFC, SKILL_JF}
+    ids = {sid for r in reqs.values() for sid in r}
+    names = dict(db.execute(select(EntityName.entity_id, EntityName.name).where(EntityName.entity_id.in_(ids))).all()) if ids else {}
+    jump_ids = dict(db.execute(select(EntityName.name, EntityName.entity_id).where(EntityName.name.in_(named))).all())
+    fat = {c.character_id: fleet.fatigue_minutes(db, c.character_id) for c in chars}
+    out: dict[int, list[dict]] = {}
+    for t, req in reqs.items():
+        rows = []
+        for c in chars:
+            mine = have.get(c.character_id)
+            if not mine:
+                rows.append({"name": c.name, "id": c.character_id, "can": None, "skills": [], "score": -1})
+                continue
+            can = all(mine.get(sid, 0) >= lvl for sid, lvl in req.items()) if req else None
+            if can is False:
+                continue
+            skills = [{"name": names.get(sid, str(sid)), "level": mine.get(sid, 0), "need": lvl} for sid, lvl in req.items()]
+            jl = {k: mine.get(jump_ids.get(k, -1), 0) for k in named}
+            f, known = fat[c.character_id]
+            rows.append({"name": c.name, "id": c.character_id, "can": can, "skills": skills,
+                         "jdc": jl[SKILL_JDC], "jfc": jl[SKILL_JFC], "jf": jl[SKILL_JF],
+                         "fatigue": round(f) if known else None,
+                         "score": sum(k["level"] for k in skills) * 10 + jl[SKILL_JDC] + jl[SKILL_JFC]})
+        rows.sort(key=lambda r: (-r["score"], r["name"]))
+        for r in rows:
+            r.pop("score")
+        out[t] = rows
+    return out
+
+
 def skills_known(db: Session, character_id: int) -> bool:
     return bool(jump._skill_levels(db, character_id))
 
@@ -152,7 +193,7 @@ async def _leg(db: Session, a, b, p: jump.Profile, avoid: set[int], prefer: set[
 
 
 async def find(db: Session, char: Character | None, type_id: int, frm: str, to: str, *, jdc: int | None = None,
-               jfc: int | None = None, jf: int | None = None, fatigue: float = 0.0) -> Found:
+               jfc: int | None = None, jf: int | None = None, fatigue: float = 0.0, avoid: set[int] | None = None) -> Found:
     """Everything the page shows for one run. Nothing is stored."""
     out = Found()
     p = profile_for(db, char, type_id, jdc=jdc, jfc=jfc, jf=jf)
@@ -164,10 +205,12 @@ async def find(db: Session, char: Character | None, type_id: int, frm: str, to: 
         out.error = f"Unknown system: {to if a else frm}"
         return out
     tether, kickout = marked_systems(db, TETHER_KEY), marked_systems(db, KICKOUT_KEY)
-    skip = kickout - {a.system_id, b.system_id}
+    ends = {a.system_id, b.system_id}
+    told = set(avoid or ()) - ends                         # "Reroute around" on the map
+    skip = (kickout - ends) | told
     r = await _leg(db, a, b, p, skip, tether)
-    if r.error and skip:                                   # no way round them: use one, and say so
-        r = await _leg(db, a, b, p, set(), tether)
+    if r.error and skip - told:                            # no way round them: use one, and say so
+        r = await _leg(db, a, b, p, told, tether)
         out.kickout_used = not r.error
     if r.error:
         out.error = r.error

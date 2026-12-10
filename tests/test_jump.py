@@ -532,9 +532,12 @@ def test_the_jump_planner_page_is_a_plain_route_finder(finder_client, world):
     import re
     page = finder_client.get(f"/jump?ship={CARRIER}&frm=jita&to=ac2e-3&jdc=4&jfc=4").text
     assert "Archon" in page and "Revelation" not in page and 'data-ac' in page
-    assert "<b>AC2E-3</b>" in page and "Fatigue after" in page
-    data = json.loads(re.search(r'id="jmap-data" type="application/json">(.*?)</script>', page, re.S).group(1))
-    assert len(data["legs"]) == 1
+    # The Command Center's map and manifest: same map data, same step list, same script.
+    assert "Flight Manifest" in page and "→ AC2E-3</span>" in page and "fatigue" in page and "hauling-v2.js" in page
+    data = json.loads(re.search(r'id="hv-map-data">(.*?)</script>', page, re.S).group(1))
+    assert data["jumps"] and data["range"] > 0 and data["pilots"] == []
+    crew = json.loads(re.search(r'id="jp-crew-data" type="application/json">(.*?)</script>', page, re.S).group(1))
+    assert str(CARRIER) in crew
     # what the old planner carried is gone
     for gone in ("One way", "Round trip", "Haul calculator", "Jammed systems", "Courier lanes", "Pilots &amp; ships", "not in a JF"):
         assert gone not in page, gone
@@ -548,12 +551,12 @@ def test_the_jump_planner_page_is_a_plain_route_finder(finder_client, world):
 import re
 
 
-def test_the_planner_picks_a_ship_not_a_pilot_and_levels_are_four_or_five(finder_client, world):
+def test_the_planner_picks_a_ship_not_a_pilot_and_levels_go_zero_to_five(finder_client, world):
     from app.services import jump
     page = finder_client.get("/jump").text
     assert 'name="pilot"' not in page and "Archon" in page and "Revelation" not in page      # any character's ships
-    assert re.search(r'name="jdc">.*?<option value="4".*?<option value="5" selected', page, re.S)
-    assert re.search(r'name="jfc">.*?<option value="4".*?<option value="5" selected', page, re.S)
+    assert re.search(r'name="jdc"><option value="0".*?<option value="4".*?<option value="5" selected', page, re.S)
+    assert re.search(r'name="jfc"><option value="0".*?<option value="4".*?<option value="5" selected', page, re.S)
     assert 'id="jf-f" hidden' in page                                                          # a carrier has no JF skill
     jump._set_json(world, "jump:catalog", {})
     world.commit()

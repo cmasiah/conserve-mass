@@ -187,17 +187,20 @@
 
 /* Slots filters: two rows (All / 10+ / Under, then Cap Builders / Remote), each group in a
    faint outline so related pills read as one set. */
-.hud.ore .tabs.slot-filters { display: grid; grid-template-columns: auto auto auto; justify-content: start; align-items: stretch; gap: .5rem .6rem; }
+.hud.ore .toolbar:has(.slot-filters) { justify-content: center; }
+.hud.ore .toolbar:has(.slot-filters) > .spacer { display: none; }
+.hud.ore .tabs.slot-filters { display: grid; grid-template-columns: auto auto auto; justify-content: center; margin: 0 auto; align-items: stretch; gap: .5rem .6rem; }
 .hud.ore .slot-filters .f-all { grid-column: 1; grid-row: 1; }
 .hud.ore .slot-filters .f-gold { grid-column: 2; grid-row: 1; }
 .hud.ore .slot-filters .f-under { grid-column: 3; grid-row: 1; }
-.hud.ore .slot-filters .f-cap { grid-column: 1; grid-row: 2; }
-.hud.ore .slot-filters .f-remote { grid-column: 2; grid-row: 2; }
+.hud.ore .slot-filters .f-cap { grid-column: 1; grid-row: 2; justify-self: stretch; }
+.hud.ore .slot-filters .f-all { justify-self: stretch; }
+.hud.ore .slot-filters .f-remote { grid-column: 2 / 4; grid-row: 2; justify-self: center; }
 .hud.ore .slot-filters .tab-box { display: flex; align-items: center; gap: .15rem; padding: 3px; margin: 0;
   border: 1px solid rgba(255, 255, 255, .09); border-radius: 2px; background: rgba(255, 255, 255, .018); }
 .hud.ore .slot-filters .tab-box.short-box { border-color: rgba(245, 158, 11, .22); }
 .hud.ore .slot-filters .tab-box > a, .hud.ore .slot-filters .tab-box > .tab-group { border: 0; }
-@media (max-width: 1100px) { .hud.ore .tabs.slot-filters { grid-template-columns: auto auto; } .hud.ore .slot-filters .f-under { grid-column: 1 / -1; grid-row: auto; } }
+@media (max-width: 1100px) { .hud.ore .tabs.slot-filters { grid-template-columns: auto auto; } .hud.ore .slot-filters .f-under { grid-column: 1 / -1; grid-row: auto; } .hud.ore .slot-filters .f-remote { grid-column: 2; } }
 .hud.ore .slot-filters .tab-box > a, .hud.ore .slot-filters .tab-box > .tab-group { padding: .32rem .5rem; font-size: .74rem; letter-spacing: .06em; }
 .hud.ore .slot-filters .tab-n { margin-left: .25rem; font-size: .76rem; min-width: 1.2rem; }
 @media (max-width: 1500px) { .hud.ore .slot-filters .tab-box > a, .hud.ore .slot-filters .tab-box > .tab-group { padding: .3rem .38rem; font-size: .7rem; letter-spacing: .04em; }
