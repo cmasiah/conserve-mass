@@ -22,7 +22,7 @@
   <section class="hv-quote">
     <div class="hv-price">
       <span class="k-l">{{ 'Engine price' if sim.job is defined else 'Your price' }}</span>
-      <span class="k-v">{% if q.refusal %}—{% else %}{{ '{:,.0f}'.format(q.you) }}{% endif %}</span>
+      {% if q.refusal %}<span class="k-v">—</span>{% else %}<span class="k-v" data-clip="{{ '{:.0f}'.format(q.you) }}">{{ '{:,.0f}'.format(q.you) }}</span>{% endif %}
       {% if not q.refusal and q.you_m3 %}<span class="hv-per num">{{ q.you_m3 | per_m3 }}</span>{% endif %}
       <span class="hv-pills"><i class="hv-pill hv-pill-rule">{{ RULES.get(q.rule, q.rule) }}</i>
         {% if q.loads > 1 %}<i class="hv-pill">{{ q.loads }} LOADS</i>{% elif q.load_class %}<i class="hv-pill">CLASS {{ q.load_class }}</i>{% endif %}
