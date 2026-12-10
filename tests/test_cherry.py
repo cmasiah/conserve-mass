@@ -549,3 +549,13 @@ def test_unflagged_blueprints_in_his_contracts_count_as_copies(db, sde, fake):
     assert [c["id"] for c in cc.contracts(db)] == [11]
     assert sorted(h["delta"] for h in cc.history(db)) == [-1, -1] and {h["contract"] for h in cc.history(db)} == {11}
     assert {x["label"]: x for x in cherry.hull_groups(db)}["Dreadnoughts"]["hulls"][0]["count"] == 1
+
+
+def test_a_standard_hull_with_no_copies_reads_empty_even_if_never_held(db, sde, client):
+    """Phoenix was never pasted: its tile still says Empty (flag and hover card), not Never held."""
+    _fill(db, "Box 1", "Naglfar Blueprint\t2")
+    db.commit()
+    page = client.get("/cherry").text
+    tile = page[page.index('data-name="phoenix"'):]
+    tile = tile[:tile.index('<span class="loc">')]
+    assert 'class="ch-flag out"' in tile and '<span class="ch-st out">Empty</span>' in tile and "Never held" not in tile
