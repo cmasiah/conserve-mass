@@ -365,6 +365,14 @@ async def sync_contracts() -> None:
             token = await esi.access_token(db, cid)
             res = await esi.get_cached_paged(db, f"cherry:contracts:{cid}", f"/characters/{cid}/contracts", token=token)
             if res.not_modified:
+                # His own list hasn't changed, but a contract taken from the corp's list just now
+                # (or one whose status moved there) still has to reach the history.
+                n = record_history(db)
+                refresh_relevance(db)
+                if n:
+                    shown = sum(1 for c in db.scalars(select(CherryContract)) if c.relevant and _n(c.date_issued) >= since(db))
+                    _say(db, f"{shown} blueprint-copy contracts read, {n} stock changes logged")
+                db.commit()
                 return
             start = since(db).replace(tzinfo=timezone.utc)
             mine = [c for c in res.data if c.get("type") == "item_exchange" and c.get("issuer_id") == cid

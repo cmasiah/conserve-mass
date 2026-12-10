@@ -494,3 +494,35 @@ def test_tile_hover_is_a_card_not_a_text_dump(db, sde, client):
     assert 'class="tip-legend ch-legend"' in tile
     assert not re.search(r'class="ch-tile[^"]*"[^>]*\sdata-tip="', page)
     assert 'class="ch-shut-h" hidden' in page
+
+
+def test_a_corp_side_contract_reaches_history_even_when_his_own_list_is_unchanged(db, sde, fake, monkeypatch):
+    """Aldois has allowed his contracts and ESI says his list hasn't changed (304): a hand-out
+    picked up from the corp's list on this run still gets its history line."""
+    import asyncio
+    from datetime import datetime, timedelta, timezone
+    from types import SimpleNamespace
+    from app.esi import client as esi
+    from app.esi.sso import CONTRACT_CHAR_SCOPES
+    from app.models import Contract, Corporation, Customer
+    from app.services import cherry_contracts as cc
+    from tests.test_blueprints_esi import CORP as HOME, _add_char
+    _fill(db, "Box 1", "Naglfar Blueprint\t1\nNaglfar Blueprint\t1\nNaglfar Blueprint\t1")
+    _add_char(db, ALDOIS, "Aldois", " ".join(CONTRACT_CHAR_SCOPES))
+    _add_char(db, 2113999999, "Director", "esi-contracts.read_corporation_contracts.v1")
+    db.merge(Corporation(corporation_id=HOME, name="Home Corp", is_home=True, sync_character_id=2113999999))
+    db.add(Customer(character_id=ALDOIS, name="Aldois"))
+    db.flush()
+    db.add(Contract(contract_id=701, corporation_id=HOME, issuer_id=ALDOIS, issuer_corp_id=98000777, assignee_id=HOME,
+                    type="item_exchange", status="finished", title="", volume_m3=0.04,
+                    date_issued=datetime.now(timezone.utc) + timedelta(hours=1)))
+    db.commit()
+    fake({("GET", f"/corporations/{HOME}/contracts/701/items"): [
+        {"record_id": 5, "type_id": BP_NAGLFAR, "quantity": 1, "is_included": True, "raw_quantity": -2}]})
+
+    async def unchanged(*a, **k):
+        return SimpleNamespace(not_modified=True, data=[])
+    monkeypatch.setattr(esi, "get_cached_paged", unchanged)
+    asyncio.run(cc.sync_contracts())
+    db.expire_all()
+    assert [(h["contract"], h["delta"]) for h in cc.history(db)] == [(701, -1)]
