@@ -293,8 +293,11 @@
 .ore-hud .ch-tile .ch-cook-bar { display: block; height: 2px; background: var(--line); border-radius: 2px; overflow: hidden; }
 .ore-hud .ch-tile .ch-cook-bar i { display: block; height: 100%; background: color-mix(in srgb, var(--green) calc(30% + var(--p) * 70%), var(--steel)); }
 /* Compact: the bar sits in front of the count, on its line; the time left is in the hover */
-.ore-hud .ch-wrap[data-size="compact"] .ch-tile .n:has(.ch-cook) { display: inline-flex; align-items: center; }
-.ore-hud .ch-wrap[data-size="compact"] .ch-tile .ch-cook { order: -1; width: 44px; margin: 0 .5rem 0 0; }
+/* Compact: the bar is a hairline along the tile's bottom edge, so it takes no width from the name
+   or height from the card. */
+.ore-hud .ch-wrap[data-size="compact"] .ch-tile { position: relative; }
+.ore-hud .ch-wrap[data-size="compact"] .ch-tile .ch-cook { position: absolute; left: 0; right: 0; bottom: 0; width: auto; margin: 0; }
+.ore-hud .ch-wrap[data-size="compact"] .ch-tile .ch-cook-bar { border-radius: 0; }
 .ore-hud .ch-wrap[data-size="compact"] .ch-tile .ch-cook em { display: none; }
 .ore-hud .ch-wrap[data-size="squish"] .ch-tile .ch-cook { margin-top: .1rem; }
 .ore-hud .ch-wrap[data-size="squish"] .ch-tile .ch-cook em { display: none; }
