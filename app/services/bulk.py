@@ -710,6 +710,34 @@ async def _reread_items(corp_id: int, token: str, ids: list[int]) -> None:
         db.commit()
 
 
+def _packaged_m3(db: Session, type_id: int, cache: dict[int, float]) -> float | None:
+    """Packaged m³ of one unit: what ESI told us for the item ledger, else CCP's static data."""
+    from app.models.manufacturing import SdeType
+    v = cache.get(type_id)
+    if not v:
+        v = db.scalar(select(SdeType.packaged_volume).where(SdeType.type_id == type_id))
+    return float(v) if v else None
+
+
+def _assembled_by_volume(db: Session, c: Contract, got: list) -> bool:
+    """ESI's "assembled" flag on a contract's items can't be trusted: it says no for a fitted,
+    flown freighter. The contract's volume can. An assembled hull counts at its full size (an
+    Obelisk is 17,550,000 m³ against 1,300,000 packaged) and its fitted modules add nothing,
+    so a contract far bigger than its items packaged holds an assembled ship."""
+    from app.services.bulk_plan import VOLUMES_KEY
+    from app.services.jump import _get_json
+    if not c.volume_m3 or not got:
+        return False
+    cache = {int(k): v for k, v in (_get_json(db, VOLUMES_KEY, {}) or {}).items()}
+    packed = 0.0
+    for i in got:
+        v = _packaged_m3(db, i.type_id, cache)
+        if v is None:
+            return False                        # can't tell: stays cargo
+        packed += v * i.quantity
+    return packed > 0 and c.volume_m3 > packed * 1.5
+
+
 def is_ship_loan(db: Session, c: Contract) -> bool:
     """A 0-ISK item exchange of assembled ships, fitted or not: someone lending you a hull (a
     freighter for a job, say, with its cargo expanders). Not cargo to haul: an assembled ship
@@ -720,12 +748,14 @@ def is_ship_loan(db: Session, c: Contract) -> bool:
     got = [i for i in c.items if i.is_included]
     cat = {i.type_id: _category(db, i.type_id) for i in got}
     fit = [i for i in got if cat[i.type_id] in FIT_CATEGORIES]
-    # Assembled, or (read before that was kept) a single hull with its fitting alongside.
-    ships = [i for i in got if cat[i.type_id] == SHIP_CATEGORY
-             and (i.is_singleton or (i.is_singleton is None and i.quantity == 1 and fit))]
-    if not ships:
+    hulls = [i for i in got if cat[i.type_id] == SHIP_CATEGORY]
+    if not hulls or not all(i in hulls or i in fit for i in got):
         return False
-    return all(i in ships or i in fit for i in got)
+    # Assembled by ESI's flag, or (read before that was kept) a single hull with its fitting
+    # alongside, or by the contract's volume.
+    if all(i.is_singleton or (i.is_singleton is None and i.quantity == 1 and fit) for i in hulls):
+        return True
+    return _assembled_by_volume(db, c, got)
 
 
 def item_lines(db: Session, contracts: list[Contract], limit: int = ITEMS_IN_DM) -> list[str]:

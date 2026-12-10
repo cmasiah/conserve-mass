@@ -203,3 +203,23 @@ def test_a_lent_ship_taken_in_before_its_items_were_read_becomes_a_loan_once(db,
     _sync(db, monkeypatch)
     db.expire_all()
     assert db.get(Contract, 806).haul_mark == "haul" and db.get(Contract, 806).job_id is not None
+
+
+def test_a_lent_freighter_is_a_loan_by_its_volume_when_esi_says_not_assembled(db, monkeypatch):
+    """ESI lists a fitted, flown Obelisk and its three expanders as not assembled. The contract's
+    17,550,000 m³ (the hull is 1,300,000 packaged) says it is: a loan. The same items at their
+    packaged volume are a packaged hull and modules to haul."""
+    from app.models import Contract
+    from app.models.manufacturing import SdeType
+    _map(db)
+    db.merge(SdeType(type_id=20187, name="Obelisk", group_id=513, category_id=6, volume=17_550_000.0, packaged_volume=1_300_000.0))
+    db.merge(SdeType(type_id=1319, name="Expanded Cargohold II", group_id=762, category_id=7, volume=5.0, packaged_volume=5.0))
+    db.commit()
+    _store(db, [bulk_raw(808, 5001, volume=17_550_000.0), bulk_raw(809, 5001, volume=1_300_015.0)])
+    rows = lambda n: [{"record_id": n, "type_id": 20187, "quantity": 1, "is_included": True, "is_singleton": False}] + [  # noqa: E731
+        {"record_id": n + k, "type_id": 1319, "quantity": 1, "is_included": True, "is_singleton": False} for k in (1, 2, 3)]
+    _sync(db, monkeypatch, items={808: rows(30), 809: rows(40)})
+    lent, packed = db.get(Contract, 808), db.get(Contract, 809)
+    assert lent.haul_mark == "loan" and lent.job_id is None
+    assert packed.haul_mark is None and packed.job_id is not None
+    assert all(808 not in [c.contract_id for c in j.contracts] for j in _jobs(db))
