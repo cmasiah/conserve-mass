@@ -183,10 +183,10 @@ def test_ticking_cards_plans_them_on_the_page_and_as_a_partial(client, center):
     db, job = center
     page = client.get(f"/hauling-v2?job={job.id}&courier=1").text
     assert page.count('class="hv-card is-on"') == 2 and "No selection" not in page
-    assert 'data-step="1"' in page and "Mark jammed" in page and "Book run" in page and "ORE CARGO REFIT" in page
-    for preset in ("Auto fleet", "One hull", "Two hulls"):
+    assert 'data-step="1"' in page and "Mark jammed" in page and "Book run" in page and "ORE REFIT" in page
+    for preset in ("Auto", "One", "Two", "Three"):
         assert f">{preset}</button>" in page
-    assert "Customize Parameters" in page
+    assert "Customize Parameters" not in page and "<i>Done in</i>" in page and "hv-pill-ore3" in page
     data = json.loads(re.search(r'id="hv-map-data">(.*?)</script>', page, re.S).group(1))
     assert data["jumps"] and data["jumps"][0]["n"] == 1 and data["range"] == 10.0
     part = client.get(f"/hauling-v2/plan?job={job.id}&courier=1").text

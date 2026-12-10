@@ -388,7 +388,6 @@
   root.addEventListener('change', e => {
     const t = e.target;
     if (t.classList.contains('hv-pick')) { t.closest('.hv-card').classList.toggle('is-on', t.checked); return reload(); }
-    if (t.classList.contains('hv-hulls')) { state.hulls = t.value; return reload(); }
     if (t.classList.contains('hv-tick')) {
       const n = Number(t.value);
       if (t.checked) ticks.add(n); else ticks.delete(n);

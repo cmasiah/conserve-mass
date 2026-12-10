@@ -22,7 +22,7 @@ from app.web.templating import flash, render
 
 router = APIRouter(prefix="/hauling-v2", dependencies=[Depends(require_user)])
 
-HULL_PRESETS = (("auto", "Auto fleet"), ("1", "One hull"), ("2", "Two hulls"))
+HULL_PRESETS = (("auto", "Auto"), ("1", "One"), ("2", "Two"), ("3", "Three"))
 SIM_KINDS = (("courier", "Courier"), ("bulk", "Bulk"), ("items", "From items"), ("old", "Old job"))
 LEDGER_SHOWS = (("jobs", "Jobs"), ("quotes", "Quotes"), ("all", "All"))
 TIERS = ((pricing.TIER_INITIATIVE, "Initiative"), (pricing.TIER_CHERRY, "Cherry"), (pricing.TIER_OUTSIDE, "Outside"))

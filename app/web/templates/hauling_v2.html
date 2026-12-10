@@ -92,7 +92,7 @@
             <label class="ore-f"><span>Customer</span><select name="tier">{% for key, label in tiers %}<option value="{{ key }}" {{ 'selected' if form.tier == key }}>{{ label }}</option>{% endfor %}</select></label>
             {% endif %}
             {% if form.kind != 'old' %}<label class="ore-f"><span>Discount %</span><input name="discount" value="{{ form.discount }}" placeholder="0" inputmode="decimal" autocomplete="off"></label>{% endif %}
-            {% if form.kind != 'courier' %}<label class="ore-f"><span>Hulls</span><select name="hulls">{% for key, label in hull_presets %}<option value="{{ key }}" {{ 'selected' if form.hulls == key }}>{{ label }}</option>{% endfor %}<option value="3" {{ 'selected' if form.hulls == '3' }}>Three hulls</option></select></label>{% endif %}
+            {% if form.kind != 'courier' %}<label class="ore-f"><span>Hulls</span><select name="hulls">{% for key, label in hull_presets %}<option value="{{ key }}" {{ 'selected' if form.hulls == key }}>{{ label }}</option>{% endfor %}</select></label>{% endif %}
           </div>
         </details>
         <button type="submit" class="ore-preset hv-go">{{ 'Re-price' if form.kind == 'old' else 'Simulate' }}</button>
