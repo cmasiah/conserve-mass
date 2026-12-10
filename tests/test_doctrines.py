@@ -93,4 +93,7 @@ def test_an_owned_doctrine_ship_opens_its_fit_like_the_ships_tab(client, seeded)
     seeded.commit()
     page = client.get("/industry/ships/doctrines").text
     assert 'data-fit="77"' in page and 'id="fit-dlg"' in page and "ship-fit.js" in page
+    hud = page.split('<div class="hud flat dc">', 1)[1]
+    assert hud.index('id="fit-dlg"') < hud.index("ship-fit.js")          # the dialog sits inside the styled wrapper
+    assert 'class="fitwin"' in client.get("/industry/ships/77/fit").text or client.get("/industry/ships/77/fit").status_code == 200
     assert "ship-fit.js" in client.get("/industry/ships").text

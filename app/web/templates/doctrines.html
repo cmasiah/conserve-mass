@@ -102,8 +102,8 @@
   {% endif %}
 </section>
 {% endif %}
+<dialog id="fit-dlg" class="fit-dlg"></dialog>{# inside .hud: the fit window's look is scoped to it #}
 </div>
-<dialog id="fit-dlg" class="fit-dlg"></dialog>
 <script src="/static/ship-fit.js?v={{ ASSET_V }}"></script>
 {{ clip_script() }}
 {% endblock %}
