@@ -1,0 +1,19 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 600 420" fill="none">
+  <!-- A cherry branch for the sign-in background: drawn faint by the CSS, never on its own. -->
+  <g stroke="#8fae8a" stroke-width="7" stroke-linecap="round">
+    <path d="M-20 40 C 90 70, 170 60, 260 120 S 420 210, 560 230"/>
+    <path d="M150 72 C 175 30, 205 12, 240 4" stroke-width="5"/>
+    <path d="M330 168 C 350 220, 345 260, 330 300" stroke-width="4"/>
+  </g>
+  <g fill="#8fae8a">
+    <path d="M110 62 C 120 20, 165 10, 190 22 C 170 48, 140 66, 110 62Z"/>
+    <path d="M205 96 C 230 130, 220 170, 196 186 C 184 158, 186 122, 205 96Z"/>
+    <path d="M290 140 C 320 110, 365 112, 382 128 C 352 150, 318 154, 290 140Z"/>
+    <path d="M420 196 C 440 240, 430 280, 404 296 C 392 266, 398 226, 420 196Z"/>
+    <path d="M480 218 C 510 186, 552 190, 570 204 C 540 228, 506 232, 480 218Z"/>
+  </g>
+  <g stroke="#8fae8a" stroke-width="2.5" stroke-linecap="round">
+    <path d="M330 300 C 318 320, 306 336, 296 352"/><path d="M330 300 C 336 324, 340 342, 344 360"/>
+  </g>
+  <g fill="#c0506a"><circle cx="292" cy="366" r="17"/><circle cx="347" cy="374" r="17"/></g>
+</svg>

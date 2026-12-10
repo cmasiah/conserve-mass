@@ -11,16 +11,26 @@ h1, h2, .or-nav a, .or-btn, .or-chip, .or-badge, th, .or-brand span, .or-sso { f
 a { color: var(--teal); }
 [hidden] { display: none !important; }
 
-/* sign-in */
-.or-login { min-height: 100vh; display: grid; place-items: center; background: radial-gradient(ellipse at 50% 30%, #162026 0%, var(--bg) 62%); }
-.or-gate { width: min(560px, 92vw); text-align: center; padding: 2rem 1.5rem 2.4rem; }
-.or-logo { width: 100%; height: auto; }
-.or-gate h1 { margin: .2rem 0 0; font-size: 2rem; color: var(--teal); }
-.or-tag { margin: .2rem 0 1.6rem; color: var(--dim); }
-.or-sso { display: inline-block; padding: .8rem 1.8rem; background: var(--cherry); color: #fff; text-decoration: none; font-weight: 700; font-size: 1.05rem; border: 1px solid var(--cherry-hi); border-radius: 2px; }
+/* sign-in: centred on a faint orchard (a cherry branch in two corners, leaves drifting down the sides) */
+.or-login { min-height: 100vh; display: grid; place-items: center; overflow-x: hidden;
+  background: radial-gradient(ellipse at 50% 38%, #162026 0%, var(--bg) 62%); }
+.or-orchard { position: fixed; inset: 0; z-index: 0; pointer-events: none; }
+.or-orchard canvas { position: absolute; inset: 0; width: 100%; height: 100%; }
+.or-branch { position: absolute; width: min(46vw, 620px); aspect-ratio: 600 / 420; background: url("orchard-branch.svg") no-repeat center / contain; opacity: .07; }
+.or-branch.tl { left: -3vw; top: -2vh; }
+.or-branch.br { right: -3vw; bottom: -3vh; transform: rotate(180deg); }
+.or-gate { position: relative; z-index: 1; width: min(600px, 92vw); text-align: center; padding: 2rem 1.5rem 2.4rem; }
+.or-gate h1 { margin: .2rem 0 1.4rem; font-size: 2.1rem; color: var(--teal); }
+.or-tag { margin: 1.3rem 0 0; color: var(--dim); }
+.or-sso { display: inline-block; padding: .85rem 1.9rem; background: var(--cherry); color: #fff; text-decoration: none; font-weight: 700; font-size: 1.1rem; border: 1px solid var(--cherry-hi); border-radius: 2px; }
 .or-sso:hover { background: var(--cherry-hi); }
-.or-fine { color: var(--dim); font-size: .85rem; margin-top: 1rem; }
 .or-flash { color: #ffb4c0; border: 1px solid var(--cherry); background: #2a1218; padding: .5rem .8rem; border-radius: 2px; }
+@media (min-width: 1200px) and (min-height: 760px) {
+  .or-gate { width: 700px; }
+  .or-gate h1 { font-size: 2.5rem; }
+  .or-sso { font-size: 1.25rem; padding: 1rem 2.3rem; }
+  .or-tag { font-size: 1.05rem; }
+}
 
 /* buttons */
 .or-btn { display: inline-block; padding: .4rem .9rem; background: var(--panel2); color: var(--ink); border: 1px solid var(--line); border-radius: 2px; font-weight: 600; font-size: .9rem; cursor: pointer; text-decoration: none; }
@@ -109,15 +119,17 @@ a { color: var(--teal); }
 .or-badge-btn { background: none; cursor: pointer; font-family: "Rajdhani", sans-serif; text-transform: uppercase; letter-spacing: .08em; }
 .or-badge-btn:hover { border-style: dashed; }
 
-/* The lit fuse on the sign-in page: the bomb holds still, the fuse sways, the spark flickers
-   and throws sparks that fall. */
+/* The lit fuse on the sign-in page: the bomb breathes very slightly, the fuse sways with it,
+   the spark flickers (a glow and a flare over the tip; the picture itself never moves against
+   the fuse) and throws sparks that fall. The wordmark holds still. */
 .or-bomb { position: relative; width: 100%; aspect-ratio: 2 / 1; }
-.or-bomb img, .or-bomb canvas, .or-fuse { position: absolute; inset: 0; width: 100%; height: 100%; }
+.or-breath, .or-bomb img, .or-bomb canvas, .or-fuse { position: absolute; inset: 0; width: 100%; height: 100%; }
+.or-breath { transform-origin: 50% 52%; animation: or-breathe 6s ease-in-out infinite; }
+@keyframes or-breathe { 0%, 100% { transform: scale(1); } 50% { transform: scale(1.022); } }
 .or-fuse { transform-origin: 54.7% 22.4%; will-change: transform; }
-.or-spark { transform-origin: 70.7% 23.4%; will-change: transform, filter; }
-.or-glow { position: absolute; left: 70.7%; top: 23.4%; width: 26%; aspect-ratio: 1; transform: translate(-50%, -50%); border-radius: 50%;
-  background: radial-gradient(circle, rgba(255, 244, 214, .55) 0%, rgba(255, 196, 120, .22) 28%, rgba(111, 180, 190, .10) 52%, transparent 70%);
-  mix-blend-mode: screen; pointer-events: none; }
+.or-glow, .or-flare { position: absolute; left: 70%; top: 23.5%; aspect-ratio: 1; transform: translate(-50%, -50%); border-radius: 50%; pointer-events: none; mix-blend-mode: screen; }
+.or-glow { width: 26%; background: radial-gradient(circle, rgba(255, 244, 214, .55) 0%, rgba(255, 196, 120, .22) 28%, rgba(111, 180, 190, .10) 52%, transparent 70%); }
+.or-flare { width: 9%; background: radial-gradient(circle, rgba(255, 255, 250, .95) 0%, rgba(255, 240, 210, .5) 35%, transparent 70%); }
 .or-bomb canvas { pointer-events: none; }
 .or-hint { color: var(--dim); font-size: .76rem; margin-top: -.35rem; }
 .or-badge.go { color: var(--teal); }
