@@ -90,6 +90,8 @@
 /* the shared Sync Now button, in this look */
 .hud .sync-fill { border: 1px solid var(--hud-line); border-radius: 10px; padding: .55rem 1.1rem; color: var(--hud-text); font-size: .95rem;
   background: linear-gradient(90deg, rgba(56, 189, 248, .28) var(--fill, 0%), transparent var(--fill, 0%)), rgba(17, 24, 39, .72); }
+/* In a page's top bar it is one of the row's buttons: same size as Assets →, Materials, Add doctrine. */
+.hud .toolbar .sync-fill { padding: 6px 12px; font-size: inherit; line-height: normal; border-radius: 6px; }
 
 /* Home: the page keeps its own layout and data; this is only the HUD look on its pieces. */
 .hud .hero { border-radius: 14px; border: 1px solid var(--hud-line); box-shadow: 0 8px 28px rgba(0, 0, 0, .35); }

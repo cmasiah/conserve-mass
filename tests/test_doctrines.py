@@ -97,3 +97,33 @@ def test_an_owned_doctrine_ship_opens_its_fit_like_the_ships_tab(client, seeded)
     assert hud.index('id="fit-dlg"') < hud.index("ship-fit.js")          # the dialog sits inside the styled wrapper
     assert 'class="fitwin"' in client.get("/industry/ships/77/fit").text or client.get("/industry/ships/77/fit").status_code == 200
     assert "ship-fit.js" in client.get("/industry/ships").text
+
+
+def test_tech_two_in_place_of_tech_one_counts_as_right_and_unknown_fitted_items_get_names(seeded):
+    from app.models import Asset, EntityName
+    from app.models.manufacturing import SdeType
+    from app.services import doctrines
+    db = seeded
+    for tid, name, cat, mg, meta in ((587, "Rifter", 6, None, 1), (100, "Small Core Defense Field Extender I", 7, 50, 1),
+                                     (101, "Small Core Defense Field Extender II", 7, 50, 2),
+                                     (200, "Enduring Multispectrum Shield Hardener", 7, 60, 1),
+                                     (201, "Multispectrum Shield Hardener II", 7, 60, 2),
+                                     (300, "Damage Control II", 7, 70, 2)):
+        db.merge(SdeType(type_id=tid, name=name, group_id=1, category_id=cat, market_group_id=mg, meta_group_id=meta))
+    db.merge(EntityName(entity_id=31758, name="Small Anti-EM Screen Reinforcer I", category="inventory_type"))
+    eft = ("[Rifter, T]\n\nDamage Control II\n\nEnduring Multispectrum Shield Hardener\n\n\n"
+           "Small Core Defense Field Extender I\nSmall Core Defense Field Extender II\n")
+    doctrines.save_listing(db, [{"key": "t", "name": "T", "need": 1, "eft": eft}])
+    db.add(Asset(item_id=1, owner_type="character", owner_id=9, type_id=587, quantity=1, location_id=60003760,
+                 is_singleton=True, site_id=60003760))
+    for iid, tid, flag in ((2, 300, "LoSlot0"), (3, 201, "MedSlot0"), (4, 101, "RigSlot0"), (5, 31758, "RigSlot1")):
+        db.add(Asset(item_id=iid, owner_type="character", owner_id=9, type_id=tid, quantity=1, location_id=1,
+                     location_flag=flag, is_singleton=True, site_id=60003760))
+    db.commit()
+    st = doctrines.status(db, [{"item_id": 1, "type_id": 587, "type": "Rifter", "name": "", "owner": "P", "place": "X", "system": "Y"}])
+    sl = st["rows"][0]["slots"][0]
+    assert [u["name"] for u in sl["upgrades"]] == ["Multispectrum Shield Hardener II"]       # Enduring → T2: fine
+    assert [m["name"] for m in sl["missing"]] == ["Small Core Defense Field Extender I"]        # one rig short
+    assert [w["name"] for w in sl["wrong"]] == ["Small Anti-EM Screen Reinforcer I"]           # named, not "Type 31758"
+    assert doctrines.is_upgrade(("Gyrostabilizer I", None, None), ("Gyrostabilizer II", None, None))
+    assert not doctrines.is_upgrade(("Gyrostabilizer II", 5, 2), ("Gyrostabilizer I", 5, 1))
