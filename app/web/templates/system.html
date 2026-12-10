@@ -9,136 +9,125 @@
   <strong>Updating…</strong> <span id="upd-msg">Waiting for the updater…</span>
 </div>
 
-<div class="card ver-card" id="ver-card">
-  <div class="ver-main">
-    <div>
-      <div class="label small muted">VERSION</div>
-      <div class="ver-num" data-tip="{{ ver.current_label }}">{{ ver.current }}
-        {% if ver.channel == "beta" %}<span class="pill info small">beta</span>{% endif %}</div>
+{% set fails_n = failed_n | default(0) %}{% set worst = esi_expected | sum(attribute='per_hour') | round(0) | int %}
+{#- One strip with the state of everything; each tile carries its own action. -#}
+<div class="sys-tiles" id="ver-card">
+  <div class="sys-tile {{ 'warn' if ver.update_available else ('bad' if ver.error else '') }}">
+    <div class="st-l">Version{% if ver.channel == "beta" %} <span class="pill info small">beta</span>{% endif %}</div>
+    <div class="st-v mono">{{ ver.current }}</div>
+    <div class="st-s">
+      {% if ver.update_available %}<span class="pill warn small">{{ ver.latest_label }} ready</span>
+      {% elif ver.building %}<span class="pill small" id="ver-building" data-tip="GitHub is still building and testing it; this checks again by itself">building…</span>
+      {% elif ver.error or not ver.checked_at %}<span class="pill bad small" data-tip="{{ ver.error or 'Not checked yet' }}">couldn't check</span>
+      {% else %}<span class="pill ok small">up to date</span>{% endif %}
+      <span class="muted" data-tip="Checked by itself every 15 minutes">{{ ver.checked_at | delta(now) if ver.checked_at else 'checking…' }}</span>
     </div>
-    <div class="ver-status">
+    <div class="st-a">
       {% if ver.update_available %}
-        <span class="pill warn">{{ ver.available_text }}</span>
-      {% elif ver.building %}
-        <span class="pill" id="ver-building" data-tip="GitHub is still building and testing it; this checks again by itself">Update building…</span>
-      {% elif ver.latest %}<span class="pill ok">Up to date</span>
-      {% else %}<span class="pill bad">Couldn't check</span>{% endif %}
-      <span class="small muted">checked {{ ver.checked_at | delta(now) }}</span>
-      {% if ver.error %}<div class="small" style="color:var(--bad)">{{ ver.error }}</div>{% endif %}
+      <form class="inline" method="post" action="/system/update-now"
+            onsubmit="return confirm('Pull the newest version and restart the app? It will be offline for about 30 seconds.')">
+        <input type="hidden" name="csrf" value="{{ csrf }}">
+        <button class="small primary" {{ '' if upd.installed else 'disabled' }}
+                data-tip="{{ 'Pull the newest image and restart' if upd.installed else 'The host updater is not running' }}">Update now</button></form>
+      {% else %}
+      <form class="inline" method="post" action="/system/check-updates"><input type="hidden" name="csrf" value="{{ csrf }}"><button class="small" data-tip="Ask GitHub now">Check</button></form>
+      {% endif %}
+      <a class="small" href="https://github.com/{{ settings.update_repo }}/commits/{{ 'beta' if ver.channel == 'beta' else 'main' }}" target="_blank" rel="noopener" data-tip="Commit list on GitHub">Changes ↗</a>
     </div>
-    <span class="spacer"></span>
-    <a class="small" href="https://github.com/{{ settings.update_repo }}/commits/{{ 'beta' if ver.channel == 'beta' else 'main' }}" target="_blank" rel="noopener">What's changed ↗</a>
-    {% if ver.update_available %}
-    <form class="inline" method="post" action="/system/update-now"
-          onsubmit="return confirm('Pull the newest version and restart the app? It will be offline for about 30 seconds.')">
-      <input type="hidden" name="csrf" value="{{ csrf }}">
-      <button class="primary" {{ '' if upd.installed else 'disabled' }}
-              data-tip="{{ 'Pull the newest image and restart' if upd.installed else 'The host updater is not running (see below)' }}">Update now</button>
-    </form>
-    {% else %}
-    <form class="inline" method="post" action="/system/check-updates"><input type="hidden" name="csrf" value="{{ csrf }}"><button data-tip="Ask GitHub if there is a newer version">Check now</button></form>
-    {% endif %}
   </div>
 
-  <div class="ver-updater">
-    <span class="small muted">Host updater</span>
-    {% if upd.installed %}
-      <span class="pill ok small">active</span> <span class="small muted">checked in {{ upd.last_seen | delta(now) }}</span>
-    {% elif upd.last_seen %}
-      <span class="pill bad small">not running</span>
-      <span class="small muted">last checked in {{ upd.last_seen | delta(now) }} — the Unraid User Script has stopped running</span>
-    {% else %}
-      <span class="pill bad small">not set up</span>
-    {% endif %}
-    {% if upd.last_result %}
-      <span class="small muted">· last update</span>
-      <span class="pill small {{ 'ok' if upd.last_result == 'ok' else ('warn' if upd.last_result == 'running' else 'bad') }}">{{ upd.last_result }}</span>
-      <span class="small muted">{{ upd.last_finished or upd.last_started or '' }}</span>
-    {% endif %}
+  <div class="sys-tile {{ '' if upd.installed else 'bad' }}">
+    <div class="st-l">Host updater</div>
+    <div class="st-v">{% if upd.installed %}<span class="pill ok">active</span>{% elif upd.last_seen %}<span class="pill bad">stopped</span>{% else %}<span class="pill bad">not installed</span>{% endif %}</div>
+    <div class="st-s muted">{% if upd.installed or upd.last_seen %}seen {{ upd.last_seen | delta(now) }}{% else %}one-click updates are off{% endif %}</div>
+    <div class="st-a">
+      {% if upd.last_result %}<span class="pill small {{ 'ok' if upd.last_result == 'ok' else ('warn' if upd.last_result == 'running' else 'bad') }}"
+        data-tip="Last update · {{ upd.last_finished or upd.last_started or '' }}">last: {{ upd.last_result }}</span>{% endif %}
+      {% if not upd.installed or upd.log_tail %}<a class="small" href="#updater" data-open-fold="updater">{{ 'Set up' if not upd.installed else 'Output' }}</a>{% endif %}
+    </div>
   </div>
-  {% if not upd.installed or upd.log_tail %}
-  <details class="hud-drawer"><summary>Updater details</summary><div class="hud-drawer-body block">
+
+  <div class="sys-tile {{ 'bad' if not bot_configured or fails_n else ('warn' if not bot_ready else '') }}">
+    <div class="st-l">Discord</div>
+    <div class="st-v">{% if not bot_configured %}<span class="pill bad">not configured</span>{% elif bot_ready %}<span class="pill ok">connected</span>{% else %}<span class="pill warn">connecting…</span>{% endif %}</div>
+    <div class="st-s {{ 'bad-text' if fails_n else 'muted' }}">{{ fails_n }} undelivered alert{{ 's' if fails_n != 1 }}</div>
+    <div class="st-a">
+      <form class="inline" method="post" action="/system/test-discord"><input type="hidden" name="csrf" value="{{ csrf }}"><button class="small" data-tip="DM yourself a test message">Test</button></form>
+      {% if fails_n %}<form class="inline" method="post" action="/system/retry-failed"><input type="hidden" name="csrf" value="{{ csrf }}"><button class="small" data-tip="Queue the undelivered DMs again">Retry {{ fails_n }}</button></form>{% endif %}
+    </div>
+  </div>
+
+  <div class="sys-tile {{ 'bad' if esi_usage.errors_last_min >= 50 else '' }}">
+    <div class="st-l" {% if esi_usage.since_start %}data-tip="Counting since the app started"{% endif %}>ESI · last hour</div>
+    <div class="st-v mono">{{ esi_usage.total }} <small>calls</small></div>
+    <div class="st-s muted"><span data-tip="Unchanged since last time (304): half the cost">{{ esi_usage.cached }} cached</span> ·
+      <span class="{{ 'bad-text' if esi_usage.errors }}">{{ esi_usage.errors }} err</span> ·
+      <span data-tip="Worst case per hour with this setup:
+{% for e in esi_expected %}{{ e.feed }}: ≤ {{ e.per_hour | round(0) | int }} ({{ e.count }} {{ e.who }})
+{% endfor %}Each character has its own bucket at CCP.">≤ {{ worst }}/h max</span></div>
+    <div class="st-a">
+      <form class="inline" method="post" action="/system/sync-all"><input type="hidden" name="csrf" value="{{ csrf }}"><button class="small" data-tip="Check every feed now: contracts, skills, implants, jobs, blueprints, assets">Sync all</button></form>
+    </div>
+  </div>
+
+  <div class="sys-tile">
+    <div class="st-l">Backups</div>
+    <div class="st-v">{% if backup_at is defined and backup_at %}{{ backup_at | delta(now) }}{% elif backups %}{{ backups | length }}{% else %}<span class="muted">none</span>{% endif %}</div>
+    <div class="st-s muted" {% if backups %}data-tip="In /config/backups:
+{% for b in backups %}{{ b.name }}
+{% endfor %}"{% endif %}>nightly 04:17 · {{ backups | length }} recent</div>
+    <div class="st-a">
+      <form class="inline" method="post" action="/system/backup-now"><input type="hidden" name="csrf" value="{{ csrf }}"><button class="small" data-tip="Snapshot the database to /config/backups now">Back up now</button></form>
+    </div>
+  </div>
+</div>
+
+{% if not settings.esi_contact %}<div class="flash error small">ESI contact not set: add <code>ESI_CONTACT</code> (an email) to <code>.env</code>. CCP asks every app for one.</div>{% endif %}
+
+{% if not upd.installed or upd.log_tail %}
+<section class="fold {{ 'open' if not upd.installed }}" id="updater" data-fold="sys-updater">
+<button type="button" class="fold-head">
+  <svg class="fold-chev" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 6l6 6-6 6"/></svg>
+  <span class="fold-title">{{ ('Fix the host updater' if upd.last_seen else 'Set up one-click updates') if not upd.installed else 'Last update output' }}</span>
+</button>
+<div class="fold-body">
   {% if not upd.installed %}
-    <h4>{{ 'Fix the host updater' if upd.last_seen else 'Set up one-click updates' }}</h4>
-    <ol>
+    <ol class="small">
       {% if upd.last_seen %}
-      <li>Unraid → Settings → <strong>User Scripts</strong>: check <code>conserve-mass-updater</code> still has schedule <strong>Custom</strong> → <code>* * * * *</code>, then click <strong>Apply</strong> at the bottom (the schedule only saves on Apply).</li>
-      <li>Click <strong>Run Script</strong> once. This page should show <em>active</em> within a minute.</li>
-      <li>Still not active? In the Unraid terminal run <code>bash /mnt/user/appdata/conserve-mass-src/update-watcher.sh; ls -l /mnt/user/appdata/conserve-mass/updater-heartbeat</code> and send me the output.</li>
+      <li>Unraid → Settings → <strong>User Scripts</strong>: <code>conserve-mass-updater</code> on schedule <strong>Custom</strong> <code>* * * * *</code>, then <strong>Apply</strong>.</li>
+      <li><strong>Run Script</strong> once; the tile turns <em>active</em> within a minute.</li>
+      <li>Still stopped? Run <code>bash /mnt/user/appdata/conserve-mass-src/update-watcher.sh; ls -l /mnt/user/appdata/conserve-mass/updater-heartbeat</code> and send the output.</li>
       {% else %}
       <li>Install <strong>User Scripts</strong> from Community Apps.</li>
-      <li>Settings → User Scripts → <strong>Add New Script</strong>, name it <code>conserve-mass-updater</code>, contents:
-        <code>bash /mnt/user/appdata/conserve-mass-src/update-watcher.sh</code></li>
-      <li>Schedule <strong>Custom</strong> → <code>* * * * *</code>, then <strong>Apply</strong>.</li>
+      <li>Add a script <code>conserve-mass-updater</code> containing <code>bash /mnt/user/appdata/conserve-mass-src/update-watcher.sh</code></li>
+      <li>Schedule <strong>Custom</strong> <code>* * * * *</code>, then <strong>Apply</strong>.</li>
       {% endif %}
     </ol>
   {% endif %}
-  {% if upd.log_tail %}<h4>Last update output</h4><pre class="small mono" style="white-space:pre-wrap">{{ upd.log_tail }}</pre>{% endif %}
-  </div></details>
-  {% endif %}
+  {% if upd.log_tail %}<pre class="small mono" style="white-space:pre-wrap">{{ upd.log_tail }}</pre>{% endif %}
 </div>
+</section>
+{% endif %}
 
-<div class="two-col">
-  <div class="card">
-    <dl class="kv">
-      <dt>Base URL</dt><dd class="mono">{{ settings.base_url }}</dd>
-      <dt>SSO callback</dt><dd class="mono">{{ settings.sso_callback_url }}</dd>
-      <dt>Config dir</dt><dd class="mono">{{ settings.config_dir }}</dd>
-      <dt>Poll interval</dt><dd>{{ settings.contract_poll_seconds }}s</dd>
-      <dt>ESI contact</dt><dd>{% if settings.esi_contact %}<span class="mono">{{ settings.esi_contact }}</span>
-        {% else %}<span class="pill bad">not set</span> <span class="small">add <code>ESI_CONTACT</code> (an email) to <code>.env</code></span>{% endif %}</dd>
-      <dt>Spam protection</dt><dd class="small">auto-mute above {{ settings.spam_contracts_per_hour }} contracts/hour per issuer ·
-        digest above {{ settings.digest_threshold }} alerts · max {{ settings.discord_max_messages_per_hour }} DMs/hour ·
-        {{ settings.max_location_lookups_per_sync }} location lookups/sync</dd>
-      <dt>Discord</dt><dd>
-        {% if not bot_configured %}<span class="pill bad">not configured</span>
-        {% elif bot_ready %}<span class="pill ok">connected</span>
-        {% else %}<span class="pill warn">connecting…</span>{% endif %}</dd>
-    </dl>
-  </div>
-  <div class="card">
-    <div class="action-grid">
-      <form method="post" action="/system/test-discord"><input type="hidden" name="csrf" value="{{ csrf }}">
-        <button class="act act-discord"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 5h16v11H8l-4 4z"/><path d="M8 10h.01M12 10h.01M16 10h.01"/></svg>
-          <span><strong>Send Test Message</strong><small>Check Discord delivery</small></span></button></form>
-      <form method="post" action="/system/sync-all"><input type="hidden" name="csrf" value="{{ csrf }}">
-        <button class="act act-sync"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 11a8 8 0 00-14.3-4.9L4 8"/><path d="M4 4v4h4"/><path d="M4 13a8 8 0 0014.3 4.9L20 16"/><path d="M20 20v-4h-4"/></svg>
-          <span><strong>Sync Everything</strong><small>Contracts, skills &amp; implants, jobs, blueprints, assets</small></span></button></form>
-      <form method="post" action="/system/backup-now"><input type="hidden" name="csrf" value="{{ csrf }}">
-        <button class="act act-backup"><svg viewBox="0 0 24 24" aria-hidden="true"><ellipse cx="12" cy="6" rx="7" ry="3"/><path d="M5 6v6c0 1.7 3.1 3 7 3s7-1.3 7-3V6"/><path d="M5 12v6c0 1.7 3.1 3 7 3s7-1.3 7-3v-6"/></svg>
-          <span><strong>Back Up Database</strong><small>Snapshot to /config/backups</small></span></button></form>
-      <form method="post" action="/system/retry-failed"><input type="hidden" name="csrf" value="{{ csrf }}">
-        <button class="act act-retry"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3l9 16H3z"/><path d="M12 10v4M12 17h.01"/></svg>
-          <span><strong>Retry Failed Alerts</strong><small>Re-queue undelivered DMs</small></span></button></form>
-    </div>
-    <strong class="small">Recent backups</strong>
-    {% for b in backups %}<div class="mono small">{{ b.name }}</div>{% else %}<div class="small muted">None yet (nightly 04:17).</div>{% endfor %}
-  </div>
-</div>
-
-<section class="fold" style="margin-top:16px">
+<section class="fold">
 <button type="button" class="fold-head">
   <svg class="fold-chev" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 6l6 6-6 6"/></svg>
-  <span class="fold-title">Recent builds · roll back</span>
+  <span class="fold-title">Builds · roll back</span>
   <span class="pill small">{{ ver.builds | length }}</span>
-  <span class="small muted">switch to an earlier {{ 'beta build' if ver.channel == 'beta' else 'release' }} if an update misbehaves</span>
 </button>
 <div class="fold-body">
   {% set can_roll = upd.installed and upd.watcher_version >= 2 %}
-  {% if not upd.installed %}
-    <div class="flash error">Host updater not running: builds can't switch. See "Set up one-click updates" above.</div>
-  {% elif upd.watcher_version < 2 %}
-    <div class="flash error">Rolling back needs the newer host updater script. Press <strong>Update now</strong> once; it installs itself, and these buttons work from then on.</div>
+  {% if upd.installed and upd.watcher_version < 2 %}
+    <div class="flash error small">Rolling back needs the newer host updater: press <strong>Update now</strong> once and it installs itself.</div>
   {% endif %}
-  <style>.builds tr.current td { background: rgba(63,185,80,.06); } .builds tr.newer td { background: rgba(232,160,60,.06); }</style>
-  <table class="builds" data-nosort>
+  <table class="builds compact small" data-nosort>
     <thead><tr><th>Build</th><th>What changed</th><th>Published</th><th></th></tr></thead>
     <tbody>
     {% for b in ver.builds %}
       <tr class="{{ 'current' if b.kind == 'current' }}{{ ' newer' if b.kind == 'upgrade' }}">
         <td class="mono">{% if b.url %}<a href="{{ b.url }}" target="_blank" rel="noopener">{{ b.label }}</a>{% else %}{{ b.label }}{% endif %}</td>
-        <td class="small">{{ b.message or '' }}</td>
-        <td class="small muted">{{ b.date | delta(now) if b.date else '' }}</td>
+        <td>{{ b.message or '' }}</td>
+        <td class="muted nowrap">{{ b.date | delta(now) if b.date else '' }}</td>
         <td class="num">
           {% if b.kind == 'current' %}<span class="pill ok small">running</span>
           {% elif b.kind == 'upgrade' %}
@@ -155,7 +144,7 @@
               <button class="small" {{ '' if can_roll else 'disabled' }}>Roll back to this</button></form>
           {% endif %}</td>
       </tr>
-    {% else %}<tr><td colspan="4" class="muted">No published builds found yet (press Check now).</td></tr>{% endfor %}
+    {% else %}<tr><td colspan="4" class="muted">No published builds found yet.</td></tr>{% endfor %}
     </tbody>
   </table>
 </div>
@@ -197,45 +186,14 @@
 </section>
 {% endif %}
 
-<h2>ESI usage</h2>
-<div class="grid esi-grid">
-  <div class="card">
-    <div class="label small muted">Last hour{{ ' (since restart)' if esi_usage.since_start }}</div>
-    <div class="esi-big">{{ esi_usage.total }} <span class="small muted">calls</span></div>
-    <div class="small">{{ esi_usage.cached }} unchanged (304, half cost) · {{ esi_usage.fresh }} with new data ·
-      <span class="{{ 'bad-text' if esi_usage.errors else '' }}">{{ esi_usage.errors }} error{{ 's' if esi_usage.errors != 1 }}</span></div>
-    <div class="small muted" style="margin-top:6px">Errors in the last minute: {{ esi_usage.errors_last_min }} of CCP's 100 limit.</div>
-
-  </div>
-  <div class="card">
-    <div class="label small muted">Worst case per hour, current setup</div>
-    <table class="compact small" data-nosort>
-      {% for e in esi_expected %}
-        <tr><td>{{ e.feed }}<div class="muted">{{ e.count }} {{ e.who }}{{ ' · ' ~ e.note if e.note }}</div></td>
-          <td class="num">≤ {{ e.per_hour | round(0) | int }}/h</td></tr>
-      {% endfor %}
-      <tr><td><strong>Total</strong><div class="muted">each character has its own rate-limit bucket at CCP</div></td>
-        <td class="num"><strong>≤ {{ esi_expected | sum(attribute='per_hour') | round(0) | int }}/h</strong></td></tr>
-    </table>
-  </div>
-  <div class="card">
-    <div class="label small muted">Calls by feed, last hour</div>
-    <table class="compact small" data-nosort>
-      {% for r in esi_usage.rows %}
-        <tr><td>{{ r.family }}</td><td class="num">{{ r.total }}</td>
-          <td class="num muted" data-tip="unchanged (304)">{{ r.cached or 0 }} cached</td>
-          <td class="num {{ 'bad-text' if r.error else 'muted' }}">{{ r.error or 0 }} err</td></tr>
-      {% else %}<tr><td class="muted">No ESI calls since the app started.</td></tr>{% endfor %}
-    </table>
-  </div>
-</div>
-
+<h2>ESI</h2>
 {% macro lim_bar(pct, peak=0, label='') -%}
   <span class="lim-bar {{ 'hot' if pct >= 75 else ('warm' if pct >= 40 else '') }}" data-tip="{{ label }}">
     <span class="lim-fill" style="width: {{ pct | round(1) }}%"></span>
     {% if peak and peak > pct %}<span class="lim-peak" style="left: {{ peak | round(1) }}%" data-tip="Highest in the last hour: {{ peak | round(0) | int }}%"></span>{% endif %}
   </span>
 {%- endmacro %}
+<div class="sys-esi">
 <div class="card esi-limits">
   <div class="lim-head">
     <div class="label small muted">How close to CCP's limits</div>
@@ -271,6 +229,19 @@
   {% endfor %}
   <div class="small muted lim-foot" data-tip="Bar: tokens spent in the current window by the busiest character. Tick: the highest it reached in the last hour.">Bar: tokens in use · tick: hour peak</div>
 </div>
+<div class="card esi-feeds">
+  <div class="label small muted">Calls by feed, last hour</div>
+  {% set top_n = (esi_usage.rows | map(attribute='total') | max) if esi_usage.rows else 1 %}
+  <table class="compact small" data-nosort>
+    {% for r in esi_usage.rows %}
+      <tr><td>{{ r.family }}</td>
+        <td class="feed-bar" data-tip="{{ r.total }} calls · {{ r.cached or 0 }} unchanged (304) · {{ r.error or 0 }} errors"><span style="width: {{ (100 * r.total / top_n) | round(1) }}%"><i style="width: {{ (100 * (r.cached or 0) / r.total) | round(1) if r.total else 0 }}%"></i></span></td>
+        <td class="num">{{ r.total }}</td>
+        <td class="num {{ 'bad-text' if r.error else 'muted' }}">{{ r.error ~ ' err' if r.error else '' }}</td></tr>
+    {% else %}<tr><td class="muted">No ESI calls since the app started.</td></tr>{% endfor %}
+  </table>
+</div>
+</div>
 
 {% if esi_usage.failures %}
 {% set live = esi_usage.failures | rejectattr('downtime') | list %}{% set dt = esi_usage.failures | selectattr('downtime') | list %}
@@ -299,6 +270,25 @@
 </div>
 {% endif %}
 
+<section class="fold" style="margin-top:16px">
+<button type="button" class="fold-head">
+  <svg class="fold-chev" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 6l6 6-6 6"/></svg>
+  <span class="fold-title">Configuration</span>
+  <span class="small muted">from .env</span>
+</button>
+<div class="fold-body">
+  <dl class="kv small">
+    <dt>Base URL</dt><dd class="mono">{{ settings.base_url }}</dd>
+    <dt>SSO callback</dt><dd class="mono">{{ settings.sso_callback_url }}</dd>
+    <dt>Config dir</dt><dd class="mono">{{ settings.config_dir }}</dd>
+    <dt>ESI contact</dt><dd class="mono">{{ settings.esi_contact or '—' }}</dd>
+    <dt>Contract poll</dt><dd>every {{ settings.contract_poll_seconds }}s</dd>
+    <dt>Spam limits</dt><dd>mute above {{ settings.spam_contracts_per_hour }} contracts/h per issuer · digest above {{ settings.digest_threshold }} alerts ·
+      ≤ {{ settings.discord_max_messages_per_hour }} DMs/h · {{ settings.max_location_lookups_per_sync }} location lookups/sync</dd>
+  </dl>
+</div>
+</section>
+
 <script src="/static/tables.js?v={{ ASSET_V }}"></script>
 <script src="/static/pager.js?v={{ ASSET_V }}"></script>
 <script>
@@ -312,7 +302,7 @@
   let sawPending = false;
   async function tick() {
     if (Date.now() > deadline) {
-      msg.textContent = 'This is taking longer than expected. Check the Host updater output below or the Logs tab.';
+      msg.textContent = 'This is taking longer than expected. Check the updater output or the Logs page.';
       return;
     }
     try {
@@ -331,6 +321,12 @@
   history.replaceState(null, '', '/system');
   tick();
 })();
+</script>
+<script>
+// Tile links that open a fold further down.
+document.querySelectorAll('[data-open-fold]').forEach(a => a.addEventListener('click', () => {
+  const f = document.getElementById(a.dataset.openFold); if (f) f.classList.add('open');
+}));
 </script>
 <script>
 // While a new version is still building, look again every 30s and update the card in place.

@@ -17,7 +17,7 @@ from app.services.backup import run_backup
 from app.services.contract_sync import sync_corporation_contracts
 from app.services.industry import check_job_alerts, sync_blueprints, sync_jobs, sync_skills
 from app.services.notifier import dispatch_pending
-from app.services.version import version_job
+from app.services.version import CHECK_EVERY_MIN, version_job
 
 log = logging.getLogger(__name__)
 
@@ -77,8 +77,8 @@ def start() -> None:
     scheduler.add_job(_backup_job, CronTrigger(hour=4, minute=17), id="db_backup")
     scheduler.add_job(_img_prune_job, CronTrigger(hour=4, minute=37), id="img_prune",
                       next_run_time=datetime.now() + timedelta(seconds=20))
-    scheduler.add_job(_guarded(version_job), IntervalTrigger(minutes=30), id="version_check",
-                      next_run_time=datetime.now() + timedelta(seconds=30))
+    scheduler.add_job(_guarded(version_job), IntervalTrigger(minutes=CHECK_EVERY_MIN), id="version_check",
+                      next_run_time=datetime.now() + timedelta(seconds=15))
     # Industry: staggered first runs so a restart doesn't fire everything at once.
     scheduler.add_job(_guarded(sync_skills), IntervalTrigger(minutes=s.industry_skills_poll_minutes),
                       id="industry_skills", next_run_time=datetime.now() + timedelta(seconds=45))

@@ -168,3 +168,29 @@ def test_build_version_from_the_image_wins(monkeypatch):
     assert importlib.reload(cfg).APP_VERSION == "0.7.12"
     monkeypatch.delenv("APP_BUILD_VERSION")
     assert importlib.reload(cfg).APP_VERSION == "0.10.0"
+
+
+def test_update_bar_is_on_every_page_and_never_waits_on_github(monkeypatch):
+    """Pages read the cached answer; the bar learns of new builds from /system/version.json."""
+    import json
+    import re
+    from datetime import datetime, timezone
+
+    from app.services import version
+
+    async def boom(force=False):
+        raise AssertionError("a page waited on GitHub")
+    monkeypatch.setattr(version, "check", boom)
+    monkeypatch.setattr(version, "refresh_soon", lambda: None)
+    monkeypatch.setattr(version, "_cache", version.VersionInfo(
+        latest="0.10.0", latest_sha="b" * 40, current_sha="a" * 40, channel="beta", image_ready=True,
+        checked_at=datetime.now(timezone.utc), sha_versions={"b" * 40: "0.10.7"}))
+    info = version.as_json()
+    assert info["update_available"] and info["text"] == "Beta 0.10.7 available!"
+    from app.web.templating import templates
+    from types import SimpleNamespace as NS
+    html = templates.env.get_template("base.html").render(
+        request=NS(url=NS(path="/"), query_params={}), csrf="t", flash=None, user={"character_id": 1, "name": "P"})
+    bar = re.search(r'id="ud-version"[^>]*data-state="([^"]+)"', html)
+    assert bar and json.loads(bar.group(1).replace("&#34;", '"'))["update_available"] is True
+    assert "/system/update-now" in html and "version-banner.js" in html and "nav-upd-dot" in html

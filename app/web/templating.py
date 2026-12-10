@@ -103,13 +103,21 @@ def _bg_hulls() -> list[int]:
     return _HULLS["ids"]
 
 
+def _updater_ready() -> bool:
+    from app.services import updater
+    try:
+        return updater.status().installed
+    except Exception:  # noqa: BLE001 — the banner just leaves out its button
+        return False
+
+
 def _bg_names() -> dict:
     """Hull id → "Name · Group", for the faint label along the screen edge."""
     _bg_hulls()
     return _HULLS.get("names", {})
 
 
-templates.env.globals.update(APP_NAME=APP_NAME, APP_VERSION=APP_VERSION, bg_hulls=_bg_hulls, bg_names=_bg_names, bg_section=_bg_section,
+templates.env.globals.update(APP_NAME=APP_NAME, APP_VERSION=APP_VERSION, bg_hulls=_bg_hulls, bg_names=_bg_names, updater_ready=_updater_ready, bg_section=_bg_section,
                              WORK_STATUSES=WORK_STATUSES,
                              version_info=version.cached,  # cached only, never blocks
                              contracts_waiting=_contracts_waiting,
