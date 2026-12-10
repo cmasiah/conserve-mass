@@ -15,8 +15,8 @@
     const jfOn = !!(opt && opt.parentNode.hasAttribute('data-jf'));
     const jfF = document.getElementById('jf-f'); if (jfF) jfF.hidden = !jfOn;
     const rows = crew[shipSel.value] || [];
-    const can = rows.filter((r) => r.can !== null), unknown = rows.filter((r) => r.can === null);
-    if (!rows.length) { crewBox.innerHTML = '<span class="jp-none">Nobody linked can fly this hull.</span>'; return; }
+    const can = rows.filter((r) => r.can !== null);
+    if (!can.length) { crewBox.innerHTML = '<span class="jp-none">Nobody linked can fly this hull.</span>'; return; }
     crewBox.innerHTML = `<span class="jp-crew-h">Can fly · ${can.length}</span>` + can.map((r) => {
       const main = r.skills[0];                                    // CCP lists the hull's own class skill first (Carrier, Dreadnought…)
       const lvl = main ? main.level : 0;
@@ -29,7 +29,7 @@
       return `<button type="button" class="jp-pilot jp-${tag}" data-tip="${esc(tip)}" data-jdc="${r.jdc}" data-jfc="${r.jfc}" data-jf="${r.jf}">` +
         `<b>${esc(r.name)}</b><span class="jp-skill">${esc(main ? main.name : '')} ${pips(lvl)}</span>` +
         `<span class="jp-jump">JDC ${r.jdc} · JFC ${r.jfc}${jfOn ? ' · JF ' + r.jf : ''}</span>${fat}</button>`;
-    }).join('') + (unknown.length ? `<span class="jp-none" data-tip="${esc(unknown.map((r) => r.name).join('\n'))}">+${unknown.length} with no skills synced</span>` : '');
+    }).join('');
   }
   if (shipSel) shipSel.addEventListener('change', drawCrew);
   if (crewBox) crewBox.addEventListener('click', (e) => {
