@@ -467,3 +467,7 @@
 @media (max-width: 900px) { .ore-hud .hv-chead { display: none; } .ore-hud .hv-crow { grid-template-columns: 1fr 1fr; } }
 .ore-hud .hv-lede { display: block; }
 .ore-hud .hv-cmore[hidden] { display: none; }
+
+/* Sync Now in a page header: the same size as the small buttons beside it */
+.ore-hud .hv-head-r .sync-fill { padding: .3rem .7rem; font-size: .85rem; font-weight: 600; line-height: inherit; border-radius: 2px; font-family: "Rajdhani", "Arial Narrow", sans-serif; text-transform: uppercase; letter-spacing: .08em; }
+.ore-hud .hv-head-r { align-items: center; }

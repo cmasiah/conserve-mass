@@ -1,9 +1,15 @@
 {% extends "orchard_base.html" %}
-{% block title %}Sign in · Cherry Orchard{% endblock %}
-{% block body_class %}or-login{% endblock %}
+{% block title %}Sign in · Cherry Orchard<script src="/static/orchard/fuse.js?v={{ ASSET_V }}" defer></script>
+{% endblock %}
+{% block body_class %}or-login<script src="/static/orchard/fuse.js?v={{ ASSET_V }}" defer></script>
+{% endblock %}
 {% block body %}
 <main class="or-gate">
-  <img class="or-logo" src="/static/orchard/logo.png" alt="Cherry Defence Shipyards" width="900" height="450">
+  <div class="or-bomb" role="img" aria-label="Cherry Defence Shipyards">
+    <img src="/static/orchard/logo-bomb.png" alt="" width="900" height="450">
+    <div class="or-fuse" id="or-fuse"><img src="/static/orchard/logo-fuse.png" alt="" width="900" height="450"><img class="or-spark" id="or-spark" src="/static/orchard/logo-spark.png" alt="" width="900" height="450"><i class="or-glow" id="or-glow"></i></div>
+    <canvas id="or-sparks" aria-hidden="true"></canvas>
+  </div>
   <h1>Cherry Orchard</h1>
   <p class="or-tag">Blueprint dispensary · corporation members only</p>
   {% if flash %}<p class="or-flash">{{ flash }}</p>{% endif %}
@@ -11,4 +17,5 @@
   <p class="or-fine">Only your character's name is read. Nothing else is asked for or kept.</p>
   {% else %}<p class="or-flash">Sign-in isn't set up yet.</p>{% endif %}
 </main>
+<script src="/static/orchard/fuse.js?v={{ ASSET_V }}" defer></script>
 {% endblock %}

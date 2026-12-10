@@ -1,21 +1,27 @@
-{% extends "base.html" %}
+{% extends shell | default("base.html") %}
 {% from "partials/clip.html" import type_icon %}
 {% block title %}Cherry Orchard · {{ APP_NAME }}{% endblock %}
 {% block head %}<link rel="stylesheet" href="/static/css/invention-ore.css?v={{ ASSET_V }}"><link rel="stylesheet" href="/static/css/cherry-ore.css?v={{ ASSET_V }}">{% endblock %}
 {% block content %}
+{#- The same page serves you (/cherry) and, on the Orchard's own port, officers (/stock):
+    `admin` false hides containers, settings, alert switches and undo. -#}
+{% set R = root | default('/cherry') %}{% set ADMIN = admin | default(true) %}{% set marks = marks | default({}) %}{% set cooking = cooking | default({}) %}
+{#- Copies being made right now: "+10" beside the count (stronger as the job nears its end), a thin bar and the time left. -#}
+{% macro plus(ck) %}{% if ck %}<b class="ch-plus" style="--p: {{ '%.2f' | format(ck.pct) }}" data-tip="{{ ck.tip }}">+{{ ck.copies }}</b>{% endif %}{% endmacro %}
+{% macro cook(ck) %}{% if ck %}<span class="ch-cook" style="--p: {{ '%.2f' | format(ck.pct) }}" data-tip="{{ ck.tip }}"><i class="ch-cook-bar"><i style="width: {{ '%.0f' | format(ck.pct * 100) }}%"></i></i><em>{{ ck.left }}</em></span>{% endif %}{% endmacro %}
 {% set n_hulls = hulls | sum(attribute='total') %}
 <div class="ore-hud">
 <header class="ore-head">
   <h1>Cherry Orchard</h1><span class="ore-sub">Blueprint Dispensary</span>
 </header>
 <div class="ch-bar-top">
-  <a href="/cherry" class="ore-preset {{ 'active' if tab == 'overview' }}">Overview{% if low %}<span class="ch-n">{{ low | length }}</span>{% endif %}</a>
-  <a href="/cherry?tab=containers" class="ore-preset {{ 'active' if tab == 'containers' }}">Containers<span class="ch-n">{{ boxes | length }}</span></a>
+  <a href="{{ R }}" class="ore-preset {{ 'active' if tab == 'overview' }}">Overview{% if low %}<span class="ch-n">{{ low | length }}</span>{% endif %}</a>
+  {% if ADMIN %}<a href="/cherry?tab=containers" class="ore-preset {{ 'active' if tab == 'containers' }}">Containers<span class="ch-n">{{ boxes | length }}</span></a>{% endif %}
   <span class="spacer"></span>
   {% if tab == 'overview' and requests %}<a class="ore-preset small" href="#requests">Requests{% if n_requests %} <span class="ch-n">{{ n_requests }}</span>{% endif %}</a>{% endif %}
   {% if tab == 'overview' %}<button type="button" class="ore-preset small" data-dock="cherry-hist">Recent history <span class="ch-n">{{ history | length }}</span></button>{% endif %}
   <button type="button" class="ore-preset small" id="rep-open" data-tip="A stock report to paste into Discord">Report</button>
-  <a class="ore-preset small" href="/cherry/export.txt" data-tip="Every container as text, a backup you can paste back">Export</a>
+  <a class="ore-preset small" href="{{ R }}/export.txt" data-tip="Every container as text, a backup you can paste back">Export</a>
 </div>
 
 <form method="get" class="ch-find">
@@ -38,20 +44,24 @@
 <section class="ch-cat ch-req" id="requests">
   <h2 class="ch-req-h">Requests <span class="ch-total">{{ n_requests }} pending</span></h2>
   <table class="ore-t sortable" data-sort-key="cherry-requests" data-page-size="8">
-    <thead><tr><th data-sort="num">#</th><th data-sort="text">From</th><th data-sort="text">Asked</th><th>Blueprints</th><th data-sort="text">Status</th><th></th></tr></thead>
-    <tbody>{% for o in requests %}
-      <tr><td class="num" data-v="{{ o.id }}">{{ o.id }}</td><td>{{ o.name }}</td><td class="ch-when" data-v="{{ o.created_at.isoformat() }}">{{ o.created_at | delta(now) }}</td>
-        <td>{% for ln in o.lines %}<span class="ch-req-l" data-clip="{{ ln.name }}">{{ ln.copies }} BPC {{ ln.name }} <i>{{ '{:,}'.format(ln.runs) }} runs</i>{% if o.status == 'pending' and ln.type_id in orchard_stock_of and orchard_stock_of[ln.type_id] < ln.copies %} <b class="warn">only {{ orchard_stock_of[ln.type_id] }} in stock</b>{% endif %}</span>{% endfor %}{% if o.note %}<span class="ch-req-note">“{{ o.note }}”</span>{% endif %}{% if o.reply %}<span class="ch-req-note">↳ {{ o.reply }}{% if o.contract_id %} · <a href="/cherry/contracts/{{ o.contract_id }}">contract</a>{% endif %}</span>{% endif %}</td>
-        <td data-v="{{ o.status }}"><span class="ch-req-st {{ o.status }}">{{ o.status }}</span></td>
+    <thead><tr><th data-sort="num">#</th><th data-sort="text">From</th><th data-sort="text">Contract to</th><th data-sort="num">Asked</th><th>Blueprints</th><th data-sort="num" data-default="asc">Status</th><th></th></tr></thead>
+    <tbody>{% for o in requests %}{% set ST = {'pending': 0, 'contracted': 1, 'delivered': 2, 'declined': 3} %}
+      <tr><td class="num" data-v="{{ o.id }}">{{ o.id }}</td>
+        <td data-v="{{ o.name }}"><span data-clip="{{ o.name }}">{{ o.name }}</span></td>
+        <td data-v="{{ o.contract_to or o.name }}"><span data-clip="{{ o.contract_to or o.name }}">{{ o.contract_to or o.name }}</span>{% if o.contract_to and not o.contract_to_id %} <b class="warn" data-tip="EVE doesn't know a corporation by exactly that name: check it with them">?</b>{% endif %}</td>
+        <td class="ch-when" data-v="{{ o.created_at.timestamp() }}">{{ o.created_at | delta(now) }}</td>
+        <td class="ch-req-bp">{% for ln in o.lines %}<span class="ch-req-l" data-clip="{{ ln.name }}">{{ ln.copies }} BPC {{ ln.name }} <i>{{ '{:,}'.format(ln.runs) }} runs</i>{% if o.status == 'pending' and ln.type_id in orchard_stock_of and orchard_stock_of[ln.type_id] < ln.copies %} <b class="warn">only {{ orchard_stock_of[ln.type_id] }} in stock</b>{% endif %}</span>{% endfor %}{% if o.note %}<span class="ch-req-note">“{{ o.note }}”</span>{% endif %}{% if o.reply %}<span class="ch-req-note">↳ {{ o.reply }}</span>{% endif %}{% if o.contract_id %}<span class="ch-req-note">contract {{ o.contract_id }}</span>{% endif %}</td>
+        <td data-v="{{ ST.get(o.status, 9) }}"><span class="ch-req-st {{ o.status }}">{{ o.status }}</span></td>
         <td class="nowrap"><form method="post" action="/cherry/requests/{{ o.id }}" class="ch-req-f"><input type="hidden" name="csrf" value="{{ csrf }}">
-          {% if o.status == 'pending' %}<input name="reply" placeholder="Reply (optional)" aria-label="Reply to {{ o.name }}" autocomplete="off">
-          <button class="ore-preset small" name="status" value="filled">Filled</button><button class="ore-preset small" name="status" value="declined">Decline</button>
-          {% else %}<button class="ore-preset small" name="status" value="pending">Reopen</button>{% endif %}</form></td></tr>
+          {% if o.status in ('pending', 'contracted') %}<input name="reply" placeholder="Reply (optional)" aria-label="Reply to {{ o.name }}" autocomplete="off">{% endif %}
+          {% if o.status == 'pending' %}<button class="ore-preset small" name="status" value="contracted">Contracted</button>{% endif %}
+          {% if o.status in ('pending', 'contracted') %}<button class="ore-preset small" name="status" value="delivered">Delivered</button><button class="ore-preset small" name="status" value="declined">Decline</button>{% endif %}
+          {% if o.status != 'pending' %}<button class="ore-preset small" name="status" value="pending">Reopen</button>{% endif %}</form></td></tr>
     {% endfor %}</tbody>
   </table>
 </section>
 {% endif %}
-<div class="ch-wrap" id="ch-wrap" data-size="large">
+<div class="ch-wrap" id="ch-wrap" data-size="large" data-csrf="{{ csrf }}">
 <div class="ch-bar-top">
   <button type="button" class="ore-preset small" data-size="large">Large</button>
   <button type="button" class="ore-preset small" data-size="compact">Compact</button>
@@ -66,12 +76,13 @@
 
 {% for g in hulls %}
 <details class="ch-cat" open data-cat="hull:{{ g.label }}"{% if g.advanced %} data-adv{% endif %}>
-  <summary><span class="ch-name" data-full="{{ g.label }}">{{ g.label }}</span> <span class="ch-total">{{ g.total }}</span>{% if g.low %}<span class="ch-pill">{{ g.low }} low</span>{% endif %}<button type="button" class="ch-bell{{ ' off' if ('hull:' ~ g.label) in mute.cats }}" data-mute="hull:{{ g.label }}" data-tip="Category Alert On/Off" aria-label="Toggle alerts for {{ g.label }}">🔔</button></summary>
+  <summary><span class="ch-name" data-full="{{ g.label }}">{{ g.label }}</span> <span class="ch-total">{{ g.total }}</span>{% if g.low %}<span class="ch-pill">{{ g.low }} low</span>{% endif %}{% if ADMIN %}<button type="button" class="ch-bell{{ ' off' if ('hull:' ~ g.label) in mute.cats }}" data-mute="hull:{{ g.label }}" data-tip="Category Alert On/Off" aria-label="Toggle alerts for {{ g.label }}">🔔</button>{% endif %}</summary>
   <div class="ch-cat-body"><div class="ch-grid">
   {% for h in g.hulls %}
-    <div class="ch-tile hull b{{ h.band }}{{ ' miss' if h.count == 0 and not h.muted }}{{ ' lowish' if h.count and h.band }}"{% if h.advanced %} data-adv{% endif %} data-tid="{{ h.type_id }}" data-n="{{ h.count }}" data-st="{{ '' if h.muted else ('miss' if h.count == 0 else ('low' if h.band else '')) }}" data-name="{{ h.name | lower }}" data-tip="{{ h.name }}{% if h.state != 'never' %} · {{ h.count }} cop{{ 'ies' if h.count != 1 else 'y' }}{% endif %}{% if h.originals %} · {{ h.originals }} original{{ 's' if h.originals != 1 }}{% endif %}{% if h.contracted %} · {{ h.contracted }} on contract{% endif %}{% for b, n in h.boxes[:8] %}&#10;{{ b }}: {{ n }}{% endfor %}">
-      {% if h.state == 'out' %}<span class="ch-flag out" data-tip="Stock levels low">out</span>{% elif h.state == 'low' %}<span class="ch-flag b3" data-tip="Stock levels low">{{ 'last one' if h.count == 1 else 'low' }}</span>{% elif h.band == 2 %}<span class="ch-flag b2" data-tip="Stock levels low">Warn</span>{% elif h.band == 1 %}<span class="ch-flag b1 badge" data-tip="Stock levels low">!</span>{% endif %}
-      <span class="nm">{{ h.name }}</span><img src="/img/types/{{ h.type_id }}/icon?size=64" data-sm="/img/types/{{ h.type_id }}/icon?size=64" data-big="/img/types/{{ h.type_id }}/render?size=256" alt="" loading="lazy" decoding="async"><span class="n">{{ h.count }}</span>
+    <div class="ch-tile hull b{{ h.band }}{{ ' miss' if h.count == 0 and not h.muted }}{{ ' lowish' if h.count and h.band }}{{ ' ch-unav' if h.type_id in marks }}"{% if h.advanced %} data-adv{% endif %} data-tid="{{ h.type_id }}" data-n="{{ h.count }}" data-st="{{ '' if h.muted else ('miss' if h.count == 0 else ('low' if h.band else '')) }}" data-name="{{ h.name | lower }}" data-tip="{{ h.name }}{% if h.state != 'never' %} · {{ h.count }} cop{{ 'ies' if h.count != 1 else 'y' }}{% endif %}{% if h.originals %} · {{ h.originals }} original{{ 's' if h.originals != 1 }}{% endif %}{% if h.contracted %} · {{ h.contracted }} on contract{% endif %}{% for b, n in h.boxes[:8] %}&#10;{{ b }}: {{ n }}{% endfor %}">
+      {% if h.state == 'out' %}<span class="ch-flag out" data-tip="Empty: none left"><i class="ch-x">✕</i><i class="ch-xt">Empty</i></span>{% elif h.state == 'low' %}<span class="ch-flag b3" data-tip="Stock levels low">low</span>{% elif h.band == 2 %}<span class="ch-flag b2" data-tip="Stock levels low">Warn</span>{% elif h.band == 1 %}<span class="ch-flag b1 badge" data-tip="Stock levels low">!</span>{% endif %}
+      <button type="button" class="ch-mark" data-mark="{{ h.type_id }}" aria-pressed="{{ 'true' if h.type_id in marks else 'false' }}" aria-label="{{ 'Mark available' if h.type_id in marks else 'Mark unavailable' }}: {{ h.name }}" data-tip="{{ ('Unavailable, marked by ' ~ marks[h.type_id].by_name ~ '. Click to make it available again') if h.type_id in marks else 'Mark unavailable for the Orchard' }}">⊘</button>
+      <span class="nm">{{ h.name }}</span><img src="/img/types/{{ h.bp_id or h.type_id }}/{{ 'bpc' if h.bp_id else 'icon' }}?size=64" alt="" loading="lazy" decoding="async"><span class="n">{{ h.count }}{{ plus(cooking.get(h.bp_id)) }}{{ cook(cooking.get(h.bp_id)) }}</span>
       <span class="loc">{% for b, n in h.boxes %}<i>{{ b }} · {{ n }}</i>{% else %}<i>not in any container</i>{% endfor %}</span>
     </div>
   {% endfor %}
@@ -81,12 +92,13 @@
 
 {% for g in groups %}
 <details class="ch-cat" open data-cat="part:{{ g.label }}">
-  <summary><span class="ch-name" data-full="{{ g.label }}">{{ g.label }}</span> <span class="ch-total">{{ '{:,}'.format(g.have) }}</span>{% if g.low %}<span class="ch-pill">{{ g.low }} low</span>{% endif %}<button type="button" class="ch-bell{{ ' off' if ('part:' ~ g.label) in mute.cats }}" data-mute="part:{{ g.label }}" data-tip="Category Alert On/Off" aria-label="Toggle alerts for {{ g.label }}">🔔</button></summary>
+  <summary><span class="ch-name" data-full="{{ g.label }}">{{ g.label }}</span> <span class="ch-total">{{ '{:,}'.format(g.have) }}</span>{% if g.low %}<span class="ch-pill">{{ g.low }} low</span>{% endif %}{% if ADMIN %}<button type="button" class="ch-bell{{ ' off' if ('part:' ~ g.label) in mute.cats }}" data-mute="part:{{ g.label }}" data-tip="Category Alert On/Off" aria-label="Toggle alerts for {{ g.label }}">🔔</button>{% endif %}</summary>
   <div class="ch-cat-body"><div class="ch-grid">
   {% for p in g.rows %}
-    <div class="ch-tile b{{ p.band }}{{ ' miss' if p.have == 0 and not p.muted }}{{ ' lowish' if p.have and p.band }}" data-tid="{{ p.type_id }}" data-n="{{ p.have }}" data-st="{{ '' if p.muted else ('miss' if p.have == 0 else ('low' if p.band else '')) }}" data-name="{{ p.name | lower }}" data-tip="{{ p.name }}{% for b, n in p.boxes[:8] %}&#10;{{ b }}: {{ '{:,}'.format(n) }}{% endfor %}">
-      {% if p.band == 3 %}<span class="ch-flag {{ 'out' if p.have == 0 else 'b3' }}" data-tip="Stock levels low">{{ 'out' if p.have == 0 else 'low' }}</span>{% elif p.band == 2 %}<span class="ch-flag b2" data-tip="Stock levels low">Warn</span>{% elif p.band == 1 %}<span class="ch-flag b1 badge" data-tip="Stock levels low">!</span>{% endif %}
-      <span class="nm">{{ p.name | replace(' Blueprint', '') }}</span><img src="/img/types/{{ p.type_id }}/{{ 'bpc' if p.bp else 'icon' }}?size=64" alt="" loading="lazy" decoding="async"><span class="n">{{ '{:,}'.format(p.have) }}</span>
+    <div class="ch-tile b{{ p.band }}{{ ' miss' if p.have == 0 and not p.muted }}{{ ' lowish' if p.have and p.band }}{{ ' ch-unav' if p.type_id in marks }}" data-tid="{{ p.type_id }}" data-n="{{ p.have }}" data-st="{{ '' if p.muted else ('miss' if p.have == 0 else ('low' if p.band else '')) }}" data-name="{{ p.name | lower }}" data-tip="{{ p.name }}{% for b, n in p.boxes[:8] %}&#10;{{ b }}: {{ '{:,}'.format(n) }}{% endfor %}">
+      {% if p.band == 3 and p.have == 0 %}<span class="ch-flag out" data-tip="Empty: none left"><i class="ch-x">✕</i><i class="ch-xt">Empty</i></span>{% elif p.band == 3 %}<span class="ch-flag b3" data-tip="Stock levels low">low</span>{% elif p.band == 2 %}<span class="ch-flag b2" data-tip="Stock levels low">Warn</span>{% elif p.band == 1 %}<span class="ch-flag b1 badge" data-tip="Stock levels low">!</span>{% endif %}
+      <button type="button" class="ch-mark" data-mark="{{ p.type_id }}" aria-pressed="{{ 'true' if p.type_id in marks else 'false' }}" aria-label="{{ 'Mark available' if p.type_id in marks else 'Mark unavailable' }}: {{ p.name | replace(' Blueprint', '') }}" data-tip="{{ ('Unavailable, marked by ' ~ marks[p.type_id].by_name ~ '. Click to make it available again') if p.type_id in marks else 'Mark unavailable for the Orchard' }}">⊘</button>
+      <span class="nm">{{ p.name | replace(' Blueprint', '') }}</span><img src="/img/types/{{ p.type_id }}/{{ 'bpc' if p.bp else 'icon' }}?size=64" alt="" loading="lazy" decoding="async"><span class="n">{{ '{:,}'.format(p.have) }}{{ plus(cooking.get(p.type_id)) }}{{ cook(cooking.get(p.type_id)) }}</span>
       <span class="loc">{% for b, n in p.boxes %}<i>{{ b }} · {{ '{:,}'.format(n) }}</i>{% else %}<i>not in any container</i>{% endfor %}</span>
     </div>
   {% endfor %}
@@ -98,11 +110,12 @@
 
 {% from "partials/dock.html" import dock %}
 {% set dock_tabs %}
-<button type="button" class="dock-tab" data-dock="cherry-set" data-tip="Categories and colour numbers"><span class="dock-tab-l">Settings</span></button>
-<button type="button" class="dock-tab" data-dock="cherry-alerts" data-tip="What raises an alert, and what to leave out"><span class="dock-tab-l">Alerts</span></button>
+{% if ADMIN %}<button type="button" class="dock-tab" data-dock="cherry-set" data-tip="Categories and colour numbers"><span class="dock-tab-l">Settings</span></button>{% endif %}
+<button type="button" class="dock-tab" data-dock="cherry-alerts" data-tip="{{ 'What raises an alert, and what to leave out' if ADMIN else 'What needs attention' }}"><span class="dock-tab-l">Alerts</span></button>
 <button type="button" class="dock-tab" data-dock="cherry-hist" data-tip="Stock changes from contracts, kept 3 months"><span class="dock-tab-l">History</span></button>
 {% endset %}
 {% call dock("Cherry settings", dock_tabs) %}
+{% if ADMIN %}
 <section class="dock-pane" data-pane-id="cherry-set">
   <header class="dock-head"><div><span class="dock-kicker">Cherry Orchard</span><div class="dock-title">Settings</div></div>
     <button type="button" class="icon-btn dock-x" data-dock-close data-tip="Close">✕</button></header>
@@ -143,23 +156,26 @@
     <div class="dock-row dock-save"><button class="ore-preset">Save</button></div>
   </form>
 </section>
+{% endif %}
 <section class="dock-pane" data-pane-id="cherry-alerts">
   <header class="dock-head"><div><span class="dock-kicker">Cherry Orchard</span><div class="dock-title">Alerts</div></div>
     <button type="button" class="icon-btn dock-x" data-dock-close data-tip="Close">✕</button></header>
-  <form method="post" action="/cherry/alerts" class="dock-scroll dock-form ch-set">
-    <input type="hidden" name="csrf" value="{{ csrf }}">
-    <div class="dock-card"><h4>Alert on <span class="ch-i" data-tip="Goes to Home and to your notifications (set on Notifications, e.g. a Discord message). The bell on a category title silences that whole category.">i</span></h4>
+  {% if ADMIN %}<form method="post" action="/cherry/alerts" class="dock-scroll dock-form ch-set">
+    <input type="hidden" name="csrf" value="{{ csrf }}">{% else %}<div class="dock-scroll ch-set">
+    <div class="dock-card"><label class="ch-chk"><input type="checkbox" id="ch-adv"> Hide advanced ships</label></div>{% endif %}
+    {% if ADMIN %}<div class="dock-card"><h4>Alert on <span class="ch-i" data-tip="Goes to Home and to your notifications (set on Notifications, e.g. a Discord message). The bell on a category title silences that whole category.">i</span></h4>
       <label class="ch-chk"><input type="checkbox" name="alert_hulls" value="1" {{ 'checked' if alert_on.hulls }}> Hulls at the red number</label>
       <label class="ch-chk"><input type="checkbox" name="alert_parts" value="1" {{ 'checked' if alert_on.parts }}> Parts at the red number</label>
-</div>
-    <div class="dock-card"><h4>Needs attention <span class="small muted" id="ch-attn-n"></span> <span class="ch-i" data-tip="Out, red, orange or yellow. ✕ silences an item: it leaves the page colours, alerts and reports, and stays under Leave out so you can bring it back.">i</span></h4>
+</div>{% endif %}
+    <div class="dock-card"><h4>Needs attention <span class="small muted" id="ch-attn-n"></span> <span class="ch-i" data-tip="{% if ADMIN %}Out, red, orange or yellow. ✕ silences an item: it leaves the page colours, alerts and reports, and stays under Leave out so you can bring it back.{% else %}Out, red, orange or yellow right now.{% endif %}">i</span></h4>
       <div class="ch-attn-list" id="ch-attn-list">
       {% for a in attention %}
         <div class="ch-attn b{{ a.band }}{{ ' out' if a.have == 0 }}" data-tid="{{ a.type_id }}"{% if a.adv %} data-adv{% endif %}>
           <span class="ch-an">{{ a.name }}</span><span class="ch-av">{{ '{:,}'.format(a.have) }}/{{ '{:,}'.format(a.min) }}</span>
-          <button type="button" class="ch-attn-x" data-attn-x aria-label="Silence {{ a.name }}">✕</button></div>
+          {% if ADMIN %}<button type="button" class="ch-attn-x" data-attn-x aria-label="Silence {{ a.name }}">✕</button>{% endif %}</div>
       {% else %}<div class="ore-empty">Nothing needs attention.</div>{% endfor %}
       </div></div>
+{% if ADMIN %}
     <div class="dock-card"><h4>Leave out <span class="small muted" id="ch-mute-n"></span> <button type="button" class="ore-preset small" id="ch-mute-only" aria-pressed="false">Muted only</button></h4>
       <input type="search" id="ch-mute-q" placeholder="Filter ( / )" aria-label="Filter items" autocomplete="off">
       <div class="ch-mutelist" id="ch-mute-list">
@@ -168,8 +184,8 @@
           <span class="ch-mn">{{ it.name }}</span><span class="ch-mg">{{ it.group }}</span><span class="ch-mc b{{ it.band }}{{ ' out' if it.have == 0 }}">{{ '{:,}'.format(it.have) }}</span></label>
       {% endfor %}
       </div></div>
-    <div class="dock-row dock-save"><button class="ore-preset">Save</button></div>
-  </form>
+    <div class="dock-row dock-save"><button class="ore-preset">Save</button></div>{% endif %}
+  {% if ADMIN %}</form>{% else %}</div>{% endif %}
 </section>
 <section class="dock-pane" data-pane-id="cherry-hist">
   <header class="dock-head"><div><span class="dock-kicker">Cherry Orchard</span><div class="dock-title">History{% if history %} <span class="ch-cnt">{{ history | length }}</span>{% endif %}</div></div>
@@ -181,10 +197,13 @@
       <td class="ch-when">{{ h.at | delta(now) }}</td>
       <td class="{{ 'ch-neg' if h.delta < 0 else 'ch-pos' }}">{{ '−' if h.delta < 0 else '+' }}{{ h.delta | abs }} {{ h.name }}</td>
       <td class="num ch-dim">{{ '{:,}'.format(h.before) }} → <b class="{{ 'ch-neg' if h.delta < 0 else 'ch-pos' }}">{{ '{:,}'.format(h.after) }}</b></td>
-      <td class="nowrap"><form method="post" action="/cherry/contracts/{{ h.contract }}/undo" class="inline"><input type="hidden" name="csrf" value="{{ csrf }}"><button class="ore-preset small" data-tip="Put these copies back into the stock">Undo</button></form></td>
+{% if ADMIN %}      <td class="nowrap"><form method="post" action="/cherry/contracts/{{ h.contract }}/undo" class="inline"><input type="hidden" name="csrf" value="{{ csrf }}"><button class="ore-preset small" data-tip="Put these copies back into the stock">Undo</button></form></td>{% endif %}
     </tr>{% endfor %}</tbody>
   </table>
   {% else %}<div class="ore-empty">No contract stock changes yet.</div>{% endif %}
+  {% if mark_log %}<h4 class="ch-marks-h">Marked by hand</h4>
+  <table class="ore-t" data-nosort data-page-size="8"><tbody>{% for m in mark_log %}<tr>
+    <td class="ch-when">{{ m.at | delta(now) }}</td><td class="{{ 'ch-neg' if m.unavailable else 'ch-pos' }}">{{ m.name }} {{ 'unavailable' if m.unavailable else 'available again' }}</td><td class="ch-dim">{{ m.by }}</td></tr>{% endfor %}</tbody></table>{% endif %}
   </div>
 </section>
 {% endcall %}
@@ -307,7 +326,7 @@
   d.addEventListener('click', function (e) { if (e.target === d || e.target.closest('[data-dlg-close]')) d.close(); });
   document.getElementById('rep-open').addEventListener('click', function () {
     t.value = 'Building the report…'; note.textContent = ''; d.showModal();
-    fetch('/cherry/report.txt').then(function (r) { return r.text(); }).then(function (x) {
+    fetch('{{ R }}/report.txt').then(function (r) { return r.text(); }).then(function (x) {
       t.value = x; note.textContent = x.length.toLocaleString('en-US') + ' characters' + (x.length > 2000 ? ' · Discord messages stop at 2,000, so paste it in pieces' : '');
     });
   });
@@ -328,7 +347,7 @@
     if (close || e.target === dlg) { dlg.close(); return; }
     var row = e.target.closest('tr[data-contract]');
     if (!row || e.target.closest('form')) return;
-    fetch('/cherry/contracts/' + row.dataset.contract).then(function (r) { return r.ok ? r.text() : '<div class="ch-dlg-body"><p>That contract is no longer tracked.</p><button type="button" class="ch-x" data-dlg-close>Close</button></div>'; })
+    fetch('{{ R }}/contracts/' + row.dataset.contract).then(function (r) { return r.ok ? r.text() : '<div class="ch-dlg-body"><p>That contract is no longer tracked.</p><button type="button" class="ch-x" data-dlg-close>Close</button></div>'; })
       .then(function (h) { dlg.innerHTML = h; if (!dlg.open) dlg.showModal(); });
   });
 })();
@@ -442,17 +461,35 @@
   fbtns.forEach(function (b) {
     b.addEventListener('click', function () { filt[b.dataset.filter] = !filt[b.dataset.filter]; put('cmass.cherry.filter', filt); paint(); });
   });
-  var csrfTok = (document.querySelector('input[name=csrf]') || {}).value || '';
+  var csrfTok = (document.querySelector('input[name=csrf]') || {}).value || wrap.dataset.csrf || '';
+  // ⊘ on a tile: unavailable on the Orchard (or available again), whatever the stock says. Logged.
+  wrap.addEventListener('click', function (e) {
+    var b = e.target.closest('.ch-mark'); if (!b) return;
+    e.preventDefault(); e.stopPropagation();
+    var on = b.getAttribute('aria-pressed') !== 'true', f = new FormData();
+    f.append('csrf', csrfTok); f.append('type_id', b.dataset.mark); f.append('unavailable', on ? '1' : '0');
+    b.disabled = true;
+    fetch('{{ R }}/mark', {method: 'POST', body: f, headers: {'x-requested-with': 'fetch'}, credentials: 'same-origin'})
+      .then(function (r) { return r.json(); }).then(function (j) {
+        if (!j.ok) return;
+        wrap.querySelectorAll('.ch-mark[data-mark="' + b.dataset.mark + '"]').forEach(function (x) {
+          x.setAttribute('aria-pressed', j.unavailable ? 'true' : 'false');
+          x.dataset.tip = j.unavailable ? 'Unavailable, marked by ' + j.by + '. Click to make it available again' : 'Mark unavailable for the Orchard';
+          x.closest('.ch-tile').classList.toggle('ch-unav', j.unavailable);
+        });
+      }).catch(function () {}).then(function () { b.disabled = false; });
+  });
   wrap.querySelectorAll('.ch-bell').forEach(function (b) {
     b.addEventListener('click', function (e) {
       e.preventDefault(); e.stopPropagation();
       var f = new FormData(); f.append('csrf', csrfTok); f.append('cat', b.dataset.mute);
-      fetch('/cherry/alerts/category', {method: 'POST', body: f, headers: {'x-requested-with': 'fetch'}})
+      fetch('{{ R }}/alerts/category', {method: 'POST', body: f, headers: {'x-requested-with': 'fetch'}})
         .then(function (r) { return r.json(); }).then(function (j) { if (j.ok) b.classList.toggle('off', j.muted); });
     });
   });
   var mq = document.getElementById('ch-mute-q'), mrows = document.querySelectorAll('#ch-mute-list label');
   function mutePaint() {
+    if (!mq) return;
     var w = (mq.value || '').toLowerCase().split(/\s+/).filter(Boolean), n = 0;
     mrows.forEach(function (l) {
       l.hidden = !w.every(function (x) { return l.dataset.name.indexOf(x) > -1; });
@@ -460,10 +497,9 @@
     });
     document.getElementById('ch-mute-n').textContent = n ? '· ' + n + ' left out' : '';
   }
-  mq.addEventListener('input', mutePaint);
-  document.getElementById('ch-mute-list').addEventListener('change', mutePaint);
+  if (mq) { mq.addEventListener('input', mutePaint); document.getElementById('ch-mute-list').addEventListener('change', mutePaint); }
   mutePaint();
-  var attnN = document.getElementById('ch-attn-n');
+  var attnN = document.getElementById('ch-attn-n') || document.createElement('span');
   function attnPaint() {
     var n = 0;
     document.querySelectorAll('#ch-attn-list .ch-attn').forEach(function (r) {
@@ -474,7 +510,7 @@
   document.getElementById('ch-attn-list').addEventListener('click', function (e) {
     var x = e.target.closest('[data-attn-x]'); if (!x) return;
     var row = x.closest('.ch-attn'), tid = row.dataset.tid, f = new FormData(); f.append('csrf', csrfTok); f.append('type_id', tid);
-    fetch('/cherry/alerts/item', {method: 'POST', body: f, headers: {'x-requested-with': 'fetch'}}).then(function (r) { return r.json(); }).then(function (j) {
+    fetch('{{ R }}/alerts/item', {method: 'POST', body: f, headers: {'x-requested-with': 'fetch'}}).then(function (r) { return r.json(); }).then(function (j) {
       if (!j.ok) return;
       row.remove();
       var cb = document.querySelector('#ch-mute-list input[value="' + tid + '"]'); if (cb) { cb.checked = true; mutePaint(); }
@@ -486,7 +522,7 @@
     });
   });
   var only = document.getElementById('ch-mute-only');
-  only.addEventListener('click', function () {
+  if (only) only.addEventListener('click', function () {
     var on = only.getAttribute('aria-pressed') !== 'true'; only.setAttribute('aria-pressed', on ? 'true' : 'false');
     document.getElementById('ch-mute-list').classList.toggle('only-muted', on);
   });

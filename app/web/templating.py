@@ -127,6 +127,17 @@ def _updater_ready() -> bool:
         return False
 
 
+def _orchard_pending() -> int:
+    """Blueprint requests from the Orchard waiting on you (the sidebar's Cherry Orchard badge)."""
+    try:
+        from app.db import session_scope
+        from app.services import orchard
+        with session_scope() as db:
+            return orchard.pending_count(db)
+    except Exception:  # noqa: BLE001 — never breaks a page
+        return 0
+
+
 def _bg_names() -> dict:
     """Hull id → "Name · Group", for the faint label along the screen edge."""
     _bg_hulls()
@@ -136,7 +147,7 @@ def _bg_names() -> dict:
 templates.env.globals.update(APP_NAME=APP_NAME, APP_VERSION=APP_VERSION, bg_hulls=_bg_hulls, bg_names=_bg_names, updater_ready=_updater_ready, update_state=_update_state, bg_section=_bg_section,
                              WORK_STATUSES=WORK_STATUSES,
                              version_info=version.cached,  # cached only, never blocks
-                             contracts_waiting=_contracts_waiting,
+                             contracts_waiting=_contracts_waiting, orchard_pending=_orchard_pending,
                              # Changes with every build, so browsers fetch fresh CSS/icons
                              # after an update instead of reusing a stale cached copy.
                              ASSET_V=(version.GIT_SHA[:10] or APP_VERSION))

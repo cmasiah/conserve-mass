@@ -27,7 +27,7 @@
 .ore-hud .ch-tile { position: relative; display: flex; flex-direction: column; align-items: center; padding: .45rem .45rem .55rem; text-align: center; background: var(--canvas); border: 1px solid var(--line); border-radius: 2px; }
 /* Large: the picture is most of the card. Hulls fill the width with their render; parts only exist as 64px icons, shown at 96px. */
 .ore-hud .ch-tile img { display: block; margin: 0 auto .35rem; width: 96px; height: 96px; border-radius: 2px; }
-.ore-hud .ch-tile.hull img { width: 100%; height: auto; aspect-ratio: 1 / 1; object-fit: cover; }
+/* Hulls show their blueprint copy, like every other tile (the built hulls live in the shop) */
 .ore-hud .ch-tile .n { display: block; font-family: "JetBrains Mono", ui-monospace, monospace; font-size: 1.7rem; font-weight: 700; line-height: 1.1; color: var(--bone); }
 .ore-hud .ch-tile img { order: 0; } .ore-hud .ch-tile .nm { order: 1; } .ore-hud .ch-tile .n { order: 2; }
 /* Large: picture on top, then a two-line name block with the text pinned to its bottom, then the number */
@@ -265,3 +265,42 @@
 .ore-hud .ch-lbl { display: block; margin: .6rem 0 .25rem; color: var(--steel); font-size: .85rem; }
 .ore-hud .ch-req-l i { font-style: normal; color: var(--steel); font-size: .8rem; }
 .ore-hud .ch-set input[name="orchard_corp"] { width: 100%; }
+
+/* ⊘ Unavailable on the Orchard, marked by hand: the button shows on hover (always when on) */
+.ore-hud .ch-tile .ch-mark { position: absolute; top: 3px; left: 4px; z-index: 2; width: 20px; height: 20px; padding: 0; line-height: 18px; font-size: .8rem; color: var(--steel); background: var(--panel); border: 1px solid var(--line); border-radius: 2px; cursor: pointer; opacity: 0; transition: opacity .12s; }
+.ore-hud .ch-tile:hover .ch-mark, .ore-hud .ch-tile .ch-mark:focus-visible { opacity: 1; }
+.ore-hud .ch-tile .ch-mark:hover { color: var(--red); border-color: var(--red); }
+.ore-hud .ch-tile .ch-mark[aria-pressed="true"] { opacity: 1; color: var(--panel); background: var(--red); border-color: var(--red); }
+.ore-hud .ch-tile.ch-unav { border-style: dashed; border-color: var(--red); }
+.ore-hud .ch-tile.ch-unav img, .ore-hud .ch-tile.ch-unav .nm { opacity: .5; }
+.ore-hud .ch-wrap[data-size="compact"] .ch-tile .ch-mark { width: 16px; height: 16px; line-height: 14px; font-size: .66rem; top: 1px; left: 1px; }
+.ore-hud .ch-wrap[data-size="squish"] .ch-tile .ch-mark { width: 16px; height: 16px; line-height: 14px; font-size: .66rem; top: 1px; left: 1px; }
+.ore-hud .ch-marks-h { margin: 1rem 0 .3rem; font-size: .8rem; letter-spacing: .1em; text-transform: uppercase; color: var(--steel); }
+.ore-hud .ch-req-st.contracted { color: var(--teal, #6fb4be); } .ore-hud .ch-req-st.delivered { color: var(--green); }
+.ore-hud .ch-req-bp { min-width: 20rem; }
+.ore-hud .ch-req-bp .ch-req-l { display: block; width: max-content; max-width: 100%; }
+.ore-hud .ch-req td { vertical-align: top; }
+.ore-hud .ch-req table { table-layout: auto; }
+.ore-hud .ch-req .ch-req-f { flex-wrap: wrap; max-width: 17rem; }
+.ore-hud .ch-req .ch-req-f input[name="reply"] { width: 100%; }
+.ore-hud .ch-req td:nth-child(2), .ore-hud .ch-req td:nth-child(3) { white-space: nowrap; }
+
+/* Copies cooking: "+10" beside the count, growing stronger as the job nears its end (--p 0..1),
+   a hairline bar and the time left. Quiet on purpose. */
+.ore-hud .ch-tile .ch-plus { margin-left: .3em; font-size: 1em; font-weight: 700; cursor: default; color: color-mix(in srgb, var(--green) calc(30% + var(--p) * 70%), var(--steel)); opacity: calc(.5 + var(--p) * .5); }
+.ore-hud .ch-tile .ch-cook { display: flex; flex-direction: column; gap: .15rem; width: 100%; margin-top: .3rem; cursor: default; }
+.ore-hud .ch-tile .ch-cook em { font-style: normal; font-size: .66rem; font-weight: 400; line-height: 1.2; color: var(--steel); text-align: center; white-space: nowrap; }
+.ore-hud .ch-tile .ch-cook-bar { display: block; height: 2px; background: var(--line); border-radius: 2px; overflow: hidden; }
+.ore-hud .ch-tile .ch-cook-bar i { display: block; height: 100%; background: color-mix(in srgb, var(--green) calc(30% + var(--p) * 70%), var(--steel)); }
+/* Compact: the bar sits in front of the count, on its line; the time left is in the hover */
+.ore-hud .ch-wrap[data-size="compact"] .ch-tile .n:has(.ch-cook) { display: inline-flex; align-items: center; }
+.ore-hud .ch-wrap[data-size="compact"] .ch-tile .ch-cook { order: -1; width: 44px; margin: 0 .5rem 0 0; }
+.ore-hud .ch-wrap[data-size="compact"] .ch-tile .ch-cook em { display: none; }
+.ore-hud .ch-wrap[data-size="squish"] .ch-tile .ch-cook { margin-top: .1rem; }
+.ore-hud .ch-wrap[data-size="squish"] .ch-tile .ch-cook em { display: none; }
+/* Empty: a red (X) badge on Large, the word elsewhere */
+.ore-hud .ch-tile .ch-flag i { font-style: normal; }
+.ore-hud .ch-tile .ch-flag .ch-x { display: none; }
+.ore-hud .ch-wrap[data-size="large"] .ch-tile .ch-flag.out .ch-x { display: inline-flex; align-items: center; justify-content: center; width: 16px; height: 16px; border-radius: 50%; background: var(--red); color: #111; font-weight: 800; font-size: .66rem; letter-spacing: 0; }
+.ore-hud .ch-wrap[data-size="large"] .ch-tile .ch-flag.out .ch-xt { display: none; }
+.ore-hud .ch-wrap[data-size="large"] .ch-tile .n:has(.ch-cook) { width: 100%; }

@@ -86,7 +86,7 @@
       {{ item('/industry/materials', 'Materials', 'materials', p.startswith('/industry/materials')) }}
       {{ item('/industry/ships', 'Ships', 'ships', p.startswith('/industry/ships')) }}
       {{ item('/industry/blueprints', 'Blueprints', 'blueprints', p.startswith('/industry/blueprints')) }}
-      {{ item('/cherry', 'Cherry Orchard', 'cherry', p.startswith('/cherry')) }}
+      {% set orq = orchard_pending() %}{{ item('/cherry', 'Cherry Orchard', 'cherry', p.startswith('/cherry'), '<span class="nav-count" data-tip="Blueprint requests waiting">' ~ orq ~ '</span>' if orq else '') }}
       {{ item('/wallet', 'Wallet', 'wallet', p.startswith('/wallet')) }}
     {% endcall %}
 

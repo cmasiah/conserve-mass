@@ -21,7 +21,9 @@
         <td class="ic"><img src="/img/types/{{ it.icon }}/{{ it.variant }}?size=64" alt="" width="40" height="40" loading="lazy" decoding="async"></td>
         <td class="nm">{{ it.name }}</td>
         <td class="ct">{{ it.category }}</td>
-        <td><i class="or-badge {{ 'ok' if it.available else 'no' }}">{{ 'Available' if it.available else 'Unavailable' }}</i></td>
+        <td>{% if role in ('officer', 'admin') %}<button type="button" class="or-badge or-badge-btn {{ 'ok' if it.available else 'no' }}" data-mark="{{ it.tile }}" data-on="{{ 1 if it.marked else 0 }}" aria-label="{{ it.name }}: {{ 'marked unavailable by ' ~ it.marked.by ~ ', click to make it available' if it.marked else 'click to mark unavailable' }}">{{ 'Available' if it.available else 'Unavailable' }}</button>
+          {% if it.marked %}<small>marked by {{ it.marked.by }}</small>{% elif not it.stock %}<small>out of stock</small>{% endif %}
+          {% else %}<i class="or-badge {{ 'ok' if it.available else 'no' }}">{{ 'Available' if it.available else 'Unavailable' }}</i>{% endif %}</td>
         {% if stock %}<td class="num">{{ '{:,}'.format(it.stock) }}</td>{% endif %}
         <td class="num"><span class="or-runs"><button type="button" class="dn" aria-label="Fewer" {{ 'disabled' if not it.available }}>−</button><input type="text" inputmode="numeric" value="{{ it.step }}" aria-label="Runs of {{ it.name }}" {{ 'disabled' if not it.available }}><button type="button" class="up" aria-label="More" {{ 'disabled' if not it.available }}>+</button></span>
           <small class="or-bpc">{% if it.step > 1 %}1 BPC · {{ it.step }} runs each{% else %}1 BPC{% endif %}</small></td>
@@ -38,6 +40,8 @@
   <ul id="or-lines"></ul>
   <p class="or-empty" id="or-cart-empty">Your cart is empty.</p>
   <footer>
+    <label>Contract to <input type="text" id="or-to" maxlength="100" placeholder="{{ me.name }}" autocomplete="off" aria-describedby="or-to-hint"></label>
+    <small class="or-hint" id="or-to-hint">Leave empty for {{ me.name }}, or type your alt corporation's exact name. Remembered in this browser only.</small>
     <label>Note <input type="text" id="or-note" maxlength="300" placeholder="Optional" autocomplete="off"></label>
     <p class="or-sum"><span id="or-sum-n">0 blueprints</span><span id="or-sum-r">0 runs</span></p>
     <p class="or-err" id="or-err" hidden></p>
@@ -57,7 +61,7 @@
     <button type="button" class="or-btn or-go" id="or-bulk-add" disabled>Add to cart</button></div>
 </dialog>
 
-<dialog class="or-dlg" id="or-done"><h2>Order placed</h2><p>Your request <b id="or-done-id"></b> was sent. Track it under My orders.</p>
-  <div class="or-dlg-b"><a class="or-btn" href="/orders">My orders</a><button type="button" class="or-btn or-go" id="or-done-x">Keep browsing</button></div></dialog>
+<dialog class="or-dlg" id="or-done"><h2>Order placed</h2><p>Your order <b id="or-done-id"></b> is in. It shows as pending in your Order history until it's contracted.</p>
+  <div class="or-dlg-b"><a class="or-btn" href="/orders">Order history</a><button type="button" class="or-btn or-go" id="or-done-x">Keep browsing</button></div></dialog>
 <script src="/static/orchard/orchard.js?v={{ ASSET_V }}" defer></script>
 {% endblock %}

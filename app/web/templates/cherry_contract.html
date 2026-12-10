@@ -8,6 +8,6 @@
     <tbody>{% for n, q in c['items'] %}<tr><td>{{ n }}</td><td class="num">{{ q }}</td></tr>{% endfor %}</tbody>
   </table>
   <div class="ore-foot"><span>Price {{ '{:,.0f}'.format(c.price) }} ISK</span><span>Issued {{ c.issued | delta(now) }}</span>{% if c.accepted %}<span>Finished {{ c.accepted | delta(now) }}</span>{% endif %}{% if c.title %}<span>“{{ c.title }}”</span>{% endif %}</div>
-  {% if c.undone %}<form method="post" action="/cherry/contracts/{{ c.id }}/redo" class="dock-row"><input type="hidden" name="csrf" value="{{ csrf }}"><button class="ore-preset">Count it again</button><span class="small muted">Undone: its copies are back in the stock.</span></form>
+  {% if admin is defined and not admin %}{% elif c.undone %}<form method="post" action="/cherry/contracts/{{ c.id }}/redo" class="dock-row"><input type="hidden" name="csrf" value="{{ csrf }}"><button class="ore-preset">Count it again</button><span class="small muted">Undone: its copies are back in the stock.</span></form>
   {% elif c.can_undo %}<form method="post" action="/cherry/contracts/{{ c.id }}/undo" class="dock-row"><input type="hidden" name="csrf" value="{{ csrf }}"><button class="ore-preset">Undo this deduction</button><span class="small muted">Puts its copies back into the stock.</span></form>{% endif %}
 </div>

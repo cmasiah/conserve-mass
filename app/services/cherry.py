@@ -168,6 +168,55 @@ def _group_names(db: Session) -> dict[int, str]:
     return mfg.group_names(db)
 
 
+COPYING = 5        # ESI industry activity: copying
+
+
+def _left(seconds: float) -> str:
+    s = max(0, int(seconds))
+    d, h, m = s // 86400, s % 86400 // 3600, s % 3600 // 60
+    return f"{d}d {h}h" if d else f"{h}h {m:02d}m" if h else f"{m}m"
+
+
+def cooking(db: Session) -> dict[int, dict]:
+    """Blueprint copies being made right now: {blueprint type: {copies, pct, left, jobs}} from
+    the copying jobs the app can see (linked characters' own, and tracked corporations'),
+    kept to the blueprint holder's corporation when that is known. pct and left are those of
+    the job finishing first; jobs = [{copies, pct, left, who, done}] soonest first."""
+    from app.models import Character, EntityName, IndustryJob
+    from app.services import orchard
+    rows = list(db.scalars(select(IndustryJob).where(IndustryJob.activity_id == COPYING,
+                                                     IndustryJob.status.in_(("active", "ready")))))
+    if not rows:
+        return {}
+    corp = orchard.corp(db)[0]
+    chars = {c.character_id: c for c in db.scalars(select(Character).where(
+        Character.character_id.in_({j.installer_id for j in rows})))}
+    if corp:
+        rows = [j for j in rows if (j.owner_type == "corporation" and j.owner_id == corp)
+                or (j.installer_id in chars and chars[j.installer_id].corporation_id == corp)]
+    names = {e.entity_id: e.name for e in db.scalars(select(EntityName).where(
+        EntityName.entity_id.in_({j.installer_id for j in rows})))} if rows else {}
+    now = utcnow()
+    out: dict[int, dict] = {}
+    for j in sorted(rows, key=lambda j: j.end_date):
+        start, end = j.start_date.replace(tzinfo=None), j.end_date.replace(tzinfo=None)
+        n = now.replace(tzinfo=None)
+        total = max(1.0, (end - start).total_seconds())
+        done = j.status == "ready" or n >= end
+        pct = 1.0 if done else min(1.0, max(0.0, (n - start).total_seconds() / total))
+        who = (chars[j.installer_id].name if j.installer_id in chars else names.get(j.installer_id)) or "someone"
+        job = {"copies": j.runs, "pct": pct, "done": done, "who": who,
+               "left": "ready to deliver" if done else _left((end - n).total_seconds()) + " left"}
+        slot = out.setdefault(j.blueprint_type_id, {"copies": 0, "jobs": []})
+        slot["copies"] += j.runs
+        slot["jobs"].append(job)
+    for slot in out.values():
+        first = slot["jobs"][0]
+        slot["pct"], slot["left"] = first["pct"], first["left"]
+        slot["tip"] = " · ".join(f"+{jb['copies']} copying, {jb['who']}, {jb['left']}" for jb in slot["jobs"])
+    return out
+
+
 def type_names(db: Session, type_ids: set[int]) -> dict[int, str]:
     from app.services.assets import type_names as _tn
     names = _tn(db, type_ids)
@@ -486,6 +535,10 @@ def report(db: Session) -> str:
     heads = {"out": "🔴 **OUTAGE** — none left", "crit": f"🩷 **CRITICAL LOW** — parts ≤ {th['parts'][2]}, hulls ≤ {th['hulls'][2]}",
              "warn": f"🟠 **WARNING** — parts ≤ {th['parts'][1]}, hulls ≤ {th['hulls'][1]}",
              "head": f"🟡 **HEADS UP** — parts ≤ {th['parts'][0]}, hulls ≤ {th['hulls'][0]}"}
+    from app.services import orchard
+    log = [m for m in orchard.mark_log(db) if m["unavailable"]]
+    off = orchard.marked(db)
+    mark_names = {m["type_id"]: m for m in log}
     lines = [f"**Cherry Orchard stock report** — {utcnow():%Y-%m-%d %H:%M} UTC",
              f"{len(levels['out'])} out · {len(levels['crit'])} critical · {len(levels['warn'])} warning · {len(levels['head'])} heads up", ""]
     for key in ("out", "crit", "warn", "head"):
@@ -498,6 +551,12 @@ def report(db: Session) -> str:
             by.setdefault(cat, []).append(name if key == "out" else f"{name} ({n:,})")
         for cat, names in by.items():
             lines.append(f"• *{cat}:* " + ", ".join(names))
+        lines.append("")
+    if off:
+        lines.append(f"⛔ **MARKED UNAVAILABLE** ({len(off)})")
+        for tid, m in sorted(off.items(), key=lambda kv: kv[1].at):
+            n = mark_names.get(tid, {}).get("name") or str(tid)
+            lines.append(f"• {n} — by {m.by_name or '?'}, {m.at:%Y-%m-%d}")
         lines.append("")
     return "\n".join(lines).rstrip() + "\n"
 

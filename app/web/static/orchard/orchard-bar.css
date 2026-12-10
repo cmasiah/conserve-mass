@@ -1,0 +1,26 @@
+/* The Orchard's top bar: shared by the shop (its own look) and the officers' Stock page (the
+   app's look), so its colours are set on the bar itself and never leak into the page. */
+.or-top { --or-panel2: #171c21; --or-line: #252c33; --or-ink: #e6eaec; --or-dim: #8b969d; --or-teal: #6fb4be; --or-cherry: #b23a52;
+  font-family: system-ui, "Segoe UI", sans-serif; }
+.or-top a { color: var(--or-teal); }
+/* top bar */
+.or-top { position: sticky; top: 0; z-index: 20; display: flex; align-items: center; gap: 1rem; padding: .5rem 1.2rem; background: #0e1114; border-bottom: 1px solid var(--or-line); }
+.or-brand { display: flex; align-items: center; gap: .5rem; text-decoration: none; color: var(--or-teal); font-weight: 700; font-size: 1.15rem; }
+.or-brand img { height: 40px; width: auto; }
+.or-nav { display: flex; gap: .3rem; margin-right: auto; }
+.or-nav a { padding: .35rem .8rem; text-decoration: none; color: var(--or-dim); font-weight: 600; border-bottom: 2px solid transparent; }
+.or-nav a.on, .or-nav a:hover { color: var(--or-ink); border-color: var(--or-cherry); }
+.or-who { color: var(--or-dim); font-size: .9rem; }
+.or-role { font-style: normal; color: var(--or-teal); border: 1px solid var(--or-teal); padding: 0 .35rem; border-radius: 2px; font-size: .75rem; text-transform: uppercase; }
+.or-cartbtn { position: relative; display: grid; place-items: center; width: 42px; height: 38px; background: var(--or-panel2); color: var(--or-ink); border: 1px solid var(--or-line); border-radius: 2px; cursor: pointer; }
+.or-cartbtn:hover { border-color: var(--or-teal); color: var(--or-teal); }
+.or-cartbtn b { position: absolute; top: -7px; right: -7px; min-width: 20px; padding: 0 5px; background: var(--or-cherry); color: #fff; font: 700 12px/20px "JetBrains Mono", monospace; border-radius: 2px; }
+.or-cartbtn.bump { animation: or-bump .35s ease-out; }
+@keyframes or-bump { 40% { transform: scale(1.18); } }
+
+.or-top .or-btn { display: inline-block; padding: .4rem .9rem; background: none; color: var(--or-dim); border: 1px solid var(--or-line); border-radius: 2px; font: 600 .9rem "Rajdhani", sans-serif; text-transform: uppercase; letter-spacing: .08em; cursor: pointer; }
+.or-top .or-btn:hover { border-color: var(--or-teal); color: var(--or-teal); }
+.or-top .or-nav a, .or-top .or-brand span { font-family: "Rajdhani", sans-serif; text-transform: uppercase; letter-spacing: .08em; }
+/* On the officers' Stock page the side pull-out starts under the bar */
+.or-officer .or-top { position: sticky; top: 0; z-index: 60; height: 57px; box-sizing: border-box; }
+.or-officer .dock { top: 57px; }
