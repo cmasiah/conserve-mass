@@ -241,7 +241,9 @@
 .ore-hud .dock[data-pane^="cherry"] input[type="checkbox"] { accent-color: var(--amber); }
 
 /* Cherry tabs and buttons are solid: nothing behind them shows through, hovered or pressed */
-.ore-hud .dock .dock-tab, .ore-hud .dock .dock-tab:hover, .ore-hud .dock[data-pane^="cherry"] .dock-tab:hover { background: #131519 !important; }
+/* The pull-out's tabs stand out from the page: a warm fill, an amber edge and a soft glow. */
+.ore-hud .dock .dock-tab, .ore-hud .dock[data-pane^="cherry"] .dock-tab { background: #2a2010 !important; color: #ffd591; border-color: var(--amber); box-shadow: 4px 4px 14px rgba(0, 0, 0, .5), 0 0 12px rgba(245, 158, 11, .3); }
+.ore-hud .dock .dock-tab:hover, .ore-hud .dock[data-pane^="cherry"] .dock-tab:hover { background: #3a2c12 !important; color: #fff; box-shadow: 4px 4px 16px rgba(0, 0, 0, .5), 0 0 16px rgba(245, 158, 11, .45); }
 .ore-hud .dock .dock-tab.on, .ore-hud .dock .dock-tab.on:hover { background: var(--amber) !important; color: #141414; }
 .ore-hud .ch-wrap .ore-preset, .ore-hud .ch-bar-top .ore-preset, .ore-hud .ch-find .ore-preset { background: #131519; }
 .ore-hud .ch-wrap .ore-preset:hover, .ore-hud .ch-bar-top .ore-preset:hover, .ore-hud .ch-find .ore-preset:hover { background: #1a1d23; }
@@ -399,3 +401,11 @@
 .ore-hud .ch-h-ln .ch-h-st { min-width: 4.2rem; text-align: right; font-family: "JetBrains Mono", ui-monospace, monospace; }
 .ore-hud .ch-h-foot { display: flex; align-items: center; justify-content: space-between; gap: .5rem; }
 .ore-hud .ch-h-ord.ch-h-by { color: var(--steel); }
+
+/* Orchard Users */
+.ore-hud .ch-users td { vertical-align: middle; padding: .4rem .5rem; }
+.ore-hud .ch-users td img { border-radius: 2px; vertical-align: middle; margin-right: .4rem; }
+.ore-hud .ch-users select { min-width: 11rem; }
+.ore-hud .ch-users select.is-officer { border-color: var(--amber); color: var(--amber); }
+.ore-hud .ch-users-corp { font-size: 1.05rem; }
+.ore-hud .ch-users-save { display: flex; align-items: center; gap: 1rem; margin-top: .8rem; }

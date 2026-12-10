@@ -38,7 +38,8 @@
 </header>
 <div class="ch-bar-top">
   <a href="{{ R }}" class="ore-preset {{ 'active' if tab == 'overview' }}">Overview{% if low %}<span class="ch-n">{{ low | length }}</span>{% endif %}</a>
-  {% if ADMIN %}<a href="/cherry?tab=containers" class="ore-preset {{ 'active' if tab == 'containers' }}">Containers<span class="ch-n">{{ boxes | length }}</span></a>{% endif %}
+  {% if ADMIN %}<a href="/cherry?tab=containers" class="ore-preset {{ 'active' if tab == 'containers' }}">Containers<span class="ch-n">{{ boxes | length }}</span></a>
+  <a href="/cherry?tab=users" class="ore-preset {{ 'active' if tab == 'users' }}" data-tip="Who has signed in to the Orchard page, their roles, and its settings">Orchard Users<span class="ch-n">{{ n_users | default(0) }}</span></a>{% endif %}
   <span class="spacer"></span>
   {% if tab == 'overview' and requests %}<a class="ore-preset small" href="#requests">Requests{% if n_requests %} <span class="ch-n">{{ n_requests }}</span>{% endif %}</a>{% endif %}
   {% if tab == 'overview' %}<button type="button" class="ore-preset small" data-dock="cherry-hist">Recent history <span class="ch-n">{{ history | length }}</span></button>{% endif %}
@@ -176,18 +177,6 @@
         </div>
       {% endfor %}
       </div></div>
-    <div class="dock-card"><h4>Orchard page <span class="ch-i" data-tip="The page corp mates sign in to with EVE and order from. Served alone on its own port.">i</span></h4>
-      {% if not orchard_ready %}<div class="small muted">Off: set ORCHARD_CLIENT_ID, ORCHARD_CLIENT_SECRET and ORCHARD_BASE_URL.</div>{% endif %}
-      <label class="ch-lbl">Corporation <span class="ch-i" data-tip="Only its members can sign in. Type the exact name to change it; empty goes back to the corporation of the character whose contracts are tracked.">i</span></label>
-      <input name="orchard_corp" value="{{ orchard_corp[1] }}" placeholder="Not set: nobody can sign in" aria-label="Corporation" autocomplete="off">
-      <label class="ch-chk"><input type="checkbox" name="orchard_stock" value="1" {{ 'checked' if orchard_stock }}> Members see stock numbers</label>
-      <label class="ch-lbl">Copy sizes <span class="ch-i" data-tip="Runs round up to whole copies. One per line: words in the name = runs per copy. First match wins. Hulls and structures are always 1.">i</span></label>
-      <textarea name="orchard_rules" rows="8" spellcheck="false" aria-label="Copy sizes">{{ orchard_rules }}</textarea>
-      <label class="ch-lbl">People <span class="ch-i" data-tip="Corp mates who have signed in. Officers see stock numbers.">i</span></label>
-      {% for m in orchard_members %}
-      <div class="ch-member"><span>{{ m.name }}</span><select name="orchard_role_{{ m.character_id }}" aria-label="Role of {{ m.name }}">
-        <option value="member" {{ 'selected' if m.role == 'member' }}>Member</option><option value="officer" {{ 'selected' if m.role == 'officer' }}>Officer</option><option value="remove">Remove</option></select></div>
-      {% else %}<div class="small muted">Nobody has signed in yet.</div>{% endfor %}</div>
     <div class="dock-row dock-save"><button class="ore-preset">Save</button></div>
   </form>
 </section>

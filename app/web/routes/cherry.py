@@ -48,14 +48,23 @@ def page_ctx(db: Session, tab: str = "overview", q: str = "") -> dict:
 def page(request: Request, tab: str = "overview", q: str = "", db: Session = Depends(get_db)):
     if tab == "parts":          # old links
         tab = "overview"
+    if tab == "users":
+        from sqlalchemy import func
+        from app.models import OrchardOrder
+        orders = {cid: (int(n), last) for cid, n, last in db.execute(
+            select(OrchardOrder.character_id, func.count(OrchardOrder.id), func.max(OrchardOrder.created_at))
+            .group_by(OrchardOrder.character_id))}
+        return render(request, "cherry_users.html", tab=tab, now=utcnow(), boxes=svc.boxes(db), low=svc.critical(db),
+                      members=orchard.members(db), orders=orders, orchard_rules=orchard.rules_text(db),
+                      orchard_stock=orchard.show_stock(db), orchard_ready=get_settings().orchard_ready,
+                      orchard_corp=orchard.corp(db), orchard_url=get_settings().orchard_root)
     if tab not in TABS:
         tab = "overview"
     ctx = page_ctx(db, tab, q)
     return render(request, "cherry.html", **ctx,
                   chars=list(db.scalars(select(Character).order_by(Character.name))),
                   requests=orchard.requests(db) if tab == "overview" else [], n_requests=orchard.pending_count(db),
-                  orchard_members=orchard.members(db), orchard_rules=orchard.rules_text(db),
-                  orchard_stock=orchard.show_stock(db), orchard_ready=get_settings().orchard_ready,
+                  n_users=len(orchard.members(db)),
                   orchard_corp=orchard.corp(db), orchard_stock_of={it["id"]: it["stock"] for it in orchard.catalogue(db)} if tab == "overview" and orchard.pending_count(db) else {})
 
 
@@ -111,23 +120,46 @@ async def settings(request: Request, db: Session = Depends(get_db)):
     form = await request.form()
     require_csrf(request, str(form.get("csrf", "")))
     svc.save_settings(db, form)
-    if "orchard_rules" in form:
-        orchard.save_rules(db, str(form.get("orchard_rules", "")))
-        svc._put(db, orchard.SHOW_STOCK_KEY, form.get("orchard_stock") == "1")
-        err = await orchard.set_corp(db, str(form.get("orchard_corp", "")))
-        if err:
-            db.commit()
-            flash(request, err, "error")
-            return RedirectResponse("/cherry", status_code=303)
-        for m in orchard.members(db):
-            role = str(form.get(f"orchard_role_{m.character_id}", ""))
-            if role == "remove":
-                orchard.remove_member(db, m.character_id)
-            elif role:
-                orchard.set_role(db, m.character_id, role)
     db.commit()
     flash(request, "Saved.")
     return RedirectResponse("/cherry", status_code=303)
+
+
+USERS = "/cherry?tab=users"
+
+
+@router.post("/orchard-settings")
+async def orchard_settings(request: Request, db: Session = Depends(get_db)):
+    """The Orchard page's own settings (the pull-out on Orchard Users): who may sign in, whether
+    members see stock numbers, and the copy sizes."""
+    form = await request.form()
+    require_csrf(request, str(form.get("csrf", "")))
+    orchard.save_rules(db, str(form.get("orchard_rules", "")))
+    svc._put(db, orchard.SHOW_STOCK_KEY, form.get("orchard_stock") == "1")
+    err = await orchard.set_corp(db, str(form.get("orchard_corp", "")))
+    db.commit()
+    flash(request, err or "Saved.", "error" if err else "ok")
+    return RedirectResponse(USERS, status_code=303)
+
+
+@router.post("/users")
+async def users(request: Request, db: Session = Depends(get_db)):
+    """Orchard Users: each person's role, or take them off the list (they can sign in again
+    while they are still in the corporation, as a member)."""
+    form = await request.form()
+    require_csrf(request, str(form.get("csrf", "")))
+    changed = 0
+    for m in orchard.members(db):
+        role = str(form.get(f"role_{m.character_id}", ""))
+        if role == "remove":
+            orchard.remove_member(db, m.character_id)
+            changed += 1
+        elif role in ("member", "officer") and role != m.role:
+            orchard.set_role(db, m.character_id, role)
+            changed += 1
+    db.commit()
+    flash(request, f"{changed} change{'s' if changed != 1 else ''} saved." if changed else "Nothing changed.")
+    return RedirectResponse(USERS, status_code=303)
 
 
 @router.post("/alerts")
