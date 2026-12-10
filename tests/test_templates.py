@@ -67,7 +67,7 @@ def test_system_page_rollback_list_and_folded_notifications():
         assert btn and (("disabled" in btn.group(1)) == disabled)
         assert 'value="sha-' + "a" * 40 + '"' in html
     # Rate-limit bars: the group, the busiest character and its share of the bucket.
-    assert "How close to CCP's limits" in html and "char-industry" in html
+    assert "Rate limits" in html and "char-industry" in html and "How close to CCP" not in html and "tick: hour peak" not in html
     assert "Pilot Seven" in html and "2 / 150" in html and "lim-peak" in html
     # ESI errors are listed with ESI's own message and what it means.
     assert "Recent ESI errors" in html and "token is expired" in html and "Re-add it" in html

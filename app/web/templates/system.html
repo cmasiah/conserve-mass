@@ -115,60 +115,50 @@
 </section>
 {% endif %}
 
-<h2>ESI</h2>
-{% macro lim_bar(pct, peak=0, label='') -%}
-  <span class="lim-bar {{ 'hot' if pct >= 75 else ('warm' if pct >= 40 else '') }}" data-tip="{{ label }}">
+<h2 data-tip="Rate limits: one token bucket per route group and character (per server IP for public routes). A new answer costs 2, unchanged (304) 1, an error 5. Tokens come back after the window. The app slows down at 10% left; 100 errors a minute from one IP gets it blocked.">ESI</h2>
+{% macro lim_bar(pct, peak=0) -%}
+  <span class="lim-bar {{ 'hot' if pct >= 75 else ('warm' if pct >= 40 else '') }}">
     <span class="lim-fill" style="width: {{ pct | round(1) }}%"></span>
-    {% if peak and peak > pct %}<span class="lim-peak" style="left: {{ peak | round(1) }}%" data-tip="Highest in the last hour: {{ peak | round(0) | int }}%"></span>{% endif %}
+    {% if peak and peak > pct %}<span class="lim-peak" style="left: {{ peak | round(1) }}%"></span>{% endif %}
   </span>
 {%- endmacro %}
 <div class="sys-esi">
-<div class="card esi-limits">
-  <div class="lim-head">
-    <div class="label small muted">How close to CCP's limits</div>
-    <span class="tip info-tip" tabindex="0"><span class="info-dot" aria-label="How the limits work">i</span>
-      <span class="tip-body tip-text tip-left"><span class="tip-head">How ESI limits work</span>
-        <span class="tip-para">Token bucket per route group, per character (per IP when public).</span>
-        <span class="tip-para">Costs: new answer 2 · unchanged (304) 1 · error 5 · CCP error 0. Refills 15 min after spending.</span>
-        <span class="tip-para">Empty = 429s. The app slows at 10% left. 100+ errors a minute from one IP = blocked (420).</span>
-      </span></span>
-  </div>
-  <div class="lim-row">
-    <span class="lim-name">Errors, last minute <span class="muted small">· all routes, per IP</span></span>
+<div class="card esi-col">
+  <div class="esi-hd"><span>Rate limits</span><span></span><span class="num">used / max</span></div>
+  <div class="esi-row" data-tip="Errors in the last minute, all routes, from this server's IP. CCP blocks at 100.">
+    <span class="lim-name"><i class="esi-chev"></i>Errors, last minute</span>
     {{ lim_bar(esi_limits.errors_pct) }}
-    <span class="lim-num small">{{ esi_limits.errors_min }} / 100</span>
+    <span class="lim-num">{{ esi_limits.errors_min }} / 100</span>
   </div>
   {% for g in esi_limits.groups %}{% set top = g.buckets[0] %}
   <details class="lim-group">
-    <summary class="lim-row">
-      <span class="lim-name">{{ g.families | join(', ') }} <span class="muted small mono">{{ g.group }}</span></span>
-      {{ lim_bar(g.worst_pct, g.peak_pct, 'Busiest character, last ' ~ g.window_label) }}
-      <span class="lim-num small">{{ top.used }} / {{ g.max }} <span class="muted">per {{ g.window_label }}{% if g.buckets | length > 1 %} · busiest of {{ g.buckets | length }}{% endif %}</span></span>
+    <summary class="esi-row" data-tip="{{ g.group }} · per {{ g.window_label }}{{ ' · busiest of ' ~ (g.buckets | length) ~ ' characters' if g.buckets | length > 1 }}{{ ' · hour peak ' ~ (g.peak_pct | round(0) | int) ~ '%' if g.peak_pct > g.worst_pct }}">
+      <span class="lim-name"><i class="esi-chev"></i>{{ g.label }}</span>
+      {{ lim_bar(g.worst_pct, g.peak_pct) }}
+      <span class="lim-num">{{ top.used }} / {{ g.max }}</span>
     </summary>
     {% for b in g.buckets %}
-      <div class="lim-row sub">
-        <span class="lim-name small">{{ char_names.get(b.who) or ('Public (this server\'s IP)' if not b.who else b.who) }}</span>
+      <div class="esi-row sub" data-tip="{{ b.calls }} call{{ 's' if b.calls != 1 }} in the window">
+        <span class="lim-name">{{ char_names.get(b.who) or ('Public (server IP)' if not b.who else b.who) }}</span>
         {{ lim_bar(b.pct, b.peak_pct) }}
-        <span class="lim-num small">{{ b.used }} / {{ g.max }} <span class="muted">· {{ b.calls }} call{{ 's' if b.calls != 1 }}</span></span>
+        <span class="lim-num">{{ b.used }} / {{ g.max }}</span>
       </div>
     {% endfor %}
   </details>
   {% else %}
-  <div class="small muted">No limited calls yet</div>
+  <div class="esi-row"><span class="lim-name muted">No limited calls yet</span></div>
   {% endfor %}
-  <div class="small muted lim-foot" data-tip="Bar: tokens spent in the current window by the busiest character. Tick: the highest it reached in the last hour.">Bar: tokens in use · tick: hour peak</div>
 </div>
-<div class="card esi-feeds">
-  <div class="label small muted">Calls by feed, last hour</div>
+<div class="card esi-col">
+  <div class="esi-hd"><span>Calls, last hour</span><span></span><span class="num">calls</span></div>
   {% set top_n = (esi_usage.rows | map(attribute='total') | max) if esi_usage.rows else 1 %}
-  <table class="compact small" data-nosort>
-    {% for r in esi_usage.rows %}
-      <tr><td>{{ r.family }}</td>
-        <td class="feed-bar" data-tip="{{ r.total }} calls · {{ r.cached or 0 }} unchanged (304) · {{ r.error or 0 }} errors"><span style="width: {{ (100 * r.total / top_n) | round(1) }}%"><i style="width: {{ (100 * (r.cached or 0) / r.total) | round(1) if r.total else 0 }}%"></i></span></td>
-        <td class="num">{{ r.total }}</td>
-        <td class="num {{ 'bad-text' if r.error else 'muted' }}">{{ r.error ~ ' err' if r.error else '' }}</td></tr>
-    {% else %}<tr><td class="muted">No ESI calls since the app started.</td></tr>{% endfor %}
-  </table>
+  {% for r in esi_usage.rows %}
+    <div class="esi-row" data-tip="{{ r.total }} calls · {{ r.cached or 0 }} unchanged (304) · {{ r.error or 0 }} errors">
+      <span class="lim-name">{{ r.family }}</span>
+      <span class="feed-bar"><span style="width: {{ (100 * r.total / top_n) | round(1) }}%"><i style="width: {{ (100 * (r.cached or 0) / r.total) | round(1) if r.total else 0 }}%"></i></span></span>
+      <span class="lim-num">{{ r.total }}{% if r.error %} <b class="bad-text">{{ r.error }} err</b>{% endif %}</span>
+    </div>
+  {% else %}<div class="esi-row"><span class="lim-name muted">No ESI calls since the app started.</span></div>{% endfor %}
 </div>
 </div>
 

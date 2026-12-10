@@ -322,15 +322,10 @@ tbody.grp.open .grp-row td { background: var(--panel-2); }
 .sys-tile .st-s { font-size: 12px; display: flex; flex-wrap: wrap; gap: 4px 6px; align-items: center; }
 .sys-tile .st-a { margin-top: auto; padding-top: 6px; display: flex; gap: 8px; align-items: center; flex-wrap: wrap; font-size: 12px; }
 .builds tr.current td { background: rgba(63,185,80,.06); } .builds tr.newer td { background: rgba(232,160,60,.06); }
-.sys-esi { display: grid; grid-template-columns: minmax(0, 3fr) minmax(260px, 2fr); gap: 12px; align-items: start; margin-bottom: 14px; }
+.sys-esi { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 12px; align-items: start; margin-bottom: 14px; }
 .sys-esi > .card { margin: 0; }
 @media (max-width: 1000px) { .sys-esi { grid-template-columns: 1fr; } }
-.esi-feeds td.feed-bar { width: 40%; }
-.hud .esi-feeds td { font-family: inherit; font-size: .82rem; padding: .3rem .5rem; }
-.hud .esi-feeds td.num { font-family: ui-monospace, "SF Mono", Menlo, Consolas, monospace; }
 .hud .esi-fails td { font-size: .82rem; }
-.esi-feeds td.feed-bar > span { display: block; height: 6px; border-radius: 1px; background: rgba(79,179,217,.6); overflow: hidden; }
-.esi-feeds td.feed-bar > span > i { display: block; height: 100%; background: rgba(79,179,217,.28); }
 
 /* Bulk link page */
 .onboard-next { margin: 16px 0; display: flex; flex-wrap: wrap; align-items: center; gap: 14px; }
@@ -467,26 +462,29 @@ td.held .tip-row { grid-template-columns: 1fr auto 50px; white-space: normal; }
 .clip-src { position: absolute; left: -9999px; width: 1px; height: 1px; opacity: 0; }
 
 /* System › ESI usage: how close each rate-limit bucket is to its cap */
-.esi-limits { margin: 12px 0; }
-.lim-head { display: flex; align-items: center; gap: 6px; margin-bottom: 6px; }
-.lim-row { display: grid; grid-template-columns: minmax(150px, 1.2fr) minmax(100px, 1fr) minmax(130px, auto);
-  align-items: center; gap: 12px; padding: 6px 0; }
-.lim-group { border-top: 1px solid var(--line); }
+/* ESI: two lists that share one row shape (name · bar · number), so every bar lines up. */
+.sys-esi > .card.esi-col { padding: 6px 14px 8px; }
+.esi-hd, .esi-row { display: grid; grid-template-columns: minmax(0, 1fr) minmax(90px, 38%) 92px; gap: 12px; align-items: center; }
+.esi-hd { height: 28px; font-size: 11px; letter-spacing: .12em; text-transform: uppercase; color: var(--muted); border-bottom: 1px solid var(--line); }
+.esi-row { height: 30px; border-bottom: 1px solid rgba(255, 255, 255, .05); font-size: 13px; }
+.lim-group:last-child > summary, .esi-col > .esi-row:last-child { border-bottom: 0; }
 .lim-group > summary { cursor: pointer; list-style: none; }
 .lim-group > summary::-webkit-details-marker { display: none; }
-.lim-group > summary .lim-name::before { content: "▸ "; color: var(--muted); }
-.lim-group[open] > summary .lim-name::before { content: "▾ "; }
-.lim-row.sub { padding: 3px 0; }
-.lim-row.sub .lim-name { padding-left: 18px; }
-@media (max-width: 900px) { .lim-row { grid-template-columns: 1fr; gap: 4px; } .lim-num { text-align: left; } }
+.esi-chev { display: inline-block; width: 14px; color: var(--muted); font-style: normal; }
+.lim-group > summary .esi-chev::before { content: "▸"; }
+.lim-group[open] > summary .esi-chev::before { content: "▾"; }
+.esi-row.sub { height: 26px; font-size: 12px; color: var(--muted); }
+.esi-row.sub .lim-name { padding-left: 14px; }
 .lim-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.lim-num { text-align: right; white-space: nowrap; font-variant-numeric: tabular-nums; }
-.lim-bar { position: relative; display: block; height: 9px; background: var(--panel-2); border-radius: 5px; }
-.lim-fill { position: absolute; inset: 0 auto 0 0; background: var(--ok); border-radius: 5px; min-width: 2px; }
+.lim-num { text-align: right; white-space: nowrap; font: 12.5px ui-monospace, "SF Mono", Menlo, Consolas, monospace; }
+.lim-num b { font-weight: 400; margin-left: 4px; }
+.lim-bar, .feed-bar { position: relative; display: block; height: 6px; background: var(--panel-2); border-radius: 1px; }
+.lim-fill { position: absolute; inset: 0 auto 0 0; background: var(--ok); border-radius: 1px; min-width: 2px; }
 .lim-bar.warm .lim-fill { background: var(--warn); }
 .lim-bar.hot .lim-fill { background: var(--bad); }
-.lim-peak { position: absolute; top: -3px; bottom: -3px; width: 2px; background: var(--text); opacity: .7; border-radius: 1px; }
-.lim-foot { margin-top: 8px; }
+.lim-peak { position: absolute; top: -3px; bottom: -3px; width: 2px; background: var(--text); opacity: .7; }
+.feed-bar > span { display: block; height: 100%; background: rgba(79,179,217,.6); border-radius: 1px; overflow: hidden; }
+.feed-bar > span > i { display: block; height: 100%; background: rgba(79,179,217,.28); }
 
 /* Slots: remote job range (📡 25j) next to a slot count */
 .slotcell .nums { display: flex; align-items: baseline; gap: 4px; }
