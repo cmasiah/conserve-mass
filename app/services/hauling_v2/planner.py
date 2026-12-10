@@ -479,7 +479,7 @@ class Planner:
     def _wave(self, remaining: float, max_hulls: int, ranked: list[Pilot]) -> dict[int, float]:
         """The hulls for the next trip to a pickup and what each carries: as many as the
         volume needs (up to the limit), cheapest first. When this trip clears the pickup the
-        load is shared evenly, so each hull keeps as many economizers as it can."""
+        load is shared the way that burns the least fuel (see _cheapest_split)."""
         chosen, room = [], 0.0
         for p in ranked[:max_hulls]:
             chosen.append(p)
@@ -487,9 +487,9 @@ class Planner:
             if room >= remaining - 1e-6:
                 break
         if room >= remaining - 1e-6:
-            even = remaining / len(chosen)
-            if all(even <= p.hold + 1e-6 for p in chosen):
-                return {p.id: even for p in chosen}
+            split = self._cheapest_split(remaining, chosen)
+            if split:
+                return split
         loads, left = {}, remaining
         for p in chosen:
             take = min(p.hold, left)
@@ -497,6 +497,35 @@ class Planner:
                 loads[p.id] = take
                 left -= take
         return loads
+
+    def _cheapest_split(self, m3: float, hulls: list[Pilot]) -> dict[int, float] | None:
+        """A pickup's last trip shared between these hulls so the loaded jump burns the least
+        fuel. Every fit is tried (0 to 3 ORE expanders a hull, the rest economizers): the
+        cheapest set of fits that holds it all wins, then the fewest expanders to swap in, and
+        the load is spread as evenly as those fits allow. Two hulls with 2 expanders each can
+        beat one full hull and one part-loaded, and the other way round: it depends on the volume."""
+        if any(not p.limits for p in hulls):
+            even = m3 / len(hulls)
+            return {p.id: even for p in hulls} if all(even <= p.hold + 1e-6 for p in hulls) else None
+        best = None
+        for fits in itertools.product(*(range(len(p.limits)) for p in hulls)):    # fits[i] = expanders on hull i
+            caps = [p.limits[k] for p, k in zip(hulls, fits)]
+            if sum(caps) < m3 - 1e-6:
+                continue
+            fuel = sum(p.per_ly(len(p.limits) - 1 - k) * self.prices.get(p.fuel_type or 0, FALLBACK_ISOTOPE_ISK)
+                       for p, k in zip(hulls, fits))
+            key = (round(fuel, 6), sum(fits), max(fits) - min(fits))
+            if best is None or key < best[0]:
+                best = (key, caps)
+        if best is None:
+            return None
+        loads, left = {}, m3                       # as even as the chosen fits allow: smallest hold first
+        order = sorted(zip(hulls, best[1]), key=lambda pc: pc[1])
+        for i, (p, cap) in enumerate(order):
+            take = min(cap, left / (len(order) - i))
+            loads[p.id] = take
+            left -= take
+        return {p.id: loads[p.id] for p in hulls}
 
     def _crew(self, stops: list[Stop], limit: int) -> list[Pilot]:
         """The hulls this job flies with, cheapest first: as many as its biggest pickup needs

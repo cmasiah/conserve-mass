@@ -8,33 +8,37 @@
 set -euo pipefail
 
 cd "$(dirname "$0")"
-# The container may have been renamed (Docker tab: Edit > Name): find the one running our image.
-# Set CMASS_CONTAINER to pick one by name when there are several.
-find_container() {
-    docker ps -a --format '{{.Names}} {{.Image}}' 2>/dev/null \
-        | awk '$2 ~ /^ghcr\.io\/cmasiah\/conserve-mass(:|$)/ {print $1}'
+# The container may have been renamed (Docker tab: Edit > Name): find the one made from our image.
+# Asked of each container itself: `docker ps` shows a bare image id once a newer image has been
+# pulled, so its Image column can't be trusted. Set CMASS_CONTAINER to pick one by name.
+find_container() {   # $1 = "-a" for stopped ones too
+    for n in $(docker ps $1 --format '{{.Names}}' 2>/dev/null); do
+        case "$(docker inspect --format '{{.Config.Image}}' "$n" 2>/dev/null)" in
+            ghcr.io/cmasiah/conserve-mass|ghcr.io/cmasiah/conserve-mass:*) echo "$n" ;;
+        esac
+    done
 }
 CONTAINER=${CMASS_CONTAINER:-}
 if [ -z "$CONTAINER" ]; then
-    found=$(find_container)
+    found=$(find_container)                                  # the running one, if there is exactly one
+    [ "$(printf '%s\n' "$found" | grep -c .)" = 1 ] || found=$(find_container -a)
     if [ "$(printf '%s\n' "$found" | grep -c .)" = 1 ]; then CONTAINER=$found; else CONTAINER=conserve-mass; fi
 fi
 
-# Two ways to run it on Unraid: Docker Compose (this folder), or a Docker-tab template
-# (my-<container name>.xml, edited with the container's Edit button). A template container has
-# no compose label; its channel is the tag on the template's Repository line.
-TEMPLATE=/boot/config/plugins/dockerMan/templates-user/my-$CONTAINER.xml
+# Two ways to run it on Unraid: Docker Compose (this folder), or a Docker-tab container (edited
+# with its Edit button, updated by Unraid's own updater). A Docker-tab container has no compose
+# label; its channel is the tag of the image it was made from.
 UPDATE_CONTAINER=/usr/local/emhttp/plugins/dynamix.docker.manager/scripts/update_container
 MODE=compose
 if docker inspect "$CONTAINER" >/dev/null 2>&1 \
    && [ -z "$(docker inspect --format '{{index .Config.Labels "com.docker.compose.project"}}' "$CONTAINER" 2>/dev/null)" ] \
-   && [ -f "$TEMPLATE" ]; then
+   && { [ -x "$UPDATE_CONTAINER" ] || ls /boot/config/plugins/dockerMan/templates-user/my-*.xml >/dev/null 2>&1; }; then
     MODE=template
 fi
 
 if [ "$MODE" = template ]; then
-    # Channel from the template: ghcr.io/cmasiah/conserve-mass:beta -> beta
-    TAG=$(grep -oE '<Repository>[^<]*' "$TEMPLATE" | head -1 | sed 's/<Repository>//' | awk -F: 'NF>1{print $NF}' | tr -d ' \r')
+    # Channel from the container: ghcr.io/cmasiah/conserve-mass:beta -> beta
+    TAG=$(docker inspect --format '{{.Config.Image}}' "$CONTAINER" | awk -F: 'NF>1{print $NF}' | tr -d ' \r')
 else
     # Channel from the local .env: CMASS_IMAGE_TAG=latest (stable, main) or beta (beta branch).
     TAG=$(grep -E '^[[:space:]]*CMASS_IMAGE_TAG=' .env 2>/dev/null | tail -1 | cut -d= -f2- \
@@ -42,7 +46,7 @@ else
 fi
 TAG=${TAG:-latest}
 if [ "$MODE" = compose ] && [ -z "${CMASS_CONTAINER:-}" ]; then
-    other=$(find_container | grep -vx "$CONTAINER" || true)
+    other=$(find_container -a | grep -vx "$CONTAINER" || true)
     if [ -n "$other" ]; then
         echo "!! Found a container using this image under another name: $(echo $other)."
         echo "   Running compose would start a second copy. Set CMASS_CONTAINER=<name> and run again,"

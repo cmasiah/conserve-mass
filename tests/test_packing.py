@@ -58,3 +58,30 @@ def test_hull_loads_plan_the_whole_job_ahead_and_show_in_the_drawer(center, monk
     assert units == {"Prowler": 16, "Sabre": 18, "Vargur": 10, "Widow": 6}
     card = board.card(db, f"job:{job.id}")
     assert card["hulls"]["holds"] and any(r["m3"] > 0 for r in card["cargo"]["rows"])   # volumes known now
+
+
+def test_hull_loads_of_small_items_read_the_same_as_the_flight_manifest(center, monkeypatch):
+    """515,000 m³ of small items, two hulls: the manifest flies 257,500 m³ each on 2 ORE expanders
+    (cheaper than one full hull and one part-loaded), and the Hull loads tab says the same."""
+    from app.models import Contract, ContractItem
+    from app.services import jump
+    from app.services.bulk_plan import VOLUMES_KEY
+    from app.services.hauling_v2 import fleet
+    from tests.test_hauling_v2_planner import _pilot
+    db, job = center
+    monkeypatch.setattr(fleet, "detect", lambda db, s=None: [_pilot("Lucretia", 1), _pilot("Nyxx", 2)])
+    jump._set_json(db, VOLUMES_KEY, {"9": 1.0})
+    db.get(Contract, 6).volume_m3 = 0.0
+    db.get(Contract, 7).volume_m3 = 515_000.0
+    db.add(ContractItem(record_id=90, contract_id=7, type_id=9, quantity=515_000, is_included=True))
+    db.commit()
+    run = board.plan_selection(db, [job.id], [])
+    flown = [(round(m3), st["expanders"].get(name, 0)) for st in run["steps"] if st["kind"] == "load"
+             for name, m3 in st["m3"].items()]
+    assert flown == [(257_500, 2), (257_500, 2)] and not run["errors"]
+    h = board.card(db, f"job:{job.id}")["hulls"]
+    assert h["as_flown"] and [(round(x["m3"]), x["ore"]) for x in h["holds"]] == flown
+    assert all(x["m3"] <= x["capacity"] + 1 for x in h["holds"])
+    from app.web.templating import templates
+    html = templates.get_template("partials/hv2_hulls.html").render(H=h)
+    assert html.count("ORE REFIT · 2") == 2 and "split for the least fuel" in html

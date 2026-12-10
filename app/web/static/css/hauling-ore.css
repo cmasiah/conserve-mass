@@ -471,3 +471,6 @@
 /* Sync Now in a page header: the same size as the small buttons beside it */
 .ore-hud .hv-head-r .sync-fill { padding: .3rem .7rem; font-size: .85rem; font-weight: 600; line-height: inherit; border-radius: 2px; font-family: "Rajdhani", "Arial Narrow", sans-serif; text-transform: uppercase; letter-spacing: .08em; }
 .ore-hud .hv-head-r { align-items: center; }
+/* Hull loads read from the plan: the fit each load flies with */
+.ore-hud .hv-hold-items i.hv-hp-fit { color: var(--steel); text-transform: uppercase; letter-spacing: .06em; font-size: .72rem; cursor: default; }
+.ore-hud .hv-hold-items i.hv-hp-fit.ore { border-color: var(--amber); color: var(--amber); }
