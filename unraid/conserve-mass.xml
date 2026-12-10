@@ -1,7 +1,10 @@
 <?xml version="1.0"?>
-<!-- Unraid Docker template. Copy to /boot/config/plugins/dockerMan/templates-user/my-conserve-mass.xml
-     (image is published to GHCR by GitHub Actions).
-     Set Network to your reverse proxy's custom bridge if you use one. -->
+<!-- Unraid Docker template: the container gets the Docker tab's Edit page (ports, paths,
+     variables, network) and its Update menu. Copy to
+     /boot/config/plugins/dockerMan/templates-user/my-conserve-mass.xml, then Docker > Add Container >
+     Template: conserve-mass. Repository tag = release channel (:latest stable, :beta beta).
+     Set Network to your reverse proxy's custom network if you use one. App settings stay in
+     /mnt/user/appdata/conserve-mass/.env (read with env-file below). -->
 <Container version="2">
   <Name>conserve-mass</Name>
   <Repository>ghcr.io/cmasiah/conserve-mass:latest</Repository>
@@ -12,7 +15,7 @@
   <Privileged>false</Privileged>
   <Support/>
   <Project/>
-  <Overview>Conserve Mass Ops: EVE Online corp courier contract tracker with Discord DM alerts.</Overview>
+  <Overview>Conserve Mass Ops: EVE Online corp tools (hauling, jump planning, industry, assets, Cherry Orchard) with Discord alerts. App settings live in /mnt/user/appdata/conserve-mass/.env.</Overview>
   <Category>Tools:</Category>
   <WebUI>http://[IP]:[PORT:8000]/</WebUI>
   <Icon>https://raw.githubusercontent.com/cmasiah/conserve-mass/main/unraid/icon.png</Icon>

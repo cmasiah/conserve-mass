@@ -69,7 +69,21 @@ cp docker-compose.override.example.yml docker-compose.override.yml # set your ne
 nano .env; nano docker-compose.override.yml
 bash update.sh
 ```
-Using the Unraid Docker tab instead? Copy `unraid/conserve-mass.xml` to `/boot/config/plugins/dockerMan/templates-user/`.
+### Or: from the Unraid Docker tab (editable, with Unraid's Update)
+
+Run as a Docker-tab container and Unraid gives it the usual **Edit** page (ports, paths, variables, network) and its **Update** menu entry. App settings stay in `/mnt/user/appdata/conserve-mass/.env` either way, and so does the database, so switching keeps everything.
+
+```bash
+# 1. Stop the Compose version (keeps appdata)
+cd /mnt/user/appdata/conserve-mass-src && docker compose down
+# 2. Put the template where Unraid looks for yours
+curl -fsSL https://raw.githubusercontent.com/cmasiah/conserve-mass/main/unraid/conserve-mass.xml \
+  -o /boot/config/plugins/dockerMan/templates-user/my-conserve-mass.xml
+```
+3. **Docker → Add Container → Template:** pick **conserve-mass** (under User templates).
+4. Set **Repository** to `ghcr.io/cmasiah/conserve-mass:beta` for the beta channel (`:latest` is stable), **Network Type** to your proxy's network, and the ports (8000 for the app, 3001 for the Orchard). **Apply.**
+
+From then on: change anything with **Edit**, update with the container's **Update** entry (it appears when a new image is published), and the app's **Update now** button keeps working (the updater script sees the Docker-tab container and uses Unraid's own updater). To go back to a build, Edit and set Repository to its tag (`sha-<commit>` or a version).
 
 The compose file sets Unraid labels, so the Docker tab shows the app's icon and a **WebUI** entry in the container's menu. To make WebUI open your proxy hostname instead of `IP:port`, set the `net.unraid.docker.webui` label in your `docker-compose.override.yml` (see the example file).
 

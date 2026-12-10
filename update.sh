@@ -10,16 +10,39 @@ set -euo pipefail
 cd "$(dirname "$0")"
 CONTAINER=conserve-mass
 
-# Channel from the local .env: CMASS_IMAGE_TAG=latest (stable, main) or beta (beta branch).
-TAG=$(grep -E '^[[:space:]]*CMASS_IMAGE_TAG=' .env 2>/dev/null | tail -1 | cut -d= -f2- \
-      | tr -d "\"' \r" || true)
+# Two ways to run it on Unraid: Docker Compose (this folder), or a Docker-tab template
+# (my-conserve-mass.xml, edited with the container's Edit button). A template container has
+# no compose label; its channel is the tag on the template's Repository line.
+TEMPLATE=/boot/config/plugins/dockerMan/templates-user/my-conserve-mass.xml
+UPDATE_CONTAINER=/usr/local/emhttp/plugins/dynamix.docker.manager/scripts/update_container
+MODE=compose
+if docker inspect "$CONTAINER" >/dev/null 2>&1 \
+   && [ -z "$(docker inspect --format '{{index .Config.Labels "com.docker.compose.project"}}' "$CONTAINER" 2>/dev/null)" ] \
+   && [ -f "$TEMPLATE" ]; then
+    MODE=template
+fi
+
+if [ "$MODE" = template ]; then
+    # Channel from the template: ghcr.io/cmasiah/conserve-mass:beta -> beta
+    TAG=$(grep -oE '<Repository>[^<]*' "$TEMPLATE" | head -1 | sed 's/<Repository>//' | awk -F: 'NF>1{print $NF}' | tr -d ' \r')
+else
+    # Channel from the local .env: CMASS_IMAGE_TAG=latest (stable, main) or beta (beta branch).
+    TAG=$(grep -E '^[[:space:]]*CMASS_IMAGE_TAG=' .env 2>/dev/null | tail -1 | cut -d= -f2- \
+          | tr -d "\"' \r" || true)
+fi
 TAG=${TAG:-latest}
+echo "==> Running as: $MODE"
 case "$TAG" in
     beta) BRANCH=beta ;;
     *)    BRANCH=main ;;
 esac
 echo "==> Channel: $TAG (scripts from the $BRANCH branch)"
 PIN=${1:-}
+if [ -n "$PIN" ] && [ "$MODE" = template ]; then
+    echo "!! A Docker-tab container switches builds from its Edit page: set Repository to"
+    echo "   ghcr.io/cmasiah/conserve-mass:$PIN and press Apply."
+    exit 2
+fi
 if [ -n "$PIN" ]; then
     if ! [[ "$PIN" =~ ^(sha-[0-9a-f]{40}|[0-9]+\.[0-9]+\.[0-9]+)$ ]]; then
         echo "!! Not an image tag this script will switch to: $PIN"; exit 2
@@ -41,13 +64,13 @@ for pair in docker-compose.yml:docker-compose.yml update.sh:update.sh \
 done
 
 # Local, never-committed settings (see deploy.env.example / docker-compose.override.example.yml)
-[ -f .env ] || echo "!! No local .env in $(pwd): using defaults (port 8000, TZ UTC). See deploy.env.example."
-[ -f docker-compose.override.yml ] || echo "!! No docker-compose.override.yml: not joined to a proxy network. See docker-compose.override.example.yml."
+[ "$MODE" = template ] || [ -f .env ] || echo "!! No local .env in $(pwd): using defaults (port 8000, TZ UTC). See deploy.env.example."
+[ "$MODE" = template ] || [ -f docker-compose.override.yml ] || echo "!! No docker-compose.override.yml: not joined to a proxy network. See docker-compose.override.example.yml."
 
 old_id=$(docker inspect --format '{{.Image}}' "$CONTAINER" 2>/dev/null || true)
 
 echo "==> Pulling $IMAGE"
-docker compose pull
+if [ "$MODE" = template ]; then docker pull "$IMAGE"; else docker compose pull; fi
 new_id=$(docker image inspect --format '{{.Id}}' "$IMAGE")
 
 if [ -n "$old_id" ] && [ "$old_id" = "$new_id" ] \
@@ -57,7 +80,15 @@ if [ -n "$old_id" ] && [ "$old_id" = "$new_id" ] \
 fi
 
 echo "==> Restarting"
-docker compose up -d
+if [ "$MODE" = template ]; then
+    # Unraid's own updater: recreates the container from its template, as the Docker tab does.
+    if [ ! -x "$UPDATE_CONTAINER" ]; then
+        echo "!! Unraid's container updater wasn't found: update it from the Docker tab instead."; exit 1
+    fi
+    "$UPDATE_CONTAINER" "$CONTAINER"
+else
+    docker compose up -d
+fi
 
 echo "==> Waiting for the app to report healthy (up to 3 minutes)"
 healthy=0
@@ -78,6 +109,11 @@ fi
 
 echo "!! The new version did not start. Last log lines:"
 docker logs --tail 40 "$CONTAINER" 2>&1 || true
+if [ "$MODE" = template ]; then
+    echo "!! Not rolled back by itself in Docker-tab mode. To go back: Edit the container, set Repository"
+    echo "   to the previous build's tag (sha-<commit> or a version) and press Apply."
+    exit 1
+fi
 if [ -n "$old_id" ] && [ "$old_id" != "$new_id" ]; then
     echo "==> Rolling back to the previous image"
     docker tag "$old_id" "$IMAGE"
