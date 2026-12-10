@@ -15,6 +15,12 @@
   {% if card.who.discount %}<i class="hv-pill">−{{ '{:.0f}'.format(card.who.discount * 100) }}%</i>{% endif %}
   {% if card.who.group_name %}<i class="hv-pill">{{ card.who.group_name }}</i>{% endif %}{% endif %}
 </div>
+{% if card.who and card.strip %}{% set T = {'initiative': 'Initiative rates', 'cherry': 'Cherry rates', 'outside': 'Outside rates'} %}
+<div class="hv-basis" data-tip="{% if card.who.tier == 'cherry' %}Cherry rates: fixed prices between home and each hub (either way) on couriers. Other routes use the formula.{% elif card.who.tier == 'outside' %}Not in an alliance served and not linked to Cherry. To give an alt corp Cherry rates, put it in a customer group with the Cherry corp (Setup › Customers), or set that group's tier.{% else %}Alliance member: the formula (competitor less the undercut, never under fuel plus minimum profit).{% endif %}{{ '
+Trusted only lets their bulk contracts in by themselves; it does not change the price.' if card.who.trusted }}">
+  <span class="k-l">Priced as</span> <b>{{ T.get(card.who.tier, card.who.tier) }}</b>{% if card.who.group_name %} <span class="dim">· group {{ card.who.group_name }}</span>{% else %} <span class="dim">· no customer group</span>{% endif %}
+</div>
+{% endif %}
 {% if card.strip %}{% set q = card.strip %}
 <section class="hv-quote">
   <div class="hv-price"><span class="k-l">{{ 'Paid' if q.paid else 'Quote' }}</span><span class="k-v">{{ '{:,.0f}'.format(q.paid or q.you) }}</span><span class="hv-per num">{{ (q.paid_m3 or q.you_m3) | per_m3 }}</span>

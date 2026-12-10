@@ -381,9 +381,22 @@
 .ore-hud .hv-frt-row .dim { font-size: .85rem; }
 .ore-hud .hv-frt table { margin-top: 6px; }
 .ore-hud .hv-frt tr.dim td { color: var(--steel); font-style: italic; }
-/* How many ORE Expanded Cargoholds a hull fits for this load: one colour per count */
-.ore-hud .hv-pill-ore1 { border-color: #4ade80; color: #86efac; background: rgba(74, 222, 128, .1); }
-.ore-hud .hv-pill-ore2 { border-color: #fbbf24; color: #fcd34d; background: rgba(251, 191, 36, .12); }
-.ore-hud .hv-pill-ore3 { border-color: #f472b6; color: #f9a8d4; background: rgba(244, 114, 182, .14); }
+/* How many ORE Expanded Cargoholds a hull fits for this load: amber, deeper with each one */
+.ore-hud .hv-pill-ore1 { border-color: rgba(232, 160, 60, .45); color: rgba(240, 190, 120, .8); background: rgba(232, 160, 60, .05); }
+.ore-hud .hv-pill-ore2 { border-color: rgba(232, 160, 60, .75); color: #f0b45a; background: rgba(232, 160, 60, .12); }
+.ore-hud .hv-pill-ore3 { border-color: #e8a03c; color: #1a1206; background: #e8a03c; font-weight: 700; }
+/* The whole fleet refits the same way: one pill, with a little lift of sparks */
+.ore-hud .hv-sparkle { position: relative; overflow: visible; }
+.ore-hud .hv-sparkle::before, .ore-hud .hv-sparkle::after { content: ""; position: absolute; bottom: 70%; width: 3px; height: 3px;
+  background: #ffd38a; box-shadow: 0 0 6px #ffb84d; opacity: 0; pointer-events: none; animation: hv-spark 2.4s ease-out infinite; }
+.ore-hud .hv-sparkle::before { left: 22%; }
+.ore-hud .hv-sparkle::after { left: 68%; animation-delay: 1.2s; }
+@keyframes hv-spark { 0% { transform: translateY(0) scale(.6); opacity: 0; } 15% { opacity: 1; }
+  100% { transform: translateY(-16px) scale(1); opacity: 0; } }
+@media (prefers-reduced-motion: reduce) { .ore-hud .hv-sparkle::before, .ore-hud .hv-sparkle::after { animation: none; } }
+/* Fatigue holds: the in-game jump timer's teal */
+.ore-hud .hv-pill.hv-pill-hold { border-color: #2dd4bf; color: #5eead4; background: rgba(45, 212, 191, .1); }
 .ore-hud .hv-hull-set { align-items: center; }
 .ore-hud .hv-hull-set > .k-l { margin-right: 4px; }
+.ore-hud .hv-basis { margin: 6px 0; font-size: .82rem; }
+.ore-hud .hv-basis b { color: var(--bone); }

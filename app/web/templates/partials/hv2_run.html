@@ -92,8 +92,14 @@
         <span class="st-v">{{ st.system }}</span>
         <span class="st-m">{% for name, m3 in st.m3.items() %}{{ name }} {{ '{:,.0f}'.format(m3) }} m³{{ ' · ' if not loop.last }}{% endfor %}</span>
         {% if st.badges or st.expanders %}<span class="hv-pills">
-          {% for b in st.badges %}<i class="hv-pill {{ 'hv-pill-econ' if b == 'ECONOMIZERS' else 'hv-pill-refit' }}">{{ b }}</i>{% endfor %}
-          {% for name, k in st.expanders.items() %}<i class="hv-pill hv-pill-ore{{ k }}">{{ name }} · {{ k }} ORE</i>{% endfor %}</span>{% endif %}
+          {#- ORE refit: one pill when every hull loading here fits the same count, else one per hull; amber, deeper with more ORE -#}
+          {% set ex = st.expanders or {} %}{% set ks = ex.values() | unique | list %}
+          {% for b in st.badges if not (ex and b == 'ORE REFIT') %}<i class="hv-pill {{ 'hv-pill-econ' if b == 'ECONOMIZERS' else 'hv-pill-refit' }}">{{ b }}</i>{% endfor %}
+          {% if ex and ks | length == 1 and ex | length == (st.m3 | length) %}
+          <i class="hv-pill hv-pill-ore{{ ks[0] }} hv-sparkle" data-tip="{{ ex.keys() | join(', ') }}: fit {{ ks[0] }} ORE Expanded Cargohold{{ 's' if ks[0] != 1 }} before loading">ORE REFIT · {{ 'FULL FLEET' if ex | length > 1 else (ex.keys() | first) }} · {{ ks[0] }}</i>
+          {% else %}
+          {% for name, k in ex.items() %}<i class="hv-pill hv-pill-ore{{ k }}">ORE REFIT · {{ name }} · {{ k }}</i>{% endfor %}
+          {% endif %}</span>{% endif %}
         {% endif %}
       </div>
     </li>
