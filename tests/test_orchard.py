@@ -241,7 +241,7 @@ def test_officers_get_the_stock_page_and_mark_a_blueprint_unavailable(portal, cl
     r = portal.post("/order", json={"csrf": csrf, "lines": [{"id": 9001, "runs": 400}]})
     assert r.status_code == 400 and "Not available" in r.json()["error"]
     assert "MARKED UNAVAILABLE" in portal.get("/stock/report.txt").text and "Mate One" in cherry.report(db)
-    assert "Genetic Lock Preserver unavailable" in portal.get("/stock").text            # History › Marked by hand
+    assert re.search(r"<b>Genetic Lock Preserver</b> <span class=\"ch-neg\">unavailable", portal.get("/stock").text)   # History › Admin
     # you, on the Cherry page: the same mark, and you can lift it
     admin = client.get("/cherry").text
     assert 'aria-pressed="true"' in admin and "Mate One" in admin
@@ -362,3 +362,15 @@ def test_the_eye_hides_a_blueprint_or_a_whole_category_from_members(portal, clie
     db.expire_all()
     assert "Random Widget" in names()
     assert "savedAdv === null ? false" in client.get("/cherry").text             # you: unchanged
+    # every eye click is kept for History > Admin, with who; the page can show contracts or admin actions only
+    log = orchard.admin_log(db)
+    assert [(e["name"], e["action"]) for e in log][-1] == ("Genetic Lock Preserver", "hidden from members")
+    assert log[0]["action"] == "shown to members" and log[0]["name"].endswith("(category)") and all(e["by"] == "Mate One" for e in log)
+    stock = portal.get("/stock").text
+    assert 'data-hist="contracts"' in stock and 'data-hist="admin"' in stock and "hidden from members" in stock
+    # the officers' page: the orchard behind it, no lone Overview tab, the tools beside the title
+    assert 'class="or-orchard"' in stock and "or-bough" in stock and "fuse.js" in stock
+    assert ">Overview" not in stock and "ch-head-tools" in stock and stock.count('id="rep-open"') == 1
+    mine = client.get("/cherry").text
+    assert ">Overview" in mine and "ch-head-tools" not in mine and mine.count('id="rep-open"') == 1
+    assert "or-sway" in portal.get("/static/orchard/orchard-bar.css").text

@@ -33,19 +33,25 @@
 {% macro eye(key, hidden, what) %}<button type="button" class="ch-eye{{ ' off' if hidden }}" data-hide="{{ key }}" aria-pressed="{{ 'true' if hidden else 'false' }}" aria-label="{{ what }}: {{ 'hidden from members, click to show' if hidden else 'shown to members, click to hide' }}" data-tip="{{ 'Hidden from the members’ page. Click to show' if hidden else 'Shown on the members’ page. Click to hide' }}"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M2 12s3.6-6.5 10-6.5S22 12 22 12s-3.6 6.5-10 6.5S2 12 2 12z"/><circle cx="12" cy="12" r="2.8"/><path class="ch-eye-x" d="M4 4l16 16"/></svg></button>{% endmacro %}
 {% set n_hulls = hulls | sum(attribute='total') %}
 <div class="ore-hud">
-<header class="ore-head">
-  <h1>Cherry Orchard</h1><span class="ore-sub">Blueprint Dispensary</span>
-</header>
-<div class="ch-bar-top">
-  <a href="{{ R }}" class="ore-preset {{ 'active' if tab == 'overview' }}">Overview{% if low %}<span class="ch-n">{{ low | length }}</span>{% endif %}</a>
-  {% if ADMIN %}<a href="/cherry?tab=containers" class="ore-preset {{ 'active' if tab == 'containers' }}">Containers<span class="ch-n">{{ boxes | length }}</span></a>
-  <a href="/cherry?tab=users" class="ore-preset {{ 'active' if tab == 'users' }}" data-tip="Who has signed in to the Orchard page, their roles, and its settings">Orchard Users<span class="ch-n">{{ n_users | default(0) }}</span></a>{% endif %}
-  <span class="spacer"></span>
-  {% if tab == 'overview' and requests %}<a class="ore-preset small" href="#requests">Requests{% if n_requests %} <span class="ch-n">{{ n_requests }}</span>{% endif %}</a>{% endif %}
+{#- Your page: tabs on their own row. The officers' Stock page has one view only, so its
+    History, Report and Export sit beside the title. -#}
+{% macro tools() %}
   {% if tab == 'overview' %}<button type="button" class="ore-preset small" data-dock="cherry-hist">Recent history <span class="ch-n">{{ history | length }}</span></button>{% endif %}
   <button type="button" class="ore-preset small" id="rep-open" data-tip="A stock report to paste into Discord">Report</button>
   <a class="ore-preset small" href="{{ R }}/export.txt" data-tip="Every container as text, a backup you can paste back">Export</a>
-</div>
+{% endmacro %}
+<header class="ore-head{{ ' ch-head-tools' if not ADMIN }}">
+  <h1>Cherry Orchard</h1><span class="ore-sub">Blueprint Dispensary</span>
+  {% if not ADMIN %}<span class="spacer"></span>{{ tools() }}{% endif %}
+</header>
+{% if ADMIN %}<div class="ch-bar-top">
+  <a href="{{ R }}" class="ore-preset {{ 'active' if tab == 'overview' }}">Overview{% if low %}<span class="ch-n">{{ low | length }}</span>{% endif %}</a>
+  <a href="/cherry?tab=containers" class="ore-preset {{ 'active' if tab == 'containers' }}">Containers<span class="ch-n">{{ boxes | length }}</span></a>
+  <a href="/cherry?tab=users" class="ore-preset {{ 'active' if tab == 'users' }}" data-tip="Who has signed in to the Orchard page, their roles, and its settings">Orchard Users<span class="ch-n">{{ n_users | default(0) }}</span></a>
+  <span class="spacer"></span>
+  {% if tab == 'overview' and requests %}<a class="ore-preset small" href="#requests">Requests{% if n_requests %} <span class="ch-n">{{ n_requests }}</span>{% endif %}</a>{% endif %}
+  {{ tools() }}
+</div>{% endif %}
 
 <form method="get" class="ch-find">
   <input type="hidden" name="tab" value="overview">
@@ -214,7 +220,15 @@
 <section class="dock-pane" data-pane-id="cherry-hist">
   <header class="dock-head"><div><span class="dock-kicker">Cherry Orchard</span><div class="dock-title">History{% if history %} <span class="ch-cnt">{{ history | length }}</span>{% endif %}</div></div>
     <button type="button" class="icon-btn dock-x" data-dock-close data-tip="Close">✕</button></header>
-  <div class="dock-scroll ch-set">
+  <div class="dock-scroll ch-set" id="ch-hist">
+  {#- What to show: everything, only the contracts that moved copies, or only what was done by hand. -#}
+  {% set admin_log = admin_log | default([]) %}
+  <div class="ch-h-filter" role="group" aria-label="Show">
+    <button type="button" class="ore-preset small" data-hist="all" aria-pressed="true">All</button>
+    <button type="button" class="ore-preset small" data-hist="contracts" aria-pressed="false" data-tip="Contracts that took copies out of the stock, or brought them back">Contracts <span class="ch-n">{{ history | length }}</span></button>
+    <button type="button" class="ore-preset small" data-hist="admin" aria-pressed="false" data-tip="Done by hand: marked unavailable or available, hidden from or shown to members">Admin <span class="ch-n">{{ admin_log | length }}</span></button>
+  </div>
+  <div data-hist-part="contracts">
   {% if history %}
   {#- One entry per contract: when, who it went to, how many copies, then each blueprint. -#}
   <table class="ore-t ch-hist" data-nosort data-page-size="6">
@@ -229,9 +243,14 @@
     </td></tr>{% endfor %}</tbody>
   </table>
   {% else %}<div class="ore-empty">No contract stock changes yet.</div>{% endif %}
-  {% if mark_log %}<h4 class="ch-marks-h">Marked by hand</h4>
-  <table class="ore-t" data-nosort data-page-size="8"><tbody>{% for m in mark_log %}<tr>
-    <td class="ch-when">{{ m.at | delta(now) }}</td><td class="{{ 'ch-neg' if m.unavailable else 'ch-pos' }}">{{ m.name }} {{ 'unavailable' if m.unavailable else 'available again' }}</td><td class="ch-dim">{{ m.by }}</td></tr>{% endfor %}</tbody></table>{% endif %}
+  </div>
+  <div data-hist-part="admin">
+  <h4 class="ch-marks-h">Admin actions</h4>
+  {% if admin_log %}
+  <table class="ore-t ch-adm" data-nosort data-page-size="8"><tbody>{% for m in admin_log %}<tr>
+    <td class="ch-when">{{ m.at | delta(now) }}</td><td><b>{{ m.name }}</b> <span class="{{ 'ch-neg' if m.off else 'ch-pos' }}">{{ m.action }}</span></td><td class="ch-dim">{{ m.by }}</td></tr>{% endfor %}</tbody></table>
+  {% else %}<div class="ore-empty">Nothing marked or hidden by hand yet.</div>{% endif %}
+  </div>
   </div>
 </section>
 {% endcall %}
@@ -592,6 +611,23 @@
   if (!list) return;
   add.addEventListener('click', function () { list.appendChild(tpl.content.cloneNode(true)); list.lastElementChild.querySelector('input[name=cat_name]').focus(); });
   list.addEventListener('click', function (e) { var b = e.target.closest('[data-cat-del]'); if (b) b.closest('.ch-catset').remove(); });
+})();
+</script>
+<script>
+/* History: All, Contracts only, or Admin actions only. Remembered in this browser. */
+(function () {
+  var box = document.getElementById('ch-hist'); if (!box) return;
+  var KEY = 'cherry.hist';
+  function show(v) {
+    box.querySelectorAll('[data-hist]').forEach(function (b) { var on = b.dataset.hist === v; b.setAttribute('aria-pressed', on); b.classList.toggle('active', on); });
+    box.querySelectorAll('[data-hist-part]').forEach(function (p) { p.hidden = v !== 'all' && p.dataset.histPart !== v; });
+  }
+  var saved = 'all'; try { saved = localStorage.getItem(KEY) || 'all'; } catch (e) {}
+  show(saved === 'contracts' || saved === 'admin' ? saved : 'all');
+  box.addEventListener('click', function (e) {
+    var b = e.target.closest('[data-hist]'); if (!b) return;
+    show(b.dataset.hist); try { localStorage.setItem(KEY, b.dataset.hist); } catch (e2) {}
+  });
 })();
 </script>
 <script src="/static/cherry-dock.js?v={{ ASSET_V }}"></script>

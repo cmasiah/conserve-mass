@@ -11,11 +11,13 @@
   <link rel="icon" href="/static/orchard/logo.png">
 </head>
 <body class="or-officer">
+{% include "partials/orchard_backdrop.html" %}
 {% with here = 'stock' %}{% include "partials/orchard_top.html" %}{% endwith %}
 <main>
   {% if flash %}<div class="flash">{{ flash }}</div>{% endif %}
   {% block content %}{% endblock %}
 </main>
+<script src="/static/orchard/fuse.js?v={{ ASSET_V }}" defer></script>
 <script src="/static/tips.js?v={{ ASSET_V }}" defer></script>
 <script src="/static/ui.js?v={{ ASSET_V }}" defer></script>
 </body>

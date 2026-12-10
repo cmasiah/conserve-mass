@@ -14,11 +14,6 @@ a { color: var(--teal); }
 /* sign-in: centred on a faint orchard (a cherry branch in two corners, leaves drifting down the sides) */
 .or-login { min-height: 100vh; display: grid; place-items: center; overflow-x: hidden;
   background: radial-gradient(ellipse at 50% 38%, #162026 0%, var(--bg) 62%); }
-.or-orchard { position: fixed; inset: 0; z-index: 0; pointer-events: none; }
-.or-orchard canvas { position: absolute; inset: 0; width: 100%; height: 100%; }
-.or-branch { position: absolute; width: min(46vw, 620px); aspect-ratio: 600 / 420; background: url("orchard-branch.svg") no-repeat center / contain; opacity: .07; }
-.or-branch.tl { left: -3vw; top: -2vh; }
-.or-branch.br { right: -3vw; bottom: -3vh; transform: rotate(180deg); }
 .or-gate { position: relative; z-index: 1; width: min(600px, 92vw); text-align: center; padding: 2rem 1.5rem 2.4rem; }
 .or-gate h1 { margin: .2rem 0 1.4rem; font-size: 2.1rem; color: var(--teal); }
 .or-tag { margin: 1.3rem 0 0; color: var(--dim); }

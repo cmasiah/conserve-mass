@@ -409,3 +409,12 @@
 .ore-hud .ch-users select.is-officer { border-color: var(--amber); color: var(--amber); }
 .ore-hud .ch-users-corp { font-size: 1.05rem; }
 .ore-hud .ch-users-save { display: flex; align-items: center; gap: 1rem; margin-top: .8rem; }
+
+/* History: the All / Contracts / Admin switch, and the list of what was done by hand */
+.ore-hud .ch-h-filter { display: flex; gap: .35rem; margin-bottom: .7rem; }
+.ore-hud .ch-adm td { padding: .4rem .5rem; vertical-align: baseline; }
+.ore-hud .ch-adm td:first-child { white-space: nowrap; }
+/* The officers' Stock page: History, Report and Export beside the title */
+.ore-hud .ch-head-tools { align-items: center; gap: .5rem; }
+.ore-hud .ch-head-tools .ore-sub { margin-left: .5rem; }
+.ore-hud .ch-head-tools .spacer { flex: 1; }

@@ -142,6 +142,7 @@ def mark_log(db: Session, days: int = 92) -> list[dict]:
 
 # ------------------------------------------------------------------ what members see
 
+HIDDEN_LOG_KEY, HIDDEN_LOG_MAX = "orchard:hidden_log", 400
 HIDDEN_KEY = "orchard:hidden"    # {"cat:<hull|part>:<label>": bool, "t:<tile id>": bool} set with the eye
 
 
@@ -162,15 +163,47 @@ def item_hidden(ov: dict, tile: int, advanced: bool = False) -> bool:
     return bool(v) if v is not None else bool(advanced)
 
 
-def set_hidden(db: Session, key: str, hidden: bool) -> bool:
-    """The eye on a category ("cat:hull:Dreadnoughts", "cat:part:Structures") or on one blueprint ("t:<id>")."""
+def set_hidden(db: Session, key: str, hidden: bool, by: str = "") -> bool:
+    """The eye on a category ("cat:hull:Dreadnoughts", "cat:part:Structures") or on one blueprint
+    ("t:<id>"). Every click is kept for the History's Admin list, with who."""
     key = key.strip()[:120]
     if not re.match(r"^(cat:(hull|part):.{1,80}|t:\d{1,12})$", key):
         raise ValueError("bad key")
     ov = hidden_choices(db)
     ov[key] = bool(hidden)
     cherry._put(db, HIDDEN_KEY, ov)
+    log = list(cherry._get(db, HIDDEN_LOG_KEY, []) or [])
+    log.append({"at": utcnow().isoformat(), "key": key, "hidden": bool(hidden), "by": (by or "")[:100]})
+    cherry._put(db, HIDDEN_LOG_KEY, log[-HIDDEN_LOG_MAX:])
     return bool(hidden)
+
+
+def admin_log(db: Session, days: int = 92) -> list[dict]:
+    """What you and the officers did by hand, newest first: blueprints marked unavailable or
+    available again, and categories or blueprints hidden from (or shown on) the members' page.
+    [{at, name, action, off, by}]: off = it took something away from members."""
+    from datetime import datetime
+    from app.services.cherry import type_names
+    cutoff = utcnow() - timedelta(days=days)
+    out = [{"at": m["at"], "name": m["name"], "action": "unavailable" if m["unavailable"] else "available again",
+            "off": m["unavailable"], "by": m["by"]} for m in mark_log(db, days)]
+    eyes = []
+    for e in cherry._get(db, HIDDEN_LOG_KEY, []) or []:
+        try:
+            at = datetime.fromisoformat(e["at"])
+        except (KeyError, TypeError, ValueError):
+            continue
+        if at >= cutoff:
+            eyes.append((at, str(e.get("key", "")), bool(e.get("hidden")), str(e.get("by", ""))))
+    names = type_names(db, {int(k[2:]) for _a, k, _h, _b in eyes if k.startswith("t:")})
+    for at, key, hid, by in eyes:
+        if key.startswith("t:"):
+            name = str(names.get(int(key[2:]), key[2:])).replace(" Blueprint", "")
+        else:
+            name = key.split(":", 2)[2] + " (category)"
+        out.append({"at": at, "name": name, "action": "hidden from members" if hid else "shown to members", "off": hid, "by": by})
+    out.sort(key=lambda r: r["at"], reverse=True)
+    return out
 
 
 def visibility(db: Session, hulls: list[dict], groups: list[dict]) -> dict:

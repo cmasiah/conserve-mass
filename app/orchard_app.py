@@ -258,13 +258,13 @@ def stock_contract(request: Request, contract_id: int, _m: OrchardMember = Depen
 
 
 @app.post("/stock/hide")
-async def stock_hide(request: Request, _m: OrchardMember = Depends(officer), db: Session = Depends(get_db)):
+async def stock_hide(request: Request, m: OrchardMember = Depends(officer), db: Session = Depends(get_db)):
     """The eye: a category or one blueprint kept off the members' page (or shown again)."""
     form = await request.form()
     if not form.get("csrf") or form.get("csrf") != request.session.get("csrf"):
         return JSONResponse({"ok": False, "error": "Reload the page and try again."}, status_code=403)
     try:
-        hidden = svc.set_hidden(db, str(form.get("key", "")), form.get("hidden") == "1")
+        hidden = svc.set_hidden(db, str(form.get("key", "")), form.get("hidden") == "1", m.name)
     except ValueError:
         return JSONResponse({"ok": False}, status_code=400)
     db.commit()

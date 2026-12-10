@@ -24,3 +24,25 @@
 /* On the officers' Stock page the side pull-out starts under the bar */
 .or-officer .or-top { position: sticky; top: 0; z-index: 60; height: 57px; box-sizing: border-box; }
 .or-officer .dock { top: 57px; }
+
+/* The orchard backdrop (every Orchard page, the officers' Stock page too): a faint branch in
+   two corners and a canvas of drifting leaves. A constant light breeze: each bough rocks a
+   fraction of a degree about where it meets the corner, its leaves flutter, and the cherries
+   swing a little further on their stems. Still for anyone who asks for less motion. */
+.or-orchard { position: fixed; inset: 0; z-index: 0; pointer-events: none; overflow: hidden; }
+.or-orchard canvas { position: absolute; inset: 0; width: 100%; height: 100%; }
+.or-branch { position: absolute; width: min(46vw, 620px); aspect-ratio: 600 / 420; opacity: .07; }
+.or-branch svg { display: block; width: 100%; height: 100%; overflow: visible; }
+.or-branch.tl { left: -3vw; top: -2vh; }
+.or-branch.br { right: -3vw; bottom: -3vh; transform: rotate(180deg); }
+.or-bough, .or-leaf, .or-cherry { transform-box: view-box; }
+.or-bough { transform-origin: 0 40px; animation: or-sway 9s ease-in-out infinite alternate; }
+.or-branch.br .or-bough { animation-duration: 11s; animation-delay: -4s; }
+.or-leaf { transform-origin: var(--o); animation: or-flutter 5.5s ease-in-out var(--d, 0s) infinite alternate; }
+.or-cherry { transform-origin: 330px 300px; animation: or-swing 4.6s ease-in-out var(--d, 0s) infinite alternate; }
+.or-cherry + .or-cherry { animation-duration: 5.3s; }
+@keyframes or-sway { from { transform: rotate(-.45deg); } to { transform: rotate(.55deg); } }
+@keyframes or-flutter { from { transform: rotate(-1.6deg); } to { transform: rotate(1.8deg); } }
+@keyframes or-swing { from { transform: rotate(-2.4deg); } to { transform: rotate(2.8deg); } }
+@media (prefers-reduced-motion: reduce) { .or-bough, .or-leaf, .or-cherry { animation: none; } }
+.or-officer main { position: relative; z-index: 1; }
