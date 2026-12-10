@@ -47,7 +47,7 @@
           {% if sl.drones %}<span class="dc-tag">{{ sl.drones | sum(attribute='n') }} DRONES SHORT</span>{% endif %}
         {% endif %}</span>
       <span class="dc-cargo">{% if sl.state == 'missing' %}<span class="muted">—</span>{% elif sl.cargo %}<span class="dc-tag">{{ sl.cargo | length }} SHORT</span>{% else %}<span class="ok-text small">✓</span>{% endif %}</span>
-      <span class="num dc-isk">{% if sl.fit_isk %}<b class="neg">{{ sl.fit_isk | isk }}</b>{% else %}<span class="ok-text">ready</span>{% endif %}{% if sl.cargo_isk %}<small>+ {{ sl.cargo_isk | isk }} cargo</small>{% endif %}</span>
+      <span class="num dc-isk">{% if sl.fit_isk %}<b class="neg">{{ sl.fit_isk | isk }}</b>{% elif sl.state == 'ready' %}<span class="ok-text">ready</span>{% else %}<span class="muted" data-tip="No Jita price yet for what's missing">unpriced</span>{% endif %}{% if sl.cargo_isk %}<small>+ {{ sl.cargo_isk | isk }} cargo</small>{% endif %}</span>
     </summary>
     <div class="dc-body">
       {% if sl.state == 'missing' %}
