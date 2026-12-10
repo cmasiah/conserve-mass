@@ -103,6 +103,22 @@ def _bg_hulls() -> list[int]:
     return _HULLS["ids"]
 
 
+def _update_state() -> dict:
+    """What the update bar starts with (the same as /system/version.json, from the cache)."""
+    from app.services import updater, version
+    info = version.cached()
+    out = version.as_json(info)
+    if not info.update_available:
+        return {**out, "can_update": False}
+    try:
+        st = updater.status()
+        out.update(can_update=st.installed, updater="active" if st.installed else ("stopped" if st.last_seen else "not installed"),
+                   pending=bool(st.pending))
+    except Exception:  # noqa: BLE001 — the bar just leaves out its button
+        out.update(can_update=False)
+    return out
+
+
 def _updater_ready() -> bool:
     from app.services import updater
     try:
@@ -117,7 +133,7 @@ def _bg_names() -> dict:
     return _HULLS.get("names", {})
 
 
-templates.env.globals.update(APP_NAME=APP_NAME, APP_VERSION=APP_VERSION, bg_hulls=_bg_hulls, bg_names=_bg_names, updater_ready=_updater_ready, bg_section=_bg_section,
+templates.env.globals.update(APP_NAME=APP_NAME, APP_VERSION=APP_VERSION, bg_hulls=_bg_hulls, bg_names=_bg_names, updater_ready=_updater_ready, update_state=_update_state, bg_section=_bg_section,
                              WORK_STATUSES=WORK_STATUSES,
                              version_info=version.cached,  # cached only, never blocks
                              contracts_waiting=_contracts_waiting,

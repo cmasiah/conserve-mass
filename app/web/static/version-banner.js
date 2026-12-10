@@ -5,6 +5,33 @@
 (() => {
   const bar = document.getElementById('ud-version'); if (!bar) return;
   const text = bar.querySelector('.ud-text'), form = bar.querySelector('.ud-form');
+  const more = bar.querySelector('.ud-more'), go = bar.querySelector('.ud-go');
+  const esc = (v) => String(v == null ? '' : v).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+  const ago = (iso) => {
+    const t = Date.parse(iso || ''); if (!t) return '';
+    const m = Math.max(0, Math.round((Date.now() - t) / 60000));
+    return m < 60 ? m + 'm ago' : m < 1440 ? Math.round(m / 60) + 'h ago' : Math.round(m / 1440) + 'd ago';
+  };
+  // Details: what the update is, right here (no page to load).
+  function fillMore() {
+    if (!more) return;
+    const upd = state.updater || '';
+    more.innerHTML =
+      `<div class="ud-row"><span>Running</span><b>${esc(state.current)}</b><span class="ud-arrow">→</span><b class="ud-new">${esc(state.latest || state.text)}</b></div>` +
+      (state.message ? `<div class="ud-msg">${esc(state.message)}${state.published ? ` <i>${esc(ago(state.published))}</i>` : ''}</div>` : '') +
+      `<div class="ud-row"><span>Host updater</span><b class="${upd === 'active' ? 'ud-ok' : 'ud-bad'}">${esc(upd || 'unknown')}</b>` +
+      (state.pending ? '<span class="ud-note">an update is already running</span>' : (state.can_update ? '' : '<span class="ud-note">one-click update needs it running</span>')) + '</div>' +
+      `<div class="ud-links"><a href="${esc(state.changes || '#')}" target="_blank" rel="noopener">Changes on GitHub ↗</a><a href="/system">System page</a></div>`;
+  }
+  if (go) go.addEventListener('click', (e) => {
+    e.preventDefault(); e.stopPropagation();
+    const open = more.hidden;
+    if (open) fillMore();
+    more.hidden = !open; go.setAttribute('aria-expanded', open ? 'true' : 'false');
+    bar.classList.toggle('has-more', open);
+    clearTimeout(timer);
+    if (!open) arm();
+  });
   let state = {}; try { state = JSON.parse(bar.dataset.state || '{}'); } catch (e) {}
   let timer = null;
   const store = (kind, k, v) => { try { const s = kind === 'l' ? localStorage : sessionStorage; if (v === undefined) return s.getItem(k); s.setItem(k, v); } catch (e) { return null; } };
@@ -29,7 +56,7 @@
 
   bar.querySelector('.ud-peek').addEventListener('click', () => { bar.classList.remove('peek'); bar.classList.add('in'); arm(); });
   bar.addEventListener('mouseenter', () => clearTimeout(timer));
-  bar.addEventListener('mouseleave', () => { if (bar.classList.contains('in')) arm(); });
+  bar.addEventListener('mouseleave', () => { if (bar.classList.contains('in') && more.hidden) arm(); });
   bar.querySelector('.ud-x').addEventListener('click', () => {
     store('s', 'x:upd:' + state.text, '1'); clearTimeout(timer);
     bar.classList.remove('in', 'peek'); setTimeout(() => { bar.hidden = true; }, 350);
@@ -40,7 +67,10 @@
       const r = await fetch('/system/version.json', { credentials: 'same-origin', cache: 'no-store' });
       if (!r.ok) return;
       const d = await r.json();
-      if (d.update_available !== state.update_available || d.text !== state.text || d.can_update !== state.can_update) { state = d; render(false); }
+      const changed = d.update_available !== state.update_available || d.text !== state.text || d.can_update !== state.can_update;
+      state = d;
+      if (changed) render(false);
+      if (more && !more.hidden) fillMore();
     } catch (e) { /* offline or restarting */ }
   }
   render(true);

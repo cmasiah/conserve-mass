@@ -484,8 +484,10 @@ def version_json():
     """Every page's update bar polls this: the cached answer only, never a GitHub call."""
     version.refresh_soon()
     info = version.cached()
-    return JSONResponse({**version.as_json(info),
-                         "can_update": updater.status().installed if info.update_available else False})
+    st = updater.status()
+    return JSONResponse({**version.as_json(info), "can_update": st.installed if info.update_available else False,
+                         "updater": "active" if st.installed else ("stopped" if st.last_seen else "not installed"),
+                         "pending": bool(st.pending)})
 
 
 @router.get("/system/version-status")

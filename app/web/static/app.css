@@ -770,3 +770,18 @@ html body main > .ore-hud { background: color-mix(in srgb, var(--canvas) 80%, tr
 [data-clip]::after { content: "⧉"; font-size: .7em; margin-left: .35em; opacity: .45; text-decoration: none; display: inline-block; }
 [data-clip]:hover::after { opacity: .9; }
 [data-clip].is-copied::after { content: "✓ Copied"; opacity: 1; color: #3ecf8e; font-size: .62em; letter-spacing: .08em; }
+/* The update bar's Details: opens in place */
+.update-drop.ud-version { flex-wrap: wrap; }
+.update-drop .ud-go { background: none; border: 0; padding: 0; font: inherit; color: inherit; text-decoration: underline; cursor: pointer; opacity: .85; }
+.update-drop .ud-go[aria-expanded="true"] { opacity: 1; }
+.update-drop .ud-more { flex-basis: 100%; margin-top: 8px; padding-top: 8px; border-top: 1px solid rgba(255, 255, 255, .12); display: grid; gap: 6px; font-size: 12.5px; }
+.update-drop .ud-more[hidden] { display: none; }
+.update-drop .ud-row { display: flex; gap: 8px; align-items: baseline; flex-wrap: wrap; }
+.update-drop .ud-row > span:first-child { min-width: 92px; opacity: .7; }
+.update-drop .ud-new { color: #ffd38a; }
+.update-drop .ud-ok { color: #3ecf8e; } .update-drop .ud-bad { color: #f87171; }
+.update-drop .ud-note { opacity: .7; font-size: 11.5px; }
+.update-drop .ud-msg { padding: 6px 8px; background: rgba(0, 0, 0, .25); border-radius: 2px; line-height: 1.4; }
+.update-drop .ud-msg i { opacity: .6; font-style: normal; margin-left: 6px; }
+.update-drop .ud-links { display: flex; gap: 16px; }
+.update-drop .ud-links a { color: inherit; text-decoration: underline; }

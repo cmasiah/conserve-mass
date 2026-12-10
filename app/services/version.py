@@ -122,9 +122,15 @@ def refresh_soon() -> None:
 def as_json(info: VersionInfo | None = None) -> dict:
     """What every page's update banner needs (cached, no GitHub call)."""
     info = info or _cache
+    new = next((b for b in info.builds if b.get("kind") == "upgrade"), None)
+    when = new.get("date") if new else None
     return {"current": info.current_label, "update_available": info.update_available,
             "building": bool(info.building), "text": info.available_text if info.newer else "",
-            "checked_at": info.checked_at.isoformat() if info.checked_at else None}
+            "checked_at": info.checked_at.isoformat() if info.checked_at else None,
+            "latest": info.latest_label or "", "channel": info.channel,
+            "message": (new or {}).get("message") or "", "url": (new or {}).get("url") or "",
+            "published": when.isoformat() if hasattr(when, "isoformat") else (when or None),
+            "changes": f"https://github.com/{get_settings().update_repo}/commits/{'beta' if info.channel == 'beta' else 'main'}"}
 
 
 MANIFEST_TYPES = ", ".join([
