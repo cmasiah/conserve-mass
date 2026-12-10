@@ -564,7 +564,13 @@ def test_the_planner_picks_a_ship_not_a_pilot_and_levels_go_zero_to_five(finder_
 
 
 
-def test_setup_holds_the_pilots_bonus_values_and_star_map(finder_client, world):
+def test_setup_holds_the_pilots_bonus_values_and_star_map(finder_client, world, monkeypatch):
+    from app.esi import client as esi
+
+    async def offline(*a, **k):                     # never the real ESI from a test
+        raise esi.EsiError(503, "offline in tests")
+    monkeypatch.setattr(esi, "get", offline)
+    monkeypatch.setattr(esi, "post", offline)
     page = finder_client.get("/hauling-v2/setup").text
     assert 'id="starmap"' in page and "/jump/map/import" in page and "/jump/map/gates" in page and "/jump/map/schematic" in page
     assert "Bonus values" in page and "/jump/bonuses" in page and "Jump freighter pilots" in page and "/jump/pilots/refresh" in page
