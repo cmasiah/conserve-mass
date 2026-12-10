@@ -237,12 +237,14 @@
 </main>
 {% set hulls = bg_hulls() if user else [] %}{% if hulls %}{% from "partials/schematic.html" import schematic_defs %}
 {{ schematic_defs() }}
-{#- One hull per main page: it stays while you move around inside that page (quotes, ledger,
-    tabs) and changes when you open another page from the sidebar. Picked in the browser. -#}
-<div class="bg-schem" aria-hidden="true" data-hulls="{{ hulls | join(',') }}" data-names="{{ bg_names() | tojson | forceescape }}" data-section="{{ bg_section(request.url.path) }}">
-  <svg viewBox="0 0 512 512"><defs><radialGradient id="bg-fade" cx="50%" cy="50%" r="50%"><stop offset="35%" stop-color="#fff"/><stop offset="92%" stop-color="#000"/></radialGradient>
-    <mask id="bg-mask" maskUnits="userSpaceOnUse" x="0" y="0" width="512" height="512"><rect width="512" height="512" fill="url(#bg-fade)"/></mask></defs>
-    <image width="512" height="512" filter="url(#schem-line)" mask="url(#bg-mask)"/>
+{#- Two hulls per main page, one in each margin: they stay while you move around inside that page
+    (quotes, ledger, tabs) and change when you open another page from the sidebar. Picked in the browser. -#}
+<div class="bg-pair" data-hulls="{{ hulls | join(',') }}" data-names="{{ bg_names() | tojson | forceescape }}" data-section="{{ bg_section(request.url.path) }}">
+{% for side in ('left', 'right') %}
+<div class="bg-schem bg-{{ side }}" aria-hidden="true">
+  <svg viewBox="0 0 512 512"><defs><radialGradient id="bg-fade-{{ side }}" cx="50%" cy="50%" r="50%"><stop offset="35%" stop-color="#fff"/><stop offset="92%" stop-color="#000"/></radialGradient>
+    <mask id="bg-mask-{{ side }}" maskUnits="userSpaceOnUse" x="0" y="0" width="512" height="512"><rect width="512" height="512" fill="url(#bg-fade-{{ side }})"/></mask></defs>
+    <image width="512" height="512" filter="url(#schem-line)" mask="url(#bg-mask-{{ side }})"/>
     <g class="bg-anno" fill="none" stroke="#dbeeff" stroke-width=".8">
       <circle cx="256" cy="256" r="214" stroke-dasharray="2 6" opacity=".55"/>
       <circle cx="256" cy="256" r="150" stroke-dasharray="1 9" opacity=".35"/>
@@ -254,32 +256,35 @@
       <path d="M380 120l40-40h56M150 380l-46 46h-58" opacity=".5"/>
       <text x="256" y="500" text-anchor="middle" fill="#dbeeff" stroke="none" font-size="11" letter-spacing="3" font-family="Rajdhani, sans-serif" opacity=".8">CONFIDENTIAL - CHERRY DEFENCE</text>
     </g></svg></div>
-<div class="bg-name" aria-hidden="true"><span class="bg-name-k">HULL REF</span><b></b><span class="bg-name-k bg-name-id"></span></div>
+<div class="bg-name bg-{{ side }}" aria-hidden="true"><span class="bg-name-k">HULL REF</span><b></b><span class="bg-name-k bg-name-id"></span></div>
+{% endfor %}
+</div>
 <script>
 (() => {
-  const el = document.querySelector('.bg-schem'); if (!el) return;
-  const hulls = el.dataset.hulls.split(',').filter(Boolean), sec = el.dataset.section;
+  const pair = document.querySelector('.bg-pair'); if (!pair) return;
+  const hulls = pair.dataset.hulls.split(',').filter(Boolean), sec = pair.dataset.section;
   let st = {};
   try { st = JSON.parse(sessionStorage.getItem('cmass.bg') || '{}'); } catch (e) {}
-  let hull = st.section === sec && hulls.includes(st.hull) ? st.hull : null, side = st.side || 'right';
-  if (!hull) {
-    const pool = hulls.length > 1 ? hulls.filter(h => h !== st.hull) : hulls;
-    hull = pool[Math.floor(Math.random() * pool.length)];
-    side = Math.random() < 0.4 ? 'left' : 'right';           // now and then it sits on the left
-    try { sessionStorage.setItem('cmass.bg', JSON.stringify({ section: sec, hull, side })); } catch (e) {}
+  let pick = st.section === sec && Array.isArray(st.hulls) && st.hulls.every(h => hulls.includes(h)) ? st.hulls : null;
+  if (!pick) {                                               // two different hulls, not the ones just shown
+    const was = Array.isArray(st.hulls) ? st.hulls : [];
+    let pool = hulls.filter(h => !was.includes(h)); if (pool.length < 2) pool = hulls.slice();
+    const a = pool.splice(Math.floor(Math.random() * pool.length), 1)[0];
+    const rest = pool.length ? pool : hulls.filter(h => h !== a);
+    const b = rest.length ? rest[Math.floor(Math.random() * rest.length)] : a;
+    pick = [a, b];
+    try { sessionStorage.setItem('cmass.bg', JSON.stringify({ section: sec, hulls: pick })); } catch (e) {}
   }
-  el.classList.toggle('bg-left', side === 'left');
-  const tag = document.querySelector('.bg-name');
-  if (tag) {                                                 // the hull's name, on its own side of the screen
-    let names = {}; try { names = JSON.parse(el.dataset.names || '{}'); } catch (e) {}
-    const nm = names[hull] || '';
+  let names = {}; try { names = JSON.parse(pair.dataset.names || '{}'); } catch (e) {}
+  ['left', 'right'].forEach((side, i) => {
+    const hull = pick[i], el = pair.querySelector('.bg-schem.bg-' + side), tag = pair.querySelector('.bg-name.bg-' + side);
+    el.querySelector('image').setAttribute('href', '/img/types/' + hull + '/render?size=512');
+    el.classList.add('on');
+    const nm = names[hull] || '';                            // the hull's name, along its own edge
     tag.querySelector('b').textContent = nm.toUpperCase();
     tag.querySelector('.bg-name-id').textContent = 'T-' + hull;
-    tag.classList.toggle('bg-left', side === 'left');
     if (nm) tag.classList.add('on');
-  }
-  el.querySelector('image').setAttribute('href', '/img/types/' + hull + '/render?size=512');
-  el.classList.add('on');
+  });
 })();
 </script>
 {% endif %}

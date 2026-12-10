@@ -157,7 +157,7 @@ def test_pages_render_and_forms_work(db, client, sde):
     assert db.scalar(select(CherryBox).where(CherryBox.name == "Box A")) is not None
     page = client.get("/cherry").text
     assert "Naglfar" in page and "Trigger" in page and "? Type" not in page
-    assert 'class="ch-flag b3" data-tip="Stock levels low"' in page
+    assert 'class="ch-flag b3">low' in page
     assert "Use this character" in client.get("/cherry?tab=containers").text and "Use this character" not in page
     searched = client.get("/cherry?q=naglfar").text
     assert "Box A" in searched and 'class="loc"' in searched and 'class="sortable ore-t" data-sort-key="cherry-find"' not in searched
@@ -427,7 +427,7 @@ def test_copies_cooking_show_on_the_tile_with_progress_and_who(db, sde, client):
     assert 0.74 < ck[BP_NAGLFAR]["pct"] < 0.76 and ck[BP_NAGLFAR]["left"].endswith("left")
     assert "Aldois" in ck[BP_NAGLFAR]["tip"]
     page = client.get("/cherry").text
-    assert 'class="ch-cook"' in page and ">+10</b>" in page and "+10 copying, Aldois" in page
+    assert 'class="ch-cook"' in page and ">+10</b>" in page and "<span>Aldois</span><b>+10</b>" in page
 
 
 def test_corp_copy_jobs_feed_the_tiles_and_nothing_else(db, sde, client):
@@ -458,15 +458,39 @@ def test_corp_copy_jobs_feed_the_tiles_and_nothing_else(db, sde, client):
     assert db.query(CherryCopyJob).count() == 0 and not cherry.cooking(db)
 
 
-def test_copy_jobs_switch_on_the_characters_page(client, seeded):
+def test_copy_jobs_switch_only_on_the_orchard_corp(client, seeded):
     from app.models import Corporation
-    seeded.add(Corporation(corporation_id=98805299, name="Cherry Defence Shipyards", is_tracked=False))
+    from app.services import cherry
+    for cid, name in ((98805299, "Cherry Defence Shipyards"), (98000001, "Some Other Corp")):
+        c = seeded.get(Corporation, cid) or Corporation(corporation_id=cid, is_tracked=False)
+        c.name = name
+        seeded.add(c)
+    cherry._put(seeded, "orchard:corp", {"id": 98805299, "name": "Cherry Defence Shipyards"})
     seeded.commit()
     html = client.get("/characters").text
     assert 'action="/corporations/98805299/copy-jobs"' in html
+    assert 'action="/corporations/98000001/copy-jobs"' not in html
     csrf = re.search(r'name="csrf" value="([^"]+)"', html).group(1)
+    r = client.post("/corporations/98000001/copy-jobs", data={"csrf": csrf, "on": "1"}, follow_redirects=False)
+    assert r.status_code == 303
     r = client.post("/corporations/98805299/copy-jobs", data={"csrf": csrf, "on": "1"}, follow_redirects=False)
     assert r.status_code == 303
     seeded.expire_all()
-    c = seeded.get(Corporation, 98805299)
-    assert c.copy_jobs and not c.is_tracked          # corp data stays off
+    assert seeded.get(Corporation, 98805299).copy_jobs and not seeded.get(Corporation, 98805299).is_tracked
+    assert not seeded.get(Corporation, 98000001).copy_jobs
+
+
+def test_tile_hover_is_a_card_not_a_text_dump(db, sde, client):
+    """Each tile carries a Slots-style card: name, state, the numbers, where the copies sit,
+    and the colour numbers; no plain-text tooltip on the tile."""
+    _fill(db, "Box 1", "Naglfar Blueprint\t2")
+    db.commit()
+    page = client.get("/cherry").text
+    tile = page[page.index('data-name="naglfar"'):]
+    tile = tile[:tile.index('<span class="loc">')]
+    assert 'data-tip-class="tip ch-tipc"' in page and 'class="ch-tile tip hull' in page
+    assert '<div class="tip-body ch-card">' in tile and 'class="tip-head">Naglfar Blueprint' in tile
+    assert "Copies available" in tile and "Stored in" in tile and "<span>Box 1</span><b>2</b>" in tile
+    assert 'class="tip-legend ch-legend"' in tile
+    assert not re.search(r'class="ch-tile[^"]*"[^>]*\sdata-tip="', page)
+    assert 'class="ch-shut-h" hidden' in page

@@ -712,9 +712,13 @@ main .tabs.slot-filters .tab-box.tab-solo a { flex: 1; text-align: center; }
 
 /* A faint schematic of a random capital hull, drifting behind every page (base.html). It sits
    over the page backgrounds with a screen blend, so it only lifts dark areas and never blocks clicks. */
-.bg-schem { position: fixed; right: -1vw; bottom: 1vh; width: min(60vw, 960px); aspect-ratio: 1 / 1; z-index: 0; pointer-events: none;
-  opacity: 0; mix-blend-mode: screen; transform: rotate(-8deg); transition: opacity 1.2s ease-out; }
+.bg-schem { position: fixed; top: 50%; width: min(36vw, 640px); aspect-ratio: 1 / 1; z-index: 0; pointer-events: none;
+  opacity: 0; mix-blend-mode: screen; transition: opacity 1.2s ease-out; }
 .bg-schem.on { opacity: .15; }
+/* One hull in each margin, half off its edge so it frames the page rather than sitting behind it. */
+.bg-schem.bg-right { right: calc(min(36vw, 640px) * -.42); transform: translateY(-50%) rotate(-8deg); }
+.bg-schem.bg-left { left: calc(232px - min(36vw, 640px) * .42); transform: translateY(-50%) rotate(8deg) scaleX(-1); }
+.nav-mini .bg-schem.bg-left { left: calc(68px - min(36vw, 640px) * .42); }
 /* The page panels let a little of the hull through: plain in the margins, a faint trace
    behind the panel, and none behind cards, tables and maps (they have their own background). */
 html body main > .hud.flat { background: color-mix(in srgb, var(--hud-bg) 80%, transparent); }
@@ -747,9 +751,7 @@ html body main > .ore-hud { background: color-mix(in srgb, var(--canvas) 80%, tr
 @keyframes fk-rise { 0% { transform: translateY(0); opacity: 0; } 20% { opacity: 1; } 100% { transform: translateY(-9px); opacity: 0; } }
 @keyframes fk-out { 0% { transform: translate(0, 2px); opacity: 0; } 30% { opacity: 1; } 100% { transform: translate(2px, -3px); opacity: 0; } }
 @media (prefers-reduced-motion: reduce) { .nav-ico [class*="fk-"] { animation: none !important; } .nav-ico .fk-b { opacity: 1; } }
-.bg-schem.bg-left { right: auto; left: calc(232px - 3vw); transform: rotate(8deg) scaleX(-1); }
-.nav-mini .bg-schem.bg-left { left: calc(68px - 3vw); }
-/* The hull's name, standing along the screen edge on the hull's side. */
+/* Each hull's name, standing along the screen edge on its side. */
 .bg-name { position: fixed; top: 50%; right: 4px; z-index: 0; pointer-events: none; writing-mode: vertical-rl;
   transform: translateY(-50%); display: flex; align-items: center; gap: 14px; opacity: 0; transition: opacity 1.2s ease-out;
   font-family: Rajdhani, sans-serif; color: #cfe6ff; letter-spacing: .42em; font-size: 12px; white-space: nowrap; }
@@ -758,7 +760,7 @@ html body main > .ore-hud { background: color-mix(in srgb, var(--canvas) 80%, tr
 .bg-name .bg-name-k { font-size: 10px; opacity: .7; }
 .bg-name::before, .bg-name::after { content: ""; width: 1px; height: 64px; background: linear-gradient(transparent, currentColor); }
 .bg-name::after { background: linear-gradient(currentColor, transparent); }
-.bg-name { right: max(6px, calc((100vw - 232px - 1320px) / 2 - 26px)); }
+.bg-name.bg-right { right: max(6px, calc((100vw - 232px - 1320px) / 2 - 26px)); }
 /* Left side: out in the margin by the page panel, never against the sidebar where the drawer tabs are. */
 .bg-name.bg-left { right: auto; left: calc(232px + max(40px, (100vw - 232px - 1320px) / 2 - 26px)); transform: translateY(-50%) rotate(180deg); }
 .nav-mini .bg-name.bg-left { left: calc(68px + max(40px, (100vw - 68px - 1320px) / 2 - 26px)); }

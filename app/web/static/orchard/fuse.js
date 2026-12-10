@@ -1,11 +1,13 @@
 /* The sign-in page's lit fuse: a gentle sway about where it leaves the cap, a flickering
-   spark at its tip, and sparks thrown off that arc and fall under gravity. Never ends. */
+   spark at its tip (a glow and a flare over it: the spark picture holds the fuse's last stretch,
+   so it never scales or turns on its own), and sparks thrown off that arc and fall under
+   gravity. Never ends. Below it, leaves drift down the sides of the screen. */
 (() => {
   const box = document.querySelector('.or-bomb'); if (!box) return;
   if (matchMedia('(prefers-reduced-motion: reduce)').matches) return;
-  const fuse = document.getElementById('or-fuse'), spark = document.getElementById('or-spark'), glow = document.getElementById('or-glow');
+  const fuse = document.getElementById('or-fuse'), flare = document.getElementById('or-flare'), glow = document.getElementById('or-glow');
   const cv = document.getElementById('or-sparks'), ctx = cv.getContext('2d');
-  const PIVOT = [0.547, 0.224], TIP = [0.707, 0.234];       // fractions of the picture
+  const PIVOT = [0.547, 0.224], TIP = [0.700, 0.235];       // fractions of the picture
   let W = 0, H = 0, dpr = 1;
   function size() {
     dpr = Math.min(window.devicePixelRatio || 1, 2);
@@ -29,9 +31,10 @@
     fuse.style.transform = `rotate(${deg.toFixed(3)}deg)`;
     if (Math.random() < 0.25) flickTo = 0.86 + Math.random() * 0.28;
     flick += (flickTo - flick) * 0.35;
-    spark.style.transform = `scale(${flick.toFixed(3)}) rotate(${((flick - 1) * 40).toFixed(2)}deg)`;
-    spark.style.filter = `brightness(${(0.95 + (flick - 0.86) * 0.9).toFixed(2)})`;
+    flare.style.transform = `translate(-50%, -50%) scale(${(0.7 + (flick - 0.86) * 2.2).toFixed(3)})`;
+    flare.style.opacity = (0.45 + (flick - 0.86) * 1.9).toFixed(2);
     glow.style.opacity = (0.55 + (flick - 0.86) * 1.6).toFixed(2);
+    glow.style.transform = `translate(-50%, -50%) scale(${(0.92 + (flick - 0.86) * 0.6).toFixed(3)})`;
     const k = W / 900, [tx, ty] = tipAt(a);
     carry += dt * 90;                                       // sparks a second
     while (carry >= 1) {
@@ -58,6 +61,63 @@
       ctx.beginPath(); ctx.moveTo(ox - (p.x - ox) * 1.5, oy - (p.y - oy) * 1.5); ctx.lineTo(p.x, p.y); ctx.stroke();
     }
     ctx.globalCompositeOperation = 'source-over';
+    requestAnimationFrame(frame);
+  }
+  requestAnimationFrame(frame);
+})();
+
+/* Leaves (and the odd cherry blossom petal) drifting down the sides of the screen, never over
+   the sign-in in the middle. Faint on purpose. */
+(() => {
+  const cv = document.getElementById('or-leaves'), gate = document.querySelector('.or-gate');
+  if (!cv || !gate || matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+  const ctx = cv.getContext('2d');
+  let W = 0, H = 0, dpr = 1, bands = [];
+  function size() {
+    dpr = Math.min(window.devicePixelRatio || 1, 2);
+    W = innerWidth; H = innerHeight;
+    cv.width = Math.round(W * dpr); cv.height = Math.round(H * dpr); ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    const r = gate.getBoundingClientRect(), pad = 60;
+    bands = [[0, r.left - pad], [r.right + pad, W]].filter(([a, b]) => b - a > 50);
+  }
+  size(); addEventListener('resize', size);
+  const LEAF = ['143,174,138', '120,158,112', '164,180,120'], PETAL = '226,140,162';
+  const leaves = [];
+  function spawn(top) {
+    if (!bands.length) return null;
+    const total = bands.reduce((n, [a, b]) => n + b - a, 0);
+    let x = Math.random() * total;
+    for (const [a, b] of bands) { if (x < b - a) { x += a; break; } x -= b - a; }
+    const petal = Math.random() < 0.25;
+    return { x, y: top ? Math.random() * H : -30, petal, col: petal ? PETAL : LEAF[Math.floor(Math.random() * LEAF.length)],
+             s: petal ? 4 + Math.random() * 3 : 7 + Math.random() * 7, vy: 14 + Math.random() * 22,
+             sway: 10 + Math.random() * 26, f: 0.3 + Math.random() * 0.6, ph: Math.random() * 6.3,
+             rot: Math.random() * 6.3, vr: (Math.random() - 0.5) * 1.2, a: 0.10 + Math.random() * 0.12, x0: 0 };
+  }
+  function count() { return Math.min(28, Math.round(bands.reduce((n, [a, b]) => n + b - a, 0) / 38)); }
+  for (let i = 0; i < count(); i++) { const l = spawn(true); if (l) { l.x0 = l.x; leaves.push(l); } }
+  function shape(l) {
+    ctx.beginPath();
+    if (l.petal) { ctx.ellipse(0, 0, l.s, l.s * 0.62, 0, 0, Math.PI * 2); return; }
+    ctx.moveTo(-l.s, 0); ctx.quadraticCurveTo(0, -l.s * 0.55, l.s, 0); ctx.quadraticCurveTo(0, l.s * 0.55, -l.s, 0);
+  }
+  let last = performance.now();
+  function frame(now) {
+    const dt = Math.min(0.05, (now - last) / 1000); last = now; const t = now / 1000;
+    ctx.clearRect(0, 0, W, H);
+    while (leaves.length < count()) { const l = spawn(false); if (!l) break; l.x0 = l.x; leaves.push(l); }
+    for (let i = leaves.length - 1; i >= 0; i--) {
+      const l = leaves[i];
+      l.y += l.vy * dt; l.rot += l.vr * dt;
+      const x = l.x0 + Math.sin(t * l.f + l.ph) * l.sway;
+      if (l.y > H + 30 || leaves.length > count()) { leaves.splice(i, 1); continue; }
+      const edge = Math.min(1, l.y / 80, (H - l.y) / 80);         // fade in at the top, out at the bottom
+      ctx.save(); ctx.translate(x, l.y); ctx.rotate(l.rot + Math.sin(t * l.f * 1.7 + l.ph) * 0.5);
+      ctx.globalAlpha = Math.max(0, l.a * edge);
+      ctx.fillStyle = `rgb(${l.col})`; shape(l); ctx.fill();
+      if (!l.petal) { ctx.strokeStyle = 'rgba(11,13,15,.55)'; ctx.lineWidth = 0.8; ctx.beginPath(); ctx.moveTo(-l.s * 0.9, 0); ctx.lineTo(l.s * 0.9, 0); ctx.stroke(); }
+      ctx.restore();
+    }
     requestAnimationFrame(frame);
   }
   requestAnimationFrame(frame);

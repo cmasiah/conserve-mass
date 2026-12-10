@@ -80,7 +80,7 @@ def triage(c: Contract, who: Profile, *, home_corp_id: int | None = None,
            exposure_isk: float = 0.0, s: Settings = DEFAULTS) -> Triage:
     """`exposure_isk` is the collateral already held across open jobs, without this one."""
     kind = kind_of(c, home_corp_id)
-    if kind == KIND_OTHER or c.haul_mark == "not_haul":
+    if kind == KIND_OTHER or c.haul_mark in ("not_haul", "loan"):     # your mark, or a lent ship: not work
         return Triage(kind, LANE_IGNORED)
 
     if kind == KIND_PURCHASE:

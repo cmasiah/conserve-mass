@@ -433,6 +433,8 @@ async def after_sync(corp_id: int, token: str) -> None:
         await _loan_categories(db, every)
         mark_loans(db, every)                       # a lent ship is not cargo
         reread = _loan_rereads(db, every)
+        if not reread:
+            _settle_taken(db, every)
         db.commit()
     if reread:
         await _reread_items(corp_id, token, reread)
@@ -444,6 +446,7 @@ async def after_sync(corp_id: int, token: str) -> None:
         if reread:
             await _loan_categories(db, every)
             mark_loans(db, every)
+            _settle_taken(db, every)
         bulk = [c for c in every if hauls.wanted(c, corp_id, allowed)]
         _drop_non_hauls(db, [c for c in every if not hauls.wanted(c, corp_id, allowed)])
         price = prices.jita_sell(db, {it.type_id for c in bulk for it in c.items})
@@ -630,10 +633,35 @@ def _category(db: Session, type_id: int) -> int | None:
         or db.scalar(select(TypeInfo.category_id).where(TypeInfo.type_id == type_id))
 
 
+JUDGED_KEY = "bulk:loan_judged"       # taken-in contracts the loan check has looked at (once each)
+
+
+def _judged(db: Session) -> set[int]:
+    from app.services.jump import _get_json
+    return set(_get_json(db, JUDGED_KEY, []) or [])
+
+
+def _loan_open(c: Contract, judged: set[int]) -> bool:
+    """May the loan check still look at this contract? Unmarked ones, always. One you took in
+    (Take in, or Trust on its sender) was marked before its items had ever been read, so it is
+    looked at once when they arrive; after that your mark stands."""
+    return c.haul_mark is None or (c.haul_mark == "haul" and c.contract_id not in judged)
+
+
+def _settle_taken(db: Session, contracts: list[Contract]) -> None:
+    """Remember the taken-in contracts whose items the loan check has now seen."""
+    from app.services.jump import _set_json
+    judged = _judged(db)
+    seen = {c.contract_id for c in contracts if c.haul_mark == "haul" and c.items} - judged
+    if seen:
+        _set_json(db, JUDGED_KEY, sorted(judged | seen)[-4000:])
+
+
 async def _loan_categories(db: Session, contracts: list[Contract]) -> None:
     """Categories for the items of free item exchanges holding something assembled (maybe a
     lent ship and its fitting), when CCP's static data here doesn't know them."""
-    ids = {i.type_id for c in contracts if c.haul_mark is None and (c.price_isk or 0) <= 0
+    judged = _judged(db)
+    ids = {i.type_id for c in contracts if _loan_open(c, judged) and (c.price_isk or 0) <= 0
            and any(i.is_singleton for i in c.items) for i in c.items}
     unknown = {t for t in ids if _category(db, t) is None}
     if not unknown:
@@ -653,9 +681,10 @@ def _loan_rereads(db: Session, contracts: list[Contract]) -> list[int]:
     without it a lent ship can't be told from cargo, so they're read once more."""
     from app.services.jump import _get_json
     done = set(_get_json(db, REREAD_KEY, []) or [])
+    judged = _judged(db)
     out = []
     for c in contracts:
-        if c.haul_mark is not None or (c.price_isk or 0) > 0 or c.contract_id in done:
+        if not _loan_open(c, judged) or (c.price_isk or 0) > 0 or c.contract_id in done:
             continue
         if any(i.is_singleton is None and _category(db, i.type_id) == SHIP_CATEGORY for i in c.items):
             out.append(c.contract_id)
@@ -681,6 +710,34 @@ async def _reread_items(corp_id: int, token: str, ids: list[int]) -> None:
         db.commit()
 
 
+def _packaged_m3(db: Session, type_id: int, cache: dict[int, float]) -> float | None:
+    """Packaged m³ of one unit: what ESI told us for the item ledger, else CCP's static data."""
+    from app.models.manufacturing import SdeType
+    v = cache.get(type_id)
+    if not v:
+        v = db.scalar(select(SdeType.packaged_volume).where(SdeType.type_id == type_id))
+    return float(v) if v else None
+
+
+def _assembled_by_volume(db: Session, c: Contract, got: list) -> bool:
+    """ESI's "assembled" flag on a contract's items can't be trusted: it says no for a fitted,
+    flown freighter. The contract's volume can. An assembled hull counts at its full size (an
+    Obelisk is 17,550,000 m³ against 1,300,000 packaged) and its fitted modules add nothing,
+    so a contract far bigger than its items packaged holds an assembled ship."""
+    from app.services.bulk_plan import VOLUMES_KEY
+    from app.services.jump import _get_json
+    if not c.volume_m3 or not got:
+        return False
+    cache = {int(k): v for k, v in (_get_json(db, VOLUMES_KEY, {}) or {}).items()}
+    packed = 0.0
+    for i in got:
+        v = _packaged_m3(db, i.type_id, cache)
+        if v is None:
+            return False                        # can't tell: stays cargo
+        packed += v * i.quantity
+    return packed > 0 and c.volume_m3 > packed * 1.5
+
+
 def is_ship_loan(db: Session, c: Contract) -> bool:
     """A 0-ISK item exchange of assembled ships, fitted or not: someone lending you a hull (a
     freighter for a job, say, with its cargo expanders). Not cargo to haul: an assembled ship
@@ -691,12 +748,14 @@ def is_ship_loan(db: Session, c: Contract) -> bool:
     got = [i for i in c.items if i.is_included]
     cat = {i.type_id: _category(db, i.type_id) for i in got}
     fit = [i for i in got if cat[i.type_id] in FIT_CATEGORIES]
-    # Assembled, or (read before that was kept) a single hull with its fitting alongside.
-    ships = [i for i in got if cat[i.type_id] == SHIP_CATEGORY
-             and (i.is_singleton or (i.is_singleton is None and i.quantity == 1 and fit))]
-    if not ships:
+    hulls = [i for i in got if cat[i.type_id] == SHIP_CATEGORY]
+    if not hulls or not all(i in hulls or i in fit for i in got):
         return False
-    return all(i in ships or i in fit for i in got)
+    # Assembled by ESI's flag, or (read before that was kept) a single hull with its fitting
+    # alongside, or by the contract's volume.
+    if all(i.is_singleton or (i.is_singleton is None and i.quantity == 1 and fit) for i in hulls):
+        return True
+    return _assembled_by_volume(db, c, got)
 
 
 def item_lines(db: Session, contracts: list[Contract], limit: int = ITEMS_IN_DM) -> list[str]:
@@ -723,15 +782,21 @@ def mark_loans(db: Session, contracts: list[Contract]) -> list[Contract]:
     """Take ship loans out of the bulk flow: no job, no inbox, no DM, no hauled value or m³.
     Returns the contracts newly marked."""
     from app.services.hauls import _tidy
-    marked, jobs = [], set()
+    marked, jobs, flipped = [], set(), set()
+    judged = _judged(db)
     for c in contracts:
-        if c.haul_mark is not None or not c.items or not is_ship_loan(db, c):
+        if not _loan_open(c, judged) or not c.items or not is_ship_loan(db, c):
             continue
+        if c.haul_mark == "haul":
+            flipped.add(c.contract_id)
         c.haul_mark = "loan"
         if c.job_id:
             jobs.add(c.job_id)
             c.job_id = None
         marked.append(c)
+    if flipped:                                 # looked at once: take it in again and your mark stands
+        from app.services.jump import _set_json
+        _set_json(db, JUDGED_KEY, sorted(judged | flipped)[-4000:])
     if jobs:
         _tidy(db, jobs)
     return marked

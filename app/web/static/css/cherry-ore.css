@@ -49,7 +49,6 @@
 .ore-hud .ch-tile .ch-flag { position: absolute; top: 4px; right: 6px; font-family: "Rajdhani", sans-serif; text-transform: uppercase; letter-spacing: .08em; font-size: .68rem; color: var(--ch-pink); }
 .ore-hud .ch-tile .ch-flag.out { color: var(--red); }
 .ore-hud .ch-tile.low .ch-meter i { background: var(--amber); } .ore-hud .ch-tile.out .ch-meter i { background: var(--red); }
-.ore-hud .ch-tile[data-tip]:hover::after { white-space: pre; z-index: 60; }
 
 .ore-hud .ch-wrap[data-size="compact"] .ch-grid { grid-template-columns: repeat(auto-fill, minmax(190px, 1fr)); gap: .35rem; }
 .ore-hud .ch-wrap[data-size="compact"] .ch-tile { display: grid; grid-template-columns: 34px 1fr auto; align-items: center; gap: .5rem; padding: .3rem .5rem; text-align: left; }
@@ -133,8 +132,6 @@
 .ore-hud .ch-tile .ch-flag.b1 { color: var(--ch-yellow); }
 .ore-hud .ch-tile .ch-flag.b2 { color: var(--ch-orange); }
 .ore-hud .ch-tile .ch-flag.badge { display: inline-flex; align-items: center; justify-content: center; width: 16px; height: 16px; border-radius: 50%; background: var(--ch-yellow); color: #111; font-weight: 800; font-size: .72rem; letter-spacing: 0; }
-.ore-hud .ch-tile .ch-flag[data-tip]:hover::after { left: auto; right: 0; }
-.ore-hud .ch-tile[data-tip]:has(.ch-flag:hover)::after { display: none; }
 .ore-hud .ch-wrap[data-size="compact"] .ch-tile .ch-flag.badge { grid-column: 2; }
 
 /* Header buttons sit at the right edge: open their hover text leftwards so it isn't cut off */
@@ -196,8 +193,6 @@
 .ore-hud .ore-kpi.ch-trio > span:nth-child(4n+2), .ore-hud .ore-kpi.ch-trio > span:nth-child(4n+3), .ore-hud .ore-kpi.ch-trio > span:nth-child(4n+4) { border-left: 1px solid rgba(255, 255, 255, .16); }
 
 /* Tile hover that would run off the screen flips to the other side (see the script in cherry.html). */
-.ore-hud .ch-tile.tip-r[data-tip]:hover::after { left: auto; right: 0; }
-.ore-hud .ch-tile.tip-up[data-tip]:hover::after { top: auto; bottom: calc(100% + 6px); }
 
 /* Compact: every flag/badge sits bottom-right under the number, so it never shifts the icon. */
 .ore-hud .ch-wrap[data-size="compact"] .ch-tile { min-height: 52px; }
@@ -293,8 +288,11 @@
 .ore-hud .ch-tile .ch-cook-bar { display: block; height: 2px; background: var(--line); border-radius: 2px; overflow: hidden; }
 .ore-hud .ch-tile .ch-cook-bar i { display: block; height: 100%; background: color-mix(in srgb, var(--green) calc(30% + var(--p) * 70%), var(--steel)); }
 /* Compact: the bar sits in front of the count, on its line; the time left is in the hover */
-.ore-hud .ch-wrap[data-size="compact"] .ch-tile .n:has(.ch-cook) { display: inline-flex; align-items: center; }
-.ore-hud .ch-wrap[data-size="compact"] .ch-tile .ch-cook { order: -1; width: 44px; margin: 0 .5rem 0 0; }
+/* Compact: the bar is a hairline along the tile's bottom edge, so it takes no width from the name
+   or height from the card. */
+.ore-hud .ch-wrap[data-size="compact"] .ch-tile { position: relative; }
+.ore-hud .ch-wrap[data-size="compact"] .ch-tile .ch-cook { position: absolute; left: 0; right: 0; bottom: 0; width: auto; margin: 0; }
+.ore-hud .ch-wrap[data-size="compact"] .ch-tile .ch-cook-bar { border-radius: 0; }
 .ore-hud .ch-wrap[data-size="compact"] .ch-tile .ch-cook em { display: none; }
 .ore-hud .ch-wrap[data-size="squish"] .ch-tile .ch-cook { margin-top: .1rem; }
 .ore-hud .ch-wrap[data-size="squish"] .ch-tile .ch-cook em { display: none; }
@@ -304,3 +302,57 @@
 .ore-hud .ch-wrap[data-size="large"] .ch-tile .ch-flag.out .ch-x { display: inline-flex; align-items: center; justify-content: center; width: 16px; height: 16px; border-radius: 50%; background: var(--red); color: #111; font-weight: 800; font-size: .66rem; letter-spacing: 0; }
 .ore-hud .ch-wrap[data-size="large"] .ch-tile .ch-flag.out .ch-xt { display: none; }
 .ore-hud .ch-wrap[data-size="large"] .ch-tile .n:has(.ch-cook) { width: 100%; }
+
+/* Tile hover cards, laid out like the Slots cards. tips.js floats a copy above the page with the
+   classes in data-tip-class, so these rules match there (under the .ore-hud layer). */
+.ore-hud .ch-tile.tip { cursor: help; }
+.ore-hud .tip-body.ch-card { min-width: 270px; max-width: 340px; gap: 7px; padding: 10px 12px 9px; border-radius: 2px; text-align: left;
+  white-space: normal; text-transform: none; letter-spacing: 0; font: 400 12px/1.35 system-ui, sans-serif; color: var(--bone);
+  background: #0d1015; border: 1px solid rgba(148, 163, 184, .28); border-left: 2px solid var(--amber); box-shadow: 0 10px 28px rgba(0, 0, 0, .55); }
+.ore-hud .ch-card .ch-card-h { display: flex; align-items: flex-start; justify-content: space-between; gap: 10px; }
+.ore-hud .ch-card .tip-head { margin: 0; color: var(--amber); font-size: 13px; line-height: 1.25; }
+.ore-hud .ch-card .ch-card-sub { margin-top: -5px; color: var(--steel); font-size: 11px; text-transform: uppercase; letter-spacing: .06em; }
+.ore-hud .ch-card .ch-st { flex: none; padding: 0 6px; border: 1px solid var(--line); border-radius: 2px; font-size: 10.5px; font-weight: 700;
+  line-height: 17px; text-transform: uppercase; letter-spacing: .06em; color: var(--steel); }
+.ore-hud .ch-card .ch-st.ok { color: var(--green); border-color: rgba(16, 185, 129, .45); }
+.ore-hud .ch-card .ch-st.b1 { color: var(--ch-yellow); border-color: rgba(245, 197, 24, .45); }
+.ore-hud .ch-card .ch-st.b2 { color: var(--ch-orange); border-color: rgba(249, 115, 22, .5); }
+.ore-hud .ch-card .ch-st.b3 { color: var(--ch-pink); border-color: rgba(251, 113, 133, .5); }
+.ore-hud .ch-card .ch-st.out { color: var(--red); border-color: rgba(239, 68, 68, .55); }
+.ore-hud .ch-card .ch-kv { display: grid; grid-template-columns: 1fr auto; column-gap: 18px; row-gap: 2px; align-items: baseline; }
+.ore-hud .ch-card .ch-kv > span { color: var(--steel); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ore-hud .ch-card .ch-kv > b { text-align: right; font: 600 12px "JetBrains Mono", ui-monospace, monospace; color: var(--bone); }
+.ore-hud .ch-card .ch-kv > b.b1 { color: var(--ch-yellow); } .ore-hud .ch-card .ch-kv > b.b2 { color: var(--ch-orange); }
+.ore-hud .ch-card .ch-kv > b.b3 { color: var(--ch-pink); } .ore-hud .ch-card .ch-kv > b.out { color: var(--red); }
+.ore-hud .ch-card .ch-sec { display: flex; justify-content: space-between; border-top: 1px solid var(--line); padding-top: 6px; margin-top: 1px;
+  color: var(--steel); font-size: 10.5px; font-weight: 700; text-transform: uppercase; letter-spacing: .08em; }
+.ore-hud .ch-card .ch-sec-n { font: 600 12px "JetBrains Mono", ui-monospace, monospace; color: var(--green); letter-spacing: 0; }
+.ore-hud .ch-card .ch-dim, .ore-hud .ch-card .ch-kv > .ch-dim { color: var(--steel); font-style: italic; }
+.ore-hud .ch-card .ch-job { display: grid; grid-template-columns: 1fr auto 56px 92px; align-items: center; column-gap: 10px; }
+.ore-hud .ch-card .ch-job > span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ore-hud .ch-card .ch-job > b { font: 600 12px "JetBrains Mono", ui-monospace, monospace; color: var(--green); }
+.ore-hud .ch-card .ch-job-bar { display: block; height: 4px; background: var(--line); border-radius: 2px; overflow: hidden; }
+.ore-hud .ch-card .ch-job-bar > i { display: block; height: 100%; background: color-mix(in srgb, var(--green) calc(30% + var(--p) * 70%), var(--steel)); }
+.ore-hud .ch-card .ch-job > em { font-style: normal; color: var(--steel); text-align: right; white-space: nowrap; }
+.ore-hud .ch-card .ch-job > em.done { color: var(--green); }
+.ore-hud .ch-card .ch-card-f { border-top: 1px solid var(--line); padding-top: 6px; color: var(--steel); }
+.ore-hud .ch-card .ch-card-f.bad { color: var(--red); }
+.ore-hud .ch-card .ch-legend { gap: 12px; margin-top: 1px; color: var(--steel); }
+.ore-hud .ch-card .ch-lg-l { text-transform: uppercase; letter-spacing: .08em; font-size: 10px; font-weight: 700; }
+.ore-hud .ch-card .ch-dot { display: inline-block; width: 7px; height: 7px; margin-right: 4px; border-radius: 1px; vertical-align: 0; }
+.ore-hud .ch-card .ch-dot.b1 { background: var(--ch-yellow); } .ore-hud .ch-card .ch-dot.b2 { background: var(--ch-orange); }
+.ore-hud .ch-card .ch-dot.b3 { background: var(--ch-pink); } .ore-hud .ch-card .ch-dot.out { background: var(--red); }
+
+/* Squish: collapsed groups go to the end, under their own heading, as clearly closed bars. */
+.ore-hud .ch-shut-h { display: none; }
+.ore-hud .ch-wrap[data-size="squish"] .ch-shut-h:not([hidden]) { display: flex; align-items: center; gap: .5rem; flex: 0 0 100%; margin: .5rem 0 0;
+  color: var(--steel); font-family: "Rajdhani", "Arial Narrow", sans-serif; font-size: .8rem; font-weight: 700; text-transform: uppercase; letter-spacing: .12em; }
+.ore-hud .ch-wrap[data-size="squish"] .ch-shut-h::after { content: ""; flex: 1; border-top: 1px dashed var(--line); }
+.ore-hud .ch-wrap[data-size="squish"] .ch-cat:not([open]) { min-width: 0; background: transparent; border-style: dashed; }
+.ore-hud .ch-wrap[data-size="squish"] .ch-cat:not([open]) > summary { width: auto; min-width: 0; flex-wrap: nowrap; white-space: nowrap; gap: .35rem;
+  padding: .3rem .6rem; font-size: .72rem; color: var(--steel); }
+.ore-hud .ch-wrap[data-size="squish"] .ch-cat:not([open]) > summary::before { content: "▸"; color: var(--steel); }
+.ore-hud .ch-wrap[data-size="squish"] .ch-cat:not([open]) > summary .ch-total { display: inline; color: var(--steel); font-size: .72rem; }
+.ore-hud .ch-wrap[data-size="squish"] .ch-cat:not([open]):hover { border-color: var(--amber); }
+.ore-hud .ch-wrap[data-size="squish"] .ch-cat:not([open]):hover > summary { color: var(--amber); }
+.ore-hud .ch-tile > .tip-body.ch-card { display: none; }   /* only the floated copy shows; the hidden one would stretch the page */

@@ -32,12 +32,14 @@ def test_a_hull_sits_faintly_behind_every_page_and_keeps_to_its_section(client, 
     seeded.commit()
     templating._HULLS["at"] = 0
     page = client.get("/industry/schematics").text
-    bg = page.split('class="bg-schem"')[1]
-    assert 'data-hulls="23757"' in bg and 'data-section="industry/schematics"' in bg and "schem-line" in bg and 'mask="url(#bg-mask)"' in bg
-    assert "Archon \\u00b7 Carrier" in bg and 'class="bg-name"' in bg                 # its name rides the screen edge
+    bg = page.split('class="bg-pair"')[1]
+    assert 'data-hulls="23757"' in bg and 'data-section="industry/schematics"' in bg and "schem-line" in bg
+    assert 'class="bg-schem bg-left"' in bg and 'class="bg-schem bg-right"' in bg     # one in each margin
+    assert 'mask="url(#bg-mask-left)"' in bg and 'mask="url(#bg-mask-right)"' in bg
+    assert "Archon \\u00b7 Carrier" in bg and 'class="bg-name bg-left"' in bg and 'class="bg-name bg-right"' in bg
     s = templating._bg_section
     assert s("/hauling-v2") == s("/hauling-v2/ledger") == s("/hauling-v2/job/5") == "hauling-v2"
     assert s("/industry/invention/calc") == s("/industry/invention") != s("/industry/jobs") and s("/") == "home"
     templating._HULLS.update(at=9e18, ids=[])
-    assert 'class="bg-schem"' not in client.get("/industry/schematics").text      # nothing loaded: no background
+    assert 'class="bg-pair"' not in client.get("/industry/schematics").text      # nothing loaded: no background
     templating._HULLS["at"] = 0
