@@ -49,7 +49,7 @@
     const scope = tip.closest('.hud, .ore-hud');
     layer.className = 'tip-layer' + (scope ? ' ' + scope.className : '');
     const holder = document.createElement('span');
-    holder.className = tip.className + ' tip-held';
+    holder.className = (tip.dataset.tipClass || tip.className) + ' tip-held';   // data-tip-class: a card on a tile, without the tile's own look
     const copy = body.cloneNode(true);
     copy.classList.add('tip-fixed', 'tip-shown');
     holder.appendChild(copy);
@@ -61,7 +61,9 @@
 
   function over(e) {
     const el = e.target.closest ? e.target : null; if (!el) return;
-    const tip = el.closest('.tip');
+    let tip = el.closest('.tip');
+    const own = el.closest('button[data-tip]');
+    if (tip && own && tip.contains(own)) tip = null;          // a button inside a card says what it does
     if (tip && tip !== cardFor && tip.querySelector(':scope > .tip-body')) showCard(tip);
     else if (!tip && cardFor) hideCard();
     let t = el.closest('[data-tip]');

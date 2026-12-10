@@ -7,8 +7,26 @@
     `admin` false hides containers, settings, alert switches and undo. -#}
 {% set R = root | default('/cherry') %}{% set ADMIN = admin | default(true) %}{% set marks = marks | default({}) %}{% set cooking = cooking | default({}) %}
 {#- Copies being made right now: "+10" beside the count (stronger as the job nears its end), a thin bar and the time left. -#}
-{% macro plus(ck) %}{% if ck %}<b class="ch-plus" style="--p: {{ '%.2f' | format(ck.pct) }}" data-tip="{{ ck.tip }}">+{{ ck.copies }}</b>{% endif %}{% endmacro %}
-{% macro cook(ck) %}{% if ck %}<span class="ch-cook" style="--p: {{ '%.2f' | format(ck.pct) }}" data-tip="{{ ck.tip }}"><i class="ch-cook-bar"><i style="width: {{ '%.0f' | format(ck.pct * 100) }}%"></i></i><em>{{ ck.left }}</em></span>{% endif %}{% endmacro %}
+{% macro plus(ck) %}{% if ck %}<b class="ch-plus" style="--p: {{ '%.2f' | format(ck.pct) }}">+{{ ck.copies }}</b>{% endif %}{% endmacro %}
+{% macro cook(ck) %}{% if ck %}<span class="ch-cook" style="--p: {{ '%.2f' | format(ck.pct) }}"><i class="ch-cook-bar"><i style="width: {{ '%.0f' | format(ck.pct * 100) }}%"></i></i><em>{{ ck.left }}</em></span>{% endif %}{% endmacro %}
+{#- A tile's hover card, laid out like the Slots cards: name and state, the numbers, where the
+    copies sit, what is being copied, and the colour numbers. -#}
+{% macro card(name, sub, st, rows, boxes, ck, mark, th) %}
+<div class="tip-body ch-card">
+  <div class="ch-card-h"><span class="tip-head">{{ name }}</span><span class="ch-st {{ st[0] }}">{{ st[1] }}</span></div>
+  {% if sub %}<div class="ch-card-sub">{{ sub }}</div>{% endif %}
+  <div class="ch-kv">{% for k, v, cls in rows %}<span>{{ k }}</span><b class="{{ cls }}">{{ v }}</b>{% endfor %}</div>
+  <div class="ch-sec">Stored in</div>
+  {% if boxes %}<div class="ch-kv">{% for b, n in boxes[:6] %}<span>{{ b }}</span><b>{{ '{:,}'.format(n) }}</b>{% endfor %}
+    {% if boxes | length > 6 %}<span class="ch-dim">{{ boxes | length - 6 }} more container{{ 's' if boxes | length - 6 != 1 }}</span><b class="ch-dim">{{ '{:,}'.format(boxes[6:] | sum(attribute=1)) }}</b>{% endif %}</div>
+  {% else %}<div class="ch-dim">Not in any container</div>{% endif %}
+  {% if ck %}<div class="ch-sec">Being copied <b class="ch-sec-n">+{{ ck.copies }}</b></div>
+  {% for j in ck.jobs %}<div class="ch-job"><span>{{ j.who }}</span><b>+{{ j.copies }}</b><i class="ch-job-bar" style="--p: {{ '%.2f' | format(j.pct) }}"><i style="width: {{ '%.0f' | format(j.pct * 100) }}%"></i></i><em class="{{ 'done' if j.done }}">{{ j.left }}</em></div>{% endfor %}{% endif %}
+  {% if mark %}<div class="ch-card-f bad">Unavailable on the Orchard · marked by {{ mark.by_name or 'an officer' }}, {{ mark.at.strftime('%d %b') }}</div>{% endif %}
+  <div class="tip-legend ch-legend"><span class="ch-lg-l">Colour at</span><span><i class="ch-dot b1"></i>≤ {{ th[0] }}</span><span><i class="ch-dot b2"></i>≤ {{ th[1] }}</span><span><i class="ch-dot b3"></i>≤ {{ th[2] }}</span><span><i class="ch-dot out"></i>0</span></div>
+</div>
+{% endmacro %}
+{% macro state(n, band, muted, never=false) %}{{ (('never', 'Never held') if never else ('muted', 'Alerts off') if muted else ('out', 'Empty') if n == 0 else ('b3', 'Low') if band == 3 else ('b2', 'Warning') if band == 2 else ('b1', 'Heads up') if band == 1 else ('ok', 'In stock')) | join('|') }}{% endmacro %}
 {% set n_hulls = hulls | sum(attribute='total') %}
 <div class="ore-hud">
 <header class="ore-head">
@@ -79,10 +97,15 @@
   <summary><span class="ch-name" data-full="{{ g.label }}">{{ g.label }}</span> <span class="ch-total">{{ g.total }}</span>{% if g.low %}<span class="ch-pill">{{ g.low }} low</span>{% endif %}{% if ADMIN %}<button type="button" class="ch-bell{{ ' off' if ('hull:' ~ g.label) in mute.cats }}" data-mute="hull:{{ g.label }}" data-tip="Category Alert On/Off" aria-label="Toggle alerts for {{ g.label }}">🔔</button>{% endif %}</summary>
   <div class="ch-cat-body"><div class="ch-grid">
   {% for h in g.hulls %}
-    <div class="ch-tile hull b{{ h.band }}{{ ' miss' if h.count == 0 and not h.muted }}{{ ' lowish' if h.count and h.band }}{{ ' ch-unav' if h.type_id in marks }}"{% if h.advanced %} data-adv{% endif %} data-tid="{{ h.type_id }}" data-n="{{ h.count }}" data-st="{{ '' if h.muted else ('miss' if h.count == 0 else ('low' if h.band else '')) }}" data-name="{{ h.name | lower }}" data-tip="{{ h.name }}{% if h.state != 'never' %} · {{ h.count }} cop{{ 'ies' if h.count != 1 else 'y' }}{% endif %}{% if h.originals %} · {{ h.originals }} original{{ 's' if h.originals != 1 }}{% endif %}{% if h.contracted %} · {{ h.contracted }} on contract{% endif %}{% for b, n in h.boxes[:8] %}&#10;{{ b }}: {{ n }}{% endfor %}">
-      {% if h.state == 'out' %}<span class="ch-flag out" data-tip="Empty: none left"><i class="ch-x">✕</i><i class="ch-xt">Empty</i></span>{% elif h.state == 'low' %}<span class="ch-flag b3" data-tip="Stock levels low">low</span>{% elif h.band == 2 %}<span class="ch-flag b2" data-tip="Stock levels low">Warn</span>{% elif h.band == 1 %}<span class="ch-flag b1 badge" data-tip="Stock levels low">!</span>{% endif %}
+    {% set hst = state(h.count, h.band, h.muted, h.state == 'never').split('|') %}
+    <div class="ch-tile tip hull b{{ h.band }}{{ ' miss' if h.count == 0 and not h.muted }}{{ ' lowish' if h.count and h.band }}{{ ' ch-unav' if h.type_id in marks }}"{% if h.advanced %} data-adv{% endif %} data-tid="{{ h.type_id }}" data-n="{{ h.count }}" data-st="{{ '' if h.muted else ('miss' if h.count == 0 else ('low' if h.band else '')) }}" data-name="{{ h.name | lower }}" data-tip-class="tip ch-tipc">
+      {% if h.state == 'out' %}<span class="ch-flag out"><i class="ch-x">✕</i><i class="ch-xt">Empty</i></span>{% elif h.state == 'low' %}<span class="ch-flag b3">low</span>{% elif h.band == 2 %}<span class="ch-flag b2">Warn</span>{% elif h.band == 1 %}<span class="ch-flag b1 badge">!</span>{% endif %}
       <button type="button" class="ch-mark" data-mark="{{ h.type_id }}" aria-pressed="{{ 'true' if h.type_id in marks else 'false' }}" aria-label="{{ 'Mark available' if h.type_id in marks else 'Mark unavailable' }}: {{ h.name }}" data-tip="{{ ('Unavailable, marked by ' ~ marks[h.type_id].by_name ~ '. Click to make it available again') if h.type_id in marks else 'Mark unavailable for the Orchard' }}">⊘</button>
       <span class="nm">{{ h.name }}</span><img src="/img/types/{{ h.bp_id or h.type_id }}/{{ 'bpc' if h.bp_id else 'icon' }}?size=64" alt="" loading="lazy" decoding="async"><span class="n">{{ h.count }}{{ plus(cooking.get(h.bp_id)) }}{{ cook(cooking.get(h.bp_id)) }}</span>
+      {% set hrows = [('Copies available', h.count, hst[0] if hst[0] in ('out', 'b1', 'b2', 'b3') else '')] %}
+      {% if h.originals %}{% set hrows = hrows + [('Originals', h.originals, '')] %}{% endif %}
+      {% if h.contracted %}{% set hrows = hrows + [('On contract', h.contracted, '')] %}{% endif %}
+      {{ card(h.name ~ ' Blueprint', g.label, hst, hrows, h.boxes, cooking.get(h.bp_id), marks.get(h.type_id), th.hulls) }}
       <span class="loc">{% for b, n in h.boxes %}<i>{{ b }} · {{ n }}</i>{% else %}<i>not in any container</i>{% endfor %}</span>
     </div>
   {% endfor %}
@@ -95,16 +118,21 @@
   <summary><span class="ch-name" data-full="{{ g.label }}">{{ g.label }}</span> <span class="ch-total">{{ '{:,}'.format(g.have) }}</span>{% if g.low %}<span class="ch-pill">{{ g.low }} low</span>{% endif %}{% if ADMIN %}<button type="button" class="ch-bell{{ ' off' if ('part:' ~ g.label) in mute.cats }}" data-mute="part:{{ g.label }}" data-tip="Category Alert On/Off" aria-label="Toggle alerts for {{ g.label }}">🔔</button>{% endif %}</summary>
   <div class="ch-cat-body"><div class="ch-grid">
   {% for p in g.rows %}
-    <div class="ch-tile b{{ p.band }}{{ ' miss' if p.have == 0 and not p.muted }}{{ ' lowish' if p.have and p.band }}{{ ' ch-unav' if p.type_id in marks }}" data-tid="{{ p.type_id }}" data-n="{{ p.have }}" data-st="{{ '' if p.muted else ('miss' if p.have == 0 else ('low' if p.band else '')) }}" data-name="{{ p.name | lower }}" data-tip="{{ p.name }}{% for b, n in p.boxes[:8] %}&#10;{{ b }}: {{ '{:,}'.format(n) }}{% endfor %}">
-      {% if p.band == 3 and p.have == 0 %}<span class="ch-flag out" data-tip="Empty: none left"><i class="ch-x">✕</i><i class="ch-xt">Empty</i></span>{% elif p.band == 3 %}<span class="ch-flag b3" data-tip="Stock levels low">low</span>{% elif p.band == 2 %}<span class="ch-flag b2" data-tip="Stock levels low">Warn</span>{% elif p.band == 1 %}<span class="ch-flag b1 badge" data-tip="Stock levels low">!</span>{% endif %}
+    {% set pst = state(p.have, p.band, p.muted).split('|') %}
+    <div class="ch-tile tip b{{ p.band }}{{ ' miss' if p.have == 0 and not p.muted }}{{ ' lowish' if p.have and p.band }}{{ ' ch-unav' if p.type_id in marks }}" data-tid="{{ p.type_id }}" data-n="{{ p.have }}" data-st="{{ '' if p.muted else ('miss' if p.have == 0 else ('low' if p.band else '')) }}" data-name="{{ p.name | lower }}" data-tip-class="tip ch-tipc">
+      {% if p.band == 3 and p.have == 0 %}<span class="ch-flag out"><i class="ch-x">✕</i><i class="ch-xt">Empty</i></span>{% elif p.band == 3 %}<span class="ch-flag b3">low</span>{% elif p.band == 2 %}<span class="ch-flag b2">Warn</span>{% elif p.band == 1 %}<span class="ch-flag b1 badge">!</span>{% endif %}
       <button type="button" class="ch-mark" data-mark="{{ p.type_id }}" aria-pressed="{{ 'true' if p.type_id in marks else 'false' }}" aria-label="{{ 'Mark available' if p.type_id in marks else 'Mark unavailable' }}: {{ p.name | replace(' Blueprint', '') }}" data-tip="{{ ('Unavailable, marked by ' ~ marks[p.type_id].by_name ~ '. Click to make it available again') if p.type_id in marks else 'Mark unavailable for the Orchard' }}">⊘</button>
       <span class="nm">{{ p.name | replace(' Blueprint', '') }}</span><img src="/img/types/{{ p.type_id }}/{{ 'bpc' if p.bp else 'icon' }}?size=64" alt="" loading="lazy" decoding="async"><span class="n">{{ '{:,}'.format(p.have) }}{{ plus(cooking.get(p.type_id)) }}{{ cook(cooking.get(p.type_id)) }}</span>
+      {% set prows = [('Copies available' if p.bp else 'In stock', '{:,}'.format(p.have), pst[0] if pst[0] in ('out', 'b1', 'b2', 'b3') else '')] %}
+      {% if p.contracted %}{% set prows = prows + [('On contract', '{:,}'.format(p.contracted), '')] %}{% endif %}
+      {{ card(p.name, g.label, pst, prows, p.boxes, cooking.get(p.type_id), marks.get(p.type_id), th.parts) }}
       <span class="loc">{% for b, n in p.boxes %}<i>{{ b }} · {{ '{:,}'.format(n) }}</i>{% else %}<i>not in any container</i>{% endfor %}</span>
     </div>
   {% endfor %}
   </div></div>
 </details>
 {% endfor %}
+<div class="ch-shut-h" hidden>Collapsed</div>
 {% if not hulls and not groups %}<div class="ore-empty">Nothing here yet. Add your containers on the Containers tab, then paste what each one holds.</div>{% endif %}
 </div>
 
@@ -441,8 +469,11 @@
     fitNames(tight);
     var cats = Array.prototype.slice.call(wrap.querySelectorAll('details.ch-cat'));
     cats.forEach(function (d) { d.style.order = ''; d.style.width = ''; d.style.flex = ''; });
+    var shutH = wrap.querySelector('.ch-shut-h');
+    shutH.hidden = true;
     if (wrap.dataset.size !== 'squish') return;
-    var shown = cats.filter(function (d) { return !d.hidden; });
+    var shown = cats.filter(function (d) { return !d.hidden && d.open });
+    var closed = cats.filter(function (d) { return !d.hidden && !d.open; });
     shown.forEach(function (d) { d.style.flex = 'none'; d.style.width = 'max-content'; d.style.maxWidth = 'none'; });
     var W = wrap.clientWidth, gap = parseFloat(getComputedStyle(wrap).columnGap) || 8;
     var items = shown.map(function (d) { return {d: d, w: Math.min(d.offsetWidth, W)}; });
@@ -454,6 +485,10 @@
       for (var i = 0; i < items.length; ) {
         if (items[i].w <= room) { room -= items[i].w + gap; items[i].d.style.order = order++; items.splice(i, 1); } else i++;
       }
+    }
+    if (closed.length) {                     // collapsed groups: last, in page order, under "Collapsed"
+      shutH.hidden = false; shutH.textContent = 'Collapsed · ' + closed.length; shutH.style.order = order++;
+      closed.forEach(function (d) { d.style.order = order++; d.style.flex = '0 0 auto'; });
     }
   }
   window.addEventListener('resize', function () { pack(); });
@@ -544,17 +579,6 @@
 </script>
 <script src="/static/cherry-dock.js?v={{ ASSET_V }}"></script>
 <script src="/static/tables.js?v={{ ASSET_V }}"></script>
-<script src="/static/pager.js?v={{ ASSET_V }}">
-// Tile hover text: open toward the side/direction that has room, so it never runs off the screen.
-document.addEventListener('pointerover', function (e) {
-  var t = e.target.closest && e.target.closest('.ch-tile[data-tip]');
-  if (!t) return;
-  var r = t.getBoundingClientRect(), lines = (t.dataset.tip || '').split('\n'), w = 0;
-  lines.forEach(function (l) { w = Math.max(w, l.length); });
-  var tw = Math.min(w * 7.5 + 24, window.innerWidth - 16), th = lines.length * 18 + 16;
-  t.classList.toggle('tip-r', r.left + tw > window.innerWidth - 8 && r.right - tw > 8);
-  t.classList.toggle('tip-up', r.bottom + th + 6 > window.innerHeight - 8 && r.top - th - 6 > 8);
-});
-</script>
+<script src="/static/pager.js?v={{ ASSET_V }}"></script>
 </div>
 {% endblock %}
