@@ -28,7 +28,7 @@ def page_ctx(db: Session, tab: str = "overview", q: str = "") -> dict:
     groups = svc.part_groups(db) if tab == "overview" else []
     hulls = svc.hull_groups(db) if tab == "overview" else []
     tiles = [(h["count"], h["band"]) for g in hulls for h in g["hulls"] if not h["muted"]] + [(p["have"], p["band"]) for g in groups for p in g["rows"] if not p["muted"]]
-    imgcache.prewarm([("types", h["type_id"], "icon") for g in hulls for h in g["hulls"]]
+    imgcache.prewarm([("types", h.get("bp_id") or h["type_id"], "bpc" if h.get("bp_id") else "icon") for g in hulls for h in g["hulls"]]
                      + [("types", p["type_id"], "bpc" if p.get("bp") else "icon") for g in groups for p in g["rows"]])
     return dict(tab=tab, q=q, found=found, low=low, now=utcnow(),
                 hulls=hulls, n_missing=sum(1 for n, _b in tiles if n == 0),

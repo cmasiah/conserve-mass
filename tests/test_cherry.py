@@ -276,7 +276,7 @@ def test_missing_and_low_filters_and_missing_sorted_first(db, client, sde):
     assert "Component copies" in page and ">Containers</span><span class=\"k-v\"" not in page
     assert re.search(r'class="ch-tile[^>]*data-tid="\d+" data-n="\d+"', page)        # tiles carry id and count for the live totals
     # Large tiles are mostly picture: hulls carry their full render, swapped in by the size switch
-    assert re.search(r'data-sm="/img/types/\d+/icon\?size=64" data-big="/img/types/\d+/render\?size=256"', page)
+    assert re.search(r'<img src="/img/types/\d+/bpc\?size=64"', page) and "/render?size=256" not in page.split("bg-schem")[0]
     from pathlib import Path
     css = Path("app/web/static/css/cherry-ore.css").read_text()
     assert ".ore-hud .ch-tile.hull img { width: 100%;" in css and "sizeImgs()" in page

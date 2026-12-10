@@ -148,7 +148,7 @@ def catalogue(db: Session) -> list[dict]:
     out = []
     for g in cherry.hull_groups(db):
         for h in g["hulls"]:
-            out.append({"id": h["bp_id"], "name": h["name"], "icon": h["type_id"], "variant": "icon",
+            out.append({"id": h["bp_id"], "name": h["name"], "icon": h["bp_id"], "variant": "bpc",
                         "preset": HULL, "category": g["label"], "stock": h["count"], "tile": h["type_id"]})
     for g in cherry.part_groups(db):
         for p in g["rows"]:

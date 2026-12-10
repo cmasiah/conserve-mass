@@ -27,7 +27,7 @@
 .ore-hud .ch-tile { position: relative; display: flex; flex-direction: column; align-items: center; padding: .45rem .45rem .55rem; text-align: center; background: var(--canvas); border: 1px solid var(--line); border-radius: 2px; }
 /* Large: the picture is most of the card. Hulls fill the width with their render; parts only exist as 64px icons, shown at 96px. */
 .ore-hud .ch-tile img { display: block; margin: 0 auto .35rem; width: 96px; height: 96px; border-radius: 2px; }
-.ore-hud .ch-tile.hull img { width: 100%; height: auto; aspect-ratio: 1 / 1; object-fit: cover; }
+/* Hulls show their blueprint copy, like every other tile (the built hulls live in the shop) */
 .ore-hud .ch-tile .n { display: block; font-family: "JetBrains Mono", ui-monospace, monospace; font-size: 1.7rem; font-weight: 700; line-height: 1.1; color: var(--bone); }
 .ore-hud .ch-tile img { order: 0; } .ore-hud .ch-tile .nm { order: 1; } .ore-hud .ch-tile .n { order: 2; }
 /* Large: picture on top, then a two-line name block with the text pinned to its bottom, then the number */
