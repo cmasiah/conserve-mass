@@ -6,7 +6,9 @@
 {% block content %}
 <div class="hud flat">
 <div class="toolbar">
-  <h1 style="margin:0">Ships</h1> <a class="pill" href="/industry/schematics">Schematics</a>
+  <h1 style="margin:0">Ships</h1>
+  <nav class="tabs dc-tabs"><a class="active" href="/industry/ships">All ships</a><a href="/industry/ships/doctrines">Doctrines</a></nav>
+  <a class="pill" href="/industry/schematics">Schematics</a>
   <span class="small muted" data-tip="Click a ship for its fit
 Cyno = a cyno generator in a high slot; ozone = Liquid Ozone aboard">{{ total }} assembled ship{{ 's' if total != 1 }} · {{ counts.values() | sum }} with a cyno fitted</span>
   <span class="spacer"></span>

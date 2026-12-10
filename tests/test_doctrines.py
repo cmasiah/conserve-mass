@@ -1,0 +1,81 @@
+"""Ships › Doctrines: required fits against owned ships."""
+from collections import Counter
+
+from tests.test_db_locking import CHARS, fake_esi, seeded  # noqa: F401 (fixtures)
+from tests.test_characters import client  # noqa: F401
+
+
+def test_eft_is_read_into_modules_drones_and_cargo():
+    from app.services import doctrines
+    text = (doctrines.BUNDLED / "03-rokh-bottom.eft").read_text()
+    f = doctrines.parse_eft(text, {"warrior ii": 18, "hornet ec-300": 18, "bouncer ii": 18})
+    assert f.hull == "Rokh" and f.name == "i.Rokh Bottom DPS"
+    assert f.modules["425mm Railgun II"] == 8 and f.modules["Magnetic Field Stabilizer II"] == 3
+    assert sum(f.modules.values()) == 22
+    assert f.drones == Counter({"Warrior II": 5, "Hornet EC-300": 5, "Bouncer II": 3})
+    assert f.cargo["Javelin L"] == 2000 and "Warrior II" not in f.cargo
+    # no category data: the first quantity section is the drones
+    g = doctrines.parse_eft(text)
+    assert g.drones["Warrior II"] == 5 and g.cargo["Spike L"] == 2560
+    # a fit with only a cargo section (Kikimora) keeps it as cargo
+    k = doctrines.parse_eft((doctrines.BUNDLED / "09-stoat.eft").read_text())
+    assert not k.drones and k.cargo["Occult S"] == 3500 and k.modules["Light Entropic Disintegrator II"] == 1
+    assert len(doctrines.bundled()) == 9
+    assert doctrines.parse_eft("nonsense").error
+
+
+def test_status_marks_missing_hulls_partial_fits_and_prices_the_gap(seeded):
+    from app.models import Asset
+    from app.models.manufacturing import SdeType
+    from app.services import doctrines
+    eft = "[Rifter, Test]\n\nDamage Control II\nGyrostabilizer II\n\n200mm AutoCannon I\n200mm AutoCannon I\n\n\nWarrior II x2\n\n\nEMP S x100\n"
+    db = seeded
+    if True:
+        for tid, name, cat in ((587, "Rifter", 6), (2048, "Damage Control II", 7), (519, "Gyrostabilizer II", 7),
+                               (2873, "200mm AutoCannon I", 7), (2486, "Warrior II", 18), (185, "EMP S", 8),
+                               (24698, "Drake", 6), (3065, "Medium Shield Extender II", 7)):
+            db.merge(SdeType(type_id=tid, name=name, group_id=1, category_id=cat))
+        doctrines.save_listing(db, [{"key": "t", "name": "Test", "need": 2, "eft": eft},
+                                    {"key": "d", "name": "Drakes", "need": 1, "eft": "[Drake, X]\n\nMedium Shield Extender II\n"}])
+        # one Rifter: an autocannon short, a wrong module in its place, no drones, half the ammo
+        db.add(Asset(item_id=1, owner_type="character", owner_id=9, type_id=587, quantity=1, location_id=60003760,
+                     is_singleton=True, site_id=60003760))
+        for iid, tid, flag, q in ((2, 2048, "LoSlot0", 1), (3, 519, "LoSlot1", 1), (4, 2873, "HiSlot0", 1),
+                                  (5, 3065, "HiSlot1", 1), (6, 185, "Cargo", 50)):
+            db.add(Asset(item_id=iid, owner_type="character", owner_id=9, type_id=tid, quantity=q, location_id=1,
+                         location_flag=flag, is_singleton=flag != "Cargo", site_id=60003760))
+        db.commit()
+        ships = [{"item_id": 1, "type_id": 587, "type": "Rifter", "name": "", "owner": "Pilot", "place": "Jita 4-4", "system": "Jita"}]
+        st = doctrines.status(db, ships, {587: 1_000_000, 2873: 10_000, 2486: 50_000, 185: 10, 24698: 50_000_000, 3065: 2_000_000})
+    rifter, drake = st["rows"]
+    have, none = rifter["slots"]
+    assert have["state"] == "partial" and have["missing"][0]["name"] == "200mm AutoCannon I"
+    assert have["wrong"][0]["name"] == "Medium Shield Extender II" and have["drones"][0]["n"] == 2
+    assert have["cargo"][0]["n"] == 50 and have["fit_isk"] == 10_000 + 2 * 50_000
+    assert none["state"] == "missing" and none["fit_isk"] == 1_000_000 + 2 * 10_000 + 2 * 50_000 + 0  # DC/gyro unpriced
+    assert drake["state"] == "missing" and drake["slots"][0]["hull_isk"] == 50_000_000
+    assert st["totals"]["hulls_missing"] == 2 and st["totals"]["partial"] == 0 and st["totals"]["missing"] == 2
+
+
+def test_janice_answer_is_read_and_the_key_lives_in_the_database(seeded, monkeypatch):
+    from app.services import prices
+    rows = [{"itemType": {"eid": 587, "name": "Rifter"}, "immediatePrices": {"buyPrice": 900.0, "sellPrice": 1000.0},
+             "top5AveragePrices": {"buyPrice": 950.0, "sellPrice": 1100.0}},
+            {"itemType": {"eid": 185}, "immediatePrices": {"buyPrice": 1.0, "sellPrice": 2.0}}, {"bad": 1}]
+    assert prices.parse_janice(rows) == {587: (950.0, 1100.0), 185: (1.0, 2.0)}
+    monkeypatch.delenv("JANICE_API_KEY", raising=False)
+    assert prices.janice_key(seeded) == ""
+    prices.set_janice_key(seeded, "  abc123  ")
+    seeded.commit()
+    assert prices.janice_key(seeded) == "abc123"
+    prices.set_janice_key(seeded, "")
+    seeded.commit()
+    assert prices.janice_key(seeded) == ""
+
+
+def test_doctrines_tab_renders_with_every_bundled_doctrine(client):
+    page = client.get("/industry/ships/doctrines").text
+    assert "Doctrines" in page and "Voidhawk" in page and "STOAT" in page and "NO HULL" in page
+    assert "To be ready" in page and 'href="/industry/ships/doctrines"' in client.get("/industry/ships").text
+    form = client.get("/industry/ships/doctrines?edit=voidhawk").text
+    assert "Megathron Navy Issue" in form and "Remove doctrine" in form

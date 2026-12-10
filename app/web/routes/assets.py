@@ -595,6 +595,68 @@ def ships_page(request: Request, q: str = "", cyno: str = "", who: str = "", sys
                   owners=_owners(db, ctx), now=utcnow(), sync_feeds=sync_info.feeds(db, "industry"))
 
 
+# ------------------------------------------------------------------ Ships › Doctrines
+
+async def _doctrine_status(db: Session) -> tuple[dict, dict]:
+    """The Doctrines tab: required fits against what everyone owns, priced at Jita sell."""
+    import asyncio
+    from app.services import doctrines
+    ctx = _context(db)
+    ships = ship_list(db, ctx, "")
+    first = doctrines.status(db, ships)
+    if first["unknown"]:                                  # names the static data doesn't know: ask ESI once
+        if await doctrines.learn_names(db, set(first["unknown"])):
+            first = doctrines.status(db, ships)
+    try:
+        await asyncio.wait_for(prices.ensure(first["type_ids"]), timeout=12)
+    except Exception:  # noqa: BLE001 — priced with what's cached
+        pass
+    db.expire_all()
+    st = doctrines.status(db, ships, prices.jita_sell(db, first["type_ids"]))
+    for row in st["rows"]:
+        for sl in row["slots"]:
+            sh = sl["ship"]
+            if sh and sl["packaged"]:
+                sh["place"], sh["system"] = site_label(ctx, sh["site_id"])
+                sh["owner"] = owner_label(ctx, sh["owner_type"], sh["owner_id"], sh.get("division", ""))
+    st["source"] = prices.source_of(db, st["type_ids"])
+    return st, ctx
+
+
+@router.get("/ships/doctrines")
+async def doctrines_page(request: Request, edit: str = "", db: Session = Depends(get_db)):
+    from app.services import doctrines
+    st, _ctx = await _doctrine_status(db)
+    editing = next((it for it in doctrines.listing(db) if it["key"] == edit), None) if edit and edit != "new" else None
+    return render(request, "doctrines.html", st=st, edit=edit, editing=editing, now=utcnow(),
+                  sync_feeds=sync_info.feeds(db, "industry"))
+
+
+@router.post("/ships/doctrines/save")
+def doctrine_save(request: Request, csrf: str = Form(""), key: str = Form(""), name: str = Form(""),
+                  need: int = Form(1), eft: str = Form(""), db: Session = Depends(get_db)):
+    from app.services import doctrines
+    require_csrf(request, csrf)
+    try:
+        k = doctrines.upsert(db, key, name, need, eft)
+    except ValueError as e:
+        flash(request, str(e), "error")
+        return RedirectResponse(f"/industry/ships/doctrines?edit={key or 'new'}", status_code=303)
+    db.commit()
+    flash(request, "Doctrine saved.")
+    return RedirectResponse(f"/industry/ships/doctrines#d-{k}", status_code=303)
+
+
+@router.post("/ships/doctrines/delete")
+def doctrine_delete(request: Request, csrf: str = Form(""), key: str = Form(""), db: Session = Depends(get_db)):
+    from app.services import doctrines
+    require_csrf(request, csrf)
+    doctrines.remove(db, key)
+    db.commit()
+    flash(request, "Doctrine removed.")
+    return RedirectResponse("/industry/ships/doctrines", status_code=303)
+
+
 @router.get("/assets/export.txt", response_class=PlainTextResponse)
 def assets_export(request: Request, q: str = "", site: int = 0, owner: str = "", division: str = "",
                   container: int = 0, watched: int = 0, who: str = "", kind: str = "",
