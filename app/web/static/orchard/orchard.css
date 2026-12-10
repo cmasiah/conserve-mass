@@ -119,13 +119,15 @@ a { color: var(--teal); }
 .or-badge-btn { background: none; cursor: pointer; font-family: "Rajdhani", sans-serif; text-transform: uppercase; letter-spacing: .08em; }
 .or-badge-btn:hover { border-style: dashed; }
 
-/* The lit fuse on the sign-in page: the bomb breathes very slightly, the fuse sways with it,
+/* The lit fuse on the sign-in page: the bomb breathes, the fuse sways with it,
    the spark flickers (a glow and a flare over the tip; the picture itself never moves against
    the fuse) and throws sparks that fall. The wordmark holds still. */
 .or-bomb { position: relative; width: 100%; aspect-ratio: 2 / 1; }
 .or-breath, .or-bomb img, .or-bomb canvas, .or-fuse { position: absolute; inset: 0; width: 100%; height: 100%; }
-.or-breath { transform-origin: 50% 52%; animation: or-breathe 6s ease-in-out infinite; }
-@keyframes or-breathe { 0%, 100% { transform: scale(1); } 50% { transform: scale(1.022); } }
+/* It swells from the point where it rests on the ring, so the ring (its own picture) and the
+   wordmark never move. */
+.or-breath { transform-origin: 48.4% 74.7%; animation: or-breathe 5s ease-in-out infinite; }
+@keyframes or-breathe { 0%, 100% { transform: scale(1); } 50% { transform: scale(1.065); } }
 .or-fuse { transform-origin: 54.7% 22.4%; will-change: transform; }
 .or-glow, .or-flare { position: absolute; left: 70%; top: 23.5%; aspect-ratio: 1; transform: translate(-50%, -50%); border-radius: 50%; pointer-events: none; mix-blend-mode: screen; }
 .or-glow { width: 26%; background: radial-gradient(circle, rgba(255, 244, 214, .55) 0%, rgba(255, 196, 120, .22) 28%, rgba(111, 180, 190, .10) 52%, transparent 70%); }

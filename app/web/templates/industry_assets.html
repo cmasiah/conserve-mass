@@ -13,6 +13,7 @@
   <h1 style="margin:0">Assets</h1>
   <span class="small muted">{{ total_stacks }} stacks tracked · <span class="watch-count">{{ watch_count }} watched place{{ 's' if watch_count != 1 }}</span></span>
   <span class="spacer"></span>
+  <a class="btn" href="/industry/schematics" data-tip="Capital and freight hulls drawn as blueprints">Schematics</a>
   <a class="btn" href="/industry/materials">Materials →</a>
   {{ sync_now(sync_feeds, "/industry/sync-now", csrf, now, back="/industry/assets", only=["Assets"]) }}
 </div>

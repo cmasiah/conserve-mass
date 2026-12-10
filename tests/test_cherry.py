@@ -210,10 +210,11 @@ def test_part_copies_come_off_stock_and_a_bpc_note_forces_copies(db, sde):
     db.add(CherryContract(contract_id=51, status="finished", date_issued=later, title=" BPC ",
                           items=[CherryContractItem(type_id=21099, quantity=2, kind="item")]))      # ESI didn't flag it
     db.add(CherryContract(contract_id=52, status="finished", date_issued=later, title="",
-                          items=[CherryContractItem(type_id=21099, quantity=4, kind="item")]))      # no flag, no note: ignored
+                          items=[CherryContractItem(type_id=21099, quantity=4, kind="item")]))      # no flag, no note: a copy all the same
     db.commit()
-    assert {p["name"]: p["have"] for p in cherry.parts(db)}["Capital Armor Plates Blueprint"] == 5      # 10 - 3 - 2
-    assert sorted(c["id"] for c in cc.contracts(db)) == [50, 51]
+    # ESI never flags the copies in a contract, so a blueprint with no flag counts as a copy too
+    assert {p["name"]: p["have"] for p in cherry.parts(db)}["Capital Armor Plates Blueprint"] == 1      # 10 - 3 - 2 - 4
+    assert sorted(c["id"] for c in cc.contracts(db)) == [50, 51, 52]
 
 
 def test_undoing_a_deduction_returns_the_copies_and_can_be_redone(db, sde):
@@ -494,3 +495,67 @@ def test_tile_hover_is_a_card_not_a_text_dump(db, sde, client):
     assert 'class="tip-legend ch-legend"' in tile
     assert not re.search(r'class="ch-tile[^"]*"[^>]*\sdata-tip="', page)
     assert 'class="ch-shut-h" hidden' in page
+
+
+def test_a_corp_side_contract_reaches_history_even_when_his_own_list_is_unchanged(db, sde, fake, monkeypatch):
+    """Aldois has allowed his contracts and ESI says his list hasn't changed (304): a hand-out
+    picked up from the corp's list on this run still gets its history line."""
+    import asyncio
+    from datetime import datetime, timedelta, timezone
+    from types import SimpleNamespace
+    from app.esi import client as esi
+    from app.esi.sso import CONTRACT_CHAR_SCOPES
+    from app.models import Contract, Corporation, Customer
+    from app.services import cherry_contracts as cc
+    from tests.test_blueprints_esi import CORP as HOME, _add_char
+    _fill(db, "Box 1", "Naglfar Blueprint\t1\nNaglfar Blueprint\t1\nNaglfar Blueprint\t1")
+    _add_char(db, ALDOIS, "Aldois", " ".join(CONTRACT_CHAR_SCOPES))
+    _add_char(db, 2113999999, "Director", "esi-contracts.read_corporation_contracts.v1")
+    db.merge(Corporation(corporation_id=HOME, name="Home Corp", is_home=True, sync_character_id=2113999999))
+    db.add(Customer(character_id=ALDOIS, name="Aldois"))
+    db.flush()
+    db.add(Contract(contract_id=701, corporation_id=HOME, issuer_id=ALDOIS, issuer_corp_id=98000777, assignee_id=HOME,
+                    type="item_exchange", status="finished", title="", volume_m3=0.04,
+                    date_issued=datetime.now(timezone.utc) + timedelta(hours=1)))
+    db.commit()
+    fake({("GET", f"/corporations/{HOME}/contracts/701/items"): [
+        {"record_id": 5, "type_id": BP_NAGLFAR, "quantity": 1, "is_included": True, "raw_quantity": -2}]})
+
+    async def unchanged(*a, **k):
+        return SimpleNamespace(not_modified=True, data=[])
+    monkeypatch.setattr(esi, "get_cached_paged", unchanged)
+    asyncio.run(cc.sync_contracts())
+    db.expire_all()
+    assert [(h["contract"], h["delta"]) for h in cc.history(db)] == [(701, -1)]
+
+
+def test_unflagged_blueprints_in_his_contracts_count_as_copies(db, sde, fake):
+    """ESI lists the copies in Aldois's contracts as plain items, with no copy flag: a 0-ISK
+    hand-out of blueprints still counts, gets its history lines and comes off the stock.
+    Blueprints next to a real item don't."""
+    import asyncio
+    from datetime import datetime, timedelta, timezone
+    from app.services import cherry, cherry_contracts as cc
+    _fill(db, "Box 1", "Naglfar Blueprint\t1\nNaglfar Blueprint\t1\nNaglfar Blueprint\t1")
+    later = (datetime.now(timezone.utc) + timedelta(hours=1)).strftime("%Y-%m-%dT%H:%M:%SZ")
+    _aldois(db)
+    plain = {"type_id": BP_NAGLFAR, "quantity": 1, "is_included": True, "is_singleton": False}
+    fake({("GET", f"/characters/{ALDOIS}/contracts"): [{**_contract(11, "finished", later), "price": 0},
+                                                       {**_contract(12, "finished", later), "price": 0}],
+          ("GET", f"/characters/{ALDOIS}/contracts/11/items/"): [plain, plain],
+          ("GET", f"/characters/{ALDOIS}/contracts/12/items/"): [plain, {"type_id": NAGLFAR, "quantity": 1, "is_included": True}]})
+    asyncio.run(cc.sync_contracts())
+    db.expire_all()
+    assert [c["id"] for c in cc.contracts(db)] == [11]
+    assert sorted(h["delta"] for h in cc.history(db)) == [-1, -1] and {h["contract"] for h in cc.history(db)} == {11}
+    assert {x["label"]: x for x in cherry.hull_groups(db)}["Dreadnoughts"]["hulls"][0]["count"] == 1
+
+
+def test_a_standard_hull_with_no_copies_reads_empty_even_if_never_held(db, sde, client):
+    """Phoenix was never pasted: its tile still says Empty (flag and hover card), not Never held."""
+    _fill(db, "Box 1", "Naglfar Blueprint\t2")
+    db.commit()
+    page = client.get("/cherry").text
+    tile = page[page.index('data-name="phoenix"'):]
+    tile = tile[:tile.index('<span class="loc">')]
+    assert 'class="ch-flag out"' in tile and '<span class="ch-st out">Empty</span>' in tile and "Never held" not in tile

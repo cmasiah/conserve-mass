@@ -33,7 +33,7 @@
   <details class="dc-row is-{{ sl.state }}" id="{{ 'd-' ~ d.key if loop.first }}">
     <summary>
       <span class="dc-mark" aria-label="{{ sl.state }}">{{ '✓' if sl.state == 'ready' else ('✕' if sl.state == 'missing' else '!') }}</span>
-      <span class="dc-name">{% if d.hull_id %}{{ type_icon(d.hull_id) }}{% endif %}<span>{% if sh and not sl.packaged %}<a href="/industry/assets?site={{ sh.site_id }}&container={{ sh.item_id }}&ships=show" class="fit-open" data-fit="{{ sh.item_id }}" data-tip="Open the fit like the in-game window"><b>{{ d.name }}</b></a>{% else %}<b>{{ d.name }}</b>{% endif %}{% if d.need > 1 %} <span class="pill small">{{ loop.index }} of {{ d.need }}</span>{% endif %}
+      <span class="dc-name">{% if d.hull_id %}{{ type_icon(d.hull_id) }}{% endif %}<span>{% if sh and not sl.packaged %}<a href="/industry/assets?site={{ sh.site_id }}&container={{ sh.item_id }}&ships=show" class="fit-open" data-fit="{{ sh.item_id }}" data-fit-doctrine="{{ d.key }}" data-tip="Open the fit like the in-game window"><b>{{ d.name }}</b></a>{% else %}<b>{{ d.name }}</b>{% endif %}{% if d.need > 1 %} <span class="pill small">{{ loop.index }} of {{ d.need }}</span>{% endif %}
         <small>{{ d.hull }} · {{ d.fit_name }}</small></span></span>
       <span class="dc-who">{% if sh %}{{ sh.owner }}{% else %}<span class="muted">—</span>{% endif %}</span>
       <span class="dc-where">{% if sh %}<b>{{ sh.system or '—' }}</b> <small>{{ sh.place }}{% if sh.inside %} › {{ sh.inside }}{% endif %}</small>{% else %}<span class="muted">—</span>{% endif %}</span>
@@ -72,7 +72,7 @@
         {%- if sl.state == 'missing' -%}{{ '' if lines.append(d.hull ~ ' 1') }}{%- endif -%}
         {%- for r in sl.missing + sl.drones + sl.cargo %}{{ '' if lines.append(r.name ~ ' ' ~ r.n) }}{% endfor -%}
         {% if sl.state == 'missing' %}{{ copy_button(d.eft, 'Copy fit (EFT)', 'small') }}{% elif lines %}{{ copy_button(lines | join('\n'), 'Copy shopping list', 'small') }}{% endif %}
-        {% if sh and not sl.packaged %}<button type="button" class="small" data-fit="{{ sh.item_id }}">Open fit</button>{% endif %}
+        {% if sh and not sl.packaged %}<button type="button" class="small" data-fit="{{ sh.item_id }}" data-fit-doctrine="{{ d.key }}">Open fit</button>{% endif %}
         {% if loop.first %}<a class="small" href="/industry/ships/doctrines?edit={{ d.key }}#dc-edit">Edit doctrine</a>{% endif %}
         {% if loop.first and d.spare %}<span class="small muted">+{{ d.spare }} more {{ d.hull }} not counted</span>{% endif %}
       </div>

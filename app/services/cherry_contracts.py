@@ -106,8 +106,8 @@ def _n(d):
 
 
 def refresh_relevance(db: Session) -> None:
-    """A contract counts only when everything in it is a blueprint copy: flagged as a copy by ESI and
-    really a blueprint in the SDE (a stack of ships is never one)."""
+    """A contract counts only when everything in it is a blueprint copy: really a blueprint in the
+    SDE (a stack of ships is never one), and flagged as a copy by ESI or not flagged at all."""
     from app.services.cherry import type_names
     rows = list(db.scalars(select(CherryContract)))
     if not rows:
@@ -121,6 +121,12 @@ def refresh_relevance(db: Session) -> None:
             if c.relevant != ok:
                 c.relevant = ok
             continue
+        for i in c.items:
+            # ESI's contract items carry no copy flag for these (every one of Aldois's hand-outs
+            # arrived as a plain item), so a blueprint with no flag at all is taken as a copy:
+            # copies are what the library hands out. One ESI did flag as an original stays one.
+            if i.kind == "item" and str(names.get(i.type_id, "")).endswith("Blueprint"):
+                i.kind = "bpc"
         ok = bool(c.items) and all(i.kind == "bpc" and str(names.get(i.type_id, "")).endswith("Blueprint") for i in c.items)
         if c.relevant != ok:
             c.relevant = ok
@@ -365,6 +371,14 @@ async def sync_contracts() -> None:
             token = await esi.access_token(db, cid)
             res = await esi.get_cached_paged(db, f"cherry:contracts:{cid}", f"/characters/{cid}/contracts", token=token)
             if res.not_modified:
+                # His own list hasn't changed, but a contract taken from the corp's list just now
+                # (or one whose status moved there) still has to reach the history.
+                n = record_history(db)
+                refresh_relevance(db)
+                if n:
+                    shown = sum(1 for c in db.scalars(select(CherryContract)) if c.relevant and _n(c.date_issued) >= since(db))
+                    _say(db, f"{shown} blueprint-copy contracts read, {n} stock changes logged")
+                db.commit()
                 return
             start = since(db).replace(tzinfo=timezone.utc)
             mine = [c for c in res.data if c.get("type") == "item_exchange" and c.get("issuer_id") == cid
