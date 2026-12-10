@@ -274,7 +274,10 @@ def test_auto_sends_as_many_hulls_as_the_pickup_needs_and_shares_the_load(db):
     p = _planner(db, [a, b, c])
     two = p.bulk([pl.Stop(5, 600_000)], 4)                                    # two holds' worth: two Nomads, one trip
     assert two.pilots == ["A", "B"] and two.loads == 2
-    assert [round(leg.m3) for leg in two.legs if leg.m3] == [300_000, 300_000]            # shared evenly
+    loaded = [leg for leg in two.legs if leg.m3]
+    # shared the cheapest way: 300,000 each would strip both hulls of economizers; this keeps one on A
+    assert round(sum(leg.m3 for leg in loaded)) == 600_000 and [leg.economizers for leg in loaded] == [1, 0]
+    assert all(leg.m3 <= {"A": a, "B": b}[leg.pilot].limits[3 - leg.economizers] + 1e-6 for leg in loaded)
     assert two.cyno_lights < p.bulk([pl.Stop(5, 600_000)], 4, hulls=1).cyno_lights        # they jump together
     one_step = [st for st in two.steps if st["kind"] == "jump" and st["loaded"]][0]
     assert one_step["pilots"] == ["A", "B"] and set(one_step["m3"]) == {"A", "B"}
@@ -488,3 +491,19 @@ def test_a_job_that_cannot_be_planned_says_why(seeded, monkeypatch):  # noqa: F8
     monkeypatch.setattr(bulk_svc, "pickups", lambda db, j: [bulk_svc.Pickup(None, m3=p.m3) for p in real])
     lost = quoting.reprice_job(seeded, job)
     assert lost["quote"] is None and lost["skipped_m3"] == pytest.approx(job.m3) and "Nothing" in lost["error"]
+
+
+def test_the_last_trip_is_split_the_way_that_burns_least(db):
+    """515,000 m³ on two like hulls: 2 expanders each (one economizer each) beats one full hull
+    and one part-loaded. 430,000 m³: uneven wins, one hull keeps all three economizers."""
+    a, b = _pilot("A", 1), _pilot("B", 2)
+    p = _planner(db, [a, b])
+    lim = a.limits
+    even = p._cheapest_split(515_000, [a, b])
+    assert [round(v) for v in even.values()] == [257_500, 257_500]
+    assert [a.economizers_for(v) for v in even.values()] == [1, 1]
+    cost = lambda loads: sum(x.per_ly(x.economizers_for(v)) for x, v in zip((a, b), loads))  # noqa: E731
+    assert cost(even.values()) < cost([lim[3], 515_000 - lim[3]])                    # full + the rest burns more
+    uneven = p._cheapest_split(430_000, [a, b])
+    assert sorted(a.economizers_for(v) for v in uneven.values()) == [1, 3] and round(sum(uneven.values())) == 430_000
+    assert cost(uneven.values()) < cost([215_000, 215_000])

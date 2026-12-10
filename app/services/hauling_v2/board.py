@@ -269,11 +269,15 @@ def unit_volumes(db: Session) -> dict[int, float]:
     return {int(k): v for k, v in (jump._get_json(db, VOLUMES_KEY, {}) or {}).items()}
 
 
-def hull_loads(db: Session, job: BulkJob, s: pricing.Settings | None = None) -> dict:
+def hull_loads(db: Session, job: BulkJob, s: pricing.Settings | None = None, plan: Plan | None = None) -> dict:
     """The job's goods packed into hulls, to plan ahead: every hold in order with the whole
     units it takes (ships and other big things) and its loose filler. Jump freighters for a
     job between systems (the biggest hold in the fleet, else a fully expanded Nomad), the
-    corp's freighters for a job inside one system."""
+    corp's freighters for a job inside one system.
+
+    A jump job of small items only has nothing to pack: its loads are the ones the planner
+    flies (`plan`, the job's own), so this reads the same as the Flight Manifest: the same
+    split between hulls and the same ORE refit."""
     from app.services.assets import type_names
     from app.services.hauling_v2 import freighters
     s = s or pricing.load_settings(db)
@@ -304,6 +308,11 @@ def hull_loads(db: Session, job: BulkJob, s: pricing.Settings | None = None) -> 
         while True:
             yield from caps
     whole, loose = packing.lumps(rows)
+    if not local and not whole and plan is not None:
+        flown = _plan_loads(plan, pilots)
+        if flown:
+            return {"holds": flown, "hull": hull, "capacity": max(caps), "unknown": unknown, "left": 0.0,
+                    "whole": False, "m3": sum(h["m3"] for h in flown), "as_flown": True}
     holds, left = packing.pack(whole, loose, cycle())
     names = type_names(db, {t for t, _u, _q in rows})
     out = [{"n": i + 1, "m3": h.m3, "capacity": h.capacity, "filler": h.filler,
@@ -311,6 +320,24 @@ def hull_loads(db: Session, job: BulkJob, s: pricing.Settings | None = None) -> 
            for i, h in enumerate(holds)]
     return {"holds": out, "hull": hull, "capacity": max(caps), "unknown": unknown, "left": left,
             "whole": bool(whole), "m3": sum(h["m3"] for h in out)}
+
+
+def _plan_loads(plan: Plan, pilots: list[fleet.Pilot]) -> list[dict]:
+    """The plan's load steps as holds, in the order flown: what each hull takes, how many ORE
+    expanders it fits for it, and the hold that fit gives."""
+    by = {p.name: p for p in pilots}
+    out = []
+    for st in plan.steps:
+        if st["kind"] != "load":
+            continue
+        for name, m3 in st["m3"].items():
+            if m3 <= 1e-6:
+                continue
+            p, k = by.get(name), int((st.get("expanders") or {}).get(name, 0))
+            cap = p.limits[k] if p is not None and len(p.limits) > k else (p.hold if p is not None else m3)
+            out.append({"n": len(out) + 1, "m3": m3, "capacity": cap, "filler": m3, "lines": [], "ore": k,
+                        "econ": jump.LOW_SLOTS - k, "trip": st.get("system")})
+    return out
 
 
 def _stop_items(db: Session, job: BulkJob, systems: set[int]) -> dict[int, list[tuple[int, float, int]]]:
@@ -574,7 +601,7 @@ def card(db: Session, key: str, s: pricing.Settings | None = None) -> dict | Non
                "strip": _strip(r["quote"], paid) if r["quote"] else None, "error": r["error"],
                "booked": r["booked_fuel"], "old": f"/contracts/bulk/{job.id}", "pills": [],
                "pickups": r.get("pickups") or [], "check": None, "freighters": r.get("freighters"),
-               "hulls": hull_loads(db, job, s)}
+               "hulls": hull_loads(db, job, s, plan=r.get("plan"))}
         if r.get("local"):
             out["pills"].append("IN-SYSTEM")
             out["sub"] = f"in {r.get('hub')} · structure to structure"
