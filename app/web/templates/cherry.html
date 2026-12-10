@@ -5,7 +5,10 @@
 {% block content %}
 {#- The same page serves you (/cherry) and, on the Orchard's own port, officers (/stock):
     `admin` false hides containers, settings, alert switches and undo. -#}
-{% set R = root | default('/cherry') %}{% set ADMIN = admin | default(true) %}{% set marks = marks | default({}) %}
+{% set R = root | default('/cherry') %}{% set ADMIN = admin | default(true) %}{% set marks = marks | default({}) %}{% set cooking = cooking | default({}) %}
+{#- Copies being made right now: "+10" beside the count (stronger as the job nears its end), a thin bar and the time left. -#}
+{% macro plus(ck) %}{% if ck %}<b class="ch-plus" style="--p: {{ '%.2f' | format(ck.pct) }}" data-tip="{{ ck.tip }}">+{{ ck.copies }}</b>{% endif %}{% endmacro %}
+{% macro cook(ck) %}{% if ck %}<span class="ch-cook" style="--p: {{ '%.2f' | format(ck.pct) }}" data-tip="{{ ck.tip }}"><i class="ch-cook-bar"><i style="width: {{ '%.0f' | format(ck.pct * 100) }}%"></i></i><em>{{ ck.left }}</em></span>{% endif %}{% endmacro %}
 {% set n_hulls = hulls | sum(attribute='total') %}
 <div class="ore-hud">
 <header class="ore-head">
@@ -79,7 +82,7 @@
     <div class="ch-tile hull b{{ h.band }}{{ ' miss' if h.count == 0 and not h.muted }}{{ ' lowish' if h.count and h.band }}{{ ' ch-unav' if h.type_id in marks }}"{% if h.advanced %} data-adv{% endif %} data-tid="{{ h.type_id }}" data-n="{{ h.count }}" data-st="{{ '' if h.muted else ('miss' if h.count == 0 else ('low' if h.band else '')) }}" data-name="{{ h.name | lower }}" data-tip="{{ h.name }}{% if h.state != 'never' %} · {{ h.count }} cop{{ 'ies' if h.count != 1 else 'y' }}{% endif %}{% if h.originals %} · {{ h.originals }} original{{ 's' if h.originals != 1 }}{% endif %}{% if h.contracted %} · {{ h.contracted }} on contract{% endif %}{% for b, n in h.boxes[:8] %}&#10;{{ b }}: {{ n }}{% endfor %}">
       {% if h.state == 'out' %}<span class="ch-flag out" data-tip="Stock levels low">out</span>{% elif h.state == 'low' %}<span class="ch-flag b3" data-tip="Stock levels low">{{ 'last one' if h.count == 1 else 'low' }}</span>{% elif h.band == 2 %}<span class="ch-flag b2" data-tip="Stock levels low">Warn</span>{% elif h.band == 1 %}<span class="ch-flag b1 badge" data-tip="Stock levels low">!</span>{% endif %}
       <button type="button" class="ch-mark" data-mark="{{ h.type_id }}" aria-pressed="{{ 'true' if h.type_id in marks else 'false' }}" aria-label="{{ 'Mark available' if h.type_id in marks else 'Mark unavailable' }}: {{ h.name }}" data-tip="{{ ('Unavailable, marked by ' ~ marks[h.type_id].by_name ~ '. Click to make it available again') if h.type_id in marks else 'Mark unavailable for the Orchard' }}">⊘</button>
-      <span class="nm">{{ h.name }}</span><img src="/img/types/{{ h.type_id }}/icon?size=64" data-sm="/img/types/{{ h.type_id }}/icon?size=64" data-big="/img/types/{{ h.type_id }}/render?size=256" alt="" loading="lazy" decoding="async"><span class="n">{{ h.count }}</span>
+      <span class="nm">{{ h.name }}</span><img src="/img/types/{{ h.type_id }}/icon?size=64" data-sm="/img/types/{{ h.type_id }}/icon?size=64" data-big="/img/types/{{ h.type_id }}/render?size=256" alt="" loading="lazy" decoding="async"><span class="n">{{ h.count }}{{ plus(cooking.get(h.bp_id)) }}</span>{{ cook(cooking.get(h.bp_id)) }}
       <span class="loc">{% for b, n in h.boxes %}<i>{{ b }} · {{ n }}</i>{% else %}<i>not in any container</i>{% endfor %}</span>
     </div>
   {% endfor %}
@@ -95,7 +98,7 @@
     <div class="ch-tile b{{ p.band }}{{ ' miss' if p.have == 0 and not p.muted }}{{ ' lowish' if p.have and p.band }}{{ ' ch-unav' if p.type_id in marks }}" data-tid="{{ p.type_id }}" data-n="{{ p.have }}" data-st="{{ '' if p.muted else ('miss' if p.have == 0 else ('low' if p.band else '')) }}" data-name="{{ p.name | lower }}" data-tip="{{ p.name }}{% for b, n in p.boxes[:8] %}&#10;{{ b }}: {{ '{:,}'.format(n) }}{% endfor %}">
       {% if p.band == 3 %}<span class="ch-flag {{ 'out' if p.have == 0 else 'b3' }}" data-tip="Stock levels low">{{ 'out' if p.have == 0 else 'low' }}</span>{% elif p.band == 2 %}<span class="ch-flag b2" data-tip="Stock levels low">Warn</span>{% elif p.band == 1 %}<span class="ch-flag b1 badge" data-tip="Stock levels low">!</span>{% endif %}
       <button type="button" class="ch-mark" data-mark="{{ p.type_id }}" aria-pressed="{{ 'true' if p.type_id in marks else 'false' }}" aria-label="{{ 'Mark available' if p.type_id in marks else 'Mark unavailable' }}: {{ p.name | replace(' Blueprint', '') }}" data-tip="{{ ('Unavailable, marked by ' ~ marks[p.type_id].by_name ~ '. Click to make it available again') if p.type_id in marks else 'Mark unavailable for the Orchard' }}">⊘</button>
-      <span class="nm">{{ p.name | replace(' Blueprint', '') }}</span><img src="/img/types/{{ p.type_id }}/{{ 'bpc' if p.bp else 'icon' }}?size=64" alt="" loading="lazy" decoding="async"><span class="n">{{ '{:,}'.format(p.have) }}</span>
+      <span class="nm">{{ p.name | replace(' Blueprint', '') }}</span><img src="/img/types/{{ p.type_id }}/{{ 'bpc' if p.bp else 'icon' }}?size=64" alt="" loading="lazy" decoding="async"><span class="n">{{ '{:,}'.format(p.have) }}{{ plus(cooking.get(p.type_id)) }}</span>{{ cook(cooking.get(p.type_id)) }}
       <span class="loc">{% for b, n in p.boxes %}<i>{{ b }} · {{ '{:,}'.format(n) }}</i>{% else %}<i>not in any container</i>{% endfor %}</span>
     </div>
   {% endfor %}

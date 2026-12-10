@@ -284,3 +284,16 @@
 .ore-hud .ch-req .ch-req-f { flex-wrap: wrap; max-width: 17rem; }
 .ore-hud .ch-req .ch-req-f input[name="reply"] { width: 100%; }
 .ore-hud .ch-req td:nth-child(2), .ore-hud .ch-req td:nth-child(3) { white-space: nowrap; }
+
+/* Copies cooking: "+10" beside the count, growing stronger as the job nears its end (--p 0..1),
+   a hairline bar and the time left. Quiet on purpose. */
+.ore-hud .ch-tile .ch-plus { margin-left: .3em; font-size: .6em; font-weight: 700; vertical-align: .15em; cursor: default; color: color-mix(in srgb, var(--green) calc(30% + var(--p) * 70%), var(--steel)); opacity: calc(.5 + var(--p) * .5); }
+.ore-hud .ch-tile .ch-cook { order: 3; display: flex; flex-direction: column; gap: .15rem; width: 100%; margin-top: .25rem; font-family: "JetBrains Mono", ui-monospace, monospace; cursor: default; }
+.ore-hud .ch-tile .ch-cook em { font-style: normal; font-size: .66rem; color: var(--steel); text-align: center; white-space: nowrap; }
+.ore-hud .ch-tile .ch-cook-bar { display: block; height: 2px; background: var(--line); border-radius: 2px; overflow: hidden; }
+.ore-hud .ch-tile .ch-cook-bar i { display: block; height: 100%; background: color-mix(in srgb, var(--green) calc(30% + var(--p) * 70%), var(--steel)); }
+.ore-hud .ch-wrap[data-size="compact"] .ch-tile .ch-cook { grid-column: 1 / 3; grid-row: 2; align-self: end; margin-top: .15rem; flex-direction: row; align-items: center; gap: .5rem; }
+.ore-hud .ch-wrap[data-size="compact"] .ch-tile .ch-cook-bar { flex: 1; }
+.ore-hud .ch-wrap[data-size="squish"] .ch-tile .ch-cook { margin-top: .1rem; }
+.ore-hud .ch-wrap[data-size="squish"] .ch-tile .ch-cook em { display: none; }
+.ore-hud .ch-wrap[data-size="compact"] .ch-tile.hull .ch-cook { padding-right: 3.6rem; box-sizing: border-box; }

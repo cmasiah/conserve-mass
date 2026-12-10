@@ -403,3 +403,27 @@ def test_copies_aldois_contracts_to_the_corp_count_without_his_contracts_allowed
     assert [(h["delta"], h["before"], h["after"]) for h in reversed(cc.history(db))] == [(-1, 3, 2), (-1, 2, 1)] or \
         [(h["delta"], h["before"], h["after"]) for h in reversed(cc.history(db))] == [(-2, 3, 1)]
     assert "aren't allowed yet" in cc.status(db)
+
+
+def test_copies_cooking_show_on_the_tile_with_progress_and_who(db, sde, client):
+    """A copying job in the blueprint holder's corp: +N beside the count, a bar, the time left,
+    and who is copying on hover. Other corps' jobs and other activities don't count."""
+    from datetime import datetime, timedelta, timezone
+    from app.models import Character, IndustryJob
+    from app.services import cherry, cherry_contracts as cc
+    _fill(db, "Box 1", "Naglfar Blueprint\t1")
+    db.add(Character(character_id=ALDOIS, name="Aldois", corporation_id=98000777))
+    db.add(Character(character_id=4242, name="Elsewhere", corporation_id=1))
+    cc.choose(db, ALDOIS)
+    now = datetime.now(timezone.utc)
+    job = lambda jid, who, act=5, **kw: IndustryJob(job_id=jid, owner_type="character", owner_id=who, installer_id=who,  # noqa: E731
+        activity_id=act, blueprint_type_id=BP_NAGLFAR, runs=10, status="active",
+        start_date=now - timedelta(days=3), end_date=now + timedelta(days=1), **kw)
+    db.add_all([job(1, ALDOIS), job(2, 4242), job(3, ALDOIS, act=1)])
+    db.commit()
+    ck = cherry.cooking(db)
+    assert set(ck) == {BP_NAGLFAR} and ck[BP_NAGLFAR]["copies"] == 10
+    assert 0.74 < ck[BP_NAGLFAR]["pct"] < 0.76 and ck[BP_NAGLFAR]["left"].endswith("left")
+    assert "Aldois" in ck[BP_NAGLFAR]["tip"]
+    page = client.get("/cherry").text
+    assert 'class="ch-cook"' in page and ">+10</b>" in page and "+10 copying, Aldois" in page

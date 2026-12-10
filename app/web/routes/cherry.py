@@ -39,6 +39,7 @@ def page_ctx(db: Session, tab: str = "overview", q: str = "") -> dict:
                 boxes=svc.boxes(db), cats=svc.cats(db), th=svc.thresholds(db), alert_on=svc.alert_flags(db), mute=svc.muted(db),
                 alert_items=svc.alert_items(hulls, groups), attention=svc.attention(db, hulls, groups),
                 cat_items=svc.category_items(db),
+                cooking=svc.cooking(db) if tab == "overview" else {},
                 marks=orchard.marked(db) if tab == "overview" else {}, mark_log=orchard.mark_log(db) if tab == "overview" else [])
 
 
