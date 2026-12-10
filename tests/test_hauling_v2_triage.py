@@ -83,6 +83,8 @@ def test_hauls_from_trusted_senders_are_jobs_and_the_rest_wait_for_you(db):
 
 def test_your_own_marks_win(db):
     assert triage.triage(_contract(db, 1, mark="not_haul"), _who(trusted=True), home_corp_id=HOME).lane == triage.LANE_IGNORED
+    # a lent ship (marked by the loan check) is no more work than one you marked yourself, whoever sent it
+    assert triage.triage(_contract(db, 7701, mark="loan"), _who(trusted=False), home_corp_id=HOME).lane == triage.LANE_IGNORED
     assert triage.triage(_contract(db, 2, mark="haul"), _who(), home_corp_id=HOME).lane == triage.LANE_JOB
     assert triage.triage(_contract(db, 3, status="cancelled"), _who(trusted=True), home_corp_id=HOME).lane == triage.LANE_IGNORED
     # an accepted item exchange is in your hands: work
