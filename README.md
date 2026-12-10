@@ -190,7 +190,7 @@ A shop-like page where members of your corporation sign in with EVE, browse the 
 2. Point a tunnel (Cloudflare or similar) for that hostname at port 3001 of the container.
 3. In `.env` set `ORCHARD_CLIENT_ID`, `ORCHARD_CLIENT_SECRET` and `ORCHARD_BASE_URL`, then restart.
 
-Who gets in: characters in the chosen corporation (by default the one whose character holds the blueprints, not the app's own corp), checked with EVE at sign-in and again every hour. Nothing of theirs is stored but their name. Requests arrive as a Discord message and in **Cherry Orchard → Requests**, where you mark them filled or declined; members see that under My orders. In Cherry's Settings drawer you choose who is an Officer (they see stock numbers), whether members see stock, and the copy sizes that runs round up to.
+Who gets in: characters in the chosen corporation (by default the one whose character holds the blueprints, not the app's own corp), checked with EVE at sign-in and again every hour. Nothing of theirs is stored but their name. Requests arrive as a Discord message and in **Cherry Orchard → Requests**, where you mark them filled or declined; members see that under My orders. In Cherry's Settings drawer you choose who is an Officer (they also get a Stock page: your Cherry tiles with the numbers, missing and low, what needs attention, history, report and export, without containers or settings; they and you can mark a blueprint unavailable with ⊘, which is logged), whether members see stock, and the copy sizes that runs round up to.
 
 ## 5. Backups & updates
 - A nightly backup runs at 04:17 to `/config/backups/` and is kept for `BACKUP_KEEP_DAYS`. You can also trigger one from the System page. CA Appdata Backup will pick these up too.

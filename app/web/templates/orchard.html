@@ -21,7 +21,9 @@
         <td class="ic"><img src="/img/types/{{ it.icon }}/{{ it.variant }}?size=64" alt="" width="40" height="40" loading="lazy" decoding="async"></td>
         <td class="nm">{{ it.name }}</td>
         <td class="ct">{{ it.category }}</td>
-        <td><i class="or-badge {{ 'ok' if it.available else 'no' }}">{{ 'Available' if it.available else 'Unavailable' }}</i></td>
+        <td>{% if role in ('officer', 'admin') %}<button type="button" class="or-badge or-badge-btn {{ 'ok' if it.available else 'no' }}" data-mark="{{ it.tile }}" data-on="{{ 1 if it.marked else 0 }}" aria-label="{{ it.name }}: {{ 'marked unavailable by ' ~ it.marked.by ~ ', click to make it available' if it.marked else 'click to mark unavailable' }}">{{ 'Available' if it.available else 'Unavailable' }}</button>
+          {% if it.marked %}<small>marked by {{ it.marked.by }}</small>{% elif not it.stock %}<small>out of stock</small>{% endif %}
+          {% else %}<i class="or-badge {{ 'ok' if it.available else 'no' }}">{{ 'Available' if it.available else 'Unavailable' }}</i>{% endif %}</td>
         {% if stock %}<td class="num">{{ '{:,}'.format(it.stock) }}</td>{% endif %}
         <td class="num"><span class="or-runs"><button type="button" class="dn" aria-label="Fewer" {{ 'disabled' if not it.available }}>−</button><input type="text" inputmode="numeric" value="{{ it.step }}" aria-label="Runs of {{ it.name }}" {{ 'disabled' if not it.available }}><button type="button" class="up" aria-label="More" {{ 'disabled' if not it.available }}>+</button></span>
           <small class="or-bpc">{% if it.step > 1 %}1 BPC · {{ it.step }} runs each{% else %}1 BPC{% endif %}</small></td>

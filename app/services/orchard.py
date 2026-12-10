@@ -20,7 +20,7 @@ from sqlalchemy.orm import Session
 from app.config import get_settings
 from app.db import utcnow
 from app.esi import sso
-from app.models import Character, OrchardMember, OrchardOrder, OrchardOrderLine
+from app.models import Character, OrchardMark, OrchardMember, OrchardOrder, OrchardOrderLine
 from app.services import cherry
 
 RULES_KEY = "orchard:rules"            # text: "keyword = step[, exact under N]" per line, first match wins
@@ -113,22 +113,52 @@ def _preset(label: str) -> str:
     return MISC
 
 
+# ------------------------------------------------------------------ marked unavailable by hand
+
+def marked(db: Session) -> dict[int, OrchardMark]:
+    """{type: the mark} for everything marked unavailable right now (the latest mark wins)."""
+    latest: dict[int, OrchardMark] = {}
+    for m in db.scalars(select(OrchardMark).order_by(OrchardMark.at, OrchardMark.id)):
+        latest[m.type_id] = m
+    return {t: m for t, m in latest.items() if m.unavailable}
+
+
+def mark(db: Session, type_id: int, unavailable: bool, by: str) -> OrchardMark:
+    m = OrchardMark(type_id=int(type_id), unavailable=bool(unavailable), by_name=(by or "")[:100], at=utcnow())
+    db.add(m)
+    db.flush()
+    return m
+
+
+def mark_log(db: Session, days: int = 92) -> list[dict]:
+    """Every mark of the last three months, newest first, with the item's name."""
+    from app.services.cherry import type_names
+    rows = list(db.scalars(select(OrchardMark).where(OrchardMark.at >= utcnow() - timedelta(days=days))
+                           .order_by(OrchardMark.at.desc(), OrchardMark.id.desc())))
+    names = type_names(db, {r.type_id for r in rows})
+    return [{"at": r.at, "type_id": r.type_id, "name": str(names.get(r.type_id, r.type_id)).replace(" Blueprint", ""),
+             "unavailable": r.unavailable, "by": r.by_name} for r in rows]
+
+
 def catalogue(db: Session) -> list[dict]:
     """Every blueprint the Orchard lists: {id, name, icon, variant, preset, category, stock,
     available, step, exact}. id is the blueprint's type id."""
     rls = rules(db)
+    off = marked(db)
     out = []
     for g in cherry.hull_groups(db):
         for h in g["hulls"]:
             out.append({"id": h["bp_id"], "name": h["name"], "icon": h["type_id"], "variant": "icon",
-                        "preset": HULL, "category": g["label"], "stock": h["count"]})
+                        "preset": HULL, "category": g["label"], "stock": h["count"], "tile": h["type_id"]})
     for g in cherry.part_groups(db):
         for p in g["rows"]:
             out.append({"id": p["type_id"], "name": p["name"].replace(" Blueprint", ""), "icon": p["type_id"],
                         "variant": "bpc" if p["bp"] else "icon", "preset": _preset(g["label"]),
-                        "category": g["label"], "stock": p["have"]})
+                        "category": g["label"], "stock": p["have"], "tile": p["type_id"]})
     for it in out:
-        it["available"] = it["stock"] > 0
+        m = off.get(it["tile"])
+        it["marked"] = {"by": m.by_name, "at": m.at} if m else None
+        it["available"] = it["stock"] > 0 and m is None
         it["step"], it["exact"] = step_of(it["name"], it["preset"], rls)
     return out
 
@@ -299,6 +329,8 @@ def role_of(db: Session, m: OrchardMember) -> str:
 def can(db: Session, m: OrchardMember, what: str) -> bool:
     """One place for who may do what, so a permission can move between roles later."""
     role = role_of(db, m)
+    if what == "officer":
+        return role in ("officer", "admin")
     if what == "stock":
         return role in ("officer", "admin") or show_stock(db)
     return role in ("officer", "admin")

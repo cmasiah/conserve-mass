@@ -20,12 +20,8 @@ router = APIRouter(prefix="/cherry", dependencies=[Depends(require_user)])
 TABS = ("overview", "containers")
 
 
-@router.get("")
-def page(request: Request, tab: str = "overview", q: str = "", db: Session = Depends(get_db)):
-    if tab == "parts":          # old links
-        tab = "overview"
-    if tab not in TABS:
-        tab = "overview"
+def page_ctx(db: Session, tab: str = "overview", q: str = "") -> dict:
+    """Everything the Cherry page shows; also used by the Orchard's officer view."""
     found = svc.find(db, q) if q.strip() else []
     low = svc.critical(db)
     who = cc.tracked(db)
@@ -34,16 +30,27 @@ def page(request: Request, tab: str = "overview", q: str = "", db: Session = Dep
     tiles = [(h["count"], h["band"]) for g in hulls for h in g["hulls"] if not h["muted"]] + [(p["have"], p["band"]) for g in groups for p in g["rows"] if not p["muted"]]
     imgcache.prewarm([("types", h["type_id"], "icon") for g in hulls for h in g["hulls"]]
                      + [("types", p["type_id"], "bpc" if p.get("bp") else "icon") for g in groups for p in g["rows"]])
-    return render(request, "cherry.html", tab=tab, q=q, found=found, low=low, now=utcnow(),
-                  hulls=hulls, n_missing=sum(1 for n, _b in tiles if n == 0),
-                  n_out=sum(1 for n, _b in tiles if n == 0), n_b3=sum(1 for n, b in tiles if b == 3 and n), n_b2=sum(1 for _n, b in tiles if b == 2), n_b1=sum(1 for _n, b in tiles if b == 1), n_low=sum(1 for n, b in tiles if n and b),
-                  groups=groups, n_comp=sum(g["have"] for g in groups if g["label"] == svc.COMPONENTS), n_parts=sum(len(g["rows"]) for g in groups),
-                  contracts=cc.contracts(db) if tab == "containers" else [], history=cc.history(db) if tab == "overview" else [], who=who, linked=cc.has_scope(db, who),
-                  cstatus=cc.status(db).partition("|")[2],
+    return dict(tab=tab, q=q, found=found, low=low, now=utcnow(),
+                hulls=hulls, n_missing=sum(1 for n, _b in tiles if n == 0),
+                n_out=sum(1 for n, _b in tiles if n == 0), n_b3=sum(1 for n, b in tiles if b == 3 and n), n_b2=sum(1 for _n, b in tiles if b == 2), n_b1=sum(1 for _n, b in tiles if b == 1), n_low=sum(1 for n, b in tiles if n and b),
+                groups=groups, n_comp=sum(g["have"] for g in groups if g["label"] == svc.COMPONENTS), n_parts=sum(len(g["rows"]) for g in groups),
+                contracts=cc.contracts(db) if tab == "containers" else [], history=cc.history(db) if tab == "overview" else [], who=who, linked=cc.has_scope(db, who),
+                cstatus=cc.status(db).partition("|")[2],
+                boxes=svc.boxes(db), cats=svc.cats(db), th=svc.thresholds(db), alert_on=svc.alert_flags(db), mute=svc.muted(db),
+                alert_items=svc.alert_items(hulls, groups), attention=svc.attention(db, hulls, groups),
+                cat_items=svc.category_items(db),
+                marks=orchard.marked(db) if tab == "overview" else {}, mark_log=orchard.mark_log(db) if tab == "overview" else [])
+
+
+@router.get("")
+def page(request: Request, tab: str = "overview", q: str = "", db: Session = Depends(get_db)):
+    if tab == "parts":          # old links
+        tab = "overview"
+    if tab not in TABS:
+        tab = "overview"
+    ctx = page_ctx(db, tab, q)
+    return render(request, "cherry.html", **ctx,
                   chars=list(db.scalars(select(Character).order_by(Character.name))),
-                  boxes=svc.boxes(db), cats=svc.cats(db), th=svc.thresholds(db), alert_on=svc.alert_flags(db), mute=svc.muted(db),
-                  alert_items=svc.alert_items(hulls, groups), attention=svc.attention(db, hulls, groups),
-                  cat_items=svc.category_items(db),
                   requests=orchard.requests(db) if tab == "overview" else [], n_requests=orchard.pending_count(db),
                   orchard_members=orchard.members(db), orchard_rules=orchard.rules_text(db),
                   orchard_stock=orchard.show_stock(db), orchard_ready=get_settings().orchard_ready,
@@ -228,3 +235,17 @@ async def decide_request(request: Request, order_id: int, db: Session = Depends(
     if o is not None:
         flash(request, f"Request #{o.id} from {o.name}: {o.status}.")
     return RedirectResponse("/cherry#requests", status_code=303)
+
+
+@router.post("/mark")
+async def mark(request: Request, db: Session = Depends(get_db)):
+    """⊘ on a tile: unavailable on the Orchard (or available again). Logged with who."""
+    form = await request.form()
+    require_csrf(request, str(form.get("csrf", "")))
+    tid = str(form.get("type_id", ""))
+    if not tid.isdigit():
+        return JSONResponse({"ok": False}, status_code=400)
+    who = (request.session.get("user") or {}).get("name") or "Admin"
+    m = orchard.mark(db, int(tid), form.get("unavailable") == "1", who)
+    db.commit()
+    return JSONResponse({"ok": True, "unavailable": m.unavailable, "by": m.by_name})

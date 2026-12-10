@@ -486,6 +486,10 @@ def report(db: Session) -> str:
     heads = {"out": "🔴 **OUTAGE** — none left", "crit": f"🩷 **CRITICAL LOW** — parts ≤ {th['parts'][2]}, hulls ≤ {th['hulls'][2]}",
              "warn": f"🟠 **WARNING** — parts ≤ {th['parts'][1]}, hulls ≤ {th['hulls'][1]}",
              "head": f"🟡 **HEADS UP** — parts ≤ {th['parts'][0]}, hulls ≤ {th['hulls'][0]}"}
+    from app.services import orchard
+    log = [m for m in orchard.mark_log(db) if m["unavailable"]]
+    off = orchard.marked(db)
+    mark_names = {m["type_id"]: m for m in log}
     lines = [f"**Cherry Orchard stock report** — {utcnow():%Y-%m-%d %H:%M} UTC",
              f"{len(levels['out'])} out · {len(levels['crit'])} critical · {len(levels['warn'])} warning · {len(levels['head'])} heads up", ""]
     for key in ("out", "crit", "warn", "head"):
@@ -498,6 +502,12 @@ def report(db: Session) -> str:
             by.setdefault(cat, []).append(name if key == "out" else f"{name} ({n:,})")
         for cat, names in by.items():
             lines.append(f"• *{cat}:* " + ", ".join(names))
+        lines.append("")
+    if off:
+        lines.append(f"⛔ **MARKED UNAVAILABLE** ({len(off)})")
+        for tid, m in sorted(off.items(), key=lambda kv: kv[1].at):
+            n = mark_names.get(tid, {}).get("name") or str(tid)
+            lines.append(f"• {n} — by {m.by_name or '?'}, {m.at:%Y-%m-%d}")
         lines.append("")
     return "\n".join(lines).rstrip() + "\n"
 

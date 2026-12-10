@@ -265,3 +265,14 @@
 .ore-hud .ch-lbl { display: block; margin: .6rem 0 .25rem; color: var(--steel); font-size: .85rem; }
 .ore-hud .ch-req-l i { font-style: normal; color: var(--steel); font-size: .8rem; }
 .ore-hud .ch-set input[name="orchard_corp"] { width: 100%; }
+
+/* ⊘ Unavailable on the Orchard, marked by hand: the button shows on hover (always when on) */
+.ore-hud .ch-tile .ch-mark { position: absolute; top: 3px; left: 4px; z-index: 2; width: 20px; height: 20px; padding: 0; line-height: 18px; font-size: .8rem; color: var(--steel); background: var(--panel); border: 1px solid var(--line); border-radius: 2px; cursor: pointer; opacity: 0; transition: opacity .12s; }
+.ore-hud .ch-tile:hover .ch-mark, .ore-hud .ch-tile .ch-mark:focus-visible { opacity: 1; }
+.ore-hud .ch-tile .ch-mark:hover { color: var(--red); border-color: var(--red); }
+.ore-hud .ch-tile .ch-mark[aria-pressed="true"] { opacity: 1; color: var(--panel); background: var(--red); border-color: var(--red); }
+.ore-hud .ch-tile.ch-unav { border-style: dashed; border-color: var(--red); }
+.ore-hud .ch-tile.ch-unav img, .ore-hud .ch-tile.ch-unav .nm { opacity: .5; }
+.ore-hud .ch-wrap[data-size="compact"] .ch-tile .ch-mark { width: 16px; height: 16px; line-height: 14px; font-size: .66rem; top: 1px; left: 1px; }
+.ore-hud .ch-wrap[data-size="squish"] .ch-tile .ch-mark { width: 16px; height: 16px; line-height: 14px; font-size: .66rem; top: 1px; left: 1px; }
+.ore-hud .ch-marks-h { margin: 1rem 0 .3rem; font-size: .8rem; letter-spacing: .1em; text-transform: uppercase; color: var(--steel); }

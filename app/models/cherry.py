@@ -111,3 +111,15 @@ class OrchardOrderLine(Base):
     asked: Mapped[int] = mapped_column(Integer)        # what they typed
     runs: Mapped[int] = mapped_column(Integer)         # rounded up to whole copies
     copies: Mapped[int] = mapped_column(Integer, default=1)   # blueprint copies that makes (what a contract holds)
+
+
+class OrchardMark(Base):
+    """A blueprint marked unavailable (or available again) by hand, by you or an officer:
+    the latest mark per type decides, and every mark stays as history."""
+    __tablename__ = "orchard_marks"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    type_id: Mapped[int] = mapped_column(BigInteger, index=True)        # the tile's type (a hull, or the blueprint)
+    unavailable: Mapped[bool] = mapped_column(Boolean, default=True)
+    by_name: Mapped[str] = mapped_column(String(100), default="")
+    at: Mapped[datetime] = mapped_column(UTCDateTime, default=utcnow)

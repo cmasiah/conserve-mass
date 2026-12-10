@@ -161,5 +161,16 @@
     dlg.close(); $('or-bulk-text').value = ''; open(true);
   });
 
+  // Officers: a status badge marks the blueprint unavailable (or available again). Logged.
+  document.querySelectorAll('.or-badge-btn').forEach(b => b.addEventListener('click', async () => {
+    const f = new FormData(); f.append('csrf', csrf); f.append('type_id', b.dataset.mark); f.append('unavailable', b.dataset.on === '1' ? '0' : '1');
+    b.disabled = true;
+    try {
+      const r = await fetch('/stock/mark', { method: 'POST', body: f, credentials: 'same-origin' });
+      if (r.ok) { location.reload(); return; }
+    } catch (_) { /* stays as it was */ }
+    b.disabled = false;
+  }));
+
   paint(); filter();
 })();
