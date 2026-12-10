@@ -150,7 +150,7 @@ async def logout(request: Request):
 
 @app.get("/")
 def shop(request: Request, m: OrchardMember = Depends(member), db: Session = Depends(get_db)):
-    items = svc.catalogue(db)
+    items = svc.catalogue(db, shop=True)
     stock = svc.can(db, m, "stock")
     imgcache.prewarm([("types", it["icon"], it["variant"]) for it in items])
     return _page(request, "orchard.html", me=m, role=svc.role_of(db, m), items=items, presets=svc.PRESETS,

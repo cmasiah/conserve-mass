@@ -140,14 +140,19 @@ def mark_log(db: Session, days: int = 92) -> list[dict]:
              "unavailable": r.unavailable, "by": r.by_name} for r in rows]
 
 
-def catalogue(db: Session) -> list[dict]:
+def catalogue(db: Session, shop: bool = False) -> list[dict]:
     """Every blueprint the Orchard lists: {id, name, icon, variant, preset, category, stock,
-    available, step, exact}. id is the blueprint's type id."""
+    available, step, exact}. id is the blueprint's type id.
+
+    `shop`: as corp mates see and order it. The advanced hulls (faction, Lancer, Super, Titan,
+    Jump Freighter) are left out, and what is unavailable goes to the end."""
     rls = rules(db)
     off = marked(db)
     out = []
     for g in cherry.hull_groups(db):
         for h in g["hulls"]:
+            if shop and h.get("advanced"):
+                continue
             out.append({"id": h["bp_id"], "name": h["name"], "icon": h["bp_id"], "variant": "bpc",
                         "preset": HULL, "category": g["label"], "stock": h["count"], "tile": h["type_id"]})
     for g in cherry.part_groups(db):
@@ -160,6 +165,8 @@ def catalogue(db: Session) -> list[dict]:
         it["marked"] = {"by": m.by_name, "at": m.at} if m else None
         it["available"] = it["stock"] > 0 and m is None
         it["step"], it["exact"] = step_of(it["name"], it["preset"], rls)
+    if shop:
+        out.sort(key=lambda it: not it["available"])           # stable: the list's own order within each half
     return out
 
 
@@ -170,7 +177,7 @@ def _norm(name: str) -> str:
 def parse_bulk(db: Session, text: str) -> tuple[list[dict], list[str]]:
     """'Name<tab or spaces>Quantity' lines -> ([{id, name, asked, runs, available}], [lines not
     understood]). The same item on several lines adds up before rounding."""
-    by_name = {_norm(it["name"]): it for it in catalogue(db)}
+    by_name = {_norm(it["name"]): it for it in catalogue(db, shop=True)}
     asked: dict[int, int] = {}
     unknown = []
     for raw in (text or "").splitlines()[:MAX_LINES * 2]:
@@ -203,7 +210,7 @@ def place_order(db: Session, member: OrchardMember, wanted: list[dict], note: st
                 contract_to: str = "", contract_to_id: int | None = None) -> OrchardOrder:
     """wanted: [{id, runs}]. Rounded again here (never trust the page); unavailable or unknown
     items are refused."""
-    items = {it["id"]: it for it in catalogue(db)}
+    items = {it["id"]: it for it in catalogue(db, shop=True)}
     total: dict[int, int] = {}
     for w in wanted[:MAX_LINES]:
         try:

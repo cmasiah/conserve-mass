@@ -285,3 +285,36 @@ def test_contract_to_an_alt_corp_is_carried_copied_and_matched(portal, client, d
     db.add(c)
     db.commit()
     assert orchard.auto_fill(db) == 1
+
+
+def test_the_shop_hides_advanced_hulls_and_puts_unavailable_last(portal, db, monkeypatch):
+    """Corp mates never see (or can order) a Titan or a faction hull; what is unavailable sorts
+    to the end; and the page carries the orchard backdrop and remembers its view."""
+    from app.models.cherry import CherryBox, CherryItem
+    from app.models.manufacturing import SdeGroup, SdeProduct, SdeType
+    from app.services import orchard
+    for gid, gname in ((30, "Titan"), (485, "Dreadnought")):
+        db.merge(SdeGroup(group_id=gid, name=gname, category_id=6))
+    for hull, bp, name, gid in ((7001, 7002, "Avatar", 30), (7003, 7004, "Naglfar", 485), (7005, 7006, "Moros", 485)):
+        db.merge(SdeType(type_id=hull, name=name, group_id=gid, category_id=6, published=True))
+        db.merge(SdeType(type_id=bp, name=name + " Blueprint", group_id=1, category_id=9, published=True))
+        db.merge(SdeProduct(blueprint_type_id=bp, activity="manufacturing", type_id=hull, quantity=1))
+    box = CherryBox(name="Hulls")
+    box.items = [CherryItem(type_id=7002, quantity=1, kind="bpc"), CherryItem(type_id=7006, quantity=2, kind="bpc")]
+    db.add(box)
+    db.commit()
+    full = {it["name"]: it for it in orchard.catalogue(db)}
+    shop = orchard.catalogue(db, shop=True)
+    assert "Avatar" in full and "Avatar" not in [it["name"] for it in shop]          # held, but advanced
+    assert "Naglfar" in [it["name"] for it in shop]                                  # a standard hull with none: listed, unavailable
+    flags = [it["available"] for it in shop]
+    assert flags == sorted(flags, reverse=True) and not flags[-1] and flags[0]
+    _sign_in(portal, monkeypatch)
+    page = portal.get("/").text
+    assert "Avatar" not in page and "Moros" in page and page.index(">Moros<") < page.index(">Naglfar<")
+    assert 'class="or-orchard"' in page and "fuse.js" in page
+    lines, unknown = orchard.parse_bulk(db, "Avatar\t1")
+    assert not lines and unknown                                                     # can't be asked for in bulk either
+    assert "Browse the orchard." in portal.get("/orders").text and 'class="or-orchard"' in portal.get("/orders").text
+    js = portal.get("/static/orchard/orchard.js").text
+    assert "orchard.view." in js and "keep('avail'" in js

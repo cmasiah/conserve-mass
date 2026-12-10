@@ -69,7 +69,7 @@
 /* Leaves (and the odd cherry blossom petal) drifting down the sides of the screen, never over
    the sign-in in the middle. Faint on purpose. */
 (() => {
-  const cv = document.getElementById('or-leaves'), gate = document.querySelector('.or-gate');
+  const cv = document.getElementById('or-leaves'), gate = document.querySelector('.or-gate, .or-main');    // the sign-in, or a page's content
   if (!cv || !gate || matchMedia('(prefers-reduced-motion: reduce)').matches) return;
   const ctx = cv.getContext('2d');
   let W = 0, H = 0, dpr = 1, bands = [];
@@ -77,7 +77,7 @@
     dpr = Math.min(window.devicePixelRatio || 1, 2);
     W = innerWidth; H = innerHeight;
     cv.width = Math.round(W * dpr); cv.height = Math.round(H * dpr); ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-    const r = gate.getBoundingClientRect(), pad = 60;
+    const r = gate.getBoundingClientRect(), pad = gate.classList.contains('or-gate') ? 60 : 16;
     bands = [[0, r.left - pad], [r.right + pad, W]].filter(([a, b]) => b - a > 50);
   }
   size(); addEventListener('resize', size);
