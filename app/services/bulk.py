@@ -533,8 +533,8 @@ def main_type_of(db: Session, contracts: list[Contract]) -> int | None:
 
 
 def mark_loans(db: Session, contracts: list[Contract]) -> list[Contract]:
-    """Take ship loans out of the bulk flow (no job, no inbox, no hauled value or m³) and
-    DM once that a ship was lent. Returns the contracts newly marked."""
+    """Take ship loans out of the bulk flow: no job, no inbox, no DM, no hauled value or m³.
+    Returns the contracts newly marked."""
     from app.services.hauls import _tidy
     marked, jobs = [], set()
     for c in contracts:
@@ -545,15 +545,6 @@ def mark_loans(db: Session, contracts: list[Contract]) -> list[Contract]:
             jobs.add(c.job_id)
             c.job_id = None
         marked.append(c)
-        if c.date_issued and c.date_issued >= utcnow() - timedelta(days=1):
-            who = c.from_name or str(c.issuer_id)
-            lines = item_lines(db, [c], limit=10)
-            enqueue(db, ref=f"loan:{c.contract_id}", kind="new_contract", title="🚢 Ship lent to you",
-                    body="\n".join([f"**From:** {who}", *(f"**Ship:** {ln}" for ln in lines),
-                                     "Not a haul: it won't count toward hauled value or m³."]),
-                    url=f"{get_settings().base_url}/contracts/{c.contract_id}",
-                    line=f"{who}: lent " + (", ".join(lines) or "a ship"), subject_id=c.issuer_id,
-                    type_id=next((i.type_id for i in c.items if i.is_included), None))
     if jobs:
         _tidy(db, jobs)
     return marked

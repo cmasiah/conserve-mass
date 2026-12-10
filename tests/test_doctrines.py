@@ -99,7 +99,7 @@ def test_an_owned_doctrine_ship_opens_its_fit_like_the_ships_tab(client, seeded)
     assert "ship-fit.js" in client.get("/industry/ships").text
 
 
-def test_tech_two_in_place_of_tech_one_counts_as_right_and_unknown_fitted_items_get_names(seeded):
+def test_tech_two_rigs_in_place_of_tech_one_count_as_right_modules_do_not(seeded):
     from app.models import Asset, EntityName
     from app.models.manufacturing import SdeType
     from app.services import doctrines
@@ -112,7 +112,7 @@ def test_tech_two_in_place_of_tech_one_counts_as_right_and_unknown_fitted_items_
         db.merge(SdeType(type_id=tid, name=name, group_id=1, category_id=cat, market_group_id=mg, meta_group_id=meta))
     db.merge(EntityName(entity_id=31758, name="Small Anti-EM Screen Reinforcer I", category="inventory_type"))
     eft = ("[Rifter, T]\n\nDamage Control II\n\nEnduring Multispectrum Shield Hardener\n\n\n"
-           "Small Core Defense Field Extender I\nSmall Core Defense Field Extender II\n")
+           "Small Core Defense Field Extender I\nSmall Core Defense Field Extender I\n")
     doctrines.save_listing(db, [{"key": "t", "name": "T", "need": 1, "eft": eft}])
     db.add(Asset(item_id=1, owner_type="character", owner_id=9, type_id=587, quantity=1, location_id=60003760,
                  is_singleton=True, site_id=60003760))
@@ -122,8 +122,8 @@ def test_tech_two_in_place_of_tech_one_counts_as_right_and_unknown_fitted_items_
     db.commit()
     st = doctrines.status(db, [{"item_id": 1, "type_id": 587, "type": "Rifter", "name": "", "owner": "P", "place": "X", "system": "Y"}])
     sl = st["rows"][0]["slots"][0]
-    assert [u["name"] for u in sl["upgrades"]] == ["Multispectrum Shield Hardener II"]       # Enduring → T2: fine
-    assert [m["name"] for m in sl["missing"]] == ["Small Core Defense Field Extender I"]        # one rig short
-    assert [w["name"] for w in sl["wrong"]] == ["Small Anti-EM Screen Reinforcer I"]           # named, not "Type 31758"
+    assert [u["name"] for u in sl["upgrades"]] == ["Small Core Defense Field Extender II"]     # a T2 rig: fine
+    assert {m["name"] for m in sl["missing"]} == {"Enduring Multispectrum Shield Hardener", "Small Core Defense Field Extender I"}
+    assert {w["name"] for w in sl["wrong"]} == {"Multispectrum Shield Hardener II", "Small Anti-EM Screen Reinforcer I"}
     assert doctrines.is_upgrade(("Gyrostabilizer I", None, None), ("Gyrostabilizer II", None, None))
     assert not doctrines.is_upgrade(("Gyrostabilizer II", 5, 2), ("Gyrostabilizer I", 5, 1))
