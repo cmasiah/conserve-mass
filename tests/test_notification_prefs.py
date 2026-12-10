@@ -142,6 +142,7 @@ def test_hauling_and_character_corp_switches(db):
     labels = [sw.label for sw in prefs.SWITCHES if sw.group == "Hauling"]
     assert labels == ["New courier or bulk job received", "Unaccepted contract expiring soon",
                       "Delivery deadline approaching", "Return contract accepted",
+                      "Return contract doesn't match the job",
                       "Contract cancelled, failed, deleted or rejected",
                       "Contract waiting in the Contracts inbox", "Jump freighter low on isotopes"]
     assert [sw.label for sw in prefs.SWITCHES if sw.group == "Character/Corp"][:2] == [

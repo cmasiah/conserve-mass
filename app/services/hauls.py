@@ -517,6 +517,7 @@ def summary(db: Session, job: BulkJob) -> dict:
             "dest": dest.name if dest else None, "stage": stage,
             "pct": m3_hauled / m3 if m3 else 0, "returned_pct": returned_pct,
             "returns": len(active),
+            "check": (verify(db, job, led)["issues"] if job.returns else []),
             "returns_open": sum(1 for r in active if r.status not in FINISHED_EX)}
 
 
@@ -592,12 +593,16 @@ def sync_returns(db: Session, issued: list[dict]) -> list[int]:
         if len(codes) > 1:
             multi.append({"contract_id": r["contract_id"], "codes": codes})
             continue
+        how = "code"
         job = jobs.get(codes[0]) if codes else None
+        if job is None and not codes:
+            job, how = _match_job(db, r), "match"     # no code: the requester's one open job
         if job is None or r["contract_id"] in dismissed.get(job.id, ()):
             continue
         if db.get(BulkReturn, r["contract_id"]) is None:
-            db.add(BulkReturn(contract_id=r["contract_id"], job_id=job.id, how="code",
+            db.add(BulkReturn(contract_id=r["contract_id"], job_id=job.id, how=how,
                               linked_at=utcnow()))
+            db.flush()
     _set_json(db, MULTI_KEY, multi)
     db.flush()
     rows = {r["contract_id"]: r for r in issued}
@@ -606,6 +611,52 @@ def sync_returns(db: Session, issued: list[dict]) -> list[int]:
             _fill(ret, rows[ret.contract_id])
     db.flush()
     return list(db.scalars(select(BulkReturn.contract_id).where(BulkReturn.items_loaded.is_(False))))
+
+
+def _who(job: BulkJob) -> set[int]:
+    return {job.issuer_id, getattr(job.customer, "corporation_id", None)} - {None}
+
+
+def _match_job(db: Session, r: dict) -> BulkJob | None:
+    """A return without a job code: an item exchange you made to a requester (them, or
+    someone in their corp) after their job came in, while exactly one of their jobs is open
+    with goods in your hands. Ambiguous (two open jobs) stays a suggestion."""
+    from app.services.bulk import AFFILIATION_KEY
+    from app.services.jump import _get_json
+    if r.get("type") != "item_exchange" or r.get("status") in RETURN_FAILED:
+        return None
+    issued_at = _dt(r.get("date_issued"))
+    if issued_at is None:
+        return None
+    corp_of = {int(k): v for k, v in (_get_json(db, AFFILIATION_KEY, {}) or {}).items()}
+    to = {r.get("assignee_id"), corp_of.get(r.get("assignee_id"))} - {None}
+    if not to:
+        return None
+    fits = [j for j in db.scalars(select(BulkJob).where(BulkJob.status.in_(OPEN)))
+            if _who(j) & to and j.first_issued_at <= issued_at
+            and any(c.status in FINISHED_EX for c in j.live)]
+    return fits[0] if len(fits) == 1 else None
+
+
+def prune_matches(db: Session) -> int:
+    """A return linked by matching (no code) whose items share nothing with the job was
+    something else you sold them: unlink it, and don't match it to that job again."""
+    n = 0
+    for ret in list(db.scalars(select(BulkReturn).where(BulkReturn.how == "match",
+                                                         BulkReturn.items_loaded.is_(True)))):
+        job = db.get(BulkJob, ret.job_id)
+        if job is None:
+            continue
+        types = {it.type_id for c in job.live for it in c.items if it.is_included}
+        if not types & {it.type_id for it in ret.items}:
+            d = _dismissed(db)
+            d.setdefault(job.id, set()).add(ret.contract_id)
+            _save_dismissed(db, d)
+            db.delete(ret)
+            n += 1
+    if n:
+        db.flush()
+    return n
 
 
 def store_return_items(db: Session, contract_id: int, rows: list[dict] | None) -> None:
@@ -658,6 +709,61 @@ def delivered_items(job: BulkJob) -> dict[int, int]:
     return out
 
 
+def verify(db: Session, job: BulkJob, led: list[dict] | None = None) -> dict:
+    """The return check: every unit contracted to you goes back, at the drop-off system the
+    job asked for, nothing less and nothing more.
+
+    Per type: received (accepted from them), at_drop (in live returns made at a drop-off
+    system), elsewhere (in live returns made anywhere else), short and extra. `issues` lists
+    what is wrong: "extra" (returned goods that were never part of the job, or more of them
+    than came in), "place" (a return made away from the drop-off), "short" (not all of it
+    back yet), "loading" (a return whose items aren't read yet). `ok` is the exact match."""
+    active = [r for r in job.returns if r.status not in RETURN_FAILED]
+    led = led if led is not None else ledger(db, job)
+    names = {ln["type_id"]: ln["name"] for ln in led}
+    got = {ln["type_id"]: ln["received"] + ln["awaiting"] for ln in led}
+    at_drop: dict[int, int] = {}
+    away: dict[int, int] = {}
+    unplaced: dict[int, int] = {}        # in a return whose place isn't read yet
+    places = []
+    for ret in active:
+        ok = at_destination(job, ret)
+        units = 0
+        for it in ret.items:
+            bucket = unplaced if ret.system_id is None else at_drop if ok else away
+            bucket[it.type_id] = bucket.get(it.type_id, 0) + it.quantity
+            units += it.quantity
+        places.append({"contract_id": ret.contract_id, "ok": ok, "system_id": ret.system_id,
+                       "located": ret.system_id is not None, "units": units,
+                       "loaded": bool(ret.items_loaded), "status": ret.status, "how": ret.how})
+    lines = []
+    for tid in sorted(set(got) | set(at_drop) | set(away) | set(unplaced), key=lambda t: names.get(t, "")):
+        want, here, there, maybe = got.get(tid, 0), at_drop.get(tid, 0), away.get(tid, 0), unplaced.get(tid, 0)
+        back = here + there + maybe
+        lines.append({"type_id": tid, "name": names.get(tid, f"Type {tid}"), "received": want,
+                      "at_drop": here, "elsewhere": there, "unplaced": maybe,
+                      "short": max(want - back, 0), "extra": max(back - want, 0),
+                      "foreign": want == 0})
+    issues = []
+    if any(not p["loaded"] or (p["units"] and not p["located"]) for p in places):
+        issues.append("loading")
+    if any(ln["extra"] for ln in lines):
+        issues.append("extra")
+    if any(p["located"] and not p["ok"] and p["units"] for p in places):
+        issues.append("place")
+    if active and any(ln["short"] for ln in lines):
+        issues.append("short")
+    return {"active": bool(active), "lines": lines, "places": places, "issues": issues,
+            "ok": bool(active) and not issues,
+            "extra": [ln for ln in lines if ln["extra"]],
+            "short": [ln for ln in lines if ln["short"]],
+            "away": [ln for ln in lines if ln["elsewhere"]]}
+
+
+VERDICTS = {"extra": "Extra items returned", "place": "Returned in the wrong place",
+            "short": "Not all returned", "loading": "Reading the return"}
+
+
 def _returned_share(led: list[dict], key: str = "returned") -> float:
     """Share of received goods contracted back (key="at_dest": back at the destination),
     by m3 (units when volumes are unknown)."""
@@ -697,13 +803,13 @@ def close_out(db: Session, job: BulkJob) -> bool:
 def suggestions(db: Session, job: BulkJob) -> list[dict]:
     """The corp's contracts to this job's requester (them, their corp or someone in it)
     since the job came in, not linked anywhere, without a job code, not dismissed."""
-    from app.services.bulk import AFFILIATION_KEY, ISSUED_KEY
+    from app.services.bulk import AFFILIATION_KEY, all_issued
     from app.services.jump import _get_json
-    issued = _get_json(db, ISSUED_KEY, []) or []
+    issued = all_issued(db)
     corp_of = {int(k): v for k, v in (_get_json(db, AFFILIATION_KEY, {}) or {}).items()}
     linked = set(db.scalars(select(BulkReturn.contract_id)))
     gone = _dismissed(db).get(job.id, set())
-    who = {job.issuer_id, getattr(job.customer, "corporation_id", None)} - {None}
+    who = _who(job)
     out = []
     for r in issued:
         cid = r["contract_id"]
@@ -719,15 +825,14 @@ def suggestions(db: Session, job: BulkJob) -> list[dict]:
 
 def link_return(db: Session, job: BulkJob, contract_id: int) -> BulkReturn:
     """Link a contract to the job by hand (moving it if it was on another job)."""
-    from app.services.bulk import ISSUED_KEY
-    from app.services.jump import _get_json
+    from app.services.bulk import all_issued
     ret = db.get(BulkReturn, contract_id)
     if ret is None:
         ret = BulkReturn(contract_id=contract_id, job_id=job.id, how="manual", linked_at=utcnow())
         db.add(ret)
     else:
         ret.job_id, ret.how = job.id, "manual"
-    row = next((r for r in _get_json(db, ISSUED_KEY, []) or [] if r["contract_id"] == contract_id), None)
+    row = next((r for r in all_issued(db) if r["contract_id"] == contract_id), None)
     if row:
         _fill(ret, row)
         db.flush()

@@ -160,12 +160,32 @@ async def check() -> int:
             mine = [r for r in res.data or [] if r.get("issuer_id") == cid and r.get("type") in TYPES
                     and not r.get("for_corporation")]
             keep = ("contract_id", "type", "status", "issuer_id", "assignee_id", "acceptor_id", "price",
-                    "reward", "title", "date_issued", "date_expired")
+                    "reward", "title", "date_issued", "date_expired", "date_completed", "start_location_id")
             mine = [{k: r.get(k) for k in keep} for r in mine]
             from app.services.jump import _set_json
             _set_json(db, f"charcon:rows:{cid}", mine)
             db.commit()
             rows += mine
+    # Your characters' own contracts can be bulk returns too (made from a personal hangar).
+    try:
+        from app.services import bulk
+        with session_scope() as db:
+            bulk.remember_personal(db, [r for r in rows if r.get("issuer_id") in dict(chars)])
+            corp_row = db.scalar(select(Corporation).where(Corporation.is_home.is_(True)))
+            corp_id, corp_char = ((corp_row.corporation_id, corp_row.sync_character_id)
+                                  if corp_row else (None, None))
+            db.commit()
+        corp_tok = None
+        if corp_id and corp_char:
+            with session_scope() as db:
+                try:
+                    corp_tok = await esi.access_token(db, corp_char)
+                    db.commit()
+                except (esi.EsiError, esi.NoValidToken):
+                    corp_tok = None
+        await bulk.process_returns(corp_id, corp_tok)
+    except Exception as e:  # noqa: BLE001 — returns must never stop the contract DMs
+        log.info("Personal returns skipped: %s", e)
     # The items of contracts that were just accepted (personal: that character; corp: the sync director).
     texts: dict[int, str] = {}
     mains: dict[int, int] = {}

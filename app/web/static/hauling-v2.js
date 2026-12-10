@@ -62,6 +62,8 @@
   let M = null, W = 0, H = 0, marks = [], legs = [], pilots = [], ship = null, bubble = null, flash = null, world = null;
   let ticks = new Set(), focus = null, focusNode = null, beacon = null, nextLeg = null, raf = 0, t0 = 0;
   let tourLeg = null;                                   // the leg the idle tour is flying
+  let orbits = [];                                      // in-system jobs: a ship circling the system
+  const LAP = 6000;                                     // ms per lap
   const SPAN = 3200;                                    // ms per leg on the tour
   let view = mem.get('hv:view', 'schematic');
   const layers = Object.assign({ jam: true, tether: true, hubs: true, pilots: true, gates: true, names: false }, mem.get('hv:layers', {}));
@@ -75,7 +77,8 @@
   function fit() {
     if (!M || !M.nodes) return;
     let pts = M.jumps.flatMap(j => [M.nodes[j.a], M.nodes[j.b]]);
-    if (!pts.length) pts = M.nodes.filter(n => has(n, 'o') || has(n, 'h')).concat(M.pilots.map(p => M.nodes[p.at]));
+    if (!pts.length) pts = M.nodes.filter(n => has(n, 'o') || has(n, 'h')).concat(M.pilots.map(p => M.nodes[p.at]))
+      .concat((M.local || []).map(o => M.nodes[o.at]));
     if (!pts.length) pts = M.nodes;
     let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
     for (const n of pts) { const p = P(n); x0 = Math.min(x0, p[0]); y0 = Math.min(y0, p[1]); x1 = Math.max(x1, p[0]); y1 = Math.max(y1, p[1]); }
@@ -89,7 +92,7 @@
   function build() {
     cancelAnimationFrame(raf);
     svg.textContent = '';
-    marks = []; legs = []; pilots = []; ship = bubble = flash = beacon = null; tourLeg = null;
+    marks = []; legs = []; pilots = []; orbits = []; ship = bubble = flash = beacon = null; tourLeg = null;
     if (!M || !M.nodes || !M.nodes.length) return;
     world = el('g', {}, svg);
     let d = '';
@@ -124,6 +127,18 @@
         el('circle', { r: 7 }, g);
         el('text', { x: 12, y: 3.5 }, g).textContent = n.n;
       }
+    });
+    (M.local || []).forEach((o, i) => {                     // structure-to-structure work: round and round
+      const n = M.nodes[o.at];
+      for (const m of marks) if (m.node === n) m.g.querySelectorAll('text').forEach(t => t.setAttribute('x', 28));   // name clear of the ring
+      const g = mark('m-orbit', n);
+      el('circle', { class: 'orbit-ring', r: 22 }, g);
+      const spin = el('g', { class: 'orbit-spin' }, g);
+      el('path', { class: 'orbit-trail', d: 'M0 -22A22 22 0 0 0 -19.05 -11' }, spin);
+      el('path', { class: 'orbit-ship', d: 'M0 -5L4 4L0 2L-4 4Z', transform: 'translate(0 -22) rotate(90)' }, spin);
+      if (!has(n, 'h') && !has(n, 'o')) el('text', { x: 28, y: 3.5 }, g).textContent = n.n;
+      el('text', { class: 'orbit-code', x: 0, y: 36, 'text-anchor': 'middle' }, g).textContent = o.codes.join(' · ');
+      orbits.push({ spin, phase: i * 0.37 });
     });
     nameG = el('g', { class: 'm-name' }, overG);
     flash = el('circle', { class: 'flash', r: 16 }, overG);
@@ -220,6 +235,7 @@
   function frame(now) {
     raf = requestAnimationFrame(frame);
     if (!ship) return;
+    for (const o of orbits) o.spin.setAttribute('transform', `rotate(${(((now - t0) / LAP + o.phase) % 1) * 360})`);
     let leg;
     if (focus !== null) {
       leg = legs.find(l => l.j.n === focus);

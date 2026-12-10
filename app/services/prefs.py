@@ -32,6 +32,9 @@ KINDS: list[Kind] = [
          "An accepted courier is near its delivery deadline.", "Hauling"),
     Kind("status_accepted", "Return contract accepted",
          "A bulk job's requester accepted your return contract (never when you accept a job).", "Hauling"),
+    Kind("return_mismatch", "Return contract doesn't match the job",
+         "Right away when a return holds items that were never part of the bulk job (or more than came in), "
+         "or was made away from the drop-off system.", "Hauling"),
     Kind("status_failed", "Contract failed", "", "Hauling"),
     Kind("status_cancelled", "Contract cancelled by issuer", "", "Hauling"),
     Kind("status_deleted", "Contract deleted by issuer", "", "Hauling"),

@@ -22,6 +22,7 @@
       <a class="ore-preset small" href="/contracts?kind=bulk">Contracts</a></span>
   </div>
   {% if s.dest_incursion %}<span class="hv-err">{{ s.dest }} has an active incursion: the job can't be delivered until it's gone.</span>{% endif %}
+  {% if chk and ('extra' in chk.issues or 'place' in chk.issues) %}<a class="hv-err hv-err-link" href="#verify">{% if 'extra' in chk.issues %}Return holds {{ chk.extra | length }} item type{{ 's' if chk.extra | length != 1 }} that {{ 'aren’t' if chk.extra | length != 1 else 'isn’t' }} part of this job{% endif %}{% if 'extra' in chk.issues and 'place' in chk.issues %} · {% endif %}{% if 'place' in chk.issues %}a return was made away from {{ s.dest or 'the drop-off' }}{% endif %}</a>{% endif %}
   {% if s.incursion %}<span class="hv-err">Active incursion at pickup{{ 's' if s.incursion | length > 1 }} {{ s.incursion | join(', ') }}</span>{% endif %}
 
   {% set at = (acct.at if acct else s.returned_pct) %}{% set back = (acct.back if acct else s.returned_pct) %}
@@ -128,7 +129,7 @@
   </section>
 
   <section class="ore-panel" id="returns" data-live="returns">
-    <h2>Returns<span class="ore-tag">{{ job.returns | length }} · linked by code {{ job.code }}</span></h2>
+    <h2>Returns<span class="ore-tag">{{ job.returns | length }} · linked by code {{ job.code }} or matched</span></h2>
     {% if job.returns %}
     <table class="ore-t sortable" data-sort-key="hv2.job.returns">
       <thead><tr><th data-sort="text">Contract</th><th data-sort="text">Status</th><th data-sort="text">Where</th><th data-sort="text">Linked</th><th class="num" data-sort="num">Items</th><th class="num" data-sort="num">Price</th><th data-sort="text">Title</th><th></th></tr></thead>
@@ -136,7 +137,7 @@
         <tr><td class="num">#{{ r.contract_id }}</td>
           <td><i class="hv-pill{{ ' hv-pill-cap' if dead }}">{{ (r.status or 'not seen yet') | replace('_', ' ') }}</i>{% if dead %} <span class="dim">not counted</span>{% endif %}</td>
           <td class="{{ 'dim' if not r.system_id else 'pos' if r.system_id in drop_ids else 'warn' }}">{% if not r.system_id %}next sync{% elif r.system_id in drop_ids %}{{ sysnames.get(r.system_id) }} · hauled{% else %}{{ sysnames.get(r.system_id) or r.system_id }} · not hauled{% endif %}</td>
-          <td class="dim">{{ 'by code' if r.how == 'code' else 'by hand' }}</td>
+          <td class="dim">{{ {'code': 'by code', 'match': 'matched'}.get(r.how, 'by hand') }}</td>
           <td class="num" data-v="{{ r.items | sum(attribute='quantity') if r.items_loaded else 0 }}">{{ '{:,}'.format(r.items | sum(attribute='quantity')) if r.items_loaded else 'next sync' }}</td>
           <td class="num" data-v="{{ r.price_isk or 0 }}">{{ r.price_isk | isk if r.price_isk else '—' }}</td>
           <td class="dim">{{ r.title or '' }}</td>
@@ -144,10 +145,23 @@
             <button type="submit" class="hv-pill hv-pill-btn">{{ 'Remove' if dead else 'Unlink' }}</button></form></td></tr>{% endfor %}</tbody>
     </table>
     {% else %}<span class="ore-empty">No return contract yet</span>{% endif %}
-    {% if short and open and s.returns %}
-    <div class="hv-pills"><i class="hv-pill">Still owed</i>{% for ln in short[:8] %}<i class="hv-pill hv-pill-cap">{{ '{:,}'.format(ln.received - ln.returned) }} {{ ln.name }}</i>{% endfor %}{% if short | length > 8 %}<i class="hv-pill">+ {{ short | length - 8 }} more</i>{% endif %}</div>
+    {% if chk and chk.active %}
+    <div id="verify" class="hv-verify">
+      <div class="hv-row"><h3 class="hv-h3">Verification</h3>
+        {% if chk.ok %}<i class="hv-pill hv-pill-ok">Exact match · every unit back at {{ s.dest or 'the drop-off' }}</i>
+        {% else %}{% for k in chk.issues %}<i class="hv-pill {{ 'hv-pill-cap' if k in ('extra', 'place') else 'hv-pill-front' if k == 'short' else '' }}">{{ VERDICTS[k] }}</i>{% endfor %}{% endif %}</div>
+      {% if not chk.ok %}
+      <table class="ore-t sortable" data-sort-key="hv2.job.verify">
+        <thead><tr><th data-sort="text">Item</th><th class="num" data-sort="num">Came in</th><th class="num" data-sort="num">Back at drop-off</th><th class="num" data-sort="num">Back elsewhere</th><th data-sort="text" data-default="asc">Result</th></tr></thead>
+        <tbody>{% for ln in chk.lines %}{% set res = 'extra' if ln.extra else 'place' if ln.elsewhere else 'short' if ln.short else 'wait' if ln.unplaced else 'ok' %}
+          <tr><td>{{ ln.name }}{% if ln.foreign %} <b class="warn">not in this job</b>{% endif %}</td>
+            <td class="num" data-v="{{ ln.received }}">{{ '{:,}'.format(ln.received) if ln.received else '—' }}</td>
+            <td class="num {{ 'pos' if ln.received and ln.at_drop == ln.received }}" data-v="{{ ln.at_drop + ln.unplaced }}">{{ '{:,}'.format(ln.at_drop) if ln.at_drop else ('—' if not ln.unplaced else '') }}{% if ln.unplaced %} <span class="dim" data-tip="In a return whose place isn't read yet (next sync)">+{{ '{:,}'.format(ln.unplaced) }} place pending</span>{% endif %}</td>
+            <td class="num {{ 'warn' if ln.elsewhere }}" data-v="{{ ln.elsewhere }}">{{ '{:,}'.format(ln.elsewhere) if ln.elsewhere else '—' }}</td>
+            <td data-v="{{ {'extra': 0, 'place': 1, 'short': 2, 'wait': 3, 'ok': 4}[res] }}">{% if res == 'extra' %}<i class="hv-pill hv-pill-cap">+{{ '{:,}'.format(ln.extra) }} extra</i>{% elif res == 'place' %}<i class="hv-pill hv-pill-cap">wrong place</i>{% elif res == 'short' %}<i class="hv-pill hv-pill-front">{{ '{:,}'.format(ln.short) }} short</i>{% elif res == 'wait' %}<i class="hv-pill">count ok · place pending</i>{% else %}<i class="hv-pill hv-pill-ok">match</i>{% endif %}</td></tr>{% endfor %}</tbody>
+      </table>{% endif %}
+    </div>
     {% endif %}
-    {% if extras %}<div class="hv-pills"><i class="hv-pill">Not in this job</i>{% for ln in extras[:8] %}<i class="hv-pill hv-pill-expected">+{{ '{:,}'.format(ln.extra) }} {{ ln.name }}</i>{% endfor %}</div>{% endif %}
     {% for m in multi %}<span class="hv-err">Contract #{{ m.contract_id }} carries several codes ({{ m.codes | join(', ') }}), so it isn't linked</span>{% endfor %}
     {% if suggestions %}
     <h3 class="hv-h3">Possible returns</h3>
