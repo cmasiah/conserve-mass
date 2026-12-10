@@ -239,6 +239,20 @@ table.compact td.num { text-align: right; white-space: nowrap; font-variant-nume
 .tip-body.tip-fixed { position: fixed; right: auto; z-index: 200; max-width: calc(100vw - 16px); }
 .tip:hover > .tip-body, .tip:focus > .tip-body, .tip:focus-within > .tip-body {
   opacity: 1; visibility: visible; transform: none; }
+/* tips.js floats every hover text above the page: the in-place versions stay hidden. */
+html.ftips [data-tip]:hover::after { display: none !important; content: none !important; }
+html.ftips .tip:hover > .tip-body, html.ftips .tip:focus > .tip-body, html.ftips .tip:focus-within > .tip-body { opacity: 0; visibility: hidden; }
+.tip-layer { position: fixed !important; left: 0; top: 0; width: 0 !important; height: 0 !important; min-height: 0 !important; padding: 0 !important;
+  margin: 0 !important; border: 0 !important; background: none !important; box-shadow: none !important; overflow: visible !important;
+  z-index: 1000; pointer-events: none; backdrop-filter: none !important; -webkit-backdrop-filter: none !important; }
+.tip-layer::before, .tip-layer::after { display: none !important; }
+.tip-layer .tip-held { position: static !important; display: block !important; padding: 0 !important; margin: 0 !important; background: none !important; }
+.tip-layer .tip-body.tip-shown { position: fixed; opacity: 1; visibility: visible; transform: none; transition: none; z-index: 1000; }
+.ftip { position: fixed; z-index: 1001; left: 0; top: 0; max-width: 300px; width: max-content; white-space: pre-line; pointer-events: none;
+  padding: .3rem .6rem; border-radius: 2px; font: 400 .78rem/1.4 system-ui, sans-serif; letter-spacing: 0; text-transform: none; text-align: left;
+  background: #0d1015; color: #e4e4e7; border: 1px solid rgba(148, 163, 184, .28); border-left: 2px solid #f59e0b;
+  box-shadow: 0 8px 22px rgba(0, 0, 0, .45); opacity: 0; visibility: hidden; transition: opacity .1s ease; }
+.ftip.on { opacity: 1; visibility: visible; }
 .tip-head { font-weight: 700; color: var(--accent); margin-bottom: 2px; }
 .tip-row { display: grid; grid-template-columns: 1fr auto 130px; white-space: nowrap; align-items: center; gap: 10px; }
 .tip-row .tip-note { color: var(--muted); text-align: right; }
@@ -727,4 +741,16 @@ main .tabs.slot-filters .tab-box.tab-solo a { flex: 1; text-align: center; }
 @media (prefers-reduced-motion: reduce) { .nav-ico [class*="fk-"] { animation: none !important; } .nav-ico .fk-b { opacity: 1; } }
 .bg-schem.bg-left { right: auto; left: calc(232px - 3vw); transform: rotate(8deg) scaleX(-1); }
 .nav-mini .bg-schem.bg-left { left: calc(68px - 3vw); }
+/* The hull's name, standing along the screen edge on the hull's side. */
+.bg-name { position: fixed; top: 50%; right: 4px; z-index: 1; pointer-events: none; writing-mode: vertical-rl;
+  transform: translateY(-50%); display: flex; align-items: center; gap: 14px; opacity: 0; transition: opacity 1.2s ease-out;
+  font-family: Rajdhani, sans-serif; color: #cfe6ff; letter-spacing: .42em; font-size: 12px; white-space: nowrap; }
+.bg-name.on { opacity: .32; }
+.bg-name b { font-weight: 600; font-size: 15px; letter-spacing: .5em; }
+.bg-name .bg-name-k { font-size: 10px; opacity: .7; }
+.bg-name::before, .bg-name::after { content: ""; width: 1px; height: 64px; background: linear-gradient(transparent, currentColor); }
+.bg-name::after { background: linear-gradient(currentColor, transparent); }
+.bg-name.bg-left { right: auto; left: calc(232px + 4px); transform: translateY(-50%) rotate(180deg); }
+.nav-mini .bg-name.bg-left { left: calc(68px + 4px); }
+@media (max-width: 900px), print { .bg-name { display: none; } }
 .bg-schem.bg-left .bg-anno text { transform: scaleX(-1); transform-box: fill-box; transform-origin: center; }

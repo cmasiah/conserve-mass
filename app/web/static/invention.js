@@ -177,24 +177,6 @@
     else if (e.key === 'Escape' && !typing && (history.state || {}).trail && history.state.trail.length) history.back();
   });
 
-  // ---------- hover text that floats above everything (never clipped by a table or panel)
-  let tip;
-  root.classList.add('inv-tips');
-  document.addEventListener('mouseover', e => {
-    const t = e.target.closest('.ore-hud [data-tip]');
-    if (!t) return;
-    if (!tip) { tip = document.createElement('div'); tip.className = 'inv-tip'; root.appendChild(tip); }
-    tip.textContent = t.dataset.tip;
-    tip.hidden = false;
-    const r = t.getBoundingClientRect(), w = tip.offsetWidth, h = tip.offsetHeight;
-    let x = Math.min(window.innerWidth - w - 8, Math.max(8, r.left + r.width / 2 - w / 2));
-    let y = r.bottom + 8;
-    if (y + h > window.innerHeight - 8) y = r.top - h - 8;
-    tip.style.left = x + 'px'; tip.style.top = y + 'px';
-  });
-  document.addEventListener('mouseout', e => { if (tip && e.target.closest('[data-tip]') && !e.relatedTarget?.closest?.('[data-tip]')) tip.hidden = true; });
-  document.addEventListener('scroll', () => { if (tip) tip.hidden = true; }, true);
-
   // ---------- first view
   const start = main.dataset.get;
   if (!history.state || !history.state.view) history.replaceState({ view: start, trail: [] }, '', location.href);

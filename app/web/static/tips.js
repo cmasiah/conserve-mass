@@ -1,0 +1,81 @@
+// Hover text for every page, floated above everything so no table, card or scroll box can
+// clip or cover it.
+//  - [data-tip]: one floating label (replaces the old CSS ::after tooltips).
+//  - .tip > .tip-body: the richer hover cards, copied into a layer on top of the page, keeping
+//    the page's look (the .hud / .ore-hud classes and the .tip's own classes come along).
+(() => {
+  const root = document.documentElement;
+  root.classList.add('ftips');
+  const GAP = 8;
+
+  function place(box, r, side) {
+    const w = box.offsetWidth, h = box.offsetHeight;
+    let x, y;
+    if (side === 'right') {
+      x = r.right + GAP; y = r.top + r.height / 2 - h / 2;
+      if (x + w > innerWidth - GAP) x = r.left - w - GAP;
+    } else {
+      x = side === 'left-edge' ? r.right - w : side === 'start' ? r.left : r.left + r.width / 2 - w / 2;
+      y = r.bottom + GAP;
+      if (y + h > innerHeight - GAP && r.top - h - GAP > GAP) y = r.top - h - GAP;
+    }
+    x = Math.max(GAP, Math.min(x, innerWidth - w - GAP));
+    y = Math.max(GAP, Math.min(y, innerHeight - h - GAP));
+    box.style.left = x + 'px'; box.style.top = y + 'px';
+  }
+
+  // ---- [data-tip] labels
+  let label = null, labelFor = null;
+  function showLabel(t) {
+    if (!label) { label = document.createElement('div'); label.className = 'ftip'; label.setAttribute('role', 'tooltip'); document.body.appendChild(label); }
+    const text = t.dataset.tip; if (!text) return hideLabel();
+    labelFor = t;
+    label.textContent = text;
+    const acc = getComputedStyle(t).getPropertyValue('--accent').trim() || getComputedStyle(t).getPropertyValue('--amber').trim();
+    label.style.borderLeftColor = acc || '';
+    label.classList.add('on');
+    place(label, t.getBoundingClientRect(), t.closest('.dock-tab, [data-tip-side="right"]') ? 'right' : 'center');
+  }
+  function hideLabel() { if (label) label.classList.remove('on'); labelFor = null; }
+
+  // ---- .tip hover cards
+  let layer = null, cardFor = null;
+  function showCard(tip) {
+    const body = tip.querySelector(':scope > .tip-body'); if (!body) return;
+    if (!layer) {
+      layer = document.createElement('div'); layer.className = 'tip-layer'; layer.setAttribute('aria-hidden', 'true');
+      document.body.appendChild(layer);
+    }
+    const scope = tip.closest('.hud, .ore-hud');
+    layer.className = 'tip-layer' + (scope ? ' ' + scope.className : '');
+    const holder = document.createElement('span');
+    holder.className = tip.className + ' tip-held';
+    const copy = body.cloneNode(true);
+    copy.classList.add('tip-fixed', 'tip-shown');
+    holder.appendChild(copy);
+    layer.replaceChildren(holder);
+    cardFor = tip;
+    place(copy, tip.getBoundingClientRect(), body.classList.contains('tip-left') ? 'left-edge' : 'start');
+  }
+  function hideCard() { if (layer) layer.replaceChildren(); cardFor = null; }
+
+  function over(e) {
+    const el = e.target.closest ? e.target : null; if (!el) return;
+    const tip = el.closest('.tip');
+    if (tip && tip !== cardFor && tip.querySelector(':scope > .tip-body')) showCard(tip);
+    else if (!tip && cardFor) hideCard();
+    let t = el.closest('[data-tip]');
+    if (t && cardFor && (cardFor.contains(t) || t.contains(cardFor))) t = null;   // the card already says it
+    if (t && t !== labelFor) showLabel(t);
+    else if (!t && labelFor) hideLabel();
+  }
+  document.addEventListener('mouseover', over);
+  document.addEventListener('focusin', over);
+  document.addEventListener('mouseout', e => {
+    if (e.relatedTarget && e.relatedTarget.closest) return;      // moving to another element: mouseover decides
+    hideLabel(); hideCard();
+  });
+  document.addEventListener('focusout', e => { if (!e.relatedTarget) { hideLabel(); hideCard(); } });
+  addEventListener('scroll', () => { hideLabel(); hideCard(); }, true);
+  document.addEventListener('click', e => { if (labelFor && !labelFor.isConnected) hideLabel(); if (cardFor && !cardFor.isConnected) hideCard(); });
+})();

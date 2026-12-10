@@ -224,34 +224,13 @@
     });
   })();
   </script>
-  <script>
-  // Hover tips: pinned to the viewport so tables and scroll boxes don't clip them.
-  (() => {
-    function place(tip) {
-      const body = tip.querySelector(':scope > .tip-body');
-      if (!body) return;
-      body.classList.add('tip-fixed');
-      const r = tip.getBoundingClientRect(), w = body.offsetWidth, h = body.offsetHeight;
-      let left = body.classList.contains('tip-left') ? r.right - w : r.left;
-      left = Math.max(8, Math.min(left, innerWidth - w - 8));
-      let top = r.bottom + 8;
-      if (top + h > innerHeight - 8 && r.top - h - 8 > 8) top = r.top - h - 8;
-      body.style.left = left + 'px';
-      body.style.top = top + 'px';
-    }
-    const hit = e => { const t = e.target.closest && e.target.closest('.tip'); if (t) place(t); };
-    document.addEventListener('mouseover', hit);
-    document.addEventListener('focusin', hit);
-    addEventListener('scroll', () => document.querySelectorAll('.tip:hover, .tip:focus-within').forEach(place), true);
-  })();
-  </script>
   {% block content %}{% endblock %}
 </main>
 {% set hulls = bg_hulls() if user else [] %}{% if hulls %}{% from "partials/schematic.html" import schematic_defs %}
 {{ schematic_defs() }}
 {#- One hull per main page: it stays while you move around inside that page (quotes, ledger,
     tabs) and changes when you open another page from the sidebar. Picked in the browser. -#}
-<div class="bg-schem" aria-hidden="true" data-hulls="{{ hulls | join(',') }}" data-section="{{ bg_section(request.url.path) }}">
+<div class="bg-schem" aria-hidden="true" data-hulls="{{ hulls | join(',') }}" data-names="{{ bg_names() | tojson | forceescape }}" data-section="{{ bg_section(request.url.path) }}">
   <svg viewBox="0 0 512 512"><defs><radialGradient id="bg-fade" cx="50%" cy="50%" r="50%"><stop offset="35%" stop-color="#fff"/><stop offset="92%" stop-color="#000"/></radialGradient>
     <mask id="bg-mask" maskUnits="userSpaceOnUse" x="0" y="0" width="512" height="512"><rect width="512" height="512" fill="url(#bg-fade)"/></mask></defs>
     <image width="512" height="512" filter="url(#schem-line)" mask="url(#bg-mask)"/>
@@ -266,6 +245,7 @@
       <path d="M380 120l40-40h56M150 380l-46 46h-58" opacity=".5"/>
       <text x="256" y="500" text-anchor="middle" fill="#dbeeff" stroke="none" font-size="11" letter-spacing="3" font-family="Rajdhani, sans-serif" opacity=".8">CONFIDENTIAL - CHERRY DEFENCE</text>
     </g></svg></div>
+<div class="bg-name" aria-hidden="true"><span class="bg-name-k">HULL REF</span><b></b><span class="bg-name-k bg-name-id"></span></div>
 <script>
 (() => {
   const el = document.querySelector('.bg-schem'); if (!el) return;
@@ -280,11 +260,21 @@
     try { sessionStorage.setItem('cmass.bg', JSON.stringify({ section: sec, hull, side })); } catch (e) {}
   }
   el.classList.toggle('bg-left', side === 'left');
+  const tag = document.querySelector('.bg-name');
+  if (tag) {                                                 // the hull's name, on its own side of the screen
+    let names = {}; try { names = JSON.parse(el.dataset.names || '{}'); } catch (e) {}
+    const nm = names[hull] || '';
+    tag.querySelector('b').textContent = nm.toUpperCase();
+    tag.querySelector('.bg-name-id').textContent = 'T-' + hull;
+    tag.classList.toggle('bg-left', side === 'left');
+    if (nm) tag.classList.add('on');
+  }
   el.querySelector('image').setAttribute('href', '/img/types/' + hull + '/render?size=512');
   el.classList.add('on');
 })();
 </script>
 {% endif %}
+<script src="/static/tips.js?v={{ ASSET_V }}" defer></script>
 <script src="/static/wait.js?v={{ ASSET_V }}" defer></script>
 <script src="/static/sync.js?v={{ ASSET_V }}" defer></script>
 <script src="/static/nav-badge.js?v={{ ASSET_V }}" defer></script>

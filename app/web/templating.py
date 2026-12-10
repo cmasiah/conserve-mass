@@ -69,7 +69,7 @@ def _contracts_waiting() -> int:
         return 0
 
 
-_HULLS: dict = {"at": 0.0, "ids": []}
+_HULLS: dict = {"at": 0.0, "ids": [], "names": {}}
 
 
 def _bg_section(path: str) -> str:
@@ -91,16 +91,25 @@ def _bg_hulls() -> list[int]:
             from app.models.manufacturing import SdeGroup, SdeType
             from app.web.routes.assets import SCHEMATIC_GROUPS
             with session_scope() as db:
-                gids = list(db.scalars(select(SdeGroup.group_id).where(SdeGroup.name.in_(SCHEMATIC_GROUPS))))
-                _HULLS["ids"] = list(db.scalars(select(SdeType.type_id).where(SdeType.group_id.in_(gids),
-                                                                              SdeType.published.is_(True)))) if gids else []
+                groups = dict(db.execute(select(SdeGroup.group_id, SdeGroup.name)
+                                         .where(SdeGroup.name.in_(SCHEMATIC_GROUPS))).all())
+                rows = db.execute(select(SdeType.type_id, SdeType.name, SdeType.group_id).where(
+                    SdeType.group_id.in_(list(groups)), SdeType.published.is_(True))).all() if groups else []
+                _HULLS["ids"] = [r[0] for r in rows]
+                _HULLS["names"] = {str(r[0]): f"{r[1]} · {groups[r[2]]}" for r in rows}
         except Exception:  # noqa: BLE001 — a missing background is never worth an error
-            _HULLS["ids"] = []
+            _HULLS["ids"], _HULLS["names"] = [], {}
         _HULLS["at"] = time.time()
     return _HULLS["ids"]
 
 
-templates.env.globals.update(APP_NAME=APP_NAME, APP_VERSION=APP_VERSION, bg_hulls=_bg_hulls, bg_section=_bg_section,
+def _bg_names() -> dict:
+    """Hull id → "Name · Group", for the faint label along the screen edge."""
+    _bg_hulls()
+    return _HULLS.get("names", {})
+
+
+templates.env.globals.update(APP_NAME=APP_NAME, APP_VERSION=APP_VERSION, bg_hulls=_bg_hulls, bg_names=_bg_names, bg_section=_bg_section,
                              WORK_STATUSES=WORK_STATUSES,
                              version_info=version.cached,  # cached only, never blocks
                              contracts_waiting=_contracts_waiting,
