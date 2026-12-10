@@ -410,3 +410,13 @@
 .ore-hud .hv-hold-items { grid-column: 1 / -1; display: flex; flex-wrap: wrap; gap: 4px; }
 .ore-hud .hv-hold-items i { font-style: normal; padding: 1px 6px; border: 1px solid var(--line); border-radius: 2px; color: var(--bone); white-space: nowrap; }
 .ore-hud .hv-hold-items i.dim { color: var(--steel); }
+/* Hull loads: the job's goods packed hold by hold, to plan ahead */
+.ore-hud .hv-tabs { margin: 6px 0 8px; }
+.ore-hud .hv-hullplan-h { display: flex; gap: 10px; align-items: baseline; margin: 4px 0 6px; font-size: .85rem; }
+.ore-hud .hv-hullplan-h b { color: var(--bone); }
+.ore-hud .hv-hullplan-l { list-style: none; margin: 0; padding: 0; display: grid; gap: 6px; }
+.ore-hud .hv-hullplan-l li { display: grid; grid-template-columns: 26px auto 1fr; gap: 4px 10px; align-items: center;
+  padding: 6px 8px; border: 1px solid var(--line); border-left: 2px solid var(--amber); font-size: .82rem; }
+.ore-hud .hv-hp-n { font: 700 .95rem Rajdhani, sans-serif; color: var(--amber); text-align: center; }
+.ore-hud .hv-hp-m { color: var(--bone); }
+.ore-hud .hv-hullplan-l .hv-hold-items { grid-column: 2 / -1; }

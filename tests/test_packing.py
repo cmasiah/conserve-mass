@@ -43,3 +43,18 @@ def test_the_manifest_says_what_each_hull_loads(center, monkeypatch):
             units[item] = units.get(item, 0) + n
     assert units == {"Prowler": 16, "Sabre": 18, "Vargur": 10, "Widow": 6}
     assert not run["errors"]
+
+
+def test_hull_loads_plan_the_whole_job_ahead_and_show_in_the_drawer(center, monkeypatch):
+    test_the_manifest_says_what_each_hull_loads(center, monkeypatch)
+    db, job = center
+    h = board.hull_loads(db, job)
+    assert h["whole"] and h["hull"] == "jump freighter" and h["left"] == 0
+    units = {}
+    for hold in h["holds"]:
+        assert hold["m3"] <= hold["capacity"] + 1
+        for name, n in hold["lines"]:
+            units[name] = units.get(name, 0) + n
+    assert units == {"Prowler": 16, "Sabre": 18, "Vargur": 10, "Widow": 6}
+    card = board.card(db, f"job:{job.id}")
+    assert card["hulls"]["holds"] and any(r["m3"] > 0 for r in card["cargo"]["rows"])   # volumes known now

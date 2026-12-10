@@ -153,7 +153,7 @@ def test_job_page_header_stations_copy_and_sync(client, seeded, monkeypatch):
     job = _planner_world(seeded, monkeypatch)
     page = client.get(f"/contracts/bulk/{job.id}").text
     assert "stage-banner" in page and "Stations" in page and "Pickups</h3>" not in page
-    assert ">Copy name</button>" in page and "Copy items" in page and "sync-now" in page
+    assert "data-clip=" in page and "Copy items" in page and "Hull loads" in page and "sync-now" in page
     assert 'class="ore-hud hv hv-page hv-job"' in page and "Plan in Command Center" in page and "/hauls/plan" not in page
     assert "Hover a pickup" not in page and "Done?" in page
     csrf = re.search(r'name="csrf" value="([^"]+)"', page).group(1)

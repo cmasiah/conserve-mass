@@ -1,6 +1,6 @@
 {% set RULES = {'undercut': 'Undercut', 'lifted': 'Lifted to floor', 'floor': 'Floor', 'hub_price': 'Hub price', 'bulk': 'Bulk', 'local': 'Single system', 'refused': 'Refused'} %}
 <header class="hv-d-head">
-  <div><h2>{{ card.title }}</h2><span class="ore-sub">{{ card.kind }}{% if card.code %} · {{ card.code }}{% endif %}</span></div>
+  <div><h2><span data-clip="{{ card.title }}">{{ card.title }}</span></h2><span class="ore-sub">{{ card.kind }}{% if card.code %} · {{ card.code }}{% endif %}</span></div>
   <button type="button" class="hv-x" data-close aria-label="Close">✕</button>
 </header>
 <div class="hv-facts">
@@ -69,7 +69,7 @@ Trusted only lets their bulk contracts in by themselves; it does not change the 
 </dl>
 {% endif %}
 {% if card.code %}
-<div class="hv-row hv-code"><span class="k-l">Return contract title</span><b class="num">{{ card.code }}</b><button type="button" class="ore-chip" data-copy="{{ card.code }}">Copy code</button></div>
+<div class="hv-row hv-code"><span class="k-l">Return contract title</span><b class="num" data-clip="{{ card.code }}">{{ card.code }}</b></div>
 {% endif %}
 {% if card.back is defined and card.back %}{% set b = card.back %}
 <dl class="hv-strip3">
@@ -82,12 +82,22 @@ Trusted only lets their bulk contracts in by themselves; it does not change the 
 {% endif %}
 {% if b.extra %}<div class="hv-pills">{% for m in b.extra %}<i class="hv-pill hv-pill-expected">EXTRA {{ '{:,}'.format(m.qty) }} {{ m.name }}</i>{% endfor %}</div>{% endif %}
 {% endif %}
+{% set has_hulls = card.hulls is defined and card.hulls and card.hulls.holds %}
+{% if card.cargo.rows or has_hulls %}
+<div data-tabset="hv2.cargo">
+{% if has_hulls %}<div class="hv-seg hv-tabs" data-tabs role="group" aria-label="Cargo view">
+  <button type="button" data-tab="items" aria-pressed="true">Items</button><button type="button" data-tab="hulls" aria-pressed="false">Hull loads · {{ card.hulls.holds | length }}</button></div>{% endif %}
+<div data-panel="items">
 {% if card.cargo.rows %}
 <table class="ore-t sortable" data-sort-key="hv2.items">
   <thead><tr><th data-sort="text">Item</th><th class="num" data-sort="num">Qty</th><th class="num" data-sort="num" data-default="desc">m³</th></tr></thead>
   <tbody>{% for r in card.cargo.rows %}<tr><td>{{ r.name }}</td><td class="num" data-v="{{ r.qty }}">{{ '{:,}'.format(r.qty) }}</td><td class="num" data-v="{{ r.m3 }}">{{ '{:,.0f}'.format(r.m3) }}</td></tr>{% endfor %}</tbody>
 </table>
 {% if card.cargo.more %}<span class="hv-none">+ {{ card.cargo.more }} more</span>{% endif %}
+{% endif %}
+</div>
+{% if has_hulls %}<div data-panel="hulls" hidden>{% with H = card.hulls %}{% include "partials/hv2_hulls.html" %}{% endwith %}</div>{% endif %}
+</div>
 {% endif %}
 <div class="hv-acts">
   {% if card.can_trust is defined and card.can_trust %}

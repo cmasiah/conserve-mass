@@ -245,6 +245,56 @@ def _job_stops(db: Session, job: BulkJob) -> tuple[MapSystem | None, dict[int, f
     return hub, {sid: m3 for sid, m3 in out.items() if m3 > 0}, places
 
 
+def unit_volumes(db: Session) -> dict[int, float]:
+    """Packaged m³ per unit, as read from CCP's game data when the items were stored."""
+    from app.services.bulk_plan import VOLUMES_KEY
+    return {int(k): v for k, v in (jump._get_json(db, VOLUMES_KEY, {}) or {}).items()}
+
+
+def hull_loads(db: Session, job: BulkJob, s: pricing.Settings | None = None) -> dict:
+    """The job's goods packed into hulls, to plan ahead: every hold in order with the whole
+    units it takes (ships and other big things) and its loose filler. Jump freighters for a
+    job between systems (the biggest hold in the fleet, else a fully expanded Nomad), the
+    corp's freighters for a job inside one system."""
+    from app.services.assets import type_names
+    from app.services.hauling_v2 import freighters
+    s = s or pricing.load_settings(db)
+    vols = unit_volumes(db)
+    rows, unknown = [], 0
+    for c in job.live:
+        for it in c.items:
+            if not it.is_included:
+                continue
+            unit = it.unit_m3 or vols.get(it.type_id) or 0.0
+            if unit <= 0:
+                unknown += 1
+            rows.append((it.type_id, unit, it.quantity))
+    if not rows:
+        return {"holds": [], "hull": "", "capacity": 0.0, "unknown": unknown, "left": 0.0}
+    hub, stops, _places = _job_stops(db, job)
+    local = not stops and hub is not None
+    if local:
+        fl = freighters.owned(db) + freighters.planned(db)
+        caps = [f.hold for f in sorted(fl, key=lambda f: -f.hold)] or [freighters.hold_m3(db, "Obelisk", 4, 3)]
+        hull = "freighter"
+    else:
+        pilots, _stand_in = crew(db, s)
+        caps = [max((p.hold for p in pilots), default=s.load_limits[-1])]
+        hull = "jump freighter"
+
+    def cycle():
+        while True:
+            yield from caps
+    whole, loose = packing.lumps(rows)
+    holds, left = packing.pack(whole, loose, cycle())
+    names = type_names(db, {t for t, _u, _q in rows})
+    out = [{"n": i + 1, "m3": h.m3, "capacity": h.capacity, "filler": h.filler,
+            "lines": [(names.get(t, f"Type {t}"), n) for t, n in sorted(h.lumps.items(), key=lambda kv: (-kv[1], kv[0]))]}
+           for i, h in enumerate(holds)]
+    return {"holds": out, "hull": hull, "capacity": max(caps), "unknown": unknown, "left": left,
+            "whole": bool(whole), "m3": sum(h["m3"] for h in out)}
+
+
 def _stop_items(db: Session, job: BulkJob, systems: set[int]) -> dict[int, list[tuple[int, float, int]]]:
     """A job's goods still to collect, per pickup system: [(type id, unit m³, units)]. A pickup
     with any item of unknown volume is left out (planned by volume alone)."""
@@ -449,6 +499,7 @@ def rate_segments(steps: list[dict], price: float) -> None:
 
 def _items(db: Session, contracts: list[Contract], limit: int = 12) -> dict:
     """What is being hauled: the biggest lines by volume, and assembled ships to repackage."""
+    vols = unit_volumes(db)
     lines: dict[int, dict] = {}
     for c in contracts:
         for it in c.items:
@@ -456,7 +507,7 @@ def _items(db: Session, contracts: list[Contract], limit: int = 12) -> dict:
                 continue
             row = lines.setdefault(it.type_id, {"type_id": it.type_id, "qty": 0, "m3": 0.0})
             row["qty"] += it.quantity
-            row["m3"] += (it.unit_m3 or 0.0) * it.quantity
+            row["m3"] += (it.unit_m3 or vols.get(it.type_id) or 0.0) * it.quantity
     names = {t.type_id: t.name for t in db.scalars(select(SdeType).where(SdeType.type_id.in_(lines)))} if lines else {}
     ships = {t.type_id for t in db.scalars(select(SdeType).where(SdeType.type_id.in_(lines), SdeType.category_id == 6))} \
         if lines else set()
@@ -504,7 +555,8 @@ def card(db: Session, key: str, s: pricing.Settings | None = None) -> dict | Non
                "m3": sum(c.volume_m3 or 0.0 for c in job.live), "cargo": _items(db, job.live),
                "strip": _strip(r["quote"], paid) if r["quote"] else None, "error": r["error"],
                "booked": r["booked_fuel"], "old": f"/contracts/bulk/{job.id}", "pills": [],
-               "pickups": r.get("pickups") or [], "check": None, "freighters": r.get("freighters")}
+               "pickups": r.get("pickups") or [], "check": None, "freighters": r.get("freighters"),
+               "hulls": hull_loads(db, job, s)}
         if r.get("local"):
             out["pills"].append("IN-SYSTEM")
             out["sub"] = f"in {r.get('hub')} · structure to structure"

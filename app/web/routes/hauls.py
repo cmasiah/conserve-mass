@@ -140,7 +140,8 @@ def job_page(request: Request, job_id: int, db: Session = Depends(get_db)):
         card = board.card(db, f"job:{job.id}")
     except Exception:  # noqa: BLE001 — the record still opens when a price can't be worked out
         card = None
-    return render(request, "hauling_v2_job.html", job=job, card=card, pct=_pct, page="board",
+    hulls = (card or {}).get("hulls") or board.hull_loads(db, job)
+    return render(request, "hauling_v2_job.html", job=job, card=card, pct=_pct, page="board", hulls=hulls,
                   trips=db.scalars(select(BulkCost).where(BulkCost.job_id == job.id).order_by(BulkCost.at.desc())).all(),
                   sync_feeds=sync_info.feeds(db, "contracts"), drop_ids=hauls.drop_systems(job), legs=_legs, acct=_acct(_legs), s=hauls.summary(db, job),
                   pickups=hauls.pickups(db, job), ledger=ledger, others=others,

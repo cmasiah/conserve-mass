@@ -380,7 +380,7 @@ def test_deleted_return_is_not_counted_and_full_returns_await_acceptance(client,
     s = hauls.summary(seeded, job)
     assert s["stage"] == "contracted" and hauls.STAGES["contracted"].startswith("Contracted back")
     page = client.get(f"/contracts/bulk/{job.id}").text
-    assert "not counted" in page and ">Remove</button>" in page and f'data-copy="{job.code}">Copy code</button>' in page
+    assert "not counted" in page and ">Remove</button>" in page and f'data-clip="{job.code}">{job.code}</b>' in page
 
 
 def test_unlisted_requester_pings_once_and_can_be_trusted_in_one_click(client, seeded, monkeypatch):
