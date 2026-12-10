@@ -95,7 +95,15 @@
         {% else %}
         <span class="st-l">Load</span>
         <span class="st-v">{{ st.system }}</span>
+        {% if st.cargo %}
+        {#- Whole items (packaged ships and the like): what each hull takes. -#}
+        <ul class="hv-holds">{% for name, m3 in st.m3.items() %}{% set c = st.cargo.get(name) %}
+          <li><b>{{ name }}</b><span class="num dim">{{ '{:,.0f}'.format(m3) }} m³</span>
+            <span class="hv-hold-items">{% if c %}{% for item, n in c.lines %}<i>{{ n }} × {{ item }}</i>{% endfor %}{% if c.more %}<i class="dim">+{{ c.more }} more kinds</i>{% endif %}{% if c.filler > 1 %}<i class="dim">+ {{ '{:,.0f}'.format(c.filler) }} m³ small items</i>{% endif %}{% endif %}</span></li>
+        {% endfor %}</ul>
+        {% else %}
         <span class="st-m">{% for name, m3 in st.m3.items() %}{{ name }} {{ '{:,.0f}'.format(m3) }} m³{{ ' · ' if not loop.last }}{% endfor %}</span>
+        {% endif %}
         {% endif %}
         {% if st.badges or st.expanders %}<span class="hv-pills">
           {#- ORE refit: one pill when every hull loading here fits the same count, else one per hull; amber, deeper with more ORE -#}
