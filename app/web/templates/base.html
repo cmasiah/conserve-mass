@@ -192,14 +192,15 @@
       server every few minutes, so a page left open still learns about a new build). -#}
   {% if user %}{% set vi = version_info() %}
   <div class="update-drop ud-version" role="status" id="ud-version" data-csrf="{{ csrf }}"
-       data-state="{{ {'update_available': vi.update_available, 'text': vi.available_text if vi.newer else '', 'can_update': updater_ready() if vi.update_available else false} | tojson | forceescape }}"
+       data-state="{{ update_state() | tojson | forceescape }}"
        data-suppress="{{ '1' if flash and flash.level in ('update', 'update-ok') else '' }}" hidden>
     <span class="ud-icon">⬆</span><span class="ud-text"></span>
     <form method="post" action="/system/update-now" class="ud-form"
           onsubmit="return confirm('Pull the newest version and restart the app? It will be offline for about 30 seconds.')">
       <input type="hidden" name="csrf" value="{{ csrf }}"><button class="ud-btn" type="submit">Update now</button></form>
-    <a class="ud-go" href="/system">Details</a>
-    <button type="button" class="ud-x" aria-label="Later">✕</button><button type="button" class="ud-peek" aria-label="Show again"></button></div>
+    <button type="button" class="ud-go" aria-expanded="false">Details</button>
+    <button type="button" class="ud-x" aria-label="Later">✕</button><button type="button" class="ud-peek" aria-label="Show again"></button>
+    <div class="ud-more" hidden></div></div>
   {% endif %}
   <script>
   (() => {

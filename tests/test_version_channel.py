@@ -194,3 +194,20 @@ def test_update_bar_is_on_every_page_and_never_waits_on_github(monkeypatch):
     bar = re.search(r'id="ud-version"[^>]*data-state="([^"]+)"', html)
     assert bar and json.loads(bar.group(1).replace("&#34;", '"'))["update_available"] is True
     assert "/system/update-now" in html and "version-banner.js" in html and "nav-upd-dot" in html
+
+
+def test_update_details_open_in_the_bar_from_the_cached_answer(monkeypatch):
+    from datetime import datetime, timezone
+    from app.services import version
+    now = datetime.now(timezone.utc)
+    monkeypatch.setattr(version, "_cache", version.VersionInfo(
+        latest="0.10.0", latest_sha="b" * 40, current_sha="a" * 40, channel="beta", image_ready=True, checked_at=now,
+        sha_versions={"b" * 40: "0.10.9"},
+        builds=[{"tag": "t", "label": "0.10.9 beta", "message": "Hull loads", "date": now, "url": "u", "kind": "upgrade"}]))
+    d = version.as_json()
+    assert d["message"] == "Hull loads" and d["published"] and d["changes"].endswith("/commits/beta")
+    from types import SimpleNamespace as NS
+    from app.web.templating import templates
+    html = templates.env.get_template("base.html").render(
+        request=NS(url=NS(path="/"), query_params={}), csrf="t", flash=None, user={"character_id": 1, "name": "P"})
+    assert 'class="ud-go" aria-expanded="false">Details</button>' in html and 'class="ud-more" hidden' in html
