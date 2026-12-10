@@ -153,13 +153,13 @@
               <span class="tip-para">Re-link as Member, or switch those off.</span>
               {% for s in miss %}<span class="mono">{{ s }}</span>{% endfor %}</span></span>
         {% endif %}
-        {% if t %}{% set opt = optional[ch.character_id] %}{% set ss = scope_sum[ch.character_id] %}
-          <details class="scopes"><summary class="scope-count {{ 'scopes-short' if opt else 'scopes-full' }}">{% if opt %}<span class="tip scope-tip" tabindex="0"><span class="scope-dot"></span><span><b class="sc-have">{{ ss.granted | length }}</b><span class="sc-of">/{{ ss.total }}</span> scopes</span>
+        {% if t %}{% set opt = optional[ch.character_id] %}{% set ss = scope_sum[ch.character_id] %}{% set nmiss = (opt | length) or (ss.missing | length) %}
+          <details class="scopes"><summary class="scope-count {{ 'scopes-short' if nmiss else 'scopes-full' }}">{% if opt %}<span class="tip scope-tip" tabindex="0"><span class="scope-dot"></span><span><b class="sc-have">{{ ss.granted | length }}</b><span class="sc-of">/{{ ss.total }}</span> scopes</span>
             <span class="tip-body tip-text"><span class="tip-head">{{ opt | length }} scope{{ 's' if opt | length != 1 }} not granted</span>
               {% for sc, what in opt %}<span class="tip-para"><span class="mono scope-miss">{{ sc }}</span><br><span class="muted">{{ what }}</span></span>{% endfor %}
               <span class="tip-para">Re-link{% if ch.link_role == 'director' %} as Director+{% endif %} to add them.</span>
             </span></span>{% else %}<b class="sc-have">{{ ss.granted | length }}</b><span class="sc-of">/{{ ss.total }}</span> scopes{% endif %}{% if ss.extra %} <span class="pill small ok">+{{ ss.extra | length }} extra</span>{% endif %}</summary>
-          {% if opt %}<a class="small relink-link" href="/auth/login?profile={{ 'industry' if ch.link_role == 'director' else 'personal' }}" data-tip="Opens the EVE login asking for every permission">Re-link to add {{ opt | length }} scope{{ 's' if opt | length != 1 }}</a>{% endif %}
+          {% if opt or ss.missing %}<a class="small relink-link" href="/auth/login?profile={{ 'industry' if ch.link_role == 'director' else 'personal' }}&add={{ ss.missing | map(attribute=0) | join(',') | urlencode }}" data-tip="Opens the EVE login asking for every permission, including the missing ones">Re-link to add {{ nmiss }} scope{{ 's' if nmiss != 1 }}</a>{% endif %}
           {% for sc, _w in ss.missing %}<div class="mono scope-miss" data-tip="Not granted: {{ _w }}">✕ {{ sc }}</div>{% endfor %}
           {% for sc, _w in ss.granted %}<div class="mono scope-ok" data-tip="{{ _w }}">✓ {{ sc }}</div>{% endfor %}
           {% for sc, _w in ss.extra %}<div class="mono scope-ok" data-tip="{{ _w }}">✓ {{ sc }} <span class="muted">· {{ _w }}</span></div>{% endfor %}</details>{% endif %}
