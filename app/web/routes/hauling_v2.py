@@ -6,7 +6,7 @@ import json
 from urllib.parse import urlencode
 
 from fastapi import APIRouter, Depends, Form, HTTPException, Request
-from fastapi.responses import RedirectResponse
+from fastapi.responses import JSONResponse, RedirectResponse
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
@@ -173,6 +173,35 @@ def card_partial(request: Request, key: str = "", db: Session = Depends(get_db))
         raise HTTPException(404, "No such card")
     return render(request, "partials/hv2_card.html", card=card, pct=_pct,
                   back=request.query_params.get("back") or "/hauling-v2")
+
+
+@router.post("/rates")
+async def rates(request: Request, db: Session = Depends(get_db)):
+    """From a card or a job page: how this customer is priced, and whether they're trusted.
+    Saved on their customer group (made on the spot if they have none). A card asks with
+    fetch and gets itself back, repriced."""
+    form = await request.form()
+    require_csrf(request, str(form.get("csrf", "")))
+    key = str(form.get("key", ""))
+    what, _, ident = key.partition(":")
+    c = None
+    if ident.isdigit():
+        if what == "job":
+            job = db.get(BulkJob, int(ident))
+            c = job.live[0] if job is not None and job.live else None
+        elif what in ("courier", "contract"):
+            c = db.get(Contract, int(ident))
+    if c is None:
+        raise HTTPException(404, "No such card")
+    tier = str(form.get("tier", ""))
+    group = customers.set_rates(db, c, tier=tier if tier in dict(TIERS) else None,
+                                trusted=form.get("trusted") == "1" if "trusted_set" in form else None)
+    db.commit()
+    if request.headers.get("x-requested-with") == "fetch":
+        return card_partial(request, key=key, db=db)
+    flash(request, f"{group.display_name} saved")
+    back = str(form.get("back") or "/hauling-v2")
+    return RedirectResponse(back if back.startswith("/") and not back.startswith("//") else "/hauling-v2", status_code=303)
 
 
 @router.get("/fuel")
@@ -565,14 +594,18 @@ async def group_save(request: Request, gid: int, db: Session = Depends(get_db)):
     group = _group(db, gid)
     setup.save_group(db, group, form)
     db.commit()
+    if request.headers.get("x-autosave"):
+        return JSONResponse({"ok": True})
     flash(request, f"{group.display_name} saved")
     return _setup(f"g{gid}")
 
 
 @router.post("/setup/group/{gid}/link")
-def group_link(request: Request, gid: int, csrf: str = Form(""), name: str = Form(""), db: Session = Depends(get_db)):
+def group_link(request: Request, gid: int, csrf: str = Form(""), name: str = Form(""), link_name: str = Form(""),
+               db: Session = Depends(get_db)):
     """Link to…: attach a character or corporation to this customer (moving it if it was elsewhere)."""
     require_csrf(request, csrf)
+    name = name or link_name
     group = _group(db, gid)
     who = setup.resolve_name(db, name)
     if who is None:

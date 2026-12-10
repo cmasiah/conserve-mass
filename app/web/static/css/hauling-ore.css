@@ -434,3 +434,36 @@
 .ore-hud .hv-svg .m-orbit .orbit-ship { fill: var(--amber); stroke: var(--canvas); stroke-width: 1; }
 .ore-hud .hv-svg .m-orbit text { fill: var(--bone); font-size: 11px; font-weight: 700; }
 .ore-hud .hv-svg .m-orbit .orbit-code { fill: var(--amber); font-size: 9px; letter-spacing: .08em; font-weight: 600; }
+
+/* Price as … on a card: saved at once, the card reprices */
+.ore-hud .hv-rates { margin: .4rem 0 .6rem; padding: .5rem .6rem; border: 1px solid var(--line); border-radius: 2px; background: var(--canvas); }
+.ore-hud .hv-rates-row { display: flex; flex-wrap: wrap; align-items: center; gap: .4rem .7rem; }
+.ore-hud .hv-rates .hv-seg { display: inline-flex; flex-wrap: wrap; }
+.ore-hud .hv-seg-b { position: relative; padding: .25rem .6rem; border: 1px solid var(--line); margin-left: -1px; cursor: pointer; font-size: .78rem; letter-spacing: .06em; text-transform: uppercase; color: var(--steel); background: var(--panel); }
+.ore-hud .hv-seg-b:first-child { margin-left: 0; }
+.ore-hud .hv-seg-b input { position: absolute; opacity: 0; pointer-events: none; }
+.ore-hud .hv-seg-b:hover { color: var(--bone); }
+.ore-hud .hv-seg-b.on { color: var(--amber); border-color: var(--amber); z-index: 1; background: rgba(255, 170, 40, .08); }
+.ore-hud .hv-seg-b:focus-within { outline: 1px solid var(--amber); }
+.ore-hud .hv-rates-for { margin-top: .35rem; font-size: .82rem; }
+
+/* Setup › Customers: one line per customer, saved as you change it */
+.ore-hud .hv-lede { margin: 0 0 .7rem; color: var(--steel); font-size: .9rem; }
+.ore-hud .hv-clist { display: grid; gap: 0; margin-top: .6rem; border: 1px solid var(--line); border-radius: 2px; }
+.ore-hud .hv-chead, .ore-hud .hv-crow { display: grid; grid-template-columns: minmax(14rem, 1.4fr) auto 4.5rem 6rem minmax(7rem, auto); align-items: center; gap: .4rem .9rem; padding: .45rem .7rem; }
+.ore-hud .hv-chead { font-size: .72rem; letter-spacing: .1em; text-transform: uppercase; color: var(--steel); border-bottom: 1px solid var(--line); background: var(--canvas); }
+.ore-hud .hv-crow { border-bottom: 1px solid var(--line); scroll-margin-top: 1rem; }
+.ore-hud .hv-crow:last-of-type { border-bottom: 0; }
+.ore-hud .hv-crow:target { outline: 1px solid var(--amber); }
+.ore-hud .hv-cwho b { color: var(--bone); }
+.ore-hud .hv-cmembers { display: flex; flex-wrap: wrap; gap: .25rem; margin-top: .15rem; }
+.ore-hud .hv-cm { font-size: .78rem; color: var(--steel); }
+.ore-hud .hv-cm i { font-style: normal; opacity: .7; }
+.ore-hud .hv-cdisc { display: inline-flex; align-items: center; gap: .2rem; color: var(--steel); }
+.ore-hud .hv-cdisc input { width: 3.6rem; text-align: right; }
+.ore-hud .hv-cend { display: flex; justify-content: flex-end; align-items: center; gap: .5rem; font-size: .8rem; }
+.ore-hud .hv-cmore { grid-column: 1 / -1; display: flex; flex-wrap: wrap; align-items: end; gap: .5rem .9rem; padding: .5rem 0 .2rem; border-top: 1px dashed var(--line); }
+.ore-hud .hv-setup-tabs { margin-bottom: .8rem; }
+@media (max-width: 900px) { .ore-hud .hv-chead { display: none; } .ore-hud .hv-crow { grid-template-columns: 1fr 1fr; } }
+.ore-hud .hv-lede { display: block; }
+.ore-hud .hv-cmore[hidden] { display: none; }

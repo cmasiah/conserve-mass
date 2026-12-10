@@ -29,7 +29,41 @@
     const b = want && set.querySelector(`[data-tabs] [data-tab="${want}"]`);
     if (b) b.click();
   });
+  // a link to something inside a hidden tab opens that tab first
+  const toHash = () => {
+    let el = null; try { el = location.hash.length > 1 && document.getElementById(decodeURIComponent(location.hash.slice(1))); } catch (_) { /* */ }
+    const panel = el && el.closest('[data-panel]'), set = panel && panel.closest('[data-tabset]');
+    const b = set && set.querySelector(`[data-tabs] [data-tab="${panel.dataset.panel}"]`);
+    if (b && panel.hidden) { b.click(); el.scrollIntoView({ block: 'start' }); }
+  };
+  window.addEventListener('hashchange', toHash);
+  // "More" buttons: [data-more="id"] shows or hides that element
+  document.addEventListener('click', (e) => {
+    const b = e.target.closest && e.target.closest('[data-more]'); if (!b) return;
+    const el = document.getElementById(b.dataset.more); if (!el) return;
+    el.hidden = !el.hidden; b.setAttribute('aria-expanded', String(!el.hidden));
+  });
+  // Forms that save themselves: [data-autosave] posts on every change. With data-swap="sel" the
+  // answer (HTML) replaces that element, so a card shows its new price; otherwise a "Saved" mark.
+  document.addEventListener('change', async (e) => {
+    const form = e.target.closest && e.target.closest('form[data-autosave]');
+    if (!form || e.target.matches('[data-nosave]')) return;
+    const mark = form.querySelector('[data-saved]');
+    if (mark) { mark.textContent = 'Saving…'; mark.className = 'ui-saving'; }
+    form.querySelectorAll('.hv-seg-b').forEach((l) => l.classList.toggle('on', !!l.querySelector('input:checked')));
+    try {
+      const r = await fetch(form.action, { method: 'POST', body: new FormData(form), credentials: 'same-origin',
+        headers: { 'X-Requested-With': 'fetch', 'X-Autosave': '1' } });
+      if (!r.ok) throw new Error(String(r.status));
+      const swap = form.dataset.swap && document.querySelector(form.dataset.swap);
+      if (swap) { swap.innerHTML = await r.text(); const m = swap.querySelector('[data-saved]'); if (m) { m.textContent = '✓ Saved'; m.className = 'ui-saved'; } return; }
+      if (mark) { mark.textContent = '✓ Saved'; mark.className = 'ui-saved'; setTimeout(() => { if (mark.textContent === '✓ Saved') mark.textContent = ''; }, 2500); }
+    } catch (_) {
+      if (mark) { mark.textContent = 'Not saved, try again'; mark.className = 'ui-unsaved'; }
+    }
+  });
   restore(document);
+  toHash();
   new MutationObserver((ms) => ms.forEach((m) => m.addedNodes.forEach((n) => { if (n.nodeType === 1) restore(n); })))
     .observe(document.body, { childList: true, subtree: true });
 })();
