@@ -1,6 +1,7 @@
 """Discord bot that DMs the owner, plus a few owner-only slash commands."""
 import asyncio
 import logging
+import re
 
 from pathlib import Path
 
@@ -17,13 +18,70 @@ log = logging.getLogger(__name__)
 COLORS = {
     "new_contract": 0x2ECC71, "expiring": 0xF1C40F, "delivery_due": 0xE67E22,
     "status_failed": 0xE74C3C, "status_cancelled": 0x95A5A6, "status_deleted": 0x95A5A6,
-    "status_finished": 0x3498DB, "status_accepted": 0x9B59B6, "token_invalid": 0xE74C3C,
+    "status_rejected": 0x95A5A6, "status_finished": 0x3498DB, "status_accepted": 0x9B59B6,
+    "token_invalid": 0xE74C3C, "char_accepted": 0xF5B43C, "char_expiring": 0xF1C40F,
+    "inbox_contract": 0x5DADE2, "jf_fuel_low": 0xE67E22, "industry_job_ready": 0x1ABC9C,
+    "research_job_ready": 0x48C9B0, "slots_idle": 0x7F8C8D, "stock_low": 0xE67E22,
+    "skill_queue": 0xAF7AC5, "pi_expiring": 0x27AE60, "update_available": 0xE8A03C, "test": 0x3498DB,
 }
+
+
+_FIELD = re.compile(r"^\*\*(.+?):\*\*\s*(.*)$")
+
+
+def card_parts(body: str) -> tuple[str, list[tuple[str, str, bool]]]:
+    """Split a DM body into its free text and its "**Label:** value" lines, which become the
+    card's fields (short ones side by side). A label alone on its line takes the bullet lines
+    under it ("**Items:**" then "• 4 × Obelisk")."""
+    desc, fields, lines, i = [], [], (body or "").split("\n"), 0
+    while i < len(lines):
+        m = _FIELD.match(lines[i].strip())
+        if not m or len(fields) >= 24:
+            desc.append(lines[i])
+            i += 1
+            continue
+        name, val = m.group(1), m.group(2).strip()
+        i += 1
+        if not val:
+            block = []
+            while i < len(lines) and lines[i].strip().startswith(("•", "…", "-")):
+                block.append(lines[i].strip())
+                i += 1
+            val = "\n".join(block) or "—"
+        fields.append((name[:256], val[:1024], len(val) <= 32 and "\n" not in val))
+    return "\n".join(desc).strip(), fields
 
 
 ICONS = {"sp_free": Path(__file__).parent / "web" / "static" / "free-skillpoints.png"}
 CORP_ICON = Path(__file__).parent / "web" / "static" / "conserve-mass-icon.png"
 COLORS["sp_free"] = 0x2EC4D6
+
+
+def dm_card(title: str, body: str, url: str | None, kind: str, *, thumb: str | None = None,
+            image: str | None = None, author: tuple[str, str] | None = None) -> dict:
+    """The DM as a card: coloured edge, the character it's about at the top, the labelled
+    lines as fields, a ship render or item icon, a timestamp. Returns send() keyword args."""
+    from datetime import datetime, timezone
+
+    from app.services.prefs import KINDS
+    desc, fields = card_parts(body)
+    embed = discord.Embed(title=title, description=desc[:4000] or None, url=url,
+                          color=COLORS.get(kind, 0x7F8C8D), timestamp=datetime.now(timezone.utc))
+    if author:
+        embed.set_author(name=author[0], icon_url=author[1])
+    for name, value, inline in fields:
+        embed.add_field(name=name, value=value, inline=inline)
+    label = next((k.label for k in KINDS if k.key == kind), "")
+    embed.set_footer(text="Conserve Mass Ops" + (f" · {label}" if label else ""))
+    if image:
+        embed.set_image(url=image)
+    icon = ICONS.get(kind)
+    if thumb:
+        embed.set_thumbnail(url=thumb)               # EVE's image server: public, Discord fetches it
+    elif icon and icon.exists():                     # our own picture: attached (Discord can't reach a LAN address)
+        embed.set_thumbnail(url=f"attachment://{icon.name}")
+        return {"embed": embed, "file": discord.File(icon, filename=icon.name)}
+    return {"embed": embed}
 
 
 class ConserveMassBot(discord.Client):
@@ -78,17 +136,11 @@ class ConserveMassBot(discord.Client):
             self._owner = await self.fetch_user(get_settings().discord_owner_user_id)
         return self._owner
 
-    async def send_owner(self, title: str, body: str, url: str | None, kind: str) -> None:
-        embed = discord.Embed(title=title, description=body[:4000], url=url,
-                              color=COLORS.get(kind, 0x7F8C8D))
-        embed.set_footer(text="Conserve Mass Ops")
+    async def send_owner(self, title: str, body: str, url: str | None, kind: str, *,
+                         thumb: str | None = None, image: str | None = None,
+                         author: tuple[str, str] | None = None) -> None:
         owner = await self._get_owner()
-        icon = ICONS.get(kind)
-        if icon and icon.exists():                       # sent as an attachment: Discord can't reach a LAN address
-            embed.set_thumbnail(url=f"attachment://{icon.name}")
-            await owner.send(embed=embed, file=discord.File(icon, filename=icon.name))
-            return
-        await owner.send(embed=embed)
+        await owner.send(**dm_card(title, body, url, kind, thumb=thumb, image=image, author=author))
 
     # ------------------------------------------------------------ commands
     def _register_commands(self) -> None:

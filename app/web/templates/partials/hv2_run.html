@@ -88,9 +88,15 @@
             <button type="submit" class="hv-pill hv-pill-btn">Mark jammed</button></form>
         </div>
         {% else %}
-        <span class="st-l">{{ 'Unload' if st.kind == 'unload' else 'Load' }}</span>
+        {% if st.kind == 'unload' %}
+        {#- Delivering is just the job being done: no per-hull volumes. -#}
+        <span class="st-l">Deliver</span>
+        <span class="st-v">{{ st.system }}</span>
+        {% else %}
+        <span class="st-l">Load</span>
         <span class="st-v">{{ st.system }}</span>
         <span class="st-m">{% for name, m3 in st.m3.items() %}{{ name }} {{ '{:,.0f}'.format(m3) }} m³{{ ' · ' if not loop.last }}{% endfor %}</span>
+        {% endif %}
         {% if st.badges or st.expanders %}<span class="hv-pills">
           {#- ORE refit: one pill when every hull loading here fits the same count, else one per hull; amber, deeper with more ORE -#}
           {% set ex = st.expanders or {} %}{% set ks = ex.values() | unique | list %}

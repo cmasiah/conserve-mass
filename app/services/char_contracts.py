@@ -77,7 +77,7 @@ def accepting(db: Session, rows: list[dict]) -> list[dict]:
 
 
 def evaluate(db: Session, rows: list[dict], owners: dict[int, str], now: datetime | None = None,
-             items: dict[int, str] | None = None) -> int:
+             items: dict[int, str] | None = None, mains: dict[int, int] | None = None) -> int:
     """Queue the DMs for these contracts (already filtered to ours). Returns how many."""
     from app.services.jump import _get_json, _set_json
     from app.services.prefs import expiry_hours
@@ -103,7 +103,8 @@ def evaluate(db: Session, rows: list[dict], owners: dict[int, str], now: datetim
                                                   f"**Price:** {_fmt(price)} ISK" if price else "",
                                                   f"**Note:** {what}" if what else "",
                                                   (items or {}).get(cid, "")) if x),
-                       url=url, line=f"{who} accepted {whose}'s {kind.lower()}" + (f" · {_fmt(price)} ISK" if price else "")):
+                       url=url, line=f"{who} accepted {whose}'s {kind.lower()}" + (f" · {_fmt(price)} ISK" if price else ""),
+                       type_id=(mains or {}).get(cid), author_id=r.get("acceptor_id")):
                 n += 1
         exp = _dt(r.get("date_expired"))
         if st == "outstanding" and exp and now < exp <= horizon:
@@ -117,7 +118,8 @@ def evaluate(db: Session, rows: list[dict], owners: dict[int, str], now: datetim
                                                   f"**Expires in:** {hours // 24}d {hours % 24}h",
                                                   f"**Price:** {_fmt(price)} ISK" if price else "",
                                                   f"**Note:** {what}" if what else "") if x),
-                       url=url, line=f"{whose}'s {kind.lower()}" + (f" to {to}" if to else "") + f" · {hours}h left"):
+                       url=url, line=f"{whose}'s {kind.lower()}" + (f" to {to}" if to else "") + f" · {hours}h left",
+                       author_id=r.get("assignee_id")):
                 n += 1
         seen[cid] = st
     _set_json(db, SEEN_KEY, {str(k): v for k, v in seen.items()})
@@ -166,6 +168,7 @@ async def check() -> int:
             rows += mine
     # The items of contracts that were just accepted (personal: that character; corp: the sync director).
     texts: dict[int, str] = {}
+    mains: dict[int, int] = {}
     with session_scope() as db:
         todo = accepting(db, rows)
         corp_row = db.scalar(select(Corporation).where(Corporation.is_home.is_(True)))
@@ -196,12 +199,14 @@ async def check() -> int:
             from app.services.assets import type_names
             names = type_names(db, type_ids)
             texts = {cid: items_text(rows_, names) for cid, rows_ in got.items() if rows_}
+            from app.services import dm_art
+            mains = {cid: dm_art.main_type(db, rows_) for cid, rows_ in got.items() if rows_}
     with session_scope() as db:
         ids = {r.get(k) for r in rows for k in ("acceptor_id", "assignee_id") if r.get(k)}
         try:
             await resolver.resolve_names(db, ids)
         except Exception as e:  # noqa: BLE001 — names are cosmetic
             log.info("Names unavailable: %s", e)
-        n = evaluate(db, rows, owners, items=texts)
+        n = evaluate(db, rows, owners, items=texts, mains=mains)
         db.commit()
     return n

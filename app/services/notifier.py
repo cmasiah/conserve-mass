@@ -56,15 +56,25 @@ _sent_times: deque[float] = deque()  # monotonic timestamps of messages sent (la
 
 def enqueue(db: Session, *, ref: str, kind: str, title: str, body: str = "",
             url: str | None = None, line: str | None = None,
-            subject_id: int | None = None) -> bool:
+            subject_id: int | None = None, type_id: int | None = None,
+            thumb: str | None = None, image: str | None = None, author_id: int | None = None) -> bool:
     """Queue a notification. Returns False if it was already queued, or if you've
-    switched this kind of notification off on the Notifications settings page."""
-    from app.services import prefs
+    switched this kind of notification off on the Notifications settings page.
+
+    Pictures: `type_id` picks a ship render or an item icon; `author_id` (else the subject,
+    when it is a character) puts a portrait and name at the top of the card."""
+    from app.services import dm_art, prefs
     if not prefs.is_enabled(db, kind):
         return False
+    art = dm_art.for_type(db, type_id) if type_id else {}
+    thumb = thumb or art.get("thumb")
+    image = image or art.get("image")
+    if author_id is None and dm_art.is_character(subject_id):
+        author_id = subject_id
     stmt = insert(Notification).values(
         ref=ref, kind=kind, title=title[:256], body=body, url=url, line=line,
-        subject_id=subject_id, status="pending", attempts=0, created_at=utcnow(),
+        subject_id=subject_id, thumb=thumb, image=image, author_id=author_id,
+        status="pending", attempts=0, created_at=utcnow(),
     ).on_conflict_do_nothing(index_elements=["ref", "kind"])
     return db.execute(stmt).rowcount > 0
 
@@ -134,6 +144,16 @@ def group_for_display(notes: list, window_seconds: float = 0.05) -> list[dict]:
     return out
 
 
+def _author(db: Session, character_id: int | None) -> tuple[str, str] | None:
+    """(name, portrait url) for the top of a Discord card, when the name is known."""
+    if not character_id:
+        return None
+    from app.models import EntityName
+    from app.services import dm_art
+    e = db.get(EntityName, character_id)
+    return (e.name, dm_art.portrait(character_id, 64)) if e and e.name else None
+
+
 def _hourly_budget() -> int:
     now = time.monotonic()
     while _sent_times and now - _sent_times[0] > 3600:
@@ -158,17 +178,19 @@ async def dispatch_pending() -> None:
             .order_by(Notification.created_at).limit(1000)
         ).all()
         for msg in plan_messages(pending, s.digest_threshold, budget):
+            art: dict = {}
             if msg.digest:
                 title, body = digest_text(msg.kind, msg.items)
                 url = f"{s.base_url}/"
             else:
                 n = msg.items[0]
                 title, body, url = n.title, n.body, n.url
+                art = {"thumb": n.thumb, "image": n.image, "author": _author(db, n.author_id)}
             for n in msg.items:
                 n.attempts += 1
             try:
                 release_write_lock("Discord send")
-                await bot.send_owner(title, body, url, msg.kind)
+                await bot.send_owner(title, body, url, msg.kind, **art)
                 _sent_times.append(time.monotonic())
                 sent_at = utcnow()   # one timestamp per message, so a digest stays groupable
                 for n in msg.items:
