@@ -33,6 +33,18 @@ _FAMILIES = [
     (re.compile(r"^/universe/(types|groups)/"), "Item type lookups"),
     (re.compile(r"^/markets/groups/"), "Market group lookups"),
     (re.compile(r"^/universe/(stations|structures|systems)/"), "Location lookups"),
+    (re.compile(r"^/characters/\d+/wallet"), "Wallet"),
+    (re.compile(r"^/corporations/\d+/wallets"), "Corp wallet"),
+    (re.compile(r"^/characters/\d+/contracts"), "Contracts"),
+    (re.compile(r"^/characters/\d+/(location|ship|online)"), "Location"),
+    (re.compile(r"^/characters/\d+/fatigue"), "Jump fatigue"),
+    (re.compile(r"^/characters/\d+/planets"), "Planets"),
+    (re.compile(r"^/characters/\d+/orders"), "Market orders"),
+    (re.compile(r"^/characters/\d+/notifications"), "Notifications"),
+    (re.compile(r"^/incursions"), "Incursions"),
+    (re.compile(r"^/industry/(systems|facilities)"), "Industry indices"),
+    (re.compile(r"^/markets/(prices|\d+/(orders|history))"), "Market prices"),
+    (re.compile(r"^/(route|universe/(system_jumps|system_kills))"), "Routes & map"),
     (re.compile(r"^/characters/\d+$"), "Character info"),
     (re.compile(r"^/corporations/\d+$"), "Corp info"),
 ]
@@ -182,6 +194,12 @@ def recent_failures(limit: int = 20) -> list[dict]:
     return list(groups.values())
 
 
+# CCP's rate-limit group names, for a group whose calls all fell under "Other"
+GROUP_LABEL = {"char-wallet": "Wallet", "corp-wallet": "Corp wallet", "incursion": "Incursions",
+               "industry": "Industry indices", "char-location": "Location", "char-contract": "Contracts",
+               "char-notification": "Notifications", "char-planet": "Planets", "market": "Market prices"}
+
+
 def limits(now: float | None = None) -> dict:
     """How close each rate-limit bucket is to its cap right now.
 
@@ -215,7 +233,9 @@ def limits(now: float | None = None) -> dict:
         worst = max((b["pct"] for b in buckets), default=0)
         peak = max((b["peak_pct"] for b in buckets), default=0)
         w = g["window"]
+        fams = [f for f in sorted(g["families"]) if f != "Other"]
         out.append({"group": g["group"], "max": g["max"], "window": w,
+                    "label": ", ".join(fams) or GROUP_LABEL.get(g["group"]) or g["group"].replace("-", " ").capitalize(),
                     "window_label": f"{w // 3600}h" if w % 3600 == 0 else f"{w // 60} min",
                     "families": sorted(g["families"]), "buckets": buckets,
                     "worst_pct": worst, "peak_pct": peak})

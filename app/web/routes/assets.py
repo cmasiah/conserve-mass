@@ -607,6 +607,14 @@ async def _doctrine_status(db: Session) -> tuple[dict, dict]:
     if first["unknown"]:                                  # names the static data doesn't know: ask ESI once
         if await doctrines.learn_names(db, set(first["unknown"])):
             first = doctrines.status(db, ships)
+    nameless = {r["type_id"] for row in first["rows"] for sl in row["slots"]
+                for k in ("missing", "wrong", "drones", "cargo", "upgrades") for r in sl[k] if r["name"].startswith("Type ")}
+    if nameless:                                          # fitted items nobody has named yet: ask ESI
+        try:
+            from app.esi.resolver import resolve_names
+            await asyncio.wait_for(resolve_names(db, nameless), timeout=8)
+        except Exception:  # noqa: BLE001 — shown by number until next time
+            pass
     try:
         await asyncio.wait_for(prices.ensure(first["type_ids"]), timeout=12)
     except Exception:  # noqa: BLE001 — priced with what's cached

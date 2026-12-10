@@ -12,8 +12,7 @@ body.with-nav aside.side { z-index: 50; }
     linear-gradient(180deg, rgba(232,163,60,.07), transparent 120px),
     repeating-linear-gradient(0deg, rgba(255,255,255,.018) 0 1px, transparent 1px 24px),
     repeating-linear-gradient(90deg, rgba(255,255,255,.018) 0 1px, transparent 1px 24px),
-    rgba(15,19,26,.94);
-  backdrop-filter: blur(10px) saturate(1.2); -webkit-backdrop-filter: blur(10px) saturate(1.2);
+    #0f131a;
   border: 1px solid rgba(232,163,60,.35); border-left: 0;
   box-shadow: 0 18px 50px rgba(0,0,0,.55), inset 0 1px 0 rgba(255,255,255,.05);
   transform: translateX(calc(-100% - 20px)); opacity: 0; visibility: hidden;

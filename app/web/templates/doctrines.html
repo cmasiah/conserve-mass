@@ -38,16 +38,16 @@
       <span class="dc-who">{% if sh %}{{ sh.owner }}{% else %}<span class="muted">—</span>{% endif %}</span>
       <span class="dc-where">{% if sh %}<b>{{ sh.system or '—' }}</b> <small>{{ sh.place }}{% if sh.inside %} › {{ sh.inside }}{% endif %}</small>{% else %}<span class="muted">—</span>{% endif %}</span>
       <span class="dc-fit">
-        {% if sl.state == 'missing' %}<span class="pill bad small">NO HULL</span>
-        {% elif sl.packaged %}<span class="pill warn small">PACKAGED</span>
-        {% elif sl.state == 'ready' %}<span class="pill ok small">FITTED</span>
+        {% if sl.state == 'missing' %}<span class="dc-tag bad">NO HULL</span>
+        {% elif sl.packaged %}<span class="dc-tag warn">PACKAGED</span>
+        {% elif sl.state == 'ready' %}<span class="dc-tag ok">READY</span>{% if sl.upgrades %}<span class="dc-tag up" data-tip="Tech II fitted where the fit asks for Tech I: counted as right">{{ sl.upgrades | sum(attribute='n') }} T2</span>{% endif %}
         {% else %}
-          {% if sl.missing %}<span class="pill warn small">{{ sl.missing | sum(attribute='n') }} missing</span>{% endif %}
-          {% if sl.wrong %}<span class="pill bad small">{{ sl.wrong | sum(attribute='n') }} wrong</span>{% endif %}
-          {% if sl.drones %}<span class="pill small">{{ sl.drones | sum(attribute='n') }} drones short</span>{% endif %}
+          {% if sl.missing %}<span class="dc-tag warn">{{ sl.missing | sum(attribute='n') }} MISSING</span>{% endif %}
+          {% if sl.wrong %}<span class="dc-tag bad">{{ sl.wrong | sum(attribute='n') }} WRONG</span>{% endif %}
+          {% if sl.drones %}<span class="dc-tag">{{ sl.drones | sum(attribute='n') }} DRONES SHORT</span>{% endif %}
         {% endif %}</span>
-      <span class="dc-cargo">{% if sl.state == 'missing' %}<span class="muted">—</span>{% elif sl.cargo %}<span class="pill small">{{ sl.cargo | length }} short</span>{% else %}<span class="ok-text small">✓</span>{% endif %}</span>
-      <span class="num dc-isk">{% if sl.fit_isk %}<b class="neg">{{ sl.fit_isk | isk }}</b>{% else %}<span class="ok-text">ready</span>{% endif %}{% if sl.cargo_isk %}<small>+ {{ sl.cargo_isk | isk }} cargo</small>{% endif %}</span>
+      <span class="dc-cargo">{% if sl.state == 'missing' %}<span class="muted">—</span>{% elif sl.cargo %}<span class="dc-tag">{{ sl.cargo | length }} SHORT</span>{% else %}<span class="ok-text small">✓</span>{% endif %}</span>
+      <span class="num dc-isk">{% if sl.fit_isk %}<b class="neg">{{ sl.fit_isk | isk }}</b>{% elif sl.state == 'ready' %}<span class="ok-text">ready</span>{% else %}<span class="muted" data-tip="No Jita price yet for what's missing">unpriced</span>{% endif %}{% if sl.cargo_isk %}<small>+ {{ sl.cargo_isk | isk }} cargo</small>{% endif %}</span>
     </summary>
     <div class="dc-body">
       {% if sl.state == 'missing' %}
@@ -57,10 +57,10 @@
           <div class="dc-line dc-tot"><span>Ready to fly</span><span class="num">{{ isk(sl.fit_isk) }}</span></div>
           <div class="dc-line"><span>Cargo ({{ d.cargo_lines }} lines)</span><span class="num">{{ isk(sl.cargo_isk) }}</span></div></div>
       {% else %}
-        {% for title, rows in (('Missing', sl.missing), ('Wrong / extra (not in the fit)', sl.wrong), ('Drones short', sl.drones), ('Cargo short', sl.cargo)) if rows %}
-        <div class="dc-col {{ 'dc-wrong' if title.startswith('Wrong') }}"><div class="dc-h">{{ title }}</div>
+        {% for title, rows in (('Missing', sl.missing), ('Wrong / extra (not in the fit)', sl.wrong), ('Drones short', sl.drones), ('Cargo short', sl.cargo), ('Tech II in place of Tech I · counted', sl.upgrades)) if rows %}
+        <div class="dc-col {{ 'dc-wrong' if title.startswith('Wrong') }}{{ ' dc-up' if title.startswith('Tech II') }}"><div class="dc-h">{{ title }}</div>
           {% for r in rows %}<div class="dc-line"><span>{{ type_icon(r.type_id) }} {{ r.name }}{% if r.n > 1 %} <span class="muted">×{{ '{:,}'.format(r.n) }}</span>{% endif %}</span>
-            <span class="num muted">{{ r.isk | isk if r.isk and not title.startswith('Wrong') else '' }}</span></div>{% endfor %}</div>
+            <span class="num muted">{{ r.isk | isk if r.isk and not title.startswith(('Wrong', 'Tech II')) else '' }}</span></div>{% endfor %}</div>
         {% else %}<div class="dc-col"><div class="dc-h">All there</div><div class="small muted">Fit, drones and cargo match the doctrine.</div></div>{% endfor %}
       {% endif %}
       <div class="dc-acts">
@@ -102,8 +102,8 @@
   {% endif %}
 </section>
 {% endif %}
+<dialog id="fit-dlg" class="fit-dlg"></dialog>{# inside .hud: the fit window's look is scoped to it #}
 </div>
-<dialog id="fit-dlg" class="fit-dlg"></dialog>
 <script src="/static/ship-fit.js?v={{ ASSET_V }}"></script>
 {{ clip_script() }}
 {% endblock %}

@@ -433,24 +433,37 @@ def delete_character(request: Request, character_id: int, csrf: str = Form(""),
     return _redirect("/characters")
 
 
-@router.get("/system")
-async def system(request: Request, db: Session = Depends(get_db)):
+def _system_ctx(db: Session) -> dict:
+    """What the System page's status tiles show (also re-rendered alone by /system/tiles)."""
+    from app.services import prices as prices_svc
     s = get_settings()
     backups = sorted(s.backup_dir.glob("conserve-mass-*.db"), reverse=True)[:5] \
         if s.backup_dir.exists() else []
     backup_at = datetime.fromtimestamp(backups[0].stat().st_mtime, tz=timezone.utc) if backups else None
     version.refresh_soon()          # never waits on GitHub: the scheduler keeps this fresh
     failed_n = db.scalar(select(func.count()).select_from(Notification).where(Notification.status == "failed")) or 0
-    from app.services import prices as prices_svc
     jk = prices_svc.janice_key(db)
-    return render(request, "system.html", backups=backups, backup_at=backup_at, failed_n=failed_n,
-                  janice_tail=jk[-4:] if jk else "",
-                  settings=s, bot_ready=bot.is_ready_for_dm(), bot_configured=bot.configured,
-                  ver=version.cached(), upd=updater.status(), now=utcnow(),
-                  esi_usage=esi_usage.summary(), esi_expected=sync_info.expected_per_hour(db),
-                  esi_limits=esi_usage.limits(),
+    return dict(backups=backups, backup_at=backup_at, failed_n=failed_n, janice_tail=jk[-4:] if jk else "",
+                settings=s, bot_ready=bot.is_ready_for_dm(), bot_configured=bot.configured,
+                ver=version.cached(), upd=updater.status(), now=utcnow(),
+                esi_usage=esi_usage.summary(), esi_expected=sync_info.expected_per_hour(db))
+
+
+@router.get("/system")
+async def system(request: Request, db: Session = Depends(get_db)):
+    return render(request, "system.html", **_system_ctx(db), esi_limits=esi_usage.limits(),
                   char_names={c.character_id: c.name for c in db.scalars(select(Character))},
                   unnamed=structures_svc.unnamed(db))
+
+
+@router.get("/system/tiles")
+def system_tiles(request: Request, db: Session = Depends(get_db)):
+    """Just the status tiles, polled by the System page so they change without a reload."""
+    from app.web.templating import csrf_token, templates
+    # Not render(): that would use up a message waiting for the next page.
+    return templates.TemplateResponse(request, "partials/system_tiles.html",
+                                      {**_system_ctx(db), "csrf": csrf_token(request), "user": request.session.get("user")},
+                                      headers={"Cache-Control": "no-store"})
 
 
 @router.post("/system/check-updates")

@@ -39,7 +39,7 @@ KICKOUT_KEY = "hv2:kickout_systems"      # system ids whose station undocks you 
 FALLBACK_ISOTOPE_ISK = 600.0             # only when Jita has no price for an isotope yet
 
 BADGE_ECON = "ECONOMIZERS"
-BADGE_ORE = "ORE CARGO REFIT"
+BADGE_ORE = "ORE REFIT"
 BADGE_NO_TETHER = "NO TETHER"
 BADGE_ONLY_ROUTE = "ONLY ROUTE"
 BADGE_KICKOUT = "KICK-OUT"

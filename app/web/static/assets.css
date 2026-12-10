@@ -314,3 +314,10 @@ input.qty.small-qty { padding: 2px 6px; font-size: 12px; }
 .dc-form input[name=need] { width: 90px; }
 .dc-del { margin-top: 8px; }
 @media (max-width: 1000px) { .dc-head { display: none; } .dc-row > summary { grid-template-columns: 28px 1fr; } .dc-row > summary > :nth-child(n+3) { grid-column: 2; } }
+.dc-tag { display: inline-block; padding: 2px 8px; border-radius: 2px; font: 700 11.5px/1.5 Rajdhani, system-ui, sans-serif; letter-spacing: .1em;
+  background: #2a2e36; color: #e4e4e7; white-space: nowrap; }
+.dc-tag.ok { background: #10b981; color: #04130d; }
+.dc-tag.warn { background: #f59e0b; color: #1a1206; }
+.dc-tag.bad { background: #ef4444; color: #fff; }
+.dc-tag.up { background: rgba(56, 189, 248, .18); color: #7dd3fc; }
+.dc-up .dc-h { color: #7dd3fc; }

@@ -542,3 +542,25 @@ def test_system_page_and_version_json_use_the_cached_answer(client, monkeypatch)
     assert 'class="sys-tiles"' in page and "Builds · roll back" in page and "Configuration" in page
     d = client.get("/system/version.json").json()
     assert set(d) >= {"update_available", "text", "can_update", "current"}
+
+
+def test_system_tiles_refresh_on_their_own_without_using_up_a_message(client, monkeypatch):
+    from app.discord_bot import bot
+    from app.services import version
+    monkeypatch.setattr(version, "refresh_soon", lambda: None)
+    page = client.get("/system").text
+    assert 'id="ver-card"' in page and "/system/tiles" in page and "location.reload" not in page
+    monkeypatch.setattr(type(bot), "configured", property(lambda self: True), raising=False)
+    monkeypatch.setattr(bot, "is_ready_for_dm", lambda: True)
+    tiles = client.get("/system/tiles")
+    assert tiles.status_code == 200 and "connected" in tiles.text and "<html" not in tiles.text
+    assert tiles.headers["cache-control"] == "no-store"
+
+
+def test_sync_errors_are_spelled_out_in_the_sync_card(client, seeded):
+    from app.models import SyncState
+    seeded.add(SyncState(key="assetsync:char:1", last_error="403: {\"error\": \"Character does not have required role(s)\"}"))
+    seeded.commit()
+    page = client.get("/industry/assets").text
+    card = page.split('class="tip-body tip-text tip-left sync-tip"')[1]
+    assert "required role" in card and "1 error" in card and "pill warn small" in card

@@ -8,79 +8,8 @@
 <div id="updating" class="flash ok" {{ '' if (request.query_params.get('updating') or upd.pending) else 'hidden' }}>
   <strong>Updating…</strong> <span id="upd-msg">Waiting for the updater…</span>
 </div>
-
 {% set fails_n = failed_n | default(0) %}{% set worst = esi_expected | sum(attribute='per_hour') | round(0) | int %}
-{#- One strip with the state of everything; each tile carries its own action. -#}
-<div class="sys-tiles" id="ver-card">
-  <div class="sys-tile {{ 'warn' if ver.update_available else ('bad' if ver.error else '') }}">
-    <div class="st-l">Version{% if ver.channel == "beta" %} <span class="pill info small">beta</span>{% endif %}</div>
-    <div class="st-v mono">{{ ver.current }}</div>
-    <div class="st-s">
-      {% if ver.update_available %}<span class="pill warn small">{{ ver.latest_label }} ready</span>
-      {% elif ver.building %}<span class="pill small" id="ver-building" data-tip="GitHub is still building and testing it; this checks again by itself">building…</span>
-      {% elif ver.error or not ver.checked_at %}<span class="pill bad small" data-tip="{{ ver.error or 'Not checked yet' }}">couldn't check</span>
-      {% else %}<span class="pill ok small">up to date</span>{% endif %}
-      <span class="muted" data-tip="Checked by itself every 15 minutes">{{ ver.checked_at | delta(now) if ver.checked_at else 'checking…' }}</span>
-    </div>
-    <div class="st-a">
-      {% if ver.update_available %}
-      <form class="inline" method="post" action="/system/update-now"
-            onsubmit="return confirm('Pull the newest version and restart the app? It will be offline for about 30 seconds.')">
-        <input type="hidden" name="csrf" value="{{ csrf }}">
-        <button class="small primary" {{ '' if upd.installed else 'disabled' }}
-                data-tip="{{ 'Pull the newest image and restart' if upd.installed else 'The host updater is not running' }}">Update now</button></form>
-      {% else %}
-      <form class="inline" method="post" action="/system/check-updates"><input type="hidden" name="csrf" value="{{ csrf }}"><button class="small" data-tip="Ask GitHub now">Check</button></form>
-      {% endif %}
-      <a class="small" href="https://github.com/{{ settings.update_repo }}/commits/{{ 'beta' if ver.channel == 'beta' else 'main' }}" target="_blank" rel="noopener" data-tip="Commit list on GitHub">Changes ↗</a>
-    </div>
-  </div>
-
-  <div class="sys-tile {{ '' if upd.installed else 'bad' }}">
-    <div class="st-l">Host updater</div>
-    <div class="st-v">{% if upd.installed %}<span class="pill ok">active</span>{% elif upd.last_seen %}<span class="pill bad">stopped</span>{% else %}<span class="pill bad">not installed</span>{% endif %}</div>
-    <div class="st-s muted">{% if upd.installed or upd.last_seen %}seen {{ upd.last_seen | delta(now) }}{% else %}one-click updates are off{% endif %}</div>
-    <div class="st-a">
-      {% if upd.last_result %}<span class="pill small {{ 'ok' if upd.last_result == 'ok' else ('warn' if upd.last_result == 'running' else 'bad') }}"
-        data-tip="Last update · {{ upd.last_finished or upd.last_started or '' }}">last: {{ upd.last_result }}</span>{% endif %}
-      {% if not upd.installed or upd.log_tail %}<a class="small" href="#updater" data-open-fold="updater">{{ 'Set up' if not upd.installed else 'Output' }}</a>{% endif %}
-    </div>
-  </div>
-
-  <div class="sys-tile {{ 'bad' if not bot_configured or fails_n else ('warn' if not bot_ready else '') }}">
-    <div class="st-l">Discord</div>
-    <div class="st-v">{% if not bot_configured %}<span class="pill bad">not configured</span>{% elif bot_ready %}<span class="pill ok">connected</span>{% else %}<span class="pill warn">connecting…</span>{% endif %}</div>
-    <div class="st-s {{ 'bad-text' if fails_n else 'muted' }}">{{ fails_n }} undelivered alert{{ 's' if fails_n != 1 }}</div>
-    <div class="st-a">
-      <form class="inline" method="post" action="/system/test-discord"><input type="hidden" name="csrf" value="{{ csrf }}"><button class="small" data-tip="DM yourself a test message">Test</button></form>
-      {% if fails_n %}<form class="inline" method="post" action="/system/retry-failed"><input type="hidden" name="csrf" value="{{ csrf }}"><button class="small" data-tip="Queue the undelivered DMs again">Retry {{ fails_n }}</button></form>{% endif %}
-    </div>
-  </div>
-
-  <div class="sys-tile {{ 'bad' if esi_usage.errors_last_min >= 50 else '' }}">
-    <div class="st-l" {% if esi_usage.since_start %}data-tip="Counting since the app started"{% endif %}>ESI · last hour</div>
-    <div class="st-v mono">{{ esi_usage.total }} <small>calls</small></div>
-    <div class="st-s muted"><span data-tip="Unchanged since last time (304): half the cost">{{ esi_usage.cached }} cached</span> ·
-      <span class="{{ 'bad-text' if esi_usage.errors }}">{{ esi_usage.errors }} err</span> ·
-      <span data-tip="Worst case per hour with this setup:
-{% for e in esi_expected %}{{ e.feed }}: ≤ {{ e.per_hour | round(0) | int }} ({{ e.count }} {{ e.who }})
-{% endfor %}Each character has its own bucket at CCP.">≤ {{ worst }}/h max</span></div>
-    <div class="st-a">
-      <form class="inline" method="post" action="/system/sync-all"><input type="hidden" name="csrf" value="{{ csrf }}"><button class="small" data-tip="Check every feed now: contracts, skills, implants, jobs, blueprints, assets">Sync all</button></form>
-    </div>
-  </div>
-
-  <div class="sys-tile">
-    <div class="st-l">Backups</div>
-    <div class="st-v">{% if backup_at is defined and backup_at %}{{ backup_at | delta(now) }}{% elif backups %}{{ backups | length }}{% else %}<span class="muted">none</span>{% endif %}</div>
-    <div class="st-s muted" {% if backups %}data-tip="In /config/backups:
-{% for b in backups %}{{ b.name }}
-{% endfor %}"{% endif %}>nightly 04:17 · {{ backups | length }} recent</div>
-    <div class="st-a">
-      <form class="inline" method="post" action="/system/backup-now"><input type="hidden" name="csrf" value="{{ csrf }}"><button class="small" data-tip="Snapshot the database to /config/backups now">Back up now</button></form>
-    </div>
-  </div>
-</div>
+<div class="sys-tiles" id="ver-card">{% include "partials/system_tiles.html" %}</div>
 
 {% if not settings.esi_contact %}<div class="flash error small">ESI contact not set: add <code>ESI_CONTACT</code> (an email) to <code>.env</code>. CCP asks every app for one.</div>{% endif %}
 
@@ -186,60 +115,50 @@
 </section>
 {% endif %}
 
-<h2>ESI</h2>
-{% macro lim_bar(pct, peak=0, label='') -%}
-  <span class="lim-bar {{ 'hot' if pct >= 75 else ('warm' if pct >= 40 else '') }}" data-tip="{{ label }}">
+<h2 data-tip="Rate limits: one token bucket per route group and character (per server IP for public routes). A new answer costs 2, unchanged (304) 1, an error 5. Tokens come back after the window. The app slows down at 10% left; 100 errors a minute from one IP gets it blocked.">ESI</h2>
+{% macro lim_bar(pct, peak=0) -%}
+  <span class="lim-bar {{ 'hot' if pct >= 75 else ('warm' if pct >= 40 else '') }}">
     <span class="lim-fill" style="width: {{ pct | round(1) }}%"></span>
-    {% if peak and peak > pct %}<span class="lim-peak" style="left: {{ peak | round(1) }}%" data-tip="Highest in the last hour: {{ peak | round(0) | int }}%"></span>{% endif %}
+    {% if peak and peak > pct %}<span class="lim-peak" style="left: {{ peak | round(1) }}%"></span>{% endif %}
   </span>
 {%- endmacro %}
 <div class="sys-esi">
-<div class="card esi-limits">
-  <div class="lim-head">
-    <div class="label small muted">How close to CCP's limits</div>
-    <span class="tip info-tip" tabindex="0"><span class="info-dot" aria-label="How the limits work">i</span>
-      <span class="tip-body tip-text tip-left"><span class="tip-head">How ESI limits work</span>
-        <span class="tip-para">Token bucket per route group, per character (per IP when public).</span>
-        <span class="tip-para">Costs: new answer 2 · unchanged (304) 1 · error 5 · CCP error 0. Refills 15 min after spending.</span>
-        <span class="tip-para">Empty = 429s. The app slows at 10% left. 100+ errors a minute from one IP = blocked (420).</span>
-      </span></span>
-  </div>
-  <div class="lim-row">
-    <span class="lim-name">Errors, last minute <span class="muted small">· all routes, per IP</span></span>
+<div class="card esi-col">
+  <div class="esi-hd"><span>Rate limits</span><span></span><span class="num">used / max</span></div>
+  <div class="esi-row" data-tip="Errors in the last minute, all routes, from this server's IP. CCP blocks at 100.">
+    <span class="lim-name"><i class="esi-chev"></i>Errors, last minute</span>
     {{ lim_bar(esi_limits.errors_pct) }}
-    <span class="lim-num small">{{ esi_limits.errors_min }} / 100</span>
+    <span class="lim-num">{{ esi_limits.errors_min }} / 100</span>
   </div>
   {% for g in esi_limits.groups %}{% set top = g.buckets[0] %}
   <details class="lim-group">
-    <summary class="lim-row">
-      <span class="lim-name">{{ g.families | join(', ') }} <span class="muted small mono">{{ g.group }}</span></span>
-      {{ lim_bar(g.worst_pct, g.peak_pct, 'Busiest character, last ' ~ g.window_label) }}
-      <span class="lim-num small">{{ top.used }} / {{ g.max }} <span class="muted">per {{ g.window_label }}{% if g.buckets | length > 1 %} · busiest of {{ g.buckets | length }}{% endif %}</span></span>
+    <summary class="esi-row" data-tip="{{ g.group }} · per {{ g.window_label }}{{ ' · busiest of ' ~ (g.buckets | length) ~ ' characters' if g.buckets | length > 1 }}{{ ' · hour peak ' ~ (g.peak_pct | round(0) | int) ~ '%' if g.peak_pct > g.worst_pct }}">
+      <span class="lim-name"><i class="esi-chev"></i>{{ g.label }}</span>
+      {{ lim_bar(g.worst_pct, g.peak_pct) }}
+      <span class="lim-num">{{ top.used }} / {{ g.max }}</span>
     </summary>
     {% for b in g.buckets %}
-      <div class="lim-row sub">
-        <span class="lim-name small">{{ char_names.get(b.who) or ('Public (this server\'s IP)' if not b.who else b.who) }}</span>
+      <div class="esi-row sub" data-tip="{{ b.calls }} call{{ 's' if b.calls != 1 }} in the window">
+        <span class="lim-name">{{ char_names.get(b.who) or ('Public (server IP)' if not b.who else b.who) }}</span>
         {{ lim_bar(b.pct, b.peak_pct) }}
-        <span class="lim-num small">{{ b.used }} / {{ g.max }} <span class="muted">· {{ b.calls }} call{{ 's' if b.calls != 1 }}</span></span>
+        <span class="lim-num">{{ b.used }} / {{ g.max }}</span>
       </div>
     {% endfor %}
   </details>
   {% else %}
-  <div class="small muted">No limited calls yet</div>
+  <div class="esi-row"><span class="lim-name muted">No limited calls yet</span></div>
   {% endfor %}
-  <div class="small muted lim-foot" data-tip="Bar: tokens spent in the current window by the busiest character. Tick: the highest it reached in the last hour.">Bar: tokens in use · tick: hour peak</div>
 </div>
-<div class="card esi-feeds">
-  <div class="label small muted">Calls by feed, last hour</div>
+<div class="card esi-col">
+  <div class="esi-hd"><span>Calls, last hour</span><span></span><span class="num">calls</span></div>
   {% set top_n = (esi_usage.rows | map(attribute='total') | max) if esi_usage.rows else 1 %}
-  <table class="compact small" data-nosort>
-    {% for r in esi_usage.rows %}
-      <tr><td>{{ r.family }}</td>
-        <td class="feed-bar" data-tip="{{ r.total }} calls · {{ r.cached or 0 }} unchanged (304) · {{ r.error or 0 }} errors"><span style="width: {{ (100 * r.total / top_n) | round(1) }}%"><i style="width: {{ (100 * (r.cached or 0) / r.total) | round(1) if r.total else 0 }}%"></i></span></td>
-        <td class="num">{{ r.total }}</td>
-        <td class="num {{ 'bad-text' if r.error else 'muted' }}">{{ r.error ~ ' err' if r.error else '' }}</td></tr>
-    {% else %}<tr><td class="muted">No ESI calls since the app started.</td></tr>{% endfor %}
-  </table>
+  {% for r in esi_usage.rows %}
+    <div class="esi-row" data-tip="{{ r.total }} calls · {{ r.cached or 0 }} unchanged (304) · {{ r.error or 0 }} errors">
+      <span class="lim-name">{{ r.family }}</span>
+      <span class="feed-bar"><span style="width: {{ (100 * r.total / top_n) | round(1) }}%"><i style="width: {{ (100 * (r.cached or 0) / r.total) | round(1) if r.total else 0 }}%"></i></span></span>
+      <span class="lim-num">{{ r.total }}{% if r.error %} <b class="bad-text">{{ r.error }} err</b>{% endif %}</span>
+    </div>
+  {% else %}<div class="esi-row"><span class="lim-name muted">No ESI calls since the app started.</span></div>{% endfor %}
 </div>
 </div>
 
@@ -335,21 +254,27 @@ document.querySelectorAll('[data-open-fold]').forEach(a => a.addEventListener('c
 }));
 </script>
 <script>
-// While a new version is still building, look again every 30s and update the card in place.
+// The tiles follow what changes (Discord connecting, updater check-ins, version checks, backups)
+// without reloading the page: every 15 s while the tab is shown, and right when it comes back.
+// While a new version is building, GitHub is asked again every 30 s.
 (() => {
-  if (!document.getElementById('ver-building')) return;
-  const tick = async () => {
+  const box = document.getElementById('ver-card'); if (!box) return;
+  let busy = false, lastAsk = 0, last = null;
+  async function tick() {
+    if (busy || document.hidden) return;
+    busy = true;
     try {
-      await fetch('/system/version-status', { credentials: 'same-origin' });
-      const r = await fetch(location.pathname, { credentials: 'same-origin' });
-      const doc = new DOMParser().parseFromString(await r.text(), 'text/html');
-      const n = doc.getElementById('ver-card'), c = document.getElementById('ver-card');
-      if (n && c) c.innerHTML = n.innerHTML;
-      if (!document.getElementById('ver-building')) return;
-    } catch (e) { /* try again */ }
-    setTimeout(tick, 30000);
-  };
-  setTimeout(tick, 30000);
+      if (document.getElementById('ver-building') && Date.now() - lastAsk > 30000) {
+        lastAsk = Date.now();
+        await fetch('/system/version-status', { credentials: 'same-origin' });
+      }
+      const r = await fetch('/system/tiles', { credentials: 'same-origin', cache: 'no-store' });
+      if (r.ok) { const html = await r.text(); if (html.trim() && html !== last) { if (last !== null || !box.contains(document.activeElement)) box.innerHTML = html; last = html; } }
+    } catch (e) { /* restarting: try again next time */ }
+    busy = false;
+  }
+  setInterval(tick, 15000);
+  document.addEventListener('visibilitychange', () => { if (!document.hidden) tick(); });
 })();
 </script>
 </div>

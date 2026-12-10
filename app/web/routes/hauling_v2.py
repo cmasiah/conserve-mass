@@ -22,7 +22,7 @@ from app.web.templating import flash, render
 
 router = APIRouter(prefix="/hauling-v2", dependencies=[Depends(require_user)])
 
-HULL_PRESETS = (("auto", "Auto fleet"), ("1", "One hull"), ("2", "Two hulls"))
+HULL_PRESETS = (("auto", "Auto"), ("1", "One"), ("2", "Two"), ("3", "Three"))
 SIM_KINDS = (("courier", "Courier"), ("bulk", "Bulk"), ("items", "From items"), ("old", "Old job"))
 LEDGER_SHOWS = (("jobs", "Jobs"), ("quotes", "Quotes"), ("all", "All"))
 TIERS = ((pricing.TIER_INITIATIVE, "Initiative"), (pricing.TIER_CHERRY, "Cherry"), (pricing.TIER_OUTSIDE, "Outside"))
@@ -477,7 +477,36 @@ def setup_page(request: Request, db: Session = Depends(get_db)):
                   tiers=setup.TIERS, names=setup.known_names(db), discord=setup.discord_users(db),
                   fleet=_fleet_rows(db, s), form=setup.pricing_form(s, _short(fuel.low_under(db))), quotes=setup.competitor_quotes(db),
                   lists=setup.lists(db), systems=_fountain(db), hms=_hms, short=_short, show_markup=customers.show_markup, low_under=fuel.low_under(db),
-                  link_ready=get_settings().link_ready, login_paused=__import__("app.services.hauling_v2.linking", fromlist=["paused"]).paused(), jp=_jump_setup(db))
+                  link_ready=get_settings().link_ready, login_paused=__import__("app.services.hauling_v2.linking", fromlist=["paused"]).paused(), jp=_jump_setup(db),
+                  freighters=_freighters(db))
+
+
+def _freighters(db: Session) -> dict:
+    from app.services.hauling_v2 import freighters
+    return {"owned": freighters.owned(db), "planned": freighters.planned(db), "hulls": list(freighters.HULLS)}
+
+
+@router.post("/setup/freighters/add")
+def freighter_add(request: Request, csrf: str = Form(""), hull: str = Form(""), skill: int = Form(4),
+                  t2: int = Form(3), ore: int = Form(0), db: Session = Depends(get_db)):
+    """A freighter you plan to have, counted in the single-system run plans."""
+    from app.services.hauling_v2 import freighters
+    require_csrf(request, csrf)
+    try:
+        freighters.add_planned(db, hull, skill, t2, ore)
+        db.commit()
+    except ValueError as e:
+        flash(request, str(e), "error")
+    return RedirectResponse("/hauling-v2/setup#freighters", status_code=303)
+
+
+@router.post("/setup/freighters/remove")
+def freighter_remove(request: Request, csrf: str = Form(""), index: int = Form(-1), db: Session = Depends(get_db)):
+    from app.services.hauling_v2 import freighters
+    require_csrf(request, csrf)
+    freighters.remove_planned(db, index)
+    db.commit()
+    return RedirectResponse("/hauling-v2/setup#freighters", status_code=303)
 
 
 def _jump_setup(db: Session) -> dict:

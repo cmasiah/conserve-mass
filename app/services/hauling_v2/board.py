@@ -79,11 +79,15 @@ def _job_card(db: Session, job: BulkJob) -> tuple[str, dict]:
     if s["awaiting"]:
         pills.append(f"{s['awaiting']} TO ACCEPT")
     n = s["systems"]
+    _hub, stops, _places = _job_stops(db, job)
+    local = not stops and s["m3_left"] > 0 and lane != "delivered"
+    if local:
+        pills.append("IN-SYSTEM")             # freighter work in one system: no jump run to plan
     card = {"key": f"job:{job.id}", "kind": "bulk", "title": job.requester,
-            "sub": f"{n} pickup{'s' if n != 1 else ''} → {s['dest'] or '?'}",
+            "sub": f"in {s['dest']} · freighter" if local else f"{n} pickup{'s' if n != 1 else ''} → {s['dest'] or '?'}",
             "m3": s["m3"] if lane == "delivered" else s["m3_left"],
             "isk": job.upfront_isk or (job.agreed_reward_isk or 0.0), "pills": pills,
-            "selectable": lane != "delivered" and s["m3_left"] > 0, "id": job.id,
+            "selectable": lane != "delivered" and s["m3_left"] > 0 and not local, "id": job.id,
             "pct": round(s["pct"] * 100)}
     return lane, card
 
@@ -434,7 +438,10 @@ def card(db: Session, key: str, s: pricing.Settings | None = None) -> dict | Non
                "m3": sum(c.volume_m3 or 0.0 for c in job.live), "cargo": _items(db, job.live),
                "strip": _strip(r["quote"], paid) if r["quote"] else None, "error": r["error"],
                "booked": r["booked_fuel"], "old": f"/contracts/bulk/{job.id}", "pills": [],
-               "pickups": r.get("pickups") or [], "check": None}
+               "pickups": r.get("pickups") or [], "check": None, "freighters": r.get("freighters")}
+        if r.get("local"):
+            out["pills"].append("IN-SYSTEM")
+            out["sub"] = f"in {r.get('hub')} · structure to structure"
         out["back"] = _handed_back(db, job)
         if out["cargo"]["repackage"]:
             out["pills"].append(PILL_REPACKAGE)
@@ -545,7 +552,7 @@ def simulate(db: Session, *, kind: str, frm: str = "", to: str = "", m3: float =
         if kind == "bulk":
             if not pickups or not to:
                 raise PlanError("Pickups and a hub expected")
-            quote, plan = quoting.bulk(db, pickups, to, discount=discount, hulls=hulls, s=s, avoid=avoid)
+            quote, plan = quoting.bulk(db, pickups, to, discount=discount, hulls=hulls, s=s, avoid=avoid, tier=tier)
             total = sum(v for _n, v in pickups)
             hub = jump.find_system(db, to)
             names = [pricing.route_between(db, n, to, s).frm for n, _v in pickups]

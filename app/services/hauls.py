@@ -51,7 +51,7 @@ def wanted(c: Contract, corp_id: int | None, allowed: set[str]) -> bool:
     """Is this contract part of bulk work? Your marks win; otherwise the automatic rule
     (0-ISK item exchange to the corp from an allowed requester)."""
     from app.services.bulk import is_haul
-    if c.haul_mark == "not_haul":
+    if c.haul_mark in ("not_haul", "loan"):
         return False
     if c.haul_mark == "haul":
         return c.type == "item_exchange"
@@ -69,6 +69,8 @@ def _half() -> str:
 def new_code(db: Session) -> str:
     while True:
         code = "-".join(_half() for _ in range(2))      # e.g. 7QK3-WX4P
+        if code.startswith("CM"):                       # never mistaken for an old CM-XXXX code
+            continue
         if db.scalar(select(BulkJob.id).where(BulkJob.code == code)) is None:
             return code
 

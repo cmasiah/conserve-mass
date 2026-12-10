@@ -227,6 +227,43 @@ def _diff(need: Counter, have: Counter) -> tuple[Counter, Counter]:
     return need - have, have - need
 
 
+T2_META = 2                     # CCP's meta group for Tech II
+
+
+def _meta(db: Session, ids: set[int]) -> dict[int, tuple]:
+    """type id → (name, market group, meta group) from the static data."""
+    return {t: (n, mg, meta) for t, n, mg, meta in db.execute(
+        select(SdeType.type_id, SdeType.name, SdeType.market_group_id, SdeType.meta_group_id).where(SdeType.type_id.in_(ids)))}
+
+
+def is_upgrade(need: tuple | None, have: tuple | None) -> bool:
+    """Is the fitted module the Tech II version of the one the fit asks for? "X I" → "X II",
+    or the same market group (the same module, any size and kind) going from a Tech I /
+    meta variant to Tech II. Faction and officer versions are not counted as upgrades."""
+    if not need or not have:
+        return False
+    (n_name, n_mg, n_meta), (h_name, h_mg, h_meta) = need, have
+    if n_name.endswith(" I") and h_name == n_name + "I":
+        return True
+    return bool(n_mg and n_mg == h_mg and h_meta == T2_META and (n_meta or 1) == 1)
+
+
+def _pair_upgrades(miss: Counter, extra: Counter, meta: dict[int, tuple]) -> Counter:
+    """Counts a Tech II module fitted in place of the fit's Tech I as the right one: takes
+    each such pair out of missing and wrong. Returns {fitted upgrade: count}."""
+    ups = Counter()
+    for need_t in list(miss):
+        for have_t in list(extra):
+            if miss[need_t] and extra[have_t] and is_upgrade(meta.get(need_t), meta.get(have_t)):
+                n = min(miss[need_t], extra[have_t])
+                miss[need_t] -= n
+                extra[have_t] -= n
+                ups[have_t] += n
+    miss += Counter()
+    extra += Counter()
+    return ups
+
+
 def status(db: Session, ships: list[dict], prices: dict[int, float] | None = None) -> dict:
     """Everything the Doctrines tab shows. `ships` is the Ships page's list (assembled hulls
     with owner and place); packaged hulls are looked up here."""
@@ -247,6 +284,13 @@ def status(db: Session, ships: list[dict], prices: dict[int, float] | None = Non
     for a in db.scalars(select(Asset).where(Asset.type_id.in_(hull_ids), Asset.is_singleton.is_(False))):
         packaged.setdefault(a.type_id, []).append(a)
     name_of = {v: k for k, v in ids.items()}
+    aboard = {t for box in inside.values() for c in box.values() for t in c}
+    meta = _meta(db, set(ids.values()) | aboard)
+    from app.services.assets import type_names
+    for t, nm in type_names(db, aboard - set(name_of)).items():        # what's fitted but not in any fit
+        name_of.setdefault(t, nm)
+    for t, (nm, _mg, _meta_g) in meta.items():
+        name_of.setdefault(t, nm)
     px = lambda tid: prices.get(tid, 0.0)                     # noqa: E731
     unknown: set[str] = set()
 
@@ -276,15 +320,16 @@ def status(db: Session, ships: list[dict], prices: dict[int, float] | None = Non
                 continue
             have = inside[s["item_id"]]
             miss_m, extra_m = _diff(need_mods, have["modules"])
+            ups = _pair_upgrades(miss_m, extra_m, meta)
             miss_d, _extra_d = _diff(need_drones, have["drones"])
             miss_c, _ = _diff(need_cargo, have["cargo"] + (have["modules"] - need_mods))
-            cands.append({"ship": s, "packaged": False, "miss_mods": miss_m, "wrong": extra_m, "miss_drones": miss_d,
+            cands.append({"ship": s, "packaged": False, "miss_mods": miss_m, "wrong": extra_m, "miss_drones": miss_d, "ups": ups,
                           "miss_cargo": miss_c, "score": sum(miss_m.values()) * 3 + sum(extra_m.values()) + sum(miss_d.values())})
         for a in packaged.get(hull_id, []) if hull_id else []:
             for _ in range(min(a.quantity, it.get("need", 1))):
                 cands.append({"ship": {"item_id": a.item_id, "type": f.hull, "name": "", "owner_id": a.owner_id,
                                        "owner_type": a.owner_type, "site_id": a.site_id, "division": a.division}, "packaged": True,
-                              "miss_mods": Counter(need_mods), "wrong": Counter(), "miss_drones": Counter(need_drones),
+                              "miss_mods": Counter(need_mods), "wrong": Counter(), "miss_drones": Counter(need_drones), "ups": Counter(),
                               "miss_cargo": Counter(need_cargo), "score": 10_000})
         cands.sort(key=lambda c: c["score"])
         need = max(1, int(it.get("need", 1)))
@@ -297,12 +342,13 @@ def status(db: Session, ships: list[dict], prices: dict[int, float] | None = Non
             state = "ready" if not (c["miss_mods"] or c["miss_drones"] or c["wrong"]) else "partial"
             slots.append({"state": state, "ship": c["ship"], "packaged": c["packaged"],
                           "missing": named(c["miss_mods"]), "wrong": named(c["wrong"]), "drones": named(c["miss_drones"]),
+                          "upgrades": named(c["ups"]),
                           "cargo": named(c["miss_cargo"]), "fit_isk": mods_isk, "cargo_isk": cargo_isk})
             tot["fit_isk"] += mods_isk
             tot["cargo_isk"] += cargo_isk
         for _ in range(need - len(picked)):                   # no hull at all for this one
             cargo_isk = sum(px(t) * q for t, q in need_cargo.items())
-            slots.append({"state": "missing", "ship": None, "packaged": False, "missing": [], "wrong": [], "drones": [],
+            slots.append({"state": "missing", "ship": None, "packaged": False, "missing": [], "wrong": [], "drones": [], "upgrades": [],
                           "cargo": [], "fit_isk": full_fit_isk, "cargo_isk": cargo_isk,
                           "hull_isk": px(hull_id or 0)})
             tot["fit_isk"] += full_fit_isk
