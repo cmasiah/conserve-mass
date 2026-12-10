@@ -61,6 +61,8 @@
   // ------------------------------------------------------------ the map
   let M = null, W = 0, H = 0, marks = [], legs = [], pilots = [], ship = null, bubble = null, flash = null, world = null;
   let ticks = new Set(), focus = null, focusNode = null, beacon = null, nextLeg = null, raf = 0, t0 = 0;
+  let tourLeg = null;                                   // the leg the idle tour is flying
+  const SPAN = 3200;                                    // ms per leg on the tour
   let view = mem.get('hv:view', 'schematic');
   const layers = Object.assign({ jam: true, tether: true, hubs: true, pilots: true, gates: true, names: false }, mem.get('hv:layers', {}));
   const cam = { cx: 0, cy: 0, k: 20 };
@@ -87,7 +89,7 @@
   function build() {
     cancelAnimationFrame(raf);
     svg.textContent = '';
-    marks = []; legs = []; pilots = []; ship = bubble = flash = beacon = null;
+    marks = []; legs = []; pilots = []; ship = bubble = flash = beacon = null; tourLeg = null;
     if (!M || !M.nodes || !M.nodes.length) return;
     world = el('g', {}, svg);
     let d = '';
@@ -206,13 +208,30 @@
     for (const [n, s] of seen) el('text', { x: s[0] + 9, y: s[1] + 3 }, nameG).textContent = n.n;
   }
 
-  function frame(now) {                                   // the ship flies the next leg, a cyno lights where it lands
+  // Idle tour: with no step picked, the ship flies the whole plan in order, one leg after
+  // another (out, loaded run, back, ... home), the leg in flight mildly lit; a short rest, then
+  // again. Picking a step stops the tour and flies that step alone. Nothing zooms or moves.
+  function setTour(L) {
+    if (L === tourLeg) return;
+    if (tourLeg) { tourLeg.path.classList.remove('is-tour'); tourLeg.num.classList.remove('is-tour'); }
+    tourLeg = L;
+    if (L) { L.path.classList.add('is-tour'); L.num.classList.add('is-tour'); }
+  }
+  function frame(now) {
     raf = requestAnimationFrame(frame);
     if (!ship) return;
-    const picked = focus === null ? null : legs.find(l => l.j.n === focus);
-    const leg = focus === null ? nextLeg : picked;         // the picked step flies; otherwise the next one
+    let leg;
+    if (focus !== null) {
+      leg = legs.find(l => l.j.n === focus);
+      setTour(null);
+    } else {
+      const todo = legs.filter(l => l.c && !ticks.has(l.j.n));
+      const i = Math.floor((now - t0) / SPAN) % (todo.length + 1);      // + 1: a rest before it starts over
+      leg = todo[i] || null;
+      setTour(leg);
+    }
     if (!leg || !leg.c) { ship.setAttribute('display', 'none'); flash.classList.remove('is-lit'); return; }
-    const span = 2600, t = ((now - t0) % span) / span, f = Math.min(1, t / 0.72);
+    const t = ((now - t0) % SPAN) / SPAN, f = Math.min(1, t / 0.72);
     const e = f < 0.5 ? 2 * f * f : 1 - Math.pow(-2 * f + 2, 2) / 2;
     const p = along(leg.c, e), q = along(leg.c, Math.min(1, e + 0.02));
     const ang = Math.atan2(q[1] - p[1], q[0] - p[0]) * 180 / Math.PI + 90;

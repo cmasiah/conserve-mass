@@ -147,7 +147,7 @@ def answer(db: Session, *, discord_user_id: int, discord_name: str = "", is_owne
     tier, discount = standing(db, db.get(HaulDiscordUser, discord_user_id))
     try:
         if kind == "bulk":
-            quote, _plan = quoting.bulk(db, [(pickup, m3)], destination, discount=discount, s=s)
+            quote, _plan = quoting.bulk(db, [(pickup, m3)], destination, discount=discount, tier=tier, s=s)
         else:
             quote, _plan = quoting.courier(db, pickup, destination, m3, collateral=value, tier=tier, discount=discount, s=s)
     except PlanError as e:

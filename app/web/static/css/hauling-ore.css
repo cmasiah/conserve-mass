@@ -400,3 +400,6 @@
 .ore-hud .hv-hull-set > .k-l { margin-right: 4px; }
 .ore-hud .hv-basis { margin: 6px 0; font-size: .82rem; }
 .ore-hud .hv-basis b { color: var(--bone); }
+/* The idle tour's leg in flight: a little brighter than the rest, no zoom, no fade of the others */
+.ore-hud .hv-svg .leg.is-tour { stroke-width: 3; opacity: 1; filter: drop-shadow(0 0 3px rgba(232, 160, 60, .55)); }
+.ore-hud .hv-svg .leg-n.is-tour { fill: var(--amber); opacity: 1; }

@@ -552,7 +552,7 @@ def simulate(db: Session, *, kind: str, frm: str = "", to: str = "", m3: float =
         if kind == "bulk":
             if not pickups or not to:
                 raise PlanError("Pickups and a hub expected")
-            quote, plan = quoting.bulk(db, pickups, to, discount=discount, hulls=hulls, s=s, avoid=avoid)
+            quote, plan = quoting.bulk(db, pickups, to, discount=discount, hulls=hulls, s=s, avoid=avoid, tier=tier)
             total = sum(v for _n, v in pickups)
             hub = jump.find_system(db, to)
             names = [pricing.route_between(db, n, to, s).frm for n, _v in pickups]

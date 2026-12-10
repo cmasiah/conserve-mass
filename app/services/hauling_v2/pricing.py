@@ -337,29 +337,41 @@ class Pickup:
 
 
 def bulk_quote(pickups: list[Pickup], plan_fuel_isk: float, *, discount: float = 0.0,
-               saved: dict | None = None, s: Settings = DEFAULTS) -> Quote:
+               saved: dict | None = None, tier: str = TIER_INITIATIVE, s: Settings = DEFAULTS) -> Quote:
     """A bulk job: every hull-load priced as its own courier, plus handling. `plan_fuel_isk`
-    is the real plan's fuel: out from home once, hub-and-back for each load, home once."""
+    is the real plan's fuel: out from home once, hub-and-back for each load, home once.
+
+    Cherry Defence Systems: a load between home and a hub (either way) costs that hub's fixed
+    price, as the same load would as a courier: no load class, no handling, no floor, no
+    discount. Other loads (hub to hub, anywhere else) use the formula."""
     q = Quote(kind="bulk", fuel=plan_fuel_isk, rule=RULE_BULK)
     sources = set()
     for p in pickups:
         comp, source = competitor_price(p.route, saved, s)
+        hub = s.hub_price(p.route.frm, p.route.to) if tier == TIER_CHERRY else None
         for vol in split_loads(p.m3, s):
-            step = load_step(vol, s)
-            price = comp * (1 - s.undercut) * (1 + step)
+            step = 0.0 if hub is not None else load_step(vol, s)
+            price = hub if hub is not None else comp * (1 - s.undercut) * (1 + step)
             q.loads.append({"from": p.route.frm, "to": p.route.to, "ly": round(p.route.ly, 3), "m3": vol,
                             "load_class": load_class(vol, s), "step": step, "competitor": comp,
                             "competitor_source": source, "rate_card": rate_card_price(p.route.ly, vol, s),
-                            "price": price})
+                            "price": price, "hub": hub is not None})
             sources.add(source)
     q.m3 = sum(ld["m3"] for ld in q.loads)
     q.competitor = sum(ld["competitor"] for ld in q.loads)
     q.rate_card = sum(ld["rate_card"] for ld in q.loads)
     q.competitor_source = sources.pop() if len(sources) == 1 else ("mixed" if sources else "estimate")
     q.load_class = max((ld["load_class"] for ld in q.loads), default=1)
-    q.target = sum(ld["price"] for ld in q.loads) * (1 + s.bulk_handling)
+    fixed = sum(ld["price"] for ld in q.loads if ld["hub"])
+    formula = [ld for ld in q.loads if not ld["hub"]]
+    q.target = fixed + sum(ld["price"] for ld in formula) * (1 + s.bulk_handling)
     q.floor = plan_fuel_isk + s.min_profit * len(q.loads)
     q.terms = {"undercut": s.undercut, "min_profit": s.min_profit, "handling": s.bulk_handling}
+    if q.loads and not formula:                    # every load at a Cherry hub price: it stands
+        q.price, q.rule = q.target, RULE_HUB
+        if q.price < q.floor:
+            q.flags.append(FLAG_HUB_UNDER_FLOOR)
+        return q
     if q.target >= q.floor:
         q.price = q.target
     else:
@@ -491,15 +503,20 @@ def explain(q: "Quote") -> dict:
         row("Single system" if q.kind == "bulk" else "Home system", q.price,
             note=f"{q.m3:,.0f} m³ × {t.get('local_rate', 0):g} ISK: no jumps, no floor", lever="Home-system rate")
     elif q.rule == RULE_HUB:
-        row("Hub price", q.price, note="fixed price between home and the hub", lever="Hub prices")
+        n = len(q.loads)
+        row("Hub price", q.price, note=(f"Cherry: {n} load{'s' if n != 1 else ''} × the fixed price between home and the hub"
+                                        if q.kind == "bulk" else "fixed price between home and the hub"), lever="Hub prices")
         row("Floor", q.floor, note=f"fuel {q.fuel:,.0f} + minimum profit {t.get('min_profit', 0):,.0f}; shown, not applied", lever="Minimum profit")
     elif q.rule == RULE_SMALL:
         row("Small courier", q.price, note=f"under {t.get('small_max_m3', 0):,.0f} m³: one fixed price for everyone, no fuel", lever="Small courier price")
     elif q.kind == "bulk":
         row("Competitor, load by load", q.competitor, note=f"sum of what they would charge for each load ({src.get(q.competitor_source, '')})",
             lever="Competitor quotes")
-        row("Undercut and load classes", sum(ld["price"] for ld in q.loads),
+        fixed = sum(ld["price"] for ld in q.loads if ld.get("hub"))
+        row("Undercut and load classes", sum(ld["price"] for ld in q.loads if not ld.get("hub")),
             op=pct(-t.get("undercut", 0)), note="each load priced as its own courier", lever="Undercut %")
+        if fixed:
+            row("Cherry hub loads", fixed, note="home ↔ hub loads at the fixed price; added after handling", lever="Hub prices")
         row("Bulk handling", q.target, op=pct(t.get("handling", 0)), note="collection and sorting, on the sum", lever="Bulk handling %")
         row("Floor", q.floor, note=f"fuel {q.fuel:,.0f} + {t.get('min_profit', 0):,.0f} × {len(q.loads)} loads", lever="Minimum profit")
     else:
@@ -524,7 +541,7 @@ def explain(q: "Quote") -> dict:
             verdict += f"; the floor (fuel plus minimum profit) then lifted it to {q.price:,.0f}"
         verdict += "."
     formula = q.rule in (RULE_UNDERCUT, RULE_LIFTED, RULE_FLOOR, RULE_BULK)
-    loads = [{**ld, "you": ld["price"] * (1 + t.get("handling", 0))} for ld in q.loads]
+    loads = [{**ld, "you": ld["price"] * (1 if ld.get("hub") else 1 + t.get("handling", 0))} for ld in q.loads]
     model = {"kind": q.kind, "formula": formula, "m3": q.m3, "fuel": q.fuel, "floor": q.floor, "price": q.price,
              "competitor": q.competitor, "undercut": t.get("undercut", 0), "handling": t.get("handling", 0),
              "discount": q.discount, "fee": q.collateral_fee,

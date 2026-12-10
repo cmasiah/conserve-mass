@@ -56,7 +56,8 @@ def courier(db: Session, frm: str, to: str, m3: float, *, collateral: float = 0.
 
 
 def bulk(db: Session, pickups: list[tuple[str, float]], hub: str, *, discount: float = 0.0,
-         hulls: int | str = "auto", s: pricing.Settings | None = None, avoid=None) -> tuple[pricing.Quote, Plan]:
+         hulls: int | str = "auto", s: pricing.Settings | None = None, avoid=None,
+         tier: str = pricing.TIER_INITIATIVE) -> tuple[pricing.Quote, Plan]:
     """Price a bulk job: [(pickup system, m3)] to one hub, on the real re-based plan."""
     s = s or pricing.load_settings(db)
     planner, _stand_in = planner_for(db, s, avoid)
@@ -69,7 +70,7 @@ def bulk(db: Session, pickups: list[tuple[str, float]], hub: str, *, discount: f
         stops.append(Stop(planner.system_id(route.frm), m3, ((route.frm, m3),)))
         priced.append(pricing.Pickup(route, m3))
     plan = planner.bulk(stops, hub_id, hulls=hulls)
-    return pricing.bulk_quote(priced, plan.isk, discount=discount, saved=competitors.saved_map(db), s=s), plan
+    return pricing.bulk_quote(priced, plan.isk, discount=discount, saved=competitors.saved_map(db), tier=tier, s=s), plan
 
 
 # ------------------------------------------------------------------ old jobs, re-priced
@@ -143,6 +144,7 @@ def reprice_job(db: Session, job, *, hulls: int | str = "auto", s: pricing.Setti
         out["error"] = str(e)
         return out
     quote = pricing.bulk_quote(priced, plan.isk, discount=who.discount if who else 0.0,
+                               tier=who.tier if who else pricing.TIER_INITIATIVE,
                                saved=competitors.saved_map(db), s=s)
     out.update(quote=quote, plan=plan, stand_in_fleet=stand_in, should=quote.price,
                difference=out["charged"] - quote.price,

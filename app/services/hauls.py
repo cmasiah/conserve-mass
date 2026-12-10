@@ -69,6 +69,8 @@ def _half() -> str:
 def new_code(db: Session) -> str:
     while True:
         code = "-".join(_half() for _ in range(2))      # e.g. 7QK3-WX4P
+        if code.startswith("CM"):                       # never mistaken for an old CM-XXXX code
+            continue
         if db.scalar(select(BulkJob.id).where(BulkJob.code == code)) is None:
             return code
 
