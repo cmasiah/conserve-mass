@@ -785,3 +785,7 @@ html body main > .ore-hud { background: color-mix(in srgb, var(--canvas) 80%, tr
 .update-drop .ud-msg i { opacity: .6; font-style: normal; margin-left: 6px; }
 .update-drop .ud-links { display: flex; gap: 16px; }
 .update-drop .ud-links a { color: inherit; text-decoration: underline; }
+
+/* Update bar details: same width as the closed bar, text wraps */
+.update-drop .ud-more { min-width: 0; white-space: normal; overflow-wrap: anywhere; }
+.update-drop .ud-more .ud-msg, .update-drop .ud-more .ud-row, .update-drop .ud-more .ud-links { min-width: 0; white-space: normal; overflow-wrap: anywhere; }
