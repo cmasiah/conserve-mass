@@ -418,6 +418,7 @@ button.tgl:hover { border-color: var(--accent-2); }
 .sync-feed:last-of-type { border-bottom: 0; }
 .sync-name { display: block; font-weight: 600; }
 .sync-line { display: block; }
+.sync-err { color: var(--bad); overflow-wrap: anywhere; font-family: ui-monospace, monospace; font-size: 11px; }
 .sync-hover { display: inline-block; }
 .sync-timer { display: block; margin: 5px 0 2px; }
 .sync-timer-top { display: flex; justify-content: space-between; gap: 12px; font-size: 11px; color: var(--muted); }
@@ -757,7 +758,9 @@ html body main > .ore-hud { background: color-mix(in srgb, var(--canvas) 80%, tr
 .bg-name .bg-name-k { font-size: 10px; opacity: .7; }
 .bg-name::before, .bg-name::after { content: ""; width: 1px; height: 64px; background: linear-gradient(transparent, currentColor); }
 .bg-name::after { background: linear-gradient(currentColor, transparent); }
-.bg-name.bg-left { right: auto; left: calc(232px + 4px); transform: translateY(-50%) rotate(180deg); }
-.nav-mini .bg-name.bg-left { left: calc(68px + 4px); }
+.bg-name { right: max(6px, calc((100vw - 232px - 1320px) / 2 - 26px)); }
+/* Left side: out in the margin by the page panel, never against the sidebar where the drawer tabs are. */
+.bg-name.bg-left { right: auto; left: calc(232px + max(40px, (100vw - 232px - 1320px) / 2 - 26px)); transform: translateY(-50%) rotate(180deg); }
+.nav-mini .bg-name.bg-left { left: calc(68px + max(40px, (100vw - 68px - 1320px) / 2 - 26px)); }
 @media (max-width: 900px), print { .bg-name { display: none; } }
 .bg-schem.bg-left .bg-anno text { transform: scaleX(-1); transform-box: fill-box; transform-origin: center; }

@@ -28,6 +28,7 @@ class Feed:
     cached_until: datetime | None = None   # ESI serves the same data until this time
     last_success: datetime | None = None
     errors: list[str] = field(default_factory=list)
+    errors_access_only: bool = False     # every error is a 401/403 (no access), not a failure
     esi_window: timedelta = timedelta(minutes=5)  # typical cache length, if no pull is known
 
     @property
@@ -128,6 +129,7 @@ def feeds(db: Session, kind: str, now: datetime | None = None) -> list[Feed]:
         done = [r.last_success_at for r in rows if r.last_success_at]
         f.last_success = max(done) if done else None
         f.errors = [r.last_error for r in rows if r.last_error]
+        f.errors_access_only = bool(f.errors) and all(e.startswith(("401", "403")) for e in f.errors)
     return out
 
 

@@ -555,3 +555,12 @@ def test_system_tiles_refresh_on_their_own_without_using_up_a_message(client, mo
     tiles = client.get("/system/tiles")
     assert tiles.status_code == 200 and "connected" in tiles.text and "<html" not in tiles.text
     assert tiles.headers["cache-control"] == "no-store"
+
+
+def test_sync_errors_are_spelled_out_in_the_sync_card(client, seeded):
+    from app.models import SyncState
+    seeded.add(SyncState(key="assetsync:char:1", last_error="403: {\"error\": \"Character does not have required role(s)\"}"))
+    seeded.commit()
+    page = client.get("/industry/assets").text
+    card = page.split('class="tip-body tip-text tip-left sync-tip"')[1]
+    assert "required role" in card and "1 error" in card and "pill warn small" in card
