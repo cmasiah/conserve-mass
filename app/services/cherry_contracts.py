@@ -106,8 +106,8 @@ def _n(d):
 
 
 def refresh_relevance(db: Session) -> None:
-    """A contract counts only when everything in it is a blueprint copy: flagged as a copy by ESI and
-    really a blueprint in the SDE (a stack of ships is never one)."""
+    """A contract counts only when everything in it is a blueprint copy: really a blueprint in the
+    SDE (a stack of ships is never one), and flagged as a copy by ESI or not flagged at all."""
     from app.services.cherry import type_names
     rows = list(db.scalars(select(CherryContract)))
     if not rows:
@@ -121,6 +121,12 @@ def refresh_relevance(db: Session) -> None:
             if c.relevant != ok:
                 c.relevant = ok
             continue
+        for i in c.items:
+            # ESI's contract items carry no copy flag for these (every one of Aldois's hand-outs
+            # arrived as a plain item), so a blueprint with no flag at all is taken as a copy:
+            # copies are what the library hands out. One ESI did flag as an original stays one.
+            if i.kind == "item" and str(names.get(i.type_id, "")).endswith("Blueprint"):
+                i.kind = "bpc"
         ok = bool(c.items) and all(i.kind == "bpc" and str(names.get(i.type_id, "")).endswith("Blueprint") for i in c.items)
         if c.relevant != ok:
             c.relevant = ok
