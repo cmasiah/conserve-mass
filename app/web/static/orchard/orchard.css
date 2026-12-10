@@ -41,7 +41,7 @@ a { color: var(--teal); }
 .or-btn.or-quiet { background: none; color: var(--dim); }
 
 /* catalogue */
-.or-main { max-width: 1180px; margin: 0 auto; padding: 1.1rem 1.2rem 4rem; }
+.or-main { position: relative; z-index: 1; max-width: 1180px; margin: 0 auto; padding: 1.1rem 1.2rem 4rem; }
 .or-h1 { margin: .2rem 0 1rem; color: var(--teal); }
 .or-bar { display: flex; flex-wrap: wrap; align-items: center; gap: .7rem; margin-bottom: .9rem; }
 .or-chips { display: flex; flex-wrap: wrap; gap: .35rem; }

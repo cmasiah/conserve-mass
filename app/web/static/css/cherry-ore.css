@@ -241,7 +241,9 @@
 .ore-hud .dock[data-pane^="cherry"] input[type="checkbox"] { accent-color: var(--amber); }
 
 /* Cherry tabs and buttons are solid: nothing behind them shows through, hovered or pressed */
-.ore-hud .dock .dock-tab, .ore-hud .dock .dock-tab:hover, .ore-hud .dock[data-pane^="cherry"] .dock-tab:hover { background: #131519 !important; }
+/* The pull-out's tabs stand out from the page: a warm fill, an amber edge and a soft glow. */
+.ore-hud .dock .dock-tab, .ore-hud .dock[data-pane^="cherry"] .dock-tab { background: #2a2010 !important; color: #ffd591; border-color: var(--amber); box-shadow: 4px 4px 14px rgba(0, 0, 0, .5), 0 0 12px rgba(245, 158, 11, .3); }
+.ore-hud .dock .dock-tab:hover, .ore-hud .dock[data-pane^="cherry"] .dock-tab:hover { background: #3a2c12 !important; color: #fff; box-shadow: 4px 4px 16px rgba(0, 0, 0, .5), 0 0 16px rgba(245, 158, 11, .45); }
 .ore-hud .dock .dock-tab.on, .ore-hud .dock .dock-tab.on:hover { background: var(--amber) !important; color: #141414; }
 .ore-hud .ch-wrap .ore-preset, .ore-hud .ch-bar-top .ore-preset, .ore-hud .ch-find .ore-preset { background: #131519; }
 .ore-hud .ch-wrap .ore-preset:hover, .ore-hud .ch-bar-top .ore-preset:hover, .ore-hud .ch-find .ore-preset:hover { background: #1a1d23; }
@@ -356,3 +358,54 @@
 .ore-hud .ch-wrap[data-size="squish"] .ch-cat:not([open]):hover { border-color: var(--amber); }
 .ore-hud .ch-wrap[data-size="squish"] .ch-cat:not([open]):hover > summary { color: var(--amber); }
 .ore-hud .ch-tile > .tip-body.ch-card { display: none; }   /* only the floated copy shows; the hidden one would stretch the page */
+
+/* The eye: shown on the members' page, or kept off it. Faint while shown, lit and struck through when hidden. */
+.ore-hud .ch-eye { display: inline-flex; align-items: center; justify-content: center; width: 22px; height: 22px; padding: 0; background: none; border: 1px solid transparent; border-radius: 2px;
+  color: var(--steel); cursor: pointer; opacity: .55; transition: opacity .12s, color .12s; }
+.ore-hud .ch-eye svg { width: 16px; height: 16px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
+.ore-hud .ch-eye .ch-eye-x { display: none; }
+.ore-hud .ch-eye:hover, .ore-hud .ch-eye:focus-visible { opacity: 1; color: var(--amber); }
+.ore-hud .ch-eye.off { opacity: 1; color: var(--ch-pink); }
+.ore-hud .ch-eye.off .ch-eye-x { display: inline; }
+.ore-hud .ch-cat > summary .ch-eye { margin-left: .2rem; }
+.ore-hud .ch-cat.ch-cat-hid > summary .ch-name { text-decoration: line-through; text-decoration-color: var(--ch-pink); }
+.ore-hud .ch-cat.ch-cat-hid .ch-tile img, .ore-hud .ch-cat.ch-cat-hid .ch-tile .nm, .ore-hud .ch-tile.ch-hid img, .ore-hud .ch-tile.ch-hid .nm { opacity: .4; }
+.ore-hud .ch-cat.ch-cat-hid .ch-tile .ch-eye { opacity: .9; color: var(--ch-pink); }
+/* On a tile: opposite the unavailable mark. Large shows both a little bigger. */
+.ore-hud .ch-tile .ch-eye { position: absolute; top: 3px; right: 4px; z-index: 2; width: 24px; height: 24px; background: var(--panel); border-color: var(--line); }
+.ore-hud .ch-wrap:not([data-size="compact"]):not([data-size="squish"]) .ch-tile .ch-mark { width: 24px; height: 24px; line-height: 22px; font-size: .95rem; }
+.ore-hud .ch-tile .ch-flag { right: 34px; }                                   /* the status flag sits beside the eye */
+.ore-hud .ch-wrap[data-size="squish"] .ch-tile .ch-eye { top: 1px; right: 1px; width: 16px; height: 16px; }
+.ore-hud .ch-wrap[data-size="squish"] .ch-tile .ch-eye svg { width: 12px; height: 12px; }
+/* Compact: on the top right corner of the blueprint's icon */
+.ore-hud .ch-wrap[data-size="compact"] .ch-tile .ch-eye { top: 1px; right: auto; left: calc(.5rem + 22px); width: 15px; height: 15px; }
+.ore-hud .ch-wrap[data-size="compact"] .ch-tile .ch-eye svg { width: 11px; height: 11px; }
+.ore-hud .ch-wrap[data-size="compact"] .ch-tile .ch-flag { right: 8px; }
+.ore-hud .ch-wrap[data-size="squish"] .ch-cat > summary .ch-eye { width: 16px; height: 16px; margin-left: auto; }
+.ore-hud .ch-wrap[data-size="squish"] .ch-cat > summary .ch-eye svg { width: 12px; height: 12px; }
+
+/* History: one block per contract */
+.ore-hud .ch-hist { table-layout: fixed; width: 100%; }
+.ore-hud .ch-hist td { padding: .55rem .6rem; overflow: hidden; }
+.ore-hud .ch-h-top { display: flex; align-items: baseline; gap: .55rem; }
+.ore-hud .ch-h-n { flex: none; min-width: 2.4rem; font: 700 1.05rem "JetBrains Mono", ui-monospace, monospace; }
+.ore-hud .ch-h-to { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--bone); }
+.ore-hud .ch-h-k { color: var(--steel); font-size: .72rem; text-transform: uppercase; letter-spacing: .08em; }
+.ore-hud .ch-h-by, .ore-hud .ch-h-ord, .ore-hud .ch-h-st { color: var(--steel); font-size: .76rem; }
+.ore-hud .ch-h-ord { margin: .1rem 0 0 2.95rem; color: var(--amber); }
+.ore-hud .ch-h-lines { display: grid; gap: .15rem; margin: .35rem 0 .3rem; }
+.ore-hud .ch-h-ln { display: grid; grid-template-columns: 22px minmax(0, 1fr) auto auto; align-items: center; gap: .5rem; font-size: .84rem; }
+.ore-hud .ch-h-ln img { border-radius: 2px; }
+.ore-hud .ch-h-nm { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ore-hud .ch-h-ln b { font: 600 .82rem "JetBrains Mono", ui-monospace, monospace; }
+.ore-hud .ch-h-ln .ch-h-st { min-width: 4.2rem; text-align: right; font-family: "JetBrains Mono", ui-monospace, monospace; }
+.ore-hud .ch-h-foot { display: flex; align-items: center; justify-content: space-between; gap: .5rem; }
+.ore-hud .ch-h-ord.ch-h-by { color: var(--steel); }
+
+/* Orchard Users */
+.ore-hud .ch-users td { vertical-align: middle; padding: .4rem .5rem; }
+.ore-hud .ch-users td img { border-radius: 2px; vertical-align: middle; margin-right: .4rem; }
+.ore-hud .ch-users select { min-width: 11rem; }
+.ore-hud .ch-users select.is-officer { border-color: var(--amber); color: var(--amber); }
+.ore-hud .ch-users-corp { font-size: 1.05rem; }
+.ore-hud .ch-users-save { display: flex; align-items: center; gap: 1rem; margin-top: .8rem; }

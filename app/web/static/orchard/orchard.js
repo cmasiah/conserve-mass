@@ -46,8 +46,16 @@
   });
 
   // ---- filters, search, sort
+  // What you chose last time (Available only, the category, the sort): kept in this browser, per character.
+  const PREF_KEY = 'orchard.view.' + shop.dataset.me;
+  let prefs = {};
+  try { prefs = JSON.parse(localStorage.getItem(PREF_KEY) || '{}') || {}; } catch (_) { prefs = {}; }
+  const keep = (k, v) => { prefs[k] = v; try { localStorage.setItem(PREF_KEY, JSON.stringify(prefs)); } catch (_) {} };
   let preset = '';
   const q = $('or-q'), avail = $('or-avail');
+  avail.checked = !!prefs.avail;
+  const chip = [...document.querySelectorAll('.or-chip')].find(c => c.dataset.preset === prefs.preset);
+  if (chip && prefs.preset) { document.querySelectorAll('.or-chip').forEach(x => x.classList.toggle('on', x === chip)); preset = prefs.preset; }
   function filter() {
     const words = q.value.toLowerCase().split(/\s+/).filter(Boolean);
     let shown = 0;
@@ -60,17 +68,26 @@
   }
   document.querySelectorAll('.or-chip').forEach(c => c.addEventListener('click', () => {
     document.querySelectorAll('.or-chip').forEach(x => x.classList.toggle('on', x === c));
-    preset = c.dataset.preset; filter();
+    preset = c.dataset.preset; keep('preset', preset); filter();
   }));
-  q.addEventListener('input', filter); avail.addEventListener('change', filter);
+  q.addEventListener('input', filter); avail.addEventListener('change', () => { keep('avail', avail.checked); filter(); });
   const keyOf = { name: r => r.dataset.name.toLowerCase(), cat: r => r.dataset.cat.toLowerCase() + r.dataset.name.toLowerCase(), st: r => -r.dataset.ok, stock: r => -r.dataset.stock };
-  document.querySelectorAll('#or-list th[data-sort]').forEach(th => th.addEventListener('click', () => {
-    const k = keyOf[th.dataset.sort], dir = th.classList.contains('sorted') && !th.classList.contains('desc') ? -1 : 1;
+  // Sorting keeps what is unavailable at the end, whichever column and direction.
+  function sortBy(th, dir) {
+    const k = keyOf[th.dataset.sort];
     document.querySelectorAll('#or-list th').forEach(x => x.classList.remove('sorted', 'desc'));
     th.classList.add('sorted'); th.classList.toggle('desc', dir < 0);
     const body = document.querySelector('#or-list tbody');
-    [...rows].sort((a, b) => (k(a) < k(b) ? -1 : k(a) > k(b) ? 1 : 0) * dir).forEach(r => body.appendChild(r));
+    [...rows].sort((a, b) => (b.dataset.ok - a.dataset.ok) || (k(a) < k(b) ? -1 : k(a) > k(b) ? 1 : 0) * dir).forEach(r => body.appendChild(r));
+  }
+  document.querySelectorAll('#or-list th[data-sort]').forEach(th => th.addEventListener('click', () => {
+    const dir = th.classList.contains('sorted') && !th.classList.contains('desc') ? -1 : 1;
+    sortBy(th, dir); keep('sort', [th.dataset.sort, dir]);
   }));
+  if (Array.isArray(prefs.sort)) {
+    const th = document.querySelector('#or-list th[data-sort="' + prefs.sort[0] + '"]');
+    if (th) sortBy(th, prefs.sort[1] < 0 ? -1 : 1);
+  }
 
   // ---- the cart
   let cart = {};

@@ -559,3 +559,55 @@ def test_a_standard_hull_with_no_copies_reads_empty_even_if_never_held(db, sde, 
     tile = page[page.index('data-name="phoenix"'):]
     tile = tile[:tile.index('<span class="loc">')]
     assert 'class="ch-flag out"' in tile and '<span class="ch-st out">Empty</span>' in tile and "Never held" not in tile
+
+
+def test_history_is_grouped_by_contract_with_who_it_went_to(db, sde):
+    from datetime import datetime, timedelta, timezone
+    from app.models import CherryContract, CherryContractItem, EntityName, OrchardOrder
+    from app.services import cherry_contracts as cc
+    _fill(db, "Box", "Naglfar Blueprint\t5\nPhoenix Blueprint\t4")
+    later = datetime.now(timezone.utc) + timedelta(hours=1)
+    db.add_all([EntityName(entity_id=98000123, name="Alt Indy Corp", category="corporation"),
+                EntityName(entity_id=7001, name="Buyer One", category="character")])
+    db.add(CherryContract(contract_id=80, status="finished", date_issued=later, title="", assignee_id=98000123, acceptor_id=7001, relevant=True,
+                          items=[CherryContractItem(type_id=BP_NAGLFAR, quantity=1, kind="bpc"), CherryContractItem(type_id=BP_NAGLFAR, quantity=1, kind="bpc"),
+                                 CherryContractItem(type_id=BP_PHOENIX, quantity=1, kind="bpc")]))
+    db.add(OrchardOrder(character_id=7001, name="Buyer One", status="delivered", contract_id=80, contract_to="Alt Indy Corp"))
+    db.commit()
+    cc.record_history(db)
+    db.commit()
+    got = cc.history_by_contract(db)
+    assert len(got) == 1 and len(cc.history(db)) == 3
+    h = got[0]
+    assert (h["contract"], h["delta"], h["to"], h["by"]) == (80, -3, "Alt Indy Corp", "Buyer One")
+    assert h["order"]["contract_to"] == "Alt Indy Corp" and h["order"]["name"] == "Buyer One"
+    assert [(ln["name"], ln["delta"], ln["before"], ln["after"]) for ln in h["lines"]] == [("Naglfar", -2, 5, 3), ("Phoenix", -1, 4, 3)]
+
+
+def test_orchard_users_tab_holds_the_people_and_the_orchard_settings(db, sde, client):
+    """The Orchard's settings left the Cherry settings pane: Orchard Users lists who signed in
+    (roles saved from the table) and its own pull-out holds corporation, stock and copy sizes."""
+    from app.models import OrchardMember, OrchardOrder
+    from app.services import orchard
+    db.add_all([OrchardMember(character_id=7001, name="Mate One", role="member"), OrchardMember(character_id=7002, name="Mate Two", role="officer")])
+    db.add(OrchardOrder(character_id=7001, name="Mate One", status="pending"))
+    db.commit()
+    main = client.get("/cherry").text
+    assert 'href="/cherry?tab=users"' in main and "Orchard Users" in main
+    assert 'name="orchard_rules"' not in main and 'name="orchard_corp"' not in main          # moved out
+    page = client.get("/cherry?tab=users").text
+    assert "Mate One" in page and "Mate Two" in page and 'name="role_7001"' in page and 'data-pane-id="cherry-orchard"' in page
+    assert 'name="orchard_rules"' in page and 'action="/cherry/orchard-settings"' in page and 'class="ore-t sortable ch-users"' in page
+    tok = re.search(r'name="csrf" value="([^"]+)"', page).group(1)
+    r = client.post("/cherry/users", data={"csrf": tok, "role_7001": "officer", "role_7002": "remove"}, follow_redirects=False)
+    assert r.status_code == 303 and r.headers["location"] == "/cherry?tab=users"
+    db.expire_all()
+    assert [(m.character_id, m.role) for m in orchard.members(db)] == [(7001, "officer")]
+    r = client.post("/cherry/orchard-settings", data={"csrf": tok, "orchard_rules": "widget = 7", "orchard_stock": "1", "orchard_corp": ""}, follow_redirects=False)
+    assert r.status_code == 303
+    db.expire_all()
+    assert orchard.show_stock(db) and "widget = 7" in orchard.rules_text(db)
+    # saving the Cherry settings no longer touches the Orchard's
+    client.post("/cherry/settings", data={"csrf": tok, "th_parts_y": "40", "th_parts_o": "20", "th_parts_r": "10", "th_hulls_y": "3", "th_hulls_o": "2", "th_hulls_r": "1"})
+    db.expire_all()
+    assert orchard.show_stock(db) and "widget = 7" in orchard.rules_text(db)

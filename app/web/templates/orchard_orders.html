@@ -17,6 +17,6 @@
     {% if o.note %}<p class="or-note">You: {{ o.note }}</p>{% endif %}
     {% if o.reply %}<p class="or-note or-reply">Reply: {{ o.reply }}</p>{% endif %}
   </section>
-  {% else %}<p class="or-empty">{% if status %}No {{ status }} orders.{% else %}No orders yet.{% endif %} <a href="/">Browse the catalogue</a></p>{% endfor %}
+  {% else %}<p class="or-empty">{% if status %}No {{ status }} orders.{% else %}No orders yet.{% endif %} <a href="/">Browse the orchard.</a></p>{% endfor %}
 </main>
 {% endblock %}

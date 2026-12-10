@@ -150,7 +150,7 @@ async def logout(request: Request):
 
 @app.get("/")
 def shop(request: Request, m: OrchardMember = Depends(member), db: Session = Depends(get_db)):
-    items = svc.catalogue(db)
+    items = svc.catalogue(db, shop=True)
     stock = svc.can(db, m, "stock")
     imgcache.prewarm([("types", it["icon"], it["variant"]) for it in items])
     return _page(request, "orchard.html", me=m, role=svc.role_of(db, m), items=items, presets=svc.PRESETS,
@@ -255,6 +255,20 @@ def stock_contract(request: Request, contract_id: int, _m: OrchardMember = Depen
     if d is None:
         return Response(status_code=404)
     return _page(request, "cherry_contract.html", c=d, now=utcnow(), admin=False)
+
+
+@app.post("/stock/hide")
+async def stock_hide(request: Request, _m: OrchardMember = Depends(officer), db: Session = Depends(get_db)):
+    """The eye: a category or one blueprint kept off the members' page (or shown again)."""
+    form = await request.form()
+    if not form.get("csrf") or form.get("csrf") != request.session.get("csrf"):
+        return JSONResponse({"ok": False, "error": "Reload the page and try again."}, status_code=403)
+    try:
+        hidden = svc.set_hidden(db, str(form.get("key", "")), form.get("hidden") == "1")
+    except ValueError:
+        return JSONResponse({"ok": False}, status_code=400)
+    db.commit()
+    return {"ok": True, "hidden": hidden}
 
 
 @app.post("/stock/mark")

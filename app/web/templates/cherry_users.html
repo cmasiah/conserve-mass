@@ -1,0 +1,76 @@
+{% extends "base.html" %}
+{% block title %}Orchard Users · Cherry Orchard · {{ APP_NAME }}{% endblock %}
+{% block head %}<link rel="stylesheet" href="/static/css/invention-ore.css?v={{ ASSET_V }}"><link rel="stylesheet" href="/static/css/cherry-ore.css?v={{ ASSET_V }}">{% endblock %}
+{% block content %}
+{#- Who has signed in to the Orchard page (the one corp mates use), their roles, and that page's
+    own settings in the pull-out. -#}
+{% set officers = members | selectattr('role', 'equalto', 'officer') | list | length %}
+<div class="ore-hud">
+<header class="ore-head">
+  <h1>Cherry Orchard</h1><span class="ore-sub">Blueprint Dispensary</span>
+</header>
+<div class="ch-bar-top">
+  <a href="/cherry" class="ore-preset">Overview{% if low %}<span class="ch-n">{{ low | length }}</span>{% endif %}</a>
+  <a href="/cherry?tab=containers" class="ore-preset">Containers<span class="ch-n">{{ boxes | length }}</span></a>
+  <a href="/cherry?tab=users" class="ore-preset active">Orchard Users<span class="ch-n">{{ members | length }}</span></a>
+  <span class="spacer"></span>
+  <button type="button" class="ore-preset small" data-dock="cherry-orchard">Orchard settings</button>
+</div>
+
+<div class="ore-kpis ch-users-k">
+  <div class="ore-kpi"><span class="k-l">Signed in</span><span class="k-v">{{ members | length }}</span></div>
+  <div class="ore-kpi"><span class="k-l">Officers</span><span class="k-v">{{ officers }}</span></div>
+  <div class="ore-kpi"><span class="k-l">Corporation</span><span class="k-v ch-users-corp">{{ orchard_corp[1] or 'Not set' }}</span></div>
+  <div class="ore-kpi"><span class="k-l">Orchard page</span><span class="k-v {{ 'ch-pos' if orchard_ready else 'ch-neg' }}">{{ 'On' if orchard_ready else 'Off' }}</span></div>
+</div>
+
+{% if members %}
+<form method="post" action="/cherry/users">
+  <input type="hidden" name="csrf" value="{{ csrf }}">
+  <table class="ore-t sortable ch-users" data-sort-key="orchard-users">
+    <thead><tr><th data-sort="text">Character</th><th data-sort="text">Role</th><th class="num" data-sort="num">Orders</th>
+      <th data-sort="num">Last order</th><th data-sort="num">Last seen</th><th data-sort="num">First signed in</th></tr></thead>
+    <tbody>
+    {% for m in members %}{% set o = orders.get(m.character_id) %}
+      <tr>
+        <td data-v="{{ m.name }}"><img src="/img/characters/{{ m.character_id }}/portrait?size=64" width="28" height="28" alt="" loading="lazy" decoding="async"> <b>{{ m.name }}</b></td>
+        <td data-v="{{ m.role }}"><select name="role_{{ m.character_id }}" aria-label="Role of {{ m.name }}" class="{{ 'is-officer' if m.role == 'officer' }}">
+          <option value="member" {{ 'selected' if m.role == 'member' }}>Member</option><option value="officer" {{ 'selected' if m.role == 'officer' }}>Officer</option><option value="remove">Remove from the list</option></select></td>
+        <td class="num" data-v="{{ o[0] if o else 0 }}">{{ o[0] if o else '—' }}</td>
+        <td data-v="{{ o[1].timestamp() if o and o[1] else 0 }}" class="ch-dim">{{ o[1] | delta(now) if o and o[1] else '—' }}</td>
+        <td data-v="{{ m.last_seen.timestamp() }}" class="ch-dim">{{ m.last_seen | delta(now) }}</td>
+        <td data-v="{{ m.first_seen.timestamp() }}" class="ch-dim">{{ m.first_seen | dt }}</td>
+      </tr>
+    {% endfor %}
+    </tbody>
+  </table>
+  <div class="ch-users-save"><button class="ore-preset">Save roles</button>
+    <span class="ch-dim" data-tip="Officers see stock numbers and the Stock page, and can mark blueprints unavailable or hide them. Someone removed can sign in again while still in the corporation, as a member.">Members order · Officers also see and manage stock</span></div>
+</form>
+{% else %}<div class="ore-empty">Nobody has signed in to the Orchard page yet.</div>{% endif %}
+
+{% from "partials/dock.html" import dock %}
+{% set dock_tabs %}
+<button type="button" class="dock-tab" data-dock="cherry-orchard" data-tip="Who may sign in, stock numbers, copy sizes"><span class="dock-tab-l">Orchard settings</span></button>
+{% endset %}
+{% call dock("Orchard settings", dock_tabs) %}
+<section class="dock-pane" data-pane-id="cherry-orchard">
+  <header class="dock-head"><div><span class="dock-kicker">Orchard page</span><div class="dock-title">Settings</div></div>
+    <button type="button" class="icon-btn dock-x" data-dock-close data-tip="Close">✕</button></header>
+  <form method="post" action="/cherry/orchard-settings" class="dock-scroll dock-form ch-set">
+    <input type="hidden" name="csrf" value="{{ csrf }}">
+    {% if not orchard_ready %}<div class="dock-card"><div class="small muted">The page is off: set ORCHARD_CLIENT_ID, ORCHARD_CLIENT_SECRET and ORCHARD_BASE_URL.</div></div>{% endif %}
+    <div class="dock-card"><h4>Who may sign in <span class="ch-i" data-tip="Only this corporation's members can sign in. Type the exact name to change it; empty goes back to the corporation of the character whose contracts are tracked.">i</span></h4>
+      <input name="orchard_corp" value="{{ orchard_corp[1] }}" placeholder="Not set: nobody can sign in" aria-label="Corporation" autocomplete="off"></div>
+    <div class="dock-card"><h4>Members</h4>
+      <label class="ch-chk"><input type="checkbox" name="orchard_stock" value="1" {{ 'checked' if orchard_stock }}> Members see stock numbers</label></div>
+    <div class="dock-card"><h4>Copy sizes <span class="ch-i" data-tip="Runs round up to whole copies. One per line: words in the name = runs per copy. First match wins. Hulls and structures are always 1.">i</span></h4>
+      <textarea name="orchard_rules" rows="12" spellcheck="false" aria-label="Copy sizes">{{ orchard_rules }}</textarea></div>
+    <div class="dock-row dock-save"><button class="ore-preset">Save</button></div>
+  </form>
+</section>
+{% endcall %}
+</div>
+<script src="/static/cherry-dock.js?v={{ ASSET_V }}"></script>
+<script src="/static/tables.js?v={{ ASSET_V }}"></script>
+{% endblock %}

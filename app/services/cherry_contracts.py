@@ -231,6 +231,50 @@ def history(db: Session) -> list[dict]:
              "delta": r.delta, "before": r.before, "after": r.after} for r in rows]
 
 
+def history_by_contract(db: Session) -> list[dict]:
+    """The history as the page shows it: one entry per contract (a return is its own entry),
+    newest first, with who it went to. [{contract, at, delta, returned, to, by, order,
+    lines: [{type_id, name, delta, before, after}]}]. `to` is who it was made out to (a character
+    or a corporation), `by` who accepted it when that is someone else, `order` the Orchard order
+    it filled ({id, name, contract_to})."""
+    from app.models import OrchardOrder
+    from app.services.cherry import type_names
+    cutoff = utcnow() - timedelta(days=HISTORY_DAYS)
+    rows = list(db.scalars(select(CherryHistory).where(CherryHistory.at >= cutoff).order_by(CherryHistory.at.desc(), CherryHistory.id.desc())))
+    names = type_names(db, {r.type_id for r in rows})
+    cs = {c.contract_id: c for c in db.scalars(select(CherryContract).where(CherryContract.contract_id.in_({r.contract_id for r in rows} or {0})))}
+    who = _names(db, {x for c in cs.values() for x in (c.acceptor_id, c.assignee_id)})
+    orders = {o.contract_id: o for o in db.scalars(select(OrchardOrder).where(OrchardOrder.contract_id.in_(set(cs) or {0})))}
+    out: dict[tuple, dict] = {}
+    for r in rows:
+        key = (r.contract_id, r.delta > 0)
+        g = out.get(key)
+        if g is None:
+            c, o = cs.get(r.contract_id), orders.get(r.contract_id)
+            to = who.get(c.assignee_id) if c is not None and c.assignee_id else None
+            by = who.get(c.acceptor_id) if c is not None and c.acceptor_id else None
+            g = out[key] = {"contract": r.contract_id, "at": r.at, "delta": 0, "returned": r.delta > 0,
+                            "to": to or by or ("Anyone" if c is not None and c.availability == "public" else "—"),
+                            "by": by if by and to and by != to else None,
+                            "status": LABEL.get(c.status, c.status) if c is not None else "",
+                            "order": {"id": o.id, "name": o.name, "contract_to": o.contract_to} if o is not None else None,
+                            "lines": []}
+        g["delta"] += r.delta
+        g["lines"].append({"type_id": r.type_id, "name": _nice(names.get(r.type_id, r.type_id)), "delta": r.delta,
+                           "before": r.before, "after": r.after})
+    for g in out.values():                                   # the same blueprint twice in a contract: one line
+        merged: dict[int, dict] = {}
+        for ln in reversed(g["lines"]):                      # oldest first, so before/after run in order
+            m = merged.get(ln["type_id"])
+            if m is None:
+                merged[ln["type_id"]] = dict(ln)
+            else:
+                m["delta"] += ln["delta"]
+                m["after"] = ln["after"]
+        g["lines"] = sorted(merged.values(), key=lambda x: x["name"])
+    return list(out.values())
+
+
 def record_history(db: Session) -> int:
     """Write a line for each contract that has newly taken copies off the stock (or given them back),
     with the total before and after. Contracts older than a container's last paste are already in
