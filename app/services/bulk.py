@@ -37,6 +37,8 @@ GROUP_WINDOW = timedelta(hours=2)
 
 REQUESTERS_KEY = "bulk:requesters"
 ISSUED_KEY = "bulk:issued"            # contracts the corp issued to others (return candidates)
+PERSONAL_KEY = "bulk:issued_personal"  # ...and the ones your characters issued themselves ("by")
+WARNED_KEY = "bulk:return_warned"      # returns already warned about (extra / wrong place)
 AFFILIATION_KEY = "bulk:affiliation"      # character id -> corporation id (public, cached)
 NO_ITEMS_KEY = "bulk:no_items"          # contracts ESI has no item list for: don't ask again
 
@@ -437,42 +439,7 @@ async def after_sync(corp_id: int, token: str) -> None:
         queue_expiry_alerts(db)
         db.commit()
 
-    # Returns: the corp's own contracts to others (kept from the last full read). Linked
-    # to a job by its code in the description, or by you; the rest are only suggested.
-    from app.services import hauls
-    from app.services.jump import _get_json
-    with session_scope() as db:
-        issued = _get_json(db, ISSUED_KEY, [])
-    if issued:
-        await _affiliations({r["assignee_id"] for r in issued})   # for suggestions
-    with session_scope() as db:
-        todo = hauls.sync_returns(db, issued)
-        db.commit()
-    got: dict[int, list[dict] | None] = {}
-    for cid in todo[:ITEM_FETCH_PER_SYNC]:
-        try:
-            got[cid] = await esi.get(f"/corporations/{corp_id}/contracts/{cid}/items",
-                                     token=token) or []
-        except esi.EsiError as e:
-            log.info("Items for return contract %s unavailable: %s", cid, e)
-            if getattr(e, "status", None) in (403, 404):
-                got[cid] = None
-    with session_scope() as db:
-        for cid, rows in got.items():
-            hauls.store_return_items(db, cid, rows)
-        db.flush()
-        for loc_id in set(hauls.locate_returns(db)):          # where each return was made
-            try:
-                await resolver.resolve_location(db, loc_id, token, source="bulk-return")
-            except Exception as e:  # noqa: BLE001 — unknown place: shown as such
-                log.info("Return location %s unavailable: %s", loc_id, e)
-        db.flush()
-        hauls.locate_returns(db)
-        for job in db.scalars(select(BulkJob).where(BulkJob.status.in_(OPEN_JOB + ("delivered",)))):
-            if job.returns:
-                hauls.close_out(db, job)
-                hauls.auto_clear(db, job)          # delivered or contracted back: pickups ticked
-        db.commit()
+    await process_returns(corp_id, token)
     try:
         from app.services.jump import ISOTOPES
         await prices.ensure(set(ISOTOPES))         # fuel is priced at Jita buy
@@ -486,6 +453,141 @@ async def after_sync(corp_id: int, token: str) -> None:
         except Exception as e:  # noqa: BLE001 — the Ledger must never stop the sync
             db.rollback()
             log.info("Ledger freeze skipped: %s", e)
+
+
+def all_issued(db: Session) -> list[dict]:
+    """Every contract you made to someone else that could be a return: the corp's (made on
+    its behalf) and your characters' own (row["by"] = the character, whose login reads it)."""
+    from app.services.jump import _get_json
+    rows = list(_get_json(db, ISSUED_KEY, []) or [])
+    seen = {r["contract_id"] for r in rows}
+    rows += [r for r in _get_json(db, PERSONAL_KEY, []) or [] if r["contract_id"] not in seen]
+    return rows
+
+
+def remember_personal(db: Session, rows: list[dict]) -> None:
+    """Your characters' own contracts to someone (not on the corp's behalf): a return made
+    from a personal hangar counts like one made for the corp."""
+    from app.services.jump import _set_json
+    keep = ("contract_id", "type", "status", "assignee_id", "price", "title", "start_location_id",
+            "date_issued", "date_completed", "date_expired", "acceptor_id", "issuer_id")
+    _set_json(db, PERSONAL_KEY, [dict({k: r.get(k) for k in keep}, by=r["issuer_id"]) for r in rows
+                                 if r.get("type") == "item_exchange" and r.get("assignee_id")
+                                 and r.get("issuer_id") and not r.get("for_corporation")])
+
+
+async def _return_items(db_rows: dict[int, dict], todo: list[int], corp_id: int | None,
+                        token: str | None) -> dict[int, list[dict] | None]:
+    """Items of each return: the corp's through the corp login, a character's through theirs."""
+    got: dict[int, list[dict] | None] = {}
+    tokens: dict[int, str | None] = {}
+    for cid in todo[:ITEM_FETCH_PER_SYNC]:
+        by = (db_rows.get(cid) or {}).get("by")
+        try:
+            if by:
+                if by not in tokens:
+                    with session_scope() as db:
+                        try:
+                            tokens[by] = await esi.access_token(db, by)
+                            db.commit()
+                        except (esi.EsiError, esi.NoValidToken):
+                            tokens[by] = None
+                if not tokens[by]:
+                    continue
+                got[cid] = await esi.get(f"/characters/{by}/contracts/{cid}/items/",
+                                         token=tokens[by]) or []
+            elif corp_id and token:
+                got[cid] = await esi.get(f"/corporations/{corp_id}/contracts/{cid}/items",
+                                         token=token) or []
+        except esi.EsiError as e:
+            log.info("Items for return contract %s unavailable: %s", cid, e)
+            if getattr(e, "status", None) in (403, 404):
+                got[cid] = None
+    return got
+
+
+async def process_returns(corp_id: int | None, token: str | None) -> None:
+    """Returns: contracts you made back to a requester. Linked to a job by its code in the
+    description, by you, or (no code) to the requester's one open job; then checked item
+    by item against what came in, and warned about at once when something is off."""
+    from app.services import hauls
+    with session_scope() as db:
+        issued = all_issued(db)
+    if not issued:
+        return
+    try:
+        await _affiliations({r["assignee_id"] for r in issued})   # matching by requester's corp
+    except Exception as e:  # noqa: BLE001 — affiliations only widen the match
+        log.info("Affiliations unavailable: %s", e)
+    with session_scope() as db:
+        todo = hauls.sync_returns(db, issued)
+        db.commit()
+    got = await _return_items({r["contract_id"]: r for r in issued}, todo, corp_id, token)
+    if got:
+        type_ids = {r["type_id"] for rows in got.values() if rows for r in rows}
+        if type_ids:
+            try:
+                await prices.ensure(type_ids)
+                with session_scope() as db:
+                    await resolver.resolve_names(db, type_ids)
+                    db.commit()
+            except Exception as e:  # noqa: BLE001 — unnamed items still show by number
+                log.info("Return item names unavailable: %s", e)
+    with session_scope() as db:
+        for cid, rows in got.items():
+            hauls.store_return_items(db, cid, rows)
+        db.flush()
+        hauls.prune_matches(db)
+        for loc_id in set(hauls.locate_returns(db)):          # where each return was made
+            if not token:
+                break
+            try:
+                await resolver.resolve_location(db, loc_id, token, source="bulk-return")
+            except Exception as e:  # noqa: BLE001 — unknown place: shown as such
+                log.info("Return location %s unavailable: %s", loc_id, e)
+        db.flush()
+        hauls.locate_returns(db)
+        for job in db.scalars(select(BulkJob).where(BulkJob.status.in_(OPEN_JOB + ("delivered",)))):
+            if job.returns:
+                warn_returns(db, job)
+                hauls.close_out(db, job)
+                hauls.auto_clear(db, job)          # delivered or contracted back: pickups ticked
+        db.commit()
+
+
+def warn_returns(db: Session, job: BulkJob) -> int:
+    """DM at once when a return holds goods that were never part of the job (or more than
+    came in), or was made away from the drop-off. Once per return contract."""
+    from app.services import hauls
+    from app.services.jump import _get_json, _set_json
+    v = hauls.verify(db, job)
+    if not ({"extra", "place"} & set(v["issues"])):
+        return 0
+    warned = set(_get_json(db, WARNED_KEY, []) or [])
+    new = [p for p in v["places"] if p["loaded"] and p["contract_id"] not in warned
+           and p["status"] not in hauls.RETURN_FAILED]
+    if not new:
+        return 0
+    lines = [f"**Job:** {job.code} · {job.title or job.requester}"]
+    if v["extra"]:
+        lines.append("**Not in the job:** " + " · ".join(
+            f"{ln['extra']:,}× {ln['name']}" for ln in v["extra"][:6])
+            + (f" · +{len(v['extra']) - 6} more" if len(v["extra"]) > 6 else ""))
+    if "place" in v["issues"]:
+        from app.models import MapSystem
+        bad = {p["system_id"] for p in v["places"] if p["located"] and not p["ok"] and p["units"]}
+        names = [s.name for s in (db.get(MapSystem, i) for i in bad) if s]
+        want = [s.name for s in (db.get(MapSystem, i) for i in hauls.drop_systems(job)) if s]
+        lines.append(f"**Made in:** {', '.join(names) or '?'} · asked for {', '.join(want) or '?'}")
+    if any(p["status"] == "outstanding" for p in new):
+        lines.append("Cancel the return and contract it again before they accept it.")
+    sent = enqueue(db, ref=f"bulkwarn:{job.id}:{max(p['contract_id'] for p in new)}",
+                   kind="return_mismatch", title="⚠️ Return doesn't match the job",
+                   body="\n".join(lines), url=f"{get_settings().base_url}/contracts/bulk/{job.id}",
+                   subject_id=job.issuer_id,
+                   type_id=v["extra"][0]["type_id"] if v["extra"] else None)
+    _set_json(db, WARNED_KEY, sorted(warned | {p["contract_id"] for p in new})[-2000:])
+    return int(sent)
 
 
 # ------------------------------------------------------------------ ships lent to you

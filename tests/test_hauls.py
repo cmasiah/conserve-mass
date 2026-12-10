@@ -256,7 +256,7 @@ def test_returns_with_the_code_link_count_items_and_close_the_job(client, seeded
     s = hauls.summary(seeded, job)
     assert s["stage"] == "collecting" and s["returns_open"] == 1      # partly back, rest still out
     page = client.get(f"/contracts/bulk/{job.id}").text
-    assert "#800" in page and "by code" in page and "Still owed" in page
+    assert "#800" in page and "by code" in page and "Not all returned" in page and "short</i>" in page
     # The rest goes back in a second contract; they accept both: delivered and paid.
     _issued(seeded, [_ret(800, f"{code}", status="finished", price=600e6, date_completed="2099-01-02T00:00:00Z"),
                      _ret(802, f"{code} part 2", status="finished", price=400e6, date_completed="2099-01-03T00:00:00Z")])
@@ -278,11 +278,12 @@ def test_partial_returns_never_close_the_job(seeded, monkeypatch):
     assert job.status != "delivered" and job.paid_at is None
 
 
-def test_returns_without_a_code_are_only_suggested(client, seeded, monkeypatch):
+def test_a_courier_without_a_code_is_only_suggested(client, seeded, monkeypatch):
     from app.models import BulkJob
     from app.services import hauls
     job, items = _job_with_goods(seeded, monkeypatch)
-    _issued(seeded, [_ret(900, "here you go"), _ret(901, "for someone else", assignee=12345)])
+    # A courier to them is never matched on its own (only item exchanges are): suggested.
+    _issued(seeded, [_ret(900, "here you go", type="courier"), _ret(901, "for someone else", assignee=12345)])
     _sync(seeded, monkeypatch, items)
     job = seeded.get(BulkJob, job.id)
     assert job.returns == [] and [r["contract_id"] for r in hauls.suggestions(seeded, job)] == [900]
@@ -294,6 +295,127 @@ def test_returns_without_a_code_are_only_suggested(client, seeded, monkeypatch):
     job = seeded.get(BulkJob, job.id)
     assert [(r.contract_id, r.how, r.status) for r in job.returns] == [(900, "manual", "outstanding")]
     assert hauls.suggestions(seeded, job) == []
+
+
+def _at_drop(db, job, cid):
+    from app.models import BulkReturn
+    from app.services import hauls
+    ret = db.get(BulkReturn, cid)
+    ret.system_id = sorted(hauls.drop_systems(job))[0]
+    db.commit()
+    return ret
+
+
+def test_a_return_without_the_code_is_matched_to_the_requesters_job(client, seeded, monkeypatch):
+    """Forgot the code: an item exchange to the requester, after their job came in, while
+    that's their one open job, is linked anyway, and its items checked."""
+    from app.models import BulkJob
+    from app.services import hauls
+    job, items = _job_with_goods(seeded, monkeypatch)
+    _issued(seeded, [_ret(910, "")])
+    items[910] = [{"record_id": 91, "type_id": 12068, "quantity": 6000},
+                  {"record_id": 92, "type_id": 438, "quantity": 50}]
+    _sync(seeded, monkeypatch, items)
+    job = seeded.get(BulkJob, job.id)
+    assert [(r.contract_id, r.how) for r in job.returns] == [(910, "match")]
+    assert hauls.verify(seeded, job)["issues"] == ["loading"]      # where it was made: next sync
+    _at_drop(seeded, job, 910)
+    v = hauls.verify(seeded, job)
+    assert v["issues"] == [] and v["ok"]
+    assert hauls.summary(seeded, job)["stage"] == "contracted"
+    page = client.get(f"/contracts/bulk/{job.id}").text
+    assert "matched" in page and "Exact match" in page
+
+
+def test_a_matched_sale_with_nothing_from_the_job_is_unlinked(seeded, monkeypatch):
+    from app.models import BulkJob
+    from app.services import hauls
+    job, items = _job_with_goods(seeded, monkeypatch)
+    _issued(seeded, [_ret(911, "a PLEX for you", price=3e9)])
+    items[911] = [{"record_id": 93, "type_id": 44992, "quantity": 1}]
+    _sync(seeded, monkeypatch, items)
+    _sync(seeded, monkeypatch, items)              # and it stays off
+    job = seeded.get(BulkJob, job.id)
+    assert job.returns == [] and hauls.suggestions(seeded, job) == []
+
+
+def test_extra_items_in_a_return_warn_at_once(client, seeded, monkeypatch):
+    """Something contracted back that was never part of the job (or more than came in):
+    flagged on the job, the Contracts list, and a DM straight away (once)."""
+    from sqlalchemy import select
+    from app.models import BulkJob, Notification
+    from app.services import hauls
+    job, items = _job_with_goods(seeded, monkeypatch)
+    _issued(seeded, [_ret(920, job.code)])
+    items[920] = [{"record_id": 94, "type_id": 12068, "quantity": 6100},     # 100 too many
+                  {"record_id": 95, "type_id": 438, "quantity": 50},
+                  {"record_id": 96, "type_id": 44992, "quantity": 1}]         # never in the job
+    _sync(seeded, monkeypatch, items)
+    job = seeded.get(BulkJob, job.id)
+    v = hauls.verify(seeded, job)
+    assert "extra" in v["issues"] and not v["ok"]
+    extra = {ln["type_id"]: ln["extra"] for ln in v["extra"]}
+    assert extra == {12068: 100, 44992: 1}
+    dms = seeded.scalars(select(Notification).where(Notification.kind == "return_mismatch")).all()
+    assert len(dms) == 1 and job.code in dms[0].body and "Not in the job" in dms[0].body
+    _sync(seeded, monkeypatch, items)
+    assert len(seeded.scalars(select(Notification).where(Notification.kind == "return_mismatch")).all()) == 1
+    page = client.get(f"/contracts/bulk/{job.id}").text
+    assert "Extra items returned" in page and "not in this job" in page and "+100 extra" in page
+    assert "Extra items returned" in client.get("/contracts?kind=bulk").text
+
+
+def test_a_return_made_away_from_the_drop_off_is_flagged(seeded, monkeypatch):
+    from app.models import BulkJob, BulkReturn
+    from app.services import hauls
+    job, items = _job_with_goods(seeded, monkeypatch)
+    _issued(seeded, [_ret(930, job.code)])
+    items[930] = [{"record_id": 97, "type_id": 12068, "quantity": 6000},
+                  {"record_id": 98, "type_id": 438, "quantity": 50}]
+    _sync(seeded, monkeypatch, items)
+    job = seeded.get(BulkJob, job.id)
+    ret = _at_drop(seeded, job, 930)
+    assert hauls.verify(seeded, job)["ok"]
+    ret.system_id = 30000001                       # somewhere the job never asked for
+    seeded.flush()
+    v = hauls.verify(seeded, job)
+    assert "place" in v["issues"] and {ln["type_id"] for ln in v["away"]} == {12068, 438}
+
+
+def test_a_return_from_a_personal_hangar_counts(seeded, monkeypatch):
+    """A return a character made themselves (not for the corp) is read with their login."""
+    from app.esi import client as esi
+    from app.models import BulkJob
+    from app.services import bulk, hauls
+    job, items = _job_with_goods(seeded, monkeypatch)
+    bulk.remember_personal(seeded, [{"contract_id": 940, "type": "item_exchange", "status": "outstanding",
+                                     "issuer_id": 90000001, "assignee_id": ISSUER, "for_corporation": False,
+                                     "title": job.code, "price": 0, "date_issued": "2099-01-01T00:00:00Z"}])
+    seeded.commit()
+    paths = []
+
+    async def get(path, token=None, params=None):
+        paths.append(path)
+        if path.startswith("/characters/90000001/contracts/940/items"):
+            return [{"record_id": 1, "type_id": 12068, "quantity": 6000},
+                    {"record_id": 2, "type_id": 438, "quantity": 50}]
+        return []
+
+    async def post(path, json, token=None):
+        return []
+
+    async def token(db, cid):
+        return "chartok"
+    monkeypatch.setattr(esi, "get", get)
+    monkeypatch.setattr(esi, "post", post)
+    monkeypatch.setattr(esi, "access_token", token)
+    asyncio.run(bulk.process_returns(CORP, "tok"))
+    seeded.expire_all()
+    job = seeded.get(BulkJob, job.id)
+    assert [r.contract_id for r in job.returns] == [940]
+    assert any(p.startswith("/characters/90000001/") for p in paths)
+    _at_drop(seeded, job, 940)
+    assert hauls.verify(seeded, job)["ok"]
 
 
 def test_not_this_job_and_unlink_stick(client, seeded, monkeypatch):

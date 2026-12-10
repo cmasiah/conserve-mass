@@ -420,3 +420,10 @@
 .ore-hud .hv-hp-n { font: 700 .95rem Rajdhani, sans-serif; color: var(--amber); text-align: center; }
 .ore-hud .hv-hp-m { color: var(--bone); }
 .ore-hud .hv-hullplan-l .hv-hold-items { grid-column: 2 / -1; }
+
+/* Return verification */
+.ore-hud .hv-verify { margin: .4rem 0 .8rem; padding: .5rem .6rem; border: 1px solid var(--line, rgba(255,255,255,.12)); border-radius: 2px; }
+.ore-hud .hv-verify .hv-h3 { margin: 0 .6rem 0 0; }
+.ore-hud a.hv-err-link { text-decoration: none; border: 1px solid var(--red); border-radius: 2px; padding: .35rem .6rem; margin: .3rem 0; }
+.ore-hud a.hv-err-link:hover { background: rgba(255, 80, 80, .08); }
+.ore-hud a.hv-pill.hv-pill-cap { border-color: var(--red); color: var(--red); }

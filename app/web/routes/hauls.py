@@ -148,6 +148,7 @@ def job_page(request: Request, job_id: int, db: Session = Depends(get_db)):
                   hubs=_dest_choices(db, job), now=utcnow(), STAGES=hauls.STAGES,
                   suggestions=hauls.suggestions(db, job), multi=hauls.multi_code(db, job),
                   extras=[ln for ln in ledger if ln["extra"]],
+                  chk=hauls.verify(db, job, ledger) if job.returns else None, VERDICTS=hauls.VERDICTS,
                   short=[ln for ln in ledger if ln["received"] and ln["returned"] < ln["received"]],
                   RETURN_FAILED=hauls.RETURN_FAILED,
                   sysnames={m.system_id: m.name for m in db.scalars(select(MapSystem).where(

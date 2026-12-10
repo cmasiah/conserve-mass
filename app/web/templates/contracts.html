@@ -94,7 +94,8 @@
           <td><a href="/contracts/bulk/{{ j.id }}">{{ j.title or j.requester }}</a>
             <span class="dim">{% if j.issuer_name != j.requester %}via {{ j.issuer_name }} · {% endif %}{{ s.contracts }} contract{{ 's' if s.contracts != 1 }}{% if s.awaiting %} · {{ s.awaiting }} to accept{% endif %}</span></td>
           <td>{{ s.places }} pickup{{ 's' if s.places != 1 }} in {{ s.systems }} system{{ 's' if s.systems != 1 }} → {{ s.dest or '?' }}
-            {% if s.dest_incursion or s.incursion %}<i class="hv-pill hv-pill-incursion">Incursion</i>{% endif %}</td>
+            {% if s.dest_incursion or s.incursion %}<i class="hv-pill hv-pill-incursion">Incursion</i>{% endif %}
+            {% if 'extra' in s.check %}<a class="hv-pill hv-pill-cap" href="/contracts/bulk/{{ j.id }}#verify">Extra items returned</a>{% elif 'place' in s.check %}<a class="hv-pill hv-pill-cap" href="/contracts/bulk/{{ j.id }}#verify">Returned in the wrong place</a>{% endif %}</td>
           <td class="num" data-v="{{ s.m3 }}">{{ s.m3 | m3 }}</td>
           {% set back = s.stage in ('hauled', 'contracted', 'closed') %}
           <td class="num" data-v="{{ s.returned_pct if back else s.pct }}">{{ (100 * (s.returned_pct if back else s.pct)) | round(0) | int }}% <span class="dim">{{ 'returned' if back else 'hauled' }}</span></td>
