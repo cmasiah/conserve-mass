@@ -555,8 +555,10 @@ def ship_exports(db: Session, ship_type_id: int, ship_id: int, fit_name: str | N
 
 
 @router.get("/ships/{item_id}/fit")
-async def ship_fit(request: Request, item_id: int, db: Session = Depends(get_db)):
-    """The fit pop-up for one assembled ship (loaded into a dialog on the Ships page)."""
+async def ship_fit(request: Request, item_id: int, doctrine: str = "", db: Session = Depends(get_db)):
+    """The fit pop-up for one assembled ship (loaded into a dialog on the Ships page). When a
+    doctrine is for this hull, the modules it doesn't ask for are crossed out: `doctrine` picks
+    which one (the Doctrines tab), else the closest."""
     from fastapi import HTTPException
     a = db.scalar(select(Asset).where(Asset.item_id == item_id, Asset.is_singleton.is_(True)))
     ctx = _context(db)
@@ -569,7 +571,10 @@ async def ship_fit(request: Request, item_id: int, db: Session = Depends(get_db)
     db.expire_all()
     value, unpriced = ship_value(db, row["type_id"], item_id)
     eft, multi = ship_exports(db, row["type_id"], item_id, row.get("name"))
-    return render(request, "ship_fit.html", r=row, ring=ship_ring(db, item_id), value=value,
+    from app.services import doctrines
+    ring = ship_ring(db, item_id)
+    chk = doctrines.ring_check(db, ring, item_id, row["type_id"], doctrine[:80])
+    return render(request, "ship_fit.html", r=row, ring=ring, chk=chk, value=value,
                   unpriced=unpriced, eft=eft, multibuy=multi)
 
 

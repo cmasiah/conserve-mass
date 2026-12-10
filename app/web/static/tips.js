@@ -7,6 +7,10 @@
   const root = document.documentElement;
   root.classList.add('ftips');
   const GAP = 8;
+  // A modal dialog sits above the whole page, z-index or not: hovers for things inside one
+  // are put inside it too, or they would open underneath.
+  const hostOf = el => el.closest('dialog[open]') || document.body;
+  const into = (node, host) => { if (node.parentNode !== host) host.appendChild(node); };
 
   function place(box, r, side) {
     const w = box.offsetWidth, h = box.offsetHeight;
@@ -27,8 +31,9 @@
   // ---- [data-tip] labels
   let label = null, labelFor = null;
   function showLabel(t) {
-    if (!label) { label = document.createElement('div'); label.className = 'ftip'; label.setAttribute('role', 'tooltip'); document.body.appendChild(label); }
+    if (!label) { label = document.createElement('div'); label.className = 'ftip'; label.setAttribute('role', 'tooltip'); }
     const text = t.dataset.tip; if (!text) return hideLabel();
+    into(label, hostOf(t));
     labelFor = t;
     label.textContent = text;
     const acc = getComputedStyle(t).getPropertyValue('--accent').trim() || getComputedStyle(t).getPropertyValue('--amber').trim();
@@ -42,10 +47,8 @@
   let layer = null, cardFor = null;
   function showCard(tip) {
     const body = tip.querySelector(':scope > .tip-body'); if (!body) return;
-    if (!layer) {
-      layer = document.createElement('div'); layer.className = 'tip-layer'; layer.setAttribute('aria-hidden', 'true');
-      document.body.appendChild(layer);
-    }
+    if (!layer) { layer = document.createElement('div'); layer.className = 'tip-layer'; layer.setAttribute('aria-hidden', 'true'); }
+    into(layer, hostOf(tip));
     const scope = tip.closest('.hud, .ore-hud');
     layer.className = 'tip-layer' + (scope ? ' ' + scope.className : '');
     const holder = document.createElement('span');

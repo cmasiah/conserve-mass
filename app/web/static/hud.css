@@ -308,8 +308,34 @@
 .hud .fitwin .fw-cargo { margin-top: 1rem; padding-top: .6rem; border-top: 1px solid #2c3036; max-height: 220px; overflow-y: auto; }
 .hud .fitwin .fw-foot { display: flex; justify-content: space-between; align-items: center; margin-top: .8rem; }
 
-.hud .fw-tip { position: fixed; z-index: 10000; max-width: 320px; padding: .35rem .6rem; border: 1px solid #4a5563; border-radius: 6px; background: #0b0f14; color: #e6e8eb; font-size: .8rem; pointer-events: none; box-shadow: 0 6px 20px rgba(0, 0, 0, .6); }
-.hud .fw-tip[hidden] { display: none; }
+/* A module the doctrine doesn't ask for: crossed out in red. */
+.hud .fitwin .fw-slot.fw-wrong { border-color: #ef4444; box-shadow: 0 0 9px rgba(239, 68, 68, .5); }
+.hud .fitwin .fw-slot.fw-wrong > img { opacity: .5; filter: grayscale(.7); }
+.hud .fitwin .fw-slot.fw-wrong::before, .hud .fitwin .fw-slot.fw-wrong::after { content: ""; position: absolute; left: 50%; top: 50%; width: 40px; height: 3px;
+  border-radius: 2px; background: #ef4444; box-shadow: 0 0 0 1px rgba(0, 0, 0, .55); pointer-events: none; }
+.hud .fitwin .fw-slot.fw-wrong::before { transform: translate(-50%, -50%) rotate(45deg); }
+.hud .fitwin .fw-slot.fw-wrong::after { transform: translate(-50%, -50%) rotate(-45deg); }
+.hud .fitwin .fw-slot.fw-up { border-color: #10b981; }
+.hud .fitwin .fw-slot { cursor: help; }
+.hud .fitwin .fw-slot > .tip-body { display: none; }        /* only the floated copy shows */
+.hud .fitwin .fw-chk { display: flex; align-items: baseline; gap: .4rem; flex-wrap: wrap; margin: 0 0 .6rem; padding: .35rem .5rem; border: 1px solid #2c3036; border-left: 2px solid #10b981; border-radius: 2px; }
+.hud .fitwin .fw-chk.bad { border-left-color: #ef4444; }
+.hud .fitwin .fw-chk-n { margin-left: auto; font-size: .78rem; color: #10b981; } .hud .fitwin .fw-chk.bad .fw-chk-n { color: #f87171; }
+/* Module hover cards, laid out like the Slots cards (tips.js floats a copy, inside the dialog). */
+.hud .tip-body.fw-card { min-width: 250px; max-width: 360px; gap: 7px; padding: 10px 12px 9px; border-radius: 2px; white-space: normal; text-align: left;
+  font: 400 12px/1.35 system-ui, sans-serif; color: #e4e4e7; background: #0d1015; border: 1px solid rgba(148, 163, 184, .28); border-left: 2px solid var(--hud-cyan, #38bdf8); box-shadow: 0 10px 28px rgba(0, 0, 0, .6); }
+.hud .fw-card .fw-card-h { display: flex; align-items: flex-start; justify-content: space-between; gap: 10px; }
+.hud .fw-card .tip-head { margin: 0; font-size: 13px; line-height: 1.25; color: var(--hud-cyan, #38bdf8); }
+.hud .fw-card .fw-card-sub { margin-top: -5px; color: #8b949e; font-size: 11px; text-transform: uppercase; letter-spacing: .06em; }
+.hud .fw-card .fw-st { flex: none; padding: 0 6px; border: 1px solid #3a3f47; border-radius: 2px; font-size: 10.5px; font-weight: 700; line-height: 17px; text-transform: uppercase; letter-spacing: .06em; white-space: nowrap; }
+.hud .fw-card .fw-st.ok, .hud .fw-card .fw-st.up { color: #10b981; border-color: rgba(16, 185, 129, .45); }
+.hud .fw-card .fw-st.bad { color: #f87171; border-color: rgba(239, 68, 68, .55); }
+.hud .fw-card .fw-kv { display: grid; grid-template-columns: auto 1fr; column-gap: 16px; row-gap: 3px; align-items: baseline; }
+.hud .fw-card .fw-kv > span { color: #8b949e; white-space: nowrap; }
+.hud .fw-card .fw-kv > b { text-align: right; font-weight: 600; color: #e4e4e7; }
+.hud .fw-card .fw-kv > b.bad { color: #f87171; text-decoration: line-through; text-decoration-color: rgba(239, 68, 68, .7); }
+.hud .fw-card .fw-kv > b.ok { color: #10b981; } .hud .fw-card .fw-kv > b.dim { color: #8b949e; font-weight: 400; font-style: italic; }
+.hud .fw-card .fw-legend { display: block; margin-top: 1px; color: #8b949e; }
 .hud .oz-badge { display: inline-block; margin-left: .3rem; padding: 0 .45rem; border-radius: 999px; border: 1px solid #2a7fa6; color: #7ec8e3; background: rgba(56, 189, 248, .1); font-size: .72rem; }
 .hud .oz-badge.dry { border-color: #c0392b; color: #e5484d; background: rgba(229, 72, 77, .1); text-decoration: line-through; }
 

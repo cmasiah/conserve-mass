@@ -31,6 +31,9 @@ DRONE_FLAGS = ("DroneBay", "FighterBay", "FighterTube")
 CHARGE_CAT, DRONE_CATS = 8, (18, 87)
 NAMES = {"volleyballers": "VolleyBallers", "stoat": "STOAT"}   # spelled as the corp spells them
 _QTY = re.compile(r"^(.*\S)\s+x(\d+)$")
+BANK_ORDER = ("Low", "Mid", "High", "Rig", "Subsystem")    # the order EFT writes its slot sections in
+_EMPTY = re.compile(r"^\[empty (low|med|mid|high|rig|subsystem)", re.I)
+_BANK_WORD = {"low": "Low", "med": "Mid", "mid": "Mid", "high": "High", "rig": "Rig", "subsystem": "Subsystem"}
 
 
 # ------------------------------------------------------------------ reading a fit
@@ -43,6 +46,7 @@ class Fit:
     drones: Counter = field(default_factory=Counter)
     cargo: Counter = field(default_factory=Counter)
     error: str = ""
+    banks: dict = field(default_factory=dict)              # module name -> Low | Mid | High | Rig | Subsystem
 
 
 def parse_eft(text: str, categories: dict[str, int] | None = None) -> Fit:
@@ -64,6 +68,7 @@ def parse_eft(text: str, categories: dict[str, int] | None = None) -> Fit:
     if cur:
         blocks.append(cur)
     qty_blocks, n_qty = 0, sum(1 for b in blocks if all(_QTY.match(ln) for ln in b))
+    mod_blocks = 0
     for block in blocks:
         rows = [_QTY.match(ln) for ln in block]
         if all(rows):                                          # drones or cargo
@@ -74,6 +79,11 @@ def parse_eft(text: str, categories: dict[str, int] | None = None) -> Fit:
                 is_drone = cat in DRONE_CATS if cat is not None else qty_blocks == 1 and n_qty > 1
                 (fit.drones if is_drone else fit.cargo)[name] += n
             continue
+        # Which bank this section is: an "[Empty Med slot]" line says so, else its place in the
+        # usual order (low, mid, high, rigs, subsystems).
+        said = next((_BANK_WORD[m.group(1).lower()] for m in map(_EMPTY.match, block) if m), None)
+        bank = said or (BANK_ORDER[mod_blocks] if mod_blocks < len(BANK_ORDER) else "")
+        mod_blocks += 1
         for ln in block:
             if ln.startswith("[Empty") or ln.startswith("[empty"):
                 continue
@@ -83,6 +93,7 @@ def parse_eft(text: str, categories: dict[str, int] | None = None) -> Fit:
                 continue
             name = ln.split(",")[0].replace("/OFFLINE", "").strip()
             fit.modules[name] += 1
+            fit.banks.setdefault(name, bank)
     return fit
 
 
@@ -269,6 +280,75 @@ def _pair_upgrades(miss: Counter, extra: Counter, meta: dict[int, tuple], rigs: 
     miss += Counter()
     extra += Counter()
     return ups
+
+
+def ring_check(db: Session, ring: list[dict], ship_id: int, hull_id: int, key: str = "") -> dict | None:
+    """One ship's fitted slots against a doctrine, for the fit window: marks each slot of `ring`
+    (assets.ship_ring) that holds a module the doctrine doesn't ask for (`wrong`), with what
+    belongs there (`want`), and each Tech II rig counted in place of a Tech I one (`upgrade`).
+
+    `key` picks the doctrine (opened from the Doctrines tab); without it, the doctrine for this
+    hull that the ship is closest to. None when no doctrine is for this hull.
+
+    What belongs in a wrong slot is a module the fit is missing from the same bank (the same
+    kind of module first: a Damage Control I goes to the Damage Control II the fit asks for).
+    Returns {key, name, fit, wrong, missing: [{type_id, name, n}] still missing with no slot to
+    blame, checked: True}."""
+    raw = [(it, parse_eft(it["eft"])) for it in listing(db) if not key or it["key"] == key]
+    names: set[str] = set()
+    for _it, f in raw:
+        names |= {f.hull, *f.modules}
+    ids = type_ids(db, names)
+    cands = [(it, f) for it, f in raw if f.hull and ids.get(f.hull) == hull_id]
+    if not cands:
+        return None
+    have = _contents(db, [ship_id])[ship_id]
+    best = None
+    for it, f in cands:
+        need = Counter()
+        for n, q in f.modules.items():
+            if n in ids:
+                need[ids[n]] += q
+        miss, extra = _diff(need, have["modules"])
+        meta = _meta(db, set(need) | set(have["modules"]))
+        ups = _pair_upgrades(miss, extra, meta, have["rigs"])
+        score = sum(miss.values()) * 3 + sum(extra.values())
+        if best is None or score < best[0]:
+            best = (score, it, f, miss, extra, ups, meta)
+    _score, it, f, miss, extra, ups, meta = best
+    name_of = {t: n for n, t in ids.items()}
+    bank_of = {ids[n]: b for n, b in f.banks.items() if n in ids}
+    seen = db.execute(select(Asset.type_id, Asset.location_flag).where(           # where it is fitted on any ship you own
+        Asset.type_id.in_(set(miss) or {0}), Asset.location_flag.is_not(None))).all()
+    for t, flag in seen:
+        for prefix, label in (("LoSlot", "Low"), ("MedSlot", "Mid"), ("HiSlot", "High"), ("RigSlot", "Rig"), ("SubSystemSlot", "Subsystem")):
+            if flag.startswith(prefix) and flag[len(prefix):].isdigit():
+                bank_of[t] = label
+    group = lambda t: (meta.get(t) or (None, None, None))[1]            # noqa: E731
+
+    def belongs(bank: str, fitted: int) -> int | None:
+        left = [t for t, q in miss.items() if q > 0]
+        same_kind = [t for t in left if group(t) and group(t) == group(fitted) and bank_of.get(t, bank) in (bank, "")]
+        in_bank = [t for t in left if bank_of.get(t) == bank]
+        pick = (same_kind or in_bank or [None])[0]
+        if pick is not None:
+            miss[pick] -= 1
+        return pick
+
+    wrong = 0
+    for s in sorted(ring, key=lambda s: -s["idx"]):             # the later slot of a pair is the odd one out
+        t = s["type_id"]
+        if extra.get(t, 0) > 0:
+            extra[t] -= 1
+            w = belongs(s["bank"], t)
+            s["wrong"], s["want"] = True, ({"type_id": w, "name": name_of.get(w, f"Type {w}")} if w is not None else None)
+            wrong += 1
+        elif ups.get(t, 0) > 0:
+            ups[t] -= 1
+            s["upgrade"] = True
+    left = [{"type_id": t, "name": name_of.get(t, f"Type {t}"), "n": q} for t, q in miss.items() if q > 0]
+    return {"key": it["key"], "name": it["name"], "fit": f.name, "wrong": wrong, "checked": True,
+            "missing": sorted(left, key=lambda r: r["name"])}
 
 
 def status(db: Session, ships: list[dict], prices: dict[int, float] | None = None) -> dict:
