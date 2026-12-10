@@ -11,7 +11,7 @@
     {% include "partials/hv2_nav.html" %}
   </header>
   <nav class="ore-presets" aria-label="Sections">
-    {% for id, label in (('customers', 'Customers'), ('discord', 'Quote blocks'), ('fleet', 'Fleet'), ('starmap', 'Star map'), ('pricing', 'Pricing'), ('competitor', 'Competitor'), ('served', 'Served'), ('lists', 'Map')) %}
+    {% for id, label in (('customers', 'Customers'), ('discord', 'Quote blocks'), ('fleet', 'Fleet'), ('freighters', 'Freighters'), ('starmap', 'Star map'), ('pricing', 'Pricing'), ('competitor', 'Competitor'), ('served', 'Served'), ('lists', 'Map')) %}
     <a class="ore-preset small" href="#{{ id }}">{{ label }}</a>{% endfor %}
   </nav>
   <datalist id="hv-names">{% for n in names %}<option value="{{ n }}">{% endfor %}</datalist>
@@ -132,6 +132,34 @@
     <span class="ore-empty">No pilot logged in</span>
     {% endif %}
     {% include "partials/hv2_pilots.html" %}
+  </section>
+
+  <section class="ore-panel" id="freighters">
+    <h2>Freighters<span class="ore-tag">single-system hauls</span></h2>
+    {% set FR = freighters %}
+    <table class="ore-t" data-nosort>
+      <thead><tr><th>Freighter</th><th>Owner</th><th class="num">Skill</th><th>Fit</th><th class="num">Hold</th><th></th></tr></thead>
+      <tbody>
+      {% for f in FR.owned %}<tr><td><span class="hv-who">{{ f.hull }}</span></td><td>{{ f.owner }}</td>
+        <td class="num" {% if f.notes %}data-tip="{{ f.notes | join('
+') }}"{% endif %}>{{ f.skill }}{{ '?' if f.notes }}</td>
+        <td>{{ f.t2 }}× Expanded Cargohold II{{ ' · ' ~ f.ore ~ '× ORE' if f.ore }}</td>
+        <td class="num">{{ '{:,.0f}'.format(f.hold) }} m³</td><td><i class="hv-pill hv-pill-ok">IN HANGAR</i></td></tr>{% endfor %}
+      {% for f in FR.planned %}<tr class="dim"><td><span class="hv-who">{{ f.hull }}</span></td><td>planned</td><td class="num">{{ f.skill }}</td>
+        <td>{{ f.t2 }}× Expanded Cargohold II{{ ' · ' ~ f.ore ~ '× ORE' if f.ore }}</td><td class="num">{{ '{:,.0f}'.format(f.hold) }} m³</td>
+        <td><form method="post" action="/hauling-v2/setup/freighters/remove"><input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="index" value="{{ loop.index0 }}">
+          <button type="submit" class="hv-pill hv-pill-btn">Remove</button></form></td></tr>{% endfor %}
+      {% if not FR.owned and not FR.planned %}<tr><td colspan="6" class="ore-empty">No freighters in any hangar yet</td></tr>{% endif %}
+      </tbody>
+    </table>
+    <form method="post" action="/hauling-v2/setup/freighters/add" class="hv-row">
+      <input type="hidden" name="csrf" value="{{ csrf }}">
+      <label class="ore-f"><span>Plan a freighter</span><select name="hull">{% for h in FR.hulls %}<option>{{ h }}</option>{% endfor %}</select></label>
+      <label class="ore-f hv-f-s"><span>Skill</span><select name="skill">{% for i in range(6) %}<option {{ 'selected' if i == 4 }}>{{ i }}</option>{% endfor %}</select></label>
+      <label class="ore-f hv-f-s"><span>Exp. Cargo II</span><select name="t2">{% for i in range(4) %}<option {{ 'selected' if i == 3 }}>{{ i }}</option>{% endfor %}</select></label>
+      <label class="ore-f hv-f-s"><span>ORE Exp.</span><select name="ore">{% for i in range(4) %}<option>{{ i }}</option>{% endfor %}</select></label>
+      <button type="submit" class="ore-preset small hv-go">Add</button>
+    </form>
   </section>
 
   <section class="ore-panel" id="starmap">

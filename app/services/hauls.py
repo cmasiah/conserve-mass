@@ -51,7 +51,7 @@ def wanted(c: Contract, corp_id: int | None, allowed: set[str]) -> bool:
     """Is this contract part of bulk work? Your marks win; otherwise the automatic rule
     (0-ISK item exchange to the corp from an allowed requester)."""
     from app.services.bulk import is_haul
-    if c.haul_mark == "not_haul":
+    if c.haul_mark in ("not_haul", "loan"):
         return False
     if c.haul_mark == "haul":
         return c.type == "item_exchange"

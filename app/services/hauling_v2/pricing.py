@@ -370,6 +370,16 @@ def bulk_quote(pickups: list[Pickup], plan_fuel_isk: float, *, discount: float =
     return q
 
 
+def local_bulk_quote(m3: float, *, s: Settings = DEFAULTS) -> Quote:
+    """A bulk job with every pickup in the destination's own system: freighter work between
+    structures, no jumps. The single-system rate per m³; no fuel, no floor, no competitor
+    (nobody quotes in-system moves) and, like the home-system courier rate, no discount."""
+    q = Quote(kind="bulk", m3=m3, rule=RULE_LOCAL, price=m3 * s.local_rate)
+    q.target = q.price                        # the freighter loads are planned apart (freighters.plans)
+    q.terms = {"local_rate": s.local_rate}
+    return q
+
+
 # ------------------------------------------------------------------ paid up front
 
 def upfront_check(reward: float, standard_price: float, added_fuel_isk: float, *,
@@ -478,7 +488,8 @@ def explain(q: "Quote") -> dict:
     pct = lambda x: f"{x * 100:+g}%".replace("-", "−")  # noqa: E731
     src = {"quote": "a real quote on file", "estimate": "the fitted estimate", "mixed": "quotes and estimates"}
     if q.rule == RULE_LOCAL:
-        row("Home system", q.price, note=f"{q.m3:,.0f} m³ × {t.get('local_rate', 0):g} ISK: no jumps, no floor", lever="Home-system rate")
+        row("Single system" if q.kind == "bulk" else "Home system", q.price,
+            note=f"{q.m3:,.0f} m³ × {t.get('local_rate', 0):g} ISK: no jumps, no floor", lever="Home-system rate")
     elif q.rule == RULE_HUB:
         row("Hub price", q.price, note="fixed price between home and the hub", lever="Hub prices")
         row("Floor", q.floor, note=f"fuel {q.fuel:,.0f} + minimum profit {t.get('min_profit', 0):,.0f}; shown, not applied", lever="Minimum profit")

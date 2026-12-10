@@ -1,4 +1,4 @@
-{% set RULES = {'undercut': 'Undercut', 'lifted': 'Lifted to floor', 'floor': 'Floor', 'hub_price': 'Hub price', 'bulk': 'Bulk', 'refused': 'Refused'} %}
+{% set RULES = {'undercut': 'Undercut', 'lifted': 'Lifted to floor', 'floor': 'Floor', 'hub_price': 'Hub price', 'bulk': 'Bulk', 'local': 'Single system', 'refused': 'Refused'} %}
 <header class="hv-d-head">
   <div><h2>{{ card.title }}</h2><span class="ore-sub">{{ card.kind }}{% if card.code %} · {{ card.code }}{% endif %}</span></div>
   <button type="button" class="hv-x" data-close aria-label="Close">✕</button>
@@ -21,14 +21,40 @@
     <span class="hv-pills"><i class="hv-pill hv-pill-rule">{{ RULES.get(q.rule, q.rule) }}</i>{% for f in q.flags %}<i class="hv-pill hv-pill-cap">{{ f | replace('_', ' ') }}</i>{% endfor %}</span></div>
   <dl class="hv-strip3">
     <div><dt>You</dt><dd class="num">{{ q.you | isk }}{% if q.paid %} <b class="{{ 'neg' if q.vs_quote < 0 else 'pos' }}">{{ pct(q.vs_quote) }}</b>{% endif %}<em class="per">{{ q.you_m3 | per_m3 }}</em></dd></div>
-    <div><dt>Competitor · {{ q.competitor_source }}</dt><dd class="num">{{ q.competitor | isk }} <b class="dim">{{ pct(q.vs_competitor) }}</b><em class="per">{{ q.competitor_m3 | per_m3 }}</em></dd></div>
+    {% if q.rule != 'local' %}<div><dt>Competitor · {{ q.competitor_source }}</dt><dd class="num">{{ q.competitor | isk }} <b class="dim">{{ pct(q.vs_competitor) }}</b><em class="per">{{ q.competitor_m3 | per_m3 }}</em></dd></div>
     <div><dt>Rate card</dt><dd class="num">{{ q.rate_card | isk }} <b class="dim">{{ pct(q.vs_rate_card) }}</b><em class="per">{{ q.rate_card_m3 | per_m3 }}</em></dd></div>
-    <div><dt>Fuel</dt><dd class="num">{{ q.fuel | isk }}<em class="per">{{ q.fuel_m3 | per_m3 }}</em></dd></div>
+    <div><dt>Fuel</dt><dd class="num">{{ q.fuel | isk }}<em class="per">{{ q.fuel_m3 | per_m3 }}</em></dd></div>{% endif %}
     {% if card.booked %}<div><dt>Fuel booked</dt><dd class="num">{{ card.booked | isk }}</dd></div>{% endif %}
     <div><dt>Profit</dt><dd class="num {{ 'pos' if q.profit >= 0 else 'neg' }}">{{ q.profit | isk }}</dd></div>
   </dl>
 </section>
 {% elif card.error %}<span class="hv-err">{{ card.error }}</span>{% endif %}
+{% if card.freighters is defined and card.freighters %}{% set F = card.freighters %}
+{#- Freighter runs for a single-system job: with the hulls you have, and with the planned ones. -#}
+<section class="hv-frt">
+  <h3 class="k-l">Freighter runs</h3>
+  {% for label, R in (('Now', F.have), ('With planned', F.with_planned)) if R %}
+  <div class="hv-frt-row">
+    <span class="hv-frt-k">{{ label }}</span>
+    {% if R.loads %}
+    <b class="num">{{ R.rounds }} round{{ 's' if R.rounds != 1 }}</b>
+    <span class="dim">{{ R.loads }} load{{ 's' if R.loads != 1 }} · {{ R.per | length }} freighter{{ 's' if R.per | length != 1 }} · {{ '{:,.0f}'.format(R.capacity) }} m³ a round</span>
+    {% else %}<span class="dim">No freighters found: add one under Setup › Freighters</span>{% endif %}
+  </div>
+  {% endfor %}
+  {% set R = F.with_planned or F.have %}
+  {% if R.per %}
+  <table class="ore-t" data-nosort>
+    <thead><tr><th>Freighter</th><th class="num">Hold</th><th class="num">Loads</th><th class="num">m³</th></tr></thead>
+    <tbody>{% for r in R.per %}<tr class="{{ 'dim' if r.planned }}">
+      <td data-tip="{{ r.hull }} · freighter skill {{ r.skill }} · {{ r.t2 }}× Expanded Cargohold II{{ ' · ' ~ r.ore ~ '× ORE Expanded Cargohold' if r.ore }}{{ ('
+' ~ r.notes | join('
+')) if r.notes }}">{{ r.name }}</td>
+      <td class="num">{{ '{:,.0f}'.format(r.hold) }}</td><td class="num">{{ r.loads }}</td><td class="num">{{ '{:,.0f}'.format(r.m3) }}</td></tr>{% endfor %}</tbody>
+  </table>
+  {% endif %}
+</section>
+{% endif %}
 {% if card.check %}
 <dl class="hv-strip3">
   <div><dt>Reward vs fuel</dt><dd class="num {{ 'neg' if card.check.loses_money else 'pos' }}">{{ card.check.profit | isk }}</dd></div>

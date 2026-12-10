@@ -417,6 +417,7 @@ async def after_sync(corp_id: int, token: str) -> None:
         allowed = _allowed(db)
         every = list(db.scalars(select(Contract).where(
             Contract.corporation_id == corp_id, Contract.type == "item_exchange")))
+        mark_loans(db, every)                       # a lent ship is not cargo
         bulk = [c for c in every if hauls.wanted(c, corp_id, allowed)]
         _drop_non_hauls(db, [c for c in every if not hauls.wanted(c, corp_id, allowed)])
         price = prices.jita_sell(db, {it.type_id for c in bulk for it in c.items})
@@ -485,6 +486,70 @@ async def after_sync(corp_id: int, token: str) -> None:
         except Exception as e:  # noqa: BLE001 — the Ledger must never stop the sync
             db.rollback()
             log.info("Ledger freeze skipped: %s", e)
+
+
+# ------------------------------------------------------------------ ships lent to you
+
+SHIP_CATEGORY = 6
+ITEMS_IN_DM = 4                  # a bulk DM lists the items when there are this many kinds or fewer
+
+
+def is_ship_loan(db: Session, c: Contract) -> bool:
+    """A 0-ISK item exchange holding only assembled ships: someone lending you a hull (a
+    freighter for a job, say). Not cargo to haul: an assembled ship can't ride in a hold."""
+    if c.type != "item_exchange" or (c.price_isk or 0) > 0:
+        return False
+    got = [i for i in c.items if i.is_included]
+    if not got or not all(i.is_singleton for i in got):
+        return False
+    from app.models import TypeInfo
+    from app.models.manufacturing import SdeType
+    for i in got:
+        cat = db.scalar(select(SdeType.category_id).where(SdeType.type_id == i.type_id)) \
+            or db.scalar(select(TypeInfo.category_id).where(TypeInfo.type_id == i.type_id))
+        if cat != SHIP_CATEGORY:
+            return False
+    return True
+
+
+def item_lines(db: Session, contracts: list[Contract], limit: int = ITEMS_IN_DM) -> list[str]:
+    """'2 × Charon' lines for a DM, or [] when there are more kinds than `limit`."""
+    from app.services.assets import type_names
+    qty: dict[int, int] = {}
+    for c in contracts:
+        for i in c.items:
+            if i.is_included:
+                qty[i.type_id] = qty.get(i.type_id, 0) + i.quantity
+    if not qty or len(qty) > limit:
+        return []
+    names = type_names(db, set(qty))
+    return [f"{q:,} × {names.get(t, f'Type {t}')}" for t, q in sorted(qty.items(), key=lambda kv: -kv[1])]
+
+
+def mark_loans(db: Session, contracts: list[Contract]) -> list[Contract]:
+    """Take ship loans out of the bulk flow (no job, no inbox, no hauled value or m³) and
+    DM once that a ship was lent. Returns the contracts newly marked."""
+    from app.services.hauls import _tidy
+    marked, jobs = [], set()
+    for c in contracts:
+        if c.haul_mark is not None or not c.items or not is_ship_loan(db, c):
+            continue
+        c.haul_mark = "loan"
+        if c.job_id:
+            jobs.add(c.job_id)
+            c.job_id = None
+        marked.append(c)
+        if c.date_issued and c.date_issued >= utcnow() - timedelta(days=1):
+            who = c.from_name or str(c.issuer_id)
+            lines = item_lines(db, [c], limit=10)
+            enqueue(db, ref=f"loan:{c.contract_id}", kind="new_contract", title="🚢 Ship lent to you",
+                    body="\n".join([f"**From:** {who}", *(f"**Ship:** {ln}" for ln in lines),
+                                     "Not a haul: it won't count toward hauled value or m³."]),
+                    url=f"{get_settings().base_url}/contracts/{c.contract_id}",
+                    line=f"{who}: lent " + (", ".join(lines) or "a ship"), subject_id=c.issuer_id)
+    if jobs:
+        _tidy(db, jobs)
+    return marked
 
 
 def _drop_non_hauls(db: Session, contracts: list[Contract]) -> None:
@@ -612,6 +677,9 @@ def _notify_job(db: Session, job: BulkJob, is_new: bool) -> None:
     lines.append(f"**Price:** {fmt_isk(price)} ISK" if price else "**Price:** to be quoted")
     if job.value_isk:
         lines.append(f"**Goods worth:** {fmt_isk(job.value_isk)} ISK")
+    items = item_lines(db, job.live)                 # a few kinds: say what they are
+    if items:
+        lines.append("**Items:** " + " · ".join(items))
     soon = min((c.date_expired for c in job.waiting if c.date_expired), default=None)
     if soon:
         lines.append(f"**First expiry:** {fmt_delta(soon)}")
