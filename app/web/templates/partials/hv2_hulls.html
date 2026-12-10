@@ -1,0 +1,16 @@
+{#- The job's goods packed into hulls, in order: what each hold takes. `H` = board.hull_loads(). -#}
+{% if H.holds %}
+<div class="hv-hullplan">
+  <div class="hv-hullplan-h"><b>{{ H.holds | length }} {{ H.hull }} load{{ 's' if H.holds | length != 1 }}</b>
+    <span class="dim">{{ '{:,.0f}'.format(H.m3) }} m³ · up to {{ '{:,.0f}'.format(H.capacity) }} m³ a hold</span></div>
+  <ol class="hv-hullplan-l">
+    {% for h in H.holds %}
+    <li><span class="hv-hp-n">{{ h.n }}</span>
+      <span class="hv-hp-m num">{{ '{:,.0f}'.format(h.m3) }} m³ <em class="dim">{{ '{:.0f}'.format(100 * h.m3 / h.capacity) if h.capacity else 0 }}%</em></span>
+      <span class="hv-hold-items">{% for name, n in h.lines %}<i>{{ n }} × {{ name }}</i>{% endfor %}{% if h.filler > 1 %}<i class="dim">{{ '+ ' if h.lines }}{{ '{:,.0f}'.format(h.filler) }} m³ small items</i>{% endif %}</span></li>
+    {% endfor %}
+  </ol>
+  {% if H.left > 1 %}<span class="hv-err">{{ '{:,.0f}'.format(H.left) }} m³ doesn't fit any hold (an item bigger than a hold)</span>{% endif %}
+  {% if H.unknown %}<span class="hv-none">{{ H.unknown }} item line{{ 's' if H.unknown != 1 }} with no known volume, left out</span>{% endif %}
+</div>
+{% else %}<span class="ore-empty">No items read yet</span>{% endif %}

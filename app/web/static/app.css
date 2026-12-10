@@ -764,3 +764,9 @@ html body main > .ore-hud { background: color-mix(in srgb, var(--canvas) 80%, tr
 .nav-mini .bg-name.bg-left { left: calc(68px + max(40px, (100vw - 68px - 1320px) / 2 - 26px)); }
 @media (max-width: 900px), print { .bg-name { display: none; } }
 .bg-schem.bg-left .bg-anno text { transform: scaleX(-1); transform-box: fill-box; transform-origin: center; }
+/* Click to copy (ui.js): dotted underline, copy cursor, a short "Copied" flash */
+[data-clip] { cursor: copy; text-decoration: underline dotted rgba(255, 255, 255, .35); text-underline-offset: 4px; position: relative; }
+[data-clip]:hover { text-decoration-color: currentColor; }
+[data-clip]::after { content: "⧉"; font-size: .7em; margin-left: .35em; opacity: .45; text-decoration: none; display: inline-block; }
+[data-clip]:hover::after { opacity: .9; }
+[data-clip].is-copied::after { content: "✓ Copied"; opacity: 1; color: #3ecf8e; font-size: .62em; letter-spacing: .08em; }

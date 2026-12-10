@@ -456,7 +456,7 @@ def test_job_is_named_after_the_requesters_corporation(client, seeded, monkeypat
     assert "Gotime Industries" in client.get("/contracts?kind=bulk").text
     assert "via Gotime 3" in client.get("/contracts?kind=bulk").text
     page = client.get(f"/contracts/bulk/{job.id}").text
-    assert "<h1>Gotime Industries</h1>" in page and "via Gotime 3" in page
+    assert 'data-clip="Gotime Industries">Gotime Industries</span></h1>' in page and "via Gotime 3" in page
 
 
 def test_finished_job_ticks_its_pickups_and_its_page_shows_the_stage(client, seeded):

@@ -8,7 +8,7 @@
 {% set open = job.status not in ('delivered', 'closed') %}
 <div class="ore-hud hv hv-page hv-job">
   <header class="ore-head">
-    <h1>{{ job.title or job.requester }}</h1>
+    <h1><span data-clip="{{ job.title or job.requester }}">{{ job.title or job.requester }}</span></h1>
     <span class="ore-sub">bulk job{% if job.issuer_name != job.requester %} · via {{ job.issuer_name }}{% endif %} · {{ job.first_issued_at | dt }}</span>
     {% include "partials/hv2_nav.html" %}
   </header>
@@ -16,8 +16,7 @@
   <div class="hv-row hv-jobbar">
     <i data-live="stage" class="hv-pill stage-banner stage-{{ s.stage }}{{ ' hv-pill-ok' if s.stage == 'closed' else ' hv-pill-front' }}">{{ STAGES[s.stage] }}</i>
     {% if s.dest_incursion or s.incursion %}<i class="hv-pill hv-pill-incursion">Incursion</i>{% endif %}
-    <span class="hv-code"><span class="k-l">Return contract title</span><b class="num">{{ job.code }}</b><button type="button" class="ore-chip" data-copy="{{ job.code }}">Copy code</button></span>
-    <button type="button" class="ore-chip" data-copy="{{ job.title or job.requester }}">Copy name</button>
+    <span class="hv-code"><span class="k-l">Return contract title</span><b class="num" data-clip="{{ job.code }}">{{ job.code }}</b></span>
     <span class="hv-head-r">{{ sync_now(sync_feeds, "/system/sync-now", csrf, now, back="/contracts/bulk/" ~ job.id, only=["Corp contracts"]) }}
       {% if open %}<a class="ore-preset small hv-go" href="/hauling-v2?job={{ job.id }}">Plan in Command Center</a>{% endif %}
       <a class="ore-preset small" href="/contracts?kind=bulk">Contracts</a></span>
@@ -104,8 +103,13 @@
   <section class="ore-panel" id="items" data-live="items">
     {% set items_text %}{% for ln in ledger if ln.received %}{{ ln.name }} {{ ln.received }}
 {% endfor %}{% endset %}
+    <div data-tabset="hv2.job.items">
     <h2>Items<span class="ore-tag">{{ ledger | length }} types</span></h2>
-    <div class="hv-row"><button type="button" class="ore-chip" data-copy="{{ items_text }}">Copy items</button></div>
+    <div class="hv-row"><div class="hv-seg hv-tabs" data-tabs role="group" aria-label="Items view">
+      <button type="button" data-tab="ledger" aria-pressed="true">Ledger</button><button type="button" data-tab="hulls" aria-pressed="false">Hull loads{{ (' · ' ~ hulls.holds | length) if hulls.holds }}</button></div>
+      <button type="button" class="ore-chip" data-copy="{{ items_text }}">Copy items</button></div>
+    <div data-panel="hulls" hidden>{% with H = hulls %}{% include "partials/hv2_hulls.html" %}{% endwith %}</div>
+    <div data-panel="ledger">
     {% if ledger %}
     <table class="ore-t sortable" data-sort-key="hv2.job.items">
       <thead><tr><th data-sort="text">Item</th><th class="num" data-sort="num">Received</th><th class="num" data-sort="num">Hauled</th><th class="num" data-sort="num">Contracted back</th>
@@ -119,6 +123,8 @@
           <td class="num" data-v="{{ ln.m3 }}">{{ '{:,.0f}'.format(ln.m3) }}</td><td class="num" data-v="{{ ln.value }}">{{ ln.value | isk }}</td></tr>{% endfor %}</tbody>
     </table>
     {% else %}<span class="ore-empty">No items read yet</span>{% endif %}
+    </div>
+    </div>
   </section>
 
   <section class="ore-panel" id="returns" data-live="returns">
