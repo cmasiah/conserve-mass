@@ -172,3 +172,9 @@ a.or-chip b { font: 700 .75rem "JetBrains Mono", monospace; opacity: .8; }
 .or-hist-to { font-weight: 600; overflow-wrap: anywhere; }
 .or-hist-r > span:last-child { text-align: right; }
 @media (max-width: 860px) { .or-hist-h { display: none; } .or-hist-r { grid-template-columns: 24px 1fr auto; } .or-hist-bp, .or-hist-to, .or-hist-nt { grid-column: 2 / -1; } }
+
+/* Status tags (orders, availability): the app's tag, a colored square and the word */
+.or-badge { display: inline-flex; align-items: center; gap: 6px; height: 20px; padding: 0 7px; box-sizing: border-box; font-size: .7rem; letter-spacing: .1em;
+  color: #d4d4d8 !important; border-color: var(--bc, var(--line)) !important; background: rgba(13, 16, 21, .9); }
+.or-badge::before { content: ""; flex: none; width: 7px; height: 7px; background: var(--bc, var(--dim)); }
+.or-badge.ok { --bc: #22c55e; } .or-badge.no { --bc: #ef4444; } .or-badge.wait { --bc: #eab308; } .or-badge.go { --bc: #2dd4bf; }

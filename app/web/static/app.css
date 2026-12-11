@@ -796,3 +796,14 @@ html body main > .ore-hud { background: color-mix(in srgb, var(--canvas) 80%, tr
 .ui-saving { color: var(--steel, #8b969d); }
 .ui-saved { color: var(--green, #4fbf8b); }
 .ui-unsaved { color: var(--red, #e06060); }
+
+/* The status tag, the same everywhere: a flat 2px-cornered tag, a colored square and the word in
+   small caps. Attention, Warn, Low outlined; Out filled. Not a control: no pointer, no hover. */
+.cm-tag { display: inline-flex; align-items: center; gap: 5px; height: 18px; padding: 0 6px; box-sizing: border-box;
+  font: 600 10px/1 "Rajdhani", system-ui, sans-serif; letter-spacing: .1em; text-transform: uppercase; white-space: nowrap;
+  color: #d4d4d8; background: rgba(13, 16, 21, .92); border: 1px solid var(--cm-c, #71717a); border-radius: 2px;
+  cursor: default; pointer-events: none; }
+.cm-tag .cm-sq { flex: none; width: 7px; height: 7px; background: var(--cm-c, #71717a); }
+.cm-tag.lv-1 { --cm-c: #eab308; } .cm-tag.lv-2 { --cm-c: #f97316; } .cm-tag.lv-3 { --cm-c: #ef4444; }
+.cm-tag.lv-out { --cm-c: #b91c1c; background: #b91c1c; border-color: #b91c1c; color: #fff; }
+.cm-tag.lv-out .cm-sq { background: #fff; }

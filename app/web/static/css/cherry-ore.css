@@ -463,3 +463,10 @@
 .ftip.ftip-card { max-width: 300px; padding: 8px 11px; border-radius: 2px; text-align: left; text-transform: none; letter-spacing: 0;
   font: 400 12px/1.35 system-ui, sans-serif; color: var(--bone, #e6e6e6); background: #0d1015;
   border: 1px solid rgba(148, 163, 184, .28); border-left: 2px solid var(--amber, #e8a33c) !important; box-shadow: 0 10px 28px rgba(0, 0, 0, .55); }
+/* Tile status: the shared tag, undoing the old circles and colored words */
+.ore-hud .ch-tile .ch-flag.cm-tag { width: auto; border-radius: 2px; font-size: 10px; line-height: 1; letter-spacing: .1em; color: #d4d4d8; height: 18px; }
+.ore-hud .ch-tile .ch-flag.cm-tag.lv-out { color: #fff; }
+.ore-hud .ch-wrap:not([data-size="compact"]):not([data-size="squish"]) .ch-tile .ch-flag.cm-tag { top: calc(.45rem + 96px + 1px); line-height: 1; }
+.ore-hud .ch-wrap:not([data-size="compact"]):not([data-size="squish"]) .ch-tile img { margin-bottom: 1.45rem; }
+.ore-hud .ch-wrap[data-size="compact"] .ch-tile:has(.cm-tag) { padding-bottom: 24px; }
+.ore-hud .ch-wrap[data-size="compact"] .ch-tile .ch-flag.cm-tag { height: 16px; font-size: 9px; bottom: 5px; }
