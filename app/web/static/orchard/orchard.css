@@ -133,3 +133,19 @@ a { color: var(--teal); }
 .or-main .or-chips { margin-bottom: 1rem; }
 a.or-chip { text-decoration: none; display: inline-flex; gap: .35rem; align-items: center; }
 a.or-chip b { font: 700 .75rem "JetBrains Mono", monospace; opacity: .8; }
+
+/* The catalogue's bar: chips, Available only, search and Bulk request on one line */
+.or-main .or-bar .or-chips { margin-bottom: 0; }
+.or-bar { flex-wrap: nowrap; }
+.or-bar .or-only { white-space: nowrap; }
+.or-bar .or-btn { white-space: nowrap; }
+@media (max-width: 1080px) { .or-bar { flex-wrap: wrap; } }
+/* Fixed columns, sized for the widest category, so changing a filter moves nothing */
+.or-list { table-layout: fixed; }
+.or-list col.c-ic { width: 56px; } .or-list col.c-ct { width: 210px; } .or-list col.c-st { width: 150px; }
+.or-list col.c-sk { width: 80px; } .or-list col.c-rn { width: 190px; } .or-list col.c-ad { width: 80px; }
+.or-list .nm, .or-list .ct { overflow: hidden; text-overflow: ellipsis; }
+@media (max-width: 720px) { .or-list col.c-ct { width: 0; } }
+/* Stock in the officers' color numbers: yellow, orange, red, and 0 */
+.or-list .or-sk.b1 { color: #f5c518; } .or-list .or-sk.b2 { color: #f97316; } .or-list .or-sk.b3 { color: #fb7185; }
+.or-list .or-sk.out { color: #ef4444; }

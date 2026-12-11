@@ -241,7 +241,7 @@ def test_officers_get_the_stock_page_and_mark_a_blueprint_unavailable(portal, cl
     r = portal.post("/order", json={"csrf": csrf, "lines": [{"id": 9001, "runs": 400}]})
     assert r.status_code == 400 and "Not available" in r.json()["error"]
     assert "MARKED UNAVAILABLE" in portal.get("/stock/report.txt").text and "Mate One" in cherry.report(db)
-    assert re.search(r"<b>Genetic Lock Preserver</b> <span class=\"ch-neg\">unavailable", portal.get("/stock").text)   # History › Admin
+    assert re.search(r'<b>Genetic Lock Preserver</b> <i class="ch-neg">unavailable', portal.get("/stock").text)   # History › Admin
     # you, on the Cherry page: the same mark, and you can lift it
     admin = client.get("/cherry").text
     assert 'aria-pressed="true"' in admin and "Mate One" in admin
@@ -399,11 +399,21 @@ def test_the_eye_hides_a_blueprint_or_a_whole_category_from_members(portal, clie
     assert portal.post("/stock/settings", data=form, follow_redirects=False).status_code == 303
     db.expire_all()
     assert cherry.thresholds(db) == {"parts": [30, 20, 10], "hulls": [6, 4, 2]} and cherry.cats(db) == before
+    top = orchard.admin_log(db)[:2]                                        # logged under History > Admin, with who
+    assert {e["name"] for e in top} == {"Parts colors", "Hulls colors"} and all(e["by"] == "Mate One" for e in top)
+    assert any(e["action"].endswith("→ 30 / 20 / 10") for e in top)
+    portal.post("/stock/settings", data=form)                              # the same numbers again: nothing new
+    db.expire_all()
+    assert sum(1 for e in orchard.admin_log(db) if e["name"].endswith(" colors")) == 2
     portal.post("/stock/settings", data={**form, "csrf": "wrong", "th_parts_y": "99"})
     db.expire_all()
     assert cherry.thresholds(db)["parts"][0] == 30
     mine = client.get("/cherry").text
     assert "Hide Advanced Hulls" in mine and 'action="/cherry/settings"' in mine and 'name="cat_name"' in mine
+    assert "This browser remembers your choice." in mine
+    # the members' list: fixed columns, and stock in the color numbers
+    shop = portal.get("/").text
+    assert '<col class="c-ct">' in shop and 'class="num or-sk b' in shop
 
 
 def test_advanced_components_take_the_games_runs_per_copy(portal, db, monkeypatch):

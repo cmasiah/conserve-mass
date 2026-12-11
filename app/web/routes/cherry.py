@@ -119,7 +119,9 @@ async def remove_box(request: Request, db: Session = Depends(get_db)):
 async def settings(request: Request, db: Session = Depends(get_db)):
     form = await request.form()
     require_csrf(request, str(form.get("csrf", "")))
+    before = svc.thresholds(db)
     svc.save_settings(db, form)
+    orchard.log_thresholds(db, before, svc.thresholds(db), (request.session.get("user") or {}).get("name") or "Admin")
     db.commit()
     flash(request, "Saved.")
     return RedirectResponse("/cherry", status_code=303)
