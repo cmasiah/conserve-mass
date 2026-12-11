@@ -81,7 +81,7 @@
         <label class="ore-f ore-f-wide"><span>Pickups · system m³</span><textarea name="pickups" id="hv-pickups" rows="4" placeholder="B-DBYQ 320k&#10;LJ-TZW 150k" required>{{ form.pickups }}</textarea></label>
         <label class="ore-f"><span>Hub</span><select name="to" id="hv-to">{% for h in settings.hubs %}<option {{ 'selected' if form.to == h }}>{{ h }}</option>{% endfor %}</select></label>
         {% elif form.kind == 'items' %}
-        <label class="ore-f ore-f-wide"><span>Items</span><textarea name="items" rows="5" placeholder="Paste items, or a Janice link" required>{{ form.items }}</textarea></label>
+        <label class="ore-f ore-f-wide"><span>Items</span><textarea name="items" rows="5" placeholder="Paste items, or a Janice link" required>{{ form['items'] }}</textarea></label>
         <label class="ore-f"><span>Pickup systems</span><input name="frm" id="hv-frm" value="{{ form.frm }}" placeholder="Click the map, or type" autocomplete="off" required></label>
         <label class="ore-f"><span>Deliver to</span><input name="to" id="hv-to" value="{{ form.to }}" list="hv-systems" autocomplete="off" required></label>
         {% else %}
@@ -149,7 +149,7 @@
         <div class="hv-menu" hidden>
           <b class="hv-menu-name"></b>
           <button type="button" data-act="from">Set pickup</button>
-          <button type="button" data-act="addpick">+ Addl pickup system</button>
+          <button type="button" data-act="addpick">+Addl Pickup</button>
           <button type="button" data-act="to">Set drop-off</button>
           <button type="button" data-act="jam">Mark jammed</button>
           <button type="button" data-act="clear">Clear jammed</button>

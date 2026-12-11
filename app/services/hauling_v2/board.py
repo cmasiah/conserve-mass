@@ -694,7 +694,8 @@ def read_items(db: Session, text: str) -> dict:
         else:
             unpriced += 1
     return {"m3": m3, "value": value, "lines": len(items), "unknown": unknown, "unpriced": unpriced,
-            "janice": link.group(0) if link and len((orig or "").strip().split()) == 1 else ""}
+            "janice": link.group(0) if link and len((orig or "").strip().split()) == 1 else "",
+            "text": text if link and len((orig or "").strip().split()) == 1 else ""}
 
 
 def read_pickups(text: str) -> tuple[list[tuple[str, float]], list[str]]:

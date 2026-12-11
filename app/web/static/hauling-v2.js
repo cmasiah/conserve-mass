@@ -272,7 +272,7 @@
     return best;
   }
   // Simulating: a click on a system fills the form. Courier and Items: pickup first, then the
-  // drop-off, then each in turn (Items: a pickup click replaces the list; "+ Addl pickup system"
+  // drop-off, then each in turn (Items: a pickup click replaces the list; "+Addl Pickup"
   // on the right-click menu adds to it). Bulk: each click adds a pickup line, ready for its m³.
   const simForm = () => root.querySelector('.hv-simform');
   const simKind = () => { const f = simForm(); return f ? (f.elements.kind || {}).value || '' : ''; };

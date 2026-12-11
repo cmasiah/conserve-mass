@@ -458,6 +458,8 @@ def test_bulk_and_item_quotes_price_as_the_chosen_customer(client, center, monke
     page = client.get("/hauling-v2?mode=quote&kind=bulk").text
     assert 'name="tier"' in page and "hv-kind-old" in page and 'data-act="addpick"' in page
     assert "Paste items, or a Janice link" in client.get("/hauling-v2?mode=quote&kind=items").text
+    kept = client.get("/hauling-v2", params={"mode": "quote", "kind": "items", "items": "Tritanium\t5"}).text
+    assert ">Tritanium\t5</textarea>" in kept and "built-in method" not in kept      # the paste, not gibberish
 
 
 def test_a_janice_link_reads_as_its_items(client, center, monkeypatch):
@@ -470,6 +472,9 @@ def test_a_janice_link_reads_as_its_items(client, center, monkeypatch):
     monkeypatch.setattr(prices, "janice_appraisal", lambda code, key=None: asked.append(code) or "Tritanium\t1000000")
     items = board.read_items(db, "https://janice.e-351.com/a/AbC123")
     assert asked == ["AbC123"] and items["m3"] == 10_000 and items["janice"].endswith("/a/AbC123")
+    page = client.get("/hauling-v2", params={"mode": "quote", "kind": "items", "frm": "A", "to": "C-N4OD",
+                                             "items": "https://janice.e-351.com/a/AbC123"}).text
+    assert ">Tritanium\t1000000</textarea>" in page                   # the link swapped for its items
     def boom(code, key=None):
         raise ValueError("Janice links need the Janice API key (Setup › Pricing)")
     monkeypatch.setattr(prices, "janice_appraisal", boom)

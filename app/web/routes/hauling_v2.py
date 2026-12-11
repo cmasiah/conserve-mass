@@ -110,6 +110,8 @@ def _sim_ctx(db: Session, request: Request, s: pricing.Settings) -> dict:
     elif kind == "items":
         if form["items"].strip():
             ctx["items"] = items = board.read_items(db, form["items"])
+            if items.get("text"):
+                form["items"] = items["text"]          # a Janice link: the box now holds its items
             names = [n.strip() for n in form["frm"].replace(";", ",").replace("\n", ",").split(",") if n.strip()]
             if names and form["to"] and items["m3"] > 0:
                 if len(names) == 1 and items["m3"] <= s.courier_max_m3:
