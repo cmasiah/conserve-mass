@@ -1,7 +1,7 @@
-"""The Orchard: Cherry Orchard for corp mates. A shop-like page (catalogue, cart, orders) on
+"""The Orchard: Cherry Orchard for corp mates. A shop-like page (catalog, cart, orders) on
 its own port, signed in to with EVE SSO (no scopes), open only to the home corporation.
 
-Roles: member (catalogue, cart, own orders), officer (set by the admin; sees stock numbers).
+Roles: member (catalog, cart, own orders), officer (set by the admin; sees stock numbers).
 Runs always round UP to whole blueprint copies (rules are in Cherry settings)."""
 from __future__ import annotations
 
@@ -97,7 +97,7 @@ def round_up(n: int, step: int, exact_under: int = 0) -> int:
     return int(math.ceil(n / step) * step)
 
 
-# ------------------------------------------------------------------ the catalogue
+# ------------------------------------------------------------------ the catalog
 
 def show_stock(db: Session) -> bool:
     return bool(cherry._get(db, SHOW_STOCK_KEY, False))
@@ -270,7 +270,7 @@ def visibility(db: Session, hulls: list[dict], groups: list[dict]) -> dict:
     return {"cats": cats, "tiles": items}
 
 
-def catalogue(db: Session, shop: bool = False) -> list[dict]:
+def catalog(db: Session, shop: bool = False) -> list[dict]:
     """Every blueprint the Orchard lists: {id, name, icon, variant, preset, category, stock,
     available, step, exact}. id is the blueprint's type id.
 
@@ -327,7 +327,7 @@ def _norm(name: str) -> str:
 def parse_bulk(db: Session, text: str) -> tuple[list[dict], list[str]]:
     """'Name<tab or spaces>Quantity' lines -> ([{id, name, asked, runs, available}], [lines not
     understood]). The same item on several lines adds up before rounding."""
-    by_name = {_norm(it["name"]): it for it in catalogue(db, shop=True)}
+    by_name = {_norm(it["name"]): it for it in catalog(db, shop=True)}
     asked: dict[int, int] = {}
     unknown = []
     for raw in (text or "").splitlines()[:MAX_LINES * 2]:
@@ -360,7 +360,7 @@ def place_order(db: Session, member: OrchardMember, wanted: list[dict], note: st
                 contract_to: str = "", contract_to_id: int | None = None) -> OrchardOrder:
     """wanted: [{id, runs}]. Rounded again here (never trust the page); unavailable or unknown
     items are refused."""
-    items = {it["id"]: it for it in catalogue(db, shop=True)}
+    items = {it["id"]: it for it in catalog(db, shop=True)}
     total: dict[int, int] = {}
     for w in wanted[:MAX_LINES]:
         try:
@@ -368,7 +368,7 @@ def place_order(db: Session, member: OrchardMember, wanted: list[dict], note: st
         except (TypeError, ValueError):
             raise OrchardError("That order couldn't be read.") from None
         if tid not in items or n <= 0:
-            raise OrchardError("Something in the cart isn't in the catalogue any more.")
+            raise OrchardError("Something in the cart isn't in the catalog any more.")
         total[tid] = total.get(tid, 0) + n
     if not total:
         raise OrchardError("The cart is empty.")

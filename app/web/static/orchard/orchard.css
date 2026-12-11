@@ -35,7 +35,7 @@ a { color: var(--teal); }
 .or-btn.or-go:hover:not(:disabled) { background: var(--cherry-hi); color: #fff; }
 .or-btn.or-quiet { background: none; color: var(--dim); }
 
-/* catalogue */
+/* catalog */
 .or-main { position: relative; z-index: 1; max-width: 1180px; margin: 0 auto; padding: 1.1rem 1.2rem 4rem; }
 .or-h1 { margin: .2rem 0 1rem; color: var(--teal); }
 .or-bar { display: flex; flex-wrap: wrap; align-items: center; gap: .7rem; margin-bottom: .9rem; }
@@ -134,7 +134,7 @@ a { color: var(--teal); }
 a.or-chip { text-decoration: none; display: inline-flex; gap: .35rem; align-items: center; }
 a.or-chip b { font: 700 .75rem "JetBrains Mono", monospace; opacity: .8; }
 
-/* The catalogue's bar: chips, Available only, search and Bulk request on one line */
+/* The catalog's bar: chips, Available only, search and Bulk request on one line */
 .or-main .or-bar .or-chips { margin-bottom: 0; }
 .or-bar { flex-wrap: nowrap; }
 .or-bar .or-only { white-space: nowrap; }

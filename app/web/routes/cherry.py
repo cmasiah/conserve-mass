@@ -65,7 +65,7 @@ def page(request: Request, tab: str = "overview", q: str = "", db: Session = Dep
                   chars=list(db.scalars(select(Character).order_by(Character.name))),
                   requests=orchard.requests(db) if tab == "overview" else [], n_requests=orchard.pending_count(db),
                   n_users=len(orchard.members(db)),
-                  orchard_corp=orchard.corp(db), orchard_stock_of={it["id"]: it["stock"] for it in orchard.catalogue(db)} if tab == "overview" and orchard.pending_count(db) else {})
+                  orchard_corp=orchard.corp(db), orchard_stock_of={it["id"]: it["stock"] for it in orchard.catalog(db)} if tab == "overview" and orchard.pending_count(db) else {})
 
 
 @router.post("/boxes")

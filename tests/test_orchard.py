@@ -1,4 +1,4 @@
-"""The Orchard: the corp-facing Cherry Orchard on its own port (sign-in, catalogue, cart
+"""The Orchard: the corp-facing Cherry Orchard on its own port (sign-in, catalog, cart
 orders, rounding to whole copies) and its Requests section on the Cherry page."""
 import pytest
 from fastapi.testclient import TestClient
@@ -303,8 +303,8 @@ def test_the_shop_hides_advanced_hulls_and_puts_unavailable_last(portal, db, mon
     box.items = [CherryItem(type_id=7002, quantity=1, kind="bpc"), CherryItem(type_id=7006, quantity=2, kind="bpc")]
     db.add(box)
     db.commit()
-    full = {it["name"]: it for it in orchard.catalogue(db)}
-    shop = orchard.catalogue(db, shop=True)
+    full = {it["name"]: it for it in orchard.catalog(db)}
+    shop = orchard.catalog(db, shop=True)
     assert "Avatar" in full and "Avatar" not in [it["name"] for it in shop]          # held, but advanced
     assert "Naglfar" in [it["name"] for it in shop]                                  # a standard hull with none: listed, unavailable
     flags = [it["available"] for it in shop]
@@ -337,7 +337,7 @@ def test_the_eye_hides_a_blueprint_or_a_whole_category_from_members(portal, clie
     assert labels[9050] == cherry.OTHER
     vis = orchard.visibility(db, hulls, groups)
     assert vis["cats"]["part:" + cherry.OTHER] is True and vis["tiles"][9001] is False          # Other parts: hidden to start
-    names = lambda: [it["name"] for it in orchard.catalogue(db, shop=True)]    # noqa: E731
+    names = lambda: [it["name"] for it in orchard.catalog(db, shop=True)]    # noqa: E731
     assert "Random Widget" not in names() and "Genetic Lock Preserver" in names()
     _sign_in(portal, monkeypatch)
     csrf = re.search(r'data-csrf="([^"]+)"', portal.get("/").text).group(1)
@@ -426,7 +426,7 @@ def test_advanced_components_take_the_games_runs_per_copy(portal, db, monkeypatc
                 SdeBlueprint(blueprint_type_id=9004, max_runs=999)])
     orchard.save_rules(db, "Genetic = 200\nNeurolink = 20")              # keywords that would have caught them
     db.commit()
-    cat = {it["id"]: it for it in orchard.catalogue(db)}
+    cat = {it["id"]: it for it in orchard.catalog(db)}
     assert cat[9001]["preset"] == orchard.ADV and (cat[9001]["step"], cat[9002]["step"]) == (800, 400)
     assert cat[9003]["step"] == 40                                        # the game data has nothing for it: the old default
     assert cat[9004]["preset"] != orchard.ADV and cat[9004]["step"] != 999   # not an advanced component: untouched
