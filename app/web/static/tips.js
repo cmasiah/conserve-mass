@@ -36,6 +36,8 @@
     into(label, hostOf(t));
     labelFor = t;
     label.textContent = text;
+    // On the Cherry pages every hover wears the same card as the tiles' (Slots style).
+    label.classList.toggle('ftip-card', !!t.closest('.ore-hud'));
     const acc = getComputedStyle(t).getPropertyValue('--accent').trim() || getComputedStyle(t).getPropertyValue('--amber').trim();
     label.style.borderLeftColor = acc || '';
     label.classList.add('on');

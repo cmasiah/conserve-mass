@@ -39,8 +39,8 @@
     History, Report and Export sit beside the title. -#}
 {% macro tools() %}
   {% if tab == 'overview' %}<button type="button" class="ore-preset small" data-dock="cherry-hist">Recent history <span class="ch-n">{{ history | length }}</span></button>{% endif %}
-  <button type="button" class="ore-preset small" id="rep-open" data-tip="A stock report to paste into Discord">Report</button>
-  <a class="ore-preset small" href="{{ R }}/export.txt" data-tip="Every container as text, a backup you can paste back">Export</a>
+  <button type="button" class="ore-preset small" id="rep-open">Report</button>
+  <a class="ore-preset small" href="{{ R }}/export.txt">Export</a>
 {% endmacro %}
 <header class="ore-head{{ ' ch-head-tools' if not ADMIN }}">
   <h1>Cherry Orchard</h1><span class="ore-sub">Blueprint Dispensary</span>
@@ -48,9 +48,9 @@
 </header>
 {% if ADMIN %}<div class="ch-bar-top">
   <a href="{{ R }}" class="ore-preset {{ 'active' if tab == 'overview' }}">Overview{% if low %}<span class="ch-n">{{ low | length }}</span>{% endif %}</a>
-  <a href="/cherry?tab=requests" class="ore-preset {{ 'active' if tab == 'requests' }}" data-tip="Blueprint orders from the Orchard">Requests{% if n_requests %}<span class="ch-n">{{ n_requests }}</span>{% endif %}</a>
+  <a href="/cherry?tab=requests" class="ore-preset {{ 'active' if tab == 'requests' }}">Requests{% if n_requests %}<span class="ch-n">{{ n_requests }}</span>{% endif %}</a>
   <a href="/cherry?tab=containers" class="ore-preset {{ 'active' if tab == 'containers' }}">Containers<span class="ch-n">{{ boxes | length }}</span></a>
-  <a href="/cherry?tab=users" class="ore-preset {{ 'active' if tab == 'users' }}" data-tip="Who has signed in to the Orchard page, their roles, and its settings">Orchard Users<span class="ch-n">{{ n_users | default(0) }}</span></a>
+  <a href="/cherry?tab=users" class="ore-preset {{ 'active' if tab == 'users' }}">Orchard Users<span class="ch-n">{{ n_users | default(0) }}</span></a>
   <span class="spacer"></span>
   {{ tools() }}
 </div>{% endif %}
@@ -84,10 +84,11 @@
         <td class="ch-when" data-v="{{ o.created_at.timestamp() }}">{{ o.created_at | delta(now) }}</td>
         <td class="ch-req-bp">{% for ln in o.lines %}<span class="ch-req-l" data-clip="{{ ln.name }}">{{ ln.copies }} BPC {{ ln.name }} <i>{{ '{:,}'.format(ln.runs) }} runs</i>{% if o.status == 'pending' and ln.type_id in orchard_stock_of and orchard_stock_of[ln.type_id] < ln.copies %} <b class="warn">only {{ orchard_stock_of[ln.type_id] }} in stock</b>{% endif %}</span>{% endfor %}</td>
         <td class="ch-req-nt">{% if o.note %}<span class="ch-req-note">“{{ o.note }}”</span>{% endif %}{% if o.reply %}<span class="ch-req-note ch-req-re">↳ {{ o.reply }}</span>{% endif %}{% if o.status in ('pending', 'contracted') %}<input name="reply" form="rq-{{ o.id }}" class="ch-req-in" placeholder="Reply (optional)" aria-label="Reply to {{ o.name }}" autocomplete="off">{% endif %}{% if o.contract_id %}<span class="ch-req-note">contract {{ o.contract_id }}</span>{% endif %}</td>
-        <td data-v="{{ ST.get(o.status, 9) }}" class="ch-req-act"><span class="ch-req-st {{ o.status }}">{{ o.status }}</span><form method="post" action="/cherry/requests/{{ o.id }}" class="ch-req-f" id="rq-{{ o.id }}"><input type="hidden" name="csrf" value="{{ csrf }}">
-          {% if o.status == 'pending' %}<button class="ore-preset small" name="status" value="contracted">Contracted</button>{% endif %}
-          {% if o.status in ('pending', 'contracted') %}<button class="ore-preset small" name="status" value="delivered">Delivered</button><button class="ore-preset small" name="status" value="declined">Decline</button>{% endif %}
-          {% if o.status != 'pending' %}<button class="ore-preset small" name="status" value="pending">Reopen</button>{% endif %}</form></td></tr>
+        <td data-v="{{ ST.get(o.status, 9) }}" class="ch-req-act"><form method="post" action="/cherry/requests/{{ o.id }}" class="ch-req-f" id="rq-{{ o.id }}"><input type="hidden" name="csrf" value="{{ csrf }}">
+          <span class="ch-req-st {{ o.status }}">{{ o.status }}</span>
+          {#- Contracted and Delivered follow the contracts on their own; only a decline is yours. -#}
+          {% if o.status in ('pending', 'contracted') %}<button class="ch-req-x" name="status" value="declined" aria-label="Decline order {{ o.id }}" data-tip="Decline">✕</button>
+          {% elif o.status == 'declined' %}<button class="ch-req-x" name="status" value="pending" aria-label="Reopen order {{ o.id }}" data-tip="Reopen">↺</button>{% endif %}</form></td></tr>
     {% endfor %}</tbody>
   </table>{% endif %}
 </section>
