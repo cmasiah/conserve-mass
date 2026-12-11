@@ -18,7 +18,7 @@ log = logging.getLogger(__name__)
 COLORS = {
     "new_contract": 0x2ECC71, "expiring": 0xF1C40F, "delivery_due": 0xE67E22,
     "status_failed": 0xE74C3C, "status_cancelled": 0x95A5A6, "status_deleted": 0x95A5A6,
-    "status_rejected": 0x95A5A6, "status_finished": 0x3498DB, "status_accepted": 0x9B59B6,
+    "status_rejected": 0x95A5A6, "status_finished": 0x3498DB, "status_accepted": 0x22C55E,
     "token_invalid": 0xE74C3C, "char_accepted": 0xF5B43C, "char_expiring": 0xF1C40F,
     "inbox_contract": 0x5DADE2, "jf_fuel_low": 0xE67E22, "industry_job_ready": 0x1ABC9C,
     "research_job_ready": 0x48C9B0, "slots_idle": 0x7F8C8D, "stock_low": 0xE67E22,

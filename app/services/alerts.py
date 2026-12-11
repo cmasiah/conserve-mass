@@ -34,6 +34,7 @@ class Alert:
     body: str = ""
     path: str = "/"
     line: str | None = None
+    group: str | None = None      # alerts of one group that fire together go out as ONE message
 
 
 def _fmt_left(td: timedelta) -> str:
@@ -112,10 +113,9 @@ def pi_alerts(db: Session, now) -> list[Alert]:
         hours = int(PI_WARN.total_seconds() // 3600)
         head = (f"{n} planet{'s' if n != 1 else ''} stopped" if stopped == n else
                 f"{n} planet{'s' if n != 1 else ''} ending within {hours}h" + (f" ({stopped} already stopped)" if stopped else ""))
-        lines = [f"• {w}: {'stopped' if e <= now else 'ends in ' + _fmt_left(e - now)}" for e, w in planets]
+        # One line per character, never one per planet: the Planets page has the detail.
         out.append(Alert(f"pi:{cid}:{first:%Y%m%d%H}", "pi_extractor", f"🪐 {who}: {head}",
-                         "\n".join(lines), "/industry/pi",
-                         f"{who}: {head}, first {'stopped' if first <= now else 'in ' + _fmt_left(first - now)}"))
+                         "", "/industry/pi", f"**{who}**: {head}", group="pi"))
     return out
 
 
@@ -180,6 +180,9 @@ def undercut_alerts(db: Session) -> list[Alert]:
     return out
 
 
+GROUP_TITLES = {"pi": "🪐 PI extractors need a restart"}
+
+
 def collect(db: Session, now) -> list[Alert]:
     out: list[Alert] = []
     for fn, args in ((skill_queue_alerts, (db, now)), (slot_alerts, (db,)), (pi_alerts, (db, now)),
@@ -199,12 +202,24 @@ def queue_alerts(db: Session) -> int:
     current = {a.key: a for a in collect(db, now)}
     base = get_settings().base_url
     sent = 0
-    for key, a in current.items():
-        if key in armed:
+    fresh = [(key, a) for key, a in current.items() if key not in armed]
+    grouped: dict[str, list[Alert]] = {}
+    for key, a in fresh:
+        if a.group:
+            grouped.setdefault(a.group, []).append(a)
             continue
         if enqueue(db, ref=f"{key}@{now.isoformat()}", kind=a.kind, title=a.title,
                    body=a.body, url=f"{base}{a.path}", line=a.line):
             sent += 1
+    for group, items in grouped.items():
+        # Everything new in a group is one message: its title, then a line for each.
+        one = items[0]
+        title, body = (one.title, one.body) if len(items) == 1 else (
+            GROUP_TITLES.get(group, one.title), "\n".join(f"• {a.line or a.title}" for a in items))
+        if enqueue(db, ref=f"{group}@{now.isoformat()}", kind=one.kind, title=title, body=body,
+                   url=f"{base}{one.path}", line=one.line if len(items) == 1 else title):
+            sent += 1
+    for key, _a in fresh:
         armed[key] = now.isoformat()
     for key in [k for k in armed if k not in current]:
         del armed[key]
