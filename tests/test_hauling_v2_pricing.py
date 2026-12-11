@@ -286,3 +286,16 @@ def test_cherry_bulk_between_home_and_a_hub_is_the_hub_price_per_load():
     formula = [ld for ld in mix.loads if not ld["hub"]]
     assert mix.target == 50_000_000 + formula[0]["price"] * (1 + s.bulk_handling)
     assert pr.explain(q)["rows"][0]["label"] == "Hub price"
+
+
+def test_collateral_fee_shows_its_rate_and_cherry_hub_runs_are_free_to_10b():
+    """The fee's terms go out with the quote; Cherry's flat home <-> hub runs carry 10b free."""
+    s = p.Settings()
+    q = lambda frm, to, coll, tier: p.courier_quote(p.Route(frm, to, 5.0), 300_000, 0.0, collateral=coll, tier=tier, s=s)  # noqa: E731
+    out = q(s.home, "Jita", 10_000_000_000, p.TIER_INITIATIVE)
+    assert out.collateral_fee == 25_000_000 and out.collateral_note == "0.5% above 5b" and not out.cherry_rate
+    ch = q(s.home, "L-A5XP", 10_000_000_000, p.TIER_CHERRY)
+    assert ch.cherry_rate and ch.collateral_fee == 0 and ch.collateral_note == "free up to 10b"
+    ch = q("L-A5XP", s.home, 12_000_000_000, p.TIER_CHERRY)
+    assert ch.collateral_fee == 10_000_000 and ch.collateral_note == "0.5% above 10b"
+    assert p.short_isk(2_500_000_000) == "2.5b" and p.short_isk(750_000_000) == "750m"

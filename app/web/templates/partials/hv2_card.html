@@ -33,13 +33,14 @@
 {% if card.strip %}{% set q = card.strip %}
 <section class="hv-quote">
   <div class="hv-price"><span class="k-l">{{ 'Paid' if q.paid else 'Quote' }}</span><span class="k-v" data-clip="{{ '{:.0f}'.format(q.paid or q.you) }}">{{ '{:,.0f}'.format(q.paid or q.you) }}</span><span class="hv-per num">{{ (q.paid_m3 or q.you_m3) | per_m3 }}</span>
-    <span class="hv-pills"><i class="hv-pill hv-pill-rule">{{ RULES.get(q.rule, q.rule) }}</i>{% for f in q.flags %}<i class="hv-pill hv-pill-cap">{{ f | replace('_', ' ') }}</i>{% endfor %}</span></div>
+    <span class="hv-pills">{% if q.cherry_rate %}<i class="hv-pill hv-pill-cherry">Cherry flat rate</i>{% else %}<i class="hv-pill hv-pill-rule">{{ RULES.get(q.rule, q.rule) }}</i>{% endif %}{% for f in q.flags %}<i class="hv-pill hv-pill-cap">{{ f | replace('_', ' ') }}</i>{% endfor %}</span></div>
   <dl class="hv-strip3">
     <div><dt>You</dt><dd class="num"><span data-clip="{{ '{:.0f}'.format(q.you) }}">{{ q.you | isk }}</span>{% if q.paid %} <b class="{{ 'neg' if q.vs_quote < 0 else 'pos' }}">{{ pct(q.vs_quote) }}</b>{% endif %}<em class="per">{{ q.you_m3 | per_m3 }}</em></dd></div>
     {% if q.rule != 'local' %}<div><dt>Competitor · {{ q.competitor_source }}</dt><dd class="num">{{ q.competitor | isk }} <b class="dim">{{ pct(q.vs_competitor) }}</b><em class="per">{{ q.competitor_m3 | per_m3 }}</em></dd></div>
     <div><dt>Rate card</dt><dd class="num">{{ q.rate_card | isk }} <b class="dim">{{ pct(q.vs_rate_card) }}</b><em class="per">{{ q.rate_card_m3 | per_m3 }}</em></dd></div>
     <div><dt>Fuel</dt><dd class="num">{{ q.fuel | isk }}<em class="per">{{ q.fuel_m3 | per_m3 }}</em></dd></div>{% endif %}
     {% if card.booked %}<div><dt>Fuel booked</dt><dd class="num">{{ card.booked | isk }}</dd></div>{% endif %}
+    {% if q.collateral_note %}<div><dt>Collateral fee · {{ q.collateral_note }}</dt><dd class="num">{{ q.collateral_fee | isk }}</dd></div>{% endif %}
     <div><dt>Profit</dt><dd class="num {{ 'pos' if q.profit >= 0 else 'neg' }}">{{ q.profit | isk }}</dd></div>
   </dl>
 </section>

@@ -515,7 +515,8 @@ def _strip(quote: pricing.Quote, paid: float | None = None) -> dict:
             "profit": (paid if paid else quote.total) - quote.fuel, "rule": quote.rule,
             "paid": paid, "vs_quote": (paid / quote.total - 1) if paid and quote.total else None,
             "flags": list(quote.flags), "refusal": pricing.refusal_text(quote.refusal) if quote.refusal else "", "loads": len(quote.loads) or 1,
-            "load_class": quote.load_class, "m3": quote.m3,
+            "load_class": quote.load_class, "m3": quote.m3, "collateral_fee": quote.collateral_fee,
+            "collateral_note": quote.collateral_note, "cherry_rate": quote.cherry_rate,
             "you_m3": _per_m3(quote.total, quote.m3), "competitor_m3": _per_m3(quote.competitor, quote.m3),
             "paid_m3": _per_m3(paid, quote.m3), "rate_card_m3": _per_m3(quote.rate_card, quote.m3),
             "fuel_m3": _per_m3(quote.fuel, quote.m3), "why": pricing.explain(quote)}
@@ -752,9 +753,9 @@ def discord_line(label: str, quote: pricing.Quote) -> str:
     """The quote as one message to paste to a customer: the route, the price, nothing private."""
     if quote.refusal:
         return f"{label}: {pricing.refusal_text(quote.refusal)}"
-    line = f"**{label}**\nPrice: **{quote.price:,.0f} ISK**"
+    line = f"**{label}**" + (" · 🍒 Cherry flat rate" if quote.cherry_rate else "") + f"\nPrice: **{quote.price:,.0f} ISK**"
     if quote.collateral_fee:
-        line += f" + {quote.collateral_fee:,.0f} ISK collateral fee = **{quote.total:,.0f} ISK**"
+        line += f" + {quote.collateral_fee:,.0f} ISK collateral fee ({quote.collateral_note}) = **{quote.total:,.0f} ISK**"
     return line
 
 
