@@ -558,6 +558,17 @@ def test_stockpile_and_running_jobs_cover_part_of_the_build(client, seeded, monk
     assert 'name="use_jobs" value="0" class="toggle jobs-toggle on" aria-pressed="true"' in page
     assert "st-bub st-build" in page and "build " in page and "have-of" in page
     assert 'type="checkbox" name="use_jobs"' not in page
+    # The Product Tree: the plates read 3 in stock and +2 building, never ticked off while jobs run;
+    # the hull at the top fills as its parts are sourced and built.
+    from app.web.routes.manufacturing import _finals, _tree
+    data = mfg.project_data(mfg.draft(seeded))
+    f = _finals(res, data, mfg.names(seeded, {HULL}), mfg.recipes(seeded), _tree(seeded, res, data))[0]
+    pl = next(k for k in f["kids"] if k["type_id"] == PART)
+    assert (pl["have"], pl["building"], pl["full"]) == (3, 2, False) and pl["bpct"] > pl["pct"]
+    assert f["pct"] > 0 and f["bpct"] >= f["pct"]
+    assert "+2 building" in page and "--build:" in page
+    # Blueprints still short, copied for the Orchard's Bulk request: name, tab, runs missing.
+    assert 'class="btn small bp-copy" data-copy="' in page and "Capital Armor Plates\t" in page
     # Turning the jobs off: only the stockpile counts.
     client.post("/industry/manufacturing/stock", data={"csrf": csrf, "stock_mode": "watched", "use_jobs": "0"})
     seeded.expire_all()
