@@ -470,3 +470,8 @@
 .ore-hud .ch-wrap:not([data-size="compact"]):not([data-size="squish"]) .ch-tile img { margin-bottom: 1.45rem; }
 .ore-hud .ch-wrap[data-size="compact"] .ch-tile:has(.cm-tag) { padding-bottom: 24px; }
 .ore-hud .ch-wrap[data-size="compact"] .ch-tile .ch-flag.cm-tag { height: 16px; font-size: 9px; bottom: 5px; }
+/* One theme: the Cherry colors follow the status theme (Low is red, Out the deeper red) */
+.ore-hud { --ch-yellow: var(--st-1, #eab308); --ch-orange: var(--st-2, #f97316); --ch-pink: var(--st-3, #ef4444); }
+.ore-hud .ch-tile.out, .ore-hud .ch-flag.out, .ore-hud .ch-st.out, .ore-hud .ch-kv > b.out, .ore-hud .ch-mc.out,
+.ore-hud .ch-trio .neg, .ore-hud [data-band="0"], .ore-hud .ch-dot.out { --red: var(--st-out, #b91c1c); }
+.ore-hud .ch-card .ch-st.out { border-color: var(--st-out, #b91c1c); }

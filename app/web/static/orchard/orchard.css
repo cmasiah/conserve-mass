@@ -147,8 +147,8 @@ a.or-chip b { font: 700 .75rem "JetBrains Mono", monospace; opacity: .8; }
 .or-list .nm, .or-list .ct { overflow: hidden; text-overflow: ellipsis; }
 @media (max-width: 720px) { .or-list col.c-ct { width: 0; } }
 /* Stock in the officers' color numbers: yellow, orange, red, and 0 */
-.or-list .or-sk.b1 { color: #f5c518; } .or-list .or-sk.b2 { color: #f97316; } .or-list .or-sk.b3 { color: #fb7185; }
-.or-list .or-sk.out { color: #ef4444; }
+.or-list .or-sk.b1 { color: var(--st-1); } .or-list .or-sk.b2 { color: var(--st-2); } .or-list .or-sk.b3 { color: var(--st-3); }
+.or-list .or-sk.out { color: var(--st-out); }
 
 /* The dialog's buttons: a link styled as a button centres its text like the others */
 .or-dlg-b .or-btn { display: inline-flex; align-items: center; justify-content: center; text-align: center; text-decoration: none; }
@@ -177,4 +177,8 @@ a.or-chip b { font: 700 .75rem "JetBrains Mono", monospace; opacity: .8; }
 .or-badge { display: inline-flex; align-items: center; gap: 6px; height: 20px; padding: 0 7px; box-sizing: border-box; font-size: .7rem; letter-spacing: .1em;
   color: #d4d4d8 !important; border-color: var(--bc, var(--line)) !important; background: rgba(13, 16, 21, .9); }
 .or-badge::before { content: ""; flex: none; width: 7px; height: 7px; background: var(--bc, var(--dim)); }
-.or-badge.ok { --bc: #22c55e; } .or-badge.no { --bc: #ef4444; } .or-badge.wait { --bc: #eab308; } .or-badge.go { --bc: #2dd4bf; }
+.or-badge.ok { --bc: #22c55e; } .or-badge.no { --bc: var(--st-3); } .or-badge.wait { --bc: var(--st-1); } .or-badge.go { --bc: #2dd4bf; }
+
+/* The status theme, defined once: Attention, Warn, Low, Out. Tags, the summary panel, the settings
+   dots, tile borders, hover cards and stock numbers all read these. */
+:root { --st-1: #eab308; --st-2: #f97316; --st-3: #ef4444; --st-out: #b91c1c; }

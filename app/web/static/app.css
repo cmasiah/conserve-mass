@@ -804,6 +804,10 @@ html body main > .ore-hud { background: color-mix(in srgb, var(--canvas) 80%, tr
   color: #d4d4d8; background: rgba(13, 16, 21, .92); border: 1px solid var(--cm-c, #71717a); border-radius: 2px;
   cursor: default; pointer-events: none; }
 .cm-tag .cm-sq { flex: none; width: 7px; height: 7px; background: var(--cm-c, #71717a); }
-.cm-tag.lv-1 { --cm-c: #eab308; } .cm-tag.lv-2 { --cm-c: #f97316; } .cm-tag.lv-3 { --cm-c: #ef4444; }
-.cm-tag.lv-out { --cm-c: #b91c1c; background: #b91c1c; border-color: #b91c1c; color: #fff; }
+.cm-tag.lv-1 { --cm-c: var(--st-1); } .cm-tag.lv-2 { --cm-c: var(--st-2); } .cm-tag.lv-3 { --cm-c: var(--st-3); }
+.cm-tag.lv-out { --cm-c: var(--st-out); background: var(--st-out); border-color: var(--st-out); color: #fff; }
 .cm-tag.lv-out .cm-sq { background: #fff; }
+
+/* The status theme, defined once: Attention, Warn, Low, Out. Tags, the summary panel, the settings
+   dots, tile borders, hover cards and stock numbers all read these. */
+:root { --st-1: #eab308; --st-2: #f97316; --st-3: #ef4444; --st-out: #b91c1c; }
