@@ -443,3 +443,35 @@ def test_the_map_data_marks_hubs_tether_and_jammed_systems(center):
     solo = board.map_payload(db, run["steps"], [board.quoting.reference_pilot(s)] if stand_in else pilots[:1], False, s)
     names = [n["n"] for n in solo["nodes"]]
     assert solo["pilots"][0]["ly"][names.index("A")] == pytest.approx(4.0, abs=0.05)
+
+
+def test_bulk_and_item_quotes_price_as_the_chosen_customer(client, center, monkeypatch):
+    """Bulk and From items honour Customer (Cherry, Initiative, Outside) as the courier quote and
+    the Discord bot do; they used to price everyone as Initiative."""
+    seen = []
+    real = board.simulate
+    monkeypatch.setattr(board, "simulate", lambda db, **kw: seen.append(kw.get("tier")) or real(db, **kw))
+    client.get("/hauling-v2?mode=quote&kind=bulk&to=C-N4OD&pickups=A+120k&tier=cherry")
+    client.get("/hauling-v2", params={"mode": "quote", "kind": "items", "frm": "A, B", "to": "C-N4OD", "tier": "cherry",
+                                      "items": "Tritanium\t10,000,000"})
+    assert seen and set(seen) == {"cherry"}
+    page = client.get("/hauling-v2?mode=quote&kind=bulk").text
+    assert 'name="tier"' in page and "hv-kind-old" in page and 'data-act="addpick"' in page
+    assert "Paste items, or a Janice link" in client.get("/hauling-v2?mode=quote&kind=items").text
+
+
+def test_a_janice_link_reads_as_its_items(client, center, monkeypatch):
+    db, _job = center
+    from app.models import SdeType
+    from app.services import prices
+    db.add(SdeType(type_id=34, name="Tritanium", group_id=18, category_id=4, volume=0.01))
+    db.commit()
+    asked = []
+    monkeypatch.setattr(prices, "janice_appraisal", lambda code, key=None: asked.append(code) or "Tritanium\t1000000")
+    items = board.read_items(db, "https://janice.e-351.com/a/AbC123")
+    assert asked == ["AbC123"] and items["m3"] == 10_000 and items["janice"].endswith("/a/AbC123")
+    def boom(code, key=None):
+        raise ValueError("Janice links need the Janice API key (Setup › Pricing)")
+    monkeypatch.setattr(prices, "janice_appraisal", boom)
+    assert "API key" in board.read_items(db, "janice.e-351.com/a/x")["error"]
+    assert board.read_items(db, "Tritanium 5 janice.e-351.com/a/x").get("janice") == ""   # a link inside a paste is just text

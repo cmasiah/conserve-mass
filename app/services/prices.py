@@ -12,6 +12,8 @@ import logging
 import os
 from datetime import timedelta
 
+import re
+
 import httpx
 from sqlalchemy import select
 from sqlalchemy.orm import Session
@@ -111,6 +113,28 @@ async def _janice(type_ids: list[int], key: str) -> dict[int, tuple]:
             r.raise_for_status()
             out.update(parse_janice(r.json()))
     return out
+
+
+JANICE_LINK = re.compile(r"janice\.e-351\.com/a/([A-Za-z0-9]+)")
+
+
+def janice_appraisal(code: str, key: str | None = None) -> str:
+    """A Janice appraisal (from its link) as inventory lines, "Name<TAB>quantity", ready for the
+    usual item reader. Needs the Janice API key (Setup). Raises on a bad code or no key."""
+    key = key or janice_key()
+    if not key:
+        raise ValueError("Janice links need the Janice API key (Setup › Pricing)")
+    r = httpx.get(f"https://janice.e-351.com/api/rest/v2/appraisal/{code}", timeout=20,
+                  headers={"User-Agent": "conserve-mass-ops", "X-ApiKey": key, "Accept": "application/json"})
+    r.raise_for_status()
+    lines = []
+    for it in (r.json() or {}).get("items") or []:
+        name, n = ((it.get("itemType") or {}).get("name") or "").strip(), it.get("amount") or 0
+        if name and n:
+            lines.append(f"{name}\t{int(n)}")
+    if not lines:
+        raise ValueError("That Janice appraisal has no items")
+    return "\n".join(lines)
 
 
 async def _esi_average() -> dict[int, tuple]:
