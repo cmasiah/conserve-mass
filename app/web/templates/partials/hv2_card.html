@@ -40,7 +40,7 @@
     <div><dt>Rate card</dt><dd class="num">{{ q.rate_card | isk }} <b class="dim">{{ pct(q.vs_rate_card) }}</b><em class="per">{{ q.rate_card_m3 | per_m3 }}</em></dd></div>
     <div><dt>Fuel</dt><dd class="num">{{ q.fuel | isk }}<em class="per">{{ q.fuel_m3 | per_m3 }}</em></dd></div>{% endif %}
     {% if card.booked %}<div><dt>Fuel booked</dt><dd class="num">{{ card.booked | isk }}</dd></div>{% endif %}
-    {% if q.collateral_note %}<div><dt>Collateral fee · {{ q.collateral_note }}</dt><dd class="num">{{ q.collateral_fee | isk }}</dd></div>{% endif %}
+    {% if q.collateral_steps %}<div class="hv-coll"><dt>Collateral fee</dt><dd class="num">{% for x in q.collateral_steps %}<span class="{{ 'hv-struck' if x.struck }}">{{ x.text }}{% if x.isk is not none %} = {{ x.isk | isk }}{% endif %}</span>{% endfor %}</dd></div>{% endif %}
     <div><dt>Profit</dt><dd class="num {{ 'pos' if q.profit >= 0 else 'neg' }}">{{ q.profit | isk }}</dd></div>
   </dl>
 </section>

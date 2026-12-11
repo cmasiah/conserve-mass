@@ -378,7 +378,9 @@ def quote_embed(ans, thumbnail: bool = False) -> discord.Embed:
         row("Expiration", "1 week", second=("Days to complete", "7 days"))
         row("Courier to", COURIER_TO, box=True)
         row("Collateral", f"{ans.collateral:,.0f}", box=True)
-        row("Rate", rate, second=("Collateral fee", f"{q.collateral_fee:,.0f} ISK" + (f"\n{q.collateral_note}" if q.collateral_note else "")))
+        row("Rate", rate)
+        if q.collateral_steps:
+            card.add_field(name="Collateral fee", value=q.collateral_md(), inline=False)
     else:
         row("Item exchange to", COURIER_TO, box=True)
         row("Rate", rate, second=("Contract price", "0 ISK"))

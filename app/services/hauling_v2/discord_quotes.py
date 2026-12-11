@@ -175,6 +175,8 @@ def answer(db: Session, *, discord_user_id: int, discord_name: str = "", is_owne
             lines.append(("Includes collateral fee", f"{quote.collateral_fee:,.0f} ISK ({quote.collateral_note})"))
         elif quote.collateral_note:
             lines.append(("Collateral fee", f"0 ISK ({quote.collateral_note})"))
+        if quote.collateral_steps:
+            lines.append(("Collateral fee worked out", quote.collateral_md()))
         lines.append(("Contract", f"Courier to {COURIER_TO}, reward and collateral as above"))
     else:
         if tallied:

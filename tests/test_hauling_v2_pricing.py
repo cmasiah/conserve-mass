@@ -293,9 +293,14 @@ def test_collateral_fee_shows_its_rate_and_cherry_hub_runs_are_free_to_10b():
     s = p.Settings()
     q = lambda frm, to, coll, tier: p.courier_quote(p.Route(frm, to, 5.0), 300_000, 0.0, collateral=coll, tier=tier, s=s)  # noqa: E731
     out = q(s.home, "Jita", 10_000_000_000, p.TIER_INITIATIVE)
-    assert out.collateral_fee == 25_000_000 and out.collateral_note == "0.5% above 5b" and not out.cherry_rate
+    assert out.collateral_fee == 25_000_000 and not out.cherry_rate
+    assert out.collateral_note == "0.5% on 10b − 5b free = 0.5% on 5b"
+    assert out.collateral_md() == "~~0.5% on 10b = 50,000,000 ISK~~\n−5b free\n**0.5% on 5b = 25,000,000 ISK**"
     ch = q(s.home, "L-A5XP", 10_000_000_000, p.TIER_CHERRY)
-    assert ch.cherry_rate and ch.collateral_fee == 0 and ch.collateral_note == "free up to 10b"
+    assert ch.cherry_rate and ch.collateral_fee == 0 and ch.collateral_note == "0.5% on 10b − 10b free = 0.5% on 0"
     ch = q("L-A5XP", s.home, 12_000_000_000, p.TIER_CHERRY)
-    assert ch.collateral_fee == 10_000_000 and ch.collateral_note == "0.5% above 10b"
+    assert ch.collateral_fee == 10_000_000 and ch.collateral_note == "0.5% on 12b − 10b free = 0.5% on 2b"
+    import dataclasses
+    none_free = p.courier_quote(p.Route(s.home, "Jita", 5.0), 300_000, 0.0, collateral=10_000_000_000, s=dataclasses.replace(s, collateral_free=0))
+    assert none_free.collateral_fee == 50_000_000 and none_free.collateral_md() == "**0.5% on 10b = 50,000,000 ISK**"
     assert p.short_isk(2_500_000_000) == "2.5b" and p.short_isk(750_000_000) == "750m"

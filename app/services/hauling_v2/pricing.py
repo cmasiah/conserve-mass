@@ -210,6 +210,7 @@ class Quote:
     kind: str                                   # 'courier' | 'bulk'
     price: float = 0.0                          # what the haul costs, before the collateral fee
     collateral_fee: float = 0.0
+    collateral: float = 0.0                     # what the fee was worked out on
     rule: str = RULE_UNDERCUT
     refusal: str = ""                           # why no price is given (rule == 'refused')
     target: float = 0.0                         # the undercut price, with load class
@@ -228,14 +229,36 @@ class Quote:
     terms: dict = field(default_factory=dict)         # the settings this price was built from (for the breakdown)
 
     @property
-    def collateral_note(self) -> str:
-        """The fee's terms, for the customer too: "0.5% above 5b", or "free up to 10b"."""
+    def collateral_steps(self) -> list[dict]:
+        """The fee worked out, for the customer: the rate on the full collateral, the free part
+        taken off, then the rate on what's left (the charge). [{text, isk, struck}]; one step when
+        nothing is free, none without a rate or collateral."""
         rate, free = self.terms.get("collateral_rate", 0) or 0, self.terms.get("collateral_free", 0) or 0
-        if not rate:
+        if not rate or not self.collateral:
+            return []
+        r = f"{rate * 100:g}%"
+        if not free:
+            return [{"text": f"{r} on {short_isk(self.collateral)}", "isk": self.collateral_fee, "struck": False}]
+        taken = min(free, self.collateral)
+        return [{"text": f"{r} on {short_isk(self.collateral)}", "isk": self.collateral * rate, "struck": True},
+                {"text": f"−{short_isk(taken)} free", "isk": None, "struck": False},
+                {"text": f"{r} on {short_isk(self.collateral - taken)}", "isk": self.collateral_fee, "struck": False}]
+
+    @property
+    def collateral_note(self) -> str:
+        """The fee worked out on one line, plain text: "0.5% on 10b − 5b free = 0.5% on 5b"."""
+        st = self.collateral_steps
+        if not st:
             return ""
-        if not self.collateral_fee and free:
-            return f"free up to {short_isk(free)}"
-        return f"{rate * 100:g}%" + (f" above {short_isk(free)}" if free else "")
+        return st[0]["text"] if len(st) == 1 else f"{st[0]['text']} − {st[1]['text'][1:]} = {st[2]['text']}"
+
+    def collateral_md(self) -> str:
+        """The same for Discord: the full charge struck through, the free part, then the charge."""
+        out = []
+        for x in self.collateral_steps:
+            isk = "" if x["isk"] is None else f" = {x['isk']:,.0f} ISK"
+            out.append(f"~~{x['text']}{isk}~~" if x["struck"] else (f"{x['text']}{isk}" if x["isk"] is None else f"**{x['text']}{isk}**"))
+        return "\n".join(out)
 
     @property
     def cherry_rate(self) -> bool:
@@ -342,6 +365,7 @@ def courier_quote(route: Route, m3: float, fuel_isk: float, *, collateral: float
             q.flags.append(FLAG_OVER_COMPETITOR)
         _discounted(q, discount)
     q.terms["collateral_free"] = free
+    q.collateral = collateral
     q.collateral_fee = max(0.0, collateral - free) * s.collateral_rate
     return q
 

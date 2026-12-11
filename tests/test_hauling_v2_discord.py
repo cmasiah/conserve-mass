@@ -294,14 +294,14 @@ def test_a_courier_quote_is_the_engines_price_and_says_nothing_private(served):
     quote, _plan = quoting.courier(db, "A", "C-N4OD", 100_000, collateral=7e9)
     assert got.quote.price == quote.price and got.quote.collateral_fee == 10 * M and got.label == "A → C-N4OD · 100,000 m³"
     lines = dict(got.lines)
-    assert lines["Reward"] == f"{quote.total:,.0f} ISK" and lines["Includes collateral fee"] == "10,000,000 ISK (0.5% above 5b)"
+    assert lines["Reward"] == f"{quote.total:,.0f} ISK" and lines["Includes collateral fee"].startswith("10,000,000 ISK (0.5% on ")
     assert "Courier to Conserve Mass" in lines["Contract"]
     card = quote_embed(got).to_dict()
     text = str(card)
     assert card["description"].startswith("# A → C-N4OD · ") and card["author"]["name"] == "Conserve Mass"
     boxes = {f["name"]: f["value"] for f in card["fields"]}
     assert boxes["Courier to"] == "```Conserve Mass```" and boxes["Collateral"] == "```7,000,000,000```"
-    assert boxes["Collateral fee"] == "10,000,000 ISK\n0.5% above 5b" and boxes["Volume"] == "100,000 m³"
+    assert boxes["Collateral fee"].endswith("= 10,000,000 ISK**") and "free" in boxes["Collateral fee"] and boxes["Volume"] == "100,000 m³"
     assert card["fields"][-1]["name"] == "Reward" and card["fields"][-1]["value"] == f"```{quote.total:,.0f}```"
     assert "embeds" not in card
     for secret in ("Fuel", "Profit", "Floor", "Competitor", "Rate card", f"{quote.fuel:,.0f}"):

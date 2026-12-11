@@ -477,3 +477,6 @@
 /* Cherry's flat hub rate */
 .ore-hud .hv-pill-cherry { color: #fda4af; border-color: rgba(225, 29, 72, .6); background: rgba(225, 29, 72, .12); }
 .ore-hud .hv-pill-cherry::before { content: "🍒"; margin-right: 4px; }
+.ore-hud .hv-coll dd { display: flex; flex-direction: column; gap: 1px; }
+.ore-hud .hv-coll dd span:last-child { font-weight: 600; }
+.ore-hud .hv-struck { text-decoration: line-through; opacity: .55; }

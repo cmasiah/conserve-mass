@@ -516,7 +516,7 @@ def _strip(quote: pricing.Quote, paid: float | None = None) -> dict:
             "paid": paid, "vs_quote": (paid / quote.total - 1) if paid and quote.total else None,
             "flags": list(quote.flags), "refusal": pricing.refusal_text(quote.refusal) if quote.refusal else "", "loads": len(quote.loads) or 1,
             "load_class": quote.load_class, "m3": quote.m3, "collateral_fee": quote.collateral_fee,
-            "collateral_note": quote.collateral_note, "cherry_rate": quote.cherry_rate,
+            "collateral_note": quote.collateral_note, "collateral_steps": quote.collateral_steps, "cherry_rate": quote.cherry_rate,
             "you_m3": _per_m3(quote.total, quote.m3), "competitor_m3": _per_m3(quote.competitor, quote.m3),
             "paid_m3": _per_m3(paid, quote.m3), "rate_card_m3": _per_m3(quote.rate_card, quote.m3),
             "fuel_m3": _per_m3(quote.fuel, quote.m3), "why": pricing.explain(quote)}
