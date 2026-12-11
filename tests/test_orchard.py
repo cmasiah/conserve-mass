@@ -273,7 +273,7 @@ def test_contract_to_an_alt_corp_is_carried_copied_and_matched(portal, client, d
     o = db.scalars(select(OrchardOrder)).one()
     assert (o.contract_to, o.contract_to_id) == ("Mate Alt Corp", 98111222)
     dm = db.scalars(select(Notification).where(Notification.kind == "orchard_order")).one()
-    assert "**Contract to:** `Mate Alt Corp`" in dm.body and "**From:** `Mate One`" in dm.body
+    assert "**Contract to:**\n```\nMate Alt Corp\n```" in dm.body and "**From:** Mate One" in dm.body
     admin = client.get("/cherry").text
     assert 'data-clip="Mate Alt Corp"' in admin and 'data-clip="Mate One"' in admin
     assert '<span class="nav-count" data-tip="Blueprint requests waiting">1</span>' in admin

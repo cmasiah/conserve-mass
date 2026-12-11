@@ -149,3 +149,6 @@ a.or-chip b { font: 700 .75rem "JetBrains Mono", monospace; opacity: .8; }
 /* Stock in the officers' color numbers: yellow, orange, red, and 0 */
 .or-list .or-sk.b1 { color: #f5c518; } .or-list .or-sk.b2 { color: #f97316; } .or-list .or-sk.b3 { color: #fb7185; }
 .or-list .or-sk.out { color: #ef4444; }
+
+/* The dialog's buttons: a link styled as a button centres its text like the others */
+.or-dlg-b .or-btn { display: inline-flex; align-items: center; justify-content: center; text-align: center; text-decoration: none; }
