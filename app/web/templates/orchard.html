@@ -5,7 +5,9 @@
   <div class="or-bar">
     <div class="or-chips" role="group" aria-label="Category">
       <button type="button" class="or-chip on" data-preset="">All</button>
-      {% for p in presets %}<button type="button" class="or-chip" data-preset="{{ p }}">{{ p }}</button>{% endfor %}
+      {#- Only filters with something a member can see: a category hidden whole takes its button with it. -#}
+      {% set used = items | map(attribute='preset') | list %}
+      {% for p in presets if p in used %}<button type="button" class="or-chip" data-preset="{{ p }}">{{ p }}</button>{% endfor %}
     </div>
     <label class="or-only"><input type="checkbox" id="or-avail"> Available only</label>
     <input type="search" id="or-q" placeholder="Search blueprints" autocomplete="off" aria-label="Search blueprints">

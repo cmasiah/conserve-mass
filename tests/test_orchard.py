@@ -414,6 +414,8 @@ def test_the_eye_hides_a_blueprint_or_a_whole_category_from_members(portal, clie
     # the members' list: fixed columns, and stock in the color numbers
     shop = portal.get("/").text
     assert '<col class="c-ct">' in shop and 'class="num or-sk b' in shop
+    # a filter with nothing members can see is not offered
+    assert 'data-preset="Structures"' not in shop and 'data-preset="Hull"' not in shop and 'data-preset=""' in shop
 
 
 def test_advanced_components_take_the_games_runs_per_copy(portal, db, monkeypatch):
