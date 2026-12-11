@@ -502,3 +502,12 @@ def test_members_take_settled_orders_off_their_history(portal, db, monkeypatch):
     portal.post("/orders/hide", data={"csrf": "wrong", "id": [str(b)]})
     db.expire_all()
     assert not db.get(OrchardOrder, b).member_hidden
+
+
+def test_beta_badge_only_on_a_beta_build(portal, client, monkeypatch):
+    """BETA shows on the Orchard bar and the app's sidebar only when the image is a beta build."""
+    from app.web.templating import templates
+    _sign_in(portal, monkeypatch)
+    assert 'class="beta-badge"' not in portal.get("/").text and 'class="beta-badge"' not in client.get("/cherry").text
+    monkeypatch.setitem(templates.env.globals, "IS_BETA", True)
+    assert 'class="beta-badge"' in portal.get("/").text and 'class="beta-badge"' in client.get("/cherry").text
