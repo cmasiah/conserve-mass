@@ -663,7 +663,16 @@ def card(db: Session, key: str, s: pricing.Settings | None = None) -> dict | Non
 def read_items(db: Session, text: str) -> dict:
     """Items pasted from an inventory or contract window: total m³ and Jita sell value.
     Names that aren't items are skipped and listed; the totals are then partial."""
-    from app.services.prices import jita_sell
+    from app.services.prices import JANICE_LINK, janice_appraisal, jita_sell
+    orig = text
+    link = JANICE_LINK.search(text or "")
+    if link and len((text or "").strip().split()) == 1:
+        # A Janice link on its own: read the appraisal's items instead of the text.
+        try:
+            text = janice_appraisal(link.group(1))
+        except Exception as e:     # noqa: BLE001 - shown to the user, the paste reads as empty
+            return {"lines": 0, "m3": 0.0, "value": 0.0, "unknown": [], "unpriced": 0, "janice": link.group(0),
+                    "error": str(e) if isinstance(e, ValueError) else "Couldn't read that Janice link"}
     items, bad = jump.parse_items(text or "")
     names = {it.name.lower() for it in items}
     types = {t.name.lower(): t for t in db.scalars(select(SdeType).where(func.lower(SdeType.name).in_(names)))} \
@@ -684,7 +693,9 @@ def read_items(db: Session, text: str) -> dict:
             value += price * it.qty
         else:
             unpriced += 1
-    return {"m3": m3, "value": value, "lines": len(items), "unknown": unknown, "unpriced": unpriced}
+    return {"m3": m3, "value": value, "lines": len(items), "unknown": unknown, "unpriced": unpriced,
+            "janice": link.group(0) if link and len((orig or "").strip().split()) == 1 else "",
+            "text": text if link and len((orig or "").strip().split()) == 1 else ""}
 
 
 def read_pickups(text: str) -> tuple[list[tuple[str, float]], list[str]]:

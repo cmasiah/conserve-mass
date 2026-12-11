@@ -106,10 +106,12 @@ def _sim_ctx(db: Session, request: Request, s: pricing.Settings) -> dict:
         ctx["notes"] += [f"UNREAD · {b}" for b in bad]
         if pickups and form["to"]:
             ctx["sim"] = board.simulate(db, kind="bulk", to=form["to"], pickups=pickups, discount=discount,
-                                        hulls=hulls, avoid=avoid, s=s)
+                                        hulls=hulls, avoid=avoid, tier=tier, s=s)
     elif kind == "items":
         if form["items"].strip():
             ctx["items"] = items = board.read_items(db, form["items"])
+            if items.get("text"):
+                form["items"] = items["text"]          # a Janice link: the box now holds its items
             names = [n.strip() for n in form["frm"].replace(";", ",").replace("\n", ",").split(",") if n.strip()]
             if names and form["to"] and items["m3"] > 0:
                 if len(names) == 1 and items["m3"] <= s.courier_max_m3:
@@ -121,7 +123,7 @@ def _sim_ctx(db: Session, request: Request, s: pricing.Settings) -> dict:
                         ctx["notes"].append("EVEN SPLIT")
                     ctx["sim"] = board.simulate(db, kind="bulk", to=form["to"],
                                                 pickups=[(n, items["m3"] / len(names)) for n in names],
-                                                discount=discount, hulls=hulls, avoid=avoid, s=s)
+                                                discount=discount, hulls=hulls, avoid=avoid, tier=tier, s=s)
     elif form["frm"] and form["to"] and m3 > 0:
         ctx["sim"] = board.simulate(db, kind="courier", frm=form["frm"], to=form["to"], m3=m3,
                                     collateral=collateral, tier=tier, discount=discount, avoid=avoid, s=s)

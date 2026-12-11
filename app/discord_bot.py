@@ -331,16 +331,18 @@ class ConserveMassBot(discord.Client):
                             volume: str, collateral: str) -> None:
             await run_quote(interaction, "courier", pickup_system, destination, volume, collateral)
 
-        @self.tree.command(name="freight_bulk", description="Price a bulk haul: pickup, destination, then volume or a Janice link")
+        @self.tree.command(name="freight_bulk", description="Price a bulk haul: pickup, destination, then m³ or a Janice link")
         @app_commands.describe(pickup_system="Fountain system to pick up in", destination="Fountain system to deliver to",
-                               volume="m³ (340,000 · 340k · 1.2m)",
-                               items="A Janice appraisal link (janice.e-351.com), instead of the volume")
+                               volume="m³ (500k · 440,000 · 1.5m) or a Janice link")
         @app_commands.autocomplete(pickup_system=systems, destination=systems)
         @ctx
         @inst
         async def freight_bulk_cmd(interaction: discord.Interaction, pickup_system: str, destination: str,
-                                   volume: str = "", items: str = "") -> None:
-            await run_quote(interaction, "bulk", pickup_system, destination, volume, None, items)
+                                   volume: str) -> None:
+            # One box: a Janice appraisal link is read as its items, anything else as m³.
+            link = "janice.e-351.com/a/" in volume
+            await run_quote(interaction, "bulk", pickup_system, destination, "" if link else volume, None,
+                            volume.strip() if link else "")
 
 
 def customers_reply(db, which: str) -> str:
