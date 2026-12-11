@@ -392,8 +392,10 @@ def place_order(db: Session, member: OrchardMember, wanted: list[dict], note: st
 def _notify(db: Session, order: OrchardOrder) -> None:
     from app.services.notifier import enqueue
     lines = [f"{ln.copies:,} BPC {ln.name} ({ln.runs:,} runs)" for ln in order.lines]
-    # Names in `code` so they copy cleanly from Discord, straight into the contract's "Contract to".
-    body = [f"**From:** `{order.name}`", f"**Contract to:** `{order.contract_to or order.name}`",
+    # The "Contract to" name (the character, or the alt corp they asked for) in its own code
+    # block: Discord gives it a copy button, straight into the contract's "Contract to" box.
+    to = order.contract_to or order.name
+    body = [f"**From:** {order.name}", f"**Contract to:**\n```\n{to}\n```",
             "**Items:** " + " · ".join(lines[:8])
             + (f" · +{len(lines) - 8} more" if len(lines) > 8 else "")]
     if order.note:
@@ -417,16 +419,31 @@ def requests(db: Session, limit: int = 60) -> list[OrchardOrder]:
 
 
 def history(db: Session, character_id: int, status: str = "") -> list[OrchardOrder]:
-    q = select(OrchardOrder).where(OrchardOrder.character_id == character_id)
+    q = select(OrchardOrder).where(OrchardOrder.character_id == character_id, OrchardOrder.member_hidden.is_(False))
     if status in STATUSES:
         q = q.where(OrchardOrder.status == status)
     return list(db.scalars(q.order_by(OrchardOrder.created_at.desc()).limit(200)))
 
 
+def hide_orders(db: Session, character_id: int, ids: list[int]) -> int:
+    """Take orders off a member's own history. Only theirs, and only ones already settled
+    (delivered or declined): a pending order stays where they can follow it. You keep them all."""
+    rows = list(db.scalars(select(OrchardOrder).where(OrchardOrder.character_id == character_id,
+                                                      OrchardOrder.id.in_([int(i) for i in ids][:500]))))
+    n = 0
+    for o in rows:
+        if o.status in ("delivered", "declined") and not o.member_hidden:
+            o.member_hidden = True
+            n += 1
+    db.flush()
+    return n
+
+
 def counts_of(db: Session, character_id: int) -> dict[str, int]:
     from sqlalchemy import func
     rows = db.execute(select(OrchardOrder.status, func.count(OrchardOrder.id))
-                      .where(OrchardOrder.character_id == character_id).group_by(OrchardOrder.status))
+                      .where(OrchardOrder.character_id == character_id, OrchardOrder.member_hidden.is_(False))
+                      .group_by(OrchardOrder.status))
     return {s: int(n) for s, n in rows}
 
 

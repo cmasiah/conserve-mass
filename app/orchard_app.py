@@ -166,6 +166,19 @@ def orders(request: Request, status: str = "", m: OrchardMember = Depends(member
                  statuses=svc.STATUSES)
 
 
+@app.post("/orders/hide")
+async def orders_hide(request: Request, m: OrchardMember = Depends(member), db: Session = Depends(get_db)):
+    """Remove from my view: the ticked orders leave their Order History (not yours)."""
+    form = await request.form()
+    if not form.get("csrf") or form.get("csrf") != request.session.get("csrf"):
+        return RedirectResponse("/orders", status_code=303)
+    ids = [int(x) for x in form.getlist("id") if str(x).isdigit()]
+    svc.hide_orders(db, m.character_id, ids)
+    db.commit()
+    back = str(form.get("status", ""))
+    return RedirectResponse("/orders" + (f"?status={back}" if back in svc.STATUSES else ""), status_code=303)
+
+
 def _csrf_json(request: Request, data: dict) -> bool:
     return bool(data.get("csrf")) and data.get("csrf") == request.session.get("csrf")
 
