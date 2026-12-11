@@ -18,11 +18,12 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app.models import Customer, EntityName, HaulDiscordUser
-from app.services.hauling_v2 import board, customers, janice, pricing, quoting, snapshots
+from app.services.hauling_v2 import customers, janice, pricing, quoting, snapshots
 from app.services.hauling_v2.planner import PlanError
 
 BLOCKED, UNLINKED, OUTSIDE, CLOSED, ERROR, REFUSED, QUOTE, JAMMED = ("blocked", "unlinked", "outside", "closed", "error",
                                                                      "refused", "quote", "jammed")
+NEED_JANICE = "Paste a Janice appraisal link (janice.e-351.com) instead, or give the volume in m³."
 COURIER_TO = "Conserve Mass"
 
 
@@ -71,14 +72,13 @@ def standing(db: Session, user: HaulDiscordUser | None) -> tuple[str, float]:
 
 
 def tally_items(db: Session, text: str) -> dict:
-    """{"m3", "value", "lines"} for a Janice link or code, or for pasted `Name Quantity` lines."""
+    """{"m3", "value", "lines"} for a Janice link or code. Pasted item lines are not taken:
+    a bulk list has to be a Janice appraisal, so its volume and value come from one place."""
+    from app.services import prices
     code = janice.code_of(text)
-    if code:
-        return janice.tally(code)
-    got = board.read_items(db, text)
-    if got["m3"] <= 0:
-        raise janice.JaniceError("none of those lines were items I know")
-    return {"m3": got["m3"], "value": got["value"], "lines": got["lines"], "unknown": len(got["unknown"])}
+    if not code:
+        raise janice.JaniceError("that isn't a Janice link")
+    return janice.tally(code, key=prices.janice_key(db))
 
 
 def jammed_end(db: Session, *names: str) -> tuple[str, str] | None:
@@ -112,6 +112,8 @@ def may_ask(db: Session, discord_user_id: int, *, is_owner: bool, public: bool, 
     ours = customers.our_alliances(db)
     group = customers.group_of(db, "character", user.character_id, user.corporation_id)
     trusted = bool(group is not None and group.trusted)
+    if customers.corps_only(db) and not trusted and standing(db, user)[0] != pricing.TIER_CHERRY:
+        return Answer(OUTSIDE, customers.reply(db, "corps"))
     if ours and user.alliance_id not in ours and not trusted:
         return Answer(OUTSIDE, customers.reply(db, "outside"))
     return None
@@ -130,12 +132,12 @@ def answer(db: Session, *, discord_user_id: int, discord_name: str = "", is_owne
         try:
             tallied = tally_items(db, items or volume)
         except janice.JaniceError as e:
-            return Answer(ERROR, f"I couldn't use that: {e}. Paste the items instead (one `Name Quantity` per line), or give the volume in m³.")
+            return Answer(ERROR, f"I couldn't use that: {e}. {NEED_JANICE}")
         volume = f"{tallied['m3']:.2f}"
     m3 = pricing.parse_amount(volume)
     if m3 is None or m3 <= 0:
         return Answer(ERROR, "Volume must be a number of m³, like 340,000 or 340k." if kind != "bulk"
-                      else "Give the volume in m³ (340,000 · 340k · 1.2m), or a Janice link or pasted items.")
+                      else "Give the volume in m³ (340,000 · 340k · 1.2m), or a Janice link.")
     value = 0.0
     if kind == "courier":
         value = pricing.parse_amount(collateral)

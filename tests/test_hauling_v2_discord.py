@@ -106,32 +106,152 @@ def test_a_janice_appraisal_is_read_from_its_totals_or_its_lines():
         janice.read({"items": []})
 
 
-def test_a_bulk_quote_takes_a_janice_link_or_pasted_items_and_says_what_it_tallied(served, monkeypatch):
+def test_a_bulk_quote_takes_a_janice_link_and_nothing_else_and_says_what_it_tallied(served, monkeypatch):
     db = served
-    from app.config import get_settings
     from app.services.hauling_v2 import janice
     plain = _ask(db, MEMBER, kind="bulk", volume="300k", record=False)
-    monkeypatch.setattr(get_settings(), "janice_api_key", "k")
     calls = []
-    monkeypatch.setattr(janice, "tally", lambda code: calls.append(code) or {"m3": 300_000.0, "value": 2.5e9, "lines": 14, "code": code})
+    monkeypatch.setattr(janice, "tally", lambda code, key="": calls.append(code) or {"m3": 300_000.0, "value": 2.5e9, "lines": 14, "code": code})
     got = _ask(db, MEMBER, kind="bulk", volume="", items="https://janice.e-351.com/a/AbC123x", record=False)
     assert calls == ["AbC123x"] and got.outcome == dq.QUOTE and got.quote.price == plain.quote.price and got.m3 == 300_000
     assert dict(got.lines)["Items"] == "14 lines · 2,500,000,000 ISK Jita sell"
     assert _ask(db, MEMBER, kind="bulk", volume="https://janice.e-351.com/a/AbC123x", record=False).outcome == dq.QUOTE   # a link in the volume box works too
     assert "Items" not in dict(plain.lines)
-    monkeypatch.setattr(janice, "tally", lambda code: (_ for _ in ()).throw(janice.JaniceError("Janice didn't answer")))
+    monkeypatch.setattr(janice, "tally", lambda code, key="": (_ for _ in ()).throw(janice.JaniceError("Janice didn't answer")))
     bad = _ask(db, MEMBER, kind="bulk", volume="", items="AbC123x", record=False)
-    assert bad.outcome == dq.ERROR and "Janice didn't answer" in bad.text and "Paste the items" in bad.text
+    assert bad.outcome == dq.ERROR and "Janice didn't answer" in bad.text and "Janice appraisal link" in bad.text
     assert _ask(db, MEMBER, kind="bulk", volume="", record=False).outcome == dq.ERROR     # nothing given
-    typed = _ask(db, MEMBER, kind="bulk", volume="", items="Nonexistent Thing 5", record=False)
-    assert typed.outcome == dq.ERROR and "items I know" in typed.text
+    # pasted item lines are no longer taken: a list has to be a Janice appraisal
+    typed = _ask(db, MEMBER, kind="bulk", volume="", items="Tritanium 5000\nPyerite 200", record=False)
+    assert typed.outcome == dq.ERROR and "isn't a Janice link" in typed.text and "Paste the items" not in typed.text
 
 
-def test_without_a_janice_key_a_link_is_answered_with_a_way_forward(served):
+def test_the_janice_key_saved_on_the_system_page_is_the_one_the_bot_uses(served, monkeypatch):
     from app.config import get_settings
+    from app.services import prices
+    from app.services.hauling_v2 import janice
     assert not get_settings().janice_api_key
     got = _ask(served, MEMBER, kind="bulk", volume="", items="https://janice.e-351.com/a/AbC123x", record=False)
-    assert got.outcome == dq.ERROR and "no Janice key" in got.text and "Paste the items" in got.text
+    assert got.outcome == dq.ERROR and "no Janice key" in got.text and "Janice appraisal link" in got.text
+    prices.set_janice_key(served, "from-the-system-page")
+    served.flush()
+    sent = {}
+
+    class Reply:
+        status_code = 200
+
+        def json(self):
+            return {"totalPackagedVolume": 300_000, "immediatePrices": {"totalSellPrice": 1e9}, "items": [{}], "code": "AbC123x"}
+
+    monkeypatch.setattr(janice.httpx, "get", lambda url, headers, **kw: sent.update(headers) or Reply())
+    ok = _ask(served, MEMBER, kind="bulk", volume="", items="https://janice.e-351.com/a/AbC123x", record=False)
+    assert ok.outcome == dq.QUOTE and sent["X-ApiKey"] == "from-the-system-page"
+
+
+def test_quotes_can_be_kept_to_the_hub_price_corps(served):
+    """Setup > Served > Quotes for: Hub-price corps. An alliance member outside those corps
+    gets the 'corps' reply; a hub-price corp's member, a Trusted customer and the owner are quoted."""
+    db = served
+    from app.services import jump
+    from app.services.hauling_v2 import setup
+    setup.save_served(db, {"alliances": "99000001", "cherry": "5002", "scope": "corps"})
+    assert customers.corps_only(db) and setup.lists(db)["corps_only"]
+    out = _ask(db, MEMBER)
+    assert out.outcome == dq.OUTSIDE and out.text == customers.reply(db, "corps") and not out.public
+    _linked(db, STRANGER, 9002, corp_id=5002, name="Cherry")
+    assert _ask(db, STRANGER).outcome == dq.QUOTE and _ask(db, OWNER).outcome == dq.QUOTE
+    group = customers.create_group(db, name="Friend")
+    group.trusted = True
+    customers.link(db, group, "character", 9001, "Member")
+    db.flush()
+    assert _ask(db, MEMBER).outcome == dq.QUOTE
+    setup.save_served(db, {"alliances": "99000001", "cherry": "5002"})          # the form without the choice: back to alliance
+    assert not customers.corps_only(db)
+    jump._set_json(db, customers.CHERRY_KEY, None)
+
+
+def test_a_quote_is_shown_only_to_the_person_who_asked(served, monkeypatch):
+    """/freight answers privately (ephemeral): nobody else in the channel sees the route,
+    the volume or the collateral."""
+    import asyncio
+    from contextlib import contextmanager
+    import app.discord_bot as bot_mod
+    from app.services import jump as jsvc
+    db = served
+
+    @contextmanager
+    def scope():
+        yield db
+    monkeypatch.setattr(bot_mod, "session_scope", scope)
+    monkeypatch.setattr(get_settings(), "discord_freight_public", True)
+    monkeypatch.setattr(linking, "ready", lambda: True)
+
+    async def no_incursions(_minutes):
+        return None
+    monkeypatch.setattr(jsvc, "ensure_incursions", no_incursions)
+    seen = []
+
+    class Part:
+        def __init__(self, name):
+            self.name = name
+
+        async def defer(self, **kw):
+            seen.append(("defer", kw))
+
+        async def send(self, *a, **kw):
+            seen.append(("send", kw))
+        send_message = send
+
+    class Ask:
+        user = type("U", (), {"id": MEMBER, "__str__": lambda self: "member"})()
+        response, followup = Part("response"), Part("followup")
+
+    cmd = bot_mod.bot.tree.get_command("freight")
+    asyncio.run(cmd.callback(Ask(), "A", "C-N4OD", "100k", "1b"))
+    assert seen[0] == ("defer", {"thinking": True, "ephemeral": True})
+    sends = [kw for what, kw in seen if what == "send"]
+    assert len(sends) == 1 and "embed" in sends[0] and all(kw.get("ephemeral") is True for kw in sends)
+
+
+def test_logging_in_renames_and_sorts_the_member_in_the_customer_server(monkeypatch):
+    """With DISCORD_GUILD_ID set: nickname = the character, the Pilot role, and the Cherry role
+    by corporation. Discord saying no (the owner, not a member) is skipped, never raised."""
+    import asyncio
+    import discord
+    from app.services.hauling_v2 import discord_sync
+    s = get_settings()
+    calls = []
+
+    class Http:
+        async def edit_member(self, guild, user, *, reason=None, **fields):
+            calls.append(("nick", guild, user, fields["nick"]))
+
+        async def add_role(self, guild, user, role, *, reason=None):
+            calls.append(("add", guild, user, role))
+
+        async def remove_role(self, guild, user, role, *, reason=None):
+            calls.append(("remove", guild, user, role))
+
+    class Bot:
+        http = Http()
+
+        def is_ready(self):
+            return True
+
+    assert asyncio.run(discord_sync.after_login(7, "Pilot One", True, bot=Bot())) == [] and not calls     # no server set: nothing
+    monkeypatch.setattr(s, "discord_guild_id", 100)
+    monkeypatch.setattr(s, "discord_pilot_role_id", 200)
+    monkeypatch.setattr(s, "discord_cherry_role_id", 300)
+    assert asyncio.run(discord_sync.after_login(7, "Pilot One", True, bot=Bot())) == ["nickname", "pilot", "cherry"]
+    assert calls == [("nick", 100, 7, "Pilot One"), ("add", 100, 7, 200), ("add", 100, 7, 300)]
+    calls.clear()
+    assert asyncio.run(discord_sync.after_login(7, "Pilot One", False, bot=Bot())) == ["nickname", "pilot", "cherry removed"]
+    assert calls[-1] == ("remove", 100, 7, 300)
+
+    async def refuse(self, guild, user, *, reason=None, **fields):
+        raise discord.Forbidden(type("R", (), {"status": 403, "reason": "Forbidden"})(), "Missing Permissions")
+    monkeypatch.setattr(Http, "edit_member", refuse)
+    assert asyncio.run(discord_sync.after_login(7, "Pilot One", True, bot=Bot())) == ["pilot", "cherry"]
 
 
 def test_a_randomized_account_is_quoted_higher_and_nothing_in_the_reply_says_so(served):
@@ -408,3 +528,79 @@ def test_lifting_a_block_clears_its_message_and_login_can_be_switched_off(link_o
     db.merge(Setting(key=linking.PAUSED_KEY, value="0"))
     db.commit()
     assert linking.ready()
+
+
+# ------------------------------------------------------------------ /link: an alt corporation
+
+def test_a_main_asks_for_an_alt_corp_and_the_owner_approves_it_into_a_trusted_customer(served):
+    """/link files a request; nothing is linked until the owner approves. Approving puts the
+    corporation in the main's own customer group, trusts it, and (for a hub-price main who
+    has never sent a contract) brings the hub prices with it."""
+    from app.models import HaulDiscordUser
+    from app.services import jump
+    from app.services.hauling_v2 import alt_links
+    db = served
+    jump._set_json(db, customers.CHERRY_KEY, ["5001"])                     # the member's corporation has hub prices
+    user = db.get(HaulDiscordUser, MEMBER)
+    assert alt_links.submit(db, user, 5001, "Home Corp") == alt_links.OWN  # their own corp needs no link
+    assert alt_links.submit(db, user, 7001, "Alt Holdings") == alt_links.SENT
+    assert alt_links.submit(db, user, 7001, "Alt Holdings") == alt_links.WAITING
+    assert customers.group_of(db, "corporation", 7001) is None            # asked, not linked
+    (req,) = alt_links.pending(db)
+    assert req["character_name"] == "Member" and req["corp_name"] == "Alt Holdings"
+    _req, group = alt_links.approve(db, req["id"])
+    assert group.trusted and {(m.kind, m.entity_id) for m in group.members} == {("character", 9001), ("corporation", 7001)}
+    assert customers._group_is_cherry(db, group) and not alt_links.pending(db)
+    assert alt_links.submit(db, user, 7001, "Alt Holdings") == alt_links.LINKED
+    assert alt_links.approve(db, req["id"]) is None                        # already handled
+    assert alt_links.submit(db, user, 7002, "Other Alt") == alt_links.SENT
+    assert alt_links.deny(db, alt_links.pending(db)[0]["id"])["corp_name"] == "Other Alt"
+    assert customers.group_of(db, "corporation", 7002) is None
+    for n in range(alt_links.MAX_WAITING):
+        assert alt_links.submit(db, user, 8000 + n, f"Corp {n}") == alt_links.SENT
+    assert alt_links.submit(db, user, 8999, "One Too Many") == "full"
+    jump._set_json(db, customers.CHERRY_KEY, None)
+
+
+def test_the_link_command_looks_the_corporation_up_and_answers_privately(served, monkeypatch):
+    import asyncio
+    from contextlib import contextmanager
+    import app.discord_bot as bot_mod
+    from app.services.hauling_v2 import alt_links
+    db = served
+
+    @contextmanager
+    def scope():
+        yield db
+    monkeypatch.setattr(bot_mod, "session_scope", scope)
+    monkeypatch.setattr(get_settings(), "discord_freight_public", True)
+    monkeypatch.setattr(linking, "ready", lambda: True)
+    monkeypatch.setattr(linking, "login_url", lambda *a: "https://login.example.test")
+
+    async def lookup(name):
+        return (7001, "Alt Holdings") if name.lower() == "alt holdings" else None
+    monkeypatch.setattr(alt_links, "find_corporation", lookup)
+
+    def run(who, name):
+        seen = []
+
+        class Part:
+            async def defer(self, **kw):
+                seen.append(("defer", kw))
+
+            async def send(self, *a, **kw):
+                seen.append(("send", a, kw))
+
+        class Ask:
+            user = type("U", (), {"id": who, "avatar": None, "__str__": lambda self: "someone"})()
+            response, followup = Part(), Part()
+        asyncio.run(bot_mod.bot.tree.get_command("link").callback(Ask(), name))
+        assert seen[0] == ("defer", {"ephemeral": True}) and all(s[2].get("ephemeral") for s in seen[1:])
+        return seen[1]
+
+    cold = run(STRANGER, "Alt Holdings")
+    assert "/login" in cold[1][0] and "view" in cold[2] and not alt_links.pending(db)       # not logged in: the login button
+    assert "exactly" in run(MEMBER, "Nope Inc")[1][0] and not alt_links.pending(db)
+    assert "Sent for approval: **Alt Holdings**" in run(MEMBER, "alt holdings")[1][0]
+    assert [r["corp_id"] for r in alt_links.pending(db)] == [7001]
+    assert "already waiting" in run(MEMBER, "Alt Holdings")[1][0]

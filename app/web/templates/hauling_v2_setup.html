@@ -63,6 +63,11 @@
     <div class="hv-row">{% if link_ready %}<form method="post" action="/hauling-v2/setup/login" class="inline"><input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="on" value="{{ 1 if login_paused else 0 }}">
       <button type="submit" class="hv-pill hv-pill-btn {{ '' if login_paused else 'hv-pill-ok' }}" data-tip="{{ 'Turn login back on' if login_paused else 'Turn login off: no new people through /login' }}">{{ 'LOGIN OFF' if login_paused else 'LOGIN ON' }}</button></form>
       {% else %}<i class="hv-pill">LOGIN NOT SET UP</i>{% endif %}<a class="ore-chip" href="/hauling-v2/link-preview">Preview login page</a></div>
+    {% for r in lists.alt_requests %}
+    <div class="hv-row" id="alt{{ r.id }}"><i class="hv-pill hv-pill-expected">ALT CORP</i><b>{{ r.corp_name }}</b><span class="ore-tag">{{ r.character_name }}</span>
+      <form method="post" action="/hauling-v2/setup/alt/{{ r.id }}" class="inline"><input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="ok" value="1"><button type="submit" class="ore-preset small">Approve</button></form>
+      <form method="post" action="/hauling-v2/setup/alt/{{ r.id }}" class="inline"><input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="ok" value="0"><button type="submit" class="ore-preset small">Deny</button></form></div>
+    {% endfor %}
     <form class="hv-row" method="post" action="/hauling-v2/setup/discord">
       <input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="blocked" value="1">
       <label class="ore-f"><span>Discord user ID</span><input name="discord_user_id" inputmode="numeric" autocomplete="off" required></label>
@@ -225,6 +230,7 @@
     <h2>Served</h2>
     <form class="hv-row" method="post" action="/hauling-v2/setup/served">
       <input type="hidden" name="csrf" value="{{ csrf }}">
+      <label class="ore-f"><span>Quotes for</span><select name="scope"><option value="alliance" {{ 'selected' if not lists.corps_only }}>Alliance</option><option value="corps" {{ 'selected' if lists.corps_only }}>Hub-price corps</option></select></label>
       <label class="ore-f ore-f-wide"><span>Alliance IDs{% if not lists.alliances and lists.serving %} · auto {{ lists.serving | join(', ') }}{% endif %}</span><input name="alliances" value="{{ lists.alliances }}" autocomplete="off"></label>
       <label class="ore-f ore-f-wide"><span>Hub-price corps</span><input name="cherry" value="{{ lists.cherry }}" autocomplete="off"></label>
       <button type="submit" class="ore-preset small">Save</button>

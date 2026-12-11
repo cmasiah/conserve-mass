@@ -229,7 +229,7 @@ class ConserveMassBot(discord.Client):
                 else:
                     await interaction.response.send_message(no.text, ephemeral=True)
                 return
-            await interaction.response.defer(thinking=True)
+            await interaction.response.defer(thinking=True, ephemeral=True)   # a quote is for the person who asked, nobody else
             try:
                 await jsvc.ensure_incursions(30)            # keeps cyno-jammed systems out of the route
             except Exception:  # noqa: BLE001
@@ -239,10 +239,10 @@ class ConserveMassBot(discord.Client):
                 await interaction.followup.send(ans.text, ephemeral=True)
                 return
             if CORP_ICON.exists():                         # top-right thumbnail, sent as an attachment
-                await interaction.followup.send(embed=quote_embed(ans, thumbnail=True),
+                await interaction.followup.send(embed=quote_embed(ans, thumbnail=True), ephemeral=True,
                                                 file=discord.File(CORP_ICON, filename=CORP_ICON.name))
             else:
-                await interaction.followup.send(embed=quote_embed(ans))
+                await interaction.followup.send(embed=quote_embed(ans), ephemeral=True)
             if who["is_owner"]:                            # the margin is for the owner's eyes only
                 await interaction.followup.send(embed=private_embed(ans), ephemeral=True)
 
@@ -260,6 +260,54 @@ class ConserveMassBot(discord.Client):
             except Exception:  # noqa: BLE001 — say so in Discord and keep the reason in the log
                 log.exception("/login failed")
                 await interaction.followup.send("Couldn't make a login button just now. The reason is in the app's log.", ephemeral=True)
+
+        @self.tree.command(name="link", description="Ask for your alt corporation to be linked to you, so its contracts get your rates")
+        @app_commands.describe(alt_corporation="The corporation's exact name, as on its in-game info window")
+        @ctx
+        @inst
+        async def link_cmd(interaction: discord.Interaction, alt_corporation: str) -> None:
+            """A logged-in customer names their alt corporation; it waits on Setup for the owner."""
+            from app.esi import client as esi
+            from app.models import HaulDiscordUser
+            from app.services.hauling_v2 import alt_links, discord_quotes as dq, linking
+            cfg = get_settings()
+            me = interaction.user.id
+
+            def allowed():
+                with session_scope() as db:
+                    user = db.get(HaulDiscordUser, me)
+                    if user is None or not user.character_id:
+                        return dq.Answer(dq.UNLINKED, customers_reply(db, "unlinked"))
+                    return dq.may_ask(db, me, is_owner=False, public=cfg.discord_freight_public, link_ready=linking.ready())
+
+            def file(corp_id: int, corp_name: str) -> str:
+                with session_scope() as db:
+                    user = db.get(HaulDiscordUser, me)
+                    got = alt_links.submit(db, user, corp_id, corp_name)
+                    if got == alt_links.SENT:
+                        alt_links.notify(db, corp_name, user)
+                    db.commit()
+                    return got
+            await interaction.response.defer(ephemeral=True)
+            no = await asyncio.to_thread(allowed)
+            if no is not None:
+                card = login_card(interaction.user) if no.outcome == dq.UNLINKED else None
+                if card:
+                    await interaction.followup.send(no.text, embed=card[0], view=card[1], ephemeral=True)
+                else:
+                    await interaction.followup.send(no.text, ephemeral=True)
+                return
+            name = alt_corporation.strip()[:64]
+            try:
+                hit = await alt_links.find_corporation(name)
+            except esi.EsiError:
+                await interaction.followup.send(alt_links.TEXT["down"], ephemeral=True)
+                return
+            if hit is None:
+                await interaction.followup.send(alt_links.TEXT["unknown"].format(corp=name), ephemeral=True)
+                return
+            got = await asyncio.to_thread(file, *hit)
+            await interaction.followup.send(alt_links.TEXT[got].format(corp=hit[1]), ephemeral=True)
 
         @self.tree.command(name="freight", description="Price a courier: pickup, destination, volume, collateral")
         @app_commands.describe(pickup_system="Fountain system to pick up in", destination="Fountain system to deliver to",
@@ -286,7 +334,7 @@ class ConserveMassBot(discord.Client):
         @self.tree.command(name="freight_bulk", description="Price a bulk haul: pickup, destination, then volume or a Janice link")
         @app_commands.describe(pickup_system="Fountain system to pick up in", destination="Fountain system to deliver to",
                                volume="m³ (340,000 · 340k · 1.2m)",
-                               items="A Janice link, or items pasted one per line (Name Quantity), instead of the volume")
+                               items="A Janice appraisal link (janice.e-351.com), instead of the volume")
         @app_commands.autocomplete(pickup_system=systems, destination=systems)
         @ctx
         @inst
@@ -295,8 +343,13 @@ class ConserveMassBot(discord.Client):
             await run_quote(interaction, "bulk", pickup_system, destination, volume, None, items)
 
 
+def customers_reply(db, which: str) -> str:
+    from app.services.hauling_v2 import customers
+    return customers.reply(db, which)
+
+
 def quote_embed(ans, thumbnail: bool = False) -> discord.Embed:
-    """A Hauling v2 quote as everyone sees it, in one card: route, volume, who it goes to,
+    """A Hauling v2 quote as the customer sees it (sent privately), in one card: route, volume, who it goes to,
     collateral, rate and the Reward last. Courier to, Collateral and Reward are code blocks,
     which Discord gives a copy button, to paste straight into the in-game contract.
     Nothing private."""

@@ -640,6 +640,23 @@ def login_switch(request: Request, csrf: str = Form(""), on: int = Form(0), db: 
     return _setup("discord")
 
 
+@router.post("/setup/alt/{rid}")
+def alt_request(request: Request, rid: int, csrf: str = Form(""), ok: int = Form(0), db: Session = Depends(get_db)):
+    """Approve (link the alt corporation to the main's customer and trust it) or deny a /link request."""
+    from app.services.hauling_v2 import alt_links
+    require_csrf(request, csrf)
+    if ok:
+        done = alt_links.approve(db, rid)
+        if done is not None:
+            flash(request, f"{done[0]['corp_name']} linked to {done[0]['character_name']} and trusted")
+    else:
+        done = alt_links.deny(db, rid)
+        if done is not None:
+            flash(request, f"{done['corp_name']} denied")
+    db.commit()
+    return _setup(f"g{done[1].id}" if ok and done else "discord")
+
+
 @router.post("/setup/discord")
 def discord_block(request: Request, csrf: str = Form(""), discord_user_id: str = Form(""), name: str = Form(""),
                   blocked: int = Form(0), message: str = Form(""), db: Session = Depends(get_db)):
