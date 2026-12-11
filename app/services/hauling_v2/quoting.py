@@ -56,7 +56,8 @@ def courier(db: Session, frm: str, to: str, m3: float, *, collateral: float = 0.
 
 
 def bulk(db: Session, pickups: list[tuple[str, float]], hub: str, *, discount: float = 0.0,
-         hulls: int | str = "auto", s: pricing.Settings | None = None, avoid=None) -> tuple[pricing.Quote, Plan]:
+         hulls: int | str = "auto", s: pricing.Settings | None = None, avoid=None,
+         tier: str = pricing.TIER_INITIATIVE) -> tuple[pricing.Quote, Plan]:
     """Price a bulk job: [(pickup system, m3)] to one hub, on the real re-based plan."""
     s = s or pricing.load_settings(db)
     planner, _stand_in = planner_for(db, s, avoid)
@@ -69,7 +70,7 @@ def bulk(db: Session, pickups: list[tuple[str, float]], hub: str, *, discount: f
         stops.append(Stop(planner.system_id(route.frm), m3, ((route.frm, m3),)))
         priced.append(pricing.Pickup(route, m3))
     plan = planner.bulk(stops, hub_id, hulls=hulls)
-    return pricing.bulk_quote(priced, plan.isk, discount=discount, saved=competitors.saved_map(db), s=s), plan
+    return pricing.bulk_quote(priced, plan.isk, discount=discount, saved=competitors.saved_map(db), tier=tier, s=s), plan
 
 
 # ------------------------------------------------------------------ old jobs, re-priced
@@ -107,17 +108,30 @@ def reprice_job(db: Session, job, *, hulls: int | str = "auto", s: pricing.Setti
         return out
     out["hub"] = hub.name
     stops, priced = [], []
+    local_m3 = 0.0
     for p in bulk_svc.pickups(db, job):
         if p.system is None or p.m3 <= 0:
             out["skipped_m3"] += p.m3            # a pickup whose system was never resolved
             continue
         if p.system.system_id == hub.system_id:
-            out["skipped_m3"] += p.m3            # already at the hub: nothing to haul
+            local_m3 += p.m3                     # between structures in the hub's own system
             continue
         route = pricing.route_between(db, p.system.name, hub.name, s)
         stops.append(Stop(p.system.system_id, p.m3, ((p.system.name, p.m3),)))
         priced.append(pricing.Pickup(route, p.m3))
     out["pickups"] = [(pk.route.frm, pk.m3) for pk in priced]
+    who = customers.profile_of(db, job.live[0]) if job.live else None
+    if not stops and local_m3 > 0:
+        # Every pickup is in the destination's system: a freighter job at the single-system rate.
+        from app.services.hauling_v2 import freighters
+        fr = freighters.plans(db, local_m3)
+        quote = pricing.local_bulk_quote(local_m3, s=s)
+        out["pickups"] = [(hub.name, local_m3)]
+        out.update(quote=quote, plan=None, freighters=fr, local=True, should=quote.price,
+                   difference=out["charged"] - quote.price,
+                   difference_share=(out["charged"] / quote.price - 1) if quote.price else None)
+        return out
+    out["skipped_m3"] += local_m3
     if not stops:
         out["error"] = "Nothing in this job needs hauling to its destination."
         return out
@@ -129,8 +143,8 @@ def reprice_job(db: Session, job, *, hulls: int | str = "auto", s: pricing.Setti
     except PlanError as e:
         out["error"] = str(e)
         return out
-    who = customers.profile_of(db, job.live[0]) if job.live else None
     quote = pricing.bulk_quote(priced, plan.isk, discount=who.discount if who else 0.0,
+                               tier=who.tier if who else pricing.TIER_INITIATIVE,
                                saved=competitors.saved_map(db), s=s)
     out.update(quote=quote, plan=plan, stand_in_fleet=stand_in, should=quote.price,
                difference=out["charged"] - quote.price,

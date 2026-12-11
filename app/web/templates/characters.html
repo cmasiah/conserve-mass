@@ -62,7 +62,7 @@
 <section class="panel-box">
 <h2 id="corps">Corporations {% call info("") %}<span class="tip-para">On: corp jobs, blueprints and hangars sync via a Director+. Off: nothing is pulled and old data is deleted.</span>{% endcall %}</h2>
 <table class="corps-table" data-nosort>
-  <thead><tr><th>Corporation</th><th>Linked characters</th><th>Corp data</th><th>Courier contracts</th></tr></thead>
+  <thead><tr><th>Corporation</th><th>Linked characters</th><th>Corp data</th><th>Orchard copy jobs</th><th>Courier contracts</th></tr></thead>
   <tbody>
   {% for c in corp_list %}{% set members = by_corp.get(c.corporation_id, []) %}
     {% set directors = members | selectattr('link_role', 'equalto', 'director') | list %}
@@ -80,10 +80,17 @@
         </form>
         {% if c.is_tracked and not directors %}<div class="small warn-text">No Director+ character here, so there's nothing to read it with.</div>{% endif %}
       </td>
+      <td>{% if c.corporation_id == orchard_corp_id or c.copy_jobs %}
+        <form method="post" action="/corporations/{{ c.corporation_id }}/copy-jobs">
+          <input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="on" value="{{ '0' if c.copy_jobs else '1' }}">
+          <button class="tgl {{ 'on' if c.copy_jobs else 'off' }}" role="switch" aria-checked="{{ 'true' if c.copy_jobs else 'false' }}" data-tip="Reads only this corp's copying jobs, for the Cherry Orchard tiles. They never appear in Jobs."><i></i>{{ 'Reading' if c.copy_jobs else 'Off' }}</button>
+        </form>
+        {% if c.copy_jobs and not c.is_tracked and not directors %}<div class="small warn-text">No Director+ character here, so there's nothing to read it with.</div>{% endif %}
+        {% else %}<span class="muted">—</span>{% endif %}</td>
       <td class="small">{% if c.is_home %}Polled{% set p = (members | selectattr('character_id', 'equalto', c.sync_character_id) | list) %}{% if p %} by {{ p[0].name }}{% endif %}
         {% else %}<span class="muted">—</span>{% endif %}</td>
     </tr>
-  {% else %}<tr><td colspan="4" class="muted">No corporations yet.</td></tr>{% endfor %}
+  {% else %}<tr><td colspan="5" class="muted">No corporations yet.</td></tr>{% endfor %}
   </tbody>
 </table>
 
@@ -153,16 +160,16 @@
               <span class="tip-para">Re-link as Member, or switch those off.</span>
               {% for s in miss %}<span class="mono">{{ s }}</span>{% endfor %}</span></span>
         {% endif %}
-        {% if t %}{% set opt = optional[ch.character_id] %}{% set ss = scope_sum[ch.character_id] %}
-          <details class="scopes"><summary class="scope-count {{ 'scopes-short' if opt else 'scopes-full' }}">{% if opt %}<span class="tip scope-tip" tabindex="0"><span class="scope-dot"></span><span><b class="sc-have">{{ ss.granted | length }}</b><span class="sc-of">/{{ ss.total }}</span> scopes</span>
+        {% if t %}{% set opt = optional[ch.character_id] %}{% set ss = scope_sum[ch.character_id] %}{% set nmiss = (opt | length) or (ss.missing | length) %}
+          <details class="scopes"><summary class="scope-count {{ 'scopes-short' if nmiss else 'scopes-full' }}">{% if opt %}<span class="tip scope-tip" tabindex="0"><span class="scope-dot"></span><span><b class="sc-have">{{ ss.granted | length }}</b><span class="sc-of">/{{ ss.total }}</span> scopes</span>
             <span class="tip-body tip-text"><span class="tip-head">{{ opt | length }} scope{{ 's' if opt | length != 1 }} not granted</span>
               {% for sc, what in opt %}<span class="tip-para"><span class="mono scope-miss">{{ sc }}</span><br><span class="muted">{{ what }}</span></span>{% endfor %}
               <span class="tip-para">Re-link{% if ch.link_role == 'director' %} as Director+{% endif %} to add them.</span>
-            </span></span>{% else %}<b class="sc-have">{{ ss.granted | length }}</b><span class="sc-of">/{{ ss.total }}</span> scopes{% endif %}</summary>
-          {% if opt %}<a class="small relink-link" href="/auth/login?profile={{ 'industry' if ch.link_role == 'director' else 'personal' }}" data-tip="Opens the EVE login asking for every permission">Re-link to add {{ opt | length }} scope{{ 's' if opt | length != 1 }}</a>{% endif %}
+            </span></span>{% else %}<b class="sc-have">{{ ss.granted | length }}</b><span class="sc-of">/{{ ss.total }}</span> scopes{% endif %}{% if ss.extra %} <span class="pill small ok">+{{ ss.extra | length }} extra</span>{% endif %}</summary>
+          {% if opt or ss.missing %}<a class="small relink-link" href="/auth/login?profile={{ 'industry' if ch.link_role == 'director' else 'personal' }}&add={{ ss.missing | map(attribute=0) | join(',') | urlencode }}" data-tip="Opens the EVE login asking for every permission, including the missing ones">Re-link to add {{ nmiss }} scope{{ 's' if nmiss != 1 }}</a>{% endif %}
           {% for sc, _w in ss.missing %}<div class="mono scope-miss" data-tip="Not granted: {{ _w }}">✕ {{ sc }}</div>{% endfor %}
           {% for sc, _w in ss.granted %}<div class="mono scope-ok" data-tip="{{ _w }}">✓ {{ sc }}</div>{% endfor %}
-          {% for sc in ss.other %}<div class="mono muted">{{ sc }}</div>{% endfor %}</details>{% endif %}
+          {% for sc, _w in ss.extra %}<div class="mono scope-ok" data-tip="{{ _w }}">✓ {{ sc }} <span class="muted">· {{ _w }}</span></div>{% endfor %}</details>{% endif %}
       </td>
       <td>
         <div class="tgl-row">

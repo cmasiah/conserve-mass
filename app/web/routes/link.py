@@ -24,17 +24,39 @@ def _page(request: Request, **ctx):
 @router.get("/start")
 def start(request: Request, t: str = ""):
     """An older link, or one opened by hand: straight on to EVE's sign-in."""
-    if not get_settings().link_ready:
+    if not linking.ready():
         return _page(request, state="off", status=503)
     if linking.read_token(t) is None:
         return _page(request, state="expired", status=400)
     return RedirectResponse(linking.authorize_url(t), status_code=303)
 
 
+@router.get("/eve-login.png")
+def banner():
+    """The LOG IN with EVE Online banner the Discord bot shows (the bot can only show images
+    it can reach, and only /link is reachable from outside)."""
+    from pathlib import Path
+    from fastapi.responses import FileResponse
+    return FileResponse(Path(__file__).resolve().parents[1] / "static" / "eve-login.png", media_type="image/png",
+                        headers={"Cache-Control": "public, max-age=86400"})
+
+
+@router.get("/card.png")
+async def login_picture(u: str = "", a: str = ""):
+    """The picture on the bot's login message (the person's Discord avatar linked to the corp).
+    Public like the rest of /link, since Discord has to fetch it."""
+    from fastapi import HTTPException
+    from fastapi.responses import Response
+    from app.services.hauling_v2 import login_card
+    if not login_card.valid(u, a):
+        raise HTTPException(404)
+    return Response(await login_card.card(u, a), media_type="image/png", headers={"Cache-Control": "public, max-age=3600"})
+
+
 @router.get("/callback")
 async def callback(request: Request, code: str = "", state: str = "", db: Session = Depends(get_db)):
     who = linking.read_token(state)
-    if not get_settings().link_ready or who is None or not code:
+    if not linking.ready() or who is None or not code:
         return _page(request, state="expired", status=400)
     try:
         character_id, name = await linking.who_signed_in(code)

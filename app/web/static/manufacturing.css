@@ -920,3 +920,20 @@ tbody.pg.closed .pg-item { display: none; }
 .sop-who { display: flex; align-items: center; gap: .6rem; margin: 1rem 0 .4rem; }
 .sop-who img { border-radius: 50%; }
 .sop-table td, .sop-table th { padding: .3rem .6rem; }
+
+/* Product Tree: running jobs. Stock fills solid; what running jobs will deliver fills on past it
+   in a gently moving band, so a part being built never reads as done. */
+.fp > .fp-main { position: relative; z-index: 1; }
+.fp::before { content: ""; position: absolute; top: 0; bottom: 0; left: var(--fill, 0%); width: max(0%, calc(var(--build, 0%) - var(--fill, 0%))); z-index: 0; pointer-events: none;
+  background: repeating-linear-gradient(115deg, rgba(79,179,217,.10) 0 10px, rgba(79,179,217,.22) 10px 20px); background-size: 46px 100%;
+  animation: fp-build 2.4s linear infinite; transition: width .6s ease, left .6s ease; }
+@keyframes fp-build { to { background-position: 46px 0; } }
+@media (prefers-reduced-motion: reduce) { .fp::before { animation: none; } }
+.fp.is-building { border-color: rgba(79,179,217,.6); }
+.fp-badge.bld { background: var(--accent-2, #4fb3d9); color: #0b0d0f; animation: fp-spin 6s linear infinite; }
+@keyframes fp-spin { to { transform: rotate(360deg); } }
+@media (prefers-reduced-motion: reduce) { .fp-badge.bld { animation: none; } }
+.fp .fp-done.bld { color: var(--accent-2, #4fb3d9); }
+.fp-have.coming strong { color: var(--text); }
+.fp-bld { font-style: normal; font-size: 11px; color: var(--accent-2, #4fb3d9); }
+.bp-copy { margin-right: 8px; }

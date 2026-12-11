@@ -23,7 +23,7 @@ from app.db import session_scope, utcnow
 from app.esi import client as esi
 from app.esi import resolver
 from app.models import (
-    BulkJob, Contract, ContractItem, Customer, Location, MapSystem, Setting,
+    BulkJob, BulkReturn, Contract, ContractItem, Customer, Location, MapSystem, Setting,
 )
 from app.models.couriers import FINISHED_EX
 from app.services import prices
@@ -37,6 +37,8 @@ GROUP_WINDOW = timedelta(hours=2)
 
 REQUESTERS_KEY = "bulk:requesters"
 ISSUED_KEY = "bulk:issued"            # contracts the corp issued to others (return candidates)
+PERSONAL_KEY = "bulk:issued_personal"  # ...and the ones your characters issued themselves ("by")
+WARNED_KEY = "bulk:return_warned"      # returns already warned about (extra / wrong place)
 AFFILIATION_KEY = "bulk:affiliation"      # character id -> corporation id (public, cached)
 NO_ITEMS_KEY = "bulk:no_items"          # contracts ESI has no item list for: don't ask again
 
@@ -70,6 +72,15 @@ def is_authorized(c: Contract, allowed: set[str]) -> bool:
     return any(n and n.casefold() in allowed for n in names)
 
 
+def nothing_to_haul(c: Contract) -> bool:
+    """A contract with nothing a freighter could carry: blueprint copies only (a hand-out,
+    like copies from the Cherry library), or no volume at all."""
+    got = [i for i in c.items if i.is_included]
+    if got and all(i.is_bpc for i in got):
+        return True
+    return c.volume_m3 is not None and c.volume_m3 < 1
+
+
 def is_haul(c: Contract, home_corp_id: int | None, allowed: set[str] | None = None) -> bool:
     """A haul request: a 0-ISK item exchange assigned to the corp by an authorized bulk
     requester (by character or corp name). Everything else (market sales, your own
@@ -77,6 +88,8 @@ def is_haul(c: Contract, home_corp_id: int | None, allowed: set[str] | None = No
     if c.type != "item_exchange" or (c.price_isk or 0) > 0:
         return False
     if home_corp_id and c.issuer_corp_id == home_corp_id:
+        return False
+    if nothing_to_haul(c):
         return False
     return bool(allowed) and is_authorized(c, allowed)
 HUBS_KEY = "bulk:hubs"
@@ -340,7 +353,7 @@ def store_items(db: Session, contract_id: int, rows: list[dict]) -> None:
         db.add(ContractItem(record_id=r["record_id"], contract_id=contract_id,
                             type_id=r["type_id"], quantity=qty if qty > 0 else 1,
                             is_included=r.get("is_included", True),
-                            is_bpc=r.get("raw_quantity") == -2,
+                            is_bpc=r.get("raw_quantity") == -2 or bool(r.get("is_blueprint_copy")),
                             is_singleton=r.get("is_singleton")))
 
 
@@ -417,6 +430,23 @@ async def after_sync(corp_id: int, token: str) -> None:
         allowed = _allowed(db)
         every = list(db.scalars(select(Contract).where(
             Contract.corporation_id == corp_id, Contract.type == "item_exchange")))
+        await _loan_categories(db, every)
+        mark_loans(db, every)                       # a lent ship is not cargo
+        reread = _loan_rereads(db, every)
+        if not reread:
+            _settle_taken(db, every)
+        db.commit()
+    if reread:
+        await _reread_items(corp_id, token, reread)
+    with session_scope() as db:
+        from app.services import hauls
+        allowed = _allowed(db)
+        every = list(db.scalars(select(Contract).where(
+            Contract.corporation_id == corp_id, Contract.type == "item_exchange")))
+        if reread:
+            await _loan_categories(db, every)
+            mark_loans(db, every)
+            _settle_taken(db, every)
         bulk = [c for c in every if hauls.wanted(c, corp_id, allowed)]
         _drop_non_hauls(db, [c for c in every if not hauls.wanted(c, corp_id, allowed)])
         price = prices.jita_sell(db, {it.type_id for c in bulk for it in c.items})
@@ -436,42 +466,7 @@ async def after_sync(corp_id: int, token: str) -> None:
         queue_expiry_alerts(db)
         db.commit()
 
-    # Returns: the corp's own contracts to others (kept from the last full read). Linked
-    # to a job by its code in the description, or by you; the rest are only suggested.
-    from app.services import hauls
-    from app.services.jump import _get_json
-    with session_scope() as db:
-        issued = _get_json(db, ISSUED_KEY, [])
-    if issued:
-        await _affiliations({r["assignee_id"] for r in issued})   # for suggestions
-    with session_scope() as db:
-        todo = hauls.sync_returns(db, issued)
-        db.commit()
-    got: dict[int, list[dict] | None] = {}
-    for cid in todo[:ITEM_FETCH_PER_SYNC]:
-        try:
-            got[cid] = await esi.get(f"/corporations/{corp_id}/contracts/{cid}/items",
-                                     token=token) or []
-        except esi.EsiError as e:
-            log.info("Items for return contract %s unavailable: %s", cid, e)
-            if getattr(e, "status", None) in (403, 404):
-                got[cid] = None
-    with session_scope() as db:
-        for cid, rows in got.items():
-            hauls.store_return_items(db, cid, rows)
-        db.flush()
-        for loc_id in set(hauls.locate_returns(db)):          # where each return was made
-            try:
-                await resolver.resolve_location(db, loc_id, token, source="bulk-return")
-            except Exception as e:  # noqa: BLE001 — unknown place: shown as such
-                log.info("Return location %s unavailable: %s", loc_id, e)
-        db.flush()
-        hauls.locate_returns(db)
-        for job in db.scalars(select(BulkJob).where(BulkJob.status.in_(OPEN_JOB + ("delivered",)))):
-            if job.returns:
-                hauls.close_out(db, job)
-                hauls.auto_clear(db, job)          # delivered or contracted back: pickups ticked
-        db.commit()
+    await process_returns(corp_id, token)
     try:
         from app.services.jump import ISOTOPES
         await prices.ensure(set(ISOTOPES))         # fuel is priced at Jita buy
@@ -485,6 +480,326 @@ async def after_sync(corp_id: int, token: str) -> None:
         except Exception as e:  # noqa: BLE001 — the Ledger must never stop the sync
             db.rollback()
             log.info("Ledger freeze skipped: %s", e)
+
+
+def all_issued(db: Session) -> list[dict]:
+    """Every contract you made to someone else that could be a return: the corp's (made on
+    its behalf) and your characters' own (row["by"] = the character, whose login reads it)."""
+    from app.services.jump import _get_json
+    rows = list(_get_json(db, ISSUED_KEY, []) or [])
+    seen = {r["contract_id"] for r in rows}
+    rows += [r for r in _get_json(db, PERSONAL_KEY, []) or [] if r["contract_id"] not in seen]
+    return rows
+
+
+def remember_personal(db: Session, rows: list[dict]) -> None:
+    """Your characters' own contracts to someone (not on the corp's behalf): a return made
+    from a personal hangar counts like one made for the corp."""
+    from app.services.jump import _set_json
+    keep = ("contract_id", "type", "status", "assignee_id", "price", "title", "start_location_id",
+            "date_issued", "date_completed", "date_expired", "acceptor_id", "issuer_id")
+    _set_json(db, PERSONAL_KEY, [dict({k: r.get(k) for k in keep}, by=r["issuer_id"]) for r in rows
+                                 if r.get("type") == "item_exchange" and r.get("assignee_id")
+                                 and r.get("issuer_id") and not r.get("for_corporation")])
+
+
+async def _return_items(db_rows: dict[int, dict], todo: list[int], corp_id: int | None,
+                        token: str | None) -> dict[int, list[dict] | None]:
+    """Items of each return: the corp's through the corp login, a character's through theirs."""
+    got: dict[int, list[dict] | None] = {}
+    tokens: dict[int, str | None] = {}
+    for cid in todo[:ITEM_FETCH_PER_SYNC]:
+        by = (db_rows.get(cid) or {}).get("by")
+        try:
+            if by:
+                if by not in tokens:
+                    with session_scope() as db:
+                        try:
+                            tokens[by] = await esi.access_token(db, by)
+                            db.commit()
+                        except (esi.EsiError, esi.NoValidToken):
+                            tokens[by] = None
+                if not tokens[by]:
+                    continue
+                got[cid] = await esi.get(f"/characters/{by}/contracts/{cid}/items/",
+                                         token=tokens[by]) or []
+            elif corp_id and token:
+                got[cid] = await esi.get(f"/corporations/{corp_id}/contracts/{cid}/items",
+                                         token=token) or []
+        except esi.EsiError as e:
+            log.info("Items for return contract %s unavailable: %s", cid, e)
+            if getattr(e, "status", None) in (403, 404):
+                got[cid] = None
+    return got
+
+
+async def process_returns(corp_id: int | None, token: str | None) -> None:
+    """Returns: contracts you made back to a requester. Linked to a job by its code in the
+    description, by you, or (no code) to the requester's one open job; then checked item
+    by item against what came in, and warned about at once when something is off."""
+    from app.services import hauls
+    with session_scope() as db:
+        issued = all_issued(db)
+    if not issued:
+        return
+    try:
+        await _affiliations({r["assignee_id"] for r in issued})   # matching by requester's corp
+    except Exception as e:  # noqa: BLE001 — affiliations only widen the match
+        log.info("Affiliations unavailable: %s", e)
+    with session_scope() as db:
+        todo = hauls.sync_returns(db, issued)
+        db.commit()
+    got = await _return_items({r["contract_id"]: r for r in issued}, todo, corp_id, token)
+    if got:
+        type_ids = {r["type_id"] for rows in got.values() if rows for r in rows}
+        if type_ids:
+            try:
+                await prices.ensure(type_ids)
+                with session_scope() as db:
+                    await resolver.resolve_names(db, type_ids)
+                    db.commit()
+            except Exception as e:  # noqa: BLE001 — unnamed items still show by number
+                log.info("Return item names unavailable: %s", e)
+    with session_scope() as db:
+        for cid, rows in got.items():
+            hauls.store_return_items(db, cid, rows)
+        db.flush()
+        hauls.prune_matches(db)
+        for loc_id in set(hauls.locate_returns(db)):          # where each return was made
+            if not token:
+                break
+            try:
+                await resolver.resolve_location(db, loc_id, token, source="bulk-return")
+            except Exception as e:  # noqa: BLE001 — unknown place: shown as such
+                log.info("Return location %s unavailable: %s", loc_id, e)
+        db.flush()
+        hauls.locate_returns(db)
+        for job in db.scalars(select(BulkJob).where(BulkJob.status.in_(OPEN_JOB + ("delivered",)))):
+            if job.returns:
+                warn_returns(db, job)
+                hauls.close_out(db, job)
+                hauls.auto_clear(db, job)          # delivered or contracted back: pickups ticked
+        db.commit()
+
+
+def warn_returns(db: Session, job: BulkJob) -> int:
+    """DM at once when a return holds goods that were never part of the job (or more than
+    came in), or was made away from the drop-off. Once per return contract."""
+    from app.services import hauls
+    from app.services.jump import _get_json, _set_json
+    v = hauls.verify(db, job)
+    if not ({"extra", "place"} & set(v["issues"])):
+        return 0
+    warned = set(_get_json(db, WARNED_KEY, []) or [])
+    new = [p for p in v["places"] if p["loaded"] and p["contract_id"] not in warned
+           and p["status"] not in hauls.RETURN_FAILED]
+    if not new:
+        return 0
+    lines = [f"**Job:** {job.code} · {job.title or job.requester}"]
+    if v["extra"]:
+        lines.append("**Not in the job:** " + " · ".join(
+            f"{ln['extra']:,}× {ln['name']}" for ln in v["extra"][:6])
+            + (f" · +{len(v['extra']) - 6} more" if len(v["extra"]) > 6 else ""))
+    if "place" in v["issues"]:
+        from app.models import MapSystem
+        bad = {p["system_id"] for p in v["places"] if p["located"] and not p["ok"] and p["units"]}
+        names = [s.name for s in (db.get(MapSystem, i) for i in bad) if s]
+        want = [s.name for s in (db.get(MapSystem, i) for i in hauls.drop_systems(job)) if s]
+        lines.append(f"**Made in:** {', '.join(names) or '?'} · asked for {', '.join(want) or '?'}")
+    if any(p["status"] == "outstanding" for p in new):
+        lines.append("Cancel the return and contract it again before they accept it.")
+    sent = enqueue(db, ref=f"bulkwarn:{job.id}:{max(p['contract_id'] for p in new)}",
+                   kind="return_mismatch", title="⚠️ Return doesn't match the job",
+                   body="\n".join(lines), url=f"{get_settings().base_url}/contracts/bulk/{job.id}",
+                   subject_id=job.issuer_id,
+                   type_id=v["extra"][0]["type_id"] if v["extra"] else None)
+    _set_json(db, WARNED_KEY, sorted(warned | {p["contract_id"] for p in new})[-2000:])
+    return int(sent)
+
+
+# ------------------------------------------------------------------ ships lent to you
+
+SHIP_CATEGORY = 6
+ITEMS_IN_DM = 4                  # a bulk DM lists the items when there are this many kinds or fewer
+
+
+FIT_CATEGORIES = {7, 8, 18, 32, 87}   # modules, charges, drones, subsystems, fighters
+
+
+def _category(db: Session, type_id: int) -> int | None:
+    from app.models import TypeInfo
+    from app.models.manufacturing import SdeType
+    return db.scalar(select(SdeType.category_id).where(SdeType.type_id == type_id)) \
+        or db.scalar(select(TypeInfo.category_id).where(TypeInfo.type_id == type_id))
+
+
+JUDGED_KEY = "bulk:loan_judged"       # taken-in contracts the loan check has looked at (once each)
+
+
+def _judged(db: Session) -> set[int]:
+    from app.services.jump import _get_json
+    return set(_get_json(db, JUDGED_KEY, []) or [])
+
+
+def _loan_open(c: Contract, judged: set[int]) -> bool:
+    """May the loan check still look at this contract? Unmarked ones, always. One you took in
+    (Take in, or Trust on its sender) was marked before its items had ever been read, so it is
+    looked at once when they arrive; after that your mark stands."""
+    return c.haul_mark is None or (c.haul_mark == "haul" and c.contract_id not in judged)
+
+
+def _settle_taken(db: Session, contracts: list[Contract]) -> None:
+    """Remember the taken-in contracts whose items the loan check has now seen."""
+    from app.services.jump import _set_json
+    judged = _judged(db)
+    seen = {c.contract_id for c in contracts if c.haul_mark == "haul" and c.items} - judged
+    if seen:
+        _set_json(db, JUDGED_KEY, sorted(judged | seen)[-4000:])
+
+
+async def _loan_categories(db: Session, contracts: list[Contract]) -> None:
+    """Categories for the items of free item exchanges holding something assembled (maybe a
+    lent ship and its fitting), when CCP's static data here doesn't know them."""
+    judged = _judged(db)
+    ids = {i.type_id for c in contracts if _loan_open(c, judged) and (c.price_isk or 0) <= 0
+           and any(i.is_singleton for i in c.items) for i in c.items}
+    unknown = {t for t in ids if _category(db, t) is None}
+    if not unknown:
+        return
+    try:
+        from app.services import type_info
+        await type_info.resolve_types(db, unknown)
+    except Exception as e:  # noqa: BLE001 — unknown stays cargo
+        log.info("Item categories unavailable: %s", e)
+
+
+REREAD_KEY = "bulk:items_reread"      # contracts whose items were read again (once is enough)
+
+
+def _loan_rereads(db: Session, contracts: list[Contract]) -> list[int]:
+    """Free item exchanges holding a ship whose items were read before 'assembled' was kept:
+    without it a lent ship can't be told from cargo, so they're read once more."""
+    from app.services.jump import _get_json
+    done = set(_get_json(db, REREAD_KEY, []) or [])
+    judged = _judged(db)
+    out = []
+    for c in contracts:
+        if not _loan_open(c, judged) or (c.price_isk or 0) > 0 or c.contract_id in done:
+            continue
+        if any(i.is_singleton is None and _category(db, i.type_id) == SHIP_CATEGORY for i in c.items):
+            out.append(c.contract_id)
+    return out[:ITEM_FETCH_PER_SYNC]
+
+
+async def _reread_items(corp_id: int, token: str, ids: list[int]) -> None:
+    from app.services.jump import _get_json, _set_json
+    got: dict[int, list[dict]] = {}
+    for cid in ids:
+        try:
+            got[cid] = await esi.get(f"/corporations/{corp_id}/contracts/{cid}/items", token=token) or []
+        except esi.EsiError as e:
+            log.info("Items for contract %s unavailable again: %s", cid, e)
+            got[cid] = []
+    with session_scope() as db:
+        for cid, rows in got.items():
+            for r in rows:
+                it = db.get(ContractItem, r["record_id"])
+                if it is not None and it.is_singleton is None and r.get("is_singleton") is not None:
+                    it.is_singleton = bool(r["is_singleton"])
+        _set_json(db, REREAD_KEY, sorted(set(_get_json(db, REREAD_KEY, []) or []) | set(got))[-2000:])
+        db.commit()
+
+
+def _packaged_m3(db: Session, type_id: int, cache: dict[int, float]) -> float | None:
+    """Packaged m³ of one unit: what ESI told us for the item ledger, else CCP's static data."""
+    from app.models.manufacturing import SdeType
+    v = cache.get(type_id)
+    if not v:
+        v = db.scalar(select(SdeType.packaged_volume).where(SdeType.type_id == type_id))
+    return float(v) if v else None
+
+
+def _assembled_by_volume(db: Session, c: Contract, got: list) -> bool:
+    """ESI's "assembled" flag on a contract's items can't be trusted: it says no for a fitted,
+    flown freighter. The contract's volume can. An assembled hull counts at its full size (an
+    Obelisk is 17,550,000 m³ against 1,300,000 packaged) and its fitted modules add nothing,
+    so a contract far bigger than its items packaged holds an assembled ship."""
+    from app.services.bulk_plan import VOLUMES_KEY
+    from app.services.jump import _get_json
+    if not c.volume_m3 or not got:
+        return False
+    cache = {int(k): v for k, v in (_get_json(db, VOLUMES_KEY, {}) or {}).items()}
+    packed = 0.0
+    for i in got:
+        v = _packaged_m3(db, i.type_id, cache)
+        if v is None:
+            return False                        # can't tell: stays cargo
+        packed += v * i.quantity
+    return packed > 0 and c.volume_m3 > packed * 1.5
+
+
+def is_ship_loan(db: Session, c: Contract) -> bool:
+    """A 0-ISK item exchange of assembled ships, fitted or not: someone lending you a hull (a
+    freighter for a job, say, with its cargo expanders). Not cargo to haul: an assembled ship
+    can't ride in a hold. ESI lists a fitted ship's modules (and its charges and drones) as
+    items of their own, so those may come along; anything else makes it cargo."""
+    if c.type != "item_exchange" or (c.price_isk or 0) > 0:
+        return False
+    got = [i for i in c.items if i.is_included]
+    cat = {i.type_id: _category(db, i.type_id) for i in got}
+    fit = [i for i in got if cat[i.type_id] in FIT_CATEGORIES]
+    hulls = [i for i in got if cat[i.type_id] == SHIP_CATEGORY]
+    if not hulls or not all(i in hulls or i in fit for i in got):
+        return False
+    # Assembled by ESI's flag, or (read before that was kept) a single hull with its fitting
+    # alongside, or by the contract's volume.
+    if all(i.is_singleton or (i.is_singleton is None and i.quantity == 1 and fit) for i in hulls):
+        return True
+    return _assembled_by_volume(db, c, got)
+
+
+def item_lines(db: Session, contracts: list[Contract], limit: int = ITEMS_IN_DM) -> list[str]:
+    """'2 × Charon' lines for a DM, or [] when there are more kinds than `limit`."""
+    from app.services.assets import type_names
+    qty: dict[int, int] = {}
+    for c in contracts:
+        for i in c.items:
+            if i.is_included:
+                qty[i.type_id] = qty.get(i.type_id, 0) + i.quantity
+    if not qty or len(qty) > limit:
+        return []
+    names = type_names(db, set(qty))
+    return [f"{q:,} × {names.get(t, f'Type {t}')}" for t, q in sorted(qty.items(), key=lambda kv: -kv[1])]
+
+
+def main_type_of(db: Session, contracts: list[Contract]) -> int | None:
+    """The item a job's DM picture shows (a ship if any, else the most valuable line)."""
+    from app.services import dm_art
+    return dm_art.main_type(db, [i for c in contracts for i in c.items])
+
+
+def mark_loans(db: Session, contracts: list[Contract]) -> list[Contract]:
+    """Take ship loans out of the bulk flow: no job, no inbox, no DM, no hauled value or m³.
+    Returns the contracts newly marked."""
+    from app.services.hauls import _tidy
+    marked, jobs, flipped = [], set(), set()
+    judged = _judged(db)
+    for c in contracts:
+        if not _loan_open(c, judged) or not c.items or not is_ship_loan(db, c):
+            continue
+        if c.haul_mark == "haul":
+            flipped.add(c.contract_id)
+        c.haul_mark = "loan"
+        if c.job_id:
+            jobs.add(c.job_id)
+            c.job_id = None
+        marked.append(c)
+    if flipped:                                 # looked at once: take it in again and your mark stands
+        from app.services.jump import _set_json
+        _set_json(db, JUDGED_KEY, sorted(judged | flipped)[-4000:])
+    if jobs:
+        _tidy(db, jobs)
+    return marked
 
 
 def _drop_non_hauls(db: Session, contracts: list[Contract]) -> None:
@@ -515,7 +830,8 @@ def remember_issued(db: Session, corp_id: int, rows: list[dict]) -> None:
     when it changed."""
     from app.services.jump import _set_json
     keep = ("contract_id", "type", "status", "issuer_corporation_id", "for_corporation",
-            "assignee_id", "price", "title", "start_location_id", "date_issued", "date_completed")
+            "assignee_id", "price", "title", "start_location_id", "date_issued", "date_completed",
+            "date_expired", "acceptor_id", "issuer_id")
     ours = [{k: r.get(k) for k in keep} for r in rows
             if r.get("type") in ("item_exchange", "courier")
             and r.get("issuer_corporation_id") == corp_id and r.get("for_corporation")
@@ -571,8 +887,8 @@ def _notify_done(db: Session, job: BulkJob, price: float | None) -> None:
     if cust and cust.silenced:
         return
     who = cust.name if cust and cust.name else str(job.issuer_id)
-    enqueue(db, ref=f"bulkdone:{job.id}", kind="bulk_job",
-            title="💰 Bulk job paid" if price else "✅ Bulk job delivered",
+    enqueue(db, ref=f"bulkdone:{job.id}", kind="status_accepted",
+            title="✅ Return contract accepted",
             body=f"{who} accepted the return contract." + (
                 f"\n**Earned:** {fmt_isk(price)} ISK" if price else ""),
             url=f"{get_settings().base_url}/contracts/bulk/{job.id}", subject_id=job.issuer_id)
@@ -595,51 +911,66 @@ def job_line(db: Session, job: BulkJob) -> str:
 
 
 def _notify_job(db: Session, job: BulkJob, is_new: bool) -> None:
+    """New bulk job: one short DM (m³ and the price, or that it's to be quoted). No pickup
+    list: that's for the Command Center."""
     cust = db.get(Customer, job.issuer_id)
     if cust and cust.silenced:
         return
     # Only live work: a job with contracts still to accept, issued in the last day (never
     # a flood of old jobs when the app first reads the corp's history).
-    if not job.waiting or job.last_issued_at < utcnow() - timedelta(days=1):
+    if not is_new or not job.waiting or job.last_issued_at < utcnow() - timedelta(days=1):
         return
-    dest = db.get(MapSystem, job.dest_system_id) if job.dest_system_id else None
-    places = sorted({c.start_location.system_name for c in job.live
-                     if c.start_location and c.start_location.system_name})
+    who = cust.name if cust and cust.name else str(job.issuer_id)
+    n = len(job.live)
+    price = job.agreed_reward_isk or (job.upfront_isk if job.price_mode == "upfront" else None)
+    lines = [f"**From:** {who}", f"**Volume:** {fmt_m3(job.m3)} in {n} contract{'s' if n != 1 else ''}"]
+    lines.append(f"**Price:** {fmt_isk(price)} ISK" if price else "**Price:** to be quoted")
+    if job.value_isk:
+        lines.append(f"**Goods worth:** {fmt_isk(job.value_isk)} ISK")
+    items = item_lines(db, job.live)                 # a few kinds: say what they are
+    if items:
+        lines.append("**Items:** " + " · ".join(items))
     soon = min((c.date_expired for c in job.waiting if c.date_expired), default=None)
-    body = job_line(db, job)
-    if places:
-        body += "\n**Pickups:** " + ", ".join(places[:6]) + (f" +{len(places) - 6} more…" if len(places) > 6 else "")
-    if dest:
-        body += f"\n**Nearest hub:** {dest.name}"
     if soon:
-        body += f"\n**First expiry:** {fmt_delta(soon)}"
-    url = f"{get_settings().base_url}/contracts/bulk/{job.id}"
-    # One message per job; contracts that join later (same issuer, within 2h) update the
-    # count via a second ref so a growing job is noticed once more, not per contract.
-    ref = f"bulkjob:{job.id}" if is_new else f"bulkjob:{job.id}:{len(job.contracts)}"
-    enqueue(db, ref=ref, kind="bulk_job",
-            title=("📦 Bulk job assigned to the corp" if is_new
-                   else "📦 Bulk job grew"),
-            body=body, url=url, line=job_line(db, job), subject_id=job.issuer_id)
+        lines.append(f"**First expiry:** {fmt_delta(soon)}")
+    enqueue(db, ref=f"bulkjob:{job.id}", kind="new_contract", title="📦 New bulk job",
+            body="\n".join(lines), url=f"{get_settings().base_url}/hauling-v2",
+            line=f"{who}: bulk, {fmt_m3(job.m3)}" + (f", {fmt_isk(price)} ISK" if price else ""),
+            subject_id=job.issuer_id, type_id=main_type_of(db, job.live))
 
 
 def queue_expiry_alerts(db: Session) -> None:
-    """One heads-up per job when unaccepted contracts expire within the warning window."""
+    """Unaccepted bulk contracts to the corp, and your return contracts the requester hasn't
+    accepted, expiring within the warning window: one heads-up each (kind "expiring")."""
+    from app.services.jump import _get_json
     from app.services.prefs import expiry_hours
     horizon = utcnow() + timedelta(hours=expiry_hours(db))
     now = utcnow()
     for job in db.scalars(select(BulkJob).where(BulkJob.status.in_(("new", "accepted")))):
-        waiting = [c for c in job.waiting if c.date_expired]
-        soon = [c for c in waiting if now < c.date_expired <= horizon]
+        cust = db.get(Customer, job.issuer_id)
+        if cust and cust.silenced:
+            continue
+        soon = [c for c in job.waiting if c.date_expired and now < c.date_expired <= horizon]
         if not soon:
             continue
         first = min(c.date_expired for c in soon)
-        enqueue(db, ref=f"bulkexp:{job.id}:{first:%Y%m%d}", kind="bulk_expiring",
-                title="⏳ Bulk job contracts expiring soon",
-                body=f"{job_line(db, job)}\n**{len(soon)}** not accepted yet; the first "
-                     f"expires {first:%Y-%m-%d %H:%M} EVE.",
-                url=f"{get_settings().base_url}/contracts/bulk/{job.id}",
+        enqueue(db, ref=f"bulkexp:{job.id}:{first:%Y%m%d}", kind="expiring",
+                title="⏳ Bulk contracts expiring unaccepted",
+                body=f"{job_line(db, job)}\n**{len(soon)}** not accepted yet; the first expires {fmt_delta(first)}.",
+                url=f"{get_settings().base_url}/hauling-v2", line=f"bulk job · {len(soon)} expiring",
                 subject_id=job.issuer_id)
+    issued = {r["contract_id"]: r for r in _get_json(db, ISSUED_KEY, []) or []}
+    for ret in db.scalars(select(BulkReturn).where(BulkReturn.status == "outstanding")):
+        r = issued.get(ret.contract_id)
+        exp = _dt(r.get("date_expired")) if r else None
+        if not exp or not (now < exp <= horizon):
+            continue
+        job = db.get(BulkJob, ret.job_id)
+        who = job.requester if job else str(ret.assignee_id)
+        enqueue(db, ref=f"retexp:{ret.contract_id}", kind="expiring",
+                title="⏳ Your return contract expires unaccepted",
+                body=f"**To:** {who}\n**Expires:** {fmt_delta(exp)}" + (f"\n**Price:** {fmt_isk(ret.price_isk)} ISK" if ret.price_isk else ""),
+                url=f"{get_settings().base_url}/hauling-v2", line=f"return to {who} · expires {fmt_delta(exp)}")
 
 
 # ------------------------------------------------------------------ stockpile exclusion

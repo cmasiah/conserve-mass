@@ -104,6 +104,9 @@ def may_ask(db: Session, discord_user_id: int, *, is_owner: bool, public: bool, 
         return Answer(CLOSED, customers.reply(db, "closed"))
     user = db.get(HaulDiscordUser, discord_user_id)
     if user is None or not user.character_id:
+        from app.services.hauling_v2 import linking
+        if not link_ready and linking.paused():
+            return Answer(CLOSED, customers.reply(db, "paused"))
         return Answer(UNLINKED, customers.reply(db, "unlinked") if link_ready
                       else "Quotes are for linked members, and linking isn't set up yet.")
     ours = customers.our_alliances(db)
@@ -144,7 +147,7 @@ def answer(db: Session, *, discord_user_id: int, discord_name: str = "", is_owne
     tier, discount = standing(db, db.get(HaulDiscordUser, discord_user_id))
     try:
         if kind == "bulk":
-            quote, _plan = quoting.bulk(db, [(pickup, m3)], destination, discount=discount, s=s)
+            quote, _plan = quoting.bulk(db, [(pickup, m3)], destination, discount=discount, tier=tier, s=s)
         else:
             quote, _plan = quoting.courier(db, pickup, destination, m3, collateral=value, tier=tier, discount=discount, s=s)
     except PlanError as e:

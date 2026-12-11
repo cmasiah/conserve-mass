@@ -27,7 +27,7 @@
 .ore-hud .ch-tile { position: relative; display: flex; flex-direction: column; align-items: center; padding: .45rem .45rem .55rem; text-align: center; background: var(--canvas); border: 1px solid var(--line); border-radius: 2px; }
 /* Large: the picture is most of the card. Hulls fill the width with their render; parts only exist as 64px icons, shown at 96px. */
 .ore-hud .ch-tile img { display: block; margin: 0 auto .35rem; width: 96px; height: 96px; border-radius: 2px; }
-.ore-hud .ch-tile.hull img { width: 100%; height: auto; aspect-ratio: 1 / 1; object-fit: cover; }
+/* Hulls show their blueprint copy, like every other tile (the built hulls live in the shop) */
 .ore-hud .ch-tile .n { display: block; font-family: "JetBrains Mono", ui-monospace, monospace; font-size: 1.7rem; font-weight: 700; line-height: 1.1; color: var(--bone); }
 .ore-hud .ch-tile img { order: 0; } .ore-hud .ch-tile .nm { order: 1; } .ore-hud .ch-tile .n { order: 2; }
 /* Large: picture on top, then a two-line name block with the text pinned to its bottom, then the number */
@@ -49,7 +49,6 @@
 .ore-hud .ch-tile .ch-flag { position: absolute; top: 4px; right: 6px; font-family: "Rajdhani", sans-serif; text-transform: uppercase; letter-spacing: .08em; font-size: .68rem; color: var(--ch-pink); }
 .ore-hud .ch-tile .ch-flag.out { color: var(--red); }
 .ore-hud .ch-tile.low .ch-meter i { background: var(--amber); } .ore-hud .ch-tile.out .ch-meter i { background: var(--red); }
-.ore-hud .ch-tile[data-tip]:hover::after { white-space: pre; z-index: 60; }
 
 .ore-hud .ch-wrap[data-size="compact"] .ch-grid { grid-template-columns: repeat(auto-fill, minmax(190px, 1fr)); gap: .35rem; }
 .ore-hud .ch-wrap[data-size="compact"] .ch-tile { display: grid; grid-template-columns: 34px 1fr auto; align-items: center; gap: .5rem; padding: .3rem .5rem; text-align: left; }
@@ -133,8 +132,6 @@
 .ore-hud .ch-tile .ch-flag.b1 { color: var(--ch-yellow); }
 .ore-hud .ch-tile .ch-flag.b2 { color: var(--ch-orange); }
 .ore-hud .ch-tile .ch-flag.badge { display: inline-flex; align-items: center; justify-content: center; width: 16px; height: 16px; border-radius: 50%; background: var(--ch-yellow); color: #111; font-weight: 800; font-size: .72rem; letter-spacing: 0; }
-.ore-hud .ch-tile .ch-flag[data-tip]:hover::after { left: auto; right: 0; }
-.ore-hud .ch-tile[data-tip]:has(.ch-flag:hover)::after { display: none; }
 .ore-hud .ch-wrap[data-size="compact"] .ch-tile .ch-flag.badge { grid-column: 2; }
 
 /* Header buttons sit at the right edge: open their hover text leftwards so it isn't cut off */
@@ -196,8 +193,6 @@
 .ore-hud .ore-kpi.ch-trio > span:nth-child(4n+2), .ore-hud .ore-kpi.ch-trio > span:nth-child(4n+3), .ore-hud .ore-kpi.ch-trio > span:nth-child(4n+4) { border-left: 1px solid rgba(255, 255, 255, .16); }
 
 /* Tile hover that would run off the screen flips to the other side (see the script in cherry.html). */
-.ore-hud .ch-tile.tip-r[data-tip]:hover::after { left: auto; right: 0; }
-.ore-hud .ch-tile.tip-up[data-tip]:hover::after { top: auto; bottom: calc(100% + 6px); }
 
 /* Compact: every flag/badge sits bottom-right under the number, so it never shifts the icon. */
 .ore-hud .ch-wrap[data-size="compact"] .ch-tile { min-height: 52px; }
@@ -244,3 +239,240 @@
 @keyframes ore-spin { to { transform: rotate(360deg); } }
 .ore-hud .dock[data-pane^="cherry"] .ch-th { gap: .3rem; } .ore-hud .dock[data-pane^="cherry"] .ch-th input { width: 3.3rem; padding: .35rem .3rem; }
 .ore-hud .dock[data-pane^="cherry"] input[type="checkbox"] { accent-color: var(--amber); }
+
+/* Cherry tabs and buttons are solid: nothing behind them shows through, hovered or pressed */
+/* The pull-out's tabs stand out from the page: a warm fill, an amber edge and a soft glow. */
+.ore-hud .dock .dock-tab, .ore-hud .dock[data-pane^="cherry"] .dock-tab { background: #2a2010 !important; color: #ffd591; border-color: var(--amber); box-shadow: 4px 4px 14px rgba(0, 0, 0, .5), 0 0 12px rgba(245, 158, 11, .3); }
+.ore-hud .dock .dock-tab:hover, .ore-hud .dock[data-pane^="cherry"] .dock-tab:hover { background: #3a2c12 !important; color: #fff; box-shadow: 4px 4px 16px rgba(0, 0, 0, .5), 0 0 16px rgba(245, 158, 11, .45); }
+.ore-hud .dock .dock-tab.on, .ore-hud .dock .dock-tab.on:hover { background: var(--amber) !important; color: #141414; }
+.ore-hud .ch-wrap .ore-preset, .ore-hud .ch-bar-top .ore-preset, .ore-hud .ch-find .ore-preset { background: #131519; }
+.ore-hud .ch-wrap .ore-preset:hover, .ore-hud .ch-bar-top .ore-preset:hover, .ore-hud .ch-find .ore-preset:hover { background: #1a1d23; }
+.ore-hud .ch-wrap .ore-preset[aria-pressed="true"], .ore-hud .ch-bar-top .ore-preset.active, .ore-hud .ch-wrap .ore-preset[aria-pressed="true"]:hover { background: #2e2617 !important; }
+
+/* Requests from the Orchard page, and its settings card */
+.ore-hud .ch-req { padding: .7rem .9rem .9rem; }
+.ore-hud .ch-req-h { margin: 0 0 .5rem; font-size: 1.05rem; display: flex; align-items: baseline; gap: .6rem; }
+.ore-hud .ch-req-l { display: inline-block; margin: 0 .5rem .15rem 0; padding: .05rem .4rem; border: 1px solid var(--line); border-radius: 2px; font-size: .88rem; }
+.ore-hud .ch-req-note { display: block; color: var(--steel); font-size: .85rem; }
+.ore-hud .ch-req-st { text-transform: uppercase; letter-spacing: .08em; font-size: .78rem; font-weight: 700; color: var(--amber); }
+.ore-hud .ch-req-st.filled { color: var(--green); } .ore-hud .ch-req-st.declined { color: var(--red); }
+.ore-hud .ch-req-f { display: flex; gap: .35rem; align-items: center; }
+.ore-hud .ch-req-f input[name="reply"] { width: 150px; background: var(--canvas); color: var(--bone); border: 1px solid var(--line); border-radius: 2px; padding: .25rem .4rem; }
+.ore-hud .ch-member { display: flex; justify-content: space-between; align-items: center; gap: .6rem; padding: .2rem 0; }
+.ore-hud .ch-lbl { display: block; margin: .6rem 0 .25rem; color: var(--steel); font-size: .85rem; }
+.ore-hud .ch-req-l i { font-style: normal; color: var(--steel); font-size: .8rem; }
+.ore-hud .ch-set input[name="orchard_corp"] { width: 100%; }
+
+/* ⊘ Unavailable on the Orchard, marked by hand: the button shows on hover (always when on) */
+.ore-hud .ch-tile .ch-mark { position: absolute; top: 3px; left: 4px; z-index: 2; width: 20px; height: 20px; padding: 0; line-height: 18px; font-size: .8rem; color: var(--steel); background: var(--panel); border: 1px solid var(--line); border-radius: 2px; cursor: pointer; opacity: 0; transition: opacity .12s; }
+.ore-hud .ch-tile:hover .ch-mark, .ore-hud .ch-tile .ch-mark:focus-visible { opacity: 1; }
+.ore-hud .ch-tile .ch-mark:hover { color: var(--red); border-color: var(--red); }
+.ore-hud .ch-tile .ch-mark[aria-pressed="true"] { opacity: 1; color: var(--panel); background: var(--red); border-color: var(--red); }
+.ore-hud .ch-tile.ch-unav { border-style: dashed; border-color: var(--red); }
+.ore-hud .ch-tile.ch-unav img, .ore-hud .ch-tile.ch-unav .nm { opacity: .5; }
+.ore-hud .ch-wrap[data-size="compact"] .ch-tile .ch-mark { width: 16px; height: 16px; line-height: 14px; font-size: .66rem; top: 1px; left: 1px; }
+.ore-hud .ch-wrap[data-size="squish"] .ch-tile .ch-mark { width: 16px; height: 16px; line-height: 14px; font-size: .66rem; top: 1px; left: 1px; }
+.ore-hud .ch-marks-h { margin: 1rem 0 .3rem; font-size: .8rem; letter-spacing: .1em; text-transform: uppercase; color: var(--steel); }
+.ore-hud .ch-req-st.contracted { color: var(--teal, #6fb4be); } .ore-hud .ch-req-st.delivered { color: var(--green); }
+.ore-hud .ch-req-bp { min-width: 20rem; }
+.ore-hud .ch-req-bp .ch-req-l { display: block; width: max-content; max-width: 100%; }
+.ore-hud .ch-req td { vertical-align: top; }
+.ore-hud .ch-req table { table-layout: auto; }
+.ore-hud .ch-req .ch-req-f { flex-wrap: wrap; max-width: 17rem; }
+.ore-hud .ch-req .ch-req-f input[name="reply"] { width: 100%; }
+.ore-hud .ch-req td:nth-child(2), .ore-hud .ch-req td:nth-child(3) { white-space: nowrap; }
+
+/* Copies cooking: "+10" beside the count, growing stronger as the job nears its end (--p 0..1),
+   a hairline bar and the time left. Quiet on purpose. */
+.ore-hud .ch-tile .ch-plus { margin-left: .3em; font-size: 1em; font-weight: 700; cursor: default; color: color-mix(in srgb, var(--green) calc(30% + var(--p) * 70%), var(--steel)); opacity: calc(.5 + var(--p) * .5); }
+.ore-hud .ch-tile .ch-cook { display: flex; flex-direction: column; gap: .15rem; width: 100%; margin-top: .3rem; cursor: default; }
+.ore-hud .ch-tile .ch-cook em { font-style: normal; font-size: .66rem; font-weight: 400; line-height: 1.2; color: var(--steel); text-align: center; white-space: nowrap; }
+.ore-hud .ch-tile .ch-cook-bar { display: block; height: 2px; background: var(--line); border-radius: 2px; overflow: hidden; }
+.ore-hud .ch-tile .ch-cook-bar i { display: block; height: 100%; background: color-mix(in srgb, var(--green) calc(30% + var(--p) * 70%), var(--steel)); }
+/* Compact: the bar sits in front of the count, on its line; the time left is in the hover */
+/* Compact: the bar is a hairline along the tile's bottom edge, so it takes no width from the name
+   or height from the card. */
+.ore-hud .ch-wrap[data-size="compact"] .ch-tile { position: relative; }
+.ore-hud .ch-wrap[data-size="compact"] .ch-tile .ch-cook { position: absolute; left: 0; right: 0; bottom: 0; width: auto; margin: 0; }
+.ore-hud .ch-wrap[data-size="compact"] .ch-tile .ch-cook-bar { border-radius: 0; }
+.ore-hud .ch-wrap[data-size="compact"] .ch-tile .ch-cook em { display: none; }
+.ore-hud .ch-wrap[data-size="squish"] .ch-tile .ch-cook { margin-top: .1rem; }
+.ore-hud .ch-wrap[data-size="squish"] .ch-tile .ch-cook em { display: none; }
+/* Empty: a red (X) badge on Large, the word elsewhere */
+.ore-hud .ch-tile .ch-flag i { font-style: normal; }
+.ore-hud .ch-tile .ch-flag .ch-x { display: none; }
+.ore-hud .ch-wrap[data-size="large"] .ch-tile .ch-flag.out .ch-x { display: inline-flex; align-items: center; justify-content: center; width: 16px; height: 16px; border-radius: 50%; background: var(--red); color: #111; font-weight: 800; font-size: .66rem; letter-spacing: 0; }
+.ore-hud .ch-wrap[data-size="large"] .ch-tile .ch-flag.out .ch-xt { display: none; }
+.ore-hud .ch-wrap[data-size="large"] .ch-tile .n:has(.ch-cook) { width: 100%; }
+
+/* Tile hover cards, laid out like the Slots cards. tips.js floats a copy above the page with the
+   classes in data-tip-class, so these rules match there (under the .ore-hud layer). */
+.ore-hud .ch-tile.tip { cursor: help; }
+.ore-hud .tip-body.ch-card { min-width: 270px; max-width: 340px; gap: 7px; padding: 10px 12px 9px; border-radius: 2px; text-align: left;
+  white-space: normal; text-transform: none; letter-spacing: 0; font: 400 12px/1.35 system-ui, sans-serif; color: var(--bone);
+  background: #0d1015; border: 1px solid rgba(148, 163, 184, .28); border-left: 2px solid var(--amber); box-shadow: 0 10px 28px rgba(0, 0, 0, .55); }
+.ore-hud .ch-card .ch-card-h { display: flex; align-items: flex-start; justify-content: space-between; gap: 10px; }
+.ore-hud .ch-card .tip-head { margin: 0; color: var(--amber); font-size: 13px; line-height: 1.25; }
+.ore-hud .ch-card .ch-card-sub { margin-top: -5px; color: var(--steel); font-size: 11px; text-transform: uppercase; letter-spacing: .06em; }
+.ore-hud .ch-card .ch-st { flex: none; padding: 0 6px; border: 1px solid var(--line); border-radius: 2px; font-size: 10.5px; font-weight: 700;
+  line-height: 17px; text-transform: uppercase; letter-spacing: .06em; color: var(--steel); }
+.ore-hud .ch-card .ch-st.ok { color: var(--green); border-color: rgba(16, 185, 129, .45); }
+.ore-hud .ch-card .ch-st.b1 { color: var(--ch-yellow); border-color: rgba(245, 197, 24, .45); }
+.ore-hud .ch-card .ch-st.b2 { color: var(--ch-orange); border-color: rgba(249, 115, 22, .5); }
+.ore-hud .ch-card .ch-st.b3 { color: var(--ch-pink); border-color: rgba(251, 113, 133, .5); }
+.ore-hud .ch-card .ch-st.out { color: var(--red); border-color: rgba(239, 68, 68, .55); }
+.ore-hud .ch-card .ch-kv { display: grid; grid-template-columns: 1fr auto; column-gap: 18px; row-gap: 2px; align-items: baseline; }
+.ore-hud .ch-card .ch-kv > span { color: var(--steel); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ore-hud .ch-card .ch-kv > b { text-align: right; font: 600 12px "JetBrains Mono", ui-monospace, monospace; color: var(--bone); }
+.ore-hud .ch-card .ch-kv > b.b1 { color: var(--ch-yellow); } .ore-hud .ch-card .ch-kv > b.b2 { color: var(--ch-orange); }
+.ore-hud .ch-card .ch-kv > b.b3 { color: var(--ch-pink); } .ore-hud .ch-card .ch-kv > b.out { color: var(--red); }
+.ore-hud .ch-card .ch-sec { display: flex; justify-content: space-between; border-top: 1px solid var(--line); padding-top: 6px; margin-top: 1px;
+  color: var(--steel); font-size: 10.5px; font-weight: 700; text-transform: uppercase; letter-spacing: .08em; }
+.ore-hud .ch-card .ch-sec-n { font: 600 12px "JetBrains Mono", ui-monospace, monospace; color: var(--green); letter-spacing: 0; }
+.ore-hud .ch-card .ch-dim, .ore-hud .ch-card .ch-kv > .ch-dim { color: var(--steel); font-style: italic; }
+.ore-hud .ch-card .ch-job { display: grid; grid-template-columns: 1fr auto 56px 92px; align-items: center; column-gap: 10px; }
+.ore-hud .ch-card .ch-job > span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ore-hud .ch-card .ch-job > b { font: 600 12px "JetBrains Mono", ui-monospace, monospace; color: var(--green); }
+.ore-hud .ch-card .ch-job-bar { display: block; height: 4px; background: var(--line); border-radius: 2px; overflow: hidden; }
+.ore-hud .ch-card .ch-job-bar > i { display: block; height: 100%; background: color-mix(in srgb, var(--green) calc(30% + var(--p) * 70%), var(--steel)); }
+.ore-hud .ch-card .ch-job > em { font-style: normal; color: var(--steel); text-align: right; white-space: nowrap; }
+.ore-hud .ch-card .ch-job > em.done { color: var(--green); }
+.ore-hud .ch-card .ch-card-f { border-top: 1px solid var(--line); padding-top: 6px; color: var(--steel); }
+.ore-hud .ch-card .ch-card-f.bad { color: var(--red); }
+.ore-hud .ch-card .ch-legend { gap: 12px; margin-top: 1px; color: var(--steel); }
+.ore-hud .ch-card .ch-lg-l { text-transform: uppercase; letter-spacing: .08em; font-size: 10px; font-weight: 700; }
+.ore-hud .ch-card .ch-dot { display: inline-block; width: 7px; height: 7px; margin-right: 4px; border-radius: 1px; vertical-align: 0; }
+.ore-hud .ch-card .ch-dot.b1 { background: var(--ch-yellow); } .ore-hud .ch-card .ch-dot.b2 { background: var(--ch-orange); }
+.ore-hud .ch-card .ch-dot.b3 { background: var(--ch-pink); } .ore-hud .ch-card .ch-dot.out { background: var(--red); }
+
+/* Squish: collapsed groups go to the end, under their own heading, as clearly closed bars. */
+.ore-hud .ch-shut-h { display: none; }
+.ore-hud .ch-wrap[data-size="squish"] .ch-shut-h:not([hidden]) { display: flex; align-items: center; gap: .5rem; flex: 0 0 100%; margin: .5rem 0 0;
+  color: var(--steel); font-family: "Rajdhani", "Arial Narrow", sans-serif; font-size: .8rem; font-weight: 700; text-transform: uppercase; letter-spacing: .12em; }
+.ore-hud .ch-wrap[data-size="squish"] .ch-shut-h::after { content: ""; flex: 1; border-top: 1px dashed var(--line); }
+.ore-hud .ch-wrap[data-size="squish"] .ch-cat:not([open]) { min-width: 0; background: transparent; border-style: dashed; }
+.ore-hud .ch-wrap[data-size="squish"] .ch-cat:not([open]) > summary { width: auto; min-width: 0; flex-wrap: nowrap; white-space: nowrap; gap: .35rem;
+  padding: .3rem .6rem; font-size: .72rem; color: var(--steel); }
+.ore-hud .ch-wrap[data-size="squish"] .ch-cat:not([open]) > summary::before { content: "▸"; color: var(--steel); }
+.ore-hud .ch-wrap[data-size="squish"] .ch-cat:not([open]) > summary .ch-total { display: inline; color: var(--steel); font-size: .72rem; }
+.ore-hud .ch-wrap[data-size="squish"] .ch-cat:not([open]):hover { border-color: var(--amber); }
+.ore-hud .ch-wrap[data-size="squish"] .ch-cat:not([open]):hover > summary { color: var(--amber); }
+.ore-hud .ch-tile > .tip-body.ch-card { display: none; }   /* only the floated copy shows; the hidden one would stretch the page */
+
+/* The eye: shown on the members' page, or kept off it. Faint while shown, lit and struck through when hidden. */
+.ore-hud .ch-eye { display: inline-flex; align-items: center; justify-content: center; width: 22px; height: 22px; padding: 0; background: none; border: 1px solid transparent; border-radius: 2px;
+  color: var(--steel); cursor: pointer; opacity: .55; transition: opacity .12s, color .12s; }
+.ore-hud .ch-eye svg { width: 16px; height: 16px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
+.ore-hud .ch-eye .ch-eye-x { display: none; }
+.ore-hud .ch-eye:hover, .ore-hud .ch-eye:focus-visible { opacity: 1; color: var(--amber); }
+.ore-hud .ch-eye.off { opacity: 1; color: var(--ch-pink); }
+.ore-hud .ch-eye.off .ch-eye-x { display: inline; }
+.ore-hud .ch-cat > summary .ch-eye { margin-left: .2rem; }
+.ore-hud .ch-cat.ch-cat-hid > summary .ch-name { text-decoration: line-through; text-decoration-color: var(--ch-pink); }
+.ore-hud .ch-cat.ch-cat-hid .ch-tile img, .ore-hud .ch-cat.ch-cat-hid .ch-tile .nm, .ore-hud .ch-tile.ch-hid img, .ore-hud .ch-tile.ch-hid .nm { opacity: .4; }
+.ore-hud .ch-cat.ch-cat-hid .ch-tile .ch-eye { opacity: .9; color: var(--ch-pink); }
+/* On a tile: opposite the unavailable mark. Large shows both a little bigger. */
+.ore-hud .ch-tile .ch-eye { position: absolute; top: 3px; right: 4px; z-index: 2; width: 24px; height: 24px; background: var(--panel); border-color: var(--line); }
+.ore-hud .ch-wrap:not([data-size="compact"]):not([data-size="squish"]) .ch-tile .ch-mark { width: 24px; height: 24px; line-height: 22px; font-size: .95rem; }
+.ore-hud .ch-tile .ch-flag { right: 34px; }                                   /* the status flag sits beside the eye */
+.ore-hud .ch-wrap[data-size="squish"] .ch-tile .ch-eye { top: 1px; right: 1px; width: 16px; height: 16px; }
+.ore-hud .ch-wrap[data-size="squish"] .ch-tile .ch-eye svg { width: 12px; height: 12px; }
+/* Compact: on the top right corner of the blueprint's icon */
+.ore-hud .ch-wrap[data-size="compact"] .ch-tile .ch-eye { top: 1px; right: auto; left: calc(.5rem + 22px); width: 15px; height: 15px; }
+.ore-hud .ch-wrap[data-size="compact"] .ch-tile .ch-eye svg { width: 11px; height: 11px; }
+.ore-hud .ch-wrap[data-size="compact"] .ch-tile .ch-flag { right: 8px; }
+.ore-hud .ch-wrap[data-size="squish"] .ch-cat > summary .ch-eye { width: 16px; height: 16px; margin-left: auto; }
+.ore-hud .ch-wrap[data-size="squish"] .ch-cat > summary .ch-eye svg { width: 12px; height: 12px; }
+
+/* History: one block per contract */
+.ore-hud .ch-hist { table-layout: fixed; width: 100%; }
+.ore-hud .ch-hist td { padding: .55rem .6rem; overflow: hidden; }
+.ore-hud .ch-h-top { display: flex; align-items: baseline; gap: .55rem; }
+.ore-hud .ch-h-n { flex: none; min-width: 2.4rem; font: 700 1.05rem "JetBrains Mono", ui-monospace, monospace; }
+.ore-hud .ch-h-to { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--bone); }
+.ore-hud .ch-h-k { color: var(--steel); font-size: .72rem; text-transform: uppercase; letter-spacing: .08em; }
+.ore-hud .ch-h-by, .ore-hud .ch-h-ord, .ore-hud .ch-h-st { color: var(--steel); font-size: .76rem; }
+.ore-hud .ch-h-ord { margin: .1rem 0 0 2.95rem; color: var(--amber); }
+.ore-hud .ch-h-lines { display: grid; gap: .15rem; margin: .35rem 0 .3rem; }
+.ore-hud .ch-h-ln { display: grid; grid-template-columns: 22px minmax(0, 1fr) auto auto; align-items: center; gap: .5rem; font-size: .84rem; }
+.ore-hud .ch-h-ln img { border-radius: 2px; }
+.ore-hud .ch-h-nm { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ore-hud .ch-h-ln b { font: 600 .82rem "JetBrains Mono", ui-monospace, monospace; }
+.ore-hud .ch-h-ln .ch-h-st { min-width: 4.2rem; text-align: right; font-family: "JetBrains Mono", ui-monospace, monospace; }
+.ore-hud .ch-h-foot { display: flex; align-items: center; justify-content: space-between; gap: .5rem; }
+.ore-hud .ch-h-ord.ch-h-by { color: var(--steel); }
+
+/* Orchard Users */
+.ore-hud .ch-users td { vertical-align: middle; padding: .4rem .5rem; }
+.ore-hud .ch-users td img { border-radius: 2px; vertical-align: middle; margin-right: .4rem; }
+.ore-hud .ch-users select { min-width: 11rem; }
+.ore-hud .ch-users select.is-officer { border-color: var(--amber); color: var(--amber); }
+.ore-hud .ch-users-corp { font-size: 1.05rem; }
+.ore-hud .ch-users-save { display: flex; align-items: center; gap: 1rem; margin-top: .8rem; }
+
+/* History: the All / Contracts / Admin switch, and the list of what was done by hand */
+.ore-hud .ch-h-filter { display: flex; gap: .35rem; margin-bottom: .7rem; }
+.ore-hud .ch-adm { border: 1px solid var(--line); border-radius: 2px; }
+.ore-hud .ch-adm-r { display: flex; align-items: baseline; gap: .6rem; padding: .22rem .5rem; font-size: .8rem; line-height: 1.3; border-bottom: 1px solid var(--line); }
+.ore-hud .ch-adm-r:last-child { border-bottom: 0; }
+.ore-hud .ch-adm-r:nth-child(even) { background: rgba(255, 255, 255, .02); }
+.ore-hud .ch-adm-w { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.ore-hud .ch-adm-w i { white-space: nowrap; }
+.ore-hud .ch-adm-w b { font-weight: 600; color: var(--bone, #e6e6e6); }
+.ore-hud .ch-adm-w i { font-style: normal; }
+.ore-hud .ch-adm-by { flex: none; color: var(--steel); font-size: .72rem; white-space: nowrap; }
+/* The officers' Stock page: History, Report and Export beside the title */
+.ore-hud .ch-head-tools { align-items: center; gap: .5rem; }
+.ore-hud .ch-head-tools .ore-sub { margin-left: .5rem; }
+.ore-hud .ch-head-tools .spacer { flex: 1; }
+/* Where the small marks sit. Large: the status flag hangs off the icon's bottom right corner,
+   beside it rather than on it. Squish: ⊘ and the eye drop to flank the icon's top corners, clear
+   of the name. Compact: the eye only clips the icon's corner. */
+.ore-hud .ch-wrap:not([data-size="compact"]):not([data-size="squish"]) .ch-tile .ch-flag { top: calc(.45rem + 96px + 2px); left: auto; right: calc(50% - 48px); line-height: 14px; font-size: .62rem; letter-spacing: .05em; white-space: nowrap; }
+.ore-hud .ch-wrap:not([data-size="compact"]):not([data-size="squish"]) .ch-tile img { margin-bottom: 1.05rem; }
+.ore-hud .ch-wrap[data-size="squish"] .ch-tile .ch-mark, .ore-hud .ch-wrap[data-size="squish"] .ch-tile .ch-eye { top: calc(.2rem + 1.232rem - 1px); }
+.ore-hud .ch-wrap[data-size="compact"] .ch-tile .ch-eye { left: calc(.5rem + 26px); }
+/* ⊘ on a category title, left of the eye: the whole category unavailable (or available again) */
+.ore-hud .ch-markcat { display: inline-flex; align-items: center; justify-content: center; width: 22px; height: 22px; margin-left: .2rem; padding: 0; font-size: .9rem; line-height: 1; color: var(--steel); background: none; border: 1px solid transparent; border-radius: 2px; cursor: pointer; opacity: .55; }
+.ore-hud .ch-markcat:hover, .ore-hud .ch-markcat:focus-visible { opacity: 1; color: var(--red); border-color: var(--red); }
+.ore-hud .ch-markcat[aria-pressed="true"] { opacity: 1; color: var(--panel); background: var(--red); border-color: var(--red); }
+.ore-hud .ch-wrap[data-size="squish"] .ch-markcat { width: 16px; height: 16px; font-size: .68rem; margin-left: auto; }
+.ore-hud .ch-wrap[data-size="squish"] .ch-cat > summary .ch-markcat + .ch-eye { margin-left: .15rem; }
+/* Squish: on an open category the two title buttons sit over the tail of a long title, top right, never wrapping under it */
+.ore-hud .ch-wrap[data-size="squish"] .ch-cat[open] > summary { position: relative; }
+.ore-hud .ch-wrap[data-size="squish"] .ch-cat[open] > summary .ch-markcat, .ore-hud .ch-wrap[data-size="squish"] .ch-cat[open] > summary .ch-eye { position: absolute; top: 1px; right: 1px; margin: 0; background: var(--panel); opacity: 1; }
+.ore-hud .ch-wrap[data-size="squish"] .ch-cat[open] > summary .ch-markcat { right: 18px; box-shadow: -4px 0 4px var(--panel); }
+.ore-hud .ch-wrap[data-size="squish"] .ch-cat[open] > summary .ch-markcat[aria-pressed="true"] { background: var(--red); }
+/* Requests: note and reply in their own column beside the blueprints */
+.ore-hud .ch-req-nt { min-width: 11rem; max-width: 22rem; }
+.ore-hud .ch-req-re { color: var(--teal, #6fb4be); }
+.ore-hud .ch-req .ch-req-bp { min-width: 13rem; }
+.ore-hud .ch-req .ch-req-f { max-width: 13rem; }
+.ore-hud .ch-req .ore-t { width: 100%; }
+.ore-hud .ch-req { overflow-x: auto; }
+.ore-hud .ch-req .ch-req-f { max-width: 8.5rem; flex-direction: column; align-items: stretch; }
+.ore-hud .ch-req-in { width: 100%; margin-top: .3rem; background: var(--canvas); color: var(--bone); border: 1px solid var(--line); border-radius: 2px; padding: .25rem .4rem; }
+.ore-hud .ch-req-act { width: 8.5rem; }
+.ore-hud .ch-req-act .ch-req-f { margin-top: .35rem; }
+.ore-hud .ch-req-act { width: 7rem; white-space: nowrap; }
+.ore-hud .ch-req-act .ch-req-f { margin-top: 0; flex-direction: row; align-items: center; gap: .5rem; }
+.ore-hud .ch-req-x { display: inline-flex; align-items: center; justify-content: center; width: 20px; height: 20px; padding: 0; font-size: .8rem; line-height: 1;
+  background: none; color: var(--steel); border: 1px solid var(--line); border-radius: 2px; cursor: pointer; }
+.ore-hud .ch-req-x:hover, .ore-hud .ch-req-x:focus-visible { color: var(--red); border-color: var(--red); }
+/* Every small hover on the Cherry pages (data-tip) in the same card as the tiles' hovers */
+.ftip.ftip-card { max-width: 300px; padding: 8px 11px; border-radius: 2px; text-align: left; text-transform: none; letter-spacing: 0;
+  font: 400 12px/1.35 system-ui, sans-serif; color: var(--bone, #e6e6e6); background: #0d1015;
+  border: 1px solid rgba(148, 163, 184, .28); border-left: 2px solid var(--amber, #e8a33c) !important; box-shadow: 0 10px 28px rgba(0, 0, 0, .55); }
+/* Tile status: the shared tag, undoing the old circles and colored words */
+.ore-hud .ch-tile .ch-flag.cm-tag { width: auto; border-radius: 2px; font-size: 10px; line-height: 1; letter-spacing: .1em; color: #d4d4d8; height: 18px; }
+.ore-hud .ch-tile .ch-flag.cm-tag.lv-out { color: #fff; }
+.ore-hud .ch-wrap:not([data-size="compact"]):not([data-size="squish"]) .ch-tile .ch-flag.cm-tag { top: calc(.45rem + 96px + 1px); line-height: 1; }
+.ore-hud .ch-wrap:not([data-size="compact"]):not([data-size="squish"]) .ch-tile img { margin-bottom: 1.45rem; }
+.ore-hud .ch-wrap[data-size="compact"] .ch-tile:has(.cm-tag) { padding-bottom: 24px; }
+.ore-hud .ch-wrap[data-size="compact"] .ch-tile .ch-flag.cm-tag { height: 16px; font-size: 9px; bottom: 5px; }
+/* One theme: the Cherry colors follow the status theme (Low is red, Out the deeper red) */
+.ore-hud { --ch-yellow: var(--st-1, #eab308); --ch-orange: var(--st-2, #f97316); --ch-pink: var(--st-3, #ef4444); }
+.ore-hud .ch-tile.out, .ore-hud .ch-flag.out, .ore-hud .ch-st.out, .ore-hud .ch-kv > b.out, .ore-hud .ch-mc.out,
+.ore-hud .ch-trio .neg, .ore-hud [data-band="0"], .ore-hud .ch-dot.out { --red: var(--st-out, #b91c1c); }
+.ore-hud .ch-card .ch-st.out { border-color: var(--st-out, #b91c1c); }
+.ore-hud .ch-want { color: var(--st-1, #eab308); font-weight: 600; font-size: .8rem; }

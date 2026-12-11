@@ -12,36 +12,62 @@ from app.security import require_csrf, require_user
 from app.services import cherry as svc
 from app.services import imgcache
 from app.services import cherry_contracts as cc
+from app.services import orchard
+from app.config import get_settings
 from app.web.templating import flash, render
 
 router = APIRouter(prefix="/cherry", dependencies=[Depends(require_user)])
-TABS = ("overview", "containers")
+TABS = ("overview", "containers", "requests")
 
 
-@router.get("")
-def page(request: Request, tab: str = "overview", q: str = "", db: Session = Depends(get_db)):
-    if tab == "parts":          # old links
-        tab = "overview"
-    if tab not in TABS:
-        tab = "overview"
+def page_ctx(db: Session, tab: str = "overview", q: str = "") -> dict:
+    """Everything the Cherry page shows; also used by the Orchard's officer view."""
     found = svc.find(db, q) if q.strip() else []
     low = svc.critical(db)
     who = cc.tracked(db)
     groups = svc.part_groups(db) if tab == "overview" else []
     hulls = svc.hull_groups(db) if tab == "overview" else []
     tiles = [(h["count"], h["band"]) for g in hulls for h in g["hulls"] if not h["muted"]] + [(p["have"], p["band"]) for g in groups for p in g["rows"] if not p["muted"]]
-    imgcache.prewarm([("types", h["type_id"], "icon") for g in hulls for h in g["hulls"]]
+    imgcache.prewarm([("types", h.get("bp_id") or h["type_id"], "bpc" if h.get("bp_id") else "icon") for g in hulls for h in g["hulls"]]
                      + [("types", p["type_id"], "bpc" if p.get("bp") else "icon") for g in groups for p in g["rows"]])
-    return render(request, "cherry.html", tab=tab, q=q, found=found, low=low, now=utcnow(),
-                  hulls=hulls, n_missing=sum(1 for n, _b in tiles if n == 0),
-                  n_out=sum(1 for n, _b in tiles if n == 0), n_b3=sum(1 for n, b in tiles if b == 3 and n), n_b2=sum(1 for _n, b in tiles if b == 2), n_b1=sum(1 for _n, b in tiles if b == 1), n_low=sum(1 for n, b in tiles if n and b),
-                  groups=groups, n_comp=sum(g["have"] for g in groups if g["label"] == svc.COMPONENTS), n_parts=sum(len(g["rows"]) for g in groups),
-                  contracts=cc.contracts(db) if tab == "containers" else [], history=cc.history(db) if tab == "overview" else [], who=who, linked=cc.has_scope(db, who),
-                  cstatus=cc.status(db).partition("|")[2],
+    return dict(tab=tab, q=q, found=found, low=low, now=utcnow(),
+                hulls=hulls, n_missing=sum(1 for n, _b in tiles if n == 0),
+                n_out=sum(1 for n, _b in tiles if n == 0), n_b3=sum(1 for n, b in tiles if b == 3 and n), n_b2=sum(1 for _n, b in tiles if b == 2), n_b1=sum(1 for _n, b in tiles if b == 1), n_low=sum(1 for n, b in tiles if n and b),
+                groups=groups, n_comp=sum(g["have"] for g in groups if g["label"] == svc.COMPONENTS), n_parts=sum(len(g["rows"]) for g in groups),
+                contracts=cc.contracts(db) if tab == "containers" else [], history=cc.history_by_contract(db) if tab == "overview" else [], who=who, linked=cc.has_scope(db, who),
+                cstatus=cc.status(db).partition("|")[2],
+                boxes=svc.boxes(db), cats=svc.cats(db), th=svc.thresholds(db), alert_on=svc.alert_flags(db), mute=svc.muted(db),
+                alert_items=svc.alert_items(hulls, groups), attention=svc.attention(db, hulls, groups),
+                cat_items=svc.category_items(db),
+                cooking=svc.cooking(db) if tab == "overview" else {},
+                marks=orchard.marked(db) if tab == "overview" else {}, admin_log=orchard.admin_log(db) if tab == "overview" else [],
+                vis=orchard.visibility(db, hulls, groups))
+
+
+@router.get("")
+def page(request: Request, tab: str = "overview", q: str = "", db: Session = Depends(get_db)):
+    if tab == "parts":          # old links
+        tab = "overview"
+    if tab == "users":
+        from sqlalchemy import func
+        from app.models import OrchardOrder
+        orders = {cid: (int(n), last) for cid, n, last in db.execute(
+            select(OrchardOrder.character_id, func.count(OrchardOrder.id), func.max(OrchardOrder.created_at))
+            .group_by(OrchardOrder.character_id))}
+        return render(request, "cherry_users.html", tab=tab, now=utcnow(), boxes=svc.boxes(db), low=svc.critical(db),
+                      members=orchard.members(db), orders=orders, orchard_rules=orchard.rules_text(db),
+                      orchard_stock=orchard.show_stock(db), orchard_ready=get_settings().orchard_ready,
+                      orchard_corp=orchard.corp(db), orchard_url=get_settings().orchard_root)
+    if tab not in TABS:
+        tab = "overview"
+    ctx = page_ctx(db, "overview" if tab == "requests" else tab, q)
+    if tab == "requests":
+        ctx.update(tab="requests", groups=[], hulls=[])
+    return render(request, "cherry.html", **ctx,
                   chars=list(db.scalars(select(Character).order_by(Character.name))),
-                  boxes=svc.boxes(db), cats=svc.cats(db), th=svc.thresholds(db), alert_on=svc.alert_flags(db), mute=svc.muted(db),
-                  alert_items=svc.alert_items(hulls, groups), attention=svc.attention(db, hulls, groups),
-                  cat_items=svc.category_items(db))
+                  requests=orchard.requests(db) if tab == "requests" else [], n_requests=orchard.pending_count(db),
+                  n_users=len(orchard.members(db)),
+                  orchard_corp=orchard.corp(db), orchard_stock_of={it["id"]: it["stock"] for it in orchard.catalog(db)} if tab == "requests" and orchard.pending_count(db) else {})
 
 
 @router.post("/boxes")
@@ -95,10 +121,49 @@ async def remove_box(request: Request, db: Session = Depends(get_db)):
 async def settings(request: Request, db: Session = Depends(get_db)):
     form = await request.form()
     require_csrf(request, str(form.get("csrf", "")))
+    before = svc.thresholds(db)
     svc.save_settings(db, form)
+    orchard.log_thresholds(db, before, svc.thresholds(db), (request.session.get("user") or {}).get("name") or "Admin")
     db.commit()
     flash(request, "Saved.")
     return RedirectResponse("/cherry", status_code=303)
+
+
+USERS = "/cherry?tab=users"
+
+
+@router.post("/orchard-settings")
+async def orchard_settings(request: Request, db: Session = Depends(get_db)):
+    """The Orchard page's own settings (the pull-out on Orchard Users): who may sign in, whether
+    members see stock numbers, and the copy sizes."""
+    form = await request.form()
+    require_csrf(request, str(form.get("csrf", "")))
+    orchard.save_rules(db, str(form.get("orchard_rules", "")))
+    svc._put(db, orchard.SHOW_STOCK_KEY, form.get("orchard_stock") == "1")
+    err = await orchard.set_corp(db, str(form.get("orchard_corp", "")))
+    db.commit()
+    flash(request, err or "Saved.", "error" if err else "ok")
+    return RedirectResponse(USERS, status_code=303)
+
+
+@router.post("/users")
+async def users(request: Request, db: Session = Depends(get_db)):
+    """Orchard Users: each person's role, or take them off the list (they can sign in again
+    while they are still in the corporation, as a member)."""
+    form = await request.form()
+    require_csrf(request, str(form.get("csrf", "")))
+    changed = 0
+    for m in orchard.members(db):
+        role = str(form.get(f"role_{m.character_id}", ""))
+        if role == "remove":
+            orchard.remove_member(db, m.character_id)
+            changed += 1
+        elif role in ("member", "officer") and role != m.role:
+            orchard.set_role(db, m.character_id, role)
+            changed += 1
+    db.commit()
+    flash(request, f"{changed} change{'s' if changed != 1 else ''} saved." if changed else "Nothing changed.")
+    return RedirectResponse(USERS, status_code=303)
 
 
 @router.post("/alerts")
@@ -196,3 +261,58 @@ def contract_detail(request: Request, contract_id: int, db: Session = Depends(ge
     if d is None:
         raise HTTPException(404)
     return render(request, "cherry_contract.html", c=d, now=utcnow())
+
+
+@router.post("/requests/{order_id}")
+async def decide_request(request: Request, order_id: int, db: Session = Depends(get_db)):
+    """Fill, decline or reopen a corp mate's blueprint request."""
+    form = await request.form()
+    require_csrf(request, str(form.get("csrf", "")))
+    o = orchard.decide(db, order_id, str(form.get("status", "")), str(form.get("reply", "")))
+    db.commit()
+    if o is not None:
+        flash(request, f"Request #{o.id} from {o.name}: {o.status}.")
+    return RedirectResponse("/cherry#requests", status_code=303)
+
+
+@router.post("/hide")
+async def hide(request: Request, db: Session = Depends(get_db)):
+    """The eye on a category or a tile: kept off the members' page (or shown again)."""
+    form = await request.form()
+    require_csrf(request, str(form.get("csrf", "")))
+    who = (request.session.get("user") or {}).get("name") or "Admin"
+    try:
+        hidden = orchard.set_hidden(db, str(form.get("key", "")), form.get("hidden") == "1", who)
+    except ValueError:
+        return JSONResponse({"ok": False}, status_code=400)
+    db.commit()
+    return JSONResponse({"ok": True, "hidden": hidden})
+
+
+@router.post("/mark-category")
+async def mark_category(request: Request, db: Session = Depends(get_db)):
+    """⊘ on a category title: every blueprint in it unavailable (or available again)."""
+    form = await request.form()
+    require_csrf(request, str(form.get("csrf", "")))
+    who = (request.session.get("user") or {}).get("name") or "Admin"
+    off = form.get("unavailable") == "1"
+    try:
+        ids = orchard.mark_category(db, str(form.get("cat", "")), off, who)
+    except ValueError:
+        return JSONResponse({"ok": False}, status_code=400)
+    db.commit()
+    return JSONResponse({"ok": True, "unavailable": off, "by": who, "ids": ids})
+
+
+@router.post("/mark")
+async def mark(request: Request, db: Session = Depends(get_db)):
+    """⊘ on a tile: unavailable on the Orchard (or available again). Logged with who."""
+    form = await request.form()
+    require_csrf(request, str(form.get("csrf", "")))
+    tid = str(form.get("type_id", ""))
+    if not tid.isdigit():
+        return JSONResponse({"ok": False}, status_code=400)
+    who = (request.session.get("user") or {}).get("name") or "Admin"
+    m = orchard.mark(db, int(tid), form.get("unavailable") == "1", who)
+    db.commit()
+    return JSONResponse({"ok": True, "unavailable": m.unavailable, "by": m.by_name})

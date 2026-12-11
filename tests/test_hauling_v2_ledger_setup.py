@@ -153,7 +153,7 @@ def test_a_customer_is_built_by_linking_names_and_its_settings_reach_every_membe
         assert (who.tier, who.trusted, who.discount, who.group_id) == ("cherry", True, 0.05, group.id)
     assert customers.quote_block(db, character_id=9005) == "Not today."
     page = client.get("/hauling-v2/setup").text
-    assert "NO QUOTES" in page and "Seller Corp · corp ✕" in page and f'id="g{group.id}"' in page
+    assert "NO QUOTES" in page and "Seller Corp ✕" in page and f'id="g{group.id}"' in page
     client.post("/hauling-v2/setup/unlink", data={**T, "kind": "corporation", "entity_id": 5004})
     client.post("/hauling-v2/setup/unlink", data={**T, "kind": "character", "entity_id": 9005})
     db.expire_all()
@@ -315,3 +315,33 @@ def test_the_new_pages_keep_the_ore_rules():
     for name in ("hauling_v2_ledger.html", "hauling_v2_setup.html"):
         html = (APP / "templates" / name).read_text()
         assert 'class="ore-hud hv hv-page"' in html and "hauling-ore.css" in html and "Customize Parameters" in html or "ledger" in name
+
+
+def test_price_as_on_a_card_saves_for_the_senders_corp_and_reprices(client, center):  # noqa: F811
+    """Price as … on a card: the sender's corp becomes a customer with that tier at once, and the
+    card comes back repriced. Autosaving a customer row answers without a redirect."""
+    db, job = center
+    from app.models import Contract, HaulCustomerGroup
+    c = db.get(Contract, 2)
+    assert customers.profile_of(db, c).chosen_tier == "" and customers.profile_of(db, c).group_id is None
+    card = client.get("/hauling-v2/card?key=courier:2").text
+    assert 'action="/hauling-v2/rates"' in card and "Price as" in card
+    r = client.post("/hauling-v2/rates", data={**T, "key": "courier:2", "tier": "cherry", "trusted_set": "1", "trusted": "1"},
+                    headers={"X-Requested-With": "fetch"})
+    assert r.status_code == 200 and "hv-rates" in r.text and "Saved for customer" in r.text
+    db.expire_all()
+    p = customers.profile_of(db, db.get(Contract, 2))
+    assert (p.tier, p.chosen_tier, p.trusted) == ("cherry", "cherry", True)
+    g = db.get(HaulCustomerGroup, p.group_id)
+    assert [(m.kind, m.entity_id) for m in g.members] == [("corporation", 5002)]
+    r = client.post(f"/hauling-v2/setup/group/{g.id}", data={**T, "tier": "", "discount": "5"}, headers={"X-Autosave": "1"})
+    assert r.json() == {"ok": True}
+    db.expire_all()
+    p = customers.profile_of(db, db.get(Contract, 2))
+    assert p.chosen_tier == "" and not p.trusted and abs(p.discount - 0.05) < 1e-9
+    # a bulk job's card too, without fetch: back where it came from
+    r = client.post("/hauling-v2/rates", data={**T, "key": f"job:{job.id}", "tier": "outside", "back": "/hauling-v2?x=1"},
+                    follow_redirects=False)
+    assert r.status_code == 303 and r.headers["location"] == "/hauling-v2?x=1"
+    db.expire_all()
+    assert customers.profile_of(db, db.get(Contract, 6)).tier == "outside"

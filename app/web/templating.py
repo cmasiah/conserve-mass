@@ -69,10 +69,86 @@ def _contracts_waiting() -> int:
         return 0
 
 
-templates.env.globals.update(APP_NAME=APP_NAME, APP_VERSION=APP_VERSION,
+_HULLS: dict = {"at": 0.0, "ids": [], "names": {}}
+
+
+def _bg_section(path: str) -> str:
+    """Which main page this address belongs to: the background hull changes only between these."""
+    parts = [p for p in path.split("/") if p]
+    if not parts:
+        return "home"
+    return "/".join(parts[:2]) if parts[0] in ("industry", "characters", "settings") and len(parts) > 1 else parts[0]
+
+
+def _bg_hulls() -> list[int]:
+    """Capital and freight hulls for the faint schematic behind each page (the list is re-read
+    hourly; empty until the static data is loaded)."""
+    import time
+    if time.time() - _HULLS["at"] > 3600:
+        try:
+            from sqlalchemy import select
+            from app.db import session_scope
+            from app.models.manufacturing import SdeGroup, SdeType
+            from app.web.routes.assets import SCHEMATIC_GROUPS
+            with session_scope() as db:
+                groups = dict(db.execute(select(SdeGroup.group_id, SdeGroup.name)
+                                         .where(SdeGroup.name.in_(SCHEMATIC_GROUPS))).all())
+                rows = db.execute(select(SdeType.type_id, SdeType.name, SdeType.group_id).where(
+                    SdeType.group_id.in_(list(groups)), SdeType.published.is_(True))).all() if groups else []
+                _HULLS["ids"] = [r[0] for r in rows]
+                _HULLS["names"] = {str(r[0]): f"{r[1]} · {groups[r[2]]}" for r in rows}
+        except Exception:  # noqa: BLE001 — a missing background is never worth an error
+            _HULLS["ids"], _HULLS["names"] = [], {}
+        _HULLS["at"] = time.time()
+    return _HULLS["ids"]
+
+
+def _update_state() -> dict:
+    """What the update bar starts with (the same as /system/version.json, from the cache)."""
+    from app.services import updater, version
+    info = version.cached()
+    out = version.as_json(info)
+    if not info.update_available:
+        return {**out, "can_update": False}
+    try:
+        st = updater.status()
+        out.update(can_update=st.installed, updater="active" if st.installed else ("stopped" if st.last_seen else "not installed"),
+                   pending=bool(st.pending))
+    except Exception:  # noqa: BLE001 — the bar just leaves out its button
+        out.update(can_update=False)
+    return out
+
+
+def _updater_ready() -> bool:
+    from app.services import updater
+    try:
+        return updater.status().installed
+    except Exception:  # noqa: BLE001 — the banner just leaves out its button
+        return False
+
+
+def _orchard_pending() -> int:
+    """Blueprint requests from the Orchard waiting on you (the sidebar's Cherry Orchard badge)."""
+    try:
+        from app.db import session_scope
+        from app.services import orchard
+        with session_scope() as db:
+            return orchard.pending_count(db)
+    except Exception:  # noqa: BLE001 — never breaks a page
+        return 0
+
+
+def _bg_names() -> dict:
+    """Hull id → "Name · Group", for the faint label along the screen edge."""
+    _bg_hulls()
+    return _HULLS.get("names", {})
+
+
+from app.services.version import CHANNEL as _CHANNEL
+templates.env.globals.update(IS_BETA=_CHANNEL == "beta", APP_NAME=APP_NAME, APP_VERSION=APP_VERSION, bg_hulls=_bg_hulls, bg_names=_bg_names, updater_ready=_updater_ready, update_state=_update_state, bg_section=_bg_section,
                              WORK_STATUSES=WORK_STATUSES,
                              version_info=version.cached,  # cached only, never blocks
-                             contracts_waiting=_contracts_waiting,
+                             contracts_waiting=_contracts_waiting, orchard_pending=_orchard_pending,
                              # Changes with every build, so browsers fetch fresh CSS/icons
                              # after an update instead of reusing a stale cached copy.
                              ASSET_V=(version.GIT_SHA[:10] or APP_VERSION))

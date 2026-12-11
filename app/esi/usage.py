@@ -33,6 +33,18 @@ _FAMILIES = [
     (re.compile(r"^/universe/(types|groups)/"), "Item type lookups"),
     (re.compile(r"^/markets/groups/"), "Market group lookups"),
     (re.compile(r"^/universe/(stations|structures|systems)/"), "Location lookups"),
+    (re.compile(r"^/characters/\d+/wallet"), "Wallet"),
+    (re.compile(r"^/corporations/\d+/wallets"), "Corp wallet"),
+    (re.compile(r"^/characters/\d+/contracts"), "Contracts"),
+    (re.compile(r"^/characters/\d+/(location|ship|online)"), "Location"),
+    (re.compile(r"^/characters/\d+/fatigue"), "Jump fatigue"),
+    (re.compile(r"^/characters/\d+/planets"), "Planets"),
+    (re.compile(r"^/characters/\d+/orders"), "Market orders"),
+    (re.compile(r"^/characters/\d+/notifications"), "Notifications"),
+    (re.compile(r"^/incursions"), "Incursions"),
+    (re.compile(r"^/industry/(systems|facilities)"), "Industry indices"),
+    (re.compile(r"^/markets/(prices|\d+/(orders|history))"), "Market prices"),
+    (re.compile(r"^/(route|universe/(system_jumps|system_kills))"), "Routes & map"),
     (re.compile(r"^/characters/\d+$"), "Character info"),
     (re.compile(r"^/corporations/\d+$"), "Corp info"),
 ]
@@ -158,12 +170,34 @@ def reset() -> None:
 
 
 def recent_failures(limit: int = 20) -> list[dict]:
-    """Newest first: when, what, the status, ESI's own message and what it usually means."""
+    """Newest first, with the same error from the same feed folded into one row: when (first
+    and last), how many, the status, ESI's own message and what it usually means. Errors in
+    the half hour around daily downtime (11:00 EVE) are marked, so the page can tuck them away."""
     from datetime import datetime, timezone
-    return [{"at": datetime.fromtimestamp(f.at, timezone.utc), "method": f.method, "path": f.path, "family": f.family,
-             "status": f.status, "message": f.message,
-             "hint": hint(f.status, f.path)}
-            for f in reversed(list(_failures)[-limit:])]
+    groups: dict[tuple, dict] = {}
+    for f in reversed(list(_failures)):
+        at = datetime.fromtimestamp(f.at, timezone.utc)
+        key = (f.status, f.family, f.message)
+        g = groups.get(key)
+        if g is None:
+            if len(groups) >= limit:
+                continue
+            groups[key] = g = {"at": at, "first": at, "count": 0, "method": f.method, "path": f.path, "paths": [],
+                               "family": f.family, "status": f.status, "message": f.message,
+                               "hint": hint(f.status, f.path), "downtime": True}
+        g["count"] += 1
+        g["first"] = at
+        if f.path not in g["paths"] and len(g["paths"]) < 3:
+            g["paths"].append(f.path)
+        mins = at.hour * 60 + at.minute
+        g["downtime"] = g["downtime"] and 10 * 60 + 50 <= mins < 11 * 60 + 30
+    return list(groups.values())
+
+
+# CCP's rate-limit group names, for a group whose calls all fell under "Other"
+GROUP_LABEL = {"char-wallet": "Wallet", "corp-wallet": "Corp wallet", "incursion": "Incursions",
+               "industry": "Industry indices", "char-location": "Location", "char-contract": "Contracts",
+               "char-notification": "Notifications", "char-planet": "Planets", "market": "Market prices"}
 
 
 def limits(now: float | None = None) -> dict:
@@ -199,7 +233,9 @@ def limits(now: float | None = None) -> dict:
         worst = max((b["pct"] for b in buckets), default=0)
         peak = max((b["peak_pct"] for b in buckets), default=0)
         w = g["window"]
+        fams = [f for f in sorted(g["families"]) if f != "Other"]
         out.append({"group": g["group"], "max": g["max"], "window": w,
+                    "label": ", ".join(fams) or GROUP_LABEL.get(g["group"]) or g["group"].replace("-", " ").capitalize(),
                     "window_label": f"{w // 3600}h" if w % 3600 == 0 else f"{w // 60} min",
                     "families": sorted(g["families"]), "buckets": buckets,
                     "worst_pct": worst, "peak_pct": peak})

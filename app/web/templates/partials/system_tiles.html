@@ -1,0 +1,71 @@
+{#- The status tiles: rendered with the page, and again every few seconds by /system/tiles
+    so they follow what changes (Discord connecting, updater seen, checks) without a reload. -#}
+{% set fails_n = failed_n | default(0) %}{% set worst = esi_expected | sum(attribute='per_hour') | round(0) | int %}
+  <div class="sys-tile {{ 'warn' if ver.update_available else ('bad' if ver.error else '') }}">
+    <div class="st-l">Version{% if ver.channel == "beta" %} <span class="pill info small">beta</span>{% endif %}</div>
+    <div class="st-v mono">{{ ver.current }}</div>
+    <div class="st-s">
+      {% if ver.update_available %}<span class="pill warn small">{{ ver.latest_label }} ready</span>
+      {% elif ver.building %}<span class="pill small" id="ver-building" data-tip="GitHub is still building and testing it; this checks again by itself">building…</span>
+      {% elif ver.error or not ver.checked_at %}<span class="pill bad small" data-tip="{{ ver.error or 'Not checked yet' }}">couldn't check</span>
+      {% else %}<span class="pill ok small">up to date</span>{% endif %}
+      <span class="muted" data-tip="Checked by itself every 15 minutes">{{ ver.checked_at | delta(now) if ver.checked_at else 'checking…' }}</span>
+    </div>
+    <div class="st-a">
+      {% if ver.update_available %}
+      <form class="inline" method="post" action="/system/update-now"
+            onsubmit="return confirm('Pull the newest version and restart the app? It will be offline for about 30 seconds.')">
+        <input type="hidden" name="csrf" value="{{ csrf }}">
+        <button class="small primary" {{ '' if upd.installed else 'disabled' }}
+                data-tip="{{ 'Pull the newest image and restart' if upd.installed else 'The host updater is not running' }}">Update now</button></form>
+      {% else %}
+      <form class="inline" method="post" action="/system/check-updates"><input type="hidden" name="csrf" value="{{ csrf }}"><button class="small" data-tip="Ask GitHub now">Check</button></form>
+      {% endif %}
+      <a class="small" href="https://github.com/{{ settings.update_repo }}/commits/{{ 'beta' if ver.channel == 'beta' else 'main' }}" target="_blank" rel="noopener" data-tip="Commit list on GitHub">Changes ↗</a>
+    </div>
+  </div>
+
+  <div class="sys-tile {{ '' if upd.installed else 'bad' }}">
+    <div class="st-l">Host updater</div>
+    <div class="st-v">{% if upd.installed %}<span class="pill ok">active</span>{% elif upd.last_seen %}<span class="pill bad">stopped</span>{% else %}<span class="pill bad">not installed</span>{% endif %}</div>
+    <div class="st-s muted">{% if upd.installed or upd.last_seen %}seen {{ upd.last_seen | delta(now) }}{% else %}one-click updates are off{% endif %}</div>
+    <div class="st-a">
+      {% if upd.last_result %}<span class="pill small {{ 'ok' if upd.last_result == 'ok' else ('warn' if upd.last_result == 'running' else 'bad') }}"
+        data-tip="Last update · {{ upd.last_finished or upd.last_started or '' }}">last: {{ upd.last_result }}</span>{% endif %}
+      {% if not upd.installed or upd.log_tail %}<a class="small" href="#updater" data-open-fold="updater">{{ 'Set up' if not upd.installed else 'Output' }}</a>{% endif %}
+    </div>
+  </div>
+
+  <div class="sys-tile {{ 'bad' if not bot_configured or fails_n else ('warn' if not bot_ready else '') }}">
+    <div class="st-l">Discord</div>
+    <div class="st-v">{% if not bot_configured %}<span class="pill bad">not configured</span>{% elif bot_ready %}<span class="pill ok">connected</span>{% else %}<span class="pill warn">connecting…</span>{% endif %}</div>
+    <div class="st-s {{ 'bad-text' if fails_n else 'muted' }}">{{ fails_n }} undelivered alert{{ 's' if fails_n != 1 }}</div>
+    <div class="st-a">
+      <form class="inline" method="post" action="/system/test-discord"><input type="hidden" name="csrf" value="{{ csrf }}"><button class="small" data-tip="DM yourself a test message">Test</button></form>
+      {% if fails_n %}<form class="inline" method="post" action="/system/retry-failed"><input type="hidden" name="csrf" value="{{ csrf }}"><button class="small" data-tip="Queue the undelivered DMs again">Retry {{ fails_n }}</button></form>{% endif %}
+    </div>
+  </div>
+
+  <div class="sys-tile {{ 'bad' if esi_usage.errors_last_min >= 50 else '' }}">
+    <div class="st-l" {% if esi_usage.since_start %}data-tip="Counting since the app started"{% endif %}>ESI · last hour</div>
+    <div class="st-v mono">{{ esi_usage.total }} <small>calls</small></div>
+    <div class="st-s muted"><span data-tip="Unchanged since last time (304): half the cost">{{ esi_usage.cached }} cached</span> ·
+      <span class="{{ 'bad-text' if esi_usage.errors }}">{{ esi_usage.errors }} err</span> ·
+      <span data-tip="Worst case per hour with this setup:
+{% for e in esi_expected %}{{ e.feed }}: ≤ {{ e.per_hour | round(0) | int }} ({{ e.count }} {{ e.who }})
+{% endfor %}Each character has its own bucket at CCP.">≤ {{ worst }}/h max</span></div>
+    <div class="st-a">
+      <form class="inline" method="post" action="/system/sync-all"><input type="hidden" name="csrf" value="{{ csrf }}"><button class="small" data-tip="Check every feed now: contracts, skills, implants, jobs, blueprints, assets">Sync all</button></form>
+    </div>
+  </div>
+
+  <div class="sys-tile">
+    <div class="st-l">Backups</div>
+    <div class="st-v">{% if backup_at is defined and backup_at %}{{ backup_at | delta(now) }}{% elif backups %}{{ backups | length }}{% else %}<span class="muted">none</span>{% endif %}</div>
+    <div class="st-s muted" {% if backups %}data-tip="In /config/backups:
+{% for b in backups %}{{ b.name }}
+{% endfor %}"{% endif %}>nightly 04:17 · {{ backups | length }} recent</div>
+    <div class="st-a">
+      <form class="inline" method="post" action="/system/backup-now"><input type="hidden" name="csrf" value="{{ csrf }}"><button class="small" data-tip="Snapshot the database to /config/backups now">Back up now</button></form>
+    </div>
+  </div>

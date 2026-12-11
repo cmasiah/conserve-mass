@@ -246,6 +246,7 @@ def lists(db: Session) -> dict:
                         ("kickout", "Kick-out station systems", system_rows(db, KICKOUT_KEY)),
                         ("jammed", "Jammed systems", sorted((names.get(sid, str(sid)), sid) for sid in jam if sid not in inc))),
             "incursions": sorted(names.get(sid, str(sid)) for sid in inc),
+            "kickout": __import__("app.services.kickout", fromlist=["status"]).status(db),
             "alliances": ", ".join(str(a) for a in sorted(customers._json(db, customers.ALLIANCES_KEY, []) or [])),
             "serving": sorted(customers.our_alliances(db)),
             "cherry": ", ".join(customers._json(db, customers.CHERRY_KEY, None) or customers.DEFAULT_CHERRY),

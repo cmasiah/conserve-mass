@@ -23,7 +23,7 @@ from app.services.notifier import enqueue
 
 log = logging.getLogger(__name__)
 STATE_KEY = "alerts:armed"
-PI_WARN = timedelta(hours=6)
+PI_WARN = timedelta(hours=4)
 
 
 @dataclass
@@ -84,25 +84,38 @@ def slot_alerts(db: Session) -> list[Alert]:
 
 
 def pi_alerts(db: Session, now) -> list[Alert]:
+    """One alert per character: how many of its planets have an extractor ending within 4 hours
+    (or already stopped), with the planets listed."""
     from app.models import Character, MapSystem
-    out = []
+    from app.services.charinfo import _dt
     names = {c.character_id: c.name for c in db.scalars(select(Character))}
+    by_char: dict[int, list[tuple]] = {}
     for col in db.scalars(select(PiColony)):
-        for p in json.loads(col.pins or "[]"):
-            exp = p.get("expiry_time")
-            if not exp or not p.get("product_type_id"):
-                continue
-            from app.services.charinfo import _dt
-            end = _dt(exp)
-            if end is None or end - now > PI_WARN:
-                continue
-            sysrow = db.get(MapSystem, col.solar_system_id)
-            where = f"{sysrow.name if sysrow else col.solar_system_id} ({col.planet_type})"
-            who = names.get(col.character_id, str(col.character_id))
-            left = _fmt_left(end - now)
-            out.append(Alert(f"pi:{col.character_id}:{col.planet_id}:{p.get('pin_id')}:{exp}", "pi_extractor",
-                             f"🪐 {who}: extractor on {where} {'stopped' if left == 'now' else 'ends in ' + left}",
-                             "", "/industry/pi", f"{who} · {where}: {'stopped' if left == 'now' else left}"))
+        ends = [_dt(p["expiry_time"]) for p in json.loads(col.pins or "[]")
+                if p.get("expiry_time") and p.get("product_type_id")]
+        ends = [e for e in ends if e is not None]
+        if not ends:
+            continue
+        first = min(ends)
+        if first - now > PI_WARN:
+            continue
+        sysrow = db.get(MapSystem, col.solar_system_id)
+        where = f"{sysrow.name if sysrow else col.solar_system_id} ({col.planet_type})"
+        by_char.setdefault(col.character_id, []).append((first, where))
+    out = []
+    for cid, planets in by_char.items():
+        planets.sort()
+        who = names.get(cid, str(cid))
+        n = len(planets)
+        stopped = sum(1 for e, _w in planets if e <= now)
+        first = planets[0][0]
+        hours = int(PI_WARN.total_seconds() // 3600)
+        head = (f"{n} planet{'s' if n != 1 else ''} stopped" if stopped == n else
+                f"{n} planet{'s' if n != 1 else ''} ending within {hours}h" + (f" ({stopped} already stopped)" if stopped else ""))
+        lines = [f"• {w}: {'stopped' if e <= now else 'ends in ' + _fmt_left(e - now)}" for e, w in planets]
+        out.append(Alert(f"pi:{cid}:{first:%Y%m%d%H}", "pi_extractor", f"🪐 {who}: {head}",
+                         "\n".join(lines), "/industry/pi",
+                         f"{who}: {head}, first {'stopped' if first <= now else 'in ' + _fmt_left(first - now)}"))
     return out
 
 

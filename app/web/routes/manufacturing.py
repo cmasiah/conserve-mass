@@ -746,8 +746,11 @@ def _finals(res: mfg.Result, data: dict, names: dict, rec: dict, tree: list[dict
         det = res.price_detail.get(tid) or {}
         short = det.get("short") or "JBV"
         price_tip, ship_tip = _buy_tips(det, str(tid) in ((settings or {}).get("item_sources") or {}))
+        # Running jobs (when they count): what's on its way, up to what stock leaves short.
+        building = min(res.plan.from_jobs.get(tid, 0), max(0, qty - have)) if qty else 0
         return {"type_id": tid, "name": name or names.get(tid) or res.names.get(tid, f"Type {tid}"), "qty": qty,
                 "have": have, "pct": min(100, have * 100 // qty) if qty else 0, "full": qty > 0 and have >= qty,
+                "building": building, "bpct": min(100, (have + building) * 100 // qty) if qty else 0,
                 "made": tid in rec, "never": tid in never, "buy": raw or tid in buy or tid in never,
                 "price": res.price.get(tid, 0), "short": short, "fixed": bool(det.get("fixed")),
                 "imported": short.endswith("ship"), "src": short.replace("ship", "Ship"),
@@ -764,11 +767,38 @@ def _finals(res: mfg.Result, data: dict, names: dict, rec: dict, tree: list[dict
                                       full=it["ok"] or (it["qty"] > 0 and it["have"] >= it["qty"])))
         return t
 
+    def settle(t: dict) -> dict:
+        """Done only once it's in stock: a part that running jobs still have to deliver is
+        "building", not ticked off."""
+        if t["full"] and t["have"] < t["qty"] and t["building"]:
+            t["full"] = False
+            t["bpct"] = 100
+        for k in t.get("kids") or []:
+            settle(k)
+        return t
+
+    def progress(f: dict) -> None:
+        """The product at the top fills as its parts are sourced (in stock) and built: each part
+        weighs what it's worth, so the plates count for more than the odd mineral."""
+        kids = f.get("kids") or []
+        if not kids:
+            return
+        w = [(max(1.0, k["qty"] * (res.price.get(k["type_id"], 0) or 0)), k) for k in kids if k["qty"]]
+        tot = sum(x for x, _k in w) or 1.0
+        have = sum(x * min(1.0, k["have"] / k["qty"]) for x, k in w) / tot
+        both = sum(x * min(1.0, (k["have"] + k["building"]) / k["qty"]) for x, k in w) / tot
+        f["pct"] = max(f["pct"], int(have * 100))
+        f["bpct"] = max(f["bpct"], f["pct"], int(both * 100))
+
     out = []
     for tid, a in agg.items():
         n = nodes.get(tid)
         f = chain(n, str(tid)) if n else tile(tid, a["qty"], key=str(tid))
-        f.update(qty=a["qty"], rows=a["rows"], full=a["qty"] > 0 and f["have"] >= a["qty"])
+        building = min(res.plan.from_jobs.get(tid, 0), max(0, a["qty"] - f["have"]))
+        f.update(qty=a["qty"], rows=a["rows"], full=a["qty"] > 0 and f["have"] >= a["qty"], building=building,
+                 bpct=min(100, (f["have"] + building) * 100 // a["qty"]) if a["qty"] else 0)
+        settle(f)
+        progress(f)
         f.setdefault("kids", [])
         f["parts"] = [k for k in f["kids"] if not k["raw"]]
         f["raw_n"] = sum(1 for k in f["kids"] if k["raw"])

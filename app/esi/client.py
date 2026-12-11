@@ -124,6 +124,17 @@ def _seconds(raw: str | None, default: int) -> int:
     return max(0, min(value, MAX_WAIT))
 
 
+DOWNTIME = ((10, 58), (11, 20))       # EVE time (UTC): from, until
+DOWNTIME_PAUSE = True                 # tests turn it off, so they pass at any hour
+
+
+def in_downtime(now=None) -> bool:
+    now = now or utcnow()
+    m = now.hour * 60 + now.minute
+    (h0, m0), (h1, m1) = DOWNTIME
+    return h0 * 60 + m0 <= m < h1 * 60 + m1
+
+
 async def _send(method: str, path: str, *, token: str | None = None,
                 params: dict | None = None, json: Any = None,
                 headers: dict | None = None) -> httpx.Response:
@@ -133,6 +144,10 @@ async def _send(method: str, path: str, *, token: str | None = None,
     so repeating one is safe.)"""
     # Never sit on the SQLite write lock while waiting for CCP (see app/db.py).
     global _unreachable_until
+    if DOWNTIME_PAUSE and in_downtime():
+        # Daily downtime: ESI answers with errors anyway, so don't ask (and don't fill the
+        # System page with them). Every caller already copes with "ESI said no".
+        raise EsiError(503, "daily downtime (11:00 EVE): ESI calls paused until 11:20")
     release_write_lock(f"ESI {path}")
     hdrs = dict(headers or {})
     if token:

@@ -1,29 +1,69 @@
-{% extends "base.html" %}
+{% extends shell | default("base.html") %}
 {% from "partials/clip.html" import type_icon %}
 {% block title %}Cherry Orchard · {{ APP_NAME }}{% endblock %}
 {% block head %}<link rel="stylesheet" href="/static/css/invention-ore.css?v={{ ASSET_V }}"><link rel="stylesheet" href="/static/css/cherry-ore.css?v={{ ASSET_V }}">{% endblock %}
 {% block content %}
+{#- The same page serves you (/cherry) and, on the Orchard's own port, officers (/stock):
+    `admin` false hides containers, settings, alert switches and undo. -#}
+{% set R = root | default('/cherry') %}{% set ADMIN = admin | default(true) %}{% set marks = marks | default({}) %}{% set cooking = cooking | default({}) %}
+{#- Copies being made right now: "+10" beside the count (stronger as the job nears its end), a thin bar and the time left. -#}
+{% macro plus(ck) %}{% if ck %}<b class="ch-plus" style="--p: {{ '%.2f' | format(ck.pct) }}">+{{ ck.copies }}</b>{% endif %}{% endmacro %}
+{% macro cook(ck) %}{% if ck %}<span class="ch-cook" style="--p: {{ '%.2f' | format(ck.pct) }}"><i class="ch-cook-bar"><i style="width: {{ '%.0f' | format(ck.pct * 100) }}%"></i></i><em>{{ ck.left }}</em></span>{% endif %}{% endmacro %}
+{#- A tile's hover card, laid out like the Slots cards: name and state, the numbers, where the
+    copies sit, what is being copied, and the color numbers. -#}
+{% macro card(name, sub, st, rows, boxes, ck, mark, th, hid=false) %}
+<div class="tip-body ch-card">
+  <div class="ch-card-h"><span class="tip-head">{{ name }}</span><span class="ch-st {{ st[0] }}">{{ st[1] }}</span></div>
+  {% if sub %}<div class="ch-card-sub">{{ sub }}</div>{% endif %}
+  <div class="ch-kv">{% for k, v, cls in rows %}<span>{{ k }}</span><b class="{{ cls }}">{{ v }}</b>{% endfor %}</div>
+  <div class="ch-sec">Stored in</div>
+  {% if boxes %}<div class="ch-kv">{% for b, n in boxes[:6] %}<span>{{ b }}</span><b>{{ '{:,}'.format(n) }}</b>{% endfor %}
+    {% if boxes | length > 6 %}<span class="ch-dim">{{ boxes | length - 6 }} more container{{ 's' if boxes | length - 6 != 1 }}</span><b class="ch-dim">{{ '{:,}'.format(boxes[6:] | sum(attribute=1)) }}</b>{% endif %}</div>
+  {% else %}<div class="ch-dim">Not in any container</div>{% endif %}
+  {% if ck %}<div class="ch-sec">Being copied <b class="ch-sec-n">+{{ ck.copies }}</b></div>
+  {% for j in ck.jobs %}<div class="ch-job"><span>{{ j.who }}</span><b>+{{ j.copies }}</b><i class="ch-job-bar" style="--p: {{ '%.2f' | format(j.pct) }}"><i style="width: {{ '%.0f' | format(j.pct * 100) }}%"></i></i><em class="{{ 'done' if j.done }}">{{ j.left }}</em></div>{% endfor %}{% endif %}
+  {% if hid %}<div class="ch-card-f">Hidden from the members' page</div>{% endif %}
+  {% if mark %}<div class="ch-card-f bad">Unavailable on the Orchard · marked by {{ mark.by_name or 'an officer' }}, {{ mark.at.strftime('%d %b') }}</div>{% endif %}
+  <div class="tip-legend ch-legend"><span class="ch-lg-l">Color at</span><span><i class="ch-dot b1"></i>≤ {{ th[0] }}</span><span><i class="ch-dot b2"></i>≤ {{ th[1] }}</span><span><i class="ch-dot b3"></i>≤ {{ th[2] }}</span><span><i class="ch-dot out"></i>0</span></div>
+</div>
+{% endmacro %}
+{% macro state(n, band, muted, never=false) %}{{ (('never', 'Never held') if never else ('muted', 'Alerts off') if muted else ('out', 'Empty') if n == 0 else ('b3', 'Low') if band == 3 else ('b2', 'Warning') if band == 2 else ('b1', 'Heads up') if band == 1 else ('ok', 'In stock')) | join('|') }}{% endmacro %}
+{#- The eye: shown on the members' page, or kept off it. On a category title and on every tile. -#}
+{% set vis = vis | default({'cats': {}, 'tiles': {}}) %}
+{% macro eye(key, hidden, what) %}<button type="button" class="ch-eye{{ ' off' if hidden }}" data-hide="{{ key }}" aria-pressed="{{ 'true' if hidden else 'false' }}" aria-label="{{ what }}: {{ 'hidden from members, click to show' if hidden else 'shown to members, click to hide' }}" data-tip="{{ 'Hidden from the members’ page. Click to show' if hidden else 'Shown on the members’ page. Click to hide' }}"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M2 12s3.6-6.5 10-6.5S22 12 22 12s-3.6 6.5-10 6.5S2 12 2 12z"/><circle cx="12" cy="12" r="2.8"/><path class="ch-eye-x" d="M4 4l16 16"/></svg></button>{% endmacro %}
+{#- ⊘ on a category title: the whole category unavailable on the Orchard, or available again. Pressed when every blueprint in it is marked. -#}
+{% macro markcat(key, ids, what) %}{% set n = ids | select('in', marks) | list | length %}{% set all = ids and n == ids | length %}<button type="button" class="ch-markcat" data-markcat="{{ key }}" aria-pressed="{{ 'true' if all else 'false' }}" aria-label="{{ what }}: {{ 'mark every blueprint available' if all else 'mark every blueprint unavailable' }}" data-tip="{{ 'Every blueprint here is unavailable. Click to make them all available again' if all else 'Mark the whole category unavailable for the Orchard' }}">⊘</button>{% endmacro %}
+{#- The status tag: one flat shape for every level, a colored square and the word. Out is filled. -#}
+{% macro tag(lvl) %}{% set L = {1: 'Attention', 2: 'Warn', 3: 'Low', 'out': 'Out'} %}<span class="ch-flag cm-tag lv-{{ lvl }}"><i class="cm-sq" aria-hidden="true"></i>{{ L[lvl] }}</span>{% endmacro %}
 {% set n_hulls = hulls | sum(attribute='total') %}
 <div class="ore-hud">
-<header class="ore-head">
-  <h1>Cherry Orchard</h1><span class="ore-sub">Blueprint Dispensary</span>
-</header>
-<div class="ch-bar-top">
-  <a href="/cherry" class="ore-preset {{ 'active' if tab == 'overview' }}">Overview{% if low %}<span class="ch-n">{{ low | length }}</span>{% endif %}</a>
-  <a href="/cherry?tab=containers" class="ore-preset {{ 'active' if tab == 'containers' }}">Containers<span class="ch-n">{{ boxes | length }}</span></a>
-  <span class="spacer"></span>
+{#- Your page: tabs on their own row. The officers' Stock page has one view only, so its
+    History, Report and Export sit beside the title. -#}
+{% macro tools() %}
   {% if tab == 'overview' %}<button type="button" class="ore-preset small" data-dock="cherry-hist">Recent history <span class="ch-n">{{ history | length }}</span></button>{% endif %}
-  <button type="button" class="ore-preset small" id="rep-open" data-tip="A stock report to paste into Discord">Report</button>
-  <a class="ore-preset small" href="/cherry/export.txt" data-tip="Every container as text, a backup you can paste back">Export</a>
-</div>
+  <button type="button" class="ore-preset small" id="rep-open">Report</button>
+  <a class="ore-preset small" href="{{ R }}/export.txt">Export</a>
+{% endmacro %}
+<header class="ore-head{{ ' ch-head-tools' if not ADMIN }}">
+  <h1>Cherry Orchard</h1><span class="ore-sub">Blueprint Dispensary</span>
+  {% if not ADMIN %}<span class="spacer"></span>{{ tools() }}{% endif %}
+</header>
+{% if ADMIN %}<div class="ch-bar-top">
+  <a href="{{ R }}" class="ore-preset {{ 'active' if tab == 'overview' }}">Overview</a>
+  <a href="/cherry?tab=requests" class="ore-preset {{ 'active' if tab == 'requests' }}">Requests{% if n_requests %}<span class="ch-n">{{ n_requests }}</span>{% endif %}</a>
+  <a href="/cherry?tab=containers" class="ore-preset {{ 'active' if tab == 'containers' }}">Containers<span class="ch-n">{{ boxes | length }}</span></a>
+  <a href="/cherry?tab=users" class="ore-preset {{ 'active' if tab == 'users' }}">Orchard Users<span class="ch-n">{{ n_users | default(0) }}</span></a>
+  <span class="spacer"></span>
+  {{ tools() }}
+</div>{% endif %}
 
-<form method="get" class="ch-find">
+{% if tab != 'requests' %}<form method="get" class="ch-find">
   <input type="hidden" name="tab" value="overview">
   <input type="search" name="q" value="{{ q }}" placeholder="Type “Archon” or “Jump Drive”…" aria-label="Find an item" autocomplete="off" autofocus>
   {% if tab == 'overview' %}<button type="button" class="ore-preset" id="ch-exact" aria-pressed="false" data-tip="Exact matches whole words only: “Lif” finds Lif, not Life Support. Fuzzy matches any part of a name.">Fuzzy</button>{% endif %}
   <button type="button" class="ore-preset" id="ch-clear" hidden>Clear</button>
-</form>
-{% if tab == 'overview' %}
+</form>{% endif %}
+{% if tab in ('overview', 'requests') %}{% if tab == 'overview' %}
 <section class="ore-kpis">
   <div class="ore-kpi"><span class="k-l">Hull copies</span><span class="k-v">{{ n_hulls }}</span></div>
   <div class="ore-kpi"><span class="k-l">Component copies</span><span class="k-v">{{ '{:,}'.format(n_comp) }}</span></div>
@@ -31,9 +71,32 @@
   <div class="ore-kpi ch-trio">
     <span class="k-l neg">Out</span><span class="k-l ch-r">Low</span><span class="k-l ch-o">Warn</span><span class="k-l ch-y">Attention</span>
     <span class="k-v neg" data-band="0">{{ n_out }}</span><span class="k-v ch-r" data-band="3">{{ n_b3 }}</span><span class="k-v ch-o" data-band="2">{{ n_b2 }}</span><span class="k-v ch-y" data-band="1">{{ n_b1 }}</span></div>
-</section>
+</section>{% endif %}
 
-<div class="ch-wrap" id="ch-wrap" data-size="large">
+{% if tab == 'requests' %}
+<section class="ch-cat ch-req" id="requests">
+  {% if not requests %}<div class="ore-empty">No requests yet.</div>{% else %}
+  <h2 class="ch-req-h">Requests <span class="ch-total">{{ n_requests }} pending</span></h2>
+  <table class="ore-t sortable" data-sort-key="cherry-requests" data-page-size="8">
+    <thead><tr><th data-sort="num">#</th><th data-sort="text">From</th><th data-sort="text">Contract to</th><th data-sort="num">Asked</th><th>Blueprints</th><th>Note and reply</th><th data-sort="num" data-default="asc">Status</th></tr></thead>
+    <tbody>{% for o in requests %}{% set ST = {'pending': 0, 'contracted': 1, 'delivered': 2, 'declined': 3} %}
+      <tr><td class="num" data-v="{{ o.id }}">{{ o.id }}</td>
+        <td data-v="{{ o.name }}"><span data-clip="{{ o.name }}">{{ o.name }}</span></td>
+        <td data-v="{{ o.contract_to or o.name }}"><span data-clip="{{ o.contract_to or o.name }}">{{ o.contract_to or o.name }}</span>{% if o.contract_to and not o.contract_to_id %} <b class="warn" data-tip="EVE doesn't know a corporation by exactly that name: check it with them">?</b>{% endif %}</td>
+        <td class="ch-when" data-v="{{ o.created_at.timestamp() }}">{{ o.created_at | delta(now) }}</td>
+        <td class="ch-req-bp">{% for ln in o.lines %}<span class="ch-req-l" data-clip="{{ ln.name }}">{{ ln.copies }} BPC {{ ln.name }} <i>{{ '{:,}'.format(ln.runs) }} runs</i>{% if ln.asked != ln.runs %} <b class="ch-want" data-tip="What they asked for: a smaller copy, or one 1-run copy per run, fills it too">wants {{ '{:,}'.format(ln.asked) }}</b>{% endif %}{% if o.status == 'pending' and ln.type_id in orchard_stock_of and orchard_stock_of[ln.type_id] < ln.copies %} <b class="warn">only {{ orchard_stock_of[ln.type_id] }} in stock</b>{% endif %}</span>{% endfor %}</td>
+        <td class="ch-req-nt">{% if o.note %}<span class="ch-req-note">“{{ o.note }}”</span>{% endif %}{% if o.reply %}<span class="ch-req-note ch-req-re">↳ {{ o.reply }}</span>{% endif %}{% if o.status in ('pending', 'contracted') %}<input name="reply" form="rq-{{ o.id }}" class="ch-req-in" placeholder="Reply (optional)" aria-label="Reply to {{ o.name }}" autocomplete="off">{% endif %}{% if o.contract_id %}<span class="ch-req-note">contract {{ o.contract_id }}</span>{% endif %}</td>
+        <td data-v="{{ ST.get(o.status, 9) }}" class="ch-req-act"><form method="post" action="/cherry/requests/{{ o.id }}" class="ch-req-f" id="rq-{{ o.id }}"><input type="hidden" name="csrf" value="{{ csrf }}">
+          <span class="ch-req-st {{ o.status }}">{{ o.status }}</span>
+          {#- Contracted and Delivered follow the contracts on their own; only a decline is yours. -#}
+          {% if o.status in ('pending', 'contracted') %}<button class="ch-req-x" name="status" value="declined" aria-label="Decline order {{ o.id }}" data-tip="Decline">✕</button>
+          {% elif o.status == 'declined' %}<button class="ch-req-x" name="status" value="pending" aria-label="Reopen order {{ o.id }}" data-tip="Reopen">↺</button>{% endif %}</form></td></tr>
+    {% endfor %}</tbody>
+  </table>{% endif %}
+</section>
+{% endif %}
+{% if tab != 'requests' %}
+<div class="ch-wrap" id="ch-wrap" data-size="large" data-csrf="{{ csrf }}">
 <div class="ch-bar-top">
   <button type="button" class="ore-preset small" data-size="large">Large</button>
   <button type="button" class="ore-preset small" data-size="compact">Compact</button>
@@ -47,13 +110,21 @@
 </div>
 
 {% for g in hulls %}
-<details class="ch-cat" open data-cat="hull:{{ g.label }}"{% if g.advanced %} data-adv{% endif %}>
-  <summary><span class="ch-name" data-full="{{ g.label }}">{{ g.label }}</span> <span class="ch-total">{{ g.total }}</span>{% if g.low %}<span class="ch-pill">{{ g.low }} low</span>{% endif %}<button type="button" class="ch-bell{{ ' off' if ('hull:' ~ g.label) in mute.cats }}" data-mute="hull:{{ g.label }}" data-tip="Category Alert On/Off" aria-label="Toggle alerts for {{ g.label }}">🔔</button></summary>
+{% set chid = vis.cats.get('hull:' ~ g.label, false) %}
+<details class="ch-cat{{ ' ch-cat-hid' if chid }}" open data-cat="hull:{{ g.label }}"{% if g.advanced %} data-adv{% endif %}>
+  <summary><span class="ch-name" data-full="{{ g.label }}">{{ g.label }}</span> <span class="ch-total">{{ g.total }}</span>{% if g.low %}<span class="ch-pill">{{ g.low }} low</span>{% endif %}{{ markcat('hull:' ~ g.label, g.hulls | map(attribute='type_id') | list, g.label) }}{{ eye('cat:hull:' ~ g.label, chid, g.label) }}{% if ADMIN %}<button type="button" class="ch-bell{{ ' off' if ('hull:' ~ g.label) in mute.cats }}" data-mute="hull:{{ g.label }}" data-tip="Category Alert On/Off" aria-label="Toggle alerts for {{ g.label }}">🔔</button>{% endif %}</summary>
   <div class="ch-cat-body"><div class="ch-grid">
   {% for h in g.hulls %}
-    <div class="ch-tile hull b{{ h.band }}{{ ' miss' if h.count == 0 and not h.muted }}{{ ' lowish' if h.count and h.band }}"{% if h.advanced %} data-adv{% endif %} data-tid="{{ h.type_id }}" data-n="{{ h.count }}" data-st="{{ '' if h.muted else ('miss' if h.count == 0 else ('low' if h.band else '')) }}" data-name="{{ h.name | lower }}" data-tip="{{ h.name }}{% if h.state != 'never' %} · {{ h.count }} cop{{ 'ies' if h.count != 1 else 'y' }}{% endif %}{% if h.originals %} · {{ h.originals }} original{{ 's' if h.originals != 1 }}{% endif %}{% if h.contracted %} · {{ h.contracted }} on contract{% endif %}{% for b, n in h.boxes[:8] %}&#10;{{ b }}: {{ n }}{% endfor %}">
-      {% if h.state == 'out' %}<span class="ch-flag out" data-tip="Stock levels low">out</span>{% elif h.state == 'low' %}<span class="ch-flag b3" data-tip="Stock levels low">{{ 'last one' if h.count == 1 else 'low' }}</span>{% elif h.band == 2 %}<span class="ch-flag b2" data-tip="Stock levels low">Warn</span>{% elif h.band == 1 %}<span class="ch-flag b1 badge" data-tip="Stock levels low">!</span>{% endif %}
-      <span class="nm">{{ h.name }}</span><img src="/img/types/{{ h.type_id }}/icon?size=64" data-sm="/img/types/{{ h.type_id }}/icon?size=64" data-big="/img/types/{{ h.type_id }}/render?size=256" alt="" loading="lazy" decoding="async"><span class="n">{{ h.count }}</span>
+    {#- Never held: only the advanced hulls stay quiet. A standard hull you hold no copies of is Empty, held before or not. -#}
+    {% set quiet = h.state == 'never' and h.advanced %}{% set hst = state(h.count, h.band, h.muted, quiet).split('|') %}
+    <div class="ch-tile tip hull b{{ h.band }}{{ ' miss' if h.count == 0 and not h.muted }}{{ ' lowish' if h.count and h.band }}{{ ' ch-unav' if h.type_id in marks }}{{ ' ch-hid' if vis.tiles.get(h.type_id) }}"{% if h.advanced %} data-adv{% endif %} data-tid="{{ h.type_id }}" data-n="{{ h.count }}" data-st="{{ '' if h.muted else ('miss' if h.count == 0 else ('low' if h.band else '')) }}" data-name="{{ h.name | lower }}" data-tip-class="tip ch-tipc">
+      {% if h.state == 'out' or (h.state == 'never' and not quiet and not h.muted) %}{{ tag('out') }}{% elif h.state == 'low' %}{{ tag(3) }}{% elif h.band == 2 %}{{ tag(2) }}{% elif h.band == 1 %}{{ tag(1) }}{% endif %}
+      <button type="button" class="ch-mark" data-mark="{{ h.type_id }}" aria-pressed="{{ 'true' if h.type_id in marks else 'false' }}" aria-label="{{ 'Mark available' if h.type_id in marks else 'Mark unavailable' }}: {{ h.name }}" data-tip="{{ ('Unavailable, marked by ' ~ marks[h.type_id].by_name ~ '. Click to make it available again') if h.type_id in marks else 'Mark unavailable for the Orchard' }}">⊘</button>{{ eye('t:' ~ h.type_id, vis.tiles.get(h.type_id, false), h.name) }}
+      <span class="nm">{{ h.name }}</span><img src="/img/types/{{ h.bp_id or h.type_id }}/{{ 'bpc' if h.bp_id else 'icon' }}?size=64" alt="" loading="lazy" decoding="async"><span class="n">{{ h.count }}{{ plus(cooking.get(h.bp_id)) }}{{ cook(cooking.get(h.bp_id)) }}</span>
+      {% set hrows = [('Copies available', h.count, hst[0] if hst[0] in ('out', 'b1', 'b2', 'b3') else '')] %}
+      {% if h.originals %}{% set hrows = hrows + [('Originals', h.originals, '')] %}{% endif %}
+      {% if h.contracted %}{% set hrows = hrows + [('Issued in Contracts', h.contracted, '')] %}{% endif %}
+      {{ card(h.name ~ ' Blueprint', g.label, hst, hrows, h.boxes, cooking.get(h.bp_id), marks.get(h.type_id), th.hulls, vis.tiles.get(h.type_id) or chid) }}
       <span class="loc">{% for b, n in h.boxes %}<i>{{ b }} · {{ n }}</i>{% else %}<i>not in any container</i>{% endfor %}</span>
     </div>
   {% endfor %}
@@ -62,44 +133,52 @@
 {% endfor %}
 
 {% for g in groups %}
-<details class="ch-cat" open data-cat="part:{{ g.label }}">
-  <summary><span class="ch-name" data-full="{{ g.label }}">{{ g.label }}</span> <span class="ch-total">{{ '{:,}'.format(g.have) }}</span>{% if g.low %}<span class="ch-pill">{{ g.low }} low</span>{% endif %}<button type="button" class="ch-bell{{ ' off' if ('part:' ~ g.label) in mute.cats }}" data-mute="part:{{ g.label }}" data-tip="Category Alert On/Off" aria-label="Toggle alerts for {{ g.label }}">🔔</button></summary>
+{% set chid = vis.cats.get('part:' ~ g.label, false) %}
+<details class="ch-cat{{ ' ch-cat-hid' if chid }}" open data-cat="part:{{ g.label }}">
+  <summary><span class="ch-name" data-full="{{ g.label }}">{{ g.label }}</span> <span class="ch-total">{{ '{:,}'.format(g.have) }}</span>{% if g.low %}<span class="ch-pill">{{ g.low }} low</span>{% endif %}{{ markcat('part:' ~ g.label, g.rows | map(attribute='type_id') | list, g.label) }}{{ eye('cat:part:' ~ g.label, chid, g.label) }}{% if ADMIN %}<button type="button" class="ch-bell{{ ' off' if ('part:' ~ g.label) in mute.cats }}" data-mute="part:{{ g.label }}" data-tip="Category Alert On/Off" aria-label="Toggle alerts for {{ g.label }}">🔔</button>{% endif %}</summary>
   <div class="ch-cat-body"><div class="ch-grid">
   {% for p in g.rows %}
-    <div class="ch-tile b{{ p.band }}{{ ' miss' if p.have == 0 and not p.muted }}{{ ' lowish' if p.have and p.band }}" data-tid="{{ p.type_id }}" data-n="{{ p.have }}" data-st="{{ '' if p.muted else ('miss' if p.have == 0 else ('low' if p.band else '')) }}" data-name="{{ p.name | lower }}" data-tip="{{ p.name }}{% for b, n in p.boxes[:8] %}&#10;{{ b }}: {{ '{:,}'.format(n) }}{% endfor %}">
-      {% if p.band == 3 %}<span class="ch-flag {{ 'out' if p.have == 0 else 'b3' }}" data-tip="Stock levels low">{{ 'out' if p.have == 0 else 'low' }}</span>{% elif p.band == 2 %}<span class="ch-flag b2" data-tip="Stock levels low">Warn</span>{% elif p.band == 1 %}<span class="ch-flag b1 badge" data-tip="Stock levels low">!</span>{% endif %}
-      <span class="nm">{{ p.name | replace(' Blueprint', '') }}</span><img src="/img/types/{{ p.type_id }}/{{ 'bpc' if p.bp else 'icon' }}?size=64" alt="" loading="lazy" decoding="async"><span class="n">{{ '{:,}'.format(p.have) }}</span>
+    {% set pst = state(p.have, p.band, p.muted).split('|') %}
+    <div class="ch-tile tip b{{ p.band }}{{ ' miss' if p.have == 0 and not p.muted }}{{ ' lowish' if p.have and p.band }}{{ ' ch-unav' if p.type_id in marks }}{{ ' ch-hid' if vis.tiles.get(p.type_id) }}" data-tid="{{ p.type_id }}" data-n="{{ p.have }}" data-st="{{ '' if p.muted else ('miss' if p.have == 0 else ('low' if p.band else '')) }}" data-name="{{ p.name | lower }}" data-tip-class="tip ch-tipc">
+      {% if p.band == 3 and p.have == 0 %}{{ tag('out') }}{% elif p.band == 3 %}{{ tag(3) }}{% elif p.band == 2 %}{{ tag(2) }}{% elif p.band == 1 %}{{ tag(1) }}{% endif %}
+      <button type="button" class="ch-mark" data-mark="{{ p.type_id }}" aria-pressed="{{ 'true' if p.type_id in marks else 'false' }}" aria-label="{{ 'Mark available' if p.type_id in marks else 'Mark unavailable' }}: {{ p.name | replace(' Blueprint', '') }}" data-tip="{{ ('Unavailable, marked by ' ~ marks[p.type_id].by_name ~ '. Click to make it available again') if p.type_id in marks else 'Mark unavailable for the Orchard' }}">⊘</button>{{ eye('t:' ~ p.type_id, vis.tiles.get(p.type_id, false), p.name | replace(' Blueprint', '')) }}
+      <span class="nm">{{ p.name | replace(' Blueprint', '') }}</span><img src="/img/types/{{ p.type_id }}/{{ 'bpc' if p.bp else 'icon' }}?size=64" alt="" loading="lazy" decoding="async"><span class="n">{{ '{:,}'.format(p.have) }}{{ plus(cooking.get(p.type_id)) }}{{ cook(cooking.get(p.type_id)) }}</span>
+      {% set prows = [('Copies available' if p.bp else 'In stock', '{:,}'.format(p.have), pst[0] if pst[0] in ('out', 'b1', 'b2', 'b3') else '')] %}
+      {% if p.contracted %}{% set prows = prows + [('Issued in Contracts', '{:,}'.format(p.contracted), '')] %}{% endif %}
+      {{ card(p.name, g.label, pst, prows, p.boxes, cooking.get(p.type_id), marks.get(p.type_id), th.parts, vis.tiles.get(p.type_id) or chid) }}
       <span class="loc">{% for b, n in p.boxes %}<i>{{ b }} · {{ '{:,}'.format(n) }}</i>{% else %}<i>not in any container</i>{% endfor %}</span>
     </div>
   {% endfor %}
   </div></div>
 </details>
 {% endfor %}
+<div class="ch-shut-h" hidden>Collapsed</div>
 {% if not hulls and not groups %}<div class="ore-empty">Nothing here yet. Add your containers on the Containers tab, then paste what each one holds.</div>{% endif %}
-</div>
+</div>{% endif %}
 
 {% from "partials/dock.html" import dock %}
 {% set dock_tabs %}
-<button type="button" class="dock-tab" data-dock="cherry-set" data-tip="Categories and colour numbers"><span class="dock-tab-l">Settings</span></button>
-<button type="button" class="dock-tab" data-dock="cherry-alerts" data-tip="What raises an alert, and what to leave out"><span class="dock-tab-l">Alerts</span></button>
+<button type="button" class="dock-tab" data-dock="cherry-set" data-tip="{{ 'Categories and color numbers' if ADMIN else 'Hide Advanced Hulls and the color numbers' }}"><span class="dock-tab-l">Settings</span></button>
+<button type="button" class="dock-tab" data-dock="cherry-alerts" data-tip="{{ 'What raises an alert, and what to leave out' if ADMIN else 'What needs attention' }}"><span class="dock-tab-l">Alerts</span></button>
 <button type="button" class="dock-tab" data-dock="cherry-hist" data-tip="Stock changes from contracts, kept 3 months"><span class="dock-tab-l">History</span></button>
 {% endset %}
 {% call dock("Cherry settings", dock_tabs) %}
 <section class="dock-pane" data-pane-id="cherry-set">
   <header class="dock-head"><div><span class="dock-kicker">Cherry Orchard</span><div class="dock-title">Settings</div></div>
     <button type="button" class="icon-btn dock-x" data-dock-close data-tip="Close">✕</button></header>
-  <form method="post" action="/cherry/settings" class="dock-scroll dock-form ch-set">
+  {#- Officers get this pane on their Stock page too: the view switch and the color numbers (shared with yours). Categories stay yours. -#}
+  <form method="post" action="{{ R }}/settings" class="dock-scroll dock-form ch-set">
     <input type="hidden" name="csrf" value="{{ csrf }}">
     <div class="dock-card"><h4>View</h4>
-      <label class="ch-chk"><input type="checkbox" id="ch-adv"> Hide advanced ships <span class="ch-i" data-tip="Faction, Lancer, Super and Titan hulls, and Jump Freighters. Remembered on this browser.">i</span></label></div>
-    <div class="dock-card"><h4>Colour at or under <span class="ch-i" data-tip="A count at or under a number takes that colour.">i</span></h4>
+      <label class="ch-chk"><input type="checkbox" id="ch-adv"> Hide Advanced Hulls <span class="ch-i" data-tip="Hides faction hulls, Lancers, supercarriers, titans and jump freighters. This browser remembers your choice.">i</span></label></div>
+    <div class="dock-card"><h4>Color at or under <span class="ch-i" data-tip="A count at or under a number takes that color.{{ '' if ADMIN else ' Shared: it changes the colors for every officer.' }}">i</span></h4>
       {% for key, label in (('parts', 'Parts'), ('hulls', 'Hulls')) %}
       <div class="ch-th"><span>{{ label }}</span>
         <label class="y">≤ <input type="number" min="0" name="th_{{ key }}_y" value="{{ th[key][0] }}" aria-label="{{ label }} yellow"></label>
         <label class="o">≤ <input type="number" min="0" name="th_{{ key }}_o" value="{{ th[key][1] }}" aria-label="{{ label }} orange"></label>
         <label class="r">≤ <input type="number" min="0" name="th_{{ key }}_r" value="{{ th[key][2] }}" aria-label="{{ label }} red"></label></div>
       {% endfor %}</div>
-    <div class="dock-card"><h4>Categories <span class="ch-i" data-tip="Capital components, Capital T2 production, Structures and Other parts sort themselves.">i</span><button type="button" class="ore-preset small" id="cat-add">+ Add</button></h4>
+    {% if ADMIN %}<div class="dock-card"><h4>Categories <span class="ch-i" data-tip="Capital components, Capital T2 production, Structures and Other parts sort themselves.">i</span><button type="button" class="ore-preset small" id="cat-add">+ Add</button></h4>
       <div id="cat-list">
       {% for c, words in cats.items() %}
         <div class="ch-catset">
@@ -109,27 +188,28 @@
           <textarea name="cat_items" rows="3" placeholder="Paste blueprint names, one per line" aria-label="Items">{{ (cat_items.get(c) or []) | join('\n') }}</textarea>
         </div>
       {% endfor %}
-      </div></div>
+      </div></div>{% endif %}
     <div class="dock-row dock-save"><button class="ore-preset">Save</button></div>
   </form>
 </section>
 <section class="dock-pane" data-pane-id="cherry-alerts">
   <header class="dock-head"><div><span class="dock-kicker">Cherry Orchard</span><div class="dock-title">Alerts</div></div>
     <button type="button" class="icon-btn dock-x" data-dock-close data-tip="Close">✕</button></header>
-  <form method="post" action="/cherry/alerts" class="dock-scroll dock-form ch-set">
-    <input type="hidden" name="csrf" value="{{ csrf }}">
-    <div class="dock-card"><h4>Alert on <span class="ch-i" data-tip="Goes to Home and to your notifications (set on Notifications, e.g. a Discord message). The bell on a category title silences that whole category.">i</span></h4>
+  {% if ADMIN %}<form method="post" action="/cherry/alerts" class="dock-scroll dock-form ch-set">
+    <input type="hidden" name="csrf" value="{{ csrf }}">{% else %}<div class="dock-scroll ch-set">{% endif %}
+    {% if ADMIN %}<div class="dock-card"><h4>Alert on <span class="ch-i" data-tip="Goes to Home and to your notifications (set on Notifications, e.g. a Discord message). The bell on a category title silences that whole category.">i</span></h4>
       <label class="ch-chk"><input type="checkbox" name="alert_hulls" value="1" {{ 'checked' if alert_on.hulls }}> Hulls at the red number</label>
       <label class="ch-chk"><input type="checkbox" name="alert_parts" value="1" {{ 'checked' if alert_on.parts }}> Parts at the red number</label>
-</div>
-    <div class="dock-card"><h4>Needs attention <span class="small muted" id="ch-attn-n"></span> <span class="ch-i" data-tip="Out, red, orange or yellow. ✕ silences an item: it leaves the page colours, alerts and reports, and stays under Leave out so you can bring it back.">i</span></h4>
+</div>{% endif %}
+    <div class="dock-card"><h4>Needs attention <span class="small muted" id="ch-attn-n"></span> <span class="ch-i" data-tip="{% if ADMIN %}Out, red, orange or yellow. ✕ silences an item: it leaves the page colours, alerts and reports, and stays under Leave out so you can bring it back.{% else %}Out, red, orange or yellow right now.{% endif %}">i</span></h4>
       <div class="ch-attn-list" id="ch-attn-list">
       {% for a in attention %}
         <div class="ch-attn b{{ a.band }}{{ ' out' if a.have == 0 }}" data-tid="{{ a.type_id }}"{% if a.adv %} data-adv{% endif %}>
           <span class="ch-an">{{ a.name }}</span><span class="ch-av">{{ '{:,}'.format(a.have) }}/{{ '{:,}'.format(a.min) }}</span>
-          <button type="button" class="ch-attn-x" data-attn-x aria-label="Silence {{ a.name }}">✕</button></div>
+          {% if ADMIN %}<button type="button" class="ch-attn-x" data-attn-x aria-label="Silence {{ a.name }}">✕</button>{% endif %}</div>
       {% else %}<div class="ore-empty">Nothing needs attention.</div>{% endfor %}
       </div></div>
+{% if ADMIN %}
     <div class="dock-card"><h4>Leave out <span class="small muted" id="ch-mute-n"></span> <button type="button" class="ore-preset small" id="ch-mute-only" aria-pressed="false">Muted only</button></h4>
       <input type="search" id="ch-mute-q" placeholder="Filter ( / )" aria-label="Filter items" autocomplete="off">
       <div class="ch-mutelist" id="ch-mute-list">
@@ -138,30 +218,52 @@
           <span class="ch-mn">{{ it.name }}</span><span class="ch-mg">{{ it.group }}</span><span class="ch-mc b{{ it.band }}{{ ' out' if it.have == 0 }}">{{ '{:,}'.format(it.have) }}</span></label>
       {% endfor %}
       </div></div>
-    <div class="dock-row dock-save"><button class="ore-preset">Save</button></div>
-  </form>
+    <div class="dock-row dock-save"><button class="ore-preset">Save</button></div>{% endif %}
+  {% if ADMIN %}</form>{% else %}</div>{% endif %}
 </section>
 <section class="dock-pane" data-pane-id="cherry-hist">
   <header class="dock-head"><div><span class="dock-kicker">Cherry Orchard</span><div class="dock-title">History{% if history %} <span class="ch-cnt">{{ history | length }}</span>{% endif %}</div></div>
     <button type="button" class="icon-btn dock-x" data-dock-close data-tip="Close">✕</button></header>
-  <div class="dock-scroll ch-set">
+  <div class="dock-scroll ch-set" id="ch-hist">
+  {#- What to show: everything, only the contracts that moved copies, or only what was done by hand. -#}
+  {% set admin_log = admin_log | default([]) %}
+  <div class="ch-h-filter" role="group" aria-label="Show">
+    <button type="button" class="ore-preset small" data-hist="all" aria-pressed="true">All</button>
+    <button type="button" class="ore-preset small" data-hist="contracts" aria-pressed="false" data-tip="Contracts that took copies out of the stock, or brought them back">Contracts <span class="ch-n">{{ history | length }}</span></button>
+    <button type="button" class="ore-preset small" data-hist="admin" aria-pressed="false" data-tip="Done by hand: marked unavailable or available, hidden from or shown to members, and changes to the color numbers">Admin <span class="ch-n">{{ admin_log | length }}</span></button>
+  </div>
+  <div data-hist-part="contracts">
   {% if history %}
-  <table class="ore-t" data-nosort data-page-size="8">
-    <tbody>{% for h in history %}<tr class="is-link" data-contract="{{ h.contract }}">
-      <td class="ch-when">{{ h.at | delta(now) }}</td>
-      <td class="{{ 'ch-neg' if h.delta < 0 else 'ch-pos' }}">{{ '−' if h.delta < 0 else '+' }}{{ h.delta | abs }} {{ h.name }}</td>
-      <td class="num ch-dim">{{ '{:,}'.format(h.before) }} → <b class="{{ 'ch-neg' if h.delta < 0 else 'ch-pos' }}">{{ '{:,}'.format(h.after) }}</b></td>
-      <td class="nowrap"><form method="post" action="/cherry/contracts/{{ h.contract }}/undo" class="inline"><input type="hidden" name="csrf" value="{{ csrf }}"><button class="ore-preset small" data-tip="Put these copies back into the stock">Undo</button></form></td>
-    </tr>{% endfor %}</tbody>
+  {#- One entry per contract: when, who it went to, how many copies, then each blueprint. -#}
+  <table class="ore-t ch-hist" data-nosort data-page-size="6">
+    <tbody>{% for h in history %}<tr class="is-link" data-contract="{{ h.contract }}"><td>
+      <div class="ch-h-top"><b class="ch-h-n {{ 'ch-pos' if h.returned else 'ch-neg' }}">{{ '+' if h.returned else '−' }}{{ h.delta | abs }}</b>
+        <span class="ch-h-to"><span class="ch-h-k">{{ 'Back from' if h.returned else 'To' }}</span> <b>{{ h.to }}</b></span>
+        <span class="ch-when">{{ h.at | delta(now) }}</span></div>
+      {% if h.by %}<div class="ch-h-ord ch-h-by">accepted by {{ h.by }}</div>{% endif %}
+      {% if h.order %}<div class="ch-h-ord">Orchard order #{{ h.order.id }} · {{ h.order.name }}{% if h.order.contract_to %} · for {{ h.order.contract_to }}{% endif %}</div>{% endif %}
+      <div class="ch-h-lines">{% for ln in h.lines %}<div class="ch-h-ln"><img src="/img/types/{{ ln.type_id }}/bpc?size=32" width="22" height="22" alt="" loading="lazy" decoding="async"><span class="ch-h-nm">{{ ln.name }}</span><b class="{{ 'ch-pos' if ln.delta > 0 else 'ch-neg' }}">{{ '+' if ln.delta > 0 else '−' }}{{ ln.delta | abs }}</b><span class="ch-h-st">{{ '{:,}'.format(ln.before) }} → {{ '{:,}'.format(ln.after) }}</span></div>{% endfor %}</div>
+      <div class="ch-h-foot"><span class="ch-h-st">{{ 'returned' if h.returned else h.status }} · contract {{ h.contract }}</span>{% if ADMIN and not h.returned %}<form method="post" action="/cherry/contracts/{{ h.contract }}/undo" class="inline"><input type="hidden" name="csrf" value="{{ csrf }}"><button class="ore-preset small" data-tip="Put these copies back into the stock">Undo</button></form>{% endif %}</div>
+    </td></tr>{% endfor %}</tbody>
   </table>
   {% else %}<div class="ore-empty">No contract stock changes yet.</div>{% endif %}
   </div>
+  <div data-hist-part="admin">
+  <h4 class="ch-marks-h">Admin actions</h4>
+  {% if admin_log %}
+  {#- One line each: what, what was done, who and when. -#}
+  <div class="ch-adm" data-page-size="12">{% for m in admin_log %}<div class="ch-adm-r">
+    <span class="ch-adm-w"><b>{{ m.name }}</b> <i class="{{ 'ch-neg' if m.off else ('ch-dim' if m.neutral else 'ch-pos') }}">{{ m.short or m.action }}</i></span>
+    <span class="ch-adm-by">{{ m.by }} · {{ m.at | delta(now) }}</span></div>{% endfor %}</div>
+  {% else %}<div class="ore-empty">Nothing changed by hand yet.</div>{% endif %}
+  </div>
+  </div>
 </section>
 {% endcall %}
-<template id="cat-tpl"><div class="ch-catset"><input type="hidden" name="cat_old" value="">
+{% if ADMIN %}<template id="cat-tpl"><div class="ch-catset"><input type="hidden" name="cat_old" value="">
   <div class="ch-catname"><input name="cat_name" value="" placeholder="New category" aria-label="Category name"><button type="button" class="ch-x" data-cat-del>✕</button></div>
   <input name="cat_words" value="" placeholder="Also match names containing… (comma list)" aria-label="Match words">
-  <textarea name="cat_items" rows="3" placeholder="Paste blueprint names, one per line" aria-label="Items"></textarea></div></template>
+  <textarea name="cat_items" rows="3" placeholder="Paste blueprint names, one per line" aria-label="Items"></textarea></div></template>{% endif %}
 {% else %}
 <div class="ch-bar-top"><button type="button" class="ore-preset" id="add-open">+ Add container</button>
   <span class="small muted">Names only; then paste what each one holds with “Paste into”.</span></div>
@@ -277,7 +379,7 @@
   d.addEventListener('click', function (e) { if (e.target === d || e.target.closest('[data-dlg-close]')) d.close(); });
   document.getElementById('rep-open').addEventListener('click', function () {
     t.value = 'Building the report…'; note.textContent = ''; d.showModal();
-    fetch('/cherry/report.txt').then(function (r) { return r.text(); }).then(function (x) {
+    fetch('{{ R }}/report.txt').then(function (r) { return r.text(); }).then(function (x) {
       t.value = x; note.textContent = x.length.toLocaleString('en-US') + ' characters' + (x.length > 2000 ? ' · Discord messages stop at 2,000, so paste it in pieces' : '');
     });
   });
@@ -298,7 +400,7 @@
     if (close || e.target === dlg) { dlg.close(); return; }
     var row = e.target.closest('tr[data-contract]');
     if (!row || e.target.closest('form')) return;
-    fetch('/cherry/contracts/' + row.dataset.contract).then(function (r) { return r.ok ? r.text() : '<div class="ch-dlg-body"><p>That contract is no longer tracked.</p><button type="button" class="ch-x" data-dlg-close>Close</button></div>'; })
+    fetch('{{ R }}/contracts/' + row.dataset.contract).then(function (r) { return r.ok ? r.text() : '<div class="ch-dlg-body"><p>That contract is no longer tracked.</p><button type="button" class="ch-x" data-dlg-close>Close</button></div>'; })
       .then(function (h) { dlg.innerHTML = h; if (!dlg.open) dlg.showModal(); });
   });
 })();
@@ -323,7 +425,8 @@
     if (shut[d.dataset.cat]) d.open = false;
     d.addEventListener('toggle', function () { if (d.open) delete shut[d.dataset.cat]; else shut[d.dataset.cat] = 1; put('cmass.cherry.shut', shut); pack(); });
   });
-  var adv = document.getElementById('ch-adv'), hideAdv = !!get('cmass.cherry.hideadv');
+  var adv = document.getElementById('ch-adv'), savedAdv = get('cmass.cherry.hideadv');
+  var hideAdv = savedAdv === null ? {{ 'false' if ADMIN else 'true' }} : !!savedAdv;      // officers start with the advanced hulls hidden
   var filt = get('cmass.cherry.filter') || {};                 // {miss: true, low: true}: both on shows either
   var fbtns = wrap.querySelectorAll('[data-filter]');
   var exact = !!get('cmass.cherry.exact'), exb = document.getElementById('ch-exact');
@@ -392,8 +495,11 @@
     fitNames(tight);
     var cats = Array.prototype.slice.call(wrap.querySelectorAll('details.ch-cat'));
     cats.forEach(function (d) { d.style.order = ''; d.style.width = ''; d.style.flex = ''; });
+    var shutH = wrap.querySelector('.ch-shut-h');
+    shutH.hidden = true;
     if (wrap.dataset.size !== 'squish') return;
-    var shown = cats.filter(function (d) { return !d.hidden; });
+    var shown = cats.filter(function (d) { return !d.hidden && d.open });
+    var closed = cats.filter(function (d) { return !d.hidden && !d.open; });
     shown.forEach(function (d) { d.style.flex = 'none'; d.style.width = 'max-content'; d.style.maxWidth = 'none'; });
     var W = wrap.clientWidth, gap = parseFloat(getComputedStyle(wrap).columnGap) || 8;
     var items = shown.map(function (d) { return {d: d, w: Math.min(d.offsetWidth, W)}; });
@@ -406,23 +512,87 @@
         if (items[i].w <= room) { room -= items[i].w + gap; items[i].d.style.order = order++; items.splice(i, 1); } else i++;
       }
     }
+    if (closed.length) {                     // collapsed groups: last, in page order, under "Collapsed"
+      shutH.hidden = false; shutH.textContent = 'Collapsed · ' + closed.length; shutH.style.order = order++;
+      closed.forEach(function (d) { d.style.order = order++; d.style.flex = '0 0 auto'; });
+    }
   }
   window.addEventListener('resize', function () { pack(); });
   adv.addEventListener('change', function () { hideAdv = adv.checked; put('cmass.cherry.hideadv', hideAdv); paint(); });
   fbtns.forEach(function (b) {
     b.addEventListener('click', function () { filt[b.dataset.filter] = !filt[b.dataset.filter]; put('cmass.cherry.filter', filt); paint(); });
   });
-  var csrfTok = (document.querySelector('input[name=csrf]') || {}).value || '';
+  var csrfTok = (document.querySelector('input[name=csrf]') || {}).value || wrap.dataset.csrf || '';
+  // ⊘ on a tile: unavailable on the Orchard (or available again), whatever the stock says. Logged.
+  wrap.addEventListener('click', function (e) {
+    var b = e.target.closest('.ch-mark'); if (!b) return;
+    e.preventDefault(); e.stopPropagation();
+    var on = b.getAttribute('aria-pressed') !== 'true', f = new FormData();
+    f.append('csrf', csrfTok); f.append('type_id', b.dataset.mark); f.append('unavailable', on ? '1' : '0');
+    b.disabled = true;
+    fetch('{{ R }}/mark', {method: 'POST', body: f, headers: {'x-requested-with': 'fetch'}, credentials: 'same-origin'})
+      .then(function (r) { return r.json(); }).then(function (j) {
+        if (!j.ok) return;
+        wrap.querySelectorAll('.ch-mark[data-mark="' + b.dataset.mark + '"]').forEach(function (x) {
+          x.setAttribute('aria-pressed', j.unavailable ? 'true' : 'false');
+          x.dataset.tip = j.unavailable ? 'Unavailable, marked by ' + j.by + '. Click to make it available again' : 'Mark unavailable for the Orchard';
+          x.closest('.ch-tile').classList.toggle('ch-unav', j.unavailable);
+        });
+        catMarkPaint(b.closest('details.ch-cat'));
+      }).catch(function () {}).then(function () { b.disabled = false; });
+  });
+  // ⊘ on a category title: every blueprint in it, in one go.
+  function catMarkPaint(cat) {
+    var b = cat && cat.querySelector('.ch-markcat'); if (!b) return;
+    var all = cat.querySelectorAll('.ch-mark'), on = cat.querySelectorAll('.ch-mark[aria-pressed="true"]');
+    var full = all.length > 0 && all.length === on.length;
+    b.setAttribute('aria-pressed', full ? 'true' : 'false');
+    b.dataset.tip = full ? 'Every blueprint here is unavailable. Click to make them all available again' : 'Mark the whole category unavailable for the Orchard';
+  }
+  wrap.addEventListener('click', function (e) {
+    var b = e.target.closest('.ch-markcat'); if (!b) return;
+    e.preventDefault(); e.stopPropagation();
+    var on = b.getAttribute('aria-pressed') !== 'true', f = new FormData(), cat = b.closest('details.ch-cat');
+    f.append('csrf', csrfTok); f.append('cat', b.dataset.markcat); f.append('unavailable', on ? '1' : '0');
+    b.disabled = true;
+    fetch('{{ R }}/mark-category', {method: 'POST', body: f, headers: {'x-requested-with': 'fetch'}, credentials: 'same-origin'})
+      .then(function (r) { return r.json(); }).then(function (j) {
+        if (!j.ok) return;
+        cat.querySelectorAll('.ch-mark').forEach(function (x) {
+          x.setAttribute('aria-pressed', j.unavailable ? 'true' : 'false');
+          x.dataset.tip = j.unavailable ? 'Unavailable, marked by ' + j.by + '. Click to make it available again' : 'Mark unavailable for the Orchard';
+          x.closest('.ch-tile').classList.toggle('ch-unav', j.unavailable);
+        });
+        catMarkPaint(cat);
+      }).catch(function () {}).then(function () { b.disabled = false; });
+  });
+  // The eye: a category or one blueprint kept off the members' page.
+  wrap.addEventListener('click', function (e) {
+    var b = e.target.closest('.ch-eye'); if (!b) return;
+    e.preventDefault(); e.stopPropagation();
+    var on = b.getAttribute('aria-pressed') !== 'true', f = new FormData();
+    f.append('csrf', csrfTok); f.append('key', b.dataset.hide); f.append('hidden', on ? '1' : '0');
+    b.disabled = true;
+    fetch('{{ R }}/hide', {method: 'POST', body: f, headers: {'x-requested-with': 'fetch'}, credentials: 'same-origin'})
+      .then(function (r) { return r.json(); }).then(function (j) {
+        if (!j.ok) return;
+        b.setAttribute('aria-pressed', j.hidden ? 'true' : 'false'); b.classList.toggle('off', j.hidden);
+        b.dataset.tip = j.hidden ? 'Hidden from the members’ page. Click to show' : 'Shown on the members’ page. Click to hide';
+        var tile = b.closest('.ch-tile'), cat = b.closest('details.ch-cat');
+        if (tile) tile.classList.toggle('ch-hid', j.hidden); else if (cat) cat.classList.toggle('ch-cat-hid', j.hidden);
+      }).catch(function () {}).then(function () { b.disabled = false; });
+  });
   wrap.querySelectorAll('.ch-bell').forEach(function (b) {
     b.addEventListener('click', function (e) {
       e.preventDefault(); e.stopPropagation();
       var f = new FormData(); f.append('csrf', csrfTok); f.append('cat', b.dataset.mute);
-      fetch('/cherry/alerts/category', {method: 'POST', body: f, headers: {'x-requested-with': 'fetch'}})
+      fetch('{{ R }}/alerts/category', {method: 'POST', body: f, headers: {'x-requested-with': 'fetch'}})
         .then(function (r) { return r.json(); }).then(function (j) { if (j.ok) b.classList.toggle('off', j.muted); });
     });
   });
   var mq = document.getElementById('ch-mute-q'), mrows = document.querySelectorAll('#ch-mute-list label');
   function mutePaint() {
+    if (!mq) return;
     var w = (mq.value || '').toLowerCase().split(/\s+/).filter(Boolean), n = 0;
     mrows.forEach(function (l) {
       l.hidden = !w.every(function (x) { return l.dataset.name.indexOf(x) > -1; });
@@ -430,10 +600,9 @@
     });
     document.getElementById('ch-mute-n').textContent = n ? '· ' + n + ' left out' : '';
   }
-  mq.addEventListener('input', mutePaint);
-  document.getElementById('ch-mute-list').addEventListener('change', mutePaint);
+  if (mq) { mq.addEventListener('input', mutePaint); document.getElementById('ch-mute-list').addEventListener('change', mutePaint); }
   mutePaint();
-  var attnN = document.getElementById('ch-attn-n');
+  var attnN = document.getElementById('ch-attn-n') || document.createElement('span');
   function attnPaint() {
     var n = 0;
     document.querySelectorAll('#ch-attn-list .ch-attn').forEach(function (r) {
@@ -444,7 +613,7 @@
   document.getElementById('ch-attn-list').addEventListener('click', function (e) {
     var x = e.target.closest('[data-attn-x]'); if (!x) return;
     var row = x.closest('.ch-attn'), tid = row.dataset.tid, f = new FormData(); f.append('csrf', csrfTok); f.append('type_id', tid);
-    fetch('/cherry/alerts/item', {method: 'POST', body: f, headers: {'x-requested-with': 'fetch'}}).then(function (r) { return r.json(); }).then(function (j) {
+    fetch('{{ R }}/alerts/item', {method: 'POST', body: f, headers: {'x-requested-with': 'fetch'}}).then(function (r) { return r.json(); }).then(function (j) {
       if (!j.ok) return;
       row.remove();
       var cb = document.querySelector('#ch-mute-list input[value="' + tid + '"]'); if (cb) { cb.checked = true; mutePaint(); }
@@ -456,7 +625,7 @@
     });
   });
   var only = document.getElementById('ch-mute-only');
-  only.addEventListener('click', function () {
+  if (only) only.addEventListener('click', function () {
     var on = only.getAttribute('aria-pressed') !== 'true'; only.setAttribute('aria-pressed', on ? 'true' : 'false');
     document.getElementById('ch-mute-list').classList.toggle('only-muted', on);
   });
@@ -476,19 +645,25 @@
   list.addEventListener('click', function (e) { var b = e.target.closest('[data-cat-del]'); if (b) b.closest('.ch-catset').remove(); });
 })();
 </script>
+<script>
+/* History: All, Contracts only, or Admin actions only. Remembered in this browser. */
+(function () {
+  var box = document.getElementById('ch-hist'); if (!box) return;
+  var KEY = 'cherry.hist';
+  function show(v) {
+    box.querySelectorAll('[data-hist]').forEach(function (b) { var on = b.dataset.hist === v; b.setAttribute('aria-pressed', on); b.classList.toggle('active', on); });
+    box.querySelectorAll('[data-hist-part]').forEach(function (p) { p.hidden = v !== 'all' && p.dataset.histPart !== v; });
+  }
+  var saved = 'all'; try { saved = localStorage.getItem(KEY) || 'all'; } catch (e) {}
+  show(saved === 'contracts' || saved === 'admin' ? saved : 'all');
+  box.addEventListener('click', function (e) {
+    var b = e.target.closest('[data-hist]'); if (!b) return;
+    show(b.dataset.hist); try { localStorage.setItem(KEY, b.dataset.hist); } catch (e2) {}
+  });
+})();
+</script>
 <script src="/static/cherry-dock.js?v={{ ASSET_V }}"></script>
 <script src="/static/tables.js?v={{ ASSET_V }}"></script>
-<script src="/static/pager.js?v={{ ASSET_V }}">
-// Tile hover text: open toward the side/direction that has room, so it never runs off the screen.
-document.addEventListener('pointerover', function (e) {
-  var t = e.target.closest && e.target.closest('.ch-tile[data-tip]');
-  if (!t) return;
-  var r = t.getBoundingClientRect(), lines = (t.dataset.tip || '').split('\n'), w = 0;
-  lines.forEach(function (l) { w = Math.max(w, l.length); });
-  var tw = Math.min(w * 7.5 + 24, window.innerWidth - 16), th = lines.length * 18 + 16;
-  t.classList.toggle('tip-r', r.left + tw > window.innerWidth - 8 && r.right - tw > 8);
-  t.classList.toggle('tip-up', r.bottom + th + 6 > window.innerHeight - 8 && r.top - th - 6 > 8);
-});
-</script>
+<script src="/static/pager.js?v={{ ASSET_V }}"></script>
 </div>
 {% endblock %}

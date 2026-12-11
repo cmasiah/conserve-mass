@@ -361,3 +361,11 @@ async def sync_planets() -> None:
             except (esi.EsiError, esi.NoValidToken) as e:
                 log.warning("Planet sync failed for %s: %s", cid, e)
                 db.commit()
+        # Factory names: also for colonies ESI didn't resend (unchanged since the last sync).
+        from app.services import pi, prices
+        await pi.resolve_schematics(db, pi.schematic_ids(db))
+        try:                                   # real output is read from these snapshots
+            await prices.ensure(pi.valued_ids(db))
+            pi.record_samples(db)
+        except Exception:  # noqa: BLE001 — a missed snapshot is caught up on the next sync
+            log.exception("PI snapshot failed")

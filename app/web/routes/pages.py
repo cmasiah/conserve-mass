@@ -1,10 +1,10 @@
 """Dashboard, contracts, customers, characters, system pages."""
 import asyncio
-from datetime import timedelta
+from datetime import datetime, timedelta, timezone
 
 from fastapi import APIRouter, Depends, Form, HTTPException, Request
 from fastapi.responses import JSONResponse, RedirectResponse
-from sqlalchemy import select
+from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 from app.config import get_settings
@@ -171,7 +171,9 @@ def characters(request: Request, tab: str = "list", db: Session = Depends(get_db
     by_corp: dict[int, list] = {}
     for c in chars:
         by_corp.setdefault(c.corporation_id, []).append(c)
+    from app.services import orchard
     return render(request, "characters.html", main_id=main_id, my_account=my_account,
+                  orchard_corp_id=orchard.corp(db)[0],
                   chars=chars, shown=shown, hidden=hidden,
                   corp=corp, corp_names=corp_names,
                   corp_list=corp_list, by_corp=by_corp,
@@ -338,6 +340,26 @@ def set_role(request: Request, character_id: int, csrf: str = Form(""), role: st
     return _redirect(f"/characters#c{character_id}")
 
 
+@router.post("/corporations/{corporation_id}/copy-jobs")
+def set_corp_copy_jobs(request: Request, corporation_id: int, csrf: str = Form(""),
+                       on: str = Form(""), db: Session = Depends(get_db)):
+    require_csrf(request, csrf)
+    corp = db.get(Corporation, corporation_id)
+    if corp is None:
+        raise HTTPException(404)
+    from app.services import orchard
+    if on == "1" and corporation_id != orchard.corp(db)[0]:
+        flash(request, "Copy jobs are only read for the Cherry Orchard's own corporation.")
+        return _redirect("/characters#corps")
+    corps_svc.set_copy_jobs(db, corp, on == "1")
+    db.commit()
+    label = corp.name or corp.corporation_id
+    flash(request, f"{label}'s copying jobs will show on the Orchard's blueprint tiles after the next "
+                   "industry sync. Nothing else of its jobs is read." if on == "1" else
+                   f"{label}'s copying jobs are no longer read.")
+    return _redirect("/characters#corps")
+
+
 @router.post("/corporations/{corporation_id}/track")
 def set_corp_tracking(request: Request, corporation_id: int, csrf: str = Form(""),
                       on: str = Form(""), db: Session = Depends(get_db)):
@@ -433,18 +455,37 @@ def delete_character(request: Request, character_id: int, csrf: str = Form(""),
     return _redirect("/characters")
 
 
-@router.get("/system")
-async def system(request: Request, db: Session = Depends(get_db)):
+def _system_ctx(db: Session) -> dict:
+    """What the System page's status tiles show (also re-rendered alone by /system/tiles)."""
+    from app.services import prices as prices_svc
     s = get_settings()
     backups = sorted(s.backup_dir.glob("conserve-mass-*.db"), reverse=True)[:5] \
         if s.backup_dir.exists() else []
-    return render(request, "system.html", backups=backups,
-                  settings=s, bot_ready=bot.is_ready_for_dm(), bot_configured=bot.configured,
-                  ver=await version.check(), upd=updater.status(), now=utcnow(),
-                  esi_usage=esi_usage.summary(), esi_expected=sync_info.expected_per_hour(db),
-                  esi_limits=esi_usage.limits(),
+    backup_at = datetime.fromtimestamp(backups[0].stat().st_mtime, tz=timezone.utc) if backups else None
+    version.refresh_soon()          # never waits on GitHub: the scheduler keeps this fresh
+    failed_n = db.scalar(select(func.count()).select_from(Notification).where(Notification.status == "failed")) or 0
+    jk = prices_svc.janice_key(db)
+    return dict(backups=backups, backup_at=backup_at, failed_n=failed_n, janice_tail=jk[-4:] if jk else "",
+                settings=s, bot_ready=bot.is_ready_for_dm(), bot_configured=bot.configured,
+                ver=version.cached(), upd=updater.status(), now=utcnow(),
+                esi_usage=esi_usage.summary(), esi_expected=sync_info.expected_per_hour(db))
+
+
+@router.get("/system")
+async def system(request: Request, db: Session = Depends(get_db)):
+    return render(request, "system.html", **_system_ctx(db), esi_limits=esi_usage.limits(),
                   char_names={c.character_id: c.name for c in db.scalars(select(Character))},
                   unnamed=structures_svc.unnamed(db))
+
+
+@router.get("/system/tiles")
+def system_tiles(request: Request, db: Session = Depends(get_db)):
+    """Just the status tiles, polled by the System page so they change without a reload."""
+    from app.web.templating import csrf_token, templates
+    # Not render(): that would use up a message waiting for the next page.
+    return templates.TemplateResponse(request, "partials/system_tiles.html",
+                                      {**_system_ctx(db), "csrf": csrf_token(request), "user": request.session.get("user")},
+                                      headers={"Cache-Control": "no-store"})
 
 
 @router.post("/system/check-updates")
@@ -458,6 +499,17 @@ async def check_updates(request: Request, csrf: str = Form("")):
     else:
         flash(request, f"You're up to date ({info.current_label}).", "update-ok")
     return _redirect("/system")
+
+
+@router.get("/system/version.json")
+def version_json():
+    """Every page's update bar polls this: the cached answer only, never a GitHub call."""
+    version.refresh_soon()
+    info = version.cached()
+    st = updater.status()
+    return JSONResponse({**version.as_json(info), "can_update": st.installed if info.update_available else False,
+                         "updater": "active" if st.installed else ("stopped" if st.last_seen else "not installed"),
+                         "pending": bool(st.pending)})
 
 
 @router.get("/system/version-status")
@@ -504,6 +556,27 @@ def rollback(request: Request, csrf: str = Form(""), tag: str = Form("")):
         updater.request_update(request.session["user"]["name"], tag=tag)
         return _redirect("/system?updating=1")
     return _redirect("/system")
+
+
+@router.post("/system/janice-key")
+def janice_key(request: Request, csrf: str = Form(""), key: str = Form(""), clear: str = Form(""),
+               db: Session = Depends(get_db)):
+    """Save (or remove) the Janice API key used for Jita prices. Kept in the database, never in the code."""
+    from app.services import prices as prices_svc
+    from app.models import MarketPrice
+    require_csrf(request, csrf)
+    if clear:
+        prices_svc.set_janice_key(db, "")
+        flash(request, "Janice key removed; prices come from Fuzzwork.")
+    elif key.strip():
+        prices_svc.set_janice_key(db, key)
+        flash(request, "Janice key saved; prices refresh from Janice.")
+    else:
+        return _redirect("/system#config")
+    from datetime import datetime as _dt
+    db.query(MarketPrice).update({MarketPrice.updated_at: _dt(2000, 1, 1, tzinfo=timezone.utc)})  # stale: re-priced on next use
+    db.commit()
+    return _redirect("/system#config")
 
 
 @router.post("/system/test-discord")

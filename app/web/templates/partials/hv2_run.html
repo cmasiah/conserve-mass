@@ -10,6 +10,8 @@
       <span><i>Cynos</i><b class="num">{{ run.cyno_lights }}</b></span>
       {% if run.cyno_systems %}<span><i>Cyno systems</i><b class="num">{{ run.cyno_systems }}</b></span>{% endif %}
       {% if run.loads %}<span><i>Loads</i><b class="num">{{ run.loads }}</b></span>{% endif %}
+      {% set fin = run.fatigue.values() | map(attribute='finish') | list %}{% set plain = run.fatigue.values() | map(attribute='plain_finish') | list %}
+      {% if fin and fin | max > 0 %}<span data-tip="From the first jump to the last, waiting out each cooldown{{ (' and holding where marked: straight through it would take ' ~ hms(plain | max)) if plain | max > fin | max + 1 else '' }}. Docking, loading and travel between cynos are not counted."><i>Done in</i><b class="num">{{ hms(fin | max) }}</b></span>{% endif %}
       {% if run.saving >= 1000000 %}<span><i>Paired saves</i><b class="num pos">{{ run.saving | isk }}</b></span>{% endif %}
     </div>
     {% endif %}
@@ -20,7 +22,7 @@
   <section class="hv-quote">
     <div class="hv-price">
       <span class="k-l">{{ 'Engine price' if sim.job is defined else 'Your price' }}</span>
-      <span class="k-v">{% if q.refusal %}—{% else %}{{ '{:,.0f}'.format(q.you) }}{% endif %}</span>
+      {% if q.refusal %}<span class="k-v">—</span>{% else %}<span class="k-v" data-clip="{{ '{:.0f}'.format(q.you) }}">{{ '{:,.0f}'.format(q.you) }}</span>{% endif %}
       {% if not q.refusal and q.you_m3 %}<span class="hv-per num">{{ q.you_m3 | per_m3 }}</span>{% endif %}
       <span class="hv-pills"><i class="hv-pill hv-pill-rule">{{ RULES.get(q.rule, q.rule) }}</i>
         {% if q.loads > 1 %}<i class="hv-pill">{{ q.loads }} LOADS</i>{% elif q.load_class %}<i class="hv-pill">CLASS {{ q.load_class }}</i>{% endif %}
@@ -55,16 +57,11 @@
   {% endif %}
 
   {% if mode == 'board' and run %}
-  <nav class="ore-presets" aria-label="Presets">
+  <nav class="ore-presets hv-hull-set" aria-label="Hulls per pickup">
+    <span class="k-l" data-tip="How many jump freighters fly each pickup. Auto picks the cheapest that carries it.">Hulls</span>
     {% for key, label in hull_presets %}
     <button type="button" class="ore-preset small" data-hulls="{{ key }}" aria-pressed="{{ 'true' if sel.hulls == key else 'false' }}">{{ label }}</button>
     {% endfor %}
-    <details class="ore-drawer">
-      <summary>Customize Parameters</summary>
-      <div class="ore-drawer-grid">
-        <label class="ore-f"><span>Hulls per pickup</span><select class="hv-hulls">{% for key, label in hull_presets %}<option value="{{ key }}" {{ 'selected' if sel.hulls == key }}>{{ label }}</option>{% endfor %}<option value="3" {{ 'selected' if sel.hulls == '3' }}>Three hulls</option></select></label>
-      </div>
-    </details>
   </nav>
   {% endif %}
 
@@ -91,12 +88,32 @@
             <button type="submit" class="hv-pill hv-pill-btn">Mark jammed</button></form>
         </div>
         {% else %}
-        <span class="st-l">{{ 'Unload' if st.kind == 'unload' else 'Load' }}</span>
+        {% if st.kind == 'unload' %}
+        {#- Delivering is just the job being done: no per-hull volumes. -#}
+        <span class="st-l">Deliver</span>
         <span class="st-v">{{ st.system }}</span>
+        {% else %}
+        <span class="st-l">Load</span>
+        <span class="st-v">{{ st.system }}</span>
+        {% if st.cargo %}
+        {#- Whole items (packaged ships and the like): what each hull takes. -#}
+        <ul class="hv-holds">{% for name, m3 in st.m3.items() %}{% set c = st.cargo.get(name) %}
+          <li><b>{{ name }}</b><span class="num dim">{{ '{:,.0f}'.format(m3) }} m³</span>
+            <span class="hv-hold-items">{% if c %}{% for item, n in c.lines %}<i>{{ n }} × {{ item }}</i>{% endfor %}{% if c.more %}<i class="dim">+{{ c.more }} more kinds</i>{% endif %}{% if c.filler > 1 %}<i class="dim">+ {{ '{:,.0f}'.format(c.filler) }} m³ small items</i>{% endif %}{% endif %}</span></li>
+        {% endfor %}</ul>
+        {% else %}
         <span class="st-m">{% for name, m3 in st.m3.items() %}{{ name }} {{ '{:,.0f}'.format(m3) }} m³{{ ' · ' if not loop.last }}{% endfor %}</span>
+        {% endif %}
+        {% endif %}
         {% if st.badges or st.expanders %}<span class="hv-pills">
-          {% for b in st.badges %}<i class="hv-pill {{ 'hv-pill-econ' if b == 'ECONOMIZERS' else 'hv-pill-refit' }}">{{ b }}</i>{% endfor %}
-          {% for name, k in st.expanders.items() %}<i class="hv-pill">{{ name }} · {{ k }} ORE</i>{% endfor %}</span>{% endif %}
+          {#- ORE refit: one pill when every hull loading here fits the same count, else one per hull; amber, deeper with more ORE -#}
+          {% set ex = st.expanders or {} %}{% set ks = ex.values() | unique | list %}
+          {% for b in st.badges if not (ex and b == 'ORE REFIT') %}<i class="hv-pill {{ 'hv-pill-econ' if b == 'ECONOMIZERS' else 'hv-pill-refit' }}">{{ b }}</i>{% endfor %}
+          {% if ex and ks | length == 1 and ex | length == (st.m3 | length) %}
+          <i class="hv-pill hv-pill-ore{{ ks[0] }} hv-sparkle" data-tip="{{ ex.keys() | join(', ') }}: fit {{ ks[0] }} ORE Expanded Cargohold{{ 's' if ks[0] != 1 }} before loading">ORE REFIT · {{ 'FULL FLEET' if ex | length > 1 else (ex.keys() | first) }} · {{ ks[0] }}</i>
+          {% else %}
+          {% for name, k in ex.items() %}<i class="hv-pill hv-pill-ore{{ k }}">ORE REFIT · {{ name }} · {{ k }}</i>{% endfor %}
+          {% endif %}</span>{% endif %}
         {% endif %}
       </div>
     </li>
@@ -127,7 +144,7 @@
     {% for k in ('job', 'courier', 'sim', 'avoid') %}{% for v in sel[k] %}<input type="hidden" name="{{ k }}" value="{{ v }}">{% endfor %}{% endfor %}
     <label class="ore-f"><span>Fuel burnt · ISK</span><input name="fuel" value="{{ '{:.0f}'.format(run.isk) }}" inputmode="decimal" autocomplete="off"></label>
     <label class="hv-check"><input type="checkbox" name="collected" value="1" checked><span>Pickups collected</span></label>
-    <button type="submit" class="ore-preset small">Book run</button>
+    <button type="submit" class="ore-preset small" data-tip="After you fly it: books the fuel above to the jobs on this run (split the way the plan split it), which feeds each job's cost and profit in the Ledger, and ticks their pickups collected.">Book run</button>
   </form>
   {% endif %}
   {% elif not (sim and (sim.strip or sim.error)) and not (run and run.errors) %}

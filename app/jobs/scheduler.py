@@ -17,7 +17,7 @@ from app.services.backup import run_backup
 from app.services.contract_sync import sync_corporation_contracts
 from app.services.industry import check_job_alerts, sync_blueprints, sync_jobs, sync_skills
 from app.services.notifier import dispatch_pending
-from app.services.version import version_job
+from app.services.version import CHECK_EVERY_MIN, version_job
 
 log = logging.getLogger(__name__)
 
@@ -77,8 +77,8 @@ def start() -> None:
     scheduler.add_job(_backup_job, CronTrigger(hour=4, minute=17), id="db_backup")
     scheduler.add_job(_img_prune_job, CronTrigger(hour=4, minute=37), id="img_prune",
                       next_run_time=datetime.now() + timedelta(seconds=20))
-    scheduler.add_job(_guarded(version_job), IntervalTrigger(minutes=30), id="version_check",
-                      next_run_time=datetime.now() + timedelta(seconds=30))
+    scheduler.add_job(_guarded(version_job), IntervalTrigger(minutes=CHECK_EVERY_MIN), id="version_check",
+                      next_run_time=datetime.now() + timedelta(seconds=15))
     # Industry: staggered first runs so a restart doesn't fire everything at once.
     scheduler.add_job(_guarded(sync_skills), IntervalTrigger(minutes=s.industry_skills_poll_minutes),
                       id="industry_skills", next_run_time=datetime.now() + timedelta(seconds=45))
@@ -94,7 +94,7 @@ def start() -> None:
     scheduler.add_job(_guarded(refresh_corps), IntervalTrigger(minutes=30), id="char_corps",
                       next_run_time=datetime.now() + timedelta(seconds=45))
     from app.services.cherry_contracts import sync_contracts
-    scheduler.add_job(_guarded(sync_contracts), IntervalTrigger(minutes=15), id="cherry_contracts",
+    scheduler.add_job(_guarded(sync_contracts), IntervalTrigger(minutes=5), id="cherry_contracts",
                       next_run_time=datetime.now() + timedelta(seconds=165))
     # DB-only: catches jobs finishing between ESI syncs, no ESI calls.
     scheduler.add_job(_guarded(check_job_alerts), IntervalTrigger(minutes=1), id="industry_job_alerts")
@@ -115,6 +115,9 @@ def start() -> None:
                       next_run_time=datetime.now() + timedelta(minutes=4))
     scheduler.add_job(_guarded(market.sync_planets), IntervalTrigger(minutes=30), id="planets",
                       next_run_time=datetime.now() + timedelta(minutes=6))
+    from app.services import char_contracts
+    scheduler.add_job(_guarded(char_contracts.check), IntervalTrigger(minutes=5), id="char_contracts",
+                      replace_existing=True, max_instances=1, coalesce=True)
     scheduler.add_job(_guarded(alerts.run), IntervalTrigger(minutes=10), id="alerts",
                       next_run_time=datetime.now() + timedelta(minutes=8))
     scheduler.start()

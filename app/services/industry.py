@@ -278,6 +278,28 @@ def _dt(v: str | None) -> datetime | None:
     return datetime.fromisoformat(v.replace("Z", "+00:00")) if v else None
 
 
+def _copy_corp_ids(db: Session) -> list[int]:
+    return [c.corporation_id for c in db.scalars(
+        select(Corporation).where(Corporation.copy_jobs.is_(True)))]
+
+
+def _replace_copy_jobs(db: Session, corp_id: int, rows: list[dict]) -> int:
+    """Keep only the corp's copying jobs, in the Orchard's own table."""
+    from app.models import CherryCopyJob
+    now = utcnow()
+    db.execute(delete(CherryCopyJob).where(CherryCopyJob.corporation_id == corp_id))
+    kept = 0
+    for j in rows:
+        if j.get("activity_id") != 5 or j.get("status") not in ("active", "ready"):
+            continue
+        db.merge(CherryCopyJob(
+            job_id=j["job_id"], corporation_id=corp_id, installer_id=j["installer_id"],
+            blueprint_type_id=j["blueprint_type_id"], runs=j.get("runs", 1), status=j["status"],
+            start_date=_dt(j["start_date"]), end_date=_dt(j["end_date"]), last_seen_at=now))
+        kept += 1
+    return kept
+
+
 def _tracked_corp_ids(db: Session) -> list[int]:
     return [c.corporation_id for c in db.scalars(
         select(Corporation).where(Corporation.is_tracked.is_(True)))]
@@ -457,6 +479,22 @@ async def sync_jobs() -> None:
                 type_ids |= {j.get("blueprint_type_id") or 0 for j in res.data}
             db.commit()
 
+        for corp_id in _copy_corp_ids(db):       # copying jobs only, kept apart from everything above
+            try:
+                res = await _corp_get(db, corp_id, SCOPE_CORP_JOBS, f"cjobs:corp:{corp_id}",
+                                      f"/corporations/{corp_id}/industry/jobs",
+                                      params={"include_completed": "false"})
+            except esi.EsiError as e:
+                log.warning("Copy job sync failed for %s: %s", corp_id, e)
+                db.commit()
+                continue
+            if res is not None and not res.not_modified:
+                _replace_copy_jobs(db, corp_id, res.data)
+                installers_c = {j["installer_id"] for j in res.data if j.get("activity_id") == 5}
+                await resolver.resolve_names(db, installers_c | {
+                    j.get("blueprint_type_id") or 0 for j in res.data if j.get("activity_id") == 5})
+            db.commit()
+
         installers = {j.installer_id for j in db.scalars(select(IndustryJob))}
         await resolver.resolve_names(db, type_ids | installers)
         # Group lookups only for what manufacturing jobs build (alert rules use the group).
@@ -510,7 +548,8 @@ def _manufacturing_alerts(db: Session) -> int:
                    body=(f"**{j.runs}× {ti.name}** ({ti.group_name or 'item'}) finished.\n"
                          f"**Installer:** {who} · {_owner_text(j, corps)}\n"
                          f"**Watched because:** {rule}"),
-                   url=f"{base}/industry/jobs", line=f"{j.runs}× {ti.name} · {who}"):
+                   url=f"{base}/industry/jobs", line=f"{j.runs}× {ti.name} · {who}",
+                   type_id=j.product_type_id, author_id=j.installer_id):
             queued += 1
     return queued
 
@@ -539,7 +578,8 @@ def _research_alerts(db: Session) -> int:
                    title=f"🔬 {activity} finished: {what}",
                    body=(f"**{activity}** of **{what}** ({j.runs} run{'s' if j.runs != 1 else ''})"
                          f" is ready to deliver.\n**Installer:** {who} · {_owner_text(j, corps)}"),
-                   url=f"{base}/industry/jobs", line=f"{activity}: {what} · {who}"):
+                   url=f"{base}/industry/jobs", line=f"{activity}: {what} · {who}",
+                   type_id=j.blueprint_type_id, author_id=j.installer_id):
             queued += 1
     return queued
 

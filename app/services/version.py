@@ -20,6 +20,7 @@ from app.db import utcnow
 log = logging.getLogger(__name__)
 
 CACHE_FOR = timedelta(minutes=10)
+CHECK_EVERY_MIN = 15   # the scheduler looks at GitHub this often, so no page has to
 CHANNEL = "beta" if os.environ.get("APP_CHANNEL", "").strip().lower() == "beta" else "stable"
 GIT_SHA = os.environ.get("APP_GIT_SHA", "").strip().lower()
 if GIT_SHA in ("", "unknown"):
@@ -97,6 +98,39 @@ def parse_version(v: str) -> tuple[int, ...]:
 
 def cached() -> VersionInfo:
     return _cache
+
+
+_refreshing: set = set()
+
+
+def refresh_soon() -> None:
+    """Look at GitHub in the background if the cached answer is stale; never waits for it."""
+    import asyncio
+    if _cache.checked_at and utcnow() - _cache.checked_at < CACHE_FOR:
+        return
+    if _refreshing:
+        return
+    try:
+        loop = asyncio.get_running_loop()
+    except RuntimeError:
+        return
+    task = loop.create_task(check())
+    _refreshing.add(task)
+    task.add_done_callback(_refreshing.discard)
+
+
+def as_json(info: VersionInfo | None = None) -> dict:
+    """What every page's update banner needs (cached, no GitHub call)."""
+    info = info or _cache
+    new = next((b for b in info.builds if b.get("kind") == "upgrade"), None)
+    when = new.get("date") if new else None
+    return {"current": info.current_label, "update_available": info.update_available,
+            "building": bool(info.building), "text": info.available_text if info.newer else "",
+            "checked_at": info.checked_at.isoformat() if info.checked_at else None,
+            "latest": info.latest_label or "", "channel": info.channel,
+            "message": (new or {}).get("message") or "", "url": (new or {}).get("url") or "",
+            "published": when.isoformat() if hasattr(when, "isoformat") else (when or None),
+            "changes": f"https://github.com/{get_settings().update_repo}/commits/{'beta' if info.channel == 'beta' else 'main'}"}
 
 
 MANIFEST_TYPES = ", ".join([

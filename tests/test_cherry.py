@@ -2,6 +2,7 @@
 import re
 
 from tests.test_blueprints_esi import fake  # noqa: F401 (fixture)
+from tests.test_db_locking import seeded  # noqa: F401 (fixture)
 
 import pytest
 from sqlalchemy import select
@@ -156,7 +157,7 @@ def test_pages_render_and_forms_work(db, client, sde):
     assert db.scalar(select(CherryBox).where(CherryBox.name == "Box A")) is not None
     page = client.get("/cherry").text
     assert "Naglfar" in page and "Trigger" in page and "? Type" not in page
-    assert 'class="ch-flag b3" data-tip="Stock levels low"' in page
+    assert 'class="ch-flag cm-tag lv-3"><i class="cm-sq" aria-hidden="true"></i>Low' in page
     assert "Use this character" in client.get("/cherry?tab=containers").text and "Use this character" not in page
     searched = client.get("/cherry?q=naglfar").text
     assert "Box A" in searched and 'class="loc"' in searched and 'class="sortable ore-t" data-sort-key="cherry-find"' not in searched
@@ -209,10 +210,11 @@ def test_part_copies_come_off_stock_and_a_bpc_note_forces_copies(db, sde):
     db.add(CherryContract(contract_id=51, status="finished", date_issued=later, title=" BPC ",
                           items=[CherryContractItem(type_id=21099, quantity=2, kind="item")]))      # ESI didn't flag it
     db.add(CherryContract(contract_id=52, status="finished", date_issued=later, title="",
-                          items=[CherryContractItem(type_id=21099, quantity=4, kind="item")]))      # no flag, no note: ignored
+                          items=[CherryContractItem(type_id=21099, quantity=4, kind="item")]))      # no flag, no note: a copy all the same
     db.commit()
-    assert {p["name"]: p["have"] for p in cherry.parts(db)}["Capital Armor Plates Blueprint"] == 5      # 10 - 3 - 2
-    assert sorted(c["id"] for c in cc.contracts(db)) == [50, 51]
+    # ESI never flags the copies in a contract, so a blueprint with no flag counts as a copy too
+    assert {p["name"]: p["have"] for p in cherry.parts(db)}["Capital Armor Plates Blueprint"] == 1      # 10 - 3 - 2 - 4
+    assert sorted(c["id"] for c in cc.contracts(db)) == [50, 51, 52]
 
 
 def test_undoing_a_deduction_returns_the_copies_and_can_be_redone(db, sde):
@@ -276,10 +278,10 @@ def test_missing_and_low_filters_and_missing_sorted_first(db, client, sde):
     assert "Component copies" in page and ">Containers</span><span class=\"k-v\"" not in page
     assert re.search(r'class="ch-tile[^>]*data-tid="\d+" data-n="\d+"', page)        # tiles carry id and count for the live totals
     # Large tiles are mostly picture: hulls carry their full render, swapped in by the size switch
-    assert re.search(r'data-sm="/img/types/\d+/icon\?size=64" data-big="/img/types/\d+/render\?size=256"', page)
+    assert re.search(r'<img src="/img/types/\d+/bpc\?size=64"', page) and "/render?size=256" not in page.split("bg-schem")[0]
     from pathlib import Path
     css = Path("app/web/static/css/cherry-ore.css").read_text()
-    assert ".ore-hud .ch-tile.hull img { width: 100%;" in css and "sizeImgs()" in page
+    assert ".ore-hud .ch-tile.hull img { width: 100%;" not in css          # hulls show their blueprint copy at tile size
     assert 'data-filter="miss"' in page and 'data-filter="low"' in page
     assert 'data-st="miss"' in page and 'data-st="low"' in page
     from app.services import cherry as svc
@@ -373,3 +375,239 @@ def test_only_blueprint_copy_contracts_count_with_history_and_returns(db, sde, f
     page = client.get("/cherry?tab=containers").text + client.get("/cherry").text     # contracts: Containers tab; history: Overview pane
     assert "Recent history" in page and "Buyer Two" in page and "built-in method" not in page
     assert "Buyer Two" in client.get("/cherry/contracts/2").text
+
+
+def test_copies_aldois_contracts_to_the_corp_count_without_his_contracts_allowed(db, sde, fake):
+    """A hand-out to your own corporation is in the corp's contract list too: its copies come off
+    the stock (with a history line) even when Aldois hasn't allowed his own contracts."""
+    import asyncio
+    from datetime import datetime, timedelta, timezone
+    from app.models import Contract, Corporation, Customer
+    from app.services import cherry, cherry_contracts as cc
+    from tests.test_blueprints_esi import CORP as HOME, _add_char
+    _fill(db, "Box 1", "Naglfar Blueprint\t1\nNaglfar Blueprint\t1\nNaglfar Blueprint\t1")
+    _add_char(db, ALDOIS, "Aldois", "")                                      # no contracts scope
+    _add_char(db, 2113999999, "Director", "esi-contracts.read_corporation_contracts.v1")
+    db.merge(Corporation(corporation_id=HOME, name="Home Corp", is_home=True, sync_character_id=2113999999))
+    later = datetime.now(timezone.utc) + timedelta(hours=1)
+    db.add(Customer(character_id=ALDOIS, name="Aldois"))
+    db.flush()
+    db.add(Contract(contract_id=700, corporation_id=HOME, issuer_id=ALDOIS, issuer_corp_id=98000777, assignee_id=HOME,
+                    type="item_exchange", status="outstanding", title="", date_issued=later, volume_m3=0.04))
+    db.commit()
+    fake({("GET", f"/corporations/{HOME}/contracts/700/items"): [
+        {"record_id": 1, "type_id": BP_NAGLFAR, "quantity": 1, "is_included": True, "raw_quantity": -2},
+        {"record_id": 2, "type_id": BP_NAGLFAR, "quantity": 1, "is_included": True, "raw_quantity": -2}]})
+    asyncio.run(cc.sync_contracts())
+    db.expire_all()
+    assert [c["id"] for c in cc.contracts(db)] == [700]
+    assert {x["label"]: x for x in cherry.hull_groups(db)}["Dreadnoughts"]["hulls"][0]["count"] == 1
+    assert [(h["delta"], h["before"], h["after"]) for h in reversed(cc.history(db))] == [(-1, 3, 2), (-1, 2, 1)] or \
+        [(h["delta"], h["before"], h["after"]) for h in reversed(cc.history(db))] == [(-2, 3, 1)]
+    assert "aren't allowed yet" in cc.status(db)
+
+
+def test_copies_cooking_show_on_the_tile_with_progress_and_who(db, sde, client):
+    """A copying job in the blueprint holder's corp: +N beside the count, a bar, the time left,
+    and who is copying on hover. Other corps' jobs and other activities don't count."""
+    from datetime import datetime, timedelta, timezone
+    from app.models import Character, IndustryJob
+    from app.services import cherry, cherry_contracts as cc
+    _fill(db, "Box 1", "Naglfar Blueprint\t1")
+    db.add(Character(character_id=ALDOIS, name="Aldois", corporation_id=98000777))
+    db.add(Character(character_id=4242, name="Elsewhere", corporation_id=1))
+    cc.choose(db, ALDOIS)
+    now = datetime.now(timezone.utc)
+    job = lambda jid, who, act=5, **kw: IndustryJob(job_id=jid, owner_type="character", owner_id=who, installer_id=who,  # noqa: E731
+        activity_id=act, blueprint_type_id=BP_NAGLFAR, runs=10, status="active",
+        start_date=now - timedelta(days=3), end_date=now + timedelta(days=1), **kw)
+    db.add_all([job(1, ALDOIS), job(2, 4242), job(3, ALDOIS, act=1)])
+    db.commit()
+    ck = cherry.cooking(db)
+    assert set(ck) == {BP_NAGLFAR} and ck[BP_NAGLFAR]["copies"] == 10
+    assert 0.74 < ck[BP_NAGLFAR]["pct"] < 0.76 and ck[BP_NAGLFAR]["left"].endswith("left")
+    assert "Aldois" in ck[BP_NAGLFAR]["tip"]
+    page = client.get("/cherry").text
+    assert 'class="ch-cook"' in page and ">+10</b>" in page and "<span>Aldois</span><b>+10</b>" in page
+
+
+def test_corp_copy_jobs_feed_the_tiles_and_nothing_else(db, sde, client):
+    """"Orchard copy jobs" on a corp reads only its copying jobs into their own table: the tile
+    shows them, the Jobs data stays empty, and switching it off clears them."""
+    from datetime import datetime, timedelta, timezone
+    from app.models import Character, CherryCopyJob, Corporation, IndustryJob
+    from app.services import cherry, cherry_contracts as cc, corps as corps_svc
+    from app.services.industry import _replace_copy_jobs
+    _fill(db, "Box 1", "Naglfar Blueprint\t1")
+    db.add(Character(character_id=ALDOIS, name="Aldois", corporation_id=98000777))
+    corp = Corporation(corporation_id=98000777, name="Cherry Defence Shipyards", is_tracked=False)
+    db.add(corp)
+    cc.choose(db, ALDOIS)
+    db.commit()
+    now = datetime.now(timezone.utc)
+    iso = lambda d: (now + d).strftime("%Y-%m-%dT%H:%M:%SZ")  # noqa: E731
+    row = lambda jid, act, status="active": {"job_id": jid, "installer_id": 5, "activity_id": act,  # noqa: E731
+        "blueprint_type_id": BP_NAGLFAR, "runs": 7, "status": status,
+        "start_date": iso(timedelta(days=-1)), "end_date": iso(timedelta(days=1))}
+    kept = _replace_copy_jobs(db, 98000777, [row(1, 5), row(2, 1), row(3, 5, "delivered")])
+    db.commit()
+    assert kept == 1 and db.query(IndustryJob).count() == 0       # Jobs views see none of it
+    assert cherry.cooking(db)[BP_NAGLFAR]["copies"] == 7
+    assert 'class="ch-cook"' in client.get("/cherry").text
+    corps_svc.set_copy_jobs(db, corp, False)
+    db.commit()
+    assert db.query(CherryCopyJob).count() == 0 and not cherry.cooking(db)
+
+
+def test_copy_jobs_switch_only_on_the_orchard_corp(client, seeded):
+    from app.models import Corporation
+    from app.services import cherry
+    for cid, name in ((98805299, "Cherry Defence Shipyards"), (98000001, "Some Other Corp")):
+        c = seeded.get(Corporation, cid) or Corporation(corporation_id=cid, is_tracked=False)
+        c.name = name
+        seeded.add(c)
+    cherry._put(seeded, "orchard:corp", {"id": 98805299, "name": "Cherry Defence Shipyards"})
+    seeded.commit()
+    html = client.get("/characters").text
+    assert 'action="/corporations/98805299/copy-jobs"' in html
+    assert 'action="/corporations/98000001/copy-jobs"' not in html
+    csrf = re.search(r'name="csrf" value="([^"]+)"', html).group(1)
+    r = client.post("/corporations/98000001/copy-jobs", data={"csrf": csrf, "on": "1"}, follow_redirects=False)
+    assert r.status_code == 303
+    r = client.post("/corporations/98805299/copy-jobs", data={"csrf": csrf, "on": "1"}, follow_redirects=False)
+    assert r.status_code == 303
+    seeded.expire_all()
+    assert seeded.get(Corporation, 98805299).copy_jobs and not seeded.get(Corporation, 98805299).is_tracked
+    assert not seeded.get(Corporation, 98000001).copy_jobs
+
+
+def test_tile_hover_is_a_card_not_a_text_dump(db, sde, client):
+    """Each tile carries a Slots-style card: name, state, the numbers, where the copies sit,
+    and the colour numbers; no plain-text tooltip on the tile."""
+    _fill(db, "Box 1", "Naglfar Blueprint\t2")
+    db.commit()
+    page = client.get("/cherry").text
+    tile = page[page.index('data-name="naglfar"'):]
+    tile = tile[:tile.index('<span class="loc">')]
+    assert 'data-tip-class="tip ch-tipc"' in page and 'class="ch-tile tip hull' in page
+    assert '<div class="tip-body ch-card">' in tile and 'class="tip-head">Naglfar Blueprint' in tile
+    assert "Copies available" in tile and "Stored in" in tile and "<span>Box 1</span><b>2</b>" in tile
+    assert 'class="tip-legend ch-legend"' in tile
+    assert not re.search(r'class="ch-tile[^"]*"[^>]*\sdata-tip="', page)
+    assert 'class="ch-shut-h" hidden' in page
+
+
+def test_a_corp_side_contract_reaches_history_even_when_his_own_list_is_unchanged(db, sde, fake, monkeypatch):
+    """Aldois has allowed his contracts and ESI says his list hasn't changed (304): a hand-out
+    picked up from the corp's list on this run still gets its history line."""
+    import asyncio
+    from datetime import datetime, timedelta, timezone
+    from types import SimpleNamespace
+    from app.esi import client as esi
+    from app.esi.sso import CONTRACT_CHAR_SCOPES
+    from app.models import Contract, Corporation, Customer
+    from app.services import cherry_contracts as cc
+    from tests.test_blueprints_esi import CORP as HOME, _add_char
+    _fill(db, "Box 1", "Naglfar Blueprint\t1\nNaglfar Blueprint\t1\nNaglfar Blueprint\t1")
+    _add_char(db, ALDOIS, "Aldois", " ".join(CONTRACT_CHAR_SCOPES))
+    _add_char(db, 2113999999, "Director", "esi-contracts.read_corporation_contracts.v1")
+    db.merge(Corporation(corporation_id=HOME, name="Home Corp", is_home=True, sync_character_id=2113999999))
+    db.add(Customer(character_id=ALDOIS, name="Aldois"))
+    db.flush()
+    db.add(Contract(contract_id=701, corporation_id=HOME, issuer_id=ALDOIS, issuer_corp_id=98000777, assignee_id=HOME,
+                    type="item_exchange", status="finished", title="", volume_m3=0.04,
+                    date_issued=datetime.now(timezone.utc) + timedelta(hours=1)))
+    db.commit()
+    fake({("GET", f"/corporations/{HOME}/contracts/701/items"): [
+        {"record_id": 5, "type_id": BP_NAGLFAR, "quantity": 1, "is_included": True, "raw_quantity": -2}]})
+
+    async def unchanged(*a, **k):
+        return SimpleNamespace(not_modified=True, data=[])
+    monkeypatch.setattr(esi, "get_cached_paged", unchanged)
+    asyncio.run(cc.sync_contracts())
+    db.expire_all()
+    assert [(h["contract"], h["delta"]) for h in cc.history(db)] == [(701, -1)]
+
+
+def test_unflagged_blueprints_in_his_contracts_count_as_copies(db, sde, fake):
+    """ESI lists the copies in Aldois's contracts as plain items, with no copy flag: a 0-ISK
+    hand-out of blueprints still counts, gets its history lines and comes off the stock.
+    Blueprints next to a real item don't."""
+    import asyncio
+    from datetime import datetime, timedelta, timezone
+    from app.services import cherry, cherry_contracts as cc
+    _fill(db, "Box 1", "Naglfar Blueprint\t1\nNaglfar Blueprint\t1\nNaglfar Blueprint\t1")
+    later = (datetime.now(timezone.utc) + timedelta(hours=1)).strftime("%Y-%m-%dT%H:%M:%SZ")
+    _aldois(db)
+    plain = {"type_id": BP_NAGLFAR, "quantity": 1, "is_included": True, "is_singleton": False}
+    fake({("GET", f"/characters/{ALDOIS}/contracts"): [{**_contract(11, "finished", later), "price": 0},
+                                                       {**_contract(12, "finished", later), "price": 0}],
+          ("GET", f"/characters/{ALDOIS}/contracts/11/items/"): [plain, plain],
+          ("GET", f"/characters/{ALDOIS}/contracts/12/items/"): [plain, {"type_id": NAGLFAR, "quantity": 1, "is_included": True}]})
+    asyncio.run(cc.sync_contracts())
+    db.expire_all()
+    assert [c["id"] for c in cc.contracts(db)] == [11]
+    assert sorted(h["delta"] for h in cc.history(db)) == [-1, -1] and {h["contract"] for h in cc.history(db)} == {11}
+    assert {x["label"]: x for x in cherry.hull_groups(db)}["Dreadnoughts"]["hulls"][0]["count"] == 1
+
+
+def test_a_standard_hull_with_no_copies_reads_empty_even_if_never_held(db, sde, client):
+    """Phoenix was never pasted: its tile still says Empty (flag and hover card), not Never held."""
+    _fill(db, "Box 1", "Naglfar Blueprint\t2")
+    db.commit()
+    page = client.get("/cherry").text
+    tile = page[page.index('data-name="phoenix"'):]
+    tile = tile[:tile.index('<span class="loc">')]
+    assert 'class="ch-flag cm-tag lv-out"' in tile and '<span class="ch-st out">Empty</span>' in tile and "Never held" not in tile
+
+
+def test_history_is_grouped_by_contract_with_who_it_went_to(db, sde):
+    from datetime import datetime, timedelta, timezone
+    from app.models import CherryContract, CherryContractItem, EntityName, OrchardOrder
+    from app.services import cherry_contracts as cc
+    _fill(db, "Box", "Naglfar Blueprint\t5\nPhoenix Blueprint\t4")
+    later = datetime.now(timezone.utc) + timedelta(hours=1)
+    db.add_all([EntityName(entity_id=98000123, name="Alt Indy Corp", category="corporation"),
+                EntityName(entity_id=7001, name="Buyer One", category="character")])
+    db.add(CherryContract(contract_id=80, status="finished", date_issued=later, title="", assignee_id=98000123, acceptor_id=7001, relevant=True,
+                          items=[CherryContractItem(type_id=BP_NAGLFAR, quantity=1, kind="bpc"), CherryContractItem(type_id=BP_NAGLFAR, quantity=1, kind="bpc"),
+                                 CherryContractItem(type_id=BP_PHOENIX, quantity=1, kind="bpc")]))
+    db.add(OrchardOrder(character_id=7001, name="Buyer One", status="delivered", contract_id=80, contract_to="Alt Indy Corp"))
+    db.commit()
+    cc.record_history(db)
+    db.commit()
+    got = cc.history_by_contract(db)
+    assert len(got) == 1 and len(cc.history(db)) == 3
+    h = got[0]
+    assert (h["contract"], h["delta"], h["to"], h["by"]) == (80, -3, "Alt Indy Corp", "Buyer One")
+    assert h["order"]["contract_to"] == "Alt Indy Corp" and h["order"]["name"] == "Buyer One"
+    assert [(ln["name"], ln["delta"], ln["before"], ln["after"]) for ln in h["lines"]] == [("Naglfar", -2, 5, 3), ("Phoenix", -1, 4, 3)]
+
+
+def test_orchard_users_tab_holds_the_people_and_the_orchard_settings(db, sde, client):
+    """The Orchard's settings left the Cherry settings pane: Orchard Users lists who signed in
+    (roles saved from the table) and its own pull-out holds corporation, stock and copy sizes."""
+    from app.models import OrchardMember, OrchardOrder
+    from app.services import orchard
+    db.add_all([OrchardMember(character_id=7001, name="Mate One", role="member"), OrchardMember(character_id=7002, name="Mate Two", role="officer")])
+    db.add(OrchardOrder(character_id=7001, name="Mate One", status="pending"))
+    db.commit()
+    main = client.get("/cherry").text
+    assert 'href="/cherry?tab=users"' in main and "Orchard Users" in main
+    assert 'name="orchard_rules"' not in main and 'name="orchard_corp"' not in main          # moved out
+    page = client.get("/cherry?tab=users").text
+    assert "Mate One" in page and "Mate Two" in page and 'name="role_7001"' in page and 'data-pane-id="cherry-orchard"' in page
+    assert 'name="orchard_rules"' in page and 'action="/cherry/orchard-settings"' in page and 'class="ore-t sortable ch-users"' in page
+    tok = re.search(r'name="csrf" value="([^"]+)"', page).group(1)
+    r = client.post("/cherry/users", data={"csrf": tok, "role_7001": "officer", "role_7002": "remove"}, follow_redirects=False)
+    assert r.status_code == 303 and r.headers["location"] == "/cherry?tab=users"
+    db.expire_all()
+    assert [(m.character_id, m.role) for m in orchard.members(db)] == [(7001, "officer")]
+    r = client.post("/cherry/orchard-settings", data={"csrf": tok, "orchard_rules": "widget = 7", "orchard_stock": "1", "orchard_corp": ""}, follow_redirects=False)
+    assert r.status_code == 303
+    db.expire_all()
+    assert orchard.show_stock(db) and "widget = 7" in orchard.rules_text(db)
+    # saving the Cherry settings no longer touches the Orchard's
+    client.post("/cherry/settings", data={"csrf": tok, "th_parts_y": "40", "th_parts_o": "20", "th_parts_r": "10", "th_hulls_y": "3", "th_hulls_o": "2", "th_hulls_r": "1"})
+    db.expire_all()
+    assert orchard.show_stock(db) and "widget = 7" in orchard.rules_text(db)

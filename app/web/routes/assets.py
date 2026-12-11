@@ -555,8 +555,10 @@ def ship_exports(db: Session, ship_type_id: int, ship_id: int, fit_name: str | N
 
 
 @router.get("/ships/{item_id}/fit")
-async def ship_fit(request: Request, item_id: int, db: Session = Depends(get_db)):
-    """The fit pop-up for one assembled ship (loaded into a dialog on the Ships page)."""
+async def ship_fit(request: Request, item_id: int, doctrine: str = "", db: Session = Depends(get_db)):
+    """The fit pop-up for one assembled ship (loaded into a dialog on the Ships page). When a
+    doctrine is for this hull, the modules it doesn't ask for are crossed out: `doctrine` picks
+    which one (the Doctrines tab), else the closest."""
     from fastapi import HTTPException
     a = db.scalar(select(Asset).where(Asset.item_id == item_id, Asset.is_singleton.is_(True)))
     ctx = _context(db)
@@ -569,7 +571,10 @@ async def ship_fit(request: Request, item_id: int, db: Session = Depends(get_db)
     db.expire_all()
     value, unpriced = ship_value(db, row["type_id"], item_id)
     eft, multi = ship_exports(db, row["type_id"], item_id, row.get("name"))
-    return render(request, "ship_fit.html", r=row, ring=ship_ring(db, item_id), value=value,
+    from app.services import doctrines
+    ring = ship_ring(db, item_id)
+    chk = doctrines.ring_check(db, ring, item_id, row["type_id"], doctrine[:80])
+    return render(request, "ship_fit.html", r=row, ring=ring, chk=chk, value=value,
                   unpriced=unpriced, eft=eft, multibuy=multi)
 
 
@@ -593,6 +598,76 @@ def ships_page(request: Request, q: str = "", cyno: str = "", who: str = "", sys
     return render(request, "industry_ships.html", ships=rows, total=len(all_ships), q=q, cyno=cyno,
                   who=who, system=system, systems=systems, counts=counts, cyno_label=CYNO_LABEL, cyno_tip=CYNO_TIP,
                   owners=_owners(db, ctx), now=utcnow(), sync_feeds=sync_info.feeds(db, "industry"))
+
+
+# ------------------------------------------------------------------ Ships › Doctrines
+
+async def _doctrine_status(db: Session) -> tuple[dict, dict]:
+    """The Doctrines tab: required fits against what everyone owns, priced at Jita sell."""
+    import asyncio
+    from app.services import doctrines
+    ctx = _context(db)
+    ships = ship_list(db, ctx, "")
+    first = doctrines.status(db, ships)
+    if first["unknown"]:                                  # names the static data doesn't know: ask ESI once
+        if await doctrines.learn_names(db, set(first["unknown"])):
+            first = doctrines.status(db, ships)
+    nameless = {r["type_id"] for row in first["rows"] for sl in row["slots"]
+                for k in ("missing", "wrong", "drones", "cargo", "upgrades") for r in sl[k] if r["name"].startswith("Type ")}
+    if nameless:                                          # fitted items nobody has named yet: ask ESI
+        try:
+            from app.esi.resolver import resolve_names
+            await asyncio.wait_for(resolve_names(db, nameless), timeout=8)
+        except Exception:  # noqa: BLE001 — shown by number until next time
+            pass
+    try:
+        await asyncio.wait_for(prices.ensure(first["type_ids"]), timeout=12)
+    except Exception:  # noqa: BLE001 — priced with what's cached
+        pass
+    db.expire_all()
+    st = doctrines.status(db, ships, prices.jita_sell(db, first["type_ids"]))
+    for row in st["rows"]:
+        for sl in row["slots"]:
+            sh = sl["ship"]
+            if sh and sl["packaged"]:
+                sh["place"], sh["system"] = site_label(ctx, sh["site_id"])
+                sh["owner"] = owner_label(ctx, sh["owner_type"], sh["owner_id"], sh.get("division", ""))
+    st["source"] = prices.source_of(db, st["type_ids"])
+    return st, ctx
+
+
+@router.get("/ships/doctrines")
+async def doctrines_page(request: Request, edit: str = "", db: Session = Depends(get_db)):
+    from app.services import doctrines
+    st, _ctx = await _doctrine_status(db)
+    editing = next((it for it in doctrines.listing(db) if it["key"] == edit), None) if edit and edit != "new" else None
+    return render(request, "doctrines.html", st=st, edit=edit, editing=editing, now=utcnow(),
+                  sync_feeds=sync_info.feeds(db, "industry"))
+
+
+@router.post("/ships/doctrines/save")
+def doctrine_save(request: Request, csrf: str = Form(""), key: str = Form(""), name: str = Form(""),
+                  need: int = Form(1), eft: str = Form(""), db: Session = Depends(get_db)):
+    from app.services import doctrines
+    require_csrf(request, csrf)
+    try:
+        k = doctrines.upsert(db, key, name, need, eft)
+    except ValueError as e:
+        flash(request, str(e), "error")
+        return RedirectResponse(f"/industry/ships/doctrines?edit={key or 'new'}", status_code=303)
+    db.commit()
+    flash(request, "Doctrine saved.")
+    return RedirectResponse(f"/industry/ships/doctrines#d-{k}", status_code=303)
+
+
+@router.post("/ships/doctrines/delete")
+def doctrine_delete(request: Request, csrf: str = Form(""), key: str = Form(""), db: Session = Depends(get_db)):
+    from app.services import doctrines
+    require_csrf(request, csrf)
+    doctrines.remove(db, key)
+    db.commit()
+    flash(request, "Doctrine removed.")
+    return RedirectResponse("/industry/ships/doctrines", status_code=303)
 
 
 @router.get("/assets/export.txt", response_class=PlainTextResponse)
@@ -969,3 +1044,21 @@ async def save_targets(request: Request, db: Session = Depends(get_db)):
     flash(request, f"Saved stock levels ({changed} changed).")
     scope = str(form.get("scope", "watched"))
     return RedirectResponse(f"/industry/materials?scope={scope}&mode=shop", status_code=303)
+
+
+# ------------------------------------------------------------------ ship schematics
+
+SCHEMATIC_GROUPS = ("Titan", "Supercarrier", "Carrier", "Force Auxiliary", "Dreadnought", "Lancer Dreadnought",
+                    "Capital Industrial Ship", "Jump Freighter", "Freighter", "Industrial Command Ship")
+
+
+@router.get("/schematics")
+def schematics_page(request: Request, tone: str = "blue", db: Session = Depends(get_db)):
+    """Every capital and freight hull drawn as a translucent blueprint (CCP's renders, edge-traced)."""
+    from app.models.manufacturing import SdeGroup, SdeType
+    groups = {g.group_id: g.name for g in db.scalars(select(SdeGroup).where(SdeGroup.name.in_(SCHEMATIC_GROUPS)))}
+    by: dict[str, list] = {}
+    for t in db.scalars(select(SdeType).where(SdeType.group_id.in_(list(groups)), SdeType.published.is_(True)).order_by(SdeType.name)):
+        by.setdefault(groups[t.group_id], []).append(t)
+    sections = [(g, by[g]) for g in SCHEMATIC_GROUPS if by.get(g)]
+    return render(request, "schematics.html", sections=sections, tone="amber" if tone == "amber" else "blue")

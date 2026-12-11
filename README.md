@@ -69,7 +69,21 @@ cp docker-compose.override.example.yml docker-compose.override.yml # set your ne
 nano .env; nano docker-compose.override.yml
 bash update.sh
 ```
-Using the Unraid Docker tab instead? Copy `unraid/conserve-mass.xml` to `/boot/config/plugins/dockerMan/templates-user/`.
+### Or: from the Unraid Docker tab (editable, with Unraid's Update)
+
+Run as a Docker-tab container and Unraid gives it the usual **Edit** page (ports, paths, variables, network) and its **Update** menu entry. App settings stay in `/mnt/user/appdata/conserve-mass/.env` either way, and so does the database, so switching keeps everything.
+
+```bash
+# 1. Stop the Compose version (keeps appdata)
+cd /mnt/user/appdata/conserve-mass-src && docker compose down
+# 2. Put the template where Unraid looks for yours
+curl -fsSL https://raw.githubusercontent.com/cmasiah/conserve-mass/main/unraid/conserve-mass.xml \
+  -o /boot/config/plugins/dockerMan/templates-user/my-conserve-mass.xml
+```
+3. **Docker → Add Container → Template:** pick **conserve-mass** (under User templates).
+4. Set **Repository** to `ghcr.io/cmasiah/conserve-mass:beta` for the beta channel (`:latest` is stable), **Network Type** to your proxy's network, and the ports (8000 for the app, 3001 for the Orchard). **Apply.**
+
+From then on: change anything with **Edit**, update with the container's **Update** entry (it appears when a new image is published), and the app's **Update now** button keeps working (the updater script sees the Docker-tab container and uses Unraid's own updater). To go back to a build, Edit and set Repository to its tag (`sha-<commit>` or a version).
 
 The compose file sets Unraid labels, so the Docker tab shows the app's icon and a **WebUI** entry in the container's menu. To make WebUI open your proxy hostname instead of `IP:port`, set the `net.unraid.docker.webui` label in your `docker-compose.override.yml` (see the example file).
 
@@ -181,6 +195,16 @@ Polling (in minutes, ESI's cache timers apply on top): skills `INDUSTRY_SKILLS_P
 ### Logs tab
 **Logs** in the left menu (Admin) shows a live view of the app's logs: level filter, text search, expandable tracebacks and an error/warning count.
 It holds the last 5,000 lines in memory. Full history is written to `/config/logs/conserve-mass.log` (rotated, 5 × 5 MB) and can be downloaded from the page.
+
+### The Orchard: Cherry Orchard for corp mates (optional)
+
+A shop-like page where members of your corporation sign in with EVE, browse the blueprints, fill a cart and send you a request. It is served alone on its own port (3001 in the container): a tunnel pointed at that port can reach the sign-in, the catalog, a member's own orders and nothing else.
+
+1. Create another EVE application at <https://developers.eveonline.com> with **no scopes**. Its Callback URL is your public address + `/auth/callback` (for example `https://orchard.example.test/auth/callback`).
+2. Point a tunnel (Cloudflare or similar) for that hostname at port 3001 of the container.
+3. In `.env` set `ORCHARD_CLIENT_ID`, `ORCHARD_CLIENT_SECRET` and `ORCHARD_BASE_URL`, then restart.
+
+Who gets in: characters in the chosen corporation (by default the one whose character holds the blueprints, not the app's own corp), checked with EVE at sign-in and again every hour. Nothing of theirs is stored but their name. Requests arrive as a Discord message and in **Cherry Orchard → Requests**, where you mark them filled or declined; members see that under My orders. In Cherry's Settings drawer you choose who is an Officer (they also get a Stock page: your Cherry tiles with the numbers, missing and low, what needs attention, history, report and export, without containers or settings; they and you can mark a blueprint unavailable with ⊘, which is logged), whether members see stock, and the copy sizes that runs round up to.
 
 ## 5. Backups & updates
 - A nightly backup runs at 04:17 to `/config/backups/` and is kept for `BACKUP_KEEP_DAYS`. You can also trigger one from the System page. CA Appdata Backup will pick these up too.

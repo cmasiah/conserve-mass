@@ -57,6 +57,23 @@ def schematics(db: Session) -> dict[int, dict]:
     return {int(k): v for k, v in raw.items()}
 
 
+def schematic_ids(db: Session) -> set[int]:
+    """Every factory schematic in the stored colonies."""
+    return {p["schematic_id"] for c in db.scalars(select(PiColony))
+            for p in json.loads(c.pins or "[]") if p.get("schematic_id")}
+
+
+def missing_schematics(db: Session) -> set[int]:
+    return schematic_ids(db) - set(schematics(db))
+
+
+async def resolve_schematics_bg() -> None:
+    """For the page: fetch names it couldn't show, after the response has gone."""
+    from app.db import session_scope
+    with session_scope() as db:
+        await resolve_schematics(db, missing_schematics(db))
+
+
 async def resolve_schematics(db: Session, ids: set[int]) -> None:
     """Name and cycle time of each factory schematic we haven't seen (public ESI, cached for good)."""
     have = schematics(db)
@@ -120,7 +137,7 @@ def colonies(db: Session, now: datetime) -> dict[int, list[dict]]:
                 cycle = s.get("cycle") or 0
                 started = _dt(p.get("last_cycle_start"))
                 running = bool(cycle and started and started + timedelta(seconds=cycle) > now)
-                fac.append({"name": s.get("name") or f"Schematic {p['schematic_id']}", "cycle": cycle,
+                fac.append({"name": s.get("name") or "", "cycle": cycle,
                             "running": running, "known": bool(cycle and started)})
             elif kind in CAPACITY:
                 vol = sum((sde[i["type_id"]].volume or 0) * i["amount"] for i in p.get("contents") or []
@@ -130,8 +147,15 @@ def colonies(db: Session, now: datetime) -> dict[int, list[dict]]:
                               "contents": [(names.get(i["type_id"], str(i["type_id"])), i["amount"])
                                         for i in sorted(p.get("contents") or [], key=lambda x: -x["amount"])][:4]})
         ext.sort(key=lambda e: e["end"] or now + timedelta(days=999))
+        # The same schematic in several factories is one line with a count.
+        groups: dict[str, dict] = {}
+        for f in fac:
+            g = groups.setdefault(f["name"], {"name": f["name"], "n": 0, "running": 0, "idle": 0})
+            g["n"] += 1
+            g["running"] += f["running"]
+            g["idle"] += f["known"] and not f["running"]
         idle = sum(1 for f in fac if f["known"] and not f["running"])
-        full = any(s["pct"] >= 90 for s in store if s["kind"] != "command")
+        full = any(s["pct"] >= 99 for s in store if s["kind"] != "command")
         first = ext[0] if ext else None
         state = ("stopped" if any(e["state"] == "stopped" for e in ext) else
                  "idle" if not ext else
@@ -141,7 +165,8 @@ def colonies(db: Session, now: datetime) -> dict[int, list[dict]]:
             "colony": c, "system": sysrow.name if sysrow else str(c.solar_system_id),
             "planet": c.planet_type if c.planet_type in PLANET_TYPES else "barren",
             "planet_id": PLANET_TYPE_ID.get(c.planet_type, 2016),
-            "extractors": ext, "factories": fac, "storage": store, "idle": idle, "full": full,
+            "extractors": ext, "factories": fac, "fac_groups": sorted(groups.values(), key=lambda g: (g["name"] == "", g["name"])),
+            "storage": store, "idle": idle, "full": full,
             "per_hour": sum(e["per_hour"] for e in ext), "heads": sum(e["heads"] for e in ext),
             "next_end": first["end"] if first else None, "state": state,
             "attention": state in ("stopped", "soon", "idle") or full or idle > 0})
@@ -156,3 +181,176 @@ def totals(by_char: dict[int, list[dict]]) -> dict:
             "soon": sum(1 for c in cols if c["state"] == "soon"),
             "idle": sum(c["idle"] for c in cols), "full": sum(1 for c in cols if c["full"]),
             "per_hour": sum(c["per_hour"] for c in cols), "heads": sum(c["heads"] for c in cols)}
+
+
+# ------------------------------------------------------------------ real output, from snapshots
+#
+# CCP gives only a colony's current state (and updates its storage only when you look at the
+# colony in game), never a history. So each planet sync keeps a snapshot, and output is read
+# from how storage changed between snapshots:
+#   * a finished product (the top tier made on that planet) going up in storage was made;
+#   * going down was taken off the planet (to the skyhook or a launch), so it is counted as
+#     hauled out, never as lost;
+#   * storage at 99%+ means new output and extractor yield is being dropped: counted as full hours;
+#   * every extractor expired means the planet was stopped: counted as downtime.
+# Values are at Jita sell on the day of each snapshot.
+
+SAMPLE_EVERY = timedelta(minutes=25)
+TIER_QTY = {1: (20, 1800), 2: (5, 3600), 3: (3, 3600), 4: (1, 3600)}      # units per cycle, cycle seconds
+
+
+def _tier(group_name: str) -> int:
+    g = (group_name or "").lower()
+    for t in (4, 3, 2, 1):
+        if f"tier {t}" in g:
+            return t
+    return 0
+
+
+def _snapshot(db: Session, c: PiColony, names: dict[int, str], by_name: dict[str, int],
+              groups: dict[int, str], now: datetime) -> dict:
+    pins = json.loads(c.pins or "[]")
+    sch = schematics(db)
+    storage: dict[str, float] = {}
+    full = False
+    factories: dict[str, list] = {}
+    extractors = []
+    for p in pins:
+        kind = pin_kind(names.get(p.get("type_id"), ""), p)
+        if kind == "extractor":
+            extractors.append([p.get("install_time"), p.get("expiry_time"), p.get("product_type_id"),
+                               p.get("qty_per_cycle") or 0, p.get("cycle_time") or 0])
+        elif kind == "factory":
+            s = sch.get(p["schematic_id"]) or {}
+            tid = by_name.get(s.get("name") or "")
+            if not tid:
+                continue
+            cycle = s.get("cycle") or 0
+            started = _dt(p.get("last_cycle_start"))
+            running = bool(cycle and started and started + timedelta(seconds=cycle) > now)
+            tier = _tier(groups.get(tid, "")) or (1 if cycle == 1800 else 2 if cycle == 3600 else 0)
+            f = factories.setdefault(str(tid), [0, 0, tier, cycle])
+            f[0] += 1
+            f[1] += running
+        elif kind in CAPACITY:
+            used = 0.0
+            for i in p.get("contents") or []:
+                storage[str(i["type_id"])] = storage.get(str(i["type_id"]), 0) + i["amount"]
+            if kind != "command":
+                vol_ids = [i["type_id"] for i in p.get("contents") or []]
+                vols = {t.type_id: t.volume or 0 for t in db.scalars(select(SdeType).where(SdeType.type_id.in_(vol_ids)))} if vol_ids else {}
+                used = sum(vols.get(i["type_id"], 0) * i["amount"] for i in p.get("contents") or [])
+                full = full or used >= CAPACITY[kind] * 0.99
+    return {"storage": storage, "full": full, "factories": factories, "extractors": extractors,
+            "colony_update": c.last_update.isoformat() if c.last_update else None}
+
+
+def valued_ids(db: Session) -> set[int]:
+    """Items a snapshot puts a price on: what's in storage, extracted, or made."""
+    pins = [p for c in db.scalars(select(PiColony)) for p in json.loads(c.pins or "[]")]
+    ids = {i["type_id"] for p in pins for i in p.get("contents") or []} | {p.get("product_type_id") for p in pins}
+    sch_names = {s.get("name") for s in schematics(db).values() if s.get("name")}
+    if sch_names:
+        ids |= set(db.scalars(select(SdeType.type_id).where(SdeType.name.in_(sch_names))))
+    return {i for i in ids if i}
+
+
+def record_samples(db: Session, now: datetime | None = None) -> int:
+    """Keep a snapshot of every colony (at most one per 25 minutes each). Returns how many."""
+    from app.models import PiSample
+    from app.services import prices
+    now = now or __import__("app.db", fromlist=["utcnow"]).utcnow()
+    rows = list(db.scalars(select(PiColony)))
+    if not rows:
+        return 0
+    pins = [p for c in rows for p in json.loads(c.pins or "[]")]
+    ids = {p.get("type_id") for p in pins} | {i["type_id"] for p in pins for i in p.get("contents") or []}
+    ids |= {p.get("product_type_id") for p in pins}
+    names = {t.type_id: t.name for t in db.scalars(select(SdeType).where(SdeType.type_id.in_({i for i in ids if i})))}
+    sch_names = {s.get("name") for s in schematics(db).values() if s.get("name")}
+    by_name = {t.name: t.type_id for t in db.scalars(select(SdeType).where(SdeType.name.in_(sch_names)))} if sch_names else {}
+    from app.services.mfg_supply import groups_for
+    groups = groups_for(db, set(by_name.values()))
+    last = {(s.character_id, s.planet_id): s.taken_at for s in db.scalars(
+        select(PiSample).where(PiSample.taken_at > now - SAMPLE_EVERY))}
+    n = 0
+    for c in rows:
+        if (c.character_id, c.planet_id) in last:
+            continue
+        snap = _snapshot(db, c, names, by_name, groups, now)
+        valued = {int(t) for t in snap["storage"]} | {int(t) for t in snap["factories"]} | \
+                 {e[2] for e in snap["extractors"] if e[2]}
+        jita = prices.jita_sell(db, valued) if valued else {}
+        snap["price"] = {str(k): v for k, v in jita.items() if v}
+        db.add(PiSample(character_id=c.character_id, planet_id=c.planet_id, taken_at=now, data=json.dumps(snap)))
+        n += 1
+    db.commit()
+    return n
+
+
+def _finished(snap: dict) -> tuple[set[str], int]:
+    """The planet's finished products: its top-tier factory output (or what it extracts)."""
+    facs = snap.get("factories") or {}
+    if facs:
+        top = max(f[2] for f in facs.values())
+        return {t for t, f in facs.items() if f[2] == top}, top
+    return {str(e[2]) for e in snap.get("extractors") or [] if e[2]}, 0
+
+
+def _stopped(snap: dict, at: datetime) -> bool:
+    ex = snap.get("extractors") or []
+    ends = [_dt(e[1]) for e in ex if e[1]]
+    return bool(ends) and all(e <= at for e in ends)
+
+
+def ledger(db: Session, now: datetime | None = None, character_id: int | None = None) -> dict:
+    """Per planet and per month: ISK made (finished goods appearing in storage), ISK hauled out
+    (finished goods leaving storage), downtime and full-storage hours, and ISK/h now."""
+    from app.models import PiSample
+    now = now or __import__("app.db", fromlist=["utcnow"]).utcnow()
+    q = select(PiSample).order_by(PiSample.planet_id, PiSample.character_id, PiSample.taken_at)
+    if character_id:
+        q = q.where(PiSample.character_id == character_id)
+    by_planet: dict[tuple, list] = {}
+    for s in db.scalars(q):
+        by_planet.setdefault((s.character_id, s.planet_id), []).append((s.taken_at, json.loads(s.data or "{}")))
+    planets: dict[tuple, dict] = {}
+    months: dict[str, dict] = {}
+    for key, seq in by_planet.items():
+        latest = seq[-1][1]
+        fin, top = _finished(latest)
+        price = latest.get("price") or {}
+        rate = 0.0
+        if top:
+            for t in fin:
+                n, run, _tier_, cycle = latest["factories"][t]
+                qty, cyc = TIER_QTY.get(top, (0, 3600))
+                rate += run * qty * 3600 / (cycle or cyc) * price.get(t, 0)
+        else:
+            for e in latest.get("extractors") or []:
+                end = _dt(e[1])
+                if e[2] and e[4] and end and end > now:
+                    rate += e[3] * 3600 / e[4] * price.get(str(e[2]), 0)
+        p = {"made": 0.0, "hauled": 0.0, "down_h": 0.0, "full_h": 0.0, "isk_h": rate, "since": seq[0][0],
+             "tier": top, "full": bool(latest.get("full")), "made_units": {}}
+        for (t0, s0), (t1, s1) in zip(seq, seq[1:]):
+            dt_h = (t1 - t0).total_seconds() / 3600
+            m = months.setdefault(t1.strftime("%Y-%m"), {"made": 0.0, "hauled": 0.0, "down_h": 0.0, "full_h": 0.0})
+            if _stopped(s0, t0):
+                p["down_h"] += dt_h; m["down_h"] += dt_h
+            if s0.get("full"):
+                p["full_h"] += dt_h; m["full_h"] += dt_h
+            pr = s1.get("price") or {}
+            for t in _finished(s1)[0]:
+                d = (s1["storage"].get(t, 0) or 0) - (s0["storage"].get(t, 0) or 0)
+                v = abs(d) * pr.get(t, 0)
+                if d > 0:
+                    p["made"] += v; m["made"] += v
+                    p["made_units"][t] = p["made_units"].get(t, 0) + d
+                elif d < 0:
+                    p["hauled"] += v; m["hauled"] += v
+        planets[key] = p
+    return {"planets": planets, "months": dict(sorted(months.items(), reverse=True)),
+            "isk_h": sum(p["isk_h"] for p in planets.values()),
+            "this_month": months.get(now.strftime("%Y-%m"), {}).get("made", 0.0),
+            "since": min((p["since"] for p in planets.values()), default=None)}

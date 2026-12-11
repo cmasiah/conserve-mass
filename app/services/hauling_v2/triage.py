@@ -58,6 +58,9 @@ def kind_of(c: Contract, home_corp_id: int | None) -> str:
         return KIND_OTHER                       # your own haulers' hand-offs and returns
     if (c.price_isk or 0) > 0:
         return KIND_PURCHASE                    # the corp pays for the items: not a haul
+    from app.services.bulk import nothing_to_haul
+    if nothing_to_haul(c):
+        return KIND_OTHER                       # blueprint copies or nothing: a hand-out, not cargo
     return KIND_UPFRONT if (c.reward_isk or 0) > 0 else KIND_BULK
 
 
@@ -77,7 +80,7 @@ def triage(c: Contract, who: Profile, *, home_corp_id: int | None = None,
            exposure_isk: float = 0.0, s: Settings = DEFAULTS) -> Triage:
     """`exposure_isk` is the collateral already held across open jobs, without this one."""
     kind = kind_of(c, home_corp_id)
-    if kind == KIND_OTHER or c.haul_mark == "not_haul":
+    if kind == KIND_OTHER or c.haul_mark in ("not_haul", "loan"):     # your mark, or a lent ship: not work
         return Triage(kind, LANE_IGNORED)
 
     if kind == KIND_PURCHASE:

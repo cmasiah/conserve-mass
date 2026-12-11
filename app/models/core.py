@@ -80,6 +80,9 @@ class Corporation(Base):
     is_tracked: Mapped[bool] = mapped_column(Boolean, default=False)   # sync corp data
     is_home: Mapped[bool] = mapped_column(Boolean, default=False,       # contracts corp
                                           server_default=false())
+    # Read only this corp's copying jobs, for the Orchard's "being copied" bars; they never
+    # reach the Jobs views, alerts or slot counts (own table). Independent of is_tracked.
+    copy_jobs: Mapped[bool] = mapped_column(Boolean, default=False, server_default=false())
     sync_character_id: Mapped[int | None] = mapped_column(
         BigInteger, ForeignKey("characters.character_id", ondelete="SET NULL"))
 
@@ -131,6 +134,11 @@ class Notification(Base):
     url: Mapped[str | None] = mapped_column(String(512))
     line: Mapped[str | None] = mapped_column(Text)        # one-line summary used in digests
     subject_id: Mapped[int | None] = mapped_column(BigInteger, index=True)  # issuer it's about
+    # Pictures for the Discord card (EVE's public image server): a corner thumbnail, a large
+    # image (a ship's render), and the character shown at the top (portrait + name).
+    thumb: Mapped[str | None] = mapped_column(String(300))
+    image: Mapped[str | None] = mapped_column(String(300))
+    author_id: Mapped[int | None] = mapped_column(BigInteger)
     status: Mapped[str] = mapped_column(String(16), default="pending")  # pending|sent|failed|dropped
     attempts: Mapped[int] = mapped_column(Integer, default=0)
     error: Mapped[str | None] = mapped_column(Text)

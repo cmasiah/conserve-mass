@@ -1,0 +1,17 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="robots" content="noindex, nofollow">
+  <title>{% block title %}Cherry Orchard{% endblock %}</title>
+  <link rel="icon" href="/static/orchard/logo.png">
+  <link rel="stylesheet" href="/static/orchard/orchard.css?v={{ ASSET_V }}">
+  <link rel="stylesheet" href="/static/orchard/orchard-bar.css?v={{ ASSET_V }}">
+</head>
+<body class="{% block body_class %}{% endblock %}">
+{% include "partials/orchard_backdrop.html" %}
+{% block body %}{% endblock %}
+<script src="/static/orchard/fuse.js?v={{ ASSET_V }}" defer></script>
+</body>
+</html>

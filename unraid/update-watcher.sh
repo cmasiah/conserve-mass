@@ -40,7 +40,15 @@ chmod 644 "$STATUS"
 if bash "$SRC/update.sh" ${TAG:+"$TAG"} > "$LOG" 2>&1; then result=ok; else result=failed; fi
 chmod 644 "$LOG"
 
-version=$(docker exec conserve-mass python -c \
+CONTAINER=${CMASS_CONTAINER:-}
+if [ -z "$CONTAINER" ]; then                 # asked of each running container: `docker ps` may show a bare image id
+    for n in $(docker ps --format '{{.Names}}' 2>/dev/null); do
+        case "$(docker inspect --format '{{.Config.Image}}' "$n" 2>/dev/null)" in
+            ghcr.io/cmasiah/conserve-mass|ghcr.io/cmasiah/conserve-mass:*) CONTAINER=$n; break ;;
+        esac
+    done
+fi
+version=$(docker exec "${CONTAINER:-conserve-mass}" python -c \
   "from app.config import APP_VERSION; print(APP_VERSION)" 2>/dev/null || echo unknown)
 printf 'result=%s\nstarted=%s\nfinished=%s\nversion=%s\n' \
   "$result" "$started" "$(date -Iseconds)" "$version" > "$STATUS"

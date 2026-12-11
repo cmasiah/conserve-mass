@@ -48,7 +48,7 @@
           <button type="button" class="hv-open" data-card="{{ c.key }}">
             <span class="hv-c-t">{{ c.title }}</span>
             <span class="hv-c-s">{{ c.sub }}</span>
-            <span class="hv-c-n num">{{ '{:,.0f}'.format(c.m3) }} m³{% if c.isk %} · {{ c.isk | isk }}{% endif %}</span>
+            <span class="hv-c-n num">{{ '{:,.0f}'.format(c.m3) }} m³{% if c.isk %} · <span data-clip="{{ '{:.0f}'.format(c.isk) }}">{{ c.isk | isk }}</span>{% endif %}</span>
             {% if c.pills %}<span class="hv-pills">{% for pill in c.pills %}<i class="hv-pill hv-pill-{{ pill.split(' ')[-1] | lower }}">{{ pill }}</i>{% endfor %}</span>{% endif %}
             {% if c.pct is defined and c.pct %}<span class="hv-bar"><i style="width: {{ c.pct }}%"></i></span>{% endif %}
           </button>
@@ -92,7 +92,7 @@
             <label class="ore-f"><span>Customer</span><select name="tier">{% for key, label in tiers %}<option value="{{ key }}" {{ 'selected' if form.tier == key }}>{{ label }}</option>{% endfor %}</select></label>
             {% endif %}
             {% if form.kind != 'old' %}<label class="ore-f"><span>Discount %</span><input name="discount" value="{{ form.discount }}" placeholder="0" inputmode="decimal" autocomplete="off"></label>{% endif %}
-            {% if form.kind != 'courier' %}<label class="ore-f"><span>Hulls</span><select name="hulls">{% for key, label in hull_presets %}<option value="{{ key }}" {{ 'selected' if form.hulls == key }}>{{ label }}</option>{% endfor %}<option value="3" {{ 'selected' if form.hulls == '3' }}>Three hulls</option></select></label>{% endif %}
+            {% if form.kind != 'courier' %}<label class="ore-f"><span>Hulls</span><select name="hulls">{% for key, label in hull_presets %}<option value="{{ key }}" {{ 'selected' if form.hulls == key }}>{{ label }}</option>{% endfor %}</select></label>{% endif %}
           </div>
         </details>
         <button type="submit" class="ore-preset hv-go">{{ 'Re-price' if form.kind == 'old' else 'Simulate' }}</button>
@@ -115,7 +115,7 @@
           {% for r in old_rows.rows %}
           <tr><td><a href="/hauling-v2?mode=quote&amp;kind=old&amp;reprice={{ r.job_id }}">{{ r.requester }} · {{ r.code or r.job_id }}</a></td>
             <td class="num" data-v="{{ r.charged }}">{{ r.charged | isk if r.charged else '—' }}</td>
-            <td class="num" data-v="{{ r.should if r.quote else 0 }}">{{ r.should | isk if r.quote else 'NO PLAN' }}</td>
+            <td class="num" data-v="{{ r.should if r.quote else 0 }}">{% if r.quote %}<span data-clip="{{ '{:.0f}'.format(r.should) }}">{{ r.should | isk }}</span>{% else %}NO PLAN{% endif %}</td>
             <td class="num {{ 'neg' if r.quote and r.charged and r.difference < 0 else 'pos' if r.quote and r.charged else 'dim' }}" data-v="{{ r.difference if r.quote and r.charged else 0 }}">{{ pct(r.difference_share) if r.quote and r.charged else '—' }}</td></tr>
           {% endfor %}
         </tbody>

@@ -69,6 +69,8 @@ SCOPE_FEATURES = {
     "esi-location.read_location.v1": "Jump planner: where a JF pilot is now",
     "esi-location.read_ship_type.v1": "Jump planner: which ship a JF pilot is in",
     "esi-location.read_online.v1": "Jump planner: whether a JF pilot is logged in",
+    "esi-characters.read_fatigue.v1": "Command Center: this JF pilot's live jump fatigue",
+    "esi-contracts.read_character_contracts.v1": "Cherry Orchard: its own blueprint-copy contracts",
 }
 
 
@@ -83,6 +85,15 @@ def wanted_scopes(char: Character) -> list[str]:
     db = object_session(char)
     if db is not None and db.get(JumpPilot, char.character_id) is not None:
         want += LOCATION_SCOPES          # only JF pilots need to share where they are
+        from app.esi.sso import FAT_OK_KEY, FATIGUE_SCOPE
+        from app.models import Setting
+        if db.get(Setting, FAT_OK_KEY) is not None:
+            want.append(FATIGUE_SCOPE)       # once the EVE app allows it, JF pilots can share fatigue
+    if db is not None:
+        from app.services import cherry_contracts
+        tracked = cherry_contracts.tracked(db)
+        if tracked is not None and tracked.character_id == char.character_id:
+            want.append("esi-contracts.read_character_contracts.v1")
     if char.link_role == "director":
         want += COURIER_SCOPES + CORP_INDUSTRY_SCOPES + MORE_CORP_SCOPES
     return list(dict.fromkeys(want))
@@ -92,9 +103,11 @@ def scope_summary(char: Character) -> dict:
     """Granted and missing scopes (with what each is for) against what the role can use."""
     have = char.token.scope_set if char.token else set()
     want = wanted_scopes(char)
+    other = sorted(have - set(want))
     return {"granted": [(s, SCOPE_FEATURES.get(s, "")) for s in want if s in have],
             "missing": [(s, SCOPE_FEATURES.get(s, "")) for s in want if s not in have],
-            "other": sorted(have - set(want)), "total": len(want)}
+            "other": other, "extra": [(s, SCOPE_FEATURES.get(s, "Granted on another page")) for s in other],
+            "total": len(want)}
 
 
 def optional_missing(char: Character) -> list[tuple[str, str]]:

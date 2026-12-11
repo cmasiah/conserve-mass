@@ -58,13 +58,13 @@
   <section class="ore-panel" id="list">
     <h2>Contracts<span class="ore-tag">{{ rows | length }}</span></h2>
     <div class="hv-row">
-      <nav class="ore-presets" aria-label="Stage">
+      <nav class="ore-seg" aria-label="Stage"><span class="ore-seg-l">Stage</span>
         {% for key, label in [('active', 'Active'), ('done', 'Done'), ('all', 'All')] %}
-        <a class="ore-preset small" href="?view={{ key }}&kind={{ kind }}{% if q %}&q={{ q | urlencode }}{% endif %}#list" aria-pressed="{{ 'true' if view == key else 'false' }}">{{ label }}</a>{% endfor %}
+        <a class="ore-seg-b" href="?view={{ key }}&kind={{ kind }}{% if q %}&q={{ q | urlencode }}{% endif %}#list" aria-pressed="{{ 'true' if view == key else 'false' }}">{{ label }}</a>{% endfor %}
       </nav>
-      <nav class="ore-presets" aria-label="Kind">
+      <nav class="ore-seg" aria-label="Kind"><span class="ore-seg-l">Show</span>
         {% for key, label in [('all', 'Everything'), ('courier', 'Couriers'), ('bulk', 'Bulk jobs')] %}
-        <a class="ore-preset small" href="?view={{ view }}&kind={{ key }}{% if q %}&q={{ q | urlencode }}{% endif %}#list" aria-pressed="{{ 'true' if kind == key else 'false' }}">{{ label }}</a>{% endfor %}
+        <a class="ore-seg-b" href="?view={{ view }}&kind={{ key }}{% if q %}&q={{ q | urlencode }}{% endif %}#list" aria-pressed="{{ 'true' if kind == key else 'false' }}">{{ label }}</a>{% endfor %}
       </nav>
       <form method="get" class="hv-row hv-tight"><input type="hidden" name="view" value="{{ view }}"><input type="hidden" name="kind" value="{{ kind }}">
         <label class="ore-f"><span>Search</span><input type="search" name="q" value="{{ q }}" autocomplete="off"></label></form>
@@ -94,7 +94,8 @@
           <td><a href="/contracts/bulk/{{ j.id }}">{{ j.title or j.requester }}</a>
             <span class="dim">{% if j.issuer_name != j.requester %}via {{ j.issuer_name }} · {% endif %}{{ s.contracts }} contract{{ 's' if s.contracts != 1 }}{% if s.awaiting %} · {{ s.awaiting }} to accept{% endif %}</span></td>
           <td>{{ s.places }} pickup{{ 's' if s.places != 1 }} in {{ s.systems }} system{{ 's' if s.systems != 1 }} → {{ s.dest or '?' }}
-            {% if s.dest_incursion or s.incursion %}<i class="hv-pill hv-pill-incursion">Incursion</i>{% endif %}</td>
+            {% if s.dest_incursion or s.incursion %}<i class="hv-pill hv-pill-incursion">Incursion</i>{% endif %}
+            {% if 'extra' in s.check %}<a class="hv-pill hv-pill-cap" href="/contracts/bulk/{{ j.id }}#verify">Extra items returned</a>{% elif 'place' in s.check %}<a class="hv-pill hv-pill-cap" href="/contracts/bulk/{{ j.id }}#verify">Returned in the wrong place</a>{% endif %}</td>
           <td class="num" data-v="{{ s.m3 }}">{{ s.m3 | m3 }}</td>
           {% set back = s.stage in ('hauled', 'contracted', 'closed') %}
           <td class="num" data-v="{{ s.returned_pct if back else s.pct }}">{{ (100 * (s.returned_pct if back else s.pct)) | round(0) | int }}% <span class="dim">{{ 'returned' if back else 'hauled' }}</span></td>

@@ -42,7 +42,7 @@ def _groups() -> dict[str, bool]:
 
 @router.get("/auth/login")
 def start_login(request: Request, profile: str = "courier", clones: int = 0, more: int = 0,
-                loc: int = 0, fat: int = 0, scope: list[str] = Query(default=[])):
+                loc: int = 0, fat: int = 0, scope: list[str] = Query(default=[]), add: str = ""):
     if get_settings().missing_required():
         return RedirectResponse("/login", status_code=303)
     state = secrets.token_urlsafe(24)
@@ -57,6 +57,21 @@ def start_login(request: Request, profile: str = "courier", clones: int = 0, mor
         on = _groups()
         scopes = sso.scopes_for(profile, bool(clones) or on["clones"], bool(more) or on["more"],
                                 bool(loc) or on["loc"])
+    if profile in sso.CLONE_PROFILES:
+        # What other pages use (Cherry contracts): asked for on every Member/Director+ link, so
+        # re-linking never drops it, and adds it to a character that's missing it.
+        with session_scope() as db:
+            from app.models import EsiToken
+            from app.services import cherry_contracts
+            extra = set(sso.CONTRACT_CHAR_SCOPES) & {s for t in db.scalars(select(EsiToken)) for s in t.scope_set}
+            if cherry_contracts.tracked(db) is not None:
+                extra |= set(sso.CONTRACT_CHAR_SCOPES)
+        scopes = scopes + sorted(extra - set(scopes))
+    if add:
+        # The Characters page's "Re-link to add" names the exact scopes a character is missing.
+        from app.services.characters import SCOPE_FEATURES
+        wanted = [s for s in add.split(",") if s in SCOPE_FEATURES or s in sso.CONTRACT_CHAR_SCOPES]
+        scopes = scopes + [s for s in wanted if s not in scopes]
     if profile in sso.CLONE_PROFILES and sso.FATIGUE_SCOPE not in scopes:
         with session_scope() as db:
             from app.models import Setting

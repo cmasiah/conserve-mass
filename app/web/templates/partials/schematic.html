@@ -1,0 +1,51 @@
+{#- A ship drawn as a translucent blueprint: CCP's render of the hull, edge-traced in the browser.
+    Put schematic_defs() once on the page, then schematic(type_id) wherever a hull is wanted.
+    Tone: "blue" (white lines, blueprint) or "amber" (the ORE look). -#}
+{% macro schematic_defs() -%}
+<svg width="0" height="0" style="position:absolute" aria-hidden="true" focusable="false">
+  <defs>
+    {% for tone, rgb in (('blue', (0.86, 0.93, 1.0)), ('amber', (0.96, 0.62, 0.04))) %}
+    <filter id="schem-{{ tone }}" x="0" y="0" width="100%" height="100%" color-interpolation-filters="sRGB">
+      <feColorMatrix in="SourceGraphic" type="saturate" values="0" result="g0"/>
+      <feGaussianBlur in="g0" stdDeviation=".7" result="g"/>
+      <feConvolveMatrix in="g" order="3" kernelMatrix="-1 0 1 -2 0 2 -1 0 1" preserveAlpha="true" result="x1"/>
+      <feConvolveMatrix in="g" order="3" kernelMatrix="1 0 -1 2 0 -2 1 0 -1" preserveAlpha="true" result="x2"/>
+      <feConvolveMatrix in="g" order="3" kernelMatrix="-1 -2 -1 0 0 0 1 2 1" preserveAlpha="true" result="y1"/>
+      <feConvolveMatrix in="g" order="3" kernelMatrix="1 2 1 0 0 0 -1 -2 -1" preserveAlpha="true" result="y2"/>
+      <feComposite in="x1" in2="x2" operator="arithmetic" k2="1" k3="1" result="x"/>
+      <feComposite in="y1" in2="y2" operator="arithmetic" k2="1" k3="1" result="y"/>
+      <feComposite in="x" in2="y" operator="arithmetic" k2="1" k3="1" result="e"/>
+      <feComponentTransfer in="e" result="eb"><feFuncR type="linear" slope="3" intercept="-.18"/><feFuncG type="linear" slope="3" intercept="-.18"/><feFuncB type="linear" slope="3" intercept="-.18"/></feComponentTransfer>
+      <feColorMatrix in="eb" type="matrix" values="0 0 0 0 {{ rgb[0] }}  0 0 0 0 {{ rgb[1] }}  0 0 0 0 {{ rgb[2] }}  .3 .3 .3 0 0" result="lines"/>
+      <feComponentTransfer in="g0" result="gb"><feFuncR type="linear" slope="2.2" intercept="-.24"/><feFuncG type="linear" slope="2.2" intercept="-.24"/><feFuncB type="linear" slope="2.2" intercept="-.24"/></feComponentTransfer>
+      <feColorMatrix in="gb" type="matrix" values="0 0 0 0 {{ rgb[0] }}  0 0 0 0 {{ rgb[1] }}  0 0 0 0 {{ rgb[2] }}  .045 .045 .045 0 0" result="body"/>
+      <feMerge><feMergeNode in="body"/><feMergeNode in="lines"/></feMerge>
+    </filter>
+    {% endfor %}
+    {# Lines only, with the faint texture dropped: for the page background, where the render's own
+       dark backdrop must never show as a box. #}
+    <filter id="schem-line" x="0" y="0" width="100%" height="100%" color-interpolation-filters="sRGB">
+      <feColorMatrix in="SourceGraphic" type="saturate" values="0" result="g0"/>
+      <feGaussianBlur in="g0" stdDeviation=".9" result="g"/>
+      <feConvolveMatrix in="g" order="3" kernelMatrix="-1 0 1 -2 0 2 -1 0 1" preserveAlpha="true" result="x1"/>
+      <feConvolveMatrix in="g" order="3" kernelMatrix="1 0 -1 2 0 -2 1 0 -1" preserveAlpha="true" result="x2"/>
+      <feConvolveMatrix in="g" order="3" kernelMatrix="-1 -2 -1 0 0 0 1 2 1" preserveAlpha="true" result="y1"/>
+      <feConvolveMatrix in="g" order="3" kernelMatrix="1 2 1 0 0 0 -1 -2 -1" preserveAlpha="true" result="y2"/>
+      <feComposite in="x1" in2="x2" operator="arithmetic" k2="1" k3="1" result="x"/>
+      <feComposite in="y1" in2="y2" operator="arithmetic" k2="1" k3="1" result="y"/>
+      <feComposite in="x" in2="y" operator="arithmetic" k2="1" k3="1" result="e"/>
+      <feComponentTransfer in="e" result="eb"><feFuncR type="linear" slope="3.6" intercept="-.22"/><feFuncG type="linear" slope="3.6" intercept="-.22"/><feFuncB type="linear" slope="3.6" intercept="-.22"/></feComponentTransfer>
+      <feColorMatrix in="eb" type="matrix" values="0 0 0 0 .86  0 0 0 0 .93  0 0 0 0 1  .33 .33 .33 0 0"/>
+    </filter>
+  </defs>
+</svg>
+{%- endmacro %}
+
+{% macro schematic(type_id, name='', tone='blue', size=512, label=True) -%}
+<figure class="schem schem-{{ tone }}">
+  <svg viewBox="0 0 512 512" role="img" aria-label="{{ name or 'Ship' }} schematic">
+    <image href="/img/types/{{ type_id }}/render?size={{ size }}" width="512" height="512" filter="url(#schem-{{ tone }})" preserveAspectRatio="xMidYMid meet"/>
+  </svg>
+  {% if label %}<figcaption><span class="schem-conf">CONFIDENTIAL - CHERRY DEFENCE</span>{% if name %}<span class="schem-name">{{ name }}</span>{% endif %}</figcaption>{% endif %}
+</figure>
+{%- endmacro %}

@@ -40,8 +40,58 @@ def test_planets_show_what_each_colony_is_doing(client, db):
     body = html[html.index('id="live"'):html.index("</main>")] if "</main>" in html else html[html.index('id="live"'):]
     assert "title=" not in body
     from app.services import pi
+    assert pi.record_samples(db, now) == 6 and pi.record_samples(db, now) == 0      # once per 25 minutes
+    from app.models import PiSample
+    snap = json.loads(db.query(PiSample).filter_by(planet_id=3).first().data)
+    assert snap["full"] and snap["storage"]["100"] == 1_200_000 and snap["extractors"][0][2] == 102
     t = pi.totals(pi.colonies(db, now))
     assert t["colonies"] == 6 and t["stopped"] == 1 and t["soon"] == 2 and t["idle"] == 1 and t["full"] == 1
     for name, url in (("planets", "/industry/pi"), ("jobs", "/industry/jobs"), ("slots", "/industry/slots"), ("market", "/industry/market"), ("wallet", "/wallet")):
         r = client.get(url)
         assert r.status_code == 200, (name, r.status_code)
+
+
+def test_factories_are_grouped_by_schematic_and_names_are_fetched(db, monkeypatch):
+    import asyncio
+    from app.services import pi
+    db.add(PiColony(character_id=1, planet_id=9, planet_type="gas", solar_system_id=1, upgrade_level=5, num_pins=3,
+                    pins=json.dumps([{"pin_id": i, "type_id": 5, "schematic_id": 124} for i in range(3)] +
+                                    [{"pin_id": 9, "type_id": 5, "schematic_id": 66}])))
+    db.commit()
+    assert pi.missing_schematics(db) == {66, 124}
+    got = []
+
+    async def fake_get(path, **_kw):
+        got.append(path)
+        return {"schematic_name": {"/universe/schematics/124": "Oxygen", "/universe/schematics/66": "Coolant"}[path], "cycle_time": 3600}
+    monkeypatch.setattr(pi.esi, "get", fake_get)
+    asyncio.run(pi.resolve_schematics(db, pi.missing_schematics(db)))
+    assert not pi.missing_schematics(db) and len(got) == 2
+    col = pi.colonies(db, utcnow())[1][0]
+    assert [(g["name"], g["n"]) for g in col["fac_groups"]] == [("Coolant", 1), ("Oxygen", 3)]
+
+
+def test_real_output_comes_from_storage_changes_between_snapshots(db):
+    from app.models import PiSample
+    from app.services import pi
+    t0 = utcnow().replace(day=1, hour=0, minute=0, second=0, microsecond=0) + timedelta(days=2)
+    iso = lambda d: (t0 + d).strftime("%Y-%m-%dT%H:%M:%SZ")
+    ext = [[iso(timedelta(0)), iso(timedelta(hours=10)), 2268, 5000, 1800]]
+    facs = {"3683": [4, 4, 2, 3600]}                         # four P2 factories (Oxygen), all running
+    price = {"3683": 500.0}
+    snaps = [  # hour, Oxygen in storage, full
+        (0, 1000, False), (5, 1800, False), (10, 2600, True),   # +800, +800 made; full from hour 10
+        (15, 400, False),                                        # -2200: hauled to the skyhook
+        (20, 900, False)]                                        # +500; extractor expired at 10 → stopped
+    for h, amt, full in snaps:
+        db.add(PiSample(character_id=1, planet_id=9, taken_at=t0 + timedelta(hours=h),
+                        data=json.dumps({"storage": {"3683": amt}, "full": full, "factories": facs,
+                                         "extractors": ext, "price": price})))
+    db.commit()
+    led = pi.ledger(db, now=t0 + timedelta(hours=20))
+    p = led["planets"][(1, 9)]
+    assert p["made"] == (800 + 800 + 500) * 500 and p["hauled"] == 2200 * 500
+    assert p["full_h"] == 5 and p["down_h"] == 10                 # full 10→15; stopped from 10 on
+    assert p["isk_h"] == 4 * 5 * 500                              # four running P2 factories now
+    m = led["months"][t0.strftime("%Y-%m")]
+    assert m["made"] == p["made"] and led["this_month"] == p["made"]

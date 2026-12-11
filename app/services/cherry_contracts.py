@@ -106,8 +106,8 @@ def _n(d):
 
 
 def refresh_relevance(db: Session) -> None:
-    """A contract counts only when everything in it is a blueprint copy: flagged as a copy by ESI and
-    really a blueprint in the SDE (a stack of ships is never one)."""
+    """A contract counts only when everything in it is a blueprint copy: really a blueprint in the
+    SDE (a stack of ships is never one), and flagged as a copy by ESI or not flagged at all."""
     from app.services.cherry import type_names
     rows = list(db.scalars(select(CherryContract)))
     if not rows:
@@ -121,6 +121,12 @@ def refresh_relevance(db: Session) -> None:
             if c.relevant != ok:
                 c.relevant = ok
             continue
+        for i in c.items:
+            # ESI's contract items carry no copy flag for these (every one of Aldois's hand-outs
+            # arrived as a plain item), so a blueprint with no flag at all is taken as a copy:
+            # copies are what the library hands out. One ESI did flag as an original stays one.
+            if i.kind == "item" and str(names.get(i.type_id, "")).endswith("Blueprint"):
+                i.kind = "bpc"
         ok = bool(c.items) and all(i.kind == "bpc" and str(names.get(i.type_id, "")).endswith("Blueprint") for i in c.items)
         if c.relevant != ok:
             c.relevant = ok
@@ -225,6 +231,50 @@ def history(db: Session) -> list[dict]:
              "delta": r.delta, "before": r.before, "after": r.after} for r in rows]
 
 
+def history_by_contract(db: Session) -> list[dict]:
+    """The history as the page shows it: one entry per contract (a return is its own entry),
+    newest first, with who it went to. [{contract, at, delta, returned, to, by, order,
+    lines: [{type_id, name, delta, before, after}]}]. `to` is who it was made out to (a character
+    or a corporation), `by` who accepted it when that is someone else, `order` the Orchard order
+    it filled ({id, name, contract_to})."""
+    from app.models import OrchardOrder
+    from app.services.cherry import type_names
+    cutoff = utcnow() - timedelta(days=HISTORY_DAYS)
+    rows = list(db.scalars(select(CherryHistory).where(CherryHistory.at >= cutoff).order_by(CherryHistory.at.desc(), CherryHistory.id.desc())))
+    names = type_names(db, {r.type_id for r in rows})
+    cs = {c.contract_id: c for c in db.scalars(select(CherryContract).where(CherryContract.contract_id.in_({r.contract_id for r in rows} or {0})))}
+    who = _names(db, {x for c in cs.values() for x in (c.acceptor_id, c.assignee_id)})
+    orders = {o.contract_id: o for o in db.scalars(select(OrchardOrder).where(OrchardOrder.contract_id.in_(set(cs) or {0})))}
+    out: dict[tuple, dict] = {}
+    for r in rows:
+        key = (r.contract_id, r.delta > 0)
+        g = out.get(key)
+        if g is None:
+            c, o = cs.get(r.contract_id), orders.get(r.contract_id)
+            to = who.get(c.assignee_id) if c is not None and c.assignee_id else None
+            by = who.get(c.acceptor_id) if c is not None and c.acceptor_id else None
+            g = out[key] = {"contract": r.contract_id, "at": r.at, "delta": 0, "returned": r.delta > 0,
+                            "to": to or by or ("Anyone" if c is not None and c.availability == "public" else "—"),
+                            "by": by if by and to and by != to else None,
+                            "status": LABEL.get(c.status, c.status) if c is not None else "",
+                            "order": {"id": o.id, "name": o.name, "contract_to": o.contract_to} if o is not None else None,
+                            "lines": []}
+        g["delta"] += r.delta
+        g["lines"].append({"type_id": r.type_id, "name": _nice(names.get(r.type_id, r.type_id)), "delta": r.delta,
+                           "before": r.before, "after": r.after})
+    for g in out.values():                                   # the same blueprint twice in a contract: one line
+        merged: dict[int, dict] = {}
+        for ln in reversed(g["lines"]):                      # oldest first, so before/after run in order
+            m = merged.get(ln["type_id"])
+            if m is None:
+                merged[ln["type_id"]] = dict(ln)
+            else:
+                m["delta"] += ln["delta"]
+                m["after"] = ln["after"]
+        g["lines"] = sorted(merged.values(), key=lambda x: x["name"])
+    return list(out.values())
+
+
 def record_history(db: Session) -> int:
     """Write a line for each contract that has newly taken copies off the stock (or given them back),
     with the total before and after. Contracts older than a container's last paste are already in
@@ -291,17 +341,88 @@ def _bpc_only(c: CherryContract) -> bool:
     return bool(c.items) and all(i.kind == "bpc" for i in c.items)
 
 
+async def _from_corp() -> int:
+    """Contracts the tracked character made to your corporation (copies handed to yourself,
+    say) are also in the corp's own contract list: take them from there, reading their items
+    with the corp's login, so they count even without the character's contracts allowed."""
+    from app.models import Contract, ContractItem
+    from app.services import bulk, corps
+    with session_scope() as db:
+        char, home = tracked(db), corps.home_corp(db)
+        if char is None or home is None or not home.sync_character_id:
+            return 0
+        start = since(db)
+        known = set(db.scalars(select(CherryContract.contract_id)))
+        rows = [c for c in db.scalars(select(Contract).where(
+            Contract.corporation_id == home.corporation_id, Contract.type == "item_exchange",
+            Contract.issuer_id == char.character_id)) if c.contract_id not in known and _n(c.date_issued) >= start]
+        if not rows:
+            return 0
+        need = [c.contract_id for c in rows if not c.items]
+        corp_id, who = home.corporation_id, home.sync_character_id
+        try:
+            token = await esi.access_token(db, who) if need else None
+            db.commit()
+        except (esi.EsiError, esi.NoValidToken):
+            token = None
+    fetched: dict[int, list[dict]] = {}
+    for cid in need if token else []:
+        try:
+            fetched[cid] = await esi.get(f"/corporations/{corp_id}/contracts/{cid}/items", token=token) or []
+        except esi.EsiError as e:
+            log.info("Cherry: corp contract %s items unavailable: %s", cid, e)
+    n = 0
+    with session_scope() as db:
+        for cid, items in fetched.items():
+            bulk.store_items(db, cid, items)
+        db.flush()
+        for c in db.scalars(select(Contract).where(Contract.contract_id.in_([r.contract_id for r in rows]))):
+            if not c.items or db.get(CherryContract, c.contract_id) is not None:
+                continue
+            row = CherryContract(contract_id=c.contract_id, date_issued=c.date_issued, status=c.status or "outstanding",
+                                 title=(c.title or "")[:200], price=float(c.price_isk or 0), acceptor_id=c.acceptor_id,
+                                 assignee_id=c.assignee_id, availability="corporation", date_completed=c.date_completed)
+            row.items = [CherryContractItem(type_id=i.type_id, quantity=i.quantity, kind="bpc" if i.is_bpc else "item")
+                         for i in c.items if i.is_included]
+            row.relevant = _bpc_only(row)
+            db.add(row)
+            n += 1
+        for row in db.scalars(select(CherryContract).where(CherryContract.availability == "corporation")):
+            c = db.get(Contract, row.contract_id)                   # keep the status up to date
+            if c is not None:
+                row.status, row.acceptor_id, row.date_completed = c.status or row.status, c.acceptor_id, c.date_completed
+        db.commit()
+    return n
+
+
 async def sync_contracts() -> None:
     from app.esi import resolver
+    try:
+        await _from_corp()
+    except Exception as e:  # noqa: BLE001 — the personal list below still counts
+        log.info("Cherry: corp contracts skipped: %s", e)
     with session_scope() as db:
         char = tracked(db)
         if char is None or not has_scope(db, char):
+            n = record_history(db)
+            if char is not None:
+                _say(db, f"{char.name}'s own contracts aren't allowed yet: only ones to the corporation count"
+                         + (f" · {n} stock changes logged" if n else ""))
+            db.commit()
             return
         cid = char.character_id
         try:
             token = await esi.access_token(db, cid)
             res = await esi.get_cached_paged(db, f"cherry:contracts:{cid}", f"/characters/{cid}/contracts", token=token)
             if res.not_modified:
+                # His own list hasn't changed, but a contract taken from the corp's list just now
+                # (or one whose status moved there) still has to reach the history.
+                n = record_history(db)
+                refresh_relevance(db)
+                if n:
+                    shown = sum(1 for c in db.scalars(select(CherryContract)) if c.relevant and _n(c.date_issued) >= since(db))
+                    _say(db, f"{shown} blueprint-copy contracts read, {n} stock changes logged")
+                db.commit()
                 return
             start = since(db).replace(tzinfo=timezone.utc)
             mine = [c for c in res.data if c.get("type") == "item_exchange" and c.get("issuer_id") == cid
@@ -348,6 +469,11 @@ async def sync_contracts() -> None:
         db.flush()
         n = record_history(db)
         refresh_relevance(db)
+        try:
+            from app.services import orchard
+            orchard.auto_fill(db)              # a contract matching a corp mate's order fills it
+        except Exception as e:  # noqa: BLE001 — never stops the stock sync
+            log.info("Orchard auto-fill skipped: %s", e)
         shown = sum(1 for c in db.scalars(select(CherryContract)) if c.relevant and _n(c.date_issued) >= since(db))
         _say(db, f"{shown} blueprint-copy contracts read" + (f", {n} stock changes logged" if n else ""))
 

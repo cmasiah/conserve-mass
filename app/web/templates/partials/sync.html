@@ -33,7 +33,10 @@
       {% for f in shown %}
         <span class="sync-feed">
           <span class="sync-name">{{ f.label }} <span class="muted small">· checked {{ f.every_text }}</span>
-            {%- if f.errors %} <span class="pill bad small wb" data-tip="{{ f.errors[0] }}">error</span>{% endif %}</span>
+            {%- if f.errors %} <span class="pill {{ 'warn' if f.errors_access_only else 'bad' }} small">{{ f.errors | length }} error{{ 's' if f.errors | length != 1 }}</span>{% endif %}</span>
+          {#- The error text itself, in the card (a hover inside a hover card can't be reached). -#}
+          {% for e in f.errors | unique | list %}{% if loop.index <= 2 %}<span class="sync-line sync-err small">{{ e[:140] }}</span>{% endif %}{% endfor %}
+          {% if f.errors | unique | list | length > 2 %}<span class="sync-line muted small">+{{ (f.errors | unique | list | length) - 2 }} more on the System page</span>{% endif %}
           {% set same = f.next_run and f.cached_until and ((f.next_run.timestamp() - f.cached_until.timestamp()) | abs) < 120 %}
           {% if same %}{{ countdown("Next check · ESI has new data", f.next_start, f.next_run, now) }}
           {% else %}

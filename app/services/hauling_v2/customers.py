@@ -34,11 +34,13 @@ DEFAULT_CHERRY = ["Cherry Defence Systems"]
 DEFAULT_BLOCK_MESSAGE = "Quotes aren't available for this account."
 REPLIES_KEY = "hv2:bot_replies"            # {which: text}: the bot's wording when it gives no quote
 REPLY_LABELS = (("unlinked", "Not logged in yet"), ("outside", "Not in an alliance served"), ("closed", "Quotes closed to others"),
-                ("jammed", "Pickup or drop in a jammed system (use {system} and {why})"))
+                ("jammed", "Pickup or drop in a jammed system (use {system} and {why})"),
+                ("paused", "Login turned off (new people)"))
 DEFAULT_REPLIES = {"unlinked": "Log in with your EVE character first using /login, then ask again.",
                    "outside": "This service is for alliance members.", "closed": "Not authorized.",
                    "jammed": "No cyno can be lit in {system} right now ({why}), so we can't pick up or deliver there. "
-                             "Pick another system, or ask again once it clears."}
+                             "Pick another system, or ask again once it clears.",
+                   "paused": "We're not taking on new customers right now."}
 
 
 def _json(db: Session, key: str, default):
@@ -144,6 +146,10 @@ class Profile:
     in_alliance: bool | None = None          # None = not looked up yet
     quotes_blocked: bool = False
     block_message: str | None = None
+    corp_id: int | None = None
+    corp_name: str | None = None
+    auto_tier: str = TIER_OUTSIDE            # what it would be with no tier set on its group
+    chosen_tier: str = ""                    # the tier set on its group ('' = automatic)
 
     @property
     def key(self) -> tuple[str, int]:
@@ -169,14 +175,13 @@ def profile_of(db: Session, c: Contract, legacy_allowed: set[str] | None = None)
     corp_name = cust.corporation_name if cust is not None else None
     group = group_of(db, kind, entity_id, corp_id)
     member = in_alliance(db, corp_id)
-    if group is not None and group.tier:
-        tier = group.tier
-    elif is_cherry(db, corp_id, corp_name) or (group is not None and _group_is_cherry(db, group)):
-        tier = TIER_CHERRY
+    if is_cherry(db, corp_id, corp_name) or (group is not None and _group_is_cherry(db, group)):
+        auto = TIER_CHERRY
     elif member:
-        tier = TIER_INITIATIVE
+        auto = TIER_INITIATIVE
     else:
-        tier = TIER_OUTSIDE
+        auto = TIER_OUTSIDE
+    tier = group.tier if group is not None and group.tier else auto
     trusted = bool(group and group.trusted)
     if not trusted and legacy_allowed:
         from app.services.bulk import is_authorized
@@ -186,7 +191,8 @@ def profile_of(db: Session, c: Contract, legacy_allowed: set[str] | None = None)
                    group.display_name if group else None, tier, trusted,
                    float(group.discount or 0.0) if group else 0.0,
                    bool(group and group.upfront_tolerant), member, blocked,
-                   (group.block_message or default_block_message(db)) if blocked else None)
+                   (group.block_message or default_block_message(db)) if blocked else None,
+                   corp_id, corp_name, auto, (group.tier or "") if group is not None else "")
 
 
 def _group_is_cherry(db: Session, group: HaulCustomerGroup) -> bool:
@@ -204,6 +210,29 @@ def _group_is_cherry(db: Session, group: HaulCustomerGroup) -> bool:
 
 
 # ------------------------------------------------------------------ groups
+
+def set_rates(db: Session, c: Contract, *, tier: str | None = None, trusted: bool | None = None) -> HaulCustomerGroup:
+    """From a job's card: how this sender is priced (tier, '' = automatic) and whether their
+    bulk contracts come in by themselves. Saved on their customer group; a sender without one
+    gets one, holding their corporation (so every character in it is covered) or, without a
+    known corporation, the character."""
+    kind, entity_id, name = sender_of(c)
+    cust = c.customer
+    corp_id = c.issuer_corp_id or (cust.corporation_id if cust is not None else None)
+    group = group_of(db, kind, entity_id, corp_id)
+    if group is None:
+        group = create_group(db)
+        if kind == "character" and corp_id:
+            link(db, group, "corporation", corp_id, cust.corporation_name if cust is not None else None)
+        else:
+            link(db, group, kind, entity_id, name)
+    if tier is not None:
+        group.tier = tier or None
+    if trusted is not None:
+        group.trusted = trusted
+    db.flush()
+    return group
+
 
 class LinkError(ValueError):
     pass
@@ -276,7 +305,7 @@ def trust_sender(db: Session, c: Contract) -> HaulCustomerGroup:
 
 def set_group_block(db: Session, group: HaulCustomerGroup, blocked: bool, message: str | None = None) -> None:
     group.quotes_blocked = blocked
-    group.block_message = (message or "").strip() or None
+    group.block_message = ((message or "").strip() or None) if blocked else None
     db.flush()
 
 
@@ -290,7 +319,7 @@ def set_discord_block(db: Session, discord_user_id: int, blocked: bool, message:
     if discord_name:
         row.discord_name = discord_name[:64]
     row.quotes_blocked = blocked
-    row.block_message = (message or "").strip() or None
+    row.block_message = ((message or "").strip() or None) if blocked else None    # lifted: its message goes too
     db.flush()
     return row
 

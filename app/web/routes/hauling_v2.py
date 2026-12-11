@@ -6,7 +6,7 @@ import json
 from urllib.parse import urlencode
 
 from fastapi import APIRouter, Depends, Form, HTTPException, Request
-from fastapi.responses import RedirectResponse
+from fastapi.responses import JSONResponse, RedirectResponse
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
@@ -22,7 +22,7 @@ from app.web.templating import flash, render
 
 router = APIRouter(prefix="/hauling-v2", dependencies=[Depends(require_user)])
 
-HULL_PRESETS = (("auto", "Auto fleet"), ("1", "One hull"), ("2", "Two hulls"))
+HULL_PRESETS = (("auto", "Auto"), ("1", "One"), ("2", "Two"), ("3", "Three"))
 SIM_KINDS = (("courier", "Courier"), ("bulk", "Bulk"), ("items", "From items"), ("old", "Old job"))
 LEDGER_SHOWS = (("jobs", "Jobs"), ("quotes", "Quotes"), ("all", "All"))
 TIERS = ((pricing.TIER_INITIATIVE, "Initiative"), (pricing.TIER_CHERRY, "Cherry"), (pricing.TIER_OUTSIDE, "Outside"))
@@ -143,7 +143,9 @@ def _page_ctx(db: Session, request: Request) -> tuple:
         from app.services import freight
         ctx["systems"] = freight.fountain_names(db, limit=500)          # offered as you type
     ctx.update(settings=s, hms=_hms, pct=_pct, short=_short, hull_presets=HULL_PRESETS, sim_kinds=SIM_KINDS, tiers=TIERS,
-               map=board.map_payload(db, steps, pilots, stand_in, s), stand_in=stand_in,
+               map=board.map_payload(db, steps, pilots, stand_in, s,
+                                     local=board.local_jobs(db) if ctx.get("mode") != "quote" else None),
+               stand_in=stand_in,
                path=str(request.url.path) + (f"?{request.url.query}" if request.url.query else ""))
     return ctx, pilots, stand_in, s
 
@@ -173,6 +175,35 @@ def card_partial(request: Request, key: str = "", db: Session = Depends(get_db))
                   back=request.query_params.get("back") or "/hauling-v2")
 
 
+@router.post("/rates")
+async def rates(request: Request, db: Session = Depends(get_db)):
+    """From a card or a job page: how this customer is priced, and whether they're trusted.
+    Saved on their customer group (made on the spot if they have none). A card asks with
+    fetch and gets itself back, repriced."""
+    form = await request.form()
+    require_csrf(request, str(form.get("csrf", "")))
+    key = str(form.get("key", ""))
+    what, _, ident = key.partition(":")
+    c = None
+    if ident.isdigit():
+        if what == "job":
+            job = db.get(BulkJob, int(ident))
+            c = job.live[0] if job is not None and job.live else None
+        elif what in ("courier", "contract"):
+            c = db.get(Contract, int(ident))
+    if c is None:
+        raise HTTPException(404, "No such card")
+    tier = str(form.get("tier", ""))
+    group = customers.set_rates(db, c, tier=tier if tier in dict(TIERS) else None,
+                                trusted=form.get("trusted") == "1" if "trusted_set" in form else None)
+    db.commit()
+    if request.headers.get("x-requested-with") == "fetch":
+        return card_partial(request, key=key, db=db)
+    flash(request, f"{group.display_name} saved")
+    back = str(form.get("back") or "/hauling-v2")
+    return RedirectResponse(back if back.startswith("/") and not back.startswith("//") else "/hauling-v2", status_code=303)
+
+
 @router.get("/fuel")
 def fuel_partial(request: Request, db: Session = Depends(get_db)):
     """The Fuel panel: isotopes aboard each hull, the burn, and where the spare ones sit."""
@@ -186,7 +217,7 @@ def fuel_partial(request: Request, db: Session = Depends(get_db)):
 
 def _back(path: str) -> RedirectResponse:
     """Back to the Command Center as it was (never anywhere else)."""
-    ok = path.startswith("/hauling-v2") and "//" not in path and "\\" not in path
+    ok = (path.startswith("/hauling-v2") or path.startswith("/jump")) and "//" not in path and "\\" not in path
     return RedirectResponse(path if ok else "/hauling-v2", status_code=303)
 
 
@@ -477,7 +508,36 @@ def setup_page(request: Request, db: Session = Depends(get_db)):
                   tiers=setup.TIERS, names=setup.known_names(db), discord=setup.discord_users(db),
                   fleet=_fleet_rows(db, s), form=setup.pricing_form(s, _short(fuel.low_under(db))), quotes=setup.competitor_quotes(db),
                   lists=setup.lists(db), systems=_fountain(db), hms=_hms, short=_short, show_markup=customers.show_markup, low_under=fuel.low_under(db),
-                  link_ready=get_settings().link_ready, jp=_jump_setup(db))
+                  link_ready=get_settings().link_ready, login_paused=__import__("app.services.hauling_v2.linking", fromlist=["paused"]).paused(), jp=_jump_setup(db),
+                  freighters=_freighters(db))
+
+
+def _freighters(db: Session) -> dict:
+    from app.services.hauling_v2 import freighters
+    return {"owned": freighters.owned(db), "planned": freighters.planned(db), "hulls": list(freighters.HULLS)}
+
+
+@router.post("/setup/freighters/add")
+def freighter_add(request: Request, csrf: str = Form(""), hull: str = Form(""), skill: int = Form(4),
+                  t2: int = Form(3), ore: int = Form(0), db: Session = Depends(get_db)):
+    """A freighter you plan to have, counted in the single-system run plans."""
+    from app.services.hauling_v2 import freighters
+    require_csrf(request, csrf)
+    try:
+        freighters.add_planned(db, hull, skill, t2, ore)
+        db.commit()
+    except ValueError as e:
+        flash(request, str(e), "error")
+    return RedirectResponse("/hauling-v2/setup#freighters", status_code=303)
+
+
+@router.post("/setup/freighters/remove")
+def freighter_remove(request: Request, csrf: str = Form(""), index: int = Form(-1), db: Session = Depends(get_db)):
+    from app.services.hauling_v2 import freighters
+    require_csrf(request, csrf)
+    freighters.remove_planned(db, index)
+    db.commit()
+    return RedirectResponse("/hauling-v2/setup#freighters", status_code=303)
 
 
 def _jump_setup(db: Session) -> dict:
@@ -534,14 +594,18 @@ async def group_save(request: Request, gid: int, db: Session = Depends(get_db)):
     group = _group(db, gid)
     setup.save_group(db, group, form)
     db.commit()
+    if request.headers.get("x-autosave"):
+        return JSONResponse({"ok": True})
     flash(request, f"{group.display_name} saved")
     return _setup(f"g{gid}")
 
 
 @router.post("/setup/group/{gid}/link")
-def group_link(request: Request, gid: int, csrf: str = Form(""), name: str = Form(""), db: Session = Depends(get_db)):
+def group_link(request: Request, gid: int, csrf: str = Form(""), name: str = Form(""), link_name: str = Form(""),
+               db: Session = Depends(get_db)):
     """Link to…: attach a character or corporation to this customer (moving it if it was elsewhere)."""
     require_csrf(request, csrf)
+    name = name or link_name
     group = _group(db, gid)
     who = setup.resolve_name(db, name)
     if who is None:
@@ -561,6 +625,19 @@ def group_unlink(request: Request, csrf: str = Form(""), kind: str = Form(""), e
         db.commit()
         flash(request, "Detached")
     return _setup("customers")
+
+
+@router.post("/setup/login")
+def login_switch(request: Request, csrf: str = Form(""), on: int = Form(0), db: Session = Depends(get_db)):
+    """Turn login (onboarding new people through /login) off or back on."""
+    from app.models import Setting
+    from app.services.hauling_v2 import linking
+    require_csrf(request, csrf)
+    db.merge(Setting(key=linking.PAUSED_KEY, value="0" if on else "1"))
+    db.commit()
+    flash(request, "Login is on: new people can log in with /login" if on else
+          "Login is off: /login is closed, and anyone not logged in yet gets the 'Login turned off' reply")
+    return _setup("discord")
 
 
 @router.post("/setup/discord")

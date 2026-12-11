@@ -1,0 +1,27 @@
+{% extends "base.html" %}
+{% from "partials/schematic.html" import schematic, schematic_defs %}
+{% block title %}Schematics · {{ APP_NAME }}{% endblock %}
+{% block head %}<link rel="stylesheet" href="/static/css/invention-ore.css?v={{ ASSET_V }}">
+<link rel="stylesheet" href="/static/css/schematic.css?v={{ ASSET_V }}">{% endblock %}
+{% block content %}
+{{ schematic_defs() }}
+<div class="ore-hud">
+  <header class="ore-head">
+    <h1>Schematics</h1>
+    <span class="ore-sub">Capital and freight hulls</span>
+    <span style="flex:1"></span>
+    <nav class="ore-presets" aria-label="Tone">
+      <a class="ore-preset small" href="?tone=blue" aria-pressed="{{ 'true' if tone == 'blue' else 'false' }}">Blueprint</a>
+      <a class="ore-preset small" href="?tone=amber" aria-pressed="{{ 'true' if tone == 'amber' else 'false' }}">Amber</a>
+    </nav>
+  </header>
+  {% for group, ships in sections %}
+  <section class="schem-sec">
+    <h2>{{ group }}<span class="ore-tag">{{ ships | length }}</span></h2>
+    <div class="schem-grid">{% for t in ships %}{{ schematic(t.type_id, t.name, tone) }}{% endfor %}</div>
+  </section>
+  {% else %}
+  <div class="ore-panel"><span class="ore-empty">No hull data yet. Load the static data on the System page.</span></div>
+  {% endfor %}
+</div>
+{% endblock %}

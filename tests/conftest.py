@@ -32,3 +32,10 @@ def db():
     session.commit()
     yield session
     session.close()
+
+
+@pytest.fixture(autouse=True)
+def _no_downtime_pause(monkeypatch):
+    """ESI calls pause through daily downtime; tests run at any hour, so not here."""
+    from app.esi import client as esi_client
+    monkeypatch.setattr(esi_client, "DOWNTIME_PAUSE", False)

@@ -267,3 +267,22 @@ def test_routes_come_from_the_map_with_the_distances_the_estimate_needs(db):
     assert off.ly == pytest.approx(16.091) and off.hub_to_pickup_ly == pytest.approx(10.43)
     assert p.route_between(db, "AC2E-3", "Nowhere") is None
     assert p.saved_competitor_quotes(db)[p._rk("C-N4OD", "AC2E-3")] == 43_888_800     # the built-in quotes
+
+
+def test_cherry_bulk_between_home_and_a_hub_is_the_hub_price_per_load():
+    from app.services.hauling_v2 import pricing as pr
+    s = pr.DEFAULTS
+    home_hub = pr.Pickup(pr.Route("R3W-XU", "AC2E-3", 9.0), 600_000)            # two loads
+    q = pr.bulk_quote([home_hub], 40_000_000, tier=pr.TIER_CHERRY, discount=0.2, s=s)
+    assert q.rule == pr.RULE_HUB and len(q.loads) == 2 and q.price == 2 * 25_000_000 and q.discount == 0
+    # hub to hub (the triangle) keeps the formula, Cherry or not
+    tri = pr.bulk_quote([pr.Pickup(pr.Route("R3W-XU", "C-N4OD", 9.0), 300_000)], 40_000_000, tier=pr.TIER_CHERRY, s=s)
+    assert tri.rule in (pr.RULE_BULK, pr.RULE_FLOOR) and not any(ld["hub"] for ld in tri.loads)
+    # not Cherry: the formula, even home <-> hub
+    other = pr.bulk_quote([home_hub], 40_000_000, tier=pr.TIER_INITIATIVE, s=s)
+    assert other.rule != pr.RULE_HUB
+    # mixed: the hub loads fixed, the rest by formula with handling
+    mix = pr.bulk_quote([home_hub, pr.Pickup(pr.Route("6F-H3W", "C-N4OD", 9.0), 100_000)], 1, tier=pr.TIER_CHERRY, s=s)
+    formula = [ld for ld in mix.loads if not ld["hub"]]
+    assert mix.target == 50_000_000 + formula[0]["price"] * (1 + s.bulk_handling)
+    assert pr.explain(q)["rows"][0]["label"] == "Hub price"

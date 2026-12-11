@@ -1,0 +1,10 @@
+<header class="or-top">
+  <a class="or-brand" href="/"><img src="/static/orchard/logo.png" alt="" width="96" height="48"><span>Cherry Orchard</span></a>
+  <nav class="or-nav"><a href="/" class="{{ 'on' if here == 'shop' }}">Catalog</a><a href="/orders" class="{{ 'on' if here == 'orders' }}">Order history</a>{% if role in ('officer', 'admin') %}<a href="/stock" class="{{ 'on' if here == 'stock' }}">Stock</a>{% endif %}</nav>
+  {% include "partials/beta_badge.html" %}
+  <span class="or-who">{{ me.name }}{% if role != 'member' %} <i class="or-role">{{ role }}</i>{% endif %}</span>
+  <form method="post" action="/logout"><input type="hidden" name="csrf" value="{{ csrf }}"><button type="submit" class="or-btn or-quiet">Log out</button></form>
+  {% if here == 'shop' %}<button type="button" class="or-cartbtn" id="or-cart-open" aria-label="Cart">
+    <svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true"><path d="M3 4h2.2l2.3 10.5h9.8L19.5 7H7" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="square"/><rect x="8" y="17.5" width="2.6" height="2.6" fill="currentColor"/><rect x="15" y="17.5" width="2.6" height="2.6" fill="currentColor"/></svg>
+    <b id="or-cart-n" hidden>0</b></button>{% endif %}
+</header>

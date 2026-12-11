@@ -1,0 +1,329 @@
+"""The Orchard, served alone on its own port: the corp-facing Cherry Orchard and nothing else.
+A tunnel pointed at this port can reach the sign-in, the catalog, the cart, a member's own
+orders and the files those pages need; no other part of the app exists here."""
+import logging
+import secrets
+from pathlib import Path
+
+from fastapi import Depends, FastAPI, Request
+from fastapi.responses import FileResponse, JSONResponse, PlainTextResponse, RedirectResponse, Response
+from fastapi.staticfiles import StaticFiles
+from sqlalchemy.orm import Session
+from starlette.middleware.sessions import SessionMiddleware
+
+from app.config import get_settings
+from app.db import get_db, session_scope, utcnow
+from app.models import OrchardMember
+from app.services import imgcache
+from app.services import orchard as svc
+from app.web.templating import csrf_token, templates
+
+log = logging.getLogger(__name__)
+settings = get_settings()
+STATIC = Path(__file__).parent / "web" / "static"
+
+app = FastAPI(title="Cherry Orchard", docs_url=None, redoc_url=None, openapi_url=None)
+app.add_middleware(SessionMiddleware, secret_key=settings.session_secret or secrets.token_urlsafe(48),
+                   session_cookie="orchard_session", max_age=60 * 60 * 24 * 14, same_site="lax",
+                   https_only=settings.orchard_base_url.startswith("https://"))
+# Only what the pages use: their own folder, the fonts and the shared look.
+app.mount("/static/orchard", StaticFiles(directory=STATIC / "orchard"), name="orchard-static")
+app.mount("/static/fonts", StaticFiles(directory=STATIC / "fonts"), name="fonts")
+
+
+# The few files of the main app that the officers' Stock page uses; nothing else is served.
+SHARED = {"app.css", "dock.css", "dock.js", "cherry-dock.js", "tables.js", "pager.js", "tips.js", "ui.js",
+          "css/invention-ore.css", "css/cherry-ore.css"}
+
+
+@app.get("/static/{name:path}")
+def shared_static(name: str):
+    if name not in SHARED:
+        return Response(status_code=404)
+    path = STATIC / name
+    kind = "text/css" if name.endswith(".css") else "application/javascript"
+    return FileResponse(path, media_type=kind, headers={"Cache-Control": "public, max-age=86400"})
+
+
+@app.middleware("http")
+async def _headers(request: Request, call_next):
+    resp = await call_next(request)
+    resp.headers["X-Frame-Options"] = "DENY"
+    resp.headers["X-Content-Type-Options"] = "nosniff"
+    resp.headers["Referrer-Policy"] = "same-origin"
+    return resp
+
+
+def _page(request: Request, name: str, **ctx):
+    ctx["csrf"] = csrf_token(request)
+    ctx["flash"] = request.session.pop("flash", None)
+    return templates.TemplateResponse(request, name, ctx)
+
+
+class _Out(Exception):
+    pass
+
+
+@app.exception_handler(_Out)
+async def _to_login(request: Request, _exc: _Out):
+    if request.method != "GET" or request.url.path.startswith("/img/"):
+        return JSONResponse({"error": "Sign in again."}, status_code=401)
+    return RedirectResponse("/login", status_code=303)
+
+
+async def member(request: Request, db: Session = Depends(get_db)) -> OrchardMember:
+    """The signed-in corp mate. Corp membership is confirmed again every hour: someone who
+    left the corp is signed out (if EVE can't be asked right now, they stay in until it can)."""
+    who = request.session.get("member")
+    m = db.get(OrchardMember, int(who["id"])) if who else None
+    if m is None:
+        request.session.pop("member", None)
+        raise _Out()
+    if utcnow() - m.checked_at > svc.RECHECK:
+        corp = await svc.corp_now(m.character_id)
+        if corp is not None:
+            if corp != svc.home_corp_id(db):
+                request.session.clear()
+                request.session["flash"] = "That character is no longer in the corporation."
+                db.delete(m)
+                db.commit()
+                raise _Out()
+            m.checked_at = utcnow()
+            db.commit()
+    return m
+
+
+@app.get("/healthz")
+def healthz():
+    return {"ok": True}
+
+
+@app.get("/login")
+def login(request: Request):
+    if request.session.get("member"):
+        return RedirectResponse("/", status_code=303)
+    return _page(request, "orchard_login.html", ready=settings.orchard_ready)
+
+
+@app.get("/auth/start")
+def start(request: Request):
+    if not settings.orchard_ready:
+        return RedirectResponse("/login", status_code=303)
+    state = secrets.token_urlsafe(24)
+    request.session["oauth_state"] = state
+    return RedirectResponse(svc.authorize_url(state), status_code=303)
+
+
+@app.get("/auth/callback")
+async def callback(request: Request, code: str = "", state: str = ""):
+    expected = request.session.pop("oauth_state", None)
+
+    def fail(msg: str):
+        request.session["flash"] = msg
+        return RedirectResponse("/login", status_code=303)
+    if not code or not state or state != expected:
+        return fail("That sign-in expired. Try again.")
+    try:
+        cid, name = await svc.who_signed_in(code)
+    except svc.OrchardError as e:
+        log.warning("Orchard sign-in failed: %s", e)
+        return fail("EVE sign-in didn't work. Try again.")
+    corp = await svc.corp_now(cid)
+    with session_scope() as db:
+        home = svc.home_corp_id(db)
+        if corp is None or home is None or corp != home:
+            log.info("Orchard: %s (%s) is not in the corporation", name, cid)
+            return fail(f"{name} is not a member of the corporation.")
+        svc.remember(db, cid, name, corp)
+        db.commit()
+    request.session["member"] = {"id": cid, "name": name}
+    return RedirectResponse("/", status_code=303)
+
+
+@app.post("/logout")
+async def logout(request: Request):
+    form = await request.form()
+    if form.get("csrf") == request.session.get("csrf"):
+        request.session.clear()
+    return RedirectResponse("/login", status_code=303)
+
+
+@app.get("/")
+def shop(request: Request, m: OrchardMember = Depends(member), db: Session = Depends(get_db)):
+    items = svc.catalog(db, shop=True)
+    stock = svc.can(db, m, "stock")
+    imgcache.prewarm([("types", it["icon"], it["variant"]) for it in items])
+    return _page(request, "orchard.html", me=m, role=svc.role_of(db, m), items=items, presets=svc.PRESETS,
+                 stock=stock, orders=svc.orders_of(db, m.character_id, 5))
+
+
+@app.get("/orders")
+def orders(request: Request, status: str = "", m: OrchardMember = Depends(member), db: Session = Depends(get_db)):
+    """Order history: everything they ordered, by status."""
+    status = status if status in svc.STATUSES else ""
+    return _page(request, "orchard_orders.html", me=m, role=svc.role_of(db, m), status=status,
+                 orders=svc.history(db, m.character_id, status), counts=svc.counts_of(db, m.character_id),
+                 statuses=svc.STATUSES)
+
+
+@app.post("/orders/hide")
+async def orders_hide(request: Request, m: OrchardMember = Depends(member), db: Session = Depends(get_db)):
+    """Remove from my view: the ticked orders leave their Order History (not yours)."""
+    form = await request.form()
+    if not form.get("csrf") or form.get("csrf") != request.session.get("csrf"):
+        return RedirectResponse("/orders", status_code=303)
+    ids = [int(x) for x in form.getlist("id") if str(x).isdigit()]
+    svc.hide_orders(db, m.character_id, ids)
+    db.commit()
+    back = str(form.get("status", ""))
+    return RedirectResponse("/orders" + (f"?status={back}" if back in svc.STATUSES else ""), status_code=303)
+
+
+def _csrf_json(request: Request, data: dict) -> bool:
+    return bool(data.get("csrf")) and data.get("csrf") == request.session.get("csrf")
+
+
+@app.post("/bulk")
+async def bulk(request: Request, _m: OrchardMember = Depends(member), db: Session = Depends(get_db)):
+    data = await request.json()
+    if not _csrf_json(request, data):
+        return JSONResponse({"error": "Reload the page and try again."}, status_code=403)
+    lines, unknown = svc.parse_bulk(db, str(data.get("text") or "")[:20000])
+    return {"lines": lines, "unknown": unknown}
+
+
+@app.post("/order")
+async def order(request: Request, m: OrchardMember = Depends(member), db: Session = Depends(get_db)):
+    data = await request.json()
+    if not _csrf_json(request, data):
+        return JSONResponse({"error": "Reload the page and try again."}, status_code=403)
+    to = " ".join(str(data.get("contract_to") or "").split())[:100]
+    if to.lower() == m.name.lower():
+        to = ""                                    # themselves: the default anyway
+    to_id = await svc.corp_id_of(to) if to else None
+    try:
+        o = svc.place_order(db, m, list(data.get("lines") or []), str(data.get("note") or ""), to, to_id)
+    except svc.OrchardError as e:
+        return JSONResponse({"error": str(e)}, status_code=400)
+    db.commit()
+    return {"ok": True, "id": o.id}
+
+
+@app.get("/img/types/{type_id}/{variant}")
+async def image(type_id: int, variant: str, size: int = 64, _m: OrchardMember = Depends(member)):
+    if not imgcache.valid("types", type_id, variant, size):
+        return Response(status_code=404)
+    path = await imgcache.get("types", type_id, variant, size)
+    if path is None:
+        return Response(imgcache.PLACEHOLDER, media_type="image/svg+xml", headers={"Cache-Control": "private, max-age=60"})
+    return FileResponse(path, media_type="image/png" if path.suffix == ".png" else "image/jpeg",
+                        headers={"Cache-Control": "private, max-age=2592000, immutable"})
+
+
+# ------------------------------------------------------------------ officers: the stock as you see it
+
+def officer(request: Request, m: OrchardMember = Depends(member), db: Session = Depends(get_db)) -> OrchardMember:
+    if not svc.can(db, m, "officer"):
+        raise _NotHere()
+    return m
+
+
+class _NotHere(Exception):
+    pass
+
+
+@app.exception_handler(_NotHere)
+async def _not_here(request: Request, _exc: _NotHere):
+    if request.method != "GET":
+        return JSONResponse({"error": "Officers only."}, status_code=403)
+    return RedirectResponse("/", status_code=303)
+
+
+@app.get("/stock")
+def stock(request: Request, m: OrchardMember = Depends(officer), db: Session = Depends(get_db)):
+    """Large, Compact and Squish with the numbers, missing and low, what needs attention,
+    history, report and export: your Cherry page without containers, settings or switches."""
+    from app.web.routes.cherry import page_ctx
+    ctx = page_ctx(db, "overview", "")
+    return _page(request, "cherry.html", **ctx, shell="orchard_shell.html", root="/stock", admin=False,
+                 me=m, role=svc.role_of(db, m), requests=[])
+
+
+@app.get("/stock/report.txt", response_class=PlainTextResponse)
+def stock_report(_m: OrchardMember = Depends(officer), db: Session = Depends(get_db)):
+    from app.services import cherry
+    return cherry.report(db)
+
+
+@app.get("/stock/export.txt", response_class=PlainTextResponse)
+def stock_export(_m: OrchardMember = Depends(officer), db: Session = Depends(get_db)):
+    from app.services import cherry
+    return cherry.export_text(db)
+
+
+@app.get("/stock/contracts/{contract_id}")
+def stock_contract(request: Request, contract_id: int, _m: OrchardMember = Depends(officer), db: Session = Depends(get_db)):
+    from app.services import cherry_contracts as cc
+    d = cc.detail(db, contract_id)
+    if d is None:
+        return Response(status_code=404)
+    return _page(request, "cherry_contract.html", c=d, now=utcnow(), admin=False)
+
+
+@app.post("/stock/settings")
+async def stock_settings(request: Request, m: OrchardMember = Depends(officer), db: Session = Depends(get_db)):
+    """The Stock page's Settings pull-out: officers set the color numbers for parts and hulls
+    (the same ones your Cherry page uses). Nothing else of the settings is theirs to change."""
+    from starlette.datastructures import FormData
+    from app.services import cherry
+    form = await request.form()
+    if not form.get("csrf") or form.get("csrf") != request.session.get("csrf"):
+        return RedirectResponse("/stock", status_code=303)
+    before = cherry.thresholds(db)
+    cherry.save_settings(db, FormData([(k, v) for k, v in form.multi_items() if k.startswith("th_")]))
+    svc.log_thresholds(db, before, cherry.thresholds(db), m.name)
+    db.commit()
+    return RedirectResponse("/stock", status_code=303)
+
+
+@app.post("/stock/hide")
+async def stock_hide(request: Request, m: OrchardMember = Depends(officer), db: Session = Depends(get_db)):
+    """The eye: a category or one blueprint kept off the members' page (or shown again)."""
+    form = await request.form()
+    if not form.get("csrf") or form.get("csrf") != request.session.get("csrf"):
+        return JSONResponse({"ok": False, "error": "Reload the page and try again."}, status_code=403)
+    try:
+        hidden = svc.set_hidden(db, str(form.get("key", "")), form.get("hidden") == "1", m.name)
+    except ValueError:
+        return JSONResponse({"ok": False}, status_code=400)
+    db.commit()
+    return {"ok": True, "hidden": hidden}
+
+
+@app.post("/stock/mark-category")
+async def stock_mark_category(request: Request, m: OrchardMember = Depends(officer), db: Session = Depends(get_db)):
+    """⊘ on a category title: every blueprint in it unavailable (or available again)."""
+    form = await request.form()
+    if not form.get("csrf") or form.get("csrf") != request.session.get("csrf"):
+        return JSONResponse({"ok": False, "error": "Reload the page and try again."}, status_code=403)
+    off = form.get("unavailable") == "1"
+    try:
+        ids = svc.mark_category(db, str(form.get("cat", "")), off, m.name)
+    except ValueError:
+        return JSONResponse({"ok": False}, status_code=400)
+    db.commit()
+    return {"ok": True, "unavailable": off, "by": m.name, "ids": ids}
+
+
+@app.post("/stock/mark")
+async def stock_mark(request: Request, m: OrchardMember = Depends(officer), db: Session = Depends(get_db)):
+    """⊘: unavailable on the Orchard (or available again), logged with who."""
+    form = await request.form()
+    if not form.get("csrf") or form.get("csrf") != request.session.get("csrf"):
+        return JSONResponse({"ok": False, "error": "Reload the page and try again."}, status_code=403)
+    tid = str(form.get("type_id", ""))
+    if not tid.isdigit():
+        return JSONResponse({"ok": False}, status_code=400)
+    mk = svc.mark(db, int(tid), form.get("unavailable") == "1", m.name)
+    db.commit()
+    return {"ok": True, "unavailable": mk.unavailable, "by": mk.by_name}

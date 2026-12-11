@@ -57,10 +57,26 @@ def authorize_url(token: str) -> str:
                                                 "client_id": s.link_client_id, "scope": "", "state": token})
 
 
+PAUSED_KEY = "hv2:login_paused"        # set: login is switched off in Setup (no new people)
+
+
+def paused() -> bool:
+    from app.db import session_scope
+    from app.models import Setting
+    with session_scope() as db:
+        row = db.get(Setting, PAUSED_KEY)
+        return bool(row and row.value == "1")
+
+
+def ready() -> bool:
+    """Login is set up (LINK_* settings) and not switched off in Setup."""
+    return get_settings().link_ready and not paused()
+
+
 def login_url(discord_user_id: int, discord_name: str = "") -> str | None:
     """The address behind /login's button: EVE Online's own sign-in, with a signed 15-minute
     link riding along. None when linking isn't set up."""
-    if not get_settings().link_ready:
+    if not ready():
         return None
     return authorize_url(make_token(discord_user_id, discord_name))
 

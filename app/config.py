@@ -9,7 +9,7 @@ APP_NAME = "Conserve Mass Ops"
 # Set by hand only for a release (0.7.0, 0.8.0 ...). Beta builds number themselves from
 # it: each merge into beta is the next patch (0.7.1, 0.7.2 ...), worked out by CI and
 # baked into the image as APP_BUILD_VERSION.
-APP_VERSION = "0.10.0"
+APP_VERSION = "0.11.0"
 APP_VERSION = os.environ.get("APP_BUILD_VERSION", "").strip() or APP_VERSION
 
 
@@ -56,6 +56,13 @@ class Settings(BaseSettings):
     link_client_id: str = ""
     link_client_secret: str = ""
     link_base_url: str = ""
+    # Cherry Orchard for corp mates: a public page on its own port (only that page is served
+    # there), signed in to with a third EVE application with NO scopes. ORCHARD_BASE_URL is
+    # the public address (its callback is <address>/auth/callback). All empty = off.
+    orchard_client_id: str = ""
+    orchard_client_secret: str = ""
+    orchard_base_url: str = ""
+    orchard_port: int = 3001
     # Janice (janice.e-351.com): lets /freight_bulk take a pasted appraisal link. Needs a key from its developer; empty = off.
     janice_api_key: str = ""
     # New location lookups per sync (each unknown structure is one ESI call).
@@ -102,6 +109,16 @@ class Settings(BaseSettings):
     @property
     def sso_callback_url(self) -> str:
         return f"{self.base_url}/auth/callback"
+
+    @property
+    def orchard_ready(self) -> bool:
+        return bool(self.orchard_client_id and self.orchard_client_secret and self.orchard_base_url)
+
+    @property
+    def orchard_root(self) -> str:
+        from urllib.parse import urlparse
+        u = urlparse(self.orchard_base_url.strip())
+        return f"{u.scheme}://{u.netloc}" if u.scheme and u.netloc else self.orchard_base_url.strip().rstrip("/")
 
     @property
     def link_ready(self) -> bool:
