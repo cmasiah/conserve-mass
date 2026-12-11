@@ -1,7 +1,7 @@
-"""The Orchard: Cherry Orchard for corp mates. A shop-like page (catalogue, cart, orders) on
+"""The Orchard: Cherry Orchard for corp mates. A shop-like page (catalog, cart, orders) on
 its own port, signed in to with EVE SSO (no scopes), open only to the home corporation.
 
-Roles: member (catalogue, cart, own orders), officer (set by the admin; sees stock numbers).
+Roles: member (catalog, cart, own orders), officer (set by the admin; sees stock numbers).
 Runs always round UP to whole blueprint copies (rules are in Cherry settings)."""
 from __future__ import annotations
 
@@ -97,7 +97,7 @@ def round_up(n: int, step: int, exact_under: int = 0) -> int:
     return int(math.ceil(n / step) * step)
 
 
-# ------------------------------------------------------------------ the catalogue
+# ------------------------------------------------------------------ the catalog
 
 def show_stock(db: Session) -> bool:
     return bool(cherry._get(db, SHOW_STOCK_KEY, False))
@@ -202,6 +202,16 @@ def set_hidden(db: Session, key: str, hidden: bool, by: str = "") -> bool:
     return bool(hidden)
 
 
+def log_thresholds(db: Session, before: dict, after: dict, by: str) -> None:
+    """A change to the color numbers, kept for History > Admin with who made it."""
+    log = list(cherry._get(db, HIDDEN_LOG_KEY, []) or [])
+    for k in ("parts", "hulls"):
+        if before.get(k) != after.get(k):
+            log.append({"at": utcnow().isoformat(), "key": "th:" + k, "hidden": False, "by": (by or "")[:100],
+                        "was": before.get(k), "now": after.get(k)})
+    cherry._put(db, HIDDEN_LOG_KEY, log[-HIDDEN_LOG_MAX:])
+
+
 def admin_log(db: Session, days: int = 92) -> list[dict]:
     """What you and the officers did by hand, newest first: blueprints marked unavailable or
     available again, and categories or blueprints hidden from (or shown on) the members' page.
@@ -209,13 +219,18 @@ def admin_log(db: Session, days: int = 92) -> list[dict]:
     from datetime import datetime
     from app.services.cherry import type_names
     cutoff = utcnow() - timedelta(days=days)
-    eyes = []
+    eyes, ths = [], []
     for e in cherry._get(db, HIDDEN_LOG_KEY, []) or []:
         try:
             at = datetime.fromisoformat(e["at"])
         except (KeyError, TypeError, ValueError):
             continue
         if at >= cutoff:
+            if str(e.get("key", "")).startswith("th:"):
+                nums = lambda v: " / ".join(str(x) for x in v) if isinstance(v, list) else "?"    # noqa: E731
+                ths.append({"at": at, "name": str(e["key"])[3:].capitalize() + " colors", "off": False, "neutral": True,
+                            "by": str(e.get("by", "")), "action": f"{nums(e.get('was'))} → {nums(e.get('now'))}"})
+                continue
             eyes.append((at, str(e.get("key", "")), bool(e.get("hidden")), str(e.get("by", ""))))
     # a whole category marked at once is one line, not one per blueprint
     bulk = [(at, hid, by) for at, key, hid, by in eyes if key.startswith("markcat:")]
@@ -232,6 +247,10 @@ def admin_log(db: Session, days: int = 92) -> list[dict]:
         else:
             name = key.split(":", 2)[2] + " (category)"
         out.append({"at": at, "name": name, "action": "hidden from members" if hid else "shown to members", "off": hid, "by": by})
+    out += ths
+    short = {"hidden from members": "hidden", "shown to members": "shown", "available again": "available"}
+    for r in out:
+        r["short"] = short.get(r["action"], r["action"])
     out.sort(key=lambda r: r["at"], reverse=True)
     return out
 
@@ -251,7 +270,7 @@ def visibility(db: Session, hulls: list[dict], groups: list[dict]) -> dict:
     return {"cats": cats, "tiles": items}
 
 
-def catalogue(db: Session, shop: bool = False) -> list[dict]:
+def catalog(db: Session, shop: bool = False) -> list[dict]:
     """Every blueprint the Orchard lists: {id, name, icon, variant, preset, category, stock,
     available, step, exact}. id is the blueprint's type id.
 
@@ -269,7 +288,8 @@ def catalogue(db: Session, shop: bool = False) -> list[dict]:
             if shop and item_hidden(ov, h["type_id"], h.get("advanced")):
                 continue
             out.append({"id": h["bp_id"], "name": h["name"], "icon": h["bp_id"], "variant": "bpc",
-                        "preset": HULL, "category": g["label"], "stock": h["count"], "tile": h["type_id"]})
+                        "preset": HULL, "category": g["label"], "stock": h["count"], "tile": h["type_id"],
+                        "band": 0 if h.get("muted") or h.get("state") == "never" else h.get("band", 0)})
     for g in cherry.part_groups(db):
         if shop and cat_hidden(ov, "part:" + g["label"]):
             continue
@@ -278,7 +298,8 @@ def catalogue(db: Session, shop: bool = False) -> list[dict]:
                 continue
             out.append({"id": p["type_id"], "name": p["name"].replace(" Blueprint", ""), "icon": p["type_id"],
                         "variant": "bpc" if p["bp"] else "icon", "preset": _preset(g["label"]),
-                        "category": g["label"], "stock": p["have"], "tile": p["type_id"]})
+                        "category": g["label"], "stock": p["have"], "tile": p["type_id"],
+                        "band": 0 if p.get("muted") else p.get("band", 0)})
     for it in out:
         m = off.get(it["tile"])
         it["marked"] = {"by": m.by_name, "at": m.at} if m else None
@@ -306,7 +327,7 @@ def _norm(name: str) -> str:
 def parse_bulk(db: Session, text: str) -> tuple[list[dict], list[str]]:
     """'Name<tab or spaces>Quantity' lines -> ([{id, name, asked, runs, available}], [lines not
     understood]). The same item on several lines adds up before rounding."""
-    by_name = {_norm(it["name"]): it for it in catalogue(db, shop=True)}
+    by_name = {_norm(it["name"]): it for it in catalog(db, shop=True)}
     asked: dict[int, int] = {}
     unknown = []
     for raw in (text or "").splitlines()[:MAX_LINES * 2]:
@@ -339,7 +360,7 @@ def place_order(db: Session, member: OrchardMember, wanted: list[dict], note: st
                 contract_to: str = "", contract_to_id: int | None = None) -> OrchardOrder:
     """wanted: [{id, runs}]. Rounded again here (never trust the page); unavailable or unknown
     items are refused."""
-    items = {it["id"]: it for it in catalogue(db, shop=True)}
+    items = {it["id"]: it for it in catalog(db, shop=True)}
     total: dict[int, int] = {}
     for w in wanted[:MAX_LINES]:
         try:
@@ -347,7 +368,7 @@ def place_order(db: Session, member: OrchardMember, wanted: list[dict], note: st
         except (TypeError, ValueError):
             raise OrchardError("That order couldn't be read.") from None
         if tid not in items or n <= 0:
-            raise OrchardError("Something in the cart isn't in the catalogue any more.")
+            raise OrchardError("Something in the cart isn't in the catalog any more.")
         total[tid] = total.get(tid, 0) + n
     if not total:
         raise OrchardError("The cart is empty.")

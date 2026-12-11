@@ -65,7 +65,7 @@ def page(request: Request, tab: str = "overview", q: str = "", db: Session = Dep
                   chars=list(db.scalars(select(Character).order_by(Character.name))),
                   requests=orchard.requests(db) if tab == "overview" else [], n_requests=orchard.pending_count(db),
                   n_users=len(orchard.members(db)),
-                  orchard_corp=orchard.corp(db), orchard_stock_of={it["id"]: it["stock"] for it in orchard.catalogue(db)} if tab == "overview" and orchard.pending_count(db) else {})
+                  orchard_corp=orchard.corp(db), orchard_stock_of={it["id"]: it["stock"] for it in orchard.catalog(db)} if tab == "overview" and orchard.pending_count(db) else {})
 
 
 @router.post("/boxes")
@@ -119,7 +119,9 @@ async def remove_box(request: Request, db: Session = Depends(get_db)):
 async def settings(request: Request, db: Session = Depends(get_db)):
     form = await request.form()
     require_csrf(request, str(form.get("csrf", "")))
+    before = svc.thresholds(db)
     svc.save_settings(db, form)
+    orchard.log_thresholds(db, before, svc.thresholds(db), (request.session.get("user") or {}).get("name") or "Admin")
     db.commit()
     flash(request, "Saved.")
     return RedirectResponse("/cherry", status_code=303)

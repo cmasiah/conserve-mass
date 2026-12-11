@@ -5,14 +5,18 @@
   <div class="or-bar">
     <div class="or-chips" role="group" aria-label="Category">
       <button type="button" class="or-chip on" data-preset="">All</button>
-      {% for p in presets %}<button type="button" class="or-chip" data-preset="{{ p }}">{{ p }}</button>{% endfor %}
+      {#- Only filters with something a member can see: a category hidden whole takes its button with it. -#}
+      {% set used = items | map(attribute='preset') | list %}
+      {% for p in presets if p in used %}<button type="button" class="or-chip" data-preset="{{ p }}">{{ p }}</button>{% endfor %}
     </div>
     <label class="or-only"><input type="checkbox" id="or-avail"> Available only</label>
     <input type="search" id="or-q" placeholder="Search blueprints" autocomplete="off" aria-label="Search blueprints">
     <button type="button" class="or-btn" id="or-bulk-open">Bulk request</button>
   </div>
 
+  {#- Fixed columns: a filter never moves Status, Stock, Category or the name. -#}
   <table class="or-list" id="or-list" data-nosort>
+    <colgroup><col class="c-ic"><col class="c-nm"><col class="c-ct"><col class="c-st">{% if stock %}<col class="c-sk">{% endif %}<col class="c-rn"><col class="c-ad"></colgroup>
     <thead><tr><th></th><th data-sort="name">Blueprint</th><th data-sort="cat">Category</th><th data-sort="st">Status</th>
       {% if stock %}<th class="num" data-sort="stock">Stock</th>{% endif %}<th class="num">Runs</th><th></th></tr></thead>
     <tbody>
@@ -24,7 +28,7 @@
         <td>{% if role in ('officer', 'admin') %}<button type="button" class="or-badge or-badge-btn {{ 'ok' if it.available else 'no' }}" data-mark="{{ it.tile }}" data-on="{{ 1 if it.marked else 0 }}" aria-label="{{ it.name }}: {{ 'marked unavailable by ' ~ it.marked.by ~ ', click to make it available' if it.marked else 'click to mark unavailable' }}">{{ 'Available' if it.available else 'Unavailable' }}</button>
           {% if it.marked %}<small>marked by {{ it.marked.by }}</small>{% elif not it.stock %}<small>out of stock</small>{% endif %}
           {% else %}<i class="or-badge {{ 'ok' if it.available else 'no' }}">{{ 'Available' if it.available else 'Unavailable' }}</i>{% endif %}</td>
-        {% if stock %}<td class="num">{{ '{:,}'.format(it.stock) }}</td>{% endif %}
+        {% if stock %}<td class="num or-sk{{ ' out' if it.stock == 0 else (' b' ~ it.band if it.band else '') }}">{{ '{:,}'.format(it.stock) }}</td>{% endif %}
         <td class="num"><span class="or-runs"><button type="button" class="dn" aria-label="Fewer" {{ 'disabled' if not it.available }}>−</button><input type="text" inputmode="numeric" value="{{ it.step }}" aria-label="Runs of {{ it.name }}" {{ 'disabled' if not it.available }}><button type="button" class="up" aria-label="More" {{ 'disabled' if not it.available }}>+</button></span>
           <small class="or-bpc">{% if it.step > 1 %}1 BPC · {{ it.step }} runs each{% else %}1 BPC{% endif %}</small></td>
         <td><button type="button" class="or-btn or-add" {{ 'disabled' if not it.available }}>Add</button></td>

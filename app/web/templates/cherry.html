@@ -166,7 +166,7 @@
   <form method="post" action="{{ R }}/settings" class="dock-scroll dock-form ch-set">
     <input type="hidden" name="csrf" value="{{ csrf }}">
     <div class="dock-card"><h4>View</h4>
-      <label class="ch-chk"><input type="checkbox" id="ch-adv"> Hide Advanced Hulls <span class="ch-i" data-tip="Faction, Lancer, Super and Titan hulls, and Jump Freighters. Remembered on this browser.">i</span></label></div>
+      <label class="ch-chk"><input type="checkbox" id="ch-adv"> Hide Advanced Hulls <span class="ch-i" data-tip="Hides faction hulls, Lancers, supercarriers, titans and jump freighters. This browser remembers your choice.">i</span></label></div>
     <div class="dock-card"><h4>Color at or under <span class="ch-i" data-tip="A count at or under a number takes that color.{{ '' if ADMIN else ' Shared: it changes the colors for every officer.' }}">i</span></h4>
       {% for key, label in (('parts', 'Parts'), ('hulls', 'Hulls')) %}
       <div class="ch-th"><span>{{ label }}</span>
@@ -226,7 +226,7 @@
   <div class="ch-h-filter" role="group" aria-label="Show">
     <button type="button" class="ore-preset small" data-hist="all" aria-pressed="true">All</button>
     <button type="button" class="ore-preset small" data-hist="contracts" aria-pressed="false" data-tip="Contracts that took copies out of the stock, or brought them back">Contracts <span class="ch-n">{{ history | length }}</span></button>
-    <button type="button" class="ore-preset small" data-hist="admin" aria-pressed="false" data-tip="Done by hand: marked unavailable or available, hidden from or shown to members">Admin <span class="ch-n">{{ admin_log | length }}</span></button>
+    <button type="button" class="ore-preset small" data-hist="admin" aria-pressed="false" data-tip="Done by hand: marked unavailable or available, hidden from or shown to members, and changes to the color numbers">Admin <span class="ch-n">{{ admin_log | length }}</span></button>
   </div>
   <div data-hist-part="contracts">
   {% if history %}
@@ -247,9 +247,11 @@
   <div data-hist-part="admin">
   <h4 class="ch-marks-h">Admin actions</h4>
   {% if admin_log %}
-  <table class="ore-t ch-adm" data-nosort data-page-size="8"><tbody>{% for m in admin_log %}<tr>
-    <td class="ch-when">{{ m.at | delta(now) }}</td><td><b>{{ m.name }}</b> <span class="{{ 'ch-neg' if m.off else 'ch-pos' }}">{{ m.action }}</span></td><td class="ch-dim">{{ m.by }}</td></tr>{% endfor %}</tbody></table>
-  {% else %}<div class="ore-empty">Nothing marked or hidden by hand yet.</div>{% endif %}
+  {#- One line each: what, what was done, who and when. -#}
+  <div class="ch-adm" data-page-size="12">{% for m in admin_log %}<div class="ch-adm-r">
+    <span class="ch-adm-w"><b>{{ m.name }}</b> <i class="{{ 'ch-neg' if m.off else ('ch-dim' if m.neutral else 'ch-pos') }}">{{ m.short or m.action }}</i></span>
+    <span class="ch-adm-by">{{ m.by }} · {{ m.at | delta(now) }}</span></div>{% endfor %}</div>
+  {% else %}<div class="ore-empty">Nothing changed by hand yet.</div>{% endif %}
   </div>
   </div>
 </section>

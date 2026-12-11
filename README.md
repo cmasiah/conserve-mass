@@ -198,7 +198,7 @@ It holds the last 5,000 lines in memory. Full history is written to `/config/log
 
 ### The Orchard: Cherry Orchard for corp mates (optional)
 
-A shop-like page where members of your corporation sign in with EVE, browse the blueprints, fill a cart and send you a request. It is served alone on its own port (3001 in the container): a tunnel pointed at that port can reach the sign-in, the catalogue, a member's own orders and nothing else.
+A shop-like page where members of your corporation sign in with EVE, browse the blueprints, fill a cart and send you a request. It is served alone on its own port (3001 in the container): a tunnel pointed at that port can reach the sign-in, the catalog, a member's own orders and nothing else.
 
 1. Create another EVE application at <https://developers.eveonline.com> with **no scopes**. Its Callback URL is your public address + `/auth/callback` (for example `https://orchard.example.test/auth/callback`).
 2. Point a tunnel (Cloudflare or similar) for that hostname at port 3001 of the container.

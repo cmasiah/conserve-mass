@@ -1,5 +1,5 @@
 """The Orchard, served alone on its own port: the corp-facing Cherry Orchard and nothing else.
-A tunnel pointed at this port can reach the sign-in, the catalogue, the cart, a member's own
+A tunnel pointed at this port can reach the sign-in, the catalog, the cart, a member's own
 orders and the files those pages need; no other part of the app exists here."""
 import logging
 import secrets
@@ -150,7 +150,7 @@ async def logout(request: Request):
 
 @app.get("/")
 def shop(request: Request, m: OrchardMember = Depends(member), db: Session = Depends(get_db)):
-    items = svc.catalogue(db, shop=True)
+    items = svc.catalog(db, shop=True)
     stock = svc.can(db, m, "stock")
     imgcache.prewarm([("types", it["icon"], it["variant"]) for it in items])
     return _page(request, "orchard.html", me=m, role=svc.role_of(db, m), items=items, presets=svc.PRESETS,
@@ -258,7 +258,7 @@ def stock_contract(request: Request, contract_id: int, _m: OrchardMember = Depen
 
 
 @app.post("/stock/settings")
-async def stock_settings(request: Request, _m: OrchardMember = Depends(officer), db: Session = Depends(get_db)):
+async def stock_settings(request: Request, m: OrchardMember = Depends(officer), db: Session = Depends(get_db)):
     """The Stock page's Settings pull-out: officers set the color numbers for parts and hulls
     (the same ones your Cherry page uses). Nothing else of the settings is theirs to change."""
     from starlette.datastructures import FormData
@@ -266,7 +266,9 @@ async def stock_settings(request: Request, _m: OrchardMember = Depends(officer),
     form = await request.form()
     if not form.get("csrf") or form.get("csrf") != request.session.get("csrf"):
         return RedirectResponse("/stock", status_code=303)
+    before = cherry.thresholds(db)
     cherry.save_settings(db, FormData([(k, v) for k, v in form.multi_items() if k.startswith("th_")]))
+    svc.log_thresholds(db, before, cherry.thresholds(db), m.name)
     db.commit()
     return RedirectResponse("/stock", status_code=303)
 

@@ -412,8 +412,15 @@
 
 /* History: the All / Contracts / Admin switch, and the list of what was done by hand */
 .ore-hud .ch-h-filter { display: flex; gap: .35rem; margin-bottom: .7rem; }
-.ore-hud .ch-adm td { padding: .4rem .5rem; vertical-align: baseline; }
-.ore-hud .ch-adm td:first-child { white-space: nowrap; }
+.ore-hud .ch-adm { border: 1px solid var(--line); border-radius: 2px; }
+.ore-hud .ch-adm-r { display: flex; align-items: baseline; gap: .6rem; padding: .22rem .5rem; font-size: .8rem; line-height: 1.3; border-bottom: 1px solid var(--line); }
+.ore-hud .ch-adm-r:last-child { border-bottom: 0; }
+.ore-hud .ch-adm-r:nth-child(even) { background: rgba(255, 255, 255, .02); }
+.ore-hud .ch-adm-w { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.ore-hud .ch-adm-w i { white-space: nowrap; }
+.ore-hud .ch-adm-w b { font-weight: 600; color: var(--bone, #e6e6e6); }
+.ore-hud .ch-adm-w i { font-style: normal; }
+.ore-hud .ch-adm-by { flex: none; color: var(--steel); font-size: .72rem; white-space: nowrap; }
 /* The officers' Stock page: History, Report and Export beside the title */
 .ore-hud .ch-head-tools { align-items: center; gap: .5rem; }
 .ore-hud .ch-head-tools .ore-sub { margin-left: .5rem; }
@@ -421,7 +428,8 @@
 /* Where the small marks sit. Large: the status flag hangs off the icon's bottom right corner,
    beside it rather than on it. Squish: ⊘ and the eye drop to flank the icon's top corners, clear
    of the name. Compact: the eye only clips the icon's corner. */
-.ore-hud .ch-wrap:not([data-size="compact"]):not([data-size="squish"]) .ch-tile .ch-flag { top: calc(.45rem + 96px - 17px); right: auto; left: calc(50% + 50px); line-height: 16px; font-size: .62rem; letter-spacing: .05em; white-space: nowrap; }
+.ore-hud .ch-wrap:not([data-size="compact"]):not([data-size="squish"]) .ch-tile .ch-flag { top: calc(.45rem + 96px + 2px); left: auto; right: calc(50% - 48px); line-height: 14px; font-size: .62rem; letter-spacing: .05em; white-space: nowrap; }
+.ore-hud .ch-wrap:not([data-size="compact"]):not([data-size="squish"]) .ch-tile img { margin-bottom: 1.05rem; }
 .ore-hud .ch-wrap[data-size="squish"] .ch-tile .ch-mark, .ore-hud .ch-wrap[data-size="squish"] .ch-tile .ch-eye { top: calc(.2rem + 1.232rem - 1px); }
 .ore-hud .ch-wrap[data-size="compact"] .ch-tile .ch-eye { left: calc(.5rem + 26px); }
 /* ⊘ on a category title, left of the eye: the whole category unavailable (or available again) */

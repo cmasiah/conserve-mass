@@ -275,20 +275,21 @@
 {% endif %}
 {% if res.missing_adjusted %}<p class="small warn-text">No CCP adjusted price yet for {{ res.missing_adjusted | length }} material{{ 's' if res.missing_adjusted | length != 1 }}: job fees count them as 0 until the hourly refresh.</p>{% endif %}
 {% macro ftile(f, top=false) %}
-    <div class="fp {{ 'is-top' if top }} {{ 'is-buy' if f.buy }} {{ 'is-full' if f.full }}" style="--fill: {{ f.pct }}%">
+    <div class="fp {{ 'is-top' if top }} {{ 'is-buy' if f.buy and not f.building }} {{ 'is-full' if f.full }} {{ 'is-building' if f.building and not f.full }}" style="--fill: {{ f.pct }}%; --build: {{ f.bpct | default(f.pct) }}%">
       {% if f.raw or not f.kids %}<div class="fp-main">{% elif top %}<a class="fp-main" href="#fold" data-fold="{{ f.key }}" title="Fold or unfold what it needs">{% else %}<a class="fp-main" href="#chain" data-chain="{{ f.key }}" title="Follow it down: what it needs">{% endif %}
         <span class="fp-ic">
-          {% if f.full %}<span class="fp-badge ok" title="Fully in stock">✓</span>{% elif f.buy %}<span class="fp-badge buy tipped" title="{{ f.price_tip or "Buying it: it's on the shopping list" }}">$</span>{% endif %}
+          {% if f.full %}<span class="fp-badge ok" title="Fully in stock">✓</span>{% elif f.building and f.have + f.building >= f.qty %}<span class="fp-badge bld" title="Running jobs are making the rest">⚙</span>{% elif f.buy %}<span class="fp-badge buy tipped" title="{{ f.price_tip or "Buying it: it's on the shopping list" }}">$</span>{% endif %}
           <img class="fp-icon" src="/img/types/{{ f.type_id }}/icon?size=64" width="44" height="44" alt="" loading="lazy" onerror="this.onerror=null;this.style.visibility='hidden'">
           {% if f.buy and not f.full and f.imported %}<span class="fp-badge ship tipped" title="{{ f.ship_tip or 'Priced with shipping: it has to be brought in' }}"><svg viewBox="0 0 24 24" width="12" height="12" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-label="Shipping"><path d="M2 6h11v10H2zM13 9h5l3 3v4h-8"/><circle cx="7" cy="18" r="1.6"/><circle cx="17" cy="18" r="1.6"/></svg></span>{% endif %}
         </span>
         <span class="fp-text"><span class="fp-name" title="{{ f.name }}">{{ f.name }}</span>
           <span class="fp-need"><strong>{{ '{:,}'.format(f.qty) }}</strong> needed</span>
-          {% if f.have %}<span class="fp-have {{ 'ok' if f.have >= f.qty else 'short' }}"><strong>{{ '{:,}'.format(f.have) }}</strong> in stock</span>{% endif %}
+          {% if f.have or f.building %}<span class="fp-have {{ 'ok' if f.have >= f.qty else ('coming' if f.have + f.building >= f.qty else 'short') }}">{% if f.have %}<strong>{{ '{:,}'.format(f.have) }}</strong> in stock{% endif %}{% if f.building %} <em class="fp-bld" title="On the way from running jobs">+{{ '{:,}'.format(f.building) }} building</em>{% endif %}</span>{% endif %}
           {% if f.buy and f.price %}<span class="fp-buyline" title="{{ f.src }} {{ f.price | isk }} each">Buy - {{ f.src }} {{ f.price | isk }}</span>{% endif %}</span>
       {% if f.raw or not f.kids %}</div>{% else %}</a>{% endif %}
       {% if top %}
       {% elif f.full %}<span class="fp-slide fp-done" title="Already in stock: nothing to build or buy">✓</span>
+      {% elif f.building and f.have + f.building >= f.qty %}<span class="fp-slide fp-done bld" title="Running jobs are making the rest">⚙</span>
       {% elif f.made and f.buy and not f.fixed and not f.never %}
       <form method="post" action="/industry/manufacturing/step/{{ f.type_id }}" class="inline auto fp-slide"><input type="hidden" name="csrf" value="{{ csrf }}">
         <button name="price" value="1" class="on" title="How it is priced: JBV → market depth → depth + shipping. Click to switch.">↻ {{ f.src }}</button>
@@ -514,7 +515,7 @@
 <section class="card" id="blueprints" data-fold-sum="{{ res.coverage | rejectattr('status', 'in', ['original', 'covered']) | list | length }} need copies · {{ res.coverage | length }} blueprints">
   <div class="sec-head"><h3>Blueprints</h3>
     <button type="button" class="tbl-fold" data-tbl-fold="blueprints" title="Hide this table">▾</button></div>
-  <div class="tbl-bar"><button type="button" class="tbl-chev" data-table-fold="blueprints" title="Hide the table">▾</button><span class="seg mini bp-filter">{% for k, label in [('all', 'All'), ('need', 'Need copies'), ('ok', 'Covered')] %}<button type="button" data-bpfilter="{{ k }}" class="{{ 'on' if k == 'need' }}">{{ label }}</button>{% endfor %}</span></div>
+  <div class="tbl-bar"><button type="button" class="tbl-chev" data-table-fold="blueprints" title="Hide the table">▾</button>{% set bp_miss = res.coverage | selectattr('activity', 'equalto', 'manufacturing') | selectattr('short_runs') | list %}{% if bp_miss %}{% set ns = namespace(t='') %}{% for c in bp_miss %}{% set ns.t = ns.t ~ (res.names.get(c.products[0]) or res.names.get(c.blueprint_type_id, '') | replace(' Blueprint', '')) ~ '\t' ~ c.short_runs ~ '\n' %}{% endfor %}<button type="button" class="btn small bp-copy" data-copy="{{ ns.t }}" title="The blueprints still short, one per line with the runs missing: paste into Bulk request on the Orchard">Copy missing ({{ bp_miss | length }})</button>{% endif %}<span class="seg mini bp-filter">{% for k, label in [('all', 'All'), ('need', 'Need copies'), ('ok', 'Covered')] %}<button type="button" data-bpfilter="{{ k }}" class="{{ 'on' if k == 'need' }}">{{ label }}</button>{% endfor %}</span></div>
 {% macro bp_table(rows, key) -%}
   <table class="mfg-table sortable bp-table" data-sort-key="mfg-bps-{{ key }}">
     <thead><tr><th data-sort="text">Blueprint</th><th data-sort="num">Status</th><th class="num" data-sort="num">Runs needed</th><th class="num" data-sort="num" title="Copies the plan splits the runs into">Copies</th>
