@@ -69,6 +69,7 @@ class Settings:
     small_max_m3: float = 9_000
     small_price: float = 10_000_000
     small_collateral_free: float = 1_000_000_000
+    cherry_collateral_free: float = 10_000_000_000  # Cherry's flat home <-> hub runs
     courier_max_collateral: float = 40_000_000_000
     exposure_cap: float = 50_000_000_000         # collateral held across all open jobs
     upfront_tolerance: float = 0.05              # for customers with the tolerance switch on
@@ -209,6 +210,7 @@ class Quote:
     kind: str                                   # 'courier' | 'bulk'
     price: float = 0.0                          # what the haul costs, before the collateral fee
     collateral_fee: float = 0.0
+    collateral: float = 0.0                     # what the fee was worked out on
     rule: str = RULE_UNDERCUT
     refusal: str = ""                           # why no price is given (rule == 'refused')
     target: float = 0.0                         # the undercut price, with load class
@@ -225,6 +227,43 @@ class Quote:
     flags: list[str] = field(default_factory=list)
     loads: list[dict] = field(default_factory=list)   # bulk: one row per hull-load
     terms: dict = field(default_factory=dict)         # the settings this price was built from (for the breakdown)
+
+    @property
+    def collateral_steps(self) -> list[dict]:
+        """The fee worked out, for the customer: the rate on the full collateral, the free part
+        taken off, then the rate on what's left (the charge). [{text, isk, struck}]; one step when
+        nothing is free, none without a rate or collateral."""
+        rate, free = self.terms.get("collateral_rate", 0) or 0, self.terms.get("collateral_free", 0) or 0
+        if not rate or not self.collateral:
+            return []
+        r = f"{rate * 100:g}%"
+        if not free:
+            return [{"text": f"{r} on {short_isk(self.collateral)}", "isk": self.collateral_fee, "struck": False}]
+        taken = min(free, self.collateral)
+        return [{"text": f"{r} on {short_isk(self.collateral)}", "isk": self.collateral * rate, "struck": True},
+                {"text": f"−{short_isk(taken)} free", "isk": None, "struck": False},
+                {"text": f"{r} on {short_isk(self.collateral - taken)}", "isk": self.collateral_fee, "struck": False}]
+
+    @property
+    def collateral_note(self) -> str:
+        """The fee worked out on one line, plain text: "0.5% on 10b − 5b free = 0.5% on 5b"."""
+        st = self.collateral_steps
+        if not st:
+            return ""
+        return st[0]["text"] if len(st) == 1 else f"{st[0]['text']} − {st[1]['text'][1:]} = {st[2]['text']}"
+
+    def collateral_md(self) -> str:
+        """The same for Discord: the full charge struck through, the free part, then the charge."""
+        out = []
+        for x in self.collateral_steps:
+            isk = "" if x["isk"] is None else f" = {x['isk']:,.0f} ISK"
+            out.append(f"~~{x['text']}{isk}~~" if x["struck"] else (f"{x['text']}{isk}" if x["isk"] is None else f"**{x['text']}{isk}**"))
+        return "\n".join(out)
+
+    @property
+    def cherry_rate(self) -> bool:
+        """Priced at Cherry's flat hub rate."""
+        return self.rule == RULE_HUB
 
     @property
     def total(self) -> float:
@@ -317,6 +356,7 @@ def courier_quote(route: Route, m3: float, fuel_isk: float, *, collateral: float
         free = s.small_collateral_free
     elif hub is not None:
         q.price, q.rule = hub, RULE_HUB
+        free = s.cherry_collateral_free
         if hub < q.floor:
             q.flags.append(FLAG_HUB_UNDER_FLOOR)       # shown to the owner; the price stands
     else:
@@ -325,8 +365,17 @@ def courier_quote(route: Route, m3: float, fuel_isk: float, *, collateral: float
             q.flags.append(FLAG_OVER_COMPETITOR)
         _discounted(q, discount)
     q.terms["collateral_free"] = free
+    q.collateral = collateral
     q.collateral_fee = max(0.0, collateral - free) * s.collateral_rate
     return q
+
+
+def short_isk(v: float) -> str:
+    """10,000,000,000 -> "10b", 2,500,000,000 -> "2.5b", 750,000,000 -> "750m"."""
+    for n, u in ((1e12, "t"), (1e9, "b"), (1e6, "m"), (1e3, "k")):
+        if abs(v) >= n:
+            return f"{v / n:,.2f}".rstrip("0").rstrip(".") + u
+    return f"{v:,.0f}"
 
 
 @dataclass(frozen=True)
@@ -529,8 +578,7 @@ def explain(q: "Quote") -> dict:
         row("Customer discount", q.price, op=pct(-q.discount), lever="Customer discount")
     row("Price", q.price, final=True)
     if q.collateral_fee:
-        row("Collateral fee", q.collateral_fee, note=f"{t.get('collateral_rate', 0) * 100:g}% above {t.get('collateral_free', 0):,.0f}",
-            lever="Collateral fee %")
+        row("Collateral fee", q.collateral_fee, note=q.collateral_note, lever="Collateral fee %")
         row("Total to the customer", q.total, final=True)
     verdict = ""
     if q.competitor and q.rule in (RULE_UNDERCUT, RULE_LIFTED, RULE_FLOOR, RULE_BULK):

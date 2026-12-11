@@ -167,10 +167,16 @@ def answer(db: Session, *, discord_user_id: int, discord_name: str = "", is_owne
     if quote.refusal:
         return Answer(REFUSED, pricing.refusal_text(quote.refusal, s), label, quote)
     lines = [("Route", f"{route.frm} → {route.to}"), ("Volume", f"{m3:,.0f} m³")]
+    if quote.cherry_rate:
+        lines.append(("Rate", "🍒 Cherry flat rate"))
     if kind == "courier":
         lines += [("Collateral", f"{value:,.0f} ISK"), ("Reward", f"{quote.total:,.0f} ISK")]
         if quote.collateral_fee:
-            lines.append(("Includes collateral fee", f"{quote.collateral_fee:,.0f} ISK"))
+            lines.append(("Includes collateral fee", f"{quote.collateral_fee:,.0f} ISK ({quote.collateral_note})"))
+        elif quote.collateral_note:
+            lines.append(("Collateral fee", f"0 ISK ({quote.collateral_note})"))
+        if quote.collateral_steps:
+            lines.append(("Collateral fee worked out", quote.collateral_md()))
         lines.append(("Contract", f"Courier to {COURIER_TO}, reward and collateral as above"))
     else:
         if tallied:

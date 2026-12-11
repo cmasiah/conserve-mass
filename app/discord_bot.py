@@ -354,7 +354,8 @@ def quote_embed(ans, thumbnail: bool = False) -> discord.Embed:
     which Discord gives a copy button, to paste straight into the in-game contract.
     Nothing private."""
     q, courier, color = ans.quote, ans.kind == "courier", 0xF1C40F
-    card = discord.Embed(description=f"# {ans.route.frm} → {ans.route.to} · {ans.route.ly:.2f} LY", color=color)
+    card = discord.Embed(description=f"# {ans.route.frm} → {ans.route.to} · {ans.route.ly:.2f} LY"
+                         + ("\n🍒 **Cherry flat rate**" if q.cherry_rate else ""), color=color)
     card.set_author(name=COURIER_TO)
     if thumbnail:
         card.set_thumbnail(url=f"attachment://{CORP_ICON.name}")
@@ -377,7 +378,9 @@ def quote_embed(ans, thumbnail: bool = False) -> discord.Embed:
         row("Expiration", "1 week", second=("Days to complete", "7 days"))
         row("Courier to", COURIER_TO, box=True)
         row("Collateral", f"{ans.collateral:,.0f}", box=True)
-        row("Rate", rate, second=("Collateral fee", f"{q.collateral_fee:,.0f} ISK"))
+        row("Rate", rate)
+        if q.collateral_steps:
+            card.add_field(name="Collateral fee", value=q.collateral_md(), inline=False)
     else:
         row("Item exchange to", COURIER_TO, box=True)
         row("Rate", rate, second=("Contract price", "0 ISK"))

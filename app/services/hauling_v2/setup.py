@@ -37,6 +37,7 @@ PRICING_GROUPS = (
         ("collateral_rate", "Collateral fee %", "pct", "Charged on the collateral above the free amount."),
         ("collateral_free", "Free up to", "isk", "Collateral up to this adds no fee."),
         ("small_collateral_free", "Free up to · small courier", "isk", "The same, for small couriers."),
+        ("cherry_collateral_free", "Free up to · Cherry hub runs", "isk", "The same, for Cherry's flat-rate runs between home and a hub."),
         ("courier_max_collateral", "Most on one courier", "isk", "A courier with more collateral than this is refused."),
         ("exposure_cap", "Most held at once", "isk", "Collateral across all open jobs; past it, new couriers are flagged."),
     )),
