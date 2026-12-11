@@ -475,3 +475,4 @@
 .ore-hud .ch-tile.out, .ore-hud .ch-flag.out, .ore-hud .ch-st.out, .ore-hud .ch-kv > b.out, .ore-hud .ch-mc.out,
 .ore-hud .ch-trio .neg, .ore-hud [data-band="0"], .ore-hud .ch-dot.out { --red: var(--st-out, #b91c1c); }
 .ore-hud .ch-card .ch-st.out { border-color: var(--st-out, #b91c1c); }
+.ore-hud .ch-want { color: var(--st-1, #eab308); font-weight: 600; font-size: .8rem; }

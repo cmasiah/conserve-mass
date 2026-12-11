@@ -182,3 +182,13 @@ a.or-chip b { font: 700 .75rem "JetBrains Mono", monospace; opacity: .8; }
 /* The status theme, defined once: Attention, Warn, Low, Out. Tags, the summary panel, the settings
    dots, tile borders, hover cards and stock numbers all read these. */
 :root { --st-1: #eab308; --st-2: #f97316; --st-3: #ef4444; --st-out: #b91c1c; }
+
+/* Max Run: a small on/off switch */
+.or-switch { display: inline-flex; align-items: center; gap: .45rem; white-space: nowrap; color: var(--dim); cursor: pointer; user-select: none; }
+.or-switch input { position: absolute; opacity: 0; width: 1px; height: 1px; }
+.or-switch i { position: relative; width: 30px; height: 16px; border: 1px solid var(--line); border-radius: 2px; background: var(--bg); transition: background .15s, border-color .15s; }
+.or-switch i::after { content: ""; position: absolute; top: 2px; left: 2px; width: 10px; height: 10px; background: var(--dim); border-radius: 1px; transition: transform .15s, background .15s; }
+.or-switch input:checked + i { border-color: var(--teal); background: rgba(45, 212, 191, .15); }
+.or-switch input:checked + i::after { transform: translateX(14px); background: var(--teal); }
+.or-switch input:focus-visible + i { outline: 1px solid var(--teal); outline-offset: 2px; }
+.or-switch:has(input:checked) { color: var(--ink); }

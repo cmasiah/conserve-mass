@@ -10,6 +10,7 @@
       {% for p in presets if p in used %}<button type="button" class="or-chip" data-preset="{{ p }}">{{ p }}</button>{% endfor %}
     </div>
     <label class="or-only"><input type="checkbox" id="or-avail"> Available only</label>
+    <label class="or-switch"><input type="checkbox" id="or-max" role="switch"><i aria-hidden="true"></i> Max Run</label>
     <input type="search" id="or-q" placeholder="Search blueprints" autocomplete="off" aria-label="Search blueprints">
     <button type="button" class="or-btn" id="or-bulk-open">Bulk request</button>
   </div>
