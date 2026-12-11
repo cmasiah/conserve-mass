@@ -10,8 +10,7 @@
   <link rel="stylesheet" href="/static/orchard/orchard-bar.css?v={{ ASSET_V }}">
 </head>
 <body class="{% block body_class %}{% endblock %}">
-{#- The orchard behind every page: a faint cherry branch in two corners, leaves drifting down the margins. -#}
-<div class="or-orchard" aria-hidden="true"><i class="or-branch tl"></i><i class="or-branch br"></i><canvas id="or-leaves"></canvas></div>
+{% include "partials/orchard_backdrop.html" %}
 {% block body %}{% endblock %}
 <script src="/static/orchard/fuse.js?v={{ ASSET_V }}" defer></script>
 </body>

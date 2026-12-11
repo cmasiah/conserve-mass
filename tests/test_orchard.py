@@ -230,7 +230,7 @@ def test_officers_get_the_stock_page_and_mark_a_blueprint_unavailable(portal, cl
     db.commit()
     page = portal.get("/stock").text
     assert "Large" in page and "Squish" in page and 'data-mark="9001"' in page and "Recent history" in page
-    assert "Containers" not in page and 'data-pane-id="cherry-set"' not in page and "Leave out" not in page
+    assert "Containers<" not in page and 'name="cat_name"' not in page and "Leave out" not in page
     assert 'href="/stock/export.txt"' in page and "/cherry/" not in page
     assert portal.get("/static/app.css").status_code == 200 and portal.get("/static/css/cherry-ore.css").status_code == 200
     assert portal.get("/static/bulk.js").status_code == 404 and portal.get("/static/../config.py").status_code == 404
@@ -241,7 +241,7 @@ def test_officers_get_the_stock_page_and_mark_a_blueprint_unavailable(portal, cl
     r = portal.post("/order", json={"csrf": csrf, "lines": [{"id": 9001, "runs": 400}]})
     assert r.status_code == 400 and "Not available" in r.json()["error"]
     assert "MARKED UNAVAILABLE" in portal.get("/stock/report.txt").text and "Mate One" in cherry.report(db)
-    assert "Genetic Lock Preserver unavailable" in portal.get("/stock").text            # History › Marked by hand
+    assert re.search(r"<b>Genetic Lock Preserver</b> <span class=\"ch-neg\">unavailable", portal.get("/stock").text)   # History › Admin
     # you, on the Cherry page: the same mark, and you can lift it
     admin = client.get("/cherry").text
     assert 'aria-pressed="true"' in admin and "Mate One" in admin
@@ -362,3 +362,45 @@ def test_the_eye_hides_a_blueprint_or_a_whole_category_from_members(portal, clie
     db.expire_all()
     assert "Random Widget" in names()
     assert "savedAdv === null ? false" in client.get("/cherry").text             # you: unchanged
+    # every eye click is kept for History > Admin, with who; the page can show contracts or admin actions only
+    log = orchard.admin_log(db)
+    assert [(e["name"], e["action"]) for e in log][-1] == ("Genetic Lock Preserver", "hidden from members")
+    assert log[0]["action"] == "shown to members" and log[0]["name"].endswith("(category)") and all(e["by"] == "Mate One" for e in log)
+    stock = portal.get("/stock").text
+    assert 'data-hist="contracts"' in stock and 'data-hist="admin"' in stock and "hidden from members" in stock
+    # the officers' page: the orchard behind it, no lone Overview tab, the tools beside the title
+    assert 'class="or-orchard"' in stock and "or-bough" in stock and "fuse.js" in stock
+    assert ">Overview" not in stock and "ch-head-tools" in stock and stock.count('id="rep-open"') == 1
+    mine = client.get("/cherry").text
+    assert ">Overview" in mine and "ch-head-tools" not in mine and mine.count('id="rep-open"') == 1
+    assert "or-sway" in portal.get("/static/orchard/orchard-bar.css").text
+    # ⊘ on a category title, left of the eye: the whole category unavailable, one History line
+    from html import escape
+    ecat = escape(cat)
+    assert stock.index('data-markcat="' + ecat + '"') < stock.index('data-hide="cat:' + ecat + '"')
+    r = portal.post("/stock/mark-category", data={"csrf": csrf, "cat": cat, "unavailable": "1"}).json()
+    db.expire_all()
+    assert r["ok"] and r["unavailable"] and set(r["ids"]) <= set(orchard.marked(db)) and 9002 in orchard.marked(db)
+    top = orchard.admin_log(db)[0]
+    assert (top["name"], top["action"]) == (labels[9002] + " (category)", "unavailable")
+    assert sum(1 for e in orchard.admin_log(db) if e["action"] == "unavailable") == 1
+    assert 'data-markcat="' + ecat + '" aria-pressed="true"' in portal.get("/stock").text
+    assert portal.post("/stock/mark-category", data={"csrf": csrf, "cat": cat, "unavailable": "0"}).json()["unavailable"] is False
+    db.expire_all()
+    assert 9002 not in orchard.marked(db)
+    assert portal.post("/stock/mark-category", data={"csrf": csrf, "cat": "part:Nope", "unavailable": "1"}).status_code == 400
+    # the Stock page's own Settings pull-out: Hide Advanced Hulls, and officers set the color numbers (not the categories)
+    stock = portal.get("/stock").text
+    assert 'data-dock="cherry-set"' in stock and "Hide Advanced Hulls" in stock and 'action="/stock/settings"' in stock
+    assert "Color at or under" in stock and "Colour" not in stock and 'name="cat_name"' not in stock
+    before = cherry.cats(db)
+    form = {"csrf": csrf, "th_parts_y": "30", "th_parts_o": "20", "th_parts_r": "10", "th_hulls_y": "6", "th_hulls_o": "4", "th_hulls_r": "2",
+            "cat_old": "", "cat_name": "Sneaky", "cat_words": "x", "cat_items": ""}
+    assert portal.post("/stock/settings", data=form, follow_redirects=False).status_code == 303
+    db.expire_all()
+    assert cherry.thresholds(db) == {"parts": [30, 20, 10], "hulls": [6, 4, 2]} and cherry.cats(db) == before
+    portal.post("/stock/settings", data={**form, "csrf": "wrong", "th_parts_y": "99"})
+    db.expire_all()
+    assert cherry.thresholds(db)["parts"][0] == 30
+    mine = client.get("/cherry").text
+    assert "Hide Advanced Hulls" in mine and 'action="/cherry/settings"' in mine and 'name="cat_name"' in mine

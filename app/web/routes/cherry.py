@@ -40,7 +40,7 @@ def page_ctx(db: Session, tab: str = "overview", q: str = "") -> dict:
                 alert_items=svc.alert_items(hulls, groups), attention=svc.attention(db, hulls, groups),
                 cat_items=svc.category_items(db),
                 cooking=svc.cooking(db) if tab == "overview" else {},
-                marks=orchard.marked(db) if tab == "overview" else {}, mark_log=orchard.mark_log(db) if tab == "overview" else [],
+                marks=orchard.marked(db) if tab == "overview" else {}, admin_log=orchard.admin_log(db) if tab == "overview" else [],
                 vis=orchard.visibility(db, hulls, groups))
 
 
@@ -276,12 +276,28 @@ async def hide(request: Request, db: Session = Depends(get_db)):
     """The eye on a category or a tile: kept off the members' page (or shown again)."""
     form = await request.form()
     require_csrf(request, str(form.get("csrf", "")))
+    who = (request.session.get("user") or {}).get("name") or "Admin"
     try:
-        hidden = orchard.set_hidden(db, str(form.get("key", "")), form.get("hidden") == "1")
+        hidden = orchard.set_hidden(db, str(form.get("key", "")), form.get("hidden") == "1", who)
     except ValueError:
         return JSONResponse({"ok": False}, status_code=400)
     db.commit()
     return JSONResponse({"ok": True, "hidden": hidden})
+
+
+@router.post("/mark-category")
+async def mark_category(request: Request, db: Session = Depends(get_db)):
+    """⊘ on a category title: every blueprint in it unavailable (or available again)."""
+    form = await request.form()
+    require_csrf(request, str(form.get("csrf", "")))
+    who = (request.session.get("user") or {}).get("name") or "Admin"
+    off = form.get("unavailable") == "1"
+    try:
+        ids = orchard.mark_category(db, str(form.get("cat", "")), off, who)
+    except ValueError:
+        return JSONResponse({"ok": False}, status_code=400)
+    db.commit()
+    return JSONResponse({"ok": True, "unavailable": off, "by": who, "ids": ids})
 
 
 @router.post("/mark")

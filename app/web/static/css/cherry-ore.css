@@ -409,3 +409,29 @@
 .ore-hud .ch-users select.is-officer { border-color: var(--amber); color: var(--amber); }
 .ore-hud .ch-users-corp { font-size: 1.05rem; }
 .ore-hud .ch-users-save { display: flex; align-items: center; gap: 1rem; margin-top: .8rem; }
+
+/* History: the All / Contracts / Admin switch, and the list of what was done by hand */
+.ore-hud .ch-h-filter { display: flex; gap: .35rem; margin-bottom: .7rem; }
+.ore-hud .ch-adm td { padding: .4rem .5rem; vertical-align: baseline; }
+.ore-hud .ch-adm td:first-child { white-space: nowrap; }
+/* The officers' Stock page: History, Report and Export beside the title */
+.ore-hud .ch-head-tools { align-items: center; gap: .5rem; }
+.ore-hud .ch-head-tools .ore-sub { margin-left: .5rem; }
+.ore-hud .ch-head-tools .spacer { flex: 1; }
+/* Where the small marks sit. Large: the status flag hangs off the icon's bottom right corner,
+   beside it rather than on it. Squish: ⊘ and the eye drop to flank the icon's top corners, clear
+   of the name. Compact: the eye only clips the icon's corner. */
+.ore-hud .ch-wrap:not([data-size="compact"]):not([data-size="squish"]) .ch-tile .ch-flag { top: calc(.45rem + 96px - 17px); right: auto; left: calc(50% + 50px); line-height: 16px; font-size: .62rem; letter-spacing: .05em; white-space: nowrap; }
+.ore-hud .ch-wrap[data-size="squish"] .ch-tile .ch-mark, .ore-hud .ch-wrap[data-size="squish"] .ch-tile .ch-eye { top: calc(.2rem + 1.232rem - 1px); }
+.ore-hud .ch-wrap[data-size="compact"] .ch-tile .ch-eye { left: calc(.5rem + 26px); }
+/* ⊘ on a category title, left of the eye: the whole category unavailable (or available again) */
+.ore-hud .ch-markcat { display: inline-flex; align-items: center; justify-content: center; width: 22px; height: 22px; margin-left: .2rem; padding: 0; font-size: .9rem; line-height: 1; color: var(--steel); background: none; border: 1px solid transparent; border-radius: 2px; cursor: pointer; opacity: .55; }
+.ore-hud .ch-markcat:hover, .ore-hud .ch-markcat:focus-visible { opacity: 1; color: var(--red); border-color: var(--red); }
+.ore-hud .ch-markcat[aria-pressed="true"] { opacity: 1; color: var(--panel); background: var(--red); border-color: var(--red); }
+.ore-hud .ch-wrap[data-size="squish"] .ch-markcat { width: 16px; height: 16px; font-size: .68rem; margin-left: auto; }
+.ore-hud .ch-wrap[data-size="squish"] .ch-cat > summary .ch-markcat + .ch-eye { margin-left: .15rem; }
+/* Squish: on an open category the two title buttons sit over the tail of a long title, top right, never wrapping under it */
+.ore-hud .ch-wrap[data-size="squish"] .ch-cat[open] > summary { position: relative; }
+.ore-hud .ch-wrap[data-size="squish"] .ch-cat[open] > summary .ch-markcat, .ore-hud .ch-wrap[data-size="squish"] .ch-cat[open] > summary .ch-eye { position: absolute; top: 1px; right: 1px; margin: 0; background: var(--panel); opacity: 1; }
+.ore-hud .ch-wrap[data-size="squish"] .ch-cat[open] > summary .ch-markcat { right: 18px; box-shadow: -4px 0 4px var(--panel); }
+.ore-hud .ch-wrap[data-size="squish"] .ch-cat[open] > summary .ch-markcat[aria-pressed="true"] { background: var(--red); }

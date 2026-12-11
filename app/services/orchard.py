@@ -130,6 +130,30 @@ def mark(db: Session, type_id: int, unavailable: bool, by: str) -> OrchardMark:
     return m
 
 
+def mark_category(db: Session, cat: str, unavailable: bool, by: str) -> list[int]:
+    """⊘ on a category title ("hull:Dreadnoughts", "part:Structures"): every blueprint in it
+    unavailable, or available again. Only those that change get a mark; History keeps one line
+    for the category. Returns the tile ids now in that state."""
+    kind, _, label = cat.strip().partition(":")
+    if kind == "hull":
+        ids = [h["type_id"] for g in cherry.hull_groups(db) if g["label"] == label for h in g["hulls"]]
+    elif kind == "part":
+        ids = [p["type_id"] for g in cherry.part_groups(db) if g["label"] == label for p in g["rows"]]
+    else:
+        ids = []
+    if not ids:
+        raise ValueError("no such category")
+    now_off, at, who = marked(db), utcnow(), (by or "")[:100]
+    for t in ids:
+        if (t in now_off) != bool(unavailable):
+            db.add(OrchardMark(type_id=int(t), unavailable=bool(unavailable), by_name=who, at=at))
+    db.flush()
+    log = list(cherry._get(db, HIDDEN_LOG_KEY, []) or [])
+    log.append({"at": at.isoformat(), "key": "markcat:" + cat.strip()[:100], "hidden": bool(unavailable), "by": who})
+    cherry._put(db, HIDDEN_LOG_KEY, log[-HIDDEN_LOG_MAX:])
+    return ids
+
+
 def mark_log(db: Session, days: int = 92) -> list[dict]:
     """Every mark of the last three months, newest first, with the item's name."""
     from app.services.cherry import type_names
@@ -142,6 +166,7 @@ def mark_log(db: Session, days: int = 92) -> list[dict]:
 
 # ------------------------------------------------------------------ what members see
 
+HIDDEN_LOG_KEY, HIDDEN_LOG_MAX = "orchard:hidden_log", 400
 HIDDEN_KEY = "orchard:hidden"    # {"cat:<hull|part>:<label>": bool, "t:<tile id>": bool} set with the eye
 
 
@@ -162,15 +187,53 @@ def item_hidden(ov: dict, tile: int, advanced: bool = False) -> bool:
     return bool(v) if v is not None else bool(advanced)
 
 
-def set_hidden(db: Session, key: str, hidden: bool) -> bool:
-    """The eye on a category ("cat:hull:Dreadnoughts", "cat:part:Structures") or on one blueprint ("t:<id>")."""
+def set_hidden(db: Session, key: str, hidden: bool, by: str = "") -> bool:
+    """The eye on a category ("cat:hull:Dreadnoughts", "cat:part:Structures") or on one blueprint
+    ("t:<id>"). Every click is kept for the History's Admin list, with who."""
     key = key.strip()[:120]
     if not re.match(r"^(cat:(hull|part):.{1,80}|t:\d{1,12})$", key):
         raise ValueError("bad key")
     ov = hidden_choices(db)
     ov[key] = bool(hidden)
     cherry._put(db, HIDDEN_KEY, ov)
+    log = list(cherry._get(db, HIDDEN_LOG_KEY, []) or [])
+    log.append({"at": utcnow().isoformat(), "key": key, "hidden": bool(hidden), "by": (by or "")[:100]})
+    cherry._put(db, HIDDEN_LOG_KEY, log[-HIDDEN_LOG_MAX:])
     return bool(hidden)
+
+
+def admin_log(db: Session, days: int = 92) -> list[dict]:
+    """What you and the officers did by hand, newest first: blueprints marked unavailable or
+    available again, and categories or blueprints hidden from (or shown on) the members' page.
+    [{at, name, action, off, by}]: off = it took something away from members."""
+    from datetime import datetime
+    from app.services.cherry import type_names
+    cutoff = utcnow() - timedelta(days=days)
+    eyes = []
+    for e in cherry._get(db, HIDDEN_LOG_KEY, []) or []:
+        try:
+            at = datetime.fromisoformat(e["at"])
+        except (KeyError, TypeError, ValueError):
+            continue
+        if at >= cutoff:
+            eyes.append((at, str(e.get("key", "")), bool(e.get("hidden")), str(e.get("by", ""))))
+    # a whole category marked at once is one line, not one per blueprint
+    bulk = [(at, hid, by) for at, key, hid, by in eyes if key.startswith("markcat:")]
+    out = [{"at": m["at"], "name": m["name"], "action": "unavailable" if m["unavailable"] else "available again",
+            "off": m["unavailable"], "by": m["by"]} for m in mark_log(db, days)
+           if not any(abs((m["at"] - at).total_seconds()) < 1 and m["unavailable"] == hid and m["by"] == by for at, hid, by in bulk)]
+    names = type_names(db, {int(k[2:]) for _a, k, _h, _b in eyes if k.startswith("t:")})
+    for at, key, hid, by in eyes:
+        if key.startswith("markcat:"):
+            out.append({"at": at, "name": key.split(":", 2)[2] + " (category)", "action": "unavailable" if hid else "available again", "off": hid, "by": by})
+            continue
+        if key.startswith("t:"):
+            name = str(names.get(int(key[2:]), key[2:])).replace(" Blueprint", "")
+        else:
+            name = key.split(":", 2)[2] + " (category)"
+        out.append({"at": at, "name": name, "action": "hidden from members" if hid else "shown to members", "off": hid, "by": by})
+    out.sort(key=lambda r: r["at"], reverse=True)
+    return out
 
 
 def visibility(db: Session, hulls: list[dict], groups: list[dict]) -> dict:
