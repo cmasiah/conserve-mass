@@ -230,7 +230,7 @@ def test_officers_get_the_stock_page_and_mark_a_blueprint_unavailable(portal, cl
     db.commit()
     page = portal.get("/stock").text
     assert "Large" in page and "Squish" in page and 'data-mark="9001"' in page and "Recent history" in page
-    assert "Containers" not in page and 'data-pane-id="cherry-set"' not in page and "Leave out" not in page
+    assert "Containers<" not in page and 'name="cat_name"' not in page and "Leave out" not in page
     assert 'href="/stock/export.txt"' in page and "/cherry/" not in page
     assert portal.get("/static/app.css").status_code == 200 and portal.get("/static/css/cherry-ore.css").status_code == 200
     assert portal.get("/static/bulk.js").status_code == 404 and portal.get("/static/../config.py").status_code == 404
@@ -389,3 +389,18 @@ def test_the_eye_hides_a_blueprint_or_a_whole_category_from_members(portal, clie
     db.expire_all()
     assert 9002 not in orchard.marked(db)
     assert portal.post("/stock/mark-category", data={"csrf": csrf, "cat": "part:Nope", "unavailable": "1"}).status_code == 400
+    # the Stock page's own Settings pull-out: Hide Advanced Hulls, and officers set the color numbers (not the categories)
+    stock = portal.get("/stock").text
+    assert 'data-dock="cherry-set"' in stock and "Hide Advanced Hulls" in stock and 'action="/stock/settings"' in stock
+    assert "Color at or under" in stock and "Colour" not in stock and 'name="cat_name"' not in stock
+    before = cherry.cats(db)
+    form = {"csrf": csrf, "th_parts_y": "30", "th_parts_o": "20", "th_parts_r": "10", "th_hulls_y": "6", "th_hulls_o": "4", "th_hulls_r": "2",
+            "cat_old": "", "cat_name": "Sneaky", "cat_words": "x", "cat_items": ""}
+    assert portal.post("/stock/settings", data=form, follow_redirects=False).status_code == 303
+    db.expire_all()
+    assert cherry.thresholds(db) == {"parts": [30, 20, 10], "hulls": [6, 4, 2]} and cherry.cats(db) == before
+    portal.post("/stock/settings", data={**form, "csrf": "wrong", "th_parts_y": "99"})
+    db.expire_all()
+    assert cherry.thresholds(db)["parts"][0] == 30
+    mine = client.get("/cherry").text
+    assert "Hide Advanced Hulls" in mine and 'action="/cherry/settings"' in mine and 'name="cat_name"' in mine

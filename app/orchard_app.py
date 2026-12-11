@@ -257,6 +257,20 @@ def stock_contract(request: Request, contract_id: int, _m: OrchardMember = Depen
     return _page(request, "cherry_contract.html", c=d, now=utcnow(), admin=False)
 
 
+@app.post("/stock/settings")
+async def stock_settings(request: Request, _m: OrchardMember = Depends(officer), db: Session = Depends(get_db)):
+    """The Stock page's Settings pull-out: officers set the color numbers for parts and hulls
+    (the same ones your Cherry page uses). Nothing else of the settings is theirs to change."""
+    from starlette.datastructures import FormData
+    from app.services import cherry
+    form = await request.form()
+    if not form.get("csrf") or form.get("csrf") != request.session.get("csrf"):
+        return RedirectResponse("/stock", status_code=303)
+    cherry.save_settings(db, FormData([(k, v) for k, v in form.multi_items() if k.startswith("th_")]))
+    db.commit()
+    return RedirectResponse("/stock", status_code=303)
+
+
 @app.post("/stock/hide")
 async def stock_hide(request: Request, m: OrchardMember = Depends(officer), db: Session = Depends(get_db)):
     """The eye: a category or one blueprint kept off the members' page (or shown again)."""

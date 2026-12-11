@@ -10,7 +10,7 @@
 {% macro plus(ck) %}{% if ck %}<b class="ch-plus" style="--p: {{ '%.2f' | format(ck.pct) }}">+{{ ck.copies }}</b>{% endif %}{% endmacro %}
 {% macro cook(ck) %}{% if ck %}<span class="ch-cook" style="--p: {{ '%.2f' | format(ck.pct) }}"><i class="ch-cook-bar"><i style="width: {{ '%.0f' | format(ck.pct * 100) }}%"></i></i><em>{{ ck.left }}</em></span>{% endif %}{% endmacro %}
 {#- A tile's hover card, laid out like the Slots cards: name and state, the numbers, where the
-    copies sit, what is being copied, and the colour numbers. -#}
+    copies sit, what is being copied, and the color numbers. -#}
 {% macro card(name, sub, st, rows, boxes, ck, mark, th, hid=false) %}
 <div class="tip-body ch-card">
   <div class="ch-card-h"><span class="tip-head">{{ name }}</span><span class="ch-st {{ st[0] }}">{{ st[1] }}</span></div>
@@ -24,7 +24,7 @@
   {% for j in ck.jobs %}<div class="ch-job"><span>{{ j.who }}</span><b>+{{ j.copies }}</b><i class="ch-job-bar" style="--p: {{ '%.2f' | format(j.pct) }}"><i style="width: {{ '%.0f' | format(j.pct * 100) }}%"></i></i><em class="{{ 'done' if j.done }}">{{ j.left }}</em></div>{% endfor %}{% endif %}
   {% if hid %}<div class="ch-card-f">Hidden from the members' page</div>{% endif %}
   {% if mark %}<div class="ch-card-f bad">Unavailable on the Orchard · marked by {{ mark.by_name or 'an officer' }}, {{ mark.at.strftime('%d %b') }}</div>{% endif %}
-  <div class="tip-legend ch-legend"><span class="ch-lg-l">Colour at</span><span><i class="ch-dot b1"></i>≤ {{ th[0] }}</span><span><i class="ch-dot b2"></i>≤ {{ th[1] }}</span><span><i class="ch-dot b3"></i>≤ {{ th[2] }}</span><span><i class="ch-dot out"></i>0</span></div>
+  <div class="tip-legend ch-legend"><span class="ch-lg-l">Color at</span><span><i class="ch-dot b1"></i>≤ {{ th[0] }}</span><span><i class="ch-dot b2"></i>≤ {{ th[1] }}</span><span><i class="ch-dot b3"></i>≤ {{ th[2] }}</span><span><i class="ch-dot out"></i>0</span></div>
 </div>
 {% endmacro %}
 {% macro state(n, band, muted, never=false) %}{{ (('never', 'Never held') if never else ('muted', 'Alerts off') if muted else ('out', 'Empty') if n == 0 else ('b3', 'Low') if band == 3 else ('b2', 'Warning') if band == 2 else ('b1', 'Heads up') if band == 1 else ('ok', 'In stock')) | join('|') }}{% endmacro %}
@@ -154,27 +154,27 @@
 
 {% from "partials/dock.html" import dock %}
 {% set dock_tabs %}
-{% if ADMIN %}<button type="button" class="dock-tab" data-dock="cherry-set" data-tip="Categories and colour numbers"><span class="dock-tab-l">Settings</span></button>{% endif %}
+<button type="button" class="dock-tab" data-dock="cherry-set" data-tip="{{ 'Categories and color numbers' if ADMIN else 'Hide Advanced Hulls and the color numbers' }}"><span class="dock-tab-l">Settings</span></button>
 <button type="button" class="dock-tab" data-dock="cherry-alerts" data-tip="{{ 'What raises an alert, and what to leave out' if ADMIN else 'What needs attention' }}"><span class="dock-tab-l">Alerts</span></button>
 <button type="button" class="dock-tab" data-dock="cherry-hist" data-tip="Stock changes from contracts, kept 3 months"><span class="dock-tab-l">History</span></button>
 {% endset %}
 {% call dock("Cherry settings", dock_tabs) %}
-{% if ADMIN %}
 <section class="dock-pane" data-pane-id="cherry-set">
   <header class="dock-head"><div><span class="dock-kicker">Cherry Orchard</span><div class="dock-title">Settings</div></div>
     <button type="button" class="icon-btn dock-x" data-dock-close data-tip="Close">✕</button></header>
-  <form method="post" action="/cherry/settings" class="dock-scroll dock-form ch-set">
+  {#- Officers get this pane on their Stock page too: the view switch and the color numbers (shared with yours). Categories stay yours. -#}
+  <form method="post" action="{{ R }}/settings" class="dock-scroll dock-form ch-set">
     <input type="hidden" name="csrf" value="{{ csrf }}">
     <div class="dock-card"><h4>View</h4>
-      <label class="ch-chk"><input type="checkbox" id="ch-adv"> Hide advanced ships <span class="ch-i" data-tip="Faction, Lancer, Super and Titan hulls, and Jump Freighters. Remembered on this browser.">i</span></label></div>
-    <div class="dock-card"><h4>Colour at or under <span class="ch-i" data-tip="A count at or under a number takes that colour.">i</span></h4>
+      <label class="ch-chk"><input type="checkbox" id="ch-adv"> Hide Advanced Hulls <span class="ch-i" data-tip="Faction, Lancer, Super and Titan hulls, and Jump Freighters. Remembered on this browser.">i</span></label></div>
+    <div class="dock-card"><h4>Color at or under <span class="ch-i" data-tip="A count at or under a number takes that color.{{ '' if ADMIN else ' Shared: it changes the colors for every officer.' }}">i</span></h4>
       {% for key, label in (('parts', 'Parts'), ('hulls', 'Hulls')) %}
       <div class="ch-th"><span>{{ label }}</span>
         <label class="y">≤ <input type="number" min="0" name="th_{{ key }}_y" value="{{ th[key][0] }}" aria-label="{{ label }} yellow"></label>
         <label class="o">≤ <input type="number" min="0" name="th_{{ key }}_o" value="{{ th[key][1] }}" aria-label="{{ label }} orange"></label>
         <label class="r">≤ <input type="number" min="0" name="th_{{ key }}_r" value="{{ th[key][2] }}" aria-label="{{ label }} red"></label></div>
       {% endfor %}</div>
-    <div class="dock-card"><h4>Categories <span class="ch-i" data-tip="Capital components, Capital T2 production, Structures and Other parts sort themselves.">i</span><button type="button" class="ore-preset small" id="cat-add">+ Add</button></h4>
+    {% if ADMIN %}<div class="dock-card"><h4>Categories <span class="ch-i" data-tip="Capital components, Capital T2 production, Structures and Other parts sort themselves.">i</span><button type="button" class="ore-preset small" id="cat-add">+ Add</button></h4>
       <div id="cat-list">
       {% for c, words in cats.items() %}
         <div class="ch-catset">
@@ -184,17 +184,15 @@
           <textarea name="cat_items" rows="3" placeholder="Paste blueprint names, one per line" aria-label="Items">{{ (cat_items.get(c) or []) | join('\n') }}</textarea>
         </div>
       {% endfor %}
-      </div></div>
+      </div></div>{% endif %}
     <div class="dock-row dock-save"><button class="ore-preset">Save</button></div>
   </form>
 </section>
-{% endif %}
 <section class="dock-pane" data-pane-id="cherry-alerts">
   <header class="dock-head"><div><span class="dock-kicker">Cherry Orchard</span><div class="dock-title">Alerts</div></div>
     <button type="button" class="icon-btn dock-x" data-dock-close data-tip="Close">✕</button></header>
   {% if ADMIN %}<form method="post" action="/cherry/alerts" class="dock-scroll dock-form ch-set">
-    <input type="hidden" name="csrf" value="{{ csrf }}">{% else %}<div class="dock-scroll ch-set">
-    <div class="dock-card"><label class="ch-chk"><input type="checkbox" id="ch-adv"> Hide advanced ships</label></div>{% endif %}
+    <input type="hidden" name="csrf" value="{{ csrf }}">{% else %}<div class="dock-scroll ch-set">{% endif %}
     {% if ADMIN %}<div class="dock-card"><h4>Alert on <span class="ch-i" data-tip="Goes to Home and to your notifications (set on Notifications, e.g. a Discord message). The bell on a category title silences that whole category.">i</span></h4>
       <label class="ch-chk"><input type="checkbox" name="alert_hulls" value="1" {{ 'checked' if alert_on.hulls }}> Hulls at the red number</label>
       <label class="ch-chk"><input type="checkbox" name="alert_parts" value="1" {{ 'checked' if alert_on.parts }}> Parts at the red number</label>
@@ -256,10 +254,10 @@
   </div>
 </section>
 {% endcall %}
-<template id="cat-tpl"><div class="ch-catset"><input type="hidden" name="cat_old" value="">
+{% if ADMIN %}<template id="cat-tpl"><div class="ch-catset"><input type="hidden" name="cat_old" value="">
   <div class="ch-catname"><input name="cat_name" value="" placeholder="New category" aria-label="Category name"><button type="button" class="ch-x" data-cat-del>✕</button></div>
   <input name="cat_words" value="" placeholder="Also match names containing… (comma list)" aria-label="Match words">
-  <textarea name="cat_items" rows="3" placeholder="Paste blueprint names, one per line" aria-label="Items"></textarea></div></template>
+  <textarea name="cat_items" rows="3" placeholder="Paste blueprint names, one per line" aria-label="Items"></textarea></div></template>{% endif %}
 {% else %}
 <div class="ch-bar-top"><button type="button" class="ore-preset" id="add-open">+ Add container</button>
   <span class="small muted">Names only; then paste what each one holds with “Paste into”.</span></div>

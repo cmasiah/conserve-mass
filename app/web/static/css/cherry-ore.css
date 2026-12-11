@@ -430,3 +430,8 @@
 .ore-hud .ch-markcat[aria-pressed="true"] { opacity: 1; color: var(--panel); background: var(--red); border-color: var(--red); }
 .ore-hud .ch-wrap[data-size="squish"] .ch-markcat { width: 16px; height: 16px; font-size: .68rem; margin-left: auto; }
 .ore-hud .ch-wrap[data-size="squish"] .ch-cat > summary .ch-markcat + .ch-eye { margin-left: .15rem; }
+/* Squish: on an open category the two title buttons sit over the tail of a long title, top right, never wrapping under it */
+.ore-hud .ch-wrap[data-size="squish"] .ch-cat[open] > summary { position: relative; }
+.ore-hud .ch-wrap[data-size="squish"] .ch-cat[open] > summary .ch-markcat, .ore-hud .ch-wrap[data-size="squish"] .ch-cat[open] > summary .ch-eye { position: absolute; top: 1px; right: 1px; margin: 0; background: var(--panel); opacity: 1; }
+.ore-hud .ch-wrap[data-size="squish"] .ch-cat[open] > summary .ch-markcat { right: 18px; box-shadow: -4px 0 4px var(--panel); }
+.ore-hud .ch-wrap[data-size="squish"] .ch-cat[open] > summary .ch-markcat[aria-pressed="true"] { background: var(--red); }
