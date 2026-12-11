@@ -225,6 +225,7 @@
     <h2>Served</h2>
     <form class="hv-row" method="post" action="/hauling-v2/setup/served">
       <input type="hidden" name="csrf" value="{{ csrf }}">
+      <label class="ore-f"><span>Quotes for</span><select name="scope"><option value="alliance" {{ 'selected' if not lists.corps_only }}>Alliance</option><option value="corps" {{ 'selected' if lists.corps_only }}>Hub-price corps</option></select></label>
       <label class="ore-f ore-f-wide"><span>Alliance IDs{% if not lists.alliances and lists.serving %} · auto {{ lists.serving | join(', ') }}{% endif %}</span><input name="alliances" value="{{ lists.alliances }}" autocomplete="off"></label>
       <label class="ore-f ore-f-wide"><span>Hub-price corps</span><input name="cherry" value="{{ lists.cherry }}" autocomplete="off"></label>
       <button type="submit" class="ore-preset small">Save</button>

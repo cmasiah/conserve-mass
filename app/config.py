@@ -49,6 +49,13 @@ class Settings(BaseSettings):
     digest_threshold: int = 3
     # Hard cap on Discord messages per hour; anything beyond waits and gets digested.
     discord_max_messages_per_hour: int = 30
+    # The customer server (optional). With the server's ID set, a customer who logs in with
+    # /login gets their character's name as their nickname there, the Pilot role, and the
+    # Cherry role when their corporation has hub prices. The bot's role needs Manage Nicknames
+    # and Manage Roles and must sit above both roles. All empty = the bot changes nothing.
+    discord_guild_id: int | None = None
+    discord_pilot_role_id: int | None = None
+    discord_cherry_role_id: int | None = None
     discord_freight_public: bool = False     # let anyone, not just the owner, use /freight and /freight_bulk
     # Hauling v2 linking: customers prove their EVE character to the bot on a public page.
     # A second EVE application with NO scopes, and the public address that page is reached at
@@ -74,7 +81,8 @@ class Settings(BaseSettings):
     industry_blueprints_poll_minutes: int = 60
     assets_poll_minutes: int = 60
 
-    @field_validator("corporation_id", "discord_owner_user_id", mode="before")
+    @field_validator("corporation_id", "discord_owner_user_id", "discord_guild_id", "discord_pilot_role_id",
+                     "discord_cherry_role_id", mode="before")
     @classmethod
     def _blank_to_none(cls, v):
         if v is None or (isinstance(v, str) and not v.strip().strip('"\'')):

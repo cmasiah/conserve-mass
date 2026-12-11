@@ -1,7 +1,7 @@
 """Janice appraisals for the bot: a pasted Janice link (or its code) in, the total m³ and the
-Jita sell value out. The same tally as pasted `Name Quantity` lines gets from board.read_items.
+Jita sell value out. A bulk list is only taken as a Janice appraisal.
 
-Janice's API needs a key (JANICE_API_KEY); without one, or when Janice can't be reached,
+Janice's API needs a key (the one saved on the System page, else JANICE_API_KEY); without one, or when Janice can't be reached,
 `tally` says so and the bot asks for the items or the volume instead. The response is read
 defensively: it takes Janice's own totals when present, else adds the lines up."""
 from __future__ import annotations
@@ -59,8 +59,9 @@ def read(data: dict) -> dict:
     return {"m3": m3, "value": value, "lines": len(items), "code": data.get("code") or ""}
 
 
-def tally(code: str) -> dict:
-    key = get_settings().janice_api_key
+def tally(code: str, key: str = "") -> dict:
+    """`key` is the one saved on the System page (prices.janice_key); JANICE_API_KEY covers the rest."""
+    key = (key or get_settings().janice_api_key or "").strip()
     if not key:
         raise JaniceError("the bot has no Janice key set up")
     try:

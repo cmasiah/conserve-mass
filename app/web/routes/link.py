@@ -63,6 +63,9 @@ async def callback(request: Request, code: str = "", state: str = "", db: Sessio
     except linking.LinkError:
         return _page(request, state="failed", status=400)
     corp_id, alliance_id = await linking.affiliation(character_id)
-    linking.store(db, who[0], who[1], character_id, name, corp_id, alliance_id)
+    row = linking.store(db, who[0], who[1], character_id, name, corp_id, alliance_id)
+    from app.services.hauling_v2 import discord_quotes, discord_sync, pricing
+    cherry = discord_quotes.standing(db, row)[0] == pricing.TIER_CHERRY
     db.commit()
+    await discord_sync.after_login(who[0], name, cherry)      # nickname and roles in the customer server
     return _page(request, state="done", character=name, character_id=character_id, discord_name=who[1])

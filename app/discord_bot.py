@@ -229,7 +229,7 @@ class ConserveMassBot(discord.Client):
                 else:
                     await interaction.response.send_message(no.text, ephemeral=True)
                 return
-            await interaction.response.defer(thinking=True)
+            await interaction.response.defer(thinking=True, ephemeral=True)   # a quote is for the person who asked, nobody else
             try:
                 await jsvc.ensure_incursions(30)            # keeps cyno-jammed systems out of the route
             except Exception:  # noqa: BLE001
@@ -239,10 +239,10 @@ class ConserveMassBot(discord.Client):
                 await interaction.followup.send(ans.text, ephemeral=True)
                 return
             if CORP_ICON.exists():                         # top-right thumbnail, sent as an attachment
-                await interaction.followup.send(embed=quote_embed(ans, thumbnail=True),
+                await interaction.followup.send(embed=quote_embed(ans, thumbnail=True), ephemeral=True,
                                                 file=discord.File(CORP_ICON, filename=CORP_ICON.name))
             else:
-                await interaction.followup.send(embed=quote_embed(ans))
+                await interaction.followup.send(embed=quote_embed(ans), ephemeral=True)
             if who["is_owner"]:                            # the margin is for the owner's eyes only
                 await interaction.followup.send(embed=private_embed(ans), ephemeral=True)
 
@@ -286,7 +286,7 @@ class ConserveMassBot(discord.Client):
         @self.tree.command(name="freight_bulk", description="Price a bulk haul: pickup, destination, then volume or a Janice link")
         @app_commands.describe(pickup_system="Fountain system to pick up in", destination="Fountain system to deliver to",
                                volume="m³ (340,000 · 340k · 1.2m)",
-                               items="A Janice link, or items pasted one per line (Name Quantity), instead of the volume")
+                               items="A Janice appraisal link (janice.e-351.com), instead of the volume")
         @app_commands.autocomplete(pickup_system=systems, destination=systems)
         @ctx
         @inst
@@ -296,7 +296,7 @@ class ConserveMassBot(discord.Client):
 
 
 def quote_embed(ans, thumbnail: bool = False) -> discord.Embed:
-    """A Hauling v2 quote as everyone sees it, in one card: route, volume, who it goes to,
+    """A Hauling v2 quote as the customer sees it (sent privately), in one card: route, volume, who it goes to,
     collateral, rate and the Reward last. Courier to, Collateral and Reward are code blocks,
     which Discord gives a copy button, to paste straight into the in-game contract.
     Nothing private."""

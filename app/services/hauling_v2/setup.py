@@ -249,6 +249,7 @@ def lists(db: Session) -> dict:
             "kickout": __import__("app.services.kickout", fromlist=["status"]).status(db),
             "alliances": ", ".join(str(a) for a in sorted(customers._json(db, customers.ALLIANCES_KEY, []) or [])),
             "serving": sorted(customers.our_alliances(db)),
+            "corps_only": customers.corps_only(db),
             "cherry": ", ".join(customers._json(db, customers.CHERRY_KEY, None) or customers.DEFAULT_CHERRY),
             "block_message": customers.default_block_message(db),
             "replies": [(k, label, customers.reply(db, k), customers.DEFAULT_REPLIES[k]) for k, label in customers.REPLY_LABELS]}
@@ -257,6 +258,7 @@ def lists(db: Session) -> dict:
 def save_served(db: Session, form) -> None:
     ids = [int(a) for a in str(form.get("alliances", "")).replace(",", " ").split() if a.isdigit()]
     jump._set_json(db, customers.ALLIANCES_KEY, ids)
+    jump._set_json(db, customers.SCOPE_KEY, "corps" if str(form.get("scope", "")) == "corps" else "alliance")
     cherry = [c.strip() for c in str(form.get("cherry", "")).split(",") if c.strip()]
     jump._set_json(db, customers.CHERRY_KEY, cherry or customers.DEFAULT_CHERRY)
 

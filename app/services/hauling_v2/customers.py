@@ -27,6 +27,7 @@ from app.services.hauling_v2.pricing import TIER_CHERRY, TIER_INITIATIVE, TIER_O
 log = logging.getLogger(__name__)
 
 ALLIANCES_KEY = "hv2:alliances"            # alliance ids that count as "ours"; empty = the owner's own
+SCOPE_KEY = "hv2:served_scope"             # who is quoted: "alliance" (the default) or "corps" (hub-price corps only)
 CHERRY_KEY = "hv2:cherry_corps"            # corporation names (or ids) that get the hub prices
 CORP_ALLIANCE_KEY = "hv2:corp_alliance"    # {corporation id: alliance id, 0 = none}, from ESI
 BLOCK_MESSAGE_KEY = "hv2:block_message"
@@ -34,10 +35,12 @@ DEFAULT_CHERRY = ["Cherry Defence Systems"]
 DEFAULT_BLOCK_MESSAGE = "Quotes aren't available for this account."
 REPLIES_KEY = "hv2:bot_replies"            # {which: text}: the bot's wording when it gives no quote
 REPLY_LABELS = (("unlinked", "Not logged in yet"), ("outside", "Not in an alliance served"), ("closed", "Quotes closed to others"),
+                ("corps", "Not in a corporation served"),
                 ("jammed", "Pickup or drop in a jammed system (use {system} and {why})"),
                 ("paused", "Login turned off (new people)"))
 DEFAULT_REPLIES = {"unlinked": "Log in with your EVE character first using /login, then ask again.",
                    "outside": "This service is for alliance members.", "closed": "Not authorized.",
+                   "corps": "This service is for corporation members right now.",
                    "jammed": "No cyno can be lit in {system} right now ({why}), so we can't pick up or deliver there. "
                              "Pick another system, or ask again once it clears.",
                    "paused": "We're not taking on new customers right now."}
@@ -81,6 +84,11 @@ def our_alliances(db: Session) -> set[int]:
     if home:
         q = q.where(Character.corporation_id == home)
     return {a for a in db.scalars(q) if a}
+
+
+def corps_only(db: Session) -> bool:
+    """True when only the hub-price corporations (and customers marked Trusted) are quoted."""
+    return _json(db, SCOPE_KEY, "alliance") == "corps"
 
 
 def alliance_of_corp(db: Session, corp_id: int | None) -> int | None:
