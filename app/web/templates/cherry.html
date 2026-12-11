@@ -49,7 +49,7 @@
   {% if not ADMIN %}<span class="spacer"></span>{{ tools() }}{% endif %}
 </header>
 {% if ADMIN %}<div class="ch-bar-top">
-  <a href="{{ R }}" class="ore-preset {{ 'active' if tab == 'overview' }}">Overview{% if low %}<span class="ch-n">{{ low | length }}</span>{% endif %}</a>
+  <a href="{{ R }}" class="ore-preset {{ 'active' if tab == 'overview' }}">Overview</a>
   <a href="/cherry?tab=requests" class="ore-preset {{ 'active' if tab == 'requests' }}">Requests{% if n_requests %}<span class="ch-n">{{ n_requests }}</span>{% endif %}</a>
   <a href="/cherry?tab=containers" class="ore-preset {{ 'active' if tab == 'containers' }}">Containers<span class="ch-n">{{ boxes | length }}</span></a>
   <a href="/cherry?tab=users" class="ore-preset {{ 'active' if tab == 'users' }}">Orchard Users<span class="ch-n">{{ n_users | default(0) }}</span></a>

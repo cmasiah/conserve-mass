@@ -153,7 +153,7 @@ a.or-chip b { font: 700 .75rem "JetBrains Mono", monospace; opacity: .8; }
 /* The dialog's buttons: a link styled as a button centres its text like the others */
 .or-dlg-b .or-btn { display: inline-flex; align-items: center; justify-content: center; text-align: center; text-decoration: none; }
 
-/* Order History: chips left, Select all and Remove from view right; one row per order */
+/* Order History: chips left, Select all and Remove right; one row per order */
 .or-hist-bar { display: flex; align-items: center; justify-content: space-between; gap: 1rem; flex-wrap: wrap; margin-bottom: .7rem; }
 .or-main .or-hist-bar .or-chips { margin-bottom: 0; }
 .or-hist-tools { display: flex; align-items: center; gap: .8rem; }

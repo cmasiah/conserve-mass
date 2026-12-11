@@ -448,7 +448,7 @@ def test_advanced_components_take_the_games_runs_per_copy(portal, db, monkeypatc
 
 
 def test_members_take_settled_orders_off_their_history(portal, db, monkeypatch):
-    """Order History: one row per order, Select all, and Remove from view for delivered or declined
+    """Order History: one row per order, Select all, and Remove for delivered or declined
     orders. Only the member's view: the admin's Requests keep them."""
     from app.models.cherry import OrchardOrder
     from app.services import orchard
@@ -462,7 +462,7 @@ def test_members_take_settled_orders_off_their_history(portal, db, monkeypatch):
     db.get(OrchardOrder, a).status, db.get(OrchardOrder, b).status = "declined", "delivered"
     db.commit()
     hist = portal.get("/orders").text
-    assert 'id="or-all"' in hist and "Remove from view" in hist and hist.count('class="or-pick"') == 2
+    assert 'id="or-all"' in hist and ">Remove <b" in hist and hist.count('class="or-pick"') == 2
     other = OrchardOrder(character_id=999, name="Someone Else", status="declined")
     db.add(other); db.commit()
     portal.post("/orders/hide", data={"csrf": csrf, "id": [str(a), str(c), str(other.id)]})
