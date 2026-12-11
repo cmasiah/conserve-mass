@@ -404,3 +404,26 @@ def test_the_eye_hides_a_blueprint_or_a_whole_category_from_members(portal, clie
     assert cherry.thresholds(db)["parts"][0] == 30
     mine = client.get("/cherry").text
     assert "Hide Advanced Hulls" in mine and 'action="/cherry/settings"' in mine and 'name="cat_name"' in mine
+
+
+def test_advanced_components_take_the_games_runs_per_copy(portal, db, monkeypatch):
+    """An advanced component's copy size is the game's own (400, 800...), per blueprint: no keyword
+    line decides for it. Everything else keeps its rule."""
+    from app.models.manufacturing import SdeBlueprint
+    from app.services import cherry, orchard
+    cherry._put(db, cherry.ITEM_CAT_KEY, {"9001": cherry.T2_PROD, "9002": cherry.T2_PROD, "9003": cherry.T2_PROD})
+    db.add_all([SdeBlueprint(blueprint_type_id=9001, max_runs=800), SdeBlueprint(blueprint_type_id=9002, max_runs=400),
+                SdeBlueprint(blueprint_type_id=9004, max_runs=999)])
+    orchard.save_rules(db, "Genetic = 200\nNeurolink = 20")              # keywords that would have caught them
+    db.commit()
+    cat = {it["id"]: it for it in orchard.catalogue(db)}
+    assert cat[9001]["preset"] == orchard.ADV and (cat[9001]["step"], cat[9002]["step"]) == (800, 400)
+    assert cat[9003]["step"] == 40                                        # the game data has nothing for it: the old default
+    assert cat[9004]["preset"] != orchard.ADV and cat[9004]["step"] != 999   # not an advanced component: untouched
+    _sign_in(portal, monkeypatch)
+    import re
+    csrf = re.search(r'data-csrf="([^"]+)"', portal.get("/").text).group(1)
+    assert portal.post("/order", json={"csrf": csrf, "lines": [{"id": 9001, "runs": 40}]}).status_code == 200
+    db.expire_all()
+    ln = orchard.orders_of(db, 555, 5)[0].lines[0]
+    assert (ln.runs, ln.copies) == (800, 1)                         # 40 asked: one whole 800-run copy

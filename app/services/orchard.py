@@ -284,6 +284,16 @@ def catalogue(db: Session, shop: bool = False) -> list[dict]:
         it["marked"] = {"by": m.by_name, "at": m.at} if m else None
         it["available"] = it["stock"] > 0 and m is None
         it["step"], it["exact"] = step_of(it["name"], it["preset"], rls)
+    # Advanced components: a copy holds what the game says it holds (400, 800, ...), read from the
+    # static data per blueprint. No keyword decides for them, so one word never sets ten products.
+    adv = [it for it in out if it["preset"] == ADV]
+    if adv:
+        from app.models.manufacturing import SdeBlueprint
+        cap = dict(db.execute(select(SdeBlueprint.blueprint_type_id, SdeBlueprint.max_runs)
+                              .where(SdeBlueprint.blueprint_type_id.in_({it["id"] for it in adv}))).all())
+        for it in adv:
+            if (cap.get(it["id"]) or 0) > 0:
+                it["step"], it["exact"] = int(cap[it["id"]]), 0
     if shop:
         out.sort(key=lambda it: not it["available"])           # stable: the list's own order within each half
     return out
