@@ -443,3 +443,14 @@
 .ore-hud .ch-wrap[data-size="squish"] .ch-cat[open] > summary .ch-markcat, .ore-hud .ch-wrap[data-size="squish"] .ch-cat[open] > summary .ch-eye { position: absolute; top: 1px; right: 1px; margin: 0; background: var(--panel); opacity: 1; }
 .ore-hud .ch-wrap[data-size="squish"] .ch-cat[open] > summary .ch-markcat { right: 18px; box-shadow: -4px 0 4px var(--panel); }
 .ore-hud .ch-wrap[data-size="squish"] .ch-cat[open] > summary .ch-markcat[aria-pressed="true"] { background: var(--red); }
+/* Requests: note and reply in their own column beside the blueprints */
+.ore-hud .ch-req-nt { min-width: 11rem; max-width: 22rem; }
+.ore-hud .ch-req-re { color: var(--teal, #6fb4be); }
+.ore-hud .ch-req .ch-req-bp { min-width: 13rem; }
+.ore-hud .ch-req .ch-req-f { max-width: 13rem; }
+.ore-hud .ch-req .ore-t { width: 100%; }
+.ore-hud .ch-req { overflow-x: auto; }
+.ore-hud .ch-req .ch-req-f { max-width: 8.5rem; flex-direction: column; align-items: stretch; }
+.ore-hud .ch-req-in { width: 100%; margin-top: .3rem; background: var(--canvas); color: var(--bone); border: 1px solid var(--line); border-radius: 2px; padding: .25rem .4rem; }
+.ore-hud .ch-req-act { width: 8.5rem; }
+.ore-hud .ch-req-act .ch-req-f { margin-top: .35rem; }

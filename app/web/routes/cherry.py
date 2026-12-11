@@ -17,7 +17,7 @@ from app.config import get_settings
 from app.web.templating import flash, render
 
 router = APIRouter(prefix="/cherry", dependencies=[Depends(require_user)])
-TABS = ("overview", "containers")
+TABS = ("overview", "containers", "requests")
 
 
 def page_ctx(db: Session, tab: str = "overview", q: str = "") -> dict:
@@ -60,12 +60,14 @@ def page(request: Request, tab: str = "overview", q: str = "", db: Session = Dep
                       orchard_corp=orchard.corp(db), orchard_url=get_settings().orchard_root)
     if tab not in TABS:
         tab = "overview"
-    ctx = page_ctx(db, tab, q)
+    ctx = page_ctx(db, "overview" if tab == "requests" else tab, q)
+    if tab == "requests":
+        ctx.update(tab="requests", groups=[], hulls=[])
     return render(request, "cherry.html", **ctx,
                   chars=list(db.scalars(select(Character).order_by(Character.name))),
-                  requests=orchard.requests(db) if tab == "overview" else [], n_requests=orchard.pending_count(db),
+                  requests=orchard.requests(db) if tab == "requests" else [], n_requests=orchard.pending_count(db),
                   n_users=len(orchard.members(db)),
-                  orchard_corp=orchard.corp(db), orchard_stock_of={it["id"]: it["stock"] for it in orchard.catalog(db)} if tab == "overview" and orchard.pending_count(db) else {})
+                  orchard_corp=orchard.corp(db), orchard_stock_of={it["id"]: it["stock"] for it in orchard.catalog(db)} if tab == "requests" and orchard.pending_count(db) else {})
 
 
 @router.post("/boxes")

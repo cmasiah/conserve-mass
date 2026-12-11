@@ -48,20 +48,20 @@
 </header>
 {% if ADMIN %}<div class="ch-bar-top">
   <a href="{{ R }}" class="ore-preset {{ 'active' if tab == 'overview' }}">Overview{% if low %}<span class="ch-n">{{ low | length }}</span>{% endif %}</a>
+  <a href="/cherry?tab=requests" class="ore-preset {{ 'active' if tab == 'requests' }}" data-tip="Blueprint orders from the Orchard">Requests{% if n_requests %}<span class="ch-n">{{ n_requests }}</span>{% endif %}</a>
   <a href="/cherry?tab=containers" class="ore-preset {{ 'active' if tab == 'containers' }}">Containers<span class="ch-n">{{ boxes | length }}</span></a>
   <a href="/cherry?tab=users" class="ore-preset {{ 'active' if tab == 'users' }}" data-tip="Who has signed in to the Orchard page, their roles, and its settings">Orchard Users<span class="ch-n">{{ n_users | default(0) }}</span></a>
   <span class="spacer"></span>
-  {% if tab == 'overview' and requests %}<a class="ore-preset small" href="#requests">Requests{% if n_requests %} <span class="ch-n">{{ n_requests }}</span>{% endif %}</a>{% endif %}
   {{ tools() }}
 </div>{% endif %}
 
-<form method="get" class="ch-find">
+{% if tab != 'requests' %}<form method="get" class="ch-find">
   <input type="hidden" name="tab" value="overview">
   <input type="search" name="q" value="{{ q }}" placeholder="Type “Archon” or “Jump Drive”…" aria-label="Find an item" autocomplete="off" autofocus>
   {% if tab == 'overview' %}<button type="button" class="ore-preset" id="ch-exact" aria-pressed="false" data-tip="Exact matches whole words only: “Lif” finds Lif, not Life Support. Fuzzy matches any part of a name.">Fuzzy</button>{% endif %}
   <button type="button" class="ore-preset" id="ch-clear" hidden>Clear</button>
-</form>
-{% if tab == 'overview' %}
+</form>{% endif %}
+{% if tab in ('overview', 'requests') %}{% if tab == 'overview' %}
 <section class="ore-kpis">
   <div class="ore-kpi"><span class="k-l">Hull copies</span><span class="k-v">{{ n_hulls }}</span></div>
   <div class="ore-kpi"><span class="k-l">Component copies</span><span class="k-v">{{ '{:,}'.format(n_comp) }}</span></div>
@@ -69,29 +69,30 @@
   <div class="ore-kpi ch-trio">
     <span class="k-l neg">Out</span><span class="k-l ch-r">Low</span><span class="k-l ch-o">Warn</span><span class="k-l ch-y">Attention</span>
     <span class="k-v neg" data-band="0">{{ n_out }}</span><span class="k-v ch-r" data-band="3">{{ n_b3 }}</span><span class="k-v ch-o" data-band="2">{{ n_b2 }}</span><span class="k-v ch-y" data-band="1">{{ n_b1 }}</span></div>
-</section>
+</section>{% endif %}
 
-{% if tab == 'overview' and requests %}
+{% if tab == 'requests' %}
 <section class="ch-cat ch-req" id="requests">
+  {% if not requests %}<div class="ore-empty">No requests yet.</div>{% else %}
   <h2 class="ch-req-h">Requests <span class="ch-total">{{ n_requests }} pending</span></h2>
   <table class="ore-t sortable" data-sort-key="cherry-requests" data-page-size="8">
-    <thead><tr><th data-sort="num">#</th><th data-sort="text">From</th><th data-sort="text">Contract to</th><th data-sort="num">Asked</th><th>Blueprints</th><th data-sort="num" data-default="asc">Status</th><th></th></tr></thead>
+    <thead><tr><th data-sort="num">#</th><th data-sort="text">From</th><th data-sort="text">Contract to</th><th data-sort="num">Asked</th><th>Blueprints</th><th>Note and reply</th><th data-sort="num" data-default="asc">Status</th></tr></thead>
     <tbody>{% for o in requests %}{% set ST = {'pending': 0, 'contracted': 1, 'delivered': 2, 'declined': 3} %}
       <tr><td class="num" data-v="{{ o.id }}">{{ o.id }}</td>
         <td data-v="{{ o.name }}"><span data-clip="{{ o.name }}">{{ o.name }}</span></td>
         <td data-v="{{ o.contract_to or o.name }}"><span data-clip="{{ o.contract_to or o.name }}">{{ o.contract_to or o.name }}</span>{% if o.contract_to and not o.contract_to_id %} <b class="warn" data-tip="EVE doesn't know a corporation by exactly that name: check it with them">?</b>{% endif %}</td>
         <td class="ch-when" data-v="{{ o.created_at.timestamp() }}">{{ o.created_at | delta(now) }}</td>
-        <td class="ch-req-bp">{% for ln in o.lines %}<span class="ch-req-l" data-clip="{{ ln.name }}">{{ ln.copies }} BPC {{ ln.name }} <i>{{ '{:,}'.format(ln.runs) }} runs</i>{% if o.status == 'pending' and ln.type_id in orchard_stock_of and orchard_stock_of[ln.type_id] < ln.copies %} <b class="warn">only {{ orchard_stock_of[ln.type_id] }} in stock</b>{% endif %}</span>{% endfor %}{% if o.note %}<span class="ch-req-note">“{{ o.note }}”</span>{% endif %}{% if o.reply %}<span class="ch-req-note">↳ {{ o.reply }}</span>{% endif %}{% if o.contract_id %}<span class="ch-req-note">contract {{ o.contract_id }}</span>{% endif %}</td>
-        <td data-v="{{ ST.get(o.status, 9) }}"><span class="ch-req-st {{ o.status }}">{{ o.status }}</span></td>
-        <td class="nowrap"><form method="post" action="/cherry/requests/{{ o.id }}" class="ch-req-f"><input type="hidden" name="csrf" value="{{ csrf }}">
-          {% if o.status in ('pending', 'contracted') %}<input name="reply" placeholder="Reply (optional)" aria-label="Reply to {{ o.name }}" autocomplete="off">{% endif %}
+        <td class="ch-req-bp">{% for ln in o.lines %}<span class="ch-req-l" data-clip="{{ ln.name }}">{{ ln.copies }} BPC {{ ln.name }} <i>{{ '{:,}'.format(ln.runs) }} runs</i>{% if o.status == 'pending' and ln.type_id in orchard_stock_of and orchard_stock_of[ln.type_id] < ln.copies %} <b class="warn">only {{ orchard_stock_of[ln.type_id] }} in stock</b>{% endif %}</span>{% endfor %}</td>
+        <td class="ch-req-nt">{% if o.note %}<span class="ch-req-note">“{{ o.note }}”</span>{% endif %}{% if o.reply %}<span class="ch-req-note ch-req-re">↳ {{ o.reply }}</span>{% endif %}{% if o.status in ('pending', 'contracted') %}<input name="reply" form="rq-{{ o.id }}" class="ch-req-in" placeholder="Reply (optional)" aria-label="Reply to {{ o.name }}" autocomplete="off">{% endif %}{% if o.contract_id %}<span class="ch-req-note">contract {{ o.contract_id }}</span>{% endif %}</td>
+        <td data-v="{{ ST.get(o.status, 9) }}" class="ch-req-act"><span class="ch-req-st {{ o.status }}">{{ o.status }}</span><form method="post" action="/cherry/requests/{{ o.id }}" class="ch-req-f" id="rq-{{ o.id }}"><input type="hidden" name="csrf" value="{{ csrf }}">
           {% if o.status == 'pending' %}<button class="ore-preset small" name="status" value="contracted">Contracted</button>{% endif %}
           {% if o.status in ('pending', 'contracted') %}<button class="ore-preset small" name="status" value="delivered">Delivered</button><button class="ore-preset small" name="status" value="declined">Decline</button>{% endif %}
           {% if o.status != 'pending' %}<button class="ore-preset small" name="status" value="pending">Reopen</button>{% endif %}</form></td></tr>
     {% endfor %}</tbody>
-  </table>
+  </table>{% endif %}
 </section>
 {% endif %}
+{% if tab != 'requests' %}
 <div class="ch-wrap" id="ch-wrap" data-size="large" data-csrf="{{ csrf }}">
 <div class="ch-bar-top">
   <button type="button" class="ore-preset small" data-size="large">Large</button>
@@ -150,7 +151,7 @@
 {% endfor %}
 <div class="ch-shut-h" hidden>Collapsed</div>
 {% if not hulls and not groups %}<div class="ore-empty">Nothing here yet. Add your containers on the Containers tab, then paste what each one holds.</div>{% endif %}
-</div>
+</div>{% endif %}
 
 {% from "partials/dock.html" import dock %}
 {% set dock_tabs %}

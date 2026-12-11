@@ -1,5 +1,6 @@
 """The Orchard: the corp-facing Cherry Orchard on its own port (sign-in, catalog, cart
 orders, rounding to whole copies) and its Requests section on the Cherry page."""
+import re
 import pytest
 from fastapi.testclient import TestClient
 from sqlalchemy import select
@@ -123,7 +124,9 @@ def test_a_member_browses_orders_and_sees_the_order_while_stock_stays_hidden(por
     mine = portal.get("/orders").text
     assert f"#{o.id}" in mine and "pending" in mine and "asked 735" in mine
     # The admin's Cherry page: the request, then filled with a reply the member sees.
-    admin = client.get("/cherry").text
+    assert 'id="requests"' not in client.get("/cherry").text and "?tab=requests" in client.get("/cherry").text   # its own tab
+    admin = client.get("/cherry?tab=requests").text
+    assert '<div class="ch-wrap"' not in admin and "Note and reply" in admin
     assert 'id="requests"' in admin and "Mate One" in admin and "2 BPC Genetic Lock Preserver" in admin
     tok = re.search(r'name="csrf" value="([^"]+)"', admin).group(1)
     client.post(f"/cherry/requests/{o.id}", data={"csrf": tok, "status": "delivered", "reply": "sent it"})
@@ -274,11 +277,11 @@ def test_contract_to_an_alt_corp_is_carried_copied_and_matched(portal, client, d
     assert (o.contract_to, o.contract_to_id) == ("Mate Alt Corp", 98111222)
     dm = db.scalars(select(Notification).where(Notification.kind == "orchard_order")).one()
     assert "**Contract to:**\n```\nMate Alt Corp\n```" in dm.body and "**From:** Mate One" in dm.body
-    admin = client.get("/cherry").text
+    admin = client.get("/cherry?tab=requests").text
     assert 'data-clip="Mate Alt Corp"' in admin and 'data-clip="Mate One"' in admin
     assert '<span class="nav-count" data-tip="Blueprint requests waiting">1</span>' in admin
     hist = portal.get("/orders?status=pending").text
-    assert "Contract to: <b>Mate Alt Corp</b>" in hist and "Pending" not in hist.split("Order history")[0]
+    assert '<span class="or-hist-to">Mate Alt Corp</span>' in hist and "Pending" not in hist.split("Order history")[0]
     c = CherryContract(contract_id=77, status="outstanding", date_issued=utcnow() + timedelta(minutes=5),
                        assignee_id=98111222, relevant=True)
     c.items = [CherryContractItem(type_id=9002, quantity=2, kind="bpc")]
@@ -439,3 +442,34 @@ def test_advanced_components_take_the_games_runs_per_copy(portal, db, monkeypatc
     db.expire_all()
     ln = orchard.orders_of(db, 555, 5)[0].lines[0]
     assert (ln.runs, ln.copies) == (800, 1)                         # 40 asked: one whole 800-run copy
+
+
+
+def test_members_take_settled_orders_off_their_history(portal, db, monkeypatch):
+    """Order History: one row per order, Select all, and Remove from view for delivered or declined
+    orders. Only the member's view: the admin's Requests keep them."""
+    from app.models.cherry import OrchardOrder
+    from app.services import orchard
+    _sign_in(portal, monkeypatch)
+    page = portal.get("/").text
+    csrf = re.search(r'data-csrf="([^"]+)"', page).group(1)
+    for _ in range(3):
+        assert portal.post("/order", json={"csrf": csrf, "lines": [{"id": 9001, "runs": 1}]}).status_code == 200
+    db.expire_all()
+    a, b, c = sorted(o.id for o in db.query(OrchardOrder))
+    db.get(OrchardOrder, a).status, db.get(OrchardOrder, b).status = "declined", "delivered"
+    db.commit()
+    hist = portal.get("/orders").text
+    assert 'id="or-all"' in hist and "Remove from view" in hist and hist.count('class="or-pick"') == 2
+    other = OrchardOrder(character_id=999, name="Someone Else", status="declined")
+    db.add(other); db.commit()
+    portal.post("/orders/hide", data={"csrf": csrf, "id": [str(a), str(c), str(other.id)]})
+    db.expire_all()
+    assert db.get(OrchardOrder, a).member_hidden and not db.get(OrchardOrder, c).member_hidden     # pending stays
+    assert not db.get(OrchardOrder, other.id).member_hidden                                         # not theirs
+    hist = portal.get("/orders").text
+    assert f"#{a}<" not in hist and f"#{b}<" in hist and orchard.counts_of(db, 555).get("declined", 0) == 0
+    assert a in {o.id for o in orchard.requests(db)}                                                # you still see it
+    portal.post("/orders/hide", data={"csrf": "wrong", "id": [str(b)]})
+    db.expire_all()
+    assert not db.get(OrchardOrder, b).member_hidden

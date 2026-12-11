@@ -5,18 +5,48 @@
 {% set B = {'pending': 'wait', 'contracted': 'go', 'delivered': 'ok', 'declined': 'no'} %}
 <main class="or-main">
   <h1 class="or-h1">Order history</h1>
-  <div class="or-chips" role="group" aria-label="Status">
-    <a class="or-chip{{ ' on' if not status }}" href="/orders">All <b>{{ counts.values() | sum }}</b></a>
-    {% for s in statuses %}<a class="or-chip{{ ' on' if status == s }}" href="/orders?status={{ s }}">{{ s }} <b>{{ counts.get(s, 0) }}</b></a>{% endfor %}
+  <form method="post" action="/orders/hide" id="or-hist">
+  <input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="status" value="{{ status }}">
+  <div class="or-hist-bar">
+    <div class="or-chips" role="group" aria-label="Status">
+      <a class="or-chip{{ ' on' if not status }}" href="/orders">All <b>{{ counts.values() | sum }}</b></a>
+      {% for s in statuses %}<a class="or-chip{{ ' on' if status == s }}" href="/orders?status={{ s }}">{{ s }} <b>{{ counts.get(s, 0) }}</b></a>{% endfor %}
+    </div>
+    {% if orders %}<div class="or-hist-tools">
+      <label class="or-only"><input type="checkbox" id="or-all"> Select all</label>
+      <button class="or-btn" id="or-hide" disabled data-tip="Takes delivered and declined orders off this page. Pending and contracted ones stay.">Remove from view <b id="or-n"></b></button>
+    </div>{% endif %}
   </div>
-  {% for o in orders %}
-  <section class="or-order">
-    <header><b>#{{ o.id }}</b><span>{{ o.created_at | dt }}</span><i class="or-badge {{ B.get(o.status, '') }}">{{ o.status }}</i></header>
-    <ul>{% for ln in o.lines %}<li><span>{{ ln.name }}</span><b>{{ ln.copies }} BPC · {{ '{:,}'.format(ln.runs) }} runs</b>{% if ln.asked != ln.runs %}<small>asked {{ '{:,}'.format(ln.asked) }}</small>{% endif %}</li>{% endfor %}</ul>
-    <p class="or-note">Contract to: <b>{{ o.contract_to or o.name }}</b></p>
-    {% if o.note %}<p class="or-note">You: {{ o.note }}</p>{% endif %}
-    {% if o.reply %}<p class="or-note or-reply">Reply: {{ o.reply }}</p>{% endif %}
-  </section>
-  {% else %}<p class="or-empty">{% if status %}No {{ status }} orders.{% else %}No orders yet.{% endif %} <a href="/">Browse the orchard.</a></p>{% endfor %}
+  {% if orders %}
+  {#- One row each: what, who it goes to, the notes beside it, then the status. -#}
+  <div class="or-hist">
+    <div class="or-hist-h"><span></span><span>Order</span><span>Blueprints</span><span>Contract to</span><span>Note and reply</span><span>Status</span></div>
+    {% for o in orders %}{% set done = o.status in ('delivered', 'declined') %}
+    <div class="or-hist-r">
+      <span>{% if done %}<input type="checkbox" name="id" value="{{ o.id }}" class="or-pick" aria-label="Select order {{ o.id }}">{% endif %}</span>
+      <span class="or-hist-id"><b>#{{ o.id }}</b><small>{{ o.created_at | dt }}</small></span>
+      <span class="or-hist-bp">{% for ln in o.lines %}<span>{{ ln.name }} <b>{{ ln.copies }} BPC · {{ '{:,}'.format(ln.runs) }} run{{ 's' if ln.runs != 1 }}</b>{% if ln.asked != ln.runs %} <small>asked {{ '{:,}'.format(ln.asked) }}</small>{% endif %}</span>{% endfor %}</span>
+      <span class="or-hist-to">{{ o.contract_to or o.name }}</span>
+      <span class="or-hist-nt">{% if o.note %}<span>You: {{ o.note }}</span>{% endif %}{% if o.reply %}<span class="or-reply">Reply: {{ o.reply }}</span>{% endif %}</span>
+      <span><i class="or-badge {{ B.get(o.status, '') }}">{{ o.status }}</i></span>
+    </div>{% endfor %}
+  </div>
+  {% else %}<p class="or-empty">{% if status %}No {{ status }} orders.{% else %}No orders yet.{% endif %} <a href="/">Browse the orchard.</a></p>{% endif %}
+  </form>
 </main>
+<script>
+(function () {
+  var f = document.getElementById('or-hist'), all = document.getElementById('or-all'), btn = document.getElementById('or-hide');
+  if (!f || !all) return;
+  var picks = function () { return Array.prototype.slice.call(f.querySelectorAll('.or-pick')); };
+  function paint() {
+    var on = picks().filter(function (x) { return x.checked; }).length, n = picks().length;
+    btn.disabled = !on; document.getElementById('or-n').textContent = on ? on : '';
+    all.checked = n > 0 && on === n; all.indeterminate = on > 0 && on < n; all.disabled = !n;
+  }
+  all.addEventListener('change', function () { picks().forEach(function (x) { x.checked = all.checked; }); paint(); });
+  f.addEventListener('change', function (e) { if (e.target.classList.contains('or-pick')) paint(); });
+  paint();
+})();
+</script>
 {% endblock %}
