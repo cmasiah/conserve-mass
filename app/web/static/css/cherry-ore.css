@@ -418,3 +418,9 @@
 .ore-hud .ch-head-tools { align-items: center; gap: .5rem; }
 .ore-hud .ch-head-tools .ore-sub { margin-left: .5rem; }
 .ore-hud .ch-head-tools .spacer { flex: 1; }
+/* Where the small marks sit. Large: the status flag hangs off the icon's bottom right corner,
+   beside it rather than on it. Squish: ⊘ and the eye drop to flank the icon's top corners, clear
+   of the name. Compact: the eye only clips the icon's corner. */
+.ore-hud .ch-wrap:not([data-size="compact"]):not([data-size="squish"]) .ch-tile .ch-flag { top: calc(.45rem + 96px - 17px); right: auto; left: calc(50% + 50px); line-height: 16px; font-size: .62rem; letter-spacing: .05em; white-space: nowrap; }
+.ore-hud .ch-wrap[data-size="squish"] .ch-tile .ch-mark, .ore-hud .ch-wrap[data-size="squish"] .ch-tile .ch-eye { top: calc(.2rem + 1.232rem - 1px); }
+.ore-hud .ch-wrap[data-size="compact"] .ch-tile .ch-eye { left: calc(.5rem + 26px); }
