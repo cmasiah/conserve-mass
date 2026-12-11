@@ -214,6 +214,10 @@ def _group_is_cherry(db: Session, group: HaulCustomerGroup) -> bool:
             cust = db.get(Customer, m.entity_id)
             if cust is not None and is_cherry(db, cust.corporation_id, cust.corporation_name):
                 return True
+            # a main who logged in on Discord but has never sent a contract themselves
+            seen = db.scalar(select(HaulDiscordUser.corporation_id).where(HaulDiscordUser.character_id == m.entity_id))
+            if seen and is_cherry(db, seen, None):
+                return True
     return False
 
 

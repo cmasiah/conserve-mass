@@ -528,3 +528,79 @@ def test_lifting_a_block_clears_its_message_and_login_can_be_switched_off(link_o
     db.merge(Setting(key=linking.PAUSED_KEY, value="0"))
     db.commit()
     assert linking.ready()
+
+
+# ------------------------------------------------------------------ /link: an alt corporation
+
+def test_a_main_asks_for_an_alt_corp_and_the_owner_approves_it_into_a_trusted_customer(served):
+    """/link files a request; nothing is linked until the owner approves. Approving puts the
+    corporation in the main's own customer group, trusts it, and (for a hub-price main who
+    has never sent a contract) brings the hub prices with it."""
+    from app.models import HaulDiscordUser
+    from app.services import jump
+    from app.services.hauling_v2 import alt_links
+    db = served
+    jump._set_json(db, customers.CHERRY_KEY, ["5001"])                     # the member's corporation has hub prices
+    user = db.get(HaulDiscordUser, MEMBER)
+    assert alt_links.submit(db, user, 5001, "Home Corp") == alt_links.OWN  # their own corp needs no link
+    assert alt_links.submit(db, user, 7001, "Alt Holdings") == alt_links.SENT
+    assert alt_links.submit(db, user, 7001, "Alt Holdings") == alt_links.WAITING
+    assert customers.group_of(db, "corporation", 7001) is None            # asked, not linked
+    (req,) = alt_links.pending(db)
+    assert req["character_name"] == "Member" and req["corp_name"] == "Alt Holdings"
+    _req, group = alt_links.approve(db, req["id"])
+    assert group.trusted and {(m.kind, m.entity_id) for m in group.members} == {("character", 9001), ("corporation", 7001)}
+    assert customers._group_is_cherry(db, group) and not alt_links.pending(db)
+    assert alt_links.submit(db, user, 7001, "Alt Holdings") == alt_links.LINKED
+    assert alt_links.approve(db, req["id"]) is None                        # already handled
+    assert alt_links.submit(db, user, 7002, "Other Alt") == alt_links.SENT
+    assert alt_links.deny(db, alt_links.pending(db)[0]["id"])["corp_name"] == "Other Alt"
+    assert customers.group_of(db, "corporation", 7002) is None
+    for n in range(alt_links.MAX_WAITING):
+        assert alt_links.submit(db, user, 8000 + n, f"Corp {n}") == alt_links.SENT
+    assert alt_links.submit(db, user, 8999, "One Too Many") == "full"
+    jump._set_json(db, customers.CHERRY_KEY, None)
+
+
+def test_the_link_command_looks_the_corporation_up_and_answers_privately(served, monkeypatch):
+    import asyncio
+    from contextlib import contextmanager
+    import app.discord_bot as bot_mod
+    from app.services.hauling_v2 import alt_links
+    db = served
+
+    @contextmanager
+    def scope():
+        yield db
+    monkeypatch.setattr(bot_mod, "session_scope", scope)
+    monkeypatch.setattr(get_settings(), "discord_freight_public", True)
+    monkeypatch.setattr(linking, "ready", lambda: True)
+    monkeypatch.setattr(linking, "login_url", lambda *a: "https://login.example.test")
+
+    async def lookup(name):
+        return (7001, "Alt Holdings") if name.lower() == "alt holdings" else None
+    monkeypatch.setattr(alt_links, "find_corporation", lookup)
+
+    def run(who, name):
+        seen = []
+
+        class Part:
+            async def defer(self, **kw):
+                seen.append(("defer", kw))
+
+            async def send(self, *a, **kw):
+                seen.append(("send", a, kw))
+
+        class Ask:
+            user = type("U", (), {"id": who, "avatar": None, "__str__": lambda self: "someone"})()
+            response, followup = Part(), Part()
+        asyncio.run(bot_mod.bot.tree.get_command("link").callback(Ask(), name))
+        assert seen[0] == ("defer", {"ephemeral": True}) and all(s[2].get("ephemeral") for s in seen[1:])
+        return seen[1]
+
+    cold = run(STRANGER, "Alt Holdings")
+    assert "/login" in cold[1][0] and "view" in cold[2] and not alt_links.pending(db)       # not logged in: the login button
+    assert "exactly" in run(MEMBER, "Nope Inc")[1][0] and not alt_links.pending(db)
+    assert "Sent for approval: **Alt Holdings**" in run(MEMBER, "alt holdings")[1][0]
+    assert [r["corp_id"] for r in alt_links.pending(db)] == [7001]
+    assert "already waiting" in run(MEMBER, "Alt Holdings")[1][0]

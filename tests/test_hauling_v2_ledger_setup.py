@@ -345,3 +345,22 @@ def test_price_as_on_a_card_saves_for_the_senders_corp_and_reprices(client, cent
     assert r.status_code == 303 and r.headers["location"] == "/hauling-v2?x=1"
     db.expire_all()
     assert customers.profile_of(db, db.get(Contract, 6)).tier == "outside"
+
+
+def test_an_alt_corp_request_is_approved_or_denied_on_setup(client, center):  # noqa: F811
+    db, _job = center
+    from app.services.hauling_v2 import alt_links, customers, linking
+    user = linking.store(db, 42, "main#0", 9001, "Main Pilot", 5001, 99000001)
+    assert alt_links.submit(db, user, 7001, "Alt Holdings") == alt_links.SENT
+    assert alt_links.submit(db, user, 7002, "Second Alt") == alt_links.SENT
+    db.commit()
+    page = client.get("/hauling-v2/setup").text
+    assert "Alt Holdings" in page and "Main Pilot" in page and 'action="/hauling-v2/setup/alt/1"' in page
+    assert client.post("/hauling-v2/setup/alt/1", data={"ok": "1"}).status_code in (400, 403)       # no csrf
+    client.post("/hauling-v2/setup/alt/1", data={**T, "ok": "1"})
+    client.post("/hauling-v2/setup/alt/2", data={**T, "ok": "0"})
+    db.expire_all()
+    group = customers.group_of(db, "corporation", 7001)
+    assert group is not None and group.trusted and customers.group_of(db, "character", 9001).id == group.id
+    assert customers.group_of(db, "corporation", 7002) is None and not alt_links.pending(db)
+    assert "Alt Holdings" in client.get("/hauling-v2/setup").text                                    # now a customer's member

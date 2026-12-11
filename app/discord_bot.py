@@ -261,6 +261,54 @@ class ConserveMassBot(discord.Client):
                 log.exception("/login failed")
                 await interaction.followup.send("Couldn't make a login button just now. The reason is in the app's log.", ephemeral=True)
 
+        @self.tree.command(name="link", description="Ask for your alt corporation to be linked to you, so its contracts get your rates")
+        @app_commands.describe(alt_corporation="The corporation's exact name, as on its in-game info window")
+        @ctx
+        @inst
+        async def link_cmd(interaction: discord.Interaction, alt_corporation: str) -> None:
+            """A logged-in customer names their alt corporation; it waits on Setup for the owner."""
+            from app.esi import client as esi
+            from app.models import HaulDiscordUser
+            from app.services.hauling_v2 import alt_links, discord_quotes as dq, linking
+            cfg = get_settings()
+            me = interaction.user.id
+
+            def allowed():
+                with session_scope() as db:
+                    user = db.get(HaulDiscordUser, me)
+                    if user is None or not user.character_id:
+                        return dq.Answer(dq.UNLINKED, customers_reply(db, "unlinked"))
+                    return dq.may_ask(db, me, is_owner=False, public=cfg.discord_freight_public, link_ready=linking.ready())
+
+            def file(corp_id: int, corp_name: str) -> str:
+                with session_scope() as db:
+                    user = db.get(HaulDiscordUser, me)
+                    got = alt_links.submit(db, user, corp_id, corp_name)
+                    if got == alt_links.SENT:
+                        alt_links.notify(db, corp_name, user)
+                    db.commit()
+                    return got
+            await interaction.response.defer(ephemeral=True)
+            no = await asyncio.to_thread(allowed)
+            if no is not None:
+                card = login_card(interaction.user) if no.outcome == dq.UNLINKED else None
+                if card:
+                    await interaction.followup.send(no.text, embed=card[0], view=card[1], ephemeral=True)
+                else:
+                    await interaction.followup.send(no.text, ephemeral=True)
+                return
+            name = alt_corporation.strip()[:64]
+            try:
+                hit = await alt_links.find_corporation(name)
+            except esi.EsiError:
+                await interaction.followup.send(alt_links.TEXT["down"], ephemeral=True)
+                return
+            if hit is None:
+                await interaction.followup.send(alt_links.TEXT["unknown"].format(corp=name), ephemeral=True)
+                return
+            got = await asyncio.to_thread(file, *hit)
+            await interaction.followup.send(alt_links.TEXT[got].format(corp=hit[1]), ephemeral=True)
+
         @self.tree.command(name="freight", description="Price a courier: pickup, destination, volume, collateral")
         @app_commands.describe(pickup_system="Fountain system to pick up in", destination="Fountain system to deliver to",
                                volume="m³, up to 340,000 (340,000 · 340,000.00 · 340k)",
@@ -293,6 +341,11 @@ class ConserveMassBot(discord.Client):
         async def freight_bulk_cmd(interaction: discord.Interaction, pickup_system: str, destination: str,
                                    volume: str = "", items: str = "") -> None:
             await run_quote(interaction, "bulk", pickup_system, destination, volume, None, items)
+
+
+def customers_reply(db, which: str) -> str:
+    from app.services.hauling_v2 import customers
+    return customers.reply(db, which)
 
 
 def quote_embed(ans, thumbnail: bool = False) -> discord.Embed:
