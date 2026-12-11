@@ -271,6 +271,21 @@ async def stock_hide(request: Request, m: OrchardMember = Depends(officer), db: 
     return {"ok": True, "hidden": hidden}
 
 
+@app.post("/stock/mark-category")
+async def stock_mark_category(request: Request, m: OrchardMember = Depends(officer), db: Session = Depends(get_db)):
+    """⊘ on a category title: every blueprint in it unavailable (or available again)."""
+    form = await request.form()
+    if not form.get("csrf") or form.get("csrf") != request.session.get("csrf"):
+        return JSONResponse({"ok": False, "error": "Reload the page and try again."}, status_code=403)
+    off = form.get("unavailable") == "1"
+    try:
+        ids = svc.mark_category(db, str(form.get("cat", "")), off, m.name)
+    except ValueError:
+        return JSONResponse({"ok": False}, status_code=400)
+    db.commit()
+    return {"ok": True, "unavailable": off, "by": m.name, "ids": ids}
+
+
 @app.post("/stock/mark")
 async def stock_mark(request: Request, m: OrchardMember = Depends(officer), db: Session = Depends(get_db)):
     """⊘: unavailable on the Orchard (or available again), logged with who."""

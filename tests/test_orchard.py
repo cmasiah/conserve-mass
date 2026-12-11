@@ -374,3 +374,18 @@ def test_the_eye_hides_a_blueprint_or_a_whole_category_from_members(portal, clie
     mine = client.get("/cherry").text
     assert ">Overview" in mine and "ch-head-tools" not in mine and mine.count('id="rep-open"') == 1
     assert "or-sway" in portal.get("/static/orchard/orchard-bar.css").text
+    # ⊘ on a category title, left of the eye: the whole category unavailable, one History line
+    from html import escape
+    ecat = escape(cat)
+    assert stock.index('data-markcat="' + ecat + '"') < stock.index('data-hide="cat:' + ecat + '"')
+    r = portal.post("/stock/mark-category", data={"csrf": csrf, "cat": cat, "unavailable": "1"}).json()
+    db.expire_all()
+    assert r["ok"] and r["unavailable"] and set(r["ids"]) <= set(orchard.marked(db)) and 9002 in orchard.marked(db)
+    top = orchard.admin_log(db)[0]
+    assert (top["name"], top["action"]) == (labels[9002] + " (category)", "unavailable")
+    assert sum(1 for e in orchard.admin_log(db) if e["action"] == "unavailable") == 1
+    assert 'data-markcat="' + ecat + '" aria-pressed="true"' in portal.get("/stock").text
+    assert portal.post("/stock/mark-category", data={"csrf": csrf, "cat": cat, "unavailable": "0"}).json()["unavailable"] is False
+    db.expire_all()
+    assert 9002 not in orchard.marked(db)
+    assert portal.post("/stock/mark-category", data={"csrf": csrf, "cat": "part:Nope", "unavailable": "1"}).status_code == 400

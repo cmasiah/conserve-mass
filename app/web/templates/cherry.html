@@ -31,6 +31,8 @@
 {#- The eye: shown on the members' page, or kept off it. On a category title and on every tile. -#}
 {% set vis = vis | default({'cats': {}, 'tiles': {}}) %}
 {% macro eye(key, hidden, what) %}<button type="button" class="ch-eye{{ ' off' if hidden }}" data-hide="{{ key }}" aria-pressed="{{ 'true' if hidden else 'false' }}" aria-label="{{ what }}: {{ 'hidden from members, click to show' if hidden else 'shown to members, click to hide' }}" data-tip="{{ 'Hidden from the members’ page. Click to show' if hidden else 'Shown on the members’ page. Click to hide' }}"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M2 12s3.6-6.5 10-6.5S22 12 22 12s-3.6 6.5-10 6.5S2 12 2 12z"/><circle cx="12" cy="12" r="2.8"/><path class="ch-eye-x" d="M4 4l16 16"/></svg></button>{% endmacro %}
+{#- ⊘ on a category title: the whole category unavailable on the Orchard, or available again. Pressed when every blueprint in it is marked. -#}
+{% macro markcat(key, ids, what) %}{% set n = ids | select('in', marks) | list | length %}{% set all = ids and n == ids | length %}<button type="button" class="ch-markcat" data-markcat="{{ key }}" aria-pressed="{{ 'true' if all else 'false' }}" aria-label="{{ what }}: {{ 'mark every blueprint available' if all else 'mark every blueprint unavailable' }}" data-tip="{{ 'Every blueprint here is unavailable. Click to make them all available again' if all else 'Mark the whole category unavailable for the Orchard' }}">⊘</button>{% endmacro %}
 {% set n_hulls = hulls | sum(attribute='total') %}
 <div class="ore-hud">
 {#- Your page: tabs on their own row. The officers' Stock page has one view only, so its
@@ -106,7 +108,7 @@
 {% for g in hulls %}
 {% set chid = vis.cats.get('hull:' ~ g.label, false) %}
 <details class="ch-cat{{ ' ch-cat-hid' if chid }}" open data-cat="hull:{{ g.label }}"{% if g.advanced %} data-adv{% endif %}>
-  <summary><span class="ch-name" data-full="{{ g.label }}">{{ g.label }}</span> <span class="ch-total">{{ g.total }}</span>{% if g.low %}<span class="ch-pill">{{ g.low }} low</span>{% endif %}{{ eye('cat:hull:' ~ g.label, chid, g.label) }}{% if ADMIN %}<button type="button" class="ch-bell{{ ' off' if ('hull:' ~ g.label) in mute.cats }}" data-mute="hull:{{ g.label }}" data-tip="Category Alert On/Off" aria-label="Toggle alerts for {{ g.label }}">🔔</button>{% endif %}</summary>
+  <summary><span class="ch-name" data-full="{{ g.label }}">{{ g.label }}</span> <span class="ch-total">{{ g.total }}</span>{% if g.low %}<span class="ch-pill">{{ g.low }} low</span>{% endif %}{{ markcat('hull:' ~ g.label, g.hulls | map(attribute='type_id') | list, g.label) }}{{ eye('cat:hull:' ~ g.label, chid, g.label) }}{% if ADMIN %}<button type="button" class="ch-bell{{ ' off' if ('hull:' ~ g.label) in mute.cats }}" data-mute="hull:{{ g.label }}" data-tip="Category Alert On/Off" aria-label="Toggle alerts for {{ g.label }}">🔔</button>{% endif %}</summary>
   <div class="ch-cat-body"><div class="ch-grid">
   {% for h in g.hulls %}
     {#- Never held: only the advanced hulls stay quiet. A standard hull you hold no copies of is Empty, held before or not. -#}
@@ -129,7 +131,7 @@
 {% for g in groups %}
 {% set chid = vis.cats.get('part:' ~ g.label, false) %}
 <details class="ch-cat{{ ' ch-cat-hid' if chid }}" open data-cat="part:{{ g.label }}">
-  <summary><span class="ch-name" data-full="{{ g.label }}">{{ g.label }}</span> <span class="ch-total">{{ '{:,}'.format(g.have) }}</span>{% if g.low %}<span class="ch-pill">{{ g.low }} low</span>{% endif %}{{ eye('cat:part:' ~ g.label, chid, g.label) }}{% if ADMIN %}<button type="button" class="ch-bell{{ ' off' if ('part:' ~ g.label) in mute.cats }}" data-mute="part:{{ g.label }}" data-tip="Category Alert On/Off" aria-label="Toggle alerts for {{ g.label }}">🔔</button>{% endif %}</summary>
+  <summary><span class="ch-name" data-full="{{ g.label }}">{{ g.label }}</span> <span class="ch-total">{{ '{:,}'.format(g.have) }}</span>{% if g.low %}<span class="ch-pill">{{ g.low }} low</span>{% endif %}{{ markcat('part:' ~ g.label, g.rows | map(attribute='type_id') | list, g.label) }}{{ eye('cat:part:' ~ g.label, chid, g.label) }}{% if ADMIN %}<button type="button" class="ch-bell{{ ' off' if ('part:' ~ g.label) in mute.cats }}" data-mute="part:{{ g.label }}" data-tip="Category Alert On/Off" aria-label="Toggle alerts for {{ g.label }}">🔔</button>{% endif %}</summary>
   <div class="ch-cat-body"><div class="ch-grid">
   {% for p in g.rows %}
     {% set pst = state(p.have, p.band, p.muted).split('|') %}
@@ -532,6 +534,32 @@
           x.dataset.tip = j.unavailable ? 'Unavailable, marked by ' + j.by + '. Click to make it available again' : 'Mark unavailable for the Orchard';
           x.closest('.ch-tile').classList.toggle('ch-unav', j.unavailable);
         });
+        catMarkPaint(b.closest('details.ch-cat'));
+      }).catch(function () {}).then(function () { b.disabled = false; });
+  });
+  // ⊘ on a category title: every blueprint in it, in one go.
+  function catMarkPaint(cat) {
+    var b = cat && cat.querySelector('.ch-markcat'); if (!b) return;
+    var all = cat.querySelectorAll('.ch-mark'), on = cat.querySelectorAll('.ch-mark[aria-pressed="true"]');
+    var full = all.length > 0 && all.length === on.length;
+    b.setAttribute('aria-pressed', full ? 'true' : 'false');
+    b.dataset.tip = full ? 'Every blueprint here is unavailable. Click to make them all available again' : 'Mark the whole category unavailable for the Orchard';
+  }
+  wrap.addEventListener('click', function (e) {
+    var b = e.target.closest('.ch-markcat'); if (!b) return;
+    e.preventDefault(); e.stopPropagation();
+    var on = b.getAttribute('aria-pressed') !== 'true', f = new FormData(), cat = b.closest('details.ch-cat');
+    f.append('csrf', csrfTok); f.append('cat', b.dataset.markcat); f.append('unavailable', on ? '1' : '0');
+    b.disabled = true;
+    fetch('{{ R }}/mark-category', {method: 'POST', body: f, headers: {'x-requested-with': 'fetch'}, credentials: 'same-origin'})
+      .then(function (r) { return r.json(); }).then(function (j) {
+        if (!j.ok) return;
+        cat.querySelectorAll('.ch-mark').forEach(function (x) {
+          x.setAttribute('aria-pressed', j.unavailable ? 'true' : 'false');
+          x.dataset.tip = j.unavailable ? 'Unavailable, marked by ' + j.by + '. Click to make it available again' : 'Mark unavailable for the Orchard';
+          x.closest('.ch-tile').classList.toggle('ch-unav', j.unavailable);
+        });
+        catMarkPaint(cat);
       }).catch(function () {}).then(function () { b.disabled = false; });
   });
   // The eye: a category or one blueprint kept off the members' page.

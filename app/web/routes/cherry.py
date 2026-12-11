@@ -285,6 +285,21 @@ async def hide(request: Request, db: Session = Depends(get_db)):
     return JSONResponse({"ok": True, "hidden": hidden})
 
 
+@router.post("/mark-category")
+async def mark_category(request: Request, db: Session = Depends(get_db)):
+    """⊘ on a category title: every blueprint in it unavailable (or available again)."""
+    form = await request.form()
+    require_csrf(request, str(form.get("csrf", "")))
+    who = (request.session.get("user") or {}).get("name") or "Admin"
+    off = form.get("unavailable") == "1"
+    try:
+        ids = orchard.mark_category(db, str(form.get("cat", "")), off, who)
+    except ValueError:
+        return JSONResponse({"ok": False}, status_code=400)
+    db.commit()
+    return JSONResponse({"ok": True, "unavailable": off, "by": who, "ids": ids})
+
+
 @router.post("/mark")
 async def mark(request: Request, db: Session = Depends(get_db)):
     """⊘ on a tile: unavailable on the Orchard (or available again). Logged with who."""
