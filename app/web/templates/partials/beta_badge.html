@@ -1,0 +1,3 @@
+{#- Only on a beta build (APP_CHANNEL=beta, set by the beta image): a stable build from main never
+    shows it, so promoting to main needs no change. -#}
+{% if IS_BETA %}<span class="beta-badge" aria-label="Beta build {{ APP_VERSION }}">Beta</span>{% endif %}

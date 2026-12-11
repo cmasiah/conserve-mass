@@ -144,7 +144,8 @@ def _bg_names() -> dict:
     return _HULLS.get("names", {})
 
 
-templates.env.globals.update(APP_NAME=APP_NAME, APP_VERSION=APP_VERSION, bg_hulls=_bg_hulls, bg_names=_bg_names, updater_ready=_updater_ready, update_state=_update_state, bg_section=_bg_section,
+from app.services.version import CHANNEL as _CHANNEL
+templates.env.globals.update(IS_BETA=_CHANNEL == "beta", APP_NAME=APP_NAME, APP_VERSION=APP_VERSION, bg_hulls=_bg_hulls, bg_names=_bg_names, updater_ready=_updater_ready, update_state=_update_state, bg_section=_bg_section,
                              WORK_STATUSES=WORK_STATUSES,
                              version_info=version.cached,  # cached only, never blocks
                              contracts_waiting=_contracts_waiting, orchard_pending=_orchard_pending,

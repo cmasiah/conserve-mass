@@ -153,7 +153,7 @@ a.or-chip b { font: 700 .75rem "JetBrains Mono", monospace; opacity: .8; }
 /* The dialog's buttons: a link styled as a button centres its text like the others */
 .or-dlg-b .or-btn { display: inline-flex; align-items: center; justify-content: center; text-align: center; text-decoration: none; }
 
-/* Order History: chips left, Select all and Remove from view right; one row per order */
+/* Order History: chips left, Select all and Remove right; one row per order */
 .or-hist-bar { display: flex; align-items: center; justify-content: space-between; gap: 1rem; flex-wrap: wrap; margin-bottom: .7rem; }
 .or-main .or-hist-bar .or-chips { margin-bottom: 0; }
 .or-hist-tools { display: flex; align-items: center; gap: .8rem; }
@@ -182,3 +182,25 @@ a.or-chip b { font: 700 .75rem "JetBrains Mono", monospace; opacity: .8; }
 /* The status theme, defined once: Attention, Warn, Low, Out. Tags, the summary panel, the settings
    dots, tile borders, hover cards and stock numbers all read these. */
 :root { --st-1: #eab308; --st-2: #f97316; --st-3: #ef4444; --st-out: #b91c1c; }
+
+/* Max Run: a small on/off switch */
+.or-switch { display: inline-flex; align-items: center; gap: .45rem; white-space: nowrap; color: var(--dim); cursor: pointer; user-select: none; }
+.or-switch input { position: absolute; opacity: 0; width: 1px; height: 1px; }
+.or-switch i { position: relative; width: 30px; height: 16px; border: 1px solid var(--line); border-radius: 2px; background: var(--bg); transition: background .15s, border-color .15s; }
+.or-switch i::after { content: ""; position: absolute; top: 2px; left: 2px; width: 10px; height: 10px; background: var(--dim); border-radius: 1px; transition: transform .15s, background .15s; }
+.or-switch input:checked + i { border-color: var(--teal); background: rgba(45, 212, 191, .15); }
+.or-switch input:checked + i::after { transform: translateX(14px); background: var(--teal); }
+.or-switch input:focus-visible + i { outline: 1px solid var(--teal); outline-offset: 2px; }
+.or-switch:has(input:checked) { color: var(--ink); }
+
+/* BETA: a beta build only, an amber tag that pulses slowly (still for reduced motion) */
+.beta-badge { display: inline-flex; align-items: center; height: 18px; padding: 0 7px; box-sizing: border-box; font: 700 11px/1 "Rajdhani", system-ui, sans-serif;
+  letter-spacing: .22em; text-transform: uppercase; color: #f59e0b; border: 1px solid #f59e0b; border-radius: 2px; background: rgba(245, 158, 11, .08);
+  animation: beta-pulse 3.2s ease-in-out infinite; white-space: nowrap; }
+@keyframes beta-pulse { 0%, 100% { box-shadow: 0 0 0 rgba(245, 158, 11, 0); opacity: .75; } 50% { box-shadow: 0 0 10px rgba(245, 158, 11, .45); opacity: 1; } }
+@media (prefers-reduced-motion: reduce) { .beta-badge { animation: none; opacity: 1; } }
+.or-top .beta-badge { margin-left: auto; margin-right: .2rem; }
+.or-top .beta-badge + .or-who { margin-left: .6rem; }
+.or-th-runs .or-switch { margin-left: .6rem; font-size: .68rem; vertical-align: middle; }
+.or-th-runs .or-switch i { width: 26px; height: 14px; } .or-th-runs .or-switch i::after { width: 8px; height: 8px; }
+.or-th-runs .or-switch input:checked + i::after { transform: translateX(12px); }

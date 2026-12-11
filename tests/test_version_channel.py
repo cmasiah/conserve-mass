@@ -167,7 +167,7 @@ def test_build_version_from_the_image_wins(monkeypatch):
     monkeypatch.setenv("APP_BUILD_VERSION", "0.7.12")
     assert importlib.reload(cfg).APP_VERSION == "0.7.12"
     monkeypatch.delenv("APP_BUILD_VERSION")
-    assert importlib.reload(cfg).APP_VERSION == "0.10.0"
+    assert importlib.reload(cfg).APP_VERSION == "0.11.0"
 
 
 def test_update_bar_is_on_every_page_and_never_waits_on_github(monkeypatch):

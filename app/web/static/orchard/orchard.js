@@ -11,8 +11,12 @@
   const rows = [...document.querySelectorAll('#or-list tbody tr')];
   const byId = new Map(rows.map(r => [r.dataset.id, r]));
   const fmt = n => Number(n).toLocaleString('en-US');
+  // Max Run (per character, off by default): on, the boxes round up to whole copies and step a copy
+  // at a time; off, people ask for exactly the runs they want (17, 22, 125) and the order says so.
+  let maxRun = false;
   const roundUp = (n, step, exact) => {
     n = Math.max(1, Math.min(parseInt(String(n).replace(/[^\d]/g, ''), 10) || 1, 100000));
+    if (!maxRun) return n;
     return (exact && n < exact) ? n : Math.ceil(n / step) * step;
   };
   const copies = (runs, step, exact) => (exact && runs < exact) ? 1 : Math.max(1, Math.ceil(runs / step));   // stock is in copies
@@ -24,11 +28,13 @@
     if (String(v) !== input.value.replace(/,/g, '')) { input.classList.remove('rounded'); void input.offsetWidth; input.classList.add('rounded'); }
     input.value = v;
     const note = input.closest('td, li') && input.closest('td, li').querySelector('.or-bpc');
-    if (note) note.textContent = copies(v, m.step, m.exact) + ' BPC' + (m.step > 1 ? ' · ' + m.step + ' runs each' : '');
+    if (note) note.textContent = maxRun || m.step <= 1 ? copies(v, m.step, m.exact) + ' BPC' + (m.step > 1 ? ' · ' + m.step + ' runs each' : '')
+                                                       : v + ' run' + (v === 1 ? '' : 's') + ' asked · copies hold ' + m.step;
     return v;
   }
   function nudge(input, r, dir) {
     const m = meta(r), cur = parseInt(input.value.replace(/[^\d]/g, ''), 10) || 0;
+    if (!maxRun) return setRuns(input, r, Math.max(1, cur + dir));
     let v;
     if (dir > 0) v = (m.exact && cur < m.exact - 1) ? cur + 1 : (m.exact && cur < m.exact) ? m.step : Math.floor(cur / m.step) * m.step + m.step;
     else if (m.exact && cur <= m.step) v = cur >= m.exact ? m.exact - 1 : cur - 1;       // under a copy: one at a time
@@ -52,8 +58,14 @@
   try { prefs = JSON.parse(localStorage.getItem(PREF_KEY) || '{}') || {}; } catch (_) { prefs = {}; }
   const keep = (k, v) => { prefs[k] = v; try { localStorage.setItem(PREF_KEY, JSON.stringify(prefs)); } catch (_) {} };
   let preset = '';
-  const q = $('or-q'), avail = $('or-avail');
+  const q = $('or-q'), avail = $('or-avail'), maxBox = $('or-max');
   avail.checked = !!prefs.avail;
+  function setMax(on) {
+    maxRun = !!on; maxBox.checked = maxRun;
+    rows.forEach(r => { const i = r.querySelector('.or-runs input'); if (i) setRuns(i, r, maxRun ? meta(r).step : 1); });
+  }
+  setMax(prefs.max);
+  maxBox.addEventListener('change', () => { keep('max', maxBox.checked); setMax(maxBox.checked); paint(); });
   const chip = [...document.querySelectorAll('.or-chip')].find(c => c.dataset.preset === prefs.preset);
   if (chip && prefs.preset) { document.querySelectorAll('.or-chip').forEach(x => x.classList.toggle('on', x === chip)); preset = prefs.preset; }
   function filter() {

@@ -120,7 +120,7 @@ def test_a_member_browses_orders_and_sees_the_order_while_stock_stays_hidden(por
     assert {(ln.name, ln.asked, ln.runs, ln.copies) for ln in o.lines} == {
         ("Genetic Lock Preserver", 735, 800, 2), ("Capital Core Temperature Regulator", 4, 4, 1)}
     dm = db.scalars(select(Notification).where(Notification.kind == "orchard_order")).one()
-    assert "Mate One" in dm.body and "2 BPC Genetic Lock Preserver (800 runs)" in dm.body
+    assert "Mate One" in dm.body and "2 BPC Genetic Lock Preserver (800 runs, **wants 735**)" in dm.body
     mine = portal.get("/orders").text
     assert f"#{o.id}" in mine and "pending" in mine and "asked 735" in mine
     # The admin's Cherry page: the request, then filled with a reply the member sees.
@@ -211,6 +211,33 @@ def test_a_matching_contract_from_the_tracked_character_fills_the_order(portal, 
     assert orchard.auto_fill(db) == 1
     db.commit()
     assert db.scalars(select(OrchardOrder)).one().status == "delivered"
+
+
+def test_wants_three_runs_three_one_run_copies_fill_it(portal, db, monkeypatch):
+    """Max Run off: they ask for exactly 3 runs. The order keeps 'wants 3' (DM, Requests) and three
+    1-run copies fill it as well as one full copy would."""
+    import re
+    from datetime import timedelta
+    from app.db import utcnow
+    from app.models import CherryContract, CherryContractItem, OrchardOrder
+    from app.models.core import Notification
+    from app.services import orchard
+    _sign_in(portal, monkeypatch)
+    page = portal.get("/").text
+    assert 'id="or-max"' in page and "Max Run" in page
+    csrf = re.search(r'data-csrf="([^"]+)"', page).group(1)
+    portal.post("/order", json={"csrf": csrf, "lines": [{"id": 9001, "runs": 3}]})
+    db.expire_all()
+    o = db.scalars(select(OrchardOrder)).one()
+    assert (o.lines[0].asked, o.lines[0].copies) == (3, 1) and o.lines[0].runs > 3
+    assert "**wants 3**" in db.scalars(select(Notification)).all()[-1].body
+    c = CherryContract(contract_id=7, status="outstanding", date_issued=utcnow() + timedelta(minutes=5), assignee_id=555, relevant=True)
+    c.items = [CherryContractItem(type_id=9001, quantity=2, kind="bpc")]
+    db.add(c); db.commit()
+    assert orchard.auto_fill(db) == 0                                         # two is neither one nor three
+    c.items = [CherryContractItem(type_id=9001, quantity=3, kind="bpc")]
+    db.commit()
+    assert orchard.auto_fill(db) == 1
 
 
 def test_the_corporation_is_the_blueprint_holders_not_the_apps_home_corp(db):
@@ -448,7 +475,7 @@ def test_advanced_components_take_the_games_runs_per_copy(portal, db, monkeypatc
 
 
 def test_members_take_settled_orders_off_their_history(portal, db, monkeypatch):
-    """Order History: one row per order, Select all, and Remove from view for delivered or declined
+    """Order History: one row per order, Select all, and Remove for delivered or declined
     orders. Only the member's view: the admin's Requests keep them."""
     from app.models.cherry import OrchardOrder
     from app.services import orchard
@@ -462,7 +489,7 @@ def test_members_take_settled_orders_off_their_history(portal, db, monkeypatch):
     db.get(OrchardOrder, a).status, db.get(OrchardOrder, b).status = "declined", "delivered"
     db.commit()
     hist = portal.get("/orders").text
-    assert 'id="or-all"' in hist and "Remove from view" in hist and hist.count('class="or-pick"') == 2
+    assert 'id="or-all"' in hist and ">Remove <b" in hist and hist.count('class="or-pick"') == 2
     other = OrchardOrder(character_id=999, name="Someone Else", status="declined")
     db.add(other); db.commit()
     portal.post("/orders/hide", data={"csrf": csrf, "id": [str(a), str(c), str(other.id)]})
@@ -475,3 +502,12 @@ def test_members_take_settled_orders_off_their_history(portal, db, monkeypatch):
     portal.post("/orders/hide", data={"csrf": "wrong", "id": [str(b)]})
     db.expire_all()
     assert not db.get(OrchardOrder, b).member_hidden
+
+
+def test_beta_badge_only_on_a_beta_build(portal, client, monkeypatch):
+    """BETA shows on the Orchard bar and the app's sidebar only when the image is a beta build."""
+    from app.web.templating import templates
+    _sign_in(portal, monkeypatch)
+    assert 'class="beta-badge"' not in portal.get("/").text and 'class="beta-badge"' not in client.get("/cherry").text
+    monkeypatch.setitem(templates.env.globals, "IS_BETA", True)
+    assert 'class="beta-badge"' in portal.get("/").text and 'class="beta-badge"' in client.get("/cherry").text
