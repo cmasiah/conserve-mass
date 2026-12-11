@@ -414,7 +414,7 @@ def orders_of(db: Session, character_id: int, limit: int = 50) -> list[OrchardOr
                            .order_by(OrchardOrder.created_at.desc()).limit(limit)))
 
 
-def requests(db: Session, limit: int = 60) -> list[OrchardOrder]:
+def requests(db: Session, limit: int = 1000) -> list[OrchardOrder]:
     """For the admin: pending first, then contracted, then the newest of the rest."""
     rows = list(db.scalars(select(OrchardOrder).order_by(OrchardOrder.created_at.desc()).limit(limit)))
     order = {"pending": 0, "contracted": 1}

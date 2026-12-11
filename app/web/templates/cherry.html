@@ -77,10 +77,19 @@
 <section class="ch-cat ch-req" id="requests">
   {% if not requests %}<div class="ore-empty">No requests yet.</div>{% else %}
   <h2 class="ch-req-h">Requests <span class="ch-total">{{ n_requests }} pending</span></h2>
-  <table class="ore-t sortable" data-sort-key="cherry-requests" data-page-size="8">
+  {#- Filters: a status, and a search over the character, the corp it goes to and the blueprints. -#}
+  {% set RC = {} %}{% for o in requests %}{% set _ = RC.update({o.status: RC.get(o.status, 0) + 1}) %}{% endfor %}
+  <div class="ch-req-bar">
+    <div class="ch-req-st-f" role="group" aria-label="Status">
+      <button type="button" class="ore-preset small" data-rq="" aria-pressed="true">All <span class="ch-n">{{ requests | length }}</span></button>
+      {% for st in ('pending', 'contracted', 'delivered', 'declined') %}<button type="button" class="ore-preset small" data-rq="{{ st }}" aria-pressed="false">{{ st | capitalize }} <span class="ch-n">{{ RC.get(st, 0) }}</span></button>{% endfor %}
+    </div>
+    <input type="search" id="rq-q" class="ch-req-q" placeholder="Search characters, corps, blueprints" aria-label="Search requests" autocomplete="off">
+  </div>
+  <table class="ore-t sortable" id="rq-t" data-sort-key="cherry-requests" data-page-size="8">
     <thead><tr><th data-sort="num">#</th><th data-sort="text">From</th><th data-sort="text">Contract to</th><th data-sort="num">Asked</th><th>Blueprints</th><th>Note and reply</th><th data-sort="num" data-default="asc">Status</th></tr></thead>
     <tbody>{% for o in requests %}{% set ST = {'pending': 0, 'contracted': 1, 'delivered': 2, 'declined': 3} %}
-      <tr><td class="num" data-v="{{ o.id }}">{{ o.id }}</td>
+      <tr data-st="{{ o.status }}" data-hay="{{ ([o.id, o.name, o.contract_to, o.note, o.reply] + (o.lines | map(attribute='name') | list)) | join(' ') | lower }}"><td class="num" data-v="{{ o.id }}">{{ o.id }}</td>
         <td data-v="{{ o.name }}"><span data-clip="{{ o.name }}">{{ o.name }}</span></td>
         <td data-v="{{ o.contract_to or o.name }}"><span data-clip="{{ o.contract_to or o.name }}">{{ o.contract_to or o.name }}</span>{% if o.contract_to and not o.contract_to_id %} <b class="warn" data-tip="EVE doesn't know a corporation by exactly that name: check it with them">?</b>{% endif %}</td>
         <td class="ch-when" data-v="{{ o.created_at.timestamp() }}">{{ o.created_at | delta(now) }}</td>
@@ -92,7 +101,30 @@
           {% if o.status in ('pending', 'contracted') %}<button class="ch-req-x" name="status" value="declined" aria-label="Decline order {{ o.id }}" data-tip="Decline">✕</button>
           {% elif o.status == 'declined' %}<button class="ch-req-x" name="status" value="pending" aria-label="Reopen order {{ o.id }}" data-tip="Reopen">↺</button>{% endif %}</form></td></tr>
     {% endfor %}</tbody>
-  </table>{% endif %}
+  </table>
+  <div class="ore-empty" id="rq-none" hidden>No requests match.</div>
+  <script>
+  (function () {
+    var t = document.getElementById('rq-t'), q = document.getElementById('rq-q'), none = document.getElementById('rq-none');
+    var st = '', KEY = 'cherry.rq.status';
+    try { st = localStorage.getItem(KEY) || ''; } catch (e) {}
+    function run() {
+      var words = q.value.toLowerCase().split(/\s+/).filter(Boolean), n = 0;
+      document.querySelectorAll('[data-rq]').forEach(function (b) { b.setAttribute('aria-pressed', b.dataset.rq === st); b.classList.toggle('active', b.dataset.rq === st); });
+      Array.prototype.forEach.call(t.tBodies[0].rows, function (r) {
+        var ok = (!st || r.dataset.st === st) && words.every(function (w) { return r.dataset.hay.indexOf(w) >= 0; });
+        if (ok) { r.removeAttribute('data-out'); n++; } else { r.setAttribute('data-out', ''); r.hidden = true; }
+      });
+      none.hidden = n > 0;
+      t.dispatchEvent(new Event('pager:refresh'));
+    }
+    document.querySelectorAll('[data-rq]').forEach(function (b) {
+      b.addEventListener('click', function () { st = b.dataset.rq; try { localStorage.setItem(KEY, st); } catch (e) {} run(); });
+    });
+    q.addEventListener('input', run);
+    if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', run); else setTimeout(run, 0);
+  })();
+  </script>{% endif %}
 </section>
 {% endif %}
 {% if tab != 'requests' %}

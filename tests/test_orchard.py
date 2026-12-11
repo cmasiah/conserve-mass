@@ -127,6 +127,7 @@ def test_a_member_browses_orders_and_sees_the_order_while_stock_stays_hidden(por
     assert 'id="requests"' not in client.get("/cherry").text and "?tab=requests" in client.get("/cherry").text   # its own tab
     admin = client.get("/cherry?tab=requests").text
     assert '<div class="ch-wrap"' not in admin and "Note and reply" in admin
+    assert 'id="rq-q"' in admin and 'data-rq="pending"' in admin and 'data-st="pending"' in admin and "data-hay=" in admin
     # status with only a decline (contracted and delivered follow the contracts on their own)
     assert 'value="declined"' in admin and 'data-tip="Decline"' in admin and 'value="contracted"' not in admin and 'value="delivered"' not in admin
     assert 'id="requests"' in admin and "Mate One" in admin and "2 BPC Genetic Lock Preserver" in admin

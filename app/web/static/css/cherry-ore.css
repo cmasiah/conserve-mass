@@ -476,3 +476,8 @@
 .ore-hud .ch-trio .neg, .ore-hud [data-band="0"], .ore-hud .ch-dot.out { --red: var(--st-out, #b91c1c); }
 .ore-hud .ch-card .ch-st.out { border-color: var(--st-out, #b91c1c); }
 .ore-hud .ch-want { color: var(--st-1, #eab308); font-weight: 600; font-size: .8rem; }
+/* Requests: status filter and search */
+.ore-hud .ch-req-bar { display: flex; align-items: center; gap: .8rem; flex-wrap: wrap; margin: 0 0 .6rem; }
+.ore-hud .ch-req-st-f { display: flex; gap: .35rem; flex-wrap: wrap; }
+.ore-hud .ch-req-q { flex: 1; min-width: 14rem; max-width: 26rem; margin-left: auto; background: var(--canvas); color: var(--bone); border: 1px solid var(--line); border-radius: 2px; padding: .35rem .55rem; }
+.ore-hud .ch-req-q:focus { outline: 1px solid var(--amber); border-color: var(--amber); }

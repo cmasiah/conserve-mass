@@ -1,7 +1,7 @@
 /* Shared table paging: <table data-page-size="10">. Every row stays in the page, so sorting
    (tables.js) still orders all of them; this only shows one page of the sorted rows.
    Rows marked data-hide-default are left out until the table's "show all" box
-   (<input data-pager-extra="tableId">) is ticked. */
+   (<input data-pager-extra="tableId">) is ticked. Rows marked data-out (a filter) never show. */
 (() => {
   const setup = table => {
     if (table.dataset.pagerReady) return;
@@ -13,7 +13,7 @@
     nav.className = 'pager small';
     table.after(nav);
     const render = () => {
-      const rows = [...body.rows].filter(r => showExtra || !r.hasAttribute('data-hide-default'));
+      const rows = [...body.rows].filter(r => !r.hasAttribute('data-out') && (showExtra || !r.hasAttribute('data-hide-default')));
       [...body.rows].forEach(r => { r.hidden = true; });
       const pages = Math.max(1, Math.ceil(rows.length / size));
       page = Math.min(page, pages - 1);
@@ -30,6 +30,8 @@
     new MutationObserver(() => { page = 0; render(); }).observe(body, { childList: true });
     const extra = document.querySelector(`[data-pager-extra="${table.id}"]`);
     if (extra) extra.addEventListener('change', () => { showExtra = extra.checked; page = 0; render(); });
+    // A page's own filter marks rows data-out, then asks for a fresh first page.
+    table.addEventListener('pager:refresh', () => { page = 0; render(); });
     render();
   };
   window.cmassPager = (root = document) => root.querySelectorAll('table[data-page-size]').forEach(setup);
