@@ -796,3 +796,26 @@ html body main > .ore-hud { background: color-mix(in srgb, var(--canvas) 80%, tr
 .ui-saving { color: var(--steel, #8b969d); }
 .ui-saved { color: var(--green, #4fbf8b); }
 .ui-unsaved { color: var(--red, #e06060); }
+
+/* The status tag, the same everywhere: a flat 2px-cornered tag, a colored square and the word in
+   small caps. Attention, Warn, Low outlined; Out filled. Not a control: no pointer, no hover. */
+.cm-tag { display: inline-flex; align-items: center; gap: 5px; height: 18px; padding: 0 6px; box-sizing: border-box;
+  font: 600 10px/1 "Rajdhani", system-ui, sans-serif; letter-spacing: .1em; text-transform: uppercase; white-space: nowrap;
+  color: #d4d4d8; background: rgba(13, 16, 21, .92); border: 1px solid var(--cm-c, #71717a); border-radius: 2px;
+  cursor: default; pointer-events: none; }
+.cm-tag .cm-sq { flex: none; width: 7px; height: 7px; background: var(--cm-c, #71717a); }
+.cm-tag.lv-1 { --cm-c: var(--st-1); } .cm-tag.lv-2 { --cm-c: var(--st-2); } .cm-tag.lv-3 { --cm-c: var(--st-3); }
+.cm-tag.lv-out { --cm-c: var(--st-out); background: var(--st-out); border-color: var(--st-out); color: #fff; }
+.cm-tag.lv-out .cm-sq { background: #fff; }
+
+/* The status theme, defined once: Attention, Warn, Low, Out. Tags, the summary panel, the settings
+   dots, tile borders, hover cards and stock numbers all read these. */
+:root { --st-1: #eab308; --st-2: #f97316; --st-3: #ef4444; --st-out: #b91c1c; }
+
+/* BETA: a beta build only, an amber tag that pulses slowly (still for reduced motion) */
+.beta-badge { display: inline-flex; align-items: center; height: 18px; padding: 0 7px; box-sizing: border-box; font: 700 11px/1 "Rajdhani", system-ui, sans-serif;
+  letter-spacing: .22em; text-transform: uppercase; color: #f59e0b; border: 1px solid #f59e0b; border-radius: 2px; background: rgba(245, 158, 11, .08);
+  animation: beta-pulse 3.2s ease-in-out infinite; white-space: nowrap; }
+@keyframes beta-pulse { 0%, 100% { box-shadow: 0 0 0 rgba(245, 158, 11, 0); opacity: .75; } 50% { box-shadow: 0 0 10px rgba(245, 158, 11, .45); opacity: 1; } }
+@media (prefers-reduced-motion: reduce) { .beta-badge { animation: none; opacity: 1; } }
+.brand-block .beta-badge { margin-left: 8px; align-self: center; }

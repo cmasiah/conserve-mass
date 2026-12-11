@@ -391,9 +391,14 @@ def place_order(db: Session, member: OrchardMember, wanted: list[dict], note: st
 
 def _notify(db: Session, order: OrchardOrder) -> None:
     from app.services.notifier import enqueue
-    lines = [f"{ln.copies:,} BPC {ln.name} ({ln.runs:,} runs)" for ln in order.lines]
-    # Names in `code` so they copy cleanly from Discord, straight into the contract's "Contract to".
-    body = [f"**From:** `{order.name}`", f"**Contract to:** `{order.contract_to or order.name}`",
+    # What a copy holds against what they asked for: "wants 3" when they want fewer runs, so a
+    # small copy (or three 1-run copies) can go instead of a full one.
+    lines = [f"{ln.copies:,} BPC {ln.name} ({ln.runs:,} runs" + (f", **wants {ln.asked:,}**" if ln.asked != ln.runs else "") + ")"
+             for ln in order.lines]
+    # The "Contract to" name (the character, or the alt corp they asked for) in its own code
+    # block: Discord gives it a copy button, straight into the contract's "Contract to" box.
+    to = order.contract_to or order.name
+    body = [f"**From:** {order.name}", f"**Contract to:**\n```\n{to}\n```",
             "**Items:** " + " · ".join(lines[:8])
             + (f" · +{len(lines) - 8} more" if len(lines) > 8 else "")]
     if order.note:
@@ -409,7 +414,7 @@ def orders_of(db: Session, character_id: int, limit: int = 50) -> list[OrchardOr
                            .order_by(OrchardOrder.created_at.desc()).limit(limit)))
 
 
-def requests(db: Session, limit: int = 60) -> list[OrchardOrder]:
+def requests(db: Session, limit: int = 1000) -> list[OrchardOrder]:
     """For the admin: pending first, then contracted, then the newest of the rest."""
     rows = list(db.scalars(select(OrchardOrder).order_by(OrchardOrder.created_at.desc()).limit(limit)))
     order = {"pending": 0, "contracted": 1}
@@ -417,16 +422,31 @@ def requests(db: Session, limit: int = 60) -> list[OrchardOrder]:
 
 
 def history(db: Session, character_id: int, status: str = "") -> list[OrchardOrder]:
-    q = select(OrchardOrder).where(OrchardOrder.character_id == character_id)
+    q = select(OrchardOrder).where(OrchardOrder.character_id == character_id, OrchardOrder.member_hidden.is_(False))
     if status in STATUSES:
         q = q.where(OrchardOrder.status == status)
     return list(db.scalars(q.order_by(OrchardOrder.created_at.desc()).limit(200)))
 
 
+def hide_orders(db: Session, character_id: int, ids: list[int]) -> int:
+    """Take orders off a member's own history. Only theirs, and only ones already settled
+    (delivered or declined): a pending order stays where they can follow it. You keep them all."""
+    rows = list(db.scalars(select(OrchardOrder).where(OrchardOrder.character_id == character_id,
+                                                      OrchardOrder.id.in_([int(i) for i in ids][:500]))))
+    n = 0
+    for o in rows:
+        if o.status in ("delivered", "declined") and not o.member_hidden:
+            o.member_hidden = True
+            n += 1
+    db.flush()
+    return n
+
+
 def counts_of(db: Session, character_id: int) -> dict[str, int]:
     from sqlalchemy import func
     rows = db.execute(select(OrchardOrder.status, func.count(OrchardOrder.id))
-                      .where(OrchardOrder.character_id == character_id).group_by(OrchardOrder.status))
+                      .where(OrchardOrder.character_id == character_id, OrchardOrder.member_hidden.is_(False))
+                      .group_by(OrchardOrder.status))
     return {s: int(n) for s, n in rows}
 
 
@@ -465,8 +485,10 @@ def auto_fill(db: Session) -> int:
                  if c.contract_id not in used and c.assignee_id]
     for o in pending:
         want: dict[int, int] = {}
+        asked: dict[int, int] = {}
         for ln in o.lines:
             want[ln.type_id] = want.get(ln.type_id, 0) + ln.copies
+            asked[ln.type_id] = asked.get(ln.type_id, 0) + ln.asked
         to = {o.character_id, o.contract_to_id} - {None}
         for c in contracts:
             if c.contract_id in used or c.assignee_id not in to or _n(c.date_issued) < _n(o.created_at):
@@ -474,7 +496,8 @@ def auto_fill(db: Session) -> int:
             got: dict[int, int] = {}
             for i in c.items:
                 got[i.type_id] = got.get(i.type_id, 0) + i.quantity
-            if got == want:
+            # Whole copies as rounded, or one 1-run copy per run asked ("wants 3": three 1-run copies)
+            if set(got) == set(want) and all(got[t] in (want[t], asked[t]) for t in want):
                 done = c.status in ("finished", "finished_issuer", "finished_contractor")
                 o.status, o.decided_at, o.contract_id = ("delivered" if done else "contracted"), utcnow(), c.contract_id
                 used.add(c.contract_id)

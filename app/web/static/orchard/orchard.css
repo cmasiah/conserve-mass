@@ -147,5 +147,60 @@ a.or-chip b { font: 700 .75rem "JetBrains Mono", monospace; opacity: .8; }
 .or-list .nm, .or-list .ct { overflow: hidden; text-overflow: ellipsis; }
 @media (max-width: 720px) { .or-list col.c-ct { width: 0; } }
 /* Stock in the officers' color numbers: yellow, orange, red, and 0 */
-.or-list .or-sk.b1 { color: #f5c518; } .or-list .or-sk.b2 { color: #f97316; } .or-list .or-sk.b3 { color: #fb7185; }
-.or-list .or-sk.out { color: #ef4444; }
+.or-list .or-sk.b1 { color: var(--st-1); } .or-list .or-sk.b2 { color: var(--st-2); } .or-list .or-sk.b3 { color: var(--st-3); }
+.or-list .or-sk.out { color: var(--st-out); }
+
+/* The dialog's buttons: a link styled as a button centres its text like the others */
+.or-dlg-b .or-btn { display: inline-flex; align-items: center; justify-content: center; text-align: center; text-decoration: none; }
+
+/* Order History: chips left, Select all and Remove right; one row per order */
+.or-hist-bar { display: flex; align-items: center; justify-content: space-between; gap: 1rem; flex-wrap: wrap; margin-bottom: .7rem; }
+.or-main .or-hist-bar .or-chips { margin-bottom: 0; }
+.or-hist-tools { display: flex; align-items: center; gap: .8rem; }
+.or-hist-tools .or-btn:disabled { opacity: .4; cursor: default; }
+.or-hist { background: var(--panel); border: 1px solid var(--line); border-radius: 2px; }
+.or-hist-h, .or-hist-r { display: grid; grid-template-columns: 28px 150px minmax(14rem, 2fr) minmax(8rem, 1fr) minmax(10rem, 1.6fr) 110px; gap: .8rem; align-items: start; padding: .5rem .8rem; }
+.or-hist-h { padding-block: .4rem; border-bottom: 1px solid var(--line); color: var(--dim); font: .72rem "Rajdhani", sans-serif; text-transform: uppercase; letter-spacing: .08em; }
+.or-hist-r { border-bottom: 1px solid var(--line); font-size: .9rem; }
+.or-hist-r:last-child { border-bottom: 0; }
+.or-hist-r:hover { background: rgba(255, 255, 255, .02); }
+.or-hist-id { display: flex; flex-direction: column; }
+.or-hist-id small { color: var(--dim); font: .76rem "JetBrains Mono", monospace; }
+.or-hist-bp, .or-hist-nt { display: flex; flex-direction: column; gap: .1rem; }
+.or-hist-bp b { font-weight: 600; color: var(--dim); font-size: .82rem; white-space: nowrap; }
+.or-hist-bp small, .or-hist-nt { color: var(--dim); }
+.or-hist-to { font-weight: 600; overflow-wrap: anywhere; }
+.or-hist-r > span:last-child { text-align: right; }
+@media (max-width: 860px) { .or-hist-h { display: none; } .or-hist-r { grid-template-columns: 24px 1fr auto; } .or-hist-bp, .or-hist-to, .or-hist-nt { grid-column: 2 / -1; } }
+
+/* Status tags (orders, availability): the app's tag, a colored square and the word */
+.or-badge { display: inline-flex; align-items: center; gap: 6px; height: 20px; padding: 0 7px; box-sizing: border-box; font-size: .7rem; letter-spacing: .1em;
+  color: #d4d4d8 !important; border-color: var(--bc, var(--line)) !important; background: rgba(13, 16, 21, .9); }
+.or-badge::before { content: ""; flex: none; width: 7px; height: 7px; background: var(--bc, var(--dim)); }
+.or-badge.ok { --bc: #22c55e; } .or-badge.no { --bc: var(--st-3); } .or-badge.wait { --bc: var(--st-1); } .or-badge.go { --bc: #2dd4bf; }
+
+/* The status theme, defined once: Attention, Warn, Low, Out. Tags, the summary panel, the settings
+   dots, tile borders, hover cards and stock numbers all read these. */
+:root { --st-1: #eab308; --st-2: #f97316; --st-3: #ef4444; --st-out: #b91c1c; }
+
+/* Max Run: a small on/off switch */
+.or-switch { display: inline-flex; align-items: center; gap: .45rem; white-space: nowrap; color: var(--dim); cursor: pointer; user-select: none; }
+.or-switch input { position: absolute; opacity: 0; width: 1px; height: 1px; }
+.or-switch i { position: relative; width: 30px; height: 16px; border: 1px solid var(--line); border-radius: 2px; background: var(--bg); transition: background .15s, border-color .15s; }
+.or-switch i::after { content: ""; position: absolute; top: 2px; left: 2px; width: 10px; height: 10px; background: var(--dim); border-radius: 1px; transition: transform .15s, background .15s; }
+.or-switch input:checked + i { border-color: var(--teal); background: rgba(45, 212, 191, .15); }
+.or-switch input:checked + i::after { transform: translateX(14px); background: var(--teal); }
+.or-switch input:focus-visible + i { outline: 1px solid var(--teal); outline-offset: 2px; }
+.or-switch:has(input:checked) { color: var(--ink); }
+
+/* BETA: a beta build only, an amber tag that pulses slowly (still for reduced motion) */
+.beta-badge { display: inline-flex; align-items: center; height: 18px; padding: 0 7px; box-sizing: border-box; font: 700 11px/1 "Rajdhani", system-ui, sans-serif;
+  letter-spacing: .22em; text-transform: uppercase; color: #f59e0b; border: 1px solid #f59e0b; border-radius: 2px; background: rgba(245, 158, 11, .08);
+  animation: beta-pulse 3.2s ease-in-out infinite; white-space: nowrap; }
+@keyframes beta-pulse { 0%, 100% { box-shadow: 0 0 0 rgba(245, 158, 11, 0); opacity: .75; } 50% { box-shadow: 0 0 10px rgba(245, 158, 11, .45); opacity: 1; } }
+@media (prefers-reduced-motion: reduce) { .beta-badge { animation: none; opacity: 1; } }
+.or-top .beta-badge { margin-left: auto; margin-right: .2rem; }
+.or-top .beta-badge + .or-who { margin-left: .6rem; }
+.or-th-runs .or-switch { margin-left: .6rem; font-size: .68rem; vertical-align: middle; }
+.or-th-runs .or-switch i { width: 26px; height: 14px; } .or-th-runs .or-switch i::after { width: 8px; height: 8px; }
+.or-th-runs .or-switch input:checked + i::after { transform: translateX(12px); }

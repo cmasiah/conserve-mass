@@ -18,7 +18,7 @@
   <table class="or-list" id="or-list" data-nosort>
     <colgroup><col class="c-ic"><col class="c-nm"><col class="c-ct"><col class="c-st">{% if stock %}<col class="c-sk">{% endif %}<col class="c-rn"><col class="c-ad"></colgroup>
     <thead><tr><th></th><th data-sort="name">Blueprint</th><th data-sort="cat">Category</th><th data-sort="st">Status</th>
-      {% if stock %}<th class="num" data-sort="stock">Stock</th>{% endif %}<th class="num">Runs</th><th></th></tr></thead>
+      {% if stock %}<th class="num" data-sort="stock">Stock</th>{% endif %}<th class="num or-th-runs">Runs <label class="or-switch"><input type="checkbox" id="or-max" role="switch"><i aria-hidden="true"></i> Max Run</label></th><th></th></tr></thead>
     <tbody>
     {% for it in items %}
       <tr data-id="{{ it.id }}" data-name="{{ it.name }}" data-preset="{{ it.preset }}" data-cat="{{ it.category }}" data-step="{{ it.step }}" data-exact="{{ it.exact }}" data-ok="{{ 1 if it.available else 0 }}" data-stock="{{ it.stock if stock else 0 }}">
@@ -65,7 +65,7 @@
     <button type="button" class="or-btn or-go" id="or-bulk-add" disabled>Add to cart</button></div>
 </dialog>
 
-<dialog class="or-dlg" id="or-done"><h2>Order placed</h2><p>Your order <b id="or-done-id"></b> is in. It shows as pending in your Order history until it's contracted.</p>
-  <div class="or-dlg-b"><a class="or-btn" href="/orders">Order history</a><button type="button" class="or-btn or-go" id="or-done-x">Keep browsing</button></div></dialog>
+<dialog class="or-dlg" id="or-done"><h2>Order placed</h2><p>Order <b id="or-done-id"></b> is submitted. Review Order History for current status.</p>
+  <div class="or-dlg-b"><a class="or-btn" href="/orders">Order History</a><button type="button" class="or-btn or-go" id="or-done-x">Keep browsing</button></div></dialog>
 <script src="/static/orchard/orchard.js?v={{ ASSET_V }}" defer></script>
 {% endblock %}

@@ -157,7 +157,7 @@ def test_pages_render_and_forms_work(db, client, sde):
     assert db.scalar(select(CherryBox).where(CherryBox.name == "Box A")) is not None
     page = client.get("/cherry").text
     assert "Naglfar" in page and "Trigger" in page and "? Type" not in page
-    assert 'class="ch-flag b3">low' in page
+    assert 'class="ch-flag cm-tag lv-3"><i class="cm-sq" aria-hidden="true"></i>Low' in page
     assert "Use this character" in client.get("/cherry?tab=containers").text and "Use this character" not in page
     searched = client.get("/cherry?q=naglfar").text
     assert "Box A" in searched and 'class="loc"' in searched and 'class="sortable ore-t" data-sort-key="cherry-find"' not in searched
@@ -558,7 +558,7 @@ def test_a_standard_hull_with_no_copies_reads_empty_even_if_never_held(db, sde, 
     page = client.get("/cherry").text
     tile = page[page.index('data-name="phoenix"'):]
     tile = tile[:tile.index('<span class="loc">')]
-    assert 'class="ch-flag out"' in tile and '<span class="ch-st out">Empty</span>' in tile and "Never held" not in tile
+    assert 'class="ch-flag cm-tag lv-out"' in tile and '<span class="ch-st out">Empty</span>' in tile and "Never held" not in tile
 
 
 def test_history_is_grouped_by_contract_with_who_it_went_to(db, sde):
