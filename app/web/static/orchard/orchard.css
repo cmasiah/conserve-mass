@@ -19,9 +19,9 @@ a { color: var(--teal); }
 .or-tag { margin: 1.3rem 0 0; color: var(--dim); }
 .or-sso { display: inline-block; padding: .85rem 1.9rem; background: var(--cherry); color: #fff; text-decoration: none; font-weight: 700; font-size: 1.1rem; border: 1px solid var(--cherry-hi); border-radius: 2px; }
 .or-sso:hover { background: var(--cherry-hi); }
-/* Closed: where the sign-in button would be, a sign that can't be pressed */
-.or-shut { display: inline-block; margin: 0; padding: .85rem 1.9rem; font: 700 1.1rem "Rajdhani", sans-serif; text-transform: uppercase; letter-spacing: .14em;
-  color: var(--dim); border: 1px dashed var(--line); border-radius: 2px; }
+/* Closed: the sign-in button's own size and colour, as a sign that can't be pressed */
+.or-sso.or-shut { cursor: default; user-select: none; }
+.or-sso.or-shut:hover { background: var(--cherry); }
 .or-flash { color: #ffb4c0; border: 1px solid var(--cherry); background: #2a1218; padding: .5rem .8rem; border-radius: 2px; }
 @media (min-width: 1200px) and (min-height: 760px) {
   .or-gate { width: 700px; }
