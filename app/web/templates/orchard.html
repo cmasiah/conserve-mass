@@ -1,7 +1,7 @@
 {% extends "orchard_base.html" %}
 {% block body %}
 {% with here = 'shop' %}{% include "partials/orchard_top.html" %}{% endwith %}
-<main class="or-main" id="or-shop" data-csrf="{{ csrf }}" data-me="{{ me.character_id }}">
+<main class="or-main" id="or-shop" data-csrf="{{ csrf }}" data-me="{{ me.character_id }}" data-stock="{{ 1 if stock else 0 }}" data-tour="{{ 1 if tour else 0 }}">
   <div class="or-bar">
     <div class="or-chips" role="group" aria-label="Category">
       <button type="button" class="or-chip on" data-preset="">All</button>
@@ -68,4 +68,5 @@
 <dialog class="or-dlg" id="or-done"><h2>Order placed</h2><p>Order <b id="or-done-id"></b> is submitted. Review Order History for current status.</p>
   <div class="or-dlg-b"><a class="or-btn" href="/orders">Order History</a><button type="button" class="or-btn or-go" id="or-done-x">Keep browsing</button></div></dialog>
 <script src="/static/orchard/orchard.js?v={{ ASSET_V }}" defer></script>
+<script src="/static/orchard/tour.js?v={{ ASSET_V }}" defer></script>
 {% endblock %}

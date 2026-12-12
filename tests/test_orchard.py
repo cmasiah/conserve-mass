@@ -546,3 +546,21 @@ def test_a_closed_orchard_shows_the_closed_page_to_everyone_and_reopens_where_it
     assert 'id="or-list"' in portal.get("/").text                                  # still signed in
     login = portal.get("/login", follow_redirects=False)
     assert login.status_code == 303                                                # (signed in: straight to the page)
+
+
+def test_a_new_member_gets_the_getting_started_tour_once(portal, db, monkeypatch):
+    """First visit: the catalog page asks for the tour. Finishing or skipping is remembered
+    with the member, so it never starts by itself again; the top bar can replay it."""
+    import re
+    from app.services import orchard
+    _sign_in(portal, monkeypatch)
+    page = portal.get("/").text
+    assert 'data-tour="1"' in page and 'id="or-tour-open"' in page and "/static/orchard/tour.js" in page
+    csrf = re.search(r'data-csrf="([^"]+)"', page).group(1)
+    assert portal.post("/tour/done", json={"csrf": "nope"}).status_code == 403 and not orchard.toured(db, 555)
+    assert portal.post("/tour/done", json={"csrf": csrf}).json() == {"ok": True}
+    db.expire_all()
+    assert orchard.toured(db, 555) and not orchard.toured(db, 556)
+    page = portal.get("/").text
+    assert 'data-tour="0"' in page and 'id="or-tour-open"' in page
+    assert 'id="or-tour-open"' not in portal.get("/orders").text                   # the tour is the catalog's

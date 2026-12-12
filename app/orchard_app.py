@@ -169,7 +169,18 @@ def shop(request: Request, m: OrchardMember = Depends(member), db: Session = Dep
     stock = svc.can(db, m, "stock")
     imgcache.prewarm([("types", it["icon"], it["variant"]) for it in items])
     return _page(request, "orchard.html", me=m, role=svc.role_of(db, m), items=items, presets=svc.PRESETS,
-                 stock=stock, orders=svc.orders_of(db, m.character_id, 5))
+                 stock=stock, orders=svc.orders_of(db, m.character_id, 5), tour=not svc.toured(db, m.character_id))
+
+
+@app.post("/tour/done")
+async def tour_done(request: Request, m: OrchardMember = Depends(member), db: Session = Depends(get_db)):
+    """The Getting started tour was finished or skipped: don't show it to this member again."""
+    data = await request.json()
+    if not _csrf_json(request, data):
+        return JSONResponse({"error": "Reload the page and try again."}, status_code=403)
+    svc.set_toured(db, m.character_id)
+    db.commit()
+    return {"ok": True}
 
 
 @app.get("/orders")
