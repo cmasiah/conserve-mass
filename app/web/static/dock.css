@@ -59,7 +59,8 @@ body.with-nav aside.side { z-index: 50; }
    always plain to see (a warm fill and a glow against the dark page) */
 .dock-tabs { position: absolute; top: 50%; left: 0; display: flex; flex-direction: column; gap: 8px; pointer-events: auto;
   transform: translate(-9px, -50%); padding-right: 18px; transition: transform .25s cubic-bezier(.2,.9,.25,1.1), left .34s cubic-bezier(.2,.9,.25,1.05); }
-.dock-tabs:hover, .dock-tabs:focus-within, .dock-tabs.peek-out, .dock.open .dock-tabs, html.dock-pinned .dock-tabs { transform: translate(0, -50%); }
+/* .dock-out: held out by something that is pointing at the tabs (the Getting started tour) */
+.dock-tabs:hover, .dock-tabs:focus-within, .dock-tabs.peek-out, .dock-tabs.dock-out, .dock.open .dock-tabs, html.dock-pinned .dock-tabs { transform: translate(0, -50%); }
 .dock-tabs.nudge { animation: dock-nudge 1.4s cubic-bezier(.2,.9,.25,1.2); }
 @keyframes dock-nudge { 0%, 100% { transform: translate(-9px, -50%); } 30% { transform: translate(2px, -50%); } 55% { transform: translate(-8px, -50%); } 75% { transform: translate(0, -50%); } }
 .dock.open .dock-tabs { left: var(--dock-w); }
@@ -74,7 +75,7 @@ body.with-nav aside.side { z-index: 50; }
 @media (max-width: 860px) {
   .dock { --dock-left: 0px; --dock-w: 100vw; }
   .dock-panel { inset: 0; border-radius: 0; border: 0; }
-  .dock-tabs { top: auto; bottom: 90px; transform: translate(-9px, 0); } .dock-tabs:hover, .dock-tabs.peek-out { transform: none; }
+  .dock-tabs { top: auto; bottom: 90px; transform: translate(-9px, 0); } .dock-tabs:hover, .dock-tabs.peek-out, .dock-tabs.dock-out { transform: none; }
   .dock.open .dock-tabs { left: auto; right: 0; flex-direction: row; transform: none; }
   .dock.open .dock-tab { writing-mode: horizontal-tb; border-radius: 12px 0 0 12px; border: 1px solid rgba(232,163,60,.45); }
 }

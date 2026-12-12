@@ -510,7 +510,7 @@ def setup_page(request: Request, db: Session = Depends(get_db)):
                   tiers=setup.TIERS, names=setup.known_names(db), discord=setup.discord_users(db),
                   fleet=_fleet_rows(db, s), form=setup.pricing_form(s, _short(fuel.low_under(db))), quotes=setup.competitor_quotes(db),
                   lists=setup.lists(db), systems=_fountain(db), hms=_hms, short=_short, show_markup=customers.show_markup, low_under=fuel.low_under(db),
-                  janice=_janice_ctx(db), link_ready=get_settings().link_ready, login_paused=__import__("app.services.hauling_v2.linking", fromlist=["paused"]).paused(), jp=_jump_setup(db),
+                  janice=_janice_ctx(db), bot=_bot_ctx(), link_ready=get_settings().link_ready, login_paused=__import__("app.services.hauling_v2.linking", fromlist=["paused"]).paused(), jp=_jump_setup(db),
                   freighters=_freighters(db))
 
 
@@ -640,6 +640,17 @@ def login_switch(request: Request, csrf: str = Form(""), on: int = Form(0), db: 
     flash(request, "Login is on: new people can log in with /login" if on else
           "Login is off: /login is closed, and anyone not logged in yet gets the 'Login turned off' reply")
     return _setup("discord")
+
+
+def _bot_ctx() -> dict:
+    """What the Discord tab shows about the bot itself: which .env settings are filled in
+    (never their values) and the limits it keeps on its own DMs."""
+    s = get_settings()
+    wired = (("TOKEN", bool(s.discord_bot_token)), ("OWNER", bool(s.discord_owner_user_id)), ("SERVER", bool(s.discord_guild_id)),
+             ("PILOT ROLE", bool(s.discord_pilot_role_id)), ("CHERRY ROLE", bool(s.discord_cherry_role_id)),
+             ("STATUS CHANNEL", bool(s.discord_status_channel_id)), ("STATUS SIGN", bool(s.discord_status_sign_id)),
+             ("INCURSION SIGN", bool(s.discord_incursion_sign_id)), ("PUBLIC QUOTES", bool(s.discord_freight_public)))
+    return {"wired": wired, "dms": s.discord_max_messages_per_hour, "digest": s.digest_threshold, "mute": s.spam_contracts_per_hour}
 
 
 def _janice_ctx(db: Session) -> dict:

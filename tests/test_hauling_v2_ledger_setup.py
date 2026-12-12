@@ -391,6 +391,8 @@ def test_the_discord_tab_holds_status_janice_and_quote_blocks_and_counts_janice_
     assert 'data-tab="discord"' in page and ">Discord</button>" in page and "Discord quotes" not in page
     assert [h in page for h in ('<h3 id="status">Status updates</h3>', '<h3 id="janice">Janice</h3>', '<h3 id="blocks">Quote blocks</h3>')] == [True] * 3
     assert "NO KEY" in page and "0 CALLS TODAY" in page and 'action="/hauling-v2/setup/janice"' in page
+    assert '<h3 id="bot">Bot</h3>' in page and "DMS / HOUR" in page and "STATUS CHANNEL NOT SET" in page       # the bot's own settings and limits
+    assert "DMs/h" not in client.get("/system").text
     assert "janice-key" not in client.get("/system").text                                    # gone from System
     client.post("/hauling-v2/setup/janice", data={**T, "key": "secret-key-9876"})
     db.expire_all()
