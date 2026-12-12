@@ -548,19 +548,46 @@ def test_a_closed_orchard_shows_the_closed_page_to_everyone_and_reopens_where_it
     assert login.status_code == 303                                                # (signed in: straight to the page)
 
 
+def _tour(html):
+    import json
+    import re
+    return json.loads(re.search(r'<script type="application/json" id="or-tour-data">(.*?)</script>', html, re.S).group(1))
+
+
 def test_a_new_member_gets_the_getting_started_tour_once(portal, db, monkeypatch):
     """First visit: the catalog page asks for the tour. Finishing or skipping is remembered
     with the member, so it never starts by itself again; the top bar can replay it."""
-    import re
     from app.services import orchard
     _sign_in(portal, monkeypatch)
     page = portal.get("/").text
-    assert 'data-tour="1"' in page and 'id="or-tour-open"' in page and "/static/orchard/tour.js" in page
-    csrf = re.search(r'data-csrf="([^"]+)"', page).group(1)
-    assert portal.post("/tour/done", json={"csrf": "nope"}).status_code == 403 and not orchard.toured(db, 555)
-    assert portal.post("/tour/done", json={"csrf": csrf}).json() == {"ok": True}
+    cfg = _tour(page)
+    assert cfg["tour"] == "shop" and cfg["auto"] is True and len(cfg["steps"]) == 5
+    assert 'id="or-tour-open"' in page and "/static/orchard/tour.js" in page
+    assert cfg["steps"][1]["at"] == ["#or-q", ".or-only"]                          # two things lit in one step
+    assert cfg["steps"][0]["text"].endswith(("available for you.", "the amount in stock."))
+    assert portal.post("/tour/done", json={"csrf": "nope", "tour": "shop"}).status_code == 403 and not orchard.toured(db, 555)
+    assert portal.post("/tour/done", json={"csrf": cfg["csrf"], "tour": "shop"}).json() == {"ok": True}
     db.expire_all()
-    assert orchard.toured(db, 555) and not orchard.toured(db, 556)
-    page = portal.get("/").text
-    assert 'data-tour="0"' in page and 'id="or-tour-open"' in page
-    assert 'id="or-tour-open"' not in portal.get("/orders").text                   # the tour is the catalog's
+    assert orchard.toured(db, 555) and not orchard.toured(db, 556) and not orchard.toured(db, 555, "stock")
+    assert _tour(portal.get("/").text)["auto"] is False
+    assert 'id="or-tour-open"' not in portal.get("/orders").text                   # no tour on Order history
+
+
+def test_an_officer_gets_the_stock_tour_once_on_their_first_visit(portal, db, monkeypatch):
+    """The Stock page has its own tour, remembered apart from the catalog's, on the same engine."""
+    from app.services import orchard
+    _sign_in(portal, monkeypatch)
+    orchard.set_role(db, 555, "officer")
+    db.commit()
+    page = portal.get("/stock").text
+    cfg = _tour(page)
+    assert cfg["tour"] == "stock" and cfg["auto"] is True and 'id="or-tour-open"' in page and "/static/orchard/tour.js" in page
+    assert [s["title"] for s in cfg["steps"]] == ["Stock at a glance", "Pick your view", "Search", "Needs attention",
+                                                  "History, Report, Export", "Protect stock"]
+    for sel in ('id="ch-wrap"', 'data-size="squish"', 'data-filter="low"', 'id="ch-exact"', 'data-dock="cherry-alerts"',
+                'data-dock="cherry-hist"', 'id="rep-open"', "/export.txt"):
+        assert sel in page                                                         # what the steps point at is on the page
+    assert portal.post("/tour/done", json={"csrf": cfg["csrf"], "tour": "stock"}).json() == {"ok": True}
+    db.expire_all()
+    assert orchard.toured(db, 555, "stock") and not orchard.toured(db, 555)
+    assert _tour(portal.get("/stock").text)["auto"] is False and _tour(portal.get("/").text)["auto"] is True

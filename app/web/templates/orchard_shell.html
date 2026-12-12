@@ -20,5 +20,13 @@
 <script src="/static/orchard/fuse.js?v={{ ASSET_V }}" defer></script>
 <script src="/static/tips.js?v={{ ASSET_V }}" defer></script>
 <script src="/static/ui.js?v={{ ASSET_V }}" defer></script>
+{% from "partials/orchard_tour.html" import orchard_tour with context %}
+{{ orchard_tour("stock", tour, csrf, [
+  {"at": ["#ch-wrap"], "title": "Stock at a glance", "text": "Every blueprint the corp holds and how many copies are left. Tags show what is Out, Low, or getting there."},
+  {"at": ["#ch-wrap [data-size=large] >> #ch-wrap [data-size=squish]", "#ch-wrap [data-filter=miss] >> #ch-wrap [data-filter=low]"], "title": "Pick your view", "text": "Large, Compact or Squish sets how much fits on screen. Missing and Low show only what is out or running low."},
+  {"at": [".ch-find input[type=search]", "#ch-exact"], "title": "Search", "text": "Type any part of a name. Fuzzy matches part of a word; click it for Exact, which matches whole words only."},
+  {"at": ["[data-dock=cherry-alerts]"], "title": "Needs attention", "text": "Alerts lists everything out or running low. It is here to keep you informed: restock it, ask for copies, or mark it unavailable to protect what is left."},
+  {"at": ["[data-dock=cherry-hist]", "#rep-open", "a[href$='/export.txt']"], "title": "History, Report, Export", "text": "Recent history shows stock changes from contracts. Report writes up what is out and low, ready to paste. Export is the full stock list as text."},
+  {"at": [".ch-mark", ".ch-markcat", ".ch-eye"], "title": "Protect stock", "text": "Mark one blueprint unavailable, or a whole category from its title, and members can’t order it. The eye hides it from their page. Click again to undo."}]) }}
 </body>
 </html>

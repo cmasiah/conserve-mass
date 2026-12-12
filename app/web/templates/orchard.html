@@ -1,7 +1,7 @@
 {% extends "orchard_base.html" %}
 {% block body %}
 {% with here = 'shop' %}{% include "partials/orchard_top.html" %}{% endwith %}
-<main class="or-main" id="or-shop" data-csrf="{{ csrf }}" data-me="{{ me.character_id }}" data-stock="{{ 1 if stock else 0 }}" data-tour="{{ 1 if tour else 0 }}">
+<main class="or-main" id="or-shop" data-csrf="{{ csrf }}" data-me="{{ me.character_id }}">
   <div class="or-bar">
     <div class="or-chips" role="group" aria-label="Category">
       <button type="button" class="or-chip on" data-preset="">All</button>
@@ -68,5 +68,11 @@
 <dialog class="or-dlg" id="or-done"><h2>Order placed</h2><p>Order <b id="or-done-id"></b> is submitted. Review Order History for current status.</p>
   <div class="or-dlg-b"><a class="or-btn" href="/orders">Order History</a><button type="button" class="or-btn or-go" id="or-done-x">Keep browsing</button></div></dialog>
 <script src="/static/orchard/orchard.js?v={{ ASSET_V }}" defer></script>
-<script src="/static/orchard/tour.js?v={{ ASSET_V }}" defer></script>
+{% from "partials/orchard_tour.html" import orchard_tour with context %}
+{{ orchard_tour("shop", tour, csrf, [
+  {"at": ["#or-list"], "title": "Browse the catalog", "text": "Everything the corp has available for you" ~ (", and the amount in stock." if stock else ".")},
+  {"at": ["#or-q", ".or-only"], "title": "Find it fast", "text": "Search by name. Tick Available only to hide what can’t be ordered right now."},
+  {"at": ["#or-bulk-open"], "title": "Got a list?", "text": "Bulk request: paste names and runs, and the cart fills itself."},
+  {"at": [".or-th-runs .or-switch", "#or-list tbody tr:not([hidden]) .or-runs"], "title": "Max Run, or your own number", "text": "On: every blueprint is set to a full copy. Off: type the runs you want on each row."},
+  {"at": ["#or-list tbody tr:not([hidden]) .or-add", "#or-cart-open"], "title": "Add, then order", "text": "Add what you need, open the cart, and press Order now."}]) }}
 {% endblock %}

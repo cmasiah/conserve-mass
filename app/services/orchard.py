@@ -547,18 +547,27 @@ def can(db: Session, m: OrchardMember, what: str) -> bool:
 
 
 CORP_KEY = "orchard:corp"              # {"id", "name"}: the corporation whose members may sign in
-TOURED_KEY = "orchard:toured"          # [character ids] who finished or skipped the Getting started tour
+TOURED_KEY = "orchard:toured"          # {tour: [character ids]} who finished or skipped that Getting started tour
+TOURS = ("shop", "stock")
 CLOSED_KEY = "orchard:closed"          # true: the corp mates' page shows "Closed" to everyone
 
 
-def toured(db: Session, character_id: int) -> bool:
-    return character_id in set(cherry._get(db, TOURED_KEY, []) or [])
+def _tours(db: Session) -> dict:
+    got = cherry._get(db, TOURED_KEY, {}) or {}
+    return dict(got) if isinstance(got, dict) else {}
 
 
-def set_toured(db: Session, character_id: int) -> None:
-    seen = list(cherry._get(db, TOURED_KEY, []) or [])
-    if character_id not in seen:
-        cherry._put(db, TOURED_KEY, seen + [character_id])
+def toured(db: Session, character_id: int, tour: str = "shop") -> bool:
+    return character_id in set(_tours(db).get(tour) or [])
+
+
+def set_toured(db: Session, character_id: int, tour: str = "shop") -> None:
+    if tour not in TOURS:
+        return
+    seen = _tours(db)
+    if character_id not in (seen.get(tour) or []):
+        seen[tour] = list(seen.get(tour) or []) + [character_id]
+        cherry._put(db, TOURED_KEY, seen)
 
 
 def closed(db: Session) -> bool:

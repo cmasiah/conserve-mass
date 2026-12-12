@@ -178,7 +178,7 @@ async def tour_done(request: Request, m: OrchardMember = Depends(member), db: Se
     data = await request.json()
     if not _csrf_json(request, data):
         return JSONResponse({"error": "Reload the page and try again."}, status_code=403)
-    svc.set_toured(db, m.character_id)
+    svc.set_toured(db, m.character_id, str(data.get("tour") or "shop"))
     db.commit()
     return {"ok": True}
 
@@ -272,7 +272,7 @@ def stock(request: Request, m: OrchardMember = Depends(officer), db: Session = D
     from app.web.routes.cherry import page_ctx
     ctx = page_ctx(db, "overview", "")
     return _page(request, "cherry.html", **ctx, shell="orchard_shell.html", root="/stock", admin=False,
-                 me=m, role=svc.role_of(db, m), requests=[])
+                 me=m, role=svc.role_of(db, m), requests=[], tour=not svc.toured(db, m.character_id, "stock"))
 
 
 @app.get("/stock/report.txt", response_class=PlainTextResponse)
