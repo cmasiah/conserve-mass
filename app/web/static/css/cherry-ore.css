@@ -468,9 +468,6 @@
   background: none; color: var(--steel); border: 1px solid var(--line); border-radius: 2px; cursor: pointer; }
 .ore-hud .ch-req-x:hover, .ore-hud .ch-req-x:focus-visible { color: var(--red); border-color: var(--red); }
 /* Every small hover on the Cherry pages (data-tip) in the same card as the tiles' hovers */
-.ftip.ftip-card { max-width: 300px; padding: 8px 11px; border-radius: 2px; text-align: left; text-transform: none; letter-spacing: 0;
-  font: 400 12px/1.35 system-ui, sans-serif; color: var(--bone, #e6e6e6); background: #0d1015;
-  border: 1px solid rgba(148, 163, 184, .28); border-left: 2px solid var(--amber, #e8a33c) !important; box-shadow: 0 10px 28px rgba(0, 0, 0, .55); }
 /* Tile status: the shared tag, undoing the old circles and colored words */
 .ore-hud .ch-tile .ch-flag.cm-tag { width: auto; border-radius: 2px; font-size: 10px; line-height: 1; letter-spacing: .1em; color: #d4d4d8; height: 18px; }
 .ore-hud .ch-tile .ch-flag.cm-tag.lv-out { color: #fff; }
