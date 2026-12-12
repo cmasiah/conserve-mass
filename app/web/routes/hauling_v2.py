@@ -649,7 +649,8 @@ def _bot_ctx() -> dict:
     wired = (("TOKEN", bool(s.discord_bot_token)), ("OWNER", bool(s.discord_owner_user_id)), ("SERVER", bool(s.discord_guild_id)),
              ("PILOT ROLE", bool(s.discord_pilot_role_id)), ("CHERRY ROLE", bool(s.discord_cherry_role_id)),
              ("STATUS CHANNEL", bool(s.discord_status_channel_id)), ("STATUS SIGN", bool(s.discord_status_sign_id)),
-             ("INCURSION SIGN", bool(s.discord_incursion_sign_id)), ("PUBLIC QUOTES", bool(s.discord_freight_public)))
+             ("INCURSION SIGN", bool(s.discord_incursion_sign_id)), ("SUPPORT CHANNEL", bool(s.discord_support_channel_id)),
+             ("DISPATCH ROLE", bool(s.discord_dispatch_role_id)), ("PUBLIC QUOTES", bool(s.discord_freight_public)))
     return {"wired": wired, "dms": s.discord_max_messages_per_hour, "digest": s.digest_threshold, "mute": s.spam_contracts_per_hour}
 
 
