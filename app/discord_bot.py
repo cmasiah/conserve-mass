@@ -120,6 +120,8 @@ class ConserveMassBot(discord.Client):
             self._task.cancel()
 
     async def setup_hook(self) -> None:
+        self.add_view(TicketOpenView())          # the support buttons keep working after a restart
+        self.add_view(TicketCloseView())
         try:
             await self.tree.sync()
         except discord.HTTPException as e:
@@ -127,8 +129,9 @@ class ConserveMassBot(discord.Client):
 
     async def on_ready(self) -> None:
         log.info("Discord bot connected as %s", self.user)
-        from app.services.hauling_v2 import status_board
+        from app.services.hauling_v2 import status_board, tickets
         await status_board.sync(self)
+        await tickets.ensure_board(self, TicketOpenView())
 
     def is_ready_for_dm(self) -> bool:
         return self.configured and self.is_ready()
@@ -263,6 +266,12 @@ class ConserveMassBot(discord.Client):
                 log.exception("/login failed")
                 await interaction.followup.send("Couldn't make a login button just now. The reason is in the app's log.", ephemeral=True)
 
+        @self.tree.command(name="ticket", description="Open a private support thread with Dispatch")
+        @ctx
+        @inst
+        async def ticket_cmd(interaction: discord.Interaction) -> None:
+            await open_ticket(interaction)
+
         @self.tree.command(name="link", description="Ask for your alt corporation to be linked to you, so its contracts get your rates")
         @app_commands.describe(alt_corporation="The corporation's exact name, as on its in-game info window")
         @ctx
@@ -345,6 +354,51 @@ class ConserveMassBot(discord.Client):
             link = "janice.e-351.com/a/" in volume
             await run_quote(interaction, "bulk", pickup_system, destination, "" if link else volume, None,
                             volume.strip() if link else "")
+
+
+async def open_ticket(interaction: discord.Interaction) -> None:
+    """The Open a ticket button and /ticket: the member's ticket, new or the one already open."""
+    from app.services.hauling_v2 import tickets
+    await interaction.response.defer(ephemeral=True, thinking=True)
+    try:
+        thread, new = await tickets.open_for(interaction.client, interaction.user.id,
+                                             getattr(interaction.user, "display_name", "") or str(interaction.user), TicketCloseView())
+    except tickets.TicketError as e:
+        await interaction.followup.send(str(e), ephemeral=True)
+        return
+    except discord.HTTPException as e:
+        log.warning("Ticket not opened: %s", e)
+        await interaction.followup.send("Couldn't open a ticket just now. Dispatch has been told in the app's log.", ephemeral=True)
+        return
+    await interaction.followup.send((f"Your ticket is open: <#{thread}>" if new else f"You already have a ticket open: <#{thread}>"),
+                                    ephemeral=True)
+
+
+class TicketOpenView(discord.ui.View):
+    """The button on the support channel's message. Persistent: no timeout, a fixed id."""
+    def __init__(self) -> None:
+        super().__init__(timeout=None)
+
+    @discord.ui.button(label="Open a ticket", emoji="🎫", style=discord.ButtonStyle.primary, custom_id="cm:ticket:open")
+    async def open_(self, interaction: discord.Interaction, _button: discord.ui.Button) -> None:
+        await open_ticket(interaction)
+
+
+class TicketCloseView(discord.ui.View):
+    """The Close button inside a ticket. Anyone in the thread may close it."""
+    def __init__(self) -> None:
+        super().__init__(timeout=None)
+
+    @discord.ui.button(label="Close ticket", emoji="🔒", style=discord.ButtonStyle.secondary, custom_id="cm:ticket:close")
+    async def close_(self, interaction: discord.Interaction, _button: discord.ui.Button) -> None:
+        from app.services.hauling_v2 import tickets
+        await interaction.response.send_message(f"🔒 Closed by {interaction.user.mention}.",
+                                                allowed_mentions=discord.AllowedMentions.none())
+        try:
+            await tickets.close(interaction.client, interaction.channel_id)
+        except discord.HTTPException as e:
+            log.warning("Ticket not closed: %s", e)
+            await interaction.followup.send("Couldn't close it: the bot needs Manage Threads in the support channel.", ephemeral=True)
 
 
 def customers_reply(db, which: str) -> str:

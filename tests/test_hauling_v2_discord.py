@@ -726,3 +726,145 @@ def test_the_sidebar_signs_are_renamed_when_the_state_changes_and_never_twice_in
     jump._set_json(db, jump.INCURSIONS_KEY, {"systems": {str(a.system_id): "x", str(b.system_id): "x"}, "at": "x"})
     monkeypatch.setattr(status_board, "utcnow", lambda: later + timedelta(seconds=status_board.RENAME_GAP + 5))
     assert run() == ["incursion"] and renames[-1] == (22, "⚠️ INCURSION: 2 SYSTEMS")
+
+
+# ------------------------------------------------------------------ support tickets
+
+def _go(make):
+    """Run a coroutine made inside the event loop (Discord views can only be made in one)."""
+    import asyncio
+
+    async def inner():
+        return await make()
+    return asyncio.run(inner())
+
+
+def _ticket_world(served, monkeypatch):
+    """A fake bot that records what it is asked to do, with the support channel and Dispatch set."""
+    from contextlib import contextmanager
+    import discord
+    from app.services.hauling_v2 import tickets
+    db = served
+
+    @contextmanager
+    def scope():
+        yield db
+    monkeypatch.setattr(tickets, "session_scope", scope)
+    s = get_settings()
+    monkeypatch.setattr(s, "discord_support_channel_id", 900)
+    monkeypatch.setattr(s, "discord_dispatch_role_id", 77)
+    calls, threads, messages = [], {}, {}
+
+    class Http:
+        async def start_thread_without_message(self, channel, *, name, auto_archive_duration, type, invitable, reason=None):
+            tid = 1000 + len(threads)
+            threads[tid] = {"id": str(tid), "name": name, "thread_metadata": {"archived": False}}
+            calls.append(("thread", channel, name, type, invitable))
+            return threads[tid]
+
+        async def add_user_to_thread(self, tid, uid):
+            calls.append(("add", tid, uid))
+
+        async def get_channel(self, cid):
+            if cid not in threads:
+                raise discord.NotFound(type("R", (), {"status": 404, "reason": "Not Found"})(), "Unknown Channel")
+            return threads[cid]
+
+        async def edit_channel(self, cid, *, reason=None, **fields):
+            threads[cid]["thread_metadata"]["archived"] = fields.get("archived", False)
+            calls.append(("edit", cid, fields))
+
+        async def get_message(self, cid, mid):
+            if mid not in messages:
+                raise discord.NotFound(type("R", (), {"status": 404, "reason": "Not Found"})(), "Unknown Message")
+
+    class Msg:
+        def __init__(self, mid):
+            self.id = mid
+
+        async def edit(self, **kw):
+            calls.append(("edit-msg", self.id))
+
+    class Chan:
+        def __init__(self, cid):
+            self.cid = cid
+
+        async def send(self, content=None, **kw):
+            mid = 5000 + len(messages)
+            messages[mid] = (self.cid, content, kw)
+            calls.append(("send", self.cid, content, type(kw.get("view")).__name__))
+            return Msg(mid)
+
+        def get_partial_message(self, mid):
+            return Msg(mid)
+
+    class Bot:
+        http = Http()
+
+        def get_partial_messageable(self, cid):
+            return Chan(cid)
+
+    return tickets, Bot(), calls, threads, messages
+
+
+def test_a_member_opens_one_ticket_a_private_thread_that_pings_dispatch(served, monkeypatch):
+    import asyncio
+    import app.discord_bot as bot_mod
+    tickets, bot, calls, threads, _m = _ticket_world(served, monkeypatch)
+    tid, new = _go(lambda: tickets.open_for(bot, MEMBER, "discord name", bot_mod.TicketCloseView()))
+    assert new and calls[0] == ("thread", 900, "🎫 Member", 12, False)                 # private, named after the character
+    assert calls[1] == ("add", tid, MEMBER)
+    _s, where, text, view = calls[2]
+    assert where == tid and text.startswith(f"<@&77> <@{MEMBER}> opened a ticket.") and view == "TicketCloseView"
+    again = _go(lambda: tickets.open_for(bot, MEMBER, "discord name", bot_mod.TicketCloseView()))
+    assert again == (tid, False) and len(threads) == 1                                 # one open ticket per member
+    _go(lambda: tickets.close(bot, tid))
+    assert calls[-1] == ("edit", tid, {"archived": True, "locked": True})
+    tid2, new2 = _go(lambda: tickets.open_for(bot, MEMBER, "discord name", bot_mod.TicketCloseView()))
+    assert new2 and tid2 != tid                                                       # closed: the next one is new
+    tid3, _ = _go(lambda: tickets.open_for(bot, 424242, "Some Stranger", bot_mod.TicketCloseView()))
+    assert threads[tid3]["name"] == "🎫 Some Stranger"                                  # not logged in: their Discord name
+
+
+def test_the_support_message_is_posted_once_and_again_if_deleted(served, monkeypatch):
+    import asyncio
+    import app.discord_bot as bot_mod
+    tickets, bot, calls, _t, messages = _ticket_world(served, monkeypatch)
+    assert _go(lambda: tickets.ensure_board(bot, bot_mod.TicketOpenView())) == "posted"
+    assert calls[0][:2] == ("send", 900) and calls[0][3] == "TicketOpenView"
+    assert _go(lambda: tickets.ensure_board(bot, bot_mod.TicketOpenView())) == "" and len(calls) == 1
+    messages.clear()                                                                  # someone deleted it
+    assert _go(lambda: tickets.ensure_board(bot, bot_mod.TicketOpenView())) == "posted"
+    monkeypatch.setattr(get_settings(), "discord_support_channel_id", None)
+    assert _go(lambda: tickets.ensure_board(bot, bot_mod.TicketOpenView())) == ""
+
+
+def test_the_button_and_slash_command_answer_privately_with_a_link_to_the_ticket(served, monkeypatch):
+    import asyncio
+    import app.discord_bot as bot_mod
+    tickets, bot, _c, _t, _m = _ticket_world(served, monkeypatch)
+    said = []
+
+    class Part:
+        async def defer(self, **kw):
+            said.append(("defer", kw))
+
+        async def send(self, *a, **kw):
+            said.append(("send", a[0] if a else None, kw))
+        send_message = send
+
+    class Ask:
+        user = type("U", (), {"id": MEMBER, "display_name": "member", "mention": f"<@{MEMBER}>"})()
+        client, channel_id = bot, None
+        response, followup = Part(), Part()
+
+    _go(lambda: bot_mod.TicketOpenView().children[0].callback(Ask()))
+    assert said[0] == ("defer", {"ephemeral": True, "thinking": True}) and said[1][1].startswith("Your ticket is open: <#1000>")
+    _go(lambda: bot_mod.bot.tree.get_command("ticket").callback(Ask()))
+    assert said[-1][1] == "You already have a ticket open: <#1000>" and said[-1][2]["ephemeral"] is True
+    Ask.channel_id = 1000
+    _go(lambda: bot_mod.TicketCloseView().children[0].callback(Ask()))
+    assert said[-1][1] == f"🔒 Closed by <@{MEMBER}>." and not tickets._open(served)
+    monkeypatch.setattr(get_settings(), "discord_support_channel_id", None)
+    _go(lambda: bot_mod.bot.tree.get_command("ticket").callback(Ask()))
+    assert said[-1][1] == "Tickets aren't set up yet. Ask in the server instead."
