@@ -70,11 +70,11 @@
 <script src="/static/orchard/orchard.js?v={{ ASSET_V }}" defer></script>
 {% from "partials/orchard_tour.html" import orchard_tour with context %}
 {{ orchard_tour("shop", tour, csrf, [
-  {"at": ["#or-list"], "title": "Browse the catalog", "text": "Everything the corp has available" ~ (", and how many are in stock." if stock else ".")},
-  {"at": ["#or-q", ".or-only"], "title": "Find it fast", "text": "Search by name. Tick Available only to hide what can’t be ordered."},
-  {"at": ["#or-bulk-open"], "title": "Got a list?", "text": "Paste names and runs into Bulk request to fill the cart."},
-  {"at": [".or-th-runs .or-switch", "#or-list tbody tr:not([hidden]) .or-runs"], "title": "Max Run", "text": "Flip on to order max runs only. Keep off to request specific runs, though you’ll mostly only get max run copies."},
-  {"at": ["#or-list tbody tr:not([hidden]) .or-add", "#or-cart-open"], "title": "Add to your cart", "text": "Add what you need, then open the cart."},
+  {"at": ["#or-list"], "place": "top", "title": "Browse the catalog", "text": "Everything the corp has available" ~ (", and how many are in stock." if stock else ".")},
+  {"at": ["#or-q", ".or-only"], "title": "Find it fast", "text": "Search blueprint copies. Select Available only to hide items out of stock or disabled."},
+  {"at": ["#or-bulk-open"], "title": "Got a list?", "text": "Paste names and runs into __Bulk Request__ to fill the cart."},
+  {"at": [".or-th-runs .or-switch", "#or-list tbody tr:not([hidden]) .or-runs"], "arrows": [0], "title": "Max Run", "text": "Switch on __Max Runs__ or off to modify how you order copies."},
+  {"at": ["#or-list tbody tr:not([hidden]) .or-add", "#or-cart-open"], "arrows": true, "title": "Add to your cart", "text": "Add what you need, then open the cart."},
   {"at": ["#or-to", "#or-order"], "open": "#or-cart-open", "shown": "#or-drawer", "close": "#or-cart-close", "title": "Send your order",
-   "text": "Order for your alt corp? Type the exact name in this field, or leave it blank to receive the contract directly to your logged-in account. Then press Order now!"}]) }}
+   "text": "Leave default, or input your exact alt corporation name to receive the order.\nPress __Order Now__ to submit!"}]) }}
 {% endblock %}

@@ -59,6 +59,10 @@
 .or-tour-card p { margin: 0 0 .9rem; }
 .or-tour-n { color: #8b969d; font-size: .72rem; text-transform: uppercase; letter-spacing: .1em; }
 .or-tour-card footer { display: flex; justify-content: space-between; gap: .6rem; }
+.or-tour-nav { display: flex; gap: .5rem; }
+.or-tour-btn[hidden] { display: none; }
+.or-tour-card u { text-decoration-color: #6fb4be; text-underline-offset: 3px; }
+.or-tour-arrow { fill: none; stroke: #6fb4be; stroke-width: 2; stroke-linecap: round; filter: drop-shadow(0 0 4px rgba(111, 180, 190, .7)); pointer-events: none; }
 .or-tour-btn { padding: .5rem 1rem; background: none; color: #8b969d; border: 1px solid #252c33; border-radius: 2px; font: 600 .9rem "Rajdhani", sans-serif; text-transform: uppercase; letter-spacing: .08em; cursor: pointer; }
 .or-tour-btn:hover { border-color: #6fb4be; color: #6fb4be; }
 .or-tour-btn.go { background: #b23a52; border-color: #cf4a66; color: #fff; }

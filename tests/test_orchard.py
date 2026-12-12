@@ -567,6 +567,14 @@ def test_a_new_member_gets_the_getting_started_tour_once(portal, db, monkeypatch
     assert all(k in page for k in ('id="or-to"', 'id="or-order"', 'id="or-cart-open"', 'id="or-drawer"', 'id="or-cart-close"'))
     assert 'id="or-tour-open"' in page and "/static/orchard/tour.js" in page
     assert cfg["steps"][1]["at"] == ["#or-q", ".or-only"]                          # two things lit in one step
+    s = cfg["steps"]
+    assert s[0]["place"] == "top"                                                  # the first card sits where it is seen
+    assert s[1]["text"] == "Search blueprint copies. Select Available only to hide items out of stock or disabled."
+    assert "__Bulk Request__" in s[2]["text"] and s[3]["text"] == "Switch on __Max Runs__ or off to modify how you order copies."
+    assert s[3]["arrows"] == [0] and s[4]["arrows"] is True                        # arrows to Max Run; to Add and the cart
+    assert s[5]["text"] == "Leave default, or input your exact alt corporation name to receive the order.\nPress __Order Now__ to submit!"
+    js = open("app/web/static/orchard/tour.js").read()
+    assert "or-tour-prev" in js and ">Previous<" in js and "or-tour-arrow" in js   # every tour: a Previous button
     assert cfg["steps"][0]["text"] in ("Everything the corp has available.", "Everything the corp has available, and how many are in stock.")
     assert portal.post("/tour/done", json={"csrf": "nope", "tour": "shop"}).status_code == 403 and not orchard.toured(db, 555)
     assert portal.post("/tour/done", json={"csrf": cfg["csrf"], "tour": "shop"}).json() == {"ok": True}
