@@ -46,8 +46,9 @@
 .ore-hud select:focus, .ore-hud input:focus { outline: 1px solid var(--amber); border-color: var(--amber); }
 .ore-hud .ore-drawer { flex-basis: 100%; }
 .ore-hud .ore-drawer summary { cursor: pointer; color: var(--amber); font-weight: 600; font-size: .9rem; list-style: none; }
-.ore-hud .ore-drawer summary::before { content: "+ "; }
-.ore-hud .ore-drawer[open] summary::before { content: "− "; }
+/* A chevron, not a plus: it opens what is there, it does not add anything */
+.ore-hud .ore-drawer summary::before { content: "▸ "; }
+.ore-hud .ore-drawer[open] summary::before { content: "▾ "; }
 .ore-hud .ore-drawer-grid { display: flex; flex-wrap: wrap; gap: .8rem 1rem; margin-top: .7rem; padding-top: .7rem; border-top: 1px solid var(--line); }
 .ore-hud .ore-drawer-grid input { width: 7rem; }
 

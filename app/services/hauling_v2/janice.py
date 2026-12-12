@@ -1,7 +1,7 @@
 """Janice appraisals for the bot: a pasted Janice link (or its code) in, the total m³ and the
 Jita sell value out. A bulk list is only taken as a Janice appraisal.
 
-Janice's API needs a key (the one saved on the System page, else JANICE_API_KEY); without one, or when Janice can't be reached,
+Janice's API needs a key (the one saved on Setup > Discord, else JANICE_API_KEY); without one, or when Janice can't be reached,
 `tally` says so and the bot asks for the items or the volume instead. The response is read
 defensively: it takes Janice's own totals when present, else adds the lines up."""
 from __future__ import annotations
@@ -60,15 +60,20 @@ def read(data: dict) -> dict:
 
 
 def tally(code: str, key: str = "") -> dict:
-    """`key` is the one saved on the System page (prices.janice_key); JANICE_API_KEY covers the rest."""
+    """`key` is the one saved on Setup > Discord (prices.janice_key); JANICE_API_KEY covers the rest."""
     key = (key or get_settings().janice_api_key or "").strip()
     if not key:
         raise JaniceError("the bot has no Janice key set up")
+    from app.services import janice_usage
     try:
         r = httpx.get(f"{BASE}/api/rest/v2/appraisal/{code}", headers={"X-ApiKey": key, "accept": "application/json"},
                       timeout=15, follow_redirects=True)
     except httpx.HTTPError:
+        janice_usage.note(None)
         raise JaniceError("Janice didn't answer") from None
+    janice_usage.note(r.status_code, getattr(r, "headers", None))
+    if r.status_code == 429:
+        raise JaniceError("Janice says the key's limit is used up for now")
     if r.status_code == 404:
         raise JaniceError("Janice has no appraisal with that code")
     if r.status_code in (401, 403):

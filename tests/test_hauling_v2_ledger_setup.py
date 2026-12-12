@@ -377,3 +377,55 @@ def test_orders_are_opened_slowed_or_paused_on_setup(client, center):  # noqa: F
     assert status_board.orders(db) == {"state": "paused", "note": "On holiday.", "back": "2026-12-28"}
     page = client.get("/hauling-v2/setup").text
     assert '<option value="paused" selected>' in page and 'value="On holiday."' in page and 'value="2026-12-28"' in page
+
+
+def test_the_discord_tab_holds_status_janice_and_quote_blocks_and_counts_janice_calls(client, center, monkeypatch):  # noqa: F811
+    """The Janice key lives on Setup > Discord now (not the System page), beside how many calls
+    were made today and this week, and the limit when Janice states one in its reply."""
+    db, _job = center
+    from app.services import janice_usage, prices
+    from app.services.hauling_v2 import janice
+    monkeypatch.setattr(janice_usage, "_pending", {})
+    monkeypatch.setattr(janice_usage, "_limit", {})
+    page = client.get("/hauling-v2/setup").text
+    assert 'data-tab="discord"' in page and ">Discord</button>" in page and "Discord quotes" not in page
+    assert [h in page for h in ('<h3 id="status">Status updates</h3>', '<h3 id="janice">Janice</h3>', '<h3 id="blocks">Quote blocks</h3>')] == [True] * 3
+    assert "NO KEY" in page and "0 CALLS TODAY" in page and 'action="/hauling-v2/setup/janice"' in page
+    assert "janice-key" not in client.get("/system").text                                    # gone from System
+    client.post("/hauling-v2/setup/janice", data={**T, "key": "secret-key-9876"})
+    db.expire_all()
+    assert prices.janice_key(db) == "secret-key-9876"
+
+    class Reply:
+        def __init__(self, status, headers=None):
+            self.status_code, self.headers = status, headers or {}
+
+        def json(self):
+            return {"totalPackagedVolume": 10, "immediatePrices": {"totalSellPrice": 5}, "items": [{}], "code": "x"}
+
+    replies = iter([Reply(200, {"X-RateLimit-Limit": "5000", "X-RateLimit-Remaining": "4990"}), Reply(500), Reply(429)])
+    monkeypatch.setattr(janice.httpx, "get", lambda *a, **kw: next(replies))
+    assert janice.tally("abc", key="k")["m3"] == 10
+    for _ in range(2):
+        try:
+            janice.tally("abc", key="k")
+        except janice.JaniceError:
+            pass
+    page = client.get("/hauling-v2/setup").text
+    assert "KEY SAVED" in page and "saved · ends 9876" in page and "secret-key" not in page
+    assert "3 / 5,000 CALLS TODAY" in page and "4,990 LEFT" in page and "1 FAILED" in page and "1 OVER LIMIT" in page
+    janice_usage.flush(db)                                                                   # what the scheduler does every 5 minutes
+    db.commit()
+    assert not janice_usage._pending and janice_usage.summary(db)["week"] == 3 and janice_usage.summary(db)["limit"] == 5000
+    client.post("/hauling-v2/setup/janice", data={**T, "clear": "1"})
+    db.expire_all()
+    assert prices.janice_key(db) == ""
+
+
+def test_expanders_show_a_chevron_and_the_sidebar_says_services(client, center):  # noqa: F811
+    from pathlib import Path
+    ore, hud = Path("app/web/static/css/invention-ore.css").read_text(), Path("app/web/static/hud.css").read_text()
+    assert '.ore-drawer summary::before { content: "▸ "; }' in ore and '.ore-drawer[open] summary::before { content: "▾ "; }' in ore
+    assert 'content: "+' not in ore and "＋" not in hud
+    page = client.get("/hauling-v2/setup").text
+    assert "Hauling Services" not in page and '<span class="nav-label">Services</span>' in page or ">Services<" in page

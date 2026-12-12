@@ -108,6 +108,13 @@ def start() -> None:
 
     async def service_status() -> None:
         await status_board.sync()
+    async def janice_calls() -> None:                       # write the Janice call counts kept in memory
+        from app.db import session_scope
+        from app.services import janice_usage
+        with session_scope() as db:
+            janice_usage.flush(db)
+            db.commit()
+    scheduler.add_job(_guarded(janice_calls), IntervalTrigger(minutes=5), id="janice_calls")
     scheduler.add_job(_guarded(service_status), IntervalTrigger(minutes=5), id="service_status",
                       next_run_time=datetime.now() + timedelta(minutes=2))
     scheduler.add_job(_guarded(sde.ensure_sde), IntervalTrigger(hours=12), id="mfg_sde",

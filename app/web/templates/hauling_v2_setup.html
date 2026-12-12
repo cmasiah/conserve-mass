@@ -11,7 +11,7 @@
     {% include "partials/hv2_nav.html" %}
   </header>
   <nav class="ore-presets hv-setup-tabs" data-tabs aria-label="Sections">
-    {% for id, label in (('customers', 'Customers'), ('discord', 'Discord quotes'), ('fleet', 'Fleet'), ('pricing', 'Pricing'), ('map', 'Map')) %}
+    {% for id, label in (('customers', 'Customers'), ('discord', 'Discord'), ('fleet', 'Fleet'), ('pricing', 'Pricing'), ('map', 'Map')) %}
     <button type="button" class="ore-preset small" data-tab="{{ id }}" aria-pressed="{{ 'true' if loop.first else 'false' }}">{{ label }}</button>{% endfor %}
   </nav>
   <datalist id="hv-names">{% for n in names %}<option value="{{ n }}">{% endfor %}</datalist>
@@ -59,10 +59,8 @@
   </section>
 
   <section class="ore-panel" id="discord" data-panel="discord" hidden>
-    <h2>Quote blocks<span class="ore-tag">Discord accounts</span></h2>
-    <div class="hv-row">{% if link_ready %}<form method="post" action="/hauling-v2/setup/login" class="inline"><input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="on" value="{{ 1 if login_paused else 0 }}">
-      <button type="submit" class="hv-pill hv-pill-btn {{ '' if login_paused else 'hv-pill-ok' }}" data-tip="{{ 'Turn login back on' if login_paused else 'Turn login off: no new people through /login' }}">{{ 'LOGIN OFF' if login_paused else 'LOGIN ON' }}</button></form>
-      {% else %}<i class="hv-pill">LOGIN NOT SET UP</i>{% endif %}<a class="ore-chip" href="/hauling-v2/link-preview">Preview login page</a></div>
+    <h2>Discord</h2>
+    <h3 id="status">Status updates</h3>
     <form class="hv-row" method="post" action="/hauling-v2/setup/orders" id="orders">
       <input type="hidden" name="csrf" value="{{ csrf }}">
       <label class="ore-f"><span>Orders</span><select name="state">{% for v, label in (("open", "Open"), ("slow", "Slow"), ("paused", "Paused")) %}<option value="{{ v }}" {{ 'selected' if lists.orders.state == v }}>{{ label }}</option>{% endfor %}</select></label>
@@ -70,6 +68,23 @@
       <label class="ore-f"><span>Back on</span><input type="date" name="back" value="{{ lists.orders.back }}"></label>
       <button type="submit" class="ore-preset small">Save</button>
     </form>
+    <h3 id="janice">Janice</h3>
+    <div class="hv-row">
+      <form method="post" action="/hauling-v2/setup/janice" class="hv-row hv-janice"><input type="hidden" name="csrf" value="{{ csrf }}">
+        <label class="ore-f ore-f-wide"><span>API key</span><input type="password" name="key" autocomplete="off" placeholder="{{ ('saved · ends ' ~ janice.tail) if janice.tail else 'paste the key' }}"></label>
+        <button type="submit" class="ore-preset small">Save</button>{% if janice.tail %}<button type="submit" class="ore-preset small" name="clear" value="1">Remove</button>{% endif %}
+      </form>
+      <i class="hv-pill {{ 'hv-pill-ok' if janice.tail else '' }}">{{ 'KEY SAVED' if janice.tail else 'NO KEY' }}</i>
+      <i class="hv-pill{{ ' hv-pill-cap' if janice.limited }}">{{ janice.today }}{% if janice.limit %} / {{ '{:,}'.format(janice.limit) }}{% endif %} CALLS TODAY</i>
+      <i class="hv-pill">{{ '{:,}'.format(janice.week) }} IN 7 DAYS</i>
+      {% if janice.remaining is not none %}<i class="hv-pill">{{ '{:,}'.format(janice.remaining) }} LEFT</i>{% endif %}
+      {% if janice.failed %}<i class="hv-pill hv-pill-cap">{{ janice.failed }} FAILED</i>{% endif %}
+      {% if janice.limited %}<i class="hv-pill hv-pill-cap">{{ janice.limited }} OVER LIMIT</i>{% endif %}
+    </div>
+    <h3 id="blocks">Quote blocks</h3>
+    <div class="hv-row">{% if link_ready %}<form method="post" action="/hauling-v2/setup/login" class="inline"><input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="on" value="{{ 1 if login_paused else 0 }}">
+      <button type="submit" class="hv-pill hv-pill-btn {{ '' if login_paused else 'hv-pill-ok' }}" data-tip="{{ 'Turn login back on' if login_paused else 'Turn login off: no new people through /login' }}">{{ 'LOGIN OFF' if login_paused else 'LOGIN ON' }}</button></form>
+      {% else %}<i class="hv-pill">LOGIN NOT SET UP</i>{% endif %}<a class="ore-chip" href="/hauling-v2/link-preview">Preview login page</a></div>
     {% for r in lists.alt_requests %}
     <div class="hv-row" id="alt{{ r.id }}"><i class="hv-pill hv-pill-expected">ALT CORP</i><b>{{ r.corp_name }}</b><span class="ore-tag">{{ r.character_name }}</span>
       <form method="post" action="/hauling-v2/setup/alt/{{ r.id }}" class="inline"><input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="ok" value="1"><button type="submit" class="ore-preset small">Approve</button></form>

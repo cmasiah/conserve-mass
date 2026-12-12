@@ -558,27 +558,6 @@ def rollback(request: Request, csrf: str = Form(""), tag: str = Form("")):
     return _redirect("/system")
 
 
-@router.post("/system/janice-key")
-def janice_key(request: Request, csrf: str = Form(""), key: str = Form(""), clear: str = Form(""),
-               db: Session = Depends(get_db)):
-    """Save (or remove) the Janice API key used for Jita prices. Kept in the database, never in the code."""
-    from app.services import prices as prices_svc
-    from app.models import MarketPrice
-    require_csrf(request, csrf)
-    if clear:
-        prices_svc.set_janice_key(db, "")
-        flash(request, "Janice key removed; prices come from Fuzzwork.")
-    elif key.strip():
-        prices_svc.set_janice_key(db, key)
-        flash(request, "Janice key saved; prices refresh from Janice.")
-    else:
-        return _redirect("/system#config")
-    from datetime import datetime as _dt
-    db.query(MarketPrice).update({MarketPrice.updated_at: _dt(2000, 1, 1, tzinfo=timezone.utc)})  # stale: re-priced on next use
-    db.commit()
-    return _redirect("/system#config")
-
-
 @router.post("/system/test-discord")
 def test_discord(request: Request, csrf: str = Form(""), db: Session = Depends(get_db)):
     require_csrf(request, csrf)

@@ -31,6 +31,7 @@
   'notifications': '<g class="bl-swing"><path d="M6 16V11a6 6 0 0112 0v5l2 2H4z"/></g><path class="bl-clap" d="M10 20a2 2 0 004 0"/><path class="hx-dim bl-wave" d="M2.8 8.5c-.6 1.4-.6 2.8 0 4.2M21.2 8.5c.6 1.4.6 2.8 0 4.2"/>',
   'system': '<rect x="5" y="5" width="14" height="14" rx="2"/><rect x="9" y="9" width="6" height="6"/><path d="M9 2v3M15 2v3M9 19v3M15 19v3M2 9h3M2 15h3M19 9h3M19 15h3"/>',
   'logs': '<path d="M4 6h16M4 10h16M4 14h10M4 18h7"/>',
+  'services': '<path d="M3 19.5h18"/><path d="M5 16.5a7 7 0 0 1 14 0z"/><path d="M12 9.5V7M10 7h4"/><path class="hx-dim" d="M8.4 13.6a4 4 0 0 1 2.2-2.4"/>',
   'hauling': '<path d="M3 7h11v9H3z"/><path d="M14 10h4l3 3v3h-7"/><circle cx="7" cy="17.5" r="1.8"/><circle cx="17" cy="17.5" r="1.8"/>',
   'industry': '<path d="M3 20V10l5 3V10l5 3V6l8 4v10z"/><path d="M7 17h2M12 17h2M17 17h2"/>',
   'admin': '<circle cx="12" cy="12" r="3"/><path d="M12 3l2 2.2 3-.6.6 3L20 10l-1 2.6 1 2.6-2.4 1.4-.6 3-3-.6L12 21l-2-2-3 .6-.6-3L4 15.2 5 12.6 4 10l2.4-1.4.6-3 3 .6z"/>',
@@ -72,7 +73,7 @@
     {{ item('/', 'Home', 'home', p == '/') }}
 
     {% set in_hauling = p.startswith('/hauling') or p.startswith('/contracts') or p.startswith('/jump') %}
-    {% call section('hauling', 'Hauling Services', 'hauling', in_hauling, contracts_waiting()) %}
+    {% call section('hauling', 'Services', 'services', in_hauling, contracts_waiting()) %}
       {{ item('/hauling-v2', 'Command Center', 'deck', p.startswith('/hauling-v2')) }}
       {% set waiting = contracts_waiting() %}
       {{ item('/contracts', 'Contracts', 'contracts', p.startswith('/contracts'),

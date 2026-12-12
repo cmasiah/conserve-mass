@@ -510,7 +510,7 @@ def setup_page(request: Request, db: Session = Depends(get_db)):
                   tiers=setup.TIERS, names=setup.known_names(db), discord=setup.discord_users(db),
                   fleet=_fleet_rows(db, s), form=setup.pricing_form(s, _short(fuel.low_under(db))), quotes=setup.competitor_quotes(db),
                   lists=setup.lists(db), systems=_fountain(db), hms=_hms, short=_short, show_markup=customers.show_markup, low_under=fuel.low_under(db),
-                  link_ready=get_settings().link_ready, login_paused=__import__("app.services.hauling_v2.linking", fromlist=["paused"]).paused(), jp=_jump_setup(db),
+                  janice=_janice_ctx(db), link_ready=get_settings().link_ready, login_paused=__import__("app.services.hauling_v2.linking", fromlist=["paused"]).paused(), jp=_jump_setup(db),
                   freighters=_freighters(db))
 
 
@@ -639,6 +639,34 @@ def login_switch(request: Request, csrf: str = Form(""), on: int = Form(0), db: 
     db.commit()
     flash(request, "Login is on: new people can log in with /login" if on else
           "Login is off: /login is closed, and anyone not logged in yet gets the 'Login turned off' reply")
+    return _setup("discord")
+
+
+def _janice_ctx(db: Session) -> dict:
+    from app.services import janice_usage, prices as prices_svc
+    key = prices_svc.janice_key(db)
+    return {"tail": key[-4:] if key else "", **janice_usage.summary(db)}
+
+
+@router.post("/setup/janice")
+def janice_key_save(request: Request, csrf: str = Form(""), key: str = Form(""), clear: str = Form(""), db: Session = Depends(get_db)):
+    """Save (or remove) the Janice API key: Jita prices and /freight_bulk appraisals. Kept in the database."""
+    from datetime import datetime as _dt
+    from datetime import timezone as _tz
+
+    from app.models import MarketPrice
+    from app.services import prices as prices_svc
+    require_csrf(request, csrf)
+    if clear:
+        prices_svc.set_janice_key(db, "")
+        flash(request, "Janice key removed; prices come from Fuzzwork.")
+    elif key.strip():
+        prices_svc.set_janice_key(db, key)
+        flash(request, "Janice key saved; prices refresh from Janice.")
+    else:
+        return _setup("discord")
+    db.query(MarketPrice).update({MarketPrice.updated_at: _dt(2000, 1, 1, tzinfo=_tz.utc)})  # stale: re-priced on next use
+    db.commit()
     return _setup("discord")
 
 
