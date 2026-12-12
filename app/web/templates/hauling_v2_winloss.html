@@ -1,0 +1,110 @@
+{% extends "base.html" %}
+{% block title %}Win / Loss · {{ APP_NAME }}{% endblock %}
+{% block head %}<link rel="stylesheet" href="/static/css/invention-ore.css?v={{ ASSET_V }}">
+<link rel="stylesheet" href="/static/css/hauling-ore.css?v={{ ASSET_V }}">{% endblock %}
+{% block content %}
+<div class="ore-hud hv hv-page">
+  <header class="ore-head">
+    <h1>Win / Loss</h1>
+    <span class="ore-sub">Discord quotes · won within {{ win_days }} days</span>
+    {% include "partials/hv2_nav.html" %}
+  </header>
+
+  <nav class="ore-presets" aria-label="Period">
+    {% for d, label in periods %}<a class="ore-preset small" href="/hauling-v2/win-loss?days={{ d }}" aria-pressed="{{ 'true' if d == days else 'false' }}">{{ label }}</a>{% endfor %}
+  </nav>
+
+  <section class="ore-kpis hv-kpis hv-kpis-6">
+    <div class="ore-kpi"><span class="k-l">Quotes</span><span class="k-v">{{ totals.quotes }}<small>{{ totals.people }} people</small></span></div>
+    <div class="ore-kpi"><span class="k-l">Won</span><span class="k-v pos">{{ totals.won }}</span></div>
+    <div class="ore-kpi"><span class="k-l">Lost</span><span class="k-v {{ 'warn' if totals.lost }}">{{ totals.lost }}</span></div>
+    <div class="ore-kpi"><span class="k-l">Win rate</span><span class="k-v">{{ rate(totals.rate) }}</span></div>
+    <div class="ore-kpi"><span class="k-l">Deciding</span><span class="k-v">{{ totals.open }}</span></div>
+    <div class="ore-kpi"><span class="k-l">Flagged</span><span class="k-v {{ 'neg' if totals.flagged }}">{{ totals.flagged }}<small>{{ flag_at }}+ lost, none won</small></span></div>
+  </section>
+
+  <section class="ore-panel" id="people">
+    <h2>By customer<span class="ore-tag">flagged first</span></h2>
+    {% if people %}
+    <table class="ore-t sortable" data-sort-key="hv2.winloss.people">
+      <thead><tr><th data-sort="text">Customer</th><th class="num" data-sort="num" data-default="desc">Quotes</th><th class="num" data-sort="num">Won</th>
+        <th class="num" data-sort="num">Lost</th><th class="num" data-sort="num">Win rate</th><th data-sort="text">Last route</th>
+        <th data-sort="text">Block</th><th data-sort="text">Randomize %</th><th data-sort="num">Discount %</th></tr></thead>
+      <tbody>
+        {% for p in people %}
+        <tr>
+          <td>{% if p.flagged %}<i class="hv-pill hv-pill-cap">FLAGGED</i> {% endif %}{{ p.name }}</td>
+          <td class="num" data-v="{{ p.quotes }}">{{ p.quotes }}</td>
+          <td class="num pos" data-v="{{ p.won }}">{{ p.won }}</td>
+          <td class="num {{ 'warn' if p.lost }}" data-v="{{ p.lost }}">{{ p.lost }}</td>
+          <td class="num" data-v="{{ p.rate if p.rate is not none else -1 }}">{{ rate(p.rate) }}</td>
+          <td data-v="{{ p.last.isoformat() if p.last else '' }}">{{ p.last_route }}</td>
+          <td data-v="{{ 1 if p.blocked else 0 }}">{% if p.discord_user_id %}<form method="post" action="/hauling-v2/win-loss/block" class="inline">
+            <input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="discord_user_id" value="{{ p.discord_user_id }}"><input type="hidden" name="days" value="{{ days }}">
+            <input type="hidden" name="blocked" value="{{ 0 if p.blocked else 1 }}">
+            <button type="submit" class="hv-pill hv-pill-btn {{ 'hv-pill-cap' if p.blocked else 'hv-pill-ok' }}" data-tip="{{ 'Lift the block' if p.blocked else 'No more quotes for them' }}">{{ 'BLOCKED' if p.blocked else 'OK' }}</button></form>{% else %}<span class="dim">—</span>{% endif %}</td>
+          <td data-v="{{ p.markup }}">{% if p.discord_user_id %}<form method="post" action="/hauling-v2/win-loss/markup" class="hv-row hv-tight">
+            <input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="discord_user_id" value="{{ p.discord_user_id }}"><input type="hidden" name="days" value="{{ days }}">
+            <input class="hv-mini" name="markup" value="{{ p.markup }}" placeholder="10-30" autocomplete="off" aria-label="Randomize {{ p.name }}"><button type="submit" class="ore-preset small">Set</button></form>{% else %}<span class="dim">—</span>{% endif %}</td>
+          <td data-v="{{ p.discount }}">{% if p.character_id %}<form method="post" action="/hauling-v2/win-loss/discount" class="hv-row hv-tight">
+            <input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="character_id" value="{{ p.character_id }}"><input type="hidden" name="days" value="{{ days }}">
+            <input class="hv-mini" name="discount" value="{{ ('%g' % p.discount) if p.discount else '' }}" placeholder="0" inputmode="decimal" autocomplete="off" aria-label="Discount {{ p.name }}"><button type="submit" class="ore-preset small">Set</button></form>{% else %}<span class="dim" data-tip="Not logged in: nothing to discount">—</span>{% endif %}</td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+    {% else %}<span class="ore-empty">No quotes yet</span>{% endif %}
+  </section>
+
+  <section class="ore-panel" id="routes">
+    <h2>By route<span class="ore-tag">most asked first</span></h2>
+    {% if routes %}
+    <table class="ore-t sortable" data-sort-key="hv2.winloss.routes">
+      <thead><tr><th data-sort="text">Route</th><th class="num" data-sort="num" data-default="desc">Quotes</th><th class="num" data-sort="num">Won</th>
+        <th class="num" data-sort="num">Lost</th><th class="num" data-sort="num">Win rate</th><th class="num" data-sort="num">m³ asked</th>
+        <th class="num" data-sort="num">Vs competitor</th></tr></thead>
+      <tbody>
+        {% for x in routes %}
+        <tr>
+          <td>{{ x.pickup }} → {{ x.dest }}</td>
+          <td class="num" data-v="{{ x.quotes }}">{{ x.quotes }}</td>
+          <td class="num pos" data-v="{{ x.won }}">{{ x.won }}</td>
+          <td class="num {{ 'warn' if x.lost }}" data-v="{{ x.lost }}">{{ x.lost }}</td>
+          <td class="num" data-v="{{ x.rate if x.rate is not none else -1 }}">{{ rate(x.rate) }}</td>
+          <td class="num" data-v="{{ x.m3 }}">{{ '{:,.0f}'.format(x.m3) }}</td>
+          <td class="num {{ 'dim' if x.gap is none else 'neg' if x.gap > 0.005 else 'pos' if x.gap < -0.005 else '' }}" data-v="{{ x.gap or 0 }}">{{ pct(x.gap) }}</td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+    {% else %}<span class="ore-empty">No routes yet</span>{% endif %}
+  </section>
+
+  <section class="ore-panel" id="recent">
+    <h2>Every quote<span class="ore-tag">newest first</span></h2>
+    {% if found %}
+    <table class="ore-t sortable" data-sort-key="hv2.winloss.all">
+      <thead><tr><th data-sort="text" data-default="desc">When</th><th data-sort="text">Customer</th><th data-sort="text">Route</th><th data-sort="text">Kind</th>
+        <th class="num" data-sort="num">m³</th><th class="num" data-sort="num">Collateral</th><th class="num" data-sort="num">You</th>
+        <th class="num" data-sort="num">Competitor</th><th class="num" data-sort="num">Gap</th><th data-sort="text">Outcome</th></tr></thead>
+      <tbody>
+        {% for r in found %}
+        <tr>
+          <td data-v="{{ r.at.isoformat() }}">{{ r.at.strftime('%m-%d %H:%M') }}</td>
+          <td>{{ r.name }}</td>
+          <td>{{ r.pickup }} → {{ r.dest }}</td>
+          <td><i class="hv-pill">{{ r.kind | upper }}</i></td>
+          <td class="num" data-v="{{ r.m3 }}">{{ '{:,.0f}'.format(r.m3) }}</td>
+          <td class="num" data-v="{{ r.collateral }}">{{ r.collateral | isk if r.collateral else '—' }}</td>
+          <td class="num" data-v="{{ r.you }}">{{ r.you | isk }}</td>
+          <td class="num" data-v="{{ r.competitor }}">{{ r.competitor | isk }}<i class="hv-src">{{ 'Q' if r.snap.competitor_source == 'quote' else 'E' }}</i></td>
+          <td class="num {{ 'dim' if r.gap is none else 'neg' if r.gap > 0.005 else 'pos' if r.gap < -0.005 else '' }}" data-v="{{ r.gap or 0 }}">{{ pct(r.gap) }}</td>
+          <td><i class="hv-pill {{ 'hv-pill-ok' if r.status == 'won' else 'hv-pill-cap' if r.status == 'lost' else '' }}">{{ r.status | upper }}</i></td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+    {% else %}<span class="ore-empty">No quotes in this period</span>{% endif %}
+  </section>
+</div>
+{% endblock %}

@@ -12,8 +12,10 @@ from app.services.hauling_v2.pricing import Quote
 
 
 def record(db: Session, quote: Quote, *, label: str = "", contract_id: int | None = None,
-           job_id: int | None = None, group_id: int | None = None, source: str = "job") -> HaulPriceSnapshot:
-    row = HaulPriceSnapshot(kind=quote.kind, source=source, contract_id=contract_id, job_id=job_id,
+           job_id: int | None = None, group_id: int | None = None, source: str = "job",
+           who: dict | None = None) -> HaulPriceSnapshot:
+    """`who`: for a Discord quote, {discord_user_id, character_id, pickup, dest, m3, collateral}."""
+    row = HaulPriceSnapshot(kind=quote.kind, source=source, contract_id=contract_id, job_id=job_id, **(who or {}),
                             group_id=group_id, label=label[:160], price=quote.price,
                             competitor=quote.competitor, competitor_source=quote.competitor_source,
                             rate_card=quote.rate_card, fuel=quote.fuel, rule=quote.rule,

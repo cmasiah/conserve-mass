@@ -192,5 +192,8 @@ def answer(db: Session, *, discord_user_id: int, discord_name: str = "", is_owne
                ("Rate card", f"{quote.rate_card:,.0f}"), ("Fuel", f"{quote.fuel:,.0f}"), ("Floor", f"{quote.floor:,.0f}"),
                ("Profit", f"{quote.profit:,.0f}"), ("Tier", tier + (f" · −{discount * 100:g}%" if discount else ""))]
     if record:
-        snapshots.record(db, quote, label=f"{label} · Discord {discord_name or discord_user_id}{note}"[:160], source="quote")
+        asker = db.get(HaulDiscordUser, discord_user_id)
+        snapshots.record(db, quote, label=f"{label} · Discord {discord_name or discord_user_id}{note}"[:160], source="quote",
+                         who={"discord_user_id": discord_user_id, "character_id": asker.character_id if asker else None,
+                              "pickup": route.frm, "dest": route.to, "m3": m3, "collateral": value})
     return Answer(QUOTE, "", label, quote, lines, private, kind=kind, route=route, m3=m3, collateral=value)
