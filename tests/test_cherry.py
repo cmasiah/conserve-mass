@@ -638,3 +638,11 @@ def test_every_cherry_view_has_the_same_tab_row_and_the_orchard_page_card_is_a_s
     client.post("/cherry/orchard-open", data={"csrf": tok, "open": "1"})
     db.expire_all()
     assert not orchard.closed(db)
+
+
+def test_the_sidebar_cherries_ring_while_a_request_is_waiting():
+    """The count beside Cherry Orchard is what switches the icon from its slow sway to the bell shake."""
+    from pathlib import Path
+    css = Path("app/web/static/app.css").read_text()
+    assert ".nav-item:has(.nav-count) .nav-ico .ch-sway { animation: ch-ring" in css and "@keyframes ch-ring" in css
+    assert ".nav-ico .ch-sway, .nav-ico .ch-fall { animation: none !important; }" in css          # still for reduced motion
