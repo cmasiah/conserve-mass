@@ -14,6 +14,10 @@
 // ends it; finishing or skipping is remembered with the member's account, per tour, so each
 // shows once per person. "Getting started" in the top bar plays it again.
 (() => {
+  // The ? in the top bar shows its full "Getting started" label for the first 5 seconds of every
+  // page load, then folds back to the icon (hover or focus still opens it).
+  const help = document.getElementById('or-tour-open');
+  if (help) { help.classList.add('is-open'); setTimeout(() => help.classList.remove('is-open'), 5000); }
   const src = document.getElementById('or-tour-data');
   if (!src) return;
   let cfg;
