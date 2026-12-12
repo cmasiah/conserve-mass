@@ -1,6 +1,6 @@
 """Jita 4-4 prices for valuing cargo (bulk jobs, collateral) and fuel.
 
-Source: Janice (janice.e-351.com) when an API key is set on the System page, otherwise
+Source: Janice (janice.e-351.com) when an API key is saved (Setup > Discord), otherwise
 Fuzzwork's market aggregates (one request covers hundreds of item types, no key).
 "Jita buy" is the top 5% of buy orders by volume (what you'd get selling now, without one
 odd high order skewing it). If Fuzzwork can't be reached, CCP's universe-wide average
@@ -70,7 +70,7 @@ JITA_MARKET = 2                      # Janice's market id for Jita 4-4
 
 
 def janice_key(db: Session | None = None) -> str:
-    """The Janice API key: the one saved on the System page, else JANICE_API_KEY from .env."""
+    """The Janice API key: the one saved on Setup > Discord, else JANICE_API_KEY from .env."""
     from app.models import Setting
     if db is None:
         with session_scope() as s:
@@ -109,7 +109,13 @@ async def _janice(type_ids: list[int], key: str) -> dict[int, tuple]:
     async with httpx.AsyncClient(timeout=30, headers={"User-Agent": "conserve-mass-ops", "X-ApiKey": key,
                                                       "Content-Type": "text/plain", "Accept": "application/json"}) as c:
         for i in range(0, len(type_ids), CHUNK):
-            r = await c.post(JANICE_URL, params={"market": JITA_MARKET}, content="\n".join(map(str, type_ids[i:i + CHUNK])))
+            from app.services import janice_usage
+            try:
+                r = await c.post(JANICE_URL, params={"market": JITA_MARKET}, content="\n".join(map(str, type_ids[i:i + CHUNK])))
+            except httpx.HTTPError:
+                janice_usage.note(None)
+                raise
+            janice_usage.note(r.status_code, getattr(r, "headers", None))
             r.raise_for_status()
             out.update(parse_janice(r.json()))
     return out
@@ -123,9 +129,15 @@ def janice_appraisal(code: str, key: str | None = None) -> str:
     usual item reader. Needs the Janice API key (Setup). Raises on a bad code or no key."""
     key = key or janice_key()
     if not key:
-        raise ValueError("Janice links need the Janice API key (Setup › Pricing)")
-    r = httpx.get(f"https://janice.e-351.com/api/rest/v2/appraisal/{code}", timeout=20,
-                  headers={"User-Agent": "conserve-mass-ops", "X-ApiKey": key, "Accept": "application/json"})
+        raise ValueError("Janice links need the Janice API key (Services › Command Center › Setup › Discord)")
+    from app.services import janice_usage
+    try:
+        r = httpx.get(f"https://janice.e-351.com/api/rest/v2/appraisal/{code}", timeout=20,
+                      headers={"User-Agent": "conserve-mass-ops", "X-ApiKey": key, "Accept": "application/json"})
+    except httpx.HTTPError:
+        janice_usage.note(None)
+        raise
+    janice_usage.note(r.status_code, getattr(r, "headers", None))
     r.raise_for_status()
     lines = []
     for it in (r.json() or {}).get("items") or []:

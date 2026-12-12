@@ -46,3 +46,20 @@
 @keyframes or-swing { from { transform: rotate(-2.4deg); } to { transform: rotate(2.8deg); } }
 @media (prefers-reduced-motion: reduce) { .or-bough, .or-leaf, .or-cherry { animation: none; } }
 .or-officer main { position: relative; z-index: 1; }
+
+/* Getting started (tour.js): the page dims, the things being explained stay lit and ringed.
+   Here, not in a page's own sheet, because the catalog and the officers' Stock page both use it. */
+.or-tour { position: fixed; inset: 0; z-index: 2000; }
+.or-tour svg { position: absolute; inset: 0; width: 100%; height: 100%; }
+.or-tour-dim { fill: rgba(4, 8, 12, .74); }
+.or-tour-ring { position: absolute; border: 1px solid #6fb4be; border-radius: 3px; box-shadow: 0 0 14px rgba(111, 180, 190, .6); pointer-events: none; }
+.or-tour-card { position: absolute; width: min(340px, calc(100vw - 16px)); padding: 1rem 1.1rem .9rem; background: #111a22; color: #e6eaec; border: 1px solid #252c33; border-radius: 3px;
+  box-shadow: 0 14px 40px rgba(0, 0, 0, .6); font: 400 .95rem/1.45 "Inter", system-ui, sans-serif; text-align: left; }
+.or-tour-card h3 { margin: .15rem 0 .35rem; font: 700 1.15rem "Rajdhani", sans-serif; text-transform: uppercase; letter-spacing: .08em; color: #6fb4be; }
+.or-tour-card p { margin: 0 0 .9rem; }
+.or-tour-n { color: #8b969d; font-size: .72rem; text-transform: uppercase; letter-spacing: .1em; }
+.or-tour-card footer { display: flex; justify-content: space-between; gap: .6rem; }
+.or-tour-btn { padding: .5rem 1rem; background: none; color: #8b969d; border: 1px solid #252c33; border-radius: 2px; font: 600 .9rem "Rajdhani", sans-serif; text-transform: uppercase; letter-spacing: .08em; cursor: pointer; }
+.or-tour-btn:hover { border-color: #6fb4be; color: #6fb4be; }
+.or-tour-btn.go { background: #b23a52; border-color: #cf4a66; color: #fff; }
+.or-tour-btn.go:hover { background: #cf4a66; color: #fff; }

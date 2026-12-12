@@ -1,0 +1,6 @@
+{#- The Getting started tour for this page (static/orchard/tour.js reads it). `steps` is a list of
+    (selectors, title, text); `name` is what "seen it" is remembered under. -#}
+{% macro orchard_tour(name, auto, csrf, steps) %}
+<script type="application/json" id="or-tour-data">{{ {"tour": name, "auto": auto, "csrf": csrf, "steps": steps} | tojson }}</script>
+<script src="/static/orchard/tour.js?v={{ ASSET_V }}" defer></script>
+{% endmacro %}

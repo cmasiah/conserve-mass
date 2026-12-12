@@ -193,7 +193,7 @@
 <button type="button" class="fold-head">
   <svg class="fold-chev" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 6l6 6-6 6"/></svg>
   <span class="fold-title">Configuration</span>
-  <span class="small muted">.env · Janice key</span>
+  <span class="small muted">.env</span>
 </button>
 <div class="fold-body">
   <dl class="kv small">
@@ -202,12 +202,6 @@
     <dt>Config dir</dt><dd class="mono">{{ settings.config_dir }}</dd>
     <dt>ESI contact</dt><dd class="mono">{{ settings.esi_contact or '—' }}</dd>
     <dt>Contract poll</dt><dd>every {{ settings.contract_poll_seconds }}s</dd>
-    <dt>Janice API key</dt><dd>
-      <form method="post" action="/system/janice-key" class="inline janice-form"><input type="hidden" name="csrf" value="{{ csrf }}">
-        <input type="password" name="key" autocomplete="off" placeholder="{{ ('saved · ends ' ~ janice_tail) if janice_tail else 'paste the key' }}" size="28">
-        <button class="small">Save</button>{% if janice_tail %} <button class="small subtle" name="clear" value="1">Remove</button>{% endif %}
-      </form>
-      <span class="small muted">{{ 'Prices come from Janice (Jita sell), Fuzzwork if it fails' if janice_tail else 'Without it prices come from Fuzzwork' }}</span></dd>
     <dt>Spam limits</dt><dd>mute above {{ settings.spam_contracts_per_hour }} contracts/h per issuer · digest above {{ settings.digest_threshold }} alerts ·
       ≤ {{ settings.discord_max_messages_per_hour }} DMs/h · {{ settings.max_location_lookups_per_sync }} location lookups/sync</dd>
   </dl>

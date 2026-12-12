@@ -663,10 +663,25 @@ main .tabs.slot-filters .tab-box.tab-solo a { flex: 1; text-align: center; }
 @keyframes hx-flow { to { stroke-dashoffset: -6; } }
 @media (prefers-reduced-motion: reduce) { .nav-ico [class*="hx-"] { animation: none !important; } }
 
+/* Services: a desk bell. A finger comes down and dings it, the bell shakes, and sound rings out both sides. */
+.nav-ico .sv-hand { animation: sv-tap 3.2s ease-in-out infinite; }
+.nav-ico .sv-bell { transform-box: view-box; transform-origin: 12px 18px; animation: sv-shake 3.2s ease-in-out infinite; }
+.nav-ico .sv-wave { opacity: 0; animation: sv-wl 3.2s ease-out infinite; }
+.nav-ico .sv-wr { animation-name: sv-wr; }
+@keyframes sv-tap { 0%, 22%, 100% { transform: translateY(0); } 9% { transform: translateY(2.3px); } 13% { transform: translateY(2.3px); } }
+@keyframes sv-shake { 0%, 9%, 46%, 100% { transform: rotate(0); } 13% { transform: rotate(-5deg); } 19% { transform: rotate(4.5deg); } 25% { transform: rotate(-3.5deg); } 31% { transform: rotate(2.5deg); } 38% { transform: rotate(-1.2deg); } }
+@keyframes sv-wl { 0%, 10% { opacity: 0; transform: translateX(1.6px); } 18% { opacity: .9; } 46%, 100% { opacity: 0; transform: translateX(-1.4px); } }
+@keyframes sv-wr { 0%, 10% { opacity: 0; transform: translateX(-1.6px); } 18% { opacity: .9; } 46%, 100% { opacity: 0; transform: translateX(1.4px); } }
+@media (prefers-reduced-motion: reduce) { .nav-ico [class*="sv-"] { animation: none !important; } .nav-ico .sv-wave { opacity: 0; } }
+
 /* Cherry Orchard's icon: a cherry pair swinging from its stem, with one petal drifting down. */
 .nav-ico .ch-sway { transform-box: view-box; transform-origin: 12px 4px; animation: ch-sway 3.4s ease-in-out infinite; }
 .nav-ico .ch-fall { animation: ch-fall 4s ease-in infinite; }
 @keyframes ch-sway { 0%, 100% { transform: rotate(-5deg); } 50% { transform: rotate(5deg); } }
+/* A blueprint request is waiting (the count is showing): the cherries ring like a little bell, a quick shake that dies away, then a breath */
+.nav-item:has(.nav-count) .nav-ico .ch-sway { animation: ch-ring 1.7s ease-in-out infinite; }
+@keyframes ch-ring { 0% { transform: rotate(0); } 6% { transform: rotate(-16deg); } 14% { transform: rotate(15deg); } 22% { transform: rotate(-13deg); } 30% { transform: rotate(11deg); }
+  38% { transform: rotate(-8deg); } 46% { transform: rotate(6deg); } 54% { transform: rotate(-3deg); } 62%, 100% { transform: rotate(0); } }
 @keyframes ch-fall { 0% { transform: translate(0, 0) rotate(0); opacity: 0; } 15% { opacity: 1; } 100% { transform: translate(-5px, 17px) rotate(200deg); opacity: 0; } }
 @media (prefers-reduced-motion: reduce) { .nav-ico .ch-sway, .nav-ico .ch-fall { animation: none !important; } }
 

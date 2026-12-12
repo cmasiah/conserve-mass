@@ -256,7 +256,7 @@ def test_price_tiers(db, monkeypatch):
     assert none.in_alliance is False
     unknown = customers.profile_of(db, _contract(db, 4, issuer=9004, corp=5999, corp_name="Never Seen"))
     assert unknown.in_alliance is None and unknown.tier == pricing.TIER_OUTSIDE
-    cherry = customers.profile_of(db, _contract(db, 5, issuer=9005, corp=5005, corp_name="Cherry Defence Systems"))
+    cherry = customers.profile_of(db, _contract(db, 5, issuer=9005, corp=5005, corp_name="Cherry Defence Shipyards"))
     assert cherry.tier == pricing.TIER_CHERRY
     # an alt linked to a Cherry member gets Cherry prices
     g = customers.create_group(db)

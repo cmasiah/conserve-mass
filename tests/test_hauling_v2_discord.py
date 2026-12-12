@@ -604,3 +604,122 @@ def test_the_link_command_looks_the_corporation_up_and_answers_privately(served,
     assert "Sent for approval: **Alt Holdings**" in run(MEMBER, "alt holdings")[1][0]
     assert [r["corp_id"] for r in alt_links.pending(db)] == [7001]
     assert "already waiting" in run(MEMBER, "Alt Holdings")[1][0]
+
+
+# ------------------------------------------------------------------ the service-status channel
+
+def test_pausing_orders_stops_quotes_for_everyone_but_the_owner(served):
+    from app.services.hauling_v2 import status_board
+    db = served
+    assert status_board.orders(db) == {"state": "open", "note": "", "back": ""} and _ask(db, MEMBER).outcome == dq.QUOTE
+    status_board.set_orders(db, "slow", "One pilot this week.")
+    assert _ask(db, MEMBER).outcome == dq.QUOTE                                    # slow still quotes
+    status_board.set_orders(db, "paused", "On holiday.", "2026-12-28")
+    out = _ask(db, MEMBER)
+    assert out.outcome == dq.CLOSED and out.text == "We're not taking orders right now. On holiday. Back 28 December."
+    assert _ask(db, OWNER).outcome == dq.QUOTE
+    assert status_board.set_orders(db, "nonsense", "", "not a date") == {"state": "open", "note": "", "back": ""}
+    assert _ask(db, MEMBER).outcome == dq.QUOTE
+
+
+def test_the_status_channel_holds_one_message_edited_in_place_and_announces_fountain_incursions(served, monkeypatch):
+    """Posted once, edited when orders or the unreachable systems change, left alone otherwise.
+    An incursion in Fountain is its own post when it starts and when it ends; one elsewhere is nothing."""
+    import asyncio
+    from contextlib import contextmanager
+    from app.models import MapSystem
+    from app.services import jump
+    from app.services.hauling_v2 import status_board
+    db = served
+    fountain = db.scalars(__import__("sqlalchemy").select(MapSystem).where(MapSystem.region_name == "Fountain")).first()
+    assert fountain is not None
+
+    @contextmanager
+    def scope():
+        yield db
+    monkeypatch.setattr(status_board, "session_scope", scope)
+    log = []
+
+    class Msg:
+        def __init__(self, mid):
+            self.id = mid
+
+        async def edit(self, **kw):
+            log.append(("edit", self.id, kw["embed"].title, kw["embed"].description))
+
+    class Channel:
+        async def send(self, text=None, **kw):
+            log.append(("send", text or kw["embed"].title, None if text else kw["embed"].description))
+            return Msg(500 + len(log))
+
+        def get_partial_message(self, mid):
+            return Msg(mid)
+
+    class Bot:
+        def is_ready(self):
+            return True
+
+        def get_partial_messageable(self, cid):
+            assert cid == 777
+            return Channel()
+
+    run = lambda: asyncio.run(status_board.sync(Bot()))                           # noqa: E731
+    assert run() == [] and not log                                                 # no channel set: nothing
+    monkeypatch.setattr(get_settings(), "discord_status_channel_id", 777)
+    assert run() == ["posted"] and log[0][1] == "🟢 OPEN" and "All of Fountain reachable" in log[0][2]
+    assert run() == [] and len(log) == 1                                           # nothing changed: untouched
+    status_board.set_orders(db, "paused", "On holiday.", "2026-12-28")
+    assert run() == ["edited"] and log[1][:3] == ("edit", 501, "🔴 PAUSED") and "**Back:** 28 December" in log[1][3]
+    jump._set_json(db, jump.INCURSIONS_KEY, {"systems": {str(fountain.system_id): "established", "30000142": "mobilizing"}, "at": "x"})
+    assert run() == ["edited", "started"]
+    assert f"• {fountain.name} · incursion" in log[2][3] and "Jita" not in log[2][3]
+    assert log[3][1] == f"⚠️ **Incursion in Fountain:** {fountain.name}. No pickups or deliveries there until it clears."
+    assert run() == []                                                             # announced once
+    jump._set_json(db, jump.INCURSIONS_KEY, {"systems": {}, "at": "x"})
+    assert run() == ["edited", "cleared"] and log[-1][1].startswith(f"✅ **Incursion over:** {fountain.name}")
+
+
+def test_the_sidebar_signs_are_renamed_when_the_state_changes_and_never_twice_in_a_row(served, monkeypatch):
+    """Two locked channels carry the state in their names. A sign already right is left alone;
+    one renamed moments ago waits (Discord allows two renames per ten minutes)."""
+    import asyncio
+    from contextlib import contextmanager
+    from datetime import timedelta
+    from app.models import MapSystem
+    from app.services import jump
+    from app.services.hauling_v2 import status_board
+    db = served
+    a, b = db.scalars(__import__("sqlalchemy").select(MapSystem).where(MapSystem.region_name == "Fountain").limit(2)).all()
+
+    @contextmanager
+    def scope():
+        yield db
+    monkeypatch.setattr(status_board, "session_scope", scope)
+    renames = []
+
+    class Http:
+        async def edit_channel(self, cid, *, reason=None, **fields):
+            renames.append((cid, fields["name"]))
+
+    class Bot:
+        http = Http()
+
+        def is_ready(self):
+            return True
+
+    run = lambda: asyncio.run(status_board.sync(Bot()))                           # noqa: E731
+    assert run() == [] and not renames                                             # no signs set: nothing
+    s = get_settings()
+    monkeypatch.setattr(s, "discord_status_sign_id", 11)
+    monkeypatch.setattr(s, "discord_incursion_sign_id", 22)
+    assert run() == ["status", "incursion"] and renames == [(11, "🟢 OPEN"), (22, "✅ Fountain: no incursion")]
+    assert run() == [] and len(renames) == 2
+    status_board.set_orders(db, "paused", "", "2026-12-28")
+    jump._set_json(db, jump.INCURSIONS_KEY, {"systems": {str(a.system_id): "established"}, "at": "x"})
+    assert run() == [] and len(renames) == 2                                       # renamed moments ago: waits
+    later = status_board.utcnow() + timedelta(seconds=status_board.RENAME_GAP + 5)
+    monkeypatch.setattr(status_board, "utcnow", lambda: later)
+    assert run() == ["status", "incursion"] and renames[2:] == [(11, "🔴 PAUSED · back 28 Dec"), (22, f"⚠️ Incursion: {a.name}")]
+    jump._set_json(db, jump.INCURSIONS_KEY, {"systems": {str(a.system_id): "x", str(b.system_id): "x"}, "at": "x"})
+    monkeypatch.setattr(status_board, "utcnow", lambda: later + timedelta(seconds=status_board.RENAME_GAP + 5))
+    assert run() == ["incursion"] and renames[-1] == (22, "⚠️ Incursion: 2 systems")

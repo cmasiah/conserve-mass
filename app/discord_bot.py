@@ -127,6 +127,8 @@ class ConserveMassBot(discord.Client):
 
     async def on_ready(self) -> None:
         log.info("Discord bot connected as %s", self.user)
+        from app.services.hauling_v2 import status_board
+        await status_board.sync(self)
 
     def is_ready_for_dm(self) -> bool:
         return self.configured and self.is_ready()

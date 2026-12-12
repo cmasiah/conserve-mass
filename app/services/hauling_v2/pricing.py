@@ -14,7 +14,7 @@ One rule for every job, in plain words:
   per load flown.
 - Paid up front: the reward is checked against the fuel the job adds and against what the
   standard quote would have been.
-- Cherry Defence Systems: fixed prices between home and the hubs, either direction.
+- Cherry Defence Shipyards: fixed prices between home and the hubs, either direction.
 
 Every quote also carries what each competitor would have charged (a real saved quote, else
 the fitted estimate; and the public rate card), frozen with the quote so old jobs are never
@@ -32,7 +32,7 @@ from dataclasses import asdict, dataclass, field, replace
 SETTINGS_KEY = "hv2:pricing"
 
 TIER_INITIATIVE = "initiative"      # alliance members: the formula
-TIER_CHERRY = "cherry"              # Cherry Defence Systems and their linked alts: hub prices
+TIER_CHERRY = "cherry"              # Cherry Defence Shipyards and their linked alts: hub prices
 TIER_OUTSIDE = "outside"            # accepted by hand
 
 RULE_UNDERCUT = "undercut"          # the target stood: undercut below the competitor
@@ -75,7 +75,7 @@ class Settings:
     upfront_tolerance: float = 0.05              # for customers with the tolerance switch on
     home: str = "AC2E-3"
     hubs: tuple[str, ...] = ("AC2E-3", "C-N4OD", "R3W-XU", "L-A5XP", "6F-H3W")
-    # Cherry Defence Systems: home <-> hub, either direction.
+    # Cherry Defence Shipyards: home <-> hub, either direction.
     hub_prices: tuple[tuple[str, float], ...] = (
         ("L-A5XP", 25_000_000), ("R3W-XU", 25_000_000), ("6F-H3W", 30_000_000), ("C-N4OD", 35_000_000))
     # Competitor 1, fitted to their quotes (2026-12-06). To their hub: base + per LY, plus a
@@ -390,7 +390,7 @@ def bulk_quote(pickups: list[Pickup], plan_fuel_isk: float, *, discount: float =
     """A bulk job: every hull-load priced as its own courier, plus handling. `plan_fuel_isk`
     is the real plan's fuel: out from home once, hub-and-back for each load, home once.
 
-    Cherry Defence Systems: a load between home and a hub (either way) costs that hub's fixed
+    Cherry Defence Shipyards: a load between home and a hub (either way) costs that hub's fixed
     price, as the same load would as a courier: no load class, no handling, no floor, no
     discount. Other loads (hub to hub, anywhere else) use the formula."""
     q = Quote(kind="bulk", fuel=plan_fuel_isk, rule=RULE_BULK)
