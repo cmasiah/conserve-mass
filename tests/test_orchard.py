@@ -11,6 +11,9 @@ from tests.test_db_locking import seeded  # noqa: F401 (fixture)
 CORP = 98000001
 
 
+GAME_RUNS = {9001: 400, 9002: 20, 9003: 40, 9004: 200, 9005: 40}
+
+
 def _world(db):
     from app.models import Character, Corporation
     from app.services import cherry_contracts
@@ -24,6 +27,9 @@ def _world(db):
              9005: "Neurolink Enhancer Reservoir Blueprint"}
     for tid, n in names.items():
         db.merge(SdeType(type_id=tid, name=n, group_id=1, category_id=9, published=True))
+    from app.models.manufacturing import SdeBlueprint
+    for tid, runs in GAME_RUNS.items():                    # the game's own runs per copy
+        db.merge(SdeBlueprint(blueprint_type_id=tid, max_runs=runs))
     box = CherryBox(name="Box A")
     box.items = [CherryItem(type_id=t, quantity=5, kind="bpc") for t in (9001, 9002, 9003, 9004)]
     db.add(box)
@@ -59,22 +65,25 @@ def _sign_in(portal, monkeypatch, cid=555, name="Mate One", corp=CORP):
 
 
 def test_rounding_is_always_up_to_whole_copies(db):
+    """A copy's size is the game's runs per copy for that blueprint; nothing is kept by hand.
+    A line on Orchard Users is an exception for copies made smaller."""
     from app.services import orchard as o
-    rls = o.rules(db)
-    step = lambda n, p=o.MISC: o.step_of(n, p, rls)          # noqa: E731
-    assert o.round_up(735, *step("Genetic Lock Preserver")) == 800
-    assert o.round_up(172, *step("Genetic Safeguard Filter")) == 400
-    assert o.round_up(20, *step("Neurolink Enhancer Reservoir")) == 40
-    assert o.round_up(40, *step("Neurolink Protection Cell")) == 40
-    assert o.round_up(21, *step("Neurolink Protection Cell")) == 40
-    assert o.round_up(15, *step("Programmable Purification Membrane")) == 40
-    assert o.round_up(1, *step("Capital Armor Plates", o.CAPS)) == 40
-    assert o.round_up(41, *step("U-C Trigger Neurolink Conduit")) == 200
-    assert o.round_up(3, *step("Life Support Backup Unit")) == 200
-    assert o.round_up(7, *step("Capital Core Temperature Regulator")) == 7       # under 10: exact
-    assert o.round_up(10, *step("Capital Core Temperature Regulator")) == 40
-    assert o.round_up(5, *step("Core Temperature Regulator")) == 40
-    assert o.round_up(3, *step("Genetic Hull", o.HULL)) == 3                     # hulls: one at a time
+    assert o.rules_text(db) == "" and o.rules(db) == []                          # no built-in keyword list
+    step = lambda n, game, p=o.MISC: o.step_of(n, p, o.rules(db), game)          # noqa: E731
+    assert o.round_up(735, *step("Genetic Lock Preserver", 400)) == 800
+    assert o.round_up(21, *step("Neurolink Protection Cell", 20)) == 40
+    assert o.round_up(1, *step("Capital Armor Plates", 40, o.CAPS)) == 40
+    assert o.round_up(3, *step("Life Support Backup Unit", 200)) == 200
+    assert o.round_up(1, *step("Capital Armor Plates", 0, o.CAPS)) == 40          # no game data: the group's usual size
+    assert o.round_up(7, *step("Unknown Widget", 0)) == 7
+    o.save_rules(db, "Core Temperature = 10, exact under 5\nnot a rule")
+    assert o.rules_text(db) == "Core Temperature = 10, exact under 5"
+    assert o.round_up(3, *step("Capital Core Temperature Regulator", 40)) == 3   # the exception wins: exact under 5
+    assert o.round_up(12, *step("Capital Core Temperature Regulator", 40)) == 20
+    assert o.round_up(12, *step("Core Temperature Regulator", 400, o.ADV)) == 400   # advanced: always the game
+    o.save_rules(db, "")
+    assert o.rules(db) == []                                                      # cleared stays cleared
+    assert o.round_up(3, *step("Genetic Hull", 40, o.HULL)) == 3                     # hulls: one at a time
     o.save_rules(db, "Genetic = 100\nnonsense")
     assert o.round_up(101, *o.step_of("Genetic Lock Preserver", o.MISC, o.rules(db))) == 200
 
@@ -118,7 +127,7 @@ def test_a_member_browses_orders_and_sees_the_order_while_stock_stays_hidden(por
     db.expire_all()
     o = db.scalars(select(OrchardOrder)).one()
     assert {(ln.name, ln.asked, ln.runs, ln.copies) for ln in o.lines} == {
-        ("Genetic Lock Preserver", 735, 800, 2), ("Capital Core Temperature Regulator", 4, 4, 1)}
+        ("Genetic Lock Preserver", 735, 800, 2), ("Capital Core Temperature Regulator", 4, 40, 1)}   # no house rule left: a whole 40-run copy
     dm = db.scalars(select(Notification).where(Notification.kind == "orchard_order")).one()
     assert "Mate One" in dm.body and "2 BPC Genetic Lock Preserver (800 runs, **wants 735**)" in dm.body
     mine = portal.get("/orders").text
@@ -453,18 +462,22 @@ def test_the_eye_hides_a_blueprint_or_a_whole_category_from_members(portal, clie
 
 def test_advanced_components_take_the_games_runs_per_copy(portal, db, monkeypatch):
     """An advanced component's copy size is the game's own (400, 800...), per blueprint: no keyword
-    line decides for it. Everything else keeps its rule."""
+    line decides for it. Everything else takes the game's size too, unless an exception is written."""
     from app.models.manufacturing import SdeBlueprint
     from app.services import cherry, orchard
     cherry._put(db, cherry.ITEM_CAT_KEY, {"9001": cherry.T2_PROD, "9002": cherry.T2_PROD, "9003": cherry.T2_PROD})
-    db.add_all([SdeBlueprint(blueprint_type_id=9001, max_runs=800), SdeBlueprint(blueprint_type_id=9002, max_runs=400),
-                SdeBlueprint(blueprint_type_id=9004, max_runs=999)])
+    for tid, runs in ((9001, 800), (9002, 400), (9004, 999)):
+        db.merge(SdeBlueprint(blueprint_type_id=tid, max_runs=runs))
     orchard.save_rules(db, "Genetic = 200\nNeurolink = 20")              # keywords that would have caught them
     db.commit()
     cat = {it["id"]: it for it in orchard.catalog(db)}
     assert cat[9001]["preset"] == orchard.ADV and (cat[9001]["step"], cat[9002]["step"]) == (800, 400)
-    assert cat[9003]["step"] == 40                                        # the game data has nothing for it: the old default
-    assert cat[9004]["preset"] != orchard.ADV and cat[9004]["step"] != 999   # not an advanced component: untouched
+    assert cat[9003]["step"] == 40
+    assert cat[9004]["preset"] != orchard.ADV and cat[9004]["step"] == 999   # everything else takes the game's size too
+    orchard.save_rules(db, "Auto-Integrity = 100\nGenetic = 200")
+    db.commit()
+    cat = {it["id"]: it for it in orchard.catalog(db)}
+    assert cat[9004]["step"] == 100 and cat[9001]["step"] == 800          # an exception wins, but never for advanced
     _sign_in(portal, monkeypatch)
     import re
     csrf = re.search(r'data-csrf="([^"]+)"', portal.get("/").text).group(1)

@@ -23,7 +23,7 @@ from app.esi import sso
 from app.models import Character, OrchardMark, OrchardMember, OrchardOrder, OrchardOrderLine
 from app.services import cherry
 
-RULES_KEY = "orchard:rules"            # text: "keyword = step[, exact under N]" per line, first match wins
+RULES_KEY = "orchard:rules"            # exceptions to the game's copy sizes: "keyword = step[, exact under N]" per line, first match wins
 SHOW_STOCK_KEY = "orchard:show_stock"  # members see stock numbers (officers always do)
 RECHECK = timedelta(hours=1)           # corp membership is confirmed again this often
 MAX_RUNS = 100_000
@@ -32,16 +32,9 @@ MAX_LINES = 200
 HULL, CAPS, MISC, ADV, STRUCT = "Hull", "Cap Components", "Miscellaneous", "Advanced Components", "Structures"
 PRESETS = [HULL, CAPS, MISC, ADV, STRUCT]
 PRESET_STEP = {HULL: 1, STRUCT: 1, CAPS: 40, ADV: 40, MISC: 1}
-DEFAULT_RULES = """Capital Core Temperature = 40, exact under 10
-Core Temperature = 40
-Life Support Backup = 200
-Auto-Integrity = 200
-Trigger = 200
-Genetic = 400
-Neurolink Enhancer = 40
-Neurolink Protection = 20
-Programmable Purification = 40
-FTL = 40"""
+# Copy sizes come from the game: each blueprint's own runs per copy, read from the static data.
+# The rules box is only for exceptions (copies you deliberately make smaller), so it starts empty.
+DEFAULT_RULES = ""
 _RULE = re.compile(r"^\s*(.+?)\s*=\s*(\d+)\s*(?:,\s*exact\s+under\s+(\d+))?\s*$", re.I)
 
 
@@ -70,15 +63,19 @@ def rules(db: Session) -> list[tuple[str, int, int]]:
     return out
 
 
-def step_of(name: str, preset: str, rls: list[tuple[str, int, int]]) -> tuple[int, int]:
-    """(copy size in runs, exact-under) for an item."""
+def step_of(name: str, preset: str, rls: list[tuple[str, int, int]], game: int = 0) -> tuple[int, int]:
+    """(copy size in runs, exact-under) for an item. Hulls and structures are single runs. An
+    exception written on Orchard Users wins (never for advanced components: one word there
+    would set ten products); otherwise it is `game`, the blueprint's own runs per copy; the
+    group's usual size only when the game data has nothing."""
     if preset in (HULL, STRUCT):
         return 1, 0
-    low = name.lower()
-    for word, step, exact in rls:
-        if word in low:
-            return step, exact
-    return PRESET_STEP.get(preset, 1), 0
+    if preset != ADV:
+        low = name.lower()
+        for word, step, exact in rls:
+            if word in low:
+                return step, exact
+    return (int(game), 0) if game and game > 0 else (PRESET_STEP.get(preset, 1), 0)
 
 
 def copies_of(runs: int, step: int, exact_under: int = 0) -> int:
@@ -304,17 +301,14 @@ def catalog(db: Session, shop: bool = False) -> list[dict]:
         m = off.get(it["tile"])
         it["marked"] = {"by": m.by_name, "at": m.at} if m else None
         it["available"] = it["stock"] > 0 and m is None
-        it["step"], it["exact"] = step_of(it["name"], it["preset"], rls)
-    # Advanced components: a copy holds what the game says it holds (400, 800, ...), read from the
-    # static data per blueprint. No keyword decides for them, so one word never sets ten products.
-    adv = [it for it in out if it["preset"] == ADV]
-    if adv:
-        from app.models.manufacturing import SdeBlueprint
-        cap = dict(db.execute(select(SdeBlueprint.blueprint_type_id, SdeBlueprint.max_runs)
-                              .where(SdeBlueprint.blueprint_type_id.in_({it["id"] for it in adv}))).all())
-        for it in adv:
-            if (cap.get(it["id"]) or 0) > 0:
-                it["step"], it["exact"] = int(cap[it["id"]]), 0
+    # A copy holds what the game says it holds (40, 200, 400, ...), read from the static data
+    # per blueprint, so nothing has to be kept up by hand.
+    from app.models.manufacturing import SdeBlueprint
+    sized = {it["id"] for it in out if it["preset"] not in (HULL, STRUCT)}
+    cap = dict(db.execute(select(SdeBlueprint.blueprint_type_id, SdeBlueprint.max_runs)
+                          .where(SdeBlueprint.blueprint_type_id.in_(sized))).all()) if sized else {}
+    for it in out:
+        it["step"], it["exact"] = step_of(it["name"], it["preset"], rls, cap.get(it["id"]) or 0)
     if shop:
         out.sort(key=lambda it: not it["available"])           # stable: the list's own order within each half
     return out
