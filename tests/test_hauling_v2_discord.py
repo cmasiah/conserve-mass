@@ -4,7 +4,10 @@ import pytest
 
 from app.config import get_settings
 from app.services.hauling_v2 import customers, discord_quotes as dq, linking, pricing, quoting
+from tests.test_assets import client  # noqa: F401 (fixture: signed in, csrf "t")
 from tests.test_hauling_v2_center import center  # noqa: F401 (fixture: the test world)
+
+T = {"csrf": "t"}
 
 M = 1_000_000
 OWNER, MEMBER, STRANGER, RIVAL = 1, 2, 3, 4
@@ -868,3 +871,56 @@ def test_the_button_and_slash_command_answer_privately_with_a_link_to_the_ticket
     monkeypatch.setattr(get_settings(), "discord_support_channel_id", None)
     _go(lambda: bot_mod.bot.tree.get_command("ticket").callback(Ask()))
     assert said[-1][1] == "Tickets aren't set up yet. Ask in the server instead."
+
+
+# ------------------------------------------------------------------ what became of the quotes
+
+def test_a_quote_keeps_who_asked_and_is_won_lost_or_still_deciding(served):
+    """A Discord quote stores the asker and the route. A courier on the same route from that
+    customer within a week wins it; a week without one loses it; until then it is open."""
+    from datetime import timedelta
+    from tests.test_hauling_v2_center import _contract
+    from app.models import HaulPriceSnapshot
+    from app.services.hauling_v2 import quote_insights as qi
+    db = served
+    assert _ask(db, MEMBER).outcome == dq.QUOTE
+    s = db.scalars(__import__("sqlalchemy").select(HaulPriceSnapshot).where(HaulPriceSnapshot.source == "quote")).all()[-1]
+    assert (s.discord_user_id, s.character_id, s.pickup, s.dest, s.m3, s.collateral) == (MEMBER, 9001, "A", "C-N4OD", 100_000.0, 1e9)
+    (r,) = [x for x in qi.rows(db) if x["snap"].id == s.id]
+    assert r["status"] == qi.OPEN and r["name"] == "Member"
+    _contract(db, 9901, issuer=9001, frm=102, to=104, minutes=-5)                     # five minutes after the quote
+    (r,) = [x for x in qi.rows(db) if x["snap"].id == s.id]
+    assert r["status"] == qi.WON
+    _ask(db, MEMBER, destination="D")                                                   # nothing followed this one
+    lost = db.scalars(__import__("sqlalchemy").select(HaulPriceSnapshot).where(HaulPriceSnapshot.dest == "D")).one()
+    lost.created_at -= timedelta(days=qi.WIN_DAYS + 1)
+    db.flush()
+    assert {x["snap"].id: x["status"] for x in qi.rows(db)}[lost.id] == qi.LOST
+    assert not [x for x in qi.rows(db) if x["discord_user_id"] == OWNER]                # your own quotes are left out
+
+
+def test_someone_who_only_ever_quotes_is_flagged_and_can_be_blocked_randomized_or_discounted(client, served):  # noqa: F811
+    from datetime import timedelta
+    from app.models import HaulDiscordUser, HaulPriceSnapshot
+    from app.services.hauling_v2 import quote_insights as qi
+    db = served
+    for n in range(qi.FLAG_DECIDED):
+        _ask(db, MEMBER, volume=f"{10 + n}k")
+    for s in db.scalars(__import__("sqlalchemy").select(HaulPriceSnapshot).where(HaulPriceSnapshot.source == "quote")).all():
+        s.created_at -= timedelta(days=qi.WIN_DAYS + 1)
+    db.commit()
+    found = qi.rows(db, 30)
+    (p,) = [x for x in qi.by_customer(db, found) if x["discord_user_id"] == MEMBER]
+    assert p["flagged"] and p["lost"] == qi.FLAG_DECIDED and p["won"] == 0 and qi.totals(found, [p])["flagged"] == 1
+    page = client.get("/hauling-v2/quotes").text
+    assert "FLAGGED" in page and "A → C-N4OD" in page and 'action="/hauling-v2/quotes/block"' in page and ">Quotes</a>" in page
+    client.post("/hauling-v2/quotes/block", data={**T, "discord_user_id": MEMBER, "blocked": 1})
+    client.post("/hauling-v2/quotes/markup", data={**T, "discord_user_id": MEMBER, "markup": "10-30"})
+    client.post("/hauling-v2/quotes/discount", data={**T, "character_id": 9001, "discount": "7.5"})
+    db.expire_all()
+    u = db.get(HaulDiscordUser, MEMBER)
+    assert u.quotes_blocked and (u.markup_min, u.markup_max) == (0.1, 0.3)
+    assert customers.group_of(db, "character", 9001, 5001).discount == 0.075
+    assert client.post("/hauling-v2/quotes/discount", data={**T, "character_id": 9001, "discount": "95"}).status_code == 200
+    db.expire_all()
+    assert customers.group_of(db, "character", 9001, 5001).discount == 0.075                # refused: over 90

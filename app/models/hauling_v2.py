@@ -99,6 +99,14 @@ class HaulPriceSnapshot(Base):
     fuel: Mapped[float] = mapped_column(Float, default=0.0)
     rule: Mapped[str] = mapped_column(String(16), default="")
     data: Mapped[str] = mapped_column(Text, default="{}")         # the whole snapshot, as JSON
+    # A Discord quote: who asked and what, as fields, so it can be matched to the contract that
+    # followed (Quotes page). Empty on jobs and on quotes from before 0054.
+    discord_user_id: Mapped[int | None] = mapped_column(BigInteger, index=True)
+    character_id: Mapped[int | None] = mapped_column(BigInteger, index=True)
+    pickup: Mapped[str | None] = mapped_column(String(64))
+    dest: Mapped[str | None] = mapped_column(String(64))
+    m3: Mapped[float | None] = mapped_column(Float)
+    collateral: Mapped[float | None] = mapped_column(Float)
 
 
 class HaulCreditEntry(Base):

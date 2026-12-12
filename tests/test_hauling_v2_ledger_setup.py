@@ -307,7 +307,7 @@ def test_the_fleet_table_offers_a_re_link_and_the_page_refreshes_live_data_behin
 # ------------------------------------------------------------------ the look
 
 def test_the_new_pages_keep_the_ore_rules():
-    for name in ("hauling_v2_ledger.html", "hauling_v2_setup.html", "partials/hv2_nav.html", "partials/hv2_fuel.html"):
+    for name in ("hauling_v2_ledger.html", "hauling_v2_quotes.html", "hauling_v2_setup.html", "partials/hv2_nav.html", "partials/hv2_fuel.html"):
         html = (APP / "templates" / name).read_text()
         assert "title=" not in html and "<p>" not in html and "<p " not in html, name
         for m in re.finditer(r"<table([^>]*)>", html):
