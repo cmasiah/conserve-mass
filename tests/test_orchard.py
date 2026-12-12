@@ -570,7 +570,7 @@ def test_a_new_member_gets_the_getting_started_tour_once(portal, db, monkeypatch
     s = cfg["steps"]
     assert s[0]["place"] == "top"                                                  # the first card sits where it is seen
     assert s[1]["text"] == "Search blueprint copies. Select Available only to hide items out of stock or disabled."
-    assert "__Bulk Request__" in s[2]["text"] and s[3]["text"] == "Switch on __Max Runs__ or off to modify how you order copies."
+    assert "__Bulk Request__" in s[2]["text"] and s[3]["text"] == "Switch __Max Runs__ on or off to modify how you order copies."
     assert s[3]["arrows"] == [0] and s[4]["arrows"] is True                        # arrows to Max Run; to Add and the cart
     assert s[5]["text"] == "Leave default, or input your exact alt corporation name to receive the order.\nPress __Order Now__ to submit!"
     js = open("app/web/static/orchard/tour.js").read()
@@ -597,6 +597,8 @@ def test_an_officer_gets_the_stock_tour_once_on_their_first_visit(portal, db, mo
     assert [x["title"] for x in s] == ["Stock at a glance", "Pick your view", "Search", "Settings, Alerts, History",
                                        "History, Report, Export", "Protect stock"]
     assert s[0]["place"] == "top" and s[0]["text"] == "View all blueprints in the library. Tags mark {out|Out}, {low|Low}, {warn|Warn}, or {attn|Attention}."
+    assert s[3]["show"] == ["*:has(> [data-dock=cherry-set]) => dock-out"]          # the tabs are held out, not tucked away
+    assert ".dock-tabs.dock-out" in open("app/web/static/dock.css").read()
     assert s[3]["place"] == "right" and s[3]["arrows"] is True and "cherry-set" in s[3]["at"][0] and "cherry-hist" in s[3]["at"][0]   # the whole drawer
     assert s[5]["at"][0] == "summary .ch-markcat >> summary .ch-eye" and s[5]["show"] == [".ch-tile .ch-mark", ".ch-tile .ch-eye"]
     assert 'class="dock-tab" data-dock="cherry-set"' in page and "ch-markcat" in page and "ch-eye" in page

@@ -6,7 +6,8 @@
 // click, "shown": what must be visible, "close": selector to click when the step is left}.
 // "place": "top" puts the card near the top of the screen whatever is lit; "right" puts it
 // to the right of what is lit. "show": selectors of things to make visible for the step
-// (buttons that only appear on hover). In text, {out|Word} {low|Word} {warn|Word} {attn|Word}
+// (buttons that only appear on hover); "selector => class" gives it that class instead, for
+// a part with its own way of staying out (the drawer's tabs). In text, {out|Word} {low|Word} {warn|Word} {attn|Word}
 // colour a word like the stock tag of that level.
 // "arrows": true draws a curved arrow from the card to each lit thing ([0] = only the first).
 // In a step's text, __words__ are underlined and a line break starts a new line. Skip (the button, Esc, or a click on the dimmed page)
@@ -19,12 +20,12 @@
   try { cfg = JSON.parse(src.textContent); } catch (e) { return; }
   const STEPS = cfg.steps || [];
   if (!STEPS.length) return;
-  let layer = null, at = 0, told = false, opened = null, shown = [];
+  let layer = null, at = 0, told = false, opened = null, shown = [];   // shown: [element, class]
   const svgNS = 'http://www.w3.org/2000/svg';
 
   // Whatever the step opened (the cart) is closed again when the tour moves on or ends.
   function shut() {
-    shown.forEach(el => el.classList.remove('or-tour-show'));
+    shown.forEach(([el, cls]) => el.classList.remove(cls));
     shown = [];
     if (!opened) return;
     const b = document.querySelector(opened);
@@ -138,7 +139,11 @@
       const b = document.querySelector(s.open);
       if (b) { b.click(); opened = s.close || null; setTimeout(place, 60); setTimeout(place, 400); }   // again once it has slid in
     }
-    (s.show || []).forEach(q => { const el = document.querySelector(q); if (el) { el.classList.add('or-tour-show'); shown.push(el); } });
+    (s.show || []).forEach(q => {
+      const [sel, cls] = q.split('=>').map(x => x.trim()), el = document.querySelector(sel);
+      if (el) { el.classList.add(cls || 'or-tour-show'); shown.push([el, cls || 'or-tour-show']); }
+    });
+    if ((s.show || []).length) { setTimeout(place, 120); setTimeout(place, 450); }      // again once it has slid out
     card.querySelector('h3').textContent = s.title;
     card.querySelector('p').innerHTML = rich(s.text);
     card.querySelector('.or-tour-prev').hidden = at === 0;
