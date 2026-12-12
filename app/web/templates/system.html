@@ -202,8 +202,7 @@
     <dt>Config dir</dt><dd class="mono">{{ settings.config_dir }}</dd>
     <dt>ESI contact</dt><dd class="mono">{{ settings.esi_contact or '—' }}</dd>
     <dt>Contract poll</dt><dd>every {{ settings.contract_poll_seconds }}s</dd>
-    <dt>Spam limits</dt><dd>mute above {{ settings.spam_contracts_per_hour }} contracts/h per issuer · digest above {{ settings.digest_threshold }} alerts ·
-      ≤ {{ settings.discord_max_messages_per_hour }} DMs/h · {{ settings.max_location_lookups_per_sync }} location lookups/sync</dd>
+    <dt>ESI lookups</dt><dd>{{ settings.max_location_lookups_per_sync }} location lookups/sync</dd>
   </dl>
 </div>
 </section>

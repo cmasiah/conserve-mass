@@ -86,21 +86,44 @@ def unreachable(db: Session) -> list[tuple[int, str, str, bool]]:
                   key=lambda r: r[1])
 
 
+def _logo(db: Session) -> str | None:
+    """The hauling corporation's logo from EVE's image server (a public address), for the card's corner."""
+    from app.models import Corporation
+    cid = db.scalar(select(Corporation.corporation_id).where(Corporation.is_home.is_(True))) or get_settings().corporation_id
+    return f"https://images.evetech.net/corporations/{cid}/logo?size=128" if cid else None
+
+
 def card(db: Session) -> dict:
-    """The status message as plain data: {"title", "body", "color"} (its hash decides whether to edit)."""
+    """The status message as plain data (its hash decides whether to edit): {"head", "body",
+    "color", "fields": [(name, value)], "logo"}. A big coloured headline, the note as a quote,
+    then what to do, how Fountain stands, and (added when it is sent) when it last changed."""
+    from datetime import date, datetime, timezone
     o = orders(db)
     title, line, color = HEAD[o["state"]]
-    parts = [o["note"] or line]
-    if o["back"] and o["state"] != OPEN:
-        parts.append(f"**Back:** {_day(o['back'])}")
+    body = [f"# {title}", f"> {o['note']}" if o["note"] else f"**{line}**"]
+    fields = []
+    if o["state"] == PAUSED:
+        back = "No date yet"
+        if o["back"]:
+            when = int(datetime.combine(date.fromisoformat(o["back"]), datetime.min.time(), tzinfo=timezone.utc).timestamp())
+            back = f"<t:{when}:D>\n<t:{when}:R>"                    # Discord shows it in each reader's own time
+        fields.append(("⏸️ Back on", back))
+    else:
+        fields.append(("🚀 Get a quote", "`/freight`\n`/freight_bulk`"))
     out = unreachable(db)
-    parts.append("**Can't reach right now**\n" + "\n".join(f"• {name} · {why}" for _i, name, why, _inc in out) if out
-                 else "**All of Fountain reachable**")
-    return {"title": title, "body": "\n\n".join(parts), "color": color}
+    fields.append(("🧭 Fountain", "\n".join(f"⛔ **{name}** · {why}" for _i, name, why, _inc in out) if out
+                   else "✅ All systems reachable"))
+    return {"head": title, "body": "\n".join(body), "color": color, "fields": fields, "logo": _logo(db)}
 
 
-def _embed(c: dict) -> discord.Embed:
-    e = discord.Embed(title=c["title"], description=c["body"], color=c["color"])
+def _embed(c: dict, now=None) -> discord.Embed:
+    e = discord.Embed(description=c["body"], color=c["color"])
+    e.set_author(name="CONSERVE MASS LOGISTICS · SERVICE STATUS", icon_url=c.get("logo"))
+    if c.get("logo"):
+        e.set_thumbnail(url=c["logo"])
+    for name, value in c["fields"]:
+        e.add_field(name=name, value=value, inline=True)
+    e.add_field(name="🕒 Last change", value=f"<t:{int((now or utcnow()).timestamp())}:R>", inline=True)
     e.set_footer(text="Conserve Mass Ops · updates by itself")
     return e
 
@@ -129,10 +152,10 @@ def sign_names(db: Session) -> dict[str, str]:
     if o["state"] == PAUSED and o["back"]:
         from datetime import date
         d = date.fromisoformat(o["back"])
-        status += f" · back {d.day} {d:%b}"
+        status += f" · BACK {d.day} {d:%b}".upper()
     hit = [name for _sid, name, _why, inc in unreachable(db) if inc]
-    incursion = ("✅ Fountain: no incursion" if not hit else f"⚠️ Incursion: {hit[0]}" if len(hit) == 1
-                 else f"⚠️ Incursion: {len(hit)} systems")
+    incursion = ("✅ Fountain: NO INCURSION" if not hit else f"⚠️ INCURSION: {hit[0]}" if len(hit) == 1
+                 else f"⚠️ INCURSION: {len(hit)} SYSTEMS")
     return {"status": status, "incursion": incursion}
 
 
