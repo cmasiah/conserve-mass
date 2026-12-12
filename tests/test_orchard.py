@@ -582,6 +582,9 @@ def test_a_new_member_gets_the_getting_started_tour_once(portal, db, monkeypatch
     assert orchard.toured(db, 555) and not orchard.toured(db, 556) and not orchard.toured(db, 555, "stock")
     assert _tour(portal.get("/").text)["auto"] is False
     assert 'id="or-tour-open"' not in portal.get("/orders").text                   # no tour on Order history
+    assert '<span class="or-help"><button type="button" class="or-btn or-quiet" id="or-tour-open" aria-label="Getting started">' in page
+    css = open("app/web/static/orchard/orchard-bar.css").read()
+    assert "margin-left: calc(var(--or-help-w) - 34px)" in css and "position: absolute; top: 0; right: 0" in css   # widens left, into kept space
 
 
 def test_an_officer_gets_the_stock_tour_once_on_their_first_visit(portal, db, monkeypatch):
