@@ -483,3 +483,4 @@
 /* Quote kinds: Courier, Bulk, Items on one row; Old job set apart at the end */
 .ore-hud .hv-kinds { display: flex; flex-wrap: nowrap; gap: .4rem; align-items: center; }
 .ore-hud .hv-kinds .hv-kind-old { margin-left: auto; }
+.ore-hud .hv-mini { width: 5.5rem !important; }

@@ -12,7 +12,7 @@ from sqlalchemy.orm import Session
 
 from app.config import get_settings
 from app.db import get_db
-from app.models import BulkJob, Character, Contract, HaulCompetitorQuote, HaulCustomerGroup, MapSystem
+from app.models import BulkJob, Character, Contract, HaulCompetitorQuote, HaulCustomerGroup, HaulDiscordUser, MapSystem
 from app.db import utcnow
 from app.security import require_csrf, require_user
 from app.services import bulk as bulk_svc
@@ -403,6 +403,73 @@ async def live(db: Session = Depends(get_db)):
 def _credit_summary(db: Session) -> list[dict]:
     from app.services.hauling_v2 import credit
     return credit.summary(db)
+
+
+@router.get("/win-loss")
+def winloss_page(request: Request, days: int = 30, db: Session = Depends(get_db)):
+    """What became of the Discord quotes: won within a week, lost, or still deciding; by customer
+    (with block, randomize and discount on each row) and by route."""
+    from app.services.hauling_v2 import quote_insights as qi
+    days = days if days in dict(ledger.PERIODS) else 30
+    found = qi.rows(db, days)
+    people = qi.by_customer(db, found)
+    return render(request, "hauling_v2_winloss.html", found=found, people=people, routes=qi.by_route(found),
+                  totals=qi.totals(found, people), days=days, periods=ledger.PERIODS, win_days=qi.WIN_DAYS,
+                  flag_at=qi.FLAG_DECIDED, pct=_pct, rate=lambda r: "—" if r is None else f"{r * 100:.0f}%", page="winloss")
+
+
+def _winloss(days) -> RedirectResponse:
+    return RedirectResponse(f"/hauling-v2/win-loss?days={int(days or 30)}#people", status_code=303)
+
+
+@router.post("/win-loss/block")
+def winloss_block(request: Request, csrf: str = Form(""), discord_user_id: int = Form(...), blocked: int = Form(0),
+                 days: int = Form(30), db: Session = Depends(get_db)):
+    require_csrf(request, csrf)
+    customers.set_discord_block(db, discord_user_id, bool(blocked))
+    db.commit()
+    flash(request, "Blocked: no more quotes for them" if blocked else "Block lifted")
+    return _winloss(days)
+
+
+@router.post("/win-loss/markup")
+def winloss_markup(request: Request, csrf: str = Form(""), discord_user_id: int = Form(...), markup: str = Form(""),
+                  days: int = Form(30), db: Session = Depends(get_db)):
+    """Randomize: their quotes are quietly raised by an amount in the range ("10-30"); blank stops it."""
+    require_csrf(request, csrf)
+    raise_by = customers.parse_markup(markup)
+    if raise_by is None:
+        flash(request, "Type a percentage or a range, like 15 or 10-30", "error")
+        return _winloss(days)
+    customers.set_discord_markup(db, discord_user_id, *raise_by)
+    db.commit()
+    flash(request, "Randomized quotes on" if raise_by[1] > 0 else "Randomized quotes off")
+    return _winloss(days)
+
+
+@router.post("/win-loss/discount")
+def winloss_discount(request: Request, csrf: str = Form(""), character_id: int = Form(...), discount: str = Form(""),
+                    days: int = Form(30), db: Session = Depends(get_db)):
+    """A discount on their customer (made now from the character when they have none)."""
+    from app.services.hauling_v2 import alt_links
+    require_csrf(request, csrf)
+    try:
+        pct = float((discount or "0").replace("%", "").strip() or 0)
+    except ValueError:
+        pct = -1
+    if not 0 <= pct <= 90:
+        flash(request, "A discount is a percentage from 0 to 90", "error")
+        return _winloss(days)
+    user = db.scalar(select(HaulDiscordUser).where(HaulDiscordUser.character_id == character_id))
+    group = (customers.group_of(db, "character", character_id, user.corporation_id if user else None)
+             or alt_links.own_group(db, character_id))
+    if group is None:
+        group = customers.create_group(db)
+        customers.link(db, group, "character", character_id, user.character_name if user else None, head=True)
+    group.discount = pct / 100
+    db.commit()
+    flash(request, f"Discount {pct:g}% saved" if pct else "Discount removed")
+    return _winloss(days)
 
 
 @router.get("/ledger")
