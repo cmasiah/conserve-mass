@@ -14,6 +14,10 @@
 // ends it; finishing or skipping is remembered with the member's account, per tour, so each
 // shows once per person. "Getting started" in the top bar plays it again.
 (() => {
+  // The ? in the top bar shows its full "Getting started" label for the first 5 seconds of every
+  // page load, then folds back to the icon (hover or focus still opens it).
+  const help = document.getElementById('or-tour-open');
+  if (help) { help.classList.add('is-open'); setTimeout(() => help.classList.remove('is-open'), 5000); }
   const src = document.getElementById('or-tour-data');
   if (!src) return;
   let cfg;
@@ -83,8 +87,8 @@
       layer.appendChild(ring);
     });
     // The card: under everything that is lit, above it when there's no room. When the lit area
-    // is tall (the whole table) or the screen is narrow it sits near the TOP of the screen, where
-    // it is seen first. A step with arrows keeps its distance so the arrows have room to curve.
+    // is tall (the whole table) or the screen is narrow it goes above the lit area, or just inside its top.
+    // A step with arrows keeps its distance so the arrows have room to curve.
     const card = layer.querySelector('.or-tour-card');
     card.style.left = card.style.top = card.style.bottom = '';
     svg.querySelectorAll('.or-tour-arrow').forEach(n => n.remove());
@@ -93,7 +97,10 @@
     const x0 = Math.min(...boxes.map(b => b.x)), x1 = Math.max(...boxes.map(b => b.x + b.w));
     const want = STEPS[at].arrows, gap = want ? 64 : 12;
     let cx, cy;
-    if (!boxes.length || W < 640 || STEPS[at].place === 'top' || y1 - y0 > H * 0.5) { cx = Math.max(8, (W - cw) / 2); cy = Math.min(96, Math.max(8, H - ch - 8)); }
+    if (!boxes.length || W < 640 || STEPS[at].place === 'top' || y1 - y0 > H * 0.5) { cx = Math.max(8, (W - cw) / 2);
+      // Above the lit area when it fits there, otherwise well inside it (clear of its header row),
+      // never straddling its edge, where half the card would sit on the dimmed page.
+      cy = !boxes.length ? Math.min(96, H - ch - 8) : y0 - ch - gap >= 8 ? y0 - ch - gap : Math.min(H - ch - 8, Math.max(8, y0) + 64); }
     else if (STEPS[at].place === 'right') {
       cx = Math.min(W - cw - 8, x1 + (want ? 200 : 16)); cy = Math.max(8, Math.min(H - ch - 8, (y0 + y1) / 2 - ch / 2));
     } else {
