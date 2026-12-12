@@ -593,8 +593,13 @@ def test_an_officer_gets_the_stock_tour_once_on_their_first_visit(portal, db, mo
     page = portal.get("/stock").text
     cfg = _tour(page)
     assert cfg["tour"] == "stock" and cfg["auto"] is True and 'id="or-tour-open"' in page and "/static/orchard/tour.js" in page
-    assert [s["title"] for s in cfg["steps"]] == ["Stock at a glance", "Pick your view", "Search", "Needs attention",
-                                                  "History, Report, Export", "Protect stock"]
+    s = cfg["steps"]
+    assert [x["title"] for x in s] == ["Stock at a glance", "Pick your view", "Search", "Settings, Alerts, History",
+                                       "History, Report, Export", "Protect stock"]
+    assert s[0]["place"] == "top" and s[0]["text"] == "View all blueprints in the library. Tags mark {out|Out}, {low|Low}, {warn|Warn}, or {attn|Attention}."
+    assert s[3]["place"] == "right" and s[3]["arrows"] is True and "cherry-set" in s[3]["at"][0] and "cherry-hist" in s[3]["at"][0]   # the whole drawer
+    assert s[5]["at"][0] == "summary .ch-markcat >> summary .ch-eye" and s[5]["show"] == [".ch-tile .ch-mark", ".ch-tile .ch-eye"]
+    assert 'class="dock-tab" data-dock="cherry-set"' in page and "ch-markcat" in page and "ch-eye" in page
     for sel in ('id="ch-wrap"', 'data-size="squish"', 'data-filter="low"', 'id="ch-exact"', 'data-dock="cherry-alerts"',
                 'data-dock="cherry-hist"', 'id="rep-open"', "/export.txt"):
         assert sel in page                                                         # what the steps point at is on the page

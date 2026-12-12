@@ -4,7 +4,10 @@
 // Each step lights up the things its selectors find ("a >> b" lights everything from a to b
 // as one) and says what they are for. A step can open something first: {"open": selector to
 // click, "shown": what must be visible, "close": selector to click when the step is left}.
-// "place": "top" puts the card near the top of the screen whatever is lit.
+// "place": "top" puts the card near the top of the screen whatever is lit; "right" puts it
+// to the right of what is lit. "show": selectors of things to make visible for the step
+// (buttons that only appear on hover). In text, {out|Word} {low|Word} {warn|Word} {attn|Word}
+// colour a word like the stock tag of that level.
 // "arrows": true draws a curved arrow from the card to each lit thing ([0] = only the first).
 // In a step's text, __words__ are underlined and a line break starts a new line. Skip (the button, Esc, or a click on the dimmed page)
 // ends it; finishing or skipping is remembered with the member's account, per tour, so each
@@ -16,11 +19,13 @@
   try { cfg = JSON.parse(src.textContent); } catch (e) { return; }
   const STEPS = cfg.steps || [];
   if (!STEPS.length) return;
-  let layer = null, at = 0, told = false, opened = null;
+  let layer = null, at = 0, told = false, opened = null, shown = [];
   const svgNS = 'http://www.w3.org/2000/svg';
 
   // Whatever the step opened (the cart) is closed again when the tour moves on or ends.
   function shut() {
+    shown.forEach(el => el.classList.remove('or-tour-show'));
+    shown = [];
     if (!opened) return;
     const b = document.querySelector(opened);
     opened = null;
@@ -88,7 +93,9 @@
     const want = STEPS[at].arrows, gap = want ? 64 : 12;
     let cx, cy;
     if (!boxes.length || W < 640 || STEPS[at].place === 'top' || y1 - y0 > H * 0.5) { cx = Math.max(8, (W - cw) / 2); cy = Math.min(96, Math.max(8, H - ch - 8)); }
-    else {
+    else if (STEPS[at].place === 'right') {
+      cx = Math.min(W - cw - 8, x1 + (want ? 200 : 16)); cy = Math.max(8, Math.min(H - ch - 8, (y0 + y1) / 2 - ch / 2));
+    } else {
       cy = y1 + gap + ch < H - 8 ? y1 + gap : Math.max(8, y0 - ch - gap);
       cx = Math.max(8, Math.min(W - cw - 8, (x0 + x1) / 2 - cw / 2 - (want ? 90 : 0)));
     }
@@ -119,7 +126,7 @@
   // A step's text: escaped, then __words__ underlined and line breaks kept.
   function rich(text) {
     const esc = String(text).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
-    return esc.replace(/__(.+?)__/g, '<u>$1</u>').replace(/\n/g, '<br>');
+    return esc.replace(/\{(out|low|warn|attn)\|(.+?)\}/g, '<b class="or-tour-t t-$1">$2</b>').replace(/__(.+?)__/g, '<u>$1</u>').replace(/\n/g, '<br>');
   }
 
   function go(n) {
@@ -131,6 +138,7 @@
       const b = document.querySelector(s.open);
       if (b) { b.click(); opened = s.close || null; setTimeout(place, 60); setTimeout(place, 400); }   // again once it has slid in
     }
+    (s.show || []).forEach(q => { const el = document.querySelector(q); if (el) { el.classList.add('or-tour-show'); shown.push(el); } });
     card.querySelector('h3').textContent = s.title;
     card.querySelector('p').innerHTML = rich(s.text);
     card.querySelector('.or-tour-prev').hidden = at === 0;
