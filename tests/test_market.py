@@ -129,7 +129,7 @@ def test_market_and_planets_pages(client, db, fake):
     assert full["pct"] == 100 and full["planets"] == 6
 
 
-def test_pi_alert_is_one_line_per_character_with_its_planets(db):
+def test_pi_alert_is_one_line_per_character_without_its_planets(db):
     import json as _j
     from datetime import timedelta as td
 
@@ -147,4 +147,87 @@ def test_pi_alert_is_one_line_per_character_with_its_planets(db):
     assert len(got) == 1
     a = got[0]
     assert a.title == "🪐 Aldois: 3 planets ending within 4h (1 already stopped)"
-    assert a.body.count("\n") == 2 and "stopped" in a.body.splitlines()[0]
+    assert a.body == "" and a.group == "pi" and a.line == "**Aldois**: 3 planets ending within 4h (1 already stopped)"
+
+
+def test_planet_alerts_for_several_characters_go_out_as_one_message(db):
+    """Two characters' extractors ending together = ONE DM with a line each, no planet list.
+    A character who joins later gets its own; nobody already told is repeated."""
+    import json as _j
+    from datetime import timedelta as td
+
+    from sqlalchemy import select
+    from app.db import utcnow
+    from app.models import PiColony
+    from app.models.core import Notification
+    from app.services import alerts
+    now = utcnow()
+    iso = lambda h: (now + td(hours=h)).strftime("%Y-%m-%dT%H:%M:%SZ")   # noqa: E731
+
+    def colonies(cid, count, start):
+        for n in range(count):
+            db.add(PiColony(character_id=cid, planet_id=start + n, planet_type="gas", solar_system_id=30000142, upgrade_level=5,
+                            num_pins=1, pins=_j.dumps([{"pin_id": 1, "product_type_id": 2268, "expiry_time": iso(3)}])))
+    _add_char(db, PILOT, "Atari", ALL_SCOPES + MORE)
+    _add_char(db, PILOT + 1, "Aucie", ALL_SCOPES + MORE)
+    _add_char(db, PILOT + 2, "Third", ALL_SCOPES + MORE)
+    colonies(PILOT, 6, 100)
+    colonies(PILOT + 1, 4, 200)
+    db.commit()
+    alerts.queue_alerts(db)
+    db.commit()
+    sent = db.scalars(select(Notification).where(Notification.kind == "pi_extractor")).all()
+    assert len(sent) == 1 and sent[0].title == "🪐 PI extractors need a restart"
+    assert sent[0].body == "• **Atari**: 6 planets ending within 4h\n• **Aucie**: 4 planets ending within 4h"
+    alerts.queue_alerts(db)                                   # nothing new: nothing sent
+    colonies(PILOT + 2, 1, 300)
+    db.commit()
+    alerts.queue_alerts(db)
+    db.commit()
+    sent = db.scalars(select(Notification).where(Notification.kind == "pi_extractor").order_by(Notification.id)).all()
+    assert len(sent) == 2 and sent[1].title == "🪐 Third: 1 planet ending within 4h" and not sent[1].body
+
+
+def test_a_character_due_a_little_later_rides_along_and_is_not_sent_again(db):
+    """Extractors set minutes apart cross the 4h line on different checks. Whoever is due within
+    the next hour joins the first message, and is not messaged again when their turn comes."""
+    import json as _j
+    from datetime import timedelta as td
+
+    from sqlalchemy import select
+    from app.db import utcnow
+    from app.models import PiColony
+    from app.models.core import Notification
+    from app.services import alerts
+    now = utcnow()
+    iso = lambda h: (now + td(hours=h)).strftime("%Y-%m-%dT%H:%M:%SZ")   # noqa: E731
+
+    def colonies(cid, count, start, hours):
+        for n in range(count):
+            db.add(PiColony(character_id=cid, planet_id=start + n, planet_type="gas", solar_system_id=30000142, upgrade_level=5,
+                            num_pins=1, pins=_j.dumps([{"pin_id": 1, "product_type_id": 2268, "expiry_time": iso(hours)}])))
+    _add_char(db, PILOT, "Atari", ALL_SCOPES + MORE)
+    _add_char(db, PILOT + 1, "Nyxx", ALL_SCOPES + MORE)
+    colonies(PILOT + 1, 6, 200, 4.2)                          # just outside the 4h window
+    db.commit()
+    alerts.queue_alerts(db)
+    db.commit()
+    assert not db.scalars(select(Notification).where(Notification.kind == "pi_extractor")).all()   # early alone: silence
+    colonies(PILOT, 6, 100, 3.9)
+    db.commit()
+    alerts.queue_alerts(db)
+    db.commit()
+    (one,) = db.scalars(select(Notification).where(Notification.kind == "pi_extractor")).all()
+    assert one.body == "• **Atari**: 6 planets ending within 4h\n• **Nyxx**: 6 planets ending within 5h"
+    later = alerts.pi_alerts(db, now + td(minutes=20))        # Nyxx is now inside 4h: the same key, so nothing new
+    armed = _j.loads(db.get(alerts.Setting, alerts.STATE_KEY).value)
+    assert all(a.key in armed for a in later) and not any(a.early for a in later)
+
+
+def test_the_paid_notice_leads_with_the_isk_in_big_type():
+    """Return contract accepted: the ISK earned is a headline on the card, not a small field."""
+    from app.discord_bot import COLORS, dm_card
+    from app.services.bulk import fmt_isk
+    body = f"# +{fmt_isk(40_500_000)} ISK\n**Zero gotime 11** accepted the return contract."
+    card = dm_card("💰 Paid: return contract accepted", body, None, "status_accepted")["embed"]
+    assert card.description.startswith("# +40.50M ISK\n") and not card.fields and card.colour.value == COLORS["status_accepted"] == 0x22C55E

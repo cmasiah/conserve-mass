@@ -888,9 +888,8 @@ def _notify_done(db: Session, job: BulkJob, price: float | None) -> None:
         return
     who = cust.name if cust and cust.name else str(job.issuer_id)
     enqueue(db, ref=f"bulkdone:{job.id}", kind="status_accepted",
-            title="✅ Return contract accepted",
-            body=f"{who} accepted the return contract." + (
-                f"\n**Earned:** {fmt_isk(price)} ISK" if price else ""),
+            title="💰 Paid: return contract accepted",
+            body=(f"# +{fmt_isk(price)} ISK\n" if price else "") + f"**{who}** accepted the return contract.",
             url=f"{get_settings().base_url}/contracts/bulk/{job.id}", subject_id=job.issuer_id)
 
 

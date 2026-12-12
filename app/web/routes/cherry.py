@@ -57,6 +57,7 @@ def page(request: Request, tab: str = "overview", q: str = "", db: Session = Dep
         return render(request, "cherry_users.html", tab=tab, now=utcnow(), boxes=svc.boxes(db), low=svc.critical(db),
                       members=orchard.members(db), orders=orders, orchard_rules=orchard.rules_text(db),
                       orchard_stock=orchard.show_stock(db), orchard_ready=get_settings().orchard_ready,
+                      orchard_closed=orchard.closed(db), n_requests=orchard.pending_count(db),
                       orchard_corp=orchard.corp(db), orchard_url=get_settings().orchard_root)
     if tab not in TABS:
         tab = "overview"
@@ -143,6 +144,17 @@ async def orchard_settings(request: Request, db: Session = Depends(get_db)):
     err = await orchard.set_corp(db, str(form.get("orchard_corp", "")))
     db.commit()
     flash(request, err or "Saved.", "error" if err else "ok")
+    return RedirectResponse(USERS, status_code=303)
+
+
+@router.post("/orchard-open")
+def orchard_open(request: Request, csrf: str = Form(""), open: int = Form(1), db: Session = Depends(get_db)):
+    """The Orchard page card on Orchard Users: open the corp mates' page, or close it (everyone
+    who visits gets the Closed page; nobody is signed out, so opening it again is instant)."""
+    require_csrf(request, csrf)
+    orchard.set_closed(db, not open)
+    db.commit()
+    flash(request, "Orchard page is on." if open else "Orchard page is off: visitors see the Closed page.")
     return RedirectResponse(USERS, status_code=303)
 
 

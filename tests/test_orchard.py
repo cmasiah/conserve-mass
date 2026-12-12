@@ -512,3 +512,24 @@ def test_beta_badge_only_on_a_beta_build(portal, client, monkeypatch):
     assert 'class="beta-badge"' not in portal.get("/").text and 'class="beta-badge"' not in client.get("/cherry").text
     monkeypatch.setitem(templates.env.globals, "IS_BETA", True)
     assert 'class="beta-badge"' in portal.get("/").text and 'class="beta-badge"' in client.get("/cherry").text
+
+
+def test_a_closed_orchard_shows_the_closed_page_to_everyone_and_reopens_where_it_was(portal, db, monkeypatch):
+    """Off on Orchard Users: sign-in and every page become the Closed page (the same logo, no
+    button), actions are refused, and nobody is signed out."""
+    from app.services import orchard
+    _sign_in(portal, monkeypatch)
+    assert 'id="or-list"' in portal.get("/").text
+    orchard.set_closed(db, True)
+    db.commit()
+    for path in ("/", "/login", "/orders", "/stock"):
+        page = portal.get(path, follow_redirects=False)
+        assert page.status_code == 200 and "Closed for pruning" in page.text and "or-bomb" in page.text
+        assert "/auth/start" not in page.text and 'id="or-list"' not in page.text
+    assert portal.post("/order", json={}).status_code == 503 and portal.get("/auth/start", follow_redirects=False).status_code == 200
+    assert portal.get("/healthz").json() == {"ok": True} and portal.get("/static/orchard/orchard.css").status_code == 200
+    orchard.set_closed(db, False)
+    db.commit()
+    assert 'id="or-list"' in portal.get("/").text                                  # still signed in
+    login = portal.get("/login", follow_redirects=False)
+    assert login.status_code == 303                                                # (signed in: straight to the page)

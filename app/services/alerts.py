@@ -24,6 +24,7 @@ from app.services.notifier import enqueue
 log = logging.getLogger(__name__)
 STATE_KEY = "alerts:armed"
 PI_WARN = timedelta(hours=4)
+PI_GATHER = timedelta(hours=1)   # a character due this soon after the window rides along in the same message
 
 
 @dataclass
@@ -34,6 +35,8 @@ class Alert:
     body: str = ""
     path: str = "/"
     line: str | None = None
+    group: str | None = None      # alerts of one group that fire together go out as ONE message
+    early: bool = False           # not due yet: only ever sent riding along with a due alert of its group
 
 
 def _fmt_left(td: timedelta) -> str:
@@ -85,7 +88,8 @@ def slot_alerts(db: Session) -> list[Alert]:
 
 def pi_alerts(db: Session, now) -> list[Alert]:
     """One alert per character: how many of its planets have an extractor ending within 4 hours
-    (or already stopped), with the planets listed."""
+    (or already stopped). Characters whose first extractor ends up to an hour after that come
+    back marked `early`, so the whole fleet's restart is one message, not one every check."""
     from app.models import Character, MapSystem
     from app.services.charinfo import _dt
     names = {c.character_id: c.name for c in db.scalars(select(Character))}
@@ -97,7 +101,7 @@ def pi_alerts(db: Session, now) -> list[Alert]:
         if not ends:
             continue
         first = min(ends)
-        if first - now > PI_WARN:
+        if first - now > PI_WARN + PI_GATHER:
             continue
         sysrow = db.get(MapSystem, col.solar_system_id)
         where = f"{sysrow.name if sysrow else col.solar_system_id} ({col.planet_type})"
@@ -109,13 +113,16 @@ def pi_alerts(db: Session, now) -> list[Alert]:
         n = len(planets)
         stopped = sum(1 for e, _w in planets if e <= now)
         first = planets[0][0]
-        hours = int(PI_WARN.total_seconds() // 3600)
+        early = first - now > PI_WARN
+        if not early:                                   # due: count what the 4h window holds, as before
+            planets = [p for p in planets if p[0] - now <= PI_WARN]
+            n, stopped = len(planets), sum(1 for e, _w in planets if e <= now)
+        hours = int((PI_WARN + (PI_GATHER if early else timedelta(0))).total_seconds() // 3600)
         head = (f"{n} planet{'s' if n != 1 else ''} stopped" if stopped == n else
                 f"{n} planet{'s' if n != 1 else ''} ending within {hours}h" + (f" ({stopped} already stopped)" if stopped else ""))
-        lines = [f"• {w}: {'stopped' if e <= now else 'ends in ' + _fmt_left(e - now)}" for e, w in planets]
+        # One line per character, never one per planet: the Planets page has the detail.
         out.append(Alert(f"pi:{cid}:{first:%Y%m%d%H}", "pi_extractor", f"🪐 {who}: {head}",
-                         "\n".join(lines), "/industry/pi",
-                         f"{who}: {head}, first {'stopped' if first <= now else 'in ' + _fmt_left(first - now)}"))
+                         "", "/industry/pi", f"**{who}**: {head}", group="pi", early=early))
     return out
 
 
@@ -180,6 +187,9 @@ def undercut_alerts(db: Session) -> list[Alert]:
     return out
 
 
+GROUP_TITLES = {"pi": "🪐 PI extractors need a restart"}
+
+
 def collect(db: Session, now) -> list[Alert]:
     out: list[Alert] = []
     for fn, args in ((skill_queue_alerts, (db, now)), (slot_alerts, (db,)), (pi_alerts, (db, now)),
@@ -199,12 +209,27 @@ def queue_alerts(db: Session) -> int:
     current = {a.key: a for a in collect(db, now)}
     base = get_settings().base_url
     sent = 0
-    for key, a in current.items():
-        if key in armed:
+    fresh = [(key, a) for key, a in current.items() if key not in armed]
+    due_groups = {a.group for _k, a in fresh if a.group and not a.early}
+    fresh = [(k, a) for k, a in fresh if not a.early or a.group in due_groups]     # early ones wait for a due one
+    grouped: dict[str, list[Alert]] = {}
+    for key, a in fresh:
+        if a.group:
+            grouped.setdefault(a.group, []).append(a)
             continue
         if enqueue(db, ref=f"{key}@{now.isoformat()}", kind=a.kind, title=a.title,
                    body=a.body, url=f"{base}{a.path}", line=a.line):
             sent += 1
+    for group, items in grouped.items():
+        # Everything new in a group is one message: its title, then a line for each.
+        items.sort(key=lambda a: a.early)             # due first, riders after
+        one = items[0]
+        title, body = (one.title, one.body) if len(items) == 1 else (
+            GROUP_TITLES.get(group, one.title), "\n".join(f"• {a.line or a.title}" for a in items))
+        if enqueue(db, ref=f"{group}@{now.isoformat()}", kind=one.kind, title=title, body=body,
+                   url=f"{base}{one.path}", line=one.line if len(items) == 1 else title):
+            sent += 1
+    for key, _a in fresh:
         armed[key] = now.isoformat()
     for key in [k for k in armed if k not in current]:
         del armed[key]

@@ -1,0 +1,11 @@
+{% extends "orchard_base.html" %}
+{% block title %}Closed · Cherry Orchard{% endblock %}
+{% block body_class %}or-login or-closed{% endblock %}
+{% block body %}
+<main class="or-gate">
+  {% include "partials/orchard_bomb.html" %}
+  <h1>Cherry Orchard</h1>
+  <span class="or-sso or-shut">Closed for pruning</span>
+  <p class="or-tag">No blueprints were harmed · the cherries will keep</p>
+</main>
+{% endblock %}

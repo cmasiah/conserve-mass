@@ -9,19 +9,21 @@
 <header class="ore-head">
   <h1>Cherry Orchard</h1><span class="ore-sub">Blueprint Dispensary</span>
 </header>
-<div class="ch-bar-top">
-  <a href="/cherry" class="ore-preset">Overview{% if low %}<span class="ch-n">{{ low | length }}</span>{% endif %}</a>
-  <a href="/cherry?tab=containers" class="ore-preset">Containers<span class="ch-n">{{ boxes | length }}</span></a>
-  <a href="/cherry?tab=users" class="ore-preset active">Orchard Users<span class="ch-n">{{ members | length }}</span></a>
-  <span class="spacer"></span>
-  <button type="button" class="ore-preset small" data-dock="cherry-orchard">Orchard settings</button>
-</div>
+{% from "partials/cherry_tabs.html" import cherry_tabs %}{% call cherry_tabs("users", n_requests, boxes | length, members | length) %}<button type="button" class="ore-preset small" data-dock="cherry-orchard">Orchard settings</button>{% endcall %}
 
 <div class="ore-kpis ch-users-k">
   <div class="ore-kpi"><span class="k-l">Signed in</span><span class="k-v">{{ members | length }}</span></div>
   <div class="ore-kpi"><span class="k-l">Officers</span><span class="k-v">{{ officers }}</span></div>
   <div class="ore-kpi"><span class="k-l">Corporation</span><span class="k-v ch-users-corp">{{ orchard_corp[1] or 'Not set' }}</span></div>
-  <div class="ore-kpi"><span class="k-l">Orchard page</span><span class="k-v {{ 'ch-pos' if orchard_ready else 'ch-neg' }}">{{ 'On' if orchard_ready else 'Off' }}</span></div>
+  {% if orchard_ready %}<form method="post" action="/cherry/orchard-open" class="ore-kpi ch-flip" id="orchard-open">
+    <input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="open" value="{{ 1 if orchard_closed else 0 }}">
+    <span class="k-l">Orchard page</span><span class="k-v {{ 'ch-neg' if orchard_closed else 'ch-pos' }}">{{ 'Off' if orchard_closed else 'On' }}</span>
+    <button type="submit" class="ch-cover" aria-pressed="{{ 'false' if orchard_closed else 'true' }}" aria-label="Turn the Orchard page {{ 'on' if orchard_closed else 'off' }}"></button>
+  </form>
+  <script>(() => { const f = document.getElementById('orchard-open'); let gone = false;
+    f.addEventListener('submit', e => { if (gone) return; e.preventDefault(); gone = true; f.classList.add('ch-flipping');
+      setTimeout(() => f.submit(), matchMedia('(prefers-reduced-motion: reduce)').matches ? 0 : 380); }); })();</script>
+  {% else %}<div class="ore-kpi"><span class="k-l">Orchard page</span><span class="k-v ch-neg">Not set up</span></div>{% endif %}
 </div>
 
 {% if members %}

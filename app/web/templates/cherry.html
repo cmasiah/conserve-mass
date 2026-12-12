@@ -48,14 +48,7 @@
   <h1>Cherry Orchard</h1><span class="ore-sub">Blueprint Dispensary</span>
   {% if not ADMIN %}<span class="spacer"></span>{{ tools() }}{% endif %}
 </header>
-{% if ADMIN %}<div class="ch-bar-top">
-  <a href="{{ R }}" class="ore-preset {{ 'active' if tab == 'overview' }}">Overview</a>
-  <a href="/cherry?tab=requests" class="ore-preset {{ 'active' if tab == 'requests' }}">Requests{% if n_requests %}<span class="ch-n">{{ n_requests }}</span>{% endif %}</a>
-  <a href="/cherry?tab=containers" class="ore-preset {{ 'active' if tab == 'containers' }}">Containers<span class="ch-n">{{ boxes | length }}</span></a>
-  <a href="/cherry?tab=users" class="ore-preset {{ 'active' if tab == 'users' }}">Orchard Users<span class="ch-n">{{ n_users | default(0) }}</span></a>
-  <span class="spacer"></span>
-  {{ tools() }}
-</div>{% endif %}
+{% if ADMIN %}{% from "partials/cherry_tabs.html" import cherry_tabs %}{% call cherry_tabs(tab, n_requests, boxes | length, n_users, R) %}{{ tools() }}{% endcall %}{% endif %}
 
 {% if tab != 'requests' %}<form method="get" class="ch-find">
   <input type="hidden" name="tab" value="overview">
