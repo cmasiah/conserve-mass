@@ -6,6 +6,12 @@ DISCORD_STATUS_CHANNEL_ID set, the bot keeps ONE message in that channel saying 
 the Fountain systems nothing can be hauled to right now, and edits it in place when either
 changes. A new incursion in Fountain is also posted as its own message, so the channel
 shows unread, and again when it clears. Nothing here is typed by hand in Discord.
+
+Two locked channels can carry the same at a glance in the sidebar, by their NAMES: one for
+the order state (🟢 OPEN / 🟡 SLOW / 🔴 PAUSED), one for Fountain incursions. The bot renames
+them when they change (DISCORD_STATUS_SIGN_ID, DISCORD_INCURSION_SIGN_ID; it needs Manage
+Channels on those two). Discord allows two renames per channel per ten minutes, so a sign
+is never renamed twice within RENAME_GAP; a change inside the gap waits for the next check.
 """
 from __future__ import annotations
 
@@ -26,6 +32,9 @@ log = logging.getLogger(__name__)
 
 ORDERS_KEY = "hv2:orders"            # {"state": open|slow|paused, "note": str, "back": "YYYY-MM-DD" or ""}
 BOARD_KEY = "hv2:status_board"       # {"message_id", "hash", "incursions": [system ids already announced]}
+SIGNS_KEY = "hv2:status_signs"       # {channel id: {"name", "at"}}: what each sign was last renamed to, and when
+RENAME_GAP = 330                     # seconds between renames of one channel (Discord: 2 per 10 minutes)
+SIGN = {"open": "🟢 OPEN", "slow": "🟡 SLOW", "paused": "🔴 PAUSED"}
 OPEN, SLOW, PAUSED = "open", "slow", "paused"
 STATES = (OPEN, SLOW, PAUSED)
 HEAD = {OPEN: ("🟢 OPEN", "Quotes and contracts as normal.", 0x22C55E),
@@ -113,13 +122,67 @@ def _save(db: Session, message_id: int | None, digest: str, incursions: dict[int
                                    "incursions": {str(k): v for k, v in incursions.items()}, "at": utcnow().isoformat()})
 
 
+def sign_names(db: Session) -> dict[str, str]:
+    """The two sidebar signs: {"status": ..., "incursion": ...}."""
+    o = orders(db)
+    status = SIGN[o["state"]]
+    if o["state"] == PAUSED and o["back"]:
+        from datetime import date
+        d = date.fromisoformat(o["back"])
+        status += f" · back {d.day} {d:%b}"
+    hit = [name for _sid, name, _why, inc in unreachable(db) if inc]
+    incursion = ("✅ Fountain: no incursion" if not hit else f"⚠️ Incursion: {hit[0]}" if len(hit) == 1
+                 else f"⚠️ Incursion: {len(hit)} systems")
+    return {"status": status, "incursion": incursion}
+
+
+async def sync_signs(bot) -> list[str]:
+    """Rename the sidebar signs that are out of date. Returns which were renamed."""
+    from datetime import datetime
+    s = get_settings()
+    targets = {"status": s.discord_status_sign_id, "incursion": s.discord_incursion_sign_id}
+    if not any(targets.values()):
+        return []
+    with session_scope() as db:
+        want, seen = sign_names(db), dict(customers._json(db, SIGNS_KEY, {}) or {})
+    now, done = utcnow(), []
+    for which, cid in targets.items():
+        last = seen.get(str(cid)) or {}
+        if not cid or last.get("name") == want[which]:
+            continue
+        try:
+            if (now - datetime.fromisoformat(last["at"])).total_seconds() < RENAME_GAP:
+                continue                                    # renamed moments ago: the next check does it
+        except (KeyError, ValueError):
+            pass
+        try:
+            await bot.http.edit_channel(cid, name=want[which], reason="Service status")
+        except discord.HTTPException as e:                  # no Manage Channels there, or a wrong ID
+            log.warning("Status sign %s not renamed: %s", which, e)
+            continue
+        seen[str(cid)] = {"name": want[which], "at": now.isoformat()}
+        done.append(which)
+    if done:
+        with session_scope() as db:
+            jump._set_json(db, SIGNS_KEY, seen)
+            db.commit()
+    return done
+
+
 async def sync(bot=None) -> list[str]:
-    """Bring the status channel up to date. Returns what was done ("posted", "edited",
-    "incursion", "cleared"); [] when there was nothing to do or no channel is set."""
-    channel_id = get_settings().discord_status_channel_id
+    """Bring the signs and the status channel up to date. Returns what was done ("status",
+    "incursion" for a renamed sign; "posted", "edited", "started", "cleared" for the
+    channel); [] when there was nothing to do or nothing is set up."""
     if bot is None:
         from app.discord_bot import bot
-    if not channel_id or not bot.is_ready():
+    if not bot.is_ready():
+        return []
+    return await sync_signs(bot) + await _sync_message(bot)
+
+
+async def _sync_message(bot) -> list[str]:
+    channel_id = get_settings().discord_status_channel_id
+    if not channel_id:
         return []
     with session_scope() as db:
         p = plan(db)
@@ -139,7 +202,7 @@ async def sync(bot=None) -> list[str]:
         if p["started"]:
             await channel.send(f"⚠️ **Incursion in Fountain:** {', '.join(p['started'])}. "
                                "No pickups or deliveries there until it clears.")
-            done.append("incursion")
+            done.append("started")
         if p["cleared"]:
             await channel.send(f"✅ **Incursion over:** {', '.join(p['cleared'])}. Hauling there is back to normal.")
             done.append("cleared")
