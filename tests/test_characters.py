@@ -474,7 +474,7 @@ def test_clone_jump_is_a_badge_green_when_available_red_struck_when_not(client, 
     assert "Jump Clone Available" in page and "can jump" not in page and "Available</s>" not in page
     put(1)
     page = client.get("/characters?tab=implants").text
-    assert "Jump Clone Not Available · next jump" in page and "pill bad small wb jump-badge jump-ico" in page
+    assert "Jump Clone Not Available · next jump" in page and "pill bad small jump-badge jump-ico" in page and "wb-tip" not in page
 
 
 def test_recent_notifications_live_on_the_notifications_page_with_readable_details(client, seeded):
@@ -564,3 +564,15 @@ def test_sync_errors_are_spelled_out_in_the_sync_card(client, seeded):
     page = client.get("/industry/assets").text
     card = page.split('class="tip-body tip-text tip-left sync-tip"')[1]
     assert "required role" in card and "1 error" in card and "pill warn small" in card
+
+
+def test_every_hover_on_characters_floats_above_the_page(client, seeded):
+    """The main/admin/alpha/+5/jump badges use the floating hover (data-tip, drawn on top of
+    everything by tips.js), never an in-place tip that a table or card can cover."""
+    from pathlib import Path
+    html = client.get("/characters").text
+    assert "wb-tip" not in html and 'data-tip="Your main: the character this app treats as you">main</span>' in html
+    assert "/static/tips.js" in html
+    css, js = Path("app/web/static/app.css").read_text(), Path("app/web/static/tips.js").read_text()
+    assert ".ftip.ftip-card {" in css and "closest('.ore-hud, .hud')" in js                      # the card look on every HUD page
+    assert ".ftip.ftip-card" not in Path("app/web/static/css/cherry-ore.css").read_text()          # one rule, not two

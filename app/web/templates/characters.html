@@ -112,7 +112,7 @@
 {% macro badges(ch, extra='') -%}
   {%- set a = accel.get(ch.character_id) -%}
   {%- if a or extra or ch.is_admin or ch.character_id == main_id or ch.character_id in alpha_ids -%}
-  <span class="who-tags">{{ accel_badge(a) }}{{ extra }}{% if ch.character_id == main_id %}<span class="pill small main-pill wb">main<i class="wb-tip">Your main: the character this app treats as you</i></span>{% endif %}{% if ch.is_admin %}<span class="pill ok small wb">admin<i class="wb-tip">Can sign in to this app</i></span>{% endif %}{% if ch.character_id in alpha_ids %}<span class="pill warn small wb">alpha<i class="wb-tip">Alpha clone: skills above its cap are inactive</i></span>{% endif %}</span>
+  <span class="who-tags">{{ accel_badge(a) }}{{ extra }}{% if ch.character_id == main_id %}<span class="pill small main-pill" data-tip="Your main: the character this app treats as you">main</span>{% endif %}{% if ch.is_admin %}<span class="pill ok small" data-tip="Can sign in to this app">admin</span>{% endif %}{% if ch.character_id in alpha_ids %}<span class="pill warn small" data-tip="Alpha clone: skills above its cap are inactive">alpha</span>{% endif %}</span>
   {%- endif -%}
 {%- endmacro %}
 {% macro who(ch) -%}
@@ -226,7 +226,7 @@
   {% for ch in shown %}{% set r = implants[ch.character_id] %}
     <tr class="{{ 'full-set' if r.full_set }} char-row" data-card="{{ ch.character_id }}" data-empty="{{ '0' if r.implants else '1' }}">
       <td data-v="{{ ch.name }}" class="who-cell"><div class="who"><img src="/img/characters/{{ ch.character_id }}/portrait?size=32" width="24" height="24" style="border-radius:50%;vertical-align:middle" alt="" class="{{ 'accel-glow' if accel.get(ch.character_id) }}">
-        <div class="who-txt"><span class="who-name" data-tip="{{ ch.name }}">{{ ch.name }}</span>{{ badges(ch, ('<span class="pill small set-pill wb">+5 set<i class="wb-tip">All five attribute implants at +5</i></span>' | safe) if r.full_set else '') }}</div></div></td>
+        <div class="who-txt"><span class="who-name" data-tip="{{ ch.name }}">{{ ch.name }}</span>{{ badges(ch, ('<span class="pill small set-pill" data-tip="All five attribute implants at +5">+5 set</span>' | safe) if r.full_set else '') }}</div></div></td>
       <td class="small" data-v="{{ r.sort_key }}">
         {% if not r.has_implants_scope %}<a class="pill warn" href="/auth/login?profile={{ 'industry' if ch.link_role == 'director' else 'personal' }}&clones=1" data-tip="Link this character again to grant the implants scope (tick the scopes on your EVE app first, see above)">re-link to see implants</a>
         {% elif not ch.track_skills %}<span class="muted">Skills tracking is off</span>
@@ -261,7 +261,7 @@
                   <span class="muted">{{ jc.implants | join(', ') if jc.implants else 'no implants' }}</span></span>{% endfor %}
               </span></span>
           {% else %}<span class="muted">No jump clones</span>{% endif %}
-          {% if r.can_jump %}<span class="pill ok small wb jump-badge jump-ico">⇄<i class="wb-tip">Jump Clone Available</i></span>{% else %}<span class="pill bad small wb jump-badge jump-ico">⇄<i class="wb-tip">Jump Clone Not Available · next jump {{ (r.jump_ready | delta) }} · {{ r.jump_ready | dt }}</i></span>{% endif %}
+          {% if r.can_jump %}<span class="pill ok small jump-badge jump-ico" data-tip="Jump Clone Available">⇄</span>{% else %}<span class="pill bad small jump-badge jump-ico" data-tip="Jump Clone Not Available · next jump {{ (r.jump_ready | delta) }} · {{ r.jump_ready | dt }}">⇄</span>{% endif %}
         {% else %}<span class="muted">{{ 'Syncing…' if ch.track_skills else 'Skills tracking is off' }}</span>{% endif %}
       </td>
     </tr>
