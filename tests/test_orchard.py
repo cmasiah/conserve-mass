@@ -567,7 +567,7 @@ def test_a_new_member_gets_the_getting_started_tour_once(portal, db, monkeypatch
     assert all(k in page for k in ('id="or-to"', 'id="or-order"', 'id="or-cart-open"', 'id="or-drawer"', 'id="or-cart-close"'))
     assert 'id="or-tour-open"' in page and "/static/orchard/tour.js" in page
     assert cfg["steps"][1]["at"] == ["#or-q", ".or-only"]                          # two things lit in one step
-    assert cfg["steps"][0]["text"].endswith(("available for you.", "the amount in stock."))
+    assert cfg["steps"][0]["text"] in ("Everything the corp has available.", "Everything the corp has available, and how many are in stock.")
     assert portal.post("/tour/done", json={"csrf": "nope", "tour": "shop"}).status_code == 403 and not orchard.toured(db, 555)
     assert portal.post("/tour/done", json={"csrf": cfg["csrf"], "tour": "shop"}).json() == {"ok": True}
     db.expire_all()

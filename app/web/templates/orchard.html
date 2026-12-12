@@ -70,11 +70,11 @@
 <script src="/static/orchard/orchard.js?v={{ ASSET_V }}" defer></script>
 {% from "partials/orchard_tour.html" import orchard_tour with context %}
 {{ orchard_tour("shop", tour, csrf, [
-  {"at": ["#or-list"], "title": "Browse the catalog", "text": "Everything the corp has available for you" ~ (", and the amount in stock." if stock else ".")},
-  {"at": ["#or-q", ".or-only"], "title": "Find it fast", "text": "Search by name. Tick Available only to hide what can’t be ordered right now."},
-  {"at": ["#or-bulk-open"], "title": "Got a list?", "text": "Bulk request: paste names and runs, and the cart fills itself."},
-  {"at": [".or-th-runs .or-switch", "#or-list tbody tr:not([hidden]) .or-runs"], "title": "Max Run, or your own number", "text": "On: every blueprint is set to a full copy. Off: type the runs you want on each row."},
+  {"at": ["#or-list"], "title": "Browse the catalog", "text": "Everything the corp has available" ~ (", and how many are in stock." if stock else ".")},
+  {"at": ["#or-q", ".or-only"], "title": "Find it fast", "text": "Search by name. Tick Available only to hide what can’t be ordered."},
+  {"at": ["#or-bulk-open"], "title": "Got a list?", "text": "Paste names and runs into Bulk request to fill the cart."},
+  {"at": [".or-th-runs .or-switch", "#or-list tbody tr:not([hidden]) .or-runs"], "title": "Max Run", "text": "On, each blueprint is set to a full copy. Off, you type the runs you want."},
   {"at": ["#or-list tbody tr:not([hidden]) .or-add", "#or-cart-open"], "title": "Add to your cart", "text": "Add what you need, then open the cart."},
   {"at": ["#or-to", "#or-order"], "open": "#or-cart-open", "shown": "#or-drawer", "close": "#or-cart-close", "title": "Send your order",
-   "text": "Ordering for an alt corp? Type its exact name in Contract to. Leave it empty and the contract comes to you. Then press Order now."}]) }}
+   "text": "For an alt corp, type its exact name in Contract to. Leave it empty to receive the contract yourself. Then press Order now."}]) }}
 {% endblock %}
