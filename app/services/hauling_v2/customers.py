@@ -6,7 +6,7 @@ customer gets (trust, price tier, discount, tolerance, quote block).
 - Characters and corporations can be linked into one customer group. A corporation in a
   group stands for itself and for its members' own contracts (an alt corp), so link alt
   corps, not a whole large corp.
-- Price tier: a group's own when set; otherwise Cherry Defence Systems members get 'cherry',
+- Price tier: a group's own when set; otherwise Cherry Defence Shipyards members get 'cherry',
   alliance members 'initiative', everyone else 'outside'.
 - A quote block replaces the quote with a message. It is set on a group or on a Discord
   account, and applies to quotes only.
@@ -31,7 +31,7 @@ SCOPE_KEY = "hv2:served_scope"             # who is quoted: "alliance" (the defa
 CHERRY_KEY = "hv2:cherry_corps"            # corporation names (or ids) that get the hub prices
 CORP_ALLIANCE_KEY = "hv2:corp_alliance"    # {corporation id: alliance id, 0 = none}, from ESI
 BLOCK_MESSAGE_KEY = "hv2:block_message"
-DEFAULT_CHERRY = ["Cherry Defence Systems"]
+DEFAULT_CHERRY = ["Cherry Defence Shipyards"]
 DEFAULT_BLOCK_MESSAGE = "Quotes aren't available for this account."
 REPLIES_KEY = "hv2:bot_replies"            # {which: text}: the bot's wording when it gives no quote
 REPLY_LABELS = (("unlinked", "Not logged in yet"), ("outside", "Not in an alliance served"), ("closed", "Quotes closed to others"),

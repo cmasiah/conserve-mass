@@ -237,7 +237,7 @@ def test_map_lists_take_one_system_at_a_time_and_bot_replies_are_set_on_setup(cl
     client.post("/hauling-v2/setup/system", data={**T, "which": "tether", "system_id": 3, "on": 0})
     db.expire_all()
     assert 6 not in jump.jammed(db) and marked_systems(db, TETHER_KEY) == {2}
-    client.post("/hauling-v2/setup/served", data={**T, "alliances": "99000001, 99000002", "cherry": "Cherry Defence Systems, Pit Crew"})
+    client.post("/hauling-v2/setup/served", data={**T, "alliances": "99000001, 99000002", "cherry": "Cherry Defence Shipyards, Pit Crew"})
     db.expire_all()
     assert customers.our_alliances(db) == {99000001, 99000002} and customers.is_cherry(db, None, "pit crew")
     # what the bot says instead of a quote
@@ -364,3 +364,16 @@ def test_an_alt_corp_request_is_approved_or_denied_on_setup(client, center):  # 
     assert group is not None and group.trusted and customers.group_of(db, "character", 9001).id == group.id
     assert customers.group_of(db, "corporation", 7002) is None and not alt_links.pending(db)
     assert "Alt Holdings" in client.get("/hauling-v2/setup").text                                    # now a customer's member
+
+
+def test_orders_are_opened_slowed_or_paused_on_setup(client, center):  # noqa: F811
+    db, _job = center
+    from app.services.hauling_v2 import status_board
+    page = client.get("/hauling-v2/setup").text
+    assert 'action="/hauling-v2/setup/orders"' in page and '<option value="open" selected>' in page
+    assert client.post("/hauling-v2/setup/orders", data={"state": "paused"}).status_code in (400, 403)
+    client.post("/hauling-v2/setup/orders", data={**T, "state": "paused", "note": "On holiday.", "back": "2026-12-28"})
+    db.expire_all()
+    assert status_board.orders(db) == {"state": "paused", "note": "On holiday.", "back": "2026-12-28"}
+    page = client.get("/hauling-v2/setup").text
+    assert '<option value="paused" selected>' in page and 'value="On holiday."' in page and 'value="2026-12-28"' in page

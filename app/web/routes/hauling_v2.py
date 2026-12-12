@@ -642,6 +642,28 @@ def login_switch(request: Request, csrf: str = Form(""), on: int = Form(0), db: 
     return _setup("discord")
 
 
+_status_tasks: set = set()
+
+
+@router.post("/setup/orders")
+async def orders_switch(request: Request, csrf: str = Form(""), state: str = Form("open"), note: str = Form(""),
+                        back: str = Form(""), db: Session = Depends(get_db)):
+    """Open, Slow or Paused (no quotes: holidays), with a note and a back-on date. The bot's
+    refusals and the service-status channel follow at once."""
+    import asyncio
+
+    from app.services.hauling_v2 import status_board
+    require_csrf(request, csrf)
+    new = status_board.set_orders(db, state, note, back)
+    db.commit()
+    task = asyncio.get_running_loop().create_task(status_board.sync())     # the channel, without waiting on Discord
+    _status_tasks.add(task)
+    task.add_done_callback(_status_tasks.discard)
+    flash(request, {"open": "Orders are open.", "slow": "Orders are open, marked slow.",
+                    "paused": "Orders are paused: nobody but you is quoted."}[new["state"]])
+    return _setup("discord")
+
+
 @router.post("/setup/alt/{rid}")
 def alt_request(request: Request, rid: int, csrf: str = Form(""), ok: int = Form(0), db: Session = Depends(get_db)):
     """Approve (link the alt corporation to the main's customer and trust it) or deny a /link request."""

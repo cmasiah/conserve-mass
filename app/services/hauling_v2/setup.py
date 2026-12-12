@@ -251,6 +251,7 @@ def lists(db: Session) -> dict:
             "alliances": ", ".join(str(a) for a in sorted(customers._json(db, customers.ALLIANCES_KEY, []) or [])),
             "serving": sorted(customers.our_alliances(db)),
             "corps_only": customers.corps_only(db),
+            "orders": __import__("app.services.hauling_v2.status_board", fromlist=["orders"]).orders(db),
             "alt_requests": __import__("app.services.hauling_v2.alt_links", fromlist=["pending"]).pending(db),
             "cherry": ", ".join(customers._json(db, customers.CHERRY_KEY, None) or customers.DEFAULT_CHERRY),
             "block_message": customers.default_block_message(db),

@@ -102,6 +102,10 @@ def may_ask(db: Session, discord_user_id: int, *, is_owner: bool, public: bool, 
         return None
     if not public:
         return Answer(CLOSED, customers.reply(db, "closed"))
+    from app.services.hauling_v2 import status_board
+    away = status_board.paused_reply(db)
+    if away:                                            # orders paused on Setup (e.g. on holiday)
+        return Answer(CLOSED, away)
     user = db.get(HaulDiscordUser, discord_user_id)
     if user is None or not user.character_id:
         from app.services.hauling_v2 import linking

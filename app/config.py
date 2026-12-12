@@ -56,6 +56,9 @@ class Settings(BaseSettings):
     discord_guild_id: int | None = None
     discord_pilot_role_id: int | None = None
     discord_cherry_role_id: int | None = None
+    # The channel the bot keeps the service-status message in (and posts Fountain incursions to).
+    # The bot's role needs View Channel, Send Messages and Embed Links there.
+    discord_status_channel_id: int | None = None
     discord_freight_public: bool = False     # let anyone, not just the owner, use /freight and /freight_bulk
     # Hauling v2 linking: customers prove their EVE character to the bot on a public page.
     # A second EVE application with NO scopes, and the public address that page is reached at
@@ -82,7 +85,7 @@ class Settings(BaseSettings):
     assets_poll_minutes: int = 60
 
     @field_validator("corporation_id", "discord_owner_user_id", "discord_guild_id", "discord_pilot_role_id",
-                     "discord_cherry_role_id", mode="before")
+                     "discord_cherry_role_id", "discord_status_channel_id", mode="before")
     @classmethod
     def _blank_to_none(cls, v):
         if v is None or (isinstance(v, str) and not v.strip().strip('"\'')):
