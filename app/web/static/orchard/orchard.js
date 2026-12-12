@@ -14,27 +14,33 @@
   // Max Run (per character, off by default): on, the boxes round up to whole copies and step a copy
   // at a time; off, people ask for exactly the runs they want (17, 22, 125) and the order says so.
   let maxRun = false;
-  const roundUp = (n, step, exact) => {
+  // full: an item whose copies are single runs, except a Max Run order, which is whole full-size copies.
+  const roundUp = (n, step, exact, full) => {
     n = Math.max(1, Math.min(parseInt(String(n).replace(/[^\d]/g, ''), 10) || 1, 100000));
     if (!maxRun) return n;
+    if (full) return Math.ceil(n / full) * full;
     return (exact && n < exact) ? n : Math.ceil(n / step) * step;
   };
-  const copies = (runs, step, exact) => (exact && runs < exact) ? 1 : Math.max(1, Math.ceil(runs / step));   // stock is in copies
-  const meta = r => ({ step: +r.dataset.step || 1, exact: +r.dataset.exact || 0 });
+  const copies = (runs, step, exact, full) => (exact && runs < exact) ? 1
+    : full ? Math.max(1, Math.floor(runs / full) + Math.ceil((runs % full) / step))
+    : Math.max(1, Math.ceil(runs / step));   // stock is in copies
+  const meta = r => ({ step: +r.dataset.step || 1, exact: +r.dataset.exact || 0, full: +r.dataset.full || 0 });
 
   // ---- runs boxes: arrows and the wheel move one copy at a time; typing rounds up when you leave the box
   function setRuns(input, r, n) {
-    const m = meta(r), v = roundUp(n, m.step, m.exact);
+    const m = meta(r), v = roundUp(n, m.step, m.exact, m.full);
     if (String(v) !== input.value.replace(/,/g, '')) { input.classList.remove('rounded'); void input.offsetWidth; input.classList.add('rounded'); }
     input.value = v;
     const note = input.closest('td, li') && input.closest('td, li').querySelector('.or-bpc');
-    if (note) note.textContent = maxRun || m.step <= 1 ? copies(v, m.step, m.exact) + ' BPC' + (m.step > 1 ? ' · ' + m.step + ' runs each' : '')
+    if (note) note.textContent = m.full ? (v % m.full === 0 ? v / m.full + ' BPC · ' + m.full + ' runs each' : copies(v, m.step, m.exact, m.full) + ' BPC')
+                                 : maxRun || m.step <= 1 ? copies(v, m.step, m.exact) + ' BPC' + (m.step > 1 ? ' · ' + m.step + ' runs each' : '')
                                                        : v + ' run' + (v === 1 ? '' : 's') + ' asked · copies hold ' + m.step;
     return v;
   }
   function nudge(input, r, dir) {
     const m = meta(r), cur = parseInt(input.value.replace(/[^\d]/g, ''), 10) || 0;
     if (!maxRun) return setRuns(input, r, Math.max(1, cur + dir));
+    if (m.full) return setRuns(input, r, dir > 0 ? Math.floor(cur / m.full) * m.full + m.full : Math.max(m.full, Math.ceil(cur / m.full) * m.full - m.full));
     let v;
     if (dir > 0) v = (m.exact && cur < m.exact - 1) ? cur + 1 : (m.exact && cur < m.exact) ? m.step : Math.floor(cur / m.step) * m.step + m.step;
     else if (m.exact && cur <= m.step) v = cur >= m.exact ? m.exact - 1 : cur - 1;       // under a copy: one at a time
@@ -62,7 +68,7 @@
   avail.checked = !!prefs.avail;
   function setMax(on) {
     maxRun = !!on; maxBox.checked = maxRun;
-    rows.forEach(r => { const i = r.querySelector('.or-runs input'); if (i) setRuns(i, r, maxRun ? meta(r).step : 1); });
+    rows.forEach(r => { const i = r.querySelector('.or-runs input'); if (i) setRuns(i, r, maxRun ? (meta(r).full || meta(r).step) : 1); });
   }
   setMax(prefs.max);
   maxBox.addEventListener('change', () => { keep('max', maxBox.checked); setMax(maxBox.checked); paint(); });
@@ -110,7 +116,7 @@
   function add(id, runs) {
     const r = byId.get(String(id)); if (!r || r.dataset.ok !== '1') return;
     const m = meta(r);
-    cart[id] = roundUp((cart[id] || 0) + runs, m.step, m.exact);
+    cart[id] = roundUp((cart[id] || 0) + runs, m.step, m.exact, m.full);
     save(); paint();
     const b = $('or-cart-open'); b.classList.remove('bump'); void b.offsetWidth; b.classList.add('bump');
   }
@@ -120,7 +126,7 @@
     for (const id of Object.keys(cart)) {
       const r = byId.get(id);
       if (!r || r.dataset.ok !== '1') { delete cart[id]; continue; }       // gone or unavailable since
-      const mm = meta(r), k = copies(cart[id], mm.step, mm.exact);
+      const mm = meta(r), k = copies(cart[id], mm.step, mm.exact, mm.full);
       n++; total += cart[id]; bpcs += k;
       const li = document.createElement('li');
       const img = document.createElement('img'); img.src = r.querySelector('img').src; img.alt = '';

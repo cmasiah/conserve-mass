@@ -609,3 +609,29 @@ def test_an_officer_gets_the_stock_tour_once_on_their_first_visit(portal, db, mo
     db.expire_all()
     assert orchard.toured(db, 555, "stock") and not orchard.toured(db, 555)
     assert _tour(portal.get("/stock").text)["auto"] is False and _tour(portal.get("/").text)["auto"] is True
+
+
+def test_a_max_exception_sells_single_runs_and_whole_copies_on_max_run(portal, db, monkeypatch):
+    """'Capital Core Temperature = 1, max 40': every row starts at 1 and steps by 1, each run is a
+    1-run copy off the stock; a Max Run order (40) is one whole 40-run copy."""
+    import re
+    from app.services import orchard as o
+    o.save_rules(db, "Capital Core Temperature = 1, max 40")
+    db.commit()
+    assert o.rules_text(db) == "Capital Core Temperature = 1, max 40"
+    rls = o.rules(db)
+    assert o.step_of("Capital Core Temperature Regulator", o.MISC, rls, 40) == (1, 0, 40)
+    assert o.step_of("Core Temperature Regulator", o.MISC, rls, 40) == (40, 0, 0)              # only the named one
+    assert [o.copies_of(n, 1, 0, 40) for n in (1, 4, 39, 40, 44, 80)] == [1, 4, 39, 1, 5, 2]
+    assert o.round_up(4, 1, 0, 40) == 4
+    assert o.step_of("Capital Core Temperature Regulator", o.ADV, rls, 40) == (40, 0, 0)      # advanced: the game, always
+    _sign_in(portal, monkeypatch)
+    page = portal.get("/").text
+    row = re.search(r'<tr data-id="9003"[^>]*>', page).group(0)
+    assert 'data-step="1"' in row and 'data-full="40"' in row
+    csrf = re.search(r'data-csrf="([^"]+)"', page).group(1)
+    assert portal.post("/order", json={"csrf": csrf, "lines": [{"id": 9003, "runs": 4}]}).status_code == 200
+    assert portal.post("/order", json={"csrf": csrf, "lines": [{"id": 9003, "runs": 40}]}).status_code == 200
+    db.expire_all()
+    got = sorted((ln.runs, ln.copies) for od in o.orders_of(db, 555, 5) for ln in od.lines)
+    assert got == [(4, 4), (40, 1)]

@@ -35,7 +35,9 @@ PRESET_STEP = {HULL: 1, STRUCT: 1, CAPS: 40, ADV: 40, MISC: 1}
 # Copy sizes come from the game: each blueprint's own runs per copy, read from the static data.
 # The rules box is only for exceptions (copies you deliberately make smaller), so it starts empty.
 DEFAULT_RULES = ""
-_RULE = re.compile(r"^\s*(.+?)\s*=\s*(\d+)\s*(?:,\s*exact\s+under\s+(\d+))?\s*$", re.I)
+# "words = runs per copy[, exact under N][, max N]". max N: copies are single runs, except a
+# Max Run order, which is whole N-run copies (4 asked = four 1-run copies; 40 = one 40-run copy).
+_RULE = re.compile(r"^\s*(.+?)\s*=\s*(\d+)\s*(?:,\s*exact\s+under\s+(\d+))?\s*(?:,\s*max\s+(\d+))?\s*$", re.I)
 
 
 class OrchardError(Exception):
@@ -53,40 +55,44 @@ def save_rules(db: Session, text: str) -> None:
     cherry._put(db, RULES_KEY, "\n".join(lines) if lines else None)
 
 
-def rules(db: Session) -> list[tuple[str, int, int]]:
-    """[(keyword, step, exact_under)] in order; the first keyword found in a name decides."""
+def rules(db: Session) -> list[tuple[str, int, int, int]]:
+    """[(keyword, step, exact_under, full)] in order; the first keyword found in a name decides."""
     out = []
     for ln in rules_text(db).splitlines():
         m = _RULE.match(ln)
         if m and int(m.group(2)) > 0:
-            out.append((m.group(1).lower(), int(m.group(2)), int(m.group(3) or 0)))
+            out.append((m.group(1).lower(), int(m.group(2)), int(m.group(3) or 0), int(m.group(4) or 0)))
     return out
 
 
-def step_of(name: str, preset: str, rls: list[tuple[str, int, int]], game: int = 0) -> tuple[int, int]:
-    """(copy size in runs, exact-under) for an item. Hulls and structures are single runs. An
+def step_of(name: str, preset: str, rls: list[tuple[str, int, int, int]], game: int = 0) -> tuple[int, int, int]:
+    """(copy size in runs, exact-under, full) for an item; full is a Max Run copy's size when an
+    exception says "max N", else 0. Hulls and structures are single runs. An
     exception written on Orchard Users wins (never for advanced components: one word there
     would set ten products); otherwise it is `game`, the blueprint's own runs per copy; the
     group's usual size only when the game data has nothing."""
     if preset in (HULL, STRUCT):
-        return 1, 0
+        return 1, 0, 0
     if preset != ADV:
         low = name.lower()
-        for word, step, exact in rls:
+        for word, step, exact, full in rls:
             if word in low:
-                return step, exact
-    return (int(game), 0) if game and game > 0 else (PRESET_STEP.get(preset, 1), 0)
+                return step, exact, (full if full > step else 0)
+    return (int(game), 0, 0) if game and game > 0 else (PRESET_STEP.get(preset, 1), 0, 0)
 
 
-def copies_of(runs: int, step: int, exact_under: int = 0) -> int:
+def copies_of(runs: int, step: int, exact_under: int = 0, full: int = 0) -> int:
     """How many blueprint copies that many runs is (stock is counted in copies, each good for
-    `step` runs). An exact small ask is one short copy."""
+    `step` runs). An exact small ask is one short copy. With `full`, whole full-size copies
+    first and the rest as `step`-run copies: 4 = 4, 40 = 1, 44 = 5."""
     if exact_under and runs < exact_under:
         return 1
+    if full:
+        return max(1, runs // full + int(math.ceil((runs % full) / step)))
     return max(1, int(math.ceil(runs / step)))
 
 
-def round_up(n: int, step: int, exact_under: int = 0) -> int:
+def round_up(n: int, step: int, exact_under: int = 0, full: int = 0) -> int:  # noqa: ARG001 (full: same shape as step_of)
     """Whole copies, never fewer runs than asked."""
     n = max(1, min(int(n), MAX_RUNS))
     if exact_under and n < exact_under:
@@ -308,7 +314,7 @@ def catalog(db: Session, shop: bool = False) -> list[dict]:
     cap = dict(db.execute(select(SdeBlueprint.blueprint_type_id, SdeBlueprint.max_runs)
                           .where(SdeBlueprint.blueprint_type_id.in_(sized))).all()) if sized else {}
     for it in out:
-        it["step"], it["exact"] = step_of(it["name"], it["preset"], rls, cap.get(it["id"]) or 0)
+        it["step"], it["exact"], it["full"] = step_of(it["name"], it["preset"], rls, cap.get(it["id"]) or 0)
     if shop:
         out.sort(key=lambda it: not it["available"])           # stable: the list's own order within each half
     return out
@@ -341,7 +347,7 @@ def parse_bulk(db: Session, text: str) -> tuple[list[dict], list[str]]:
         it = items[i]
         runs = round_up(n, it["step"], it["exact"])
         lines.append({"id": i, "name": it["name"], "asked": n, "available": it["available"], "runs": runs,
-                      "copies": copies_of(runs, it["step"], it["exact"])})
+                      "copies": copies_of(runs, it["step"], it["exact"], it["full"])})
     return lines, unknown
 
 
@@ -376,7 +382,7 @@ def place_order(db: Session, member: OrchardMember, wanted: list[dict], note: st
         it = items[t]
         runs = round_up(n, it["step"], it["exact"])
         order.lines.append(OrchardOrderLine(type_id=t, name=it["name"], asked=n, runs=runs,
-                                            copies=copies_of(runs, it["step"], it["exact"])))
+                                            copies=copies_of(runs, it["step"], it["exact"], it["full"])))
     db.add(order)
     db.flush()
     _notify(db, order)
