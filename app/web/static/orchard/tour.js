@@ -2,7 +2,8 @@
 // for every page: the page says what to show in <script type="application/json" id="or-tour-data">
 // {"tour": name, "auto": first visit?, "csrf": token, "steps": [{"at": [selectors], "title", "text"}]}.
 // Each step lights up the things its selectors find ("a >> b" lights everything from a to b
-// as one) and says what they are for. Skip (the button, Esc, or a click on the dimmed page)
+// as one) and says what they are for. A step can open something first: {"open": selector to
+// click, "shown": what must be visible, "close": selector to click when the step is left}. Skip (the button, Esc, or a click on the dimmed page)
 // ends it; finishing or skipping is remembered with the member's account, per tour, so each
 // shows once per person. "Getting started" in the top bar plays it again.
 (() => {
@@ -12,11 +13,19 @@
   try { cfg = JSON.parse(src.textContent); } catch (e) { return; }
   const STEPS = cfg.steps || [];
   if (!STEPS.length) return;
-  let layer = null, at = 0, told = false;
+  let layer = null, at = 0, told = false, opened = null;
   const svgNS = 'http://www.w3.org/2000/svg';
 
+  // Whatever the step opened (the cart) is closed again when the tour moves on or ends.
+  function shut() {
+    if (!opened) return;
+    const b = document.querySelector(opened);
+    opened = null;
+    if (b) b.click();
+  }
   function done() {
     if (!layer) return;
+    shut();
     layer.remove(); layer = null;
     removeEventListener('resize', place); removeEventListener('scroll', place, true);
     document.removeEventListener('keydown', onKey, true);
@@ -78,8 +87,13 @@
 
   function go(n) {
     if (n >= STEPS.length) return done();
+    shut();
     at = Math.max(0, n);
     const s = STEPS[at], card = layer.querySelector('.or-tour-card');
+    if (s.open && !seen(document.querySelector(s.shown))) {
+      const b = document.querySelector(s.open);
+      if (b) { b.click(); opened = s.close || null; setTimeout(place, 60); setTimeout(place, 400); }   // again once it has slid in
+    }
     card.querySelector('h3').textContent = s.title;
     card.querySelector('p').textContent = s.text;
     card.querySelector('.or-tour-n').textContent = (at + 1) + ' of ' + STEPS.length;

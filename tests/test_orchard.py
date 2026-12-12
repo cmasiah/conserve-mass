@@ -561,7 +561,10 @@ def test_a_new_member_gets_the_getting_started_tour_once(portal, db, monkeypatch
     _sign_in(portal, monkeypatch)
     page = portal.get("/").text
     cfg = _tour(page)
-    assert cfg["tour"] == "shop" and cfg["auto"] is True and len(cfg["steps"]) == 5
+    assert cfg["tour"] == "shop" and cfg["auto"] is True and len(cfg["steps"]) == 6
+    last = cfg["steps"][-1]                                                        # the cart opens itself for the last step
+    assert last["at"] == ["#or-to", "#or-order"] and (last["open"], last["shown"], last["close"]) == ("#or-cart-open", "#or-drawer", "#or-cart-close")
+    assert all(k in page for k in ('id="or-to"', 'id="or-order"', 'id="or-cart-open"', 'id="or-drawer"', 'id="or-cart-close"'))
     assert 'id="or-tour-open"' in page and "/static/orchard/tour.js" in page
     assert cfg["steps"][1]["at"] == ["#or-q", ".or-only"]                          # two things lit in one step
     assert cfg["steps"][0]["text"].endswith(("available for you.", "the amount in stock."))
