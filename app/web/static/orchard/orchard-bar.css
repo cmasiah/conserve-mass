@@ -77,7 +77,7 @@
 .or-top .or-help .or-btn { position: absolute; top: 0; right: 0; z-index: 1; display: flex; align-items: center; justify-content: flex-end;
   width: 34px; height: 34px; padding: 0; overflow: hidden; white-space: nowrap; background: #0e1114; transition: width .22s ease, border-color .15s, color .15s; }
 .or-help .or-btn i { flex: none; display: grid; place-items: center; width: 32px; height: 32px; }
-.or-help-l { opacity: 0; padding-left: .8rem; transition: opacity .12s; }
+.or-help-l { max-width: 0; overflow: hidden; opacity: 0; padding-left: 0; transition: opacity .12s; }
 .or-top .or-help .or-btn:hover, .or-top .or-help .or-btn:focus-visible { width: var(--or-help-w); }
-.or-help .or-btn:hover .or-help-l, .or-help .or-btn:focus-visible .or-help-l { opacity: 1; transition-delay: .08s; }
+.or-help .or-btn:hover .or-help-l, .or-help .or-btn:focus-visible .or-help-l { max-width: 140px; padding-left: .8rem; opacity: 1; transition-delay: .08s; }
 @media (prefers-reduced-motion: reduce) { .or-top .or-help .or-btn, .or-help-l { transition: none; } }
