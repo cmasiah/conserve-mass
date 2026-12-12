@@ -912,15 +912,15 @@ def test_someone_who_only_ever_quotes_is_flagged_and_can_be_blocked_randomized_o
     found = qi.rows(db, 30)
     (p,) = [x for x in qi.by_customer(db, found) if x["discord_user_id"] == MEMBER]
     assert p["flagged"] and p["lost"] == qi.FLAG_DECIDED and p["won"] == 0 and qi.totals(found, [p])["flagged"] == 1
-    page = client.get("/hauling-v2/quotes").text
-    assert "FLAGGED" in page and "A → C-N4OD" in page and 'action="/hauling-v2/quotes/block"' in page and ">Quotes</a>" in page
-    client.post("/hauling-v2/quotes/block", data={**T, "discord_user_id": MEMBER, "blocked": 1})
-    client.post("/hauling-v2/quotes/markup", data={**T, "discord_user_id": MEMBER, "markup": "10-30"})
-    client.post("/hauling-v2/quotes/discount", data={**T, "character_id": 9001, "discount": "7.5"})
+    page = client.get("/hauling-v2/win-loss").text
+    assert "FLAGGED" in page and "A → C-N4OD" in page and 'action="/hauling-v2/win-loss/block"' in page and ">Win / Loss</a>" in page
+    client.post("/hauling-v2/win-loss/block", data={**T, "discord_user_id": MEMBER, "blocked": 1})
+    client.post("/hauling-v2/win-loss/markup", data={**T, "discord_user_id": MEMBER, "markup": "10-30"})
+    client.post("/hauling-v2/win-loss/discount", data={**T, "character_id": 9001, "discount": "7.5"})
     db.expire_all()
     u = db.get(HaulDiscordUser, MEMBER)
     assert u.quotes_blocked and (u.markup_min, u.markup_max) == (0.1, 0.3)
     assert customers.group_of(db, "character", 9001, 5001).discount == 0.075
-    assert client.post("/hauling-v2/quotes/discount", data={**T, "character_id": 9001, "discount": "95"}).status_code == 200
+    assert client.post("/hauling-v2/win-loss/discount", data={**T, "character_id": 9001, "discount": "95"}).status_code == 200
     db.expire_all()
     assert customers.group_of(db, "character", 9001, 5001).discount == 0.075                # refused: over 90
