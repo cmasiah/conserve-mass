@@ -21,7 +21,7 @@
       {% if stock %}<th class="num" data-sort="stock">Stock</th>{% endif %}<th class="or-th-runs" colspan="2"><span class="or-th-lbl">Runs</span><label class="or-switch"><input type="checkbox" id="or-max" role="switch"><i aria-hidden="true"></i> Max Run</label></th></tr></thead>
     <tbody>
     {% for it in items %}
-      <tr data-id="{{ it.id }}" data-name="{{ it.name }}" data-preset="{{ it.preset }}" data-cat="{{ it.category }}" data-step="{{ it.step }}" data-exact="{{ it.exact }}" data-ok="{{ 1 if it.available else 0 }}" data-stock="{{ it.stock if stock else 0 }}">
+      <tr data-id="{{ it.id }}" data-name="{{ it.name }}" data-preset="{{ it.preset }}" data-cat="{{ it.category }}" data-step="{{ it.step }}" data-exact="{{ it.exact }}" data-full="{{ it.full }}" data-ok="{{ 1 if it.available else 0 }}" data-stock="{{ it.stock if stock else 0 }}">
         <td class="ic"><img src="/img/types/{{ it.icon }}/{{ it.variant }}?size=64" alt="" width="40" height="40" loading="lazy" decoding="async"></td>
         <td class="nm">{{ it.name }}</td>
         <td class="ct">{{ it.category }}</td>
