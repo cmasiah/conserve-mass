@@ -553,6 +553,15 @@ def can(db: Session, m: OrchardMember, what: str) -> bool:
 
 
 CORP_KEY = "orchard:corp"              # {"id", "name"}: the corporation whose members may sign in
+CLOSED_KEY = "orchard:closed"          # true: the corp mates' page shows "Closed" to everyone
+
+
+def closed(db: Session) -> bool:
+    return bool(cherry._get(db, CLOSED_KEY, False))
+
+
+def set_closed(db: Session, on: bool) -> None:
+    cherry._put(db, CLOSED_KEY, bool(on))
 
 
 def corp(db: Session) -> tuple[int | None, str]:

@@ -1,0 +1,12 @@
+{#- The Cherry Orchard tab row, the same on every view (Overview, Requests, Containers, Orchard
+    Users). Whatever the caller puts inside lands on the right. Never hand-build this row. -#}
+{% macro cherry_tabs(tab, n_requests, n_boxes, n_users, home="/cherry") %}
+<div class="ch-bar-top">
+  <a href="{{ home }}" class="ore-preset {{ 'active' if tab == 'overview' }}">Overview</a>
+  <a href="/cherry?tab=requests" class="ore-preset {{ 'active' if tab == 'requests' }}">Requests{% if n_requests %}<span class="ch-n">{{ n_requests }}</span>{% endif %}</a>
+  <a href="/cherry?tab=containers" class="ore-preset {{ 'active' if tab == 'containers' }}">Containers<span class="ch-n">{{ n_boxes }}</span></a>
+  <a href="/cherry?tab=users" class="ore-preset {{ 'active' if tab == 'users' }}">Orchard Users<span class="ch-n">{{ n_users | default(0) }}</span></a>
+  <span class="spacer"></span>
+  {{ caller() }}
+</div>
+{% endmacro %}

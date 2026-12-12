@@ -3,15 +3,7 @@
 {% block body_class %}or-login{% endblock %}
 {% block body %}
 <main class="or-gate">
-  <div class="or-bomb" role="img" aria-label="Cherry Defence Shipyards">
-    <img class="or-ring" src="/static/orchard/logo-ring.png?v={{ ASSET_V }}" alt="" width="900" height="450">
-    <div class="or-breath">
-      <img src="/static/orchard/logo-bomb.png?v={{ ASSET_V }}" alt="" width="900" height="450">
-      <div class="or-fuse" id="or-fuse"><img src="/static/orchard/logo-fuse.png" alt="" width="900" height="450"><img class="or-spark" id="or-spark" src="/static/orchard/logo-spark.png" alt="" width="900" height="450"><i class="or-glow" id="or-glow"></i><i class="or-flare" id="or-flare"></i></div>
-      <canvas id="or-sparks" aria-hidden="true"></canvas>
-    </div>
-    <img class="or-word" src="/static/orchard/logo-word.png?v={{ ASSET_V }}" alt="" width="900" height="450">
-  </div>
+  {% include "partials/orchard_bomb.html" %}
   <h1>Cherry Orchard</h1>
   {% if flash %}<p class="or-flash">{{ flash }}</p>{% endif %}
   {% if ready %}<a class="or-sso" href="/auth/start">Log in with EVE Online</a>

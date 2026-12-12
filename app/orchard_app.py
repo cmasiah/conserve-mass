@@ -45,9 +45,24 @@ def shared_static(name: str):
     return FileResponse(path, media_type=kind, headers={"Cache-Control": "public, max-age=86400"})
 
 
+OPEN_WHEN_CLOSED = ("/static/", "/healthz")
+
+
+def _is_closed() -> bool:
+    with session_scope() as db:
+        return svc.closed(db)
+
+
 @app.middleware("http")
 async def _headers(request: Request, call_next):
-    resp = await call_next(request)
+    # Closed on Orchard Users: every page is the Closed page, every action is refused. Sessions
+    # are left alone, so turning it back on puts everyone where they were.
+    if not request.url.path.startswith(OPEN_WHEN_CLOSED) and _is_closed():
+        resp = (templates.TemplateResponse(request, "orchard_closed.html", {}, headers={"Cache-Control": "no-store"})
+                if request.method == "GET" and not request.url.path.startswith("/img/")
+                else JSONResponse({"error": "The Orchard is closed right now."}, status_code=503))
+    else:
+        resp = await call_next(request)
     resp.headers["X-Frame-Options"] = "DENY"
     resp.headers["X-Content-Type-Options"] = "nosniff"
     resp.headers["Referrer-Policy"] = "same-origin"

@@ -611,3 +611,30 @@ def test_orchard_users_tab_holds_the_people_and_the_orchard_settings(db, sde, cl
     client.post("/cherry/settings", data={"csrf": tok, "th_parts_y": "40", "th_parts_o": "20", "th_parts_r": "10", "th_hulls_y": "3", "th_hulls_o": "2", "th_hulls_r": "1"})
     db.expire_all()
     assert orchard.show_stock(db) and "widget = 7" in orchard.rules_text(db)
+
+
+def test_every_cherry_view_has_the_same_tab_row_and_the_orchard_page_card_is_a_switch(db, sde, client, monkeypatch):
+    """Orchard Users draws its tabs from the shared macro (no count on Overview, Requests is
+    there). With the Orchard set up, the Orchard page card is a button that turns it off and on."""
+    from app.config import get_settings
+    from app.services import orchard
+    pat = r'<div class="ch-bar-top">(.*?)<span class="spacer">'
+    tabs = lambda html: re.findall(r'<a href="([^"]+)" class="ore-preset[^"]*">([A-Za-z ]+)', re.search(pat, html, re.S).group(1))   # noqa: E731
+    users, main = client.get("/cherry?tab=users").text, client.get("/cherry").text
+    assert tabs(users) == tabs(main) and [label for _h, label in tabs(users)] == ["Overview", "Requests", "Containers", "Orchard Users"]
+    assert ">Overview</a>" in users
+    assert "Not set up" in users and 'action="/cherry/orchard-open"' not in users              # not set up: nothing to switch
+    s = get_settings()
+    for k in ("orchard_client_id", "orchard_client_secret", "orchard_base_url"):
+        monkeypatch.setattr(s, k, "https://orchard.example.test")
+    page = client.get("/cherry?tab=users").text
+    assert 'action="/cherry/orchard-open"' in page and 'name="open" value="0"' in page and 'k-v ch-pos">On<' in page
+    tok = re.search(r'name="csrf" value="([^"]+)"', page).group(1)
+    assert client.post("/cherry/orchard-open", data={"open": "0"}, follow_redirects=False).status_code in (400, 403)
+    client.post("/cherry/orchard-open", data={"csrf": tok, "open": "0"})
+    db.expire_all()
+    page = client.get("/cherry?tab=users").text
+    assert orchard.closed(db) and 'name="open" value="1"' in page and 'k-v ch-neg">Off<' in page
+    client.post("/cherry/orchard-open", data={"csrf": tok, "open": "1"})
+    db.expire_all()
+    assert not orchard.closed(db)
