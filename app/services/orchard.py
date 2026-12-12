@@ -35,8 +35,8 @@ PRESET_STEP = {HULL: 1, STRUCT: 1, CAPS: 40, ADV: 40, MISC: 1}
 # Copy sizes come from the game: each blueprint's own runs per copy, read from the static data.
 # The rules box is only for exceptions (copies you deliberately make smaller), so it starts empty.
 DEFAULT_RULES = ""
-# "words = runs per copy[, exact under N][, max N]". max N: copies are single runs, except a
-# Max Run order, which is whole N-run copies (4 asked = four 1-run copies; 40 = one 40-run copy).
+# "words = runs per copy[, exact under N][, max N]". max N: the item is sold by single runs up to
+# N, Max Run or not, and N is one whole copy (4 asked = four 1-run copies; 40 = one 40-run copy).
 _RULE = re.compile(r"^\s*(.+?)\s*=\s*(\d+)\s*(?:,\s*exact\s+under\s+(\d+))?\s*(?:,\s*max\s+(\d+))?\s*$", re.I)
 
 

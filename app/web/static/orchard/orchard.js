@@ -14,11 +14,12 @@
   // Max Run (per character, off by default): on, the boxes round up to whole copies and step a copy
   // at a time; off, people ask for exactly the runs they want (17, 22, 125) and the order says so.
   let maxRun = false;
-  // full: an item whose copies are single runs, except a Max Run order, which is whole full-size copies.
+  // full: an item sold in single runs up to a whole copy, Max Run or not: 1, 2 ... 40 by ones, then
+  // whole full-size copies (80, 120). Its copies: whole ones first, the rest 1-run copies.
   const roundUp = (n, step, exact, full) => {
     n = Math.max(1, Math.min(parseInt(String(n).replace(/[^\d]/g, ''), 10) || 1, 100000));
     if (!maxRun) return n;
-    if (full) return Math.ceil(n / full) * full;
+    if (full) return n <= full ? n : Math.ceil(n / full) * full;
     return (exact && n < exact) ? n : Math.ceil(n / step) * step;
   };
   const copies = (runs, step, exact, full) => (exact && runs < exact) ? 1
@@ -40,7 +41,8 @@
   function nudge(input, r, dir) {
     const m = meta(r), cur = parseInt(input.value.replace(/[^\d]/g, ''), 10) || 0;
     if (!maxRun) return setRuns(input, r, Math.max(1, cur + dir));
-    if (m.full) return setRuns(input, r, dir > 0 ? Math.floor(cur / m.full) * m.full + m.full : Math.max(m.full, Math.ceil(cur / m.full) * m.full - m.full));
+    if (m.full) return setRuns(input, r, dir > 0 ? (cur < m.full ? cur + 1 : Math.floor(cur / m.full) * m.full + m.full)
+                                                 : (cur <= m.full ? cur - 1 : Math.ceil(cur / m.full) * m.full - m.full));
     let v;
     if (dir > 0) v = (m.exact && cur < m.exact - 1) ? cur + 1 : (m.exact && cur < m.exact) ? m.step : Math.floor(cur / m.step) * m.step + m.step;
     else if (m.exact && cur <= m.step) v = cur >= m.exact ? m.exact - 1 : cur - 1;       // under a copy: one at a time
@@ -68,7 +70,7 @@
   avail.checked = !!prefs.avail;
   function setMax(on) {
     maxRun = !!on; maxBox.checked = maxRun;
-    rows.forEach(r => { const i = r.querySelector('.or-runs input'); if (i) setRuns(i, r, maxRun ? (meta(r).full || meta(r).step) : 1); });
+    rows.forEach(r => { const i = r.querySelector('.or-runs input'); if (i) setRuns(i, r, maxRun && !meta(r).full ? meta(r).step : 1); });
   }
   setMax(prefs.max);
   maxBox.addEventListener('change', () => { keep('max', maxBox.checked); setMax(maxBox.checked); paint(); });
