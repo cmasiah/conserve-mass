@@ -1,0 +1,21 @@
+{#- A bulk job in the ORE pop-up (Contracts list); the full job page is one click on. -#}
+<div class="ore-pop">
+  <header class="ore-pop-h"><h3>{{ j.title or j.requester }}</h3>
+    <span class="ore-sub">Bulk {{ j.code }} · {{ label }}</span>
+    <button type="button" class="ore-pop-x" data-pop-close aria-label="Close">✕</button></header>
+  <dl class="ore-pop-dl">
+    <dt>From</dt><dd>{{ j.requester }}{% if j.issuer_name and j.issuer_name != j.requester %} <span class="dim">via {{ j.issuer_name }}</span>{% endif %}</dd>
+    <dt>Route</dt><dd>{{ s.places }} pickup{{ 's' if s.places != 1 }} in {{ s.systems }} system{{ 's' if s.systems != 1 }} → {{ s.dest or '?' }}</dd>
+    <dt>Contracts</dt><dd class="num">{{ s.contracts }}{% if s.awaiting %} <span class="dim">· {{ s.awaiting }} to accept</span>{% endif %}</dd>
+    <dt>Volume</dt><dd class="num">{{ s.m3 | m3 }}</dd>
+    <dt>Value</dt><dd class="num">{{ s.value | isk }}</dd>
+    {% set back = s.stage in ('hauled', 'contracted', 'closed') %}
+    <dt>{{ 'Returned' if back else 'Hauled' }}</dt><dd class="num">{{ (100 * (s.returned_pct if back else s.pct)) | round(0) | int }}%</dd>
+    {% if j.earned_isk %}<dt>Earned</dt><dd class="num">{{ j.earned_isk | isk }}</dd>{% endif %}
+    <dt>Last issued</dt><dd>{{ j.last_issued_at | dt }}</dd>
+  </dl>
+  <div class="ore-pop-f">
+    {% if s.stage in ('waiting', 'collecting') %}<a class="ore-preset small" href="/hauling-v2?job={{ j.id }}">Plan</a>{% endif %}
+    <a class="ore-preset small hv-go" href="/contracts/bulk/{{ j.id }}">Open job</a>
+    <button type="button" class="ore-preset small" data-pop-close>Close</button></div>
+</div>

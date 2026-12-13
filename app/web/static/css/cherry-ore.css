@@ -1,4 +1,4 @@
-/* Cherry Orchard: ORE industrial look on top of invention-ore.css. Every rule lives under .ore-hud. */
+/* Cherry Orchard: ORE industrial look on top of ore.css. Every rule lives under .ore-hud. */
 .ore-hud .ch-bar-top { display: flex; flex-wrap: wrap; align-items: center; gap: .6rem; margin-bottom: 1rem; }
 .ore-hud .ch-bar-top .spacer { flex: 1; }
 .ore-hud a.ore-preset { text-decoration: none; display: inline-block; }

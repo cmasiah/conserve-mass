@@ -16,12 +16,10 @@ from app.esi.sso import (
     COURIER_SCOPES, CORP_INDUSTRY_SCOPES, PERSONAL_SCOPES, PROFILE_LABELS,
 )
 from app.models import (
-    Character, Contract, ContractEvent, Corporation, EntityName, Notification,
+    Character, Contract, Corporation, EntityName, Notification,
 )
-from app.models.couriers import WORK_STATUSES
 from app.security import require_csrf, require_user
 from app.services.backup import run_backup
-from app.services.customers import customer_stats
 from app.services import characters as char_svc, corps as corps_svc, home as home_svc, sync_info, updater, version
 from app.services import structures as structures_svc
 from app.services.notifier import enqueue
@@ -53,13 +51,9 @@ BREAKDOWNS = {
 
 
 @router.get("/contracts/{contract_id}")
-def contract_detail(request: Request, contract_id: int, db: Session = Depends(get_db)):
-    c = db.get(Contract, contract_id)
-    if not c:
-        raise HTTPException(404)
-    stats = customer_stats(db, c.issuer_id)
-    return render(request, "contract_detail.html", c=c, stats=stats[0] if stats else None,
-                  now=utcnow())
+def contract_detail(contract_id: int):
+    """Old links (home page, ledger, bookmarks): the Contracts list with this contract's pop-up open."""
+    return RedirectResponse(f"/contracts?open={contract_id}", status_code=303)
 
 
 @router.get("/contracts/{contract_id}/window")
@@ -104,28 +98,14 @@ def contract_window(request: Request, contract_id: int, db: Session = Depends(ge
                       "value": (i.unit_value or 0) * i.quantity})
     got = [i for i in items if i["included"]]
     give = [i for i in items if not i["included"]]
-    title = ("[Multiple Items]" if len(got) + len(give) > 1 else
-             (f"{(got or give)[0]['name']}" if got or give else "[Item Exchange]"))
+    title = (f"{len(got) + len(give)} items" if len(got) + len(give) > 1 else
+             (got or give)[0]["name"] if got or give else c.from_name)
+    kind_label = {"courier": "Courier", "item_exchange": "Item exchange", "auction": "Auction"}.get(c.type, c.type)
+    if c.type == "courier":
+        a, b = (c.start_location.system_name if c.start_location else "?"), (c.end_location.system_name if c.end_location else "?")
+        title = f"{a} → {b}"
     return render(request, "contract_window.html", c=c, avail=avail, contractor=an or (corp.name if corp else ""),
-                  got=got, give=give, title=title, now=utcnow())
-
-
-@router.post("/contracts/{contract_id}")
-def contract_update(request: Request, contract_id: int, work_status: str = Form(...),
-                    notes: str = Form(""), csrf: str = Form(""),
-                    db: Session = Depends(get_db)):
-    require_csrf(request, csrf)
-    c = db.get(Contract, contract_id)
-    if not c or work_status not in WORK_STATUSES:
-        raise HTTPException(400)
-    if c.work_status != work_status:
-        db.add(ContractEvent(contract_id=c.contract_id, field="work_status",
-                             old_value=c.work_status, new_value=work_status, source="user"))
-        c.work_status = work_status
-    c.notes = notes.strip() or None
-    db.commit()
-    flash(request, "Contract updated.")
-    return _redirect(f"/contracts/{contract_id}")
+                  got=got, give=give, title=title, kind_label=kind_label, now=utcnow())
 
 
 CHAR_TABS = (("list", "Characters"), ("implants", "Implants"), ("skills", "Skills"),

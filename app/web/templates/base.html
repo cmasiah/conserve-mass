@@ -77,7 +77,7 @@
       {{ item('/hauling-v2', 'Command Center', 'deck', p.startswith('/hauling-v2')) }}
       {% set waiting = contracts_waiting() %}
       {{ item('/contracts', 'Contracts', 'contracts', p.startswith('/contracts'),
-              '<span class="nav-count" data-waiting title="Waiting on you: couriers, bulk jobs, inbox contracts"' ~ ('' if waiting else ' hidden') ~ '>' ~ waiting ~ '</span>') }}
+              '<span class="nav-count" data-waiting data-tip="Waiting on you"' ~ ('' if waiting else ' hidden') ~ '>' ~ waiting ~ '</span>') }}
       {{ item('/jump', 'Jump Planner', 'jump', p.startswith('/jump')) }}
     {% endcall %}
 

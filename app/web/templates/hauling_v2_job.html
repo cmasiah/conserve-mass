@@ -1,7 +1,7 @@
 {% extends "base.html" %}
 {% from "partials/sync.html" import sync_now %}
 {% block title %}{{ job.title or job.requester }} · Bulk job · {{ APP_NAME }}{% endblock %}
-{% block head %}<link rel="stylesheet" href="/static/css/invention-ore.css?v={{ ASSET_V }}">
+{% block head %}<link rel="stylesheet" href="/static/css/ore.css?v={{ ASSET_V }}">
 <link rel="stylesheet" href="/static/css/hauling-ore.css?v={{ ASSET_V }}">{% endblock %}
 {% block content %}
 {% set RULES = {'undercut': 'Undercut', 'lifted': 'Lifted to floor', 'floor': 'Floor', 'hub_price': 'Hub price', 'bulk': 'Bulk', 'refused': 'Refused'} %}
@@ -241,15 +241,6 @@
     if (!b) return;
     if (!(await window.cmassCopy(b.dataset.copy))) return;
     const old = b.textContent; b.textContent = 'Copied'; setTimeout(() => { b.textContent = old; }, 1200);
-  });
-  document.addEventListener('submit', e => {
-    const f = e.target.closest('form[data-confirm]');
-    if (!f || f.dataset.asked) return;
-    e.preventDefault();
-    f.dataset.asked = '1';
-    const b = f.querySelector('button'), old = b.textContent;
-    b.textContent = f.dataset.confirm; b.classList.add('is-ask');
-    setTimeout(() => { delete f.dataset.asked; b.textContent = old; b.classList.remove('is-ask'); }, 4000);
   });
 })();
 </script>

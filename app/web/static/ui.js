@@ -30,7 +30,35 @@ window.cmassEsc = (s) => String(s == null ? '' : s).replace(/[&<>"']/g, (c) => (
 //   select/input[data-autosubmit]          submits its form when changed
 //   input[data-toggle-class="c"][data-toggle-on=".sel"]  sets class c on the closest .sel while checked
 //   img[data-img-broken="hide|remove|mark"] what a picture that fails to load does
+//   form[data-confirm="Sure?"]             asks on the button itself: the first click turns it into
+//                                          the question, a second click within 4s submits
+//   [data-pop="/url"]                      loads that page part into the ORE pop-up; [data-pop-close]
+//                                          closes it; <div data-pop-auto="/url"> opens one on load
 (() => {
+  document.addEventListener('submit', (e) => {
+    const f = e.target.closest && e.target.closest('form[data-confirm]');
+    if (!f || f.dataset.asked) return;
+    e.preventDefault(); e.stopImmediatePropagation();
+    f.dataset.asked = '1';
+    const b = f.querySelector('button'); if (!b) return;
+    const old = b.textContent; b.textContent = f.dataset.confirm; b.classList.add('is-ask');
+    setTimeout(() => { delete f.dataset.asked; b.textContent = old; b.classList.remove('is-ask'); }, 4000);
+  }, true);
+  let pop;
+  const openPop = async (url) => {
+    if (!pop) { pop = document.createElement('dialog'); pop.className = 'ore-hud ore-pop-dlg'; document.body.append(pop); }
+    let html = '';
+    try { const r = await fetch(url, { headers: { 'X-Pop': '1' } }); if (r.ok) html = await r.text(); } catch (_) { /* below */ }
+    pop.innerHTML = html || '<div class="ore-pop"><span class="ore-empty">Could not load it.</span><div class="ore-pop-f"><button type="button" class="ore-chip" data-pop-close>Close</button></div></div>';
+    if (!pop.open) pop.showModal();
+  };
+  document.addEventListener('click', (e) => {
+    const b = e.target.closest && e.target.closest('[data-pop]');
+    if (b) { e.preventDefault(); openPop(b.dataset.pop); return; }
+    if (pop && (e.target === pop || e.target.closest('[data-pop-close]'))) pop.close();
+  });
+  const auto = document.querySelector('[data-pop-auto]');
+  if (auto) openPop(auto.dataset.popAuto);
   document.addEventListener('submit', (e) => {
     const f = e.target.closest && e.target.closest('form[data-ask]');
     if (f && !window.confirm(f.dataset.ask)) { e.preventDefault(); e.stopImmediatePropagation(); }

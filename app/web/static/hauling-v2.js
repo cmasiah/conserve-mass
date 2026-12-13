@@ -502,15 +502,6 @@
     if (pick('.hv-tickbox, form, button, a, summary, select, input')) return;
     if ((b = pick('.hv-step'))) setFocus(Number(b.dataset.step), false);
   });
-  root.addEventListener('submit', e => {                  // "Mark jammed" on a step asks once
-    const f = e.target.closest('form[data-confirm]');
-    if (!f || f.dataset.asked) return;
-    e.preventDefault();
-    f.dataset.asked = '1';
-    const b = f.querySelector('button');
-    const old = b.textContent; b.textContent = f.dataset.confirm; b.classList.add('is-ask');
-    setTimeout(() => { delete f.dataset.asked; b.textContent = old; b.classList.remove('is-ask'); }, 4000);
-  });
   root.addEventListener('mouseover', e => {
     const li = e.target.closest('.hv-step.hv-jump');
     const n = li ? Number(li.dataset.step) : null;

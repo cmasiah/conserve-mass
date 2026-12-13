@@ -1,32 +1,40 @@
-<div class="cwin">
-  <div class="cwin-head"><span class="cwin-ico" aria-hidden="true">📜</span>
-    <div class="cwin-title">{{ title }} <span class="cwin-type">({{ 'Item Exchange' if c.type == 'item_exchange' else c.type | replace('_', ' ') | title }})</span></div>
-    <button type="button" class="cwin-x" data-cwin-close aria-label="Close">✕</button></div>
-  <dl class="cwin-info">
-    <dt>Type</dt><dd>{{ 'Item Exchange' if c.type == 'item_exchange' else c.type | replace('_', ' ') | title }}</dd>
-    <dt>Issued By</dt><dd class="cwin-hi">{{ c.from_name }}{% if c.via_name %} <span class="cwin-dim">via {{ c.via_name }}</span>{% endif %}</dd>
-    <dt>Availability</dt><dd class="cwin-hi">{{ avail }}</dd>
-    <dt>Contractor</dt><dd class="cwin-hi">{{ contractor or '—' }}</dd>
-    <dt>Status</dt><dd>{{ c.status | replace('_', ' ') | title }}</dd>
-    {% if c.start_location %}<dt>Location</dt><dd>{% if c.start_location.security is not none %}<span class="{{ 'cwin-red' if c.start_location.security < 0.45 else 'cwin-green' }}">{{ '%.1f' | format(c.start_location.security) }}</span> {% endif %}<span class="cwin-hi">{{ c.start_location.name or c.start_location.system_name or '?' }}</span></dd>{% endif %}
-    {% if c.title %}<dt>Description</dt><dd>{{ c.title }}</dd>{% endif %}
-    <dt>Date Issued</dt><dd>{{ c.date_issued | dt }}</dd>
-    {% if c.date_expired %}<dt>Expires</dt><dd>{{ c.date_expired | dt }}</dd>{% endif %}
-    {% if c.date_completed %}<dt>Date Completed</dt><dd>{{ c.date_completed | dt }}</dd>{% endif %}
-    {% if c.volume_m3 %}<dt>Volume</dt><dd>{{ c.volume_m3 | m3 }}</dd>{% endif %}
+{#- A contract in the ORE pop-up (Contracts list and Inbox). -#}
+{% macro sec(loc) %}{% if loc %}{% if loc.security is not none %}<span class="{{ 'sec-lo' if loc.security < 0.45 else 'sec-hi' }}">{{ '%.1f' | format(loc.security) }}</span> {% endif %}{{ loc.name }}{% else %}?{% endif %}{% endmacro %}
+<div class="ore-pop">
+  <header class="ore-pop-h"><h3>{{ title }}</h3>
+    <span class="ore-sub">{{ kind_label }} · {{ c.status | replace('_', ' ') }}</span>
+    <button type="button" class="ore-pop-x" data-pop-close aria-label="Close">✕</button></header>
+  <dl class="ore-pop-dl">
+    <dt>From</dt><dd>{{ c.from_name }}{% if c.via_name %} <span class="dim">via {{ c.via_name }}</span>{% endif %}</dd>
+    {% if c.type == 'courier' %}
+    <dt>Pickup</dt><dd>{{ sec(c.start_location) }}</dd>
+    <dt>Drop-off</dt><dd>{{ sec(c.end_location) }}</dd>
+    <dt>Volume</dt><dd class="num">{{ c.volume_m3 | m3 }}</dd>
+    <dt>Reward</dt><dd class="num">{{ c.reward_isk | isk }}{% if c.volume_m3 %} <span class="dim">· {{ (c.reward_isk / c.volume_m3) | round(0) | int }}/m³</span>{% endif %}</dd>
+    <dt>Collateral</dt><dd class="num">{{ c.collateral_isk | isk }}</dd>
+    {% else %}
+    <dt>To</dt><dd>{{ avail }}</dd>
+    {% if c.start_location %}<dt>Location</dt><dd>{{ sec(c.start_location) }}</dd>{% endif %}
+    {% if c.price_isk %}<dt>You pay</dt><dd class="num">{{ c.price_isk | isk }}</dd>
+    {% elif c.reward_isk %}<dt>You get</dt><dd class="num">{{ c.reward_isk | isk }}</dd>{% endif %}
+    {% if c.volume_m3 %}<dt>Volume</dt><dd class="num">{{ c.volume_m3 | m3 }}</dd>{% endif %}
+    {% endif %}
+    {% if c.title %}<dt>Note</dt><dd>{{ c.title }}</dd>{% endif %}
+    <dt>Issued</dt><dd>{{ c.date_issued | dt }}</dd>
+    {% if c.date_completed %}<dt>Done</dt><dd>{{ c.date_completed | dt }}</dd>
+    {% elif c.status == 'in_progress' and c.deadline %}<dt>Due</dt><dd>{{ c.deadline | dt }} <span class="dim">· {{ c.deadline | delta(now) }}</span></dd>
+    {% elif c.date_expired %}<dt>Expires</dt><dd>{{ c.date_expired | dt }}</dd>{% endif %}
   </dl>
-  {% if c.price_isk %}<div class="cwin-pay"><span class="cwin-lab">You Will Pay</span> <span class="cwin-red">{{ '{:,.0f}'.format(c.price_isk) }} ISK ({{ c.price_isk | isk }})</span></div>
-  {% elif c.reward_isk %}<div class="cwin-pay"><span class="cwin-lab">You Will Get</span> <span class="cwin-green">{{ '{:,.0f}'.format(c.reward_isk) }} ISK ({{ c.reward_isk | isk }})</span></div>
-  {% else %}<div class="cwin-pay"><span class="cwin-lab">You Will Pay</span> <span class="cwin-dim">0 ISK</span></div>{% endif %}
   {% macro table(rows) %}
-  <table class="cwin-items" data-nosort><thead><tr><th>Name</th><th class="num">Qty</th><th>Type</th><th>Category</th></tr></thead>
+  <table class="ore-t" data-nosort><thead><tr><th>Item</th><th class="num">Qty</th><th>Group</th></tr></thead>
     <tbody>{% for i in rows | sort(attribute='name') %}
-      <tr><td><span class="cwin-name">{{ i.name }}{% if i.bpc %} <span class="cwin-dim">(Copy)</span>{% endif %}</span></td>
-        <td class="num">{{ '{:,}'.format(i.qty) }}</td><td>{{ i.group }}</td><td>{{ i.category }}</td></tr>{% endfor %}</tbody></table>
+      <tr><td>{{ i.name }}{% if i.bpc %} <span class="dim">copy</span>{% endif %}</td>
+        <td class="num">{{ '{:,}'.format(i.qty) }}</td><td class="dim">{{ i.group }}</td></tr>{% endfor %}</tbody></table>
   {% endmacro %}
-  {% if got %}<h4 class="cwin-sec cwin-green">You Will Get</h4>{{ table(got) }}{% endif %}
-  {% if give %}<h4 class="cwin-sec cwin-red">You Will Give</h4>{{ table(give) }}{% endif %}
-  {% if not got and not give %}<p class="cwin-dim cwin-none">Contents haven't been loaded yet. They arrive with the next contract sync.</p>{% endif %}
-  <div class="cwin-foot"><a href="/contracts/{{ c.contract_id }}" class="cwin-link">Open full details →</a>
-    <button type="button" class="cwin-btn" data-cwin-close>Close</button></div>
+  {% if got %}<h4 class="ore-pop-sec get">You get</h4>{{ table(got) }}{% endif %}
+  {% if give %}<h4 class="ore-pop-sec give">You give</h4>{{ table(give) }}{% endif %}
+  {% if c.type != 'courier' and not got and not give %}<span class="ore-empty">Items arrive with the next sync</span>{% endif %}
+  <div class="ore-pop-f">
+    {% if c.type == 'courier' and c.status in ('outstanding', 'in_progress') %}<a class="ore-preset small" href="/hauling-v2?courier={{ c.contract_id }}">Plan</a>{% endif %}
+    <button type="button" class="ore-preset small" data-pop-close>Close</button></div>
 </div>

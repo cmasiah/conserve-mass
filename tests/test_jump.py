@@ -473,7 +473,7 @@ def test_the_planner_picks_a_ship_not_a_pilot_and_levels_go_zero_to_five(finder_
     assert 'id="jf-f" hidden' in page                                                          # a carrier has no JF skill
     jump._set_json(world, "jump:catalog", {})
     world.commit()
-    assert "No ships loaded yet" in finder_client.get("/jump").text
+    assert "No ships loaded<" in finder_client.get("/jump").text
 
 
 

@@ -1,4 +1,4 @@
-/* Hauling Command Center: ORE industrial telemetry. Builds on invention-ore.css (the shared
+/* Hauling Command Center: ORE industrial telemetry. Builds on ore.css (the shared
    base); every rule lives under .ore-hud. */
 .ore-hud.hv { --hv-h: clamp(460px, calc(100vh - 262px), 940px);
   position: relative; left: 50%; width: max(100%, min(100vw - 300px, 1800px));
