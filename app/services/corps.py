@@ -60,3 +60,23 @@ def ensure_corp(db: Session, corp_id: int, info: dict | None) -> tuple[Corporati
         corp.is_home = True
         corp.is_tracked = True
     return corp, is_new
+
+
+CONTRACT_SCOPE = "esi-contracts.read_corporation_contracts.v1"
+
+
+def pick_poller(db: Session, corp: Corporation, leaving: int | None = None) -> int | None:
+    """Another character to read the corp's contracts with, when the one doing it is removed
+    or its login no longer works: a character in the corp with a working token that has the
+    corp-contracts scope, admins first. Sets it and returns its id; None when there is none."""
+    from app.models import Character, EsiToken
+    best = None
+    for ch, tok in db.execute(select(Character, EsiToken).join(EsiToken, EsiToken.character_id == Character.character_id)
+                              .where(Character.corporation_id == corp.corporation_id)):
+        if ch.character_id == leaving or not tok.is_valid or CONTRACT_SCOPE not in tok.scope_set:
+            continue
+        key = (not ch.is_admin, ch.name or "")
+        if best is None or key < best[0]:
+            best = (key, ch.character_id)
+    corp.sync_character_id = best[1] if best else None
+    return corp.sync_character_id

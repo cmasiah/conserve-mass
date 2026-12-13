@@ -27,13 +27,14 @@ class WalletTransaction(Base):
 
 
 class WalletJournal(Base):
-    """A wallet journal line: fees, taxes, payments."""
+    """A wallet journal line: fees, taxes, payments. Kept per wallet: both sides of a transfer
+    between two of your wallets carry the same reference id."""
     __tablename__ = "wallet_journal"
 
     id: Mapped[int] = mapped_column(BigInteger, primary_key=True, autoincrement=False)
-    owner_type: Mapped[str] = mapped_column(String(12))
-    owner_id: Mapped[int] = mapped_column(BigInteger, index=True)
-    division: Mapped[int] = mapped_column(Integer, default=0)
+    owner_type: Mapped[str] = mapped_column(String(12), primary_key=True)
+    owner_id: Mapped[int] = mapped_column(BigInteger, primary_key=True, index=True)
+    division: Mapped[int] = mapped_column(Integer, primary_key=True, default=0)
     date: Mapped[datetime] = mapped_column(UTCDateTime, index=True)
     ref_type: Mapped[str] = mapped_column(String(48), index=True)
     amount: Mapped[float] = mapped_column(Float, default=0.0)

@@ -1,11 +1,15 @@
 """Per-character tracking choices (Characters page toggles) and the scopes they need."""
 from dataclasses import dataclass
 
-from sqlalchemy import delete
+import logging
+
+from sqlalchemy import delete, select
 from sqlalchemy.orm import Session
 
 from app.esi.sso import PERSONAL_SCOPES
 from app.models import Blueprint, Character, IndustryJob, SyncState
+
+log = logging.getLogger(__name__)
 
 SKILLS = "esi-skills.read_skills.v1"
 SKILLQUEUE = "esi-skills.read_skillqueue.v1"
@@ -168,8 +172,14 @@ def remove(db: Session, char: Character) -> None:
         SyncState.key.like(f"%:char:{cid}"),
         SyncState.key.in_([f"{p}:{cid}" for p in ("skills", "skillqueue", "attributes", "clones",
                                                   "implants", "planets", "queue", "token", "slots")]))))
-    from app.services import charinfo
+    from app.services import charinfo, corps
     charinfo.drop(db, cid)
+    from app.models import Corporation
+    for corp in db.scalars(select(Corporation).where(Corporation.sync_character_id == cid)):
+        # It read the corp's contracts: hand that to someone else, or contract sync stops.
+        if corps.pick_poller(db, corp, leaving=cid) is None:
+            log.warning("%s read %s's contracts and nobody else can: link a character with the "
+                        "corp contracts scope", char.name, corp.name or corp.corporation_id)
     db.delete(char)
 
 

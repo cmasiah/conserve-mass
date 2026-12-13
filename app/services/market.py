@@ -19,8 +19,8 @@ from sqlalchemy.orm import Session
 
 from app.db import session_scope, utcnow
 from app.esi import client as esi
-from app.models import MarketBest, MarketOrder, PiColony, WalletBalance, WalletJournal, WalletTransaction
-from app.services.industry import _corp_get, _tokens_with, _tracked_corp_ids
+from app.models import MarketBest, MarketOrder, PiColony, SyncState, WalletBalance, WalletJournal, WalletTransaction
+from app.services.industry import _corp_get, _corp_token, _tokens_with, _tracked_corp_ids
 
 log = logging.getLogger(__name__)
 
@@ -63,7 +63,9 @@ def store_transactions(db: Session, owner_type: str, owner_id: int, rows: list[d
 
 def store_journal(db: Session, owner_type: str, owner_id: int, rows: list[dict],
                   division: int = 0) -> int:
-    have = set(db.scalars(select(WalletJournal.id).where(
+    have = set(db.scalars(select(WalletJournal.id).where(          # this wallet's lines only: the other
+        WalletJournal.owner_type == owner_type, WalletJournal.owner_id == owner_id,   # side of a transfer
+        WalletJournal.division == division,                          # has the same id
         WalletJournal.id.in_([r["id"] for r in rows])))) if rows else set()
     n = 0
     for r in rows:
@@ -97,6 +99,28 @@ def record_balance(db: Session, owner_type: str, owner_id: int, division: int, b
     return True
 
 
+TX_PAGE = 2500           # ESI gives at most this many transactions at a time, newest first
+TX_PAGES_MAX = 10
+
+
+async def _older_transactions(db: Session, owner_type: str, owner_id: int, division: int, page: list[dict],
+                              path: str, token: str) -> int:
+    """A full page means there may be more since the last sync: read further back (from_id)
+    until a page brings nothing new or comes back short. Returns how many were added."""
+    added = 0
+    for _ in range(TX_PAGES_MAX):
+        if len(page) < TX_PAGE:
+            break
+        oldest = min(r["transaction_id"] for r in page)
+        db.commit()                                          # nothing held while asking ESI
+        page = await esi.get(path, token=token, params={"from_id": oldest - 1}) or []
+        n = store_transactions(db, owner_type, owner_id, page, division)
+        added += n
+        if not n:
+            break
+    return added
+
+
 async def sync_wallets() -> None:
     with session_scope() as db:
         for t in _tokens_with(db, SCOPE_WALLET):
@@ -113,6 +137,8 @@ async def sync_wallets() -> None:
                                                 token=token, paged=False)
                 if not tx.not_modified:
                     store_transactions(db, "character", cid, tx.data or [])
+                    await _older_transactions(db, "character", cid, 0, tx.data or [],
+                                              f"/characters/{cid}/wallet/transactions", token)
                 db.commit()
                 jr = await esi.get_cached_paged(db, f"wallet:journal:char:{cid}",
                                                 f"/characters/{cid}/wallet/journal", token=token)
@@ -140,6 +166,10 @@ async def sync_wallets() -> None:
                         break                       # nobody with the Accountant role
                     if not tx.not_modified:
                         store_transactions(db, "corporation", corp_id, tx.data or [], div)
+                        ctok = await _corp_token(db, corp_id, SCOPE_CORP_WALLET)
+                        if ctok:
+                            await _older_transactions(db, "corporation", corp_id, div, tx.data or [],
+                                                      f"/corporations/{corp_id}/wallets/{div}/transactions", ctok)
                     db.commit()
                     jr = await _corp_get(db, corp_id, SCOPE_CORP_WALLET, f"wallet:journal:corp:{corp_id}:{div}",
                                          f"/corporations/{corp_id}/wallets/{div}/journal")
@@ -340,9 +370,15 @@ async def sync_planets() -> None:
                 token = await esi.access_token(db, cid)
                 res = await esi.get_cached_paged(db, f"planets:{cid}", f"/characters/{cid}/planets",
                                                  token=token, paged=False)
-                db.commit()
                 if res.not_modified:
+                    db.commit()
                     continue
+                # Hold "nothing changed" back until the colonies are stored: if a planet's
+                # details can't be read now, the next run reads the list again.
+                state = db.get(SyncState, f"planets:{cid}")
+                etag, expires = state.etag, state.expires_at
+                state.etag, state.expires_at = None, None
+                db.commit()
                 colonies = []
                 for p in res.data or []:
                     detail = await esi.get(f"/characters/{cid}/planets/{p['planet_id']}", token=token)
@@ -354,6 +390,8 @@ async def sync_planets() -> None:
                                     planet_type=p.get("planet_type") or "", solar_system_id=p["solar_system_id"],
                                     upgrade_level=p.get("upgrade_level") or 0, num_pins=p.get("num_pins") or 0,
                                     last_update=_dt(p.get("last_update")), pins=json.dumps(pins), updated_at=now))
+                state = db.get(SyncState, f"planets:{cid}")
+                state.etag, state.expires_at = etag, expires
                 db.commit()
                 from app.esi import resolver
                 await resolver.resolve_names(db, {i for _c, pins in colonies for p in pins

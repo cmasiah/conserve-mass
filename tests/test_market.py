@@ -58,7 +58,7 @@ def test_wallet_orders_and_planets_sync(db, fake):
     asyncio.run(market.sync_planets())
     db.expire_all()
     assert db.scalar(select(func.count()).select_from(WalletTransaction)) == 2
-    assert db.get(WalletJournal, 22).context_id == 501
+    assert db.get(WalletJournal, (22, "character", PILOT, 0)).context_id == 501
     from app.models import WalletBalance
     assert [b.balance for b in db.scalars(select(WalletBalance))] == [2.5e9]       # one snapshot per sync that changed it
     o = db.get(MarketOrder, 77)
