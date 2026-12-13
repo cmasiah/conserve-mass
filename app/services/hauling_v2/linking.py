@@ -175,3 +175,39 @@ def unlink(db: Session, discord_user_id: int) -> str | None:
         db.delete(row)
     db.flush()
     return name
+
+
+async def refresh_affiliations(bot=None) -> int:
+    """Corporation and alliance are stored when someone logs in. People move: ask EVE where
+    every linked character is now, and for each one that moved, update it and its roles (a
+    character that left the alliance loses its quotes and its roles). Returns how many moved."""
+    from sqlalchemy import select
+
+    from app.db import session_scope
+    from app.services.hauling_v2 import discord_sync
+    with session_scope() as db:
+        ids = sorted({c for c in db.scalars(select(HaulDiscordUser.character_id)
+                                             .where(HaulDiscordUser.character_id.is_not(None)))})
+    if not ids:
+        return 0
+    now: dict[int, tuple[int | None, int | None]] = {}
+    try:
+        for i in range(0, len(ids), 1000):
+            for r in await esi.post("/characters/affiliation", ids[i:i + 1000]) or []:
+                now[int(r["character_id"])] = (r.get("corporation_id"), r.get("alliance_id"))
+    except (esi.EsiError, KeyError, TypeError, ValueError) as e:
+        log.info("Affiliations not refreshed: %s", e)
+        return 0
+    moved: list[int] = []
+    with session_scope() as db:
+        for row in db.scalars(select(HaulDiscordUser).where(HaulDiscordUser.character_id.is_not(None))):
+            got = now.get(row.character_id)
+            if got is not None and got != (row.corporation_id, row.alliance_id):
+                row.corporation_id, row.alliance_id = got
+                moved.append(row.discord_user_id)
+        db.commit()
+    for uid in moved:
+        await discord_sync.apply(uid, bot=bot)
+    if moved:
+        log.info("Linked characters that changed corporation or alliance: %d", len(moved))
+    return len(moved)

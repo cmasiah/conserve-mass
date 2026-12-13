@@ -417,8 +417,8 @@ def markup_for(lo: float, hi: float, discord_user_id: int, frm: str, to: str) ->
     import hashlib
     import hmac
 
-    from app.config import get_settings
-    key = (get_settings().session_secret or "hv2-markup").encode()
+    from app.services.hauling_v2 import linking
+    key = linking.key().encode()            # SESSION_SECRET, or a key made up for this run: never a fixed one
     route = "|".join(sorted((frm.strip().lower(), to.strip().lower())))
     digest = hmac.new(key, f"{discord_user_id}:{route}".encode(), hashlib.sha256).digest()
     return lo + (hi - lo) * (int.from_bytes(digest[:8], "big") / 2 ** 64)

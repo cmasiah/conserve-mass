@@ -789,7 +789,7 @@ def alt_request(request: Request, rid: int, csrf: str = Form(""), ok: int = Form
 
 
 @router.post("/setup/discord")
-def discord_block(request: Request, csrf: str = Form(""), discord_user_id: str = Form(""), name: str = Form(""),
+async def discord_block(request: Request, csrf: str = Form(""), discord_user_id: str = Form(""), name: str = Form(""),
                   blocked: int = Form(0), message: str = Form(""), db: Session = Depends(get_db)):
     """Block (or unblock) one Discord account from quotes, with its own message."""
     require_csrf(request, csrf)
@@ -798,6 +798,8 @@ def discord_block(request: Request, csrf: str = Form(""), discord_user_id: str =
         return _setup("discord")
     customers.set_discord_block(db, int(discord_user_id), bool(blocked), message, name.strip() or None)
     db.commit()
+    from app.services.hauling_v2 import discord_sync
+    await discord_sync.apply(int(discord_user_id))          # blocked: the roles come off; lifted: back on
     flash(request, "Quote block saved" if blocked else "Quote block lifted")
     return _setup("discord")
 
@@ -818,13 +820,15 @@ def discord_markup(request: Request, csrf: str = Form(""), discord_user_id: str 
 
 
 @router.post("/setup/discord/unlink")
-def discord_unlink(request: Request, csrf: str = Form(""), discord_user_id: int = Form(...),
+async def discord_unlink(request: Request, csrf: str = Form(""), discord_user_id: int = Form(...),
                    customer: int = Form(0), db: Session = Depends(get_db)):
     """Forget a Discord account's linked character; it can run /link again."""
     from app.services.hauling_v2 import linking
     require_csrf(request, csrf)
     name = linking.unlink(db, discord_user_id)
     db.commit()
+    from app.services.hauling_v2 import discord_sync
+    await discord_sync.apply(discord_user_id)               # no longer linked: the roles come off
     flash(request, f"{name} unlinked from that Discord account" if name else "Nothing was linked")
     if customer:
         return RedirectResponse(f"/hauling-v2/ledger?customer={customer}#customers", status_code=303)

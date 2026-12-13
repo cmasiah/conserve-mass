@@ -26,6 +26,8 @@ def db():
     mfg.clear_caches()
     from app.services import orchard
     orchard.forget_closed()
+    from app.esi import client as _esi
+    _esi.clear_pause()
     Base.metadata.drop_all(engine)
     Base.metadata.create_all(engine)
     session = SessionLocal()
@@ -49,3 +51,17 @@ def _sessions_not_rechecked(monkeypatch):
     session against the database has its own tests (test_audit_batch1.py)."""
     from app import security
     monkeypatch.setattr(security, "session_still_valid", lambda user: True)
+
+
+@pytest.fixture(autouse=True)
+def _no_esi_pause_left_over():
+    """A "slow down" from one test's fake ESI must not make the next test wait."""
+    from app.esi import client
+    client.clear_pause()
+    from app.services.hauling_v2 import discord_quotes, tickets
+    discord_quotes.clear_limits()
+    from app.services import cherry_contracts
+    cherry_contracts.forget_relevance()
+    tickets._opened_at.clear()
+    yield
+    client.clear_pause()

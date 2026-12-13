@@ -252,6 +252,19 @@ def _validate_jwt(access_token: str) -> dict:
     return claims_of(access_token, get_settings().esi_client_id)
 
 
+def _is_revocation(resp) -> bool:
+    """Only EVE saying "this refresh token is no good" (400 invalid_grant) means the character
+    has to log in again. A 401 is about the app's own client id/secret, and any other 400 is a
+    bad request: neither may throw away a working token (a typo in .env would otherwise
+    unlink every character at once)."""
+    if resp.status_code != 400:
+        return False
+    try:
+        return resp.json().get("error") == "invalid_grant"
+    except (ValueError, AttributeError):
+        return False
+
+
 async def _token_request(data: dict) -> TokenResult:
     s = get_settings()
     release_write_lock("EVE SSO")  # never wait on the network holding the DB write lock
@@ -262,8 +275,11 @@ async def _token_request(data: dict) -> TokenResult:
             headers={"Authorization": _basic_auth(), "User-Agent": s.user_agent,
                      "Content-Type": "application/x-www-form-urlencoded"},
         )
-    if resp.status_code in (400, 401) and data.get("grant_type") == "refresh_token":
+    if data.get("grant_type") == "refresh_token" and _is_revocation(resp):
         raise TokenRevoked(resp.text[:300])
+    if resp.status_code == 401:
+        # EVE refused the app itself, not the character. Nothing is wrong with the tokens.
+        log.error("EVE SSO refused this app's own credentials (401): check ESI_CLIENT_ID and ESI_CLIENT_SECRET")
     if resp.status_code != 200:
         raise SSOError(f"SSO token request failed: {resp.status_code} {resp.text[:300]}")
 

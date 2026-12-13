@@ -74,9 +74,8 @@ async def confirm(request: Request, db: Session = Depends(get_db)):
     p = linking.read_slip(str(form.get("slip") or ""))
     if not linking.ready() or p is None:
         return _page(request, state="expired", status=400)
-    row = linking.store(db, p["d"], p["n"], p["c"], p["cn"], p["co"], p["al"])
-    from app.services.hauling_v2 import discord_quotes, discord_sync, pricing
-    cherry = discord_quotes.standing(db, row)[0] == pricing.TIER_CHERRY
+    linking.store(db, p["d"], p["n"], p["c"], p["cn"], p["co"], p["al"])
+    from app.services.hauling_v2 import discord_sync
     db.commit()
-    await discord_sync.after_login(p["d"], p["cn"], cherry)      # nickname and roles in the customer server
+    await discord_sync.apply(p["d"])      # nickname and roles in the customer server (none for an outsider)
     return _page(request, state="done", character=p["cn"], character_id=p["c"], discord_name=p["n"])

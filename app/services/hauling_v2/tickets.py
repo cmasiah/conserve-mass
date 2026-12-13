@@ -11,6 +11,8 @@ it holds no channel cache). Network first, then short database writes.
 """
 from __future__ import annotations
 
+import asyncio
+import time
 import hashlib
 import logging
 
@@ -91,6 +93,23 @@ async def open_for(bot, user_id: int, display_name: str, close_view) -> tuple[in
         raise TicketError("Tickets aren't set up yet. Ask in the server instead.")
     with session_scope() as db:
         held, name = _open(db).get(str(user_id)), _name_for(db, user_id, display_name)
+        blocked = customers.quote_block(db, discord_user_id=user_id)
+    if blocked:
+        raise TicketError("Tickets aren't available for this account.")
+    # One at a time per member: two quick presses must not make two threads.
+    async with _opening.setdefault(user_id, asyncio.Lock()):
+        return await _open_for(bot, user_id, name, held, close_view)
+
+
+COOLDOWN = 600                       # seconds between two new tickets from one member (each one pings Dispatch)
+_opening: dict[int, asyncio.Lock] = {}
+_opened_at: dict[int, float] = {}
+
+
+async def _open_for(bot, user_id: int, name: str, held: int | None, close_view) -> tuple[int, bool]:
+    s = get_settings()
+    with session_scope() as db:
+        held = _open(db).get(str(user_id)) or held          # one may have been opened while this waited
     if held:
         try:
             data = await bot.http.get_channel(held)
@@ -98,10 +117,14 @@ async def open_for(bot, user_id: int, display_name: str, close_view) -> tuple[in
                 return held, False
         except discord.NotFound:
             pass
+    wait = COOLDOWN - (time.monotonic() - _opened_at.get(user_id, -COOLDOWN))
+    if wait > 0:
+        raise TicketError(f"You opened a ticket a few minutes ago. Try again in {int(wait // 60) + 1} min.")
     data = await bot.http.start_thread_without_message(s.discord_support_channel_id, name=f"🎫 {name}"[:100],
                                                        auto_archive_duration=WEEK, type=PRIVATE_THREAD, invitable=False,
                                                        reason=f"Support ticket for {name}")
     thread = int(data["id"])
+    _opened_at[user_id] = time.monotonic()
     await bot.http.add_user_to_thread(thread, user_id)
     ping = f"<@&{s.discord_dispatch_role_id}> " if s.discord_dispatch_role_id else ""
     await bot.get_partial_messageable(thread).send(

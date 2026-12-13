@@ -196,9 +196,6 @@ class ConserveMassBot(discord.Client):
                 "Sync queued (ESI caches contracts for ~5 min).", ephemeral=True)
 
         # ---- freight quotes: the same engine the Haul planner prices with
-        def may_quote(interaction: discord.Interaction) -> bool:
-            return get_settings().discord_freight_public or owner_only(interaction)
-
         async def systems(interaction: discord.Interaction, current: str):
             from app.services import freight
             with session_scope() as db:
@@ -544,44 +541,6 @@ def freight_embeds(res: dict) -> list[discord.Embed]:
     if off:
         reward.add_field(name=BLANK, value=f"🔻 **Discount: −{res['discount_pct']}% applied**", inline=False)
     return [embed, reward]
-
-
-def freight_embed(res: dict) -> discord.Embed:
-    """The main card (kept for callers that want a single embed)."""
-    return freight_embeds(res)[0]
-
-
-FLAG_TEXT = {
-    "COMPETITOR_ANCHOR_APPLIED": "10% under the competitor's route fee",
-    "PROFIT_FLOOR_TRIGGERED": "Profit floor: trip cost + 25%",
-    "MULTI_JF_FUEL_FLOOR_TRIGGERED": "Fuel floor for several JFs",
-    "MULTI_JUMP_FLOOR_TRIGGERED": "Multi-jump floor",
-    "MIN_CONTRACT_TRUNK_TRIGGERED": "Minimum contract (trunk route)",
-    "MIN_CONTRACT_OFFROUTE_TRIGGERED": "Minimum contract (off route)",
-    "LOCAL_TRANSFER": "Local flat rate",
-    "RETURN_HOME_ADDED_TO_JOB": "Return trip included",
-}
-
-
-def internal_embed(res: dict) -> discord.Embed:
-    """The margin and who flies it: for the owner only (sent as an ephemeral reply)."""
-    i = res["internal"]
-    margin = (i["profit"] / res["reward"] * 100) if res["reward"] else 0.0
-    e = discord.Embed(title="Behind the quote", color=0x2ECC71 if i["profit"] >= 0 else 0xE74C3C,
-                      description=f"{res['pickup']} → {res['destination']} · only you can see this")
-    e.add_field(name="Trip cost", value=fmt_isk(i["cost"]), inline=True)
-    e.add_field(name="Profit", value=f"{fmt_isk(i['profit'])} ({margin:.0f}%)", inline=True)
-    e.add_field(name="JFs", value=str(i["hulls"] or len(i.get("crew") or []) or 1), inline=True)
-    basis = [FLAG_TEXT.get(f, f.replace("_", " ").capitalize()) for f in i["flags"]]
-    e.add_field(name="Priced by", value="\n".join(f"• {b}" for b in basis) or "• Distance rate, no floor hit", inline=False)
-    crew = i.get("crew") or []
-    if crew:
-        e.add_field(name="Flown by", value="\n".join(
-            f"**{c['pilot']}** · {c['ship']} · {c['jumps']} jump{'s' if c['jumps'] != 1 else ''} · "
-            f"{c['isotopes']:,} {c['isotope']}" for c in crew), inline=False)
-    else:
-        e.add_field(name="Flown by", value="Reference Nomads (no pilots set up)", inline=False)
-    return e
 
 
 bot = ConserveMassBot()

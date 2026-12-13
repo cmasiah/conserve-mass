@@ -12,6 +12,9 @@ Who gets a quote:
 """
 from __future__ import annotations
 
+import threading
+import time
+from collections import deque
 from dataclasses import dataclass, field
 
 from sqlalchemy import select
@@ -113,14 +116,63 @@ def may_ask(db: Session, discord_user_id: int, *, is_owner: bool, public: bool, 
             return Answer(CLOSED, customers.reply(db, "paused"))
         return Answer(UNLINKED, customers.reply(db, "unlinked") if link_ready
                       else "Quotes are for linked members, and linking isn't set up yet.")
+    why = outside(db, user)
+    if why:
+        return Answer(OUTSIDE, customers.reply(db, why))
+    return None
+
+
+def outside(db: Session, user: HaulDiscordUser) -> str | None:
+    """Why this linked account is not one of ours ("corps" or "outside", the reply to send),
+    or None when it is. One rule for quotes and for the server's roles."""
     ours = customers.our_alliances(db)
     group = customers.group_of(db, "character", user.character_id, user.corporation_id)
     trusted = bool(group is not None and group.trusted)
     if customers.corps_only(db) and not trusted and standing(db, user)[0] != pricing.TIER_CHERRY:
-        return Answer(OUTSIDE, customers.reply(db, "corps"))
+        return "corps"
     if ours and user.alliance_id not in ours and not trusted:
-        return Answer(OUTSIDE, customers.reply(db, "outside"))
+        return "outside"
     return None
+
+
+def roles_for(db: Session, discord_user_id: int) -> tuple[str, bool, bool]:
+    """(character name, Pilot role?, Cherry role?) as they should be right now. No linked
+    character, a block, or a character that has left: no roles."""
+    user = db.get(HaulDiscordUser, discord_user_id)
+    if user is None or not user.character_id or customers.quote_block(db, discord_user_id=discord_user_id):
+        return "", False, False
+    if outside(db, user):
+        return user.character_name or "", False, False
+    return user.character_name or "", True, standing(db, user)[0] == pricing.TIER_CHERRY
+
+
+# ------------------------------------------------------------------ how often one account may ask
+QUOTE_LIMIT, JANICE_LIMIT, LIMIT_WINDOW = 15, 5, 600          # asks, Janice lookups, per this many seconds
+LIMIT_TEXT = "That's a lot of quotes in a short time. Try again in a few minutes."
+JANICE_LIMIT_TEXT = "That's a lot of Janice links in a short time. Try again in a few minutes, or give the volume in m³."
+_asked: dict[tuple[str, int], deque] = {}
+_asked_lock = threading.Lock()
+
+
+def allow(what: str, discord_user_id: int, limit: int, now: float | None = None) -> bool:
+    """Count one ask ("quote" or "janice") for this account; False when it is over its limit."""
+    now = time.monotonic() if now is None else now
+    with _asked_lock:
+        times = _asked.setdefault((what, int(discord_user_id)), deque())
+        while times and now - times[0] > LIMIT_WINDOW:
+            times.popleft()
+        if len(times) >= limit:
+            return False
+        times.append(now)
+        if len(_asked) > 5000:                               # accounts long gone
+            for k in [k for k, v in _asked.items() if not v or now - v[-1] > LIMIT_WINDOW]:
+                del _asked[k]
+        return True
+
+
+def clear_limits() -> None:
+    with _asked_lock:
+        _asked.clear()
 
 
 def answer(db: Session, *, discord_user_id: int, discord_name: str = "", is_owner: bool = False, public: bool = False,
@@ -130,9 +182,13 @@ def answer(db: Session, *, discord_user_id: int, discord_name: str = "", is_owne
     no = may_ask(db, discord_user_id, is_owner=is_owner, public=public, link_ready=link_ready)
     if no is not None:
         return no
+    if not is_owner and not allow("quote", discord_user_id, QUOTE_LIMIT):
+        return Answer(ERROR, LIMIT_TEXT)
     s = pricing.load_settings(db)
     tallied = None
     if kind == "bulk" and (items or janice.code_of(volume)):
+        if not is_owner and not allow("janice", discord_user_id, JANICE_LIMIT):      # each one spends a call on the key
+            return Answer(ERROR, JANICE_LIMIT_TEXT)
         try:
             tallied = tally_items(db, items or volume)
         except janice.JaniceError as e:
