@@ -49,7 +49,7 @@ def test_tabs_show_implants_remaps_and_clones(client, seeded):
     assert "re-link to see implants" in html      # the second character's old token
     assert "developers.eveonline.com" in html and "clones=1" in html
     # The Characters list itself isn't on this tab.
-    assert "Contract poller" not in html
+    assert "Right-click a row" not in html
 
 
 def test_skills_and_queue_tabs(client, seeded):
@@ -63,7 +63,7 @@ def test_skills_and_queue_tabs(client, seeded):
 
 def test_list_tab_is_the_default(client, seeded):
     html = client.get("/characters").text
-    assert "Contract poller" in html and 'class="active">Characters</a>' in html
+    assert "Right-click a row" in html and 'class="active">Characters</a>' in html
 
 
 def test_add_characters_panel_asks_for_everything_and_honours_unticked_boxes(client, seeded,

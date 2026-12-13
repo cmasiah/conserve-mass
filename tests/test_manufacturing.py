@@ -1745,7 +1745,9 @@ def test_main_can_change_and_the_account_stays_the_same(client, seeded, monkeypa
     assert accounts.join(seeded, a0.account_id, CHARS[1]) and a1.account_id == "test-account"
     seeded.commit()
     page = client.get("/characters").text
-    assert f'/characters/{CHARS[1]}/main' in page and f'/characters/{CHARS[0]}/main' not in page
+    # "Make main" is in the right-click menu: offered for the alt, not the main
+    rows = {c: page[page.index(f'id="c{c}"'):].split(">", 1)[0] for c in CHARS}
+    assert 'data-can-main="1"' in rows[CHARS[1]] and 'data-can-main' not in rows[CHARS[0]]
     client.post("/industry/manufacturing/projects/save", data={"csrf": csrf, "name": "Kept"})
     r = client.post(f"/characters/{CHARS[1]}/main", data={"csrf": csrf}, follow_redirects=False)
     assert r.status_code == 303
