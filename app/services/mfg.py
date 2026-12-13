@@ -874,6 +874,8 @@ class Result:
     item_site: dict = None             # {product: structure} for items built away from the build structure
     window: dict = None                # the window build, if one is set (see window_of)
     split_cmp: dict = None             # splitting jobs vs not (see split_compare)
+    bpc_cost_before: float = 0.0       # copies for the whole build, as if nothing were on hand
+    home_at: object = None             # oldest Fountain price used (datetime | None)
 
     @property
     def total(self) -> float:
@@ -881,7 +883,7 @@ class Result:
 
     @property
     def total_before(self) -> float:
-        return self.material_cost_before + self.job_cost_before + self.bpc_cost
+        return self.material_cost_before + self.job_cost_before + self.bpc_cost_before
 
     @property
     def profit(self) -> float | None:
@@ -1003,8 +1005,17 @@ def compute(db: Session, data: dict) -> Result:
     return res
 
 
+# Job lengths are shown with the same skills the plan splits jobs by (all at 5).
+_SKILLED = {a: calc.skill_multiplier(a, {"Industry": 5, "Advanced Industry": 5, "Reactions": 5})
+            for a in ("manufacturing", "reaction")}
+
+
+def _job_time(st: calc.Step, runs: int) -> float:
+    return calc.job_time(st.recipe.time, runs, st.recipe.activity, st.te, st.facility, _SKILLED[st.recipe.activity])
+
+
 def _longest(plan: calc.Plan, activity: str | None = None) -> float:
-    return max((calc.job_time(st.recipe.time, r, st.recipe.activity, st.te, st.facility)
+    return max((_job_time(st, r)
                 for st in plan.steps for r in st.jobs
                 if activity is None or st.recipe.activity == activity), default=0.0)
 
@@ -1030,8 +1041,8 @@ def split_compare(res: "Result", base: "Result") -> dict:
         extra = sum(res.price.get(m, 0.0) * (q - b.materials.get(m, 0)) for m, q in st.materials.items())
         rows.append({"type_id": st.type_id, "name": res.names.get(st.type_id, str(st.type_id)),
                      "activity": st.recipe.activity, "jobs": (len(b.jobs), len(st.jobs)),
-                     "longest": (max((calc.job_time(b.recipe.time, r, b.recipe.activity, b.te, b.facility) for r in b.jobs), default=0.0),
-                                 max((calc.job_time(st.recipe.time, r, st.recipe.activity, st.te, st.facility) for r in st.jobs), default=0.0)),
+                     "longest": (max((_job_time(b, r) for r in b.jobs), default=0.0),
+                                 max((_job_time(st, r) for r in st.jobs), default=0.0)),
                      "extra": extra})
     out["rows"] = sorted(rows, key=lambda r: -r["extra"])
     out["changed"] = out["jobs"]["reaction"][0] != out["jobs"]["reaction"][1] or \
@@ -1134,7 +1145,10 @@ def _compute(db: Session, data: dict) -> Result:
               and t not in set(data["buy"])}
     never = {t for t in seen if t in rec and t not in always and supply.rule_hit(
         s.get("never_build") or [], t, groups.get(t, ""), tinfo0[t].name if t in tinfo0 else "")}
-    args = dict(buy=(set(data["buy"]) | never) - always, default=calc.Settings(s["me"], s["te"]),
+    # A row you put on the build list is built even when its item is on the Never build list
+    # (that list is about parts of other things); only Buy set on the row itself buys it.
+    args = dict(buy=(set(data["buy"]) | never) - always, row_buy=set(data["buy"]) - always,
+                default=calc.Settings(s["me"], s["te"]),
                 reaction_runs=s["reaction_runs"],
                 split_days=None if data.get("_nosplit") else
                 {"reaction": float(s.get("reaction_split_days") or 0), "manufacturing": float(s.get("mfg_split_days") or 0)})
@@ -1247,10 +1261,10 @@ def _compute(db: Session, data: dict) -> Result:
                    if not st.bpo and st.recipe.activity == "manufacturing")
 
     products = {r["type_id"] for r in rows}
-    sell = supply.sell_prices(db, products, s)
     units = defaultdict(int)
     for r in rows:
         units[r["type_id"]] += r["units"]
+    sell = supply.sell_prices(db, products, s, dict(units))
     gross = sum(n * (sell[t]["gross"] or 0) for t, n in units.items())
     net = sum(n * (sell[t]["net"] or 0) for t, n in units.items())
 
@@ -1266,6 +1280,13 @@ def _compute(db: Session, data: dict) -> Result:
             suggest = {(src, site): d for src, d in supply.allocate(dict(p.buy), far).items()}
     # Groups bought by depth: price them again for the quantity actually bought.
     qty = {t: max(before.need.get(t, 0), p.buy.get(t, 0)) for t in set(before.need) | set(p.buy)}
+    # A gas and its compressed form are compared below: both are priced for the quantity that
+    # would be bought (compressed: what decompressing leaves), or the compressed one, priced at
+    # the single cheapest order, would look cheaper than it is.
+    gas_y = max(min(float(s.get("decompress_yield") or 95), 100.0), 1.0) / 100
+    for t in [t for t in qty if t in variants and qty[t]]:
+        c = variants[t]
+        qty[c] = max(qty.get(c, 0), math.ceil(qty[t] / gas_y))
     if supply.depth_types(db, set(qty), s):
         p2, d2 = supply.material_prices(db, set(qty), s, m_name, adjusted, qty)
         price.update(p2)
@@ -1320,7 +1341,8 @@ def _compute(db: Session, data: dict) -> Result:
         material_cost_before=sum(n * price.get(t, 0) for t, n in before.buy.items()) - alch_credit_before,
         job_cost=sum(st.fee.total for st in p.steps if st.fee),
         job_cost_before=sum(st.fee.total for st in before.steps if st.fee),
-        bpc_cost=bpc(p), bpc_each=bpc_each, sell=sell, sell_gross=gross, sell_net=net,
+        bpc_cost=bpc(p), bpc_cost_before=bpc(before), bpc_each=bpc_each,
+        home_at=min((v["home_at"] for v in sell.values() if v.get("home_at")), default=None), sell=sell, sell_gross=gross, sell_net=net,
         hubs={"manufacturing": m_hub, "reaction": r_hub}, missing_adjusted=missing,
         stock=on_hand, stockpile=which, jobs_running={t: jobs[t] for t in p.from_jobs if t in jobs},
         stock_start=start, stock_used=used, stock_end=start - used + spare, spare_value=spare,

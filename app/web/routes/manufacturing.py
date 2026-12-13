@@ -60,10 +60,12 @@ def _int(v, default=None):
 
 
 def _float(v) -> float | None:
+    """A number someone typed. "inf", "nan" and numbers too big to hold are not numbers here."""
     try:
-        return float(str(v).replace(",", "").replace("%", "").strip())
+        f = float(str(v).replace(",", "").replace("%", "").strip())
     except (TypeError, ValueError):
         return None
+    return f if math.isfinite(f) else None
 
 
 def _split_days(vals: dict, form) -> None:
@@ -82,7 +84,7 @@ def _units(v) -> int | None:
     mult = {"k": 1_000, "m": 1_000_000, "b": 1_000_000_000}.get(t[-1], 1)
     try:
         return int(float(t[:-1] if mult != 1 else t) * mult)
-    except ValueError:
+    except (ValueError, OverflowError):
         return None
 
 
@@ -162,7 +164,7 @@ def _money(res: mfg.Result, data: dict) -> dict:
     costs = [("Materials to buy", res.material_cost, "at the prices on the Prices tab"),
              ("Materials from stock", stock_part, "what you already own, counted at market value"),
              ("Job fees", res.job_cost_before, "index, facility tax and SCC for every job"),
-             ("Blueprint copies", res.bpc_cost, "the cost per run you've set")]
+             ("Blueprint copies", res.bpc_cost_before, "the cost per run you've set")]
     total = res.total_before
     gross = sum(p["gross"] for p in products)
     net = sum(p["net"] for p in products)
@@ -191,7 +193,7 @@ def _money(res: mfg.Result, data: dict) -> dict:
         t = res.types.get(one["type_id"])
         unit = {"name": one["name"], "type_id": one["type_id"], "n": n, "cost": total / n,
                 "materials": res.material_cost_before / n, "jobs": res.job_cost_before / n,
-                "bpc": res.bpc_cost / n, "gross": one["each"], "net": one["net"] / n,
+                "bpc": res.bpc_cost_before / n, "gross": one["each"], "net": one["net"] / n,
                 "source": one["source"], "channel": one.get("channel", ""), "profit": (profit / n) if profit is not None else None,
                 "m3": ((t.packaged_volume or t.volume or 0) if t else 0)}
     return {"products": products, "costs": costs, "total": total, "gross": gross, "net": net,
@@ -307,7 +309,7 @@ def _isk_amount(text: str) -> float | None:
         v = float(t[:-1] if mult != 1 else t) * mult
     except ValueError:
         return None
-    return v if v > 0 else None
+    return v if v > 0 and math.isfinite(v) else None
 
 
 def _shop_sections(res: mfg.Result, buffered: dict[int, int], cat_of: dict[int, str | None]) -> list[dict]:
@@ -510,7 +512,10 @@ def _page(loop: asyncio.AbstractEventLoop, request: Request, tab: str, db: Sessi
                                         hub_names.get(win_hub, "the window hub"),
                                         ctx.get("home_label") or "home", coverage=res.coverage) if res.window else None
         stale = supply.unpriced(db, res.all_ids, PRICE_MAX_AGE)
-        deep = supply.depth_wanted(db, set(res.before.need) | set(res.plan.buy), s)
+        gas_both = {x for o in res.gas for x in (o["raw"], o["compressed"])}       # compared: both need their book
+        deep = supply.depth_wanted(db, set(res.before.need) | set(res.plan.buy) | gas_both, s)
+        deep |= supply.books_wanted(db, {t for t, v in res.sell.items()             # products sold on the market
+                                         if v.get("channel") not in ("contract", "jbv")})
         ctx["pricing"] = bool(stale or deep)
         if res.build_site:
             info = supply.site_info(db, {res.build_site}).get(res.build_site, {})
@@ -1599,6 +1604,8 @@ def add_note(request: Request, csrf: str = Form(""), kind: str = Form(""), type_
     mult = {"k": 1e3, "m": 1e6, "b": 1e9}.get(txt[-1:], 1)
     try:
         v = float(txt[:-1] if mult != 1 else txt) * mult if txt else 0.0
+        if not math.isfinite(v):
+            raise ValueError(txt)
     except ValueError:
         flash(request, "That isn't a price (try 1.25b, 350m or 2,500,000).", "error")
         return _back(request)
@@ -1645,7 +1652,9 @@ async def refresh_prices(request: Request, db: Session = Depends(get_db)):
     await prices.ensure(ids | {r["type_id"] for r in data["rows"]}, force=True)
     with session_scope() as db2:
         rec = mfg.recipes(db2)
-        deep = supply.depth_types(db2, {t for t in ids if t not in rec}, mfg.settings(db2))
+        both = ids | {c for t, c in mfg.compressed_variants(db2).items() if t in ids}
+        deep = supply.depth_types(db2, {t for t in both if t not in rec}, mfg.settings(db2))
+    deep |= {r["type_id"] for r in data["rows"]}        # the products' own books set their Jita selling price
     if deep:
         await supply.ensure_depth(deep, force=True)
     return _back(request, anchor="buy")
@@ -1786,10 +1795,9 @@ async def save_settings(request: Request, db: Session = Depends(get_db)):
     over = {}
     for key, v in form.items():
         if key.startswith("idx_") and str(v).strip():
-            try:
-                over[key[4:]] = float(str(v).replace("%", ""))
-            except ValueError:
-                pass
+            f = _float(v)
+            if f is not None:
+                over[key[4:]] = f
     vals["index_overrides"] = over
     mfg.save_settings(db, vals)
     db.commit()
@@ -1950,10 +1958,9 @@ async def edit_structure(request: Request, sid: int, db: Session = Depends(get_d
     elif form.get("pin"):
         mfg.pin(db, sid, str(form.get("pin")))
     else:
-        try:
-            row.tax = max(0.0, float(str(form.get("tax", row.tax)).replace("%", "")))
-        except ValueError:
-            pass
+        tax = _float(form.get("tax", row.tax))
+        if tax is not None:
+            row.tax = max(0.0, min(tax, 100.0))
         for k in ("me_rig", "te_rig"):
             if form.get(k) in calc.RIGS:
                 setattr(row, k, str(form.get(k)))

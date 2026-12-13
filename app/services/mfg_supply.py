@@ -414,6 +414,40 @@ def undercut(price: float | None) -> float | None:
     return round(price - tick, 2)
 
 
+BOOK_MAX_AGE_H = 6          # an order book older than this isn't used to pick a selling price
+BAIT_SHARE = 0.01           # orders that together hold under this share of what you sell are skipped
+
+
+def jita_floor(levels: list, units: int = 0) -> float | None:
+    """The Jita sell price to list under: the cheapest sell order, skipping orders too small
+    to matter (together under 1% of what you're selling), so one unit put up at a silly price
+    doesn't set the price for a whole batch. One unit to sell: simply the cheapest order."""
+    if not levels:
+        return None
+    floor = max(1, math.ceil(max(0, units) * BAIT_SHARE))
+    seen = 0
+    for price, vol in levels:
+        seen += vol
+        if seen >= floor:
+            return float(price)
+    return float(levels[-1][0])
+
+
+def books_wanted(db: Session, ids) -> set[int]:
+    """Products whose Jita order book is missing or stale (it sets their selling price)."""
+    from datetime import timedelta
+    from app.db import utcnow
+    ids = set(ids)
+    have = {t for t, (_l, at, _n) in depth_levels(db, ids).items()
+            if at and _aware(at) >= utcnow() - timedelta(minutes=DEPTH_MAX_AGE_MIN)}
+    return ids - have
+
+
+def _aware(d):
+    from datetime import timezone
+    return d if d.tzinfo else d.replace(tzinfo=timezone.utc)
+
+
 def home_market(db: Session, s: dict) -> tuple[int | None, str]:
     """(location id, name) of the market structure you sell in (Fountain)."""
     from app.models import Location
@@ -432,18 +466,27 @@ def market_fee(s: dict, name: str) -> float:
     return float(m.get("tax") or 0) + float(m.get("broker") or 0)
 
 
-def sell_prices(db: Session, ids, s: dict) -> dict[int, dict]:
+def sell_prices(db: Session, ids, s: dict, units: dict[int, int] | None = None) -> dict[int, dict]:
     """{product: {gross, net, source, note, channel, options, ...}} per unit.
 
     contract: your flat price as it is (no fees, no shipping); the Jita price stands in
     until you set one. jbv: sold to corp members on a contract at Jita buy value, nothing off. fountain: one tick under the cheapest sell order in your home
     market structure (Jita's when it has none), less your Fountain fees. jita: one tick
     under Jita's cheapest sell, less your Jita fees and the shipping there. best: the one
-    of those two that brings more. A price you set is used as the listing price."""
+    of those two that brings more. A price you set is used as the listing price.
+
+    Jita's cheapest sell is read from its order book (see jita_floor: orders too small to
+    matter for `units` are skipped); with no recent book, the feed's average of the cheapest
+    5% stands in. Each answer carries home_at: when the Fountain price was read."""
+    from datetime import timedelta
+    from app.db import utcnow
     from app.models import MarketBest
     ids = set(ids)
     if not ids:
         return {}
+    units = units or {}
+    books = {t: lv for t, (lv, at, _n) in depth_levels(db, ids).items()
+             if lv and at and _aware(at) >= utcnow() - timedelta(hours=BOOK_MAX_AGE_H)}
     notes = latest_notes(db, "sell", ids)
     jita = {p.type_id: p for p in db.scalars(select(MarketPrice).where(MarketPrice.type_id.in_(ids)))}
     home_id, home_name = home_market(db, s)
@@ -460,8 +503,11 @@ def sell_prices(db: Session, ids, s: dict) -> dict[int, dict]:
             n = None                                   # cleared: back to the market
         j = jita.get(tid)
         jita_sell = (j.jita_sell or j.jita_buy) if j is not None else None
+        # What to list under in Jita: the real cheapest order when its book is known.
+        jita_low = jita_floor(books.get(tid) or [], units.get(tid, 0)) or jita_sell
         h = home.get(tid)
         home_sell = h.best_sell if h is not None else None
+        home_at = h.updated_at if h is not None else None
         channel = channel_for(s, tid, groups.get(tid, ""))
         if channel == "contract":
             gross = n.value if n is not None else jita_sell
@@ -482,13 +528,13 @@ def sell_prices(db: Session, ids, s: dict) -> dict[int, dict]:
             continue
         vol = (tinfo[tid].packaged_volume or tinfo[tid].volume or 0) if tid in tinfo else 0
         opts = {}
-        f_list = n.value if n is not None else undercut(home_sell or jita_sell)
+        f_list = n.value if n is not None else undercut(home_sell or jita_low)
         if f_list:
             opts["fountain"] = {"gross": f_list, "fee_pct": f_fee, "export": 0.0,
                                 "net": f_list * (1 - f_fee / 100),
                                 "source": ("your price" if n is not None else
                                            f"undercut in {home_name}" if home_sell else "undercut Jita's price (no Fountain orders seen)")}
-        j_list = n.value if n is not None else undercut(jita_sell)
+        j_list = n.value if n is not None else undercut(jita_low)
         if j_list:
             export = ship_cost(rate, vol, j_list)
             opts["jita"] = {"gross": j_list, "fee_pct": j_fee, "export": export,
@@ -503,7 +549,8 @@ def sell_prices(db: Session, ids, s: dict) -> dict[int, dict]:
                     "source": o["source"] if o else "no price", "note": n, "market": jita_sell,
                     "fee_pct": o["fee_pct"] if o else 0.0, "export": o["export"] if o else 0.0,
                     "channel": channel, "sold_in": pick, "options": opts,
-                    "home": home_sell, "home_name": home_name}
+                    "home": home_sell, "home_name": home_name, "home_at": home_at if home_sell else None,
+                    "jita_low": jita_low, "jita_book": tid in books}
     return out
 
 

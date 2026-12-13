@@ -317,13 +317,15 @@ def plan(rows: list[dict], recipes: dict[int, Recipe], settings: dict[int, Setti
          buy: set[int] = frozenset(), default: Settings | None = None,
          reaction_runs: int = 250, skills: dict[str, int] | None = None,
          stock: dict[int, int] | None = None, in_production: dict[int, int] | None = None,
-         split_days: dict[str, float] | None = None) -> Plan:
+         split_days: dict[str, float] | None = None, row_buy: set[int] | None = None) -> Plan:
     """Expand the build list into steps, all the way down.
 
     rows: [{"type_id", "units", "me", "te", "bpo", "runs_per_job"}] (the build list; each
     row is its own step). Intermediate items are added up over everything that needs
     them, then made in one step, so rounding is paid once. Items in `buy`, and anything
-    without a recipe, are bought.
+    without a recipe, are bought. row_buy: the build-list rows that are bought instead of made
+    (default: the same as `buy`); the caller narrows it to the rows you set to Buy yourself, so
+    a rule such as Never build only decides what happens to an item as a part of something else.
     facility_for(recipe) -> Facility.
     stock / in_production: units already on hand / coming out of running jobs. They cover
     intermediates and bought materials (stock first, then jobs), never the build-list rows
@@ -395,7 +397,7 @@ def plan(rows: list[dict], recipes: dict[int, Recipe], settings: dict[int, Setti
     # The build list.
     for i, r in enumerate(rows):
         recipe = recipes.get(r["type_id"])
-        if recipe is None or r["type_id"] in buy:
+        if recipe is None or r["type_id"] in (buy if row_buy is None else row_buy):
             out.need[r["type_id"]] = out.need.get(r["type_id"], 0) + r["units"]
             continue
         make(r["type_id"], recipe, r["units"],

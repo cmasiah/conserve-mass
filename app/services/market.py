@@ -289,8 +289,14 @@ async def _refresh_best(wanted: dict[tuple[int, int], set[int]], readers: list[i
                         break
                     except (esi.EsiError, esi.NoValidToken):
                         continue
-                for t, b in best_from_orders(orders or [], loc, types).items():
+                got = best_from_orders(orders or [], loc, types)
+                for t, b in got.items():
                     found[(loc, t)] = b
+                if orders is not None:
+                    # The market was read and these have no order in it any more: say so, or
+                    # the last price seen (an order long gone) would be undercut for ever.
+                    for t in set(types) - set(got):
+                        found[(loc, t)] = {"best_sell": None, "best_buy": None, "sell_ids": []}
         except esi.EsiError as e:
             log.info("Market prices at %s unavailable: %s", loc, e)
     if not found:
