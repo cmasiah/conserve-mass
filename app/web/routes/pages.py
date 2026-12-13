@@ -471,6 +471,18 @@ def system_tiles(request: Request, db: Session = Depends(get_db)):
                                       headers={"Cache-Control": "no-store"})
 
 
+@router.get("/system/live")
+def system_live(request: Request, db: Session = Depends(get_db)):
+    """Builds and ESI, polled by the System page with the tiles."""
+    from app.web.templating import csrf_token, templates
+    return templates.TemplateResponse(
+        request, "partials/system_live.html",
+        {**_system_ctx(db), "csrf": csrf_token(request), "esi_limits": esi_usage.limits(),
+         "char_names": {c.character_id: c.name for c in db.scalars(select(Character))},
+         "unnamed": structures_svc.unnamed(db)},
+        headers={"Cache-Control": "no-store"})
+
+
 @router.get("/system/updater")
 def system_updater(request: Request):
     """The host updater's setup steps and last output, for the pop-up on the System page."""

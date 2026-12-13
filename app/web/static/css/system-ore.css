@@ -16,3 +16,7 @@
 .ore-hud .sys-kv dd { font-family: "JetBrains Mono", monospace; }
 .ore-hud .builds tr.current td { background: rgba(16, 185, 129, .06); }
 .ore-hud .builds tr.newer td { background: rgba(245, 158, 11, .06); }
+.ore-hud .sys-sum { margin-left: .5rem; text-transform: none; letter-spacing: 0; font-family: inherit; }
+.ore-hud h3 { font-size: .95rem; margin: 1.1rem 0 .5rem; color: var(--bone); }
+.ore-hud .sys-struct h3 .dim { font-weight: 400; font-size: .85rem; margin-left: .4rem; }
+.ore-hud .sys-esi { margin-top: .6rem; }
