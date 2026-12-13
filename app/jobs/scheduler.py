@@ -69,40 +69,47 @@ async def _backup_job() -> None:
     await asyncio.to_thread(run_backup)
 
 
+def _every(**interval) -> IntervalTrigger:
+    """An interval with a little randomness (a tenth of it, at most 30s), so the syncs don't
+    all go out to CCP on the same second, run after run."""
+    jitter = min(30, int(timedelta(**interval).total_seconds() * 0.1))
+    return IntervalTrigger(jitter=jitter or None, **interval)
+
+
 def start() -> None:
     s = get_settings()
-    scheduler.add_job(_guarded(sync_corporation_contracts), IntervalTrigger(seconds=s.contract_poll_seconds),
+    scheduler.add_job(_guarded(sync_corporation_contracts), _every(seconds=s.contract_poll_seconds),
                       id="contract_sync", next_run_time=datetime.now() + timedelta(seconds=10))
-    scheduler.add_job(_guarded(dispatch_pending), IntervalTrigger(seconds=20), id="notify_dispatch")
+    scheduler.add_job(_guarded(dispatch_pending), _every(seconds=20), id="notify_dispatch")
     scheduler.add_job(_backup_job, CronTrigger(hour=4, minute=17), id="db_backup")
     scheduler.add_job(_img_prune_job, CronTrigger(hour=4, minute=37), id="img_prune",
                       next_run_time=datetime.now() + timedelta(seconds=20))
-    scheduler.add_job(_guarded(version_job), IntervalTrigger(minutes=CHECK_EVERY_MIN), id="version_check",
+    scheduler.add_job(_guarded(version_job), _every(minutes=CHECK_EVERY_MIN), id="version_check",
                       next_run_time=datetime.now() + timedelta(seconds=15))
     # Industry: staggered first runs so a restart doesn't fire everything at once.
-    scheduler.add_job(_guarded(sync_skills), IntervalTrigger(minutes=s.industry_skills_poll_minutes),
+    scheduler.add_job(_guarded(sync_skills), _every(minutes=s.industry_skills_poll_minutes),
                       id="industry_skills", next_run_time=datetime.now() + timedelta(seconds=45))
-    scheduler.add_job(_guarded(sync_jobs), IntervalTrigger(minutes=s.industry_jobs_poll_minutes),
+    scheduler.add_job(_guarded(sync_jobs), _every(minutes=s.industry_jobs_poll_minutes),
                       id="industry_jobs", next_run_time=datetime.now() + timedelta(seconds=75))
     scheduler.add_job(_guarded(sync_blueprints),
-                      IntervalTrigger(minutes=s.industry_blueprints_poll_minutes),
+                      _every(minutes=s.industry_blueprints_poll_minutes),
                       id="industry_blueprints",
                       next_run_time=datetime.now() + timedelta(seconds=105))
-    scheduler.add_job(_guarded(sync_assets), IntervalTrigger(minutes=s.assets_poll_minutes),
+    scheduler.add_job(_guarded(sync_assets), _every(minutes=s.assets_poll_minutes),
                       id="industry_assets", next_run_time=datetime.now() + timedelta(seconds=135))
     from app.services.characters import refresh_corps
-    scheduler.add_job(_guarded(refresh_corps), IntervalTrigger(minutes=30), id="char_corps",
+    scheduler.add_job(_guarded(refresh_corps), _every(minutes=30), id="char_corps",
                       next_run_time=datetime.now() + timedelta(seconds=45))
     from app.services.cherry_contracts import sync_contracts
-    scheduler.add_job(_guarded(sync_contracts), IntervalTrigger(minutes=5), id="cherry_contracts",
+    scheduler.add_job(_guarded(sync_contracts), _every(minutes=5), id="cherry_contracts",
                       next_run_time=datetime.now() + timedelta(seconds=165))
     # DB-only: catches jobs finishing between ESI syncs, no ESI calls.
-    scheduler.add_job(_guarded(check_job_alerts), IntervalTrigger(minutes=1), id="industry_job_alerts")
+    scheduler.add_job(_guarded(check_job_alerts), _every(minutes=1), id="industry_job_alerts")
     from app.services import mfg, sde
-    scheduler.add_job(_guarded(mfg.refresh_public), IntervalTrigger(hours=1), id="mfg_public",
+    scheduler.add_job(_guarded(mfg.refresh_public), _every(hours=1), id="mfg_public",
                       next_run_time=datetime.now() + timedelta(minutes=2))
     from app.services import jump as jump_svc
-    scheduler.add_job(_guarded(jump_svc.refresh_incursions), IntervalTrigger(minutes=30), id="incursions",
+    scheduler.add_job(_guarded(jump_svc.refresh_incursions), _every(minutes=30), id="incursions",
                       next_run_time=datetime.now() + timedelta(minutes=1))
     from app.services.hauling_v2 import status_board
 
@@ -114,24 +121,24 @@ def start() -> None:
         with session_scope() as db:
             janice_usage.flush(db)
             db.commit()
-    scheduler.add_job(_guarded(janice_calls), IntervalTrigger(minutes=5), id="janice_calls")
-    scheduler.add_job(_guarded(service_status), IntervalTrigger(minutes=5), id="service_status",
+    scheduler.add_job(_guarded(janice_calls), _every(minutes=5), id="janice_calls")
+    scheduler.add_job(_guarded(service_status), _every(minutes=5), id="service_status",
                       next_run_time=datetime.now() + timedelta(minutes=2))
-    scheduler.add_job(_guarded(sde.ensure_sde), IntervalTrigger(hours=12), id="mfg_sde",
+    scheduler.add_job(_guarded(sde.ensure_sde), _every(hours=12), id="mfg_sde",
                       next_run_time=datetime.now() + timedelta(minutes=5))
     # Wallet, market orders, planets (characters linked with the "wallet & PI" scopes) and
     # the alerts built on them and on everything above (DB-only, every 10 minutes).
     from app.services import alerts, market
-    scheduler.add_job(_guarded(market.sync_wallets), IntervalTrigger(minutes=60), id="wallets",
+    scheduler.add_job(_guarded(market.sync_wallets), _every(minutes=60), id="wallets",
                       next_run_time=datetime.now() + timedelta(minutes=3))
-    scheduler.add_job(_guarded(market.sync_orders), IntervalTrigger(minutes=20), id="market_orders",
+    scheduler.add_job(_guarded(market.sync_orders), _every(minutes=20), id="market_orders",
                       next_run_time=datetime.now() + timedelta(minutes=4))
-    scheduler.add_job(_guarded(market.sync_planets), IntervalTrigger(minutes=30), id="planets",
+    scheduler.add_job(_guarded(market.sync_planets), _every(minutes=30), id="planets",
                       next_run_time=datetime.now() + timedelta(minutes=6))
     from app.services import char_contracts
-    scheduler.add_job(_guarded(char_contracts.check), IntervalTrigger(minutes=5), id="char_contracts",
+    scheduler.add_job(_guarded(char_contracts.check), _every(minutes=5), id="char_contracts",
                       replace_existing=True, max_instances=1, coalesce=True)
-    scheduler.add_job(_guarded(alerts.run), IntervalTrigger(minutes=10), id="alerts",
+    scheduler.add_job(_guarded(alerts.run), _every(minutes=10), id="alerts",
                       next_run_time=datetime.now() + timedelta(minutes=8))
     scheduler.start()
     log.info("Scheduler started (contract poll every %ss)", s.contract_poll_seconds)

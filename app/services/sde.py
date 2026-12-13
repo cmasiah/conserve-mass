@@ -270,8 +270,10 @@ async def import_sde(force: bool = False) -> dict:
                 except (FileNotFoundError, LookupError) as e:
                     log.info("Reprocessing data unavailable (%s)", e)
         await step("saving")
-        n = store(cats, groups, types, bps, acts, mats, prods, skills,
-                  {t: (dec_types[t],) + v for t, v in decryptors.items()}, reproc)
+        # Tens of thousands of rows in one transaction: on a worker thread, so pages, the bot
+        # and the other syncs keep running meanwhile.
+        n = await asyncio.to_thread(store, cats, groups, types, bps, acts, mats, prods, skills,
+                                    {t: (dec_types[t],) + v for t, v in decryptors.items()}, reproc)
         with session_scope() as db:
             _set_json(db, STATUS_KEY, {"state": "done", "build": build,
                                        "finished": utcnow().isoformat(), **n})

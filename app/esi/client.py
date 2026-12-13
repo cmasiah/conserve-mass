@@ -13,7 +13,9 @@ import jwt
 from sqlalchemy.orm import Session
 
 from app.config import get_settings
-from app.db import release_write_lock, utcnow
+from sqlalchemy.exc import OperationalError
+
+from app.db import is_locked_error, release_write_lock, utcnow
 from app.esi import sso, usage
 from app.models import EsiToken, SyncState
 from app.security import decrypt, encrypt
@@ -92,14 +94,42 @@ def rate_limit_low(remaining: str | None, limit: str | None) -> bool:
         return False
 
 
-async def _respect_rate_limit(resp: httpx.Response) -> None:
+def _respect_rate_limit(resp: httpx.Response) -> None:
     rem = resp.headers.get("X-Ratelimit-Remaining")
     lim = resp.headers.get("X-Ratelimit-Limit")
     if rate_limit_low(rem, lim):
         group = resp.headers.get("X-Ratelimit-Group", "?")
         log.warning("ESI rate-limit bucket '%s' low (%s of %s left); pausing %ss",
                     group, rem, lim, LOW_BUCKET_SLEEP)
-        await asyncio.sleep(LOW_BUCKET_SLEEP)
+        _pause(LOW_BUCKET_SLEEP)
+
+
+# One pause for the whole app. When CCP says "slow down" (error limit low, a bucket nearly
+# empty, a 420/429), every call waits for it, not only the one that was told: calls that keep
+# going out during a backoff are what gets an address banned. A short pause is waited out; a
+# long one fails the call at once ("ESI said no", which every caller copes with), so a page
+# doesn't hang for minutes and a sync simply picks up on its next run.
+MAX_INLINE_WAIT = 60
+_paused_until = 0.0
+
+
+def _pause(seconds: float) -> None:
+    global _paused_until
+    _paused_until = max(_paused_until, time.monotonic() + max(0.0, seconds))
+
+
+def clear_pause() -> None:
+    global _paused_until
+    _paused_until = 0.0
+
+
+async def _wait_out_pause() -> None:
+    wait = _paused_until - time.monotonic()
+    if wait <= 0:
+        return
+    if wait > MAX_INLINE_WAIT:
+        raise EsiError(503, f"paused at CCP's request for another {int(wait)}s")
+    await asyncio.sleep(wait)
 
 
 MAX_WAIT = 900          # never sleep longer than this on CCP's say-so
@@ -156,6 +186,7 @@ async def _send(method: str, path: str, *, token: str | None = None,
     network_tries = 0
     attempt = 0
     while attempt < 4:
+        await _wait_out_pause()
         try:
             resp = await client().request(method, path, params=params, json=json, headers=hdrs)
         except httpx.TransportError as e:
@@ -178,18 +209,18 @@ async def _send(method: str, path: str, *, token: str | None = None,
         remain = resp.headers.get("X-ESI-Error-Limit-Remain")
         if remain is not None and _seconds(remain, 100) < 20:
             reset = _seconds(resp.headers.get("X-ESI-Error-Limit-Reset"), 60)
-            log.warning("ESI error limit low (%s), sleeping %ss", remain, reset)
-            await asyncio.sleep(reset + 1)
+            log.warning("ESI error limit low (%s), pausing %ss", remain, reset)
+            _pause(reset + 1)
 
         # New token-bucket limit: ease off before the bucket is empty, not after a 429.
-        await _respect_rate_limit(resp)
+        _respect_rate_limit(resp)
 
         if resp.status_code in (420, 429):
             wait = _seconds(resp.headers.get("Retry-After")
                             or resp.headers.get("X-ESI-Error-Limit-Reset"), 60)
-            log.warning("ESI rate limited (%s); retrying in %ss", resp.status_code, wait)
-            await asyncio.sleep(wait + 1)
-            continue
+            log.warning("ESI rate limited (%s); pausing %ss", resp.status_code, wait)
+            _pause(wait + 1)
+            continue            # the wait happens at the top of the next try (none after the last)
         if resp.status_code in (502, 503, 504) and attempt < 4:
             await asyncio.sleep(2 ** (attempt - 1) * 5)
             continue
@@ -256,17 +287,33 @@ async def get_cached_paged(db: Session, key: str, path: str, *, token: str | Non
         state.last_error = None
         return EsiResult(data=_json(resp), not_modified=False, expires_at=state.expires_at)
 
-    data = list(_json(resp))
-    try:
-        pages = int(resp.headers.get("X-Pages", "1"))
-    except ValueError:
-        pages = 1
-    for page in range(2, pages + 1):
-        r = await _send("GET", path, token=token, params={**base_params, "page": page})
-        if r.status_code != 200:
-            state.last_error = f"page {page}: {r.status_code}"
-            raise EsiError(r.status_code, r.text[:300])
-        data.extend(_json(r))
+    for reading in (1, 2):
+        data = list(_json(resp))
+        try:
+            pages = int(resp.headers.get("X-Pages", "1"))
+        except ValueError:
+            pages = 1
+        torn = False
+        for page in range(2, pages + 1):
+            r = await _send("GET", path, token=token, params={**base_params, "page": page})
+            if r.status_code != 200:
+                state.last_error = f"page {page}: {r.status_code}"
+                raise EsiError(r.status_code, r.text[:300])
+            if _newer_snapshot(resp, r):
+                torn = True
+                break
+            data.extend(_json(r))
+        if not torn:
+            break
+        # CCP refreshed the list between two pages: the pages no longer belong together
+        # (rows doubled or missing). Read it once more from the start.
+        if reading == 2:
+            state.last_error = "the list changed while it was being read"
+            raise EsiError(503, state.last_error)
+        resp = await _send("GET", path, token=token, params=first)
+        if resp.status_code != 200:
+            state.last_error = f"{resp.status_code}: {resp.text[:300]}"
+            raise EsiError(resp.status_code, resp.text[:300])
 
     # Only trust the ETag for single-page results (each page has its own ETag).
     state.etag = resp.headers.get("ETag") if pages == 1 else None
@@ -276,7 +323,29 @@ async def get_cached_paged(db: Session, key: str, path: str, *, token: str | Non
     return EsiResult(data=data, not_modified=False, expires_at=state.expires_at)
 
 
+def _newer_snapshot(first: httpx.Response, later: httpx.Response) -> bool:
+    """True when a later page was made at or after the moment the first page's copy ran out,
+    so it comes from CCP's next refresh of the list. Missing or odd headers: not known, no."""
+    try:
+        made = parsedate_to_datetime(later.headers["Last-Modified"])
+        ran_out = parsedate_to_datetime(first.headers["Expires"])
+        return made >= ran_out
+    except (KeyError, TypeError, ValueError):
+        return False
+
+
 # ---------------------------------------------------------------- tokens
+
+SAVE_TRIES = 5      # a new token pair is saved this many times over before giving up
+
+
+def _plain(value: bytes, character_id: int) -> str:
+    """A stored token, decrypted. A changed TOKEN_ENCRYPTION_KEY reads as "no usable token"
+    (one log line per sync), not as a crash; putting the key back makes it work again."""
+    try:
+        return decrypt(value)
+    except RuntimeError as e:
+        raise NoValidToken(f"character {character_id}: {e}") from e
 
 _refresh_locks: dict[int, asyncio.Lock] = {}
 
@@ -293,9 +362,10 @@ async def access_token(db: Session, character_id: int) -> str:
         db.refresh(tok)
         if (tok.access_token_enc and tok.access_expires_at
                 and tok.access_expires_at > utcnow() + timedelta(seconds=60)):
-            return decrypt(tok.access_token_enc)
+            return _plain(tok.access_token_enc, character_id)
+        refresh_token = _plain(tok.refresh_token_enc, character_id)
         try:
-            result = await sso.refresh(decrypt(tok.refresh_token_enc))
+            result = await sso.refresh(refresh_token)
         except sso.TokenRevoked as e:
             tok.is_valid = False
             tok.last_error = f"Refresh rejected: {e}"
@@ -313,10 +383,21 @@ async def access_token(db: Session, character_id: int) -> str:
             log.warning("Token refresh for %s failed: %s", character_id, type(e).__name__)
             raise EsiError(503, f"EVE SSO unavailable ({type(e).__name__})") from e
 
-        tok.access_token_enc = encrypt(result.access_token)
-        tok.refresh_token_enc = encrypt(result.refresh_token)
-        tok.access_expires_at = result.expires_at
-        tok.scopes = " ".join(result.scopes)
-        tok.last_error = None
-        db.commit()
+        # EVE may have replaced the refresh token: if this save is lost, the character has to
+        # log in again. So a busy database is waited out instead of given up on.
+        for attempt in range(1, SAVE_TRIES + 1):
+            tok.access_token_enc = encrypt(result.access_token)
+            tok.refresh_token_enc = encrypt(result.refresh_token)
+            tok.access_expires_at = result.expires_at
+            tok.scopes = " ".join(result.scopes)
+            tok.last_error = None
+            try:
+                db.commit()
+                break
+            except OperationalError as e:
+                db.rollback()
+                if not is_locked_error(e) or attempt == SAVE_TRIES:
+                    log.error("The new token for character %s could not be saved: %s", character_id, e.orig)
+                    raise
+                await asyncio.sleep(0.5 * attempt)
         return result.access_token
