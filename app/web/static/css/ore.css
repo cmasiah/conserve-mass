@@ -8,6 +8,9 @@
 
 .ore-hud { --canvas: #0b0c0e; --panel: #131519; --line: #272a30; --amber: #f59e0b; --green: #10b981;
   --bone: #e4e4e7; --steel: #71717a; --red: #ef4444;
+  /* The app-wide names, so shared pieces (tiles, bars, tables) take the ORE colours here */
+  --text: var(--bone); --muted: var(--steel); --ok: var(--green); --warn: var(--amber); --bad: var(--red);
+  --panel-2: #20232a; --accent: var(--amber); --accent-2: var(--amber); --radius: 2px;
   background: var(--canvas); color: var(--bone); padding: 1.2rem 1.4rem 2rem; border-radius: 2px; min-height: 70vh;
   font-size: 1rem; }
 .ore-hud * { box-sizing: border-box; }
@@ -149,3 +152,8 @@
 .ore-hud .hv-err { display: block; color: var(--red); font-family: "Rajdhani", sans-serif; text-transform: uppercase; letter-spacing: .08em; font-size: .85rem; padding: .3rem 0; }
 /* Sync Now in any ORE page header: the same size as the small buttons beside it. */
 .ore-hud .ore-head .sync-fill { padding: .3rem .7rem; font-size: .85rem; font-weight: 600; line-height: inherit; border-radius: 2px; font-family: "Rajdhani", "Arial Narrow", sans-serif; text-transform: uppercase; letter-spacing: .08em; }
+/* Checkboxes and selects in an ORE bar or header */
+.ore-hud .ore-check { display: inline-flex; align-items: center; gap: .35rem; font: 600 .8rem "Rajdhani", sans-serif; letter-spacing: .08em; text-transform: uppercase; color: var(--steel); cursor: pointer; }
+.ore-hud .ore-check input { accent-color: var(--amber); }
+.ore-hud .ore-select, .ore-hud .ore-head select { background: var(--canvas); color: var(--bone); border: 1px solid var(--line); border-radius: 2px; padding: .3rem .4rem; }
+.ore-hud button.ore-chip { border-radius: 2px; }

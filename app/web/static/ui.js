@@ -32,6 +32,8 @@ window.cmassEsc = (s) => String(s == null ? '' : s).replace(/[&<>"']/g, (c) => (
 //   img[data-img-broken="hide|remove|mark"] what a picture that fails to load does
 //   form[data-confirm="Sure?"]             asks on the button itself: the first click turns it into
 //                                          the question, a second click within 4s submits
+//   form[data-unsaved]                     unsaved changes: an amber drop at the top (Save / Undo),
+//                                          and Save / Discard / Stay before a link leaves the page
 //   [data-pop="/url"]                      loads that page part into the ORE pop-up; [data-pop-close]
 //                                          closes it; <div data-pop-auto="/url"> opens one on load
 (() => {
@@ -156,3 +158,52 @@ window.cmassEsc = (s) => String(s == null ? '' : s).replace(/[&<>"']/g, (c) => (
   new MutationObserver((ms) => ms.forEach((m) => m.addedNodes.forEach((n) => { if (n.nodeType === 1) restore(n); })))
     .observe(document.body, { childList: true, subtree: true });
 })();
+
+// Unsaved changes on a form[data-unsaved]: the amber drop at the top while it differs from what
+// was loaded, and a choice before leaving. Code that flips inputs itself fires a "change" event.
+(() => {
+  const form = document.querySelector('form[data-unsaved]'); if (!form) return;
+  const snap = () => new URLSearchParams(new FormData(form)).toString();
+  let saved = snap(), leaving = false;
+  // Saved on the way out: carry on to where you were going.
+  try {
+    const next = sessionStorage.getItem('cmass-after-save');
+    if (next) { sessionStorage.removeItem('cmass-after-save'); if (next.startsWith('/')) { location.href = next; return; } }
+  } catch (_) { /* storage off */ }
+  const drop = document.createElement('div');
+  drop.className = 'update-drop ud-unsaved'; drop.setAttribute('role', 'status');
+  drop.innerHTML = '<span class="ud-icon">!</span><span>Unsaved changes</span>' +
+    '<button type="button" class="ud-btn" data-save>Save</button><button type="button" class="ud-ghost" data-undo>Undo</button>';
+  document.body.append(drop);
+  const dirty = () => !leaving && snap() !== saved;
+  const show = () => drop.classList.toggle('in', dirty());
+  form.addEventListener('change', show); form.addEventListener('input', show);
+  form.addEventListener('reset', () => setTimeout(show));
+  form.addEventListener('submit', () => { leaving = true; drop.classList.remove('in'); });
+  drop.querySelector('[data-save]').addEventListener('click', () => form.requestSubmit());
+  drop.querySelector('[data-undo]').addEventListener('click', () => form.reset());
+  window.addEventListener('beforeunload', (e) => { if (dirty()) { e.preventDefault(); e.returnValue = ''; } });
+  let ask;
+  document.addEventListener('click', (e) => {
+    const a = e.target.closest && e.target.closest('a[href]');
+    if (!a || !dirty() || a.target || a.hasAttribute('download') || e.ctrlKey || e.metaKey || e.shiftKey) return;
+    const url = new URL(a.href, location.href);
+    if (url.origin !== location.origin || (url.pathname === location.pathname && url.hash)) return;
+    e.preventDefault();
+    if (!ask) {
+      ask = document.createElement('dialog'); ask.className = 'leave-dlg';
+      ask.innerHTML = '<b>Unsaved changes</b><span>Save them before you go?</span><div class="leave-acts">' +
+        '<button type="button" class="ud-btn" data-v="save">Save</button><button type="button" data-v="discard">Discard</button>' +
+        '<button type="button" data-v="stay">Stay</button></div>';
+      document.body.append(ask);
+    }
+    ask.onclick = (ev) => {
+      const v = ev.target.dataset && ev.target.dataset.v; if (!v && ev.target !== ask) return;
+      ask.close();
+      if (v === 'save') { try { sessionStorage.setItem('cmass-after-save', url.pathname + url.search + url.hash); } catch (_) { /* below */ } form.requestSubmit(); }
+      else if (v === 'discard') { leaving = true; location.href = url.href; }
+    };
+    ask.showModal();
+  }, true);
+})();
+

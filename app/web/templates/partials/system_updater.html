@@ -1,0 +1,16 @@
+{#- How to set up (or fix) the host updater, and its last output. On System when something is
+    wrong, and in the pop-up behind the Host updater tile. -#}
+{% if not upd.installed %}
+<ol class="ore-steps sys-steps">
+  {% if upd.last_seen %}
+  <li>Unraid → Settings → <strong>User Scripts</strong>: <code>conserve-mass-updater</code> on schedule <strong>Custom</strong> <code>* * * * *</code>, then <strong>Apply</strong>.</li>
+  <li><strong>Run Script</strong> once; the tile turns <em>active</em> within a minute.</li>
+  <li>Still stopped? Run <code>bash /mnt/user/appdata/conserve-mass-src/update-watcher.sh; ls -l /mnt/user/appdata/conserve-mass/updater-heartbeat</code> and send the output.</li>
+  {% else %}
+  <li>Install <strong>User Scripts</strong> from Community Apps.</li>
+  <li>Add a script <code>conserve-mass-updater</code> containing <code>bash /mnt/user/appdata/conserve-mass-src/update-watcher.sh</code></li>
+  <li>Schedule <strong>Custom</strong> <code>* * * * *</code>, then <strong>Apply</strong>.</li>
+  {% endif %}
+</ol>
+{% endif %}
+{% if upd.log_tail %}<pre class="sys-log">{{ upd.log_tail }}</pre>{% endif %}

@@ -1,32 +1,27 @@
 {% extends "base.html" %}
 {% block title %}Notifications · {{ APP_NAME }}{% endblock %}
-{% block head %}<link rel="stylesheet" href="/static/notify.css?v={{ ASSET_V }}"><link rel="stylesheet" href="/static/hud.css?v={{ ASSET_V }}">{% endblock %}
+{% block head %}<link rel="stylesheet" href="/static/css/ore.css?v={{ ASSET_V }}"><link rel="stylesheet" href="/static/notify.css?v={{ ASSET_V }}">{% endblock %}
 {% block content %}
-<div class="hud flat">
-<div class="toolbar">
-  <h1 style="margin:0">Discord notifications</h1>
-  <span class="spacer"></span>
-  <a class="btn" href="/system" data-tip="System → Send Test Message (always sends)">Send a test DM…</a>
-  <button form="notify-form" class="primary save-top">Save preferences</button>
-</div>
-<form method="post" id="notify-form">
+<div class="ore-hud">
+<header class="ore-head">
+  <h1>Notifications</h1><span class="ore-sub">Discord DMs · <span id="on-count"></span></span>
+  <span class="ore-r"><a class="ore-preset small" href="/system" data-tip="Sends from the System page">Test DM</a></span>
+</header>
+<form method="post" id="notify-form" data-unsaved>
   <input type="hidden" name="csrf" value="{{ csrf }}">
-  <nav class="hud-presets" aria-label="Presets">
-    <button type="button" class="hud-preset" data-preset="all"><b>Everything</b><span>every alert</span></button>
-    <button type="button" class="hud-preset primary" data-preset="essentials"><b>Essentials</b><span>deadlines, queues, stock</span></button>
-    <button type="button" class="hud-preset" data-preset="quiet"><b>Quiet</b><span>safety only</span></button>
+  <nav class="ore-presets nt-presets" aria-label="Presets">
+    <button type="button" class="ore-preset" data-preset="all" data-tip="Every alert">Everything</button>
+    <button type="button" class="ore-preset" data-preset="essentials" data-tip="Deadlines, queues, stock">Essentials</button>
+    <button type="button" class="ore-preset" data-preset="quiet" data-tip="Safety only">Quiet</button>
   </nav>
-  <details class="hud-drawer" open>
-    <summary>Notifications <span id="on-count" class="num"></span></summary>
-    <div class="hud-drawer-body notify-body">
   <div class="notify-grid">
   {% for group, items in groups.items() %}
-    <section class="card notify-card" data-group>
+    <section class="ore-panel notify-card" data-group>
       <div class="notify-head">
         <h2>{{ group }}</h2>
-        <span class="spacer"></span>
-        <button type="button" class="small subtle" data-all="1">All on</button>
-        <button type="button" class="small subtle" data-all="0">All off</button>
+        <span class="ore-spacer"></span>
+        <button type="button" class="ore-chip" data-all="1">All on</button>
+        <button type="button" class="ore-chip" data-all="0">All off</button>
       </div>
       {% for k, on in items if k.key != 'industry_job_ready' %}
         <label class="switch-row">
@@ -36,15 +31,15 @@
       {% endfor %}
 
       {% if group == 'Hauling' %}
-        <label class="expiry-row"><span><strong data-tip="How long before a deadline the expiring and delivery alerts fire">Warning window</strong></span>
+        <label class="expiry-row"><span><strong data-tip="Lead time for expiry and delivery alerts">Warning window</strong></span>
           <span class="expiry-input"><input type="number" name="expiry_hours" min="1" max="720" value="{{ expiry_hours }}"> hours</span></label>
       {% endif %}
 
       {% if group == 'Character/Corp' %}
-        <div class="expiry-row"><span><strong data-tip="Reminders only arrive between these hours. The zone is taken from this browser.">Your time</strong></span>
+        <div class="expiry-row"><span><strong data-tip="Reminders only between these hours">Your time</strong></span>
           <span class="expiry-input"><input type="text" name="reminder_tz" id="reminder-tz" value="{{ reminder_tz }}" placeholder="Time zone, e.g. America/New_York" size="22" autocomplete="off">
             <input type="number" name="awake_from" min="0" max="23" value="{{ awake_from }}"> to <input type="number" name="awake_to" min="0" max="23" value="{{ awake_to }}"> h</span></div>
-        {% if not reminder_tz %}<p class="small warn-text">No time zone yet: weekly reminders stay quiet until one is saved.</p>{% endif %}
+        {% if not reminder_tz %}<span class="hv-err tz-warn">No time zone: reminders paused</span>{% endif %}
       {% endif %}
 
       {% if group == 'Industry' %}
@@ -53,7 +48,7 @@
           {% for k, on in watched %}
           <label class="switch-row watch-switch">
             <input type="checkbox" class="switch" name="kind_{{ k.key }}" value="1" {{ 'checked' if on }}>
-            <span><strong data-tip="A manufacturing job for anything picked below is ready">{{ k.label }}</strong></span>
+            <span><strong data-tip="A job for anything picked below is ready">{{ k.label }}</strong></span>
           </label>
           {% endfor %}
           <div class="chip-toggles">
@@ -65,7 +60,7 @@
             {% endfor %}
           </div>
           <label class="kw">
-            <span class="small"><strong>Also watch names containing</strong> <span class="muted">(comma separated)</span></span>
+            <span class="ore-f-l">Also watch names containing</span>
             <input type="text" name="industry_keywords" value="{{ keywords | join(', ') }}"
                    placeholder="e.g. Orca, Capital Construction Parts, Ragnarok" autocomplete="off">
           </label>
@@ -75,58 +70,43 @@
     </section>
   {% endfor %}
   </div>
-    </div>
-  </details>
-
-  <div class="save-bar">
-    <span class="small muted" id="dirty">No unsaved changes</span>
-    <span class="spacer"></span>
-    <button type="reset" class="subtle" id="undo" disabled>Undo changes</button>
-    <button class="primary" id="save">Save preferences</button>
-  </div>
 </form>
 
-<section class="fold panel-box">
-<button type="button" class="fold-head">
-  <svg class="fold-chev" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 6l6 6-6 6"/></svg>
-  <span class="fold-title">Recent notifications</span><span class="pill small">{{ notes | length }}</span>
-</button>
-<div class="fold-body">
-<table data-nosort class="notes-table">
+<details class="ore-drawer ore-panel nt-recent">
+<summary>Recent notifications <span class="ore-tag">{{ notes | length }}</span></summary>
+<table data-nosort class="ore-t notes-table">
   <thead><tr><th>Sent</th><th>Kind</th><th>Message</th><th>Status</th></tr></thead>
   {% for g in notes %}
   {% set multi = g["items"] | length > 1 %}
   <tbody class="grp">
     <tr class="grp-row multi">
-      <td class="small">{{ (g.sent_at or g.created_at) | dt }}</td>
-      <td class="mono small">{{ g.kind }}</td>
+      <td class="dim">{{ (g.sent_at or g.created_at) | dt }}</td>
+      <td class="dim">{{ g.kind }}</td>
       <td><span class="grp-toggle"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 6l6 6-6 6"/></svg></span>{{ g.title }}
-        {% if multi %}<span class="pill small">digest of {{ g["items"] | length }}</span>{% endif %}</td>
-      <td><span class="pill {{ 'ok' if g.status == 'sent' else ('bad' if g.status == 'failed' else 'warn') }}">{{ g.status }}</span></td>
+        {% if multi %} <i class="hv-pill">{{ g["items"] | length }} in one</i>{% endif %}</td>
+      <td><i class="hv-pill {{ 'hv-pill-ok' if g.status == 'sent' else ('hv-pill-cap' if g.status == 'failed' else 'hv-pill-front') }}">{{ g.status }}</i></td>
     </tr>
     {% for n in g["items"] %}
     <tr class="grp-item"><td colspan="4">
       <div class="note-detail">
-        <div class="note-head"><strong>{{ n.title }}</strong><span class="small muted">{{ n.created_at | dt }}{% if n.attempts > 1 %} · {{ n.attempts }} attempts{% endif %}</span></div>
+        <div class="note-head"><strong>{{ n.title }}</strong><span class="dim">{{ n.created_at | dt }}{% if n.attempts > 1 %} · {{ n.attempts }} attempts{% endif %}</span></div>
         {% if n.body %}<div class="note-body">{{ n.body | note_text }}</div>{% elif n.line %}<div class="note-body">{{ n.line }}</div>{% endif %}
-        {% if n.error %}<div class="note-err small">{{ n.error }}</div>{% endif %}
-        {% if n.url %}<a class="small" href="{{ n.url | note_path }}">Open in the app →</a>{% endif %}
+        {% if n.error %}<div class="hv-err">{{ n.error }}</div>{% endif %}
+        {% if n.url %}<a class="ore-chip" href="{{ n.url | note_path }}">Open</a>{% endif %}
       </div>
     </td></tr>
     {% endfor %}
   </tbody>
-  {% else %}<tbody><tr><td colspan="4" class="muted">None yet.</td></tr></tbody>{% endfor %}
+  {% else %}<tbody><tr><td colspan="4" class="dim">None yet</td></tr></tbody>{% endfor %}
 </table>
-</div>
-</section>
+</details>
 <script src="/static/tables.js?v={{ ASSET_V }}"></script>
 <script nonce="{{ csp_nonce() }}">
 (() => {
   const form = document.getElementById('notify-form');
-  const dirty = document.getElementById('dirty'), undo = document.getElementById('undo');
   const kw = form.querySelector('input[name="industry_keywords"]');
   const chips = form.querySelector('.kw-chips');
-  const mark = () => { dirty.textContent = 'Unsaved changes'; dirty.classList.add('warn-text'); undo.disabled = false; };
+  const mark = () => form.dispatchEvent(new Event('change', { bubbles: true }));   // the unsaved drop (ui.js)
   const drawChips = () => {
     if (!kw || !chips) return;
     chips.replaceChildren(...kw.value.split(',').map(s => s.trim()).filter(Boolean).map(s => {
@@ -139,13 +119,13 @@
   const QUIET = ['token_invalid', 'spam_detected'];
   const kinds = [...form.querySelectorAll('input[name^="kind_"]')];
   const count = () => { const el = document.getElementById('on-count');
-    if (el) el.textContent = kinds.filter(c => c.checked).length + ' / ' + kinds.length + ' on'; };
+    if (el) el.textContent = kinds.filter(c => c.checked).length + ' of ' + kinds.length + ' on'; };
   document.querySelectorAll('[data-preset]').forEach(b => b.addEventListener('click', () => {
     const want = { all: null, essentials: ESSENTIAL, quiet: QUIET }[b.dataset.preset];
     kinds.forEach(c => { c.checked = want === null || want.includes(c.name.slice(5)); });
     form.requestSubmit();
   }));
-  form.addEventListener('change', () => { mark(); count(); });
+  form.addEventListener('change', count);
   count();
   if (kw) kw.addEventListener('input', () => { mark(); drawChips(); });
   form.querySelectorAll('[data-group]').forEach((card) => {
@@ -154,9 +134,7 @@
       mark();
     }));
   });
-  form.addEventListener('reset', () => setTimeout(() => {
-    dirty.textContent = 'No unsaved changes'; dirty.classList.remove('warn-text'); undo.disabled = true; drawChips();
-  }));
+  form.addEventListener('reset', () => setTimeout(() => { drawChips(); count(); }));
 })();
 // First visit: remember this browser's time zone so weekly reminders know when you are awake.
 (() => {
@@ -168,7 +146,7 @@
   fetch('/settings/notifications/tz', { method: 'POST', credentials: 'same-origin',
     headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
     body: 'csrf=' + encodeURIComponent(document.querySelector('#notify-form [name=csrf]').value) + '&tz=' + encodeURIComponent(tz) })
-    .then(() => { const w = el.closest('section').querySelector('.warn-text'); if (w) w.remove(); });
+    .then(() => { const w = el.closest('section').querySelector('.tz-warn'); if (w) w.remove(); });
 })();
 </script>
 </div>

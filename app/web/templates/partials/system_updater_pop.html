@@ -1,0 +1,8 @@
+<div class="ore-pop">
+  <header class="ore-pop-h"><h3>{{ title }}</h3>
+    <span class="ore-sub">host updater · {{ 'active' if upd.installed else ('stopped' if upd.last_seen else 'not installed') }}</span>
+    <button type="button" class="ore-pop-x" data-pop-close aria-label="Close">✕</button></header>
+  {% include "partials/system_updater.html" %}
+  {% if upd.installed and not upd.log_tail %}<span class="ore-empty">No output yet</span>{% endif %}
+  <div class="ore-pop-f"><button type="button" class="ore-preset small" data-pop-close>Close</button></div>
+</div>

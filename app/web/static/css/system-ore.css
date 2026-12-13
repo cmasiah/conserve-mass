@@ -1,0 +1,18 @@
+/* System page, on top of ore.css: everything under .ore-hud. Tiles, bars and tables are the
+   app-wide pieces; ore.css maps their colours to ORE. */
+.ore-hud .sys-tile { background: var(--panel); }
+.ore-hud .sys-tile .st-l { font: 600 .72rem "Rajdhani", sans-serif; letter-spacing: .12em; }
+.ore-hud .sys-tile .st-v { font-family: "JetBrains Mono", monospace; }
+.ore-hud .ore-drawer.ore-panel, .ore-hud .sys-esi, .ore-hud .esi-fails, .ore-hud .sys-bad { margin-top: 1rem; }
+.ore-hud .sys-bad { border-color: var(--red); }
+.ore-hud .sys-bad h2 { margin: 0 0 .6rem; font-size: 1rem; }
+.ore-hud h2 { font-size: 1rem; margin: 1.2rem 0 .6rem; }
+.ore-hud .esi-fails h2 { margin-top: 0; }
+.ore-hud .sys-steps code, .ore-pop code { background: var(--canvas); border: 1px solid var(--line); padding: 0 .25rem; font-size: .85rem; }
+.ore-hud .sys-log { white-space: pre-wrap; max-height: 50vh; overflow: auto; background: var(--canvas); border: 1px solid var(--line); padding: .6rem; font: .8rem "JetBrains Mono", monospace; color: var(--bone); }
+.ore-hud .sys-updating { border: 1px solid var(--amber); padding: .5rem .8rem; color: var(--amber); }
+.ore-hud .feed-bar > span { background: rgba(245, 158, 11, .55); }
+.ore-hud .feed-bar > span > i { background: rgba(245, 158, 11, .25); }
+.ore-hud .sys-kv dd { font-family: "JetBrains Mono", monospace; }
+.ore-hud .builds tr.current td { background: rgba(16, 185, 129, .06); }
+.ore-hud .builds tr.newer td { background: rgba(245, 158, 11, .06); }

@@ -1,38 +1,27 @@
-/* Home (only loaded there) */
-.hero { position: relative; border-radius: var(--radius); overflow: hidden; aspect-ratio: 1856 / 576;
-  max-height: 300px; width: 100%; background-size: cover; background-position: center 40%;
-  border: 1px solid var(--line); box-shadow: 0 10px 30px rgba(0,0,0,.35); margin-bottom: 14px; }
-.hero-strip { position: absolute; left: 0; right: 0; bottom: 0; display: flex; align-items: center; gap: 10px;
-  padding: 10px 16px; background: linear-gradient(180deg, transparent, rgba(5,8,14,.85)); color: #e8edf3; }
-.attn-row { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 14px; }
-.attn { display: inline-flex; align-items: center; gap: 8px; padding: 5px 12px; border-radius: 999px; font-size: 13px;
-  border: 1px solid var(--line); background: var(--panel); color: var(--text); text-decoration: none; }
-.attn:hover { border-color: var(--accent-2); text-decoration: none; }
-.attn .dot { width: 8px; height: 8px; border-radius: 50%; background: var(--muted); flex: none; }
-.attn.bad .dot { background: var(--bad); } .attn.warn .dot { background: var(--warn); }
-.attn.info .dot { background: var(--accent-2); } .attn.ok .dot { background: var(--ok); }
-.attn.bad { border-color: rgba(248,81,73,.45); }
-.kpis { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 10px; margin-bottom: 16px; }
-.kpi { display: flex; flex-direction: column; gap: 2px; padding: 12px 14px; border-radius: var(--radius);
-  background: var(--panel); border: 1px solid var(--line); color: var(--text); text-decoration: none;
-  transition: border-color .15s, transform .15s; }
-.kpi:hover { border-color: var(--accent); transform: translateY(-1px); text-decoration: none; }
-.kpi-v { font-size: 22px; font-weight: 700; line-height: 1.2; }
-.kpi-v small { font-size: 13px; color: var(--muted); font-weight: 500; }
-.kpi-l { font-size: 12px; text-transform: uppercase; letter-spacing: .05em; color: var(--muted); }
-.kpi-s { font-size: 12px; color: var(--muted); }
-.home-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(330px, 1fr)); gap: 14px; align-items: start; }
-.home-card { padding: 14px 16px; }
-.home-card .home-head { display: flex; justify-content: space-between; align-items: baseline; margin-bottom: 6px; }
-.home-card h2 { margin: 0; }
-.home-card .sub { display: flex; justify-content: space-between; font-size: 11px; text-transform: uppercase;
-  letter-spacing: .06em; color: var(--accent); margin: 12px 0 4px; }
-.home-card .sub a { text-transform: none; letter-spacing: 0; }
-.home-card .line { display: flex; justify-content: space-between; align-items: center; gap: 10px; padding: 5px 0;
-  border-top: 1px solid var(--line); color: var(--text); text-decoration: none; font-size: 13.5px; }
-a.line:hover { color: var(--accent-2); text-decoration: none; }
-.job-end { display: inline-flex; align-items: center; gap: 8px; white-space: nowrap; }
-.job-end .meter { width: 70px; height: 5px; }
-.short-meter { display: inline-block; width: 50px; height: 5px; vertical-align: middle; margin-right: 6px; }
-.home-card .short-meter > span { background: var(--warn); }
-.compact-bars { height: 70px; margin: 4px 0 2px; }
+/* Home, on top of ore.css: everything under .ore-hud. */
+.ore-hud .hero { position: relative; overflow: hidden; aspect-ratio: 1856 / 576; max-height: 300px; width: 100%;
+  background-size: cover; background-position: center 40%; border: 1px solid var(--line); border-radius: 2px; margin-bottom: 1rem; }
+.ore-hud .hero-strip { position: absolute; left: 0; right: 0; bottom: 0; display: flex; align-items: center; gap: .6rem;
+  padding: .6rem 1rem; background: linear-gradient(180deg, transparent, rgba(5, 6, 8, .88)); color: var(--bone); }
+.ore-hud .attn-row { margin: 0 0 1rem; }
+.ore-hud .home-kpis { grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); }
+.ore-hud a.ore-kpi { text-decoration: none; color: inherit; }
+.ore-hud a.ore-kpi:hover .k-l { color: var(--amber); }
+.ore-hud .ore-kpi .meter { display: block; margin: .45rem 0 .2rem; }
+.ore-hud .k-m .warn, .ore-hud .k-m.warn { color: var(--amber); }
+.ore-hud .home-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(330px, 1fr)); gap: 1rem; align-items: start; }
+.ore-hud .home-head { display: flex; justify-content: space-between; align-items: center; margin-bottom: .4rem; }
+.ore-hud .home-card h2 { margin: 0; font-size: 1rem; }
+.ore-hud .home-card .sub { display: flex; justify-content: space-between; align-items: center; font: 600 .72rem "Rajdhani", sans-serif;
+  text-transform: uppercase; letter-spacing: .12em; color: var(--amber); margin: .8rem 0 .25rem; }
+.ore-hud .home-card .line { display: flex; justify-content: space-between; align-items: center; gap: .6rem; padding: .35rem 0;
+  border-top: 1px solid var(--line); color: var(--bone); text-decoration: none; font-size: .9rem; }
+.ore-hud a.line:hover { color: var(--amber); }
+.ore-hud .home-card .none { color: var(--steel); font-size: .85rem; padding: .3rem 0; }
+.ore-hud .job-end { display: inline-flex; align-items: center; gap: .5rem; white-space: nowrap; }
+.ore-hud .job-end .meter { width: 70px; }
+.ore-hud .short-meter { display: inline-block; width: 50px; vertical-align: middle; }
+.ore-hud .short-meter > span { background: var(--amber); }
+.ore-hud .compact-bars { height: 70px; margin: .3rem 0 .2rem; }
+.ore-hud .wb-bar { background: var(--amber); border-radius: 0; }
+.ore-hud .wb-lbl { font-size: .72rem; }
