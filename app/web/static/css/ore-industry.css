@@ -205,3 +205,10 @@
 .hud.ore .slot-filters .tab-n { margin-left: .25rem; font-size: .76rem; min-width: 1.2rem; }
 @media (max-width: 1500px) { .hud.ore .slot-filters .tab-box > a, .hud.ore .slot-filters .tab-box > .tab-group { padding: .3rem .38rem; font-size: .7rem; letter-spacing: .04em; }
   .hud.ore .tabs.slot-filters { gap: .4rem .4rem; } }
+/* Slots: the ORE frame on a page that keeps its own filters and slot hovers. */
+.ore-hud.hud { background: var(--canvas); }
+.ore-hud a.ore-kpi { text-decoration: none; color: inherit; }
+.ore-hud .slot-kpi .meter { display: block; margin-top: .45rem; }
+.ore-hud .slot-kpi.cat-reactions .meter > span { background: #a78bfa; }
+.ore-hud .slot-kpi.cat-science .meter > span { background: #60a5fa; }
+.ore-hud .slot-bar { margin-top: 1rem; }

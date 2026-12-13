@@ -119,3 +119,33 @@
 .ore-hud .ore-pop-sec.give { color: var(--red); }
 .ore-hud .ore-pop-f { display: flex; gap: .5rem; justify-content: flex-end; margin-top: 1rem; padding-top: .7rem; border-top: 1px solid var(--line); }
 .ore-hud button.is-ask { color: var(--red); border-color: var(--red); opacity: 1; }
+
+/* Shared pieces every ORE page uses. Pills: .hv-pill (+ -ok green, -front amber, -cap red). */
+.ore-hud .hv-pills { display: flex; flex-wrap: wrap; gap: .25rem; align-items: center; margin-top: .15rem; }
+.ore-hud .hv-pill { display: inline-block; padding: 0 .35rem; border: 1px solid var(--steel); border-radius: 2px; background: none; color: var(--steel); font-family: "Rajdhani", sans-serif; font-style: normal; font-weight: 600; font-size: .7rem; line-height: 1.35; letter-spacing: .1em; text-transform: uppercase; white-space: nowrap; }
+.ore-hud .hv-pill-cap, .ore-hud .hv-pill-untrusted, .ore-hud .hv-pill-alliance, .ore-hud .hv-pill-incursion { border-color: var(--red); color: var(--red); }
+.ore-hud .hv-pill-purchase, .ore-hud .hv-pill-front, .ore-hud .hv-pill-accept, .ore-hud .hv-pill-hold, .ore-hud .hv-pill-refit, .ore-hud .hv-pill-repackage, .ore-hud .hv-pill-rule { border-color: var(--amber); color: var(--amber); }
+.ore-hud .hv-pill-ok { border-color: var(--green); color: var(--green); }
+.ore-hud .hv-pill-expected { border-style: dashed; }
+.ore-hud button.hv-pill { cursor: pointer; }
+.ore-hud .hv-pill-btn { cursor: pointer; opacity: .55; }
+.ore-hud .hv-pill-btn:hover { opacity: 1; border-color: var(--red); color: var(--red); }
+.ore-hud a.hv-pill { text-decoration: none; }
+/* Progress meter, copy counts and grouped rows (tables.js opens tbody.grp). */
+.ore-hud .meter { height: 5px; background: #20232a; border-radius: 0; }
+.ore-hud .meter > span { background: var(--amber); border-radius: 0; }
+.ore-hud .meter.done > span { background: var(--green); }
+.ore-hud .bp-count { border-radius: 2px; border-color: var(--amber); color: var(--amber); background: none; font-family: "JetBrains Mono", monospace; }
+.ore-hud .bp-count.one { border-color: var(--line); color: var(--steel); }
+.ore-hud tbody.grp.open .grp-row td { background: rgba(245, 158, 11, .05); }
+.ore-hud .grp-item td { background: rgba(255, 255, 255, .015); }
+.ore-hud tbody.grp.open .grp-toggle svg { stroke: var(--amber); }
+.ore-hud .ore-head .ore-r { margin-left: auto; display: flex; gap: .5rem; align-items: center; }
+.ore-hud .ore-bar select { background: var(--canvas); color: var(--bone); border: 1px solid var(--line); border-radius: 2px; padding: .3rem .4rem; }
+.ore-hud tr.beaten td:first-child { box-shadow: inset 3px 0 0 var(--red); }
+.ore-hud .ore-find { background: var(--canvas); color: var(--bone); border: 1px solid var(--line); border-radius: 2px; padding: .35rem .6rem; font: .9rem "JetBrains Mono", ui-monospace, monospace; min-width: 12rem; }
+.ore-hud .ore-find:focus { outline: 1px solid var(--amber); border-color: var(--amber); }
+.ore-hud .ore-ic { vertical-align: middle; }
+.ore-hud .hv-err { display: block; color: var(--red); font-family: "Rajdhani", sans-serif; text-transform: uppercase; letter-spacing: .08em; font-size: .85rem; padding: .3rem 0; }
+/* Sync Now in any ORE page header: the same size as the small buttons beside it. */
+.ore-hud .ore-head .sync-fill { padding: .3rem .7rem; font-size: .85rem; font-weight: 600; line-height: inherit; border-radius: 2px; font-family: "Rajdhani", "Arial Narrow", sans-serif; text-transform: uppercase; letter-spacing: .08em; }
