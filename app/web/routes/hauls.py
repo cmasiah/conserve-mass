@@ -43,7 +43,7 @@ def waiting_json(db: Session = Depends(get_db)):
 
 
 @router.get("/contracts")
-def hauls_page(request: Request, view: str = "active", kind: str = "all", q: str = "",
+def hauls_page(request: Request, view: str = "active", kind: str = "all", q: str = "", open: int | None = None,
                db: Session = Depends(get_db)):
     corp_id, allowed = _corp_id(db), bulk._allowed(db)
     if "view" not in request.query_params and "kind" not in request.query_params and not q:
@@ -91,7 +91,8 @@ def hauls_page(request: Request, view: str = "active", kind: str = "all", q: str
     waiting = {"total": total, "jobs": jobs_new, "couriers": max(0, total - jobs_new - len(live))}
     return render(request, "contracts.html", rows=rows, view=view, kind=kind, q=q, now=now,
                   inbox=box, jobs_open=jobs_open, requesters=bulk.requesters(db), waiting=waiting,
-                  sync_feeds=sync_info.feeds(db, "contracts"))
+                  sync_feeds=sync_info.feeds(db, "contracts"),
+                  pop_open=f"/contracts/{open}/window" if open and db.get(Contract, open) else "")
 
 
 @router.get("/contracts/bulk")
@@ -119,6 +120,16 @@ def _acct(legs: list[dict]) -> dict | None:
     return {"at": sum(lg["m3"] * lg["at_dest_pct"] for lg in have) / tot,
             "back": sum(lg["m3"] * lg["returned_pct"] for lg in have) / tot,
             "short": sum(1 for lg in legs for r in lg["rows"] if r["received"] and r["short"] > 0)}
+
+
+@router.get("/contracts/bulk/{job_id}/window")
+def job_pop(request: Request, job_id: int, db: Session = Depends(get_db)):
+    """A bulk job's summary for the pop-up on the Contracts list."""
+    job = db.get(BulkJob, job_id)
+    if job is None:
+        raise HTTPException(404)
+    s = hauls.summary(db, job)
+    return render(request, "partials/bulk_pop.html", j=job, s=s, label=hauls.STAGES[s["stage"]])
 
 
 @router.get("/contracts/bulk/{job_id}")

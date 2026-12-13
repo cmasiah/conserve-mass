@@ -1,6 +1,6 @@
 {% extends "base.html" %}
 {% block title %}Jump Planner · {{ APP_NAME }}{% endblock %}
-{% block head %}<link rel="stylesheet" href="/static/css/invention-ore.css?v={{ ASSET_V }}">
+{% block head %}<link rel="stylesheet" href="/static/css/ore.css?v={{ ASSET_V }}">
 <link rel="stylesheet" href="/static/css/hauling-ore.css?v={{ ASSET_V }}">
 <link rel="stylesheet" href="/static/jump.css?v={{ ASSET_V }}">{% endblock %}
 {% block content %}
@@ -39,7 +39,7 @@
     </div>
     {#- Who can fly the picked hull, best trained first; a click copies their jump skills into the form. -#}
     <div class="jp-crew" id="jp-crew" aria-live="polite"></div>
-    {% if not catalog %}<div class="hv-row"><span class="hv-err">No ships loaded yet. Press Refresh ship data in <a href="/hauling-v2/setup#fleet">Setup</a>.</span></div>{% endif %}
+    {% if not catalog %}<div class="hv-row"><span class="hv-err">No ships loaded</span> <a class="ore-preset small" href="/hauling-v2/setup#fleet">Refresh in Setup</a></div>{% endif %}
   </form>
   <script nonce="{{ csp_nonce() }}" id="jp-crew-data" type="application/json">{{ ship_pilots | tojson }}</script>
 

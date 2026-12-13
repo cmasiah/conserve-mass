@@ -426,7 +426,7 @@ def test_the_discord_tab_holds_status_janice_and_quote_blocks_and_counts_janice_
 
 def test_expanders_show_a_chevron_and_the_sidebar_says_services(client, center):  # noqa: F811
     from pathlib import Path
-    ore, hud = Path("app/web/static/css/invention-ore.css").read_text(), Path("app/web/static/hud.css").read_text()
+    ore, hud = Path("app/web/static/css/ore.css").read_text(), Path("app/web/static/hud.css").read_text()
     assert '.ore-drawer summary::before { content: "▸ "; }' in ore and '.ore-drawer[open] summary::before { content: "▾ "; }' in ore
     assert 'content: "+' not in ore and "＋" not in hud
     page = client.get("/hauling-v2/setup").text

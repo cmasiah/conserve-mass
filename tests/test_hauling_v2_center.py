@@ -405,7 +405,7 @@ def test_the_stylesheet_is_scoped_and_the_fonts_are_bundled():
     assert sels and all(re.match(r"^\.ore-hud(\s|$|[.:\[])", s) for s in sels)
     assert "border-radius: 2px" in text and not re.search(r"border-radius:\s*(?!2px|0)\d", text)      # 2px corners only
     assert not re.search(r"blue|#[0-9a-f]{0,2}[0-9a-f]{2}ff\b|gradient", text, re.I)
-    base = (root / "css" / "invention-ore.css").read_text()
+    base = (root / "css" / "ore.css").read_text()
     for f in re.findall(r'url\("\.\./fonts/([^"]+)"\)', base):
         assert (root / "fonts" / f).exists()
     js = (root / "hauling-v2.js").read_text()
@@ -419,7 +419,7 @@ def test_the_pages_carry_no_tooltips_and_no_explainer_paragraphs():
         for m in re.finditer(r"<table([^>]*)>", html):
             assert "sortable" in m.group(1) or "data-nosort" in m.group(1)
     page = (APP / "templates" / "hauling_v2.html").read_text()
-    assert 'class="ore-hud hv"' in page and "invention-ore.css" in page and "hauling-ore.css" in page
+    assert 'class="ore-hud hv"' in page and "css/ore.css" in page and "hauling-ore.css" in page
 
 
 def test_the_map_data_marks_hubs_tether_and_jammed_systems(center):

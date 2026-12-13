@@ -1,5 +1,6 @@
 """Hauls redesign, phase 1: intake (20-minute sliding groups, inbox, move / split /
 merge / not a haul, regroup), the item ledger, pickups and the Hauls pages."""
+from pathlib import Path
 import asyncio
 import re
 
@@ -661,7 +662,7 @@ def test_inbox_dm_says_what_is_in_the_contract_and_cuts_long_lists(db, monkeypat
     assert "**Expires:**" in n.body
 
 
-def test_inbox_contract_opens_in_a_window_that_reads_like_the_game(client, seeded):
+def test_inbox_contract_opens_in_the_ore_pop_up(client, seeded):
     from app.models import Contract, ContractItem
     _map(seeded)
     _store(seeded, [bulk_raw(1, 5001, 30, price=1_574_910_000.0)])
@@ -670,16 +671,30 @@ def test_inbox_contract_opens_in_a_window_that_reads_like_the_game(client, seede
                     ContractItem(record_id=9002, contract_id=c.contract_id, type_id=35, quantity=1_000_000)])
     seeded.commit()
     page = client.get("/contracts?view=inbox").text
-    assert "cwin-dlg" in page and 'class="cwin-open" data-cwin="1"' in page and ">View</button>" not in page
+    assert 'data-pop="/contracts/1/window"' in page and "cwin" not in page and ">View</button>" not in page
     assert "Inbox" in client.get("/contracts?view=active").text
     plain = client.get("/contracts").text                             # the Inbox is always on the page
     assert "needs a decision" in plain and "asks 1" in plain and 'class="ore-hud hv hv-page"' in plain
     assert "Haul planner" not in plain and 'k-l">Waiting on you</span>' in plain
     html = client.get(f"/contracts/{c.contract_id}/window").text
-    assert "Item Exchange" in html and "You Will Pay" in html and "1,574,910,000" in html
-    assert "You Will Get" in html and "250,000,000" in html and "1,000,000" in html
-    assert "Issued By" in html and "Contractor" in html and "Availability" in html
+    assert 'class="ore-pop"' in html and "Item exchange" in html and "You pay" in html and "1.57B" in html
+    assert "You get" in html and "250,000,000" in html and "1,000,000" in html
+    assert "<html" not in html and "title=" not in html and "data-pop-close" in html
     assert client.get("/contracts/999/window").status_code == 404
+
+
+def test_the_old_contract_page_is_retired_for_the_pop_up(client, seeded):
+    from app.models import Contract
+    _map(seeded)
+    _store(seeded, [bulk_raw(1, 5001, 30, price=2_000_000.0)])
+    r = client.get("/contracts/1", follow_redirects=False)
+    assert r.status_code == 303 and r.headers["location"] == "/contracts?open=1"
+    page = client.get("/contracts?open=1").text
+    assert 'data-pop-auto="/contracts/1/window"' in page
+    assert "data-pop-auto" not in client.get("/contracts?open=999").text          # unknown: nothing opens
+    assert client.post("/contracts/1", data={"work_status": "delivered"}).status_code in (404, 405)
+    assert seeded.get(Contract, 1) is not None
+    assert not Path("app/web/templates/contract_detail.html").exists()
 
 
 def test_contracts_opens_on_inbox_then_couriers_when_nothing_else_is_open(client, seeded, monkeypatch):

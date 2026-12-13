@@ -123,12 +123,12 @@ def test_page_and_partials_render_with_live_hooks(client, seeded):
 
 def test_ore_css_is_fully_scoped_and_fonts_are_shipped_locally():
     root = Path("app/web/static")
-    css = re.sub(r"/\*.*?\*/", "", (root / "css" / "invention-ore.css").read_text(), flags=re.S)
+    css = re.sub(r"/\*.*?\*/", "", (root / "css" / "ore.css").read_text() + (root / "css" / "invention-ore.css").read_text(), flags=re.S)
     css = re.sub(r"@font-face\s*\{[^}]*\}", "", css)
     css = re.sub(r"@media[^{]*\{", "", css)
     sels = [s.strip() for b in re.findall(r"([^{}]+)\{", css) for s in b.split(",") if s.strip()]
     assert sels and all(s.startswith(".ore-hud") for s in sels)
-    text = (root / "css" / "invention-ore.css").read_text()
+    text = (root / "css" / "ore.css").read_text()
     for f in re.findall(r'url\("\.\./fonts/([^"]+)"\)', text):
         assert (root / "fonts" / f).exists()
     assert "googleapis" not in text and "#0b0c0e" in text and "Rajdhani" in text and "JetBrains Mono" in text
