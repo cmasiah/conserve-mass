@@ -12,7 +12,9 @@ from tests.test_characters import client, seeded  # noqa: F401
 
 APP = Path("app/web")
 PAGES = ["hauling_v2.html", "hauling_v2_job.html", "hauling_v2_ledger.html", "hauling_v2_setup.html",
-         "hauling_v2_winloss.html", "contracts.html", "jump.html"]
+         "hauling_v2_winloss.html", "contracts.html", "jump.html",
+         # Industry pages on the same base (Slots keeps its own filters and hovers on top)
+         "industry_jobs.html", "market.html", "wallet.html", "industry_slots.html"]
 PARTS = ["contract_window.html", "partials/bulk_pop.html"] + \
     sorted(str(p.relative_to(APP / "templates")) for p in (APP / "templates" / "partials").glob("hv2_*.html"))
 
@@ -21,16 +23,20 @@ def test_services_pages_share_the_ore_base_and_nothing_older():
     for name in PAGES:
         src = (APP / "templates" / name).read_text()
         assert 'class="ore-hud' in src and "/static/css/ore.css" in src, name
-        assert "invention-ore.css" not in src and "hauls.css" not in src, name
+        assert "invention-ore.css" not in src and "hauls.css" not in src and "market.css" not in src, name
+        if name != "industry_slots.html":
+            assert "hud.css" not in src, name
     assert not (APP / "static" / "hauls.css").exists()
     assert not (APP / "templates" / "contract_detail.html").exists()
 
 
 def test_services_text_and_hover_rules():
-    for name in PAGES + PARTS:
+    for name in PAGES + PARTS + ["partials/more_scopes.html"]:
         src = (APP / "templates" / name).read_text().replace("{% block title", "")
         assert " title=" not in src, name
-        assert not re.search(r"<p[ >]", src), name                 # no explainer paragraphs
+        assert not re.search(r'<p[ >]|<ol>|<ol class="small"', src), name      # no explainer paragraphs
+        if name != "industry_slots.html":                           # Slots keeps its own hovers, on purpose
+            assert "tip-body" not in src and "wb-tip" not in src, name
         for m in re.finditer(r"<table([^>]*)>", src):
             assert "sortable" in m.group(1) or "data-nosort" in m.group(1), name
 

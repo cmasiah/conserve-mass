@@ -43,7 +43,7 @@ def test_bulk_stop_and_try_all_and_the_table_pages_and_hides_stopped(client, see
                             resolved_at=utcnow() - timedelta(hours=1)))
     seeded.commit()
     page = client.get("/system").text
-    assert 'data-page-size="10"' in page and 'class="compact sortable"' in page and "Stop all" in page and "Try all" in page
+    assert 'data-page-size="10"' in page and 'class="ore-t sortable"' in page and "Stop all" in page and "Try all" in page
     token = _csrf(client)
     client.post("/system/structures/all/stop", data={"csrf": token})
     seeded.expire_all()

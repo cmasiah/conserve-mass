@@ -286,7 +286,7 @@ def test_queue_colours_and_near_finish(client, seeded):
     html = client.get("/characters?tab=queues").text
     assert "fin fin-soon" in html and "meter-soon" in html
     assert "qheat qheat-danger" in html and "--qh: 12." in html
-    assert "Multiple Character Training" in html            # the empty queue's hint
+    assert "Queue a skill, or turn Alert off" in html       # the empty queue's hint, one line
 
 
 def test_cerebral_accelerator_is_spotted_and_counts_down(client, seeded):
@@ -361,7 +361,7 @@ def test_card_has_scopes_tab_and_explains_a_set_one_short(client, seeded):
     assert "esi-planets.manage_planets.v1" in html
     assert "+5 set, one short" in html and "Social Adaptation Chip - Improved" in html and "slot 5" in html
     page = client.get("/characters").text
-    assert 'class="sc-have"' in page and "scope-miss" in page
+    assert "data-open-card=" in page and "Relink · " in page          # the role pill opens this card
 
 
 def test_add_panel_wording_and_director_sections(client, seeded):

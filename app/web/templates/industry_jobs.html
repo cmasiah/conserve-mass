@@ -1,14 +1,13 @@
 {% extends "base.html" %}
 {% from "partials/sync.html" import sync_now %}
 {% block title %}Industry Jobs · {{ APP_NAME }}{% endblock %}
-{% block head %}<link rel="stylesheet" href="/static/hud.css?v={{ ASSET_V }}"><link rel="stylesheet" href="/static/css/ore-industry.css?v={{ ASSET_V }}">{% endblock %}
+{% block head %}<link rel="stylesheet" href="/static/css/ore.css?v={{ ASSET_V }}"><link rel="stylesheet" href="/static/css/ore-industry.css?v={{ ASSET_V }}">{% endblock %}
 {% block content %}
-<div class="hud flat ore" id="live" data-poll="120">
-<div class="toolbar">
-  <h1 style="margin:0">Industry Jobs</h1>
-  <span class="spacer"></span>
-  {{ sync_now(sync_feeds, "/industry/sync-now", csrf, now, back="/industry/jobs", only=["Industry jobs"]) }}
-</div>
+<div class="ore-hud" id="live" data-poll="120">
+<header class="ore-head">
+  <h1>Industry Jobs</h1><span class="ore-sub">running · ready · ending soon</span>
+  <span class="ore-r">{{ sync_now(sync_feeds, "/industry/sync-now", csrf, now, back="/industry/jobs", only=["Industry jobs"]) }}</span>
+</header>
 <div class="ore-kpis">
   <div class="ore-kpi"><span class="k-l">Active jobs</span><span class="k-v">{{ total }}</span><span class="k-m">{{ groups | length }} line{{ 's' if groups | length != 1 }}</span></div>
   <div class="ore-kpi"><span class="k-l">Ready</span><span class="k-v {{ 'pos' if ready else 'dim' }}">{{ ready }}</span></div>
@@ -26,13 +25,13 @@
   <span class="ore-spacer"></span>
   <input class="ore-find" data-search type="search" placeholder="Find ( / )" autocomplete="off">
 </div>
-<div class="toolbar">
-  <div class="tabs">
-    <a data-live href="?who={{ who }}&owner={{ owner }}" class="{{ 'active' if not cat }}">All</a>
-    {% for c in cats %}<a data-live href="?cat={{ c }}&who={{ who }}&owner={{ owner }}" class="{{ 'active' if cat == c }}">{{ labels[c] }}</a>{% endfor %}
-  </div>
-  <span class="spacer"></span>
-  <form method="get" class="inline-filters" data-live>
+<div class="ore-bar">
+  <nav class="ore-seg" aria-label="Activity"><span class="ore-seg-l">Activity</span>
+    <a class="ore-seg-b" data-live href="?who={{ who }}&owner={{ owner }}" aria-pressed="{{ 'false' if cat else 'true' }}">All</a>
+    {% for c in cats %}<a class="ore-seg-b" data-live href="?cat={{ c }}&who={{ who }}&owner={{ owner }}" aria-pressed="{{ 'true' if cat == c else 'false' }}">{{ labels[c] }}</a>{% endfor %}
+  </nav>
+  <span class="ore-spacer"></span>
+  <form method="get" class="ore-bar" data-live>
     <input type="hidden" name="cat" value="{{ cat }}">
     <select name="owner">
       <option value="" {{ 'selected' if not owner }}>Corp + personal</option>
@@ -47,10 +46,10 @@
 </div>
 {% macro progress(pct, done) -%}
   <div class="meter {{ 'done' if done }}"><span style="width: {{ pct | round(0) }}%"></span></div>
-  <span class="small muted">{{ pct | round(0) | int }}%</span>
+  <span class="dim">{{ pct | round(0) | int }}%</span>
 {%- endmacro %}
 {% if groups %}
-<table class="sortable jobs-table">
+<div class="ore-panel"><table class="ore-t sortable jobs-table">
   <thead><tr>
     <th class="num" data-sort="num" data-default="desc">Count</th>
     <th data-sort="text">Item</th>
@@ -68,36 +67,36 @@
       <td class="num" data-v="{{ g.count }}">
         {% if multi %}<span class="grp-toggle"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 6l6 6-6 6"/></svg></span><span class="bp-count">×{{ g.count }}</span>
         {% else %}<span class="bp-count one">1</span>{% endif %}</td>
-      <td data-v="{{ g.what }}"><img src="/img/{{ g.icon }}?size=32" width="24" height="24" style="vertical-align:middle" alt="" loading="lazy"> {{ g.what }}</td>
+      <td data-v="{{ g.what }}"><img src="/img/{{ g.icon }}?size=32" width="24" height="24" class="ore-ic" alt="" loading="lazy"> {{ g.what }}</td>
       <td data-v="{{ g.activity }}">{{ g.activity }}</td>
       <td class="num" data-v="{{ g.runs }}">{{ g.runs }}</td>
-      <td data-v="{{ g.who[0] }}">{{ g.who[0] }}{% if g.who | length > 1 %} <span class="pill small wb">+{{ g.who | length - 1 }}<i class="wb-tip">{{ g.who | join(', ') }}</i></span>{% endif %}</td>
-      <td class="small" data-v="{{ g.owners | join(', ') }}">{{ g.owners | join(', ') }}</td>
+      <td data-v="{{ g.who[0] }}">{{ g.who[0] }}{% if g.who | length > 1 %} <i class="hv-pill" data-tip="{{ g.who | join(', ') }}">+{{ g.who | length - 1 }}</i>{% endif %}</td>
+      <td class="dim" data-v="{{ g.owners | join(', ') }}">{{ g.owners | join(', ') }}</td>
       <td style="min-width:140px" data-v="{{ g.pct }}">{{ progress(g.pct, g.ready == g.count) }}</td>
-      <td class="small" data-v="{{ g.first_end.timestamp() }}">
-        {% if g.ready == g.count %}<span class="pill ok">{{ 'all ' if multi }}ready</span>
-        {% elif g.ready %}<span class="pill ok">{{ g.ready }} ready</span> rest {{ g.last_end | delta(now) }}
+      <td class="dim" data-v="{{ g.first_end.timestamp() }}">
+        {% if g.ready == g.count %}<i class="hv-pill hv-pill-ok">{{ 'all ' if multi }}ready</i>
+        {% elif g.ready %}<i class="hv-pill hv-pill-ok">{{ g.ready }} ready</i> rest {{ g.last_end | delta(now) }}
         {% elif multi and g.first_end != g.last_end %}{{ g.first_end | delta(now) }} – {{ g.last_end | delta(now) }}
         {% else %}{{ g.first_end | delta(now) }}{% endif %}</td>
     </tr>
     {% if multi %}{% for v in g.jobs %}
     <tr class="grp-item">
       <td></td>
-      <td class="small muted">job {{ loop.index }} of {{ g.count }}</td>
-      <td class="small muted">{{ v.activity }}</td>
+      <td class="dim">job {{ loop.index }} of {{ g.count }}</td>
+      <td class="dim">{{ v.activity }}</td>
       <td class="num">{{ v.j.runs }}</td>
       <td>{{ v.who }}</td>
-      <td class="small">{{ v.owner }}</td>
+      <td class="dim">{{ v.owner }}</td>
       <td style="min-width:140px">{{ progress(v.pct, v.done) }}</td>
-      <td class="small">{% if v.done %}<span class="pill ok">ready</span>{% else %}{{ v.j.end_date | delta(now) }}{% endif %}</td>
+      <td class="dim">{% if v.done %}<i class="hv-pill hv-pill-ok">ready</i>{% else %}{{ v.j.end_date | delta(now) }}{% endif %}</td>
     </tr>
     {% endfor %}{% endif %}
   </tbody>
   {% endfor %}
-</table>
+</table></div>
 {% else %}
-<div class="card empty">No active jobs
-  <span class="pill small wb">Missing scopes?<i class="wb-tip">Personal: esi-industry.read_character_jobs.v1 · Corp: esi-industry.read_corporation_jobs.v1 + Factory Manager</i></span></div>
+<div class="ore-panel"><span class="ore-empty">No active jobs</span>
+  <i class="hv-pill" data-tip="Personal jobs need the character's industry scope; corp jobs need Factory Manager">Missing scopes?</i></div>
 {% endif %}
 </div>
 <script src="/static/tables.js?v={{ ASSET_V }}"></script>

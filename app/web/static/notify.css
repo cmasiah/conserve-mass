@@ -1,43 +1,41 @@
-/* Notification settings page (only loaded there) */
-.notify-grid { display: grid; gap: 14px; grid-template-columns: repeat(auto-fit, minmax(420px, 1fr)); align-items: start; }
-.notify-head { display: flex; align-items: center; gap: 6px; margin-bottom: 6px; }
-.notify-head h2 { margin: 0; }
-button.subtle { background: none; color: var(--muted); }
-button.subtle:hover:not(:disabled) { color: var(--text); }
-button:disabled { opacity: .45; cursor: default; }
-.switch-row { display: flex; gap: 12px; align-items: flex-start; padding: 8px 2px; border-top: 1px solid var(--line); cursor: pointer; }
-.switch-row:first-of-type { border-top: 0; }
-.switch-row > span { display: flex; flex-direction: column; gap: 2px; }
-input.switch { appearance: none; -webkit-appearance: none; flex: none; width: 34px; height: 18px; margin: 1px 0 0;
-  border-radius: 999px; background: #2a3441; border: 1px solid var(--line); position: relative; cursor: pointer;
-  transition: background .15s, border-color .15s; }
-input.switch::after { content: ""; position: absolute; top: 2px; left: 2px; width: 12px; height: 12px; border-radius: 50%;
-  background: var(--muted); transition: transform .15s, background .15s; }
-input.switch:checked { background: rgba(63,185,80,.35); border-color: #1f4d2a; }
-input.switch:checked::after { transform: translateX(16px); background: var(--ok); }
-input.switch:focus-visible { outline: 2px solid var(--accent-2); outline-offset: 2px; }
-.watch { margin-top: 10px; padding: 12px; border-radius: 8px; background: var(--panel-2); border: 1px solid var(--line); }
-.watch-title { font-weight: 700; color: var(--accent); margin-bottom: 2px; }
-.chip-toggles { display: flex; flex-wrap: wrap; gap: 8px; margin: 10px 0 12px; }
-.chip-toggle { cursor: pointer; }
-.chip-toggle input { position: absolute; opacity: 0; pointer-events: none; }
-.chip-toggle span { display: inline-flex; align-items: center; gap: 6px; padding: 5px 12px; border-radius: 999px;
-  border: 1px solid var(--line); color: var(--muted); transition: all .15s; }
-.chip-toggle span::before { content: "+"; font-weight: 700; }
-.chip-toggle input:checked + span { color: var(--ok); border-color: #1f4d2a; background: rgba(63,185,80,.1); }
-.chip-toggle input:checked + span::before { content: "✓"; }
-.chip-toggle input:focus-visible + span { outline: 2px solid var(--accent-2); }
-.chip-toggle:hover span { border-color: var(--accent-2); }
-.kw { display: flex; flex-direction: column; gap: 6px; }
-.kw input { width: 100%; }
-.kw-chips { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; }
-.kw-chips .chip { padding: 2px 10px; font-size: 12px; }
-.save-bar { position: sticky; bottom: 0; display: flex; align-items: center; gap: 10px; margin-top: 16px;
-  padding: 12px 16px; background: rgba(13,17,23,.92); backdrop-filter: blur(6px);
-  border: 1px solid var(--line); border-radius: var(--radius); }
-.watch-switch { border-top: 0; padding-top: 0; }
-.watch .chip-toggles { margin-top: 8px; }
-.watch:has(.watch-switch input:not(:checked)) .chip-toggles,
-.watch:has(.watch-switch input:not(:checked)) .kw,
-.watch:has(.watch-switch input:not(:checked)) .kw-chips { opacity: .45; }
-.save-top { margin-left: 8px; }
+/* Notifications page, on top of ore.css: everything under .ore-hud. */
+.ore-hud .nt-presets { margin: 0 0 1rem; }
+.ore-hud .notify-grid { display: grid; gap: 1rem; grid-template-columns: repeat(auto-fit, minmax(420px, 1fr)); align-items: start; }
+.ore-hud .notify-head { display: flex; align-items: center; gap: .4rem; margin-bottom: .4rem; }
+.ore-hud .notify-head h2 { margin: 0; font-size: 1rem; color: var(--amber); }
+.ore-hud .switch-row { display: flex; gap: .75rem; align-items: center; padding: .5rem .1rem; border-top: 1px solid var(--line); cursor: pointer; }
+.ore-hud .switch-row:first-of-type { border-top: 0; }
+.ore-hud .switch-row strong { font-weight: 500; }
+.ore-hud input.switch { appearance: none; -webkit-appearance: none; flex: none; width: 32px; height: 16px; margin: 0;
+  border-radius: 2px; background: #20232a; border: 1px solid var(--line); position: relative; cursor: pointer; }
+.ore-hud input.switch::after { content: ""; position: absolute; top: 2px; left: 2px; width: 10px; height: 10px; background: var(--steel); transition: transform .15s, background .15s; }
+.ore-hud input.switch:checked { border-color: var(--green); }
+.ore-hud input.switch:checked::after { transform: translateX(16px); background: var(--green); }
+.ore-hud input.switch:focus-visible { outline: 1px solid var(--amber); outline-offset: 2px; }
+.ore-hud .expiry-row { display: flex; justify-content: space-between; align-items: center; gap: .6rem; padding: .6rem .1rem 0; border-top: 1px solid var(--line); flex-wrap: wrap; }
+.ore-hud .expiry-input { display: inline-flex; align-items: center; gap: .35rem; color: var(--steel); }
+.ore-hud .expiry-input input { background: var(--canvas); color: var(--bone); border: 1px solid var(--line); border-radius: 2px; padding: .3rem .45rem; width: 4.5rem; }
+.ore-hud .expiry-input input[name="reminder_tz"] { width: 12rem; }
+.ore-hud .watch { margin-top: .6rem; padding: .7rem; border: 1px solid var(--line); border-radius: 2px; background: var(--canvas); }
+.ore-hud .watch-switch { border-top: 0; padding-top: 0; }
+.ore-hud .chip-toggles { display: flex; flex-wrap: wrap; gap: .4rem; margin: .6rem 0 .8rem; }
+.ore-hud .chip-toggle { cursor: pointer; }
+.ore-hud .chip-toggle input { position: absolute; opacity: 0; pointer-events: none; }
+.ore-hud .chip-toggle span { display: inline-flex; align-items: center; gap: .3rem; padding: .2rem .55rem; border: 1px solid var(--line); border-radius: 2px;
+  color: var(--steel); font: 600 .78rem "Rajdhani", sans-serif; letter-spacing: .08em; text-transform: uppercase; }
+.ore-hud .chip-toggle span::before { content: "+"; }
+.ore-hud .chip-toggle input:checked + span { color: var(--green); border-color: var(--green); }
+.ore-hud .chip-toggle input:checked + span::before { content: "✓"; }
+.ore-hud .chip-toggle input:focus-visible + span { outline: 1px solid var(--amber); }
+.ore-hud .kw { display: flex; flex-direction: column; gap: .35rem; }
+.ore-hud .kw input { width: 100%; background: var(--canvas); color: var(--bone); border: 1px solid var(--line); border-radius: 2px; padding: .35rem .5rem; }
+.ore-hud .ore-f-l { color: var(--steel); font: 600 .75rem "Rajdhani", sans-serif; letter-spacing: .1em; text-transform: uppercase; }
+.ore-hud .kw-chips { display: flex; flex-wrap: wrap; gap: .3rem; margin-top: .4rem; }
+.ore-hud .kw-chips .chip { padding: 0 .4rem; border: 1px solid var(--line); border-radius: 2px; color: var(--steel); font-size: .78rem; }
+.ore-hud .watch:has(.watch-switch input:not(:checked)) .chip-toggles,
+.ore-hud .watch:has(.watch-switch input:not(:checked)) .kw,
+.ore-hud .watch:has(.watch-switch input:not(:checked)) .kw-chips { opacity: .45; }
+.ore-hud .nt-recent { margin-top: 1rem; }
+.ore-hud .note-detail { display: grid; gap: .3rem; padding: .3rem 0; }
+.ore-hud .note-head { display: flex; gap: .6rem; align-items: baseline; }
+.ore-hud .note-body { white-space: pre-wrap; color: var(--bone); font-size: .9rem; }

@@ -185,4 +185,5 @@ from tests.test_manufacturing import _as_logged_in_pilot   # noqa: E402,F401  (p
 def test_notification_page_has_three_presets_and_one_fine_tune_drawer(client, seeded):
     page = client.get("/settings/notifications").text
     assert page.count("data-preset=") == 3 and "Essentials" in page and "Quiet" in page
-    assert page.count('class="hud-drawer" open') == 1 and "Fine-tune" not in page and "<summary>Notifications" in page
+    assert 'class="ore-hud"' in page and "Fine-tune" not in page and 'data-unsaved' in page
+    assert "Save preferences" not in page and "save-bar" not in page        # the unsaved drop (ui.js) saves

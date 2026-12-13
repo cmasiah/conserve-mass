@@ -840,3 +840,13 @@ html body main > .ore-hud { background: color-mix(in srgb, var(--canvas) 80%, tr
 @keyframes beta-pulse { 0%, 100% { box-shadow: 0 0 0 rgba(245, 158, 11, 0); opacity: .75; } 50% { box-shadow: 0 0 10px rgba(245, 158, 11, .45); opacity: 1; } }
 @media (prefers-reduced-motion: reduce) { .beta-badge { animation: none; opacity: 1; } }
 .brand-block .beta-badge { margin-left: 8px; align-self: center; }
+/* Unsaved changes: the amber drop pinned at the top, and the Save / Discard / Stay choice. */
+.update-drop.ud-unsaved { z-index: 61; }
+.update-drop .ud-ghost { padding: 3px 10px; font-size: 12px; font-weight: 700; border-radius: 2px; border: 1px solid rgba(232, 160, 60, .6); background: none; color: #ffe2b0; cursor: pointer; }
+.update-drop .ud-ghost:hover { border-color: #ffb85a; color: #fff; }
+.leave-dlg { display: none; padding: 16px 18px; border: 1px solid rgba(232, 163, 60, .55); border-radius: 2px; background: #2a2213; color: #ffe2b0; min-width: 300px; }
+.leave-dlg[open] { display: grid; gap: 8px; }
+.leave-dlg::backdrop { background: rgba(0, 0, 0, .55); }
+.leave-dlg .leave-acts { display: flex; gap: 8px; justify-content: flex-end; margin-top: 6px; }
+.leave-dlg button { padding: 4px 12px; font-weight: 700; border-radius: 2px; border: 1px solid rgba(232, 160, 60, .6); background: none; color: #ffe2b0; cursor: pointer; }
+.leave-dlg button.ud-btn { background: #e8a03c; color: #1a1206; border-color: #e8a03c; }

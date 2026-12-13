@@ -112,9 +112,8 @@ def attention(db: Session, now: datetime, *, bot_configured: bool, bot_ready: bo
         newest = failing[0]
         more = f" +{len(failing) - 1}" if len(failing) > 1 else ""
         items.append(Attention("warn", f"Sync error · {newest.key}{more}", "/system"))
-    if not bot_configured:
-        items.append(Attention("warn", "Discord off · alerts queuing", "/system"))
-    elif not bot_ready:
+    # Discord not set up at all is a choice, shown on System; only a set-up bot that's down is news.
+    if bot_configured and not bot_ready:
         pending = db.scalar(select(func.count()).select_from(Notification)
                             .where(Notification.status == "pending")) or 0
         items.append(Attention("warn", f"Bot offline · {pending} pending",

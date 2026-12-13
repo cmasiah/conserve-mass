@@ -220,3 +220,8 @@ img.accel-glow { animation: accel-glow 2s ease-in-out infinite; }
 .group-row { align-items: flex-start; gap: 8px; padding: 8px; border: 1px solid var(--line); border-radius: 8px; }
 .group-row:has(input:checked) { border-color: var(--accent); }
 .group-row .mono { word-break: break-all; }
+/* ORE: the add-character choices drop under the header; tracking switches sit in one row. */
+.ore-hud .tgl-row.tgl-inline { display: flex; flex-wrap: wrap; gap: .3rem; }
+.ore-hud .ore-head .ore-r { flex-wrap: wrap; }
+.ore-hud.hud .panel-box { border-radius: 2px; }
+.ore-hud .add-panel:has(#add-choices[hidden]) { display: none; }

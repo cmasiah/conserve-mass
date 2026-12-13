@@ -1,18 +1,16 @@
 {% extends "base.html" %}
 {% from "partials/more_scopes.html" import more_scopes_card %}
 {% block title %}Market · {{ APP_NAME }}{% endblock %}
-{% block head %}<link rel="stylesheet" href="/static/market.css?v={{ ASSET_V }}"><link rel="stylesheet" href="/static/hud.css?v={{ ASSET_V }}"><link rel="stylesheet" href="/static/css/ore-industry.css?v={{ ASSET_V }}">{% endblock %}
+{% block head %}<link rel="stylesheet" href="/static/css/ore.css?v={{ ASSET_V }}"><link rel="stylesheet" href="/static/css/ore-industry.css?v={{ ASSET_V }}">{% endblock %}
 {% block content %}
-<div class="hud flat ore" id="live" data-poll="300">
-<div class="toolbar">
-  <h1 style="margin:0">Market</h1>
-</div>
+<div class="ore-hud" id="live" data-poll="300">
+<header class="ore-head"><h1>Market</h1><span class="ore-sub">your orders · undercuts · stock</span></header>
 {{ more_scopes_card(scopes, "Market") }}
-<div class="mkt-kpis">
-  <div class="kpi"><span class="kpi-v">{{ rows | rejectattr('order.is_buy') | list | length }}</span><span class="kpi-l">sell orders</span></div>
-  <div class="kpi"><span class="kpi-v">{{ listed | isk }}</span><span class="kpi-l">listed for sale</span></div>
-  <div class="kpi"><span class="kpi-v {{ 'bad-text' if undercut }}">{{ undercut }}</span><span class="kpi-l">undercut / outbid</span></div>
-  <div class="kpi"><span class="kpi-v">{{ escrow | isk if escrow else '—' }}</span><span class="kpi-l">in buy orders</span></div>
+<div class="ore-kpis">
+  <div class="ore-kpi"><span class="k-l">Sell orders</span><span class="k-v">{{ rows | rejectattr('order.is_buy') | list | length }}</span></div>
+  <div class="ore-kpi"><span class="k-l">Listed for sale</span><span class="k-v">{{ listed | isk }}</span></div>
+  <div class="ore-kpi"><span class="k-l">Undercut / outbid</span><span class="k-v {{ 'neg' if undercut else 'dim' }}">{{ undercut }}</span></div>
+  <div class="ore-kpi"><span class="k-l">In buy orders</span><span class="k-v">{{ escrow | isk if escrow else '—' }}</span></div>
 </div>
 <div class="ore-bar">
   <nav class="ore-presets" aria-label="Show">
@@ -24,29 +22,29 @@
   <span class="ore-spacer"></span>
   <input class="ore-find" data-search type="search" placeholder="Find ( / )" autocomplete="off">
 </div>
-<div class="card">
-<table class="sortable mkt-table" data-sort-key="market-orders">
+<div class="ore-panel">
+<table class="ore-t sortable" data-sort-key="market-orders">
   <thead><tr><th data-sort="text">Item</th><th data-sort="text">Market</th><th data-sort="text">Owner</th>
     <th class="num" data-sort="num">Your price</th><th class="num" data-sort="num">Best other</th><th data-sort="num">Status</th>
-    <th class="num" data-sort="num">Left</th><th class="num wb" data-sort="num">Sold/day<i class="wb-tip">Last 14 days, from the wallet</i></th>
+    <th class="num" data-sort="num">Left</th><th class="num" data-sort="num" data-tip="Last 14 days">Sold/day</th>
     <th class="num" data-sort="num">Days of stock</th><th data-sort="num">Expires</th></tr></thead>
   <tbody>
   {% for r in rows %}{% set o = r.order %}
     <tr class="{{ 'beaten' if r.beaten }}" data-find data-tags="{{ 'undercut ' if r.beaten }}{{ 'low ' if r.days_left is not none and r.days_left < 3 }}{{ 'expiring' if r.expires and (r.expires - now).total_seconds() < 259200 }}">
       <td data-v="{{ r.name }}"><img src="/img/types/{{ o.type_id }}/icon?size=32" width="20" height="20" alt="" loading="lazy" data-img-broken="remove"> <span data-copy="{{ r.name }}">{{ r.name }}</span>
-        {% if o.is_buy %}<span class="pill small">buy</span>{% endif %}</td>
-      <td class="small" data-v="{{ r.where }}">{{ r.where }}</td>
-      <td class="small" data-v="{{ r.who }}">{{ r.who }}</td>
+        {% if o.is_buy %}<i class="hv-pill">buy</i>{% endif %}</td>
+      <td class="dim" data-v="{{ r.where }}">{{ r.where }}</td>
+      <td class="dim" data-v="{{ r.who }}">{{ r.who }}</td>
       <td class="num" data-v="{{ o.price }}">{{ '{:,.2f}'.format(o.price) }}</td>
-      <td class="num small" data-v="{{ r.rival or 0 }}">{{ '{:,.2f}'.format(r.rival) if r.rival else '—' }}</td>
-      <td data-v="{{ r.gap_pct }}">{% if r.beaten %}<span class="pill bad small">{{ 'outbid' if o.is_buy else 'undercut' }} {{ '%.2f' | format(r.gap_pct) }}%</span>
-        {% elif r.rival is not none %}<span class="pill ok small">best price</span>{% else %}<span class="muted small">not checked yet</span>{% endif %}</td>
-      <td class="num" data-v="{{ o.volume_remain }}">{{ '{:,}'.format(o.volume_remain) }}<span class="muted small"> / {{ '{:,}'.format(o.volume_total) }}</span></td>
-      <td class="num small" data-v="{{ r.per_day }}">{{ '{:,.1f}'.format(r.per_day) if r.per_day else '—' }}</td>
-      <td class="num" data-v="{{ r.days_left if r.days_left is not none else 9e9 }}">{% if r.days_left is not none %}<span class="{{ 'warn-text' if r.days_left < 3 }}">{{ '%.1f' | format(r.days_left) }}</span>{% else %}—{% endif %}</td>
-      <td class="small" data-v="{{ r.expires.timestamp() if r.expires else 0 }}">{{ r.expires | delta(now) if r.expires else '—' }}</td></tr>
+      <td class="num dim" data-v="{{ r.rival or 0 }}">{{ '{:,.2f}'.format(r.rival) if r.rival else '—' }}</td>
+      <td data-v="{{ r.gap_pct }}">{% if r.beaten %}<i class="hv-pill hv-pill-cap">{{ 'outbid' if o.is_buy else 'undercut' }} {{ '%.2f' | format(r.gap_pct) }}%</i>
+        {% elif r.rival is not none %}<i class="hv-pill hv-pill-ok">best</i>{% else %}<span class="dim">not checked</span>{% endif %}</td>
+      <td class="num" data-v="{{ o.volume_remain }}">{{ '{:,}'.format(o.volume_remain) }}<span class="dim"> / {{ '{:,}'.format(o.volume_total) }}</span></td>
+      <td class="num dim" data-v="{{ r.per_day }}">{{ '{:,.1f}'.format(r.per_day) if r.per_day else '—' }}</td>
+      <td class="num" data-v="{{ r.days_left if r.days_left is not none else 9e9 }}">{% if r.days_left is not none %}<span class="{{ 'warn' if r.days_left < 3 }}">{{ '%.1f' | format(r.days_left) }}</span>{% else %}—{% endif %}</td>
+      <td class="dim" data-v="{{ r.expires.timestamp() if r.expires else 0 }}">{{ r.expires | delta(now) if r.expires else '—' }}</td></tr>
   {% else %}
-    <tr><td colspan="10" class="muted">No open orders{{ ' synced yet' if scopes.have else '' }}.</td></tr>
+    <tr><td colspan="10" class="dim">No open orders{{ ' synced yet' if scopes.have else '' }}.</td></tr>
   {% endfor %}
   </tbody>
 </table>

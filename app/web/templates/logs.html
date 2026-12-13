@@ -1,43 +1,43 @@
 {% extends "base.html" %}
 {% block title %}Logs · {{ APP_NAME }}{% endblock %}
-{% block head %}<link rel="stylesheet" href="/static/hud.css?v={{ ASSET_V }}">{% endblock %}
+{% block head %}<link rel="stylesheet" href="/static/css/ore.css?v={{ ASSET_V }}">{% endblock %}
 {% block content %}
-<div class="hud flat">
-<div class="toolbar">
-  <h1 style="margin:0">Logs</h1>
-  <span id="counts" class="small"></span>
-  <span class="spacer"></span>
-  <label class="small"><input type="checkbox" id="live" checked> Live</label>
-  <label class="small"><input type="checkbox" id="follow" checked> Auto-scroll</label>
-  <select id="level">
-    {% for l in levels %}<option value="{{ l }}" {{ 'selected' if l == level }}>{{ l }}+</option>{% endfor %}
-  </select>
-  <input type="search" id="q" value="{{ q }}" placeholder="Filter text…">
-  <button id="clear" type="button">Clear view</button>
+<div class="ore-hud">
+<header class="ore-head">
+  <h1>Logs</h1><span class="ore-sub">live · since the last start</span>
+  <span id="counts" class="hv-pills"></span>
+  <span class="ore-r">
+    <label class="ore-check"><input type="checkbox" id="live" checked> Live</label>
+    <label class="ore-check"><input type="checkbox" id="follow" checked> Auto-scroll</label>
+    <select id="level" class="ore-select" aria-label="Level">
+      {% for l in levels %}<option value="{{ l }}" {{ 'selected' if l == level }}>{{ l }}+</option>{% endfor %}
+    </select>
+    <input type="search" id="q" class="ore-find" value="{{ q }}" placeholder="Filter ( / )" autocomplete="off">
+    <button id="clear" type="button" class="ore-preset small">Clear</button>
+  </span>
+</header>
+
+<div id="logbox" class="logbox"><div class="ore-empty" id="empty">Waiting for log lines…</div></div>
+
+<div class="ore-bar logs-foot"><span class="dim" data-tip="Full history in /config/logs">Last 5,000 lines</span>
+  {% for name, size in files %}<a class="ore-chip" href="/logs/download/{{ name }}">{{ name }} · {{ (size / 1024) | round(0) | int }} KB</a>{% endfor %}
 </div>
 
-<div id="logbox" class="logbox"><div class="empty" id="empty">Waiting for log lines…</div></div>
-
-<p class="small muted"><span data-tip="Since the container started. Full history: /config/logs (5 files × 5 MB, rotated).">Last 5,000 lines</span> ·
-  {% for name, size in files %}
-    <a href="/logs/download/{{ name }}">{{ name }}</a> <span class="muted">({{ (size / 1024) | round(0) | int }} KB)</span>{{ ',' if not loop.last }}
-  {% endfor %}
-</p>
-
 <style>
-  .logbox { background: #090c10; border: 1px solid var(--line); border-radius: var(--radius);
+  .ore-hud .logs-foot { margin-top: .6rem; }
+  .logbox { background: var(--canvas); border: 1px solid var(--line); border-radius: 2px;
     height: calc(100vh - 230px); min-height: 300px; overflow-y: auto;
     font-family: var(--mono); font-size: 12px; line-height: 1.45; padding: 6px 0; }
   .ln { display: grid; grid-template-columns: 150px 70px 200px 1fr; gap: 10px; padding: 1px 12px; }
-  .ln:hover { background: #121820; }
-  .ln .t { color: var(--muted); white-space: nowrap; }
+  .ln:hover { background: var(--panel); }
+  .ln .t { color: var(--steel); white-space: nowrap; }
   .ln .lg { color: #6e7b8b; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .ln .m { white-space: pre-wrap; word-break: break-word; }
-  .ln.WARNING .lv { color: var(--warn); }
-  .ln.ERROR .lv, .ln.CRITICAL .lv { color: var(--bad); font-weight: 700; }
+  .ln.WARNING .lv { color: var(--amber); }
+  .ln.ERROR .lv, .ln.CRITICAL .lv { color: var(--red); font-weight: 700; }
   .ln.ERROR { background: #1a0e0e; }
-  .ln.INFO .lv { color: var(--accent-2); }
-  .ln.DEBUG .lv, .ln.DEBUG .m { color: var(--muted); }
+  .ln.INFO .lv { color: var(--bone); }
+  .ln.DEBUG .lv, .ln.DEBUG .m { color: var(--steel); }
   .ln details { grid-column: 4; }
   .ln details pre { margin: 4px 0; color: #e6a3a0; white-space: pre-wrap; }
   @media (max-width: 860px) { .ln { grid-template-columns: 1fr; gap: 0; } .ln details { grid-column: 1; } }
@@ -101,8 +101,8 @@
       }
       const c = data.counts;
       counts.innerHTML = '';
-      counts.append(el('span', 'pill ' + (c.ERROR ? 'bad' : 'ok'), c.ERROR + ' errors'), ' ',
-                    el('span', 'pill ' + (c.WARNING ? 'warn' : 'ok'), c.WARNING + ' warnings'));
+      counts.append(el('i', 'hv-pill ' + (c.ERROR ? 'hv-pill-cap' : 'hv-pill-ok'), c.ERROR + ' errors'),
+                    el('i', 'hv-pill ' + (c.WARNING ? 'hv-pill-front' : 'hv-pill-ok'), c.WARNING + ' warnings'));
     } catch (e) {
       counts.textContent = 'connection lost — retrying';
     } finally { busy = false; }

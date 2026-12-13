@@ -153,13 +153,15 @@ def _page(loop: asyncio.AbstractEventLoop, request: Request, tab: str, db: Sessi
             db, res.plan, res.names, set(data.get("slot_off") or []),
             {st.type_id for st in res.plan.steps if mfg.is_t2(res.types.get(st.type_id))},
             reserve=bool(s.get("slot_reserve", True)),
-            prefer=_prefer(res, data, s))
+            prefer=_prefer(res, data, s),
+            ready=mfg_slots.ready_after(res.plan, res.jobs_running, mfg.recipes(db), utcnow()))
         if res.split_cmp and res.split_cmp["changed"]:
             base = res.split_cmp["base"]
             ctx["split_base_slots"] = mfg_slots.plan_slots(
                 db, base.plan, base.names, set(data.get("slot_off") or []),
                 {st.type_id for st in base.plan.steps if mfg.is_t2(base.types.get(st.type_id))},
-                reserve=bool(s.get("slot_reserve", True)), prefer=_prefer(base, data, s))
+                reserve=bool(s.get("slot_reserve", True)), prefer=_prefer(base, data, s),
+                ready=mfg_slots.ready_after(base.plan, base.jobs_running, mfg.recipes(db), utcnow()))
         ctx["buy_list"] = _buy_list(db, res, data, ctx["slots"], s)
         ctx["handover"] = mfg_handover.plan(db, res, ctx["slots"])
         for m in ctx["handover"]["moves"]:

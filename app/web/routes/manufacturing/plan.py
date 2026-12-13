@@ -417,8 +417,25 @@ def _job_sheet(res: mfg.Result, sp) -> dict:
             text.append(f"{n}. {'React' if l['activity'] == 'reaction' else 'Build'} {l['name']}: {l['runs']:,} run"
                         f"{'s' if l['runs'] != 1 else ''}{part} at {l['where']}")
         pe["text"] = "\n".join(text)
+    # Items waiting on parts still in production: how many can start first, and when all can.
+    waits: dict[int, list[float]] = {}
+    names: dict[int, str] = {}
+    for b in (sp.builders if sp else []):
+        for j in b.jobs:
+            if j.get("wait", 0) > 0:
+                waits.setdefault(j["type_id"], []).append(j["wait"])
+                names[j["type_id"]] = j["name"]
+    waiting = []
+    for t, ws in waits.items():
+        of = njobs.get(t, len(ws))
+        ws = sorted(ws) + [0.0] * (of - len(ws))           # jobs with nothing to wait for
+        ws.sort()
+        first = ws[0]
+        waiting.append({"type_id": t, "name": names[t], "of": of, "first": first,
+                        "first_n": sum(1 for w in ws if w <= first + 60), "all": ws[-1]})
+    waiting.sort(key=lambda w: w["name"])
     return {"people": people, "count": sum(len(pe["jobs"]) for pe in people), "text": "\n\n".join(pe["text"] for pe in people),
-            "unassigned": list(sp.unassigned) if sp else []}
+            "unassigned": list(sp.unassigned) if sp else [], "waiting": waiting}
 
 
 COMMON_BUY_SWITCHES = 3        # switched to buy by hand this often = "you usually buy this"

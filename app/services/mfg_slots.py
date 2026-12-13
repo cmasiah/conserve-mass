@@ -63,6 +63,7 @@ class Builder:
     capacity: dict[str, int] = field(default_factory=dict)       # category -> slots in all
     reserve: dict[str, int] = field(default_factory=dict)        # category -> slot kept free
     imp_names: list[str] = field(default_factory=list)           # implants worn, by name
+    frees: dict[str, list[float]] = field(default_factory=dict)  # category -> busy slots free in (s)
 
     @property
     def has_implant(self) -> bool:
@@ -115,6 +116,18 @@ def builders(db: Session, left_out: set[int], all_slots: bool) -> tuple[list[Bui
     names = {e.entity_id: e.name for e in db.scalars(
         select(EntityName).where(EntityName.entity_id.in_({k for d in skills.values() for k in d})))}
     home_corps = set(db.scalars(select(Corporation.corporation_id).where(Corporation.is_home.is_(True))))
+    # Slots busy now free up when their job ends (a finished job once it's delivered: now).
+    frees: dict[int, dict[str, list[float]]] = {}
+    if ids and not all_slots:
+        from app.db import utcnow
+        from app.models import IndustryJob
+        from app.services.mfg_supply import JOB_ACTIVITIES, RUNNING
+        now = utcnow()
+        for j in db.scalars(select(IndustryJob).where(IndustryJob.installer_id.in_(ids), IndustryJob.status.in_(RUNNING),
+                                                      IndustryJob.activity_id.in_(list(JOB_ACTIVITIES)))):
+            cat = CATEGORY[JOB_ACTIVITIES[j.activity_id]]
+            left = max(0.0, (j.end_date - now).total_seconds()) if j.end_date and j.status == "active" else 0.0
+            frees.setdefault(j.installer_id, {}).setdefault(cat, []).append(left)
     out, skipped = [], []
     for r in rows:
         ch = r.character
@@ -128,7 +141,9 @@ def builders(db: Session, left_out: set[int], all_slots: bool) -> tuple[list[Bui
         out.append(Builder(ch, lv, {names.get(k, str(k)): v for k, v in lv.items()}, slots,
                            {c: r.used.get(c, 0) for c in slots}, implant_time(imp_names),
                            home=ch.corporation_id in home_corps,
-                           capacity={c: r.capacity.get(c, 0) for c in slots}, imp_names=imp_names))
+                           capacity={c: r.capacity.get(c, 0) for c in slots}, imp_names=imp_names,
+                           frees={c: sorted(v)[:max(0, r.capacity.get(c, 0) - slots[c])]
+                                  for c, v in frees.get(ch.character_id, {}).items() if c in slots}))
     return out, skipped
 
 
@@ -139,10 +154,58 @@ def _multiplier(b: Builder | None, step: calc.Step, science: list[str]) -> float
     return m * (b.implants.get(step.recipe.activity, 1.0) if b else 1.0)
 
 
+def ready_after(plan: calc.Plan, jobs_running: dict[int, list], recipes: dict, now) -> dict[int, list[float]]:
+    """{product: [seconds from now, one per job in step.jobs order]} before each job can start,
+    because a material it needs is still coming out of jobs you already installed (the plan
+    counts those units as on hand). Parts arrive as each running job ends; a job can start once
+    enough have arrived for it and for the jobs before it (each job rounded as the game does).
+    Products that don't wait for anything are left out."""
+    arrive: dict[int, list[tuple[float, int]]] = {}
+    for m, n in plan.from_jobs.items():
+        r = recipes.get(m)
+        per = r.units_per_run if r else 1
+        arrive[m] = sorted((max(0.0, (j.end_date - now).total_seconds()), (j.runs or 0) * per)
+                           for j in jobs_running.get(m, ()) if j.end_date)
+    if not arrive:
+        return {}
+    # What's there without waiting: everything the plan uses of it, less what comes from jobs.
+    use = {m: sum(st.materials.get(m, 0) for st in plan.steps) for m in arrive}
+    have = {m: max(0, use[m] - plan.from_jobs[m]) for m in arrive}
+    taken = dict.fromkeys(arrive, 0)
+
+    def when(m: int, upto: int) -> float:
+        got, t = have[m], 0.0
+        if got >= upto:
+            return 0.0
+        for t, units in arrive[m]:
+            got += units
+            if got >= upto:
+                return t
+        return t                                  # short even then: the last job is the best guess
+
+    out: dict[int, list[float]] = {}
+    for st in plan.steps:
+        mats = [m for m in st.recipe.materials if m in arrive]
+        if not mats:
+            continue
+        waits = []
+        for runs in st.jobs:
+            wait = 0.0
+            for m in mats:
+                taken[m] += calc.job_quantity(st.recipe.materials[m], runs, st.modifier)
+                wait = max(wait, when(m, taken[m]))
+            waits.append(wait)
+        if any(waits):
+            out[st.type_id] = waits
+    return out
+
+
 def plan_slots(db: Session, plan: calc.Plan, names: dict[int, str], left_out: set[int] = frozenset(),
                t2: set[int] = frozenset(), reserve: bool = True,
-               prefer: dict[int, list[int]] | None = None) -> SlotPlan:
-    """prefer: {product: [character ids]} who already hold its materials; they get its jobs first."""
+               prefer: dict[int, list[int]] | None = None,
+               ready: dict[int, float] | None = None) -> SlotPlan:
+    """prefer: {product: [character ids]} who already hold its materials; they get its jobs first.
+    ready: {product: [seconds from now per job]} waits for jobs already running (ready_after)."""
     everyone, _ = builders(db, set(), False)
     bs = [b for b in everyone if b.character.character_id not in left_out]
     skipped = [b.character for b in everyone if b.character.character_id in left_out]
@@ -163,17 +226,22 @@ def plan_slots(db: Session, plan: calc.Plan, names: dict[int, str], left_out: se
             req = reqs.get((st.recipe.blueprint_type_id, st.recipe.activity), {})
             science = ([skill_names.get(s, "") for s in req if skill_names.get(s, "") not in BASE_SKILLS]
                        if st.type_id in t2 and st.recipe.activity == "manufacturing" else [])
-            for runs in st.jobs:
+            waits = (ready or {}).get(st.type_id) or []
+            for k, runs in enumerate(st.jobs):
                 base = calc.job_time(st.recipe.time, runs, st.recipe.activity, st.te, st.facility, 1.0)
                 jobs.append({"step": st, "runs": runs, "base": base, "req": req, "science": science,
+                             "wait": waits[k] if k < len(waits) else 0.0,
                              "name": names.get(st.type_id, f"Type {st.type_id}")})
-        jobs.sort(key=lambda j: -j["base"])
+        jobs.sort(key=lambda j: (j["wait"], -j["base"]))      # ready first, then longest first
         for b in bs:                          # every slot is free at the start of a stage
-            b.lanes = {c: [0.0] * n for c, n in b.slots.items()}
+            # Free slots, then the busy ones from when their job ends (counted from this stage).
+            b.lanes = {c: [0.0] * n + [max(0.0, f - total) for f in b.frees.get(c, ())] for c, n in b.slots.items()}
         longest = 0.0
         for j in jobs:
             st = j["step"]
             cat = CATEGORY[st.recipe.activity]
+            # Not before its parts from running jobs are out (counted from this stage's start).
+            nb = max(0.0, j["wait"] - total)
             best = None
             opts = []                     # (score, end, builder, lane, seconds, kept-free lane?)
             for b in bs:
@@ -185,10 +253,10 @@ def plan_slots(db: Session, plan: calc.Plan, names: dict[int, str], left_out: se
                 normal = [k for k in range(len(b.lanes[cat])) if k != r]
                 if normal:
                     i = min(normal, key=lambda k: b.lanes[cat][k])
-                    end = b.lanes[cat][i] + secs
+                    end = max(b.lanes[cat][i], nb) + secs
                     opts.append((end + penalty, end, b, i, secs, False))
                 if r is not None:
-                    end = b.lanes[cat][r] + secs
+                    end = max(b.lanes[cat][r], nb) + secs
                     opts.append((end + penalty, end, b, r, secs, True))
             usable = [o for o in opts if not o[5] or total + o[1] <= RESERVE_HOURS * 3600]
             if not any(not o[5] for o in opts):
@@ -212,10 +280,10 @@ def plan_slots(db: Session, plan: calc.Plan, names: dict[int, str], left_out: se
                 continue
             end, b, i, secs = best
             longest = max(longest, secs)
-            start = b.lanes[cat][i]
+            start = end - secs
             b.lanes[cat][i] = end
             b.jobs.append({"name": j["name"], "type_id": st.type_id, "runs": j["runs"],
-                           "seconds": secs, "stage": depth, "start": total + start,
+                           "seconds": secs, "stage": depth, "start": total + start, "wait": j["wait"],
                            "end": total + end, "activity": st.recipe.activity,
                            "faster": 1 - secs / v_secs if v_secs else 0, "kept": j.get("kept", False),
                            "stocked": b.character.character_id in set((prefer or {}).get(st.type_id, ()))})
@@ -230,7 +298,7 @@ def plan_slots(db: Session, plan: calc.Plan, names: dict[int, str], left_out: se
         floor += longest
     can_do = {st.type_id: [b.character.character_id for b in bs
                            if b.can(reqs.get((st.recipe.blueprint_type_id, st.recipe.activity), {}))
-                           and b.slots.get(CATEGORY[st.recipe.activity])]
+                           and (b.slots.get(CATEGORY[st.recipe.activity]) or b.frees.get(CATEGORY[st.recipe.activity]))]
               for st in plan.steps}
     # Skills only (slots don't count), across every tracked character, even one left out of this build.
     nobody = {st.type_id for st in plan.steps

@@ -57,7 +57,9 @@ def test_home_empty_database(db):
     from app.services import home
     d = home.build(db, bot_configured=False, bot_ready=False, update_available=False, latest=None)
     assert d["hauling"].outstanding == 0 and d["industry"].characters == 0
-    assert [a.text for a in d["attention"]] == ["Discord off · alerts queuing"]
+    assert [a.text for a in d["attention"]] == []          # Discord not set up: shown on System, not here
+    d = home.build(db, bot_configured=True, bot_ready=False, update_available=False, latest=None)
+    assert [a.text for a in d["attention"]] == ["Bot offline · 0 pending"]
 
 
 def test_home_widgets(db):

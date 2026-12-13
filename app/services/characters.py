@@ -27,18 +27,10 @@ class Toggle:
 
 
 TOGGLES = (
-    Toggle("skills", "Skills",
-           "Sync skill levels and the training queue. Slots are worked out from skills, "
-           "and the Home page shows the queue.", (SKILLS, SKILLQUEUE)),
-    Toggle("industry", "Industry",
-           "Count this character as a builder (Slots page, Home slot widgets, the "
-           "manufacturing slot plan) and sync its own industry jobs and blueprints. Corp "
-           "jobs and blueprints aren't affected. Turning it off clears its personal ones; "
-           "switch it off for alts that never build.",
-           (CHAR_JOBS, CHAR_BPS)),
-    Toggle("assets", "Assets",
-           "Sync this character's own assets (hourly) for Industry › Assets and "
-           "Materials. Corp hangars come through a Director+ character instead.", (ASSETS,)),
+    # help: the switch's hover, one short line
+    Toggle("skills", "Skills", "Skills and training queue", (SKILLS, SKILLQUEUE)),
+    Toggle("industry", "Industry", "A builder: slots, own jobs and blueprints", (CHAR_JOBS, CHAR_BPS)),
+    Toggle("assets", "Assets", "Own assets, hourly", (ASSETS,)),
 )
 BY_KEY = {t.key: t for t in TOGGLES}
 

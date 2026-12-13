@@ -1,131 +1,109 @@
 {% extends "base.html" %}
 {% block title %}System · {{ APP_NAME }}{% endblock %}
-{% block head %}<link rel="stylesheet" href="/static/hud.css?v={{ ASSET_V }}">{% endblock %}
+{% block head %}<link rel="stylesheet" href="/static/css/ore.css?v={{ ASSET_V }}"><link rel="stylesheet" href="/static/css/system-ore.css?v={{ ASSET_V }}">{% endblock %}
 {% block content %}
-<div class="hud flat">
-<h1>System</h1>
+<div class="ore-hud">
+<header class="ore-head"><h1>System</h1><span class="ore-sub">version · updates · Discord · ESI · backups</span></header>
 
-<div id="updating" class="flash ok" {{ '' if (request.query_params.get('updating') or upd.pending) else 'hidden' }}>
+<div id="updating" class="ore-bar sys-updating" {{ '' if (request.query_params.get('updating') or upd.pending) else 'hidden' }}>
   <strong>Updating…</strong> <span id="upd-msg">Waiting for the updater…</span>
 </div>
 {% set fails_n = failed_n | default(0) %}{% set worst = esi_expected | sum(attribute='per_hour') | round(0) | int %}
 <div class="sys-tiles" id="ver-card">{% include "partials/system_tiles.html" %}</div>
 
-{% if not settings.esi_contact %}<div class="flash error small">ESI contact not set: add <code>ESI_CONTACT</code> (an email) to <code>.env</code>. CCP asks every app for one.</div>{% endif %}
+{% if not settings.esi_contact %}<div class="ore-bar"><span class="hv-err" data-tip="CCP asks every app for a contact email">Set ESI_CONTACT in .env</span></div>{% endif %}
 
-{% if not upd.installed or upd.log_tail %}
-<section class="fold {{ 'open' if not upd.installed }}" id="updater" data-fold="sys-updater">
-<button type="button" class="fold-head">
-  <svg class="fold-chev" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 6l6 6-6 6"/></svg>
-  <span class="fold-title">{{ ('Fix the host updater' if upd.last_seen else 'Set up one-click updates') if not upd.installed else 'Last update output' }}</span>
-</button>
-<div class="fold-body">
-  {% if not upd.installed %}
-    <ol class="small">
-      {% if upd.last_seen %}
-      <li>Unraid → Settings → <strong>User Scripts</strong>: <code>conserve-mass-updater</code> on schedule <strong>Custom</strong> <code>* * * * *</code>, then <strong>Apply</strong>.</li>
-      <li><strong>Run Script</strong> once; the tile turns <em>active</em> within a minute.</li>
-      <li>Still stopped? Run <code>bash /mnt/user/appdata/conserve-mass-src/update-watcher.sh; ls -l /mnt/user/appdata/conserve-mass/updater-heartbeat</code> and send the output.</li>
-      {% else %}
-      <li>Install <strong>User Scripts</strong> from Community Apps.</li>
-      <li>Add a script <code>conserve-mass-updater</code> containing <code>bash /mnt/user/appdata/conserve-mass-src/update-watcher.sh</code></li>
-      <li>Schedule <strong>Custom</strong> <code>* * * * *</code>, then <strong>Apply</strong>.</li>
-      {% endif %}
-    </ol>
-  {% endif %}
-  {% if upd.log_tail %}<pre class="small mono" style="white-space:pre-wrap">{{ upd.log_tail }}</pre>{% endif %}
-</div>
+{#- The updater's help and its last output live in a pop-up (the Host updater tile); here only
+    when something is wrong: a stopped updater, or an update that failed. -#}
+{% set upd_bad = (upd.last_seen and not upd.installed) or (upd.last_result and upd.last_result not in ('ok', 'running')) %}
+{% if upd_bad %}
+<section class="ore-panel sys-bad" id="updater">
+  <h2 class="neg">{{ 'Fix the host updater' if not upd.installed else 'The last update failed' }}</h2>
+  {% include "partials/system_updater.html" %}
 </section>
 {% endif %}
 
-<section class="fold">
-<button type="button" class="fold-head">
-  <svg class="fold-chev" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 6l6 6-6 6"/></svg>
-  <span class="fold-title">Builds · roll back</span>
-  <span class="pill small">{{ ver.builds | length }}</span>
-</button>
-<div class="fold-body">
+<details class="ore-drawer ore-panel">
+<summary>Builds · roll back
+  <i class="hv-pill">{{ ver.builds | length }}</i></summary>
   {% set can_roll = upd.installed and upd.watcher_version >= 2 %}
   {% if upd.installed and upd.watcher_version < 2 %}
-    <div class="flash error small">Rolling back needs the newer host updater: press <strong>Update now</strong> once and it installs itself.</div>
+    <span class="hv-err">Roll back needs the newer updater: Update now once</span>
   {% endif %}
-  <table class="builds compact small" data-nosort>
+  <table class="ore-t builds" data-nosort>
     <thead><tr><th>Build</th><th>What changed</th><th>Published</th><th></th></tr></thead>
     <tbody>
     {% for b in ver.builds %}
       <tr class="{{ 'current' if b.kind == 'current' }}{{ ' newer' if b.kind == 'upgrade' }}">
         <td class="mono">{% if b.url %}<a href="{{ b.url }}" target="_blank" rel="noopener">{{ b.label }}</a>{% else %}{{ b.label }}{% endif %}</td>
         <td>{{ b.message or '' }}</td>
-        <td class="muted nowrap">{{ b.date | delta(now) if b.date else '' }}</td>
+        <td class="dim nowrap">{{ b.date | delta(now) if b.date else '' }}</td>
         <td class="num">
-          {% if b.kind == 'current' %}<span class="pill ok small">running</span>
+          {% if b.kind == 'current' %}<i class="hv-pill hv-pill-ok">running</i>
           {% elif b.kind == 'upgrade' %}
             <form class="inline" method="post" action="/system/update-now"
                   data-ask="Update to the newest build ({{ b.label }})?&#10;&#10;The app restarts (about 30 seconds offline)."
                  >
               <input type="hidden" name="csrf" value="{{ csrf }}">
-              <button class="small primary" {{ '' if upd.installed else 'disabled' }}>Upgrade to this</button></form>
+              <button class="ore-preset small hv-go" {{ '' if upd.installed else 'disabled' }}>Upgrade to this</button></form>
           {% else %}
             <form class="inline" method="post" action="/system/rollback"
                   data-ask="Roll back to build {{ b.label }}?&#10;&#10;The app restarts (about 30 seconds offline). Database changes made by newer builds stay; they're additive, so older builds run fine on them.&#10;&#10;The next 'Update now' brings you back to the newest {{ 'beta' if ver.channel == 'beta' else 'release' }}."
                  >
               <input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="tag" value="{{ b.tag }}">
-              <button class="small" {{ '' if can_roll else 'disabled' }}>Roll back to this</button></form>
+              <button class="ore-chip" {{ '' if can_roll else 'disabled' }}>Roll back to this</button></form>
           {% endif %}</td>
       </tr>
-    {% else %}<tr><td colspan="4" class="muted">No published builds found yet.</td></tr>{% endfor %}
+    {% else %}<tr><td colspan="4" class="dim">No published builds found yet.</td></tr>{% endfor %}
     </tbody>
   </table>
-</div>
-</section>
+</details>
 
 {% if unnamed %}
 {% set live = unnamed | rejectattr('kind', 'equalto', 'stopped') | list %}
-<section class="fold open" data-fold="sys-structures" id="structures" style="margin-top:16px">
-<button type="button" class="fold-head">
-  <svg class="fold-chev" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 6l6 6-6 6"/></svg>
-  <span class="fold-title">Structures I can't name</span>
-  <span class="pill small {{ 'warn' if live }}">{{ live | length }}</span>
-  <span class="small muted">No linked character has docking access{% if live | length != unnamed | length %} · {{ unnamed | length - live | length }} stopped, hidden{% endif %}</span>
-</button>
-<div class="fold-body">
-  <div class="toolbar">
-    <span class="small muted" data-tip="Structures where no linked character is on the docking access list, so ESI refuses to name them. The app asks every character, then waits longer each time (12h, 1d, 2d, 4d) and stops after 5 rounds. Linking a new character gets one more try. &quot;Seen in&quot; shows what points at the structure, which is the best clue to where it is.">What is this?</span>
-    <span class="spacer"></span>
-    {% if live | length != unnamed | length %}<label class="small"><input type="checkbox" data-pager-extra="struct-table"> Show {{ unnamed | length - live | length }} stopped</label>{% endif %}
-    <form class="inline" method="post" action="/system/structures/all/stop" data-ask="Stop asking about every structure?"><input type="hidden" name="csrf" value="{{ csrf }}"><button class="small subtle" {{ 'disabled' if not live }}>Stop all</button></form>
-    <form class="inline" method="post" action="/system/structures/all/retry"><input type="hidden" name="csrf" value="{{ csrf }}"><button class="small subtle">Try all</button></form>
+<details class="ore-drawer ore-panel" data-fold="sys-structures" id="structures" open>
+<summary>Structures I can't name
+  <span class="ore-tag {{ 'warn' if live }}">{{ live | length }}</span>
+  <span class="dim">No linked character has docking access{% if live | length != unnamed | length %} · {{ unnamed | length - live | length }} stopped, hidden{% endif %}</span></summary>
+  <div class="ore-bar">
+    <span class="dim" data-tip="Asked again at 12h, 1d, 2d, 4d, then stopped">What is this?</span>
+    <span class="ore-spacer"></span>
+    {% if live | length != unnamed | length %}<label class="ore-check"><input type="checkbox" data-pager-extra="struct-table"> Show {{ unnamed | length - live | length }} stopped</label>{% endif %}
+    <form class="inline" method="post" action="/system/structures/all/stop" data-ask="Stop asking about every structure?"><input type="hidden" name="csrf" value="{{ csrf }}"><button class="ore-chip" {{ 'disabled' if not live }}>Stop all</button></form>
+    <form class="inline" method="post" action="/system/structures/all/retry"><input type="hidden" name="csrf" value="{{ csrf }}"><button class="ore-chip">Try all</button></form>
   </div>
-  <table class="compact sortable" id="struct-table" data-sort-key="sys-structures" data-page-size="10">
+  <table class="ore-t sortable" id="struct-table" data-sort-key="sys-structures" data-page-size="10">
     <thead><tr><th data-sort="num">Structure ID</th><th data-sort="text">Seen in</th><th data-sort="text">Turned away</th><th data-sort="text">Status</th><th></th></tr></thead>
     <tbody>
     {% for u in unnamed %}
       <tr {% if u.kind == 'stopped' %}data-hide-default="1"{% endif %}><td class="mono" data-v="{{ u.id }}">{{ u.id }}</td>
         <td>{{ u.seen | join(' · ') }}</td>
-        <td class="small">{{ u.refused | join(', ') or '—' }}</td>
-        <td class="small {{ 'muted' if u.kind == 'stopped' }}">{{ u.label }}</td>
+        <td class="dim">{{ u.refused | join(', ') or '—' }}</td>
+        <td class="{{ 'dim' if u.kind == 'stopped' }}">{{ u.label }}</td>
         <td class="nowrap">
-          <form class="inline" method="post" action="/system/structures/{{ u.id }}/retry"><input type="hidden" name="csrf" value="{{ csrf }}"><button class="small subtle">Try again</button></form>
-          {% if u.kind != 'stopped' %}<form class="inline" method="post" action="/system/structures/{{ u.id }}/stop"><input type="hidden" name="csrf" value="{{ csrf }}"><button class="small subtle">Stop asking</button></form>{% endif %}
+          <form class="inline" method="post" action="/system/structures/{{ u.id }}/retry"><input type="hidden" name="csrf" value="{{ csrf }}"><button class="ore-chip">Try again</button></form>
+          {% if u.kind != 'stopped' %}<form class="inline" method="post" action="/system/structures/{{ u.id }}/stop"><input type="hidden" name="csrf" value="{{ csrf }}"><button class="ore-chip">Stop asking</button></form>{% endif %}
         </td></tr>
     {% endfor %}
     </tbody>
   </table>
-</div>
-</section>
+</details>
 {% endif %}
 
-<h2 data-tip="Rate limits: one token bucket per route group and character (per server IP for public routes). A new answer costs 2, unchanged (304) 1, an error 5. Tokens come back after the window. The app slows down at 10% left; 100 errors a minute from one IP gets it blocked.">ESI</h2>
+<h2 data-tip="Per character and route group · CCP blocks at 100 errors">ESI</h2>
 {% macro lim_bar(pct, peak=0) -%}
   <span class="lim-bar {{ 'hot' if pct >= 75 else ('warm' if pct >= 40 else '') }}">
     <span class="lim-fill" style="width: {{ pct | round(1) }}%"></span>
     {% if peak and peak > pct %}<span class="lim-peak" style="left: {{ peak | round(1) }}%"></span>{% endif %}
   </span>
 {%- endmacro %}
+{% if not esi_limits.groups and not esi_usage.rows %}
+<div class="ore-panel"><span class="ore-empty">No ESI calls since the app started</span></div>
+{% else %}
 <div class="sys-esi">
-<div class="card esi-col">
+<div class="ore-panel esi-col">
   <div class="esi-hd"><span>Rate limits</span><span></span><span class="num">used / max</span></div>
-  <div class="esi-row" data-tip="Errors in the last minute, all routes, from this server's IP. CCP blocks at 100.">
+  <div class="esi-row" data-tip="All routes, this server · CCP blocks at 100">
     <span class="lim-name"><i class="esi-chev"></i>Errors, last minute</span>
     {{ lim_bar(esi_limits.errors_pct) }}
     <span class="lim-num">{{ esi_limits.errors_min }} / 100</span>
@@ -146,57 +124,54 @@
     {% endfor %}
   </details>
   {% else %}
-  <div class="esi-row"><span class="lim-name muted">No limited calls yet</span></div>
+  <div class="esi-row"><span class="lim-name dim">No limited calls yet</span></div>
   {% endfor %}
 </div>
-<div class="card esi-col">
+<div class="ore-panel esi-col">
   <div class="esi-hd"><span>Calls, last hour</span><span></span><span class="num">calls</span></div>
   {% set top_n = (esi_usage.rows | map(attribute='total') | max) if esi_usage.rows else 1 %}
   {% for r in esi_usage.rows %}
     <div class="esi-row" data-tip="{{ r.total }} calls · {{ r.cached or 0 }} unchanged (304) · {{ r.error or 0 }} errors">
       <span class="lim-name">{{ r.family }}</span>
       <span class="feed-bar"><span style="width: {{ (100 * r.total / top_n) | round(1) }}%"><i style="width: {{ (100 * (r.cached or 0) / r.total) | round(1) if r.total else 0 }}%"></i></span></span>
-      <span class="lim-num">{{ r.total }}{% if r.error %} <b class="bad-text">{{ r.error }} err</b>{% endif %}</span>
+      <span class="lim-num">{{ r.total }}{% if r.error %} <b class="neg">{{ r.error }} err</b>{% endif %}</span>
     </div>
-  {% else %}<div class="esi-row"><span class="lim-name muted">No ESI calls since the app started.</span></div>{% endfor %}
+  {% else %}<div class="esi-row"><span class="lim-name dim">No calls yet</span></div>{% endfor %}
 </div>
 </div>
+{% endif %}
 
 {% if esi_usage.failures %}
 {% set live = esi_usage.failures | rejectattr('downtime') | list %}{% set dt = esi_usage.failures | selectattr('downtime') | list %}
 {% macro fail_rows(rows) %}
     {% for f in rows %}
-      <tr><td class="nowrap">{{ f.at | dt }}<div class="muted">{{ f.at | delta }}{% if f.count > 1 %} · since {{ f.first.strftime('%H:%M') }}{% endif %}</div></td>
-        <td><span class="pill small bad">{{ f.status }}</span>{% if f.count > 1 %} <b class="small">×{{ f.count }}</b>{% endif %}</td>
-        <td>{{ f.family }}{% for p in f.paths %}<div class="mono muted">{{ f.method }} {{ p }}</div>{% endfor %}</td>
-        <td>{{ f.message or '–' }}{% if f.hint %}<div class="muted">{{ f.hint }}</div>{% endif %}</td></tr>
+      <tr><td class="nowrap">{{ f.at | dt }}<div class="dim">{{ f.at | delta }}{% if f.count > 1 %} · since {{ f.first.strftime('%H:%M') }}{% endif %}</div></td>
+        <td><i class="hv-pill hv-pill-cap">{{ f.status }}</i>{% if f.count > 1 %} <b>×{{ f.count }}</b>{% endif %}</td>
+        <td>{{ f.family }}{% for p in f.paths %}<div class="dim">{{ f.method }} {{ p }}</div>{% endfor %}</td>
+        <td>{{ f.message or '–' }}{% if f.hint %}<div class="dim">{{ f.hint }}</div>{% endif %}</td></tr>
     {% endfor %}
 {% endmacro %}
-<div class="card esi-fails">
-  <div class="label small muted">Recent ESI errors{% if not live %} <span class="pill small ok">none outside daily downtime</span>{% endif %}</div>
+<div class="ore-panel esi-fails">
+  <h2>Recent ESI errors{% if not live %} <i class="hv-pill hv-pill-ok">none outside downtime</i>{% endif %}</h2>
   {% if live %}
-  <table class="compact small sortable" data-sort-key="system-0">
+  <table class="ore-t sortable" data-sort-key="system-0">
     <thead><tr><th data-sort="text">When</th><th data-sort="text">Status</th><th data-sort="text">Feed / request</th><th data-sort="text">ESI said</th></tr></thead>
     {{ fail_rows(live) }}
   </table>
   {% endif %}
   {% if dt %}
-  <details class="esi-dt"><summary class="small muted">Around daily downtime (11:00 EVE): {{ dt | sum(attribute='count') }} error{{ 's' if dt | sum(attribute='count') != 1 }}, expected</summary>
-  <table class="compact small" data-nosort>
+  <details class="esi-dt"><summary class="dim">Around daily downtime (11:00 EVE): {{ dt | sum(attribute='count') }} error{{ 's' if dt | sum(attribute='count') != 1 }}, expected</summary>
+  <table class="ore-t" data-nosort>
     {{ fail_rows(dt) }}
   </table></details>
   {% endif %}
 </div>
 {% endif %}
 
-<section class="fold" data-fold="sys-config" id="config" style="margin-top:16px">
-<button type="button" class="fold-head">
-  <svg class="fold-chev" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 6l6 6-6 6"/></svg>
-  <span class="fold-title">Configuration</span>
-  <span class="small muted">.env</span>
-</button>
-<div class="fold-body">
-  <dl class="kv small">
+<details class="ore-drawer ore-panel" data-fold="sys-config" id="config">
+<summary>Configuration
+  <span class="dim">.env</span></summary>
+  <dl class="ore-pop-dl sys-kv">
     <dt>Base URL</dt><dd class="mono">{{ settings.base_url }}</dd>
     <dt>SSO callback</dt><dd class="mono">{{ settings.sso_callback_url }}</dd>
     <dt>Config dir</dt><dd class="mono">{{ settings.config_dir }}</dd>
@@ -204,8 +179,7 @@
     <dt>Contract poll</dt><dd>every {{ settings.contract_poll_seconds }}s</dd>
     <dt>ESI lookups</dt><dd>{{ settings.max_location_lookups_per_sync }} location lookups/sync</dd>
   </dl>
-</div>
-</section>
+</details>
 
 <script src="/static/tables.js?v={{ ASSET_V }}"></script>
 <script src="/static/pager.js?v={{ ASSET_V }}"></script>
@@ -239,12 +213,6 @@
   history.replaceState(null, '', '/system');
   tick();
 })();
-</script>
-<script nonce="{{ csp_nonce() }}">
-// Tile links that open a fold further down.
-document.querySelectorAll('[data-open-fold]').forEach(a => a.addEventListener('click', () => {
-  const f = document.getElementById(a.dataset.openFold); if (f) f.classList.add('open');
-}));
 </script>
 <script nonce="{{ csp_nonce() }}">
 // The tiles follow what changes (Discord connecting, updater check-ins, version checks, backups)

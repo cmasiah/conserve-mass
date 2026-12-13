@@ -63,7 +63,7 @@ def test_system_page_rollback_list_and_folded_notifications():
                        syncs=[], backups=[], bot_ready=True, bot_configured=True, now=now,
                        esi_usage=usage.summary(), esi_expected=[],
                        esi_limits=usage.limits(), char_names={7: "Pilot Seven"})
-        btn = re.search(r'<button class="small"([^>]*)>Roll back to this</button>', html)
+        btn = re.search(r'<button class="ore-chip"([^>]*)>Roll back to this</button>', html)
         assert btn and (("disabled" in btn.group(1)) == disabled)
         assert 'value="sha-' + "a" * 40 + '"' in html
     # Rate-limit bars: the group, the busiest character and its share of the bucket.

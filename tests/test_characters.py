@@ -163,14 +163,14 @@ def test_characters_page_has_toggles_poller_help_and_remove_last(client):
     assert "</i>Slots</button>" not in html
     for label in ("Skills", "Industry", "Assets"):
         assert f"</i>{label}</button>" in html
-    assert "Contract poller" in html and "reads the home corp's courier contracts" in html
-    assert "Member" in html and "Director+" in html and "profile=personal" in html
+    assert "Contract poller" in html and "Reads the home corp's courier contracts" in html
+    assert "Member" in html and "Director+" in html and 'name="profile" value="personal"' in html
     assert "Add characters" in html and "Contracts only" not in html
     # Remove is in the last column of the row.
     row = html[html.index(f'id="c{CHARS[1]}"'):]
     row = row[:row.index("</tr>")]
     assert row.rindex("<td") == row.index('<td class="col-remove">')
-    assert 'class="remove-x"' in row and "purges all its data" in row
+    assert 'class="remove-x"' in row and "purges everything synced for it" in row      # said in the confirm
 
 
 def test_toggle_endpoint_flips_and_redirects_to_the_row(client, seeded):
@@ -397,7 +397,10 @@ def test_missing_optional_scopes_light_up_the_scope_count(client, seeded):
     html = client.get("/characters").text
     row = html[html.index(f'id="c{CHARS[1]}"'):]
     row = row[:row.index("</tr>")]
-    assert "scopes-short" in row and "esi-planets.manage_planets.v1" in row and "Re-link to add" in row
+    # One amber pill, "Relink · granted/total", that opens the character card on its Scopes tab
+    assert "hv-pill-front" in row and "Relink · " in row and f'data-open-card="{CHARS[1]}"' in row
+    card = client.get(f"/characters/{CHARS[1]}/card").text
+    assert "esi-planets.manage_planets.v1" in card
 
 
 def test_remove_purges_everything_synced_for_the_character(client, seeded):
@@ -485,9 +488,9 @@ def test_recent_notifications_live_on_the_notifications_page_with_readable_detai
                             url="https://host.example/contracts?view=inbox"))
     seeded.commit()
     page = client.get("/settings/notifications").text
-    assert "Recent notifications" in page and page.index("Recent notifications") > page.index("Save preferences")
+    assert "Recent notifications" in page and page.index("Recent notifications") > page.index('id="notify-form"')
     assert "<strong>From:</strong> Pilot &lt;b&gt;X&lt;/b&gt;<br>" in page and "3× Tritanium" in page
-    assert 'href="/contracts?view=inbox"' in page and '<section class="fold panel-box">' in page
+    assert 'href="/contracts?view=inbox"' in page and '<details class="ore-drawer ore-panel nt-recent">' in page
     assert "Recent notifications" not in client.get("/system").text
 
 

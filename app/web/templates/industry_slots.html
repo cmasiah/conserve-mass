@@ -1,7 +1,7 @@
 {% extends "base.html" %}
 {% from "partials/sync.html" import sync_now %}
 {% block title %}Slots · {{ APP_NAME }}{% endblock %}
-{% block head %}<link rel="stylesheet" href="/static/hud.css?v={{ ASSET_V }}"><link rel="stylesheet" href="/static/css/ore-industry.css?v={{ ASSET_V }}">{% endblock %}
+{% block head %}<link rel="stylesheet" href="/static/css/ore.css?v={{ ASSET_V }}"><link rel="stylesheet" href="/static/hud.css?v={{ ASSET_V }}"><link rel="stylesheet" href="/static/css/ore-industry.css?v={{ ASSET_V }}">{% endblock %}
 {% macro pips(level, queued=0) -%}
   <span class="pips" aria-label="level {{ level }}{{ ', training to ' ~ queued if queued > level }}">{% for i in range(5) %}<i class="{{ 'on' if i < level else ('q' if i < queued) }}"></i>{% endfor %}</span>
 {%- endmacro %}
@@ -37,10 +37,12 @@
   {%- endif -%}
 {%- endmacro %}
 {% block content %}
-<div class="hud flat ore" id="live">
-<div class="toolbar">
-  <h1 style="margin:0">Slots</h1>
-  <span class="spacer"></span>
+{#- ORE frame (heading, KPIs) like every ORE page; the filters, slot cells and their hovers keep
+    the Slots look (hud.css + ore-industry.css), on purpose. -#}
+<div class="ore-hud hud flat ore" id="live">
+<header class="ore-head">
+  <h1>Slots</h1><span class="ore-sub">free slots · skills · remote reach</span>
+  <span class="ore-r">
   {% if missing %}
   <span class="tip" tabindex="0">
     <a class="pill warn" href="/characters/onboard/start?profile=personal">{{ missing | length }} need{{ 's' if missing | length == 1 }} login</a>
@@ -51,21 +53,21 @@
   </span>
   {% endif %}
   {{ sync_now(sync_feeds, "/industry/sync-now", csrf, now, back="/industry/slots", only=["Industry jobs", "Skills & queues"]) }}
-</div>
+  </span>
+</header>
 
-<div class="grid cmd">
-  <div class="card stat"><div class="label">Characters tracked</div>
-    <div class="value">{{ tracked }}</div>
-    <div class="small muted">{{ synced }} with skills synced · {{ capital_builders }} capital builder{{ 's' if capital_builders != 1 }}</div></div>
+<div class="ore-kpis">
+  <div class="ore-kpi"><span class="k-l">Characters</span><span class="k-v">{{ tracked }}</span>
+    <span class="k-m">{{ synced }} synced · {{ capital_builders }} cap builder{{ 's' if capital_builders != 1 }}</span></div>
   {% for c in cats %}{% set t = totals[c] %}
-  <a class="card stat link" href="?sort={{ c }}" data-live><div class="label">{{ labels[c] }} free</div>
-    <div class="value">{{ t.free }}<span class="small muted"> / {{ t.cap }}</span></div>
-    <div class="meter {{ 'full' if t.cap and t.used >= t.cap }}" style="margin-top:6px"><span style="width: {{ ((t.used / t.cap * 100) if t.cap else 0) | round(0) }}%"></span></div>
-    <div class="small muted">{{ t.used }} in use</div></a>
+  <a class="ore-kpi slot-kpi cat-{{ c }}" href="?sort={{ c }}" data-live><span class="k-l">{{ labels[c] }} free</span>
+    <span class="k-v">{{ t.free }}<span class="dim"> / {{ t.cap }}</span></span>
+    <span class="meter {{ 'full' if t.cap and t.used >= t.cap }}"><span style="width: {{ ((t.used / t.cap * 100) if t.cap else 0) | round(0) }}%"></span></span>
+    <span class="k-m">{{ t.used }} in use</span></a>
   {% endfor %}
 </div>
 
-<div class="toolbar" style="margin-top:16px">
+<div class="toolbar slot-bar">
   {%- set ds = 'desc' if desc else 'asc' -%}
   {#- Clicking the active filter again clears it. -#}
   {%- macro flt(key) -%}?sort={{ sort }}&dir={{ ds }}{{ '&only=' ~ key if only != key }}{%- endmacro %}

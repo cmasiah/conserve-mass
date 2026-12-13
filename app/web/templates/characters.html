@@ -1,26 +1,20 @@
 {% extends "base.html" %}
 {% from "partials/sync.html" import sync_now %}
 {% block title %}Characters · {{ APP_NAME }}{% endblock %}
-{% block head %}<link rel="stylesheet" href="/static/characters.css?v={{ ASSET_V }}"><link rel="stylesheet" href="/static/hud.css?v={{ ASSET_V }}">{% endblock %}
-{% macro info(title, left=False) -%}
-  <span class="tip info-tip" tabindex="0"><span class="info-dot" aria-label="What's this?">i</span>
-    <span class="tip-body tip-text {{ 'tip-left' if left }}">{% if title %}<span class="tip-head">{{ title }}</span>{% endif %}{{ caller() }}</span></span>
-{%- endmacro %}
+{% block head %}<link rel="stylesheet" href="/static/css/ore.css?v={{ ASSET_V }}"><link rel="stylesheet" href="/static/hud.css?v={{ ASSET_V }}"><link rel="stylesheet" href="/static/css/ore-industry.css?v={{ ASSET_V }}"><link rel="stylesheet" href="/static/characters.css?v={{ ASSET_V }}">{% endblock %}
 {% block content %}
-<div class="hud">
-<div class="toolbar">
-  <h1 style="margin:0">Characters</h1>
-  <span class="spacer"></span>
-  <span class="small muted">{{ chars | length }} linked</span>
-  {{ sync_now(sync_feeds, "/industry/sync-now", csrf, now, back="/characters" ~ ("?tab=" ~ tab if tab != "list" else "") ~ "#chars", only=["Skills & queues"]) }}
-</div>
+{#- ORE frame and colours; the tables, tabs, tips and switches keep their pieces (hud.css),
+    re-skinned ORE by ore-industry.css (.hud.ore). -#}
+<div class="ore-hud hud ore">
+<header class="ore-head">
+  <h1>Characters</h1><span class="ore-sub">{{ chars | length }} linked · corps · skills · implants</span>
+  <span class="ore-r">
+    <button type="button" class="ore-preset small hv-go" id="eve-login" aria-expanded="false" aria-controls="add-choices">Add characters</button>
+    {{ sync_now(sync_feeds, "/industry/sync-now", csrf, now, back="/characters" ~ ("?tab=" ~ tab if tab != "list" else "") ~ "#chars", only=["Skills & queues"]) }}
+  </span>
+</header>
 
 <section class="add-panel" id="add-chars">
-  <div class="add-bar">
-    <strong class="add-title">Add characters</strong>
-    <button type="button" class="eve-login" id="eve-login" aria-expanded="false" aria-controls="add-choices">
-      <span class="eve-mark">EVE</span><span class="eve-text">LOG IN with <b>EVE Online</b></span></button>
-  </div>
   <div class="add-choices" id="add-choices" hidden>
     {% for c in catalog %}
     <form method="get" action="/auth/login" class="role-box">
@@ -60,7 +54,7 @@
 </script>
 
 <section class="panel-box">
-<h2 id="corps">Corporations {% call info("") %}<span class="tip-para">On: corp jobs, blueprints and hangars sync via a Director+. Off: nothing is pulled and old data is deleted.</span>{% endcall %}</h2>
+<h2 id="corps" data-tip="Corp data syncs through a Director+">Corporations</h2>
 <table class="corps-table" data-nosort>
   <thead><tr><th>Corporation</th><th>Linked characters</th><th>Corp data</th><th>Orchard copy jobs</th><th>Courier contracts</th></tr></thead>
   <tbody>
@@ -78,14 +72,14 @@
           <input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="on" value="{{ '0' if c.is_tracked else '1' }}">
           <button class="tgl {{ 'on' if c.is_tracked else 'off' }}" role="switch" aria-checked="{{ 'true' if c.is_tracked else 'false' }}"><i></i>{{ 'Syncing' if c.is_tracked else 'Off' }}</button>
         </form>
-        {% if c.is_tracked and not directors %}<div class="small warn-text">No Director+ character here, so there's nothing to read it with.</div>{% endif %}
+        {% if c.is_tracked and not directors %}<i class="hv-pill hv-pill-cap" data-tip="Link a Director+ of this corp">No Director+</i>{% endif %}
       </td>
       <td>{% if c.corporation_id == orchard_corp_id or c.copy_jobs %}
         <form method="post" action="/corporations/{{ c.corporation_id }}/copy-jobs">
           <input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="on" value="{{ '0' if c.copy_jobs else '1' }}">
-          <button class="tgl {{ 'on' if c.copy_jobs else 'off' }}" role="switch" aria-checked="{{ 'true' if c.copy_jobs else 'false' }}" data-tip="Reads only this corp's copying jobs, for the Cherry Orchard tiles. They never appear in Jobs."><i></i>{{ 'Reading' if c.copy_jobs else 'Off' }}</button>
+          <button class="tgl {{ 'on' if c.copy_jobs else 'off' }}" role="switch" aria-checked="{{ 'true' if c.copy_jobs else 'false' }}" data-tip="Copy jobs for the Cherry Orchard tiles only"><i></i>{{ 'Reading' if c.copy_jobs else 'Off' }}</button>
         </form>
-        {% if c.copy_jobs and not c.is_tracked and not directors %}<div class="small warn-text">No Director+ character here, so there's nothing to read it with.</div>{% endif %}
+        {% if c.copy_jobs and not c.is_tracked and not directors %}<i class="hv-pill hv-pill-cap" data-tip="Link a Director+ of this corp">No Director+</i>{% endif %}
         {% else %}<span class="muted">—</span>{% endif %}</td>
       <td class="small">{% if c.is_home %}Polled{% set p = (members | selectattr('character_id', 'equalto', c.sync_character_id) | list) %}{% if p %} by {{ p[0].name }}{% endif %}
         {% else %}<span class="muted">—</span>{% endif %}</td>
@@ -125,11 +119,9 @@
   <thead><tr>
     <th data-sort="text">Character</th>
     <th data-sort="text">Corp</th>
-    <th data-sort="text">Role {% call info("") %}<span class="tip-para"><strong>Member</strong> own data only · <strong>Director+</strong> also its corp's data</span>{% endcall %}</th>
-    <th data-sort="text">Tracking {% call info("") %}
-        {% for t in toggles %}<span class="tip-para"><strong>{{ t.label }}</strong> · {{ t.help }}</span>{% endfor %}
-      {% endcall %}</th>
-    <th data-sort="text">Contract poller {% call info("", left=True) %}<span class="tip-para">The token that reads the home corp's courier contracts. Switch it if that token breaks.</span>{% endcall %}</th>
+    <th data-sort="text" data-tip="Director+ also reads its corp">Role</th>
+    <th data-sort="text">Tracking</th>
+    <th data-sort="text" data-tip="Reads the home corp's courier contracts">Contract poller</th>
     <th class="col-remove"></th>
   </tr></thead>
   <tbody>
@@ -151,34 +143,21 @@
           {% endfor %}
         </div>
         {% if ch.account_id == my_account and ch.character_id != main_id %}<form method="post" action="/characters/{{ ch.character_id }}/main" class="inline"><input type="hidden" name="csrf" value="{{ csrf }}"><button class="small" data-tip="Your builds and tasks stay with your account">Make main</button></form>{% endif %}
-        {% if not t %}<span class="pill bad">no token</span>
-        {% elif not t.is_valid %}<span class="pill bad" data-tip="{{ t.last_error }}">re-link needed</span>
-        {% elif is_dir and not corp_scopes <= has %}<a class="pill warn" href="/auth/login?profile=industry" data-tip="Director+ needs the corp scopes: link this character again with Director+">re-link as Director+</a>{% endif %}
-        {% if t and t.is_valid and miss %}
-          <span class="tip" tabindex="0"><span class="pill warn">needs re-link</span>
-            <span class="tip-body tip-text"><span class="tip-head">Missing {{ miss | length }} scope{{ 's' if miss | length != 1 }}</span>
-              <span class="tip-para">Re-link as Member, or switch those off.</span>
-              {% for s in miss %}<span class="mono">{{ s }}</span>{% endfor %}</span></span>
-        {% endif %}
-        {% if t %}{% set opt = optional[ch.character_id] %}{% set ss = scope_sum[ch.character_id] %}{% set nmiss = (opt | length) or (ss.missing | length) %}
-          <details class="scopes"><summary class="scope-count {{ 'scopes-short' if nmiss else 'scopes-full' }}">{% if opt %}<span class="tip scope-tip" tabindex="0"><span class="scope-dot"></span><span><b class="sc-have">{{ ss.granted | length }}</b><span class="sc-of">/{{ ss.total }}</span> scopes</span>
-            <span class="tip-body tip-text"><span class="tip-head">{{ opt | length }} scope{{ 's' if opt | length != 1 }} not granted</span>
-              {% for sc, what in opt %}<span class="tip-para"><span class="mono scope-miss">{{ sc }}</span><br><span class="muted">{{ what }}</span></span>{% endfor %}
-              <span class="tip-para">Re-link{% if ch.link_role == 'director' %} as Director+{% endif %} to add them.</span>
-            </span></span>{% else %}<b class="sc-have">{{ ss.granted | length }}</b><span class="sc-of">/{{ ss.total }}</span> scopes{% endif %}{% if ss.extra %} <span class="pill small ok">+{{ ss.extra | length }} extra</span>{% endif %}</summary>
-          {% if opt or ss.missing %}<a class="small relink-link" href="/auth/login?profile={{ 'industry' if ch.link_role == 'director' else 'personal' }}&add={{ ss.missing | map(attribute=0) | join(',') | urlencode }}" data-tip="Opens the EVE login asking for every permission, including the missing ones">Re-link to add {{ nmiss }} scope{{ 's' if nmiss != 1 }}</a>{% endif %}
-          {% for sc, _w in ss.missing %}<div class="mono scope-miss" data-tip="Not granted: {{ _w }}">✕ {{ sc }}</div>{% endfor %}
-          {% for sc, _w in ss.granted %}<div class="mono scope-ok" data-tip="{{ _w }}">✓ {{ sc }}</div>{% endfor %}
-          {% for sc, _w in ss.extra %}<div class="mono scope-ok" data-tip="{{ _w }}">✓ {{ sc }} <span class="muted">· {{ _w }}</span></div>{% endfor %}</details>{% endif %}
+        {%- set ss = scope_sum[ch.character_id] if t else None %}
+        {%- set short = t and t.is_valid and (miss or optional[ch.character_id] or ss.missing or (is_dir and not corp_scopes <= has)) %}
+        {% if not t %}<i class="hv-pill hv-pill-cap">no token</i>
+        {% elif not t.is_valid %}<a class="hv-pill hv-pill-cap" href="/auth/login?profile={{ 'industry' if is_dir else 'personal' }}" data-tip="{{ t.last_error or 'Login expired' }}">Relink</a>
+        {% else %}<button type="button" class="hv-pill {{ 'hv-pill-front' if short else 'hv-pill-ok' }}" data-open-card="{{ ch.character_id }}"
+            data-tip="{{ 'Missing scopes: see and relink' if short else 'All scopes granted' }}">{{ 'Relink · ' if short }}{{ ss.granted | length }}/{{ ss.total }}{% if ss.extra %} +{{ ss.extra | length }}{% endif %}</button>{% endif %}
       </td>
       <td>
-        <div class="tgl-row">
+        <div class="tgl-row tgl-inline">
         {% for tg in toggles %}{% set on = tracking[ch.character_id][tg.key] %}
           <form method="post" action="/characters/{{ ch.character_id }}/track" class="trk-form">
             <input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="what" value="{{ tg.key }}">
             <input type="hidden" name="on" value="{{ '0' if on else '1' }}">
             <button class="tgl {{ 'on' if on else 'off' }}" role="switch" aria-checked="{{ 'true' if on else 'false' }}"
-                    data-tip="{{ tg.label }} {{ 'on' if on else 'off' }} · {{ tg.help }}"><i></i>{{ tg.label }}</button>
+                    data-tip="{{ tg.help }}"><i></i>{{ tg.label }}</button>
           </form>
         {% endfor %}
         </div>
@@ -189,7 +168,7 @@
           <form class="inline" method="post" action="/characters/{{ ch.character_id }}/sync">
             <input type="hidden" name="csrf" value="{{ csrf }}">
             <button class="small" data-tip="Read corp contracts with {{ ch.name }}'s token instead">Make poller</button></form>
-        {% else %}<span class="muted small" data-tip="{{ 'Not in Conserve Mass' if not in_corp else 'Needs a Director+ or Contracts-only link' }}">—</span>{% endif %}
+        {% else %}<span class="muted small" data-tip="{{ 'Not in the home corp' if not in_corp else 'Needs a Director+ link' }}">—</span>{% endif %}
       </td>
       <td class="col-remove">
         {% if ch.character_id != user.character_id %}
@@ -198,8 +177,8 @@
           <form class="inline" method="post" action="/characters/{{ ch.character_id }}/delete"
                 data-ask="Remove {{ ch.name }}?&#10;&#10;This deletes its ESI token and purges everything synced for it: skills, queue, implants, jobs, blueprints, assets, wallet, market orders and planets.{{ ' It is the contract poller, so contract syncing stops until you make another character the poller.' if corp and corp.sync_character_id == ch.character_id }}&#10;&#10;You can link it again later."
                >
-            <input type="hidden" name="csrf" value="{{ csrf }}"><button class="remove-x" aria-label="Remove {{ ch.name }}" data-tip="Remove {{ ch.name }}: deletes the character and purges all its data (skills, implants, jobs, blueprints, assets, wallet, orders, planets)">✕</button></form>
-        {% else %}<span class="small muted" data-tip="You can't remove the character you're logged in as">you</span>{% endif %}
+            <input type="hidden" name="csrf" value="{{ csrf }}"><button class="remove-x" aria-label="Remove {{ ch.name }}" data-tip="Remove {{ ch.name }}">✕</button></form>
+        {% else %}<span class="small muted" data-tip="You're logged in as this one">you</span>{% endif %}
       </td>
     </tr>
   {% endfor %}
@@ -228,7 +207,7 @@
       <td data-v="{{ ch.name }}" class="who-cell"><div class="who"><img src="/img/characters/{{ ch.character_id }}/portrait?size=32" width="24" height="24" style="border-radius:50%;vertical-align:middle" alt="" class="{{ 'accel-glow' if accel.get(ch.character_id) }}">
         <div class="who-txt"><span class="who-name" data-tip="{{ ch.name }}">{{ ch.name }}</span>{{ badges(ch, ('<span class="pill small set-pill" data-tip="All five attribute implants at +5">+5 set</span>' | safe) if r.full_set else '') }}</div></div></td>
       <td class="small" data-v="{{ r.sort_key }}">
-        {% if not r.has_implants_scope %}<a class="pill warn" href="/auth/login?profile={{ 'industry' if ch.link_role == 'director' else 'personal' }}&clones=1" data-tip="Link this character again to grant the implants scope (tick the scopes on your EVE app first, see above)">re-link to see implants</a>
+        {% if not r.has_implants_scope %}<a class="pill warn" href="/auth/login?profile={{ 'industry' if ch.link_role == 'director' else 'personal' }}&clones=1" data-tip="Relink to grant the implants scope">re-link to see implants</a>
         {% elif not ch.track_skills %}<span class="muted">Skills tracking is off</span>
         {% elif r.implants %}<div class="imp-line"><span class="imp-n"><strong>{{ r.implants | length }}</strong><span class="muted">/10</span></span>
           {% if r.attr_implants %}<span class="imp-attrs {{ 'imp-attrs-set' if r.full_set }} {{ 'imp-attrs-gap' if r.missing_one }}" data-tip="{{ r.attr_implants | map(attribute='full') | join('\n') }}">{% for i in r.attr_implants %}<span class="ia"><b>{{ i.attr }}</b>+{{ i.bonus }}</span>{% endfor %}{% if r.missing_one %}<span class="ia-gap" data-tip="Missing +{{ r.missing_one.grade }} {{ r.missing_one.name }} · slot {{ r.missing_one.slot }}"><b>{{ r.missing_one.attr }}</b>?</span>{% endif %}</span>{% endif %}
@@ -308,12 +287,12 @@
 {% if tab == 'queues' %}
 <table class="chars-table char-info sortable" data-sort-key="chars-{{ tab }}">
   <thead><tr><th data-sort="text">Character</th><th data-sort="text">Training now</th><th data-sort="num" data-default="asc">Finishes</th><th data-sort="num">Queue</th><th data-sort="num" data-default="asc">Queue ends</th>
-    <th data-sort="num">Alert {% call info("", left=True) %}<span class="tip-para">Flag an empty or paused queue here and on Home.</span>{% endcall %}</th></tr></thead>
+    <th data-sort="num" data-tip="Flag an empty or paused queue here and on Home">Alert</th></tr></thead>
   <tbody>
   {% for ch in shown %}{% set q = queues[ch.character_id] %}
     <tr id="q{{ ch.character_id }}" data-card="{{ ch.character_id }}" class="char-row {{ 'quiet' if not ch.queue_alerts }}" {% if not ch.queue_alerts %}data-pin="bottom"{% endif %}>
       {{ who(ch) }}
-      {% if q.state == 'empty' %}<td colspan="4" data-v=""><span class="pill qpill small {{ 'bad' if ch.queue_alerts }}" data-lvl="bad"{% if ch.queue_alerts %} data-tip="Queue a skill, or turn Alert off. Another character training on the account? It needs Multiple Character Training."{% endif %}>Queue empty</span></td>
+      {% if q.state == 'empty' %}<td colspan="4" data-v=""><span class="pill qpill small {{ 'bad' if ch.queue_alerts }}" data-lvl="bad"{% if ch.queue_alerts %} data-tip="Queue a skill, or turn Alert off"{% endif %}>Queue empty</span></td>
       {% else %}
       <td data-v="{{ q.current.name }}">{{ q.current.name }} {{ ROMAN.get(q.current.level, q.current.level) }}
         {% set sp = q.speed %}{% if sp and sp.rate %}{% set low = sp.known and sp.vs_neutral < -0.02 %}
@@ -334,7 +313,7 @@
             {% else %}<span class="tip-para">{{ '{:,.0f}'.format(sp.rate) }} SP/h from the queue's timing. What this skill trains on is looked up on the next skill sync; then it's compared with an even map and the best remap.</span>{% endif %}
           </span></span>{% endif %}
         {% if q.pct is not none %}<div class="meter queue-meter {{ 'meter-soon' if q.soon }}"><span style="width:{{ (q.pct * 100) | round(1) }}%"></span></div>{% endif %}</td>
-      <td class="small" data-v="{{ q.current.finish.timestamp() if q.current.finish else 9e12 }}">{% if q.paused %}<span class="pill qpill small {{ 'warn' if ch.queue_alerts }}" data-lvl="warn" data-tip="Paused: the queue stopped. Often another character on the same account took the training slot; Multiple Character Training lets both train.">Paused</span>
+      <td class="small" data-v="{{ q.current.finish.timestamp() if q.current.finish else 9e12 }}">{% if q.paused %}<span class="pill qpill small {{ 'warn' if ch.queue_alerts }}" data-lvl="warn" data-tip="Another character on the account may hold the training slot">Paused</span>
         {% else %}<span class="fin {{ 'fin-soon' if q.soon }}" style="--p: {{ ((q.pct or 0) * 100) | round(1) }}%" data-tip="{{ ((q.pct or 0) * 100) | round(1) }}% of this level trained">{{ q.current.finish | delta }}</span><div class="muted">{{ q.current.finish | dt }}</div>{% endif %}</td>
       <td class="small" data-v="{{ q.entries | length }}">
         <span class="tip" tabindex="0"><span class="pill info small">{{ q.entries | length }} skill{{ 's' if q.entries | length != 1 }}</span>
@@ -342,14 +321,14 @@
             {% for e in q.entries %}<span class="tip-para">{{ e.name }} {{ ROMAN.get(e.level, e.level) }}{% if e.finish %} <span class="muted">· {{ e.finish | delta }}</span>{% endif %}</span>{% endfor %}
           </span></span></td>
       <td class="small" data-v="{{ q.ends.timestamp() if q.ends else 9e12 }}">{% if q.paused %}<span class="muted">paused</span>
-        {% elif q.ends %}<span class="{{ ('qheat qheat-' ~ q.heat.level) if q.heat and ch.queue_alerts else ('warn-text' if q.state == 'short') }}" {% if q.heat and ch.queue_alerts %}style="--qh: {{ q.heat.hue }}" data-tip="{{ '%.1f' | format(q.heat.days) }} days of training left ({{ q.heat.level }}: under {{ {'warn': 30, 'danger': 15, 'extreme': 5}[q.heat.level] }} days)"{% endif %}>{{ q.ends | delta }}</span><div class="muted">{{ q.ends | dt }}</div>
+        {% elif q.ends %}<span class="{{ ('qheat qheat-' ~ q.heat.level) if q.heat and ch.queue_alerts else ('warn-text' if q.state == 'short') }}" {% if q.heat and ch.queue_alerts %}style="--qh: {{ q.heat.hue }}" data-tip="{{ '%.1f' | format(q.heat.days) }} days left"{% endif %}>{{ q.ends | delta }}</span><div class="muted">{{ q.ends | dt }}</div>
         {% else %}<span class="muted">—</span>{% endif %}</td>
       {% endif %}
       <td data-v="{{ 1 if ch.queue_alerts else 0 }}">
         <form method="post" action="/characters/{{ ch.character_id }}/queue-alerts" class="inline qa-form">
           <input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="on" value="{{ '0' if ch.queue_alerts else '1' }}">
           <button class="tgl {{ 'on' if ch.queue_alerts else 'off' }}" role="switch" aria-checked="{{ 'true' if ch.queue_alerts else 'false' }}"
-            data-tip="{{ 'Stop warning when this queue is empty or paused' if ch.queue_alerts else 'Warn when this queue is empty or paused' }}"><i></i>{{ 'On' if ch.queue_alerts else 'Off' }}</button>
+            data-tip="{{ 'Stop' if ch.queue_alerts else 'Start' }} warning on an empty or paused queue"><i></i>{{ 'On' if ch.queue_alerts else 'Off' }}</button>
         </form></td>
     </tr>
   {% endfor %}
@@ -395,7 +374,7 @@
   const dlg = document.getElementById('char-card');
   const body = dlg.querySelector('.cc-body');
   let token = 0;
-  async function openCard(cid) {
+  async function openCard(cid, pane) {
     const mine = ++token;
     body.innerHTML = '<p class="muted cc-loading">Loading…</p>';
     if (!dlg.open) dlg.showModal();
@@ -403,12 +382,17 @@
       const r = await fetch('/characters/' + cid + '/card', { credentials: 'same-origin' });
       if (!r.ok) throw new Error(r.status);
       const html = await r.text();
-      if (mine === token) body.innerHTML = html;
+      if (mine === token) {
+        body.innerHTML = html;
+        const r = pane && body.querySelector('#cc-t' + pane + '-' + cid); if (r) r.checked = true;
+      }
     } catch (err) {
       if (mine === token) body.innerHTML = '<p class="muted">Couldn\'t load this character (' + err.message + ').</p>';
     }
   }
   host.addEventListener('click', e => {
+    const sc = e.target.closest('[data-open-card]');
+    if (sc) { openCard(sc.dataset.openCard, 2); return; }        // the role pill: straight to Scopes
     if (e.target.closest('a, button, input, select, textarea, label, form, .tip, summary')) return;
     const hit = e.target.closest('tr.char-row[data-card], td.char-open[data-card]');
     if (!hit || window.getSelection().toString()) return;

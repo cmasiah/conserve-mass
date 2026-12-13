@@ -471,6 +471,17 @@ def system_tiles(request: Request, db: Session = Depends(get_db)):
                                       headers={"Cache-Control": "no-store"})
 
 
+@router.get("/system/updater")
+def system_updater(request: Request):
+    """The host updater's setup steps and last output, for the pop-up on the System page."""
+    from app.web.templating import templates
+    upd = updater.status()
+    title = ("Last update output" if upd.installed else "Fix the host updater" if upd.last_seen
+             else "Set up one-click updates")
+    return templates.TemplateResponse(request, "partials/system_updater_pop.html", {"upd": upd, "title": title},
+                                      headers={"Cache-Control": "no-store"})
+
+
 @router.post("/system/check-updates")
 async def check_updates(request: Request, csrf: str = Form("")):
     require_csrf(request, csrf)
