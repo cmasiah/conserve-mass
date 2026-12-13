@@ -269,6 +269,7 @@
 .ore-hud .ch-member { display: flex; justify-content: space-between; align-items: center; gap: .6rem; padding: .2rem 0; }
 .ore-hud .ch-lbl { display: block; margin: .6rem 0 .25rem; color: var(--steel); font-size: .85rem; }
 .ore-hud .ch-req-l i { font-style: normal; color: var(--steel); font-size: .8rem; }
+.ore-hud .ch-req-n { display: inline-block; min-width: 2.4em; margin-right: .3rem; color: var(--ch-yellow); font-weight: 700; font-size: 1rem; text-align: right; font-variant-numeric: tabular-nums; }
 .ore-hud .ch-set input[name="orchard_corp"] { width: 100%; }
 
 /* ⊘ Unavailable on the Orchard, marked by hand: the button shows on hover (always when on) */

@@ -52,10 +52,13 @@ def _note_path(url: str) -> str:
     """Links in DMs are absolute; on the page, stay on this site."""
     from urllib.parse import urlsplit
     u = urlsplit(url or "")
-    return (u.path + (f"?{u.query}" if u.query else "")) or "/"
+    path = "/" + u.path.lstrip("/\\")          # "//host/x" would be a link to another site
+    return path + (f"?{u.query}" if u.query else "")
 
 
 templates.env.filters.update(note_text=_note_text, note_path=_note_path)
+from app.web.csp import nonce as _csp_nonce  # noqa: E402
+templates.env.globals["csp_nonce"] = _csp_nonce
 templates.env.filters.update(per_m3=lambda v: f"{v:,.0f}/m³" if v else "", isk=fmt_isk, m3=fmt_m3, dt=fmt_dt, delta=fmt_delta,
                              duration=fmt_duration, jobs=fmt_jobs)
 def _contracts_waiting() -> int:
@@ -72,12 +75,22 @@ def _contracts_waiting() -> int:
 _HULLS: dict = {"at": 0.0, "ids": [], "names": {}}
 
 
+def forget_hulls() -> None:
+    """Drop the cached hull list (tests: it must not outlive a test's database)."""
+    _HULLS.update(at=0.0, ids=[], names={})
+
+
 def _bg_section(path: str) -> str:
     """Which main page this address belongs to: the background hull changes only between these."""
     parts = [p for p in path.split("/") if p]
     if not parts:
         return "home"
     return "/".join(parts[:2]) if parts[0] in ("industry", "characters", "settings") and len(parts) > 1 else parts[0]
+
+
+# The hull classes drawn behind the pages.
+SCHEMATIC_GROUPS = ("Titan", "Supercarrier", "Carrier", "Force Auxiliary", "Dreadnought", "Lancer Dreadnought",
+                    "Capital Industrial Ship", "Jump Freighter", "Freighter", "Industrial Command Ship")
 
 
 def _bg_hulls() -> list[int]:
@@ -89,7 +102,6 @@ def _bg_hulls() -> list[int]:
             from sqlalchemy import select
             from app.db import session_scope
             from app.models.manufacturing import SdeGroup, SdeType
-            from app.web.routes.assets import SCHEMATIC_GROUPS
             with session_scope() as db:
                 groups = dict(db.execute(select(SdeGroup.group_id, SdeGroup.name)
                                          .where(SdeGroup.name.in_(SCHEMATIC_GROUPS))).all())

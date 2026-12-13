@@ -654,8 +654,9 @@ def test_inbox_dm_says_what_is_in_the_contract_and_cuts_long_lists(db, monkeypat
         {"record_id": 101 + i, "type_id": 35, "quantity": 10 + i, "is_included": True} for i in range(10)]
     _flush_inbox(db, monkeypatch, {1: stuff})
     n = db.scalars(select(Notification).where(Notification.kind == "inbox_contract")).one()
-    assert "**Note:** WTS minerals" in n.body and "1,000,000× Tritanium" in n.body
-    assert "more…" in n.body                                   # 11 stacks, 8 listed
+    assert "**Note:** WTS minerals" in n.body and "• **1,000,000×** Tritanium" in n.body
+    assert "• **145×** Pyerite" in n.body                     # 10 stacks of one type: one line
+    assert "2 item types" in n.body
     assert "**You pay:** 2.00M ISK" in n.body and "≈ 5.00M ISK at Jita sell" in n.body
     assert "**Expires:**" in n.body
 

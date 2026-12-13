@@ -470,14 +470,7 @@
   });
 
   async function copy(text, btn) {
-    try { await navigator.clipboard.writeText(text); }
-    catch (_) {
-      const ta = document.createElement('textarea');
-      ta.value = text; ta.style.position = 'fixed'; ta.style.opacity = '0';
-      document.body.appendChild(ta); ta.select();
-      try { document.execCommand('copy'); } catch (__) { /* nothing more to try */ }
-      ta.remove();
-    }
+    await window.cmassCopy(text);
     const old = btn.textContent; btn.textContent = 'Copied'; setTimeout(() => { btn.textContent = old; }, 1200);
   }
 

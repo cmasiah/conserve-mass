@@ -191,4 +191,3 @@ def test_the_fit_window_crosses_out_wrong_modules_and_says_what_to_fit(client, s
     page = client.get("/industry/ships/doctrines").text
     assert 'data-fit="900" data-fit-doctrine="t"' in page
     assert "/industry/schematics" not in client.get("/industry/ships").text.split("<main")[1]
-    assert 'href="/industry/schematics"' in client.get("/industry/assets").text

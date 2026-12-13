@@ -22,7 +22,7 @@ from app.utils import fmt_delta, fmt_isk, fmt_m3
 
 log = logging.getLogger(__name__)
 PENDING_KEY = "inbox:pending"
-MAX_LINES = 8          # items listed per contract before "more…"
+MAX_LINES = 12         # lines (one per item type) listed per offer before "more…"
 MAX_CONTRACTS = 4      # contracts described per message before "+N more"
 FETCH_PER_RUN = 20
 
@@ -37,38 +37,56 @@ def _units(n: int) -> str:
     return f"{n:,}"
 
 
-def _item_lines(items: list[ContractItem], names: dict[int, str],
-                worth: dict[int, float]) -> tuple[list[str], int]:
-    """Biggest value first, so the headline items are the ones you'd care about."""
-    ranked = sorted(items, key=lambda i: -(worth.get(i.type_id, 0) * i.quantity))
-    lines = []
-    for it in ranked[:MAX_LINES]:
-        name = names.get(it.type_id, f"Type {it.type_id}") + (" (copy)" if it.is_bpc else "")
-        lines.append(f"{_units(it.quantity)}× {name}")
-    more = len(ranked) - MAX_LINES
-    return lines, more
+def _grouped(items: list[ContractItem]) -> list[tuple[int, int]]:
+    """(type, units): ESI lists each blueprint as its own item, so 8 copies of one blueprint
+    are 8 rows. Here they are one line, "8×"."""
+    n: dict[int, int] = {}
+    for i in items:
+        n[i.type_id] = n.get(i.type_id, 0) + i.quantity
+    return list(n.items())
 
 
-def describe(c: Contract, names: dict[int, str], worth: dict[int, float]) -> str:
+def _is_blueprint(name: str) -> bool:
+    return name.endswith(" Blueprint")
+
+
+def _item_lines(label: str, items: list[ContractItem], names: dict[int, str],
+                worth: dict[int, float], fill=None) -> list[str]:
+    """DM lines for what a contract offers or wants: "• **8×** Name", the count first and bold.
+    Orchard blueprints come in the order you fill them in game (hulls, capital components,
+    FTLs, ... by name inside each; no headings); anything else biggest value first."""
+    rows = _grouped(items)
+    name = lambda t: names.get(t, f"Type {t}")   # noqa: E731
+    if fill is not None and any(t in fill.cat for t, _q in rows):
+        rows.sort(key=lambda r: fill.key(r[0], name(r[0])))
+    else:
+        rows.sort(key=lambda r: -(worth.get(r[0], 0) * r[1]))
+    out = [f"**{label}:**"] + [f"• **{_units(q)}×** {name(t)}" for t, q in rows[:MAX_LINES]]
+    if len(rows) > MAX_LINES:
+        out.append(f"… and {len(rows) - MAX_LINES} more")
+    return out
+
+
+def describe(c: Contract, names: dict[int, str], worth: dict[int, float], fill=None) -> str:
     out = [f"**From:** {c.from_name}"]
     if c.title:
         out.append(f"**Note:** {c.title}")
     offered = [i for i in c.items if i.is_included]
     wanted = [i for i in c.items if not i.is_included]
     for label, rows in (("Offers", offered), ("Wants", wanted)):
-        if not rows:
-            continue
-        lines, more = _item_lines(rows, names, worth)
-        text = ", ".join(lines) + (f", and {more} more…" if more > 0 else "")
-        out.append(f"**{label}:** {text}")
+        if rows:
+            out += _item_lines(label, rows, names, worth, fill)
     if c.items:
         units = sum(i.quantity for i in offered)
-        bits = [f"{len(offered)} item type{'s' if len(offered) != 1 else ''}"] if offered else []
-        if offered and units != len(offered):
+        kinds = len({i.type_id for i in offered})
+        bits = [f"{kinds} item type{'s' if kinds != 1 else ''}"] if offered else []
+        if offered and units != kinds:
             bits.append(f"{_units(units)} units")
         if c.volume_m3:
             bits.append(fmt_m3(c.volume_m3))
-        val = sum(worth.get(i.type_id, 0) * i.quantity for i in offered)
+        # Blueprints (originals or copies) trade by contract, not on the market: no value.
+        val = sum(worth.get(i.type_id, 0) * i.quantity for i in offered
+                  if not _is_blueprint(names.get(i.type_id, "")))
         if val:
             bits.append(f"≈ {fmt_isk(val)} ISK at Jita sell")
         if bits:
@@ -126,13 +144,19 @@ async def flush(corp_id: int, token: str) -> None:
         from app.services.assets import type_names
         names = type_names(db, all_types) if all_types else {}
         worth = prices.jita_sell(db, all_types) if all_types else {}
+        try:
+            from app.services.orchard import ItemOrder
+            fill = ItemOrder(db) if all_types else None
+        except Exception:  # noqa: BLE001 — the fill order is a nicety; value order still works
+            log.debug("No Orchard fill order for the inbox alert", exc_info=True)
+            fill = None
         by_issuer: dict[int, list[Contract]] = {}
         for c in sorted(contracts, key=lambda c: c.date_issued):
             by_issuer.setdefault(c.issuer_id, []).append(c)
         base = get_settings().base_url
         for issuer, group in by_issuer.items():
             shown = group[:MAX_CONTRACTS]
-            body = "\n\n".join(describe(c, names, worth) for c in shown)
+            body = "\n\n".join(describe(c, names, worth, fill) for c in shown)
             if len(group) > len(shown):
                 body += f"\n\n…and {len(group) - len(shown)} more from them."
             who = group[0].from_name

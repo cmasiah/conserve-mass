@@ -25,7 +25,7 @@
     <div class="or-hist-r">
       <span>{% if done %}<input type="checkbox" name="id" value="{{ o.id }}" class="or-pick" aria-label="Select order {{ o.id }}">{% endif %}</span>
       <span class="or-hist-id"><b>#{{ o.id }}</b><small>{{ o.created_at | dt }}</small></span>
-      <span class="or-hist-bp">{% for ln in o.lines %}<span>{{ ln.name }} <b>{{ ln.copies }} BPC · {{ '{:,}'.format(ln.runs) }} run{{ 's' if ln.runs != 1 }}</b>{% if ln.asked != ln.runs %} <small>asked {{ '{:,}'.format(ln.asked) }}</small>{% endif %}</span>{% endfor %}</span>
+      <span class="or-hist-bp">{% for ln in fill.lines(o.lines) %}<span><b class="or-n">{{ ln.copies }}×</b> {{ ln.name }} <small>{{ '{:,}'.format(ln.runs) }} run{{ 's' if ln.runs != 1 }}{% if ln.asked != ln.runs %} · asked {{ '{:,}'.format(ln.asked) }}{% endif %}</small></span>{% endfor %}</span>
       <span class="or-hist-to">{{ o.contract_to or o.name }}</span>
       <span class="or-hist-nt">{% if o.note %}<span>You: {{ o.note }}</span>{% endif %}{% if o.reply %}<span class="or-reply">Reply: {{ o.reply }}</span>{% endif %}</span>
       <span><i class="or-badge {{ B.get(o.status, '') }}">{{ o.status }}</i></span>
@@ -34,7 +34,7 @@
   {% else %}<p class="or-empty">{% if status %}No {{ status }} orders.{% else %}No orders yet.{% endif %} <a href="/">Browse the orchard.</a></p>{% endif %}
   </form>
 </main>
-<script>
+<script nonce="{{ csp_nonce() }}">
 (function () {
   var f = document.getElementById('or-hist'), all = document.getElementById('or-all'), btn = document.getElementById('or-hide');
   if (!f || !all) return;

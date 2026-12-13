@@ -92,8 +92,8 @@ An item in several stockpiles shows all together; open it to set each one">Min /
     <button class="primary">Save stock levels</button>
   </div>
   {% if sections %}<div class="fold-tools fold-tools-left">
-    <button type="button" class="small" onclick="cmassFoldAll(true, document.getElementById('materials'))">Expand all</button>
-    <button type="button" class="small" onclick="cmassFoldAll(false, document.getElementById('materials'))">Collapse all</button></div>{% endif %}
+    <button type="button" class="small" data-fold-all="1" data-fold-root="materials">Expand all</button>
+    <button type="button" class="small" data-fold-all="0" data-fold-root="materials">Collapse all</button></div>{% endif %}
   {% set top = totals.values() | max if totals else 0 %}
   {% for group, lines in sections.items() %}{% set gv = totals.get(group, 0) %}{% set share = (gv / grand) if grand else 0 %}
     <section class="fold open" data-fold="mat-{{ scope }}-{{ group | lower | replace(' ', '-') }}">
@@ -156,7 +156,7 @@ An item in several stockpiles shows all together; open it to set each one">Min /
 </form>
 </div>
 <script src="/static/tables.js?v={{ ASSET_V }}"></script>
-<script>
+<script nonce="{{ csp_nonce() }}">
 (() => {
   // Shopping list: show / hide the stock levels in place; the address keeps the choice.
   document.addEventListener('click', (e) => {

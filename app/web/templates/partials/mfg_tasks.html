@@ -2,7 +2,7 @@
 <section class="dock-pane" data-pane-id="tasks" hidden>
   <header class="dock-head"><div><span class="dock-kicker">Tasks</span>
     <div class="dock-title">{{ tasks_open | length }} to do{% if tasks_done %} <span class="muted small">· {{ tasks_done | length }} recently done</span>{% endif %}</div></div>
-    {% if tasks_open %}<form method="post" action="/industry/manufacturing/tasks-clear" class="inline auto" onsubmit="return confirm('Clear every open task?')"><input type="hidden" name="csrf" value="{{ csrf }}"><button class="small" title="Mark every open task as cleared">Clear all</button></form>{% endif %}
+    {% if tasks_open %}<form method="post" action="/industry/manufacturing/tasks-clear" class="inline auto" data-ask="Clear every open task?"><input type="hidden" name="csrf" value="{{ csrf }}"><button class="small" title="Mark every open task as cleared">Clear all</button></form>{% endif %}
     <button type="button" class="icon-btn dock-x" data-dock-close title="Close">✕</button></header>
   <div class="dock-scroll task-list">
   {% for t in tasks_open %}{% set items = task_items[t.id] %}

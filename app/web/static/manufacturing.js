@@ -19,10 +19,10 @@
     const runs = document.getElementById('add-runs');
     const hint = document.getElementById('add-hint');
     let timer = 0, items = [], active = -1, seq = 0;
-    const esc = s => s.replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+    const esc = s => window.cmassEsc(s);
     const draw = () => {
       list.innerHTML = items.map((it, i) => `<li role="option" data-i="${i}" class="${i === active ? 'on' : ''}">
-        <img src="/img/types/${it.type_id}/icon?size=32" width="20" height="20" alt="" onerror="this.style.visibility='hidden'">
+        <img src="/img/types/${it.type_id}/icon?size=32" width="20" height="20" alt="" data-img-broken="hide">
         <span>${esc(it.name)}</span><span class="small muted">${esc(it.group)}</span>
         ${it.t2 ? '<span class="pill small info">T2</span>' : ''}${it.capital ? '<span class="pill small warn">capital</span>' : ''}
         ${it.activity === 'reaction' ? '<span class="pill small">reaction</span>' : ''}</li>`).join('')
@@ -218,14 +218,7 @@ autoShow();
 // Copy text with its line breaks: the clipboard API on https, else a hidden textarea
 // (works on plain-http LAN addresses too). Resolves true when copied.
 async function copyText(text) {
-  try { if (navigator.clipboard && window.isSecureContext) { await navigator.clipboard.writeText(text); return true; } } catch (e) { /* fall back */ }
-  const ta = document.createElement('textarea');
-  ta.value = text; ta.setAttribute('readonly', ''); ta.style.position = 'fixed'; ta.style.opacity = '0'; ta.style.top = '0';
-  document.body.appendChild(ta); ta.select();
-  let ok = false;
-  try { ok = document.execCommand('copy'); } catch (e) { ok = false; }
-  ta.remove();
-  return ok;
+  return window.cmassCopy(text);              // ui.js: the clipboard API, or a hidden textarea on plain http
 }
 
 // Jump to a section: open the group it's folded into, then scroll to it.

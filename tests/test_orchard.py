@@ -129,7 +129,7 @@ def test_a_member_browses_orders_and_sees_the_order_while_stock_stays_hidden(por
     assert {(ln.name, ln.asked, ln.runs, ln.copies) for ln in o.lines} == {
         ("Genetic Lock Preserver", 735, 800, 2), ("Capital Core Temperature Regulator", 4, 40, 1)}   # no house rule left: a whole 40-run copy
     dm = db.scalars(select(Notification).where(Notification.kind == "orchard_order")).one()
-    assert "Mate One" in dm.body and "2 BPC Genetic Lock Preserver (800 runs, **wants 735**)" in dm.body
+    assert "Mate One" in dm.body and "• **2×** Genetic Lock Preserver · 800 runs · **wants 735**" in dm.body
     mine = portal.get("/orders").text
     assert f"#{o.id}" in mine and "pending" in mine and "asked 735" in mine
     # The admin's Cherry page: the request, then filled with a reply the member sees.
@@ -139,7 +139,7 @@ def test_a_member_browses_orders_and_sees_the_order_while_stock_stays_hidden(por
     assert 'id="rq-q"' in admin and 'data-rq="pending"' in admin and 'data-st="pending"' in admin and "data-hay=" in admin
     # status with only a decline (contracted and delivered follow the contracts on their own)
     assert 'value="declined"' in admin and 'data-tip="Decline"' in admin and 'value="contracted"' not in admin and 'value="delivered"' not in admin
-    assert 'id="requests"' in admin and "Mate One" in admin and "2 BPC Genetic Lock Preserver" in admin
+    assert 'id="requests"' in admin and "Mate One" in admin and "2×</b> Genetic Lock Preserver" in admin
     tok = re.search(r'name="csrf" value="([^"]+)"', admin).group(1)
     client.post(f"/cherry/requests/{o.id}", data={"csrf": tok, "status": "delivered", "reply": "sent it"})
     mine = portal.get("/orders").text
@@ -551,7 +551,7 @@ def test_a_closed_orchard_shows_the_closed_page_to_everyone_and_reopens_where_it
 def _tour(html):
     import json
     import re
-    return json.loads(re.search(r'<script type="application/json" id="or-tour-data">(.*?)</script>', html, re.S).group(1))
+    return json.loads(re.search(r'<script[^>]*id="or-tour-data">(.*?)</script>', html, re.S).group(1))
 
 
 def test_a_new_member_gets_the_getting_started_tour_once(portal, db, monkeypatch):

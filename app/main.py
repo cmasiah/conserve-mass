@@ -96,15 +96,10 @@ _session_key = settings.session_secret or secrets.token_urlsafe(48)
 class SecurityHeaders:
     """Every response: no framing by other sites, no content sniffing, no referrer to
     outside links. Pure ASGI, so streaming and static files are untouched."""
-    # The pages use inline scripts and styles, so those stay allowed; everything else is
-    # limited to the app itself (pictures may come from CCP and Discord over https).
-    CSP = ("default-src 'self'; img-src 'self' data: https:; style-src 'self' 'unsafe-inline'; "
-           "script-src 'self' 'unsafe-inline'; object-src 'none'; base-uri 'self'; "
-           "frame-ancestors 'self'; form-action 'self' https://login.eveonline.com")
+    # Content-Security-Policy is per request (app/web/csp.py: scripts need this request's nonce).
     HEADERS = ((b"x-frame-options", b"SAMEORIGIN"),
                (b"x-content-type-options", b"nosniff"),
-               (b"referrer-policy", b"same-origin"),
-               (b"content-security-policy", CSP.encode()))
+               (b"referrer-policy", b"same-origin"))
     HSTS = (b"strict-transport-security", b"max-age=31536000")
 
     def __init__(self, inner):
@@ -113,18 +108,25 @@ class SecurityHeaders:
     async def __call__(self, scope, receive, send):
         if scope["type"] != "http":
             return await self.inner(scope, receive, send)
+        from app.web import csp
+        nonce, token = csp.start()
 
         async def send_with_headers(message):
             if message["type"] == "http.response.start":
                 headers = list(message.get("headers") or [])
                 present = {k.lower() for k, _v in headers}
                 headers += [(k, v) for k, v in self.HEADERS if k not in present]
+                if b"content-security-policy" not in present:
+                    headers.append((b"content-security-policy", csp.policy(nonce).encode()))
                 if scope.get("scheme") == "https" and self.HSTS[0] not in present:
                     headers.append(self.HSTS)
                 message = {**message, "headers": headers}
             await send(message)
 
-        await self.inner(scope, receive, send_with_headers)
+        try:
+            await self.inner(scope, receive, send_with_headers)
+        finally:
+            csp.end(token)
 
 
 class LinkHostOnly:

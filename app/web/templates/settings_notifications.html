@@ -120,7 +120,7 @@
 </div>
 </section>
 <script src="/static/tables.js?v={{ ASSET_V }}"></script>
-<script>
+<script nonce="{{ csp_nonce() }}">
 (() => {
   const form = document.getElementById('notify-form');
   const dirty = document.getElementById('dirty'), undo = document.getElementById('undo');
@@ -167,7 +167,7 @@
   el.value = tz;
   fetch('/settings/notifications/tz', { method: 'POST', credentials: 'same-origin',
     headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
-    body: 'csrf=' + encodeURIComponent(form.querySelector('[name=csrf]').value) + '&tz=' + encodeURIComponent(tz) })
+    body: 'csrf=' + encodeURIComponent(document.querySelector('#notify-form [name=csrf]').value) + '&tz=' + encodeURIComponent(tz) })
     .then(() => { const w = el.closest('section').querySelector('.warn-text'); if (w) w.remove(); });
 })();
 </script>

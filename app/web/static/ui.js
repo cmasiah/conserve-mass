@@ -3,15 +3,76 @@
      "Copied" (codes, names). It looks clickable: dotted underline and a copy cursor.
    - Tabs: [data-tabs] buttons with data-tab="x" show the sibling [data-panel="x"] inside
      the nearest [data-tabset] (works for content loaded later, like the Command Center drawer). */
+// Shared by every page (loaded from base.html):
+//   window.cmassCopy(text) -> Promise<bool>: copies with line breaks kept. The clipboard API
+//     only exists on https or localhost; on a plain-http LAN address a hidden textarea and
+//     execCommand('copy') do it instead. Never prompt().
+//   window.cmassEsc(text): text made safe to put inside HTML.
+window.cmassCopy = async (text) => {
+  text = String(text == null ? '' : text);
+  try { if (navigator.clipboard && window.isSecureContext) { await navigator.clipboard.writeText(text); return true; } } catch (_) { /* fall back */ }
+  const ta = document.createElement('textarea');
+  ta.value = text; ta.setAttribute('readonly', ''); ta.style.position = 'fixed'; ta.style.opacity = '0'; ta.style.top = '0';
+  document.body.appendChild(ta); ta.select();
+  let ok = false;
+  try { ok = document.execCommand('copy'); } catch (_) { ok = false; }
+  ta.remove();
+  return ok;
+};
+window.cmassEsc = (s) => String(s == null ? '' : s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+
+// Small behaviours that used to be inline onclick / onsubmit / onchange / onerror attributes
+// (the page's script policy no longer runs those): one listener each, for content loaded later too.
+//   form[data-ask="Sure?"]                 asks before it submits
+//   [data-open-dialog="id"]                opens that <dialog>; [data-close-dialog] closes its own
+//   [data-clear-field="name"]              empties that field of its form
+//   [data-fold-all="1|0"][data-fold-root]  opens or folds every group in that element
+//   select/input[data-autosubmit]          submits its form when changed
+//   input[data-toggle-class="c"][data-toggle-on=".sel"]  sets class c on the closest .sel while checked
+//   img[data-img-broken="hide|remove|mark"] what a picture that fails to load does
+(() => {
+  document.addEventListener('submit', (e) => {
+    const f = e.target.closest && e.target.closest('form[data-ask]');
+    if (f && !window.confirm(f.dataset.ask)) { e.preventDefault(); e.stopImmediatePropagation(); }
+  }, true);
+  document.addEventListener('click', (e) => {
+    let b;
+    if ((b = e.target.closest('[data-open-dialog]'))) {
+      const d = document.getElementById(b.dataset.openDialog); if (d && !d.open) d.showModal();
+    } else if ((b = e.target.closest('[data-close-dialog]'))) {
+      const d = b.closest('dialog'); if (d) d.close();
+    } else if ((b = e.target.closest('[data-clear-field]'))) {
+      const f = b.form && b.form.elements[b.dataset.clearField]; if (f) f.value = '';
+    } else if ((b = e.target.closest('[data-fold-all]'))) {
+      if (window.cmassFoldAll) window.cmassFoldAll(b.dataset.foldAll === '1', document.getElementById(b.dataset.foldRoot) || document);
+    }
+  });
+  document.addEventListener('change', (e) => {
+    const t = e.target;
+    if (t.matches && t.matches('[data-autosubmit]') && t.form) t.form.submit();
+    if (t.matches && t.matches('[data-toggle-class]')) {
+      const host = t.closest(t.dataset.toggleOn || '*'); if (host) host.classList.toggle(t.dataset.toggleClass, t.checked);
+    }
+  });
+  const broken = (img) => {
+    const how = img.dataset.imgBroken; delete img.dataset.imgBroken;
+    if (how === 'remove') img.remove();
+    else if (how === 'mark') img.replaceWith(Object.assign(document.createElement('span'), { className: 'type-icon type-none', textContent: '?' }));
+    else img.style.visibility = 'hidden';
+  };
+  document.addEventListener('error', (e) => {             // load errors don't bubble: listen while they go down
+    const t = e.target; if (t && t.tagName === 'IMG' && t.dataset.imgBroken) broken(t);
+  }, true);
+  // Pictures that failed before this script loaded (it is deferred).
+  document.querySelectorAll('img[data-img-broken]').forEach((img) => { if (img.complete && !img.naturalWidth) broken(img); });
+})();
+
 (() => {
   document.addEventListener('click', async (e) => {
     const c = e.target.closest('[data-clip]');
     if (c) {
       e.preventDefault(); e.stopPropagation();
-      try { await navigator.clipboard.writeText(c.dataset.clip); } catch (_) {
-        const t = document.createElement('textarea'); t.value = c.dataset.clip; document.body.appendChild(t);
-        t.select(); try { document.execCommand('copy'); } catch (_) { /* no clipboard */ } t.remove();
-      }
+      await window.cmassCopy(c.dataset.clip);
       c.classList.add('is-copied'); setTimeout(() => c.classList.remove('is-copied'), 1100);
       return;
     }

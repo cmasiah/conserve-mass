@@ -1,0 +1,143 @@
+"""Industry › Manufacturing: shared by every Manufacturing route: who owns the build, form parsing, redirects."""
+from app.models import MfgProject
+from app.services import mfg
+from app.services import mfg_supply as supply
+from app.services import owner
+from app.utils import parse_amount
+from datetime import timedelta
+from fastapi import Request
+from fastapi.responses import JSONResponse
+from fastapi.responses import RedirectResponse
+from sqlalchemy import func
+from sqlalchemy import select
+from sqlalchemy.orm import Session
+import asyncio
+import math
+
+
+async def bind_owner(request: Request) -> None:
+    """Builds and tasks belong to the account of whoever is logged in."""
+    from app.services import accounts
+    user = request.session.get("user") or {}
+    aid = user.get("account_id") or ""
+    if not aid and user.get("character_id"):
+        from app.db import SessionLocal
+        with SessionLocal() as db:
+            aid = accounts.ensure(db, int(user["character_id"]))
+            db.commit()
+        request.session["user"] = {**user, "account_id": aid}
+    owner.bind(aid)
+    if aid and not owner._claimed:
+        from app.db import SessionLocal
+        with SessionLocal() as db:
+            owner.claim_legacy(db, aid)
+
+_tasks: set = set()
+BASE = "/industry/manufacturing"
+
+
+def _back(request: Request, tab: str = "", anchor: str = "") -> RedirectResponse | JSONResponse:
+    if request.headers.get("x-requested-with") == "fetch":
+        return JSONResponse({"ok": True})
+    url = BASE + (f"?tab={tab}" if tab else "") + (f"#{anchor}" if anchor else "")
+    return RedirectResponse(url, status_code=303)
+
+
+def _int(v, default=None):
+    try:
+        return int(str(v).replace(",", "").strip())
+    except (TypeError, ValueError):
+        return default
+
+
+def _float(v) -> float | None:
+    """A number someone typed. "inf", "nan" and numbers too big to hold are not numbers here."""
+    try:
+        f = float(str(v).replace(",", "").replace("%", "").strip())
+    except (TypeError, ValueError):
+        return None
+    return f if math.isfinite(f) else None
+
+
+def _split_days(vals: dict, form) -> None:
+    """Split-over-days settings: a number of days, or blank / 0 to turn it off."""
+    for k in ("reaction_split_days", "mfg_split_days"):
+        if k in form:
+            v = _float(form.get(k))
+            vals[k] = round(max(0.0, min(v, 30.0)), 2) if v else 0.0
+
+
+def _units(v) -> int | None:
+    """'10', '1,000', '2.5k', '1m' -> a whole number."""
+    n = parse_amount(v)
+    return None if n is None else int(n)
+
+
+PRICE_MAX_AGE = timedelta(hours=1)
+
+
+def _spawn(loop: asyncio.AbstractEventLoop, make_coro) -> None:
+    """Start a background job on the event loop from a worker thread and keep a reference."""
+    def start():
+        t = loop.create_task(make_coro())
+        _tasks.add(t)
+        t.add_done_callback(_tasks.discard)
+    loop.call_soon_threadsafe(start)
+
+
+def _refresh_prices(loop: asyncio.AbstractEventLoop, ids: set[int]) -> None:
+    """Fetch Jita prices in the background (after this request's writes are done)."""
+    from app.services import prices
+    if ids:
+        _spawn(loop, lambda: prices.ensure(set(ids)))
+
+def _isk_amount(text: str) -> float | None:
+    v = parse_amount(text)
+    return v if v else None
+
+def _isk_text(v: float) -> str:
+    for div, suf in ((1e9, "b"), (1e6, "m"), (1e3, "k")):
+        if v >= div:
+            return f"{v / div:g}{suf}"
+    return f"{v:g}"
+
+# What a new build starts without; everything else (stock choice, hubs, hauling,
+# capital ME/TE...) carries over.
+BUILD_KEYS = ("rows", "buy", "overrides", "project_id", "price_skip", "slot_off",
+              "tasks", "assign")
+
+
+def _mine(db: Session, pid) -> MfgProject | None:
+    """A saved project, only if it's yours."""
+    p = db.get(MfgProject, int(pid)) if pid else None
+    return p if p is not None and p.owner_id == owner.current() else None
+
+def _resolve_rule(db: Session, name: str) -> str | None:
+    """An item or group name (any case) -> a rule entry: the group name, or "t<type id>"."""
+    from app.models import SdeGroup, SdeType
+    n = " ".join(name.split())
+    if not n:
+        return None
+    tries = [n.lower()] + ([n.lower()[:-1]] if len(n) > 3 and n.lower().endswith("s") else [])
+    for low in tries:                       # "Fuel Blocks" finds the "Fuel Block" group
+        g = db.scalar(select(SdeGroup.name).where(func.lower(SdeGroup.name) == low))
+        if g:
+            return g
+        t = db.scalar(select(SdeType.type_id).where(func.lower(SdeType.name) == low))
+        if t:
+            return f"t{t}"
+    return None
+
+
+def never_matches(db: Session, entries) -> list[dict]:
+    """Per Never-build entry: its label and how many buildable items it covers."""
+    hits = supply.rule_matches(list(entries or []), mfg.recipe_labels(db))
+    for h in hits:
+        h["label"] = rule_label(db, h["entry"])
+    return hits
+
+
+def rule_label(db: Session, entry: str) -> str:
+    if entry.startswith("t") and entry[1:].isdigit():
+        return mfg.names(db, {int(entry[1:])}).get(int(entry[1:]), entry)
+    return entry

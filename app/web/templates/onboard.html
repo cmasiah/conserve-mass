@@ -42,7 +42,7 @@
 <div class="chips">{% for n in linked %}<span class="chip ok">✓ {{ n }}</span>{% endfor %}</div>
 {% endif %}
 
-<script>
+<script nonce="{{ csp_nonce() }}">
 (() => {
   const box = document.getElementById('auto'), out = document.getElementById('countdown');
   let on = false; try { on = localStorage.getItem('cmass.onboard.auto') === '1'; } catch (e) {}

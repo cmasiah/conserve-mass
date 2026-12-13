@@ -213,8 +213,8 @@ def test_remove_asks_for_confirmation_even_with_an_apostrophe_name(client, seede
     seeded.get(Character, CHARS[1]).name = "Ma'at O'Neil"
     seeded.commit()
     html = client.get("/characters").text
-    assert 'onsubmit="return confirm(this.dataset.confirm)"' in html
-    assert "data-confirm=\"Remove Ma&#39;at O&#39;Neil?" in html
+    assert "onsubmit=" not in html                                  # the question is asked by ui.js (form[data-ask])
+    assert "data-ask=\"Remove Ma&#39;at O&#39;Neil?" in html
 
 
 def test_remove_clears_personal_jobs_but_keeps_corp_jobs(client, seeded):

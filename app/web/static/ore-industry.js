@@ -58,7 +58,7 @@
     if (c) {
       const text = c.dataset.copy || c.textContent.trim();
       const done = () => { const p = document.createElement('span'); p.className = 'ore-copied'; p.textContent = 'COPIED'; c.appendChild(p); setTimeout(() => p.remove(), 1200); };
-      if (navigator.clipboard) navigator.clipboard.writeText(text).then(done, () => toast('Copy failed'));
+      window.cmassCopy(text).then((ok) => (ok ? done() : toast('Copy failed')));
     }
   });
   document.addEventListener('change', e => {

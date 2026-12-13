@@ -13,8 +13,7 @@
     </div>
     <div class="st-a">
       {% if ver.update_available %}
-      <form class="inline" method="post" action="/system/update-now"
-            onsubmit="return confirm('Pull the newest version and restart the app? It will be offline for about 30 seconds.')">
+      <form class="inline" method="post" action="/system/update-now" data-ask="Pull the newest version and restart the app? It will be offline for about 30 seconds.">
         <input type="hidden" name="csrf" value="{{ csrf }}">
         <button class="small primary" {{ '' if upd.installed else 'disabled' }}
                 data-tip="{{ 'Pull the newest image and restart' if upd.installed else 'The host updater is not running' }}">Update now</button></form>

@@ -496,6 +496,16 @@ def ledger_page(request: Request, days: int = 30, show: str = "jobs", db: Sessio
                   settings=pricing.load_settings(db))
 
 
+@router.get("/customer/corp-{corp_id}")
+def corp_record(request: Request, corp_id: int, db: Session = Depends(get_db)):
+    """An approved alt corp's record: its pilots as one customer."""
+    from app.services.hauling_v2 import records
+    rec = records.corp_record(db, corp_id)
+    if rec is None:
+        raise HTTPException(404, "No such alt corp")
+    return render(request, "partials/hv2_corp_record.html", rec=rec, pct=_pct)
+
+
 @router.get("/customer/{character_id}")
 def customer_record(request: Request, character_id: int, db: Session = Depends(get_db)):
     """One customer's record, as the popout on the Ledger."""

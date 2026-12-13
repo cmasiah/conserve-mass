@@ -20,5 +20,7 @@ def upgrade() -> None:
 
 
 def downgrade() -> None:
+    if not sa.inspect(op.get_bind()).has_table("cherry_assets"):
+        return          # 0042 replaced the table and its downgrade doesn't bring it back
     with op.batch_alter_table("cherry_assets") as b:
         b.drop_column("source")

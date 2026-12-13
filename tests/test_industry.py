@@ -123,6 +123,12 @@ def test_slot_breakdown_lists_skills_and_remote_range():
     assert (q["rows"][0]["level"], q["rows"][0]["queued"]) == (3, 5)
 
 
+def _table_rows(html: str) -> str:
+    """Only the table body: text elsewhere on the page (the background drawing's
+    preserveAlpha, say) must not count as a pilot's name."""
+    return html.split("<tbody>", 1)[1].split("</tbody>", 1)[0]
+
+
 def test_slots_filters_sorting_and_highlights(db):
     from fastapi.testclient import TestClient
     from starlette.requests import Request
@@ -149,25 +155,25 @@ def test_slots_filters_sorting_and_highlights(db):
         c = TestClient(app)
         c.get("/__test/login3")
         html = c.get("/industry/slots?only=under:manufacturing").text
-        assert "Bravo" in html and "Alpha" not in html.split("<tbody>")[1]
+        assert "Bravo" in html and "Alpha" not in _table_rows(html)
         assert "slotcell cat-manufacturing short" in html
         html = c.get("/industry/slots?only=gold:manufacturing").text
-        body = html.split("<tbody>")[1]
+        body = _table_rows(html)
         assert "Alpha" in body and "Charlie" in body and "Bravo" not in body
         assert "slotcell gold" not in html and "short of" not in html   # plain 10+
         # Any activity: 10+ anywhere / under 10 anywhere (none of them has Reactions).
-        body = c.get("/industry/slots?only=gold").text.split("<tbody>")[1]
+        body = _table_rows(c.get("/industry/slots?only=gold").text)
         assert "Alpha" in body and "Charlie" in body and "Bravo" not in body
-        body = c.get("/industry/slots?only=under").text.split("<tbody>")[1]
+        body = _table_rows(c.get("/industry/slots?only=under").text)
         assert all(n in body for n in ("Alpha", "Bravo", "Charlie"))
         # Clicking the active filter again clears it.
         html = c.get("/industry/slots?only=gold").text
         assert 'class="tab-group wb active" href="?sort=name&dir=asc"' in html
-        body = c.get("/industry/slots?sort=capital&dir=desc").text.split("<tbody>")[1]
+        body = _table_rows(c.get("/industry/slots?sort=capital&dir=desc").text)
         assert body.index("Alpha") < body.index("Charlie") < body.index("Bravo")
-        body = c.get("/industry/slots?sort=capital&dir=asc").text.split("<tbody>")[1]
+        body = _table_rows(c.get("/industry/slots?sort=capital&dir=asc").text)
         assert body.index("Bravo") < body.index("Charlie") < body.index("Alpha")
-        body = c.get("/industry/slots?sort=name&dir=desc").text.split("<tbody>")[1]
+        body = _table_rows(c.get("/industry/slots?sort=name&dir=desc").text)
         assert body.index("Charlie") < body.index("Bravo") < body.index("Alpha")
         assert 'class="tier tier-5"' in body and "Level 1–2" in body
         assert "Components only" in body

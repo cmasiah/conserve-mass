@@ -24,7 +24,7 @@
     <label class="ore-f ore-f-wide inv-find"><span>What do you want to make?</span>
       <input type="search" id="inv-q" list="inv-index" placeholder="Paladin, Damage Control II… ( / )" autocomplete="off" aria-label="Find an item or blueprint"></label>
     <datalist id="inv-index">{% for r in index %}<option value="{{ r.label }}{{ ' · from ' ~ r.from if r.from }}"></option>{% endfor %}</datalist>
-    <script type="application/json" id="inv-index-data">{{ index | tojson }}</script>
+    <script nonce="{{ csp_nonce() }}" type="application/json" id="inv-index-data">{{ index | tojson }}</script>
     <label class="ore-f ore-f-wide inv-bp-f"><span>Invented from</span>
       <select name="bp" id="inv-bp"><option value="">Tech I blueprint…</option>
         {% for id, name in bps %}<option value="{{ id }}" {{ 'selected' if id == bp }}>{{ name }}</option>{% endfor %}</select></label>

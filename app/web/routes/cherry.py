@@ -67,6 +67,7 @@ def page(request: Request, tab: str = "overview", q: str = "", db: Session = Dep
     return render(request, "cherry.html", **ctx,
                   chars=list(db.scalars(select(Character).order_by(Character.name))),
                   requests=orchard.requests(db) if tab == "requests" else [], n_requests=orchard.pending_count(db),
+                  fill=orchard.ItemOrder(db) if tab == "requests" else None,
                   n_users=len(orchard.members(db)),
                   orchard_corp=orchard.corp(db), orchard_stock_of={it["id"]: it["stock"] for it in orchard.catalog(db)} if tab == "requests" and orchard.pending_count(db) else {})
 
