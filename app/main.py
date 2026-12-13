@@ -47,7 +47,7 @@ def _start_orchard():
     import uvicorn
     from app.orchard_app import app as orchard_app
     server = uvicorn.Server(uvicorn.Config(orchard_app, host="0.0.0.0", port=settings.orchard_port,
-                                           proxy_headers=True, forwarded_allow_ips="*", log_config=None,
+                                           proxy_headers=True, log_config=None,     # trusted proxies: FORWARDED_ALLOW_IPS, as for the main app
                                            access_log=False))
     server.install_signal_handlers = lambda: None       # the main server owns the signals
     log.info("Orchard listening on port %s (%s)", settings.orchard_port, settings.orchard_root)
