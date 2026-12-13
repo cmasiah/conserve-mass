@@ -5,6 +5,8 @@ Drawn once per avatar and kept in memory. Only Discord's own avatar addresses ar
 """
 from __future__ import annotations
 
+import asyncio
+import hmac
 import io
 import re
 import time
@@ -19,6 +21,16 @@ TTL = 3600
 
 def valid(user_id: str, avatar: str) -> bool:
     return bool(re.fullmatch(r"\d{5,22}", user_id or "")) and bool(re.fullmatch(r"(a_)?[0-9a-f]{8,64}|", avatar or ""))
+
+
+def sig(user_id: str, avatar: str) -> str:
+    """What the bot adds to the picture's address, so only addresses it made are drawn."""
+    from app.services.hauling_v2 import linking
+    return hmac.new(linking.key().encode(), f"card:{user_id}:{avatar}".encode(), "sha256").hexdigest()[:32]
+
+
+def signed(user_id: str, avatar: str, given: str) -> bool:
+    return hmac.compare_digest((given or "").encode(), sig(user_id, avatar).encode())
 
 
 def avatar_url(user_id: str, avatar: str) -> str:
@@ -101,8 +113,8 @@ async def card(user_id: str, avatar: str) -> bytes:
                 face = r.content
     except Exception:  # noqa: BLE001 — no avatar: an empty frame
         face = None
-    png = render(face)
-    if len(_CACHE) > 500:
-        _CACHE.clear()
+    png = await asyncio.to_thread(render, face)        # drawing is slow: never on the event loop
+    while len(_CACHE) >= 500:
+        _CACHE.pop(next(iter(_CACHE)))                 # the oldest goes, not all of them
     _CACHE[key] = (time.time(), png)
     return png

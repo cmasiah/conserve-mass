@@ -3,12 +3,9 @@ A customer who ran /link in Discord signs in with EVE here (no scopes) so the bo
 which character they are. Nothing else about the app is shown or reachable from it."""
 from __future__ import annotations
 
-from fastapi import APIRouter, Depends, Request
+from fastapi import APIRouter, Request
 from fastapi.responses import RedirectResponse
-from sqlalchemy.orm import Session
 
-from app.config import get_settings
-from app.db import get_db
 from app.services.hauling_v2 import linking
 from app.web.templating import templates
 
@@ -42,19 +39,19 @@ def banner():
 
 
 @router.get("/card.png")
-async def login_picture(u: str = "", a: str = ""):
+async def login_picture(u: str = "", a: str = "", s: str = ""):
     """The picture on the bot's login message (the person's Discord avatar linked to the corp).
     Public like the rest of /link, since Discord has to fetch it."""
     from fastapi import HTTPException
     from fastapi.responses import Response
     from app.services.hauling_v2 import login_card
-    if not login_card.valid(u, a):
+    if not login_card.valid(u, a) or not login_card.signed(u, a, s):     # only addresses the bot made
         raise HTTPException(404)
     return Response(await login_card.card(u, a), media_type="image/png", headers={"Cache-Control": "public, max-age=3600"})
 
 
 @router.get("/callback")
-async def callback(request: Request, code: str = "", state: str = "", db: Session = Depends(get_db)):
+async def callback(request: Request, code: str = "", state: str = ""):
     who = linking.read_token(state)
     if not linking.ready() or who is None or not code:
         return _page(request, state="expired", status=400)
@@ -63,9 +60,8 @@ async def callback(request: Request, code: str = "", state: str = "", db: Sessio
     except linking.LinkError:
         return _page(request, state="failed", status=400)
     corp_id, alliance_id = await linking.affiliation(character_id)
-    row = linking.store(db, who[0], who[1], character_id, name, corp_id, alliance_id)
-    from app.services.hauling_v2 import discord_quotes, discord_sync, pricing
-    cherry = discord_quotes.standing(db, row)[0] == pricing.TIER_CHERRY
-    db.commit()
-    await discord_sync.after_login(who[0], name, cherry)      # nickname and roles in the customer server
-    return _page(request, state="done", character=name, character_id=character_id, discord_name=who[1])
+    # Nothing is stored yet: the code shown here has to come back through Discord, from the
+    # account this link was made for (see linking.hold).
+    pin = linking.hold(who[0], who[1], character_id, name, corp_id, alliance_id)
+    return _page(request, state="code", character=name, character_id=character_id, discord_name=who[1], pin=pin,
+                 minutes=linking.CODE_MINUTES)

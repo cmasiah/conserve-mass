@@ -9,8 +9,10 @@ from __future__ import annotations
 
 import asyncio
 import base64
+import hmac
 import logging
 import secrets
+import time
 from urllib.parse import urlencode
 
 import httpx
@@ -34,7 +36,7 @@ class LinkError(Exception):
 
 
 def _signer() -> URLSafeTimedSerializer:
-    return URLSafeTimedSerializer(get_settings().session_secret or _run_key, salt="hv2-link")
+    return URLSafeTimedSerializer(key(), salt="hv2-link")
 
 
 def make_token(discord_user_id: int, discord_name: str = "") -> str:
@@ -48,6 +50,72 @@ def read_token(token: str) -> tuple[int, str] | None:
         return int(data["d"]), str(data.get("n") or "")
     except (BadSignature, KeyError, TypeError, ValueError):
         return None
+
+
+def key() -> str:
+    """The key the link page signs with (links, and the login picture's address)."""
+    return get_settings().session_secret or _run_key
+
+
+# ------------------------------------------------------------------ the code that finishes a login
+# Signing in with EVE proves which character is in the browser, not who is on Discord: a link
+# made for one Discord account can be opened by anyone it is sent to. So the sign-in only
+# shows a short code, and the login is stored when that code is typed into Discord by the
+# account the link was made for (/login code). Whoever opened the link has to pass it on
+# knowingly; a click alone links nothing.
+CODE_MINUTES = 10
+CODE_TRIES = 5
+_CODE_LETTERS = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789"       # nothing that reads two ways (0/O, 1/I)
+_PENDING: dict[int, dict] = {}                           # Discord user id -> the sign-in waiting for its code
+
+
+def hold(discord_user_id: int, discord_name: str, character_id: int, character_name: str,
+         corporation_id: int | None, alliance_id: int | None) -> str:
+    """Keep a finished EVE sign-in until its code comes back from Discord. Returns the code."""
+    now = time.time()
+    for k in [k for k, p in _PENDING.items() if p["until"] < now]:
+        del _PENDING[k]
+    code = "".join(secrets.choice(_CODE_LETTERS) for _ in range(6))
+    _PENDING[int(discord_user_id)] = {
+        "code": code, "until": now + CODE_MINUTES * 60, "tries": 0, "discord_name": discord_name,
+        "character_id": int(character_id), "character_name": character_name,
+        "corporation_id": corporation_id, "alliance_id": alliance_id}
+    return code
+
+
+def claim(discord_user_id: int, code: str) -> dict | None:
+    """The waiting sign-in of this Discord account, if the code is right and in time. A few
+    wrong guesses throw it away."""
+    p = _PENDING.get(int(discord_user_id))
+    if p is None:
+        return None
+    if p["until"] < time.time():
+        del _PENDING[int(discord_user_id)]
+        return None
+    given = "".join(ch for ch in (code or "").upper() if ch.isalnum())
+    if not hmac.compare_digest(given.encode(), p["code"].encode()):
+        p["tries"] += 1
+        if p["tries"] >= CODE_TRIES:
+            del _PENDING[int(discord_user_id)]
+        return None
+    return _PENDING.pop(int(discord_user_id))
+
+
+async def complete(discord_user_id: int, code: str, bot=None) -> str | None:
+    """/login code: store who this Discord account proved to be, then the nickname and roles.
+    Returns the character's name, or None when the code is wrong or too old."""
+    p = claim(discord_user_id, code)
+    if p is None:
+        return None
+    from app.db import session_scope
+    from app.services.hauling_v2 import discord_quotes, discord_sync, pricing
+    with session_scope() as db:
+        row = store(db, int(discord_user_id), p["discord_name"], p["character_id"], p["character_name"],
+                    p["corporation_id"], p["alliance_id"])
+        cherry = discord_quotes.standing(db, row)[0] == pricing.TIER_CHERRY
+        db.commit()
+    await discord_sync.after_login(int(discord_user_id), p["character_name"], cherry, bot=bot)
+    return p["character_name"]
 
 
 def authorize_url(token: str) -> str:
@@ -82,13 +150,10 @@ def login_url(discord_user_id: int, discord_name: str = "") -> str | None:
 
 
 def _claims(access_token: str) -> dict:
-    client = jwt.PyJWKClient(sso.JWKS_URL, cache_keys=True, lifespan=3600)
-    key = client.get_signing_key_from_jwt(access_token)
-    claims = jwt.decode(access_token, key.key, algorithms=["RS256"],
-                        audience=[get_settings().link_client_id, "EVE Online"], options={"verify_iss": False}, leeway=30)
-    if claims.get("iss") not in sso.ISSUERS:
-        raise LinkError("Unexpected token issuer")
-    return claims
+    try:
+        return sso.claims_of(access_token, get_settings().link_client_id)
+    except sso.SSOError as e:
+        raise LinkError(str(e)) from e
 
 
 async def who_signed_in(code: str) -> tuple[int, str]:

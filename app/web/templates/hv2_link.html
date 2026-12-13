@@ -14,7 +14,7 @@
     {# The character on one side, Conserve Mass on the other, and the line between them:
        waiting until the sign-in is done, then flowing. #}
     <div class="hv-duo is-{{ state }}" aria-hidden="true">
-      <span class="hv-face hv-face-who">{% if state == 'done' and character_id %}<img src="https://images.evetech.net/characters/{{ character_id }}/portrait?size=256" alt="" width="112" height="112" referrerpolicy="no-referrer">{% else %}<b>?</b>{% endif %}</span>
+      <span class="hv-face hv-face-who">{% if state in ('done', 'code') and character_id %}<img src="https://images.evetech.net/characters/{{ character_id }}/portrait?size=256" alt="" width="112" height="112" referrerpolicy="no-referrer">{% else %}<b>?</b>{% endif %}</span>
       <span class="hv-wire"><svg viewBox="0 0 100 4" preserveAspectRatio="none"><line x1="0" y1="2" x2="100" y2="2"/></svg><em></em></span>
       <span class="hv-face"><img src="/static/icon.png?v={{ ASSET_V }}" alt="" width="112" height="112"></span>
     </div>
@@ -27,6 +27,12 @@
     <span class="ore-sub">Back to Discord · /freight</span>
     <span class="hv-close">You may now close this browser window.</span>
     {% if preview %}<a class="ore-preset small" href="/hauling-v2/link-preview">Preview again</a>{% endif %}
+    {% elif state == 'code' %}
+    <span class="hv-pill hv-pill-expected">ONE MORE STEP</span>
+    <div class="hv-facts"><span><i>Character</i><b>{{ character }}</b></span><span><i>Discord account</i><b>{{ discord_name or 'yours' }}</b></span></div>
+    <div class="hv-facts"><span><i>Your code</i><b class="hv-pin">{{ pin }}</b></span></div>
+    <span class="ore-sub">In Discord · /login code:{{ pin }}</span>
+    <span class="hv-close">Good for {{ minutes }} minutes. Only type it yourself.</span>
     {% elif state == 'off' %}
     <span class="hv-pill hv-pill-cap">LOGIN IS OFF</span>
     {% elif state == 'failed' %}

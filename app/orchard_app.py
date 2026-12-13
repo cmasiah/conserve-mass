@@ -14,6 +14,7 @@ from starlette.middleware.sessions import SessionMiddleware
 from app.config import get_settings
 from app.db import get_db, session_scope, utcnow
 from app.models import OrchardMember
+from app.security import app_key, same_token
 from app.services import imgcache
 from app.services import orchard as svc
 from app.web.templating import csrf_token, templates
@@ -23,7 +24,10 @@ settings = get_settings()
 STATIC = Path(__file__).parent / "web" / "static"
 
 app = FastAPI(title="Cherry Orchard", docs_url=None, redoc_url=None, openapi_url=None)
-app.add_middleware(SessionMiddleware, secret_key=settings.session_secret or secrets.token_urlsafe(48),
+# A key of its own (derived from SESSION_SECRET): a cookie signed here is never a valid cookie
+# of the main app, and the other way round.
+app.add_middleware(SessionMiddleware,
+                   secret_key=app_key(settings.session_secret, "orchard") if settings.session_secret else secrets.token_urlsafe(48),
                    session_cookie="orchard_session", max_age=60 * 60 * 24 * 14, same_site="lax",
                    https_only=settings.orchard_base_url.startswith("https://"))
 # Only what the pages use: their own folder, the fonts and the shared look.
@@ -49,8 +53,7 @@ OPEN_WHEN_CLOSED = ("/static/", "/healthz")
 
 
 def _is_closed() -> bool:
-    with session_scope() as db:
-        return svc.closed(db)
+    return svc.closed_cached()
 
 
 @app.middleware("http")
@@ -66,7 +69,32 @@ async def _headers(request: Request, call_next):
     resp.headers["X-Frame-Options"] = "DENY"
     resp.headers["X-Content-Type-Options"] = "nosniff"
     resp.headers["Referrer-Policy"] = "same-origin"
+    resp.headers["Content-Security-Policy"] = CSP
+    if request.url.scheme == "https":
+        resp.headers["Strict-Transport-Security"] = "max-age=31536000"
+    if "cache-control" not in resp.headers:        # pages and answers; pictures and static files set their own
+        resp.headers["Cache-Control"] = "no-store"
     return resp
+
+
+CSP = ("default-src 'self'; img-src 'self' data: https:; style-src 'self' 'unsafe-inline'; "
+       "script-src 'self' 'unsafe-inline'; object-src 'none'; base-uri 'self'; frame-ancestors 'none'; "
+       "form-action 'self' https://login.eveonline.com")
+
+
+def _csrf_ok(request: Request, given) -> bool:
+    return same_token(given, request.session.get("csrf"))
+
+
+async def _json(request: Request) -> dict:
+    """The posted JSON as a dict; anything else (not JSON, a list, too big) reads as empty."""
+    if int(request.headers.get("content-length") or 0) > 200_000:
+        return {}
+    try:
+        data = await request.json()
+    except ValueError:
+        return {}
+    return data if isinstance(data, dict) else {}
 
 
 def _page(request: Request, name: str, **ctx):
@@ -96,8 +124,10 @@ async def member(request: Request, db: Session = Depends(get_db)) -> OrchardMemb
         raise _Out()
     if utcnow() - m.checked_at > svc.RECHECK:
         corp = await svc.corp_now(m.character_id)
-        if corp is not None:
-            if corp != svc.home_corp_id(db):
+        home = svc.home_corp_id(db)
+        # Not known right now (EVE down, or no corporation chosen): nobody is removed on a guess.
+        if corp is not None and home is not None:
+            if corp != home:
                 request.session.clear()
                 request.session["flash"] = "That character is no longer in the corporation."
                 db.delete(m)
@@ -151,6 +181,7 @@ async def callback(request: Request, code: str = "", state: str = ""):
             return fail(f"{name} is not a member of the corporation.")
         svc.remember(db, cid, name, corp)
         db.commit()
+    request.session.clear()                    # a fresh session for the sign-in: nothing from before it carries over
     request.session["member"] = {"id": cid, "name": name}
     return RedirectResponse("/", status_code=303)
 
@@ -158,7 +189,7 @@ async def callback(request: Request, code: str = "", state: str = ""):
 @app.post("/logout")
 async def logout(request: Request):
     form = await request.form()
-    if form.get("csrf") == request.session.get("csrf"):
+    if _csrf_ok(request, form.get("csrf")):
         request.session.clear()
     return RedirectResponse("/login", status_code=303)
 
@@ -175,7 +206,7 @@ def shop(request: Request, m: OrchardMember = Depends(member), db: Session = Dep
 @app.post("/tour/done")
 async def tour_done(request: Request, m: OrchardMember = Depends(member), db: Session = Depends(get_db)):
     """The Getting started tour was finished or skipped: don't show it to this member again."""
-    data = await request.json()
+    data = await _json(request)
     if not _csrf_json(request, data):
         return JSONResponse({"error": "Reload the page and try again."}, status_code=403)
     svc.set_toured(db, m.character_id, str(data.get("tour") or "shop"))
@@ -196,7 +227,7 @@ def orders(request: Request, status: str = "", m: OrchardMember = Depends(member
 async def orders_hide(request: Request, m: OrchardMember = Depends(member), db: Session = Depends(get_db)):
     """Remove from my view: the ticked orders leave their Order History (not yours)."""
     form = await request.form()
-    if not form.get("csrf") or form.get("csrf") != request.session.get("csrf"):
+    if not _csrf_ok(request, form.get("csrf")):
         return RedirectResponse("/orders", status_code=303)
     ids = [int(x) for x in form.getlist("id") if str(x).isdigit()]
     svc.hide_orders(db, m.character_id, ids)
@@ -206,12 +237,12 @@ async def orders_hide(request: Request, m: OrchardMember = Depends(member), db: 
 
 
 def _csrf_json(request: Request, data: dict) -> bool:
-    return bool(data.get("csrf")) and data.get("csrf") == request.session.get("csrf")
+    return _csrf_ok(request, data.get("csrf"))
 
 
 @app.post("/bulk")
 async def bulk(request: Request, _m: OrchardMember = Depends(member), db: Session = Depends(get_db)):
-    data = await request.json()
+    data = await _json(request)
     if not _csrf_json(request, data):
         return JSONResponse({"error": "Reload the page and try again."}, status_code=403)
     lines, unknown = svc.parse_bulk(db, str(data.get("text") or "")[:20000])
@@ -220,7 +251,7 @@ async def bulk(request: Request, _m: OrchardMember = Depends(member), db: Sessio
 
 @app.post("/order")
 async def order(request: Request, m: OrchardMember = Depends(member), db: Session = Depends(get_db)):
-    data = await request.json()
+    data = await _json(request)
     if not _csrf_json(request, data):
         return JSONResponse({"error": "Reload the page and try again."}, status_code=403)
     to = " ".join(str(data.get("contract_to") or "").split())[:100]
@@ -228,7 +259,8 @@ async def order(request: Request, m: OrchardMember = Depends(member), db: Sessio
         to = ""                                    # themselves: the default anyway
     to_id = await svc.corp_id_of(to) if to else None
     try:
-        o = svc.place_order(db, m, list(data.get("lines") or []), str(data.get("note") or ""), to, to_id)
+        lines = data.get("lines")
+        o = svc.place_order(db, m, lines if isinstance(lines, list) else [], str(data.get("note") or ""), to, to_id)
     except svc.OrchardError as e:
         return JSONResponse({"error": str(e)}, status_code=400)
     db.commit()
@@ -303,7 +335,7 @@ async def stock_settings(request: Request, m: OrchardMember = Depends(officer), 
     from starlette.datastructures import FormData
     from app.services import cherry
     form = await request.form()
-    if not form.get("csrf") or form.get("csrf") != request.session.get("csrf"):
+    if not _csrf_ok(request, form.get("csrf")):
         return RedirectResponse("/stock", status_code=303)
     before = cherry.thresholds(db)
     cherry.save_settings(db, FormData([(k, v) for k, v in form.multi_items() if k.startswith("th_")]))
@@ -316,7 +348,7 @@ async def stock_settings(request: Request, m: OrchardMember = Depends(officer), 
 async def stock_hide(request: Request, m: OrchardMember = Depends(officer), db: Session = Depends(get_db)):
     """The eye: a category or one blueprint kept off the members' page (or shown again)."""
     form = await request.form()
-    if not form.get("csrf") or form.get("csrf") != request.session.get("csrf"):
+    if not _csrf_ok(request, form.get("csrf")):
         return JSONResponse({"ok": False, "error": "Reload the page and try again."}, status_code=403)
     try:
         hidden = svc.set_hidden(db, str(form.get("key", "")), form.get("hidden") == "1", m.name)
@@ -330,7 +362,7 @@ async def stock_hide(request: Request, m: OrchardMember = Depends(officer), db: 
 async def stock_mark_category(request: Request, m: OrchardMember = Depends(officer), db: Session = Depends(get_db)):
     """⊘ on a category title: every blueprint in it unavailable (or available again)."""
     form = await request.form()
-    if not form.get("csrf") or form.get("csrf") != request.session.get("csrf"):
+    if not _csrf_ok(request, form.get("csrf")):
         return JSONResponse({"ok": False, "error": "Reload the page and try again."}, status_code=403)
     off = form.get("unavailable") == "1"
     try:
@@ -345,7 +377,7 @@ async def stock_mark_category(request: Request, m: OrchardMember = Depends(offic
 async def stock_mark(request: Request, m: OrchardMember = Depends(officer), db: Session = Depends(get_db)):
     """⊘: unavailable on the Orchard (or available again), logged with who."""
     form = await request.form()
-    if not form.get("csrf") or form.get("csrf") != request.session.get("csrf"):
+    if not _csrf_ok(request, form.get("csrf")):
         return JSONResponse({"ok": False, "error": "Reload the page and try again."}, status_code=403)
     tid = str(form.get("type_id", ""))
     if not tid.isdigit():

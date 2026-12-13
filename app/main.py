@@ -93,9 +93,16 @@ _session_key = settings.session_secret or secrets.token_urlsafe(48)
 class SecurityHeaders:
     """Every response: no framing by other sites, no content sniffing, no referrer to
     outside links. Pure ASGI, so streaming and static files are untouched."""
+    # The pages use inline scripts and styles, so those stay allowed; everything else is
+    # limited to the app itself (pictures may come from CCP and Discord over https).
+    CSP = ("default-src 'self'; img-src 'self' data: https:; style-src 'self' 'unsafe-inline'; "
+           "script-src 'self' 'unsafe-inline'; object-src 'none'; base-uri 'self'; "
+           "frame-ancestors 'self'; form-action 'self' https://login.eveonline.com")
     HEADERS = ((b"x-frame-options", b"SAMEORIGIN"),
                (b"x-content-type-options", b"nosniff"),
-               (b"referrer-policy", b"same-origin"))
+               (b"referrer-policy", b"same-origin"),
+               (b"content-security-policy", CSP.encode()))
+    HSTS = (b"strict-transport-security", b"max-age=31536000")
 
     def __init__(self, inner):
         self.inner = inner
@@ -109,6 +116,8 @@ class SecurityHeaders:
                 headers = list(message.get("headers") or [])
                 present = {k.lower() for k, _v in headers}
                 headers += [(k, v) for k, v in self.HEADERS if k not in present]
+                if scope.get("scheme") == "https" and self.HSTS[0] not in present:
+                    headers.append(self.HSTS)
                 message = {**message, "headers": headers}
             await send(message)
 
@@ -134,15 +143,38 @@ class LinkHostOnly:
         link, own = urlparse(s.link_base_url).hostname, urlparse(s.base_url).hostname
         return (link.lower() if link and link != own else None), (own.lower() if own else None)
 
+    # Headers a tunnel or proxy adds: a request carrying one did not come straight from the LAN.
+    FORWARDED = (b"cf-ray", b"cf-connecting-ip", b"x-forwarded-for", b"x-forwarded-host", b"forwarded",
+                 b"x-real-ip", b"via")
+
+    @classmethod
+    def inside(cls, asked: str, own: str | None, headers: dict, path: str) -> bool:
+        """Only a request addressed to the app's own name (or one listed in TRUSTED_HOSTS) is
+        inside. A bare IP address counts too when nothing forwarded it (the Unraid WebUI
+        button, the container's own health check). Everything else is outside: an alias, a
+        trailing dot or a rewritten host must not open the rest of the app."""
+        import ipaddress
+        asked = asked.rstrip(".")
+        if asked and (asked == own or asked in get_settings().trusted_host_set):
+            return True
+        if any(h in headers for h in cls.FORWARDED):
+            return False
+        if asked == "localhost":
+            return path == "/healthz"
+        try:
+            ip = ipaddress.ip_address(asked.strip("[]"))
+        except ValueError:
+            return False
+        return ip.is_private or ip.is_loopback
+
     async def __call__(self, scope, receive, send):
         link, own = self.hosts() if scope["type"] == "http" else (None, None)
         if link:
             headers = dict(scope.get("headers") or [])
-            asked = headers.get(b"host", b"").decode("latin-1").split(":")[0].lower()
-            # Also anything that came in through Cloudflare and wasn't addressed to the app's
-            # own name: a tunnel set up to rewrite the host must not open the rest of the app.
-            outside = asked == link or ((b"cf-ray" in headers or b"cf-connecting-ip" in headers) and asked != own)
+            host = headers.get(b"host", b"").decode("latin-1").lower()
+            asked = host.rsplit(":", 1)[0] if host.count(":") == 1 or "]:" in host else host
             path = scope.get("path", "")
+            outside = not self.inside(asked, own, headers, path)
             ok = path == "/link" or path.startswith("/link/") or path.startswith(self.OPEN)
             if outside and (not ok or ".." in path or "\\" in path or "%" in path):     # no climbing out of the open folders
                 await send({"type": "http.response.start", "status": 404,
@@ -152,7 +184,6 @@ class LinkHostOnly:
         await self.inner(scope, receive, send)
 
 
-app.add_middleware(SecurityHeaders)
 app.add_middleware(LinkHostOnly)
 app.add_middleware(
     SessionMiddleware,
@@ -162,6 +193,7 @@ app.add_middleware(
     same_site="lax",
     https_only=settings.base_url.startswith("https://"),
 )
+app.add_middleware(SecurityHeaders)      # added last = outermost: every answer gets the headers
 app.mount("/static", StaticFiles(directory=Path(__file__).parent / "web" / "static"),
           name="static")
 
@@ -182,7 +214,8 @@ def _back_url(request: Request) -> str:
     if ref and host:
         from urllib.parse import urlsplit
         parts = urlsplit(ref)
-        if parts.netloc == host and parts.path.startswith("/") and parts.path != request.url.path:
+        if (parts.netloc == host and parts.path.startswith("/") and not parts.path.startswith("//")
+                and "\\" not in parts.path and parts.path != request.url.path):
             return parts.path + (f"?{parts.query}" if parts.query else "")
     return "/"
 

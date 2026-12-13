@@ -27,6 +27,9 @@ class Settings(BaseSettings):
     corporation_id: int | None = None
 
     session_secret: str = ""
+    # Other names this app is opened under besides BASE_URL's (comma-separated host names).
+    # Only matters while the public link page is on: any other name gets the link page only.
+    trusted_hosts: str = ""
     token_encryption_key: str = ""
 
     discord_bot_token: str = ""
@@ -114,6 +117,10 @@ class Settings(BaseSettings):
     @classmethod
     def _strip_slash(cls, v: str) -> str:
         return v.rstrip("/")
+
+    @property
+    def trusted_host_set(self) -> set[str]:
+        return {h.strip().lower().rstrip(".") for h in self.trusted_hosts.split(",") if h.strip()}
 
     @property
     def admin_ids(self) -> set[int]:

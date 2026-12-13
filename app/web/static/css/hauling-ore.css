@@ -484,3 +484,4 @@
 .ore-hud .hv-kinds { display: flex; flex-wrap: nowrap; gap: .4rem; align-items: center; }
 .ore-hud .hv-kinds .hv-kind-old { margin-left: auto; }
 .ore-hud .hv-mini { width: 5.5rem !important; }
+.ore-hud .hv-link-box .hv-facts .hv-pin { font-family: ui-monospace, "Cascadia Mono", Menlo, monospace; font-size: 1.9rem; letter-spacing: .28em; color: var(--amber, #f59e0b); user-select: all; }

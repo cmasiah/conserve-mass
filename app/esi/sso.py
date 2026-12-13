@@ -227,7 +227,10 @@ def _basic_auth() -> str:
     return "Basic " + base64.b64encode(raw).decode()
 
 
-def _validate_jwt(access_token: str) -> dict:
+def claims_of(access_token: str, client_id: str) -> dict:
+    """The verified claims of an EVE access token issued to that EVE application. One place
+    for all three sign-ins (the app, the link page, the Orchard): CCP's keys are fetched once
+    and kept, and a token made out to any other application is refused."""
     global _jwks_client
     if _jwks_client is None:
         _jwks_client = PyJWKClient(JWKS_URL, cache_keys=True, lifespan=3600)
@@ -236,13 +239,17 @@ def _validate_jwt(access_token: str) -> dict:
         access_token,
         key.key,
         algorithms=["RS256"],
-        audience=[get_settings().esi_client_id, "EVE Online"],
+        audience=client_id,          # must be among the token's audiences ("EVE Online" alone is any EVE app)
         options={"verify_iss": False},
         leeway=30,
     )
     if claims.get("iss") not in ISSUERS:
         raise SSOError(f"Unexpected token issuer {claims.get('iss')!r}")
     return claims
+
+
+def _validate_jwt(access_token: str) -> dict:
+    return claims_of(access_token, get_settings().esi_client_id)
 
 
 async def _token_request(data: dict) -> TokenResult:

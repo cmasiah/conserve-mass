@@ -403,11 +403,26 @@ def test_the_link_page_signs_a_customer_in_without_a_login_and_stores_who_they_a
     customers.set_discord_block(db, 424242, True, "No.", "newbro#7")          # a block set before linking stays
     db.commit()
     done = anon.get("/link/callback", params={"code": "abc", "state": token})
-    assert done.status_code == 200 and "LOGGED IN" in done.text and "Regular" in done.text
+    assert done.status_code == 200 and "ONE MORE STEP" in done.text and "Regular" in done.text
     # the character's portrait joins Conserve Mass, straight from CCP (the app's own image route isn't public)
-    assert 'class="hv-duo is-done"' in done.text and "https://images.evetech.net/characters/9001/portrait?size=256" in done.text
-    assert "hv-linked" in done.text and "You may now close this browser window." in done.text and "/img/" not in done.text
+    assert 'class="hv-duo is-code"' in done.text and "https://images.evetech.net/characters/9001/portrait?size=256" in done.text
+    assert "/img/" not in done.text
     assert "nav-item" not in done.text and 'href="/hauling' not in done.text and "title=" not in done.text     # nothing of the app
+    # Signing in stores nothing: the page shows a code, and only that code typed into Discord by
+    # the account the link was made for finishes the login.
+    import asyncio
+    pin = linking._PENDING[424242]["code"]
+    assert pin in done.text and "/login code:" + pin in done.text
+    db.expire_all()
+    assert db.get(HaulDiscordUser, 424242).character_id is None
+
+    class NoBot:
+        def is_ready(self):
+            return False
+    assert asyncio.run(linking.complete(777, pin, bot=NoBot())) is None           # someone else's Discord account: nothing
+    assert asyncio.run(linking.complete(424242, "WRONG1", bot=NoBot())) is None
+    assert asyncio.run(linking.complete(424242, f" {pin.lower()} ", bot=NoBot())) == "Regular"
+    assert asyncio.run(linking.complete(424242, pin, bot=NoBot())) is None        # a code works once
     db.expire_all()
     row = db.get(HaulDiscordUser, 424242)
     assert (row.character_id, row.character_name, row.corporation_id, row.alliance_id) == (9001, "Regular", 5001, 99000001)
@@ -454,8 +469,25 @@ def test_the_public_address_shows_the_link_page_and_nothing_else(db, link_on):
     for path in ("/static/css/../app.css", "/static/css/..%2f..%2fmain.py", "/link/../hauling-v2", "/static/css\\..\\x"):
         assert asyncio.run(status(path)) == 404, path                         # no climbing out of the open folders
     assert asyncio.run(status("/static/css/hauling-ore.css")) == 200
-    inside = TestClient(app)                                                # the app's own address is untouched
+    inside = TestClient(app, base_url="http://localhost:8000")              # the app's own address is untouched
     assert inside.get("/login").status_code == 200 and inside.get("/healthz").status_code == 200
+    # any other name is outside, Cloudflare or not: an alias, or the link name with a trailing dot
+    for name in ("http://some-other-name:8000", "https://link.example.test.", "http://testserver"):
+        other = TestClient(app, base_url=name)
+        assert other.get("/login").status_code == 404, name
+        assert other.get("/link", params={"t": token}, follow_redirects=False).status_code == 303, name
+    # a bare LAN address still opens the app (the Unraid WebUI button), unless something forwarded the request
+    assert TestClient(app, base_url="http://192.168.1.20:8000").get("/login").status_code == 200
+    assert TestClient(app, base_url="http://127.0.0.1:8000").get("/healthz").status_code == 200
+    assert TestClient(app, base_url="http://192.168.1.20:8000", headers={"x-forwarded-for": "203.0.113.9"}).get("/login").status_code == 404
+    assert TestClient(app, base_url="http://8.8.8.8:8000").get("/login").status_code == 404      # a public address is not the LAN
+    # a second name of your own is listed in TRUSTED_HOSTS
+    from app.config import get_settings as _gs
+    _gs().trusted_hosts = "Tower.Lan, other"
+    try:
+        assert TestClient(app, base_url="http://tower.lan:8000").get("/login").status_code == 200
+    finally:
+        _gs().trusted_hosts = ""
     # a tunnel that rewrites the host name still can't open the app: Cloudflare's own headers give it away
     rewritten = TestClient(app, base_url="http://some-other-name:8000", headers={"cf-ray": "abc", "cf-connecting-ip": "203.0.113.9"})
     assert rewritten.get("/login").status_code == 404 and rewritten.get("/link", params={"t": token}, follow_redirects=False).status_code == 303
@@ -497,8 +529,10 @@ def test_the_login_card_carries_the_eve_banner_and_a_sign_in_button(link_on, db)
     async def make():
         return login_card(SimpleNamespace(id=424242))
     card, view = asyncio.run(make())
-    assert card.image.url == "https://link.example.test/link/card.png?u=424242&a="
-    assert "15 minutes" in card.description and "/login again" in card.description
+    from app.services.hauling_v2 import login_card as lc
+    good = lc.sig("424242", "")
+    assert card.image.url == f"https://link.example.test/link/card.png?u=424242&a=&s={good}"
+    assert "15 minutes" in card.description and "/login again" in card.description and "/login code" in card.description
     assert view.children[0].url.startswith("https://login.eveonline.com/") and view.children[0].label == "LOG IN with EVE Online"
     from app.services.hauling_v2 import login_card as lc
 
@@ -507,9 +541,12 @@ def test_the_login_card_carries_the_eve_banner_and_a_sign_in_button(link_on, db)
     import pytest
     mp = pytest.MonkeyPatch()
     mp.setattr(lc, "card", no_net)
-    r = TestClient(app).get("/link/card.png?u=424242&a=")                # reachable without logging in
+    r = TestClient(app).get(f"/link/card.png?u=424242&a=&s={good}")      # reachable without logging in
     assert r.status_code == 200 and r.headers["content-type"] == "image/png" and r.content[:4] == b"\x89PNG"
     assert TestClient(app).get("/link/card.png?u=1&a=../x").status_code == 404
+    # only addresses the bot made are drawn: no signature, or one made for another account, is refused
+    assert TestClient(app).get("/link/card.png?u=424242&a=").status_code == 404
+    assert TestClient(app).get(f"/link/card.png?u=424243&a=&s={good}").status_code == 404
     mp.undo()
 
 

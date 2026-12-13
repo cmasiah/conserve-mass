@@ -278,6 +278,7 @@ async def callback(request: Request, code: str = "", state: str = ""):
             flash(request, f"Linked {char.name}.")
         return RedirectResponse("/characters", status_code=303)
 
+    request.session.clear()           # a fresh session for the login: nothing from before it carries over
     request.session["user"] = {"character_id": char.character_id, "name": char.name,
                                "account_id": account_id}
     flash(request, f"Welcome, {char.name}. Fly safe o7")
