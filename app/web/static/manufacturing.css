@@ -937,3 +937,5 @@ tbody.pg.closed .pg-item { display: none; }
 .fp-have.coming strong { color: var(--text); }
 .fp-bld { font-style: normal; font-size: 11px; color: var(--accent-2, #4fb3d9); }
 .bp-copy { margin-right: 8px; }
+.sop-wait { display: flex; align-items: center; gap: .5rem; flex-wrap: wrap; margin: .3rem 0; color: var(--warn, #e8c35a); }
+.sop-wait strong { color: var(--text, #e6e8eb); }

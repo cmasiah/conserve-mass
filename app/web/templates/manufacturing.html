@@ -840,6 +840,11 @@
     </button>
     <div class="fold-body">
       <p class="small muted">Install each job in the order listed. Later jobs need earlier waves finished first; the time shows when each can start, counted from now.</p>
+      {% for w in job_sheet.waiting %}<div class="sop-wait">{{ icon(w.type_id, 20) }} <strong>{{ w.name }}</strong>
+        {% if w.first_n < w.of %}<span>{{ w.first_n }} of {{ w.of }} can start {{ 'now' if w.first < 60 else 'in ' ~ (w.first | duration) }}</span> ·
+        <span>all {{ w.of }} in {{ w.all | duration }}</span>
+        {% else %}<span>all {{ w.of }} can start in {{ w.all | duration }}</span>{% endif %}
+        <span class="small muted">waiting on parts in production</span></div>{% endfor %}
       {% for pe in job_sheet.people %}
       <div class="sop-who"><img src="/img/characters/{{ pe.id }}/portrait?size=64" width="26" height="26" alt=""><strong>{{ pe.name }}</strong>
         <span class="small muted">{{ pe.jobs | length }} job{{ 's' if pe.jobs | length != 1 }} · {{ '{:,}'.format(pe.runs) }} runs</span>

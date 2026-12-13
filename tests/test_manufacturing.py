@@ -1914,13 +1914,13 @@ def test_a_mistyped_sell_price_can_be_undone_or_purged(client, seeded, monkeypat
     assert HULL not in supply.latest_notes(seeded, "sell") and not supply.history(seeded, "sell", HULL)
 
 
-def test_jobs_wait_for_components_still_in_production(client, seeded, monkeypatch):
-    """Components in running jobs count as on hand, but the hulls they go into can't start
-    until those jobs end: the job sheet says so instead of "now"."""
+def test_jobs_wait_for_their_own_parts_still_in_production(client, seeded, monkeypatch):
+    """Parts in running jobs count as on hand, but the items they go into can't start until
+    enough of them are out: each job waits for its own share, and the sheet says how many
+    can start first and when all of them can."""
     from datetime import timedelta
     from app.db import utcnow
-    from app.models import IndustryJob
-    from app.models import Character
+    from app.models import Character, IndustryJob
     from app.services import mfg, mfg_slots
     from tests.test_db_locking import CHARS
     csrf = _naglfar_x2(client, seeded, monkeypatch)
@@ -1929,22 +1929,32 @@ def test_jobs_wait_for_components_still_in_production(client, seeded, monkeypatc
         _skills(seeded, cid, {"Industry": 5, "Advanced Industry": 5, "Mass Production": 1, "Reactions": 5,
                               "Capital Ship Construction": 3})
     seeded.commit()
-    plates = mfg.compute(seeded, mfg.project_data(mfg.draft(seeded))).plan.demand[PART]
+    res0 = mfg.compute(seeded, mfg.project_data(mfg.draft(seeded)))
+    plates = res0.plan.demand[PART]
+    users = [st for st in res0.plan.steps if PART in st.materials]
+    assert len(users) == 1 and len(users[0].jobs) == 2           # two Naglfars, one job each
+    half = plates // 2
     now = utcnow()
-    seeded.add(IndustryJob(job_id=9, owner_type="character", owner_id=1, installer_id=1, activity_id=1,
-                           blueprint_type_id=PART + 1000, product_type_id=PART, runs=plates, status="active",
-                           start_date=now, end_date=now + timedelta(days=1, hours=2)))
+    # Half the plates out in 6h, the rest in a day: the first hull starts at 6h, the second at 24h.
+    seeded.add_all([IndustryJob(job_id=9, owner_type="character", owner_id=1, installer_id=1, activity_id=1,
+                                blueprint_type_id=PART + 1000, product_type_id=PART, runs=half, status="active",
+                                start_date=now, end_date=now + timedelta(hours=6)),
+                    IndustryJob(job_id=10, owner_type="character", owner_id=1, installer_id=1, activity_id=1,
+                                blueprint_type_id=PART + 1000, product_type_id=PART, runs=plates - half, status="active",
+                                start_date=now, end_date=now + timedelta(days=1))])
     seeded.commit()
     client.post("/industry/manufacturing/stock", data={"csrf": csrf, "stock_mode": "watched", "use_jobs": "1"})
     seeded.expire_all()
     res = mfg.compute(seeded, mfg.project_data(mfg.draft(seeded)))
     assert res.plan.from_jobs[PART] == plates and res.plan.step_for(PART) is None
-    ready = mfg_slots.ready_after(res.plan, res.jobs_running, utcnow())
-    users = [st.type_id for st in res.plan.steps if PART in st.materials]
-    assert users and all(ready[t] > 26 * 3600 - 120 for t in users)
+    hull = next(st for st in res.plan.steps if PART in st.materials)
+    ready = mfg_slots.ready_after(res.plan, res.jobs_running, mfg.recipes(seeded), utcnow())
+    w = ready[hull.type_id]
+    assert 6 * 3600 - 120 < w[0] < 6 * 3600 + 5 and 24 * 3600 - 120 < w[1] < 24 * 3600 + 5
     sp = mfg_slots.plan_slots(seeded, res.plan, res.names, ready=ready)
-    jobs = [j for b in sp.builders for j in b.jobs if j["type_id"] in users]
-    assert jobs and all(j["start"] >= ready[j["type_id"]] for j in jobs)
-    # Nothing running: the same build starts now.
-    free = mfg_slots.plan_slots(seeded, res.plan, res.names)
-    assert min(j["start"] for b in free.builders for j in b.jobs if j["type_id"] in users) == 0
+    starts = sorted(j["start"] for b in sp.builders for j in b.jobs if j["type_id"] == hull.type_id)
+    assert starts[0] >= w[0] and starts[1] >= w[1]
+    page = client.get("/industry/manufacturing").text
+    assert 'class="sop-wait"' in page and "1 of 2 can start in" in page and "all 2 in" in page
+    # Nothing running: the same build starts now and nothing waits.
+    assert mfg_slots.ready_after(res0.plan, res0.jobs_running, mfg.recipes(seeded), utcnow()) == {}
