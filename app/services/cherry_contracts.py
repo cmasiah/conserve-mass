@@ -105,12 +105,33 @@ def _n(d):
     return d.replace(tzinfo=None) if d is not None and d.tzinfo else d
 
 
-def refresh_relevance(db: Session) -> None:
+_relevance_seen: list = [None]        # the contracts as they were at the last full pass
+
+
+def forget_relevance() -> None:
+    _relevance_seen[0] = None
+
+
+def refresh_relevance(db: Session, force: bool = False) -> None:
     """A contract counts only when everything in it is a blueprint copy: really a blueprint in the
-    SDE (a stack of ships is never one), and flagged as a copy by ESI or not flagged at all."""
+    SDE (a stack of ships is never one), and flagged as a copy by ESI or not flagged at all.
+
+    Every page that shows stock asks for this, several times over. The answer only changes when
+    contracts or their items do, so the pass is skipped while they are as they were last time;
+    the sync always does it in full (force)."""
+    from sqlalchemy import func
+
+    from app.models.manufacturing import SdeType
     from app.services.cherry import type_names
+    mark = (db.execute(select(func.count(CherryContract.contract_id), func.max(CherryContract.contract_id))).one(),
+            db.execute(select(func.count(CherryContractItem.id), func.max(CherryContractItem.id))).one(),
+            db.scalar(select(func.count(SdeType.type_id))))
+    mark = tuple(tuple(m) if not isinstance(m, int) and m is not None else m for m in mark)
+    if not force and mark == _relevance_seen[0]:
+        return
     rows = list(db.scalars(select(CherryContract)))
     if not rows:
+        _relevance_seen[0] = mark
         return
     names = type_names(db, {i.type_id for c in rows for i in c.items})
     for c in rows:
@@ -131,6 +152,7 @@ def refresh_relevance(db: Session) -> None:
         if c.relevant != ok:
             c.relevant = ok
     db.flush()
+    _relevance_seen[0] = mark
 
 
 def status(db: Session) -> str:
@@ -285,7 +307,7 @@ def record_history(db: Session) -> int:
     pasted: dict[int, int] = {}
     for tid, qty in db.execute(select(CherryItem.type_id, CherryItem.quantity).where(CherryItem.kind == "bpc")):
         pasted[tid] = pasted.get(tid, 0) + qty
-    refresh_relevance(db)
+    refresh_relevance(db, force=True)
     rows = list(db.scalars(select(CherryContract).where(CherryContract.relevant.is_(True), CherryContract.date_issued >= since(db),
                                                         CherryContract.contract_id.notin_(undone(db) or {0}))
                            .order_by(CherryContract.date_issued)))
@@ -395,16 +417,28 @@ async def _from_corp() -> int:
     return n
 
 
+def _fill_orders(db: Session) -> None:
+    """A contract matching a corp mate's order fills it. Run on every sync, whichever list the
+    contract came in through; never stops the stock sync."""
+    try:
+        from app.services import orchard
+        orchard.auto_fill(db)
+    except Exception as e:  # noqa: BLE001
+        log.info("Orchard auto-fill skipped: %s", e)
+
+
 async def sync_contracts() -> None:
     from app.esi import resolver
+    from app.models import SyncState
     try:
         await _from_corp()
     except Exception as e:  # noqa: BLE001 — the personal list below still counts
-        log.info("Cherry: corp contracts skipped: %s", e)
+        log.warning("Cherry: corp contracts skipped: %s: %s", type(e).__name__, e)
     with session_scope() as db:
         char = tracked(db)
         if char is None or not has_scope(db, char):
             n = record_history(db)
+            _fill_orders(db)
             if char is not None:
                 _say(db, f"{char.name}'s own contracts aren't allowed yet: only ones to the corporation count"
                          + (f" · {n} stock changes logged" if n else ""))
@@ -419,11 +453,19 @@ async def sync_contracts() -> None:
                 # (or one whose status moved there) still has to reach the history.
                 n = record_history(db)
                 refresh_relevance(db)
+                _fill_orders(db)
                 if n:
                     shown = sum(1 for c in db.scalars(select(CherryContract)) if c.relevant and _n(c.date_issued) >= since(db))
                     _say(db, f"{shown} blueprint-copy contracts read, {n} stock changes logged")
                 db.commit()
                 return
+            # Hold the "nothing changed" marker back until the contracts are stored: if a lookup
+            # below fails, the next run reads the list again instead of seeing "not modified"
+            # (and leaving the new contract's copies on the stock count).
+            state = db.get(SyncState, f"cherry:contracts:{cid}")
+            etag, expires = state.etag, state.expires_at
+            state.etag, state.expires_at = None, None
+            retry = False
             start = since(db).replace(tzinfo=timezone.utc)
             mine = [c for c in res.data if c.get("type") == "item_exchange" and c.get("issuer_id") == cid
                     and _dt(c["date_issued"]) >= start]
@@ -431,14 +473,16 @@ async def sync_contracts() -> None:
             fresh = {}
             for c in mine:
                 row = known.get(c["contract_id"])
-                if row is not None and (row.items or not row.relevant):
-                    continue                      # items never change once read
+                if row is not None and (row.items or c.get("status") not in COUNTED):
+                    continue                      # items never change once read; one whose read failed is
+                                                  # asked again while it still counts against the stock
                 try:
                     fresh[c["contract_id"]] = await esi.get(
                         f"/characters/{cid}/contracts/{c['contract_id']}/items/", token=token)
                 except esi.EsiError as e:
                     log.info("Cherry contract %s items unavailable: %s", c["contract_id"], e)
                     fresh[c["contract_id"]] = None
+                    retry = retry or e.status not in (403, 404)       # gone for good is not worth asking again
             await resolver.resolve_names(db, {x for c in mine for x in (c.get("acceptor_id"), c.get("assignee_id")) if x})
         except esi.NoValidToken:
             return _say(db, f"{char.name} needs to be linked again.")
@@ -467,13 +511,12 @@ async def sync_contracts() -> None:
             row.availability = c.get("availability", "")
             row.date_completed = _dt(c["date_completed"]) if c.get("date_completed") else None
         db.flush()
+        if not retry:
+            state = db.get(SyncState, f"cherry:contracts:{cid}")
+            state.etag, state.expires_at = etag, expires
         n = record_history(db)
         refresh_relevance(db)
-        try:
-            from app.services import orchard
-            orchard.auto_fill(db)              # a contract matching a corp mate's order fills it
-        except Exception as e:  # noqa: BLE001 — never stops the stock sync
-            log.info("Orchard auto-fill skipped: %s", e)
+        _fill_orders(db)
         shown = sum(1 for c in db.scalars(select(CherryContract)) if c.relevant and _n(c.date_issued) >= since(db))
         _say(db, f"{shown} blueprint-copy contracts read" + (f", {n} stock changes logged" if n else ""))
 

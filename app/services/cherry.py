@@ -600,7 +600,7 @@ def save_settings(db: Session, form) -> None:
         nums = []
         for tier, default in zip(("y", "o", "r"), DEFAULT_TH[field[3:]]):
             v = str(form.get(f"{field}_{tier}", "")).strip().replace(",", "")
-            nums.append(int(v) if v.isdigit() else default)
+            nums.append(int(v) if v.isascii() and v.isdigit() and len(v) <= 9 else default)
         nums.sort(reverse=True)                 # yellow >= orange >= red
         _put(db, key, nums)
     if "cat_name" not in form and not form.getlist("cat_name"):

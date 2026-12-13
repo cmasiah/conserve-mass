@@ -60,6 +60,8 @@ def _no_esi_pause_left_over():
     client.clear_pause()
     from app.services.hauling_v2 import discord_quotes, tickets
     discord_quotes.clear_limits()
+    from app.services import cherry_contracts
+    cherry_contracts.forget_relevance()
     tickets._opened_at.clear()
     yield
     client.clear_pause()
