@@ -1958,3 +1958,34 @@ def test_jobs_wait_for_their_own_parts_still_in_production(client, seeded, monke
     assert 'class="sop-wait"' in page and "1 of 2 can start in" in page and "all 2 in" in page
     # Nothing running: the same build starts now and nothing waits.
     assert mfg_slots.ready_after(res0.plan, res0.jobs_running, mfg.recipes(seeded), utcnow()) == {}
+
+
+def test_busy_slots_join_the_plan_when_their_job_ends(client, seeded, monkeypatch):
+    """A character whose slots are all running jobs (say, the parts for this build) isn't left
+    out: each busy slot takes plan jobs from when its job ends."""
+    from datetime import timedelta
+    from app.db import utcnow
+    from app.models import Character, IndustryJob
+    from app.services import mfg, mfg_slots
+    from tests.test_db_locking import CHARS
+    _naglfar_x2(client, seeded, monkeypatch)
+    a, b = CHARS
+    seeded.get(Character, a).track_slots = True
+    seeded.get(Character, b).track_slots = False
+    _skills(seeded, a, {"Industry": 5, "Advanced Industry": 5, "Mass Production": 1, "Reactions": 5,
+                        "Capital Ship Construction": 3})
+    seeded.commit()
+    res = mfg.compute(seeded, mfg.project_data(mfg.draft(seeded)))
+    free = mfg_slots.plan_slots(seeded, res.plan, res.names)
+    cap = next(x for x in free.builders if x.character.character_id == a).capacity["manufacturing"]
+    assert cap >= 2 and free.builders[0].jobs
+    now = utcnow()
+    seeded.add_all([IndustryJob(job_id=50 + i, owner_type="character", owner_id=a, installer_id=a, activity_id=1,
+                                blueprint_type_id=999, product_type_id=998, runs=1, status="active",
+                                start_date=now, end_date=now + timedelta(hours=2 + i)) for i in range(cap)])
+    seeded.commit()
+    busy = mfg_slots.plan_slots(seeded, res.plan, res.names)
+    me = next(x for x in busy.builders if x.character.character_id == a)
+    assert me.slots["manufacturing"] == 0 and len(me.frees["manufacturing"]) == cap
+    assert me.jobs and not [u for u in busy.unassigned if u["activity"] == "manufacturing"]
+    assert min(j["start"] for j in me.jobs if j["activity"] == "manufacturing") >= 2 * 3600 - 120
