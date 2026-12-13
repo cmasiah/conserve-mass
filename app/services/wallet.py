@@ -17,8 +17,8 @@ from sqlalchemy.orm import Session
 from app.db import utcnow
 from app.models import Character, Corporation, WalletBalance, WalletJournal
 
-HAUL, MARKET, INDUSTRY, PVE, PLANETS, SERVICES, INSURANCE, TRANSFER, OTHER = (
-    "Hauling & contracts", "Market trading", "Industry", "Bounties & missions", "Planetary",
+HAUL, TRADE, MARKET, INDUSTRY, PVE, PLANETS, SERVICES, INSURANCE, TRANSFER, OTHER = (
+    "Hauling", "Contract trade", "Market trading", "Industry", "Bounties & missions", "Planetary",
     "Structures & services", "Insurance", "Transfers", "Other")
 
 # ref_type -> (area, role). role: flow (the sign says gain or spend), fee, transfer.
@@ -56,9 +56,30 @@ _put(TRANSFER, "transfer", "player_donation", "corporation_account_withdrawal",
      "corporation_dividend_payment", "player_trading", "corporation_payment",
      "corporation_logo_change_cost", "transaction", "internal_security_tax")
 
-AREA_ORDER = (HAUL, MARKET, INDUSTRY, PVE, PLANETS, INSURANCE, SERVICES, OTHER, TRANSFER)
+AREA_ORDER = (HAUL, TRADE, MARKET, INDUSTRY, PVE, PLANETS, INSURANCE, SERVICES, OTHER, TRANSFER)
 RANGES = (("7d", 7), ("30d", 30), ("90d", 90), ("1y", 365), ("All", 0))
 SCOPES = (("all", "Everything"), ("character", "Personal"), ("corporation", "Corp"))
+
+
+def contract_kinds(db: Session, ids) -> dict[int, str]:
+    """{contract id: "haul" or "trade"}: a courier contract, or one that belongs to a bulk job,
+    is hauling; anything else (selling or buying by contract) is contract trade."""
+    from app.models import Contract
+    ids = [i for i in set(ids) if i]
+    out: dict[int, str] = {}
+    for k in range(0, len(ids), 900):
+        for cid, typ, job in db.execute(select(Contract.contract_id, Contract.type, Contract.job_id)
+                                        .where(Contract.contract_id.in_(ids[k:k + 900]))):
+            out[cid] = "haul" if typ == "courier" or job else "trade"
+    return out
+
+
+def area_of(ref_type: str, context_id: int | None, kinds: dict[int, str]) -> tuple[str, str]:
+    """classify(), with contract money split: hauls (couriers, bulk jobs) apart from trade."""
+    area, role = classify(ref_type)
+    if area == HAUL and kinds.get(context_id or 0) != "haul":
+        area = TRADE
+    return area, role
 
 
 def classify(ref_type: str) -> tuple[str, str]:
@@ -170,6 +191,45 @@ def chart(points: list[dict], width: int = 960, height: int = 260, pad: int = 8)
             "from": points[0]["date"], "to": points[-1]["date"]}
 
 
+def day_moves(db: Session, days: int = 30, scope: str = "all") -> dict[str, dict]:
+    """{"YYYY-MM-DD": {"in", "out", "areas": [(area, net), ...]}}: what moved the balance each
+    day, biggest first, for the chart's hover. Transfers between wallets are left out."""
+    day = func.strftime("%Y-%m-%d", WalletJournal.date)
+    is_contract = WalletJournal.ref_type.like("contract%")
+    ctx = func.coalesce(func.iif(is_contract, WalletJournal.context_id, None), 0)
+    q = select(day, WalletJournal.ref_type, ctx, func.sum(WalletJournal.amount)).group_by(day, WalletJournal.ref_type, ctx)
+    since = _since(days)
+    if since is not None:
+        q = q.where(WalletJournal.date >= since)
+    if scope != "all":
+        q = q.where(WalletJournal.owner_type == scope)
+    got = list(db.execute(q))
+    kinds = contract_kinds(db, [c for _d, _r, c, _a in got])
+    out: dict[str, dict] = {}
+    for d, ref, cid, amount in got:
+        area, role = area_of(ref, cid, kinds)
+        if role == "transfer":
+            continue
+        amount = float(amount or 0.0)
+        row = out.setdefault(d, {"in": 0.0, "out": 0.0, "by": defaultdict(float)})
+        row["in" if amount >= 0 else "out"] += abs(amount)
+        row["by"][area] += amount
+    for row in out.values():
+        row["areas"] = sorted(((a, v) for a, v in row.pop("by").items() if abs(v) >= 1), key=lambda kv: -abs(kv[1]))[:4]
+    return out
+
+
+def chart_data(points: list[dict], moves: dict[str, dict]) -> list[dict]:
+    """The balance points with each day's moves, for the interactive chart."""
+    out = []
+    for p in points:
+        m = moves.get(p["date"].isoformat(), {})
+        out.append({"d": p["date"].isoformat(), "t": round(p["total"], 2), "p": round(p["personal"], 2),
+                    "c": round(p["corp"], 2), "in": round(m.get("in", 0.0), 2), "out": round(m.get("out", 0.0), 2),
+                    "a": [[a, round(v, 2)] for a, v in m.get("areas", [])]})
+    return out
+
+
 # ------------------------------------------------------------------ gains, fees, areas
 
 def _since(days: int):
@@ -178,8 +238,10 @@ def _since(days: int):
 
 def flows(db: Session, days: int = 30, scope: str = "all") -> dict:
     """Journal money by area and role over the period: gains, spend, fees, transfers."""
+    is_contract = WalletJournal.ref_type.like("contract%")
+    ctx = func.coalesce(func.iif(is_contract, WalletJournal.context_id, None), 0)
     q = select(WalletJournal.ref_type, WalletJournal.owner_type, func.sum(WalletJournal.amount),
-               func.count()).group_by(WalletJournal.ref_type, WalletJournal.owner_type)
+               func.count(), ctx).group_by(WalletJournal.ref_type, WalletJournal.owner_type, ctx)
     since = _since(days)
     if since is not None:
         q = q.where(WalletJournal.date >= since)
@@ -189,8 +251,10 @@ def flows(db: Session, days: int = 30, scope: str = "all") -> dict:
                               for a in AREA_ORDER}
     fees: dict[str, float] = defaultdict(float)
     owner: dict[str, dict[str, float]] = {"character": defaultdict(float), "corporation": defaultdict(float)}
-    for ref, otype, amount, n in db.execute(q):
-        area, role = classify(ref)
+    got = list(db.execute(q))
+    kinds = contract_kinds(db, [c for *_r, c in got])
+    for ref, otype, amount, n, cid in got:
+        area, role = area_of(ref, cid, kinds)
         amount = float(amount or 0.0)
         row = areas[area]
         row["n"] += n
@@ -274,9 +338,11 @@ def journal(db: Session, days: int = 30, scope: str = "all", limit: int = 500) -
         q = q.where(WalletJournal.date >= since)
     if scope != "all":
         q = q.where(WalletJournal.owner_type == scope)
+    lines = list(db.scalars(q))
+    kinds = contract_kinds(db, [j.context_id for j in lines if j.ref_type.startswith("contract")])
     out = []
-    for j in db.scalars(q):
-        area, role = classify(j.ref_type)
+    for j in lines:
+        area, role = area_of(j.ref_type, j.context_id, kinds)
         who = chars.get(j.owner_id) if j.owner_type == "character" else corps.get(j.owner_id)
         out.append({"date": j.date, "who": who or str(j.owner_id), "type": j.owner_type, "area": area, "role": role,
                     "ref": nice(j.ref_type), "amount": j.amount, "text": j.description or ""})

@@ -321,3 +321,9 @@ input.qty.small-qty { padding: 2px 6px; font-size: 12px; }
 .dc-tag.bad { background: #ef4444; color: #fff; }
 .dc-tag.up { background: rgba(56, 189, 248, .18); color: #7dd3fc; }
 .dc-up .dc-h { color: #7dd3fc; }
+/* A hangar's ships and containers fold under it */
+.own-fold { flex: none; width: 18px; height: 18px; padding: 0; margin-right: 2px; border: 0; background: none; cursor: pointer; display: inline-grid; place-items: center; }
+.own-fold svg { width: 12px; height: 12px; fill: none; stroke: var(--muted); stroke-width: 2.4; transform: rotate(90deg); transition: transform .15s ease; }
+.own-grp.closed .own-fold svg { transform: rotate(0deg); }
+.own-fold:hover svg { stroke: var(--text); }
+.own-grp.closed .place-cont { display: none; }

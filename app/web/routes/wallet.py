@@ -20,6 +20,7 @@ def page(request: Request, range: str = "30d", who: str = "all", db: Session = D
     fl = svc.flows(db, days, who)
     every = svc.series(db, 0, who)
     return render(request, "wallet.html", ranges=[r for r, _ in svc.RANGES], scopes=svc.SCOPES, range=range, who=who,
-                  wallets=ws, tot=svc.totals(ws), chart=svc.chart(pts), flows=fl, months=svc.monthly(db, who),
+                  wallets=ws, tot=svc.totals(ws), chart=svc.chart(pts), flows=fl,
+                  chart_data=svc.chart_data(pts, svc.day_moves(db, days, who)), months=svc.monthly(db, who),
                   career=svc.career(db, every), journal=svc.journal(db, days, who), start=pts[0] if pts else None,
                   end=pts[-1] if pts else None, now=utcnow())

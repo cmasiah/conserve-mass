@@ -81,9 +81,10 @@
               <span class="muted small">{{ st.count }}</span>
             </summary>
             {% for o in st.owners %}{% set o_cov = st.name if st.watched else st_cov %}{% set o_last = loop.last %}
-              <div class="own-grp">
+              <div class="own-grp" data-grp="{{ st.id }}:{{ o.type }}:{{ o.id }}:{{ o.division or '' }}">
               <div class="place-owner prow {{ 'watched' if o.watched else ('covered' if o_cov) }}" data-text="{{ o.label | lower }}">
                 <span class="tl tl-own {{ 'last' if o_last }} {{ 'kids' if o.containers }}" aria-hidden="true"></span>
+                {% if o.containers %}<button type="button" class="own-fold" aria-expanded="true" data-tip="Show or hide what's inside ({{ o.containers | length }})"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 6l6 6-6 6"/></svg></button>{% endif %}
                 <span class="pstar">
                 {% if o.type == 'corporation' and o.division %}
                   {{ watch_btn(csrf, 'division', st.id, st.name ~ ' › ' ~ o.label, o.watched, here, o.id, o.division, covered_by=o_cov, partial=o.partial) }}
@@ -194,4 +195,20 @@
 <script src="/static/assets.js?v={{ ASSET_V }}"></script>
 {{ clip_script() }}
 </div>
+<script nonce="{{ csp_nonce() }}">
+// Hangars with ships and containers fold, and stay as you left them.
+(() => {
+  const KEY = 'cmass.assets.folded';
+  let shut = new Set(); try { shut = new Set(JSON.parse(localStorage.getItem(KEY) || '[]')); } catch (_) { /* fresh */ }
+  const apply = (g, closed) => { g.classList.toggle('closed', closed); const b = g.querySelector('.own-fold'); if (b) b.setAttribute('aria-expanded', String(!closed)); };
+  document.querySelectorAll('.own-grp[data-grp]').forEach(g => apply(g, shut.has(g.dataset.grp)));
+  document.addEventListener('click', (e) => {
+    const b = e.target.closest('.own-fold'); if (!b) return;
+    e.preventDefault(); e.stopPropagation();
+    const g = b.closest('.own-grp'), closed = !g.classList.contains('closed');
+    apply(g, closed); closed ? shut.add(g.dataset.grp) : shut.delete(g.dataset.grp);
+    try { localStorage.setItem(KEY, JSON.stringify([...shut])); } catch (_) { /* fine */ }
+  });
+})();
+</script>
 {% endblock %}

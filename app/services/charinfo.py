@@ -439,6 +439,16 @@ def alpha_flags(db: Session, chars: list[Character]) -> set[int]:
         CharacterSkill.character_id.in_(ids), CharacterSkill.active_level < CharacterSkill.trained_level).distinct()))
 
 
+# Pirate implant sets ("High-grade Amulet Alpha"): a symbol each, close to what they are.
+SET_RE = __import__("re").compile(r"^(?P<grade>Low|Mid|High)-grade (?P<set>[A-Za-z]+) (?P<slot>Alpha|Beta|Gamma|Delta|Epsilon|Omega)$")
+SET_SYMBOLS = {
+    "Amulet": "☥", "Slave": "⛓", "Snake": "∿", "Crystal": "◆", "Halo": "◯", "Talisman": "✦",
+    "Ascendancy": "⇧", "Nirvana": "❀", "Virtue": "✚", "Grail": "♆", "Hydra": "✺", "Centurion": "⛨",
+    "Harvest": "⚒", "Nomad": "➶", "Rapture": "ϟ", "Savior": "✙", "Spur": "➹", "Talon": "⚚",
+    "Edge": "⟋", "Jackal": "⚔", "Asklepian": "⚕", "Mimesis": "◐", "Genolution": "⌬",
+}
+
+
 def implant_label(name: str) -> dict:
     """Short label for the plain attribute implants (slots 1-5), e.g. "Improved +5" (Per);
     named hardwirings ('Beancounter', 'Alchemist', ...) are flagged special; anything else
@@ -455,6 +465,12 @@ def implant_label(name: str) -> dict:
         return {"text": f"{grade} +{bonus}", "short": f"{attr} +{bonus}", "attr": attr,
                 "bonus": bonus, "full": name, "kind": "attribute",
                 "order": list(ATTRIBUTE_IMPLANTS.values()).index(attr)}
+    st = SET_RE.match(name or "")
+    if st:
+        sym = SET_SYMBOLS.get(st["set"], "◈")
+        return {"text": name, "short": f"{st['set']} {st['slot']}", "full": name, "kind": "set",
+                "set": st["set"], "grade": st["grade"][0] + "G", "symbol": sym, "order": 5,
+                "tip": f"{name}\n{st['grade']}-grade {st['set']} set · {st['slot']}"}
     special = _SPECIAL_RE.search(name or "")
     short = name
     if special:

@@ -244,3 +244,7 @@ main .ore-hud .seg form button.r-director.on:not(.tgl) { background: rgba(245, 1
 .ore-hud .q-cell { font-size: .85rem; max-width: 26rem; }
 .ore-hud .q-cell .q-name { margin-right: .3rem; }
 .ore-hud .q-cell .sph { font-size: .72rem; padding: 0 .3rem; margin-left: 0; white-space: nowrap; }
+/* Pirate implant sets (Amulet, Snake, Crystal...): violet, apart from hardwirings' amber star */
+.cc-imp-set { border-color: rgba(192, 132, 252, .55); background: rgba(192, 132, 252, .06); }
+.cc-desig-set { background: rgba(192, 132, 252, .16); color: #e9d5ff; border-color: rgba(192, 132, 252, .5); font-size: 14px; }
+.implant-list .imp-set { border-color: rgba(192, 132, 252, .7); color: #e9d5ff; box-shadow: 0 0 0 1px rgba(192, 132, 252, .15); }

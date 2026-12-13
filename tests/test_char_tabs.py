@@ -185,9 +185,7 @@ def test_implant_labels():
     assert implant_label("Ocular Filter - Improved")["text"] == "Improved +5"
     assert implant_label("Limited Neural Boost - Beta")["text"] == "Limited Beta +2"
     assert implant_label("Zainou 'Beancounter' Industry BX-802")["kind"] == "special"
-    assert implant_label("High-grade Amulet Alpha") == {
-        "text": "High-grade Amulet Alpha", "short": "High-grade Amulet Alpha",
-        "full": "High-grade Amulet Alpha", "kind": "other", "order": 7}
+    assert implant_label("High-grade Amulet Alpha")["kind"] == "set"      # pirate sets have their own kind
     assert implant_label("Ocular Filter - Improved")["short"] == "Per +5"
     assert implant_label("Eifyr and Co. 'Alchemist' Biology BY-810")["short"] == "Alchemist BY-810"
 
@@ -394,3 +392,13 @@ def test_corporations_are_refreshed_from_esi_affiliation(seeded, monkeypatch):
     seeded.expire_all()
     assert seeded.get(Character, ch.character_id).corporation_id == 98000111
     assert seeded.get(Corporation, 98000111).name == "Real Corp"
+
+
+def test_pirate_set_implants_get_a_symbol_of_their_own():
+    from app.services import charinfo
+    a = charinfo.implant_label("High-grade Amulet Alpha")
+    s = charinfo.implant_label("Mid-grade Snake Omega")
+    assert a["kind"] == "set" and a["symbol"] == "☥" and a["grade"] == "HG" and a["short"] == "Amulet Alpha"
+    assert s["kind"] == "set" and s["symbol"] == "∿" and s["grade"] == "MG"
+    assert charinfo.implant_label("Low-grade Unknownset Beta")["symbol"] == "◈"
+    assert charinfo.implant_label("Ocular Filter - Improved")["kind"] == "attribute"

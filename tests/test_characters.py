@@ -450,7 +450,7 @@ def test_implant_hover_says_slot_and_effect():
     assert lab["tip"] == "Zainou 'Beancounter' Industry BX-804\nSlot 8 · manufacturing time -4%"
     assert implant_label("Eifyr and Co. 'Alchemist' Biology BY-810")["tip"].endswith("Slot 8 · booster duration +10%")
     assert implant_label("Eifyr and Co. 'Alchemist' Neurotoxin Recovery NR-1005")["tip"].endswith("Slot 10 · booster handling")
-    assert "tip" not in implant_label("High-grade Amulet Alpha")
+    assert implant_label("High-grade Amulet Alpha")["kind"] == "set"          # sets get a symbol and their own tip
 
 
 def test_alpha_badge_replaces_the_alpha_limited_column(client, seeded):

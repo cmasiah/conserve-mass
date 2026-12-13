@@ -32,3 +32,28 @@
 .ore-hud .wl-facts div { display: flex; flex-direction: column; gap: .15rem; }
 .ore-hud .wl-facts span { color: var(--steel); font: 600 .78rem "Rajdhani", sans-serif; text-transform: uppercase; letter-spacing: .12em; }
 .ore-hud .wl-facts b { font: 600 1.15rem "JetBrains Mono", monospace; }
+/* Interactive balance chart (wallet-chart.js) */
+.ore-hud .wl-plot { position: relative; width: 100%; }
+.ore-hud .wl-svg { display: block; width: 100%; height: auto; }
+.ore-hud .wl-svg .g { stroke: var(--line); stroke-width: 1; }
+.ore-hud .wl-svg .yl { fill: var(--steel); font: 11px "JetBrains Mono", monospace; text-anchor: end; }
+.ore-hud .wl-svg .xl { fill: var(--steel); font: 11px "JetBrains Mono", monospace; text-anchor: middle; }
+.ore-hud .wl-svg .ln { fill: none; stroke-width: 2; }
+.ore-hud .wl-svg .ln.total { stroke: var(--bone); stroke-width: 2.4; }
+.ore-hud .wl-svg .ln.personal { stroke: var(--amber); }
+.ore-hud .wl-svg .ln.corp { stroke: var(--green); }
+.ore-hud .wl-svg .fill { fill: rgba(245, 158, 11, .06); }
+.ore-hud .wl-svg .bin { fill: rgba(16, 185, 129, .55); }
+.ore-hud .wl-svg .bout { fill: rgba(239, 68, 68, .5); }
+.ore-hud .wl-svg .cross { stroke: var(--steel); stroke-dasharray: 3 3; }
+.ore-hud .wl-svg .dot { stroke: var(--canvas); stroke-width: 1.5; }
+.ore-hud .wl-svg .dot-t { fill: var(--bone); } .ore-hud .wl-svg .dot-p { fill: var(--amber); } .ore-hud .wl-svg .dot-c { fill: var(--green); }
+.ore-hud .wl-tip { position: absolute; z-index: 5; min-width: 210px; padding: .55rem .7rem; background: #131519; border: 1px solid var(--amber);
+  border-radius: 2px; box-shadow: 0 8px 24px rgba(0, 0, 0, .5); font-size: .82rem; pointer-events: none; }
+.ore-hud .wl-tip b { display: block; margin-bottom: .3rem; color: var(--amber); font-family: "JetBrains Mono", monospace; }
+.ore-hud .wl-tip .r { display: flex; justify-content: space-between; gap: 1rem; font-family: "JetBrains Mono", monospace; }
+.ore-hud .wl-tip .r span:first-child { font-family: inherit; }
+.ore-hud .wl-tip .r i { display: inline-block; width: .7rem; height: .2rem; margin-right: .35rem; vertical-align: middle; }
+.ore-hud .wl-tip .chg { margin-top: .2rem; padding-top: .2rem; border-top: 1px solid var(--line); }
+.ore-hud .wl-tip .sub { color: var(--steel); font-size: .78rem; }
+.ore-hud .wl-tip .k-total { background: var(--bone); } .ore-hud .wl-tip .k-personal { background: var(--amber); } .ore-hud .wl-tip .k-corp { background: var(--green); }

@@ -207,7 +207,7 @@
         {% elif not ch.track_skills %}<span class="muted">Skills tracking is off</span>
         {% elif r.implants %}<div class="imp-line"><span class="imp-n"><strong>{{ r.implants | length }}</strong><span class="muted">/10</span></span>
           {% if r.attr_implants %}<span class="imp-attrs {{ 'imp-attrs-set' if r.full_set }} {{ 'imp-attrs-gap' if r.missing_one }}" data-tip="{{ r.attr_implants | map(attribute='full') | join('\n') }}">{% for i in r.attr_implants %}<span class="ia"><b>{{ i.attr }}</b>+{{ i.bonus }}</span>{% endfor %}{% if r.missing_one %}<span class="ia-gap" data-tip="Missing +{{ r.missing_one.grade }} {{ r.missing_one.name }} · slot {{ r.missing_one.slot }}"><b>{{ r.missing_one.attr }}</b>?</span>{% endif %}</span>{% endif %}
-          {% if r.other_implants %}<div class="implant-list">{% for i in r.other_implants %}<span class="imp imp-{{ i.kind }}" data-tip="{{ i.tip or i.full }}">{{ i.short }}</span>{% endfor %}</div>{% endif %}</div>
+          {% if r.other_implants %}<div class="implant-list">{% for i in r.other_implants %}<span class="imp imp-{{ i.kind }}" data-tip="{{ i.tip or i.full }}">{% if i.symbol %}{{ i.symbol }} {% endif %}{{ i.short }}</span>{% endfor %}</div>{% endif %}</div>
         {% elif r.synced %}<span class="muted">None plugged in</span>
         {% else %}<span class="muted">Syncing…</span>{% endif %}
       </td>

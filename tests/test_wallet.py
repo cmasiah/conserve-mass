@@ -43,7 +43,8 @@ def test_flows_split_gains_fees_and_transfers(db):
     assert f["transfers"] == pytest.approx(-2e9)                  # moved, not lost
     assert f["net"] == pytest.approx(f["gain"] - f["fees"])
     areas = {a["area"]: a for a in f["areas"]}
-    assert areas[w.HAUL]["gain"] == pytest.approx(3e9) and areas[w.MARKET]["fees"] == pytest.approx(1e8)
+    # a contract reward with no known contract is contract trade, not hauling
+    assert areas[w.TRADE]["gain"] == pytest.approx(3e9) and areas[w.MARKET]["fees"] == pytest.approx(1e8)
     assert w.flows(db, 30, "corporation")["gain"] == pytest.approx(3e9 + 1e6)
     assert [m["month"] for m in w.monthly(db)] and w.monthly(db)[-1]["fees"] > 0
 
@@ -64,7 +65,7 @@ def test_wallet_page_renders_with_and_without_data(client, seeded):
     assert "No wallet data yet" in page
     _seed(seeded)
     page = client.get("/wallet?range=90d&who=all").text
-    assert "Total ISK" in page and "Where it came from" in page and "Month by month" in page and "Hauling &amp; contracts" in page
+    assert "Total ISK" in page and "Where it came from" in page and "Month by month" in page and "Contract trade" in page and 'id="wl-plot"' in page
     assert 'data-page-size="15"' in page and "Career" in page
     assert client.get("/wallet?who=corporation&range=7d").status_code == 200
     assert ">Wallet<" in client.get("/").text
@@ -78,3 +79,31 @@ def test_record_balance_keeps_changes_and_gaps_only(db):
     assert market.record_balance(db, "character", PILOT, 0, 150.0)
     db.commit()
     assert db.query(WalletBalance).count() == 2
+
+
+def test_couriers_and_bulk_jobs_are_hauling_and_sales_are_contract_trade(db):
+    from app.models import Contract, Corporation, Customer, WalletJournal
+    from app.services import wallet as w
+    now = utcnow()
+    if db.get(Corporation, CORP) is None:
+        db.add(Corporation(corporation_id=CORP, name="Corp"))
+    db.add(Customer(character_id=1, name="Mate")); db.flush()
+    db.add_all([Contract(contract_id=501, type="courier", status="finished", issuer_id=1, corporation_id=CORP,
+                         date_issued=now, reward_isk=50e6),
+                Contract(contract_id=502, type="item_exchange", status="finished", issuer_id=1, corporation_id=CORP,
+                         date_issued=now, price_isk=900e6)])
+    db.flush()
+    for i, ref, ctx, amt in ((11, "contract_reward_deposited", 501, 50e6), (12, "contract_price_payment_corp", 502, 900e6),
+                             (13, "contract_brokers_fee_corp", 502, -9e6)):
+        db.add(WalletJournal(id=i, owner_type="corporation", owner_id=CORP, division=1, date=now - timedelta(hours=2),
+                             ref_type=ref, amount=amt, balance=1e9, context_id=ctx, context_id_type="contract_id"))
+    db.commit()
+    areas = {a["area"]: a for a in w.flows(db, 30)["areas"]}
+    assert areas[w.HAUL]["gain"] == pytest.approx(50e6)
+    assert areas[w.TRADE]["gain"] == pytest.approx(900e6) and areas[w.TRADE]["fees"] == pytest.approx(9e6)
+    j = {r["ref"]: r["area"] for r in w.journal(db, 30)}
+    assert w.HAUL in j.values() and w.TRADE in j.values()
+    day = w.day_moves(db, 30)
+    assert any(dict(m["areas"]).get(w.TRADE) for m in day.values())
+    data = w.chart_data(w.series(db, 7), day)
+    assert {"d", "t", "p", "c", "in", "out", "a"} <= set(data[-1])
