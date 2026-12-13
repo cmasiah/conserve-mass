@@ -214,6 +214,9 @@ def _personal_tokens(db: Session, scope: str, toggle: str) -> list[EsiToken]:
 
 
 ROLE_DENIED_RETRY = timedelta(hours=6)
+ROLE_FOR_SCOPE = {"esi-assets.read_corporation_assets.v1": "Director",
+                  "esi-corporations.read_blueprints.v1": "Director",
+                  "esi-industry.read_corporation_jobs.v1": "Factory Manager"}
 
 
 def _denied_key(scope: str, character_id: int) -> str:
@@ -239,9 +242,11 @@ async def _corp_get(db: Session, corp_id: int, scope: str, key: str, path: str,
     one for ROLE_DENIED_RETRY, so a member without roles doesn't cost an ESI error
     (5 rate-limit tokens, plus the global error budget) on every run."""
     now = utcnow()
+    denied: list[str] = []
     for t in _corp_candidates(db, corp_id, scope):
         parked = db.get(SyncState, _denied_key(scope, t.character_id))
         if parked and parked.expires_at and parked.expires_at > now:
+            denied.append(t.character.name)
             continue
         try:
             token = await esi.access_token(db, t.character_id)
@@ -256,9 +261,26 @@ async def _corp_get(db: Session, corp_id: int, scope: str, key: str, path: str,
             row.last_error = f"{e.status}: {t.character.name} lacks the corp role"
             db.add(row)
             db.commit()
+            denied.append(t.character.name)
             log.info("%s can't read %s (corp role missing); trying another character",
                      t.character.name, path)
+    if denied:                                     # say it plainly instead of ESI's raw JSON
+        row = db.get(SyncState, key) or SyncState(key=key)
+        corp = db.get(Corporation, corp_id)
+        row.last_error = (f"403: {', '.join(denied)} lack{'s' if len(denied) == 1 else ''} the in-game "
+                          f"{ROLE_FOR_SCOPE.get(scope, 'corp')} role in {corp.name if corp else corp_id}. "
+                          "Grant it in game, then press Sync Now.")
+        db.add(row)
+        db.commit()
     return None
+
+
+def clear_role_parks(db: Session) -> int:
+    """Forget 'this character lacks the corp role' so the next sync asks ESI again
+    (pressed after granting the role in game, instead of waiting out ROLE_DENIED_RETRY)."""
+    n = db.execute(delete(SyncState).where(SyncState.key.like("denied:%"))).rowcount or 0
+    db.commit()
+    return n
 
 
 async def _corp_token(db: Session, corp_id: int, scope: str) -> str | None:
