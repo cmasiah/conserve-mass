@@ -856,6 +856,10 @@ def test_a_member_opens_one_ticket_a_private_thread_that_pings_dispatch(served, 
     assert again == (tid, False) and len(threads) == 1                                 # one open ticket per member
     _go(lambda: tickets.close(bot, tid))
     assert calls[-1] == ("edit", tid, {"archived": True, "locked": True})
+    import pytest
+    with pytest.raises(tickets.TicketError, match="a few minutes ago"):               # no close-and-reopen pinging of Dispatch
+        _go(lambda: tickets.open_for(bot, MEMBER, "discord name", bot_mod.TicketCloseView()))
+    tickets._opened_at.clear()                                                        # ten minutes later
     tid2, new2 = _go(lambda: tickets.open_for(bot, MEMBER, "discord name", bot_mod.TicketCloseView()))
     assert new2 and tid2 != tid                                                       # closed: the next one is new
     tid3, _ = _go(lambda: tickets.open_for(bot, 424242, "Some Stranger", bot_mod.TicketCloseView()))

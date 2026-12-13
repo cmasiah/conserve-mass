@@ -16,11 +16,23 @@ from app.config import get_settings
 
 log = logging.getLogger(__name__)
 REASON = "Logged in with EVE (/login)"
+GONE = "No longer linked, blocked, or left the alliance"
 
 
-async def after_login(discord_user_id: int, character_name: str, cherry: bool, bot=None) -> list[str]:
-    """Rename and sort one member. Returns what was done ("nickname", "pilot", "cherry",
-    "cherry removed"), for the log and the tests."""
+async def apply(discord_user_id: int, bot=None) -> list[str]:
+    """Bring one account's nickname and roles in line with what the app knows right now:
+    after a login, an unlink, a block (or its lifting), or a change of corporation."""
+    from app.db import session_scope
+    from app.services.hauling_v2 import discord_quotes
+    with session_scope() as db:
+        name, pilot, cherry = discord_quotes.roles_for(db, discord_user_id)
+    return await after_login(discord_user_id, name if pilot else "", cherry, bot=bot, pilot=pilot)
+
+
+async def after_login(discord_user_id: int, character_name: str, cherry: bool, bot=None, pilot: bool = True) -> list[str]:
+    """Rename and sort one member. Returns what was done ("nickname", "pilot", "pilot removed",
+    "cherry", "cherry removed"), for the log and the tests. pilot=False: not one of ours (never
+    linked, unlinked, blocked, or left), so the roles come off."""
     s = get_settings()
     if bot is None:
         from app.discord_bot import bot
@@ -38,9 +50,12 @@ async def after_login(discord_user_id: int, character_name: str, cherry: bool, b
     if character_name:
         await step("nickname", bot.http.edit_member(guild, discord_user_id, nick=character_name[:32], reason=REASON))
     if s.discord_pilot_role_id:
-        await step("pilot", bot.http.add_role(guild, discord_user_id, s.discord_pilot_role_id, reason=REASON))
+        if pilot:
+            await step("pilot", bot.http.add_role(guild, discord_user_id, s.discord_pilot_role_id, reason=REASON))
+        else:
+            await step("pilot removed", bot.http.remove_role(guild, discord_user_id, s.discord_pilot_role_id, reason=GONE))
     if s.discord_cherry_role_id:
-        if cherry:
+        if cherry and pilot:
             await step("cherry", bot.http.add_role(guild, discord_user_id, s.discord_cherry_role_id, reason=REASON))
         else:
             await step("cherry removed", bot.http.remove_role(guild, discord_user_id, s.discord_cherry_role_id, reason=REASON))
