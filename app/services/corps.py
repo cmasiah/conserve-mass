@@ -9,7 +9,7 @@ from sqlalchemy import delete, select
 from sqlalchemy.orm import Session
 
 from app.config import get_settings
-from app.models import AssetNode, Blueprint, Corporation, IndustryJob, SyncState
+from app.models import Asset, AssetNode, Blueprint, Corporation, IndustryJob, SyncState
 
 
 def home_corp(db: Session) -> Corporation | None:
@@ -17,8 +17,17 @@ def home_corp(db: Session) -> Corporation | None:
 
 
 def corp_sync_keys(corp_id: int) -> list[str]:
+    """Every ESI cache marker the Corp data switch covers (copy jobs have their own switch)."""
     return [f"jobs:corp:{corp_id}", f"bps:corp:{corp_id}", f"divisions:{corp_id}",
-            f"assets:corp:{corp_id}"]
+            f"assets:corp:{corp_id}", f"assetsync:corp:{corp_id}", f"orders:corp:{corp_id}"]
+
+
+def forget_untracked(db: Session) -> int:
+    """Drop cache markers (and the errors on them) left by corps whose data is switched off,
+    so an old 403 doesn't hang on a sync panel for a corp nothing asks about any more."""
+    keys = [k for c in db.scalars(select(Corporation).where(Corporation.is_tracked.is_(False)))
+            for k in corp_sync_keys(c.corporation_id)]
+    return (db.execute(delete(SyncState).where(SyncState.key.in_(keys))).rowcount or 0) if keys else 0
 
 
 def set_tracked(db: Session, corp: Corporation, on: bool) -> None:
@@ -28,7 +37,7 @@ def set_tracked(db: Session, corp: Corporation, on: bool) -> None:
     if on:
         return
     cid = corp.corporation_id
-    for model in (IndustryJob, Blueprint, AssetNode):
+    for model in (IndustryJob, Blueprint, AssetNode, Asset):
         db.execute(delete(model).where(model.owner_type == "corporation",
                                        model.owner_id == cid))
     db.execute(delete(SyncState).where(SyncState.key.in_(corp_sync_keys(cid))))

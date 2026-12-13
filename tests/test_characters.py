@@ -274,6 +274,26 @@ def test_corp_switch_off_clears_corp_data_but_not_personal(seeded):
     assert not seeded.get(Corporation, CORP).is_tracked
 
 
+def test_a_corp_switched_off_leaves_no_old_hangar_error_on_the_sync_panel(seeded):
+    """The hangar marker is assetsync:corp:<id>; an old 403 on it used to outlive the switch."""
+    from app.models import Corporation, SyncState
+    from app.services import sync_info
+    from app.services.corps import forget_untracked, set_tracked
+    err = '403: {"error":"Character does not have required role(s)"}'
+    seeded.add(SyncState(key=f"assetsync:corp:{CORP}", last_error=err))
+    seeded.commit()
+    set_tracked(seeded, seeded.get(Corporation, CORP), False)
+    seeded.commit()
+    assert seeded.get(SyncState, f"assetsync:corp:{CORP}") is None
+    # A corp already switched off before this fix: the next asset sync sweeps the leftover
+    seeded.add(SyncState(key=f"assetsync:corp:{CORP}", last_error=err))
+    seeded.commit()
+    assert forget_untracked(seeded) == 1
+    seeded.commit()
+    feed = [f for f in sync_info.feeds(seeded, "industry") if f.label == "Assets"]
+    assert not feed or not feed[0].errors
+
+
 def test_members_never_read_corp_data_even_with_corp_scopes(seeded, fake_esi):  # noqa: F811
     from app.models import Character, EsiToken
     from app.services.industry import sync_jobs
