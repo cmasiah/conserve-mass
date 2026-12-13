@@ -20,6 +20,7 @@ from app.services.industry import GOLD_SLOTS
 from app.services import mfg_calc as calc
 from app.services import mfg_supply as supply
 from app.services import mfg_explain, mfg_handover, mfg_window
+from app.utils import parse_amount
 from app.web.templating import flash, render
 
 async def bind_owner(request: Request) -> None:
@@ -78,14 +79,8 @@ def _split_days(vals: dict, form) -> None:
 
 def _units(v) -> int | None:
     """'10', '1,000', '2.5k', '1m' -> a whole number."""
-    t = str(v or "").strip().lower().replace(",", "").replace(" ", "")
-    if not t:
-        return None
-    mult = {"k": 1_000, "m": 1_000_000, "b": 1_000_000_000}.get(t[-1], 1)
-    try:
-        return int(float(t[:-1] if mult != 1 else t) * mult)
-    except (ValueError, OverflowError):
-        return None
+    n = parse_amount(v)
+    return None if n is None else int(n)
 
 
 PRICE_MAX_AGE = timedelta(hours=1)
@@ -273,7 +268,7 @@ def _price_list(db: Session, s: dict) -> dict:
     out: dict = {"used": [], "selling": [], "hand": []}
     st = sde.status(db)
     if data["rows"] and st.get("blueprints"):
-        res = mfg.compute(db, data)
+        res = mfg.compute(db, data, compare_split=False)
         rec = mfg.recipes(db)
         ids = {t for t in set(res.before.need) | set(res.plan.buy) | set(data["buy"]) if t in res.price}
         mk = {m.type_id: m for m in db.scalars(select(MarketPrice).where(MarketPrice.type_id.in_(ids)))} if ids else {}
@@ -298,18 +293,12 @@ def _price_list(db: Session, s: dict) -> dict:
                 out["hand"].append({"kind": kind, "type_id": t, "name": names.get(t, str(t)), "note": n,
                                     "history": supply.history(db, kind, t, 6)})
     out["hand"].sort(key=lambda r: (r["kind"], r["name"]))
-    out["market"] = supply.market(s)
     return out
 
 
 def _isk_amount(text: str) -> float | None:
-    t = (text or "").strip().lower().replace(",", "").replace("isk", "")
-    mult = {"k": 1e3, "m": 1e6, "b": 1e9}.get(t[-1:], 1)
-    try:
-        v = float(t[:-1] if mult != 1 else t) * mult
-    except ValueError:
-        return None
-    return v if v > 0 and math.isfinite(v) else None
+    v = parse_amount(text)
+    return v if v else None
 
 
 def _shop_sections(res: mfg.Result, buffered: dict[int, int], cat_of: dict[int, str | None]) -> list[dict]:
@@ -377,10 +366,8 @@ def _page(loop: asyncio.AbstractEventLoop, request: Request, tab: str, db: Sessi
     ctx["fresh"] = _freshness(db, ctx["public"], ctx["now"])
     if tab == "settings":
         ctx.update(_price_ctx(db, mfg.project_data(mfg.draft(db))))
-        ctx["price_sources"] = supply.PRICE_SOURCES
         ctx["home_market_name"] = supply.home_market(db, s)[1]
         ctx["buy_sources"] = supply.BUY_SOURCES
-        ctx["sell_modes"] = supply.SELL_MODES
         db.commit()
         ctx["hub_rows"] = [{"system": h, "structures": mfg.structures(db, h.system_id),
                             "candidates": mfg.candidates(db, h.system_id),
@@ -429,8 +416,7 @@ def _page(loop: asyncio.AbstractEventLoop, request: Request, tab: str, db: Sessi
         ctx["cost_x"] = mfg_explain.explain(res, data)
         units: dict[int, int] = {}
         for r in data["rows"]:
-            if r.get("enabled", True):
-                units[r["type_id"]] = units.get(r["type_id"], 0) + r["units"]
+            units[r["type_id"]] = units.get(r["type_id"], 0) + r["units"]
         ctx["export_total"] = sum(n * ((res.sell.get(t) or {}).get("export") or 0) for t, n in units.items())
         pct = float(s.get("buy_buffer_pct", 15) or 0)
         ctx["buffer_pct"] = pct
@@ -444,11 +430,8 @@ def _page(loop: asyncio.AbstractEventLoop, request: Request, tab: str, db: Sessi
         # The bare minimum: exactly what the build uses, no extra, no rounding.
         ctx["shopping_exact"] = "\n".join(f"{res.names.get(t, t)} {n}" for t, n in sorted(
             res.plan.buy.items(), key=lambda kv: res.names.get(kv[0], "")) if n > 0)
-        ctx["fee_pct"] = supply.sell_fee_pct(s)
         ctx["sale_channels"] = supply.SALE_CHANNELS
         ctx["home_name"] = supply.home_market(db, s)[1]
-        ctx["market"] = supply.market(s)
-        ctx["sell_modes"] = supply.SELL_MODES
         from app.services import mfg_slots
         ctx["slots"] = mfg_slots.plan_slots(
             db, res.plan, res.names, set(data.get("slot_off") or []),
@@ -1022,11 +1005,11 @@ def scale_check(db: Session, data: dict) -> dict:
     two cost less than twice one? Bought materials at their price, made items by their job
     fees, plus spares (made but not used, which count for nothing)."""
     import copy
-    one = mfg.compute(db, data)
+    one = mfg.compute(db, data, compare_split=False)
     d2 = copy.deepcopy(data)
     for r in d2["rows"]:
         r["units"] = r["units"] * 2
-    two = mfg.compute(db, d2)
+    two = mfg.compute(db, d2, compare_split=False)
 
     def costs(res: mfg.Result) -> dict[int, float]:
         out: dict[int, float] = {}
@@ -1133,8 +1116,6 @@ async def edit_row(request: Request, i: int, db: Session = Depends(get_db)):
                 r["runs_per_job"] = None          # an original runs everything in one job
         if "runs_per_job" in form:
             r["runs_per_job"] = _int(form.get("runs_per_job")) or None
-        if "enabled" in form:
-            r["enabled"] = form.get("enabled") == "1"
         if r.get("kind") == "capital":
             data["capital_me"], data["capital_te"] = r["me"], r["te"]
         r["runs_per_job"] = mfg.row_runs(r)
@@ -1512,7 +1493,7 @@ async def set_window(request: Request, db: Session = Depends(get_db)):
         if action == "items":
             w["items"] = sorted({int(x) for x in form.getlist("item") if str(x).isdigit()})
         elif action in ("top", "top1", "all"):
-            res = mfg.compute(db, {**data, "window": {}})
+            res = mfg.compute(db, {**data, "window": {}}, compare_split=False)
             fin = {st.type_id for st in res.before.steps if st.row is not None}
             mf = [st for st in res.before.steps if st.recipe.activity == "manufacturing"]
             pick = {st.type_id for st in mf if st.type_id in fin or (action == "top1" and st.depth <= 1)
@@ -1600,13 +1581,8 @@ def add_note(request: Request, csrf: str = Form(""), kind: str = Form(""), type_
     require_csrf(request, csrf)
     if kind not in ("sell", "bpc") or not type_id:
         raise HTTPException(400)
-    txt = str(value).strip().lower().replace(",", "").replace(" ", "").replace("isk", "")
-    mult = {"k": 1e3, "m": 1e6, "b": 1e9}.get(txt[-1:], 1)
-    try:
-        v = float(txt[:-1] if mult != 1 else txt) * mult if txt else 0.0
-        if not math.isfinite(v):
-            raise ValueError(txt)
-    except ValueError:
+    v = parse_amount(value) if str(value).strip() else 0.0
+    if v is None:
         flash(request, "That isn't a price (try 1.25b, 350m or 2,500,000).", "error")
         return _back(request)
     supply.add_note(db, kind, type_id, max(0.0, v), note.strip() or ("back to market price" if not v and kind == "sell" else ""))
@@ -1856,10 +1832,6 @@ async def save_price_settings(request: Request, db: Session = Depends(get_db)):
             vals["home_market"] = {}
         else:
             bad.append(f"{txt} (no structure by that name; paste its ID)")
-    if form.get("sell_market"):
-        vals["sell_market"] = str(form.get("sell_market"))
-    if form.get("sell_mode") in supply.SELL_MODES:
-        vals["sell_mode"] = str(form.get("sell_mode"))
     if "buy_buffer_pct" in form:
         vals["buy_buffer_pct"] = max(0.0, min(_float(form.get("buy_buffer_pct")) or 0.0, 200.0))
     cur = mfg.settings(db)
@@ -1896,8 +1868,6 @@ async def save_price_settings(request: Request, db: Session = Depends(get_db)):
         v = _float(form.get(k))
         if v is not None:
             vals[k] = max(lo, min(v, hi))
-    if form.get("sell_source") in supply.PRICE_SOURCES:
-        vals["sell_source"] = str(form.get("sell_source"))
     for k in ("auto_compressed_gas", "auto_unrefined"):        # on / off buttons
         if k in form:
             vals[k] = str(form.get(k)) == "1"

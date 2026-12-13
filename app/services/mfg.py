@@ -57,10 +57,7 @@ DEFAULTS = {
     "export_same": True,
     "export": {"isk_m3": 200.0, "collateral_pct": 0.5, "discount_pct": 0.0},
     # Selling.
-    "markets": [dict(m) for m in supply.DEFAULT_MARKETS],
-    "sell_market": "Jita",
-    "sell_mode": "order",              # order | instant | exempt
-    "sell_source": "sell",             # Jita sell or buy as a product's market price
+    "markets": [dict(m) for m in supply.DEFAULT_MARKETS],   # broker fee and sales tax for Fountain and Jita
     "decompress_yield": 95.0,          # % of compressed gas left after decompressing
     "alchemy_yield": 50.0,             # % reprocessing yield on unrefined reaction products
     "auto_compressed_gas": True,       # buy gas compressed wherever that's cheaper
@@ -123,8 +120,8 @@ def settings(db: Session) -> dict:
     s.pop(PICKS_KEY, None)
     # "FTN" was a placeholder for Fountain.
     s["markets"] = [dict(m, name="Fountain") if m.get("name") == "FTN" else m for m in s["markets"]]
-    if s.get("sell_market") == "FTN":
-        s["sell_market"] = "Fountain"
+    for gone in ("sell_market", "sell_mode", "sell_source"):    # settings that no longer do anything
+        s.pop(gone, None)
     # A Supers/Titans hub is always a hub, even in settings saved before it existed.
     s["hubs"] = list(s["hubs"]) + [n for n in (s.get("super_hubs") or []) if n not in s["hubs"]]
     return s
@@ -547,7 +544,7 @@ def new_row(db: Session, data: dict, type_id: int, units: int, me: int | None = 
     runs = None if d["kind"] == "reaction" else (max_runs or d["max_runs"])
     r = {"type_id": type_id, "units": max(1, units), "me": max(0, min(me, 10)),
          "te": even_te(te), "bpo": bpo, "runs_per_job": runs,
-         "kind": d["kind"], "enabled": True}
+         "kind": d["kind"]}
     r["runs_per_job"] = row_runs(r)
     data["rows"].append(r)
     return r
@@ -851,7 +848,7 @@ def project_data(row: MfgProject) -> dict:
     d.setdefault("buy", [])
     d.setdefault("overrides", {})
     for r in d["rows"]:
-        r["enabled"] = True        # every row counts (the on/off box is gone)
+        r.pop("enabled", None)     # the on/off box is gone: every row counts
     return d
 
 
@@ -1034,13 +1031,15 @@ def window_of(data: dict) -> dict | None:
             "on": bool(w.get("items"))}
 
 
-def compute(db: Session, data: dict) -> Result:
+def compute(db: Session, data: dict, compare_split: bool = True) -> Result:
     """The build, costed. With "auto unrefined" on, a first pass finds the reaction products
     that are cheaper the unrefined way and the build is planned with those (unless you
-    picked the normal route for them)."""
+    picked the normal route for them). compare_split: with job splitting on, also cost the
+    build unsplit for the comparison box (a second full costing); off where the box isn't
+    shown."""
     res = _compute_alch(db, data)
     s = settings(db)
-    if (s.get("reaction_split_days") or s.get("mfg_split_days")) and not data.get("_nosplit"):
+    if compare_split and (s.get("reaction_split_days") or s.get("mfg_split_days")) and not data.get("_nosplit"):
         res.split_cmp = split_compare(res, _compute_alch(db, {**data, "_nosplit": True}))
     return res
 
@@ -1178,7 +1177,7 @@ def _compute(db: Session, data: dict) -> Result:
                                   v.get("runs_per_job")) for k, v in data["overrides"].items()}
     rows = [{"type_id": r["type_id"], "units": r["units"], "me": r["me"], "te": r["te"],
              "bpo": r.get("bpo", False), "runs_per_job": row_runs(r)}
-            for r in data["rows"] if r.get("enabled", True)]
+            for r in data["rows"]]
     groups = supply.groups_for(db, seen)
     # Components are built by default; the user can flip one to Buy on the production tree.
     always = {t for t in seen if t in rec and groups.get(t, "") in supply.ALWAYS_BUILD_GROUPS

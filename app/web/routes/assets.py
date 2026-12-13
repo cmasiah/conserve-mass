@@ -989,17 +989,9 @@ def materials_export(list: str = "all", scope: str = "watched", db: Session = De
 
 
 def _qty(v: str) -> int | None:
-    v = (v or "").replace(",", "").replace(" ", "").strip().lower()
-    if not v:
-        return None
-    mult = 1
-    if v[-1:] in ("k", "m", "b"):
-        mult = {"k": 1_000, "m": 1_000_000, "b": 1_000_000_000}[v[-1]]
-        v = v[:-1]
-    try:
-        return max(0, int(float(v) * mult))
-    except ValueError:
-        return None
+    from app.utils import parse_amount
+    n = parse_amount(v)
+    return None if n is None else int(n)
 
 
 @router.post("/materials/targets")

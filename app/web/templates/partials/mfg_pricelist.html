@@ -28,7 +28,7 @@
 
 {% if selling %}
 <section class="card" id="price-sell">
-  <div class="sec-head"><h3>Selling</h3><span class="small muted">What the products are counted at, in {{ market.name }}.</span></div>
+  <div class="sec-head"><h3>Selling</h3><span class="small muted">What the products are counted at: the better of Fountain and Jita after fees and shipping, or your contract price.</span></div>
   <table class="mfg-table sortable" data-sort-key="mfg_pricelist-0">
     <thead><tr><th data-sort="text">Product</th><th data-sort="text">Source</th><th class="num" data-sort="num">Price</th><th class="num" data-sort="num">Market</th><th class="num" data-sort="num">Fees</th><th class="num" data-sort="num">Export</th><th class="num" data-sort="num">Net each</th></tr></thead>
     <tbody>{% for r in selling %}

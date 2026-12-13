@@ -27,9 +27,6 @@ JITA_REGION = 10000002
 JITA_STATION = 60003760
 DEPTH_MAX_AGE_MIN = 30
 DEPTH_LEVELS = 200
-SELL_MODES = {"order": "Sell order (broker fee + sales tax)",
-              "instant": "Sell to buy orders (sales tax only)",
-              "exempt": "No fees (contract / corp sale)"}
 DEFAULT_MARKETS = [{"name": "Jita", "broker": 1.5, "tax": 3.37},
                    {"name": "Fountain", "broker": 1.0, "tax": 3.37}]
 MAX_MARKETS = 6
@@ -366,20 +363,6 @@ def add_note(db: Session, kind: str, type_id: int, value: float, note: str = "")
 
 
 # ------------------------------------------------------------------ selling
-
-def market(s: dict, name: str | None = None) -> dict:
-    markets = s.get("markets") or DEFAULT_MARKETS
-    name = name or s.get("sell_market") or markets[0]["name"]
-    return next((m for m in markets if m["name"] == name), markets[0])
-
-
-def sell_fee_pct(s: dict, mode: str | None = None, market_name: str | None = None) -> float:
-    mode = mode or s.get("sell_mode", "order")
-    m = market(s, market_name)
-    if mode == "exempt":
-        return 0.0
-    return float(m.get("tax") or 0) + (float(m.get("broker") or 0) if mode == "order" else 0.0)
-
 
 # How a product is sold. Capitals, freighters and the like go on a private contract at a
 # flat price (no fees, no shipping: they're jumped or bridged to the buyer); everything

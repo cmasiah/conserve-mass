@@ -268,3 +268,57 @@ def test_a_cleared_shopping_task_comes_back_when_it_asks_for_more(db):
     assert db.scalars(select(MfgTask).where(MfgTask.kind == "shop", MfgTask.status == "open")).all()
     assert t.status == "done"
     owner.bind("")
+
+
+# ------------------------------------------------------------------ pass 3: structure
+
+def test_one_amount_reader_for_the_whole_app():
+    from app.services.hauling_v2.pricing import parse_amount as hv2
+    from app.utils import parse_amount
+    from app.web.routes import assets, bulk, jump, manufacturing as mf
+    assert hv2 is parse_amount
+    for good, want in (("340k", 340_000), ("1.5b", 1.5e9), ("12,500,000", 12.5e6), ("250 000 m3", 250_000), ("2b isk", 2e9)):
+        assert parse_amount(good) == want and bulk._isk(good) == want and jump._num(good) == want, good
+        assert assets._qty(good) == int(want) and mf._units(good) == int(want)
+    for bad in ("inf", "nan", "1e400", "-5", "", "abc"):
+        assert parse_amount(bad) is None and bulk._isk(bad) is None and jump._num(bad) is None and assets._qty(bad) is None, bad
+
+
+def test_the_split_comparison_is_costed_only_where_it_is_shown(client, seeded, monkeypatch):  # noqa: F811
+    from app.services import mfg
+    _naglfar_x2(client, seeded, monkeypatch)
+    mfg.save_settings(seeded, {"reaction_split_days": 1})
+    seeded.commit()
+    data = mfg.project_data(mfg.draft(seeded))
+    runs = {"n": 0}
+    real = mfg._compute
+
+    def counting(*a, **k):
+        runs["n"] += 1
+        return real(*a, **k)
+    monkeypatch.setattr(mfg, "_compute", counting)
+    assert mfg.compute(seeded, data).split_cmp is not None and runs["n"] == 2       # the page's box: two costings
+    runs["n"] = 0
+    assert mfg.compute(seeded, data, compare_split=False).split_cmp is None and runs["n"] == 1
+    runs["n"] = 0
+    client.get("/industry/manufacturing/scale-check")
+    assert runs["n"] == 2                                                            # as entered and doubled, nothing more
+    runs["n"] = 0
+    client.get("/industry/manufacturing?tab=prices")
+    assert runs["n"] == 1
+
+
+def test_the_old_selling_settings_and_row_switch_are_gone(client, seeded, monkeypatch):  # noqa: F811
+    from app.services import mfg, mfg_supply as supply
+    from app.services.jump import _set_json
+    _naglfar_x2(client, seeded, monkeypatch)
+    stored = mfg.settings(seeded)
+    _set_json(seeded, mfg.SETTINGS_KEY, {**stored, "sell_mode": "instant", "sell_market": "FTN"})
+    seeded.commit()
+    s = mfg.settings(seeded)
+    assert not {"sell_mode", "sell_market", "sell_source"} & set(s)
+    assert not hasattr(supply, "SELL_MODES") and not hasattr(supply, "sell_fee_pct")
+    data = mfg.project_data(mfg.draft(seeded))
+    assert all("enabled" not in r for r in data["rows"])
+    page = client.get("/industry/manufacturing?tab=prices").text
+    assert "the better of Fountain and Jita" in page or "Selling" not in page
