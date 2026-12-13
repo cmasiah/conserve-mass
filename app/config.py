@@ -139,8 +139,16 @@ class Settings(BaseSettings):
         return f"{self.base_url}/auth/callback"
 
     @property
+    def secret_weak(self) -> bool:
+        """SESSION_SECRET is set but short. People outside the app hold things signed with it
+        (an Orchard cookie, a login link), so a short one can be guessed offline and used to
+        forge a login. Unset is fine: a long random key is made up for each run."""
+        return 0 < len(self.session_secret) < 32
+
+    @property
     def orchard_ready(self) -> bool:
-        return bool(self.orchard_client_id and self.orchard_client_secret and self.orchard_base_url)
+        return bool(self.orchard_client_id and self.orchard_client_secret and self.orchard_base_url
+                    and not self.secret_weak)
 
     @property
     def orchard_root(self) -> str:
@@ -150,7 +158,8 @@ class Settings(BaseSettings):
 
     @property
     def link_ready(self) -> bool:
-        return bool(self.link_client_id and self.link_client_secret and self.link_base_url)
+        return bool(self.link_client_id and self.link_client_secret and self.link_base_url
+                    and not self.secret_weak)
 
     @property
     def link_root(self) -> str:

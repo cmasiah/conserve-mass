@@ -60,6 +60,9 @@ async def lifespan(_app: FastAPI):
     if missing:
         log.error("Missing required settings: %s — the UI will show setup help.", ", ".join(missing))
     log.info("%s %s starting (config dir %s)", APP_NAME, APP_VERSION, settings.config_dir)
+    if settings.secret_weak:
+        log.error("SESSION_SECRET is shorter than 32 characters. The Orchard and the Discord login page stay "
+                  "off until it is longer (see .env.example for a command that makes one).")
     if not settings.esi_contact:
         log.warning("ESI_CONTACT is empty. CCP asks every app to send a contact email in its "
                     "User-Agent so they can reach you before throttling or banning it.")

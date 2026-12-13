@@ -101,6 +101,19 @@ def cached() -> VersionInfo:
 
 
 _refreshing: set = set()
+FORCE_EVERY = timedelta(seconds=30)
+_forced_at = None
+
+
+def may_force() -> bool:
+    """GitHub is asked again on request at most this often (its limit for unsigned callers is
+    small); in between the cached answer is given."""
+    global _forced_at
+    now = utcnow()
+    if _forced_at is not None and now - _forced_at < FORCE_EVERY:
+        return False
+    _forced_at = now
+    return True
 
 
 def refresh_soon() -> None:
