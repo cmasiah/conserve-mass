@@ -37,34 +37,31 @@ def _units(n: int) -> str:
     return f"{n:,}"
 
 
-def _grouped(items: list[ContractItem]) -> list[tuple[int, bool, int]]:
-    """(type, copy?, units): ESI lists each blueprint as its own item, so 8 copies of one
-    blueprint are 8 rows. Here they are one line, "8×"."""
-    n: dict[tuple[int, bool], int] = {}
+def _grouped(items: list[ContractItem]) -> list[tuple[int, int]]:
+    """(type, units): ESI lists each blueprint as its own item, so 8 copies of one blueprint
+    are 8 rows. Here they are one line, "8×"."""
+    n: dict[int, int] = {}
     for i in items:
-        n[(i.type_id, bool(i.is_bpc))] = n.get((i.type_id, bool(i.is_bpc)), 0) + i.quantity
-    return [(t, bpc, q) for (t, bpc), q in n.items()]
+        n[i.type_id] = n.get(i.type_id, 0) + i.quantity
+    return list(n.items())
+
+
+def _is_blueprint(name: str) -> bool:
+    return name.endswith(" Blueprint")
 
 
 def _item_lines(label: str, items: list[ContractItem], names: dict[int, str],
                 worth: dict[int, float], fill=None) -> list[str]:
     """DM lines for what a contract offers or wants: "• **8×** Name", the count first and bold.
-    Orchard blueprints go under a label per category, in the order you fill them in game
-    (hulls, capital components, FTLs, ...); anything else is listed biggest value first."""
+    Orchard blueprints come in the order you fill them in game (hulls, capital components,
+    FTLs, ... by name inside each; no headings); anything else biggest value first."""
     rows = _grouped(items)
-    name = lambda t, bpc: names.get(t, f"Type {t}") + (" (copy)" if bpc else "")   # noqa: E731
-    known = fill is not None and any(t in fill.cat for t, _b, _q in rows)
-    if known:
-        rows.sort(key=lambda r: fill.key(r[0], name(r[0], r[1])))
+    name = lambda t: names.get(t, f"Type {t}")   # noqa: E731
+    if fill is not None and any(t in fill.cat for t, _q in rows):
+        rows.sort(key=lambda r: fill.key(r[0], name(r[0])))
     else:
-        rows.sort(key=lambda r: -(worth.get(r[0], 0) * r[2]))
-    out, cur = [], None
-    for t, bpc, q in rows[:MAX_LINES]:
-        head = f"{label} · {fill.label(t)}" if known else label
-        if head != cur:
-            out.append(f"**{head}:**")
-            cur = head
-        out.append(f"• **{_units(q)}×** {name(t, bpc)}")
+        rows.sort(key=lambda r: -(worth.get(r[0], 0) * r[1]))
+    out = [f"**{label}:**"] + [f"• **{_units(q)}×** {name(t)}" for t, q in rows[:MAX_LINES]]
     if len(rows) > MAX_LINES:
         out.append(f"… and {len(rows) - MAX_LINES} more")
     return out
@@ -87,7 +84,9 @@ def describe(c: Contract, names: dict[int, str], worth: dict[int, float], fill=N
             bits.append(f"{_units(units)} units")
         if c.volume_m3:
             bits.append(fmt_m3(c.volume_m3))
-        val = sum(worth.get(i.type_id, 0) * i.quantity for i in offered if not i.is_bpc)
+        # Blueprints (originals or copies) trade by contract, not on the market: no value.
+        val = sum(worth.get(i.type_id, 0) * i.quantity for i in offered
+                  if not _is_blueprint(names.get(i.type_id, "")))
         if val:
             bits.append(f"≈ {fmt_isk(val)} ISK at Jita sell")
         if bits:

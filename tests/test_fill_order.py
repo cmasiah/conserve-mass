@@ -39,14 +39,15 @@ def test_lines_follow_the_fill_order_then_names(fill):
     assert fill.label(2) == orchard.HULLS and fill.label(999) == cherry.OTHER
 
 
-def test_the_request_dm_has_one_field_per_category_with_the_count_first(fill):
+def test_the_request_dm_is_one_list_in_fill_order_with_the_count_first(fill):
     from app.discord_bot import card_parts
     text = "\n".join(orchard.group_lines(fill, [_ln(6, 2, 80), _ln(2, 8, 8), _ln(1, 1, 1, asked=1),
                                                 _ln(3, 3, 30, asked=25)]))
     _desc, fields = card_parts(text)
-    assert [f[0] for f in fields] == [orchard.HULLS, cherry.COMPONENTS, cherry.NEURO]
-    assert fields[0][1] == "• **8×** Avalanche · 8 runs\n• **1×** Zirnitra · 1 run"
-    assert "• **3×** Capital Armor Plates Blueprint · 30 runs · **wants 25**" == fields[1][1]
+    assert [f[0] for f in fields] == ["Items"]                     # no category headings
+    assert fields[0][1].split("\n") == ["• **8×** Avalanche · 8 runs", "• **1×** Zirnitra · 1 run",
+                                        "• **3×** Capital Armor Plates Blueprint · 30 runs · **wants 25**",
+                                        "• **2×** Genetic Lock Preserver Blueprint · 80 runs"]
 
 
 def test_the_inbox_dm_groups_copies_and_sorts_orchard_blueprints(fill):
@@ -58,11 +59,12 @@ def test_the_inbox_dm_groups_copies_and_sorts_orchard_blueprints(fill):
     c = SimpleNamespace(from_name="Aldois", title="", items=items, volume_m3=0, price_isk=0,
                         reward_isk=0, status="finished", date_expired=None)
     names = {i: n for i, _t, n, _c, _p in CAT}
+    names[2], names[1] = "Avalanche Blueprint", "Zirnitra Blueprint"   # as the contract names them
     _d, fields = card_parts(inbox_alerts.describe(c, names, {2: 1e9}, fill))
     got = dict((f[0], f[1]) for f in fields)
-    assert list(got)[:3] == ["From", f"Offers · {orchard.HULLS}", f"Offers · {cherry.COMPONENTS}"]
-    assert got[f"Offers · {orchard.HULLS}"] == "• **8×** Avalanche (copy)\n• **1×** Zirnitra (copy)"
-    assert got["Contents"] == "3 item types · 10 units"          # copies have no Jita price
+    assert got["Offers"] == ("• **8×** Avalanche Blueprint\n• **1×** Zirnitra Blueprint\n"
+                             "• **1×** Capital Armor Plates Blueprint")
+    assert got["Contents"] == "3 item types · 10 units"          # blueprints have no Jita value
 
 
 def test_order_history_shows_the_count_first_in_fill_order(fill):

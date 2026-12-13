@@ -149,21 +149,16 @@ class ItemOrder:
         return sorted(lines, key=lambda ln: self.key(ln.type_id, ln.name))
 
 
-def group_lines(order: ItemOrder, lines, prefix: str = "") -> list[str]:
-    """Order lines as DM text: a "**Category:**" label per category (a card field each), then
-    "• **3×** Name · 30 runs" under it, the copy count first and in bold."""
-    out, cur, used = [], None, 0
+def group_lines(order: ItemOrder, lines, label: str = "Items") -> list[str]:
+    """Order lines as DM text: one "**Items:**" list in fill order (the categories sort it,
+    unseen), "• **3×** Name · 30 runs", the copy count first and in bold."""
+    out, used = [f"**{label}:**"], 0
     for ln in order.lines(lines):
-        lab = order.label(ln.type_id)
-        if lab != cur:
-            out.append(f"**{prefix}{lab}:**")
-            cur, used = lab, 0
         row = (f"• **{ln.copies:,}×** {ln.name} · {ln.runs:,} run{'s' if ln.runs != 1 else ''}"
                + (f" · **wants {ln.asked:,}**" if ln.asked != ln.runs else ""))
         if used + len(row) > 950:                        # a card field holds 1024 characters
-            if not out[-1].startswith("…"):
-                out.append("… and more (open the request)")
-            continue
+            out.append("… and more (open the request)")
+            break
         out.append(row)
         used += len(row) + 1
     return out
