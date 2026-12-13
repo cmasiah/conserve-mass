@@ -9,7 +9,7 @@
   </div>
 {% endmacro %}
 {% macro planet(kind, tid) -%}
-  <span class="pl-wrap"><svg class="pl pl-{{ kind }}" viewBox="0 0 24 24" width="34" height="34" aria-hidden="true"><circle cx="12" cy="12" r="9.5" class="b"/><path d="M5 9c4 2 10 2 14 0M4.6 14c5 2.4 10 2.4 14.8 0" class="band"/><path d="M7 6.5a8 8 0 0 1 6-2" class="hi"/></svg><img src="/img/types/{{ tid }}/icon?size=64" width="34" height="34" alt="" loading="lazy" onerror="this.remove()"></span>
+  <span class="pl-wrap"><svg class="pl pl-{{ kind }}" viewBox="0 0 24 24" width="34" height="34" aria-hidden="true"><circle cx="12" cy="12" r="9.5" class="b"/><path d="M5 9c4 2 10 2 14 0M4.6 14c5 2.4 10 2.4 14.8 0" class="band"/><path d="M7 6.5a8 8 0 0 1 6-2" class="hi"/></svg><img src="/img/types/{{ tid }}/icon?size=64" width="34" height="34" alt="" loading="lazy" data-img-broken="remove"></span>
 {%- endmacro %}
 {% macro left(end, now, state) -%}
   {%- if state == 'stopped' %}STOPPED{% elif end %}{{ end | delta(now) }}{% else %}—{% endif -%}

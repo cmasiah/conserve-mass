@@ -115,7 +115,7 @@
   <aside class="hv-drawer hv-drawer-wide" id="hv-drawer" hidden aria-label="Customer" data-open="{{ open_customer }}"></aside>
 </div>
 <script src="/static/tables.js?v={{ ASSET_V }}"></script>
-<script>
+<script nonce="{{ csp_nonce() }}">
 (() => {                                                    // a customer's record opens as a panel on the right
   const drawer = document.getElementById('hv-drawer');
   async function open(id) {

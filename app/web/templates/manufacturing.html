@@ -7,7 +7,7 @@
   <span class="tip info-tip" tabindex="0"><span class="info-dot" aria-label="What's this?">i</span>
     <span class="tip-body tip-text">{% if title %}<span class="tip-head">{{ title }}</span>{% endif %}{{ caller() }}</span></span>
 {%- endmacro %}
-{% macro icon(tid, size=20) -%}<img class="type-icon" src="/img/types/{{ tid }}/icon?size=32" width="{{ size }}" height="{{ size }}" alt="" loading="lazy" onerror="this.onerror=null;this.style.visibility='hidden'">{%- endmacro %}
+{% macro icon(tid, size=20) -%}<img class="type-icon" src="/img/types/{{ tid }}/icon?size=32" width="{{ size }}" height="{{ size }}" alt="" loading="lazy" data-img-broken="hide">{%- endmacro %}
 {% macro pct(v) %}{{ '%.2f' | format(v * 100) }}%{% endmacro %}
 {% macro stepper(name, value, step, max, cls='qty tiny', id='') -%}
 <span class="stepper"><input class="{{ cls }}" name="{{ name }}" {% if id %}id="{{ id }}"{% endif %} value="{{ value }}" inputmode="numeric" data-step="{{ step }}" data-min="0" data-max="{{ max }}" title="Scroll or use the arrows: steps of {{ step }}, 0–{{ max }}"><span class="st-btns"><button type="button" class="st-up" tabindex="-1" aria-label="Up">▲</button><button type="button" class="st-dn" tabindex="-1" aria-label="Down">▼</button></span></span>
@@ -35,7 +35,7 @@
   </form>
   
   <button type="button" data-open="save-dlg" class="small {{ 'save-glow' if data.rows and not data.project_id }}" title="{{ 'Save changes to the project, or save as a new one' if data.project_id else 'This build isn\'t saved yet: save it as a project' }}">💾 Save project</button>
-  {% if data.rows %}<form method="post" action="/industry/manufacturing/clear" class="inline" onsubmit="return confirm('Start a new build? The build list empties; your stock, price and hauling choices stay.')"><input type="hidden" name="csrf" value="{{ csrf }}"><button class="small" title="Empty the build list and start fresh. Other settings stay.">＋ New build</button></form>{% endif %}
+  {% if data.rows %}<form method="post" action="/industry/manufacturing/clear" class="inline" data-ask="Start a new build? The build list empties; your stock, price and hauling choices stay."><input type="hidden" name="csrf" value="{{ csrf }}"><button class="small" title="Empty the build list and start fresh. Other settings stay.">＋ New build</button></form>{% endif %}
   </div>{% endif %}
   {% set fe, fs = fresh.esi, fresh.stock %}
   {% set worst = [fe, fs] | select | sort(attribute='age') | last %}
@@ -77,7 +77,7 @@
     <label class="add-f small-f">TE{{ stepper('te', s.te, 2, 20, 'qty', 'add-te') }}</label>
     <label class="add-f small-f" title="Runs per blueprint copy">Runs/copy<input name="max_runs" id="add-runs" inputmode="numeric"></label>
     <button class="primary" id="add-go" disabled>Add</button>
-    <button type="button" class="btn" onclick="document.getElementById('bulk-add').showModal()">Bulk add</button>
+    <button type="button" class="btn" data-open-dialog="bulk-add">Bulk add</button>
     <div class="add-hint small muted" id="add-hint">Copies default to ME {{ s.me }} / TE {{ s.te }}; capital hulls to ME {{ data.get('capital_me', s.capital_me) }} / TE {{ data.get('capital_te', s.capital_te) }}, one 1-run copy each.</div>
   </form>
 </section>
@@ -87,7 +87,7 @@
     <h3>Bulk add</h3>
     <p class="small muted">One item per line: <span class="mono">Item|Quantity|ME|TE</span>. Item, Quantity and ME are required; TE defaults to 0. Spaces or tabs between the columns work too.</p>
     <textarea name="lines" rows="12" placeholder="Apostle 5 0&#10;Naglfar 2 0&#10;Capital Armor Plates 40 10" spellcheck="false"></textarea>
-    <div class="toolbar"><span class="spacer"></span><button type="button" class="btn" onclick="this.closest('dialog').close()">Cancel</button><button class="primary">Add all</button></div>
+    <div class="toolbar"><span class="spacer"></span><button type="button" class="btn" data-close-dialog>Cancel</button><button class="primary">Add all</button></div>
   </form>
 </dialog>
 
@@ -112,7 +112,7 @@
             <div class="proj-txt"><strong>{{ p.name }}</strong><div class="small muted">saved {{ p.updated_at | delta(now) }}</div>
               {% if p.description %}<div class="small muted proj-desc">{{ p.description }}</div>{% endif %}</div>
             <form method="post" action="/industry/manufacturing/projects/{{ p.id }}/load" class="inline"><input type="hidden" name="csrf" value="{{ csrf }}"><button class="small">Load</button></form>
-            <form method="post" action="/industry/manufacturing/projects/{{ p.id }}/delete" class="inline" onsubmit="return confirm('Delete this project?')"><input type="hidden" name="csrf" value="{{ csrf }}"><button class="small danger" title="Delete">✕</button></form>
+            <form method="post" action="/industry/manufacturing/projects/{{ p.id }}/delete" class="inline" data-ask="Delete this project?"><input type="hidden" name="csrf" value="{{ csrf }}"><button class="small danger" title="Delete">✕</button></form>
           </div>
         {% else %}<div class="small muted dock-empty">No saved projects yet. Save the current build to keep it here.</div>{% endfor %}
         {% if projects %}<div class="small muted dock-empty" id="dock-none" hidden>No project matches.</div>{% endif %}
@@ -279,7 +279,7 @@
       {% if f.raw or not f.kids %}<div class="fp-main">{% elif top %}<a class="fp-main" href="#fold" data-fold="{{ f.key }}" title="Fold or unfold what it needs">{% else %}<a class="fp-main" href="#chain" data-chain="{{ f.key }}" title="Follow it down: what it needs">{% endif %}
         <span class="fp-ic">
           {% if f.full %}<span class="fp-badge ok" title="Fully in stock">✓</span>{% elif f.building and f.have + f.building >= f.qty %}<span class="fp-badge bld" title="Running jobs are making the rest">⚙</span>{% elif f.buy %}<span class="fp-badge buy tipped" title="{{ f.price_tip or "Buying it: it's on the shopping list" }}">$</span>{% endif %}
-          <img class="fp-icon" src="/img/types/{{ f.type_id }}/icon?size=64" width="44" height="44" alt="" loading="lazy" onerror="this.onerror=null;this.style.visibility='hidden'">
+          <img class="fp-icon" src="/img/types/{{ f.type_id }}/icon?size=64" width="44" height="44" alt="" loading="lazy" data-img-broken="hide">
           {% if f.buy and not f.full and f.imported %}<span class="fp-badge ship tipped" title="{{ f.ship_tip or 'Priced with shipping: it has to be brought in' }}"><svg viewBox="0 0 24 24" width="12" height="12" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-label="Shipping"><path d="M2 6h11v10H2zM13 9h5l3 3v4h-8"/><circle cx="7" cy="18" r="1.6"/><circle cx="17" cy="18" r="1.6"/></svg></span>{% endif %}
         </span>
         <span class="fp-text"><span class="fp-name" title="{{ f.name }}">{{ f.name }}</span>
@@ -376,7 +376,7 @@
     <summary class="manual-head">Manual Stockpile Input{% if res.manual %} <span class="pill small">{{ res.manual | length }} item type{{ 's' if res.manual | length != 1 }}</span>{% endif %}{% if sc.mode == 'watched' %} <span class="small muted">added on top of your stockpiles</span>{% endif %}</summary>
     <textarea name="stock_manual" rows="5" spellcheck="false" placeholder="Paste from an EVE inventory window, or one per line: Capital Armor Plates 40">{{ sc.manual }}</textarea>
     <div class="toolbar"><span class="small muted">{% if res.manual_bad %}<span class="bad-text">Not items: {{ res.manual_bad[:6] | join(', ') }}{% if res.manual_bad | length > 6 %} …{% endif %}</span>{% endif %}</span>
-      <span class="spacer"></span><button class="btn small" name="stock_manual_clear" value="1" onclick="this.form.stock_manual.value=''">Clear</button><button class="btn small primary">Use these</button></div>
+      <span class="spacer"></span><button class="btn small" name="stock_manual_clear" value="1" data-clear-field="stock_manual">Clear</button><button class="btn small primary">Use these</button></div>
   </details>
   {% endif %}
 </form>

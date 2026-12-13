@@ -6,7 +6,7 @@
 <div data-oob="#inv-target"><select name="target" id="inv-target">
   {% for t in rt.targets %}<option value="{{ t.blueprint_id }}" {{ 'selected' if t.blueprint_id == ev.target.blueprint_id }}>{{ t.name }}</option>{% endfor %}</select></div>
 <div class="inv-title" data-crumb="{{ ev.target.name }}">
-  <img src="/img/types/{{ ev.target.item_id }}/icon?size=64" width="40" height="40" alt="" onerror="this.remove()">
+  <img src="/img/types/{{ ev.target.item_id }}/icon?size=64" width="40" height="40" alt="" data-img-broken="remove">
   <div><h2>{{ ev.target.name }}</h2><span class="ore-sub">Invented from {{ rt.name }}{% if ev.owned %} · <b class="pos">{{ ev.owned }} owned</b>{% else %} · <b class="warn">not owned</b>{% endif %}</span></div>
   {% if not ev.owned %}<button type="button" class="ore-preset small" data-get="/industry/invention/source?bp={{ rt.t1_blueprint }}" data-target="#inv-src-calc">Where to buy {{ rt.name | replace(' Blueprint', '') }} BPO</button>{% endif %}
 </div>

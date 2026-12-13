@@ -150,5 +150,5 @@
   {% elif not (sim and (sim.strip or sim.error)) and not (run and run.errors) %}
   <span class="ore-empty">{{ 'No selection' if mode == 'board' else 'No simulation' }}</span>
   {% endif %}
-  <script type="application/json" id="hv-map-data">{{ (map or {}) | tojson }}</script>
+  <script nonce="{{ csp_nonce() }}" type="application/json" id="hv-map-data">{{ (map or {}) | tojson }}</script>
 </div>

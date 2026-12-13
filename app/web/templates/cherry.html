@@ -96,7 +96,7 @@
     {% endfor %}</tbody>
   </table>
   <div class="ore-empty" id="rq-none" hidden>No requests match.</div>
-  <script>
+  <script nonce="{{ csp_nonce() }}">
   (function () {
     var t = document.getElementById('rq-t'), q = document.getElementById('rq-q'), none = document.getElementById('rq-none');
     var st = '', KEY = 'cherry.rq.status';
@@ -347,7 +347,7 @@
   </table>
   {% else %}<div class="ore-empty">No blueprint-copy contracts read yet.</div>{% endif %}
 {% endif %}
-<script>
+<script nonce="{{ csp_nonce() }}">
 (function () {
   var f = document.getElementById('fill-form'), msg = document.getElementById('fill-msg');
   var addDlg = document.getElementById('add-dlg'), fillDlg = document.getElementById('fill-dlg');
@@ -398,7 +398,7 @@
   <textarea id="rep-text" rows="18" readonly aria-label="Report" style="width:100%"></textarea>
   <div class="dock-row" style="margin-top:.6rem"><button type="button" class="ore-preset" id="rep-copy">Copy</button><span class="small muted" id="rep-note"></span></div>
 </div></dialog>
-<script>
+<script nonce="{{ csp_nonce() }}">
 (function () {
   var d = document.getElementById('rep-dlg'), t = document.getElementById('rep-text'), note = document.getElementById('rep-note');
   d.addEventListener('click', function (e) { if (e.target === d || e.target.closest('[data-dlg-close]')) d.close(); });
@@ -417,7 +417,7 @@
   });
 })();
 </script>
-<script>
+<script nonce="{{ csp_nonce() }}">
 (function () {
   var dlg = document.getElementById('ch-dlg'); if (!dlg) return;
   document.addEventListener('click', function (e) {
@@ -662,7 +662,7 @@
   });
 })();
 </script>
-<script>
+<script nonce="{{ csp_nonce() }}">
 (function () {
   var list = document.getElementById('cat-list'), add = document.getElementById('cat-add'), tpl = document.getElementById('cat-tpl');
   if (!list) return;
@@ -670,7 +670,7 @@
   list.addEventListener('click', function (e) { var b = e.target.closest('[data-cat-del]'); if (b) b.closest('.ch-catset').remove(); });
 })();
 </script>
-<script>
+<script nonce="{{ csp_nonce() }}">
 /* History: All, Contracts only, or Admin actions only. Remembered in this browser. */
 (function () {
   var box = document.getElementById('ch-hist'); if (!box) return;

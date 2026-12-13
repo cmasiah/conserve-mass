@@ -52,10 +52,13 @@ def _note_path(url: str) -> str:
     """Links in DMs are absolute; on the page, stay on this site."""
     from urllib.parse import urlsplit
     u = urlsplit(url or "")
-    return (u.path + (f"?{u.query}" if u.query else "")) or "/"
+    path = "/" + u.path.lstrip("/\\")          # "//host/x" would be a link to another site
+    return path + (f"?{u.query}" if u.query else "")
 
 
 templates.env.filters.update(note_text=_note_text, note_path=_note_path)
+from app.web.csp import nonce as _csp_nonce  # noqa: E402
+templates.env.globals["csp_nonce"] = _csp_nonce
 templates.env.filters.update(per_m3=lambda v: f"{v:,.0f}/m³" if v else "", isk=fmt_isk, m3=fmt_m3, dt=fmt_dt, delta=fmt_delta,
                              duration=fmt_duration, jobs=fmt_jobs)
 def _contracts_waiting() -> int:

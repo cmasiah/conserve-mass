@@ -41,7 +41,7 @@
     <div class="jp-crew" id="jp-crew" aria-live="polite"></div>
     {% if not catalog %}<div class="hv-row"><span class="hv-err">No ships loaded yet. Press Refresh ship data in <a href="/hauling-v2/setup#fleet">Setup</a>.</span></div>{% endif %}
   </form>
-  <script id="jp-crew-data" type="application/json">{{ ship_pilots | tojson }}</script>
+  <script nonce="{{ csp_nonce() }}" id="jp-crew-data" type="application/json">{{ ship_pilots | tojson }}</script>
 
   {% if t %}
   <div class="hv-cols hv-cols-jp">
@@ -127,7 +127,7 @@
           </tbody>
         </table>
       </div>
-      <script type="application/json" id="hv-map-data">{{ (map or {}) | tojson }}</script>
+      <script nonce="{{ csp_nonce() }}" type="application/json" id="hv-map-data">{{ (map or {}) | tojson }}</script>
     </section>
   </div>
   <aside class="hv-drawer" id="hv-drawer" hidden aria-label="Details"></aside>

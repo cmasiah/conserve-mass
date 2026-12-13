@@ -127,7 +127,7 @@
 
   <dialog id="cwin-dlg" class="cwin-dlg"></dialog>
 </div>
-<script>
+<script nonce="{{ csp_nonce() }}">
 (() => {
   const dlg = document.getElementById('cwin-dlg');
   document.addEventListener('click', async e => {

@@ -20,7 +20,7 @@
     <span class="k-l">Orchard page</span><span class="k-v {{ 'ch-neg' if orchard_closed else 'ch-pos' }}">{{ 'Off' if orchard_closed else 'On' }}</span>
     <button type="submit" class="ch-cover" aria-pressed="{{ 'false' if orchard_closed else 'true' }}" aria-label="Turn the Orchard page {{ 'on' if orchard_closed else 'off' }}"></button>
   </form>
-  <script>(() => { const f = document.getElementById('orchard-open'); let gone = false;
+  <script nonce="{{ csp_nonce() }}">(() => { const f = document.getElementById('orchard-open'); let gone = false;
     f.addEventListener('submit', e => { if (gone) return; e.preventDefault(); gone = true; f.classList.add('ch-flipping');
       setTimeout(() => f.submit(), matchMedia('(prefers-reduced-motion: reduce)').matches ? 0 : 380); }); })();</script>
   {% else %}<div class="ore-kpi"><span class="k-l">Orchard page</span><span class="k-v ch-neg">Not set up</span></div>{% endif %}

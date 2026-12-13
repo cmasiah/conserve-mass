@@ -12,19 +12,19 @@
 </div>
 <form method="get" class="toolbar">
   <input type="search" name="q" value="{{ q }}" placeholder="Search blueprints…" style="min-width:260px">
-  <select name="owner" onchange="this.form.submit()">
+  <select name="owner" data-autosubmit>
     <option value="all" {{ 'selected' if owner == 'all' }}>Corp + personal</option>
     <option value="corporation" {{ 'selected' if owner == 'corporation' }}>Corp hangars only</option>
     <option value="character" {{ 'selected' if owner == 'character' }}>Personal only</option>
   </select>
-  <select name="kind" onchange="this.form.submit()">
+  <select name="kind" data-autosubmit>
     <option value="all" {{ 'selected' if kind == 'all' }}>Originals + copies</option>
     <option value="bpo" {{ 'selected' if kind == 'bpo' }}>Originals (BPO)</option>
     <option value="bpc" {{ 'selected' if kind == 'bpc' }}>Copies (BPC)</option>
   </select>
   <label class="small" style="display:flex;align-items:center;gap:6px">
     <input type="hidden" name="combine" value="0">
-    <input type="checkbox" name="combine" value="1" {{ 'checked' if combine }} onchange="this.form.submit()">
+    <input type="checkbox" name="combine" value="1" {{ 'checked' if combine }} data-autosubmit>
     Combine identical
   </label>
   <input type="hidden" name="cat" value="{{ cat }}"><input type="hidden" name="sub" value="{{ sub }}">

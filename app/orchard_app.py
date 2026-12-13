@@ -60,6 +60,16 @@ def _is_closed() -> bool:
 async def _headers(request: Request, call_next):
     # Closed on Orchard Users: every page is the Closed page, every action is refused. Sessions
     # are left alone, so turning it back on puts everyone where they were.
+    from app.web import csp
+    nonce, token = csp.start()
+    try:
+        return await _with_headers(request, call_next, nonce)
+    finally:
+        csp.end(token)
+
+
+async def _with_headers(request: Request, call_next, nonce: str):
+    from app.web import csp
     if not request.url.path.startswith(OPEN_WHEN_CLOSED) and _is_closed():
         resp = (templates.TemplateResponse(request, "orchard_closed.html", {}, headers={"Cache-Control": "no-store"})
                 if request.method == "GET" and not request.url.path.startswith("/img/")
@@ -69,17 +79,12 @@ async def _headers(request: Request, call_next):
     resp.headers["X-Frame-Options"] = "DENY"
     resp.headers["X-Content-Type-Options"] = "nosniff"
     resp.headers["Referrer-Policy"] = "same-origin"
-    resp.headers["Content-Security-Policy"] = CSP
+    resp.headers["Content-Security-Policy"] = csp.policy(nonce, "'none'")
     if request.url.scheme == "https":
         resp.headers["Strict-Transport-Security"] = "max-age=31536000"
     if "cache-control" not in resp.headers:        # pages and answers; pictures and static files set their own
         resp.headers["Cache-Control"] = "no-store"
     return resp
-
-
-CSP = ("default-src 'self'; img-src 'self' data: https:; style-src 'self' 'unsafe-inline'; "
-       "script-src 'self' 'unsafe-inline'; object-src 'none'; base-uri 'self'; frame-ancestors 'none'; "
-       "form-action 'self' https://login.eveonline.com")
 
 
 def _csrf_ok(request: Request, given) -> bool:

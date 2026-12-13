@@ -49,7 +49,7 @@
     {% endfor %}
   </div>
 </section>
-<script>
+<script nonce="{{ csp_nonce() }}">
 (() => {
   const btn = document.getElementById('eve-login'), box = document.getElementById('add-choices');
   btn.addEventListener('click', () => {
@@ -74,7 +74,7 @@
         <div class="muted">{{ members | map(attribute='name') | join(', ') }}</div></td>
       <td>
         <form method="post" action="/corporations/{{ c.corporation_id }}/track"
-              {% if c.is_tracked %}data-confirm="Stop syncing {{ c.name or c.corporation_id }}'s corp data?&#10;&#10;Its corp jobs and blueprints already pulled in will be deleted. Members' personal data keeps syncing. You can switch it back on any time." onsubmit="return confirm(this.dataset.confirm)"{% endif %}>
+              {% if c.is_tracked %}data-ask="Stop syncing {{ c.name or c.corporation_id }}'s corp data?&#10;&#10;Its corp jobs and blueprints already pulled in will be deleted. Members' personal data keeps syncing. You can switch it back on any time."{% endif %}>
           <input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="on" value="{{ '0' if c.is_tracked else '1' }}">
           <button class="tgl {{ 'on' if c.is_tracked else 'off' }}" role="switch" aria-checked="{{ 'true' if c.is_tracked else 'false' }}"><i></i>{{ 'Syncing' if c.is_tracked else 'Off' }}</button>
         </form>
@@ -196,8 +196,8 @@
           {#- The text goes in a data attribute, not inside the JS: EVE names can contain
               apostrophes, which would break an inline string and skip the confirmation. -#}
           <form class="inline" method="post" action="/characters/{{ ch.character_id }}/delete"
-                data-confirm="Remove {{ ch.name }}?&#10;&#10;This deletes its ESI token and purges everything synced for it: skills, queue, implants, jobs, blueprints, assets, wallet, market orders and planets.{{ ' It is the contract poller, so contract syncing stops until you make another character the poller.' if corp and corp.sync_character_id == ch.character_id }}&#10;&#10;You can link it again later."
-                onsubmit="return confirm(this.dataset.confirm)">
+                data-ask="Remove {{ ch.name }}?&#10;&#10;This deletes its ESI token and purges everything synced for it: skills, queue, implants, jobs, blueprints, assets, wallet, market orders and planets.{{ ' It is the contract poller, so contract syncing stops until you make another character the poller.' if corp and corp.sync_character_id == ch.character_id }}&#10;&#10;You can link it again later."
+               >
             <input type="hidden" name="csrf" value="{{ csrf }}"><button class="remove-x" aria-label="Remove {{ ch.name }}" data-tip="Remove {{ ch.name }}: deletes the character and purges all its data (skills, implants, jobs, blueprints, assets, wallet, orders, planets)">✕</button></form>
         {% else %}<span class="small muted" data-tip="You can't remove the character you're logged in as">you</span>{% endif %}
       </td>
@@ -361,7 +361,7 @@
 </section>
 </div>
 <script src="/static/tables.js?v={{ ASSET_V }}"></script>
-<script>
+<script nonce="{{ csp_nonce() }}">
 (() => {
   // Tabs switch in place: the page doesn't reload or scroll, only the table changes.
   const host = document.getElementById('char-tab');

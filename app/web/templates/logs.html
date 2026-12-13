@@ -43,7 +43,7 @@
   @media (max-width: 860px) { .ln { grid-template-columns: 1fr; gap: 0; } .ln details { grid-column: 1; } }
 </style>
 
-<script>
+<script nonce="{{ csp_nonce() }}">
 (() => {
   const box = document.getElementById('logbox');
   const empty = document.getElementById('empty');

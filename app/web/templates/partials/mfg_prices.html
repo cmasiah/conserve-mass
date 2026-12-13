@@ -16,7 +16,7 @@
     <label><input class="qty" name="imp_m3" value="{{ imp.isk_m3 }}" inputmode="decimal"> ISK/m³</label>
     <label><input class="qty tiny" name="imp_coll" value="{{ imp.collateral_pct }}" inputmode="decimal">% collateral</label>
     <label><input class="qty tiny" name="imp_disc" value="{{ imp.discount_pct }}" inputmode="decimal">% discount</label></div>
-  <label class="small"><input type="checkbox" name="export_same" value="1" {{ 'checked' if s.export_same }} onchange="this.closest('.ship-box').classList.toggle('exp-same', this.checked)"> same rate for Export to Jita</label>
+  <label class="small"><input type="checkbox" name="export_same" value="1" {{ 'checked' if s.export_same }} data-toggle-class="exp-same" data-toggle-on=".ship-box"> same rate for Export to Jita</label>
   <div class="ship-row exp-row"><strong>Export to Jita</strong>
     <label><input class="qty" name="exp_m3" value="{{ exp.isk_m3 }}" inputmode="decimal"> ISK/m³</label>
     <label><input class="qty tiny" name="exp_coll" value="{{ exp.collateral_pct }}" inputmode="decimal">% collateral</label>

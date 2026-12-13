@@ -551,7 +551,7 @@ def test_a_closed_orchard_shows_the_closed_page_to_everyone_and_reopens_where_it
 def _tour(html):
     import json
     import re
-    return json.loads(re.search(r'<script type="application/json" id="or-tour-data">(.*?)</script>', html, re.S).group(1))
+    return json.loads(re.search(r'<script[^>]*id="or-tour-data">(.*?)</script>', html, re.S).group(1))
 
 
 def test_a_new_member_gets_the_getting_started_tour_once(portal, db, monkeypatch):
