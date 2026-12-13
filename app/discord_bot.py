@@ -484,13 +484,15 @@ def login_card(user) -> tuple | None:
     if root.startswith("https://"):
         av = getattr(user, "avatar", None)
         key = getattr(av, "key", "") or ""
-        card.set_image(url=f"{root}/link/card.png?u={user.id}&a={key}")
+        from app.services.hauling_v2 import login_card as picture
+        card.set_image(url=f"{root}/link/card.png?u={user.id}&a={key}&s={picture.sig(str(user.id), key)}")
     view = discord.ui.View()
     view.add_item(discord.ui.Button(style=discord.ButtonStyle.link, label="LOG IN with EVE Online", url=url))
     return card, view
 
 
-LINK_FOOT = ("The link works for {minutes} minutes. Wrong character? Run /login again and sign in with the right one.")
+LINK_FOOT = ("The link works for {minutes} minutes. After signing in, check the Discord name on the page and press "
+             "**Confirm**. Wrong character? Run /login again and sign in with the right one.")
 
 
 COURIER_TO = "Conserve Mass"        # who the courier contract goes to: never changes

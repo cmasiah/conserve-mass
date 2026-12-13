@@ -34,7 +34,7 @@ class LinkError(Exception):
 
 
 def _signer() -> URLSafeTimedSerializer:
-    return URLSafeTimedSerializer(get_settings().session_secret or _run_key, salt="hv2-link")
+    return URLSafeTimedSerializer(key(), salt="hv2-link")
 
 
 def make_token(discord_user_id: int, discord_name: str = "") -> str:
@@ -47,6 +47,38 @@ def read_token(token: str) -> tuple[int, str] | None:
         data = _signer().loads(token or "", max_age=LINK_MINUTES * 60)
         return int(data["d"]), str(data.get("n") or "")
     except (BadSignature, KeyError, TypeError, ValueError):
+        return None
+
+
+def key() -> str:
+    """The key the link page signs with (links, and the login picture's address)."""
+    return get_settings().session_secret or _run_key
+
+
+# ------------------------------------------------------------------ the confirm step
+# Signing in with EVE proves which character is in the browser, not who is on Discord: a link
+# made for one Discord account can be opened by anyone it is sent to. So the sign-in stores
+# nothing. It shows "link <character> to Discord account <name>?" and the login is stored
+# only when that is confirmed. The page carries a signed slip of what was proven, so the
+# confirm needs no session and cannot be made up or changed.
+CONFIRM_MINUTES = 10
+
+
+def _slips() -> URLSafeTimedSerializer:
+    return URLSafeTimedSerializer(key(), salt="hv2-link-confirm")
+
+
+def make_slip(discord_user_id: int, discord_name: str, character_id: int, character_name: str,
+              corporation_id: int | None, alliance_id: int | None) -> str:
+    return _slips().dumps({"d": int(discord_user_id), "n": discord_name, "c": int(character_id), "cn": character_name,
+                           "co": corporation_id, "al": alliance_id})
+
+
+def read_slip(slip: str) -> dict | None:
+    try:
+        data = _slips().loads(slip or "", max_age=CONFIRM_MINUTES * 60)
+        return data if isinstance(data, dict) and isinstance(data.get("d"), int) and isinstance(data.get("c"), int) else None
+    except BadSignature:
         return None
 
 
@@ -82,13 +114,10 @@ def login_url(discord_user_id: int, discord_name: str = "") -> str | None:
 
 
 def _claims(access_token: str) -> dict:
-    client = jwt.PyJWKClient(sso.JWKS_URL, cache_keys=True, lifespan=3600)
-    key = client.get_signing_key_from_jwt(access_token)
-    claims = jwt.decode(access_token, key.key, algorithms=["RS256"],
-                        audience=[get_settings().link_client_id, "EVE Online"], options={"verify_iss": False}, leeway=30)
-    if claims.get("iss") not in sso.ISSUERS:
-        raise LinkError("Unexpected token issuer")
-    return claims
+    try:
+        return sso.claims_of(access_token, get_settings().link_client_id)
+    except sso.SSOError as e:
+        raise LinkError(str(e)) from e
 
 
 async def who_signed_in(code: str) -> tuple[int, str]:

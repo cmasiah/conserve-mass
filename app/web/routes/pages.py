@@ -515,7 +515,7 @@ def version_json():
 @router.get("/system/version-status")
 async def version_status():
     """Looks at GitHub again (used while a new build is still being made)."""
-    info = await version.check(force=True)
+    info = await version.check(force=version.may_force())
     return JSONResponse({"update_available": info.update_available, "building": bool(info.building)})
 
 

@@ -14,7 +14,7 @@ from urllib.parse import urlencode
 
 import httpx
 import jwt
-from sqlalchemy import select
+from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 from app.config import get_settings
@@ -28,6 +28,7 @@ SHOW_STOCK_KEY = "orchard:show_stock"  # members see stock numbers (officers alw
 RECHECK = timedelta(hours=1)           # corp membership is confirmed again this often
 MAX_RUNS = 100_000
 MAX_LINES = 200
+ORDER_LIMIT, ORDER_WINDOW = 10, timedelta(minutes=10)   # requests one member may place in that time
 
 HULL, CAPS, MISC, ADV, STRUCT = "Hull", "Cap Components", "Miscellaneous", "Advanced Components", "Structures"
 PRESETS = [HULL, CAPS, MISC, ADV, STRUCT]
@@ -360,16 +361,21 @@ def place_order(db: Session, member: OrchardMember, wanted: list[dict], note: st
                 contract_to: str = "", contract_to_id: int | None = None) -> OrchardOrder:
     """wanted: [{id, runs}]. Rounded again here (never trust the page); unavailable or unknown
     items are refused."""
+    since = utcnow() - ORDER_WINDOW
+    recent = db.scalar(select(func.count()).select_from(OrchardOrder).where(
+        OrchardOrder.character_id == member.character_id, OrchardOrder.created_at >= since)) or 0
+    if recent >= ORDER_LIMIT:
+        raise OrchardError("That's a lot of requests in a short time. Try again in a few minutes.")
     items = {it["id"]: it for it in catalog(db, shop=True)}
     total: dict[int, int] = {}
     for w in wanted[:MAX_LINES]:
         try:
             tid, n = int(w.get("id")), int(w.get("runs"))
-        except (TypeError, ValueError):
+        except (AttributeError, TypeError, ValueError, OverflowError):
             raise OrchardError("That order couldn't be read.") from None
         if tid not in items or n <= 0:
             raise OrchardError("Something in the cart isn't in the catalog any more.")
-        total[tid] = total.get(tid, 0) + n
+        total[tid] = min(total.get(tid, 0) + n, MAX_RUNS)
     if not total:
         raise OrchardError("The cart is empty.")
     gone = [items[t]["name"] for t in total if not items[t]["available"]]
@@ -580,8 +586,28 @@ def closed(db: Session) -> bool:
     return bool(cherry._get(db, CLOSED_KEY, False))
 
 
+CLOSED_CACHE_S = 5
+_closed_seen: list = [0.0, False]       # [when read, value]: every request (each picture too) asks
+
+
+def closed_cached() -> bool:
+    """closed(), read from the database at most every few seconds."""
+    import time
+    if time.monotonic() - _closed_seen[0] > CLOSED_CACHE_S:
+        from app.db import session_scope
+        with session_scope() as db:
+            _closed_seen[:] = [time.monotonic(), closed(db)]
+    return _closed_seen[1]
+
+
+def forget_closed() -> None:
+    _closed_seen[0] = 0.0
+
+
 def set_closed(db: Session, on: bool) -> None:
     cherry._put(db, CLOSED_KEY, bool(on))
+    db.flush()
+    _closed_seen[:] = [__import__("time").monotonic(), bool(on)]
 
 
 def corp(db: Session) -> tuple[int | None, str]:
@@ -674,14 +700,10 @@ def authorize_url(state: str) -> str:
 
 
 def _claims(access_token: str) -> dict:
-    client = jwt.PyJWKClient(sso.JWKS_URL, cache_keys=True, lifespan=3600)
-    key = client.get_signing_key_from_jwt(access_token)
-    claims = jwt.decode(access_token, key.key, algorithms=["RS256"],
-                        audience=[get_settings().orchard_client_id, "EVE Online"],
-                        options={"verify_iss": False}, leeway=30)
-    if claims.get("iss") not in sso.ISSUERS:
-        raise OrchardError("Unexpected token issuer")
-    return claims
+    try:
+        return sso.claims_of(access_token, get_settings().orchard_client_id)
+    except sso.SSOError as e:
+        raise OrchardError(str(e)) from e
 
 
 async def who_signed_in(code: str) -> tuple[int, str]:

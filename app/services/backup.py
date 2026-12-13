@@ -19,9 +19,14 @@ def run_backup() -> str:
     try:
         with dest:
             src.backup(dest)
+        ok = dest.execute("PRAGMA quick_check").fetchone()
     finally:
         dest.close()
         src.close()
+    if not ok or ok[0] != "ok":             # a copy that can't be read back is worse than none
+        dest_path.unlink(missing_ok=True)
+        raise RuntimeError(f"Backup failed its check ({ok[0] if ok else 'no answer'}); nothing was kept")
+    dest_path.chmod(dest_path.stat().st_mode & ~0o007)      # tokens are in there: not for every user of the machine
 
     cutoff = datetime.now() - timedelta(days=s.backup_keep_days)
     for old in s.backup_dir.glob("conserve-mass-*.db"):

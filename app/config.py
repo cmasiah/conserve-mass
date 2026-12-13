@@ -27,6 +27,9 @@ class Settings(BaseSettings):
     corporation_id: int | None = None
 
     session_secret: str = ""
+    # Other names this app is opened under besides BASE_URL's (comma-separated host names).
+    # Only matters while the public link page is on: any other name gets the link page only.
+    trusted_hosts: str = ""
     token_encryption_key: str = ""
 
     discord_bot_token: str = ""
@@ -116,6 +119,10 @@ class Settings(BaseSettings):
         return v.rstrip("/")
 
     @property
+    def trusted_host_set(self) -> set[str]:
+        return {h.strip().lower().rstrip(".") for h in self.trusted_hosts.split(",") if h.strip()}
+
+    @property
     def admin_ids(self) -> set[int]:
         return {int(x) for x in self.admin_character_ids.replace(" ", "").split(",") if x}
 
@@ -132,8 +139,16 @@ class Settings(BaseSettings):
         return f"{self.base_url}/auth/callback"
 
     @property
+    def secret_weak(self) -> bool:
+        """SESSION_SECRET is set but short. People outside the app hold things signed with it
+        (an Orchard cookie, a login link), so a short one can be guessed offline and used to
+        forge a login. Unset is fine: a long random key is made up for each run."""
+        return 0 < len(self.session_secret) < 32
+
+    @property
     def orchard_ready(self) -> bool:
-        return bool(self.orchard_client_id and self.orchard_client_secret and self.orchard_base_url)
+        return bool(self.orchard_client_id and self.orchard_client_secret and self.orchard_base_url
+                    and not self.secret_weak)
 
     @property
     def orchard_root(self) -> str:
@@ -143,7 +158,8 @@ class Settings(BaseSettings):
 
     @property
     def link_ready(self) -> bool:
-        return bool(self.link_client_id and self.link_client_secret and self.link_base_url)
+        return bool(self.link_client_id and self.link_client_secret and self.link_base_url
+                    and not self.secret_weak)
 
     @property
     def link_root(self) -> str:

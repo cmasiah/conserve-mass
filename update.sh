@@ -55,11 +55,7 @@ if [ "$MODE" = compose ] && [ -z "${CMASS_CONTAINER:-}" ]; then
     fi
 fi
 echo "==> Running as: $MODE ($CONTAINER)"
-case "$TAG" in
-    beta) BRANCH=beta ;;
-    *)    BRANCH=main ;;
-esac
-echo "==> Channel: $TAG (scripts from the $BRANCH branch)"
+echo "==> Channel: $TAG"
 PIN=${1:-}
 if [ -n "$PIN" ] && [ "$MODE" = template ]; then
     echo "!! A Docker-tab container switches builds from its Edit page: set Repository to"
@@ -76,15 +72,31 @@ if [ -n "$PIN" ]; then
 fi
 IMAGE=ghcr.io/cmasiah/conserve-mass:$TAG
 
-# Keep this folder's compose file / scripts in sync with GitHub (no git needed).
-RAW=https://raw.githubusercontent.com/cmasiah/conserve-mass/$BRANCH
-for pair in docker-compose.yml:docker-compose.yml update.sh:update.sh \
-            unraid/update-watcher.sh:update-watcher.sh \
-            deploy.env.example:deploy.env.example \
-            docker-compose.override.example.yml:docker-compose.override.example.yml; do
-    remote=${pair%%:*}; dest=${pair##*:}
-    if curl -fsSL "$RAW/$remote" -o "$dest.new"; then mv "$dest.new" "$dest"; else rm -f "$dest.new"; fi
-done
+# Keep this folder's compose file / scripts in step with the image (no git needed). They come
+# from the exact commit the pulled image was built from, never from whatever is newest on a
+# branch: these scripts run as root, so they only change together with a published build.
+sync_scripts() {
+    [ -z "$PIN" ] || return 0                 # switching to an older build: keep today's scripts
+    local sha raw pair remote dest
+    sha=$(docker image inspect --format '{{range .Config.Env}}{{println .}}{{end}}' "$IMAGE" 2>/dev/null \
+          | sed -n 's/^APP_GIT_SHA=//p' | head -1)
+    if ! [[ "$sha" =~ ^[0-9a-f]{40}$ ]]; then
+        echo "==> Scripts left as they are (this image doesn't name its commit)."; return 0
+    fi
+    raw=https://raw.githubusercontent.com/cmasiah/conserve-mass/$sha
+    for pair in docker-compose.yml:docker-compose.yml update.sh:update.sh \
+                unraid/update-watcher.sh:update-watcher.sh \
+                deploy.env.example:deploy.env.example \
+                docker-compose.override.example.yml:docker-compose.override.example.yml; do
+        remote=${pair%%:*}; dest=${pair##*:}
+        if curl -fsSL "$raw/$remote" -o "$dest.new" && [ -s "$dest.new" ] \
+           && { case "$dest" in *.sh) bash -n "$dest.new" ;; esac; }; then
+            mv "$dest.new" "$dest"
+        else
+            rm -f "$dest.new"
+        fi
+    done
+}
 
 # Local, never-committed settings (see deploy.env.example / docker-compose.override.example.yml)
 [ "$MODE" = template ] || [ -f .env ] || echo "!! No local .env in $(pwd): using defaults (port 8000, TZ UTC). See deploy.env.example."
@@ -95,6 +107,7 @@ old_id=$(docker inspect --format '{{.Image}}' "$CONTAINER" 2>/dev/null || true)
 echo "==> Pulling $IMAGE"
 if [ "$MODE" = template ]; then docker pull "$IMAGE"; else docker compose pull; fi
 new_id=$(docker image inspect --format '{{.Id}}' "$IMAGE")
+sync_scripts
 
 if [ -n "$old_id" ] && [ "$old_id" = "$new_id" ] \
    && docker exec "$CONTAINER" curl -fsS http://127.0.0.1:8000/healthz >/dev/null 2>&1; then
@@ -123,7 +136,8 @@ for _ in $(seq 1 36); do
 done
 
 if [ "$healthy" = 1 ]; then
-    docker image prune -f >/dev/null
+    # only this app's old images, not every dangling image on the server
+    docker image prune -f --filter "label=org.opencontainers.image.source=https://github.com/cmasiah/conserve-mass" >/dev/null
     echo "==> Running version:"
     docker exec "$CONTAINER" sh -c 'python -c "from app.config import APP_VERSION; print(APP_VERSION)"; echo "channel=$APP_CHANNEL commit=$APP_GIT_SHA"'
     echo "==> Done. Logs: Logs tab in the app, or docker logs -f $CONTAINER"

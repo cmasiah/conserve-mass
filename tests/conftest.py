@@ -24,6 +24,8 @@ def db():
     prefs.invalidate()
     jump.clear_system_index()       # in-memory lookups must not outlive a test's database
     mfg.clear_caches()
+    from app.services import orchard
+    orchard.forget_closed()
     Base.metadata.drop_all(engine)
     Base.metadata.create_all(engine)
     session = SessionLocal()
@@ -39,3 +41,11 @@ def _no_downtime_pause(monkeypatch):
     """ESI calls pause through daily downtime; tests run at any hour, so not here."""
     from app.esi import client as esi_client
     monkeypatch.setattr(esi_client, "DOWNTIME_PAUSE", False)
+
+
+@pytest.fixture(autouse=True)
+def _sessions_not_rechecked(monkeypatch):
+    """Most tests sign in as a character that was never stored. The periodic check of a
+    session against the database has its own tests (test_audit_batch1.py)."""
+    from app import security
+    monkeypatch.setattr(security, "session_still_valid", lambda user: True)

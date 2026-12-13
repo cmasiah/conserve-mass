@@ -12,7 +12,7 @@ from tests.test_db_locking import seeded  # noqa: F401 (fixture)
 from tests.test_haul_plan import _world
 
 PUBLIC = {"/healthz", "/login", "/auth/login", "/auth/callback", "/logout",
-          "/link", "/link/start", "/link/callback",       # the customer link page (Hauling v2)
+          "/link", "/link/start", "/link/callback", "/link/confirm",   # the customer link page (Hauling v2)
           "/link/eve-login.png", "/link/card.png"}                          # the LOG IN banner the Discord bot shows
 
 
@@ -69,6 +69,9 @@ def test_every_post_refuses_a_missing_csrf_token(client):
         if "POST" not in r.methods:
             continue
         resp = client.post(_example(r.path), data={})
+        if r.path == "/link/confirm":       # no session there: its signed slip is the token, and none was sent
+            assert resp.status_code in (400, 503)
+            continue
         assert resp.status_code in (403, 404, 422), \
             f"POST {r.path} accepted a request with no CSRF token ({resp.status_code})"
 
