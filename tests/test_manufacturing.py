@@ -1912,3 +1912,39 @@ def test_a_mistyped_sell_price_can_be_undone_or_purged(client, seeded, monkeypat
     client.post("/industry/manufacturing/note/purge", data={"csrf": csrf, "kind": "sell", "type_id": HULL})
     seeded.expire_all()
     assert HULL not in supply.latest_notes(seeded, "sell") and not supply.history(seeded, "sell", HULL)
+
+
+def test_jobs_wait_for_components_still_in_production(client, seeded, monkeypatch):
+    """Components in running jobs count as on hand, but the hulls they go into can't start
+    until those jobs end: the job sheet says so instead of "now"."""
+    from datetime import timedelta
+    from app.db import utcnow
+    from app.models import IndustryJob
+    from app.models import Character
+    from app.services import mfg, mfg_slots
+    from tests.test_db_locking import CHARS
+    csrf = _naglfar_x2(client, seeded, monkeypatch)
+    for cid in CHARS:
+        seeded.get(Character, cid).track_slots = True
+        _skills(seeded, cid, {"Industry": 5, "Advanced Industry": 5, "Mass Production": 1, "Reactions": 5,
+                              "Capital Ship Construction": 3})
+    seeded.commit()
+    plates = mfg.compute(seeded, mfg.project_data(mfg.draft(seeded))).plan.demand[PART]
+    now = utcnow()
+    seeded.add(IndustryJob(job_id=9, owner_type="character", owner_id=1, installer_id=1, activity_id=1,
+                           blueprint_type_id=PART + 1000, product_type_id=PART, runs=plates, status="active",
+                           start_date=now, end_date=now + timedelta(days=1, hours=2)))
+    seeded.commit()
+    client.post("/industry/manufacturing/stock", data={"csrf": csrf, "stock_mode": "watched", "use_jobs": "1"})
+    seeded.expire_all()
+    res = mfg.compute(seeded, mfg.project_data(mfg.draft(seeded)))
+    assert res.plan.from_jobs[PART] == plates and res.plan.step_for(PART) is None
+    ready = mfg_slots.ready_after(res.plan, res.jobs_running, utcnow())
+    users = [st.type_id for st in res.plan.steps if PART in st.materials]
+    assert users and all(ready[t] > 26 * 3600 - 120 for t in users)
+    sp = mfg_slots.plan_slots(seeded, res.plan, res.names, ready=ready)
+    jobs = [j for b in sp.builders for j in b.jobs if j["type_id"] in users]
+    assert jobs and all(j["start"] >= ready[j["type_id"]] for j in jobs)
+    # Nothing running: the same build starts now.
+    free = mfg_slots.plan_slots(seeded, res.plan, res.names)
+    assert min(j["start"] for b in free.builders for j in b.jobs if j["type_id"] in users) == 0

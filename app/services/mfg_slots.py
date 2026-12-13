@@ -139,10 +139,30 @@ def _multiplier(b: Builder | None, step: calc.Step, science: list[str]) -> float
     return m * (b.implants.get(step.recipe.activity, 1.0) if b else 1.0)
 
 
+def ready_after(plan: calc.Plan, jobs_running: dict[int, list], now) -> dict[int, float]:
+    """{product: seconds from now} before its jobs can start, because a material it needs is
+    still coming out of a job you already installed (the plan counts those units as on hand).
+    The latest of those jobs decides: until it ends, the material isn't all there."""
+    out: dict[int, float] = {}
+    for st in plan.steps:
+        wait = 0.0
+        for m in st.materials:
+            if not plan.from_jobs.get(m):
+                continue
+            ends = [j.end_date for j in jobs_running.get(m, ()) if j.end_date]
+            if ends:
+                wait = max(wait, (max(ends) - now).total_seconds())
+        if wait > 0:
+            out[st.type_id] = wait
+    return out
+
+
 def plan_slots(db: Session, plan: calc.Plan, names: dict[int, str], left_out: set[int] = frozenset(),
                t2: set[int] = frozenset(), reserve: bool = True,
-               prefer: dict[int, list[int]] | None = None) -> SlotPlan:
-    """prefer: {product: [character ids]} who already hold its materials; they get its jobs first."""
+               prefer: dict[int, list[int]] | None = None,
+               ready: dict[int, float] | None = None) -> SlotPlan:
+    """prefer: {product: [character ids]} who already hold its materials; they get its jobs first.
+    ready: {product: seconds from now} it must wait for jobs already running (ready_after)."""
     everyone, _ = builders(db, set(), False)
     bs = [b for b in everyone if b.character.character_id not in left_out]
     skipped = [b.character for b in everyone if b.character.character_id in left_out]
@@ -174,6 +194,8 @@ def plan_slots(db: Session, plan: calc.Plan, names: dict[int, str], left_out: se
         for j in jobs:
             st = j["step"]
             cat = CATEGORY[st.recipe.activity]
+            # Not before its materials from running jobs are out (counted from this stage's start).
+            nb = max(0.0, (ready or {}).get(st.type_id, 0.0) - total)
             best = None
             opts = []                     # (score, end, builder, lane, seconds, kept-free lane?)
             for b in bs:
@@ -185,10 +207,10 @@ def plan_slots(db: Session, plan: calc.Plan, names: dict[int, str], left_out: se
                 normal = [k for k in range(len(b.lanes[cat])) if k != r]
                 if normal:
                     i = min(normal, key=lambda k: b.lanes[cat][k])
-                    end = b.lanes[cat][i] + secs
+                    end = max(b.lanes[cat][i], nb) + secs
                     opts.append((end + penalty, end, b, i, secs, False))
                 if r is not None:
-                    end = b.lanes[cat][r] + secs
+                    end = max(b.lanes[cat][r], nb) + secs
                     opts.append((end + penalty, end, b, r, secs, True))
             usable = [o for o in opts if not o[5] or total + o[1] <= RESERVE_HOURS * 3600]
             if not any(not o[5] for o in opts):
@@ -212,7 +234,7 @@ def plan_slots(db: Session, plan: calc.Plan, names: dict[int, str], left_out: se
                 continue
             end, b, i, secs = best
             longest = max(longest, secs)
-            start = b.lanes[cat][i]
+            start = end - secs
             b.lanes[cat][i] = end
             b.jobs.append({"name": j["name"], "type_id": st.type_id, "runs": j["runs"],
                            "seconds": secs, "stage": depth, "start": total + start,
