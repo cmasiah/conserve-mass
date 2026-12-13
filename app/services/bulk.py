@@ -117,40 +117,6 @@ def hub_systems(db: Session) -> list[MapSystem]:
 
 # ------------------------------------------------------------------ grouping
 
-def assign_jobs(db: Session, contracts: list[Contract]) -> list[tuple[BulkJob, bool]]:
-    """Put each bulk contract without a job into one: an open job from the same issuer
-    whose contracts were issued within GROUP_WINDOW, else a new job.
-    Returns [(job, is_new_job)] for jobs that got contracts."""
-    touched: dict[int, tuple[BulkJob, bool]] = {}
-    for c in sorted(contracts, key=lambda c: c.date_issued):
-        if c.job_id or not c.is_bulk:
-            continue
-        job = db.scalar(select(BulkJob).where(
-            BulkJob.issuer_id == c.issuer_id, BulkJob.corporation_id == c.corporation_id,
-            BulkJob.status.in_(OPEN_JOB),
-            BulkJob.first_issued_at <= c.date_issued + GROUP_WINDOW,
-            BulkJob.last_issued_at >= c.date_issued - GROUP_WINDOW,
-        ).order_by(BulkJob.last_issued_at.desc()))
-        new = job is None
-        if new:
-            from app.services.hauls import new_code
-            job = BulkJob(issuer_id=c.issuer_id, corporation_id=c.corporation_id,
-                          first_issued_at=c.date_issued, last_issued_at=c.date_issued,
-                          status="new", created_at=utcnow(), code=new_code(db))
-            db.add(job)
-            db.flush()
-        job.first_issued_at = min(job.first_issued_at, c.date_issued)
-        job.last_issued_at = max(job.last_issued_at, c.date_issued)
-        c.job_id = job.id
-        prev = touched.get(job.id)
-        touched[job.id] = (job, new or (prev[1] if prev else False))
-    db.flush()
-    for job, _new in touched.values():
-        db.refresh(job)
-        update_status(job)
-    return list(touched.values())
-
-
 def update_status(job: BulkJob) -> None:
     """new: nothing accepted yet · accepted: some or all goods in our hands · closed: every
     contract was withdrawn or expired before we took anything. Delivered is set by you
@@ -384,6 +350,25 @@ def _needs_items(db: Session, corp_id: int) -> list[int]:
             if c.contract_id not in skip and _wanted(c, corp_id, allowed)][:ITEM_FETCH_PER_SYNC]
 
 
+LIVE_DAYS = 30           # older item exchanges outside an open job can't change any more
+
+
+def _live_exchanges(db: Session, corp_id: int) -> list[Contract]:
+    """The corp's item exchanges that the bulk step can still change: those in an open job,
+    those still outstanding or in progress, and anything from the last month (the inbox's
+    window). Their items come in the same read. Everything older is settled: rereading the
+    whole history every minute grew without end (and a requester removed later no longer
+    takes finished jobs apart)."""
+    from datetime import timedelta
+    from sqlalchemy import or_
+    from sqlalchemy.orm import selectinload
+    open_jobs = select(BulkJob.id).where(BulkJob.status.in_(OPEN_JOB))
+    return list(db.scalars(select(Contract).options(selectinload(Contract.items)).where(
+        Contract.corporation_id == corp_id, Contract.type == "item_exchange",
+        or_(Contract.job_id.in_(open_jobs), Contract.status.in_(("outstanding", "in_progress")),
+            Contract.date_issued >= utcnow() - timedelta(days=LIVE_DAYS)))))
+
+
 async def after_sync(corp_id: int, token: str) -> None:
     """Fetch items for new bulk contracts, price them, group into jobs, pick the hub, and
     queue notifications. Network calls happen before the short write at the end."""
@@ -428,8 +413,7 @@ async def after_sync(corp_id: int, token: str) -> None:
         db.flush()
         from app.services import hauls
         allowed = _allowed(db)
-        every = list(db.scalars(select(Contract).where(
-            Contract.corporation_id == corp_id, Contract.type == "item_exchange")))
+        every = _live_exchanges(db, corp_id)
         await _loan_categories(db, every)
         mark_loans(db, every)                       # a lent ship is not cargo
         reread = _loan_rereads(db, every)
@@ -441,8 +425,7 @@ async def after_sync(corp_id: int, token: str) -> None:
     with session_scope() as db:
         from app.services import hauls
         allowed = _allowed(db)
-        every = list(db.scalars(select(Contract).where(
-            Contract.corporation_id == corp_id, Contract.type == "item_exchange")))
+        every = _live_exchanges(db, corp_id)
         if reread:
             await _loan_categories(db, every)
             mark_loans(db, every)

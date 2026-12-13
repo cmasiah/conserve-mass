@@ -25,8 +25,6 @@ few helpers at the bottom that read settings or the map are the only ones that t
 """
 from __future__ import annotations
 
-import math
-import re
 from dataclasses import asdict, dataclass, field, replace
 
 SETTINGS_KEY = "hv2:pricing"
@@ -119,25 +117,7 @@ def refusal_text(code: str, s: Settings = DEFAULTS) -> str:
 
 # ------------------------------------------------------------------ typed numbers
 
-_SUFFIX = {"k": 1e3, "m": 1e6, "b": 1e9, "t": 1e12}
-
-
-def parse_amount(text) -> float | None:
-    """'340k', '30m', '1.5b', '12,500,000', '30,0000.00', '250 000 m3', '2b isk' -> a number.
-    Blank or unreadable -> None; negatives are not amounts."""
-    t = str(text if text is not None else "").strip().lower()
-    t = re.sub(r"(isk|m3|m³)$", "", t).strip()
-    t = t.replace(",", "").replace(" ", "").replace("_", "")
-    if not t:
-        return None
-    mult = _SUFFIX.get(t[-1], 1.0)
-    if mult != 1.0:
-        t = t[:-1]
-    try:
-        value = float(t) * mult
-    except ValueError:
-        return None
-    return value if math.isfinite(value) and value >= 0 else None
+from app.utils import parse_amount  # noqa: E402,F401 (one reader for the whole app; quoted from here too)
 
 
 # ------------------------------------------------------------------ loads

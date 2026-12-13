@@ -36,14 +36,8 @@ def waiting_job_count(db: Session) -> int:
 
 def _isk(text: str) -> float | None:
     """'1.8b', '250m', '12,500,000' -> ISK; blank -> None."""
-    t = (text or "").strip().lower().replace(",", "").replace(" ", "").replace("isk", "")
-    if not t:
-        return None
-    mult = {"k": 1e3, "m": 1e6, "b": 1e9, "t": 1e12}.get(t[-1], 1)
-    try:
-        return float(t[:-1] if mult != 1 else t) * mult
-    except ValueError:
-        return None
+    from app.utils import parse_amount
+    return parse_amount(text)
 
 
 @router.post("/contracts/bulk/requesters")

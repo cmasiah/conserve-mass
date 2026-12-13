@@ -8,6 +8,7 @@ from sqlalchemy import select
 from tests.test_characters import client  # noqa: F401 (fixture)
 from tests.test_contract_sync import CORP, raw_contract
 from tests.test_db_locking import seeded  # noqa: F401 (fixture)
+from tests._bulk_jobs import assign_jobs
 
 ISSUER = 90000777
 LY = 9_460_730_472_580_800
@@ -73,7 +74,7 @@ def test_grouping_by_issuer_within_two_hours(db):
     _store(db, [bulk_raw(1, 5001, 10), bulk_raw(2, 5002, 90),        # same job (80 min apart)
                 bulk_raw(3, 5001, 400),                              # 5h earlier: its own job
                 bulk_raw(4, 5001, 20, issuer=90000888)])             # someone else
-    bulk.assign_jobs(db, list(db.scalars(select(Contract))))
+    assign_jobs(db, list(db.scalars(select(Contract))))
     db.commit()
     jobs = db.scalars(select(BulkJob)).all()
     sizes = sorted(len(j.contracts) for j in jobs)
@@ -133,7 +134,7 @@ def test_materials_leave_out_goods_from_open_bulk_jobs(db):
     db.add(TypeInfo(type_id=34, name="Tritanium", group_id=18, category_id=4))
     db.add(Asset(item_id=1, owner_type="corporation", owner_id=CORP, type_id=34, quantity=1000,
                  location_id=5001, location_flag="CorpSAG1", site_id=5001))
-    bulk.assign_jobs(db, list(db.scalars(select(Contract))))
+    assign_jobs(db, list(db.scalars(select(Contract))))
     db.commit()
     _sections, every = material_lines(db, "all")
     trit = next(ln for ln in every if ln.type_id == 34)
@@ -145,7 +146,7 @@ def test_bulk_pages_and_editing(client, seeded):
     from app.services import bulk
     _map(seeded)
     _store(seeded, [bulk_raw(1, 5001, 30), bulk_raw(2, 5002, 20, reward=500_000_000.0)])
-    bulk.assign_jobs(seeded, list(seeded.scalars(select(Contract))))
+    assign_jobs(seeded, list(seeded.scalars(select(Contract))))
     seeded.commit()
     job = seeded.scalars(select(BulkJob)).one()
 
@@ -194,7 +195,7 @@ def test_exposure_and_hauled_across_couriers_and_bulk(client, seeded):
     _store(seeded, [bulk_raw(1, 5001, 30, status="finished",
                              date_completed=_iso(now - timedelta(minutes=20))),
                     bulk_raw(2, 5001, 25)])
-    bulk.assign_jobs(seeded, list(seeded.scalars(select(Contract).where(
+    assign_jobs(seeded, list(seeded.scalars(select(Contract).where(
         Contract.type == "item_exchange"))))
     seeded.get(Contract, 1).value_isk = 40e9
     seeded.get(Contract, 2).value_isk = 5e9
@@ -244,7 +245,7 @@ def test_only_real_haul_requests_become_jobs_and_dead_jobs_close(db, monkeypatch
     bulk.save_requesters(db, f"{REQUESTER}\nGotime Industries")
     db.commit()
     # Simulate an older version having grouped everything into jobs.
-    bulk.assign_jobs(db, list(db.scalars(select(Contract))))
+    assign_jobs(db, list(db.scalars(select(Contract))))
     db.commit()
     asyncio.run(bulk.after_sync(CORP, "tok"))
     db.expire_all()
@@ -260,7 +261,7 @@ def test_dashboard_counts_bulk_work_and_new_sticker(client, seeded):
     from app.services import bulk
     _map(seeded)
     _store(seeded, [bulk_raw(1, 5001, 30), bulk_raw(2, 5002, 20)])
-    bulk.assign_jobs(seeded, list(seeded.scalars(select(Contract))))
+    assign_jobs(seeded, list(seeded.scalars(select(Contract))))
     seeded.commit()
     tabs = client.get("/contracts").text
     assert "Waiting to accept" in tabs
@@ -465,7 +466,7 @@ def test_finished_job_ticks_its_pickups_and_its_page_shows_the_stage(client, see
     from app.db import utcnow
     _map(seeded)
     _store(seeded, [bulk_raw(1, 5001, 30, status="finished", date_completed=_iso(utcnow() - timedelta(hours=3)))])
-    bulk.assign_jobs(seeded, list(seeded.scalars(select(Contract).where(Contract.type == "item_exchange"))))
+    assign_jobs(seeded, list(seeded.scalars(select(Contract).where(Contract.type == "item_exchange"))))
     seeded.commit()
     from app.models import BulkJob
     job = seeded.scalars(select(BulkJob)).one()

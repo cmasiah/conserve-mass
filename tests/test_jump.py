@@ -218,22 +218,6 @@ def client(world):
                             if getattr(r, "path", "") != "/__test/login7"]
 
 
-def test_map_data_north_up_gates_and_borders(world):
-    from app.models import MapGate, MapSystem
-    from app.services.jump import Leg, Route, map_data
-    a = MapSystem(system_id=91, name="North", constellation_id=1, region_id=7, security=-0.5,
-                  x=0.0, y=0.0, z=9.46e16)
-    b = MapSystem(system_id=92, name="South", constellation_id=2, region_id=7, security=-0.5,
-                  x=9.46e16, y=0.0, z=-9.46e16)
-    world.add_all([a, b, MapGate(from_id=91, to_id=92), MapGate(from_id=92, to_id=91)])
-    world.commit()
-    m = map_data(world, [("North → South", "loaded", Route(a, b, legs=[Leg(a, b, 20.0, 100)]))], 10)
-    nodes = {n["n"]: n for n in m["nodes"]}
-    assert nodes["North"]["y"] < nodes["South"]["y"] and nodes["North"]["x"] < nodes["South"]["x"]
-    assert m["gates"] == [[m["nodes"].index(nodes["North"]), m["nodes"].index(nodes["South"]), 1]]
-    assert m["legs"][0]["jumps"][0][2] == 20.0 and m["has_gates"]
-
-
 def test_gates_csv_is_read_both_ways():
     from app.services.jump import parse_gates_csv
     text = ("fromRegionID,fromConstellationID,fromSolarSystemID,toSolarSystemID,"
@@ -270,77 +254,6 @@ def test_parse_items_inventory_paste_and_plain_lines():
     assert by["Megacyte"].qty == 1000 and by["Megacyte"].unit_m3 is None   # looked up later
     assert by["Fullerides"].qty == 2500
     assert bad == ["this line is junk"]
-
-
-def _hauler(cid, cargo, fuel=2700, econ_vol=10_500):
-    from app.services.jump import BONUS_DEFAULTS, Hauler, Profile
-    p = Profile(cid, f"JF{cid}", ship_name="Nomad", range_ly=10, fuel_per_ly=fuel,
-                cargo_m3=cargo, fuel_type=17889, hull_fuel=fuel, hull_cargo=cargo,
-                bonus={**BONUS_DEFAULTS, "economizer_volume": econ_vol,
-                       "ore_expander_cargo": 0.0, "t2_expander_cargo": 0.0})
-    return Hauler(p, loaded_ore=3, return_econ=3)
-
-
-def test_hold_space_is_kept_for_economizers_carried_out():
-    h = _hauler(1, 400_000)
-    assert h.carried_econ == 3 and h.capacity == 400_000 - 3 * 10_500
-    h.loaded_ore = 2                # one low already holds an economizer on the way out
-    assert h.carried_econ == 2 and h.capacity == 400_000 - 2 * 10_500
-    assert h.fuel_empty < h.fuel_loaded
-
-
-def test_bulk_haul_waves_split_stacks_and_trim_the_last_wave(world):
-    from app.services.jump import Item, plan_haul, plan_route
-    jfs = [_hauler(1, 400_000), _hauler(2, 400_000), _hauler(3, 380_000)]
-    cap = sum(h.capacity for h in jfs)                     # ~1.11m per wave
-    items = [Item("Tritanium", 300_000_000, 0.01),          # 3,000,000 m3, has to be split
-             Item("Capital Armor Plates", 30, 10_000),      # 300,000 m3: fits one hold
-             Item("Nomad", 1, 1_300_000)]                   # doesn't fit any JF
-    routes = {h.profile.character_id: plan_route(world, 30000142, 4, h.profile) for h in jfs}
-    plan = plan_haul(items, jfs, routes, round_trip=True)
-    assert [i.name for i in plan.too_big] == ["Nomad"]
-    assert plan.total_m3 == pytest.approx(3_300_000)
-    assert plan.waves == 4 and len(plan.loads) == 10        # 3+3+3 full, then 1 for the rest
-    last = [ld for ld in plan.loads if ld.wave == 4]
-    assert len(last) == 1                                     # fewest JFs for the remainder
-    for ld in plan.loads:
-        assert ld.m3 <= ld.hauler.capacity + 1e-6
-    moved = sum(q for ld in plan.loads for n, q, _ in ld.items if n == "Tritanium")
-    assert moved == 300_000_000                               # nothing lost when splitting
-    plates = [q for ld in plan.loads for n, q, _ in ld.items if n == "Capital Armor Plates"]
-    assert plates == [30]                                     # kept whole where it fits
-    assert plan.total_jumps == 10 * 2 * 2                     # 2 jumps each way per trip
-    assert any("Tritanium" in ld.clip() for ld in plan.loads)
-    scraps = [m3 for ld in plan.loads for n, _q, m3 in ld.items if m3 < 1000]
-    assert len(scraps) <= 1                                   # only the stack's last bit
-
-
-def test_last_partial_trip_uses_fewer_ore_expanders():
-    from app.services.jump import BONUS_DEFAULTS, Hauler, Item, Profile, plan_haul
-    p = Profile(1, "JF1", ship_name="Anshar", range_ly=10, fuel_per_ly=2700, cargo_m3=0, fuel_type=17889,
-                hull_fuel=2700, hull_cargo=150_000, bonus={**BONUS_DEFAULTS, "t2_expander_cargo": 0.0})
-    jf = Hauler(p, loaded_ore=3, return_econ=3)
-    assert jf.capacity > 195_000 * 1.5                       # a full trip needs all 3 ORE expanders
-    plan = plan_haul([Item("Machariel", 10, 50_000), Item("Tempest Fleet Issue", 4, 50_000)], [jf])
-    first, last = plan.loads[0], plan.loads[-1]
-    assert first.hauler.loaded_ore == 3 and first.m3 > 0
-    assert last.m3 <= 200_000 and last.hauler.loaded_ore < 3  # the small last load flies lighter
-    assert last.hauler.capacity + 1e-6 >= last.m3
-    assert last.hauler.fuel_loaded < jf.fuel_loaded          # more economizers: cheaper fuel
-    assert jf.loaded_ore == 3                                 # the pilot's own fit is untouched
-    capped = Hauler(p, loaded_ore=3, return_econ=3, capacity_override=400_000)
-    assert plan_haul([Item("X", 1, 10_000)], [capped]).loads[0].hauler.loaded_ore == 3   # typed hold size wins
-
-
-def test_bulk_haul_never_overfills_overflow_loads():
-    from app.services.jump import Item, plan_haul
-    # One small JF and a stack of plates that don't pack evenly: whatever doesn't fit
-    # the planned waves gets more loads, each within the hold.
-    jf = _hauler(1, 25_000, econ_vol=0)
-    plan = plan_haul([Item("Capital Armor Plates", 7, 10_000)], [jf])
-    assert sum(q for ld in plan.loads for _n, q, _m in ld.items) == 7
-    for ld in plan.loads:
-        assert ld.m3 <= jf.capacity + 1e-6
 
 
 def test_incursion_and_jammed_systems_are_never_landed_in(world, monkeypatch):

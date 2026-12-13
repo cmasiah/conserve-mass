@@ -57,10 +57,7 @@ DEFAULTS = {
     "export_same": True,
     "export": {"isk_m3": 200.0, "collateral_pct": 0.5, "discount_pct": 0.0},
     # Selling.
-    "markets": [dict(m) for m in supply.DEFAULT_MARKETS],
-    "sell_market": "Jita",
-    "sell_mode": "order",              # order | instant | exempt
-    "sell_source": "sell",             # Jita sell or buy as a product's market price
+    "markets": [dict(m) for m in supply.DEFAULT_MARKETS],   # broker fee and sales tax for Fountain and Jita
     "decompress_yield": 95.0,          # % of compressed gas left after decompressing
     "alchemy_yield": 50.0,             # % reprocessing yield on unrefined reaction products
     "auto_compressed_gas": True,       # buy gas compressed wherever that's cheaper
@@ -115,21 +112,61 @@ def warm_caches() -> None:
 
 def settings(db: Session) -> dict:
     s = dict(DEFAULTS)
-    s.update(_get_json(db, SETTINGS_KEY, {}))
+    stored = _get_json(db, SETTINGS_KEY, {})
+    s.update(stored)
+    # Who builds what is each account's own choice (kept per account since 0.11): the
+    # logged-in account's picks, none outside a request.
+    s["builder_picks"] = dict((stored.get(PICKS_KEY) or {}).get(owner.current()) or {})
+    s.pop(PICKS_KEY, None)
     # "FTN" was a placeholder for Fountain.
     s["markets"] = [dict(m, name="Fountain") if m.get("name") == "FTN" else m for m in s["markets"]]
-    if s.get("sell_market") == "FTN":
-        s["sell_market"] = "Fountain"
+    for gone in ("sell_market", "sell_mode", "sell_source"):    # settings that no longer do anything
+        s.pop(gone, None)
     # A Supers/Titans hub is always a hub, even in settings saved before it existed.
     s["hubs"] = list(s["hubs"]) + [n for n in (s.get("super_hubs") or []) if n not in s["hubs"]]
     return s
 
 
+PICKS_KEY = "builder_picks_by"           # {account id: {type id: character id}}
+
+
 def save_settings(db: Session, values: dict) -> dict:
-    s = settings(db)
-    s.update(values)
-    _set_json(db, SETTINGS_KEY, s)
-    return s
+    """Change only these settings. The stored record is read again under the write lock, so
+    two saves at the same moment (a builder picked while the settings form is posted) can't
+    undo each other. builder_picks are the logged-in account's own."""
+    from sqlalchemy import update
+
+    from app.models import Setting
+    db.flush()
+    db.execute(update(Setting).where(Setting.key == SETTINGS_KEY).values(value=Setting.value))   # takes the write lock first
+    raw = db.execute(select(Setting.value).where(Setting.key == SETTINGS_KEY)).scalar()
+    try:
+        stored = json.loads(raw) if raw else {}
+    except ValueError:
+        stored = {}
+    values = dict(values)
+    if "builder_picks" in values:
+        by = dict(stored.get(PICKS_KEY) or {})
+        by[owner.current()] = dict(values.pop("builder_picks") or {})
+        stored[PICKS_KEY] = by
+    stored.update(values)
+    stored.pop("builder_picks", None)              # never a shared list again (see owner.claim_legacy)
+    _set_json(db, SETTINGS_KEY, stored)
+    db.flush()
+    return settings(db)
+
+
+def all_products(db: Session) -> set[int]:
+    """Every item on any build list, saved or unsaved, of every account (for background
+    jobs, which have no account of their own). Creates nothing."""
+    out: set[int] = set()
+    for raw in db.scalars(select(MfgProject.data)):
+        try:
+            rows = (json.loads(raw or "{}") or {}).get("rows") or []
+        except ValueError:
+            continue
+        out |= {int(r["type_id"]) for r in rows if isinstance(r, dict) and str(r.get("type_id", "")).isdigit()}
+    return out
 
 
 # ------------------------------------------------------------------ static data lookups
@@ -507,7 +544,7 @@ def new_row(db: Session, data: dict, type_id: int, units: int, me: int | None = 
     runs = None if d["kind"] == "reaction" else (max_runs or d["max_runs"])
     r = {"type_id": type_id, "units": max(1, units), "me": max(0, min(me, 10)),
          "te": even_te(te), "bpo": bpo, "runs_per_job": runs,
-         "kind": d["kind"], "enabled": True}
+         "kind": d["kind"]}
     r["runs_per_job"] = row_runs(r)
     data["rows"].append(r)
     return r
@@ -811,7 +848,7 @@ def project_data(row: MfgProject) -> dict:
     d.setdefault("buy", [])
     d.setdefault("overrides", {})
     for r in d["rows"]:
-        r["enabled"] = True        # every row counts (the on/off box is gone)
+        r.pop("enabled", None)     # the on/off box is gone: every row counts
     return d
 
 
@@ -874,6 +911,8 @@ class Result:
     item_site: dict = None             # {product: structure} for items built away from the build structure
     window: dict = None                # the window build, if one is set (see window_of)
     split_cmp: dict = None             # splitting jobs vs not (see split_compare)
+    bpc_cost_before: float = 0.0       # copies for the whole build, as if nothing were on hand
+    home_at: object = None             # oldest Fountain price used (datetime | None)
 
     @property
     def total(self) -> float:
@@ -881,7 +920,7 @@ class Result:
 
     @property
     def total_before(self) -> float:
-        return self.material_cost_before + self.job_cost_before + self.bpc_cost
+        return self.material_cost_before + self.job_cost_before + self.bpc_cost_before
 
     @property
     def profit(self) -> float | None:
@@ -992,19 +1031,30 @@ def window_of(data: dict) -> dict | None:
             "on": bool(w.get("items"))}
 
 
-def compute(db: Session, data: dict) -> Result:
+def compute(db: Session, data: dict, compare_split: bool = True) -> Result:
     """The build, costed. With "auto unrefined" on, a first pass finds the reaction products
     that are cheaper the unrefined way and the build is planned with those (unless you
-    picked the normal route for them)."""
+    picked the normal route for them). compare_split: with job splitting on, also cost the
+    build unsplit for the comparison box (a second full costing); off where the box isn't
+    shown."""
     res = _compute_alch(db, data)
     s = settings(db)
-    if (s.get("reaction_split_days") or s.get("mfg_split_days")) and not data.get("_nosplit"):
+    if compare_split and (s.get("reaction_split_days") or s.get("mfg_split_days")) and not data.get("_nosplit"):
         res.split_cmp = split_compare(res, _compute_alch(db, {**data, "_nosplit": True}))
     return res
 
 
+# Job lengths are shown with the same skills the plan splits jobs by (all at 5).
+_SKILLED = {a: calc.skill_multiplier(a, {"Industry": 5, "Advanced Industry": 5, "Reactions": 5})
+            for a in ("manufacturing", "reaction")}
+
+
+def _job_time(st: calc.Step, runs: int) -> float:
+    return calc.job_time(st.recipe.time, runs, st.recipe.activity, st.te, st.facility, _SKILLED[st.recipe.activity])
+
+
 def _longest(plan: calc.Plan, activity: str | None = None) -> float:
-    return max((calc.job_time(st.recipe.time, r, st.recipe.activity, st.te, st.facility)
+    return max((_job_time(st, r)
                 for st in plan.steps for r in st.jobs
                 if activity is None or st.recipe.activity == activity), default=0.0)
 
@@ -1030,8 +1080,8 @@ def split_compare(res: "Result", base: "Result") -> dict:
         extra = sum(res.price.get(m, 0.0) * (q - b.materials.get(m, 0)) for m, q in st.materials.items())
         rows.append({"type_id": st.type_id, "name": res.names.get(st.type_id, str(st.type_id)),
                      "activity": st.recipe.activity, "jobs": (len(b.jobs), len(st.jobs)),
-                     "longest": (max((calc.job_time(b.recipe.time, r, b.recipe.activity, b.te, b.facility) for r in b.jobs), default=0.0),
-                                 max((calc.job_time(st.recipe.time, r, st.recipe.activity, st.te, st.facility) for r in st.jobs), default=0.0)),
+                     "longest": (max((_job_time(b, r) for r in b.jobs), default=0.0),
+                                 max((_job_time(st, r) for r in st.jobs), default=0.0)),
                      "extra": extra})
     out["rows"] = sorted(rows, key=lambda r: -r["extra"])
     out["changed"] = out["jobs"]["reaction"][0] != out["jobs"]["reaction"][1] or \
@@ -1127,14 +1177,17 @@ def _compute(db: Session, data: dict) -> Result:
                                   v.get("runs_per_job")) for k, v in data["overrides"].items()}
     rows = [{"type_id": r["type_id"], "units": r["units"], "me": r["me"], "te": r["te"],
              "bpo": r.get("bpo", False), "runs_per_job": row_runs(r)}
-            for r in data["rows"] if r.get("enabled", True)]
+            for r in data["rows"]]
     groups = supply.groups_for(db, seen)
     # Components are built by default; the user can flip one to Buy on the production tree.
     always = {t for t in seen if t in rec and groups.get(t, "") in supply.ALWAYS_BUILD_GROUPS
               and t not in set(data["buy"])}
     never = {t for t in seen if t in rec and t not in always and supply.rule_hit(
         s.get("never_build") or [], t, groups.get(t, ""), tinfo0[t].name if t in tinfo0 else "")}
-    args = dict(buy=(set(data["buy"]) | never) - always, default=calc.Settings(s["me"], s["te"]),
+    # A row you put on the build list is built even when its item is on the Never build list
+    # (that list is about parts of other things); only Buy set on the row itself buys it.
+    args = dict(buy=(set(data["buy"]) | never) - always, row_buy=set(data["buy"]) - always,
+                default=calc.Settings(s["me"], s["te"]),
                 reaction_runs=s["reaction_runs"],
                 split_days=None if data.get("_nosplit") else
                 {"reaction": float(s.get("reaction_split_days") or 0), "manufacturing": float(s.get("mfg_split_days") or 0)})
@@ -1247,10 +1300,10 @@ def _compute(db: Session, data: dict) -> Result:
                    if not st.bpo and st.recipe.activity == "manufacturing")
 
     products = {r["type_id"] for r in rows}
-    sell = supply.sell_prices(db, products, s)
     units = defaultdict(int)
     for r in rows:
         units[r["type_id"]] += r["units"]
+    sell = supply.sell_prices(db, products, s, dict(units))
     gross = sum(n * (sell[t]["gross"] or 0) for t, n in units.items())
     net = sum(n * (sell[t]["net"] or 0) for t, n in units.items())
 
@@ -1266,6 +1319,13 @@ def _compute(db: Session, data: dict) -> Result:
             suggest = {(src, site): d for src, d in supply.allocate(dict(p.buy), far).items()}
     # Groups bought by depth: price them again for the quantity actually bought.
     qty = {t: max(before.need.get(t, 0), p.buy.get(t, 0)) for t in set(before.need) | set(p.buy)}
+    # A gas and its compressed form are compared below: both are priced for the quantity that
+    # would be bought (compressed: what decompressing leaves), or the compressed one, priced at
+    # the single cheapest order, would look cheaper than it is.
+    gas_y = max(min(float(s.get("decompress_yield") or 95), 100.0), 1.0) / 100
+    for t in [t for t in qty if t in variants and qty[t]]:
+        c = variants[t]
+        qty[c] = max(qty.get(c, 0), math.ceil(qty[t] / gas_y))
     if supply.depth_types(db, set(qty), s):
         p2, d2 = supply.material_prices(db, set(qty), s, m_name, adjusted, qty)
         price.update(p2)
@@ -1320,7 +1380,8 @@ def _compute(db: Session, data: dict) -> Result:
         material_cost_before=sum(n * price.get(t, 0) for t, n in before.buy.items()) - alch_credit_before,
         job_cost=sum(st.fee.total for st in p.steps if st.fee),
         job_cost_before=sum(st.fee.total for st in before.steps if st.fee),
-        bpc_cost=bpc(p), bpc_each=bpc_each, sell=sell, sell_gross=gross, sell_net=net,
+        bpc_cost=bpc(p), bpc_cost_before=bpc(before), bpc_each=bpc_each,
+        home_at=min((v["home_at"] for v in sell.values() if v.get("home_at")), default=None), sell=sell, sell_gross=gross, sell_net=net,
         hubs={"manufacturing": m_hub, "reaction": r_hub}, missing_adjusted=missing,
         stock=on_hand, stockpile=which, jobs_running={t: jobs[t] for t in p.from_jobs if t in jobs},
         stock_start=start, stock_used=used, stock_end=start - used + spare, spare_value=spare,

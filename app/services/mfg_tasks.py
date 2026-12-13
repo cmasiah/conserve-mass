@@ -55,16 +55,26 @@ def _sync_one(db: Session, kind: str, project: tuple, items: list[dict], title: 
             open_t.status, open_t.done_at, open_t.done_how = "done", utcnow(), "covered"
         return
     sig = _sig(items)
+    qty = {str(r["type_id"]): r.get("qty", 0) for r in items}
     if open_t:
         open_t.title, open_t.items, open_t.value = title[:200], json.dumps(items), value
-        open_t.baseline = json.dumps({"sig": sig})
+        open_t.baseline = json.dumps({"sig": sig, "qty": qty})
         return
     last = rows[0] if rows else None
-    if last and last.done_how not in ("covered", "build cleared") and json.loads(last.baseline or "{}").get("sig") == sig:
+    if last and last.done_how not in ("covered", "build cleared") and _nothing_more(json.loads(last.baseline or "{}"), sig, qty):
         return                                    # cleared by hand and nothing new is missing
     db.add(MfgTask(kind=kind, title=title[:200], from_label="", to_label=to_label, items=json.dumps(items),
                    value=value, project=pname[:120], project_id=pid, owner_id=_me(),
-                   created_at=utcnow(), baseline=json.dumps({"sig": sig})))
+                   created_at=utcnow(), baseline=json.dumps({"sig": sig, "qty": qty})))
+
+
+def _nothing_more(base: dict, sig: str, qty: dict) -> bool:
+    """A task cleared by hand stays away while it asks for nothing more: no new item, and no
+    item in a bigger amount. (Tasks cleared before amounts were kept compare item types only.)"""
+    old = base.get("qty")
+    if old is None:
+        return base.get("sig") == sig
+    return all(k in old and n <= old[k] for k, n in qty.items())
 
 
 def _me() -> int:

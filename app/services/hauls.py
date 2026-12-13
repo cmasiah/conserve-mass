@@ -698,17 +698,6 @@ def returned_items(job: BulkJob) -> tuple[dict[int, int], dict[int, int]]:
     return sent, back
 
 
-def delivered_items(job: BulkJob) -> dict[int, int]:
-    """{type: qty} in live returns contracted at the destination (= hauled there)."""
-    out: dict[int, int] = {}
-    for ret in job.returns:
-        if ret.status in RETURN_FAILED or not at_destination(job, ret):
-            continue
-        for it in ret.items:
-            out[it.type_id] = out.get(it.type_id, 0) + it.quantity
-    return out
-
-
 def verify(db: Session, job: BulkJob, led: list[dict] | None = None) -> dict:
     """The return check: every unit contracted to you goes back, at the drop-off system the
     job asked for, nothing less and nothing more.

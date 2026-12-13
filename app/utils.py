@@ -33,3 +33,29 @@ def fmt_delta(value: datetime | None, now: datetime | None = None) -> str:
     m = rem // 60
     text = f"{d}d {h}h" if d else (f"{h}h {m}m" if h else f"{m}m")
     return f"{text} ago" if past else f"in {text}"
+
+
+# ------------------------------------------------------------------ typed numbers
+
+_SUFFIX = {"k": 1e3, "m": 1e6, "b": 1e9, "t": 1e12}
+
+
+def parse_amount(text) -> float | None:
+    """A number someone typed: '340k', '30m', '1.5b', '12,500,000', '250 000 m3', '2b isk'.
+    One reader for the whole app. Blank, unreadable, negative, "inf", "nan" or too big to
+    hold -> None."""
+    import math
+    import re
+    t = str(text if text is not None else "").strip().lower()
+    t = re.sub(r"(isk|m3|m³)$", "", t).strip()
+    t = t.replace(",", "").replace(" ", "").replace("_", "")
+    if not t:
+        return None
+    mult = _SUFFIX.get(t[-1], 1.0)
+    if mult != 1.0:
+        t = t[:-1]
+    try:
+        value = float(t) * mult
+    except ValueError:
+        return None
+    return value if math.isfinite(value) and value >= 0 else None

@@ -603,11 +603,11 @@ def test_price_sources_shipping_and_selling(client, seeded, monkeypatch):
         "csrf": csrf, "cs_moon": "sell", "cs_minerals": "buy",
         "imp_m3": "1000", "imp_coll": "1", "imp_disc": "10", "export_same": "1",
         "mk_name_0": "Jita", "mk_broker_0": "1.5", "mk_tax_0": "3.37",
-        "sell_market": "Jita", "sell_mode": "instant", "sell_source": "buy"}, follow_redirects=False)
+        "sell_market": "Jita", "sell_mode": "instant", "sell_source": "buy"}, follow_redirects=False)   # old fields: ignored
     assert r.status_code == 303
     seeded.expire_all()
     s = mfg.settings(seeded)
-    assert s["me"] == 10 and s["sell_mode"] == "instant"        # other settings untouched
+    assert s["me"] == 10 and "sell_mode" not in s                # other settings untouched; the old selling fields do nothing
     assert s["cat_sources"] == {"moon": "sell"} and s["import"]["discount_pct"] == 10
     res = mfg.compute(seeded, mfg.project_data(mfg.draft(seeded)))
     assert res.price[TRIT] == pytest.approx(4.5)                 # minerals: Jita buy

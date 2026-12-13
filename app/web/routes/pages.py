@@ -442,9 +442,12 @@ def delete_character(request: Request, character_id: int, csrf: str = Form(""),
                      db: Session = Depends(get_db)):
     require_csrf(request, csrf)
     char = db.get(Character, character_id)
-    if char and char.account_id and char.account_id == request.session["user"].get("account_id") \
-            and accounts_main(db, char.account_id) == character_id:
-        flash(request, "That's your main. Make another character your main first.", "error")
+    if char and char.account_id and accounts_main(db, char.account_id) == character_id:
+        # Anyone's main, not only yours: removing it would leave that person's account without
+        # the character it logs in as.
+        mine = char.account_id == request.session["user"].get("account_id")
+        flash(request, "That's your main. Make another character your main first." if mine else
+              f"{char.name} is the main of someone else's account: only they can change that.", "error")
     elif char and character_id != request.session["user"]["character_id"]:
         char_svc.remove(db, char)
         db.commit()

@@ -9,6 +9,7 @@ from tests.test_bulk import ISSUER, _map, _store, bulk_raw
 from tests.test_characters import client  # noqa: F401 (fixture)
 from tests.test_contract_sync import CORP
 from tests.test_db_locking import seeded  # noqa: F401 (fixture)
+from tests._bulk_jobs import assign_jobs
 
 
 def _sync(db, monkeypatch, items=None):
@@ -120,7 +121,7 @@ def test_regroup_rebuilds_open_jobs_with_the_20_minute_rule(client, seeded, monk
     from app.services import bulk
     _map(seeded)
     _store(seeded, [bulk_raw(1, 5001, 100), bulk_raw(2, 5001, 99), bulk_raw(3, 5002, 40)])
-    bulk.assign_jobs(seeded, list(seeded.scalars(select(Contract))))    # the old 2-hour rule
+    assign_jobs(seeded, list(seeded.scalars(select(Contract))))    # the old 2-hour rule
     seeded.commit()
     old = _jobs(seeded)
     assert len(old) == 1

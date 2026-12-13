@@ -182,15 +182,8 @@ async def refresh(request: Request, csrf: str = Form(""), db: Session = Depends(
 
 
 def _num(v: str) -> float | None:
-    v = (v or "").replace(",", "").strip().lower()
-    mult = 1
-    if v[-1:] in ("k", "m", "b"):
-        mult = {"k": 1e3, "m": 1e6, "b": 1e9}[v[-1]]
-        v = v[:-1]
-    try:
-        return float(v) * mult if v else None
-    except ValueError:
-        return None
+    from app.utils import parse_amount
+    return parse_amount(v)
 
 
 @router.post("/pilots/{character_id}")

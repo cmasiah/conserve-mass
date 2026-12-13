@@ -13,7 +13,7 @@ from app.config import get_settings
 from app.db import session_scope, utcnow
 from app.esi import client as esi
 from app.esi import resolver
-from app.models import Contract, ContractEvent, Corporation, Customer, Location, SyncState
+from app.models import Contract, ContractEvent, Corporation, Customer, EsiToken, Location, SyncState
 from app.services.customers import FINISHED
 from app.services.notifier import cancel_for_subject, enqueue
 from app.utils import fmt_delta, fmt_isk, fmt_m3
@@ -348,11 +348,26 @@ def store_batch(db: Session, corp_id: int, rows: list[dict], names: dict) -> lis
 async def sync_corporation_contracts() -> None:
     with session_scope() as db:
         corp = db.scalar(select(Corporation).where(Corporation.is_home.is_(True)))
-        if corp is None or corp.sync_character_id is None:
+        if corp is None:
             log.debug("No tracked corporation yet — log in first.")
             return
         corp_id = corp.corporation_id
         key = f"corp_contracts:{corp_id}"
+        poller = db.get(EsiToken, corp.sync_character_id) if corp.sync_character_id else None
+        if poller is None or not poller.is_valid:
+            # Nobody reads the contracts (the poller was removed, or its login was revoked):
+            # hand it to another character in the corp rather than stopping without a word.
+            from app.services import corps
+            if corps.pick_poller(db, corp, leaving=corp.sync_character_id) is None:
+                state = db.get(SyncState, key) or SyncState(key=key)
+                state.last_attempt_at = utcnow()
+                state.last_error = "No character to read corp contracts with: link one with the corp contracts scope."
+                db.add(state)
+                db.commit()
+                log.warning("Contract sync stopped: no character in the corp can read its contracts")
+                return
+            log.info("Corp contracts are now read with character %s", corp.sync_character_id)
+            db.commit()
         try:
             token = await esi.access_token(db, corp.sync_character_id)
             res = await esi.get_cached_paged(db, key, f"/corporations/{corp_id}/contracts",
