@@ -25,9 +25,7 @@ def db():
     jump.clear_system_index()       # in-memory lookups must not outlive a test's database
     mfg.clear_caches()
     from app.services import orchard
-    from app.services.hauling_v2 import linking
     orchard.forget_closed()
-    linking._PENDING.clear()
     Base.metadata.drop_all(engine)
     Base.metadata.create_all(engine)
     session = SessionLocal()

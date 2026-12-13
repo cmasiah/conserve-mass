@@ -254,19 +254,9 @@ class ConserveMassBot(discord.Client):
         @self.tree.command(name="login", description="Log in with your EVE character so the bot can quote you")
         @ctx
         @inst
-        @app_commands.describe(code="The code the sign-in page showed you")
-        async def login_cmd(interaction: discord.Interaction, code: str = "") -> None:
+        async def login_cmd(interaction: discord.Interaction) -> None:
             await interaction.response.defer(ephemeral=True)          # answer Discord at once, whatever happens next
             try:
-                if code.strip():
-                    # The second half of the login: the code from the sign-in page, typed by the
-                    # account the link was made for. Only now is the character stored.
-                    from app.services.hauling_v2 import linking
-                    name = await linking.complete(interaction.user.id, code, bot=self)
-                    await interaction.followup.send(
-                        f"✅ Logged in as **{name}**. /freight is ready." if name
-                        else "That code isn't right, or it ran out. Run /login for a new button.", ephemeral=True)
-                    return
                 card = login_card(interaction.user)
                 if card is None:
                     await interaction.followup.send("Login isn't set up yet.", ephemeral=True)
@@ -501,8 +491,8 @@ def login_card(user) -> tuple | None:
     return card, view
 
 
-LINK_FOOT = ("The link works for {minutes} minutes. After signing in, the page shows a code: type it here with "
-             "**/login code** to finish. Wrong character? Run /login again and sign in with the right one.")
+LINK_FOOT = ("The link works for {minutes} minutes. After signing in, check the Discord name on the page and press "
+             "**Confirm**. Wrong character? Run /login again and sign in with the right one.")
 
 
 COURIER_TO = "Conserve Mass"        # who the courier contract goes to: never changes

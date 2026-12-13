@@ -5,7 +5,7 @@ from datetime import timedelta
 import pytest
 from fastapi.testclient import TestClient
 
-from tests.test_orchard import CORP, _sign_in, portal  # noqa: F401 (fixture)
+from tests.test_orchard import _sign_in, portal  # noqa: F401 (fixture)
 
 
 def _csrf(page_text: str) -> str:
@@ -199,20 +199,16 @@ def test_closed_is_read_from_the_database_only_now_and_then(portal, db, monkeypa
     assert "closed" in portal.get("/login").text.lower()
 
 
-# ------------------------------------------------------------------ the link page's code
+# ------------------------------------------------------------------ the link page's confirm step
 
-def test_a_code_is_thrown_away_after_a_few_wrong_guesses_and_runs_out():
+def test_a_confirm_slip_is_signed_and_runs_out(monkeypatch):
     from app.services.hauling_v2 import linking
-    pin = linking.hold(1, "a#1", 9001, "Regular", 5001, None)
-    assert len(pin) == 6 and linking.claim(2, pin) is None                      # another account's code is no use
-    for _ in range(linking.CODE_TRIES):
-        assert linking.claim(1, "ZZZZZZ") is None
-    assert linking.claim(1, pin) is None                                        # gone after the wrong guesses
-    pin = linking.hold(1, "a#1", 9001, "Regular", 5001, None)
-    linking._PENDING[1]["until"] = 0
-    assert linking.claim(1, pin) is None                                        # too old
-    pin = linking.hold(1, "a#1", 9001, "Regular", 5001, None)
-    assert linking.claim(1, pin)["character_name"] == "Regular"
+    slip = linking.make_slip(1, "a#1", 9001, "Regular", 5001, None)
+    assert linking.read_slip(slip) == {"d": 1, "n": "a#1", "c": 9001, "cn": "Regular", "co": 5001, "al": None}
+    assert linking.read_slip(slip[:-2] + "xx") is None and linking.read_slip("") is None
+    assert linking.read_slip(linking.make_token(1, "a#1")) is None              # a login link can't stand in for it
+    monkeypatch.setattr(linking, "CONFIRM_MINUTES", -1)
+    assert linking.read_slip(slip) is None                                      # too old
 
 
 def test_the_login_picture_is_drawn_off_the_event_loop_and_the_cache_drops_only_the_oldest(monkeypatch):

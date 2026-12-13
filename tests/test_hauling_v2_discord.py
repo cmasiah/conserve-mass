@@ -403,26 +403,22 @@ def test_the_link_page_signs_a_customer_in_without_a_login_and_stores_who_they_a
     customers.set_discord_block(db, 424242, True, "No.", "newbro#7")          # a block set before linking stays
     db.commit()
     done = anon.get("/link/callback", params={"code": "abc", "state": token})
-    assert done.status_code == 200 and "ONE MORE STEP" in done.text and "Regular" in done.text
+    assert done.status_code == 200 and "CONFIRM" in done.text and "Regular" in done.text and "newbro#7" in done.text
     # the character's portrait joins Conserve Mass, straight from CCP (the app's own image route isn't public)
-    assert 'class="hv-duo is-code"' in done.text and "https://images.evetech.net/characters/9001/portrait?size=256" in done.text
-    assert "/img/" not in done.text
+    assert 'class="hv-duo is-confirm"' in done.text and "https://images.evetech.net/characters/9001/portrait?size=256" in done.text
+    assert "/img/" not in done.text and "LOGGED IN" not in done.text
     assert "nav-item" not in done.text and 'href="/hauling' not in done.text and "title=" not in done.text     # nothing of the app
-    # Signing in stores nothing: the page shows a code, and only that code typed into Discord by
-    # the account the link was made for finishes the login.
-    import asyncio
-    pin = linking._PENDING[424242]["code"]
-    assert pin in done.text and "/login code:" + pin in done.text
+    # Signing in stores nothing: the page names the Discord account, and only pressing Confirm links them.
+    import re
+    slip = re.search(r'name="slip" value="([^"]+)"', done.text).group(1)
     db.expire_all()
     assert db.get(HaulDiscordUser, 424242).character_id is None
-
-    class NoBot:
-        def is_ready(self):
-            return False
-    assert asyncio.run(linking.complete(777, pin, bot=NoBot())) is None           # someone else's Discord account: nothing
-    assert asyncio.run(linking.complete(424242, "WRONG1", bot=NoBot())) is None
-    assert asyncio.run(linking.complete(424242, f" {pin.lower()} ", bot=NoBot())) == "Regular"
-    assert asyncio.run(linking.complete(424242, pin, bot=NoBot())) is None        # a code works once
+    assert anon.post("/link/confirm", data={"slip": slip[:-3] + "xxx"}).status_code == 400      # a changed slip is refused
+    assert anon.post("/link/confirm", data={}).status_code == 400
+    assert anon.post("/link/confirm", data={"slip": token}).status_code == 400                  # a login link is not a slip
+    linked = anon.post("/link/confirm", data={"slip": slip})
+    assert linked.status_code == 200 and "LOGGED IN" in linked.text and 'class="hv-duo is-done"' in linked.text
+    assert "hv-linked" in linked.text and "You may now close this browser window." in linked.text
     db.expire_all()
     row = db.get(HaulDiscordUser, 424242)
     assert (row.character_id, row.character_name, row.corporation_id, row.alliance_id) == (9001, "Regular", 5001, 99000001)
@@ -532,7 +528,7 @@ def test_the_login_card_carries_the_eve_banner_and_a_sign_in_button(link_on, db)
     from app.services.hauling_v2 import login_card as lc
     good = lc.sig("424242", "")
     assert card.image.url == f"https://link.example.test/link/card.png?u=424242&a=&s={good}"
-    assert "15 minutes" in card.description and "/login again" in card.description and "/login code" in card.description
+    assert "15 minutes" in card.description and "/login again" in card.description and "Confirm" in card.description
     assert view.children[0].url.startswith("https://login.eveonline.com/") and view.children[0].label == "LOG IN with EVE Online"
     from app.services.hauling_v2 import login_card as lc
 

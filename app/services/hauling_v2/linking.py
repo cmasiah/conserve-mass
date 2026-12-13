@@ -9,10 +9,8 @@ from __future__ import annotations
 
 import asyncio
 import base64
-import hmac
 import logging
 import secrets
-import time
 from urllib.parse import urlencode
 
 import httpx
@@ -57,65 +55,31 @@ def key() -> str:
     return get_settings().session_secret or _run_key
 
 
-# ------------------------------------------------------------------ the code that finishes a login
+# ------------------------------------------------------------------ the confirm step
 # Signing in with EVE proves which character is in the browser, not who is on Discord: a link
-# made for one Discord account can be opened by anyone it is sent to. So the sign-in only
-# shows a short code, and the login is stored when that code is typed into Discord by the
-# account the link was made for (/login code). Whoever opened the link has to pass it on
-# knowingly; a click alone links nothing.
-CODE_MINUTES = 10
-CODE_TRIES = 5
-_CODE_LETTERS = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789"       # nothing that reads two ways (0/O, 1/I)
-_PENDING: dict[int, dict] = {}                           # Discord user id -> the sign-in waiting for its code
+# made for one Discord account can be opened by anyone it is sent to. So the sign-in stores
+# nothing. It shows "link <character> to Discord account <name>?" and the login is stored
+# only when that is confirmed. The page carries a signed slip of what was proven, so the
+# confirm needs no session and cannot be made up or changed.
+CONFIRM_MINUTES = 10
 
 
-def hold(discord_user_id: int, discord_name: str, character_id: int, character_name: str,
-         corporation_id: int | None, alliance_id: int | None) -> str:
-    """Keep a finished EVE sign-in until its code comes back from Discord. Returns the code."""
-    now = time.time()
-    for k in [k for k, p in _PENDING.items() if p["until"] < now]:
-        del _PENDING[k]
-    code = "".join(secrets.choice(_CODE_LETTERS) for _ in range(6))
-    _PENDING[int(discord_user_id)] = {
-        "code": code, "until": now + CODE_MINUTES * 60, "tries": 0, "discord_name": discord_name,
-        "character_id": int(character_id), "character_name": character_name,
-        "corporation_id": corporation_id, "alliance_id": alliance_id}
-    return code
+def _slips() -> URLSafeTimedSerializer:
+    return URLSafeTimedSerializer(key(), salt="hv2-link-confirm")
 
 
-def claim(discord_user_id: int, code: str) -> dict | None:
-    """The waiting sign-in of this Discord account, if the code is right and in time. A few
-    wrong guesses throw it away."""
-    p = _PENDING.get(int(discord_user_id))
-    if p is None:
+def make_slip(discord_user_id: int, discord_name: str, character_id: int, character_name: str,
+              corporation_id: int | None, alliance_id: int | None) -> str:
+    return _slips().dumps({"d": int(discord_user_id), "n": discord_name, "c": int(character_id), "cn": character_name,
+                           "co": corporation_id, "al": alliance_id})
+
+
+def read_slip(slip: str) -> dict | None:
+    try:
+        data = _slips().loads(slip or "", max_age=CONFIRM_MINUTES * 60)
+        return data if isinstance(data, dict) and isinstance(data.get("d"), int) and isinstance(data.get("c"), int) else None
+    except BadSignature:
         return None
-    if p["until"] < time.time():
-        del _PENDING[int(discord_user_id)]
-        return None
-    given = "".join(ch for ch in (code or "").upper() if ch.isalnum())
-    if not hmac.compare_digest(given.encode(), p["code"].encode()):
-        p["tries"] += 1
-        if p["tries"] >= CODE_TRIES:
-            del _PENDING[int(discord_user_id)]
-        return None
-    return _PENDING.pop(int(discord_user_id))
-
-
-async def complete(discord_user_id: int, code: str, bot=None) -> str | None:
-    """/login code: store who this Discord account proved to be, then the nickname and roles.
-    Returns the character's name, or None when the code is wrong or too old."""
-    p = claim(discord_user_id, code)
-    if p is None:
-        return None
-    from app.db import session_scope
-    from app.services.hauling_v2 import discord_quotes, discord_sync, pricing
-    with session_scope() as db:
-        row = store(db, int(discord_user_id), p["discord_name"], p["character_id"], p["character_name"],
-                    p["corporation_id"], p["alliance_id"])
-        cherry = discord_quotes.standing(db, row)[0] == pricing.TIER_CHERRY
-        db.commit()
-    await discord_sync.after_login(int(discord_user_id), p["character_name"], cherry, bot=bot)
-    return p["character_name"]
 
 
 def authorize_url(token: str) -> str:
