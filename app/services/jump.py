@@ -15,7 +15,7 @@ import json
 import logging
 import math
 import time
-from dataclasses import dataclass, field, replace
+from dataclasses import dataclass, field
 from datetime import datetime
 
 from sqlalchemy import func, select
@@ -953,6 +953,9 @@ def plan_route(db: Session, origin_id: int, dest_id: int, p: Profile,
     if o is None or d is None:
         return Route(o, d, error="Unknown system (is the star map downloaded?)")
     r = Route(o, d)
+    if origin_id >= 31_000_000:
+        r.error = f"{o.name} is in wormhole space: jump drives can't be used there."
+        return r
     if not p.ready:
         r.error = f"{p.name}'s jump range and fuel aren't known yet."
         return r
@@ -985,67 +988,6 @@ def plan_route(db: Session, origin_id: int, dest_id: int, p: Profile,
         r.legs.append(Leg(frm, s, dist, fuel_for(dist, p.fuel_per_ly)))
         frm = s
     return r
-
-
-MAP_MAX_SYSTEMS = 1600
-
-
-def map_data(db: Session, legs: list[tuple[str, str, "Route"]], range_ly: float) -> dict | None:
-    """Everything the Dotlan-style map needs, as plain JSON: the systems of every region
-    the trip touches (positions top-down, north up: x right, z up), their stargates, the
-    jumps of each leg and the gate path after a high-sec landing."""
-    routes = [r for _t, _f, r in legs if r and not r.error and (r.legs or r.landing)]
-    if not routes:
-        return None
-    on_route: dict[int, MapSystem] = {}
-    for r in routes:
-        for s in [r.origin, r.dest, r.landing] + [lg.to for lg in r.legs]:
-            if s is not None:
-                on_route[s.system_id] = s
-        for sid in r.gate_path:
-            if sid not in on_route and (s := db.get(MapSystem, sid)):
-                on_route[sid] = s
-    regions = {s.region_id for s in on_route.values() if s.region_id}
-    ctx = db.scalars(select(MapSystem).where(MapSystem.region_id.in_(regions))).all() \
-        if regions else []
-    if len(ctx) > MAP_MAX_SYSTEMS:
-        # Many regions: keep what's near the route.
-        xs = [s.x for s in on_route.values()]
-        zs = [s.z for s in on_route.values()]
-        pad = 6 * LY_M
-        ctx = [s for s in ctx if min(xs) - pad <= s.x <= max(xs) + pad
-               and min(zs) - pad <= s.z <= max(zs) + pad][:MAP_MAX_SYSTEMS]
-    systems = {s.system_id: s for s in ctx} | on_route
-    ids = list(systems)
-    idx = {sid: i for i, sid in enumerate(ids)}
-    nodes = [{"id": sid, "n": s.name, "s": round(s.security, 1),
-              "x": round(s.x / LY_M, 3), "y": round(-s.z / LY_M, 3),
-              "c": s.constellation_id, "r": s.region_id or 0, "rn": s.region_name or "",
-              "on": sid in on_route} for sid, s in systems.items()]
-    schematic = all(getattr(s, "sx", None) is not None for s in systems.values())
-    if schematic:
-        for node, s in zip(nodes, systems.values()):
-            node["sx"], node["sy"] = round(s.sx / LY_M, 3), round(-s.sy / LY_M, 3)
-    gates = []
-    if ids:
-        for a, b in db.execute(select(MapGate.from_id, MapGate.to_id).where(
-                MapGate.from_id.in_(ids), MapGate.to_id.in_(ids))):
-            if a < b:
-                sa, sb = systems[a], systems[b]
-                kind = 2 if sa.region_id != sb.region_id else (
-                    1 if sa.constellation_id != sb.constellation_id else 0)
-                gates.append([idx[a], idx[b], kind])
-    out_legs = []
-    for title, fit, r in legs:
-        if not r or r.error:
-            continue
-        out_legs.append({
-            "title": title, "fit": fit,
-            "jumps": [[idx[lg.frm.system_id], idx[lg.to.system_id], round(lg.ly, 4), lg.fuel]
-                      for lg in r.legs],
-            "gates": [idx[s] for s in r.gate_path if s in idx]})
-    return {"nodes": nodes, "gates": gates, "legs": out_legs, "range": round(range_ly, 3),
-            "has_gates": bool(gates), "schematic": schematic}
 
 
 def landing_candidates(db: Session, dest: MapSystem, g: Graph, limit: int = 6) -> list[MapSystem]:
@@ -1244,194 +1186,6 @@ def parse_items(text: str) -> tuple[list[Item], list[str]]:
         if vol is not None and qty:
             it.unit_m3 = vol / qty if it.unit_m3 is None else it.unit_m3
     return list(items.values()), bad
-
-
-@dataclass
-class Hauler:
-    profile: Profile
-    loaded_ore: int = LOW_SLOTS          # ORE expanders fitted for the loaded leg
-    return_econ: int = LOW_SLOTS          # economizers fitted for the empty leg back
-    capacity_override: float | None = None
-
-    @property
-    def loaded_econ(self) -> int:         # whatever low slots aren't ORE expanders
-        return max(0, LOW_SLOTS - self.loaded_ore)
-
-    @property
-    def carried_econ(self) -> int:        # economizers riding in the hold, for the way back
-        return max(0, self.return_econ - self.loaded_econ)
-
-    @property
-    def capacity(self) -> float:
-        if self.capacity_override:
-            return self.capacity_override
-        cargo = self.profile.cargo_with(self.loaded_ore, 0)
-        return max(0.0, cargo - self.carried_econ * self.profile.bonus.get(
-            "economizer_volume", BONUS_DEFAULTS["economizer_volume"]))
-
-    @property
-    def fuel_loaded(self) -> float:
-        return self.profile.fuel_with(self.loaded_econ)
-
-    @property
-    def fuel_empty(self) -> float:
-        return self.profile.fuel_with(self.return_econ)
-
-
-@dataclass
-class Load:
-    hauler: Hauler
-    wave: int
-    items: list[tuple[str, int, float]] = field(default_factory=list)   # name, qty, m3
-
-    @property
-    def m3(self) -> float:
-        return sum(m for _n, _q, m in self.items)
-
-    @property
-    def free(self) -> float:
-        return self.hauler.capacity - self.m3
-
-    def clip(self) -> str:
-        return "\n".join(f"{n} {q}" for n, q, _m in self.items)
-
-
-@dataclass
-class HaulPlan:
-    loads: list[Load] = field(default_factory=list)
-    too_big: list[Item] = field(default_factory=list)
-    total_m3: float = 0.0
-    routes: dict[int, Route] = field(default_factory=dict)       # per pilot
-    round_trip: bool = True
-
-    @property
-    def waves(self) -> int:
-        return max((ld.wave for ld in self.loads), default=0)
-
-    def jumps_for(self, ld: Load) -> int:
-        r = self.routes.get(ld.hauler.profile.character_id)
-        if not r or r.error:
-            return 0
-        return r.jumps * (2 if self.round_trip else 1)
-
-    def fuel_for(self, ld: Load) -> int:
-        r = self.routes.get(ld.hauler.profile.character_id)
-        if not r or r.error:
-            return 0
-        there = fuel_for(r.total_ly, ld.hauler.fuel_loaded)
-        back = fuel_for(r.total_ly, ld.hauler.fuel_empty) if self.round_trip else 0
-        return there + back
-
-    @property
-    def total_jumps(self) -> int:
-        return sum(self.jumps_for(ld) for ld in self.loads)
-
-    def fuel_by_type(self) -> dict[int, int]:
-        out: dict[int, int] = {}
-        for ld in self.loads:
-            t = ld.hauler.profile.fuel_type or 0
-            out[t] = out.get(t, 0) + self.fuel_for(ld)
-        return out
-
-
-def _last_wave(haulers: list[Hauler], remaining: float, plan: HaulPlan) -> list[Hauler]:
-    """For the final, partial wave: the fewest JFs that can carry what's left, and of
-    those the one(s) burning the least fuel."""
-    from itertools import combinations
-    best = None
-    for n in range(1, len(haulers) + 1):
-        for combo in combinations(haulers, n):
-            if sum(h.capacity for h in combo) + 1e-6 < remaining:
-                continue
-            fuel = 0
-            for h in combo:
-                r = plan.routes.get(h.profile.character_id)
-                if r and not r.error:
-                    fuel += fuel_for(r.total_ly, h.fuel_loaded) + (
-                        fuel_for(r.total_ly, h.fuel_empty) if plan.round_trip else 0)
-            key = (fuel, -sum(h.capacity for h in combo))
-            if best is None or key < best[0]:
-                best = (key, list(combo))
-        if best:
-            return sorted(best[1], key=lambda h: -h.capacity)
-    return sorted(haulers, key=lambda h: -h.capacity)
-
-
-SCRAP_M3 = 1000     # don't split a stack into a top-off smaller than this
-
-
-def lightest_fit(h: Hauler, m3: float) -> Hauler:
-    """The same JF with the fewest ORE expanders (so the most economizers, the cheapest
-    fuel) whose hold still carries `m3`. Your fit is the most it will use; a partial
-    load, like the last trip, doesn't need it. A hold size you typed in is left alone."""
-    if h.capacity_override:
-        return h
-    for k in range(0, h.loaded_ore + 1):
-        cand = replace(h, loaded_ore=k)
-        if cand.capacity + 1e-6 >= m3:
-            return cand
-    return h
-
-
-def plan_haul(items: list[Item], haulers: list[Hauler],
-              routes: dict[int, Route] | None = None, round_trip: bool = True) -> HaulPlan:
-    """Fewest loaded trips for the whole job: every JF hauls in parallel waves; the last
-    wave uses the fewest (then cheapest) JFs. Stacks stay whole where they fit and are
-    split only when needed."""
-    plan = HaulPlan(routes=routes or {}, round_trip=round_trip)
-    haulers = [h for h in haulers if h.capacity > 0]
-    if not haulers:
-        return plan
-    biggest = max(h.capacity for h in haulers)
-    goods = []
-    for it in items:
-        if (it.unit_m3 or 0) > biggest:
-            plan.too_big.append(it)
-        elif it.qty > 0:
-            goods.append(Item(it.name, it.qty, it.unit_m3 or 0))
-    plan.total_m3 = sum(it.m3 for it in goods)
-    remaining = plan.total_m3
-    loads: list[Load] = []
-    wave = 0
-    fleet = sum(h.capacity for h in haulers)
-    while remaining > 1e-6:
-        wave += 1
-        crew = haulers if remaining > fleet else _last_wave(haulers, remaining, plan)
-        for h in sorted(crew, key=lambda h: -h.capacity):
-            loads.append(Load(h, wave))
-        remaining -= sum(h.capacity for h in crew)
-    # Bulky-per-unit items first (kept whole where they fit), fine-grained stacks like
-    # minerals last as filler: those split cleanly into whatever space is left.
-    goods.sort(key=lambda it: (-(it.unit_m3 or 0), -it.m3))
-    for it in goods:
-        qty = it.qty
-        whole = next((ld for ld in loads if ld.free + 1e-6 >= it.unit_m3 * qty), None)
-        if whole:
-            whole.items.append((it.name, qty, it.unit_m3 * qty))
-            continue
-        # Top off part-filled holds first, but never leave a scrap (a few units
-        # topping off an almost-full hold) unless it finishes the stack.
-        for ld in sorted(loads, key=lambda ld: ld.free):
-            if qty <= 0:
-                break
-            can = int((ld.free + 1e-6) // it.unit_m3) if it.unit_m3 else qty
-            take = min(qty, can)
-            if take <= 0 or (take < qty and take * it.unit_m3 < SCRAP_M3):
-                continue
-            ld.items.append((it.name, take, it.unit_m3 * take))
-            qty -= take
-        while qty > 0:  # what didn't fit: more loads on the roomiest JF
-            h = max(haulers, key=lambda h: h.capacity)
-            wave += 1
-            extra = Load(h, wave)
-            take = min(qty, int(h.capacity // it.unit_m3) if it.unit_m3 else qty) or qty
-            extra.items.append((it.name, take, it.unit_m3 * take))
-            loads.append(extra)
-            qty -= take
-    plan.loads = [ld for ld in loads if ld.items]
-    for ld in plan.loads:
-        ld.hauler = lightest_fit(ld.hauler, ld.m3)
-    return plan
 
 
 # ------------------------------------------------------------------ system search
