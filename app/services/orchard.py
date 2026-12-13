@@ -117,6 +117,58 @@ def _preset(label: str) -> str:
     return MISC
 
 
+# ------------------------------------------------------------------ the order a list is filled in
+
+HULLS = "Hulls"
+FILL_ORDER = (HULLS, cherry.COMPONENTS, "FTLs", cherry.NEURO, "Triggers", cherry.STRUCTURES)
+
+
+class ItemOrder:
+    """Blueprints in the order you fill them in game: hulls, capital components, FTLs, neuros
+    and genetics, triggers, structures, then any other category (by name), Other parts last;
+    by name inside each. Built from the catalog once, then used for a whole page or message."""
+
+    def __init__(self, db: Session):
+        self.cat: dict[int, str] = {}
+        for it in catalog(db):
+            label = HULLS if it["preset"] == HULL else it["category"]
+            self.cat[it["id"]] = label
+            self.cat.setdefault(it["tile"], label)       # the hull itself, as well as its blueprint
+
+    def label(self, type_id: int) -> str:
+        return self.cat.get(type_id, cherry.OTHER)
+
+    def key(self, type_id: int, name: str) -> tuple:
+        lab = self.label(type_id)
+        if lab in FILL_ORDER:
+            return (FILL_ORDER.index(lab), "", name.lower())
+        return (len(FILL_ORDER) + (lab == cherry.OTHER), lab.lower(), name.lower())
+
+    def lines(self, lines) -> list:
+        """An order's lines in fill order."""
+        return sorted(lines, key=lambda ln: self.key(ln.type_id, ln.name))
+
+
+def group_lines(order: ItemOrder, lines, prefix: str = "") -> list[str]:
+    """Order lines as DM text: a "**Category:**" label per category (a card field each), then
+    "• **3×** Name · 30 runs" under it, the copy count first and in bold."""
+    out, cur, used = [], None, 0
+    for ln in order.lines(lines):
+        lab = order.label(ln.type_id)
+        if lab != cur:
+            out.append(f"**{prefix}{lab}:**")
+            cur, used = lab, 0
+        row = (f"• **{ln.copies:,}×** {ln.name} · {ln.runs:,} run{'s' if ln.runs != 1 else ''}"
+               + (f" · **wants {ln.asked:,}**" if ln.asked != ln.runs else ""))
+        if used + len(row) > 950:                        # a card field holds 1024 characters
+            if not out[-1].startswith("…"):
+                out.append("… and more (open the request)")
+            continue
+        out.append(row)
+        used += len(row) + 1
+    return out
+
+
 # ------------------------------------------------------------------ marked unavailable by hand
 
 def marked(db: Session) -> dict[int, OrchardMark]:
@@ -399,16 +451,15 @@ def _notify(db: Session, order: OrchardOrder) -> None:
     from app.services.notifier import enqueue
     # What a copy holds against what they asked for: "wants 3" when they want fewer runs, so a
     # small copy (or three 1-run copies) can go instead of a full one.
-    lines = [f"{ln.copies:,} BPC {ln.name} ({ln.runs:,} runs" + (f", **wants {ln.asked:,}**" if ln.asked != ln.runs else "") + ")"
-             for ln in order.lines]
     # The "Contract to" name (the character, or the alt corp they asked for) in its own code
     # block: Discord gives it a copy button, straight into the contract's "Contract to" box.
     to = order.contract_to or order.name
-    body = [f"**From:** {order.name}", f"**Contract to:**\n```\n{to}\n```",
-            "**Items:** " + " · ".join(lines[:8])
-            + (f" · +{len(lines) - 8} more" if len(lines) > 8 else "")]
+    body = [f"**From:** {order.name}", f"**Contract to:**\n```\n{to}\n```"]
+    # One field per category, in the order you fill them in game; the copy count leads.
+    body += group_lines(ItemOrder(db), order.lines)
     if order.note:
         body.append(f"**Note:** {order.note}")
+    lines = order.lines
     enqueue(db, ref=f"orchard:{order.id}", kind="orchard_order", title="🍒 Blueprint request",
             body="\n".join(body), url=f"{get_settings().base_url}/cherry#requests",
             line=f"{order.name}: {len(lines)} blueprint{'s' if len(lines) != 1 else ''}",

@@ -1,0 +1,11 @@
+<header class="hv-d-head">
+  <div><h2>{{ rec.name }}</h2><span class="ore-sub">Alt corp{% if rec.main %} of {{ rec.main }}{% endif %} · {{ rec.pilots | length }} pilot{{ 's' if rec.pilots | length != 1 }}</span></div>
+  <button type="button" class="hv-x" data-close aria-label="Close">✕</button>
+</header>
+<div class="hv-who"><img src="/img/corporations/{{ rec.corp_id }}/logo?size=128" width="64" height="64" alt="" loading="lazy">
+  <span class="hv-pills">
+    {% if rec.group.tier %}<i class="hv-pill">{{ rec.group.tier }}</i>{% endif %}
+    {% if rec.group.trusted %}<i class="hv-pill hv-pill-ok">TRUSTED</i>{% endif %}{% if rec.group.discount %}<i class="hv-pill">−{{ '{:g}'.format(rec.group.discount * 100) }}%</i>{% endif %}</span></div>
+{% include "partials/hv2_figures.html" %}
+<div class="hv-stack"><span class="k-l">Pilots</span>
+  <span class="hv-pills">{% for p in rec.pilots %}<button type="button" class="hv-pill hv-pill-btn" data-cust="{{ p.character_id }}">{{ p.name or p.character_id }}{% if p.blocked %} · blocked{% elif p.muted %} · muted{% endif %}</button>{% endfor %}</span></div>

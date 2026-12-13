@@ -225,7 +225,7 @@ def orders(request: Request, status: str = "", m: OrchardMember = Depends(member
     status = status if status in svc.STATUSES else ""
     return _page(request, "orchard_orders.html", me=m, role=svc.role_of(db, m), status=status,
                  orders=svc.history(db, m.character_id, status), counts=svc.counts_of(db, m.character_id),
-                 statuses=svc.STATUSES)
+                 statuses=svc.STATUSES, fill=svc.ItemOrder(db))
 
 
 @app.post("/orders/hide")
