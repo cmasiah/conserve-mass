@@ -24,6 +24,8 @@ def db():
     prefs.invalidate()
     jump.clear_system_index()       # in-memory lookups must not outlive a test's database
     mfg.clear_caches()
+    from app.web import templating
+    templating.forget_hulls()       # the page background's hull list is cached for an hour
     from app.services import orchard
     orchard.forget_closed()
     from app.esi import client as _esi

@@ -75,6 +75,11 @@ def _contracts_waiting() -> int:
 _HULLS: dict = {"at": 0.0, "ids": [], "names": {}}
 
 
+def forget_hulls() -> None:
+    """Drop the cached hull list (tests: it must not outlive a test's database)."""
+    _HULLS.update(at=0.0, ids=[], names={})
+
+
 def _bg_section(path: str) -> str:
     """Which main page this address belongs to: the background hull changes only between these."""
     parts = [p for p in path.split("/") if p]
