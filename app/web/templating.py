@@ -88,6 +88,11 @@ def _bg_section(path: str) -> str:
     return "/".join(parts[:2]) if parts[0] in ("industry", "characters", "settings") and len(parts) > 1 else parts[0]
 
 
+# The hull classes drawn behind the pages.
+SCHEMATIC_GROUPS = ("Titan", "Supercarrier", "Carrier", "Force Auxiliary", "Dreadnought", "Lancer Dreadnought",
+                    "Capital Industrial Ship", "Jump Freighter", "Freighter", "Industrial Command Ship")
+
+
 def _bg_hulls() -> list[int]:
     """Capital and freight hulls for the faint schematic behind each page (the list is re-read
     hourly; empty until the static data is loaded)."""
@@ -97,7 +102,6 @@ def _bg_hulls() -> list[int]:
             from sqlalchemy import select
             from app.db import session_scope
             from app.models.manufacturing import SdeGroup, SdeType
-            from app.web.routes.assets import SCHEMATIC_GROUPS
             with session_scope() as db:
                 groups = dict(db.execute(select(SdeGroup.group_id, SdeGroup.name)
                                          .where(SdeGroup.name.in_(SCHEMATIC_GROUPS))).all())
