@@ -138,6 +138,24 @@
   const save = () => { try { localStorage.setItem(KEY, JSON.stringify(st)); } catch (e) {} };
   const body = document.body;
   if (st.mini) body.classList.add('nav-mini');
+  // Collapse / expand smoothly: only the menu animates. The page keeps its width while the
+  // menu slides (so its tables aren't re-laid out every frame) and settles once at the end;
+  // labels fade instead of vanishing mid-slide.
+  let animT;
+  const setMini = (mini) => {
+    if (mini === body.classList.contains('nav-mini')) return;
+    const main = document.querySelector('main');
+    clearTimeout(animT);
+    if (main) main.style.width = main.getBoundingClientRect().width + 'px';
+    body.classList.add(mini ? 'nav-shrinking' : 'nav-growing');
+    if (!mini) body.classList.remove('nav-mini');
+    animT = setTimeout(() => {
+      if (mini) body.classList.add('nav-mini');
+      body.classList.remove('nav-shrinking', 'nav-growing');
+      if (main) main.style.width = '';
+    }, 230);
+    st.mini = mini; save();
+  };
 
   document.querySelectorAll('.nav-sec').forEach(sec => {
     const key = sec.dataset.sec, btn = sec.querySelector('.nav-group');
@@ -146,7 +164,7 @@
     if (sec.dataset.hasActive !== '1' && st.open && key in st.open) setOpen(st.open[key]);
     btn.addEventListener('click', () => {
       if (body.classList.contains('nav-mini')) {          // in icon mode, expand the menu first
-        body.classList.remove('nav-mini'); st.mini = false; setOpen(true);
+        setMini(false); setOpen(true);
       } else {
         setOpen(!sec.classList.contains('open'));
       }
@@ -154,7 +172,7 @@
     });
   });
   document.getElementById('nav-fold').addEventListener('click', () => {
-    st.mini = body.classList.toggle('nav-mini'); save();
+    setMini(!body.classList.contains('nav-mini'));
   });
   requestAnimationFrame(() => body.classList.add('nav-ready'));  // no animation on first paint
 

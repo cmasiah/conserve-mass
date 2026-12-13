@@ -73,6 +73,11 @@ aside nav { scrollbar-width: thin; scrollbar-color: var(--line) transparent; ove
 /* Collapsed to an icon strip */
 body.with-nav.nav-ready { transition: grid-template-columns .2s ease; }
 body.with-nav.nav-mini { grid-template-columns: 68px minmax(0, 1fr); }
+body.with-nav.nav-shrinking { grid-template-columns: 68px minmax(0, 1fr); }
+body.nav-shrinking, body.nav-growing { overflow-x: hidden; }
+.nav-shrinking aside.side, .nav-growing aside.side { overflow: hidden; }
+.nav-ready :is(.brand, .nav-label, .nav-chev, .who-name, .nav-badge) { transition: opacity .18s ease; }
+:is(.nav-shrinking, .nav-growing) :is(.brand, .nav-label, .nav-chev, .who-name, .nav-badge, .who form) { opacity: 0; }
 .nav-mini aside.side { padding: 16px 10px; }
 .nav-mini .brand, .nav-mini .nav-label, .nav-mini .nav-chev, .nav-mini .who-name,
 .nav-mini .nav-badge, .nav-mini .who form { display: none; }

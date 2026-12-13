@@ -308,6 +308,8 @@ def sync_now(request: Request, csrf: str = Form(""), back: str = Form("/industry
              db: Session = Depends(get_db)):
     require_csrf(request, csrf)
     from app.jobs.scheduler import trigger_industry_now
+    from app.services.industry import clear_role_parks
+    clear_role_parks(db)                       # a role granted in game counts right away
     trigger_industry_now()
     flash(request, sync_info.pressed_message(db, "industry"))
     ok = back.startswith("/industry") or back.startswith("/characters")

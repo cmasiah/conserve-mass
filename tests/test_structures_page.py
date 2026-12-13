@@ -21,7 +21,11 @@ def test_unnamed_structures_are_listed_and_can_be_stopped_or_retried(client, see
                      location_id=STRUCT, site_id=STRUCT))
     seeded.commit()
     page = client.get("/system").text
-    assert "Structures I can't name" in page and str(STRUCT) in page
+    assert "Structures ESI won't name" in page and str(STRUCT) in page and "What is this?" not in page
+    # inside the ESI drawer, under the calls; the page re-reads it without a reload
+    assert page.index('data-fold="sys-esi"') < page.index('id="structures"')
+    live = client.get("/system/live").text
+    assert "<html" not in live and 'data-fold="sys-builds"' in live and 'id="structures"' in live
     assert "1 asset stack of the corp" in page and "Asks again in" in page
     token = _csrf(client)
     client.post(f"/system/structures/{STRUCT}/stop", data={"csrf": token})
@@ -49,7 +53,7 @@ def test_bulk_stop_and_try_all_and_the_table_pages_and_hides_stopped(client, see
     seeded.expire_all()
     assert all(resolver.gave_up(seeded.get(Location, STRUCT + i)) for i in range(25))
     stopped = client.get("/system").text
-    assert stopped.count("data-hide-default") == 25 and "25 stopped, hidden" in stopped
+    assert stopped.count("data-hide-default") == 25 and "Show 25 stopped" in stopped
     client.post("/system/structures/all/retry", data={"csrf": token})
     seeded.expire_all()
     assert not any(resolver.gave_up(seeded.get(Location, STRUCT + i)) for i in range(25))

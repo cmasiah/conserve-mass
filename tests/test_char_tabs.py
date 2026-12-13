@@ -49,7 +49,7 @@ def test_tabs_show_implants_remaps_and_clones(client, seeded):
     assert "re-link to see implants" in html      # the second character's old token
     assert "developers.eveonline.com" in html and "clones=1" in html
     # The Characters list itself isn't on this tab.
-    assert "Contract poller" not in html
+    assert "Right-click a row" not in html
 
 
 def test_skills_and_queue_tabs(client, seeded):
@@ -63,7 +63,7 @@ def test_skills_and_queue_tabs(client, seeded):
 
 def test_list_tab_is_the_default(client, seeded):
     html = client.get("/characters").text
-    assert "Contract poller" in html and 'class="active">Characters</a>' in html
+    assert "Right-click a row" in html and 'class="active">Characters</a>' in html
 
 
 def test_add_characters_panel_asks_for_everything_and_honours_unticked_boxes(client, seeded,
@@ -185,9 +185,7 @@ def test_implant_labels():
     assert implant_label("Ocular Filter - Improved")["text"] == "Improved +5"
     assert implant_label("Limited Neural Boost - Beta")["text"] == "Limited Beta +2"
     assert implant_label("Zainou 'Beancounter' Industry BX-802")["kind"] == "special"
-    assert implant_label("High-grade Amulet Alpha") == {
-        "text": "High-grade Amulet Alpha", "short": "High-grade Amulet Alpha",
-        "full": "High-grade Amulet Alpha", "kind": "other", "order": 7}
+    assert implant_label("High-grade Amulet Alpha")["kind"] == "set"      # pirate sets have their own kind
     assert implant_label("Ocular Filter - Improved")["short"] == "Per +5"
     assert implant_label("Eifyr and Co. 'Alchemist' Biology BY-810")["short"] == "Alchemist BY-810"
 
@@ -394,3 +392,13 @@ def test_corporations_are_refreshed_from_esi_affiliation(seeded, monkeypatch):
     seeded.expire_all()
     assert seeded.get(Character, ch.character_id).corporation_id == 98000111
     assert seeded.get(Corporation, 98000111).name == "Real Corp"
+
+
+def test_pirate_set_implants_get_a_symbol_of_their_own():
+    from app.services import charinfo
+    a = charinfo.implant_label("High-grade Amulet Alpha")
+    s = charinfo.implant_label("Mid-grade Snake Omega")
+    assert a["kind"] == "set" and a["symbol"] == "☥" and a["grade"] == "HG" and a["short"] == "Amulet Alpha"
+    assert s["kind"] == "set" and s["symbol"] == "∿" and s["grade"] == "MG"
+    assert charinfo.implant_label("Low-grade Unknownset Beta")["symbol"] == "◈"
+    assert charinfo.implant_label("Ocular Filter - Improved")["kind"] == "attribute"

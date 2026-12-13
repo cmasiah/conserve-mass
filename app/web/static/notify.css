@@ -36,6 +36,7 @@
 .ore-hud .watch:has(.watch-switch input:not(:checked)) .kw,
 .ore-hud .watch:has(.watch-switch input:not(:checked)) .kw-chips { opacity: .45; }
 .ore-hud .nt-recent { margin-top: 1rem; }
-.ore-hud .note-detail { display: grid; gap: .3rem; padding: .3rem 0; }
+.ore-hud .note-detail { display: grid; gap: .3rem; padding: .3rem 0; justify-items: start; }
+.ore-hud .note-detail .note-body { justify-self: stretch; }
 .ore-hud .note-head { display: flex; gap: .6rem; align-items: baseline; }
 .ore-hud .note-body { white-space: pre-wrap; color: var(--bone); font-size: .9rem; }

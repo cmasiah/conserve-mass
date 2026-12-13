@@ -128,6 +128,9 @@ def _char_names(db, ids: list[int]) -> list[str]:
 
 async def sync_assets() -> None:
     with session_scope() as db:
+        from app.services.corps import forget_untracked
+        if forget_untracked(db):
+            db.commit()
         sites: set[int] = set()
         structure_token: str | None = None
         for tok in industry._personal_tokens(db, SCOPE_CHAR_ASSETS, "assets"):

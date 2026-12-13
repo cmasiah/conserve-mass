@@ -25,14 +25,11 @@
   <section class="ore-panel">
     <h2>Balance</h2>
     {% if chart.ok %}
-    <svg class="wl-chart" viewBox="0 0 {{ chart.w }} {{ chart.h }}" preserveAspectRatio="none" role="img" aria-label="Balance over time">
-      <polygon class="fill" points="{{ chart.area }}"/>
-      <polyline class="ln corp" points="{{ chart.lines.corp }}"/>
-      <polyline class="ln personal" points="{{ chart.lines.personal }}"/>
-      <polyline class="ln total" points="{{ chart.lines.total }}"/>
-    </svg>
-    <div class="wl-axis"><span>{{ chart.from }}</span><span>{{ chart.lo | isk }} – {{ chart.hi | isk }}</span><span>{{ chart.to }}</span></div>
-    <div class="wl-legend"><span><i class="k-total"></i>Total</span><span><i class="k-personal"></i>Personal</span><span><i class="k-corp"></i>Corp</span></div>
+    <div class="wl-plot" id="wl-plot" aria-label="Balance over time">
+      <script type="application/json" id="wl-data" nonce="{{ csp_nonce() }}">{{ chart_data | tojson }}</script>
+    </div>
+    <div class="wl-legend"><span><i class="k-total"></i>Total</span><span><i class="k-personal"></i>Personal</span><span><i class="k-corp"></i>Corp</span>
+      <span class="dim">· bars: ISK in (up) and out (down) each day</span></div>
     {% else %}<span class="ore-empty">Builds up from each sync · needs two days</span>{% endif %}
   </section>
 
@@ -114,6 +111,7 @@
   </details>
   {% endif %}
 </div>
+<script src="/static/wallet-chart.js?v={{ ASSET_V }}"></script>
 <script src="/static/tables.js?v={{ ASSET_V }}"></script>
 <script src="/static/pager.js?v={{ ASSET_V }}"></script>
 <script src="/static/ore-industry.js?v={{ ASSET_V }}"></script>

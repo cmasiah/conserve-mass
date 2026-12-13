@@ -64,8 +64,11 @@
       <td><img src="/img/corporations/{{ c.corporation_id }}/logo?size=32" width="22" height="22" style="vertical-align:middle;border-radius:4px" alt="">
         {{ c.name or c.corporation_id }}{% if c.ticker %} <span class="muted small">[{{ c.ticker }}]</span>{% endif %}
         {% if c.is_home %}<span class="pill ok small">home</span>{% endif %}</td>
-      <td class="small">{{ members | length }}{% if members %} <span class="muted">· {{ directors | length }} Director+</span>{% endif %}
-        <div class="muted">{{ members | map(attribute='name') | join(', ') }}</div></td>
+      <td class="small">{% if members %}{% set n_mem = members | length - directors | length %}
+        <span class="tip" tabindex="0"><span class="corp-count">{% if directors %}{{ directors | length }} Director+{% endif %}{% if directors and n_mem %} · {% endif %}{% if n_mem %}{{ n_mem }} Member{% endif %}</span>
+          <span class="tip-body"><span class="tip-head">{{ c.name or c.corporation_id }} · {{ members | length }} linked</span>
+            {% for m in members | sort(attribute='name') %}<span class="tip-row"><span>{{ m.name }}</span><span></span><span class="tip-note">{{ 'Director+' if m.link_role == 'director' else 'Member' }}</span></span>{% endfor %}
+          </span></span>{% else %}<span class="muted">—</span>{% endif %}</td>
       <td>
         <form method="post" action="/corporations/{{ c.corporation_id }}/track"
               {% if c.is_tracked %}data-ask="Stop syncing {{ c.name or c.corporation_id }}'s corp data?&#10;&#10;Its corp jobs and blueprints already pulled in will be deleted. Members' personal data keeps syncing. You can switch it back on any time."{% endif %}>
@@ -105,8 +108,9 @@
 {%- endmacro %}
 {% macro badges(ch, extra='') -%}
   {%- set a = accel.get(ch.character_id) -%}
-  {%- if a or extra or ch.is_admin or ch.character_id == main_id or ch.character_id in alpha_ids -%}
-  <span class="who-tags">{{ accel_badge(a) }}{{ extra }}{% if ch.character_id == main_id %}<span class="pill small main-pill" data-tip="Your main: the character this app treats as you">main</span>{% endif %}{% if ch.is_admin %}<span class="pill ok small" data-tip="Can sign in to this app">admin</span>{% endif %}{% if ch.character_id in alpha_ids %}<span class="pill warn small" data-tip="Alpha clone: skills above its cap are inactive">alpha</span>{% endif %}</span>
+  {%- set poller = corp and corp.sync_character_id == ch.character_id -%}
+  {%- if a or extra or ch.is_admin or ch.character_id == main_id or ch.character_id in alpha_ids or poller -%}
+  <span class="who-tags">{{ accel_badge(a) }}{{ extra }}{% if ch.character_id == main_id %}<span class="pill small main-pill" data-tip="Your main: the character this app treats as you">main</span>{% endif %}{% if ch.is_admin %}<span class="pill ok small" data-tip="Can sign in to this app">admin</span>{% endif %}{% if poller %}<span class="pill small poller-pill" data-tip="Reads the home corp's courier contracts">poller</span>{% endif %}{% if ch.character_id in alpha_ids %}<span class="pill warn small" data-tip="Alpha clone: skills above its cap are inactive">alpha</span>{% endif %}</span>
   {%- endif -%}
 {%- endmacro %}
 {% macro who(ch) -%}
@@ -115,13 +119,12 @@
 {%- endmacro %}
 {% set ROMAN = {1: 'I', 2: 'II', 3: 'III', 4: 'IV', 5: 'V'} %}
 {% if tab == 'list' %}
-<table class="chars-table sortable" data-sort-key="characters-0">
+<table class="chars-table sortable" data-sort-key="characters-0" data-csrf="{{ csrf }}">
   <thead><tr>
-    <th data-sort="text">Character</th>
+    <th data-sort="text" data-tip="Right-click a row: make main, make poller">Character</th>
     <th data-sort="text">Corp</th>
     <th data-sort="text" data-tip="Director+ also reads its corp">Role</th>
     <th data-sort="text">Tracking</th>
-    <th data-sort="text" data-tip="Reads the home corp's courier contracts">Contract poller</th>
     <th class="col-remove"></th>
   </tr></thead>
   <tbody>
@@ -129,7 +132,9 @@
     {% set t = ch.token %}{% set has = t.scope_set if t else [] %}
     {% set miss = missing[ch.character_id] %}
     {% set in_corp = corp and ch.corporation_id == corp.corporation_id %}
-    <tr id="c{{ ch.character_id }}">
+    {%- set can_main = ch.account_id == my_account and ch.character_id != main_id %}
+    {%- set can_poll = in_corp and t and t.is_valid and courier_scopes <= has and not (corp and corp.sync_character_id == ch.character_id) %}
+    <tr id="c{{ ch.character_id }}" data-name="{{ ch.name }}"{% if can_main %} data-can-main="1"{% endif %}{% if can_poll %} data-can-poll="1"{% endif %}>
       {{ who(ch) }}
       <td class="small">{% if in_corp %}{{ corp.name or 'Conserve Mass' }}
         {% else %}<span class="muted">{{ corp_names.get(ch.corporation_id) or ch.corporation_id or '—' }}</span>{% endif %}</td>
@@ -139,10 +144,9 @@
           {% for r, label in [('member', 'Member'), ('director', 'Director+')] %}
             <form method="post" action="/characters/{{ ch.character_id }}/role">
               <input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="role" value="{{ r }}">
-              <button class="{{ 'on' if ch.link_role == r }}" {{ 'disabled' if ch.link_role == r }}>{{ label }}</button></form>
+              <button class="r-{{ r }} {{ 'on' if ch.link_role == r }}" {{ 'disabled' if ch.link_role == r }}>{{ label }}</button></form>
           {% endfor %}
         </div>
-        {% if ch.account_id == my_account and ch.character_id != main_id %}<form method="post" action="/characters/{{ ch.character_id }}/main" class="inline"><input type="hidden" name="csrf" value="{{ csrf }}"><button class="small" data-tip="Your builds and tasks stay with your account">Make main</button></form>{% endif %}
         {%- set ss = scope_sum[ch.character_id] if t else None %}
         {%- set short = t and t.is_valid and (miss or optional[ch.character_id] or ss.missing or (is_dir and not corp_scopes <= has)) %}
         {% if not t %}<i class="hv-pill hv-pill-cap">no token</i>
@@ -161,14 +165,6 @@
           </form>
         {% endfor %}
         </div>
-      </td>
-      <td>
-        {% if corp and corp.sync_character_id == ch.character_id %}<span class="pill in_progress">● polling</span>
-        {% elif in_corp and t and t.is_valid and courier_scopes <= has %}
-          <form class="inline" method="post" action="/characters/{{ ch.character_id }}/sync">
-            <input type="hidden" name="csrf" value="{{ csrf }}">
-            <button class="small" data-tip="Read corp contracts with {{ ch.name }}'s token instead">Make poller</button></form>
-        {% else %}<span class="muted small" data-tip="{{ 'Not in the home corp' if not in_corp else 'Needs a Director+ link' }}">—</span>{% endif %}
       </td>
       <td class="col-remove">
         {% if ch.character_id != user.character_id %}
@@ -211,7 +207,7 @@
         {% elif not ch.track_skills %}<span class="muted">Skills tracking is off</span>
         {% elif r.implants %}<div class="imp-line"><span class="imp-n"><strong>{{ r.implants | length }}</strong><span class="muted">/10</span></span>
           {% if r.attr_implants %}<span class="imp-attrs {{ 'imp-attrs-set' if r.full_set }} {{ 'imp-attrs-gap' if r.missing_one }}" data-tip="{{ r.attr_implants | map(attribute='full') | join('\n') }}">{% for i in r.attr_implants %}<span class="ia"><b>{{ i.attr }}</b>+{{ i.bonus }}</span>{% endfor %}{% if r.missing_one %}<span class="ia-gap" data-tip="Missing +{{ r.missing_one.grade }} {{ r.missing_one.name }} · slot {{ r.missing_one.slot }}"><b>{{ r.missing_one.attr }}</b>?</span>{% endif %}</span>{% endif %}
-          {% if r.other_implants %}<div class="implant-list">{% for i in r.other_implants %}<span class="imp imp-{{ i.kind }}" data-tip="{{ i.tip or i.full }}">{{ i.short }}</span>{% endfor %}</div>{% endif %}</div>
+          {% if r.other_implants %}<div class="implant-list">{% for i in r.other_implants %}<span class="imp imp-{{ i.kind }}" data-tip="{{ i.tip or i.full }}">{% if i.symbol %}{{ i.symbol }} {% endif %}{{ i.short }}</span>{% endfor %}</div>{% endif %}</div>
         {% elif r.synced %}<span class="muted">None plugged in</span>
         {% else %}<span class="muted">Syncing…</span>{% endif %}
       </td>
@@ -232,6 +228,7 @@
       <td class="small" data-v="{{ r.jump_clones | length if r.jump_clones else 0 }}">
         {% if not r.has_clones_scope %}<span class="muted">re-link to see clones</span>
         {% elif r.home or r.jump_clones %}
+        <div class="cl-cell"><div class="cl-info">
           {% if r.home %}<div><span class="muted">Home</span> {{ r.home }}</div>{% endif %}
           {% if r.jump_clones %}
             <span class="tip" tabindex="0"><span class="pill info small">{{ r.jump_clones | length }} JC</span>
@@ -240,7 +237,9 @@
                   <span class="muted">{{ jc.implants | join(', ') if jc.implants else 'no implants' }}</span></span>{% endfor %}
               </span></span>
           {% else %}<span class="muted">No jump clones</span>{% endif %}
+        </div><div class="cl-jump">
           {% if r.can_jump %}<span class="pill ok small jump-badge jump-ico" data-tip="Jump Clone Available">⇄</span>{% else %}<span class="pill bad small jump-badge jump-ico" data-tip="Jump Clone Not Available · next jump {{ (r.jump_ready | delta) }} · {{ r.jump_ready | dt }}">⇄</span>{% endif %}
+        </div></div>
         {% else %}<span class="muted">{{ 'Syncing…' if ch.track_skills else 'Skills tracking is off' }}</span>{% endif %}
       </td>
     </tr>
@@ -294,7 +293,7 @@
       {{ who(ch) }}
       {% if q.state == 'empty' %}<td colspan="4" data-v=""><span class="pill qpill small {{ 'bad' if ch.queue_alerts }}" data-lvl="bad"{% if ch.queue_alerts %} data-tip="Queue a skill, or turn Alert off"{% endif %}>Queue empty</span></td>
       {% else %}
-      <td data-v="{{ q.current.name }}">{{ q.current.name }} {{ ROMAN.get(q.current.level, q.current.level) }}
+      <td data-v="{{ q.current.name }}" class="q-cell"><span class="q-name">{{ q.current.name }} {{ ROMAN.get(q.current.level, q.current.level) }}</span>
         {% set sp = q.speed %}{% if sp and sp.rate %}{% set low = sp.known and sp.vs_neutral < -0.02 %}
         <span class="tip sph {{ 'sph-boost' if sp.boosted }} {{ 'sph-low' if low }}" tabindex="0">{% if sp.accel %}⚡{% endif %}{{ '{:,.0f}'.format(sp.rate) }} SP/h{% if low %} <b>−{{ (-sp.vs_neutral * 100) | round | int }}%</b>{% endif %}
           <span class="tip-body tip-text"><span class="tip-head">Training speed</span>
@@ -312,9 +311,9 @@
             {% if sp.alpha %}<span class="tip-para muted">Alpha clone: half speed.</span>{% endif %}
             {% else %}<span class="tip-para">{{ '{:,.0f}'.format(sp.rate) }} SP/h from the queue's timing. What this skill trains on is looked up on the next skill sync; then it's compared with an even map and the best remap.</span>{% endif %}
           </span></span>{% endif %}
-        {% if q.pct is not none %}<div class="meter queue-meter {{ 'meter-soon' if q.soon }}"><span style="width:{{ (q.pct * 100) | round(1) }}%"></span></div>{% endif %}</td>
+        {% if q.pct is not none %}<div class="meter queue-meter {{ 'meter-soon' if q.soon }}" data-tip="{{ (q.pct * 100) | round(1) }}% of this level trained"><span style="width:{{ (q.pct * 100) | round(1) }}%"></span></div>{% endif %}</td>
       <td class="small" data-v="{{ q.current.finish.timestamp() if q.current.finish else 9e12 }}">{% if q.paused %}<span class="pill qpill small {{ 'warn' if ch.queue_alerts }}" data-lvl="warn" data-tip="Another character on the account may hold the training slot">Paused</span>
-        {% else %}<span class="fin {{ 'fin-soon' if q.soon }}" style="--p: {{ ((q.pct or 0) * 100) | round(1) }}%" data-tip="{{ ((q.pct or 0) * 100) | round(1) }}% of this level trained">{{ q.current.finish | delta }}</span><div class="muted">{{ q.current.finish | dt }}</div>{% endif %}</td>
+        {% else %}<span class="fin {{ 'fin-soon' if q.soon }}" style="--p: {{ ((q.pct or 0) * 100) | round(1) }}%">{{ q.current.finish | delta }}</span><div class="muted">{{ q.current.finish | dt }}</div>{% endif %}</td>
       <td class="small" data-v="{{ q.entries | length }}">
         <span class="tip" tabindex="0"><span class="pill info small">{{ q.entries | length }} skill{{ 's' if q.entries | length != 1 }}</span>
           <span class="tip-body tip-text tip-left"><span class="tip-head">Queue</span>
@@ -488,4 +487,39 @@
 })();
 </script>
 </div>
+<script nonce="{{ csp_nonce() }}">
+// Right-click a character row: Make main / Make poller (the columns for them are gone).
+(() => {
+  const table = document.querySelector('table.chars-table[data-csrf]'); if (!table) return;
+  let menu;
+  const close = () => { if (menu) { menu.remove(); menu = null; } };
+  const post = (url) => {
+    const f = document.createElement('form'); f.method = 'post'; f.action = url;
+    const c = document.createElement('input'); c.type = 'hidden'; c.name = 'csrf'; c.value = table.dataset.csrf;
+    f.append(c); document.body.append(f); f.submit();
+  };
+  table.addEventListener('contextmenu', (e) => {
+    const tr = e.target.closest('tr[id^="c"]'); if (!tr) return;
+    const id = tr.id.slice(1), name = tr.dataset.name || '';
+    const items = [['Open card', () => tr.querySelector('[data-card]')?.click()]];
+    if (tr.dataset.canMain) items.push(['Make main', () => post('/characters/' + id + '/main')]);
+    if (tr.dataset.canPoll) items.push(['Make poller', () => post('/characters/' + id + '/sync')]);
+    e.preventDefault(); close();
+    menu = document.createElement('div'); menu.className = 'ctx-menu'; menu.setAttribute('role', 'menu');
+    const head = document.createElement('div'); head.className = 'ctx-head'; head.textContent = name; menu.append(head);
+    for (const [label, act] of items) {
+      const b = document.createElement('button'); b.type = 'button'; b.textContent = label; b.setAttribute('role', 'menuitem');
+      b.addEventListener('click', () => { close(); act(); }); menu.append(b);
+    }
+    document.body.append(menu);
+    const w = menu.offsetWidth, h = menu.offsetHeight;
+    menu.style.left = Math.min(e.clientX, innerWidth - w - 8) + 'px';
+    menu.style.top = Math.min(e.clientY, innerHeight - h - 8) + 'px';
+    menu.querySelector('button').focus();
+  });
+  document.addEventListener('click', (e) => { if (menu && !menu.contains(e.target)) close(); });
+  document.addEventListener('keydown', (e) => { if (e.key === 'Escape') close(); });
+  window.addEventListener('scroll', close, true);
+})();
+</script>
 {% endblock %}

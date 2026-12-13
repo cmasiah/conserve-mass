@@ -163,7 +163,11 @@ def test_characters_page_has_toggles_poller_help_and_remove_last(client):
     assert "</i>Slots</button>" not in html
     for label in ("Skills", "Industry", "Assets"):
         assert f"</i>{label}</button>" in html
-    assert "Contract poller" in html and "Reads the home corp's courier contracts" in html
+    # Main and poller moved to a right-click menu; the poller wears a badge
+    assert "Contract poller" not in html and ">Make main</button>" not in html and ">Make poller</button>" not in html
+    assert 'data-tip="Right-click a row: make main, make poller"' in html and "ctx-menu" in html
+    assert 'class="pill small poller-pill"' in html
+    assert 'class="r-member on"' in html or 'class="r-director on"' in html
     assert "Member" in html and "Director+" in html and 'name="profile" value="personal"' in html
     assert "Add characters" in html and "Contracts only" not in html
     # Remove is in the last column of the row.
@@ -268,6 +272,26 @@ def test_corp_switch_off_clears_corp_data_but_not_personal(seeded):
     assert [j.job_id for j in seeded.scalars(select(IndustryJob))] == [32]
     assert seeded.get(SyncState, f"jobs:corp:{CORP}") is None
     assert not seeded.get(Corporation, CORP).is_tracked
+
+
+def test_a_corp_switched_off_leaves_no_old_hangar_error_on_the_sync_panel(seeded):
+    """The hangar marker is assetsync:corp:<id>; an old 403 on it used to outlive the switch."""
+    from app.models import Corporation, SyncState
+    from app.services import sync_info
+    from app.services.corps import forget_untracked, set_tracked
+    err = '403: {"error":"Character does not have required role(s)"}'
+    seeded.add(SyncState(key=f"assetsync:corp:{CORP}", last_error=err))
+    seeded.commit()
+    set_tracked(seeded, seeded.get(Corporation, CORP), False)
+    seeded.commit()
+    assert seeded.get(SyncState, f"assetsync:corp:{CORP}") is None
+    # A corp already switched off before this fix: the next asset sync sweeps the leftover
+    seeded.add(SyncState(key=f"assetsync:corp:{CORP}", last_error=err))
+    seeded.commit()
+    assert forget_untracked(seeded) == 1
+    seeded.commit()
+    feed = [f for f in sync_info.feeds(seeded, "industry") if f.label == "Assets"]
+    assert not feed or not feed[0].errors
 
 
 def test_members_never_read_corp_data_even_with_corp_scopes(seeded, fake_esi):  # noqa: F811
@@ -446,7 +470,7 @@ def test_implant_hover_says_slot_and_effect():
     assert lab["tip"] == "Zainou 'Beancounter' Industry BX-804\nSlot 8 · manufacturing time -4%"
     assert implant_label("Eifyr and Co. 'Alchemist' Biology BY-810")["tip"].endswith("Slot 8 · booster duration +10%")
     assert implant_label("Eifyr and Co. 'Alchemist' Neurotoxin Recovery NR-1005")["tip"].endswith("Slot 10 · booster handling")
-    assert "tip" not in implant_label("High-grade Amulet Alpha")
+    assert implant_label("High-grade Amulet Alpha")["kind"] == "set"          # sets get a symbol and their own tip
 
 
 def test_alpha_badge_replaces_the_alpha_limited_column(client, seeded):
@@ -579,3 +603,18 @@ def test_every_hover_on_characters_floats_above_the_page(client, seeded):
     css, js = Path("app/web/static/app.css").read_text(), Path("app/web/static/tips.js").read_text()
     assert ".ftip.ftip-card {" in css and "closest('.ore-hud, .hud')" in js                      # the card look on every HUD page
     assert ".ftip.ftip-card" not in Path("app/web/static/css/cherry-ore.css").read_text()          # one rule, not two
+
+
+def test_corporations_show_counts_with_names_in_a_hover_card(client):
+    html = client.get("/characters").text
+    corps = html[html.index('id="corps"'):html.index("</table>", html.index('id="corps"'))]
+    assert 'class="corp-count"' in corps and "Member" in corps and 'class="tip-head"' in corps
+    assert ", Pilot" not in corps                                    # no comma list of names
+
+
+def test_right_click_targets_post_to_the_existing_routes(client):
+    html = client.get("/characters").text
+    assert "'/characters/' + id + '/main'" in html and "'/characters/' + id + '/sync'" in html
+    # the current poller isn't offered "Make poller" again
+    row = html[html.index(f'id="c{CHARS[0]}"'):]
+    assert 'data-can-poll' not in row[:row.index(">")]

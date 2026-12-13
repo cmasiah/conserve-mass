@@ -3,8 +3,9 @@
 {% set ATTR_ROWS = [('intelligence', 'Intelligence', 'Int'), ('memory', 'Memory', 'Mem'), ('perception', 'Perception', 'Per'), ('willpower', 'Willpower', 'Wil'), ('charisma', 'Charisma', 'Cha')] %}
 {% macro imp_item(i) -%}
   <li class="cc-imp cc-imp-{{ i.kind }}">
-    {% if i.kind == 'attribute' %}<span class="cc-desig" title="+{{ i.bonus }} {{ i.attr }}">{{ i.attr }} +{{ i.bonus }}</span>
-    {% elif i.kind == 'special' %}<span class="cc-desig cc-desig-special" title="Hardwiring">★</span>
+    {% if i.kind == 'attribute' %}<span class="cc-desig" data-tip="+{{ i.bonus }} {{ i.attr }}">{{ i.attr }} +{{ i.bonus }}</span>
+    {% elif i.kind == 'set' %}<span class="cc-desig cc-desig-set" data-tip="{{ i.grade }} {{ i.set }} set">{{ i.symbol }}</span>
+    {% elif i.kind == 'special' %}<span class="cc-desig cc-desig-special" data-tip="Hardwiring">★</span>
     {% else %}<span class="cc-desig cc-desig-other">·</span>{% endif %}
     <span class="cc-imp-name">{{ i.full }}</span>
   </li>

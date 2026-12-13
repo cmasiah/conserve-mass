@@ -225,3 +225,26 @@ img.accel-glow { animation: accel-glow 2s ease-in-out infinite; }
 .ore-hud .ore-head .ore-r { flex-wrap: wrap; }
 .ore-hud.hud .panel-box { border-radius: 2px; }
 .ore-hud .add-panel:has(#add-choices[hidden]) { display: none; }
+/* Role: Member and Director+ in different colours */
+main .ore-hud .seg form button.r-member.on:not(.tgl) { background: rgba(56, 189, 248, .16); color: #7dd3fc; border-color: rgba(56, 189, 248, .6); }
+main .ore-hud .seg form button.r-director.on:not(.tgl) { background: rgba(245, 158, 11, .16); color: var(--amber); border-color: rgba(245, 158, 11, .6); }
+.ore-hud td .seg + .hv-pill, .ore-hud td .seg + a.hv-pill { margin-top: .35rem; display: inline-block; }
+.ore-hud .poller-pill { color: var(--amber); border-color: var(--amber); }
+.ore-hud .corp-count { border-bottom: 1px dotted var(--steel); cursor: default; }
+/* Right-click menu on a character row */
+.ctx-menu { position: fixed; z-index: 80; min-width: 160px; padding: 4px; background: #131519; border: 1px solid #f59e0b; border-radius: 2px;
+  box-shadow: 0 8px 24px rgba(0, 0, 0, .5); display: grid; }
+.ctx-menu .ctx-head { padding: 4px 8px 6px; color: #71717a; font: 600 11px "Rajdhani", sans-serif; letter-spacing: .1em; text-transform: uppercase; border-bottom: 1px solid #272a30; margin-bottom: 3px; }
+.ctx-menu button { text-align: left; padding: 6px 8px; background: none; border: 0; color: #e4e4e7; cursor: pointer; font-size: 13px; border-radius: 2px; }
+.ctx-menu button:hover, .ctx-menu button:focus-visible { background: rgba(245, 158, 11, .14); color: #f59e0b; outline: none; }
+/* Implants: the jump-clone badge in one line down the right of the column */
+.ore-hud .cl-cell { display: grid; grid-template-columns: 1fr auto; align-items: end; gap: .5rem; min-height: 2.6rem; }
+.ore-hud .cl-jump { justify-self: end; }
+/* Queues: name and SP/h smaller and close together, so long names don't run into Finishes */
+.ore-hud .q-cell { font-size: .85rem; max-width: 26rem; }
+.ore-hud .q-cell .q-name { margin-right: .3rem; }
+.ore-hud .q-cell .sph { font-size: .72rem; padding: 0 .3rem; margin-left: 0; white-space: nowrap; }
+/* Pirate implant sets (Amulet, Snake, Crystal...): violet, apart from hardwirings' amber star */
+.cc-imp-set { border-color: rgba(192, 132, 252, .55); background: rgba(192, 132, 252, .06); }
+.cc-desig-set { background: rgba(192, 132, 252, .16); color: #e9d5ff; border-color: rgba(192, 132, 252, .5); font-size: 14px; }
+.implant-list .imp-set { border-color: rgba(192, 132, 252, .7); color: #e9d5ff; box-shadow: 0 0 0 1px rgba(192, 132, 252, .15); }

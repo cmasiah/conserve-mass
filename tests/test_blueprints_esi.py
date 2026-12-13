@@ -310,3 +310,29 @@ def test_blueprints_page_shows_structure_division_container_and_filters(db, fake
     finally:
         app.router.routes[:] = [r for r in app.router.routes
                                 if getattr(r, "path", "") != "/__test/login2"]
+
+
+def test_no_director_says_who_lacks_the_role_and_sync_now_retries(db, fake):
+    from app.models import Corporation, SyncState
+    from app.services.industry import clear_role_parks, sync_jobs
+    _add_char(db, 2114000001, "Member No Roles", DIRECTOR_SCOPES, track_industry=False,
+              link_role="director")
+    db.flush()
+    db.get(Corporation, CORP).sync_character_id = 2114000001
+    db.commit()
+    f = fake({("GET", f"/corporations/{CORP}/industry/jobs"):
+              (403, {"error": "Character does not have required role(s)"})})
+    asyncio.run(sync_jobs())
+    db.expire_all()
+    err = db.get(SyncState, f"jobs:corp:{CORP}").last_error
+    assert err.startswith("403: Member No Roles lacks the in-game Factory Manager role")
+    assert "{" not in err                                    # not ESI's raw JSON
+    # Parked: the next run doesn't ask again, but the message stays
+    n = len(f.calls)
+    db.get(SyncState, f"jobs:corp:{CORP}").expires_at = NOW - timedelta(seconds=1); db.commit()
+    asyncio.run(sync_jobs())
+    assert not [c for c in f.calls[n:] if c[1].endswith("/industry/jobs")]
+    # Sync Now (role granted in game) clears the park, so ESI is asked again straight away
+    assert clear_role_parks(db) >= 1
+    asyncio.run(sync_jobs())
+    assert [c for c in f.calls[n:] if c[1].endswith("/industry/jobs")]
