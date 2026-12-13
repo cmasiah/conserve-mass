@@ -166,3 +166,105 @@ def test_numbers_that_are_not_numbers_are_refused():
         assert r._float(bad) is None and r._isk_amount(bad) is None, bad
     assert r._units("inf") is None and r._units("1e400") is None and r._units("nan") is None
     assert r._float("3.5%") == 3.5 and r._isk_amount("1.25b") == 1.25e9 and r._units("2.5k") == 2500
+
+
+# ------------------------------------------------------------------ pass 2: planning and state
+
+def test_the_market_job_reads_every_build_and_makes_none(db):
+    from sqlalchemy import func, select
+
+    from app.models import MfgProject
+    from app.services import mfg, owner
+    db.add(MfgProject(name="a", data=json.dumps({"rows": [{"type_id": 11}]}), is_draft=True, owner_id="acct-a"))
+    db.add(MfgProject(name="b", data=json.dumps({"rows": [{"type_id": 12}, {"type_id": "x"}]}), is_draft=False, owner_id="acct-b"))
+    db.add(MfgProject(name="c", data="not json", is_draft=True, owner_id="acct-c"))
+    db.commit()
+    owner.bind("")
+    before = db.scalar(select(func.count()).select_from(MfgProject))
+    assert mfg.all_products(db) == {11, 12}
+    assert db.scalar(select(func.count()).select_from(MfgProject)) == before          # nothing made
+
+
+def test_leftover_empty_builds_are_removed_and_one_build_is_kept(db):
+    from sqlalchemy import select
+
+    from app.models import MfgProject
+    from app.services import owner
+    db.add(MfgProject(name="Unsaved build", data=json.dumps({"rows": []}), is_draft=True, owner_id=""))          # left by the job
+    db.add(MfgProject(name="Unsaved build", data=json.dumps({"rows": [{"type_id": 5}]}), is_draft=True, owner_id="me"))
+    db.add(MfgProject(name="Unsaved build", data=json.dumps({"rows": []}), is_draft=True, owner_id="me"))        # an earlier leftover, claimed
+    db.add(MfgProject(name="Old saved", data=json.dumps({"rows": [{"type_id": 6}]}), is_draft=False, owner_id=""))
+    db.commit()
+    owner._claimed = False
+    owner.claim_legacy(db, "me")
+    rows = db.scalars(select(MfgProject)).all()
+    drafts = [p for p in rows if p.is_draft]
+    assert len(drafts) == 1 and drafts[0].owner_id == "me" and "type_id" in drafts[0].data    # the one with items stays
+    assert {p.owner_id for p in rows if not p.is_draft} == {"me"}                              # saved builds are claimed as before
+
+
+def test_builder_picks_belong_to_each_account_and_old_ones_go_to_the_first(db):
+    from app.services import mfg, owner
+    from app.services.jump import _set_json
+    _set_json(db, mfg.SETTINGS_KEY, {"builder_picks": {"3001": 90}, "reaction_runs": 500})   # saved before picks were per account
+    db.commit()
+    owner._claimed = False
+    owner.bind("first")
+    owner.claim_legacy(db, "first")
+    assert mfg.settings(db)["builder_picks"] == {"3001": 90} and mfg.settings(db)["reaction_runs"] == 500
+    owner.bind("second")
+    assert mfg.settings(db)["builder_picks"] == {}                                   # someone else's picks don't steer this one
+    mfg.save_settings(db, {"builder_picks": {"3001": 77}})
+    db.commit()
+    assert mfg.settings(db)["builder_picks"] == {"3001": 77}
+    owner.bind("first")
+    assert mfg.settings(db)["builder_picks"] == {"3001": 90}
+    owner.bind("")
+    assert mfg.settings(db)["builder_picks"] == {}                                   # outside a request: nobody's
+
+
+def test_saving_one_setting_never_undoes_another_saved_meanwhile(db):
+    from app.db import SessionLocal
+    from app.services import mfg
+    mfg.save_settings(db, {"reaction_runs": 500})
+    db.commit()
+    seen = mfg.settings(db)                                                          # this page read the settings...
+    with SessionLocal() as other:                                                    # ...then someone else saved one
+        mfg.save_settings(other, {"buy_buffer_pct": 25.0})
+        other.commit()
+    mfg.save_settings(db, {"slot_reserve": False})                                   # this page saves a different one
+    db.commit()
+    db.expire_all()
+    s = mfg.settings(db)
+    assert seen["buy_buffer_pct"] != 25.0
+    assert s["buy_buffer_pct"] == 25.0 and s["slot_reserve"] is False and s["reaction_runs"] == 500
+
+
+def test_hand_overs_split_materials_exactly():
+    from app.services.mfg_handover import _shares
+    assert _shares(10, {1: 1, 2: 1, 3: 1}, 3) == {1: 4, 2: 3, 3: 3}                 # adds up to 10, not 12
+    assert sum(_shares(7, {1: 2, 2: 5}, 7).values()) == 7 and _shares(7, {1: 2, 2: 5}, 7) == {1: 2, 2: 5}
+    assert _shares(0, {1: 1, 2: 1}, 2) == {1: 0, 2: 0}
+
+
+def test_a_cleared_shopping_task_comes_back_when_it_asks_for_more(db):
+    from sqlalchemy import select
+
+    from app.models import MfgTask
+    from app.services import mfg_tasks, owner
+    owner.bind("acct")
+    scope = (None, mfg_tasks.UNSAVED)
+    shop = lambda n: mfg_tasks.sync_plan_tasks(db, scope, [{"type_id": 34, "name": "Tritanium", "qty": n}], 1.0, [])  # noqa: E731
+    shop(1000)
+    db.flush()
+    t = db.scalar(select(MfgTask).where(MfgTask.kind == "shop"))
+    mfg_tasks.clear_all(db, None)
+    db.flush()
+    shop(900)                                                                        # less: stays cleared
+    db.flush()
+    assert not db.scalars(select(MfgTask).where(MfgTask.kind == "shop", MfgTask.status == "open")).all()
+    shop(5000)                                                                       # more: back
+    db.flush()
+    assert db.scalars(select(MfgTask).where(MfgTask.kind == "shop", MfgTask.status == "open")).all()
+    assert t.status == "done"
+    owner.bind("")

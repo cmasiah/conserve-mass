@@ -89,10 +89,11 @@ def plan(db: Session, res, slots, held: dict | None = None) -> dict:
         total = sum(who.values()) or 0
         if not site or not total:
             continue
-        for cid, runs in who.items():
-            for m, q in st.materials.items():
-                need[(site, cid)][m] += math.ceil(q * runs / total)
+        for m, q in st.materials.items():
+            for cid, n in _shares(q, who, total).items():
+                need[(site, cid)][m] += n
                 feeds[(site, cid)][m].add(st.type_id)
+        for cid, runs in who.items():
             made[(site, out_pocket(cid))][st.type_id] += runs * st.recipe.units_per_run
 
     stock = defaultdict(lambda: defaultdict(int))       # (site, pocket) -> {type: n}
@@ -147,6 +148,16 @@ def plan(db: Session, res, slots, held: dict | None = None) -> dict:
     out.sort(key=lambda m: (order_k[m["kind"]], -m["value"]))
     who_builds = {t: sorted(chars[c].name for c in d if c in chars) for t, d in share.items()}
     return {"moves": out, "builders": who_builds}
+
+
+def _shares(q: int, who: dict[int, int], total: int) -> dict[int, int]:
+    """q units split by each builder's runs, in whole units that add up to exactly q (the
+    biggest leftovers get the spare units)."""
+    exact = {cid: q * runs / total for cid, runs in who.items()}
+    out = {cid: math.floor(v) for cid, v in exact.items()}
+    for cid in sorted(exact, key=lambda c: (-(exact[c] - out[c]), c))[:q - sum(out.values())]:
+        out[cid] += 1
+    return out
 
 
 def _vol(res, t: int) -> float:

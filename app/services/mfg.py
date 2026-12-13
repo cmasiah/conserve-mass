@@ -115,7 +115,12 @@ def warm_caches() -> None:
 
 def settings(db: Session) -> dict:
     s = dict(DEFAULTS)
-    s.update(_get_json(db, SETTINGS_KEY, {}))
+    stored = _get_json(db, SETTINGS_KEY, {})
+    s.update(stored)
+    # Who builds what is each account's own choice (kept per account since 0.11): the
+    # logged-in account's picks, none outside a request.
+    s["builder_picks"] = dict((stored.get(PICKS_KEY) or {}).get(owner.current()) or {})
+    s.pop(PICKS_KEY, None)
     # "FTN" was a placeholder for Fountain.
     s["markets"] = [dict(m, name="Fountain") if m.get("name") == "FTN" else m for m in s["markets"]]
     if s.get("sell_market") == "FTN":
@@ -125,11 +130,46 @@ def settings(db: Session) -> dict:
     return s
 
 
+PICKS_KEY = "builder_picks_by"           # {account id: {type id: character id}}
+
+
 def save_settings(db: Session, values: dict) -> dict:
-    s = settings(db)
-    s.update(values)
-    _set_json(db, SETTINGS_KEY, s)
-    return s
+    """Change only these settings. The stored record is read again under the write lock, so
+    two saves at the same moment (a builder picked while the settings form is posted) can't
+    undo each other. builder_picks are the logged-in account's own."""
+    from sqlalchemy import update
+
+    from app.models import Setting
+    db.flush()
+    db.execute(update(Setting).where(Setting.key == SETTINGS_KEY).values(value=Setting.value))   # takes the write lock first
+    raw = db.execute(select(Setting.value).where(Setting.key == SETTINGS_KEY)).scalar()
+    try:
+        stored = json.loads(raw) if raw else {}
+    except ValueError:
+        stored = {}
+    values = dict(values)
+    if "builder_picks" in values:
+        by = dict(stored.get(PICKS_KEY) or {})
+        by[owner.current()] = dict(values.pop("builder_picks") or {})
+        stored[PICKS_KEY] = by
+    stored.update(values)
+    stored.pop("builder_picks", None)              # never a shared list again (see owner.claim_legacy)
+    _set_json(db, SETTINGS_KEY, stored)
+    db.flush()
+    return settings(db)
+
+
+def all_products(db: Session) -> set[int]:
+    """Every item on any build list, saved or unsaved, of every account (for background
+    jobs, which have no account of their own). Creates nothing."""
+    out: set[int] = set()
+    for raw in db.scalars(select(MfgProject.data)):
+        try:
+            rows = (json.loads(raw or "{}") or {}).get("rows") or []
+        except ValueError:
+            continue
+        out |= {int(r["type_id"]) for r in rows if isinstance(r, dict) and str(r.get("type_id", "")).isdigit()}
+    return out
 
 
 # ------------------------------------------------------------------ static data lookups

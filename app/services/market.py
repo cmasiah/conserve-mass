@@ -229,8 +229,7 @@ async def sync_orders() -> None:
     # And the home market for what the manufacturing build makes.
     with session_scope() as db:
         from app.services import mfg
-        products = {r["type_id"] for r in mfg.project_data(mfg.draft(db))["rows"]}
-        db.commit()
+        products = mfg.all_products(db)        # every account's builds; never makes a build of its own
     await refresh_home_market(products)
 
 
