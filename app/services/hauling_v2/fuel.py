@@ -122,6 +122,39 @@ def record(db: Session, aboard: dict[int, int | None], now: datetime | None = No
     return changed
 
 
+def drops(points: list, since: datetime) -> list[tuple[datetime, int]]:
+    """Each burn seen since `since`: (when the sync saw it, isotopes gone). One sync can hold
+    several jumps; top-ups between two notes hide the burn they overlap."""
+    edge = since.isoformat()
+    return [(datetime.fromisoformat(b[0]), a[1] - b[1]) for a, b in zip(points, points[1:])
+            if b[0] >= edge and a[1] > b[1]]
+
+
+def day_start(db: Session, now: datetime) -> tuple[datetime, str]:
+    """Start of today (UTC, naive) and how to label times: midnight in the time zone saved on
+    Notifications, else EVE time (UTC)."""
+    from zoneinfo import ZoneInfo
+
+    from app.services import prefs
+    tz = prefs.reminder_clock(db)[0]
+    try:
+        zone = ZoneInfo(tz) if tz else None
+    except Exception:  # noqa: BLE001
+        zone = None
+    if zone is None:
+        return now.replace(hour=0, minute=0, second=0, microsecond=0), "EVE"
+    local = now.replace(tzinfo=ZoneInfo("UTC")).astimezone(zone)
+    midnight = local.replace(hour=0, minute=0, second=0, microsecond=0)
+    return midnight.astimezone(ZoneInfo("UTC")).replace(tzinfo=None), tz
+
+
+def _clock(at: datetime, tz: str) -> str:
+    from zoneinfo import ZoneInfo
+    if tz == "EVE":
+        return at.strftime("%H:%M")
+    return at.replace(tzinfo=ZoneInfo("UTC")).astimezone(ZoneInfo(tz)).strftime("%H:%M")
+
+
 def burnt(points: list, since: datetime) -> int:
     """Isotopes burnt since `since`: every drop between two notes, top-ups ignored."""
     edge = since.isoformat()
@@ -138,12 +171,14 @@ def status(db: Session, pilots: list[Pilot], now: datetime | None = None) -> dic
     rows = stacks(db, pilots)
     log = _log(db)
     reserves = [r for r in rows if r["aboard"] is None]
+    start, tz = day_start(db, now)
     out = []
     for p in pilots:
         known = bool(p.profile.ship_item_id)
         units = sum(r["units"] for r in rows if r["aboard"] == p.id) if known else None
         points = log.get(str(p.id), [])
         week, month = burnt(points, now - timedelta(days=7)), burnt(points, now - timedelta(days=30))
+        today = [{"at": _clock(at, tz), "units": u} for at, u in drops(points, start)]
         first = datetime.fromisoformat(points[0][0]) if points else None
         days_logged = max(1.0, min(30.0, (now - first).total_seconds() / 86400)) if first else 0.0
         per_day = month / days_logged if days_logged else 0.0
@@ -155,6 +190,7 @@ def status(db: Session, pilots: list[Pilot], now: datetime | None = None) -> dic
             "units": units, "low": units is not None and units < limit,
             "ly_loaded": units / loaded if units is not None and loaded else None,
             "ly_empty": units / empty if units is not None and empty else None,
+            "today": sum(d["units"] for d in today), "today_burns": today,
             "week": week, "month": month, "per_day": per_day, "logged": bool(points),
             "days_left": units / per_day if units and per_day > 0 else None,
             "spare": sum(r["units"] for r in spare),
@@ -162,7 +198,8 @@ def status(db: Session, pilots: list[Pilot], now: datetime | None = None) -> dic
     totals: dict[str, int] = {}
     for r in reserves:
         totals[r["isotope"]] = totals.get(r["isotope"], 0) + r["units"]
-    return {"pilots": out, "reserves": reserves, "totals": sorted(totals.items()), "low_under": limit}
+    return {"pilots": out, "reserves": reserves, "totals": sorted(totals.items()), "low_under": limit,
+            "clock": "EVE time" if tz == "EVE" else "your time"}
 
 
 def aboard(db: Session, pilots: list[Pilot]) -> dict[int, int | None]:

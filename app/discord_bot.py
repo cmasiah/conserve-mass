@@ -122,6 +122,7 @@ class ConserveMassBot(discord.Client):
     async def setup_hook(self) -> None:
         self.add_view(TicketOpenView())          # the support buttons keep working after a restart
         self.add_view(TicketCloseView())
+        self.add_view(AlertsView())              # the alerts channel's on/off buttons
         try:
             await self.tree.sync()
         except discord.HTTPException as e:
@@ -132,6 +133,9 @@ class ConserveMassBot(discord.Client):
         from app.services.hauling_v2 import status_board, tickets
         await status_board.sync(self)
         await tickets.ensure_board(self, TicketOpenView())
+        from app.services.hauling_v2 import customer_alerts, pricing_post
+        await customer_alerts.ensure_board(self, AlertsView())
+        await pricing_post.sync(self)
 
     def is_ready_for_dm(self) -> bool:
         return self.configured and self.is_ready()
@@ -263,6 +267,15 @@ class ConserveMassBot(discord.Client):
                 log.exception("/login failed")
                 await interaction.followup.send("Couldn't make a login button just now. The reason is in the app's log.", ephemeral=True)
 
+        @self.tree.command(name="alerts", description="Switch your delivery alerts on or off")
+        @ctx
+        @inst
+        async def alerts_cmd(interaction: discord.Interaction) -> None:
+            from app.services.hauling_v2 import customer_alerts
+            with session_scope() as db:
+                on = customer_alerts.is_on(db, interaction.user.id)
+            await interaction.response.send_message(customer_alerts.state_text(on), view=AlertsView(), ephemeral=True)
+
         @self.tree.command(name="ticket", description="Open a private support thread with Dispatch")
         @ctx
         @inst
@@ -379,6 +392,31 @@ class TicketOpenView(discord.ui.View):
     @discord.ui.button(label="Open a ticket", emoji="🎫", style=discord.ButtonStyle.primary, custom_id="cm:ticket:open")
     async def open_(self, interaction: discord.Interaction, _button: discord.ui.Button) -> None:
         await open_ticket(interaction)
+
+
+async def switch_alerts(interaction: discord.Interaction, on: bool) -> None:
+    """A customer's own on/off for delivery alerts, from the alerts channel or /alerts."""
+    from app.services.hauling_v2 import customer_alerts
+    with session_scope() as db:
+        customer_alerts.set_on(db, interaction.user.id, on, name=str(interaction.user))
+        db.commit()
+    await interaction.response.send_message(customer_alerts.state_text(on), ephemeral=True)
+    await customer_alerts.apply_role(interaction.client, interaction.user.id, on)
+
+
+class AlertsView(discord.ui.View):
+    """On and Off for delivery alerts. Persistent: no timeout, fixed ids, so the buttons in the
+    alerts channel keep working after a restart. Each answer is private to whoever pressed."""
+    def __init__(self) -> None:
+        super().__init__(timeout=None)
+
+    @discord.ui.button(label="Delivery alerts on", emoji="🔔", style=discord.ButtonStyle.success, custom_id="cm:alerts:delivery:on")
+    async def on_(self, interaction: discord.Interaction, _button: discord.ui.Button) -> None:
+        await switch_alerts(interaction, True)
+
+    @discord.ui.button(label="Off", emoji="🔕", style=discord.ButtonStyle.secondary, custom_id="cm:alerts:delivery:off")
+    async def off_(self, interaction: discord.Interaction, _button: discord.ui.Button) -> None:
+        await switch_alerts(interaction, False)
 
 
 class TicketCloseView(discord.ui.View):

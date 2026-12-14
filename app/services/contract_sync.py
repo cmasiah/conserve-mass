@@ -29,6 +29,7 @@ ALERT_STATUS_CHANGES = {
     "deleted": ("🗑️ Contract deleted by issuer", "deleted"),
     "rejected": ("↩️ Contract rejected", "rejected"),
 }
+DELIVERED = ("finished", "finished_contractor")     # a courier the corp carried, handed over
 AUTO_WORK_STATUS = {"in_progress": "accepted", "finished": "delivered",
                     "finished_contractor": "delivered", "finished_issuer": "delivered"}
 
@@ -199,6 +200,9 @@ def _queue_alerts(db: Session, r: ApplyResult) -> None:
             c.date_expired is None or c.date_expired > utcnow()):
         _alert(db, c, "new_contract", "🚚 New courier contract")
     for fld, _old, new in r.changes:
+        if fld == "status" and new in DELIVERED and c.job_id is None:
+            from app.services.hauling_v2 import customer_alerts
+            customer_alerts.courier_delivered(db, c)     # the customer's own "delivered" message
         if fld == "status" and new in ALERT_STATUS_CHANGES:
             title, kind = ALERT_STATUS_CHANGES[new]
             _alert(db, c, f"status_{kind}", title)

@@ -40,3 +40,4 @@
 .ore-hud .note-detail .note-body { justify-self: stretch; }
 .ore-hud .note-head { display: flex; gap: .6rem; align-items: baseline; }
 .ore-hud .note-body { white-space: pre-wrap; color: var(--bone); font-size: .9rem; }
+.ore-hud .own-row { margin: 0 0 .9rem; padding: .6rem .9rem; }

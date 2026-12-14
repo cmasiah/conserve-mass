@@ -59,4 +59,13 @@ async def after_login(discord_user_id: int, character_name: str, cherry: bool, b
             await step("cherry", bot.http.add_role(guild, discord_user_id, s.discord_cherry_role_id, reason=REASON))
         else:
             await step("cherry removed", bot.http.remove_role(guild, discord_user_id, s.discord_cherry_role_id, reason=REASON))
+    if s.discord_alerts_role_id:                          # delivery alerts: on unless they switched them off
+        from app.db import session_scope
+        from app.services.hauling_v2 import customer_alerts
+        with session_scope() as db:
+            alerts = pilot and customer_alerts.is_on(db, discord_user_id)
+        if alerts:
+            await step("alerts", bot.http.add_role(guild, discord_user_id, s.discord_alerts_role_id, reason=REASON))
+        else:
+            await step("alerts removed", bot.http.remove_role(guild, discord_user_id, s.discord_alerts_role_id, reason=GONE))
     return done

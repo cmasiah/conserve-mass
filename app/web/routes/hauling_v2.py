@@ -845,6 +845,16 @@ async def discord_unlink(request: Request, csrf: str = Form(""), discord_user_id
     return _setup("discord")
 
 
+def _post_pricing() -> None:
+    """Bring the bot's pricing post in line with what was just saved, without waiting on Discord."""
+    import asyncio
+
+    from app.services.hauling_v2 import pricing_post
+    task = asyncio.get_running_loop().create_task(pricing_post.sync())
+    _status_tasks.add(task)
+    task.add_done_callback(_status_tasks.discard)
+
+
 @router.post("/setup/pricing")
 async def pricing_save(request: Request, db: Session = Depends(get_db)):
     form = await request.form()
@@ -852,6 +862,7 @@ async def pricing_save(request: Request, db: Session = Depends(get_db)):
     if form.get("reset"):
         pricing.save_settings(db, pricing.DEFAULTS)
         db.commit()
+        _post_pricing()
         flash(request, "Pricing back to the agreed values")
         return _setup("pricing")
     s, bad = setup.apply_pricing(db, pricing.load_settings(db), form)
@@ -860,6 +871,7 @@ async def pricing_save(request: Request, db: Session = Depends(get_db)):
     if low is not None:
         fuel.set_low_under(db, low)
     db.commit()
+    _post_pricing()
     flash(request, ("Saved, except: " + ", ".join(bad)) if bad else "Pricing saved", "error" if bad else "ok")
     return _setup("pricing")
 

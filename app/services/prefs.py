@@ -168,6 +168,11 @@ def _flag(db: Session, key: str, default: bool) -> bool:
     return default if v is None else v == "1"
 
 
+def skip_own(db: Session) -> bool:
+    """Leave out contract news where the other side is one of your own linked characters."""
+    return _flag(db, "skip_own", True)
+
+
 def is_enabled(db: Session, kind: str) -> bool:
     if kind in ALWAYS_ON:
         return True
@@ -272,6 +277,7 @@ def save(db: Session, form: dict[str, str]) -> None:
     for f, key in (("awake_from", "awake_from"), ("awake_to", "awake_to")):
         if (form.get(f) or "").strip().isdigit():
             _set(db, key, str(max(0, min(23, int(form[f])))))
+    _set(db, "skip_own", "1" if form.get("skip_own") else "0")
     hours = (form.get("expiry_hours") or "").strip()
     if hours.isdigit():
         _set(db, "expiry_hours", str(max(1, min(720, int(hours)))))
@@ -291,6 +297,6 @@ def snapshot(db: Session) -> dict:
     return {"groups": groups,
             "rules": [(key, r.label, RULE_HELP.get(key) or ", ".join(sorted(r.groups)),
                        key in rules) for key, r in INDUSTRY_RULES.items()],
-            "keywords": keywords, "expiry_hours": expiry_hours(db),
+            "keywords": keywords, "expiry_hours": expiry_hours(db), "skip_own": skip_own(db),
             "reminder_tz": reminder_clock(db)[0], "awake_from": reminder_clock(db)[1],
             "awake_to": reminder_clock(db)[2]}
