@@ -212,7 +212,7 @@ def test_the_page_its_tabs_and_the_sidebar(client, center):  # noqa: F811
         assert f">{tab}</a>" in page
     assert "Pricing and how it works" in page and "How to make a contract" in page and "{collateral_free}" in page
     assert 'data-insert="{collateral_free}"' in page and "Type a name in braces" in page
-    assert 'href="/discord" class="nav-item active"' in page and "hs-bar" in page             # Services → Discord, the headset
+    assert 'href="/discord" class="nav-item active"' in page and "bt-eyes" in page            # Services → Discord, the little bot
     assert client.get("/hauling-v2/setup").status_code == 200
     for url in ("/discord/customers", "/discord/quotes", "/discord/notifications", "/discord/bot", "/discord/logs"):
         assert client.get(url).status_code == 200, url
