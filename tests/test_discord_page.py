@@ -135,7 +135,7 @@ def test_built_ins_post_themselves_and_follow_their_variables(world):
     assert _go(dp.refresh(bot)) == {}                                           # nothing changed: left alone
     _save_pricing(db, collateral_free=30e9)
     assert _go(dp.refresh(bot)) == {"Pricing and how it works": "Updated in Discord"}
-    assert "no fee up to **30b ISK**" in bot.messages[pricing.message_id][1]
+    assert "Collateral is free up to 30b" in bot.messages[pricing.message_id][1]
 
 
 def test_a_draft_stays_private_until_published(world, client):  # noqa: F811
@@ -240,22 +240,96 @@ def test_preview_and_a_new_message(client, center):  # noqa: F811
     assert db.get(DiscordPost, builtin.id) is not None                         # built-ins can't be deleted
 
 
-def test_the_contract_instructions_come_ready_to_post(center):  # noqa: F811
+def test_the_starters_come_short_with_the_long_wording_saved_as_a_template(center):  # noqa: F811
+    from app.models import DiscordTemplate
+    from app.services.hauling_v2 import pricing
     db, _ = center
-    posts = dp.ensure(db)
-    help_ = next(p for p in posts if p.name == "How to make a contract")
+    _save_pricing(db, courier_max_m3=340_000, courier_max_collateral=40e9, contract_expiration=14, contract_days=3)
+    posts = {p.slug or p.kind: p for p in dp.ensure(db)}
+    help_, qt = posts["contract_help"], posts["quote_terminal"]
     text, problems = dp.check(db, help_.kind, help_.body)
-    assert not problems and "## :package: Courier contracts" in text and "Days to complete   7" in text
-    assert "strictly at the sender's risk" in text and help_.message_id is None          # posts when you press Post
-
-
-def test_the_quote_terminal_follows_the_courier_limits_and_a_deleted_starter_stays_gone(center):  # noqa: F811
-    db, _ = center
-    _save_pricing(db, courier_max_m3=340_000, courier_max_collateral=40e9)
-    qt = next(p for p in dp.ensure(db) if p.name == "Quote terminal")
+    assert not problems and "Expiration   2 weeks, 3 days to complete" in text and help_.message_id is None
     text, problems = dp.check(db, qt.kind, qt.body)
-    assert not problems and qt.channel_id is None and len(text) < 2000
-    assert "one courier, up to 340,000 m³" in text and "*Collateral is at most 40b*" in text
+    assert not problems and qt.channel_id is None and "Courier, up to 340,000 m³" in text and len(text) < 600
+    for p in posts.values():                                   # every message keeps what it started as
+        names = [t.name for t in db.scalars(select(DiscordTemplate).where(DiscordTemplate.post_id == p.id))]
+        if p.kind != dp.STATUS:
+            assert names == ["Short (default)", "Original (long)"], p.name
+    old = db.scalar(select(DiscordTemplate).where(DiscordTemplate.post_id == qt.id, DiscordTemplate.name == "Original (long)"))
+    assert old.body.startswith("# :desktop: QUOTE TERMINAL")
+    qt.channel_id = 4321
+    db.commit()
+    assert "Get yours in <#4321>" in dp.render(db, posts[dp.PRICING].body)[0]          # {quote_channel}
     db.delete(qt)
     db.commit()
-    assert not [p for p in dp.ensure(db) if p.name == "Quote terminal"]
+    assert "quote_terminal" not in {p.slug for p in dp.ensure(db)}                      # deleted stays deleted
+    assert pricing.days_text(7) == "1 week"
+
+
+def test_templates_load_save_and_delete(world, client):  # noqa: F811
+    from app.models import DiscordTemplate
+    db, _bot = world
+    p = _post(db, dp.PRICING)
+    client.post(f"/discord/messages/{p.id}", data={**T, "action": "savetpl", "template_name": "Holiday", "body": "Closed {home}"})
+    db.expire_all()
+    t = db.scalar(select(DiscordTemplate).where(DiscordTemplate.post_id == p.id, DiscordTemplate.name == "Holiday"))
+    assert t.body == "Closed {home}" and _post(db, dp.PRICING).body == "Closed {home}"
+    long_ = db.scalar(select(DiscordTemplate).where(DiscordTemplate.post_id == p.id, DiscordTemplate.name == "Original (long)"))
+    client.post(f"/discord/messages/{p.id}", data={**T, "action": f"load:{long_.id}"})
+    db.expire_all()
+    p = _post(db, dp.PRICING)
+    assert p.body.startswith("# :moneybag: PRICING AND HOW IT WORKS") and p.live_body != p.body       # a draft until published
+    page = client.get(f"/discord?id={p.id}").text
+    assert "Original (long)" in page and "Short (default)" in page and 'value="savetpl"' in page
+    tid = t.id
+    client.post(f"/discord/messages/{p.id}", data={**T, "action": f"deltpl:{tid}"})
+    db.expire_all()
+    assert db.get(DiscordTemplate, tid) is None
+
+
+GUILD, ME, ROLE = 100, 200, 300
+VIEW, SEND, EMBED = dp.PERM["View Channel"], dp.PERM["Send Messages"], dp.PERM["Embed Links"]
+
+
+@pytest.mark.parametrize("roles,overwrites,missing", [
+    ({GUILD: VIEW | SEND, ROLE: EMBED}, [], []),                                                      # roles allow it all
+    ({GUILD: VIEW | SEND | EMBED}, [{"id": GUILD, "type": 0, "allow": 0, "deny": SEND}], ["Send Messages"]),   # @everyone denied here
+    ({GUILD: VIEW | SEND | EMBED}, [{"id": GUILD, "type": 0, "allow": 0, "deny": SEND},
+                                    {"id": ROLE, "type": 0, "allow": SEND, "deny": 0}], []),        # the bot's role allowed back
+    ({GUILD: VIEW | SEND | EMBED}, [{"id": GUILD, "type": 0, "allow": 0, "deny": VIEW}], ["View Channel"]),    # a private channel
+    ({GUILD: 0, ROLE: 1 << 3}, [{"id": GUILD, "type": 0, "allow": 0, "deny": VIEW | SEND}], []),      # Administrator
+    ({GUILD: VIEW | SEND}, [{"id": ME, "type": 1, "allow": EMBED, "deny": 0}], []),                   # the bot itself allowed
+])
+def test_the_bot_works_out_its_permissions_like_discord(roles, overwrites, missing):
+    have = dp.effective(roles, GUILD, [ROLE], ME, overwrites)
+    assert [n for n in dp.NEEDS[dp.STATUS] if have != -1 and not have & dp.PERM[n]] == missing
+
+
+def test_a_channel_check_turns_red_and_says_what_is_missing(monkeypatch):
+    s = get_settings()
+    monkeypatch.setattr(s, "discord_guild_id", GUILD)
+    dp._checks.clear()
+
+    class Http:
+        async def get_channel(self, cid):
+            if cid == 9:
+                raise discord.Forbidden(type("R", (), {"status": 403, "reason": "Forbidden"})(), {"code": 50001, "message": "Missing Access"})
+            return {"id": cid, "name": "pricing", "guild_id": GUILD,
+                    "permission_overwrites": [{"id": GUILD, "type": 0, "allow": 0, "deny": SEND}]}
+
+        async def get_member(self, g, uid):
+            return {"roles": [str(ROLE)]}
+
+        async def get_roles(self, g):
+            return [{"id": GUILD, "permissions": VIEW | SEND | EMBED}, {"id": ROLE, "permissions": 0}]
+
+    class Bot:
+        http, user = Http(), type("U", (), {"id": ME})()
+
+        def is_ready(self):
+            return True
+    bad = _go(dp.channel_check(5, dp.BASE_NEEDS, Bot()))
+    assert bad["state"] == "bad" and bad["text"] == "Missing: Send Messages" and bad["name"] == "pricing"
+    hidden = _go(dp.channel_check(9, dp.BASE_NEEDS, Bot()))
+    assert hidden["state"] == "bad" and "can't see this channel" in hidden["text"]
+    dp._checks.clear()

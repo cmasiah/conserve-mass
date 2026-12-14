@@ -120,6 +120,16 @@ def _channel(cid: int | None) -> str:
     return f"<#{cid}>" if cid else "(channel not set)"
 
 
+def _days(days: float) -> str:
+    from app.services.hauling_v2.pricing import days_text
+    return days_text(days)
+
+
+def _quote_channel(c: dict) -> str:
+    cid = c["db"].scalar(select(DiscordPost.channel_id).where(DiscordPost.slug == "quote_terminal"))
+    return _channel(cid)
+
+
 VARIABLES: dict[str, Var] = {
     # Pricing (Command Center → Setup → Pricing)
     "collateral_free": Var("Pricing", "Collateral with no fee", lambda c: isk(c["s"].collateral_free)),
@@ -133,6 +143,8 @@ VARIABLES: dict[str, Var] = {
     "local_rate": Var("Pricing", "Inside the home system: ISK per m³", lambda c: f"{c['s'].local_rate:g}"),
     "bulk_handling": Var("Pricing", "Bulk: handling on top of the loads", lambda c: pct(c["s"].bulk_handling)),
     "bulk_window": Var("Pricing", "Bulk: minutes contracts keep being combined", lambda c: str(c["gap"])),
+    "contract_expiration": Var("Pricing", "Contract expiration, as EVE names it", lambda c: _days(c["s"].contract_expiration)),
+    "contract_days": Var("Pricing", "Days to complete, a number", lambda c: str(int(round(c["s"].contract_days)))),
     "home": Var("Pricing", "Home system", lambda c: c["s"].home),
     "hubs": Var("Pricing", "Hub systems, in a line", lambda c: ", ".join(c["s"].hubs)),
     "hub_prices": Var("Pricing", "Cherry hub prices, one per line", lambda c: "\n".join(
@@ -147,6 +159,7 @@ VARIABLES: dict[str, Var] = {
     # Discord
     "corp_name": Var("Discord", "Your corporation's name", lambda c: c["home_corp"]),
     "freight_channel": Var("Discord", "A link to the freight channel", lambda c: _channel(c["cfg"].discord_freight_channel_id)),
+    "quote_channel": Var("Discord", "A link to where the Quote terminal message is", _quote_channel),
     "pricing_channel": Var("Discord", "A link to the pricing channel", lambda c: _channel(c["cfg"].discord_pricing_channel_id)),
     "support_channel": Var("Discord", "A link to the support channel", lambda c: _channel(c["cfg"].discord_support_channel_id)),
     "alerts_role": Var("Discord", "The alerts role, shown as a role (never pings)",
@@ -199,9 +212,55 @@ def check(db: Session, kind: str, body: str) -> tuple[str, list[str]]:
 
 # ------------------------------------------------------------------ the built-ins
 
-DEFAULTS = {
-    STATUS: ("Service status", "# {service_status}\n{service_message}\n\n{service_action}\n\n**🧭 Fountain**\n{fountain}"),
-    PRICING: ("Pricing and how it works", """# :moneybag: PRICING AND HOW IT WORKS
+# The wording each message starts with (short), and the earlier long wording, kept on every
+# message as a template you can load back. Status keeps one wording: it is mostly variables.
+STATUS_TEXT = "# {service_status}\n{service_message}\n\n{service_action}\n\n**🧭 Fountain**\n{fountain}"
+
+SHORT = {
+    PRICING: """## Pricing
+Quotes are live. They depend on the route, the load size, fuel and collateral. Get yours in {quote_channel}.
+
+- Small parcels up to {small_max_m3} m³: {small_price} flat
+- Couriers: up to {courier_max_m3} m³ and {courier_max_collateral} collateral
+- Collateral is free up to {collateral_free}, then {collateral_fee} on the rest
+- Bigger than that is bulk. Contracts you send within {bulk_window} minutes are combined into one job.
+- Cherry Defence members get fixed hub prices after `/login`""",
+    ALERTS: """**Delivery alerts**
+We DM you when your haul is delivered. It's on once you `/login`. Turn it off below or with `/alerts`.""",
+    TICKETS: """**Need help?** Press the button for a private thread with Dispatch.""",
+    "contract_help": """## Making the contract
+**Courier**
+```
+Type         Courier, Private
+To           Conserve Mass
+Reward       from your quote card
+Collateral   from your quote card
+Expiration   {contract_expiration}, {contract_days} days to complete
+```
+**Bulk**
+```
+Type         Item Exchange, Private
+To           Conserve Mass
+Price        0 ISK both ways
+```
+You pay the quote when we contract the cargo back to you.
+
+No reference code needed: we match contracts to your character, or your approved alt corp. Use the copy buttons on your quote card. A contract that doesn't match its quote may be rejected. We can't pick up or drop in systems under an incursion or a cyno jammer.
+
+**Collateral:** set it to what the cargo is worth. Once we accept, we cover the cargo up to that amount. Cargo with too little collateral moves at your own risk.""",
+    "quote_terminal": """## Getting a quote
+Replies are private. Only you see them.
+
+**1. Log in once:** `/login`
+**2. Courier, up to {courier_max_m3} m³:**
+`/freight pickup_system: C-N4OD destination: R3W-XU volume: 250k collateral: 3.5b`
+**3. Bigger loads:** `/freight_bulk` with a volume like `1.2m`, or a Janice link
+**Alt corp?** Log in with your main, then `/link alt_corporation: Exact Corp Name`. Once approved it gets your rates.
+
+Stuck? Open a ticket in {support_channel}.""",
+}
+LONG = {
+    PRICING: """# :moneybag: PRICING AND HOW IT WORKS
 Every quote is priced for **your** route and **your** load at the moment you ask. Run the command and you have the exact number.
 
 ## What moves the price
@@ -220,13 +279,15 @@ Small parcels have a simple flat price.
 ## Bulk: `/freight_bulk`
 - For loads over {courier_max_m3} m³, stockpiles and long item lists
 - Give a volume, or paste a **Janice** appraisal link for an item list
-- Several pickups? Just send the contracts. Everything you send within {bulk_window} minutes is combined into one job automatically on the backend."""),
-    ALERTS: ("Alerts buttons", "## 🔔 Alerts\n**📦 Delivery alerts:** a private message when we deliver your courier or bulk job.\n\n"
-                               "On by default once you've used `/login`. Switch them with the buttons below or with `/alerts`."),
-    TICKETS: ("Open a ticket", "## 🆘 SUPPORT\nQuestions about a load, a quote or a contract? Press **Open a ticket**. You get a private "
-                               "thread that only you and Dispatch can see.\n-# One open ticket per pilot. Pressing again takes you back to it."),
-}
-CONTRACT_HELP = """## :package: Courier contracts
+- Several pickups? Just send the contracts. Everything you send within {bulk_window} minutes is combined into one job automatically on the backend.""",
+    ALERTS: """## 🔔 Alerts
+**📦 Delivery alerts:** a private message when we deliver your courier or bulk job.
+
+On by default once you've used `/login`. Switch them with the buttons below or with `/alerts`.""",
+    TICKETS: """## 🆘 SUPPORT
+Questions about a load, a quote or a contract? Press **Open a ticket**. You get a private thread that only you and Dispatch can see.
+-# One open ticket per pilot. Pressing again takes you back to it.""",
+    "contract_help": """## :package: Courier contracts
 ```
 Contract type      Courier
 Availability       Private
@@ -256,8 +317,8 @@ You pay the quoted price when we contract the cargo back to you at the destinati
 ## :shield: Collateral and liability
 - Collateral must match the value of the cargo.
 - Conserve Mass is responsible for cargo up to the contracted collateral once the contract is accepted.
-- Under-collateralized or uninsured cargo moves strictly at the sender's risk."""
-QUOTE_TERMINAL = """# :desktop: QUOTE TERMINAL
+- Under-collateralized or uninsured cargo moves strictly at the sender's risk.""",
+    "quote_terminal": """# :desktop: QUOTE TERMINAL
 Type `/` and pick a command from **Conserve Mass Ops**.
 -# :lock: Every reply is private. Only you can see your quote.
 
@@ -302,12 +363,21 @@ Log in with your main first. Type the corporation's exact name. Once Dispatch ap
 - *A courier is at most {courier_max_m3} m³* → use `/freight_bulk`
 - *Collateral is at most {courier_max_collateral}* → split the load across contracts
 - *No cyno can be lit in …* → that system is jammed right now; pick another or try later
-- Anything else → press **Open a ticket** in #🆘┃support"""
-# Ready-made drafts of the owner's own text (they post when you press Post): the second
-# pricing-channel message, and the quote terminal's how-to (pick its channel on the page).
-STARTERS = (("How to make a contract", PRICING, CONTRACT_HELP), ("Quote terminal", None, QUOTE_TERMINAL))
-STARTERS_KEY = "discord:starters"         # names already added once, so a deleted one stays deleted
-_OLD_STARTER = "## 📝 HOW TO MAKE A CONTRACT\nPaste your contract instructions here, then press Publish."
+- Anything else → press **Open a ticket** in #🆘┃support""",
+}
+NAMES = {STATUS: "Service status", PRICING: "Pricing and how it works", ALERTS: "Alerts buttons", TICKETS: "Open a ticket"}
+# Ready-made drafts of your own text (they post when you press Post): (key, name, channel from).
+STARTERS = (("contract_help", "How to make a contract", PRICING), ("quote_terminal", "Quote terminal", None))
+STARTERS_KEY = "discord:starters"         # starters already added once, so a deleted one stays deleted
+
+
+def _templates(post: DiscordPost, key: str) -> list:
+    from app.models import DiscordTemplate
+    out = [DiscordTemplate(post_id=post.id, name="Short (default)", body=SHORT[key])] if key in SHORT else []
+    if key in LONG:
+        out.append(DiscordTemplate(post_id=post.id, name="Original (long)", body=LONG[key]))
+    return out
+
 
 
 def default_channel(kind: str) -> int | None:
@@ -322,35 +392,37 @@ def channel_of(p: DiscordPost) -> int | None:
 
 def ensure(db: Session) -> list[DiscordPost]:
     """The built-ins exist (once), carrying over the message each one already had in Discord
-    so nothing is posted twice; plus the starter drafts. Returns every post, in page order."""
-    have = {p.kind: p for p in db.scalars(select(DiscordPost).where(DiscordPost.kind.in_(BUILTINS)))}
-    added = False
+    so nothing is posted twice; plus the starter drafts, each added once, ever. New ones come
+    with their saved templates. Returns every post, in page order."""
+    have = {p.kind for p in db.scalars(select(DiscordPost).where(DiscordPost.kind.in_(BUILTINS)))}
+    made: list[tuple[DiscordPost, str]] = []
     for i, kind in enumerate(BUILTINS):
         if kind in have:
             continue
-        name, body = DEFAULTS[kind]
+        body = STATUS_TEXT if kind == STATUS else SHORT[kind]
         old = dict(jump._get_json(db, OLD_KEYS[kind], {}) or {}) if kind in OLD_KEYS else {}
-        db.add(DiscordPost(kind=kind, name=name, body=body, live_body=body, message_id=old.get("message_id"),
-                           posted_channel_id=default_channel(kind) if old.get("message_id") else None, position=i))
-        added = True
-
+        p = DiscordPost(kind=kind, name=NAMES[kind], body=body, live_body=body, message_id=old.get("message_id"),
+                        posted_channel_id=default_channel(kind) if old.get("message_id") else None, position=i)
+        db.add(p)
+        made.append((p, kind))
     given = list(jump._get_json(db, STARTERS_KEY, []) or [])
-    for j, (sname, skind, sbody) in enumerate(STARTERS):     # each starter once, ever
-        if sname in given:
+    for j, (key, name, channel_from) in enumerate(STARTERS):
+        if key in given:
             continue
-        if not db.scalar(select(DiscordPost.id).where(DiscordPost.kind == CUSTOM, DiscordPost.name == sname)):
-            db.add(DiscordPost(kind=CUSTOM, name=sname, body=sbody, position=10 + j,
-                               channel_id=default_channel(skind) if skind else None))
-        given.append(sname)
+        if not db.scalar(select(DiscordPost.id).where(DiscordPost.slug == key)):
+            p = DiscordPost(kind=CUSTOM, slug=key, name=name, body=SHORT[key], position=10 + j,
+                            channel_id=default_channel(channel_from) if channel_from else None)
+            db.add(p)
+            made.append((p, key))
+        given.append(key)
         jump._set_json(db, STARTERS_KEY, given)
-        added = True
-    for sname, _skind, sbody in STARTERS:                    # a placeholder draft nobody touched: fill it in
-        for p in db.scalars(select(DiscordPost).where(DiscordPost.kind == CUSTOM, DiscordPost.name == sname,
-                                                       DiscordPost.body == _OLD_STARTER)):
-            p.body, added = sbody, True
-    if added:
+    if made:
+        db.flush()
+        for p, key in made:
+            db.add_all(_templates(p, key))
         db.flush()
     return list(db.scalars(select(DiscordPost).order_by(DiscordPost.position, DiscordPost.id)))
+
 
 
 def builtin(db: Session, kind: str) -> DiscordPost:
@@ -536,3 +608,81 @@ def state_of(p: DiscordPost) -> tuple[str, str]:
     if p.message_id:
         return ("Live", "ok") if p.body == p.live_body else ("Unpublished changes", "warn")
     return ("Draft", "dim") if p.kind == CUSTOM else ("Waiting for the bot", "dim")
+
+
+# ------------------------------------------------------------------ can the bot post there?
+
+PERM = {"View Channel": 1 << 10, "Send Messages": 1 << 11, "Embed Links": 1 << 14,
+        "Create Private Threads": 1 << 36, "Send Messages in Threads": 1 << 38, "Manage Threads": 1 << 34}
+ADMIN = 1 << 3
+BASE_NEEDS = ("View Channel", "Send Messages")
+NEEDS = {STATUS: BASE_NEEDS + ("Embed Links",),
+         TICKETS: BASE_NEEDS + ("Create Private Threads", "Send Messages in Threads", "Manage Threads")}
+_checks: dict[int, tuple[float, dict]] = {}
+
+
+def needs_for(posts: list[DiscordPost], channel: int) -> tuple[str, ...]:
+    """What the bot must be allowed in this channel, for every message that posts there."""
+    out: list[str] = []
+    for p in posts:
+        if channel_of(p) == channel:
+            out += [n for n in NEEDS.get(p.kind, BASE_NEEDS) if n not in out]
+    return tuple(out) or BASE_NEEDS
+
+
+def effective(base_roles: dict[int, int], guild: int, my_roles: list[int], me: int, overwrites: list[dict]) -> int:
+    """The bot's permissions in a channel, the way Discord works them out: @everyone and its
+    roles, then the channel's overrides for @everyone, its roles, and itself."""
+    perms = base_roles.get(guild, 0)
+    for r in my_roles:
+        perms |= base_roles.get(r, 0)
+    if perms & ADMIN:
+        return -1
+    ow = {int(o["id"]): (int(o.get("allow", 0)), int(o.get("deny", 0)), int(o.get("type", 0))) for o in overwrites}
+    if guild in ow:
+        perms = (perms & ~ow[guild][1]) | ow[guild][0]
+    allow = deny = 0
+    for r in my_roles:
+        if r in ow:
+            allow |= ow[r][0]
+            deny |= ow[r][1]
+    perms = (perms & ~deny) | allow
+    if me in ow:
+        perms = (perms & ~ow[me][1]) | ow[me][0]
+    return perms
+
+
+async def channel_check(channel: int, needs: tuple[str, ...] = BASE_NEEDS, bot=None) -> dict:
+    """{"state": ok | bad | unknown, "text", "name"}: can the bot post in this channel? Kept
+    two minutes. Unknown when the bot is offline or no server is set."""
+    import time
+    hit = _checks.get(channel)
+    if hit and time.monotonic() - hit[0] < 120 and hit[1].get("needs") == needs:
+        return hit[1]
+    guild = get_settings().discord_guild_id
+    if bot is None:
+        from app.discord_bot import bot
+    if not guild or not bot.is_ready() or not getattr(bot, "user", None):
+        return {"state": "unknown", "text": "Can't check: the bot isn't connected", "name": None, "needs": needs}
+    try:
+        ch = await bot.http.get_channel(channel)
+        me = int(bot.user.id)
+        member = await bot.http.get_member(guild, me)
+        roles = {int(r["id"]): int(r.get("permissions", 0)) for r in await bot.http.get_roles(guild)}
+    except discord.NotFound:
+        out = {"state": "bad", "text": "No such channel: pick it again", "name": None, "needs": needs}
+    except discord.Forbidden:
+        out = {"state": "bad", "text": "The bot can't see this channel: give its role View Channel", "name": None, "needs": needs}
+    except discord.HTTPException as e:
+        return {"state": "unknown", "text": f"Can't check: {e}"[:120], "name": None, "needs": needs}
+    else:
+        if int(ch.get("guild_id") or guild) != int(guild):
+            out = {"state": "bad", "text": "That channel is in another server", "name": ch.get("name"), "needs": needs}
+        else:
+            have = effective(roles, int(guild), [int(r) for r in member.get("roles") or []], me,
+                             ch.get("permission_overwrites") or [])
+            missing = [n for n in needs if have != -1 and not have & PERM[n]]
+            out = {"state": "bad" if missing else "ok", "name": ch.get("name"), "needs": needs,
+                   "text": ("Missing: " + ", ".join(missing)) if missing else "The bot can post here"}
+    _checks[channel] = (time.monotonic(), out)
+    return out

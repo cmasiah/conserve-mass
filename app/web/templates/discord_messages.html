@@ -7,9 +7,10 @@
     <h2>Messages<span class="ore-tag">{{ posts | length }}</span></h2>
     <nav>
     {% for p in posts %}{% set st = state_of(p) %}
+      {% set chk = checks.get(channel_of(p)) %}
       <a class="dc-item{{ ' on' if picked and p.id == picked.id }}" href="/discord?id={{ p.id }}">
         <b>{{ p.name }}</b>
-        <span class="dc-meta">{{ chan(channel_of(p)) }}{% if p.kind != 'custom' %} · built-in{% endif %}</span>
+        <span class="dc-meta">{% if chk %}<i class="dc-dot dc-{{ chk.state }}" aria-label="{{ chk.text }}"></i>{% endif %}{{ chan(channel_of(p)) }}{% if p.kind != 'custom' %} · built-in{% endif %}</span>
         <i class="hv-pill dc-{{ st[1] }}">{{ st[0] }}</i>
       </a>
     {% endfor %}
@@ -48,6 +49,8 @@
         </label>
         <i class="hv-pill dc-{{ st[1] }}">{{ st[0] }}</i>
       </div>
+      {% set chk = checks.get(channel_of(picked)) %}
+      {% if chk %}<div class="dc-check dc-{{ chk.state }}"><i class="dc-dot dc-{{ chk.state }}"></i>{{ chk.text }}{% if chk.state == 'bad' %} · Server Settings → the channel → Permissions → the bot's role{% endif %}</div>{% endif %}
       {% if picked.error %}<div class="hv-err dc-error">{{ picked.error }}</div>{% endif %}
 
       <div class="dc-panes">
@@ -78,6 +81,20 @@
         {% if picked.kind == 'custom' %}<button type="submit" name="action" value="delete" class="ore-preset small dc-danger" data-ask="Delete this message{{ ' and take it down from Discord' if picked.message_id }}?">Delete</button>{% endif %}
         {% if picked.posted_at %}<span class="dim dc-when">Last posted {{ picked.posted_at.strftime('%Y-%m-%d %H:%M') }} EVE</span>{% endif %}
       </div>
+      <details class="ore-drawer dc-tpls" id="templates"{{ ' open' if templates and request.query_params.get('t') }}>
+        <summary>Templates<span class="ore-tag">{{ templates | length }}</span></summary>
+        <ul class="dc-tpl-list">
+          {% for t in templates %}
+          <li><b>{{ t.name }}</b><span class="dim">{{ t.created_at.strftime('%Y-%m-%d') }} · {{ t.body | length }} characters</span>
+            <button type="submit" name="action" value="load:{{ t.id }}" class="ore-preset small" data-ask="Replace the draft with “{{ t.name }}”? Nothing changes in Discord until you publish.">Load into draft</button>
+            <button type="submit" name="action" value="deltpl:{{ t.id }}" class="ore-preset small dc-danger" data-ask="Delete the template “{{ t.name }}”?">Delete</button></li>
+          {% else %}<li class="dim">No templates yet</li>{% endfor %}
+        </ul>
+        <div class="hv-row">
+          <label class="ore-f"><span>Save the draft as</span><input name="template_name" maxlength="80" autocomplete="off" placeholder="e.g. Holiday wording" data-nosave></label>
+          <button type="submit" name="action" value="savetpl" class="ore-preset small">Save template</button>
+        </div>
+      </details>
     </form>
   </section>
 

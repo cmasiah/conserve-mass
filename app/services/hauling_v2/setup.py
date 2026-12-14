@@ -43,6 +43,8 @@ PRICING_GROUPS = (
     )),
     ("Limits and places", (
         ("courier_max_m3", "Courier max m³", "m3", "A bigger courier is refused (it is a bulk job)."),
+        ("contract_expiration", "Contract expiration days", "num", "What the quote card tells customers to set: 7 = 1 week."),
+        ("contract_days", "Days to complete", "num", "The same card's days to complete."),
         ("upfront_tolerance", "Up-front tolerance %", "pct", "How far under the quote a trusted customer may pay before it is flagged."),
         ("home", "Home", "text", "Where the freighters live. Every trip is costed from here and back."),
         ("hubs", "Hubs", "hubs", "Systems a bulk job can deliver to, separated by commas."),

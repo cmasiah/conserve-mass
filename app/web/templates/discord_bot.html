@@ -19,5 +19,17 @@
     <button type="submit" class="ore-preset small" data-tip="Status card and every published message">Refresh Discord now</button>
   </form>
 </section>
+<section class="ore-panel" id="channels">
+  <h2>Channels<span class="ore-tag">{{ channels | length }}</span></h2>
+  {% if channels %}
+  <table class="ore-t sortable" data-sort-key="dc.channels">
+    <thead><tr><th data-sort="text">Channel</th><th data-sort="text">Messages</th><th data-sort="text">Can the bot post?</th></tr></thead>
+    <tbody>{% for c in channels %}
+      <tr><td>#{{ c.name }}</td><td>{{ c.posts | join(', ') }}</td>
+        <td><i class="hv-pill dc-{{ {'ok': 'ok', 'bad': 'bad'}.get(c.check.state, 'dim') }}">{{ {'ok': 'OK', 'bad': 'NO'}.get(c.check.state, '?') }}</i> {{ c.check.text }}</td></tr>{% endfor %}</tbody>
+  </table>
+  {% else %}<span class="ore-empty">No message has a channel yet</span>{% endif %}
+</section>
 {% include "partials/dc_janice.html" %}
+<script src="/static/tables.js?v={{ ASSET_V }}"></script>
 {% endblock %}

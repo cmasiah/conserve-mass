@@ -180,6 +180,7 @@ class DiscordPost(Base):
 
     id: Mapped[int] = mapped_column(Integer, primary_key=True)
     kind: Mapped[str] = mapped_column(String(16), default="custom", index=True)
+    slug: Mapped[str | None] = mapped_column(String(32), index=True)    # a starter's fixed key (quote_terminal, ...)
     name: Mapped[str] = mapped_column(String(80))
     channel_id: Mapped[int | None] = mapped_column(BigInteger)
     body: Mapped[str] = mapped_column(Text, default="")
@@ -191,3 +192,16 @@ class DiscordPost(Base):
     error: Mapped[str | None] = mapped_column(Text)
     position: Mapped[int] = mapped_column(Integer, default=0)
     updated_at: Mapped[datetime] = mapped_column(UTCDateTime, default=utcnow, onupdate=utcnow)
+
+
+
+class DiscordTemplate(Base):
+    """A saved wording for one channel message, to load back into its draft later."""
+
+    __tablename__ = "discord_templates"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    post_id: Mapped[int] = mapped_column(ForeignKey("discord_posts.id", ondelete="CASCADE"), index=True)
+    name: Mapped[str] = mapped_column(String(80))
+    body: Mapped[str] = mapped_column(Text, default="")
+    created_at: Mapped[datetime] = mapped_column(UTCDateTime, default=utcnow)

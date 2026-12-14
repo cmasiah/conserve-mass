@@ -389,6 +389,15 @@ class TicketOpenView(discord.ui.View):
         await open_ticket(interaction)
 
 
+def contract_terms() -> tuple[str, str]:
+    """("1 week", "7 days"): the contract window the quote card asks for, from Hauling Setup."""
+    from app.services.hauling_v2 import pricing
+    with session_scope() as db:
+        s = pricing.load_settings(db)
+    d = int(round(s.contract_days))
+    return pricing.days_text(s.contract_expiration), f"{d} day{'s' if d != 1 else ''}"
+
+
 async def bot_posts(client=None) -> dict[str, str]:
     """Bring every message the bot keeps in a channel up to date, each on its own so one channel
     failing never stops the others. {what: "posted" | "edited" | "" (nothing to do) | error}.
@@ -487,7 +496,8 @@ def quote_embed(ans, thumbnail: bool = False) -> discord.Embed:
     row("Route", f"{ans.route.frm} → {ans.route.to}", second=("Volume", f"{ans.m3:,.0f} m³"))
     rate = f"{q.price / ans.m3:,.2f} ISK/m³" if ans.m3 else "—"
     if courier:
-        row("Expiration", "1 week", second=("Days to complete", "7 days"))
+        exp, days = contract_terms()
+        row("Expiration", exp, second=("Days to complete", days))
         row("Courier to", COURIER_TO, box=True)
         row("Collateral", f"{ans.collateral:,.0f}", box=True)
         row("Rate", rate)

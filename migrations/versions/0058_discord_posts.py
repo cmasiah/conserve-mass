@@ -1,4 +1,5 @@
-"""The messages the bot keeps in Discord channels, written and edited on the Discord page.
+"""The messages the bot keeps in Discord channels, written and edited on the Discord page,
+and saved wordings to load back into one.
 
 Revision ID: 0058_discord_posts
 Revises: 0057_customer_alerts
@@ -19,6 +20,7 @@ def upgrade() -> None:
         "discord_posts",
         sa.Column("id", sa.Integer(), primary_key=True),
         sa.Column("kind", sa.String(16), nullable=False, server_default="custom", index=True),
+        sa.Column("slug", sa.String(32), index=True),
         sa.Column("name", sa.String(80), nullable=False),
         sa.Column("channel_id", sa.BigInteger()),
         sa.Column("body", sa.Text(), nullable=False, server_default=""),
@@ -31,7 +33,16 @@ def upgrade() -> None:
         sa.Column("position", sa.Integer(), nullable=False, server_default="0"),
         sa.Column("updated_at", sa.DateTime(), nullable=False),
     )
+    op.create_table(
+        "discord_templates",
+        sa.Column("id", sa.Integer(), primary_key=True),
+        sa.Column("post_id", sa.Integer(), sa.ForeignKey("discord_posts.id", ondelete="CASCADE"), nullable=False, index=True),
+        sa.Column("name", sa.String(80), nullable=False),
+        sa.Column("body", sa.Text(), nullable=False, server_default=""),
+        sa.Column("created_at", sa.DateTime(), nullable=False),
+    )
 
 
 def downgrade() -> None:
+    op.drop_table("discord_templates")
     op.drop_table("discord_posts")

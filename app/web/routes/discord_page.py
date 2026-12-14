@@ -11,7 +11,7 @@ from starlette.concurrency import run_in_threadpool
 
 from app.config import get_settings
 from app.db import get_db
-from app.models import DiscordPost, HaulCustomerDM, Notification
+from app.models import DiscordPost, DiscordTemplate, HaulCustomerDM, Notification
 from app.security import require_csrf, require_user
 from app.services import discord_posts as dp
 from app.services import prefs
@@ -30,7 +30,13 @@ async def messages(request: Request, id: int = 0, db: Session = Depends(get_db))
     picked = next((p for p in posts if p.id == id), posts[0] if posts else None)
     text, problems = dp.check(db, picked.kind, picked.body) if picked else ("", [])
     names = {c["id"]: c["name"] for c in srv["channels"]}
+    templates = list(db.scalars(select(DiscordTemplate).where(DiscordTemplate.post_id == picked.id)
+                                .order_by(DiscordTemplate.id))) if picked else []
+    checks = {}
+    for cid in {dp.channel_of(p) for p in posts if dp.channel_of(p)}:
+        checks[cid] = await dp.channel_check(cid, dp.needs_for(posts, cid))
     return render(request, "discord_messages.html", dc_page="messages", posts=posts, picked=picked, preview=text,
+                  templates=templates, checks=checks,
                   problems=problems, variables=dp.reference(db), channels=srv["channels"], channel_names=names,
                   roles=srv["roles"], channel_of=dp.channel_of, state_of=dp.state_of, builtins=dp.BUILTINS,
                   default_channel=dp.default_channel, limit=dp.LIMIT.get(picked.kind, dp.MAX) if picked else dp.MAX)
@@ -73,6 +79,26 @@ async def save_message(pid: int, request: Request, db: Session = Depends(get_db)
     if p is None:
         return RedirectResponse("/discord", status_code=303)
     back = RedirectResponse(f"/discord?id={pid}", status_code=303)
+    if action.startswith(("load:", "deltpl:")):
+        t = db.get(DiscordTemplate, int(action.split(":")[1]) if action.split(":")[1].isdigit() else 0)
+        if t is None or t.post_id != pid:
+            return back
+        if action.startswith("load:"):
+            p.body = t.body
+            flash(request, f"Loaded “{t.name}” into the draft · publish to use it")
+        else:
+            db.delete(t)
+            flash(request, f"Template “{t.name}” deleted")
+        db.commit()
+        return back
+    if action == "savetpl":
+        if "body" in form:
+            p.body = str(form.get("body") or "").replace("\r\n", "\n")
+        name = (str(form.get("template_name") or "").strip() or "Saved " + dp.utcnow().strftime("%Y-%m-%d %H:%M"))[:80]
+        db.add(DiscordTemplate(post_id=pid, name=name, body=p.body))
+        db.commit()
+        flash(request, f"Saved as template “{name}”")
+        return back
     if action == "revert":
         p.body = p.live_body or p.body
         db.commit()
@@ -150,11 +176,20 @@ async def notifications_save(request: Request, db: Session = Depends(get_db)):
 # ------------------------------------------------------------------ Bot
 
 @router.get("/bot")
-def bot_page(request: Request, db: Session = Depends(get_db)):
+async def bot_page(request: Request, db: Session = Depends(get_db)):
     from app.services.hauling_v2 import setup
     from app.web.routes.hauling_v2 import _bot_ctx, _janice_ctx
+    posts = dp.ensure(db)
+    db.commit()
+    srv = await dp.server()
+    names = {c["id"]: c["name"] for c in srv["channels"]}
+    channels = []
+    for cid in sorted({dp.channel_of(p) for p in posts if dp.channel_of(p)}):
+        chk = await dp.channel_check(cid, dp.needs_for(posts, cid))
+        channels.append({"id": cid, "name": names.get(cid) or chk.get("name") or str(cid), "check": chk,
+                         "posts": [p.name for p in posts if dp.channel_of(p) == cid]})
     return render(request, "discord_bot.html", dc_page="bot", lists=setup.lists(db), bot=_bot_ctx(),
-                  janice=_janice_ctx(db))
+                  janice=_janice_ctx(db), channels=channels)
 
 
 @router.post("/bot/posts")

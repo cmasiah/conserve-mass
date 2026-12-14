@@ -76,3 +76,13 @@
 .ore-hud .dc-var-help { color: var(--bone); font-size: .8rem; }
 .ore-hud .dc-var-now { color: var(--steel); font-size: .74rem; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .ore-hud .nt-top { justify-content: flex-end; margin-bottom: .4rem; }
+
+.ore-hud .dc-tpls { margin-top: .8rem; }
+.ore-hud .dc-tpl-list { margin: .4rem 0 .6rem; padding: 0; list-style: none; }
+.ore-hud .dc-tpl-list li { display: flex; align-items: center; gap: .6rem; padding: .35rem 0; border-bottom: 1px solid rgba(255, 255, 255, .05); }
+.ore-hud .dc-tpl-list li b { min-width: 10rem; }
+.ore-hud .dc-tpl-list li .dim { margin-right: auto; font-size: .8rem; }
+.ore-hud .dc-dot { display: inline-block; width: .5rem; height: .5rem; margin-right: .35rem; border-radius: 50%; background: var(--steel); vertical-align: middle; }
+.ore-hud .dc-dot.dc-ok { background: var(--green); } .ore-hud .dc-dot.dc-bad { background: var(--red); box-shadow: 0 0 6px rgba(239, 68, 68, .7); }
+.ore-hud .dc-check { margin: .4rem 0 0; font-size: .84rem; color: var(--steel); }
+.ore-hud .dc-check.dc-ok { color: var(--green); } .ore-hud .dc-check.dc-bad { color: var(--red); }
