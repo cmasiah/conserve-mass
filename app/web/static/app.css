@@ -855,3 +855,11 @@ html body main > .ore-hud { background: color-mix(in srgb, var(--canvas) 80%, tr
 .leave-dlg .leave-acts { display: flex; gap: 8px; justify-content: flex-end; margin-top: 6px; }
 .leave-dlg button { padding: 4px 12px; font-weight: 700; border-radius: 2px; border: 1px solid rgba(232, 160, 60, .6); background: none; color: #ffe2b0; cursor: pointer; }
 .leave-dlg button.ud-btn { background: #e8a03c; color: #1a1206; border-color: #e8a03c; }
+
+/* Discord: a headset, its equalizer bouncing and the mic light breathing */
+.nav-ico .hs-bar { transform-box: fill-box; transform-origin: center; animation: hs-eq 1.3s ease-in-out infinite; }
+.nav-ico .hs-b2 { animation-delay: .22s; } .nav-ico .hs-b3 { animation-delay: .44s; }
+.nav-ico .hs-led { animation: hs-led 2.6s ease-in-out infinite; }
+@keyframes hs-eq { 0%, 100% { transform: scaleY(.4); } 50% { transform: scaleY(1); } }
+@keyframes hs-led { 0%, 60%, 100% { opacity: .35; } 75% { opacity: 1; } }
+@media (prefers-reduced-motion: reduce) { .nav-ico [class*="hs-"] { animation: none !important; } }

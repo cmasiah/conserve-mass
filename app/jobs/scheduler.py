@@ -111,7 +111,7 @@ def start() -> None:
     from app.services import jump as jump_svc
     scheduler.add_job(_guarded(jump_svc.refresh_incursions), _every(minutes=30), id="incursions",
                       next_run_time=datetime.now() + timedelta(minutes=1))
-    from app.services.hauling_v2 import linking, status_board
+    from app.services.hauling_v2 import linking
     scheduler.add_job(_guarded(linking.refresh_affiliations), _every(hours=3), id="hv2_affiliations",
                       next_run_time=datetime.now() + timedelta(minutes=7))
 

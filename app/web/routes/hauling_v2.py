@@ -406,6 +406,11 @@ def _credit_summary(db: Session) -> list[dict]:
 
 
 @router.get("/win-loss")
+def winloss_moved(days: int = 30) -> RedirectResponse:
+    """Win / Loss moved to the Discord page."""
+    return RedirectResponse(f"/discord/quotes?days={int(days or 30)}", status_code=303)
+
+
 def winloss_page(request: Request, days: int = 30, db: Session = Depends(get_db)):
     """What became of the Discord quotes: won within a week, lost, or still deciding; by customer
     (with block, randomize and discount on each row) and by route."""
@@ -415,11 +420,11 @@ def winloss_page(request: Request, days: int = 30, db: Session = Depends(get_db)
     people = qi.by_customer(db, found)
     return render(request, "hauling_v2_winloss.html", found=found, people=people, routes=qi.by_route(found),
                   totals=qi.totals(found, people), days=days, periods=ledger.PERIODS, win_days=qi.WIN_DAYS,
-                  flag_at=qi.FLAG_DECIDED, pct=_pct, rate=lambda r: "—" if r is None else f"{r * 100:.0f}%", page="winloss")
+                  flag_at=qi.FLAG_DECIDED, pct=_pct, rate=lambda r: "—" if r is None else f"{r * 100:.0f}%", dc_page="quotes")
 
 
 def _winloss(days) -> RedirectResponse:
-    return RedirectResponse(f"/hauling-v2/win-loss?days={int(days or 30)}#people", status_code=303)
+    return RedirectResponse(f"/discord/quotes?days={int(days or 30)}#people", status_code=303)
 
 
 @router.post("/win-loss/block")
@@ -639,7 +644,16 @@ def _fountain(db: Session) -> list[str]:
     return freight.fountain_names(db, limit=500)
 
 
+# Customers and everything Discord live on the Discord page now; their forms still post here.
+_DISCORD_PAGE = {"customers": "/discord/customers#customers", "discord": "/discord/customers#accounts",
+                 "bot": "/discord/bot", "status": "/discord/bot#status", "janice": "/discord/bot#janice"}
+
+
 def _setup(anchor: str = "") -> RedirectResponse:
+    if anchor in _DISCORD_PAGE:
+        return RedirectResponse(_DISCORD_PAGE[anchor], status_code=303)
+    if anchor.startswith("g") and anchor[1:].isdigit():         # a customer row
+        return RedirectResponse(f"/discord/customers#{anchor}", status_code=303)
     return RedirectResponse("/hauling-v2/setup" + (f"#{anchor}" if anchor else ""), status_code=303)
 
 
@@ -720,28 +734,18 @@ def login_switch(request: Request, csrf: str = Form(""), on: int = Form(0), db: 
 
 
 def _bot_ctx() -> dict:
-    """What the Discord tab shows about the bot itself: which .env settings are filled in
-    (never their values) and the limits it keeps on its own DMs."""
+    """What the Discord page's Bot tab shows: which .env settings are filled in (never their
+    values) and the limits the bot keeps on its DMs."""
     s = get_settings()
     wired = (("TOKEN", bool(s.discord_bot_token)), ("OWNER", bool(s.discord_owner_user_id)), ("SERVER", bool(s.discord_guild_id)),
              ("PILOT ROLE", bool(s.discord_pilot_role_id)), ("CHERRY ROLE", bool(s.discord_cherry_role_id)),
-             ("STATUS CHANNEL", bool(s.discord_status_channel_id)), ("STATUS SIGN", bool(s.discord_status_sign_id)),
-             ("INCURSION SIGN", bool(s.discord_incursion_sign_id)), ("SUPPORT CHANNEL", bool(s.discord_support_channel_id)),
-             ("DISPATCH ROLE", bool(s.discord_dispatch_role_id)), ("PUBLIC QUOTES", bool(s.discord_freight_public)),
-             ("FREIGHT CHANNEL", bool(s.discord_freight_channel_id)), ("ALERTS ROLE", bool(s.discord_alerts_role_id)),
-             ("PRICING CHANNEL", bool(s.discord_pricing_channel_id)))
-    from app.db import session_scope
-    from app.services import jump
-    from app.services.hauling_v2 import customer_alerts, pricing_post
-    posts = []
-    with session_scope() as db:
-        for label, on, key in (("Alerts buttons", s.discord_freight_channel_id, customer_alerts.BOARD_KEY),
-                               ("Pricing post", s.discord_pricing_channel_id, pricing_post.POST_KEY)):
-            if on:
-                st = jump._get_json(db, key, {}) or {}
-                posts.append((label, st.get("error") or ("Posted" if st.get("message_id") else "Waiting for the bot"),
-                              bool(st.get("error"))))
-    return {"wired": wired, "posts": posts, "dms": s.discord_max_messages_per_hour, "digest": s.digest_threshold, "mute": s.spam_contracts_per_hour}
+             ("ALERTS ROLE", bool(s.discord_alerts_role_id)), ("DISPATCH ROLE", bool(s.discord_dispatch_role_id)),
+             ("STATUS CHANNEL", bool(s.discord_status_channel_id)), ("FREIGHT CHANNEL", bool(s.discord_freight_channel_id)),
+             ("PRICING CHANNEL", bool(s.discord_pricing_channel_id)), ("SUPPORT CHANNEL", bool(s.discord_support_channel_id)),
+             ("STATUS SIGN", bool(s.discord_status_sign_id)), ("INCURSION SIGN", bool(s.discord_incursion_sign_id)),
+             ("PUBLIC QUOTES", bool(s.discord_freight_public)))
+    return {"wired": wired, "dms": s.discord_max_messages_per_hour, "customer_dms": s.discord_customer_dms_per_hour,
+            "digest": s.digest_threshold, "mute": s.spam_contracts_per_hour}
 
 
 def _janice_ctx(db: Session) -> dict:
@@ -766,10 +770,10 @@ def janice_key_save(request: Request, csrf: str = Form(""), key: str = Form(""),
         prices_svc.set_janice_key(db, key)
         flash(request, "Janice key saved; prices refresh from Janice.")
     else:
-        return _setup("discord")
+        return _setup("janice")
     db.query(MarketPrice).update({MarketPrice.updated_at: _dt(2000, 1, 1, tzinfo=_tz.utc)})  # stale: re-priced on next use
     db.commit()
-    return _setup("discord")
+    return _setup("janice")
 
 
 _status_tasks: set = set()
@@ -791,7 +795,7 @@ async def orders_switch(request: Request, csrf: str = Form(""), state: str = For
     task.add_done_callback(_status_tasks.discard)
     flash(request, {"open": "Orders are open.", "slow": "Orders are open, marked slow.",
                     "paused": "Orders are paused: nobody but you is quoted."}[new["state"]])
-    return _setup("discord")
+    return _setup("status")
 
 
 @router.post("/setup/alt/{rid}")
@@ -842,7 +846,7 @@ def discord_markup(request: Request, csrf: str = Form(""), discord_user_id: str 
     return _setup("discord")
 
 
-@router.post("/setup/discord/posts")
+@router.post("/setup/discord/posts", include_in_schema=False)
 async def discord_posts(request: Request, csrf: str = Form("")):
     """Post or refresh the bot's channel messages now and say what happened to each."""
     from app.discord_bot import bot_posts
@@ -881,8 +885,8 @@ def _post_pricing() -> None:
     """Bring the bot's pricing post in line with what was just saved, without waiting on Discord."""
     import asyncio
 
-    from app.services.hauling_v2 import pricing_post
-    task = asyncio.get_running_loop().create_task(pricing_post.sync())
+    from app.services import discord_posts
+    task = asyncio.get_running_loop().create_task(discord_posts.refresh())
     _status_tasks.add(task)
     task.add_done_callback(_status_tasks.discard)
 

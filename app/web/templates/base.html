@@ -31,6 +31,7 @@
   'notifications': '<g class="bl-swing"><path d="M6 16V11a6 6 0 0112 0v5l2 2H4z"/></g><path class="bl-clap" d="M10 20a2 2 0 004 0"/><path class="hx-dim bl-wave" d="M2.8 8.5c-.6 1.4-.6 2.8 0 4.2M21.2 8.5c.6 1.4.6 2.8 0 4.2"/>',
   'system': '<rect x="5" y="5" width="14" height="14" rx="2"/><rect x="9" y="9" width="6" height="6"/><path d="M9 2v3M15 2v3M9 19v3M15 19v3M2 9h3M2 15h3M19 9h3M19 15h3"/>',
   'logs': '<path d="M4 6h16M4 10h16M4 14h10M4 18h7"/>',
+  'discord': '<path d="M4.6 13.6v-1.9a7.4 7.4 0 0114.8 0v1.9"/><rect x="3" y="13" width="3.7" height="5.8" rx="1.3"/><rect x="17.3" y="13" width="3.7" height="5.8" rx="1.3"/><path d="M19.15 18.8v.5a2.5 2.5 0 01-2.5 2.5h-2.9"/><circle class="hs-led" cx="12.9" cy="21.8" r="1" fill="currentColor"/><path class="hs-bar hs-b1" d="M10 13.2v2.6"/><path class="hs-bar hs-b2" d="M12 12.2v4.6"/><path class="hs-bar hs-b3" d="M14 13.2v2.6"/>',
   'services': '<path d="M3 20.5h18"/><g class="sv-bell"><path d="M5.2 17.8a6.8 6.8 0 0 1 13.6 0z"/><path d="M12 11V9.6M10.7 9.6h2.6"/></g><g class="sv-hand"><path d="M10.6 2.2h2.8v3.3a1.4 1.4 0 0 1-2.8 0z"/></g><path class="sv-wave sv-wl" d="M3.6 9.2c-1 1.7-1 3.5 0 5.2"/><path class="sv-wave sv-wr" d="M20.4 9.2c1 1.7 1 3.5 0 5.2"/>',
   'hauling': '<path d="M3 7h11v9H3z"/><path d="M14 10h4l3 3v3h-7"/><circle cx="7" cy="17.5" r="1.8"/><circle cx="17" cy="17.5" r="1.8"/>',
   'industry': '<path d="M3 20V10l5 3V10l5 3V6l8 4v10z"/><path d="M7 17h2M12 17h2M17 17h2"/>',
@@ -72,13 +73,14 @@
   <nav id="side-nav">
     {{ item('/', 'Home', 'home', p == '/') }}
 
-    {% set in_hauling = p.startswith('/hauling') or p.startswith('/contracts') or p.startswith('/jump') or p.startswith('/cherry') %}
+    {% set in_hauling = p.startswith('/hauling') or p.startswith('/contracts') or p.startswith('/jump') or p.startswith('/cherry') or (p.startswith('/discord') and not p.startswith('/discord/notifications')) %}
     {% call section('hauling', 'Services', 'services', in_hauling, contracts_waiting()) %}
       {{ item('/hauling-v2', 'Command Center', 'deck', p.startswith('/hauling-v2')) }}
       {% set waiting = contracts_waiting() %}
       {{ item('/contracts', 'Contracts', 'contracts', p.startswith('/contracts'),
               '<span class="nav-count" data-waiting data-tip="Waiting on you"' ~ ('' if waiting else ' hidden') ~ '>' ~ waiting ~ '</span>') }}
       {{ item('/jump', 'Jump Planner', 'jump', p.startswith('/jump')) }}
+      {{ item('/discord', 'Discord', 'discord', p.startswith('/discord') and not p.startswith('/discord/notifications')) }}
       {% set orq = orchard_pending() %}{{ item('/cherry', 'Cherry Orchard', 'cherry', p.startswith('/cherry'), '<span class="nav-count" data-tip="Blueprint requests waiting">' ~ orq ~ '</span>' if orq else '') }}
     {% endcall %}
 
@@ -102,9 +104,9 @@
 
     {# named nav_update so it can't shadow page variables such as `upd` on the System page #}
     {% set nav_update = version_info().update_available %}
-    {% call section('admin', 'Admin', 'admin', p.startswith('/characters') or p.startswith('/settings') or p.startswith('/system') or p.startswith('/logs'), upd=nav_update) %}
+    {% call section('admin', 'Admin', 'admin', p.startswith('/characters') or p.startswith('/settings') or p.startswith('/discord/notifications') or p.startswith('/system') or p.startswith('/logs'), upd=nav_update) %}
       {{ item('/characters', 'Characters', 'characters', p.startswith('/characters')) }}
-      {{ item('/settings/notifications', 'Notifications', 'notifications', p.startswith('/settings')) }}
+      {{ item('/discord/notifications', 'Notifications', 'notifications', p.startswith('/settings') or p.startswith('/discord/notifications')) }}
       {{ item('/system', 'System', 'system', p.startswith('/system'),
               ' <span class="nav-badge" data-upd-badge>update</span>' if nav_update else ' <span class="nav-badge" data-upd-badge hidden>update</span>') }}
       {{ item('/logs', 'Logs', 'logs', p.startswith('/logs')) }}

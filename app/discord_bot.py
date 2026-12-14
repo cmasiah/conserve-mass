@@ -393,18 +393,20 @@ async def bot_posts(client=None) -> dict[str, str]:
     """Bring every message the bot keeps in a channel up to date, each on its own so one channel
     failing never stops the others. {what: "posted" | "edited" | "" (nothing to do) | error}.
     Run at start-up, every 5 minutes, and from Setup → Discord's Post now."""
-    from app.services.hauling_v2 import customer_alerts, pricing_post, status_board, tickets
+    from app.services import discord_posts
+    from app.services.hauling_v2 import status_board
     client = client or bot
     if not client.is_ready():
         return {"Bot": "not connected to Discord yet"}
-    steps = {"Status": lambda: status_board.sync(client), "Tickets": lambda: tickets.ensure_board(client, TicketOpenView()),
-             "Alerts buttons": lambda: customer_alerts.ensure_board(client, AlertsView()),
-             "Pricing post": lambda: pricing_post.sync(client)}
+    steps = {"Status": lambda: status_board.sync(client), "Messages": lambda: discord_posts.refresh(client)}
     out = {}
     for name, step in steps.items():
         try:
             r = await step()
-            out[name] = ", ".join(r) if isinstance(r, list) else (r or "")
+            if isinstance(r, dict):
+                out.update(r)
+            else:
+                out[name] = ", ".join(r) if isinstance(r, list) else (r or "")
         except Exception as e:  # noqa: BLE001
             log.exception("Discord post failed: %s", name)
             out[name] = f"failed: {type(e).__name__}: {e}"[:200]

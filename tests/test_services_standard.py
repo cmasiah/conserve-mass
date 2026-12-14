@@ -14,14 +14,19 @@ APP = Path("app/web")
 PAGES = ["hauling_v2.html", "hauling_v2_job.html", "hauling_v2_ledger.html", "hauling_v2_setup.html",
          "hauling_v2_winloss.html", "contracts.html", "jump.html",
          # Industry pages on the same base (Slots keeps its own filters and hovers on top)
-         "industry_jobs.html", "market.html", "wallet.html", "industry_slots.html"]
+         "industry_jobs.html", "market.html", "wallet.html", "industry_slots.html",
+         # The Discord page and its tabs
+         "discord_base.html", "discord_messages.html", "discord_customers.html", "discord_bot.html", "discord_logs.html"]
 PARTS = ["contract_window.html", "partials/bulk_pop.html"] + \
-    sorted(str(p.relative_to(APP / "templates")) for p in (APP / "templates" / "partials").glob("hv2_*.html"))
+    sorted(str(p.relative_to(APP / "templates")) for p in (APP / "templates" / "partials").glob("hv2_*.html")) + \
+    sorted(str(p.relative_to(APP / "templates")) for p in (APP / "templates" / "partials").glob("dc_*.html"))
 
 
 def test_services_pages_share_the_ore_base_and_nothing_older():
     for name in PAGES:
         src = (APP / "templates" / name).read_text()
+        if '{% extends "discord_base.html" %}' in src:          # the Discord frame loads the base
+            src = (APP / "templates" / "discord_base.html").read_text()
         assert 'class="ore-hud' in src and "/static/css/ore.css" in src, name
         assert "invention-ore.css" not in src and "hauls.css" not in src and "market.css" not in src, name
         if name != "industry_slots.html":

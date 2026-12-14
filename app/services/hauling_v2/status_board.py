@@ -95,25 +95,12 @@ def _logo(db: Session) -> str | None:
 
 def card(db: Session) -> dict:
     """The status message as plain data (its hash decides whether to edit): {"head", "body",
-    "color", "fields": [(name, value)], "logo"}. A big coloured headline, the note as a quote,
-    then what to do, how Fountain stands, and (added when it is sent) when it last changed."""
-    from datetime import date, datetime, timezone
+    "color", "fields", "logo"}. The words are the Service status message from the Discord
+    page (headline, note, what to do, Fountain); the colour, logo and last-change time are added."""
+    from app.services import discord_posts
     o = orders(db)
-    title, line, color = HEAD[o["state"]]
-    body = [f"# {title}", f"> {o['note']}" if o["note"] else f"**{line}**"]
-    fields = []
-    if o["state"] == PAUSED:
-        back = "No date yet"
-        if o["back"]:
-            when = int(datetime.combine(date.fromisoformat(o["back"]), datetime.min.time(), tzinfo=timezone.utc).timestamp())
-            back = f"<t:{when}:D>\n<t:{when}:R>"                    # Discord shows it in each reader's own time
-        fields.append(("⏸️ Back on", back))
-    else:
-        fields.append(("🚀 Get a quote", "`/freight`\n`/freight_bulk`"))
-    out = unreachable(db)
-    fields.append(("🧭 Fountain", "\n".join(f"⛔ **{name}** · {why}" for _i, name, why, _inc in out) if out
-                   else "✅ All systems reachable"))
-    return {"head": title, "body": "\n".join(body), "color": color, "fields": fields, "logo": _logo(db)}
+    title, _line, color = HEAD[o["state"]]
+    return {"head": title, "body": discord_posts.status_text(db), "color": color, "fields": [], "logo": _logo(db)}
 
 
 def _embed(c: dict, now=None) -> discord.Embed:
@@ -192,7 +179,19 @@ async def sync_signs(bot) -> list[str]:
     return done
 
 
-async def sync(bot=None) -> list[str]:
+def forget_message(db: Session) -> None:
+    """The status card was taken down: the next sync posts a fresh one."""
+    state = dict(customers._json(db, BOARD_KEY, {}) or {})
+    state["message_id"], state["hash"] = None, None
+    jump._set_json(db, BOARD_KEY, state)
+
+
+def _channel(db: Session) -> int | None:
+    from app.services import discord_posts
+    return discord_posts.channel_of(discord_posts.builtin(db, discord_posts.STATUS))
+
+
+async def sync(bot=None, force: bool = False) -> list[str]:
     """Bring the signs and the status channel up to date. Returns what was done ("status",
     "incursion" for a renamed sign; "posted", "edited", "started", "cleared" for the
     channel); [] when there was nothing to do or nothing is set up."""
@@ -200,15 +199,18 @@ async def sync(bot=None) -> list[str]:
         from app.discord_bot import bot
     if not bot.is_ready():
         return []
-    return await sync_signs(bot) + await _sync_message(bot)
+    return await sync_signs(bot) + await _sync_message(bot, force)
 
 
-async def _sync_message(bot) -> list[str]:
-    channel_id = get_settings().discord_status_channel_id
-    if not channel_id:
-        return []
+async def _sync_message(bot, force: bool = False) -> list[str]:
     with session_scope() as db:
+        channel_id = _channel(db)
+        db.commit()
+        if not channel_id:
+            return []
         p = plan(db)
+    if force:
+        p["changed"] = True
     if not (p["changed"] or p["started"] or p["cleared"] or not p["message_id"]):
         return []
     channel, done, mid = bot.get_partial_messageable(channel_id), [], p["message_id"]
@@ -231,8 +233,15 @@ async def _sync_message(bot) -> list[str]:
             done.append("cleared")
     except discord.HTTPException as e:                     # no permission in the channel, a wrong ID
         log.warning("Service status channel not updated: %s", e)
+        from app.services import discord_posts
+        with session_scope() as db:
+            discord_posts.builtin(db, discord_posts.STATUS).error = discord_posts.refusal(e)
+            db.commit()
         return done
     with session_scope() as db:
         _save(db, mid, p["hash"], p["incursions"])
+        from app.services import discord_posts
+        post = discord_posts.builtin(db, discord_posts.STATUS)
+        post.message_id, post.posted_channel_id, post.error, post.posted_at = mid, channel_id, None, utcnow()
         db.commit()
     return done

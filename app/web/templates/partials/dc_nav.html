@@ -1,0 +1,5 @@
+<nav class="hv-modes" aria-label="Discord">
+  {% for key, href, label in (('messages', '/discord', 'Messages'), ('customers', '/discord/customers', 'Customers'), ('quotes', '/discord/quotes', 'Quotes'), ('notifications', '/discord/notifications', 'Notifications'), ('bot', '/discord/bot', 'Bot'), ('logs', '/discord/logs', 'Logs')) %}
+  <a class="ore-preset small" href="{{ href }}" aria-pressed="{{ 'true' if dc_page == key else 'false' }}">{{ label }}</a>
+  {% endfor %}
+</nav>

@@ -1,5 +1,5 @@
 """Customer delivery alerts (a private message when we deliver their haul), the on/off switch
-and role, and the pricing post the bot keeps in its channel."""
+and role, (The channel messages are tested in test_discord_page.py.)"""
 import asyncio
 
 import discord
@@ -8,7 +8,7 @@ from sqlalchemy import select
 
 from app.config import get_settings
 from app.models import HaulCustomerDM, HaulDiscordUser
-from app.services.hauling_v2 import customer_alerts, pricing_post
+from app.services.hauling_v2 import customer_alerts
 from tests.test_assets import client  # noqa: F401 (fixture: signed in, csrf "t")
 from tests.test_hauling_v2_center import _contract, center  # noqa: F401 (fixture)
 
@@ -146,96 +146,13 @@ def test_login_gives_the_alerts_role_unless_switched_off(center, monkeypatch):
     assert calls == [("add", 7, 400), ("remove", 7, 400)]
 
 
-def test_pricing_post_takes_its_numbers_from_setup(center):
-    from app.services.hauling_v2 import pricing
-    db, _ = center
-    s = pricing.load_settings(db)
-    from dataclasses import replace
-    pricing.save_settings(db, replace(s, collateral_free=25e9, courier_max_m3=340_000, courier_max_collateral=40e9))
-    db.commit()
-    t = pricing_post.text(db)
-    assert "no fee up to **25b ISK**" in t and "Up to **340,000 m³** and **40b ISK**" in t
-    assert "within 20 minutes" in t and len(t) < 2000          # one Discord message
-    first = pricing_post.plan(db)["hash"]
-    pricing.save_settings(db, replace(s, collateral_free=30e9))
-    db.commit()
-    p = pricing_post.plan(db)
-    assert p["changed"] and p["hash"] != first and "**30b ISK**" in p["text"]
 
 
-@pytest.mark.parametrize("v,out", [(25e9, "25b"), (1.5e9, "1.5b"), (500e6, "500m"), (2.25e12, "2.25t")])
-def test_isk_is_written_short(v, out):
-    assert pricing_post.isk(v) == out
 
 
-def test_a_refused_post_says_why_on_setup_and_is_tried_again(center, monkeypatch):
-    db, _ = center
-    s = get_settings()
-    monkeypatch.setattr(s, "discord_pricing_channel_id", 55)
-
-    class Channel:
-        def __init__(self, refuse):
-            self.refuse = refuse
-
-        async def send(self, content=None, **k):
-            if self.refuse:
-                raise discord.Forbidden(type("R", (), {"status": 403, "reason": "Forbidden"})(), {"code": 50001, "message": "Missing Access"})
-            return type("M", (), {"id": 9})()
-
-    class Bot:
-        refuse = True
-
-        def is_ready(self):
-            return True
-
-        def get_partial_messageable(self, cid):
-            return Channel(self.refuse)
-
-    bot = Bot()
-    assert asyncio.run(pricing_post.sync(bot)) == ""
-    db.expire_all()
-    assert "View Channel, Send Messages and Embed Links" in pricing_post.plan(db)["error"]
-    bot.refuse = False                                   # permission granted: the next check posts it
-    assert asyncio.run(pricing_post.sync(bot)) == "posted"
-    db.expire_all()
-    assert pricing_post.plan(db)["error"] is None
 
 
 def test_beta_badge_on_system_glows_like_the_others():
     from pathlib import Path
     t = (Path(__file__).resolve().parents[1] / "app/web/templates/partials/system_tiles.html").read_text()
     assert '<span class="beta-badge">Beta</span>' in t
-
-
-def test_one_channel_failing_never_stops_the_others(center, monkeypatch):
-    from app import discord_bot
-    from app.services.hauling_v2 import status_board, tickets
-    db, _ = center
-
-    async def boom(*a, **k):
-        raise RuntimeError("signs rate limit")
-
-    async def fine(*a, **k):
-        return "posted"
-    monkeypatch.setattr(status_board, "sync", boom)
-    monkeypatch.setattr(tickets, "ensure_board", fine)
-    monkeypatch.setattr(customer_alerts, "ensure_board", fine)
-    monkeypatch.setattr(pricing_post, "sync", fine)
-
-    class Client:
-        def is_ready(self):
-            return True
-    out = asyncio.run(discord_bot.bot_posts(Client()))
-    assert out["Status"].startswith("failed: RuntimeError") and out["Alerts buttons"] == out["Pricing post"] == "posted"
-
-
-def test_post_now_says_what_happened(client, monkeypatch):  # noqa: F811
-    from app import discord_bot
-
-    async def fake(client=None):
-        return {"Status": "", "Tickets": "", "Alerts buttons": "posted", "Pricing post": "failed: Forbidden: 403"}
-    monkeypatch.setattr(discord_bot, "bot_posts", fake)
-    monkeypatch.setattr(get_settings(), "discord_freight_channel_id", 1)
-    monkeypatch.setattr(get_settings(), "discord_pricing_channel_id", 2)
-    r = client.post("/hauling-v2/setup/discord/posts", data={"csrf": "t"}, follow_redirects=True)
-    assert "Alerts buttons: posted" in r.text and "Pricing post: failed: Forbidden: 403" in r.text

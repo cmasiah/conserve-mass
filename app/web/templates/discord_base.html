@@ -1,0 +1,17 @@
+{#- The Discord page: everything the bot says and does, and everyone it talks to. Each tab is
+    its own address (/discord, /discord/customers, ...) so a form can send you back to it. -#}
+{% extends "base.html" %}
+{% block title %}Discord · {{ APP_NAME }}{% endblock %}
+{% block head %}<link rel="stylesheet" href="/static/css/ore.css?v={{ ASSET_V }}">
+<link rel="stylesheet" href="/static/css/hauling-ore.css?v={{ ASSET_V }}">
+<link rel="stylesheet" href="/static/css/discord.css?v={{ ASSET_V }}">{% block dc_head %}{% endblock %}{% endblock %}
+{% block content %}
+<div class="ore-hud hv hv-page dc">
+  <header class="ore-head">
+    <h1>Discord</h1>
+    <span class="ore-sub">{% block dc_sub %}{% endblock %}</span>
+    {% include "partials/dc_nav.html" %}
+  </header>
+  {% block dc_body %}{% endblock %}
+</div>
+{% endblock %}

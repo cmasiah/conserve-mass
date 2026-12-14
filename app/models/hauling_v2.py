@@ -165,3 +165,29 @@ class HaulCustomerDM(Base):
     error: Mapped[str | None] = mapped_column(Text)
     created_at: Mapped[datetime] = mapped_column(UTCDateTime, default=utcnow)
     sent_at: Mapped[datetime | None] = mapped_column(UTCDateTime)
+
+
+class DiscordPost(Base):
+    """A message the bot keeps in a Discord channel, written on the Discord page.
+
+    `body` is the draft being edited; `live_body` is what was last published, and it is what
+    the bot re-renders when a {variable} it uses changes (so an unpublished draft never leaks
+    out). Built-ins (`kind` pricing, alerts, tickets, status) come with buttons or live parts
+    the app adds; `custom` ones are plain text the owner adds. With no `channel_id` a built-in
+    goes to the channel its .env setting names."""
+
+    __tablename__ = "discord_posts"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    kind: Mapped[str] = mapped_column(String(16), default="custom", index=True)
+    name: Mapped[str] = mapped_column(String(80))
+    channel_id: Mapped[int | None] = mapped_column(BigInteger)
+    body: Mapped[str] = mapped_column(Text, default="")
+    live_body: Mapped[str | None] = mapped_column(Text)
+    message_id: Mapped[int | None] = mapped_column(BigInteger)
+    posted_channel_id: Mapped[int | None] = mapped_column(BigInteger)   # where message_id lives
+    posted_hash: Mapped[str | None] = mapped_column(String(16))
+    posted_at: Mapped[datetime | None] = mapped_column(UTCDateTime)
+    error: Mapped[str | None] = mapped_column(Text)
+    position: Mapped[int] = mapped_column(Integer, default=0)
+    updated_at: Mapped[datetime] = mapped_column(UTCDateTime, default=utcnow, onupdate=utcnow)

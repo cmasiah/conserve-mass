@@ -1,0 +1,447 @@
+"""The messages the bot keeps in Discord channels, written on the Discord page.
+
+A message is plain Discord text (markdown, headings, lists). Where it says `{name}`, the
+current value is put in when it's posted: `{collateral_free}` becomes "25b", and when that
+setting changes the bot edits the message by itself. `{{` and `}}` write a brace.
+
+Two kinds:
+- built-ins, with parts the app adds: the pricing post, the alerts buttons, the Open a ticket
+  button, and the service status card (its colour, logo and last-change time). Each goes to
+  the channel its .env setting names unless the page picks another, and is posted as soon as
+  that channel is set.
+- your own messages: any channel, posted only when you press Post.
+
+What you type is a draft until you publish it; the bot only ever re-renders the published
+words, so half-finished edits never reach Discord. Mentions in a message never ping anyone.
+"""
+from __future__ import annotations
+
+import hashlib
+import logging
+import re
+from dataclasses import dataclass
+from typing import Callable
+
+import discord
+from sqlalchemy import select
+from sqlalchemy.orm import Session
+
+from app.config import get_settings
+from app.db import session_scope, utcnow
+from app.models import DiscordPost
+from app.services import jump
+
+log = logging.getLogger(__name__)
+
+CUSTOM, PRICING, ALERTS, TICKETS, STATUS = "custom", "pricing", "alerts", "tickets", "status"
+BUILTINS = (STATUS, PRICING, ALERTS, TICKETS)
+LIMIT = {STATUS: 4000}                    # the status card's text sits in an embed; the rest are plain messages
+MAX = 2000
+VAR = re.compile(r"\{\{|\}\}|\{([a-z_][a-z0-9_]*)\}")
+NO_PINGS = discord.AllowedMentions.none()
+OLD_KEYS = {PRICING: "hv2:pricing_post", ALERTS: "hv2:alerts_board", TICKETS: "hv2:support_board"}
+
+
+# ------------------------------------------------------------------ how values are written
+
+def isk(v: float) -> str:
+    """25b, 1.5b, 500m: how messages write ISK."""
+    for div, unit in ((1e12, "t"), (1e9, "b"), (1e6, "m")):
+        if v >= div:
+            return f"{v / div:.2f}".rstrip("0").rstrip(".") + unit
+    return f"{v:,.0f}"
+
+
+def pct(v: float) -> str:
+    return f"{v * 100:.2f}".rstrip("0").rstrip(".") + "%"
+
+
+def refusal(e: Exception) -> str:
+    """Discord's refusal in words the owner can act on."""
+    code, status = getattr(e, "code", 0), getattr(e, "status", 0)
+    if code in (50001, 50013) or status == 403:
+        return "Discord refused: give the bot's role View Channel, Send Messages and Embed Links in that channel"
+    if code == 10003 or status == 404:
+        return "Discord can't find that channel: check the channel"
+    return f"Discord refused: {e}"[:200]
+
+
+# ------------------------------------------------------------------ the variables
+
+@dataclass(frozen=True)
+class Var:
+    group: str
+    help: str
+    value: Callable[[dict], str]
+
+
+def _ctx(db: Session) -> dict:
+    """Everything the variables read, loaded once per render."""
+    from app.services.hauling_v2 import pricing, status_board, triage
+    from app.models import Corporation
+    home = db.scalar(select(Corporation.name).where(Corporation.is_home.is_(True)))
+    return {"s": pricing.load_settings(db), "orders": status_board.orders(db), "db": db,
+            "gap": int(triage.GAP.total_seconds() // 60), "home_corp": home or "", "cfg": get_settings()}
+
+
+def _back_on(c: dict) -> str:
+    from datetime import date, datetime, timezone
+    back = c["orders"]["back"]
+    if not back:
+        return "No date yet"
+    when = int(datetime.combine(date.fromisoformat(back), datetime.min.time(), tzinfo=timezone.utc).timestamp())
+    return f"<t:{when}:D> (<t:{when}:R>)"            # Discord shows it in each reader's own time
+
+
+def _fountain(c: dict) -> str:
+    from app.services.hauling_v2 import status_board
+    out = status_board.unreachable(c["db"])
+    return "\n".join(f"⛔ **{name}** · {why}" for _i, name, why, _inc in out) if out else "✅ All systems reachable"
+
+
+def _status(c: dict, part: int) -> str:
+    from app.services.hauling_v2 import status_board
+    return status_board.HEAD[c["orders"]["state"]][part]
+
+
+def _message(c: dict) -> str:
+    note = c["orders"]["note"]
+    return f"> {note}" if note else f"**{_status(c, 1)}**"
+
+
+def _action(c: dict) -> str:
+    from app.services.hauling_v2 import status_board
+    if c["orders"]["state"] == status_board.PAUSED:
+        return f"**⏸️ Back on:** {_back_on(c)}"
+    return "**🚀 Get a quote:** `/freight` · `/freight_bulk`"
+
+
+def _channel(cid: int | None) -> str:
+    return f"<#{cid}>" if cid else "(channel not set)"
+
+
+VARIABLES: dict[str, Var] = {
+    # Pricing (Command Center → Setup → Pricing)
+    "collateral_free": Var("Pricing", "Collateral with no fee", lambda c: isk(c["s"].collateral_free)),
+    "collateral_fee": Var("Pricing", "Fee on collateral above that", lambda c: pct(c["s"].collateral_rate)),
+    "courier_max_m3": Var("Pricing", "Most m³ in one courier", lambda c: f"{c['s'].courier_max_m3:,.0f}"),
+    "courier_max_collateral": Var("Pricing", "Most collateral in one courier", lambda c: isk(c["s"].courier_max_collateral)),
+    "small_max_m3": Var("Pricing", "Small parcel: up to this m³", lambda c: f"{c['s'].small_max_m3:,.0f}"),
+    "small_price": Var("Pricing", "Small parcel: the flat price", lambda c: isk(c["s"].small_price)),
+    "small_collateral_free": Var("Pricing", "Small parcel: collateral with no fee", lambda c: isk(c["s"].small_collateral_free)),
+    "cherry_collateral_free": Var("Pricing", "Cherry hub runs: collateral with no fee", lambda c: isk(c["s"].cherry_collateral_free)),
+    "local_rate": Var("Pricing", "Inside the home system: ISK per m³", lambda c: f"{c['s'].local_rate:g}"),
+    "bulk_handling": Var("Pricing", "Bulk: handling on top of the loads", lambda c: pct(c["s"].bulk_handling)),
+    "bulk_window": Var("Pricing", "Bulk: minutes contracts keep being combined", lambda c: str(c["gap"])),
+    "home": Var("Pricing", "Home system", lambda c: c["s"].home),
+    "hubs": Var("Pricing", "Hub systems, in a line", lambda c: ", ".join(c["s"].hubs)),
+    "hub_prices": Var("Pricing", "Cherry hub prices, one per line", lambda c: "\n".join(
+        f"- **{c['s'].home} ↔ {hub}:** {isk(price)}" for hub, price in c["s"].hub_prices)),
+    # Service status (this page → Status)
+    "service_status": Var("Status", "🟢 OPEN, 🟡 SLOW or 🔴 PAUSED headline", lambda c: _status(c, 0)),
+    "service_message": Var("Status", "Your note as a quote, else the standard line", _message),
+    "service_note": Var("Status", "Your note, as typed", lambda c: c["orders"]["note"]),
+    "service_action": Var("Status", "Get a quote, or Back on when paused", _action),
+    "back_on": Var("Status", "The back-on date, in each reader's time", _back_on),
+    "fountain": Var("Status", "Fountain systems that can't be reached", _fountain),
+    # Discord
+    "corp_name": Var("Discord", "Your corporation's name", lambda c: c["home_corp"]),
+    "freight_channel": Var("Discord", "A link to the freight channel", lambda c: _channel(c["cfg"].discord_freight_channel_id)),
+    "pricing_channel": Var("Discord", "A link to the pricing channel", lambda c: _channel(c["cfg"].discord_pricing_channel_id)),
+    "support_channel": Var("Discord", "A link to the support channel", lambda c: _channel(c["cfg"].discord_support_channel_id)),
+    "alerts_role": Var("Discord", "The alerts role, shown as a role (never pings)",
+                       lambda c: f"<@&{c['cfg'].discord_alerts_role_id}>" if c["cfg"].discord_alerts_role_id else "(role not set)"),
+}
+
+
+def reference(db: Session) -> list[dict]:
+    """Every variable with what it means and what it says right now, for the page's list."""
+    c = _ctx(db)
+    out = []
+    for name, v in VARIABLES.items():
+        try:
+            now = v.value(c)
+        except Exception as e:  # noqa: BLE001 — a missing setting shouldn't take the page down
+            now = f"(unavailable: {type(e).__name__})"
+        out.append({"name": name, "group": v.group, "help": v.help, "now": now})
+    return out
+
+
+def render(db: Session, body: str, ctx: dict | None = None) -> tuple[str, list[str]]:
+    """The text with every {variable} filled in, and the names that aren't variables."""
+    c = ctx or _ctx(db)
+    unknown: list[str] = []
+
+    def sub(m: re.Match) -> str:
+        if m.group(0) == "{{":
+            return "{"
+        if m.group(0) == "}}":
+            return "}"
+        v = VARIABLES.get(m.group(1))
+        if v is None:
+            unknown.append(m.group(1))
+            return m.group(0)
+        return v.value(c)
+    return VAR.sub(sub, body or ""), unknown
+
+
+def check(db: Session, kind: str, body: str) -> tuple[str, list[str]]:
+    """(rendered text, problems) for the editor and before publishing."""
+    text, unknown = render(db, body)
+    problems = [f"Not a variable: {{{n}}}" for n in dict.fromkeys(unknown)]
+    if not text.strip():
+        problems.append("Empty: Discord won't post an empty message")
+    limit = LIMIT.get(kind, MAX)
+    if len(text) > limit:
+        problems.append(f"{len(text):,} characters; Discord allows {limit:,}")
+    return text, problems
+
+
+# ------------------------------------------------------------------ the built-ins
+
+DEFAULTS = {
+    STATUS: ("Service status", "# {service_status}\n{service_message}\n\n{service_action}\n\n**🧭 Fountain**\n{fountain}"),
+    PRICING: ("Pricing and how it works", """# :moneybag: PRICING AND HOW IT WORKS
+Every quote is priced for **your** route and **your** load at the moment you ask. Run the command and you have the exact number.
+
+## What moves the price
+- **Route:** distance, and how many jumps the freighter needs
+- **Volume:** bigger loads sit in a higher load class
+- **Collateral:** no fee up to **{collateral_free} ISK**. Above that, a small fee on the extra is added and shown on your card.
+- **Live conditions:** fuel prices, and systems where no cyno can be lit
+- **Corp rates:** Cherry Defence members get hub pricing to/from home and our hubs, applied automatically after `/login`
+
+Small parcels have a simple flat price.
+
+## Couriers: `/freight`
+- Up to **{courier_max_m3} m³** and **{courier_max_collateral} ISK** collateral per contract
+- The card shows the Reward to be set.
+
+## Bulk: `/freight_bulk`
+- For loads over {courier_max_m3} m³, stockpiles and long item lists
+- Give a volume, or paste a **Janice** appraisal link for an item list
+- Several pickups? Just send the contracts. Everything you send within {bulk_window} minutes is combined into one job automatically on the backend."""),
+    ALERTS: ("Alerts buttons", "## 🔔 Alerts\n**📦 Delivery alerts:** a private message when we deliver your courier or bulk job.\n\n"
+                               "On by default once you've used `/login`. Switch them with the buttons below or with `/alerts`."),
+    TICKETS: ("Open a ticket", "## 🆘 SUPPORT\nQuestions about a load, a quote or a contract? Press **Open a ticket**. You get a private "
+                               "thread that only you and Dispatch can see.\n-# One open ticket per pilot. Pressing again takes you back to it."),
+}
+STARTERS = (("How to make a contract", PRICING,
+             "## 📝 HOW TO MAKE A CONTRACT\nPaste your contract instructions here, then press Publish."),)
+
+
+def default_channel(kind: str) -> int | None:
+    s = get_settings()
+    return {STATUS: s.discord_status_channel_id, PRICING: s.discord_pricing_channel_id,
+            ALERTS: s.discord_freight_channel_id, TICKETS: s.discord_support_channel_id}.get(kind)
+
+
+def channel_of(p: DiscordPost) -> int | None:
+    return p.channel_id or default_channel(p.kind)
+
+
+def ensure(db: Session) -> list[DiscordPost]:
+    """The built-ins exist (once), carrying over the message each one already had in Discord
+    so nothing is posted twice; plus the starter drafts. Returns every post, in page order."""
+    have = {p.kind: p for p in db.scalars(select(DiscordPost).where(DiscordPost.kind.in_(BUILTINS)))}
+    added = False
+    for i, kind in enumerate(BUILTINS):
+        if kind in have:
+            continue
+        name, body = DEFAULTS[kind]
+        old = dict(jump._get_json(db, OLD_KEYS[kind], {}) or {}) if kind in OLD_KEYS else {}
+        db.add(DiscordPost(kind=kind, name=name, body=body, live_body=body, message_id=old.get("message_id"),
+                           posted_channel_id=default_channel(kind) if old.get("message_id") else None, position=i))
+        added = True
+        if kind == PRICING:                                  # first time here: the starters come with it
+            for j, (sname, skind, sbody) in enumerate(STARTERS):
+                db.add(DiscordPost(kind=CUSTOM, name=sname, body=sbody, position=10 + j,
+                                   channel_id=default_channel(skind)))
+    if added:
+        db.flush()
+    return list(db.scalars(select(DiscordPost).order_by(DiscordPost.position, DiscordPost.id)))
+
+
+def builtin(db: Session, kind: str) -> DiscordPost:
+    ensure(db)
+    return db.scalar(select(DiscordPost).where(DiscordPost.kind == kind))
+
+
+def status_text(db: Session) -> str:
+    """The status card's words, from its published template."""
+    p = builtin(db, STATUS)
+    return render(db, p.live_body or p.body)[0]
+
+
+# ------------------------------------------------------------------ Discord
+
+def _view(kind: str):
+    from app import discord_bot
+    return {ALERTS: discord_bot.AlertsView, TICKETS: discord_bot.TicketOpenView}.get(kind, lambda: None)()
+
+
+def _digest(kind: str, channel: int | None, text: str) -> str:
+    return hashlib.sha1(f"{kind}|{channel}|{text}".encode()).hexdigest()[:16]
+
+
+async def _send(bot, channel: int, kind: str, text: str):
+    view = _view(kind)
+    kw = {"content": text, "allowed_mentions": NO_PINGS}
+    if view is not None:
+        kw["view"] = view
+    return await bot.get_partial_messageable(channel).send(**kw)
+
+
+async def _edit(bot, channel: int, mid: int, kind: str, text: str) -> None:
+    view = _view(kind)
+    kw = {"content": text, "embeds": [], "allowed_mentions": NO_PINGS}   # older posts were embeds: drop them
+    if view is not None:
+        kw["view"] = view
+    await bot.get_partial_messageable(channel).get_partial_message(mid).edit(**kw)
+
+
+async def _delete(bot, channel: int, mid: int) -> None:
+    try:
+        await bot.http.delete_message(channel, mid)
+    except discord.NotFound:
+        pass
+
+
+async def publish(post_id: int, mode: str = "update", bot=None) -> str:
+    """Put a message in Discord: "update" edits it where it is (posting it if it isn't there),
+    "new" removes the old one and posts again at the bottom of the channel, "remove" takes it
+    down. Returns what happened, in words."""
+    if bot is None:
+        from app.discord_bot import bot
+    if not bot.is_ready():
+        return "The bot isn't connected to Discord"
+    with session_scope() as db:
+        p = db.get(DiscordPost, post_id)
+        if p is None:
+            return "No such message"
+        kind, channel, mid = p.kind, channel_of(p), p.message_id
+        old_channel = p.posted_channel_id or channel
+        text, _bad = render(db, p.live_body or "")
+    if kind == STATUS:
+        from app.services.hauling_v2 import status_board
+        if mode in ("new", "remove") and mid:
+            if channel:
+                await _delete(bot, old_channel, mid)
+            with session_scope() as db:
+                status_board.forget_message(db)
+                db.get(DiscordPost, post_id).message_id = None
+                db.commit()
+        if mode == "remove":
+            return "Removed from Discord"
+        done = await status_board.sync(bot, force=True)
+        return "Posted" if "posted" in done else "Updated" if "edited" in done else "Up to date"
+    if not channel:
+        return "No channel chosen"
+    result, error = "", None
+    try:
+        if mid and (mode in ("new", "remove") or old_channel != channel):   # moved channel: take the old one down
+            await _delete(bot, old_channel, mid)
+            mid = None
+        if mode == "remove":
+            result = "Removed from Discord"
+        elif mid:
+            try:
+                await _edit(bot, channel, mid, kind, text)
+                result = "Updated in Discord"
+            except discord.NotFound:                           # deleted by hand, or the channel changed
+                mid = None
+        if mode != "remove" and not mid:
+            mid = (await _send(bot, channel, kind, text)).id
+            result = "Posted"
+    except discord.HTTPException as e:
+        log.warning("Discord message %s not posted: %s", post_id, e)
+        result, error = refusal(e), refusal(e)
+    with session_scope() as db:
+        p = db.get(DiscordPost, post_id)
+        p.error = error
+        if error is None:
+            p.message_id = mid
+            p.posted_channel_id = channel if mid else None
+            p.posted_hash = _digest(kind, channel, text) if mid else None
+            p.posted_at = utcnow() if mid else None
+        db.commit()
+    return result
+
+
+async def refresh(bot=None) -> dict[str, str]:
+    """Keep every published message in line with its variables, and post a built-in whose
+    channel is set but that isn't in Discord yet. Your own messages are only ever posted on
+    demand. {name: what happened} for anything that was done."""
+    if bot is None:
+        from app.discord_bot import bot
+    if not bot.is_ready():
+        return {}
+    with session_scope() as db:
+        posts = ensure(db)
+        db.commit()
+        todo = []
+        ctx = _ctx(db)
+        for p in posts:
+            if p.kind == STATUS or p.live_body is None:
+                continue
+            channel = channel_of(p)
+            if not channel:
+                continue
+            if p.message_id is None and p.kind == CUSTOM:
+                continue
+            text, _bad = render(db, p.live_body, ctx)
+            if p.message_id is None or p.error or _digest(p.kind, channel, text) != p.posted_hash:
+                todo.append((p.id, p.name))
+    out = {}
+    for pid, name in todo:
+        out[name] = await publish(pid, "update", bot)
+    return out
+
+
+# ------------------------------------------------------------------ the server's channels and roles
+
+_server: dict = {"at": 0.0, "channels": [], "roles": {}}
+
+
+async def server(bot=None) -> dict:
+    """{"channels": [{"id", "name", "category"}] (text and announcement channels, in Discord's
+    order), "roles": {id: name}} from the bot's server; kept for 5 minutes. Empty when the
+    bot isn't connected or DISCORD_GUILD_ID isn't set."""
+    import time
+    guild = get_settings().discord_guild_id
+    if bot is None:
+        from app.discord_bot import bot
+    if not guild or not bot.is_ready():
+        return {"channels": [], "roles": {}}
+    if time.monotonic() - _server["at"] < 300 and _server["channels"]:
+        return _server
+    try:
+        raw = await bot.http.get_all_guild_channels(guild)
+        roles = await bot.http.get_roles(guild)
+    except discord.HTTPException as e:
+        log.info("Couldn't list the server's channels: %s", e)
+        return {"channels": [], "roles": {}}
+    cats = {int(c["id"]): (c.get("position", 0), c["name"]) for c in raw if c.get("type") == 4}
+    rows = []
+    for c in raw:
+        if c.get("type") not in (0, 5):                     # text and announcement channels
+            continue
+        cat = cats.get(int(c.get("parent_id") or 0), (-1, ""))
+        rows.append((cat[0], c.get("position", 0), {"id": int(c["id"]), "name": c["name"], "category": cat[1]}))
+    _server.update(at=time.monotonic(), channels=[r[2] for r in sorted(rows, key=lambda r: (r[0], r[1]))],
+                   roles={int(r["id"]): r["name"] for r in roles})
+    return _server
+
+
+def state_of(p: DiscordPost) -> tuple[str, str]:
+    """(label, tone) for the list: Live, Unpublished changes, Draft, No channel, or the error."""
+    if p.error:
+        return "Error", "bad"
+    if not channel_of(p):
+        return "No channel", "warn"
+    if p.kind == STATUS:
+        return ("Live", "ok") if p.message_id and p.body == p.live_body else (
+            ("Unpublished changes", "warn") if p.message_id else ("Waiting", "dim"))
+    if p.message_id:
+        return ("Live", "ok") if p.body == p.live_body else ("Unpublished changes", "warn")
+    return ("Draft", "dim") if p.kind == CUSTOM else ("Waiting for the bot", "dim")
