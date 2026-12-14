@@ -226,8 +226,41 @@ Small parcels have a simple flat price.
     TICKETS: ("Open a ticket", "## 🆘 SUPPORT\nQuestions about a load, a quote or a contract? Press **Open a ticket**. You get a private "
                                "thread that only you and Dispatch can see.\n-# One open ticket per pilot. Pressing again takes you back to it."),
 }
-STARTERS = (("How to make a contract", PRICING,
-             "## 📝 HOW TO MAKE A CONTRACT\nPaste your contract instructions here, then press Publish."),)
+CONTRACT_HELP = """## :package: Courier contracts
+```
+Contract type      Courier
+Availability       Private
+Courier to         Conserve Mass
+Pick up / Ship to  the structures or stations in the system you quoted
+Reward             the Reward set on your quote card
+Collateral         the Collateral on your quote card
+Expiration         1 week
+Days to complete   7
+```
+## :construction_site: Bulk contract (copy this)
+```
+Contract type      Item Exchange
+Availability       Private
+Contract to        Conserve Mass
+I will pay         0 ISK
+I will receive     0 ISK
+```
+You pay the quoted price when we contract the cargo back to you at the destination.
+
+## :white_check_mark: Good to know
+- There is no reference code. Contracts are matched to your character, or to your alt corporation once you've run `/link` and it's approved.
+- Use the copy button on each box of the quote card. Don't retype numbers.
+- A contract that doesn't match its quote may be rejected. Ask for a fresh quote if your load changed.
+- We can't pick up or deliver in a system under incursion or a cyno jammer.
+
+## :shield: Collateral and liability
+- Collateral must match the value of the cargo.
+- Conserve Mass is responsible for cargo up to the contracted collateral once the contract is accepted.
+- Under-collateralized or uninsured cargo moves strictly at the sender's risk."""
+# Your second pricing-channel message, ready to post under the pricing post (it is the owner's
+# own text; it posts when you press Post). An earlier placeholder draft is replaced by it.
+STARTERS = (("How to make a contract", PRICING, CONTRACT_HELP),)
+_OLD_STARTER = "## 📝 HOW TO MAKE A CONTRACT\nPaste your contract instructions here, then press Publish."
 
 
 def default_channel(kind: str) -> int | None:
@@ -257,6 +290,10 @@ def ensure(db: Session) -> list[DiscordPost]:
             for j, (sname, skind, sbody) in enumerate(STARTERS):
                 db.add(DiscordPost(kind=CUSTOM, name=sname, body=sbody, position=10 + j,
                                    channel_id=default_channel(skind)))
+    for sname, _skind, sbody in STARTERS:                    # a placeholder draft nobody touched: fill it in
+        for p in db.scalars(select(DiscordPost).where(DiscordPost.kind == CUSTOM, DiscordPost.name == sname,
+                                                       DiscordPost.body == _OLD_STARTER)):
+            p.body, added = sbody, True
     if added:
         db.flush()
     return list(db.scalars(select(DiscordPost).order_by(DiscordPost.position, DiscordPost.id)))

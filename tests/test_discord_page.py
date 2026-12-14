@@ -238,3 +238,12 @@ def test_preview_and_a_new_message(client, center):  # noqa: F811
     builtin = db.scalar(select(DiscordPost).where(DiscordPost.kind == dp.PRICING))
     client.post(f"/discord/messages/{builtin.id}", data={**T, "action": "delete"})
     assert db.get(DiscordPost, builtin.id) is not None                         # built-ins can't be deleted
+
+
+def test_the_contract_instructions_come_ready_to_post(center):  # noqa: F811
+    db, _ = center
+    posts = dp.ensure(db)
+    help_ = next(p for p in posts if p.name == "How to make a contract")
+    text, problems = dp.check(db, help_.kind, help_.body)
+    assert not problems and "## :package: Courier contracts" in text and "Days to complete   7" in text
+    assert "strictly at the sender's risk" in text and help_.message_id is None          # posts when you press Post
