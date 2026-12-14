@@ -145,4 +145,23 @@ class HaulDiscordUser(Base):
     block_message: Mapped[str | None] = mapped_column(Text)
     markup_min: Mapped[float] = mapped_column(Float, default=0.0)  # as on a group: a hidden raise on this account's quotes
     markup_max: Mapped[float] = mapped_column(Float, default=0.0)
+    delivery_alerts: Mapped[bool] = mapped_column(Boolean, default=True, server_default="1")  # DM when their haul is delivered
     created_at: Mapped[datetime] = mapped_column(UTCDateTime, default=utcnow)
+
+
+class HaulCustomerDM(Base):
+    """A private Discord message queued for a customer (not the owner): their haul was delivered.
+    Sent on its own hourly budget; one per ref, so a re-sync never sends it twice."""
+
+    __tablename__ = "hv2_customer_dms"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    ref: Mapped[str] = mapped_column(String(64), unique=True)          # e.g. courier:<contract id>:<discord id>
+    discord_user_id: Mapped[int] = mapped_column(BigInteger, index=True)
+    title: Mapped[str] = mapped_column(String(256))
+    body: Mapped[str] = mapped_column(Text, default="")
+    status: Mapped[str] = mapped_column(String(12), default="pending", index=True)  # pending|sent|skipped|failed
+    attempts: Mapped[int] = mapped_column(Integer, default=0)
+    error: Mapped[str | None] = mapped_column(Text)
+    created_at: Mapped[datetime] = mapped_column(UTCDateTime, default=utcnow)
+    sent_at: Mapped[datetime | None] = mapped_column(UTCDateTime)

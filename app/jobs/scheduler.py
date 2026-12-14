@@ -116,7 +116,13 @@ def start() -> None:
                       next_run_time=datetime.now() + timedelta(minutes=7))
 
     async def service_status() -> None:
+        from app.services.hauling_v2 import pricing_post
         await status_board.sync()
+        await pricing_post.sync()                           # numbers changed some other way: catch up
+
+    async def customer_dms() -> None:                       # "your haul was delivered", on its own budget
+        from app.services.hauling_v2 import customer_alerts
+        await customer_alerts.send_pending()
     async def janice_calls() -> None:                       # write the Janice call counts kept in memory
         from app.db import session_scope
         from app.services import janice_usage
@@ -124,6 +130,8 @@ def start() -> None:
             janice_usage.flush(db)
             db.commit()
     scheduler.add_job(_guarded(janice_calls), _every(minutes=5), id="janice_calls")
+    scheduler.add_job(_guarded(customer_dms), _every(minutes=1), id="customer_dms",
+                      next_run_time=datetime.now() + timedelta(minutes=1))
     scheduler.add_job(_guarded(service_status), _every(minutes=5), id="service_status",
                       next_run_time=datetime.now() + timedelta(minutes=2))
     scheduler.add_job(_guarded(sde.ensure_sde), _every(hours=12), id="mfg_sde",

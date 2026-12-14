@@ -866,6 +866,8 @@ async def _affiliations(ids: set[int]) -> dict[int, int]:
 
 
 def _notify_done(db: Session, job: BulkJob, price: float | None) -> None:
+    from app.services.hauling_v2 import customer_alerts
+    customer_alerts.bulk_delivered(db, job)              # the requester's own "delivered" message
     cust = db.get(Customer, job.issuer_id)
     if cust and cust.silenced:
         return
