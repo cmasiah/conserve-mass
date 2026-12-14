@@ -50,19 +50,27 @@ def _fmt(v: float | None) -> str:
     return fmt_isk(v or 0)
 
 
-MAX_ITEMS = 10
+MAX_ITEMS = 5      # lines per side; the rest is one "+N more kinds" line
 
 
 def items_text(items: list[dict], names: dict[int, str]) -> str:
-    """The contract's items for the DM: what changed hands, a few lines at most."""
+    """The contract's items for the DM, short: like items merged ("**5×** Providence Blueprint",
+    ESI lists each blueprint copy on its own), most first, a few lines at most."""
+    from app.services.inbox_alerts import more_line
     out = []
     for label, inc in (("Items", True), ("In return", False)):
-        rows = sorted((r for r in items if bool(r.get("is_included", True)) == inc), key=lambda r: -r.get("quantity", 0))
-        if not rows:
+        n: dict[int, int] = {}
+        for r in items:
+            if bool(r.get("is_included", True)) == inc:
+                n[r["type_id"]] = n.get(r["type_id"], 0) + int(r.get("quantity", 1) or 1)
+        if not n:
             continue
-        lines = [f"• {r.get('quantity', 1):,} × {names.get(r['type_id'], 'Item ' + str(r['type_id']))}" for r in rows[:MAX_ITEMS]]
+        name = lambda t: names.get(t, f"Item {t}")   # noqa: E731
+        rows = sorted(n.items(), key=lambda r: (-r[1], name(r[0])))
+        lines = [f"• **{q:,}×** {name(t)}" for t, q in rows[:MAX_ITEMS]]
         if len(rows) > MAX_ITEMS:
-            lines.append(f"… and {len(rows) - MAX_ITEMS} more")
+            rest = rows[MAX_ITEMS:]
+            lines.append(more_line(len(rest), sum(q for _t, q in rest)))
         out.append(f"**{label}:**\n" + "\n".join(lines))
     return "\n".join(out)
 

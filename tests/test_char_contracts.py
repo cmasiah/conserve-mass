@@ -42,4 +42,15 @@ def test_the_accepted_dm_lists_the_items(db):
         {1: "Nomad", 2: "Tritanium"})
     assert char_contracts.evaluate(db, rows, owners, items={4: text}) == 1
     body = db.scalars(select(Notification).where(Notification.kind == "char_accepted")).one().body
-    assert "**Items:**\n• 2 × Nomad" in body and "**In return:**\n• 5,000 × Tritanium" in body
+    assert "**Items:**\n• **2×** Nomad" in body and "**In return:**\n• **5,000×** Tritanium" in body
+
+
+def test_like_items_are_one_line_and_the_list_stays_short():
+    """ESI lists each blueprint copy on its own: five Providence copies are one line, "5×"."""
+    from app.services.char_contracts import items_text
+    rows = ([{"type_id": 1, "quantity": 1}] * 5 + [{"type_id": 2, "quantity": 1}] * 3
+            + [{"type_id": t, "quantity": 1} for t in range(3, 9)])
+    names = {1: "Providence Blueprint", 2: "Obelisk Blueprint", **{t: f"Thing {t}" for t in range(3, 9)}}
+    lines = items_text(rows, names).split("\n")
+    assert lines[:3] == ["**Items:**", "• **5×** Providence Blueprint", "• **3×** Obelisk Blueprint"]
+    assert len(lines) == 7 and lines[-1] == "+3 more kinds (3 items)"

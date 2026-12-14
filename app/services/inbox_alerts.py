@@ -22,7 +22,7 @@ from app.utils import fmt_delta, fmt_isk, fmt_m3
 
 log = logging.getLogger(__name__)
 PENDING_KEY = "inbox:pending"
-MAX_LINES = 12         # lines (one per item type) listed per offer before "more…"
+MAX_LINES = 5          # lines (one per item type) listed per offer; the rest is one "+N more" line
 MAX_CONTRACTS = 4      # contracts described per message before "+N more"
 FETCH_PER_RUN = 20
 
@@ -63,8 +63,14 @@ def _item_lines(label: str, items: list[ContractItem], names: dict[int, str],
         rows.sort(key=lambda r: -(worth.get(r[0], 0) * r[1]))
     out = [f"**{label}:**"] + [f"• **{_units(q)}×** {name(t)}" for t, q in rows[:MAX_LINES]]
     if len(rows) > MAX_LINES:
-        out.append(f"… and {len(rows) - MAX_LINES} more")
+        rest = rows[MAX_LINES:]
+        out.append(more_line(len(rest), sum(q for _t, q in rest)))
     return out
+
+
+def more_line(kinds: int, units: int) -> str:
+    """What's left after the shown lines, in one line: "+3 more kinds (7 items)"."""
+    return f"+{kinds} more kind{'s' if kinds != 1 else ''} ({units:,} item{'s' if units != 1 else ''})"
 
 
 def describe(c: Contract, names: dict[int, str], worth: dict[int, float], fill=None) -> str:

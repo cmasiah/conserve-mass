@@ -159,7 +159,7 @@ def shutdown() -> None:
 
 
 def trigger_industry_now() -> None:
-    for job_id in ("industry_skills", "industry_jobs", "industry_blueprints", "industry_assets"):
+    for job_id in ("industry_skills", "industry_jobs", "industry_blueprints", "industry_assets", "planets"):
         job = scheduler.get_job(job_id)
         if job:
             job.modify(next_run_time=datetime.now())

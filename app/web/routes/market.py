@@ -152,4 +152,6 @@ def pi_page(request: Request, background: BackgroundTasks, sort: str = "pi", db:
     else:
         sort = "soon"
         rows.sort(key=lambda r: (r["next_end"] is None, r["next_end"] or now, r["character"].name))
-    return render(request, "pi.html", rows=rows, now=now, scopes=scope_status(db), sort=sort, tot=pi.totals(by_char), led=led)
+    from app.services import sync_info
+    return render(request, "pi.html", rows=rows, now=now, scopes=scope_status(db), sort=sort, tot=pi.totals(by_char), led=led,
+                  sync_feeds=sync_info.feeds(db, "industry"))

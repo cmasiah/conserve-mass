@@ -38,7 +38,7 @@
 .ore-hud .wl-svg .g { stroke: var(--line); stroke-width: 1; }
 .ore-hud .wl-svg .yl { fill: var(--steel); font: 11px "JetBrains Mono", monospace; text-anchor: end; }
 .ore-hud .wl-svg .xl { fill: var(--steel); font: 11px "JetBrains Mono", monospace; text-anchor: middle; }
-.ore-hud .wl-svg .ln { fill: none; stroke-width: 2; }
+.ore-hud .wl-svg .ln { fill: none; stroke-width: 2; stroke-linejoin: round; stroke-linecap: round; }
 .ore-hud .wl-svg .ln.total { stroke: var(--bone); stroke-width: 2.4; }
 .ore-hud .wl-svg .ln.personal { stroke: var(--amber); }
 .ore-hud .wl-svg .ln.corp { stroke: var(--green); }

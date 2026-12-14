@@ -1,0 +1,5 @@
+{#- Slots & Jobs: one place in the sidebar, two tabs. -#}
+<nav class="ore-presets sj-tabs" aria-label="Slots and Jobs">
+  <a class="ore-preset small" href="/industry/slots" aria-pressed="{{ 'true' if sj_tab == 'slots' else 'false' }}">Slots</a>
+  <a class="ore-preset small" href="/industry/jobs" aria-pressed="{{ 'true' if sj_tab == 'jobs' else 'false' }}">Jobs</a>
+</nav>

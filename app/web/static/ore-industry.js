@@ -26,6 +26,7 @@
     const pg = document.querySelector('script[src*="pager.js"]');
     if (pg && live.querySelector('table[data-page-size]')) { const n = document.createElement('script'); n.src = pg.src.split('?')[0] + '?r=' + Date.now(); document.body.appendChild(n); }
     applyFilters();
+    document.dispatchEvent(new CustomEvent('cmass:live', { detail: live }));   // charts and the like redraw
   };
   let busy = false;
   const swap = async (url, trigger, push) => {

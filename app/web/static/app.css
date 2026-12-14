@@ -862,3 +862,11 @@ html body main > .ore-hud { background: color-mix(in srgb, var(--canvas) 80%, tr
 @keyframes bt-blink { 0%, 44%, 50%, 100% { transform: scaleY(1); } 47% { transform: scaleY(.1); } }
 @keyframes bt-led { 0%, 100% { opacity: .35; } 50% { opacity: 1; } }
 @media (prefers-reduced-motion: reduce) { .nav-ico [class*="bt-"] { animation: none !important; } }
+
+/* Sync Now: one fill, everywhere. Older page styles (.hud, .hud.ore) set their own background
+   and border on this button; this wins on every page so the button fills as the next check
+   nears (blue, turning amber at the end), edges red when overdue and flashes green when done. */
+body .sync-now button.sync-fill.sync-fill {
+  background: linear-gradient(90deg, color-mix(in srgb, rgba(232,163,60,.34) calc(var(--g) * 100%), rgba(79,179,217,.24)) var(--fill, 0%), transparent var(--fill, 0%)), #131519; }
+body .sync-now button.sync-fill.sync-fill.stale { border-color: #e5484d; box-shadow: 0 0 0 1px rgba(229,72,77,.45); }
+body .sync-now button.sync-fill.sync-fill.synced { border-color: #3ecf8e; box-shadow: 0 0 0 1px rgba(62,207,142,.45); }

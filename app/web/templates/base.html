@@ -93,9 +93,8 @@
     {% endcall %}
 
     {% call section('industry', 'Industry', 'industry', ((p.startswith('/industry') or p.startswith('/wallet')) and not in_assets)) %}
-      {{ item('/industry/slots', 'Slots', 'slots', p.startswith('/industry/slots')) }}
-      {{ item('/industry/jobs', 'Jobs', 'jobs', p.startswith('/industry/jobs')) }}
-      {{ item('/industry/manufacturing', 'Manufacturing', 'manufacturing', p.startswith('/industry/manufacturing')) }}
+      {{ item('/industry/slots', 'Slots & Jobs', 'jobs', p.startswith('/industry/slots') or p.startswith('/industry/jobs')) }}
+      {{ item('/industry/manufacturing', 'Manufacturing', 'slots', p.startswith('/industry/manufacturing')) }}
       {{ item('/industry/invention', 'Invention', 'invention', p.startswith('/industry/invention')) }}
       {{ item('/industry/market', 'Market', 'market', p.startswith('/industry/market')) }}
       {{ item('/wallet', 'Wallet', 'wallet', p.startswith('/wallet')) }}
