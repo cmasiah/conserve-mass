@@ -842,6 +842,25 @@ def discord_markup(request: Request, csrf: str = Form(""), discord_user_id: str 
     return _setup("discord")
 
 
+@router.post("/setup/discord/posts")
+async def discord_posts(request: Request, csrf: str = Form("")):
+    """Post or refresh the bot's channel messages now and say what happened to each."""
+    from app.discord_bot import bot_posts
+    require_csrf(request, csrf)
+    s = get_settings()
+    out = await bot_posts()
+    shown = {k: v for k, v in out.items()
+             if k in ("Bot", "Alerts buttons", "Pricing post") or v.startswith("failed")}
+    if not s.discord_freight_channel_id:
+        shown["Alerts buttons"] = "DISCORD_FREIGHT_CHANNEL_ID is not set"
+    if not s.discord_pricing_channel_id:
+        shown["Pricing post"] = "DISCORD_PRICING_CHANNEL_ID is not set"
+    words = {"": "already up to date (or refused: see below)", "posted": "posted", "edited": "updated"}
+    bad = any(v.startswith(("failed", "not ", "DISCORD_")) for v in shown.values())
+    flash(request, " · ".join(f"{k}: {words.get(v, v)}" for k, v in shown.items()), "error" if bad else "ok")
+    return _setup("bot")
+
+
 @router.post("/setup/discord/unlink")
 async def discord_unlink(request: Request, csrf: str = Form(""), discord_user_id: int = Form(...),
                    customer: int = Form(0), db: Session = Depends(get_db)):

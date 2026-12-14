@@ -72,6 +72,10 @@
     <div class="hv-row">
       {% for label, on in bot.wired %}<i class="hv-pill {{ 'hv-pill-ok' if on else '' }}">{{ label }} {{ 'SET' if on else 'NOT SET' }}</i>{% endfor %}
     </div>
+    <form method="post" action="/hauling-v2/setup/discord/posts" class="hv-row">
+      <input type="hidden" name="csrf" value="{{ csrf }}">
+      <button type="submit" class="ore-preset small" data-tip="Post or refresh the alerts buttons and pricing post now">Post now</button>
+    </form>
     {% for label, state, bad in bot.posts %}<div class="hv-post {{ 'hv-err' if bad else 'ore-sub' }}"><b>{{ label }}:</b> {{ state }}</div>{% endfor %}
     <div class="hv-row">
       <i class="hv-pill">≤ {{ bot.dms }} DMS / HOUR</i>

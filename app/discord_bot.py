@@ -130,13 +130,7 @@ class ConserveMassBot(discord.Client):
 
     async def on_ready(self) -> None:
         log.info("Discord bot connected as %s", self.user)
-        from app.services.hauling_v2 import customer_alerts, pricing_post, status_board, tickets
-        for step in (lambda: status_board.sync(self), lambda: tickets.ensure_board(self, TicketOpenView()),
-                     lambda: customer_alerts.ensure_board(self, AlertsView()), lambda: pricing_post.sync(self)):
-            try:                                   # one channel failing never stops the others
-                await step()
-            except Exception:  # noqa: BLE001
-                log.exception("Discord start-up step failed")
+        await bot_posts(self)
 
     def is_ready_for_dm(self) -> bool:
         return self.configured and self.is_ready()
@@ -393,6 +387,28 @@ class TicketOpenView(discord.ui.View):
     @discord.ui.button(label="Open a ticket", emoji="🎫", style=discord.ButtonStyle.primary, custom_id="cm:ticket:open")
     async def open_(self, interaction: discord.Interaction, _button: discord.ui.Button) -> None:
         await open_ticket(interaction)
+
+
+async def bot_posts(client=None) -> dict[str, str]:
+    """Bring every message the bot keeps in a channel up to date, each on its own so one channel
+    failing never stops the others. {what: "posted" | "edited" | "" (nothing to do) | error}.
+    Run at start-up, every 5 minutes, and from Setup → Discord's Post now."""
+    from app.services.hauling_v2 import customer_alerts, pricing_post, status_board, tickets
+    client = client or bot
+    if not client.is_ready():
+        return {"Bot": "not connected to Discord yet"}
+    steps = {"Status": lambda: status_board.sync(client), "Tickets": lambda: tickets.ensure_board(client, TicketOpenView()),
+             "Alerts buttons": lambda: customer_alerts.ensure_board(client, AlertsView()),
+             "Pricing post": lambda: pricing_post.sync(client)}
+    out = {}
+    for name, step in steps.items():
+        try:
+            r = await step()
+            out[name] = ", ".join(r) if isinstance(r, list) else (r or "")
+        except Exception as e:  # noqa: BLE001
+            log.exception("Discord post failed: %s", name)
+            out[name] = f"failed: {type(e).__name__}: {e}"[:200]
+    return out
 
 
 async def switch_alerts(interaction: discord.Interaction, on: bool) -> None:

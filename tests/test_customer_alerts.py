@@ -9,6 +9,7 @@ from sqlalchemy import select
 from app.config import get_settings
 from app.models import HaulCustomerDM, HaulDiscordUser
 from app.services.hauling_v2 import customer_alerts, pricing_post
+from tests.test_assets import client  # noqa: F401 (fixture: signed in, csrf "t")
 from tests.test_hauling_v2_center import _contract, center  # noqa: F401 (fixture)
 
 ALT = 9002
@@ -204,3 +205,37 @@ def test_beta_badge_on_system_glows_like_the_others():
     from pathlib import Path
     t = (Path(__file__).resolve().parents[1] / "app/web/templates/partials/system_tiles.html").read_text()
     assert '<span class="beta-badge">Beta</span>' in t
+
+
+def test_one_channel_failing_never_stops_the_others(center, monkeypatch):
+    from app import discord_bot
+    from app.services.hauling_v2 import status_board, tickets
+    db, _ = center
+
+    async def boom(*a, **k):
+        raise RuntimeError("signs rate limit")
+
+    async def fine(*a, **k):
+        return "posted"
+    monkeypatch.setattr(status_board, "sync", boom)
+    monkeypatch.setattr(tickets, "ensure_board", fine)
+    monkeypatch.setattr(customer_alerts, "ensure_board", fine)
+    monkeypatch.setattr(pricing_post, "sync", fine)
+
+    class Client:
+        def is_ready(self):
+            return True
+    out = asyncio.run(discord_bot.bot_posts(Client()))
+    assert out["Status"].startswith("failed: RuntimeError") and out["Alerts buttons"] == out["Pricing post"] == "posted"
+
+
+def test_post_now_says_what_happened(client, monkeypatch):  # noqa: F811
+    from app import discord_bot
+
+    async def fake(client=None):
+        return {"Status": "", "Tickets": "", "Alerts buttons": "posted", "Pricing post": "failed: Forbidden: 403"}
+    monkeypatch.setattr(discord_bot, "bot_posts", fake)
+    monkeypatch.setattr(get_settings(), "discord_freight_channel_id", 1)
+    monkeypatch.setattr(get_settings(), "discord_pricing_channel_id", 2)
+    r = client.post("/hauling-v2/setup/discord/posts", data={"csrf": "t"}, follow_redirects=True)
+    assert "Alerts buttons: posted" in r.text and "Pricing post: failed: Forbidden: 403" in r.text
