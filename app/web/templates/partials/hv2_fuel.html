@@ -13,12 +13,16 @@
   <dl class="hv-strip3">
     <div><dt>Range loaded</dt><dd class="num">{{ '{:,.0f} LY'.format(p.ly_loaded) if p.ly_loaded is not none else '—' }}</dd></div>
     <div><dt>Range empty</dt><dd class="num">{{ '{:,.0f} LY'.format(p.ly_empty) if p.ly_empty is not none else '—' }}</dd></div>
+    <div><dt>Burnt today</dt><dd class="num">{{ '{:,}'.format(p.today) }}</dd></div>
     <div><dt>Burnt 7 d</dt><dd class="num">{{ '{:,}'.format(p.week) }}</dd></div>
     <div><dt>Burnt 30 d</dt><dd class="num">{{ '{:,}'.format(p.month) }}</dd></div>
     <div><dt>Per day</dt><dd class="num">{{ '{:,.0f}'.format(p.per_day) if p.per_day else '—' }}</dd></div>
     <div><dt>Days left</dt><dd class="num {{ 'warn' if p.days_left is not none and p.days_left < 7 else '' }}">{{ '{:,.0f}'.format(p.days_left) if p.days_left is not none else '—' }}</dd></div>
     <div><dt>Spare elsewhere</dt><dd class="num">{{ '{:,}'.format(p.spare) }}</dd></div>
   </dl>
+  {% if p.today_burns %}
+  <div class="hv-facts hv-burns"><span><i>Today · {{ fuel.clock }}</i></span>{% for b in p.today_burns %}<span><i>{{ b.at }}</i><b class="num">−{{ '{:,}'.format(b.units) }}</b></span>{% endfor %}</div>
+  {% endif %}
   {% if p.refuel and (p.low or (p.days_left is not none and p.days_left < 7)) %}
   <div class="hv-facts"><span><i>Refuel from</i><b>{{ p.refuel.system }} · {{ p.refuel.box or p.refuel.site }}</b></span><span><i>Holds</i><b class="num">{{ '{:,}'.format(p.refuel.units) }}</b></span><span><i>Owner</i><b>{{ p.refuel.owner }}</b></span></div>
   {% endif %}

@@ -96,6 +96,27 @@ def test_the_burn_is_what_went_down_between_notes_and_top_ups_never_count(tanks)
     assert len(fuel._log(tanks)["11"]) == 1
 
 
+def test_today_counts_from_local_midnight_and_lists_each_burn(tanks):
+    from datetime import datetime
+    from app.services import prefs
+    now = datetime(2026, 12, 14, 3, 0)                        # 21:00 the day before, six hours behind UTC
+    fuel.record(tanks, {11: 300_000}, datetime(2026, 12, 13, 5, 0))     # 23:00 local the night before
+    fuel.record(tanks, {11: 290_000}, datetime(2026, 12, 13, 5, 30))    # burnt before local midnight
+    fuel.record(tanks, {11: 272_000}, datetime(2026, 12, 13, 20, 5))    # 14:05 local: burnt 18k
+    fuel.record(tanks, {11: 500_000}, datetime(2026, 12, 13, 21, 0))    # topped up: not a burn
+    fuel.record(tanks, {11: 490_800}, datetime(2026, 12, 13, 22, 10))   # 16:10 local: burnt 9.2k
+    tanks.commit()
+    pilots = fleet.detect(tanks)
+    zed = lambda: next(r for r in fuel.status(tanks, pilots, now)["pilots"] if r["name"] == "Zed")  # noqa: E731
+    # no time zone saved: EVE time, where it's already the 14th, so nothing yet today
+    assert zed()["today"] == 0 and zed()["today_burns"] == []
+    assert prefs.set_timezone(tanks, "Etc/GMT+6")             # six hours behind UTC, all year
+    st = fuel.status(tanks, pilots, now)
+    row = next(r for r in st["pilots"] if r["name"] == "Zed")
+    assert row["today"] == 27_200 and st["clock"] == "your time"
+    assert row["today_burns"] == [{"at": "14:05", "units": 18_000}, {"at": "16:10", "units": 9_200}]
+
+
 def test_the_asset_sync_notes_fuel_once_per_change(tanks):
     from app.models import Asset
     assert fuel.note_after_sync(tanks) and not fuel.note_after_sync(tanks)
