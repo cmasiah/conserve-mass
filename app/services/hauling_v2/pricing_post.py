@@ -22,6 +22,16 @@ log = logging.getLogger(__name__)
 POST_KEY = "hv2:pricing_post"        # {"message_id", "hash"}
 
 
+def refusal(e: Exception) -> str:
+    """Discord's refusal in words the owner can act on."""
+    code = getattr(e, "code", 0)
+    if code in (50001, 50013) or getattr(e, "status", 0) == 403:
+        return "Discord refused: give the bot's role View Channel, Send Messages and Embed Links in that channel"
+    if code == 10003 or getattr(e, "status", 0) == 404:
+        return "Discord can't find that channel: check the channel ID"
+    return f"Discord refused: {e}"[:200]
+
+
 def isk(v: float) -> str:
     """25b, 1.5b, 500m: how the post writes ISK."""
     for div, unit in ((1e12, "t"), (1e9, "b"), (1e6, "m")):
@@ -61,7 +71,8 @@ def plan(db) -> dict:
     body = text(db)
     state = dict(jump._get_json(db, POST_KEY, {}) or {})
     digest = hashlib.sha1(body.encode()).hexdigest()[:16]
-    return {"text": body, "hash": digest, "message_id": state.get("message_id"), "changed": digest != state.get("hash")}
+    return {"text": body, "hash": digest, "message_id": state.get("message_id"), "changed": digest != state.get("hash"),
+            "error": state.get("error")}
 
 
 async def sync(bot=None) -> str:
@@ -76,7 +87,7 @@ async def sync(bot=None) -> str:
         return ""
     with session_scope() as db:
         p = plan(db)
-    if p["message_id"] and not p["changed"]:
+    if p["message_id"] and not p["changed"] and not p["error"]:
         return ""
     channel, mid, done = bot.get_partial_messageable(channel_id), p["message_id"], ""
     try:
@@ -91,6 +102,11 @@ async def sync(bot=None) -> str:
             done = "posted"
     except discord.HTTPException as e:                     # no permission there, a wrong ID
         log.warning("Pricing channel not updated: %s", e)
+        with session_scope() as db:                        # shown on Setup → Discord; tried again in 5 min
+            state = dict(jump._get_json(db, POST_KEY, {}) or {})
+            state["error"] = refusal(e)
+            jump._set_json(db, POST_KEY, state)
+            db.commit()
         return ""
     with session_scope() as db:
         jump._set_json(db, POST_KEY, {"message_id": mid, "hash": p["hash"]})

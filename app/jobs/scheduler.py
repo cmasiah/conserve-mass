@@ -119,6 +119,10 @@ def start() -> None:
         from app.services.hauling_v2 import pricing_post
         await status_board.sync()
         await pricing_post.sync()                           # numbers changed some other way: catch up
+        from app.discord_bot import AlertsView, bot
+        from app.services.hauling_v2 import customer_alerts
+        if bot.is_ready():
+            await customer_alerts.ensure_board(bot, AlertsView())   # deleted, or refused at start-up
 
     async def customer_dms() -> None:                       # "your haul was delivered", on its own budget
         from app.services.hauling_v2 import customer_alerts

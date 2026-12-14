@@ -165,3 +165,42 @@ def test_pricing_post_takes_its_numbers_from_setup(center):
 @pytest.mark.parametrize("v,out", [(25e9, "25b"), (1.5e9, "1.5b"), (500e6, "500m"), (2.25e12, "2.25t")])
 def test_isk_is_written_short(v, out):
     assert pricing_post.isk(v) == out
+
+
+def test_a_refused_post_says_why_on_setup_and_is_tried_again(center, monkeypatch):
+    db, _ = center
+    s = get_settings()
+    monkeypatch.setattr(s, "discord_pricing_channel_id", 55)
+
+    class Channel:
+        def __init__(self, refuse):
+            self.refuse = refuse
+
+        async def send(self, content=None, **k):
+            if self.refuse:
+                raise discord.Forbidden(type("R", (), {"status": 403, "reason": "Forbidden"})(), {"code": 50001, "message": "Missing Access"})
+            return type("M", (), {"id": 9})()
+
+    class Bot:
+        refuse = True
+
+        def is_ready(self):
+            return True
+
+        def get_partial_messageable(self, cid):
+            return Channel(self.refuse)
+
+    bot = Bot()
+    assert asyncio.run(pricing_post.sync(bot)) == ""
+    db.expire_all()
+    assert "View Channel, Send Messages and Embed Links" in pricing_post.plan(db)["error"]
+    bot.refuse = False                                   # permission granted: the next check posts it
+    assert asyncio.run(pricing_post.sync(bot)) == "posted"
+    db.expire_all()
+    assert pricing_post.plan(db)["error"] is None
+
+
+def test_beta_badge_on_system_glows_like_the_others():
+    from pathlib import Path
+    t = (Path(__file__).resolve().parents[1] / "app/web/templates/partials/system_tiles.html").read_text()
+    assert '<span class="beta-badge">Beta</span>' in t

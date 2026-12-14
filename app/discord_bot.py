@@ -130,12 +130,13 @@ class ConserveMassBot(discord.Client):
 
     async def on_ready(self) -> None:
         log.info("Discord bot connected as %s", self.user)
-        from app.services.hauling_v2 import status_board, tickets
-        await status_board.sync(self)
-        await tickets.ensure_board(self, TicketOpenView())
-        from app.services.hauling_v2 import customer_alerts, pricing_post
-        await customer_alerts.ensure_board(self, AlertsView())
-        await pricing_post.sync(self)
+        from app.services.hauling_v2 import customer_alerts, pricing_post, status_board, tickets
+        for step in (lambda: status_board.sync(self), lambda: tickets.ensure_board(self, TicketOpenView()),
+                     lambda: customer_alerts.ensure_board(self, AlertsView()), lambda: pricing_post.sync(self)):
+            try:                                   # one channel failing never stops the others
+                await step()
+            except Exception:  # noqa: BLE001
+                log.exception("Discord start-up step failed")
 
     def is_ready_for_dm(self) -> bool:
         return self.configured and self.is_ready()

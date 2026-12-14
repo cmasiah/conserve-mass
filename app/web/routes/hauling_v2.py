@@ -727,8 +727,21 @@ def _bot_ctx() -> dict:
              ("PILOT ROLE", bool(s.discord_pilot_role_id)), ("CHERRY ROLE", bool(s.discord_cherry_role_id)),
              ("STATUS CHANNEL", bool(s.discord_status_channel_id)), ("STATUS SIGN", bool(s.discord_status_sign_id)),
              ("INCURSION SIGN", bool(s.discord_incursion_sign_id)), ("SUPPORT CHANNEL", bool(s.discord_support_channel_id)),
-             ("DISPATCH ROLE", bool(s.discord_dispatch_role_id)), ("PUBLIC QUOTES", bool(s.discord_freight_public)))
-    return {"wired": wired, "dms": s.discord_max_messages_per_hour, "digest": s.digest_threshold, "mute": s.spam_contracts_per_hour}
+             ("DISPATCH ROLE", bool(s.discord_dispatch_role_id)), ("PUBLIC QUOTES", bool(s.discord_freight_public)),
+             ("FREIGHT CHANNEL", bool(s.discord_freight_channel_id)), ("ALERTS ROLE", bool(s.discord_alerts_role_id)),
+             ("PRICING CHANNEL", bool(s.discord_pricing_channel_id)))
+    from app.db import session_scope
+    from app.services import jump
+    from app.services.hauling_v2 import customer_alerts, pricing_post
+    posts = []
+    with session_scope() as db:
+        for label, on, key in (("Alerts buttons", s.discord_freight_channel_id, customer_alerts.BOARD_KEY),
+                               ("Pricing post", s.discord_pricing_channel_id, pricing_post.POST_KEY)):
+            if on:
+                st = jump._get_json(db, key, {}) or {}
+                posts.append((label, st.get("error") or ("Posted" if st.get("message_id") else "Waiting for the bot"),
+                              bool(st.get("error"))))
+    return {"wired": wired, "posts": posts, "dms": s.discord_max_messages_per_hour, "digest": s.digest_threshold, "mute": s.spam_contracts_per_hour}
 
 
 def _janice_ctx(db: Session) -> dict:

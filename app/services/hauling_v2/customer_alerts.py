@@ -31,6 +31,7 @@ from app.config import get_settings
 from app.db import session_scope, utcnow
 from app.models import Character, HaulCustomerDM, HaulDiscordUser, HaulGroupMember
 from app.services import jump
+from app.services.hauling_v2.pricing_post import refusal
 
 log = logging.getLogger(__name__)
 
@@ -218,6 +219,11 @@ async def ensure_board(bot, view) -> str:
             done = "posted"
     except discord.HTTPException as e:
         log.warning("Alerts channel not updated: %s", e)
+        with session_scope() as db:                        # shown on Setup → Discord; tried again in 5 min
+            state = dict(jump._get_json(db, BOARD_KEY, {}) or {})
+            state["error"] = refusal(e)
+            jump._set_json(db, BOARD_KEY, state)
+            db.commit()
         return ""
     with session_scope() as db:
         jump._set_json(db, BOARD_KEY, {"message_id": mid, "hash": digest})
