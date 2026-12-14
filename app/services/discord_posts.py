@@ -369,7 +369,7 @@ Log in with your main first. Type the corporation's exact name. Once Dispatch ap
 - *No cyno can be lit in …* → that system is jammed right now; pick another or try later
 - Anything else → press **Open a ticket** in #🆘┃support""",
 }
-# Your own wording, kept as written ("As written") with a shorter take beside it.
+# Your own wording, lightly trimmed as the default, with it as written (and a shorter take) beside it.
 WELCOME = """# :cherries: CONSERVE MASS LOGISTICS
 ## Cherry Defence Shipyards · Fountain Freight
 Jump freight across Fountain under the corporation **Conserve Mass**.
@@ -396,7 +396,28 @@ Every reply from the bot is visible only to you. Nobody else in the server sees 
 - {support_channel} [roles req'd] · press **Open a ticket** for a private thread; only you and Dispatch can see it
 - {status_channel} [roles req'd] · open or paused, and systems we can't reach right now"""
 VERSIONS = {
-    "welcome": (("As written", WELCOME), ("Short", """## Conserve Mass Logistics
+    "welcome": (("Trimmed (default)", """# :cherries: CONSERVE MASS LOGISTICS
+Jump freight across Fountain for Cherry Defence Shipyards, under the corporation **Conserve Mass**.
+
+## :rocket: Getting started
+1. In {quote_channel}, run `/login` and sign in with your EVE character.
+2. Run `/freight` for a courier or `/freight_bulk` for big moves.
+3. Make the in-game contract to **Conserve Mass** with the numbers on your quote card.
+
+## :key: About `/login`
+- It uses EVE's own sign-in page (login.eveonline.com) and asks for no permissions.
+- We only read your character's name, corporation and alliance. No access is kept.
+- It sets your nickname and roles. Cherry Defence members get hub pricing automatically.
+- The rest of the server opens once you're logged in. Wrong character? Run it again; the link lasts 15 minutes.
+
+## :lock: Quotes are private
+Only you see the bot's replies. Your route, cargo and collateral stay between you and us.
+
+## :compass: Channels
+- {pricing_channel} · prices and how to make the contract
+- {quote_channel} · run your commands here
+- {support_channel} · open a ticket for a private thread with Dispatch (after login)
+- {status_channel} · open or paused, and systems we can't reach (after login)"""), ("As written", WELCOME), ("Short", """## Conserve Mass Logistics
 Jump freight across Fountain for Cherry Defence Shipyards.
 
 **1.** In {quote_channel}, run `/login` and sign in with EVE.
@@ -409,16 +430,23 @@ Only you see the bot's replies, so your quotes stay private.
 
 Pricing and contracts: {pricing_channel}
 Help: {support_channel} · Status: {status_channel}""")),
-    "rules": (("As written", """## :scroll: Rules
+    "rules": (("Trimmed (default)", """## :scroll: Rules
+1. The service is for Cherry Defence members for now.
+2. Contract only to **Conserve Mass**. Copy the name from your quote card.
+3. Staff never DM you first and never ask for ISK outside a contract. Report anyone who does.
+4. Keep {quote_channel} for commands. For questions, open a ticket in {support_channel}.
+5. No spam, scams, invites or advertising.
+6. Alliance rules and Discord's Terms apply.
+-# Our only bot is **Conserve Mass Transit Authority**. It answers slash commands and never messages you first."""), ("As written", """## :scroll: Rules
 1. This service is for Cherry Defence members right now.
 2. Contract only to the corporation **Conserve Mass**. Copy the name from your quote card.
 3. **Staff never DM you first** and never ask for ISK outside a contract. Report anyone who does.
 4. Keep {quote_channel} to commands. Questions go in a ticket: press **Open a ticket** in {support_channel}.
 5. No spam, scams, invites or advertising.
 6. Alliance rules and Discord's Terms apply here.
--# The only bot here is **Conserve Mass Transit Authority**. It replies to slash commands and never messages you first."""),),
+-# The only bot here is **Conserve Mass Transit Authority**. It replies to slash commands and never messages you first.""")),
 }
-SHORT["welcome"], SHORT["rules"] = WELCOME, VERSIONS["rules"][0][1]
+SHORT["welcome"], SHORT["rules"] = VERSIONS["welcome"][0][1], VERSIONS["rules"][0][1]
 NAMES = {STATUS: "Service status", PRICING: "Pricing and how it works", ALERTS: "Alerts buttons", TICKETS: "Open a ticket"}
 # Ready-made drafts of your own text (they post when you press Post): (key, name, the setting
 # naming its channel). Welcome comes before Rules, so posted in that order they read top down.
