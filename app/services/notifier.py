@@ -51,6 +51,24 @@ DIGEST_TITLES = {
     "order_undercut": "💸 {n} sell orders undercut",
 }
 
+# Contract news you made yourself: the other side (who accepted, or who put it up) is one of
+# your own linked characters. Reminders and problems (expiring, delivery due, failed,
+# mismatched returns) still come, since they still need doing.
+OWN_NEWS = {"char_accepted": "author", "new_contract": "subject", "inbox_contract": "subject",
+            "status_accepted": "subject", "status_cancelled": "subject", "status_deleted": "subject",
+            "status_rejected": "subject"}
+
+
+def _is_own(db: Session, kind: str, subject_id: int | None, author_id: int | None) -> bool:
+    who = OWN_NEWS.get(kind)
+    party = author_id if who == "author" else subject_id if who == "subject" else None
+    if not party:
+        return False
+    from app.models import Character
+    from app.services import prefs
+    return prefs.skip_own(db) and db.get(Character, party) is not None
+
+
 _sent_times: deque[float] = deque()  # monotonic timestamps of messages sent (last hour)
 
 
@@ -64,7 +82,7 @@ def enqueue(db: Session, *, ref: str, kind: str, title: str, body: str = "",
     Pictures: `type_id` picks a ship render or an item icon; `author_id` (else the subject,
     when it is a character) puts a portrait and name at the top of the card."""
     from app.services import dm_art, prefs
-    if not prefs.is_enabled(db, kind):
+    if not prefs.is_enabled(db, kind) or _is_own(db, kind, subject_id, author_id):
         return False
     art = dm_art.for_type(db, type_id) if type_id else {}
     thumb = thumb or art.get("thumb")
