@@ -437,7 +437,7 @@ Help: {support_channel} · Status: {status_channel}""")),
 4. Keep {quote_channel} for commands. For questions, open a ticket in {support_channel}.
 5. No spam, scams, invites or advertising.
 6. Alliance rules and Discord's Terms apply.
--# Our only bot is **Conserve Mass Transit Authority**. It answers slash commands and never messages you first."""), ("As written", """## :scroll: Rules
+-# Our only bot is **Conserve Mass Transit Authority**. The only DM it sends on its own says your haul was delivered (`/alerts` turns it off). It never asks for ISK, logins or links in a DM."""), ("As written", """## :scroll: Rules
 1. This service is for Cherry Defence members right now.
 2. Contract only to the corporation **Conserve Mass**. Copy the name from your quote card.
 3. **Staff never DM you first** and never ask for ISK outside a contract. Report anyone who does.

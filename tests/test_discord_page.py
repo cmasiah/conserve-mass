@@ -348,5 +348,5 @@ def test_welcome_and_rules_link_the_channels_and_come_in_order(center, monkeypat
     text, problems = dp.check(db, welcome.kind, welcome.body)
     assert not problems and "1. In <#12>, run `/login`" in text and "- <#14> · open a ticket" in text and "- <#15> · open or paused" in text
     text, problems = dp.check(db, rules.kind, rules.body)
-    assert not problems and "4. Keep <#12> for commands." in text and "**Conserve Mass Transit Authority**" in text
+    assert not problems and "4. Keep <#12> for commands." in text and "only DM it sends on its own says your haul was delivered" in text
     assert posts["quote_terminal"].channel_id == 12
