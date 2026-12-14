@@ -159,3 +159,4 @@
 .ore-hud button.ore-chip { border-radius: 2px; }
 .ore-hud .ore-bar { display: flex; flex-wrap: wrap; align-items: center; gap: .6rem; margin: 0 0 .9rem; }
 .ore-hud [hidden] { display: none !important; }
+.ore-hud .sj-tabs { display: flex; gap: .4rem; margin-left: 1rem; }

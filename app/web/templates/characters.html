@@ -489,16 +489,17 @@
 </div>
 <script nonce="{{ csp_nonce() }}">
 // Right-click a character row: Make main / Make poller (the columns for them are gone).
+// Listens on the page, not the table: switching tabs swaps in a new table.
 (() => {
-  const table = document.querySelector('table.chars-table[data-csrf]'); if (!table) return;
-  let menu;
+  let menu, table;
   const close = () => { if (menu) { menu.remove(); menu = null; } };
   const post = (url) => {
     const f = document.createElement('form'); f.method = 'post'; f.action = url;
     const c = document.createElement('input'); c.type = 'hidden'; c.name = 'csrf'; c.value = table.dataset.csrf;
     f.append(c); document.body.append(f); f.submit();
   };
-  table.addEventListener('contextmenu', (e) => {
+  document.addEventListener('contextmenu', (e) => {
+    table = e.target.closest && e.target.closest('table.chars-table[data-csrf]'); if (!table) return;
     const tr = e.target.closest('tr[id^="c"]'); if (!tr) return;
     const id = tr.id.slice(1), name = tr.dataset.name || '';
     const items = [['Open card', () => tr.querySelector('[data-card]')?.click()]];

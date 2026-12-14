@@ -1,0 +1,56 @@
+{#- Discord accounts: who logged in, quote blocks, random raises, alt-corp requests and the bot's replies. -#}
+<section class="ore-panel" id="accounts">
+  <h2>Discord accounts<span class="ore-tag">{{ discord | length }}</span></h2>
+    <div class="hv-row">{% if link_ready %}<form method="post" action="/hauling-v2/setup/login" class="inline"><input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="on" value="{{ 1 if login_paused else 0 }}">
+      <button type="submit" class="hv-pill hv-pill-btn {{ '' if login_paused else 'hv-pill-ok' }}" data-tip="{{ 'Turn login back on' if login_paused else 'Turn login off: no new people through /login' }}">{{ 'LOGIN OFF' if login_paused else 'LOGIN ON' }}</button></form>
+      {% else %}<i class="hv-pill">LOGIN NOT SET UP</i>{% endif %}<a class="ore-chip" href="/hauling-v2/link-preview">Preview login page</a></div>
+    {% for r in lists.alt_requests %}
+    <div class="hv-row" id="alt{{ r.id }}"><i class="hv-pill hv-pill-expected">ALT CORP</i><b>{{ r.corp_name }}</b><span class="ore-tag">{{ r.character_name }}</span>
+      <form method="post" action="/hauling-v2/setup/alt/{{ r.id }}" class="inline"><input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="ok" value="1"><button type="submit" class="ore-preset small">Approve</button></form>
+      <form method="post" action="/hauling-v2/setup/alt/{{ r.id }}" class="inline"><input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="ok" value="0"><button type="submit" class="ore-preset small">Deny</button></form></div>
+    {% endfor %}
+    <form class="hv-row" method="post" action="/hauling-v2/setup/discord">
+      <input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="blocked" value="1">
+      <label class="ore-f"><span>Discord user ID</span><input name="discord_user_id" inputmode="numeric" autocomplete="off" required></label>
+      <label class="ore-f"><span>Name</span><input name="name" autocomplete="off"></label>
+      <label class="ore-f ore-f-wide"><span>Message instead of a quote</span><input name="message" placeholder="{{ lists.block_message }}" autocomplete="off"></label>
+      <button type="submit" class="ore-preset small">Block</button>
+    </form>
+    <form class="hv-row" method="post" action="/hauling-v2/setup/discord/markup">
+      <input type="hidden" name="csrf" value="{{ csrf }}">
+      <label class="ore-f"><span>Discord user ID</span><input name="discord_user_id" inputmode="numeric" autocomplete="off" required></label>
+      <label class="ore-f"><span>Name</span><input name="name" autocomplete="off"></label>
+      <label class="ore-f hv-f-s"><span>Randomize +%</span><input name="markup" value="30-80" autocomplete="off"></label>
+      <button type="submit" class="ore-preset small">Randomize</button>
+      <span class="hv-set-h">Quoted as usual, at a hidden higher price: the same for the same route every time.</span>
+    </form>
+    <details class="ore-drawer hv-fold" id="replies">
+      <summary>Bot replies</summary>
+      <form method="post" action="/hauling-v2/setup/replies">
+        <input type="hidden" name="csrf" value="{{ csrf }}">
+        <div class="hv-stack">
+          {% for key, label, text, builtin in lists.replies %}
+          <label class="ore-f"><span>{{ label }}</span><input name="{{ key }}" value="{{ text if text != builtin else '' }}" placeholder="{{ builtin }}" maxlength="300" autocomplete="off"></label>
+          {% endfor %}
+          <label class="ore-f"><span>Blocked</span><input name="block_message" value="{{ lists.block_message }}" maxlength="300" autocomplete="off"></label>
+        </div>
+        <div class="hv-row"><button type="submit" class="ore-preset small hv-go">Save replies</button></div>
+      </form>
+    </details>
+    {% if discord %}
+    <table class="ore-t sortable" data-sort-key="hv2.discord">
+      <thead><tr><th data-sort="text">Character</th><th data-sort="text">Discord name</th><th data-sort="text">Discord ID</th><th data-sort="text">Logged in</th><th data-sort="text">Quotes</th><th data-sort="text">Message</th><th></th></tr></thead>
+      <tbody>{% for u in discord %}
+        <tr><td>{{ u.character_name or '—' }}</td><td>{{ u.discord_name or '—' }}</td><td class="num">{{ u.discord_user_id }}</td>
+          <td class="num">{{ u.linked_at.strftime('%Y-%m-%d') if u.linked_at else '—' }}</td>
+          <td><i class="hv-pill {{ 'hv-pill-cap' if u.quotes_blocked else 'hv-pill-ok' }}">{{ 'BLOCKED' if u.quotes_blocked else 'OK' }}</i>{% if show_markup(u) %}<i class="hv-pill hv-pill-cap">RANDOM +{{ show_markup(u) }}%</i>{% endif %}</td>
+          <td>{{ u.block_message if u.quotes_blocked and u.block_message else '' }}</td>
+          <td><form method="post" action="/hauling-v2/setup/discord"><input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="discord_user_id" value="{{ u.discord_user_id }}"><input type="hidden" name="blocked" value="{{ 0 if u.quotes_blocked else 1 }}"><input type="hidden" name="message" value="{{ u.block_message or '' }}">
+            <button type="submit" class="hv-pill hv-pill-btn">{{ 'Lift' if u.quotes_blocked else 'Block' }}</button></form>
+            {% if show_markup(u) %}<form method="post" action="/hauling-v2/setup/discord/markup"><input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="discord_user_id" value="{{ u.discord_user_id }}"><input type="hidden" name="markup" value="">
+            <button type="submit" class="hv-pill hv-pill-btn">Stop random</button></form>{% endif %}
+            {% if u.character_id %}<form method="post" action="/hauling-v2/setup/discord/unlink"><input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="discord_user_id" value="{{ u.discord_user_id }}">
+            <button type="submit" class="hv-pill hv-pill-btn">Log out</button></form>{% endif %}</td></tr>{% endfor %}</tbody>
+    </table>
+    {% endif %}
+</section>

@@ -2,7 +2,7 @@
     so they follow what changes (Discord connecting, updater seen, checks) without a reload. -#}
 {% set fails_n = failed_n | default(0) %}{% set worst = esi_expected | sum(attribute='per_hour') | round(0) | int %}
   <div class="sys-tile {{ 'warn' if ver.update_available else ('bad' if ver.error else '') }}">
-    <div class="st-l">Version{% if ver.channel == "beta" %} <i class="hv-pill">beta</i>{% endif %}</div>
+    <div class="st-l">Version{% if ver.channel == "beta" %} <span class="beta-badge">Beta</span>{% endif %}</div>
     <div class="st-v mono">{{ ver.current }}</div>
     <div class="st-s">
       {% if ver.update_available %}<i class="hv-pill hv-pill-front">{{ ver.latest_label }} ready</i>

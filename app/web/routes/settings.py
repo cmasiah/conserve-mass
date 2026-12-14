@@ -13,6 +13,11 @@ router = APIRouter(prefix="/settings", dependencies=[Depends(require_user)])
 
 
 @router.get("/notifications")
+def notifications_moved():
+    """Notifications live on the Discord page now."""
+    return RedirectResponse("/discord/notifications", status_code=303)
+
+
 def notifications(request: Request, db: Session = Depends(get_db)):
     from sqlalchemy import func, select
 
@@ -21,7 +26,7 @@ def notifications(request: Request, db: Session = Depends(get_db)):
     notes = db.scalars(select(Notification).order_by(
         func.coalesce(Notification.sent_at, Notification.created_at).desc()).limit(60)).all()
     return render(request, "settings_notifications.html", notes=group_for_display(notes)[:20],
-                  **prefs.snapshot(db))
+                  dc_page="notifications", **prefs.snapshot(db))
 
 
 @router.post("/notifications")
@@ -31,7 +36,7 @@ async def save_notifications(request: Request, db: Session = Depends(get_db)):
     # The write runs on a worker thread so a busy database can't stall the event loop.
     await run_in_threadpool(prefs.save, db, {k: str(v) for k, v in form.items()})
     flash(request, "Notification preferences saved.")
-    return RedirectResponse("/settings/notifications", status_code=303)
+    return RedirectResponse("/discord/notifications", status_code=303)
 
 
 @router.post("/notifications/tz")

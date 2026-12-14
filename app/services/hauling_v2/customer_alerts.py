@@ -17,7 +17,6 @@ that one is marked skipped and never retried.
 """
 from __future__ import annotations
 
-import hashlib
 import logging
 import time
 from collections import deque
@@ -30,17 +29,11 @@ from sqlalchemy.orm import Session
 from app.config import get_settings
 from app.db import session_scope, utcnow
 from app.models import Character, HaulCustomerDM, HaulDiscordUser, HaulGroupMember
-from app.services import jump
 
 log = logging.getLogger(__name__)
 
-BOARD_KEY = "hv2:alerts_board"        # {"message_id", "hash"}
 REASON = "Delivery alerts switched on or off"
 ALERTS = {"delivery": ("📦 Delivery alerts", "A private message when we deliver your courier or bulk job.")}
-BOARD = {"title": "🔔 Alerts",
-         "text": "\n".join(f"**{label}**\n{help_}" for label, help_ in ALERTS.values())
-                 + "\n\nOn by default once you've used `/login`. Switch them here or with `/alerts`.",
-         "color": 0xF59E0B}
 MAX_ATTEMPTS = 3
 _sent: deque[float] = deque()         # monotonic times of customer messages sent in the last hour
 
@@ -186,40 +179,3 @@ async def send_pending(bot=None) -> int:
             d.error, d.sent_at = error, (utcnow() if status == "sent" else None)
             db.commit()
     return sent
-
-
-# ------------------------------------------------------------------ the buttons in the alerts channel
-
-def board_embed() -> discord.Embed:
-    return discord.Embed(title=BOARD["title"], description=BOARD["text"], color=BOARD["color"])
-
-
-async def ensure_board(bot, view) -> str:
-    """Post the alerts message with its buttons if it isn't there; edit it when its words
-    change. Returns "posted", "edited" or ""."""
-    channel = get_settings().discord_freight_channel_id
-    if not channel:
-        return ""
-    with session_scope() as db:
-        state = dict(jump._get_json(db, BOARD_KEY, {}) or {})
-    digest = hashlib.sha1(repr(sorted(BOARD.items())).encode()).hexdigest()[:16]
-    mid, done = state.get("message_id"), ""
-    try:
-        if mid:
-            try:
-                await bot.http.get_message(channel, mid)
-                if state.get("hash") != digest:
-                    await bot.get_partial_messageable(channel).get_partial_message(mid).edit(embed=board_embed(), view=view)
-                    done = "edited"
-            except discord.NotFound:                    # deleted: post it again
-                mid = None
-        if not mid:
-            mid = (await bot.get_partial_messageable(channel).send(embed=board_embed(), view=view)).id
-            done = "posted"
-    except discord.HTTPException as e:
-        log.warning("Alerts channel not updated: %s", e)
-        return ""
-    with session_scope() as db:
-        jump._set_json(db, BOARD_KEY, {"message_id": mid, "hash": digest})
-        db.commit()
-    return done

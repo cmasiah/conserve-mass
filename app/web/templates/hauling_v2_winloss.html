@@ -1,17 +1,9 @@
-{% extends "base.html" %}
-{% block title %}Win / Loss · {{ APP_NAME }}{% endblock %}
-{% block head %}<link rel="stylesheet" href="/static/css/ore.css?v={{ ASSET_V }}">
-<link rel="stylesheet" href="/static/css/hauling-ore.css?v={{ ASSET_V }}">{% endblock %}
-{% block content %}
-<div class="ore-hud hv hv-page">
-  <header class="ore-head">
-    <h1>Win / Loss</h1>
-    <span class="ore-sub">Discord quotes · won within {{ win_days }} days</span>
-    {% include "partials/hv2_nav.html" %}
-  </header>
+{% extends "discord_base.html" %}
+{% block dc_sub %}Quotes · won within {{ win_days }} days{% endblock %}
+{% block dc_body %}
 
   <nav class="ore-presets" aria-label="Period">
-    {% for d, label in periods %}<a class="ore-preset small" href="/hauling-v2/win-loss?days={{ d }}" aria-pressed="{{ 'true' if d == days else 'false' }}">{{ label }}</a>{% endfor %}
+    {% for d, label in periods %}<a class="ore-preset small" href="/discord/quotes?days={{ d }}" aria-pressed="{{ 'true' if d == days else 'false' }}">{{ label }}</a>{% endfor %}
   </nav>
 
   <section class="ore-kpis hv-kpis hv-kpis-6">
@@ -106,5 +98,4 @@
     </table>
     {% else %}<span class="ore-empty">No quotes in this period</span>{% endif %}
   </section>
-</div>
 {% endblock %}

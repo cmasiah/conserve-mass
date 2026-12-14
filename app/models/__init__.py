@@ -17,7 +17,7 @@ from app.models.manufacturing import (  # noqa: F401,E402
     SdeDecryptor, SdeGroup, SdeMaterial, SdeProduct, SdeSkill, SdeType, SdeTypeMaterial,
 )
 from app.models.hauling_v2 import (  # noqa: F401,E402
-    HaulCompetitorQuote, HaulCreditEntry, HaulCustomerDM, HaulCustomerGroup, HaulDiscordUser, HaulGroupMember, HaulPriceSnapshot,
+    HaulCompetitorQuote, HaulCreditEntry, DiscordPost, DiscordTemplate, HaulCustomerDM, HaulCustomerGroup, HaulDiscordUser, HaulGroupMember, HaulPriceSnapshot,
 )
 from app.models.market import (  # noqa: F401,E402
     MarketBest, MarketOrder, PiColony, PiSample, WalletBalance, WalletJournal, WalletTransaction,

@@ -508,7 +508,7 @@ def test_the_owner_can_preview_the_link_page_without_setting_linking_up(db):
         anon.get("/__test/login-preview")
         done = anon.get("/hauling-v2/link-preview").text
         assert "PREVIEW" in done and "close this browser window" in done and "LOGGED IN" in done and "Boss" in done and "characters/2112000001/portrait" in done and "is-done" in done
-        assert "Preview login page" in anon.get("/hauling-v2/setup").text and "LOGIN NOT SET UP" in anon.get("/hauling-v2/setup").text
+        assert "Preview login page" in anon.get("/discord/customers").text and "LOGIN NOT SET UP" in anon.get("/discord/customers").text
     finally:
         app.router.routes[:] = [r for r in app.router.routes if getattr(r, "path", "") != "/__test/login-preview"]
 
@@ -703,15 +703,16 @@ def test_the_status_channel_holds_one_message_edited_in_place_and_announces_foun
     run = lambda: asyncio.run(status_board.sync(Bot()))                           # noqa: E731
     assert run() == [] and not log                                                 # no channel set: nothing
     monkeypatch.setattr(get_settings(), "discord_status_channel_id", 777)
-    assert run() == ["posted"] and log[0][1] == "# 🟢 OPEN\n**Quotes and contracts as normal.**"
-    assert "🚀 Get a quote: `/freight`\n`/freight_bulk`" in log[0][2] and "🧭 Fountain: ✅ All systems reachable" in log[0][2] and "🕒 Last change: <t:" in log[0][2]
+    assert run() == ["posted"] and log[0][1] == ("# 🟢 OPEN\n**Quotes and contracts as normal.**\n\n"
+                                                "**🚀 Get a quote:** `/freight` · `/freight_bulk`\n\n**🧭 Fountain**\n✅ All systems reachable")
+    assert "🕒 Last change: <t:" in log[0][2]                                       # the words come from the editable message
     assert run() == [] and len(log) == 1                                           # nothing changed: untouched
     status_board.set_orders(db, "paused", "On holiday.", "2026-12-28")
-    assert run() == ["edited"] and log[1][:3] == ("edit", 501, "# 🔴 PAUSED\n> On holiday.")
-    assert "⏸️ Back on: <t:1798416000:D>\n<t:1798416000:R>" in log[1][3] and "Get a quote" not in log[1][3]   # 28 Dec 2026, in each reader's time
+    assert run() == ["edited"] and log[1][:2] == ("edit", 501) and log[1][2].startswith("# 🔴 PAUSED\n> On holiday.")
+    assert "**⏸️ Back on:** <t:1798416000:D> (<t:1798416000:R>)" in log[1][2] and "Get a quote" not in log[1][2]   # 28 Dec 2026, in each reader's time
     jump._set_json(db, jump.INCURSIONS_KEY, {"systems": {str(fountain.system_id): "established", "30000142": "mobilizing"}, "at": "x"})
     assert run() == ["edited", "started"]
-    assert f"⛔ **{fountain.name}** · incursion" in log[2][3] and "Jita" not in log[2][3]
+    assert f"⛔ **{fountain.name}** · incursion" in log[2][2] and "Jita" not in log[2][2]
     assert log[3][1] == f"⚠️ **Incursion in Fountain:** {fountain.name}. No pickups or deliveries there until it clears."
     assert run() == []                                                             # announced once
     jump._set_json(db, jump.INCURSIONS_KEY, {"systems": {}, "at": "x"})
@@ -866,19 +867,6 @@ def test_a_member_opens_one_ticket_a_private_thread_that_pings_dispatch(served, 
     assert threads[tid3]["name"] == "🎫 Some Stranger"                                  # not logged in: their Discord name
 
 
-def test_the_support_message_is_posted_once_and_again_if_deleted(served, monkeypatch):
-    import asyncio
-    import app.discord_bot as bot_mod
-    tickets, bot, calls, _t, messages = _ticket_world(served, monkeypatch)
-    assert _go(lambda: tickets.ensure_board(bot, bot_mod.TicketOpenView())) == "posted"
-    assert calls[0][:2] == ("send", 900) and calls[0][3] == "TicketOpenView"
-    assert _go(lambda: tickets.ensure_board(bot, bot_mod.TicketOpenView())) == "" and len(calls) == 1
-    messages.clear()                                                                  # someone deleted it
-    assert _go(lambda: tickets.ensure_board(bot, bot_mod.TicketOpenView())) == "posted"
-    monkeypatch.setattr(get_settings(), "discord_support_channel_id", None)
-    assert _go(lambda: tickets.ensure_board(bot, bot_mod.TicketOpenView())) == ""
-
-
 def test_the_button_and_slash_command_answer_privately_with_a_link_to_the_ticket(served, monkeypatch):
     import asyncio
     import app.discord_bot as bot_mod
@@ -949,8 +937,8 @@ def test_someone_who_only_ever_quotes_is_flagged_and_can_be_blocked_randomized_o
     found = qi.rows(db, 30)
     (p,) = [x for x in qi.by_customer(db, found) if x["discord_user_id"] == MEMBER]
     assert p["flagged"] and p["lost"] == qi.FLAG_DECIDED and p["won"] == 0 and qi.totals(found, [p])["flagged"] == 1
-    page = client.get("/hauling-v2/win-loss").text
-    assert "FLAGGED" in page and "A → C-N4OD" in page and 'action="/hauling-v2/win-loss/block"' in page and ">Win / Loss</a>" in page
+    page = client.get("/hauling-v2/win-loss").text                                 # moved: lands on the Discord page
+    assert "FLAGGED" in page and "A → C-N4OD" in page and 'action="/hauling-v2/win-loss/block"' in page and ">Quotes</a>" in page
     client.post("/hauling-v2/win-loss/block", data={**T, "discord_user_id": MEMBER, "blocked": 1})
     client.post("/hauling-v2/win-loss/markup", data={**T, "discord_user_id": MEMBER, "markup": "10-30"})
     client.post("/hauling-v2/win-loss/discount", data={**T, "character_id": 9001, "discount": "7.5"})

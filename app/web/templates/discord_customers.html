@@ -1,0 +1,7 @@
+{% extends "discord_base.html" %}
+{% block dc_sub %}Customers · rates, Discord accounts, blocks{% endblock %}
+{% block dc_body %}
+{% include "partials/dc_customers.html" %}
+{% include "partials/dc_accounts.html" %}
+<script src="/static/tables.js?v={{ ASSET_V }}"></script>
+{% endblock %}

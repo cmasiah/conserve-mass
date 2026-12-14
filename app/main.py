@@ -23,6 +23,7 @@ from app.services import mfg
 from app.security import LoginRequired
 from app.web.routes import manufacturing as mfg_routes
 from app.web.routes import market as market_routes, wallet as wallet_routes
+from app.web.routes import discord_page as discord_page_routes
 from app.web.routes import assets as assets_routes, auth, jump as jump_routes, industry, logs, pages, settings as settings_routes
 from app.web.routes import bulk as bulk_routes
 from app.services import imgcache
@@ -315,3 +316,4 @@ app.include_router(market_routes.router)
 app.include_router(wallet_routes.router)
 app.include_router(jump_routes.router)
 app.include_router(settings_routes.router)
+app.include_router(discord_page_routes.router)

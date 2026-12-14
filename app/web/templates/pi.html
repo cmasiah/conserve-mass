@@ -1,4 +1,5 @@
 {% extends "base.html" %}
+{% from "partials/sync.html" import sync_now %}
 {% block title %}Planets · {{ APP_NAME }}{% endblock %}
 {% block head %}<link rel="stylesheet" href="/static/css/ore.css?v={{ ASSET_V }}">
 <link rel="stylesheet" href="/static/css/ore-industry.css?v={{ ASSET_V }}">{% endblock %}
@@ -19,6 +20,7 @@
   <header class="ore-head">
     <h1>Planets</h1>
     <span class="ore-sub">{{ tot.colonies }} colonies · {{ tot.heads }} extractor head{{ 's' if tot.heads != 1 }}</span>
+    <span class="ore-r">{{ sync_now(sync_feeds, "/industry/sync-now", csrf, now, back="/industry/pi", only=["Planets"]) }}</span>
   </header>
 
   {% if scopes.missing %}<div class="ore-note">{{ scopes.missing }} character{{ 's' if scopes.missing != 1 }} without the planets scope<a class="ore-chip" href="/characters/onboard/start?profile=personal&amp;clones=1&amp;more=1">Log in again</a></div>{% endif %}
@@ -65,7 +67,7 @@
       <thead><tr><th data-sort="num" data-default="asc">Planet</th><th data-sort="text">Extractors</th><th data-sort="text">Factories</th><th data-sort="num">Storage</th><th class="num" data-sort="num">Value</th></tr></thead>
       <tbody>{% for c in r.colonies %}
         <tr class="pi-row st-{{ c.state }}" data-tags="{{ c.state }}{{ ' attn' if c.attention }}">
-          <td data-v="{{ c.next_end.timestamp() if c.next_end else 9e12 }}"><span class="pi-planet">{{ planet(c.planet, c.planet_id) }}<span><b>{{ c.system }}</b><small>{{ c.planet | title }} · CC {{ c.colony.upgrade_level }}</small>{% if c.colony.last_update %}<small class="pi-seen">storage as of {{ c.colony.last_update | delta(now) }}</small>{% endif %}</span></span></td>
+          <td data-v="{{ c.next_end.timestamp() if c.next_end else 9e12 }}"><span class="pi-planet">{{ planet(c.planet, c.planet_id) }}<span><b>{{ c.system }}</b><small>{{ c.planet | title }} · CC {{ c.colony.upgrade_level }}</small>{% if c.colony.last_update %}<small class="pi-seen" data-tip="EVE refreshes a colony when you open it in game">as of {{ c.colony.last_update | delta(now) }} · open in game to refresh</small>{% endif %}</span></span></td>
           <td data-v="{{ c.extractors | length }}">{% for e in c.extractors %}
             <div class="pi-ex st-{{ e.state }}"><span class="pi-prod">{{ e.product }}</span><span class="pi-m">{{ e.heads }}× {{ '{:,.0f}'.format(e.per_hour) }}/h</span>
               <span class="pi-bar"><i style="width: {{ e.pct }}%"></i></span><span class="pi-t">{{ left(e.end, now, e.state) }}</span></div>
@@ -80,7 +82,7 @@
           {% set v = c.value %}<td class="num pi-val" data-v="{{ v.isk_h if v else 0 }}">{% if v %}
             <b class="{{ 'pos' if v.isk_h else 'dim' }}">{{ v.isk_h | isk }}<small>/h</small></b>
             <small>made {{ v.made | isk }}</small>{% if v.hauled %}<small>hauled {{ v.hauled | isk }}</small>{% endif %}
-            {% if v.down_h >= 1 %}<small class="neg">{{ '%.0f' | format(v.down_h) }}h stopped</small>{% endif %}{% if v.full_h >= 1 %}<small class="warn">{{ '%.0f' | format(v.full_h) }}h full</small>{% endif %}
+            {% if v.down_h >= 1 %}<small class="{{ 'neg' if c.state == 'stopped' else 'dim' }}" data-tip="Hours with every extractor finished">{{ '%.0f' | format(v.down_h) }}h down since {{ v.since.strftime('%b %-d') }}</small>{% endif %}{% if v.full_h >= 1 %}<small class="warn">{{ '%.0f' | format(v.full_h) }}h full</small>{% endif %}
             {% else %}<span class="dim">tracking from next sync</span>{% endif %}</td></tr>{% endfor %}
       </tbody>
     </table>

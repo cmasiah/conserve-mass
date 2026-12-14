@@ -1,0 +1,37 @@
+{% extends "discord_base.html" %}
+{% block dc_sub %}Logs · what the bot sent{% endblock %}
+{% block dc_body %}
+<section class="ore-panel" id="posts">
+  <h2>Channel messages<span class="ore-tag">{{ posts | length }}</span></h2>
+  <table class="ore-t sortable" data-sort-key="dc.posts">
+    <thead><tr><th data-sort="text">Message</th><th data-sort="text">State</th><th data-sort="text" data-default="desc">Last posted</th><th data-sort="text">Problem</th></tr></thead>
+    <tbody>{% for p in posts %}{% set st = state_of(p) %}
+      <tr><td><a href="/discord?id={{ p.id }}">{{ p.name }}</a></td><td><i class="hv-pill dc-{{ st[1] }}">{{ st[0] }}</i></td>
+        <td class="num">{{ p.posted_at.strftime('%Y-%m-%d %H:%M') if p.posted_at else '—' }}</td><td class="dim">{{ p.error or '' }}</td></tr>{% endfor %}</tbody>
+  </table>
+</section>
+<section class="ore-panel" id="customer-dms">
+  <h2>Customer DMs<span class="ore-tag">{{ dms | length }}</span></h2>
+  {% if dms %}
+  <table class="ore-t sortable" data-sort-key="dc.dms">
+    <thead><tr><th data-sort="text" data-default="desc">Queued</th><th data-sort="text">To</th><th data-sort="text">Message</th><th data-sort="text">State</th><th data-sort="text">Sent</th><th data-sort="text">Problem</th></tr></thead>
+    <tbody>{% for d in dms %}
+      <tr><td class="num">{{ d.created_at.strftime('%Y-%m-%d %H:%M') }}</td><td>{{ names.get(d.discord_user_id, d.discord_user_id) }}</td><td>{{ d.title }}</td>
+        <td><i class="hv-pill {{ 'hv-pill-ok' if d.status == 'sent' else 'hv-pill-cap' if d.status == 'failed' else '' }}">{{ d.status | upper }}</i></td>
+        <td class="num">{{ d.sent_at.strftime('%Y-%m-%d %H:%M') if d.sent_at else '—' }}</td><td class="dim">{{ d.error or '' }}</td></tr>{% endfor %}</tbody>
+  </table>
+  {% else %}<span class="ore-empty">No customer DMs yet</span>{% endif %}
+</section>
+<section class="ore-panel" id="my-dms">
+  <h2>Your DMs<span class="ore-tag">{{ mine | length }}</span></h2>
+  {% if mine %}
+  <table class="ore-t sortable" data-sort-key="dc.mine">
+    <thead><tr><th data-sort="text" data-default="desc">When</th><th data-sort="text">Alert</th><th data-sort="text">Kind</th><th data-sort="text">State</th></tr></thead>
+    <tbody>{% for n in mine %}
+      <tr><td class="num">{{ (n.sent_at or n.created_at).strftime('%Y-%m-%d %H:%M') }}</td><td>{{ n.title }}</td><td class="dim">{{ n.kind }}</td>
+        <td><i class="hv-pill {{ 'hv-pill-ok' if n.status == 'sent' else '' }}">{{ (n.status or '') | upper }}</i></td></tr>{% endfor %}</tbody>
+  </table>
+  {% else %}<span class="ore-empty">None yet</span>{% endif %}
+</section>
+<script src="/static/tables.js?v={{ ASSET_V }}"></script>
+{% endblock %}

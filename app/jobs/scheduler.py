@@ -111,14 +111,13 @@ def start() -> None:
     from app.services import jump as jump_svc
     scheduler.add_job(_guarded(jump_svc.refresh_incursions), _every(minutes=30), id="incursions",
                       next_run_time=datetime.now() + timedelta(minutes=1))
-    from app.services.hauling_v2 import linking, status_board
+    from app.services.hauling_v2 import linking
     scheduler.add_job(_guarded(linking.refresh_affiliations), _every(hours=3), id="hv2_affiliations",
                       next_run_time=datetime.now() + timedelta(minutes=7))
 
     async def service_status() -> None:
-        from app.services.hauling_v2 import pricing_post
-        await status_board.sync()
-        await pricing_post.sync()                           # numbers changed some other way: catch up
+        from app.discord_bot import bot_posts
+        await bot_posts()                                   # status, tickets, alerts buttons, pricing: each on its own
 
     async def customer_dms() -> None:                       # "your haul was delivered", on its own budget
         from app.services.hauling_v2 import customer_alerts
@@ -160,7 +159,7 @@ def shutdown() -> None:
 
 
 def trigger_industry_now() -> None:
-    for job_id in ("industry_skills", "industry_jobs", "industry_blueprints", "industry_assets"):
+    for job_id in ("industry_skills", "industry_jobs", "industry_blueprints", "industry_assets", "planets"):
         job = scheduler.get_job(job_id)
         if job:
             job.modify(next_run_time=datetime.now())

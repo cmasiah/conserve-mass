@@ -94,6 +94,24 @@ async def resolve_schematics(db: Session, ids: set[int]) -> None:
     db.commit()
 
 
+def _aware(v: datetime | None) -> datetime | None:
+    from datetime import timezone
+    return v.replace(tzinfo=timezone.utc) if v and v.tzinfo is None else v
+
+
+def factory_running(cycle: int, started: datetime | None, now: datetime, seen: datetime | None, fed: bool) -> bool:
+    """Is this factory cycling? EVE only refreshes a colony's details when you open it in game,
+    so `last_cycle_start` can be days old. Mid-cycle now: running. Otherwise, if it was mid-cycle
+    when EVE last saw the colony and the extractors are still feeding it, it is still cycling:
+    a factory only counts as idle if it was already idle then."""
+    if not (cycle and started):
+        return False
+    end = started + timedelta(seconds=cycle)
+    if end > now:
+        return True
+    return bool(fed and seen and end > seen)
+
+
 def _bar(value: float, cap: float) -> int:
     return max(0, min(100, round(value / cap * 100))) if cap else 0
 
@@ -117,6 +135,9 @@ def colonies(db: Session, now: datetime) -> dict[int, list[dict]]:
     out: dict[int, list[dict]] = {}
     for c in rows:
         ext, fac, store = [], [], []
+        exts = [_dt(p.get("expiry_time")) for p in pins_by[c] if p.get("expiry_time")]
+        fed = not exts or any(e and e > now for e in exts)
+        seen = _aware(c.last_update)
         for p in pins_by[c]:
             kind = pin_kind(names.get(p.get("type_id"), ""), p)
             if kind == "extractor":
@@ -136,7 +157,7 @@ def colonies(db: Session, now: datetime) -> dict[int, list[dict]]:
                 s = sch.get(p["schematic_id"]) or {}
                 cycle = s.get("cycle") or 0
                 started = _dt(p.get("last_cycle_start"))
-                running = bool(cycle and started and started + timedelta(seconds=cycle) > now)
+                running = factory_running(cycle, started, now, seen, fed)
                 fac.append({"name": s.get("name") or "", "cycle": cycle,
                             "running": running, "known": bool(cycle and started)})
             elif kind in CAPACITY:
@@ -211,6 +232,9 @@ def _snapshot(db: Session, c: PiColony, names: dict[int, str], by_name: dict[str
               groups: dict[int, str], now: datetime) -> dict:
     pins = json.loads(c.pins or "[]")
     sch = schematics(db)
+    exts = [_dt(p.get("expiry_time")) for p in pins if p.get("expiry_time")]
+    fed = not exts or any(e and e > now for e in exts)
+    seen = _aware(c.last_update)
     storage: dict[str, float] = {}
     full = False
     factories: dict[str, list] = {}
@@ -227,7 +251,7 @@ def _snapshot(db: Session, c: PiColony, names: dict[int, str], by_name: dict[str
                 continue
             cycle = s.get("cycle") or 0
             started = _dt(p.get("last_cycle_start"))
-            running = bool(cycle and started and started + timedelta(seconds=cycle) > now)
+            running = factory_running(cycle, started, now, seen, fed)
             tier = _tier(groups.get(tid, "")) or (1 if cycle == 1800 else 2 if cycle == 3600 else 0)
             f = factories.setdefault(str(tid), [0, 0, tier, cycle])
             f[0] += 1

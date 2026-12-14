@@ -130,12 +130,7 @@ class ConserveMassBot(discord.Client):
 
     async def on_ready(self) -> None:
         log.info("Discord bot connected as %s", self.user)
-        from app.services.hauling_v2 import status_board, tickets
-        await status_board.sync(self)
-        await tickets.ensure_board(self, TicketOpenView())
-        from app.services.hauling_v2 import customer_alerts, pricing_post
-        await customer_alerts.ensure_board(self, AlertsView())
-        await pricing_post.sync(self)
+        await bot_posts(self)
 
     def is_ready_for_dm(self) -> bool:
         return self.configured and self.is_ready()
@@ -394,6 +389,39 @@ class TicketOpenView(discord.ui.View):
         await open_ticket(interaction)
 
 
+def contract_terms() -> tuple[str, str]:
+    """("1 week", "7 days"): the contract window the quote card asks for, from Hauling Setup."""
+    from app.services.hauling_v2 import pricing
+    with session_scope() as db:
+        s = pricing.load_settings(db)
+    d = int(round(s.contract_days))
+    return pricing.days_text(s.contract_expiration), f"{d} day{'s' if d != 1 else ''}"
+
+
+async def bot_posts(client=None) -> dict[str, str]:
+    """Bring every message the bot keeps in a channel up to date, each on its own so one channel
+    failing never stops the others. {what: "posted" | "edited" | "" (nothing to do) | error}.
+    Run at start-up, every 5 minutes, and from Setup → Discord's Post now."""
+    from app.services import discord_posts
+    from app.services.hauling_v2 import status_board
+    client = client or bot
+    if not client.is_ready():
+        return {"Bot": "not connected to Discord yet"}
+    steps = {"Status": lambda: status_board.sync(client), "Messages": lambda: discord_posts.refresh(client)}
+    out = {}
+    for name, step in steps.items():
+        try:
+            r = await step()
+            if isinstance(r, dict):
+                out.update(r)
+            else:
+                out[name] = ", ".join(r) if isinstance(r, list) else (r or "")
+        except Exception as e:  # noqa: BLE001
+            log.exception("Discord post failed: %s", name)
+            out[name] = f"failed: {type(e).__name__}: {e}"[:200]
+    return out
+
+
 async def switch_alerts(interaction: discord.Interaction, on: bool) -> None:
     """A customer's own on/off for delivery alerts, from the alerts channel or /alerts."""
     from app.services.hauling_v2 import customer_alerts
@@ -468,7 +496,8 @@ def quote_embed(ans, thumbnail: bool = False) -> discord.Embed:
     row("Route", f"{ans.route.frm} → {ans.route.to}", second=("Volume", f"{ans.m3:,.0f} m³"))
     rate = f"{q.price / ans.m3:,.2f} ISK/m³" if ans.m3 else "—"
     if courier:
-        row("Expiration", "1 week", second=("Days to complete", "7 days"))
+        exp, days = contract_terms()
+        row("Expiration", exp, second=("Days to complete", days))
         row("Courier to", COURIER_TO, box=True)
         row("Collateral", f"{ans.collateral:,.0f}", box=True)
         row("Rate", rate)

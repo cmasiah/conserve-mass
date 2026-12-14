@@ -84,13 +84,14 @@
               <div class="own-grp" data-grp="{{ st.id }}:{{ o.type }}:{{ o.id }}:{{ o.division or '' }}">
               <div class="place-owner prow {{ 'watched' if o.watched else ('covered' if o_cov) }}" data-text="{{ o.label | lower }}">
                 <span class="tl tl-own {{ 'last' if o_last }} {{ 'kids' if o.containers }}" aria-hidden="true"></span>
-                {% if o.containers %}<button type="button" class="own-fold" aria-expanded="true" data-tip="Show or hide what's inside ({{ o.containers | length }})"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 6l6 6-6 6"/></svg></button>{% endif %}
                 <span class="pstar">
                 {% if o.type == 'corporation' and o.division %}
                   {{ watch_btn(csrf, 'division', st.id, st.name ~ ' › ' ~ o.label, o.watched, here, o.id, o.division, covered_by=o_cov, partial=o.partial) }}
                 {% elif o.type == 'character' %}
                   {{ watch_btn(csrf, 'personal', st.id, st.name ~ ' › ' ~ o.label, o.watched, here, o.id, covered_by=o_cov, partial=o.partial) }}
                 {% endif %}</span>
+                {#- the star always sits in the same place; the fold chevron comes after it, next to the name -#}
+                {% if o.containers %}<button type="button" class="own-fold" aria-expanded="true" data-tip="Show or hide what's inside ({{ o.containers | length }})"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 6l6 6-6 6"/></svg></button>{% endif %}
                 <a href="{{ link(site=st.id, owner=o.type ~ ':' ~ o.id, division=o.division) }}"
                    class="{{ 'sel' if owner == o.type ~ ':' ~ o.id and division == o.division and st.id == site and not container }}">{{ o.label }}</a>
                 <span class="muted small">{{ o.count }}</span>

@@ -103,7 +103,7 @@ def test_the_ledger_page_lists_jobs_and_quotes_with_totals_for_the_period(client
     db.commit()
     rec = client.get(f"/hauling-v2/customer/{who}").text
     assert "mistake#1" in rec and "/hauling-v2/setup/discord/unlink" in rec
-    assert "Log out" in client.get("/hauling-v2/setup").text
+    assert "Log out" in _pages(client)
     assert client.post("/hauling-v2/setup/discord/unlink", data={"discord_user_id": 555}, follow_redirects=False).status_code == 403
     out = client.post("/hauling-v2/setup/discord/unlink", data={**T, "discord_user_id": 555, "customer": who}, follow_redirects=False)
     assert out.status_code == 303 and out.headers["location"] == f"/hauling-v2/ledger?customer={who}#customers"
@@ -134,9 +134,9 @@ def test_credit_entries_show_once_there_are_any(client, center):  # noqa: F811
 def test_a_customer_is_built_by_linking_names_and_its_settings_reach_every_member(client, center):  # noqa: F811
     db, _job = center
     from app.models import Contract
-    page = client.get("/hauling-v2/setup").text
+    page = _pages(client)
     assert "Hauling Setup" in page and '<option value="Cold Caller">' in page and '<option value="Cold Caller Corp">' in page
-    for section in ("customers", "discord", "fleet", "pricing", "competitor", "served", "lists", "replies"):
+    for section in ("customers", "accounts", "fleet", "pricing", "competitor", "served", "lists", "replies"):
         assert f'id="{section}"' in page
     client.post("/hauling-v2/setup/group", data={**T, "name": "cold caller"})
     db.expire_all()
@@ -152,7 +152,7 @@ def test_a_customer_is_built_by_linking_names_and_its_settings_reach_every_membe
         who = customers.profile_of(db, db.get(Contract, cid))
         assert (who.tier, who.trusted, who.discount, who.group_id) == ("cherry", True, 0.05, group.id)
     assert customers.quote_block(db, character_id=9005) == "Not today."
-    page = client.get("/hauling-v2/setup").text
+    page = _pages(client)
     assert "NO QUOTES" in page and "Seller Corp ✕" in page and f'id="g{group.id}"' in page
     client.post("/hauling-v2/setup/unlink", data={**T, "kind": "corporation", "entity_id": 5004})
     client.post("/hauling-v2/setup/unlink", data={**T, "kind": "character", "entity_id": 9005})
@@ -168,7 +168,7 @@ def test_a_discord_account_can_be_blocked_with_its_own_message_before_it_ever_li
     db.expire_all()
     assert customers.quote_block(db, discord_user_id=424242) == "Try my service instead."
     assert customers.quote_block(db, discord_user_id=7) is None
-    page = client.get("/hauling-v2/setup").text
+    page = _pages(client)
     assert "rival" in page and "424242" in page and ">BLOCKED</i>" in page
     client.post("/hauling-v2/setup/discord", data={**T, "discord_user_id": "424242", "blocked": 0})
     db.expire_all()
@@ -213,7 +213,7 @@ def test_competitor_quotes_are_added_and_removed_and_used_at_once(client, center
     assert (row.from_system, row.to_system, row.m3, row.price, row.quoted_on.day) == ("A", "C-N4OD", 250_000, 57.7 * M, 6)
     assert pricing.competitor_price(pricing.route_between(db, "A", "C-N4OD"), competitors.saved_map(db), pricing.DEFAULTS) \
         == (57.7 * M, "quote")
-    assert "asked in Discord" in client.get("/hauling-v2/setup").text
+    assert "asked in Discord" in _pages(client)
     client.post(f"/hauling-v2/setup/competitor/{row.id}/delete", data=T)
     db.expire_all()
     assert not [q for q in setup.competitor_quotes(db) if q.note == "asked in Discord"]
@@ -289,7 +289,7 @@ def test_the_fleet_table_offers_a_re_link_and_the_page_refreshes_live_data_behin
     _world(db)
     _char_with_jf(db, 11, "Zed")
     db.commit()
-    page = client.get("/hauling-v2/setup").text
+    page = _pages(client)
     assert "Zed" in page and "Prototype Jump Drive Economizer · 10%" in page
     assert 'href="/auth/login?profile=personal&amp;fat=1"' in page and "Log in again for fatigue" in page
     calls = []
@@ -354,7 +354,7 @@ def test_an_alt_corp_request_is_approved_or_denied_on_setup(client, center):  # 
     assert alt_links.submit(db, user, 7001, "Alt Holdings") == alt_links.SENT
     assert alt_links.submit(db, user, 7002, "Second Alt") == alt_links.SENT
     db.commit()
-    page = client.get("/hauling-v2/setup").text
+    page = _pages(client)
     assert "Alt Holdings" in page and "Main Pilot" in page and 'action="/hauling-v2/setup/alt/1"' in page
     assert client.post("/hauling-v2/setup/alt/1", data={"ok": "1"}).status_code in (400, 403)       # no csrf
     client.post("/hauling-v2/setup/alt/1", data={**T, "ok": "1"})
@@ -363,19 +363,19 @@ def test_an_alt_corp_request_is_approved_or_denied_on_setup(client, center):  # 
     group = customers.group_of(db, "corporation", 7001)
     assert group is not None and group.trusted and customers.group_of(db, "character", 9001).id == group.id
     assert customers.group_of(db, "corporation", 7002) is None and not alt_links.pending(db)
-    assert "Alt Holdings" in client.get("/hauling-v2/setup").text                                    # now a customer's member
+    assert "Alt Holdings" in _pages(client)                                    # now a customer's member
 
 
 def test_orders_are_opened_slowed_or_paused_on_setup(client, center):  # noqa: F811
     db, _job = center
     from app.services.hauling_v2 import status_board
-    page = client.get("/hauling-v2/setup").text
+    page = _pages(client)
     assert 'action="/hauling-v2/setup/orders"' in page and '<option value="open" selected>' in page
     assert client.post("/hauling-v2/setup/orders", data={"state": "paused"}).status_code in (400, 403)
     client.post("/hauling-v2/setup/orders", data={**T, "state": "paused", "note": "On holiday.", "back": "2026-12-28"})
     db.expire_all()
     assert status_board.orders(db) == {"state": "paused", "note": "On holiday.", "back": "2026-12-28"}
-    page = client.get("/hauling-v2/setup").text
+    page = _pages(client)
     assert '<option value="paused" selected>' in page and 'value="On holiday."' in page and 'value="2026-12-28"' in page
 
 
@@ -387,11 +387,12 @@ def test_the_discord_tab_holds_status_janice_and_quote_blocks_and_counts_janice_
     from app.services.hauling_v2 import janice
     monkeypatch.setattr(janice_usage, "_pending", {})
     monkeypatch.setattr(janice_usage, "_limit", {})
-    page = client.get("/hauling-v2/setup").text
-    assert 'data-tab="discord"' in page and ">Discord</button>" in page and "Discord quotes" not in page
-    assert [h in page for h in ('<h3 id="status">Status updates</h3>', '<h3 id="janice">Janice</h3>', '<h3 id="blocks">Quote blocks</h3>')] == [True] * 3
+    setup = client.get("/hauling-v2/setup").text
+    assert 'data-tab="discord"' not in setup and 'data-tab="customers"' not in setup        # both moved to the Discord page
+    page = client.get("/discord/bot").text + client.get("/discord/customers").text
+    assert [h in page for h in ('id="status"', 'id="janice"', 'id="accounts"', 'id="customers"')] == [True] * 4
     assert "NO KEY" in page and "0 CALLS TODAY" in page and 'action="/hauling-v2/setup/janice"' in page
-    assert '<h3 id="bot">Bot</h3>' in page and "DMS / HOUR" in page and "STATUS CHANNEL NOT SET" in page       # the bot's own settings and limits
+    assert 'id="bot"' in page and "DMS / HOUR" in page and "STATUS CHANNEL NOT SET" in page       # the bot's own settings and limits
     assert "DMs/h" not in client.get("/system").text
     assert "janice-key" not in client.get("/system").text                                    # gone from System
     client.post("/hauling-v2/setup/janice", data={**T, "key": "secret-key-9876"})
@@ -413,7 +414,7 @@ def test_the_discord_tab_holds_status_janice_and_quote_blocks_and_counts_janice_
             janice.tally("abc", key="k")
         except janice.JaniceError:
             pass
-    page = client.get("/hauling-v2/setup").text
+    page = _pages(client)
     assert "KEY SAVED" in page and "saved · ends 9876" in page and "secret-key" not in page
     assert "3 / 5,000 CALLS TODAY" in page and "4,990 LEFT" in page and "1 FAILED" in page and "1 OVER LIMIT" in page
     janice_usage.flush(db)                                                                   # what the scheduler does every 5 minutes
@@ -429,5 +430,10 @@ def test_expanders_show_a_chevron_and_the_sidebar_says_services(client, center):
     ore, hud = Path("app/web/static/css/ore.css").read_text(), Path("app/web/static/hud.css").read_text()
     assert '.ore-drawer > summary::before { content: "▸ "; }' in ore and '.ore-drawer[open] > summary::before { content: "▾ "; }' in ore
     assert 'content: "+' not in ore and "＋" not in hud
-    page = client.get("/hauling-v2/setup").text
+    page = _pages(client)
     assert "Hauling Services" not in page and '<span class="nav-label">Services</span>' in page or ">Services<" in page
+
+
+def _pages(client) -> str:
+    """Setup, plus the Discord page's Customers and Bot tabs, where customers and Discord moved."""
+    return "".join(client.get(u).text for u in ("/hauling-v2/setup", "/discord/customers", "/discord/bot"))

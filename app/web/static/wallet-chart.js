@@ -1,11 +1,9 @@
 // Wallet balance chart: total / personal / corp lines with a Y axis in ISK and dates along the
 // bottom, daily ISK in and out as faint bars, and a hover line that shows the day's balances
 // and what moved them (biggest areas first). Data: <script id="wl-data" type="application/json">.
+// Redrawn when the period or scope buttons swap the page in place (the cmass:live event).
 (() => {
-  const box = document.getElementById('wl-plot'), src = document.getElementById('wl-data');
-  if (!box || !src) return;
-  let pts = []; try { pts = JSON.parse(src.textContent); } catch (_) { return; }
-  if (pts.length < 2) return;
+  let box, pts = [];
   const NS = 'http://www.w3.org/2000/svg';
   const isk = (v) => { const a = Math.abs(v), s = v < 0 ? '−' : '';
     return s + (a >= 1e12 ? (a / 1e12).toFixed(2) + 'T' : a >= 1e9 ? (a / 1e9).toFixed(2) + 'B' : a >= 1e6 ? (a / 1e6).toFixed(1) + 'M'
@@ -17,7 +15,34 @@
     const step = [1, 2, 2.5, 5, 10].map(m => m * mag).find(s => s >= raw);
     return { lo: Math.floor(lo / step) * step, hi: Math.ceil(hi / step) * step, step };
   };
+  // A smooth line through every point that never overshoots it (monotone cubic, Fritsch-Carlson):
+  // a curve can't dip below a real low or rise above a real high between two days.
+  const smooth = (xy) => {
+    const n = xy.length;
+    if (n < 3) return 'M' + xy.map(p => p.join(',')).join('L');
+    const d = [], m = [];
+    for (let i = 0; i < n - 1; i++) d.push((xy[i + 1][1] - xy[i][1]) / (xy[i + 1][0] - xy[i][0]));
+    m.push(d[0]);
+    for (let i = 1; i < n - 1; i++) m.push(d[i - 1] * d[i] <= 0 ? 0 : (d[i - 1] + d[i]) / 2);
+    m.push(d[n - 2]);
+    for (let i = 0; i < n - 1; i++) {
+      if (d[i] === 0) { m[i] = 0; m[i + 1] = 0; continue; }
+      const a = m[i] / d[i], b = m[i + 1] / d[i], h = a * a + b * b;
+      if (h > 9) { const t = 3 / Math.sqrt(h); m[i] = t * a * d[i]; m[i + 1] = t * b * d[i]; }
+    }
+    let out = `M${xy[0][0]},${xy[0][1]}`;
+    for (let i = 0; i < n - 1; i++) {
+      const [x0, y0] = xy[i], [x1, y1] = xy[i + 1], dx = (x1 - x0) / 3;
+      out += `C${x0 + dx},${y0 + m[i] * dx} ${x1 - dx},${y1 - m[i + 1] * dx} ${x1},${y1}`;
+    }
+    return out;
+  };
   function draw() {
+    box = document.getElementById('wl-plot');
+    const src = document.getElementById('wl-data');
+    if (!box || !src) return;
+    try { pts = JSON.parse(src.textContent); } catch (_) { return; }
+    if (pts.length < 2) return;
     box.querySelectorAll('svg, .wl-tip').forEach(n => n.remove());
     const W = Math.max(320, box.clientWidth), H = 300, L = 64, R = 12, T = 10, B = 26, BAR = 46;
     const keys = ['t', 'p', 'c'];
@@ -42,9 +67,9 @@
       if (p.in) el('rect', { x: x(i) - bw / 2, y: base - (BAR / 2) * p.in / flowMax, width: bw, height: (BAR / 2) * p.in / flowMax, class: 'bin' }, svg);
       if (p.out) el('rect', { x: x(i) - bw / 2, y: base, width: bw, height: (BAR / 2) * p.out / flowMax, class: 'bout' }, svg);
     });
-    el('polygon', { points: pts.map((p, i) => `${x(i)},${y(p.t)}`).join(' ') + ` ${x(pts.length - 1)},${y(ax.lo)} ${x(0)},${y(ax.lo)}`, class: 'fill' }, svg);
-    [['c', 'corp'], ['p', 'personal'], ['t', 'total']].forEach(([k, cls]) =>
-      el('polyline', { points: pts.map((p, i) => `${x(i)},${y(p[k])}`).join(' '), class: 'ln ' + cls }, svg));
+    const line = k => smooth(pts.map((p, i) => [x(i), y(p[k])]));
+    el('path', { d: line('t') + `L${x(pts.length - 1)},${y(ax.lo)}L${x(0)},${y(ax.lo)}Z`, class: 'fill' }, svg);
+    [['c', 'corp'], ['p', 'personal'], ['t', 'total']].forEach(([k, cls]) => el('path', { d: line(k), class: 'ln ' + cls }, svg));
     const cross = el('line', { y1: T, y2: H - B, class: 'cross', visibility: 'hidden' }, svg);
     const dots = keys.map(k => el('circle', { r: 3.5, class: 'dot dot-' + k, visibility: 'hidden' }, svg));
     const tip = document.createElement('div'); tip.className = 'wl-tip'; tip.hidden = true; box.append(tip);
@@ -72,5 +97,6 @@
     svg.addEventListener('mouseleave', hide);
   }
   draw();
+  document.addEventListener('cmass:live', draw);
   let t; window.addEventListener('resize', () => { clearTimeout(t); t = setTimeout(draw, 150); });
 })();

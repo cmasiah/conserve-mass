@@ -71,6 +71,8 @@ class Settings:
     courier_max_collateral: float = 40_000_000_000
     exposure_cap: float = 50_000_000_000         # collateral held across all open jobs
     upfront_tolerance: float = 0.05              # for customers with the tolerance switch on
+    contract_expiration: float = 7              # days a customer's courier contract stays up (EVE: 1, 3, 7, 14, 28)
+    contract_days: float = 7                    # days to complete, on that contract
     home: str = "AC2E-3"
     hubs: tuple[str, ...] = ("AC2E-3", "C-N4OD", "R3W-XU", "L-A5XP", "6F-H3W")
     # Cherry Defence Shipyards: home <-> hub, either direction.
@@ -104,6 +106,14 @@ class Settings:
 
 
 DEFAULTS = Settings()
+
+
+def days_text(days: float) -> str:
+    """7 → "1 week", 14 → "2 weeks", 3 → "3 days": how EVE's contract window names them."""
+    d = int(round(days))
+    if d and d % 7 == 0:
+        return f"{d // 7} week{'s' if d // 7 != 1 else ''}"
+    return f"{d} day{'s' if d != 1 else ''}"
 
 
 def refusal_text(code: str, s: Settings = DEFAULTS) -> str:

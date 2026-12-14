@@ -12,7 +12,7 @@ PAGES = ["home.html", "characters.html", "system.html", "partials/system_tiles.h
 def test_the_pages_load_the_ore_base_and_keep_hovers_short():
     for name in PAGES:
         src = (T / name).read_text()
-        if not name.startswith("partials/"):
+        if not name.startswith("partials/") and '{% extends "discord_base.html" %}' not in src:   # the Discord frame loads them
             assert "/static/css/ore.css" in src and 'class="ore-hud' in src, name
         assert " title=" not in src.replace("{% block title", ""), name
         long_tips = [t for t in re.findall(r'data-tip="([^"{]*)"', src) if len(t) > 60]
@@ -21,8 +21,8 @@ def test_the_pages_load_the_ore_base_and_keep_hovers_short():
 
 
 def test_notifications_use_the_shared_unsaved_drop(client):
-    page = client.get("/settings/notifications").text
-    assert '<form method="post" id="notify-form" data-unsaved>' in page
+    page = client.get("/discord/notifications").text
+    assert '<form method="post" action="/discord/notifications" id="notify-form" data-unsaved>' in page
     assert "Save preferences" not in page and "save-bar" not in page
     ui = Path("app/web/static/ui.js").read_text()
     assert "form[data-unsaved]" in ui and "ud-unsaved" in ui and "beforeunload" in ui
