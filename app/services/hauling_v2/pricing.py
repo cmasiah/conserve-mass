@@ -82,6 +82,12 @@ class Settings:
     # step once the run needs a second jump. Not touching their hub: the same, plus a charge
     # that grows with how far the pickup is from their hub.
     comp_hub: str = "C-N4OD"
+    # Their advertised rate (2026-12-14): ISK per m3 up to a load size, then an extra they
+    # sometimes add for a near-full hull. The second-jump and off-hub charges below still apply.
+    # comp_rate_m3 = 0 goes back to the fitted base + per LY estimate.
+    comp_rate_m3: float = 160.0
+    comp_rate_cap_m3: float = 330_000
+    comp_over_cap: float = 0.0
     comp_base: float = 26_000_000
     comp_per_ly: float = 3_200_000
     comp_jump_ly: float = 10.0
@@ -173,17 +179,27 @@ class Route:
 
 
 def competitor_price(route: Route, saved: dict | None = None,
-                     s: Settings = DEFAULTS) -> tuple[float, str]:
-    """(their price, 'quote' | 'estimate'). A real quote on file for the route always wins."""
+                     s: Settings = DEFAULTS, m3: float | None = None) -> tuple[float, str]:
+    """(their price, 'quote' | 'estimate'). A real quote on file for the route always wins.
+    Otherwise their advertised rate per m3 for this load (when the load is known and a rate
+    is set), else the fitted base + per LY; plus the second-jump and off-hub charges."""
     fee = (saved or {}).get(_rk(route.frm, route.to))
     if fee:
         return float(fee), "quote"
-    price = s.comp_base + s.comp_per_ly * route.ly
+    return competitor_model(route, m3, s), "estimate"
+
+
+def competitor_model(route: Route, m3: float | None, s: Settings = DEFAULTS) -> float:
+    """What the model says they charge for this load on this route (no quote on file)."""
+    if s.comp_rate_m3 and m3:
+        price = s.comp_rate_m3 * m3 + (s.comp_over_cap if m3 > s.comp_rate_cap_m3 + 1e-6 else 0.0)
+    else:
+        price = s.comp_base + s.comp_per_ly * route.ly
     if route.ly > s.comp_jump_ly + 1e-9:
         price += s.comp_second_jump
     if s.comp_hub.lower() not in _rk(route.frm, route.to):
         price += s.comp_off_base + s.comp_off_per_ly * route.hub_to_pickup_ly
-    return price, "estimate"
+    return price
 
 
 def rate_card_price(ly: float, m3: float, s: Settings = DEFAULTS) -> float:
@@ -318,7 +334,7 @@ def courier_quote(route: Route, m3: float, fuel_isk: float, *, collateral: float
     """One courier. `fuel_isk` is the fuel for the standalone round trip from home: out to
     the pickup, the loaded run and the way home (the planner supplies it)."""
     q = Quote(kind="courier", m3=m3, fuel=fuel_isk)
-    q.competitor, q.competitor_source = competitor_price(route, saved, s)
+    q.competitor, q.competitor_source = competitor_price(route, saved, s, m3)
     q.rate_card = rate_card_price(route.ly, m3, s)
     if m3 > s.courier_max_m3 + 1e-6:
         q.rule, q.refusal = RULE_REFUSED, "volume"
@@ -386,9 +402,9 @@ def bulk_quote(pickups: list[Pickup], plan_fuel_isk: float, *, discount: float =
     q = Quote(kind="bulk", fuel=plan_fuel_isk, rule=RULE_BULK)
     sources = set()
     for p in pickups:
-        comp, source = competitor_price(p.route, saved, s)
         hub = s.hub_price(p.route.frm, p.route.to) if tier == TIER_CHERRY else None
         for vol in split_loads(p.m3, s):
+            comp, source = competitor_price(p.route, saved, s, vol)          # each load at its own size
             step = 0.0 if hub is not None else load_step(vol, s)
             price = hub if hub is not None else comp * (1 - s.undercut) * (1 + step)
             q.loads.append({"from": p.route.frm, "to": p.route.to, "ly": round(p.route.ly, 3), "m3": vol,

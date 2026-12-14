@@ -593,7 +593,7 @@ def setup_page(request: Request, db: Session = Depends(get_db)):
                   fleet=_fleet_rows(db, s), form=setup.pricing_form(s, _short(fuel.low_under(db))), quotes=setup.competitor_quotes(db),
                   lists=setup.lists(db), systems=_fountain(db), hms=_hms, short=_short, show_markup=customers.show_markup, low_under=fuel.low_under(db),
                   janice=_janice_ctx(db), bot=_bot_ctx(), link_ready=get_settings().link_ready, login_paused=__import__("app.services.hauling_v2.linking", fromlist=["paused"]).paused(), jp=_jump_setup(db),
-                  freighters=_freighters(db))
+                  freighters=_freighters(db), mcheck=setup.model_check(db, s))
 
 
 def _freighters(db: Session) -> dict:

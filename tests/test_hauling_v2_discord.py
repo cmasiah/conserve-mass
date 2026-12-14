@@ -331,7 +331,11 @@ def test_refusals_errors_bulk_quotes_and_a_customers_own_terms(served):
     card = quote_embed(bulk).to_dict()
     names = {f["name"] for f in card["fields"]}
     assert "Item exchange to" in names and "Collateral" not in names and card["fields"][-1]["name"] == "Price"
-    # a discount strikes the list price through above the real one
+    # a discount strikes the list price through above the real one (on the fitted estimate, where
+    # this short 100k run sits above the floor)
+    from dataclasses import replace as _replace
+    from app.services.hauling_v2 import pricing as _pricing
+    _pricing.save_settings(db, _replace(_pricing.load_settings(db), comp_rate_m3=0))
     group = customers.create_group(db, name="Regular")
     group.discount = 0.1
     customers.link(db, group, "character", 9001, "Regular")
