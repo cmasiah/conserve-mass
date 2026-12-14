@@ -120,10 +120,10 @@ def test_built_ins_take_over_the_messages_already_in_discord(center):  # noqa: F
     db, _ = center
     jump._set_json(db, "hv2:pricing_post", {"message_id": 4242, "hash": "x"})
     posts = dp.ensure(db)
-    assert [p.kind for p in posts][:4] == list(dp.BUILTINS) and posts[4].name == "How to make a contract"
+    assert [p.kind for p in posts][:4] == list(dp.BUILTINS) and [p.name for p in posts[4:]] == ["How to make a contract", "Quote terminal"]
     assert _post(db, dp.PRICING).message_id == 4242                             # edited, not posted twice
     assert "{collateral_free}" in _post(db, dp.PRICING).live_body
-    assert len(dp.ensure(db)) == 5                                              # once
+    assert len(dp.ensure(db)) == 6                                              # once
 
 
 def test_built_ins_post_themselves_and_follow_their_variables(world):
@@ -247,3 +247,15 @@ def test_the_contract_instructions_come_ready_to_post(center):  # noqa: F811
     text, problems = dp.check(db, help_.kind, help_.body)
     assert not problems and "## :package: Courier contracts" in text and "Days to complete   7" in text
     assert "strictly at the sender's risk" in text and help_.message_id is None          # posts when you press Post
+
+
+def test_the_quote_terminal_follows_the_courier_limits_and_a_deleted_starter_stays_gone(center):  # noqa: F811
+    db, _ = center
+    _save_pricing(db, courier_max_m3=340_000, courier_max_collateral=40e9)
+    qt = next(p for p in dp.ensure(db) if p.name == "Quote terminal")
+    text, problems = dp.check(db, qt.kind, qt.body)
+    assert not problems and qt.channel_id is None and len(text) < 2000
+    assert "one courier, up to 340,000 m³" in text and "*Collateral is at most 40b*" in text
+    db.delete(qt)
+    db.commit()
+    assert not [p for p in dp.ensure(db) if p.name == "Quote terminal"]

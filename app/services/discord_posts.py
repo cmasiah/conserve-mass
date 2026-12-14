@@ -257,9 +257,56 @@ You pay the quoted price when we contract the cargo back to you at the destinati
 - Collateral must match the value of the cargo.
 - Conserve Mass is responsible for cargo up to the contracted collateral once the contract is accepted.
 - Under-collateralized or uninsured cargo moves strictly at the sender's risk."""
-# Your second pricing-channel message, ready to post under the pricing post (it is the owner's
-# own text; it posts when you press Post). An earlier placeholder draft is replaced by it.
-STARTERS = (("How to make a contract", PRICING, CONTRACT_HELP),)
+QUOTE_TERMINAL = """# :desktop: QUOTE TERMINAL
+Type `/` and pick a command from **Conserve Mass Ops**.
+-# :lock: Every reply is private. Only you can see your quote.
+
+## :one: `/login` · once
+```
+/login
+```
+Press **LOG IN with EVE Online**, pick your character, approve. The button lasts 15 minutes. Your nickname and roles are set for you.
+
+## :two: `/freight` · one courier, up to {courier_max_m3} m³
+```
+/freight pickup_system: C-N4OD destination: R3W-XU volume: 250k collateral: 3.5b
+```
+- `pickup_system` and `destination`: start typing and pick the Fountain system from the list
+- `volume`: m³, as `250000`, `250,000` or `250k`
+- `collateral`: ISK, as `3,500,000,000`, `3500m` or `3.5b`
+- `/quote` is the same command under another name
+
+## :three: `/freight_bulk` · big moves
+With a Janice appraisal:
+```
+/freight_bulk pickup_system: L-A5XP destination: C-N4OD volume: https://janice.e-351.com/a/XXXXX
+```
+Or by volume alone:
+```
+/freight_bulk pickup_system: L-A5XP destination: C-N4OD volume: 1.2m
+```
+## :four: `/link` · contracting from an alt corp?
+```
+/link alt_corporation: Your Alt Corp Name
+```
+Log in with your main first. Type the corporation's exact name. Once Dispatch approves it, contracts from that corp are accepted at your rates.
+
+## :clipboard: Reading your quote card
+- **Courier to, Collateral, Reward** each sit in a box with a copy button. Paste them straight into the contract.
+- **Expiration 1 week, Days to complete 7** are the contract settings to use
+- A struck-through price with :small_red_triangle_down: means a discount was applied
+
+## :fire_extinguisher: If the bot says no
+- *Log in first* → run `/login`
+- *This service is for corporation members right now* → you're logged in with an ineligible corporation
+- *A courier is at most {courier_max_m3} m³* → use `/freight_bulk`
+- *Collateral is at most {courier_max_collateral}* → split the load across contracts
+- *No cyno can be lit in …* → that system is jammed right now; pick another or try later
+- Anything else → press **Open a ticket** in #🆘┃support"""
+# Ready-made drafts of the owner's own text (they post when you press Post): the second
+# pricing-channel message, and the quote terminal's how-to (pick its channel on the page).
+STARTERS = (("How to make a contract", PRICING, CONTRACT_HELP), ("Quote terminal", None, QUOTE_TERMINAL))
+STARTERS_KEY = "discord:starters"         # names already added once, so a deleted one stays deleted
 _OLD_STARTER = "## 📝 HOW TO MAKE A CONTRACT\nPaste your contract instructions here, then press Publish."
 
 
@@ -286,10 +333,17 @@ def ensure(db: Session) -> list[DiscordPost]:
         db.add(DiscordPost(kind=kind, name=name, body=body, live_body=body, message_id=old.get("message_id"),
                            posted_channel_id=default_channel(kind) if old.get("message_id") else None, position=i))
         added = True
-        if kind == PRICING:                                  # first time here: the starters come with it
-            for j, (sname, skind, sbody) in enumerate(STARTERS):
-                db.add(DiscordPost(kind=CUSTOM, name=sname, body=sbody, position=10 + j,
-                                   channel_id=default_channel(skind)))
+
+    given = list(jump._get_json(db, STARTERS_KEY, []) or [])
+    for j, (sname, skind, sbody) in enumerate(STARTERS):     # each starter once, ever
+        if sname in given:
+            continue
+        if not db.scalar(select(DiscordPost.id).where(DiscordPost.kind == CUSTOM, DiscordPost.name == sname)):
+            db.add(DiscordPost(kind=CUSTOM, name=sname, body=sbody, position=10 + j,
+                               channel_id=default_channel(skind) if skind else None))
+        given.append(sname)
+        jump._set_json(db, STARTERS_KEY, given)
+        added = True
     for sname, _skind, sbody in STARTERS:                    # a placeholder draft nobody touched: fill it in
         for p in db.scalars(select(DiscordPost).where(DiscordPost.kind == CUSTOM, DiscordPost.name == sname,
                                                        DiscordPost.body == _OLD_STARTER)):

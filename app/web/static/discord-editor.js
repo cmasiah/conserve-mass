@@ -14,7 +14,8 @@
   const EMOJI = { moneybag: '💰', truck: '🚚', package: '📦', rocket: '🚀', warning: '⚠️', white_check_mark: '✅', x: '❌',
     bell: '🔔', no_bell: '🔕', sos: '🆘', pushpin: '📌', memo: '📝', clock: '🕒', star: '⭐', fire: '🔥', link: '🔗',
     point_right: '👉', information_source: 'ℹ️', moneybag_: '💰', satellite: '🛰️', ship: '🚢', gem: '💎', handshake: '🤝',
-    construction_site: '🏗️', shield: '🛡️' };
+    construction_site: '🏗️', shield: '🛡️', desktop: '🖥️', lock: '🔒', one: '1️⃣', two: '2️⃣', three: '3️⃣',
+    four: '4️⃣', clipboard: '📋', fire_extinguisher: '🧯', small_red_triangle_down: '🔻' };
   const esc = (s) => s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
   const stamp = (t, f) => {
     const d = new Date(t * 1000);
