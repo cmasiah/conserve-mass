@@ -1,6 +1,7 @@
 """Hauling v2 quote engine: the pricing rules agreed on 2026-12-06, checked against the
 worked examples from that session (real distances, 600 ISK per isotope)."""
 import pytest
+from dataclasses import replace
 
 from app.services.hauling_v2 import pricing as p
 
@@ -131,10 +132,11 @@ def test_cherry_members_pay_the_hub_price_in_either_direction():
         q = p.courier_quote(p.Route(frm, to, 2.0, 5.0), 300_000, 5 * M, tier=p.TIER_CHERRY)
         assert (q.rule, q.price) == (p.RULE_HUB, price * M), (frm, to)
         assert q.competitor > 0 and not q.flags
-    # everyone else, and hub-to-hub runs that skip home, use the formula
-    assert p.courier_quote(p.Route("AC2E-3", "R3W-XU", 1.725, 5.661), 10_000, 4 * M).rule == p.RULE_UNDERCUT
+    # everyone else, and hub-to-hub runs that skip home, use the formula (the fitted estimate here)
+    fitted = replace(p.DEFAULTS, comp_rate_m3=0)
+    assert p.courier_quote(p.Route("AC2E-3", "R3W-XU", 1.725, 5.661), 10_000, 4 * M, s=fitted).rule == p.RULE_UNDERCUT
     assert p.courier_quote(p.Route("R3W-XU", "6F-H3W", 2.932, 4.613), 10_000, 8 * M,
-                           tier=p.TIER_CHERRY).rule == p.RULE_UNDERCUT
+                           tier=p.TIER_CHERRY, s=fitted).rule == p.RULE_UNDERCUT
     assert p.DEFAULTS.hub_price("AC2E-3", "AC2E-3") is None and p.DEFAULTS.hub_price("AC2E-3", "Jita") is None
 
 
@@ -304,3 +306,23 @@ def test_collateral_fee_shows_its_rate_and_cherry_hub_runs_are_free_to_10b():
     none_free = p.courier_quote(p.Route(s.home, "Jita", 5.0), 300_000, 0.0, collateral=10_000_000_000, s=dataclasses.replace(s, collateral_free=0))
     assert none_free.collateral_fee == 50_000_000 and none_free.collateral_md() == "**0.5% on 10b = 50,000,000 ISK**"
     assert p.short_isk(2_500_000_000) == "2.5b" and p.short_isk(750_000_000) == "750m"
+
+
+
+def test_the_competitor_is_their_rate_per_m3_plus_their_add_ons():
+    """160 ISK/m3 times the load (an extra past 330k when known), plus the second-jump and
+    off-hub charges; a real quote on file for the route still wins."""
+    s = p.DEFAULTS
+    near = p.Route("AC2E-3", "C-N4OD", 6.0, 0.0)                       # touches their hub, one jump
+    assert p.competitor_price(near, None, s, 250_000) == (160 * 250_000, "estimate")
+    far = p.Route("ZUE-NS", "C-N4OD", 12.0, 0.0)                       # needs a second jump
+    assert p.competitor_price(far, None, s, 250_000)[0] == 160 * 250_000 + s.comp_second_jump
+    off = p.Route("KVN-36", "6F-H3W", 5.0, 4.0)                        # doesn't touch their hub
+    assert p.competitor_price(off, None, s, 100_000)[0] == 160 * 100_000 + s.comp_off_base + 4 * s.comp_off_per_ly
+    over = replace(s, comp_over_cap=5 * M)
+    assert p.competitor_price(near, None, over, 335_000)[0] == 160 * 335_000 + 5 * M
+    assert p.competitor_price(near, None, over, 330_000)[0] == 160 * 330_000
+    assert p.competitor_price(near, {p._rk("AC2E-3", "C-N4OD"): 43_888_800}, s, 250_000) == (43_888_800, "quote")
+    assert p.competitor_price(near, None, replace(s, comp_rate_m3=0), 250_000)[0] == s.comp_base + 6 * s.comp_per_ly
+    q = p.courier_quote(near, 250_000, 10 * M)
+    assert q.competitor == 40 * M and q.rule == p.RULE_UNDERCUT          # 40M less 10%, plus the load step

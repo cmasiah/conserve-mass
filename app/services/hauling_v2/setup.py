@@ -60,6 +60,9 @@ PRICING_MORE_GROUPS = (
         ("card_split_ly", "Split LY", "num", "Where near ends and far begins."),
     )),
     ("Competitor estimate · used when no real quote is on file", (
+        ("comp_rate_m3", "ISK per m³", "num", "Their advertised rate, times the load. 0 = use Base + Per LY instead."),
+        ("comp_rate_cap_m3", "Rate up to m³", "m3", "Past this load size the extra below is added."),
+        ("comp_over_cap", "Over that, add", "isk", "Their occasional near-full charge. 0 until you know it."),
         ("comp_hub", "Their hub", "text", "Routes touching it are cheapest."),
         ("comp_base", "Base", "isk", "Their price for a zero-distance run to the hub."),
         ("comp_per_ly", "Per LY", "isk", "Added for each light year."),
@@ -207,6 +210,30 @@ def member_group(db: Session, kind: str, entity_id: int) -> HaulCustomerGroup | 
 def competitor_quotes(db: Session) -> list[HaulCompetitorQuote]:
     return list(db.scalars(select(HaulCompetitorQuote).order_by(HaulCompetitorQuote.from_system,
                                                                 HaulCompetitorQuote.to_system, HaulCompetitorQuote.id)))
+
+
+CLOSE = 0.10          # a real quote within 10% of the model counts as matching it
+
+
+def model_check(db: Session, s: pricing.Settings | None = None) -> dict:
+    """Every real competitor quote beside what the model (rate per m3 + their add-ons) says
+    for the same route and load: {quote id: {"model", "off"}} and a summary, so you can see
+    whether the advertised rate is a fair stand-in. Quotes with no volume can't be compared."""
+    s = s or pricing.load_settings(db)
+    rows, close, compared = {}, 0, 0
+    for q in competitor_quotes(db):
+        route = pricing.route_between(db, q.from_system, q.to_system, s)
+        if route is None or not q.m3 or not q.price:
+            rows[q.id] = {"model": None, "off": None}
+            continue
+        model = pricing.competitor_model(route, q.m3, s)
+        off = (q.price - model) / model if model else None
+        rows[q.id] = {"model": model, "off": off}
+        if off is not None:
+            compared += 1
+            close += abs(off) <= CLOSE
+    return {"rows": rows, "compared": compared, "close": close, "skipped": len(rows) - compared,
+            "share": close / compared if compared else None}
 
 
 def day(text: str) -> datetime | None:

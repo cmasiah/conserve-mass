@@ -437,3 +437,19 @@ def test_expanders_show_a_chevron_and_the_sidebar_says_services(client, center):
 def _pages(client) -> str:
     """Setup, plus the Discord page's Customers and Bot tabs, where customers and Discord moved."""
     return "".join(client.get(u).text for u in ("/hauling-v2/setup", "/discord/customers", "/discord/bot"))
+
+
+def test_real_quotes_are_shown_beside_the_model_with_how_many_match(client, center):  # noqa: F811
+    db, _job = center
+    from app.models import HaulCompetitorQuote
+    from app.services.hauling_v2 import competitors, setup
+    competitors.ensure_seeded(db)
+    db.query(HaulCompetitorQuote).delete()
+    competitors.add(db, "A", "C-N4OD", 16_500_000, m3=100_000)        # 165/m³: 3% over the model
+    competitors.add(db, "A", "C-N4OD", 30_000_000, m3=100_000)        # 300/m³: way off
+    competitors.add(db, "A", "C-N4OD", 30_000_000)                    # no volume: can't compare
+    db.commit()
+    chk = setup.model_check(db)
+    assert (chk["compared"], chk["close"], chk["skipped"]) == (2, 1, 1)
+    page = client.get("/hauling-v2/setup").text
+    assert "1 OF 2 WITHIN ±10% OF THE MODEL" in page and "+3%" in page and "+88%" in page and "160 ISK/m³" in page
