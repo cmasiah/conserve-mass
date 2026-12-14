@@ -120,10 +120,10 @@ def test_built_ins_take_over_the_messages_already_in_discord(center):  # noqa: F
     db, _ = center
     jump._set_json(db, "hv2:pricing_post", {"message_id": 4242, "hash": "x"})
     posts = dp.ensure(db)
-    assert [p.kind for p in posts][:4] == list(dp.BUILTINS) and [p.name for p in posts[4:]] == ["How to make a contract", "Quote terminal"]
+    assert [p.kind for p in posts][:4] == list(dp.BUILTINS) and [p.name for p in posts[4:]] == ["How to make a contract", "Quote terminal", "Welcome", "Rules"]
     assert _post(db, dp.PRICING).message_id == 4242                             # edited, not posted twice
     assert "{collateral_free}" in _post(db, dp.PRICING).live_body
-    assert len(dp.ensure(db)) == 6                                              # once
+    assert len(dp.ensure(db)) == 8                                              # once
 
 
 def test_built_ins_post_themselves_and_follow_their_variables(world):
@@ -251,10 +251,11 @@ def test_the_starters_come_short_with_the_long_wording_saved_as_a_template(cente
     assert not problems and "Expiration   2 weeks, 3 days to complete" in text and help_.message_id is None
     text, problems = dp.check(db, qt.kind, qt.body)
     assert not problems and qt.channel_id is None and "Courier, up to 340,000 m³" in text and len(text) < 600
-    for p in posts.values():                                   # every message keeps what it started as
+    want = {"welcome": ["As written", "Short"], "rules": ["As written"]}
+    for key, p in posts.items():                               # every message keeps what it started as
         names = [t.name for t in db.scalars(select(DiscordTemplate).where(DiscordTemplate.post_id == p.id))]
         if p.kind != dp.STATUS:
-            assert names == ["Short (default)", "Original (long)"], p.name
+            assert names == want.get(key, ["Short (default)", "Original (long)"]), p.name
     old = db.scalar(select(DiscordTemplate).where(DiscordTemplate.post_id == qt.id, DiscordTemplate.name == "Original (long)"))
     assert old.body.startswith("# :desktop: QUOTE TERMINAL")
     qt.channel_id = 4321
@@ -333,3 +334,19 @@ def test_a_channel_check_turns_red_and_says_what_is_missing(monkeypatch):
     hidden = _go(dp.channel_check(9, dp.BASE_NEEDS, Bot()))
     assert hidden["state"] == "bad" and "can't see this channel" in hidden["text"]
     dp._checks.clear()
+
+
+def test_welcome_and_rules_link_the_channels_and_come_in_order(center, monkeypatch):  # noqa: F811
+    db, _ = center
+    s = get_settings()
+    for name, cid in (("discord_welcome_channel_id", 11), ("discord_quote_channel_id", 12), ("discord_pricing_channel_id", 13),
+                      ("discord_support_channel_id", 14), ("discord_status_channel_id", 15)):
+        monkeypatch.setattr(s, name, cid)
+    posts = {p.slug: p for p in dp.ensure(db) if p.slug}
+    welcome, rules = posts["welcome"], posts["rules"]
+    assert welcome.channel_id == rules.channel_id == 11 and welcome.position < rules.position
+    text, problems = dp.check(db, welcome.kind, welcome.body)
+    assert not problems and "1. Go to <#12> and run `/login`" in text and "- <#14> [roles req'd]" in text and "- <#15>" in text
+    text, problems = dp.check(db, rules.kind, rules.body)
+    assert not problems and "4. Keep <#12> to commands." in text and "**Conserve Mass Transit Authority**" in text
+    assert posts["quote_terminal"].channel_id == 12

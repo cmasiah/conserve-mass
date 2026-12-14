@@ -80,6 +80,11 @@ class Settings(BaseSettings):
     discord_customer_dms_per_hour: int = 60  # customers' own budget, apart from the owner's alerts
     # The channel the bot keeps the pricing post in, built from the Hauling Setup values.
     discord_pricing_channel_id: int | None = None
+    # More channels the Discord page posts to or links with {variables}: welcome-and-rules,
+    # announcements, and the quote terminal (where customers run the commands).
+    discord_welcome_channel_id: int | None = None
+    discord_announcements_channel_id: int | None = None
+    discord_quote_channel_id: int | None = None
     # Hauling v2 linking: customers prove their EVE character to the bot on a public page.
     # A second EVE application with NO scopes, and the public address that page is reached at
     # (a tunnel that exposes /link only). All three empty = linking is off.

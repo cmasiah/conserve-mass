@@ -126,7 +126,8 @@ def _days(days: float) -> str:
 
 
 def _quote_channel(c: dict) -> str:
-    cid = c["db"].scalar(select(DiscordPost.channel_id).where(DiscordPost.slug == "quote_terminal"))
+    cid = c["cfg"].discord_quote_channel_id or c["db"].scalar(
+        select(DiscordPost.channel_id).where(DiscordPost.slug == "quote_terminal"))
     return _channel(cid)
 
 
@@ -158,8 +159,11 @@ VARIABLES: dict[str, Var] = {
     "fountain": Var("Status", "Fountain systems that can't be reached", _fountain),
     # Discord
     "corp_name": Var("Discord", "Your corporation's name", lambda c: c["home_corp"]),
-    "freight_channel": Var("Discord", "A link to the freight channel", lambda c: _channel(c["cfg"].discord_freight_channel_id)),
-    "quote_channel": Var("Discord", "A link to where the Quote terminal message is", _quote_channel),
+    "freight_channel": Var("Discord", "A link to notifications (the alerts buttons)", lambda c: _channel(c["cfg"].discord_freight_channel_id)),
+    "quote_channel": Var("Discord", "A link to the quote terminal", _quote_channel),
+    "welcome_channel": Var("Discord", "A link to welcome-and-rules", lambda c: _channel(c["cfg"].discord_welcome_channel_id)),
+    "announcements_channel": Var("Discord", "A link to announcements", lambda c: _channel(c["cfg"].discord_announcements_channel_id)),
+    "status_channel": Var("Discord", "A link to service-status", lambda c: _channel(c["cfg"].discord_status_channel_id)),
     "pricing_channel": Var("Discord", "A link to the pricing channel", lambda c: _channel(c["cfg"].discord_pricing_channel_id)),
     "support_channel": Var("Discord", "A link to the support channel", lambda c: _channel(c["cfg"].discord_support_channel_id)),
     "alerts_role": Var("Discord", "The alerts role, shown as a role (never pings)",
@@ -365,14 +369,70 @@ Log in with your main first. Type the corporation's exact name. Once Dispatch ap
 - *No cyno can be lit in …* → that system is jammed right now; pick another or try later
 - Anything else → press **Open a ticket** in #🆘┃support""",
 }
+# Your own wording, kept as written ("As written") with a shorter take beside it.
+WELCOME = """# :cherries: CONSERVE MASS LOGISTICS
+## Cherry Defence Shipyards · Fountain Freight
+Jump freight across Fountain under the corporation **Conserve Mass**.
+
+## :rocket: Start in three steps
+1. Go to {quote_channel} and run `/login`. Sign in with your EVE character.
+2. Run `/freight` (courier) or `/freight_bulk` (big moves) for your price.
+3. Create the in-game contract to **Conserve Mass** with the numbers on your quote card.
+
+## :key: What `/login` does
+- Opens **EVE Online's own sign-in page** (login.eveonline.com). It asks for **no permissions**.
+- We read your character's name, corporation and alliance. Nothing else, and no access is kept.
+- Your server nickname becomes your character's name, and your roles are set for you.
+- Cherry Defence members get **hub pricing** automatically.
+- The rest of the server opens up once you're logged in.
+- Wrong character? Run `/login` again. The link lasts for 15 minutes.
+
+## :lock: Your quotes are private
+Every reply from the bot is visible only to you. Nobody else in the server sees your route, cargo or collateral.
+
+## :compass: Where things are
+- {pricing_channel} · how quotes work and how to write the contract
+- {quote_channel} · run your commands here
+- {support_channel} [roles req'd] · press **Open a ticket** for a private thread; only you and Dispatch can see it
+- {status_channel} [roles req'd] · open or paused, and systems we can't reach right now"""
+VERSIONS = {
+    "welcome": (("As written", WELCOME), ("Short", """## Conserve Mass Logistics
+Jump freight across Fountain for Cherry Defence Shipyards.
+
+**1.** In {quote_channel}, run `/login` and sign in with EVE.
+**2.** Run `/freight` or `/freight_bulk` for a price.
+**3.** Contract it to **Conserve Mass** with the numbers on your quote card.
+
+`/login` uses EVE's own sign-in page and asks for no permissions. We only read your character, corp and alliance. It sets your nickname and roles and opens the rest of the server.
+
+Only you see the bot's replies, so your quotes stay private.
+
+Pricing and contracts: {pricing_channel}
+Help: {support_channel} · Status: {status_channel}""")),
+    "rules": (("As written", """## :scroll: Rules
+1. This service is for Cherry Defence members right now.
+2. Contract only to the corporation **Conserve Mass**. Copy the name from your quote card.
+3. **Staff never DM you first** and never ask for ISK outside a contract. Report anyone who does.
+4. Keep {quote_channel} to commands. Questions go in a ticket: press **Open a ticket** in {support_channel}.
+5. No spam, scams, invites or advertising.
+6. Alliance rules and Discord's Terms apply here.
+-# The only bot here is **Conserve Mass Transit Authority**. It replies to slash commands and never messages you first."""),),
+}
+SHORT["welcome"], SHORT["rules"] = WELCOME, VERSIONS["rules"][0][1]
 NAMES = {STATUS: "Service status", PRICING: "Pricing and how it works", ALERTS: "Alerts buttons", TICKETS: "Open a ticket"}
-# Ready-made drafts of your own text (they post when you press Post): (key, name, channel from).
-STARTERS = (("contract_help", "How to make a contract", PRICING), ("quote_terminal", "Quote terminal", None))
+# Ready-made drafts of your own text (they post when you press Post): (key, name, the setting
+# naming its channel). Welcome comes before Rules, so posted in that order they read top down.
+STARTERS = (("contract_help", "How to make a contract", "discord_pricing_channel_id"),
+            ("quote_terminal", "Quote terminal", "discord_quote_channel_id"),
+            ("welcome", "Welcome", "discord_welcome_channel_id"),
+            ("rules", "Rules", "discord_welcome_channel_id"))
 STARTERS_KEY = "discord:starters"         # starters already added once, so a deleted one stays deleted
 
 
 def _templates(post: DiscordPost, key: str) -> list:
     from app.models import DiscordTemplate
+    if key in VERSIONS:
+        return [DiscordTemplate(post_id=post.id, name=n, body=b) for n, b in VERSIONS[key]]
     out = [DiscordTemplate(post_id=post.id, name="Short (default)", body=SHORT[key])] if key in SHORT else []
     if key in LONG:
         out.append(DiscordTemplate(post_id=post.id, name="Original (long)", body=LONG[key]))
@@ -411,7 +471,7 @@ def ensure(db: Session) -> list[DiscordPost]:
             continue
         if not db.scalar(select(DiscordPost.id).where(DiscordPost.slug == key)):
             p = DiscordPost(kind=CUSTOM, slug=key, name=name, body=SHORT[key], position=10 + j,
-                            channel_id=default_channel(channel_from) if channel_from else None)
+                            channel_id=getattr(get_settings(), channel_from, None))
             db.add(p)
             made.append((p, key))
         given.append(key)

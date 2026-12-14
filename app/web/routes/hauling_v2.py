@@ -742,6 +742,8 @@ def _bot_ctx() -> dict:
              ("ALERTS ROLE", bool(s.discord_alerts_role_id)), ("DISPATCH ROLE", bool(s.discord_dispatch_role_id)),
              ("STATUS CHANNEL", bool(s.discord_status_channel_id)), ("FREIGHT CHANNEL", bool(s.discord_freight_channel_id)),
              ("PRICING CHANNEL", bool(s.discord_pricing_channel_id)), ("SUPPORT CHANNEL", bool(s.discord_support_channel_id)),
+             ("WELCOME CHANNEL", bool(s.discord_welcome_channel_id)), ("QUOTE CHANNEL", bool(s.discord_quote_channel_id)),
+             ("ANNOUNCEMENTS CHANNEL", bool(s.discord_announcements_channel_id)),
              ("STATUS SIGN", bool(s.discord_status_sign_id)), ("INCURSION SIGN", bool(s.discord_incursion_sign_id)),
              ("PUBLIC QUOTES", bool(s.discord_freight_public)))
     return {"wired": wired, "dms": s.discord_max_messages_per_hour, "customer_dms": s.discord_customer_dms_per_hour,
