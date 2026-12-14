@@ -6,7 +6,7 @@ else to accounts logged in as that character's alts (characters in the same cust
 never a whole corporation, so one Cherry member's haul never pings the rest of Cherry).
 
 On by default. A customer switches it off or on with the buttons the bot keeps in the alerts
-channel (DISCORD_ALERTS_CHANNEL_ID) or with /alerts. The alerts role
+channel (DISCORD_FREIGHT_CHANNEL_ID) or with /alerts. The alerts role
 (DISCORD_ALERTS_ROLE_ID) mirrors the switch so it shows in Discord; the switch in the
 database is what decides. More alert kinds can join ALERTS later, each with its own buttons.
 
@@ -197,7 +197,7 @@ def board_embed() -> discord.Embed:
 async def ensure_board(bot, view) -> str:
     """Post the alerts message with its buttons if it isn't there; edit it when its words
     change. Returns "posted", "edited" or ""."""
-    channel = get_settings().discord_alerts_channel_id
+    channel = get_settings().discord_freight_channel_id
     if not channel:
         return ""
     with session_scope() as db:

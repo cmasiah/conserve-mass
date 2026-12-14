@@ -72,10 +72,10 @@ class Settings(BaseSettings):
     discord_support_channel_id: int | None = None
     discord_dispatch_role_id: int | None = None
     discord_freight_public: bool = False     # let anyone, not just the owner, use /freight and /freight_bulk
-    # Customer alerts: the channel the bot keeps the alert buttons in, and the role that mirrors
+    # Customer alerts: the freight channel, where the bot keeps the alert on/off buttons, and the role that mirrors
     # "delivery alerts on" (given at /login unless switched off). The bot's role needs View
     # Channel and Send Messages there, and Manage Roles above the alerts role.
-    discord_alerts_channel_id: int | None = None
+    discord_freight_channel_id: int | None = None
     discord_alerts_role_id: int | None = None
     discord_customer_dms_per_hour: int = 60  # customers' own budget, apart from the owner's alerts
     # The channel the bot keeps the pricing post in, built from the Hauling Setup values.
