@@ -1,0 +1,90 @@
+{% extends "base.html" %}
+{% block title %}Route study · {{ APP_NAME }}{% endblock %}
+{% block head %}<link rel="stylesheet" href="/static/css/ore.css?v={{ ASSET_V }}">
+<link rel="stylesheet" href="/static/css/hauling-ore.css?v={{ ASSET_V }}">{% endblock %}
+{% macro isk(v) %}{{ '{:,.1f}M'.format(v / 1e6) }}{% endmacro %}
+{% macro routes(rows, key) %}
+<table class="ore-t sortable" data-sort-key="hv2.study.{{ key }}" data-page-size="25">
+  <thead><tr><th data-sort="text">Pickup → drop</th><th class="num" data-sort="num">LY</th><th class="num" data-sort="num">Your price</th>
+    <th class="num" data-sort="num"{{ ' data-default="desc"' if key == 'high' }}>ISK/m³</th><th class="num" data-sort="num">Theirs ISK/m³</th>
+    <th class="num" data-sort="num">vs them</th><th class="num" data-sort="num">Over fuel</th><th data-sort="text">Rule</th><th class="num" data-sort="num">Real quote</th><th></th></tr></thead>
+  <tbody>{% for r in rows %}
+    <tr><td>{{ r.frm }} → {{ r.to }}</td><td class="num" data-v="{{ r.ly }}">{{ '%.1f' | format(r.ly) }}</td>
+      <td class="num" data-v="{{ r.price }}">{{ isk(r.price) }}</td>
+      <td class="num" data-v="{{ r.isk_m3 }}">{{ '{:,.0f}'.format(r.isk_m3) }}</td>
+      <td class="num" data-v="{{ r.comp_m3 }}">{{ '{:,.0f}'.format(r.comp_m3) }}</td>
+      <td class="num {{ 'pos' if r.vs is not none and r.vs < 0 else 'warn' }}" data-v="{{ r.vs if r.vs is not none else 0 }}">{{ '{:+.0f}%'.format(r.vs * 100) if r.vs is not none else '—' }}</td>
+      <td class="num {{ 'neg' if r.margin < 0 }}" data-v="{{ r.margin }}">{{ isk(r.margin) }}</td>
+      <td><i class="hv-pill">{{ r.rule | upper }}</i></td>
+      <td class="num" data-v="{{ r.real }}">{{ isk(r.real) if r.real else '—' }}</td>
+      <td>{% if not r.real %}<a class="ore-chip" href="/hauling-v2/setup?frm={{ r.frm | urlencode }}&to={{ r.to | urlencode }}&m3={{ r.m3 | int }}#competitor" data-tip="Add the competitor's real quote for this route">Add their quote</a>{% endif %}</td></tr>
+  {% endfor %}</tbody>
+</table>
+{% endmacro %}
+{% block content %}
+<div class="ore-hud hv hv-page">
+  <header class="ore-head">
+    <h1>Route study</h1>
+    <span class="ore-sub">every Fountain route · your engine vs the competitor</span>
+    {% include "partials/hv2_nav.html" %}
+  </header>
+
+  <section class="ore-panel" id="run">
+    <div class="hv-row">
+      <form method="post" action="/hauling-v2/study/run" class="inline"><input type="hidden" name="csrf" value="{{ csrf }}">
+        <button type="submit" class="ore-preset small hv-go"{{ ' disabled' if run.running }}>{{ 'Running…' if run.running else ('Run again' if sm else 'Run the study') }}</button></form>
+      {% if run.running %}<span class="ore-sub" id="study-progress" data-running>{{ run.done }} of {{ run.total or '…' }} routes</span>{% endif %}
+      {% if sm %}<span class="ore-sub">last run {{ sm.at | delta(now) if sm.at else '—' }} · {{ sm.systems }} systems · {{ '{:,}'.format(sm.n) }} routes per load class</span>
+        <a class="ore-chip" href="/hauling-v2/study.csv">Download every route (CSV)</a>{% endif %}
+    </div>
+    {% if run.error %}<div class="hv-err">The last run failed: {{ run.error }}</div>{% endif %}
+    {% if sm and sm.stand_in %}<div class="hv-err">Priced with the reference Nomad: no jump pilot is linked, so fuel is an estimate.</div>{% endif %}
+    {% if not sm and not run.running %}<span class="hv-lede">Quotes every pickup → drop pair in Fountain at each load class's full hold, the way <code>/freight</code> does (real star map, today's isotope prices, your fleet and settings), and sets it beside the competitor model ({{ '{:g}'.format(settings.comp_rate_m3) }} ISK/m³ plus their add-ons). It takes a few minutes.</span>{% endif %}
+  </section>
+
+  {% if sm %}
+  <nav class="ore-presets" aria-label="Load class">
+    {% for c in sm.classes %}<a class="ore-preset small" href="?cls={{ c }}" aria-pressed="{{ 'true' if c == sm.cls else 'false' }}">Class {{ c }}</a>{% endfor %}
+    <span class="ore-sub">{{ '{:,.0f}'.format(sm.m3) }} m³ load</span>
+  </nav>
+  <div class="ore-kpis">
+    <div class="ore-kpi"><span class="k-l">Your ISK/m³ · median</span><span class="k-v">{{ '{:,.0f}'.format(sm.median) }}</span><span class="k-m">middle 80%: {{ '{:,.0f}'.format(sm.p10) }} to {{ '{:,.0f}'.format(sm.p90) }}</span></div>
+    <div class="ore-kpi"><span class="k-l">Theirs · median</span><span class="k-v">{{ '{:,.0f}'.format(sm.comp_median) }}</span><span class="k-m">cheaper than them on {{ '{:.0%}'.format(sm.under_comp) }} of routes</span></div>
+    <div class="ore-kpi"><span class="k-l">At 140–160 ISK/m³</span><span class="k-v">{{ '{:.0%}'.format(sm.near_target) }}</span><span class="k-m">on the floor on {{ '{:.0%}'.format(sm.floor_share) }}</span></div>
+    <div class="ore-kpi"><span class="k-l">Below fuel</span><span class="k-v {{ 'neg' if sm.losing else 'pos' }}">{{ sm.losing }}</span><span class="k-m">thinnest margin {{ isk(sm.min_margin) }}</span></div>
+  </div>
+
+  <section class="ore-panel" id="spread">
+    <h2>How your prices spread<span class="ore-tag">ISK/m³</span></h2>
+    {% set peak = sm.buckets | map(attribute=1) | max %}
+    <div class="st-bars" role="img" aria-label="Routes by your ISK per m³">
+      {% for b, n in sm.buckets %}<div class="st-bar{{ ' st-target' if 140 <= b < 160 }}" data-tip="{{ b }}–{{ b + 9 }} ISK/m³: {{ n }} routes"><i style="height: {{ (n / peak * 100) | round(1) }}%"></i><span>{{ b }}</span></div>{% endfor %}
+    </div>
+  </section>
+
+  <section class="ore-panel" id="high">
+    <h2>Highest 10%<span class="ore-tag">{{ sm.high | length }}</span></h2>
+    <span class="hv-lede">Your dearest routes per m³. If the competitor is really cheaper here, a real quote will pull these down.</span>
+    {{ routes(sm.high, 'high') }}
+  </section>
+  <section class="ore-panel" id="low">
+    <h2>Lowest 10%<span class="ore-tag">{{ sm.low | length }}</span></h2>
+    <span class="hv-lede">Your cheapest routes per m³. If the competitor charges more here, there's money left on the table.</span>
+    {{ routes(sm.low, 'low') }}
+  </section>
+  {% endif %}
+</div>
+<script src="/static/tables.js?v={{ ASSET_V }}"></script>
+<script src="/static/pager.js?v={{ ASSET_V }}"></script>
+<script nonce="{{ csp_nonce() }}">
+(() => {
+  const el = document.getElementById('study-progress'); if (!el) return;
+  const tick = () => fetch('/hauling-v2/study/state', { credentials: 'same-origin' }).then(r => r.json()).then(s => {
+    if (!s.running) { location.reload(); return; }
+    el.textContent = `${s.done.toLocaleString()} of ${(s.total || 0).toLocaleString()} routes`;
+    setTimeout(tick, 2000);
+  }).catch(() => setTimeout(tick, 5000));
+  setTimeout(tick, 2000);
+})();
+</script>
+{% endblock %}

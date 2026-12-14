@@ -972,3 +972,39 @@ async def replies_save(request: Request, db: Session = Depends(get_db)):
     db.commit()
     flash(request, "Bot replies saved")
     return _setup("discord")
+
+
+# ------------------------------------------------------------------ route study
+
+@router.get("/study")
+def study_page(request: Request, cls: int = 0, db: Session = Depends(get_db)):
+    """Every Fountain route priced by the engine at each load class, beside the competitor."""
+    from app.services.hauling_v2 import route_study
+    res = route_study.result(db)
+    from app.db import utcnow
+    return render(request, "hauling_v2_study.html", page="study", run=route_study.state(), now=utcnow(),
+                  sm=route_study.summary(res, cls or None) if res else None, settings=pricing.load_settings(db))
+
+
+@router.post("/study/run")
+async def study_run(request: Request, csrf: str = Form("")):
+    from app.services.hauling_v2 import route_study
+    require_csrf(request, csrf)
+    if not route_study.start():
+        flash(request, "A study is already running")
+    return RedirectResponse("/hauling-v2/study", status_code=303)
+
+
+@router.get("/study/state")
+def study_state():
+    from app.services.hauling_v2 import route_study
+    return JSONResponse(route_study.state())
+
+
+@router.get("/study.csv")
+def study_csv(db: Session = Depends(get_db)):
+    from fastapi.responses import Response
+    from app.services.hauling_v2 import route_study
+    res = route_study.result(db) or {}
+    return Response(route_study.csv_text(res), media_type="text/csv",
+                    headers={"Content-Disposition": 'attachment; filename="fountain-route-study.csv"'})

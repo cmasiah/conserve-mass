@@ -109,9 +109,10 @@
     <h2>Competitor quotes<span class="ore-tag">{{ quotes | length }}</span></h2>
     <form class="hv-row" method="post" action="/hauling-v2/setup/competitor">
       <input type="hidden" name="csrf" value="{{ csrf }}">
-      <label class="ore-f"><span>From</span><input name="frm" autocomplete="off" required></label>
-      <label class="ore-f"><span>To</span><input name="to" autocomplete="off" required></label>
-      <label class="ore-f hv-f-s"><span>m³</span><input name="m3" placeholder="250k" autocomplete="off"></label>
+      {#- From the Route study's "Add their quote": the route and load come filled in. -#}
+      <label class="ore-f"><span>From</span><input name="frm" autocomplete="off" required value="{{ request.query_params.get('frm', '') }}"></label>
+      <label class="ore-f"><span>To</span><input name="to" autocomplete="off" required value="{{ request.query_params.get('to', '') }}"></label>
+      <label class="ore-f hv-f-s"><span>m³</span><input name="m3" placeholder="250k" autocomplete="off" value="{{ request.query_params.get('m3', '') }}"></label>
       <label class="ore-f"><span>Price</span><input name="price" placeholder="57.7m" autocomplete="off" required></label>
       <label class="ore-f"><span>Quoted on</span><input name="on" placeholder="2026-12-06" autocomplete="off"></label>
       <label class="ore-f ore-f-wide"><span>Note</span><input name="note" autocomplete="off"></label>

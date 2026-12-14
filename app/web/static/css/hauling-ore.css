@@ -474,3 +474,10 @@
 .ore-hud .hv-kinds { display: flex; flex-wrap: nowrap; gap: .4rem; align-items: center; }
 .ore-hud .hv-kinds .hv-kind-old { margin-left: auto; }
 .ore-hud .hv-mini { width: 5.5rem !important; }
+
+/* Route study: how prices spread */
+.ore-hud .st-bars { display: flex; align-items: flex-end; gap: 3px; height: 160px; padding-bottom: 1.2rem; }
+.ore-hud .st-bar { position: relative; flex: 1; height: 100%; display: flex; align-items: flex-end; }
+.ore-hud .st-bar i { display: block; width: 100%; background: rgba(79, 179, 217, .55); border-radius: 0; }
+.ore-hud .st-bar.st-target i { background: rgba(16, 185, 129, .75); }
+.ore-hud .st-bar span { position: absolute; bottom: -1.15rem; left: 0; font-size: .62rem; color: var(--steel); }
