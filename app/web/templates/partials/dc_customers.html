@@ -9,7 +9,7 @@
       <label class="ore-f ore-f-wide"><span>Add a customer · a character or corp that has sent you a contract</span><input name="name" list="hv-names" autocomplete="off" required></label>
       <button type="submit" class="ore-preset small">Add</button>
     </form>
-    {% set TIER_TIP = {'': 'Decided for you: Cherry for the Cherry corp and groups holding it, Initiative for alliances you serve, Outside for everyone else', 'initiative': 'The formula: competitor less the undercut, never under fuel plus minimum profit', 'cherry': 'Fixed hub prices between home and each hub, either way; other legs use the formula', 'outside': 'The formula at outside rates'} %}
+    {% set TIER_TIP = {'': 'Decided for you: CDSY for Cherry Defence Shipyards and groups holding it, Initiative for alliances you serve, Outside for everyone else', 'initiative': 'The formula: competitor less the undercut, never under fuel plus minimum profit', 'cherry': 'Fixed hub prices between home and each hub, either way; other legs use the formula', 'outside': 'The formula at outside rates'} %}
     <div class="hv-clist">
       <div class="hv-chead"><span>Customer</span><span>Price as</span><span data-tip="Their bulk contracts are taken in by themselves. Doesn't change the price.">Trusted</span><span>Discount</span><span></span></div>
       {% for g in groups %}

@@ -1,4 +1,5 @@
 {% extends "base.html" %}
+{% from "partials/tipcard.html" import tc %}
 {% from "partials/sync.html" import sync_now %}
 {% block title %}Contracts · {{ APP_NAME }}{% endblock %}
 {% block head %}<link rel="stylesheet" href="/static/css/ore.css?v={{ ASSET_V }}">
@@ -35,7 +36,7 @@
       {% for c in inbox %}
         <tr><td class="num" data-v="{{ c.date_issued.isoformat() }}">{{ c.date_issued | delta(now) }}</td>
           <td><a href="/contracts/{{ c.contract_id }}" data-pop="/contracts/{{ c.contract_id }}/window">{{ c.from_name }}</a>{% if c.via_name %} <span class="dim">via {{ c.via_name }}</span>{% endif %}</td>
-          <td>{{ c.start_location.name if c.start_location else '?' }}</td>
+          <td {{ tc('Contract ' ~ c.contract_id, [['Where', c.start_location.name if c.start_location else '?', ''], ['Volume', c.volume_m3 | m3, ''], ['Asks' if c.price_isk else 'Pays', (c.price_isk or c.reward_isk) | isk, ''], ['Issued', c.date_issued.strftime('%Y-%m-%d %H:%M') if c.date_issued else '—', ''], ['Expires', c.date_expired.strftime('%Y-%m-%d %H:%M') if c.date_expired else '—', '']], c.title or '') }}>{{ c.start_location.name if c.start_location else '?' }}</td>
           <td class="num" data-v="{{ c.volume_m3 or 0 }}">{{ c.volume_m3 | m3 }}</td>
           <td class="num" data-v="{{ c.price_isk or c.reward_isk or 0 }}">{% if c.price_isk %}<i class="hv-pill hv-pill-purchase">asks {{ c.price_isk | isk }}</i>{% elif c.reward_isk %}pays {{ c.reward_isk | isk }}{% else %}0{% endif %}</td>
           <td class="dim">{{ c.title or '' }}</td>
@@ -79,7 +80,7 @@
           <td><a href="/contracts/{{ c.contract_id }}" data-pop="/contracts/{{ c.contract_id }}/window" class="hv-pill stage-{{ r.stage }}{{ ' hv-pill-front' if r.stage == 'awaiting' else ' hv-pill-ok' if r.stage == 'completed' else ' hv-pill-cap' if r.stage == 'failed' }}">{{ r.label }}</a></td>
           <td class="dim">Courier</td>
           <td><a href="/contracts/{{ c.contract_id }}" data-pop="/contracts/{{ c.contract_id }}/window">{{ c.from_name }}</a>{% if c.via_name %} <span class="dim">via {{ c.via_name }}</span>{% endif %}</td>
-          <td>{{ (c.start_location.system_name if c.start_location else '?') }} → {{ (c.end_location.system_name if c.end_location else '?') }}</td>
+          <td {{ tc('Courier ' ~ c.contract_id, [['Pickup', c.start_location.name if c.start_location else '?', ''], ['Drop', c.end_location.name if c.end_location else '?', ''], ['Volume', c.volume_m3 | m3, ''], ['Reward', c.reward_isk | isk, ''], ['Collateral', c.collateral_isk | isk, ''], ['Days to complete', c.days_to_complete or '—', ''], ['Issued', c.date_issued.strftime('%Y-%m-%d %H:%M') if c.date_issued else '—', ''], ['Accepted', c.date_accepted.strftime('%Y-%m-%d %H:%M') if c.date_accepted else '—', ''], ['Completed', c.date_completed.strftime('%Y-%m-%d %H:%M') if c.date_completed else '—', '']], c.title or '') }}>{{ (c.start_location.system_name if c.start_location else '?') }} → {{ (c.end_location.system_name if c.end_location else '?') }}</td>
           <td class="num" data-v="{{ c.volume_m3 or 0 }}">{{ c.volume_m3 | m3 }}</td>
           <td class="num dim" data-v="{{ 1 if r.stage == 'completed' else 0 }}">{{ '100%' if r.stage == 'completed' else '—' }}</td>
           <td class="num" data-v="{{ c.reward_isk or 0 }}">{{ c.reward_isk | isk }}</td>
@@ -92,7 +93,7 @@
           <td class="dim">Bulk <b class="num">{{ j.code }}</b></td>
           <td><a href="/contracts/bulk/{{ j.id }}" data-pop="/contracts/bulk/{{ j.id }}/window">{{ j.title or j.requester }}</a>
             <span class="dim">{% if j.issuer_name != j.requester %}via {{ j.issuer_name }} · {% endif %}{{ s.contracts }} contract{{ 's' if s.contracts != 1 }}{% if s.awaiting %} · {{ s.awaiting }} to accept{% endif %}</span></td>
-          <td>{{ s.places }} pickup{{ 's' if s.places != 1 }} in {{ s.systems }} system{{ 's' if s.systems != 1 }} → {{ s.dest or '?' }}
+          <td {{ tc('Bulk ' ~ j.code, [['To', s.dest or '?', ''], ['Pickups', s.places, s.systems ~ ' system' ~ ('s' if s.systems != 1 else '')], ['Contracts', s.contracts, (s.awaiting ~ ' to accept') if s.awaiting else ''], ['Volume', s.m3 | m3, ''], ['Hauled', '%d%%' | format(100 * s.pct), ''], ['Returned', '%d%%' | format(100 * s.returned_pct), ''], ['Value', s.value | isk, ''], ['Last contract', j.last_issued_at.strftime('%Y-%m-%d %H:%M') if j.last_issued_at else '—', '']], j.title or j.requester) }}>{{ s.places }} pickup{{ 's' if s.places != 1 }} in {{ s.systems }} system{{ 's' if s.systems != 1 }} → {{ s.dest or '?' }}
             {% if s.dest_incursion or s.incursion %}<i class="hv-pill hv-pill-incursion">Incursion</i>{% endif %}
             {% if 'extra' in s.check %}<a class="hv-pill hv-pill-cap" href="/contracts/bulk/{{ j.id }}#verify">Extra items returned</a>{% elif 'place' in s.check %}<a class="hv-pill hv-pill-cap" href="/contracts/bulk/{{ j.id }}#verify">Returned in the wrong place</a>{% endif %}</td>
           <td class="num" data-v="{{ s.m3 }}">{{ s.m3 | m3 }}</td>

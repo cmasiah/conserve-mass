@@ -45,6 +45,29 @@ def _route_name(c: Contract) -> str:
     return f"{a or '?'} → {b or '?'}"
 
 
+def _isk(v: float | None) -> str:
+    from app.utils import fmt_isk
+    return f"{fmt_isk(v)} ISK" if v else "—"
+
+
+def _when(d) -> str:
+    return d.strftime("%Y-%m-%d %H:%M") if d else "—"
+
+
+def _contract_tip(c: Contract, who: customers.Profile) -> list[list[str]]:
+    """The hover card's rows for a contract tile: route, load, money, dates, who."""
+    rows = [["Route", _route_name(c), ""]] if c.type == "courier" else []
+    rows += [["Volume", f"{c.volume_m3 or 0:,.0f} m³", ""],
+             ["Reward" if c.type == "courier" else "Price", _isk(c.reward_isk if c.type == "courier" else c.price_isk), ""]]
+    if c.type == "courier":
+        rows.append(["Collateral", _isk(c.collateral_isk), ""])
+    rows += [["Status", (c.status or "").replace("_", " "), ""], ["Issued", _when(c.date_issued), ""]]
+    if getattr(c, "date_expired", None):
+        rows.append(["Expires", _when(c.date_expired), ""])
+    rows.append(["From", c.from_name, getattr(who, "tier", "") or ""])
+    return rows
+
+
 def _flyable(c: Contract) -> bool:
     return bool(c.start_location and c.end_location and c.start_location.system_id
                 and c.end_location.system_id and c.status in ("outstanding", "in_progress"))
@@ -53,7 +76,7 @@ def _flyable(c: Contract) -> bool:
 def _courier_card(c: Contract, who: customers.Profile, t: triage.Triage) -> dict:
     return {"key": f"courier:{c.contract_id}", "kind": "courier", "title": who.name, "sub": _route_name(c),
             "m3": c.volume_m3 or 0.0, "isk": c.reward_isk or 0.0, "pills": list(t.pills),
-            "selectable": _flyable(c), "id": c.contract_id}
+            "selectable": _flyable(c), "id": c.contract_id, "tip": _contract_tip(c, who)}
 
 
 def _contract_card(c: Contract, who: customers.Profile, t: triage.Triage) -> dict:
@@ -62,7 +85,7 @@ def _contract_card(c: Contract, who: customers.Profile, t: triage.Triage) -> dic
     where = c.start_location.system_name if c.start_location else None
     return {"key": f"contract:{c.contract_id}", "kind": t.kind, "title": who.name,
             "sub": (c.title or "").strip()[:48] or (where or "Item exchange"), "m3": c.volume_m3 or 0.0,
-            "isk": isk, "pills": list(t.pills), "selectable": False, "id": c.contract_id}
+            "isk": isk, "pills": list(t.pills), "selectable": False, "id": c.contract_id, "tip": _contract_tip(c, who)}
 
 
 def _job_card(db: Session, job: BulkJob) -> tuple[str, dict]:
@@ -79,16 +102,21 @@ def _job_card(db: Session, job: BulkJob) -> tuple[str, dict]:
     if s["awaiting"]:
         pills.append(f"{s['awaiting']} TO ACCEPT")
     n = s["systems"]
-    _hub, stops, _places = _job_stops(db, job)
-    local = not stops and s["m3_left"] > 0 and lane != "delivered"
+    hub, stops, _places = _job_stops(db, job)
+    local = is_local(job, hub) and s["m3_left"] > 0 and lane != "delivered"
     if local:
         pills.append("IN-SYSTEM")             # freighter work in one system: no jump run to plan
     card = {"key": f"job:{job.id}", "kind": "bulk", "title": job.requester,
             "sub": f"in {s['dest']} · freighter" if local else f"{n} pickup{'s' if n != 1 else ''} → {s['dest'] or '?'}",
             "m3": s["m3"] if lane == "delivered" else s["m3_left"],
             "isk": job.upfront_isk or (job.agreed_reward_isk or 0.0), "pills": pills,
-            "selectable": lane != "delivered" and s["m3_left"] > 0 and not local, "id": job.id,
-            "pct": round(s["pct"] * 100)}
+            "selectable": lane != "delivered" and s["m3_left"] > 0 and not local and bool(stops), "id": job.id,
+            "pct": round(s["pct"] * 100),
+            "tip": [["Job", job.code or str(job.id), ""], ["To", s["dest"] or "?", ""],
+                    ["Pickups", str(n), f"{s.get('places_done', 0)} collected" if s.get("places_done") else ""],
+                    ["Volume", f"{s['m3']:,.0f} m³", f"{s['m3_left']:,.0f} left" if s["m3_left"] else "all collected"],
+                    ["Price", _isk(job.upfront_isk or job.agreed_reward_isk), "upfront" if job.price_mode == "upfront" else ""],
+                    ["Progress", f"{round(s['pct'] * 100)}%", ""], ["Last contract", _when(job.last_issued_at), ""]]}
     return lane, card
 
 
@@ -111,7 +139,9 @@ def pinned(db: Session) -> list[tuple[HaulPriceSnapshot, dict]]:
 def _sim_card(row: HaulPriceSnapshot, sim: dict) -> dict:
     return {"key": f"sim:{row.id}", "kind": sim.get("kind", "courier"), "title": sim.get("name") or "Simulation",
             "sub": row.label[:48], "m3": float(sim.get("m3") or 0.0), "isk": row.price,
-            "pills": [PILL_EXPECTED], "selectable": True, "id": row.id}
+            "pills": [PILL_EXPECTED], "selectable": True, "id": row.id,
+            "tip": [["Quoted", _isk(row.price), ""], ["Fuel", _isk(row.fuel), ""], ["Profit", _isk(row.price - row.fuel), ""],
+                    ["Volume", f"{float(sim.get('m3') or 0):,.0f} m³", ""], ["Saved", _when(row.created_at), ""]]}
 
 
 def pairing(db: Session, ready: list[dict], s: pricing.Settings) -> dict | None:
@@ -245,6 +275,16 @@ def _job_stops(db: Session, job: BulkJob) -> tuple[MapSystem | None, dict[int, f
     return hub, {sid: m3 for sid, m3 in out.items() if m3 > 0}, places
 
 
+def is_local(job: BulkJob, hub: MapSystem | None) -> bool:
+    """Every pickup of the job is in its destination's system: freighter work, no jumps.
+    Judged by where the goods were, collected or not: a jump job whose pickups are all
+    ticked off is still a jump job (its holds are jump freighter holds)."""
+    if hub is None:
+        return False
+    systems = {c.start_location.system_id for c in job.live if c.start_location and c.start_location.system_id}
+    return bool(systems) and systems == {hub.system_id}
+
+
 def local_jobs(db: Session) -> list[dict]:
     """Open bulk jobs that stay inside one system (structure to structure): for the map,
     which circles that system instead of drawing a run."""
@@ -252,8 +292,8 @@ def local_jobs(db: Session) -> list[dict]:
     for job in db.scalars(select(BulkJob).where(BulkJob.status.in_(hauls.OPEN))):
         if not job.live:
             continue
-        hub, stops, _places = _job_stops(db, job)
-        if hub is None or stops:
+        hub, _stops, _places = _job_stops(db, job)
+        if not is_local(job, hub):
             continue
         s = hauls.summary(db, job)
         if s["m3_left"] <= 0:
@@ -294,7 +334,7 @@ def hull_loads(db: Session, job: BulkJob, s: pricing.Settings | None = None, pla
     if not rows:
         return {"holds": [], "hull": "", "capacity": 0.0, "unknown": unknown, "left": 0.0}
     hub, stops, _places = _job_stops(db, job)
-    local = not stops and hub is not None
+    local = is_local(job, hub)
     if local:
         fl = freighters.owned(db) + freighters.planned(db)
         caps = [f.hold for f in sorted(fl, key=lambda f: -f.hold)] or [freighters.hold_m3(db, "Obelisk", 4, 3)]
@@ -764,7 +804,7 @@ def discord_line(label: str, quote: pricing.Quote) -> str:
     """The quote as one message to paste to a customer: the route, the price, nothing private."""
     if quote.refusal:
         return f"{label}: {pricing.refusal_text(quote.refusal)}"
-    line = f"**{label}**" + (" · 🍒 Cherry flat rate" if quote.cherry_rate else "") + f"\nPrice: **{quote.price:,.0f} ISK**"
+    line = f"**{label}**" + (" · 🍒 CDSY flat rate" if quote.cherry_rate else "") + f"\nPrice: **{quote.price:,.0f} ISK**"
     if quote.collateral_fee:
         line += f" + {quote.collateral_fee:,.0f} ISK collateral fee ({quote.collateral_note}) = **{quote.total:,.0f} ISK**"
     return line

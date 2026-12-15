@@ -86,7 +86,9 @@ def dm_card(title: str, body: str, url: str | None, kind: str, *, thumb: str | N
 
 class ConserveMassBot(discord.Client):
     def __init__(self) -> None:
-        super().__init__(intents=discord.Intents.none())  # DMs need no privileged intents
+        intents = discord.Intents.none()
+        intents.guilds = True                             # not privileged: keeps the server's channels, roles and
+        super().__init__(intents=intents)                 # the bot's own member in memory (the Discord page reads them)
         self.tree = app_commands.CommandTree(self)
         self._owner: discord.User | None = None
         self._task: asyncio.Task | None = None
@@ -476,7 +478,7 @@ def quote_embed(ans, thumbnail: bool = False) -> discord.Embed:
     Nothing private."""
     q, courier, color = ans.quote, ans.kind == "courier", 0xF1C40F
     card = discord.Embed(description=f"# {ans.route.frm} → {ans.route.to} · {ans.route.ly:.2f} LY"
-                         + ("\n🍒 **Cherry flat rate**" if q.cherry_rate else ""), color=color)
+                         + ("\n🍒 **CDSY flat rate**" if q.cherry_rate else ""), color=color)
     card.set_author(name=COURIER_TO)
     if thumbnail:
         card.set_thumbnail(url=f"attachment://{CORP_ICON.name}")

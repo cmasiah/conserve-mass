@@ -1,4 +1,5 @@
 {% extends "discord_base.html" %}
+{% from "partials/tipcard.html" import tc %}
 {% block dc_sub %}Quotes · won within {{ win_days }} days{% endblock %}
 {% block dc_body %}
 
@@ -25,7 +26,7 @@
       <tbody>
         {% for p in people %}
         <tr>
-          <td>{% if p.flagged %}<i class="hv-pill hv-pill-cap">FLAGGED</i> {% endif %}{{ p.name }}</td>
+          <td {{ tc(p.name, [['Quotes', p.quotes, ''], ['Won', p.won, ''], ['Lost', p.lost, ''], ['Win rate', rate(p.rate), ''], ['Last route', p.last_route or '—', p.last.strftime('%Y-%m-%d') if p.last else ''], ['Quotes', 'blocked' if p.blocked else 'allowed', ''], ['Randomize', (p.markup ~ '%') if p.markup else '—', '']], 'Flagged: quotes often and never contracts' if p.flagged else '') }}>{% if p.flagged %}<i class="hv-pill hv-pill-cap">FLAGGED</i> {% endif %}{{ p.name }}</td>
           <td class="num" data-v="{{ p.quotes }}">{{ p.quotes }}</td>
           <td class="num pos" data-v="{{ p.won }}">{{ p.won }}</td>
           <td class="num {{ 'warn' if p.lost }}" data-v="{{ p.lost }}">{{ p.lost }}</td>
@@ -58,7 +59,7 @@
       <tbody>
         {% for x in routes %}
         <tr>
-          <td>{{ x.pickup }} → {{ x.dest }}</td>
+          <td {{ tc(x.pickup ~ ' → ' ~ x.dest, [['Quotes', x.quotes, ''], ['Won', x.won, ''], ['Lost', x.lost, ''], ['Win rate', rate(x.rate), ''], ['m³ asked', '{:,.0f}'.format(x.m3), ''], ['You vs competitor', pct(x.gap), 'on average']]) }}>{{ x.pickup }} → {{ x.dest }}</td>
           <td class="num" data-v="{{ x.quotes }}">{{ x.quotes }}</td>
           <td class="num pos" data-v="{{ x.won }}">{{ x.won }}</td>
           <td class="num {{ 'warn' if x.lost }}" data-v="{{ x.lost }}">{{ x.lost }}</td>
@@ -84,7 +85,7 @@
         <tr>
           <td data-v="{{ r.at.isoformat() }}">{{ r.at.strftime('%m-%d %H:%M') }}</td>
           <td>{{ r.name }}</td>
-          <td>{{ r.pickup }} → {{ r.dest }}</td>
+          <td {{ tc(r.pickup ~ ' → ' ~ r.dest, [['Asked by', r.name, r.at.strftime('%Y-%m-%d %H:%M')], ['Kind', r.kind, ''], ['Volume', '{:,.0f} m³'.format(r.m3), ''], ['Collateral', r.collateral | isk if r.collateral else '—', ''], ['You quoted', r.you | isk, ''], ['Competitor', r.competitor | isk, 'real quote' if r.snap.competitor_source == 'quote' else 'estimate'], ['Gap', pct(r.gap), ''], ['Outcome', r.status, '']]) }}>{{ r.pickup }} → {{ r.dest }}</td>
           <td><i class="hv-pill">{{ r.kind | upper }}</i></td>
           <td class="num" data-v="{{ r.m3 }}">{{ '{:,.0f}'.format(r.m3) }}</td>
           <td class="num" data-v="{{ r.collateral }}">{{ r.collateral | isk if r.collateral else '—' }}</td>

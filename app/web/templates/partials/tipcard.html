@@ -1,0 +1,6 @@
+{#- A hover card on any element: title, label/value rows (each [label, value] or
+    [label, value, note]) and an optional closing line. tips.js draws it, the same card on
+    every page. Usage: <td {{ tc('Fuel', [['Burnt', '9.6M'], ['Today', '1.2M', 'since midnight']]) }}>  -#}
+{% macro tc(head, rows=[], note='') -%}
+data-tip-head="{{ head }}"{% if rows %} data-tip-rows='{{ rows | tojson }}'{% endif %}{% if note %} data-tip="{{ note }}"{% endif %}
+{%- endmacro %}

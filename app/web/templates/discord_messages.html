@@ -1,4 +1,5 @@
 {% extends "discord_base.html" %}
+{% from "partials/tipcard.html" import tc %}
 {% block dc_sub %}Messages · what the bot keeps in your channels{% endblock %}
 {% block dc_body %}
 {% macro chan(cid) %}{% if cid %}#{{ channel_names.get(cid, cid) }}{% else %}no channel{% endif %}{% endmacro %}
@@ -6,13 +7,20 @@
   <aside class="ore-panel dc-list" aria-label="Messages">
     <h2>Messages<span class="ore-tag">{{ posts | length }}</span></h2>
     <nav>
-    {% for p in posts %}{% set st = state_of(p) %}
-      {% set chk = checks.get(channel_of(p)) %}
-      <a class="dc-item{{ ' on' if picked and p.id == picked.id }}" href="/discord?id={{ p.id }}">
+    {#- Grouped as Discord lays it out: each channel (with whether the bot can post there), then
+        its messages top to bottom. -#}
+    {% for g in groups %}
+      <div class="dc-chan{{ ' dc-chan-' ~ g.check.state if g.check }}" {{ tc('#' ~ g.name if g.name else 'No channel yet', ([['Bot can post', 'yes' if g.check.state == 'ok' else ('no' if g.check.state == 'bad' else 'not checked'), ''], ['Messages', g.posts | length, '']] if g.check else [['Messages', g.posts | length, '']]), g.check.text if g.check else 'Pick a channel for these') }}>
+        {% if g.check %}<i class="dc-dot dc-{{ g.check.state }}" aria-label="{{ g.check.text }}"></i>{% endif %}
+        <span>{{ '#' ~ g.name if g.name else 'No channel' }}</span>
+        {% if g.check and g.check.state == 'bad' %}<b class="dc-chan-why">{{ g.check.text }}</b>{% endif %}
+      </div>
+      {% for p in g.posts %}{% set st = state_of(p) %}
+      <a class="dc-item{{ ' on' if picked and p.id == picked.id }}" href="/discord?id={{ p.id }}" {{ tc(p.name, [['Channel', chan(channel_of(p)) | trim, ''], ['State', st[0], ''], ['Last posted', p.posted_at.strftime('%Y-%m-%d %H:%M') if p.posted_at else 'never', ''], ['Length', '{:,}'.format(p.body | length) ~ ' characters', '']], p.error or '') }}>
         <b>{{ p.name }}</b>
-        <span class="dc-meta">{% if chk %}<i class="dc-dot dc-{{ chk.state }}" aria-label="{{ chk.text }}"></i>{% endif %}{{ chan(channel_of(p)) }}{% if p.kind != 'custom' %} · built-in{% endif %}</span>
         <i class="hv-pill dc-{{ st[1] }}">{{ st[0] }}</i>
       </a>
+      {% endfor %}
     {% endfor %}
     </nav>
     <form method="post" action="/discord/messages">
@@ -27,11 +35,7 @@
       <input type="hidden" name="csrf" value="{{ csrf }}">
       <input type="hidden" name="kind" value="{{ picked.kind }}">
       <div class="hv-row dc-head">
-        {% if picked.kind == 'custom' %}
         <label class="ore-f ore-f-wide"><span>Name · only you see it</span><input name="name" value="{{ picked.name }}" maxlength="80" autocomplete="off"></label>
-        {% else %}
-        <h2>{{ picked.name }}<span class="ore-tag">built-in</span></h2>
-        {% endif %}
         <label class="ore-f ore-f-wide"><span>Channel</span>
           {% if channels %}
           <select name="channel">
@@ -55,7 +59,7 @@
 
       <div class="dc-panes">
         <div class="dc-pane">
-          <div class="dc-pane-h"><span>Write</span><span class="dc-count" id="dc-count" data-limit="{{ limit }}">{{ preview | length }} / {{ '{:,}'.format(limit) }}</span></div>
+          <div class="dc-pane-h"><span>Write</span><button type="button" class="ore-preset small dc-vars-open" aria-controls="dc-vars" aria-expanded="false">{ } Variables</button><span class="dc-count" id="dc-count" data-limit="{{ limit }}">{{ preview | length }} / {{ '{:,}'.format(limit) }}</span></div>
           <textarea name="body" id="dc-body" spellcheck="true" rows="22" aria-label="Message text">{{ picked.body }}</textarea>
           <ul class="dc-problems" id="dc-problems">{% for p in problems %}<li>{{ p }}</li>{% endfor %}</ul>
         </div>
@@ -98,8 +102,9 @@
     </form>
   </section>
 
-  <aside class="ore-panel dc-vars" aria-label="Variables">
-    <h2>Variables</h2>
+  {#- A drawer from the right: the button opens it; Esc or a click anywhere else closes it. -#}
+  <aside class="ore-panel dc-vars" id="dc-vars" aria-label="Variables" hidden>
+    <h2>Variables<button type="button" class="ore-preset small dc-vars-x" aria-label="Close">✕</button></h2>
     <div class="dc-how">
       <b>Type a name in braces</b> where a value should go: <code>{collateral_free}</code> posts as <b>{{ (variables | selectattr('name', 'equalto', 'collateral_free') | first).now }}</b>.
       Change the setting and the bot updates the message itself. Click a name to put it where your cursor is. <code>{{ '{{' }}</code> and <code>{{ '}}' }}</code> write a plain brace.

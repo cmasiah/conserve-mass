@@ -16,6 +16,7 @@ words, so half-finished edits never reach Discord. Mentions in a message never p
 """
 from __future__ import annotations
 
+import asyncio
 import hashlib
 import logging
 import re
@@ -140,7 +141,7 @@ VARIABLES: dict[str, Var] = {
     "small_max_m3": Var("Pricing", "Small parcel: up to this m³", lambda c: f"{c['s'].small_max_m3:,.0f}"),
     "small_price": Var("Pricing", "Small parcel: the flat price", lambda c: isk(c["s"].small_price)),
     "small_collateral_free": Var("Pricing", "Small parcel: collateral with no fee", lambda c: isk(c["s"].small_collateral_free)),
-    "cherry_collateral_free": Var("Pricing", "Cherry hub runs: collateral with no fee", lambda c: isk(c["s"].cherry_collateral_free)),
+    "cherry_collateral_free": Var("Pricing", "CDSY hub runs: collateral with no fee", lambda c: isk(c["s"].cherry_collateral_free)),
     "local_rate": Var("Pricing", "Inside the home system: ISK per m³", lambda c: f"{c['s'].local_rate:g}"),
     "bulk_handling": Var("Pricing", "Bulk: handling on top of the loads", lambda c: pct(c["s"].bulk_handling)),
     "bulk_window": Var("Pricing", "Bulk: minutes contracts keep being combined", lambda c: str(c["gap"])),
@@ -148,7 +149,7 @@ VARIABLES: dict[str, Var] = {
     "contract_days": Var("Pricing", "Days to complete, a number", lambda c: str(int(round(c["s"].contract_days)))),
     "home": Var("Pricing", "Home system", lambda c: c["s"].home),
     "hubs": Var("Pricing", "Hub systems, in a line", lambda c: ", ".join(c["s"].hubs)),
-    "hub_prices": Var("Pricing", "Cherry hub prices, one per line", lambda c: "\n".join(
+    "hub_prices": Var("Pricing", "CDSY hub prices, one per line", lambda c: "\n".join(
         f"- **{c['s'].home} ↔ {hub}:** {isk(price)}" for hub, price in c["s"].hub_prices)),
     # Service status (this page → Status)
     "service_status": Var("Status", "🟢 OPEN, 🟡 SLOW or 🔴 PAUSED headline", lambda c: _status(c, 0)),
@@ -666,6 +667,16 @@ async def server(bot=None) -> dict:
         return {"channels": [], "roles": {}}
     if time.monotonic() - _server["at"] < 300 and _server["channels"]:
         return _server
+    g = _guild(bot, guild)
+    if g is not None:                                  # the gateway's copy: no request at all
+        rows = []
+        for c in g.channels:
+            if isinstance(c, discord.TextChannel):    # text and announcement channels
+                cat = c.category
+                rows.append(((cat.position if cat else -1), c.position, {"id": c.id, "name": c.name, "category": cat.name if cat else ""}))
+        _server.update(at=time.monotonic(), channels=[r[2] for r in sorted(rows, key=lambda r: (r[0], r[1]))],
+                       roles={r.id: r.name for r in g.roles})
+        return _server
     try:
         raw = await bot.http.get_all_guild_channels(guild)
         roles = await bot.http.get_roles(guild)
@@ -740,6 +751,35 @@ def effective(base_roles: dict[int, int], guild: int, my_roles: list[int], me: i
     return perms
 
 
+def _guild(bot, guild):
+    """The server as the bot's gateway connection holds it (None before it's ready, or on an
+    old connection without the guilds intent): reading it costs no request."""
+    try:
+        g = bot.get_guild(int(guild))
+    except Exception:  # noqa: BLE001 — a stand-in bot in tests, or no connection
+        return None
+    return g if g is not None and getattr(g, "me", None) is not None else None
+
+
+def _cached_check(g, channel: int, needs: tuple[str, ...]) -> dict:
+    ch = g.get_channel(channel)
+    if ch is None:
+        return {"state": "bad", "text": "No such channel, or the bot can't see it: pick it again or give its role View Channel",
+                "name": None, "needs": needs}
+    have = ch.permissions_for(g.me).value
+    missing = [n for n in needs if not have & ADMIN and not have & PERM[n]]
+    return {"state": "bad" if missing else "ok", "name": ch.name, "needs": needs,
+            "text": ("Missing: " + ", ".join(missing)) if missing else "The bot can post here"}
+
+
+async def channel_checks(channels: dict[int, tuple[str, ...]], bot=None) -> dict[int, dict]:
+    """channel_check for several channels at once: from memory when the bot holds the server,
+    otherwise the requests go out side by side instead of one after another."""
+    ids = list(channels)
+    got = await asyncio.gather(*(channel_check(cid, channels[cid], bot=bot) for cid in ids))
+    return dict(zip(ids, got))
+
+
 async def channel_check(channel: int, needs: tuple[str, ...] = BASE_NEEDS, bot=None) -> dict:
     """{"state": ok | bad | unknown, "text", "name"}: can the bot post in this channel? Kept
     two minutes. Unknown when the bot is offline or no server is set."""
@@ -752,6 +792,11 @@ async def channel_check(channel: int, needs: tuple[str, ...] = BASE_NEEDS, bot=N
         from app.discord_bot import bot
     if not guild or not bot.is_ready() or not getattr(bot, "user", None):
         return {"state": "unknown", "text": "Can't check: the bot isn't connected", "name": None, "needs": needs}
+    g = _guild(bot, guild)
+    if g is not None:
+        out = _cached_check(g, channel, needs)
+        _checks[channel] = (time.monotonic(), out)
+        return out
     try:
         ch = await bot.http.get_channel(channel)
         me = int(bot.user.id)

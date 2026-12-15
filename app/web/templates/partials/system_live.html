@@ -1,4 +1,5 @@
 {#- System: builds and ESI (with the structures ESI won't name). Re-read by /system/live. -#}
+{% from "partials/tipcard.html" import tc %}
 <details class="ore-drawer ore-panel" data-fold="sys-builds">
 <summary>Builds · roll back
   <i class="hv-pill">{{ ver.builds | length }}</i></summary>
@@ -11,7 +12,7 @@
     <tbody>
     {% for b in ver.builds %}
       <tr class="{{ 'current' if b.kind == 'current' }}{{ ' newer' if b.kind == 'upgrade' }}">
-        <td class="mono">{% if b.url %}<a href="{{ b.url }}" target="_blank" rel="noopener">{{ b.label }}</a>{% else %}{{ b.label }}{% endif %}</td>
+        <td class="mono" {{ tc('Build ' ~ b.label, [['State', {'current': 'running', 'upgrade': 'newer'}.get(b.kind, 'older'), ''], ['Published', b.date.strftime('%Y-%m-%d %H:%M') if b.date else '—', (b.date | delta(now)) if b.date else ''], ['Tag', b.tag or '—', '']], b.message or '') }}>{% if b.url %}<a href="{{ b.url }}" target="_blank" rel="noopener">{{ b.label }}</a>{% else %}{{ b.label }}{% endif %}</td>
         <td>{{ b.message or '' }}</td>
         <td class="dim nowrap">{{ b.date | delta(now) if b.date else '' }}</td>
         <td class="num">
@@ -51,20 +52,20 @@
 <div class="sys-esi">
 <div class="esi-col">
   <div class="esi-hd"><span>Rate limits</span><span></span><span class="num">used / max</span></div>
-  <div class="esi-row" data-tip="All routes, this server · CCP blocks at 100">
+  <div class="esi-row" {{ tc('ESI errors, last minute', [['Errors', esi_limits.errors_min, 'all routes, this server'], ['Blocked at', 100, 'by CCP'], ['Used', '%d%%' | format(esi_limits.errors_pct), '']]) }}>
     <span class="lim-name"><i class="esi-chev"></i>Errors, last minute</span>
     {{ lim_bar(esi_limits.errors_pct) }}
     <span class="lim-num">{{ esi_limits.errors_min }} / 100</span>
   </div>
   {% for g in esi_limits.groups %}{% set top = g.buckets[0] %}
   <details class="lim-group">
-    <summary class="esi-row" data-tip="{{ g.group }} · per {{ g.window_label }}{{ ' · busiest of ' ~ (g.buckets | length) ~ ' characters' if g.buckets | length > 1 }}{{ ' · hour peak ' ~ (g.peak_pct | round(0) | int) ~ '%' if g.peak_pct > g.worst_pct }}">
+    <summary class="esi-row" {{ tc(g.label, [['Route group', g.group, ''], ['Window', g.window_label, ''], ['Busiest', top.used ~ ' / ' ~ g.max, char_names.get(top.who) or 'server IP'], ['Characters', g.buckets | length, ''], ['Now', '%d%%' | format(g.worst_pct), ''], ['Hour peak', '%d%%' | format(g.peak_pct), '']]) }}>
       <span class="lim-name"><i class="esi-chev"></i>{{ g.label }}</span>
       {{ lim_bar(g.worst_pct, g.peak_pct) }}
       <span class="lim-num">{{ top.used }} / {{ g.max }}</span>
     </summary>
     {% for b in g.buckets %}
-      <div class="esi-row sub" data-tip="{{ b.calls }} call{{ 's' if b.calls != 1 }} in the window">
+      <div class="esi-row sub" {{ tc(char_names.get(b.who) or ('Public (server IP)' if not b.who else b.who), [['Calls', b.calls, 'in the window'], ['Used', b.used ~ ' / ' ~ g.max, '%d%%' | format(b.pct)], ['Hour peak', '%d%%' | format(b.peak_pct), '']]) }}>
         <span class="lim-name">{{ char_names.get(b.who) or ('Public (server IP)' if not b.who else b.who) }}</span>
         {{ lim_bar(b.pct, b.peak_pct) }}
         <span class="lim-num">{{ b.used }} / {{ g.max }}</span>
@@ -79,7 +80,7 @@
   <div class="esi-hd"><span>Calls, last hour</span><span></span><span class="num">calls</span></div>
   {% set top_n = (esi_usage.rows | map(attribute='total') | max) if esi_usage.rows else 1 %}
   {% for r in esi_usage.rows %}
-    <div class="esi-row" data-tip="{{ r.total }} calls · {{ r.cached or 0 }} unchanged (304) · {{ r.error or 0 }} errors">
+    <div class="esi-row" {{ tc(r.family, [['Calls', r.total, 'last hour'], ['Unchanged', r.cached or 0, '304, cheap'], ['Errors', r.error or 0, '']]) }}>
       <span class="lim-name">{{ r.family }}</span>
       <span class="feed-bar"><span style="width: {{ (100 * r.total / top_n) | round(1) }}%"><i style="width: {{ (100 * (r.cached or 0) / r.total) | round(1) if r.total else 0 }}%"></i></span></span>
       <span class="lim-num">{{ r.total }}{% if r.error %} <b class="neg">{{ r.error }} err</b>{% endif %}</span>

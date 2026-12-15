@@ -1,3 +1,5 @@
+import re
+from pathlib import Path
 from datetime import datetime, timedelta, timezone
 from types import SimpleNamespace
 
@@ -178,7 +180,51 @@ def test_slots_filters_sorting_and_highlights(db):
         assert 'class="tier tier-5"' in body and "Level 1–2" in body
         assert "Components only" in body
         jobs = c.get("/industry/jobs?owner=corporation").text
-        assert '<option value="corporation" selected>' in jobs
+        assert re.search(r'href="[^"]*" data-live class="active">Corp <span class="tab-n">', jobs)   # the owner filter is a Slots-style box
     finally:
         app.router.routes[:] = [r for r in app.router.routes
                                 if getattr(r, "path", "") != "/__test/login3"]
+
+
+def test_jobs_filters_are_slots_style_boxes_with_counts(db):
+    """Status, activity, owner and installer are link boxes with a count each (no dropdowns);
+    clicking the active one again clears it."""
+    from app.db import utcnow
+    from app.models import Character, IndustryJob
+    now = utcnow()
+    db.add(Character(character_id=1, name="Builder"))
+    db.add(Character(character_id=2, name="Alt"))
+    for jid, who, owner, act, end in ((1, 1, "corporation", 1, -1), (2, 1, "character", 1, 3), (3, 2, "character", 9, 30)):
+        db.add(IndustryJob(job_id=jid, owner_type=owner, owner_id=98000001 if owner == "corporation" else who,
+                           installer_id=who, activity_id=act, blueprint_type_id=jid, status="active",
+                           start_date=now - timedelta(hours=2), end_date=now + timedelta(hours=end)))
+    db.commit()
+    from fastapi.testclient import TestClient
+    from starlette.requests import Request
+    from app.main import app
+
+    async def login(request: Request):
+        request.session["user"] = {"character_id": 1, "name": "Builder"}
+        return {}
+    app.add_api_route("/__test/login_jobs", login)
+    try:
+        c = TestClient(app)
+        c.get("/__test/login_jobs")
+        page = c.get("/industry/jobs").text
+        assert "<select" not in page and "Corp + personal" not in page
+        assert re.search(r'class="active">All <span class="tab-n">3</span>', page)
+        assert re.search(r'>Ready now <span class="tab-n">1</span>', page)
+        assert re.search(r'>Ending &lt; 6h <span class="tab-n">1</span>', page)
+        assert re.search(r'>Personal <span class="tab-n">2</span>', page)
+        ready = c.get("/industry/jobs?show=ready").text
+        assert ready.count('<tbody class="grp"') == 1
+        assert 'href="?" data-live class="active">Ready now' in ready          # clicking it again clears it
+        mine = c.get("/industry/jobs?who=2&owner=character").text
+        assert mine.count('<tbody class="grp"') == 1 and 'href="?who=2" data-live class="active">Personal' in mine
+        import os
+        if os.environ.get("SAVE_PAGES"):
+            root = Path(__file__).resolve().parents[1]
+            for url, name in (("/industry/jobs", "jobs"), ("/industry/slots", "slots")):
+                Path(f"/tmp/hc/{name}.html").write_text(c.get(url).text.replace('"/static/', f'"file://{root}/app/web/static/'))
+    finally:
+        app.router.routes[:] = [r for r in app.router.routes if getattr(r, "path", "") != "/__test/login_jobs"]

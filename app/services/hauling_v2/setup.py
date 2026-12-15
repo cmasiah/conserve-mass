@@ -14,7 +14,7 @@ from app.services import jump
 from app.services.hauling_v2 import customers, pricing
 from app.services.hauling_v2.planner import KICKOUT_KEY, TETHER_KEY, marked_systems
 
-TIERS = (("", "Auto"), (pricing.TIER_INITIATIVE, "Initiative"), (pricing.TIER_CHERRY, "Cherry"),
+TIERS = (("", "Auto"), (pricing.TIER_INITIATIVE, "Initiative"), (pricing.TIER_CHERRY, "CDSY"),
          (pricing.TIER_OUTSIDE, "Outside"))
 
 # The pricing form, in the order it is shown: (group, ((field, label, how it is typed, what it does), ...)).
@@ -31,13 +31,13 @@ PRICING_GROUPS = (
         ("small_max_m3", "Small courier under", "m3", "Couriers under this volume skip the formula."),
         ("small_price", "Small courier price", "isk", "What a small courier costs, for everyone."),
         ("local_rate", "Home system ISK/m³", "num", "Pickup and drop both in the home system: this rate per m³, no jumps."),
-        ("hub_prices", "Cherry hub prices", "hub_prices", "One per line, system then price. Cherry pays this between home and that hub."),
+        ("hub_prices", "CDSY hub prices", "hub_prices", "One per line, system then price. CDSY pays this between home and that hub."),
     )),
     ("Collateral", (
         ("collateral_rate", "Collateral fee %", "pct", "Charged on the collateral above the free amount."),
         ("collateral_free", "Free up to", "isk", "Collateral up to this adds no fee."),
         ("small_collateral_free", "Free up to · small courier", "isk", "The same, for small couriers."),
-        ("cherry_collateral_free", "Free up to · Cherry hub runs", "isk", "The same, for Cherry's flat-rate runs between home and a hub."),
+        ("cherry_collateral_free", "Free up to · CDSY hub runs", "isk", "The same, for CDSY's flat-rate runs between home and a hub."),
         ("courier_max_collateral", "Most on one courier", "isk", "A courier with more collateral than this is refused."),
         ("exposure_cap", "Most held at once", "isk", "Collateral across all open jobs; past it, new couriers are flagged."),
     )),

@@ -350,3 +350,30 @@ def test_welcome_and_rules_link_the_channels_and_come_in_order(center, monkeypat
     text, problems = dp.check(db, rules.kind, rules.body)
     assert not problems and "4. Keep <#12> for commands." in text and "only DM it sends on its own says your haul was delivered" in text
     assert posts["quote_terminal"].channel_id == 12
+
+
+def test_every_message_can_be_renamed_and_the_list_follows_discords_channels(client, world):  # noqa: F811
+    from types import SimpleNamespace
+    from app.web.routes.discord_page import by_channel
+    db = world[0]
+    posts = dp.ensure(db)
+    db.commit()
+    built_in = next(p for p in posts if p.kind != dp.CUSTOM)
+    page = client.get(f"/discord?id={built_in.id}").text
+    assert 'name="name" value="' in page and "built-in</span>" not in page          # built-ins have the name box too
+    client.post(f"/discord/messages/{built_in.id}", data={"csrf": "t", "action": "save", "name": "Pricing card", "body": built_in.body})
+    db.expire_all()
+    assert db.get(DiscordPost, built_in.id).name == "Pricing card"
+    # grouped by channel in the server's order; inside a channel, posted ones in Discord's order, drafts last
+    a, b, c, d = (SimpleNamespace(id=i, channel_id=ch, kind=dp.CUSTOM, message_id=m, position=pos)
+                  for i, ch, m, pos in ((1, 20, 900, 0), (2, 10, None, 1), (3, 20, 500, 9), (4, None, None, 2)))
+    groups = by_channel([a, b, c, d], [{"id": 10, "name": "welcome"}, {"id": 20, "name": "pricing"}], {}, {10: "welcome", 20: "pricing"})
+    assert [g["name"] for g in groups] == ["welcome", "pricing", None]
+    assert [p.id for p in groups[1]["posts"]] == [3, 1]
+
+
+def test_variables_sit_in_a_right_drawer_and_the_bot_tab_drops_its_channel_table(client, world):  # noqa: F811
+    page = client.get("/discord").text
+    assert 'class="ore-panel dc-vars" id="dc-vars" aria-label="Variables" hidden' in page and "dc-vars-open" in page
+    assert 'class="dc-chan' in page
+    assert 'id="channels"' not in client.get("/discord/bot").text

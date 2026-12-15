@@ -15,7 +15,7 @@ def test_every_hud_rule_is_scoped_to_the_dashboard_wrapper():
     assert not [s for s in selectors if not re.match(r"^\.hud(\s|$|[.:\[])", s)]
     users = [p.name for p in (APP / "templates").rglob("*.html") if "hud.css" in p.read_text()]
     # The rest are on the ORE look (ore.css); Slots and Characters keep hud.css pieces under it.
-    assert sorted(users) == sorted(["industry_slots.html", "industry_assets.html", "industry_materials.html", "industry_ships.html", "industry_blueprints.html", "characters.html", "link_done.html", "doctrines.html"])
+    assert sorted(users) == sorted(["industry_slots.html", "industry_jobs.html", "industry_assets.html", "industry_materials.html", "industry_ships.html", "industry_blueprints.html", "characters.html", "link_done.html", "doctrines.html"])
 
 
 def test_home_is_on_the_ore_look_and_shows_only_what_says_something(client, seeded):

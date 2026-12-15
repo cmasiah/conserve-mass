@@ -870,3 +870,12 @@ body .sync-now button.sync-fill.sync-fill {
   background: linear-gradient(90deg, color-mix(in srgb, rgba(232,163,60,.34) calc(var(--g) * 100%), rgba(79,179,217,.24)) var(--fill, 0%), transparent var(--fill, 0%)), #131519; }
 body .sync-now button.sync-fill.sync-fill.stale { border-color: #e5484d; box-shadow: 0 0 0 1px rgba(229,72,77,.45); }
 body .sync-now button.sync-fill.sync-fill.synced { border-color: #3ecf8e; box-shadow: 0 0 0 1px rgba(62,207,142,.45); }
+
+/* A full hover card drawn from data-tip-head / data-tip-rows (tips.js): title, rows, closing line */
+.ftip.ftip-rich { max-width: 380px; min-width: 220px; white-space: normal; padding: 9px 12px; }
+.ftip .ftip-head { margin-bottom: 5px; color: var(--amber, #e8a33c); font-weight: 700; font-size: 12px; letter-spacing: .04em; }
+.ftip .ftip-rows { display: grid; grid-template-columns: auto auto 1fr; gap: 3px 12px; align-items: baseline; }
+.ftip .ftip-rows span { color: #9ca3af; white-space: nowrap; }
+.ftip .ftip-rows b { color: #e6e6e6; font: 500 12px "JetBrains Mono", ui-monospace, monospace; text-align: right; white-space: nowrap; }
+.ftip .ftip-rows i { color: #9ca3af; font-style: normal; font-size: 11px; text-align: right; white-space: nowrap; }
+.ftip .ftip-foot { margin-top: 6px; padding-top: 5px; border-top: 1px solid rgba(148, 163, 184, .2); color: #c4c7cc; }

@@ -1,4 +1,5 @@
 {% extends "base.html" %}
+{% from "partials/tipcard.html" import tc %}
 {% block title %}Wallet · {{ APP_NAME }}{% endblock %}
 {% block head %}<link rel="stylesheet" href="/static/css/ore.css?v={{ ASSET_V }}"><link rel="stylesheet" href="/static/css/ore-industry.css?v={{ ASSET_V }}"><link rel="stylesheet" href="/static/wallet.css?v={{ ASSET_V }}">{% endblock %}
 {% block content %}
@@ -39,7 +40,7 @@
       <table class="ore-t sortable" data-sort-key="wallet-areas">
         <thead><tr><th data-sort="text">Area</th><th class="num" data-sort="num">In</th><th class="num" data-sort="num">Spent</th><th class="num" data-sort="num">Fees</th><th class="num" data-sort="num">Net</th><th data-sort="num">Share</th></tr></thead>
         <tbody>{% for a in flows.areas %}
-          <tr><td data-v="{{ a.area }}">{{ a.area }}</td>
+          <tr><td data-v="{{ a.area }}" {{ tc(a.area, [['In', a.gain | isk if a.gain else '—', ''], ['Spent', a.spend | isk if a.spend else '—', ''], ['Fees', a.fees | isk if a.fees else '—', ''], ['Net', a.net | isk, ''], ['Share of money in', '%.1f%%' | format(a.share * 100), '']], 'This period') }}>{{ a.area }}</td>
             <td class="num pos" data-v="{{ a.gain }}">{{ a.gain | isk if a.gain else '—' }}</td>
             <td class="num" data-v="{{ a.spend }}">{{ a.spend | isk if a.spend else '—' }}</td>
             <td class="num neg" data-v="{{ a.fees }}">{{ a.fees | isk if a.fees else '—' }}</td>
@@ -53,7 +54,7 @@
       <table class="ore-t sortable" data-sort-key="wallet-fees">
         <thead><tr><th data-sort="text">Fee</th><th data-sort="text">Area</th><th class="num" data-sort="num">Paid</th></tr></thead>
         <tbody>{% for f in flows.fee_types %}
-          <tr><td data-v="{{ f.name }}">{{ f.name }}</td><td class="dim" data-v="{{ f.area }}">{{ f.area }}</td><td class="num neg" data-v="{{ f.amount }}">{{ f.amount | isk }}</td></tr>
+          <tr><td data-v="{{ f.name }}" {{ tc(f.name, [['Area', f.area, ''], ['Paid', f.amount | isk, 'this period']]) }}>{{ f.name }}</td><td class="dim" data-v="{{ f.area }}">{{ f.area }}</td><td class="num neg" data-v="{{ f.amount }}">{{ f.amount | isk }}</td></tr>
         {% else %}<tr><td colspan="3" class="dim">No fees in this period</td></tr>{% endfor %}</tbody>
       </table>
       <div class="hv-pills wl-sums">
@@ -67,7 +68,7 @@
   <section class="ore-panel">
     <h2>Month by month</h2>
     {% if months %}
-    <div class="wl-months">{% for m in months %}<div class="wl-m" data-tip="{{ m.month }} · in {{ m.gain | isk }} · out {{ (m.fees + m.spend) | isk }} · net {{ m.net | isk }}"><div class="pair"><span class="g" style="height: {{ m.gain_pct | round(1) }}%"></span><span class="c" style="height: {{ m.cost_pct | round(1) }}%"></span></div></div>{% endfor %}</div>
+    <div class="wl-months">{% for m in months %}<div class="wl-m" {{ tc(m.month, [['In', m.gain | isk, ''], ['Spent', m.spend | isk, ''], ['Fees', m.fees | isk, ''], ['Net', m.net | isk, '']]) }}><div class="pair"><span class="g" style="height: {{ m.gain_pct | round(1) }}%"></span><span class="c" style="height: {{ m.cost_pct | round(1) }}%"></span></div></div>{% endfor %}</div>
     <div class="wl-ml">{% for m in months %}<span>{{ m.month[2:] }}</span>{% endfor %}</div>
     <div class="wl-legend"><span><i class="k-in"></i>In</span><span><i class="k-out"></i>Fees and spending</span></div>
     {% else %}<span class="ore-empty">No journal yet</span>{% endif %}

@@ -23,19 +23,42 @@ def _later(a, b):
     return b if a is None or (b is not None and b > a) else a
 
 
-def _issuers(db: Session) -> tuple[dict[int, int], dict[int, int]]:
-    """({contract id: issuer}, {job id: issuer}) for every snapshot that points at one."""
-    c = dict(db.execute(select(Contract.contract_id, Contract.issuer_id)).all())
-    j = dict(db.execute(select(BulkJob.id, BulkJob.issuer_id)).all())
+def row_ids(db: Session) -> tuple[dict[int, object], dict[int, object]]:
+    """({contract id: customer row id}, {job id: customer row id}): which Customers row a job
+    belongs to, a character id or "corp-<id>"."""
+    def key(payer):
+        return f"corp-{payer[1]}" if payer[0] == "corp" else payer[1]
+    c = {x.contract_id: key(payer_of_contract(x)) for x in db.scalars(select(Contract)).unique()}
+    j = {x.id: key(payer_of_job(x)) for x in db.scalars(select(BulkJob))}
     return c, j
 
 
-def _tally(db: Session) -> dict[int, dict]:
-    """{character id: figures}. A job counts once it is delivered; open work is 'in hand'."""
-    out: dict[int, dict] = {}
-    row = lambda cid: out.setdefault(cid, dict(BLANK))  # noqa: E731
+def payer_of_contract(c: Contract) -> tuple[str, int]:
+    """Who a contract is from, as the game shows it: ("corp", id) when it was issued on the
+    corporation's behalf (an alt corp, say), else ("char", the character who issued it)."""
+    if c.for_corporation and c.issuer_corp_id:
+        return "corp", c.issuer_corp_id
+    return "char", c.issuer_id
+
+
+def payer_of_job(j: BulkJob) -> tuple[str, int]:
+    corp = next((x.issuer_corp_id for x in j.contracts if x.for_corporation and x.issuer_corp_id), None)
+    return ("corp", corp) if corp else ("char", j.issuer_id)
+
+
+def _tally(db: Session) -> dict[tuple[str, int], dict]:
+    """{payer: figures}, a payer being the corporation a contract was issued for, or the
+    character when it was personal; "via" holds the characters who sent a corp's contracts.
+    A job counts once it is delivered; open work is 'in hand'."""
+    out: dict[tuple[str, int], dict] = {}
+
+    def row(key):
+        return out.setdefault(key, {**BLANK, "via": set()})
+    by_contract, by_job = {}, {}
     for c in db.scalars(select(Contract).where(Contract.type == "courier")).unique():
-        r = row(c.issuer_id)
+        key = by_contract[c.contract_id] = payer_of_contract(c)
+        r = row(key)
+        r["via"].add(c.issuer_id)
         r["last"] = _later(r["last"], c.date_completed or c.date_issued)
         if c.status in FINISHED:
             r["jobs"] += 1
@@ -50,7 +73,9 @@ def _tally(db: Session) -> dict[int, dict]:
         elif c.status == "failed":
             r["failed"] += 1
     for j in db.scalars(select(BulkJob)):
-        r = row(j.issuer_id)
+        key = by_job[j.id] = payer_of_job(j)
+        r = row(key)
+        r["via"].add(j.issuer_id)
         r["last"] = _later(r["last"], j.last_issued_at)
         if j.status in ("delivered", "closed"):
             r["jobs"] += 1
@@ -61,40 +86,65 @@ def _tally(db: Session) -> dict[int, dict]:
         else:
             r["open"] += 1
             r["in_hand"] += j.exposure_isk
-    by_contract, by_job = _issuers(db)
     linked = {u.character_id: u.discord_name for u in db.scalars(select(HaulDiscordUser)) if u.character_id}
+    quotes: dict[int, int] = {}
     for s in db.scalars(select(HaulPriceSnapshot)):
         if s.source == "job":
-            cid = by_contract.get(s.contract_id) if s.contract_id else by_job.get(s.job_id)
-            if cid is None:
+            key = by_contract.get(s.contract_id) if s.contract_id else by_job.get(s.job_id)
+            if key is None:
                 continue
-            r = row(cid)
+            r = row(key)
             r["fuel"] += s.fuel
             r["profit"] += s.price - s.fuel
             r["priced"] += 1
         elif s.source == "quote":
             for cid, name in linked.items():
                 if name and s.label.endswith(f"Discord {name}"):
-                    row(cid)["quotes"] += 1
+                    quotes[cid] = quotes.get(cid, 0) + 1
+    for (kind, ident), r in out.items():                 # a character's quotes, on whatever they're a customer as
+        r["quotes"] = quotes.get(ident, 0) if kind == "char" else sum(quotes.get(v, 0) for v in r["via"])
     return out
 
 
+def _corp_name(db: Session, corp_id: int) -> str:
+    from app.models import EntityName
+    link = alt_corps(db).get(corp_id)
+    if link is not None and link.name:
+        return link.name
+    name = db.scalar(select(Customer.corporation_name).where(Customer.corporation_id == corp_id,
+                                                             Customer.corporation_name.is_not(None)).limit(1))
+    if name:
+        return name
+    row = db.get(EntityName, corp_id)
+    return row.name if row else f"Corporation {corp_id}"
+
+
 def rows(db: Session) -> list[dict]:
-    """One row per customer with anything on record, most earned first."""
+    """One row per actual customer, most earned first: the corporation when its contracts
+    were issued on the corp's behalf (with the characters who sent them), else the character
+    who contracted personally. Only customers with a haul, done or under way: someone who
+    has only asked for quotes isn't one yet."""
     tally = _tally(db)
     if not tally:
         return []
-    people = {c.character_id: c for c in db.scalars(select(Customer).where(Customer.character_id.in_(list(tally))))}
+    ids = {i for (_k, i), r in tally.items()} | {v for r in tally.values() for v in r["via"]}
+    people = {c.character_id: c for c in db.scalars(select(Customer).where(Customer.character_id.in_(list(ids))))}
     out = []
-    for cid, r in tally.items():
-        cust = people.get(cid)
-        if cust is None or not (r["jobs"] or r["open"] or r["quotes"]):
+    for (kind, ident), r in tally.items():
+        if not (r["jobs"] or r["open"]):
             continue
-        group = customers.group_of(db, "character", cid, cust.corporation_id)
-        out.append({**r, "id": cid, "name": cust.name or str(cid), "corp": cust.corporation_name or "",
-                    "corp_id": cust.corporation_id, "group": group, "customer": cust,
-                    "margin": r["profit"] / (r["profit"] + r["fuel"]) if r["priced"] and (r["profit"] + r["fuel"]) else None})
-    out = _roll_alt_corps(db, out)
+        via = sorted((people[v].name or str(v)) for v in r["via"] if v in people)
+        if kind == "corp":
+            out.append({**r, "kind": "corp", "id": f"corp-{ident}", "name": _corp_name(db, ident), "corp": "",
+                        "corp_id": ident, "group": customers.group_of(db, "corporation", ident), "customer": None,
+                        "via_names": via, "margin": _margin(r)})
+            continue
+        cust = people.get(ident)
+        if cust is None:
+            continue
+        out.append({**r, "kind": "char", "id": ident, "name": cust.name or str(ident), "corp": cust.corporation_name or "",
+                    "corp_id": cust.corporation_id, "group": customers.group_of(db, "character", ident, cust.corporation_id),
+                    "customer": cust, "via_names": [], "margin": _margin(r)})
     out.sort(key=lambda r: (-r["earned"], -r["jobs"], r["name"]))
     return out
 
@@ -112,56 +162,23 @@ def alt_corps(db: Session) -> dict[int, HaulGroupMember]:
 
 
 def _main_of(group) -> str:
+    if group is None:
+        return ""
     chars = [m for m in group.members if m.kind == "character"]
     head = next((m for m in chars if m.is_head), chars[0] if chars else None)
     return (head.name or "") if head else ""
 
 
-def _roll_alt_corps(db: Session, found: list[dict]) -> list[dict]:
-    """The pilots of an approved alt corp are one row, under the corp's name. Everyone else
-    (a main in their own corp, say) stays a row of their own."""
-    links = alt_corps(db)
-    out, rolled = [], {}
-    for r in found:
-        link = links.get(r["corp_id"]) if r["corp_id"] else None
-        if link is None:
-            out.append(r)
-            continue
-        c = rolled.get(link.entity_id)
-        if c is None:
-            name = link.name or r["corp"] or f"Corp {link.entity_id}"
-            c = rolled[link.entity_id] = {**BLANK, "id": f"corp-{link.entity_id}", "name": name, "corp": name,
-                                          "corp_id": link.entity_id, "group": link.group, "customer": None,
-                                          "pilots": 0, "main": _main_of(link.group)}
-            out.append(c)
-        c["pilots"] += 1
-        for k in SUMMED:
-            c[k] += r[k]
-        c["last"] = _later(c["last"], r["last"])
-    for c in rolled.values():
-        c["margin"] = _margin(c)
-    return out
-
-
-def corps(found: list[dict]) -> list[dict]:
-    """The same figures rolled up by corporation."""
-    out: dict[str, dict] = {}
-    for r in found:
-        key = r["corp"] or r["name"]
-        c = out.setdefault(key, {**BLANK, "corp": key, "members": 0})
-        c["members"] += r.get("pilots", 1)
-        for k in SUMMED:
-            c[k] += r[k]
-    return sorted(out.values(), key=lambda c: (-c["earned"], c["corp"]))
-
-
-def _jobs(db: Session, ids: list[int]) -> list[dict]:
-    """Every courier contract and bulk job these characters sent, newest first."""
+def _jobs(db: Session, ids: list[int], payer: tuple[str, int] | None = None) -> list[dict]:
+    """Every courier contract and bulk job these characters sent, newest first; with `payer`,
+    only those that customer paid for (a corp's, or a character's personal ones)."""
     snaps: dict[tuple[str, int], HaulPriceSnapshot] = {}
     for s in db.scalars(select(HaulPriceSnapshot).where(HaulPriceSnapshot.source == "job").order_by(HaulPriceSnapshot.id)):
         snaps[("c", s.contract_id) if s.contract_id else ("j", s.job_id)] = s
     jobs = []
     for c in db.scalars(select(Contract).where(Contract.issuer_id.in_(ids), Contract.type == "courier")).unique():
+        if payer is not None and payer_of_contract(c) != payer:
+            continue
         s = snaps.get(("c", c.contract_id))
         a, b = (c.start_location.system_name if c.start_location else "?"), (c.end_location.system_name if c.end_location else "?")
         jobs.append({"at": c.date_completed or c.date_issued, "kind": "courier", "what": f"{a} → {b}", "status": c.status,
@@ -169,6 +186,8 @@ def _jobs(db: Session, ids: list[int]) -> list[dict]:
                      "fuel": s.fuel if s else None, "profit": (s.price - s.fuel) if s else None,
                      "href": f"/contracts/{c.contract_id}", "by": c.issuer_id})
     for j in db.scalars(select(BulkJob).where(BulkJob.issuer_id.in_(ids))):
+        if payer is not None and payer_of_job(j) != payer:
+            continue
         s = snaps.get(("j", j.id))
         jobs.append({"at": j.last_issued_at, "kind": "bulk", "what": f"{j.title or j.requester} · {j.code}", "status": j.status,
                      "m3": j.m3, "paid": j.earned_isk, "collateral": sum(c.value_isk or 0.0 for c in j.live),
@@ -191,12 +210,13 @@ def _credit(db: Session, group) -> dict | None:
 
 
 def record(db: Session, character_id: int) -> dict | None:
-    """Everything on one customer: the figures, and each job with what it paid and cost."""
+    """Everything one character contracted personally: the figures, and each job with what it
+    paid and cost. (What they sent for a corporation is on that corporation's record.)"""
     cust = db.get(Customer, character_id)
     if cust is None:
         return None
-    figures = _tally(db).get(character_id, dict(BLANK))
-    jobs = _jobs(db, [character_id])
+    figures = _tally(db).get(("char", character_id)) or {**BLANK, "via": set()}
+    jobs = _jobs(db, [character_id], ("char", character_id))
     group = customers.group_of(db, "character", character_id, cust.corporation_id)
     accounts = list(db.scalars(select(HaulDiscordUser).where(HaulDiscordUser.character_id == character_id)))
     return {"customer": cust, "group": group, "figures": figures, "accounts": accounts, "jobs": jobs[:60], "more": max(0, len(jobs) - 60),
@@ -204,23 +224,19 @@ def record(db: Session, character_id: int) -> dict | None:
 
 
 def corp_record(db: Session, corp_id: int) -> dict | None:
-    """An approved alt corp as one customer: its pilots' figures added up and all their jobs."""
+    """A corporation as one customer: what was contracted on its behalf, who sent it, and each job."""
+    figures = _tally(db).get(("corp", corp_id))
     link = alt_corps(db).get(corp_id)
-    if link is None:
+    if figures is None and link is None:
         return None
-    pilots = list(db.scalars(select(Customer).where(Customer.corporation_id == corp_id).order_by(Customer.name)))
-    tally = _tally(db)
-    figures = dict(BLANK)
-    for p in pilots:
-        f = tally.get(p.character_id)
-        if f:
-            for k in SUMMED:
-                figures[k] += f[k]
-            figures["last"] = _later(figures["last"], f["last"])
+    figures = figures or {**BLANK, "via": set()}
+    pilots = list(db.scalars(select(Customer).where(Customer.character_id.in_(list(figures["via"]))).order_by(Customer.name))) \
+        if figures["via"] else []
     names = {p.character_id: p.name or str(p.character_id) for p in pilots}
-    jobs = _jobs(db, list(names)) if names else []
+    jobs = _jobs(db, list(names), ("corp", corp_id)) if names else []
     for j in jobs:
         j["by"] = names.get(j["by"], "")
-    return {"corp_id": corp_id, "name": link.name or (pilots[0].corporation_name if pilots else "") or f"Corp {corp_id}",
-            "main": _main_of(link.group), "group": link.group, "pilots": pilots, "figures": figures,
-            "jobs": jobs[:60], "more": max(0, len(jobs) - 60), "credit": _credit(db, link.group), "margin": _margin(figures)}
+    group = customers.group_of(db, "corporation", corp_id)
+    return {"corp_id": corp_id, "name": _corp_name(db, corp_id), "main": _main_of(group), "group": group,
+            "pilots": pilots, "figures": figures, "jobs": jobs[:60], "more": max(0, len(jobs) - 60),
+            "credit": _credit(db, group), "margin": _margin(figures)}

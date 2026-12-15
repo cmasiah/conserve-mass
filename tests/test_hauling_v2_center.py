@@ -456,7 +456,7 @@ def test_bulk_and_item_quotes_price_as_the_chosen_customer(client, center, monke
                                       "items": "Tritanium\t10,000,000"})
     assert seen and set(seen) == {"cherry"}
     page = client.get("/hauling-v2?mode=quote&kind=bulk").text
-    assert 'name="tier"' in page and "hv-kind-old" in page and 'data-act="addpick"' in page
+    assert 'name="tier"' in page and ">Previous</a>" in page and "hv-tiers" in page and ">CDSY</label>" in page and 'data-act="addpick"' in page
     assert "Paste items, or a Janice link" in client.get("/hauling-v2?mode=quote&kind=items").text
     kept = client.get("/hauling-v2", params={"mode": "quote", "kind": "items", "items": "Tritanium\t5"}).text
     assert ">Tritanium\t5</textarea>" in kept and "built-in method" not in kept      # the paste, not gibberish
@@ -480,3 +480,24 @@ def test_a_janice_link_reads_as_its_items(client, center, monkeypatch):
     monkeypatch.setattr(prices, "janice_appraisal", boom)
     assert "API key" in board.read_items(db, "janice.e-351.com/a/x")["error"]
     assert board.read_items(db, "Tritanium 5 janice.e-351.com/a/x").get("janice") == ""   # a link inside a paste is just text
+
+
+def test_a_jump_job_with_every_pickup_collected_is_still_a_jump_job(center):
+    """Collected pickups drop out of the stops; that must not turn the job into freighter work
+    (its hull loads were packed into 1M m³ freighter holds)."""
+    from app.services import hauls
+    db, job = center
+    for c in job.live:
+        hauls.set_cleared(db, job, c.start_location_id, True)
+    db.commit()
+    hub, stops, _places = board._job_stops(db, job)
+    assert not stops and not board.is_local(job, hub)
+    _lane, card = board._job_card(db, job)
+    assert "IN-SYSTEM" not in card["pills"] and not card["selectable"]
+
+
+def test_only_a_job_whose_pickups_all_sit_in_the_destination_is_local(center):
+    db, job = center                                  # pickups in A (2) and B (3)
+    assert not board.is_local(job, db.get(board.MapSystem, 4))
+    assert not board.is_local(job, db.get(board.MapSystem, 2))      # B is still a jump away
+    assert not board.is_local(job, None)

@@ -57,12 +57,9 @@ def test_status_marks_missing_hulls_partial_fits_and_prices_the_gap(seeded):
     assert st["totals"]["hulls_missing"] == 2 and st["totals"]["partial"] == 0 and st["totals"]["missing"] == 2
 
 
-def test_janice_answer_is_read_and_the_key_lives_in_the_database(seeded, monkeypatch):
+def test_the_janice_key_lives_in_the_database_and_prices_never_use_it(seeded, monkeypatch):
     from app.services import prices
-    rows = [{"itemType": {"eid": 587, "name": "Rifter"}, "immediatePrices": {"buyPrice": 900.0, "sellPrice": 1000.0},
-             "top5AveragePrices": {"buyPrice": 950.0, "sellPrice": 1100.0}},
-            {"itemType": {"eid": 185}, "immediatePrices": {"buyPrice": 1.0, "sellPrice": 2.0}}, {"bad": 1}]
-    assert prices.parse_janice(rows) == {587: (950.0, 1100.0), 185: (1.0, 2.0)}
+    assert not hasattr(prices, "parse_janice")                 # Jita prices come from Fuzzwork, never Janice
     monkeypatch.delenv("JANICE_API_KEY", raising=False)
     assert prices.janice_key(seeded) == ""
     prices.set_janice_key(seeded, "  abc123  ")

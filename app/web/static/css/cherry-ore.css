@@ -487,3 +487,8 @@
 .ore-hud .ch-req-st-f { display: flex; gap: .35rem; flex-wrap: wrap; }
 .ore-hud .ch-req-q { flex: 1; min-width: 14rem; max-width: 26rem; margin-left: auto; background: var(--canvas); color: var(--bone); border: 1px solid var(--line); border-radius: 2px; padding: .35rem .55rem; }
 .ore-hud .ch-req-q:focus { outline: 1px solid var(--amber); border-color: var(--amber); }
+/* History: one compact line per contract in the drawer; the blueprints live in its window. */
+.ore-hud .ch-hist td { padding-top: .45rem; padding-bottom: .45rem; }
+.ore-hud .ch-hist .ch-h-ord { margin-top: .1rem; }
+.ore-hud .ch-dlg-move { margin-top: .6rem; }
+.ore-hud .ch-dlg .ch-h-lines { max-height: 60vh; overflow-y: auto; }

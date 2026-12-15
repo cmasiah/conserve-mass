@@ -8,6 +8,7 @@ settings page like the others.
 """
 from __future__ import annotations
 
+import asyncio
 import json
 import logging
 from dataclasses import dataclass
@@ -241,9 +242,15 @@ def queue_alerts(db: Session) -> int:
     return sent
 
 
-async def run() -> None:
+def _run_sync() -> None:
     with session_scope() as db:
         queue_alerts(db)
         from app.services import reminders
         reminders.free_skillpoints(db, utcnow())
         db.commit()
+
+
+async def run() -> None:
+    """Off the event loop: the checks read a lot (Cherry Orchard works out every hull and part),
+    and seconds of that on the loop stall the Discord bot's heartbeat and make it reconnect."""
+    await asyncio.to_thread(_run_sync)

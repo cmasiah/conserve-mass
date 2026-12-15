@@ -559,7 +559,7 @@ def explain(q: "Quote") -> dict:
             note=f"{q.m3:,.0f} m³ × {t.get('local_rate', 0):g} ISK: no jumps, no floor", lever="Home-system rate")
     elif q.rule == RULE_HUB:
         n = len(q.loads)
-        row("Hub price", q.price, note=(f"Cherry: {n} load{'s' if n != 1 else ''} × the fixed price between home and the hub"
+        row("Hub price", q.price, note=(f"CDSY: {n} load{'s' if n != 1 else ''} × the fixed price between home and the hub"
                                         if q.kind == "bulk" else "fixed price between home and the hub"), lever="Hub prices")
         row("Floor", q.floor, note=f"fuel {q.fuel:,.0f} + minimum profit {t.get('min_profit', 0):,.0f}; shown, not applied", lever="Minimum profit")
     elif q.rule == RULE_SMALL:
@@ -571,7 +571,7 @@ def explain(q: "Quote") -> dict:
         row("Undercut and load classes", sum(ld["price"] for ld in q.loads if not ld.get("hub")),
             op=pct(-t.get("undercut", 0)), note="each load priced as its own courier", lever="Undercut %")
         if fixed:
-            row("Cherry hub loads", fixed, note="home ↔ hub loads at the fixed price; added after handling", lever="Hub prices")
+            row("CDSY hub loads", fixed, note="home ↔ hub loads at the fixed price; added after handling", lever="Hub prices")
         row("Bulk handling", q.target, op=pct(t.get("handling", 0)), note="collection and sorting, on the sum", lever="Bulk handling %")
         row("Floor", q.floor, note=f"fuel {q.fuel:,.0f} + {t.get('min_profit', 0):,.0f} × {len(q.loads)} loads", lever="Minimum profit")
     else:

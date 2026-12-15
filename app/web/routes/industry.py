@@ -139,44 +139,51 @@ def group_jobs(view: list[dict]) -> list[dict]:
     return out
 
 
+SHOWS = {"ready": "Ready now", "soon": "Ending < 6h"}
+
+
 @router.get("/jobs")
-def jobs(request: Request, cat: str = "", who: int = 0, owner: str = "",
+def jobs(request: Request, cat: str = "", who: int = 0, owner: str = "", show: str = "",
          db: Session = Depends(get_db)):
-    q = select(IndustryJob).order_by(IndustryJob.end_date)
-    if who:
-        q = q.where(IndustryJob.installer_id == who)
-    if owner in ("corporation", "character"):
-        q = q.where(IndustryJob.owner_type == owner)
-    else:
-        owner = ""
-    rows = db.scalars(q).all()
-    if cat in CATS:
-        rows = [j for j in rows if industry.ACTIVITY_CATEGORY.get(j.activity_id) == cat]
+    """Every job read once; the filters (status, activity, owner, installer) narrow the view and
+    each one's count is over every job, like the Slots filters."""
+    cat = cat if cat in CATS else ""
+    owner = owner if owner in ("corporation", "character") else ""
+    show = show if show in SHOWS else ""
+    rows = db.scalars(select(IndustryJob).order_by(IndustryJob.end_date)).all()
     names = _names(db, {j.product_type_id or j.blueprint_type_id for j in rows}
                    | {j.installer_id for j in rows})
     corps = {c.corporation_id: c for c in db.scalars(select(Corporation))}
-    installers = sorted({(j.installer_id, names.get(j.installer_id, str(j.installer_id)))
-                         for j in db.scalars(select(IndustryJob))}, key=lambda x: x[1])
     now = utcnow()
-    view = []
+    every = []
     for j in rows:
         total = (j.end_date - j.start_date).total_seconds() or 1
-        pct = 100 if j.status == "ready" or j.end_date <= now else \
-            max(0, min(100, (now - j.start_date).total_seconds() / total * 100))
-        view.append({"j": j, "pct": pct, "done": j.end_date <= now or j.status == "ready",
-                     "what": names.get(j.product_type_id or j.blueprint_type_id,
-                                       f"Type {j.product_type_id or j.blueprint_type_id}"),
-                     "icon": job_icon(j.activity_id, j.product_type_id, j.blueprint_type_id),
-                     "who": names.get(j.installer_id, str(j.installer_id)),
-                     "activity": industry.ACTIVITY_NAMES.get(j.activity_id,
-                                                             f"Activity {j.activity_id}"),
-                     "owner": (corps[j.owner_id].ticker or "Corp") if j.owner_type ==
-                     "corporation" and j.owner_id in corps else "Personal"})
-    ready = sum(1 for v in view if v["done"])
-    soon = sum(1 for v in view if not v["done"] and v["j"].end_date - now < timedelta(hours=6))
+        done = j.end_date <= now or j.status == "ready"
+        pct = 100 if done else max(0, min(100, (now - j.start_date).total_seconds() / total * 100))
+        every.append({"j": j, "pct": pct, "done": done,
+                      "soon": not done and j.end_date - now < timedelta(hours=6),
+                      "cat": industry.ACTIVITY_CATEGORY.get(j.activity_id),
+                      "what": names.get(j.product_type_id or j.blueprint_type_id,
+                                        f"Type {j.product_type_id or j.blueprint_type_id}"),
+                      "icon": job_icon(j.activity_id, j.product_type_id, j.blueprint_type_id),
+                      "who": names.get(j.installer_id, str(j.installer_id)),
+                      "activity": industry.ACTIVITY_NAMES.get(j.activity_id, f"Activity {j.activity_id}"),
+                      "owner": (corps[j.owner_id].ticker or "Corp") if j.owner_type ==
+                      "corporation" and j.owner_id in corps else "Personal"})
+    installers = sorted({(v["j"].installer_id, v["who"]) for v in every}, key=lambda x: x[1])
+    counts = {"all": len(every),
+              "show": {"ready": sum(v["done"] for v in every), "soon": sum(v["soon"] for v in every)},
+              "cat": {c: sum(v["cat"] == c for v in every) for c in CATS},
+              "owner": {k: sum(v["j"].owner_type == k for v in every) for k in ("corporation", "character")},
+              "who": {iid: sum(v["j"].installer_id == iid for v in every) for iid, _n in installers}}
+    view = [v for v in every
+            if (not cat or v["cat"] == cat) and (not owner or v["j"].owner_type == owner)
+            and (not who or v["j"].installer_id == who)
+            and (show != "ready" or v["done"]) and (show != "soon" or v["soon"])]
     return render(request, "industry_jobs.html", groups=group_jobs(view), total=len(view),
-                  cat=cat, who=who, owner=owner, cats=CATS, labels=industry.CATEGORY_LABELS,
-                  installers=installers, ready=ready, soon=soon, now=now,
+                  cat=cat, who=who, owner=owner, show=show, shows=SHOWS, cats=CATS,
+                  labels=industry.CATEGORY_LABELS, installers=installers, counts=counts,
+                  ready=sum(v["done"] for v in view), soon=sum(v["soon"] for v in view), now=now,
                   sync_feeds=sync_info.feeds(db, "industry", now))
 
 

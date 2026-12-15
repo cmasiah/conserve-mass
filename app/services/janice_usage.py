@@ -44,14 +44,17 @@ def _headers_limit(headers) -> dict:
     return got
 
 
-def note(status: int | None, headers=None) -> None:
-    """One call to Janice was made. `status` None = it never answered."""
+def note(status: int | None, headers=None, kind: str = "prices") -> None:
+    """One call to Janice was made. `status` None = it never answered. `kind`: "prices" (the
+    app's own Jita price checks) or "appraisals" (a Janice link someone gave the bot or a page)."""
     global _last
     now = utcnow()
     day = now.strftime("%Y-%m-%d")
     with _lock:
         row = _pending.setdefault(day, {"calls": 0, "failed": 0, "limited": 0})
         row["calls"] += 1
+        if kind == "appraisals":
+            row["appraisals"] = row.get("appraisals", 0) + 1
         if status == 429:
             row["limited"] += 1
         elif status is None or status >= 400:
@@ -101,5 +104,9 @@ def summary(db: Session) -> dict:
     t = days.get(utcnow().strftime("%Y-%m-%d")) or {}
     week = [days[d] for d in sorted(days)[-7:]]
     return {"today": int(t.get("calls") or 0), "failed": int(t.get("failed") or 0), "limited": int(t.get("limited") or 0),
-            "week": sum(int(r.get("calls") or 0) for r in week), "limit": lim.get("limit"), "remaining": lim.get("remaining"),
+            "week": sum(int(r.get("calls") or 0) for r in week),
+            # days counted before the split have no "appraisals": their calls show as price checks
+            "week_appraisals": sum(int(r.get("appraisals") or 0) for r in week),
+            "week_prices": sum(int(r.get("calls") or 0) - int(r.get("appraisals") or 0) for r in week),
+            "today_appraisals": int(t.get("appraisals") or 0), "limit": lim.get("limit"), "remaining": lim.get("remaining"),
             "last": last}

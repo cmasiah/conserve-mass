@@ -273,7 +273,7 @@ def contract_detail(request: Request, contract_id: int, db: Session = Depends(ge
     d = cc.detail(db, contract_id)
     if d is None:
         raise HTTPException(404)
-    return render(request, "cherry_contract.html", c=d, now=utcnow())
+    return render(request, "cherry_contract.html", c=d, now=utcnow(), moves=cc.history_by_contract(db, contract_id))
 
 
 @router.post("/requests/{order_id}")

@@ -253,7 +253,7 @@ def history(db: Session) -> list[dict]:
              "delta": r.delta, "before": r.before, "after": r.after} for r in rows]
 
 
-def history_by_contract(db: Session) -> list[dict]:
+def history_by_contract(db: Session, contract_id: int | None = None) -> list[dict]:
     """The history as the page shows it: one entry per contract (a return is its own entry),
     newest first, with who it went to. [{contract, at, delta, returned, to, by, order,
     lines: [{type_id, name, delta, before, after}]}]. `to` is who it was made out to (a character
@@ -262,7 +262,10 @@ def history_by_contract(db: Session) -> list[dict]:
     from app.models import OrchardOrder
     from app.services.cherry import type_names
     cutoff = utcnow() - timedelta(days=HISTORY_DAYS)
-    rows = list(db.scalars(select(CherryHistory).where(CherryHistory.at >= cutoff).order_by(CherryHistory.at.desc(), CherryHistory.id.desc())))
+    q = select(CherryHistory).where(CherryHistory.at >= cutoff)
+    if contract_id is not None:
+        q = q.where(CherryHistory.contract_id == contract_id)
+    rows = list(db.scalars(q.order_by(CherryHistory.at.desc(), CherryHistory.id.desc())))
     names = type_names(db, {r.type_id for r in rows})
     cs = {c.contract_id: c for c in db.scalars(select(CherryContract).where(CherryContract.contract_id.in_({r.contract_id for r in rows} or {0})))}
     who = _names(db, {x for c in cs.values() for x in (c.acceptor_id, c.assignee_id)})

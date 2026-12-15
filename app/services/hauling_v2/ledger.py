@@ -62,7 +62,8 @@ def freeze(db: Session, limit: int = 25, s: pricing.Settings | None = None) -> i
         who = customers.profile_of(db, c)
         try:
             quote, _plan = quoting.courier(db, a.system_name, b.system_name, c.volume_m3 or 0.0,
-                                           collateral=c.collateral_isk or 0.0, tier=who.tier, discount=who.discount, s=s)
+                                           collateral=c.collateral_isk or 0.0, tier=who.tier, discount=who.discount, s=s,
+                                           live=False)                  # already flown: price it as it was
         except PlanError:
             skip.add(key)
             skipped = True

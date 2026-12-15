@@ -601,7 +601,7 @@ def test_every_hover_on_characters_floats_above_the_page(client, seeded):
     assert "wb-tip" not in html and 'data-tip="Your main: the character this app treats as you">main</span>' in html
     assert "/static/tips.js" in html
     css, js = Path("app/web/static/app.css").read_text(), Path("app/web/static/tips.js").read_text()
-    assert ".ftip.ftip-card {" in css and "closest('.ore-hud, .hud')" in js                      # the card look on every HUD page
+    assert ".ftip.ftip-card {" in css and "label.classList.add('ftip-card')" in js          # the card look on every hover, every page
     assert ".ftip.ftip-card" not in Path("app/web/static/css/cherry-ore.css").read_text()          # one rule, not two
 
 
@@ -618,3 +618,15 @@ def test_right_click_targets_post_to_the_existing_routes(client):
     # the current poller isn't offered "Make poller" again
     row = html[html.index(f'id="c{CHARS[0]}"'):]
     assert 'data-can-poll' not in row[:row.index(">")]
+
+
+def test_add_characters_is_one_card_with_a_role_choice_and_the_eve_banner(client):
+    page = client.get("/characters").text
+    card = page[page.index('id="add-choices"'):page.index("</form>", page.index('id="add-choices"'))]
+    assert card.count('type="radio" name="profile"') == 2 and 'value="personal" checked' in card
+    assert "Reads only the character's own data, personal hangars, jobs." in card
+    assert 'Grants all the <span class="pill ok">Member</span> roles, plus corporation contracts' in card
+    assert "Requires in-game Director roles." in card
+    assert 'data-profile="industry" disabled hidden' in card                 # only the chosen role's scopes are sent
+    assert 'src="/static/eve-login.png"' in card and "Continue to EVE login" not in page
+    assert "Any corp, no roles needed" not in page

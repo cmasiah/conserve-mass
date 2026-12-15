@@ -29,7 +29,7 @@ def test_services_pages_share_the_ore_base_and_nothing_older():
             src = (APP / "templates" / "discord_base.html").read_text()
         assert 'class="ore-hud' in src and "/static/css/ore.css" in src, name
         assert "invention-ore.css" not in src and "hauls.css" not in src and "market.css" not in src, name
-        if name != "industry_slots.html":
+        if name not in ("industry_slots.html", "industry_jobs.html"):      # Jobs wears the Slots frame, on purpose
             assert "hud.css" not in src, name
     assert not (APP / "static" / "hauls.css").exists()
     assert not (APP / "templates" / "contract_detail.html").exists()

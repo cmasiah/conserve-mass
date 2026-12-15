@@ -43,3 +43,18 @@ def test_the_summary_finds_the_spread_and_the_outliers_and_the_page_shows_them(c
 def test_before_any_run_the_page_says_what_it_does(client, center):  # noqa: F811
     page = client.get("/hauling-v2/study").text
     assert "Run the study" in page and "It takes a few minutes" in page
+
+
+
+def test_the_csv_carries_each_real_quote_with_its_load(center):  # noqa: F811
+    db, _ = center
+    from app.services.hauling_v2 import competitors
+    competitors.add(db, "C-N4OD", "A", 40_000_000, m3=250_000, note="flat-rate guy")
+    db.commit()
+    res = route_study.compute(db)
+    lines = route_study.csv_text(res).splitlines()
+    assert lines[0].endswith("real competitor quote,real quote m3,real quote isk/m3,real quote asked as,real quote date,real quote note")
+    a = [ln for ln in lines if ln.startswith("A,C-N4OD,")]
+    assert len(a) == 4 and all(",40000000,250000,160.0,C-N4OD → A," in ln and ln.endswith(",flat-rate guy") for ln in a)
+    old = {"rows": [r[:11] for r in res["rows"]]}                              # a study run before this change
+    assert len(route_study.csv_text(old).splitlines()) == len(lines)

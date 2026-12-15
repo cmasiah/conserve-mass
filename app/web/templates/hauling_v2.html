@@ -1,4 +1,5 @@
 {% extends "base.html" %}
+{% from "partials/tipcard.html" import tc %}
 {% block title %}Command Center · {{ APP_NAME }}{% endblock %}
 {% block head %}<link rel="stylesheet" href="/static/css/ore.css?v={{ ASSET_V }}">
 <link rel="stylesheet" href="/static/css/hauling-ore.css?v={{ ASSET_V }}">{% endblock %}
@@ -45,7 +46,7 @@
         {% set on = (what in ('job', 'courier', 'sim')) and (ident | int) in sel[what] %}
         <article class="hv-card{{ ' is-on' if on }}" data-key="{{ c.key }}">
           {% if c.selectable %}<input type="checkbox" class="hv-pick" value="{{ c.key }}" aria-label="Plan {{ c.title }}"{{ ' checked' if on }}>{% else %}<span class="hv-nopick"></span>{% endif %}
-          <button type="button" class="hv-open" data-card="{{ c.key }}">
+          <button type="button" class="hv-open" data-card="{{ c.key }}" {{ tc(c.title ~ ' · ' ~ c.sub, c.tip or []) }}>
             <span class="hv-c-t">{{ c.title }}</span>
             <span class="hv-c-s">{{ c.sub }}</span>
             <span class="hv-c-n num">{{ '{:,.0f}'.format(c.m3) }} m³{% if c.isk %} · <span data-clip="{{ '{:.0f}'.format(c.isk) }}">{{ c.isk | isk }}</span>{% endif %}</span>
@@ -62,12 +63,10 @@
     {% else %}
     <section class="hv-board hv-sim" aria-label="Quote and Simulate">
       {#- Courier, Bulk and Items together; re-pricing an old job sits apart. -#}
-      <nav class="ore-presets hv-kinds" aria-label="Presets">
-        {% for key, label in sim_kinds if key != 'old' %}
-        <a class="ore-preset small" href="/hauling-v2?mode=quote&amp;kind={{ key }}" aria-pressed="{{ 'true' if form.kind == key else 'false' }}">{{ label }}</a>
-        {% endfor %}
-        {% for key, label in sim_kinds if key == 'old' %}
-        <a class="ore-preset small hv-kind-old" href="/hauling-v2?mode=quote&amp;kind={{ key }}" aria-pressed="{{ 'true' if form.kind == key else 'false' }}">{{ label }}</a>
+      {#- Four equal buttons, two by two: one row of four doesn't fit the column. -#}
+      <nav class="ore-presets hv-kinds" aria-label="What to price">
+        {% for key, label in sim_kinds %}
+        <a class="ore-preset small" href="/hauling-v2?mode=quote&amp;kind={{ key }}" aria-pressed="{{ 'true' if form.kind == key else 'false' }}"{% if key == 'old' %} data-tip="Re-price a bulk job you already did"{% endif %}>{{ label }}</a>
         {% endfor %}
       </nav>
       <datalist id="hv-systems">{% for n in systems %}<option value="{{ n }}">{% endfor %}</datalist>
@@ -76,7 +75,7 @@
         {% if form.kind == 'courier' %}
         <label class="ore-f"><span>From</span><input name="frm" id="hv-frm" value="{{ form.frm }}" list="hv-systems" autocomplete="off" required></label>
         <label class="ore-f"><span>To</span><input name="to" id="hv-to" value="{{ form.to }}" list="hv-systems" autocomplete="off" required></label>
-        <label class="ore-f"><span>Volume m³</span><input name="m3" value="{{ form.m3 }}" placeholder="250k" autocomplete="off" required></label>
+        <label class="ore-f"><span>Volume m³ <i class="hv-req">required</i></span><input name="m3" value="{{ form.m3 }}" placeholder="250k" autocomplete="off" required></label>
         {% elif form.kind == 'bulk' %}
         <label class="ore-f ore-f-wide"><span>Pickups · system m³</span><textarea name="pickups" id="hv-pickups" rows="4" placeholder="B-DBYQ 320k&#10;LJ-TZW 150k" required>{{ form.pickups }}</textarea></label>
         <label class="ore-f"><span>Hub</span><select name="to" id="hv-to">{% for h in settings.hubs %}<option {{ 'selected' if form.to == h }}>{{ h }}</option>{% endfor %}</select></label>
@@ -88,18 +87,21 @@
         <label class="ore-f ore-f-wide"><span>Bulk job</span><select name="reprice"><option value="">Pick one…</option>
           {% for j in old_jobs %}<option value="{{ j.id }}" {{ 'selected' if form.reprice == j.id | string }}>{{ j.requester }} · {{ j.code or j.id }} · {{ j.last_issued_at.strftime('%Y-%m-%d') }}</option>{% endfor %}</select></label>
         {% endif %}
-        <details class="ore-drawer"{{ ' open' if form.collateral or form.discount or form.hulls != 'auto' or form.tier != 'initiative' }}>
+        {% if form.kind in ('courier', 'items') %}
+        <label class="ore-f"><span>Collateral <i class="hv-opt">optional</i></span><input name="collateral" value="{{ form.collateral }}" placeholder="{{ 'Jita sell' if form.kind == 'items' else '0' }}" autocomplete="off"></label>{% endif %}
+        {% if form.kind != 'old' %}
+        <div class="ore-f"><span>Customer</span>
+          <div class="hv-seg hv-tiers" role="radiogroup" aria-label="Price as">
+            {% for key, label in tiers %}<label class="hv-seg-b"><input type="radio" name="tier" value="{{ key }}"{{ ' checked' if form.tier == key }}>{{ label }}</label>{% endfor %}
+          </div></div>
+        <details class="ore-drawer"{{ ' open' if form.discount or form.hulls != 'auto' }}>
           <summary>Customize Parameters</summary>
           <div class="ore-drawer-grid">
-            {% if form.kind in ('courier', 'items') %}
-            <label class="ore-f"><span>Collateral</span><input name="collateral" value="{{ form.collateral }}" placeholder="{{ 'Jita sell' if form.kind == 'items' else '0' }}" autocomplete="off"></label>{% endif %}
-            {% if form.kind != 'old' %}
-            <label class="ore-f"><span>Customer</span><select name="tier">{% for key, label in tiers %}<option value="{{ key }}" {{ 'selected' if form.tier == key }}>{{ label }}</option>{% endfor %}</select></label>
-            {% endif %}
-            {% if form.kind != 'old' %}<label class="ore-f"><span>Discount %</span><input name="discount" value="{{ form.discount }}" placeholder="0" inputmode="decimal" autocomplete="off"></label>{% endif %}
+            <label class="ore-f"><span>Discount %</span><input name="discount" value="{{ form.discount }}" placeholder="0" inputmode="decimal" autocomplete="off"></label>
             {% if form.kind != 'courier' %}<label class="ore-f"><span>Hulls</span><select name="hulls">{% for key, label in hull_presets %}<option value="{{ key }}" {{ 'selected' if form.hulls == key }}>{{ label }}</option>{% endfor %}</select></label>{% endif %}
           </div>
         </details>
+        {% endif %}
         <button type="submit" class="ore-preset hv-go">{{ 'Re-price' if form.kind == 'old' else 'Simulate' }}</button>
         {% if form.kind == 'old' and old_jobs %}<a class="ore-preset small" href="/hauling-v2?mode=quote&amp;kind=old&amp;all=1">Re-price last {{ old_jobs | length }}</a>{% endif %}
       </form>

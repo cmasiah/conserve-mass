@@ -1,4 +1,5 @@
 {% extends "base.html" %}
+{% from "partials/tipcard.html" import tc %}
 {% from "partials/sync.html" import sync_now %}
 {% block title %}Planets · {{ APP_NAME }}{% endblock %}
 {% block head %}<link rel="stylesheet" href="/static/css/ore.css?v={{ ASSET_V }}">
@@ -67,7 +68,7 @@
       <thead><tr><th data-sort="num" data-default="asc">Planet</th><th data-sort="text">Extractors</th><th data-sort="text">Factories</th><th data-sort="num">Storage</th><th class="num" data-sort="num">Value</th></tr></thead>
       <tbody>{% for c in r.colonies %}
         <tr class="pi-row st-{{ c.state }}" data-tags="{{ c.state }}{{ ' attn' if c.attention }}">
-          <td data-v="{{ c.next_end.timestamp() if c.next_end else 9e12 }}"><span class="pi-planet">{{ planet(c.planet, c.planet_id) }}<span><b>{{ c.system }}</b><small>{{ c.planet | title }} · CC {{ c.colony.upgrade_level }}</small>{% if c.colony.last_update %}<small class="pi-seen" data-tip="EVE refreshes a colony when you open it in game">as of {{ c.colony.last_update | delta(now) }} · open in game to refresh</small>{% endif %}</span></span></td>
+          <td data-v="{{ c.next_end.timestamp() if c.next_end else 9e12 }}"><span class="pi-planet">{{ planet(c.planet, c.planet_id) }}<span><b {{ tc(c.system ~ ' · ' ~ (c.planet | title), [['State', c.state, ''], ['Command center', 'level ' ~ c.colony.upgrade_level, ''], ['Extractors', c.extractors | length, ''], ['Factories', c.factories | length, ''], ['Next stop', c.next_end.strftime('%Y-%m-%d %H:%M') if c.next_end else '—', (c.next_end | delta(now)) if c.next_end else ''], ['Earning', (c.value.isk_h | isk) ~ '/h' if c.value else '—', ''], ['Made', c.value.made | isk if c.value else '—', ''], ['Hours down', '%.0f' | format(c.value.down_h) if c.value else '—', ''], ['Last seen', c.colony.last_update.strftime('%Y-%m-%d %H:%M') if c.colony.last_update else '—', 'open it in game to refresh']]) }}>{{ c.system }}</b><small>{{ c.planet | title }} · CC {{ c.colony.upgrade_level }}</small>{% if c.colony.last_update %}<small class="pi-seen" data-tip="EVE refreshes a colony when you open it in game">as of {{ c.colony.last_update | delta(now) }} · open in game to refresh</small>{% endif %}</span></span></td>
           <td data-v="{{ c.extractors | length }}">{% for e in c.extractors %}
             <div class="pi-ex st-{{ e.state }}"><span class="pi-prod">{{ e.product }}</span><span class="pi-m">{{ e.heads }}× {{ '{:,.0f}'.format(e.per_hour) }}/h</span>
               <span class="pi-bar"><i style="width: {{ e.pct }}%"></i></span><span class="pi-t">{{ left(e.end, now, e.state) }}</span></div>
