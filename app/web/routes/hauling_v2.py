@@ -23,9 +23,9 @@ from app.web.templating import flash, render
 router = APIRouter(prefix="/hauling-v2", dependencies=[Depends(require_user)])
 
 HULL_PRESETS = (("auto", "Auto"), ("1", "One"), ("2", "Two"), ("3", "Three"))
-SIM_KINDS = (("courier", "Courier"), ("bulk", "Bulk"), ("items", "From items"), ("old", "Old job"))
+SIM_KINDS = (("courier", "Courier"), ("bulk", "Bulk"), ("items", "Items"), ("old", "Previous"))
 LEDGER_SHOWS = (("jobs", "Jobs"), ("quotes", "Quotes"), ("all", "All"))
-TIERS = ((pricing.TIER_INITIATIVE, "Initiative"), (pricing.TIER_CHERRY, "Cherry"), (pricing.TIER_OUTSIDE, "Outside"))
+TIERS = ((pricing.TIER_INITIATIVE, "Initiative"), (pricing.TIER_CHERRY, "CDSY"), (pricing.TIER_OUTSIDE, "Outside"))
 
 
 def _ints(request: Request, name: str) -> list[int]:

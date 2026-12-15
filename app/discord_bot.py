@@ -478,7 +478,7 @@ def quote_embed(ans, thumbnail: bool = False) -> discord.Embed:
     Nothing private."""
     q, courier, color = ans.quote, ans.kind == "courier", 0xF1C40F
     card = discord.Embed(description=f"# {ans.route.frm} → {ans.route.to} · {ans.route.ly:.2f} LY"
-                         + ("\n🍒 **Cherry flat rate**" if q.cherry_rate else ""), color=color)
+                         + ("\n🍒 **CDSY flat rate**" if q.cherry_rate else ""), color=color)
     card.set_author(name=COURIER_TO)
     if thumbnail:
         card.set_thumbnail(url=f"attachment://{CORP_ICON.name}")

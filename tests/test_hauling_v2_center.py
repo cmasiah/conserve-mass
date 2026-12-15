@@ -456,7 +456,7 @@ def test_bulk_and_item_quotes_price_as_the_chosen_customer(client, center, monke
                                       "items": "Tritanium\t10,000,000"})
     assert seen and set(seen) == {"cherry"}
     page = client.get("/hauling-v2?mode=quote&kind=bulk").text
-    assert 'name="tier"' in page and "hv-kind-old" in page and 'data-act="addpick"' in page
+    assert 'name="tier"' in page and ">Previous</a>" in page and "hv-tiers" in page and ">CDSY</label>" in page and 'data-act="addpick"' in page
     assert "Paste items, or a Janice link" in client.get("/hauling-v2?mode=quote&kind=items").text
     kept = client.get("/hauling-v2", params={"mode": "quote", "kind": "items", "items": "Tritanium\t5"}).text
     assert ">Tritanium\t5</textarea>" in kept and "built-in method" not in kept      # the paste, not gibberish

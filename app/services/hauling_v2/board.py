@@ -804,7 +804,7 @@ def discord_line(label: str, quote: pricing.Quote) -> str:
     """The quote as one message to paste to a customer: the route, the price, nothing private."""
     if quote.refusal:
         return f"{label}: {pricing.refusal_text(quote.refusal)}"
-    line = f"**{label}**" + (" · 🍒 Cherry flat rate" if quote.cherry_rate else "") + f"\nPrice: **{quote.price:,.0f} ISK**"
+    line = f"**{label}**" + (" · 🍒 CDSY flat rate" if quote.cherry_rate else "") + f"\nPrice: **{quote.price:,.0f} ISK**"
     if quote.collateral_fee:
         line += f" + {quote.collateral_fee:,.0f} ISK collateral fee ({quote.collateral_note}) = **{quote.total:,.0f} ISK**"
     return line

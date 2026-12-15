@@ -433,7 +433,7 @@
 .ore-hud .hv-seg-b:first-child { margin-left: 0; }
 .ore-hud .hv-seg-b input { position: absolute; opacity: 0; pointer-events: none; }
 .ore-hud .hv-seg-b:hover { color: var(--bone); }
-.ore-hud .hv-seg-b.on { color: var(--amber); border-color: var(--amber); z-index: 1; background: rgba(255, 170, 40, .08); }
+.ore-hud .hv-seg-b.on, .ore-hud .hv-seg-b:has(input:checked) { color: var(--amber); border-color: var(--amber); z-index: 1; background: rgba(255, 170, 40, .08); }
 .ore-hud .hv-seg-b:focus-within { outline: 1px solid var(--amber); }
 .ore-hud .hv-rates-for { margin-top: .35rem; font-size: .82rem; }
 
@@ -471,8 +471,15 @@
 .ore-hud .hv-coll dd span:last-child { font-weight: 600; }
 .ore-hud .hv-struck { text-decoration: line-through; opacity: .55; }
 /* Quote kinds: Courier, Bulk, Items on one row; Old job set apart at the end */
-.ore-hud .hv-kinds { display: flex; flex-wrap: nowrap; gap: .4rem; align-items: center; }
-.ore-hud .hv-kinds .hv-kind-old { margin-left: auto; }
+.ore-hud .hv-kinds { display: grid; grid-template-columns: 1fr 1fr; gap: .4rem; }
+.ore-hud .hv-kinds .ore-preset { display: flex; align-items: center; justify-content: center; text-align: center; white-space: nowrap; min-width: 0; margin: 0; }
+/* The quote form: required / optional tags on labels, the customer as three equal buttons. */
+.ore-hud .hv-simform .hv-req, .ore-hud .hv-simform .hv-opt { font-style: normal; font-size: .62rem; letter-spacing: .08em; margin-left: .3rem; }
+.ore-hud .hv-simform .hv-req { color: var(--amber); }
+.ore-hud .hv-simform .hv-opt { color: var(--steel); }
+.ore-hud .hv-simform .hv-tiers { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); width: 100%; }
+.ore-hud .hv-simform .hv-tiers .hv-seg-b { display: flex; justify-content: center; align-items: center; text-align: center;
+  padding: .35rem .15rem; font-size: .7rem; letter-spacing: 0; min-width: 0; white-space: nowrap; }
 .ore-hud .hv-mini { width: 5.5rem !important; }
 
 /* Route study: how prices spread */

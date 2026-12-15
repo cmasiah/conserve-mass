@@ -4,7 +4,7 @@
 </header>
 <div class="hv-who"><img src="/img/corporations/{{ rec.corp_id }}/logo?size=128" width="64" height="64" alt="" loading="lazy">
   <span class="hv-pills">
-    {% if rec.group.tier %}<i class="hv-pill">{{ rec.group.tier }}</i>{% endif %}
+    {% if rec.group.tier %}<i class="hv-pill">{{ {"cherry": "CDSY"}.get(rec.group.tier, rec.group.tier) }}</i>{% endif %}
     {% if rec.group.trusted %}<i class="hv-pill hv-pill-ok">TRUSTED</i>{% endif %}{% if rec.group.discount %}<i class="hv-pill">−{{ '{:g}'.format(rec.group.discount * 100) }}%</i>{% endif %}</span></div>
 {% include "partials/hv2_figures.html" %}
 <div class="hv-stack"><span class="k-l">Pilots</span>

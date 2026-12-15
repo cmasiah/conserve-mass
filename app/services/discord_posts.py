@@ -141,7 +141,7 @@ VARIABLES: dict[str, Var] = {
     "small_max_m3": Var("Pricing", "Small parcel: up to this m³", lambda c: f"{c['s'].small_max_m3:,.0f}"),
     "small_price": Var("Pricing", "Small parcel: the flat price", lambda c: isk(c["s"].small_price)),
     "small_collateral_free": Var("Pricing", "Small parcel: collateral with no fee", lambda c: isk(c["s"].small_collateral_free)),
-    "cherry_collateral_free": Var("Pricing", "Cherry hub runs: collateral with no fee", lambda c: isk(c["s"].cherry_collateral_free)),
+    "cherry_collateral_free": Var("Pricing", "CDSY hub runs: collateral with no fee", lambda c: isk(c["s"].cherry_collateral_free)),
     "local_rate": Var("Pricing", "Inside the home system: ISK per m³", lambda c: f"{c['s'].local_rate:g}"),
     "bulk_handling": Var("Pricing", "Bulk: handling on top of the loads", lambda c: pct(c["s"].bulk_handling)),
     "bulk_window": Var("Pricing", "Bulk: minutes contracts keep being combined", lambda c: str(c["gap"])),
@@ -149,7 +149,7 @@ VARIABLES: dict[str, Var] = {
     "contract_days": Var("Pricing", "Days to complete, a number", lambda c: str(int(round(c["s"].contract_days)))),
     "home": Var("Pricing", "Home system", lambda c: c["s"].home),
     "hubs": Var("Pricing", "Hub systems, in a line", lambda c: ", ".join(c["s"].hubs)),
-    "hub_prices": Var("Pricing", "Cherry hub prices, one per line", lambda c: "\n".join(
+    "hub_prices": Var("Pricing", "CDSY hub prices, one per line", lambda c: "\n".join(
         f"- **{c['s'].home} ↔ {hub}:** {isk(price)}" for hub, price in c["s"].hub_prices)),
     # Service status (this page → Status)
     "service_status": Var("Status", "🟢 OPEN, 🟡 SLOW or 🔴 PAUSED headline", lambda c: _status(c, 0)),
