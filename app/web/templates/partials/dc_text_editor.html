@@ -14,15 +14,28 @@
     {% if t.kind == 'dm' %}
     <label class="ore-f ore-f-wide dc-title-in"><span>Title</span><input name="title" id="dc-title" value="{{ cur.title }}" maxlength="256" autocomplete="off"></label>
     {% endif %}
+    {% set chips %}{% if t.vars %}<div class="dc-chips"><span class="dc-chips-l">Variables</span>
+      {% for name, (help, sample) in t.vars.items() %}<button type="button" class="dc-var" data-insert="{{ '{' ~ name ~ '}' }}" {{ tc('{' ~ name ~ '}', [['Is', help, ''], ['Example', sample | truncate(48), '']]) }}>{{ '{' ~ name ~ '}' }}</button>{% endfor %}
+    </div>{% endif %}{% endset %}
     <div class="dc-panes">
       <div class="dc-pane">
+        {% if t.kind == 'dm' %}
+        <div class="dc-pane-h"><span>Header</span><span class="dim">above the fields</span></div>
+        <textarea name="body" id="dc-body" class="dc-body-xs" spellcheck="true" rows="3" aria-label="Header">{{ cur.body }}</textarea>
+        <div class="dc-rows">
+          <span class="dc-chips-l">Fields</span>
+          <span class="dc-row-fixed">{{ 'Volume · Reward · Collateral' if key == 'dm_courier' else 'Volume · Contracts · Job' }}</span>
+          <input type="hidden" name="rows_sent" value="1">
+          {% for k, label in t.rows %}<label class="dc-row-opt"><input type="checkbox" name="rows" value="{{ k }}"{{ ' checked' if k in cur.rows }}>{{ label }}</label>{% endfor %}
+        </div>
+        <div class="dc-pane-h"><span>Sign-off</span><span class="dim">under the fields</span></div>
+        <textarea name="signoff" id="dc-signoff" class="dc-body-xs" spellcheck="true" rows="4" aria-label="Sign-off">{{ cur.signoff }}</textarea>
+        {{ chips }}
+        <div class="dc-help"><code>{quip}</code> is one of your <a href="/discord?sel=quips">haul phrases</a>, picked per delivery. A line whose variables are all empty is left out.</div>
+        {% else %}
         <div class="dc-pane-h"><span>Write</span><span class="dc-count" id="dc-count" data-limit="{{ t.limit }}">{{ check.length }} / {{ '{:,}'.format(t.limit) }}</span></div>
         <textarea name="body" id="dc-body" class="dc-body-s" spellcheck="true" rows="10" aria-label="Message text">{{ cur.body }}</textarea>
-        {% if t.vars %}
-        <div class="dc-chips"><span class="dc-chips-l">Variables</span>
-          {% for name, (help, sample) in t.vars.items() %}<button type="button" class="dc-var" data-insert="{{ '{' ~ name ~ '}' }}" {{ tc('{' ~ name ~ '}', [['Is', help, ''], ['Example', sample, '']]) }}>{{ '{' ~ name ~ '}' }}</button>{% endfor %}
-        </div>
-        {% if t.kind == 'dm' %}<div class="dc-help">A line whose variables are all empty is left out: no collateral, no Collateral line.</div>{% endif %}
+        {{ chips }}
         {% endif %}
         <ul class="dc-problems" id="dc-problems">{% for p in check.problems %}<li>{{ p }}</li>{% endfor %}</ul>
       </div>
@@ -32,6 +45,7 @@
         <div class="dc-shot dc-card dc-card-ok">
           <div class="dc-card-title" id="dc-title-out">{{ check.title }}</div>
           <div class="dc-preview" id="dc-preview" data-channels='{}' data-roles='{}'></div>
+          <div class="dc-fields" id="dc-fields"></div>
           <div class="dc-sub">{{ footer[3:] }}</div>
         </div>
         {% else %}

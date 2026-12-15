@@ -160,6 +160,7 @@ class HaulCustomerDM(Base):
     discord_user_id: Mapped[int] = mapped_column(BigInteger, index=True)
     title: Mapped[str] = mapped_column(String(256))
     body: Mapped[str] = mapped_column(Text, default="")
+    fields: Mapped[str | None] = mapped_column(Text)                    # JSON [[name, value, inline], ...]: the card's fields
     status: Mapped[str] = mapped_column(String(12), default="pending", index=True)  # pending|sent|skipped|failed
     attempts: Mapped[int] = mapped_column(Integer, default=0)
     error: Mapped[str | None] = mapped_column(Text)

@@ -204,3 +204,22 @@
 .ore-hud .dc-janice { display: flex; gap: .4rem; margin-bottom: .6rem; }
 .ore-hud .dc-janice input { flex: 1; min-width: 0; padding: .35rem .5rem; background: #0c0e11; color: var(--bone); border: 1px solid var(--line); border-radius: 2px; }
 .ore-hud .dc-orders-seg .hv-seg-b { display: inline-flex; align-items: center; padding: .55rem .85rem; }
+
+/* Delivery DMs: header, field switches, sign-off; the preview's fields three to a row */
+.ore-hud #dc-body.dc-body-xs, .ore-hud #dc-signoff { min-height: 0; height: auto; }
+.ore-hud #dc-signoff, .ore-hud #dc-quips { width: 100%; box-sizing: border-box; resize: vertical; padding: .7rem; background: #0c0e11; color: var(--bone);
+  border: 1px solid var(--line); border-radius: 2px; font: 13px/1.5 "JetBrains Mono", ui-monospace, monospace; }
+.ore-hud #dc-signoff:focus, .ore-hud #dc-quips:focus { outline: none; border-color: var(--amber); }
+.ore-hud .dc-rows { display: flex; flex-wrap: wrap; align-items: center; gap: .5rem .9rem; margin: .6rem 0 .8rem; padding: .5rem .6rem; border: 1px solid var(--line); }
+.ore-hud .dc-row-fixed { color: var(--bone); font-size: .82rem; }
+.ore-hud .dc-row-opt { display: inline-flex; align-items: center; gap: .35rem; font-size: .82rem; cursor: pointer; }
+.ore-hud .dc-row-opt input { accent-color: #f59e0b; margin: 0; }
+.ore-hud .dc-fields { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: .55rem .8rem; margin-top: .55rem; }
+.ore-hud .dc-field { min-width: 0; font-size: .875rem; line-height: 1.3; }
+.ore-hud .dc-field-wide { grid-column: 1 / -1; }
+.ore-hud .dc-field-n { color: #f2f3f5; font-weight: 700; margin-bottom: .1rem; }
+.ore-hud .dc-field-v pre { margin: .2rem 0 0; }
+.ore-hud .dc-field-v .dc-gap { height: .5rem; }
+.ore-hud .dc-fields pre { padding: .5rem .6rem; background: #1e1f22; border: 1px solid #1e1f22; border-radius: 4px; color: #dbdee1;
+  font: .82rem/1.45 Consolas, ui-monospace, monospace; white-space: pre; overflow-x: auto; }
+.ore-hud .dc-fields b { color: #f2f3f5; }

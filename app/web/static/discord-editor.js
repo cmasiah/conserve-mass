@@ -47,7 +47,7 @@
       .replace(/:([a-z0-9_]+):/g, (m, n) => EMOJI[n] || m);
     return s.replace(/\u0000(\d+)\u0000/g, (_m, i) => `<code>${code[+i]}</code>`);
   };
-  const draw = (text) => {
+  const toHtml = (text) => {
     const lines = esc(text).split('\n');
     const html = [];
     let list = null, fence = null;
@@ -69,7 +69,18 @@
     }
     close();
     if (fence !== null) html.push(`<pre>${fence.join('\n')}</pre>`);
-    out.innerHTML = html.join('');
+    return html.join('');
+  };
+  const draw = (text) => { out.innerHTML = toHtml(text); };
+  // A card's fields, as Discord lays them out: inline ones three to a row, the rest full width.
+  const fieldsOut = document.getElementById('dc-fields');
+  const drawFields = (fields) => {
+    if (!fieldsOut) return;
+    fieldsOut.innerHTML = (fields || []).map(([name, value, inline]) => {
+      const blank = (x) => !x || x === '\u200b';
+      return `<div class="dc-field${inline ? '' : ' dc-field-wide'}">${blank(name) ? '' : `<div class="dc-field-n">${esc(name)}</div>`}`
+        + `<div class="dc-field-v">${blank(value) ? '' : toHtml(value)}</div></div>`;
+    }).join('');
   };
 
   const titleIn = document.getElementById('dc-title'), titleOut = document.getElementById('dc-title-out');
@@ -84,6 +95,7 @@
       .then(j => {
         if (!j || mine !== seq) return;
         draw(j.text);
+        if (j.fields) drawFields(j.fields);
         if (titleOut) { titleOut.textContent = j.title || ''; titleOut.hidden = !j.title; }
         const style = form.querySelector('[name=style]:checked');
         if (style) card.classList.toggle('dc-plainmsg', style.value === 'plain');
@@ -97,15 +109,20 @@
   const later = () => { clearTimeout(timer); timer = setTimeout(refresh, 250); };
   body.addEventListener('input', later);
   if (titleIn) titleIn.addEventListener('input', later);
-  form.addEventListener('change', (e) => { if (e.target.name === 'style' || e.target.name === 'ping') refresh(); });
+  const signoff = document.getElementById('dc-signoff');
+  if (signoff) signoff.addEventListener('input', later);
+  form.addEventListener('change', (e) => { if (['style', 'ping', 'rows'].includes(e.target.name)) refresh(); });
+  // Variables go into the box you were last typing in (a DM has a header and a sign-off).
+  let target = body;
+  form.querySelectorAll('textarea, input[type=text], input:not([type])').forEach(el => el.addEventListener('focus', () => { target = el; }));
   refresh();
 
   // Click a variable: it goes where the cursor is, and the preview follows.
   document.querySelectorAll('[data-insert]').forEach(b => b.addEventListener('click', () => {
-    const v = b.dataset.insert, at = body.selectionStart ?? body.value.length, end = body.selectionEnd ?? at;
-    body.setRangeText(v, at, end, 'end');
-    body.focus();
-    body.dispatchEvent(new Event('input', { bubbles: true }));
+    const box = target || body, v = b.dataset.insert, at = box.selectionStart ?? box.value.length, end = box.selectionEnd ?? at;
+    box.setRangeText(v, at, end, 'end');
+    box.focus();
+    box.dispatchEvent(new Event('input', { bubbles: true }));
     form.dispatchEvent(new Event('change', { bubbles: true }));          // the unsaved drop (ui.js)
   }));
   // Variables drawer: the button opens it; Esc or a click anywhere outside closes it.

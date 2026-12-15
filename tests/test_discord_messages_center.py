@@ -24,15 +24,33 @@ def test_a_line_whose_variables_are_all_empty_is_left_out():
 
 
 def test_the_delivery_dm_uses_your_wording(db, monkeypatch):
+    from datetime import datetime, timezone
     from app.services.hauling_v2 import customer_alerts
-    bot_texts.save(db, "dm_courier", "Delivered {volume} for {customer}.\n**Collateral:** {collateral}", "✅ Done")
+    bot_texts.save(db, "dm_courier", "Delivered {volume} for {customer}.\n**Collateral:** {collateral}", "✅ Done",
+                   signoff="{quip} Thanks!", rows=["stats"])
+    bot_texts.save_quips(db, "Mass conserved.")
     db.commit()
     queued = []
-    monkeypatch.setattr(customer_alerts, "queue_delivered", lambda d, ref, cid, title, body: queued.append((title, body)) or 1)
-    c = SimpleNamespace(contract_id=1, issuer_id=5, from_name="Gotime Industries", volume_m3=250000, collateral_isk=0,
+    monkeypatch.setattr(customer_alerts, "queue_delivered", lambda d, ref, cid, title, body, fields=None: queued.append((title, body, fields)) or 1)
+    c = SimpleNamespace(contract_id=1, issuer_id=5, from_name="Gotime Industries", volume_m3=250000, collateral_isk=0, reward_isk=40e6,
+                        acceptor_id=None, date_issued=datetime(2026, 12, 1, tzinfo=timezone.utc), date_completed=datetime(2026, 12, 1, 19, 8, tzinfo=timezone.utc),
                         start_location=SimpleNamespace(name="A"), end_location=SimpleNamespace(name="B"))
     customer_alerts.courier_delivered(db, c)
-    assert queued == [("✅ Done", "Delivered 250,000 m³ for Gotime Industries.")]
+    (title, body, fields), = queued
+    assert title == "✅ Done" and body == "Delivered 250,000 m³ for Gotime Industries."
+    names = [f[0] for f in fields]
+    assert names == ["Volume", "Reward", "Collateral", "\u200b"]                   # time row switched off; no stats for a stand-in
+    assert fields[-1][1] == "Mass conserved. Thanks!" and fields[2][1] == "None"
+
+
+def test_a_delivery_card_has_three_to_a_row_then_stats_then_the_sign_off(db):
+    got = bot_texts.check("dm_courier", bot_texts.TEXTS["dm_courier"].body, bot_texts.TEXTS["dm_courier"].title)
+    names = [f[0] for f in got["fields"]]
+    assert names[:5] == ["Volume", "Reward", "Collateral", "Time to complete", "Completed by"]
+    assert names[5] == "\u200b" and names[6] == "Your stats to date" and got["fields"][6][1].startswith("```")
+    assert "Conserve Mass" in got["fields"][-1][1] and got["text"].startswith("### ")
+    assert bot_texts.quip(db, "courier:1") == bot_texts.quip(db, "courier:1") in bot_texts.QUIPS   # the same delivery, the same phrase
+    assert len({bot_texts.quip(db, f"courier:{i}") for i in range(40)}) > 5                         # and they vary
 
 
 def test_replies_saved_the_old_way_still_count_until_saved_here(db):
@@ -142,3 +160,32 @@ def test_the_bot_tab_is_gone_and_its_settings_are_on_messages(client, world):  #
     page = client.get("/discord").text
     assert ">Bot</a>" not in page and "From .env" in page and 'action="/hauling-v2/setup/janice"' in page
     assert 'name="keep" value="1"' in page                                    # the command bar's orders switch
+
+
+def test_haul_phrases_and_the_card_switches_are_saved_on_the_page(client, world):  # noqa: F811
+    db = world[0]
+    assert "Bridged, jumped, docked, done." in client.get("/discord?sel=quips").text
+    client.post("/discord/quips", data={**T, "quips": "One.\n\n  Two.  \n"})
+    db.expire_all()
+    assert bot_texts.quips(db) == ["One.", "Two."] and bot_texts.quip(db, "x") in ("One.", "Two.")
+    client.post("/discord/quips", data={**T, "action": "reset"})
+    db.expire_all()
+    assert bot_texts.quips(db) == list(bot_texts.QUIPS)
+    # untick "stats": saved, and the preview follows
+    client.post("/discord/texts/dm_courier", data={**T, "title": "Done", "body": "### {route}", "signoff": "o7",
+                                                   "rows_sent": "1", "rows": "time"})
+    db.expire_all()
+    assert bot_texts.current(db, "dm_courier")["rows"] == ["time"] and bot_texts.is_edited(db, "dm_courier")
+    pv = client.post("/discord/texts/dm_courier/preview", data={**T, "title": "Done", "body": "x", "signoff": "o7 {quip}",
+                                                                "rows_sent": "1"}).json()
+    assert [f[0] for f in pv["fields"]] == ["Volume", "Reward", "Collateral", "​"] and pv["fields"][-1][1].startswith("o7 ")
+
+
+def test_the_dm_goes_out_as_a_card_with_its_fields():
+    from app.services.hauling_v2.customer_alerts import card
+    e = card("📦 Contract complete", "### A → B", [["Volume", "1 m³", True], ["​", "Thanks!", False]])
+    assert e.title == "📦 Contract complete" and e.description == "### A → B"
+    assert [(f.name, f.value, f.inline) for f in e.fields] == [("Volume", "1 m³", True), ("​", "Thanks!", False)]
+    assert e.footer.text == "Switch these off with /alerts."
+    old = card("t", "b")                                           # queued before cards had fields
+    assert old.description.endswith("-# Switch these off with /alerts.") and not old.fields

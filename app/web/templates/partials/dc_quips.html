@@ -1,0 +1,21 @@
+{#- The haul phrases: one is picked for each delivery DM's sign-off ({quip}). -#}
+<section class="ore-panel dc-edit" id="editor">
+  <form method="post" action="/discord/quips" data-unsaved>
+    <input type="hidden" name="csrf" value="{{ csrf }}">
+    <div class="dc-title-row">
+      <div>
+        <span class="dc-kicker">Direct messages</span>
+        <h2>Haul phrases</h2>
+        <span class="dc-help">One is picked for each delivery's sign-off, where <code>{quip}</code> sits. The same delivery always gets the same one.</span>
+      </div>
+      <i class="hv-pill {{ 'dc-warn' if quips_edited else 'dc-dim' }}">{{ 'Your phrases' if quips_edited else 'Built-in phrases' }} · {{ quips | length }}</i>
+    </div>
+    <div class="dc-pane-h"><span>One per line</span><span class="dim">markdown works</span></div>
+    <textarea name="quips" id="dc-quips" spellcheck="true" rows="22" aria-label="Haul phrases">{{ quips | join('\n') }}</textarea>
+    <div class="hv-row dc-actions">
+      <button type="submit" name="action" value="save" class="ore-preset small hv-go">Save phrases</button>
+      {% if quips_edited %}<button type="submit" name="action" value="reset" class="ore-preset small" data-ask="Go back to the {{ builtin_quips }} built-in phrases?">Back to built-in</button>{% endif %}
+      <span class="dim dc-when">Used from the next delivery.</span>
+    </div>
+  </form>
+</section>
