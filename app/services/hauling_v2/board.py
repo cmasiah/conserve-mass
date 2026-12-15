@@ -102,15 +102,15 @@ def _job_card(db: Session, job: BulkJob) -> tuple[str, dict]:
     if s["awaiting"]:
         pills.append(f"{s['awaiting']} TO ACCEPT")
     n = s["systems"]
-    _hub, stops, _places = _job_stops(db, job)
-    local = not stops and s["m3_left"] > 0 and lane != "delivered"
+    hub, stops, _places = _job_stops(db, job)
+    local = is_local(job, hub) and s["m3_left"] > 0 and lane != "delivered"
     if local:
         pills.append("IN-SYSTEM")             # freighter work in one system: no jump run to plan
     card = {"key": f"job:{job.id}", "kind": "bulk", "title": job.requester,
             "sub": f"in {s['dest']} · freighter" if local else f"{n} pickup{'s' if n != 1 else ''} → {s['dest'] or '?'}",
             "m3": s["m3"] if lane == "delivered" else s["m3_left"],
             "isk": job.upfront_isk or (job.agreed_reward_isk or 0.0), "pills": pills,
-            "selectable": lane != "delivered" and s["m3_left"] > 0 and not local, "id": job.id,
+            "selectable": lane != "delivered" and s["m3_left"] > 0 and not local and bool(stops), "id": job.id,
             "pct": round(s["pct"] * 100),
             "tip": [["Job", job.code or str(job.id), ""], ["To", s["dest"] or "?", ""],
                     ["Pickups", str(n), f"{s.get('places_done', 0)} collected" if s.get("places_done") else ""],
@@ -275,6 +275,16 @@ def _job_stops(db: Session, job: BulkJob) -> tuple[MapSystem | None, dict[int, f
     return hub, {sid: m3 for sid, m3 in out.items() if m3 > 0}, places
 
 
+def is_local(job: BulkJob, hub: MapSystem | None) -> bool:
+    """Every pickup of the job is in its destination's system: freighter work, no jumps.
+    Judged by where the goods were, collected or not: a jump job whose pickups are all
+    ticked off is still a jump job (its holds are jump freighter holds)."""
+    if hub is None:
+        return False
+    systems = {c.start_location.system_id for c in job.live if c.start_location and c.start_location.system_id}
+    return bool(systems) and systems == {hub.system_id}
+
+
 def local_jobs(db: Session) -> list[dict]:
     """Open bulk jobs that stay inside one system (structure to structure): for the map,
     which circles that system instead of drawing a run."""
@@ -282,8 +292,8 @@ def local_jobs(db: Session) -> list[dict]:
     for job in db.scalars(select(BulkJob).where(BulkJob.status.in_(hauls.OPEN))):
         if not job.live:
             continue
-        hub, stops, _places = _job_stops(db, job)
-        if hub is None or stops:
+        hub, _stops, _places = _job_stops(db, job)
+        if not is_local(job, hub):
             continue
         s = hauls.summary(db, job)
         if s["m3_left"] <= 0:
@@ -324,7 +334,7 @@ def hull_loads(db: Session, job: BulkJob, s: pricing.Settings | None = None, pla
     if not rows:
         return {"holds": [], "hull": "", "capacity": 0.0, "unknown": unknown, "left": 0.0}
     hub, stops, _places = _job_stops(db, job)
-    local = not stops and hub is not None
+    local = is_local(job, hub)
     if local:
         fl = freighters.owned(db) + freighters.planned(db)
         caps = [f.hold for f in sorted(fl, key=lambda f: -f.hold)] or [freighters.hold_m3(db, "Obelisk", 4, 3)]

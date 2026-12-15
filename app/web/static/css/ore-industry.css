@@ -212,3 +212,16 @@
 .ore-hud .slot-kpi.cat-reactions .meter > span { background: #a78bfa; }
 .ore-hud .slot-kpi.cat-science .meter > span { background: #60a5fa; }
 .ore-hud .slot-bar { margin-top: 1rem; }
+
+/* Jobs: the Slots filter boxes, in one wrapping row (Slots places its boxes on a fixed grid). */
+.hud.ore .tabs.slot-filters.job-filters { display: flex; flex-wrap: wrap; justify-content: center; }
+.hud.ore .job-filters::after { display: none; }
+.hud.ore .job-filters > .tab-box:last-child { order: 0; }
+.hud.ore .job-filters .tab-group { color: var(--hud-dim); padding: .32rem .5rem; font-size: .7rem; letter-spacing: .1em; text-transform: uppercase; }
+.hud.ore .toolbar:has(.job-filters) { flex-wrap: wrap; gap: .6rem; }
+.hud.ore .job-find { flex: 0 0 14rem; margin: 0 auto; }
+.hud.ore table.jobs-table td { padding: .55rem .7rem; }
+.hud.ore table.jobs-table th { padding: .55rem .7rem; }
+.hud.ore .job-find { font-size: .78rem; padding: .3rem .6rem; height: auto; letter-spacing: .04em; }
+.hud.ore table.jobs-table td .meter { display: inline-block; width: 7.5rem; vertical-align: middle; margin-right: .4rem; }
+.hud.ore table.jobs-table td .meter + .dim { font-size: .78rem; }

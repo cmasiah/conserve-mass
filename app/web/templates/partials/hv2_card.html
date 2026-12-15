@@ -1,3 +1,4 @@
+{% from "partials/tipcard.html" import tc %}
 {% set RULES = {'undercut': 'Undercut', 'lifted': 'Lifted to floor', 'floor': 'Floor', 'hub_price': 'Hub price', 'bulk': 'Bulk', 'local': 'Single system', 'refused': 'Refused'} %}
 <header class="hv-d-head">
   <div><h2><span data-clip="{{ card.title }}">{{ card.title }}</span></h2><span class="ore-sub">{{ card.kind }}{% if card.code %} · {{ card.code }}{% endif %}</span></div>
@@ -33,7 +34,7 @@
 {% if card.strip %}{% set q = card.strip %}
 <section class="hv-quote">
   <div class="hv-price"><span class="k-l">{{ 'Paid' if q.paid else 'Quote' }}</span><span class="k-v" data-clip="{{ '{:.0f}'.format(q.paid or q.you) }}">{{ '{:,.0f}'.format(q.paid or q.you) }}</span><span class="hv-per num">{{ (q.paid_m3 or q.you_m3) | per_m3 }}</span>
-    <span class="hv-pills">{% if q.cherry_rate %}<i class="hv-pill hv-pill-cherry">Cherry flat rate</i>{% else %}<i class="hv-pill hv-pill-rule">{{ RULES.get(q.rule, q.rule) }}</i>{% endif %}{% for f in q.flags %}<i class="hv-pill hv-pill-cap">{{ f | replace('_', ' ') }}</i>{% endfor %}</span></div>
+    <span class="hv-pills">{% if q.cherry_rate %}<i class="hv-pill hv-pill-cherry">Cherry flat rate</i>{% else %}<i class="hv-pill hv-pill-rule">{{ RULES.get(q.rule, q.rule) }}</i>{% endif %}{% for f in q.flags %}<i class="hv-pill hv-pill-cap" {{ tc(f | replace('_', ' ') | capitalize, ([['Price', q.price | isk, 'Cherry fixed hub price' ~ ((' × ' ~ q.loads | length ~ ' loads') if q.loads else '')], ['Fuel', q.fuel | isk, 'the whole run'], ['Min profit', q.terms.min_profit | isk, (('× ' ~ q.loads | length ~ ' loads') if q.loads else 'once')], ['Floor', q.floor | isk, 'fuel + min profit'], ['Short by', (q.floor - q.price) | isk, '']] if f == 'HUB_PRICE_UNDER_FLOOR' else []), 'The price stands: change the hub price in Setup if it should cover this' if f == 'HUB_PRICE_UNDER_FLOOR' else '') }}>{{ f | replace('_', ' ') }}</i>{% endfor %}</span></div>
   <dl class="hv-strip3">
     <div><dt>You</dt><dd class="num"><span data-clip="{{ '{:.0f}'.format(q.you) }}">{{ q.you | isk }}</span>{% if q.paid %} <b class="{{ 'neg' if q.vs_quote < 0 else 'pos' }}">{{ pct(q.vs_quote) }}</b>{% endif %}<em class="per">{{ q.you_m3 | per_m3 }}</em></dd></div>
     {% if q.rule != 'local' %}<div><dt>Competitor · {{ q.competitor_source }}</dt><dd class="num">{{ q.competitor | isk }} <b class="dim">{{ pct(q.vs_competitor) }}</b><em class="per">{{ q.competitor_m3 | per_m3 }}</em></dd></div>

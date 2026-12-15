@@ -2,9 +2,10 @@
 {% from "partials/tipcard.html" import tc %}
 {% from "partials/sync.html" import sync_now %}
 {% block title %}Jobs · {{ APP_NAME }}{% endblock %}
-{% block head %}<link rel="stylesheet" href="/static/css/ore.css?v={{ ASSET_V }}"><link rel="stylesheet" href="/static/css/ore-industry.css?v={{ ASSET_V }}">{% endblock %}
+{% block head %}<link rel="stylesheet" href="/static/css/ore.css?v={{ ASSET_V }}"><link rel="stylesheet" href="/static/hud.css?v={{ ASSET_V }}"><link rel="stylesheet" href="/static/css/ore-industry.css?v={{ ASSET_V }}">{% endblock %}
 {% block content %}
-<div class="ore-hud" id="live" data-poll="120">
+{#- The Slots frame, on purpose: same heading, KPIs, filter boxes, table and hovers as Slots. -#}
+<div class="ore-hud hud flat ore" id="live" data-poll="120">
 <header class="ore-head">
   <h1>Slots &amp; Jobs</h1><span class="ore-sub">running · ready · ending soon</span>
   {% set sj_tab = 'jobs' %}{% include "partials/slots_jobs_tabs.html" %}
@@ -12,46 +13,49 @@
 </header>
 <div class="ore-kpis">
   <div class="ore-kpi"><span class="k-l">Active jobs</span><span class="k-v">{{ total }}</span><span class="k-m">{{ groups | length }} line{{ 's' if groups | length != 1 }}</span></div>
-  <div class="ore-kpi"><span class="k-l">Ready</span><span class="k-v {{ 'pos' if ready else 'dim' }}">{{ ready }}</span></div>
-  <div class="ore-kpi"><span class="k-l">Ending &lt; 6h</span><span class="k-v {{ 'warn' if soon else 'dim' }}">{{ soon }}</span></div>
-  <div class="ore-kpi"><span class="k-l">Installers</span><span class="k-v">{{ installers | length }}</span></div>
+  <div class="ore-kpi"><span class="k-l">Ready</span><span class="k-v {{ 'pos' if ready else 'dim' }}">{{ ready }}</span><span class="k-m">to deliver</span></div>
+  <div class="ore-kpi"><span class="k-l">Ending &lt; 6h</span><span class="k-v {{ 'warn' if soon else 'dim' }}">{{ soon }}</span><span class="k-m">still running</span></div>
+  <div class="ore-kpi"><span class="k-l">Installers</span><span class="k-v">{{ installers | length }}</span><span class="k-m">with jobs</span></div>
 </div>
-<div class="ore-bar">
-  <nav class="ore-presets" aria-label="Show">
-    <button type="button" class="ore-preset" data-tag="" aria-pressed="true">All</button>
-    <button type="button" class="ore-preset" data-tag="ready" aria-pressed="false">Ready now</button>
-    <button type="button" class="ore-preset" data-tag="soon" aria-pressed="false">Ending soon</button>
-    <button type="button" class="ore-preset" data-tag="corp" aria-pressed="false">Corp</button>
-    <button type="button" class="ore-preset" data-tag="personal" aria-pressed="false">Personal</button>
-  </nav>
-  <span class="ore-spacer"></span>
-  <input class="ore-find" data-search type="search" placeholder="Find ( / )" autocomplete="off">
-</div>
-<div class="ore-bar">
-  <nav class="ore-seg" aria-label="Activity"><span class="ore-seg-l">Activity</span>
-    <a class="ore-seg-b" data-live href="?who={{ who }}&owner={{ owner }}" aria-pressed="{{ 'false' if cat else 'true' }}">All</a>
-    {% for c in cats %}<a class="ore-seg-b" data-live href="?cat={{ c }}&who={{ who }}&owner={{ owner }}" aria-pressed="{{ 'true' if cat == c else 'false' }}">{{ labels[c] }}</a>{% endfor %}
-  </nav>
-  <span class="ore-spacer"></span>
-  <form method="get" class="ore-bar" data-live>
-    <input type="hidden" name="cat" value="{{ cat }}">
-    <select name="owner">
-      <option value="" {{ 'selected' if not owner }}>Corp + personal</option>
-      <option value="corporation" {{ 'selected' if owner == 'corporation' }}>Corp jobs</option>
-      <option value="character" {{ 'selected' if owner == 'character' }}>Personal jobs</option>
-    </select>
-    <select name="who">
-      <option value="0">All installers</option>
-      {% for iid, nm in installers %}<option value="{{ iid }}" {{ 'selected' if who == iid }}>{{ nm }}</option>{% endfor %}
-    </select>
-  </form>
+
+{#- One link per filter, like Slots: the active one clears itself when clicked again. -#}
+{%- macro q(k, v) -%}
+  {%- set cur = {'show': show, 'cat': cat, 'owner': owner, 'who': (who or '')} -%}
+  {%- set _ = cur.update({k: ('' if (cur[k] | string) == (v | string) else v)}) -%}
+  ?{% for key, val in cur.items() if val %}{{ key }}={{ val }}{{ '&' if not loop.last }}{% endfor %}
+{%- endmacro %}
+{%- macro on(k, v) -%}{{ 'active' if ({'show': show, 'cat': cat, 'owner': owner, 'who': who}[k] | string) == (v | string) }}{%- endmacro %}
+<div class="toolbar slot-bar">
+  <div class="tabs slot-filters job-filters">
+    <span class="tab-box tab-solo f-all"><a href="?" data-live class="{{ 'active' if not (show or cat or owner or who) }}">All <span class="tab-n">{{ counts.all }}</span></a></span>
+    <span class="tab-box">
+      <span class="tab-group">Status</span>
+      {% for k, label in shows.items() %}<a href="{{ q('show', k) }}" data-live class="{{ on('show', k) }}">{{ label }} <span class="tab-n">{{ counts.show[k] }}</span></a>{% endfor %}
+    </span>
+    <span class="tab-box">
+      <span class="tab-group">Activity</span>
+      {% for c in cats %}<a href="{{ q('cat', c) }}" data-live class="{{ on('cat', c) }}">{{ labels[c] }} <span class="tab-n">{{ counts.cat[c] }}</span></a>{% endfor %}
+    </span>
+    <span class="tab-box">
+      <span class="tab-group">Owner</span>
+      <a href="{{ q('owner', 'corporation') }}" data-live class="{{ on('owner', 'corporation') }}">Corp <span class="tab-n">{{ counts.owner.corporation }}</span></a>
+      <a href="{{ q('owner', 'character') }}" data-live class="{{ on('owner', 'character') }}">Personal <span class="tab-n">{{ counts.owner.character }}</span></a>
+    </span>
+    {% if installers | length > 1 %}
+    <span class="tab-box f-who">
+      <span class="tab-group">Installer</span>
+      {% for iid, nm in installers %}<a href="{{ q('who', iid) }}" data-live class="{{ on('who', iid) }}">{{ nm }} <span class="tab-n">{{ counts.who[iid] }}</span></a>{% endfor %}
+    </span>
+    {% endif %}
+  </div>
+  <input class="ore-find job-find" data-search type="search" placeholder="Find ( / )" autocomplete="off" aria-label="Find a job">
 </div>
 {% macro progress(pct, done) -%}
   <div class="meter {{ 'done' if done }}"><span style="width: {{ pct | round(0) }}%"></span></div>
   <span class="dim">{{ pct | round(0) | int }}%</span>
 {%- endmacro %}
 {% if groups %}
-<div class="ore-panel"><table class="ore-t sortable jobs-table">
+<table class="slots-table sortable jobs-table">
   <thead><tr>
     <th class="num" data-sort="num" data-default="desc">Count</th>
     <th data-sort="text">Item</th>
@@ -64,7 +68,7 @@
   </tr></thead>
   {% for g in groups %}
   {% set multi = g.count > 1 %}
-  <tbody class="grp" data-find data-tags="{{ 'ready ' if g.ready }}{{ 'soon ' if g.ready < g.count and (g.first_end - now).total_seconds() < 21600 }}{{ 'corp ' if g.owners | reject('equalto', 'Personal') | list }}{{ 'personal' if 'Personal' in g.owners }}">
+  <tbody class="grp" data-find>
     <tr class="grp-row {{ 'multi' if multi }}">
       <td class="num" data-v="{{ g.count }}">
         {% if multi %}<span class="grp-toggle"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 6l6 6-6 6"/></svg></span><span class="bp-count">×{{ g.count }}</span>
@@ -95,9 +99,9 @@
     {% endfor %}{% endif %}
   </tbody>
   {% endfor %}
-</table></div>
+</table>
 {% else %}
-<div class="ore-panel"><span class="ore-empty">No active jobs</span>
+<div class="card empty">{{ 'No jobs match.' if counts.all else 'No active jobs' }}
   <i class="hv-pill" data-tip="Personal jobs need the character's industry scope; corp jobs need Factory Manager">Missing scopes?</i></div>
 {% endif %}
 </div>
