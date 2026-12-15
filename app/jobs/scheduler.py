@@ -104,7 +104,7 @@ def start() -> None:
     scheduler.add_job(_guarded(sync_contracts), _every(minutes=5), id="cherry_contracts",
                       next_run_time=datetime.now() + timedelta(seconds=165))
     # DB-only: catches jobs finishing between ESI syncs, no ESI calls.
-    scheduler.add_job(_guarded(check_job_alerts), _every(minutes=1), id="industry_job_alerts")
+    scheduler.add_job(_guarded(check_job_alerts), _every(minutes=5), id="industry_job_alerts")   # a "job done" DM a few minutes late is fine
     from app.services import mfg, sde
     scheduler.add_job(_guarded(mfg.refresh_public), _every(hours=1), id="mfg_public",
                       next_run_time=datetime.now() + timedelta(minutes=2))
@@ -136,7 +136,7 @@ def start() -> None:
     scheduler.add_job(_guarded(sde.ensure_sde), _every(hours=12), id="mfg_sde",
                       next_run_time=datetime.now() + timedelta(minutes=5))
     # Wallet, market orders, planets (characters linked with the "wallet & PI" scopes) and
-    # the alerts built on them and on everything above (DB-only, every 10 minutes).
+    # the alerts built on them and on everything above (DB-only, every 30 minutes).
     from app.services import alerts, market
     scheduler.add_job(_guarded(market.sync_wallets), _every(minutes=60), id="wallets",
                       next_run_time=datetime.now() + timedelta(minutes=3))
@@ -147,7 +147,7 @@ def start() -> None:
     from app.services import char_contracts
     scheduler.add_job(_guarded(char_contracts.check), _every(minutes=5), id="char_contracts",
                       replace_existing=True, max_instances=1, coalesce=True)
-    scheduler.add_job(_guarded(alerts.run), _every(minutes=10), id="alerts",
+    scheduler.add_job(_guarded(alerts.run), _every(minutes=30), id="alerts",               # its inputs refresh every 20-60 min
                       next_run_time=datetime.now() + timedelta(minutes=8))
     scheduler.start()
     log.info("Scheduler started (contract poll every %ss)", s.contract_poll_seconds)

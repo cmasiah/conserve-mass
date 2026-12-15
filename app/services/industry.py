@@ -539,7 +539,7 @@ def _owner_text(j: IndustryJob, corps: dict) -> str:
 
 def queue_job_alerts(db: Session) -> int:
     """DMs for finished jobs: watched manufacturing (groups/keywords) and, if switched on,
-    research. Once per job. DB-only (no ESI), so it also runs every minute."""
+    research. Once per job. DB-only (no ESI): every 5 minutes."""
     return _manufacturing_alerts(db) + _research_alerts(db)
 
 
