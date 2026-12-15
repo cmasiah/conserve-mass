@@ -16,7 +16,7 @@
       <td class="num {{ 'pos' if r.vs is not none and r.vs < 0 else 'warn' }}" data-v="{{ r.vs if r.vs is not none else 0 }}">{{ '{:+.0f}%'.format(r.vs * 100) if r.vs is not none else '—' }}</td>
       <td class="num {{ 'neg' if r.margin < 0 }}" data-v="{{ r.margin }}">{{ isk(r.margin) }}</td>
       <td><i class="hv-pill">{{ r.rule | upper }}</i></td>
-      <td class="num" data-v="{{ r.real }}">{{ isk(r.real) if r.real else '—' }}</td>
+      <td class="num" data-v="{{ r.real }}"{% if r.real %} data-tip="Asked as {{ r.real_dir }}"{% endif %}>{% if r.real %}{{ isk(r.real) }} <span class="dim">· {{ '{:,.0f}k'.format(r.real_m3 / 1000) if r.real_m3 else 'load ?' }}</span>{% else %}—{% endif %}</td>
       <td>{% if not r.real %}<a class="ore-chip" href="/hauling-v2/setup?frm={{ r.frm | urlencode }}&to={{ r.to | urlencode }}&m3={{ r.m3 | int }}#competitor" data-tip="Add the competitor's real quote for this route">Add their quote</a>{% endif %}</td></tr>
   {% endfor %}</tbody>
 </table>

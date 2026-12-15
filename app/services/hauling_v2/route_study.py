@@ -10,7 +10,7 @@ compared on the same footing; a real quote, where there is one, is kept beside i
 
 It takes minutes, so it runs in the background (one at a time) and the result is kept until the
 next run. Rows are kept compact: [pickup, drop, ly, class, m3, price, competitor, fuel, floor,
-rule, real quote or 0].
+rule, real quote or 0, and that quote's m3, direction, date and note].
 """
 from __future__ import annotations
 
@@ -33,7 +33,8 @@ REGION = "Fountain"
 TOP = 0.10                     # the top and bottom tenth are the outliers worth asking the competitor about
 _state: dict = {"running": False, "done": 0, "total": 0, "error": None}
 _task: asyncio.Task | None = None
-I = {k: n for n, k in enumerate(("frm", "to", "ly", "cls", "m3", "price", "comp", "fuel", "floor", "rule", "real"))}
+I = {k: n for n, k in enumerate(("frm", "to", "ly", "cls", "m3", "price", "comp", "fuel", "floor", "rule", "real",
+                                  "real_m3", "real_dir", "real_on", "real_note"))}
 
 
 def volumes(s: pricing.Settings) -> list[tuple[int, float]]:
@@ -52,7 +53,7 @@ def compute(db: Session, progress=None) -> dict:
         raise ValueError("The star map isn't loaded: download it on Setup → Map first.")
     planner, stand_in = planner_for(db, s)
     hub = jump.find_system(db, s.comp_hub)
-    real = competitors.saved_map(db)
+    real = competitors.saved_details(db)
     vols = volumes(s)
     pairs = [(a, b) for a in systems for b in systems if a.system_id != b.system_id]
     rows, skipped = [], 0
@@ -62,7 +63,9 @@ def compute(db: Session, progress=None) -> dict:
         route = pricing.Route(a.name, b.name, jump.ly(a, b), jump.ly(hub, a) if hub is not None else 0.0)
         if pricing.home_to_home(route, s):
             continue
-        quoted = real.get(pricing._rk(a.name, b.name)) or 0.0
+        rq = real.get(pricing._rk(a.name, b.name))
+        quoted = [round(rq.price), round(rq.m3 or 0), f"{rq.from_system} → {rq.to_system}",
+                  rq.quoted_on.isoformat() if rq.quoted_on else "", rq.note or ""] if rq else [0, 0, "", "", ""]
         for cls, m3 in vols:
             try:
                 plan = planner.standalone(Courier("study", a.system_id, b.system_id, m3))
@@ -73,7 +76,7 @@ def compute(db: Session, progress=None) -> dict:
             if q.refusal:
                 continue
             rows.append([a.name, b.name, round(route.ly, 2), cls, m3, round(q.price), round(q.competitor),
-                         round(plan.isk), round(q.floor), q.rule, round(quoted)])
+                         round(plan.isk), round(q.floor), q.rule, *quoted])
     if progress:
         progress(len(pairs), len(pairs))
     return {"at": utcnow().isoformat(), "rows": rows, "skipped": skipped, "systems": len(systems),
@@ -144,7 +147,8 @@ def summary(res: dict, cls: int | None = None) -> dict:
         return {"frm": r[I["frm"]], "to": r[I["to"]], "ly": r[I["ly"]], "m3": r[I["m3"]], "price": r[I["price"]],
                 "isk_m3": r[I["price"]] / r[I["m3"]], "comp": r[I["comp"]], "comp_m3": r[I["comp"]] / r[I["m3"]],
                 "fuel": r[I["fuel"]], "margin": r[I["price"]] - r[I["fuel"]], "rule": r[I["rule"]],
-                "real": r[I["real"]], "vs": (r[I["price"]] / r[I["comp"]] - 1) if r[I["comp"]] else None}
+                "real": r[I["real"]], "real_m3": r[I["real_m3"]] if len(r) > I["real_m3"] else 0,
+                "real_dir": r[I["real_dir"]] if len(r) > I["real_dir"] else "", "vs": (r[I["price"]] / r[I["comp"]] - 1) if r[I["comp"]] else None}
     buckets: dict[int, int] = {}
     for v in per:
         b = int(v // 10 * 10)
@@ -165,14 +169,21 @@ def summary(res: dict, cls: int | None = None) -> dict:
 
 
 def csv_text(res: dict) -> str:
+    """Every route at every load class. The real competitor quote (where there is one) comes
+    with the load it was quoted at, its ISK/m3, which way it was asked, when, and its note: a
+    price alone can't be compared. Studies run before those were kept leave them blank."""
     import csv
     import io
     out = io.StringIO()
     w = csv.writer(out)
     w.writerow(["pickup", "drop", "ly", "load class", "m3", "your price", "your isk/m3", "competitor (model)",
-                "competitor isk/m3", "fuel", "floor", "rule", "real competitor quote"])
+                "competitor isk/m3", "fuel", "floor", "rule", "real competitor quote", "real quote m3",
+                "real quote isk/m3", "real quote asked as", "real quote date", "real quote note"])
     for r in res.get("rows") or []:
+        r = list(r) + [0, 0, "", "", ""][max(0, len(r) - 11):]               # older studies: no quote details
+        real, real_m3 = r[I["real"]], r[I["real_m3"]]
         w.writerow([r[I["frm"]], r[I["to"]], r[I["ly"]], r[I["cls"]], f"{r[I['m3']]:.0f}", r[I["price"]],
                     f"{r[I['price']] / r[I['m3']]:.1f}", r[I["comp"]], f"{r[I['comp']] / r[I['m3']]:.1f}",
-                    r[I["fuel"]], r[I["floor"]], r[I["rule"]], r[I["real"]] or ""])
+                    r[I["fuel"]], r[I["floor"]], r[I["rule"]], real or "", real_m3 or "",
+                    f"{real / real_m3:.1f}" if real and real_m3 else "", r[I["real_dir"]], r[I["real_on"]], r[I["real_note"]]])
     return out.getvalue()

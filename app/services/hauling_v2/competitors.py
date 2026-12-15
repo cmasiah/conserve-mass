@@ -77,6 +77,18 @@ def ensure_seeded(db: Session) -> None:
         db.commit()
 
 
+def saved_details(db: Session, competitor: str = COMPETITOR_1) -> dict:
+    """{route: the newest quote row} (either direction), for showing what a price was quoted
+    against: its load, direction, date and note."""
+    seed(db)
+    out: dict = {}
+    for q in db.scalars(select(HaulCompetitorQuote).where(HaulCompetitorQuote.competitor == competitor)
+                        .order_by(HaulCompetitorQuote.quoted_on.is_(None).desc(),
+                                  HaulCompetitorQuote.quoted_on, HaulCompetitorQuote.id)):
+        out[_rk(q.from_system, q.to_system)] = q
+    return out
+
+
 def saved_map(db: Session, competitor: str = COMPETITOR_1) -> dict:
     """{route: price} for pricing.competitor_price: the newest quote per route, either
     direction. Seeds the table on first use."""
