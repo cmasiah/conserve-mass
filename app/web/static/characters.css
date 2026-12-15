@@ -248,3 +248,20 @@ main .ore-hud .seg form button.r-director.on:not(.tgl) { background: rgba(245, 1
 .cc-imp-set { border-color: rgba(192, 132, 252, .55); background: rgba(192, 132, 252, .06); }
 .cc-desig-set { background: rgba(192, 132, 252, .16); color: #e9d5ff; border-color: rgba(192, 132, 252, .5); font-size: 14px; }
 .implant-list .imp-set { border-color: rgba(192, 132, 252, .7); color: #e9d5ff; box-shadow: 0 0 0 1px rgba(192, 132, 252, .15); }
+
+/* Add characters: one card. Member / Director+ side by side, the chosen one's words and
+   scopes below, then EVE's own login banner. */
+.ore-hud .role-one { border-radius: 2px; display: flex; flex-direction: column; gap: .8rem; max-width: 640px; margin-top: 1.1rem; }
+.ore-hud .role-one[hidden] { display: none; }
+.ore-hud .role-pick { display: flex; gap: .6rem; flex-wrap: wrap; }
+.ore-hud .role-opt { display: inline-flex; align-items: center; gap: .55rem; padding: .5rem .8rem; border: 1px solid var(--hud-line); border-radius: 2px; cursor: pointer; }
+.ore-hud .role-opt input { accent-color: #f59e0b; margin: 0; }
+.ore-hud .role-opt:has(input:checked) { border-color: #f59e0b; background: rgba(245, 158, 11, .08); }
+.ore-hud .role-pane { border: 0; margin: 0; padding: 0; min-width: 0; display: flex; flex-direction: column; gap: .6rem; }
+.ore-hud .role-pane[hidden] { display: none; }
+.ore-hud .role-pane .role-blurb { font-size: .88rem; color: var(--hud-dim); }
+.ore-hud .role-pane .role-blurb .pill { vertical-align: 1px; }
+.ore-hud .role-pane .scope-list { margin: 0; }
+.ore-hud .eve-sso { align-self: flex-start; padding: 0; border: 0; background: none; cursor: pointer; line-height: 0; }
+.ore-hud .eve-sso:hover img, .ore-hud .eve-sso:focus-visible img { filter: brightness(1.15); }
+.ore-hud .eve-sso:focus-visible { outline: 1px solid #f59e0b; outline-offset: 2px; }

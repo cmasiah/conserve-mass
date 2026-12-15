@@ -15,13 +15,18 @@
 </header>
 
 <section class="add-panel" id="add-chars">
-  <div class="add-choices" id="add-choices" hidden>
+  {#- One card: pick Member or Director+, adjust its scopes if needed, then log in with EVE. -#}
+  <form method="get" action="/auth/login" class="add-choices role-box role-one" id="add-choices" hidden>
+    <div class="role-pick" role="radiogroup" aria-label="Access">
+      {% for c in catalog %}
+      <label class="role-opt"><input type="radio" name="profile" value="{{ c.profile }}" {{ 'checked' if loop.first }}>
+        <span class="pill {{ 'ok' if c.profile == 'personal' else 'info' }}">{{ c.label }}</span>
+        <span class="small muted">{{ c.count }} permissions</span></label>
+      {% endfor %}
+    </div>
     {% for c in catalog %}
-    <form method="get" action="/auth/login" class="role-box">
-      <input type="hidden" name="profile" value="{{ c.profile }}">
-      <div class="role-head"><span class="pill {{ 'ok' if c.profile == 'personal' else 'info' }}">{{ c.label }}</span>
-        <span class="small muted">{{ c.count }} permissions</span></div>
-      <p class="role-blurb">{{ c.blurb }}</p>
+    <fieldset class="role-pane" data-profile="{{ c.profile }}" {{ '' if loop.first else 'disabled hidden' }}>
+      <div class="role-blurb">{{ c.blurb.replace('{member}', '<span class="pill ok">Member</span>') | safe }}</div>
       <details class="scope-list">
         <summary>Change ESI scopes</summary>
         <div class="scope-scroll">
@@ -38,10 +43,10 @@
         {% endfor %}
         </div>
       </details>
-      <button class="btn primary">Continue to EVE login →</button>
-    </form>
+    </fieldset>
     {% endfor %}
-  </div>
+    <button class="eve-sso" aria-label="Log in with EVE Online"><img src="/static/eve-login.png" width="270" height="45" alt="Log in with EVE Online"></button>
+  </form>
 </section>
 <script nonce="{{ csp_nonce() }}">
 (() => {
@@ -49,6 +54,14 @@
   btn.addEventListener('click', () => {
     box.hidden = !box.hidden;
     btn.setAttribute('aria-expanded', String(!box.hidden));
+  });
+  // Only the chosen role's scopes go to EVE: the other pane is disabled (its boxes aren't sent).
+  box.addEventListener('change', e => {
+    if (e.target.name !== 'profile') return;
+    box.querySelectorAll('.role-pane').forEach(p => {
+      const on = p.dataset.profile === e.target.value;
+      p.disabled = !on; p.hidden = !on;
+    });
   });
 })();
 </script>

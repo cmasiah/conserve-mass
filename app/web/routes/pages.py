@@ -115,9 +115,9 @@ CHAR_TABS = (("list", "Characters"), ("implants", "Implants"), ("skills", "Skill
 def sso_catalog() -> list[dict]:
     """The two boxes on the Add characters panel."""
     from app.esi.sso import full_scopes
-    blurbs = {"personal": "Any corp, no roles needed. Reads only the character's own data.",
-              "industry": "Member access plus the corp's contracts, jobs, blueprints and hangars. "
-                          "Needs in-game roles."}
+    blurbs = {"personal": "Reads only the character's own data, personal hangars, jobs.",
+              "industry": "Grants all the {member} roles, plus corporation contracts, jobs, divisions, hangars. "
+                          "Requires in-game Director roles."}
     from app.esi.sso import DIRECTOR_CATALOG, MEMBER_CATALOG
     # Director+ shows what it adds on its own first, then everything the Member role includes.
     sections = {"personal": [("", MEMBER_CATALOG)],
