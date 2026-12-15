@@ -84,8 +84,7 @@ def test_the_ledger_page_lists_jobs_and_quotes_with_totals_for_the_period(client
     me = next(p for p in records.rows(db) if p["id"] == who)
     assert (me["jobs"], me["couriers"], me["earned"], me["priced"]) == (1, 1, 60 * M, 1) and me["profit"] == 60 * M - me["fuel"]
     assert 'id="customers"' in page and f'data-cust="{who}"' in page and "ISK earned" in page
-    assert sum(c["earned"] for c in records.corps(records.rows(db))) == sum(p["earned"] for p in records.rows(db))
-    assert 'aria-pressed="true">Corps</a>' in client.get("/hauling-v2/ledger?by=corp").text
+    assert ">Corps</a>" not in page and "Sent by" in page                      # one list, no tabs
     rec = client.get(f"/hauling-v2/customer/{who}").text
     assert "<html" not in rec and "Jobs done" in rec and "Collateral carried" in rec and 'href="/contracts/1"' in rec
     assert client.get("/hauling-v2/customer/999999").status_code == 404
@@ -453,3 +452,36 @@ def test_real_quotes_are_shown_beside_the_model_with_how_many_match(client, cent
     assert (chk["compared"], chk["close"], chk["skipped"]) == (2, 1, 1)
     page = client.get("/hauling-v2/setup").text
     assert "1 OF 2 WITHIN ±10% OF THE MODEL" in page and "+3%" in page and "+88%" in page and "160 ISK/m³" in page
+
+
+
+def test_customers_are_who_paid_corps_for_their_contracts_characters_for_their_own(client, center):  # noqa: F811
+    """A contract issued on a corporation's behalf counts for the corp (its pilots on hover),
+    a personal one for the character; someone who has only asked for quotes isn't listed."""
+    import json
+    from app.models import Customer, HaulDiscordUser, HaulPriceSnapshot
+    from app.services.hauling_v2 import records
+    from tests.test_hauling_v2_center import _contract
+    db, _job = center
+    for cid, issuer, name in ((9101, 10, "Zero gotime 10"), (9102, 11, "Zero gotime 11")):
+        c = _contract(db, cid, issuer=issuer, name=name, corp=500, reward=100.0, status="finished")
+        c.raw_json = json.dumps({"for_corporation": True})
+    _contract(db, 9103, issuer=12, name="Nyx 00", corp=800, reward=5.0, status="finished")          # personal
+    _contract(db, 9104, issuer=10, name="Zero gotime 10", corp=500, reward=7.0, status="finished")  # personal, same pilot
+    db.add(Customer(character_id=13, name="Aldois", corporation_id=900, corporation_name="Cherry Defence Shipyards"))
+    db.add(HaulDiscordUser(discord_user_id=77, character_id=13, discord_name="aldois"))
+    db.add(HaulPriceSnapshot(kind="courier", source="quote", label="A → C-N4OD · Discord aldois", price=1.0, fuel=0.0))
+    db.commit()
+    by = {r["id"]: r for r in records.rows(db)}
+    corp = by["corp-500"]
+    assert (corp["kind"], corp["name"], corp["jobs"], corp["earned"]) == ("corp", "Zero gotime 10 Corp", 2, 200.0)
+    assert corp["via_names"] == ["Zero gotime 10", "Zero gotime 11"]
+    assert by[12]["kind"] == "char" and by[12]["earned"] == 5.0
+    assert by[10]["earned"] == 7.0 and by[10]["jobs"] == 1                     # only what they sent personally
+    assert 11 not in by and 13 not in by                                         # corp-only pilot; quote-only
+    page = client.get("/hauling-v2/ledger").text
+    assert 'data-cust="corp-500"' in page and 'data-tip="Zero gotime 10, Zero gotime 11">2 pilots' in page
+    assert "ALT CORP" not in page and "Aldois" not in page
+    rec = client.get("/hauling-v2/customer/corp-500").text
+    assert 'data-cust="10"' in rec or "Zero gotime 10" in rec
+    assert client.get("/hauling-v2/customer/corp-123456").status_code == 404

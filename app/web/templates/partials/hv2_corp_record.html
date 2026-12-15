@@ -1,5 +1,5 @@
 <header class="hv-d-head">
-  <div><h2>{{ rec.name }}</h2><span class="ore-sub">Alt corp{% if rec.main %} of {{ rec.main }}{% endif %} · {{ rec.pilots | length }} pilot{{ 's' if rec.pilots | length != 1 }}</span></div>
+  <div><h2>{{ rec.name }}</h2><span class="ore-sub">{% if rec.main %}Alt corp of {{ rec.main }} · {% endif %}contracts sent by {{ rec.pilots | length }} pilot{{ 's' if rec.pilots | length != 1 }}</span></div>
   <button type="button" class="hv-x" data-close aria-label="Close">✕</button>
 </header>
 <div class="hv-who"><img src="/img/corporations/{{ rec.corp_id }}/logo?size=128" width="64" height="64" alt="" loading="lazy">

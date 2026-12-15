@@ -487,14 +487,13 @@ def ledger_page(request: Request, days: int = 30, show: str = "jobs", db: Sessio
     show = show if show in dict(LEDGER_SHOWS) else "jobs"
     listed = found if show == "all" else [r for r in found if (r["source"] == "quote") == (show == "quotes")]
     from app.services.hauling_v2 import records
-    by_contract, by_job = records._issuers(db)
+    by_contract, by_job = records.row_ids(db)
     for r in found:                                           # whose job it was: the name opens their record
         snap = r["snap"]
         r["cust"] = by_contract.get(snap.contract_id) if snap.contract_id else by_job.get(snap.job_id)
     people = records.rows(db)
     return render(request, "hauling_v2_ledger.html", rows=listed, totals=ledger.totals(found), days=days,
-                  show=show, shows=LEDGER_SHOWS, people=people, corps=records.corps(people),
-                  by=("corp" if request.query_params.get("by") == "corp" else "character"),
+                  show=show, shows=LEDGER_SHOWS, people=people,
                   names={p["id"]: p["name"] for p in people},
                   open_customer=request.query_params.get("customer", ""),
                   periods=ledger.PERIODS, credit=ledger.credit(db), credit_by=_credit_summary(db), pct=_pct, page="ledger",

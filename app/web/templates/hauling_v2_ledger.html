@@ -60,26 +60,16 @@
 
   <section class="ore-panel" id="customers">
     <h2>Customers<span class="ore-tag">{{ people | length }} · all time</span></h2>
-    <nav class="ore-presets" aria-label="By">
-      {% for k, label in (('character', 'Characters'), ('corp', 'Corps')) %}<a class="ore-preset small" href="/hauling-v2/ledger?days={{ days }}&show={{ show }}&by={{ k }}#customers" aria-pressed="{{ 'true' if k == by else 'false' }}">{{ label }}</a>{% endfor %}
-    </nav>
-    {% if people and by == 'corp' %}
-    <table class="ore-t sortable" data-sort-key="hv2.corps">
-      <thead><tr><th data-sort="text">Corp</th><th class="num" data-sort="num">Members</th><th class="num" data-sort="num">Jobs</th><th class="num" data-sort="num">m³ hauled</th><th class="num" data-sort="num" data-default="desc">ISK earned</th>
-        <th class="num" data-sort="num">Collateral</th><th class="num" data-sort="num">Fuel</th><th class="num" data-sort="num">Profit</th><th class="num" data-sort="num">In hand</th><th class="num" data-sort="num">Quotes</th></tr></thead>
-      <tbody>{% for p in corps %}
-        <tr><td>{{ p.corp }}</td><td class="num">{{ p.members }}</td><td class="num">{{ p.jobs }}</td><td class="num" data-v="{{ p.m3 }}">{{ '{:,.0f}'.format(p.m3) }}</td><td class="num" data-v="{{ p.earned }}">{{ p.earned | isk }}</td>
-          <td class="num" data-v="{{ p.collateral }}">{{ p.collateral | isk }}</td><td class="num hv-burn" data-v="{{ p.fuel }}">{{ p.fuel | isk if p.priced else '—' }}</td>
-          <td class="num {{ 'pos' if p.profit >= 0 else 'neg' }}" data-v="{{ p.profit }}">{{ p.profit | isk if p.priced else '—' }}</td>
-          <td class="num {{ 'warn' if p.in_hand else 'dim' }}" data-v="{{ p.in_hand }}">{{ p.in_hand | isk if p.in_hand else '—' }}</td><td class="num">{{ p.quotes }}</td></tr>{% endfor %}</tbody>
-    </table>
-    {% elif people %}
+    {#- One row per actual customer: the corporation a contract was issued for, else the
+        character who contracted personally. Quote-only people aren't customers yet. -#}
+    {% if people %}
     <table class="ore-t sortable" data-sort-key="hv2.customers">
-      <thead><tr><th data-sort="text">Character</th><th data-sort="text">Corp</th><th class="num" data-sort="num">Jobs</th><th class="num" data-sort="num">m³ hauled</th><th class="num" data-sort="num" data-default="desc">ISK earned</th>
+      <thead><tr><th data-sort="text">Customer</th><th data-sort="text">Sent by</th><th class="num" data-sort="num">Jobs</th><th class="num" data-sort="num">m³ hauled</th><th class="num" data-sort="num" data-default="desc">ISK earned</th>
         <th class="num" data-sort="num">Collateral</th><th class="num" data-sort="num">Fuel</th><th class="num" data-sort="num">Profit</th><th class="num" data-sort="num">In hand</th><th class="num" data-sort="num">Quotes</th><th data-sort="text">Last</th></tr></thead>
       <tbody>{% for p in people %}
-        <tr><td data-v="{{ p.name }}"><button type="button" class="hv-link" data-cust="{{ p.id }}">{{ p.name }}</button>{% if p.pilots %} <i class="hv-pill" data-tip="An alt corp you approved: its pilots are added up here. Open it for each pilot.">ALT CORP · {{ p.pilots }}</i>{% endif %}{% if p.customer and p.customer.blocked %} <i class="hv-pill hv-pill-cap">BLOCKED</i>{% elif p.customer and p.customer.muted %} <i class="hv-pill hv-pill-cap">MUTED</i>{% endif %}{% if p.group and p.group.trusted %} <i class="hv-pill hv-pill-ok">TRUSTED</i>{% endif %}</td>
-          <td class="dim">{% if p.pilots %}{{ 'alt corp of ' ~ p.main if p.main else 'alt corp' }}{% else %}{{ p.corp }}{% endif %}</td><td class="num">{{ p.jobs }}</td><td class="num" data-v="{{ p.m3 }}">{{ '{:,.0f}'.format(p.m3) }}</td><td class="num" data-v="{{ p.earned }}">{{ p.earned | isk }}</td>
+        <tr><td data-v="{{ p.name }}"><button type="button" class="hv-link" data-cust="{{ p.id }}">{{ p.name }}</button>{% if p.customer and p.customer.blocked %} <i class="hv-pill hv-pill-cap">BLOCKED</i>{% elif p.customer and p.customer.muted %} <i class="hv-pill hv-pill-cap">MUTED</i>{% endif %}{% if p.group and p.group.trusted %} <i class="hv-pill hv-pill-ok">TRUSTED</i>{% endif %}</td>
+          <td class="dim">{% if p.kind == 'corp' %}{% if p.via_names | length == 1 %}{{ p.via_names[0] }}{% else %}<span data-tip="{{ p.via_names | join(', ') }}">{{ p.via_names | length }} pilots</span>{% endif %}{% else %}personal · {{ p.corp }}{% endif %}</td>
+          <td class="num">{{ p.jobs }}{% if p.open %} <span class="dim" data-tip="Under way">+{{ p.open }}</span>{% endif %}</td><td class="num" data-v="{{ p.m3 }}">{{ '{:,.0f}'.format(p.m3) }}</td><td class="num" data-v="{{ p.earned }}">{{ p.earned | isk }}</td>
           <td class="num" data-v="{{ p.collateral }}">{{ p.collateral | isk }}</td><td class="num hv-burn" data-v="{{ p.fuel }}">{{ p.fuel | isk if p.priced else '—' }}</td>
           <td class="num {{ 'pos' if p.profit >= 0 else 'neg' }}" data-v="{{ p.profit }}">{% if p.priced %}<button type="button" class="hv-link" data-cust="{{ p.id }}">{{ p.profit | isk }}</button>{% else %}—{% endif %}</td>
           <td class="num {{ 'warn' if p.in_hand else 'dim' }}" data-v="{{ p.in_hand }}">{{ p.in_hand | isk if p.in_hand else '—' }}</td><td class="num">{{ p.quotes }}</td>
