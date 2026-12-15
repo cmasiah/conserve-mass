@@ -4,7 +4,7 @@
 {% include "partials/dc_status.html" %}
 <section class="ore-panel" id="bot">
   <h2>Bot</h2>
-  <span class="hv-lede">Which settings the container has (never their values). Channel messages, and whether the bot can post in each channel, are on <a href="/discord">Messages</a>.</span>
+  <span class="hv-lede">Which settings the container has (never their values). Channel messages, and whether the bot can post in each channel, are on <a href="/discord">Channels</a>.</span>
   <div class="hv-row">
     {% for label, on in bot.wired %}<i class="hv-pill {{ 'hv-pill-ok' if on else '' }}">{{ label }} {{ 'SET' if on else 'NOT SET' }}</i>{% endfor %}
   </div>

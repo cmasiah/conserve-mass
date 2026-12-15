@@ -1,11 +1,11 @@
 {% extends "discord_base.html" %}
 {% from "partials/tipcard.html" import tc %}
-{% block dc_sub %}Messages · what the bot keeps in your channels{% endblock %}
+{% block dc_sub %}Channels · what the bot keeps in each one{% endblock %}
 {% block dc_body %}
 {% macro chan(cid) %}{% if cid %}#{{ channel_names.get(cid, cid) }}{% else %}no channel{% endif %}{% endmacro %}
 <div class="dc-msgs">
-  <aside class="ore-panel dc-list" aria-label="Messages">
-    <h2>Messages<span class="ore-tag">{{ posts | length }}</span></h2>
+  <aside class="ore-panel dc-list" aria-label="Channels">
+    <h2>Channels<span class="ore-tag">{{ posts | length }}</span></h2>
     <nav>
     {#- Grouped as Discord lays it out: each channel (with whether the bot can post there), then
         its messages top to bottom. -#}
@@ -18,7 +18,8 @@
       {% for p in g.posts %}{% set st = state_of(p) %}
       <a class="dc-item{{ ' on' if picked and p.id == picked.id }}" href="/discord?id={{ p.id }}" {{ tc(p.name, [['Channel', chan(channel_of(p)) | trim, ''], ['State', st[0], ''], ['Last posted', p.posted_at.strftime('%Y-%m-%d %H:%M') if p.posted_at else 'never', ''], ['Length', '{:,}'.format(p.body | length) ~ ' characters', '']], p.error or '') }}>
         <b>{{ p.name }}</b>
-        <i class="hv-pill dc-{{ st[1] }}">{{ st[0] }}</i>
+        {#- Short badges keep the name readable; the hover card and the editor say it in full. -#}
+        {% if g.id %}<i class="hv-pill dc-{{ st[1] }}">{{ {'Unpublished changes': 'Changed', 'Waiting for the bot': 'Waiting'}.get(st[0], st[0]) }}</i>{% endif %}
       </a>
       {% endfor %}
     {% endfor %}
@@ -64,7 +65,7 @@
           <ul class="dc-problems" id="dc-problems">{% for p in problems %}<li>{{ p }}</li>{% endfor %}</ul>
         </div>
         <div class="dc-pane">
-          <div class="dc-pane-h"><span>As Discord shows it</span>{% if picked.kind == 'status' %}<span class="dim">inside the coloured status card</span>{% endif %}</div>
+          <div class="dc-pane-h"><span>As Discord shows it</span>{% if picked.kind == 'status' %}<span class="dim">inside the status card</span>{% endif %}</div>
           <div class="dc-preview{{ ' dc-card' if picked.kind == 'status' }}" id="dc-preview"
                data-channels='{{ channel_names | tojson }}' data-roles='{{ roles | tojson }}'></div>
           {% if picked.kind == 'alerts' %}<div class="dc-buttons"><span class="dc-btn dc-btn-ok">🔔 Delivery alerts on</span><span class="dc-btn">🔕 Off</span></div>

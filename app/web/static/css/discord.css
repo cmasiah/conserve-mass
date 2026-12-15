@@ -2,14 +2,14 @@
 .ore-hud .dc-msgs { display: grid; grid-template-columns: minmax(200px, 260px) minmax(0, 1fr); gap: 1rem; align-items: start; }
 @media (max-width: 860px) { .ore-hud .dc-msgs { grid-template-columns: 1fr; } }
 
-.ore-hud .dc-list nav { display: flex; flex-direction: column; gap: .35rem; margin-bottom: .8rem; }
-.ore-hud .dc-item { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: .15rem .5rem; padding: .5rem .6rem; border: 1px solid var(--line);
+.ore-hud .dc-list nav { display: flex; flex-direction: column; gap: .25rem; margin-bottom: .8rem; }
+.ore-hud .dc-item { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: .5rem; padding: .32rem .6rem; border: 1px solid var(--line);
   border-radius: 2px; color: var(--bone); text-decoration: none; }
 .ore-hud .dc-item:hover { border-color: var(--steel); }
 .ore-hud .dc-item.on { border-color: var(--amber); background: rgba(245, 158, 11, .06); }
-.ore-hud .dc-item b { grid-column: 1 / -1; font-weight: 600; line-height: 1.25; }
+.ore-hud .dc-item b { grid-column: 1; font-weight: 600; line-height: 1.25; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .ore-hud .dc-item .dc-meta { grid-column: 1; color: var(--steel); font-size: .76rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.ore-hud .dc-item .hv-pill { grid-column: 2; grid-row: 2; align-self: center; }
+.ore-hud .dc-item .hv-pill { grid-column: 2; }
 .ore-hud .hv-pill.dc-ok { color: var(--green); border-color: rgba(16, 185, 129, .5); }
 .ore-hud .hv-pill.dc-warn { color: var(--amber); border-color: rgba(245, 158, 11, .5); }
 .ore-hud .hv-pill.dc-bad { color: var(--red); border-color: rgba(239, 68, 68, .5); }
@@ -22,7 +22,8 @@
 @media (max-width: 1100px) { .ore-hud .dc-panes { grid-template-columns: 1fr; } }
 .ore-hud .dc-pane { min-width: 0; display: flex; flex-direction: column; }
 .ore-hud .dc-pane > #dc-body { flex: 1; }
-.ore-hud .dc-pane-h { display: flex; justify-content: space-between; gap: .5rem; margin-bottom: .3rem; color: var(--steel);
+/* Both pane headers are one height, so the editor and the preview start on the same line. */
+.ore-hud .dc-pane-h { display: flex; justify-content: space-between; align-items: center; height: 2rem; gap: .5rem; margin-bottom: .3rem; color: var(--steel);
   font-size: .72rem; letter-spacing: .08em; text-transform: uppercase; }
 .ore-hud .dc-count.over { color: var(--red); }
 .ore-hud #dc-body { width: 100%; box-sizing: border-box; min-height: 26rem; resize: vertical; padding: .7rem; background: #0c0e11;
@@ -64,7 +65,7 @@
   overflow-y: auto; border-radius: 0; border-left: 1px solid var(--amber); box-shadow: -18px 0 40px rgba(0, 0, 0, .55); }
 .ore-hud .dc-vars[hidden] { display: none; }
 .ore-hud .dc-vars h2 { display: flex; align-items: center; justify-content: space-between; }
-.ore-hud .dc-pane-h .dc-vars-open { margin-left: auto; margin-right: .6rem; }
+.ore-hud .dc-pane-h .dc-vars-open { margin: 0 .6rem 0 auto; }
 .ore-hud .dc-head .ore-f-wide { min-width: 16rem; }
 .ore-hud .dc-vars h3 { margin: .8rem 0 .3rem; color: var(--steel); font-size: .72rem; letter-spacing: .1em; text-transform: uppercase; }
 .ore-hud .dc-how { padding: .55rem .7rem; border: 1px solid var(--line); border-left: 3px solid var(--amber); font-size: .84rem; line-height: 1.45; }
@@ -96,3 +97,5 @@
 .ore-hud .dc-list nav > .dc-chan:first-child { margin-top: .2rem; }
 .ore-hud .dc-chan-why { flex-basis: 100%; color: var(--red, #ef4444); font-weight: 500; text-transform: none; letter-spacing: 0; }
 .ore-hud .dc-chan-bad > span { color: var(--red, #ef4444); }
+.ore-hud .dc-pane-h > span { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; }
+.ore-hud .dc-pane-h > span.dim { text-transform: none; letter-spacing: 0; font-size: .76rem; }

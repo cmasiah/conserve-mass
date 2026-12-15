@@ -208,7 +208,7 @@ def test_one_part_failing_never_stops_the_others(monkeypatch):
 
 def test_the_page_its_tabs_and_the_sidebar(client, center):  # noqa: F811
     page = client.get("/discord").text
-    for tab in ("Messages", "Customers", "Quotes", "Notifications", "Bot", "Logs"):
+    for tab in ("Channels", "Customers", "Quotes", "Notifications", "Bot", "Logs"):
         assert f">{tab}</a>" in page
     assert "Pricing and how it works" in page and "How to make a contract" in page and "{collateral_free}" in page
     assert 'data-insert="{collateral_free}"' in page and "Type a name in braces" in page
@@ -377,3 +377,13 @@ def test_variables_sit_in_a_right_drawer_and_the_bot_tab_drops_its_channel_table
     assert 'class="ore-panel dc-vars" id="dc-vars" aria-label="Variables" hidden' in page and "dc-vars-open" in page
     assert 'class="dc-chan' in page
     assert 'id="channels"' not in client.get("/discord/bot").text
+
+
+def test_only_the_sidebar_nav_holds_the_mouse_wheel():
+    """The sidebar's nav rules (scrolling, overscroll contain) once caught every nav inside any
+    aside, so the wheel did nothing over the Discord channel list."""
+    import pathlib
+    import re
+    css = (pathlib.Path(__file__).resolve().parents[1] / "app/web/static/app.css").read_text()
+    assert not re.search(r"(^|[\s,])aside nav\b", css)
+    assert "aside.side nav { scrollbar-width: thin; scrollbar-color: var(--line) transparent; overscroll-behavior: contain; }" in css
