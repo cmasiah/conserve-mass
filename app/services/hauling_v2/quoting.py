@@ -43,6 +43,8 @@ def courier(db: Session, frm: str, to: str, m3: float, *, collateral: float = 0.
     route = pricing.route_between(db, frm, to, s)
     if route is None:
         raise PlanError(f"Unknown system: {frm if jump.find_system(db, frm) is None else to}")
+    if route.frm.strip().lower() == route.to.strip().lower() and not pricing.home_to_home(route, s):
+        raise PlanError(f"Pickup and drop are both {route.frm}: that's a move inside one system, not a courier.")
     saved = competitors.saved_map(db)
     if m3 > s.courier_max_m3 or collateral > s.courier_max_collateral or pricing.home_to_home(route, s) \
             or m3 < s.small_max_m3 - 1e-6:

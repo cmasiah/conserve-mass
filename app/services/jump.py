@@ -965,12 +965,24 @@ def plan_route(db: Session, origin_id: int, dest_id: int, p: Profile,
     if can_cyno(d) and dest_id in g.sys:
         targets = {dest_id}
     else:
-        cands = landing_candidates(db, d, g)
+        if not gates:                                # count the gates ourselves, from the downloaded map
+            gates = gate_distances(db, dest_id, limit=GATE_LOOK) or None
+        cands = landing_candidates(db, d, g, gates=gates)
         if not cands:
             r.error = "No cyno-able system near the destination."
             return r
         if gates:
             cands = sorted(cands, key=lambda s: (gates.get(s.system_id, 99), ly(s, d)))
+            here = gates.get(origin_id)
+            if can_cyno(d) and here is not None and here <= min(GATE_ONLY, gates.get(cands[0].system_id, 99)):
+                # Already as close by gate as any landing would be (two jammed systems a few
+                # gates apart): take the gates, no jump. Jumping out of a jammed system works;
+                # only lighting a cyno in one doesn't.
+                r.landing, r.gate_jumps = o, here
+                why = jammed(db).get(dest_id)
+                if why and can_cyno(d):
+                    r.landing_why = f"{d.name} is cyno-jammed ({why})"
+                return r
         r.landing = cands[0]
         why = jammed(db).get(dest_id)
         if why and can_cyno(d):
@@ -990,8 +1002,20 @@ def plan_route(db: Session, origin_id: int, dest_id: int, p: Profile,
     return r
 
 
-def landing_candidates(db: Session, dest: MapSystem, g: Graph, limit: int = 6) -> list[MapSystem]:
-    """Cyno-able systems closest (by LY) to a high-sec destination."""
+GATE_LOOK = 15        # gates searched around a destination that can't be jumped into
+GATE_ONLY = 5         # a cyno-jammed destination this few gates away is gated to, no jump
+
+
+def landing_candidates(db: Session, dest: MapSystem, g: Graph, limit: int = 6,
+                       gates: dict[int, int] | None = None) -> list[MapSystem]:
+    """Cyno-able systems to land in for a destination that can't be jumped into (high-sec,
+    or cyno-jammed). With gate counts known: the fewest gates away, then the nearest by LY
+    (the nearest in LY can be many gates round). Without: the nearest by LY."""
+    if gates:
+        near = sorted(((gates[s.system_id], ly(s, dest), s) for s in g.sys.values()
+                       if s.system_id in gates and s.system_id != dest.system_id), key=lambda x: x[:2])
+        if near:
+            return [s for _gj, _d, s in near[:limit]]
     near = sorted(((ly(s, dest), s) for s in g.sys.values()), key=lambda x: x[0])
     return [s for _d, s in near[:limit]]
 
