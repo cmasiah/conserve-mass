@@ -53,7 +53,7 @@ TEXTS: dict[str, Text] = {
     # ------------------------------------------------------------ private messages to customers
     "dm_courier": Text("Direct messages", "Courier delivered", "A courier contracted to the corp is completed",
                        "### {route}", title="📦 Contract complete",
-                       signoff="{quip}\n\nThanks for flying with **Conserve Mass**, we appreciate every m³. o7",
+                       signoff="{quip}\n\nThanks for entrusting **Conserve Mass** with your hauling needs. o7",
                        rows=(("time", "Time to complete · Completed by"), ("stats", "Your stats to date")),
                        vars={"route": ("Pickup → drop", "Jita IV - Moon 4 - Caldari Navy Assembly Plant → AC2E-3 - Party Hub"),
                              "customer": ("Who sent it", "Gotime Industries"), "volume": ("Its volume", "69,107 m³"),
@@ -62,7 +62,7 @@ TEXTS: dict[str, Text] = {
                              "quip": ("One of the haul phrases", QUIP_SAMPLE := "Mass was neither created nor destroyed. Just moved.")}),
     "dm_bulk": Text("Direct messages", "Bulk job delivered", "Every item of a bulk job is contracted back and accepted",
                     "### {route}", title="📦 Bulk job complete",
-                    signoff="{quip}\n\nThanks for flying with **Conserve Mass**, we appreciate every m³. o7",
+                    signoff="{quip}\n\nThanks for entrusting **Conserve Mass** with your hauling needs. o7",
                     rows=(("time", "Time to complete · Completed by"), ("stats", "Your stats to date")),
                     vars={"route": ("Pickups → where it went", "3 pickups → C-N4OD"), "customer": ("Who asked for it", "Gotime Industries"),
                           "job": ("The job's code", "V7QF-X8AU"), "volume": ("Its volume", "1,575,000 m³"),
