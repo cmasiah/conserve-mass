@@ -7,6 +7,7 @@ ESI budget (all calls honour each endpoint's Expires/ETag via sync_state):
   * divisions    1 call per corp, with the blueprint sync
   * names        skill/type IDs resolved once in batches and cached forever
 """
+import asyncio
 import json
 import logging
 from dataclasses import dataclass, field
@@ -606,9 +607,13 @@ def _research_alerts(db: Session) -> int:
     return queued
 
 
-async def check_job_alerts() -> None:
+def _check_job_alerts_sync() -> None:
     with session_scope() as db:
         queue_job_alerts(db)
+
+
+async def check_job_alerts() -> None:
+    await asyncio.to_thread(_check_job_alerts_sync)       # off the loop, like the other alerts
 
 
 # ---------------------------------------------------------------- blueprints

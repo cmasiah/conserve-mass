@@ -38,6 +38,28 @@ class _Once(logging.Filter):
         return True
 
 
+class _QuietDiscord(logging.Filter):
+    """discord.py reports routine trouble loudly. A reconnect after a network blip is an ERROR
+    with a full traceback, though the bot retries by itself; a stalled heartbeat prints the
+    whole thread stack. Keep one line each: the reconnect as a WARNING naming the cause, the
+    stall with the app frame it was stuck in."""
+
+    def filter(self, record: logging.LogRecord) -> bool:
+        msg = record.getMessage()
+        if msg.startswith("Attempting a reconnect"):
+            cause = record.exc_info[1] if record.exc_info else None
+            why = f"{type(cause).__name__}: {cause}".rstrip(": ") if cause else ""
+            record.msg, record.args = f"Discord: {msg[0].lower()}{msg[1:]}{(' (' + why + ')') if why else ''}", ()
+            record.exc_info, record.exc_text = None, None
+            record.levelno, record.levelname = logging.WARNING, "WARNING"
+        elif "heartbeat blocked" in msg and "\n" in msg:
+            frames = [ln.strip() for ln in msg.splitlines() if ln.strip().startswith('File "/app/')]
+            where = frames[-1].replace('File "/app/', "").replace('", line ', ":").split(",")[0] if frames else ""
+            record.msg = msg.splitlines()[0] + (f" (stuck in {where})" if where else "")
+            record.args = ()
+        return True
+
+
 class RingBufferHandler(logging.Handler):
     def __init__(self, capacity: int = 5000) -> None:
         super().__init__()
@@ -143,4 +165,8 @@ def setup_logging(settings: Settings) -> None:
 
     for name in ("httpx", "discord", "apscheduler"):
         logging.getLogger(name).setLevel(logging.WARNING)
+    for name in ("discord.client", "discord.gateway"):
+        lg = logging.getLogger(name)
+        if not any(isinstance(f, _QuietDiscord) for f in lg.filters):
+            lg.addFilter(_QuietDiscord())
     root._cmass_configured = True  # type: ignore[attr-defined]
