@@ -62,10 +62,11 @@ def set_orders(db: Session, state: str, note: str = "", back: str = "") -> dict:
 
 def paused_reply(db: Session) -> str | None:
     """What a customer asking for a quote is told while orders are paused; None when they aren't."""
+    from app.services.hauling_v2 import bot_texts
     o = orders(db)
     if o["state"] != PAUSED:
         return None
-    return " ".join(p for p in ("We're not taking orders right now.", o["note"], f"Back {_day(o['back'])}." if o["back"] else "") if p)
+    return bot_texts.render(db, "orders_paused", {"note": o["note"], "back_on": f"Back {_day(o['back'])}." if o["back"] else ""})[1]
 
 
 def _day(iso: str) -> str:

@@ -1,0 +1,38 @@
+{#- At the foot of Messages: what the bot is wired to (from .env, never the values), the limits it
+    keeps, and the Janice key. -#}
+{% set here = request.url.path ~ ('?' ~ request.url.query if request.url.query else '') %}
+<section class="ore-panel dc-settings" id="settings">
+  <h2>Bot settings<span class="ore-tag">{{ cmd.wired | length - cmd.missing | length }} / {{ cmd.wired | length }}</span></h2>
+  <div class="dc-set-grid">
+    <div class="dc-set-col">
+      <h3>From .env</h3>
+      <ul class="dc-checklist">
+        {% for label, on in cmd.wired %}<li class="{{ 'ok' if on else 'bad' }}"><i aria-hidden="true">{{ '✓' if on else '✕' }}</i>{{ label | replace('Cdsy', 'CDSY') }}</li>{% endfor %}
+      </ul>
+    </div>
+    <div class="dc-set-col">
+      <h3>Limits</h3>
+      <dl class="dc-kv">
+        <dt>Your DMs</dt><dd>≤ {{ cmd.limits.dms }} an hour</dd>
+        <dt>Customer DMs</dt><dd>≤ {{ cmd.limits.customer_dms }} an hour</dd>
+        <dt>Digest</dt><dd>above {{ cmd.limits.digest }} alerts</dd>
+        <dt>Mute</dt><dd>above {{ cmd.limits.mute }} contracts an hour</dd>
+      </dl>
+    </div>
+    <div class="dc-set-col" id="janice">
+      <h3>Janice <span class="dim">appraisal links</span></h3>
+      <form method="post" action="/hauling-v2/setup/janice" class="dc-janice">
+        <input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="return_to" value="/discord#settings">
+        <input type="password" name="key" autocomplete="off" aria-label="Janice API key" placeholder="{{ ('saved · ends ' ~ cmd.janice.tail) if cmd.janice.tail else 'paste the API key' }}">
+        <button type="submit" class="ore-preset small">Save</button>{% if cmd.janice.tail %}<button type="submit" class="ore-preset small" name="clear" value="1" data-ask="Remove the Janice key?">Remove</button>{% endif %}
+      </form>
+      <dl class="dc-kv">
+        <dt>Today</dt><dd>{{ cmd.janice.today }}{% if cmd.janice.limit %} of {{ '{:,}'.format(cmd.janice.limit) }}{% endif %} calls</dd>
+        <dt>7 days</dt><dd>{{ cmd.janice.week_appraisals }} appraisal{{ 's' if cmd.janice.week_appraisals != 1 }}{% if cmd.janice.week_prices %} · {{ cmd.janice.week_prices }} old price checks{% endif %}</dd>
+        {% if cmd.janice.remaining is not none %}<dt>Left</dt><dd>{{ '{:,}'.format(cmd.janice.remaining) }} calls</dd>{% endif %}
+        {% if cmd.janice.failed %}<dt>Failed</dt><dd class="dc-bad-t">{{ cmd.janice.failed }} today</dd>{% endif %}
+        {% if cmd.janice.limited %}<dt>Over limit</dt><dd class="dc-bad-t">{{ cmd.janice.limited }} today</dd>{% endif %}
+      </dl>
+    </div>
+  </div>
+</section>

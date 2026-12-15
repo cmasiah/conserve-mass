@@ -16,7 +16,7 @@ PAGES = ["hauling_v2.html", "hauling_v2_job.html", "hauling_v2_ledger.html", "ha
          # Industry pages on the same base (Slots keeps its own filters and hovers on top)
          "industry_jobs.html", "market.html", "wallet.html", "industry_slots.html",
          # The Discord page and its tabs
-         "discord_base.html", "discord_messages.html", "discord_customers.html", "discord_bot.html", "discord_logs.html"]
+         "discord_base.html", "discord_messages.html", "discord_customers.html", "discord_logs.html"]
 PARTS = ["contract_window.html", "partials/bulk_pop.html"] + \
     sorted(str(p.relative_to(APP / "templates")) for p in (APP / "templates" / "partials").glob("hv2_*.html")) + \
     sorted(str(p.relative_to(APP / "templates")) for p in (APP / "templates" / "partials").glob("dc_*.html"))

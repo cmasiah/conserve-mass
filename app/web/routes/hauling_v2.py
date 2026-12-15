@@ -645,7 +645,15 @@ def _fountain(db: Session) -> list[str]:
 
 # Customers and everything Discord live on the Discord page now; their forms still post here.
 _DISCORD_PAGE = {"customers": "/discord/customers#customers", "discord": "/discord/customers#accounts",
-                 "bot": "/discord/bot", "status": "/discord/bot#status", "janice": "/discord/bot#janice"}
+                 "bot": "/discord#settings", "status": "/discord?sel=status", "janice": "/discord#settings"}
+
+
+def _back_to(form_value: str, anchor: str) -> RedirectResponse:
+    """Back to the Discord page item the form was sent from, else the usual place."""
+    v = str(form_value or "")
+    if v.startswith("/discord") and "//" not in v:
+        return RedirectResponse(v, status_code=303)
+    return _setup(anchor)
 
 
 def _setup(anchor: str = "") -> RedirectResponse:
@@ -737,7 +745,7 @@ def _bot_ctx() -> dict:
     values) and the limits the bot keeps on its DMs."""
     s = get_settings()
     wired = (("TOKEN", bool(s.discord_bot_token)), ("OWNER", bool(s.discord_owner_user_id)), ("SERVER", bool(s.discord_guild_id)),
-             ("PILOT ROLE", bool(s.discord_pilot_role_id)), ("CHERRY ROLE", bool(s.discord_cherry_role_id)),
+             ("PILOT ROLE", bool(s.discord_pilot_role_id)), ("CDSY ROLE", bool(s.discord_cherry_role_id)),
              ("ALERTS ROLE", bool(s.discord_alerts_role_id)), ("DISPATCH ROLE", bool(s.discord_dispatch_role_id)),
              ("STATUS CHANNEL", bool(s.discord_status_channel_id)), ("FREIGHT CHANNEL", bool(s.discord_freight_channel_id)),
              ("PRICING CHANNEL", bool(s.discord_pricing_channel_id)), ("SUPPORT CHANNEL", bool(s.discord_support_channel_id)),
@@ -756,25 +764,22 @@ def _janice_ctx(db: Session) -> dict:
 
 
 @router.post("/setup/janice")
-def janice_key_save(request: Request, csrf: str = Form(""), key: str = Form(""), clear: str = Form(""), db: Session = Depends(get_db)):
-    """Save (or remove) the Janice API key: Jita prices and /freight_bulk appraisals. Kept in the database."""
-    from datetime import datetime as _dt
-    from datetime import timezone as _tz
-
-    from app.models import MarketPrice
+def janice_key_save(request: Request, csrf: str = Form(""), key: str = Form(""), clear: str = Form(""),
+                    return_to: str = Form(""), db: Session = Depends(get_db)):
+    """Save (or remove) the Janice API key: Janice appraisal links (/freight_bulk, bulk jobs).
+    Jita prices come from Fuzzwork either way. Kept in the database."""
     from app.services import prices as prices_svc
     require_csrf(request, csrf)
     if clear:
         prices_svc.set_janice_key(db, "")
-        flash(request, "Janice key removed; prices come from Fuzzwork.")
+        flash(request, "Janice key removed: Janice links can't be read until one is saved.")
     elif key.strip():
         prices_svc.set_janice_key(db, key)
-        flash(request, "Janice key saved; prices refresh from Janice.")
+        flash(request, "Janice key saved: used for Janice appraisal links.")
     else:
-        return _setup("janice")
-    db.query(MarketPrice).update({MarketPrice.updated_at: _dt(2000, 1, 1, tzinfo=_tz.utc)})  # stale: re-priced on next use
+        return _back_to(return_to, "janice")
     db.commit()
-    return _setup("janice")
+    return _back_to(return_to, "janice")
 
 
 _status_tasks: set = set()
@@ -782,13 +787,16 @@ _status_tasks: set = set()
 
 @router.post("/setup/orders")
 async def orders_switch(request: Request, csrf: str = Form(""), state: str = Form("open"), note: str = Form(""),
-                        back: str = Form(""), db: Session = Depends(get_db)):
+                        back: str = Form(""), return_to: str = Form(""), keep: str = Form(""), db: Session = Depends(get_db)):
     """Open, Slow or Paused (no quotes: holidays), with a note and a back-on date. The bot's
     refusals and the service-status channel follow at once."""
     import asyncio
 
     from app.services.hauling_v2 import status_board
     require_csrf(request, csrf)
+    if keep:                                      # the quick switch: change the state, keep the note and date
+        now = status_board.orders(db)
+        note, back = now["note"], now["back"]
     new = status_board.set_orders(db, state, note, back)
     db.commit()
     task = asyncio.get_running_loop().create_task(status_board.sync())     # the channel, without waiting on Discord
@@ -796,7 +804,7 @@ async def orders_switch(request: Request, csrf: str = Form(""), state: str = For
     task.add_done_callback(_status_tasks.discard)
     flash(request, {"open": "Orders are open.", "slow": "Orders are open, marked slow.",
                     "paused": "Orders are paused: nobody but you is quoted."}[new["state"]])
-    return _setup("status")
+    return _back_to(return_to, "status")
 
 
 @router.post("/setup/alt/{rid}")
@@ -961,16 +969,6 @@ async def served_save(request: Request, db: Session = Depends(get_db)):
     db.commit()
     flash(request, "Saved")
     return _setup("served")
-
-
-@router.post("/setup/replies")
-async def replies_save(request: Request, db: Session = Depends(get_db)):
-    form = await request.form()
-    require_csrf(request, str(form.get("csrf", "")))
-    setup.save_replies(db, form)
-    db.commit()
-    flash(request, "Bot replies saved")
-    return _setup("discord")
 
 
 # ------------------------------------------------------------------ route study

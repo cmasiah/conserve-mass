@@ -1,4 +1,4 @@
-{#- Discord accounts: who logged in, quote blocks, random raises, alt-corp requests and the bot's replies. -#}
+{#- Discord accounts: who logged in, quote blocks, random raises and alt-corp requests. -#}
 <section class="ore-panel" id="accounts">
   <h2>Discord accounts<span class="ore-tag">{{ discord | length }}</span></h2>
     <div class="hv-row">{% if link_ready %}<form method="post" action="/hauling-v2/setup/login" class="inline"><input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="on" value="{{ 1 if login_paused else 0 }}">
@@ -24,19 +24,7 @@
       <button type="submit" class="ore-preset small">Randomize</button>
       <span class="hv-set-h">Quoted as usual, at a hidden higher price: the same for the same route every time.</span>
     </form>
-    <details class="ore-drawer hv-fold" id="replies">
-      <summary>Bot replies</summary>
-      <form method="post" action="/hauling-v2/setup/replies">
-        <input type="hidden" name="csrf" value="{{ csrf }}">
-        <div class="hv-stack">
-          {% for key, label, text, builtin in lists.replies %}
-          <label class="ore-f"><span>{{ label }}</span><input name="{{ key }}" value="{{ text if text != builtin else '' }}" placeholder="{{ builtin }}" maxlength="300" autocomplete="off"></label>
-          {% endfor %}
-          <label class="ore-f"><span>Blocked</span><input name="block_message" value="{{ lists.block_message }}" maxlength="300" autocomplete="off"></label>
-        </div>
-        <div class="hv-row"><button type="submit" class="ore-preset small hv-go">Save replies</button></div>
-      </form>
-    </details>
+    <div class="hv-set-h">What the bot replies when it won't quote someone is written on <a href="/discord?sel=text:unlinked">Messages → Bot replies</a>.</div>
     {% if discord %}
     <table class="ore-t sortable" data-sort-key="hv2.discord">
       <thead><tr><th data-sort="text">Character</th><th data-sort="text">Discord name</th><th data-sort="text">Discord ID</th><th data-sort="text">Logged in</th><th data-sort="text">Quotes</th><th data-sort="text">Message</th><th></th></tr></thead>

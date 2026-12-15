@@ -208,13 +208,16 @@ def test_one_part_failing_never_stops_the_others(monkeypatch):
 
 def test_the_page_its_tabs_and_the_sidebar(client, center):  # noqa: F811
     page = client.get("/discord").text
-    for tab in ("Channels", "Customers", "Quotes", "Notifications", "Bot", "Logs"):
+    for tab in ("Messages", "Customers", "Quotes", "Notifications", "Logs"):
         assert f">{tab}</a>" in page
+    assert ">Bot</a>" not in page                                                             # rolled into Messages
+    page = client.get("/discord?sel=post:1").text
     assert "Pricing and how it works" in page and "How to make a contract" in page and "{collateral_free}" in page
     assert 'data-insert="{collateral_free}"' in page and "Type a name in braces" in page
     assert 'href="/discord" class="nav-item active"' in page and "bt-eyes" in page            # Services → Discord, the little bot
     assert client.get("/hauling-v2/setup").status_code == 200
-    for url in ("/discord/customers", "/discord/quotes", "/discord/notifications", "/discord/bot", "/discord/logs"):
+    assert client.get("/discord/bot", follow_redirects=False).headers["location"] == "/discord#settings"
+    for url in ("/discord/customers", "/discord/quotes", "/discord/notifications", "/discord/logs"):
         assert client.get(url).status_code == 200, url
     assert 'href="/discord/notifications" class="nav-item active"' in client.get("/discord/notifications").text
     assert client.get("/settings/notifications", follow_redirects=False).headers["location"] == "/discord/notifications"

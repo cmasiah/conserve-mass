@@ -1,0 +1,76 @@
+{#- Announcements: you write it, the bot posts it in the announcements channel as itself. A card
+    (title, your corporation's name and logo) or a plain message, with an optional ping. -#}
+<section class="ore-panel dc-edit" id="editor">
+  <form method="post" action="/discord/announce" id="dc-form" data-unsaved data-preview="/discord/announce/preview">
+    <input type="hidden" name="csrf" value="{{ csrf }}">
+    {% if editing %}<input type="hidden" name="edit" value="{{ editing.id }}">{% endif %}
+    <div class="dc-title-row">
+      <div>
+        <span class="dc-kicker">Announcements</span>
+        <h2>{{ 'Edit an announcement' if editing else 'Write an announcement' }}</h2>
+        <span class="dc-help">{% if ann_channel %}Posted by the bot in <b>#{{ channel_names.get(ann_channel, ann_channel) }}</b>{% else %}<b class="dc-bad-t">No announcements channel: set DISCORD_ANNOUNCEMENTS_CHANNEL_ID</b>{% endif %}{% if editing %} · changes the message sent {{ editing.at[:16] | replace('T', ' ') }}{% endif %}</span>
+      </div>
+      {% if editing %}<a class="ore-preset small" href="/discord?sel=announce">Start a new one</a>{% endif %}
+    </div>
+    <div class="dc-ann-opts">
+      <label class="ore-f ore-f-wide"><span>Title <i class="dc-opt">optional</i></span><input name="title" id="dc-title" value="{{ draft.title }}" maxlength="256" autocomplete="off" placeholder="e.g. Holiday schedule"></label>
+      <div class="ore-f"><span>Look</span>
+        <div class="hv-seg" role="radiogroup" aria-label="Look">{% for v, label in styles %}<label class="hv-seg-b"><input type="radio" name="style" value="{{ v }}"{{ ' checked' if draft.style == v }}>{{ label }}</label>{% endfor %}</div></div>
+      <div class="ore-f"><span>Ping</span>
+        <div class="hv-seg" role="radiogroup" aria-label="Ping">{% for v, label in pings %}<label class="hv-seg-b"><input type="radio" name="ping" value="{{ v }}"{{ ' checked' if draft.ping == v }}>{{ label }}</label>{% endfor %}</div></div>
+    </div>
+    <div class="dc-panes">
+      <div class="dc-pane">
+        <div class="dc-pane-h"><span>Write</span><button type="button" class="ore-preset small dc-vars-open" aria-controls="dc-vars" aria-expanded="false">{ } Variables</button><span class="dc-count" id="dc-count" data-limit="{{ limit }}">{{ check.length }} / {{ '{:,}'.format(limit) }}</span></div>
+        <textarea name="body" id="dc-body" spellcheck="true" rows="16" aria-label="Announcement text" placeholder="What's happening? Markdown works: **bold**, - lists, # headings, links.">{{ draft.body }}</textarea>
+        <ul class="dc-problems" id="dc-problems">{% for p in check.problems if not p.startswith('Empty') %}<li>{{ p }}</li>{% endfor %}</ul>
+      </div>
+      <div class="dc-pane">
+        <div class="dc-pane-h"><span>As Discord shows it</span><span class="dim" id="dc-ping-out">{{ dict(pings)[draft.ping] if draft.ping != 'none' else '' }}</span></div>
+        <div class="dc-shot dc-card dc-card-amber{{ ' dc-plainmsg' if draft.style == 'plain' }}">
+          <div class="dc-card-author">{{ (variables | selectattr('name', 'equalto', 'corp_name') | first).now }}</div>
+          <div class="dc-card-title" id="dc-title-out"{{ ' hidden' if not draft.title }}>{{ draft.title }}</div>
+          <div class="dc-preview" id="dc-preview" data-channels='{{ channel_names | tojson }}' data-roles='{{ roles | tojson }}'></div>
+        </div>
+      </div>
+    </div>
+    <div class="hv-row dc-actions">
+      {% if editing and editing.message_id %}
+      <button type="submit" name="action" value="update" class="ore-preset small hv-go" data-ask="Change the announcement in Discord?">Update in Discord</button>
+      <button type="submit" name="action" value="send" class="ore-preset small" data-ask="Post this as a new announcement?">Send as new</button>
+      {% else %}
+      <button type="submit" name="action" value="send" class="ore-preset small hv-go" data-ask="Post this announcement in Discord{{ ' and ping' if draft.ping != 'none' }}?">Send announcement</button>
+      <button type="submit" name="action" value="draft" class="ore-preset small">Keep as draft</button>
+      {% endif %}
+      <span class="dim dc-when">Unsent text is kept as a draft.</span>
+    </div>
+  </form>
+
+  <div class="dc-sent">
+    <div class="dc-pane-h"><span>Sent</span><span class="dim">the last 25</span></div>
+    {% if announced %}
+    <table class="ore-t" data-nosort>
+      <thead><tr><th>When</th><th>Announcement</th><th>Ping</th><th></th></tr></thead>
+      <tbody>{% for a in announced %}
+        <tr><td class="dim">{{ a.at[:16] | replace('T', ' ') }}</td>
+          <td><b>{{ a.title or (a.body.split('\n')[0] | truncate(60)) }}</b>{% if a.removed %} <i class="hv-pill dc-dim">Taken down</i>{% endif %}</td>
+          <td class="dim">{{ dict(pings).get(a.ping, '') if a.ping != 'none' else '—' }}</td>
+          <td class="dc-sent-act">
+            {% if a.url %}<a class="hv-pill hv-pill-btn" href="{{ a.url }}" target="_blank" rel="noopener">Open in Discord</a>{% endif %}
+            <a class="hv-pill hv-pill-btn" href="/discord?sel=announce&amp;edit={{ a.id }}">{{ 'Edit' if a.message_id else 'Reuse' }}</a>
+            {% if a.message_id %}<form method="post" action="/discord/announce/{{ a.id }}/remove"><input type="hidden" name="csrf" value="{{ csrf }}"><button type="submit" class="hv-pill hv-pill-btn" data-ask="Take this announcement down from Discord?">Take down</button></form>{% endif %}
+          </td></tr>
+      {% endfor %}</tbody>
+    </table>
+    {% else %}<div class="dim">Nothing sent yet.</div>{% endif %}
+  </div>
+</section>
+<script nonce="{{ csp_nonce() }}">
+(() => {   // the ping line above the preview follows the choice
+  const out = document.getElementById('dc-ping-out'), form = document.getElementById('dc-form');
+  form.addEventListener('change', (e) => {
+    if (e.target.name !== 'ping') return;
+    out.textContent = e.target.value === 'none' ? '' : e.target.parentElement.textContent.trim();
+  });
+})();
+</script>
