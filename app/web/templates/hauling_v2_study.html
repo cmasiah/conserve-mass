@@ -36,6 +36,7 @@
       {% if run.running %}<span class="ore-sub" id="study-progress" data-running>{{ run.done }} of {{ run.total or '…' }} routes</span>{% endif %}
       {% if sm %}<span class="ore-sub">last run {{ sm.at | delta(now) if sm.at else '—' }} · {{ sm.systems }} systems · {{ '{:,}'.format(sm.n) }} routes per load class</span>
         <a class="ore-chip" href="/hauling-v2/study.csv">Download every route (CSV)</a>{% endif %}
+      {% if sm and sm.blocked %}<span class="ore-sub" data-tip="{{ sm.blocked | join(', ') }}">{{ sm.blocked | length }} left out: incursion or cyno jammer</span>{% endif %}
     </div>
     {% if run.error %}<div class="hv-err">The last run failed: {{ run.error }}</div>{% endif %}
     {% if sm and sm.stand_in %}<div class="hv-err">Priced with the reference Nomad: no jump pilot is linked, so fuel is an estimate.</div>{% endif %}

@@ -36,20 +36,24 @@ def test_land_fewest_gates_away_not_nearest_in_ly(map_):
     assert not r.error and r.landing.name == "G1" and r.gate_jumps == 3  # G1-J-X-K, not NEAR (closest in LY, 6 gates round)
 
 
-def test_two_jammed_systems_a_few_gates_apart_take_the_gates(map_):
-    r = jump.plan_route(map_, 3, 5, _profile())                 # J -> K: two gates, both jammed
-    assert not r.error and r.legs == [] and r.landing.name == "J" and r.gate_jumps == 2
-
-
-def test_the_planner_gates_the_loaded_leg_and_jumps_home(map_):
-    from dataclasses import replace
-    from app.services.hauling_v2.planner import Courier, Planner
-    from app.services.hauling_v2.pricing import DEFAULTS
-    from tests.test_hauling_v2_planner import _pilot
-    p = Planner(map_, [_pilot()], replace(DEFAULTS, home="HOME"))
-    plan = p.standalone(Courier("x", 3, 5, 200_000))
-    loaded = next(leg for leg in plan.legs if leg.m3)
-    assert loaded.hops == [] and loaded.gates_to == "K" and loaded.isotopes == 0
+def test_a_pickup_or_drop_in_a_jammed_or_incursion_system_is_refused_everywhere(center):  # noqa: F811
+    """One rule for the bot, Quote & Simulate and bulk: nobody lands next door and gates in."""
+    from app.services import jump
+    from app.services.hauling_v2 import discord_quotes, quoting
+    db, _ = center
+    jump.set_jammed(db, 2, "incursion")                          # A
+    db.commit()
+    with pytest.raises(quoting.Blocked, match="No pickups or drops in A right now"):
+        quoting.courier(db, "A", "C-N4OD", 200_000)
+    with pytest.raises(quoting.Blocked):
+        quoting.courier(db, "C-N4OD", "A", 200_000)
+    with pytest.raises(quoting.Blocked):
+        quoting.bulk(db, [("A", 500_000)], "C-N4OD")
+    assert discord_quotes.jammed_end(db, "B", "A") == ("A", "cyno jammer: incursion")
+    quote, _plan = quoting.courier(db, "A", "C-N4OD", 200_000, live=False)   # the ledger prices what was flown
+    assert quote.price > 0
+    jump.set_jammed(db, 2, None)
+    db.commit()
 
 
 def test_same_pickup_and_drop_is_refused(center):  # noqa: F811

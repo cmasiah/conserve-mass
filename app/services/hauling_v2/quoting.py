@@ -34,15 +34,39 @@ def planner_for(db: Session, s: pricing.Settings | None = None, avoid=None) -> t
     return Planner(db, _at_home(pilots) if pilots else [reference_pilot(s)], s, avoid=avoid), not pilots
 
 
+class Blocked(PlanError):
+    """A pickup or drop in a system nothing can be hauled to right now: an incursion or a cyno
+    jammer. Nobody lands next door and gates in for it, so it isn't quoted anywhere."""
+
+    def __init__(self, system: str, why: str):
+        self.system, self.why = system, why
+        super().__init__(f"No pickups or drops in {system} right now ({why}).")
+
+
+def blocked_end(db: Session, *names: str) -> tuple[str, str] | None:
+    """(system, why) for the first of these systems no cyno can be lit in (an incursion or a
+    cyno jammer), else None. The one check every quote uses: the bot, Quote & Simulate, bulk."""
+    bad = jump.jammed(db)
+    for name in names:
+        ms = jump.find_system(db, name or "")
+        if ms is not None and ms.system_id in bad:
+            return ms.name, bad[ms.system_id]
+    return None
+
+
 def courier(db: Session, frm: str, to: str, m3: float, *, collateral: float = 0.0,
             tier: str = pricing.TIER_INITIATIVE, discount: float = 0.0,
-            s: pricing.Settings | None = None, avoid=None) -> tuple[pricing.Quote, Plan | None]:
+            s: pricing.Settings | None = None, avoid=None, live: bool = True) -> tuple[pricing.Quote, Plan | None]:
     """Price one courier between two systems by name. The plan is the standalone round
-    trip from home the floor was built on (None when the quote was refused)."""
+    trip from home the floor was built on (None when the quote was refused). `live` refuses a
+    pickup or drop that can't be reached today (incursion, cyno jammer); the ledger turns it
+    off to price contracts already flown."""
     s = s or pricing.load_settings(db)
     route = pricing.route_between(db, frm, to, s)
     if route is None:
         raise PlanError(f"Unknown system: {frm if jump.find_system(db, frm) is None else to}")
+    if live and (stuck := blocked_end(db, route.frm, route.to)):
+        raise Blocked(*stuck)
     if route.frm.strip().lower() == route.to.strip().lower() and not pricing.home_to_home(route, s):
         raise PlanError(f"Pickup and drop are both {route.frm}: that's a move inside one system, not a courier.")
     saved = competitors.saved_map(db)
@@ -65,6 +89,8 @@ def bulk(db: Session, pickups: list[tuple[str, float]], hub: str, *, discount: f
     planner, _stand_in = planner_for(db, s, avoid)
     hub_id = planner.system_id(hub)
     stops, priced = [], []
+    if stuck := blocked_end(db, hub, *(n for n, _m3 in pickups)):
+        raise Blocked(*stuck)
     for name, m3 in pickups:
         route = pricing.route_between(db, name, hub, s)
         if route is None:

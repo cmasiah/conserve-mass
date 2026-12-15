@@ -85,15 +85,10 @@ def tally_items(db: Session, text: str) -> dict:
 
 
 def jammed_end(db: Session, *names: str) -> tuple[str, str] | None:
-    """(system, why) for the first of these systems that no cyno can be lit in (an incursion
-    or a cyno jammer), else None. Nothing can be collected or delivered there."""
-    from app.services import jump
-    bad = jump.jammed(db)
-    for name in names:
-        ms = jump.find_system(db, name or "")
-        if ms is not None and ms.system_id in bad:
-            return ms.name, bad[ms.system_id]
-    return None
+    """The engine's own check (quoting.blocked_end), asked first so the bot can answer with
+    its reply text."""
+    from app.services.hauling_v2.quoting import blocked_end
+    return blocked_end(db, *names)
 
 
 def may_ask(db: Session, discord_user_id: int, *, is_owner: bool, public: bool, link_ready: bool) -> Answer | None:

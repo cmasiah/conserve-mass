@@ -973,16 +973,6 @@ def plan_route(db: Session, origin_id: int, dest_id: int, p: Profile,
             return r
         if gates:
             cands = sorted(cands, key=lambda s: (gates.get(s.system_id, 99), ly(s, d)))
-            here = gates.get(origin_id)
-            if can_cyno(d) and here is not None and here <= min(GATE_ONLY, gates.get(cands[0].system_id, 99)):
-                # Already as close by gate as any landing would be (two jammed systems a few
-                # gates apart): take the gates, no jump. Jumping out of a jammed system works;
-                # only lighting a cyno in one doesn't.
-                r.landing, r.gate_jumps = o, here
-                why = jammed(db).get(dest_id)
-                if why and can_cyno(d):
-                    r.landing_why = f"{d.name} is cyno-jammed ({why})"
-                return r
         r.landing = cands[0]
         why = jammed(db).get(dest_id)
         if why and can_cyno(d):
@@ -1003,7 +993,6 @@ def plan_route(db: Session, origin_id: int, dest_id: int, p: Profile,
 
 
 GATE_LOOK = 15        # gates searched around a destination that can't be jumped into
-GATE_ONLY = 5         # a cyno-jammed destination this few gates away is gated to, no jump
 
 
 def landing_candidates(db: Session, dest: MapSystem, g: Graph, limit: int = 6,

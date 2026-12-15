@@ -48,7 +48,9 @@ def compute(db: Session, progress=None) -> dict:
     from app.services.hauling_v2.planner import Courier, PlanError
     from app.services.hauling_v2.quoting import planner_for
     s = pricing.load_settings(db)
-    systems = list(db.scalars(select(MapSystem).where(MapSystem.region_name == REGION).order_by(MapSystem.name)))
+    blocked = set(jump.jammed(db))                     # incursions and cyno jammers: never quoted, so not studied
+    every = list(db.scalars(select(MapSystem).where(MapSystem.region_name == REGION).order_by(MapSystem.name)))
+    systems = [m for m in every if m.system_id not in blocked]
     if len(systems) < 2:
         raise ValueError("The star map isn't loaded: download it on Setup → Map first.")
     planner, stand_in = planner_for(db, s)
@@ -80,6 +82,7 @@ def compute(db: Session, progress=None) -> dict:
     if progress:
         progress(len(pairs), len(pairs))
     return {"at": utcnow().isoformat(), "rows": rows, "skipped": skipped, "systems": len(systems),
+            "blocked": [m.name for m in every if m.system_id in blocked],
             "stand_in": stand_in, "settings": {"undercut": s.undercut, "min_profit": s.min_profit,
                                                "comp_rate_m3": s.comp_rate_m3, "home": s.home}}
 
@@ -165,6 +168,7 @@ def summary(res: dict, cls: int | None = None) -> dict:
         "buckets": sorted(buckets.items()),
         "at": datetime.fromisoformat(res["at"]) if res.get("at") else None,
         "stand_in": res.get("stand_in"), "skipped": res.get("skipped", 0), "systems": res.get("systems", 0),
+        "blocked": res.get("blocked") or [],
     }
 
 
