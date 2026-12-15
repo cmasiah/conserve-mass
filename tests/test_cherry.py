@@ -375,6 +375,12 @@ def test_only_blueprint_copy_contracts_count_with_history_and_returns(db, sde, f
     page = client.get("/cherry?tab=containers").text + client.get("/cherry").text     # contracts: Containers tab; history: Overview pane
     assert "Recent history" in page and "Buyer Two" in page and "built-in method" not in page
     assert "Buyer Two" in client.get("/cherry/contracts/2").text
+    # The drawer lists one compact line per contract; its blueprints and Undo are in the window.
+    drawer = page[page.index('data-pane-id="cherry-hist"'):]
+    drawer = drawer[:drawer.index("</section>")]
+    assert "ch-h-ln" not in drawer and "/undo" not in drawer and "1 blueprint" in drawer
+    win = client.get("/cherry/contracts/2").text
+    assert 'class="ch-h-ln"' in win and "Naglfar" in win and "→" in win
 
 
 def test_copies_aldois_contracts_to_the_corp_count_without_his_contracts_allowed(db, sde, fake):

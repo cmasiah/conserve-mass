@@ -3,11 +3,22 @@
     <span class="ch-pill {{ 'ok' if c.status == 'accepted' else ('' if c.counted else 'plain') }}">{{ c.status if c.counted else c.raw }}</span>
     <span class="spacer"></span><button type="button" class="ch-x" data-dlg-close aria-label="Close">✕</button></div>
   <div class="ch-dlg-who"><span class="k-l">{{ c.went }}</span><b>{{ c.to }}</b></div>
+  {% set moves = moves | default([]) %}
+  {% if moves %}{% for h in moves %}
+  <div class="ch-h-top ch-dlg-move"><b class="ch-h-n {{ 'ch-pos' if h.returned else 'ch-neg' }}">{{ '+' if h.returned else '−' }}{{ h.delta | abs }}</b>
+    <span class="ch-h-to"><span class="ch-h-k">{{ 'Back from' if h.returned else 'To' }}</span> <b>{{ h.to }}</b></span>
+    <span class="ch-when">{{ h.at | delta(now) }}</span></div>
+  {% if h.by %}<div class="ch-h-ord ch-h-by">accepted by {{ h.by }}</div>{% endif %}
+  {% if h.order %}<div class="ch-h-ord">Orchard order #{{ h.order.id }} · {{ h.order.name }}{% if h.order.contract_to %} · for {{ h.order.contract_to }}{% endif %}</div>{% endif %}
+  <div class="ch-h-lines">{% for ln in h.lines %}<div class="ch-h-ln"><img src="/img/types/{{ ln.type_id }}/bpc?size=32" width="22" height="22" alt="" loading="lazy" decoding="async"><span class="ch-h-nm">{{ ln.name }}</span><b class="{{ 'ch-pos' if ln.delta > 0 else 'ch-neg' }}">{{ '+' if ln.delta > 0 else '−' }}{{ ln.delta | abs }}</b><span class="ch-h-st">{{ '{:,}'.format(ln.before) }} → {{ '{:,}'.format(ln.after) }}</span></div>{% endfor %}</div>
+  {% endfor %}
+  {% else %}
   <table class="ore-t" data-nosort>
     <thead><tr><th>Item</th><th class="num">Copies</th></tr></thead>
     <tbody>{% for n, q in c['items'] %}<tr><td>{{ n }}</td><td class="num">{{ q }}</td></tr>{% endfor %}</tbody>
   </table>
-  <div class="ore-foot"><span>Price {{ '{:,.0f}'.format(c.price) }} ISK</span><span>Issued {{ c.issued | delta(now) }}</span>{% if c.accepted %}<span>Finished {{ c.accepted | delta(now) }}</span>{% endif %}{% if c.title %}<span>“{{ c.title }}”</span>{% endif %}</div>
+  {% endif %}
+  <div class="ore-foot"><span>Contract {{ c.id }}</span><span>Price {{ '{:,.0f}'.format(c.price) }} ISK</span><span>Issued {{ c.issued | delta(now) }}</span>{% if c.accepted %}<span>Finished {{ c.accepted | delta(now) }}</span>{% endif %}{% if c.title %}<span>“{{ c.title }}”</span>{% endif %}</div>
   {% if admin is defined and not admin %}{% elif c.undone %}<form method="post" action="/cherry/contracts/{{ c.id }}/redo" class="dock-row"><input type="hidden" name="csrf" value="{{ csrf }}"><button class="ore-preset">Count it again</button><span class="small muted">Undone: its copies are back in the stock.</span></form>
   {% elif c.can_undo %}<form method="post" action="/cherry/contracts/{{ c.id }}/undo" class="dock-row"><input type="hidden" name="csrf" value="{{ csrf }}"><button class="ore-preset">Undo this deduction</button><span class="small muted">Puts its copies back into the stock.</span></form>{% endif %}
 </div>

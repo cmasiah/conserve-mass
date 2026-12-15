@@ -259,16 +259,14 @@
   </div>
   <div data-hist-part="contracts">
   {% if history %}
-  {#- One entry per contract: when, who it went to, how many copies, then each blueprint. -#}
-  <table class="ore-t ch-hist" data-nosort data-page-size="6">
+  {#- One line per contract: copies, who, when. Click it for every blueprint, the stock before
+      and after, and Undo. -#}
+  <table class="ore-t ch-hist" data-nosort data-page-size="12">
     <tbody>{% for h in history %}<tr class="is-link" data-contract="{{ h.contract }}"><td>
       <div class="ch-h-top"><b class="ch-h-n {{ 'ch-pos' if h.returned else 'ch-neg' }}">{{ '+' if h.returned else '−' }}{{ h.delta | abs }}</b>
         <span class="ch-h-to"><span class="ch-h-k">{{ 'Back from' if h.returned else 'To' }}</span> <b>{{ h.to }}</b></span>
         <span class="ch-when">{{ h.at | delta(now) }}</span></div>
-      {% if h.by %}<div class="ch-h-ord ch-h-by">accepted by {{ h.by }}</div>{% endif %}
-      {% if h.order %}<div class="ch-h-ord">Orchard order #{{ h.order.id }} · {{ h.order.name }}{% if h.order.contract_to %} · for {{ h.order.contract_to }}{% endif %}</div>{% endif %}
-      <div class="ch-h-lines">{% for ln in h.lines %}<div class="ch-h-ln"><img src="/img/types/{{ ln.type_id }}/bpc?size=32" width="22" height="22" alt="" loading="lazy" decoding="async"><span class="ch-h-nm">{{ ln.name }}</span><b class="{{ 'ch-pos' if ln.delta > 0 else 'ch-neg' }}">{{ '+' if ln.delta > 0 else '−' }}{{ ln.delta | abs }}</b><span class="ch-h-st">{{ '{:,}'.format(ln.before) }} → {{ '{:,}'.format(ln.after) }}</span></div>{% endfor %}</div>
-      <div class="ch-h-foot"><span class="ch-h-st">{{ 'returned' if h.returned else h.status }} · contract {{ h.contract }}</span>{% if ADMIN and not h.returned %}<form method="post" action="/cherry/contracts/{{ h.contract }}/undo" class="inline"><input type="hidden" name="csrf" value="{{ csrf }}"><button class="ore-preset small" data-tip="Put these copies back into the stock">Undo</button></form>{% endif %}</div>
+      <div class="ch-h-ord">{{ h.lines | length }} blueprint{{ 's' if h.lines | length != 1 }} · {{ 'returned' if h.returned else h.status }}{% if h.order %} · order #{{ h.order.id }}{% endif %}</div>
     </td></tr>{% endfor %}</tbody>
   </table>
   {% else %}<div class="ore-empty">No contract stock changes yet.</div>{% endif %}
