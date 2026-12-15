@@ -1,7 +1,7 @@
 """Jita 4-4 prices for valuing cargo (bulk jobs, collateral) and fuel.
 
-Source: Janice (janice.e-351.com) when an API key is saved (Setup > Discord), otherwise
-Fuzzwork's market aggregates (one request covers hundreds of item types, no key).
+Source: Fuzzwork's market aggregates (one request covers hundreds of item types, no key).
+Janice is not asked for these: its key is kept for appraisal links (janice_appraisal).
 "Jita buy" is the top 5% of buy orders by volume (what you'd get selling now, without one
 odd high order skewing it). If Fuzzwork can't be reached, CCP's universe-wide average
 price is used instead and marked as an estimate.
@@ -64,9 +64,7 @@ async def _fuzzwork(type_ids: list[int]) -> dict[int, tuple]:
     return out
 
 
-JANICE_URL = "https://janice.e-351.com/api/rest/v2/pricer"
 JANICE_KEY = "prices:janice_key"     # settings row; JANICE_API_KEY in .env works too
-JITA_MARKET = 2                      # Janice's market id for Jita 4-4
 
 
 def janice_key(db: Session | None = None) -> str:
@@ -88,37 +86,6 @@ def set_janice_key(db: Session, key: str) -> None:
             db.delete(row)
         return
     db.merge(Setting(key=JANICE_KEY, value=key))
-
-
-def parse_janice(data) -> dict[int, tuple[float | None, float | None]]:
-    """{type_id: (jita_buy, jita_sell)} from Janice's pricer answer (a list, one per item):
-    the top-5% averages when given, else the immediate prices."""
-    out = {}
-    for row in data if isinstance(data, list) else []:
-        tid = ((row or {}).get("itemType") or {}).get("eid")
-        if not tid:
-            continue
-        top, now = row.get("top5AveragePrices") or {}, row.get("immediatePrices") or {}
-        out[int(tid)] = (_num(top.get("buyPrice")) or _num(now.get("buyPrice")),
-                         _num(top.get("sellPrice")) or _num(now.get("sellPrice")))
-    return out
-
-
-async def _janice(type_ids: list[int], key: str) -> dict[int, tuple]:
-    out = {}
-    async with httpx.AsyncClient(timeout=30, headers={"User-Agent": "conserve-mass-ops", "X-ApiKey": key,
-                                                      "Content-Type": "text/plain", "Accept": "application/json"}) as c:
-        for i in range(0, len(type_ids), CHUNK):
-            from app.services import janice_usage
-            try:
-                r = await c.post(JANICE_URL, params={"market": JITA_MARKET}, content="\n".join(map(str, type_ids[i:i + CHUNK])))
-            except httpx.HTTPError:
-                janice_usage.note(None)
-                raise
-            janice_usage.note(r.status_code, getattr(r, "headers", None))
-            r.raise_for_status()
-            out.update(parse_janice(r.json()))
-    return out
 
 
 JANICE_LINK = re.compile(r"janice\.e-351\.com/a/([A-Za-z0-9]+)")
@@ -155,7 +122,7 @@ async def _esi_average() -> dict[int, tuple]:
 
 
 async def ensure(type_ids: set[int], force: bool = False) -> None:
-    """Refresh prices that are missing or older than an hour (all of them with force).
+    """Refresh Jita prices that are missing or older than an hour (all of them with force).
     Network first, then one short write (no transaction held across the awaits)."""
     with session_scope() as db:
         fresh = set() if force else set(db.scalars(select(MarketPrice.type_id).where(
@@ -163,18 +130,10 @@ async def ensure(type_ids: set[int], force: bool = False) -> None:
     need = sorted(set(type_ids) - fresh)
     if not need:
         return
-    source, got = "fuzzwork", {}
-    key = janice_key()
-    if key:
-        try:
-            got = await _janice(need, key)
-            source = "janice"
-        except Exception as e:  # noqa: BLE001 — Fuzzwork next
-            log.info("Janice prices unavailable (%s); using Fuzzwork", e)
-            got = {}
+    # Fuzzwork (free, no key), else CCP's averages. Janice is kept for appraisal links: these
+    # checks run about hourly and would spend the key's allowance on routine prices.
     try:
-        if not got:
-            source, got = "fuzzwork", await _fuzzwork(need)
+        source, got = "fuzzwork", await _fuzzwork(need)
     except Exception as e:  # noqa: BLE001 — fall back to CCP's averages
         log.info("Jita prices unavailable from Fuzzwork (%s); using ESI averages", e)
         source, got = "esi", {}

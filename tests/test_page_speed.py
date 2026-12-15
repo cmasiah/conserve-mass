@@ -128,3 +128,21 @@ def test_janice_counts_price_checks_and_appraisals_apart(db):
     db.commit()
     s = janice_usage.summary(db)
     assert (s["week"], s["week_prices"], s["week_appraisals"], s["today_appraisals"]) == (6, 5, 1, 1)
+
+
+def test_jita_prices_come_from_fuzzwork_even_with_a_janice_key(db, monkeypatch):
+    from app.models import MarketPrice
+    from app.services import janice_usage, prices
+    prices.set_janice_key(db, "saved-key")
+    db.commit()
+    asked = []
+
+    async def fuzz(ids):
+        asked.append(list(ids))
+        return {t: (1.0, 2.0) for t in ids}
+    monkeypatch.setattr(prices, "_fuzzwork", fuzz)
+    janice_usage._pending.clear()
+    asyncio.run(prices.ensure({34, 35}))
+    db.expire_all()
+    assert asked == [[34, 35]] and not janice_usage._pending          # no Janice call counted
+    assert db.get(MarketPrice, 34).source == "fuzzwork"
