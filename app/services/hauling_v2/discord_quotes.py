@@ -200,7 +200,8 @@ def answer(db: Session, *, discord_user_id: int, discord_name: str = "", is_owne
             return Answer(ERROR, "Collateral must be an ISK amount, like 1.5b or 250m.")
     stuck = jammed_end(db, pickup, destination)
     if stuck is not None:
-        return Answer(JAMMED, customers.reply(db, "jammed").replace("{system}", stuck[0]).replace("{why}", stuck[1]))
+        from app.services.hauling_v2 import bot_texts
+        return Answer(JAMMED, bot_texts.render(db, "jammed", {"system": stuck[0], "why": stuck[1]})[1])
     tier, discount = standing(db, db.get(HaulDiscordUser, discord_user_id))
     try:
         if kind == "bulk":

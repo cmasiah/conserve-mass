@@ -71,24 +71,25 @@ def queue_delivered(db: Session, ref: str, character_id: int | None, title: str,
 
 
 def courier_delivered(db: Session, c) -> int:
-    """A courier to the corp finished: tell whoever sent it."""
+    """A courier to the corp finished: tell whoever sent it (wording: Discord page → Messages)."""
+    from app.services.hauling_v2 import bot_texts
     from app.utils import fmt_isk, fmt_m3
     route = " → ".join(x for x in (getattr(c.start_location, "name", None), getattr(c.end_location, "name", None)) if x)
-    body = "\n".join(x for x in (f"**Route:** {route}" if route else "",
-                                 f"**Volume:** {fmt_m3(c.volume_m3)}" if c.volume_m3 else "",
-                                 f"**Collateral:** {fmt_isk(c.collateral_isk)} ISK" if c.collateral_isk else "",
-                                 "Your items are waiting at the destination.") if x)
-    return queue_delivered(db, f"courier:{c.contract_id}", c.issuer_id, "📦 Your courier was delivered", body)
+    title, body = bot_texts.render(db, "dm_courier", {
+        "customer": getattr(c, "from_name", "") or "", "route": route,
+        "volume": fmt_m3(c.volume_m3) if c.volume_m3 else "",
+        "collateral": f"{fmt_isk(c.collateral_isk)} ISK" if c.collateral_isk else ""})
+    return queue_delivered(db, f"courier:{c.contract_id}", c.issuer_id, title, body)
 
 
 def bulk_delivered(db: Session, job) -> int:
     """A bulk job closed out (every item back with them): tell whoever asked for it."""
+    from app.services.hauling_v2 import bot_texts
     from app.utils import fmt_m3
     m3 = sum(c.volume_m3 or 0 for c in job.contracts)
-    body = "\n".join(x for x in (f"**Job:** {job.code or '#' + str(job.id)}",
-                                 f"**Volume:** {fmt_m3(m3)}" if m3 else "",
-                                 "Everything has been contracted back to you and accepted.") if x)
-    return queue_delivered(db, f"bulk:{job.id}", job.issuer_id, "📦 Your bulk job was delivered", body)
+    title, body = bot_texts.render(db, "dm_bulk", {"customer": getattr(job, "requester", "") or "",
+                                                   "job": job.code or f"#{job.id}", "volume": fmt_m3(m3) if m3 else ""})
+    return queue_delivered(db, f"bulk:{job.id}", job.issuer_id, title, body)
 
 
 # ------------------------------------------------------------------ the switch
@@ -139,7 +140,8 @@ def _budget_left(now: float | None = None) -> int:
 
 
 def card(title: str, body: str) -> discord.Embed:
-    return discord.Embed(title=title, description=body + "\n\n-# Switch these off with /alerts.", color=0x22C55E)
+    from app.services.hauling_v2.bot_texts import DM_FOOTER
+    return discord.Embed(title=title, description=body + "\n\n" + DM_FOOTER, color=0x22C55E)
 
 
 async def send_pending(bot=None) -> int:

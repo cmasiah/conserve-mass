@@ -1,0 +1,51 @@
+{#- One of the bot's replies or private messages: built-in wording you can change, a few
+    variables of its own, and a preview with sample values. -#}
+<section class="ore-panel dc-edit" id="editor">
+  <form method="post" action="/discord/texts/{{ key }}" id="dc-form" data-unsaved data-preview="/discord/texts/{{ key }}/preview">
+    <input type="hidden" name="csrf" value="{{ csrf }}">
+    <div class="dc-title-row">
+      <div>
+        <span class="dc-kicker">{{ t.group }}</span>
+        <h2>{{ t.label }}</h2>
+        <span class="dc-help">{{ t.used }}{{ ' · a private message from the bot' if t.kind == 'dm' else ' · only they see it' }}</span>
+      </div>
+      <i class="hv-pill {{ 'dc-warn' if edited else 'dc-dim' }}">{{ 'Your wording' if edited else 'Built-in wording' }}</i>
+    </div>
+    {% if t.kind == 'dm' %}
+    <label class="ore-f ore-f-wide dc-title-in"><span>Title</span><input name="title" id="dc-title" value="{{ cur.title }}" maxlength="256" autocomplete="off"></label>
+    {% endif %}
+    <div class="dc-panes">
+      <div class="dc-pane">
+        <div class="dc-pane-h"><span>Write</span><span class="dc-count" id="dc-count" data-limit="{{ t.limit }}">{{ check.length }} / {{ '{:,}'.format(t.limit) }}</span></div>
+        <textarea name="body" id="dc-body" class="dc-body-s" spellcheck="true" rows="10" aria-label="Message text">{{ cur.body }}</textarea>
+        {% if t.vars %}
+        <div class="dc-chips"><span class="dc-chips-l">Variables</span>
+          {% for name, (help, sample) in t.vars.items() %}<button type="button" class="dc-var" data-insert="{{ '{' ~ name ~ '}' }}" {{ tc('{' ~ name ~ '}', [['Is', help, ''], ['Example', sample, '']]) }}>{{ '{' ~ name ~ '}' }}</button>{% endfor %}
+        </div>
+        {% if t.kind == 'dm' %}<div class="dc-help">A line whose variables are all empty is left out: no collateral, no Collateral line.</div>{% endif %}
+        {% endif %}
+        <ul class="dc-problems" id="dc-problems">{% for p in check.problems %}<li>{{ p }}</li>{% endfor %}</ul>
+      </div>
+      <div class="dc-pane">
+        <div class="dc-pane-h"><span>As Discord shows it</span><span class="dim">with example values</span></div>
+        {% if t.kind == 'dm' %}
+        <div class="dc-shot dc-card dc-card-ok">
+          <div class="dc-card-title" id="dc-title-out">{{ check.title }}</div>
+          <div class="dc-preview" id="dc-preview" data-channels='{}' data-roles='{}'></div>
+          <div class="dc-sub">{{ footer[3:] }}</div>
+        </div>
+        {% else %}
+        <div class="dc-shot dc-reply">
+          <div class="dc-preview" id="dc-preview" data-channels='{}' data-roles='{}'></div>
+          <div class="dc-sub">👁 Only you can see this · Dismiss message</div>
+        </div>
+        {% endif %}
+      </div>
+    </div>
+    <div class="hv-row dc-actions">
+      <button type="submit" name="action" value="save" class="ore-preset small hv-go">Save</button>
+      {% if edited %}<button type="submit" name="action" value="reset" class="ore-preset small" data-ask="Go back to the built-in wording for “{{ t.label }}”?">Back to built-in</button>{% endif %}
+      <span class="dim dc-when">The bot uses it from the next {{ 'message' if t.kind == 'dm' else 'reply' }}.</span>
+    </div>
+  </form>
+</section>

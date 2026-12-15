@@ -1,5 +1,8 @@
 // Discord page → Messages: a live preview of the message as Discord shows it (variables filled
 // in by the server, markdown drawn here), the character count, and click-to-insert variables.
+// One editor for all of them: channel messages, the bot's replies and DMs, announcements. The
+// form says where its preview comes from (data-preview); a title box (#dc-title) and the
+// announcement's style (card or plain) feed the preview too.
 (() => {
   const body = document.getElementById('dc-body');
   const out = document.getElementById('dc-preview');
@@ -69,21 +72,32 @@
     out.innerHTML = html.join('');
   };
 
+  const titleIn = document.getElementById('dc-title'), titleOut = document.getElementById('dc-title-out');
+  const card = out.closest('.dc-shot') || out;
   let timer = null, seq = 0;
   const refresh = () => {
     const mine = ++seq;
-    const data = new URLSearchParams({ csrf: form.querySelector('[name=csrf]').value, kind: form.querySelector('[name=kind]').value, body: body.value });
-    fetch('/discord/preview', { method: 'POST', credentials: 'same-origin', body: data })
+    const data = new URLSearchParams();
+    for (const [k, v] of new FormData(form)) if (typeof v === 'string' && k !== 'template_name') data.append(k, v);
+    fetch(form.dataset.preview || '/discord/preview', { method: 'POST', credentials: 'same-origin', body: data })
       .then(r => r.ok ? r.json() : null)
       .then(j => {
         if (!j || mine !== seq) return;
         draw(j.text);
-        if (count) { count.textContent = `${j.length.toLocaleString()} / ${limit.toLocaleString()}`; count.classList.toggle('over', j.length > limit); }
+        if (titleOut) { titleOut.textContent = j.title || ''; titleOut.hidden = !j.title; }
+        const style = form.querySelector('[name=style]:checked');
+        if (style) card.classList.toggle('dc-plainmsg', style.value === 'plain');
+        if (count && j.limit) count.dataset.limit = j.limit;
+        const lim = +(count && count.dataset.limit) || limit;
+        if (count) { count.textContent = `${j.length.toLocaleString()} / ${lim.toLocaleString()}`; count.classList.toggle('over', j.length > lim); }
         if (probs) probs.replaceChildren(...j.problems.map(p => { const li = document.createElement('li'); li.textContent = p; return li; }));
       })
       .catch(() => { /* offline: keep the last preview */ });
   };
-  body.addEventListener('input', () => { clearTimeout(timer); timer = setTimeout(refresh, 250); });
+  const later = () => { clearTimeout(timer); timer = setTimeout(refresh, 250); };
+  body.addEventListener('input', later);
+  if (titleIn) titleIn.addEventListener('input', later);
+  form.addEventListener('change', (e) => { if (e.target.name === 'style' || e.target.name === 'ping') refresh(); });
   refresh();
 
   // Click a variable: it goes where the cursor is, and the preview follows.

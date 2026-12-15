@@ -2,14 +2,14 @@
 .ore-hud .dc-msgs { display: grid; grid-template-columns: minmax(200px, 260px) minmax(0, 1fr); gap: 1rem; align-items: start; }
 @media (max-width: 860px) { .ore-hud .dc-msgs { grid-template-columns: 1fr; } }
 
-.ore-hud .dc-list nav { display: flex; flex-direction: column; gap: .35rem; margin-bottom: .8rem; }
-.ore-hud .dc-item { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: .15rem .5rem; padding: .5rem .6rem; border: 1px solid var(--line);
+.ore-hud .dc-list nav { display: flex; flex-direction: column; gap: .25rem; margin-bottom: .8rem; }
+.ore-hud .dc-item { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: .5rem; padding: .32rem .6rem; border: 1px solid var(--line);
   border-radius: 2px; color: var(--bone); text-decoration: none; }
 .ore-hud .dc-item:hover { border-color: var(--steel); }
 .ore-hud .dc-item.on { border-color: var(--amber); background: rgba(245, 158, 11, .06); }
-.ore-hud .dc-item b { grid-column: 1 / -1; font-weight: 600; line-height: 1.25; }
+.ore-hud .dc-item b { grid-column: 1; font-weight: 600; line-height: 1.25; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .ore-hud .dc-item .dc-meta { grid-column: 1; color: var(--steel); font-size: .76rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.ore-hud .dc-item .hv-pill { grid-column: 2; grid-row: 2; align-self: center; }
+.ore-hud .dc-item .hv-pill { grid-column: 2; }
 .ore-hud .hv-pill.dc-ok { color: var(--green); border-color: rgba(16, 185, 129, .5); }
 .ore-hud .hv-pill.dc-warn { color: var(--amber); border-color: rgba(245, 158, 11, .5); }
 .ore-hud .hv-pill.dc-bad { color: var(--red); border-color: rgba(239, 68, 68, .5); }
@@ -22,7 +22,8 @@
 @media (max-width: 1100px) { .ore-hud .dc-panes { grid-template-columns: 1fr; } }
 .ore-hud .dc-pane { min-width: 0; display: flex; flex-direction: column; }
 .ore-hud .dc-pane > #dc-body { flex: 1; }
-.ore-hud .dc-pane-h { display: flex; justify-content: space-between; gap: .5rem; margin-bottom: .3rem; color: var(--steel);
+/* Both pane headers are one height, so the editor and the preview start on the same line. */
+.ore-hud .dc-pane-h { display: flex; justify-content: space-between; align-items: center; height: 2rem; gap: .5rem; margin-bottom: .3rem; color: var(--steel);
   font-size: .72rem; letter-spacing: .08em; text-transform: uppercase; }
 .ore-hud .dc-count.over { color: var(--red); }
 .ore-hud #dc-body { width: 100%; box-sizing: border-box; min-height: 26rem; resize: vertical; padding: .7rem; background: #0c0e11;
@@ -64,7 +65,7 @@
   overflow-y: auto; border-radius: 0; border-left: 1px solid var(--amber); box-shadow: -18px 0 40px rgba(0, 0, 0, .55); }
 .ore-hud .dc-vars[hidden] { display: none; }
 .ore-hud .dc-vars h2 { display: flex; align-items: center; justify-content: space-between; }
-.ore-hud .dc-pane-h .dc-vars-open { margin-left: auto; margin-right: .6rem; }
+.ore-hud .dc-pane-h .dc-vars-open { margin: 0 .6rem 0 auto; }
 .ore-hud .dc-head .ore-f-wide { min-width: 16rem; }
 .ore-hud .dc-vars h3 { margin: .8rem 0 .3rem; color: var(--steel); font-size: .72rem; letter-spacing: .1em; text-transform: uppercase; }
 .ore-hud .dc-how { padding: .55rem .7rem; border: 1px solid var(--line); border-left: 3px solid var(--amber); font-size: .84rem; line-height: 1.45; }
@@ -96,3 +97,110 @@
 .ore-hud .dc-list nav > .dc-chan:first-child { margin-top: .2rem; }
 .ore-hud .dc-chan-why { flex-basis: 100%; color: var(--red, #ef4444); font-weight: 500; text-transform: none; letter-spacing: 0; }
 .ore-hud .dc-chan-bad > span { color: var(--red, #ef4444); }
+.ore-hud .dc-pane-h > span { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; }
+.ore-hud .dc-pane-h > span.dim { text-transform: none; letter-spacing: 0; font-size: .76rem; }
+
+/* ================================================================ Messages: the command centre */
+
+/* The command bar: six tiles in a row; red when something needs you. */
+.ore-hud .dc-cmd { display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); gap: .6rem; margin: 0 0 1rem; }
+@media (max-width: 1280px) { .ore-hud .dc-cmd { grid-template-columns: repeat(3, minmax(0, 1fr)); } }
+.ore-hud .dc-tile { display: flex; flex-direction: column; justify-content: space-between; gap: .3rem; min-width: 0; margin: 0;
+  padding: .6rem .75rem; background: var(--panel); border: 1px solid var(--line); border-top: 2px solid var(--line); border-radius: 2px;
+  color: var(--bone); text-decoration: none; }
+.ore-hud a.dc-tile:hover { border-color: var(--steel); }
+.ore-hud .dc-tile-ok { border-top-color: var(--green); }
+.ore-hud .dc-tile-warn { border-top-color: var(--amber); }
+.ore-hud .dc-tile-bad { border-top-color: var(--red); }
+.ore-hud .dc-tile-bad .dc-tile-v { color: var(--red); }
+.ore-hud .dc-tile-l { color: var(--steel); font-size: .68rem; letter-spacing: .12em; text-transform: uppercase; }
+.ore-hud .dc-tile-v { font-size: 1.15rem; font-weight: 700; line-height: 1.2; white-space: nowrap; }
+.ore-hud .dc-tile-v small { color: var(--steel); font-size: .78rem; font-weight: 500; }
+.ore-hud .dc-tile-m { color: var(--steel); font-size: .74rem; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; text-decoration: none; }
+.ore-hud a.dc-tile-m:hover { color: var(--amber); }
+.ore-hud .dc-tile-act { justify-content: space-between; }
+.ore-hud .dc-tile-act .ore-preset { align-self: flex-start; }
+/* Orders: three buttons, the live one lit in its own colour */
+.ore-hud .dc-orders-open { border-top-color: var(--green); }
+.ore-hud .dc-orders-slow { border-top-color: var(--amber); }
+.ore-hud .dc-orders-paused { border-top-color: var(--red); }
+.ore-hud .dc-seg { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); }
+.ore-hud .dc-seg-b { padding: .2rem .1rem; margin-left: -1px; background: var(--panel); border: 1px solid var(--line); border-radius: 0; color: var(--steel);
+  font: inherit; font-size: .7rem; letter-spacing: .04em; text-transform: uppercase; cursor: pointer; }
+.ore-hud .dc-seg-b:first-child { margin-left: 0; }
+.ore-hud .dc-seg-b:hover { color: var(--bone); }
+.ore-hud .dc-seg-b.on { position: relative; z-index: 1; }
+.ore-hud .dc-seg-b.dc-open { color: var(--green); border-color: var(--green); background: rgba(16, 185, 129, .08); }
+.ore-hud .dc-seg-b.dc-slow { color: var(--amber); border-color: var(--amber); background: rgba(245, 158, 11, .08); }
+.ore-hud .dc-seg-b.dc-paused { color: var(--red); border-color: var(--red); background: rgba(239, 68, 68, .1); }
+
+/* The rail's sections */
+.ore-hud .dc-sec { display: flex; align-items: center; justify-content: space-between; margin: 1rem 0 .35rem; padding-bottom: .3rem;
+  border-bottom: 1px solid var(--line); color: var(--amber); font-size: .74rem; font-weight: 700; letter-spacing: .12em; text-transform: uppercase; }
+.ore-hud .dc-list nav > .dc-sec:first-child { margin-top: 0; }
+.ore-hud .dc-sec + .dc-chan { margin-top: .3rem; }
+.ore-hud .dc-add { margin: .25rem 0 0; }
+.ore-hud .dc-new { width: 100%; background: none; cursor: pointer; text-align: left; font: inherit; border-style: dashed; }
+.ore-hud .dc-new b { color: var(--steel); font-weight: 600; }
+.ore-hud .dc-new:hover b { color: var(--amber); }
+
+/* Editor heading for replies, DMs and announcements */
+.ore-hud .dc-title-row { display: flex; align-items: flex-start; justify-content: space-between; gap: 1rem; margin-bottom: .7rem; }
+.ore-hud .dc-title-row h2 { margin: .1rem 0 .2rem; }
+.ore-hud .dc-kicker { color: var(--steel); font-size: .68rem; letter-spacing: .12em; text-transform: uppercase; }
+.ore-hud .dc-help { color: var(--steel); font-size: .82rem; }
+.ore-hud .dc-help a { color: var(--amber); }
+.ore-hud .dc-opt { font-style: normal; color: var(--steel); font-size: .62rem; letter-spacing: .08em; margin-left: .3rem; }
+.ore-hud .dc-bad-t { color: var(--red); }
+.ore-hud .dc-title-in { margin-bottom: .5rem; }
+.ore-hud .dc-title-in input { width: 100%; }
+.ore-hud #dc-body.dc-body-s { min-height: 12rem; }
+.ore-hud .dc-chips { display: flex; flex-wrap: wrap; align-items: center; gap: .35rem; margin-top: .5rem; }
+.ore-hud .dc-chips-l { color: var(--steel); font-size: .68rem; letter-spacing: .1em; text-transform: uppercase; margin-right: .2rem; }
+
+/* Previews that aren't a whole channel message: a DM card, an announcement card, a reply */
+.ore-hud .dc-shot { box-sizing: border-box; padding: .8rem 1rem; background: #313338; border-radius: 4px; color: #dbdee1;
+  font: 15px/1.375 "gg sans", "Noto Sans", "Helvetica Neue", Arial, sans-serif; }
+.ore-hud .dc-shot .dc-preview { min-height: 0; padding: 0; background: none; border-radius: 0; }
+.ore-hud .dc-shot.dc-card { background: #2b2d31; border-left: 4px solid var(--green); }
+.ore-hud .dc-shot.dc-card-amber { border-left-color: #f59e0b; }
+.ore-hud .dc-shot.dc-plainmsg { background: #313338; border-left: 0; }
+.ore-hud .dc-shot.dc-plainmsg .dc-card-author { display: none; }
+.ore-hud .dc-shot.dc-plainmsg .dc-card-title { font-size: 1.25rem; }
+.ore-hud .dc-card-author { margin-bottom: .3rem; color: #f2f3f5; font-size: .85rem; font-weight: 600; }
+.ore-hud .dc-card-title { margin-bottom: .35rem; color: #f2f3f5; font-size: 1rem; font-weight: 700; }
+.ore-hud .dc-card-title[hidden] { display: none; }
+.ore-hud .dc-shot > .dc-sub { margin-top: .6rem; font-size: .8rem; color: #949ba4; }
+.ore-hud .dc-shot.dc-reply { border-left: 0; }
+
+/* Service status, in its editor */
+.ore-hud .dc-orders { margin: 0 0 .9rem; padding: .7rem .8rem; border: 1px solid var(--line); border-left: 3px solid var(--amber); }
+.ore-hud .dc-orders-row { display: flex; flex-wrap: wrap; align-items: flex-end; gap: .7rem; }
+.ore-hud .dc-orders-row .ore-f-wide { flex: 1 1 16rem; }
+.ore-hud .dc-orders .dc-help { margin-top: .45rem; }
+
+/* Announcements */
+.ore-hud .dc-ann-opts { display: flex; flex-wrap: wrap; align-items: flex-end; gap: .8rem; margin-bottom: .6rem; }
+.ore-hud .dc-ann-opts .ore-f-wide { flex: 1 1 18rem; }
+.ore-hud .dc-ann-opts .ore-f-wide input { width: 100%; }
+.ore-hud .dc-sent { margin-top: 1.2rem; padding-top: .8rem; border-top: 1px solid var(--line); }
+.ore-hud .dc-sent-act { display: flex; gap: .35rem; justify-content: flex-end; flex-wrap: wrap; }
+.ore-hud .dc-sent-act form { margin: 0; }
+
+/* Bot settings, at the foot */
+.ore-hud .dc-settings { margin-top: 1rem; }
+.ore-hud .dc-set-grid { display: grid; grid-template-columns: 2fr 1fr 1.3fr; gap: 1.4rem; }
+@media (max-width: 1100px) { .ore-hud .dc-set-grid { grid-template-columns: 1fr; } }
+.ore-hud .dc-set-col h3 { margin: 0 0 .5rem; color: var(--steel); font-size: .72rem; letter-spacing: .12em; text-transform: uppercase; }
+.ore-hud .dc-set-col h3 .dim { text-transform: none; letter-spacing: 0; }
+.ore-hud .dc-checklist { margin: 0; padding: 0; list-style: none; columns: 3 11rem; column-gap: 1.2rem; font-size: .84rem; }
+.ore-hud .dc-checklist li { display: flex; align-items: center; gap: .45rem; padding: .16rem 0; break-inside: avoid; }
+.ore-hud .dc-checklist i { font-style: normal; width: 1rem; text-align: center; font-weight: 700; }
+.ore-hud .dc-checklist .ok i { color: var(--green); }
+.ore-hud .dc-checklist .bad { color: var(--red); }
+.ore-hud .dc-kv { display: grid; grid-template-columns: auto 1fr; gap: .25rem .9rem; margin: 0; font-size: .84rem; }
+.ore-hud .dc-kv dt { color: var(--steel); }
+.ore-hud .dc-kv dd { margin: 0; }
+.ore-hud .dc-janice { display: flex; gap: .4rem; margin-bottom: .6rem; }
+.ore-hud .dc-janice input { flex: 1; min-width: 0; padding: .35rem .5rem; background: #0c0e11; color: var(--bone); border: 1px solid var(--line); border-radius: 2px; }
+.ore-hud .dc-orders-seg .hv-seg-b { display: inline-flex; align-items: center; padding: .55rem .85rem; }

@@ -1,0 +1,144 @@
+"""Discord → Messages, the bot's command centre: replies and private messages written on the
+page (with their own variables), announcements the bot posts as itself, and the bar of status
+across the top."""
+import asyncio
+from types import SimpleNamespace
+
+import pytest
+
+from app.services.hauling_v2 import bot_texts
+from tests.test_assets import client  # noqa: F401
+from tests.test_discord_page import world  # noqa: F401
+from tests.test_hauling_v2_center import center  # noqa: F401
+
+T = {"csrf": "t"}
+
+
+def test_a_line_whose_variables_are_all_empty_is_left_out():
+    text, unknown = bot_texts.fill("**Route:** {route}\n**Collateral:** {collateral}\nDone.", {"route": "A → B", "collateral": ""})
+    assert text == "**Route:** A → B\nDone." and unknown == []
+    one, _ = bot_texts.fill("Not now. {note} {back_on}", {"note": "", "back_on": "Back 3 January."})
+    assert one == "Not now. Back 3 January."                      # a one-line reply keeps its words, tidied
+    _, unknown = bot_texts.fill("Hi {nope} {{literal}}", {})
+    assert unknown == ["nope"]
+
+
+def test_the_delivery_dm_uses_your_wording(db, monkeypatch):
+    from app.services.hauling_v2 import customer_alerts
+    bot_texts.save(db, "dm_courier", "Delivered {volume} for {customer}.\n**Collateral:** {collateral}", "✅ Done")
+    db.commit()
+    queued = []
+    monkeypatch.setattr(customer_alerts, "queue_delivered", lambda d, ref, cid, title, body: queued.append((title, body)) or 1)
+    c = SimpleNamespace(contract_id=1, issuer_id=5, from_name="Gotime Industries", volume_m3=250000, collateral_isk=0,
+                        start_location=SimpleNamespace(name="A"), end_location=SimpleNamespace(name="B"))
+    customer_alerts.courier_delivered(db, c)
+    assert queued == [("✅ Done", "Delivered 250,000 m³ for Gotime Industries.")]
+
+
+def test_replies_saved_the_old_way_still_count_until_saved_here(db):
+    from app.services import jump
+    from app.services.hauling_v2 import customers
+    jump._set_json(db, customers.REPLIES_KEY, {"unlinked": "Old wording."})
+    jump._set_json(db, customers.BLOCK_MESSAGE_KEY, "Old block.")
+    db.commit()
+    assert customers.reply(db, "unlinked") == "Old wording." and customers.default_block_message(db) == "Old block."
+    assert bot_texts.is_edited(db, "unlinked")
+    bot_texts.save(db, "unlinked", bot_texts.TEXTS["unlinked"].body)          # the built-in again: the edit goes
+    db.commit()
+    assert customers.reply(db, "unlinked") == bot_texts.TEXTS["unlinked"].body and not bot_texts.is_edited(db, "unlinked")
+    assert "unlinked" not in (customers._json(db, customers.REPLIES_KEY, {}) or {})
+
+
+def test_paused_orders_answer_with_the_not_taking_orders_text(db):
+    from app.services.hauling_v2 import status_board
+    status_board.set_orders(db, "paused", "Holiday.", "2026-12-28")
+    bot_texts.save(db, "orders_paused", "Closed. {note} {back_on}")
+    db.commit()
+    assert status_board.paused_reply(db) == "Closed. Holiday. Back 28 December."
+
+
+@pytest.mark.parametrize("sel", ["announce", "status", "text:dm_courier", "text:orders_paused", "text:blocked", "post:1", "nonsense"])
+def test_every_view_of_messages_renders(client, world, sel):  # noqa: F811
+    page = client.get(f"/discord?sel={sel}").text
+    assert 'class="dc-cmd"' in page and 'id="settings"' in page and "Direct messages" in page and "Bot replies" in page
+    assert "<p>" not in page and "<p " not in page
+
+
+def test_saving_a_reply_on_the_page_and_going_back_to_built_in(client, world):  # noqa: F811
+    db = world[0]
+    r = client.post("/discord/texts/jammed", data={**T, "body": "No cyno in {system}: {why}."}, follow_redirects=False)
+    assert r.headers["location"] == "/discord?sel=text:jammed"
+    db.expire_all()
+    assert bot_texts.render(db, "jammed", {"system": "Y-2ANO", "why": "incursion"})[1] == "No cyno in Y-2ANO: incursion."
+    page = client.get("/discord?sel=text:jammed").text
+    assert ">Edited</i>" in page and "Back to built-in" in page
+    bad = client.post("/discord/texts/jammed", data={**T, "body": "Hi {route}"}).text
+    assert "Not a variable here: {route}" in bad
+    client.post("/discord/texts/jammed", data={**T, "action": "reset"})
+    db.expire_all()
+    assert not bot_texts.is_edited(db, "jammed")
+    assert client.post("/discord/texts/jammed", data={"body": "x"}).status_code in (400, 403)
+
+
+class _Msg:
+    def __init__(self, mid):
+        self.id = mid
+
+
+class _Channel:
+    def __init__(self, log):
+        self.log = log
+
+    async def send(self, **kw):
+        self.log.append(("send", kw))
+        return _Msg(777)
+
+    def get_partial_message(self, mid):
+        log = self.log
+
+        class P:
+            async def edit(self, **kw):
+                log.append(("edit", mid, kw))
+        return P()
+
+
+def test_an_announcement_is_posted_as_the_bot_kept_and_can_be_edited_or_taken_down(db, monkeypatch):
+    from app.services import discord_posts as dp
+    from app.services.hauling_v2 import announce
+    monkeypatch.setattr(announce, "get_settings", lambda: SimpleNamespace(discord_announcements_channel_id=42, discord_guild_id=9,
+                                                                          discord_alerts_role_id=55))
+    log, deleted = [], []
+    bot = SimpleNamespace(is_ready=lambda: True, get_partial_messageable=lambda cid: _Channel(log))
+
+    async def fake_delete(_bot, ch, mid):
+        deleted.append((ch, mid))
+    monkeypatch.setattr(dp, "_delete", fake_delete)
+    ok, said = asyncio.run(announce.send("Holiday", "Orders pause **soon**.", "alerts", "card", bot=bot))
+    assert ok and said == "Announced"
+    kind, kw = log[0]
+    assert kind == "send" and kw["content"] == "<@&55>" and kw["embeds"][0].title == "Holiday"
+    assert kw["embeds"][0].description == "Orders pause **soon**." and kw["allowed_mentions"].roles
+    db.expire_all()
+    sent = announce.history(db)[0]
+    assert sent["message_id"] == 777 and sent["url"] == "https://discord.com/channels/9/42/777"
+    assert announce.draft(db)["body"] == ""                                   # sent: the draft is cleared
+    ok, said = asyncio.run(announce.send("Holiday", "Changed.", "none", "plain", edit_id=sent["id"], bot=bot))
+    assert ok and said == "Updated in Discord" and log[-1][0] == "edit" and log[-1][2]["content"] == "## Holiday\nChanged."
+    ok, said = asyncio.run(announce.remove(sent["id"], bot=bot))
+    db.expire_all()
+    assert ok and deleted == [(42, 777)] and announce.history(db)[0]["removed"] and announce.history(db)[0]["message_id"] is None
+
+
+def test_an_announcement_with_nowhere_to_go_is_kept_as_a_draft(db, monkeypatch):
+    from app.services.hauling_v2 import announce
+    monkeypatch.setattr(announce, "get_settings", lambda: SimpleNamespace(discord_announcements_channel_id=None, discord_guild_id=9,
+                                                                          discord_alerts_role_id=None))
+    ok, said = asyncio.run(announce.send("", "Hello all", "none", "card", bot=SimpleNamespace(is_ready=lambda: True)))
+    db.expire_all()
+    assert not ok and "DISCORD_ANNOUNCEMENTS_CHANNEL_ID" in said and announce.draft(db)["body"] == "Hello all"
+
+
+def test_the_bot_tab_is_gone_and_its_settings_are_on_messages(client, world):  # noqa: F811
+    page = client.get("/discord").text
+    assert ">Bot</a>" not in page and "From .env" in page and 'action="/hauling-v2/setup/janice"' in page
+    assert 'name="keep" value="1"' in page                                    # the command bar's orders switch

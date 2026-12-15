@@ -283,8 +283,7 @@ def lists(db: Session) -> dict:
             "orders": __import__("app.services.hauling_v2.status_board", fromlist=["orders"]).orders(db),
             "alt_requests": __import__("app.services.hauling_v2.alt_links", fromlist=["pending"]).pending(db),
             "cherry": ", ".join(customers._json(db, customers.CHERRY_KEY, None) or customers.DEFAULT_CHERRY),
-            "block_message": customers.default_block_message(db),
-            "replies": [(k, label, customers.reply(db, k), customers.DEFAULT_REPLIES[k]) for k, label in customers.REPLY_LABELS]}
+            "block_message": customers.default_block_message(db)}
 
 
 def save_served(db: Session, form) -> None:
@@ -295,8 +294,3 @@ def save_served(db: Session, form) -> None:
     jump._set_json(db, customers.CHERRY_KEY, cherry or customers.DEFAULT_CHERRY)
 
 
-def save_replies(db: Session, form) -> None:
-    """What the bot says instead of a quote. A blank field goes back to the built-in wording."""
-    saved = {k: str(form.get(k, "")).strip()[:300] for k, _label in customers.REPLY_LABELS}
-    jump._set_json(db, customers.REPLIES_KEY, {k: v for k, v in saved.items() if v and v != customers.DEFAULT_REPLIES[k]})
-    jump._set_json(db, customers.BLOCK_MESSAGE_KEY, str(form.get("block_message", "")).strip()[:300])

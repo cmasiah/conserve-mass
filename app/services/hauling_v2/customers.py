@@ -166,12 +166,14 @@ class Profile:
 
 
 def reply(db: Session, which: str) -> str:
-    """The bot's wording for one kind of no (set on Setup, else the built-in one)."""
-    return str((_json(db, REPLIES_KEY, {}) or {}).get(which) or DEFAULT_REPLIES[which])
+    """The bot's wording for one kind of no (edited on the Discord page, else the built-in)."""
+    from app.services.hauling_v2 import bot_texts
+    return bot_texts.render(db, which, {})[1]
 
 
 def default_block_message(db: Session) -> str:
-    return str(_json(db, BLOCK_MESSAGE_KEY, None) or DEFAULT_BLOCK_MESSAGE)
+    from app.services.hauling_v2 import bot_texts
+    return bot_texts.render(db, "blocked", {})[1]
 
 
 def profile_of(db: Session, c: Contract, legacy_allowed: set[str] | None = None) -> Profile:

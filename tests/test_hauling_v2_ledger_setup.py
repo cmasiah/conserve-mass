@@ -135,7 +135,7 @@ def test_a_customer_is_built_by_linking_names_and_its_settings_reach_every_membe
     from app.models import Contract
     page = _pages(client)
     assert "Hauling Setup" in page and '<option value="Cold Caller">' in page and '<option value="Cold Caller Corp">' in page
-    for section in ("customers", "accounts", "fleet", "pricing", "competitor", "served", "lists", "replies"):
+    for section in ("customers", "accounts", "fleet", "pricing", "competitor", "served", "lists", "settings"):
         assert f'id="{section}"' in page
     client.post("/hauling-v2/setup/group", data={**T, "name": "cold caller"})
     db.expire_all()
@@ -241,21 +241,21 @@ def test_map_lists_take_one_system_at_a_time_and_bot_replies_are_set_on_setup(cl
     assert customers.our_alliances(db) == {99000001, 99000002} and customers.is_cherry(db, None, "pit crew")
     # what the bot says instead of a quote
     assert dq.may_ask(db, 555, is_owner=False, public=True, link_ready=True).text == customers.DEFAULT_REPLIES["unlinked"]
-    page = client.post("/hauling-v2/setup/replies", data={**T, "unlinked": "Run /link first.", "outside": "", "closed": "Closed.",
-                                                          "block_message": "No quotes here."}).text
+    for key, text in (("unlinked", "Run /link first."), ("closed", "Closed."), ("blocked", "No quotes here.")):
+        client.post(f"/discord/texts/{key}", data={**T, "body": text})     # written on Discord → Messages now
     db.expire_all()
     assert dq.may_ask(db, 555, is_owner=False, public=True, link_ready=True).text == "Run /link first."
     assert dq.may_ask(db, 555, is_owner=False, public=False, link_ready=True).text == "Closed."
     assert customers.reply(db, "outside") == customers.DEFAULT_REPLIES["outside"]
-    assert '<details class="ore-drawer hv-fold" id="replies">' in page
-    assert customers.default_block_message(db) == "No quotes here." and 'value="Run /link first."' in page
+    assert customers.default_block_message(db) == "No quotes here."
+    assert 'value="Run /link first."' not in client.get("/discord/customers").text           # no second place to write them
 
 
 def test_every_setup_action_needs_the_csrf_token(client, center):  # noqa: F811
     for path, data in (("/setup/group", {"name": "x"}), ("/setup/group/1", {}), ("/setup/group/1/link", {"name": "x"}),
                        ("/setup/unlink", {"kind": "character", "entity_id": 1}), ("/setup/discord", {"discord_user_id": "1"}),
                        ("/setup/pricing", {}), ("/setup/competitor", {}), ("/setup/competitor/1/delete", {}), ("/setup/system", {}),
-                       ("/setup/served", {}), ("/setup/replies", {})):
+                       ("/setup/served", {})):
         assert client.post(f"/hauling-v2{path}", data=data, follow_redirects=False).status_code == 403, path
 
 
@@ -369,13 +369,17 @@ def test_orders_are_opened_slowed_or_paused_on_setup(client, center):  # noqa: F
     db, _job = center
     from app.services.hauling_v2 import status_board
     page = _pages(client)
-    assert 'action="/hauling-v2/setup/orders"' in page and '<option value="open" selected>' in page
+    assert 'action="/hauling-v2/setup/orders"' in page and 'name="state" value="open" checked' in page
     assert client.post("/hauling-v2/setup/orders", data={"state": "paused"}).status_code in (400, 403)
     client.post("/hauling-v2/setup/orders", data={**T, "state": "paused", "note": "On holiday.", "back": "2026-12-28"})
     db.expire_all()
     assert status_board.orders(db) == {"state": "paused", "note": "On holiday.", "back": "2026-12-28"}
     page = _pages(client)
-    assert '<option value="paused" selected>' in page and 'value="On holiday."' in page and 'value="2026-12-28"' in page
+    assert 'name="state" value="paused" checked' in page and 'value="On holiday."' in page and 'value="2026-12-28"' in page
+    # the command bar's quick switch changes the state and keeps the note and date
+    client.post("/hauling-v2/setup/orders", data={**T, "state": "open", "keep": "1", "return_to": "/discord?sel=announce"})
+    db.expire_all()
+    assert status_board.orders(db) == {"state": "open", "note": "On holiday.", "back": "2026-12-28"}
 
 
 def test_the_discord_tab_holds_status_janice_and_quote_blocks_and_counts_janice_calls(client, center, monkeypatch):  # noqa: F811
@@ -388,10 +392,10 @@ def test_the_discord_tab_holds_status_janice_and_quote_blocks_and_counts_janice_
     monkeypatch.setattr(janice_usage, "_limit", {})
     setup = client.get("/hauling-v2/setup").text
     assert 'data-tab="discord"' not in setup and 'data-tab="customers"' not in setup        # both moved to the Discord page
-    page = client.get("/discord/bot").text + client.get("/discord/customers").text
+    page = client.get("/discord?sel=status").text + client.get("/discord/customers").text
     assert [h in page for h in ('id="status"', 'id="janice"', 'id="accounts"', 'id="customers"')] == [True] * 4
-    assert "NO KEY" in page and "0 CALLS TODAY" in page and 'action="/hauling-v2/setup/janice"' in page
-    assert 'id="bot"' in page and "DMS / HOUR" in page and "STATUS CHANNEL NOT SET" in page       # the bot's own settings and limits
+    assert "No key" in page and "<dd>0 calls</dd>" in page and 'action="/hauling-v2/setup/janice"' in page
+    assert 'id="settings"' in page and "an hour</dd>" in page and '<li class="bad"><i aria-hidden="true">✕</i>Status Channel</li>' in page
     assert "DMs/h" not in client.get("/system").text
     assert "janice-key" not in client.get("/system").text                                    # gone from System
     client.post("/hauling-v2/setup/janice", data={**T, "key": "secret-key-9876"})
@@ -414,8 +418,8 @@ def test_the_discord_tab_holds_status_janice_and_quote_blocks_and_counts_janice_
         except janice.JaniceError:
             pass
     page = _pages(client)
-    assert "KEY SAVED" in page and "saved · ends 9876" in page and "secret-key" not in page
-    assert "3 / 5,000 CALLS TODAY" in page and "4,990 LEFT" in page and "1 FAILED" in page and "1 OVER LIMIT" in page
+    assert "Key saved" in page and "saved · ends 9876" in page and "secret-key" not in page
+    assert "<dd>3 of 5,000 calls</dd>" in page and "4,990 calls" in page and "1 today" in page and "Over limit" in page
     janice_usage.flush(db)                                                                   # what the scheduler does every 5 minutes
     db.commit()
     assert not janice_usage._pending and janice_usage.summary(db)["week"] == 3 and janice_usage.summary(db)["limit"] == 5000
@@ -434,8 +438,8 @@ def test_expanders_show_a_chevron_and_the_sidebar_says_services(client, center):
 
 
 def _pages(client) -> str:
-    """Setup, plus the Discord page's Customers and Bot tabs, where customers and Discord moved."""
-    return "".join(client.get(u).text for u in ("/hauling-v2/setup", "/discord/customers", "/discord/bot"))
+    """Setup, plus the Discord page's Customers tab and Messages (with Service status), where customers and Discord moved."""
+    return "".join(client.get(u).text for u in ("/hauling-v2/setup", "/discord/customers", "/discord?sel=status"))
 
 
 def test_real_quotes_are_shown_beside_the_model_with_how_many_match(client, center):  # noqa: F811

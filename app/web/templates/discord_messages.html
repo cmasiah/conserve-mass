@@ -1,37 +1,54 @@
 {% extends "discord_base.html" %}
 {% from "partials/tipcard.html" import tc %}
-{% block dc_sub %}Messages · what the bot keeps in your channels{% endblock %}
+{% block dc_sub %}Messages · everything the bot says, in one place{% endblock %}
 {% block dc_body %}
 {% macro chan(cid) %}{% if cid %}#{{ channel_names.get(cid, cid) }}{% else %}no channel{% endif %}{% endmacro %}
+{% include "partials/dc_command.html" %}
 <div class="dc-msgs">
+  {#- The rail: every kind of thing the bot says, in the order you'd reach for it. -#}
   <aside class="ore-panel dc-list" aria-label="Messages">
-    <h2>Messages<span class="ore-tag">{{ posts | length }}</span></h2>
     <nav>
-    {#- Grouped as Discord lays it out: each channel (with whether the bot can post there), then
-        its messages top to bottom. -#}
-    {% for g in groups %}
-      <div class="dc-chan{{ ' dc-chan-' ~ g.check.state if g.check }}" {{ tc('#' ~ g.name if g.name else 'No channel yet', ([['Bot can post', 'yes' if g.check.state == 'ok' else ('no' if g.check.state == 'bad' else 'not checked'), ''], ['Messages', g.posts | length, '']] if g.check else [['Messages', g.posts | length, '']]), g.check.text if g.check else 'Pick a channel for these') }}>
-        {% if g.check %}<i class="dc-dot dc-{{ g.check.state }}" aria-label="{{ g.check.text }}"></i>{% endif %}
-        <span>{{ '#' ~ g.name if g.name else 'No channel' }}</span>
-        {% if g.check and g.check.state == 'bad' %}<b class="dc-chan-why">{{ g.check.text }}</b>{% endif %}
-      </div>
-      {% for p in g.posts %}{% set st = state_of(p) %}
-      <a class="dc-item{{ ' on' if picked and p.id == picked.id }}" href="/discord?id={{ p.id }}" {{ tc(p.name, [['Channel', chan(channel_of(p)) | trim, ''], ['State', st[0], ''], ['Last posted', p.posted_at.strftime('%Y-%m-%d %H:%M') if p.posted_at else 'never', ''], ['Length', '{:,}'.format(p.body | length) ~ ' characters', '']], p.error or '') }}>
-        <b>{{ p.name }}</b>
-        <i class="hv-pill dc-{{ st[1] }}">{{ st[0] }}</i>
-      </a>
+      <div class="dc-sec"><span>Announcements</span><span class="ore-tag">{{ announced | length }}</span></div>
+      <a class="dc-item{{ ' on' if what == 'announce' }}" href="/discord?sel=announce" {{ tc('Announcements', [['Sent', announced | length, 'the last 25 are kept'], ['Last', (announced[0].at[:16] | replace('T', ' ')) if announced else '—', '']], 'You write it; the bot posts it in the announcements channel as itself') }}>
+        <b>Write an announcement</b></a>
+
+      <div class="dc-sec"><span>Channels</span><span class="ore-tag">{{ posts | length }}</span></div>
+      {#- Grouped as Discord lays it out: each channel (with whether the bot can post there), then
+          its messages top to bottom. -#}
+      {% for g in groups %}
+        <div class="dc-chan{{ ' dc-chan-' ~ g.check.state if g.check }}" {{ tc('#' ~ g.name if g.name else 'No channel yet', ([['Bot can post', 'yes' if g.check.state == 'ok' else ('no' if g.check.state == 'bad' else 'not checked'), ''], ['Messages', g.posts | length, '']] if g.check else [['Messages', g.posts | length, '']]), g.check.text if g.check else 'Pick a channel for these') }}>
+          {% if g.check %}<i class="dc-dot dc-{{ g.check.state }}" aria-label="{{ g.check.text }}"></i>{% endif %}
+          <span>{{ '#' ~ g.name if g.name else 'No channel' }}</span>
+          {% if g.check and g.check.state == 'bad' %}<b class="dc-chan-why">{{ g.check.text }}</b>{% endif %}
+        </div>
+        {% for p in g.posts %}{% set st = state_of(p) %}
+        <a class="dc-item{{ ' on' if what == 'post' and p.id == picked.id }}" href="/discord?sel=post:{{ p.id }}" {{ tc(p.name, [['Channel', chan(channel_of(p)) | trim, ''], ['State', st[0], ''], ['Last posted', p.posted_at.strftime('%Y-%m-%d %H:%M') if p.posted_at else 'never', ''], ['Length', '{:,}'.format(p.body | length) ~ ' characters', '']], p.error or '') }}>
+          <b>{{ p.name }}</b>
+          {#- Short badges keep the name readable; the hover card and the editor say it in full. -#}
+          {% if g.id %}<i class="hv-pill dc-{{ st[1] }}">{{ {'Unpublished changes': 'Changed', 'Waiting for the bot': 'Waiting'}.get(st[0], st[0]) }}</i>{% endif %}
+        </a>
+        {% endfor %}
       {% endfor %}
-    {% endfor %}
+      <form method="post" action="/discord/messages" class="dc-add">
+        <input type="hidden" name="csrf" value="{{ csrf }}">
+        <button type="submit" class="dc-item dc-new"><b>+ New channel message</b></button>
+      </form>
+
+      {% for grp in text_groups %}{% set rows = texts | selectattr('group', 'equalto', grp) | list %}
+      <div class="dc-sec"><span>{{ grp }}</span><span class="ore-tag">{{ rows | length }}</span></div>
+      {% for r in rows %}
+      <a class="dc-item{{ ' on' if what == 'text' and key == r.key }}" href="/discord?sel=text:{{ r.key }}">
+        <b>{{ r.label }}</b>{% if r.edited %}<i class="hv-pill dc-warn">Edited</i>{% endif %}</a>
+      {% endfor %}
+      {% endfor %}
     </nav>
-    <form method="post" action="/discord/messages">
-      <input type="hidden" name="csrf" value="{{ csrf }}">
-      <button type="submit" class="ore-preset small hv-go">+ New message</button>
-    </form>
   </aside>
 
-  {% if picked %}{% set st = state_of(picked) %}
+{% if what == 'post' %}
+  {% set st = state_of(picked) %}
   <section class="ore-panel dc-edit" id="editor">
-    <form method="post" action="/discord/messages/{{ picked.id }}" id="dc-form" data-unsaved>
+    {% if orders %}{% include "partials/dc_orders.html" %}{% endif %}
+    <form method="post" action="/discord/messages/{{ picked.id }}" id="dc-form" data-unsaved data-preview="/discord/preview">
       <input type="hidden" name="csrf" value="{{ csrf }}">
       <input type="hidden" name="kind" value="{{ picked.kind }}">
       <div class="hv-row dc-head">
@@ -64,7 +81,7 @@
           <ul class="dc-problems" id="dc-problems">{% for p in problems %}<li>{{ p }}</li>{% endfor %}</ul>
         </div>
         <div class="dc-pane">
-          <div class="dc-pane-h"><span>As Discord shows it</span>{% if picked.kind == 'status' %}<span class="dim">inside the coloured status card</span>{% endif %}</div>
+          <div class="dc-pane-h"><span>As Discord shows it</span>{% if picked.kind == 'status' %}<span class="dim">inside the status card</span>{% endif %}</div>
           <div class="dc-preview{{ ' dc-card' if picked.kind == 'status' }}" id="dc-preview"
                data-channels='{{ channel_names | tojson }}' data-roles='{{ roles | tojson }}'></div>
           {% if picked.kind == 'alerts' %}<div class="dc-buttons"><span class="dc-btn dc-btn-ok">🔔 Delivery alerts on</span><span class="dc-btn">🔕 Off</span></div>
@@ -102,6 +119,7 @@
     </form>
   </section>
 
+
   {#- A drawer from the right: the button opens it; Esc or a click anywhere else closes it. -#}
   <aside class="ore-panel dc-vars" id="dc-vars" aria-label="Variables" hidden>
     <h2>Variables<button type="button" class="ore-preset small dc-vars-x" aria-label="Close">✕</button></h2>
@@ -120,7 +138,32 @@
     </ul>
     {% endfor %}
   </aside>
-  {% endif %}
+
+{% elif what == 'text' %}
+  {% include "partials/dc_text_editor.html" %}
+{% else %}
+  {% include "partials/dc_announce.html" %}
+  {#- A drawer from the right: the button opens it; Esc or a click anywhere else closes it. -#}
+  <aside class="ore-panel dc-vars" id="dc-vars" aria-label="Variables" hidden>
+    <h2>Variables<button type="button" class="ore-preset small dc-vars-x" aria-label="Close">✕</button></h2>
+    <div class="dc-how">
+      <b>Type a name in braces</b> where a value should go: <code>{collateral_free}</code> posts as <b>{{ (variables | selectattr('name', 'equalto', 'collateral_free') | first).now }}</b>.
+      Change the setting and the bot updates the message itself. Click a name to put it where your cursor is. <code>{{ '{{' }}</code> and <code>{{ '}}' }}</code> write a plain brace.
+    </div>
+    <input type="search" class="dc-find" id="dc-find" placeholder="Find a variable" aria-label="Find a variable" autocomplete="off">
+    {% for group in ('Pricing', 'Status', 'Discord') %}{% set rows = variables | selectattr('group', 'equalto', group) | list %}
+    <h3>{{ group }}</h3>
+    <ul class="dc-varlist">
+      {% for v in rows %}
+      <li data-find="{{ v.name }} {{ v.help | lower }}"><button type="button" class="dc-var" data-insert="{{ '{' ~ v.name ~ '}' }}">{{ '{' ~ v.name ~ '}' }}</button>
+        <span class="dc-var-help">{{ v.help }}</span><span class="dc-var-now">{{ v.now | truncate(60) }}</span></li>
+      {% endfor %}
+    </ul>
+    {% endfor %}
+  </aside>
+
+{% endif %}
 </div>
+{% include "partials/dc_settings.html" %}
 <script src="/static/discord-editor.js?v={{ ASSET_V }}"></script>
 {% endblock %}
