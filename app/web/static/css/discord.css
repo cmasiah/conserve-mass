@@ -1,6 +1,5 @@
 /* Discord page: the message list, the editor with its Discord-look preview, the variables. */
-.ore-hud .dc-msgs { display: grid; grid-template-columns: minmax(200px, 250px) minmax(0, 1fr) minmax(220px, 290px); gap: 1rem; align-items: start; }
-@media (max-width: 1280px) { .ore-hud .dc-msgs { grid-template-columns: minmax(190px, 230px) minmax(0, 1fr); } .ore-hud .dc-vars { grid-column: 1 / -1; } }
+.ore-hud .dc-msgs { display: grid; grid-template-columns: minmax(200px, 260px) minmax(0, 1fr); gap: 1rem; align-items: start; }
 @media (max-width: 860px) { .ore-hud .dc-msgs { grid-template-columns: 1fr; } }
 
 .ore-hud .dc-list nav { display: flex; flex-direction: column; gap: .35rem; margin-bottom: .8rem; }
@@ -60,8 +59,12 @@
 .ore-hud .dc-actions .dc-danger { color: var(--red); }
 .ore-hud .dc-when { margin-left: auto; font-size: .8rem; }
 
-.ore-hud .dc-vars { position: sticky; top: 1rem; max-height: calc(100vh - 2rem); overflow-y: auto; }
-@media (max-width: 1280px) { .ore-hud .dc-vars { position: static; max-height: none; } }
+/* Variables: a drawer from the right edge, over the page. */
+.ore-hud .dc-vars { position: fixed; top: 0; right: 0; bottom: 0; width: min(360px, 92vw); z-index: 60; margin: 0;
+  overflow-y: auto; border-radius: 0; border-left: 1px solid var(--amber); box-shadow: -18px 0 40px rgba(0, 0, 0, .55); }
+.ore-hud .dc-vars[hidden] { display: none; }
+.ore-hud .dc-vars h2 { display: flex; align-items: center; justify-content: space-between; }
+.ore-hud .dc-pane-h .dc-vars-open { margin-left: auto; margin-right: .6rem; }
 .ore-hud .dc-head .ore-f-wide { min-width: 16rem; }
 .ore-hud .dc-vars h3 { margin: .8rem 0 .3rem; color: var(--steel); font-size: .72rem; letter-spacing: .1em; text-transform: uppercase; }
 .ore-hud .dc-how { padding: .55rem .7rem; border: 1px solid var(--line); border-left: 3px solid var(--amber); font-size: .84rem; line-height: 1.45; }
@@ -86,3 +89,10 @@
 .ore-hud .dc-dot.dc-ok { background: var(--green); } .ore-hud .dc-dot.dc-bad { background: var(--red); box-shadow: 0 0 6px rgba(239, 68, 68, .7); }
 .ore-hud .dc-check { margin: .4rem 0 0; font-size: .84rem; color: var(--steel); }
 .ore-hud .dc-check.dc-ok { color: var(--green); } .ore-hud .dc-check.dc-bad { color: var(--red); }
+
+/* The message list, grouped by channel like Discord: the channel line carries the bot's check. */
+.ore-hud .dc-chan { display: flex; align-items: center; gap: .45rem; flex-wrap: wrap; margin: .8rem 0 .25rem; color: var(--steel);
+  font-size: .72rem; letter-spacing: .06em; text-transform: uppercase; }
+.ore-hud .dc-list nav > .dc-chan:first-child { margin-top: .2rem; }
+.ore-hud .dc-chan-why { flex-basis: 100%; color: var(--red, #ef4444); font-weight: 500; text-transform: none; letter-spacing: 0; }
+.ore-hud .dc-chan-bad > span { color: var(--red, #ef4444); }

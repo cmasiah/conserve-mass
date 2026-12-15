@@ -4,7 +4,7 @@
 {% include "partials/dc_status.html" %}
 <section class="ore-panel" id="bot">
   <h2>Bot</h2>
-  <span class="hv-lede">Which settings the container has (never their values). Channel messages are written on <a href="/discord">Messages</a>.</span>
+  <span class="hv-lede">Which settings the container has (never their values). Channel messages, and whether the bot can post in each channel, are on <a href="/discord">Messages</a>.</span>
   <div class="hv-row">
     {% for label, on in bot.wired %}<i class="hv-pill {{ 'hv-pill-ok' if on else '' }}">{{ label }} {{ 'SET' if on else 'NOT SET' }}</i>{% endfor %}
   </div>
@@ -18,17 +18,6 @@
     <input type="hidden" name="csrf" value="{{ csrf }}">
     <button type="submit" class="ore-preset small" data-tip="Status card and every published message">Refresh Discord now</button>
   </form>
-</section>
-<section class="ore-panel" id="channels">
-  <h2>Channels<span class="ore-tag">{{ channels | length }}</span></h2>
-  {% if channels %}
-  <table class="ore-t sortable" data-sort-key="dc.channels">
-    <thead><tr><th data-sort="text">Channel</th><th data-sort="text">Messages</th><th data-sort="text">Can the bot post?</th></tr></thead>
-    <tbody>{% for c in channels %}
-      <tr><td>#{{ c.name }}</td><td>{{ c.posts | join(', ') }}</td>
-        <td><i class="hv-pill dc-{{ {'ok': 'ok', 'bad': 'bad'}.get(c.check.state, 'dim') }}">{{ {'ok': 'OK', 'bad': 'NO'}.get(c.check.state, '?') }}</i> {{ c.check.text }}</td></tr>{% endfor %}</tbody>
-  </table>
-  {% else %}<span class="ore-empty">No message has a channel yet</span>{% endif %}
 </section>
 {% include "partials/dc_janice.html" %}
 <script src="/static/tables.js?v={{ ASSET_V }}"></script>

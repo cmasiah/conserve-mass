@@ -94,6 +94,20 @@
     body.dispatchEvent(new Event('input', { bubbles: true }));
     form.dispatchEvent(new Event('change', { bubbles: true }));          // the unsaved drop (ui.js)
   }));
+  // Variables drawer: the button opens it; Esc or a click anywhere outside closes it.
+  const drawer = document.getElementById('dc-vars'), opener = document.querySelector('.dc-vars-open');
+  const setOpen = (on) => {
+    if (!drawer) return;
+    drawer.hidden = !on;
+    if (opener) opener.setAttribute('aria-expanded', String(on));
+    if (on) { const f = document.getElementById('dc-find'); if (f) f.focus({ preventScroll: true }); }
+  };
+  if (opener) opener.addEventListener('click', (e) => { e.stopPropagation(); setOpen(drawer.hidden); });
+  document.addEventListener('click', (e) => {
+    if (!drawer || drawer.hidden) return;
+    if (e.target.closest('.dc-vars-x') || !drawer.contains(e.target)) setOpen(false);
+  });
+  document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && drawer && !drawer.hidden) setOpen(false); });
   const find = document.getElementById('dc-find');
   if (find) find.addEventListener('input', () => {
     const q = find.value.trim().toLowerCase();

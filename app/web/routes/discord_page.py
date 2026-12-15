@@ -34,7 +34,7 @@ async def messages(request: Request, id: int = 0, db: Session = Depends(get_db))
                                 .order_by(DiscordTemplate.id))) if picked else []
     checks = await dp.channel_checks({cid: dp.needs_for(posts, cid) for cid in {dp.channel_of(p) for p in posts if dp.channel_of(p)}})
     return render(request, "discord_messages.html", dc_page="messages", posts=posts, picked=picked, preview=text,
-                  templates=templates, checks=checks,
+                  templates=templates, checks=checks, groups=by_channel(posts, srv["channels"], checks, names),
                   problems=problems, variables=dp.reference(db), channels=srv["channels"], channel_names=names,
                   roles=srv["roles"], channel_of=dp.channel_of, state_of=dp.state_of, builtins=dp.BUILTINS,
                   default_channel=dp.default_channel, limit=dp.LIMIT.get(picked.kind, dp.MAX) if picked else dp.MAX)
@@ -59,6 +59,23 @@ def new_message(request: Request, csrf: str = Form(""), db: Session = Depends(ge
     db.add(p)
     db.commit()
     return RedirectResponse(f"/discord?id={p.id}", status_code=303)
+
+
+def by_channel(posts, channels: list[dict], checks: dict, names: dict) -> list[dict]:
+    """The message list as Discord lays it out: one group per channel in the server's order
+    (each with whether the bot can post there), its messages top to bottom as they sit in the
+    channel (posted ones by Discord's message order, drafts after), then anything with no
+    channel."""
+    order = {c["id"]: i for i, c in enumerate(channels)}
+    by: dict = {}
+    for p in posts:
+        by.setdefault(dp.channel_of(p), []).append(p)
+    out = []
+    for cid in sorted(by, key=lambda c: (c is None, order.get(c, len(order)), names.get(c, str(c or "")))):
+        rows = sorted(by[cid], key=lambda p: (p.message_id is None, p.message_id or 0, p.position or 0, p.id))
+        out.append({"id": cid, "name": names.get(cid) or (checks.get(cid) or {}).get("name") or (str(cid) if cid else None),
+                    "check": checks.get(cid), "posts": rows})
+    return out
 
 
 def _channel(raw: str) -> int | None:
@@ -177,19 +194,8 @@ async def notifications_save(request: Request, db: Session = Depends(get_db)):
 async def bot_page(request: Request, db: Session = Depends(get_db)):
     from app.services.hauling_v2 import setup
     from app.web.routes.hauling_v2 import _bot_ctx, _janice_ctx
-    posts = dp.ensure(db)
-    db.commit()
-    srv = await dp.server()
-    names = {c["id"]: c["name"] for c in srv["channels"]}
-    ids = sorted({dp.channel_of(p) for p in posts if dp.channel_of(p)})
-    checks = await dp.channel_checks({cid: dp.needs_for(posts, cid) for cid in ids})
-    channels = []
-    for cid in ids:
-        chk = checks[cid]
-        channels.append({"id": cid, "name": names.get(cid) or chk.get("name") or str(cid), "check": chk,
-                         "posts": [p.name for p in posts if dp.channel_of(p) == cid]})
     return render(request, "discord_bot.html", dc_page="bot", lists=setup.lists(db), bot=_bot_ctx(),
-                  janice=_janice_ctx(db), channels=channels)
+                  janice=_janice_ctx(db))
 
 
 @router.post("/bot/posts")
