@@ -114,3 +114,17 @@ def test_old_prices_draw_the_page_now_and_refresh_behind_it(db, monkeypatch):
         except asyncio.TimeoutError:
             return "waited"
     assert asyncio.run(never_priced()) == "waited"            # an item never priced is still waited for
+
+
+def test_janice_counts_price_checks_and_appraisals_apart(db):
+    """The panel's 7-day count was mostly the app's own hourly Jita price checks, which read as
+    if someone had pasted that many Janice links."""
+    from app.services import janice_usage
+    janice_usage._pending.clear()
+    for _ in range(5):
+        janice_usage.note(200)                          # Jita price checks
+    janice_usage.note(200, kind="appraisals")           # one Janice link
+    janice_usage.flush(db)
+    db.commit()
+    s = janice_usage.summary(db)
+    assert (s["week"], s["week_prices"], s["week_appraisals"], s["today_appraisals"]) == (6, 5, 1, 1)

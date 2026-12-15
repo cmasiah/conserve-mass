@@ -69,9 +69,9 @@ def tally(code: str, key: str = "") -> dict:
         r = httpx.get(f"{BASE}/api/rest/v2/appraisal/{code}", headers={"X-ApiKey": key, "accept": "application/json"},
                       timeout=15, follow_redirects=True)
     except httpx.HTTPError:
-        janice_usage.note(None)
+        janice_usage.note(None, kind="appraisals")
         raise JaniceError("Janice didn't answer") from None
-    janice_usage.note(r.status_code, getattr(r, "headers", None))
+    janice_usage.note(r.status_code, getattr(r, "headers", None), kind="appraisals")
     if r.status_code == 429:
         raise JaniceError("Janice says the key's limit is used up for now")
     if r.status_code == 404:

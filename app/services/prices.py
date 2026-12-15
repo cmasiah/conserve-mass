@@ -135,9 +135,9 @@ def janice_appraisal(code: str, key: str | None = None) -> str:
         r = httpx.get(f"https://janice.e-351.com/api/rest/v2/appraisal/{code}", timeout=20,
                       headers={"User-Agent": "conserve-mass-ops", "X-ApiKey": key, "Accept": "application/json"})
     except httpx.HTTPError:
-        janice_usage.note(None)
+        janice_usage.note(None, kind="appraisals")
         raise
-    janice_usage.note(r.status_code, getattr(r, "headers", None))
+    janice_usage.note(r.status_code, getattr(r, "headers", None), kind="appraisals")
     r.raise_for_status()
     lines = []
     for it in (r.json() or {}).get("items") or []:
