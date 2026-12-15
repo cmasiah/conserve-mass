@@ -1,4 +1,5 @@
 {% extends "base.html" %}
+{% from "partials/tipcard.html" import tc %}
 {% block title %}Route study · {{ APP_NAME }}{% endblock %}
 {% block head %}<link rel="stylesheet" href="/static/css/ore.css?v={{ ASSET_V }}">
 <link rel="stylesheet" href="/static/css/hauling-ore.css?v={{ ASSET_V }}">{% endblock %}
@@ -9,7 +10,7 @@
     <th class="num" data-sort="num"{{ ' data-default="desc"' if key == 'high' }}>ISK/m³</th><th class="num" data-sort="num">Theirs ISK/m³</th>
     <th class="num" data-sort="num">vs them</th><th class="num" data-sort="num">Over fuel</th><th data-sort="text">Rule</th><th class="num" data-sort="num">Real quote</th><th></th></tr></thead>
   <tbody>{% for r in rows %}
-    <tr><td>{{ r.frm }} → {{ r.to }}</td><td class="num" data-v="{{ r.ly }}">{{ '%.1f' | format(r.ly) }}</td>
+    <tr><td {{ tc(r.frm ~ ' → ' ~ r.to, [['Distance', '%.1f LY' | format(r.ly), ''], ['Load', '{:,.0f} m³'.format(r.m3), ''], ['Your price', isk(r.price), '{:,.0f} ISK/m³'.format(r.isk_m3)], ['Competitor', isk(r.comp), '{:,.0f} ISK/m³'.format(r.comp_m3)], ['Fuel', isk(r.fuel), 'round trip from home'], ['Over fuel', isk(r.margin), ''], ['Rule', r.rule, ''], ['Real quote', isk(r.real) if r.real else '—', ('{:,.0f}k m³'.format(r.real_m3 / 1000)) if r.real_m3 else '']]) }}>{{ r.frm }} → {{ r.to }}</td><td class="num" data-v="{{ r.ly }}">{{ '%.1f' | format(r.ly) }}</td>
       <td class="num" data-v="{{ r.price }}">{{ isk(r.price) }}</td>
       <td class="num" data-v="{{ r.isk_m3 }}">{{ '{:,.0f}'.format(r.isk_m3) }}</td>
       <td class="num" data-v="{{ r.comp_m3 }}">{{ '{:,.0f}'.format(r.comp_m3) }}</td>

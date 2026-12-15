@@ -1,4 +1,5 @@
 {% extends "base.html" %}
+{% from "partials/tipcard.html" import tc %}
 {% from "partials/sync.html" import sync_now %}
 {% from "partials/clip.html" import copy_button, clip_script, watch_btn, type_icon %}
 {% block title %}Assets · {{ APP_NAME }}{% endblock %}
@@ -62,7 +63,7 @@
           <span class="pstar">{% if s.system_id %}{{ watch_btn(csrf, 'system', s.system_id, s.name ~ ' (whole system)', s.watched, here, partial=s.partial) }}{% endif %}</span>
           <button type="button" class="sys-toggle" aria-expanded="true">
             <svg class="fold-chev" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 6l6 6-6 6"/></svg>
-            <span class="fold-title">{{ s.name }}</span><span class="pill small">{{ s.count }}</span>
+            <span class="fold-title" {{ tc(s.name, [['Stacks', s.count, ''], ['Structures', s.sites | length, ''], ['Watched', 'yes' if s.watched else 'no', ''], ['Pinned', 'yes' if s.pinned else 'no', '']]) }}>{{ s.name }}</span><span class="pill small">{{ s.count }}</span>
           </button>
           <form class="inline pin-form" method="post" action="/industry/assets/pin">
             <input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="system" value="{{ s.name }}">
@@ -176,7 +177,9 @@
       {% for ln in lines %}
         {% set places = ln.places | dictsort(by='value', reverse=true) %}
         <tr>
-          <td data-v="{{ ln.name }}">{{ type_icon(ln.type_id, ln.icon) }} {{ ln.name }}</td>
+          {% set rows = [['Quantity', '{:,}'.format(ln.quantity), ''], ['Stacks', ln.stacks, '']] %}
+          {% for p, n in places[:6] %}{% set _ = rows.append(['In' if loop.first else '', p, '{:,}'.format(n)]) %}{% endfor %}
+          <td data-v="{{ ln.name }}" {{ tc(ln.name, rows, ('+ %d more places' | format(places | length - 6)) if places | length > 6 else '') }}>{{ type_icon(ln.type_id, ln.icon) }} {{ ln.name }}</td>
           <td class="num" data-v="{{ ln.quantity }}">{{ '{:,}'.format(ln.quantity) }}</td>
           <td class="num" data-v="{{ ln.stacks }}">{{ ln.stacks }}</td>
           <td class="small" data-v="{{ places[0][0] if places else '' }}">

@@ -1,4 +1,5 @@
 {% extends "base.html" %}
+{% from "partials/tipcard.html" import tc %}
 {% from "partials/sync.html" import sync_now %}
 {% block title %}Jobs · {{ APP_NAME }}{% endblock %}
 {% block head %}<link rel="stylesheet" href="/static/css/ore.css?v={{ ASSET_V }}"><link rel="stylesheet" href="/static/css/ore-industry.css?v={{ ASSET_V }}">{% endblock %}
@@ -68,7 +69,7 @@
       <td class="num" data-v="{{ g.count }}">
         {% if multi %}<span class="grp-toggle"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 6l6 6-6 6"/></svg></span><span class="bp-count">×{{ g.count }}</span>
         {% else %}<span class="bp-count one">1</span>{% endif %}</td>
-      <td data-v="{{ g.what }}"><img src="/img/{{ g.icon }}?size=32" width="24" height="24" class="ore-ic" alt="" loading="lazy"> {{ g.what }}</td>
+      <td data-v="{{ g.what }}" {{ tc(g.what, [['Activity', g.activity, ''], ['Jobs', g.count, (g.ready ~ ' ready') if g.ready else ''], ['Runs', g.runs, ''], ['Installed by', g.who | join(', '), ''], ['Owner', g.owners | join(', '), ''], ['Progress', '%d%%' | format(g.pct), ''], ['First done', g.first_end.strftime('%Y-%m-%d %H:%M'), g.first_end | delta(now)], ['Last done', g.last_end.strftime('%Y-%m-%d %H:%M'), g.last_end | delta(now)]]) }}><img src="/img/{{ g.icon }}?size=32" width="24" height="24" class="ore-ic" alt="" loading="lazy"> {{ g.what }}</td>
       <td data-v="{{ g.activity }}">{{ g.activity }}</td>
       <td class="num" data-v="{{ g.runs }}">{{ g.runs }}</td>
       <td data-v="{{ g.who[0] }}">{{ g.who[0] }}{% if g.who | length > 1 %} <i class="hv-pill" data-tip="{{ g.who | join(', ') }}">+{{ g.who | length - 1 }}</i>{% endif %}</td>
@@ -83,7 +84,7 @@
     {% if multi %}{% for v in g.jobs %}
     <tr class="grp-item">
       <td></td>
-      <td class="dim">job {{ loop.index }} of {{ g.count }}</td>
+      <td class="dim" {{ tc(g.what ~ ' · job ' ~ loop.index, [['Activity', v.activity, ''], ['Runs', v.j.runs, ''], ['Installed by', v.who, ''], ['Owner', v.owner, ''], ['Started', v.j.start_date.strftime('%Y-%m-%d %H:%M') if v.j.start_date else '—', ''], ['Ends', v.j.end_date.strftime('%Y-%m-%d %H:%M'), 'ready' if v.done else (v.j.end_date | delta(now))]]) }}>job {{ loop.index }} of {{ g.count }}</td>
       <td class="dim">{{ v.activity }}</td>
       <td class="num">{{ v.j.runs }}</td>
       <td>{{ v.who }}</td>

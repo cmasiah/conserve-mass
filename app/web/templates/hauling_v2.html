@@ -1,4 +1,5 @@
 {% extends "base.html" %}
+{% from "partials/tipcard.html" import tc %}
 {% block title %}Command Center · {{ APP_NAME }}{% endblock %}
 {% block head %}<link rel="stylesheet" href="/static/css/ore.css?v={{ ASSET_V }}">
 <link rel="stylesheet" href="/static/css/hauling-ore.css?v={{ ASSET_V }}">{% endblock %}
@@ -45,7 +46,7 @@
         {% set on = (what in ('job', 'courier', 'sim')) and (ident | int) in sel[what] %}
         <article class="hv-card{{ ' is-on' if on }}" data-key="{{ c.key }}">
           {% if c.selectable %}<input type="checkbox" class="hv-pick" value="{{ c.key }}" aria-label="Plan {{ c.title }}"{{ ' checked' if on }}>{% else %}<span class="hv-nopick"></span>{% endif %}
-          <button type="button" class="hv-open" data-card="{{ c.key }}">
+          <button type="button" class="hv-open" data-card="{{ c.key }}" {{ tc(c.title ~ ' · ' ~ c.sub, c.tip or []) }}>
             <span class="hv-c-t">{{ c.title }}</span>
             <span class="hv-c-s">{{ c.sub }}</span>
             <span class="hv-c-n num">{{ '{:,.0f}'.format(c.m3) }} m³{% if c.isk %} · <span data-clip="{{ '{:.0f}'.format(c.isk) }}">{{ c.isk | isk }}</span>{% endif %}</span>

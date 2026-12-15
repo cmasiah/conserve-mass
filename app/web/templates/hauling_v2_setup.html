@@ -1,4 +1,5 @@
 {% extends "base.html" %}
+{% from "partials/tipcard.html" import tc %}
 {% block title %}Hauling Setup · {{ APP_NAME }}{% endblock %}
 {% block head %}<link rel="stylesheet" href="/static/css/ore.css?v={{ ASSET_V }}">
 <link rel="stylesheet" href="/static/css/hauling-ore.css?v={{ ASSET_V }}">{% endblock %}
@@ -23,7 +24,7 @@
       <thead><tr><th data-sort="text">Pilot</th><th data-sort="text">Hull</th><th data-sort="text">Economizer</th><th class="num" data-sort="num">Iso/LY empty</th><th class="num" data-sort="num">Iso/LY full</th>
         <th class="num" data-sort="num">Hold</th><th class="num" data-sort="num">Expanded</th><th data-sort="text">Where</th><th data-sort="text">Fatigue</th><th></th></tr></thead>
       <tbody>{% for r in fleet %}{% set p = r.pilot %}
-        <tr><td data-v="{{ p.name }}"><span class="hv-who"><img src="/img/characters/{{ p.id }}/portrait?size=64" width="32" height="32" alt="" loading="lazy">{{ p.name }}</span></td>
+        <tr><td data-v="{{ p.name }}" {{ tc(p.name, [['Hull', p.hull, ''], ['Fuel saving', ('{:g}%'.format(p.econ_saving * 100)), p.econ_name or ''], ['Range empty', '{:,.0f}'.format(r.empty), ''], ['Range loaded', '{:,.0f}'.format(r.loaded), ''], ['Hold', '{:,.0f} m³'.format(p.hold), ''], ['Where', p.system or settings.home, ''], ['Fatigue', ('RESTED' if p.fatigue_min <= 10 else hms(p.fatigue_min)) if r.fatigue_scope else '—', 'live' if r.fatigue_scope else 'log in again for fatigue']]) }}><span class="hv-who"><img src="/img/characters/{{ p.id }}/portrait?size=64" width="32" height="32" alt="" loading="lazy">{{ p.name }}</span></td>
           <td data-v="{{ p.hull }}"><span class="hv-who">{% if p.profile.ship_type_id %}<img src="/img/types/{{ p.profile.ship_type_id }}/icon?size=64" width="32" height="32" alt="" loading="lazy">{% endif %}{{ p.hull }}</span></td><td>{{ p.econ_name or '—' }} · {{ '{:g}'.format(p.econ_saving * 100) }}%</td>
           <td class="num" data-v="{{ r.empty }}">{{ '{:,.0f}'.format(r.empty) }}</td><td class="num" data-v="{{ r.loaded }}">{{ '{:,.0f}'.format(r.loaded) }}</td>
           <td class="num" data-v="{{ r.bare }}">{{ '{:,.0f}'.format(r.bare) }}</td><td class="num" data-v="{{ p.hold }}">{{ '{:,.0f}'.format(p.hold) }}</td>

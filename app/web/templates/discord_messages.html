@@ -1,4 +1,5 @@
 {% extends "discord_base.html" %}
+{% from "partials/tipcard.html" import tc %}
 {% block dc_sub %}Messages · what the bot keeps in your channels{% endblock %}
 {% block dc_body %}
 {% macro chan(cid) %}{% if cid %}#{{ channel_names.get(cid, cid) }}{% else %}no channel{% endif %}{% endmacro %}
@@ -8,7 +9,7 @@
     <nav>
     {% for p in posts %}{% set st = state_of(p) %}
       {% set chk = checks.get(channel_of(p)) %}
-      <a class="dc-item{{ ' on' if picked and p.id == picked.id }}" href="/discord?id={{ p.id }}">
+      <a class="dc-item{{ ' on' if picked and p.id == picked.id }}" href="/discord?id={{ p.id }}" {{ tc(p.name, [['Channel', chan(channel_of(p)) | trim, ''], ['Kind', 'built-in' if p.kind != 'custom' else 'yours', ''], ['State', state_of(p)[0], ''], ['Can post', chk.text if chk else 'not checked', ''], ['Last posted', p.posted_at.strftime('%Y-%m-%d %H:%M') if p.posted_at else 'never', ''], ['Length', '{:,}'.format(p.body | length) ~ ' characters', '']], p.error or '') }}>
         <b>{{ p.name }}</b>
         <span class="dc-meta">{% if chk %}<i class="dc-dot dc-{{ chk.state }}" aria-label="{{ chk.text }}"></i>{% endif %}{{ chan(channel_of(p)) }}{% if p.kind != 'custom' %} · built-in{% endif %}</span>
         <i class="hv-pill dc-{{ st[1] }}">{{ st[0] }}</i>

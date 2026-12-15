@@ -45,6 +45,29 @@ def _route_name(c: Contract) -> str:
     return f"{a or '?'} → {b or '?'}"
 
 
+def _isk(v: float | None) -> str:
+    from app.utils import fmt_isk
+    return f"{fmt_isk(v)} ISK" if v else "—"
+
+
+def _when(d) -> str:
+    return d.strftime("%Y-%m-%d %H:%M") if d else "—"
+
+
+def _contract_tip(c: Contract, who: customers.Profile) -> list[list[str]]:
+    """The hover card's rows for a contract tile: route, load, money, dates, who."""
+    rows = [["Route", _route_name(c), ""]] if c.type == "courier" else []
+    rows += [["Volume", f"{c.volume_m3 or 0:,.0f} m³", ""],
+             ["Reward" if c.type == "courier" else "Price", _isk(c.reward_isk if c.type == "courier" else c.price_isk), ""]]
+    if c.type == "courier":
+        rows.append(["Collateral", _isk(c.collateral_isk), ""])
+    rows += [["Status", (c.status or "").replace("_", " "), ""], ["Issued", _when(c.date_issued), ""]]
+    if getattr(c, "date_expired", None):
+        rows.append(["Expires", _when(c.date_expired), ""])
+    rows.append(["From", c.from_name, getattr(who, "tier", "") or ""])
+    return rows
+
+
 def _flyable(c: Contract) -> bool:
     return bool(c.start_location and c.end_location and c.start_location.system_id
                 and c.end_location.system_id and c.status in ("outstanding", "in_progress"))
@@ -53,7 +76,7 @@ def _flyable(c: Contract) -> bool:
 def _courier_card(c: Contract, who: customers.Profile, t: triage.Triage) -> dict:
     return {"key": f"courier:{c.contract_id}", "kind": "courier", "title": who.name, "sub": _route_name(c),
             "m3": c.volume_m3 or 0.0, "isk": c.reward_isk or 0.0, "pills": list(t.pills),
-            "selectable": _flyable(c), "id": c.contract_id}
+            "selectable": _flyable(c), "id": c.contract_id, "tip": _contract_tip(c, who)}
 
 
 def _contract_card(c: Contract, who: customers.Profile, t: triage.Triage) -> dict:
@@ -62,7 +85,7 @@ def _contract_card(c: Contract, who: customers.Profile, t: triage.Triage) -> dic
     where = c.start_location.system_name if c.start_location else None
     return {"key": f"contract:{c.contract_id}", "kind": t.kind, "title": who.name,
             "sub": (c.title or "").strip()[:48] or (where or "Item exchange"), "m3": c.volume_m3 or 0.0,
-            "isk": isk, "pills": list(t.pills), "selectable": False, "id": c.contract_id}
+            "isk": isk, "pills": list(t.pills), "selectable": False, "id": c.contract_id, "tip": _contract_tip(c, who)}
 
 
 def _job_card(db: Session, job: BulkJob) -> tuple[str, dict]:
@@ -88,7 +111,12 @@ def _job_card(db: Session, job: BulkJob) -> tuple[str, dict]:
             "m3": s["m3"] if lane == "delivered" else s["m3_left"],
             "isk": job.upfront_isk or (job.agreed_reward_isk or 0.0), "pills": pills,
             "selectable": lane != "delivered" and s["m3_left"] > 0 and not local, "id": job.id,
-            "pct": round(s["pct"] * 100)}
+            "pct": round(s["pct"] * 100),
+            "tip": [["Job", job.code or str(job.id), ""], ["To", s["dest"] or "?", ""],
+                    ["Pickups", str(n), f"{s.get('places_done', 0)} collected" if s.get("places_done") else ""],
+                    ["Volume", f"{s['m3']:,.0f} m³", f"{s['m3_left']:,.0f} left" if s["m3_left"] else "all collected"],
+                    ["Price", _isk(job.upfront_isk or job.agreed_reward_isk), "upfront" if job.price_mode == "upfront" else ""],
+                    ["Progress", f"{round(s['pct'] * 100)}%", ""], ["Last contract", _when(job.last_issued_at), ""]]}
     return lane, card
 
 
@@ -111,7 +139,9 @@ def pinned(db: Session) -> list[tuple[HaulPriceSnapshot, dict]]:
 def _sim_card(row: HaulPriceSnapshot, sim: dict) -> dict:
     return {"key": f"sim:{row.id}", "kind": sim.get("kind", "courier"), "title": sim.get("name") or "Simulation",
             "sub": row.label[:48], "m3": float(sim.get("m3") or 0.0), "isk": row.price,
-            "pills": [PILL_EXPECTED], "selectable": True, "id": row.id}
+            "pills": [PILL_EXPECTED], "selectable": True, "id": row.id,
+            "tip": [["Quoted", _isk(row.price), ""], ["Fuel", _isk(row.fuel), ""], ["Profit", _isk(row.price - row.fuel), ""],
+                    ["Volume", f"{float(sim.get('m3') or 0):,.0f} m³", ""], ["Saved", _when(row.created_at), ""]]}
 
 
 def pairing(db: Session, ready: list[dict], s: pricing.Settings) -> dict | None:

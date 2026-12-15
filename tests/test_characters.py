@@ -601,7 +601,7 @@ def test_every_hover_on_characters_floats_above_the_page(client, seeded):
     assert "wb-tip" not in html and 'data-tip="Your main: the character this app treats as you">main</span>' in html
     assert "/static/tips.js" in html
     css, js = Path("app/web/static/app.css").read_text(), Path("app/web/static/tips.js").read_text()
-    assert ".ftip.ftip-card {" in css and "closest('.ore-hud, .hud')" in js                      # the card look on every HUD page
+    assert ".ftip.ftip-card {" in css and "label.classList.add('ftip-card')" in js          # the card look on every hover, every page
     assert ".ftip.ftip-card" not in Path("app/web/static/css/cherry-ore.css").read_text()          # one rule, not two
 
 

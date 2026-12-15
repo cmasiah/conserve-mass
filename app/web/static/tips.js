@@ -1,6 +1,9 @@
 // Hover text for every page, floated above everything so no table, card or scroll box can
 // clip or cover it.
-//  - [data-tip]: one floating label (replaces the old CSS ::after tooltips).
+//  - [data-tip]: one floating label (replaces the old CSS ::after tooltips). With
+//    data-tip-head="Title" and/or data-tip-rows='[["Label","value","note"], ...]' (JSON; the
+//    note is optional) it is drawn as a full hover card: title, label/value rows, then the
+//    data-tip text as a closing line. The same card everywhere, without per-row markup.
 //  - .tip > .tip-body: the richer hover cards, copied into a layer on top of the page, keeping
 //    the page's look (the .hud / .ore-hud classes and the .tip's own classes come along).
 (() => {
@@ -32,12 +35,24 @@
   let label = null, labelFor = null;
   function showLabel(t) {
     if (!label) { label = document.createElement('div'); label.className = 'ftip'; label.setAttribute('role', 'tooltip'); }
-    const text = t.dataset.tip; if (!text) return hideLabel();
+    const text = t.dataset.tip || '', head = t.dataset.tipHead || '';
+    let rows = [];
+    if (t.dataset.tipRows) { try { rows = JSON.parse(t.dataset.tipRows) || []; } catch (_) { rows = []; } }
+    if (!text && !head && !rows.length) return hideLabel();
     into(label, hostOf(t));
     labelFor = t;
-    label.textContent = text;
-    // On every HUD page (Slots, Cherry Orchard, Characters...) a label wears the card the rich hovers wear.
-    label.classList.toggle('ftip-card', !!t.closest('.ore-hud, .hud'));
+    if (head || rows.length) {
+      const esc = window.cmassEsc || (v => String(v));
+      label.innerHTML = (head ? `<div class="ftip-head">${esc(head)}</div>` : '') +
+        (rows.length ? `<div class="ftip-rows">${rows.map(r => `<span>${esc(r[0])}</span><b>${esc(r[1] == null ? '' : r[1])}</b>` +
+          `<i>${esc(r[2] == null ? '' : r[2])}</i>`).join('')}</div>` : '') +
+        (text ? `<div class="ftip-foot">${esc(text)}</div>` : '');
+      label.classList.add('ftip-rich');
+    } else {
+      label.textContent = text;
+      label.classList.remove('ftip-rich');
+    }
+    label.classList.add('ftip-card');            // every hover wears the card frame (the Slots look)
     const acc = getComputedStyle(t).getPropertyValue('--accent').trim() || getComputedStyle(t).getPropertyValue('--amber').trim();
     label.style.borderLeftColor = acc || '';
     label.classList.add('on');
@@ -71,7 +86,7 @@
     if (tip && own && tip.contains(own)) tip = null;          // a button inside a card says what it does
     if (tip && tip !== cardFor && tip.querySelector(':scope > .tip-body')) showCard(tip);
     else if (!tip && cardFor) hideCard();
-    let t = el.closest('[data-tip]');
+    let t = el.closest('[data-tip], [data-tip-head], [data-tip-rows]');
     if (t && cardFor && (cardFor.contains(t) || t.contains(cardFor))) t = null;   // the card already says it
     if (t && t !== labelFor) showLabel(t);
     else if (!t && labelFor) hideLabel();

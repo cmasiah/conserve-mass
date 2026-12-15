@@ -1,4 +1,5 @@
 {% extends "base.html" %}
+{% from "partials/tipcard.html" import tc %}
 {% block title %}Ledger · {{ APP_NAME }}{% endblock %}
 {% block head %}<link rel="stylesheet" href="/static/css/ore.css?v={{ ASSET_V }}">
 <link rel="stylesheet" href="/static/css/hauling-ore.css?v={{ ASSET_V }}">{% endblock %}
@@ -38,7 +39,7 @@
         {% for r in rows %}
         <tr>
           <td class="num" data-v="{{ r.at.isoformat() }}">{{ r.at.strftime('%Y-%m-%d') }}</td>
-          <td>{% if r.href %}<a href="{{ r.href }}">{{ r.label }}</a>{% else %}{{ r.label }}{% endif %}</td>
+          <td {{ tc(r.label, [['You charged', r.you | isk, ''], ['Competitor', r.competitor | isk, 'real quote' if r.competitor_source == 'quote' else 'estimate'], ['Rate card', r.rate_card | isk, pct(r.vs_rate_card) ~ ' vs you'], ['Fuel', r.fuel | isk, ''], ['Profit', r.profit | isk, ('%.0f%% of the price' | format(r.profit / r.you * 100)) if r.you else ''], ['Rule', r.rule | replace('_', ' '), '']], ('Quote' if r.source == 'quote' else 'Job') ~ ' · ' ~ r.at.strftime('%Y-%m-%d')) }}>{% if r.href %}<a href="{{ r.href }}">{{ r.label }}</a>{% else %}{{ r.label }}{% endif %}</td>
           <td>{% if r.cust and names.get(r.cust) %}<button type="button" class="hv-link" data-cust="{{ r.cust }}">{{ names[r.cust] }}</button>{% else %}<span class="dim">—</span>{% endif %}</td>
           <td><i class="hv-pill{{ ' hv-pill-expected' if r.source == 'quote' }}">{{ 'QUOTE' if r.source == 'quote' else r.kind }}</i></td>
           <td class="num" data-v="{{ r.you }}">{{ r.you | isk }}</td>
@@ -67,8 +68,8 @@
       <thead><tr><th data-sort="text">Customer</th><th data-sort="text">Sent by</th><th class="num" data-sort="num">Jobs</th><th class="num" data-sort="num">m³ hauled</th><th class="num" data-sort="num" data-default="desc">ISK earned</th>
         <th class="num" data-sort="num">Collateral</th><th class="num" data-sort="num">Fuel</th><th class="num" data-sort="num">Profit</th><th class="num" data-sort="num">In hand</th><th class="num" data-sort="num">Quotes</th><th data-sort="text">Last</th></tr></thead>
       <tbody>{% for p in people %}
-        <tr><td data-v="{{ p.name }}"><button type="button" class="hv-link" data-cust="{{ p.id }}">{{ p.name }}</button>{% if p.customer and p.customer.blocked %} <i class="hv-pill hv-pill-cap">BLOCKED</i>{% elif p.customer and p.customer.muted %} <i class="hv-pill hv-pill-cap">MUTED</i>{% endif %}{% if p.group and p.group.trusted %} <i class="hv-pill hv-pill-ok">TRUSTED</i>{% endif %}</td>
-          <td class="dim">{% if p.kind == 'corp' %}{% if p.via_names | length == 1 %}{{ p.via_names[0] }}{% else %}<span data-tip="{{ p.via_names | join(', ') }}">{{ p.via_names | length }} pilots</span>{% endif %}{% else %}personal · {{ p.corp }}{% endif %}</td>
+        <tr><td data-v="{{ p.name }}" {{ tc(p.name, [['Jobs done', p.jobs, ('%d courier · %d bulk' | format(p.couriers, p.bulk))], ['Under way', p.open, (p.in_hand | isk) ~ ' collateral' if p.in_hand else ''], ['m³ hauled', '{:,.0f}'.format(p.m3), ''], ['Earned', p.earned | isk, ''], ['Fuel', p.fuel | isk if p.priced else '—', ''], ['Profit', p.profit | isk if p.priced else '—', ('%.0f%% margin' | format(p.margin * 100)) if p.margin is not none else ''], ['Collateral carried', p.collateral | isk, ''], ['Quotes asked', p.quotes, ''], ['Last', p.last.strftime('%Y-%m-%d') if p.last else '—', '']], ('Sent by ' ~ (p.via_names | join(', '))) if p.kind == 'corp' else ('Personal contracts · ' ~ p.corp)) }}><button type="button" class="hv-link" data-cust="{{ p.id }}">{{ p.name }}</button>{% if p.customer and p.customer.blocked %} <i class="hv-pill hv-pill-cap">BLOCKED</i>{% elif p.customer and p.customer.muted %} <i class="hv-pill hv-pill-cap">MUTED</i>{% endif %}{% if p.group and p.group.trusted %} <i class="hv-pill hv-pill-ok">TRUSTED</i>{% endif %}</td>
+          <td class="dim">{% if p.kind == 'corp' %}{% if p.via_names | length == 1 %}{{ p.via_names[0] }}{% else %}<span {{ tc('Sent by', [], p.via_names | join(', ')) }}>{{ p.via_names | length }} pilots</span>{% endif %}{% else %}personal · {{ p.corp }}{% endif %}</td>
           <td class="num">{{ p.jobs }}{% if p.open %} <span class="dim" data-tip="Under way">+{{ p.open }}</span>{% endif %}</td><td class="num" data-v="{{ p.m3 }}">{{ '{:,.0f}'.format(p.m3) }}</td><td class="num" data-v="{{ p.earned }}">{{ p.earned | isk }}</td>
           <td class="num" data-v="{{ p.collateral }}">{{ p.collateral | isk }}</td><td class="num hv-burn" data-v="{{ p.fuel }}">{{ p.fuel | isk if p.priced else '—' }}</td>
           <td class="num {{ 'pos' if p.profit >= 0 else 'neg' }}" data-v="{{ p.profit }}">{% if p.priced %}<button type="button" class="hv-link" data-cust="{{ p.id }}">{{ p.profit | isk }}</button>{% else %}—{% endif %}</td>
