@@ -33,9 +33,12 @@ def test_a_delivered_courier_messages_the_sender_once(center):
     _queue_alerts(db, ApplyResult(c, False, [("status", "in_progress", "finished")]))
     _queue_alerts(db, ApplyResult(c, False, [("status", "in_progress", "finished")]))   # a re-sync: no second one
     db.commit()
-    assert _queued(db) == [(111, "📦 Your courier was delivered")]
-    body = db.scalar(select(HaulCustomerDM.body))
-    assert "A - Keepstar → C-N4OD - Keepstar" in body and "2.00B ISK" in body
+    assert _queued(db) == [(111, "📦 Contract complete")]
+    import json
+    dm = db.scalar(select(HaulCustomerDM))
+    fields = {f[0]: f[1] for f in json.loads(dm.fields)}
+    assert dm.body == "### A - Keepstar → C-N4OD - Keepstar" and fields["Collateral"] == "2.00B ISK"
+    assert "Hauls completed:  1" in fields["Your stats to date"] and "Volume" in fields and "Reward" in fields
 
 
 def test_alts_logins_when_the_sender_has_none_and_never_a_whole_corp(center):

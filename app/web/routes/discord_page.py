@@ -54,8 +54,8 @@ def _pick(sel: str, id: int, posts: list) -> tuple[str, object]:
     from app.services.hauling_v2 import bot_texts
     if id:
         sel = f"post:{id}"
-    if sel == "announce":
-        return "announce", None
+    if sel in ("announce", "quips"):
+        return sel, None
     if sel == "status":
         st = next((p for p in posts if p.kind == dp.STATUS), None)
         if st is not None:
@@ -96,6 +96,8 @@ async def messages(request: Request, sel: str = "", id: int = 0, edit: int = 0, 
         cur = bot_texts.current(db, picked)
         ctx.update(key=picked, t=t, cur=cur, edited=bot_texts.is_edited(db, picked),
                    check=bot_texts.check(picked, cur["body"], cur["title"]), footer=bot_texts.DM_FOOTER)
+    elif what == "quips":
+        ctx.update(quips=bot_texts.quips(db), quips_edited=bot_texts.quips_edited(db), builtin_quips=len(bot_texts.QUIPS))
     else:
         old = announce.find(db, edit) if edit else None
         d = ({"title": old.get("title") or "", "body": old.get("body") or "", "ping": old.get("ping") or "none",
@@ -115,7 +117,9 @@ async def text_preview(key: str, request: Request):
     require_csrf(request, str(form.get("csrf", "")))
     if key not in bot_texts.TEXTS:
         return JSONResponse({"text": "", "problems": ["No such message"], "length": 0})
-    return JSONResponse(bot_texts.check(key, str(form.get("body") or ""), str(form.get("title") or "")))
+    rows = [str(r) for r in form.getlist("rows")] if form.get("rows_sent") else None
+    signoff = str(form.get("signoff")) if "signoff" in form else None
+    return JSONResponse(bot_texts.check(key, str(form.get("body") or ""), str(form.get("title") or ""), signoff, rows))
 
 
 @router.post("/texts/{key}")
@@ -131,15 +135,27 @@ async def text_save(key: str, request: Request, db: Session = Depends(get_db)):
         bot_texts.save(db, key, "", "")
         flash(request, f"“{t.label}” is back to the built-in wording")
     else:
-        body, title = str(form.get("body") or ""), str(form.get("title") or "")
-        problems = [p for p in bot_texts.check(key, body, title)["problems"] if not p.startswith("Empty")]
+        body, title, signoff = str(form.get("body") or ""), str(form.get("title") or ""), str(form.get("signoff") or "")
+        rows = [str(r) for r in form.getlist("rows")] if form.get("rows_sent") else None
+        problems = [p for p in bot_texts.check(key, body, title, signoff if t.title else None, rows)["problems"] if not p.startswith("Empty")]
         if problems:
             flash(request, "Not saved: " + "; ".join(problems), "error")
             return RedirectResponse(f"/discord?sel=text:{key}", status_code=303)
-        bot_texts.save(db, key, body, title)
+        bot_texts.save(db, key, body, title, signoff, rows)
         flash(request, f"“{t.label}” saved · the bot uses it from now on")
     db.commit()
     return RedirectResponse(f"/discord?sel=text:{key}", status_code=303)
+
+
+@router.post("/quips")
+def quips_save(request: Request, csrf: str = Form(""), quips: str = Form(""), action: str = Form("save"), db: Session = Depends(get_db)):
+    """The haul phrases, one per line; reset goes back to the built-in ones."""
+    from app.services.hauling_v2 import bot_texts
+    require_csrf(request, csrf)
+    n = bot_texts.save_quips(db, "" if action == "reset" else quips)
+    db.commit()
+    flash(request, "Haul phrases back to the built-in ones" if action == "reset" or not n else f"{n} haul phrase{'s' if n != 1 else ''} saved")
+    return RedirectResponse("/discord?sel=quips", status_code=303)
 
 
 # ------------------------------------------------------------------ announcements

@@ -59,37 +59,92 @@ def recipients(db: Session, character_id: int | None) -> list[int]:
                            .where(HaulDiscordUser.character_id.in_(alts), on)))
 
 
-def queue_delivered(db: Session, ref: str, character_id: int | None, title: str, body: str) -> int:
+def queue_delivered(db: Session, ref: str, character_id: int | None, title: str, body: str,
+                    fields: list | None = None) -> int:
     """Queue the delivered message for everyone who should get it. Returns how many were new."""
+    import json
     n = 0
     for uid in recipients(db, character_id):
         stmt = insert(HaulCustomerDM).values(ref=f"{ref}:{uid}"[:64], discord_user_id=uid, title=title[:256],
-                                             body=body, status="pending", attempts=0, created_at=utcnow()
+                                             body=body, fields=json.dumps(fields) if fields else None,
+                                             status="pending", attempts=0, created_at=utcnow()
                                              ).on_conflict_do_nothing(index_elements=["ref"])
         n += db.execute(stmt).rowcount or 0
     return n
 
 
+def _span(start, end) -> str:
+    """19h 8m, 2d 3h, 45m."""
+    if not start or not end or end < start:
+        return ""
+    mins = int((end - start).total_seconds() // 60)
+    d, h, m = mins // 1440, mins % 1440 // 60, mins % 60
+    return f"{d}d {h}h" if d else (f"{h}h {m}m" if h else f"{m}m")
+
+
+def _completed_by(db: Session, acceptor_id: int | None) -> str:
+    """The pilot who flew it, and the owner's Discord name beside it (shown as @name in Discord)."""
+    from app.models import Customer
+    s = get_settings()
+    pilot = ""
+    if acceptor_id:
+        ch = db.get(Character, acceptor_id)
+        cust = None if ch else db.get(Customer, acceptor_id)
+        pilot = (ch.name if ch else (cust.name if cust else "")) or ""
+    owner = f"<@{s.discord_owner_user_id}>" if s.discord_owner_user_id else ""
+    return f"{pilot} ({owner})" if pilot and owner else (pilot or owner)
+
+
+def stats_for(db: Session, payer: tuple[str, int]) -> dict:
+    """The customer's totals to date, as the Ledger counts them: hauls sent and completed,
+    volume, ISK paid and collateral (completed hauls)."""
+    from app.services.hauling_v2 import records
+    db.flush()
+    r = records._tally(db).get(payer)
+    if not r:
+        return {}
+    return {"sent": r["jobs"] + r["open"] + r.get("failed", 0), "done": r["jobs"], "m3": r["m3"],
+            "paid": r["earned"], "collateral": r["collateral"]}
+
+
 def courier_delivered(db: Session, c) -> int:
     """A courier to the corp finished: tell whoever sent it (wording: Discord page → Messages)."""
-    from app.services.hauling_v2 import bot_texts
+    from app.services.hauling_v2 import bot_texts, records
     from app.utils import fmt_isk, fmt_m3
     route = " → ".join(x for x in (getattr(c.start_location, "name", None), getattr(c.end_location, "name", None)) if x)
-    title, body = bot_texts.render(db, "dm_courier", {
-        "customer": getattr(c, "from_name", "") or "", "route": route,
-        "volume": fmt_m3(c.volume_m3) if c.volume_m3 else "",
-        "collateral": f"{fmt_isk(c.collateral_isk)} ISK" if c.collateral_isk else ""})
-    return queue_delivered(db, f"courier:{c.contract_id}", c.issuer_id, title, body)
+    values = {"customer": getattr(c, "from_name", "") or "", "route": route,
+              "volume": fmt_m3(c.volume_m3) if c.volume_m3 else "",
+              "reward": f"{fmt_isk(c.reward_isk)} ISK" if c.reward_isk else "",
+              "collateral": f"{fmt_isk(c.collateral_isk)} ISK" if c.collateral_isk else "",
+              "time": _span(getattr(c, "date_issued", None), getattr(c, "date_completed", None)),
+              "completed_by": _completed_by(db, getattr(c, "acceptor_id", None)),
+              "quip": bot_texts.quip(db, f"courier:{c.contract_id}")}
+    values["pilot"] = values["completed_by"].split(" (")[0]
+    stats = stats_for(db, records.payer_of_contract(c)) if hasattr(c, "for_corporation") else {}
+    title, head, fields = bot_texts.card(db, "dm_courier", values, stats)
+    return queue_delivered(db, f"courier:{c.contract_id}", c.issuer_id, title, head, fields)
 
 
 def bulk_delivered(db: Session, job) -> int:
     """A bulk job closed out (every item back with them): tell whoever asked for it."""
-    from app.services.hauling_v2 import bot_texts
+    from app.services.hauling_v2 import bot_texts, records
     from app.utils import fmt_m3
     m3 = sum(c.volume_m3 or 0 for c in job.contracts)
-    title, body = bot_texts.render(db, "dm_bulk", {"customer": getattr(job, "requester", "") or "",
-                                                   "job": job.code or f"#{job.id}", "volume": fmt_m3(m3) if m3 else ""})
-    return queue_delivered(db, f"bulk:{job.id}", job.issuer_id, title, body)
+    live = list(getattr(job, "live", job.contracts))
+    places = {c.start_location_id for c in live if c.start_location_id}
+    dest = next((c.end_location.system_name for c in job.contracts if getattr(c, "end_location", None)), "") or ""
+    first = min((c.date_issued for c in job.contracts if c.date_issued), default=None)
+    last = max((c.date_completed or c.date_accepted for c in job.contracts if (c.date_completed or c.date_accepted)), default=None)
+    acceptor = next((c.acceptor_id for c in job.contracts if getattr(c, "acceptor_id", None)), None)
+    values = {"customer": getattr(job, "requester", "") or "", "job": job.code or f"#{job.id}",
+              "route": f"{len(places)} pickup{'s' if len(places) != 1 else ''}" + (f" → {dest}" if dest else ""),
+              "volume": fmt_m3(m3) if m3 else "", "contracts": str(len(job.contracts)) if job.contracts else "",
+              "time": _span(first, last), "completed_by": _completed_by(db, acceptor),
+              "quip": bot_texts.quip(db, f"bulk:{job.id}")}
+    values["pilot"] = values["completed_by"].split(" (")[0]
+    stats = stats_for(db, records.payer_of_job(job)) if hasattr(job, "live") else {}
+    title, head, fields = bot_texts.card(db, "dm_bulk", values, stats)
+    return queue_delivered(db, f"bulk:{job.id}", job.issuer_id, title, head, fields)
 
 
 # ------------------------------------------------------------------ the switch
@@ -139,9 +194,16 @@ def _budget_left(now: float | None = None) -> int:
     return max(0, get_settings().discord_customer_dms_per_hour - len(_sent))
 
 
-def card(title: str, body: str) -> discord.Embed:
+def card(title: str, body: str, fields: list | None = None) -> discord.Embed:
+    """The DM as Discord shows it: title, header, the fields (three to a row), the way out."""
     from app.services.hauling_v2.bot_texts import DM_FOOTER
-    return discord.Embed(title=title, description=body + "\n\n" + DM_FOOTER, color=0x22C55E)
+    if not fields:                                      # messages queued before cards had fields
+        return discord.Embed(title=title, description=body + "\n\n" + DM_FOOTER, color=0x22C55E)
+    e = discord.Embed(title=title, description=body or None, color=0x22C55E)
+    for name, value, inline in fields[:25]:
+        e.add_field(name=str(name)[:256] or "\u200b", value=str(value)[:1024] or "\u200b", inline=bool(inline))
+    e.set_footer(text=DM_FOOTER.removeprefix("-# "))
+    return e
 
 
 async def send_pending(bot=None) -> int:
@@ -154,15 +216,16 @@ async def send_pending(bot=None) -> int:
     if not left:
         return 0
     with session_scope() as db:                         # read, then let go of the database
-        todo = [(d.id, d.discord_user_id, d.title, d.body) for d in db.scalars(
+        todo = [(d.id, d.discord_user_id, d.title, d.body, d.fields) for d in db.scalars(
             select(HaulCustomerDM).where(HaulCustomerDM.status == "pending")
             .order_by(HaulCustomerDM.id).limit(left))]
     sent = 0
-    for dm_id, uid, title, body in todo:
+    import json
+    for dm_id, uid, title, body, fields in todo:
         status, error = "sent", None
         try:
             user = await bot.fetch_user(uid)
-            await user.send(embed=card(title, body))
+            await user.send(embed=card(title, body, json.loads(fields) if fields else None))
             _sent.append(time.monotonic())
             sent += 1
         except discord.Forbidden as e:                  # no shared server, or DMs closed: don't keep trying

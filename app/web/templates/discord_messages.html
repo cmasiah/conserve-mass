@@ -40,6 +40,9 @@
       <a class="dc-item{{ ' on' if what == 'text' and key == r.key }}" href="/discord?sel=text:{{ r.key }}">
         <b>{{ r.label }}</b>{% if r.edited %}<i class="hv-pill dc-warn">Edited</i>{% endif %}</a>
       {% endfor %}
+      {% if grp == 'Direct messages' %}
+      <a class="dc-item{{ ' on' if what == 'quips' }}" href="/discord?sel=quips"><b>Haul phrases</b></a>
+      {% endif %}
       {% endfor %}
     </nav>
   </aside>
@@ -141,6 +144,8 @@
 
 {% elif what == 'text' %}
   {% include "partials/dc_text_editor.html" %}
+{% elif what == 'quips' %}
+  {% include "partials/dc_quips.html" %}
 {% else %}
   {% include "partials/dc_announce.html" %}
   {#- A drawer from the right: the button opens it; Esc or a click anywhere else closes it. -#}
