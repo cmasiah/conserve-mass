@@ -198,6 +198,26 @@ def jita_buy(db: Session, type_ids: set[int]) -> dict[int, float]:
         select(MarketPrice).where(MarketPrice.type_id.in_(type_ids))) if p.jita_buy}
 
 
+_refreshing: set = set()          # background refreshes, kept by reference until they finish
+
+
+async def ensure_quick(type_ids: set[int], wait: float = 12.0) -> None:
+    """For pages: wait for a refresh only when an item has never been priced. When every item
+    has a price (just older than an hour), the page uses it and the refresh runs in the
+    background for the next visit, instead of holding the page for up to `wait` seconds."""
+    import asyncio
+    ids = set(type_ids)
+    with session_scope() as db:
+        known = set(db.scalars(select(MarketPrice.type_id).where(MarketPrice.type_id.in_(ids))))
+    if ids <= known:
+        if not _refreshing:                    # one refresh at a time is plenty
+            task = asyncio.create_task(ensure(ids))
+            _refreshing.add(task)
+            task.add_done_callback(_refreshing.discard)
+        return
+    await asyncio.wait_for(ensure(ids), timeout=wait)
+
+
 def jita_sell(db: Session, type_ids: set[int]) -> dict[int, float]:
     return {p.type_id: p.jita_sell for p in db.scalars(
         select(MarketPrice).where(MarketPrice.type_id.in_(type_ids))) if p.jita_sell}

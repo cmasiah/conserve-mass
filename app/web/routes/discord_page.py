@@ -32,9 +32,7 @@ async def messages(request: Request, id: int = 0, db: Session = Depends(get_db))
     names = {c["id"]: c["name"] for c in srv["channels"]}
     templates = list(db.scalars(select(DiscordTemplate).where(DiscordTemplate.post_id == picked.id)
                                 .order_by(DiscordTemplate.id))) if picked else []
-    checks = {}
-    for cid in {dp.channel_of(p) for p in posts if dp.channel_of(p)}:
-        checks[cid] = await dp.channel_check(cid, dp.needs_for(posts, cid))
+    checks = await dp.channel_checks({cid: dp.needs_for(posts, cid) for cid in {dp.channel_of(p) for p in posts if dp.channel_of(p)}})
     return render(request, "discord_messages.html", dc_page="messages", posts=posts, picked=picked, preview=text,
                   templates=templates, checks=checks,
                   problems=problems, variables=dp.reference(db), channels=srv["channels"], channel_names=names,
@@ -183,9 +181,11 @@ async def bot_page(request: Request, db: Session = Depends(get_db)):
     db.commit()
     srv = await dp.server()
     names = {c["id"]: c["name"] for c in srv["channels"]}
+    ids = sorted({dp.channel_of(p) for p in posts if dp.channel_of(p)})
+    checks = await dp.channel_checks({cid: dp.needs_for(posts, cid) for cid in ids})
     channels = []
-    for cid in sorted({dp.channel_of(p) for p in posts if dp.channel_of(p)}):
-        chk = await dp.channel_check(cid, dp.needs_for(posts, cid))
+    for cid in ids:
+        chk = checks[cid]
         channels.append({"id": cid, "name": names.get(cid) or chk.get("name") or str(cid), "check": chk,
                          "posts": [p.name for p in posts if dp.channel_of(p) == cid]})
     return render(request, "discord_bot.html", dc_page="bot", lists=setup.lists(db), bot=_bot_ctx(),

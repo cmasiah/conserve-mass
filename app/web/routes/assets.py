@@ -621,7 +621,7 @@ async def _doctrine_status(db: Session) -> tuple[dict, dict]:
         except Exception:  # noqa: BLE001 — shown by number until next time
             pass
     try:
-        await asyncio.wait_for(prices.ensure(first["type_ids"]), timeout=12)
+        await prices.ensure_quick(first["type_ids"])          # waits only for items never priced
     except Exception:  # noqa: BLE001 — priced with what's cached
         pass
     db.expire_all()

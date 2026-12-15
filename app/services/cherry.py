@@ -9,11 +9,12 @@ how many of each part, and where a given item sits.
 """
 from __future__ import annotations
 
+import copy
 import json
 import re
 from collections import defaultdict
 
-from sqlalchemy import func, select
+from sqlalchemy import event, func, or_, select
 from sqlalchemy.orm import Session
 
 from app.db import utcnow
@@ -348,6 +349,33 @@ def boxes(db: Session) -> list[dict]:
     return out
 
 
+# ------------------------------------------------------------------ one answer per request
+# The page, the alerts, the report and the members' view each ask for the hulls and parts
+# several times over (critical, part_groups, visibility...). Within one database session the
+# answer can't change until something is written, so it is worked out once and handed out as
+# a copy; any flush, commit or rollback forgets it.
+
+_MEMO = "cherry.memo"
+
+
+def _memo(db: Session, name: str, fn):
+    m = db.info.setdefault(_MEMO, {})
+    if name not in m:
+        m[name] = fn()
+    return copy.deepcopy(m[name])
+
+
+def forget(db: Session) -> None:
+    db.info.pop(_MEMO, None)
+
+
+@event.listens_for(Session, "after_flush")
+@event.listens_for(Session, "after_commit")
+@event.listens_for(Session, "after_rollback")
+def _forget_on_write(session, *_args) -> None:
+    session.info.pop(_MEMO, None)
+
+
 def _rows(db: Session):
     return db.execute(select(CherryItem.type_id, CherryItem.quantity, CherryItem.kind, CherryBox.name)
                       .join(CherryBox, CherryBox.id == CherryItem.box_id)).all()
@@ -374,6 +402,10 @@ def find(db: Session, q: str) -> list[dict]:
 
 
 def hull_groups(db: Session) -> list[dict]:
+    return _memo(db, "hull_groups", lambda: _hull_groups(db))
+
+
+def _hull_groups(db: Session) -> list[dict]:
     """[{label, total, hulls: [{type_id, bp_id, name, count, originals, boxes, min, state}]}]
     for every capital hull we hold, or have ever held (so "out" still shows)."""
     rows = _rows(db)
@@ -383,8 +415,8 @@ def hull_groups(db: Session) -> list[dict]:
     # every capital hull that can be built, so ones we've never held show as 0 too
     want_groups = {g for _l, gs in HULL_CLASSES for g in gs} - NOT_LISTED_UNOWNED
     gids = {gid for gid, n in groups.items() if n in want_groups}
-    hull_types = [t for t in db.scalars(select(SdeType).where(SdeType.published.is_(True))) if t.group_id in gids
-                  or t.name in NAME_CLASS]
+    hull_types = list(db.scalars(select(SdeType).where(SdeType.published.is_(True),     # in SQL: not every type in EVE
+                                                       or_(SdeType.group_id.in_(gids or {0}), SdeType.name.in_(list(NAME_CLASS))))))
     unowned = dict(db.execute(select(SdeProduct.type_id, SdeProduct.blueprint_type_id)
                               .where(SdeProduct.activity == "manufacturing",
                                      SdeProduct.type_id.in_({t.type_id for t in hull_types}))).all()) if hull_types else {}
@@ -445,7 +477,7 @@ def hull_groups(db: Session) -> list[dict]:
 
 def _deductions(db: Session) -> dict[tuple[int, str], int]:
     from app.services.cherry_contracts import deductions
-    return deductions(db)
+    return _memo(db, "deductions", lambda: deductions(db))
 
 
 def _hull_class(group: str | None, product_name: str) -> str | None:
@@ -479,6 +511,10 @@ def category_of(name: str, type_id: int, group: str, cat_id: int | None, cat_map
 
 
 def parts(db: Session) -> list[dict]:
+    return _memo(db, "parts", lambda: _parts(db))
+
+
+def _parts(db: Session) -> list[dict]:
     """Stock by item type (hull copies excluded) with category and minimum."""
     rows = _rows(db)
     have: dict[int, int] = defaultdict(int)
