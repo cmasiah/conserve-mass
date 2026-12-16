@@ -555,6 +555,7 @@
   document.addEventListener('pointerdown', e => { if (!menu.hidden && !e.target.closest('.hv-menu')) menu.hidden = true; });
 
   initRun();
+  window.hvMapReload = initRun;                    // the customer site's order tracker swaps the map's data, then calls this
   // pilot positions, fatigue and incursions refresh behind the page; the next load shows them
   if (mode !== 'jump' && !root.dataset.portal) fetch('/hauling-v2/live', { headers: { 'X-Requested-With': 'fetch' } }).catch(() => {});
 })();

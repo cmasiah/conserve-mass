@@ -70,6 +70,17 @@
           <button type="button" data-act="from">Set pickup</button>
           <button type="button" data-act="to">Set drop-off</button>
         </div>
+        {#- The order tracker: a slim strip over the foot of the map, filled in by haul-order.js
+            when a contract is opened, and kept up to date while it is. -#}
+        <div class="hs-tracker" id="hs-tracker" hidden>
+          <div class="hs-tr-head">
+            <span class="ore-sub" data-tr-kind></span><b class="hs-tr-title" data-tr-title></b>
+            <span class="hs-tr-facts" data-tr-facts></span>
+            <button type="button" class="hs-tr-x" data-tr-close aria-label="Close">✕</button>
+          </div>
+          <div class="hs-tr-rail"><div class="hs-tr-line"><i data-tr-fill></i></div><ol class="hs-tr-steps" data-tr-steps></ol></div>
+        </div>
+        <script nonce="{{ csp_nonce() }}" type="application/json" id="hs-order-data">{{ order | tojson }}</script>
       </div>
     </section>
 
@@ -122,9 +133,9 @@
           <thead><tr><th data-sort="text">Date</th><th data-sort="text">Job</th><th data-sort="text">Status</th><th class="num" data-sort="num">m³</th><th class="num" data-sort="num">Collateral</th></tr></thead>
           <tbody>
             {% for j in record.jobs %}
-            <tr><td data-v="{{ j.at.isoformat() if j.at else '' }}">{{ j.at.strftime('%Y-%m-%d') if j.at else '—' }}</td>
+            <tr data-order="{{ j.ref }}"><td data-v="{{ j.at.isoformat() if j.at else '' }}">{{ j.at.strftime('%Y-%m-%d') if j.at else '—' }}</td>
               <td><a class="hs-order-link" href="/order/{{ j.ref }}">{{ j.what }}</a></td>
-              <td><i class="hv-pill {{ 'hv-pill-ok' if j.done else ('hv-pill-cap' if j.cancelled else 'hs-pill-live') }}">{{ j.stage | upper }}</i></td>
+              <td><i class="hv-pill {{ 'hv-pill-ok' if j.done else ('hv-pill-cap' if j.cancelled else 'hs-pill-live') }}" data-stage>{{ j.stage | upper }}</i></td>
               <td class="num" data-v="{{ j.m3 or 0 }}">{{ '{:,.0f}'.format(j.m3 or 0) }}</td>
               <td class="num" data-v="{{ j.collateral or 0 }}">{{ (j.collateral | isk) if j.collateral else '—' }}</td></tr>
             {% endfor %}
@@ -141,5 +152,6 @@
   <script src="/static/tips.js?v={{ ASSET_V }}"></script>
   <script src="/static/tables.js?v={{ ASSET_V }}"></script>
   <script src="/static/hauling-v2.js?v={{ ASSET_V }}"></script>
+  <script src="/static/haul-order.js?v={{ ASSET_V }}"></script>
 </body>
 </html>

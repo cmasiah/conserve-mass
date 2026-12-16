@@ -203,6 +203,12 @@ def _form(request: Request) -> dict:
 
 @app.get("/")
 def home(request: Request, who: HaulWebCustomer = Depends(customer), db: Session = Depends(get_db)):
+    return _home(request, who, db)
+
+
+def _home(request: Request, who: HaulWebCustomer, db: Session, order: dict | None = None):
+    """The site's one page. With `order`, it opens on that order: its route on the map and the
+    status tracker over it."""
     form = _form(request)
     avoid = ()                                           # rerouting is the owner's tool
     s = pricing.load_settings(db)
@@ -231,34 +237,40 @@ def home(request: Request, who: HaulWebCustomer = Depends(customer), db: Session
                  dest_other=True, collateral_required=True, form=form,
                  kinds=portal.KINDS, settings={"hubs": s.hubs}, systems=freight.fountain_names(db, limit=500),
                  pickup_rows=rows, missing=missing, need=need, query=urlencode(pairs),
-                 map=portal.map_for(db, steps, s), record=portal.history(db, who),
+                 map=portal.order_map(db, order["legs"]) if order else portal.map_for(db, steps, s),
+                 order=_order_out(order) if order else None, record=portal.history(db, who),
                  alts=portal.alt_corps_of(db, who), waiting=portal.waiting_of(db, who), **got)
 
 
 ORDER_REF = __import__("re").compile(r"^[cb][0-9]{1,19}$")
+ORDER_KEYS = ("ref", "kind", "title", "stages", "at", "label", "done", "cancelled", "times", "facts")
 
 
-def _corner(db: Session, who: HaulWebCustomer) -> dict:
-    """What the shared header needs on every signed-in page."""
-    tier, _discount = portal.tier_of(db, who)
-    return {"who": who, "tier": portal.tier_label(tier), "cherry": tier == pricing.TIER_CHERRY,
-            "alts": portal.alt_corps_of(db, who), "waiting": portal.waiting_of(db, who)}
+def _order_out(o: dict) -> dict:
+    """What of an order goes to the page: its stages and what the customer contracted."""
+    return {k: o[k] for k in ORDER_KEYS}
 
 
 @app.get("/order/{ref}.json")
-def order_json(ref: str, request: Request, who: HaulWebCustomer = Depends(customer), db: Session = Depends(get_db)):
-    """Where one order stands, for its page to follow while open. Only the customer's own."""
+def order_json(ref: str, request: Request, map: int = 0, who: HaulWebCustomer = Depends(customer),
+               db: Session = Depends(get_db)):
+    """Where one order stands, for the tracker to follow while it is open (`map=1` adds its
+    route for the map). Only the customer's own."""
     o = portal.order(db, who, ref) if ORDER_REF.match(ref) else None
     if o is None:
         return Response(status_code=404)
     from fastapi.responses import JSONResponse
-    return JSONResponse({k: o[k] for k in ("at", "label", "done", "cancelled", "times")})
+    out = _order_out(o)
+    if map:
+        out["map"] = portal.order_map(db, o["legs"])
+    return JSONResponse(out)
 
 
 @app.get("/order/{ref}")
 def order_page(ref: str, request: Request, who: HaulWebCustomer = Depends(customer), db: Session = Depends(get_db)):
-    """One order, like a delivery tracker. Someone else's order (or none) is simply not found."""
+    """The site opened on one order (the link a customer is sent). Someone else's order, or
+    none, is simply not found."""
     o = portal.order(db, who, ref) if ORDER_REF.match(ref) else None
     if o is None:
         return Response("Not found", status_code=404)
-    return _page(request, "haul_order.html", o=o, map=portal.order_map(db, o["legs"]), **_corner(db, who))
+    return _home(request, who, db, order=o)

@@ -378,23 +378,34 @@ def test_stages_follow_eve_for_couriers_and_the_job_for_bulk():
     assert st("bulk", "delivered", bad_return) == ("Delivered", False)
 
 
-def test_an_order_page_tracks_one_of_their_own_contracts_and_no_one_elses(site, monkeypatch):
+def test_a_contract_opens_its_tracker_over_the_map_and_no_one_elses_can_be_opened(site, monkeypatch):
+    """Clicking a contract puts its route on the map and a status strip over it; the same view
+    has its own link. Only their own orders; nothing of how the job is flown."""
     c, db = site
     mine = _contract(db, 30, issuer=9001, frm=102, to=104, volume=60_000, reward=25e6, collateral=2e9, status="outstanding")
-    theirs = _contract(db, 31, issuer=9077, name="Stranger", corp=7070, frm=103, to=104, status="outstanding")
+    _contract(db, 31, issuer=9077, name="Stranger", corp=7070, frm=103, to=104, status="outstanding")
     db.commit()
     _sign_in(c, monkeypatch)
     home = c.get("/").text
-    assert 'href="/order/c30"' in home and 'href="/order/c31"' not in home and ">PENDING<" in home
+    assert 'data-order="c30"' in home and 'href="/order/c30"' in home and 'data-order="c31"' not in home and ">PENDING<" in home
+    assert 'id="hs-tracker" hidden' in home and "/static/haul-order.js" in home and c.get("/static/haul-order.js").status_code == 200
+    assert json.loads(re.search(r'id="hs-order-data">(.*?)</script>', home, re.S).group(1)) is None       # nothing open yet
+    # what the strip is filled from, with the job's route for the map
+    d = c.get("/order/c30.json?map=1").json()
+    assert (d["ref"], d["kind"], d["title"], d["label"], d["at"]) == ("c30", "courier", "A → C-N4OD", "Pending", 0)
+    assert d["stages"] == ["Pending", "Accepted", "Completed"] and ["Collateral", "2,000,000,000 ISK"] in d["facts"]
+    assert d["map"]["detail"] == "line" and len(d["map"]["jumps"]) == 1 and d["map"]["pilots"] == []
+    assert set(d) == {"ref", "kind", "title", "stages", "at", "label", "done", "cancelled", "times", "facts", "map"}
+    assert "map" not in c.get("/order/c30.json").json()                                                  # the minute check is light
+    # its own link: the same page, opened on the order (its map already in place)
     page = c.get("/order/c30")
-    assert page.status_code == 200 and "A → C-N4OD" in page.text and "Pending" in page.text and "Completed" in page.text
-    assert 'class="is-now"' in page.text and "2,000,000,000 ISK" in page.text and "Link alt corp" in page.text
+    assert page.status_code == 200 and "Your contracts" in page.text and 'name="frm"' in page.text
+    opened = json.loads(re.search(r'id="hs-order-data">(.*?)</script>', page.text, re.S).group(1))
+    assert opened["ref"] == "c30" and opened["label"] == "Pending" and "legs" not in opened
     m = _map(page.text)
-    assert m["detail"] == "line" and len(m["jumps"]) == 1 and m["pilots"] == []
-    for word in ("Competitor", "Fuel", "Profit", "Floor", "hv-step"):
+    assert m["detail"] == "line" and len(m["jumps"]) == 1
+    for word in ("Competitor", "Profit", "Floor", "hv-step"):
         assert word not in page.text, word
-    assert c.get("/order/c30.json").json() == {"at": 0, "label": "Pending", "done": False, "cancelled": False,
-                                               "times": c.get("/order/c30.json").json()["times"]}
     # it moves on as EVE does
     mine.status = "in_progress"
     db.commit()
