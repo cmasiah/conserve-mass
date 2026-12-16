@@ -319,6 +319,31 @@
     if (!a || !b) return false;
     return setField(!a.value.trim() ? 'frm' : !b.value.trim() ? 'to' : fillTurn, value);
   }
+  // Bulk on the customer site: every pickup with a system needs its m³ or a Janice link.
+  function checkPickups() {
+    const box = rowsBox(), need = root.querySelector('.hv-need');
+    if (!box || !need) return true;
+    let missing = 0;
+    box.querySelectorAll('.hv-prow').forEach(r => {
+      const sys = r.querySelector('[name="ps"]').value.trim(), amt = r.querySelector('[name="pv"]').value.trim();
+      const bad = !!sys && !amt;
+      r.classList.toggle('is-missing', bad);
+      missing += bad;
+    });
+    need.hidden = !missing;
+    return !missing;
+  }
+  root.addEventListener('submit', e => {
+    if (!e.target.matches('.hv-simform') || !root.querySelector('.hv-need')) return;
+    if (!checkPickups()) {
+      e.preventDefault();
+      const first = root.querySelector('.hv-prow.is-missing [name="pv"]');
+      if (first) first.focus();
+    }
+  }, true);
+  root.addEventListener('input', e => {                                // the outline clears as soon as it is filled
+    if (e.target.closest('.hv-prow') && root.querySelector('.hv-prow.is-missing')) checkPickups();
+  });
   root.addEventListener('change', e => {                               // Destination: Other shows the system box
     if (!e.target.matches('[data-dest]')) return;
     const box = root.querySelector('[data-dest-other]'), on = e.target.value === '__other__';

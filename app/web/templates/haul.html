@@ -57,6 +57,7 @@
         <input type="hidden" name="kind" value="{{ form.kind }}">
         {% include "partials/hv2_simfields.html" %}
         <button type="submit" class="ore-preset hv-go">Quote</button>
+        <span class="hv-need" {{ '' if need else 'hidden' }}>{{ need or 'Required: m³ or Janice link' }}</span>
       </form>
       {% include "partials/hv2_simfacts.html" %}
       {% if notes %}<div class="hv-pills">{% for n in notes %}<i class="hv-pill">{{ n }}</i>{% endfor %}</div>{% endif %}
@@ -70,7 +71,7 @@
           <button type="button" data-view="true" aria-pressed="false">True LY</button>
         </div>
         <div class="hv-seg hv-layers" role="group" aria-label="Layers">
-          {% set layers = (('jam', 'Jammed'), ('tether', 'Tether'), ('hubs', 'Hubs'), ('gates', 'Gates'), ('names', 'Names')) if map and map.detail == 'full'
+          {% set layers = (('jam', 'Jammed'), ('hubs', 'Hubs'), ('gates', 'Gates'), ('names', 'Names')) if map and map.detail == 'full'
              else (('jam', 'Incursions'), ('hubs', 'Hubs'), ('gates', 'Gates'), ('names', 'Names')) %}
           {% for key, label in layers %}
           <button type="button" data-layer="{{ key }}" aria-pressed="{{ 'false' if key == 'names' else 'true' }}">{{ label }}</button>

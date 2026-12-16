@@ -11,7 +11,7 @@
 {% elif form.kind == 'bulk' %}
 <div class="ore-f ore-f-wide hv-rows" id="hv-rows"><span>Pickups · m³ or Janice link</span>
   {% for name, amount in (pickup_rows or []) + [('', '')] %}
-  <div class="hv-prow"><input name="ps" value="{{ name }}" list="hv-systems" placeholder="System" autocomplete="off" aria-label="Pickup system"><input name="pv" value="{{ amount }}" placeholder="m³ or link" autocomplete="off" aria-label="Volume or Janice link"><button type="button" class="hv-pill hv-pill-btn" data-delrow aria-label="Remove pickup">✕</button></div>
+  <div class="hv-prow {{ 'is-missing' if missing and loop.index0 in missing }}"><input name="ps" value="{{ name }}" list="hv-systems" placeholder="System" autocomplete="off" aria-label="Pickup system"><input name="pv" value="{{ amount }}" placeholder="m³ or link" autocomplete="off" aria-label="Volume or Janice link"><button type="button" class="hv-pill hv-pill-btn" data-delrow aria-label="Remove pickup">✕</button></div>
   {% endfor %}
   <button type="button" class="ore-chip hv-addrow" data-addrow>+ Pickup</button>
 </div>

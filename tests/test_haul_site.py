@@ -187,8 +187,8 @@ def test_the_owner_chooses_how_much_of_the_flight_the_map_shows(site, monkeypatc
     jumps = [st for st in steps if st["kind"] == "jump"]
     assert any(not st["loaded"] for st in jumps)
     full = portal.map_for(db, steps, s, portal.MAP_FULL)
-    assert len(full["jumps"]) == len(jumps) and any("o" in n.get("f", "") for n in full["nodes"]) \
-        and any("t" in n.get("f", "") for n in full["nodes"])
+    assert len(full["jumps"]) == len(jumps) and any("o" in n.get("f", "") for n in full["nodes"])
+    assert not any("t" in n.get("f", "") for n in full["nodes"])                      # the tether never reaches the site
     loaded = portal.map_for(db, steps, s, portal.MAP_LOADED)
     assert len(loaded["jumps"]) == sum(1 for st in jumps if st["loaded"]) and all(j["loaded"] for j in loaded["jumps"])
     assert [j["n"] for j in loaded["jumps"]] == list(range(1, len(loaded["jumps"]) + 1))
@@ -203,6 +203,9 @@ def test_the_owner_chooses_how_much_of_the_flight_the_map_shows(site, monkeypatc
     _sign_in(c, monkeypatch)
     page = c.get("/?kind=courier&frm=D&to=C-N4OD&m3=200k&collateral=0").text
     assert _map(page)["detail"] == "line" and len(_map(page)["jumps"]) == 1 and ">Tether<" not in page
+    portal.set_map_detail(db, "full")
+    db.commit()
+    assert ">Tether<" not in c.get("/?kind=courier&frm=D&to=C-N4OD&m3=200k&collateral=0").text
     portal.set_map_detail(db, "nonsense")
     assert portal.map_detail(db) == portal.MAP_FULL
 
@@ -341,3 +344,18 @@ def test_the_hover_card_is_built_once_and_every_page_with_tips_loads_it():
         html = tpl.read_text()
         if "/static/tips.js" in html:
             assert "/static/css/hover-card.css" in html, tpl.name
+
+
+def test_a_bulk_pickup_without_m3_or_a_link_is_outlined_and_nothing_is_quoted(site, monkeypatch):
+    c, db = site
+    seen = []
+    real = board.simulate
+    monkeypatch.setattr(board, "simulate", lambda db, **kw: seen.append(kw) or real(db, **kw))
+    _sign_in(c, monkeypatch)
+    page = c.get("/", params={"kind": "bulk", "to": "C-N4OD", "ps": ["A", "B", "D"], "pv": ["120k", "", ""]}).text
+    assert not seen and "Your price" not in page
+    assert page.count("hv-prow is-missing") == 2 and re.search(r'class="hv-need"\s*>Required: m³ or Janice link<', page)
+    assert "UNREAD" not in page
+    fine = c.get("/", params={"kind": "bulk", "to": "C-N4OD", "ps": ["A", "B"], "pv": ["120k", "80k"]}).text
+    assert seen and "is-missing" not in fine and re.search(r'class="hv-need" hidden', fine)
+    assert re.search(r'class="hv-need" hidden', c.get("/?kind=bulk").text)            # an empty form says nothing yet

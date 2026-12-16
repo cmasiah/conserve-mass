@@ -497,3 +497,7 @@
 .ore-hud .hv-simform input::placeholder { font: 400 .72rem/1.2 system-ui, sans-serif; letter-spacing: 0; color: var(--steel); opacity: .75; }
 .ore-hud .hv-simform .ore-f[hidden] { display: none; }
 .ore-hud .hv-simform .hv-must { font-style: normal; font-size: .62rem; letter-spacing: .08em; margin-left: .3rem; color: rgba(239, 68, 68, .7); }
+/* A pickup with a system but no m³ or Janice link: its box outlined red, the reason under Quote. */
+.ore-hud .hv-prow.is-missing [name="pv"] { border-color: var(--red) !important; box-shadow: 0 0 0 1px rgba(239, 68, 68, .35); }
+.ore-hud .hv-need { display: block; margin-top: .35rem; color: var(--red); font-size: .8rem; text-align: center; }
+.ore-hud .hv-need[hidden] { display: none; }
