@@ -1,0 +1,21 @@
+/* The hover card: the one label tips.js floats above every page (the main app, the Cherry
+   Orchard and the hauling site). Built once here; every page that loads tips.js loads this.
+   tips.js marks the page html.ftips, which hides the older in-place ::after labels, so a hover
+   never shows twice. */
+html.ftips [data-tip]:hover::after { display: none !important; content: none !important; }
+.ftip { position: fixed; z-index: 1001; left: 0; top: 0; max-width: 300px; width: max-content; white-space: pre-line; pointer-events: none;
+  padding: .3rem .6rem; border-radius: 2px; font: 400 .78rem/1.4 system-ui, sans-serif; letter-spacing: 0; text-transform: none; text-align: left;
+  background: #0d1015; color: #e4e4e7; border: 1px solid rgba(148, 163, 184, .28); border-left: 2px solid #f59e0b;
+  box-shadow: 0 8px 22px rgba(0, 0, 0, .45); opacity: 0; visibility: hidden; transition: opacity .1s ease; }
+.ftip.on { opacity: 1; visibility: visible; }
+/* On the HUD pages (Slots, Cherry Orchard, Characters, ...) every label wears the card the rich hovers wear */
+.ftip.ftip-card { max-width: 300px; padding: 8px 11px; border-radius: 2px; text-align: left; text-transform: none; letter-spacing: 0;
+  font: 400 12px/1.35 system-ui, sans-serif; color: var(--bone, #e6e6e6); background: #0d1015;
+  border: 1px solid rgba(148, 163, 184, .28); border-left: 2px solid var(--amber, #e8a33c) !important; box-shadow: 0 10px 28px rgba(0, 0, 0, .55); }
+.ftip.ftip-rich { max-width: 380px; min-width: 220px; white-space: normal; padding: 9px 12px; }
+.ftip .ftip-head { margin-bottom: 5px; color: var(--amber, #e8a33c); font-weight: 700; font-size: 12px; letter-spacing: .04em; }
+.ftip .ftip-rows { display: grid; grid-template-columns: auto auto 1fr; gap: 3px 12px; align-items: baseline; }
+.ftip .ftip-rows span { color: #9ca3af; white-space: nowrap; }
+.ftip .ftip-rows b { color: #e6e6e6; font: 500 12px "JetBrains Mono", ui-monospace, monospace; text-align: right; white-space: nowrap; }
+.ftip .ftip-rows i { color: #9ca3af; font-style: normal; font-size: 11px; text-align: right; white-space: nowrap; }
+.ftip .ftip-foot { margin-top: 6px; padding-top: 5px; border-top: 1px solid rgba(148, 163, 184, .2); color: #c4c7cc; }

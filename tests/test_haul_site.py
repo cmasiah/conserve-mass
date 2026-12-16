@@ -83,6 +83,13 @@ def test_only_the_site_lives_on_its_port_and_signing_in_registers_the_customer(s
     assert "Regular" in page.text and "Alliance rate" in page.text and "haul_session" in c.cookies
     assert page.headers["x-frame-options"] == "DENY" and "frame-ancestors 'none'" in page.headers["content-security-policy"]
     assert 'title="' not in page.text
+    # the corner: logo top left; Link alt corp, the tier badge, the portrait, Sign out, in that order;
+    # hovers are the app's one hover card (its stylesheet loads, which hides the old in-place label)
+    h = page.text
+    assert h.index("hs-logo") < h.index("<h1>") and c.get("/static/conserve-mass-icon.png").status_code == 200
+    assert h.index("Link alt corp") < h.index("Alliance rate") < h.index("portrait?size=64") < h.index("Sign out")
+    assert "/static/css/hover-card.css" in h and c.get("/static/css/hover-card.css").status_code == 200
+    assert "html.ftips [data-tip]:hover::after" in c.get("/static/css/hover-card.css").text
     # a cookie of this site is no cookie of the main app
     from app.main import app as main_app
     m = TestClient(main_app)             # no startup: with LINK_* set it would open the site's real port
@@ -180,8 +187,8 @@ def test_the_owner_chooses_how_much_of_the_flight_the_map_shows(site, monkeypatc
     jumps = [st for st in steps if st["kind"] == "jump"]
     assert any(not st["loaded"] for st in jumps)
     full = portal.map_for(db, steps, s, portal.MAP_FULL)
-    assert len(full["jumps"]) == len(jumps) and any("o" in n.get("f", "") for n in full["nodes"]) \
-        and any("t" in n.get("f", "") for n in full["nodes"])
+    assert len(full["jumps"]) == len(jumps) and any("o" in n.get("f", "") for n in full["nodes"])
+    assert not any("t" in n.get("f", "") for n in full["nodes"])                      # the tether never reaches the site
     loaded = portal.map_for(db, steps, s, portal.MAP_LOADED)
     assert len(loaded["jumps"]) == sum(1 for st in jumps if st["loaded"]) and all(j["loaded"] for j in loaded["jumps"])
     assert [j["n"] for j in loaded["jumps"]] == list(range(1, len(loaded["jumps"]) + 1))
@@ -196,6 +203,9 @@ def test_the_owner_chooses_how_much_of_the_flight_the_map_shows(site, monkeypatc
     _sign_in(c, monkeypatch)
     page = c.get("/?kind=courier&frm=D&to=C-N4OD&m3=200k&collateral=0").text
     assert _map(page)["detail"] == "line" and len(_map(page)["jumps"]) == 1 and ">Tether<" not in page
+    portal.set_map_detail(db, "full")
+    db.commit()
+    assert ">Tether<" not in c.get("/?kind=courier&frm=D&to=C-N4OD&m3=200k&collateral=0").text
     portal.set_map_detail(db, "nonsense")
     assert portal.map_detail(db) == portal.MAP_FULL
 
@@ -323,3 +333,29 @@ def test_the_site_form_destination_other_volume_link_and_required_collateral(sit
     assert re.search(r'value="__other__"\s+selected', page) and not re.search(r'data-dest-other\s+hidden', page)
     assert "Your price" in page or "hv-err" in page
     # the Command Center keeps its Hub list and an optional collateral
+
+
+def test_the_hover_card_is_built_once_and_every_page_with_tips_loads_it():
+    from pathlib import Path
+    root = Path(__file__).resolve().parents[1] / "app/web"
+    import re
+    assert not re.search(r"^\.ftip", (root / "static/app.css").read_text(), re.M)        # the card's rules live in one file
+    for tpl in root.joinpath("templates").rglob("*.html"):
+        html = tpl.read_text()
+        if "/static/tips.js" in html:
+            assert "/static/css/hover-card.css" in html, tpl.name
+
+
+def test_a_bulk_pickup_without_m3_or_a_link_is_outlined_and_nothing_is_quoted(site, monkeypatch):
+    c, db = site
+    seen = []
+    real = board.simulate
+    monkeypatch.setattr(board, "simulate", lambda db, **kw: seen.append(kw) or real(db, **kw))
+    _sign_in(c, monkeypatch)
+    page = c.get("/", params={"kind": "bulk", "to": "C-N4OD", "ps": ["A", "B", "D"], "pv": ["120k", "", ""]}).text
+    assert not seen and "Your price" not in page
+    assert page.count("hv-prow is-missing") == 2 and re.search(r'class="hv-need"\s*>Required: m³ or Janice link<', page)
+    assert "UNREAD" not in page
+    fine = c.get("/", params={"kind": "bulk", "to": "C-N4OD", "ps": ["A", "B"], "pv": ["120k", "80k"]}).text
+    assert seen and "is-missing" not in fine and re.search(r'class="hv-need" hidden', fine)
+    assert re.search(r'class="hv-need" hidden', c.get("/?kind=bulk").text)            # an empty form says nothing yet

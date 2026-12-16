@@ -37,7 +37,7 @@ app.mount("/static/fonts", StaticFiles(directory=STATIC / "fonts"), name="fonts"
 
 # The few files of the main app that the officers' Stock page uses; nothing else is served.
 SHARED = {"app.css", "dock.css", "dock.js", "cherry-dock.js", "tables.js", "pager.js", "tips.js", "ui.js",
-          "css/ore.css", "css/cherry-ore.css"}
+          "css/ore.css", "css/cherry-ore.css", "css/hover-card.css"}
 
 
 @app.get("/static/{name:path}")

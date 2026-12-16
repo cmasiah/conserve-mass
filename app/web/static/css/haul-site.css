@@ -2,8 +2,27 @@
 .ore-hud.hv.hs { position: static; left: auto; width: auto; min-height: 100vh; margin: 0 auto; max-width: 1800px; border-radius: 0; font-family: system-ui, -apple-system, "Segoe UI", sans-serif;
   --hv-h: clamp(460px, calc(100vh - 215px), 940px); }
 .ore-hud .hs-head { flex-wrap: wrap; align-items: center; }
-.ore-hud .hs-who { margin-left: auto; display: flex; flex-wrap: wrap; align-items: center; gap: .5rem; }
-.ore-hud .hs-who img { border-radius: 2px; border: 1px solid var(--line); display: block; }
+.ore-hud .hs-logo { width: 44px; height: 44px; border-radius: 8px; display: block; flex: none; box-shadow: 0 0 14px rgba(245, 158, 11, .25); }
+.ore-hud .hs-who { margin-left: auto; display: flex; flex-wrap: wrap; align-items: center; gap: .55rem; }
+/* Everything in the corner is one height and one type, so badges and buttons line up. */
+.ore-hud .hs-btn { box-sizing: border-box; display: inline-flex; align-items: center; height: 28px; margin: 0; padding: 0 .7rem;
+  border: 1px solid var(--amber); border-radius: 2px; background: transparent; color: var(--amber); white-space: nowrap;
+  font: 600 .74rem/1 "Rajdhani", sans-serif; letter-spacing: .1em; text-transform: uppercase; font-style: normal; }
+.ore-hud button.hs-btn { cursor: pointer; transition: background .15s ease, color .15s ease; }
+/* !important: the Command Center's blanket button hover (hauling-ore.css) is !important too */
+.ore-hud.hv .hs-who button.hs-btn:hover { background: var(--amber) !important; border-color: var(--amber) !important; color: #0b0d11 !important; }
+.ore-hud .hs-cherry { border-color: rgba(239, 68, 68, .8); color: var(--red); }
+.ore-hud .hs-tier { border-color: var(--green); color: var(--green); }
+.ore-hud .hs-tag-alt { border-color: var(--line); color: var(--bone); }
+.ore-hud .hs-tag-wait { border-color: var(--amber); color: var(--amber); border-style: dashed; }
+/* Link alt corp: blue, breathing slowly so it is noticed without nagging. */
+.ore-hud .hs-alt { border-color: #38bdf8; color: #7dd3fc; animation: hs-call 4.2s ease-in-out infinite; }
+.ore-hud.hv .hs-who button.hs-alt:hover { background: #38bdf8 !important; border-color: #38bdf8 !important; color: #06121c !important; animation: none; opacity: 1; }
+@keyframes hs-call { 0%, 100% { opacity: .55; box-shadow: 0 0 0 rgba(56, 189, 248, 0); }
+  50% { opacity: 1; box-shadow: 0 0 12px rgba(56, 189, 248, .45); } }
+.ore-hud .hs-me { display: inline-flex; align-items: center; gap: .45rem; height: 28px; }
+.ore-hud .hs-me img { width: 28px; height: 28px; border-radius: 2px; border: 1px solid var(--line); display: block; }
+@media (prefers-reduced-motion: reduce) { .ore-hud .hs-alt { animation: none; opacity: 1; } }
 .ore-hud .hs-who form { margin: 0; }
 .ore-hud .hs-flash { margin: 0 0 .7rem; padding: .5rem .7rem; border: 1px solid var(--amber); color: var(--bone); background: var(--panel); border-radius: 2px; }
 .ore-hud.hs .hv-top { margin-bottom: .7rem; }
@@ -31,14 +50,6 @@
 .ore-hud.hs [data-clip]:hover::after { opacity: .9; }
 .ore-hud.hs [data-clip].is-copied::after { content: "✓ Copied"; opacity: 1; color: var(--green); font-size: .62em; letter-spacing: .08em; }
 .ore-hud .hs-jobs td:first-child { white-space: nowrap; }
-/* The hover label tips.js floats (its rules live in the main stylesheet, which isn't served here). */
-.ore-hud.hs .ftip { position: fixed; z-index: 1001; left: 0; top: 0; max-width: 300px; width: max-content; white-space: pre-line; pointer-events: none;
-  padding: 8px 11px; border-radius: 2px; font: 400 12px/1.35 system-ui, sans-serif; letter-spacing: 0; text-transform: none; text-align: left;
-  background: #0d1015; color: var(--bone); border: 1px solid rgba(148, 163, 184, .28); border-left: 2px solid var(--amber);
-  box-shadow: 0 8px 22px rgba(0, 0, 0, .45); opacity: 0; visibility: hidden; transition: opacity .1s ease; }
-.ore-hud.hs .ftip.on { opacity: 1; visibility: visible; }
-.ore-hud .hs-cherry { border-color: var(--red); color: var(--red); }
-.ore-hud .hs-who .ore-chip { margin-left: 0; }
 
 /* ---- The sign-in page: the emblem on open space, no box ---- */
 .ore-hud.hs-login { position: relative; overflow: hidden; background:

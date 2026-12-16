@@ -167,7 +167,7 @@ def _legs(steps: list[dict], detail: str) -> list[dict]:
 
 def map_for(db: Session, steps: list[dict], s: pricing.Settings, detail: str | None = None) -> dict | None:
     """The star map for the site: systems, gates, incursions, hubs and the job's path at the
-    detail chosen on Setup. No pilots, ever; below Full path also no home marker, tether,
+    detail chosen on Setup. No pilots and no tether, ever; below Full path also no home marker,
     kick-out stations or the cyno jammers marked by hand."""
     detail = detail or map_detail(db)
     pilots, _stand_in = board.crew(db, s)
@@ -177,13 +177,13 @@ def map_for(db: Session, steps: list[dict], s: pricing.Settings, detail: str | N
     m["pilots"], m["local"] = [], []
     for j in m["jumps"]:
         j["pilots"] = []
-    if detail != MAP_FULL:
-        for n in m["nodes"]:
-            f = "".join(ch for ch in n.get("f", "") if ch in "hi")
-            if f:
-                n["f"] = f
-            else:
-                n.pop("f", None)
+    keep = None if detail == MAP_FULL else "hi"
+    for n in m["nodes"]:
+        f = "".join(ch for ch in n.get("f", "") if ch != "t" and (keep is None or ch in keep))
+        if f:
+            n["f"] = f
+        else:
+            n.pop("f", None)
     m["detail"] = detail
     return m
 

@@ -40,7 +40,8 @@ SHARED = {"css/ore.css": "text/css", "css/hauling-ore.css": "text/css", "css/hau
           "hauling-v2.js": "application/javascript", "tables.js": "application/javascript",
           "ui.js": "application/javascript", "tips.js": "application/javascript",
           "favicon.png": "image/png", "icon.png": "image/png", "eve-login.png": "image/png",
-          "haul-login.js": "application/javascript", "haul-ship.webp": "image/webp"}
+          "haul-login.js": "application/javascript", "haul-ship.webp": "image/webp", "conserve-mass-icon.png": "image/png",
+          "css/hover-card.css": "text/css"}
 
 
 @app.get("/static/{name:path}")
@@ -208,8 +209,13 @@ def home(request: Request, who: HaulWebCustomer = Depends(customer), db: Session
     closed = portal.closed_to(db, who)
     got = {"card": None, "steps": [], "notes": [], "items": None, "pickup_facts": [], "error": None}
     asked = bool(form["to"] and (form["frm"] or form["pickups"]))
+    rows = board.pickup_rows(form["pickups"])
+    missing = [i for i, (name, amount) in enumerate(rows) if name and not amount] if form["kind"] == "bulk" else []
+    need = ""
     if closed is None and asked and form["kind"] == "courier" and not form["collateral"]:
         got["error"] = "Collateral is required."
+    elif closed is None and form["kind"] == "bulk" and (missing or (form["pickups"] and not rows)):
+        need = "Required: m³ or Janice link"
     elif closed is None and asked:
         if discord_quotes.allow("quote", who.character_id, QUOTE_LIMIT):
             got = portal.quote(db, who, form, avoid=avoid,
@@ -223,6 +229,6 @@ def home(request: Request, who: HaulWebCustomer = Depends(customer), db: Session
     return _page(request, "haul.html", who=who, tier=portal.tier_label(tier), cherry=tier == pricing.TIER_CHERRY, closed=closed,
                  dest_other=True, collateral_required=True, form=form,
                  kinds=portal.KINDS, settings={"hubs": s.hubs}, systems=freight.fountain_names(db, limit=500),
-                 pickup_rows=board.pickup_rows(form["pickups"]), query=urlencode(pairs),
+                 pickup_rows=rows, missing=missing, need=need, query=urlencode(pairs),
                  map=portal.map_for(db, steps, s), record=portal.history(db, who),
                  alts=portal.alt_corps_of(db, who), waiting=portal.waiting_of(db, who), **got)
