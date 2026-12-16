@@ -178,6 +178,22 @@ def resolve_name(db: Session, text: str) -> tuple[str, int, str] | None:
     return None
 
 
+async def find_in_eve(name: str) -> tuple[str, int, str] | None:
+    """A character (else a corporation) called exactly this, from EVE's public name lookup:
+    for linking someone the app hasn't seen yet. None when EVE has nobody by that name;
+    raises when EVE can't be asked."""
+    from app.esi import client as esi
+    name = " ".join((name or "").split())
+    if not name:
+        return None
+    found = await esi.post("/universe/ids", [name]) or {}
+    for kind, key in (("character", "characters"), ("corporation", "corporations")):
+        hit = next(iter(found.get(key) or []), None)
+        if hit:
+            return kind, int(hit["id"]), str(hit["name"])
+    return None
+
+
 def known_names(db: Session) -> list[str]:
     """Every sender name the Link to box can find, characters and corporations."""
     names: set[str] = set()
