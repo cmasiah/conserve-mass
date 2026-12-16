@@ -98,6 +98,14 @@ class Settings(BaseSettings):
     orchard_client_secret: str = ""
     orchard_base_url: str = ""
     orchard_port: int = 3001
+    # The customer hauling site: sign in, quote a courier or bulk job on the map, see your own
+    # contracts. A public page on its own port (only that site is served there), signed in to
+    # with a fourth EVE application with NO scopes. HAUL_BASE_URL is the public address (its
+    # callback is <address>/auth/callback). All empty = off.
+    haul_client_id: str = ""
+    haul_client_secret: str = ""
+    haul_base_url: str = ""
+    haul_port: int = 3002
     # Janice (janice.e-351.com): lets /freight_bulk take a pasted appraisal link. Needs a key from its developer; empty = off.
     janice_api_key: str = ""
     # New location lookups per sync (each unknown structure is one ESI call).
@@ -168,6 +176,17 @@ class Settings(BaseSettings):
         from urllib.parse import urlparse
         u = urlparse(self.orchard_base_url.strip())
         return f"{u.scheme}://{u.netloc}" if u.scheme and u.netloc else self.orchard_base_url.strip().rstrip("/")
+
+    @property
+    def haul_ready(self) -> bool:
+        return bool(self.haul_client_id and self.haul_client_secret and self.haul_base_url
+                    and not self.secret_weak)
+
+    @property
+    def haul_root(self) -> str:
+        from urllib.parse import urlparse
+        u = urlparse(self.haul_base_url.strip())
+        return f"{u.scheme}://{u.netloc}" if u.scheme and u.netloc else self.haul_base_url.strip().rstrip("/")
 
     @property
     def link_ready(self) -> bool:

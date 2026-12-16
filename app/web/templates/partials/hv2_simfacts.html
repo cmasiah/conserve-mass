@@ -1,0 +1,17 @@
+{#- What a Janice link read as: one line for a courier, one per pickup on a bulk job. -#}
+{% if items and items.error %}<span class="hv-err">{{ items.error }}</span>{% elif items %}
+<div class="hv-facts">
+  <span><i>Lines</i><b class="num">{{ items.lines }}</b></span>
+  <span><i>Volume</i><b class="num">{{ '{:,.0f}'.format(items.m3) }} m³</b></span>
+  <span><i>Jita sell</i><b class="num">{{ items.value | isk }}</b></span>
+  <span><i>From</i><b>Janice</b></span>
+</div>
+{% endif %}
+{% for f in pickup_facts or [] %}
+<div class="hv-facts">
+  <span><i>Pickup</i><b>{{ f.system }}</b></span>
+  <span><i>Volume</i><b class="num">{{ '{:,.0f}'.format(f.m3) }} m³</b></span>
+  <span><i>Jita sell</i><b class="num">{{ f.value | isk }}</b></span>
+  <span><i>From</i><b>Janice</b></span>
+</div>
+{% endfor %}

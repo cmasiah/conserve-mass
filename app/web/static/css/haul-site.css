@@ -1,0 +1,39 @@
+/* The customer hauling site: the Command Center's look, on a page of its own. */
+.ore-hud.hv.hs { position: static; left: auto; width: auto; min-height: 100vh; margin: 0 auto; max-width: 1800px; border-radius: 0; font-family: system-ui, -apple-system, "Segoe UI", sans-serif;
+  --hv-h: clamp(460px, calc(100vh - 215px), 940px); }
+.ore-hud .hs-head { flex-wrap: wrap; align-items: center; }
+.ore-hud .hs-who { margin-left: auto; display: flex; flex-wrap: wrap; align-items: center; gap: .5rem; }
+.ore-hud .hs-who img { border-radius: 2px; border: 1px solid var(--line); display: block; }
+.ore-hud .hs-who form { margin: 0; }
+.ore-hud .hs-flash { margin: 0 0 .7rem; padding: .5rem .7rem; border: 1px solid var(--amber); color: var(--bone); background: var(--panel); border-radius: 2px; }
+.ore-hud.hs .hv-top { margin-bottom: .7rem; }
+.ore-hud.hs .hv-kpis { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: .7rem; }
+.ore-hud.hs .hv-kpis .ore-kpi { padding: .5rem .8rem; }
+.ore-hud.hs .hv-kpis .k-v small { font-size: .7rem; color: var(--steel); margin-left: .3rem; }
+.ore-hud.hs .hv-kinds { grid-template-columns: 1fr 1fr; }
+.ore-hud .hs-was { color: var(--steel); font-size: .95rem; }
+.ore-hud .hs-terms { display: grid; grid-template-columns: 1fr 1fr; gap: .5rem .8rem; margin: 0; }
+.ore-hud .hs-terms div { min-width: 0; }
+.ore-hud .hs-terms .hs-wide { grid-column: 1 / -1; }
+.ore-hud .hs-terms dt { font-family: "Rajdhani", sans-serif; text-transform: uppercase; letter-spacing: .1em; color: var(--steel); font-size: .7rem; font-weight: 600; }
+.ore-hud .hs-terms dd { margin: 0; font-size: .95rem; overflow-wrap: anywhere; }
+.ore-hud .hs-fee { display: flex; flex-direction: column; gap: .1rem; font-size: .85rem; }
+.ore-hud .hs-fee .is-struck { text-decoration: line-through; color: var(--steel); }
+.ore-hud .hs-fee .is-final { color: var(--amber); font-weight: 700; }
+.ore-hud .hs-past { margin-top: 1rem; display: flex; align-items: baseline; gap: .5rem; }
+.ore-hud .hs-jobs td { font-size: .85rem; padding: .4rem .35rem; }
+.ore-hud .hs-sso img { display: block; max-width: 100%; height: auto; }
+@media (max-width: 1100px) { .ore-hud.hs .hv-kpis { grid-template-columns: 1fr 1fr; } }
+/* Click to copy, as in the Command Center (the main stylesheet isn't served here). */
+.ore-hud.hs [data-clip] { cursor: copy; text-decoration: underline dotted rgba(255, 255, 255, .35); text-underline-offset: 4px; position: relative; }
+.ore-hud.hs [data-clip]:hover { text-decoration-color: currentColor; }
+.ore-hud.hs [data-clip]::after { content: "⧉"; font-size: .7em; margin-left: .35em; opacity: .45; text-decoration: none; display: inline-block; }
+.ore-hud.hs [data-clip]:hover::after { opacity: .9; }
+.ore-hud.hs [data-clip].is-copied::after { content: "✓ Copied"; opacity: 1; color: var(--green); font-size: .62em; letter-spacing: .08em; }
+.ore-hud .hs-jobs td:first-child { white-space: nowrap; }
+/* The hover label tips.js floats (its rules live in the main stylesheet, which isn't served here). */
+.ore-hud.hs .ftip { position: fixed; z-index: 1001; left: 0; top: 0; max-width: 300px; width: max-content; white-space: pre-line; pointer-events: none;
+  padding: 8px 11px; border-radius: 2px; font: 400 12px/1.35 system-ui, sans-serif; letter-spacing: 0; text-transform: none; text-align: left;
+  background: #0d1015; color: var(--bone); border: 1px solid rgba(148, 163, 184, .28); border-left: 2px solid var(--amber);
+  box-shadow: 0 8px 22px rgba(0, 0, 0, .45); opacity: 0; visibility: hidden; transition: opacity .1s ease; }
+.ore-hud.hs .ftip.on { opacity: 1; visibility: visible; }

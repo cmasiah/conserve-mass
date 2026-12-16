@@ -1,0 +1,208 @@
+"""The customer hauling site, served alone on its own port: sign in with EVE, quote a courier
+or bulk job on the map, see your own contracts, ask to link an alt corporation. A tunnel
+pointed at this port can reach those pages and the files they need; no other part of the
+app exists here. Everything shown comes from services.hauling_v2.portal, a whitelist."""
+import logging
+import secrets
+from pathlib import Path
+from urllib.parse import urlencode
+
+from fastapi import Depends, FastAPI, Request
+from fastapi.responses import FileResponse, RedirectResponse, Response
+from fastapi.staticfiles import StaticFiles
+from sqlalchemy.orm import Session
+from starlette.middleware.sessions import SessionMiddleware
+
+from app.config import get_settings
+from app.db import get_db, session_scope, utcnow
+from app.models import HaulWebCustomer
+from app.security import app_key, same_token
+from app.services.hauling_v2 import board, discord_quotes, linking, portal, pricing
+from app.web.templating import csrf_token, templates
+
+log = logging.getLogger(__name__)
+settings = get_settings()
+STATIC = Path(__file__).parent / "web" / "static"
+QUOTE_LIMIT = 60            # quotes per customer per discord_quotes.LIMIT_WINDOW: a page of the site is one
+
+app = FastAPI(title="Conserve Mass Hauling", docs_url=None, redoc_url=None, openapi_url=None)
+# A key of its own (derived from SESSION_SECRET): a cookie signed here is never a valid cookie
+# of the main app or the Orchard, and the other way round.
+app.add_middleware(SessionMiddleware,
+                   secret_key=app_key(settings.session_secret, "haul") if settings.session_secret else secrets.token_urlsafe(48),
+                   session_cookie="haul_session", max_age=60 * 60 * 24 * 14, same_site="lax",
+                   https_only=settings.haul_base_url.startswith("https://"))
+app.mount("/static/fonts", StaticFiles(directory=STATIC / "fonts"), name="fonts")
+
+# The few files of the main app these pages use; nothing else is served.
+SHARED = {"css/ore.css": "text/css", "css/hauling-ore.css": "text/css", "css/haul-site.css": "text/css",
+          "hauling-v2.js": "application/javascript", "tables.js": "application/javascript",
+          "ui.js": "application/javascript", "tips.js": "application/javascript",
+          "favicon.png": "image/png", "eve-login.png": "image/png"}
+
+
+@app.get("/static/{name:path}")
+def shared_static(name: str):
+    if name not in SHARED:
+        return Response(status_code=404)
+    return FileResponse(STATIC / name, media_type=SHARED[name], headers={"Cache-Control": "public, max-age=86400"})
+
+
+@app.middleware("http")
+async def _headers(request: Request, call_next):
+    from app.web import csp
+    nonce, token = csp.start()
+    try:
+        resp = await call_next(request)
+        resp.headers["X-Frame-Options"] = "DENY"
+        resp.headers["X-Content-Type-Options"] = "nosniff"
+        resp.headers["Referrer-Policy"] = "same-origin"
+        resp.headers["Content-Security-Policy"] = csp.policy(nonce, "'none'")
+        if request.url.scheme == "https":
+            resp.headers["Strict-Transport-Security"] = "max-age=31536000"
+        if "cache-control" not in resp.headers:        # pages; static files set their own
+            resp.headers["Cache-Control"] = "no-store"
+        return resp
+    finally:
+        csp.end(token)
+
+
+def _page(request: Request, name: str, **ctx):
+    ctx["csrf"] = csrf_token(request)
+    ctx["flash"] = request.session.pop("flash", None)
+    return templates.TemplateResponse(request, name, ctx)
+
+
+class _Out(Exception):
+    pass
+
+
+@app.exception_handler(_Out)
+async def _to_login(request: Request, _exc: _Out):
+    return RedirectResponse("/login", status_code=303)
+
+
+async def customer(request: Request, db: Session = Depends(get_db)) -> HaulWebCustomer:
+    """The signed-in customer. Their corporation is asked of EVE again every hour, so the
+    price tier follows a corp change (if EVE can't be asked, the last known one stands)."""
+    who = request.session.get("customer")
+    c = db.get(HaulWebCustomer, int(who["id"])) if who else None
+    if c is None:
+        request.session.pop("customer", None)
+        raise _Out()
+    if utcnow() - c.checked_at > portal.RECHECK:
+        corp, alliance = await linking.affiliation(c.character_id)
+        portal.remember(db, c.character_id, c.character_name, corp, alliance)
+        db.commit()
+    return c
+
+
+@app.get("/healthz")
+def healthz():
+    return {"ok": True}
+
+
+@app.get("/login")
+def login(request: Request):
+    if request.session.get("customer"):
+        return RedirectResponse("/", status_code=303)
+    return _page(request, "haul_login.html", ready=settings.haul_ready)
+
+
+def _to_eve(request: Request, purpose: str) -> RedirectResponse:
+    state = secrets.token_urlsafe(24)
+    request.session["oauth_state"], request.session["oauth_for"] = state, purpose
+    return RedirectResponse(portal.authorize_url(state), status_code=303)
+
+
+@app.get("/auth/start")
+def start(request: Request):
+    if not settings.haul_ready:
+        return RedirectResponse("/login", status_code=303)
+    return _to_eve(request, "login")
+
+
+@app.post("/alt/start")
+async def alt_start(request: Request, who: HaulWebCustomer = Depends(customer)):
+    """Link an alt corporation: sign in with a character that is in it. The request then waits
+    for the owner; nothing is linked on the customer's word."""
+    form = await request.form()
+    if not settings.haul_ready or not same_token(form.get("csrf"), request.session.get("csrf")):
+        return RedirectResponse("/", status_code=303)
+    return _to_eve(request, "alt")
+
+
+@app.get("/auth/callback")
+async def callback(request: Request, code: str = "", state: str = ""):
+    expected = request.session.pop("oauth_state", None)
+    purpose = request.session.pop("oauth_for", "login")
+    signed_in = request.session.get("customer")
+    back = "/" if purpose == "alt" and signed_in else "/login"
+
+    def say(msg: str, to: str = back):
+        request.session["flash"] = msg
+        return RedirectResponse(to, status_code=303)
+    if not code or not state or state != expected:
+        return say("That sign-in expired. Try again.")
+    try:
+        cid, name = await portal.who_signed_in(code)
+    except portal.PortalError as e:
+        log.warning("Hauling site sign-in failed: %s", e)
+        return say("EVE sign-in didn't work. Try again.")
+    corp, alliance = await linking.affiliation(cid)
+    if purpose == "alt" and signed_in:
+        corp_name = await portal.corp_name(corp) if corp else None
+        with session_scope() as db:
+            who = db.get(HaulWebCustomer, int(signed_in["id"]))
+            if who is None:
+                return say("Sign in again.", "/login")
+            msg = portal.request_alt(db, who, cid, name, corp, corp_name)
+        return say(msg, "/")
+    with session_scope() as db:
+        portal.remember(db, cid, name, corp, alliance)
+    request.session.clear()                    # a fresh session for the sign-in: nothing from before it carries over
+    request.session["customer"] = {"id": cid, "name": name}
+    return RedirectResponse("/", status_code=303)
+
+
+@app.post("/logout")
+async def logout(request: Request):
+    form = await request.form()
+    if same_token(form.get("csrf"), request.session.get("csrf")):
+        request.session.clear()
+    return RedirectResponse("/login", status_code=303)
+
+
+def _form(request: Request) -> dict:
+    q = request.query_params
+    kind = q.get("kind") if q.get("kind") in dict(portal.KINDS) else "courier"
+    pickups = board.pickups_text(q.getlist("ps")[:20], q.getlist("pv")[:20]) if "ps" in q else q.get("pickups", "")
+    return {"kind": kind, "frm": q.get("frm", "").strip()[:64], "to": q.get("to", "").strip()[:64],
+            "m3": q.get("m3", "").strip()[:24], "collateral": q.get("collateral", "").strip()[:24],
+            "janice": q.get("janice", "").strip()[:120], "pickups": pickups[:3000]}
+
+
+@app.get("/")
+def home(request: Request, who: HaulWebCustomer = Depends(customer), db: Session = Depends(get_db)):
+    form = _form(request)
+    avoid = ()                                           # rerouting is the owner's tool
+    s = pricing.load_settings(db)
+    tier, _discount = portal.tier_of(db, who)
+    closed = portal.closed_to(db, who)
+    got = {"card": None, "steps": [], "notes": [], "items": None, "pickup_facts": [], "error": None}
+    asked = bool(form["to"] and (form["frm"] or form["pickups"]))
+    if closed is None and asked:
+        if discord_quotes.allow("quote", who.character_id, QUOTE_LIMIT):
+            got = portal.quote(db, who, form, avoid=avoid,
+                               may_janice=lambda: discord_quotes.allow("janice", who.character_id, discord_quotes.JANICE_LIMIT))
+            db.commit()
+        else:
+            got["error"] = discord_quotes.LIMIT_TEXT
+    steps = got.pop("steps")                           # the flight steps stay here: only the map's legs go out
+    pairs = [(k, v) for k, v in form.items() if v]
+    from app.services import freight
+    return _page(request, "haul.html", who=who, tier=portal.tier_label(tier), closed=closed, form=form,
+                 kinds=portal.KINDS, settings={"hubs": s.hubs}, systems=freight.fountain_names(db, limit=500),
+                 pickup_rows=board.pickup_rows(form["pickups"]), query=urlencode(pairs),
+                 map=portal.map_for(db, steps, s), record=portal.history(db, who),
+                 alts=portal.alt_corps_of(db, who), waiting=portal.waiting_of(db, who), **got)

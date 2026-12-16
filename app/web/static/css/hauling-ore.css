@@ -488,3 +488,8 @@
 .ore-hud .st-bar i { display: block; width: 100%; background: rgba(79, 179, 217, .55); border-radius: 0; }
 .ore-hud .st-bar.st-target i { background: rgba(16, 185, 129, .75); }
 .ore-hud .st-bar span { position: absolute; bottom: -1.15rem; left: 0; font-size: .62rem; color: var(--steel); }
+/* Bulk pickups as rows: the system, then its m³ or a Janice link. */
+.ore-hud .hv-rows { display: flex; flex-direction: column; gap: .3rem; }
+.ore-hud .hv-prow { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.25fr) auto; gap: .3rem; align-items: center; }
+.ore-hud .hv-prow .hv-pill-btn { opacity: .7; cursor: pointer; }
+.ore-hud .hv-addrow { align-self: flex-start; }

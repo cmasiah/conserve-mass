@@ -282,6 +282,7 @@ def lists(db: Session) -> dict:
             "corps_only": customers.corps_only(db),
             "orders": __import__("app.services.hauling_v2.status_board", fromlist=["orders"]).orders(db),
             "alt_requests": __import__("app.services.hauling_v2.alt_links", fromlist=["pending"]).pending(db),
+            "site": _site(db),
             "cherry": ", ".join(customers._json(db, customers.CHERRY_KEY, None) or customers.DEFAULT_CHERRY),
             "block_message": customers.default_block_message(db)}
 
@@ -294,3 +295,14 @@ def save_served(db: Session, form) -> None:
     jump._set_json(db, customers.CHERRY_KEY, cherry or customers.DEFAULT_CHERRY)
 
 
+
+
+def _site(db: Session) -> dict:
+    """The customer hauling site, for Setup: is it on, how much of a flight its map shows, who signed in."""
+    from sqlalchemy import func
+
+    from app.config import get_settings
+    from app.models import HaulWebCustomer
+    from app.services.hauling_v2 import portal
+    return {"ready": get_settings().haul_ready, "detail": portal.map_detail(db), "choices": portal.MAP_CHOICES,
+            "customers": db.scalar(select(func.count()).select_from(HaulWebCustomer)) or 0}

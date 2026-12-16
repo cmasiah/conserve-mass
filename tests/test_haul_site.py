@@ -1,0 +1,257 @@
+"""The customer hauling site: its own port and cookie, EVE sign-in that registers the customer,
+the tier worked out for them, a quote with nothing private in it, the map without pilots,
+their own contracts, and linking an alt corporation by signing in with it."""
+import html
+import json
+import re
+
+import pytest
+from fastapi.testclient import TestClient
+from sqlalchemy import func, select
+
+from app.services.hauling_v2 import alt_links, board, customers, portal, pricing
+from tests.test_hauling_v2_center import _contract, center  # noqa: F401 (fixture)
+
+ALLIANCE = 99000001
+PRIVATE = ("Competitor", "Rate card", "Floor", "Profit", "Fuel", "data-why", "Turn into job", "Copy for Discord",
+           "hv-step", "CLASS ", "Undercut", "UNDERCUT", "hv-strip3", 'name="tier"', 'name="discount"', 'name="hulls"',
+           "Mark jammed", "Reroute", "hv-fleet", "Flight Manifest", "/hauling-v2/", "/hauling-v2?")
+
+
+@pytest.fixture()
+def site(center, monkeypatch):  # noqa: F811
+    db, _job = center
+    from app.services import jump
+    from app.services.hauling_v2 import discord_quotes
+    jump._set_json(db, customers.ALLIANCES_KEY, [ALLIANCE])
+    db.commit()
+    discord_quotes.clear_limits()
+    board._JANICE_SEEN.clear()
+    import app.haul_app as ha
+    for k, v in (("haul_client_id", "id"), ("haul_client_secret", "s"), ("haul_base_url", "https://haul.example.test")):
+        monkeypatch.setattr(ha.settings, k, v)
+    with TestClient(ha.app) as c:
+        yield c, db
+
+
+def _sign_in(c, monkeypatch, cid=9001, name="Regular", corp=5001, alliance=ALLIANCE, start="get"):
+    from app.services.hauling_v2 import linking
+
+    async def who(code):
+        return cid, name
+
+    async def aff(character_id):
+        return corp, alliance
+
+    async def cname(corp_id):
+        return f"Corp {corp_id}"
+    monkeypatch.setattr(portal, "who_signed_in", who)
+    monkeypatch.setattr(linking, "affiliation", aff)
+    monkeypatch.setattr(portal, "corp_name", cname)
+    if start == "get":
+        r = c.get("/auth/start", follow_redirects=False)
+    else:
+        csrf = re.search(r'name="csrf" value="([^"]+)"', c.get("/").text).group(1)
+        r = c.post("/alt/start", data={"csrf": csrf}, follow_redirects=False)
+    state = r.headers["location"].split("state=")[1]
+    return c.get(f"/auth/callback?code=c&state={state}", follow_redirects=False)
+
+
+def _map(page):
+    return json.loads(re.search(r'id="hv-map-data">(.*?)</script>', page, re.S).group(1))
+
+
+def test_only_the_site_lives_on_its_port_and_signing_in_registers_the_customer(site, monkeypatch):
+    c, db = site
+    from app.models import HaulWebCustomer
+    assert c.get("/", follow_redirects=False).headers["location"] == "/login"
+    login = c.get("/login").text
+    assert "/auth/start" in login and "No scopes" in login
+    for path in ("/hauling-v2", "/hauling-v2/setup", "/hauling-v2/plan", "/link", "/contracts", "/static/app.css",
+                 "/static/manufacturing.js", "/docs", "/openapi.json"):
+        assert c.get(path, follow_redirects=False).status_code == 404, path
+    assert c.get("/static/hauling-v2.js").status_code == 200 and c.get("/static/css/haul-site.css").status_code == 200
+    assert _sign_in(c, monkeypatch).headers["location"] == "/"
+    db.expire_all()
+    who = db.get(HaulWebCustomer, 9001)
+    assert who.character_name == "Regular" and who.corporation_id == 5001 and who.alliance_id == ALLIANCE
+    page = c.get("/")
+    assert "Regular" in page.text and "Alliance rate" in page.text and "haul_session" in c.cookies
+    assert page.headers["x-frame-options"] == "DENY" and "frame-ancestors 'none'" in page.headers["content-security-policy"]
+    assert 'title="' not in page.text
+    # a cookie of this site is no cookie of the main app
+    from app.main import app as main_app
+    with TestClient(main_app) as m:
+        m.cookies.set("session", c.cookies["haul_session"])
+        assert m.get("/hauling-v2", follow_redirects=False).status_code in (303, 307, 401, 404)
+
+
+def test_a_courier_quote_shows_the_price_and_the_contract_terms_and_nothing_private(site, monkeypatch):
+    c, db = site
+    from app.models import HaulPriceSnapshot
+    _sign_in(c, monkeypatch)
+    sim = board.simulate(db, kind="courier", frm="D", to="C-N4OD", m3=200_000, collateral=10e9)
+    q = sim["quote"]
+    assert q.collateral_fee > 0 and q.fuel > 0 and q.competitor > 0
+    url = "/?kind=courier&frm=D&to=C-N4OD&m3=200k&collateral=10b"
+    page = c.get(url + "&tier=cherry&discount=90&hulls=1").text        # the tier and a discount can't be asked for
+    assert "Your price" in page and f'data-clip="{q.total:.0f}"' in page and f"{q.total:,.0f}" in page
+    assert "Courier to" in page and 'data-clip="Conserve Mass"' in page and f'data-clip="{10e9:.0f}"' in page
+    assert "Reward" in page and "Expiration" in page and "Days to complete" in page
+    assert 'class="is-struck"' in page and "free" in page and f"= {q.collateral_fee:,.0f}" in page   # 0.5% on 10b struck, 5b free
+    for word in PRIVATE:
+        assert word not in page, word
+    for secret in (q.competitor, q.fuel, q.floor, q.rate_card, q.profit):
+        assert f"{secret:,.0f}" not in page and f"{secret:.0f}" not in page
+    m = _map(page)
+    assert m["pilots"] == [] and m["jumps"] and all(j["pilots"] == [] for j in m["jumps"]) and m["detail"] == "full"
+    assert len(m["jumps"]) == sum(1 for st in sim["run"]["steps"] if st["kind"] == "jump")       # the whole path, empty legs too
+    # recorded once for Win / Loss, however often the page is reloaded
+    c.get(url)
+    rows = db.scalars(select(HaulPriceSnapshot).where(HaulPriceSnapshot.source == "quote")).all()
+    assert len(rows) == 1 and rows[0].character_id == 9001 and rows[0].pickup == "D" and rows[0].label.endswith("Web Regular")
+    assert "No quote yet" in c.get("/?kind=courier&frm=D").text
+
+
+def test_the_tier_comes_from_who_they_are(site, monkeypatch):
+    c, db = site
+    from app.services import jump
+    seen = []
+    real = board.simulate
+    monkeypatch.setattr(board, "simulate", lambda db, **kw: seen.append((kw.get("tier"), kw.get("discount"))) or real(db, **kw))
+    _sign_in(c, monkeypatch)
+    c.get("/?kind=courier&frm=A&to=C-N4OD&m3=100k&tier=cherry")
+    assert seen[-1] == (pricing.TIER_INITIATIVE, 0.0)
+    jump._set_json(db, customers.CHERRY_KEY, ["5001"])
+    group = customers.create_group(db)
+    customers.link(db, group, "character", 9001, "Regular", head=True)
+    group.discount = 0.05
+    db.commit()
+    page = c.get("/?kind=courier&frm=A&to=C-N4OD&m3=100k&tier=outside").text
+    assert seen[-1] == (pricing.TIER_CHERRY, 0.05) and "CDSY rate" in page
+    # quotes kept to the hub-price corps on Setup: an alliance member outside them is told so, and not quoted
+    jump._set_json(db, customers.SCOPE_KEY, "corps")
+    db.commit()
+    n = len(seen)
+    c2_page = None
+    _sign_in(c, monkeypatch, cid=9002, name="Second", corp=5002)
+    c2_page = html.unescape(c.get("/?kind=courier&frm=A&to=C-N4OD&m3=100k").text)
+    assert portal.TEXT["outside"] in c2_page and len(seen) == n and "Your price" not in c2_page and 'name="frm"' not in c2_page
+    # a block set on the customer applies here as on Discord
+    _sign_in(c, monkeypatch)
+    group.quotes_blocked, group.block_message = True, "Talk to me first."
+    db.commit()
+    assert "Talk to me first." in c.get("/?kind=courier&frm=A&to=C-N4OD&m3=100k").text and len(seen) == n
+
+
+def test_bulk_takes_pickup_rows_with_m3_or_a_janice_link(site, monkeypatch):
+    c, db = site
+    from app.services.hauling_v2 import discord_quotes
+    asked = []
+    monkeypatch.setattr(discord_quotes, "tally_items",
+                        lambda db, text: asked.append(text) or {"m3": 300_000.0, "value": 2e9, "lines": 7, "code": "AbC123"})
+    _sign_in(c, monkeypatch)
+    link = "https://janice.e-351.com/a/AbC123"
+    sim = board.simulate(db, kind="bulk", to="C-N4OD", pickups=[("A", 120_000), ("B", 300_000)])
+    page = c.get("/", params={"kind": "bulk", "to": "C-N4OD", "ps": ["A", "B"], "pv": ["120k", link]}).text
+    assert f"{sim['quote'].price:,.0f}" in page and "Item exchange" in page and "ON RETURN CONTRACT" in page
+    assert "Courier to" not in page and "300,000 m³" in page and asked == [link]
+    for word in PRIVATE + ("LOADS", "Hulls", "Discount"):
+        assert word not in page, word
+    form = c.get("/?kind=bulk").text
+    assert 'name="ps"' in form and 'name="pv"' in form and ">Bulk</a>" in form and ">Items</a>" not in form and ">Previous</a>" not in form
+    # Janice lookups are limited per customer: past the limit the row is left unread
+    board._JANICE_SEEN.clear()
+    monkeypatch.setattr(discord_quotes, "JANICE_LIMIT", 0)
+    assert "too many Janice links" in c.get("/", params={"kind": "bulk", "to": "C-N4OD", "ps": ["B"], "pv": [link]}).text
+
+
+def test_the_owner_chooses_how_much_of_the_flight_the_map_shows(site, monkeypatch):
+    c, db = site
+    from app.services import jump
+    from app.services.hauling_v2.planner import TETHER_KEY
+    jump._set_json(db, TETHER_KEY, [3])
+    s = pricing.load_settings(db)
+    steps = board.simulate(db, kind="courier", frm="D", to="C-N4OD", m3=200_000)["run"]["steps"]
+    jumps = [st for st in steps if st["kind"] == "jump"]
+    assert any(not st["loaded"] for st in jumps)
+    full = portal.map_for(db, steps, s, portal.MAP_FULL)
+    assert len(full["jumps"]) == len(jumps) and any("o" in n.get("f", "") for n in full["nodes"]) \
+        and any("t" in n.get("f", "") for n in full["nodes"])
+    loaded = portal.map_for(db, steps, s, portal.MAP_LOADED)
+    assert len(loaded["jumps"]) == sum(1 for st in jumps if st["loaded"]) and all(j["loaded"] for j in loaded["jumps"])
+    assert [j["n"] for j in loaded["jumps"]] == list(range(1, len(loaded["jumps"]) + 1))
+    line = portal.map_for(db, steps, s, portal.MAP_LINE)
+    names = [n["n"] for n in line["nodes"]]
+    assert [(names[j["a"]], names[j["b"]]) for j in line["jumps"]] == [("D", "C-N4OD")]
+    for m in (loaded, line):                              # no home marker, tether or pilots below Full path
+        assert m["pilots"] == [] and all(set(n.get("f", "")) <= set("hi") for n in m["nodes"])
+    assert portal.map_detail(db) == portal.MAP_FULL
+    portal.set_map_detail(db, "line")
+    db.commit()
+    _sign_in(c, monkeypatch)
+    page = c.get("/?kind=courier&frm=D&to=C-N4OD&m3=200k").text
+    assert _map(page)["detail"] == "line" and len(_map(page)["jumps"]) == 1 and ">Tether<" not in page
+    portal.set_map_detail(db, "nonsense")
+    assert portal.map_detail(db) == portal.MAP_FULL
+
+
+def test_the_site_switch_is_on_the_accounts_panel():
+    from pathlib import Path
+    html = (Path(__file__).resolve().parents[1] / "app/web/templates/partials/dc_accounts.html").read_text()
+    assert "/hauling-v2/setup/site-map" in html and "lists.site.choices" in html and "PROVEN" in html
+
+
+def test_a_customer_sees_their_own_contracts_and_those_of_approved_alt_corps(site, monkeypatch):
+    c, db = site
+    _contract(db, 20, issuer=9001, frm=102, to=104, volume=50_000, reward=30e6, status="finished")
+    other = _contract(db, 21, issuer=9050, name="Alt Pilot", corp=7777, frm=103, to=104, volume=70_000, reward=40e6, status="finished")
+    other.raw_json = json.dumps({"for_corporation": True})
+    db.commit()
+    _sign_in(c, monkeypatch)
+    from app.models import HaulWebCustomer
+    who = db.get(HaulWebCustomer, 9001)
+    rec = portal.history(db, who)
+    assert [j["what"] for j in rec["jobs"]] == ["A → C-N4OD", "A → C-N4OD"]                              # contracts 1 and 20
+    assert rec["stats"] == {"hauls": 1, "open": 1, "m3": 50_000, "paid": 30e6}
+    assert set(rec["jobs"][0]) == {"at", "kind", "what", "status", "done", "m3", "paid", "collateral"}      # no fuel, no profit, no link
+    page = c.get("/").text
+    assert "Your contracts" in page and "FINISHED" in page and "OUTSTANDING" in page and "B → C-N4OD" not in page
+    assert 'data-sort-key="haul.site.jobs"' in page
+    # the alt corporation, once approved, brings its contracts in
+    group = customers.create_group(db)
+    customers.link(db, group, "character", 9001, "Regular", head=True)
+    customers.link(db, group, "corporation", 7777, "Alt Pilot Corp")
+    db.commit()
+    page = c.get("/").text
+    assert "B → C-N4OD" in page and "ALT · Alt Pilot Corp" in page
+    assert portal.history(db, who)["stats"]["hauls"] == 2
+
+
+def test_an_alt_corporation_is_linked_by_signing_in_with_it_and_waits_for_approval(site, monkeypatch):
+    c, db = site
+    _sign_in(c, monkeypatch)
+    assert "Link alt corp" in c.get("/").text
+    # the same character again: nothing to link
+    assert _sign_in(c, monkeypatch, start="post").headers["location"] == "/"
+    assert portal.TEXT["self"] in c.get("/").text and alt_links.pending(db) == []
+    # an NPC corporation: refused
+    _sign_in(c, monkeypatch, cid=9100, name="Alt One", corp=1000125, alliance=None, start="post")
+    assert portal.TEXT["npc"] in c.get("/").text
+    # a real alt corporation: filed with the proof, the customer stays signed in as the main
+    _sign_in(c, monkeypatch, cid=9100, name="Alt One", corp=7777, alliance=None, start="post")
+    db.expire_all()
+    page = c.get("/").text
+    assert "Sent for approval: Corp 7777" in page and "WAITING · Corp 7777" in page and "Regular" in page
+    (req,) = alt_links.pending(db)
+    assert (req["character_id"], req["corp_id"], req["via"], req["discord_user_id"]) == (9001, 7777, "Alt One", None)
+    _sign_in(c, monkeypatch, cid=9100, name="Alt One", corp=7777, alliance=None, start="post")
+    assert "already waiting" in c.get("/").text and len(alt_links.pending(db)) == 1
+    alt_links.approve(db, req["id"])
+    db.commit()
+    page = c.get("/").text
+    assert "ALT · Corp 7777" in page and "WAITING" not in page
+    # an alt sign-in never signs the alt in, and without a session it is just a sign-in
+    assert c.get("/").text.count("Alt One") == 0
+    # a forged start (no CSRF) goes nowhere
+    assert c.post("/alt/start", data={"csrf": "x"}, follow_redirects=False).headers["location"] == "/"

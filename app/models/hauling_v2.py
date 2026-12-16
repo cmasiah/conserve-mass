@@ -149,6 +149,22 @@ class HaulDiscordUser(Base):
     created_at: Mapped[datetime] = mapped_column(UTCDateTime, default=utcnow)
 
 
+class HaulWebCustomer(Base):
+    """A customer who signed in on the public hauling site (EVE SSO, no scopes: nothing of
+    theirs is stored but who they are). Their price tier is worked out from the corporation
+    and alliance, never picked by them."""
+
+    __tablename__ = "hv2_web_customers"
+
+    character_id: Mapped[int] = mapped_column(BigInteger, primary_key=True, autoincrement=False)
+    character_name: Mapped[str] = mapped_column(String(64), default="")
+    corporation_id: Mapped[int | None] = mapped_column(BigInteger)
+    alliance_id: Mapped[int | None] = mapped_column(BigInteger)
+    first_seen: Mapped[datetime] = mapped_column(UTCDateTime, default=utcnow)
+    last_seen: Mapped[datetime] = mapped_column(UTCDateTime, default=utcnow)
+    checked_at: Mapped[datetime] = mapped_column(UTCDateTime, default=utcnow)   # corporation last confirmed with EVE
+
+
 class HaulCustomerDM(Base):
     """A private Discord message queued for a customer (not the owner): their haul was delivered.
     Sent on its own hourly budget; one per ref, so a re-sync never sends it twice."""

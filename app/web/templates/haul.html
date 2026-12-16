@@ -1,0 +1,156 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="robots" content="noindex, nofollow">
+  <title>Conserve Mass Hauling</title>
+  <link rel="icon" type="image/png" href="/static/favicon.png?v={{ ASSET_V }}">
+  <link rel="stylesheet" href="/static/css/ore.css?v={{ ASSET_V }}">
+  <link rel="stylesheet" href="/static/css/hauling-ore.css?v={{ ASSET_V }}">
+  <link rel="stylesheet" href="/static/css/haul-site.css?v={{ ASSET_V }}">
+</head>
+{#- The customer site. Only what services.hauling_v2.portal hands over is shown: the price and
+    the contract terms. No competitor, fuel, floor, profit, rule or flight steps exist here. -#}
+<body class="ore-hud hv hs" data-mode="quote" data-portal="1">
+  <header class="ore-head hs-head">
+    <h1>Conserve Mass Hauling</h1>
+    <span class="ore-sub">Jump freight · Fountain</span>
+    <div class="hs-who">
+      <img src="https://images.evetech.net/characters/{{ who.character_id }}/portrait?size=64" alt="" width="32" height="32" referrerpolicy="no-referrer">
+      <b>{{ who.character_name }}</b>
+      <i class="hv-pill hv-pill-ok">{{ tier }}</i>
+      {% for a in alts %}<i class="hv-pill">ALT · {{ a.name or a.entity_id }}</i>{% endfor %}
+      {% for w in waiting %}<i class="hv-pill hv-pill-expected">WAITING · {{ w.corp_name }}</i>{% endfor %}
+      <form method="post" action="/alt/start"><input type="hidden" name="csrf" value="{{ csrf }}">
+        <button type="submit" class="ore-chip" data-tip="Sign in with a character in the alt corporation. It is linked once approved.">Link alt corp</button></form>
+      <form method="post" action="/logout"><input type="hidden" name="csrf" value="{{ csrf }}"><button type="submit" class="ore-chip">Sign out</button></form>
+    </div>
+  </header>
+  {% if flash %}<div class="hs-flash">{{ flash }}</div>{% endif %}
+
+  <section class="hv-top">
+    <div class="ore-kpis hv-kpis">
+      <div class="ore-kpi"><span class="k-l">Hauls done</span><span class="k-v">{{ record.stats.hauls }}</span></div>
+      <div class="ore-kpi"><span class="k-l">Open</span><span class="k-v {{ 'warn' if record.stats.open }}">{{ record.stats.open }}</span></div>
+      <div class="ore-kpi"><span class="k-l">Volume moved</span><span class="k-v">{{ '{:,.0f}'.format(record.stats.m3) }}<small>m³</small></span></div>
+      <div class="ore-kpi"><span class="k-l">Paid</span><span class="k-v">{{ record.stats.paid | isk }}</span></div>
+    </div>
+  </section>
+
+  <div class="hv-cols">
+    <section class="hv-board hv-sim" aria-label="Quote">
+      <nav class="ore-presets hv-kinds" aria-label="What to quote">
+        {% for key, label in kinds %}
+        <a class="ore-preset small" href="/?kind={{ key }}" aria-pressed="{{ 'true' if form.kind == key else 'false' }}">{{ label }}</a>
+        {% endfor %}
+      </nav>
+      {% if closed %}
+      <span class="hv-err">{{ closed }}</span>
+      {% else %}
+      <datalist id="hv-systems">{% for n in systems %}<option value="{{ n }}">{% endfor %}</datalist>
+      <form class="ore-form hv-simform" method="get" action="/">
+        <input type="hidden" name="kind" value="{{ form.kind }}">
+        {% include "partials/hv2_simfields.html" %}
+        <button type="submit" class="ore-preset hv-go">Quote</button>
+      </form>
+      {% include "partials/hv2_simfacts.html" %}
+      {% if notes %}<div class="hv-pills">{% for n in notes %}<i class="hv-pill">{{ n }}</i>{% endfor %}</div>{% endif %}
+      {% endif %}
+    </section>
+
+    <section class="hv-map" aria-label="Map">
+      <div class="hv-map-bar">
+        <div class="hv-seg" role="group" aria-label="Layout">
+          <button type="button" data-view="schematic" aria-pressed="true">Schematic</button>
+          <button type="button" data-view="true" aria-pressed="false">True LY</button>
+        </div>
+        <div class="hv-seg hv-layers" role="group" aria-label="Layers">
+          {% set layers = (('jam', 'Jammed'), ('tether', 'Tether'), ('hubs', 'Hubs'), ('gates', 'Gates'), ('names', 'Names')) if map and map.detail == 'full'
+             else (('jam', 'Incursions'), ('hubs', 'Hubs'), ('gates', 'Gates'), ('names', 'Names')) %}
+          {% for key, label in layers %}
+          <button type="button" data-layer="{{ key }}" aria-pressed="{{ 'false' if key == 'names' else 'true' }}">{{ label }}</button>
+          {% endfor %}
+        </div>
+      </div>
+      <div class="hv-map-box" id="hv-map">
+        <svg class="hv-svg" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="Star map"></svg>
+        <div class="hv-tip" hidden></div>
+        <div class="hv-menu" hidden>
+          <b class="hv-menu-name"></b>
+          <button type="button" data-act="from">Set pickup</button>
+          <button type="button" data-act="to">Set drop-off</button>
+        </div>
+      </div>
+    </section>
+
+    <section class="hv-manifest" id="hv-run" aria-label="Your quote">
+      <div class="hv-run" data-query="{{ query }}" data-mode="quote" data-back="/">
+        <header class="hv-run-head"><h2>Your quote</h2></header>
+        {% if card and card.refusal %}
+        <span class="hv-err">{{ card.refusal }}</span>
+        {% elif card %}
+        <section class="hv-quote hs-quote">
+          <div class="hv-price">
+            <span class="k-l">Your price</span>
+            {% if card.was %}<s class="hs-was num">{{ '{:,.0f}'.format(card.was) }}</s>{% endif %}
+            <span class="k-v" data-clip="{{ '{:.0f}'.format(card.total) }}">{{ '{:,.0f}'.format(card.total) }}</span>
+            {% if card.per_m3 %}<span class="hv-per num">{{ card.per_m3 | per_m3 }}</span>{% endif %}
+            {% if card.discount %}<span class="hv-pills"><i class="hv-pill hv-pill-ok">−{{ '{:g}'.format(card.discount * 100) }}% YOURS</i></span>{% endif %}
+          </div>
+          <dl class="hs-terms">
+            <div class="hs-wide"><dt>Route</dt><dd>{{ card.label }}</dd></div>
+            {% if card.kind == 'courier' %}
+            <div><dt>Contract</dt><dd>Courier</dd></div>
+            <div><dt>Courier to</dt><dd><span data-clip="{{ card.to }}">{{ card.to }}</span></dd></div>
+            <div><dt>Collateral</dt><dd class="num"><span data-clip="{{ '{:.0f}'.format(card.collateral) }}">{{ '{:,.0f}'.format(card.collateral) }}</span></dd></div>
+            <div><dt>Reward</dt><dd class="num"><span data-clip="{{ '{:.0f}'.format(card.total) }}">{{ '{:,.0f}'.format(card.total) }}</span></dd></div>
+            <div><dt>Expiration</dt><dd>{{ card.expires }}</dd></div>
+            <div><dt>Days to complete</dt><dd>{{ card.days }}</dd></div>
+            {% if card.fee_steps %}
+            <div class="hs-wide"><dt>Collateral fee · in the reward</dt>
+              <dd class="hs-fee num">{% for st in card.fee_steps %}<span class="{{ 'is-struck' if st.struck else ('is-final' if st.isk is not none else '') }}">{{ st.text }}{% if st.isk is not none %} = {{ '{:,.0f}'.format(st.isk) }}{% endif %}</span>{% endfor %}</dd></div>
+            {% endif %}
+            {% else %}
+            <div><dt>Contract</dt><dd>Item exchange</dd></div>
+            <div><dt>Contract to</dt><dd><span data-clip="{{ card.to }}">{{ card.to }}</span></dd></div>
+            <div><dt>I will receive</dt><dd class="num">0 ISK</dd></div>
+            <div><dt>Expiration</dt><dd>{{ card.expires }}</dd></div>
+            <div><dt>Price</dt><dd class="num"><span data-clip="{{ '{:.0f}'.format(card.total) }}">{{ '{:,.0f}'.format(card.total) }}</span></dd></div>
+            <div><dt>Paid</dt><dd><i class="hv-pill">ON RETURN CONTRACT</i></dd></div>
+            {% endif %}
+          </dl>
+        </section>
+        {% elif error %}
+        <span class="hv-err">{{ error }}</span>
+        {% else %}
+        <span class="ore-empty">No quote yet</span>
+        {% endif %}
+
+        <header class="hv-run-head hs-past"><h2>Your contracts</h2>{% if record.more %}<span class="ore-tag">+{{ record.more }} older</span>{% endif %}</header>
+        {% if record.jobs %}
+        <table class="ore-t sortable hs-jobs" data-sort-key="haul.site.jobs">
+          <thead><tr><th data-sort="text">Date</th><th data-sort="text">Job</th><th data-sort="text">Status</th><th class="num" data-sort="num">m³</th><th class="num" data-sort="num">Paid</th></tr></thead>
+          <tbody>
+            {% for j in record.jobs %}
+            <tr><td data-v="{{ j.at.isoformat() if j.at else '' }}">{{ j.at.strftime('%Y-%m-%d') if j.at else '—' }}</td>
+              <td>{{ j.what }}</td>
+              <td><i class="hv-pill {{ 'hv-pill-ok' if j.done else '' }}">{{ j.status | replace('_', ' ') | upper }}</i></td>
+              <td class="num" data-v="{{ j.m3 or 0 }}">{{ '{:,.0f}'.format(j.m3 or 0) }}</td>
+              <td class="num" data-v="{{ j.paid or 0 }}">{{ (j.paid | isk) if j.paid else '—' }}</td></tr>
+            {% endfor %}
+          </tbody>
+        </table>
+        {% else %}
+        <span class="ore-empty">None yet</span>
+        {% endif %}
+        <script nonce="{{ csp_nonce() }}" type="application/json" id="hv-map-data">{{ (map or {}) | tojson }}</script>
+      </div>
+    </section>
+  </div>
+  <script src="/static/ui.js?v={{ ASSET_V }}"></script>
+  <script src="/static/tips.js?v={{ ASSET_V }}"></script>
+  <script src="/static/tables.js?v={{ ASSET_V }}"></script>
+  <script src="/static/hauling-v2.js?v={{ ASSET_V }}"></script>
+</body>
+</html>
