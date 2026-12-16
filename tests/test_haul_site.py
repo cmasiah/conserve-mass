@@ -83,6 +83,13 @@ def test_only_the_site_lives_on_its_port_and_signing_in_registers_the_customer(s
     assert "Regular" in page.text and "Alliance rate" in page.text and "haul_session" in c.cookies
     assert page.headers["x-frame-options"] == "DENY" and "frame-ancestors 'none'" in page.headers["content-security-policy"]
     assert 'title="' not in page.text
+    # the corner: logo top left; Link alt corp, the tier badge, the portrait, Sign out, in that order;
+    # hovers are the app's one hover card (its stylesheet loads, which hides the old in-place label)
+    h = page.text
+    assert h.index("hs-logo") < h.index("<h1>") and c.get("/static/conserve-mass-icon.png").status_code == 200
+    assert h.index("Link alt corp") < h.index("Alliance rate") < h.index("portrait?size=64") < h.index("Sign out")
+    assert "/static/css/hover-card.css" in h and c.get("/static/css/hover-card.css").status_code == 200
+    assert "html.ftips [data-tip]:hover::after" in c.get("/static/css/hover-card.css").text
     # a cookie of this site is no cookie of the main app
     from app.main import app as main_app
     m = TestClient(main_app)             # no startup: with LINK_* set it would open the site's real port
@@ -323,3 +330,14 @@ def test_the_site_form_destination_other_volume_link_and_required_collateral(sit
     assert re.search(r'value="__other__"\s+selected', page) and not re.search(r'data-dest-other\s+hidden', page)
     assert "Your price" in page or "hv-err" in page
     # the Command Center keeps its Hub list and an optional collateral
+
+
+def test_the_hover_card_is_built_once_and_every_page_with_tips_loads_it():
+    from pathlib import Path
+    root = Path(__file__).resolve().parents[1] / "app/web"
+    import re
+    assert not re.search(r"^\.ftip", (root / "static/app.css").read_text(), re.M)        # the card's rules live in one file
+    for tpl in root.joinpath("templates").rglob("*.html"):
+        html = tpl.read_text()
+        if "/static/tips.js" in html:
+            assert "/static/css/hover-card.css" in html, tpl.name
