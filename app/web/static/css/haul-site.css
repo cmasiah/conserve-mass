@@ -53,7 +53,7 @@
    ship reads as coming out of the dark throat and never as sitting behind the swirl. */
 .ore-hud .hs-emblem { position: relative; width: 100%; aspect-ratio: 2 / 1; }
 .ore-hud .hs-hole { position: absolute; inset: -18% -6%; width: 112%; height: 136%; }
-.ore-hud .hs-ship, .ore-hud .hs-shade { position: absolute; left: 8%; top: 27%; width: 66%; aspect-ratio: 878 / 359; height: auto; }
+.ore-hud .hs-ship, .ore-hud .hs-shade { position: absolute; left: 8%; top: 27%; width: 66%; aspect-ratio: 878 / 363; height: auto; }
 .ore-hud .hs-shade { background: radial-gradient(circle at 90% 22%, #010204 0 8%, rgba(1, 2, 4, .85) 14%, transparent 27%);
   -webkit-mask: url(../haul-ship.webp) center / 100% 100% no-repeat; mask: url(../haul-ship.webp) center / 100% 100% no-repeat; }
 .ore-hud .hs-word { font-family: "Rajdhani", sans-serif; font-weight: 700; text-transform: uppercase; letter-spacing: .2em; line-height: 1;
