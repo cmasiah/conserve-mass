@@ -241,11 +241,12 @@ class ConserveMassBot(discord.Client):
             if not ans.public:
                 await interaction.followup.send(ans.text, ephemeral=True)
                 return
+            track = {"view": v} if (v := track_view()) is not None else {}    # the button to the hauling site
             if CORP_ICON.exists():                         # top-right thumbnail, sent as an attachment
                 await interaction.followup.send(embed=quote_embed(ans, thumbnail=True), ephemeral=True,
-                                                file=discord.File(CORP_ICON, filename=CORP_ICON.name))
+                                                file=discord.File(CORP_ICON, filename=CORP_ICON.name), **track)
             else:
-                await interaction.followup.send(embed=quote_embed(ans), ephemeral=True)
+                await interaction.followup.send(embed=quote_embed(ans), ephemeral=True, **track)
             if who["is_owner"]:                            # the margin is for the owner's eyes only
                 await interaction.followup.send(embed=private_embed(ans), ephemeral=True)
 
@@ -520,6 +521,18 @@ def quote_embed(ans, thumbnail: bool = False) -> discord.Embed:
     if off:
         card.add_field(name=BLANK, value=f"🔻 **Discount: −{q.discount * 100:g}% applied**", inline=False)
     return card
+
+
+def track_view() -> "discord.ui.View | None":
+    """A button under the quote card to the hauling site, where the customer follows their
+    contract once it is up. None when the site isn't set up (it signs in through /link)."""
+    from app.config import get_settings
+    s = get_settings()
+    if not s.link_ready:
+        return None
+    view = discord.ui.View()
+    view.add_item(discord.ui.Button(style=discord.ButtonStyle.link, label="Track it on the site", url=f"{s.link_root}/"))
+    return view
 
 
 def private_embed(ans) -> discord.Embed:
