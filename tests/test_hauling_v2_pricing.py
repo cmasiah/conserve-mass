@@ -267,6 +267,9 @@ def test_routes_come_from_the_map_with_the_distances_the_estimate_needs(db):
     assert (r.frm, r.to) == ("AC2E-3", "C-N4OD") and r.ly == pytest.approx(5.661) and r.hub_to_pickup_ly == pytest.approx(5.661)
     off = p.route_between(db, "KVN-36", "AC2E-3")
     assert off.ly == pytest.approx(16.091) and off.hub_to_pickup_ly == pytest.approx(10.43)
+    back = p.route_between(db, "AC2E-3", "KVN-36")                  # the same route the other way: the same distance
+    assert back.hub_to_pickup_ly == pytest.approx(10.43)
+    assert p.competitor_model(back, 16_000) == pytest.approx(p.competitor_model(off, 16_000))
     assert p.route_between(db, "AC2E-3", "Nowhere") is None
     assert p.saved_competitor_quotes(db)[p._rk("C-N4OD", "AC2E-3")] == 43_888_800     # the built-in quotes
 
