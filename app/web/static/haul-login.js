@@ -72,7 +72,7 @@
 })();
 
 // The wormhole of the emblem: smoke filaments wound in a slow spiral, wisps thrown outward, a
-// red throat that breathes. Drawn from nothing but arcs and gradients; the freighter is an
+// dark throat with a pale lip that breathes. Drawn from nothing but arcs and gradients; the freighter is an
 // image laid over it and does not move.
 (() => {
   const cv = document.querySelector('.hs-hole');
@@ -92,7 +92,7 @@
   }
   arms = Array.from({ length: 90 }, () => ({ a: rnd(0, 6.2832), r0: rnd(.2, .5), r1: rnd(.55, 1.05), tw: rnd(1.6, 3.4), w: rnd(1, 9),
                                              al: rnd(.03, .11), sp: rnd(.6, 1.3), cold: rnd(0, 1) < .75 }));
-  wisps = Array.from({ length: 34 }, () => ({ a: rnd(0, 6.2832), r0: rnd(.17, .24), len: rnd(.18, .6), bend: rnd(-.7, .7), w: rnd(.6, 2.2),
+  wisps = Array.from({ length: 34 }, () => ({ a: rnd(0, 6.2832), r0: rnd(.24, .3), len: rnd(.18, .6), bend: rnd(-.7, .7), w: rnd(.6, 2.2),
                                               al: rnd(.12, .5), ph: rnd(0, 6.2832), sp: rnd(.5, 1.5) }));
 
   function draw(now) {
@@ -128,21 +128,25 @@
       ctx.strokeStyle = lg; ctx.lineWidth = w.w;
       ctx.beginPath(); ctx.moveTo(x0, y0); ctx.quadraticCurveTo(mx, my, x1, y1); ctx.stroke();
     }
-    // the throat: a red ring that breathes, hot at its inner lip
-    const rr = R * (.2 + pulse * .014);
-    g = ctx.createRadialGradient(cx, cy, rr * .45, cx, cy, rr * 2.1);
-    g.addColorStop(0, 'rgba(0,0,0,0)'); g.addColorStop(.3, `rgba(255,${120 + beat * 60 | 0},70,${.55 + pulse * .3})`);
-    g.addColorStop(.48, `rgba(220,38,38,${.6 + pulse * .25})`); g.addColorStop(.8, 'rgba(127,29,29,.22)'); g.addColorStop(1, 'rgba(0,0,0,0)');
-    ctx.fillStyle = g; ctx.beginPath(); ctx.arc(cx, cy, rr * 2.1, 0, 6.2832); ctx.fill();
-    for (let i = 0; i < 26; i++) {                   // embers circling the lip
-      const th = i * 2.399 + t * (.25 + (i % 5) * .05), r = rr * (.78 + ((i * 37) % 23) / 23 * .5);
-      ctx.fillStyle = `rgba(255,${150 + (i * 13) % 90},90,${.25 + .3 * Math.sin(t * 2 + i)})`;
-      ctx.beginPath(); ctx.arc(cx + Math.cos(th) * r, cy + Math.sin(th) * r, 1 + (i % 3) * .7, 0, 6.2832); ctx.fill();
+    // the lip of the throat: a cold pale rim that breathes (no colour of its own, only light)
+    const rr = R * (.25 + pulse * .012);
+    g = ctx.createRadialGradient(cx, cy, rr * .7, cx, cy, rr * 1.7);
+    g.addColorStop(0, 'rgba(0,0,0,0)'); g.addColorStop(.28, `rgba(226,236,248,${.3 + pulse * .22})`);
+    g.addColorStop(.5, `rgba(148,170,196,${.2 + beat * .1})`); g.addColorStop(1, 'rgba(0,0,0,0)');
+    ctx.fillStyle = g; ctx.beginPath(); ctx.arc(cx, cy, rr * 1.7, 0, 6.2832); ctx.fill();
+    g = ctx.createRadialGradient(cx, cy, rr * .9, cx, cy, rr * 1.32);   // a faint amber glow on the edge of the dark
+    g.addColorStop(0, 'rgba(245,158,11,0)'); g.addColorStop(.3, `rgba(245,158,11,${.2 + pulse * .12})`);
+    g.addColorStop(.6, `rgba(251,191,36,${.08 + beat * .05})`); g.addColorStop(1, 'rgba(245,158,11,0)');
+    ctx.fillStyle = g; ctx.beginPath(); ctx.arc(cx, cy, rr * 1.32, 0, 6.2832); ctx.fill();
+    for (let i = 0; i < 26; i++) {                   // motes circling the lip
+      const th = i * 2.399 + t * (.25 + (i % 5) * .05), r = rr * (.95 + ((i * 37) % 23) / 23 * .45);
+      ctx.fillStyle = `rgba(${200 + (i * 13) % 55},230,255,${.2 + .25 * Math.sin(t * 2 + i)})`;
+      ctx.beginPath(); ctx.arc(cx + Math.cos(th) * r, cy + Math.sin(th) * r, .8 + (i % 3) * .6, 0, 6.2832); ctx.fill();
     }
     ctx.globalCompositeOperation = 'source-over';
-    g = ctx.createRadialGradient(cx, cy, 0, cx, cy, rr * .82);  // the dark beyond
-    g.addColorStop(0, 'rgba(2,3,6,1)'); g.addColorStop(.7, 'rgba(8,6,10,.95)'); g.addColorStop(1, 'rgba(20,6,6,0)');
-    ctx.fillStyle = g; ctx.beginPath(); ctx.arc(cx, cy, rr * .82, 0, 6.2832); ctx.fill();
+    g = ctx.createRadialGradient(cx, cy, 0, cx, cy, rr);         // the dark beyond, which the ship comes out of
+    g.addColorStop(0, 'rgba(1,2,4,1)'); g.addColorStop(.82, 'rgba(3,4,8,.98)'); g.addColorStop(1, 'rgba(6,8,12,0)');
+    ctx.fillStyle = g; ctx.beginPath(); ctx.arc(cx, cy, rr, 0, 6.2832); ctx.fill();
     ctx.globalCompositeOperation = 'destination-in';             // fade the whole thing out at the edge: no square
     g = ctx.createRadialGradient(cx, cy, R * .5, cx, cy, R * 1.02);
     g.addColorStop(0, 'rgba(0,0,0,1)'); g.addColorStop(1, 'rgba(0,0,0,0)');

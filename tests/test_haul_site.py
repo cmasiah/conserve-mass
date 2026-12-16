@@ -69,6 +69,7 @@ def test_only_the_site_lives_on_its_port_and_signing_in_registers_the_customer(s
     login = c.get("/login").text
     assert "/auth/start" in login and "Fountain Jump Freight" in login and "Conserve Mass" in login
     assert "Instant Quotes" in login and "hs-hole" in login and "/static/haul-ship.webp" in login
+    assert login.index("hs-sky") < login.index("hs-hole") < login.index("hs-ship") < login.index("hs-shade")   # the wormhole is behind the ship
     assert c.get("/static/haul-ship.webp").status_code == 200 and c.get("/static/haul-login.js").status_code == 200
     for path in ("/hauling-v2", "/hauling-v2/setup", "/hauling-v2/plan", "/auth/callback", "/contracts", "/static/app.css",
                  "/static/manufacturing.js", "/docs", "/openapi.json"):
