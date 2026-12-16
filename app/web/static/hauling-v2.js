@@ -299,8 +299,10 @@
     if (!f) return false;
     if (f.tagName === 'SELECT') {
       const opt = [...f.options].find(o => (o.value || o.text).toLowerCase() === value.toLowerCase());
-      if (!opt) return false;
-      f.value = opt.value || opt.text;
+      const other = simField('to_other');
+      if (!opt && !(other && f.dataset.dest !== undefined)) return false;
+      f.value = opt ? opt.value || opt.text : '__other__';              // not a hub: Destination · Other
+      if (other) { other.value = opt ? '' : value; other.closest('[data-dest-other]').hidden = !!opt; }
     } else f.value = value;
     flashField(f);
     fillTurn = name === 'frm' ? 'to' : 'frm';
@@ -317,6 +319,12 @@
     if (!a || !b) return false;
     return setField(!a.value.trim() ? 'frm' : !b.value.trim() ? 'to' : fillTurn, value);
   }
+  root.addEventListener('change', e => {                               // Destination: Other shows the system box
+    if (!e.target.matches('[data-dest]')) return;
+    const box = root.querySelector('[data-dest-other]'), on = e.target.value === '__other__';
+    box.hidden = !on;
+    if (on) box.querySelector('input').focus();
+  });
   const local = e => { const r = box.getBoundingClientRect(); return [e.clientX - r.left, e.clientY - r.top]; };
 
   function zoomAt(px, py, f) {

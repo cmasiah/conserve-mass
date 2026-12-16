@@ -493,3 +493,6 @@
 .ore-hud .hv-prow { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.25fr) auto; gap: .3rem; align-items: center; }
 .ore-hud .hv-prow .hv-pill-btn { opacity: .7; cursor: pointer; }
 .ore-hud .hv-addrow { align-self: flex-start; }
+/* Hints inside a box: small and quiet, so they never read as something typed. */
+.ore-hud .hv-simform input::placeholder { font: 400 .72rem/1.2 system-ui, sans-serif; letter-spacing: 0; color: var(--steel); opacity: .75; }
+.ore-hud .hv-simform .ore-f[hidden] { display: none; }

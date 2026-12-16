@@ -37,3 +37,36 @@
   background: #0d1015; color: var(--bone); border: 1px solid rgba(148, 163, 184, .28); border-left: 2px solid var(--amber);
   box-shadow: 0 8px 22px rgba(0, 0, 0, .45); opacity: 0; visibility: hidden; transition: opacity .1s ease; }
 .ore-hud.hs .ftip.on { opacity: 1; visibility: visible; }
+.ore-hud .hs-cherry { border-color: var(--red); color: var(--red); }
+.ore-hud .hs-who .ore-chip { margin-left: 0; }
+
+/* ---- The sign-in page: the emblem on open space, no box ---- */
+.ore-hud.hs-login { position: relative; overflow: hidden; background:
+    radial-gradient(90% 70% at 50% 30%, rgba(30, 41, 59, .35), transparent 60%),
+    linear-gradient(180deg, #05070a, #0b0c0e 60%, #08080a); }
+.ore-hud .hs-sky { position: fixed; inset: 0; width: 100%; height: 100%; pointer-events: none; }
+.ore-hud .hs-gate { position: relative; z-index: 1; width: min(700px, 94vw); display: flex; flex-direction: column; align-items: center;
+  gap: .8rem; text-align: center; padding: 1rem 0 2rem; animation: hs-rise .9s cubic-bezier(.2, .7, .2, 1) both; }
+@keyframes hs-rise { from { opacity: 0; transform: translateY(18px) scale(.985); } }
+/* The emblem: the wormhole turns and pulses on its canvas; the freighter holds still in front,
+   its stern dissolving into the throat. */
+.ore-hud .hs-emblem { position: relative; width: 100%; aspect-ratio: 2 / 1; }
+.ore-hud .hs-hole { position: absolute; inset: -18% -6%; width: 112%; height: 136%; }
+.ore-hud .hs-ship { position: absolute; left: 8%; top: 27%; width: 66%; height: auto;
+  -webkit-mask-image: radial-gradient(circle at 86% 26%, transparent 0 5%, #000 21%);
+          mask-image: radial-gradient(circle at 86% 26%, transparent 0 5%, #000 21%); }   /* no glow filter: the mask would clip it to a box */
+.ore-hud .hs-word { font-family: "Rajdhani", sans-serif; font-weight: 700; text-transform: uppercase; letter-spacing: .2em; line-height: 1;
+  font-size: clamp(2rem, 8.4vw, 3.9rem); margin-top: -.6rem; padding-left: .2em;
+  background: linear-gradient(180deg, #fff1c4 8%, #e9b44c 48%, #a86a12 92%); -webkit-background-clip: text; background-clip: text; color: transparent;
+  filter: drop-shadow(0 2px 0 rgba(0, 0, 0, .6)) drop-shadow(0 0 18px rgba(245, 158, 11, .25)); }
+.ore-hud .hs-hazard { width: min(26rem, 80%); height: 6px; opacity: .85;
+  background: repeating-linear-gradient(-45deg, var(--amber) 0 8px, transparent 8px 16px); background-size: 200% 100%;
+  animation: hs-belt 14s linear infinite; }
+@keyframes hs-belt { to { background-position: -226px 0; } }
+.ore-hud .hs-gate h1 { margin: .5rem 0 .9rem; font-size: clamp(1.5rem, 5.4vw, 2.4rem); letter-spacing: .14em; color: #7dd3fc;
+  text-shadow: 0 0 22px rgba(56, 189, 248, .45); }
+.ore-hud .hs-gate .hs-sso { transition: transform .15s ease, filter .15s ease; }
+.ore-hud .hs-gate .hs-sso:hover { transform: translateY(-2px); filter: drop-shadow(0 6px 18px rgba(56, 189, 248, .5)); }
+.ore-hud .hs-tag { margin-top: .7rem; font-family: "Rajdhani", sans-serif; text-transform: uppercase; letter-spacing: .16em; font-size: .9rem; color: var(--bone); }
+.ore-hud .hs-tag i { font-style: normal; color: var(--amber); margin: 0 .5em; }
+@media (prefers-reduced-motion: reduce) { .ore-hud .hs-gate, .ore-hud .hs-hazard { animation: none; } }

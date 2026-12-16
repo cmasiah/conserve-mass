@@ -826,6 +826,15 @@ def resolve_pickups(db: Session, text: str, may_janice=None) -> tuple[list[tuple
     return out, bad, facts
 
 
+def volume_or_link(form: dict) -> None:
+    """The courier Volume box takes m³ or a Janice link. A link typed there is the form's
+    `janice`; an older address that carried `janice` apart shows it in the box."""
+    if "janice" in (form.get("m3") or "").lower():
+        form["janice"] = form["m3"]
+    elif form.get("janice") and not form.get("m3"):
+        form["m3"] = form["janice"]
+
+
 def janice_facts(db: Session, link: str, may_janice=None) -> dict:
     """One Janice link for a courier: {m3, value, lines} or {error}."""
     from app.services.hauling_v2 import janice

@@ -4,20 +4,29 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="robots" content="noindex, nofollow">
-  <title>Conserve Mass Hauling · Sign in</title>
+  <title>Conserve Mass · Fountain Jump Freight</title>
   <link rel="icon" type="image/png" href="/static/favicon.png?v={{ ASSET_V }}">
   <link rel="stylesheet" href="/static/css/ore.css?v={{ ASSET_V }}">
   <link rel="stylesheet" href="/static/css/hauling-ore.css?v={{ ASSET_V }}">
   <link rel="stylesheet" href="/static/css/haul-site.css?v={{ ASSET_V }}">
 </head>
-<body class="ore-hud hv-link">
-  <main class="hv-link-box">
-    <h1>Conserve Mass</h1>
-    <span class="ore-sub">Jump freight · Fountain</span>
+{#- No box, as on the Cherry Orchard: the emblem (the freighter coming out of a slowly turning
+    wormhole, drawn on a canvas), the corp's name under it, the page's name, the EVE button. -#}
+<body class="ore-hud hv-link hs-login">
+  <canvas class="hs-sky" aria-hidden="true"></canvas>
+  <main class="hs-gate">
+    <div class="hs-emblem">
+      <canvas class="hs-hole" aria-hidden="true"></canvas>
+      <img class="hs-ship" src="/static/haul-ship.webp?v={{ ASSET_V }}" alt="" width="882" height="368">
+    </div>
+    <div class="hs-word">Conserve Mass</div>
+    <div class="hs-hazard" aria-hidden="true"></div>
+    <h1>Fountain Jump Freight</h1>
     {% if flash %}<span class="hv-err">{{ flash }}</span>{% endif %}
     {% if ready %}<a class="hs-sso" href="/auth/start"><img src="/static/eve-login.png?v={{ ASSET_V }}" alt="Log in with EVE Online" width="270" height="45"></a>
-    <span class="hv-close">No scopes · only your character's name is read</span>
     {% else %}<span class="hv-pill hv-pill-cap">SIGN-IN NOT SET UP</span>{% endif %}
+    <span class="hs-tag">Instant Quotes <i>|</i> Interactive Route Map <i>|</i> Your Contracts</span>
   </main>
+  <script src="/static/haul-login.js?v={{ ASSET_V }}"></script>
 </body>
 </html>
