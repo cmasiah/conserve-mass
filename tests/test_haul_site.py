@@ -440,3 +440,41 @@ def test_a_discord_quote_comes_with_a_button_to_the_site(site, monkeypatch):
     src = open("app/discord_bot.py").read()
     sends = src[src.index("ans = await asyncio.to_thread(work)"):src.index("if who[\"is_owner\"]:")]
     assert sends.count("**track)") == 2                  # both ways the card is sent carry the button
+
+
+def test_an_alt_of_a_raised_discord_customer_gets_the_same_raise_on_the_site(site, monkeypatch):
+    """The owner raised a Discord account. Any character linked to that account's customer group
+    (here: an alt signed in on the site) is quoted with the same raise, the same number per route,
+    as on Discord. A new sign-in is told to the owner so the alt can be linked."""
+    c, db = site
+    from app.models import HaulDiscordUser, HaulWebCustomer, Notification
+    db.add(HaulDiscordUser(discord_user_id=777, discord_name="rival", character_id=9500, character_name="Rival Main",
+                           corporation_id=5001))
+    customers.set_discord_markup(db, 777, .3, .8)
+    db.commit()
+    _sign_in(c, monkeypatch, cid=9600, name="Kaz Alt", corp=5001)
+    assert db.scalar(select(Notification).where(Notification.ref == "site_signin:9600")) is not None
+    plain = board.simulate(db, kind="courier", frm="A", to="C-N4OD", m3=100_000)["quote"].price
+    url = "/?kind=courier&frm=A&to=C-N4OD&m3=100k&collateral=0"
+    before = c.get(url).text
+    assert f"{plain:,.0f}" in before                                    # not tied to anyone yet: no raise
+    # the owner links the alt to the rival's customer (the group of the Discord login's character)
+    from app.services.hauling_v2 import setup
+    assert setup.resolve_name(db, "kaz alt") == ("character", 9600, "Kaz Alt")
+    assert setup.resolve_name(db, "Rival Main") == ("character", 9500, "Rival Main")
+    assert "Kaz Alt" in setup.known_names(db) and "Rival Main" in setup.known_names(db)
+    group = customers.create_group(db)
+    customers.link(db, group, "character", 9500, "Rival Main", head=True)
+    customers.link(db, group, "character", 9600, "Kaz Alt")
+    db.commit()
+    who = db.get(HaulWebCustomer, 9600)
+    assert portal.discord_behind(db, who).discord_user_id == 777
+    raise_ = customers.markup_for(.3, .8, 777, "A", "C-N4OD")
+    assert .3 <= raise_ <= .8 and portal._markup(db, who, "A", "C-N4OD") == raise_
+    assert portal._markup(db, who, "C-N4OD", "A") == raise_                         # either way round, as on Discord
+    after = c.get(url).text
+    assert f"{round(plain * (1 + raise_)):,.0f}" in after and "andom" not in after
+    # a block on that Discord account follows the alt too
+    db.get(HaulDiscordUser, 777).quotes_blocked = True
+    db.commit()
+    assert "Your price" not in c.get(url).text

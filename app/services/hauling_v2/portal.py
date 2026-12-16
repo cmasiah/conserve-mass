@@ -83,12 +83,25 @@ def remember(db: Session, character_id: int, name: str, corp_id: int | None, all
     if c is None:
         c = HaulWebCustomer(character_id=character_id, first_seen=utcnow())
         db.add(c)
+        _tell_owner_new(db, character_id, name, corp_id)
     c.character_name = name or c.character_name or str(character_id)
     if corp_id is not None:
         c.corporation_id, c.alliance_id = corp_id, alliance_id
     c.last_seen = c.checked_at = utcnow()
     db.flush()
     return c
+
+
+KIND_NEW = "site_signin"
+
+
+def _tell_owner_new(db: Session, character_id: int, name: str, corp_id: int | None) -> None:
+    """A DM to the owner the first time a character signs in on the hauling site, so an alt
+    of a customer with a raise (or a block) can be linked to them before it quotes."""
+    from app.services.notifier import enqueue
+    enqueue(db, ref=f"site_signin:{character_id}", kind=KIND_NEW, title="👤 New sign-in on the hauling site",
+            body=f"**Character:** {name or character_id}\nLink it to a customer on Hauling Setup if it belongs to one.",
+            url=None, line=f"{name or character_id} signed in on the hauling site", subject_id=character_id)
 
 
 def _discord(db: Session, who: HaulWebCustomer) -> HaulDiscordUser | None:
@@ -108,7 +121,7 @@ def tier_label(tier: str) -> str:
 def closed_to(db: Session, who: HaulWebCustomer) -> str | None:
     """Why this customer gets no quote right now, in words for them; None when they may be quoted.
     The same switches as the bot: a block, orders paused, and who is served (Setup)."""
-    linked = _discord(db, who)
+    linked = discord_behind(db, who)
     block = customers.quote_block(db, discord_user_id=linked.discord_user_id if linked else None,
                                   character_id=who.character_id, corporation_id=who.corporation_id)
     if block:
@@ -122,14 +135,35 @@ def closed_to(db: Session, who: HaulWebCustomer) -> str | None:
     return None
 
 
-def _markup(db: Session, who: HaulWebCustomer, frm: str, to: str) -> float:
+def discord_behind(db: Session, who: HaulWebCustomer) -> HaulDiscordUser | None:
+    """The Discord account this character belongs to: the one it logged in with, else one whose
+    logged-in character is in the same customer group (an alt the owner linked to them)."""
     linked = _discord(db, who)
     if linked is not None:
-        got = customers.quote_markup(db, linked.discord_user_id)
-        return customers.markup_for(*got, linked.discord_user_id, frm, to) if got else 0.0
+        return linked
+    group = customers.group_of(db, "character", who.character_id, who.corporation_id)
+    if group is None:
+        return None
+    chars = [m.entity_id for m in group.members if m.kind == "character"]
+    if not chars:
+        return None
+    return db.scalar(select(HaulDiscordUser).where(HaulDiscordUser.character_id.in_(chars))
+                     .order_by(HaulDiscordUser.discord_user_id))
+
+
+def _markup(db: Session, who: HaulWebCustomer, frm: str, to: str) -> float:
+    """The hidden raise for this customer on this route. A character tied to a Discord account
+    (directly, or by being in its customer group) gets exactly the raise that account gets on
+    Discord: same range, same number per route. Otherwise its customer group's, the same for
+    every character in the group."""
+    user = discord_behind(db, who)
+    if user is not None:
+        got = customers.quote_markup(db, user.discord_user_id)
+        if got:
+            return customers.markup_for(*got, user.discord_user_id, frm, to)
     group = customers.group_of(db, "character", who.character_id, who.corporation_id)
     if group is not None and (group.markup_max or 0) > 0:
-        return customers.markup_for(group.markup_min or 0.0, group.markup_max, who.character_id, frm, to)
+        return customers.markup_for(group.markup_min or 0.0, group.markup_max, f"group{group.id}", frm, to)
     return 0.0
 
 
@@ -262,7 +296,7 @@ def quote(db: Session, who: HaulWebCustomer, form: dict, *, avoid=(), may_janice
             HaulPriceSnapshot.label == label, HaulPriceSnapshot.price == q.price,
             HaulPriceSnapshot.created_at >= utcnow() - SAME_QUOTE))
         if seen is None:
-            linked = _discord(db, who)
+            linked = discord_behind(db, who)                 # Win / Loss files it under the person, not the alt
             snapshots.record(db, q, label=label, source="quote",
                              who={"discord_user_id": linked.discord_user_id if linked else None,
                                   "character_id": who.character_id, "pickup": frm[:64], "dest": made["to"],

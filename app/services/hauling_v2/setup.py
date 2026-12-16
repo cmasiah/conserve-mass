@@ -155,13 +155,22 @@ def apply_pricing(db: Session, s: pricing.Settings, form) -> tuple[pricing.Setti
 # ------------------------------------------------------------------ customers
 
 def resolve_name(db: Session, text: str) -> tuple[str, int, str] | None:
-    """A sender the app has seen, by name: ('character' | 'corporation', id, name)."""
+    """Someone the app has seen, by name: a contract sender, a Discord login or a hauling-site sign-in.
+    ('character' | 'corporation', id, name)."""
     name = " ".join((text or "").split())
     if not name:
         return None
     c = db.scalar(select(Customer).where(func.lower(Customer.name) == name.lower()))
     if c is not None:
         return "character", c.character_id, c.name
+    from app.models import HaulDiscordUser, HaulWebCustomer
+    w = db.scalar(select(HaulWebCustomer).where(func.lower(HaulWebCustomer.character_name) == name.lower()))
+    if w is not None:                                    # signed in on the hauling site
+        return "character", w.character_id, w.character_name
+    d = db.scalar(select(HaulDiscordUser).where(func.lower(HaulDiscordUser.character_name) == name.lower(),
+                                               HaulDiscordUser.character_id.is_not(None)))
+    if d is not None:                                    # logged in on Discord
+        return "character", d.character_id, d.character_name
     c = db.scalar(select(Customer).where(func.lower(Customer.corporation_name) == name.lower(),
                                          Customer.corporation_id.is_not(None)))
     if c is not None:
@@ -172,8 +181,11 @@ def resolve_name(db: Session, text: str) -> tuple[str, int, str] | None:
 def known_names(db: Session) -> list[str]:
     """Every sender name the Link to box can find, characters and corporations."""
     names: set[str] = set()
+    from app.models import HaulDiscordUser, HaulWebCustomer
     for name, corp in db.execute(select(Customer.name, Customer.corporation_name)):
         names |= {n for n in (name, corp) if n}
+    names |= {n for n in db.scalars(select(HaulWebCustomer.character_name)) if n}
+    names |= {n for n in db.scalars(select(HaulDiscordUser.character_name)) if n}
     return sorted(names, key=str.casefold)
 
 

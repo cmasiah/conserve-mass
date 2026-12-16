@@ -170,8 +170,9 @@ def split_loads(m3: float, s: Settings = DEFAULTS) -> list[float]:
 @dataclass(frozen=True)
 class Route:
     """One loaded run. `ly` is the straight distance pickup -> drop (what the competitor's
-    prices were fitted against); `hub_to_pickup_ly` is the competitor's own hub -> pickup,
-    used only when the run does not touch their hub."""
+    prices were fitted against); `hub_to_pickup_ly` is how far the competitor's own hub is
+    from the farther end of the run, used only when the run does not touch their hub. Either
+    end, so a route prices the same both ways, as theirs does."""
     frm: str
     to: str
     ly: float
@@ -534,7 +535,10 @@ def route_between(db, frm: str, to: str, s: Settings = DEFAULTS) -> Route | None
     if a is None or b is None:
         return None
     hub = jump.find_system(db, s.comp_hub)
-    return Route(a.name, b.name, jump.ly(a, b), jump.ly(hub, a) if hub is not None else 0.0)
+    # The competitor charges a route the same in both directions (AC2E-3 <-> MN5N-X: 66.3M either way), so
+    # the off-hub charge is measured to the farther end, not to whichever is the pickup.
+    off = max(jump.ly(hub, a), jump.ly(hub, b)) if hub is not None else 0.0
+    return Route(a.name, b.name, jump.ly(a, b), off)
 
 
 # ------------------------------------------------------------------ the price, explained
