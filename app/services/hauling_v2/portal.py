@@ -305,7 +305,8 @@ def history(db: Session, who: HaulWebCustomer, limit: int = 60) -> dict:
     finished = [j for j in jobs if j["done"]]
     return {"jobs": jobs[:limit], "more": max(0, len(jobs) - limit),
             "stats": {"hauls": len(finished), "open": sum(1 for j in jobs if not j["done"] and j["status"] not in ("failed", "rejected", "deleted", "cancelled")),
-                      "m3": sum(j["m3"] or 0.0 for j in finished), "paid": sum(j["paid"] or 0.0 for j in finished)}}
+                      "m3": sum(j["m3"] or 0.0 for j in finished), "paid": sum(j["paid"] or 0.0 for j in finished),
+                      "collateral": sum(j["collateral"] or 0.0 for j in finished)}}
 
 
 # ------------------------------------------------------------------ linking an alt corporation

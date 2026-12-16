@@ -218,7 +218,7 @@ def test_the_site_switch_is_on_the_accounts_panel():
 
 def test_a_customer_sees_their_own_contracts_and_those_of_approved_alt_corps(site, monkeypatch):
     c, db = site
-    _contract(db, 20, issuer=9001, frm=102, to=104, volume=50_000, reward=30e6, status="finished")
+    _contract(db, 20, issuer=9001, frm=102, to=104, volume=50_000, reward=30e6, collateral=4e9, status="finished")
     other = _contract(db, 21, issuer=9050, name="Alt Pilot", corp=7777, frm=103, to=104, volume=70_000, reward=40e6, status="finished")
     other.raw_json = json.dumps({"for_corporation": True})
     db.commit()
@@ -227,10 +227,11 @@ def test_a_customer_sees_their_own_contracts_and_those_of_approved_alt_corps(sit
     who = db.get(HaulWebCustomer, 9001)
     rec = portal.history(db, who)
     assert [j["what"] for j in rec["jobs"]] == ["A → C-N4OD", "A → C-N4OD"]                              # contracts 1 and 20
-    assert rec["stats"] == {"hauls": 1, "open": 1, "m3": 50_000, "paid": 30e6}
+    assert rec["stats"] == {"hauls": 1, "open": 1, "m3": 50_000, "paid": 30e6, "collateral": 4e9}
     assert set(rec["jobs"][0]) == {"at", "kind", "what", "status", "done", "m3", "paid", "collateral"}      # no fuel, no profit, no link
     page = c.get("/").text
     assert "Your contracts" in page and "FINISHED" in page and "OUTSTANDING" in page and "B → C-N4OD" not in page
+    assert ">Collateral moved<" in page and ">Paid<" not in page and ">Collateral</th>" in page and "4.00B" in page
     assert 'data-sort-key="haul.site.jobs"' in page
     # the alt corporation, once approved, brings its contracts in
     group = customers.create_group(db)
