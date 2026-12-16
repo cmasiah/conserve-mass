@@ -489,3 +489,34 @@ def test_customers_are_who_paid_corps_for_their_contracts_characters_for_their_o
     rec = client.get("/hauling-v2/customer/corp-500").text
     assert 'data-cust="10"' in rec or "Zero gotime 10" in rec
     assert client.get("/hauling-v2/customer/corp-123456").status_code == 404
+
+
+def test_link_to_finds_a_character_the_app_has_never_seen_by_asking_eve(client, center, monkeypatch):  # noqa: F811
+    """An alt that hasn't signed in, logged in or sent a contract can still be linked: the exact
+    name is looked up with EVE. Unknown to EVE, or EVE down: said so, nothing linked."""
+    db, _job = center
+    from app.esi import client as esi
+    asked = []
+
+    async def ids(path, body):
+        asked.append((path, body))
+        return {"characters": [{"id": 2119000001, "name": "Kaz'ual Carebear"}]} if body == ["kaz'ual carebear"] else {}
+    monkeypatch.setattr(esi, "post", ids)
+    client.post("/hauling-v2/setup/group", data={**T, "name": "cold caller"})
+    db.expire_all()
+    group = setup.member_group(db, "character", 9005)
+    page = client.post(f"/hauling-v2/setup/group/{group.id}/link", data={**T, "name": "kaz'ual carebear"}).text
+    db.expire_all()
+    assert setup.member_group(db, "character", 2119000001).id == group.id and asked == [("/universe/ids", ["kaz'ual carebear"])]
+    assert "Kaz&#39;ual Carebear linked to" in page or "Kaz'ual Carebear linked to" in page
+    page = client.post(f"/hauling-v2/setup/group/{group.id}/link", data={**T, "name": "No Such Pilot"}).text
+    assert "EVE has no character or corporation called exactly No Such Pilot" in page
+    asked.clear()
+    client.post(f"/hauling-v2/setup/group/{group.id}/link", data={**T, "name": "Cold Caller Corp"})
+    assert asked == []                                                       # someone already seen: no EVE call
+
+    async def down(path, body):
+        raise RuntimeError("ESI 502")
+    monkeypatch.setattr(esi, "post", down)
+    page = client.post(f"/hauling-v2/setup/group/{group.id}/link", data={**T, "name": "Ghost"}).text
+    assert "Couldn&#39;t ask EVE about Ghost" in page or "Couldn't ask EVE about Ghost" in page

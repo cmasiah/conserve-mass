@@ -11,7 +11,7 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app.config import get_settings
-from app.db import get_db
+from app.db import get_db, session_scope
 from app.models import BulkJob, Character, Contract, HaulCompetitorQuote, HaulCustomerGroup, HaulDiscordUser, MapSystem
 from app.db import utcnow
 from app.security import require_csrf, require_user
@@ -694,16 +694,29 @@ async def group_save(request: Request, gid: int, db: Session = Depends(get_db)):
 
 
 @router.post("/setup/group/{gid}/link")
-def group_link(request: Request, gid: int, csrf: str = Form(""), name: str = Form(""), link_name: str = Form(""),
-               db: Session = Depends(get_db)):
-    """Link to…: attach a character or corporation to this customer (moving it if it was elsewhere)."""
+async def group_link(request: Request, gid: int, csrf: str = Form(""), name: str = Form(""), link_name: str = Form("")):
+    """Link to…: attach a character or corporation to this customer (moving it if it was elsewhere).
+    Someone the app hasn't seen yet is looked up by exact name with EVE, so an alt can be linked
+    before it ever signs in or sends a contract."""
     require_csrf(request, csrf)
     name = name or link_name
+    with session_scope() as db:
+        who = setup.resolve_name(db, name)
+    if who is None:                                  # EVE first (network), then a short write
+        try:
+            who = await setup.find_in_eve(name)
+        except Exception as e:  # noqa: BLE001 - ESI down: say so
+            flash(request, f"Couldn't ask EVE about {name.strip() or '?'}: {e}", "error")
+            return _setup(f"g{gid}")
+        if who is None:
+            flash(request, f"EVE has no character or corporation called exactly {name.strip() or '?'}", "error")
+            return _setup(f"g{gid}")
+    with session_scope() as db:
+        return _group_link_write(request, db, gid, who)
+
+
+def _group_link_write(request: Request, db: Session, gid: int, who: tuple[str, int, str]):
     group = _group(db, gid)
-    who = setup.resolve_name(db, name)
-    if who is None:
-        flash(request, f"Nobody called {name.strip() or '?'} has sent a contract", "error")
-        return _setup(f"g{gid}")
     customers.link(db, group, who[0], who[1], who[2])
     db.commit()
     flash(request, f"{who[2]} linked to {group.display_name}")
