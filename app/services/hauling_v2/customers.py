@@ -413,7 +413,7 @@ def quote_markup(db: Session, discord_user_id: int) -> tuple[float, float] | Non
     return None
 
 
-def markup_for(lo: float, hi: float, discord_user_id: int, frm: str, to: str) -> float:
+def markup_for(lo: float, hi: float, discord_user_id: int | str, frm: str, to: str) -> float:
     """The raise for one account on one route: anywhere between lo and hi, the same every time
     it is asked, and not guessable without this server's secret."""
     import hashlib
