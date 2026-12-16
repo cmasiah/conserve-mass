@@ -368,17 +368,84 @@ async def bot_posts_now(request: Request, csrf: str = Form("")):
 
 # ------------------------------------------------------------------ Logs
 
+def _alert_load(db: Session, now) -> dict:
+    """Your own DMs, for thinking about alert fatigue: how many a day, which kinds send the
+    most (7 days, with their share and the last 24 hours), and the last 14 days day by day."""
+    from collections import Counter
+    from datetime import timedelta
+
+    from app.services import prefs
+    since = now - timedelta(days=14)
+    rows = db.execute(select(Notification.kind, Notification.status, Notification.created_at, Notification.sent_at)
+                      .where(Notification.created_at >= since)).all()
+    week, day = now - timedelta(days=7), now - timedelta(days=1)
+    out = [r for r in rows if r.status in ("sent", "pending", "failed")]
+    k7, k24, last, muted = Counter(), Counter(), {}, Counter()
+    for r in rows:
+        if r.status == "dropped" and r.created_at >= week:
+            muted[r.kind] += 1
+    for r in out:
+        at = r.sent_at or r.created_at
+        if r.created_at >= week:
+            k7[r.kind] += 1
+        if r.created_at >= day:
+            k24[r.kind] += 1
+        last[r.kind] = max(last.get(r.kind, at), at)
+    total7 = sum(k7.values())
+    kinds = []
+    for kind, n in k7.most_common():
+        k = prefs.KIND_BY_KEY.get(kind)
+        kinds.append({"kind": kind, "label": k.label if k else kind.replace("_", " ").capitalize(),
+                      "group": k.group if k else "", "n7": n, "n24": k24[kind], "share": n / total7 if total7 else 0,
+                      "last": last.get(kind), "muted": muted[kind], "on": prefs.is_enabled(db, kind)})
+    days = []
+    for i in range(13, -1, -1):
+        d0 = (now - timedelta(days=i)).replace(hour=0, minute=0, second=0, microsecond=0)
+        d1 = d0 + timedelta(days=1)
+        days.append({"day": d0, "n": sum(1 for r in out if d0 <= r.created_at < d1)})
+    peak = max((d["n"] for d in days), default=0)
+    return {"kinds": kinds, "total7": total7, "total24": sum(k24.values()), "per_day": total7 / 7,
+            "days": days, "peak": peak, "muted7": sum(muted.values()), "top3": sum(k["n7"] for k in kinds[:3])}
+
+
+def _customer_load(db: Session, now) -> dict:
+    """Customer DMs over 30 days: by state, courier or bulk, and who gets the most."""
+    from collections import Counter
+    from datetime import timedelta
+
+    from app.models import HaulDiscordUser
+    rows = db.execute(select(HaulCustomerDM.discord_user_id, HaulCustomerDM.ref, HaulCustomerDM.status)
+                      .where(HaulCustomerDM.created_at >= now - timedelta(days=30))).all()
+    top = Counter(r.discord_user_id for r in rows if r.status == "sent").most_common(5)
+    names = {u.discord_user_id: (u.character_name or u.discord_name or str(u.discord_user_id))
+             for u in db.scalars(select(HaulDiscordUser).where(HaulDiscordUser.discord_user_id.in_([t[0] for t in top])))} if top else {}
+    return {"total": len(rows), "state": Counter(r.status for r in rows), "kind": Counter(r.ref.split(":", 1)[0] for r in rows),
+            "top": [(names.get(uid, uid), n) for uid, n in top]}
+
+
+RECENT = 25
+
+
 @router.get("/logs")
 def logs_page(request: Request, db: Session = Depends(get_db)):
+    """Logs: how many DMs you get and from what (to judge alert fatigue), the customers' DMs,
+    and the latest of each, trimmed. Kept 30 days (yours) and 90 days (customers')."""
     from sqlalchemy import func
+
+    from app.db import utcnow
     from app.models import HaulDiscordUser
-    dms = db.scalars(select(HaulCustomerDM).order_by(HaulCustomerDM.id.desc()).limit(100)).all()
+    from app.services import notifier, prefs
+    from app.services.hauling_v2 import customer_alerts
+    now = utcnow()
+    dms = db.scalars(select(HaulCustomerDM).order_by(HaulCustomerDM.id.desc()).limit(RECENT)).all()
     names = {u.discord_user_id: (u.character_name or u.discord_name or str(u.discord_user_id))
              for u in db.scalars(select(HaulDiscordUser).where(
                  HaulDiscordUser.discord_user_id.in_({d.discord_user_id for d in dms})))} if dms else {}
     mine = db.scalars(select(Notification).order_by(
-        func.coalesce(Notification.sent_at, Notification.created_at).desc()).limit(100)).all()
+        func.coalesce(Notification.sent_at, Notification.created_at).desc()).limit(RECENT)).all()
     posts = dp.ensure(db)
     db.commit()
     return render(request, "discord_logs.html", dc_page="logs", dms=dms, names=names, mine=mine, posts=posts,
-                  state_of=dp.state_of, channel_of=dp.channel_of)
+                  state_of=dp.state_of, channel_of=dp.channel_of, load=_alert_load(db, now), cload=_customer_load(db, now),
+                  labels={k.key: k.label for k in prefs.KINDS}, now=now, keep_mine=notifier.KEEP_DAYS,
+                  keep_cust=customer_alerts.KEEP_DAYS, recent=RECENT)

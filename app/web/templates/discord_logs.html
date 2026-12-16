@@ -1,37 +1,80 @@
 {% extends "discord_base.html" %}
-{% block dc_sub %}Logs · what the bot sent{% endblock %}
+{% from "partials/tipcard.html" import tc %}
+{% block dc_sub %}Logs · what the bot sent, and how much{% endblock %}
 {% block dc_body %}
+{#- Your DMs first: how many, from what, and the last two weeks, to judge alert fatigue. -#}
+<section class="ore-panel" id="my-dms">
+  <h2>Your DMs<span class="ore-tag">last 7 days</span></h2>
+  <div class="dc-load">
+    <div class="dc-load-kpis">
+      <div class="dc-kpi"><span class="dc-tile-l">7 days</span><b>{{ load.total7 }}</b><span class="dim">{{ '%.1f' | format(load.per_day) }} a day</span></div>
+      <div class="dc-kpi"><span class="dc-tile-l">24 hours</span><b>{{ load.total24 }}</b><span class="dim">sent or waiting</span></div>
+      <div class="dc-kpi"><span class="dc-tile-l">Top 3 kinds</span><b>{{ ('%d%%' | format(100 * load.top3 / load.total7)) if load.total7 else '—' }}</b><span class="dim">of the week</span></div>
+      <div class="dc-kpi"><span class="dc-tile-l">Held back</span><b>{{ load.muted7 }}</b><span class="dim">muted or blocked issuers</span></div>
+    </div>
+    <div class="dc-days" aria-label="DMs a day, last 14 days">
+      {% for d in load.days %}<div class="dc-day" {{ tc(d.day.strftime('%a %d %b'), [['DMs', d.n, '']]) }}><i style="--h: {{ (100 * d.n / load.peak) | round(0) if load.peak else 0 }}%"></i><span>{{ d.day.strftime('%d') }}</span></div>{% endfor %}
+    </div>
+  </div>
+  {% if load.kinds %}
+  <table class="ore-t sortable dc-kinds" data-sort-key="dc.kinds">
+    <thead><tr><th data-sort="text">Alert</th><th data-sort="num" data-default="desc" class="num">7 days</th><th>Share</th><th data-sort="num" class="num">24 hours</th><th data-sort="text">Last</th><th></th></tr></thead>
+    <tbody>{% for k in load.kinds %}
+      <tr><td data-v="{{ k.label }}"><b>{{ k.label }}</b>{% if k.group %} <span class="dim">· {{ k.group }}</span>{% endif %}{% if not k.on %} <i class="hv-pill dc-dim">Off now</i>{% endif %}</td>
+        <td class="num" data-v="{{ k.n7 }}">{{ k.n7 }}</td>
+        <td><span class="dc-share"><i style="--w: {{ (100 * k.share) | round(0) }}%"></i></span> <span class="dim">{{ '%d%%' | format(100 * k.share) }}</span></td>
+        <td class="num" data-v="{{ k.n24 }}">{{ k.n24 or '—' }}</td>
+        <td class="dim" data-v="{{ k.last.isoformat() if k.last else '' }}">{{ (k.last | delta(now)) if k.last else '—' }}</td>
+        <td class="num"><a class="hv-pill hv-pill-btn" href="/discord/notifications">{{ 'Turn down' if k.on else 'Settings' }}</a></td></tr>
+    {% endfor %}</tbody>
+  </table>
+  {% else %}<span class="ore-empty">No DMs in the last week</span>{% endif %}
+  <details class="ore-drawer dc-recent">
+    <summary>Latest {{ mine | length }}</summary>
+    <table class="ore-t" data-nosort>
+      <thead><tr><th>When</th><th>Alert</th><th>Kind</th><th>State</th></tr></thead>
+      <tbody>{% for n in mine %}
+        <tr><td class="num dim">{{ (n.sent_at or n.created_at).strftime('%Y-%m-%d %H:%M') }}</td><td>{{ n.title }}</td><td class="dim">{{ labels.get(n.kind, n.kind) }}</td>
+          <td><i class="hv-pill {{ 'hv-pill-ok' if n.status == 'sent' else '' }}">{{ (n.status or '') | upper }}</i></td></tr>{% endfor %}</tbody>
+    </table>
+  </details>
+  <div class="dc-help">Kept {{ keep_mine }} days, then forgotten (anything still waiting is kept).</div>
+</section>
+
+<section class="ore-panel" id="customer-dms">
+  <h2>Customer DMs<span class="ore-tag">last 30 days</span></h2>
+  <div class="dc-load-kpis">
+    <div class="dc-kpi"><span class="dc-tile-l">Sent</span><b>{{ cload.state.get('sent', 0) }}</b><span class="dim">of {{ cload.total }} queued</span></div>
+    <div class="dc-kpi"><span class="dc-tile-l">Courier · Bulk</span><b>{{ cload.kind.get('courier', 0) }} · {{ cload.kind.get('bulk', 0) }}</b><span class="dim">deliveries told</span></div>
+    <div class="dc-kpi{{ ' dc-kpi-warn' if cload.state.get('skipped', 0) or cload.state.get('failed', 0) }}"><span class="dc-tile-l">Didn't arrive</span><b>{{ cload.state.get('skipped', 0) + cload.state.get('failed', 0) }}</b><span class="dim">DMs closed or no shared server</span></div>
+    <div class="dc-kpi"><span class="dc-tile-l">Waiting</span><b>{{ cload.state.get('pending', 0) }}</b><span class="dim">within the hourly budget</span></div>
+  </div>
+  {% if cload.top %}
+  <div class="dc-top"><span class="dc-tile-l">Most told</span>{% for name, n in cload.top %}<span class="hv-pill">{{ name }} · {{ n }}</span>{% endfor %}</div>
+  {% endif %}
+  <details class="ore-drawer dc-recent">
+    <summary>Latest {{ dms | length }}</summary>
+    {% if dms %}
+    <table class="ore-t" data-nosort>
+      <thead><tr><th>Queued</th><th>To</th><th>Message</th><th>State</th><th>Problem</th></tr></thead>
+      <tbody>{% for d in dms %}
+        <tr><td class="num dim">{{ d.created_at.strftime('%Y-%m-%d %H:%M') }}</td><td>{{ names.get(d.discord_user_id, d.discord_user_id) }}</td><td>{{ d.title }}</td>
+          <td><i class="hv-pill {{ 'hv-pill-ok' if d.status == 'sent' else 'hv-pill-cap' if d.status == 'failed' else '' }}">{{ d.status | upper }}</i></td>
+          <td class="dim">{{ d.error | truncate(60) if d.error else '' }}</td></tr>{% endfor %}</tbody>
+    </table>
+    {% else %}<span class="ore-empty">No customer DMs yet</span>{% endif %}
+  </details>
+  <div class="dc-help">Kept {{ keep_cust }} days.</div>
+</section>
+
 <section class="ore-panel" id="posts">
   <h2>Channel messages<span class="ore-tag">{{ posts | length }}</span></h2>
   <table class="ore-t sortable" data-sort-key="dc.posts">
     <thead><tr><th data-sort="text">Message</th><th data-sort="text">State</th><th data-sort="text" data-default="desc">Last posted</th><th data-sort="text">Problem</th></tr></thead>
     <tbody>{% for p in posts %}{% set st = state_of(p) %}
-      <tr><td><a href="/discord?id={{ p.id }}">{{ p.name }}</a></td><td><i class="hv-pill dc-{{ st[1] }}">{{ st[0] }}</i></td>
+      <tr><td><a href="/discord?sel=post:{{ p.id }}">{{ p.name }}</a></td><td><i class="hv-pill dc-{{ st[1] }}">{{ st[0] }}</i></td>
         <td class="num">{{ p.posted_at.strftime('%Y-%m-%d %H:%M') if p.posted_at else '—' }}</td><td class="dim">{{ p.error or '' }}</td></tr>{% endfor %}</tbody>
   </table>
-</section>
-<section class="ore-panel" id="customer-dms">
-  <h2>Customer DMs<span class="ore-tag">{{ dms | length }}</span></h2>
-  {% if dms %}
-  <table class="ore-t sortable" data-sort-key="dc.dms">
-    <thead><tr><th data-sort="text" data-default="desc">Queued</th><th data-sort="text">To</th><th data-sort="text">Message</th><th data-sort="text">State</th><th data-sort="text">Sent</th><th data-sort="text">Problem</th></tr></thead>
-    <tbody>{% for d in dms %}
-      <tr><td class="num">{{ d.created_at.strftime('%Y-%m-%d %H:%M') }}</td><td>{{ names.get(d.discord_user_id, d.discord_user_id) }}</td><td>{{ d.title }}</td>
-        <td><i class="hv-pill {{ 'hv-pill-ok' if d.status == 'sent' else 'hv-pill-cap' if d.status == 'failed' else '' }}">{{ d.status | upper }}</i></td>
-        <td class="num">{{ d.sent_at.strftime('%Y-%m-%d %H:%M') if d.sent_at else '—' }}</td><td class="dim">{{ d.error or '' }}</td></tr>{% endfor %}</tbody>
-  </table>
-  {% else %}<span class="ore-empty">No customer DMs yet</span>{% endif %}
-</section>
-<section class="ore-panel" id="my-dms">
-  <h2>Your DMs<span class="ore-tag">{{ mine | length }}</span></h2>
-  {% if mine %}
-  <table class="ore-t sortable" data-sort-key="dc.mine">
-    <thead><tr><th data-sort="text" data-default="desc">When</th><th data-sort="text">Alert</th><th data-sort="text">Kind</th><th data-sort="text">State</th></tr></thead>
-    <tbody>{% for n in mine %}
-      <tr><td class="num">{{ (n.sent_at or n.created_at).strftime('%Y-%m-%d %H:%M') }}</td><td>{{ n.title }}</td><td class="dim">{{ n.kind }}</td>
-        <td><i class="hv-pill {{ 'hv-pill-ok' if n.status == 'sent' else '' }}">{{ (n.status or '') | upper }}</i></td></tr>{% endfor %}</tbody>
-  </table>
-  {% else %}<span class="ore-empty">None yet</span>{% endif %}
 </section>
 <script src="/static/tables.js?v={{ ASSET_V }}"></script>
 {% endblock %}

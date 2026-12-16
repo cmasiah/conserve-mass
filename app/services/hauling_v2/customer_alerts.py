@@ -59,6 +59,16 @@ def recipients(db: Session, character_id: int | None) -> list[int]:
                            .where(HaulDiscordUser.character_id.in_(alts), on)))
 
 
+KEEP_DAYS = 90      # customer DMs are kept this long (their refs stop a repeat, and deliveries are long done by then)
+
+
+def prune(db: Session, now=None) -> int:
+    from datetime import timedelta
+    from sqlalchemy import delete
+    cutoff = (now or utcnow()) - timedelta(days=KEEP_DAYS)
+    return db.execute(delete(HaulCustomerDM).where(HaulCustomerDM.status != "pending", HaulCustomerDM.created_at < cutoff)).rowcount or 0
+
+
 def queue_delivered(db: Session, ref: str, character_id: int | None, title: str, body: str,
                     fields: list | None = None) -> int:
     """Queue the delivered message for everyone who should get it. Returns how many were new."""
