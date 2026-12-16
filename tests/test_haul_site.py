@@ -82,9 +82,9 @@ def test_only_the_site_lives_on_its_port_and_signing_in_registers_the_customer(s
     assert 'title="' not in page.text
     # a cookie of this site is no cookie of the main app
     from app.main import app as main_app
-    with TestClient(main_app) as m:
-        m.cookies.set("session", c.cookies["haul_session"])
-        assert m.get("/hauling-v2", follow_redirects=False).status_code in (303, 307, 401, 404)
+    m = TestClient(main_app)             # no startup: with LINK_* set it would open the site's real port
+    m.cookies.set("session", c.cookies["haul_session"])
+    assert m.get("/hauling-v2", follow_redirects=False).status_code in (303, 307, 401, 404)
 
 
 def test_a_courier_quote_shows_the_price_and_the_contract_terms_and_nothing_private(site, monkeypatch):
