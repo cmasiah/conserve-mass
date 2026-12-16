@@ -56,16 +56,16 @@ def _start_orchard():
 
 
 def _start_haul():
-    """The customer hauling site on its own port, serving only itself. Off until its HAUL_*
-    settings are filled in."""
-    if not settings.haul_ready:
+    """The customer hauling site and the /link page on a port of their own, serving only
+    themselves. Off until the LINK_* settings are filled in (it signs in with that application)."""
+    if not settings.link_ready:
         return None
     import uvicorn
     from app.haul_app import app as haul_app
     server = uvicorn.Server(uvicorn.Config(haul_app, host="0.0.0.0", port=settings.haul_port,
                                            proxy_headers=True, log_config=None, access_log=False))
     server.install_signal_handlers = lambda: None       # the main server owns the signals
-    log.info("Hauling site listening on port %s (%s)", settings.haul_port, settings.haul_root)
+    log.info("Hauling site listening on port %s (%s)", settings.haul_port, settings.link_root)
     return server, asyncio.get_running_loop().create_task(server.serve())
 
 

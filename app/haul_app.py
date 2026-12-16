@@ -1,7 +1,7 @@
-"""The customer hauling site, served alone on its own port: sign in with EVE, quote a courier
-or bulk job on the map, see your own contracts, ask to link an alt corporation. A tunnel
-pointed at this port can reach those pages and the files they need; no other part of the
-app exists here. Everything shown comes from services.hauling_v2.portal, a whitelist."""
+"""The customer hauling site, served on its own port together with the Discord /link page:
+sign in with EVE, quote a courier or bulk job on the map, see your own contracts, ask to link
+an alt corporation. It shares /link's EVE application, address and callback. A tunnel pointed
+at this port can reach those pages and the files they need; no other part of the app exists here. Everything shown comes from services.hauling_v2.portal, a whitelist."""
 import logging
 import secrets
 from pathlib import Path
@@ -18,12 +18,13 @@ from app.db import get_db, session_scope, utcnow
 from app.models import HaulWebCustomer
 from app.security import app_key, same_token
 from app.services.hauling_v2 import board, discord_quotes, linking, portal, pricing
+from app.web.routes import link as link_routes
 from app.web.templating import csrf_token, templates
 
 log = logging.getLogger(__name__)
 settings = get_settings()
 STATIC = Path(__file__).parent / "web" / "static"
-QUOTE_LIMIT = 60            # quotes per customer per discord_quotes.LIMIT_WINDOW: a page of the site is one
+QUOTE_LIMIT = 10            # quotes per customer per discord_quotes.LIMIT_WINDOW: a page of the site is one
 
 app = FastAPI(title="Conserve Mass Hauling", docs_url=None, redoc_url=None, openapi_url=None)
 # A key of its own (derived from SESSION_SECRET): a cookie signed here is never a valid cookie
@@ -31,14 +32,14 @@ app = FastAPI(title="Conserve Mass Hauling", docs_url=None, redoc_url=None, open
 app.add_middleware(SessionMiddleware,
                    secret_key=app_key(settings.session_secret, "haul") if settings.session_secret else secrets.token_urlsafe(48),
                    session_cookie="haul_session", max_age=60 * 60 * 24 * 14, same_site="lax",
-                   https_only=settings.haul_base_url.startswith("https://"))
+                   https_only=settings.link_base_url.strip().startswith("https://"))
 app.mount("/static/fonts", StaticFiles(directory=STATIC / "fonts"), name="fonts")
 
 # The few files of the main app these pages use; nothing else is served.
 SHARED = {"css/ore.css": "text/css", "css/hauling-ore.css": "text/css", "css/haul-site.css": "text/css",
           "hauling-v2.js": "application/javascript", "tables.js": "application/javascript",
           "ui.js": "application/javascript", "tips.js": "application/javascript",
-          "favicon.png": "image/png", "eve-login.png": "image/png"}
+          "favicon.png": "image/png", "icon.png": "image/png", "eve-login.png": "image/png"}
 
 
 @app.get("/static/{name:path}")
@@ -106,7 +107,7 @@ def healthz():
 def login(request: Request):
     if request.session.get("customer"):
         return RedirectResponse("/", status_code=303)
-    return _page(request, "haul_login.html", ready=settings.haul_ready)
+    return _page(request, "haul_login.html", ready=settings.link_ready)
 
 
 def _to_eve(request: Request, purpose: str) -> RedirectResponse:
@@ -117,7 +118,7 @@ def _to_eve(request: Request, purpose: str) -> RedirectResponse:
 
 @app.get("/auth/start")
 def start(request: Request):
-    if not settings.haul_ready:
+    if not settings.link_ready:
         return RedirectResponse("/login", status_code=303)
     return _to_eve(request, "login")
 
@@ -127,14 +128,19 @@ async def alt_start(request: Request, who: HaulWebCustomer = Depends(customer)):
     """Link an alt corporation: sign in with a character that is in it. The request then waits
     for the owner; nothing is linked on the customer's word."""
     form = await request.form()
-    if not settings.haul_ready or not same_token(form.get("csrf"), request.session.get("csrf")):
+    if not settings.link_ready or not same_token(form.get("csrf"), request.session.get("csrf")):
         return RedirectResponse("/", status_code=303)
     return _to_eve(request, "alt")
 
 
-@app.get("/auth/callback")
+@app.get("/link/callback")
 async def callback(request: Request, code: str = "", state: str = ""):
-    expected = request.session.pop("oauth_state", None)
+    """EVE sends every sign-in of this application here. One the site started carries the
+    state kept in its session; anything else is the Discord bot's /link and goes to its page."""
+    expected = request.session.get("oauth_state")
+    if not expected or state != expected:
+        return await link_routes.callback(request, code=code, state=state)
+    request.session.pop("oauth_state", None)
     purpose = request.session.pop("oauth_for", "login")
     signed_in = request.session.get("customer")
     back = "/" if purpose == "alt" and signed_in else "/login"
@@ -142,7 +148,7 @@ async def callback(request: Request, code: str = "", state: str = ""):
     def say(msg: str, to: str = back):
         request.session["flash"] = msg
         return RedirectResponse(to, status_code=303)
-    if not code or not state or state != expected:
+    if not code:
         return say("That sign-in expired. Try again.")
     try:
         cid, name = await portal.who_signed_in(code)
@@ -171,6 +177,11 @@ async def logout(request: Request):
     if same_token(form.get("csrf"), request.session.get("csrf")):
         request.session.clear()
     return RedirectResponse("/login", status_code=303)
+
+
+# The Discord bot's /link page (its start, pictures and confirm step) lives here too, so one
+# tunnel serves both. Its callback is the route above.
+app.include_router(link_routes.router)
 
 
 def _form(request: Request) -> dict:

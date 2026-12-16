@@ -28,7 +28,8 @@ def site(center, monkeypatch):  # noqa: F811
     discord_quotes.clear_limits()
     board._JANICE_SEEN.clear()
     import app.haul_app as ha
-    for k, v in (("haul_client_id", "id"), ("haul_client_secret", "s"), ("haul_base_url", "https://haul.example.test")):
+    for k, v in (("link_client_id", "id"), ("link_client_secret", "s"), ("link_base_url", "http://haul.example.test"),
+                 ("session_secret", "a-long-enough-test-secret-for-the-site-0123456789")):
         monkeypatch.setattr(ha.settings, k, v)
     with TestClient(ha.app) as c:
         yield c, db
@@ -54,7 +55,7 @@ def _sign_in(c, monkeypatch, cid=9001, name="Regular", corp=5001, alliance=ALLIA
         csrf = re.search(r'name="csrf" value="([^"]+)"', c.get("/").text).group(1)
         r = c.post("/alt/start", data={"csrf": csrf}, follow_redirects=False)
     state = r.headers["location"].split("state=")[1]
-    return c.get(f"/auth/callback?code=c&state={state}", follow_redirects=False)
+    return c.get(f"/link/callback?code=c&state={state}", follow_redirects=False)
 
 
 def _map(page):
@@ -67,7 +68,7 @@ def test_only_the_site_lives_on_its_port_and_signing_in_registers_the_customer(s
     assert c.get("/", follow_redirects=False).headers["location"] == "/login"
     login = c.get("/login").text
     assert "/auth/start" in login and "No scopes" in login
-    for path in ("/hauling-v2", "/hauling-v2/setup", "/hauling-v2/plan", "/link", "/contracts", "/static/app.css",
+    for path in ("/hauling-v2", "/hauling-v2/setup", "/hauling-v2/plan", "/auth/callback", "/contracts", "/static/app.css",
                  "/static/manufacturing.js", "/docs", "/openapi.json"):
         assert c.get(path, follow_redirects=False).status_code == 404, path
     assert c.get("/static/hauling-v2.js").status_code == 200 and c.get("/static/css/haul-site.css").status_code == 200
@@ -255,3 +256,38 @@ def test_an_alt_corporation_is_linked_by_signing_in_with_it_and_waits_for_approv
     assert c.get("/").text.count("Alt One") == 0
     # a forged start (no CSRF) goes nowhere
     assert c.post("/alt/start", data={"csrf": "x"}, follow_redirects=False).headers["location"] == "/"
+
+
+def test_the_discord_link_page_is_served_here_too_with_the_one_eve_application(site, monkeypatch):
+    """One tunnel, one EVE application: the bot's /link works on the site's port, and the shared
+    callback tells a site sign-in (state kept in its session) from the bot's signed token."""
+    c, db = site
+    from urllib.parse import parse_qs, urlparse
+    from app.models import HaulDiscordUser
+    from app.services.hauling_v2 import discord_sync, linking
+
+    async def quiet(_discord_user_id):
+        return None
+    monkeypatch.setattr(discord_sync, "apply", quiet)
+    start = c.get("/auth/start", follow_redirects=False).headers["location"]
+    q = parse_qs(urlparse(start).query)
+    assert q["redirect_uri"] == ["http://haul.example.test/link/callback"] and q["client_id"] == ["id"]
+    assert c.get("/link/eve-login.png").status_code == 200 and c.get("/static/icon.png").status_code == 200
+    # the bot's link, opened while a site sign-in is half done: still the bot's page
+    token = linking.make_token(4242, "disco")
+    assert "state=" + token in c.get(f"/link?t={token}", follow_redirects=False).headers["location"]
+
+    async def who(code):
+        return 9300, "Linker"
+
+    async def aff(character_id):
+        return 5001, ALLIANCE
+    monkeypatch.setattr(linking, "who_signed_in", who)
+    monkeypatch.setattr(linking, "affiliation", aff)
+    page = c.get(f"/link/callback?code=c&state={token}").text
+    slip = re.search(r'name="slip" value="([^"]+)"', page).group(1)
+    assert "Linker" in page and c.get("/", follow_redirects=False).headers["location"] == "/login"    # not signed in to the site by it
+    assert c.post("/link/confirm", data={"slip": slip}).status_code == 200
+    db.expire_all()
+    assert db.scalar(select(HaulDiscordUser).where(HaulDiscordUser.discord_user_id == 4242)).character_id == 9300
+    assert c.get("/link/callback?code=c&state=junk").status_code == 400

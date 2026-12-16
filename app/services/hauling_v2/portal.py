@@ -8,15 +8,11 @@ floor, profit, the rule and the flight steps never reach a template of the site.
 """
 from __future__ import annotations
 
-import asyncio
-import base64
 import logging
 from datetime import timedelta
 from types import SimpleNamespace
 from urllib.parse import urlencode
 
-import httpx
-import jwt
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
@@ -51,39 +47,23 @@ class PortalError(Exception):
 
 
 # ------------------------------------------------------------------ EVE sign-in (no scopes)
-
-def callback_url() -> str:
-    return f"{get_settings().haul_root}/auth/callback"
-
+# The same EVE application, address and callback as the Discord /link page. What tells the two
+# apart at the callback is the state: the site's is a random value kept in its session, the
+# bot's is a signed token.
 
 def authorize_url(state: str) -> str:
     s = get_settings()
-    return f"{sso.AUTHORIZE_URL}?" + urlencode({"response_type": "code", "redirect_uri": callback_url(),
-                                                "client_id": s.haul_client_id, "scope": "", "state": state})
-
-
-def _claims(access_token: str) -> dict:
-    try:
-        return sso.claims_of(access_token, get_settings().haul_client_id)
-    except sso.SSOError as e:
-        raise PortalError(str(e)) from e
+    return f"{sso.AUTHORIZE_URL}?" + urlencode({"response_type": "code", "redirect_uri": s.link_callback_url,
+                                                "client_id": s.link_client_id, "scope": "", "state": state})
 
 
 async def who_signed_in(code: str) -> tuple[int, str]:
     """(character id, name) for a sign-in code. The token is read once and thrown away."""
-    s = get_settings()
-    basic = "Basic " + base64.b64encode(f"{s.haul_client_id}:{s.haul_client_secret}".encode()).decode()
-    async with httpx.AsyncClient(timeout=20) as client:
-        resp = await client.post(sso.TOKEN_URL, data={"grant_type": "authorization_code", "code": code},
-                                 headers={"Authorization": basic, "User-Agent": s.user_agent,
-                                          "Content-Type": "application/x-www-form-urlencoded"})
-    if resp.status_code != 200:
-        raise PortalError(f"EVE sign-in failed ({resp.status_code})")
+    from app.services.hauling_v2 import linking
     try:
-        claims = await asyncio.to_thread(_claims, resp.json()["access_token"])
-        return int(str(claims["sub"]).split(":")[-1]), str(claims.get("name") or "")
-    except (jwt.PyJWTError, KeyError, ValueError) as e:
-        raise PortalError("EVE sign-in could not be verified") from e
+        return await linking.who_signed_in(code)
+    except linking.LinkError as e:
+        raise PortalError(str(e)) from e
 
 
 async def corp_name(corp_id: int) -> str | None:

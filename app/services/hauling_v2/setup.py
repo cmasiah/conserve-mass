@@ -304,5 +304,5 @@ def _site(db: Session) -> dict:
     from app.config import get_settings
     from app.models import HaulWebCustomer
     from app.services.hauling_v2 import portal
-    return {"ready": get_settings().haul_ready, "detail": portal.map_detail(db), "choices": portal.MAP_CHOICES,
+    return {"ready": get_settings().link_ready, "detail": portal.map_detail(db), "choices": portal.MAP_CHOICES,
             "customers": db.scalar(select(func.count()).select_from(HaulWebCustomer)) or 0}
