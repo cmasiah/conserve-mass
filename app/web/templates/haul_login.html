@@ -1,0 +1,23 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="robots" content="noindex, nofollow">
+  <title>Conserve Mass Hauling · Sign in</title>
+  <link rel="icon" type="image/png" href="/static/favicon.png?v={{ ASSET_V }}">
+  <link rel="stylesheet" href="/static/css/ore.css?v={{ ASSET_V }}">
+  <link rel="stylesheet" href="/static/css/hauling-ore.css?v={{ ASSET_V }}">
+  <link rel="stylesheet" href="/static/css/haul-site.css?v={{ ASSET_V }}">
+</head>
+<body class="ore-hud hv-link">
+  <main class="hv-link-box">
+    <h1>Conserve Mass</h1>
+    <span class="ore-sub">Jump freight · Fountain</span>
+    {% if flash %}<span class="hv-err">{{ flash }}</span>{% endif %}
+    {% if ready %}<a class="hs-sso" href="/auth/start"><img src="/static/eve-login.png?v={{ ASSET_V }}" alt="Log in with EVE Online" width="270" height="45"></a>
+    <span class="hv-close">No scopes · only your character's name is read</span>
+    {% else %}<span class="hv-pill hv-pill-cap">SIGN-IN NOT SET UP</span>{% endif %}
+  </main>
+</body>
+</html>

@@ -4,8 +4,14 @@
     <div class="hv-row">{% if link_ready %}<form method="post" action="/hauling-v2/setup/login" class="inline"><input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="on" value="{{ 1 if login_paused else 0 }}">
       <button type="submit" class="hv-pill hv-pill-btn {{ '' if login_paused else 'hv-pill-ok' }}" data-tip="{{ 'Turn login back on' if login_paused else 'Turn login off: no new people through /login' }}">{{ 'LOGIN OFF' if login_paused else 'LOGIN ON' }}</button></form>
       {% else %}<i class="hv-pill">LOGIN NOT SET UP</i>{% endif %}<a class="ore-chip" href="/hauling-v2/link-preview">Preview login page</a></div>
+    <form class="hv-row" id="site" method="post" action="/hauling-v2/setup/site-map"><input type="hidden" name="csrf" value="{{ csrf }}">
+      <i class="hv-pill {{ 'hv-pill-ok' if lists.site.ready else '' }}">{{ 'HAULING SITE ON' if lists.site.ready else 'HAULING SITE NOT SET UP' }}</i>
+      <span class="ore-tag">{{ lists.site.customers }} signed in</span>
+      <div class="hv-seg" role="group" aria-label="Flight shown on the site's map">
+        {% for key, label in lists.site.choices %}<button type="submit" name="detail" value="{{ key }}" aria-pressed="{{ 'true' if lists.site.detail == key else 'false' }}" data-tip="{{ {'full': 'Customers see every jump, the empty leg from home included. Never pilots.', 'loaded': 'Customers see only the loaded jumps. No home marker, tether or jammers you marked.', 'line': 'Customers see one straight line from pickup to drop-off. No midpoints.'}[key] }}">{{ label }}</button>{% endfor %}
+      </div></form>
     {% for r in lists.alt_requests %}
-    <div class="hv-row" id="alt{{ r.id }}"><i class="hv-pill hv-pill-expected">ALT CORP</i><b>{{ r.corp_name }}</b><span class="ore-tag">{{ r.character_name }}</span>
+    <div class="hv-row" id="alt{{ r.id }}"><i class="hv-pill hv-pill-expected">ALT CORP</i><b>{{ r.corp_name }}</b><span class="ore-tag">{{ r.character_name }}</span>{% if r.via %}<i class="hv-pill hv-pill-ok" data-tip="Signed in on the hauling site as {{ r.via }}, a character of this corporation">PROVEN · {{ r.via }}</i>{% endif %}
       <form method="post" action="/hauling-v2/setup/alt/{{ r.id }}" class="inline"><input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="ok" value="1"><button type="submit" class="ore-preset small">Approve</button></form>
       <form method="post" action="/hauling-v2/setup/alt/{{ r.id }}" class="inline"><input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="ok" value="0"><button type="submit" class="ore-preset small">Deny</button></form></div>
     {% endfor %}

@@ -7,7 +7,7 @@ customer group and marks the group Trusted, so its contracts are accepted at the
 rates. Nothing is linked on the customer's word alone.
 
 Requests are a short list kept in settings (no table): [{"id", "discord_user_id",
-"discord_name", "character_id", "character_name", "corp_id", "corp_name", "asked"}].
+"discord_name", "character_id", "character_name", "corp_id", "corp_name", "via", "asked"}].
 """
 from __future__ import annotations
 
@@ -61,8 +61,10 @@ def own_group(db: Session, character_id: int) -> HaulCustomerGroup | None:
     return row.group if row is not None else None
 
 
-def submit(db: Session, user: HaulDiscordUser, corp_id: int, corp_name: str) -> str:
-    """File a request for this logged-in account. Returns SENT, WAITING, LINKED, OWN or 'full'."""
+def submit(db: Session, user: HaulDiscordUser, corp_id: int, corp_name: str, via: str = "") -> str:
+    """File a request for this logged-in account. Returns SENT, WAITING, LINKED, OWN or 'full'.
+    `via`: on the hauling site, the character of that corporation they signed in with (proof
+    they hold it). `user` there is the site's customer: a main with or without a Discord account."""
     if corp_id == user.corporation_id or customers.is_cherry(db, corp_id, corp_name):
         return OWN
     held = db.scalar(select(HaulGroupMember).where(HaulGroupMember.kind == "corporation",
@@ -71,7 +73,7 @@ def submit(db: Session, user: HaulDiscordUser, corp_id: int, corp_name: str) -> 
     if held is not None and mine is not None and held.group_id == mine.id:
         return LINKED
     rows = _rows(db)
-    theirs = [r for r in rows if r["discord_user_id"] == user.discord_user_id]
+    theirs = [r for r in rows if r["character_id"] == user.character_id]
     if any(r["corp_id"] == corp_id for r in theirs):
         return WAITING
     if len(theirs) >= MAX_WAITING:
@@ -79,7 +81,7 @@ def submit(db: Session, user: HaulDiscordUser, corp_id: int, corp_name: str) -> 
     rows.append({"id": max((r["id"] for r in rows), default=0) + 1, "discord_user_id": user.discord_user_id,
                  "discord_name": user.discord_name or "", "character_id": user.character_id,
                  "character_name": user.character_name or str(user.character_id),
-                 "corp_id": corp_id, "corp_name": corp_name, "asked": utcnow().isoformat()})
+                 "corp_id": corp_id, "corp_name": corp_name, "via": via, "asked": utcnow().isoformat()})
     _save(db, rows)
     return SENT
 
@@ -115,6 +117,6 @@ def deny(db: Session, rid: int) -> dict | None:
 def notify(db: Session, req_corp: str, user: HaulDiscordUser) -> None:
     """A DM to the owner that a request is waiting."""
     from app.services.notifier import enqueue
-    enqueue(db, ref=f"altlink:{user.discord_user_id}:{req_corp}"[:120], kind=KIND_REQUEST, title="🔗 Alt corp link requested",
+    enqueue(db, ref=f"altlink:{user.discord_user_id or user.character_id}:{req_corp}"[:120], kind=KIND_REQUEST, title="🔗 Alt corp link requested",
             body=f"**Main:** {user.character_name}\n**Alt corp:** {req_corp}\nApprove it on Hauling Setup.",
             url=None, line=f"{user.character_name} asks to link {req_corp}", subject_id=user.character_id)

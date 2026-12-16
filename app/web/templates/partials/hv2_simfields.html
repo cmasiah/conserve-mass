@@ -1,0 +1,16 @@
+{#- The Courier and Bulk fields of a quote form: one set for the Command Center and the customer site. -#}
+{% if form.kind == 'courier' %}
+<label class="ore-f"><span>From</span><input name="frm" id="hv-frm" value="{{ form.frm }}" list="hv-systems" autocomplete="off" required></label>
+<label class="ore-f"><span>To</span><input name="to" id="hv-to" value="{{ form.to }}" list="hv-systems" autocomplete="off" required></label>
+<label class="ore-f"><span>Volume m³ <i class="hv-req">or Janice</i></span><input name="m3" value="{{ form.m3 }}" placeholder="250k" autocomplete="off"></label>
+<label class="ore-f"><span>Collateral <i class="hv-opt">optional</i></span><input name="collateral" value="{{ form.collateral }}" placeholder="{{ 'Jita sell' if form.janice else '0' }}" autocomplete="off"></label>
+<label class="ore-f ore-f-wide"><span>Janice link <i class="hv-opt">optional</i></span><input name="janice" value="{{ form.janice }}" placeholder="janice.e-351.com/a/…" autocomplete="off"></label>
+{% elif form.kind == 'bulk' %}
+<div class="ore-f ore-f-wide hv-rows" id="hv-rows"><span>Pickups · m³ or Janice link</span>
+  {% for name, amount in (pickup_rows or []) + [('', '')] %}
+  <div class="hv-prow"><input name="ps" value="{{ name }}" list="hv-systems" placeholder="System" autocomplete="off" aria-label="Pickup system"><input name="pv" value="{{ amount }}" placeholder="320k or Janice link" autocomplete="off" aria-label="Volume or Janice link"><button type="button" class="hv-pill hv-pill-btn" data-delrow aria-label="Remove pickup">✕</button></div>
+  {% endfor %}
+  <button type="button" class="ore-chip hv-addrow" data-addrow>+ Pickup</button>
+</div>
+<label class="ore-f"><span>Hub</span><select name="to" id="hv-to">{% for h in settings.hubs %}<option {{ 'selected' if form.to == h }}>{{ h }}</option>{% endfor %}</select></label>
+{% endif %}

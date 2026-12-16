@@ -81,7 +81,7 @@ curl -fsSL https://raw.githubusercontent.com/cmasiah/conserve-mass/main/unraid/c
   -o /boot/config/plugins/dockerMan/templates-user/my-conserve-mass.xml
 ```
 3. **Docker → Add Container → Template:** pick **conserve-mass** (under User templates).
-4. Set **Repository** to `ghcr.io/cmasiah/conserve-mass:beta` for the beta channel (`:latest` is stable), **Network Type** to your proxy's network, and the ports (8000 for the app, 3001 for the Orchard). **Apply.**
+4. Set **Repository** to `ghcr.io/cmasiah/conserve-mass:beta` for the beta channel (`:latest` is stable), **Network Type** to your proxy's network, and the ports (8000 for the app, 3001 for the Orchard, 3002 for the hauling site). **Apply.**
 
 From then on: change anything with **Edit**, update with the container's **Update** entry (it appears when a new image is published), and the app's **Update now** button keeps working (the updater script sees the Docker-tab container and uses Unraid's own updater). To go back to a build, Edit and set Repository to its tag (`sha-<commit>` or a version).
 
@@ -203,11 +203,14 @@ It holds the last 5,000 lines in memory. Full history is written to `/config/log
 
 A shop-like page where members of your corporation sign in with EVE, browse the blueprints, fill a cart and send you a request. It is served alone on its own port (3001 in the container): a tunnel pointed at that port can reach the sign-in, the catalog, a member's own orders and nothing else.
 
-1. Create another EVE application at <https://developers.eveonline.com> with **no scopes**. Its Callback URL is your public address + `/auth/callback` (for example `https://orchard.example.test/auth/callback`).
-2. Point a tunnel (Cloudflare or similar) for that hostname at port 3001 of the container.
-3. In `.env` set `ORCHARD_CLIENT_ID`, `ORCHARD_CLIENT_SECRET` and `ORCHARD_BASE_URL`, then restart.
+It uses the same EVE application, address and callback as the Discord `/link` page (the `LINK_*` settings), and serves `/link` itself, so there is nothing new to register:
 
-Who gets in: characters in the chosen corporation (by default the one whose character holds the blueprints, not the app's own corp), checked with EVE at sign-in and again every hour. Nothing of theirs is stored but their name. Requests arrive as a Discord message and in **Cherry Orchard → Requests**, where you mark them filled or declined; members see that under My orders. In Cherry's Settings drawer you choose who is an Officer (they also get a Stock page: your Cherry tiles with the numbers, missing and low, what needs attention, history, report and export, without containers or settings; they and you can mark a blueprint unavailable with ⊘, which is logged), whether members see stock, and the copy sizes that runs round up to.
+1. Set up `/link` as described above if you haven't.
+2. Point the tunnel for the `LINK_BASE_URL` hostname at port 3002 of the container instead of the main app's port. `/link` keeps working there, and the main app is no longer reachable through that hostname at all.
+
+What a customer gets: the price tier is worked out from their corporation and alliance (the same rule as the bot), never picked by them, and **Setup → Served** decides who is quoted at all. A quote shows the price, ISK per m³ and the contract terms. The competitor's price, fuel, the floor, profit, the pricing rule and the flight steps are never sent to the site. The map shows the route without pilots; on **Discord → Customers → Accounts** you choose whether it shows the full path, the loaded legs only or one straight line. Blocks, discounts and randomized raises set on a customer apply here as they do on Discord, and each quote lands on Win / Loss.
+
+Alt corporations: a customer clicks **Link alt corp** and signs in with a character of that corporation. The request appears beside the Discord ones (marked PROVEN) and nothing is linked until you approve it.
 
 ## 5. Backups & updates
 - A nightly backup runs at 04:17 to `/config/backups/` and is kept for `BACKUP_KEEP_DAYS`. You can also trigger one from the System page. CA Appdata Backup will pick these up too.

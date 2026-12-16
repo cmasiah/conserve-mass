@@ -55,6 +55,20 @@ def _start_orchard():
     return server, asyncio.get_running_loop().create_task(server.serve())
 
 
+def _start_haul():
+    """The customer hauling site and the /link page on a port of their own, serving only
+    themselves. Off until the LINK_* settings are filled in (it signs in with that application)."""
+    if not settings.link_ready:
+        return None
+    import uvicorn
+    from app.haul_app import app as haul_app
+    server = uvicorn.Server(uvicorn.Config(haul_app, host="0.0.0.0", port=settings.haul_port,
+                                           proxy_headers=True, log_config=None, access_log=False))
+    server.install_signal_handlers = lambda: None       # the main server owns the signals
+    log.info("Hauling site listening on port %s (%s)", settings.haul_port, settings.link_root)
+    return server, asyncio.get_running_loop().create_task(server.serve())
+
+
 @asynccontextmanager
 async def lifespan(_app: FastAPI):
     missing = settings.missing_required()
@@ -62,7 +76,7 @@ async def lifespan(_app: FastAPI):
         log.error("Missing required settings: %s — the UI will show setup help.", ", ".join(missing))
     log.info("%s %s starting (config dir %s)", APP_NAME, APP_VERSION, settings.config_dir)
     if settings.secret_weak:
-        log.error("SESSION_SECRET is shorter than 32 characters. The Orchard and the Discord login page stay "
+        log.error("SESSION_SECRET is shorter than 32 characters. The Orchard, the hauling site and the Discord login page stay "
                   "off until it is longer (see .env.example for a command that makes one).")
     if not settings.esi_contact:
         log.warning("ESI_CONTACT is empty. CCP asks every app to send a contact email in its "
@@ -72,14 +86,14 @@ async def lifespan(_app: FastAPI):
     scheduler.start()
     bot.start_background()
     warm = asyncio.get_running_loop().run_in_executor(None, mfg.warm_caches)
-    orchard = _start_orchard()
+    sides = [x for x in (_start_orchard(), _start_haul()) if x is not None]
     yield
-    if orchard is not None:
-        orchard[0].should_exit = True
+    for server, task in sides:
+        server.should_exit = True
         try:
-            await asyncio.wait_for(orchard[1], timeout=5)
+            await asyncio.wait_for(task, timeout=5)
         except Exception:  # noqa: BLE001 — shutting down anyway
-            orchard[1].cancel()
+            task.cancel()
     warm.cancel()
     scheduler.shutdown()
     await bot.stop()

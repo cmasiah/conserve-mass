@@ -39,6 +39,8 @@ VOLUME ["/config"]
 EXPOSE 8000
 # The Orchard (corp-facing Cherry Orchard), served alone; only listens when ORCHARD_* is set.
 EXPOSE 3001
+# The customer hauling site, served alone; with the /link page; only listens when LINK_* is set.
+EXPOSE 3002
 
 HEALTHCHECK --interval=60s --timeout=5s --start-period=30s --retries=3 \
   CMD curl -fsS http://127.0.0.1:8000/healthz || exit 1

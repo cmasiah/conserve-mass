@@ -98,6 +98,11 @@ class Settings(BaseSettings):
     orchard_client_secret: str = ""
     orchard_base_url: str = ""
     orchard_port: int = 3001
+    # The customer hauling site: sign in, quote a courier or bulk job on the map, see your own
+    # contracts. Served on its own port together with the /link page, and nothing else. It
+    # signs in with the same EVE application and address as /link (LINK_* above), so it needs
+    # no settings of its own: point the LINK_BASE_URL tunnel at this port to open it.
+    haul_port: int = 3002
     # Janice (janice.e-351.com): lets /freight_bulk take a pasted appraisal link. Needs a key from its developer; empty = off.
     janice_api_key: str = ""
     # New location lookups per sync (each unknown structure is one ESI call).

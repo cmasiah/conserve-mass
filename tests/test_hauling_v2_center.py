@@ -346,9 +346,50 @@ def test_a_bulk_simulation_reads_pickup_lines_and_pasted_items(client, center):
     items = board.read_items(db, "Tritanium\t10,000,000\nMystery Box\t3\nnot a line")
     assert items["m3"] == 100_000 and items["value"] == 50 * M and items["lines"] == 2
     assert items["unknown"] == ["not a line", "Mystery Box"]
-    page = client.get("/hauling-v2", params={"mode": "quote", "kind": "items", "frm": "A", "to": "C-N4OD",
-                                             "items": "Tritanium\t10,000,000\nMystery Box\t3"}).text
-    assert "1 UNKNOWN" in page and "PARTIAL" in page and "100,000 m³" in page and "Your price" in page
+
+
+def test_bulk_pickups_are_rows_of_m3_or_a_janice_link_and_courier_takes_a_link_too(client, center, monkeypatch):
+    """Items folded into Bulk: each pickup row is a system and its m³ or a Janice link; Courier
+    has an optional Janice box that fills the volume and the collateral (Jita sell)."""
+    db, _job = center
+    from app.services.hauling_v2 import discord_quotes
+    asked = []
+    monkeypatch.setattr(discord_quotes, "tally_items",
+                        lambda db, text: asked.append(text) or {"m3": 300_000.0, "value": 2e9, "lines": 7, "code": "AbC123"})
+    board._JANICE_SEEN.clear()
+    assert board.pickup_rows("A 120k\nB https://janice.e-351.com/a/AbC123\nC") == [
+        ("A", "120k"), ("B", "https://janice.e-351.com/a/AbC123"), ("C", "")]
+    link = "https://janice.e-351.com/a/AbC123"
+    got = board.resolve_pickups(db, f"A 120k\nB {link}\njunk x")
+    assert got[0] == [("A", 120_000.0), ("B", 300_000.0)] and got[1] == ["junk x"] and got[2][0]["system"] == "B"
+    assert board.resolve_pickups(db, f"B {link}")[0] == [("B", 300_000.0)] and asked == [link]      # read once, then remembered
+    sim = board.simulate(db, kind="bulk", to="C-N4OD", pickups=[("A", 120_000), ("B", 300_000)])
+    page = client.get("/hauling-v2", params={"mode": "quote", "kind": "bulk", "to": "C-N4OD", "ps": ["A", "B", ""],
+                                             "pv": ["120k", link, ""]}).text
+    assert f"{sim['quote'].price:,.0f}" in page and "300,000 m³" in page and "<b>Janice</b>" in page
+    assert page.count('name="ps"') == 3 and f'value="{link}"' in page and "data-addrow" in page    # two rows kept, one blank
+    assert ">Items</a>" not in page and "<textarea" not in page
+    # a refused link leaves that row unread, the rest still prices
+    board._JANICE_SEEN.clear()
+    assert board.resolve_pickups(db, f"A 1k\nB {link}", may_janice=lambda: False)[1][0].startswith("B · too many Janice links")
+    # Courier: the link fills volume and collateral; typed values win
+    board._JANICE_SEEN.clear()
+    seen = []
+    real = board.simulate
+    monkeypatch.setattr(board, "simulate", lambda db, **kw: seen.append(kw) or real(db, **kw))
+    page = client.get("/hauling-v2", params={"mode": "quote", "kind": "courier", "frm": "A", "to": "C-N4OD", "janice": link}).text
+    assert seen[-1]["m3"] == 300_000.0 and seen[-1]["collateral"] == 2e9 and "Your price" in page and 'name="janice"' in page
+    client.get("/hauling-v2", params={"mode": "quote", "kind": "courier", "frm": "A", "to": "C-N4OD", "janice": link,
+                                      "m3": "100k", "collateral": "1b"})
+    assert seen[-1]["m3"] == 100_000.0 and seen[-1]["collateral"] == 1e9
+    from app.services.hauling_v2 import janice
+
+    def boom(db, text):
+        raise janice.JaniceError("Janice didn't answer")
+    board._JANICE_SEEN.clear()
+    monkeypatch.setattr(discord_quotes, "tally_items", boom)
+    assert "Janice · Janice didn" in client.get("/hauling-v2", params={"mode": "quote", "kind": "courier", "frm": "A",
+                                                                         "to": "C-N4OD", "janice": link}).text
 
 
 def test_a_simulation_can_be_saved_or_pinned_to_the_board_as_expected_work(client, center):
@@ -452,14 +493,14 @@ def test_bulk_and_item_quotes_price_as_the_chosen_customer(client, center, monke
     real = board.simulate
     monkeypatch.setattr(board, "simulate", lambda db, **kw: seen.append(kw.get("tier")) or real(db, **kw))
     client.get("/hauling-v2?mode=quote&kind=bulk&to=C-N4OD&pickups=A+120k&tier=cherry")
-    client.get("/hauling-v2", params={"mode": "quote", "kind": "items", "frm": "A, B", "to": "C-N4OD", "tier": "cherry",
-                                      "items": "Tritanium\t10,000,000"})
-    assert seen and set(seen) == {"cherry"}
+    client.get("/hauling-v2", params={"mode": "quote", "kind": "bulk", "to": "C-N4OD", "tier": "cherry",
+                                      "ps": ["A", "B"], "pv": ["60k", "70k"]})
+    assert len(seen) == 2 and set(seen) == {"cherry"}
     page = client.get("/hauling-v2?mode=quote&kind=bulk").text
-    assert 'name="tier"' in page and ">Previous</a>" in page and "hv-tiers" in page and ">CDSY</label>" in page and 'data-act="addpick"' in page
-    assert "Paste items, or a Janice link" in client.get("/hauling-v2?mode=quote&kind=items").text
-    kept = client.get("/hauling-v2", params={"mode": "quote", "kind": "items", "items": "Tritanium\t5"}).text
-    assert ">Tritanium\t5</textarea>" in kept and "built-in method" not in kept      # the paste, not gibberish
+    assert 'name="tier"' in page and ">Previous</a>" in page and "hv-tiers" in page and ">CDSY</label>" in page
+    assert 'name="ps"' in page and 'data-act="addpick"' not in page
+    old = client.get("/hauling-v2?mode=quote&kind=items").text                 # an old Items link opens Courier
+    assert 'name="janice"' in old and 'name="frm"' in old
 
 
 def test_a_janice_link_reads_as_its_items(client, center, monkeypatch):
@@ -472,9 +513,6 @@ def test_a_janice_link_reads_as_its_items(client, center, monkeypatch):
     monkeypatch.setattr(prices, "janice_appraisal", lambda code, key=None: asked.append(code) or "Tritanium\t1000000")
     items = board.read_items(db, "https://janice.e-351.com/a/AbC123")
     assert asked == ["AbC123"] and items["m3"] == 10_000 and items["janice"].endswith("/a/AbC123")
-    page = client.get("/hauling-v2", params={"mode": "quote", "kind": "items", "frm": "A", "to": "C-N4OD",
-                                             "items": "https://janice.e-351.com/a/AbC123"}).text
-    assert ">Tritanium\t1000000</textarea>" in page                   # the link swapped for its items
     def boom(code, key=None):
         raise ValueError("Janice links need the Janice API key (Setup › Pricing)")
     monkeypatch.setattr(prices, "janice_appraisal", boom)

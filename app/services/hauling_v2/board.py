@@ -753,6 +753,89 @@ def read_pickups(text: str) -> tuple[list[tuple[str, float]], list[str]]:
     return out, bad
 
 
+def pickup_rows(text: str) -> list[tuple[str, str]]:
+    """The pickups as the form shows them: [(system, "320k" or a Janice link)], one per line."""
+    rows = []
+    for raw in (text or "").replace(";", "\n").splitlines():
+        parts = raw.split()
+        if not parts:
+            continue
+        if len(parts) == 1:
+            rows.append((parts[0], ""))
+        else:
+            rows.append((" ".join(parts[:-1]), parts[-1]))
+    return rows
+
+
+def pickups_text(systems: list[str], amounts: list[str]) -> str:
+    """The form's pickup rows (system, m³ or Janice link) as "system amount" lines."""
+    lines = []
+    for i, name in enumerate(systems):
+        name, amount = " ".join((name or "").split()), "".join((amounts[i] if i < len(amounts) else "").split())
+        if name or amount:
+            lines.append(f"{name} {amount}".strip())
+    return "\n".join(lines)
+
+
+_JANICE_SEEN: dict[str, tuple[float, dict]] = {}       # {appraisal code: (when read, totals)}
+JANICE_KEEP = 3600.0                                    # an appraisal never changes: a reload doesn't spend the key again
+
+
+def tally_link(db: Session, link: str, may_janice=None) -> dict:
+    """{m3, value, lines} for a Janice link, read once an hour at most. `may_janice()` is asked
+    before a link is fetched (each fetch spends a call on the Janice key); False refuses it."""
+    import time
+
+    from app.services.hauling_v2 import discord_quotes, janice
+    code = janice.code_of(link) if "janice" in (link or "").lower() else None
+    if code is None:
+        raise janice.JaniceError("that isn't a Janice link")
+    now = time.monotonic()
+    hit = _JANICE_SEEN.get(code)
+    if hit is not None and now - hit[0] < JANICE_KEEP:
+        return hit[1]
+    if may_janice is not None and not may_janice():
+        raise janice.JaniceError("too many Janice links for now, give the volume in m³")
+    got = discord_quotes.tally_items(db, link)
+    if len(_JANICE_SEEN) > 500:
+        _JANICE_SEEN.clear()
+    _JANICE_SEEN[code] = (now, got)
+    return got
+
+
+def resolve_pickups(db: Session, text: str, may_janice=None) -> tuple[list[tuple[str, float]], list[str], list[dict]]:
+    """Pickup lines where the amount is m³ or a Janice link -> ([(system, m³)], what didn't
+    read, [{system, m3, value, lines}] for each link read)."""
+    from app.services.hauling_v2 import janice
+    out, bad, facts = [], [], []
+    for name, amount in pickup_rows(text):
+        m3 = pricing.parse_amount(amount) if amount else None
+        if m3 is not None and m3 > 0:
+            out.append((name, m3))
+            continue
+        if not amount or "janice" not in amount.lower():
+            bad.append(f"{name} {amount}".strip())
+            continue
+        try:
+            got = tally_link(db, amount, may_janice)
+        except janice.JaniceError as e:
+            bad.append(f"{name} · {e}")
+            continue
+        out.append((name, got["m3"]))
+        facts.append({"system": name, "m3": got["m3"], "value": got["value"], "lines": got["lines"]})
+    return out, bad, facts
+
+
+def janice_facts(db: Session, link: str, may_janice=None) -> dict:
+    """One Janice link for a courier: {m3, value, lines} or {error}."""
+    from app.services.hauling_v2 import janice
+    try:
+        got = tally_link(db, link, may_janice)
+    except janice.JaniceError as e:
+        return {"error": f"Janice · {e}"}
+    return {"m3": got["m3"], "value": got["value"], "lines": got["lines"], "janice": True}
+
+
 def simulate(db: Session, *, kind: str, frm: str = "", to: str = "", m3: float = 0.0,
              pickups: list[tuple[str, float]] | None = None, collateral: float = 0.0,
              tier: str = pricing.TIER_INITIATIVE, discount: float = 0.0, hulls: int | str = "auto",

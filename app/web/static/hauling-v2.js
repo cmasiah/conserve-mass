@@ -271,13 +271,27 @@
     for (const n of M ? M.nodes : []) { const s = S(n), d = (s[0] - px) ** 2 + (s[1] - py) ** 2; if (d < bd) { bd = d; best = n; } }
     return best;
   }
-  // Simulating: a click on a system fills the form. Courier and Items: pickup first, then the
-  // drop-off, then each in turn (Items: a pickup click replaces the list; "+Addl Pickup"
-  // on the right-click menu adds to it). Bulk: each click adds a pickup line, ready for its m³.
+  // Simulating: a click on a system fills the form. Courier: pickup first, then the drop-off,
+  // then each in turn. Bulk: each click adds a pickup row, ready for its m³ or Janice link.
   const simForm = () => root.querySelector('.hv-simform');
   const simKind = () => { const f = simForm(); return f ? (f.elements.kind || {}).value || '' : ''; };
   const simField = name => { const f = simForm(); if (!f) return null;
-    const el = f.elements[name === 'pickups' ? 'pickups' : name]; return el && el.tagName ? el : null; };
+    const el = f.elements[name]; return el && el.tagName ? el : null; };
+  const rowsBox = () => root.querySelector('.hv-rows');
+  function addRow(name) {                                  // the row for this system (an empty one, or a new one)
+    const box = rowsBox(); if (!box) return null;
+    const rows = [...box.querySelectorAll('.hv-prow')];
+    const sys = r => r.querySelector('[name="ps"]'), amt = r => r.querySelector('[name="pv"]');
+    let row = name ? rows.find(r => sys(r).value.trim().toLowerCase() === name.toLowerCase()) : null;
+    if (!row) row = rows.find(r => !sys(r).value.trim() && !amt(r).value.trim());
+    if (!row) {
+      row = rows[rows.length - 1].cloneNode(true);
+      sys(row).value = ''; amt(row).value = '';
+      rows[rows.length - 1].after(row);
+    }
+    if (name) { sys(row).value = name; flashField(sys(row)); amt(row).focus(); } else sys(row).focus();
+    return row;
+  }
   let fillTurn = 'frm';
   const flashField = f => { f.classList.add('is-set'); setTimeout(() => f.classList.remove('is-set'), 900); };
   function setField(name, value) {
@@ -293,22 +307,7 @@
     return true;
   }
   function addPickup(value) {
-    const kind = simKind();
-    if (kind === 'bulk') {
-      const t = simField('pickups'); if (!t) return false;
-      const lines = t.value.split('\n').map(l => l.trim()).filter(Boolean);
-      if (!lines.some(l => l.split(/\s+/)[0].toLowerCase() === value.toLowerCase())) lines.push(value + ' ');
-      t.value = lines.join('\n'); flashField(t);
-      t.focus(); t.setSelectionRange(t.value.length, t.value.length);      // type its m³ next
-      return true;
-    }
-    const f = simField('frm'); if (!f) return false;
-    if (kind === 'items') {
-      const names = f.value.split(/[,;\n]/).map(x => x.trim()).filter(Boolean);
-      if (!names.some(x => x.toLowerCase() === value.toLowerCase())) names.push(value);
-      f.value = names.join(', '); flashField(f); fillTurn = 'to';
-      return true;
-    }
+    if (simKind() === 'bulk') return !!addRow(value);
     return setField('frm', value);
   }
   function fillFrom(value) {
@@ -375,15 +374,15 @@
     menu.querySelector('.hv-menu-name').textContent = n.n;
     menu.dataset.id = n.id;
     const kind = simKind();
-    menu.querySelector('[data-act="from"]').hidden = !kind || kind === 'old';
-    menu.querySelector('[data-act="to"]').hidden = !(kind === 'courier' || kind === 'items' || kind === 'bulk');
-    menu.querySelector('[data-act="addpick"]').hidden = kind !== 'items';
+    const act = (name, hide) => { const b = menu.querySelector(`[data-act="${name}"]`); if (b) b.hidden = hide; return b; };
+    act('from', !kind || kind === 'old');
+    act('to', !(kind === 'courier' || kind === 'bulk'));
     menu.dataset.name = n.n;
-    const jamBtn = menu.querySelector('[data-act="jam"]');
-    jamBtn.textContent = 'Mark jammed'; jamBtn.classList.remove('is-ask');
-    menu.querySelector('[data-act="jam"]').hidden = has(n, 'j') || has(n, 'i');
-    menu.querySelector('[data-act="clear"]').hidden = !has(n, 'j');
-    menu.querySelector('[data-act="avoid"]').hidden = !(M.jumps.length) || state.avoid.includes(String(n.id));
+    const jamBtn = act('jam', has(n, 'j') || has(n, 'i'));
+    if (jamBtn) { jamBtn.textContent = 'Mark jammed'; jamBtn.classList.remove('is-ask'); }
+    act('clear', !has(n, 'j'));
+    act('avoid', !(M.jumps.length) || state.avoid.includes(String(n.id)));
+    if (![...menu.querySelectorAll('button')].some(b => !b.hidden)) return;
     menu.style.left = Math.min(x, W - 180) + 'px'; menu.style.top = Math.min(y, H - 120) + 'px';
     menu.hidden = false;
   });
@@ -396,13 +395,10 @@
     }
     menu.hidden = true;
     const id = menu.dataset.id;
-    if (b.dataset.act === 'addpick') return void addPickup(menu.dataset.name);
-    if (b.dataset.act === 'from') {
-      if (simKind() === 'items') { const f = simField('frm'); if (f) { f.value = menu.dataset.name; flashField(f); fillTurn = 'to'; } return; }
-      return void (simKind() === 'bulk' ? addPickup(menu.dataset.name) : setField('frm', menu.dataset.name));
-    }
+    if (b.dataset.act === 'from') return void (simKind() === 'bulk' ? addPickup(menu.dataset.name) : setField('frm', menu.dataset.name));
     if (b.dataset.act === 'to') return void setField('to', menu.dataset.name);
     if (b.dataset.act === 'avoid') { state.avoid.push(id); return reload(); }
+    if (!jamForm) return;
     jamForm.elements.system_id.value = id;
     jamForm.elements.on.value = b.dataset.act === 'jam' ? '1' : '0';
     jamForm.elements.back.value = back();
@@ -496,9 +492,15 @@
     if ((b = pick('[data-hulls]'))) { state.hulls = b.dataset.hulls; return reload(); }
     if ((b = pick('[data-unavoid]'))) { state.avoid = state.avoid.filter(a => a !== b.dataset.unavoid); return reload(); }
     if ((b = pick('[data-copy]'))) return copy(b.dataset.copy, b);
+    if (pick('[data-addrow]')) return void addRow('');
+    if ((b = pick('[data-delrow]'))) {
+      const row = b.closest('.hv-prow'), all = rowsBox().querySelectorAll('.hv-prow');
+      if (all.length > 1) row.remove(); else row.querySelectorAll('input').forEach(i => { i.value = ''; });
+      return;
+    }
     if ((b = pick('[data-card]'))) return openCard(b.dataset.card);
     if (pick('[data-fuel]')) return openCard('fuel');
-    if (pick('[data-close]')) { drawer.hidden = true; return; }
+    if (drawer && pick('[data-close]')) { drawer.hidden = true; return; }
     if (pick('.hv-tickbox, form, button, a, summary, select, input')) return;
     if ((b = pick('.hv-step'))) setFocus(Number(b.dataset.step), false);
   });
@@ -510,17 +512,18 @@
   });
   document.addEventListener('keydown', e => {
     if (e.key !== 'Escape') return;
-    if (drawer.hidden && menu.hidden && focus !== null) setFocus(focus, false);      // back to the whole plan
-    drawer.hidden = true; menu.hidden = true;
+    if ((!drawer || drawer.hidden) && menu.hidden && focus !== null) setFocus(focus, false);      // back to the whole plan
+    if (drawer) drawer.hidden = true;
+    menu.hidden = true;
   });
   document.addEventListener('pointerdown', e => {          // a click anywhere outside the drawer closes it
-    if (!drawer.hidden && !e.target.closest('#hv-drawer, [data-card], [data-fuel]')) drawer.hidden = true;
+    if (drawer && !drawer.hidden && !e.target.closest('#hv-drawer, [data-card], [data-fuel]')) drawer.hidden = true;
   });
   document.addEventListener('pointerdown', e => { if (!menu.hidden && !e.target.closest('.hv-menu')) menu.hidden = true; });
 
   initRun();
   // pilot positions, fatigue and incursions refresh behind the page; the next load shows them
-  if (mode !== 'jump') fetch('/hauling-v2/live', { headers: { 'X-Requested-With': 'fetch' } }).catch(() => {});
+  if (mode !== 'jump' && !root.dataset.portal) fetch('/hauling-v2/live', { headers: { 'X-Requested-With': 'fetch' } }).catch(() => {});
 })();
 
 // Why this price: a pop-out with the steps, the loads and a what-if on the same formula the engine uses.

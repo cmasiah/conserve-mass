@@ -23,7 +23,7 @@ from app.web.templating import flash, render
 router = APIRouter(prefix="/hauling-v2", dependencies=[Depends(require_user)])
 
 HULL_PRESETS = (("auto", "Auto"), ("1", "One"), ("2", "Two"), ("3", "Three"))
-SIM_KINDS = (("courier", "Courier"), ("bulk", "Bulk"), ("items", "Items"), ("old", "Previous"))
+SIM_KINDS = (("courier", "Courier"), ("bulk", "Bulk"), ("old", "Previous"))
 LEDGER_SHOWS = (("jobs", "Jobs"), ("quotes", "Quotes"), ("all", "All"))
 TIERS = ((pricing.TIER_INITIATIVE, "Initiative"), (pricing.TIER_CHERRY, "CDSY"), (pricing.TIER_OUTSIDE, "Outside"))
 
@@ -82,13 +82,15 @@ def _sim_ctx(db: Session, request: Request, s: pricing.Settings) -> dict:
     """Quote & Simulate: the form as typed and, when there is enough to price, the result."""
     q = request.query_params
     kind = q.get("kind", "courier") if q.get("kind") in dict(SIM_KINDS) else "courier"
+    # Bulk pickups come as rows (ps = system, pv = m³ or a Janice link); an older link carries them as text.
+    pickups_text = board.pickups_text(q.getlist("ps"), q.getlist("pv")) if "ps" in q else q.get("pickups", "")
     form = {"kind": kind, "frm": q.get("frm", "").strip(), "to": q.get("to", "").strip(), "m3": q.get("m3", "").strip(),
-            "pickups": q.get("pickups", ""), "items": q.get("items", ""), "collateral": q.get("collateral", "").strip(),
+            "pickups": pickups_text, "janice": q.get("janice", "").strip(), "collateral": q.get("collateral", "").strip(),
             "tier": q.get("tier", pricing.TIER_INITIATIVE), "discount": q.get("discount", "").strip(),
             "hulls": q.get("hulls", "auto"), "reprice": q.get("reprice", "")}
     sel = {"job": [], "courier": [], "sim": [], "avoid": _ints(request, "avoid"), "hulls": form["hulls"]}
     ctx = {"sel": sel, "form": form, "sim": None, "run": None, "mode": "quote", "bookable": False,
-           "items": None, "notes": [], "old_jobs": [], "old_rows": None, "query": ""}
+           "items": None, "pickup_facts": [], "notes": [], "old_jobs": [], "old_rows": None, "query": ""}
     discount = (pricing.parse_amount(form["discount"]) or 0.0) / 100
     collateral = pricing.parse_amount(form["collateral"]) or 0.0
     m3 = pricing.parse_amount(form["m3"]) or 0.0
@@ -102,31 +104,21 @@ def _sim_ctx(db: Session, request: Request, s: pricing.Settings) -> dict:
             from app.services.hauling_v2 import quoting
             ctx["old_rows"] = quoting.reprice_jobs(db, ctx["old_jobs"], s=s)
     elif kind == "bulk":
-        pickups, bad = board.read_pickups(form["pickups"])
+        pickups, bad, ctx["pickup_facts"] = board.resolve_pickups(db, form["pickups"])
         ctx["notes"] += [f"UNREAD · {b}" for b in bad]
         if pickups and form["to"]:
             ctx["sim"] = board.simulate(db, kind="bulk", to=form["to"], pickups=pickups, discount=discount,
                                         hulls=hulls, avoid=avoid, tier=tier, s=s)
-    elif kind == "items":
-        if form["items"].strip():
-            ctx["items"] = items = board.read_items(db, form["items"])
-            if items.get("text"):
-                form["items"] = items["text"]          # a Janice link: the box now holds its items
-            names = [n.strip() for n in form["frm"].replace(";", ",").replace("\n", ",").split(",") if n.strip()]
-            if names and form["to"] and items["m3"] > 0:
-                if len(names) == 1 and items["m3"] <= s.courier_max_m3:
-                    ctx["sim"] = board.simulate(db, kind="courier", frm=names[0], to=form["to"], m3=items["m3"],
-                                                collateral=collateral or items["value"], tier=tier,
-                                                discount=discount, avoid=avoid, s=s)
-                else:
-                    if len(names) > 1:
-                        ctx["notes"].append("EVEN SPLIT")
-                    ctx["sim"] = board.simulate(db, kind="bulk", to=form["to"],
-                                                pickups=[(n, items["m3"] / len(names)) for n in names],
-                                                discount=discount, hulls=hulls, avoid=avoid, tier=tier, s=s)
-    elif form["frm"] and form["to"] and m3 > 0:
-        ctx["sim"] = board.simulate(db, kind="courier", frm=form["frm"], to=form["to"], m3=m3,
-                                    collateral=collateral, tier=tier, discount=discount, avoid=avoid, s=s)
+    else:
+        if form["janice"]:                         # a Janice link fills what wasn't typed: the volume, and the collateral (Jita sell)
+            ctx["items"] = items = board.janice_facts(db, form["janice"])
+            if not items.get("error"):
+                m3 = m3 or items["m3"]
+                collateral = collateral or items["value"]
+        if form["frm"] and form["to"] and m3 > 0:
+            ctx["sim"] = board.simulate(db, kind="courier", frm=form["frm"], to=form["to"], m3=m3,
+                                        collateral=collateral, tier=tier, discount=discount, avoid=avoid, s=s)
+    ctx["pickup_rows"] = board.pickup_rows(form["pickups"])
     if ctx["sim"]:
         ctx["run"] = ctx["sim"]["run"]
     pairs = [(k, v) for k, v in form.items() if v and not (k == "hulls" and v == "auto") and not (k == "tier" and v == pricing.TIER_INITIATIVE)]
@@ -822,6 +814,17 @@ def alt_request(request: Request, rid: int, csrf: str = Form(""), ok: int = Form
             flash(request, f"{done['corp_name']} denied")
     db.commit()
     return _setup(f"g{done[1].id}" if ok and done else "discord")
+
+
+@router.post("/setup/site-map")
+def site_map(request: Request, csrf: str = Form(""), detail: str = Form(""), db: Session = Depends(get_db)):
+    """How much of a flight the customer hauling site's map shows."""
+    require_csrf(request, csrf)
+    from app.services.hauling_v2 import portal
+    portal.set_map_detail(db, detail)
+    db.commit()
+    flash(request, f"Site map: {dict(portal.MAP_CHOICES)[portal.map_detail(db)]}")
+    return _setup("site")
 
 
 @router.post("/setup/discord")
