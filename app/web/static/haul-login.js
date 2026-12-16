@@ -1,5 +1,5 @@
-// The hauling site's sign-in page: hangar dust drifting through the light, far stars, and now
-// and then a ship jumping out (a streak that stretches and is gone). One canvas, no libraries.
+// The hauling site's sign-in page. Behind everything: drifting dust, far stars and now and then
+// a ship jumping out. The emblem: a wormhole that turns slowly and pulses (see the second part).
 (() => {
   const cv = document.querySelector('.hs-sky');
   if (!cv) return;
@@ -69,4 +69,87 @@
   size();
   window.addEventListener('resize', size);
   requestAnimationFrame(draw);                    // reduced motion: one still frame
+})();
+
+// The wormhole of the emblem: smoke filaments wound in a slow spiral, wisps thrown outward, a
+// red throat that breathes. Drawn from nothing but arcs and gradients; the freighter is an
+// image laid over it and does not move.
+(() => {
+  const cv = document.querySelector('.hs-hole');
+  if (!cv) return;
+  const ctx = cv.getContext('2d');
+  const still = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+  const CX = .655, CY = .435;                       // the throat, as a share of the canvas (where the ship's stern is)
+  let W = 0, H = 0, R = 0, arms = [], wisps = [], t0 = performance.now();
+  let seed = 7;
+  const rnd = (a, b) => { seed = (seed * 16807) % 2147483647; return a + (seed / 2147483647) * (b - a); };   // the same hole every visit
+
+  function size() {
+    const dpr = Math.min(window.devicePixelRatio || 1, 2);
+    W = cv.clientWidth; H = cv.clientHeight; R = Math.min(W, H) * .62;
+    cv.width = W * dpr; cv.height = H * dpr;
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  }
+  arms = Array.from({ length: 90 }, () => ({ a: rnd(0, 6.2832), r0: rnd(.2, .5), r1: rnd(.55, 1.05), tw: rnd(1.6, 3.4), w: rnd(1, 9),
+                                             al: rnd(.03, .11), sp: rnd(.6, 1.3), cold: rnd(0, 1) < .75 }));
+  wisps = Array.from({ length: 34 }, () => ({ a: rnd(0, 6.2832), r0: rnd(.17, .24), len: rnd(.18, .6), bend: rnd(-.7, .7), w: rnd(.6, 2.2),
+                                              al: rnd(.12, .5), ph: rnd(0, 6.2832), sp: rnd(.5, 1.5) }));
+
+  function draw(now) {
+    const t = (now - t0) / 1000, cx = W * CX, cy = H * CY;
+    const pulse = .5 + .5 * Math.sin(t * .9), beat = .5 + .5 * Math.sin(t * .37 + 1.3);
+    ctx.globalCompositeOperation = 'source-over';
+    ctx.clearRect(0, 0, W, H);
+    // the smoke body
+    let g = ctx.createRadialGradient(cx, cy, R * .12, cx, cy, R);
+    g.addColorStop(0, 'rgba(70,84,100,.55)'); g.addColorStop(.45, 'rgba(40,52,66,.32)'); g.addColorStop(1, 'rgba(10,14,20,0)');
+    ctx.fillStyle = g; ctx.fillRect(0, 0, W, H);
+    ctx.globalCompositeOperation = 'lighter';
+    ctx.lineCap = 'round';
+    for (const a of arms) {                          // spiral filaments, turning slowly
+      const rot = a.a + t * .07 * a.sp;
+      ctx.beginPath();
+      for (let i = 0; i <= 14; i++) {
+        const k = i / 14, r = (a.r0 + (a.r1 - a.r0) * k) * R, th = rot + a.tw * Math.log(1 + k * 2.2);
+        const x = cx + Math.cos(th) * r, y = cy + Math.sin(th) * r * .92;
+        i ? ctx.lineTo(x, y) : ctx.moveTo(x, y);
+      }
+      ctx.strokeStyle = a.cold ? `rgba(150,172,196,${a.al})` : `rgba(214,222,232,${a.al * .8})`;
+      ctx.lineWidth = a.w; ctx.stroke();
+    }
+    for (const w of wisps) {                         // bright wisps flung out of the throat, flickering
+      const rot = w.a + t * .05 * w.sp, fl = .55 + .45 * Math.sin(t * 1.1 * w.sp + w.ph);
+      const r0 = w.r0 * R * (1 + pulse * .05), r1 = r0 + w.len * R * (.8 + .2 * fl);
+      const x0 = cx + Math.cos(rot) * r0, y0 = cy + Math.sin(rot) * r0;
+      const x1 = cx + Math.cos(rot + w.bend * .5) * r1, y1 = cy + Math.sin(rot + w.bend * .5) * r1;
+      const mx = cx + Math.cos(rot + w.bend) * (r0 + r1) * .5, my = cy + Math.sin(rot + w.bend) * (r0 + r1) * .5;
+      const lg = ctx.createLinearGradient(x0, y0, x1, y1);
+      lg.addColorStop(0, `rgba(255,255,255,${w.al * fl})`); lg.addColorStop(1, 'rgba(200,215,230,0)');
+      ctx.strokeStyle = lg; ctx.lineWidth = w.w;
+      ctx.beginPath(); ctx.moveTo(x0, y0); ctx.quadraticCurveTo(mx, my, x1, y1); ctx.stroke();
+    }
+    // the throat: a red ring that breathes, hot at its inner lip
+    const rr = R * (.2 + pulse * .014);
+    g = ctx.createRadialGradient(cx, cy, rr * .45, cx, cy, rr * 2.1);
+    g.addColorStop(0, 'rgba(0,0,0,0)'); g.addColorStop(.3, `rgba(255,${120 + beat * 60 | 0},70,${.55 + pulse * .3})`);
+    g.addColorStop(.48, `rgba(220,38,38,${.6 + pulse * .25})`); g.addColorStop(.8, 'rgba(127,29,29,.22)'); g.addColorStop(1, 'rgba(0,0,0,0)');
+    ctx.fillStyle = g; ctx.beginPath(); ctx.arc(cx, cy, rr * 2.1, 0, 6.2832); ctx.fill();
+    for (let i = 0; i < 26; i++) {                   // embers circling the lip
+      const th = i * 2.399 + t * (.25 + (i % 5) * .05), r = rr * (.78 + ((i * 37) % 23) / 23 * .5);
+      ctx.fillStyle = `rgba(255,${150 + (i * 13) % 90},90,${.25 + .3 * Math.sin(t * 2 + i)})`;
+      ctx.beginPath(); ctx.arc(cx + Math.cos(th) * r, cy + Math.sin(th) * r, 1 + (i % 3) * .7, 0, 6.2832); ctx.fill();
+    }
+    ctx.globalCompositeOperation = 'source-over';
+    g = ctx.createRadialGradient(cx, cy, 0, cx, cy, rr * .82);  // the dark beyond
+    g.addColorStop(0, 'rgba(2,3,6,1)'); g.addColorStop(.7, 'rgba(8,6,10,.95)'); g.addColorStop(1, 'rgba(20,6,6,0)');
+    ctx.fillStyle = g; ctx.beginPath(); ctx.arc(cx, cy, rr * .82, 0, 6.2832); ctx.fill();
+    ctx.globalCompositeOperation = 'destination-in';             // fade the whole thing out at the edge: no square
+    g = ctx.createRadialGradient(cx, cy, R * .5, cx, cy, R * 1.02);
+    g.addColorStop(0, 'rgba(0,0,0,1)'); g.addColorStop(1, 'rgba(0,0,0,0)');
+    ctx.fillStyle = g; ctx.fillRect(0, 0, W, H);
+    if (!still) requestAnimationFrame(draw);
+  }
+  size();
+  window.addEventListener('resize', size);
+  requestAnimationFrame(draw);
 })();

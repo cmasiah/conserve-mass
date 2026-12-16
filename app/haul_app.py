@@ -40,7 +40,7 @@ SHARED = {"css/ore.css": "text/css", "css/hauling-ore.css": "text/css", "css/hau
           "hauling-v2.js": "application/javascript", "tables.js": "application/javascript",
           "ui.js": "application/javascript", "tips.js": "application/javascript",
           "favicon.png": "image/png", "icon.png": "image/png", "eve-login.png": "image/png",
-          "haul-login.js": "application/javascript", "banner.jpg": "image/jpeg", "conserve-mass-icon.png": "image/png"}
+          "haul-login.js": "application/javascript", "haul-ship.webp": "image/webp"}
 
 
 @app.get("/static/{name:path}")
