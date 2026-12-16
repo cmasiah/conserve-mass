@@ -134,6 +134,10 @@
     g.addColorStop(0, 'rgba(0,0,0,0)'); g.addColorStop(.28, `rgba(226,236,248,${.3 + pulse * .22})`);
     g.addColorStop(.5, `rgba(148,170,196,${.2 + beat * .1})`); g.addColorStop(1, 'rgba(0,0,0,0)');
     ctx.fillStyle = g; ctx.beginPath(); ctx.arc(cx, cy, rr * 1.7, 0, 6.2832); ctx.fill();
+    g = ctx.createRadialGradient(cx, cy, rr * .9, cx, cy, rr * 1.32);   // a faint amber glow on the edge of the dark
+    g.addColorStop(0, 'rgba(245,158,11,0)'); g.addColorStop(.3, `rgba(245,158,11,${.2 + pulse * .12})`);
+    g.addColorStop(.6, `rgba(251,191,36,${.08 + beat * .05})`); g.addColorStop(1, 'rgba(245,158,11,0)');
+    ctx.fillStyle = g; ctx.beginPath(); ctx.arc(cx, cy, rr * 1.32, 0, 6.2832); ctx.fill();
     for (let i = 0; i < 26; i++) {                   // motes circling the lip
       const th = i * 2.399 + t * (.25 + (i % 5) * .05), r = rr * (.95 + ((i * 37) % 23) / 23 * .45);
       ctx.fillStyle = `rgba(${200 + (i * 13) % 55},230,255,${.2 + .25 * Math.sin(t * 2 + i)})`;
