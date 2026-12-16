@@ -188,9 +188,14 @@ def _form(request: Request) -> dict:
     q = request.query_params
     kind = q.get("kind") if q.get("kind") in dict(portal.KINDS) else "courier"
     pickups = board.pickups_text(q.getlist("ps")[:20], q.getlist("pv")[:20]) if "ps" in q else q.get("pickups", "")
-    return {"kind": kind, "frm": q.get("frm", "").strip()[:64], "to": q.get("to", "").strip()[:64],
-            "m3": q.get("m3", "").strip()[:24], "collateral": q.get("collateral", "").strip()[:24],
+    to, other = q.get("to", "").strip()[:64], False
+    if to == "__other__":                              # Bulk's Destination: Other, and a system typed
+        to, other = q.get("to_other", "").strip()[:64], True
+    form = {"kind": kind, "frm": q.get("frm", "").strip()[:64], "to": to, "to_other": other,
+            "m3": q.get("m3", "").strip()[:120], "collateral": q.get("collateral", "").strip()[:24],
             "janice": q.get("janice", "").strip()[:120], "pickups": pickups[:3000]}
+    board.volume_or_link(form)
+    return form
 
 
 @app.get("/")
@@ -202,7 +207,9 @@ def home(request: Request, who: HaulWebCustomer = Depends(customer), db: Session
     closed = portal.closed_to(db, who)
     got = {"card": None, "steps": [], "notes": [], "items": None, "pickup_facts": [], "error": None}
     asked = bool(form["to"] and (form["frm"] or form["pickups"]))
-    if closed is None and asked:
+    if closed is None and asked and form["kind"] == "courier" and not form["collateral"]:
+        got["error"] = "Collateral is required."
+    elif closed is None and asked:
         if discord_quotes.allow("quote", who.character_id, QUOTE_LIMIT):
             got = portal.quote(db, who, form, avoid=avoid,
                                may_janice=lambda: discord_quotes.allow("janice", who.character_id, discord_quotes.JANICE_LIMIT))
@@ -210,9 +217,10 @@ def home(request: Request, who: HaulWebCustomer = Depends(customer), db: Session
         else:
             got["error"] = discord_quotes.LIMIT_TEXT
     steps = got.pop("steps")                           # the flight steps stay here: only the map's legs go out
-    pairs = [(k, v) for k, v in form.items() if v]
+    pairs = [(k, v) for k, v in form.items() if v and k not in ("to_other", "janice")]
     from app.services import freight
-    return _page(request, "haul.html", who=who, tier=portal.tier_label(tier), closed=closed, form=form,
+    return _page(request, "haul.html", who=who, tier=portal.tier_label(tier), cherry=tier == pricing.TIER_CHERRY, closed=closed,
+                 dest_other=True, collateral_required=True, form=form,
                  kinds=portal.KINDS, settings={"hubs": s.hubs}, systems=freight.fountain_names(db, limit=500),
                  pickup_rows=board.pickup_rows(form["pickups"]), query=urlencode(pairs),
                  map=portal.map_for(db, steps, s), record=portal.history(db, who),

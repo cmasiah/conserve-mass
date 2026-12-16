@@ -378,7 +378,7 @@ def test_bulk_pickups_are_rows_of_m3_or_a_janice_link_and_courier_takes_a_link_t
     real = board.simulate
     monkeypatch.setattr(board, "simulate", lambda db, **kw: seen.append(kw) or real(db, **kw))
     page = client.get("/hauling-v2", params={"mode": "quote", "kind": "courier", "frm": "A", "to": "C-N4OD", "janice": link}).text
-    assert seen[-1]["m3"] == 300_000.0 and seen[-1]["collateral"] == 2e9 and "Your price" in page and 'name="janice"' in page
+    assert seen[-1]["m3"] == 300_000.0 and seen[-1]["collateral"] == 2e9 and "Your price" in page and 'name="janice"' not in page and f'value="{link}"' in page
     client.get("/hauling-v2", params={"mode": "quote", "kind": "courier", "frm": "A", "to": "C-N4OD", "janice": link,
                                       "m3": "100k", "collateral": "1b"})
     assert seen[-1]["m3"] == 100_000.0 and seen[-1]["collateral"] == 1e9
@@ -500,7 +500,7 @@ def test_bulk_and_item_quotes_price_as_the_chosen_customer(client, center, monke
     assert 'name="tier"' in page and ">Previous</a>" in page and "hv-tiers" in page and ">CDSY</label>" in page
     assert 'name="ps"' in page and 'data-act="addpick"' not in page
     old = client.get("/hauling-v2?mode=quote&kind=items").text                 # an old Items link opens Courier
-    assert 'name="janice"' in old and 'name="frm"' in old
+    assert "m³ or Janice link" in old and 'name="frm"' in old and ">Hub<" in client.get("/hauling-v2?mode=quote&kind=bulk").text
 
 
 def test_a_janice_link_reads_as_its_items(client, center, monkeypatch):

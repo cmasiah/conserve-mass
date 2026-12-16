@@ -102,7 +102,7 @@ def tier_of(db: Session, who: HaulWebCustomer) -> tuple[str, float]:
 
 
 def tier_label(tier: str) -> str:
-    return {pricing.TIER_CHERRY: "CDSY rate", pricing.TIER_INITIATIVE: "Alliance rate"}.get(tier, "Outside rate")
+    return {pricing.TIER_CHERRY: "CDSY", pricing.TIER_INITIATIVE: "Alliance rate"}.get(tier, "Outside rate")
 
 
 def closed_to(db: Session, who: HaulWebCustomer) -> str | None:
@@ -227,7 +227,7 @@ def quote(db: Session, who: HaulWebCustomer, form: dict, *, avoid=(), may_janice
         stuck = discord_quotes.jammed_end(db, form["to"], *(n for n, _v in pickups))
         args = {"kind": "bulk", "to": form["to"], "pickups": pickups}
     else:
-        m3 = pricing.parse_amount(form.get("m3", "")) or 0.0
+        m3 = (pricing.parse_amount(form.get("m3", "")) or 0.0) if form.get("janice") != form.get("m3") else 0.0
         if form.get("janice"):
             out["items"] = board.janice_facts(db, form["janice"], may_janice)
             if not out["items"].get("error"):

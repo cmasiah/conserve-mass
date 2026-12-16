@@ -2,15 +2,24 @@
 {% if form.kind == 'courier' %}
 <label class="ore-f"><span>From</span><input name="frm" id="hv-frm" value="{{ form.frm }}" list="hv-systems" autocomplete="off" required></label>
 <label class="ore-f"><span>To</span><input name="to" id="hv-to" value="{{ form.to }}" list="hv-systems" autocomplete="off" required></label>
-<label class="ore-f"><span>Volume m³ <i class="hv-req">or Janice</i></span><input name="m3" value="{{ form.m3 }}" placeholder="250k" autocomplete="off"></label>
-<label class="ore-f"><span>Collateral <i class="hv-opt">optional</i></span><input name="collateral" value="{{ form.collateral }}" placeholder="{{ 'Jita sell' if form.janice else '0' }}" autocomplete="off"></label>
-<label class="ore-f ore-f-wide"><span>Janice link <i class="hv-opt">optional</i></span><input name="janice" value="{{ form.janice }}" placeholder="janice.e-351.com/a/…" autocomplete="off"></label>
+<label class="ore-f"><span>Volume <i class="hv-req">m³ or Janice link</i></span><input name="m3" value="{{ form.m3 }}" placeholder="250k, or paste a Janice link" autocomplete="off" required></label>
+{% if collateral_required %}
+<label class="ore-f"><span>Collateral <i class="hv-req">required</i></span><input name="collateral" value="{{ form.collateral }}" placeholder="ISK value of the cargo" autocomplete="off" required></label>
+{% else %}
+<label class="ore-f"><span>Collateral <i class="hv-opt">optional</i></span><input name="collateral" value="{{ form.collateral }}" placeholder="0, or Jita sell with a Janice link" autocomplete="off"></label>
+{% endif %}
 {% elif form.kind == 'bulk' %}
 <div class="ore-f ore-f-wide hv-rows" id="hv-rows"><span>Pickups · m³ or Janice link</span>
   {% for name, amount in (pickup_rows or []) + [('', '')] %}
-  <div class="hv-prow"><input name="ps" value="{{ name }}" list="hv-systems" placeholder="System" autocomplete="off" aria-label="Pickup system"><input name="pv" value="{{ amount }}" placeholder="320k or Janice link" autocomplete="off" aria-label="Volume or Janice link"><button type="button" class="hv-pill hv-pill-btn" data-delrow aria-label="Remove pickup">✕</button></div>
+  <div class="hv-prow"><input name="ps" value="{{ name }}" list="hv-systems" placeholder="System" autocomplete="off" aria-label="Pickup system"><input name="pv" value="{{ amount }}" placeholder="m³ or link" autocomplete="off" aria-label="Volume or Janice link"><button type="button" class="hv-pill hv-pill-btn" data-delrow aria-label="Remove pickup">✕</button></div>
   {% endfor %}
   <button type="button" class="ore-chip hv-addrow" data-addrow>+ Pickup</button>
 </div>
+{% if dest_other %}
+{#- The customer site: a hub from the list, or Other and any system typed. -#}
+<label class="ore-f"><span>Destination</span><select name="to" id="hv-to" data-dest>{% for h in settings.hubs %}<option {{ 'selected' if form.to == h and not form.to_other }}>{{ h }}</option>{% endfor %}<option value="__other__" {{ 'selected' if form.to_other }}>Other</option></select></label>
+<label class="ore-f" data-dest-other {{ '' if form.to_other else 'hidden' }}><span>System</span><input name="to_other" value="{{ form.to if form.to_other else '' }}" list="hv-systems" placeholder="Type a system" autocomplete="off"></label>
+{% else %}
 <label class="ore-f"><span>Hub</span><select name="to" id="hv-to">{% for h in settings.hubs %}<option {{ 'selected' if form.to == h }}>{{ h }}</option>{% endfor %}</select></label>
+{% endif %}
 {% endif %}

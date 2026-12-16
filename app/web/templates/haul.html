@@ -17,13 +17,13 @@
     <h1>Conserve Mass Hauling</h1>
     <span class="ore-sub">Jump freight · Fountain</span>
     <div class="hs-who">
-      <img src="https://images.evetech.net/characters/{{ who.character_id }}/portrait?size=64" alt="" width="32" height="32" referrerpolicy="no-referrer">
-      <b>{{ who.character_name }}</b>
-      <i class="hv-pill hv-pill-ok">{{ tier }}</i>
-      {% for a in alts %}<i class="hv-pill">ALT · {{ a.name or a.entity_id }}</i>{% endfor %}
-      {% for w in waiting %}<i class="hv-pill hv-pill-expected">WAITING · {{ w.corp_name }}</i>{% endfor %}
       <form method="post" action="/alt/start"><input type="hidden" name="csrf" value="{{ csrf }}">
         <button type="submit" class="ore-chip" data-tip="Sign in with a character in the alt corporation. It is linked once approved.">Link alt corp</button></form>
+      {% for a in alts %}<i class="hv-pill">ALT · {{ a.name or a.entity_id }}</i>{% endfor %}
+      {% for w in waiting %}<i class="hv-pill hv-pill-expected">WAITING · {{ w.corp_name }}</i>{% endfor %}
+      <img src="https://images.evetech.net/characters/{{ who.character_id }}/portrait?size=64" alt="" width="32" height="32" referrerpolicy="no-referrer">
+      <b>{{ who.character_name }}</b>
+      {% if cherry %}<i class="hv-pill hs-cherry">🍒 {{ tier }}</i>{% else %}<i class="hv-pill hv-pill-ok">{{ tier }}</i>{% endif %}
       <form method="post" action="/logout"><input type="hidden" name="csrf" value="{{ csrf }}"><button type="submit" class="ore-chip">Sign out</button></form>
     </div>
   </header>

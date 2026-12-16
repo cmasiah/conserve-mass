@@ -121,28 +121,28 @@ def test_the_tier_comes_from_who_they_are(site, monkeypatch):
     real = board.simulate
     monkeypatch.setattr(board, "simulate", lambda db, **kw: seen.append((kw.get("tier"), kw.get("discount"))) or real(db, **kw))
     _sign_in(c, monkeypatch)
-    c.get("/?kind=courier&frm=A&to=C-N4OD&m3=100k&tier=cherry")
+    c.get("/?kind=courier&frm=A&to=C-N4OD&m3=100k&collateral=0&tier=cherry")
     assert seen[-1] == (pricing.TIER_INITIATIVE, 0.0)
     jump._set_json(db, customers.CHERRY_KEY, ["5001"])
     group = customers.create_group(db)
     customers.link(db, group, "character", 9001, "Regular", head=True)
     group.discount = 0.05
     db.commit()
-    page = c.get("/?kind=courier&frm=A&to=C-N4OD&m3=100k&tier=outside").text
-    assert seen[-1] == (pricing.TIER_CHERRY, 0.05) and "CDSY rate" in page
+    page = c.get("/?kind=courier&frm=A&to=C-N4OD&m3=100k&collateral=0&tier=outside").text
+    assert seen[-1] == (pricing.TIER_CHERRY, 0.05) and "🍒 CDSY" in page and "hs-cherry" in page
     # quotes kept to the hub-price corps on Setup: an alliance member outside them is told so, and not quoted
     jump._set_json(db, customers.SCOPE_KEY, "corps")
     db.commit()
     n = len(seen)
     c2_page = None
     _sign_in(c, monkeypatch, cid=9002, name="Second", corp=5002)
-    c2_page = html.unescape(c.get("/?kind=courier&frm=A&to=C-N4OD&m3=100k").text)
+    c2_page = html.unescape(c.get("/?kind=courier&frm=A&to=C-N4OD&m3=100k&collateral=0").text)
     assert portal.TEXT["outside"] in c2_page and len(seen) == n and "Your price" not in c2_page and 'name="frm"' not in c2_page
     # a block set on the customer applies here as on Discord
     _sign_in(c, monkeypatch)
     group.quotes_blocked, group.block_message = True, "Talk to me first."
     db.commit()
-    assert "Talk to me first." in c.get("/?kind=courier&frm=A&to=C-N4OD&m3=100k").text and len(seen) == n
+    assert "Talk to me first." in c.get("/?kind=courier&frm=A&to=C-N4OD&m3=100k&collateral=0").text and len(seen) == n
 
 
 def test_bulk_takes_pickup_rows_with_m3_or_a_janice_link(site, monkeypatch):
@@ -191,7 +191,7 @@ def test_the_owner_chooses_how_much_of_the_flight_the_map_shows(site, monkeypatc
     portal.set_map_detail(db, "line")
     db.commit()
     _sign_in(c, monkeypatch)
-    page = c.get("/?kind=courier&frm=D&to=C-N4OD&m3=200k").text
+    page = c.get("/?kind=courier&frm=D&to=C-N4OD&m3=200k&collateral=0").text
     assert _map(page)["detail"] == "line" and len(_map(page)["jumps"]) == 1 and ">Tether<" not in page
     portal.set_map_detail(db, "nonsense")
     assert portal.map_detail(db) == portal.MAP_FULL
@@ -291,3 +291,32 @@ def test_the_discord_link_page_is_served_here_too_with_the_one_eve_application(s
     db.expire_all()
     assert db.scalar(select(HaulDiscordUser).where(HaulDiscordUser.discord_user_id == 4242)).character_id == 9300
     assert c.get("/link/callback?code=c&state=junk").status_code == 400
+
+
+def test_the_site_form_destination_other_volume_link_and_required_collateral(site, monkeypatch):
+    c, db = site
+    from app.services.hauling_v2 import discord_quotes
+    monkeypatch.setattr(discord_quotes, "tally_items",
+                        lambda db, text: {"m3": 300_000.0, "value": 2e9, "lines": 7, "code": "AbC123"})
+    seen = []
+    real = board.simulate
+    monkeypatch.setattr(board, "simulate", lambda db, **kw: seen.append(kw) or real(db, **kw))
+    _sign_in(c, monkeypatch)
+    link = "https://janice.e-351.com/a/AbC123"
+    # Courier: no Janice box; the Volume box takes m³ or the link; collateral must be given
+    form = c.get("/?kind=courier").text
+    assert 'name="janice"' not in form and "m³ or Janice link" in form and ">required</i>" in form and "optional" not in form
+    assert re.search(r'name="collateral"[^>]*required', form) and form.index("Link alt corp") < form.index("Regular") < form.index("Sign out")
+    page = c.get("/", params={"kind": "courier", "frm": "A", "to": "C-N4OD", "m3": link}).text
+    assert "Collateral is required." in page and not seen and f'value="{link}"' in page
+    page = c.get("/", params={"kind": "courier", "frm": "A", "to": "C-N4OD", "m3": link, "collateral": "1b"}).text
+    assert seen[-1]["m3"] == 300_000.0 and seen[-1]["collateral"] == 1e9 and "Your price" in page and "300,000 m³" in page
+    # Bulk: Destination is a hub or Other with any system typed
+    form = c.get("/?kind=bulk").text
+    assert ">Destination<" in form and ">Hub<" not in form and 'value="__other__"' in form and 'name="to_other"' in form
+    assert re.search(r'data-dest-other\s+hidden', form)
+    page = c.get("/", params={"kind": "bulk", "to": "__other__", "to_other": "B", "ps": ["A"], "pv": ["120k"]}).text
+    assert seen[-1]["to"] == "B" and seen[-1]["kind"] == "bulk" and 'name="to_other" value="B"' in page
+    assert re.search(r'value="__other__"\s+selected', page) and not re.search(r'data-dest-other\s+hidden', page)
+    assert "Your price" in page or "hv-err" in page
+    # the Command Center keeps its Hub list and an optional collateral
