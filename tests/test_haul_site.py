@@ -423,10 +423,20 @@ def test_a_contract_opens_its_tracker_over_the_map_and_no_one_elses_can_be_opene
     assert c.get("/order/c30", follow_redirects=False).headers["location"] == "/login"
 
 
-def test_a_discord_quote_says_where_to_track_it(site, monkeypatch):
-    c, db = site
-    from app.services.hauling_v2 import discord_quotes
-    a = discord_quotes.answer(db, discord_user_id=1, discord_name="x", is_owner=True, pickup="A", destination="C-N4OD",
-                              volume="100k", collateral="0", record=False)
-    track = [v for k, v in a.lines if k == "Track it"]
-    assert track and track[0].startswith("http://haul.example.test/")
+def test_a_discord_quote_comes_with_a_button_to_the_site(site, monkeypatch):
+    """The quote card is sent with a link button to the hauling site (the card itself is built
+    by quote_embed; an extra line in the answer would never reach Discord)."""
+    import asyncio
+    from app.discord_bot import track_view
+    import app.haul_app as ha
+
+    async def build():                                   # discord.py views need a running loop
+        return track_view()
+    view = asyncio.run(build())
+    (button,) = view.children
+    assert button.label == "Track it on the site" and button.url == "http://haul.example.test/" and button.style.name == "link"
+    monkeypatch.setattr(ha.settings, "link_client_id", "")
+    assert asyncio.run(build()) is None                  # no site set up: no button
+    src = open("app/discord_bot.py").read()
+    sends = src[src.index("ans = await asyncio.to_thread(work)"):src.index("if who[\"is_owner\"]:")]
+    assert sends.count("**track)") == 2                  # both ways the card is sent carry the button
