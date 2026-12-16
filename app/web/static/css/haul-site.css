@@ -85,3 +85,41 @@
 .ore-hud .hs-tag { margin-top: .7rem; font-family: "Rajdhani", sans-serif; text-transform: uppercase; letter-spacing: .16em; font-size: .9rem; color: var(--bone); }
 .ore-hud .hs-tag i { font-style: normal; color: var(--amber); margin: 0 .5em; }
 @media (prefers-reduced-motion: reduce) { .ore-hud .hs-gate, .ore-hud .hs-hazard { animation: none; } }
+
+/* ---- Order tracker ---- */
+.ore-hud .hs-home { color: inherit; text-decoration: none; }
+.ore-hud .hs-order-link { color: var(--bone); text-decoration: none; border-bottom: 1px dotted rgba(245, 158, 11, .5); }
+.ore-hud .hs-order-link:hover { color: var(--amber); }
+.ore-hud .hs-pill-live { border-color: #38bdf8; color: #7dd3fc; }
+.ore-hud .hs-order-cols { display: grid; grid-template-columns: minmax(320px, 440px) minmax(0, 1fr); gap: .9rem; align-items: start; }
+@media (max-width: 1100px) { .ore-hud .hs-order-cols { grid-template-columns: 1fr; } }
+.ore-hud .hs-order { display: flex; flex-direction: column; gap: .6rem; padding: 1rem 1.1rem 1.2rem; background: var(--panel); border: 1px solid var(--line); border-radius: 2px; }
+.ore-hud .hs-back { color: var(--steel); text-decoration: none; font-size: .85rem; }
+.ore-hud .hs-back:hover { color: var(--amber); }
+.ore-hud .hs-order-title { margin: 0; font-size: 1.35rem; letter-spacing: .04em; color: var(--bone); overflow-wrap: anywhere; }
+.ore-hud .hs-now { display: flex; align-items: center; gap: .5rem; font-family: "Rajdhani", sans-serif; text-transform: uppercase; letter-spacing: .14em; color: #7dd3fc; }
+.ore-hud .hs-now-dot { width: 9px; height: 9px; border-radius: 50%; background: #38bdf8; box-shadow: 0 0 0 0 rgba(56, 189, 248, .6); animation: hs-ping 2.2s ease-out infinite; }
+@keyframes hs-ping { 0% { box-shadow: 0 0 0 0 rgba(56, 189, 248, .6); } 80%, 100% { box-shadow: 0 0 0 9px rgba(56, 189, 248, 0); } }
+/* The steps, top to bottom, joined by a line that fills in as the order moves on. */
+.ore-hud .hs-track { list-style: none; margin: .4rem 0 .6rem; padding: 0; display: flex; flex-direction: column; }
+.ore-hud .hs-track li { position: relative; display: grid; grid-template-columns: 26px 1fr auto; align-items: center; gap: .6rem; min-height: 46px; color: var(--steel); }
+.ore-hud .hs-track li::before { content: ""; position: absolute; left: 12px; top: -23px; height: 46px; width: 2px; background: var(--line); }
+.ore-hud .hs-track li:first-child::before { display: none; }
+.ore-hud .hs-track li.is-done::before, .ore-hud .hs-track li.is-now::before { background: linear-gradient(var(--green), var(--green)); }
+.ore-hud .hs-track li.is-now::before { background: linear-gradient(var(--green), #38bdf8); }
+.ore-hud .hs-node { position: relative; z-index: 1; width: 16px; height: 16px; margin-left: 5px; border-radius: 50%; border: 2px solid var(--line); background: var(--canvas); box-sizing: border-box; }
+.ore-hud .hs-track b { font-family: "Rajdhani", sans-serif; text-transform: uppercase; letter-spacing: .12em; font-size: .95rem; font-weight: 600; }
+.ore-hud .hs-when { font-size: .78rem; color: var(--steel); font-variant-numeric: tabular-nums; }
+.ore-hud .hs-track li.is-done { color: var(--bone); }
+.ore-hud .hs-track li.is-done .hs-node { border-color: var(--green); background: var(--green); }
+.ore-hud .hs-track li.is-done .hs-node::after { content: "✓"; position: absolute; inset: 0; display: grid; place-items: center; font-size: 10px; color: #04140d; font-weight: 700; }
+.ore-hud .hs-track li.is-now { color: #7dd3fc; }
+.ore-hud .hs-track li.is-now .hs-node { border-color: #38bdf8; background: #0b2233; animation: hs-ping 2.2s ease-out infinite; }
+.ore-hud .hs-track li.just .hs-node { animation: hs-arrive .9s cubic-bezier(.2, .8, .2, 1.4); }
+.ore-hud .hs-track li.just b { animation: hs-glow 1.4s ease-out; }
+@keyframes hs-arrive { 0% { transform: scale(.3); } 60% { transform: scale(1.35); } 100% { transform: scale(1); } }
+@keyframes hs-glow { 0% { text-shadow: 0 0 14px rgba(56, 189, 248, .9); } 100% { text-shadow: none; } }
+.ore-hud .hs-track.is-cancelled li { color: var(--steel); opacity: .6; }
+.ore-hud .hs-track.is-cancelled + .hs-terms { opacity: .7; }
+.ore-hud.hs-orderpage .hv-map { height: var(--hv-h); }
+@media (prefers-reduced-motion: reduce) { .ore-hud .hs-now-dot, .ore-hud .hs-track li.is-now .hs-node, .ore-hud .hs-track li.just .hs-node, .ore-hud .hs-track li.just b { animation: none; } }

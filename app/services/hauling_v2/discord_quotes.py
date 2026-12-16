@@ -240,6 +240,9 @@ def answer(db: Session, *, discord_user_id: int, discord_name: str = "", is_owne
                           + (f" · {tallied['unknown']} not recognised" if tallied.get("unknown") else "")))
         lines += [("Price", f"{quote.price:,.0f} ISK"),
                   ("Contract", f"Item exchange to {COURIER_TO} at 0 ISK; the price is paid on the return contract")]
+    from app.config import get_settings
+    if get_settings().link_ready:                        # where they follow the haul once contracted
+        lines.append(("Track it", f"{get_settings().link_root}/ · sign in with EVE; your contract shows there once it's up"))
     private = [("Rule", quote.rule.replace("_", " ")), ("Competitor", f"{quote.competitor:,.0f} ({quote.competitor_source})"),
                ("Rate card", f"{quote.rate_card:,.0f}"), ("Fuel", f"{quote.fuel:,.0f}"), ("Floor", f"{quote.floor:,.0f}"),
                ("Profit", f"{quote.profit:,.0f}"), ("Tier", tier + (f" · −{discount * 100:g}%" if discount else ""))]

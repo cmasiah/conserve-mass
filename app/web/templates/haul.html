@@ -14,23 +14,7 @@
 {#- The customer site. Only what services.hauling_v2.portal hands over is shown: the price and
     the contract terms. No competitor, fuel, floor, profit, rule or flight steps exist here. -#}
 <body class="ore-hud hv hs" data-mode="quote" data-portal="1">
-  <header class="ore-head hs-head">
-    <img class="hs-logo" src="/static/conserve-mass-icon.png?v={{ ASSET_V }}" alt="" width="44" height="44">
-    <h1>Conserve Mass Hauling</h1>
-    <span class="ore-sub">Fountain Jump Freight</span>
-    <div class="hs-who">
-      <form method="post" action="/alt/start"><input type="hidden" name="csrf" value="{{ csrf }}">
-        <button type="submit" class="hs-btn hs-alt" data-tip-head="Link an alt corp" data-tip="Sign in with a character in that corporation. It is linked once approved.">Link alt corp</button></form>
-      {% for a in alts %}<i class="hs-btn hs-tag-alt">ALT · {{ a.name or a.entity_id }}</i>{% endfor %}
-      {% for w in waiting %}<i class="hs-btn hs-tag-wait">WAITING · {{ w.corp_name }}</i>{% endfor %}
-      {% if cherry %}<i class="hs-btn hs-cherry">🍒 {{ tier }}</i>{% else %}<i class="hs-btn hs-tier">{{ tier }}</i>{% endif %}
-      <span class="hs-me">
-        <img src="https://images.evetech.net/characters/{{ who.character_id }}/portrait?size=64" alt="" width="30" height="30" referrerpolicy="no-referrer">
-        <b>{{ who.character_name }}</b>
-      </span>
-      <form method="post" action="/logout"><input type="hidden" name="csrf" value="{{ csrf }}"><button type="submit" class="hs-btn">Sign out</button></form>
-    </div>
-  </header>
+  {% include "partials/haul_head.html" %}
   {% if flash %}<div class="hs-flash">{{ flash }}</div>{% endif %}
 
   <section class="hv-top">
@@ -139,8 +123,8 @@
           <tbody>
             {% for j in record.jobs %}
             <tr><td data-v="{{ j.at.isoformat() if j.at else '' }}">{{ j.at.strftime('%Y-%m-%d') if j.at else '—' }}</td>
-              <td>{{ j.what }}</td>
-              <td><i class="hv-pill {{ 'hv-pill-ok' if j.done else '' }}">{{ j.status | replace('_', ' ') | upper }}</i></td>
+              <td><a class="hs-order-link" href="/order/{{ j.ref }}">{{ j.what }}</a></td>
+              <td><i class="hv-pill {{ 'hv-pill-ok' if j.done else ('hv-pill-cap' if j.cancelled else 'hs-pill-live') }}">{{ j.stage | upper }}</i></td>
               <td class="num" data-v="{{ j.m3 or 0 }}">{{ '{:,.0f}'.format(j.m3 or 0) }}</td>
               <td class="num" data-v="{{ j.collateral or 0 }}">{{ (j.collateral | isk) if j.collateral else '—' }}</td></tr>
             {% endfor %}

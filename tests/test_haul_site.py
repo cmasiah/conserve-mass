@@ -228,9 +228,9 @@ def test_a_customer_sees_their_own_contracts_and_those_of_approved_alt_corps(sit
     rec = portal.history(db, who)
     assert [j["what"] for j in rec["jobs"]] == ["A → C-N4OD", "A → C-N4OD"]                              # contracts 1 and 20
     assert rec["stats"] == {"hauls": 1, "open": 1, "m3": 50_000, "paid": 30e6, "collateral": 4e9}
-    assert set(rec["jobs"][0]) == {"at", "kind", "what", "status", "done", "m3", "paid", "collateral"}      # no fuel, no profit, no link
+    assert set(rec["jobs"][0]) == {"at", "kind", "what", "status", "done", "stage", "cancelled", "ref", "m3", "paid", "collateral"}   # no fuel, no profit
     page = c.get("/").text
-    assert "Your contracts" in page and "FINISHED" in page and "OUTSTANDING" in page and "B → C-N4OD" not in page
+    assert "Your contracts" in page and ">COMPLETED<" in page and ">PENDING<" in page and "B → C-N4OD" not in page
     assert ">Collateral moved<" in page and ">Paid<" not in page and ">Collateral</th>" in page and "4.00B" in page
     assert 'data-sort-key="haul.site.jobs"' in page
     # the alt corporation, once approved, brings its contracts in
@@ -360,3 +360,62 @@ def test_a_bulk_pickup_without_m3_or_a_link_is_outlined_and_nothing_is_quoted(si
     fine = c.get("/", params={"kind": "bulk", "to": "C-N4OD", "ps": ["A", "B"], "pv": ["120k", "80k"]}).text
     assert seen and "is-missing" not in fine and re.search(r'class="hv-need" hidden', fine)
     assert re.search(r'class="hv-need" hidden', c.get("/?kind=bulk").text)            # an empty form says nothing yet
+
+
+def test_stages_follow_eve_for_couriers_and_the_job_for_bulk():
+    from types import SimpleNamespace as NS
+    st = lambda *a: (portal.stage_of(*a)["label"], portal.stage_of(*a)["done"])
+    assert st("courier", "outstanding", None) == ("Pending", False)
+    assert st("courier", "in_progress", None) == ("Accepted", False)
+    assert st("courier", "finished", None) == ("Completed", True)
+    assert portal.stage_of("courier", "expired", None)["cancelled"]
+    assert [st("bulk", s, None)[0] for s in ("new", "accepted", "hauling", "delivered")] == ["Pending", "Accepted", "In transit", "Delivered"]
+    done = NS(returns=[NS(status="outstanding")], contracts=[NS(status="finished")])
+    assert st("bulk", "delivered", done) == ("Contracted back", True)
+    gone = NS(returns=[], contracts=[NS(status="expired")])
+    assert portal.stage_of("bulk", "closed", gone)["cancelled"]
+    bad_return = NS(returns=[NS(status="rejected")], contracts=[NS(status="finished")])
+    assert st("bulk", "delivered", bad_return) == ("Delivered", False)
+
+
+def test_an_order_page_tracks_one_of_their_own_contracts_and_no_one_elses(site, monkeypatch):
+    c, db = site
+    mine = _contract(db, 30, issuer=9001, frm=102, to=104, volume=60_000, reward=25e6, collateral=2e9, status="outstanding")
+    theirs = _contract(db, 31, issuer=9077, name="Stranger", corp=7070, frm=103, to=104, status="outstanding")
+    db.commit()
+    _sign_in(c, monkeypatch)
+    home = c.get("/").text
+    assert 'href="/order/c30"' in home and 'href="/order/c31"' not in home and ">PENDING<" in home
+    page = c.get("/order/c30")
+    assert page.status_code == 200 and "A → C-N4OD" in page.text and "Pending" in page.text and "Completed" in page.text
+    assert 'class="is-now"' in page.text and "2,000,000,000 ISK" in page.text and "Link alt corp" in page.text
+    m = _map(page.text)
+    assert m["detail"] == "line" and len(m["jumps"]) == 1 and m["pilots"] == []
+    for word in ("Competitor", "Fuel", "Profit", "Floor", "hv-step"):
+        assert word not in page.text, word
+    assert c.get("/order/c30.json").json() == {"at": 0, "label": "Pending", "done": False, "cancelled": False,
+                                               "times": c.get("/order/c30.json").json()["times"]}
+    # it moves on as EVE does
+    mine.status = "in_progress"
+    db.commit()
+    assert c.get("/order/c30.json").json()["label"] == "Accepted"
+    mine.status = "finished"
+    db.commit()
+    got = c.get("/order/c30.json").json()
+    assert got["label"] == "Completed" and got["done"] is True
+    # someone else's order, a bulk id that isn't theirs, junk: not found
+    for ref in ("c31", "b1", "c99999", "x30", "c30;drop"):
+        assert c.get(f"/order/{ref}").status_code == 404, ref
+        assert c.get(f"/order/{ref}.json").status_code == 404, ref
+    # signed out: back to sign-in
+    c.post("/logout", data={"csrf": re.search(r'name="csrf" value="([^"]+)"', c.get("/").text).group(1)})
+    assert c.get("/order/c30", follow_redirects=False).headers["location"] == "/login"
+
+
+def test_a_discord_quote_says_where_to_track_it(site, monkeypatch):
+    c, db = site
+    from app.services.hauling_v2 import discord_quotes
+    a = discord_quotes.answer(db, discord_user_id=1, discord_name="x", is_owner=True, pickup="A", destination="C-N4OD",
+                              volume="100k", collateral="0", record=False)
+    track = [v for k, v in a.lines if k == "Track it"]
+    assert track and track[0].startswith("http://haul.example.test/")

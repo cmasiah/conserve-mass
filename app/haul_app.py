@@ -41,7 +41,8 @@ SHARED = {"css/ore.css": "text/css", "css/hauling-ore.css": "text/css", "css/hau
           "ui.js": "application/javascript", "tips.js": "application/javascript",
           "favicon.png": "image/png", "icon.png": "image/png", "eve-login.png": "image/png",
           "haul-login.js": "application/javascript", "haul-ship.webp": "image/webp", "conserve-mass-icon.png": "image/png",
-          "css/hover-card.css": "text/css"}
+          "css/hover-card.css": "text/css",
+          "haul-order.js": "application/javascript"}
 
 
 @app.get("/static/{name:path}")
@@ -232,3 +233,32 @@ def home(request: Request, who: HaulWebCustomer = Depends(customer), db: Session
                  pickup_rows=rows, missing=missing, need=need, query=urlencode(pairs),
                  map=portal.map_for(db, steps, s), record=portal.history(db, who),
                  alts=portal.alt_corps_of(db, who), waiting=portal.waiting_of(db, who), **got)
+
+
+ORDER_REF = __import__("re").compile(r"^[cb][0-9]{1,19}$")
+
+
+def _corner(db: Session, who: HaulWebCustomer) -> dict:
+    """What the shared header needs on every signed-in page."""
+    tier, _discount = portal.tier_of(db, who)
+    return {"who": who, "tier": portal.tier_label(tier), "cherry": tier == pricing.TIER_CHERRY,
+            "alts": portal.alt_corps_of(db, who), "waiting": portal.waiting_of(db, who)}
+
+
+@app.get("/order/{ref}.json")
+def order_json(ref: str, request: Request, who: HaulWebCustomer = Depends(customer), db: Session = Depends(get_db)):
+    """Where one order stands, for its page to follow while open. Only the customer's own."""
+    o = portal.order(db, who, ref) if ORDER_REF.match(ref) else None
+    if o is None:
+        return Response(status_code=404)
+    from fastapi.responses import JSONResponse
+    return JSONResponse({k: o[k] for k in ("at", "label", "done", "cancelled", "times")})
+
+
+@app.get("/order/{ref}")
+def order_page(ref: str, request: Request, who: HaulWebCustomer = Depends(customer), db: Session = Depends(get_db)):
+    """One order, like a delivery tracker. Someone else's order (or none) is simply not found."""
+    o = portal.order(db, who, ref) if ORDER_REF.match(ref) else None
+    if o is None:
+        return Response("Not found", status_code=404)
+    return _page(request, "haul_order.html", o=o, map=portal.order_map(db, o["legs"]), **_corner(db, who))

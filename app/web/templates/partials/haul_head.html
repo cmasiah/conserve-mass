@@ -1,0 +1,18 @@
+{#- The customer site's header: logo, name, and the corner (alt corp, tier, who, sign out). -#}
+  <header class="ore-head hs-head">
+    <img class="hs-logo" src="/static/conserve-mass-icon.png?v={{ ASSET_V }}" alt="" width="44" height="44">
+    <h1><a class="hs-home" href="/">Conserve Mass Hauling</a></h1>
+    <span class="ore-sub">Fountain Jump Freight</span>
+    <div class="hs-who">
+      <form method="post" action="/alt/start"><input type="hidden" name="csrf" value="{{ csrf }}">
+        <button type="submit" class="hs-btn hs-alt" data-tip-head="Link an alt corp" data-tip="Sign in with a character in that corporation. It is linked once approved.">Link alt corp</button></form>
+      {% for a in alts %}<i class="hs-btn hs-tag-alt">ALT · {{ a.name or a.entity_id }}</i>{% endfor %}
+      {% for w in waiting %}<i class="hs-btn hs-tag-wait">WAITING · {{ w.corp_name }}</i>{% endfor %}
+      {% if cherry %}<i class="hs-btn hs-cherry">🍒 {{ tier }}</i>{% else %}<i class="hs-btn hs-tier">{{ tier }}</i>{% endif %}
+      <span class="hs-me">
+        <img src="https://images.evetech.net/characters/{{ who.character_id }}/portrait?size=64" alt="" width="30" height="30" referrerpolicy="no-referrer">
+        <b>{{ who.character_name }}</b>
+      </span>
+      <form method="post" action="/logout"><input type="hidden" name="csrf" value="{{ csrf }}"><button type="submit" class="hs-btn">Sign out</button></form>
+    </div>
+  </header>

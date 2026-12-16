@@ -1,0 +1,60 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="robots" content="noindex, nofollow">
+  <title>{{ o.title }} · Conserve Mass Hauling</title>
+  <link rel="icon" type="image/png" href="/static/favicon.png?v={{ ASSET_V }}">
+  <link rel="stylesheet" href="/static/css/ore.css?v={{ ASSET_V }}">
+  <link rel="stylesheet" href="/static/css/hauling-ore.css?v={{ ASSET_V }}">
+  <link rel="stylesheet" href="/static/css/hover-card.css?v={{ ASSET_V }}">
+  <link rel="stylesheet" href="/static/css/haul-site.css?v={{ ASSET_V }}">
+</head>
+{#- One order, like a delivery tracker: where it stands, updated while the page is open. Only
+    what the customer put in the contract and its stage; nothing of how it is flown. -#}
+<body class="ore-hud hv hs hs-orderpage" data-mode="quote" data-portal="1">
+  {% include "partials/haul_head.html" %}
+  <div class="hs-order-cols">
+    <section class="hs-order" id="hs-order" data-ref="{{ o.ref }}" data-at="{{ o.at }}" data-cancelled="{{ '1' if o.cancelled else '' }}">
+      <a class="hs-back" href="/">‹ Your contracts</a>
+      <span class="ore-sub">{{ 'Courier' if o.kind == 'courier' else 'Bulk' }} · {{ o.ref | upper }}</span>
+      <h2 class="hs-order-title">{{ o.title }}</h2>
+      <div class="hs-now"><i class="hs-now-dot"></i><b data-now>{{ o.label }}</b></div>
+      <ol class="hs-track {{ 'is-cancelled' if o.cancelled }}" style="--n: {{ o.stages | length }}">
+        {% for s in o.stages %}
+        <li class="{{ 'is-done' if loop.index0 < o.at or (o.done and loop.last) else ('is-now' if loop.index0 == o.at and not o.cancelled else '') }}">
+          <i class="hs-node"></i><b>{{ s }}</b><span class="hs-when" data-when="{{ o.times[loop.index0] or '' }}"></span></li>
+        {% endfor %}
+      </ol>
+      <dl class="hs-terms">
+        {% for k, v in o.facts %}<div><dt>{{ k }}</dt><dd class="num">{{ v }}</dd></div>{% endfor %}
+      </dl>
+    </section>
+    <section class="hv-map" aria-label="Route">
+      <div class="hv-map-bar">
+        <div class="hv-seg" role="group" aria-label="Layout">
+          <button type="button" data-view="schematic" aria-pressed="true">Schematic</button>
+          <button type="button" data-view="true" aria-pressed="false">True LY</button>
+        </div>
+        <div class="hv-seg hv-layers" role="group" aria-label="Layers">
+          {% for key, label in (('jam', 'Incursions'), ('hubs', 'Hubs'), ('gates', 'Gates'), ('names', 'Names')) %}
+          <button type="button" data-layer="{{ key }}" aria-pressed="{{ 'false' if key == 'names' else 'true' }}">{{ label }}</button>
+          {% endfor %}
+        </div>
+      </div>
+      <div class="hv-map-box" id="hv-map">
+        <svg class="hv-svg" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="Star map"></svg>
+        <div class="hv-tip" hidden></div>
+        <div class="hv-menu" hidden><b class="hv-menu-name"></b></div>
+      </div>
+      <div id="hv-run" hidden><div class="hv-run" data-query="order={{ o.ref }}" data-mode="quote" data-back="/order/{{ o.ref }}">
+        <script nonce="{{ csp_nonce() }}" type="application/json" id="hv-map-data">{{ (map or {}) | tojson }}</script></div></div>
+    </section>
+  </div>
+  <script src="/static/ui.js?v={{ ASSET_V }}"></script>
+  <script src="/static/tips.js?v={{ ASSET_V }}"></script>
+  <script src="/static/hauling-v2.js?v={{ ASSET_V }}"></script>
+  <script src="/static/haul-order.js?v={{ ASSET_V }}"></script>
+</body>
+</html>
