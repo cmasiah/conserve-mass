@@ -189,3 +189,83 @@ def test_the_dm_goes_out_as_a_card_with_its_fields():
     assert e.footer.text == "Switch these off with /alerts."
     old = card("t", "b")                                           # queued before cards had fields
     assert old.description.endswith("-# Switch these off with /alerts.") and not old.fields
+
+
+def _note(db, i, kind, days_ago, status="sent"):
+    from datetime import timedelta
+    from app.db import utcnow
+    from app.models import Notification
+    at = utcnow() - timedelta(days=days_ago, minutes=i)
+    db.add(Notification(ref=f"r{i}", kind=kind, title=f"Alert {i}", status=status, attempts=1, created_at=at,
+                        sent_at=at if status == "sent" else None))
+
+
+def test_logs_count_your_dms_by_kind_for_alert_fatigue(client, world):  # noqa: F811
+    db = world[0]
+    for i in range(12):
+        _note(db, i, "new_contract", 0.1)
+    for i in range(12, 15):
+        _note(db, i, "expiring", 3)
+    _note(db, 15, "expiring", 3, status="dropped")                     # a muted issuer: held back
+    _note(db, 16, "new_contract", 10)                                 # older than a week
+    db.commit()
+    page = client.get("/discord/logs").text
+    from app.web.routes.discord_page import _alert_load
+    from app.db import utcnow
+    load = _alert_load(db, utcnow())
+    assert load["total7"] == 15 and load["total24"] == 12 and load["muted7"] == 1
+    assert [(k["kind"], k["n7"]) for k in load["kinds"]] == [("new_contract", 12), ("expiring", 3)]
+    assert sum(d["n"] for d in load["days"]) == 16 and len(load["days"]) == 14
+    assert "New courier or bulk job received" in page and "80%" in page and "Latest 17" in page
+
+
+def test_old_dms_are_forgotten_but_waiting_ones_kept(db):
+    from datetime import timedelta
+    from app.db import utcnow
+    from app.models import HaulCustomerDM, Notification
+    from app.services import notifier
+    from app.services.hauling_v2 import customer_alerts
+    _note(db, 1, "new_contract", 40)
+    _note(db, 2, "new_contract", 40, status="pending")
+    _note(db, 3, "new_contract", 5)
+    old = utcnow() - timedelta(days=100)
+    db.add(HaulCustomerDM(ref="courier:1:9", discord_user_id=9, title="t", body="b", status="sent", attempts=1, created_at=old))
+    db.add(HaulCustomerDM(ref="courier:2:9", discord_user_id=9, title="t", body="b", status="sent", attempts=1, created_at=utcnow()))
+    db.commit()
+    assert notifier.prune(db) == 1 and customer_alerts.prune(db) == 1
+    db.commit()
+    from sqlalchemy import select
+    assert sorted(db.scalars(select(Notification.ref))) == ["r2", "r3"]
+    assert list(db.scalars(select(HaulCustomerDM.ref))) == ["courier:2:9"]
+
+
+def test_the_top_bar_is_three_tiles(client, world):  # noqa: F811
+    page = client.get("/discord").text
+    bar = page[page.index('class="dc-cmd"'):page.index("</section>", page.index('class="dc-cmd"'))]
+    import re
+    assert len(re.findall(r'class="dc-tile[ "]', bar)) == 3 and ">Discord</span>" in bar and "Refresh now" in bar
+    assert ">Settings</span>" not in bar and ">Janice</span>" not in bar and "Janice no key" in bar
+
+
+def test_announce_is_a_button_up_top_and_its_sent_list_is_on_logs(client, world, monkeypatch):  # noqa: F811
+    from app.services.hauling_v2 import announce
+    from app.services.jump import _set_json
+    db = world[0]
+    page = client.get("/discord").text
+    rail = page[page.index('class="ore-panel dc-list"'):page.index("</aside>")]
+    assert "Announcements" not in rail and "Write an announcement" not in rail
+    assert 'class="dc-announce' in page and 'href="/discord?sel=announce"' in page
+    assert 'id="dc-form" data-unsaved data-preview="/discord/preview"' in page            # opens on the first channel message
+    _set_json(db, announce.HISTORY_KEY, [{"id": 5, "at": "2026-12-16T01:00:00", "title": "Holidays", "body": "x", "ping": "here",
+                                          "style": "card", "channel": 42, "message_id": 9, "url": "https://discord.com/channels/1/42/9"}])
+    db.commit()
+    logs = client.get("/discord/logs").text
+    assert 'id="announcements"' in logs and "Holidays" in logs and "Open in Discord" in logs and "/discord?sel=announce&amp;edit=5" in logs
+    composer = client.get("/discord?sel=announce").text
+    assert "Take down" not in composer and "/discord/logs#announcements" in composer
+
+    async def gone(aid, bot=None):
+        return True, "Taken down from Discord"
+    monkeypatch.setattr(announce, "remove", gone)
+    r = client.post("/discord/announce/5/remove", data=T, follow_redirects=False)
+    assert r.headers["location"] == "/discord/logs#announcements"

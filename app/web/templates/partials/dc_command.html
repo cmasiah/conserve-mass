@@ -3,11 +3,15 @@
 {% set here = request.url.path ~ ('?' ~ request.url.query if request.url.query else '') %}
 {% set o = cmd.orders %}
 <section class="dc-cmd" aria-label="Bot status">
-  <div class="dc-tile {{ 'dc-tile-ok' if cmd.online else 'dc-tile-bad' }}" {{ tc('Discord bot', [['Connection', 'online' if cmd.online else 'offline', ''], ['Heartbeat', (cmd.latency ~ ' ms') if cmd.latency is not none else '—', '']], '' if cmd.online else 'Check DISCORD_BOT_TOKEN and the Logs tab') }}>
-    <span class="dc-tile-l">Bot</span>
-    <span class="dc-tile-v"><i class="dc-dot dc-{{ 'ok' if cmd.online else 'bad' }}"></i>{{ 'Online' if cmd.online else 'Offline' }}</span>
-    <span class="dc-tile-m">{{ (cmd.latency ~ ' ms heartbeat') if cmd.latency is not none else 'not connected' }}</span>
-  </div>
+  <form method="post" action="/discord/bot/posts" class="dc-tile {{ 'dc-tile-ok' if cmd.online and not cmd.missing else 'dc-tile-bad' }}" {{ tc('Discord', [['Bot', 'online' if cmd.online else 'offline', ''], ['Heartbeat', (cmd.latency ~ ' ms') if cmd.latency is not none else '—', ''], ['Settings', (cmd.wired | length - cmd.missing | length) ~ ' of ' ~ (cmd.wired | length) ~ ' set', cmd.missing | join(', ') if cmd.missing else 'all in .env']], '' if cmd.online else 'Check DISCORD_BOT_TOKEN and the Logs tab') }}>
+    <input type="hidden" name="csrf" value="{{ csrf }}">
+    <span class="dc-tile-l">Discord</span>
+    <span class="dc-tile-v"><i class="dc-dot dc-{{ 'ok' if cmd.online else 'bad' }}"></i>{{ 'Online' if cmd.online else 'Offline' }}<small>{{ (' · ' ~ cmd.latency ~ ' ms') if cmd.latency is not none }}</small></span>
+    <span class="dc-tile-row">
+      {% if cmd.missing %}<a class="dc-tile-m dc-bad-t" href="#settings">{{ cmd.missing | length }} setting{{ 's' if cmd.missing | length != 1 }} missing</a>{% else %}<span class="dc-tile-m">heartbeat</span>{% endif %}
+      <button type="submit" class="ore-preset small" data-tip="Brings the status card and every published message up to date now">Refresh now</button>
+    </span>
+  </form>
 
   <form method="post" action="/hauling-v2/setup/orders" class="dc-tile dc-tile-orders dc-orders-{{ o.state }}">
     <input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="keep" value="1"><input type="hidden" name="return_to" value="{{ here }}">
@@ -21,27 +25,13 @@
     <a class="dc-tile-m" href="/discord?sel=status">{{ (o.note | truncate(34)) if o.note else 'Add a note or back-on date' }}</a>
   </form>
 
-  <a class="dc-tile {{ 'dc-tile-ok' if not cmd.missing else 'dc-tile-bad' }}" href="#settings" {{ tc('Bot settings', [['Set', (cmd.wired | length - cmd.missing | length) ~ ' of ' ~ (cmd.wired | length), '']] + ([['Missing', cmd.missing | join(', '), '']] if cmd.missing else []), 'From the container’s .env (the values are never shown)') }}>
-    <span class="dc-tile-l">Settings</span>
-    <span class="dc-tile-v">{% if cmd.missing %}{{ cmd.missing | length }} missing{% else %}All set{% endif %}</span>
-    <span class="dc-tile-m">{{ cmd.wired | length - cmd.missing | length }} of {{ cmd.wired | length }} in .env</span>
-  </a>
-
-  <div class="dc-tile{{ ' dc-tile-warn' if cmd.dm_queued else '' }}" {{ tc('Private messages to customers', [['Sent this hour', cmd.dm_sent, 'of ' ~ cmd.limits.customer_dms ~ ' allowed'], ['Waiting', cmd.dm_queued, 'sent as the hourly budget allows'], ['Your own DMs', '≤ ' ~ cmd.limits.dms ~ ' / hour', 'digest above ' ~ cmd.limits.digest ~ ' alerts']]) }}>
+  <a class="dc-tile{{ ' dc-tile-warn' if cmd.dm_queued else '' }}" href="/discord/logs" {{ tc('Customer DMs and Janice', [['DMs sent this hour', cmd.dm_sent, 'of ' ~ cmd.limits.customer_dms ~ ' allowed'], ['DMs waiting', cmd.dm_queued, 'sent as the hourly budget allows'], ['Janice key', ('ends ' ~ cmd.janice.tail) if cmd.janice.tail else 'none', ''], ['Appraisals, 7 days', cmd.janice.week_appraisals, (cmd.janice.today ~ ' calls today')]], 'Open the Logs tab') }}>
     <span class="dc-tile-l">Customer DMs</span>
-    <span class="dc-tile-v">{{ cmd.dm_sent }}<small> / {{ cmd.limits.customer_dms }}</small></span>
-    <span class="dc-tile-m">sent this hour{{ (' · ' ~ cmd.dm_queued ~ ' waiting') if cmd.dm_queued }}</span>
-  </div>
-
-  <a class="dc-tile {{ 'dc-tile-ok' if cmd.janice.tail else '' }}" href="#settings" {{ tc('Janice', [['Key', ('ends ' ~ cmd.janice.tail) if cmd.janice.tail else 'none', ''], ['Appraisals, 7 days', cmd.janice.week_appraisals, ''], ['Calls today', cmd.janice.today, '']], 'Used for Janice appraisal links only') }}>
-    <span class="dc-tile-l">Janice</span>
-    <span class="dc-tile-v">{{ 'Key saved' if cmd.janice.tail else 'No key' }}</span>
-    <span class="dc-tile-m">{{ cmd.janice.week_appraisals }} appraisal{{ 's' if cmd.janice.week_appraisals != 1 }} · 7 days</span>
+    <span class="dc-tile-v">{{ cmd.dm_sent }}<small> / {{ cmd.limits.customer_dms }} this hour{{ (' · ' ~ cmd.dm_queued ~ ' waiting') if cmd.dm_queued }}</small></span>
+    <span class="dc-tile-m">Janice {{ 'key saved' if cmd.janice.tail else 'no key' }} · {{ cmd.janice.week_appraisals }} appraisal{{ 's' if cmd.janice.week_appraisals != 1 }} in 7 days</span>
   </a>
 
-  <form method="post" action="/discord/bot/posts" class="dc-tile dc-tile-act">
-    <input type="hidden" name="csrf" value="{{ csrf }}">
-    <span class="dc-tile-l">Discord</span>
-    <button type="submit" class="ore-preset small" data-tip="Brings the status card and every published message up to date now">Refresh now</button>
-  </form>
+  <a class="dc-announce{{ ' on' if what == 'announce' }}" href="/discord?sel=announce" {{ tc('Announce', [['Sent', announced | length, 'the last 25 are on Logs']], 'Write one; the bot posts it in the announcements channel as itself') }}>
+    <b>+</b><span>Announce</span>
+  </a>
 </section>

@@ -10,7 +10,7 @@ from apscheduler.triggers.interval import IntervalTrigger
 from sqlalchemy.exc import OperationalError
 
 from app.config import get_settings
-from app.db import is_locked_error
+from app.db import is_locked_error, session_scope
 from app.services.assets import sync_assets
 from app.services import imgcache
 from app.services.backup import run_backup
@@ -65,6 +65,21 @@ async def _img_prune_job() -> None:
     await asyncio.to_thread(imgcache.prune)
 
 
+def _dm_prune_sync() -> None:
+    from app.services import notifier
+    from app.services.hauling_v2 import customer_alerts
+    with session_scope() as db:
+        n = notifier.prune(db) + customer_alerts.prune(db)
+        db.commit()
+    if n:
+        log.info("Forgot %d old DMs", n)
+
+
+async def _dm_prune_job() -> None:
+    """Your DMs older than 30 days, customers' older than 90: the Logs tab stays readable."""
+    await asyncio.to_thread(_dm_prune_sync)
+
+
 async def _backup_job() -> None:
     await asyncio.to_thread(run_backup)
 
@@ -82,6 +97,7 @@ def start() -> None:
                       id="contract_sync", next_run_time=datetime.now() + timedelta(seconds=10))
     scheduler.add_job(_guarded(dispatch_pending), _every(seconds=20), id="notify_dispatch")
     scheduler.add_job(_backup_job, CronTrigger(hour=4, minute=17), id="db_backup")
+    scheduler.add_job(_dm_prune_job, CronTrigger(hour=4, minute=43), id="dm_prune", replace_existing=True)
     scheduler.add_job(_img_prune_job, CronTrigger(hour=4, minute=37), id="img_prune",
                       next_run_time=datetime.now() + timedelta(seconds=20))
     scheduler.add_job(_guarded(version_job), _every(minutes=CHECK_EVERY_MIN), id="version_check",

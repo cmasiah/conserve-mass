@@ -103,8 +103,16 @@
 /* ================================================================ Messages: the command centre */
 
 /* The command bar: six tiles in a row; red when something needs you. */
-.ore-hud .dc-cmd { display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); gap: .6rem; margin: 0 0 1rem; }
-@media (max-width: 1280px) { .ore-hud .dc-cmd { grid-template-columns: repeat(3, minmax(0, 1fr)); } }
+.ore-hud .dc-cmd { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)) auto; gap: .6rem; margin: 0 0 1rem; }
+/* + Announce: the composer's way in, beside the tiles */
+.ore-hud .dc-announce { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: .15rem; min-width: 7.5rem;
+  padding: .5rem .9rem; border: 1px solid var(--amber); border-radius: 2px; color: var(--amber); text-decoration: none;
+  font-size: .74rem; font-weight: 700; letter-spacing: .12em; text-transform: uppercase; }
+.ore-hud .dc-announce b { font-size: 1.5rem; line-height: 1; }
+.ore-hud .dc-announce:hover, .ore-hud .dc-announce.on { background: rgba(245, 158, 11, .1); }
+@media (max-width: 900px) { .ore-hud .dc-cmd { grid-template-columns: 1fr; } }
+.ore-hud .dc-tile-row { display: flex; align-items: center; justify-content: space-between; gap: .6rem; }
+.ore-hud .dc-tile-row .ore-preset { margin: 0; }
 .ore-hud .dc-tile { display: flex; flex-direction: column; justify-content: space-between; gap: .3rem; min-width: 0; margin: 0;
   padding: .6rem .75rem; background: var(--panel); border: 1px solid var(--line); border-top: 2px solid var(--line); border-radius: 2px;
   color: var(--bone); text-decoration: none; }
@@ -223,3 +231,28 @@
 .ore-hud .dc-fields pre { padding: .5rem .6rem; background: #1e1f22; border: 1px solid #1e1f22; border-radius: 4px; color: #dbdee1;
   font: .82rem/1.45 Consolas, ui-monospace, monospace; white-space: pre; overflow-x: auto; }
 .ore-hud .dc-fields b { color: #f2f3f5; }
+
+/* Logs: how much the bot sends */
+.ore-hud .dc-load { display: grid; grid-template-columns: minmax(0, 1fr) minmax(260px, 420px); gap: 1.2rem; align-items: end; margin-bottom: .9rem; }
+@media (max-width: 1000px) { .ore-hud .dc-load { grid-template-columns: 1fr; } }
+.ore-hud .dc-load-kpis { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: .6rem; margin-bottom: .8rem; }
+.ore-hud .dc-load .dc-load-kpis { margin-bottom: 0; }
+.ore-hud .dc-kpi { display: flex; flex-direction: column; gap: .2rem; padding: .55rem .7rem; border: 1px solid var(--line); border-top: 2px solid var(--line); }
+.ore-hud .dc-kpi b { font-size: 1.35rem; line-height: 1.1; }
+.ore-hud .dc-kpi .dim { font-size: .74rem; }
+.ore-hud .dc-kpi-warn { border-top-color: var(--amber); }
+.ore-hud .dc-days { display: grid; grid-template-columns: repeat(14, minmax(0, 1fr)); gap: 3px; height: 92px; align-items: end; }
+.ore-hud .dc-day { display: flex; flex-direction: column; justify-content: flex-end; align-items: stretch; height: 100%; gap: 3px; }
+.ore-hud .dc-day i { display: block; height: var(--h); min-height: 2px; background: var(--amber); opacity: .85; }
+.ore-hud .dc-day:hover i { opacity: 1; }
+.ore-hud .dc-day span { text-align: center; color: var(--steel); font-size: .62rem; }
+.ore-hud .dc-share { display: inline-block; width: 90px; height: 6px; background: var(--line); vertical-align: middle; }
+.ore-hud .dc-share i { display: block; width: var(--w); height: 100%; background: var(--amber); }
+.ore-hud .dc-recent { margin-top: .8rem; }
+.ore-hud .dc-top { display: flex; flex-wrap: wrap; align-items: center; gap: .4rem; margin-bottom: .6rem; }
+.ore-hud .dc-top .dc-tile-l { margin-right: .3rem; }
+.ore-hud #my-dms > .dc-help, .ore-hud #customer-dms > .dc-help { margin-top: .5rem; font-size: .76rem; }
+.ore-hud h2 .dc-h-act { margin-left: auto; }
+.ore-hud #announcements h2 { display: flex; align-items: center; }
+.ore-hud #announcements > .dc-help { margin-top: .5rem; font-size: .76rem; }
+.ore-hud .dc-sent-note { margin-top: .9rem; }

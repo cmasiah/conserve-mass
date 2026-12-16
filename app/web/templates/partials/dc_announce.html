@@ -46,24 +46,7 @@
     </div>
   </form>
 
-  <div class="dc-sent">
-    <div class="dc-pane-h"><span>Sent</span><span class="dim">the last 25</span></div>
-    {% if announced %}
-    <table class="ore-t" data-nosort>
-      <thead><tr><th>When</th><th>Announcement</th><th>Ping</th><th></th></tr></thead>
-      <tbody>{% for a in announced %}
-        <tr><td class="dim">{{ a.at[:16] | replace('T', ' ') }}</td>
-          <td><b>{{ a.title or (a.body.split('\n')[0] | truncate(60)) }}</b>{% if a.removed %} <i class="hv-pill dc-dim">Taken down</i>{% endif %}</td>
-          <td class="dim">{{ dict(pings).get(a.ping, '') if a.ping != 'none' else '—' }}</td>
-          <td class="dc-sent-act">
-            {% if a.url %}<a class="hv-pill hv-pill-btn" href="{{ a.url }}" target="_blank" rel="noopener">Open in Discord</a>{% endif %}
-            <a class="hv-pill hv-pill-btn" href="/discord?sel=announce&amp;edit={{ a.id }}">{{ 'Edit' if a.message_id else 'Reuse' }}</a>
-            {% if a.message_id %}<form method="post" action="/discord/announce/{{ a.id }}/remove"><input type="hidden" name="csrf" value="{{ csrf }}"><button type="submit" class="hv-pill hv-pill-btn" data-ask="Take this announcement down from Discord?">Take down</button></form>{% endif %}
-          </td></tr>
-      {% endfor %}</tbody>
-    </table>
-    {% else %}<div class="dim">Nothing sent yet.</div>{% endif %}
-  </div>
+  <div class="dc-help dc-sent-note"><a href="/discord/logs#announcements">Sent announcements</a> are on Logs: open, edit in Discord, reuse or take down.</div>
 </section>
 <script nonce="{{ csp_nonce() }}">
 (() => {   // the ping line above the preview follows the choice

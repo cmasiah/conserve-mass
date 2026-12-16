@@ -394,7 +394,7 @@ def test_the_discord_tab_holds_status_janice_and_quote_blocks_and_counts_janice_
     assert 'data-tab="discord"' not in setup and 'data-tab="customers"' not in setup        # both moved to the Discord page
     page = client.get("/discord?sel=status").text + client.get("/discord/customers").text
     assert [h in page for h in ('id="status"', 'id="janice"', 'id="accounts"', 'id="customers"')] == [True] * 4
-    assert "No key" in page and "<dd>0 calls</dd>" in page and 'action="/hauling-v2/setup/janice"' in page
+    assert "Janice no key" in page and "<dd>0 calls</dd>" in page and 'action="/hauling-v2/setup/janice"' in page
     assert 'id="settings"' in page and "an hour</dd>" in page and '<li class="bad"><i aria-hidden="true">✕</i>Status Channel</li>' in page
     assert "DMs/h" not in client.get("/system").text
     assert "janice-key" not in client.get("/system").text                                    # gone from System
@@ -418,7 +418,7 @@ def test_the_discord_tab_holds_status_janice_and_quote_blocks_and_counts_janice_
         except janice.JaniceError:
             pass
     page = _pages(client)
-    assert "Key saved" in page and "saved · ends 9876" in page and "secret-key" not in page
+    assert "Janice key saved" in page and "saved · ends 9876" in page and "secret-key" not in page
     assert "<dd>3 of 5,000 calls</dd>" in page and "4,990 calls" in page and "1 today" in page and "Over limit" in page
     janice_usage.flush(db)                                                                   # what the scheduler does every 5 minutes
     db.commit()

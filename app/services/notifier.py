@@ -97,6 +97,19 @@ def enqueue(db: Session, *, ref: str, kind: str, title: str, body: str = "",
     return db.execute(stmt).rowcount > 0
 
 
+KEEP_DAYS = 30      # your own DMs are kept this long (the Logs tab counts them); pending ones always
+
+
+def prune(db: Session, now=None) -> int:
+    """Forget your DMs older than KEEP_DAYS that are done with (sent, failed or dropped).
+    Repeat alerts aren't stopped by these rows (ongoing ones are tracked apart, news
+    happens once), so at worst something still wrong after a month reminds you again."""
+    from datetime import timedelta
+    from sqlalchemy import delete
+    cutoff = (now or utcnow()) - timedelta(days=KEEP_DAYS)
+    return db.execute(delete(Notification).where(Notification.status != "pending", Notification.created_at < cutoff)).rowcount or 0
+
+
 def cancel_for_subject(db: Session, subject_id: int) -> int:
     """Drop pending alerts about an issuer (used when they're muted or blocked)."""
     res = db.execute(update(Notification)
