@@ -45,12 +45,15 @@
     document.querySelectorAll('[data-upd-badge]').forEach(b => { b.hidden = !on; });
     if (!on || (first && bar.dataset.suppress)) { bar.hidden = true; bar.classList.remove('in', 'peek'); return; }
     const key = 'upd:' + state.text;
+    const asked = first && !!bar.dataset.open;          // Check now found it: open the bar, even if it was put away
+    if (asked) { try { sessionStorage.removeItem('x:' + key); } catch (e) {} }
     if (store('s', 'x:' + key)) { bar.hidden = true; return; }
     text.textContent = state.text;
     form.hidden = !state.can_update;
     const wasHidden = bar.hidden;
     bar.hidden = false;
     if (!wasHidden) return;
+    if (asked) { store('l', 'seen:' + key, '1'); requestAnimationFrame(() => setTimeout(() => { bar.classList.add('in'); arm(); }, 60)); return; }
     if (store('l', 'seen:' + key)) { bar.classList.add('peek'); return; }
     store('l', 'seen:' + key, '1');
     requestAnimationFrame(() => setTimeout(() => { bar.classList.add('in'); arm(); }, 60));

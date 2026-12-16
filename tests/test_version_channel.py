@@ -211,3 +211,27 @@ def test_update_details_open_in_the_bar_from_the_cached_answer(monkeypatch):
     html = templates.env.get_template("base.html").render(
         request=NS(url=NS(path="/"), query_params={}), csrf="t", flash=None, user={"character_id": 1, "name": "P"})
     assert 'class="ud-go" aria-expanded="false">Details</button>' in html and 'class="ud-more" hidden' in html
+
+
+def test_check_now_opens_the_update_bar_not_the_old_message(monkeypatch):
+    """Check now finding a build: no slide-down message of its own; the update bar (Update now,
+    Details) opens, even if it had been put away. Up to date / errors still say so."""
+    from datetime import datetime, timezone
+    from types import SimpleNamespace as NS
+    from app.services import version
+    from app.web.templating import templates
+    monkeypatch.setattr(version, "refresh_soon", lambda: None)
+    monkeypatch.setattr(version, "_cache", version.VersionInfo(
+        latest="0.10.0", latest_sha="b" * 40, current_sha="a" * 40, channel="beta", image_ready=True,
+        checked_at=datetime.now(timezone.utc), sha_versions={"b" * 40: "0.10.7"}))
+
+    def page(flash):
+        return templates.env.get_template("base.html").render(
+            request=NS(url=NS(path="/system"), query_params={}), csrf="t", flash=flash, user={"character_id": 1, "name": "P"})
+    html = page({"level": "update", "msg": "Beta 0.10.7 available!"})
+    assert html.count('class="update-drop') == 1 and 'id="ud-version"' in html and 'data-open="1"' in html
+    assert 'data-suppress=""' in html
+    ok = page({"level": "update-ok", "msg": "You're up to date (0.10.7)."})
+    assert "You&#39;re up to date" in ok and 'data-open=""' in ok and 'data-suppress="1"' in ok
+    js = open("app/web/static/version-banner.js").read()
+    assert "bar.dataset.open" in js and "sessionStorage.removeItem('x:' + key)" in js

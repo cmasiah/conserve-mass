@@ -204,7 +204,9 @@
 <main>
   {# Messages slide in from the top: green ones (done, saved, up to date) hide after ~5s and
      leave a small tab to bring them back; errors stay until closed. #}
-  {% if flash %}{% set lv = flash.level %}
+  {#- "Update available" from Check now is not a message of its own: it opens the update bar
+      below (with Update now and Details), the same one every page shows. -#}
+  {% if flash and flash.level != 'update' %}{% set lv = flash.level %}
   <div class="update-drop {{ 'ud-ok' if lv in ('ok', 'update-ok') else 'ud-bad' if lv == 'error' else '' }}" role="status"
        {% if lv in ('ok', 'update-ok') %}data-autohide="5"{% endif %}><span class="ud-icon">{{ '✓' if lv in ('ok', 'update-ok') else '⬆' if lv == 'update' else '!' }}</span><span>{{ flash.msg }}</span>
     <button type="button" class="ud-x" aria-label="Close">✕</button>{% if lv in ('ok', 'update-ok') %}<button type="button" class="ud-peek" aria-label="Show again" title="Show again"></button>{% endif %}</div>
@@ -214,7 +216,8 @@
   {% if user %}{% set vi = version_info() %}
   <div class="update-drop ud-version" role="status" id="ud-version" data-csrf="{{ csrf }}"
        data-state="{{ update_state() | tojson | forceescape }}"
-       data-suppress="{{ '1' if flash and flash.level in ('update', 'update-ok') else '' }}" hidden>
+       data-open="{{ '1' if flash and flash.level == 'update' else '' }}"
+       data-suppress="{{ '1' if flash and flash.level == 'update-ok' else '' }}" hidden>
     <span class="ud-icon">⬆</span><span class="ud-text"></span>
     <form method="post" action="/system/update-now" class="ud-form" data-ask="Pull the newest version and restart the app? It will be offline for about 30 seconds.">
       <input type="hidden" name="csrf" value="{{ csrf }}"><button class="ud-btn" type="submit">Update now</button></form>
