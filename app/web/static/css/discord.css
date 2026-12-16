@@ -103,7 +103,13 @@
 /* ================================================================ Messages: the command centre */
 
 /* The command bar: six tiles in a row; red when something needs you. */
-.ore-hud .dc-cmd { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: .6rem; margin: 0 0 1rem; }
+.ore-hud .dc-cmd { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)) auto; gap: .6rem; margin: 0 0 1rem; }
+/* + Announce: the composer's way in, beside the tiles */
+.ore-hud .dc-announce { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: .15rem; min-width: 7.5rem;
+  padding: .5rem .9rem; border: 1px solid var(--amber); border-radius: 2px; color: var(--amber); text-decoration: none;
+  font-size: .74rem; font-weight: 700; letter-spacing: .12em; text-transform: uppercase; }
+.ore-hud .dc-announce b { font-size: 1.5rem; line-height: 1; }
+.ore-hud .dc-announce:hover, .ore-hud .dc-announce.on { background: rgba(245, 158, 11, .1); }
 @media (max-width: 900px) { .ore-hud .dc-cmd { grid-template-columns: 1fr; } }
 .ore-hud .dc-tile-row { display: flex; align-items: center; justify-content: space-between; gap: .6rem; }
 .ore-hud .dc-tile-row .ore-preset { margin: 0; }
@@ -246,3 +252,7 @@
 .ore-hud .dc-top { display: flex; flex-wrap: wrap; align-items: center; gap: .4rem; margin-bottom: .6rem; }
 .ore-hud .dc-top .dc-tile-l { margin-right: .3rem; }
 .ore-hud #my-dms > .dc-help, .ore-hud #customer-dms > .dc-help { margin-top: .5rem; font-size: .76rem; }
+.ore-hud h2 .dc-h-act { margin-left: auto; }
+.ore-hud #announcements h2 { display: flex; align-items: center; }
+.ore-hud #announcements > .dc-help { margin-top: .5rem; font-size: .76rem; }
+.ore-hud .dc-sent-note { margin-top: .9rem; }

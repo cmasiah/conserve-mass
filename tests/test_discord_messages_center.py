@@ -245,3 +245,27 @@ def test_the_top_bar_is_three_tiles(client, world):  # noqa: F811
     import re
     assert len(re.findall(r'class="dc-tile[ "]', bar)) == 3 and ">Discord</span>" in bar and "Refresh now" in bar
     assert ">Settings</span>" not in bar and ">Janice</span>" not in bar and "Janice no key" in bar
+
+
+def test_announce_is_a_button_up_top_and_its_sent_list_is_on_logs(client, world, monkeypatch):  # noqa: F811
+    from app.services.hauling_v2 import announce
+    from app.services.jump import _set_json
+    db = world[0]
+    page = client.get("/discord").text
+    rail = page[page.index('class="ore-panel dc-list"'):page.index("</aside>")]
+    assert "Announcements" not in rail and "Write an announcement" not in rail
+    assert 'class="dc-announce' in page and 'href="/discord?sel=announce"' in page
+    assert 'id="dc-form" data-unsaved data-preview="/discord/preview"' in page            # opens on the first channel message
+    _set_json(db, announce.HISTORY_KEY, [{"id": 5, "at": "2026-12-16T01:00:00", "title": "Holidays", "body": "x", "ping": "here",
+                                          "style": "card", "channel": 42, "message_id": 9, "url": "https://discord.com/channels/1/42/9"}])
+    db.commit()
+    logs = client.get("/discord/logs").text
+    assert 'id="announcements"' in logs and "Holidays" in logs and "Open in Discord" in logs and "/discord?sel=announce&amp;edit=5" in logs
+    composer = client.get("/discord?sel=announce").text
+    assert "Take down" not in composer and "/discord/logs#announcements" in composer
+
+    async def gone(aid, bot=None):
+        return True, "Taken down from Discord"
+    monkeypatch.setattr(announce, "remove", gone)
+    r = client.post("/discord/announce/5/remove", data=T, follow_redirects=False)
+    assert r.headers["location"] == "/discord/logs#announcements"

@@ -30,4 +30,8 @@
     <span class="dc-tile-v">{{ cmd.dm_sent }}<small> / {{ cmd.limits.customer_dms }} this hour{{ (' · ' ~ cmd.dm_queued ~ ' waiting') if cmd.dm_queued }}</small></span>
     <span class="dc-tile-m">Janice {{ 'key saved' if cmd.janice.tail else 'no key' }} · {{ cmd.janice.week_appraisals }} appraisal{{ 's' if cmd.janice.week_appraisals != 1 }} in 7 days</span>
   </a>
+
+  <a class="dc-announce{{ ' on' if what == 'announce' }}" href="/discord?sel=announce" {{ tc('Announce', [['Sent', announced | length, 'the last 25 are on Logs']], 'Write one; the bot posts it in the announcements channel as itself') }}>
+    <b>+</b><span>Announce</span>
+  </a>
 </section>

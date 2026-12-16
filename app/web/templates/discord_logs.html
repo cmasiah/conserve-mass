@@ -67,6 +67,26 @@
   <div class="dc-help">Kept {{ keep_cust }} days.</div>
 </section>
 
+<section class="ore-panel" id="announcements">
+  <h2>Announcements sent<span class="ore-tag">{{ announced | length }}</span><a class="ore-preset small dc-h-act" href="/discord?sel=announce">+ Announce</a></h2>
+  {% if announced %}
+  <table class="ore-t" data-nosort>
+    <thead><tr><th>When</th><th>Announcement</th><th>Ping</th><th></th></tr></thead>
+    <tbody>{% for a in announced %}
+      <tr><td class="num dim">{{ a.at[:16] | replace('T', ' ') }}</td>
+        <td><b>{{ a.title or (a.body.split('\n')[0] | truncate(70)) }}</b>{% if a.removed %} <i class="hv-pill dc-dim">Taken down</i>{% endif %}</td>
+        <td class="dim">{{ pings.get(a.ping, '') if a.ping != 'none' else '—' }}</td>
+        <td class="dc-sent-act">
+          {% if a.url %}<a class="hv-pill hv-pill-btn" href="{{ a.url }}" target="_blank" rel="noopener">Open in Discord</a>{% endif %}
+          <a class="hv-pill hv-pill-btn" href="/discord?sel=announce&amp;edit={{ a.id }}">{{ 'Edit' if a.message_id else 'Reuse' }}</a>
+          {% if a.message_id %}<form method="post" action="/discord/announce/{{ a.id }}/remove"><input type="hidden" name="csrf" value="{{ csrf }}"><button type="submit" class="hv-pill hv-pill-btn" data-ask="Take this announcement down from Discord?">Take down</button></form>{% endif %}
+        </td></tr>
+    {% endfor %}</tbody>
+  </table>
+  {% else %}<span class="ore-empty">Nothing announced yet</span>{% endif %}
+  <div class="dc-help">The last 25 are kept.</div>
+</section>
+
 <section class="ore-panel" id="posts">
   <h2>Channel messages<span class="ore-tag">{{ posts | length }}</span></h2>
   <table class="ore-t sortable" data-sort-key="dc.posts">

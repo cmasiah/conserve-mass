@@ -8,10 +8,6 @@
   {#- The rail: every kind of thing the bot says, in the order you'd reach for it. -#}
   <aside class="ore-panel dc-list" aria-label="Messages">
     <nav>
-      <div class="dc-sec"><span>Announcements</span><span class="ore-tag">{{ announced | length }}</span></div>
-      <a class="dc-item{{ ' on' if what == 'announce' }}" href="/discord?sel=announce" {{ tc('Announcements', [['Sent', announced | length, 'the last 25 are kept'], ['Last', (announced[0].at[:16] | replace('T', ' ')) if announced else '—', '']], 'You write it; the bot posts it in the announcements channel as itself') }}>
-        <b>Write an announcement</b></a>
-
       <div class="dc-sec"><span>Channels</span><span class="ore-tag">{{ posts | length }}</span></div>
       {#- Grouped as Discord lays it out: each channel (with whether the bot can post there), then
           its messages top to bottom. -#}

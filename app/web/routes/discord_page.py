@@ -66,7 +66,7 @@ def _pick(sel: str, id: int, posts: list) -> tuple[str, object]:
         got = next((p for p in posts if p.id == int(sel[5:])), None)
         if got is not None:
             return "post", got
-    return "announce", None
+    return "first", None
 
 
 @router.get("")
@@ -79,8 +79,12 @@ async def messages(request: Request, sel: str = "", id: int = 0, edit: int = 0, 
     srv = await dp.server()
     names = {c["id"]: c["name"] for c in srv["channels"]}
     checks = await dp.channel_checks({cid: dp.needs_for(posts, cid) for cid in {dp.channel_of(p) for p in posts if dp.channel_of(p)}})
+    groups = by_channel(posts, srv["channels"], checks, names)
     what, picked = _pick(sel, id, posts)
-    ctx = {"dc_page": "messages", "posts": posts, "groups": by_channel(posts, srv["channels"], checks, names),
+    if what == "first":                                 # nothing picked: the top of the list, as Discord orders it
+        top = next((g["posts"][0] for g in groups if g["posts"]), None)
+        what, picked = ("post", top) if top is not None else ("announce", None)
+    ctx = {"dc_page": "messages", "posts": posts, "groups": groups,
            "checks": checks, "texts": bot_texts.rows(db), "text_groups": bot_texts.GROUPS, "what": what,
            "cmd": _command(db), "channels": srv["channels"], "channel_names": names, "roles": srv["roles"],
            "channel_of": dp.channel_of, "state_of": dp.state_of, "announced": announce.history(db)}
@@ -194,7 +198,7 @@ async def announce_remove(aid: int, request: Request, csrf: str = Form("")):
     require_csrf(request, csrf)
     ok, said = await announce.remove(aid)
     flash(request, said, "ok" if ok else "error")
-    return RedirectResponse("/discord?sel=announce", status_code=303)
+    return RedirectResponse("/discord/logs#announcements", status_code=303)
 
 
 @router.post("/preview")
@@ -445,7 +449,9 @@ def logs_page(request: Request, db: Session = Depends(get_db)):
         func.coalesce(Notification.sent_at, Notification.created_at).desc()).limit(RECENT)).all()
     posts = dp.ensure(db)
     db.commit()
+    from app.services.hauling_v2 import announce
     return render(request, "discord_logs.html", dc_page="logs", dms=dms, names=names, mine=mine, posts=posts,
+                  announced=announce.history(db), pings=dict(announce.PINGS),
                   state_of=dp.state_of, channel_of=dp.channel_of, load=_alert_load(db, now), cload=_customer_load(db, now),
                   labels={k.key: k.label for k in prefs.KINDS}, now=now, keep_mine=notifier.KEEP_DAYS,
                   keep_cust=customer_alerts.KEEP_DAYS, recent=RECENT)
