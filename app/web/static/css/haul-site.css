@@ -39,3 +39,57 @@
 .ore-hud.hs .ftip.on { opacity: 1; visibility: visible; }
 .ore-hud .hs-cherry { border-color: var(--red); color: var(--red); }
 .ore-hud .hs-who .ore-chip { margin-left: 0; }
+
+/* ---- The sign-in page: the hangar at night ---- */
+.ore-hud.hs-login { position: relative; overflow: hidden; background:
+    radial-gradient(120% 80% at 18% 0%, rgba(245, 158, 11, .16), transparent 55%),
+    radial-gradient(90% 70% at 100% 100%, rgba(30, 64, 175, .22), transparent 60%),
+    linear-gradient(180deg, #06080c, #0b0c0e 55%, #0a0906); }
+.ore-hud .hs-sky { position: fixed; inset: 0; width: 100%; height: 100%; pointer-events: none; }
+.ore-hud .hs-shafts { position: fixed; inset: -20% -10%; pointer-events: none; mix-blend-mode: screen; }
+.ore-hud .hs-shafts i { position: absolute; top: 0; left: var(--x); width: 22vw; height: 140%; transform-origin: 50% 0;
+  background: linear-gradient(180deg, rgba(251, 191, 36, .13), rgba(251, 191, 36, 0) 75%);
+  clip-path: polygon(42% 0, 58% 0, 100% 100%, 0 100%); filter: blur(14px);
+  animation: hs-shaft var(--t) ease-in-out infinite alternate; }
+.ore-hud .hs-shafts i:nth-child(1) { --x: 6vw; --t: 13s; }
+.ore-hud .hs-shafts i:nth-child(2) { --x: 30vw; --t: 17s; animation-delay: -6s; opacity: .7; }
+.ore-hud .hs-shafts i:nth-child(3) { --x: 70vw; --t: 21s; animation-delay: -11s; opacity: .5; }
+@keyframes hs-shaft { from { transform: rotate(-7deg); opacity: .45; } to { transform: rotate(9deg); opacity: 1; } }
+/* A cyno lit far off: rings widening from one point. */
+.ore-hud .hs-cyno { position: fixed; left: 78%; top: 24%; width: 0; height: 0; pointer-events: none; }
+.ore-hud .hs-cyno i { position: absolute; left: -40vmin; top: -40vmin; width: 80vmin; height: 80vmin; border-radius: 50%;
+  border: 1px solid rgba(56, 189, 248, .55); box-shadow: 0 0 24px rgba(56, 189, 248, .25), inset 0 0 24px rgba(56, 189, 248, .12);
+  transform: scale(0); opacity: 0; animation: hs-ring 7.5s cubic-bezier(.2, .6, .3, 1) infinite; }
+.ore-hud .hs-cyno i:nth-child(2) { animation-delay: 2.5s; }
+.ore-hud .hs-cyno i:nth-child(3) { animation-delay: 5s; }
+@keyframes hs-ring { 0% { transform: scale(0); opacity: 0; } 8% { opacity: .9; } 100% { transform: scale(1); opacity: 0; } }
+
+.ore-hud .hs-gate { position: relative; z-index: 1; width: min(40rem, 100%); padding: 0 0 1.6rem; gap: 1rem; overflow: hidden;
+  background: rgba(13, 15, 19, .78); backdrop-filter: blur(10px); border-color: rgba(245, 158, 11, .35);
+  box-shadow: 0 0 0 1px rgba(0, 0, 0, .6), 0 30px 80px rgba(0, 0, 0, .65), 0 0 60px rgba(245, 158, 11, .12);
+  animation: hs-rise .9s cubic-bezier(.2, .7, .2, 1) both; }
+@keyframes hs-rise { from { opacity: 0; transform: translateY(18px) scale(.985); } }
+.ore-hud .hs-banner { position: relative; width: 100%; aspect-ratio: 1600 / 497; overflow: hidden; border-bottom: 1px solid rgba(245, 158, 11, .35); }
+.ore-hud .hs-banner img { width: 100%; height: 100%; object-fit: cover; display: block; transform-origin: 35% 50%;
+  animation: hs-drift 24s ease-in-out infinite alternate; }
+@keyframes hs-drift { from { transform: scale(1.04) translate(-1.2%, .6%); } to { transform: scale(1.12) translate(1.4%, -.8%); } }
+.ore-hud .hs-banner i { position: absolute; inset: 0; mix-blend-mode: screen;
+  background: linear-gradient(105deg, transparent 40%, rgba(255, 236, 179, .38) 50%, transparent 60%);
+  background-size: 300% 100%; animation: hs-sweep 7s ease-in-out infinite; }
+@keyframes hs-sweep { 0%, 35% { background-position: 130% 0; } 75%, 100% { background-position: -40% 0; } }
+.ore-hud .hs-brand { display: flex; align-items: center; gap: .9rem; padding: 0 1.6rem; text-align: left; }
+.ore-hud .hs-brand img { border-radius: 10px; box-shadow: 0 0 18px rgba(245, 158, 11, .35); flex: none; }
+.ore-hud .hs-brand .ore-sub { color: var(--amber); letter-spacing: .28em; font-size: .8rem; }
+.ore-hud .hs-brand h1 { margin: .15rem 0 0; font-size: clamp(1.35rem, 4.2vw, 1.9rem); letter-spacing: .06em; line-height: 1.15;
+  background: linear-gradient(180deg, #fde9b0, #d99a2b); -webkit-background-clip: text; background-clip: text; color: transparent; }
+.ore-hud .hs-hazard { width: calc(100% - 3.2rem); height: 6px; opacity: .8;
+  background: repeating-linear-gradient(-45deg, var(--amber) 0 8px, transparent 8px 16px); background-size: 200% 100%;
+  animation: hs-belt 14s linear infinite; }
+@keyframes hs-belt { to { background-position: -226px 0; } }
+.ore-hud .hs-gate .hs-sso { transition: transform .15s ease, filter .15s ease; }
+.ore-hud .hs-gate .hs-sso:hover { transform: translateY(-2px); filter: drop-shadow(0 6px 16px rgba(245, 158, 11, .45)); }
+.ore-hud .hs-gate .hv-pills { justify-content: center; }
+@media (prefers-reduced-motion: reduce) {
+  .ore-hud .hs-shafts i, .ore-hud .hs-cyno i, .ore-hud .hs-gate, .ore-hud .hs-banner img, .ore-hud .hs-banner i, .ore-hud .hs-hazard { animation: none; }
+  .ore-hud .hs-cyno i { opacity: .25; transform: scale(.6); }
+}

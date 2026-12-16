@@ -4,20 +4,32 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="robots" content="noindex, nofollow">
-  <title>Conserve Mass Hauling · Sign in</title>
+  <title>Conserve Mass · Fountain Jump Freight</title>
   <link rel="icon" type="image/png" href="/static/favicon.png?v={{ ASSET_V }}">
   <link rel="stylesheet" href="/static/css/ore.css?v={{ ASSET_V }}">
   <link rel="stylesheet" href="/static/css/hauling-ore.css?v={{ ASSET_V }}">
   <link rel="stylesheet" href="/static/css/haul-site.css?v={{ ASSET_V }}">
 </head>
-<body class="ore-hud hv-link">
-  <main class="hv-link-box">
-    <h1>Conserve Mass</h1>
-    <span class="ore-sub">Jump freight · Fountain</span>
+{#- The hangar at night: a canvas of drifting dust, stars and the odd jump streak behind slow
+    light shafts and a cyno pulse; the banner pans gently with a light sweeping across it. -#}
+<body class="ore-hud hv-link hs-login">
+  <canvas class="hs-sky" aria-hidden="true"></canvas>
+  <div class="hs-shafts" aria-hidden="true"><i></i><i></i><i></i></div>
+  <div class="hs-cyno" aria-hidden="true"><i></i><i></i><i></i></div>
+  <main class="hv-link-box hs-gate">
+    <div class="hs-banner"><img src="/static/banner.jpg?v={{ ASSET_V }}" alt="Conserve Mass" width="1600" height="497"><i aria-hidden="true"></i></div>
+    <div class="hs-brand">
+      <img src="/static/conserve-mass-icon.png?v={{ ASSET_V }}" alt="" width="56" height="56">
+      <div><span class="ore-sub">Fountain Jump Freight</span>
+        <h1>Your cargo. One jump ahead.</h1></div>
+    </div>
+    <div class="hs-hazard" aria-hidden="true"></div>
     {% if flash %}<span class="hv-err">{{ flash }}</span>{% endif %}
     {% if ready %}<a class="hs-sso" href="/auth/start"><img src="/static/eve-login.png?v={{ ASSET_V }}" alt="Log in with EVE Online" width="270" height="45"></a>
+    <div class="hv-pills"><i class="hv-pill">INSTANT QUOTE</i><i class="hv-pill">LIVE ROUTE MAP</i><i class="hv-pill">YOUR CONTRACTS</i></div>
     <span class="hv-close">No scopes · only your character's name is read</span>
     {% else %}<span class="hv-pill hv-pill-cap">SIGN-IN NOT SET UP</span>{% endif %}
   </main>
+  <script src="/static/haul-login.js?v={{ ASSET_V }}"></script>
 </body>
 </html>
