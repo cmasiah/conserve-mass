@@ -79,14 +79,14 @@
   if (!cv) return;
   const ctx = cv.getContext('2d');
   const still = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
-  const CX = .655, CY = .435;                       // the throat, as a share of the canvas (where the ship's stern is)
+  const CX = .655, CY = .456;                       // the throat, as a share of the canvas (where the ship's stern is)
   let W = 0, H = 0, R = 0, arms = [], wisps = [], t0 = performance.now();
   let seed = 7;
   const rnd = (a, b) => { seed = (seed * 16807) % 2147483647; return a + (seed / 2147483647) * (b - a); };   // the same hole every visit
 
   function size() {
     const dpr = Math.min(window.devicePixelRatio || 1, 2);
-    W = cv.clientWidth; H = cv.clientHeight; R = Math.min(W, H) * .62;
+    W = cv.clientWidth; H = cv.clientHeight; R = H * .4216;     // the canvas is tall enough that the whole swirl fits inside it
     cv.width = W * dpr; cv.height = H * dpr;
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
   }
