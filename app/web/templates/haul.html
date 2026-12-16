@@ -14,23 +14,7 @@
 {#- The customer site. Only what services.hauling_v2.portal hands over is shown: the price and
     the contract terms. No competitor, fuel, floor, profit, rule or flight steps exist here. -#}
 <body class="ore-hud hv hs" data-mode="quote" data-portal="1">
-  <header class="ore-head hs-head">
-    <img class="hs-logo" src="/static/conserve-mass-icon.png?v={{ ASSET_V }}" alt="" width="44" height="44">
-    <h1>Conserve Mass Hauling</h1>
-    <span class="ore-sub">Fountain Jump Freight</span>
-    <div class="hs-who">
-      <form method="post" action="/alt/start"><input type="hidden" name="csrf" value="{{ csrf }}">
-        <button type="submit" class="hs-btn hs-alt" data-tip-head="Link an alt corp" data-tip="Sign in with a character in that corporation. It is linked once approved.">Link alt corp</button></form>
-      {% for a in alts %}<i class="hs-btn hs-tag-alt">ALT · {{ a.name or a.entity_id }}</i>{% endfor %}
-      {% for w in waiting %}<i class="hs-btn hs-tag-wait">WAITING · {{ w.corp_name }}</i>{% endfor %}
-      {% if cherry %}<i class="hs-btn hs-cherry">🍒 {{ tier }}</i>{% else %}<i class="hs-btn hs-tier">{{ tier }}</i>{% endif %}
-      <span class="hs-me">
-        <img src="https://images.evetech.net/characters/{{ who.character_id }}/portrait?size=64" alt="" width="30" height="30" referrerpolicy="no-referrer">
-        <b>{{ who.character_name }}</b>
-      </span>
-      <form method="post" action="/logout"><input type="hidden" name="csrf" value="{{ csrf }}"><button type="submit" class="hs-btn">Sign out</button></form>
-    </div>
-  </header>
+  {% include "partials/haul_head.html" %}
   {% if flash %}<div class="hs-flash">{{ flash }}</div>{% endif %}
 
   <section class="hv-top">
@@ -38,7 +22,7 @@
       <div class="ore-kpi"><span class="k-l">Hauls done</span><span class="k-v">{{ record.stats.hauls }}</span></div>
       <div class="ore-kpi"><span class="k-l">Open</span><span class="k-v {{ 'warn' if record.stats.open }}">{{ record.stats.open }}</span></div>
       <div class="ore-kpi"><span class="k-l">Volume moved</span><span class="k-v">{{ '{:,.0f}'.format(record.stats.m3) }}<small>m³</small></span></div>
-      <div class="ore-kpi"><span class="k-l">Paid</span><span class="k-v">{{ record.stats.paid | isk }}</span></div>
+      <div class="ore-kpi"><span class="k-l">Collateral moved</span><span class="k-v">{{ record.stats.collateral | isk }}</span></div>
     </div>
   </section>
 
@@ -86,6 +70,17 @@
           <button type="button" data-act="from">Set pickup</button>
           <button type="button" data-act="to">Set drop-off</button>
         </div>
+        {#- The order tracker: a slim strip over the foot of the map, filled in by haul-order.js
+            when a contract is opened, and kept up to date while it is. -#}
+        <div class="hs-tracker" id="hs-tracker" hidden>
+          <div class="hs-tr-head">
+            <span class="ore-sub" data-tr-kind></span><b class="hs-tr-title" data-tr-title></b>
+            <span class="hs-tr-facts" data-tr-facts></span>
+            <button type="button" class="hs-tr-x" data-tr-close aria-label="Close">✕</button>
+          </div>
+          <div class="hs-tr-rail"><div class="hs-tr-line"><i data-tr-fill></i></div><ol class="hs-tr-steps" data-tr-steps></ol></div>
+        </div>
+        <script nonce="{{ csp_nonce() }}" type="application/json" id="hs-order-data">{{ order | tojson }}</script>
       </div>
     </section>
 
@@ -135,14 +130,14 @@
         <header class="hv-run-head hs-past"><h2>Your contracts</h2>{% if record.more %}<span class="ore-tag">+{{ record.more }} older</span>{% endif %}</header>
         {% if record.jobs %}
         <table class="ore-t sortable hs-jobs" data-sort-key="haul.site.jobs">
-          <thead><tr><th data-sort="text">Date</th><th data-sort="text">Job</th><th data-sort="text">Status</th><th class="num" data-sort="num">m³</th><th class="num" data-sort="num">Paid</th></tr></thead>
+          <thead><tr><th data-sort="text">Date</th><th data-sort="text">Job</th><th data-sort="text">Status</th><th class="num" data-sort="num">m³</th><th class="num" data-sort="num">Collateral</th></tr></thead>
           <tbody>
             {% for j in record.jobs %}
-            <tr><td data-v="{{ j.at.isoformat() if j.at else '' }}">{{ j.at.strftime('%Y-%m-%d') if j.at else '—' }}</td>
-              <td>{{ j.what }}</td>
-              <td><i class="hv-pill {{ 'hv-pill-ok' if j.done else '' }}">{{ j.status | replace('_', ' ') | upper }}</i></td>
+            <tr data-order="{{ j.ref }}"><td data-v="{{ j.at.isoformat() if j.at else '' }}">{{ j.at.strftime('%Y-%m-%d') if j.at else '—' }}</td>
+              <td><a class="hs-order-link" href="/order/{{ j.ref }}">{{ j.what }}</a></td>
+              <td><i class="hv-pill {{ 'hv-pill-ok' if j.done else ('hv-pill-cap' if j.cancelled else 'hs-pill-live') }}" data-stage>{{ j.stage | upper }}</i></td>
               <td class="num" data-v="{{ j.m3 or 0 }}">{{ '{:,.0f}'.format(j.m3 or 0) }}</td>
-              <td class="num" data-v="{{ j.paid or 0 }}">{{ (j.paid | isk) if j.paid else '—' }}</td></tr>
+              <td class="num" data-v="{{ j.collateral or 0 }}">{{ (j.collateral | isk) if j.collateral else '—' }}</td></tr>
             {% endfor %}
           </tbody>
         </table>
@@ -157,5 +152,6 @@
   <script src="/static/tips.js?v={{ ASSET_V }}"></script>
   <script src="/static/tables.js?v={{ ASSET_V }}"></script>
   <script src="/static/hauling-v2.js?v={{ ASSET_V }}"></script>
+  <script src="/static/haul-order.js?v={{ ASSET_V }}"></script>
 </body>
 </html>

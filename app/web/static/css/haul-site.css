@@ -52,9 +52,11 @@
 .ore-hud .hs-jobs td:first-child { white-space: nowrap; }
 
 /* ---- The sign-in page: the emblem on open space, no box ---- */
+/* Deep space: near black, with the faintest cold haze where the wormhole sits. */
 .ore-hud.hs-login { position: relative; overflow: hidden; background:
-    radial-gradient(90% 70% at 50% 30%, rgba(30, 41, 59, .35), transparent 60%),
-    linear-gradient(180deg, #05070a, #0b0c0e 60%, #08080a); }
+    radial-gradient(60% 45% at 58% 32%, rgba(30, 41, 59, .22), transparent 70%),
+    radial-gradient(120% 90% at 50% 120%, rgba(8, 12, 24, .9), transparent 70%),
+    linear-gradient(180deg, #020306, #04050a 55%, #020204); }
 .ore-hud .hs-sky { position: fixed; inset: 0; width: 100%; height: 100%; pointer-events: none; }
 .ore-hud .hs-gate { position: relative; z-index: 1; width: min(700px, 94vw); display: flex; flex-direction: column; align-items: center;
   gap: .8rem; text-align: center; padding: 1rem 0 2rem; animation: hs-rise .9s cubic-bezier(.2, .7, .2, 1) both; }
@@ -63,7 +65,8 @@
    is whole and in front of it; a shadow cut to the hull's own shape darkens the stern, so the
    ship reads as coming out of the dark throat and never as sitting behind the swirl. */
 .ore-hud .hs-emblem { position: relative; width: 100%; aspect-ratio: 2 / 1; }
-.ore-hud .hs-hole { position: absolute; inset: -18% -6%; width: 112%; height: 136%; }
+/* Taller than the emblem above and below, so the swirl's top and bottom are never cut off. */
+.ore-hud .hs-hole { position: absolute; left: -6%; top: -50%; width: 112%; height: 200%; pointer-events: none; }
 .ore-hud .hs-ship, .ore-hud .hs-shade { position: absolute; left: 8%; top: 27%; width: 66%; aspect-ratio: 880 / 364; height: auto; }
 .ore-hud .hs-shade { background: radial-gradient(circle at 90% 22%, #010204 0 8%, rgba(1, 2, 4, .85) 14%, transparent 27%);
   -webkit-mask: url(../haul-ship.webp) center / 100% 100% no-repeat; mask: url(../haul-ship.webp) center / 100% 100% no-repeat; }
@@ -82,3 +85,50 @@
 .ore-hud .hs-tag { margin-top: .7rem; font-family: "Rajdhani", sans-serif; text-transform: uppercase; letter-spacing: .16em; font-size: .9rem; color: var(--bone); }
 .ore-hud .hs-tag i { font-style: normal; color: var(--amber); margin: 0 .5em; }
 @media (prefers-reduced-motion: reduce) { .ore-hud .hs-gate, .ore-hud .hs-hazard { animation: none; } }
+
+/* ---- Order tracker: a strip over the foot of the map ---- */
+.ore-hud .hs-home { color: inherit; text-decoration: none; }
+.ore-hud .hs-order-link { color: var(--bone); text-decoration: none; border-bottom: 1px dotted rgba(245, 158, 11, .5); }
+.ore-hud tr[data-order] { cursor: pointer; }
+.ore-hud tr[data-order]:hover .hs-order-link, .ore-hud tr[data-order].is-open .hs-order-link { color: var(--amber); }
+.ore-hud tr[data-order].is-open td { background: rgba(56, 189, 248, .07); }
+.ore-hud .hs-pill-live { border-color: #38bdf8; color: #7dd3fc; }
+.ore-hud .hs-tracker { position: absolute; left: 12px; right: 12px; bottom: 12px; z-index: 6; padding: .55rem .9rem .6rem; cursor: default;
+  background: rgba(11, 13, 17, .78); backdrop-filter: blur(6px); -webkit-backdrop-filter: blur(6px);
+  border: 1px solid rgba(56, 189, 248, .35); border-radius: 2px; box-shadow: 0 10px 30px rgba(0, 0, 0, .5);
+  animation: hs-tr-in .45s cubic-bezier(.2, .8, .2, 1) both; }
+.ore-hud .hs-tracker[hidden] { display: none; }
+@keyframes hs-tr-in { from { opacity: 0; transform: translateY(14px); } }
+.ore-hud .hs-tr-head { display: flex; align-items: baseline; gap: .7rem; min-width: 0; }
+.ore-hud .hs-tr-head .ore-sub { flex: none; font-size: .68rem; }
+.ore-hud .hs-tr-title { font-family: "Rajdhani", sans-serif; font-size: 1rem; letter-spacing: .06em; color: var(--bone); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; flex: 0 0 auto; max-width: 45%; }
+.ore-hud .hs-tr-facts { margin-left: auto; display: flex; gap: .9rem; font-size: .74rem; white-space: nowrap; color: var(--steel); min-width: 0; overflow: hidden; }
+.ore-hud .hs-tr-facts i { font-style: normal; text-transform: uppercase; letter-spacing: .08em; font-size: .62rem; }
+.ore-hud .hs-tr-facts b { color: var(--bone); font-weight: 500; font-variant-numeric: tabular-nums; }
+.ore-hud.hv .hs-tracker .hs-tr-x { flex: none; background: none !important; border: 0 !important; color: var(--steel) !important; cursor: pointer; font-size: .85rem; padding: 0 .1rem; }
+.ore-hud.hv .hs-tracker .hs-tr-x:hover { color: var(--bone) !important; }
+/* The rail: steps left to right, one line under the nodes that fills up to where the order is. */
+.ore-hud .hs-tr-rail { position: relative; margin-top: .5rem; }
+.ore-hud .hs-tr-line { position: absolute; top: 7px; height: 2px; background: var(--line); left: calc(50% / var(--n, 3)); right: calc(50% / var(--n, 3)); }
+.ore-hud .hs-tr-line i { display: block; height: 100%; width: 0; background: linear-gradient(90deg, var(--green), #38bdf8);
+  box-shadow: 0 0 8px rgba(56, 189, 248, .6); transition: width 1.3s cubic-bezier(.3, .7, .2, 1); }
+.ore-hud .hs-tr-steps { position: relative; list-style: none; margin: 0; padding: 0; display: flex; }
+.ore-hud .hs-tr-steps li { flex: 1 1 0; min-width: 0; display: flex; flex-direction: column; align-items: center; gap: .12rem; color: var(--steel); text-align: center; }
+.ore-hud .hs-tr-steps .hs-node { position: relative; width: 16px; height: 16px; border-radius: 50%; border: 2px solid var(--line); background: var(--canvas); box-sizing: border-box; transition: border-color .4s ease, background .4s ease; }
+.ore-hud .hs-tr-steps b { font-family: "Rajdhani", sans-serif; text-transform: uppercase; letter-spacing: .1em; font-size: .78rem; font-weight: 600; white-space: nowrap; }
+.ore-hud .hs-tr-steps span { font-size: .68rem; min-height: .9em; font-variant-numeric: tabular-nums; }
+.ore-hud .hs-tr-steps li.is-done { color: var(--bone); }
+.ore-hud .hs-tr-steps li.is-done .hs-node { border-color: var(--green); background: var(--green); }
+.ore-hud .hs-tr-steps li.is-done .hs-node::after { content: "✓"; position: absolute; inset: 0; display: grid; place-items: center; font-size: 10px; line-height: 1; color: #04140d; font-weight: 700; }
+.ore-hud .hs-tr-steps li.is-now { color: #7dd3fc; }
+.ore-hud .hs-tr-steps li.is-now .hs-node { border-color: #38bdf8; background: #0b2233; animation: hs-ping 2.2s ease-out infinite; }
+.ore-hud .hs-tr-steps li.just .hs-node { animation: hs-arrive .9s cubic-bezier(.2, .8, .2, 1.4); }
+.ore-hud .hs-tr-steps li.just b { animation: hs-glow 1.6s ease-out; }
+.ore-hud .hs-tracker.is-cancelled { border-color: rgba(239, 68, 68, .4); }
+.ore-hud .hs-tracker.is-cancelled li:first-child { color: var(--red); }
+@keyframes hs-ping { 0% { box-shadow: 0 0 0 0 rgba(56, 189, 248, .6); } 80%, 100% { box-shadow: 0 0 0 9px rgba(56, 189, 248, 0); } }
+@keyframes hs-arrive { 0% { transform: scale(.3); } 60% { transform: scale(1.4); } 100% { transform: scale(1); } }
+@keyframes hs-glow { 0% { text-shadow: 0 0 14px rgba(56, 189, 248, .9); } 100% { text-shadow: none; } }
+@media (max-width: 900px) { .ore-hud .hs-tr-facts { display: none; } }
+@media (prefers-reduced-motion: reduce) { .ore-hud .hs-tracker, .ore-hud .hs-tr-steps li.is-now .hs-node, .ore-hud .hs-tr-steps li.just .hs-node, .ore-hud .hs-tr-steps li.just b { animation: none; }
+  .ore-hud .hs-tr-line i { transition: none; } }

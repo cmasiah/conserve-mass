@@ -282,11 +282,15 @@ def waiting_of(db: Session, who: HaulWebCustomer) -> list[dict]:
     return [{"corp_name": r["corp_name"]} for r in alt_links.pending(db) if r["character_id"] == who.character_id]
 
 
-def history(db: Session, who: HaulWebCustomer, limit: int = 60) -> dict:
-    """Their hauls: every contract this character issued, plus those of the alt corporations
-    approved for them, newest first, and the totals of the finished ones. Only what they
-    already know about their own contracts: no fuel, no profit."""
-    from app.services.customers import FINISHED
+def _ref(href: str) -> str:
+    """A job's public reference: c<contract id> for a courier, b<job id> for a bulk job."""
+    tail = href.rstrip("/").split("/")[-1]
+    return ("b" if "/bulk/" in href else "c") + tail
+
+
+def _all_rows(db: Session, who: HaulWebCustomer) -> list[dict]:
+    """Every courier and bulk job this customer may see: their own, plus those of the alt
+    corporations approved for them. Newest first, each once."""
     rows = records._jobs(db, [who.character_id])
     tally = None
     for m in alt_corps_of(db, who):
@@ -294,18 +298,115 @@ def history(db: Session, who: HaulWebCustomer, limit: int = 60) -> dict:
         via = (tally.get(("corp", m.entity_id)) or {}).get("via") or set()
         if via:
             rows += records._jobs(db, sorted(via), ("corp", m.entity_id))
-    seen, jobs = set(), []
+    seen, out = set(), []
     for r in sorted(rows, key=lambda r: r["at"], reverse=True):
-        if r["href"] in seen:
-            continue
-        seen.add(r["href"])
-        done = r["status"] in (FINISHED if r["kind"] == "courier" else ("delivered", "closed"))
-        jobs.append({"at": r["at"], "kind": r["kind"], "what": r["what"], "status": r["status"], "done": done,
+        if r["href"] not in seen:
+            seen.add(r["href"])
+            out.append(r)
+    return out
+
+
+def history(db: Session, who: HaulWebCustomer, limit: int = 60) -> dict:
+    """Their hauls, newest first, and the totals of the finished ones. Only what they already
+    know about their own contracts: no fuel, no profit."""
+    jobs = []
+    for r in _all_rows(db, who):
+        st = stage_of(r["kind"], r["status"], None)
+        jobs.append({"at": r["at"], "kind": r["kind"], "what": r["what"], "status": r["status"], "done": st["done"],
+                     "stage": st["label"], "cancelled": st["cancelled"], "ref": _ref(r["href"]),
                      "m3": r["m3"], "paid": r["paid"], "collateral": r["collateral"]})
     finished = [j for j in jobs if j["done"]]
     return {"jobs": jobs[:limit], "more": max(0, len(jobs) - limit),
-            "stats": {"hauls": len(finished), "open": sum(1 for j in jobs if not j["done"] and j["status"] not in ("failed", "rejected", "deleted", "cancelled")),
-                      "m3": sum(j["m3"] or 0.0 for j in finished), "paid": sum(j["paid"] or 0.0 for j in finished)}}
+            "stats": {"hauls": len(finished), "open": sum(1 for j in jobs if not j["done"] and not j["cancelled"]),
+                      "m3": sum(j["m3"] or 0.0 for j in finished), "paid": sum(j["paid"] or 0.0 for j in finished),
+                      "collateral": sum(j["collateral"] or 0.0 for j in finished)}}
+
+
+# ------------------------------------------------------------------ order tracking
+
+COURIER_STAGES = ("Pending", "Accepted", "Completed")
+BULK_STAGES = ("Pending", "Accepted", "In transit", "Delivered", "Contracted back")
+COURIER_GONE = ("failed", "rejected", "deleted", "expired", "cancelled", "reversed")
+
+
+def stage_of(kind: str, status: str, job=None) -> dict:
+    """Where an order stands: {"stages", "at" (index of the current one), "label", "done",
+    "cancelled"}. Couriers: EVE's outstanding / in progress / finished. Bulk: the job's own
+    status, and its return contract (`job`, when given) for the last step."""
+    from app.services.customers import FINISHED
+    status = status or ""
+    if kind == "courier":
+        stages = COURIER_STAGES
+        if status in COURIER_GONE:
+            return {"stages": stages, "at": 0, "label": "Cancelled", "done": False, "cancelled": True}
+        at = 2 if status in FINISHED else 1 if status == "in_progress" else 0
+    else:
+        stages = BULK_STAGES
+        back = None
+        if job is not None:
+            from app.services.hauls import RETURN_FAILED
+            back = [r for r in job.returns if (r.status or "") not in RETURN_FAILED]
+        if status == "closed" and job is not None and not back and not any(c.status in FINISHED for c in job.contracts):
+            return {"stages": stages, "at": 0, "label": "Cancelled", "done": False, "cancelled": True}
+        at = {"new": 0, "accepted": 1, "hauling": 2, "delivered": 3, "closed": 4}.get(status, 0)
+        if back:
+            at = 4
+        elif job is not None and status == "closed":
+            at = 3
+    return {"stages": stages, "at": at, "label": stages[at], "done": at == len(stages) - 1, "cancelled": False}
+
+
+def _system_of(loc) -> tuple[int | None, str]:
+    return (getattr(loc, "system_id", None), getattr(loc, "system_name", None) or "?")
+
+
+def order(db: Session, who: HaulWebCustomer, ref: str) -> dict | None:
+    """One order for its own page, or None when it isn't theirs (or doesn't exist). Only
+    what the customer put in the contract and where it stands; nothing of ours."""
+    from app.models import BulkJob, Contract
+    row = next((r for r in _all_rows(db, who) if _ref(r["href"]) == ref), None)
+    if row is None:
+        return None
+    if ref.startswith("c"):
+        c = db.get(Contract, int(ref[1:]))
+        if c is None:
+            return None
+        st = stage_of("courier", c.status, None)
+        (a_id, a), (b_id, b) = _system_of(c.start_location), _system_of(c.end_location)
+        times = [c.date_issued, c.date_accepted, c.date_completed]
+        return {"ref": ref, "kind": "courier", "title": f"{a} → {b}", **st,
+                "times": [x.isoformat() if x else None for x in times[:len(st["stages"])]],
+                "facts": [("Volume", f"{c.volume_m3 or 0:,.0f} m³"), ("Collateral", f"{c.collateral_isk or 0:,.0f} ISK"),
+                          ("Reward", f"{c.reward_isk or 0:,.0f} ISK")],
+                "legs": [(a_id, b_id)] if a_id and b_id else []}
+    j = db.get(BulkJob, int(ref[1:]))
+    if j is None:
+        return None
+    st = stage_of("bulk", j.status, j)
+    from app.services.customers import FINISHED
+    from app.services.hauls import RETURN_FAILED
+    picks = {}
+    for c in j.live:
+        sid, name = _system_of(c.start_location)
+        if sid:
+            picks[sid] = name
+    from app.models import MapSystem
+    dest = db.get(MapSystem, j.dest_system_id) if j.dest_system_id else None
+    accepted = min((c.date_completed for c in j.contracts if c.status in FINISHED and c.date_completed), default=None)
+    back = min((r.date_issued for r in j.returns if (r.status or "") not in RETURN_FAILED and r.date_issued), default=None)
+    times = [j.first_issued_at, accepted, None, j.delivered_at, back]
+    return {"ref": ref, "kind": "bulk", "title": " + ".join(picks.values()) + (f" → {dest.name}" if dest else ""), **st,
+            "times": [x.isoformat() if x else None for x in times],
+            "facts": [("Job", j.code or ""), ("Volume", f"{j.m3 or 0:,.0f} m³"), ("Contracts", str(len(j.live)))],
+            "legs": [(sid, j.dest_system_id) for sid in picks if j.dest_system_id]}
+
+
+def order_map(db: Session, legs: list[tuple[int, int]]) -> dict | None:
+    """The order's route on the map: one straight line per pickup, nothing of how it is flown."""
+    if not legs:
+        return None
+    steps = [{"kind": "jump", "from_id": a, "to_id": b, "ly": 0.0, "loaded": True} for a, b in legs]
+    return map_for(db, steps, pricing.load_settings(db), MAP_LINE)
 
 
 # ------------------------------------------------------------------ linking an alt corporation
