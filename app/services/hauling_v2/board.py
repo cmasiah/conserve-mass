@@ -218,6 +218,64 @@ def fleet_strip(pilots: list[fleet.Pilot], stand_in: bool, home: str, fuel_rows:
 
 # ------------------------------------------------------------------ the run for a selection
 
+def _shuttle_pair(by_hub: dict[int, dict[int, dict]]) -> tuple[int, int] | None:
+    """Two destinations each picking up only at the other: (A, B) where what is picked up at A
+    goes to B and what is picked up at B goes to A. None otherwise."""
+    for a, stops_a in by_hub.items():
+        for b, stops_b in by_hub.items():
+            if a < b and set(stops_a) == {b} and set(stops_b) == {a}:
+                return a, b
+    return None
+
+
+def _plan_shuttle(planner: Planner, ends: tuple[int, int], payload: tuple[dict, dict], hulls, return_home: bool):
+    """The two directions as one shuttle. The bigger direction is the job being flown anyway;
+    the other rides its return legs and carries only the fuel it adds: the shuttle's fuel less
+    what the bigger direction alone would burn (never below nothing). `separate_isk` is the
+    two flown one after the other, so the manifest shows what pairing saves."""
+    a, b = ends
+    to_b, to_a = payload                                      # picked up at A for B; picked up at B for A
+    out = Stop(a, sum(to_b.values()), tuple(to_b.items()))
+    back = Stop(b, sum(to_a.values()), tuple(to_a.items()))
+    big, small, big_hub, small_hub = (out, back, b, a) if out.m3 >= back.m3 else (back, out, a, b)
+    plan = planner.shuttle(a, out, b, back, hulls=hulls, return_home=return_home)
+    alone_big = planner.bulk([big], big_hub, hulls=hulls, return_home=True)
+    alone_small = planner.bulk([small], small_hub, hulls=hulls, return_home=True)
+    total, base = plan.isk, min(plan.isk, alone_big.isk)
+    plan.job_fuel = {}
+    for stop, fuel in ((big, base), (small, total - base)):
+        shares = stop.shares()
+        whole = sum(shares.values()) or 1.0
+        for ref, m3 in shares.items():
+            plan.job_fuel[ref] = plan.job_fuel.get(ref, 0.0) + fuel * m3 / whole
+    plan.separate_isk = alone_big.isk + alone_small.isk
+    return plan
+
+
+def tracking_link(db: Session, key: str) -> str | None:
+    """The customer's link to follow this job on the hauling site (it opens the site on the
+    order, after an EVE sign-in): a courier by its contract, anything in a bulk job by the job.
+    None when the site isn't set up or the card isn't a customer's haul."""
+    from app.config import get_settings
+    s = get_settings()
+    if not s.link_ready:
+        return None
+    kind, _, raw = key.partition(":")
+    if not raw.isdigit():
+        return None
+    if kind == "job":
+        return f"{s.link_root}/order/b{int(raw)}"
+    if kind == "contract":
+        c = db.get(Contract, int(raw))
+        if c is None:
+            return None
+        if c.job_id:
+            return f"{s.link_root}/order/b{c.job_id}"
+        if c.type == "courier":
+            return f"{s.link_root}/order/c{c.contract_id}"
+    return None
+
+
 def _new_run(pilots: list[fleet.Pilot], stand_in: bool, avoid=()) -> dict:
     return {"plans": [], "steps": [], "job_fuel": {}, "errors": [], "stand_in": stand_in, "pilots": pilots,
             "isk": 0.0, "ly": 0.0, "cyno_lights": 0, "loads": 0, "isotopes": {}, "fatigue": {},
@@ -492,11 +550,18 @@ def plan_selection(db: Session, job_ids: list[int], courier_ids: list[int], sim_
         except (PlanError, KeyError) as e:
             run["errors"].append(str(e))
     sections = [("bulk", hub_id, stops) for hub_id, stops in by_hub.items()]
+    pair = _shuttle_pair(by_hub)
+    if pair is not None:                                      # opposite ways between two systems: one shuttle
+        a, b = pair
+        sections = [("shuttle", (a, b), (by_hub[b][a], by_hub[a][b]))] + \
+                   [sec for sec in sections if sec[1] not in (a, b)]
     if couriers:
         sections.append(("couriers", None, couriers))
     for i, (kind, hub_id, payload) in enumerate(sections):
         try:
-            if kind == "bulk":
+            if kind == "shuttle":
+                plan = _plan_shuttle(planner, hub_id, payload, hulls, i == len(sections) - 1)
+            elif kind == "bulk":
                 stops = [Stop(sid, sum(jobs.values()), tuple(jobs.items())) for sid, jobs in payload.items()]
                 plan = planner.bulk(stops, hub_id, hulls=hulls, return_home=i == len(sections) - 1)
             else:

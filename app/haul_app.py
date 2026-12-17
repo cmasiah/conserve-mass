@@ -24,6 +24,7 @@ from app.web.templating import csrf_token, templates
 log = logging.getLogger(__name__)
 settings = get_settings()
 STATIC = Path(__file__).parent / "web" / "static"
+ORDER_PATH = __import__("re").compile(r"^/order/[cb][0-9]{1,19}$")   # the only place a sign-in returns to
 QUOTE_LIMIT = 10            # quotes per customer per discord_quotes.LIMIT_WINDOW: a page of the site is one
 
 app = FastAPI(title="Conserve Mass Hauling", docs_url=None, redoc_url=None, openapi_url=None)
@@ -83,6 +84,11 @@ class _Out(Exception):
 
 @app.exception_handler(_Out)
 async def _to_login(request: Request, _exc: _Out):
+    """Not signed in: to the sign-in page, remembering an order link they opened so the
+    sign-in brings them straight back to it."""
+    path = request.url.path
+    if ORDER_PATH.match(path):
+        request.session["next"] = path
     return RedirectResponse("/login", status_code=303)
 
 
@@ -169,9 +175,10 @@ async def callback(request: Request, code: str = "", state: str = ""):
         return say(msg, "/")
     with session_scope() as db:
         portal.remember(db, cid, name, corp, alliance)
+    nxt = request.session.get("next")
     request.session.clear()                    # a fresh session for the sign-in: nothing from before it carries over
     request.session["customer"] = {"id": cid, "name": name}
-    return RedirectResponse("/", status_code=303)
+    return RedirectResponse(nxt if isinstance(nxt, str) and ORDER_PATH.match(nxt) else "/", status_code=303)
 
 
 @app.post("/logout")

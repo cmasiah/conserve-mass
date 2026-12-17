@@ -166,7 +166,7 @@ def card_partial(request: Request, key: str = "", db: Session = Depends(get_db))
     card = board.card(db, key)
     if card is None:
         raise HTTPException(404, "No such card")
-    return render(request, "partials/hv2_card.html", card=card, pct=_pct,
+    return render(request, "partials/hv2_card.html", card=card, pct=_pct, track=board.tracking_link(db, key),
                   back=request.query_params.get("back") or "/hauling-v2")
 
 
@@ -708,6 +708,8 @@ async def group_save(request: Request, gid: int, db: Session = Depends(get_db)):
     require_csrf(request, str(form.get("csrf", "")))
     group = _group(db, gid)
     setup.save_group(db, group, form)
+    from app.services.hauling_v2 import hub
+    hub.sync_accounts(db, group)                 # its Discord accounts carry the same block and raise
     db.commit()
     if request.headers.get("x-autosave"):
         return JSONResponse({"ok": True})
@@ -738,12 +740,28 @@ def _group_link_write(request: Request, db: Session, gid: int, who: tuple[str, i
 
 @router.post("/setup/unlink")
 def group_unlink(request: Request, csrf: str = Form(""), kind: str = Form(""), entity_id: int = Form(...),
-                 db: Session = Depends(get_db)):
+                 gid: int = Form(0), db: Session = Depends(get_db)):
     require_csrf(request, csrf)
     if customers.unlink(db, kind, entity_id):
         db.commit()
         flash(request, "Detached")
+    if gid and db.get(HaulCustomerGroup, gid) is not None:      # back to that customer, if it's still there
+        return _setup(f"g{gid}")
     return _setup("customers")
+
+
+@router.post("/hub/assign")
+def hub_assign(request: Request, csrf: str = Form(""), kind: str = Form("character"), entity_id: int = Form(...),
+               name: str = Form(""), gid: int = Form(0), db: Session = Depends(get_db)):
+    """From the hub's Unassigned inbox: into an existing customer, or a new one (gid 0)."""
+    from app.services.hauling_v2 import hub
+    require_csrf(request, csrf)
+    if kind not in ("character", "corporation"):
+        raise HTTPException(400, "Unknown kind")
+    group = hub.assign(db, kind, entity_id, name.strip() or None, gid)
+    db.commit()
+    flash(request, f"{name or entity_id} → {group.display_name}")
+    return _setup(f"g{group.id}")
 
 
 @router.post("/setup/login")
@@ -906,7 +924,7 @@ async def discord_posts(request: Request, csrf: str = Form("")):
 
 @router.post("/setup/discord/unlink")
 async def discord_unlink(request: Request, csrf: str = Form(""), discord_user_id: int = Form(...),
-                   customer: int = Form(0), db: Session = Depends(get_db)):
+                   customer: int = Form(0), gid: int = Form(0), db: Session = Depends(get_db)):
     """Forget a Discord account's linked character; it can run /link again."""
     from app.services.hauling_v2 import linking
     require_csrf(request, csrf)
@@ -917,6 +935,8 @@ async def discord_unlink(request: Request, csrf: str = Form(""), discord_user_id
     flash(request, f"{name} unlinked from that Discord account" if name else "Nothing was linked")
     if customer:
         return RedirectResponse(f"/hauling-v2/ledger?customer={customer}#customers", status_code=303)
+    if gid and db.get(HaulCustomerGroup, gid) is not None:
+        return _setup(f"g{gid}")
     return _setup("discord")
 
 

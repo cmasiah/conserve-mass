@@ -19,3 +19,10 @@ html.ftips [data-tip]:hover::after { display: none !important; content: none !im
 .ftip .ftip-rows b { color: #e6e6e6; font: 500 12px "JetBrains Mono", ui-monospace, monospace; text-align: right; white-space: nowrap; }
 .ftip .ftip-rows i { color: #9ca3af; font-style: normal; font-size: 11px; text-align: right; white-space: nowrap; }
 .ftip .ftip-foot { margin-top: 6px; padding-top: 5px; border-top: 1px solid rgba(148, 163, 184, .2); color: #c4c7cc; }
+/* The older in-place labels: tips.js floats them as the card instead. */
+html.ftips .wb:hover .wb-tip, html.ftips .pi-ready:hover .wb-tip { display: none !important; }
+/* Every floated .tip-body card wears the same frame; a page's own card class (Cherry, fits) may
+   refine it, which is why this stays at two classes. */
+.tip-layer .tip-body { border-radius: 2px; background: #0d1015; border: 1px solid rgba(148, 163, 184, .28);
+  border-left: 2px solid var(--amber, #e8a33c); box-shadow: 0 10px 28px rgba(0, 0, 0, .55); font-family: system-ui, sans-serif; line-height: 1.35; }
+.tip-layer .tip-body .tip-head { color: var(--amber, #e8a33c); }

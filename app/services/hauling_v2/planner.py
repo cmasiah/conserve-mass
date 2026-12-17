@@ -44,6 +44,8 @@ BADGE_NO_TETHER = "NO TETHER"
 BADGE_ONLY_ROUTE = "ONLY ROUTE"
 BADGE_KICKOUT = "KICK-OUT"
 BADGE_GATES = "GATES"
+BADGE_LEAVE_ECON = "ECONOMIZERS STAY HOME"   # two-way shuttle: fly fully expanded, the hold gains their room
+BADGE_REFIT_ECON = "REFIT ECONOMIZERS"
 
 MAX_EXACT_ORDER = 7                       # couriers ordered by trying every order up to this many
 MIN_HOLD_SAVING = 1.0                     # minutes a hold must save before it is suggested
@@ -289,14 +291,19 @@ class Planner:
         return self._routes[key]
 
     def leg(self, pilot: Pilot, a: int, b: int, *, m3: float = 0.0, jobs: dict | None = None,
-            purpose: str = "haul") -> Leg | None:
-        """One hull from a to b with `m3` aboard; None when it is already there."""
+            purpose: str = "haul", bare: bool = False) -> Leg | None:
+        """One hull from a to b with `m3` aboard; None when it is already there. `bare`: the
+        hull flies fully expanded with its economizers left at home (a two-way shuttle), so
+        every leg burns at the expanded rate and the hold is the bare hold."""
         if a == b:
             return None
-        if m3 > 0 and pilot.load_class(m3) is None:
+        if bare:
+            if m3 > pilot.bare_hold + 1e-6:
+                raise PlanError(f"{m3:,.0f} m³ doesn't fit {pilot.name}'s {pilot.hull} ({pilot.bare_hold:,.0f} m³).")
+        elif m3 > 0 and pilot.load_class(m3) is None:
             raise PlanError(f"{m3:,.0f} m³ doesn't fit {pilot.name}'s {pilot.hull} ({pilot.hold:,.0f} m³).")
         r = self.route(pilot, a, b)
-        econ = pilot.economizers_for(m3)
+        econ = 0 if bare else pilot.economizers_for(m3)
         per_ly = pilot.per_ly(econ)
         hops = [Hop(h.to.system_id, h.to.name, h.ly, jump.fuel_for(h.ly, per_ly)) for h in r.legs]
         end = r.landing or r.dest
@@ -351,10 +358,11 @@ class Planner:
                     "gates_to": members[0].gates_to if last else None, "badges": badges})
         return steps
 
-    def _load_step(self, system_id: int, loads: dict[int, float], unload: bool = False) -> dict:
+    def _load_step(self, system_id: int, loads: dict[int, float], unload: bool = False, bare: bool = False) -> dict:
         by = {p.id: p for p in self.pilots}
-        fits = {by[pid].name: jump.LOW_SLOTS - by[pid].economizers_for(m3) for pid, m3 in loads.items()}
-        badge = BADGE_ECON if unload else (BADGE_ORE if any(fits.values()) else None)
+        fits = {by[pid].name: (jump.LOW_SLOTS if bare else jump.LOW_SLOTS - by[pid].economizers_for(m3))
+                for pid, m3 in loads.items()}
+        badge = None if bare else BADGE_ECON if unload else (BADGE_ORE if any(fits.values()) else None)
         return {"kind": "unload" if unload else "load", "system_id": system_id, "system": self.name(system_id),
                 "m3": {by[pid].name: m3 for pid, m3 in loads.items()},
                 "expanders": {} if unload else {n: k for n, k in fits.items() if k},
@@ -639,6 +647,112 @@ class Planner:
             plan.legs += home
             plan.steps += self._jump_steps(home)
             self._share(plan, home, all_jobs)
+        return self._finish(plan)
+
+
+    # -- two-way shuttle
+
+    def shuttle(self, a_id: int, out: Stop, b_id: int, back: Stop, *, hulls: int | str = "auto",
+                return_home: bool = True) -> Plan:
+        """Two bulk loads running opposite ways between the same two systems (out: picked up at
+        A for B; back: picked up at B for A), flown as one shuttle: every round trip carries a
+        load out and, while there is one, a load back. Two fits are tried and the cheaper
+        kept (fewer cyno lights first, then fuel):
+
+        * economizers carried, as on any bulk job (refit to expanders when loaded, back to
+          economizers for an empty leg), the hold less the room they take;
+        * economizers left at home, every leg fully expanded: a bigger hold, so maybe fewer
+          trips, but an empty leg burns at the expanded rate. Only when the crew starts at
+          home, home is one of the two systems and the run ends there.
+        """
+        if out.m3 <= 1e-6 or back.m3 <= 1e-6:
+            raise PlanError("A shuttle needs a load each way.")
+        limit = len(self.pilots) if hulls == "auto" else max(1, min(int(hulls), len(self.pilots)))
+        crew = self._crew([Stop(out.system_id, max(out.m3, back.m3))], limit)   # sized for the bigger direction
+        self.fleet = min(crew, key=lambda p: p.range_ly)
+        self.cynos = {self.home_id, a_id, b_id} | {self.where(p) for p in crew}
+        try:
+            options = [self._shuttle(a_id, out, b_id, back, crew, return_home, bare=False)]
+            at_home = all(self.where(p) == self.home_id for p in crew)
+            if return_home and at_home and self.home_id in (a_id, b_id):
+                options.append(self._shuttle(a_id, out, b_id, back, crew, return_home, bare=True))
+            return min(options, key=lambda pl: (pl.cyno_lights, round(pl.isk, 2)))
+        finally:
+            self.fleet, self.cynos = None, None
+
+    def _shuttle(self, a_id: int, out: Stop, b_id: int, back: Stop, crew: list[Pilot],
+                 return_home: bool, *, bare: bool) -> Plan:
+        by = {p.id: p for p in crew}
+        at = {p.id: self.where(p) for p in crew}
+        cap = {p.id: (p.bare_hold if bare else p.hold) for p in crew}
+        left = {"out": out.m3, "back": back.m3}
+        shares = {"out": out.shares(), "back": back.shares()}
+        plan, first = Plan("bulk"), True
+        plan.notes.append("Two-way shuttle: " + ("economizers left at home, fully expanded both ways"
+                                                 if bare else "economizers carried"))
+
+        def take(side: str) -> dict[int, float]:
+            """This trip's loads for one direction, hull by hull, as full as they go."""
+            loads, rest = {}, left[side]
+            for p in crew:
+                m3 = min(cap[p.id], rest)
+                if m3 > 1e-6:
+                    loads[p.id] = m3
+                    rest -= m3
+            return loads
+
+        def fly(frm: int, to: int, loads: dict[int, float], side: str, purpose: str, crew_now: list[Pilot]) -> None:
+            nonlocal first
+            carried = sum(loads.values())
+            jobs = {ref: m3 * carried / (out.m3 if side == "out" else back.m3) for ref, m3 in shares[side].items()}
+            legs = []
+            for p in crew_now:
+                if at[p.id] != frm:                     # get to the pickup first
+                    approach = self.leg(p, at[p.id], frm, purpose="approach", bare=bare)
+                    if approach is not None:
+                        plan.legs.append(approach)
+                        plan.steps += self._jump_steps([approach], first)
+                        first = False
+                    at[p.id] = frm
+            if loads:
+                step = self._load_step(frm, loads, bare=bare)
+                if bare and first:
+                    step["badges"].append(BADGE_LEAVE_ECON)
+                plan.steps.append(step)
+            for p in crew_now:
+                m3 = loads.get(p.id, 0.0)
+                leg = self.leg(p, frm, to, m3=m3, purpose=purpose if m3 else "approach", bare=bare,
+                               jobs={ref: v * m3 / carried for ref, v in jobs.items()} if m3 else None)
+                if leg is not None:
+                    legs.append(leg)
+                at[p.id] = to
+            plan.legs += legs
+            plan.steps += self._jump_steps(legs, first and not loads)
+            first = False
+            if loads:
+                plan.steps.append(self._load_step(to, loads, unload=True, bare=bare))
+                plan.loads += len(loads)
+                left[side] -= carried
+
+        while left["out"] > 1e-6 or left["back"] > 1e-6:
+            # Out: the hulls with a load, and any more the next return needs to fetch.
+            o = take("out") if left["out"] > 1e-6 else {}
+            need = set(o) | set(take("back") if left["back"] > 1e-6 else {})
+            fly(a_id, b_id, o, "out", "haul", [p for p in crew if p.id in need])
+            if left["out"] <= 1e-6 and left["back"] <= 1e-6:
+                break
+            # Back: every hull over there comes back together (one cyno), loaded or not.
+            bk = take("back") if left["back"] > 1e-6 else {}
+            fly(b_id, a_id, bk, "back", "haul", [p for p in crew if at[p.id] == b_id])
+        if return_home:
+            home = [leg for leg in (self.leg(p, at[p.id], self.home_id, purpose="home", bare=bare) for p in crew)
+                    if leg is not None]
+            plan.legs += home
+            plan.steps += self._jump_steps(home)
+        if bare:
+            last = next((st for st in reversed(plan.steps) if st["kind"] in ("unload", "load")), None)
+            if last is not None:
+                last["badges"].append(BADGE_REFIT_ECON)
         return self._finish(plan)
 
 

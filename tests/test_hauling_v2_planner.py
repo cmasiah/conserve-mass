@@ -507,3 +507,68 @@ def test_the_last_trip_is_split_the_way_that_burns_least(db):
     uneven = p._cheapest_split(430_000, [a, b])
     assert sorted(a.economizers_for(v) for v in uneven.values()) == [1, 3] and round(sum(uneven.values())) == 430_000
     assert cost(uneven.values()) < cost([215_000, 215_000])
+
+
+# ------------------------------------------------------------------ two-way shuttle
+
+def _pair():
+    out = pl.Stop(1, 3_873_000, (("job:1", 3_873_000),))          # picked up at AC2E-3 (home) for C-N4OD
+    back = pl.Stop(4, 1_346_671, (("job:2", 1_346_671),))         # picked up at C-N4OD for AC2E-3
+    return out, back
+
+
+def test_jobs_running_opposite_ways_fly_as_one_shuttle_with_loaded_returns(db):
+    a, b, c = _pilot("A", 1), _pilot("B", 2, saving=0.07), _pilot("C", 3)
+    p = _planner(db, [a, b, c])
+    out, back = _pair()
+    shuttle = p.shuttle(1, out, 4, back)
+    alone_out, alone_back = p.bulk([out], 4), p.bulk([back], 1)
+    assert shuttle.isk < alone_out.isk + alone_back.isk - 30 * M          # the returns carry the second job
+    assert shuttle.isk - alone_out.isk < 10 * M                           # ...for little more than the first alone
+    assert shuttle.cyno_lights <= alone_out.cyno_lights                   # and no more cynos than the first alone
+    hauled = {"out": 0.0, "back": 0.0}
+    for leg in shuttle.legs:
+        if leg.m3:
+            hauled["out" if (leg.frm, leg.to) == ("AC2E-3", "C-N4OD") else "back"] += leg.m3
+    assert hauled == {"out": pytest.approx(3_873_000), "back": pytest.approx(1_346_671)}
+    assert shuttle.legs[-1].to == "AC2E-3"                                # ends at home
+
+
+def test_left_at_home_the_economizers_free_room_for_fewer_trips(db):
+    p = _planner(db)
+    out, back = _pair()
+    plan = p.shuttle(1, out, 4, back, hulls=1)
+    p.fleet, p.cynos = p.pilots[0], {1, 4}
+    carried = p._shuttle(1, out, 4, back, p.pilots, True, bare=False)
+    p.fleet, p.cynos = None, None
+    bare_hold = p.pilots[0].bare_hold
+    assert bare_hold == pytest.approx(p.pilots[0].hold + 10_500)          # the three economizers' room
+    assert "left at home" in plan.notes[0] and plan.loads < carried.loads  # 11 trips out instead of 12
+    assert max(leg.m3 for leg in plan.legs) == pytest.approx(bare_hold)
+    assert all(leg.economizers == 0 for leg in plan.legs)                 # fully expanded throughout
+    loads = [st for st in plan.steps if st["kind"] in ("load", "unload")]
+    assert pl.BADGE_LEAVE_ECON in loads[0]["badges"] and pl.BADGE_REFIT_ECON in loads[-1]["badges"]
+    # kept because it flies a round trip fewer (fewer cynos, less time), as every plan prefers,
+    # for about the same fuel: the empty legs burn at the expanded rate
+    assert plan.cyno_lights < carried.cyno_lights and abs(plan.isk - carried.isk) < 2 * M
+
+
+def test_economizers_stay_aboard_when_the_crew_is_not_home(db):
+    p = _planner(db, [_pilot("A", 1, at=2)])                              # starts in A, not home
+    out, back = _pair()
+    plan = p.shuttle(1, out, 4, back)
+    assert "carried" in plan.notes[0] and all(leg.m3 <= p.pilots[0].hold + 1e-6 for leg in plan.legs)
+
+
+def test_a_plan_of_two_opposite_jobs_books_the_return_only_what_it_adds(db):
+    from app.services.hauling_v2 import board
+    p = _planner(db, [_pilot("A", 1), _pilot("B", 2, saving=0.07), _pilot("C", 3)])
+    by_hub = {4: {1: {"job:1": 3_873_000}}, 1: {4: {"job:2": 1_346_671}}}
+    assert board._shuttle_pair(by_hub) == (1, 4)
+    assert board._shuttle_pair({4: {1: {"j": 1}, 5: {"k": 1}}, 1: {4: {"m": 1}}}) is None   # a third pickup: not a pair
+    plan = board._plan_shuttle(p, (1, 4), (by_hub[4][1], by_hub[1][4]), "auto", True)
+    alone = p.bulk([pl.Stop(1, 3_873_000, (("job:1", 3_873_000),))], 4)
+    assert plan.job_fuel["job:1"] == pytest.approx(min(plan.isk, alone.isk))
+    assert plan.job_fuel["job:2"] == pytest.approx(plan.isk - plan.job_fuel["job:1"])
+    assert plan.job_fuel["job:2"] < 10 * M and sum(plan.job_fuel.values()) == pytest.approx(plan.isk)
+    assert plan.saving > 30 * M                                           # what pairing saves, for the manifest

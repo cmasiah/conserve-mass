@@ -323,15 +323,16 @@ def _ref(href: str) -> str:
 
 
 def _all_rows(db: Session, who: HaulWebCustomer) -> list[dict]:
-    """Every courier and bulk job this customer may see: their own, plus those of the alt
-    corporations approved for them. Newest first, each once."""
-    rows = records._jobs(db, [who.character_id])
-    tally = None
-    for m in alt_corps_of(db, who):
-        tally = tally if tally is not None else records._tally(db)
-        via = (tally.get(("corp", m.entity_id)) or {}).get("via") or set()
-        if via:
-            rows += records._jobs(db, sorted(via), ("corp", m.entity_id))
+    """Every courier and bulk job this customer may see, newest first, each once: their own;
+    those of any character the owner put in their customer group (an alt); and everything sent
+    from an alt corporation in that group, on its behalf or personally by a character in it."""
+    group = alt_links.own_group(db, who.character_id)
+    members = group.members if group is not None else []
+    chars = {who.character_id} | {m.entity_id for m in members if m.kind == "character"}
+    rows = records._jobs(db, sorted(chars))
+    for m in members:
+        if m.kind == "corporation":
+            rows += records._jobs(db, [], corp_id=m.entity_id)
     seen, out = set(), []
     for r in sorted(rows, key=lambda r: r["at"], reverse=True):
         if r["href"] not in seen:

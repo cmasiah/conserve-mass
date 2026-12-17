@@ -1,7 +1,88 @@
+{#- The customer hub: one record per person. A sortable list on the left, everything about the
+    picked customer on the right (loaded from /discord/customers/<id>), the Unassigned inbox and
+    one search box for every name they go by. -#}
 {% extends "discord_base.html" %}
-{% block dc_sub %}Customers · rates, Discord accounts, blocks{% endblock %}
+{% from "partials/tipcard.html" import tc %}
+{% block dc_sub %}Customers · rates, accounts, alts{% endblock %}
 {% block dc_body %}
-{% include "partials/dc_customers.html" %}
-{% include "partials/dc_accounts.html" %}
+<datalist id="hv-names">{% for n in names %}<option value="{{ n }}">{% endfor %}</datalist>
+<section class="ore-panel hub" id="customers">
+  <div class="hub-bar">
+    <label class="hub-search"><input type="search" id="hub-q" placeholder="Search character, corp or Discord name" autocomplete="off" aria-label="Search customers"></label>
+    <button type="button" class="hv-pill hv-pill-btn {{ 'hub-due' if hub.inbox.count }}" data-more="hub-inbox" aria-expanded="false"
+      {{ tc('Unassigned', [['Alt corp requests', hub.inbox.alts | length], ['Site sign-ins', hub.inbox.site | length], ['Discord logins', hub.inbox.discord | length], ['Contract senders', hub.inbox.senders | length, 'last ' ~ inbox_days ~ ' days']]) }}>UNASSIGNED {{ hub.inbox.count }}</button>
+    <form class="hub-add" method="post" action="/hauling-v2/setup/group">
+      <input type="hidden" name="csrf" value="{{ csrf }}">
+      <input name="name" list="hv-names" autocomplete="off" required placeholder="New customer: exact EVE name" aria-label="Add a customer by exact character or corp name">
+      <button type="submit" class="ore-preset small">Add</button>
+    </form>
+    <button type="button" class="hv-pill hv-pill-btn" data-more="hub-access" aria-expanded="false">ACCESS</button>
+  </div>
+
+  {#- Login, the site's map and who signed in: the switches the old Discord accounts panel held. -#}
+  <div class="hub-drawer" id="hub-access" hidden>
+    <div class="hv-row">{% if link_ready %}<form method="post" action="/hauling-v2/setup/login" class="inline"><input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="on" value="{{ 1 if login_paused else 0 }}">
+      <button type="submit" class="hv-pill hv-pill-btn {{ '' if login_paused else 'hv-pill-ok' }}" data-tip="{{ 'Turn login back on' if login_paused else 'Turn login off: no new people through /login' }}">{{ 'LOGIN OFF' if login_paused else 'LOGIN ON' }}</button></form>
+      {% else %}<i class="hv-pill">LOGIN NOT SET UP</i>{% endif %}<a class="ore-chip" href="/hauling-v2/link-preview">Preview login page</a>
+      <a class="ore-chip" href="/discord?sel=text:unlinked">Bot replies</a></div>
+    <form class="hv-row" id="site" method="post" action="/hauling-v2/setup/site-map"><input type="hidden" name="csrf" value="{{ csrf }}">
+      <i class="hv-pill {{ 'hv-pill-ok' if lists.site.ready else '' }}">{{ 'HAULING SITE ON' if lists.site.ready else 'HAULING SITE NOT SET UP' }}</i>
+      <button type="button" class="ore-chip" data-more="site-people" aria-expanded="false">{{ lists.site.customers }} signed in</button>
+      <div class="hv-seg" role="group" aria-label="Flight shown on the site's map">
+        {% for key, label in lists.site.choices %}<button type="submit" name="detail" value="{{ key }}" aria-pressed="{{ 'true' if lists.site.detail == key else 'false' }}" data-tip="{{ {'full': 'Customers see every jump, the empty leg from home included. Never pilots.', 'loaded': 'Customers see only the loaded jumps. No home marker, tether or jammers you marked.', 'line': 'Customers see one straight line from pickup to drop-off. No midpoints.'}[key] }}">{{ label }}</button>{% endfor %}
+      </div></form>
+    <div class="hv-cmore" id="site-people" hidden>
+      {% if lists.site.people %}
+      <table class="ore-t sortable" data-sort-key="hv2.site.people">
+        <thead><tr><th data-sort="text">Character</th><th data-sort="text">Customer</th><th data-sort="text">Raise</th>
+          <th data-sort="text">First seen</th><th data-sort="text">Last seen</th></tr></thead>
+        <tbody>
+          {% for p in lists.site.people %}
+          <tr><td><img class="hv-av" src="https://images.evetech.net/characters/{{ p.id }}/portrait?size=32" alt="" width="20" height="20" referrerpolicy="no-referrer"> {{ p.name }}</td>
+            <td>{% if p.customer %}<a href="#g{{ p.group_id }}">{{ p.customer }}</a>{% else %}<span class="dim">—</span>{% endif %}{% if p.blocked %} <i class="hv-pill hv-pill-cap">NO QUOTES</i>{% endif %}</td>
+            <td data-v="{{ p.raise }}">{% if p.raise %}<i class="hv-pill hv-pill-cap">+{{ p.raise }}%</i>{% else %}<span class="dim">—</span>{% endif %}</td>
+            <td data-v="{{ p.first.isoformat() if p.first else '' }}">{{ p.first.strftime('%Y-%m-%d %H:%M') if p.first else '' }}</td>
+            <td data-v="{{ p.last.isoformat() if p.last else '' }}">{{ p.last.strftime('%Y-%m-%d %H:%M') if p.last else '' }}</td></tr>
+          {% endfor %}
+        </tbody>
+      </table>
+      {% else %}<span class="ore-empty">Nobody yet</span>{% endif %}
+    </div>
+  </div>
+
+  {% include "partials/dc_hub_inbox.html" %}
+
+  <div class="hub-split">
+    <div class="hub-list" id="accounts">
+      {% if hub.rows %}
+      <table class="ore-t sortable hub-t" data-sort-key="hv2.hub">
+        <thead><tr><th data-sort="text">Customer</th><th data-sort="text">Tier</th><th data-sort="num">Disc.</th><th data-sort="text">Flags</th>
+          <th data-sort="num">Hauls</th><th data-sort="text">Last</th></tr></thead>
+        <tbody>
+          {% for r in hub.rows %}{% set g = r.g %}
+          <tr class="hub-row" id="g{{ g.id }}" data-gid="{{ g.id }}" data-search="{{ r.search }}" tabindex="0">
+            <td data-v="{{ g.display_name | lower }}"><b>{{ g.display_name }}</b><span class="hub-who">{{ g.members | length }} linked{% if r.accounts %} · {{ r.accounts }} Discord{% endif %}</span></td>
+            <td data-v="{{ r.auto }}"><i class="hub-tier hub-t-{{ r.auto }}{{ ' hub-auto' if not r.tier }}" {{ tc(hub_labels[r.auto], [['Set', hub_labels[r.tier] if r.tier else 'Auto']]) }}>{{ hub_labels[r.auto] }}</i></td>
+            <td class="num" data-v="{{ g.discount or 0 }}">{{ '{:g}%'.format(g.discount * 100) if g.discount else '—' }}</td>
+            <td data-v="{{ 'b' if g.quotes_blocked else ('r' if r.raise else ('t' if g.trusted else 'z')) }}">
+              {%- if g.quotes_blocked %}<i class="hv-pill hv-pill-cap">NO QUOTES</i>{% endif %}
+              {%- if r.raise %}<i class="hv-pill hv-pill-cap">+{{ r.raise }}%</i>{% endif %}
+              {%- if g.trusted %}<i class="hv-pill hv-pill-ok">TRUSTED</i>{% endif %}
+              {%- if not (g.quotes_blocked or r.raise or g.trusted) %}<span class="dim">—</span>{% endif %}</td>
+            <td class="num" data-v="{{ r.hauls }}" {{ tc(g.display_name, [['Hauls', r.hauls], ['Open', r.open], ['Volume', r.m3 | m3], ['Paid', r.paid | isk]]) }}>{{ r.hauls or '—' }}</td>
+            <td data-v="{{ r.last.isoformat() if r.last else '' }}" {% if r.last %}data-tip="{{ r.last | dt }}"{% endif %}>{{ r.last | delta if r.last else '—' }}</td>
+          </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+      <span class="ore-empty" id="hub-none" hidden>No match</span>
+      {% else %}<span class="ore-empty">No customers yet</span>{% endif %}
+    </div>
+    <div class="hub-detail" id="hub-detail" aria-live="polite">
+      {% if pick %}{% include "partials/dc_hub_detail.html" %}{% else %}<span class="ore-empty">Pick a customer</span>{% endif %}
+    </div>
+  </div>
+</section>
 <script src="/static/tables.js?v={{ ASSET_V }}"></script>
+<script src="/static/hub.js?v={{ ASSET_V }}"></script>
 {% endblock %}

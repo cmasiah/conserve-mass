@@ -212,7 +212,8 @@ def test_the_owner_chooses_how_much_of_the_flight_the_map_shows(site, monkeypatc
 
 def test_the_site_switch_is_on_the_accounts_panel():
     from pathlib import Path
-    html = (Path(__file__).resolve().parents[1] / "app/web/templates/partials/dc_accounts.html").read_text()
+    html = (Path(__file__).resolve().parents[1] / "app/web/templates/discord_customers.html").read_text()
+    html += (Path(__file__).resolve().parents[1] / "app/web/templates/partials/dc_hub_inbox.html").read_text()
     assert "/hauling-v2/setup/site-map" in html and "lists.site.choices" in html and "PROVEN" in html
 
 
@@ -492,3 +493,52 @@ def test_the_owner_sees_who_signed_in_on_the_site_and_what_they_are_priced_as(si
     people = {p["name"]: p for p in setup.lists(db)["site"]["people"]}
     assert people["Kaz Alt"]["customer"] == "Kaz Alt" and people["Kaz Alt"]["raise"] == "30-80"
     assert people["Plain Pilot"]["customer"] == "" and people["Plain Pilot"]["raise"] == ""
+
+
+def test_a_tracking_link_opened_before_signing_in_lands_on_the_order_after(site, monkeypatch):
+    """Someone who has never been on the site opens their tracking link: EVE sign-in registers
+    them and brings them back to that order, not the front page. Only an order path is ever
+    returned to."""
+    c, db = site
+    from app.models import HaulWebCustomer
+    _contract(db, 30, issuer=9001, frm=102, to=104, volume=60_000, status="outstanding")
+    db.commit()
+    assert db.get(HaulWebCustomer, 9001) is None
+    assert c.get("/order/c30", follow_redirects=False).headers["location"] == "/login"
+    assert _sign_in(c, monkeypatch).headers["location"] == "/order/c30"          # registered, and back to the order
+    assert db.get(HaulWebCustomer, 9001) is not None
+    page = c.get("/order/c30")
+    assert page.status_code == 200 and json.loads(re.search(r'id="hs-order-data">(.*?)</script>', page.text, re.S).group(1))["ref"] == "c30"
+    # a plain sign-in, or anything but an order path, goes to the front page
+    c.post("/logout", data={"csrf": re.search(r'name="csrf" value="([^"]+)"', c.get("/").text).group(1)})
+    assert _sign_in(c, monkeypatch).headers["location"] == "/"
+    c.post("/logout", data={"csrf": re.search(r'name="csrf" value="([^"]+)"', c.get("/").text).group(1)})
+    c.get("/order/../hauling-v2", follow_redirects=False)
+    assert _sign_in(c, monkeypatch).headers["location"] == "/"
+
+
+def test_a_main_sees_contracts_from_an_alt_the_owner_linked_before_they_ever_signed_in(site, monkeypatch):
+    """The owner pre-links a customer: their main, plus the alt corp (or alt character) they
+    contract from. The alt's contracts, sent personally from inside that corp, show for the
+    main on first sign-in, and the tracking link opens. Unlinked, they don't."""
+    c, db = site
+    alt = _contract(db, 40, issuer=9050, name="Alt Hauler", corp=7777, frm=102, to=104, volume=90_000,
+                    status="outstanding")                                     # personal, from inside the alt corp
+    _contract(db, 41, issuer=9051, name="Other Alt", corp=7778, frm=103, to=104, status="outstanding")
+    db.commit()
+    assert json.loads(alt.raw_json)["for_corporation"] is False
+    _sign_in(c, monkeypatch, cid=9001, name="Main")
+    assert 'data-order="c40"' not in c.get("/").text and c.get("/order/c40").status_code == 404
+    group = customers.create_group(db)                                         # the owner links them up
+    customers.link(db, group, "character", 9001, "Main", head=True)
+    customers.link(db, group, "corporation", 7777, "Alt Corp")
+    db.commit()
+    home = c.get("/").text
+    assert 'data-order="c40"' in home and 'data-order="c41"' not in home and "ALT · Alt Corp" in home
+    assert c.get("/order/c40").status_code == 200
+    # or the alt character itself instead of its corp
+    customers.unlink(db, "corporation", 7777)
+    customers.link(db, group, "character", 9051, "Other Alt")
+    db.commit()
+    home = c.get("/").text
+    assert 'data-order="c41"' in home and 'data-order="c40"' not in home

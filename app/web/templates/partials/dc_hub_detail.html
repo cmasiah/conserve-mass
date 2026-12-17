@@ -1,0 +1,79 @@
+{#- One customer in the hub: who they are everywhere, their settings (saved as you change
+    them, all on this one record) and their history. `pick` is hub.detail(). -#}
+{% from "partials/tipcard.html" import tc %}
+{% macro check(name, label, on) %}<label class="hv-check"><input type="checkbox" name="{{ name }}" value="1"{{ ' checked' if on }}><span>{{ label }}</span></label>{% endmacro %}
+{% set g = pick.g %}{% set f = pick.figures %}
+<div class="hub-card" data-gid="{{ g.id }}">
+  <div class="hub-head">
+    <h2>{{ g.display_name }}</h2>
+    <i class="hub-tier hub-t-{{ g.tier or pick.auto }}{{ ' hub-auto' if not g.tier }}">{{ hub_labels[g.tier or pick.auto] }}</i>
+    {% if g.quotes_blocked %}<i class="hv-pill hv-pill-cap">NO QUOTES</i>{% endif %}{% if pick.raise %}<i class="hv-pill hv-pill-cap">+{{ pick.raise }}%</i>{% endif %}
+  </div>
+  <div class="hub-kpis">
+    <span class="hub-kpi" {{ tc(g.display_name, [['Finished', f.done], ['Open', f.open], ['First', f.first | dt if f.first else '—'], ['Last', f.last | dt if f.last else '—']]) }}><i>Hauls</i><b>{{ f.hauls }}</b></span>
+    <span class="hub-kpi"><i>Volume</i><b>{{ f.m3 | m3 if f.m3 else '—' }}</b></span>
+    <span class="hub-kpi" {{ tc(g.display_name, [['Rewards', f.paid | isk], ['Profit', f.profit | isk if f.profit else '—', 'after fuel']]) }}><i>Paid</i><b>{{ f.paid | isk if f.paid else '—' }}</b></span>
+    <span class="hub-kpi"><i>Last</i><b>{{ f.last | delta if f.last else '—' }}</b></span>
+  </div>
+
+  <div class="hub-sec">Linked</div>
+  <div class="hub-ids">
+    {% for m in g.members %}
+    <span class="hub-id {{ 'hub-id-corp' if m.kind == 'corporation' else '' }}" {{ tc(m.name or m.entity_id, [['Kind', 'Corporation' if m.kind == 'corporation' else 'Character'], ['EVE ID', m.entity_id], ['Shown as', 'Yes' if m.is_head else '']]) }}>
+      {% if m.kind == 'corporation' %}<img src="https://images.evetech.net/corporations/{{ m.entity_id }}/logo?size=32" alt="" width="18" height="18" referrerpolicy="no-referrer">
+      {% else %}<img src="https://images.evetech.net/characters/{{ m.entity_id }}/portrait?size=32" alt="" width="18" height="18" referrerpolicy="no-referrer">{% endif %}
+      {{ m.name or m.entity_id }}<i>{{ 'CORP' if m.kind == 'corporation' else 'CHAR' }}</i>
+      <form method="post" action="/hauling-v2/setup/unlink" class="inline"><input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="kind" value="{{ m.kind }}"><input type="hidden" name="entity_id" value="{{ m.entity_id }}"><input type="hidden" name="gid" value="{{ g.id }}">
+        <button type="submit" class="hub-x" aria-label="Detach {{ m.name or m.entity_id }}">✕</button></form></span>
+    {% endfor %}
+    {% for u in pick.accounts %}
+    <span class="hub-id hub-id-dc" {{ tc(u.discord_name or u.discord_user_id, [['Discord ID', u.discord_user_id], ['As', u.character_name], ['Logged in', u.linked_at | dt if u.linked_at else '—'], ['Delivery DMs', 'On' if u.delivery_alerts else 'Off']]) }}>
+      {{ u.discord_name or u.discord_user_id }}<i>DISCORD</i>
+      <form method="post" action="/hauling-v2/setup/discord/unlink" class="inline"><input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="discord_user_id" value="{{ u.discord_user_id }}"><input type="hidden" name="gid" value="{{ g.id }}">
+        <button type="submit" class="hub-x" aria-label="Log out {{ u.discord_name or u.discord_user_id }}">✕</button></form></span>
+    {% endfor %}
+    {% for w in pick.site %}
+    <span class="hub-id hub-id-site" {{ tc(w.character_name, [['First seen', w.first_seen | dt], ['Last seen', w.last_seen | dt]]) }}>{{ w.character_name }}<i>SITE</i></span>
+    {% endfor %}
+  </div>
+  <form class="hv-row hub-link" method="post" action="/hauling-v2/setup/group/{{ g.id }}/link">
+    <input type="hidden" name="csrf" value="{{ csrf }}">
+    <input name="link_name" list="hv-names" autocomplete="off" required placeholder="Add alt character or alt corp" aria-label="Add a character or corp to {{ g.display_name }}">
+    <button type="submit" class="ore-preset small">Link</button>
+  </form>
+
+  <div class="hub-sec">Settings</div>
+  {% set TIER_TIP = {'': 'Decided for you: now ' ~ hub_labels[pick.auto], 'initiative': 'The formula: competitor less the undercut, never under fuel plus minimum profit', 'cherry': 'Fixed hub prices between home and each hub, either way; other legs use the formula', 'outside': 'The formula at outside rates'} %}
+  <form class="hub-set" method="post" action="/hauling-v2/setup/group/{{ g.id }}" data-autosave>
+    <input type="hidden" name="csrf" value="{{ csrf }}">
+    <span class="hub-k">Price as</span>
+    <div class="hv-seg" role="radiogroup" aria-label="Price {{ g.display_name }} as">
+      {% for key, label in tiers %}<label class="hv-seg-b{{ ' on' if (g.tier or '') == key }}" data-tip="{{ TIER_TIP.get(key, '') }}"><input type="radio" name="tier" value="{{ key }}"{{ ' checked' if (g.tier or '') == key }}>{{ label }}</label>{% endfor %}
+    </div>
+    <span class="hub-k">Discount</span>
+    <label class="hv-cdisc"><input name="discount" value="{{ '{:g}'.format(g.discount * 100) if g.discount else '' }}" placeholder="0" inputmode="decimal" autocomplete="off" aria-label="Discount for {{ g.display_name }}">%</label>
+    <span class="hub-k">Random raise</span>
+    <label class="hv-cdisc" data-tip="Quotes get a hidden raise in this range, the same per route every time"><input name="markup" value="{{ pick.raise }}" placeholder="30-80" autocomplete="off" aria-label="Random raise for {{ g.display_name }}">%</label>
+    <span class="hub-k">Shown as</span>
+    <input name="name" value="{{ g.name or '' }}" placeholder="{{ g.display_name }}" autocomplete="off" aria-label="Name shown for {{ g.display_name }}">
+    <span class="hub-k">Rules</span>
+    <span class="hub-checks">{{ check('trusted', 'Trusted', g.trusted) }}{{ check('upfront_tolerant', '5% underpay ok', g.upfront_tolerant) }}{{ check('quotes_blocked', 'No quotes', g.quotes_blocked) }}</span>
+    <span class="hub-k">Block message</span>
+    <input name="block_message" value="{{ g.block_message or '' }}" placeholder="{{ pick.block_default }}" autocomplete="off" aria-label="Message instead of a quote">
+    <span class="hub-saved" data-saved></span>
+  </form>
+
+  <div class="hub-sec">History{% if pick.more %}<span class="ore-tag">+{{ pick.more }}</span>{% endif %}</div>
+  {% if pick.jobs %}
+  <table class="ore-t sortable hub-hist" data-sort-key="hv2.hub.history">
+    <thead><tr><th data-sort="text">When</th><th data-sort="text">Route</th><th data-sort="num">m³</th><th data-sort="num">Paid</th><th data-sort="text">Status</th></tr></thead>
+    <tbody>{% for j in pick.jobs %}
+      <tr><td data-v="{{ j.at.isoformat() if j.at else '' }}" {% if j.at %}data-tip="{{ j.at | dt }}"{% endif %}>{{ j.at.strftime('%Y-%m-%d') if j.at else '—' }}</td>
+        <td><a href="{{ j.href }}">{{ j.what }}</a>{% if j.kind == 'bulk' %} <i class="hv-pill">BULK</i>{% endif %}</td>
+        <td class="num" data-v="{{ j.m3 or 0 }}">{{ j.m3 | m3 if j.m3 else '—' }}</td>
+        <td class="num" data-v="{{ j.paid or 0 }}" {% if j.profit is not none %}{{ tc('Paid', [['Reward', j.paid | isk], ['Fuel', j.fuel | isk], ['Profit', j.profit | isk]]) }}{% endif %}>{{ j.paid | isk if j.paid else '—' }}</td>
+        <td><i class="hv-pill {{ 'hv-pill-ok' if j.done else ('hv-pill-cap' if j.gone else 'hv-pill-expected') }}">{{ j.label | upper }}</i></td></tr>
+    {% endfor %}</tbody>
+  </table>
+  {% else %}<span class="ore-empty">None</span>{% endif %}
+</div>

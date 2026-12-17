@@ -16,6 +16,14 @@
   {% if card.who.discount %}<i class="hv-pill">−{{ '{:.0f}'.format(card.who.discount * 100) }}%</i>{% endif %}
   {% if card.who.group_name %}<i class="hv-pill">{{ card.who.group_name }}</i>{% endif %}{% endif %}
 </div>
+{% if track %}
+{#- The customer's own link to follow this job on the hauling site: copy it into a DM. -#}
+<div class="hv-track">
+  <span class="k-l">Tracking link</span>
+  <span class="hv-track-url" data-clip="{{ track }}">{{ track }}</span>
+  <button type="button" class="ore-chip" data-copy="{{ track }}" data-tip="For the customer: they sign in with EVE and see this job's status, live">Copy link</button>
+</div>
+{% endif %}
 {% if card.who and (card.strip or card.error) %}{% set T = {'initiative': 'Initiative', 'cherry': 'CDSY', 'outside': 'Outside'} %}{% set w = card.who %}
 {#- How this customer is priced, set right here: saved on their customer group at once and the card reprices. -#}
 <form class="hv-rates" method="post" action="/hauling-v2/rates" data-autosave data-swap="#hv-drawer">
