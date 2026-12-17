@@ -157,7 +157,18 @@ def test_a_customer_is_built_by_linking_names_and_its_settings_reach_every_membe
     client.post("/hauling-v2/setup/unlink", data={**T, "kind": "character", "entity_id": 9005})
     db.expire_all()
     assert setup.member_group(db, "character", 9005) is None                 # the last member took the group with it
-    assert "Nobody called Nobody Atall" in client.post("/hauling-v2/setup/group", data={**T, "name": "Nobody Atall"}).text
+    from app.esi import client as esi
+
+    async def nobody(path, body):
+        return {}
+    import pytest as _pt
+    mp = _pt.MonkeyPatch()
+    mp.setattr(esi, "post", nobody)
+    try:
+        assert "EVE has no character or corporation called exactly Nobody Atall" in \
+            client.post("/hauling-v2/setup/group", data={**T, "name": "Nobody Atall"}).text
+    finally:
+        mp.undo()
 
 
 def test_a_discord_account_can_be_blocked_with_its_own_message_before_it_ever_links(client, center):  # noqa: F811
@@ -520,3 +531,19 @@ def test_link_to_finds_a_character_the_app_has_never_seen_by_asking_eve(client, 
     monkeypatch.setattr(esi, "post", down)
     page = client.post(f"/hauling-v2/setup/group/{group.id}/link", data={**T, "name": "Ghost"}).text
     assert "Couldn&#39;t ask EVE about Ghost" in page or "Couldn't ask EVE about Ghost" in page
+
+
+
+def test_add_a_customer_takes_a_name_only_eve_knows(client, center, monkeypatch):  # noqa: F811
+    """The top Add a customer box: an alt nobody has seen yet becomes a customer by exact name."""
+    db, _job = center
+    from app.esi import client as esi
+
+    async def ids(path, body):
+        return {"characters": [{"id": 2119000001, "name": "Kaz'ual Carebear"}]} if body == ["Kaz'ual Carebear"] else {}
+    monkeypatch.setattr(esi, "post", ids)
+    page = client.post("/hauling-v2/setup/group", data={**T, "name": "Kaz'ual Carebear"}).text
+    db.expire_all()
+    assert setup.member_group(db, "character", 2119000001) is not None
+    assert "is a customer" in page and "Nobody called" not in page
+    assert "by exact name" in _pages(client)

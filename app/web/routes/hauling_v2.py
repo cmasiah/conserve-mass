@@ -664,14 +664,36 @@ def _group(db: Session, gid: int) -> HaulCustomerGroup:
     return group
 
 
-@router.post("/setup/group")
-def group_new(request: Request, csrf: str = Form(""), name: str = Form(""), db: Session = Depends(get_db)):
-    """A new customer, started from a sender the app has seen."""
-    require_csrf(request, csrf)
-    who = setup.resolve_name(db, name)
+async def _who(request: Request, name: str) -> tuple[str, int, str] | None:
+    """Someone to add, by name: anyone the app has seen, else whoever EVE has by exactly that
+    name. None (with the reason flashed) when neither finds them. EVE is asked outside any
+    database session."""
+    with session_scope() as db:
+        who = setup.resolve_name(db, name)
+    if who is not None:
+        return who
+    try:
+        who = await setup.find_in_eve(name)
+    except Exception as e:  # noqa: BLE001 - ESI down: say so
+        flash(request, f"Couldn't ask EVE about {name.strip() or '?'}: {e}", "error")
+        return None
     if who is None:
-        flash(request, f"Nobody called {name.strip() or '?'} has sent a contract", "error")
+        flash(request, f"EVE has no character or corporation called exactly {name.strip() or '?'}", "error")
+    return who
+
+
+@router.post("/setup/group")
+async def group_new(request: Request, csrf: str = Form(""), name: str = Form("")):
+    """A new customer, started from anyone the app has seen or EVE knows by that exact name."""
+    require_csrf(request, csrf)
+    who = await _who(request, name)
+    if who is None:
         return _setup("customers")
+    with session_scope() as db:
+        return _group_new_write(request, db, who)
+
+
+def _group_new_write(request: Request, db: Session, who: tuple[str, int, str]):
     kind, entity_id, shown = who
     group = setup.member_group(db, kind, entity_id) or customers.create_group(db)
     customers.link(db, group, kind, entity_id, shown)
@@ -699,18 +721,9 @@ async def group_link(request: Request, gid: int, csrf: str = Form(""), name: str
     Someone the app hasn't seen yet is looked up by exact name with EVE, so an alt can be linked
     before it ever signs in or sends a contract."""
     require_csrf(request, csrf)
-    name = name or link_name
-    with session_scope() as db:
-        who = setup.resolve_name(db, name)
-    if who is None:                                  # EVE first (network), then a short write
-        try:
-            who = await setup.find_in_eve(name)
-        except Exception as e:  # noqa: BLE001 - ESI down: say so
-            flash(request, f"Couldn't ask EVE about {name.strip() or '?'}: {e}", "error")
-            return _setup(f"g{gid}")
-        if who is None:
-            flash(request, f"EVE has no character or corporation called exactly {name.strip() or '?'}", "error")
-            return _setup(f"g{gid}")
+    who = await _who(request, name or link_name)
+    if who is None:
+        return _setup(f"g{gid}")
     with session_scope() as db:
         return _group_link_write(request, db, gid, who)
 
