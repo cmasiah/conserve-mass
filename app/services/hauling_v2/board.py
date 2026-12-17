@@ -272,7 +272,7 @@ def tracking_link(db: Session, key: str) -> str | None:
         if c.job_id:
             return f"{s.link_root}/order/b{c.job_id}"
         if c.type == "courier":
-            return f"{s.link_root}/order/c{c.id}"
+            return f"{s.link_root}/order/c{c.contract_id}"
     return None
 
 
