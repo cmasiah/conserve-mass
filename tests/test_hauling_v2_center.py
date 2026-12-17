@@ -7,7 +7,7 @@ from pathlib import Path
 
 import pytest
 
-from app.services.hauling_v2 import board, competitors, customers, pricing
+from app.services.hauling_v2 import board, competitors, customers, pricing, quoting
 from tests.test_assets import client  # noqa: F401 (fixture: signed in, csrf "t")
 from tests.test_haul_plan import _world
 
@@ -582,3 +582,26 @@ def test_a_card_offers_the_customers_tracking_link_when_the_site_is_set_up(clien
     monkeypatch.setattr(board, "tracking_link", lambda db, key: f"https://haul.example.test/order/b{job.id}")
     d = client.get(f"/hauling-v2/card?key=job:{job.id}").text
     assert "Tracking link" in d and f'data-copy="https://haul.example.test/order/b{job.id}"' in d and "Copy link" in d
+
+
+def test_two_jobs_running_opposite_ways_get_one_pair_quote(center, client):  # noqa: F811
+    db, _job = center
+    from app.services import hauls
+    out_c = _contract(db, 20, issuer=9006, name="Bulk Bob", corp=5006, kind="item_exchange", frm=101, volume=600_000)
+    back_c = _contract(db, 21, issuer=9006, name="Bulk Bob", corp=5006, kind="item_exchange", frm=104, volume=200_000)
+    big, small = hauls.take_in(db, out_c, None), hauls.take_in(db, back_c, None)
+    big.dest_system_id, small.dest_system_id = 4, 1
+    db.commit()
+    run = board.plan_selection(db, [big.id, small.id], [])
+    q = board.pair_quote(db, run)
+    assert q is not None and [j["id"] for j in q["out"]["jobs"]] == [big.id] and [j["id"] for j in q["back"]["jobs"]] == [small.id]
+    assert (q["out"]["from"], q["out"]["to"], q["back"]["to"]) == ("AC2E-3", "C-N4OD", "AC2E-3")
+    singles = [quoting.reprice_job(db, j)["quote"].price for j in (big, small)]
+    assert q["price"] == pytest.approx(sum(singles)) and q["fuel"] == pytest.approx(run["isk"])
+    assert q["profit"] == pytest.approx(q["price"] - q["fuel"]) and q["saving"] == pytest.approx(q["separate"] - q["fuel"])
+    assert board.pair_quote(db, board.plan_selection(db, [big.id], [])) is None          # one job: its own card
+    page = client.get(f"/hauling-v2/plan?job={big.id}&job={small.id}").text
+    assert "Pair quote" in page and "data-pair-disc" in page and "Copy quote" in page and f'data-clip="{q["price"]:.0f}"' in page
+    assert "Pair quote" not in client.get(f"/hauling-v2/plan?job={big.id}").text
+    js = (Path(__file__).resolve().parents[1] / "app/web/static/hauling-v2.js").read_text()
+    assert "[data-pair-disc]" in js and "Two-way haul" in js

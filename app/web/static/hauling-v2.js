@@ -611,3 +611,30 @@
     window.addEventListener('beforeunload', e => { if (dirty) { e.preventDefault(); e.returnValue = ''; } });
   });
 })();
+
+// Pair quote: two jobs running opposite ways, one price. Typing a return discount redoes the
+// return price, the total and the profit; Copy quote puts the lines a customer reads on the clipboard.
+(() => {
+  const isk = v => { const a = Math.abs(v); return a >= 1e9 ? (v / 1e9).toFixed(2) + 'B' : a >= 1e6 ? (v / 1e6).toFixed(2) + 'M' : Math.round(v).toLocaleString(); };
+  const sums = box => {
+    const disc = Math.min(100, Math.max(0, parseFloat((box.querySelector('[data-pair-disc]') || {}).value) || 0)) / 100;
+    const out = +box.dataset.out, back = Math.round(+box.dataset.back * (1 - disc)), fuel = +box.dataset.fuel;
+    return { disc, out, back, total: out + back, profit: out + back - fuel };
+  };
+  document.addEventListener('input', e => {
+    const box = e.target.closest && e.target.matches('[data-pair-disc]') && e.target.closest('[data-pairq]'); if (!box) return;
+    const q = sums(box);
+    const total = box.querySelector('[data-pair-total]');
+    total.textContent = q.total.toLocaleString(); total.dataset.clip = String(q.total);
+    box.querySelector('[data-pair-side="back"] [data-pair-price]').textContent = isk(q.back) + (q.disc ? ` (−${Math.round(q.disc * 100)}%)` : '');
+    const p = box.querySelector('[data-pair-profit]'); p.textContent = isk(q.profit); p.classList.toggle('neg', q.profit < 0); p.classList.toggle('pos', q.profit >= 0);
+  });
+  document.addEventListener('click', async e => {
+    const b = e.target.closest && e.target.closest('[data-pair-copy]'); if (!b) return;
+    const box = b.closest('[data-pairq]'), q = sums(box);
+    const lines = [...box.querySelectorAll('[data-pair-side]')].map(r => [...r.children].slice(1).map(c => c.textContent.trim()).join(' · '));
+    const text = `Two-way haul${box.dataset.who ? ' for ' + box.dataset.who : ''}\n${lines.join('\n')}\nTotal: ${isk(q.total)} ISK`;
+    await window.cmassCopy(text);
+    b.classList.add('is-copied'); setTimeout(() => b.classList.remove('is-copied'), 1100);
+  });
+})();

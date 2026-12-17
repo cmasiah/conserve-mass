@@ -74,7 +74,7 @@ def _run_ctx(db: Session, request: Request, s: pricing.Settings) -> dict:
     if sel["job"] or sel["courier"] or sel["sim"]:
         run = board.plan_selection(db, sel["job"], sel["courier"], sel["sim"], hulls=_hulls(sel["hulls"]),
                                    avoid=sel["avoid"], s=s)
-    return {"sel": sel, "run": run, "sim": None, "mode": "board", "query": _query(sel),
+    return {"sel": sel, "run": run, "sim": None, "mode": "board", "query": _query(sel), "pair": board.pair_quote(db, run, s),
             "bookable": bool(run and any(not r.startswith("sim:") for r in run["job_fuel"]))}
 
 

@@ -17,6 +17,32 @@
     {% endif %}
   </header>
 
+  {#- Two jobs ticked together that run opposite ways: one quote for both. The smaller way is the
+      return load, and the discount (off unless typed) goes on it. hauling-v2.js redoes the sums. -#}
+  {% if pair is defined and pair %}{% set P = pair %}
+  <section class="hv-pairq" data-pairq data-out="{{ '%.0f' | format(P.out.price) }}" data-back="{{ '%.0f' | format(P.back.price) }}"
+    data-fuel="{{ '%.0f' | format(P.fuel) }}" data-who="{{ P.out.jobs[0].who }}">
+    <div class="hv-pairq-h"><span class="k-l">Pair quote</span>
+      <span class="k-v num" data-pair-total data-clip="{{ '%.0f' | format(P.price) }}">{{ '{:,.0f}'.format(P.price) }}</span>
+      <i class="hv-pill">{{ P.loads }} LOADS</i><i class="hv-pill hv-pill-ok" data-tip-head="Paired" data-tip-rows='{{ [["Fuel paired", P.fuel | isk], ["Fuel apart", P.separate | isk], ["Return load adds", P.back_fuel | isk]] | tojson }}'>SAVES {{ P.saving | isk }}</i></div>
+    <div class="hv-pairq-rows">
+      {% for side, label in ((P.out, 'Out'), (P.back, 'Return')) %}
+      <div class="hv-pairq-r" data-pair-side="{{ 'back' if label == 'Return' else 'out' }}"><span class="hv-pairq-k">{{ label }}</span>
+        <span>{{ side.from }} → {{ side.to }}</span>
+        <span class="dim">{% for j in side.jobs %}{{ j.code }}{{ ' · ' if not loop.last }}{% endfor %} · {{ side.loads }} load{{ 's' if side.loads != 1 }}</span>
+        <b class="num" data-pair-price>{{ side.price | isk }}</b></div>
+      {% endfor %}
+    </div>
+    <div class="hv-pairq-f">
+      <label class="hv-cdisc" data-tip="Taken off the return load only. Blank = full price."><span class="hv-pairq-k">Return discount</span>
+        <input data-pair-disc inputmode="decimal" placeholder="0" autocomplete="off" aria-label="Return load discount percent">%</label>
+      <span><i>Fuel</i><b class="num">{{ P.fuel | isk }}</b></span>
+      <span><i>Profit</i><b class="num pos" data-pair-profit>{{ P.profit | isk }}</b></span>
+      <button type="button" class="ore-preset small" data-pair-copy>Copy quote</button>
+    </div>
+  </section>
+  {% endif %}
+
   {% if sim and sim.strip %}
   {% set q = sim.strip %}
   <section class="hv-quote">

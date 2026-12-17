@@ -249,6 +249,11 @@ def _plan_shuttle(planner: Planner, ends: tuple[int, int], payload: tuple[dict, 
         for ref, m3 in shares.items():
             plan.job_fuel[ref] = plan.job_fuel.get(ref, 0.0) + fuel * m3 / whole
     plan.separate_isk = alone_big.isk + alone_small.isk
+    plan.pair = {"big": [r for r, _m in big.shares().items()], "small": [r for r, _m in small.shares().items()],
+                 "big_to": planner.name(big_hub), "small_to": planner.name(small_hub),
+                 "big_from": planner.name(small_hub), "small_from": planner.name(big_hub),
+                 "alone_big": alone_big.isk, "alone_small": alone_small.isk, "isk": plan.isk,
+                 "big_loads": alone_big.loads, "small_loads": alone_small.loads}
     return plan
 
 
@@ -279,7 +284,7 @@ def tracking_link(db: Session, key: str) -> str | None:
 def _new_run(pilots: list[fleet.Pilot], stand_in: bool, avoid=()) -> dict:
     return {"plans": [], "steps": [], "job_fuel": {}, "errors": [], "stand_in": stand_in, "pilots": pilots,
             "isk": 0.0, "ly": 0.0, "cyno_lights": 0, "loads": 0, "isotopes": {}, "fatigue": {},
-            "price_estimated": False, "avoid": [], "avoid_ids": sorted(set(avoid)), "saving": 0.0}
+            "price_estimated": False, "avoid": [], "avoid_ids": sorted(set(avoid)), "saving": 0.0, "pair": None}
 
 
 def _absorb(run: dict, plan: Plan) -> None:
@@ -300,6 +305,8 @@ def _absorb(run: dict, plan: Plan) -> None:
     run["cyno_lights"] += plan.cyno_lights
     run["loads"] += plan.loads
     run["saving"] += plan.saving or 0.0
+    if plan.pair is not None:
+        run["pair"] = plan.pair
     run["price_estimated"] = run["price_estimated"] or plan.price_estimated
     run["fatigue"].update(plan.fatigue)
 
@@ -1085,3 +1092,37 @@ def map_payload(db: Session, steps: list[dict], pilots: list[fleet.Pilot], stand
     return {"local": [{"at": i, "codes": c} for i, c in here.items()],
             "nodes": nodes, "gates": gates, "jumps": jumps, "pilots": where, "schematic": schematic,
             "range": round(max((p.range_ly for p in pilots), default=10.0), 2), "home": idx[home.system_id]}
+
+
+def pair_quote(db: Session, run: dict | None, s: pricing.Settings | None = None) -> dict | None:
+    """One price for two jobs flown as one shuttle (ticked together, running opposite ways):
+    each job's own engine price, the total, the shuttle's fuel and the profit, beside what
+    flying them one after the other would burn. The smaller direction is the return load, the
+    one a discount would go on. None when the run isn't a two-way pair of jobs."""
+    pair = (run or {}).get("pair")
+    if not pair:
+        return None
+    s = s or pricing.load_settings(db)
+    sides = []
+    for side in ("big", "small"):
+        jobs = []
+        for ref in pair[side]:
+            what, _, ident = ref.partition(":")
+            if what != "job" or not ident.isdigit():
+                return None                       # a simulation or courier in the pair: no single price
+            job = db.get(BulkJob, int(ident))
+            r = quoting.reprice_job(db, job, s=s) if job is not None else None
+            if r is None or r["quote"] is None:
+                return None
+            jobs.append({"id": job.id, "code": job.code or str(job.id), "who": job.requester, "price": r["quote"].price,
+                         "charged": r["charged"] or None, "m3": job.m3 or 0.0})
+        sides.append({"from": pair[f"{side}_from"], "to": pair[f"{side}_to"], "jobs": jobs, "loads": pair[f"{side}_loads"],
+                      "price": sum(j["price"] for j in jobs), "m3": sum(j["m3"] for j in jobs),
+                      "alone": pair[f"alone_{side}"]})
+    big, small = sides
+    price = big["price"] + small["price"]
+    separate = pair["alone_big"] + pair["alone_small"]
+    return {"out": big, "back": small, "price": price, "fuel": pair["isk"], "profit": price - pair["isk"],
+            "separate": separate, "separate_profit": price - separate, "saving": separate - pair["isk"],
+            "back_fuel": max(0.0, pair["isk"] - pair["alone_big"]),      # what the return load adds
+            "loads": big["loads"] + small["loads"]}

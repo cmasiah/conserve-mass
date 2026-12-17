@@ -105,6 +105,7 @@ class Plan:
     separate_isk: float | None = None         # couriers: fuel if each were flown alone from home
     price_estimated: bool = False             # an isotope had no Jita price: 600 ISK assumed
     notes: list[str] = field(default_factory=list)
+    pair: dict | None = None                  # a two-way shuttle: each direction's refs and fuel alone
 
     @property
     def isk(self) -> float:
