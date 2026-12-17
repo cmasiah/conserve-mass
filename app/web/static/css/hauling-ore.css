@@ -404,12 +404,13 @@
 .ore-hud .hv-tabs { margin: 6px 0 8px; }
 .ore-hud .hv-hullplan-h { display: flex; gap: 10px; align-items: baseline; margin: 4px 0 6px; font-size: .85rem; }
 .ore-hud .hv-hullplan-h b { color: var(--bone); }
-.ore-hud .hv-hullplan-l { list-style: none; margin: 0; padding: 0; display: grid; gap: 6px; }
-.ore-hud .hv-hullplan-l li { display: grid; grid-template-columns: 26px auto 1fr; gap: 4px 10px; align-items: center;
-  padding: 6px 8px; border: 1px solid var(--line); border-left: 2px solid var(--amber); font-size: .82rem; }
-.ore-hud .hv-hp-n { font: 700 .95rem Rajdhani, sans-serif; color: var(--amber); text-align: center; }
-.ore-hud .hv-hp-m { color: var(--bone); }
-.ore-hud .hv-hullplan-l .hv-hold-items { grid-column: 2 / -1; }
+.ore-hud .hv-hullplan-l { list-style: none; margin: 0; padding: 0; display: grid; gap: 8px;
+  grid-template-columns: repeat(auto-fill, minmax(max(280px, calc((100% - 16px) / 3)), 1fr)); }   /* up to 3 across: one row, one trip */
+.ore-hud .hv-hullplan-l li { display: flex; flex-wrap: wrap; align-items: baseline; gap: 6px 10px; align-content: start; min-width: 0;
+  padding: 8px 10px; border: 1px solid var(--line); border-left: 2px solid var(--amber); font-size: .82rem; }
+.ore-hud .hv-hp-n { font: 700 .95rem Rajdhani, sans-serif; color: var(--amber); letter-spacing: .08em; text-transform: uppercase; }
+.ore-hud .hv-hp-m { color: var(--bone); margin-left: auto; }
+.ore-hud .hv-hullplan-l .hv-hold-items { flex-basis: 100%; }
 
 /* Return verification */
 .ore-hud .hv-verify { margin: .4rem 0 .8rem; padding: .5rem .6rem; border: 1px solid var(--line, rgba(255,255,255,.12)); border-radius: 2px; }
@@ -507,3 +508,23 @@
 .ore-hud .hv-track .k-l { flex: none; }
 .ore-hud .hv-track-url { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: #7dd3fc; font-size: .82rem; font-variant-numeric: tabular-nums; }
 .ore-hud .hv-track .ore-chip { flex: none; }
+
+/* Pair quote: two jobs running opposite ways, one price */
+.ore-hud .hv-pairq { margin: 8px 0 10px; padding: 10px 12px; border: 1px solid var(--line); border-left: 2px solid var(--amber); background: rgba(245, 158, 11, .04); }
+.ore-hud .hv-pairq-h { display: flex; flex-wrap: wrap; align-items: baseline; gap: 6px 12px; }
+.ore-hud .hv-pairq-h .k-v { font-size: 1.5rem; color: var(--amber); cursor: copy; }
+.ore-hud .hv-pairq-rows { display: grid; gap: 4px; margin: 8px 0; }
+.ore-hud .hv-pairq-r { display: grid; grid-template-columns: minmax(0, 1fr) auto; grid-template-areas: "k p" "route route" "jobs jobs";
+  gap: 1px 10px; align-items: baseline; padding: 5px 0; border-top: 1px solid var(--line); font-size: .85rem; }
+.ore-hud .hv-pairq-r > :nth-child(1) { grid-area: k; }
+.ore-hud .hv-pairq-r > :nth-child(2) { grid-area: route; color: var(--bone); }
+.ore-hud .hv-pairq-r > :nth-child(3) { grid-area: jobs; font-size: .78rem; }
+.ore-hud .hv-pairq-r b { grid-area: p; color: var(--bone); text-align: right; white-space: nowrap; }
+.ore-hud .hv-pairq-k { font-size: .72rem; letter-spacing: .1em; text-transform: uppercase; color: var(--steel); }
+.ore-hud .hv-pairq-f { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 16px; padding-top: 8px; border-top: 1px solid var(--line); font-size: .85rem; }
+.ore-hud .hv-pairq-f span > i { font-style: normal; font-size: .72rem; letter-spacing: .1em; text-transform: uppercase; color: var(--steel); margin-right: 6px; }
+.ore-hud .hv-pairq-f .hv-cdisc input { width: 3.6rem; }
+.ore-hud .hv-pairq-f button { margin-left: auto; }
+.ore-hud .hv-pairq-f > span { white-space: nowrap; }
+.ore-hud .hv-pill.hv-pill-hold { max-width: 100%; white-space: normal; }   /* a long pilot name wraps inside the step */
+.ore-hud .hv-pairq-link { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; margin-top: 8px; font-size: .8rem; }

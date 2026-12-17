@@ -399,6 +399,8 @@ def order(db: Session, who: HaulWebCustomer, ref: str) -> dict | None:
     """One order for its own page, or None when it isn't theirs (or doesn't exist). Only
     what the customer put in the contract and where it stands; nothing of ours."""
     from app.models import BulkJob, Contract
+    if ref.startswith("p"):
+        return pair_order(db, who, ref)
     row = next((r for r in _all_rows(db, who) if _ref(r["href"]) == ref), None)
     if row is None:
         return None
@@ -413,10 +415,57 @@ def order(db: Session, who: HaulWebCustomer, ref: str) -> dict | None:
                 "times": [x.isoformat() if x else None for x in times[:len(st["stages"])]],
                 "facts": [("Volume", f"{c.volume_m3 or 0:,.0f} m³"), ("Collateral", f"{c.collateral_isk or 0:,.0f} ISK"),
                           ("Reward", f"{c.reward_isk or 0:,.0f} ISK")],
-                "legs": [(a_id, b_id)] if a_id and b_id else []}
+                "legs": [(a_id, b_id)] if a_id and b_id else [], "price": None}
     j = db.get(BulkJob, int(ref[1:]))
     if j is None:
         return None
+    return _bulk_order(db, j, ref)
+
+
+def _isk(v: float) -> str:
+    return f"{v:,.0f} ISK"
+
+
+def job_price(db: Session, j) -> dict | None:
+    """What the customer pays for a bulk job, as they'd read it: the agreed price once set,
+    else today's quote (their discount already in it, and shown)."""
+    from app.services.hauling_v2 import quoting
+    agreed = float(j.upfront_isk if j.price_mode == "upfront" else (j.agreed_reward_isk or 0.0))
+    disc = 0.0
+    if j.live:
+        g = customers.group_of(db, *customers.sender_of(j.live[0])[:2], j.live[0].issuer_corp_id)
+        disc = float(g.discount or 0.0) if g is not None else 0.0
+    if agreed > 0:
+        return {"lines": [], "total": agreed, "label": "Price", "discount": disc}
+    r = quoting.reprice_job(db, j)
+    if r["quote"] is None:
+        return None
+    return {"lines": [], "total": r["quote"].price, "label": "Quote", "discount": disc}
+
+
+def pair_order(db: Session, who: HaulWebCustomer, ref: str) -> dict | None:
+    """A combined link: both jobs, each tracked, and the price as offered. Only when the
+    customer can see both jobs."""
+    from app.models import BulkJob, HaulPairLink
+    pair = db.get(HaulPairLink, int(ref[1:]))
+    if pair is None:
+        return None
+    parts = [order(db, who, f"b{pair.out_job_id}"), order(db, who, f"b{pair.back_job_id}")]
+    if any(p is None for p in parts):
+        return None
+    jobs = [db.get(BulkJob, pair.out_job_id), db.get(BulkJob, pair.back_job_id)]
+    lines = [[parts[0]["title"], _isk(pair.out_price), f"{jobs[0].code or ''}"],
+             [parts[1]["title"], _isk(pair.back_price), f"{jobs[1].code or ''}"]]
+    if pair.discount:
+        lines.append([f"Return load discount −{pair.discount * 100:g}%", "−" + _isk(pair.back_price - pair.back_after), "discount"])
+    for p in parts:
+        p["price"] = None                          # the pair's card carries the price
+    return {"ref": ref, "kind": "pair", "title": parts[0]["title"].split(" → ")[0] + " ⇄ " + parts[0]["title"].split(" → ")[-1],
+            "parts": parts, "price": {"lines": lines, "total": pair.total, "label": "Total"},
+            "legs": parts[0]["legs"] + parts[1]["legs"]}
+
+
+def _bulk_order(db: Session, j, ref: str) -> dict:
     st = stage_of("bulk", j.status, j)
     from app.services.customers import FINISHED
     from app.services.hauls import RETURN_FAILED
@@ -433,7 +482,7 @@ def order(db: Session, who: HaulWebCustomer, ref: str) -> dict | None:
     return {"ref": ref, "kind": "bulk", "title": " + ".join(picks.values()) + (f" → {dest.name}" if dest else ""), **st,
             "times": [x.isoformat() if x else None for x in times],
             "facts": [("Job", j.code or ""), ("Volume", f"{j.m3 or 0:,.0f} m³"), ("Contracts", str(len(j.live)))],
-            "legs": [(sid, j.dest_system_id) for sid in picks if j.dest_system_id]}
+            "legs": [(sid, j.dest_system_id) for sid in picks if j.dest_system_id], "price": job_price(db, j)}
 
 
 def order_map(db: Session, legs: list[tuple[int, int]]) -> dict | None:

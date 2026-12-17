@@ -105,6 +105,8 @@ class Plan:
     separate_isk: float | None = None         # couriers: fuel if each were flown alone from home
     price_estimated: bool = False             # an isotope had no Jita price: 600 ISK assumed
     notes: list[str] = field(default_factory=list)
+    pair: dict | None = None                  # a two-way shuttle: each direction's refs and fuel alone
+    bare: bool = False                        # a shuttle flown with the economizers left at home
 
     @property
     def isk(self) -> float:
@@ -753,7 +755,41 @@ class Planner:
             last = next((st for st in reversed(plan.steps) if st["kind"] in ("unload", "load")), None)
             if last is not None:
                 last["badges"].append(BADGE_REFIT_ECON)
+        plan.bare = bare
+        settle_refits(plan)
         return self._finish(plan)
+
+
+def settle_refits(plan: Plan) -> None:
+    """Refits only when the fit really changes. A hull delivering and then loading again in the
+    same system keeps its expanders (no economizers in between, no ORE refit after); one that
+    flies on empty refits economizers, and the badge names it when not the whole group does.
+    A load step lists only the hulls that need more expanders than they carry; a smaller load
+    keeps the fit already on board rather than refit twice. Hulls start on economizers
+    (with them left at home they're expanded throughout, so nothing changes)."""
+    if plan.bare:
+        return
+    steps = plan.steps
+    fitted: dict[str, int] = {}
+    for i, st in enumerate(steps):
+        if st["kind"] == "load":
+            ex = dict(st.setdefault("fit_need", dict(st.get("expanders") or {})))   # kept, so settling twice is safe
+            for name in st["m3"]:
+                ex.setdefault(name, 0)
+            change = {n: k for n, k in ex.items() if k > fitted.get(n, 0)}     # more room needed: refit up
+            for n, k in ex.items():                                                # less: the fit on board will do
+                fitted[n] = max(k, fitted.get(n, 0))
+            st["expanders"] = change
+            st["badges"] = [b for b in st.get("badges", []) if b != BADGE_ORE] + ([BADGE_ORE] if change else [])
+        elif st["kind"] == "unload":
+            empty = []
+            for name in st["m3"]:
+                nxt = next((x for x in steps[i + 1:] if name in (x.get("pilots") or ()) or name in (x.get("m3") or {})), None)
+                if not (nxt is not None and nxt["kind"] == "load" and nxt.get("system_id") == st.get("system_id")):
+                    empty.append(name)                     # flies on empty (or the run ends): economizers
+                    fitted[name] = 0
+            st["badges"] = [b for b in st.get("badges", []) if b != BADGE_ECON] + ([BADGE_ECON] if empty else [])
+            st["econ"] = empty if len(empty) < len(st["m3"]) else []
 
 
 # ------------------------------------------------------------------ straight-line check

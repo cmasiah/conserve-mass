@@ -7,7 +7,7 @@ from pathlib import Path
 
 import pytest
 
-from app.services.hauling_v2 import board, competitors, customers, pricing
+from app.services.hauling_v2 import board, competitors, customers, pricing, quoting
 from tests.test_assets import client  # noqa: F401 (fixture: signed in, csrf "t")
 from tests.test_haul_plan import _world
 
@@ -582,3 +582,76 @@ def test_a_card_offers_the_customers_tracking_link_when_the_site_is_set_up(clien
     monkeypatch.setattr(board, "tracking_link", lambda db, key: f"https://haul.example.test/order/b{job.id}")
     d = client.get(f"/hauling-v2/card?key=job:{job.id}").text
     assert "Tracking link" in d and f'data-copy="https://haul.example.test/order/b{job.id}"' in d and "Copy link" in d
+    assert f'href="/hauling-v2/preview?key=job%3A{job.id}"' in d and "View as customer" in d
+
+
+def test_two_jobs_running_opposite_ways_get_one_pair_quote(center, client):  # noqa: F811
+    db, _job = center
+    from app.services import hauls
+    out_c = _contract(db, 20, issuer=9006, name="Bulk Bob", corp=5006, kind="item_exchange", frm=101, volume=600_000)
+    back_c = _contract(db, 21, issuer=9006, name="Bulk Bob", corp=5006, kind="item_exchange", frm=104, volume=200_000)
+    big, small = hauls.take_in(db, out_c, None), hauls.take_in(db, back_c, None)
+    big.dest_system_id, small.dest_system_id = 4, 1
+    db.commit()
+    run = board.plan_selection(db, [big.id, small.id], [])
+    q = board.pair_quote(db, run)
+    assert q is not None and [j["id"] for j in q["out"]["jobs"]] == [big.id] and [j["id"] for j in q["back"]["jobs"]] == [small.id]
+    assert (q["out"]["from"], q["out"]["to"], q["back"]["to"]) == ("AC2E-3", "C-N4OD", "AC2E-3")
+    singles = [quoting.reprice_job(db, j)["quote"].price for j in (big, small)]
+    assert q["price"] == pytest.approx(sum(singles)) and q["fuel"] == pytest.approx(run["isk"])
+    assert q["profit"] == pytest.approx(q["price"] - q["fuel"]) and q["saving"] == pytest.approx(q["separate"] - q["fuel"])
+    assert board.pair_quote(db, board.plan_selection(db, [big.id], [])) is None          # one job: its own card
+    page = client.get(f"/hauling-v2/plan?job={big.id}&job={small.id}").text
+    assert "Pair quote" in page and "data-pair-disc" in page and "Copy quote" in page and f'data-clip="{q["price"]:.0f}"' in page
+    assert "Pair quote" not in client.get(f"/hauling-v2/plan?job={big.id}").text
+    js = (Path(__file__).resolve().parents[1] / "app/web/static/hauling-v2.js").read_text()
+    assert "[data-pair-disc]" in js and "Two-way haul" in js
+
+
+def test_view_as_customer_hands_a_ticket_to_the_hauling_site(client, center, monkeypatch):
+    db, job = center
+    from types import SimpleNamespace
+    from urllib.parse import unquote
+
+    from app.services.hauling_v2 import preview
+    from app.web.routes import hauling_v2 as routes
+    assert client.get(f"/hauling-v2/preview?key=job:{job.id}", follow_redirects=False).headers["location"] == "/hauling-v2"
+    monkeypatch.setattr(routes, "get_settings", lambda: SimpleNamespace(link_ready=True, link_root="https://haul.example.test"))
+    loc = client.get(f"/hauling-v2/preview?key=job:{job.id}", follow_redirects=False).headers["location"]
+    assert loc.startswith("https://haul.example.test/preview?t=")
+    assert preview.read(unquote(loc.split("t=", 1)[1])) == (9006, f"b{job.id}")       # the sender: no customer group
+    group = customers.create_group(db)
+    customers.link(db, group, "character", 9100, "Bob Main", head=True)
+    customers.link(db, group, "character", 9006, "Bulk Bob")
+    db.commit()
+    loc = client.get(f"/hauling-v2/preview?key=job:{job.id}", follow_redirects=False).headers["location"]
+    assert preview.read(unquote(loc.split("t=", 1)[1])) == (9100, f"b{job.id}")       # their main, as they'd sign in
+    loc = client.get(f"/hauling-v2/preview?gid={group.id}", follow_redirects=False).headers["location"]
+    assert preview.read(unquote(loc.split("t=", 1)[1])) == (9100, "")
+    assert "View as customer" in client.get(f"/discord/customers/{group.id}").text
+
+
+def test_a_pair_quote_saves_one_link_for_the_customer(client, center, monkeypatch):
+    db, _job = center
+    from types import SimpleNamespace
+
+    from app.models import HaulPairLink
+    from app.services import hauls
+    from app.services.hauling_v2 import preview
+    from app.web.routes import hauling_v2 as routes
+    a = _contract(db, 22, issuer=9006, name="Bulk Bob", corp=5006, kind="item_exchange", frm=101, volume=600_000)
+    b = _contract(db, 23, issuer=9006, name="Bulk Bob", corp=5006, kind="item_exchange", frm=104, volume=200_000)
+    big, small = hauls.take_in(db, a, None), hauls.take_in(db, b, None)
+    big.dest_system_id, small.dest_system_id = 4, 1
+    db.commit()
+    page = client.get(f"/hauling-v2/plan?job={big.id}&job={small.id}").text
+    assert "Save and copy link" in page and f'data-out="{big.id}"' in page and f'data-back="{small.id}"' in page
+    form = {"csrf": "t", "out": big.id, "back": small.id, "discount": "40"}
+    assert client.post("/hauling-v2/pair/link", data=form).status_code == 400                # no site: no link
+    monkeypatch.setattr(routes, "get_settings", lambda: SimpleNamespace(link_ready=True, link_root="https://haul.example.test"))
+    assert client.post("/hauling-v2/pair/link", data={**form, "csrf": "x"}).status_code == 403
+    d = client.post("/hauling-v2/pair/link", data=form).json()
+    row = db.get(HaulPairLink, d["id"])
+    assert d["url"] == f"https://haul.example.test/order/p{row.id}" and row.discount == pytest.approx(.4)
+    assert client.post("/hauling-v2/pair/link", data={**form, "back": big.id}).status_code == 400
+    assert preview.for_key(db, f"pair:{row.id}") == (9006, f"p{row.id}")

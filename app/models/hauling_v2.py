@@ -222,3 +222,26 @@ class DiscordTemplate(Base):
     name: Mapped[str] = mapped_column(String(80))
     body: Mapped[str] = mapped_column(Text, default="")
     created_at: Mapped[datetime] = mapped_column(UTCDateTime, default=utcnow)
+
+
+class HaulPairLink(Base):
+    """Two jobs running opposite ways, quoted as one and sent to the customer as one link
+    (/order/p<id>): each way's price as quoted, and the discount taken off the return load."""
+
+    __tablename__ = "hv2_pair_links"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    out_job_id: Mapped[int] = mapped_column(Integer, index=True)       # the bigger way
+    back_job_id: Mapped[int] = mapped_column(Integer, index=True)      # the return load
+    out_price: Mapped[float] = mapped_column(Float, default=0.0)
+    back_price: Mapped[float] = mapped_column(Float, default=0.0)      # before the discount
+    discount: Mapped[float] = mapped_column(Float, default=0.0)        # a fraction of the return price
+    created_at: Mapped[datetime] = mapped_column(UTCDateTime, default=utcnow)
+
+    @property
+    def back_after(self) -> float:
+        return round(self.back_price * (1 - (self.discount or 0.0)))
+
+    @property
+    def total(self) -> float:
+        return self.out_price + self.back_after

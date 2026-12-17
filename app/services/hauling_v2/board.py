@@ -25,7 +25,7 @@ from app.services import bulk as bulk_svc
 from app.services import corps, hauls, jump
 from app.services.hauling_v2 import customers, fleet, fuel, intake, packing, pricing, quoting, snapshots, triage
 from app.services.hauling_v2.planner import (
-    BADGE_ORE, KICKOUT_KEY, TETHER_KEY, Courier, Plan, PlanError, Planner, Stop, marked_systems,
+    BADGE_ORE, KICKOUT_KEY, TETHER_KEY, Courier, Plan, PlanError, Planner, Stop, marked_systems, settle_refits,
 )
 
 LANES = (("needs", "Needs you"), ("ready", "Ready"), ("flight", "In flight"), ("delivered", "Delivered"))
@@ -249,6 +249,11 @@ def _plan_shuttle(planner: Planner, ends: tuple[int, int], payload: tuple[dict, 
         for ref, m3 in shares.items():
             plan.job_fuel[ref] = plan.job_fuel.get(ref, 0.0) + fuel * m3 / whole
     plan.separate_isk = alone_big.isk + alone_small.isk
+    plan.pair = {"big": [r for r, _m in big.shares().items()], "small": [r for r, _m in small.shares().items()],
+                 "big_to": planner.name(big_hub), "small_to": planner.name(small_hub),
+                 "big_from": planner.name(small_hub), "small_from": planner.name(big_hub),
+                 "alone_big": alone_big.isk, "alone_small": alone_small.isk, "isk": plan.isk,
+                 "big_loads": alone_big.loads, "small_loads": alone_small.loads}
     return plan
 
 
@@ -279,7 +284,7 @@ def tracking_link(db: Session, key: str) -> str | None:
 def _new_run(pilots: list[fleet.Pilot], stand_in: bool, avoid=()) -> dict:
     return {"plans": [], "steps": [], "job_fuel": {}, "errors": [], "stand_in": stand_in, "pilots": pilots,
             "isk": 0.0, "ly": 0.0, "cyno_lights": 0, "loads": 0, "isotopes": {}, "fatigue": {},
-            "price_estimated": False, "avoid": [], "avoid_ids": sorted(set(avoid)), "saving": 0.0}
+            "price_estimated": False, "avoid": [], "avoid_ids": sorted(set(avoid)), "saving": 0.0, "pair": None}
 
 
 def _absorb(run: dict, plan: Plan) -> None:
@@ -300,6 +305,8 @@ def _absorb(run: dict, plan: Plan) -> None:
     run["cyno_lights"] += plan.cyno_lights
     run["loads"] += plan.loads
     run["saving"] += plan.saving or 0.0
+    if plan.pair is not None:
+        run["pair"] = plan.pair
     run["price_estimated"] = run["price_estimated"] or plan.price_estimated
     run["fatigue"].update(plan.fatigue)
 
@@ -460,7 +467,8 @@ def _stop_items(db: Session, job: BulkJob, systems: set[int]) -> dict[int, list[
     return {sid: rows for sid, rows in out.items() if sid not in unknown}
 
 
-def _pack_loads(db: Session, plan: Plan, goods: dict[int, list], pilots: list[fleet.Pilot], run: dict) -> None:
+def _pack_loads(db: Session, plan: Plan, goods: dict[int, list], pilots: list[fleet.Pilot], run: dict,
+                *, bare: bool = False) -> None:
     """Put the real items into the plan's load steps: each hull's volume becomes what it can
     really take (whole ships don't split), with the units to load when there are any, and
     its ORE refit follows that volume."""
@@ -470,7 +478,7 @@ def _pack_loads(db: Session, plan: Plan, goods: dict[int, list], pilots: list[fl
         whole, loose = packing.lumps(rows)
         if not whole:
             continue                                          # all small stuff: the volume split stands
-        slots = [(st, name, by_name[name].hold if name in by_name else m3)
+        slots = [(st, name, (by_name[name].bare_hold if bare else by_name[name].hold) if name in by_name else m3)
                  for st in plan.steps if st["kind"] == "load" and st.get("system_id") == sid
                  for name, m3 in list(st["m3"].items())]
         left = packing.checklist(slots, whole, loose, type_names(db, {t for t, _u, _q in whole}))
@@ -481,11 +489,11 @@ def _pack_loads(db: Session, plan: Plan, goods: dict[int, list], pilots: list[fl
             exp = {}
             for name, m3 in st["m3"].items():
                 p = by_name.get(name)
-                k = (jump.LOW_SLOTS - p.economizers_for(m3)) if p else 0
+                k = (jump.LOW_SLOTS if bare else jump.LOW_SLOTS - p.economizers_for(m3)) if p else 0
                 if k:
                     exp[name] = k
-            st["expanders"] = exp
-            st["badges"] = [b for b in st.get("badges", []) if b != BADGE_ORE] + ([BADGE_ORE] if exp else [])
+            st["expanders"] = st["fit_need"] = exp
+            st["badges"] = [b for b in st.get("badges", []) if b != BADGE_ORE] + ([BADGE_ORE] if exp and not bare else [])
 
 
 def planner_name(db: Session, sid: int) -> str:
@@ -571,6 +579,9 @@ def plan_selection(db: Session, job_ids: list[int], courier_ids: list[int], sim_
             continue
         if kind == "bulk":
             _pack_loads(db, plan, goods.get(hub_id, {}), pilots, run)
+        elif kind == "shuttle":                                # whole ships packed both ways, then the refits settled
+            _pack_loads(db, plan, {**goods.get(hub_id[1], {}), **goods.get(hub_id[0], {})}, pilots, run, bare=plan.bare)
+            settle_refits(plan)
         _absorb(run, plan)
         ends = {leg.pilot_id: leg.to_id for leg in plan.legs}     # the last leg of each hull wins
         for p in pilots:                                          # where this section left the hulls
@@ -1085,3 +1096,57 @@ def map_payload(db: Session, steps: list[dict], pilots: list[fleet.Pilot], stand
     return {"local": [{"at": i, "codes": c} for i, c in here.items()],
             "nodes": nodes, "gates": gates, "jumps": jumps, "pilots": where, "schematic": schematic,
             "range": round(max((p.range_ly for p in pilots), default=10.0), 2), "home": idx[home.system_id]}
+
+
+def pair_quote(db: Session, run: dict | None, s: pricing.Settings | None = None) -> dict | None:
+    """One price for two jobs flown as one shuttle (ticked together, running opposite ways):
+    each job's own engine price, the total, the shuttle's fuel and the profit, beside what
+    flying them one after the other would burn. The smaller direction is the return load, the
+    one a discount would go on. None when the run isn't a two-way pair of jobs."""
+    pair = (run or {}).get("pair")
+    if not pair:
+        return None
+    s = s or pricing.load_settings(db)
+    sides = []
+    for side in ("big", "small"):
+        jobs = []
+        for ref in pair[side]:
+            what, _, ident = ref.partition(":")
+            if what != "job" or not ident.isdigit():
+                return None                       # a simulation or courier in the pair: no single price
+            job = db.get(BulkJob, int(ident))
+            r = quoting.reprice_job(db, job, s=s) if job is not None else None
+            if r is None or r["quote"] is None:
+                return None
+            jobs.append({"id": job.id, "code": job.code or str(job.id), "who": job.requester, "price": r["quote"].price,
+                         "charged": r["charged"] or None, "m3": job.m3 or 0.0})
+        sides.append({"from": pair[f"{side}_from"], "to": pair[f"{side}_to"], "jobs": jobs, "loads": pair[f"{side}_loads"],
+                      "price": sum(j["price"] for j in jobs), "m3": sum(j["m3"] for j in jobs),
+                      "alone": pair[f"alone_{side}"]})
+    big, small = sides
+    price = big["price"] + small["price"]
+    separate = pair["alone_big"] + pair["alone_small"]
+    return {"out": big, "back": small, "price": price, "fuel": pair["isk"], "profit": price - pair["isk"],
+            "separate": separate, "separate_profit": price - separate, "saving": separate - pair["isk"],
+            "back_fuel": max(0.0, pair["isk"] - pair["alone_big"]),      # what the return load adds
+            "loads": big["loads"] + small["loads"]}
+
+
+def save_pair_link(db: Session, out_job: int, back_job: int, discount: float, s: pricing.Settings | None = None):
+    """The combined link for two jobs running opposite ways: their prices as quoted now and the
+    return discount, kept so the customer's page shows exactly what they were offered. The same
+    two jobs again update the one link. None when they aren't such a pair."""
+    from app.models import HaulPairLink
+    run = plan_selection(db, [out_job, back_job], [], s=s)
+    q = pair_quote(db, run, s)
+    if q is None or len(q["out"]["jobs"]) != 1 or len(q["back"]["jobs"]) != 1:
+        return None
+    o, b = q["out"]["jobs"][0], q["back"]["jobs"][0]
+    row = db.scalar(select(HaulPairLink).where(HaulPairLink.out_job_id == o["id"], HaulPairLink.back_job_id == b["id"]))
+    if row is None:
+        row = HaulPairLink(out_job_id=o["id"], back_job_id=b["id"])
+        db.add(row)
+    row.out_price, row.back_price = o["price"], b["price"]
+    row.discount = min(1.0, max(0.0, discount))
+    db.flush()
+    return row

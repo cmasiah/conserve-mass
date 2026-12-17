@@ -8,6 +8,7 @@
     <h2>{{ g.display_name }}</h2>
     <i class="hub-tier hub-t-{{ g.tier or pick.auto }}{{ ' hub-auto' if not g.tier }}">{{ hub_labels[g.tier or pick.auto] }}</i>
     {% if g.quotes_blocked %}<i class="hv-pill hv-pill-cap">NO QUOTES</i>{% endif %}{% if pick.raise %}<i class="hv-pill hv-pill-cap">+{{ pick.raise }}%</i>{% endif %}
+    <a class="ore-chip hub-view" href="/hauling-v2/preview?gid={{ g.id }}" target="_blank" rel="noopener" data-tip="Their page on the hauling site, read-only">View as customer</a>
   </div>
   <div class="hub-kpis">
     <span class="hub-kpi" {{ tc(g.display_name, [['Finished', f.done], ['Open', f.open], ['First', f.first | dt if f.first else '—'], ['Last', f.last | dt if f.last else '—']]) }}><i>Hauls</i><b>{{ f.hauls }}</b></span>

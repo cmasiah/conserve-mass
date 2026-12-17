@@ -132,3 +132,20 @@
 @media (max-width: 900px) { .ore-hud .hs-tr-facts { display: none; } }
 @media (prefers-reduced-motion: reduce) { .ore-hud .hs-tracker, .ore-hud .hs-tr-steps li.is-now .hs-node, .ore-hud .hs-tr-steps li.just .hs-node, .ore-hud .hs-tr-steps li.just b { animation: none; }
   .ore-hud .hs-tr-line i { transition: none; } }
+/* The owner's preview banner: unmistakable, never shown to a customer */
+.ore-hud .hs-preview { position: sticky; top: 0; z-index: 50; display: flex; align-items: center; gap: .8rem; padding: .4rem .9rem;
+  background: rgba(245, 158, 11, .14); border-bottom: 1px solid var(--amber); color: var(--bone); font-size: .82rem; }
+.ore-hud .hs-preview b { color: var(--amber); font-family: "Rajdhani", sans-serif; letter-spacing: .14em; }
+.ore-hud .hs-preview a { margin-left: auto; color: var(--amber); }
+/* A combined link: one strip per job inside the tracker, and the order's price card */
+.ore-hud .hs-tracker .hs-tr-x { position: absolute; top: .35rem; right: .5rem; }
+.ore-hud .hs-tr-part + .hs-tr-part { margin-top: .55rem; padding-top: .5rem; border-top: 1px solid rgba(148, 163, 184, .15); }
+.ore-hud .hs-tr-part .hs-tr-head { padding-right: 1.4rem; }
+.ore-hud .hs-leg { flex: none; font: 700 .62rem "Rajdhani", sans-serif; letter-spacing: .14em; padding: 0 .4rem; border: 1px solid; border-radius: 2px; }
+.ore-hud .hs-leg-out { color: #38bdf8; border-color: rgba(56, 189, 248, .5); }
+.ore-hud .hs-leg-back { color: var(--amber); border-color: rgba(245, 158, 11, .5); }
+.ore-hud .hs-order-price { margin-bottom: 1rem; }
+.ore-hud .hs-op-row { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 1px 10px; padding: .45rem 0; border-top: 1px solid var(--line); font-size: .88rem; }
+.ore-hud .hs-op-row b { color: var(--bone); font-weight: 500; }
+.ore-hud .hs-op-row em { grid-column: 1 / -1; font-style: normal; font-size: .75rem; color: var(--steel); }
+.ore-hud .hs-op-row.is-disc, .ore-hud .hs-op-row.is-disc b { color: var(--green); }

@@ -74,7 +74,7 @@ def _run_ctx(db: Session, request: Request, s: pricing.Settings) -> dict:
     if sel["job"] or sel["courier"] or sel["sim"]:
         run = board.plan_selection(db, sel["job"], sel["courier"], sel["sim"], hulls=_hulls(sel["hulls"]),
                                    avoid=sel["avoid"], s=s)
-    return {"sel": sel, "run": run, "sim": None, "mode": "board", "query": _query(sel),
+    return {"sel": sel, "run": run, "sim": None, "mode": "board", "query": _query(sel), "pair": board.pair_quote(db, run, s),
             "bookable": bool(run and any(not r.startswith("sim:") for r in run["job_fuel"]))}
 
 
@@ -358,6 +358,52 @@ def link_preview(request: Request):
            "character": user.get("name") or "Your character", "character_id": user.get("character_id"),
            "token": ""}
     return templates.TemplateResponse(request, "hv2_link.html", ctx)
+
+
+@router.post("/pair/link")
+async def pair_link(request: Request, db: Session = Depends(get_db)):
+    """Save a pair quote (two jobs, opposite ways, and the return discount) and hand back the one
+    link to send the customer."""
+    form = await request.form()
+    require_csrf(request, str(form.get("csrf", "")))
+    s = get_settings()
+    if not s.link_ready:
+        return JSONResponse({"error": "The hauling site isn't set up"}, status_code=400)
+    try:
+        out_job, back_job = int(str(form.get("out", ""))), int(str(form.get("back", "")))
+    except ValueError:
+        return JSONResponse({"error": "Pick two jobs"}, status_code=400)
+    disc = (pricing.parse_amount(str(form.get("discount", "")).rstrip("%")) or 0.0) / 100
+    row = board.save_pair_link(db, out_job, back_job, disc)
+    if row is None:
+        return JSONResponse({"error": "Those two jobs don't run opposite ways"}, status_code=400)
+    db.commit()
+    return JSONResponse({"url": f"{s.link_root}/order/p{row.id}", "id": row.id, "total": row.total})
+
+
+@router.get("/preview")
+def customer_preview(request: Request, key: str = "", gid: int = 0, db: Session = Depends(get_db)):
+    """See the hauling site as this customer: from a card (opens on its order) or the customer
+    hub (opens their page). Hands a short-lived signed ticket to the site, which shows it read-only."""
+    from urllib.parse import quote
+
+    from app.services.hauling_v2 import preview
+    s = get_settings()
+    back = f"/discord/customers#g{gid}" if gid else "/hauling-v2"
+    if not s.link_ready:
+        flash(request, "The hauling site isn't set up", "error")
+        return RedirectResponse(back, status_code=303)
+    got = None
+    if key:
+        got = preview.for_key(db, key)
+    elif gid:
+        group = db.get(HaulCustomerGroup, gid)
+        cid = preview.for_group(db, group) if group is not None else None
+        got = (cid, "") if cid else None
+    if got is None:
+        flash(request, "No character to look through: link a character to this customer first", "error")
+        return RedirectResponse(back, status_code=303)
+    return RedirectResponse(f"{s.link_root}/preview?t={quote(preview.ticket(*got))}", status_code=303)
 
 
 # ------------------------------------------------------------------ live data

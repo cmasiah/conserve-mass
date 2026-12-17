@@ -4,6 +4,7 @@ their own contracts, and linking an alt corporation by signing in with it."""
 import html
 import json
 import re
+from pathlib import Path
 
 import pytest
 from fastapi.testclient import TestClient
@@ -396,7 +397,7 @@ def test_a_contract_opens_its_tracker_over_the_map_and_no_one_elses_can_be_opene
     assert (d["ref"], d["kind"], d["title"], d["label"], d["at"]) == ("c30", "courier", "A → C-N4OD", "Pending", 0)
     assert d["stages"] == ["Pending", "Accepted", "Completed"] and ["Collateral", "2,000,000,000 ISK"] in d["facts"]
     assert d["map"]["detail"] == "line" and len(d["map"]["jumps"]) == 1 and d["map"]["pilots"] == []
-    assert set(d) == {"ref", "kind", "title", "stages", "at", "label", "done", "cancelled", "times", "facts", "map"}
+    assert set(d) == {"ref", "kind", "title", "stages", "at", "label", "done", "cancelled", "times", "facts", "price", "map"}
     assert "map" not in c.get("/order/c30.json").json()                                                  # the minute check is light
     # its own link: the same page, opened on the order (its map already in place)
     page = c.get("/order/c30")
@@ -542,3 +543,80 @@ def test_a_main_sees_contracts_from_an_alt_the_owner_linked_before_they_ever_sig
     db.commit()
     home = c.get("/").text
     assert 'data-order="c41"' in home and 'data-order="c40"' not in home
+
+
+def test_the_owner_previews_a_link_as_the_customer_read_only(site, monkeypatch):
+    """A ticket from the main app opens the site as that customer (one who never signed in too),
+    on the order, with a banner. Nothing can be quoted or sent, and no sign-in is recorded."""
+    c, db = site
+    from app.models import HaulWebCustomer
+    from app.services.hauling_v2 import preview
+    _contract(db, 50, issuer=9060, name="Never Here", corp=7700, frm=102, to=104, volume=70_000, status="in_progress")
+    db.commit()
+    assert preview.for_key(db, "contract:50") == (9060, "c50")
+    t = preview.ticket(9060, "c50")
+    assert preview.read(t)[0] == 9060 and preview.read(t + "x") is None and preview.read("junk") is None
+    body, sig = t.split(".")
+    import base64
+    forged = base64.urlsafe_b64encode(base64.urlsafe_b64decode(body + "==").replace(b"9060", b"9001")).decode().rstrip("=")
+    assert preview.read(forged + "." + sig) is None                                     # another customer: the signature fails
+    assert preview.read(preview.ticket(9060, "c50", now=1_000)) is None                    # expired
+    assert c.get("/preview?t=bad", follow_redirects=False).headers["location"] == "/login"
+    r = c.get(f"/preview?t={t}", follow_redirects=False)
+    assert r.headers["location"] == "/order/c50"
+    with TestClient(__import__("app.haul_app", fromlist=["app"]).app) as other:                # used once: a copy is dead
+        assert other.get(f"/preview?t={t}", follow_redirects=False).headers["location"] == "/login"
+    page = c.get("/order/c50").text
+    assert "PREVIEW" in page and "Never Here" in page and "Exit preview" in page
+    assert json.loads(re.search(r'id="hs-order-data">(.*?)</script>', page, re.S).group(1))["ref"] == "c50"
+    assert c.get("/order/c50.json").json()["ref"] == "c50"
+    monkeypatch.setattr(portal, "closed_to", lambda db, who: None)                        # as if they could be quoted
+    assert "quotes are off" in c.get("/?kind=courier&frm=A&to=C-N4OD&m3=1000&collateral=1").text
+    token = re.search(r'name="csrf" value="([^"]+)"', page).group(1)
+    assert c.post("/alt/start", data={"csrf": token}, follow_redirects=False).status_code == 403
+    assert db.get(HaulWebCustomer, 9060) is None                                           # nobody signed in
+    import time as _t
+    real = _t.time
+    monkeypatch.setattr(_t, "time", lambda: real() + preview.PREVIEW_SECONDS + 5)            # half an hour later
+    assert c.get("/order/c50", follow_redirects=False).headers["location"] == "/login"
+    monkeypatch.setattr(_t, "time", real)
+    assert "Preview closed" in c.get("/preview/exit").text
+    assert c.get("/order/c50", follow_redirects=False).headers["location"] == "/login"
+
+
+def test_a_combined_link_shows_both_jobs_each_tracked_and_the_price_offered(site, monkeypatch):
+    """Two jobs running opposite ways, saved as one link with a return discount: the customer
+    sees both jobs (each its own tracker), each way's price, the discount and the total; never
+    fuel, profit or what pairing saves. Someone else can't open it."""
+    c, db = site
+    from app.services import hauls
+    out_c = _contract(db, 60, issuer=9001, kind="item_exchange", frm=101, volume=600_000, status="finished")
+    back_c = _contract(db, 61, issuer=9001, kind="item_exchange", frm=104, volume=200_000, status="finished")
+    big, small = hauls.take_in(db, out_c, None), hauls.take_in(db, back_c, None)
+    big.dest_system_id, small.dest_system_id = 4, 1
+    db.commit()
+    row = board.save_pair_link(db, small.id, big.id, 0.5)              # either order: the bigger way is Out
+    db.commit()
+    assert (row.out_job_id, row.back_job_id) == (big.id, small.id) and row.total == row.out_price + round(row.back_price / 2)
+    assert board.save_pair_link(db, big.id, small.id, 0.25).id == row.id                     # one link per pair
+    row.discount = 0.5
+    db.commit()
+    assert board.save_pair_link(db, big.id, big.id, 0) is None
+    _sign_in(c, monkeypatch)
+    page = c.get(f"/order/p{row.id}")
+    assert page.status_code == 200
+    text = page.text
+    assert "Two-way haul" in text and "Return load discount −50%" in text and f"{row.total:,.0f}" in text
+    for word in ("Fuel", "fuel", "Profit", "profit", "saves", "SAVES"):
+        assert word not in text.split('id="hs-order-data"')[0].split("<body")[1], word
+    d = json.loads(re.search(r'id="hs-order-data">(.*?)</script>', text, re.S).group(1))
+    assert d["kind"] == "pair" and [p["ref"] for p in d["parts"]] == [f"b{big.id}", f"b{small.id}"]
+    assert all(p["stages"] for p in d["parts"]) and d["price"]["total"] == row.total
+    assert c.get(f"/order/p{row.id}.json").json()["parts"][1]["ref"] == f"b{small.id}"
+    single = c.get(f"/order/b{big.id}").text                                               # a single job: its own price
+    assert "Your order" in single and "Quote" in single
+    js = (Path(__file__).resolve().parents[1] / "app/web/static/haul-order.js").read_text()
+    assert "d.parts" in js and "RETURN" in js
+    c.post("/logout", data={"csrf": re.search(r'name="csrf" value="([^"]+)"', c.get("/").text).group(1)})
+    _sign_in(c, monkeypatch, cid=9002, name="Second", corp=5002)
+    assert c.get(f"/order/p{row.id}").status_code == 404
