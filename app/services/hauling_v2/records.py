@@ -169,14 +169,17 @@ def _main_of(group) -> str:
     return (head.name or "") if head else ""
 
 
-def _jobs(db: Session, ids: list[int], payer: tuple[str, int] | None = None) -> list[dict]:
+def _jobs(db: Session, ids: list[int], payer: tuple[str, int] | None = None, *, corp_id: int | None = None) -> list[dict]:
     """Every courier contract and bulk job these characters sent, newest first; with `payer`,
-    only those that customer paid for (a corp's, or a character's personal ones)."""
+    only those that customer paid for (a corp's, or a character's personal ones). With
+    `corp_id` (and no `ids`), every one sent from inside that corporation: on its behalf or
+    personally by a character in it."""
     snaps: dict[tuple[str, int], HaulPriceSnapshot] = {}
     for s in db.scalars(select(HaulPriceSnapshot).where(HaulPriceSnapshot.source == "job").order_by(HaulPriceSnapshot.id)):
         snaps[("c", s.contract_id) if s.contract_id else ("j", s.job_id)] = s
     jobs = []
-    for c in db.scalars(select(Contract).where(Contract.issuer_id.in_(ids), Contract.type == "courier")).unique():
+    who = Contract.issuer_corp_id == corp_id if corp_id is not None else Contract.issuer_id.in_(ids)
+    for c in db.scalars(select(Contract).where(who, Contract.type == "courier")).unique():
         if payer is not None and payer_of_contract(c) != payer:
             continue
         s = snaps.get(("c", c.contract_id))
@@ -185,8 +188,10 @@ def _jobs(db: Session, ids: list[int], payer: tuple[str, int] | None = None) -> 
                      "m3": c.volume_m3 or 0.0, "paid": c.reward_isk or 0.0, "collateral": c.collateral_isk or 0.0,
                      "fuel": s.fuel if s else None, "profit": (s.price - s.fuel) if s else None,
                      "href": f"/contracts/{c.contract_id}", "by": c.issuer_id})
-    for j in db.scalars(select(BulkJob).where(BulkJob.issuer_id.in_(ids))):
+    for j in db.scalars(select(BulkJob).where(BulkJob.issuer_id.in_(ids)) if corp_id is None else select(BulkJob)):
         if payer is not None and payer_of_job(j) != payer:
+            continue
+        if corp_id is not None and not any(x.issuer_corp_id == corp_id for x in j.contracts):
             continue
         s = snaps.get(("j", j.id))
         jobs.append({"at": j.last_issued_at, "kind": "bulk", "what": f"{j.title or j.requester} · {j.code}", "status": j.status,

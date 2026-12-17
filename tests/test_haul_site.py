@@ -514,3 +514,30 @@ def test_a_tracking_link_opened_before_signing_in_lands_on_the_order_after(site,
     c.post("/logout", data={"csrf": re.search(r'name="csrf" value="([^"]+)"', c.get("/").text).group(1)})
     c.get("/order/../hauling-v2", follow_redirects=False)
     assert _sign_in(c, monkeypatch).headers["location"] == "/"
+
+
+def test_a_main_sees_contracts_from_an_alt_the_owner_linked_before_they_ever_signed_in(site, monkeypatch):
+    """The owner pre-links a customer: their main, plus the alt corp (or alt character) they
+    contract from. The alt's contracts, sent personally from inside that corp, show for the
+    main on first sign-in, and the tracking link opens. Unlinked, they don't."""
+    c, db = site
+    alt = _contract(db, 40, issuer=9050, name="Alt Hauler", corp=7777, frm=102, to=104, volume=90_000,
+                    status="outstanding")                                     # personal, from inside the alt corp
+    _contract(db, 41, issuer=9051, name="Other Alt", corp=7778, frm=103, to=104, status="outstanding")
+    db.commit()
+    assert json.loads(alt.raw_json)["for_corporation"] is False
+    _sign_in(c, monkeypatch, cid=9001, name="Main")
+    assert 'data-order="c40"' not in c.get("/").text and c.get("/order/c40").status_code == 404
+    group = customers.create_group(db)                                         # the owner links them up
+    customers.link(db, group, "character", 9001, "Main", head=True)
+    customers.link(db, group, "corporation", 7777, "Alt Corp")
+    db.commit()
+    home = c.get("/").text
+    assert 'data-order="c40"' in home and 'data-order="c41"' not in home and "ALT · Alt Corp" in home
+    assert c.get("/order/c40").status_code == 200
+    # or the alt character itself instead of its corp
+    customers.unlink(db, "corporation", 7777)
+    customers.link(db, group, "character", 9051, "Other Alt")
+    db.commit()
+    home = c.get("/").text
+    assert 'data-order="c41"' in home and 'data-order="c40"' not in home
