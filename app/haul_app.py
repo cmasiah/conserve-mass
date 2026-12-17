@@ -24,7 +24,7 @@ from app.web.templating import csrf_token, templates
 log = logging.getLogger(__name__)
 settings = get_settings()
 STATIC = Path(__file__).parent / "web" / "static"
-ORDER_PATH = __import__("re").compile(r"^/order/[cb][0-9]{1,19}$")   # the only place a sign-in returns to
+ORDER_PATH = __import__("re").compile(r"^/order/[cbp][0-9]{1,19}$")   # the only place a sign-in returns to
 QUOTE_LIMIT = 10            # quotes per customer per discord_quotes.LIMIT_WINDOW: a page of the site is one
 
 app = FastAPI(title="Conserve Mass Hauling", docs_url=None, redoc_url=None, openapi_url=None)
@@ -97,6 +97,10 @@ async def customer(request: Request, db: Session = Depends(get_db)) -> HaulWebCu
     """The signed-in customer. Their corporation is asked of EVE again every hour, so the
     price tier follows a corp change (if EVE can't be asked, the last known one stands)."""
     if request.session.get("preview"):                  # the owner, looking through this customer's eyes
+        import time as _t
+        if float(request.session["preview"].get("until", 0)) < _t.time():     # previews end by themselves
+            request.session.clear()
+            raise _Out()
         if request.method != "GET":
             from fastapi import HTTPException
             raise HTTPException(403, "Preview: nothing is sent while previewing")
@@ -193,13 +197,14 @@ def preview_start(request: Request, t: str = "", db: Session = Depends(get_db)):
     """The owner's preview: a ticket signed by the main app opens the site as that customer,
     read-only, on the order it names. Anyone without a valid ticket goes to sign-in."""
     from app.services.hauling_v2 import preview
-    got = preview.read(t)
+    got = preview.read(t, spend=True)
     if got is None:
         return RedirectResponse("/login", status_code=303)
+    import time as _t
     cid, ref = got
     who = preview.customer_of(db, cid)
     request.session.clear()
-    request.session["preview"] = {"id": cid, "name": who.character_name}
+    request.session["preview"] = {"id": cid, "name": who.character_name, "until": _t.time() + preview.PREVIEW_SECONDS}
     return RedirectResponse(f"/order/{ref}" if ORDER_REF.match(ref or "") else "/", status_code=303)
 
 
@@ -279,13 +284,17 @@ def _home(request: Request, who: HaulWebCustomer, db: Session, order: dict | Non
                  alts=portal.alt_corps_of(db, who), waiting=portal.waiting_of(db, who), **got)
 
 
-ORDER_REF = __import__("re").compile(r"^[cb][0-9]{1,19}$")
-ORDER_KEYS = ("ref", "kind", "title", "stages", "at", "label", "done", "cancelled", "times", "facts")
+ORDER_REF = __import__("re").compile(r"^[cbp][0-9]{1,19}$")
+ORDER_KEYS = ("ref", "kind", "title", "stages", "at", "label", "done", "cancelled", "times", "facts", "price")
 
 
 def _order_out(o: dict) -> dict:
-    """What of an order goes to the page: its stages and what the customer contracted."""
-    return {k: o[k] for k in ORDER_KEYS}
+    """What of an order goes to the page: its stages, what the customer contracted and its
+    price. A combined link (two jobs) carries each job's own, and the price of both."""
+    if o["kind"] == "pair":
+        return {"ref": o["ref"], "kind": "pair", "title": o["title"], "price": o["price"],
+                "parts": [_order_out(p) for p in o["parts"]]}
+    return {k: o.get(k) for k in ORDER_KEYS}
 
 
 @app.get("/order/{ref}.json")

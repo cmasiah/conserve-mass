@@ -527,3 +527,4 @@
 .ore-hud .hv-pairq-f button { margin-left: auto; }
 .ore-hud .hv-pairq-f > span { white-space: nowrap; }
 .ore-hud .hv-pill.hv-pill-hold { max-width: 100%; white-space: normal; }   /* a long pilot name wraps inside the step */
+.ore-hud .hv-pairq-link { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; margin-top: 8px; font-size: .8rem; }

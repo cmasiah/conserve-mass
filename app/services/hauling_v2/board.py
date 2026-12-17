@@ -1130,3 +1130,23 @@ def pair_quote(db: Session, run: dict | None, s: pricing.Settings | None = None)
             "separate": separate, "separate_profit": price - separate, "saving": separate - pair["isk"],
             "back_fuel": max(0.0, pair["isk"] - pair["alone_big"]),      # what the return load adds
             "loads": big["loads"] + small["loads"]}
+
+
+def save_pair_link(db: Session, out_job: int, back_job: int, discount: float, s: pricing.Settings | None = None):
+    """The combined link for two jobs running opposite ways: their prices as quoted now and the
+    return discount, kept so the customer's page shows exactly what they were offered. The same
+    two jobs again update the one link. None when they aren't such a pair."""
+    from app.models import HaulPairLink
+    run = plan_selection(db, [out_job, back_job], [], s=s)
+    q = pair_quote(db, run, s)
+    if q is None or len(q["out"]["jobs"]) != 1 or len(q["back"]["jobs"]) != 1:
+        return None
+    o, b = q["out"]["jobs"][0], q["back"]["jobs"][0]
+    row = db.scalar(select(HaulPairLink).where(HaulPairLink.out_job_id == o["id"], HaulPairLink.back_job_id == b["id"]))
+    if row is None:
+        row = HaulPairLink(out_job_id=o["id"], back_job_id=b["id"])
+        db.add(row)
+    row.out_price, row.back_price = o["price"], b["price"]
+    row.discount = min(1.0, max(0.0, discount))
+    db.flush()
+    return row

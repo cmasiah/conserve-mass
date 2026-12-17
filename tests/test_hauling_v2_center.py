@@ -629,3 +629,29 @@ def test_view_as_customer_hands_a_ticket_to_the_hauling_site(client, center, mon
     loc = client.get(f"/hauling-v2/preview?gid={group.id}", follow_redirects=False).headers["location"]
     assert preview.read(unquote(loc.split("t=", 1)[1])) == (9100, "")
     assert "View as customer" in client.get(f"/discord/customers/{group.id}").text
+
+
+def test_a_pair_quote_saves_one_link_for_the_customer(client, center, monkeypatch):
+    db, _job = center
+    from types import SimpleNamespace
+
+    from app.models import HaulPairLink
+    from app.services import hauls
+    from app.services.hauling_v2 import preview
+    from app.web.routes import hauling_v2 as routes
+    a = _contract(db, 22, issuer=9006, name="Bulk Bob", corp=5006, kind="item_exchange", frm=101, volume=600_000)
+    b = _contract(db, 23, issuer=9006, name="Bulk Bob", corp=5006, kind="item_exchange", frm=104, volume=200_000)
+    big, small = hauls.take_in(db, a, None), hauls.take_in(db, b, None)
+    big.dest_system_id, small.dest_system_id = 4, 1
+    db.commit()
+    page = client.get(f"/hauling-v2/plan?job={big.id}&job={small.id}").text
+    assert "Save and copy link" in page and f'data-out="{big.id}"' in page and f'data-back="{small.id}"' in page
+    form = {"csrf": "t", "out": big.id, "back": small.id, "discount": "40"}
+    assert client.post("/hauling-v2/pair/link", data=form).status_code == 400                # no site: no link
+    monkeypatch.setattr(routes, "get_settings", lambda: SimpleNamespace(link_ready=True, link_root="https://haul.example.test"))
+    assert client.post("/hauling-v2/pair/link", data={**form, "csrf": "x"}).status_code == 403
+    d = client.post("/hauling-v2/pair/link", data=form).json()
+    row = db.get(HaulPairLink, d["id"])
+    assert d["url"] == f"https://haul.example.test/order/p{row.id}" and row.discount == pytest.approx(.4)
+    assert client.post("/hauling-v2/pair/link", data={**form, "back": big.id}).status_code == 400
+    assert preview.for_key(db, f"pair:{row.id}") == (9006, f"p{row.id}")

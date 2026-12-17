@@ -1,14 +1,22 @@
 """See the hauling site as a customer sees it. The owner asks from the main app (a job card or
 the customer hub); it hands over a short-lived signed ticket, and the hauling site opens as that
-customer, read-only: nothing can be quoted, requested or sent while previewing. The ticket is
-signed with a key of its own (from SESSION_SECRET), lives for a few minutes, and names one
-character and, optionally, one order."""
+customer, read-only: nothing can be quoted, requested or sent while previewing.
+
+Why it can't be forged or reused from outside:
+* Only the main app makes tickets, behind the owner's EVE sign-in; the hauling site's port
+  serves none of the main app.
+* A ticket is HMAC-SHA256 signed with a key of its own derived from SESSION_SECRET: without
+  that secret one can't be made or altered, and the 256-bit signature can't be guessed.
+* It lives 60 seconds and works once (its random nonce is spent on first use), so one seen in
+  a log or a browser history is already dead.
+* The preview it opens ends by itself after 30 minutes, and can only look, never send."""
 from __future__ import annotations
 
 import base64
 import hashlib
 import hmac
 import json
+import secrets
 import time
 
 from sqlalchemy import select
@@ -17,7 +25,9 @@ from sqlalchemy.orm import Session
 from app.models import BulkJob, Contract, Customer, HaulCustomerGroup, HaulDiscordUser, HaulWebCustomer
 from app.services.hauling_v2 import customers
 
-TICKET_SECONDS = 300
+TICKET_SECONDS = 60
+PREVIEW_SECONDS = 30 * 60
+_spent: dict[str, float] = {}         # nonce -> expiry: a ticket works once (both apps run in one process)
 
 
 def _key() -> bytes:
@@ -29,14 +39,16 @@ def _key() -> bytes:
 
 
 def ticket(character_id: int, ref: str = "", *, now: float | None = None) -> str:
-    body = json.dumps({"c": int(character_id), "r": ref, "e": int((now or time.time()) + TICKET_SECONDS)},
+    body = json.dumps({"c": int(character_id), "r": ref, "e": int((now or time.time()) + TICKET_SECONDS),
+                       "n": secrets.token_urlsafe(12)},
                       separators=(",", ":")).encode()
     sig = hmac.new(_key(), body, hashlib.sha256).digest()
     return base64.urlsafe_b64encode(body).decode().rstrip("=") + "." + base64.urlsafe_b64encode(sig).decode().rstrip("=")
 
 
-def read(tok: str, *, now: float | None = None) -> tuple[int, str] | None:
-    """(character id, order ref) from a valid, unexpired ticket; None otherwise."""
+def read(tok: str, *, now: float | None = None, spend: bool = False) -> tuple[int, str] | None:
+    """(character id, order ref) from a valid, unexpired, unused ticket; None otherwise. With
+    `spend`, the ticket is used up."""
     try:
         b64, s64 = str(tok).split(".", 1)
         body = base64.urlsafe_b64decode(b64 + "=" * (-len(b64) % 4))
@@ -49,10 +61,17 @@ def read(tok: str, *, now: float | None = None) -> tuple[int, str] | None:
         d = json.loads(body)
     except ValueError:
         return None
-    if int(d.get("e", 0)) < (now or time.time()):
+    t = now or time.time()
+    exp, nonce = int(d.get("e", 0)), str(d.get("n") or "")
+    if exp < t or not nonce:
         return None
-    ref = str(d.get("r") or "")
-    return int(d["c"]), ref
+    for k in [k for k, v in _spent.items() if v < t]:
+        _spent.pop(k, None)
+    if nonce in _spent:
+        return None
+    if spend:
+        _spent[nonce] = exp
+    return int(d["c"]), str(d.get("r") or "")
 
 
 def _head(group: HaulCustomerGroup | None) -> int | None:
@@ -86,6 +105,11 @@ def for_key(db: Session, key: str) -> tuple[int, str] | None:
     kind, _, raw = key.partition(":")
     if not raw.isdigit():
         return None
+    if kind == "pair":                                  # a combined link: as the customer of its jobs
+        from app.models import HaulPairLink
+        pair = db.get(HaulPairLink, int(raw))
+        got = for_key(db, f"job:{pair.out_job_id}") if pair is not None else None
+        return (got[0], f"p{pair.id}") if got else None
     if kind == "job":
         job = db.get(BulkJob, int(raw))
         if job is None or not job.live:

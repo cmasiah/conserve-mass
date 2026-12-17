@@ -39,7 +39,13 @@
       <span><i>Fuel</i><b class="num">{{ P.fuel | isk }}</b></span>
       <span><i>Profit</i><b class="num pos" data-pair-profit>{{ P.profit | isk }}</b></span>
       <button type="button" class="ore-preset small" data-pair-copy>Copy quote</button>
+      {% if P.out.jobs | length == 1 and P.back.jobs | length == 1 %}
+      <button type="button" class="ore-preset small" data-pair-link data-out="{{ P.out.jobs[0].id }}" data-back="{{ P.back.jobs[0].id }}" data-csrf="{{ csrf }}"
+        data-tip="Saves this price and discount, and copies one link: the customer sees both jobs, their prices and the total">Save and copy link</button>
+      {% endif %}
     </div>
+    <div class="hv-pairq-link" data-pair-url hidden><span class="k-l">Link</span><span class="hv-track-url" data-pair-url-text></span>
+      <a class="ore-chip" data-pair-view target="_blank" rel="noopener">View as customer</a></div>
   </section>
   {% endif %}
 

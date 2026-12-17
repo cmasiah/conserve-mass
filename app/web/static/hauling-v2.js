@@ -638,3 +638,27 @@
     b.classList.add('is-copied'); setTimeout(() => b.classList.remove('is-copied'), 1100);
   });
 })();
+
+// Pair quote → one link for the customer: saves the price and discount, copies the link.
+(() => {
+  document.addEventListener('click', async e => {
+    const b = e.target.closest && e.target.closest('[data-pair-link]'); if (!b) return;
+    const box = b.closest('[data-pairq]');
+    const fd = new FormData();
+    fd.append('csrf', b.dataset.csrf); fd.append('out', b.dataset.out); fd.append('back', b.dataset.back);
+    fd.append('discount', (box.querySelector('[data-pair-disc]') || {}).value || '');
+    const was = b.textContent; b.textContent = 'Saving…';
+    try {
+      const r = await fetch('/hauling-v2/pair/link', { method: 'POST', body: fd, credentials: 'same-origin', headers: { 'X-Requested-With': 'fetch' } });
+      const d = await r.json();
+      if (!r.ok || !d.url) throw new Error(d.error || 'Not saved');
+      await window.cmassCopy(d.url);
+      const row = box.querySelector('[data-pair-url]');
+      row.hidden = false; row.querySelector('[data-pair-url-text]').textContent = d.url;
+      row.querySelector('[data-pair-url-text]').dataset.clip = d.url;
+      row.querySelector('[data-pair-view]').href = '/hauling-v2/preview?key=pair:' + d.id;
+      b.textContent = '✓ Link copied';
+    } catch (err) { b.textContent = String(err.message || 'Not saved, try again'); }
+    setTimeout(() => { b.textContent = was; }, 2500);
+  });
+})();

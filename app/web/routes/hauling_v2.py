@@ -360,6 +360,27 @@ def link_preview(request: Request):
     return templates.TemplateResponse(request, "hv2_link.html", ctx)
 
 
+@router.post("/pair/link")
+async def pair_link(request: Request, db: Session = Depends(get_db)):
+    """Save a pair quote (two jobs, opposite ways, and the return discount) and hand back the one
+    link to send the customer."""
+    form = await request.form()
+    require_csrf(request, str(form.get("csrf", "")))
+    s = get_settings()
+    if not s.link_ready:
+        return JSONResponse({"error": "The hauling site isn't set up"}, status_code=400)
+    try:
+        out_job, back_job = int(str(form.get("out", ""))), int(str(form.get("back", "")))
+    except ValueError:
+        return JSONResponse({"error": "Pick two jobs"}, status_code=400)
+    disc = (pricing.parse_amount(str(form.get("discount", "")).rstrip("%")) or 0.0) / 100
+    row = board.save_pair_link(db, out_job, back_job, disc)
+    if row is None:
+        return JSONResponse({"error": "Those two jobs don't run opposite ways"}, status_code=400)
+    db.commit()
+    return JSONResponse({"url": f"{s.link_root}/order/p{row.id}", "id": row.id, "total": row.total})
+
+
 @router.get("/preview")
 def customer_preview(request: Request, key: str = "", gid: int = 0, db: Session = Depends(get_db)):
     """See the hauling site as this customer: from a card (opens on its order) or the customer
