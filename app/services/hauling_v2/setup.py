@@ -332,5 +332,16 @@ def _site(db: Session) -> dict:
     from app.config import get_settings
     from app.models import HaulWebCustomer
     from app.services.hauling_v2 import portal
+    people = []
+    for w in db.scalars(select(HaulWebCustomer).order_by(HaulWebCustomer.last_seen.desc())):
+        group = customers.group_of(db, "character", w.character_id, w.corporation_id)
+        user = portal.discord_behind(db, w)
+        raised = customers.quote_markup(db, user.discord_user_id) if user is not None else None
+        if not raised and group is not None and (group.markup_max or 0) > 0:
+            raised = (group.markup_min or 0.0, group.markup_max)
+        people.append({"id": w.character_id, "name": w.character_name, "first": w.first_seen, "last": w.last_seen,
+                       "customer": group.display_name if group is not None else "", "group_id": group.id if group else None,
+                       "raise": f"{raised[0] * 100:g}-{raised[1] * 100:g}" if raised else "",
+                       "blocked": bool(group is not None and group.quotes_blocked)})
     return {"ready": get_settings().link_ready, "detail": portal.map_detail(db), "choices": portal.MAP_CHOICES,
-            "customers": db.scalar(select(func.count()).select_from(HaulWebCustomer)) or 0}
+            "customers": len(people), "people": people}

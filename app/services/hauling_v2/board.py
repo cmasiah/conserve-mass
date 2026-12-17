@@ -559,7 +559,8 @@ def _strip(quote: pricing.Quote, paid: float | None = None) -> dict:
             "collateral_note": quote.collateral_note, "collateral_steps": quote.collateral_steps, "cherry_rate": quote.cherry_rate,
             "you_m3": _per_m3(quote.total, quote.m3), "competitor_m3": _per_m3(quote.competitor, quote.m3),
             "paid_m3": _per_m3(paid, quote.m3), "rate_card_m3": _per_m3(quote.rate_card, quote.m3),
-            "fuel_m3": _per_m3(quote.fuel, quote.m3), "why": pricing.explain(quote)}
+            "fuel_m3": _per_m3(quote.fuel, quote.m3), "why": pricing.explain(quote),
+            "min_profit": (quote.terms or {}).get("min_profit", 0.0)}
 
 
 def _per_m3(isk: float | None, m3: float) -> float | None:

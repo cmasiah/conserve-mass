@@ -547,3 +547,20 @@ def test_add_a_customer_takes_a_name_only_eve_knows(client, center, monkeypatch)
     assert setup.member_group(db, "character", 2119000001) is not None
     assert "is a customer" in page and "Nobody called" not in page
     assert "by exact name" in _pages(client)
+
+
+def test_the_accounts_panel_lists_who_signed_in_on_the_hauling_site(client, center):  # noqa: F811
+    db, _job = center
+    from app.db import utcnow
+    from app.models import HaulWebCustomer
+    now = utcnow()
+    for cid, name in ((9600, "Kaz Alt"), (9601, "Plain Pilot")):
+        db.add(HaulWebCustomer(character_id=cid, character_name=name, corporation_id=5001, first_seen=now, last_seen=now, checked_at=now))
+    g = customers.create_group(db)
+    customers.link(db, g, "character", 9600, "Kaz Alt", head=True)
+    g.markup_min, g.markup_max, g.quotes_blocked = .3, .8, True
+    db.commit()
+    page = client.get("/discord/customers").text
+    assert 'data-more="site-people"' in page and ">2 signed in<" in page and 'data-sort-key="hv2.site.people"' in page
+    rows = page[page.index('id="site-people"'):page.index("</table>", page.index('id="site-people"'))]
+    assert "Kaz Alt" in rows and "Plain Pilot" in rows and "+30-80%" in rows and "NO QUOTES" in rows and f'href="#g{g.id}"' in rows
