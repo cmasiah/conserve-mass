@@ -572,3 +572,25 @@ def test_a_plan_of_two_opposite_jobs_books_the_return_only_what_it_adds(db):
     assert plan.job_fuel["job:2"] == pytest.approx(plan.isk - plan.job_fuel["job:1"])
     assert plan.job_fuel["job:2"] < 10 * M and sum(plan.job_fuel.values()) == pytest.approx(plan.isk)
     assert plan.saving > 30 * M                                           # what pairing saves, for the manifest
+
+
+def test_a_shuttle_crew_parked_away_comes_in_as_one_fleet_and_either_end_may_start(db):
+    """Hulls parked at the far end or elsewhere come in as one fleet jump (one cyno a hop), not
+    one hull at a time. Starting from either end is tried and the cheaper kept: never worse
+    than starting from A."""
+    out, back = _pair()
+    _world(db)
+    for at in (4, 2):
+        crew = [_pilot("A", 1, at=at), _pilot("B", 2, at=at, saving=0.07), _pilot("C", 3, at=at)]
+        p = pl.Planner(db, crew, prices=PRICES)
+        plan = p.shuttle(1, out, 4, back)
+        first_jumps = []
+        for st in plan.steps:
+            if st["kind"] != "jump":
+                break
+            first_jumps.append(st)
+        assert all(len(st["pilots"]) == 3 for st in first_jumps)                       # together
+        p.fleet, p.cynos = min(crew, key=lambda x: x.range_ly), {p.home_id, 1, 4, at}
+        a_first = p._shuttle(1, out, 4, back, crew, True, bare=False)
+        p.fleet, p.cynos = None, None
+        assert plan.cyno_lights <= a_first.cyno_lights

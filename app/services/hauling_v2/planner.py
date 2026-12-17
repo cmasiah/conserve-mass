@@ -674,10 +674,12 @@ class Planner:
         self.fleet = min(crew, key=lambda p: p.range_ly)
         self.cynos = {self.home_id, a_id, b_id} | {self.where(p) for p in crew}
         try:
-            options = [self._shuttle(a_id, out, b_id, back, crew, return_home, bare=False)]
+            # Either end first: hulls already sitting at B start with B's load, not an empty jump to A.
+            ways = ((a_id, out, b_id, back), (b_id, back, a_id, out))
+            options = [self._shuttle(*w, crew, return_home, bare=False) for w in ways]
             at_home = all(self.where(p) == self.home_id for p in crew)
             if return_home and at_home and self.home_id in (a_id, b_id):
-                options.append(self._shuttle(a_id, out, b_id, back, crew, return_home, bare=True))
+                options += [self._shuttle(*w, crew, return_home, bare=True) for w in ways]
             return min(options, key=lambda pl: (pl.cyno_lights, round(pl.isk, 2)))
         finally:
             self.fleet, self.cynos = None, None
@@ -707,15 +709,17 @@ class Planner:
             nonlocal first
             carried = sum(loads.values())
             jobs = {ref: m3 * carried / (out.m3 if side == "out" else back.m3) for ref, m3 in shares[side].items()}
-            legs = []
+            legs, approach = [], []
             for p in crew_now:
-                if at[p.id] != frm:                     # get to the pickup first
-                    approach = self.leg(p, at[p.id], frm, purpose="approach", bare=bare)
-                    if approach is not None:
-                        plan.legs.append(approach)
-                        plan.steps += self._jump_steps([approach], first)
-                        first = False
+                if at[p.id] != frm:                     # get to the pickup first: together, one cyno
+                    leg = self.leg(p, at[p.id], frm, purpose="approach", bare=bare)
+                    if leg is not None:
+                        approach.append(leg)
                     at[p.id] = frm
+            if approach:
+                plan.legs += approach
+                plan.steps += self._jump_steps(approach, first)
+                first = False
             if loads:
                 step = self._load_step(frm, loads, bare=bare)
                 if bare and first:

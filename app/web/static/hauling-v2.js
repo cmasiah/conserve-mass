@@ -618,7 +618,7 @@
   const isk = v => { const a = Math.abs(v); return a >= 1e9 ? (v / 1e9).toFixed(2) + 'B' : a >= 1e6 ? (v / 1e6).toFixed(2) + 'M' : Math.round(v).toLocaleString(); };
   const sums = box => {
     const disc = Math.min(100, Math.max(0, parseFloat((box.querySelector('[data-pair-disc]') || {}).value) || 0)) / 100;
-    const out = +box.dataset.out, back = Math.round(+box.dataset.back * (1 - disc)), fuel = +box.dataset.fuel;
+    const out = +box.dataset.out, back = Math.round(+box.dataset.back * (1 - disc)), fuel = +box.dataset.pairFuel;
     return { disc, out, back, total: out + back, profit: out + back - fuel };
   };
   document.addEventListener('input', e => {
