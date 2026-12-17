@@ -166,7 +166,7 @@ def card_partial(request: Request, key: str = "", db: Session = Depends(get_db))
     card = board.card(db, key)
     if card is None:
         raise HTTPException(404, "No such card")
-    return render(request, "partials/hv2_card.html", card=card, pct=_pct,
+    return render(request, "partials/hv2_card.html", card=card, pct=_pct, track=board.tracking_link(db, key),
                   back=request.query_params.get("back") or "/hauling-v2")
 
 

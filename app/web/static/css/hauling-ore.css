@@ -502,3 +502,8 @@
 .ore-hud .hv-need { display: block; margin-top: .35rem; color: var(--red); font-size: .8rem; text-align: center; }
 .ore-hud .hv-need[hidden] { display: none; }
 .ore-hud .hv-av { vertical-align: middle; border-radius: 2px; margin-right: .3rem; }
+.ore-hud .hv-track { display: flex; align-items: center; gap: .55rem; margin: .5rem 0; padding: .4rem .55rem; min-width: 0;
+  border: 1px dashed rgba(56, 189, 248, .4); border-radius: 2px; }
+.ore-hud .hv-track .k-l { flex: none; }
+.ore-hud .hv-track-url { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: #7dd3fc; font-size: .82rem; font-variant-numeric: tabular-nums; }
+.ore-hud .hv-track .ore-chip { flex: none; }

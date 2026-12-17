@@ -252,6 +252,30 @@ def _plan_shuttle(planner: Planner, ends: tuple[int, int], payload: tuple[dict, 
     return plan
 
 
+def tracking_link(db: Session, key: str) -> str | None:
+    """The customer's link to follow this job on the hauling site (it opens the site on the
+    order, after an EVE sign-in): a courier by its contract, anything in a bulk job by the job.
+    None when the site isn't set up or the card isn't a customer's haul."""
+    from app.config import get_settings
+    s = get_settings()
+    if not s.link_ready:
+        return None
+    kind, _, raw = key.partition(":")
+    if not raw.isdigit():
+        return None
+    if kind == "job":
+        return f"{s.link_root}/order/b{int(raw)}"
+    if kind == "contract":
+        c = db.get(Contract, int(raw))
+        if c is None:
+            return None
+        if c.job_id:
+            return f"{s.link_root}/order/b{c.job_id}"
+        if c.type == "courier":
+            return f"{s.link_root}/order/c{c.id}"
+    return None
+
+
 def _new_run(pilots: list[fleet.Pilot], stand_in: bool, avoid=()) -> dict:
     return {"plans": [], "steps": [], "job_fuel": {}, "errors": [], "stand_in": stand_in, "pilots": pilots,
             "isk": 0.0, "ly": 0.0, "cyno_lights": 0, "loads": 0, "isotopes": {}, "fatigue": {},

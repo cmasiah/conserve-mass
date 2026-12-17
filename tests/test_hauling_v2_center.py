@@ -558,3 +558,27 @@ def test_a_card_with_the_hub_price_under_floor_flag_opens(client, center, monkey
         r = client.get(url)
         assert r.status_code == 200, (url, r.status_code)
         assert "HUB PRICE UNDER FLOOR" in r.text and "fuel + min profit" in r.text and "Short by" in r.text, url
+
+
+def test_a_card_offers_the_customers_tracking_link_when_the_site_is_set_up(client, center, monkeypatch):
+    db, job = center
+    assert board.tracking_link(db, f"job:{job.id}") is None                                    # no site: no link
+    assert "Tracking link" not in client.get(f"/hauling-v2/card?key=job:{job.id}").text
+    from app.config import get_settings
+    s = get_settings()
+    with monkeypatch.context() as m:                     # the site set up (only for the link itself:
+        for k, v in (("link_client_id", "id"), ("link_client_secret", "s"),          # the app then serves /link only
+                     ("link_base_url", "https://haul.example.test"),                 # to that host, not this test's)
+                     ("session_secret", "a-long-enough-test-secret-for-the-site-0123456789")):
+            m.setattr(s, k, v)
+        links = {k: board.tracking_link(db, k) for k in (f"job:{job.id}", "contract:1", "contract:5", "sim:3", "contract:999999")}
+        part = next(iter(job.contracts))
+        links["part"] = board.tracking_link(db, f"contract:{part.contract_id}")
+    assert links[f"job:{job.id}"] == f"https://haul.example.test/order/b{job.id}"
+    assert links["contract:1"] == "https://haul.example.test/order/c1"                       # a courier
+    assert links["contract:5"] is None                                                         # an item exchange of no job
+    assert links["part"] == f"https://haul.example.test/order/b{job.id}"                     # a bulk job's contract: the job
+    assert links["sim:3"] is None and links["contract:999999"] is None
+    monkeypatch.setattr(board, "tracking_link", lambda db, key: f"https://haul.example.test/order/b{job.id}")
+    d = client.get(f"/hauling-v2/card?key=job:{job.id}").text
+    assert "Tracking link" in d and f'data-copy="https://haul.example.test/order/b{job.id}"' in d and "Copy link" in d
