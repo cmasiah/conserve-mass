@@ -1,4 +1,5 @@
 {#- The customer site's header: logo, name, and the corner (alt corp, tier, who, sign out). -#}
+  {% if preview %}<div class="hs-preview" role="status"><b>PREVIEW</b><span>Seeing the site as {{ who.character_name }} · nothing can be sent</span><a href="/preview/exit">Exit preview</a></div>{% endif %}
   <header class="ore-head hs-head">
     <img class="hs-logo" src="/static/conserve-mass-icon.png?v={{ ASSET_V }}" alt="" width="44" height="44">
     <h1><a class="hs-home" href="/">Conserve Mass Hauling</a></h1>

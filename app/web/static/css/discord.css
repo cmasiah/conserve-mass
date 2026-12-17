@@ -309,3 +309,4 @@
 .ore-hud .hub-saved { grid-column: 1 / -1; min-height: 1em; font-size: .78rem; }
 .ore-hud .hub-hist td { font-size: .85rem; padding: .35rem .45rem; }
 .ore-hud .hub-set .hv-cdisc input[name="markup"] { width: 5.5rem; }
+.ore-hud .hub-head .hub-view { margin-left: auto; }

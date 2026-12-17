@@ -22,6 +22,7 @@
   <span class="k-l">Tracking link</span>
   <span class="hv-track-url" data-clip="{{ track }}">{{ track }}</span>
   <button type="button" class="ore-chip" data-copy="{{ track }}" data-tip="For the customer: they sign in with EVE and see this job's status, live">Copy link</button>
+  <a class="ore-chip" href="/hauling-v2/preview?key={{ card.key | urlencode }}" target="_blank" rel="noopener" data-tip="Opens their link as they'd see it, read-only">View as customer</a>
 </div>
 {% endif %}
 {% if card.who and (card.strip or card.error) %}{% set T = {'initiative': 'Initiative', 'cherry': 'CDSY', 'outside': 'Outside'} %}{% set w = card.who %}

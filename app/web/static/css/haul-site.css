@@ -132,3 +132,8 @@
 @media (max-width: 900px) { .ore-hud .hs-tr-facts { display: none; } }
 @media (prefers-reduced-motion: reduce) { .ore-hud .hs-tracker, .ore-hud .hs-tr-steps li.is-now .hs-node, .ore-hud .hs-tr-steps li.just .hs-node, .ore-hud .hs-tr-steps li.just b { animation: none; }
   .ore-hud .hs-tr-line i { transition: none; } }
+/* The owner's preview banner: unmistakable, never shown to a customer */
+.ore-hud .hs-preview { position: sticky; top: 0; z-index: 50; display: flex; align-items: center; gap: .8rem; padding: .4rem .9rem;
+  background: rgba(245, 158, 11, .14); border-bottom: 1px solid var(--amber); color: var(--bone); font-size: .82rem; }
+.ore-hud .hs-preview b { color: var(--amber); font-family: "Rajdhani", sans-serif; letter-spacing: .14em; }
+.ore-hud .hs-preview a { margin-left: auto; color: var(--amber); }

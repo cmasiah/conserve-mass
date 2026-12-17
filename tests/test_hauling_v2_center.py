@@ -582,6 +582,7 @@ def test_a_card_offers_the_customers_tracking_link_when_the_site_is_set_up(clien
     monkeypatch.setattr(board, "tracking_link", lambda db, key: f"https://haul.example.test/order/b{job.id}")
     d = client.get(f"/hauling-v2/card?key=job:{job.id}").text
     assert "Tracking link" in d and f'data-copy="https://haul.example.test/order/b{job.id}"' in d and "Copy link" in d
+    assert f'href="/hauling-v2/preview?key=job%3A{job.id}"' in d and "View as customer" in d
 
 
 def test_two_jobs_running_opposite_ways_get_one_pair_quote(center, client):  # noqa: F811
@@ -605,3 +606,26 @@ def test_two_jobs_running_opposite_ways_get_one_pair_quote(center, client):  # n
     assert "Pair quote" not in client.get(f"/hauling-v2/plan?job={big.id}").text
     js = (Path(__file__).resolve().parents[1] / "app/web/static/hauling-v2.js").read_text()
     assert "[data-pair-disc]" in js and "Two-way haul" in js
+
+
+def test_view_as_customer_hands_a_ticket_to_the_hauling_site(client, center, monkeypatch):
+    db, job = center
+    from types import SimpleNamespace
+    from urllib.parse import unquote
+
+    from app.services.hauling_v2 import preview
+    from app.web.routes import hauling_v2 as routes
+    assert client.get(f"/hauling-v2/preview?key=job:{job.id}", follow_redirects=False).headers["location"] == "/hauling-v2"
+    monkeypatch.setattr(routes, "get_settings", lambda: SimpleNamespace(link_ready=True, link_root="https://haul.example.test"))
+    loc = client.get(f"/hauling-v2/preview?key=job:{job.id}", follow_redirects=False).headers["location"]
+    assert loc.startswith("https://haul.example.test/preview?t=")
+    assert preview.read(unquote(loc.split("t=", 1)[1])) == (9006, f"b{job.id}")       # the sender: no customer group
+    group = customers.create_group(db)
+    customers.link(db, group, "character", 9100, "Bob Main", head=True)
+    customers.link(db, group, "character", 9006, "Bulk Bob")
+    db.commit()
+    loc = client.get(f"/hauling-v2/preview?key=job:{job.id}", follow_redirects=False).headers["location"]
+    assert preview.read(unquote(loc.split("t=", 1)[1])) == (9100, f"b{job.id}")       # their main, as they'd sign in
+    loc = client.get(f"/hauling-v2/preview?gid={group.id}", follow_redirects=False).headers["location"]
+    assert preview.read(unquote(loc.split("t=", 1)[1])) == (9100, "")
+    assert "View as customer" in client.get(f"/discord/customers/{group.id}").text

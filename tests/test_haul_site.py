@@ -542,3 +542,31 @@ def test_a_main_sees_contracts_from_an_alt_the_owner_linked_before_they_ever_sig
     db.commit()
     home = c.get("/").text
     assert 'data-order="c41"' in home and 'data-order="c40"' not in home
+
+
+def test_the_owner_previews_a_link_as_the_customer_read_only(site, monkeypatch):
+    """A ticket from the main app opens the site as that customer (one who never signed in too),
+    on the order, with a banner. Nothing can be quoted or sent, and no sign-in is recorded."""
+    c, db = site
+    from app.models import HaulWebCustomer
+    from app.services.hauling_v2 import preview
+    _contract(db, 50, issuer=9060, name="Never Here", corp=7700, frm=102, to=104, volume=70_000, status="in_progress")
+    db.commit()
+    assert preview.for_key(db, "contract:50") == (9060, "c50")
+    t = preview.ticket(9060, "c50")
+    assert preview.read(t)[0] == 9060 and preview.read(t + "x") is None and preview.read("junk") is None
+    assert preview.read(preview.ticket(9060, "c50", now=1_000)) is None                    # expired
+    assert c.get("/preview?t=bad", follow_redirects=False).headers["location"] == "/login"
+    r = c.get(f"/preview?t={t}", follow_redirects=False)
+    assert r.headers["location"] == "/order/c50"
+    page = c.get("/order/c50").text
+    assert "PREVIEW" in page and "Never Here" in page and "Exit preview" in page
+    assert json.loads(re.search(r'id="hs-order-data">(.*?)</script>', page, re.S).group(1))["ref"] == "c50"
+    assert c.get("/order/c50.json").json()["ref"] == "c50"
+    monkeypatch.setattr(portal, "closed_to", lambda db, who: None)                        # as if they could be quoted
+    assert "quotes are off" in c.get("/?kind=courier&frm=A&to=C-N4OD&m3=1000&collateral=1").text
+    token = re.search(r'name="csrf" value="([^"]+)"', page).group(1)
+    assert c.post("/alt/start", data={"csrf": token}, follow_redirects=False).status_code == 403
+    assert db.get(HaulWebCustomer, 9060) is None                                           # nobody signed in
+    assert "Preview closed" in c.get("/preview/exit").text
+    assert c.get("/order/c50", follow_redirects=False).headers["location"] == "/login"

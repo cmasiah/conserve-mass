@@ -360,6 +360,31 @@ def link_preview(request: Request):
     return templates.TemplateResponse(request, "hv2_link.html", ctx)
 
 
+@router.get("/preview")
+def customer_preview(request: Request, key: str = "", gid: int = 0, db: Session = Depends(get_db)):
+    """See the hauling site as this customer: from a card (opens on its order) or the customer
+    hub (opens their page). Hands a short-lived signed ticket to the site, which shows it read-only."""
+    from urllib.parse import quote
+
+    from app.services.hauling_v2 import preview
+    s = get_settings()
+    back = f"/discord/customers#g{gid}" if gid else "/hauling-v2"
+    if not s.link_ready:
+        flash(request, "The hauling site isn't set up", "error")
+        return RedirectResponse(back, status_code=303)
+    got = None
+    if key:
+        got = preview.for_key(db, key)
+    elif gid:
+        group = db.get(HaulCustomerGroup, gid)
+        cid = preview.for_group(db, group) if group is not None else None
+        got = (cid, "") if cid else None
+    if got is None:
+        flash(request, "No character to look through: link a character to this customer first", "error")
+        return RedirectResponse(back, status_code=303)
+    return RedirectResponse(f"{s.link_root}/preview?t={quote(preview.ticket(*got))}", status_code=303)
+
+
 # ------------------------------------------------------------------ live data
 
 @router.get("/live")
