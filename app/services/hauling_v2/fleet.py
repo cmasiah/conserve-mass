@@ -96,6 +96,14 @@ class Pilot:
                 return i + 1
         return None
 
+    @property
+    def bare_hold(self) -> float:
+        """The hold with every low slot an expander and no economizers riding in it (they
+        were left at home): the full hold plus the room the three economizers took."""
+        econ_vol = (self.profile.bonus or jump.BONUS_DEFAULTS).get("economizer_volume",
+                                                                   jump.BONUS_DEFAULTS["economizer_volume"])
+        return self.hold + econ_vol * jump.LOW_SLOTS
+
     def economizers_for(self, m3: float) -> int:
         """Economizers that stay fitted with this load aboard (3 when empty)."""
         cls = self.load_class(m3) or len(self.limits)
