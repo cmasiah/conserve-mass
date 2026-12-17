@@ -4,6 +4,8 @@
 //    data-tip-head="Title" and/or data-tip-rows='[["Label","value","note"], ...]' (JSON; the
 //    note is optional) it is drawn as a full hover card: title, label/value rows, then the
 //    data-tip text as a closing line. The same card everywhere, without per-row markup.
+//  - title="" and .wb > .wb-tip: turned into [data-tip] on the way in, so the browser's own
+//    tooltip never shows and every hover on every page is the same card.
 //  - .tip > .tip-body: the richer hover cards, copied into a layer on top of the page, keeping
 //    the page's look (the .hud / .ore-hud classes and the .tip's own classes come along).
 (() => {
@@ -79,8 +81,21 @@
   }
   function hideCard() { if (layer) layer.replaceChildren(); cardFor = null; }
 
+  // The site's one hover: a browser title="" (its plain grey box) and the older in-place
+  // .wb-tip labels become this card the moment they are pointed at. A title set again later
+  // (a toggled button) is picked up again the same way.
+  function adopt(el) {
+    for (let n = el; n && n.nodeType === 1; n = n.parentElement) {
+      const t = n.getAttribute('title');
+      if (t && !(n instanceof SVGElement) && n.tagName !== 'IFRAME') { n.dataset.tip = t; n.removeAttribute('title'); }
+      const wb = (n.classList.contains('wb') || n.classList.contains('pi-ready')) && n.querySelector(':scope > .wb-tip');
+      if (wb && !n.dataset.tip) n.dataset.tip = wb.textContent.trim();
+    }
+  }
+
   function over(e) {
     const el = e.target.closest ? e.target : null; if (!el) return;
+    adopt(el);
     let tip = el.closest('.tip');
     const own = el.closest('button[data-tip]');
     if (tip && own && tip.contains(own)) tip = null;          // a button inside a card says what it does

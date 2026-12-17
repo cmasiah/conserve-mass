@@ -318,12 +318,37 @@ async def save_message(pid: int, request: Request, db: Session = Depends(get_db)
 
 # ------------------------------------------------------------------ Customers and Quotes
 
+def _hub_ctx(db: Session) -> dict:
+    from app.services.hauling_v2 import customers, hub, setup
+    return {"tiers": setup.TIERS, "hub_labels": {**hub.TIER_LABEL, "": "Auto"}, "show_markup": customers.show_markup}
+
+
 @router.get("/customers")
-def customers_page(request: Request, db: Session = Depends(get_db)):
-    from app.services.hauling_v2 import customers, linking, setup
-    return render(request, "discord_customers.html", dc_page="customers", groups=setup.groups(db), tiers=setup.TIERS,
-                  names=setup.known_names(db), discord=setup.discord_users(db), lists=setup.lists(db),
-                  show_markup=customers.show_markup, link_ready=get_settings().link_ready, login_paused=linking.paused())
+def customers_page(request: Request, c: int = 0, db: Session = Depends(get_db)):
+    """The customer hub: every customer in one list, the picked one beside it, and the inbox."""
+    from app.models import HaulCustomerGroup
+    from app.services.hauling_v2 import hub, linking, setup
+    if hub.fold_discord(db):
+        db.commit()
+    over = hub.overview(db)
+    group = db.get(HaulCustomerGroup, c) if c else (over["rows"][0]["g"] if over["rows"] else None)
+    return render(request, "discord_customers.html", dc_page="customers", hub=over, inbox_days=hub.INBOX_DAYS,
+                  pick=hub.detail(db, group) if group is not None else None,
+                  names=setup.known_names(db), lists=setup.lists(db), link_ready=get_settings().link_ready,
+                  login_paused=linking.paused(), **_hub_ctx(db))
+
+
+@router.get("/customers/{gid}")
+def customer_detail(request: Request, gid: int, db: Session = Depends(get_db)):
+    """One customer's panel, swapped in beside the list."""
+    from fastapi import HTTPException
+
+    from app.models import HaulCustomerGroup
+    from app.services.hauling_v2 import hub
+    group = db.get(HaulCustomerGroup, gid)
+    if group is None:
+        raise HTTPException(404, "No such customer")
+    return render(request, "partials/dc_hub_detail.html", pick=hub.detail(db, group), **_hub_ctx(db))
 
 
 @router.get("/quotes")

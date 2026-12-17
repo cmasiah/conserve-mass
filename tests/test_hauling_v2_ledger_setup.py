@@ -6,6 +6,7 @@ from pathlib import Path
 
 import pytest
 
+from app.db import utcnow
 from app.services.hauling_v2 import competitors, customers, ledger, pricing, setup
 from tests.test_assets import client  # noqa: F401 (fixture: signed in, csrf "t")
 from tests.test_hauling_v2_center import center  # noqa: F401 (fixture: the test world with jobs)
@@ -151,8 +152,9 @@ def test_a_customer_is_built_by_linking_names_and_its_settings_reach_every_membe
         who = customers.profile_of(db, db.get(Contract, cid))
         assert (who.tier, who.trusted, who.discount, who.group_id) == ("cherry", True, 0.05, group.id)
     assert customers.quote_block(db, character_id=9005) == "Not today."
-    page = _pages(client)
-    assert "NO QUOTES" in page and "Seller Corp ✕" in page and f'id="g{group.id}"' in page
+    page = client.get(f"/discord/customers?c={group.id}").text          # the hub, that customer open beside the list
+    assert "NO QUOTES" in page and 'aria-label="Detach Seller Corp"' in page and f'id="g{group.id}"' in page
+    assert 'value="Not today."' in page and f'action="/hauling-v2/setup/group/{group.id}" data-autosave' in page
     client.post("/hauling-v2/setup/unlink", data={**T, "kind": "corporation", "entity_id": 5004})
     client.post("/hauling-v2/setup/unlink", data={**T, "kind": "character", "entity_id": 9005})
     db.expire_all()
@@ -179,7 +181,8 @@ def test_a_discord_account_can_be_blocked_with_its_own_message_before_it_ever_li
     assert customers.quote_block(db, discord_user_id=424242) == "Try my service instead."
     assert customers.quote_block(db, discord_user_id=7) is None
     page = _pages(client)
-    assert "rival" in page and "424242" in page and ">BLOCKED</i>" in page
+    inbox = page[page.index('id="hub-inbox"'):]                    # never signed in: its block stays on the account
+    assert "rival" in inbox and "424242" in inbox and ">NO QUOTES</i>" in inbox and "Lift block" in inbox
     client.post("/hauling-v2/setup/discord", data={**T, "discord_user_id": "424242", "blocked": 0})
     db.expire_all()
     assert customers.quote_block(db, discord_user_id=424242) is None
@@ -373,7 +376,8 @@ def test_an_alt_corp_request_is_approved_or_denied_on_setup(client, center):  # 
     group = customers.group_of(db, "corporation", 7001)
     assert group is not None and group.trusted and customers.group_of(db, "character", 9001).id == group.id
     assert customers.group_of(db, "corporation", 7002) is None and not alt_links.pending(db)
-    assert "Alt Holdings" in _pages(client)                                    # now a customer's member
+    page = client.get(f"/discord/customers?c={group.id}").text
+    assert "Alt Holdings" in page and "Main Pilot" in page                  # now a member of the main's customer
 
 
 def test_orders_are_opened_slowed_or_paused_on_setup(client, center):  # noqa: F811
@@ -546,7 +550,7 @@ def test_add_a_customer_takes_a_name_only_eve_knows(client, center, monkeypatch)
     db.expire_all()
     assert setup.member_group(db, "character", 2119000001) is not None
     assert "is a customer" in page and "Nobody called" not in page
-    assert "by exact name" in _pages(client)
+    assert "exact EVE name" in _pages(client)
 
 
 def test_the_accounts_panel_lists_who_signed_in_on_the_hauling_site(client, center):  # noqa: F811
@@ -564,3 +568,65 @@ def test_the_accounts_panel_lists_who_signed_in_on_the_hauling_site(client, cent
     assert 'data-more="site-people"' in page and ">2 signed in<" in page and 'data-sort-key="hv2.site.people"' in page
     rows = page[page.index('id="site-people"'):page.index("</table>", page.index('id="site-people"'))]
     assert "Kaz Alt" in rows and "Plain Pilot" in rows and "+30-80%" in rows and "NO QUOTES" in rows and f'href="#g{g.id}"' in rows
+
+
+# ------------------------------------------------------------------ the customer hub
+
+def test_the_customer_hub_is_one_record_per_person_with_an_inbox_history_and_search(client, center):  # noqa: F811
+    db, _job = center
+    from app.models import HaulDiscordUser, HaulWebCustomer
+    from app.services.hauling_v2 import hub, linking
+    # a Discord account raised and blocked on its own: taken onto its character's customer (made now)
+    linking.store(db, 31337, "kazcb", 9005, "Cold Caller", 5004, None)
+    customers.set_discord_markup(db, 31337, .3, .8)
+    customers.set_discord_block(db, 31337, True, "Busy.")
+    now = utcnow()
+    db.add(HaulWebCustomer(character_id=9700, character_name="Site Stranger", corporation_id=8800, first_seen=now, last_seen=now, checked_at=now))
+    db.commit()
+    page = client.get("/discord/customers").text
+    db.expire_all()
+    group = setup.member_group(db, "character", 9005)
+    assert group is not None and group.quotes_blocked and group.block_message == "Busy." and (group.markup_min, group.markup_max) == (.3, .8)
+    assert customers.quote_block(db, discord_user_id=31337) == "Busy."           # the account still carries it
+    row = page[page.index(f'id="g{group.id}"'):page.index("</tr>", page.index(f'id="g{group.id}"'))]
+    assert "kazcb" in row and "cold caller corp" in row and "+30-80%" in row and "NO QUOTES" in row   # searchable by every name
+    assert 'data-sort-key="hv2.hub"' in page and 'id="hub-q"' in page and "/static/hub.js" in page
+    assert "Site Stranger" in page[page.index('id="hub-inbox"'):]                # signed in, nobody's yet
+    assert "<td>Cold Caller</td>" not in page[page.index('id="hub-inbox"'):page.index('class="hub-split"')]
+    # one place to change it: lifting it on the customer lifts it on the account too
+    form = {**T, "tier": "", "markup": "", "block_message": ""}
+    client.post(f"/hauling-v2/setup/group/{group.id}", data=form, headers={"X-Autosave": "1"})
+    db.expire_all()
+    assert customers.quote_block(db, discord_user_id=31337) is None and customers.quote_markup(db, 31337) is None
+    assert db.get(HaulDiscordUser, 31337).character_id == 9005
+    # the panel: who they are everywhere, figures and history (their alt's contracts included)
+    client.post(f"/hauling-v2/setup/group/{group.id}/link", data={**T, "name": "Second"})
+    panel = client.get(f"/discord/customers/{group.id}").text
+    assert "kazcb" in panel and "DISCORD" in panel and 'data-sort-key="hv2.hub.history"' in panel and "Hauls" in panel
+    assert 'href="/contracts/2"' in panel
+    assert '"Finished"' in panel and 'data-tip-head="Cold Caller"' in panel                                      # the site's hover card
+    assert client.get("/discord/customers/999999").status_code == 404
+    # from the inbox into that customer
+    assert client.post("/hauling-v2/hub/assign", data={"entity_id": 9700, "gid": group.id}).status_code in (400, 403)
+    out = client.post("/hauling-v2/hub/assign", data={**T, "kind": "character", "entity_id": 9700, "name": "Site Stranger",
+                                                      "gid": group.id}, follow_redirects=False)
+    assert out.status_code == 303 and out.headers["location"] == f"/discord/customers#g{group.id}"
+    db.expire_all()
+    assert setup.member_group(db, "character", 9700).id == group.id
+    # or into a new one
+    client.post("/hauling-v2/hub/assign", data={**T, "kind": "character", "entity_id": 9700, "name": "Site Stranger", "gid": 0})
+    db.expire_all()
+    assert setup.member_group(db, "character", 9700).id == group.id              # already someone's: stays
+    # detaching sends you back to the same customer
+    out = client.post("/hauling-v2/setup/unlink", data={**T, "kind": "character", "entity_id": 9700, "gid": group.id}, follow_redirects=False)
+    assert out.headers["location"] == f"/discord/customers#g{group.id}"
+    assert hub.overview(db)["inbox"]["site"][0]["name"] == "Site Stranger"
+
+
+def test_every_hover_on_every_page_is_the_one_hover_card():
+    from pathlib import Path
+    root = Path(__file__).resolve().parents[1] / "app/web/static"
+    js = (root / "tips.js").read_text()
+    css = (root / "css/hover-card.css").read_text()
+    assert "removeAttribute('title')" in js and "wb-tip" in js                   # browser tooltips and old labels become the card
+    assert "html.ftips .wb:hover .wb-tip" in css and ".tip-layer .tip-body {" in css

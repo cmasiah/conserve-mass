@@ -256,3 +256,56 @@
 .ore-hud #announcements h2 { display: flex; align-items: center; }
 .ore-hud #announcements > .dc-help { margin-top: .5rem; font-size: .76rem; }
 .ore-hud .dc-sent-note { margin-top: .9rem; }
+
+/* ---- Customer hub: the list on the left, the picked customer on the right */
+.ore-hud .hub-bar { display: flex; flex-wrap: wrap; align-items: center; gap: .5rem .7rem; }
+.ore-hud .hub-search { flex: 1 1 18rem; }
+.ore-hud .hub-search input { width: 100%; }
+.ore-hud .hub-add { display: flex; gap: .4rem; align-items: center; }
+.ore-hud .hub-add input { width: 17rem; }
+.ore-hud .hv-pill.hub-due { color: var(--amber); border-color: var(--amber); background: rgba(245, 158, 11, .1); }
+.ore-hud .hub-drawer { margin-top: .7rem; padding: .6rem .7rem; border: 1px solid var(--line); border-left: 2px solid var(--amber); border-radius: 2px; background: rgba(0, 0, 0, .18); }
+.ore-hud .hub-drawer .hv-row + .hv-row { margin-top: .4rem; }
+.ore-hud .hub-sec { display: flex; align-items: center; gap: .5rem; margin: .9rem 0 .35rem; font-family: "Rajdhani", sans-serif; font-weight: 600; font-size: .78rem; letter-spacing: .12em; text-transform: uppercase; color: var(--steel); }
+.ore-hud .hub-drawer > .hub-sec:first-child { margin-top: 0; }
+.ore-hud .hub-into { display: flex; gap: .35rem; align-items: center; }
+.ore-hud .hub-into select { max-width: 12rem; }
+.ore-hud .hub-raise input { width: 4.5rem; }
+.ore-hud .hub-split { display: grid; grid-template-columns: minmax(0, 1.15fr) minmax(0, 1fr); gap: 1rem; margin-top: .9rem; align-items: start; }
+@media (max-width: 1100px) { .ore-hud .hub-split { grid-template-columns: minmax(0, 1fr); } }
+.ore-hud .hub-t tr.hub-row { cursor: pointer; }
+.ore-hud .hub-t tr.hub-row:focus-visible { outline: 1px solid var(--amber); outline-offset: -1px; }
+.ore-hud .hub-t tr.hub-row.on td { background: rgba(245, 158, 11, .08); }
+.ore-hud .hub-t tr.hub-row.on td:first-child { box-shadow: inset 2px 0 0 var(--amber); }
+.ore-hud .hub-t b { color: var(--bone); font-weight: 600; }
+.ore-hud .hub-who { display: block; font-size: .75rem; color: var(--steel); }
+.ore-hud .hub-t td .hv-pill + .hv-pill { margin-left: .25rem; }
+.ore-hud .hub-tier { font-style: normal; font-family: "Rajdhani", sans-serif; font-weight: 600; font-size: .78rem; letter-spacing: .08em; text-transform: uppercase; padding: 0 .4rem; border: 1px solid var(--line); border-radius: 2px; color: var(--steel); }
+.ore-hud .hub-tier.hub-t-cherry { color: #f472b6; border-color: rgba(244, 114, 182, .5); }
+.ore-hud .hub-tier.hub-t-initiative { color: #38bdf8; border-color: rgba(56, 189, 248, .5); }
+.ore-hud .hub-tier.hub-auto { border-style: dashed; }
+.ore-hud .hub-detail { position: sticky; top: .8rem; padding: .8rem .9rem; border: 1px solid var(--line); border-radius: 2px; background: var(--panel); min-width: 0; }
+.ore-hud .hub-head { display: flex; flex-wrap: wrap; align-items: center; gap: .45rem; }
+.ore-hud .hub-head h2 { margin: 0 .3rem 0 0; font-size: 1.2rem; color: var(--bone); }
+.ore-hud .hub-kpis { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: .5rem; margin-top: .7rem; }
+.ore-hud .hub-kpi { padding: .4rem .55rem; border: 1px solid var(--line); border-radius: 2px; background: var(--canvas); }
+.ore-hud .hub-kpi i { display: block; font-style: normal; font-size: .7rem; letter-spacing: .1em; text-transform: uppercase; color: var(--steel); }
+.ore-hud .hub-kpi b { font: 500 1.05rem "JetBrains Mono", ui-monospace, monospace; color: var(--bone); white-space: nowrap; }
+.ore-hud .hub-ids { display: flex; flex-wrap: wrap; gap: .35rem; }
+.ore-hud .hub-id { display: inline-flex; align-items: center; gap: .35rem; padding: .15rem .2rem .15rem .35rem; border: 1px solid var(--line); border-radius: 2px; font-size: .85rem; color: var(--bone); background: var(--canvas); }
+.ore-hud .hub-id img { border-radius: 2px; }
+.ore-hud .hub-id > i { font-style: normal; font-size: .66rem; letter-spacing: .1em; color: var(--steel); }
+.ore-hud .hub-id-corp { border-color: rgba(56, 189, 248, .35); }
+.ore-hud .hub-id-dc { border-color: rgba(129, 140, 248, .45); }
+.ore-hud .hub-id-site { border-style: dashed; padding-right: .4rem; }
+.ore-hud .hub-x { background: none; border: 0; color: var(--steel); cursor: pointer; padding: 0 .2rem; font-size: .8rem; }
+.ore-hud .hub-x:hover { color: var(--red); }
+.ore-hud .hub-link { margin-top: .45rem; }
+.ore-hud .hub-link input { flex: 1; min-width: 0; }
+.ore-hud .hub-set { display: grid; grid-template-columns: 7rem minmax(0, 1fr); gap: .45rem .7rem; align-items: center; }
+.ore-hud .hub-k { font-size: .75rem; letter-spacing: .08em; text-transform: uppercase; color: var(--steel); }
+.ore-hud .hub-set .hv-seg { flex-wrap: wrap; }
+.ore-hud .hub-checks { display: flex; flex-wrap: wrap; gap: .3rem 1rem; }
+.ore-hud .hub-saved { grid-column: 1 / -1; min-height: 1em; font-size: .78rem; }
+.ore-hud .hub-hist td { font-size: .85rem; padding: .35rem .45rem; }
+.ore-hud .hub-set .hv-cdisc input[name="markup"] { width: 5.5rem; }

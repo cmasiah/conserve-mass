@@ -212,7 +212,8 @@ def test_the_owner_chooses_how_much_of_the_flight_the_map_shows(site, monkeypatc
 
 def test_the_site_switch_is_on_the_accounts_panel():
     from pathlib import Path
-    html = (Path(__file__).resolve().parents[1] / "app/web/templates/partials/dc_accounts.html").read_text()
+    html = (Path(__file__).resolve().parents[1] / "app/web/templates/discord_customers.html").read_text()
+    html += (Path(__file__).resolve().parents[1] / "app/web/templates/partials/dc_hub_inbox.html").read_text()
     assert "/hauling-v2/setup/site-map" in html and "lists.site.choices" in html and "PROVEN" in html
 
 

@@ -1,0 +1,54 @@
+{#- Unassigned: alt-corp requests, site sign-ins, Discord logins and recent contract senders
+    that aren't any customer's yet. Each goes into a new customer or an existing one. -#}
+{% macro into(kind, id, name) -%}
+<form class="hub-into" method="post" action="/hauling-v2/hub/assign">
+  <input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="kind" value="{{ kind }}">
+  <input type="hidden" name="entity_id" value="{{ id }}"><input type="hidden" name="name" value="{{ name }}">
+  <select name="gid" aria-label="Customer for {{ name }}"><option value="0">New customer</option>
+    {%- for r in hub.rows %}<option value="{{ r.g.id }}">{{ r.g.display_name }}</option>{% endfor %}</select>
+  <button type="submit" class="ore-preset small">Assign</button>
+</form>
+{%- endmacro %}
+<div class="hub-drawer hub-inbox" id="hub-inbox" hidden>
+  {% if hub.inbox.alts %}<div class="hub-sec">Alt corp requests</div>
+  {% for r in hub.inbox.alts %}
+  <div class="hv-row" id="alt{{ r.id }}"><i class="hv-pill hv-pill-expected">ALT CORP</i><b>{{ r.corp_name }}</b><span class="ore-tag">{{ r.character_name }}</span>{% if r.via %}<i class="hv-pill hv-pill-ok" data-tip="Signed in on the hauling site as {{ r.via }}, a character of this corporation">PROVEN · {{ r.via }}</i>{% endif %}
+    <form method="post" action="/hauling-v2/setup/alt/{{ r.id }}" class="inline"><input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="ok" value="1"><button type="submit" class="ore-preset small">Approve</button></form>
+    <form method="post" action="/hauling-v2/setup/alt/{{ r.id }}" class="inline"><input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="ok" value="0"><button type="submit" class="ore-preset small">Deny</button></form></div>
+  {% endfor %}{% endif %}
+
+  {% if hub.inbox.site or hub.inbox.discord or hub.inbox.senders %}
+  <table class="ore-t sortable hub-in-t" data-sort-key="hv2.hub.inbox">
+    <thead><tr><th data-sort="text">Who</th><th data-sort="text">Seen as</th><th data-sort="text">Last</th><th data-sort="num">Hauls</th><th>Customer</th></tr></thead>
+    <tbody>
+      {% for w in hub.inbox.site %}<tr data-search="{{ w.name | lower }}"><td>{{ w.name }}</td><td><i class="hv-pill">SITE</i></td>
+        <td data-v="{{ w.last.isoformat() if w.last else '' }}">{{ w.last | delta if w.last else '—' }}</td><td class="num" data-v="0">—</td><td>{{ into('character', w.id, w.name) }}</td></tr>{% endfor %}
+      {% for u in hub.inbox.discord %}<tr data-search="{{ ((u.character_name or '') ~ ' ' ~ (u.discord_name or '')) | lower }}"><td>{{ u.character_name }}</td>
+        <td><i class="hv-pill">DISCORD</i> <span class="dim">{{ u.discord_name or u.discord_user_id }}</span></td>
+        <td data-v="{{ u.linked_at.isoformat() if u.linked_at else '' }}">{{ u.linked_at | delta if u.linked_at else '—' }}</td><td class="num" data-v="0">—</td><td>{{ into('character', u.character_id, u.character_name) }}</td></tr>{% endfor %}
+      {% for s in hub.inbox.senders %}<tr data-search="{{ s.name | lower }}"><td>{{ s.name }}</td><td><i class="hv-pill">CONTRACTS</i></td>
+        <td data-v="{{ s.last.isoformat() }}">{{ s.last | delta }}</td><td class="num" data-v="{{ s.hauls }}">{{ s.hauls }}</td><td>{{ into('character', s.id, s.name) }}</td></tr>{% endfor %}
+    </tbody>
+  </table>
+  {% if hub.inbox.more %}<span class="dim">+{{ hub.inbox.more }} more</span>{% endif %}
+  {% elif not hub.inbox.alts %}<span class="ore-empty">None</span>{% endif %}
+
+  {#- Discord accounts that never signed in to EVE: they can't join a customer, so their block
+      and raise stay on the account. -#}
+  <div class="hub-sec">Discord, not signed in<span class="ore-tag">{{ hub.inbox.unlinked | length }}</span></div>
+  {% for u in hub.inbox.unlinked %}
+  <div class="hv-row hub-unl" data-search="{{ (u.discord_name or '') | lower }} {{ u.discord_user_id }}"><b>{{ u.discord_name or '—' }}</b><span class="dim num">{{ u.discord_user_id }}</span>
+    {% if u.quotes_blocked %}<i class="hv-pill hv-pill-cap">NO QUOTES</i>{% endif %}{% if show_markup(u) %}<i class="hv-pill hv-pill-cap">+{{ show_markup(u) }}%</i>{% endif %}
+    <form method="post" action="/hauling-v2/setup/discord" class="inline"><input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="discord_user_id" value="{{ u.discord_user_id }}"><input type="hidden" name="blocked" value="{{ 0 if u.quotes_blocked else 1 }}"><input type="hidden" name="message" value="{{ u.block_message or '' }}">
+      <button type="submit" class="hv-pill hv-pill-btn">{{ 'Lift block' if u.quotes_blocked else 'Block' }}</button></form>
+    <form method="post" action="/hauling-v2/setup/discord/markup" class="inline hub-raise"><input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="discord_user_id" value="{{ u.discord_user_id }}">
+      <input name="markup" value="{{ show_markup(u) }}" placeholder="30-80" aria-label="Random raise % for {{ u.discord_name or u.discord_user_id }}" autocomplete="off"><button type="submit" class="hv-pill hv-pill-btn">Raise</button></form></div>
+  {% endfor %}
+  <form class="hv-row" method="post" action="/hauling-v2/setup/discord">
+    <input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="blocked" value="1">
+    <label class="ore-f"><span>Discord user ID</span><input name="discord_user_id" inputmode="numeric" autocomplete="off" required></label>
+    <label class="ore-f"><span>Name</span><input name="name" autocomplete="off"></label>
+    <label class="ore-f ore-f-wide"><span>Message instead of a quote</span><input name="message" placeholder="{{ lists.block_message }}" autocomplete="off"></label>
+    <button type="submit" class="ore-preset small">Block</button>
+  </form>
+</div>
