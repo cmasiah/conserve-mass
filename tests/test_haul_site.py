@@ -492,3 +492,25 @@ def test_the_owner_sees_who_signed_in_on_the_site_and_what_they_are_priced_as(si
     people = {p["name"]: p for p in setup.lists(db)["site"]["people"]}
     assert people["Kaz Alt"]["customer"] == "Kaz Alt" and people["Kaz Alt"]["raise"] == "30-80"
     assert people["Plain Pilot"]["customer"] == "" and people["Plain Pilot"]["raise"] == ""
+
+
+def test_a_tracking_link_opened_before_signing_in_lands_on_the_order_after(site, monkeypatch):
+    """Someone who has never been on the site opens their tracking link: EVE sign-in registers
+    them and brings them back to that order, not the front page. Only an order path is ever
+    returned to."""
+    c, db = site
+    from app.models import HaulWebCustomer
+    _contract(db, 30, issuer=9001, frm=102, to=104, volume=60_000, status="outstanding")
+    db.commit()
+    assert db.get(HaulWebCustomer, 9001) is None
+    assert c.get("/order/c30", follow_redirects=False).headers["location"] == "/login"
+    assert _sign_in(c, monkeypatch).headers["location"] == "/order/c30"          # registered, and back to the order
+    assert db.get(HaulWebCustomer, 9001) is not None
+    page = c.get("/order/c30")
+    assert page.status_code == 200 and json.loads(re.search(r'id="hs-order-data">(.*?)</script>', page.text, re.S).group(1))["ref"] == "c30"
+    # a plain sign-in, or anything but an order path, goes to the front page
+    c.post("/logout", data={"csrf": re.search(r'name="csrf" value="([^"]+)"', c.get("/").text).group(1)})
+    assert _sign_in(c, monkeypatch).headers["location"] == "/"
+    c.post("/logout", data={"csrf": re.search(r'name="csrf" value="([^"]+)"', c.get("/").text).group(1)})
+    c.get("/order/../hauling-v2", follow_redirects=False)
+    assert _sign_in(c, monkeypatch).headers["location"] == "/"
