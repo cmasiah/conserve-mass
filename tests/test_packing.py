@@ -85,3 +85,44 @@ def test_hull_loads_of_small_items_read_the_same_as_the_flight_manifest(center, 
     from app.web.templating import templates
     html = templates.get_template("partials/hv2_hulls.html").render(H=h)
     assert html.count("ORE REFIT · 2") == 2 and "split for the least fuel" in html
+
+
+def test_a_two_way_shuttle_packs_whole_ships_and_refits_only_when_the_fit_changes(center):
+    from app.models import ContractItem, EntityName
+    from app.services import hauls, jump
+    from app.services.bulk_plan import VOLUMES_KEY
+    from app.services.hauling_v2 import planner as pl
+    from tests.test_hauling_v2_center import _contract
+    db, _job = center
+    db.merge(EntityName(entity_id=11, name="Raven", category="inventory_type"))
+    jump._set_json(db, VOLUMES_KEY, {"11": 50_000})
+    out_c = _contract(db, 30, issuer=9006, name="Bulk Bob", corp=5006, kind="item_exchange", frm=101, volume=1_500_000)
+    back_c = _contract(db, 31, issuer=9006, name="Bulk Bob", corp=5006, kind="item_exchange", frm=104, volume=700_000)
+    db.add(ContractItem(record_id=900, contract_id=30, type_id=11, quantity=30, is_included=True))   # 30 Ravens out
+    big, small = hauls.take_in(db, out_c, None), hauls.take_in(db, back_c, None)
+    big.dest_system_id, small.dest_system_id = 4, 1
+    db.commit()
+    run = board.plan_selection(db, [big.id, small.id], [])
+    assert run["pair"] and not run["errors"]
+    steps = run["steps"]
+    outs = [st for st in steps if st["kind"] == "load" and st["system"] == "AC2E-3"]
+    assert outs and all(m3 % 50_000 == 0 for st in outs for m3 in st["m3"].values())          # whole hulls only
+    ravens = sum(n for st in outs for name, m3 in st["m3"].items() for _i, n in st["cargo"][name]["lines"])
+    assert ravens == 30
+    fit, regains = {}, 0
+    for i, st in enumerate(steps):
+        nxt = steps[i + 1] if i + 1 < len(steps) else None
+        if st["kind"] == "unload" and nxt is not None and nxt["kind"] == "load" and nxt["system_id"] == st["system_id"]:
+            assert pl.BADGE_ECON not in st["badges"] or st["econ"]          # delivered and loading again: expanders stay
+            regains += 1
+        if st["kind"] == "load":
+            for name, k in st["expanders"].items():
+                assert k > fit.get(name, 0)                                  # a refit only when it needs more room
+                fit[name] = k
+        if st["kind"] == "unload":
+            if pl.BADGE_ECON in st["badges"]:
+                for name in (st["econ"] or st["m3"]):
+                    fit[name] = 0
+    assert regains >= 2
+    last = next(st for st in reversed(steps) if st["kind"] == "unload")
+    assert pl.BADGE_ECON in last["badges"]                            # the run ends empty: economizers back on

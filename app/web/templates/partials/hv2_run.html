@@ -134,7 +134,7 @@
         {% if st.badges or st.expanders %}<span class="hv-pills">
           {#- ORE refit: one pill when every hull loading here fits the same count, else one per hull; amber, deeper with more ORE -#}
           {% set ex = st.expanders or {} %}{% set ks = ex.values() | unique | list %}
-          {% for b in st.badges if not (ex and b == 'ORE REFIT') %}<i class="hv-pill {{ 'hv-pill-econ' if b == 'ECONOMIZERS' else 'hv-pill-refit' }}">{{ b }}</i>{% endfor %}
+          {% for b in st.badges if not (ex and b == 'ORE REFIT') %}<i class="hv-pill {{ 'hv-pill-econ' if b == 'ECONOMIZERS' else 'hv-pill-refit' }}"{% if b == 'ECONOMIZERS' and st.econ %} data-tip="Only these fly on empty; the rest keep their expanders and load here">{% else %}>{% endif %}{{ b }}{% if b == 'ECONOMIZERS' and st.econ %} · {{ st.econ | join(', ') }}{% endif %}</i>{% endfor %}
           {% if ex and ks | length == 1 and ex | length == (st.m3 | length) %}
           <i class="hv-pill hv-pill-ore{{ ks[0] }} hv-sparkle" data-tip="{{ ex.keys() | join(', ') }}: fit {{ ks[0] }} ORE Expanded Cargohold{{ 's' if ks[0] != 1 }} before loading">ORE REFIT · {{ 'FULL FLEET' if ex | length > 1 else (ex.keys() | first) }} · {{ ks[0] }}</i>
           {% else %}

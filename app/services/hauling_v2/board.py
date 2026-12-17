@@ -25,7 +25,7 @@ from app.services import bulk as bulk_svc
 from app.services import corps, hauls, jump
 from app.services.hauling_v2 import customers, fleet, fuel, intake, packing, pricing, quoting, snapshots, triage
 from app.services.hauling_v2.planner import (
-    BADGE_ORE, KICKOUT_KEY, TETHER_KEY, Courier, Plan, PlanError, Planner, Stop, marked_systems,
+    BADGE_ORE, KICKOUT_KEY, TETHER_KEY, Courier, Plan, PlanError, Planner, Stop, marked_systems, settle_refits,
 )
 
 LANES = (("needs", "Needs you"), ("ready", "Ready"), ("flight", "In flight"), ("delivered", "Delivered"))
@@ -467,7 +467,8 @@ def _stop_items(db: Session, job: BulkJob, systems: set[int]) -> dict[int, list[
     return {sid: rows for sid, rows in out.items() if sid not in unknown}
 
 
-def _pack_loads(db: Session, plan: Plan, goods: dict[int, list], pilots: list[fleet.Pilot], run: dict) -> None:
+def _pack_loads(db: Session, plan: Plan, goods: dict[int, list], pilots: list[fleet.Pilot], run: dict,
+                *, bare: bool = False) -> None:
     """Put the real items into the plan's load steps: each hull's volume becomes what it can
     really take (whole ships don't split), with the units to load when there are any, and
     its ORE refit follows that volume."""
@@ -477,7 +478,7 @@ def _pack_loads(db: Session, plan: Plan, goods: dict[int, list], pilots: list[fl
         whole, loose = packing.lumps(rows)
         if not whole:
             continue                                          # all small stuff: the volume split stands
-        slots = [(st, name, by_name[name].hold if name in by_name else m3)
+        slots = [(st, name, (by_name[name].bare_hold if bare else by_name[name].hold) if name in by_name else m3)
                  for st in plan.steps if st["kind"] == "load" and st.get("system_id") == sid
                  for name, m3 in list(st["m3"].items())]
         left = packing.checklist(slots, whole, loose, type_names(db, {t for t, _u, _q in whole}))
@@ -488,11 +489,11 @@ def _pack_loads(db: Session, plan: Plan, goods: dict[int, list], pilots: list[fl
             exp = {}
             for name, m3 in st["m3"].items():
                 p = by_name.get(name)
-                k = (jump.LOW_SLOTS - p.economizers_for(m3)) if p else 0
+                k = (jump.LOW_SLOTS if bare else jump.LOW_SLOTS - p.economizers_for(m3)) if p else 0
                 if k:
                     exp[name] = k
-            st["expanders"] = exp
-            st["badges"] = [b for b in st.get("badges", []) if b != BADGE_ORE] + ([BADGE_ORE] if exp else [])
+            st["expanders"] = st["fit_need"] = exp
+            st["badges"] = [b for b in st.get("badges", []) if b != BADGE_ORE] + ([BADGE_ORE] if exp and not bare else [])
 
 
 def planner_name(db: Session, sid: int) -> str:
@@ -578,6 +579,9 @@ def plan_selection(db: Session, job_ids: list[int], courier_ids: list[int], sim_
             continue
         if kind == "bulk":
             _pack_loads(db, plan, goods.get(hub_id, {}), pilots, run)
+        elif kind == "shuttle":                                # whole ships packed both ways, then the refits settled
+            _pack_loads(db, plan, {**goods.get(hub_id[1], {}), **goods.get(hub_id[0], {})}, pilots, run, bare=plan.bare)
+            settle_refits(plan)
         _absorb(run, plan)
         ends = {leg.pilot_id: leg.to_id for leg in plan.legs}     # the last leg of each hull wins
         for p in pilots:                                          # where this section left the hulls
