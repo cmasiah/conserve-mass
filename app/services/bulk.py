@@ -450,6 +450,7 @@ async def after_sync(corp_id: int, token: str) -> None:
         db.commit()
 
     await process_returns(corp_id, token)
+    check_arrivals()                               # goods in a Hauling division: those jobs are being hauled
     try:
         from app.services.jump import ISOTOPES
         await prices.ensure(set(ISOTOPES))         # fuel is priced at Jita buy
@@ -514,6 +515,20 @@ async def _return_items(db_rows: dict[int, dict], todo: list[int], corp_id: int 
             if getattr(e, "status", None) in (403, 404):
                 got[cid] = None
     return got
+
+
+def check_arrivals() -> int:
+    """Open jobs whose goods show in a Hauling division at the drop-off move to hauling (see
+    hauls.division_arrivals). Run after each contract sync; cheap when no division is named Hauling."""
+    from app.services import hauls
+    ticked = 0
+    with session_scope() as db:
+        if not hauls.hauling_divisions(db):
+            return 0
+        for job in db.scalars(select(BulkJob).where(BulkJob.status.in_(("new", "accepted")))):
+            ticked += hauls.division_arrivals(db, job)
+        db.commit()
+    return ticked
 
 
 async def process_returns(corp_id: int | None, token: str | None) -> None:

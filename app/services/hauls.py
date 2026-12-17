@@ -248,7 +248,8 @@ def legs(db: Session, job: BulkJob) -> list[dict]:
     contracted back there. One entry per drop-off system.
       at_dest   = items in a return contract made in that system, plus corp assets there
                   (assets count only for goods whose pickup you've ticked loaded, so stock
-                  that was already there doesn't pass as delivered)
+                  that was already there doesn't pass as delivered; goods in a corp division
+                  named Hauling count at once, since nothing but customer goods lives there)
       returned  = items in a return contract made in that system
     Quantities are capped at what was asked and matched by item type."""
     done = cleared(job)
@@ -289,6 +290,7 @@ def legs(db: Session, job: BulkJob) -> list[dict]:
             k = (ret.system_id, it.type_id)
             ret_at[k] = ret_at.get(k, 0) + it.quantity
     types = {t for rows in ask.values() for t in rows}
+    div_at = hauling_division_stock(db, set(ask), types)      # a Hauling division holds only customer goods
     asset_at: dict[tuple[int, int], int] = {}
     from app.models import Location
     for sysid, tid, qty in db.execute(
@@ -312,7 +314,9 @@ def legs(db: Session, job: BulkJob) -> list[dict]:
             r["unit_m3"] = r["unit_m3"] or vols.get(r["type_id"], 0)
             back = ret_at.get((drop, r["type_id"]), 0)
             r["returned"] = min(back, r["received"])
-            r["at_dest"] = min(back + min(r["loaded"], asset_at.get((drop, r["type_id"]), 0)), r["received"])
+            r["in_division"] = div_at.get((drop, r["type_id"]), 0)
+            r["at_dest"] = min(back + max(r["in_division"], min(r["loaded"], asset_at.get((drop, r["type_id"]), 0))),
+                               r["received"])
             r["short"] = r["received"] - r["at_dest"]
         lst = sorted((r for r in rows.values() if r["received"] or r["awaiting"]),
                      key=lambda r: (r["short"] <= 0, -(r["received"] * r["unit_m3"]), r["name"]))
@@ -381,6 +385,62 @@ def ledger(db: Session, job: BulkJob) -> list[dict]:
         ln["returned_pct"] = min(ln["returned"] / ln["received"], 1) if ln["received"] else 0
         ln["extra"] = max(ln["returned"] - ln["received"] - ln["awaiting"], 0)
     return sorted(lines.values(), key=lambda ln: (-ln["m3"], ln["name"]))
+
+
+HAULING_DIVISION = "hauling"
+
+
+def hauling_divisions(db: Session) -> list[tuple[int, str]]:
+    """(corporation, CorpSAG flag) of every corp hangar division named Hauling: the place
+    customer goods are kept, so whatever of a job is in one at its drop-off has arrived."""
+    from app.models import Setting
+    out = []
+    for row in db.scalars(select(Setting).where(Setting.key.like("division:%"))):
+        parts = row.key.split(":")
+        if len(parts) == 3 and parts[1].isdigit() and parts[2].isdigit() \
+                and (row.value or "").strip().casefold() == HAULING_DIVISION:
+            out.append((int(parts[1]), f"CorpSAG{parts[2]}"))
+    return out
+
+
+def hauling_division_stock(db: Session, systems: set[int], types: set[int]) -> dict[tuple[int, int], int]:
+    """(system, type) -> units in any Hauling division in those systems."""
+    pairs = hauling_divisions(db)
+    if not pairs or not systems or not types:
+        return {}
+    from sqlalchemy import and_, or_
+
+    from app.models import Location
+    got: dict[tuple[int, int], int] = {}
+    for sysid, tid, qty in db.execute(
+            select(Location.system_id, Asset.type_id, func.sum(Asset.quantity))
+            .join(Location, Location.location_id == Asset.site_id)
+            .where(Asset.owner_type == "corporation", Location.system_id.in_(systems), Asset.type_id.in_(types),
+                   or_(*(and_(Asset.owner_id == corp, Asset.division == flag) for corp, flag in pairs)))
+            .group_by(Location.system_id, Asset.type_id)):
+        got[(sysid, tid)] = int(qty or 0)
+    return got
+
+
+def division_arrivals(db: Session, job: BulkJob) -> int:
+    """Goods of this job showing in a Hauling division at its drop-off: it's being hauled, so
+    tick that drop-off's pickups (the job moves to hauling, the customer's tracker to In
+    transit) without waiting for you to. Returns how many pickups it ticked."""
+    if job.status not in ("new", "accepted") or not hauling_divisions(db):
+        return 0
+    ticked = 0
+    done = cleared(job)
+    for leg in legs(db, job):
+        if not any(r["in_division"] for r in leg["rows"]):
+            continue
+        for c in job.live:
+            drop = c.drop_system_id or job.dest_system_id
+            if drop == leg["drop_id"] and c.status in FINISHED_EX and c.start_location_id \
+                    and c.start_location_id not in done:
+                set_cleared(db, job, c.start_location_id, True)
+                done.add(c.start_location_id)
+                ticked += 1
+    return ticked
 
 
 def _structure_types(db: Session, ids: set[int]) -> dict[int, str]:

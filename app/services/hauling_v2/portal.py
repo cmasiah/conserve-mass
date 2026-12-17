@@ -462,11 +462,30 @@ def pair_order(db: Session, who: HaulWebCustomer, ref: str) -> dict | None:
         p["price"] = None                          # the pair's card carries the price
     return {"ref": ref, "kind": "pair", "title": parts[0]["title"].split(" → ")[0] + " ⇄ " + parts[0]["title"].split(" → ")[-1],
             "parts": parts, "price": {"lines": lines, "total": pair.total, "label": "Total"},
-            "legs": parts[0]["legs"] + parts[1]["legs"]}
+            "legs": parts[0]["legs"] + parts[1]["legs"], "jobs": [pair.out_job_id, pair.back_job_id]}
+
+
+def _progress(db: Session, j, st: dict) -> tuple[dict, list]:
+    """How far the goods have got: once the job is being hauled, the share already at the
+    drop-off (returns there, and goods in a Hauling division or at the ticked pickups'
+    drop-off), in hull loads. All of it there: Delivered."""
+    from app.services import hauls
+    if st["cancelled"] or st["at"] != 2:
+        return st, []
+    pct = hauls._returned_share(hauls.ledger(db, j), "at_dest")       # at the drop-off, not just picked up
+    try:
+        loads = len(board.hull_loads(db, j).get("holds") or []) or 1
+    except Exception:  # noqa: BLE001 - no volumes known: no load count
+        loads = 0
+    if pct >= 0.999:
+        st = {**st, "at": 3, "label": st["stages"][3]}
+    fact = (f"{round(pct * loads)} of {loads} loads" if loads > 1 else f"{pct * 100:.0f}%")
+    return st, [("Delivered", fact)]
 
 
 def _bulk_order(db: Session, j, ref: str) -> dict:
     st = stage_of("bulk", j.status, j)
+    st, progress = _progress(db, j, st)
     from app.services.customers import FINISHED
     from app.services.hauls import RETURN_FAILED
     picks = {}
@@ -481,16 +500,34 @@ def _bulk_order(db: Session, j, ref: str) -> dict:
     times = [j.first_issued_at, accepted, None, j.delivered_at, back]
     return {"ref": ref, "kind": "bulk", "title": " + ".join(picks.values()) + (f" → {dest.name}" if dest else ""), **st,
             "times": [x.isoformat() if x else None for x in times],
-            "facts": [("Job", j.code or ""), ("Volume", f"{j.m3 or 0:,.0f} m³"), ("Contracts", str(len(j.live)))],
-            "legs": [(sid, j.dest_system_id) for sid in picks if j.dest_system_id], "price": job_price(db, j)}
+            "facts": [("Job", j.code or ""), ("Volume", f"{j.m3 or 0:,.0f} m³"), ("Contracts", str(len(j.live)))] + progress,
+            "legs": [(sid, j.dest_system_id) for sid in picks if j.dest_system_id], "price": job_price(db, j),
+            "jobs": [j.id]}
 
 
-def order_map(db: Session, legs: list[tuple[int, int]]) -> dict | None:
-    """The order's route on the map: one straight line per pickup, nothing of how it is flown."""
-    if not legs:
+def order_map(db: Session, o: dict) -> dict | None:
+    """The order's route on the map. A bulk job (or a combined pair) shows how it is flown:
+    every loaded jump and the jumps back between loads, numbered, which the map's ship flies in
+    turn, over and over, at the detail set on Setup. Nothing before the first pickup or after
+    the last drop-off (so where the hulls wait is never shown), and never a pilot. A courier,
+    or a job that can't be planned, is one straight line."""
+    s = pricing.load_settings(db)
+    if o.get("jobs"):
+        try:
+            run = board.plan_selection(db, list(o["jobs"]), [], s=s, whole=True)
+        except Exception as e:  # noqa: BLE001 - a plan that fails: the straight line
+            log.info("Order map plan failed: %s", e)
+            run = None
+        jumps = [st for st in (run or {}).get("steps", []) if st["kind"] == "jump"]
+        loaded = [i for i, st in enumerate(jumps) if st["loaded"]]
+        if loaded:
+            jumps = jumps[loaded[0]:loaded[-1] + 1]          # from the first pickup to the last drop-off
+            detail = map_detail(db)
+            return map_for(db, jumps, s, MAP_LOADED if detail == MAP_LINE else detail)
+    if not o.get("legs"):
         return None
-    steps = [{"kind": "jump", "from_id": a, "to_id": b, "ly": 0.0, "loaded": True} for a, b in legs]
-    return map_for(db, steps, pricing.load_settings(db), MAP_LINE)
+    steps = [{"kind": "jump", "from_id": a, "to_id": b, "ly": 0.0, "loaded": True} for a, b in o["legs"]]
+    return map_for(db, steps, s, MAP_LINE)
 
 
 # ------------------------------------------------------------------ linking an alt corporation
