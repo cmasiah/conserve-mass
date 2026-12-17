@@ -539,3 +539,22 @@ def test_only_a_job_whose_pickups_all_sit_in_the_destination_is_local(center):
     assert not board.is_local(job, db.get(board.MapSystem, 4))
     assert not board.is_local(job, db.get(board.MapSystem, 2))      # B is still a jump away
     assert not board.is_local(job, None)
+
+
+def test_a_card_with_the_hub_price_under_floor_flag_opens(client, center, monkeypatch):
+    """The flag's hover reads the card's own fields: it broke the card and the job's record
+    (500, 'dict object has no attribute price')."""
+    db, job = center
+    from app.services.hauling_v2 import pricing as pr
+    for name in ("courier_quote", "bulk_quote"):
+        real = getattr(pr, name)
+
+        def flagged(*a, _real=real, **kw):
+            q = _real(*a, **kw)
+            q.flags.append(pr.FLAG_HUB_UNDER_FLOOR)
+            return q
+        monkeypatch.setattr(pr, name, flagged)
+    for url in (f"/hauling-v2/card?key=job:{job.id}", f"/contracts/bulk/{job.id}"):
+        r = client.get(url)
+        assert r.status_code == 200, (url, r.status_code)
+        assert "HUB PRICE UNDER FLOOR" in r.text and "fuel + min profit" in r.text and "Short by" in r.text, url

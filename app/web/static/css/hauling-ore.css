@@ -501,3 +501,4 @@
 .ore-hud .hv-prow.is-missing [name="pv"] { border-color: var(--red) !important; box-shadow: 0 0 0 1px rgba(239, 68, 68, .35); }
 .ore-hud .hv-need { display: block; margin-top: .35rem; color: var(--red); font-size: .8rem; text-align: center; }
 .ore-hud .hv-need[hidden] { display: none; }
+.ore-hud .hv-av { vertical-align: middle; border-radius: 2px; margin-right: .3rem; }

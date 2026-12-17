@@ -478,3 +478,17 @@ def test_an_alt_of_a_raised_discord_customer_gets_the_same_raise_on_the_site(sit
     db.get(HaulDiscordUser, 777).quotes_blocked = True
     db.commit()
     assert "Your price" not in c.get(url).text
+
+
+def test_the_owner_sees_who_signed_in_on_the_site_and_what_they_are_priced_as(site, monkeypatch):
+    c, db = site
+    _sign_in(c, monkeypatch, cid=9600, name="Kaz Alt", corp=5001)
+    _sign_in(c, monkeypatch, cid=9601, name="Plain Pilot", corp=5001)
+    g = customers.create_group(db)
+    customers.link(db, g, "character", 9600, "Kaz Alt", head=True)
+    g.markup_min, g.markup_max = .3, .8
+    db.commit()
+    from app.services.hauling_v2 import setup
+    people = {p["name"]: p for p in setup.lists(db)["site"]["people"]}
+    assert people["Kaz Alt"]["customer"] == "Kaz Alt" and people["Kaz Alt"]["raise"] == "30-80"
+    assert people["Plain Pilot"]["customer"] == "" and people["Plain Pilot"]["raise"] == ""
