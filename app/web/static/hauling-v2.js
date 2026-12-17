@@ -103,11 +103,14 @@
     el('path', { class: 'g-dots', d }, world);
     overG = el('g', {}, svg);
     bubble = el('circle', { class: 'bubble', r: 0 }, overG);
+    const seenWay = {};                                    // the same jump flown again: bowed a little wider each time
     for (const j of M.jumps) {
       const path = el('path', { class: 'leg' + (j.loaded ? ' is-loaded' : '') }, overG);
       const num = el('text', { class: 'leg-n' }, overG);
       num.textContent = j.n;
-      legs.push({ j, path, num });
+      const way = j.a + '>' + j.b, k = seenWay[way] || 0;
+      seenWay[way] = k + 1;
+      legs.push({ j, path, num, k });
     }
     const stops = new Set(M.jumps.flatMap(j => [j.a, j.b]));
     M.nodes.forEach((n, i) => {
@@ -155,9 +158,9 @@
     raf = requestAnimationFrame(frame);
   }
 
-  function curve(a, b, n) {                               // bowed to its right, so out and back don't overlap
+  function curve(a, b, k = 0) {                           // bowed to its right, so out and back don't overlap
     const dx = b[0] - a[0], dy = b[1] - a[1], len = Math.hypot(dx, dy) || 1;
-    const bow = Math.min(26, len * 0.12);
+    const bow = Math.min(26, len * 0.12) * (1 + 0.55 * k);   // a repeat of the same jump: a wider arc
     return [a, [(a[0] + b[0]) / 2 - dy / len * bow, (a[1] + b[1]) / 2 + dx / len * bow], b];
   }
   const along = (c, t) => [(1 - t) * (1 - t) * c[0][0] + 2 * (1 - t) * t * c[1][0] + t * t * c[2][0],
@@ -181,7 +184,7 @@
     }
     nextLeg = null;
     for (const L of legs) {
-      L.c = curve(S(M.nodes[L.j.a]), S(M.nodes[L.j.b]));
+      L.c = curve(S(M.nodes[L.j.a]), S(M.nodes[L.j.b]), L.k);
       L.path.setAttribute('d', `M${L.c[0][0]} ${L.c[0][1]}Q${L.c[1][0]} ${L.c[1][1]} ${L.c[2][0]} ${L.c[2][1]}`);
       const mid = along(L.c, 0.5);
       L.num.setAttribute('x', mid[0]); L.num.setAttribute('y', mid[1] + 5.5);

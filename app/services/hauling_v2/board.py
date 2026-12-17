@@ -322,11 +322,12 @@ def _finish_run(db: Session, run: dict) -> dict:
     return run
 
 
-def _job_stops(db: Session, job: BulkJob) -> tuple[MapSystem | None, dict[int, float], set[int]]:
+def _job_stops(db: Session, job: BulkJob, whole: bool = False) -> tuple[MapSystem | None, dict[int, float], set[int]]:
     """(hub, {pickup system id: m3 still to haul}, the pickup locations behind them) for a
-    bulk job. Pickups already ticked as collected are left out."""
+    bulk job. Pickups already ticked as collected are left out, unless `whole` (the run as a
+    whole, for the customer's map)."""
     hub = db.get(MapSystem, job.dest_system_id) if job.dest_system_id else bulk_svc.nearest_hub(db, job)
-    done = hauls.cleared(job)
+    done = set() if whole else hauls.cleared(job)
     out: dict[int, float] = {}
     places: set[int] = set()
     for c in job.live:
@@ -502,7 +503,7 @@ def planner_name(db: Session, sid: int) -> str:
 
 
 def plan_selection(db: Session, job_ids: list[int], courier_ids: list[int], sim_ids: list[int] | None = None,
-                   *, hulls: int | str = "auto", avoid=(), s: pricing.Settings | None = None) -> dict:
+                   *, hulls: int | str = "auto", avoid=(), s: pricing.Settings | None = None, whole: bool = False) -> dict:
     """One run for everything ticked: bulk jobs hub by hub (the hulls re-base at each hub),
     then the couriers chained, then home. Returns the steps as one list, the fuel each job
     carries and anything that could not be planned."""
@@ -523,7 +524,7 @@ def plan_selection(db: Session, job_ids: list[int], courier_ids: list[int], sim_
         job = db.get(BulkJob, jid)
         if job is None:
             continue
-        hub, stops, _places = _job_stops(db, job)
+        hub, stops, _places = _job_stops(db, job, whole)
         if hub is None:
             run["errors"].append(f"{job.requester}: no destination set")
             continue

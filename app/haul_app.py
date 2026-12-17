@@ -279,7 +279,7 @@ def _home(request: Request, who: HaulWebCustomer, db: Session, order: dict | Non
                  dest_other=True, collateral_required=True, form=form,
                  kinds=portal.KINDS, settings={"hubs": s.hubs}, systems=freight.fountain_names(db, limit=500),
                  pickup_rows=rows, missing=missing, need=need, query=urlencode(pairs),
-                 map=portal.order_map(db, order["legs"]) if order else portal.map_for(db, steps, s),
+                 map=portal.order_map(db, order) if order else portal.map_for(db, steps, s),
                  order=_order_out(order) if order else None, record=portal.history(db, who),
                  alts=portal.alt_corps_of(db, who), waiting=portal.waiting_of(db, who), **got)
 
@@ -308,7 +308,7 @@ def order_json(ref: str, request: Request, map: int = 0, who: HaulWebCustomer = 
     from fastapi.responses import JSONResponse
     out = _order_out(o)
     if map:
-        out["map"] = portal.order_map(db, o["legs"])
+        out["map"] = portal.order_map(db, o)
     return JSONResponse(out)
 
 

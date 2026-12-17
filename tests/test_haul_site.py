@@ -613,6 +613,9 @@ def test_a_combined_link_shows_both_jobs_each_tracked_and_the_price_offered(site
     assert d["kind"] == "pair" and [p["ref"] for p in d["parts"]] == [f"b{big.id}", f"b{small.id}"]
     assert all(p["stages"] for p in d["parts"]) and d["price"]["total"] == row.total
     assert c.get(f"/order/p{row.id}.json").json()["parts"][1]["ref"] == f"b{small.id}"
+    m = c.get(f"/order/p{row.id}.json?map=1").json()["map"]                           # the two flown as one run
+    ways = {(j["a"], j["b"]) for j in m["jumps"] if j["loaded"]}
+    assert len(m["jumps"]) >= 2 and len(ways) >= 2 and m["pilots"] == []               # loaded both ways
     single = c.get(f"/order/b{big.id}").text                                               # a single job: its own price
     assert "Your order" in single and "Quote" in single
     js = (Path(__file__).resolve().parents[1] / "app/web/static/haul-order.js").read_text()
@@ -620,3 +623,45 @@ def test_a_combined_link_shows_both_jobs_each_tracked_and_the_price_offered(site
     c.post("/logout", data={"csrf": re.search(r'name="csrf" value="([^"]+)"', c.get("/").text).group(1)})
     _sign_in(c, monkeypatch, cid=9002, name="Second", corp=5002)
     assert c.get(f"/order/p{row.id}").status_code == 404
+
+
+def test_goods_in_a_hauling_division_move_the_job_on_and_the_map_flies_the_whole_run(site, monkeypatch):
+    """The owner keeps customer goods in a division named Hauling. Goods of a job showing there
+    at its drop-off count as arrived without a tick: the pickup is ticked for them, the job is
+    hauling, the customer's tracker says In transit with the loads delivered, and Delivered once
+    all of it is there. The order's map is the run as flown, from the first pickup on."""
+    c, db = site
+    from app.models import Asset, ContractItem, EntityName, Setting
+    from app.services import bulk, hauls, jump
+    from app.services.bulk_plan import VOLUMES_KEY
+    from tests.test_hauling_v2_center import HOME
+    db.merge(EntityName(entity_id=11, name="Raven", category="inventory_type"))
+    jump._set_json(db, VOLUMES_KEY, {"11": 50_000})
+    k = _contract(db, 70, issuer=9001, kind="item_exchange", frm=101, volume=1_000_000, status="finished")
+    db.add(ContractItem(record_id=970, contract_id=70, type_id=11, quantity=20, is_included=True))
+    job = hauls.take_in(db, k, None)
+    job.dest_system_id, job.status = 4, "accepted"
+    db.add(Setting(key=f"division:{HOME}:3", value="Hauling"))
+    db.commit()
+    assert hauls.hauling_divisions(db) == [(HOME, "CorpSAG3")]
+    assert bulk.check_arrivals() == 0                                           # nothing there yet
+    db.add(Asset(item_id=880001, owner_type="corporation", owner_id=HOME, type_id=11, quantity=8,
+                 location_id=104, site_id=104, division="CorpSAG3"))
+    db.add(Asset(item_id=880002, owner_type="corporation", owner_id=HOME, type_id=11, quantity=5,
+                 location_id=104, site_id=104, division="CorpSAG1"))               # another division: not counted untick'd
+    db.commit()
+    assert bulk.check_arrivals() == 1
+    db.expire_all()
+    job = db.get(type(job), job.id)
+    assert job.status == "hauling" and hauls.legs(db, job)[0]["rows"][0]["in_division"] == 8
+    _sign_in(c, monkeypatch)
+    d = c.get(f"/order/b{job.id}.json?map=1").json()
+    assert d["label"] == "In transit"
+    shown = dict(d["facts"])["Delivered"]
+    assert shown.endswith("loads") and shown.split(" of ")[0] != "0"                   # 8 of 20 Ravens there
+    m = d["map"]
+    assert m["jumps"] and m["jumps"][0]["loaded"] and m["jumps"][-1]["loaded"]       # first pickup to last drop-off
+    assert len(m["jumps"]) > 1 and all(j["pilots"] == [] for j in m["jumps"]) and m["pilots"] == []
+    db.query(Asset).filter(Asset.item_id == 880001).update({"quantity": 20})
+    db.commit()
+    assert c.get(f"/order/b{job.id}.json").json()["label"] == "Delivered"
