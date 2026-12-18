@@ -37,7 +37,7 @@ def test_the_summary_finds_the_spread_and_the_outliers_and_the_page_shows_them(c
     csv = client.get("/hauling-v2/study.csv").text.splitlines()
     assert csv[0].startswith("pickup,drop,ly,load class") and len(csv) == len(route_study.result(db)["rows"]) + 1
     form = client.get("/hauling-v2/setup?frm=A&to=C-N4OD&m3=330000").text
-    assert 'name="frm" autocomplete="off" required value="A"' in form
+    assert 'name="frm" list="hv-systems" autocomplete="off" required value="A"' in form
 
 
 def test_before_any_run_the_page_says_what_it_does(client, center):  # noqa: F811
@@ -58,3 +58,11 @@ def test_the_csv_carries_each_real_quote_with_its_load(center):  # noqa: F811
     assert len(a) == 4 and all(",40000000,250000,160.0,C-N4OD → A," in ln and ln.endswith(",flat-rate guy") for ln in a)
     old = {"rows": [r[:11] for r in res["rows"]]}                              # a study run before this change
     assert len(route_study.csv_text(old).splitlines()) == len(lines)
+
+
+def test_amounts_read_dotted_thousands_as_pasted_from_discord():
+    from app.utils import parse_amount
+    assert parse_amount("54.400.000") == 54_400_000 and parse_amount("1.500.000.000 ISK") == 1_500_000_000
+    assert parse_amount("54.4m") == 54_400_000 and parse_amount("54,400,000") == 54_400_000
+    assert parse_amount("54.4") == 54.4 and parse_amount("54.400") == 54.4                     # one dot stays a decimal
+    assert parse_amount("54.40.000") is None                                                   # not a number at all

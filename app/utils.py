@@ -41,7 +41,7 @@ _SUFFIX = {"k": 1e3, "m": 1e6, "b": 1e9, "t": 1e12}
 
 
 def parse_amount(text) -> float | None:
-    """A number someone typed: '340k', '30m', '1.5b', '12,500,000', '250 000 m3', '2b isk'.
+    """A number someone typed: '340k', '30m', '1.5b', '12,500,000', '54.400.000', '250 000 m3', '2b isk'.
     One reader for the whole app. Blank, unreadable, negative, "inf", "nan" or too big to
     hold -> None."""
     import math
@@ -49,6 +49,8 @@ def parse_amount(text) -> float | None:
     t = str(text if text is not None else "").strip().lower()
     t = re.sub(r"(isk|m3|m³)$", "", t).strip()
     t = t.replace(",", "").replace(" ", "").replace("_", "")
+    if re.fullmatch(r"\d{1,3}(\.\d{3}){2,}", t):      # "54.400.000" as pasted from Discord: dots between thousands
+        t = t.replace(".", "")
     if not t:
         return None
     mult = _SUFFIX.get(t[-1], 1.0)
