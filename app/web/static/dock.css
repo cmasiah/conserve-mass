@@ -140,7 +140,8 @@ body.with-nav aside.side { z-index: 50; }
 .dock .task-foot { display: flex; align-items: center; gap: 8px; }
 .dock .task-how { flex: 1; min-width: 0; }
 .dock .task-foot .btn { margin-left: auto; }
-/* The tabs are solid, never glass: nothing on the page shows through them */
+/* The tabs are solid, never glass: nothing on the page shows through them. (app.css's page-wide
+   button look, a see-through hover and rounded corners, leaves .dock-tab and .dock-pin alone.) */
 .dock-tabs { z-index: 3; isolation: isolate; }
 .dock-tab { opacity: 1; background-image: none; background-color: #2a2010; -webkit-backdrop-filter: none; backdrop-filter: none; position: relative; }
 .dock-tab:hover { background-color: #3a2c12; }

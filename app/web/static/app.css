@@ -561,11 +561,11 @@ main .tabs a.active, main .chip.on, main .tab-box a.active {
 main .chip { border-color: var(--line); border-radius: 999px; }
 
 /* Buttons */
-main :is(button, .btn):not(.primary):not(.danger):not(.star):not(.pin):not(.ws-x):not(.tgl):not(.step-box):not(.fold-head):not(.sys-toggle):not(.act):not(.nav-more):not(.nav-group):not(.nav-fold):not(.layout-toggle):not(.jmap-tools *) {
+main :is(button, .btn):not(.primary):not(.danger):not(.star):not(.pin):not(.ws-x):not(.tgl):not(.step-box):not(.fold-head):not(.sys-toggle):not(.act):not(.nav-more):not(.nav-group):not(.nav-fold):not(.layout-toggle):not(.jmap-tools *):not(.dock-tab):not(.dock-pin) {
   border-radius: 8px; transition: background .16s ease, border-color .16s ease, color .16s ease; }
-main :is(button, .btn):not(.primary):not(.danger):not(.star):not(.pin):not(.ws-x):not(.tgl):not(.step-box):not(.fold-head):not(.sys-toggle):not(.act):not(.nav-more):not(.nav-group):not(.nav-fold):not(.layout-toggle):not(.jmap-tools *):hover {
+main :is(button, .btn):not(.primary):not(.danger):not(.star):not(.pin):not(.ws-x):not(.tgl):not(.step-box):not(.fold-head):not(.sys-toggle):not(.act):not(.nav-more):not(.nav-group):not(.nav-fold):not(.layout-toggle):not(.jmap-tools *):not(.dock-tab):not(.dock-pin):hover {
   background: var(--hov-bg); border-color: var(--hov-bd); color: var(--text); }
-main :is(button, .btn):is([aria-pressed="true"], .chosen, .on):not(.star):not(.pin):not(.tgl),
+main :is(button, .btn):is([aria-pressed="true"], .chosen, .on):not(.star):not(.pin):not(.tgl):not(.dock-tab):not(.dock-pin),
 main .seg button.on {
   background: var(--sel-bg); border-color: var(--sel-bd); color: #fff; }
 main :is(button, .btn).primary, main :is(button, .btn).danger { border-radius: 8px;
