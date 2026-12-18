@@ -307,6 +307,9 @@ def test_a_courier_quote_is_the_engines_price_and_says_nothing_private(served):
     assert boxes["Collateral fee"].endswith("= 10,000,000 ISK**") and "free" in boxes["Collateral fee"] and boxes["Volume"] == "100,000 m³"
     assert card["fields"][-1]["name"] == "Reward" and card["fields"][-1]["value"] == f"```{quote.total:,.0f}```"
     assert "embeds" not in card
+    linked = quote_embed(got, route="https://haul.example.test/?seen=1").to_dict()      # See the route, in the card
+    assert linked["description"].startswith("# [A → C-N4OD · ") and "](https://haul.example.test/?seen=1)" in linked["description"]
+    assert {f["name"]: f["value"] for f in linked["fields"]}["Route"] == "[🗺️ See the route](https://haul.example.test/?seen=1)"
     for secret in ("Fuel", "Profit", "Floor", "Competitor", "Rate card", f"{quote.fuel:,.0f}"):
         assert secret not in text
     mine = {f["name"]: f["value"] for f in private_embed(got).to_dict()["fields"]}
