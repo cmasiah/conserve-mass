@@ -140,3 +140,11 @@ body.with-nav aside.side { z-index: 50; }
 .dock .task-foot { display: flex; align-items: center; gap: 8px; }
 .dock .task-how { flex: 1; min-width: 0; }
 .dock .task-foot .btn { margin-left: auto; }
+/* The tabs are solid, never glass: nothing on the page shows through them */
+.dock-tabs { z-index: 3; isolation: isolate; }
+.dock-tab { opacity: 1; background-image: none; background-color: #2a2010; -webkit-backdrop-filter: none; backdrop-filter: none; position: relative; }
+.dock-tab:hover { background-color: #3a2c12; }
+.dock-tab.on { background-color: var(--accent); }
+/* A count beside a pane's name, in its header (not on the tab) */
+.dock-count { display: inline-block; margin-left: 4px; padding: 0 6px; border-radius: 999px; font-size: 10px; line-height: 16px;
+  background: var(--accent); color: #111; letter-spacing: 0; vertical-align: 1px; }

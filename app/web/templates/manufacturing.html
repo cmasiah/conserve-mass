@@ -95,13 +95,13 @@
    panes: Projects, Quick settings and Tasks. Tabs on its right edge peek out when it's closed. #}
 {% from "partials/dock.html" import dock %}
 {% set dock_tabs %}
-<button type="button" class="dock-tab" data-dock="projects" title="Saved projects"><span class="dock-tab-l">Projects</span>{% if projects %}<span class="dock-tab-n">{{ projects | length }}</span>{% endif %}</button>
+<button type="button" class="dock-tab" data-dock="projects" title="Saved projects"><span class="dock-tab-l">Projects</span></button>
 <button type="button" class="dock-tab" data-dock="settings" title="Quick settings: prices and planning"><span class="dock-tab-l">Quick settings</span></button>
 <button type="button" class="dock-tab" data-dock="tasks" title="{{ (tasks_open | length ~ ' thing' ~ ('s' if tasks_open | length != 1) ~ ' to do: hauls, shopping, blueprints') if tasks_open else 'Nothing to do: hauls, shopping and blueprints show up here' }}"><span class="dock-tab-l">Tasks</span>{% if tasks_open %}<span class="dock-tab-n">{{ tasks_open | length }}</span>{% endif %}</button>
 {% endset %}
 {% call dock("Projects, quick settings and tasks", dock_tabs) %}
     <section class="dock-pane" data-pane-id="projects">
-      <header class="dock-head"><div><span class="dock-kicker">Projects</span>
+      <header class="dock-head"><div><span class="dock-kicker">Projects{% if projects %} <span class="dock-count">{{ projects | length }}</span>{% endif %}</span>
         {% set curp = projects | selectattr('id', 'equalto', data.project_id) | list %}<div class="dock-title">{{ curp[0].name if curp else 'Unsaved build' }}</div></div>
         <button type="button" class="small dock-save {{ 'save-glow' if data.rows and not data.project_id }}" data-open="save-dlg">💾 Save</button>
         <button type="button" class="icon-btn dock-x" data-dock-close title="Close">✕</button></header>
