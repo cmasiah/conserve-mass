@@ -304,7 +304,8 @@
   <input type="hidden" name="name" required>
   <textarea name="text" rows="10" placeholder="Open it in game · Ctrl+A · Ctrl+C · then Ctrl+V here." required aria-label="Contents" style="width:100%"></textarea>
   <div class="small muted" id="fill-note" style="margin:.4rem 0"></div>
-  <div class="dock-row"><button class="ore-preset">Save contents</button></div>
+  <div class="dock-row"><button class="ore-preset">Save contents</button>
+    <button class="ore-preset ch-empty-it" name="do" value="empty" formnovalidate data-tip="Everything was moved out: the container holds nothing now">Empty it</button></div>
 </form></dialog>
 {% if boxes %}
 <table class="sortable ore-t" data-sort-key="cherry-boxes" data-page-size="15">
@@ -315,8 +316,8 @@
     <td class="num" data-v="{{ b.copies }}" data-c="copies">{{ b.copies }}</td>
     <td class="small muted" data-c="at" data-v="{{ b.at.timestamp() if b.at else 0 }}">{{ b.at | delta(now) if b.at else 'never' }}</td>
     <td class="nowrap"><button type="button" class="ore-preset small" data-fill="{{ b.name }}">Paste into</button>
-      <form method="post" action="/cherry/boxes/exclude" class="inline"><input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="id" value="{{ b.id }}"><input type="hidden" name="excluded" value="{{ '0' if b.excluded else '1' }}"><button class="ore-preset small{{ ' active' if b.excluded }}" data-tip="{{ 'Count it in the numbers again' if b.excluded else 'Leave it out of the numbers (poor ME/TE, few runs). It stays searchable.' }}">{{ 'Count it' if b.excluded else 'Exclude' }}</button></form>
-      <form method="post" action="/cherry/boxes/remove" class="inline"><input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="id" value="{{ b.id }}"><button class="ch-x" data-tip="Remove this container">✕</button></form></td>
+      <form method="post" action="/cherry/boxes/exclude" class="inline" data-inplace="exclude"><input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="id" value="{{ b.id }}"><input type="hidden" name="excluded" value="{{ '0' if b.excluded else '1' }}"><button class="ore-preset small{{ ' active' if b.excluded }}" data-tip="{{ 'Count it in the numbers again' if b.excluded else 'Leave it out of the numbers (poor ME/TE, few runs). It stays searchable.' }}">{{ 'Count it' if b.excluded else 'Exclude' }}</button></form>
+      <form method="post" action="/cherry/boxes/remove" class="inline" data-inplace="remove" data-ask="Remove this container and what it holds?"><input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="id" value="{{ b.id }}"><button class="ch-x" data-tip="Remove this container">✕</button></form></td>
   </tr>{% endfor %}</tbody>
 </table>
 {% else %}<div class="ore-empty">No containers yet.</div>{% endif %}
@@ -361,7 +362,7 @@
       var tr = b.closest('tr');
       f.name.value = b.dataset.fill; document.getElementById('fill-title').textContent = b.dataset.fill;
       document.getElementById('fill-note').textContent = 'Saving replaces everything this container held now (' +
-        tr.querySelector('[data-c=kinds]').textContent + ' item types, pasted ' + tr.querySelector('[data-c=at]').textContent.trim() + '). A paste with no known items changes nothing.';
+        tr.querySelector('[data-c=kinds]').textContent + ' item types, pasted ' + tr.querySelector('[data-c=at]').textContent.trim() + '). A blank paste changes nothing; if you moved everything out, use Empty it.';
       f.text.value = ''; fillDlg.showModal(); f.text.focus();
       if (navigator.clipboard && navigator.clipboard.readText) {       // the clipboard is read automatically where the browser allows it
         navigator.clipboard.readText().then(function (t) { if (t && !f.text.value) { f.text.value = t; } }).catch(function () {});
@@ -370,8 +371,11 @@
   });
   f.addEventListener('submit', function (e) {
     e.preventDefault();
+    var empty = e.submitter && e.submitter.value === 'empty';
+    if (empty && !confirm('Empty ' + f.name.value + '? It will hold nothing until you paste into it again.')) return;
+    var data = new FormData(f); if (empty) data.set('do', 'empty');
     var btn = f.querySelector('.dock-row button'); btn.disabled = true; msg.textContent = 'Saving…';
-    fetch(f.action, {method: 'POST', body: new URLSearchParams(new FormData(f)), headers: {'X-Requested-With': 'fetch'}})
+    fetch(f.action, {method: 'POST', body: new URLSearchParams(data), headers: {'X-Requested-With': 'fetch'}})
       .then(function (r) { return r.json(); })
       .then(function (d) {
         msg.textContent = d.msg; msg.className = 'small ' + (d.ok ? 'ok-text' : 'warn-text');
@@ -381,14 +385,42 @@
           ['kinds', 'units', 'copies'].forEach(function (k) {
             var c = tr.querySelector('[data-c=' + k + ']'); c.dataset.v = d.row[k]; c.textContent = d.row[k].toLocaleString('en-US');
           });
-          var n = tr.querySelector('[data-c=name] .ch-pill'); if (n) n.remove();
-          tr.classList.remove('ch-empty-box');
+          var n = tr.querySelector('[data-c=name] .ch-pill:not(.ch-pill-off)'); if (n) n.remove();
+          tr.classList.toggle('ch-empty-box', !!d.empty);
+          if (d.empty) { var p = document.createElement('span'); p.className = 'ch-pill'; p.textContent = 'empty';
+            var cell = tr.querySelector('[data-c=name]'); var off = cell.querySelector('.ch-pill-off'); cell.insertBefore(document.createTextNode(' '), off); cell.insertBefore(p, off);
+            if (off) cell.insertBefore(document.createTextNode(' '), off); }
           var a = tr.querySelector('[data-c=at]'); a.textContent = 'just now'; a.dataset.v = Math.floor(Date.now() / 1000);
           fillDlg.close();
         }
       })
       .catch(function () { msg.textContent = 'Save failed. Try again.'; msg.className = 'small warn-text'; })
       .then(function () { btn.disabled = false; });
+  });
+  // Exclude / Count it and ✕ save in place too, so the table stays on its page and sort.
+  document.querySelectorAll('form[data-inplace]').forEach(function (form) {
+    form.addEventListener('submit', function (e) {
+      e.preventDefault();
+      if (form.dataset.ask && !confirm(form.dataset.ask)) return;
+      var tr = form.closest('tr'), btn = form.querySelector('button'); btn.disabled = true;
+      fetch(form.action, {method: 'POST', body: new URLSearchParams(new FormData(form)), headers: {'X-Requested-With': 'fetch'}})
+        .then(function (r) { return r.json(); })
+        .then(function (d) {
+          if (!d.ok) return;
+          if (form.dataset.inplace === 'remove') { tr.remove(); return; }
+          var off = d.excluded, cell = tr.querySelector('[data-c=name]'), badge = cell.querySelector('.ch-pill-off');
+          if (off && !badge) { badge = document.createElement('span'); badge.className = 'ch-pill ch-pill-off'; badge.textContent = 'not counted';
+            badge.dataset.tip = "Searchable, but left out of every number: tiles, alerts, distribution, the members' view";
+            cell.appendChild(document.createTextNode(' ')); cell.appendChild(badge); }
+          if (!off && badge) badge.remove();
+          form.querySelector('[name=excluded]').value = off ? '0' : '1';
+          btn.textContent = off ? 'Count it' : 'Exclude'; btn.classList.toggle('active', off);
+          btn.dataset.tip = off ? 'Count it in the numbers again' : 'Leave it out of the numbers (poor ME/TE, few runs). It stays searchable.';
+          msg.textContent = d.msg; msg.className = 'small ok-text';
+        })
+        .catch(function () { msg.textContent = 'Save failed. Try again.'; msg.className = 'small warn-text'; })
+        .then(function () { btn.disabled = false; });
+    });
   });
 })();
 </script>

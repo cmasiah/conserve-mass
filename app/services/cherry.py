@@ -308,6 +308,14 @@ def fill_box(db: Session, box: CherryBox, text: str) -> tuple[int, int, list[str
     return len(stock), sum(stock.values()), bad
 
 
+def empty_box(db: Session, box: CherryBox) -> None:
+    """The container holds nothing now (its contents were moved elsewhere): a deliberate
+    choice, never what a blank or unreadable paste does."""
+    box.items.clear()
+    box.pasted_at = utcnow()
+    db.flush()
+
+
 def box_named(db: Session, name: str, create: bool = True) -> CherryBox | None:
     name = _clean(name)
     box = db.scalar(select(CherryBox).where(func.lower(CherryBox.name) == name.lower()))
