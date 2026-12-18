@@ -188,8 +188,30 @@ def _inbox_alert(db: Session, r: ApplyResult) -> None:
         inbox_alerts.remember(db, c.contract_id)
 
 
+PICKED_UP = ("in_progress",)
+
+
+def _pickup_alerts(db: Session, r: ApplyResult) -> None:
+    """The customer's own "picked up" message, for those who asked for it: a courier we
+    accepted, or the first contract of a bulk job we collect (one per job)."""
+    from app.services.hauling_v2 import customer_alerts
+    c = r.contract
+    moved = {new for fld, _old, new in r.changes if fld == "status"} | ({c.status} if r.is_new else set())
+    if c.type == "courier" and c.job_id is None and moved & set(PICKED_UP):
+        customer_alerts.courier_picked_up(db, c)
+    elif c.type == "item_exchange" and c.job_id and moved & {"finished"}:
+        from app.models import BulkJob
+        job = db.get(BulkJob, c.job_id)
+        if job is not None:
+            customer_alerts.bulk_picked_up(db, job, c)
+
+
 def _queue_alerts(db: Session, r: ApplyResult) -> None:
     c = r.contract
+    try:
+        _pickup_alerts(db, r)
+    except Exception:  # noqa: BLE001 — a customer's courtesy message never stops the sync
+        log.exception("Pick-up alert for contract %s failed", c.contract_id)
     if c.type == "item_exchange":
         _inbox_alert(db, r)
     if c.type != "courier":

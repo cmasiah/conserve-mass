@@ -425,24 +425,40 @@ def test_a_contract_opens_its_tracker_over_the_map_and_no_one_elses_can_be_opene
     assert c.get("/order/c30", follow_redirects=False).headers["location"] == "/login"
 
 
-def test_a_discord_quote_comes_with_a_button_to_the_site(site, monkeypatch):
-    """The quote card is sent with a link button to the hauling site (the card itself is built
-    by quote_embed; an extra line in the answer would never reach Discord)."""
+def test_a_discord_quote_comes_with_see_the_route(site, monkeypatch):
+    """The quote card is sent with a See the route button: the site opened on that same quote
+    (seen=1, so it isn't counted as a second quote)."""
     import asyncio
-    from app.discord_bot import track_view
+    from urllib.parse import parse_qs, urlparse
+    from app.discord_bot import route_url, track_view
     import app.haul_app as ha
 
+    url = route_url("courier", "LJ-TZW", "C-N4OD", "250k", "1b")
+    q = parse_qs(urlparse(url).query)
+    assert url.startswith("http://haul.example.test/?") and q == {"kind": ["courier"], "to": ["C-N4OD"], "frm": ["LJ-TZW"],
+                                                                    "m3": ["250k"], "collateral": ["1b"], "seen": ["1"]}
+    bulk = parse_qs(urlparse(route_url("bulk", "LJ-TZW", "C-N4OD", "", None, "https://janice.e-351.com/a/AbC")).query)
+    assert bulk["kind"] == ["bulk"] and bulk["pickups"] == ["LJ-TZW https://janice.e-351.com/a/AbC"]
+
     async def build():                                   # discord.py views need a running loop
-        return track_view()
-    view = asyncio.run(build())
-    (button,) = view.children
-    assert button.label == "Track it on the site" and button.url == "http://haul.example.test/" and button.style.name == "link"
+        return track_view(url)
+    (button,) = asyncio.run(build()).children
+    assert button.label == "See the route" and button.url == url and button.style.name == "link"
     monkeypatch.setattr(ha.settings, "link_client_id", "")
-    assert asyncio.run(build()) is None                  # no site set up: no button
+    assert route_url("courier", "A", "B", "1", None) is None and track_view(None) is None    # no site set up: no button
     src = open("app/discord_bot.py").read()
     sends = src[src.index("ans = await asyncio.to_thread(work)"):src.index("if who[\"is_owner\"]:")]
     assert sends.count("**track)") == 2                  # both ways the card is sent carry the button
 
+
+def test_see_the_route_signs_in_first_then_lands_on_the_quote_uncounted(site):
+    import app.haul_app as ha
+    assert ha._return_to("/?kind=courier&frm=A&to=B&m3=1&seen=1") == "/?kind=courier&frm=A&to=B&m3=1&seen=1"
+    for bad in ("/?kind=courier", "//evil.example/?seen=1", "https://evil.example/?seen=1", "/admin?seen=1", None):
+        assert ha._return_to(bad) == "/", bad
+    assert ha._return_to("/order/c30") == "/order/c30"
+    src = open("app/haul_app.py").read()
+    assert 'record=request.query_params.get("seen") != "1"' in src
 
 def test_an_alt_of_a_raised_discord_customer_gets_the_same_raise_on_the_site(site, monkeypatch):
     """The owner raised a Discord account. Any character linked to that account's customer group
@@ -665,3 +681,15 @@ def test_goods_in_a_hauling_division_move_the_job_on_and_the_map_flies_the_whole
     db.query(Asset).filter(Asset.item_id == 880001).update({"quantity": 20})
     db.commit()
     assert c.get(f"/order/b{job.id}.json").json()["label"] == "Delivered"
+
+
+def test_see_the_route_link_through_sign_in_shows_the_price_and_records_nothing(site, monkeypatch):
+    c, db = site
+    from app.models import HaulPriceSnapshot
+    url = "/?kind=courier&frm=D&to=C-N4OD&m3=200k&collateral=10b&seen=1"
+    assert c.get(url, follow_redirects=False).headers["location"] == "/login"          # signed out: sign in first
+    back = _sign_in(c, monkeypatch)
+    assert back.headers["location"] == url                                               # ...then straight back to the quote
+    page = c.get(url).text
+    assert "Your price" in page and "D" in page
+    assert db.scalars(select(HaulPriceSnapshot).where(HaulPriceSnapshot.source == "quote")).all() == []   # the bot already counted it

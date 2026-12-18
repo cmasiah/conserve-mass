@@ -68,6 +68,14 @@ TEXTS: dict[str, Text] = {
                           "job": ("The job's code", "V7QF-X8AU"), "volume": ("Its volume", "1,575,000 m³"),
                           "contracts": ("Contracts in it", "12"), "time": ("First contract to the last return", "3d 4h"),
                           "pilot": ("Who flew it", "Boss"), "quip": ("One of the haul phrases", QUIP_SAMPLE)}),
+    "dm_pickup": Text("Direct messages", "Picked up (they opt in)", "We accept their courier, or collect the first of a bulk job's contracts; only customers who switched these on",
+                      "### {route}", title="🚚 Picked up",
+                      signoff="[Follow it on the site]({track})",
+                      vars={"route": ("Pickup → drop, or pickups → where it goes", "4-EP12 → C-N4OD"),
+                            "customer": ("Who sent it", "Gotime Industries"), "volume": ("Its volume", "250,000 m³"),
+                            "reward": ("What it pays", "40.00M ISK"), "collateral": ("Its collateral, if any", "1.50B ISK"),
+                            "job": ("A bulk job's code", ""), "pilot": ("Who picked it up", "Boss"),
+                            "track": ("Their order on the hauling site", "https://haul.example/order/c123")}),
     # ------------------------------------------------------------ replies instead of a quote
     "orders_paused": Text("Bot replies", "Not taking orders", "Anyone asks for a quote while orders are Paused",
                           "We're not taking orders right now. {note} {back_on}",
@@ -257,7 +265,7 @@ def stats_block(stats: dict) -> str:
 def card_fields(key: str, values: dict, rows: list[str], stats: dict | None, signoff: str) -> list[list]:
     """The card's fields, in order: [name, value, inline]. Empty values drop out."""
     v = values.get
-    if key == "dm_courier":
+    if key == "dm_courier" or (key == "dm_pickup" and not v("job")):
         top = [["Volume", v("volume"), True], ["Reward", v("reward"), True], ["Collateral", v("collateral") or "None", True]]
     else:
         top = [["Volume", v("volume"), True], ["Contracts", v("contracts"), True], ["Job", v("job"), True]]

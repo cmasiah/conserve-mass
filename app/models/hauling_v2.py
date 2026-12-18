@@ -146,6 +146,7 @@ class HaulDiscordUser(Base):
     markup_min: Mapped[float] = mapped_column(Float, default=0.0)  # as on a group: a hidden raise on this account's quotes
     markup_max: Mapped[float] = mapped_column(Float, default=0.0)
     delivery_alerts: Mapped[bool] = mapped_column(Boolean, default=True, server_default="1")  # DM when their haul is delivered
+    pickup_alerts: Mapped[bool] = mapped_column(Boolean, default=False, server_default="0")  # DM when it's picked up: off until they ask
     created_at: Mapped[datetime] = mapped_column(UTCDateTime, default=utcnow)
 
 

@@ -286,9 +286,10 @@ Small parcels have a simple flat price.
 - Give a volume, or paste a **Janice** appraisal link for an item list
 - Several pickups? Just send the contracts. Everything you send within {bulk_window} minutes is combined into one job automatically on the backend.""",
     ALERTS: """## 🔔 Alerts
-**📦 Delivery alerts:** a private message when we deliver your courier or bulk job.
+**📦 Delivery alerts:** a private message when we deliver your courier or bulk job. On by default once you've used `/login`.
+**🚚 Pick-up alerts:** a private message when we pick it up, with a link to follow it on the site. Off unless you switch it on.
 
-On by default once you've used `/login`. Switch them with the buttons below or with `/alerts`.""",
+Switch them with the buttons below or with `/alerts`.""",
     TICKETS: """## 🆘 SUPPORT
 Questions about a load, a quote or a contract? Press **Open a ticket**. You get a private thread that only you and Dispatch can see.
 -# One open ticket per pilot. Pressing again takes you back to it.""",
@@ -532,8 +533,12 @@ def _view(kind: str):
     return {ALERTS: discord_bot.AlertsView, TICKETS: discord_bot.TicketOpenView}.get(kind, lambda: None)()
 
 
+VIEW_REV = {ALERTS: "2"}       # raise when a message's buttons change: its next refresh edits it to show them
+
+
 def _digest(kind: str, channel: int | None, text: str) -> str:
-    return hashlib.sha1(f"{kind}|{channel}|{text}".encode()).hexdigest()[:16]
+    rev = f"|buttons{VIEW_REV[kind]}" if kind in VIEW_REV else ""
+    return hashlib.sha1(f"{kind}|{channel}|{text}{rev}".encode()).hexdigest()[:16]
 
 
 async def _send(bot, channel: int, kind: str, text: str):
