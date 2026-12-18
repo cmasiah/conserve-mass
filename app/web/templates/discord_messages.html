@@ -9,6 +9,7 @@
   <aside class="ore-panel dc-list" aria-label="Messages">
     <nav>
       <div class="dc-sec"><span>Channels</span><span class="ore-tag">{{ posts | length }}</span></div>
+      <a class="dc-item dc-ann-item{{ ' on' if what == 'announce' }}" href="/discord?sel=announce" {{ tc('Announce', [['Sent', announced | length, 'the last 25 are on Logs'], ['Posted in', ('#' ~ channel_names.get(ann_channel, ann_channel)) if ann_channel else 'no channel set', '']]) }}><b>+ Announce</b></a>
       {#- Grouped as Discord lays it out: each channel (with whether the bot can post there), then
           its messages top to bottom. -#}
       {% for g in groups %}
@@ -46,7 +47,6 @@
 {% if what == 'post' %}
   {% set st = state_of(picked) %}
   <section class="ore-panel dc-edit" id="editor">
-    {% if orders %}{% include "partials/dc_orders.html" %}{% endif %}
     <form method="post" action="/discord/messages/{{ picked.id }}" id="dc-form" data-unsaved data-preview="/discord/preview">
       <input type="hidden" name="csrf" value="{{ csrf }}">
       <input type="hidden" name="kind" value="{{ picked.kind }}">
@@ -79,8 +79,8 @@
           <textarea name="body" id="dc-body" spellcheck="true" rows="22" aria-label="Message text">{{ picked.body }}</textarea>
           <ul class="dc-problems" id="dc-problems">{% for p in problems %}<li>{{ p }}</li>{% endfor %}</ul>
         </div>
-        <div class="dc-pane">
-          <div class="dc-pane-h"><span>As Discord shows it</span>{% if picked.kind == 'status' %}<span class="dim">inside the status card</span>{% endif %}</div>
+        <div class="dc-pane dc-prev" id="dc-prev" aria-label="Preview">
+          <div class="dc-pane-h"><span>As Discord shows it</span>{% if picked.kind == 'status' %}<span class="dim">inside the status card</span>{% endif %}<button type="button" class="ch-x dc-prev-x" aria-label="Close the preview">✕</button></div>
           <div class="dc-preview{{ ' dc-card' if picked.kind == 'status' }}" id="dc-preview"
                data-channels='{{ channel_names | tojson }}' data-roles='{{ roles | tojson }}'></div>
           {% if picked.kind == 'alerts' %}<div class="dc-buttons"><span class="dc-btn dc-btn-ok">🔔 Delivery alerts on</span><span class="dc-btn">🔕 Off</span></div>

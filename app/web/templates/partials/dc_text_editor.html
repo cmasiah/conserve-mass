@@ -39,8 +39,8 @@
         {% endif %}
         <ul class="dc-problems" id="dc-problems">{% for p in check.problems %}<li>{{ p }}</li>{% endfor %}</ul>
       </div>
-      <div class="dc-pane">
-        <div class="dc-pane-h"><span>As Discord shows it</span><span class="dim">with example values</span></div>
+      <div class="dc-pane dc-prev" id="dc-prev" aria-label="Preview">
+        <div class="dc-pane-h"><span>As Discord shows it</span><span class="dim">with example values</span><button type="button" class="ch-x dc-prev-x" aria-label="Close the preview">✕</button></div>
         {% if t.kind == 'dm' %}
         <div class="dc-shot dc-card dc-card-ok">
           <div class="dc-card-title" id="dc-title-out">{{ check.title }}</div>

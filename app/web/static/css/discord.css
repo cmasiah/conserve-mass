@@ -79,7 +79,6 @@
 .ore-hud .dc-var:hover { border-color: var(--amber); }
 .ore-hud .dc-var-help { color: var(--bone); font-size: .8rem; }
 .ore-hud .dc-var-now { color: var(--steel); font-size: .74rem; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.ore-hud .nt-top { justify-content: flex-end; margin-bottom: .4rem; }
 
 .ore-hud .dc-tpls { margin-top: .8rem; }
 .ore-hud .dc-tpl-list { margin: .4rem 0 .6rem; padding: 0; list-style: none; }
@@ -102,45 +101,77 @@
 
 /* ================================================================ Messages: the command centre */
 
-/* The command bar: six tiles in a row; red when something needs you. */
-.ore-hud .dc-cmd { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)) auto; gap: .6rem; margin: 0 0 1rem; }
-/* + Announce: the composer's way in, beside the tiles */
-.ore-hud .dc-announce { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: .15rem; min-width: 7.5rem;
-  padding: .5rem .9rem; border: 1px solid var(--amber); border-radius: 2px; color: var(--amber); text-decoration: none;
-  font-size: .74rem; font-weight: 700; letter-spacing: .12em; text-transform: uppercase; }
-.ore-hud .dc-announce b { font-size: 1.5rem; line-height: 1; }
-.ore-hud .dc-announce:hover, .ore-hud .dc-announce.on { background: rgba(245, 158, 11, .1); }
+/* The command bar: the Discord card (bot, heartbeat, orders) and the DM budget. */
+.ore-hud .dc-cmd { position: relative; display: grid; grid-template-columns: minmax(0, 2fr) minmax(0, 1fr); gap: .6rem; margin: 0 0 .8rem; }
 @media (max-width: 900px) { .ore-hud .dc-cmd { grid-template-columns: 1fr; } }
-.ore-hud .dc-tile-row { display: flex; align-items: center; justify-content: space-between; gap: .6rem; }
+.ore-hud .dc-tile-row { display: flex; align-items: center; justify-content: space-between; gap: .6rem; min-width: 0; }
 .ore-hud .dc-tile-row .ore-preset { margin: 0; }
 .ore-hud .dc-tile { display: flex; flex-direction: column; justify-content: space-between; gap: .3rem; min-width: 0; margin: 0;
-  padding: .6rem .75rem; background: var(--panel); border: 1px solid var(--line); border-top: 2px solid var(--line); border-radius: 2px;
+  padding: .55rem .75rem; background: var(--panel); border: 1px solid var(--line); border-top: 2px solid var(--line); border-radius: 2px;
   color: var(--bone); text-decoration: none; }
 .ore-hud a.dc-tile:hover { border-color: var(--steel); }
-.ore-hud .dc-tile-ok { border-top-color: var(--green); }
 .ore-hud .dc-tile-warn { border-top-color: var(--amber); }
-.ore-hud .dc-tile-bad { border-top-color: var(--red); }
-.ore-hud .dc-tile-bad .dc-tile-v { color: var(--red); }
 .ore-hud .dc-tile-l { color: var(--steel); font-size: .68rem; letter-spacing: .12em; text-transform: uppercase; }
 .ore-hud .dc-tile-v { font-size: 1.15rem; font-weight: 700; line-height: 1.2; white-space: nowrap; }
 .ore-hud .dc-tile-v small { color: var(--steel); font-size: .78rem; font-weight: 500; }
+.ore-hud .dc-tile-v.dc-bad-t { color: var(--red); }
 .ore-hud .dc-tile-m { color: var(--steel); font-size: .74rem; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; text-decoration: none; }
 .ore-hud a.dc-tile-m:hover { color: var(--amber); }
-.ore-hud .dc-tile-act { justify-content: space-between; }
-.ore-hud .dc-tile-act .ore-preset { align-self: flex-start; }
-/* Orders: three buttons, the live one lit in its own colour */
-.ore-hud .dc-orders-open { border-top-color: var(--green); }
-.ore-hud .dc-orders-slow { border-top-color: var(--amber); }
-.ore-hud .dc-orders-paused { border-top-color: var(--red); }
-.ore-hud .dc-seg { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); }
-.ore-hud .dc-seg-b { padding: .2rem .1rem; margin-left: -1px; background: var(--panel); border: 1px solid var(--line); border-radius: 0; color: var(--steel);
-  font: inherit; font-size: .7rem; letter-spacing: .04em; text-transform: uppercase; cursor: pointer; }
+/* The Discord card wears the orders' colour: amber open, yellow slow, red paused. */
+.ore-hud .dc-tile-bot, .ore-hud .dc-st-pop { --st: var(--amber); --st-bg: rgba(245, 158, 11, .06); }
+.ore-hud .dc-tile-bot {
+  border-color: color-mix(in srgb, var(--st) 45%, var(--line)); border-top-color: var(--st); background: linear-gradient(var(--st-bg), var(--st-bg)), var(--panel); }
+.ore-hud .dc-st-slow { --st: #facc15; --st-bg: rgba(250, 204, 21, .08); }
+.ore-hud .dc-st-paused { --st: var(--red); --st-bg: rgba(239, 68, 68, .1); }
+.ore-hud .dc-orders-line { justify-content: flex-start; }
+.ore-hud .dc-seg { display: grid; grid-template-columns: repeat(3, minmax(4.6rem, auto)); flex: none; }
+.ore-hud .dc-seg-b { padding: .22rem .6rem; margin-left: -1px; background: var(--panel); border: 1px solid var(--line); border-radius: 0; color: var(--steel);
+  font: inherit; font-size: .7rem; letter-spacing: .06em; text-transform: uppercase; cursor: pointer; }
 .ore-hud .dc-seg-b:first-child { margin-left: 0; }
 .ore-hud .dc-seg-b:hover { color: var(--bone); }
-.ore-hud .dc-seg-b.on { position: relative; z-index: 1; }
-.ore-hud .dc-seg-b.dc-open { color: var(--green); border-color: var(--green); background: rgba(16, 185, 129, .08); }
-.ore-hud .dc-seg-b.dc-slow { color: var(--amber); border-color: var(--amber); background: rgba(245, 158, 11, .08); }
-.ore-hud .dc-seg-b.dc-paused { color: var(--red); border-color: var(--red); background: rgba(239, 68, 68, .1); }
+.ore-hud .dc-seg-b.is-on { position: relative; z-index: 1; }
+.ore-hud .dc-seg-b.dc-open { color: var(--amber); border-color: var(--amber); background: rgba(245, 158, 11, .1); }
+.ore-hud .dc-seg-b.dc-slow { color: #facc15; border-color: #facc15; background: rgba(250, 204, 21, .1); }
+.ore-hud .dc-seg-b.dc-paused { color: var(--red); border-color: var(--red); background: rgba(239, 68, 68, .12); }
+.ore-hud .dc-st-note { min-width: 0; padding: 0; background: none; border: 0; cursor: pointer; font-family: inherit; text-align: left; }
+.ore-hud .dc-st-note:hover { color: var(--amber); }
+/* The popout under the card: nothing is sent until Save status. */
+.ore-hud .dc-st-pop { position: absolute; top: calc(100% + 6px); left: 0; z-index: 50; width: min(34rem, 92vw);
+  display: grid; grid-template-columns: 1fr auto; gap: .6rem .7rem; align-items: end; padding: .8rem .9rem;
+  background: var(--panel); border: 1px solid var(--st); border-radius: 2px; box-shadow: 0 14px 36px rgba(0, 0, 0, .6); }
+.ore-hud .dc-st-pop[hidden] { display: none; }
+.ore-hud .dc-st-pop-h { grid-column: 1 / -1; display: flex; justify-content: space-between; align-items: center;
+  color: var(--st); font-size: .74rem; font-weight: 700; letter-spacing: .12em; text-transform: uppercase; }
+.ore-hud .dc-st-seg, .ore-hud .dc-st-pop .ore-f-wide, .ore-hud .dc-st-pop .dc-help, .ore-hud .dc-st-pop-act { grid-column: 1 / -1; }
+.ore-hud .dc-st-pop .ore-f-wide { grid-column: 1; }
+.ore-hud .dc-st-seg .hv-seg-b { display: inline-flex; align-items: center; padding: .4rem .85rem; }
+.ore-hud .dc-st-seg .hv-seg-b.dc-open:has(:checked) { color: var(--amber); border-color: var(--amber); }
+.ore-hud .dc-st-seg .hv-seg-b.dc-slow:has(:checked) { color: #facc15; border-color: #facc15; }
+.ore-hud .dc-st-seg .hv-seg-b.dc-paused:has(:checked) { color: var(--red); border-color: var(--red); }
+.ore-hud .dc-st-pop-act { display: flex; justify-content: space-between; }
+.ore-hud .dc-st-pop-act .ore-preset { margin: 0; }
+
+/* + Announce: first in the channel list, the same size as a channel message */
+.ore-hud .dc-ann-item b { color: var(--amber); }
+
+/* The Preview drawer ("As Discord shows it"): in from the right; stays open across channels.
+   Open on a wide screen, the page makes room for it instead of being covered. */
+.ore-hud .dc-panes { grid-template-columns: 1fr; }
+.ore-hud .dc-prev { position: fixed; top: 0; right: 0; bottom: 0; z-index: 55; width: min(480px, 94vw); margin: 0; padding: .9rem 1rem;
+  overflow-y: auto; background: var(--panel); border-left: 1px solid var(--amber); box-shadow: -18px 0 40px rgba(0, 0, 0, .55);
+  transform: translateX(100%); visibility: hidden; transition: transform .22s ease, visibility 0s linear .22s; }
+html.dc-prev-open .ore-hud .dc-prev { transform: none; visibility: visible; transition: transform .22s ease; }
+html.dc-prev-instant .ore-hud .dc-prev, html.dc-prev-instant .dc-prev-tab, html.dc-prev-instant .ore-hud.dc { transition: none; }
+.ore-hud .dc-prev .dc-pane-h .ch-x { margin-left: .5rem; }
+.dc-prev-tab { position: fixed; top: 38%; right: 0; z-index: 56; writing-mode: vertical-rl; padding: 12px 6px;
+  font-family: inherit; font-size: 11.5px; font-weight: 700; line-height: 1; letter-spacing: .1em; text-transform: uppercase; color: #ffd591; background: #2a2010;
+  border: 1px solid var(--accent, #e8a33c); border-right: 0; border-radius: 0; cursor: pointer;
+  box-shadow: -4px 4px 14px rgba(0, 0, 0, .5); transition: right .22s ease, background .15s; }
+.dc-prev-tab:hover { background: #3a2c12; color: #fff; }
+html.dc-prev-open .dc-prev-tab { right: min(480px, 94vw); background: var(--accent, #e8a33c); color: #141414; }
+.ore-hud.dc { transition: width .22s ease; }
+/* The page is full-bleed (left: 50% and its own width); opening the drawer narrows it from the right. */
+@media (min-width: 1440px) { html.dc-prev-open .ore-hud.hv.dc { width: calc(max(100%, min(100vw - 300px, 1800px)) - 480px); } }
 
 /* The rail's sections */
 .ore-hud .dc-sec { display: flex; align-items: center; justify-content: space-between; margin: 1rem 0 .35rem; padding-bottom: .3rem;
@@ -182,10 +213,6 @@
 .ore-hud .dc-shot.dc-reply { border-left: 0; }
 
 /* Service status, in its editor */
-.ore-hud .dc-orders { margin: 0 0 .9rem; padding: .7rem .8rem; border: 1px solid var(--line); border-left: 3px solid var(--amber); }
-.ore-hud .dc-orders-row { display: flex; flex-wrap: wrap; align-items: flex-end; gap: .7rem; }
-.ore-hud .dc-orders-row .ore-f-wide { flex: 1 1 16rem; }
-.ore-hud .dc-orders .dc-help { margin-top: .45rem; }
 
 /* Announcements */
 .ore-hud .dc-ann-opts { display: flex; flex-wrap: wrap; align-items: flex-end; gap: .8rem; margin-bottom: .6rem; }
@@ -211,7 +238,6 @@
 .ore-hud .dc-kv dd { margin: 0; }
 .ore-hud .dc-janice { display: flex; gap: .4rem; margin-bottom: .6rem; }
 .ore-hud .dc-janice input { flex: 1; min-width: 0; padding: .35rem .5rem; background: #0c0e11; color: var(--bone); border: 1px solid var(--line); border-radius: 2px; }
-.ore-hud .dc-orders-seg .hv-seg-b { display: inline-flex; align-items: center; padding: .55rem .85rem; }
 
 /* Delivery DMs: header, field switches, sign-off; the preview's fields three to a row */
 .ore-hud #dc-body.dc-body-xs, .ore-hud #dc-signoff { min-height: 0; height: auto; }
@@ -310,3 +336,34 @@
 .ore-hud .hub-hist td { font-size: .85rem; padding: .35rem .45rem; }
 .ore-hud .hub-set .hv-cdisc input[name="markup"] { width: 5.5rem; }
 .ore-hud .hub-head .hub-view { margin-left: auto; }
+
+/* ================================================================ Tighter: every Discord tab
+   Less padding inside panels, shorter rows and empty states, so more fits on a screen. */
+.ore-hud.dc .ore-head { margin-bottom: .55rem; }
+.ore-hud.dc .ore-head .ore-sub { min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.ore-hud.dc .ore-head .hv-modes { flex: none; }
+.ore-hud.dc .ore-panel { padding: .7rem .85rem; }
+.ore-hud.dc .ore-panel h2 { margin-bottom: .45rem; font-size: 1.05rem; }
+.ore-hud.dc .ore-empty { padding: .7rem 0; }
+.ore-hud.dc .ore-t td { padding: .36rem .5rem; }
+.ore-hud.dc .ore-t th { padding: .3rem .5rem; }
+.ore-hud.dc .ore-kpi { padding: .45rem .75rem; gap: .1rem; }
+.ore-hud.dc .ore-presets { margin-bottom: .55rem; }
+.ore-hud.dc .dc-msgs { gap: .7rem; }
+/* Notifications: the switches sit closer, the cards closer together */
+.ore-hud.dc .notify-grid { gap: .6rem; }
+.ore-hud.dc .switch-row { padding: .3rem .1rem; }
+.ore-hud.dc .own-row { margin-bottom: .6rem; padding: .45rem .8rem; }
+.ore-hud.dc .nt-presets { margin-bottom: .6rem; }
+/* Customers: the detail card's fields and inputs a notch shorter */
+.ore-hud.dc .hub-split { gap: .7rem; margin-top: .6rem; }
+.ore-hud.dc .hub-detail { padding: .65rem .8rem; }
+.ore-hud.dc .hub-kpis { margin-top: .5rem; gap: .4rem; }
+.ore-hud.dc .hub-kpi { padding: .3rem .5rem; }
+.ore-hud.dc .hub-set { gap: .3rem .7rem; }
+.ore-hud.dc .hub-detail input:not([type=checkbox]):not([type=radio]), .ore-hud.dc .hub-detail select { padding-top: .32rem; padding-bottom: .32rem; }
+.ore-hud.dc .hub-detail .hv-seg-b { padding-top: .3rem; padding-bottom: .3rem; }
+.ore-hud.dc .hub-t td { padding-top: .3rem; padding-bottom: .3rem; }
+/* Notifications: Test DM sits at the end of the presets row */
+.ore-hud.dc .nt-presets .nt-test { margin-left: auto; }
+.ore-hud.dc .hub-sec { margin: .6rem 0 .25rem; }

@@ -149,3 +149,29 @@
     if (e.key === 'Tab' && !e.shiftKey && !e.ctrlKey && !e.metaKey) { e.preventDefault(); body.setRangeText('  ', body.selectionStart, body.selectionEnd, 'end'); body.dispatchEvent(new Event('input', { bubbles: true })); }
   });
 })();
+
+// The Preview drawer: "As Discord shows it" slides in from the right. Unlike the other drawers
+// it stays open while you click through channels and messages (remembered in this browser);
+// only its tab or ✕ closes it.
+(() => {
+  const pane = document.getElementById('dc-prev');
+  if (!pane) return;
+  const KEY = 'dc.preview', root = document.documentElement;
+  let open = false;
+  try { open = localStorage.getItem(KEY) === '1'; } catch (e) { /* private mode */ }
+  const tab = document.createElement('button');
+  tab.type = 'button'; tab.className = 'dc-prev-tab'; tab.setAttribute('aria-controls', 'dc-prev');
+  tab.innerHTML = '<span>Preview</span>';
+  document.body.appendChild(tab);
+  const paint = () => {
+    root.classList.toggle('dc-prev-open', open);
+    tab.setAttribute('aria-expanded', String(open));
+    pane.setAttribute('aria-hidden', String(!open));
+  };
+  const set = (v) => { open = v; paint(); try { localStorage.setItem(KEY, v ? '1' : '0'); } catch (e) { /* private mode */ } };
+  root.classList.add('dc-prev-instant');           // opening on a new page: already there, no slide
+  paint();
+  requestAnimationFrame(() => requestAnimationFrame(() => root.classList.remove('dc-prev-instant')));
+  tab.addEventListener('click', () => set(!open));
+  pane.querySelector('.dc-prev-x').addEventListener('click', () => set(false));
+})();

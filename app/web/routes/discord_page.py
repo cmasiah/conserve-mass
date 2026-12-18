@@ -87,14 +87,13 @@ async def messages(request: Request, sel: str = "", id: int = 0, edit: int = 0, 
     ctx = {"dc_page": "messages", "posts": posts, "groups": groups,
            "checks": checks, "texts": bot_texts.rows(db), "text_groups": bot_texts.GROUPS, "what": what,
            "cmd": _command(db), "channels": srv["channels"], "channel_names": names, "roles": srv["roles"],
-           "channel_of": dp.channel_of, "state_of": dp.state_of, "announced": announce.history(db)}
+           "channel_of": dp.channel_of, "state_of": dp.state_of, "announced": announce.history(db),
+           "ann_channel": announce.channel()}
     if what == "post":
         text, problems = dp.check(db, picked.kind, picked.body)
-        from app.services.hauling_v2 import status_board
         ctx.update(picked=picked, preview=text, problems=problems, variables=dp.reference(db),
                    templates=list(db.scalars(select(DiscordTemplate).where(DiscordTemplate.post_id == picked.id).order_by(DiscordTemplate.id))),
-                   builtins=dp.BUILTINS, default_channel=dp.default_channel, limit=dp.LIMIT.get(picked.kind, dp.MAX),
-                   orders=status_board.orders(db) if picked.kind == dp.STATUS else None)
+                   builtins=dp.BUILTINS, default_channel=dp.default_channel, limit=dp.LIMIT.get(picked.kind, dp.MAX))
     elif what == "text":
         t = bot_texts.TEXTS[picked]
         cur = bot_texts.current(db, picked)
@@ -106,7 +105,7 @@ async def messages(request: Request, sel: str = "", id: int = 0, edit: int = 0, 
         old = announce.find(db, edit) if edit else None
         d = ({"title": old.get("title") or "", "body": old.get("body") or "", "ping": old.get("ping") or "none",
               "style": old.get("style") or "card"} if old else announce.draft(db))
-        ctx.update(draft=d, editing=old, pings=announce.PINGS, styles=announce.STYLES, ann_channel=announce.channel(),
+        ctx.update(draft=d, editing=old, pings=announce.PINGS, styles=announce.STYLES,
                    check=announce.check(db, d["title"], d["body"], d["style"]), variables=dp.reference(db),
                    limit=announce.CARD_LIMIT if d["style"] == "card" else announce.PLAIN_LIMIT)
     return render(request, "discord_messages.html", **ctx)

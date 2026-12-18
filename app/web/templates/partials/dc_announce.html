@@ -25,8 +25,8 @@
         <textarea name="body" id="dc-body" spellcheck="true" rows="16" aria-label="Announcement text" placeholder="What's happening? Markdown works: **bold**, - lists, # headings, links.">{{ draft.body }}</textarea>
         <ul class="dc-problems" id="dc-problems">{% for p in check.problems if not p.startswith('Empty') %}<li>{{ p }}</li>{% endfor %}</ul>
       </div>
-      <div class="dc-pane">
-        <div class="dc-pane-h"><span>As Discord shows it</span><span class="dim" id="dc-ping-out">{{ dict(pings)[draft.ping] if draft.ping != 'none' else '' }}</span></div>
+      <div class="dc-pane dc-prev" id="dc-prev" aria-label="Preview">
+        <div class="dc-pane-h"><span>As Discord shows it</span><span class="dim" id="dc-ping-out">{{ dict(pings)[draft.ping] if draft.ping != 'none' else '' }}</span><button type="button" class="ch-x dc-prev-x" aria-label="Close the preview">✕</button></div>
         <div class="dc-shot dc-card dc-card-amber{{ ' dc-plainmsg' if draft.style == 'plain' }}">
           <div class="dc-card-author">{{ (variables | selectattr('name', 'equalto', 'corp_name') | first).now }}</div>
           <div class="dc-card-title" id="dc-title-out"{{ ' hidden' if not draft.title }}>{{ draft.title }}</div>

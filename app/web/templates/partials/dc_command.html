@@ -1,28 +1,39 @@
-{#- The command bar: is the bot up, are orders open (one click to change), is it set up, how
-    busy are its DMs, and a refresh. Anything wrong turns red; the details are in the hover. -#}
+{#- The command bar: the Discord card (is the bot up, are orders open, a refresh) and the DM budget.
+    The Discord card wears the orders' colour: amber open, yellow slow, red paused. Open / Slow /
+    Paused open a popout (note, back-on date); nothing changes in Discord until Save status. -#}
 {% set here = request.url.path ~ ('?' ~ request.url.query if request.url.query else '') %}
 {% set o = cmd.orders %}
 <section class="dc-cmd" aria-label="Bot status">
-  <form method="post" action="/discord/bot/posts" class="dc-tile {{ 'dc-tile-ok' if cmd.online and not cmd.missing else 'dc-tile-bad' }}" {{ tc('Discord', [['Bot', 'online' if cmd.online else 'offline', ''], ['Heartbeat', (cmd.latency ~ ' ms') if cmd.latency is not none else '—', ''], ['Settings', (cmd.wired | length - cmd.missing | length) ~ ' of ' ~ (cmd.wired | length) ~ ' set', cmd.missing | join(', ') if cmd.missing else 'all in .env']], '' if cmd.online else 'Check DISCORD_BOT_TOKEN and the Logs tab') }}>
-    <input type="hidden" name="csrf" value="{{ csrf }}">
-    <span class="dc-tile-l">Discord</span>
-    <span class="dc-tile-v"><i class="dc-dot dc-{{ 'ok' if cmd.online else 'bad' }}"></i>{{ 'Online' if cmd.online else 'Offline' }}<small>{{ (' · ' ~ cmd.latency ~ ' ms') if cmd.latency is not none }}</small></span>
-    <span class="dc-tile-row">
+  <div class="dc-tile dc-tile-bot dc-st-{{ o.state }}">
+    <div class="dc-tile-row">
+      <span class="dc-tile-l">Discord</span>
+      <form method="post" action="/discord/bot/posts" class="inline"><input type="hidden" name="csrf" value="{{ csrf }}">
+        <button type="submit" class="ore-preset small">Refresh now</button></form>
+    </div>
+    <div class="dc-tile-row">
+      <span class="dc-tile-v{{ ' dc-bad-t' if not cmd.online }}" {{ tc('Discord', [['Bot', 'online' if cmd.online else 'offline', ''], ['Heartbeat', (cmd.latency ~ ' ms') if cmd.latency is not none else '—', ''], ['Settings', (cmd.wired | length - cmd.missing | length) ~ ' of ' ~ (cmd.wired | length) ~ ' set', cmd.missing | join(', ') if cmd.missing else 'all in .env'], ['Orders', o.state, o.note or ''], ['Back on', o.back or '—', '']], '' if cmd.online else 'Check DISCORD_BOT_TOKEN and the Logs tab') }}><i class="dc-dot dc-{{ 'ok' if cmd.online else 'bad' }}"></i>{{ 'Online' if cmd.online else 'Offline' }}<small>{{ (' · ' ~ cmd.latency ~ ' ms') if cmd.latency is not none }}</small></span>
       {% if cmd.missing %}<a class="dc-tile-m dc-bad-t" href="#settings">{{ cmd.missing | length }} setting{{ 's' if cmd.missing | length != 1 }} missing</a>{% else %}<span class="dc-tile-m">heartbeat</span>{% endif %}
-      <button type="submit" class="ore-preset small" data-tip="Brings the status card and every published message up to date now">Refresh now</button>
-    </span>
-  </form>
-
-  <form method="post" action="/hauling-v2/setup/orders" class="dc-tile dc-tile-orders dc-orders-{{ o.state }}">
-    <input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="keep" value="1"><input type="hidden" name="return_to" value="{{ here }}">
-    <span class="dc-tile-l">Orders</span>
-    <span class="dc-seg" role="group" aria-label="Orders">
-      {% for v, label in (('open', 'Open'), ('slow', 'Slow'), ('paused', 'Paused')) %}
-      <button type="submit" name="state" value="{{ v }}" class="dc-seg-b{{ ' on dc-' ~ v if o.state == v }}" aria-pressed="{{ 'true' if o.state == v else 'false' }}"
-        {% if v == 'paused' and o.state != 'paused' %}data-ask="Pause orders? Nobody but you gets a quote until you open them again."{% endif %}>{{ label }}</button>
-      {% endfor %}
-    </span>
-    <a class="dc-tile-m" href="/discord?sel=status">{{ (o.note | truncate(34)) if o.note else 'Add a note or back-on date' }}</a>
+    </div>
+    <div class="dc-tile-row dc-orders-line">
+      <span class="dc-seg" role="group" aria-label="Orders">
+        {% for v, label in (('open', 'Open'), ('slow', 'Slow'), ('paused', 'Paused')) %}
+        <button type="button" class="dc-seg-b act{{ ' is-on dc-' ~ v if o.state == v }}" data-status="{{ v }}"{{ ' aria-current="true"' if o.state == v }} aria-controls="dc-st-pop">{{ label }}</button>
+        {% endfor %}
+      </span>
+      <button type="button" class="dc-tile-m dc-st-note act" data-status="{{ o.state }}" aria-controls="dc-st-pop">{{ (o.note | truncate(40)) if o.note else ('Back on ' ~ o.back if o.back else 'Add a note or back-on date') }}</button>
+    </div>
+  </div>
+  {#- The popout: pick the state, an optional note and back-on date, then Save status. -#}
+  <form method="post" action="/hauling-v2/setup/orders" class="dc-st-pop dc-st-{{ o.state }}" id="dc-st-pop" hidden>
+    <input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="return_to" value="{{ here }}">
+    <div class="dc-st-pop-h"><span>Orders</span><button type="button" class="ch-x dc-st-x" aria-label="Close">✕</button></div>
+    <div class="hv-seg dc-st-seg" role="radiogroup" aria-label="Orders">
+      {% for v, label in (('open', 'Open'), ('slow', 'Slow'), ('paused', 'Paused')) %}<label class="hv-seg-b dc-{{ v }}"><input type="radio" name="state" value="{{ v }}"{{ ' checked' if o.state == v }}>{{ label }}</label>{% endfor %}
+    </div>
+    <label class="ore-f ore-f-wide"><span>Note <i class="dc-opt">optional</i></span><input name="note" maxlength="300" autocomplete="off" value="{{ o.note }}" placeholder="e.g. Back after the holidays"></label>
+    <label class="ore-f"><span>Back on <i class="dc-opt">optional</i></span><input type="date" name="back" value="{{ o.back }}"></label>
+    <div class="dc-help">Paused: nobody but you is quoted, and they're told <a href="/discord?sel=text:orders_paused">Not taking orders</a>.</div>
+    <div class="dc-st-pop-act"><button type="button" class="ore-preset small dc-st-x">Cancel</button><button type="submit" class="ore-preset small hv-go">Save status</button></div>
   </form>
 
   <a class="dc-tile{{ ' dc-tile-warn' if cmd.dm_queued else '' }}" href="/discord/logs" {{ tc('Customer DMs and Janice', [['DMs sent this hour', cmd.dm_sent, 'of ' ~ cmd.limits.customer_dms ~ ' allowed'], ['DMs waiting', cmd.dm_queued, 'sent as the hourly budget allows'], ['Janice key', ('ends ' ~ cmd.janice.tail) if cmd.janice.tail else 'none', ''], ['Appraisals, 7 days', cmd.janice.week_appraisals, (cmd.janice.today ~ ' calls today')]], 'Open the Logs tab') }}>
@@ -30,8 +41,25 @@
     <span class="dc-tile-v">{{ cmd.dm_sent }}<small> / {{ cmd.limits.customer_dms }} this hour{{ (' · ' ~ cmd.dm_queued ~ ' waiting') if cmd.dm_queued }}</small></span>
     <span class="dc-tile-m">Janice {{ 'key saved' if cmd.janice.tail else 'no key' }} · {{ cmd.janice.week_appraisals }} appraisal{{ 's' if cmd.janice.week_appraisals != 1 }} in 7 days</span>
   </a>
-
-  <a class="dc-announce{{ ' on' if what == 'announce' }}" href="/discord?sel=announce" {{ tc('Announce', [['Sent', announced | length, 'the last 25 are on Logs']], 'Write one; the bot posts it in the announcements channel as itself') }}>
-    <b>+</b><span>Announce</span>
-  </a>
 </section>
+<script nonce="{{ csp_nonce() }}">
+(() => {   // Open / Slow / Paused: the popout, with that state picked. Only Save status sends anything.
+  const pop = document.getElementById('dc-st-pop'); if (!pop) return;
+  const tile = document.querySelector('.dc-tile-bot');
+  const close = () => { pop.hidden = true; tile.classList.remove('dc-pop-on'); };
+  document.addEventListener('click', (e) => {
+    const b = e.target.closest('[data-status]');
+    if (b && tile.contains(b)) {
+      const r = pop.querySelector(`[name=state][value="${b.dataset.status}"]`); if (r) r.checked = true; tint();
+      pop.hidden = false; tile.classList.add('dc-pop-on'); pop.querySelector('[name=note]').focus(); return;
+    }
+    if (e.target.closest('.dc-st-x') || (!pop.hidden && !pop.contains(e.target))) close();
+  });
+  document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && !pop.hidden) close(); });
+  const tint = () => {             // the popout takes the colour of the state you're about to save
+    const v = (pop.querySelector('[name=state]:checked') || {}).value;
+    ['open', 'slow', 'paused'].forEach((k) => pop.classList.toggle('dc-st-' + k, k === v));
+  };
+  pop.addEventListener('change', tint);
+})();
+</script>

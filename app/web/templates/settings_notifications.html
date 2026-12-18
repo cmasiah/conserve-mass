@@ -2,13 +2,13 @@
 {% block dc_head %}<link rel="stylesheet" href="/static/notify.css?v={{ ASSET_V }}">{% endblock %}
 {% block dc_sub %}Notifications · your DMs · <span id="on-count"></span>{% endblock %}
 {% block dc_body %}
-<div class="hv-row nt-top"><a class="ore-preset small" href="/system" data-tip="Sends from the System page">Test DM</a></div>
 <form method="post" action="/discord/notifications" id="notify-form" data-unsaved>
   <input type="hidden" name="csrf" value="{{ csrf }}">
   <nav class="ore-presets nt-presets" aria-label="Presets">
     <button type="button" class="ore-preset" data-preset="all" data-tip="Every alert">Everything</button>
     <button type="button" class="ore-preset" data-preset="essentials" data-tip="Deadlines, queues, stock">Essentials</button>
     <button type="button" class="ore-preset" data-preset="quiet" data-tip="Safety only">Quiet</button>
+    <a class="ore-preset nt-test" href="/system" data-tip="Sends from the System page">Test DM</a>
   </nav>
   <label class="switch-row own-row ore-panel">
     <input type="checkbox" class="switch" name="skip_own" value="1" {{ 'checked' if skip_own }}>

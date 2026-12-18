@@ -422,7 +422,7 @@ def test_the_discord_tab_holds_status_janice_and_quote_blocks_and_counts_janice_
     setup = client.get("/hauling-v2/setup").text
     assert 'data-tab="discord"' not in setup and 'data-tab="customers"' not in setup        # both moved to the Discord page
     page = client.get("/discord?sel=status").text + client.get("/discord/customers").text
-    assert [h in page for h in ('id="status"', 'id="janice"', 'id="accounts"', 'id="customers"')] == [True] * 4
+    assert [h in page for h in ('id="dc-st-pop"', 'id="janice"', 'id="accounts"', 'id="customers"')] == [True] * 4
     assert "Janice no key" in page and "<dd>0 calls</dd>" in page and 'action="/hauling-v2/setup/janice"' in page
     assert 'id="settings"' in page and "an hour</dd>" in page and '<li class="bad"><i aria-hidden="true">✕</i>Status Channel</li>' in page
     assert "DMs/h" not in client.get("/system").text
