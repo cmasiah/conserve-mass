@@ -492,3 +492,7 @@
 .ore-hud .ch-hist .ch-h-ord { margin-top: .1rem; }
 .ore-hud .ch-dlg-move { margin-top: .6rem; }
 .ore-hud .ch-dlg .ch-h-lines { max-height: 60vh; overflow-y: auto; }
+/* Excluded containers: searchable, never counted */
+.ore-hud .ch-pill.ch-pill-off { border-color: var(--steel); color: var(--steel); }
+.ore-hud .loc .ch-aside { opacity: .6; font-style: italic; }
+.ore-hud .ch-aside-kv span, .ore-hud .ch-aside-kv b { color: var(--steel); }

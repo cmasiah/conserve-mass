@@ -110,6 +110,19 @@ async def fill(request: Request, db: Session = Depends(get_db)):
     return RedirectResponse("/cherry?tab=containers", status_code=303)
 
 
+@router.post("/boxes/exclude")
+async def exclude_box(request: Request, db: Session = Depends(get_db)):
+    """Leave a container out of the numbers, or count it again. It stays searchable."""
+    form = await request.form()
+    require_csrf(request, str(form.get("csrf", "")))
+    box = svc.set_excluded(db, int(form.get("id", 0) or 0), str(form.get("excluded", "")) == "1")
+    db.commit()
+    if box is not None:
+        flash(request, f"{box.name} is left out of the numbers; it stays searchable." if box.excluded
+              else f"{box.name} counts again.")
+    return RedirectResponse("/cherry?tab=containers", status_code=303)
+
+
 @router.post("/boxes/remove")
 async def remove_box(request: Request, db: Session = Depends(get_db)):
     form = await request.form()

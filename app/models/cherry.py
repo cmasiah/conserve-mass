@@ -14,6 +14,7 @@ class CherryBox(Base):
     id: Mapped[int] = mapped_column(Integer, primary_key=True)
     name: Mapped[str] = mapped_column(String(200), unique=True)
     pasted_at: Mapped[datetime | None] = mapped_column(UTCDateTime)    # None = never filled
+    excluded: Mapped[bool] = mapped_column(Boolean, default=False, server_default="0")  # searchable, never counted
     created_at: Mapped[datetime] = mapped_column(UTCDateTime, default=utcnow)
     items: Mapped[list["CherryItem"]] = relationship(back_populates="box", cascade="all, delete-orphan")
 

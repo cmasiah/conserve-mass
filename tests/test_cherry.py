@@ -652,3 +652,47 @@ def test_the_sidebar_cherries_ring_while_a_request_is_waiting():
     css = Path("app/web/static/app.css").read_text()
     assert ".nav-item:has(.nav-count) .nav-ico .ch-sway { animation: ch-ring" in css and "@keyframes ch-ring" in css
     assert ".nav-ico .ch-sway, .nav-ico .ch-fall { animation: none !important; }" in css          # still for reduced motion
+
+
+def test_an_excluded_container_is_searchable_but_never_counted(client, db, sde):  # noqa: F811
+    from app.models import CherryBox
+    from app.services import cherry
+    _fill(db, "Good copies", "Naglfar Blueprint\t3\nLadar-FTL Interlink Communicator\t7")
+    _fill(db, "Poor ME/TE", "Naglfar Blueprint\t5\nLadar-FTL Interlink Communicator\t40")
+    db.commit()
+
+    def naglfar():
+        return next(h for g in cherry.hull_groups(db) for h in g["hulls"] if h["name"] == "Naglfar")
+
+    def part():
+        return next(p for p in cherry.parts(db) if p["name"] == "Ladar-FTL Interlink Communicator")
+    assert naglfar()["count"] == 8 and part()["have"] == 47
+    poor = db.scalar(__import__("sqlalchemy").select(CherryBox).where(CherryBox.name == "Poor ME/TE"))
+    token = re.search(r'name="csrf" value="([^"]+)"', client.get("/cherry?tab=containers").text).group(1)
+    r = client.post("/cherry/boxes/exclude", data={"csrf": token, "id": poor.id, "excluded": "1"}, follow_redirects=False)
+    assert r.status_code == 303
+    db.commit()                                   # a new request would start fresh: forget what was worked out
+    h, p = naglfar(), part()
+    assert h["count"] == 3 and h["boxes"] == [("Good copies", 3)] and h["aside"] == [("Poor ME/TE", 5)]
+    assert p["have"] == 7 and p["aside"] == [("Poor ME/TE", 40)]
+    found = {(f["box"], f["excluded"]) for f in cherry.find(db, "naglfar")}
+    assert found == {("Good copies", False), ("Poor ME/TE", True)}                 # search still sees both
+    page = client.get("/cherry?tab=containers").text
+    assert "not counted</span>" in page and ">Count it</button>" in page
+    over = client.get("/cherry").text
+    assert "Poor ME/TE · 5 not counted" in over and "Not counted <span class=\"ch-dim\">" in over
+    client.post("/cherry/boxes/exclude", data={"csrf": token, "id": poor.id, "excluded": "0"})
+    db.commit()
+    assert naglfar()["count"] == 8 and naglfar()["aside"] == []
+
+
+def test_a_part_held_only_in_an_excluded_container_still_has_a_tile_to_find(db, sde):  # noqa: F811
+    from app.models import CherryBox
+    from app.services import cherry
+    _fill(db, "Spare", "Ladar-FTL Interlink Communicator\t9")
+    db.commit()
+    box = db.scalar(__import__("sqlalchemy").select(CherryBox).where(CherryBox.name == "Spare"))
+    cherry.set_excluded(db, box.id, True)
+    db.commit()
+    p = next(x for x in cherry.parts(db) if x["name"] == "Ladar-FTL Interlink Communicator")
+    assert p["have"] == 0 and p["aside"] == [("Spare", 9)]

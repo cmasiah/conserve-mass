@@ -11,7 +11,7 @@
 {% macro cook(ck) %}{% if ck %}<span class="ch-cook" style="--p: {{ '%.2f' | format(ck.pct) }}"><i class="ch-cook-bar"><i style="width: {{ '%.0f' | format(ck.pct * 100) }}%"></i></i><em>{{ ck.left }}</em></span>{% endif %}{% endmacro %}
 {#- A tile's hover card, laid out like the Slots cards: name and state, the numbers, where the
     copies sit, what is being copied, and the color numbers. -#}
-{% macro card(name, sub, st, rows, boxes, ck, mark, th, hid=false) %}
+{% macro card(name, sub, st, rows, boxes, ck, mark, th, hid=false, aside=[]) %}
 <div class="tip-body ch-card">
   <div class="ch-card-h"><span class="tip-head">{{ name }}</span><span class="ch-st {{ st[0] }}">{{ st[1] }}</span></div>
   {% if sub %}<div class="ch-card-sub">{{ sub }}</div>{% endif %}
@@ -20,6 +20,8 @@
   {% if boxes %}<div class="ch-kv">{% for b, n in boxes[:6] %}<span>{{ b }}</span><b>{{ '{:,}'.format(n) }}</b>{% endfor %}
     {% if boxes | length > 6 %}<span class="ch-dim">{{ boxes | length - 6 }} more container{{ 's' if boxes | length - 6 != 1 }}</span><b class="ch-dim">{{ '{:,}'.format(boxes[6:] | sum(attribute=1)) }}</b>{% endif %}</div>
   {% else %}<div class="ch-dim">Not in any container</div>{% endif %}
+  {% if aside %}<div class="ch-sec">Not counted <span class="ch-dim">· excluded containers</span></div>
+  <div class="ch-kv ch-aside-kv">{% for b, n in aside[:6] %}<span>{{ b }}</span><b>{{ '{:,}'.format(n) }}</b>{% endfor %}</div>{% endif %}
   {% if ck %}<div class="ch-sec">Being copied <b class="ch-sec-n">+{{ ck.copies }}</b></div>
   {% for j in ck.jobs %}<div class="ch-job"><span>{{ j.who }}</span><b>+{{ j.copies }}</b><i class="ch-job-bar" style="--p: {{ '%.2f' | format(j.pct) }}"><i style="width: {{ '%.0f' | format(j.pct * 100) }}%"></i></i><em class="{{ 'done' if j.done }}">{{ j.left }}</em></div>{% endfor %}{% endif %}
   {% if hid %}<div class="ch-card-f">Hidden from the members' page</div>{% endif %}
@@ -149,8 +151,8 @@
       {% set hrows = [('Copies available', h.count, hst[0] if hst[0] in ('out', 'b1', 'b2', 'b3') else '')] %}
       {% if h.originals %}{% set hrows = hrows + [('Originals', h.originals, '')] %}{% endif %}
       {% if h.contracted %}{% set hrows = hrows + [('Issued in Contracts', h.contracted, '')] %}{% endif %}
-      {{ card(h.name ~ ' Blueprint', g.label, hst, hrows, h.boxes, cooking.get(h.bp_id), marks.get(h.type_id), th.hulls, vis.tiles.get(h.type_id) or chid) }}
-      <span class="loc">{% for b, n in h.boxes %}<i>{{ b }} · {{ n }}</i>{% else %}<i>not in any container</i>{% endfor %}</span>
+      {{ card(h.name ~ ' Blueprint', g.label, hst, hrows, h.boxes, cooking.get(h.bp_id), marks.get(h.type_id), th.hulls, vis.tiles.get(h.type_id) or chid, aside=h.aside) }}
+      <span class="loc">{% for b, n in h.boxes %}<i>{{ b }} · {{ n }}</i>{% else %}<i>not in any container</i>{% endfor %}{% for b, n in h.aside %}<i class="ch-aside">{{ b }} · {{ n }} not counted</i>{% endfor %}</span>
     </div>
   {% endfor %}
   </div></div>
@@ -170,8 +172,8 @@
       <span class="nm">{{ p.name | replace(' Blueprint', '') }}</span><img src="/img/types/{{ p.type_id }}/{{ 'bpc' if p.bp else 'icon' }}?size=64" alt="" loading="lazy" decoding="async"><span class="n">{{ '{:,}'.format(p.have) }}{{ plus(cooking.get(p.type_id)) }}{{ cook(cooking.get(p.type_id)) }}</span>
       {% set prows = [('Copies available' if p.bp else 'In stock', '{:,}'.format(p.have), pst[0] if pst[0] in ('out', 'b1', 'b2', 'b3') else '')] %}
       {% if p.contracted %}{% set prows = prows + [('Issued in Contracts', '{:,}'.format(p.contracted), '')] %}{% endif %}
-      {{ card(p.name, g.label, pst, prows, p.boxes, cooking.get(p.type_id), marks.get(p.type_id), th.parts, vis.tiles.get(p.type_id) or chid) }}
-      <span class="loc">{% for b, n in p.boxes %}<i>{{ b }} · {{ '{:,}'.format(n) }}</i>{% else %}<i>not in any container</i>{% endfor %}</span>
+      {{ card(p.name, g.label, pst, prows, p.boxes, cooking.get(p.type_id), marks.get(p.type_id), th.parts, vis.tiles.get(p.type_id) or chid, aside=p.aside) }}
+      <span class="loc">{% for b, n in p.boxes %}<i>{{ b }} · {{ '{:,}'.format(n) }}</i>{% else %}<i>not in any container</i>{% endfor %}{% for b, n in p.aside %}<i class="ch-aside">{{ b }} · {{ '{:,}'.format(n) }} not counted</i>{% endfor %}</span>
     </div>
   {% endfor %}
   </div></div>
@@ -308,11 +310,12 @@
 <table class="sortable ore-t" data-sort-key="cherry-boxes" data-page-size="15">
   <thead><tr><th data-sort="text">Container</th><th class="num" data-sort="num">Item types</th><th class="num" data-sort="num">Units</th><th class="num" data-sort="num">Copies</th><th data-sort="num" data-default="asc">Pasted</th><th></th></tr></thead>
   <tbody>{% for b in boxes %}<tr class="{{ 'ch-empty-box' if not b.kinds }}" data-box="{{ b.name }}">
-    <td data-v="{{ b.name }}" data-c="name">{{ b.name }}{% if not b.kinds %} <span class="ch-pill">empty</span>{% endif %}</td>
+    <td data-v="{{ b.name }}" data-c="name">{{ b.name }}{% if not b.kinds %} <span class="ch-pill">empty</span>{% endif %}{% if b.excluded %} <span class="ch-pill ch-pill-off" data-tip="Searchable, but left out of every number: tiles, alerts, distribution, the members' view">not counted</span>{% endif %}</td>
     <td class="num" data-v="{{ b.kinds }}" data-c="kinds">{{ b.kinds }}</td><td class="num" data-v="{{ b.units }}" data-c="units">{{ '{:,}'.format(b.units) }}</td>
     <td class="num" data-v="{{ b.copies }}" data-c="copies">{{ b.copies }}</td>
     <td class="small muted" data-c="at" data-v="{{ b.at.timestamp() if b.at else 0 }}">{{ b.at | delta(now) if b.at else 'never' }}</td>
     <td class="nowrap"><button type="button" class="ore-preset small" data-fill="{{ b.name }}">Paste into</button>
+      <form method="post" action="/cherry/boxes/exclude" class="inline"><input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="id" value="{{ b.id }}"><input type="hidden" name="excluded" value="{{ '0' if b.excluded else '1' }}"><button class="ore-preset small{{ ' active' if b.excluded }}" data-tip="{{ 'Count it in the numbers again' if b.excluded else 'Leave it out of the numbers (poor ME/TE, few runs). It stays searchable.' }}">{{ 'Count it' if b.excluded else 'Exclude' }}</button></form>
       <form method="post" action="/cherry/boxes/remove" class="inline"><input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="id" value="{{ b.id }}"><button class="ch-x" data-tip="Remove this container">✕</button></form></td>
   </tr>{% endfor %}</tbody>
 </table>
