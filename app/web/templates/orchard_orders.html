@@ -25,7 +25,10 @@
     <div class="or-hist-r">
       <span>{% if done %}<input type="checkbox" name="id" value="{{ o.id }}" class="or-pick" aria-label="Select order {{ o.id }}">{% endif %}</span>
       <span class="or-hist-id"><b>#{{ o.id }}</b><small>{{ o.created_at | dt }}</small></span>
-      <span class="or-hist-bp">{% for ln in fill.lines(o.lines) %}<span><b class="or-n">{{ ln.copies }}×</b> {{ ln.name }} <small>{{ '{:,}'.format(ln.runs) }} run{{ 's' if ln.runs != 1 }}{% if ln.asked != ln.runs %} · asked {{ '{:,}'.format(ln.asked) }}{% endif %}</small></span>{% endfor %}</span>
+      {#- Long orders show their first 3 lines and a "+N more" button; one more line alone is just shown. -#}
+      {% set lns = fill.lines(o.lines) %}{% set fold = lns | length > 4 %}
+      <span class="or-hist-bp">{% for ln in lns %}<span{% if fold and loop.index > 3 %} class="or-x"{% endif %}><b class="or-n">{{ ln.copies }}×</b> {{ ln.name }} <small>{{ '{:,}'.format(ln.runs) }} run{{ 's' if ln.runs != 1 }}{% if ln.asked != ln.runs %} · asked {{ '{:,}'.format(ln.asked) }}{% endif %}</small></span>{% endfor %}
+        {%- if fold %}<button type="button" class="or-more" data-more="+{{ lns | length - 3 }} more" aria-expanded="false">+{{ lns | length - 3 }} more</button>{% endif %}</span>
       <span class="or-hist-to">{{ o.contract_to or o.name }}</span>
       <span class="or-hist-nt">{% if o.note %}<span>You: {{ o.note }}</span>{% endif %}{% if o.reply %}<span class="or-reply">Reply: {{ o.reply }}</span>{% endif %}</span>
       <span><i class="or-badge {{ B.get(o.status, '') }}">{{ o.status }}</i></span>
@@ -47,6 +50,27 @@
   all.addEventListener('change', function () { picks().forEach(function (x) { x.checked = all.checked; }); paint(); });
   f.addEventListener('change', function (e) { if (e.target.classList.contains('or-pick')) paint(); });
   paint();
+})();
+/* Long orders: "+N more" opens the rest; a click anywhere else, or the pointer leaving that order, folds it again. */
+(function () {
+  var open = null;
+  function fold(r) {
+    if (!r) return;
+    r.classList.remove('open');
+    var b = r.querySelector('.or-more'); b.textContent = b.dataset.more; b.setAttribute('aria-expanded', 'false');
+    if (open === r) open = null;
+  }
+  document.addEventListener('click', function (e) {
+    var b = e.target.closest('.or-more');
+    if (!b) { if (open && !open.contains(e.target)) fold(open); return; }
+    var r = b.closest('.or-hist-r');
+    if (r.classList.contains('open')) { fold(r); return; }
+    fold(open);
+    r.classList.add('open'); open = r; b.textContent = 'Show less'; b.setAttribute('aria-expanded', 'true');
+  });
+  document.querySelectorAll('.or-hist-r').forEach(function (r) {
+    if (r.querySelector('.or-more')) r.addEventListener('mouseleave', function () { if (open === r) fold(r); });
+  });
 })();
 </script>
 {% endblock %}

@@ -176,6 +176,10 @@ a.or-chip b { font: 700 .75rem "JetBrains Mono", monospace; opacity: .8; }
 .or-hist-bp small { margin-left: .25rem; }
 .or-hist-to { font-weight: 600; overflow-wrap: anywhere; }
 .or-hist-r > span:last-child { text-align: right; }
+.or-hist-r:not(.open) .or-x { display: none; }
+.or-hist-r.open { background: rgba(255, 255, 255, .03); }
+.or-more { align-self: flex-start; margin-top: .15rem; padding: .1rem .55rem; background: transparent; color: var(--dim); border: 1px solid var(--line); border-radius: 2px; font: 600 .8rem "Rajdhani", sans-serif; letter-spacing: .06em; text-transform: uppercase; cursor: pointer; }
+.or-more:hover, .or-more[aria-expanded="true"] { color: var(--ink); border-color: var(--cherry); }
 @media (max-width: 860px) { .or-hist-h { display: none; } .or-hist-r { grid-template-columns: 24px 1fr auto; } .or-hist-bp, .or-hist-to, .or-hist-nt { grid-column: 2 / -1; } }
 
 /* Status tags (orders, availability): the app's tag, a colored square and the word */
