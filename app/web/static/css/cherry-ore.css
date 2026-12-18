@@ -162,7 +162,8 @@
 .ore-hud .ch-attn .ch-an { flex: 1; }
 .ore-hud .ch-attn .ch-av { font-family: "JetBrains Mono", ui-monospace, monospace; font-size: .85rem; }
 .ore-hud .ch-attn.b1 .ch-av { color: var(--ch-yellow); } .ore-hud .ch-attn.b2 .ch-av { color: var(--ch-orange); } .ore-hud .ch-attn.b3 .ch-av { color: var(--ch-pink); } .ore-hud .ch-attn.out .ch-av { color: var(--red); }
-.ore-hud .ch-attn-x { background: none; border: 0; color: var(--red); font-size: 1rem; cursor: pointer; padding: 0 .2rem; }
+.ore-hud .ch-attn-x { background: none; border: 1px solid transparent; border-radius: 2px; color: var(--red); font-size: 1rem; cursor: pointer; padding: 0 .2rem; }
+.ore-hud .ch-attn-x:hover, .ore-hud .ch-attn-x:focus-visible { color: #ff6b6b; border-color: var(--red); background: rgba(239, 68, 68, .14); }
 .ore-hud .ch-mutelist.only-muted label:not(:has(input:checked)) { display: none; }
 
 /* Squish: a category box hugs its tiles; the title wraps inside it instead of stretching the box */
@@ -222,7 +223,6 @@
 .ore-hud .dock[data-pane^="cherry"] .dock-head { padding: 1rem 1rem .7rem; border-bottom: 1px solid var(--line); }
 .ore-hud .dock[data-pane^="cherry"] .dock-kicker { font: 600 .78rem "Rajdhani", sans-serif; letter-spacing: .12em; color: var(--steel); }
 .ore-hud .dock[data-pane^="cherry"] .dock-title { font: 700 1.5rem "Rajdhani", sans-serif; letter-spacing: .08em; text-transform: uppercase; color: var(--bone); }
-.ore-hud .dock[data-pane^="cherry"] .dock-pane.is-dirty .dock-title::after { content: "UNSAVED"; margin-left: .7rem; padding: 0 .4rem; border: 1px solid var(--amber); border-radius: 2px; color: var(--amber); font-size: .75rem; letter-spacing: .1em; vertical-align: middle; }
 .ore-hud .dock[data-pane^="cherry"] .dock-x { border-radius: 2px; border: 1px solid var(--line); background: var(--panel); color: var(--steel); }
 .ore-hud .dock[data-pane^="cherry"] .dock-x:hover { border-color: var(--amber); color: var(--amber); }
 .ore-hud .dock[data-pane^="cherry"] .dock-scroll { padding: .8rem 1rem 1rem; }
@@ -233,9 +233,16 @@
 .ore-hud .dock[data-pane^="cherry"] input[type="number"] { font-family: "JetBrains Mono", ui-monospace, monospace; text-align: right; }
 .ore-hud .dock[data-pane^="cherry"] .ch-th > span { font: 600 .85rem "Rajdhani", sans-serif; letter-spacing: .08em; text-transform: uppercase; color: var(--steel); }
 .ore-hud .dock[data-pane^="cherry"] .ch-th .y::before, .ore-hud .dock[data-pane^="cherry"] .ch-th .o::before, .ore-hud .dock[data-pane^="cherry"] .ch-th .r::before { content: ""; display: inline-block; width: 8px; height: 8px; margin-right: .2rem; background: currentColor; border-radius: 1px; }
-.ore-hud .dock[data-pane^="cherry"] .dock-save { position: sticky; bottom: 0; margin: 0 -1rem -1rem; padding: .7rem 1rem; background: var(--canvas); border-top: 1px solid var(--line); justify-content: flex-end; }
-.ore-hud .dock[data-pane^="cherry"] .dock-save .ore-preset { border-color: var(--amber); color: var(--amber); }
-.ore-hud .dock[data-pane^="cherry"] .dock-save .ore-preset:disabled { opacity: .6; cursor: default; }
+/* Save sits beside ✕ (Settings and Alerts only). Quiet until something changes, then amber with a glint. */
+.ore-hud .dock[data-pane^="cherry"] .dock-hsave { position: relative; overflow: hidden; flex: none; margin: 0; padding: .3rem .8rem; color: var(--steel); }
+.ore-hud .dock[data-pane^="cherry"] .dock-hsave:disabled { opacity: .6; cursor: default; }
+.ore-hud .dock[data-pane^="cherry"] .dock-pane.is-dirty .dock-hsave { color: var(--amber); border-color: var(--amber); background: rgba(245, 158, 11, .1);
+  animation: ch-save-glow 1.8s ease-in-out infinite; }
+.ore-hud .dock[data-pane^="cherry"] .dock-pane.is-dirty .dock-hsave::after { content: ""; position: absolute; top: 0; bottom: 0; left: -60%; width: 45%;
+  background: linear-gradient(100deg, transparent, rgba(255, 236, 190, .55), transparent); transform: skewX(-18deg); animation: ch-save-glint 1.8s ease-in-out infinite; pointer-events: none; }
+@keyframes ch-save-glow { 0%, 100% { box-shadow: 0 0 0 rgba(245, 158, 11, 0); } 50% { box-shadow: 0 0 12px rgba(245, 158, 11, .55); } }
+@keyframes ch-save-glint { 0% { left: -60%; } 55%, 100% { left: 130%; } }
+@media (prefers-reduced-motion: reduce) { .ore-hud .dock[data-pane^="cherry"] .dock-pane.is-dirty .dock-hsave, .ore-hud .dock[data-pane^="cherry"] .dock-pane.is-dirty .dock-hsave::after { animation: none; } }
 .ore-hud .dock[data-pane^="cherry"] .ch-attn { border-radius: 2px; }
 .ore-hud .dock[data-pane^="cherry"] .ore-t td { font-size: .88rem; }
 .ore-hud .dock[data-pane^="cherry"] .ch-when { white-space: nowrap; color: var(--steel); font-family: "JetBrains Mono", ui-monospace, monospace; font-size: .8rem; }
@@ -397,6 +404,15 @@
 .ore-hud .ch-hist { table-layout: fixed; width: 100%; }
 .ore-hud .ch-hist td { padding: .55rem .6rem; overflow: hidden; }
 .ore-hud .ch-h-top { display: flex; align-items: baseline; gap: .55rem; }
+/* History row: what moved on the left; when, and the contract's status under it, on the right */
+.ore-hud .ch-h-row { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: .6rem; align-items: start; }
+.ore-hud .ch-h-main { min-width: 0; }
+.ore-hud .ch-h-side { display: flex; flex-direction: column; align-items: flex-end; gap: .2rem; }
+.ore-hud .ch-hist .ch-h-side .ch-when { width: auto; text-align: right; }
+.ore-hud .ch-h-badge { font-style: normal; font-size: .64rem; letter-spacing: .1em; text-transform: uppercase; line-height: 1.3;
+  padding: 0 .35rem; border: 1px solid var(--line); border-radius: 2px; color: var(--steel); white-space: nowrap; }
+.ore-hud .ch-h-badge.ch-st-wait { color: var(--amber); border-color: var(--amber); background: rgba(245, 158, 11, .1); }
+.ore-hud .ch-h-badge.ch-st-bad { color: var(--red); border-color: var(--red); background: rgba(239, 68, 68, .1); }
 .ore-hud .ch-h-n { flex: none; min-width: 2.4rem; font: 700 1.05rem "JetBrains Mono", ui-monospace, monospace; }
 .ore-hud .ch-h-to { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--bone); }
 .ore-hud .ch-h-k { color: var(--steel); font-size: .72rem; text-transform: uppercase; letter-spacing: .08em; }

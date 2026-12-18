@@ -192,9 +192,10 @@
 {% call dock("Cherry settings", dock_tabs) %}
 <section class="dock-pane" data-pane-id="cherry-set">
   <header class="dock-head"><div><span class="dock-kicker">Cherry Orchard</span><div class="dock-title">Settings</div></div>
+    <button type="submit" form="ch-set-form" class="ore-preset small dock-hsave">Save</button>
     <button type="button" class="icon-btn dock-x" data-dock-close data-tip="Close">✕</button></header>
   {#- Officers get this pane on their Stock page too: the view switch and the color numbers (shared with yours). Categories stay yours. -#}
-  <form method="post" action="{{ R }}/settings" class="dock-scroll dock-form ch-set">
+  <form method="post" action="{{ R }}/settings" class="dock-scroll dock-form ch-set" id="ch-set-form">
     <input type="hidden" name="csrf" value="{{ csrf }}">
     <div class="dock-card"><h4>View</h4>
       <label class="ch-chk"><input type="checkbox" id="ch-adv"> Hide Advanced Hulls <span class="ch-i" data-tip="Hides faction hulls, Lancers, supercarriers, titans and jump freighters. This browser remembers your choice.">i</span></label></div>
@@ -216,13 +217,13 @@
         </div>
       {% endfor %}
       </div></div>{% endif %}
-    <div class="dock-row dock-save"><button class="ore-preset">Save</button></div>
   </form>
 </section>
 <section class="dock-pane" data-pane-id="cherry-alerts">
   <header class="dock-head"><div><span class="dock-kicker">Cherry Orchard</span><div class="dock-title">Alerts</div></div>
+    {% if ADMIN %}<button type="submit" form="ch-alert-form" class="ore-preset small dock-hsave">Save</button>{% endif %}
     <button type="button" class="icon-btn dock-x" data-dock-close data-tip="Close">✕</button></header>
-  {% if ADMIN %}<form method="post" action="/cherry/alerts" class="dock-scroll dock-form ch-set">
+  {% if ADMIN %}<form method="post" action="/cherry/alerts" class="dock-scroll dock-form ch-set" id="ch-alert-form">
     <input type="hidden" name="csrf" value="{{ csrf }}">{% else %}<div class="dock-scroll ch-set">{% endif %}
     {% if ADMIN %}<div class="dock-card"><h4>Alert on <span class="ch-i" data-tip="Goes to Home and to your notifications (set on Notifications, e.g. a Discord message). The bell on a category title silences that whole category.">i</span></h4>
       <label class="ch-chk"><input type="checkbox" name="alert_hulls" value="1" {{ 'checked' if alert_on.hulls }}> Hulls at the red number</label>
@@ -233,7 +234,7 @@
       {% for a in attention %}
         <div class="ch-attn b{{ a.band }}{{ ' out' if a.have == 0 }}" data-tid="{{ a.type_id }}"{% if a.adv %} data-adv{% endif %}>
           <span class="ch-an">{{ a.name }}</span><span class="ch-av">{{ '{:,}'.format(a.have) }}/{{ '{:,}'.format(a.min) }}</span>
-          {% if ADMIN %}<button type="button" class="ch-attn-x" data-attn-x aria-label="Silence {{ a.name }}">✕</button>{% endif %}</div>
+          {% if ADMIN %}<button type="button" class="ch-attn-x act" data-attn-x aria-label="Silence {{ a.name }}">✕</button>{% endif %}</div>
       {% else %}<div class="ore-empty">Nothing needs attention.</div>{% endfor %}
       </div></div>
 {% if ADMIN %}
@@ -244,8 +245,7 @@
         <label class="ch-chk" data-name="{{ it.name | lower }}"><input type="checkbox" name="mute_item" value="{{ it.type_id }}" {{ 'checked' if it.type_id in mute.skip }}>
           <span class="ch-mn">{{ it.name }}</span><span class="ch-mg">{{ it.group }}</span><span class="ch-mc b{{ it.band }}{{ ' out' if it.have == 0 }}">{{ '{:,}'.format(it.have) }}</span></label>
       {% endfor %}
-      </div></div>
-    <div class="dock-row dock-save"><button class="ore-preset">Save</button></div>{% endif %}
+      </div></div>{% endif %}
   {% if ADMIN %}</form>{% else %}</div>{% endif %}
 </section>
 <section class="dock-pane" data-pane-id="cherry-hist">
@@ -264,11 +264,17 @@
   {#- One line per contract: copies, who, when. Click it for every blueprint, the stock before
       and after, and Undo. -#}
   <table class="ore-t ch-hist" data-nosort data-page-size="12">
-    <tbody>{% for h in history %}<tr class="is-link" data-contract="{{ h.contract }}"><td>
-      <div class="ch-h-top"><b class="ch-h-n {{ 'ch-pos' if h.returned else 'ch-neg' }}">{{ '+' if h.returned else '−' }}{{ h.delta | abs }}</b>
-        <span class="ch-h-to"><span class="ch-h-k">{{ 'Back from' if h.returned else 'To' }}</span> <b>{{ h.to }}</b></span>
-        <span class="ch-when">{{ h.at | delta(now) }}</span></div>
-      <div class="ch-h-ord">{{ h.lines | length }} blueprint{{ 's' if h.lines | length != 1 }} · {{ 'returned' if h.returned else h.status }}{% if h.order %} · order #{{ h.order.id }}{% endif %}</div>
+    {#- The status sits under the time, in grey once accepted (or returned); anything else
+        (posted and waiting, or gone wrong) stands out. -#}
+    <tbody>{% for h in history %}{% set st = 'returned' if h.returned else (h.status or '') %}<tr class="is-link" data-contract="{{ h.contract }}"><td>
+      <div class="ch-h-row"><div class="ch-h-main">
+        <div class="ch-h-top"><b class="ch-h-n {{ 'ch-pos' if h.returned else 'ch-neg' }}">{{ '+' if h.returned else '−' }}{{ h.delta | abs }}</b>
+          <span class="ch-h-to"><span class="ch-h-k">{{ 'Back from' if h.returned else 'To' }}</span> <b>{{ h.to }}</b></span></div>
+        <div class="ch-h-ord">{{ h.lines | length }} blueprint{{ 's' if h.lines | length != 1 }}{% if h.order %} · order #{{ h.order.id }}{% endif %}</div>
+      </div><div class="ch-h-side">
+        <span class="ch-when">{{ h.at | delta(now) }}</span>
+        {% if st %}<i class="ch-h-badge {{ 'ch-st-done' if st in ('accepted', 'returned') else ('ch-st-wait' if st == 'posted' else 'ch-st-bad') }}">{{ st }}</i>{% endif %}
+      </div></div>
     </td></tr>{% endfor %}</tbody>
   </table>
   {% else %}<div class="ore-empty">No contract stock changes yet.</div>{% endif %}

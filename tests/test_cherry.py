@@ -737,3 +737,50 @@ def test_paging_inside_a_drawer_does_not_close_it():
     src = open("app/web/static/dock.js").read()
     guard, close = src.index("if (!e.target.isConnected) return;"), src.index("!d.contains(e.target)")
     assert guard < close
+
+
+def test_drawer_save_sits_beside_close_on_settings_and_alerts_only(client, db, sde):  # noqa: F811
+    """No Save bar at the foot of a drawer: Save sits beside ✕ in the header (Settings and Alerts),
+    quiet until something changes, then it sparkles. History has none."""
+    page = client.get("/cherry").text
+    assert 'class="dock-row dock-save"' not in page
+    for form in ("ch-set-form", "ch-alert-form"):
+        assert f'type="submit" form="{form}" class="ore-preset small dock-hsave"' in page and f'id="{form}"' in page
+    hist = page[page.index('data-pane-id="cherry-hist"'):]
+    assert "dock-hsave" not in hist[:hist.index("</section>")]
+    assert 'class="ch-attn-x act"' in page or "Nothing needs attention" in page      # its red ✕ keeps a red hover
+    css = open("app/web/static/css/cherry-ore.css").read()
+    assert ".dock-pane.is-dirty .dock-hsave" in css and "@keyframes ch-save-glint" in css and ".ch-attn-x:hover" in css
+    assert 'class="dock-row dock-save"' not in client.get("/cherry/users").text
+
+
+def test_history_rows_put_the_time_right_with_a_status_badge_under_it(db, sde, fake, client):  # noqa: F811
+    import asyncio
+    from datetime import datetime, timedelta, timezone
+    from app.services import cherry_contracts as cc
+    _fill(db, "Box 1", "Naglfar Blueprint\t1\nNaglfar Blueprint\t1")
+    later = (datetime.now(timezone.utc) + timedelta(hours=1)).strftime("%Y-%m-%dT%H:%M:%SZ")
+    _aldois(db)
+    bpc = {"type_id": BP_NAGLFAR, "quantity": 1, "is_included": True, "is_blueprint_copy": True}
+    fake({("GET", f"/characters/{ALDOIS}/contracts"): [{**_contract(1, "outstanding", later), "assignee_id": 555, "availability": "personal"},
+                                                        {**_contract(2, "finished", later), "acceptor_id": 556}],
+          ("GET", f"/characters/{ALDOIS}/contracts/1/items/"): [bpc], ("GET", f"/characters/{ALDOIS}/contracts/2/items/"): [bpc],
+          ("POST", "/universe/names"): [{"id": 555, "name": "Buyer One", "category": "character"},
+                                        {"id": 556, "name": "Buyer Two", "category": "character"}]})
+    asyncio.run(cc.sync_contracts())
+    db.expire_all()
+    page = client.get("/cherry").text
+    assert '<i class="ch-h-badge ch-st-done">accepted</i>' in page          # grey once accepted
+    assert '<i class="ch-h-badge ch-st-wait">posted</i>' in page            # stands out until it is
+    side = page[page.index('class="ch-h-side"'):]
+    assert side.index('class="ch-when"') < side.index('class="ch-h-badge')
+
+
+def test_the_members_stock_title_matches_the_others_and_explains_itself():
+    css = open("app/web/static/orchard/orchard.css").read()
+    assert '.or-list th.num { font-family: "Rajdhani", sans-serif; }' in css
+    page = open("app/web/templates/orchard.html").read()
+    assert 'class="or-i" aria-expanded="false" aria-controls="or-stock-info"' in page
+    assert "Available blueprint copies. Blueprint runs are typically maxed." in page
+    assert "i.e. 1 Capital Component blueprint copy will cover 40 runs. Hulls are always 1 run." in page
+    assert "e.stopPropagation(); set(pop.hidden)" in page                    # opening it doesn't sort the column

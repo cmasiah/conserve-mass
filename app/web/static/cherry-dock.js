@@ -1,4 +1,4 @@
-/* Cherry Orchard's side panes: busy buttons on save, an UNSAVED mark while a form is edited,
+/* Cherry Orchard's side panes: busy buttons on save, a sparkling Save beside ✕ while a form is edited,
    and / to filter the leave-out list. */
 (() => {
   document.addEventListener('input', e => {
@@ -12,7 +12,8 @@
   document.addEventListener('submit', e => {
     const f = e.target.closest('.dock .dock-form, .dock form.inline');
     if (!f) return;
-    const b = f.querySelector('button:not([type="button"])');
+    const b = (e.submitter && e.submitter.closest('.dock')) ? e.submitter
+      : (f.id && document.querySelector(`[form="${f.id}"]`)) || f.querySelector('button:not([type="button"])');
     if (!b) return;
     setTimeout(() => {
       b.disabled = true;
