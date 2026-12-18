@@ -724,3 +724,11 @@ def test_exclude_and_empty_save_in_place_so_the_table_keeps_its_page(client, db,
     assert not any(h["name"] == "Naglfar" and h["count"] for g in cherry.hull_groups(db) for h in g["hulls"])
     r = client.post("/cherry/boxes/remove", data={"csrf": token, "id": box.id}, headers=fx)
     assert r.json()["ok"]
+
+
+def test_paging_inside_a_drawer_does_not_close_it():
+    """A pager's Next/Prev rebuilds its own buttons, so the clicked button is gone from the page by the
+    time the drawer checks for an outside click. The drawer must not read that as clicking outside."""
+    src = open("app/web/static/dock.js").read()
+    guard, close = src.index("if (!e.target.isConnected) return;"), src.index("!d.contains(e.target)")
+    assert guard < close
