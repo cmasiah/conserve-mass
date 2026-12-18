@@ -86,10 +86,10 @@ def sync_plan_tasks(db: Session, project: tuple, buy: list[dict], buy_isk: float
                     blueprints: list[dict]) -> None:
     """buy: [{type_id, name, qty}] the shopping list; blueprints: [{type_id, name, qty}] copies still needed (runs)."""
     n = len(buy)
-    _sync_one(db, "shop", project, buy, f"Buy {n} item type{'s' if n != 1 else ''} on the shopping list",
+    _sync_one(db, "shop", project, buy, f"Buy {n} item{'s' if n != 1 else ''}",
               buy_isk, "Materials")
     b = len(blueprints)
-    _sync_one(db, "bp", project, blueprints, f"Get {b} blueprint{'s' if b != 1 else ''}: copies the plan needs",
+    _sync_one(db, "bp", project, blueprints, f"Get {b} blueprint cop{'ies' if b != 1 else 'y'}",
               0.0, "Blueprints")
 
 
@@ -109,7 +109,8 @@ def _sync_keyed(db: Session, project: tuple, kind: str, moves: list[dict]) -> No
         sig = _sig(m["items"]) + "|" + ",".join(str(i["qty"]) for i in sorted(m["items"], key=lambda i: i["type_id"]))
         mine = [r for r in keyed if meta[r.id]["key"] == key]
         open_t = next((r for r in mine if r.status == "open"), None)
-        items = json.dumps([{"type_id": i["type_id"], "name": i["name"], "qty": i["qty"]} for i in m["items"]])
+        items = json.dumps([{"type_id": i["type_id"], "name": i["name"], "qty": i["qty"],
+                             **({"from": i["from"]} if i.get("from") else {})} for i in m["items"]])
         if open_t:
             b = meta[open_t.id]
             held = b.get("held") or {}
@@ -118,7 +119,7 @@ def _sync_keyed(db: Session, project: tuple, kind: str, moves: list[dict]) -> No
             open_t.title, open_t.items, open_t.value = m["title"][:200], items, m["value"]
             open_t.volume = m.get("volume", 0.0)
             open_t.from_label, open_t.to_label = m["from_label"][:200], m["to_label"][:200]
-            open_t.baseline = json.dumps({"key": key, "sig": sig, "held": held})
+            open_t.baseline = json.dumps({"key": key, "sig": sig, "held": held, "how": m.get("how", "")})
             continue
         last = mine[0] if mine else None
         if last and last.done_how in ("cleared", "by hand", "done") and meta[last.id].get("sig") == sig:
@@ -131,36 +132,79 @@ def _sync_keyed(db: Session, project: tuple, kind: str, moves: list[dict]) -> No
                        volume=m.get("volume", 0.0), project=pname[:120], project_id=pid, owner_id=_me(),
                        created_at=utcnow(),
                        to_site_id=m.get("to_site_id"),
-                       baseline=json.dumps({"key": key, "sig": sig,
+                       baseline=json.dumps({"key": key, "sig": sig, "how": m.get("how", ""),
                                             "held": {str(i["type_id"]): (m.get("held") or {}).get(i["type_id"], 0)
                                                      for i in m["items"]}})))
 
 
+def _who(label: str) -> str:
+    """'Nyxx Cesaille's hangar' -> 'Nyxx Cesaille'; a corp hangar keeps its name."""
+    return label[:-len("'s hangar")] if label.endswith("'s hangar") else label
+
+
+def _qty(n: float) -> str:
+    return f"{n:,.0f}" if n >= 100 else f"{n:,.1f}"
+
+
 def sync_move_tasks(db: Session, project: tuple, hauls: list[dict], hands: list[dict],
                     held_at: dict[int, dict[int, int]] | None = None) -> None:
-    """Hauls (res.hauls) and hand-overs (mfg_handover.plan moves) as tasks, kept in step."""
+    """Hauls (res.hauls) and hand-overs (mfg_handover.plan moves) as tasks, kept in step.
+    Hand-overs are one task per person (or corp hangar) per structure and phase, whatever they
+    come from: the items say where each comes from, so the same item never shows in two tasks."""
     from app.services.mfg_handover import how
     held_at = held_at or {}
     hm = []
     for h in hauls:
-        via = f" ({h['ship'].lower()})" if h.get("how") == "local" else " (jump freighter)"
-        when = " after reacting" if h.get("stage") == "after" else ""
-        n = len(h["items"])
+        after = h.get("stage") == "after"
         hm.append({"key": f"haul:{h['site_id']}>{h['to_site']}:{h.get('stage', 'before')}",
-                   "title": f"Haul {n} item type{'s' if n != 1 else ''} to {h['to_label']}{via}{when}",
+                   "title": f"Haul {_qty(h['m3'])} m³ to {h.get('to_system') or h['to_label']}" + (" after reacting" if after else ""),
                    "from_label": h["label"], "from_system": h["system"], "to_label": h["to_label"],
                    "to_system": h.get("to_system") or "", "items": h["items"], "value": h["value"],
                    "volume": h["m3"], "to_site_id": h["to_site"], "held": held_at.get(h["to_site"], {})})
     _sync_keyed(db, project, "haul", hm)
-    km = []
+    merged: dict[tuple, dict] = {}
     for m in hands:
-        n = len(m["items"])
-        verb = {"before": "Hand over", "after": "After making, hand over", "deliver": "Deliver"}[m["kind"]]
-        km.append({"key": m["key"], "title": f"{verb} {n} item type{'s' if n != 1 else ''} to {m['to_label']} in {m['site_label']}",
-                   "from_label": m["from_label"], "from_system": m["system"],
-                   "to_label": f"{m['to_label']} · {how(m)}", "to_system": m["system"],
-                   "items": m["items"], "value": m["value"], "volume": m.get("m3", 0.0)})
+        phase = "after" if m["kind"] == "after" else "before"
+        k = (m["site"], phase, m["to"])
+        g = merged.setdefault(k, {"key": f"give:{m['site']}:{phase}:{m['to'][0]}{m['to'][1]}", "phase": phase,
+                                  "to_label": m["to_label"], "site_label": m["site_label"], "system": m["system"],
+                                  "items": {}, "from": [], "how": [], "value": 0.0, "m3": 0.0})
+        g["from"].append(m["from_label"])
+        line = how(m)
+        if line not in g["how"]:
+            g["how"].append(line)
+        g["value"] += m["value"]
+        g["m3"] += m.get("m3", 0.0)
+        for i in m["items"]:                          # one line per item, its sources noted
+            r = g["items"].setdefault(i["type_id"], {"type_id": i["type_id"], "name": i["name"], "qty": 0, "from": []})
+            r["qty"] += i["qty"]
+            if m["from_label"] not in r["from"]:
+                r["from"].append(m["from_label"])
+    km = []
+    for g in merged.values():
+        n = len(g["items"])
+        km.append({"key": g["key"], "title": f"Give {_who(g['to_label'])} {n} item{'s' if n != 1 else ''}"
+                                              + (" after making" if g["phase"] == "after" else ""),
+                   "from_label": " + ".join(dict.fromkeys(g["from"])), "from_system": g["system"],
+                   "to_label": f"{g['to_label']} · {g['site_label']}", "to_system": g["system"],
+                   "items": list(g["items"].values()), "value": g["value"], "volume": g["m3"],
+                   "how": " ".join(g["how"])})
     _sync_keyed(db, project, "hand", km)
+
+
+# The order the work is done in: get things, bring them in, hand them over, build, move on.
+_RANK = {"shop": 0, "bp": 1, "haul": 2, "hand": 3}
+
+
+def rank(t: MfgTask) -> tuple:
+    """Sort key for the Tasks pane: buy, blueprints, hauls in, hand-overs, then what comes
+    after making (hand-overs, then hauls after reacting); bigger first within a step."""
+    key = json.loads(t.baseline or "{}").get("key", "")
+    after = key.endswith(":after") or ":after:" in key
+    step = _RANK.get(t.kind, 9)
+    if after:
+        step = 4 if t.kind == "hand" else 5
+    return (step, -(t.value or 0.0))
 
 
 def clear_all(db: Session, project_id: int | None, how: str = "cleared") -> int:

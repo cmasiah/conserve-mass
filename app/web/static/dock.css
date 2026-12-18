@@ -124,3 +124,19 @@ body.with-nav aside.side { z-index: 50; }
 .dock-tab[data-tip]:hover::after { content: attr(data-tip); writing-mode: horizontal-tb; position: absolute; left: calc(100% + 8px); top: 50%;
   transform: translateY(-50%); z-index: 80; white-space: nowrap; padding: 6px 10px; border-radius: 8px; background: #0f131a; color: #e8edf5;
   border: 1px solid rgba(232,163,60,.45); font-size: 12px; font-weight: 500; letter-spacing: 0; text-transform: none; pointer-events: none; }
+/* Tasks: numbered in doing order; one title line, route, badges, items, how */
+.dock .task { gap: 6px; }
+.dock .task-top { display: flex; align-items: center; gap: 8px; }
+.dock .task-n { flex: none; width: 20px; height: 20px; display: grid; place-items: center; border-radius: 50%; font-size: 11px; font-weight: 700;
+  color: #0b0d12; background: var(--amber, #f59e0b); }
+.dock .task-t { flex: 1; min-width: 0; font-size: 13.5px; line-height: 1.25; }
+.dock .task-top .icon-btn, .dock .task-top button { flex: none; }
+.dock .task-route { color: var(--muted, #94a3b8); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.dock .task-badges { display: flex; flex-wrap: wrap; gap: 4px; }
+.dock .task-b { font-style: normal; font-size: 11px; padding: 1px 7px; border: 1px solid rgba(148, 163, 184, .28); border-radius: 999px; color: #cbd5e1; }
+.dock .task-items { list-style: none; margin: 0; padding: 0; font-size: 12.5px; columns: 1; }
+.dock .task-items li { padding: 1px 0; }
+.dock .task-items b { color: var(--amber, #f59e0b); font-weight: 600; margin-right: 2px; }
+.dock .task-foot { display: flex; align-items: center; gap: 8px; }
+.dock .task-how { flex: 1; min-width: 0; }
+.dock .task-foot .btn { margin-left: auto; }

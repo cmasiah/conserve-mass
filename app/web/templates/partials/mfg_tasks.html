@@ -1,42 +1,44 @@
-{# The Tasks pane of the side dock: haul jobs, the shopping list, blueprint copies to get. #}
+{#- The Tasks pane of the side dock: numbered in the order they're done (buy, blueprints,
+    hauls in, hand-overs, after making). Each says what, from → to, size and value as badges,
+    the items, and how in a few words. Hovers carry the rest. -#}
+{% set ICON = {'haul': '🚚', 'shop': '🛒', 'bp': '📘', 'hand': '📦'} %}
 <section class="dock-pane" data-pane-id="tasks" hidden>
   <header class="dock-head"><div><span class="dock-kicker">Tasks</span>
-    <div class="dock-title">{{ tasks_open | length }} to do{% if tasks_done %} <span class="muted small">· {{ tasks_done | length }} recently done</span>{% endif %}</div></div>
-    {% if tasks_open %}<form method="post" action="/industry/manufacturing/tasks-clear" class="inline auto" data-ask="Clear every open task?"><input type="hidden" name="csrf" value="{{ csrf }}"><button class="small" title="Mark every open task as cleared">Clear all</button></form>{% endif %}
-    <button type="button" class="icon-btn dock-x" data-dock-close title="Close">✕</button></header>
+    <div class="dock-title">{{ tasks_open | length }} to do{% if tasks_done %} <span class="muted small">· {{ tasks_done | length }} done</span>{% endif %}</div></div>
+    {% if tasks_open %}<form method="post" action="/industry/manufacturing/tasks-clear" class="inline auto" data-ask="Clear every open task?"><input type="hidden" name="csrf" value="{{ csrf }}"><button class="small" data-tip="Mark every open task as cleared">Clear all</button></form>{% endif %}
+    <button type="button" class="icon-btn dock-x" data-dock-close aria-label="Close">✕</button></header>
   <div class="dock-scroll task-list">
   {% for t in tasks_open %}{% set items = task_items[t.id] %}
+    {% set jump = t.kind == 'haul' and t.from_system and t.to_system and t.from_system != t.to_system %}
     <div class="task task-{{ t.kind }}">
-      <div class="task-main">
-        <strong><span aria-hidden="true">{{ {'haul': '🚚', 'shop': '🛒', 'bp': '📘', 'hand': '📦'}.get(t.kind, '•') }}</span> {{ t.title }}</strong>
-        {% if t.kind == 'hand' %}
-        <div class="small">From <strong>{{ t.from_label }}</strong> → {{ t.to_label }}</div>
-        <div class="small task-ship">📦 Same structure: {{ '{:,.1f}'.format(t.volume) }} m³, no ship needed</div>
-        <div class="small muted">{{ t.value | isk }} · {{ t.project }} · added {{ t.created_at | delta(now) }}</div>
-        {% elif t.kind == 'haul' %}
-        <div class="small">From <strong>{{ t.from_label }}</strong>{% if t.from_system %} ({{ t.from_system }}){% endif %} → {{ t.to_label }}{% if t.to_system %} ({{ t.to_system }}){% endif %}</div>
-        {% set jump = t.from_system and t.to_system and t.from_system != t.to_system %}
-        <div class="small task-ship">{% if jump %}🚀 Jump freighter · {{ t.from_system }} → {{ t.to_system }}{% else %}🚚 {{ local_ship(t.volume) }} · same system{% endif %} · <b>{{ '{:,.0f}'.format(t.volume) if t.volume >= 100 else '{:,.1f}'.format(t.volume) }} m³</b></div>
-        <div class="small muted">{{ t.value | isk }} · {{ t.project }} · added {{ t.created_at | delta(now) }}</div>
-        {% else %}
-        <div class="small muted">{% if t.value %}{{ t.value | isk }} · {% endif %}{{ t.project }} · added {{ t.created_at | delta(now) }}</div>
-        {% endif %}
-        <details class="small"><summary class="link">{{ items | length }} item{{ 's' if items | length != 1 }}</summary>
-          <ul class="task-items">{% for r in items %}<li>{{ '{:,}'.format(r.qty) }}{{ ' runs' if t.kind == 'bp' else '' }} × {{ r.name }}</li>{% endfor %}</ul></details>
+      <div class="task-top">
+        <span class="task-n">{{ loop.index }}</span>
+        <strong class="task-t"><span aria-hidden="true">{{ ICON.get(t.kind, '•') }}</span> {{ t.title }}</strong>
+        <form method="post" action="/industry/manufacturing/tasks/{{ t.id }}" class="inline auto"><input type="hidden" name="csrf" value="{{ csrf }}"><button class="small" name="action" value="done" aria-label="Mark done" data-tip="Done">✓</button></form>
+        <form method="post" action="/industry/manufacturing/tasks/{{ t.id }}" class="inline auto"><input type="hidden" name="csrf" value="{{ csrf }}"><button class="icon-btn" name="action" value="clear" aria-label="Clear" data-tip="Clear: it stays away until it asks for more">✕</button></form>
       </div>
-      <div class="task-act">
-        {% if t.kind == 'shop' %}<a class="btn small" href="#buy" data-dock-close title="Go to the shopping list">Open ↘</a>
-        {% elif t.kind == 'bp' %}<a class="btn small" href="#blueprints" data-dock-close title="Go to the blueprints">Open ↘</a>
-        {% elif t.kind == 'haul' and t.from_system and t.to_system and t.from_system != t.to_system %}<a class="btn small" href="/jump?tab=route&frm={{ t.from_system | urlencode }}&to={{ t.to_system | urlencode }}" title="Open the jump plan: route, fuel and cynos">Jump plan ↗</a>
-        {% elif t.kind in ('haul', 'hand') %}<a class="btn small" href="#haul" data-dock-close title="Go to the haul plan on this page">Haul plan ↘</a>{% endif %}
-        <form method="post" action="/industry/manufacturing/tasks/{{ t.id }}" class="inline auto"><input type="hidden" name="csrf" value="{{ csrf }}"><button class="small" name="action" value="done" title="Mark it done">✓ Done</button></form>
-        <form method="post" action="/industry/manufacturing/tasks/{{ t.id }}" class="inline auto"><input type="hidden" name="csrf" value="{{ csrf }}"><button class="icon-btn" name="action" value="clear" title="Clear this task">✕</button></form>
+      {% if t.kind in ('haul', 'hand') %}
+      <div class="task-route small"><span data-tip="{{ t.from_label }}{{ ' · ' ~ t.from_system if t.from_system }}">{{ t.from_label }}</span> → <span data-tip="{{ t.to_label }}{{ ' · ' ~ t.to_system if t.to_system }}">{{ t.to_label }}</span></div>
+      {% endif %}
+      <div class="task-badges">
+        {% if t.kind == 'haul' %}<i class="task-b">{{ 'JF · ' ~ t.from_system ~ ' → ' ~ t.to_system if jump else local_ship(t.volume) }}</i>{% endif %}
+        {% if t.volume %}<i class="task-b num">{{ '{:,.0f}'.format(t.volume) if t.volume >= 100 else '{:,.1f}'.format(t.volume) }} m³</i>{% endif %}
+        {% if t.value %}<i class="task-b num">{{ t.value | isk }}</i>{% endif %}
+      </div>
+      <ul class="task-items">{% for r in items[:4] %}<li><b class="num">{{ '{:,}'.format(r.qty) }}{{ (' run' if r.qty == 1 else ' runs') if t.kind == 'bp' }}</b> {{ r.name }}{% if t.kind == 'hand' and ' + ' in t.from_label and r['from'] %} <span class="muted" data-tip="From {{ r['from'] | join(' + ') }}">· {{ r['from'] | join(' + ') | replace("'s hangar", '') }}</span>{% endif %}</li>{% endfor %}
+        {% if items | length > 4 %}<li><details><summary class="link">+{{ items | length - 4 }} more</summary><ul class="task-items">{% for r in items[4:] %}<li><b class="num">{{ '{:,}'.format(r.qty) }}</b> {{ r.name }}</li>{% endfor %}</ul></details></li>{% endif %}
+      </ul>
+      <div class="task-foot">
+        {% if task_how[t.id] %}<span class="small muted task-how">{{ task_how[t.id] }}</span>{% endif %}
+        {% if t.kind == 'shop' %}<a class="btn small" href="#buy" data-dock-close>Shopping list ↘</a>
+        {% elif t.kind == 'bp' %}<a class="btn small" href="#blueprints" data-dock-close>Blueprints ↘</a>
+        {% elif jump %}<a class="btn small" href="/jump?tab=route&frm={{ t.from_system | urlencode }}&to={{ t.to_system | urlencode }}">Jump plan ↗</a>
+        {% elif t.kind in ('haul', 'hand') %}<a class="btn small" href="#haul" data-dock-close>Haul plan ↘</a>{% endif %}
       </div>
     </div>
-  {% else %}<p class="small muted dock-empty">Nothing to do. The shopping list, blueprint copies, hauls and hand-overs show up here by themselves until they are done.</p>{% endfor %}
-  {% if tasks_open %}<p class="small muted">Shopping and blueprint tasks finish themselves when nothing is missing. Hauls and hand-overs tick themselves off once the asset sync sees the items where they're needed.</p>{% endif %}
-  {% if tasks_done %}<details class="small task-done"><summary class="link">Recently done</summary>
-    {% for t in tasks_done %}<div class="task done"><span>{{ t.title }} <span class="muted">· {{ 'arrived (seen in assets)' if t.done_how == 'arrived' else ('covered' if t.done_how == 'covered' else ('cleared' if t.done_how == 'cleared' else 'done')) }} {{ t.done_at | delta(now) if t.done_at else '' }}</span></span>
+  {% else %}<p class="small muted dock-empty">Nothing to do</p>{% endfor %}
+  {% if tasks_done %}<details class="small task-done"><summary class="link">Done · {{ tasks_done | length }}</summary>
+    {% for t in tasks_done %}<div class="task done"><span>{{ t.title }} <span class="muted">· {{ {'arrived': 'arrived', 'covered': 'not needed', 'cleared': 'cleared'}.get(t.done_how, 'done') }} {{ t.done_at | delta(now) if t.done_at else '' }}</span></span>
       <form method="post" action="/industry/manufacturing/tasks/{{ t.id }}" class="inline auto"><input type="hidden" name="csrf" value="{{ csrf }}"><button class="small" name="action" value="open">Reopen</button></form></div>{% endfor %}
   </details>{% endif %}
   </div>
