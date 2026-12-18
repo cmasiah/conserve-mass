@@ -528,3 +528,16 @@
 .ore-hud .hv-pairq-f > span { white-space: nowrap; }
 .ore-hud .hv-pill.hv-pill-hold { max-width: 100%; white-space: normal; }   /* a long pilot name wraps inside the step */
 .ore-hud .hv-pairq-link { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; margin-top: 8px; font-size: .8rem; }
+/* Map lists: a table per list, by region, scrolling inside its box */
+.ore-hud .hv-sys .hv-row > input[name="name"] { flex: 1; min-width: 0; }
+.ore-hud .hv-sys-tools { margin: .5rem 0 .4rem; }
+.ore-hud .hv-sys-tools input[type="search"] { flex: 1; min-width: 0; }
+.ore-hud .hv-sys-scroll { max-height: 22rem; overflow: auto; border: 1px solid var(--line); }
+.ore-hud .hv-sys-t { width: 100%; }
+.ore-hud .hv-sys-t thead th { position: sticky; top: 0; z-index: 1; background: var(--canvas, #0b0c0e); }
+.ore-hud .hv-sys-t td, .ore-hud .hv-sys-t th { padding: .25rem .5rem; font-size: .84rem; }
+.ore-hud .hv-sys-t .hv-sys-c { width: 1.6rem; text-align: center; }
+.ore-hud .hv-sys-t b { color: var(--bone); font-weight: 500; }
+.ore-hud .hv-sec-hi { color: #10b981; } .ore-hud .hv-sec-lo { color: var(--amber); } .ore-hud .hv-sec-null { color: #ef4444; }
+.ore-hud .hv-sys-sub { margin-top: .8rem !important; }
+.ore-hud .hv-sys [data-sys-rm]:disabled { opacity: .5; cursor: default; }

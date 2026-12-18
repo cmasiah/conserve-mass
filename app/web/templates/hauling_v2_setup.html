@@ -154,31 +154,57 @@
   <section class="ore-panel" id="lists" data-panel="map" hidden>
     <h2>Map</h2>
     <datalist id="hv-systems">{% for n in systems %}<option value="{{ n }}">{% endfor %}</datalist>
+    {#- Each list: add one or several systems (commas or new lines), filter, and a table by region
+        that scrolls, with boxes to remove several at once. Incursions are kept by ESI, read-only. -#}
+    {% macro sys_table(which, rows, removable=True) %}
+      <div class="hv-sys-scroll">
+        <table class="ore-t sortable hv-sys-t" data-sort-key="hv2.sys.{{ which }}">
+          <thead><tr>{% if removable %}<th class="hv-sys-c"><input type="checkbox" data-sys-all aria-label="Select all {{ which }}"></th>{% endif %}
+            <th data-sort="text">System</th><th data-sort="text">Region</th><th data-sort="num">Sec</th></tr></thead>
+          <tbody>
+            {% for r in rows %}
+            <tr data-search="{{ (r.name ~ ' ' ~ r.region) | lower }}">
+              {% if removable %}<td class="hv-sys-c"><input type="checkbox" name="system_id" value="{{ r.id }}" form="hv-rm-{{ which }}" aria-label="Select {{ r.name }}"></td>{% endif %}
+              <td><b>{{ r.name }}</b></td><td class="dim">{{ r.region }}</td>
+              <td class="num {{ 'hv-sec-hi' if r.sec >= 0.45 else ('hv-sec-lo' if r.sec > 0 else 'hv-sec-null') }}" data-v="{{ r.sec }}">{{ '%.1f' | format(r.sec) }}</td>
+            </tr>
+            {% endfor %}
+          </tbody>
+        </table>
+      </div>
+    {% endmacro %}
     <div class="hv-lists">
       {% for which, label, rows in lists.systems %}
-      <article class="hv-list">
+      <article class="hv-list hv-sys" data-sys-list>
         <header><h3>{{ label }}</h3><span class="ore-tag">{{ rows | length }}</span></header>
         <form class="hv-row" method="post" action="/hauling-v2/setup/system">
           <input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="which" value="{{ which }}">
-          <label class="ore-f ore-f-wide"><span>System</span><input name="name" list="hv-systems" autocomplete="off" required></label>
+          <input name="name" list="hv-systems" autocomplete="off" required placeholder="System, or several: A, B, C" aria-label="Add systems to {{ label }}">
           <button type="submit" class="ore-preset small">Add</button>
         </form>
-        <div class="hv-members">
-          {% for name, sid in rows %}
-          <form method="post" action="/hauling-v2/setup/system"><input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="which" value="{{ which }}"><input type="hidden" name="system_id" value="{{ sid }}"><input type="hidden" name="on" value="0">
-            <button type="submit" class="hv-pill hv-pill-btn" aria-label="Remove {{ name }}">{{ name }} ✕</button></form>
-          {% else %}<span class="ore-empty">None</span>{% endfor %}
-          {% if which == 'kickout' %}{% set ko = lists.kickout %}
-          <form method="post" action="/jump/kickouts/import" class="hv-row"><input type="hidden" name="csrf" value="{{ csrf }}">
-            <i class="hv-pill {{ 'hv-pill-ok' if ko.stations else '' }}">{{ ('KICK-OUT STATIONS ' ~ ko.kickout ~ ' / ' ~ ko.stations) if ko.stations else ('READING' if ko.state == 'running' else 'STATIONS NOT READ') }}</i>
-            <button type="submit" class="ore-preset small">{{ 'Re-read' if ko.stations else 'Import' }} kick-out stations</button>
-            {% if ko.state == 'failed' %}<span class="hv-err">{{ ko.error }}</span>{% endif %}</form>{% endif %}
-          {% if which == 'jammed' %}{% for name in lists.incursions %}<i class="hv-pill hv-pill-incursion">INCURSION {{ name }}</i>{% endfor %}{% endif %}
+        {% if rows %}
+        <div class="hv-row hv-sys-tools">
+          <input type="search" data-sys-filter placeholder="Filter" aria-label="Filter {{ label }}">
+          <form id="hv-rm-{{ which }}" method="post" action="/hauling-v2/setup/system" class="inline">
+            <input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="which" value="{{ which }}"><input type="hidden" name="on" value="0">
+            <button type="submit" class="ore-preset small" data-sys-rm disabled>Remove selected</button></form>
         </div>
+        {{ sys_table(which, rows) }}
+        {% else %}<span class="ore-empty">None</span>{% endif %}
+        {% if which == 'kickout' %}{% set ko = lists.kickout %}
+        <form method="post" action="/jump/kickouts/import" class="hv-row"><input type="hidden" name="csrf" value="{{ csrf }}">
+          <i class="hv-pill {{ 'hv-pill-ok' if ko.stations else '' }}">{{ ('KICK-OUT STATIONS ' ~ ko.kickout ~ ' / ' ~ ko.stations) if ko.stations else ('READING' if ko.state == 'running' else 'STATIONS NOT READ') }}</i>
+          <button type="submit" class="ore-preset small">{{ 'Re-read' if ko.stations else 'Import' }} kick-out stations</button>
+          {% if ko.state == 'failed' %}<span class="hv-err">{{ ko.error }}</span>{% endif %}</form>{% endif %}
+        {% if which == 'jammed' and lists.incursions %}
+        <header class="hv-sys-sub"><h3>Incursions</h3><span class="ore-tag">{{ lists.incursions | length }}</span><i class="hv-pill hv-pill-incursion">FROM ESI</i></header>
+        {{ sys_table('incursions', lists.incursions, False) }}
+        {% endif %}
       </article>
       {% endfor %}
     </div>
   </section>
 </div>
 <script src="/static/tables.js?v={{ ASSET_V }}"></script>
+<script src="/static/hv-lists.js?v={{ ASSET_V }}"></script>
 {% endblock %}
