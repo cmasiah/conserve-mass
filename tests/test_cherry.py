@@ -696,3 +696,31 @@ def test_a_part_held_only_in_an_excluded_container_still_has_a_tile_to_find(db, 
     db.commit()
     p = next(x for x in cherry.parts(db) if x["name"] == "Ladar-FTL Interlink Communicator")
     assert p["have"] == 0 and p["aside"] == [("Spare", 9)]
+
+
+def test_exclude_and_empty_save_in_place_so_the_table_keeps_its_page(client, db, sde):  # noqa: F811
+    from app.models import CherryBox
+    from app.services import cherry
+    _fill(db, "Needs Sorted", "Naglfar Blueprint\t4")
+    db.commit()
+    box = db.scalar(__import__("sqlalchemy").select(CherryBox).where(CherryBox.name == "Needs Sorted"))
+    page = client.get("/cherry?tab=containers").text
+    token = re.search(r'name="csrf" value="([^"]+)"', page).group(1)
+    assert 'data-inplace="exclude"' in page and 'data-inplace="remove"' in page      # sent by fetch, no reload
+    assert 'name="do" value="empty"' in page and ">Empty it</button>" in page
+    fx = {"X-Requested-With": "fetch"}
+    r = client.post("/cherry/boxes/exclude", data={"csrf": token, "id": box.id, "excluded": "1"}, headers=fx)
+    assert r.json()["ok"] and r.json()["excluded"] is True
+    client.post("/cherry/boxes/exclude", data={"csrf": token, "id": box.id, "excluded": "0"}, headers=fx)
+    # A blank paste still changes nothing; "Empty it" is the deliberate way to clear a container.
+    r = client.post("/cherry/fill", data={"csrf": token, "name": "Needs Sorted", "text": ""}, headers=fx)
+    db.commit()
+    assert db.get(CherryBox, box.id).items
+    r = client.post("/cherry/fill", data={"csrf": token, "name": "Needs Sorted", "text": "", "do": "empty"}, headers=fx)
+    assert r.json()["ok"] and r.json()["empty"] and r.json()["row"]["units"] == 0
+    db.commit()
+    db.expire_all()
+    assert db.get(CherryBox, box.id).items == [] and db.get(CherryBox, box.id) is not None   # the name stays
+    assert not any(h["name"] == "Naglfar" and h["count"] for g in cherry.hull_groups(db) for h in g["hulls"])
+    r = client.post("/cherry/boxes/remove", data={"csrf": token, "id": box.id}, headers=fx)
+    assert r.json()["ok"]

@@ -92,6 +92,15 @@ async def fill(request: Request, db: Session = Depends(get_db)):
     if box is None:
         flash(request, "Give the container a name.")
         return RedirectResponse("/cherry?tab=containers", status_code=303)
+    if str(form.get("do", "")) == "empty":            # "Empty it": everything was moved out
+        svc.empty_box(db, box)
+        db.commit()
+        msg = f"{box.name} is empty now."
+        if request.headers.get("x-requested-with") == "fetch":
+            return JSONResponse({"ok": True, "empty": True, "msg": msg,
+                                 "row": {"name": box.name, "kinds": 0, "units": 0, "copies": 0}})
+        flash(request, msg)
+        return RedirectResponse("/cherry?tab=containers", status_code=303)
     kinds, units, bad = svc.fill_box(db, box, str(form.get("text", "")))
     db.commit()
     if request.headers.get("x-requested-with") == "fetch":
@@ -117,6 +126,10 @@ async def exclude_box(request: Request, db: Session = Depends(get_db)):
     require_csrf(request, str(form.get("csrf", "")))
     box = svc.set_excluded(db, int(form.get("id", 0) or 0), str(form.get("excluded", "")) == "1")
     db.commit()
+    if request.headers.get("x-requested-with") == "fetch":      # saved in place: the table keeps its page and sort
+        return JSONResponse({"ok": box is not None, "excluded": bool(box and box.excluded),
+                             "msg": "" if box is None else (f"{box.name} is left out of the numbers; it stays searchable."
+                                                            if box.excluded else f"{box.name} counts again.")})
     if box is not None:
         flash(request, f"{box.name} is left out of the numbers; it stays searchable." if box.excluded
               else f"{box.name} counts again.")
@@ -129,6 +142,8 @@ async def remove_box(request: Request, db: Session = Depends(get_db)):
     require_csrf(request, str(form.get("csrf", "")))
     svc.remove_box(db, int(form.get("id", 0) or 0))
     db.commit()
+    if request.headers.get("x-requested-with") == "fetch":
+        return JSONResponse({"ok": True})
     return RedirectResponse("/cherry?tab=containers", status_code=303)
 
 
