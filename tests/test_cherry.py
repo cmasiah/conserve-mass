@@ -708,6 +708,10 @@ def test_exclude_and_empty_save_in_place_so_the_table_keeps_its_page(client, db,
     token = re.search(r'name="csrf" value="([^"]+)"', page).group(1)
     assert 'data-inplace="exclude"' in page and 'data-inplace="remove"' in page      # sent by fetch, no reload
     assert 'name="do" value="empty"' in page and ">Empty it</button>" in page
+    row = page[page.index('class="dock-row ch-fill-row"'):]
+    assert row.index("ch-empty-it") < row.index("Save contents")          # Empty it on the left, Save on the right
+    assert 'class="ore-preset danger ch-empty-it" name="do" value="empty" formnovalidate>' in page   # red, no hover text
+    assert "dataset.tip" not in page[page.index("form[data-inplace]"):]       # Exclude / Count it: no hover text
     fx = {"X-Requested-With": "fetch"}
     r = client.post("/cherry/boxes/exclude", data={"csrf": token, "id": box.id, "excluded": "1"}, headers=fx)
     assert r.json()["ok"] and r.json()["excluded"] is True

@@ -496,3 +496,7 @@
 .ore-hud .ch-pill.ch-pill-off { border-color: var(--steel); color: var(--steel); }
 .ore-hud .loc .ch-aside { opacity: .6; font-style: italic; }
 .ore-hud .ch-aside-kv span, .ore-hud .ch-aside-kv b { color: var(--steel); }
+.ore-hud .ch-fill-row { display: flex; justify-content: space-between; align-items: center; margin-top: .7rem; }
+/* Empty it: .danger keeps it out of the shared blue hover; it looks like its neighbours until hovered, then red. */
+.ore-hud .ore-preset.ch-empty-it { border-radius: 2px; color: var(--bone); transition: background .16s ease, border-color .16s ease, color .16s ease; }
+.ore-hud .ore-preset.ch-empty-it:hover, .ore-hud .ore-preset.ch-empty-it:focus-visible { border-color: var(--red); color: var(--red); background: rgba(239, 68, 68, .1); }
