@@ -296,14 +296,23 @@ def mark_system(db: Session, which: str, *, name: str = "", system_id: int | Non
     return ms.name
 
 
+def list_rows(db: Session, ids) -> list[dict]:
+    """A map list as table rows: system, region, security; by region, then name."""
+    ids = list(ids)
+    if not ids:
+        return []
+    rows = [{"id": m.system_id, "name": m.name, "region": m.region_name or "", "sec": round(m.security or 0.0, 1)}
+            for m in db.scalars(select(MapSystem).where(MapSystem.system_id.in_(ids)))]
+    return sorted(rows, key=lambda r: (r["region"], r["name"].casefold()))
+
+
 def lists(db: Session) -> dict:
     jam = jump.jammed(db)
     inc = jump.incursions(db)
-    names = {m.system_id: m.name for m in db.scalars(select(MapSystem).where(MapSystem.system_id.in_(list(jam))))} if jam else {}
-    return {"systems": (("tether", "Tether systems", system_rows(db, TETHER_KEY)),
-                        ("kickout", "Kick-out station systems", system_rows(db, KICKOUT_KEY)),
-                        ("jammed", "Jammed systems", sorted((names.get(sid, str(sid)), sid) for sid in jam if sid not in inc))),
-            "incursions": sorted(names.get(sid, str(sid)) for sid in inc),
+    return {"systems": (("tether", "Tether systems", list_rows(db, marked_systems(db, TETHER_KEY))),
+                        ("kickout", "Kick-out station systems", list_rows(db, marked_systems(db, KICKOUT_KEY))),
+                        ("jammed", "Jammed systems", list_rows(db, [sid for sid in jam if sid not in inc]))),
+            "incursions": list_rows(db, inc),
             "kickout": __import__("app.services.kickout", fromlist=["status"]).status(db),
             "alliances": ", ".join(str(a) for a in sorted(customers._json(db, customers.ALLIANCES_KEY, []) or [])),
             "serving": sorted(customers.our_alliances(db)),

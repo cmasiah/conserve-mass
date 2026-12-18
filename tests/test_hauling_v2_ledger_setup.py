@@ -245,11 +245,20 @@ def test_map_lists_take_one_system_at_a_time_and_bot_replies_are_set_on_setup(cl
     db.expire_all()
     assert marked_systems(db, TETHER_KEY) == {2, 3} and marked_systems(db, KICKOUT_KEY) == {5} and 6 in jump.jammed(db)
     assert '<datalist id="hv-systems">' in page and 'list="hv-systems"' in page
-    assert "Not on the map: Nowhere" in page and 'aria-label="Remove E"' in page and "<textarea" not in page.split('id="lists"')[1]
+    lists = page.split('id="lists"')[1]
+    assert "Not on the map: Nowhere" in page and 'aria-label="Select E"' in lists and "<textarea" not in lists
+    assert 'data-sort-key="hv2.sys.tether"' in lists and "Remove selected" in lists and "data-sys-filter" in lists
     client.post("/hauling-v2/setup/system", data={**T, "which": "jammed", "system_id": 6, "on": 0})
     client.post("/hauling-v2/setup/system", data={**T, "which": "tether", "system_id": 3, "on": 0})
     db.expire_all()
     assert 6 not in jump.jammed(db) and marked_systems(db, TETHER_KEY) == {2}
+    # several at once: added from one line, removed from the ticked rows
+    client.post("/hauling-v2/setup/system", data={**T, "which": "kickout", "name": "A, b\nE"})
+    db.expire_all()
+    assert marked_systems(db, KICKOUT_KEY) == {2, 3, 5, 6}
+    client.post("/hauling-v2/setup/system", data={**T, "which": "kickout", "on": "0", "system_id": ["2", "6"]})
+    db.expire_all()
+    assert marked_systems(db, KICKOUT_KEY) == {3, 5}
     client.post("/hauling-v2/setup/served", data={**T, "alliances": "99000001, 99000002", "cherry": "Cherry Defence Shipyards, Pit Crew"})
     db.expire_all()
     assert customers.our_alliances(db) == {99000001, 99000002} and customers.is_cherry(db, None, "pit crew")

@@ -254,8 +254,8 @@ def _page(loop: asyncio.AbstractEventLoop, request: Request, tab: str, db: Sessi
     tasks = list(db.scalars(select(MfgTask).where(or_(
         and_(*_mt.scope(pid)) if data["rows"] else False, MfgTask.project == ""))
         .order_by(MfgTask.status.desc(), MfgTask.created_at.desc())))
-    kind_order = {"shop": 0, "bp": 1, "haul": 2, "hand": 3}
-    ctx["tasks_open"] = sorted((t for t in tasks if t.status == "open"), key=lambda t: kind_order.get(t.kind, 9))
+    ctx["tasks_open"] = sorted((t for t in tasks if t.status == "open"), key=_mt.rank)   # in the order they're done
+    ctx["task_how"] = {t.id: json.loads(t.baseline or "{}").get("how", "") for t in tasks}
     ctx["tasks_done"] = [t for t in tasks if t.status == "done"][:10]
     ctx["task_items"] = {t.id: json.loads(t.items or "[]") for t in tasks}
     ctx["local_ship"] = supply.local_ship

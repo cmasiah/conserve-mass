@@ -741,7 +741,8 @@ def test_short_build_stockpile_calls_out_hauls_and_makes_tasks(client, seeded, m
     assert (t.from_label, t.from_system, t.to_label, t.to_system) == ("R3W-XU - Keepstar", "R3W-XU", "AC2E-3 - Sotiyo", "AC2E-3")
     assert t.status == "open" and "Capital Armor Plates" in t.items and t.to_site_id == 1_035_000_000_001
     page = client.get("/industry/manufacturing").text
-    assert "Haul 2 item types to AC2E-3 - Sotiyo (jump freighter)" in page
+    assert f"{t.title}</strong>" in page and t.title.startswith("Haul ") and t.title.endswith(" m³ to AC2E-3")
+    assert "JF · R3W-XU → AC2E-3" in page
     assert 'action="/industry/manufacturing/tasks/haul"' not in page and "Tasks made automatically" in page
     n_open = len(seeded.scalars(select(MfgTask).where(MfgTask.kind == "haul", MfgTask.status == "open")).all())
     client.get("/industry/manufacturing")                       # no duplicates on a reload
@@ -1528,7 +1529,7 @@ def test_stock_in_someone_elses_hangar_becomes_a_hand_over_task(client, seeded, 
     m = next(x for x in mv if x["kind"] == "before")     # ...so the home-corp builder needs it handed over
     assert m["from"] == ("char", b) and m["to"] == ("corp", 98_999_998)
     assert {r["type_id"] for r in m["items"]} == {TRIT} and m["items"][0]["qty"] <= 300
-    assert "Home Inc corp hangar" in m["to_label"] and "contract" in mfg_handover.how(m).lower()
+    assert "Home Inc corp hangar" in m["to_label"] and mfg_handover.how(m) == "Item exchange to the corp."
     # It's on the page and a task, by itself.
     page = client.get("/industry/manufacturing").text
     assert "Hand-overs: into the builder" in page
@@ -1549,7 +1550,7 @@ def test_stock_in_someone_elses_hangar_becomes_a_hand_over_task(client, seeded, 
     client.get("/industry/manufacturing")
     seeded.expire_all()
     open_hand = seeded.scalars(select(MfgTask).where(MfgTask.kind == "hand", MfgTask.status == "open")).all()
-    assert open_hand and all("Home Inc corp hangar in" not in x.title for x in open_hand)   # the old one closed itself
+    assert open_hand and all("Home Inc corp hangar" not in x.title for x in open_hand)   # the old one closed itself
 
 
 def test_window_build_runs_picked_items_in_the_window_hub_with_hauls_and_a_checklist(client, seeded, monkeypatch):
@@ -1825,7 +1826,7 @@ def test_switching_build_hub_keeps_stock_in_hub_structures_and_hauls_it(client, 
     t = seeded.scalar(select(MfgTask).where(MfgTask.kind == "haul", MfgTask.status == "open", MfgTask.to_label == "L-A5XP - Sotiyo",
                                             MfgTask.from_label == "AC2E-3 - Sotiyo"))
     assert t is not None
-    assert "Jump plan ↗" in page and "🚀 Jump freighter · AC2E-3 → L-A5XP" in page
+    assert "Jump plan ↗" in page and "JF · AC2E-3 → L-A5XP" in page
     assert "/jump?tab=route&frm=AC2E-3&to=L-A5XP" in page.replace("&amp;", "&")
 
 

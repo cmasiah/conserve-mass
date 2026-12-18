@@ -1044,16 +1044,27 @@ def competitor_delete(request: Request, qid: int, csrf: str = Form(""), db: Sess
 
 
 @router.post("/setup/system")
-def system_mark(request: Request, csrf: str = Form(""), which: str = Form(""), name: str = Form(""),
-                system_id: int = Form(0), on: int = Form(1), db: Session = Depends(get_db)):
-    """Add a system to a map list (tether, kick-out, jammed) by name, or take one off."""
-    require_csrf(request, csrf)
-    found = setup.mark_system(db, which, name=name, system_id=system_id or None, on=bool(on))
-    if found is None:
-        flash(request, f"Not on the map: {name.strip() or system_id}", "error")
-    else:
+async def system_mark(request: Request, db: Session = Depends(get_db)):
+    """Add systems to a map list (tether, kick-out, jammed): one name, or several separated by
+    commas or new lines. Or take some off: system_id, once or many times (Remove selected)."""
+    import re as _re
+    form = await request.form()
+    require_csrf(request, str(form.get("csrf", "")))
+    which, on = str(form.get("which", "")), str(form.get("on", "1")) != "0"
+    ids = [int(v) for v in form.getlist("system_id") if str(v).isdigit() and int(v)]
+    names = [n.strip() for n in _re.split(r"[,\n;]+", str(form.get("name", ""))) if n.strip()]
+    done, missing = [], []
+    for sid in ids:
+        found = setup.mark_system(db, which, system_id=sid, on=on)
+        (done if found else missing).append(found or str(sid))
+    for n in names:
+        found = setup.mark_system(db, which, name=n, on=on)
+        (done if found else missing).append(found or n)
+    if done:
         db.commit()
-        flash(request, f"{found} {'added' if on else 'removed'}")
+        flash(request, (done[0] if len(done) == 1 else f"{len(done)} systems") + (" added" if on else " removed"))
+    if missing:
+        flash(request, f"Not on the map: {', '.join(missing)}", "error")
     return _setup("lists")
 
 

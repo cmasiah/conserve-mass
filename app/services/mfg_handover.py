@@ -166,12 +166,13 @@ def _vol(res, t: int) -> float:
 
 
 def how(m: dict) -> str:
-    """One line on how to make the hand-over happen in the game."""
+    """How to make the hand-over happen in the game, in a few words."""
+    who = m["to_label"].replace(chr(39) + "s hangar", "")
     if m["kind"] == "deliver":
-        return f"Hauled or bought items land in a corp hangar: contract them to {m['to_label'].replace(chr(39) + 's hangar', '')}."
+        return f"Once hauled or bought: contract to {who}."
     frm, to = m["from"], m["to"]
     if frm[0] == "char" and to[0] == "corp":
-        return "Item exchange contract to the corporation (or a corp member takes a trade)."
+        return "Item exchange to the corp."
     if frm[0] == "corp" and to[0] == "char":
-        return f"A corp member contracts them to {m['to_label'].replace(chr(39) + 's hangar', '')}."
-    return "Item exchange contract or a trade in the station."
+        return f"Corp member contracts to {who}."
+    return "Contract or trade in station."
