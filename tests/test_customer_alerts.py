@@ -159,3 +159,65 @@ def test_beta_badge_on_system_glows_like_the_others():
     from pathlib import Path
     t = (Path(__file__).resolve().parents[1] / "app/web/templates/partials/system_tiles.html").read_text()
     assert '<span class="beta-badge">Beta</span>' in t
+
+
+# ------------------------------------------------------------------ picked up: only for those who ask
+
+def test_pick_up_alerts_are_off_until_a_customer_asks_and_carry_a_link_to_follow_it(center, monkeypatch):
+    import json
+    from app.services.contract_sync import ApplyResult, _queue_alerts
+    monkeypatch.setattr(get_settings(), "link_base_url", "http://haul.example.test", raising=False)
+    monkeypatch.setattr(get_settings(), "link_client_id", "id", raising=False)
+    monkeypatch.setattr(get_settings(), "link_client_secret", "s", raising=False)
+    db, _ = center
+    _login(db, 111, 9001)
+    c = _contract(db, 7101, status="in_progress", reward=40_000_000)
+    _queue_alerts(db, ApplyResult(c, False, [("status", "outstanding", "in_progress")]))
+    db.commit()
+    assert _queued(db) == []                                                  # off by default: nothing
+    customer_alerts.set_on(db, 111, True, kind="pickup")
+    db.commit()
+    assert customer_alerts.is_on(db, 111, "pickup") and customer_alerts.is_on(db, 111)
+    _queue_alerts(db, ApplyResult(c, False, [("status", "outstanding", "in_progress")]))
+    _queue_alerts(db, ApplyResult(c, False, [("status", "outstanding", "in_progress")]))   # a re-sync: no second one
+    db.commit()
+    assert _queued(db) == [(111, "🚚 Picked up")]
+    dm = db.scalar(select(HaulCustomerDM))
+    assert dm.ref == "pickup:courier:7101:111" and dm.body == "### A - Keepstar → C-N4OD - Keepstar"
+    sign = json.loads(dm.fields)[-1][1]
+    assert sign == "[Follow it on the site](http://haul.example.test/order/c7101)"
+    # switching pick-ups off drops a waiting pick-up DM but never a delivery one
+    d = _contract(db, 7102, status="finished")
+    _queue_alerts(db, ApplyResult(d, False, [("status", "in_progress", "finished")]))
+    db.commit()
+    customer_alerts.set_on(db, 111, False, kind="pickup")
+    db.commit()
+    states = {x.ref.split(":")[0]: x.status for x in db.scalars(select(HaulCustomerDM))}
+    assert states == {"pickup": "skipped", "courier": "pending"} and customer_alerts.is_on(db, 111)
+
+
+def test_a_bulk_job_says_picked_up_once_at_its_first_collection(center):
+    from app.services.contract_sync import ApplyResult, _queue_alerts
+    db, job = center
+    who = job.issuer_id
+    db.add(HaulDiscordUser(discord_user_id=222, character_id=who, character_name="Bulk", pickup_alerts=True))
+    db.flush()
+    first, second = job.contracts[0], job.contracts[-1]
+    for c in (first, second):
+        c.status = "finished"
+        _queue_alerts(db, ApplyResult(c, False, [("status", "outstanding", "finished")]))
+    db.commit()
+    dms = list(db.scalars(select(HaulCustomerDM)))
+    assert [(d.discord_user_id, d.title, d.ref) for d in dms] == [(222, "🚚 Picked up", f"pickup:bulk:{job.id}:222")]
+
+
+def test_the_alerts_buttons_have_a_pick_up_row_and_the_live_message_is_refreshed_to_show_it():
+    from app.discord_bot import AlertsView
+    from app.services import discord_posts as dp
+
+    async def build():
+        return AlertsView()
+    ids = [b.custom_id for b in asyncio.run(build()).children]
+    assert ids == ["cm:alerts:delivery:on", "cm:alerts:delivery:off", "cm:alerts:pickup:on", "cm:alerts:pickup:off"]
+    assert dp._digest(dp.ALERTS, 1, "x") != __import__("hashlib").sha1(b"alerts|1|x").hexdigest()[:16]
+    assert "Pick-up alerts are **off**" in customer_alerts.state_text(True, False)

@@ -1019,14 +1019,13 @@ async def pricing_save(request: Request, db: Session = Depends(get_db)):
 
 @router.post("/setup/competitor")
 def competitor_add(request: Request, csrf: str = Form(""), frm: str = Form(""), to: str = Form(""),
-                   m3: str = Form(""), price: str = Form(""), on: str = Form(""), note: str = Form(""),
-                   db: Session = Depends(get_db)):
+                   m3: str = Form(""), price: str = Form(""), on: str = Form(""), db: Session = Depends(get_db)):
     require_csrf(request, csrf)
     a, b, isk = jump.find_system(db, frm.strip()), jump.find_system(db, to.strip()), pricing.parse_amount(price)
     if a is None or b is None or not isk:
         flash(request, "From, to and a price expected", "error")
         return _setup("competitor")
-    competitors.add(db, a.name, b.name, isk, m3=pricing.parse_amount(m3), quoted_on=setup.day(on), note=note.strip() or None)
+    competitors.add(db, a.name, b.name, isk, m3=pricing.parse_amount(m3), quoted_on=setup.day(on))
     db.commit()
     flash(request, f"{a.name} → {b.name} saved")
     return _setup("competitor")

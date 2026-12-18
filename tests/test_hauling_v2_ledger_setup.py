@@ -219,17 +219,22 @@ def test_pricing_values_are_typed_the_short_way_and_bad_ones_change_nothing(clie
 
 def test_competitor_quotes_are_added_and_removed_and_used_at_once(client, center):  # noqa: F811
     db, _job = center
-    client.post("/hauling-v2/setup/competitor", data={**T, "frm": "a", "to": "c-n4od", "m3": "250k", "price": "57.7m",
-                                                      "on": "2026-12-06", "note": "asked in Discord"})
+    before = {q.id for q in setup.competitor_quotes(db)}
+    client.post("/hauling-v2/setup/competitor", data={**T, "frm": "a", "to": "c-n4od", "m3": "250k", "price": "57.700.000",
+                                                      "on": "2026-12-06"})       # the price as pasted from their Discord
     db.expire_all()
-    row = next(q for q in setup.competitor_quotes(db) if q.note == "asked in Discord")
+    row = next(q for q in setup.competitor_quotes(db) if q.id not in before)
     assert (row.from_system, row.to_system, row.m3, row.price, row.quoted_on.day) == ("A", "C-N4OD", 250_000, 57.7 * M, 6)
     assert pricing.competitor_price(pricing.route_between(db, "A", "C-N4OD"), competitors.saved_map(db), pricing.DEFAULTS) \
         == (57.7 * M, "quote")
-    assert "asked in Discord" in _pages(client)
-    client.post(f"/hauling-v2/setup/competitor/{row.id}/delete", data=T)
+    page = _pages(client)
+    form = page[page.index('action="/hauling-v2/setup/competitor"'):page.index("</form>", page.index('action="/hauling-v2/setup/competitor"'))]
+    assert form.count('list="hv-systems"') == 2 and 'name="note"' not in form          # systems autocomplete; no note
+    assert ">Note</th>" not in page
+    rid = row.id
+    client.post(f"/hauling-v2/setup/competitor/{rid}/delete", data=T)
     db.expire_all()
-    assert not [q for q in setup.competitor_quotes(db) if q.note == "asked in Discord"]
+    assert rid not in {q.id for q in setup.competitor_quotes(db)}
     bad = client.post("/hauling-v2/setup/competitor", data={**T, "frm": "A", "to": "Nowhere", "price": "1m"}, follow_redirects=False)
     assert bad.status_code == 303
 

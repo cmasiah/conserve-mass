@@ -24,7 +24,12 @@ from app.web.templating import csrf_token, templates
 log = logging.getLogger(__name__)
 settings = get_settings()
 STATIC = Path(__file__).parent / "web" / "static"
-ORDER_PATH = __import__("re").compile(r"^/order/[cbp][0-9]{1,19}$")   # the only place a sign-in returns to
+ORDER_PATH = __import__("re").compile(r"^/order/[cbp][0-9]{1,19}$")   # where a sign-in returns to: an order...
+SEEN_PATH = __import__("re").compile(r"^/\?[^/\\]*\bseen=1\b[^/\\]*$")          # ...or a quote the bot sent (See the route)
+
+
+def _return_to(nxt) -> str:
+    return nxt if isinstance(nxt, str) and len(nxt) <= 2000 and (ORDER_PATH.match(nxt) or SEEN_PATH.match(nxt)) else "/"
 QUOTE_LIMIT = 10            # quotes per customer per discord_quotes.LIMIT_WINDOW: a page of the site is one
 
 app = FastAPI(title="Conserve Mass Hauling", docs_url=None, redoc_url=None, openapi_url=None)
@@ -85,11 +90,13 @@ class _Out(Exception):
 
 @app.exception_handler(_Out)
 async def _to_login(request: Request, _exc: _Out):
-    """Not signed in: to the sign-in page, remembering an order link they opened so the
-    sign-in brings them straight back to it."""
+    """Not signed in: to the sign-in page, remembering an order link (or a quote's See the
+    route link) they opened, so the sign-in brings them straight back to it."""
     path = request.url.path
     if ORDER_PATH.match(path):
         request.session["next"] = path
+    elif path == "/" and request.url.query and SEEN_PATH.match("/?" + request.url.query):
+        request.session["next"] = "/?" + request.url.query
     return RedirectResponse("/login", status_code=303)
 
 
@@ -189,7 +196,7 @@ async def callback(request: Request, code: str = "", state: str = ""):
     nxt = request.session.get("next")
     request.session.clear()                    # a fresh session for the sign-in: nothing from before it carries over
     request.session["customer"] = {"id": cid, "name": name}
-    return RedirectResponse(nxt if isinstance(nxt, str) and ORDER_PATH.match(nxt) else "/", status_code=303)
+    return RedirectResponse(_return_to(nxt), status_code=303)
 
 
 @app.get("/preview")
@@ -267,7 +274,8 @@ def _home(request: Request, who: HaulWebCustomer, db: Session, order: dict | Non
         got["error"] = "Preview: quotes are off while you look as this customer."
     elif closed is None and asked:
         if discord_quotes.allow("quote", who.character_id, QUOTE_LIMIT):
-            got = portal.quote(db, who, form, avoid=avoid,
+            # seen=1: the bot's See the route link, a quote they already have; not counted again
+            got = portal.quote(db, who, form, avoid=avoid, record=request.query_params.get("seen") != "1",
                                may_janice=lambda: discord_quotes.allow("janice", who.character_id, discord_quotes.JANICE_LIMIT))
             db.commit()
         else:

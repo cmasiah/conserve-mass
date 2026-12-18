@@ -111,12 +111,11 @@
     <form class="hv-row" method="post" action="/hauling-v2/setup/competitor">
       <input type="hidden" name="csrf" value="{{ csrf }}">
       {#- From the Route study's "Add their quote": the route and load come filled in. -#}
-      <label class="ore-f"><span>From</span><input name="frm" autocomplete="off" required value="{{ request.query_params.get('frm', '') }}"></label>
-      <label class="ore-f"><span>To</span><input name="to" autocomplete="off" required value="{{ request.query_params.get('to', '') }}"></label>
+      <label class="ore-f"><span>From</span><input name="frm" list="hv-systems" autocomplete="off" required value="{{ request.query_params.get('frm', '') }}"></label>
+      <label class="ore-f"><span>To</span><input name="to" list="hv-systems" autocomplete="off" required value="{{ request.query_params.get('to', '') }}"></label>
       <label class="ore-f hv-f-s"><span>m³</span><input name="m3" placeholder="250k" autocomplete="off" value="{{ request.query_params.get('m3', '') }}"></label>
-      <label class="ore-f"><span>Price</span><input name="price" placeholder="57.7m" autocomplete="off" required></label>
+      <label class="ore-f"><span>Price</span><input name="price" placeholder="54.4m or 54.400.000" autocomplete="off" required></label>
       <label class="ore-f"><span>Quoted on</span><input name="on" placeholder="2026-12-06" autocomplete="off"></label>
-      <label class="ore-f ore-f-wide"><span>Note</span><input name="note" autocomplete="off"></label>
       <button type="submit" class="ore-preset small">Add</button>
     </form>
     {% if quotes %}
@@ -127,14 +126,14 @@
     </div>
     {% endif %}
     <table class="ore-t sortable" data-sort-key="hv2.competitor">
-      <thead><tr><th data-sort="text">From</th><th data-sort="text">To</th><th class="num" data-sort="num">m³</th><th class="num" data-sort="num">Price</th><th class="num" data-sort="num">ISK/m³</th><th class="num" data-sort="num">Model</th><th class="num" data-sort="num">Off</th><th data-sort="text">Quoted</th><th data-sort="text">Note</th><th></th></tr></thead>
+      <thead><tr><th data-sort="text">From</th><th data-sort="text">To</th><th class="num" data-sort="num">m³</th><th class="num" data-sort="num">Price</th><th class="num" data-sort="num">ISK/m³</th><th class="num" data-sort="num">Model</th><th class="num" data-sort="num">Off</th><th data-sort="text">Quoted</th><th></th></tr></thead>
       <tbody>{% for q in quotes %}{% set mc = mcheck.rows.get(q.id, {}) %}
         <tr><td>{{ q.from_system }}</td><td>{{ q.to_system }}</td><td class="num" data-v="{{ q.m3 or 0 }}">{{ '{:,.0f}'.format(q.m3) if q.m3 else '—' }}</td>
           <td class="num" data-v="{{ q.price }}">{{ '{:,.0f}'.format(q.price) }}</td>
           <td class="num" data-v="{{ q.price / q.m3 if q.m3 else 0 }}">{{ '{:,.0f}'.format(q.price / q.m3) if q.m3 else '—' }}</td>
           <td class="num" data-v="{{ mc.model or 0 }}">{{ '{:,.0f}'.format(mc.model) if mc.model else '—' }}</td>
           <td class="num {{ '' if mc.off is none else ('pos' if mc.off | abs <= 0.1 else 'warn') }}" data-v="{{ mc.off if mc.off is not none else -99 }}">{{ '{:+.0f}%'.format(mc.off * 100) if mc.off is not none else '—' }}</td>
-          <td class="num">{{ q.quoted_on.strftime('%Y-%m-%d') if q.quoted_on else '—' }}</td><td>{{ q.note or '' }}</td>
+          <td class="num">{{ q.quoted_on.strftime('%Y-%m-%d') if q.quoted_on else '—' }}</td>
           <td><form method="post" action="/hauling-v2/setup/competitor/{{ q.id }}/delete"><input type="hidden" name="csrf" value="{{ csrf }}"><button type="submit" class="hv-pill hv-pill-btn" aria-label="Remove quote">✕</button></form></td></tr>{% endfor %}</tbody>
     </table>
     {% endif %}

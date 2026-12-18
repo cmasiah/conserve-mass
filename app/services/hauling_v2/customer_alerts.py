@@ -1,7 +1,9 @@
 """Hauling v2: alerts the bot sends customers (not the owner) in a private Discord message.
 
-Today one alert: **your haul was delivered** — a courier to the corp finished, or a bulk job
-closed out. It goes to the Discord account logged in (/login) as the character who sent it,
+Two alerts: **your haul was delivered** (a courier to the corp finished, or a bulk job closed
+out; on by default) and **your haul was picked up** (we accepted their courier, or collected the
+first of a bulk job's contracts; off until they switch it on, with a link to follow it on the
+hauling site). It goes to the Discord account logged in (/login) as the character who sent it,
 else to accounts logged in as that character's alts (characters in the same customer group;
 never a whole corporation, so one Cherry member's haul never pings the rest of Cherry).
 
@@ -33,18 +35,21 @@ from app.models import Character, HaulCustomerDM, HaulDiscordUser, HaulGroupMemb
 log = logging.getLogger(__name__)
 
 REASON = "Delivery alerts switched on or off"
-ALERTS = {"delivery": ("📦 Delivery alerts", "A private message when we deliver your courier or bulk job.")}
+ALERTS = {"delivery": ("📦 Delivery alerts", "A private message when we deliver your courier or bulk job."),
+          "pickup": ("🚚 Pick-up alerts", "A private message when we pick it up, with a link to follow it. Off unless you ask.")}
+COLUMN = {"delivery": "delivery_alerts", "pickup": "pickup_alerts"}
 MAX_ATTEMPTS = 3
 _sent: deque[float] = deque()         # monotonic times of customer messages sent in the last hour
 
 
 # ------------------------------------------------------------------ who gets it
 
-def recipients(db: Session, character_id: int | None) -> list[int]:
-    """Discord accounts to tell about this character's haul: their own login, else their alts'."""
+def recipients(db: Session, character_id: int | None, kind: str = "delivery") -> list[int]:
+    """Discord accounts to tell about this character's haul (that have this alert on): their
+    own login, else their alts'."""
     if not character_id or db.get(Character, character_id) is not None:
         return []                                       # nobody, or one of your own characters
-    on = HaulDiscordUser.delivery_alerts.is_(True)
+    on = getattr(HaulDiscordUser, COLUMN[kind]).is_(True)
     own = list(db.scalars(select(HaulDiscordUser.discord_user_id)
                           .where(HaulDiscordUser.character_id == character_id, on)))
     if own:
@@ -70,11 +75,11 @@ def prune(db: Session, now=None) -> int:
 
 
 def queue_delivered(db: Session, ref: str, character_id: int | None, title: str, body: str,
-                    fields: list | None = None) -> int:
-    """Queue the delivered message for everyone who should get it. Returns how many were new."""
+                    fields: list | None = None, kind: str = "delivery") -> int:
+    """Queue the message for everyone who should get it (that has `kind` on). Returns how many were new."""
     import json
     n = 0
-    for uid in recipients(db, character_id):
+    for uid in recipients(db, character_id, kind):
         stmt = insert(HaulCustomerDM).values(ref=f"{ref}:{uid}"[:64], discord_user_id=uid, title=title[:256],
                                              body=body, fields=json.dumps(fields) if fields else None,
                                              status="pending", attempts=0, created_at=utcnow()
@@ -135,6 +140,41 @@ def courier_delivered(db: Session, c) -> int:
     return queue_delivered(db, f"courier:{c.contract_id}", c.issuer_id, title, head, fields)
 
 
+def _track(kind: str, ref_id: int) -> str:
+    s = get_settings()
+    return f"{s.link_root}/order/{kind}{ref_id}" if s.link_ready else ""
+
+
+def courier_picked_up(db: Session, c) -> int:
+    """We accepted a courier to the corp: tell whoever sent it, if they asked for these."""
+    from app.services.hauling_v2 import bot_texts
+    from app.utils import fmt_isk, fmt_m3
+    route = " → ".join(x for x in (getattr(c.start_location, "name", None), getattr(c.end_location, "name", None)) if x)
+    by = _completed_by(db, getattr(c, "acceptor_id", None))
+    values = {"customer": getattr(c, "from_name", "") or "", "route": route,
+              "volume": fmt_m3(c.volume_m3) if c.volume_m3 else "",
+              "reward": f"{fmt_isk(c.reward_isk)} ISK" if c.reward_isk else "",
+              "collateral": f"{fmt_isk(c.collateral_isk)} ISK" if c.collateral_isk else "",
+              "pilot": by.split(" (")[0], "track": _track("c", c.contract_id)}
+    title, head, fields = bot_texts.card(db, "dm_pickup", values, None)
+    return queue_delivered(db, f"pickup:courier:{c.contract_id}", c.issuer_id, title, head, fields, kind="pickup")
+
+
+def bulk_picked_up(db: Session, job, c) -> int:
+    """We collected the first of a bulk job's contracts: tell whoever asked for it, once per job."""
+    from app.services.hauling_v2 import bot_texts
+    from app.utils import fmt_m3
+    m3 = sum(x.volume_m3 or 0 for x in job.contracts)
+    places = {x.start_location_id for x in job.contracts if x.start_location_id}
+    dest = next((x.end_location.system_name for x in job.contracts if getattr(x, "end_location", None)), "") or ""
+    values = {"customer": getattr(job, "requester", "") or "", "job": job.code or f"#{job.id}",
+              "route": f"{len(places)} pickup{'s' if len(places) != 1 else ''}" + (f" → {dest}" if dest else ""),
+              "volume": fmt_m3(m3) if m3 else "", "contracts": str(len(job.contracts)) if job.contracts else "",
+              "pilot": _completed_by(db, getattr(c, "acceptor_id", None)).split(" (")[0], "track": _track("b", job.id)}
+    title, head, fields = bot_texts.card(db, "dm_pickup", values, None)
+    return queue_delivered(db, f"pickup:bulk:{job.id}", job.issuer_id, title, head, fields, kind="pickup")
+
+
 def bulk_delivered(db: Session, job) -> int:
     """A bulk job closed out (every item back with them): tell whoever asked for it."""
     from app.services.hauling_v2 import bot_texts, records
@@ -159,21 +199,23 @@ def bulk_delivered(db: Session, job) -> int:
 
 # ------------------------------------------------------------------ the switch
 
-def is_on(db: Session, discord_user_id: int) -> bool:
+def is_on(db: Session, discord_user_id: int, kind: str = "delivery") -> bool:
     u = db.get(HaulDiscordUser, discord_user_id)
-    return True if u is None else bool(u.delivery_alerts)
+    return (kind == "delivery") if u is None else bool(getattr(u, COLUMN[kind]))
 
 
-def set_on(db: Session, discord_user_id: int, on: bool, name: str | None = None) -> None:
+def set_on(db: Session, discord_user_id: int, on: bool, name: str | None = None, kind: str = "delivery") -> None:
     u = db.get(HaulDiscordUser, discord_user_id)
     if u is None:                                       # not logged in yet: remember the choice for later
         u = HaulDiscordUser(discord_user_id=discord_user_id, discord_name=(name or "")[:64] or None)
         db.add(u)
-    u.delivery_alerts = on
-    if not on:                                          # nothing already queued goes out either
+    setattr(u, COLUMN[kind], on)
+    if not on:                                          # nothing of this kind already queued goes out either
+        prefix = ("pickup:",) if kind == "pickup" else ("courier:", "bulk:")
         for dm in db.scalars(select(HaulCustomerDM).where(HaulCustomerDM.discord_user_id == discord_user_id,
                                                           HaulCustomerDM.status == "pending")):
-            dm.status, dm.error = "skipped", "alerts switched off"
+            if dm.ref.startswith(prefix):
+                dm.status, dm.error = "skipped", "alerts switched off"
 
 
 async def apply_role(bot, discord_user_id: int, on: bool) -> str:
@@ -190,9 +232,14 @@ async def apply_role(bot, discord_user_id: int, on: bool) -> str:
         return ""
 
 
-def state_text(on: bool) -> str:
-    return ("🔔 Delivery alerts are **on**: you'll get a private message when we deliver your haul."
-            if on else "🔕 Delivery alerts are **off**.")
+def state_text(on: bool, pickup: bool | None = None) -> str:
+    """What /alerts and the buttons answer: each alert and whether it's on."""
+    lines = ["🔔 Delivery alerts are **on**: a private message when we deliver your haul." if on
+             else "🔕 Delivery alerts are **off**."]
+    if pickup is not None:
+        lines.append("🚚 Pick-up alerts are **on**: a private message when we pick it up, with a link to follow it." if pickup
+                     else "🚚 Pick-up alerts are **off** (switch them on below if you want them).")
+    return "\n".join(lines)
 
 
 # ------------------------------------------------------------------ sending

@@ -238,7 +238,7 @@ def deductions(db: Session) -> dict[tuple[int, str], int]:
 def _as_of(db: Session) -> dict[int, object]:
     as_of: dict[int, object] = {}
     for tid, at in db.execute(select(CherryItem.type_id, CherryBox.pasted_at)
-                              .join(CherryBox, CherryBox.id == CherryItem.box_id)):
+                              .join(CherryBox, CherryBox.id == CherryItem.box_id).where(CherryBox.excluded.is_(False))):
         if at is not None and (tid not in as_of or at > as_of[tid]):
             as_of[tid] = at
     return as_of
@@ -308,7 +308,8 @@ def record_history(db: Session) -> int:
     db.execute(delete(CherryHistory).where(CherryHistory.at < now - timedelta(days=HISTORY_DAYS)))
     as_of = _as_of(db)
     pasted: dict[int, int] = {}
-    for tid, qty in db.execute(select(CherryItem.type_id, CherryItem.quantity).where(CherryItem.kind == "bpc")):
+    for tid, qty in db.execute(select(CherryItem.type_id, CherryItem.quantity).join(CherryBox, CherryBox.id == CherryItem.box_id)
+                               .where(CherryItem.kind == "bpc", CherryBox.excluded.is_(False))):
         pasted[tid] = pasted.get(tid, 0) + qty
     refresh_relevance(db, force=True)
     rows = list(db.scalars(select(CherryContract).where(CherryContract.relevant.is_(True), CherryContract.date_issued >= since(db),

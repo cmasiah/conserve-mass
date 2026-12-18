@@ -318,6 +318,14 @@ def box_named(db: Session, name: str, create: bool = True) -> CherryBox | None:
     return box
 
 
+def set_excluded(db: Session, box_id: int, excluded: bool) -> CherryBox | None:
+    """Leave a container out of the numbers (or count it again). It stays searchable."""
+    box = db.get(CherryBox, box_id)
+    if box is not None:
+        box.excluded = bool(excluded)
+    return box
+
+
 def remove_box(db: Session, box_id: int) -> None:
     box = db.get(CherryBox, box_id)
     if box:
@@ -344,7 +352,7 @@ def boxes(db: Session) -> list[dict]:
     for b in db.scalars(select(CherryBox).order_by(CherryBox.name)):
         out.append({"id": b.id, "name": b.name, "kinds": len(b.items), "units": sum(i.quantity for i in b.items),
                     "copies": sum(i.quantity for i in b.items if i.kind != "item" and i.kind != "bpo"),
-                    "at": b.pasted_at})
+                    "at": b.pasted_at, "excluded": bool(b.excluded)})
     del names
     return out
 
@@ -376,9 +384,24 @@ def _forget_on_write(session, *_args) -> None:
     session.info.pop(_MEMO, None)
 
 
-def _rows(db: Session):
-    return db.execute(select(CherryItem.type_id, CherryItem.quantity, CherryItem.kind, CherryBox.name)
-                      .join(CherryBox, CherryBox.id == CherryItem.box_id)).all()
+def _aside(db: Session) -> dict[int, list[tuple[str, int]]]:
+    """What excluded containers hold, by type: [(container, quantity)], biggest first. Shown on
+    the tiles as "not counted" so they can be found; never in a number."""
+    out: dict[int, dict[str, int]] = defaultdict(lambda: defaultdict(int))
+    for r in _rows(db, counted=False):
+        if r.excluded and r.kind != "bpo":
+            out[r.type_id][r.name] += r.quantity
+    return {t: sorted(b.items(), key=lambda kv: -kv[1]) for t, b in out.items()}
+
+
+def _rows(db: Session, counted: bool = True):
+    """Every item in the containers. `counted`: only containers that count toward the numbers
+    (an excluded container, say copies with poor ME/TE or few runs, is still found by search)."""
+    q = select(CherryItem.type_id, CherryItem.quantity, CherryItem.kind, CherryBox.name, CherryBox.excluded) \
+        .join(CherryBox, CherryBox.id == CherryItem.box_id)
+    if counted:
+        q = q.where(CherryBox.excluded.is_(False))
+    return db.execute(q).all()
 
 
 def find(db: Session, q: str) -> list[dict]:
@@ -386,13 +409,14 @@ def find(db: Session, q: str) -> list[dict]:
     words = [w for w in q.lower().split() if w]
     if not words:
         return []
-    rows = _rows(db)
+    rows = _rows(db, counted=False)                 # search sees every container, counted or not
     names = type_names(db, {r.type_id for r in rows})
     out = []
     for r in rows:
         name = names.get(r.type_id, f"Type {r.type_id}")
         if all(w in name.lower() for w in words):
-            out.append({"type_id": r.type_id, "name": name, "kind": r.kind, "qty": r.quantity, "box": r.name})
+            out.append({"type_id": r.type_id, "name": name, "kind": r.kind, "qty": r.quantity, "box": r.name,
+                        "excluded": bool(r.excluded)})
     for (tid, kind), n in _deductions(db).items():
         name = names.get(tid)
         if name and all(w in name.lower() for w in words) and n:
@@ -409,6 +433,7 @@ def _hull_groups(db: Session) -> list[dict]:
     """[{label, total, hulls: [{type_id, bp_id, name, count, originals, boxes, min, state}]}]
     for every capital hull we hold, or have ever held (so "out" still shows)."""
     rows = _rows(db)
+    aside = _aside(db)
     ded = _deductions(db)
     known = {int(x) for x in _get(db, KNOWN_KEY, [])}
     groups = _group_names(db)
@@ -461,7 +486,8 @@ def _hull_groups(db: Session) -> list[dict]:
             hulls = sorted(per[label].values(), key=lambda h: (h["count"] != 0, -h["count"], h["name"]))
             for h in hulls:
                 h["boxes"] = sorted(h["boxes"].items(), key=lambda kv: -kv[1])
-                seen = h["bp_id"] in known or h["count"] or h["originals"] or h["contracted"]
+                h["aside"] = aside.get(h["bp_id"], [])
+                seen = h["bp_id"] in known or h["count"] or h["originals"] or h["contracted"] or h["aside"]
                 h["band"] = band(h["count"], th)
                 h["state"] = ("never" if not seen else "out") if h["count"] == 0 else ("low" if h["band"] == 3 else "ok")
                 h["muted"] = f"hull:{label}" in mute["cats"] or h["type_id"] in mute["skip"]
@@ -526,8 +552,9 @@ def _parts(db: Session) -> list[dict]:
         where[r.type_id][r.name] += r.quantity
     th = thresholds(db)["parts"]
     mute = muted(db)
+    aside = _aside(db)
     item_cat, cat_map = _get(db, ITEM_CAT_KEY, {}), cats(db)
-    ids = (set(have) | set(_get(db, KNOWN_KEY, []))) - hulls
+    ids = (set(have) | set(_get(db, KNOWN_KEY, [])) | set(aside)) - hulls       # held only in excluded containers: a 0 tile
     names = type_names(db, ids)
     made = dict(db.execute(select(SdeProduct.blueprint_type_id, SdeProduct.type_id)
                            .where(SdeProduct.activity == "manufacturing", SdeProduct.blueprint_type_id.in_(ids))).all()) if ids else {}
@@ -545,7 +572,7 @@ def _parts(db: Session) -> list[dict]:
         bnd = 0 if quiet else band(qty, th)
         out.append({"type_id": t, "name": name, "category": cat, "have": qty, "contracted": gone, "muted": quiet,
                     "band": bnd, "low": bnd == 3, "bp": name.endswith("Blueprint"),
-                    "boxes": sorted(where[t].items(), key=lambda kv: -kv[1])})
+                    "boxes": sorted(where[t].items(), key=lambda kv: -kv[1]), "aside": aside.get(t, [])})
     order = [COMPONENTS, *cat_map, T2_PROD, STRUCTURES, OTHER]
     out.sort(key=lambda p: (order.index(p["category"]) if p["category"] in order else 50, p["have"] > 0, p["name"]))
     return out

@@ -24,7 +24,7 @@
         <textarea name="body" id="dc-body" class="dc-body-xs" spellcheck="true" rows="3" aria-label="Header">{{ cur.body }}</textarea>
         <div class="dc-rows">
           <span class="dc-chips-l">Fields</span>
-          <span class="dc-row-fixed">{{ 'Volume · Reward · Collateral' if key == 'dm_courier' else 'Volume · Contracts · Job' }}</span>
+          <span class="dc-row-fixed">{{ {'dm_courier': 'Volume · Reward · Collateral', 'dm_bulk': 'Volume · Contracts · Job'}.get(key, 'Volume · Reward · Collateral (bulk: Volume · Contracts · Job)') }}</span>
           <input type="hidden" name="rows_sent" value="1">
           {% for k, label in t.rows %}<label class="dc-row-opt"><input type="checkbox" name="rows" value="{{ k }}"{{ ' checked' if k in cur.rows }}>{{ label }}</label>{% endfor %}
         </div>

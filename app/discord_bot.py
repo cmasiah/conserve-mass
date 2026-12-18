@@ -241,7 +241,8 @@ class ConserveMassBot(discord.Client):
             if not ans.public:
                 await interaction.followup.send(ans.text, ephemeral=True)
                 return
-            track = {"view": v} if (v := track_view()) is not None else {}    # the button to the hauling site
+            url = route_url(kind, pickup, destination, volume, collateral, items)
+            track = {"view": v} if (v := track_view(url)) is not None else {}    # See the route, on the hauling site
             if CORP_ICON.exists():                         # top-right thumbnail, sent as an attachment
                 await interaction.followup.send(embed=quote_embed(ans, thumbnail=True), ephemeral=True,
                                                 file=discord.File(CORP_ICON, filename=CORP_ICON.name), **track)
@@ -265,14 +266,15 @@ class ConserveMassBot(discord.Client):
                 log.exception("/login failed")
                 await interaction.followup.send("Couldn't make a login button just now. The reason is in the app's log.", ephemeral=True)
 
-        @self.tree.command(name="alerts", description="Switch your delivery alerts on or off")
+        @self.tree.command(name="alerts", description="Switch your delivery and pick-up alerts on or off")
         @ctx
         @inst
         async def alerts_cmd(interaction: discord.Interaction) -> None:
             from app.services.hauling_v2 import customer_alerts
             with session_scope() as db:
                 on = customer_alerts.is_on(db, interaction.user.id)
-            await interaction.response.send_message(customer_alerts.state_text(on), view=AlertsView(), ephemeral=True)
+                pickup = customer_alerts.is_on(db, interaction.user.id, "pickup")
+            await interaction.response.send_message(customer_alerts.state_text(on, pickup), view=AlertsView(), ephemeral=True)
 
         @self.tree.command(name="ticket", description="Open a private support thread with Dispatch")
         @ctx
@@ -425,29 +427,42 @@ async def bot_posts(client=None) -> dict[str, str]:
     return out
 
 
-async def switch_alerts(interaction: discord.Interaction, on: bool) -> None:
-    """A customer's own on/off for delivery alerts, from the alerts channel or /alerts."""
+async def switch_alerts(interaction: discord.Interaction, on: bool, kind: str = "delivery") -> None:
+    """A customer's own on/off for an alert, from the alerts channel or /alerts. The alerts
+    role follows the delivery switch only."""
     from app.services.hauling_v2 import customer_alerts
     with session_scope() as db:
-        customer_alerts.set_on(db, interaction.user.id, on, name=str(interaction.user))
+        customer_alerts.set_on(db, interaction.user.id, on, name=str(interaction.user), kind=kind)
         db.commit()
-    await interaction.response.send_message(customer_alerts.state_text(on), ephemeral=True)
-    await customer_alerts.apply_role(interaction.client, interaction.user.id, on)
+        delivery = customer_alerts.is_on(db, interaction.user.id)
+        pickup = customer_alerts.is_on(db, interaction.user.id, "pickup")
+    await interaction.response.send_message(customer_alerts.state_text(delivery, pickup), ephemeral=True)
+    if kind == "delivery":
+        await customer_alerts.apply_role(interaction.client, interaction.user.id, on)
 
 
 class AlertsView(discord.ui.View):
-    """On and Off for delivery alerts. Persistent: no timeout, fixed ids, so the buttons in the
-    alerts channel keep working after a restart. Each answer is private to whoever pressed."""
+    """On and Off for each alert: delivery (first row, on by default) and pick-up (second row,
+    off until asked for). Persistent: no timeout, fixed ids, so the buttons in the alerts
+    channel keep working after a restart. Each answer is private to whoever pressed."""
     def __init__(self) -> None:
         super().__init__(timeout=None)
 
-    @discord.ui.button(label="Delivery alerts on", emoji="🔔", style=discord.ButtonStyle.success, custom_id="cm:alerts:delivery:on")
+    @discord.ui.button(label="Delivery alerts on", emoji="🔔", style=discord.ButtonStyle.success, custom_id="cm:alerts:delivery:on", row=0)
     async def on_(self, interaction: discord.Interaction, _button: discord.ui.Button) -> None:
         await switch_alerts(interaction, True)
 
-    @discord.ui.button(label="Off", emoji="🔕", style=discord.ButtonStyle.secondary, custom_id="cm:alerts:delivery:off")
+    @discord.ui.button(label="Off", emoji="🔕", style=discord.ButtonStyle.secondary, custom_id="cm:alerts:delivery:off", row=0)
     async def off_(self, interaction: discord.Interaction, _button: discord.ui.Button) -> None:
         await switch_alerts(interaction, False)
+
+    @discord.ui.button(label="Pick-up alerts on", emoji="🚚", style=discord.ButtonStyle.primary, custom_id="cm:alerts:pickup:on", row=1)
+    async def pickup_on(self, interaction: discord.Interaction, _button: discord.ui.Button) -> None:
+        await switch_alerts(interaction, True, "pickup")
+
+    @discord.ui.button(label="Off", emoji="🔕", style=discord.ButtonStyle.secondary, custom_id="cm:alerts:pickup:off", row=1)
+    async def pickup_off(self, interaction: discord.Interaction, _button: discord.ui.Button) -> None:
+        await switch_alerts(interaction, False, "pickup")
 
 
 class TicketCloseView(discord.ui.View):
@@ -523,15 +538,30 @@ def quote_embed(ans, thumbnail: bool = False) -> discord.Embed:
     return card
 
 
-def track_view() -> "discord.ui.View | None":
-    """A button under the quote card to the hauling site, where the customer follows their
-    contract once it is up. None when the site isn't set up (it signs in through /link)."""
+def route_url(kind: str, pickup: str, destination: str, volume: str, collateral: str | None, items: str = "") -> str | None:
+    """The hauling site, opened on this quote: the route on the map and the same price. It
+    asks them to sign in first, then brings them back to it. `seen=1`: not counted as a new
+    quote. None when the site isn't set up (it signs in through /link)."""
+    from urllib.parse import urlencode
+
     from app.config import get_settings
     s = get_settings()
     if not s.link_ready:
         return None
+    q = {"kind": "bulk" if kind == "bulk" else "courier", "to": destination}
+    if kind == "bulk":
+        q["pickups"] = f"{pickup} {volume or items}".strip() if pickup else ""     # "System 500k" or "System <Janice link>"
+    else:
+        q.update(frm=pickup, m3=volume, collateral=collateral or "")
+    return f"{s.link_root}/?{urlencode({k: v for k, v in q.items() if v})}&seen=1"
+
+
+def track_view(url: str | None) -> "discord.ui.View | None":
+    """The button under the quote card: See the route, on the hauling site."""
+    if not url:
+        return None
     view = discord.ui.View()
-    view.add_item(discord.ui.Button(style=discord.ButtonStyle.link, label="Track it on the site", url=f"{s.link_root}/"))
+    view.add_item(discord.ui.Button(style=discord.ButtonStyle.link, label="See the route", emoji="🗺️", url=url))
     return view
 
 
