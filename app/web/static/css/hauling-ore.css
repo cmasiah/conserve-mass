@@ -171,10 +171,6 @@
 .ore-hud .hv-svg .leg.is-focus { stroke: var(--bone); stroke-width: 3; opacity: 1; }
 .ore-hud .hv-svg .leg-n { fill: var(--bone); font-size: 15px; font-weight: 700; text-anchor: middle; paint-order: stroke; stroke: var(--canvas); stroke-width: 3; }
 .ore-hud .hv-svg .leg-n.is-done { opacity: .3; }
-.ore-hud .hv-svg .leg-n tspan.is-done { opacity: .35; }
-.ore-hud .hv-svg .leg-n.is-tour tspan:not(.is-now) { fill: var(--bone); }
-.ore-hud .hv-svg .leg-n tspan.is-now, .ore-hud .hv-svg .leg-n tspan.is-pick { fill: var(--amber); }
-.ore-hud .hv-svg.has-focus .leg-n.is-focus tspan:not(.is-pick) { fill: var(--bone); opacity: .45; }
 .ore-hud .hv-svg .ship { fill: var(--amber); stroke: var(--canvas); stroke-width: 1; }
 .ore-hud .hv-svg .bubble { fill: rgba(245, 158, 11, .05); stroke: var(--amber); stroke-width: 1; stroke-dasharray: 3 4; transform-box: fill-box; transform-origin: center; animation: hv-pulse 2.6s ease-in-out infinite; }
 .ore-hud .hv-svg .flash { fill: none; stroke: var(--bone); stroke-width: 1.5; opacity: 0; transform-box: fill-box; transform-origin: center; }
