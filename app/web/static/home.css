@@ -28,7 +28,7 @@
 
 /* The live banner: the hauling site's sign-in scene, zoomed in. The sky fills the banner (not the
    window); the freighter and its wormhole are drawn large, right of centre, the swirl running off
-   the top and bottom; the wormhole lights the dark around it. The name sits bottom right over the
+   the top and bottom; the wormhole lights the dark around it. The name sits top left over the
    moving stripe. The emblem's throat is at 67.4% across and 41.2% down of it (haul-login.js). */
 .ore-hud .hero-live { isolation: isolate; container-type: inline-size; background:
     radial-gradient(circle at 71% 35%, rgba(150, 172, 200, .20) 0, rgba(90, 112, 140, .10) 16%, rgba(40, 52, 70, .05) 30%, transparent 48%),
@@ -37,11 +37,11 @@
 .ore-hud .hero-live .hs-sky { position: absolute; inset: 0; width: 100%; height: 100%; opacity: .8; }
 .ore-hud .hero-live .hs-emblem { position: absolute; height: 150%; width: auto; aspect-ratio: 2 / 1; top: -27%; z-index: 1;
   left: calc(71cqw - min(62.71cqw, 606.2px)); }   /* throat at 71% across: banner height is min(31.03cqw, 300px), emblem 3× that wide */
-.ore-hud .hero-live .hero-brand { position: absolute; right: 2%; bottom: 2.9rem; z-index: 2; display: flex; flex-direction: column; align-items: flex-end; gap: .45rem; }
+.ore-hud .hero-live .hero-brand { position: absolute; left: 2%; top: 1.4rem; z-index: 2; display: flex; flex-direction: column; align-items: flex-start; gap: .45rem; }
 .ore-hud .hero-live .hs-word { font-size: clamp(1rem, 2.8cqw, 2.6rem); margin: 0; padding: 0; }   /* sized to the banner, not the window */
 .ore-hud .hero-live .hs-hazard { width: 100%; height: 5px; }
 .ore-hud .hero-live .hero-strip { z-index: 3; }
-.ore-hud .hero-live .hero-brand::before { content: ""; position: absolute; inset: -40% -10% -60% -18%; z-index: -1; pointer-events: none;
-  background: radial-gradient(ellipse at 60% 55%, rgba(2, 3, 6, .55) 0, rgba(2, 3, 6, .3) 45%, transparent 72%); }
+.ore-hud .hero-live .hero-brand::before { content: ""; position: absolute; inset: -60% -18% -40% -10%; z-index: -1; pointer-events: none;
+  background: radial-gradient(ellipse at 40% 50%, rgba(2, 3, 6, .55) 0, rgba(2, 3, 6, .3) 45%, transparent 72%); }
 /* A narrow banner: the ship sits higher and further right, so its bow stays clear of the welcome line */
 @container (max-width: 1000px) { .ore-hud .hero-live .hs-emblem { top: -42%; left: calc(78cqw - min(62.71cqw, 606.2px)); } }
