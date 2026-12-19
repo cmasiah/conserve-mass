@@ -110,8 +110,8 @@
       <div class="st-b">
         {% if st.kind == 'jump' %}
         {% if st.wait and st.wait >= 0.1 %}{% set ns = namespace(r=[]) %}
-        {% for name, w in (st.waits or {}).items() %}{% set ns.r = ns.r + [[name, 'blue ' ~ dur(w.cool) ~ ' · red ' ~ dur(w.red) ~ ' at the jump']] %}{% endfor %}
-        {% if st.hold_saves %}{% set ns.r = ns.r + [['Hold', 'red timers down to 10m: the jump counts as fresh'], ['Saves', dur(st.hold_saves) ~ ' on the whole run']] %}{% endif %}
+        {% for name, w in (st.waits or {}).items() %}{% set ns.r = ns.r + [[name, 'red ' ~ dur(w.cool) ~ ' · blue ' ~ dur(w.red) ~ ' at the jump']] %}{% endfor %}
+        {% if st.hold_saves %}{% set ns.r = ns.r + [['Hold', 'blue (fatigue) down to 10m: the jump counts as fresh'], ['Saves', dur(st.hold_saves) ~ ' on the whole run']] %}{% endif %}
         <span class="hv-wait" data-tip-head="Before this jump" data-tip-rows='{{ ns.r | tojson }}'>⏱ Wait <b class="num">{{ dur(st.wait) }}</b>, then jump{% if st.hold_saves %}<i class="hv-pill hv-pill-hold">HOLD · SAVES {{ dur(st.hold_saves) | upper }}</i>{% endif %}</span>
         {% endif %}
         <span class="st-l">{{ 'Loaded' if st.loaded else 'Empty' }} · {{ st.pilots | join(' + ') }}</span>

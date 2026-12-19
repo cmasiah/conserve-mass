@@ -15,7 +15,7 @@ Everything is costed leg by leg, per hull, at the real route flown (midpoints in
   every hull flies the same hops (one cyno per fleet jump), and the routes keep to as few
   cyno systems as they can: a midpoint that serves several pickups is used for all of them.
 - Midpoints prefer systems with a tether; a jump that must land elsewhere says so.
-- Fatigue: a jump made with the red timer at or under ten minutes counts as fresh, so the
+- Fatigue: a jump made with the blue (fatigue) timer at or under ten minutes counts as fresh, so the
   plan marks the jumps where a short hold finishes the run sooner.
 
 Nothing here writes. The result is plain data for the Flight Manifest and the quote engine.
@@ -171,7 +171,7 @@ class Stop:
 
 def fatigue_holds(jumps: list[float], fatigue: float = 0.0) -> dict:
     """The quickest way through a run of jumps (light years each), starting with `fatigue`
-    minutes on the red timer. Before any jump you may hold until the timer is down to ten
+    minutes on the blue (fatigue) timer. Before any jump you may hold until the timer is down to ten
     minutes; that jump then counts as fresh. Returns the hold before each jump, the minutes
     each hold saves, the finish time with and without holds, and the worst the timer gets.
     Time is counted from now to the last jump (the cooldown after it doesn't delay anything)."""
@@ -395,9 +395,9 @@ class Planner:
 
     def _fleet_replay(self, plan: Plan, held: set) -> tuple[float, dict]:
         """Fly the plan's jumps as a fleet: each jump goes when the last of its hulls is ready
-        (its blue timer out, plus a hold where (step index, pilot) is in `held`); every hull's
+        (its red reactivation timer out, plus a hold where (step index, pilot) is in `held`); every hull's
         timers run down while the fleet waits. (total minutes waited, {step index: what each
-        jump waits and the red timers after it})."""
+        jump waits and the blue fatigue timers after it})."""
         fat = {p.name: float(p.fatigue_min or 0.0) for p in self.pilots}
         cool: dict[str, float] = {}
         total, out = 0.0, {}
@@ -428,7 +428,7 @@ class Planner:
         first worked out hull by hull; one stays only if it makes the whole fleet finish at
         least MIN_HOLD_SAVING sooner, since every hull in the jump sits through it. Jumps are
         numbered on their own (Jump 1, 2, …), and each carries `wait` (minutes), `waits` per
-        hull and the red timer each hull has after it. `fleet_finish` is the sum of the waits."""
+        hull and the blue fatigue timer each hull has after it. `fleet_finish` is the sum of the waits."""
         held = {(i, name) for i, st in enumerate(plan.steps) if st["kind"] == "jump" for name in st.get("holds") or {}}
         total, _ = self._fleet_replay(plan, held)
         changed = True
