@@ -80,6 +80,9 @@
 .ore-hud .hv-tickbox { position: relative; display: block; width: 1.7rem; height: 1.7rem; cursor: pointer; }
 .ore-hud .hv-tickbox .hv-tick { position: absolute; inset: 0; width: 100%; height: 100%; margin: 0; opacity: 0; }
 .ore-hud .hv-tickbox .st-n { width: 1.7rem; height: 1.7rem; font-size: .8rem; font-family: "JetBrains Mono", ui-monospace, monospace; }
+.ore-hud .hv-tickbox .st-n-act { border-style: dashed; transform: scale(.6) rotate(45deg); }   /* load and deliver: done, not numbered */
+.ore-hud .hv-wait { display: flex; align-items: center; gap: .4rem; margin-bottom: .3rem; color: #5eead4; font-size: .82rem; letter-spacing: .02em; cursor: default; }
+.ore-hud .hv-wait b { color: #ccfbf1; }
 .ore-hud .hv-tick:checked + .st-n { background: var(--green); border-color: var(--green); color: var(--canvas); }
 .ore-hud .hv-tick:focus-visible + .st-n { outline: 1px solid var(--bone); }
 .ore-hud .hv-steps .st-l { font-size: .72rem; }
@@ -131,6 +134,9 @@
 .ore-hud .hv-seg { display: flex; }
 .ore-hud .hv-seg button { background: var(--canvas); color: var(--steel); border: 1px solid var(--line); margin-left: -1px; padding: .2rem .55rem; border-radius: 0; cursor: pointer; font-family: "Rajdhani", sans-serif; font-weight: 600; font-size: .76rem; letter-spacing: .1em; text-transform: uppercase; }
 .ore-hud .hv-seg button:first-child { margin-left: 0; }
+/* Copy beside a tab strip: the same size and line as the tabs, cyan so it reads as an action */
+.ore-hud .hv-row > button.hv-copy { align-self: flex-end; margin: 0 0 8px; padding: .2rem .65rem; font-size: .76rem; font-weight: 600; line-height: 1.5; border-color: #38bdf8; color: #38bdf8; }
+.ore-hud .hv-row > button.hv-copy:hover { background: #38bdf8; color: #0b0d11; }
 .ore-hud .hv-seg button[aria-pressed="true"] { color: var(--amber); border-color: var(--amber); position: relative; z-index: 1; background: rgba(245, 158, 11, .1); }
 .ore-hud .hv-map-box { position: relative; flex: 1; min-height: 0; overflow: hidden; background: var(--canvas); cursor: grab; touch-action: none; user-select: none; }
 .ore-hud .hv-map-box.is-drag { cursor: grabbing; }
@@ -165,6 +171,10 @@
 .ore-hud .hv-svg .leg.is-focus { stroke: var(--bone); stroke-width: 3; opacity: 1; }
 .ore-hud .hv-svg .leg-n { fill: var(--bone); font-size: 15px; font-weight: 700; text-anchor: middle; paint-order: stroke; stroke: var(--canvas); stroke-width: 3; }
 .ore-hud .hv-svg .leg-n.is-done { opacity: .3; }
+.ore-hud .hv-svg .leg-n tspan.is-done { opacity: .35; }
+.ore-hud .hv-svg .leg-n.is-tour tspan:not(.is-now) { fill: var(--bone); }
+.ore-hud .hv-svg .leg-n tspan.is-now, .ore-hud .hv-svg .leg-n tspan.is-pick { fill: var(--amber); }
+.ore-hud .hv-svg.has-focus .leg-n.is-focus tspan:not(.is-pick) { fill: var(--bone); opacity: .45; }
 .ore-hud .hv-svg .ship { fill: var(--amber); stroke: var(--canvas); stroke-width: 1; }
 .ore-hud .hv-svg .bubble { fill: rgba(245, 158, 11, .05); stroke: var(--amber); stroke-width: 1; stroke-dasharray: 3 4; transform-box: fill-box; transform-origin: center; animation: hv-pulse 2.6s ease-in-out infinite; }
 .ore-hud .hv-svg .flash { fill: none; stroke: var(--bone); stroke-width: 1.5; opacity: 0; transform-box: fill-box; transform-origin: center; }

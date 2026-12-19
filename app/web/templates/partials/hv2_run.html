@@ -10,8 +10,8 @@
       <span><i>Cynos</i><b class="num">{{ run.cyno_lights }}</b></span>
       {% if run.cyno_systems %}<span><i>Cyno systems</i><b class="num">{{ run.cyno_systems }}</b></span>{% endif %}
       {% if run.loads %}<span><i>Loads</i><b class="num">{{ run.loads }}</b></span>{% endif %}
-      {% set fin = run.fatigue.values() | map(attribute='finish') | list %}{% set plain = run.fatigue.values() | map(attribute='plain_finish') | list %}
-      {% if fin and fin | max > 0 %}<span data-tip="From the first jump to the last, waiting out each cooldown{{ (' and holding where marked: straight through it would take ' ~ hms(plain | max)) if plain | max > fin | max + 1 else '' }}. Docking, loading and travel between cynos are not counted."><i>Done in</i><b class="num">{{ hms(fin | max) }}</b></span>{% endif %}
+      {% set fin = run.done_in or 0 %}
+      {% if fin > 0 %}<span data-tip-head="Done in" data-tip-rows='{{ [["Counts", "every wait before a jump"], ["Not counted", "docking, loading, gates"]] | tojson }}'><i>Done in</i><b class="num">{{ dur(fin) }}</b></span>{% endif %}
       {% if run.saving >= 1000000 %}<span><i>Paired saves</i><b class="num pos">{{ run.saving | isk }}</b></span>{% endif %}
     </div>
     {% endif %}
@@ -106,16 +106,19 @@
   <ol class="ore-steps hv-steps">
     {% for st in run.steps %}
     <li class="hv-step hv-{{ st.kind }}{{ ' is-loaded' if st.kind == 'jump' and st.loaded }}" data-step="{{ st.n }}"{% if st.kind != 'jump' %} data-system="{{ st.system }}"{% endif %}>
-      <label class="hv-tickbox"><input type="checkbox" class="hv-tick" value="{{ st.n }}" aria-label="Step {{ st.n }} flown"><span class="st-n">{{ st.n }}</span></label>
+      <label class="hv-tickbox"><input type="checkbox" class="hv-tick" value="{{ st.n }}" aria-label="{{ ('Jump ' ~ st.jn) if st.kind == 'jump' else st.kind | capitalize }} done"><span class="st-n{{ ' st-n-act' if st.kind != 'jump' }}">{{ st.jn or st.n if st.kind == 'jump' else '' }}</span></label>
       <div class="st-b">
         {% if st.kind == 'jump' %}
+        {% if st.wait and st.wait >= 0.1 %}{% set ns = namespace(r=[], held=false) %}
+        {% for name, w in (st.waits or {}).items() %}{% set ns.r = ns.r + [[name, ('cooldown ' ~ dur(w.cool)) ~ ((' + hold ' ~ dur(w.hold)) if w.hold > 0 else '')]] %}{% if w.hold > 0 %}{% set ns.held = true %}{% endif %}{% endfor %}
+        <span class="hv-wait" data-tip-head="Before this jump" data-tip-rows='{{ ns.r | tojson }}'>⏱ Wait <b class="num">{{ dur(st.wait) }}</b>, then jump{% if ns.held %}<i class="hv-pill hv-pill-hold">HOLD</i>{% endif %}</span>
+        {% endif %}
         <span class="st-l">{{ 'Loaded' if st.loaded else 'Empty' }} · {{ st.pilots | join(' + ') }}</span>
-        <span class="st-v">{{ st.from }} → {{ st.to }}{% if st.gates_to %}<small> · gate to {{ st.gates_to }}</small>{% endif %}</span>
+        <span class="st-v">Jump {{ st.from }} → {{ st.to }}{% if st.gates_to %}<small> · gate to {{ st.gates_to }}</small>{% endif %}</span>
         <span class="st-m"><span>{{ '{:.2f}'.format(st.ly) }} LY · {{ '{:,}'.format(st.isotopes.values() | sum) }} iso · <b class="hv-burn">−{{ st.isk | isk }}</b></span><em>Σ {{ st.total_isk | isk }} · {{ '{:.1f}'.format(st.total_ly) }} LY</em></span>
         {% if st.rate %}<span class="st-rate"><b class="num">{{ '{:,.0f}'.format(st.rate) }}</b> isk/m³ <i>on {{ '{:,.0f}'.format(st.m3_on) }} m³</i><em>fuel {{ '{:,.0f}'.format(st.fuel_m3) }}/m³</em></span>{% endif %}
         <div class="hv-pills">
           {% for b in st.badges %}<i class="hv-pill{{ ' hv-pill-cap' if b in ('NO TETHER', 'ONLY ROUTE', 'KICK-OUT') }}{{ ' hv-pill-econ' if b == 'ECONOMIZERS' }}">{{ b }}</i>{% endfor %}
-          {% for name, h in (st.holds or {}).items() %}<i class="hv-pill hv-pill-hold">{{ name }} HOLD {{ hms(h.minutes) }} · SAVES {{ hms(h.saves) }}</i>{% endfor %}
           <form method="post" action="/hauling-v2/jam" class="hv-jam" data-confirm="Jam {{ st.to }}?"><input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="system_id" value="{{ st.to_id }}"><input type="hidden" name="back" value="{{ back }}">
             <button type="submit" class="hv-pill hv-pill-btn">Mark jammed</button></form>
         </div>

@@ -676,7 +676,7 @@ def test_goods_in_a_hauling_division_move_the_job_on_and_the_map_flies_the_whole
     shown = dict(d["facts"])["Delivered"]
     assert shown.endswith("loads") and shown.split(" of ")[0] != "0"                   # 8 of 20 Ravens there
     m = d["map"]
-    assert m["jumps"] and m["jumps"][0]["loaded"] and m["jumps"][-1]["loaded"]       # first pickup to last drop-off
+    assert m["jumps"] and m["jumps"][0]["loaded"] and not m["jumps"][-1]["loaded"]   # first pickup, then home
     assert len(m["jumps"]) > 1 and all(j["pilots"] == [] for j in m["jumps"]) and m["pilots"] == []
     db.query(Asset).filter(Asset.item_id == 880001).update({"quantity": 20})
     db.commit()

@@ -109,7 +109,7 @@
     <h2>Items<span class="ore-tag">{{ ledger | length }} types</span></h2>
     <div class="hv-row"><div class="hv-seg hv-tabs" data-tabs role="group" aria-label="Items view">
       <button type="button" data-tab="ledger" aria-pressed="true">Ledger</button><button type="button" data-tab="hulls" aria-pressed="false">Hull loads{{ (' · ' ~ hulls.holds | length) if hulls.holds }}</button></div>
-      <button type="button" class="ore-chip" data-copy="{{ items_text }}">Copy items</button></div>
+      <button type="button" class="ore-chip hv-copy" data-copy="{{ items_text }}">Copy items</button></div>
     <div data-panel="hulls" hidden>{% with H = hulls %}{% include "partials/hv2_hulls.html" %}{% endwith %}</div>
     <div data-panel="ledger">
     {% if ledger %}

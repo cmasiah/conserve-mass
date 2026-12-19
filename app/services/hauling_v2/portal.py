@@ -507,9 +507,9 @@ def _bulk_order(db: Session, j, ref: str) -> dict:
 
 def order_map(db: Session, o: dict) -> dict | None:
     """The order's route on the map. A bulk job (or a combined pair) shows how it is flown:
-    every loaded jump and the jumps back between loads, numbered, which the map's ship flies in
-    turn, over and over, at the detail set on Setup. Nothing before the first pickup or after
-    the last drop-off (so where the hulls wait is never shown), and never a pilot. A courier,
+    every loaded jump, the jumps back between loads and the flight home after the last
+    drop-off, numbered, which the map's ship flies in turn, over and over, at the detail set on
+    Setup. Nothing before the first pickup, and never a pilot. A courier,
     or a job that can't be planned, is one straight line."""
     s = pricing.load_settings(db)
     if o.get("jobs"):
@@ -521,7 +521,7 @@ def order_map(db: Session, o: dict) -> dict | None:
         jumps = [st for st in (run or {}).get("steps", []) if st["kind"] == "jump"]
         loaded = [i for i, st in enumerate(jumps) if st["loaded"]]
         if loaded:
-            jumps = jumps[loaded[0]:loaded[-1] + 1]          # from the first pickup to the last drop-off
+            jumps = jumps[loaded[0]:]                        # from the first pickup to home
             detail = map_detail(db)
             return map_for(db, jumps, s, MAP_LOADED if detail == MAP_LINE else detail)
     if not o.get("legs"):

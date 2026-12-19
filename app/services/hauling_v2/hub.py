@@ -10,6 +10,7 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app.models import (
+    BulkJob,
     Character,
     Contract,
     Customer,
@@ -19,9 +20,11 @@ from app.models import (
 )
 from app.services.hauling_v2 import customers, records, setup
 from app.db import utcnow
+from app.services.customers import FINISHED
 
 TIER_LABEL = {"cherry": "CDSY", "initiative": "Initiative", "outside": "Outside"}
 INBOX_DAYS = 60          # contract senders without a customer: those seen this recently
+BULK_HAULED = ("delivered", "closed")   # a bulk job's cargo is there: its volume and pay count
 INBOX_CAP = 40           # per kind; the rest are counted
 
 
@@ -130,8 +133,9 @@ def overview(db: Session) -> dict:
         if g is not None:
             s = stats[g.id]
             s["hauls"] += 1
-            s["m3"] += c.volume_m3 or 0.0
-            s["paid"] += c.reward_isk or 0.0
+            if c.status in FINISHED:                     # volume and pay count once it's hauled
+                s["m3"] += c.volume_m3 or 0.0
+                s["paid"] += c.reward_isk or 0.0
             s["open"] += c.status in ("outstanding", "in_progress")
             if at and (s["last"] is None or at > s["last"]):
                 s["last"] = at
@@ -140,6 +144,19 @@ def overview(db: Session) -> dict:
                                                    "hauls": 0, "last": at})
             row["hauls"] += 1
             row["last"] = max(row["last"], at)
+    for j in db.scalars(select(BulkJob)):              # bulk jobs: one haul each, by whoever sent it
+        g = _owner(chars, corps, j.issuer_id, next((x.issuer_corp_id for x in j.contracts if x.issuer_corp_id), None))
+        if g is None:
+            continue
+        s, at = stats[g.id], j.last_issued_at
+        s["hauls"] += 1
+        if j.status == "delivered" or (j.status == "closed" and (j.returns or any(x.status in FINISHED for x in j.contracts))):
+            s["m3"] += j.m3 or 0.0
+            s["paid"] += j.earned_isk or 0.0
+        else:
+            s["open"] += j.status in ("new", "accepted", "hauling")
+        if at and (s["last"] is None or at > s["last"]):
+            s["last"] = at
     site, discord_in, discord_out = [], [], []
     for w in db.scalars(select(HaulWebCustomer).order_by(HaulWebCustomer.last_seen.desc())):
         g = _owner(chars, corps, w.character_id, w.corporation_id)
@@ -196,8 +213,10 @@ def detail(db: Session, group: HaulCustomerGroup) -> dict:
     for j in jobs:
         st = stage_of(j["kind"], j["status"])
         j["label"], j["done"], j["gone"] = st["label"], st["done"], st.get("cancelled", False)
-    done = [j for j in jobs if j["done"]]
-    figures = {"hauls": len(jobs), "done": len(done), "open": sum(not j["done"] and not j["gone"] for j in jobs),
+    for j in jobs:                                       # a bulk job counts as hauled once delivered
+        j["hauled"] = j["done"] or (j["kind"] == "bulk" and j["status"] in BULK_HAULED)
+    done = [j for j in jobs if j["hauled"]]
+    figures = {"hauls": len(jobs), "done": len(done), "open": sum(not j["hauled"] and not j["gone"] for j in jobs),
                "m3": sum(j["m3"] or 0 for j in done), "paid": sum(j["paid"] or 0 for j in done),
                "profit": sum(j["profit"] or 0 for j in done if j["profit"] is not None),
                "first": min((j["at"] for j in jobs if j["at"]), default=None), "last": jobs[0]["at"] if jobs else None}

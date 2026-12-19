@@ -103,6 +103,7 @@ class Plan:
     fatigue: dict = field(default_factory=dict)         # {pilot name: fatigue_holds(...)}
     loads: int = 0
     separate_isk: float | None = None         # couriers: fuel if each were flown alone from home
+    fleet_finish: float = 0.0                 # minutes of waiting before jumps, the fleet as one
     price_estimated: bool = False             # an isotope had no Jita price: 600 ISK assumed
     notes: list[str] = field(default_factory=list)
     pair: dict | None = None                  # a two-way shuttle: each direction's refs and fuel alone
@@ -388,8 +389,44 @@ class Planner:
             for i, hold, saves in zip(idx, out["holds"], out["saves"]):
                 if hold > 0:
                     plan.steps[i].setdefault("holds", {})[name] = {"minutes": hold, "saves": saves}
+        self._fleet_waits(plan)
         plan.price_estimated = self.price_estimated
         return plan
+
+    def _fleet_waits(self, plan: Plan) -> None:
+        """The wait before each jump, for the fleet as a whole: hulls jump together, so the
+        jump goes when the last of them is ready (its blue timer out, plus its hold where one
+        is marked). Every hull's timers run down while the fleet waits. Jumps are numbered on
+        their own (Jump 1, 2, …), and each carries `wait` (minutes), `waits` per hull and the
+        red timer each hull has after it. The plan's `fleet_finish` is the sum of the waits."""
+        fat = {p.name: float(p.fatigue_min or 0.0) for p in self.pilots}
+        cool: dict[str, float] = {}
+        total, jn = 0.0, 0
+        for st in plan.steps:
+            if st["kind"] != "jump":
+                continue
+            jn += 1
+            st["jn"] = jn
+            holds = st.get("holds") or {}
+            need = {}
+            for name in st["pilots"]:
+                c = cool.get(name, 0.0)
+                h = max(0.0, fat.get(name, 0.0) - c - 10.0) if name in holds else 0.0
+                need[name] = (c, h)
+            wait = max((c + h for c, h in need.values()), default=0.0)
+            for name in set(fat) | set(cool):
+                fat[name] = max(0.0, fat.get(name, 0.0) - wait)
+                cool[name] = max(0.0, cool.get(name, 0.0) - wait)
+            after = {}
+            for name in st["pilots"]:
+                c, a = jump_fatigue(fat.get(name, 0.0), st["ly"])
+                cool[name], fat[name] = c, a
+                after[name] = round(a, 1)
+            st["wait"] = round(wait, 1)
+            st["waits"] = {n: {"cool": round(c, 1), "hold": round(h, 1)} for n, (c, h) in need.items()}
+            st["red_after"] = after
+            total += wait
+        plan.fleet_finish = round(total, 1)
 
     # -- couriers
 

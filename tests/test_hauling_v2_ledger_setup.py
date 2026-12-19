@@ -674,3 +674,21 @@ def test_an_alt_corps_contract_dms_the_main_and_the_hub_shows_who_has_which_dms(
     db.expire_all()
     assert customer_alerts.recipients(db, 9077, "pickup", 5077) == [4242]
     assert client.post("/hauling-v2/setup/discord/alerts", data={**T, "discord_user_id": 4242, "kind": "x"}).status_code == 400
+
+
+def test_a_delivered_bulk_job_counts_its_volume_and_pay_in_the_hub(client, center):  # noqa: F811
+    db, job = center
+    from app.services.hauling_v2 import hub
+    group = setup.member_group(db, "character", 9006) or customers.group_of(db, "character", 9006, 5006)
+    if group is None:
+        client.post("/hauling-v2/hub/assign", data={**T, "kind": "character", "entity_id": 9006, "name": "Bulk Bob", "gid": 0})
+        db.expire_all()
+        group = setup.member_group(db, "character", 9006)
+    row = lambda: next(r for r in hub.overview(db)["rows"] if r["g"].id == group.id)   # noqa: E731
+    assert row()["hauls"] >= 1 and row()["m3"] == 0                     # not there yet: counted, no volume
+    job.status, job.agreed_reward_isk = "delivered", 90e6
+    pay = job.earned_isk
+    db.commit()
+    assert row()["m3"] == job.m3 > 0 and row()["paid"] == pay > 0
+    f = hub.detail(db, group)["figures"]
+    assert f["m3"] == job.m3 and f["paid"] == pay and f["done"] >= 1
