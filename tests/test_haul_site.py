@@ -735,3 +735,22 @@ def test_the_list_and_the_opened_order_show_the_same_stage(site, monkeypatch):
     db.commit()
     db.expire_all()
     assert row()["stage"] == c.get(f"/order/b{job.id}.json").json()["label"] == "Completed" and row()["done"]
+
+
+def test_an_isk_value_typed_as_m3_gets_a_message_not_a_server_error(site, monkeypatch):
+    """A customer pasted 17,222,135,864 (an ISK value) into the m³ box: that was ~50,000 loads
+    and the page fell over. Now it says what's wrong."""
+    c, db = site
+    _sign_in(c, monkeypatch)
+    r = c.get("/", params={"kind": "bulk", "to": "C-N4OD", "ps": ["A"], "pv": ["17222135864.17"], "to_other": ""})
+    assert r.status_code == 200 and "more than a quote covers" in r.text
+    r = c.get("/", params={"kind": "courier", "frm": "A", "to": "C-N4OD", "m3": "17222135864", "collateral": "1b"})
+    assert r.status_code == 200 and "more than a quote covers" in r.text
+    assert "more than a quote covers" not in c.get("/", params={"kind": "bulk", "to": "C-N4OD", "ps": ["A"], "pv": ["1.2m"]}).text
+
+
+def test_a_very_long_run_of_jumps_never_runs_out_of_stack():
+    from app.services.hauling_v2 import planner as pl
+    for n in (600, pl.MAX_HOLD_JUMPS, 5000):
+        out = pl.fatigue_holds([5.66] * n)
+        assert len(out["holds"]) == n and out["finish"] > 0

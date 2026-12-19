@@ -48,6 +48,7 @@ BADGE_LEAVE_ECON = "ECONOMIZERS STAY HOME"   # two-way shuttle: fly fully expand
 BADGE_REFIT_ECON = "REFIT ECONOMIZERS"
 
 MAX_EXACT_ORDER = 7                       # couriers ordered by trying every order up to this many
+MAX_HOLD_JUMPS = 400          # longer runs (only an absurd quote) skip working out holds
 MIN_HOLD_SAVING = 1.0                     # minutes a hold must save before it is suggested
 LOADS_PER_HULL = 4                        # a bulk job brings one more hull for every this many loads
 
@@ -176,35 +177,53 @@ def fatigue_holds(jumps: list[float], fatigue: float = 0.0) -> dict:
     each hold saves, the finish time with and without holds, and the worst the timer gets.
     Time is counted from now to the last jump (the cooldown after it doesn't delay anything)."""
     n = len(jumps)
-    memo: dict = {}
-
-    def best(i: int, f: float) -> tuple[float, tuple]:
-        """(minutes from being ready for jump i to making the last jump, holds from i on)."""
-        if i >= n:
-            return 0.0, ()
-        key = (i, round(f, 3))
-        if key in memo:
-            return memo[key]
-
-        def go(start: float) -> tuple[float, tuple]:
-            cooldown, after = jump_fatigue(start, jumps[i])
-            if i == n - 1:
-                return 0.0, ()
-            rest, holds = best(i + 1, max(0.0, after - cooldown))
-            return cooldown + rest, holds
-        now_t, now_h = go(f)
-        choice = (now_t, (0.0,) + now_h, 0.0)
-        if f > 10.0 + 1e-9:
-            hold = f - 10.0
-            held_t, held_h = go(10.0)
-            if hold + held_t < now_t - MIN_HOLD_SAVING:      # not worth a callout for seconds
-                choice = (hold + held_t, (hold,) + held_h, now_t - (hold + held_t))
-        memo[key] = (choice[0], choice[1])
-        saves[key] = choice[2]
-        return memo[key]
-
     saves: dict = {}
-    finish, holds = best(0, fatigue)
+
+    def nxt(start: float, i: int) -> float:          # the blue timer when ready for jump i + 1
+        cooldown, after = jump_fatigue(start, jumps[i])
+        return max(0.0, after - cooldown)
+
+    # Every blue timer the run can reach before each jump: the plain chain, plus one fresh
+    # chain from each place a hold could start (a hold always leaves 10 minutes, so at most
+    # i + 1 of them before jump i). Worked out front to back, then best times back to front,
+    # in loops: a run of any length (a huge quote) never runs out of stack.
+    if n > MAX_HOLD_JUMPS:                           # so long a run: no holds worked out
+        states: list[dict] = []
+    else:
+        states = [{} for _ in range(n)]
+        if n:
+            states[0][round(fatigue, 3)] = fatigue
+        for i in range(n - 1):
+            for f in list(states[i].values()):
+                g = nxt(f, i)
+                states[i + 1].setdefault(round(g, 3), g)
+                if f > 10.0 + 1e-9:
+                    g = nxt(10.0, i)
+                    states[i + 1].setdefault(round(g, 3), g)
+    best: list[dict] = [{} for _ in states]           # (i, key) -> (minutes to the last jump, hold)
+    for i in range(len(states) - 1, -1, -1):
+        for key, f in states[i].items():
+            def go(start: float) -> float:
+                if i == n - 1:
+                    return 0.0
+                cooldown, _after = jump_fatigue(start, jumps[i])
+                return cooldown + best[i + 1][round(nxt(start, i), 3)][0]
+            now_t = go(f)
+            choice = (now_t, 0.0, 0.0)
+            if f > 10.0 + 1e-9:
+                hold = f - 10.0
+                held_t = go(10.0)
+                if hold + held_t < now_t - MIN_HOLD_SAVING:      # not worth a callout for seconds
+                    choice = (hold + held_t, hold, now_t - (hold + held_t))
+            best[i][key] = (choice[0], choice[1])
+            saves[(i, key)] = choice[2]
+    holds_l, f = [], fatigue
+    for i in range(len(states)):
+        hold = best[i][round(f, 3)][1]
+        holds_l.append(hold)
+        f = nxt(10.0 if hold else f, i)
+    holds = tuple(holds_l) if states else (0.0,) * n
+    finish = best[0][round(fatigue, 3)][0] if states and n else None
     # replay: the plain run, and the chosen one for its peak and each hold's saving
     plain, f, peak_plain = 0.0, fatigue, fatigue
     for i, dist in enumerate(jumps):
@@ -220,6 +239,8 @@ def fatigue_holds(jumps: list[float], fatigue: float = 0.0) -> dict:
         cooldown, after = jump_fatigue(f, dist)
         peak = max(peak, after)
         f = max(0.0, after - cooldown)
+    if finish is None:
+        finish = plain
     return {"holds": [round(h, 1) for h in holds], "saves": saved, "finish": round(finish, 1),
             "plain_finish": round(plain, 1), "peak": round(peak, 1), "plain_peak": round(peak_plain, 1),
             "end": round(f, 1)}
