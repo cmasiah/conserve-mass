@@ -36,19 +36,20 @@ Cyno = a cyno generator in a high slot; ozone = Liquid Ozone aboard">{{ total }}
 </div>
 
 <table class="sortable ships-table" data-sort-key="ships">
-  <thead><tr><th data-sort="text">Ship</th><th data-sort="text">Name</th>
+  <thead><tr><th data-sort="text">Ship</th><th data-sort="text">Category</th><th data-sort="text">Name</th>
     <th data-sort="text">Where</th><th data-sort="text">Owner</th></tr></thead>
   {% for r in ships %}
   <tbody class="grp">
     <tr class="grp-row multi">
-      <td data-v="{{ r.type }}"><div class="ship-cell"><span>{{ type_icon(r.type_id) }} <a href="/industry/assets?site={{ r.site_id }}&container={{ r.item_id }}&ships=show" class="fit-open" data-fit="{{ r.item_id }}" data-tip="Open the fit like the in-game window"><strong>{{ r.type }}</strong></a>{% if r.group %} <span class="small muted">{{ r.group }}</span>{% endif %}</span>
+      <td data-v="{{ r.type }}"><div class="ship-cell"><span>{{ type_icon(r.type_id) }} <a href="/industry/assets?site={{ r.site_id }}&container={{ r.item_id }}&ships=show" class="fit-open" data-fit="{{ r.item_id }}" data-tip="Open the fit like the in-game window"><strong>{{ r.type }}</strong></a></span>
         <span class="ship-badges">{% if r.cyno %}<span class="pill small cyno-pill cy-{{ r.cyno }}" data-tip="{{ cyno_tip[r.cyno] }}">Cyno</span>{% endif %}
-        {% if r.cyno or r.ozone %}{% if r.ozone %}<span class="oz-badge" data-tip="{{ '{:,}'.format(r.ozone) }} ozone aboard">💧 Ozone</span>{% else %}<span class="oz-badge dry" data-tip="No ozone aboard">💧 Ozone</span>{% endif %}{% endif %}</span></div></td>
+        {% if r.cyno or r.ozone %}{% if r.ozone %}<span class="oz-badge" data-tip="{{ '{:,}'.format(r.ozone) }} ozone aboard" aria-label="{{ '{:,}'.format(r.ozone) }} ozone aboard">💧</span>{% else %}<span class="oz-badge dry" data-tip="No ozone aboard" aria-label="No ozone aboard">💧</span>{% endif %}{% endif %}</span></div></td>
+      <td class="small ship-cat" data-v="{{ r.group }}">{{ r.group or '—' }}</td>
       <td data-v="{{ r.name }}">{{ r.name or '—' }}</td>
       <td data-v="{{ r.system }} {{ r.place }}"><strong>{{ r.system or '—' }}</strong> <span class="small muted">{{ r.place }}{% if r.inside %} › {{ r.inside }}{% endif %}</span></td>
       <td class="small" data-v="{{ r.owner }}">{{ r.owner }}</td>
     </tr>
-    <tr class="grp-item"><td colspan="4">
+    <tr class="grp-item"><td colspan="5">
       <div class="fit-cols">
         <div><div class="fit-h">Fitted</div>
           {% for g, items in r.fitted %}<div class="fit-grp"><span class="muted small">{{ g }}</span>{% for t, n, qty in items %}<div class="fit-line">{{ type_icon(t) }} {{ n }}{% if qty > 1 %} <span class="muted">×{{ qty }}</span>{% endif %}</div>{% endfor %}</div>
@@ -59,7 +60,7 @@ Cyno = a cyno generator in a high slot; ozone = Liquid Ozone aboard">{{ total }}
       </div></td></tr>
   </tbody>
   {% else %}
-  <tbody><tr><td colspan="4" class="muted">{{ 'No ships match.' if total else 'No assembled ships synced yet.' }}</td></tr></tbody>
+  <tbody><tr><td colspan="5" class="muted">{{ 'No ships match.' if total else 'No assembled ships synced yet.' }}</td></tr></tbody>
   {% endfor %}
 </table>
 <dialog id="fit-dlg" class="fit-dlg"></dialog>
