@@ -260,6 +260,28 @@ def test_materials_page_and_saving_targets_with_k_m_suffixes(client, db):
     html = client.get("/industry/materials").text
     assert "buy 4,000,000" in html
     assert client.get("/industry/materials/export.txt?list=shopping").text == "Tritanium 4000000"
+    # Janice link: the same buy list, sent to Janice as a saved appraisal at Jita buy
+    assert 'class="small mat-janice-b"' in html and "Janice link</button>" in html
+    import httpx
+    from app.services import prices
+    from app.services.hauling_v2 import janice
+    sent = {}
+
+    def post(url, params=None, content=b"", headers=None, **kw):
+        sent.update(url=url, params=params, body=content.decode(), key=headers.get("X-ApiKey"))
+        return httpx.Response(200, json={"code": "AbC123x"}, request=httpx.Request("POST", url))
+    mp = __import__("pytest").MonkeyPatch()
+    mp.setattr(janice.httpx, "post", post)
+    prices.set_janice_key(db, "k-123"); db.commit()
+    r = client.post("/industry/materials/janice", data={"csrf": "t", "scope": "watched"}).json()
+    assert r == {"ok": True, "url": "https://janice.e-351.com/a/AbC123x", "msg": "Janice link ready, priced at Jita buy."}
+    assert sent["body"] == "Tritanium 4000000" and sent["key"] == "k-123" and sent["url"].endswith("/api/rest/v2/appraisal")
+    assert sent["params"]["market"] == 2 and sent["params"]["pricing"] == "buy" and sent["params"]["persist"] == "true"
+    mp.setattr(janice.httpx, "post", lambda url, **kw: httpx.Response(403, request=httpx.Request("POST", url)))
+    assert client.post("/industry/materials/janice", data={"csrf": "t", "scope": "watched"}).json() == \
+        {"ok": False, "msg": "No link: Janice refused the key."}
+    mp.undo()
+    assert client.post("/industry/materials/janice", data={"csrf": "x", "scope": "watched"}).status_code in (400, 403)
 
 
 def test_blueprint_quantity_codes_become_one_each_and_copies_are_listed_apart(client, db):

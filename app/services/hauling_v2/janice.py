@@ -84,3 +84,40 @@ def tally(code: str, key: str = "") -> dict:
         return read(r.json())
     except ValueError:
         raise JaniceError("Janice's answer wasn't readable") from None
+
+
+JITA = 2                      # Janice's market id for Jita 4-4
+
+
+def create(text: str, key: str = "", pricing: str = "buy") -> str:
+    """A saved Janice appraisal of `Name Quantity` lines at Jita, priced at `pricing` (buy, split,
+    sell), as its link. `key` as for tally()."""
+    key = (key or get_settings().janice_api_key or "").strip()
+    if not key:
+        raise JaniceError("no Janice key is set up (Discord > Bot settings > Janice)")
+    if not text.strip():
+        raise JaniceError("there's nothing to appraise")
+    from app.services import janice_usage
+    params = {"market": JITA, "designation": "appraisal", "pricing": pricing, "pricingVariant": "immediate",
+              "persist": "true", "compactize": "true", "pricePercentage": 1}
+    try:
+        r = httpx.post(f"{BASE}/api/rest/v2/appraisal", params=params, content=text.encode(),
+                       headers={"X-ApiKey": key, "accept": "application/json", "Content-Type": "text/plain"},
+                       timeout=20, follow_redirects=True)
+    except httpx.HTTPError:
+        janice_usage.note(None, kind="appraisals")
+        raise JaniceError("Janice didn't answer") from None
+    janice_usage.note(r.status_code, getattr(r, "headers", None), kind="appraisals")
+    if r.status_code == 429:
+        raise JaniceError("Janice says the key's limit is used up for now")
+    if r.status_code in (401, 403):
+        raise JaniceError("Janice refused the key")
+    if r.status_code >= 400:
+        raise JaniceError(f"Janice answered {r.status_code}")
+    try:
+        code = (r.json() or {}).get("code")
+    except ValueError:
+        code = None
+    if not code:
+        raise JaniceError("Janice didn't send back an appraisal code")
+    return f"{BASE}/a/{code}"

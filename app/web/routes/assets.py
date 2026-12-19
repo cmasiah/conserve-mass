@@ -973,8 +973,29 @@ def restock_action(request: Request, csrf: str = Form(""), action: str = Form(""
     return RedirectResponse("/industry/materials#restock", status_code=303)
 
 
-@router.get("/materials/export.txt", response_class=PlainTextResponse)
-def materials_export(list: str = "all", scope: str = "watched", db: Session = Depends(get_db)):
+@router.post("/materials/janice")
+def materials_janice(request: Request, csrf: str = Form(""), scope: str = Form("watched"),
+                     db: Session = Depends(get_db)):
+    """The buy list (what Copy buy list copies) as a saved Janice appraisal at Jita buy, as a link."""
+    from app.services import janice_usage, prices
+    from app.services.hauling_v2 import janice
+    require_csrf(request, csrf)
+    text, key = _export_text(db, "shopping", scope), prices.janice_key(db)
+    db.close()                                          # Janice can take a while: hold nothing open meanwhile
+    try:
+        url = janice.create(text, key, pricing="buy")
+    except janice.JaniceError as e:
+        return JSONResponse({"ok": False, "msg": f"No link: {e}."})
+    finally:
+        try:
+            janice_usage.flush(db)
+            db.commit()
+        except Exception:  # noqa: BLE001 - the count is nice to have, the link is the point
+            db.rollback()
+    return JSONResponse({"ok": True, "url": url, "msg": "Janice link ready, priced at Jita buy."})
+
+
+def _export_text(db: Session, list: str, scope: str) -> str:
     _sections, every = material_lines(db, scope)
     where = material_places(db, scope, _context(db)) if list in ("shopping", "sell") else {}
     if list in ("shopping", "sell"):
@@ -986,6 +1007,11 @@ def materials_export(list: str = "all", scope: str = "watched", db: Session = De
     else:
         pairs = [(ln.name, ln.quantity) for ln in every]
     return svc.clipboard_text(sorted(pairs))
+
+
+@router.get("/materials/export.txt", response_class=PlainTextResponse)
+def materials_export(list: str = "all", scope: str = "watched", db: Session = Depends(get_db)):
+    return _export_text(db, list, scope)
 
 
 def _qty(v: str) -> int | None:
