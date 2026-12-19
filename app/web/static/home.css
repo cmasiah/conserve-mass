@@ -50,8 +50,9 @@
    it still swallowed by the dark. */
 .ore-hud .hero-live .hs-keel { position: absolute; left: 8%; top: 27%; width: 66%; aspect-ratio: 880 / 364; height: auto; pointer-events: none;
   background:
-    radial-gradient(ellipse 22% 30% at 90% 4%, rgba(1, 2, 4, .92) 0, rgba(1, 2, 4, .7) 45%, rgba(1, 2, 4, .25) 75%, transparent 100%),
-    radial-gradient(ellipse 30% 42% at 94% 24%, rgba(1, 2, 4, .35) 0, rgba(1, 2, 4, .15) 55%, transparent 100%),
+    radial-gradient(ellipse 22% 30% at 90% 4%, rgba(1, 2, 4, .64) 0, rgba(1, 2, 4, .49) 45%, rgba(1, 2, 4, .18) 75%, transparent 100%),
+    radial-gradient(ellipse 30% 42% at 94% 24%, rgba(1, 2, 4, .25) 0, rgba(1, 2, 4, .1) 55%, transparent 100%),
     radial-gradient(ellipse 40% 60% at 4% 92%, rgba(1, 2, 4, .5) 0, transparent 100%),
     linear-gradient(162deg, transparent 48%, rgba(1, 2, 4, .22) 68%, rgba(1, 2, 4, .5) 92%);
   -webkit-mask: url(haul-ship.webp) center / 100% 100% no-repeat; mask: url(haul-ship.webp) center / 100% 100% no-repeat; }
+.ore-hud .hero-live .hs-shade { opacity: .7; }   /* the login page's stern shade, 30% lighter here */
