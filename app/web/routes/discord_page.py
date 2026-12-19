@@ -98,7 +98,8 @@ async def messages(request: Request, sel: str = "", id: int = 0, edit: int = 0, 
         t = bot_texts.TEXTS[picked]
         cur = bot_texts.current(db, picked)
         ctx.update(key=picked, t=t, cur=cur, edited=bot_texts.is_edited(db, picked),
-                   check=bot_texts.check(picked, cur["body"], cur["title"]), footer=bot_texts.DM_FOOTER)
+                   check=bot_texts.check(picked, cur["body"], cur["title"], cur["signoff"] if t.title else None,
+                                         cur["fields"] if t.title else None), footer=bot_texts.DM_FOOTER)
     elif what == "quips":
         ctx.update(quips=bot_texts.quips(db), quips_edited=bot_texts.quips_edited(db), builtin_quips=len(bot_texts.QUIPS))
     else:
@@ -120,9 +121,9 @@ async def text_preview(key: str, request: Request):
     require_csrf(request, str(form.get("csrf", "")))
     if key not in bot_texts.TEXTS:
         return JSONResponse({"text": "", "problems": ["No such message"], "length": 0})
-    rows = [str(r) for r in form.getlist("rows")] if form.get("rows_sent") else None
     signoff = str(form.get("signoff")) if "signoff" in form else None
-    return JSONResponse(bot_texts.check(key, str(form.get("body") or ""), str(form.get("title") or ""), signoff, rows))
+    fields = str(form.get("fields")) if "fields" in form else None
+    return JSONResponse(bot_texts.check(key, str(form.get("body") or ""), str(form.get("title") or ""), signoff, fields))
 
 
 @router.post("/texts/{key}")
@@ -139,12 +140,12 @@ async def text_save(key: str, request: Request, db: Session = Depends(get_db)):
         flash(request, f"“{t.label}” is back to the built-in wording")
     else:
         body, title, signoff = str(form.get("body") or ""), str(form.get("title") or ""), str(form.get("signoff") or "")
-        rows = [str(r) for r in form.getlist("rows")] if form.get("rows_sent") else None
-        problems = [p for p in bot_texts.check(key, body, title, signoff if t.title else None, rows)["problems"] if not p.startswith("Empty")]
+        fields = str(form.get("fields")) if "fields" in form else None
+        problems = [p for p in bot_texts.check(key, body, title, signoff if t.title else None, fields)["problems"] if not p.startswith("Empty")]
         if problems:
             flash(request, "Not saved: " + "; ".join(problems), "error")
             return RedirectResponse(f"/discord?sel=text:{key}", status_code=303)
-        bot_texts.save(db, key, body, title, signoff, rows)
+        bot_texts.save(db, key, body, title, signoff, fields)
         flash(request, f"“{t.label}” saved · the bot uses it from now on")
     db.commit()
     return RedirectResponse(f"/discord?sel=text:{key}", status_code=303)

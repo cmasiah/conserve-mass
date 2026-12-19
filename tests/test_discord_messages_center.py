@@ -27,7 +27,7 @@ def test_the_delivery_dm_uses_your_wording(db, monkeypatch):
     from datetime import datetime, timezone
     from app.services.hauling_v2 import customer_alerts
     bot_texts.save(db, "dm_courier", "Delivered {volume} for {customer}.\n**Collateral:** {collateral}", "✅ Done",
-                   signoff="{quip} Thanks!", rows=["stats"])
+                   signoff="{quip} Thanks!", fields="Volume = {volume}\nReward = {reward}\nCollateral = {collateral|None}\n---\nYour stats to date = {stats} [wide]")
     bot_texts.save_quips(db, "Mass conserved.")
     db.commit()
     queued = []
@@ -171,14 +171,23 @@ def test_haul_phrases_and_the_card_switches_are_saved_on_the_page(client, world)
     client.post("/discord/quips", data={**T, "action": "reset"})
     db.expire_all()
     assert bot_texts.quips(db) == list(bot_texts.QUIPS)
-    # untick "stats": saved, and the preview follows
-    client.post("/discord/texts/dm_courier", data={**T, "title": "Done", "body": "### {route}", "signoff": "o7",
-                                                   "rows_sent": "1", "rows": "time"})
+    # the fields are written: saved, and the preview follows
+    mine = "Hauled = {volume}\nPaid = {reward} [wide]\nCollateral = {collateral|none posted}"
+    client.post("/discord/texts/dm_courier", data={**T, "title": "Done", "body": "### {route}", "signoff": "o7", "fields": mine})
     db.expire_all()
-    assert bot_texts.current(db, "dm_courier")["rows"] == ["time"] and bot_texts.is_edited(db, "dm_courier")
+    assert bot_texts.current(db, "dm_courier")["fields"] == mine and bot_texts.is_edited(db, "dm_courier")
     pv = client.post("/discord/texts/dm_courier/preview", data={**T, "title": "Done", "body": "x", "signoff": "o7 {quip}",
-                                                                "rows_sent": "1"}).json()
-    assert [f[0] for f in pv["fields"]] == ["Volume", "Reward", "Collateral", "​"] and pv["fields"][-1][1].startswith("o7 ")
+                                                                "fields": mine + "\nnot a field\nOops = {nope}"}).json()
+    assert [f[0] for f in pv["fields"][:4]] == ["Hauled", "​", "​", "Paid"] and pv["fields"][3][2] is False
+    assert pv["fields"][4][:2] == ["Collateral", "5.90B ISK"] and pv["fields"][-1][1].startswith("o7 ")
+    assert "Not a field (write Name = {value}): not a field" in pv["problems"] and "Not a variable here: {nope}" in pv["problems"]
+    page = client.get("/discord?sel=text:dm_courier").text
+    assert 'name="fields"' in page and "Hauled = {volume}" in page
+    # an older edit that switched the stats row off keeps it off
+    from app.services.jump import _set_json
+    _set_json(db, bot_texts.KEY, {"dm_bulk": {"off": ["stats"]}})
+    db.commit()
+    assert "{stats}" not in bot_texts.current(db, "dm_bulk")["fields"] and "{time}" in bot_texts.current(db, "dm_bulk")["fields"]
 
 
 def test_the_dm_goes_out_as_a_card_with_its_fields():
