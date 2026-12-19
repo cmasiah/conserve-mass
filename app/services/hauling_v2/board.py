@@ -926,7 +926,7 @@ def janice_facts(db: Session, link: str, may_janice=None) -> dict:
     return {"m3": got["m3"], "value": got["value"], "lines": got["lines"], "janice": True}
 
 
-MAX_QUOTE_M3 = 50_000_000    # about 150 jump freighter loads: anything bigger is a typo or a talk
+MAX_QUOTE_M3 = 20_000_000    # about 59 full jump freighter loads: bigger jobs are turned away
 
 
 def simulate(db: Session, *, kind: str, frm: str = "", to: str = "", m3: float = 0.0,
