@@ -109,9 +109,10 @@
       <label class="hv-tickbox"><input type="checkbox" class="hv-tick" value="{{ st.n }}" aria-label="{{ ('Jump ' ~ st.jn) if st.kind == 'jump' else st.kind | capitalize }} done"><span class="st-n{{ ' st-n-act' if st.kind != 'jump' }}">{{ st.jn or st.n if st.kind == 'jump' else '' }}</span></label>
       <div class="st-b">
         {% if st.kind == 'jump' %}
-        {% if st.wait and st.wait >= 0.1 %}{% set ns = namespace(r=[], held=false) %}
-        {% for name, w in (st.waits or {}).items() %}{% set ns.r = ns.r + [[name, ('cooldown ' ~ dur(w.cool)) ~ ((' + hold ' ~ dur(w.hold)) if w.hold > 0 else '')]] %}{% if w.hold > 0 %}{% set ns.held = true %}{% endif %}{% endfor %}
-        <span class="hv-wait" data-tip-head="Before this jump" data-tip-rows='{{ ns.r | tojson }}'>⏱ Wait <b class="num">{{ dur(st.wait) }}</b>, then jump{% if ns.held %}<i class="hv-pill hv-pill-hold">HOLD</i>{% endif %}</span>
+        {% if st.wait and st.wait >= 0.1 %}{% set ns = namespace(r=[]) %}
+        {% for name, w in (st.waits or {}).items() %}{% set ns.r = ns.r + [[name, 'blue ' ~ dur(w.cool) ~ ' · red ' ~ dur(w.red) ~ ' at the jump']] %}{% endfor %}
+        {% if st.hold_saves %}{% set ns.r = ns.r + [['Hold', 'red timers down to 10m: the jump counts as fresh'], ['Saves', dur(st.hold_saves) ~ ' on the whole run']] %}{% endif %}
+        <span class="hv-wait" data-tip-head="Before this jump" data-tip-rows='{{ ns.r | tojson }}'>⏱ Wait <b class="num">{{ dur(st.wait) }}</b>, then jump{% if st.hold_saves %}<i class="hv-pill hv-pill-hold">HOLD · SAVES {{ dur(st.hold_saves) | upper }}</i>{% endif %}</span>
         {% endif %}
         <span class="st-l">{{ 'Loaded' if st.loaded else 'Empty' }} · {{ st.pilots | join(' + ') }}</span>
         <span class="st-v">Jump {{ st.from }} → {{ st.to }}{% if st.gates_to %}<small> · gate to {{ st.gates_to }}</small>{% endif %}</span>
