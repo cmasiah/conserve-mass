@@ -141,13 +141,15 @@
         <header class="hv-run-head hs-past"><h2>Your contracts</h2>{% if record.more %}<span class="ore-tag">+{{ record.more }} older</span>{% endif %}</header>
         {% if record.jobs %}
         <table class="ore-t sortable hs-jobs" data-sort-key="haul.site.jobs">
-          <thead><tr><th data-sort="text">Date</th><th data-sort="text">Job</th><th data-sort="text">Status</th><th class="num" data-sort="num">m³</th><th class="num" data-sort="num">Collateral</th></tr></thead>
+          <thead><tr><th data-sort="text">Job</th><th data-sort="text">Status</th><th class="num" data-sort="num">m³</th><th class="num" data-sort="num">Collateral</th></tr></thead>
           <tbody>
             {% for j in record.jobs %}
-            <tr data-order="{{ j.ref }}"><td data-v="{{ j.at.isoformat() if j.at else '' }}">{{ j.at.strftime('%Y-%m-%d') if j.at else '—' }}</td>
-              <td><a class="hs-order-link" href="/order/{{ j.ref }}">{{ j.what }}</a></td>
+            {#- a bulk job by its code alone (the title, mostly their own corp, on hover); the date under it -#}
+            {% set code = j.what.rsplit(' · ', 1)[-1] if j.kind == 'bulk' else j.what %}
+            <tr data-order="{{ j.ref }}"><td data-v="{{ j.at.isoformat() if j.at else '' }}"><a class="hs-order-link" href="/order/{{ j.ref }}"{% if code != j.what %} data-tip="{{ j.what }}"{% endif %}>{% for part in code.split(' → ') %}<span class="hs-nw">{{ part }}{{ ' →' if not loop.last }}</span>{{ ' ' if not loop.last }}{% endfor %}</a>
+                <small class="hs-when">{{ j.at.strftime('%Y-%m-%d') if j.at else '—' }}</small></td>
               <td><i class="hv-pill {{ 'hv-pill-ok' if j.done else ('hv-pill-cap' if j.cancelled else 'hs-pill-live') }}" data-stage>{{ j.stage | upper }}</i></td>
-              <td class="num" data-v="{{ j.m3 or 0 }}">{{ '{:,.0f}'.format(j.m3 or 0) }}</td>
+              <td class="num" data-v="{{ j.m3 or 0 }}" data-tip="{{ '{:,.0f}'.format(j.m3 or 0) }} m³">{{ j.m3 | isk if j.m3 else '—' }}</td>
               <td class="num" data-v="{{ j.collateral or 0 }}">{{ (j.collateral | isk) if j.collateral else '—' }}</td></tr>
             {% endfor %}
           </tbody>

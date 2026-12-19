@@ -346,7 +346,7 @@ def history(db: Session, who: HaulWebCustomer, limit: int = 60) -> dict:
     know about their own contracts: no fuel, no profit."""
     jobs = []
     for r in _all_rows(db, who):
-        st = stage_of(r["kind"], r["status"], None)
+        st = order_stage(db, r["kind"], r["status"], r.get("obj"))
         jobs.append({"at": r["at"], "kind": r["kind"], "what": r["what"], "status": r["status"], "done": st["hauled"],
                      "stage": st["label"], "cancelled": st["cancelled"], "ref": _ref(r["href"]),
                      "m3": r["m3"], "paid": r["paid"], "collateral": r["collateral"]})
@@ -360,20 +360,23 @@ def history(db: Session, who: HaulWebCustomer, limit: int = 60) -> dict:
 # ------------------------------------------------------------------ order tracking
 
 COURIER_STAGES = ("Pending", "Accepted", "Completed")
-BULK_STAGES = ("Pending", "Accepted", "In transit", "Delivered", "Contracted back")
+BULK_STAGES = ("Pending", "Accepted", "In transit", "Delivered", "Completed")
 COURIER_GONE = ("failed", "rejected", "deleted", "expired", "cancelled", "reversed")
 
 
 def stage_of(kind: str, status: str, job=None) -> dict:
     """Where an order stands: {"stages", "at" (index of the current one), "label", "done",
-    "cancelled"}. Couriers: EVE's outstanding / in progress / finished. Bulk: the job's own
-    status, and its return contract (`job`, when given) for the last step."""
+    "cancelled", "hauled"}. Couriers: EVE's outstanding / in progress / finished. Bulk: the
+    job's own status, and (with `job`) its return contracts: one waiting for the customer reads
+    "Contracted back" on the last step, and it's Completed once they accept it (or the job is
+    closed). Use order_stage() for a bulk job, which also counts goods already at the drop-off."""
     from app.services.customers import FINISHED
     status = status or ""
+    label = None
     if kind == "courier":
         stages = COURIER_STAGES
         if status in COURIER_GONE:
-            return {"stages": stages, "at": 0, "label": "Cancelled", "done": False, "cancelled": True}
+            return {"stages": stages, "at": 0, "label": "Cancelled", "done": False, "cancelled": True, "hauled": False}
         at = 2 if status in FINISHED else 1 if status == "in_progress" else 0
     else:
         stages = BULK_STAGES
@@ -382,14 +385,24 @@ def stage_of(kind: str, status: str, job=None) -> dict:
             from app.services.hauls import RETURN_FAILED
             back = [r for r in job.returns if (r.status or "") not in RETURN_FAILED]
         if status == "closed" and job is not None and not back and not any(c.status in FINISHED for c in job.contracts):
-            return {"stages": stages, "at": 0, "label": "Cancelled", "done": False, "cancelled": True}
+            return {"stages": stages, "at": 0, "label": "Cancelled", "done": False, "cancelled": True, "hauled": False}
         at = {"new": 0, "accepted": 1, "hauling": 2, "delivered": 3, "closed": 4}.get(status, 0)
         if back:
             at = 4
-        elif job is not None and status == "closed":
-            at = 3
-    return {"stages": stages, "at": at, "label": stages[at], "done": at == len(stages) - 1, "cancelled": False,
-            "hauled": at >= HAULED_AT[kind == "courier"]}
+            if status != "closed" and not any((r.status or "") in FINISHED for r in back):
+                label = "Contracted back"                 # waiting for the customer to accept it
+    return {"stages": stages, "at": at, "label": label or stages[at], "done": at == len(stages) - 1 and not label,
+            "cancelled": False, "hauled": at >= HAULED_AT[kind == "courier"]}
+
+
+def order_stage(db: Session, kind: str, status: str, job=None) -> dict:
+    """The stage shown for an order, the same in the list and on the order: a bulk job also
+    counts as Delivered once all its goods are at the drop-off."""
+    st = stage_of(kind, status, job)
+    if kind == "bulk" and job is not None:
+        st = _progress(db, job, st)[0]
+        st["hauled"] = st["at"] >= HAULED_AT[False]
+    return st
 
 
 # The stage from which a job's volume, pay and collateral count as moved: a courier once it's
@@ -492,6 +505,7 @@ def _progress(db: Session, j, st: dict) -> tuple[dict, list]:
 def _bulk_order(db: Session, j, ref: str) -> dict:
     st = stage_of("bulk", j.status, j)
     st, progress = _progress(db, j, st)
+    st["hauled"] = st["at"] >= HAULED_AT[False]
     from app.services.customers import FINISHED
     from app.services.hauls import RETURN_FAILED
     picks = {}

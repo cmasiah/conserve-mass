@@ -197,7 +197,7 @@ def _jobs(db: Session, ids: list[int], payer: tuple[str, int] | None = None, *, 
         jobs.append({"at": j.last_issued_at, "kind": "bulk", "what": f"{j.title or j.requester} · {j.code}", "status": j.status,
                      "m3": j.m3, "paid": j.earned_isk, "collateral": sum(c.value_isk or 0.0 for c in j.live),
                      "fuel": s.fuel if s else None, "profit": (s.price - s.fuel) if s else None,
-                     "href": f"/contracts/bulk/{j.id}", "by": j.issuer_id})
+                     "href": f"/contracts/bulk/{j.id}", "by": j.issuer_id, "obj": j})
     jobs.sort(key=lambda r: r["at"], reverse=True)
     return jobs
 

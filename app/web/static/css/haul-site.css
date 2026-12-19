@@ -40,7 +40,7 @@
 .ore-hud .hs-fee .is-struck { text-decoration: line-through; color: var(--steel); }
 .ore-hud .hs-fee .is-final { color: var(--amber); font-weight: 700; }
 .ore-hud .hs-past { margin-top: 1rem; display: flex; align-items: baseline; gap: .5rem; }
-.ore-hud .hs-jobs td { font-size: .85rem; padding: .4rem .35rem; }
+.ore-hud .hs-jobs td { font-size: .82rem; padding: .4rem .35rem; }
 .ore-hud .hs-sso img { display: block; max-width: 100%; height: auto; }
 @media (max-width: 1100px) { .ore-hud.hs .hv-kpis { grid-template-columns: 1fr 1fr; } }
 /* Click to copy, as in the Command Center (the main stylesheet isn't served here). */
@@ -49,7 +49,13 @@
 .ore-hud.hs [data-clip]::after { content: "⧉"; font-size: .7em; margin-left: .35em; opacity: .45; text-decoration: none; display: inline-block; }
 .ore-hud.hs [data-clip]:hover::after { opacity: .9; }
 .ore-hud.hs [data-clip].is-copied::after { content: "✓ Copied"; opacity: 1; color: var(--green); font-size: .62em; letter-spacing: .08em; }
-.ore-hud .hs-jobs td:first-child { white-space: nowrap; }
+.ore-hud .hs-jobs td, .ore-hud .hs-jobs th { white-space: nowrap; }   /* short cells, nothing pushed off the edge */
+.ore-hud .hs-jobs .hs-nw { white-space: nowrap; }                       /* a code or a system name never splits */
+.ore-hud .hs-jobs .hs-when { display: block; color: var(--steel); font-size: .72rem; }
+.ore-hud .hs-jobs td:first-child, .ore-hud .hs-jobs td:nth-child(2), .ore-hud .hs-jobs td:nth-child(2) .hv-pill { white-space: normal; }   /* CONTRACTED BACK may take two lines */
+.ore-hud .hs-jobs th, .ore-hud .hs-jobs td { padding-left: .3rem; padding-right: .3rem; }
+.ore-hud .hs-jobs th { letter-spacing: .04em; font-size: .68rem; }
+.ore-hud .hs-jobs { width: 100%; table-layout: auto; }
 
 /* ---- The sign-in page: the emblem on open space, no box ---- */
 /* Deep space: near black, with the faintest cold haze where the wormhole sits. */

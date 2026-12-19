@@ -208,12 +208,11 @@ def detail(db: Session, group: HaulCustomerGroup) -> dict:
         if r["href"] not in seen:
             seen.add(r["href"])
             jobs.append(r)
-    from app.services.hauling_v2.portal import stage_of
+    from app.services.hauling_v2.portal import order_stage
     for j in jobs:
-        st = stage_of(j["kind"], j["status"])
+        st = order_stage(db, j["kind"], j["status"], j.get("obj"))
         j["label"], j["done"], j["gone"] = st["label"], st["done"], st.get("cancelled", False)
-    for j in jobs:                                       # a bulk job counts as hauled once delivered
-        j["hauled"] = stage_of(j["kind"], j["status"])["hauled"]
+        j["hauled"] = st["hauled"]                       # a bulk job counts as hauled once delivered
     done = [j for j in jobs if j["hauled"]]
     figures = {"hauls": len(jobs), "done": len(done), "open": sum(not j["hauled"] and not j["gone"] for j in jobs),
                "m3": sum(j["m3"] or 0 for j in done), "paid": sum(j["paid"] or 0 for j in done),
