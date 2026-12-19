@@ -192,6 +192,36 @@ def blueprint_kind(name: str) -> str:
     return "reactions" if name.endswith("Reaction Formula") else "manufacturing"
 
 
+def _left(td: timedelta) -> str:
+    mins = max(0, int(td.total_seconds() // 60))
+    d, h, m = mins // 1440, mins % 1440 // 60, mins % 60
+    return f"{d}d {h}h" if d else (f"{h}h {m}m" if h else f"{m}m")
+
+
+def blueprint_jobs(db: Session, item_ids: set[int], locations: dict, now) -> dict[int, dict]:
+    """Blueprints sitting in an industry job, by item id: {site, detail, pct}. The site says what
+    the job is ("Copying · 62%"); the detail when it's done and where. Corp copying jobs read only
+    for the Orchard count too."""
+    from app.models import CherryCopyJob
+    jobs = [j for j in db.scalars(select(IndustryJob).where(IndustryJob.blueprint_id.in_(item_ids)))] if item_ids else []
+    seen = {j.blueprint_id for j in jobs}
+    if item_ids:
+        jobs += [j for j in db.scalars(select(CherryCopyJob).where(CherryCopyJob.blueprint_id.in_(item_ids)))
+                 if j.blueprint_id not in seen]
+    out: dict[int, dict] = {}
+    for j in jobs:
+        act = industry.ACTIVITY_NAMES.get(getattr(j, "activity_id", 5), "In a job")
+        total = (j.end_date - j.start_date).total_seconds() or 1
+        done = j.status == "ready" or j.end_date <= now
+        pct = 100.0 if done else max(0.0, min(100.0, (now - j.start_date).total_seconds() / total * 100))
+        loc = locations.get(getattr(j, "facility_id", None)) or locations.get(getattr(j, "location_id", None))
+        when = "ready to deliver" if done else ("paused" if j.status == "paused" else f"{_left(j.end_date - now)} left")
+        runs = f"{j.runs:,} run{'s' if j.runs != 1 else ''}"
+        out[j.blueprint_id] = {"site": f"{act} · {'done' if done else f'{pct:.0f}%'}", "pct": pct,
+                               "detail": " · ".join(x for x in (runs, when, loc.name if loc and loc.name else "") if x)}
+    return out
+
+
 def aggregate_blueprints(items: list[dict]) -> list[dict]:
     """Merge identical blueprints into one line with a count.
 
@@ -259,6 +289,7 @@ def blueprints(request: Request, q: str = "", owner: str = "all", kind: str = "a
     corps = {c.corporation_id: c for c in db.scalars(select(Corporation))}
     divs = {cid: industry.division_names(db, cid) for cid in corps}
     pilots = {c.character_id: c.name for c in db.scalars(select(Character))}
+    in_jobs = blueprint_jobs(db, {b.item_id for b in rows}, locations, utcnow())
 
     items, cat_counts, sub_counts = [], Counter(), Counter()
     for b in rows:
@@ -274,13 +305,18 @@ def blueprints(request: Request, q: str = "", owner: str = "all", kind: str = "a
             sub_counts[subsection] += n
         if sub and subsection != sub:
             continue
-        place = places.describe(
-            b.location_id, b.location_flag, nodes.get((b.owner_type, b.owner_id), {}),
-            locations, divs.get(b.owner_id) if b.owner_type == "corporation" else None)
         who = "" if b.owner_type == "corporation" else \
             f"{pilots.get(b.owner_id) or names.get(b.owner_id, b.owner_id)} (personal)"
-        detail = " · ".join(x for x in (place.detail, who) if x)
-        where = f"{place.site}\x1f{detail}"
+        job = in_jobs.get(b.item_id)
+        if job:                     # in a slot: what the job is and how far along, not where it sits
+            detail = " · ".join(x for x in (job["detail"], who) if x)
+            where = f"{job['site']}\x1f{detail}\x1f{job['pct']:.0f}"
+        else:
+            place = places.describe(
+                b.location_id, b.location_flag, nodes.get((b.owner_type, b.owner_id), {}),
+                locations, divs.get(b.owner_id) if b.owner_type == "corporation" else None)
+            detail = " · ".join(x for x in (place.detail, who) if x)
+            where = f"{place.site}\x1f{detail}"
         items.append({"b": b, "name": name, "where": where, "section": section,
                       "subsection": subsection or section})
 

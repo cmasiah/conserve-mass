@@ -81,7 +81,8 @@
           {% set top = (places[0][0] if places else '').split('\x1f') %}
           <td class="small held" data-v="{{ top[0] }}">
             {% if places | length > 1 %}<span class="tip" tabindex="0">{% endif %}
-            <span class="held-site">{{ top[0] }}</span>{% if places | length > 1 %} <span class="pill small">+{{ places | length - 1 }}</span>{% endif %}
+            <span class="held-site{{ ' held-job' if top | length > 2 }}">{{ top[0] }}</span>{% if places | length > 1 %} <span class="pill small">+{{ places | length - 1 }}</span>{% endif %}
+            {% if top | length > 2 %}<span class="held-bar" aria-hidden="true"><i style="width: {{ top[2] }}%"></i></span>{% endif %}
             {% if top | length > 1 and top[1] %}<div class="muted">{{ top[1] }}</div>{% endif %}
             {% if places | length > 1 %}
               <span class="tip-body tip-left"><span class="tip-head">Held in {{ places | length }} places</span>

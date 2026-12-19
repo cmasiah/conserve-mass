@@ -562,3 +562,35 @@ def test_every_table_is_sortable_or_says_why_not():
     assert not bad, f"tables neither sortable nor marked data-nosort: {bad}"
     assert "tbody tr:hover > :first-child::before" in Path("app/web/static/app.css").read_text()   # the hover box
 
+
+
+def test_a_blueprint_in_a_job_shows_the_job_not_unknown_location(client, db):
+    """A blueprint installed in a job (copying, research, building) shows what the job is and how far
+    along it is, instead of "Unknown location"; the match is by the blueprint's item id."""
+    from datetime import timedelta
+    from app.db import utcnow
+    from app.models import Blueprint, CherryCopyJob, EntityName, IndustryJob, Location
+    now = utcnow()
+    db.add_all([EntityName(entity_id=t, name=n, category="inventory_type") for t, n in
+                ((901, "Core Temperature Regulator Blueprint"), (902, "Apocalypse Blueprint"),
+                 (903, "Armageddon Blueprint"), (904, "Rifter Blueprint"))])
+    db.add_all([Blueprint(item_id=i, owner_type="corporation", owner_id=98000001, type_id=t, location_id=77, location_flag="CorpSAG1",
+                          quantity=-1, material_efficiency=10, time_efficiency=16, runs=-1) for i, t in
+                ((1, 901), (2, 902), (3, 903), (4, 904))])
+    db.add(Location(location_id=1035000000001, name="Perimeter - Science Lab"))
+    db.add(IndustryJob(job_id=10, owner_type="corporation", owner_id=98000001, installer_id=5, activity_id=5,
+                       blueprint_type_id=901, blueprint_id=1, runs=20, status="active", facility_id=1035000000001,
+                       start_date=now - timedelta(hours=6), end_date=now + timedelta(hours=4)))
+    db.add(IndustryJob(job_id=11, owner_type="corporation", owner_id=98000001, installer_id=5, activity_id=4,
+                       blueprint_type_id=902, blueprint_id=2, runs=1, status="ready",
+                       start_date=now - timedelta(days=2), end_date=now - timedelta(hours=1)))
+    db.add(CherryCopyJob(job_id=12, corporation_id=98000001, installer_id=5, blueprint_type_id=903, blueprint_id=3, runs=3,
+                         status="active", start_date=now - timedelta(days=1), end_date=now + timedelta(days=3)))
+    db.commit()
+    html = client.get("/industry/blueprints").text
+    import re
+    assert "Copying · 60%" in html and '<i style="width: 60%"></i>' in html
+    assert re.search(r"20 runs · (4h 0m|3h 59m) left · Perimeter - Science Lab", html)
+    assert "ME research · done" in html and "1 run · ready to deliver" in html
+    assert "Copying · 25%" in html and re.search(r"3 runs · (3d 0h|2d 23h) left", html)    # the corp copy job table too
+    assert html.count(">Unknown location</span>") == 1                           # only the Rifter, sitting idle
