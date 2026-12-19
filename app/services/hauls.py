@@ -849,6 +849,24 @@ def close_out(db: Session, job: BulkJob) -> bool:
     return True
 
 
+def tell_contracted_back(db: Session, job: BulkJob) -> int:
+    """Every received item is in a return contract at the drop-off, waiting for the customer
+    to accept: tell them their goods are ready to collect (once a job). Not while a return's
+    items or place are still being read, while anything is short, or when a return was made
+    away from the drop-off (the owner is warned about that instead)."""
+    from app.models import HaulCustomerDM
+    from app.services.hauling_v2 import customer_alerts
+    active = [r for r in job.returns if r.status not in RETURN_FAILED]
+    if job.status not in OPEN + ("delivered",) or not active or all(r.status in FINISHED_EX for r in active):
+        return 0                                     # nothing waiting for them (or already collected)
+    if db.scalar(select(HaulCustomerDM.id).where(HaulCustomerDM.ref.like(f"bulk:{job.id}:%")).limit(1)):
+        return 0                                     # already told
+    v = verify(db, job)
+    if not v["active"] or {"loading", "short", "place"} & set(v["issues"]):
+        return 0
+    return customer_alerts.bulk_delivered(db, job)
+
+
 def suggestions(db: Session, job: BulkJob) -> list[dict]:
     """The corp's contracts to this job's requester (them, their corp or someone in it)
     since the job came in, not linked anywhere, without a job code, not dismissed."""

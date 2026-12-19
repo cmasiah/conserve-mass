@@ -703,3 +703,52 @@ def test_contracts_opens_on_inbox_then_couriers_when_nothing_else_is_open(client
     _sync(seeded, monkeypatch)
     assert "asks 2" in client.get("/contracts").text                      # the inbox shows whatever the list filter
     assert "asks 2" in client.get("/contracts?view=done").text
+
+
+def test_the_customer_is_told_once_everything_is_contracted_back_not_when_they_accept(seeded, monkeypatch):
+    """Their goods waiting at the drop-off in return contracts is the moment to tell them:
+    not a partial return, not while the return is still being read, and not again when they
+    accept it."""
+    from sqlalchemy import select
+    from app.models import BulkJob, HaulCustomerDM, HaulDiscordUser
+    from app.services import hauls
+    job, items = _job_with_goods(seeded, monkeypatch)
+    seeded.add(HaulDiscordUser(discord_user_id=555, character_id=job.issuer_id, character_name="Requester"))
+    seeded.commit()
+    dms = lambda: [(d.discord_user_id, d.title) for d in seeded.scalars(select(HaulCustomerDM))]   # noqa: E731
+    _issued(seeded, [_ret(800, job.code)])
+    items[800] = [{"record_id": 81, "type_id": 12068, "quantity": 2000}]                 # a third of it
+    _sync(seeded, monkeypatch, items)
+    _at_drop(seeded, seeded.get(BulkJob, job.id), 800)
+    _sync(seeded, monkeypatch, items)
+    assert dms() == []                                                                   # short: not yet
+    _issued(seeded, [_ret(800, job.code), _ret(801, f"{job.code} rest")])
+    items[801] = [{"record_id": 82, "type_id": 12068, "quantity": 4000}, {"record_id": 83, "type_id": 438, "quantity": 50}]
+    _sync(seeded, monkeypatch, items)
+    assert dms() == []                                                                   # where 801 was made: being read
+    _at_drop(seeded, seeded.get(BulkJob, job.id), 801)
+    _sync(seeded, monkeypatch, items)
+    assert dms() == [(555, "📦 Ready to accept")]
+    dm = seeded.scalar(select(HaulCustomerDM))
+    assert "accept the contract in game" in dm.body
+    _sync(seeded, monkeypatch, items)
+    _issued(seeded, [_ret(800, job.code, status="finished", date_completed="2099-01-02T00:00:00Z"),
+                     _ret(801, job.code, status="finished", date_completed="2099-01-02T00:00:00Z")])
+    _sync(seeded, monkeypatch, items)
+    assert seeded.get(BulkJob, job.id).status == "delivered" and dms() == [(555, "📦 Ready to accept")]   # accepting: nothing more
+
+
+def test_jobs_already_collected_are_never_told_they_are_ready(seeded, monkeypatch):
+    from sqlalchemy import select
+    from app.models import BulkJob, HaulCustomerDM, HaulDiscordUser
+    from app.services import hauls
+    job, items = _job_with_goods(seeded, monkeypatch)
+    seeded.add(HaulDiscordUser(discord_user_id=556, character_id=job.issuer_id, character_name="Requester"))
+    _issued(seeded, [_ret(810, job.code, status="finished", date_completed="2099-01-02T00:00:00Z")])
+    items[810] = [{"record_id": 91, "type_id": 12068, "quantity": 6000}, {"record_id": 92, "type_id": 438, "quantity": 50}]
+    _sync(seeded, monkeypatch, items)
+    _at_drop(seeded, seeded.get(BulkJob, job.id), 810)
+    _sync(seeded, monkeypatch, items)
+    assert seeded.get(BulkJob, job.id).status == "delivered"
+    assert hauls.tell_contracted_back(seeded, seeded.get(BulkJob, job.id)) == 0
+    assert list(seeded.scalars(select(HaulCustomerDM))) == []

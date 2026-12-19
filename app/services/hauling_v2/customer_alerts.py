@@ -188,18 +188,30 @@ def bulk_picked_up(db: Session, job, c) -> int:
 
 
 def bulk_delivered(db: Session, job) -> int:
-    """A bulk job closed out (every item back with them): tell whoever asked for it."""
+    """A bulk job contracted back: every item is waiting at the drop-off for whoever asked for
+    it to accept. Tell them (hauls.tell_contracted_back decides when)."""
+    from app.models import MapSystem
     from app.services.hauling_v2 import bot_texts, records
+    from app.services.hauls import RETURN_FAILED
     from app.utils import fmt_m3
     m3 = sum(c.volume_m3 or 0 for c in job.contracts)
     live = list(getattr(job, "live", job.contracts))
     places = {c.start_location_id for c in live if c.start_location_id}
-    dest = next((c.end_location.system_name for c in job.contracts if getattr(c, "end_location", None)), "") or ""
+    back = [r for r in getattr(job, "returns", []) if (r.status or "") not in RETURN_FAILED]
+    where = ""
+    for r in back:                                   # where the returns wait for them
+        ms = db.get(MapSystem, r.system_id) if getattr(r, "system_id", None) else None
+        if ms is not None:
+            where = ms.name
+            break
+    dest = where or next((c.end_location.system_name for c in job.contracts if getattr(c, "end_location", None)), "") or ""
     first = min((c.date_issued for c in job.contracts if c.date_issued), default=None)
-    last = max((c.date_completed or c.date_accepted for c in job.contracts if (c.date_completed or c.date_accepted)), default=None)
+    last = max((r.date_issued for r in back if getattr(r, "date_issued", None)), default=None) or \
+        max((c.date_completed or c.date_accepted for c in job.contracts if (c.date_completed or c.date_accepted)), default=None)
     acceptor = next((c.acceptor_id for c in job.contracts if getattr(c, "acceptor_id", None)), None)
     values = {"customer": getattr(job, "requester", "") or "", "job": job.code or f"#{job.id}",
               "route": f"{len(places)} pickup{'s' if len(places) != 1 else ''}" + (f" → {dest}" if dest else ""),
+              "where": dest, "returns": str(len(back)) if back else "",
               "volume": fmt_m3(m3) if m3 else "", "contracts": str(len(job.contracts)) if job.contracts else "",
               "time": _span(first, last), "completed_by": _completed_by(db, acceptor),
               "quip": bot_texts.quip(db, f"bulk:{job.id}")}

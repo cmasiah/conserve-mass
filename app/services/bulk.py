@@ -575,6 +575,7 @@ async def process_returns(corp_id: int | None, token: str | None) -> None:
         for job in db.scalars(select(BulkJob).where(BulkJob.status.in_(OPEN_JOB + ("delivered",)))):
             if job.returns:
                 warn_returns(db, job)
+                hauls.tell_contracted_back(db, job)  # the customer: ready to accept
                 hauls.close_out(db, job)
                 hauls.auto_clear(db, job)          # delivered or contracted back: pickups ticked
         db.commit()
@@ -881,8 +882,6 @@ async def _affiliations(ids: set[int]) -> dict[int, int]:
 
 
 def _notify_done(db: Session, job: BulkJob, price: float | None) -> None:
-    from app.services.hauling_v2 import customer_alerts
-    customer_alerts.bulk_delivered(db, job)              # the requester's own "delivered" message
     cust = db.get(Customer, job.issuer_id)
     if cust and cust.silenced:
         return
