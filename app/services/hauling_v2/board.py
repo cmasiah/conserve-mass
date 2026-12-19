@@ -283,7 +283,7 @@ def tracking_link(db: Session, key: str) -> str | None:
 
 def _new_run(pilots: list[fleet.Pilot], stand_in: bool, avoid=()) -> dict:
     return {"plans": [], "steps": [], "job_fuel": {}, "errors": [], "stand_in": stand_in, "pilots": pilots,
-            "isk": 0.0, "ly": 0.0, "cyno_lights": 0, "loads": 0, "isotopes": {}, "fatigue": {},
+            "isk": 0.0, "ly": 0.0, "cyno_lights": 0, "loads": 0, "isotopes": {}, "fatigue": {}, "done_in": 0.0,
             "price_estimated": False, "avoid": [], "avoid_ids": sorted(set(avoid)), "saving": 0.0, "pair": None}
 
 
@@ -294,6 +294,8 @@ def _absorb(run: dict, plan: Plan) -> None:
         st["total_isk"] = base_isk + st.get("total_isk", 0.0)
         st["total_ly"] = round(base_ly + st.get("total_ly", 0.0), 3)
         st["n"] = len(run["steps"]) + 1
+        if st["kind"] == "jump":                     # jumps numbered on their own across the run
+            st["jn"] = sum(1 for x in run["steps"] if x["kind"] == "jump") + 1
         run["steps"].append(st)
     run["plans"].append(plan)
     for ref, isk in plan.job_fuel.items():
@@ -309,6 +311,7 @@ def _absorb(run: dict, plan: Plan) -> None:
         run["pair"] = plan.pair
     run["price_estimated"] = run["price_estimated"] or plan.price_estimated
     run["fatigue"].update(plan.fatigue)
+    run["done_in"] = run.get("done_in", 0.0) + plan.fleet_finish
 
 
 def _finish_run(db: Session, run: dict) -> dict:
@@ -1082,7 +1085,7 @@ def map_payload(db: Session, steps: list[dict], pilots: list[fleet.Pilot], stand
         nodes.append(node)
     gates = [[idx[a], idx[b]] for a, b in db.execute(select(MapGate.from_id, MapGate.to_id).where(
         MapGate.from_id.in_(ids), MapGate.to_id.in_(ids))) if a < b]
-    jumps = [{"n": st["n"], "a": idx[st["from_id"]], "b": idx[st["to_id"]], "ly": st["ly"],
+    jumps = [{"n": st["n"], "jn": st.get("jn", st["n"]), "a": idx[st["from_id"]], "b": idx[st["to_id"]], "ly": st["ly"],
               "loaded": st["loaded"], "pilots": st["pilots"]}
              for st in steps if st["kind"] == "jump" and st["from_id"] in idx and st["to_id"] in idx]
     where = [] if stand_in else [{"name": p.name, "hull": p.hull,

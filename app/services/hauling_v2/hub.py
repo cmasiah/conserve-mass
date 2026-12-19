@@ -10,6 +10,7 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app.models import (
+    BulkJob,
     Character,
     Contract,
     Customer,
@@ -19,9 +20,11 @@ from app.models import (
 )
 from app.services.hauling_v2 import customers, records, setup
 from app.db import utcnow
+from app.services.customers import FINISHED
 
 TIER_LABEL = {"cherry": "CDSY", "initiative": "Initiative", "outside": "Outside"}
 INBOX_DAYS = 60          # contract senders without a customer: those seen this recently
+BULK_HAULED = ("delivered", "closed")   # a bulk job's cargo is there: its volume and pay count
 INBOX_CAP = 40           # per kind; the rest are counted
 
 
@@ -119,6 +122,7 @@ def overview(db: Session) -> dict:
         if corp_name:
             names[chars[cid].id].add(corp_name)          # found by their character's corporation too
     accounts = {g.id: 0 for g in groups}
+    alerts = {g.id: {"delivery": 0, "pickup": 0} for g in groups}      # accounts with each DM switched on
     seen_site = {g.id: None for g in groups}
     own = _own_ids(db)
     since = utcnow() - timedelta(days=INBOX_DAYS)
@@ -129,8 +133,9 @@ def overview(db: Session) -> dict:
         if g is not None:
             s = stats[g.id]
             s["hauls"] += 1
-            s["m3"] += c.volume_m3 or 0.0
-            s["paid"] += c.reward_isk or 0.0
+            if c.status in FINISHED:                     # volume and pay count once it's hauled
+                s["m3"] += c.volume_m3 or 0.0
+                s["paid"] += c.reward_isk or 0.0
             s["open"] += c.status in ("outstanding", "in_progress")
             if at and (s["last"] is None or at > s["last"]):
                 s["last"] = at
@@ -139,6 +144,19 @@ def overview(db: Session) -> dict:
                                                    "hauls": 0, "last": at})
             row["hauls"] += 1
             row["last"] = max(row["last"], at)
+    for j in db.scalars(select(BulkJob)):              # bulk jobs: one haul each, by whoever sent it
+        g = _owner(chars, corps, j.issuer_id, next((x.issuer_corp_id for x in j.contracts if x.issuer_corp_id), None))
+        if g is None:
+            continue
+        s, at = stats[g.id], j.last_issued_at
+        s["hauls"] += 1
+        if j.status == "delivered" or (j.status == "closed" and (j.returns or any(x.status in FINISHED for x in j.contracts))):
+            s["m3"] += j.m3 or 0.0
+            s["paid"] += j.earned_isk or 0.0
+        else:
+            s["open"] += j.status in ("new", "accepted", "hauling")
+        if at and (s["last"] is None or at > s["last"]):
+            s["last"] = at
     site, discord_in, discord_out = [], [], []
     for w in db.scalars(select(HaulWebCustomer).order_by(HaulWebCustomer.last_seen.desc())):
         g = _owner(chars, corps, w.character_id, w.corporation_id)
@@ -154,6 +172,8 @@ def overview(db: Session) -> dict:
         g = _owner(chars, corps, u.character_id, u.corporation_id) if u.character_id else None
         if g is not None:
             accounts[g.id] += 1
+            alerts[g.id]["delivery"] += bool(u.delivery_alerts)
+            alerts[g.id]["pickup"] += bool(u.pickup_alerts)
             names[g.id] |= {n for n in (u.discord_name, u.character_name) if n}
         elif u.character_id:
             if u.character_id not in own:
@@ -166,7 +186,7 @@ def overview(db: Session) -> dict:
         s = stats[g.id]
         last = max((d for d in (s["last"], seen_site[g.id]) if d), default=None)
         rows.append({"g": g, "tier": g.tier or "", "auto": auto_tier(db, g) if not g.tier else g.tier,
-                     "raise": customers.show_markup(g), "accounts": accounts[g.id], **s, "last": last,
+                     "raise": customers.show_markup(g), "accounts": accounts[g.id], "alerts": alerts[g.id], **s, "last": last,
                      "search": " ".join(sorted(n for n in names[g.id] if n)).casefold()})
     sends = sorted(senders.values(), key=lambda r: r["last"], reverse=True)
     from app.services.hauling_v2 import alt_links
@@ -193,16 +213,24 @@ def detail(db: Session, group: HaulCustomerGroup) -> dict:
     for j in jobs:
         st = stage_of(j["kind"], j["status"])
         j["label"], j["done"], j["gone"] = st["label"], st["done"], st.get("cancelled", False)
-    done = [j for j in jobs if j["done"]]
-    figures = {"hauls": len(jobs), "done": len(done), "open": sum(not j["done"] and not j["gone"] for j in jobs),
+    for j in jobs:                                       # a bulk job counts as hauled once delivered
+        j["hauled"] = j["done"] or (j["kind"] == "bulk" and j["status"] in BULK_HAULED)
+    done = [j for j in jobs if j["hauled"]]
+    figures = {"hauls": len(jobs), "done": len(done), "open": sum(not j["hauled"] and not j["gone"] for j in jobs),
                "m3": sum(j["m3"] or 0 for j in done), "paid": sum(j["paid"] or 0 for j in done),
                "profit": sum(j["profit"] or 0 for j in done if j["profit"] is not None),
                "first": min((j["at"] for j in jobs if j["at"]), default=None), "last": jobs[0]["at"] if jobs else None}
     accounts = accounts_of(db, group)
+    from app.models import HaulCustomerDM
+    last_dm = {}
+    if accounts:
+        for dm in db.scalars(select(HaulCustomerDM).where(HaulCustomerDM.discord_user_id.in_([u.discord_user_id for u in accounts]))
+                             .order_by(HaulCustomerDM.id.desc())):
+            last_dm.setdefault(dm.discord_user_id, dm)
     site = [w for w in db.scalars(select(HaulWebCustomer).order_by(HaulWebCustomer.last_seen.desc()))
             if customers.group_of(db, "character", w.character_id, w.corporation_id) is group]
     return {"g": group, "auto": auto_tier(db, group), "raise": customers.show_markup(group), "figures": figures,
-            "jobs": jobs[:40], "more": max(0, len(jobs) - 40), "accounts": accounts, "site": site,
+            "jobs": jobs[:40], "more": max(0, len(jobs) - 40), "accounts": accounts, "site": site, "last_dm": last_dm,
             "block_default": customers.default_block_message(db)}
 
 

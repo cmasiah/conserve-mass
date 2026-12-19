@@ -43,6 +43,27 @@
     <button type="submit" class="ore-preset small">Link</button>
   </form>
 
+  {#- Their Discord DMs: each account's switches (the same ones the bot's buttons and /alerts
+      flip) and the last DM it was sent. -#}
+  {% if pick.accounts %}
+  <div class="hub-sec">Discord DMs</div>
+  <table class="ore-t hub-dmt" data-nosort>
+    <thead><tr><th>Account</th><th>📦 Delivery</th><th>🚚 Pick-up</th><th>Last DM</th></tr></thead>
+    <tbody>{% for u in pick.accounts %}{% set d = pick.last_dm.get(u.discord_user_id) %}
+      <tr><td><b>{{ u.discord_name or u.discord_user_id }}</b><span class="hub-who">as {{ u.character_name }}</span></td>
+        {% for kind, col in (('delivery', u.delivery_alerts), ('pickup', u.pickup_alerts)) %}
+        <td><form method="post" action="/hauling-v2/setup/discord/alerts" class="inline"><input type="hidden" name="csrf" value="{{ csrf }}">
+          <input type="hidden" name="discord_user_id" value="{{ u.discord_user_id }}"><input type="hidden" name="kind" value="{{ kind }}">
+          <input type="hidden" name="on" value="{{ 0 if col else 1 }}"><input type="hidden" name="gid" value="{{ g.id }}">
+          <button type="submit" class="hv-pill hv-pill-btn {{ 'hv-pill-ok' if col }}" data-tip="{{ 'Switch off' if col else 'Switch on' }} for them">{{ 'ON' if col else 'OFF' }}</button></form></td>
+        {% endfor %}
+        <td>{% if d %}<span {{ tc(d.title or d.ref, [['Kind', 'Pick-up' if d.ref.startswith('pickup:') else 'Delivery'], ['Queued', d.created_at | dt], ['Sent', d.sent_at | dt if d.sent_at else '—'], ['Why not', d.error or '']]) }}>
+          <i class="hv-pill {{ 'hv-pill-ok' if d.status == 'sent' else ('hv-pill-cap' if d.status in ('skipped', 'failed') else 'hv-pill-expected') }}">{{ {'sent': 'SENT', 'pending': 'WAITING', 'skipped': "DIDN'T ARRIVE", 'failed': "DIDN'T ARRIVE"}.get(d.status, d.status | upper) }}</i>
+          <span class="dim">{{ (d.sent_at or d.created_at) | delta }}</span></span>{% else %}<span class="dim">None yet</span>{% endif %}</td></tr>
+    {% endfor %}</tbody>
+  </table>
+  {% endif %}
+
   <div class="hub-sec">Settings</div>
   {% set TIER_TIP = {'': 'Decided for you: now ' ~ hub_labels[pick.auto], 'initiative': 'The formula: competitor less the undercut, never under fuel plus minimum profit', 'cherry': 'Fixed hub prices between home and each hub, either way; other legs use the formula', 'outside': 'The formula at outside rates'} %}
   <form class="hub-set" method="post" action="/hauling-v2/setup/group/{{ g.id }}" data-autosave>

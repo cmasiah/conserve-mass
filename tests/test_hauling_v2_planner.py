@@ -594,3 +594,20 @@ def test_a_shuttle_crew_parked_away_comes_in_as_one_fleet_and_either_end_may_sta
         a_first = p._shuttle(1, out, 4, back, crew, True, bare=False)
         p.fleet, p.cynos = None, None
         assert plan.cyno_lights <= a_first.cyno_lights
+
+
+def test_the_fleet_waits_for_its_slowest_hull_before_every_jump_and_jumps_are_numbered_alone():
+    from types import SimpleNamespace as NS
+    pilots = [NS(name="A", fatigue_min=0.0), NS(name="B", fatigue_min=0.0), NS(name="C", fatigue_min=30.0)]
+    steps = [{"kind": "load"}]
+    for i in range(6):                                   # out and back, three hulls, then one alone
+        who = ["A"] if i == 4 else ["A", "B", "C"]
+        steps += [{"kind": "jump", "ly": 5.66, "pilots": who}, {"kind": "unload" if i % 2 == 0 else "load"}]
+    plan = pl.Plan(kind="bulk", steps=steps)
+    pl.Planner._fleet_waits(NS(pilots=pilots), plan)
+    jumps = [s for s in steps if s["kind"] == "jump"]
+    assert [s["jn"] for s in jumps] == [1, 2, 3, 4, 5, 6] and all("jn" not in s for s in steps if s["kind"] != "jump")
+    assert jumps[0]["wait"] == 0 and all(s["wait"] > 0 for s in jumps[1:4])         # every jump back waits its cooldown
+    assert set(jumps[1]["waits"]) == {"A", "B", "C"}                                  # the whole fleet, not one hull
+    assert jumps[1]["wait"] == max(w["cool"] + w["hold"] for w in jumps[1]["waits"].values())
+    assert plan.fleet_finish == pytest.approx(sum(s["wait"] for s in jumps), abs=0.5)

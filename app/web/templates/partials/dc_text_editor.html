@@ -22,12 +22,10 @@
         {% if t.kind == 'dm' %}
         <div class="dc-pane-h"><span>Header</span><span class="dim">above the fields</span></div>
         <textarea name="body" id="dc-body" class="dc-body-xs" spellcheck="true" rows="3" aria-label="Header">{{ cur.body }}</textarea>
-        <div class="dc-rows">
-          <span class="dc-chips-l">Fields</span>
-          <span class="dc-row-fixed">{{ {'dm_courier': 'Volume · Reward · Collateral', 'dm_bulk': 'Volume · Contracts · Job'}.get(key, 'Volume · Reward · Collateral (bulk: Volume · Contracts · Job)') }}</span>
-          <input type="hidden" name="rows_sent" value="1">
-          {% for k, label in t.rows %}<label class="dc-row-opt"><input type="checkbox" name="rows" value="{{ k }}"{{ ' checked' if k in cur.rows }}>{{ label }}</label>{% endfor %}
-        </div>
+        <div class="dc-pane-h"><span>Fields</span><span class="dim">one a line · Name = {value}</span></div>
+        <textarea name="fields" id="dc-fields-in" class="dc-body-xs dc-fields-in" spellcheck="false" rows="{{ [cur.fields.count('\n') + 2, 5] | max }}" aria-label="Fields">{{ cur.fields }}</textarea>
+        <div class="dc-help"><code>Collateral = {collateral|None}</code> shows None when it's empty · <code>---</code> starts a new row ·
+          <code>[wide]</code> at the end takes the full width · a field that comes out empty is left out · <code>{stats}</code> is their totals block</div>
         <div class="dc-pane-h"><span>Sign-off</span><span class="dim">under the fields</span></div>
         <textarea name="signoff" id="dc-signoff" class="dc-body-xs" spellcheck="true" rows="4" aria-label="Sign-off">{{ cur.signoff }}</textarea>
         {{ chips }}

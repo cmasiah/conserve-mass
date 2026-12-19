@@ -103,14 +103,21 @@
     el('path', { class: 'g-dots', d }, world);
     overG = el('g', {}, svg);
     bubble = el('circle', { class: 'bubble', r: 0 }, overG);
-    const seenWay = {};                                    // the same jump flown again: bowed a little wider each time
+    // The same jump flown again shares its line: one path per way, labelled with every
+    // jump number that flies it (1·3·5), the ones done dimmed.
+    const ways = {};
     for (const j of M.jumps) {
-      const path = el('path', { class: 'leg' + (j.loaded ? ' is-loaded' : '') }, overG);
-      const num = el('text', { class: 'leg-n' }, overG);
-      num.textContent = j.n;
-      const way = j.a + '>' + j.b, k = seenWay[way] || 0;
-      seenWay[way] = k + 1;
-      legs.push({ j, path, num, k });
+      const key = j.a + '>' + j.b;
+      let w = ways[key];
+      if (!w) {
+        w = ways[key] = { path: el('path', { class: 'leg' + (j.loaded ? ' is-loaded' : '') }, overG),
+                          num: el('text', { class: 'leg-n' }, overG), legs: [] };
+      }
+      const t = el('tspan', {}, w.num);
+      t.textContent = (w.legs.length ? '·' : '') + (j.jn || j.n);
+      const L = { j, path: w.path, num: w.num, way: w, t, k: 0 };
+      w.legs.push(L);
+      legs.push(L);
     }
     const stops = new Set(M.jumps.flatMap(j => [j.a, j.b]));
     M.nodes.forEach((n, i) => {
@@ -185,15 +192,22 @@
     nextLeg = null;
     for (const L of legs) {
       L.c = curve(S(M.nodes[L.j.a]), S(M.nodes[L.j.b]), L.k);
+      const done = ticks.has(L.j.n);
+      if (!done && !nextLeg) nextLeg = L;
+      L.t.classList.toggle('is-done', done);
+      L.t.classList.toggle('is-pick', focus === L.j.n);
+    }
+    for (const L of legs) {
+      const w = L.way;
+      if (w.legs[0] !== L) continue;                   // each shared line drawn once
       L.path.setAttribute('d', `M${L.c[0][0]} ${L.c[0][1]}Q${L.c[1][0]} ${L.c[1][1]} ${L.c[2][0]} ${L.c[2][1]}`);
       const mid = along(L.c, 0.5);
       L.num.setAttribute('x', mid[0]); L.num.setAttribute('y', mid[1] + 5.5);
-      const done = ticks.has(L.j.n);
-      if (!done && !nextLeg) nextLeg = L;
+      const done = w.legs.every(x => ticks.has(x.j.n)), on = w.legs.some(x => x.j.n === focus);
       L.path.classList.toggle('is-done', done); L.num.classList.toggle('is-done', done);
-      L.path.classList.toggle('is-next', L === nextLeg);
-      L.path.classList.toggle('is-focus', focus === L.j.n);
-      L.num.classList.toggle('is-focus', focus === L.j.n);
+      L.path.classList.toggle('is-next', !!nextLeg && nextLeg.way === w);
+      L.path.classList.toggle('is-focus', on);
+      L.num.classList.toggle('is-focus', on);
     }
     if (FL) overG.insertBefore(FL.path, FL.num);          // drawn over the faded ones
     // each hull sits where its last ticked jump left it
@@ -231,9 +245,9 @@
   // again. Picking a step stops the tour and flies that step alone. Nothing zooms or moves.
   function setTour(L) {
     if (L === tourLeg) return;
-    if (tourLeg) { tourLeg.path.classList.remove('is-tour'); tourLeg.num.classList.remove('is-tour'); }
+    if (tourLeg) { tourLeg.path.classList.remove('is-tour'); tourLeg.num.classList.remove('is-tour'); tourLeg.t.classList.remove('is-now'); }
     tourLeg = L;
-    if (L) { L.path.classList.add('is-tour'); L.num.classList.add('is-tour'); }
+    if (L) { L.path.classList.add('is-tour'); L.num.classList.add('is-tour'); L.t.classList.add('is-now'); }
   }
   function frame(now) {
     raf = requestAnimationFrame(frame);

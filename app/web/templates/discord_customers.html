@@ -56,7 +56,7 @@
     <div class="hub-list" id="accounts">
       {% if hub.rows %}
       <table class="ore-t sortable hub-t" data-sort-key="hv2.hub">
-        <thead><tr><th data-sort="text">Customer</th><th data-sort="text">Tier</th><th data-sort="num">Disc.</th><th data-sort="text">Flags</th>
+        <thead><tr><th data-sort="text">Customer</th><th data-sort="text">Tier</th><th data-sort="num">Disc.</th><th data-sort="text">Flags</th><th data-sort="num">DMs</th>
           <th data-sort="num">Hauls</th><th data-sort="text">Last</th></tr></thead>
         <tbody>
           {% for r in hub.rows %}{% set g = r.g %}
@@ -69,6 +69,11 @@
               {%- if r.raise %}<i class="hv-pill hv-pill-cap">+{{ r.raise }}%</i>{% endif %}
               {%- if g.trusted %}<i class="hv-pill hv-pill-ok">TRUSTED</i>{% endif %}
               {%- if not (g.quotes_blocked or r.raise or g.trusted) %}<span class="dim">—</span>{% endif %}</td>
+            {% set al = r.alerts %}
+            <td class="hub-dms" data-v="{{ (2 if al.delivery else 0) + (1 if al.pickup else 0) if r.accounts else -1 }}"
+              {% if r.accounts %}{{ tc(g.display_name, [['Discord accounts', r.accounts], ['Delivery DMs on', al.delivery], ['Pick-up DMs on', al.pickup]]) }}{% endif %}>
+              {%- if r.accounts %}<i class="hub-dm {{ 'on' if al.delivery }}" aria-label="Delivery DMs {{ 'on' if al.delivery else 'off' }}">📦</i><i class="hub-dm {{ 'on' if al.pickup }}" aria-label="Pick-up DMs {{ 'on' if al.pickup else 'off' }}">🚚</i>
+              {%- else %}<span class="dim">—</span>{% endif %}</td>
             <td class="num" data-v="{{ r.hauls }}" {{ tc(g.display_name, [['Hauls', r.hauls], ['Open', r.open], ['Volume', r.m3 | m3], ['Paid', r.paid | isk]]) }}>{{ r.hauls or '—' }}</td>
             <td data-v="{{ r.last.isoformat() if r.last else '' }}" {% if r.last %}data-tip="{{ r.last | dt }}"{% endif %}>{{ r.last | delta if r.last else '—' }}</td>
           </tr>

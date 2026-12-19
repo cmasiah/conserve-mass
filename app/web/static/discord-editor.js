@@ -111,6 +111,8 @@
   if (titleIn) titleIn.addEventListener('input', later);
   const signoff = document.getElementById('dc-signoff');
   if (signoff) signoff.addEventListener('input', later);
+  const fieldsIn = document.getElementById('dc-fields-in');
+  if (fieldsIn) fieldsIn.addEventListener('input', later);
   form.addEventListener('change', (e) => { if (['style', 'ping', 'rows'].includes(e.target.name)) refresh(); });
   // Variables go into the box you were last typing in (a DM has a header and a sign-off).
   let target = body;

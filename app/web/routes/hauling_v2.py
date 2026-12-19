@@ -43,6 +43,14 @@ def _hms(minutes: float) -> str:
         else f"{secs // 60:02d}:{secs % 60:02d}"
 
 
+def _dur(minutes: float) -> str:
+    """A wait read at a glance: 45s, 4m 06s, 1h 05m."""
+    secs = int(round((minutes or 0) * 60))
+    if secs >= 3600:
+        return f"{secs // 3600}h {secs % 3600 // 60:02d}m"
+    return f"{secs // 60}m {secs % 60:02d}s" if secs >= 60 else f"{secs}s"
+
+
 def _short(units: float | None) -> str:
     """240k, 10.0M: isotopes at a glance."""
     if units is None:
@@ -137,7 +145,7 @@ def _page_ctx(db: Session, request: Request) -> tuple:
     if ctx.get("mode") == "quote":
         from app.services import freight
         ctx["systems"] = freight.fountain_names(db, limit=500)          # offered as you type
-    ctx.update(settings=s, hms=_hms, pct=_pct, short=_short, hull_presets=HULL_PRESETS, sim_kinds=SIM_KINDS, tiers=TIERS,
+    ctx.update(settings=s, hms=_hms, dur=_dur, pct=_pct, short=_short, hull_presets=HULL_PRESETS, sim_kinds=SIM_KINDS, tiers=TIERS,
                map=board.map_payload(db, steps, pilots, stand_in, s,
                                      local=board.local_jobs(db) if ctx.get("mode") != "quote" else None),
                stand_in=stand_in,
@@ -794,6 +802,20 @@ def group_unlink(request: Request, csrf: str = Form(""), kind: str = Form(""), e
     if gid and db.get(HaulCustomerGroup, gid) is not None:      # back to that customer, if it's still there
         return _setup(f"g{gid}")
     return _setup("customers")
+
+
+@router.post("/setup/discord/alerts")
+def discord_alerts(request: Request, csrf: str = Form(""), discord_user_id: int = Form(...), kind: str = Form("delivery"),
+                   on: int = Form(1), gid: int = Form(0), db: Session = Depends(get_db)):
+    """Switch a customer's delivery or pick-up DMs for them (as the bot's buttons and /alerts do)."""
+    from app.services.hauling_v2 import customer_alerts
+    require_csrf(request, csrf)
+    if kind not in customer_alerts.COLUMN:
+        raise HTTPException(400, "Unknown alert")
+    customer_alerts.set_on(db, discord_user_id, bool(on), kind=kind)
+    db.commit()
+    flash(request, f"{customer_alerts.ALERTS[kind][0]} {'on' if on else 'off'}")
+    return _setup(f"g{gid}") if gid else _setup("customers")
 
 
 @router.post("/hub/assign")

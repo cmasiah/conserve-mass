@@ -644,3 +644,51 @@ def test_every_hover_on_every_page_is_the_one_hover_card():
     css = (root / "css/hover-card.css").read_text()
     assert "removeAttribute('title')" in js and "wb-tip" in js                   # browser tooltips and old labels become the card
     assert "html.ftips .wb:hover .wb-tip" in css and ".tip-layer .tip-body {" in css
+
+
+def test_an_alt_corps_contract_dms_the_main_and_the_hub_shows_who_has_which_dms(client, center):  # noqa: F811
+    """A contract from an alt in a customer's approved alt corp reaches the main logged in to the
+    bot; the hub lists which DMs each customer has on, lets you flip them, and shows the last DM."""
+    db, _job = center
+    from app.models import HaulCustomerDM
+    from app.services.hauling_v2 import customer_alerts, linking
+    group = customers.create_group(db)
+    customers.link(db, group, "character", 9100, "Bob Main", head=True)
+    customers.link(db, group, "corporation", 5077, "Bob Alt Corp")
+    linking.store(db, 4242, "bobmain", 9100, "Bob Main", 5100, None)
+    db.commit()
+    assert customer_alerts.recipients(db, 9077, "delivery", 5077) == [4242]            # by the alt corp
+    assert customer_alerts.recipients(db, 9077, "delivery") == []                      # nothing ties the alt alone
+    assert customer_alerts.recipients(db, 9077, "pickup", 5077) == []                  # pick-up is off until asked
+    assert customer_alerts.recipients(db, 9007, "delivery", 5999) == []                # another corp: nobody
+    db.add(HaulCustomerDM(discord_user_id=4242, ref="bulk:1:4242", title="Delivered", body="", status="sent",
+                          created_at=utcnow(), sent_at=utcnow()))
+    db.commit()
+    page = client.get(f"/discord/customers?c={group.id}").text
+    row = page[page.index(f'id="g{group.id}"'):page.index("</tr>", page.index(f'id="g{group.id}"'))]
+    assert 'class="hub-dm on" aria-label="Delivery DMs on"' in row and 'class="hub-dm " aria-label="Pick-up DMs off"' in row
+    assert "Discord DMs" in page and ">SENT</i>" in page
+    out = client.post("/hauling-v2/setup/discord/alerts", data={**T, "discord_user_id": 4242, "kind": "pickup", "on": 1,
+                                                                 "gid": group.id}, follow_redirects=False)
+    assert out.headers["location"] == f"/discord/customers#g{group.id}"
+    db.expire_all()
+    assert customer_alerts.recipients(db, 9077, "pickup", 5077) == [4242]
+    assert client.post("/hauling-v2/setup/discord/alerts", data={**T, "discord_user_id": 4242, "kind": "x"}).status_code == 400
+
+
+def test_a_delivered_bulk_job_counts_its_volume_and_pay_in_the_hub(client, center):  # noqa: F811
+    db, job = center
+    from app.services.hauling_v2 import hub
+    group = setup.member_group(db, "character", 9006) or customers.group_of(db, "character", 9006, 5006)
+    if group is None:
+        client.post("/hauling-v2/hub/assign", data={**T, "kind": "character", "entity_id": 9006, "name": "Bulk Bob", "gid": 0})
+        db.expire_all()
+        group = setup.member_group(db, "character", 9006)
+    row = lambda: next(r for r in hub.overview(db)["rows"] if r["g"].id == group.id)   # noqa: E731
+    assert row()["hauls"] >= 1 and row()["m3"] == 0                     # not there yet: counted, no volume
+    job.status, job.agreed_reward_isk = "delivered", 90e6
+    pay = job.earned_isk
+    db.commit()
+    assert row()["m3"] == job.m3 > 0 and row()["paid"] == pay > 0
+    f = hub.detail(db, group)["figures"]
+    assert f["m3"] == job.m3 and f["paid"] == pay and f["done"] >= 1
