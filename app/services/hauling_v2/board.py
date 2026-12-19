@@ -926,6 +926,9 @@ def janice_facts(db: Session, link: str, may_janice=None) -> dict:
     return {"m3": got["m3"], "value": got["value"], "lines": got["lines"], "janice": True}
 
 
+MAX_QUOTE_M3 = 50_000_000    # about 150 jump freighter loads: anything bigger is a typo or a talk
+
+
 def simulate(db: Session, *, kind: str, frm: str = "", to: str = "", m3: float = 0.0,
              pickups: list[tuple[str, float]] | None = None, collateral: float = 0.0,
              tier: str = pricing.TIER_INITIATIVE, discount: float = 0.0, hulls: int | str = "auto",
@@ -937,6 +940,9 @@ def simulate(db: Session, *, kind: str, frm: str = "", to: str = "", m3: float =
     run = _new_run(pilots, stand_in, avoid)
     out = {"kind": kind, "quote": None, "strip": None, "run": run, "error": None, "label": "", "sim": None}
     try:
+        asked = sum(v for _n, v in pickups or ()) if kind == "bulk" else m3
+        if asked > MAX_QUOTE_M3:                      # an ISK value in the m³ box, most likely
+            raise PlanError(f"{asked:,.0f} m³ is more than a quote covers (up to {MAX_QUOTE_M3:,} m³) · check the m³")
         if kind == "bulk":
             if not pickups or not to:
                 raise PlanError("Pickups and a hub expected")
