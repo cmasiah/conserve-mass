@@ -1,7 +1,7 @@
 {% extends "base.html" %}
 {% from "partials/tipcard.html" import tc %}
 {% block head %}<meta http-equiv="refresh" content="120">
-<link rel="stylesheet" href="/static/css/ore.css?v={{ ASSET_V }}"><link rel="stylesheet" href="/static/home.css?v={{ ASSET_V }}">{% endblock %}
+<link rel="stylesheet" href="/static/css/ore.css?v={{ ASSET_V }}"><link rel="stylesheet" href="/static/css/haul-site.css?v={{ ASSET_V }}"><link rel="stylesheet" href="/static/home.css?v={{ ASSET_V }}">{% endblock %}
 {% block title %}Home · {{ APP_NAME }}{% endblock %}
 {% macro pct(a, b) %}{{ [[(100 * a / b) if b else 0, 0] | max, 100] | min | round(0) | int }}{% endmacro %}
 {% macro meter(value, of, tone='') %}<span class="meter {{ tone }}"><span style="width: {{ pct(value, of) }}%"></span></span>{% endmacro %}
@@ -14,7 +14,17 @@
 {%- set hauled = isk_weeks | selectattr('isk') | list -%}
 <div class="ore-hud home">
 
-<section class="hero" style="background-image: url('/static/banner.jpg?v={{ ASSET_V }}')" role="img" aria-label="Conserve Mass">
+{#- The banner: the hauling site's sign-in scene, live (haul-login.js): drifting dust and far
+    stars with now and then a ship jumping out, and the freighter leaving its breathing wormhole.
+    The corp's name sits bottom right over the moving hazard stripe. -#}
+<section class="hero hero-live" role="img" aria-label="Conserve Mass">
+  <canvas class="hs-sky" aria-hidden="true"></canvas>
+  <div class="hs-emblem" aria-hidden="true">
+    <canvas class="hs-hole"></canvas>
+    <img class="hs-ship" src="/static/haul-ship.webp?v={{ ASSET_V }}" alt="" width="880" height="364">
+    <i class="hs-shade"></i>
+  </div>
+  <div class="hero-brand" aria-hidden="true"><div class="hs-word">Conserve Mass</div><div class="hs-hazard"></div></div>
   <div class="hero-strip">
     <span>Welcome back, <strong>{{ user.name }}</strong></span>
     <span class="ore-spacer"></span>
@@ -123,4 +133,5 @@
   {% endif %}
 </div>
 </div>
+<script src="/static/haul-login.js?v={{ ASSET_V }}"></script>
 {% endblock %}

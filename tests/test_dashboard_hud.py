@@ -25,7 +25,7 @@ def test_home_is_on_the_ore_look_and_shows_only_what_says_something(client, seed
         assert f'k-l">{label}</span>' in page
     assert "<h2>Hauling</h2>" in page and "<h2>Industry</h2>" in page
     assert "<h2>Skill queues</h2>" not in page                     # its alerts sit in the Industry card
-    assert "Welcome back" in page and 'class="hero"' in page
+    assert "Welcome back" in page and 'class="hero hero-live"' in page and 'class="hs-hole"' in page and "haul-login.js" in page
     assert "0 expiring" not in page and "0 delivered" not in page and "Discord off" not in page
     assert "wb-tip" not in page and "hud-badge" not in page
 

@@ -1,4 +1,4 @@
-// The hauling site's sign-in page. Behind everything: drifting dust, far stars and now and then
+// The hauling site's sign-in page, and the live banner on Home. Behind everything: drifting dust, far stars and now and then
 // a ship jumping out. The emblem: a wormhole that turns slowly and pulses (see the second part).
 (() => {
   const cv = document.querySelector('.hs-sky');

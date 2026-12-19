@@ -25,3 +25,14 @@
 .ore-hud .compact-bars { height: 70px; margin: .3rem 0 .2rem; }
 .ore-hud .wb-bar { background: var(--amber); border-radius: 0; }
 .ore-hud .wb-lbl { font-size: .72rem; }
+
+/* The live banner: the hauling site's sign-in scene. The sky fills the banner (not the window),
+   the freighter and its wormhole sit left of centre, the name bottom right over the moving stripe. */
+.ore-hud .hero-live { background: radial-gradient(ellipse at 34% 45%, #0e1622 0%, #06090f 55%, #030407 100%); isolation: isolate; container-type: inline-size; }
+.ore-hud .hero-live .hs-sky { position: absolute; inset: 0; width: 100%; height: 100%; }
+.ore-hud .hero-live .hs-emblem { position: absolute; left: 4%; top: 6%; height: 84%; width: auto; aspect-ratio: 2 / 1; z-index: 1; }
+.ore-hud .hero-live .hero-brand { position: absolute; right: 2.2%; bottom: 3.2rem; z-index: 2; display: flex; flex-direction: column; align-items: flex-end; gap: .55rem; }
+.ore-hud .hero-live .hs-word { font-size: clamp(1.1rem, 3.7cqw, 3.4rem); margin: 0; padding: 0; }   /* sized to the banner, not the window */
+.ore-hud .hero-live .hs-hazard { width: 100%; }
+.ore-hud .hero-live .hero-strip { z-index: 3; }
+@container (max-width: 900px) { .ore-hud .hero-live .hs-emblem { left: -4%; } }
