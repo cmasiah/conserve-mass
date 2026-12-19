@@ -338,6 +338,11 @@
 .hud .fw-card .fw-legend { display: block; margin-top: 1px; color: #8b949e; }
 .hud .oz-badge { display: inline-block; margin-left: .3rem; padding: 0 .45rem; border-radius: 999px; border: 1px solid #2a7fa6; color: #7ec8e3; background: rgba(56, 189, 248, .1); font-size: .72rem; }
 .hud .oz-badge.dry { border-color: #c0392b; color: #e5484d; background: rgba(229, 72, 77, .1); text-decoration: line-through; }
+/* Ships: the drop alone (the amount is on its hover); dry = red and crossed through */
+.hud .ships-table .oz-badge { position: relative; padding: 0 .3rem; }
+.hud .ships-table .oz-badge.dry { text-decoration: none; }
+.hud .ships-table .oz-badge.dry::after { content: ""; position: absolute; left: 3px; right: 3px; top: 50%; border-top: 1.5px solid #e5484d; transform: rotate(-30deg); }
+.hud .ships-table td.ship-cat { white-space: nowrap; color: var(--muted, #8b98a5); }
 
 .hud button.hud-preset { font: inherit; cursor: pointer; text-align: left; }
 .hud .hud-drawer > summary .num { float: right; color: var(--hud-cyan); letter-spacing: .04em; }

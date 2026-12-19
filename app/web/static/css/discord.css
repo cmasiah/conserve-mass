@@ -161,7 +161,7 @@
   overflow-y: auto; background: var(--panel); border-left: 1px solid var(--amber); box-shadow: -18px 0 40px rgba(0, 0, 0, .55);
   transform: translateX(100%); visibility: hidden; transition: transform .22s ease, visibility 0s linear .22s; }
 html.dc-prev-open .ore-hud .dc-prev { transform: none; visibility: visible; transition: transform .22s ease; }
-html.dc-prev-instant .ore-hud .dc-prev, html.dc-prev-instant .dc-prev-tab, html.dc-prev-instant .ore-hud.dc { transition: none; }
+html.dc-prev-instant .ore-hud .dc-prev, html.dc-prev-instant .dc-prev-tab { transition: none; }
 .ore-hud .dc-prev .dc-pane-h .ch-x { margin-left: .5rem; }
 .dc-prev-tab { position: fixed; top: 38%; right: 0; z-index: 56; writing-mode: vertical-rl; padding: 12px 6px;
   font-family: inherit; font-size: 11.5px; font-weight: 700; line-height: 1; letter-spacing: .1em; text-transform: uppercase; color: #ffd591; background: #2a2010;
@@ -169,9 +169,12 @@ html.dc-prev-instant .ore-hud .dc-prev, html.dc-prev-instant .dc-prev-tab, html.
   box-shadow: -4px 4px 14px rgba(0, 0, 0, .5); transition: right .22s ease, background .15s; }
 .dc-prev-tab:hover { background: #3a2c12; color: #fff; }
 html.dc-prev-open .dc-prev-tab { right: min(480px, 94vw); background: var(--accent, #e8a33c); color: #141414; }
-.ore-hud.dc { transition: width .22s ease; }
-/* The page is full-bleed (left: 50% and its own width); opening the drawer narrows it from the right. */
-@media (min-width: 1440px) { html.dc-prev-open .ore-hud.hv.dc { width: calc(max(100%, min(100vw - 300px, 1800px)) - 480px); } }
+/* The Discord pages keep the usual page column and its margins (the hauling pages they borrow
+   from run edge to edge). Opening the Preview drawer moves the column left to make room. */
+.ore-hud.hv.dc { left: auto; width: auto; margin-left: 0; }
+main { transition: margin-right .22s ease; }
+html.dc-prev-instant main { transition: none; }
+@media (min-width: 1440px) { html.dc-prev-open main { margin-right: 480px; max-width: min(1320px, calc(100% - 480px)); } }
 
 /* The rail's sections */
 .ore-hud .dc-sec { display: flex; align-items: center; justify-content: space-between; margin: 1rem 0 .35rem; padding-bottom: .3rem;

@@ -303,3 +303,11 @@ def test_announce_leads_the_channel_list_and_its_sent_list_is_on_logs(client, wo
     monkeypatch.setattr(announce, "remove", gone)
     r = client.post("/discord/announce/5/remove", data=T, follow_redirects=False)
     assert r.headers["location"] == "/discord/logs#announcements"
+
+
+def test_the_discord_pages_keep_the_page_margins():
+    """The Discord pages borrow the hauling pages' look, which runs edge to edge; they keep the usual
+    page column instead, and the open Preview drawer moves that column left rather than covering it."""
+    css = open("app/web/static/css/discord.css").read()
+    assert ".ore-hud.hv.dc { left: auto; width: auto; margin-left: 0; }" in css
+    assert "html.dc-prev-open main { margin-right: 480px; max-width: min(1320px, calc(100% - 480px)); }" in css

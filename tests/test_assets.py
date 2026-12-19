@@ -504,6 +504,10 @@ def test_ship_browser_finds_cyno_ships_and_splits_fit_from_cargo(client, db):
     page = client.get("/industry/ships").text
     assert "Cyno Venture" in page and "Venture" in page and "450 ozone" in page and "2 assembled ships" in page
     assert "High slots" in page and "Cargo hold" in page
+    # Ozone is the drop alone (the amount on its hover); the ship's class has its own column
+    assert '>💧</span>' in page and "💧 Ozone" not in page and 'data-tip="450 ozone aboard"' in page
+    assert '<th data-sort="text">Category</th>' in page and '<td class="small ship-cat" data-v="Frigate">Frigate</td>' in page
+    assert '<span class="small muted">Frigate</span>' not in page
     cy = client.get("/industry/ships?cyno=any").text
     assert "Cyno Venture" in cy and cy.count('class="grp-row multi"') == 1
     # Assets: searching a ship type points at them; opening a ship separates fit from cargo.
