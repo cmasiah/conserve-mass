@@ -796,6 +796,20 @@ def group_unlink(request: Request, csrf: str = Form(""), kind: str = Form(""), e
     return _setup("customers")
 
 
+@router.post("/setup/discord/alerts")
+def discord_alerts(request: Request, csrf: str = Form(""), discord_user_id: int = Form(...), kind: str = Form("delivery"),
+                   on: int = Form(1), gid: int = Form(0), db: Session = Depends(get_db)):
+    """Switch a customer's delivery or pick-up DMs for them (as the bot's buttons and /alerts do)."""
+    from app.services.hauling_v2 import customer_alerts
+    require_csrf(request, csrf)
+    if kind not in customer_alerts.COLUMN:
+        raise HTTPException(400, "Unknown alert")
+    customer_alerts.set_on(db, discord_user_id, bool(on), kind=kind)
+    db.commit()
+    flash(request, f"{customer_alerts.ALERTS[kind][0]} {'on' if on else 'off'}")
+    return _setup(f"g{gid}") if gid else _setup("customers")
+
+
 @router.post("/hub/assign")
 def hub_assign(request: Request, csrf: str = Form(""), kind: str = Form("character"), entity_id: int = Form(...),
                name: str = Form(""), gid: int = Form(0), db: Session = Depends(get_db)):

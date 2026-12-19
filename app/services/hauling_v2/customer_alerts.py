@@ -4,8 +4,9 @@ Two alerts: **your haul was delivered** (a courier to the corp finished, or a bu
 out; on by default) and **your haul was picked up** (we accepted their courier, or collected the
 first of a bulk job's contracts; off until they switch it on, with a link to follow it on the
 hauling site). It goes to the Discord account logged in (/login) as the character who sent it,
-else to accounts logged in as that character's alts (characters in the same customer group;
-never a whole corporation, so one Cherry member's haul never pings the rest of Cherry).
+else to accounts logged in as that customer's characters (the customer found by the character,
+or by its corporation when that is one of the customer's alt corps; never a whole corporation,
+so one Cherry member's haul never pings the rest of Cherry).
 
 On by default. A customer switches it off or on with the buttons the bot keeps in the alerts
 channel (DISCORD_FREIGHT_CHANNEL_ID) or with /alerts. The alerts role
@@ -44,9 +45,12 @@ _sent: deque[float] = deque()         # monotonic times of customer messages sen
 
 # ------------------------------------------------------------------ who gets it
 
-def recipients(db: Session, character_id: int | None, kind: str = "delivery") -> list[int]:
+def recipients(db: Session, character_id: int | None, kind: str = "delivery", corp_id: int | None = None) -> list[int]:
     """Discord accounts to tell about this character's haul (that have this alert on): their
-    own login, else their alts'."""
+    own login, else the logins of their customer's characters. Their customer is found by the
+    character, or by its corporation when that is one of a customer's alt corps (an alt in an
+    approved alt corp sends; the main logged in to the bot hears). Only that customer's own
+    characters are told, never the rest of a corporation."""
     if not character_id or db.get(Character, character_id) is not None:
         return []                                       # nobody, or one of your own characters
     on = getattr(HaulDiscordUser, COLUMN[kind]).is_(True)
@@ -54,14 +58,20 @@ def recipients(db: Session, character_id: int | None, kind: str = "delivery") ->
                           .where(HaulDiscordUser.character_id == character_id, on)))
     if own:
         return own
-    gid = db.scalar(select(HaulGroupMember.group_id).where(HaulGroupMember.kind == "character",
-                                                           HaulGroupMember.entity_id == character_id))
-    if gid is None:
+    from app.services.hauling_v2 import customers
+    group = customers.group_of(db, "character", character_id, corp_id)
+    if group is None:
         return []
-    alts = select(HaulGroupMember.entity_id).where(HaulGroupMember.group_id == gid,
-                                                   HaulGroupMember.kind == "character")
+    chars = [m.entity_id for m in group.members if m.kind == "character"]
+    if not chars:
+        return []
     return list(db.scalars(select(HaulDiscordUser.discord_user_id)
-                           .where(HaulDiscordUser.character_id.in_(alts), on)))
+                           .where(HaulDiscordUser.character_id.in_(chars), on)))
+
+
+def _sender_corp(job) -> int | None:
+    return next((c.issuer_corp_id for c in getattr(job, "contracts", []) if c.issuer_id == job.issuer_id and c.issuer_corp_id),
+                None)
 
 
 KEEP_DAYS = 90      # customer DMs are kept this long (their refs stop a repeat, and deliveries are long done by then)
@@ -75,11 +85,11 @@ def prune(db: Session, now=None) -> int:
 
 
 def queue_delivered(db: Session, ref: str, character_id: int | None, title: str, body: str,
-                    fields: list | None = None, kind: str = "delivery") -> int:
+                    fields: list | None = None, kind: str = "delivery", corp_id: int | None = None) -> int:
     """Queue the message for everyone who should get it (that has `kind` on). Returns how many were new."""
     import json
     n = 0
-    for uid in recipients(db, character_id, kind):
+    for uid in recipients(db, character_id, kind, corp_id):
         stmt = insert(HaulCustomerDM).values(ref=f"{ref}:{uid}"[:64], discord_user_id=uid, title=title[:256],
                                              body=body, fields=json.dumps(fields) if fields else None,
                                              status="pending", attempts=0, created_at=utcnow()
@@ -137,7 +147,7 @@ def courier_delivered(db: Session, c) -> int:
     values["pilot"] = values["completed_by"].split(" (")[0]
     stats = stats_for(db, records.payer_of_contract(c)) if hasattr(c, "for_corporation") else {}
     title, head, fields = bot_texts.card(db, "dm_courier", values, stats)
-    return queue_delivered(db, f"courier:{c.contract_id}", c.issuer_id, title, head, fields)
+    return queue_delivered(db, f"courier:{c.contract_id}", c.issuer_id, title, head, fields, corp_id=getattr(c, "issuer_corp_id", None))
 
 
 def _track(kind: str, ref_id: int) -> str:
@@ -157,7 +167,8 @@ def courier_picked_up(db: Session, c) -> int:
               "collateral": f"{fmt_isk(c.collateral_isk)} ISK" if c.collateral_isk else "",
               "pilot": by.split(" (")[0], "track": _track("c", c.contract_id)}
     title, head, fields = bot_texts.card(db, "dm_pickup", values, None)
-    return queue_delivered(db, f"pickup:courier:{c.contract_id}", c.issuer_id, title, head, fields, kind="pickup")
+    return queue_delivered(db, f"pickup:courier:{c.contract_id}", c.issuer_id, title, head, fields, kind="pickup",
+                           corp_id=getattr(c, "issuer_corp_id", None))
 
 
 def bulk_picked_up(db: Session, job, c) -> int:
@@ -172,7 +183,8 @@ def bulk_picked_up(db: Session, job, c) -> int:
               "volume": fmt_m3(m3) if m3 else "", "contracts": str(len(job.contracts)) if job.contracts else "",
               "pilot": _completed_by(db, getattr(c, "acceptor_id", None)).split(" (")[0], "track": _track("b", job.id)}
     title, head, fields = bot_texts.card(db, "dm_pickup", values, None)
-    return queue_delivered(db, f"pickup:bulk:{job.id}", job.issuer_id, title, head, fields, kind="pickup")
+    return queue_delivered(db, f"pickup:bulk:{job.id}", job.issuer_id, title, head, fields, kind="pickup",
+                           corp_id=_sender_corp(job))
 
 
 def bulk_delivered(db: Session, job) -> int:
@@ -194,7 +206,7 @@ def bulk_delivered(db: Session, job) -> int:
     values["pilot"] = values["completed_by"].split(" (")[0]
     stats = stats_for(db, records.payer_of_job(job)) if hasattr(job, "live") else {}
     title, head, fields = bot_texts.card(db, "dm_bulk", values, stats)
-    return queue_delivered(db, f"bulk:{job.id}", job.issuer_id, title, head, fields)
+    return queue_delivered(db, f"bulk:{job.id}", job.issuer_id, title, head, fields, corp_id=_sender_corp(job))
 
 
 # ------------------------------------------------------------------ the switch

@@ -31,7 +31,7 @@ def test_the_delivery_dm_uses_your_wording(db, monkeypatch):
     bot_texts.save_quips(db, "Mass conserved.")
     db.commit()
     queued = []
-    monkeypatch.setattr(customer_alerts, "queue_delivered", lambda d, ref, cid, title, body, fields=None: queued.append((title, body, fields)) or 1)
+    monkeypatch.setattr(customer_alerts, "queue_delivered", lambda d, ref, cid, title, body, fields=None, **kw: queued.append((title, body, fields)) or 1)
     c = SimpleNamespace(contract_id=1, issuer_id=5, from_name="Gotime Industries", volume_m3=250000, collateral_isk=0, reward_isk=40e6,
                         acceptor_id=None, date_issued=datetime(2026, 12, 1, tzinfo=timezone.utc), date_completed=datetime(2026, 12, 1, 19, 8, tzinfo=timezone.utc),
                         start_location=SimpleNamespace(name="A"), end_location=SimpleNamespace(name="B"))
