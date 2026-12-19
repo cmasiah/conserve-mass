@@ -45,3 +45,11 @@
   background: radial-gradient(ellipse at 40% 50%, rgba(2, 3, 6, .55) 0, rgba(2, 3, 6, .3) 45%, transparent 72%); }
 /* A narrow banner: the ship sits higher and further right, so its bow stays clear of the welcome line */
 @container (max-width: 1000px) { .ore-hud .hero-live .hs-emblem { top: -42%; left: calc(78cqw - min(62.71cqw, 606.2px)); } }
+/* A mild shadow cut to the hull's shape: the underside darkens toward the bow (the keel, away
+   from the wormhole's light) and the tail darkens where it comes out of the throat. */
+.ore-hud .hero-live .hs-keel { position: absolute; left: 8%; top: 27%; width: 66%; aspect-ratio: 880 / 364; height: auto; pointer-events: none;
+  background:
+    radial-gradient(ellipse 34% 46% at 93% 24%, rgba(1, 2, 4, .55) 0, rgba(1, 2, 4, .25) 55%, transparent 100%),
+    radial-gradient(ellipse 40% 60% at 4% 92%, rgba(1, 2, 4, .5) 0, transparent 100%),
+    linear-gradient(162deg, transparent 48%, rgba(1, 2, 4, .22) 68%, rgba(1, 2, 4, .5) 92%);
+  -webkit-mask: url(haul-ship.webp) center / 100% 100% no-repeat; mask: url(haul-ship.webp) center / 100% 100% no-repeat; }
