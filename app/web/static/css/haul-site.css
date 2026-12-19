@@ -70,6 +70,17 @@
 .ore-hud .hs-ship, .ore-hud .hs-shade { position: absolute; left: 8%; top: 27%; width: 66%; aspect-ratio: 880 / 364; height: auto; }
 .ore-hud .hs-shade { background: radial-gradient(circle at 90% 22%, #010204 0 8%, rgba(1, 2, 4, .85) 14%, transparent 27%);
   -webkit-mask: url(../haul-ship.webp) center / 100% 100% no-repeat; mask: url(../haul-ship.webp) center / 100% 100% no-repeat; }
+.ore-hud .hs-shade { opacity: .7; }
+/* A mild shadow cut to the hull's shape: the underside darkens toward the bow (the keel, away
+   from the wormhole's light) and the tail darkens where it comes out of the throat, the top of
+   it still swallowed by the dark. */
+.ore-hud .hs-keel { position: absolute; left: 8%; top: 27%; width: 66%; aspect-ratio: 880 / 364; height: auto; pointer-events: none;
+  background:
+    radial-gradient(ellipse 22% 30% at 90% 4%, rgba(1, 2, 4, .64) 0, rgba(1, 2, 4, .49) 45%, rgba(1, 2, 4, .18) 75%, transparent 100%),
+    radial-gradient(ellipse 30% 42% at 94% 24%, rgba(1, 2, 4, .25) 0, rgba(1, 2, 4, .1) 55%, transparent 100%),
+    radial-gradient(ellipse 40% 60% at 4% 92%, rgba(1, 2, 4, .5) 0, transparent 100%),
+    linear-gradient(162deg, transparent 48%, rgba(1, 2, 4, .22) 68%, rgba(1, 2, 4, .5) 92%);
+  -webkit-mask: url(../haul-ship.webp) center / 100% 100% no-repeat; mask: url(../haul-ship.webp) center / 100% 100% no-repeat; }
 .ore-hud .hs-word { font-family: "Rajdhani", sans-serif; font-weight: 700; text-transform: uppercase; letter-spacing: .2em; line-height: 1;
   font-size: clamp(2rem, 8.4vw, 3.9rem); margin-top: -.6rem; padding-left: .2em;
   background: linear-gradient(180deg, #fff1c4 8%, #e9b44c 48%, #a86a12 92%); -webkit-background-clip: text; background-clip: text; color: transparent;
