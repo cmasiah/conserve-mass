@@ -26,13 +26,20 @@
 .ore-hud .wb-bar { background: var(--amber); border-radius: 0; }
 .ore-hud .wb-lbl { font-size: .72rem; }
 
-/* The live banner: the hauling site's sign-in scene. The sky fills the banner (not the window),
-   the freighter and its wormhole sit left of centre, the name bottom right over the moving stripe. */
-.ore-hud .hero-live { background: radial-gradient(ellipse at 34% 45%, #0e1622 0%, #06090f 55%, #030407 100%); isolation: isolate; container-type: inline-size; }
-.ore-hud .hero-live .hs-sky { position: absolute; inset: 0; width: 100%; height: 100%; }
-.ore-hud .hero-live .hs-emblem { position: absolute; left: 4%; top: 6%; height: 84%; width: auto; aspect-ratio: 2 / 1; z-index: 1; }
-.ore-hud .hero-live .hero-brand { position: absolute; right: 2.2%; bottom: 3.2rem; z-index: 2; display: flex; flex-direction: column; align-items: flex-end; gap: .55rem; }
-.ore-hud .hero-live .hs-word { font-size: clamp(1.1rem, 3.7cqw, 3.4rem); margin: 0; padding: 0; }   /* sized to the banner, not the window */
-.ore-hud .hero-live .hs-hazard { width: 100%; }
+/* The live banner: the hauling site's sign-in scene, zoomed in. The sky fills the banner (not the
+   window); the freighter and its wormhole are drawn large, right of centre, the swirl running off
+   the top and bottom; the wormhole lights the dark around it. The name sits bottom right over the
+   moving stripe. The emblem's throat is at 67.4% across and 41.2% down of it (haul-login.js). */
+.ore-hud .hero-live { isolation: isolate; container-type: inline-size; background:
+    radial-gradient(circle at 55% 44%, rgba(150, 172, 200, .20) 0, rgba(90, 112, 140, .10) 16%, rgba(40, 52, 70, .05) 30%, transparent 48%),
+    radial-gradient(circle at 55% 44%, rgba(245, 158, 11, .06) 0, transparent 22%),
+    #020306; }
+.ore-hud .hero-live .hs-sky { position: absolute; inset: 0; width: 100%; height: 100%; opacity: .8; }
+.ore-hud .hero-live .hs-emblem { position: absolute; height: 150%; width: auto; aspect-ratio: 2 / 1; top: -17%; z-index: 1;
+  left: calc(55cqw - min(62.71cqw, 606.2px)); }   /* throat at 55% across: banner height is min(31.03cqw, 300px), emblem 3× that wide */
+.ore-hud .hero-live .hero-brand { position: absolute; right: 2%; bottom: 2.9rem; z-index: 2; display: flex; flex-direction: column; align-items: flex-end; gap: .45rem; }
+.ore-hud .hero-live .hs-word { font-size: clamp(1rem, 2.8cqw, 2.6rem); margin: 0; padding: 0; }   /* sized to the banner, not the window */
+.ore-hud .hero-live .hs-hazard { width: 100%; height: 5px; }
 .ore-hud .hero-live .hero-strip { z-index: 3; }
-@container (max-width: 900px) { .ore-hud .hero-live .hs-emblem { left: -4%; } }
+.ore-hud .hero-live .hero-brand::before { content: ""; position: absolute; inset: -40% -10% -60% -18%; z-index: -1; pointer-events: none;
+  background: radial-gradient(ellipse at 60% 55%, rgba(2, 3, 6, .78) 0, rgba(2, 3, 6, .45) 45%, transparent 72%); }
