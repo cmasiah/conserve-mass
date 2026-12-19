@@ -347,7 +347,7 @@ def history(db: Session, who: HaulWebCustomer, limit: int = 60) -> dict:
     jobs = []
     for r in _all_rows(db, who):
         st = stage_of(r["kind"], r["status"], None)
-        jobs.append({"at": r["at"], "kind": r["kind"], "what": r["what"], "status": r["status"], "done": st["done"],
+        jobs.append({"at": r["at"], "kind": r["kind"], "what": r["what"], "status": r["status"], "done": st["hauled"],
                      "stage": st["label"], "cancelled": st["cancelled"], "ref": _ref(r["href"]),
                      "m3": r["m3"], "paid": r["paid"], "collateral": r["collateral"]})
     finished = [j for j in jobs if j["done"]]
@@ -388,7 +388,13 @@ def stage_of(kind: str, status: str, job=None) -> dict:
             at = 4
         elif job is not None and status == "closed":
             at = 3
-    return {"stages": stages, "at": at, "label": stages[at], "done": at == len(stages) - 1, "cancelled": False}
+    return {"stages": stages, "at": at, "label": stages[at], "done": at == len(stages) - 1, "cancelled": False,
+            "hauled": at >= HAULED_AT[kind == "courier"]}
+
+
+# The stage from which a job's volume, pay and collateral count as moved: a courier once it's
+# completed, a bulk job once its cargo is delivered (contracting it back is the last step).
+HAULED_AT = {True: len(COURIER_STAGES) - 1, False: BULK_STAGES.index("Delivered")}
 
 
 def _system_of(loc) -> tuple[int | None, str]:
