@@ -41,14 +41,8 @@
       <a href="{{ q('owner', 'corporation') }}" data-live class="{{ on('owner', 'corporation') }}">Corp <span class="tab-n">{{ counts.owner.corporation }}</span></a>
       <a href="{{ q('owner', 'character') }}" data-live class="{{ on('owner', 'character') }}">Personal <span class="tab-n">{{ counts.owner.character }}</span></a>
     </span>
-    {% if installers | length > 1 %}
-    <span class="tab-box f-who">
-      <span class="tab-group">Installer</span>
-      {% for iid, nm in installers %}<a href="{{ q('who', iid) }}" data-live class="{{ on('who', iid) }}">{{ nm }} <span class="tab-n">{{ counts.who[iid] }}</span></a>{% endfor %}
-    </span>
-    {% endif %}
   </div>
-  <input class="ore-find job-find" data-search type="search" placeholder="Find ( / )" autocomplete="off" aria-label="Find a job">
+  <input class="ore-find job-find" data-search type="search" placeholder="Search…" autocomplete="off" aria-label="Search jobs">
 </div>
 {% macro progress(pct, done) -%}
   <div class="meter {{ 'done' if done }}"><span style="width: {{ pct | round(0) }}%"></span></div>

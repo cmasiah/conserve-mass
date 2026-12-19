@@ -464,11 +464,24 @@ def _replace_jobs(db: Session, owner_type: str, owner_id: int, rows: list[dict])
     return kept
 
 
+def _refetch_if_unrecorded(db: Session, key: str, model, *where) -> None:
+    """Jobs stored before they recorded their blueprint item (blueprint_id) would stay that way:
+    while nothing changes ESI answers 'not modified' and the stored jobs are kept as they are.
+    So when any job of this owner lacks it, forget the ETag and take the whole list once."""
+    if db.scalar(select(model.job_id).where(*where, model.blueprint_id.is_(None)).limit(1)) is None:
+        return
+    state = db.get(SyncState, key)
+    if state is not None and state.etag:
+        state.etag = None
+
+
 async def sync_jobs() -> None:
     with session_scope() as db:
         type_ids: set[int] = set()
         for tok in _personal_tokens(db, SCOPE_CHAR_JOBS, "industry"):
             cid = tok.character_id
+            _refetch_if_unrecorded(db, f"jobs:char:{cid}", IndustryJob,
+                                   IndustryJob.owner_type == "character", IndustryJob.owner_id == cid)
             try:
                 token = await esi.access_token(db, cid)
                 res = await esi.get_cached_paged(
@@ -487,6 +500,8 @@ async def sync_jobs() -> None:
             db.commit()
 
         for corp_id in _tracked_corp_ids(db):
+            _refetch_if_unrecorded(db, f"jobs:corp:{corp_id}", IndustryJob,
+                                   IndustryJob.owner_type == "corporation", IndustryJob.owner_id == corp_id)
             try:
                 res = await _corp_get(db, corp_id, SCOPE_CORP_JOBS, f"jobs:corp:{corp_id}",
                                       f"/corporations/{corp_id}/industry/jobs",
@@ -504,6 +519,8 @@ async def sync_jobs() -> None:
             db.commit()
 
         for corp_id in _copy_corp_ids(db):       # copying jobs only, kept apart from everything above
+            from app.models import CherryCopyJob
+            _refetch_if_unrecorded(db, f"cjobs:corp:{corp_id}", CherryCopyJob, CherryCopyJob.corporation_id == corp_id)
             try:
                 res = await _corp_get(db, corp_id, SCOPE_CORP_JOBS, f"cjobs:corp:{corp_id}",
                                       f"/corporations/{corp_id}/industry/jobs",

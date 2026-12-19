@@ -161,3 +161,5 @@
 .ore-hud .ore-bar { display: flex; flex-wrap: wrap; align-items: center; gap: .6rem; margin: 0 0 .9rem; }
 .ore-hud [hidden] { display: none !important; }
 .ore-hud .sj-tabs { display: flex; gap: .4rem; margin-left: 1rem; }
+.ore-hud .ore-find { font-family: system-ui, sans-serif; letter-spacing: 0; }
+.ore-hud .ore-find::placeholder { color: #a1a1aa; opacity: 1; }
