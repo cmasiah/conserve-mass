@@ -232,7 +232,7 @@ def test_a_customer_sees_their_own_contracts_and_those_of_approved_alt_corps(sit
     assert rec["stats"] == {"hauls": 1, "open": 1, "m3": 50_000, "paid": 30e6, "collateral": 4e9}
     assert set(rec["jobs"][0]) == {"at", "kind", "what", "status", "done", "stage", "cancelled", "ref", "m3", "paid", "collateral"}   # no fuel, no profit
     page = c.get("/").text
-    assert "Your contracts" in page and ">COMPLETED<" in page and ">PENDING<" in page and "B → C-N4OD" not in page
+    assert "Your contracts" in page and ">COMPLETED<" in page and ">PENDING<" in page and ">B →</span>" not in page
     assert ">Collateral moved<" in page and ">Paid<" not in page and ">Collateral</th>" in page and "4.00B" in page
     assert 'data-sort-key="haul.site.jobs"' in page
     # the alt corporation, once approved, brings its contracts in
@@ -241,7 +241,7 @@ def test_a_customer_sees_their_own_contracts_and_those_of_approved_alt_corps(sit
     customers.link(db, group, "corporation", 7777, "Alt Pilot Corp")
     db.commit()
     page = c.get("/").text
-    assert "B → C-N4OD" in page and "ALT · Alt Pilot Corp" in page
+    assert ">B →</span>" in page and "ALT · Alt Pilot Corp" in page
     assert portal.history(db, who)["stats"]["hauls"] == 2
 
 
@@ -372,8 +372,12 @@ def test_stages_follow_eve_for_couriers_and_the_job_for_bulk():
     assert st("courier", "finished", None) == ("Completed", True)
     assert portal.stage_of("courier", "expired", None)["cancelled"]
     assert [st("bulk", s, None)[0] for s in ("new", "accepted", "hauling", "delivered")] == ["Pending", "Accepted", "In transit", "Delivered"]
-    done = NS(returns=[NS(status="outstanding")], contracts=[NS(status="finished")])
-    assert st("bulk", "delivered", done) == ("Contracted back", True)
+    waiting = NS(returns=[NS(status="outstanding")], contracts=[NS(status="finished")])
+    assert st("bulk", "delivered", waiting) == ("Contracted back", False)           # waiting for the customer
+    assert portal.stage_of("bulk", "delivered", waiting)["hauled"]                     # the haul itself is done
+    taken = NS(returns=[NS(status="finished")], contracts=[NS(status="finished")])
+    assert st("bulk", "delivered", taken) == ("Completed", True)                       # they accepted it
+    assert st("bulk", "closed", waiting) == ("Completed", True)                        # or the job was closed
     gone = NS(returns=[], contracts=[NS(status="expired")])
     assert portal.stage_of("bulk", "closed", gone)["cancelled"]
     bad_return = NS(returns=[NS(status="rejected")], contracts=[NS(status="finished")])
@@ -712,3 +716,22 @@ def test_a_delivered_bulk_job_counts_in_the_customers_totals(site, monkeypatch):
     assert after["open"] == before["open"] - 1
     assert portal.stage_of("bulk", "delivered")["hauled"] and not portal.stage_of("bulk", "hauling")["hauled"]
     assert portal.stage_of("courier", "finished")["hauled"] and not portal.stage_of("courier", "in_progress")["hauled"]
+
+
+def test_the_list_and_the_opened_order_show_the_same_stage(site, monkeypatch):
+    c, db = site
+    from app.models import BulkReturn, HaulWebCustomer
+    from app.services import hauls
+    k = _contract(db, 72, issuer=9001, kind="item_exchange", frm=101, volume=400_000, status="finished")
+    job = hauls.take_in(db, k, None)
+    job.status = "delivered"
+    db.add(BulkReturn(contract_id=880, job_id=job.id, status="outstanding"))
+    db.commit()
+    _sign_in(c, monkeypatch)
+    who = db.get(HaulWebCustomer, 9001)
+    row = lambda: next(j for j in portal.history(db, who)["jobs"] if j["ref"] == f"b{job.id}")   # noqa: E731
+    assert row()["stage"] == c.get(f"/order/b{job.id}.json").json()["label"] == "Contracted back"
+    db.query(BulkReturn).filter(BulkReturn.contract_id == 880).update({"status": "finished"})
+    db.commit()
+    db.expire_all()
+    assert row()["stage"] == c.get(f"/order/b{job.id}.json").json()["label"] == "Completed" and row()["done"]

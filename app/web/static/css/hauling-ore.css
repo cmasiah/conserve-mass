@@ -158,8 +158,8 @@
 .ore-hud .hv-svg .m-hub text, .ore-hud .hv-svg .m-stop text { fill: var(--bone); font-size: 11px; font-weight: 700; }
 .ore-hud .hv-svg .m-tether circle { fill: none; stroke: var(--green); stroke-width: 1.2; }
 .ore-hud .hv-svg .m-kick circle { fill: none; stroke: var(--amber); stroke-width: 1.2; stroke-dasharray: 2 2; }
-.ore-hud .hv-svg .m-jam path { fill: none; stroke: var(--red); stroke-width: 1.8; }
-.ore-hud .hv-svg .m-jam circle { fill: rgba(239, 68, 68, .14); stroke: var(--red); stroke-width: 1; }
+.ore-hud .hv-svg .m-jam path { fill: none; stroke: rgba(239, 68, 68, .5); stroke-width: 1.4; }   /* jams and incursions: there, not shouting */
+.ore-hud .hv-svg .m-jam circle { fill: rgba(239, 68, 68, .05); stroke: rgba(239, 68, 68, .35); stroke-width: 1; }
 .ore-hud .hv-svg .m-stop circle { fill: var(--canvas); stroke: var(--bone); stroke-width: 1.5; }
 .ore-hud .hv-svg .m-pilot path { fill: var(--bone); stroke: var(--canvas); stroke-width: 1; }
 .ore-hud .hv-svg .m-pilot text { fill: var(--bone); font-size: 9.5px; }
@@ -298,7 +298,7 @@
 .ore-hud .hv-svg .is-lit text { font-size: 13px; fill: var(--amber); }
 .ore-hud .hv-svg .beacon { fill: none; stroke: var(--amber); stroke-width: 2; opacity: 0; transform-box: fill-box; transform-origin: center; }
 .ore-hud .hv-svg .beacon.is-on { animation: hv-beacon 1.3s ease-out infinite; }
-.ore-hud .has-focus .hv-steps li:not(.is-focus) { opacity: .38; }
+.ore-hud .has-focus .hv-steps > li:not(.is-focus) { opacity: .38; }   /* the steps only: not the hull boxes inside a load */
 .ore-hud .hv-steps li.is-focus { border-color: var(--amber); }
 @keyframes hv-beacon { 0% { opacity: .95; transform: scale(.35); } 100% { opacity: 0; transform: scale(1.7); } }
 @media (prefers-reduced-motion: reduce) { .ore-hud .hv-svg.has-focus .leg.is-focus, .ore-hud .hv-svg .beacon.is-on { animation: none; opacity: 1; } }
