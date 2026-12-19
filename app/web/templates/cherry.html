@@ -192,9 +192,10 @@
 {% call dock("Cherry settings", dock_tabs) %}
 <section class="dock-pane" data-pane-id="cherry-set">
   <header class="dock-head"><div><span class="dock-kicker">Cherry Orchard</span><div class="dock-title">Settings</div></div>
+    <button type="submit" form="ch-set-form" class="ore-preset small dock-hsave">Save</button>
     <button type="button" class="icon-btn dock-x" data-dock-close data-tip="Close">✕</button></header>
   {#- Officers get this pane on their Stock page too: the view switch and the color numbers (shared with yours). Categories stay yours. -#}
-  <form method="post" action="{{ R }}/settings" class="dock-scroll dock-form ch-set">
+  <form method="post" action="{{ R }}/settings" class="dock-scroll dock-form ch-set" id="ch-set-form">
     <input type="hidden" name="csrf" value="{{ csrf }}">
     <div class="dock-card"><h4>View</h4>
       <label class="ch-chk"><input type="checkbox" id="ch-adv"> Hide Advanced Hulls <span class="ch-i" data-tip="Hides faction hulls, Lancers, supercarriers, titans and jump freighters. This browser remembers your choice.">i</span></label></div>
@@ -216,13 +217,13 @@
         </div>
       {% endfor %}
       </div></div>{% endif %}
-    <div class="dock-row dock-save"><button class="ore-preset">Save</button></div>
   </form>
 </section>
 <section class="dock-pane" data-pane-id="cherry-alerts">
   <header class="dock-head"><div><span class="dock-kicker">Cherry Orchard</span><div class="dock-title">Alerts</div></div>
+    {% if ADMIN %}<button type="submit" form="ch-alert-form" class="ore-preset small dock-hsave">Save</button>{% endif %}
     <button type="button" class="icon-btn dock-x" data-dock-close data-tip="Close">✕</button></header>
-  {% if ADMIN %}<form method="post" action="/cherry/alerts" class="dock-scroll dock-form ch-set">
+  {% if ADMIN %}<form method="post" action="/cherry/alerts" class="dock-scroll dock-form ch-set" id="ch-alert-form">
     <input type="hidden" name="csrf" value="{{ csrf }}">{% else %}<div class="dock-scroll ch-set">{% endif %}
     {% if ADMIN %}<div class="dock-card"><h4>Alert on <span class="ch-i" data-tip="Goes to Home and to your notifications (set on Notifications, e.g. a Discord message). The bell on a category title silences that whole category.">i</span></h4>
       <label class="ch-chk"><input type="checkbox" name="alert_hulls" value="1" {{ 'checked' if alert_on.hulls }}> Hulls at the red number</label>
@@ -233,7 +234,7 @@
       {% for a in attention %}
         <div class="ch-attn b{{ a.band }}{{ ' out' if a.have == 0 }}" data-tid="{{ a.type_id }}"{% if a.adv %} data-adv{% endif %}>
           <span class="ch-an">{{ a.name }}</span><span class="ch-av">{{ '{:,}'.format(a.have) }}/{{ '{:,}'.format(a.min) }}</span>
-          {% if ADMIN %}<button type="button" class="ch-attn-x" data-attn-x aria-label="Silence {{ a.name }}">✕</button>{% endif %}</div>
+          {% if ADMIN %}<button type="button" class="ch-attn-x act" data-attn-x aria-label="Silence {{ a.name }}">✕</button>{% endif %}</div>
       {% else %}<div class="ore-empty">Nothing needs attention.</div>{% endfor %}
       </div></div>
 {% if ADMIN %}
@@ -244,8 +245,7 @@
         <label class="ch-chk" data-name="{{ it.name | lower }}"><input type="checkbox" name="mute_item" value="{{ it.type_id }}" {{ 'checked' if it.type_id in mute.skip }}>
           <span class="ch-mn">{{ it.name }}</span><span class="ch-mg">{{ it.group }}</span><span class="ch-mc b{{ it.band }}{{ ' out' if it.have == 0 }}">{{ '{:,}'.format(it.have) }}</span></label>
       {% endfor %}
-      </div></div>
-    <div class="dock-row dock-save"><button class="ore-preset">Save</button></div>{% endif %}
+      </div></div>{% endif %}
   {% if ADMIN %}</form>{% else %}</div>{% endif %}
 </section>
 <section class="dock-pane" data-pane-id="cherry-hist">
@@ -264,11 +264,17 @@
   {#- One line per contract: copies, who, when. Click it for every blueprint, the stock before
       and after, and Undo. -#}
   <table class="ore-t ch-hist" data-nosort data-page-size="12">
-    <tbody>{% for h in history %}<tr class="is-link" data-contract="{{ h.contract }}"><td>
-      <div class="ch-h-top"><b class="ch-h-n {{ 'ch-pos' if h.returned else 'ch-neg' }}">{{ '+' if h.returned else '−' }}{{ h.delta | abs }}</b>
-        <span class="ch-h-to"><span class="ch-h-k">{{ 'Back from' if h.returned else 'To' }}</span> <b>{{ h.to }}</b></span>
-        <span class="ch-when">{{ h.at | delta(now) }}</span></div>
-      <div class="ch-h-ord">{{ h.lines | length }} blueprint{{ 's' if h.lines | length != 1 }} · {{ 'returned' if h.returned else h.status }}{% if h.order %} · order #{{ h.order.id }}{% endif %}</div>
+    {#- The status sits under the time, in grey once accepted (or returned); anything else
+        (posted and waiting, or gone wrong) stands out. -#}
+    <tbody>{% for h in history %}{% set st = 'returned' if h.returned else (h.status or '') %}<tr class="is-link" data-contract="{{ h.contract }}"><td>
+      <div class="ch-h-row"><div class="ch-h-main">
+        <div class="ch-h-top"><b class="ch-h-n {{ 'ch-pos' if h.returned else 'ch-neg' }}">{{ '+' if h.returned else '−' }}{{ h.delta | abs }}</b>
+          <span class="ch-h-to"><span class="ch-h-k">{{ 'Back from' if h.returned else 'To' }}</span> <b>{{ h.to }}</b></span></div>
+        <div class="ch-h-ord">{{ h.lines | length }} blueprint{{ 's' if h.lines | length != 1 }}{% if h.order %} · order #{{ h.order.id }}{% endif %}</div>
+      </div><div class="ch-h-side">
+        <span class="ch-when">{{ h.at | delta(now) }}</span>
+        {% if st %}<i class="ch-h-badge {{ 'ch-st-done' if st in ('accepted', 'returned') else ('ch-st-wait' if st == 'posted' else 'ch-st-bad') }}">{{ st }}</i>{% endif %}
+      </div></div>
     </td></tr>{% endfor %}</tbody>
   </table>
   {% else %}<div class="ore-empty">No contract stock changes yet.</div>{% endif %}
@@ -304,19 +310,19 @@
   <input type="hidden" name="name" required>
   <textarea name="text" rows="10" placeholder="Open it in game · Ctrl+A · Ctrl+C · then Ctrl+V here." required aria-label="Contents" style="width:100%"></textarea>
   <div class="small muted" id="fill-note" style="margin:.4rem 0"></div>
-  <div class="dock-row"><button class="ore-preset">Save contents</button>
-    <button class="ore-preset ch-empty-it" name="do" value="empty" formnovalidate data-tip="Everything was moved out: the container holds nothing now">Empty it</button></div>
+  <div class="dock-row ch-fill-row"><button class="ore-preset danger ch-empty-it" name="do" value="empty" formnovalidate>Empty it</button>
+    <button class="ore-preset ch-save-it">Save contents</button></div>
 </form></dialog>
 {% if boxes %}
 <table class="sortable ore-t" data-sort-key="cherry-boxes" data-page-size="15">
   <thead><tr><th data-sort="text">Container</th><th class="num" data-sort="num">Item types</th><th class="num" data-sort="num">Units</th><th class="num" data-sort="num">Copies</th><th data-sort="num" data-default="asc">Pasted</th><th></th></tr></thead>
   <tbody>{% for b in boxes %}<tr class="{{ 'ch-empty-box' if not b.kinds }}" data-box="{{ b.name }}">
-    <td data-v="{{ b.name }}" data-c="name">{{ b.name }}{% if not b.kinds %} <span class="ch-pill">empty</span>{% endif %}{% if b.excluded %} <span class="ch-pill ch-pill-off" data-tip="Searchable, but left out of every number: tiles, alerts, distribution, the members' view">not counted</span>{% endif %}</td>
+    <td data-v="{{ b.name }}" data-c="name">{{ b.name }}{% if not b.kinds %} <span class="ch-pill">empty</span>{% endif %}{% if b.excluded %} <span class="ch-pill ch-pill-off">not counted</span>{% endif %}</td>
     <td class="num" data-v="{{ b.kinds }}" data-c="kinds">{{ b.kinds }}</td><td class="num" data-v="{{ b.units }}" data-c="units">{{ '{:,}'.format(b.units) }}</td>
     <td class="num" data-v="{{ b.copies }}" data-c="copies">{{ b.copies }}</td>
     <td class="small muted" data-c="at" data-v="{{ b.at.timestamp() if b.at else 0 }}">{{ b.at | delta(now) if b.at else 'never' }}</td>
     <td class="nowrap"><button type="button" class="ore-preset small" data-fill="{{ b.name }}">Paste into</button>
-      <form method="post" action="/cherry/boxes/exclude" class="inline" data-inplace="exclude"><input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="id" value="{{ b.id }}"><input type="hidden" name="excluded" value="{{ '0' if b.excluded else '1' }}"><button class="ore-preset small{{ ' active' if b.excluded }}" data-tip="{{ 'Count it in the numbers again' if b.excluded else 'Leave it out of the numbers (poor ME/TE, few runs). It stays searchable.' }}">{{ 'Count it' if b.excluded else 'Exclude' }}</button></form>
+      <form method="post" action="/cherry/boxes/exclude" class="inline" data-inplace="exclude"><input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="id" value="{{ b.id }}"><input type="hidden" name="excluded" value="{{ '0' if b.excluded else '1' }}"><button class="ore-preset small{{ ' active' if b.excluded }}">{{ 'Count it' if b.excluded else 'Exclude' }}</button></form>
       <form method="post" action="/cherry/boxes/remove" class="inline" data-inplace="remove" data-ask="Remove this container and what it holds?"><input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="id" value="{{ b.id }}"><button class="ch-x" data-tip="Remove this container">✕</button></form></td>
   </tr>{% endfor %}</tbody>
 </table>
@@ -374,7 +380,7 @@
     var empty = e.submitter && e.submitter.value === 'empty';
     if (empty && !confirm('Empty ' + f.name.value + '? It will hold nothing until you paste into it again.')) return;
     var data = new FormData(f); if (empty) data.set('do', 'empty');
-    var btn = f.querySelector('.dock-row button'); btn.disabled = true; msg.textContent = 'Saving…';
+    var btn = f.querySelector('.ch-save-it'); btn.disabled = true; msg.textContent = 'Saving…';
     fetch(f.action, {method: 'POST', body: new URLSearchParams(data), headers: {'X-Requested-With': 'fetch'}})
       .then(function (r) { return r.json(); })
       .then(function (d) {
@@ -410,12 +416,10 @@
           if (form.dataset.inplace === 'remove') { tr.remove(); return; }
           var off = d.excluded, cell = tr.querySelector('[data-c=name]'), badge = cell.querySelector('.ch-pill-off');
           if (off && !badge) { badge = document.createElement('span'); badge.className = 'ch-pill ch-pill-off'; badge.textContent = 'not counted';
-            badge.dataset.tip = "Searchable, but left out of every number: tiles, alerts, distribution, the members' view";
             cell.appendChild(document.createTextNode(' ')); cell.appendChild(badge); }
           if (!off && badge) badge.remove();
           form.querySelector('[name=excluded]').value = off ? '0' : '1';
           btn.textContent = off ? 'Count it' : 'Exclude'; btn.classList.toggle('active', off);
-          btn.dataset.tip = off ? 'Count it in the numbers again' : 'Leave it out of the numbers (poor ME/TE, few runs). It stays searchable.';
           msg.textContent = d.msg; msg.className = 'small ok-text';
         })
         .catch(function () { msg.textContent = 'Save failed. Try again.'; msg.className = 'small warn-text'; })

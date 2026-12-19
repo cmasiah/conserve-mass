@@ -241,13 +241,12 @@ class ConserveMassBot(discord.Client):
             if not ans.public:
                 await interaction.followup.send(ans.text, ephemeral=True)
                 return
-            url = route_url(kind, pickup, destination, volume, collateral, items)
-            track = {"view": v} if (v := track_view(url)) is not None else {}    # See the route, on the hauling site
+            url = route_url(kind, pickup, destination, volume, collateral, items)   # See the route, inside the card
             if CORP_ICON.exists():                         # top-right thumbnail, sent as an attachment
-                await interaction.followup.send(embed=quote_embed(ans, thumbnail=True), ephemeral=True,
-                                                file=discord.File(CORP_ICON, filename=CORP_ICON.name), **track)
+                await interaction.followup.send(embed=quote_embed(ans, thumbnail=True, route=url), ephemeral=True,
+                                                file=discord.File(CORP_ICON, filename=CORP_ICON.name))
             else:
-                await interaction.followup.send(embed=quote_embed(ans), ephemeral=True, **track)
+                await interaction.followup.send(embed=quote_embed(ans, route=url), ephemeral=True)
             if who["is_owner"]:                            # the margin is for the owner's eyes only
                 await interaction.followup.send(embed=private_embed(ans), ephemeral=True)
 
@@ -487,13 +486,15 @@ def customers_reply(db, which: str) -> str:
     return customers.reply(db, which)
 
 
-def quote_embed(ans, thumbnail: bool = False) -> discord.Embed:
+def quote_embed(ans, thumbnail: bool = False, route: str | None = None) -> discord.Embed:
     """A Hauling v2 quote as the customer sees it (sent privately), in one card: route, volume, who it goes to,
     collateral, rate and the Reward last. Courier to, Collateral and Reward are code blocks,
     which Discord gives a copy button, to paste straight into the in-game contract.
-    Nothing private."""
+    Nothing private. With `route` (the hauling site opened on this quote), the heading is a link to it
+    and the Route field reads "See the route"."""
     q, courier, color = ans.quote, ans.kind == "courier", 0xF1C40F
-    card = discord.Embed(description=f"# {ans.route.frm} → {ans.route.to} · {ans.route.ly:.2f} LY"
+    head = f"{ans.route.frm} → {ans.route.to} · {ans.route.ly:.2f} LY"
+    card = discord.Embed(description=(f"# [{head}]({route})" if route else f"# {head}")
                          + ("\n🍒 **CDSY flat rate**" if q.cherry_rate else ""), color=color)
     card.set_author(name=COURIER_TO)
     if thumbnail:
@@ -511,7 +512,8 @@ def quote_embed(ans, thumbnail: bool = False) -> discord.Embed:
         for _ in range(1 if second else 2):
             card.add_field(name=BLANK, value=BLANK, inline=True)
 
-    row("Route", f"{ans.route.frm} → {ans.route.to}", second=("Volume", f"{ans.m3:,.0f} m³"))
+    row("Route", f"[🗺️ See the route]({route})" if route else f"{ans.route.frm} → {ans.route.to}",
+        second=("Volume", f"{ans.m3:,.0f} m³"))
     rate = f"{q.price / ans.m3:,.2f} ISK/m³" if ans.m3 else "—"
     if courier:
         exp, days = contract_terms()

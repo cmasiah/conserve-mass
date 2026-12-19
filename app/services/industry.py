@@ -317,8 +317,8 @@ def _replace_copy_jobs(db: Session, corp_id: int, rows: list[dict]) -> int:
             continue
         db.merge(CherryCopyJob(
             job_id=j["job_id"], corporation_id=corp_id, installer_id=j["installer_id"],
-            blueprint_type_id=j["blueprint_type_id"], runs=j.get("runs", 1), status=j["status"],
-            start_date=_dt(j["start_date"]), end_date=_dt(j["end_date"]), last_seen_at=now))
+            blueprint_type_id=j["blueprint_type_id"], blueprint_id=j.get("blueprint_id"), runs=j.get("runs", 1),
+            status=j["status"], start_date=_dt(j["start_date"]), end_date=_dt(j["end_date"]), last_seen_at=now))
         kept += 1
     return kept
 
@@ -453,7 +453,8 @@ def _replace_jobs(db: Session, owner_type: str, owner_id: int, rows: list[dict])
         db.merge(IndustryJob(
             job_id=j["job_id"], owner_type=owner_type, owner_id=owner_id,
             installer_id=j["installer_id"], activity_id=j["activity_id"],
-            blueprint_type_id=j["blueprint_type_id"], product_type_id=j.get("product_type_id"),
+            blueprint_type_id=j["blueprint_type_id"], blueprint_id=j.get("blueprint_id"),
+            product_type_id=j.get("product_type_id"),
             runs=j.get("runs", 1), status=j["status"],
             location_id=j.get("output_location_id") or j.get("location_id")
             or j.get("station_id"),

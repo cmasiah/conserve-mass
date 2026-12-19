@@ -71,7 +71,10 @@ Take 10k, 2.5m, 1b; empty = no target">
         <div class="dock-card"><h4 data-tip="Below minimum: how much to buy to get back to it">To buy <span class="pill {{ 'warn' if shopping else 'ok' }} small">{{ shopping | length }}</span></h4>
           {% for name, n, place in shopping[:6] %}<div class="mat-row"><span>{{ name }}{% if place %} <span class="muted small">· {{ place }}</span>{% endif %}</span><span class="num">{{ '{:,}'.format(n) }}</span></div>{% endfor %}
           {% if shopping | length > 6 %}<div class="small muted">+{{ shopping | length - 6 }} more (all copied)</div>{% endif %}
-          <div class="dock-row">{{ copy_button(clip_shop, "Copy buy list", "small primary") }}<a class="small" href="/industry/materials/export.txt?list=shopping&scope={{ scope }}">text</a></div></div>
+          <div class="dock-row">{{ copy_button(clip_shop, "Copy buy list", "small primary") }}
+            <button type="button" class="small mat-janice-b" data-scope="{{ scope }}" data-csrf="{{ csrf }}"{{ ' disabled' if not clip_shop }}>🔗 Janice link</button>
+            <a class="small" href="/industry/materials/export.txt?list=shopping&scope={{ scope }}">text</a></div>
+          <div class="small mat-janice" aria-live="polite" hidden></div></div>
         <div class="dock-card"><h4 data-tip="Above maximum: the excess you could sell">To sell <span class="pill {{ 'info' if selling else 'ok' }} small">{{ selling | length }}</span></h4>
           {% for name, n, place in selling[:6] %}<div class="mat-row"><span>{{ name }}{% if place %} <span class="muted small">· {{ place }}</span>{% endif %}</span><span class="num">{{ '{:,}'.format(n) }}</span></div>{% endfor %}
           {% if selling | length > 6 %}<div class="small muted">+{{ selling | length - 6 }} more (all copied)</div>{% endif %}
@@ -158,6 +161,34 @@ An item in several stockpiles shows all together; open it to set each one">Min /
 <script src="/static/tables.js?v={{ ASSET_V }}"></script>
 <script nonce="{{ csp_nonce() }}">
 (() => {
+  // Janice link: the buy list as a saved Janice appraisal at Jita buy. The link shows under the
+  // buttons and is copied, ready to paste or open.
+  document.addEventListener('click', (e) => {
+    const b = e.target.closest('.mat-janice-b'); if (!b) return;
+    const out = b.closest('.dock-card').querySelector('.mat-janice');
+    const label = b.textContent;
+    b.disabled = true; b.textContent = 'Asking Janice…'; out.hidden = true;
+    fetch('/industry/materials/janice', { method: 'POST', credentials: 'same-origin',
+      body: new URLSearchParams({ csrf: b.dataset.csrf, scope: b.dataset.scope }) })
+      .then(r => r.json())
+      .then(d => {
+        out.hidden = false; out.className = 'small mat-janice ' + (d.ok ? 'ok-text' : 'warn-text');
+        if (!d.ok) { out.textContent = d.msg; return; }
+        const a = document.createElement('a'); a.href = d.url; a.target = '_blank'; a.rel = 'noopener'; a.textContent = d.url.replace(/^https:\/\//, '');
+        // A Copy link button beside it (the page's usual copy, which works over plain http too)
+        const clip = document.createElement('span'); clip.className = 'clip';
+        const src = document.createElement('textarea'); src.className = 'clip-src'; src.readOnly = true; src.tabIndex = -1; src.value = d.url;
+        const cb = document.createElement('button'); cb.type = 'button'; cb.className = 'small'; cb.dataset.copy = ''; cb.textContent = '📋 Copy link';
+        clip.append(src, cb);
+        out.replaceChildren(a, document.createTextNode(' '), clip);
+        // Copy it straight away where the browser still allows it; say so only if it worked
+        const said = (ok) => { if (ok) cb.textContent = '✓ Copied'; };
+        if (navigator.clipboard && window.isSecureContext) navigator.clipboard.writeText(d.url).then(() => said(true), () => {});
+        else { src.style.display = 'block'; src.select(); try { said(document.execCommand('copy')); } catch (_) {} src.style.display = ''; }
+      })
+      .catch(() => { out.hidden = false; out.className = 'small mat-janice warn-text'; out.textContent = 'No link: the page couldn\'t reach the server.'; })
+      .then(() => { b.disabled = false; b.textContent = label; });
+  });
   // Shopping list: show / hide the stock levels in place; the address keeps the choice.
   document.addEventListener('click', (e) => {
     const btn = e.target.closest('.shop-toggle'); if (!btn) return;

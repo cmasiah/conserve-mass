@@ -29,6 +29,9 @@
     const t = e.target.closest('[data-dock]');
     if (t) { show(t.dataset.dock, !(st.open && st.pane === t.dataset.dock)); return; }
     const d = dock();
+    // A click that rebuilt its own button (a pager's Next/Prev) leaves the target off the page:
+    // that was inside, not an outside click, so the drawer stays open.
+    if (!e.target.isConnected) return;
     if (st.open && d && !d.contains(e.target) && !e.target.closest('dialog')) show(null, false);
   });
   document.addEventListener('keydown', e => { if (e.key === 'Escape' && st.open) show(null, false); });

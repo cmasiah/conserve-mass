@@ -448,7 +448,7 @@ def test_a_discord_quote_comes_with_see_the_route(site, monkeypatch):
     assert route_url("courier", "A", "B", "1", None) is None and track_view(None) is None    # no site set up: no button
     src = open("app/discord_bot.py").read()
     sends = src[src.index("ans = await asyncio.to_thread(work)"):src.index("if who[\"is_owner\"]:")]
-    assert sends.count("**track)") == 2                  # both ways the card is sent carry the button
+    assert sends.count("route=url)") == 2 and "view=" not in sends   # the link lives in the card; no button under it
 
 
 def test_see_the_route_signs_in_first_then_lands_on_the_quote_uncounted(site):

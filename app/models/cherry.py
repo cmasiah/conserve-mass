@@ -139,6 +139,7 @@ class CherryCopyJob(Base):
     corporation_id: Mapped[int] = mapped_column(BigInteger, index=True)
     installer_id: Mapped[int] = mapped_column(BigInteger)
     blueprint_type_id: Mapped[int] = mapped_column(BigInteger)
+    blueprint_id: Mapped[int | None] = mapped_column(BigInteger, index=True)   # the blueprint item being copied
     runs: Mapped[int] = mapped_column(Integer, default=1)      # copies being made
     status: Mapped[str] = mapped_column(String(16))
     start_date: Mapped[datetime] = mapped_column(UTCDateTime)

@@ -59,6 +59,19 @@ a { color: var(--teal); }
 .or-list .ic { width: 56px; } .or-list .ic img { display: block; border-radius: 2px; }
 .or-list .nm { font-weight: 600; } .or-list .ct { color: var(--dim); font-size: .9rem; }
 .or-list .num, .or-list th.num { text-align: right; white-space: nowrap; }
+.or-list th.num { font-family: "Rajdhani", sans-serif; }   /* a header reads like the others; only the numbers below are monospaced */
+/* Stock's i and its card */
+.or-th-stock { position: relative; }
+.or-i { display: inline-grid; place-items: center; width: 15px; height: 15px; margin-left: .3rem; padding: 0; vertical-align: 1px;
+  border: 1px solid var(--dim); border-radius: 2px; background: none; color: var(--dim); font: 700 .62rem/1 "Rajdhani", sans-serif; cursor: pointer; }
+.or-i:hover, .or-i[aria-expanded="true"] { color: var(--teal); border-color: var(--teal); }
+.or-pop { position: absolute; top: calc(100% + 4px); right: 0; z-index: 30; width: 19rem; display: grid; gap: .35rem; padding: .7rem .8rem;
+  background: var(--panel2); border: 1px solid var(--line); border-left: 2px solid var(--teal); border-radius: 2px;
+  box-shadow: 0 12px 30px rgba(0, 0, 0, .55); color: var(--ink); font-size: .84rem; font-weight: 400; line-height: 1.4;
+  text-align: left; white-space: normal; text-transform: none; letter-spacing: 0; cursor: default; }
+.or-pop[hidden] { display: none; }
+.or-pop b { color: var(--teal); font-size: .78rem; letter-spacing: .08em; text-transform: uppercase; }
+.or-pop .or-pop-eg { color: var(--dim); }
 .or-list small { display: block; color: var(--dim); font: .72rem system-ui, sans-serif; }
 .or-badge { font-style: normal; font-weight: 700; font-size: .75rem; padding: .12rem .5rem; border: 1px solid; border-radius: 2px; white-space: nowrap; }
 .or-badge.ok { color: var(--ok); } .or-badge.no { color: var(--cherry-hi); } .or-badge.wait { color: var(--warn); }
@@ -176,6 +189,10 @@ a.or-chip b { font: 700 .75rem "JetBrains Mono", monospace; opacity: .8; }
 .or-hist-bp small { margin-left: .25rem; }
 .or-hist-to { font-weight: 600; overflow-wrap: anywhere; }
 .or-hist-r > span:last-child { text-align: right; }
+.or-hist-r:not(.open) .or-x { display: none; }
+.or-hist-r.open { background: rgba(255, 255, 255, .03); }
+.or-more { align-self: flex-start; margin-top: .15rem; padding: .1rem .55rem; background: transparent; color: var(--dim); border: 1px solid var(--line); border-radius: 2px; font: 600 .8rem "Rajdhani", sans-serif; letter-spacing: .06em; text-transform: uppercase; cursor: pointer; }
+.or-more:hover, .or-more[aria-expanded="true"] { color: var(--ink); border-color: var(--cherry); }
 @media (max-width: 860px) { .or-hist-h { display: none; } .or-hist-r { grid-template-columns: 24px 1fr auto; } .or-hist-bp, .or-hist-to, .or-hist-nt { grid-column: 2 / -1; } }
 
 /* Status tags (orders, availability): the app's tag, a colored square and the word */

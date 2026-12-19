@@ -31,6 +31,7 @@ class IndustryJob(Base):
     installer_id: Mapped[int] = mapped_column(BigInteger, index=True)
     activity_id: Mapped[int] = mapped_column(Integer)
     blueprint_type_id: Mapped[int] = mapped_column(BigInteger)
+    blueprint_id: Mapped[int | None] = mapped_column(BigInteger, index=True)   # the blueprint item in the job
     product_type_id: Mapped[int | None] = mapped_column(BigInteger)
     runs: Mapped[int] = mapped_column(Integer, default=1)
     status: Mapped[str] = mapped_column(String(16))           # active | ready | paused ...

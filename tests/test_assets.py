@@ -260,6 +260,28 @@ def test_materials_page_and_saving_targets_with_k_m_suffixes(client, db):
     html = client.get("/industry/materials").text
     assert "buy 4,000,000" in html
     assert client.get("/industry/materials/export.txt?list=shopping").text == "Tritanium 4000000"
+    # Janice link: the same buy list, sent to Janice as a saved appraisal at Jita buy
+    assert 'class="small mat-janice-b"' in html and "Janice link</button>" in html
+    import httpx
+    from app.services import prices
+    from app.services.hauling_v2 import janice
+    sent = {}
+
+    def post(url, params=None, content=b"", headers=None, **kw):
+        sent.update(url=url, params=params, body=content.decode(), key=headers.get("X-ApiKey"))
+        return httpx.Response(200, json={"code": "AbC123x"}, request=httpx.Request("POST", url))
+    mp = __import__("pytest").MonkeyPatch()
+    mp.setattr(janice.httpx, "post", post)
+    prices.set_janice_key(db, "k-123"); db.commit()
+    r = client.post("/industry/materials/janice", data={"csrf": "t", "scope": "watched"}).json()
+    assert r == {"ok": True, "url": "https://janice.e-351.com/a/AbC123x", "msg": "Janice link ready, priced at Jita buy."}
+    assert sent["body"] == "Tritanium 4000000" and sent["key"] == "k-123" and sent["url"].endswith("/api/rest/v2/appraisal")
+    assert sent["params"]["market"] == 2 and sent["params"]["pricing"] == "buy" and sent["params"]["persist"] == "true"
+    mp.setattr(janice.httpx, "post", lambda url, **kw: httpx.Response(403, request=httpx.Request("POST", url)))
+    assert client.post("/industry/materials/janice", data={"csrf": "t", "scope": "watched"}).json() == \
+        {"ok": False, "msg": "No link: Janice refused the key."}
+    mp.undo()
+    assert client.post("/industry/materials/janice", data={"csrf": "x", "scope": "watched"}).status_code in (400, 403)
 
 
 def test_blueprint_quantity_codes_become_one_each_and_copies_are_listed_apart(client, db):
@@ -540,3 +562,35 @@ def test_every_table_is_sortable_or_says_why_not():
     assert not bad, f"tables neither sortable nor marked data-nosort: {bad}"
     assert "tbody tr:hover > :first-child::before" in Path("app/web/static/app.css").read_text()   # the hover box
 
+
+
+def test_a_blueprint_in_a_job_shows_the_job_not_unknown_location(client, db):
+    """A blueprint installed in a job (copying, research, building) shows what the job is and how far
+    along it is, instead of "Unknown location"; the match is by the blueprint's item id."""
+    from datetime import timedelta
+    from app.db import utcnow
+    from app.models import Blueprint, CherryCopyJob, EntityName, IndustryJob, Location
+    now = utcnow()
+    db.add_all([EntityName(entity_id=t, name=n, category="inventory_type") for t, n in
+                ((901, "Core Temperature Regulator Blueprint"), (902, "Apocalypse Blueprint"),
+                 (903, "Armageddon Blueprint"), (904, "Rifter Blueprint"))])
+    db.add_all([Blueprint(item_id=i, owner_type="corporation", owner_id=98000001, type_id=t, location_id=77, location_flag="CorpSAG1",
+                          quantity=-1, material_efficiency=10, time_efficiency=16, runs=-1) for i, t in
+                ((1, 901), (2, 902), (3, 903), (4, 904))])
+    db.add(Location(location_id=1035000000001, name="Perimeter - Science Lab"))
+    db.add(IndustryJob(job_id=10, owner_type="corporation", owner_id=98000001, installer_id=5, activity_id=5,
+                       blueprint_type_id=901, blueprint_id=1, runs=20, status="active", facility_id=1035000000001,
+                       start_date=now - timedelta(hours=6), end_date=now + timedelta(hours=4)))
+    db.add(IndustryJob(job_id=11, owner_type="corporation", owner_id=98000001, installer_id=5, activity_id=4,
+                       blueprint_type_id=902, blueprint_id=2, runs=1, status="ready",
+                       start_date=now - timedelta(days=2), end_date=now - timedelta(hours=1)))
+    db.add(CherryCopyJob(job_id=12, corporation_id=98000001, installer_id=5, blueprint_type_id=903, blueprint_id=3, runs=3,
+                         status="active", start_date=now - timedelta(days=1), end_date=now + timedelta(days=3)))
+    db.commit()
+    html = client.get("/industry/blueprints").text
+    import re
+    assert "Copying · 60%" in html and '<i style="width: 60%"></i>' in html
+    assert re.search(r"20 runs · (4h 0m|3h 59m) left · Perimeter - Science Lab", html)
+    assert "ME research · done" in html and "1 run · ready to deliver" in html
+    assert "Copying · 25%" in html and re.search(r"3 runs · (3d 0h|2d 23h) left", html)    # the corp copy job table too
+    assert html.count(">Unknown location</span>") == 1                           # only the Rifter, sitting idle

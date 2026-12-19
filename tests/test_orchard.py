@@ -638,3 +638,18 @@ def test_a_max_exception_sells_single_runs_and_whole_copies_on_max_run(portal, d
     db.expire_all()
     got = sorted((ln.runs, ln.copies) for od in o.orders_of(db, 555, 5) for ln in od.lines)
     assert got == [(4, 4), (40, 1)]
+
+
+def test_long_orders_show_three_lines_and_fold_the_rest(portal, db, monkeypatch):
+    """Order History: an order with more than 4 blueprints shows its first 3 and a "+N more"
+    button; 4 or fewer are shown whole."""
+    from app.models.cherry import OrchardOrder, OrchardOrderLine
+    _sign_in(portal, monkeypatch)
+    big = OrchardOrder(character_id=555, name="Me", status="delivered")
+    big.lines = [OrchardOrderLine(type_id=9000 + i, name=f"Part {i}", asked=1, runs=1, copies=1) for i in range(8)]
+    small = OrchardOrder(character_id=555, name="Me", status="delivered")
+    small.lines = [OrchardOrderLine(type_id=9000 + i, name=f"Bit {i}", asked=1, runs=1, copies=1) for i in range(4)]
+    db.add_all([big, small]); db.commit()
+    hist = portal.get("/orders").text
+    assert hist.count('class="or-x"') == 5 and '>+5 more</button>' in hist and hist.count('class="or-more"') == 1
+    assert 'type="button" class="or-more"' in hist                     # inside the Remove form: never submits it

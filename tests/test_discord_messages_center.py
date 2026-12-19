@@ -159,7 +159,7 @@ def test_an_announcement_with_nowhere_to_go_is_kept_as_a_draft(db, monkeypatch):
 def test_the_bot_tab_is_gone_and_its_settings_are_on_messages(client, world):  # noqa: F811
     page = client.get("/discord").text
     assert ">Bot</a>" not in page and "From .env" in page and 'action="/hauling-v2/setup/janice"' in page
-    assert 'name="keep" value="1"' in page                                    # the command bar's orders switch
+    assert 'id="dc-st-pop"' in page and 'action="/hauling-v2/setup/orders"' in page   # the Discord card's orders popout
 
 
 def test_haul_phrases_and_the_card_switches_are_saved_on_the_page(client, world):  # noqa: F811
@@ -239,22 +239,56 @@ def test_old_dms_are_forgotten_but_waiting_ones_kept(db):
     assert list(db.scalars(select(HaulCustomerDM.ref))) == ["courier:2:9"]
 
 
-def test_the_top_bar_is_three_tiles(client, world):  # noqa: F811
+def test_the_top_bar_is_two_cards_and_orders_live_in_the_discord_card(client, world):  # noqa: F811
+    """Orders folded into the Discord card, which wears their colour; Open / Slow / Paused only open
+    a popout (note, back on, Save status): nothing is sent until Save status."""
+    import re
+    from app.services.hauling_v2 import status_board
+    db = world[0]
     page = client.get("/discord").text
     bar = page[page.index('class="dc-cmd"'):page.index("</section>", page.index('class="dc-cmd"'))]
-    import re
-    assert len(re.findall(r'class="dc-tile[ "]', bar)) == 3 and ">Discord</span>" in bar and "Refresh now" in bar
-    assert ">Settings</span>" not in bar and ">Janice</span>" not in bar and "Janice no key" in bar
+    assert len(re.findall(r'class="dc-tile[ "]', bar)) == 2 and ">Discord</span>" in bar and "Refresh now" in bar
+    assert ">Orders</span>" in bar and "Janice no key" in bar and "dc-tile-orders" not in bar
+    assert 'class="dc-tile dc-tile-bot dc-st-open"' in bar
+    seg = bar[bar.index('class="dc-seg"'):bar.index("</span>", bar.index('class="dc-seg"'))]
+    assert 'type="submit"' not in seg and seg.count('data-status="') == 3        # buttons open the popout, never post
+    pop = bar[bar.index('id="dc-st-pop"') - 200:bar.index("</form>", bar.index('id="dc-st-pop"'))]
+    assert " hidden>" in pop and 'name="note"' in pop and 'name="back"' in pop and ">Save status</button>" in pop
+    assert 'name="keep"' not in pop                                            # Save status sends the note and date as typed
+    for state in ("slow", "paused"):
+        status_board.set_orders(db, state, "", ""); db.commit()
+        assert f'class="dc-tile dc-tile-bot dc-st-{state}"' in client.get("/discord").text
+    css = open("app/web/static/css/discord.css").read()
+    assert ".dc-st-slow { --st: #facc15;" in css and ".dc-st-paused { --st: var(--red);" in css
 
 
-def test_announce_is_a_button_up_top_and_its_sent_list_is_on_logs(client, world, monkeypatch):  # noqa: F811
+def test_the_status_channel_has_no_second_orders_form(client, world):  # noqa: F811
+    page = client.get("/discord?sel=status").text
+    assert page.count('action="/hauling-v2/setup/orders"') == 1               # the card's popout only
+
+
+def test_the_preview_is_a_drawer_that_stays_open_across_channels(client, world):  # noqa: F811
+    """'As Discord shows it' is a drawer on the right on every editor; unlike the other drawers it
+    isn't closed by a click elsewhere, and it's remembered as you move between messages."""
+    for url in ("/discord", "/discord?sel=announce", "/discord?sel=text:dm_courier", "/discord?sel=text:jammed"):
+        page = client.get(url).text
+        assert page.count('id="dc-prev"') == 1 and 'class="dc-pane dc-prev"' in page and "dc-prev-x" in page, url
+    assert 'id="dc-prev"' not in client.get("/discord?sel=quips").text          # nothing to preview there
+    js = open("app/static/discord-editor.js".replace("app/static", "app/web/static")).read()
+    drawer = js[js.index("The Preview drawer"):]
+    assert "localStorage" in drawer and "'dc.preview'" in drawer and "document.addEventListener('click'" not in drawer
+
+
+def test_announce_leads_the_channel_list_and_its_sent_list_is_on_logs(client, world, monkeypatch):  # noqa: F811
     from app.services.hauling_v2 import announce
     from app.services.jump import _set_json
     db = world[0]
     page = client.get("/discord").text
-    rail = page[page.index('class="ore-panel dc-list"'):page.index("</aside>")]
+    rail = page[page.index('class="ore-panel dc-list"'):page.index("</aside>", page.index('class="ore-panel dc-list"'))]
     assert "Announcements" not in rail and "Write an announcement" not in rail
-    assert 'class="dc-announce' in page and 'href="/discord?sel=announce"' in page
+    first = rail.index('class="dc-sec"')                                       # + Announce: first under Channels, a rail item
+    assert rail.index('class="dc-item dc-ann-item"') < rail.index('class="dc-chan', first) and 'href="/discord?sel=announce"' in rail
+    assert 'class="dc-announce' not in page
     assert 'id="dc-form" data-unsaved data-preview="/discord/preview"' in page            # opens on the first channel message
     _set_json(db, announce.HISTORY_KEY, [{"id": 5, "at": "2026-12-16T01:00:00", "title": "Holidays", "body": "x", "ping": "here",
                                           "style": "card", "channel": 42, "message_id": 9, "url": "https://discord.com/channels/1/42/9"}])
