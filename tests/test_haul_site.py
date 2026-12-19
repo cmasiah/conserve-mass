@@ -693,3 +693,22 @@ def test_see_the_route_link_through_sign_in_shows_the_price_and_records_nothing(
     page = c.get(url).text
     assert "Your price" in page and "D" in page
     assert db.scalars(select(HaulPriceSnapshot).where(HaulPriceSnapshot.source == "quote")).all() == []   # the bot already counted it
+
+
+def test_a_delivered_bulk_job_counts_in_the_customers_totals(site, monkeypatch):
+    c, db = site
+    from app.models import HaulWebCustomer
+    from app.services import hauls
+    k = _contract(db, 71, issuer=9001, kind="item_exchange", frm=101, volume=900_000, status="finished")
+    job = hauls.take_in(db, k, None)
+    db.commit()
+    _sign_in(c, monkeypatch)
+    who = db.get(HaulWebCustomer, 9001)
+    before = portal.history(db, who)["stats"]
+    job.status = "delivered"                                  # cargo there, not yet contracted back
+    db.commit()
+    after = portal.history(db, who)["stats"]
+    assert after["hauls"] == before["hauls"] + 1 and after["m3"] == before["m3"] + 900_000
+    assert after["open"] == before["open"] - 1
+    assert portal.stage_of("bulk", "delivered")["hauled"] and not portal.stage_of("bulk", "hauling")["hauled"]
+    assert portal.stage_of("courier", "finished")["hauled"] and not portal.stage_of("courier", "in_progress")["hauled"]

@@ -24,7 +24,6 @@ from app.services.customers import FINISHED
 
 TIER_LABEL = {"cherry": "CDSY", "initiative": "Initiative", "outside": "Outside"}
 INBOX_DAYS = 60          # contract senders without a customer: those seen this recently
-BULK_HAULED = ("delivered", "closed")   # a bulk job's cargo is there: its volume and pay count
 INBOX_CAP = 40           # per kind; the rest are counted
 
 
@@ -214,7 +213,7 @@ def detail(db: Session, group: HaulCustomerGroup) -> dict:
         st = stage_of(j["kind"], j["status"])
         j["label"], j["done"], j["gone"] = st["label"], st["done"], st.get("cancelled", False)
     for j in jobs:                                       # a bulk job counts as hauled once delivered
-        j["hauled"] = j["done"] or (j["kind"] == "bulk" and j["status"] in BULK_HAULED)
+        j["hauled"] = stage_of(j["kind"], j["status"])["hauled"]
     done = [j for j in jobs if j["hauled"]]
     figures = {"hauls": len(jobs), "done": len(done), "open": sum(not j["hauled"] and not j["gone"] for j in jobs),
                "m3": sum(j["m3"] or 0 for j in done), "paid": sum(j["paid"] or 0 for j in done),
