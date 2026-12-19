@@ -15,7 +15,7 @@ Everything is costed leg by leg, per hull, at the real route flown (midpoints in
   every hull flies the same hops (one cyno per fleet jump), and the routes keep to as few
   cyno systems as they can: a midpoint that serves several pickups is used for all of them.
 - Midpoints prefer systems with a tether; a jump that must land elsewhere says so.
-- Fatigue: a jump made with the red timer at or under ten minutes counts as fresh, so the
+- Fatigue: a jump made with the blue (fatigue) timer at or under ten minutes counts as fresh, so the
   plan marks the jumps where a short hold finishes the run sooner.
 
 Nothing here writes. The result is plain data for the Flight Manifest and the quote engine.
@@ -171,7 +171,7 @@ class Stop:
 
 def fatigue_holds(jumps: list[float], fatigue: float = 0.0) -> dict:
     """The quickest way through a run of jumps (light years each), starting with `fatigue`
-    minutes on the red timer. Before any jump you may hold until the timer is down to ten
+    minutes on the blue (fatigue) timer. Before any jump you may hold until the timer is down to ten
     minutes; that jump then counts as fresh. Returns the hold before each jump, the minutes
     each hold saves, the finish time with and without holds, and the worst the timer gets.
     Time is counted from now to the last jump (the cooldown after it doesn't delay anything)."""
@@ -393,39 +393,71 @@ class Planner:
         plan.price_estimated = self.price_estimated
         return plan
 
-    def _fleet_waits(self, plan: Plan) -> None:
-        """The wait before each jump, for the fleet as a whole: hulls jump together, so the
-        jump goes when the last of them is ready (its blue timer out, plus its hold where one
-        is marked). Every hull's timers run down while the fleet waits. Jumps are numbered on
-        their own (Jump 1, 2, …), and each carries `wait` (minutes), `waits` per hull and the
-        red timer each hull has after it. The plan's `fleet_finish` is the sum of the waits."""
+    def _fleet_replay(self, plan: Plan, held: set) -> tuple[float, dict]:
+        """Fly the plan's jumps as a fleet: each jump goes when the last of its hulls is ready
+        (its red reactivation timer out, plus a hold where (step index, pilot) is in `held`); every hull's
+        timers run down while the fleet waits. (total minutes waited, {step index: what each
+        jump waits and the blue fatigue timers after it})."""
         fat = {p.name: float(p.fatigue_min or 0.0) for p in self.pilots}
         cool: dict[str, float] = {}
-        total, jn = 0.0, 0
-        for st in plan.steps:
+        total, out = 0.0, {}
+        for i, st in enumerate(plan.steps):
             if st["kind"] != "jump":
                 continue
-            jn += 1
-            st["jn"] = jn
-            holds = st.get("holds") or {}
             need = {}
             for name in st["pilots"]:
                 c = cool.get(name, 0.0)
-                h = max(0.0, fat.get(name, 0.0) - c - 10.0) if name in holds else 0.0
+                h = max(0.0, fat.get(name, 0.0) - c - 10.0) if (i, name) in held else 0.0
                 need[name] = (c, h)
             wait = max((c + h for c, h in need.values()), default=0.0)
             for name in set(fat) | set(cool):
                 fat[name] = max(0.0, fat.get(name, 0.0) - wait)
                 cool[name] = max(0.0, cool.get(name, 0.0) - wait)
-            after = {}
+            after, red = {}, {}
             for name in st["pilots"]:
+                red[name] = fat.get(name, 0.0)
                 c, a = jump_fatigue(fat.get(name, 0.0), st["ly"])
                 cool[name], fat[name] = c, a
                 after[name] = round(a, 1)
-            st["wait"] = round(wait, 1)
-            st["waits"] = {n: {"cool": round(c, 1), "hold": round(h, 1)} for n, (c, h) in need.items()}
-            st["red_after"] = after
+            out[i] = {"wait": wait, "need": need, "after": after, "red": red}
             total += wait
+        return total, out
+
+    def _fleet_waits(self, plan: Plan) -> None:
+        """The wait before each jump, for the fleet as a whole (see _fleet_replay). Holds are
+        first worked out hull by hull; one stays only if it makes the whole fleet finish at
+        least MIN_HOLD_SAVING sooner, since every hull in the jump sits through it. Jumps are
+        numbered on their own (Jump 1, 2, …), and each carries `wait` (minutes), `waits` per
+        hull and the blue fatigue timer each hull has after it. `fleet_finish` is the sum of the waits."""
+        held = {(i, name) for i, st in enumerate(plan.steps) if st["kind"] == "jump" for name in st.get("holds") or {}}
+        total, _ = self._fleet_replay(plan, held)
+        changed = True
+        while changed:                                   # drop the holds the fleet doesn't gain from
+            changed = False
+            for h in sorted(held):
+                without, _ = self._fleet_replay(plan, held - {h})
+                if without < total + MIN_HOLD_SAVING:
+                    held, total, changed = held - {h}, without, True
+        saves = {h: self._fleet_replay(plan, held - {h})[0] - total for h in held}
+        total, out = self._fleet_replay(plan, held)
+        jn = 0
+        for i, st in enumerate(plan.steps):
+            if st["kind"] != "jump":
+                continue
+            jn += 1
+            st["jn"] = jn
+            o = out[i]
+            kept = {n: {"minutes": round(o["need"][n][1], 1), "saves": round(saves[(i, n)], 1)}
+                    for n in st["pilots"] if (i, n) in held}
+            if kept:
+                st["holds"] = kept
+            else:
+                st.pop("holds", None)
+            st["wait"] = round(o["wait"], 1)
+            st["waits"] = {n: {"cool": round(c, 1), "hold": round(h, 1), "red": round(o["red"][n], 1)}
+                           for n, (c, h) in o["need"].items()}
+            st["hold_saves"] = round(sum(v["saves"] for v in kept.values()), 1) if kept else 0.0
+            st["red_after"] = o["after"]
         plan.fleet_finish = round(total, 1)
 
     # -- couriers

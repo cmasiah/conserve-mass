@@ -604,10 +604,50 @@ def test_the_fleet_waits_for_its_slowest_hull_before_every_jump_and_jumps_are_nu
         who = ["A"] if i == 4 else ["A", "B", "C"]
         steps += [{"kind": "jump", "ly": 5.66, "pilots": who}, {"kind": "unload" if i % 2 == 0 else "load"}]
     plan = pl.Plan(kind="bulk", steps=steps)
-    pl.Planner._fleet_waits(NS(pilots=pilots), plan)
+    me = pl.Planner.__new__(pl.Planner)
+    me.pilots = pilots
+    me._fleet_waits(plan)
     jumps = [s for s in steps if s["kind"] == "jump"]
     assert [s["jn"] for s in jumps] == [1, 2, 3, 4, 5, 6] and all("jn" not in s for s in steps if s["kind"] != "jump")
     assert jumps[0]["wait"] == 0 and all(s["wait"] > 0 for s in jumps[1:4])         # every jump back waits its cooldown
     assert set(jumps[1]["waits"]) == {"A", "B", "C"}                                  # the whole fleet, not one hull
     assert jumps[1]["wait"] == max(w["cool"] + w["hold"] for w in jumps[1]["waits"].values())
     assert plan.fleet_finish == pytest.approx(sum(s["wait"] for s in jumps), abs=0.5)
+
+
+def _fleet(pilots, legs):
+    """A Planner with just these hulls, and a plan of (pilots, ly) jumps with each hull's own
+    holds marked as fatigue_holds would mark them."""
+    from types import SimpleNamespace as NS
+    me = pl.Planner.__new__(pl.Planner)
+    me.pilots = [NS(name=n, fatigue_min=0.0) for n in pilots]
+    steps = [{"kind": "jump", "pilots": who, "ly": ly} for who, ly in legs]
+    for name in pilots:
+        idx = [i for i, st in enumerate(steps) if name in st["pilots"]]
+        out = pl.fatigue_holds([steps[i]["ly"] for i in idx])
+        for i, h, sv in zip(idx, out["holds"], out["saves"]):
+            if h > 0:
+                steps[i].setdefault("holds", {})[name] = {"minutes": h, "saves": sv}
+    plan = pl.Plan(kind="bulk", steps=steps)
+    return me, plan
+
+
+def test_a_hold_is_kept_only_for_what_it_saves_the_whole_fleet():
+    # three hulls out and back, then one of them alone for a last load (job 34's shape)
+    legs = [(["A", "B", "C"], 5.66)] * 6 + [(["A"], 5.66)] * 2 + [(["A", "B", "C"], 5.66)]
+    me, plan = _fleet(["A", "B", "C"], legs)
+    me._fleet_waits(plan)
+    plain, _ = me._fleet_replay(plan, set())
+    assert plan.fleet_finish <= plain                                        # never slower than no holds
+    assert all(sv["saves"] >= pl.MIN_HOLD_SAVING for st in plan.steps for sv in (st.get("holds") or {}).values())
+    held = [st for st in plan.steps if st.get("holds")]
+    assert held and all(st["hold_saves"] >= pl.MIN_HOLD_SAVING for st in held)    # counted on the whole run
+    st = held[0]                                                             # the hold rests every hull, not just its own
+    assert all(w["red"] <= 10.05 for w in st["waits"].values())
+
+
+def test_a_hold_that_saves_the_fleet_time_stays():
+    me, plan = _fleet(["A"], [(["A"], 8.0)] * 12)                            # one hull, a long chain
+    me._fleet_waits(plan)
+    plain, _ = me._fleet_replay(plan, set())
+    assert any(st.get("holds") for st in plan.steps) and plan.fleet_finish <= plain - pl.MIN_HOLD_SAVING

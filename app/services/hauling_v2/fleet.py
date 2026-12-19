@@ -51,7 +51,7 @@ class Pilot:
     econ_name: str | None = None                 # the module type it carries, when seen
     system_id: int | None = None                 # where it is (live), else None = at home
     system: str | None = None
-    fatigue_min: float = 0.0                     # red timer left, minutes
+    fatigue_min: float = 0.0                     # blue (fatigue) timer left, minutes
     fatigue_known: bool = False
     limits: tuple[float, ...] = field(default_factory=tuple)   # usable hold per load class
 
@@ -208,7 +208,7 @@ def _when(text) -> datetime | None:
 
 
 def fatigue_minutes(db: Session, cid: int, now: datetime | None = None) -> tuple[float, bool]:
-    """(red timer left in minutes, whether it is known) from the last ESI reading."""
+    """(blue fatigue timer left in minutes, whether it is known) from the last ESI reading."""
     saved = jump._get_json(db, fatigue_key(cid), None)
     if not saved:
         return 0.0, False
