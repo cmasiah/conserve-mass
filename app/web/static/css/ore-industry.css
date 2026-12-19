@@ -219,9 +219,12 @@
 .hud.ore .job-filters > .tab-box:last-child { order: 0; }
 .hud.ore .job-filters .tab-group { color: var(--hud-dim); padding: .32rem .5rem; font-size: .7rem; letter-spacing: .1em; text-transform: uppercase; }
 .hud.ore .toolbar:has(.job-filters) { flex-wrap: wrap; gap: .6rem; }
-.hud.ore .job-find { flex: 0 0 14rem; margin: 0 auto; }
+.hud.ore .job-find { flex: 0 0 16rem; margin-left: auto; }   /* the far right of the filter row */
 .hud.ore table.jobs-table td { padding: .55rem .7rem; }
 .hud.ore table.jobs-table th { padding: .55rem .7rem; }
-.hud.ore .job-find { font-size: .78rem; padding: .3rem .6rem; height: auto; letter-spacing: .04em; }
+.hud.ore .job-find { font: 400 .9rem system-ui, sans-serif; padding: .4rem .7rem; height: auto; letter-spacing: 0; }
 .hud.ore table.jobs-table td .meter { display: inline-block; width: 7.5rem; vertical-align: middle; margin-right: .4rem; }
 .hud.ore table.jobs-table td .meter + .dim { font-size: .78rem; }
+/* Search boxes read plainly: 'Search…' in the normal font, the hint a clear grey (press / to jump to it) */
+.hud.ore .ore-find { font-family: system-ui, sans-serif; letter-spacing: 0; }
+.hud.ore .ore-find::placeholder { color: #a1a1aa; opacity: 1; }

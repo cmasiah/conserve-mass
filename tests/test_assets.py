@@ -598,3 +598,29 @@ def test_a_blueprint_in_a_job_shows_the_job_not_unknown_location(client, db):
     assert "ME research · done" in html and "1 run · ready to deliver" in html
     assert "Copying · 25%" in html and re.search(r"3 runs · (3d 0h|2d 23h) left", html)    # the corp copy job table too
     assert html.count(">Unknown location</span>") == 1                           # only the Rifter, sitting idle
+
+
+def test_jobs_stored_without_their_blueprint_are_fetched_whole_once(db):
+    """Jobs kept from before they recorded their blueprint item would stay 'unknown location' on
+    the Blueprints page for as long as ESI answers 'not modified'. While any lacks it, the next
+    job sync forgets the ETag and takes the whole list once; after that it checks as usual."""
+    from app.models import CherryCopyJob, IndustryJob, SyncState
+    from app.services import industry
+    from app.db import utcnow
+    now = utcnow()
+    db.add(IndustryJob(job_id=21, owner_type="character", owner_id=7, installer_id=7, activity_id=1, blueprint_type_id=901,
+                       runs=1, status="active", start_date=now, end_date=now + timedelta(days=1), last_seen_at=now))
+    db.add(CherryCopyJob(job_id=22, corporation_id=98000001, installer_id=5, blueprint_type_id=903, runs=1, status="active",
+                         start_date=now, end_date=now + timedelta(days=1), last_seen_at=now))
+    for key in ("jobs:char:7", "cjobs:corp:98000001", "jobs:char:8"):
+        db.add(SyncState(key=key, etag='"abc"'))
+    db.flush()
+    industry._refetch_if_unrecorded(db, "jobs:char:7", IndustryJob, IndustryJob.owner_type == "character", IndustryJob.owner_id == 7)
+    industry._refetch_if_unrecorded(db, "jobs:char:8", IndustryJob, IndustryJob.owner_type == "character", IndustryJob.owner_id == 8)
+    industry._refetch_if_unrecorded(db, "cjobs:corp:98000001", CherryCopyJob, CherryCopyJob.corporation_id == 98000001)
+    assert db.get(SyncState, "jobs:char:7").etag is None and db.get(SyncState, "cjobs:corp:98000001").etag is None
+    assert db.get(SyncState, "jobs:char:8").etag == '"abc"'                          # nothing missing there: left alone
+    db.get(IndustryJob, 21).blueprint_id = 555
+    db.get(SyncState, "jobs:char:7").etag = '"def"'
+    industry._refetch_if_unrecorded(db, "jobs:char:7", IndustryJob, IndustryJob.owner_type == "character", IndustryJob.owner_id == 7)
+    assert db.get(SyncState, "jobs:char:7").etag == '"def"'                          # recorded now: back to cheap checks
