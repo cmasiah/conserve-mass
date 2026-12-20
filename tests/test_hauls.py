@@ -524,7 +524,8 @@ def test_unlisted_requester_pings_once_and_can_be_trusted_in_one_click(client, s
                     follow_redirects=False)
     assert r.status_code == 303
     seeded.expire_all()
-    assert "Small Industries Services" in bulk.requesters(seeded)
+    from app.services.hauling_v2 import customers
+    assert customers.group_of(seeded, "character", ISSUER).trusted        # their customer record, trusted
     jobs = _jobs(seeded)
     assert [len(j.contracts) for j in jobs] == [3]
     assert "Trust Small" not in client.get("/contracts?view=inbox").text

@@ -221,3 +221,60 @@ def test_the_alerts_buttons_have_a_pick_up_row_and_the_live_message_is_refreshed
     assert ids == ["cm:alerts:delivery:on", "cm:alerts:delivery:off", "cm:alerts:pickup:on", "cm:alerts:pickup:off"]
     assert dp._digest(dp.ALERTS, 1, "x") != __import__("hashlib").sha1(b"alerts|1|x").hexdigest()[:16]
     assert "Pick-up alerts are **off**" in customer_alerts.state_text(True, False)
+
+
+def test_a_trusted_customer_record_lets_its_corps_bulk_contracts_in_by_themselves(center):
+    """Trusting a record in the customer hub is enough: a corp contract from its alt corp, or a
+    character in that corp, comes in without being on the old bulk requester list."""
+    from types import SimpleNamespace as NS
+    from app.models import HaulGroupMember
+    from app.services import bulk
+    from app.services.hauling_v2 import customers
+    db, _ = center
+    g = customers.create_group(db, name="Drezi")
+    db.add_all([HaulGroupMember(group_id=g.id, kind="character", entity_id=7101),
+                HaulGroupMember(group_id=g.id, kind="corporation", entity_id=7201)])
+    other = customers.create_group(db, name="Someone else")
+    db.add(HaulGroupMember(group_id=other.id, kind="character", entity_id=7102))   # in 7201, own record, not trusted
+    db.flush()
+    corp_c = NS(customer=None, for_corporation=True, issuer_corp_id=7201, issuer_id=7103)
+    char_c = NS(customer=None, for_corporation=False, issuer_corp_id=7201, issuer_id=7104)
+    own_c = NS(customer=None, for_corporation=False, issuer_corp_id=7201, issuer_id=7102)
+    assert not bulk.is_authorized(corp_c, bulk._allowed(db))
+    g.trusted = True
+    db.flush()
+    allowed = bulk._allowed(db)
+    assert allowed and bulk.is_authorized(corp_c, allowed) and bulk.is_authorized(char_c, allowed)
+    assert not bulk.is_authorized(own_c, allowed)                          # their own record says no
+
+
+def test_a_record_with_a_cherry_character_who_only_signed_in_on_the_site_prices_as_cherry(center):
+    from app.models import EntityName, HaulGroupMember, HaulWebCustomer
+    from app.services.hauling_v2 import customers
+    db, _ = center
+    db.add(EntityName(entity_id=7301, name="Cherry Defence Shipyards", category="corporation"))
+    db.add(HaulWebCustomer(character_id=7111, character_name="Drezi", corporation_id=7301))
+    g = customers.create_group(db, name="Drezi")
+    db.add_all([HaulGroupMember(group_id=g.id, kind="character", entity_id=7111),
+                HaulGroupMember(group_id=g.id, kind="corporation", entity_id=7202)])
+    db.flush()
+    assert customers._group_is_cherry(db, g)
+
+
+def test_a_cherry_member_who_signs_in_is_a_customer_at_once(center):
+    """No alt corp needed: a Cherry character who signs in on the site gets a record of their
+    own (priced automatically, so Cherry). Anyone else waits in Unassigned for you."""
+    from app.models import EntityName
+    from app.services.hauling_v2 import customers, hub, portal
+    db, _ = center
+    db.add(EntityName(entity_id=7401, name="Cherry Defence Shipyards", category="corporation"))
+    db.flush()
+    portal.remember(db, 7501, "Cherry Pilot", 7401, None)
+    portal.remember(db, 7502, "Outsider", 7402, None)
+    g = customers.group_of(db, "character", 7501, 7401)
+    assert g is not None and customers._group_is_cherry(db, g)
+    assert customers.group_of(db, "character", 7502, 7402) is None
+    portal.remember(db, 7501, "Cherry Pilot", 7401, None)                   # signing in again: still one
+    assert len([m for m in g.members]) == 1
+    names = {r["name"] for r in hub.overview(db)["inbox"]["site"]}
+    assert "Outsider" in names and "Cherry Pilot" not in names

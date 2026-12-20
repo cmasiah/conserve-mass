@@ -171,10 +171,6 @@
 .ore-hud .hv-svg .leg.is-focus { stroke: var(--bone); stroke-width: 3; opacity: 1; }
 .ore-hud .hv-svg .leg-n { fill: var(--bone); font-size: 15px; font-weight: 700; text-anchor: middle; paint-order: stroke; stroke: var(--canvas); stroke-width: 3; }
 .ore-hud .hv-svg .leg-n.is-done { opacity: .3; }
-.ore-hud .hv-svg .leg-n tspan.is-done { opacity: .35; }
-.ore-hud .hv-svg .leg-n.is-tour tspan:not(.is-now) { fill: var(--bone); }
-.ore-hud .hv-svg .leg-n tspan.is-now, .ore-hud .hv-svg .leg-n tspan.is-pick { fill: var(--amber); }
-.ore-hud .hv-svg.has-focus .leg-n.is-focus tspan:not(.is-pick) { fill: var(--bone); opacity: .45; }
 .ore-hud .hv-svg .ship { fill: var(--amber); stroke: var(--canvas); stroke-width: 1; }
 .ore-hud .hv-svg .bubble { fill: rgba(245, 158, 11, .05); stroke: var(--amber); stroke-width: 1; stroke-dasharray: 3 4; transform-box: fill-box; transform-origin: center; animation: hv-pulse 2.6s ease-in-out infinite; }
 .ore-hud .hv-svg .flash { fill: none; stroke: var(--bone); stroke-width: 1.5; opacity: 0; transform-box: fill-box; transform-origin: center; }
@@ -403,6 +399,8 @@
 /* The idle tour's leg in flight: a little brighter than the rest, no zoom, no fade of the others */
 .ore-hud .hv-svg .leg.is-tour { stroke-width: 3; opacity: 1; filter: drop-shadow(0 0 3px rgba(232, 160, 60, .55)); }
 .ore-hud .hv-svg .leg-n.is-tour { fill: var(--amber); opacity: 1; }
+/* Only the jump being flown (or the step you picked) shows its number: no map full of them */
+.ore-hud .hv-svg .leg-n:not(.is-tour):not(.is-focus), .ore-hud .hv-svg.has-focus .leg-n:not(.is-focus) { opacity: 0; }
 /* A load of whole items: one line per hull, its volume, then the units it takes */
 .ore-hud .hv-holds { list-style: none; margin: 4px 0 2px; padding: 0; display: grid; gap: 4px; }
 .ore-hud .hv-holds li { display: grid; grid-template-columns: auto auto 1fr; gap: 2px 10px; align-items: baseline; font-size: .82rem; }

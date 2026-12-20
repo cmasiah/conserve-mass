@@ -328,7 +328,7 @@ def customers_page(request: Request, c: int = 0, db: Session = Depends(get_db)):
     """The customer hub: every customer in one list, the picked one beside it, and the inbox."""
     from app.models import HaulCustomerGroup
     from app.services.hauling_v2 import hub, linking, setup
-    if hub.fold_discord(db):
+    if hub.fold_discord(db) + hub.fold_cherry(db):
         db.commit()
     over = hub.overview(db)
     group = db.get(HaulCustomerGroup, c) if c else (over["rows"][0]["g"] if over["rows"] else None)

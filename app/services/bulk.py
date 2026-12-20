@@ -15,7 +15,7 @@ import re
 from dataclasses import dataclass, field
 from datetime import timedelta
 
-from sqlalchemy import select
+from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 from app.config import get_settings
@@ -62,14 +62,85 @@ def save_requesters(db: Session, text: str) -> None:
     db.merge(row)
 
 
-def _allowed(db: Session) -> set[str]:
-    return {n.casefold() for n in requesters(db)}
+def migrate_requesters(db: Session) -> int:
+    """The old bulk requester list, moved onto customer records: each name found as a
+    corporation or character you've had contracts from (or a resolved name) gets its record
+    marked Trusted (a record is made when there's none) and leaves the list. A name that
+    can't be found yet stays on the list, and still counts, until it can. Returns how many moved."""
+    from app.models import Customer, EntityName
+    from app.services.hauling_v2 import customers
+    names = requesters(db)
+    if not names:
+        return 0
+    keep, moved = [], 0
+    for n in names:
+        low = n.casefold()
+        corp = db.scalar(select(Customer.corporation_id).where(func.lower(Customer.corporation_name) == low,
+                                                              Customer.corporation_id.is_not(None)).limit(1))
+        char = None if corp else db.scalar(select(Customer.character_id).where(func.lower(Customer.name) == low).limit(1))
+        if not corp and not char:
+            row = db.scalar(select(EntityName).where(func.lower(EntityName.name) == low,
+                                                     EntityName.category.in_(("corporation", "character"))).limit(1))
+            if row is not None:
+                corp, char = (row.entity_id, None) if row.category == "corporation" else (None, row.entity_id)
+        if not corp and not char:
+            keep.append(n)
+            continue
+        kind, eid = ("corporation", corp) if corp else ("character", char)
+        group = customers.group_of(db, kind, eid)
+        if group is None:
+            group = customers.create_group(db)
+            customers.link(db, group, kind, eid, n, head=True)
+        group.trusted = True
+        moved += 1
+    if moved:
+        save_requesters(db, "\n".join(keep))
+        db.flush()
+    return moved
+
+
+class Allowed(set):
+    """Who may send bulk work that comes in by itself: the names on the bulk requester list,
+    plus every character and corporation on a customer record marked Trusted (by id, so
+    trusting a record in the customer hub is enough). `chars` / `corps`: id -> trusted, for
+    every character and corporation on any record (a character's own record wins over its
+    corporation's, as customers.group_of decides)."""
+
+    def __init__(self, names=(), chars=None, corps=None):
+        super().__init__(names)
+        self.chars: dict[int, bool] = chars or {}
+        self.corps: dict[int, bool] = corps or {}
+
+    def __bool__(self) -> bool:
+        return bool(len(self) or any(self.chars.values()) or any(self.corps.values()))
+
+
+def _allowed(db: Session) -> Allowed:
+    from app.models import HaulCustomerGroup, HaulGroupMember
+    chars: dict[int, bool] = {}
+    corps: dict[int, bool] = {}
+    for m, trusted in db.execute(select(HaulGroupMember, HaulCustomerGroup.trusted)
+                                 .join(HaulCustomerGroup, HaulCustomerGroup.id == HaulGroupMember.group_id)):
+        if m.kind == "character":
+            chars[m.entity_id] = bool(trusted)
+        elif m.kind == "corporation":
+            corps[m.entity_id] = bool(trusted)
+    return Allowed({n.casefold() for n in requesters(db)}, chars, corps)
 
 
 def is_authorized(c: Contract, allowed: set[str]) -> bool:
     cust = c.customer
     names = {getattr(cust, "name", None), getattr(cust, "corporation_name", None)}
-    return any(n and n.casefold() in allowed for n in names)
+    if any(n and n.casefold() in allowed for n in names):
+        return True
+    if isinstance(allowed, Allowed):                 # a trusted customer record
+        if c.for_corporation and c.issuer_corp_id:
+            return allowed.corps.get(c.issuer_corp_id, False)
+        if c.issuer_id in allowed.chars:
+            return allowed.chars[c.issuer_id]
+        corp = c.issuer_corp_id or getattr(cust, "corporation_id", None)
+        return allowed.corps.get(corp, False) if corp else False
+    return False
 
 
 def nothing_to_haul(c: Contract) -> bool:
@@ -412,6 +483,7 @@ async def after_sync(corp_id: int, token: str) -> None:
             store_items(db, cid, rows)
         db.flush()
         from app.services import hauls
+        migrate_requesters(db)                      # the old name list, onto customer records
         allowed = _allowed(db)
         every = _live_exchanges(db, corp_id)
         await _loan_categories(db, every)

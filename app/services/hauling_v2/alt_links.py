@@ -116,7 +116,8 @@ def deny(db: Session, rid: int) -> dict | None:
 
 def notify(db: Session, req_corp: str, user: HaulDiscordUser) -> None:
     """A DM to the owner that a request is waiting."""
+    from app.config import get_settings
     from app.services.notifier import enqueue
     enqueue(db, ref=f"altlink:{user.discord_user_id or user.character_id}:{req_corp}"[:120], kind=KIND_REQUEST, title="🔗 Alt corp link requested",
-            body=f"**Main:** {user.character_name}\n**Alt corp:** {req_corp}\nApprove it on Hauling Setup.",
-            url=None, line=f"{user.character_name} asks to link {req_corp}", subject_id=user.character_id)
+            body=f"**Main:** {user.character_name}\n**Alt corp:** {req_corp}\nApprove it in Discord → Customers → Unassigned.",
+            url=f"{get_settings().base_url.rstrip('/')}/discord/customers#inbox", line=f"{user.character_name} asks to link {req_corp}", subject_id=user.character_id)

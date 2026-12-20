@@ -112,12 +112,11 @@
 
   <section class="ore-panel" id="intake">
     <details class="ore-drawer hv-fold">
-      <summary>Bulk intake settings</summary>
-      <form method="post" action="/contracts/bulk/requesters">
-        <input type="hidden" name="csrf" value="{{ csrf }}">
-        <div class="hv-stack"><label class="ore-f"><span>Trusted bulk requesters · one per line</span><textarea name="names" rows="4">{{ requesters | join('\n') }}</textarea></label></div>
-        <div class="hv-row"><button type="submit" class="ore-preset small hv-go">Save requesters</button></div>
-      </form>
+      <summary>Bulk jobs</summary>
+      {#- who sends bulk work by themselves: the Trusted switch on their customer record -#}
+      <div class="hv-row"><a class="hv-pill hv-pill-btn" href="/discord/customers">Trusted customers →</a></div>
+      {% if requesters %}<div class="hv-stack"><span class="ore-f"><span>Old list · not matched to a customer yet</span></span>
+        <span class="hv-pills">{% for n in requesters %}<i class="hv-pill">{{ n }}</i>{% endfor %}</span></div>{% endif %}
       <form method="post" action="/hauls/regroup" data-confirm="Regroup every open job?">
         <input type="hidden" name="csrf" value="{{ csrf }}">
         <div class="hv-row"><button type="submit" class="hv-pill hv-pill-btn">Regroup open jobs</button></div>

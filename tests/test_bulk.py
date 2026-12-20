@@ -315,8 +315,12 @@ def test_only_authorized_requesters_market_sales_are_not_returns_and_no_retry_lo
     job = db.scalars(select(BulkJob)).one()
     assert job.status == "new" and job.paid_at is None and job.earned_isk == 0
 
-    # Remove the requester: their job goes, with its earnings and collateral.
-    bulk.save_requesters(db, "Gotime Industries")
+    # The old list was moved onto a trusted customer record; untrusting it is how you remove
+    # a requester now: their job goes, with its earnings and collateral.
+    from app.models import HaulCustomerGroup
+    assert bulk.requesters(db) == []
+    (rec,) = [g for g in db.scalars(select(HaulCustomerGroup)) if g.trusted]
+    rec.trusted = False
     db.commit()
     asyncio.run(bulk.after_sync(CORP, "tok"))
     assert db.scalars(select(BulkJob)).all() == []
@@ -336,16 +340,23 @@ def test_old_jobs_do_not_alert(db, monkeypatch):
     assert not db.scalars(select(Notification).where(Notification.kind == "new_contract")).all()
 
 
-def test_requesters_are_saved_from_the_page(client, seeded):
+def test_the_old_requester_list_moves_onto_trusted_customer_records(client, seeded):
+    """Who sends bulk work by themselves is the Trusted switch on their customer record. The
+    old name list is moved there the first time the page (or a sync) runs; a name that can't
+    be found yet stays listed, and still counts, until it can."""
+    from app.models import HaulCustomerGroup
     from app.services import bulk
+    from app.services.hauling_v2 import customers
+    _store(seeded, [bulk_raw(1, 5001, 30)], authorize=False)              # their character is known
+    bulk.save_requesters(seeded, f"{REQUESTER}\nNobody We Know")
+    seeded.commit()
     page = client.get("/contracts?kind=bulk").text
-    assert "Bulk intake settings" in page
-    csrf = re.search(r'name="csrf" value="([^"]+)"', page).group(1)
-    r = client.post("/contracts/bulk/requesters", data={"csrf": csrf,
-                    "names": "Small Industries Services\ngotime industries\nGotime Industries"},
-                    follow_redirects=False)
-    assert r.status_code == 303
-    assert bulk.requesters(seeded) == ["Small Industries Services", "gotime industries"]
+    assert "Bulk jobs</summary>" in page and 'href="/discord/customers">Trusted customers' in page
+    assert "Nobody We Know" in page and "<textarea" not in page.split('id="intake"')[1]
+    assert bulk.requesters(seeded) == ["Nobody We Know"]
+    seeded.expire_all()
+    g = customers.group_of(seeded, "character", ISSUER)
+    assert isinstance(g, HaulCustomerGroup) and g.trusted
 
 
 GOTIME_CORP = 98700010

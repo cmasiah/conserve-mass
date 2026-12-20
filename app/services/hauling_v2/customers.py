@@ -217,8 +217,14 @@ def _group_is_cherry(db: Session, group: HaulCustomerGroup) -> bool:
             if cust is not None and is_cherry(db, cust.corporation_id, cust.corporation_name):
                 return True
             # a main who logged in on Discord but has never sent a contract themselves
-            seen = db.scalar(select(HaulDiscordUser.corporation_id).where(HaulDiscordUser.character_id == m.entity_id))
-            if seen and is_cherry(db, seen, None):
+            # or one who has logged in on Discord, or only signed in on the hauling site (the
+            # Cherry list holds corp names, so the corp's name is looked up)
+            from app.models import HaulWebCustomer
+            from app.services.hauling_v2.discord_quotes import _corp_name
+            web = db.get(HaulWebCustomer, m.entity_id)
+            seen = {db.scalar(select(HaulDiscordUser.corporation_id).where(HaulDiscordUser.character_id == m.entity_id)),
+                    web.corporation_id if web is not None else None} - {None}
+            if any(is_cherry(db, corp, _corp_name(db, corp)) for corp in seen):
                 return True
     return False
 
@@ -312,6 +318,22 @@ def trust_sender(db: Session, c: Contract) -> HaulCustomerGroup:
         link(db, group, kind, entity_id, name)
     group.trusted = True
     db.flush()
+    return group
+
+
+def cherry_record(db: Session, character_id: int, name: str | None, corp_id: int | None) -> HaulCustomerGroup | None:
+    """A Cherry member who signs in (site or Discord) is a customer at once: a record of their
+    own, priced automatically (so Cherry), without waiting for an alt corp or for you. Not for
+    your own characters, nor anyone already on a record. Returns the new record, if one."""
+    from app.services.hauling_v2.discord_quotes import _corp_name
+    if not character_id or not corp_id or db.get(Character, character_id) is not None:
+        return None
+    if not is_cherry(db, corp_id, _corp_name(db, corp_id)):
+        return None
+    if group_of(db, "character", character_id, corp_id) is not None:
+        return None
+    group = create_group(db)
+    link(db, group, "character", character_id, name, head=True)
     return group
 
 
