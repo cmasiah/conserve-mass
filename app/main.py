@@ -22,6 +22,7 @@ from app.logbuffer import setup_logging
 from app.services import mfg
 from app.security import LoginRequired
 from app.web.routes import manufacturing as mfg_routes
+from app.web.routes import planner as planner_routes
 from app.web.routes import market as market_routes, wallet as wallet_routes
 from app.web.routes import discord_page as discord_page_routes
 from app.web.routes import assets as assets_routes, auth, jump as jump_routes, industry, logs, pages, settings as settings_routes
@@ -326,6 +327,7 @@ app.include_router(logs.router)
 app.include_router(industry.router)
 app.include_router(assets_routes.router)
 app.include_router(mfg_routes.router)
+app.include_router(planner_routes.router)
 app.include_router(market_routes.router)
 app.include_router(wallet_routes.router)
 app.include_router(jump_routes.router)

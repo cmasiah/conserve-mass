@@ -1,0 +1,96 @@
+{% extends "base.html" %}
+{% from "partials/tipcard.html" import tc %}
+{% from "partials/planner_nav.html" import planner_nav %}
+{% block title %}Window · Planner · {{ APP_NAME }}{% endblock %}
+{% block head %}<link rel="stylesheet" href="/static/css/ore.css?v={{ ASSET_V }}"><link rel="stylesheet" href="/static/css/ore-industry.css?v={{ ASSET_V }}"><link rel="stylesheet" href="/static/css/planner-ore.css?v={{ ASSET_V }}">{% endblock %}
+{% macro ic(tid, size=20) -%}<img class="ore-ic" src="/img/types/{{ tid }}/icon?size=32" width="{{ size }}" height="{{ size }}" alt="" loading="lazy" data-img-broken="hide">{%- endmacro %}
+{% block content %}
+<div class="ore-hud pl" id="live">
+<header class="ore-head"><h1>Window</h1><span class="ore-sub">{{ hub }} · long jobs</span>
+  <span class="ore-r">{{ planner_nav('window') }}</span></header>
+{% if not sde.blueprints %}<div class="ore-panel"><span class="ore-empty">Blueprint data missing</span></div>{% else %}
+
+<form method="post" action="/industry/planner/settings" class="ore-form pl-form" data-auto>
+  <input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="back" value="window">
+  <label class="ore-f"><span>Hub</span><select name="win_hub">{% for h in hubs %}<option {{ 'selected' if h == hub }}>{{ h }}</option>{% endfor %}</select></label>
+  <label class="ore-f"><span>Slots</span><input name="win_slots" value="{{ ps.win_slots }}" inputmode="numeric"></label>
+  <label class="ore-f"><span>Job days</span><input name="win_days" value="{{ '%g' | format(ps.win_days) }}" inputmode="decimal"></label>
+  <label class="ore-f"><span>ISK to commit</span><input name="win_budget" value="{{ ps.win_budget | isk if ps.win_budget else '' }}" placeholder="no limit"></label>
+  <label class="ore-f pl-f-s"><span>ME</span><input name="win_me" value="{{ ps.win_me }}" inputmode="numeric"></label>
+  <label class="ore-f pl-f-s"><span>TE</span><input name="win_te" value="{{ ps.win_te }}" inputmode="numeric"></label>
+  <label class="ore-f"><span>Market share %</span><input name="vol_share" value="{{ '%g' | format(ps.vol_share) }}" inputmode="decimal"></label>
+</form>
+<form method="post" action="/industry/planner/settings" class="ore-form pl-form">
+  <input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="back" value="window"><input type="hidden" name="win_groups" value="">
+  <details class="ore-drawer"><summary>Item groups · {{ ps.win_groups | length }}</summary>
+    <div class="ore-drawer-grid pl-groups">
+      {% for g, n in groups %}<label class="ore-check"><input type="checkbox" name="win_groups" value="{{ g }}" {{ 'checked' if g in ps.win_groups }}> {{ g }} <span class="dim num">{{ n }}</span></label>{% endfor %}
+    </div>
+    <button class="ore-preset small">Save groups</button></details>
+</form>
+
+<div class="ore-kpis">
+  <div class="ore-kpi" {{ tc('Profit per window', [['Sales', (plan.profit + plan.spent) | isk, ''], ['Inputs + fees', plan.spent | isk, ''], ['Per day', plan.per_day | isk, '']]) }}><span class="k-l">Profit / window</span><span class="k-v {{ 'pos' if plan.profit > 0 else 'dim' }}">{{ plan.profit | isk }}</span></div>
+  <div class="ore-kpi"><span class="k-l">ISK to commit</span><span class="k-v">{{ plan.spent | isk }}</span>
+    <span class="k-m">{% if ps.win_budget %}<i class="hv-pill">of {{ ps.win_budget | isk }}</i>{% endif %}{% if pricing %}<i class="hv-pill hv-pill-front">pricing…</i>{% endif %}</span></div>
+  <div class="ore-kpi"><span class="k-l">Slots used</span><span class="k-v {{ 'warn' if plan.slots_used < plan.slots - 0.5 }}">{{ '%.0f' | format(plan.slots_used) }}<small>/ {{ '%.0f' | format(plan.slots) }}</small></span>
+    <span class="k-m">{% if vol_wait %}<i class="hv-pill hv-pill-front">{{ vol_wait }} volumes loading</i>{% endif %}</span></div>
+  <div class="ore-kpi" {{ tc(hub, [['Structure', fac.name if fac else '—', ''], ['Cost index', ('%.2f' | format(fac.cost_index * 100) ~ '%') if fac else '—', fac.index_src if fac else ''], ['Tax', ('%g' | format(fac.tax) ~ '%') if fac else '—', '']]) }}><span class="k-l">Cost index</span>
+    <span class="k-v">{{ ('%.2f' | format(fac.cost_index * 100)) if fac else '—' }}<small>%</small></span>
+    <span class="k-m">{% if fac and fac.structure == 'NPC' %}<i class="hv-pill hv-pill-cap">no structure set</i>{% endif %}</span></div>
+</div>
+
+<section class="ore-panel">
+  <div class="pl-th"><h2>Submit list <span class="ore-tag">{{ lines | length }} items</span></h2>
+    {% if plan.shop_text %}<button type="button" class="ore-chip" data-copy="{{ plan.shop_text }}" {{ tc('To stage', [['Items', plan.shop | length, ''], ['Cost', plan.spent | isk, 'with job fees']]) }}>Copy inputs</button>{% endif %}</div>
+  <table class="ore-t sortable" data-sort-key="planner-window-plan">
+    <thead><tr><th data-sort="text">Item</th><th class="num" data-sort="num">Jobs</th><th class="num" data-sort="num">Makes</th><th class="num" data-sort="num">Days</th>
+      <th class="num" data-sort="num">To corp</th><th class="num" data-sort="num">To Jita</th><th class="num" data-sort="num">Cost</th><th class="num" data-sort="num">Profit</th><th class="num" data-sort="num">Per slot-day</th></tr></thead>
+    <tbody>
+    {% for ln in lines %}
+    <tr class="pl-pick"><td data-v="{{ ln.name }}">{{ ic(ln.type_id) }} <span data-copy="{{ ln.name }}" {{ tc(ln.name ~ ' takes', ln.takes) }}>{{ ln.name }}</span></td>
+      <td class="num" data-v="{{ ln.n }}">{{ ln.n }}<span class="dim"> × {{ '{:,}'.format(ln.runs) }}</span></td>
+      <td class="num" data-v="{{ ln.units }}">{{ '{:,.0f}'.format(ln.units) }}</td>
+      <td class="num" data-v="{{ ln.days }}">{{ '%.1f' | format(ln.days) }}</td>
+      <td class="num" data-v="{{ ln.corp }}">{{ '{:,.0f}'.format(ln.corp) if ln.corp else '—' }}</td>
+      <td class="num" data-v="{{ ln.jita }}">{{ '{:,.0f}'.format(ln.jita) if ln.jita else '—' }}</td>
+      <td class="num" data-v="{{ ln.cost }}">{{ ln.cost | isk }}</td>
+      <td class="num pos" data-v="{{ ln.profit }}">{{ ln.profit | isk }}</td>
+      <td class="num" data-v="{{ ln.per_slot_day or 0 }}">{{ ln.per_slot_day | isk if ln.per_slot_day is not none else '—' }}</td></tr>
+    {% else %}<tr><td colspan="9" class="dim">Nothing pays yet</td></tr>
+    {% endfor %}
+    </tbody></table>
+</section>
+
+<section class="ore-panel">
+  <div class="pl-th"><h2>Candidates <span class="ore-tag">{{ rows | length }}</span></h2>
+    <input class="ore-find" data-search type="search" placeholder="Search…" autocomplete="off" aria-label="Search"></div>
+  <table class="ore-t sortable" data-sort-key="planner-window-all">
+    <thead><tr><th data-sort="text">Item</th><th class="num" data-sort="num">Runs</th><th class="num" data-sort="num">Days</th><th class="num" data-sort="num">Cost / job</th><th class="num" data-sort="num">Sale each</th>
+      <th class="num" data-sort="num">Profit / job</th><th class="num" data-sort="num">Margin</th><th class="num" data-sort="num" data-default="desc">Per slot-day</th>
+      <th class="num" data-sort="num">Jita / day</th><th class="num" data-sort="num">Corp takes</th></tr></thead>
+    <tbody>
+    {% for r in rows %}
+    <tr data-find><td data-v="{{ r.name }}">{{ ic(r.type_id) }} <span data-copy="{{ r.name }}" {{ tc(r.name ~ ' takes', r.takes) }}>{{ r.name }}</span>
+        {% if r.unpriced %}<i class="hv-pill hv-pill-cap">{{ r.unpriced }} unpriced</i>{% endif %}{% if r.thin %}<i class="hv-pill hv-pill-front">thin market</i>{% endif %}</td>
+      <td class="num" data-v="{{ r.runs }}">{{ '{:,}'.format(r.runs) }}</td>
+      <td class="num" data-v="{{ r.days }}">{{ '%.1f' | format(r.days) }}</td>
+      <td class="num" data-v="{{ r.cost }}">{{ r.cost | isk }}</td>
+      <td class="num" data-v="{{ r.each or 0 }}" {{ tc('Sale', [['Each', r.each | isk if r.each else '—', r.where], ['May sell', '{:,.0f}'.format(r.limit) if r.limit is not none else 'unknown', 'per job']]) }}>{{ r.each | isk if r.each else '—' }}</td>
+      <td class="num {{ 'pos' if r.profit and r.profit > 0 else 'neg' if r.profit and r.profit < 0 else 'dim' }}" data-v="{{ r.profit or 0 }}">{{ r.profit | isk if r.profit is not none else '—' }}</td>
+      <td class="num" data-v="{{ r.margin or 0 }}">{{ ('%.1f' | format(r.margin) ~ '%') if r.margin is not none else '—' }}</td>
+      <td class="num" data-v="{{ r.psd or -1e18 }}">{{ r.psd | isk if r.psd is not none else '—' }}</td>
+      <td class="num dim" data-v="{{ r.vol or 0 }}">{{ '{:,.0f}'.format(r.vol) if r.vol is not none else '…' }}</td>
+      <td class="num" data-v="{{ r.cap if r.cap is not none else -1 }}"><form method="post" action="/industry/planner/cap" class="pl-inline" data-auto><input type="hidden" name="csrf" value="{{ csrf }}">
+        <input type="hidden" name="back" value="window"><input type="hidden" name="type_id" value="{{ r.type_id }}">
+        <input class="pl-cap" name="units" value="{{ '{:,}'.format(r.cap) if r.cap is not none else '' }}" placeholder="no cap" aria-label="Corp takes"></form></td></tr>
+    {% else %}<tr><td colspan="10" class="dim">Pick item groups</td></tr>
+    {% endfor %}
+    </tbody></table>
+</section>
+{% endif %}
+</div>
+<script src="/static/tables.js?v={{ ASSET_V }}"></script>
+<script src="/static/ore-industry.js?v={{ ASSET_V }}"></script>
+<script src="/static/planner.js?v={{ ASSET_V }}"></script>
+{% endblock %}

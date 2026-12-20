@@ -1264,6 +1264,19 @@ def _compute(db: Session, data: dict) -> Result:
     others: dict[int, dict[int, int]] = {}            # {structure: {type: units}}
     site_places: dict[int, list[str]] = {}
     labels = {w.id: w.label or f"Watched {w.kind}" for w in supply.stockpiles(db)} if by_site else {}
+    # Parts and materials another build you already started still needs (Planner): they are
+    # taken off the stock first (home structures before the others), then off the running jobs.
+    held = {int(t): int(n) for t, n in (data.get("_reserved") or {}).items() if n and int(n) > 0}
+    if held:
+        chosen_sites = {k: dict(d) for k, d in chosen_sites.items()}
+        for home_first in (True, False):
+            for (_w, st), d in chosen_sites.items():
+                if (not site or st in homes) != home_first:
+                    continue
+                for t in [t for t in d if held.get(t)]:
+                    take = min(d[t], held[t])
+                    d[t] -= take
+                    held[t] -= take
     for (w, st), d in chosen_sites.items():
         home = not site or st in homes
         for t, n in d.items():
@@ -1289,6 +1302,10 @@ def _compute(db: Session, data: dict) -> Result:
         for t, n in d.items():
             on_hand[t] = on_hand.get(t, 0) + n
     coming, jobs = supply.running_jobs(db, rec) if data.get("use_jobs", True) else ({}, {})
+    for t in [t for t in coming if held.get(t)]:
+        take = min(coming[t], held[t])
+        coming[t] -= take
+        held[t] -= take
     p = calc.plan(rows, rec, over, facility_for, adjusted, price, stock=on_hand,
                   in_production=coming, **args) if (on_hand or coming) else before
 
