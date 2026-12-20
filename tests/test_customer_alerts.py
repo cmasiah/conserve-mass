@@ -259,3 +259,22 @@ def test_a_record_with_a_cherry_character_who_only_signed_in_on_the_site_prices_
                 HaulGroupMember(group_id=g.id, kind="corporation", entity_id=7202)])
     db.flush()
     assert customers._group_is_cherry(db, g)
+
+
+def test_a_cherry_member_who_signs_in_is_a_customer_at_once(center):
+    """No alt corp needed: a Cherry character who signs in on the site gets a record of their
+    own (priced automatically, so Cherry). Anyone else waits in Unassigned for you."""
+    from app.models import EntityName
+    from app.services.hauling_v2 import customers, hub, portal
+    db, _ = center
+    db.add(EntityName(entity_id=7401, name="Cherry Defence Shipyards", category="corporation"))
+    db.flush()
+    portal.remember(db, 7501, "Cherry Pilot", 7401, None)
+    portal.remember(db, 7502, "Outsider", 7402, None)
+    g = customers.group_of(db, "character", 7501, 7401)
+    assert g is not None and customers._group_is_cherry(db, g)
+    assert customers.group_of(db, "character", 7502, 7402) is None
+    portal.remember(db, 7501, "Cherry Pilot", 7401, None)                   # signing in again: still one
+    assert len([m for m in g.members]) == 1
+    names = {r["name"] for r in hub.overview(db)["inbox"]["site"]}
+    assert "Outsider" in names and "Cherry Pilot" not in names

@@ -321,6 +321,22 @@ def trust_sender(db: Session, c: Contract) -> HaulCustomerGroup:
     return group
 
 
+def cherry_record(db: Session, character_id: int, name: str | None, corp_id: int | None) -> HaulCustomerGroup | None:
+    """A Cherry member who signs in (site or Discord) is a customer at once: a record of their
+    own, priced automatically (so Cherry), without waiting for an alt corp or for you. Not for
+    your own characters, nor anyone already on a record. Returns the new record, if one."""
+    from app.services.hauling_v2.discord_quotes import _corp_name
+    if not character_id or not corp_id or db.get(Character, character_id) is not None:
+        return None
+    if not is_cherry(db, corp_id, _corp_name(db, corp_id)):
+        return None
+    if group_of(db, "character", character_id, corp_id) is not None:
+        return None
+    group = create_group(db)
+    link(db, group, "character", character_id, name, head=True)
+    return group
+
+
 # ------------------------------------------------------------------ quote block
 
 def set_group_block(db: Session, group: HaulCustomerGroup, blocked: bool, message: str | None = None) -> None:

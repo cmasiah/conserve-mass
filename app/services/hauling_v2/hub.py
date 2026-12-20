@@ -78,6 +78,19 @@ def fold_discord(db: Session) -> int:
     return moved
 
 
+def fold_cherry(db: Session) -> int:
+    """Every Cherry member who has signed in, on the site or on Discord, gets a customer record
+    of their own (customers.cherry_record), so none waits in Unassigned. Returns how many."""
+    made = 0
+    for w in db.scalars(select(HaulWebCustomer)):
+        made += customers.cherry_record(db, w.character_id, w.character_name, w.corporation_id) is not None
+    for u in db.scalars(select(HaulDiscordUser).where(HaulDiscordUser.character_id.is_not(None))):
+        made += customers.cherry_record(db, u.character_id, u.character_name, u.corporation_id) is not None
+    if made:
+        db.flush()
+    return made
+
+
 def accounts_of(db: Session, group: HaulCustomerGroup) -> list[HaulDiscordUser]:
     """The Discord accounts logged in as one of this customer's characters (or from its corp)."""
     return [u for u in setup.discord_users(db) if u.character_id and

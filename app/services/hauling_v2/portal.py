@@ -89,6 +89,7 @@ def remember(db: Session, character_id: int, name: str, corp_id: int | None, all
         c.corporation_id, c.alliance_id = corp_id, alliance_id
     c.last_seen = c.checked_at = utcnow()
     db.flush()
+    customers.cherry_record(db, character_id, c.character_name, c.corporation_id)   # a Cherry member: a customer at once
     return c
 
 

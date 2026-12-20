@@ -15,7 +15,7 @@ import re
 from dataclasses import dataclass, field
 from datetime import timedelta
 
-from sqlalchemy import select
+from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 from app.config import get_settings
@@ -60,6 +60,43 @@ def save_requesters(db: Session, text: str) -> None:
     row = db.get(Setting, REQUESTERS_KEY) or Setting(key=REQUESTERS_KEY, value="")
     row.value = "\n".join(names)
     db.merge(row)
+
+
+def migrate_requesters(db: Session) -> int:
+    """The old bulk requester list, moved onto customer records: each name found as a
+    corporation or character you've had contracts from (or a resolved name) gets its record
+    marked Trusted (a record is made when there's none) and leaves the list. A name that
+    can't be found yet stays on the list, and still counts, until it can. Returns how many moved."""
+    from app.models import Customer, EntityName
+    from app.services.hauling_v2 import customers
+    names = requesters(db)
+    if not names:
+        return 0
+    keep, moved = [], 0
+    for n in names:
+        low = n.casefold()
+        corp = db.scalar(select(Customer.corporation_id).where(func.lower(Customer.corporation_name) == low,
+                                                              Customer.corporation_id.is_not(None)).limit(1))
+        char = None if corp else db.scalar(select(Customer.character_id).where(func.lower(Customer.name) == low).limit(1))
+        if not corp and not char:
+            row = db.scalar(select(EntityName).where(func.lower(EntityName.name) == low,
+                                                     EntityName.category.in_(("corporation", "character"))).limit(1))
+            if row is not None:
+                corp, char = (row.entity_id, None) if row.category == "corporation" else (None, row.entity_id)
+        if not corp and not char:
+            keep.append(n)
+            continue
+        kind, eid = ("corporation", corp) if corp else ("character", char)
+        group = customers.group_of(db, kind, eid)
+        if group is None:
+            group = customers.create_group(db)
+            customers.link(db, group, kind, eid, n, head=True)
+        group.trusted = True
+        moved += 1
+    if moved:
+        save_requesters(db, "\n".join(keep))
+        db.flush()
+    return moved
 
 
 class Allowed(set):
@@ -446,6 +483,7 @@ async def after_sync(corp_id: int, token: str) -> None:
             store_items(db, cid, rows)
         db.flush()
         from app.services import hauls
+        migrate_requesters(db)                      # the old name list, onto customer records
         allowed = _allowed(db)
         every = _live_exchanges(db, corp_id)
         await _loan_categories(db, every)

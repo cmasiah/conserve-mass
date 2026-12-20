@@ -45,6 +45,8 @@ def waiting_json(db: Session = Depends(get_db)):
 @router.get("/contracts")
 def hauls_page(request: Request, view: str = "active", kind: str = "all", q: str = "", open: int | None = None,
                db: Session = Depends(get_db)):
+    if bulk.migrate_requesters(db):                     # the old name list, onto customer records
+        db.commit()
     corp_id, allowed = _corp_id(db), bulk._allowed(db)
     if "view" not in request.query_params and "kind" not in request.query_params and not q:
         # Opened plain with only couriers open: show those.
@@ -306,23 +308,24 @@ def contract_take(request: Request, cid: int, csrf: str = Form(""), target: str 
 @router.post("/hauls/inbox/trust")
 def inbox_trust(request: Request, csrf: str = Form(""), name: str = Form(""),
                 db: Session = Depends(get_db)):
-    """Add a requester to the bulk list and take everything they have in the inbox into one job."""
+    """Trust this sender's customer record (made now if they have none) and take everything
+    they have in the inbox into one job. Later contracts from them come in by themselves."""
+    from app.services.hauling_v2 import customers
     require_csrf(request, csrf)
     name = " ".join(name.split())
     if not name:
         raise HTTPException(400, "Requester name expected")
-    names = bulk.requesters(db)
-    if name.casefold() not in {n.casefold() for n in names}:
-        bulk.save_requesters(db, "\n".join(names + [name]))
     corp_id = _corp_id(db)
+    theirs = [c for c in sorted(hauls.inbox(db, corp_id, set()), key=lambda c: c.date_issued)
+              if c.from_name.casefold() == name.casefold() and not (c.price_isk or 0) > 0]
+    group = customers.trust_sender(db, theirs[0]) if theirs else None
     taken, job = 0, None
-    for c in sorted(hauls.inbox(db, corp_id, set()), key=lambda c: c.date_issued):
-        if c.from_name.casefold() != name.casefold() or (c.price_isk or 0) > 0:
-            continue
+    for c in theirs:
         job = hauls.take_in(db, c, job)
         taken += 1
     db.commit()
-    flash(request, f"{name} is on your bulk list now; {taken} contract{'s' if taken != 1 else ''} taken into "
+    who = group.display_name if group is not None else name
+    flash(request, f"{who} is a trusted customer now; {taken} contract{'s' if taken != 1 else ''} taken into "
                    + (f"job {job.code}." if job else "no job.") + " Items load on the next sync.")
     return _back(f"/contracts/bulk/{job.id}" if job else "/contracts?view=inbox")
 
