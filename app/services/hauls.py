@@ -307,11 +307,13 @@ def legs(db: Session, job: BulkJob) -> list[dict]:
     from app.services.bulk_plan import VOLUMES_KEY
     from app.services.jump import _get_json
     vols = {int(k): v for k, v in (_get_json(db, VOLUMES_KEY, {}) or {}).items()}
+    sde = _sde_volumes(db, {r["type_id"] for rows in ask.values() for r in rows.values()
+                            if not (r["unit_m3"] or vols.get(r["type_id"]))})
     out = []
     for drop, rows in ask.items():
         for r in rows.values():
             r["name"] = names.get(r["type_id"], f"Type {r['type_id']}")
-            r["unit_m3"] = r["unit_m3"] or vols.get(r["type_id"], 0)
+            r["unit_m3"] = r["unit_m3"] or vols.get(r["type_id"]) or sde.get(r["type_id"], 0)
             back = ret_at.get((drop, r["type_id"]), 0)
             r["returned"] = min(back, r["received"])
             r["in_division"] = div_at.get((drop, r["type_id"]), 0)
@@ -329,6 +331,17 @@ def legs(db: Session, job: BulkJob) -> list[dict]:
                     "returned_pct": _returned_share(have, "returned"),
                     "m3": sum(r["received"] * r["unit_m3"] for r in have)})
     return sorted(out, key=lambda x: (x["drop"]))
+
+
+def _sde_volumes(db: Session, type_ids: set[int]) -> dict[int, float]:
+    """Packaged m³ per unit from CCP's static data, for types ESI hasn't given a volume for
+    (yet): one failed lookup used to leave a type at 0 m³ for good."""
+    if not type_ids:
+        return {}
+    from app.models.manufacturing import SdeType
+    return {t: float(p or v) for t, p, v in db.execute(
+        select(SdeType.type_id, SdeType.packaged_volume, SdeType.volume).where(SdeType.type_id.in_(type_ids)))
+        if (p or v)}
 
 
 def ledger(db: Session, job: BulkJob) -> list[dict]:
@@ -370,9 +383,10 @@ def ledger(db: Session, job: BulkJob) -> list[dict]:
     from app.services.bulk_plan import VOLUMES_KEY
     from app.services.jump import _get_json
     vols = {int(k): v for k, v in (_get_json(db, VOLUMES_KEY, {}) or {}).items()}
+    sde = _sde_volumes(db, {t for t, ln in lines.items() if not (ln["unit_m3"] or vols.get(t))})
     for ln in lines.values():
         ln["name"] = names.get(ln["type_id"], f"Type {ln['type_id']}")
-        ln["unit_m3"] = ln["unit_m3"] or vols.get(ln["type_id"], 0)
+        ln["unit_m3"] = ln["unit_m3"] or vols.get(ln["type_id"]) or sde.get(ln["type_id"], 0)
         qty = ln["received"] + ln["awaiting"]
         ln["m3"] = qty * ln["unit_m3"]
         ln["value"] = qty * ln["unit_value"]
