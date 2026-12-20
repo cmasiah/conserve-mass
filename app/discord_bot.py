@@ -491,7 +491,7 @@ def quote_embed(ans, thumbnail: bool = False, route: str | None = None) -> disco
     collateral, rate and the Reward last. Courier to, Collateral and Reward are code blocks,
     which Discord gives a copy button, to paste straight into the in-game contract.
     Nothing private. With `route` (the hauling site opened on this quote), the heading is a link to it
-    and the Route field reads "See the route"."""
+    and "See the route" closes the card, under the Reward, where people end up looking."""
     q, courier, color = ans.quote, ans.kind == "courier", 0xF1C40F
     head = f"{ans.route.frm} → {ans.route.to} · {ans.route.ly:.2f} LY"
     card = discord.Embed(description=(f"# [{head}]({route})" if route else f"# {head}")
@@ -512,8 +512,7 @@ def quote_embed(ans, thumbnail: bool = False, route: str | None = None) -> disco
         for _ in range(1 if second else 2):
             card.add_field(name=BLANK, value=BLANK, inline=True)
 
-    row("Route", f"[🗺️ See the route]({route})" if route else f"{ans.route.frm} → {ans.route.to}",
-        second=("Volume", f"{ans.m3:,.0f} m³"))
+    row("Route", f"{ans.route.frm} → {ans.route.to}", second=("Volume", f"{ans.m3:,.0f} m³"))
     rate = f"{q.price / ans.m3:,.2f} ISK/m³" if ans.m3 else "—"
     if courier:
         exp, days = contract_terms()
@@ -537,6 +536,8 @@ def quote_embed(ans, thumbnail: bool = False, route: str | None = None) -> disco
                    value=(f"~~{listed:,} ISK~~\n" if off else "") + f"```{total:,}```", inline=False)
     if off:
         card.add_field(name=BLANK, value=f"🔻 **Discount: −{q.discount * 100:g}% applied**", inline=False)
+    if route:
+        card.add_field(name=BLANK, value=f"**[🗺️ See the route]({route})**", inline=False)
     return card
 
 
