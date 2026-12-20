@@ -753,3 +753,33 @@ def test_jobs_already_collected_are_never_told_they_are_ready(seeded, monkeypatc
     assert seeded.get(BulkJob, job.id).status == "delivered"
     assert hauls.tell_contracted_back(seeded, seeded.get(BulkJob, job.id)) == 0
     assert list(seeded.scalars(select(HaulCustomerDM))) == []
+
+
+def test_an_item_type_esi_missed_gets_its_volume_on_a_later_sync(seeded, monkeypatch):
+    """One failed lookup used to leave a type at 0 m³ for good, so a job's m³ came up short
+    (Ueganite in an 812k m³ ore job read as 572k). Missing volumes are asked for again on each
+    sync, and CCP's static data fills in meanwhile."""
+    import asyncio
+    from app.esi import client as esi
+    from app.models import BulkJob
+    from app.models.manufacturing import SdeType
+    from app.services import bulk, hauls
+    from app.services.bulk_plan import VOLUMES_KEY
+    from app.services.jump import _get_json, _set_json
+    job, _items = _job_with_goods(seeded, monkeypatch)
+    vols = {k: v for k, v in (_get_json(seeded, VOLUMES_KEY, {}) or {}).items() if k != "438"}
+    _set_json(seeded, VOLUMES_KEY, vols)                                  # 438 never answered
+    seeded.commit()
+    m3 = lambda: {ln["type_id"]: ln["m3"] for ln in hauls.ledger(seeded, seeded.get(BulkJob, job.id))}   # noqa: E731
+    assert m3()[438] == 0
+    seeded.add(SdeType(type_id=438, name="Static", group_id=1, category_id=1, volume=2.0, packaged_volume=2.0))
+    seeded.commit()
+    assert m3()[438] == 50 * 2.0                                          # static data, meanwhile
+
+    async def get(path, token=None, params=None):
+        assert path == "/universe/types/438"
+        return {"packaged_volume": 3.0}
+    monkeypatch.setattr(esi, "get", get)
+    asyncio.run(bulk._top_up_volumes())
+    seeded.expire_all()
+    assert m3()[438] == 50 * 3.0                                          # and ESI's, once it answers

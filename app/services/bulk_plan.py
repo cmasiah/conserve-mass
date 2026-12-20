@@ -25,12 +25,14 @@ async def fill_unit_volumes(type_ids: set[int]) -> dict[int, float]:
     from app.services.jump import _get_json, _set_json
     with session_scope() as db:
         cache = {int(k): v for k, v in _get_json(db, VOLUMES_KEY, {}).items()}
-    for tid in sorted(type_ids - set(cache)):
+    for tid in sorted(t for t in type_ids if not cache.get(t))[:200]:   # new ones, and any ESI didn't answer before
         try:
             info = await esi.get(f"/universe/types/{tid}")
         except Exception:  # noqa: BLE001 — unknown volume: falls back to the contract's
             continue
-        cache[tid] = float(info.get("packaged_volume") or info.get("volume") or 0)
+        v = float(info.get("packaged_volume") or info.get("volume") or 0)
+        if v:
+            cache[tid] = v
     with session_scope() as db:
         _set_json(db, VOLUMES_KEY, {str(k): v for k, v in cache.items()})
         db.commit()

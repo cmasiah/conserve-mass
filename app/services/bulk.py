@@ -440,6 +440,25 @@ def _live_exchanges(db: Session, corp_id: int) -> list[Contract]:
             Contract.date_issued >= utcnow() - timedelta(days=LIVE_DAYS)))))
 
 
+async def _top_up_volumes() -> None:
+    """Item types in open jobs that have no volume yet (ESI didn't answer when their contract
+    was read): asked for again, so their m³ count in the ledger. A few at a time."""
+    from app.models import ContractItem
+    from app.services.bulk_plan import VOLUMES_KEY, fill_unit_volumes
+    from app.services.jump import _get_json
+    with session_scope() as db:
+        have = {int(k) for k, v in (_get_json(db, VOLUMES_KEY, {}) or {}).items() if v}
+        ids = set(db.scalars(select(ContractItem.type_id).join(Contract, Contract.contract_id == ContractItem.contract_id)
+                             .join(BulkJob, BulkJob.id == Contract.job_id)
+                             .where(BulkJob.status.in_(("new", "accepted", "hauling", "delivered"))).distinct()))
+    missing = ids - have
+    if missing:
+        try:
+            await fill_unit_volumes(set(sorted(missing)[:50]))
+        except Exception as e:  # noqa: BLE001 — volumes are a nicety; never stop the sync
+            log.info("Volume top-up skipped: %s", e)
+
+
 async def after_sync(corp_id: int, token: str) -> None:
     """Fetch items for new bulk contracts, price them, group into jobs, pick the hub, and
     queue notifications. Network calls happen before the short write at the end."""
@@ -463,6 +482,7 @@ async def after_sync(corp_id: int, token: str) -> None:
         with session_scope() as db:
             await resolver.resolve_names(db, type_ids)
             db.commit()
+    await _top_up_volumes()
 
     with session_scope() as db:
         # Corp names for contracts issued on a corp's behalf (shown as "from <corp>").
