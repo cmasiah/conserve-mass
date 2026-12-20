@@ -98,10 +98,11 @@ KIND_NEW = "site_signin"
 def _tell_owner_new(db: Session, character_id: int, name: str, corp_id: int | None) -> None:
     """A DM to the owner the first time a character signs in on the hauling site, so an alt
     of a customer with a raise (or a block) can be linked to them before it quotes."""
+    from app.config import get_settings
     from app.services.notifier import enqueue
     enqueue(db, ref=f"site_signin:{character_id}", kind=KIND_NEW, title="👤 New sign-in on the hauling site",
-            body=f"**Character:** {name or character_id}\nLink it to a customer on Hauling Setup if it belongs to one.",
-            url=None, line=f"{name or character_id} signed in on the hauling site", subject_id=character_id)
+            body=f"**Character:** {name or character_id}\nLink it to a customer in Discord → Customers → Unassigned if it belongs to one.",
+            url=f"{get_settings().base_url.rstrip('/')}/discord/customers#inbox", line=f"{name or character_id} signed in on the hauling site", subject_id=character_id)
 
 
 def _discord(db: Session, who: HaulWebCustomer) -> HaulDiscordUser | None:

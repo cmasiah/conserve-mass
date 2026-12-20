@@ -38,6 +38,10 @@
   addEventListener('hashchange', fromHash);
   const first = detail.querySelector('.hub-card');
   if (/^#g\d+$/.test(location.hash)) fromHash(); else if (first) mark(first.dataset.gid);
+  if (location.hash === '#inbox') {                   // the link in the "alt corp link requested" DM
+    const box = document.getElementById('hub-inbox'), b = document.querySelector('[data-more="hub-inbox"]');
+    if (box) { box.hidden = false; if (b) b.setAttribute('aria-expanded', 'true'); box.scrollIntoView({ block: 'start' }); }
+  }
 
   // One search for every name: the list, and the inbox (opened when something matches there)
   const q = document.getElementById('hub-q');
