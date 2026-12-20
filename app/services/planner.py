@@ -1,0 +1,389 @@
+"""Industry › Planner: the pieces the Build Planner adds on top of the Manufacturing engine.
+
+Nothing here costs a build: mfg.compute does that for both pages. This module only
+  * lays the money out as one ladder (sale, less each cost, profit),
+  * draws every product and part as ONE tree (shared parts added up, with each product's
+    share of them), and
+  * remembers the builds you have started, so the parts and jobs they still need are
+    kept out of the next plan (see reserved()).
+
+Started builds
+    Starting a build stores its jobs (item, runs, what each run set takes). From then on
+    every new job you install for one of those items counts towards it. What it still
+    has to install decides what it holds back:
+
+        held(item) = what its not-yet-installed jobs take of the item
+                     - what its not-yet-installed jobs will still make of the item
+
+    so parts already built or in production are held for the jobs that use them, and parts
+    it has yet to build hold nothing. A build is done when every job has been installed.
+"""
+from __future__ import annotations
+
+import uuid
+from datetime import datetime, timezone
+
+from sqlalchemy import select
+from sqlalchemy.orm import Session
+
+from app.db import utcnow
+from app.models import IndustryJob, MapSystem, MfgStructure
+from app.services import mfg_calc as calc
+from app.services import mfg, owner
+from app.services import mfg_supply as supply
+from app.services.jump import _get_json, _set_json
+
+STARTED_KEY = "mfg:started"          # {account id: [build, ...]}
+
+
+# ------------------------------------------------------------------ money ladder
+
+def ladder(res: mfg.Result, data: dict) -> dict:
+    """Sale down to profit, one line per thing that takes money off, largest first kept in a
+    fixed order so the eye learns it. Every amount is for the whole build."""
+    units: dict[int, int] = {}
+    for r in data["rows"]:
+        units[r["type_id"]] = units.get(r["type_id"], 0) + r["units"]
+    gross = sum(n * ((res.sell.get(t) or {}).get("gross") or 0) for t, n in units.items())
+    export = sum(n * ((res.sell.get(t) or {}).get("export") or 0) for t, n in units.items())
+    net = sum(n * ((res.sell.get(t) or {}).get("net") or 0) for t, n in units.items())
+    fees = max(0.0, gross - net - export)
+    stock = max(0.0, res.material_cost_before - res.material_cost)
+    unpriced = [t for t in units if not (res.sell.get(t) or {}).get("gross")]
+    steps = [("Materials to buy", res.material_cost), ("Materials from stock", stock),
+             ("Job fees", res.job_cost_before), ("Blueprint copies", res.bpc_cost_before),
+             ("Market fees", fees), ("Shipping out", export)]
+    cost = sum(v for _l, v in steps)
+    profit = gross - cost if gross and not unpriced else None
+    hulls = sum(units.values())
+    return {"sale": gross, "steps": [{"label": l, "isk": v, "pct": (v / gross * 100) if gross else 0.0}
+                                     for l, v in steps if v > 0.5],
+            "cost": cost, "profit": profit, "margin": (profit / cost * 100) if profit is not None and cost else None,
+            "each": (profit / hulls) if profit is not None and len(units) == 1 and hulls else None,
+            "units": hulls, "one_kind": len(units) == 1, "unpriced": unpriced,
+            "to_spend": res.material_cost + res.job_cost + res.bpc_cost}
+
+
+# ------------------------------------------------------------------ one tree
+
+def merged_tree(res: mfg.Result, data: dict, recipes: dict | None = None) -> dict:
+    """Every product on the build list and everything under them, once each.
+
+    levels: [[tile, ...], ...] products first, then made parts by depth; buys: what is bought.
+    A tile: key (its id in the tree: "f<type>" for a product, the type id for a part), type_id,
+    name, kind (final | made | buy), activity, qty (needed in all), have, short (still to make
+    or buy), share {product type: its part of qty}, ins / outs (the tiles it is made from /
+    goes into), set_buy (a made part set to be bought).
+    An item that is on the list AND a part of something else shows twice: as a product (what
+    you asked for) and as a part (what the others take). Shares follow the recipe quantities,
+    so they add up to qty (rounded per product)."""
+    plan = res.before
+    units: dict[int, int] = {}
+    for r in data["rows"]:
+        units[r["type_id"]] = units.get(r["type_id"], 0) + r["units"]
+    top: dict[int, dict[int, int]] = {}             # product -> what its own jobs take
+    mats: dict[int, dict[int, int]] = {}            # part -> what all its jobs take
+    depth: dict[int, int] = {}
+    act: dict[int, str] = {}
+    for st in plan.steps:
+        acc = (top if st.row is not None else mats).setdefault(st.type_id, {})
+        for m, n in st.materials.items():
+            acc[m] = acc.get(m, 0) + n
+        if st.row is None:
+            depth[st.type_id] = max(depth.get(st.type_id, 0), st.depth)
+        act[st.type_id] = st.recipe.activity
+    finals = list(top)
+    frac: dict[int, dict[int, float]] = {}
+    for f, takes in top.items():
+        for m, n in takes.items():
+            frac.setdefault(m, {})[f] = frac.get(m, {}).get(f, 0.0) + n
+    for t in sorted(mats, key=lambda t: depth.get(t, 0)):
+        mine = frac.get(t) or {}
+        whole = sum(mine.values()) or 1.0
+        for m, n in mats[t].items():
+            acc = frac.setdefault(m, {})
+            for f, part in mine.items():
+                acc[f] = acc.get(f, 0.0) + n * part / whole
+    for t, n in plan.need.items():                  # a list item that is bought, not made
+        if t in units and t not in top:
+            frac.setdefault(t, {})
+    outs: dict[int, list] = {}
+    for f, takes in top.items():
+        for m in takes:
+            outs.setdefault(m, []).append(f"f{f}")
+    for t, ms in mats.items():
+        for m in ms:
+            outs.setdefault(m, []).append(t)
+    left_after = _still_short(res)
+
+    def tile(t: int, kind: str) -> dict:
+        if kind == "final":
+            qty, have, share, ins = units[t], 0, {t: units[t]}, sorted(top[t])
+        else:
+            qty = int(plan.demand.get(t, 0) if kind == "made" else plan.need.get(t, 0))
+            have = min(qty, int(res.stock.get(t, 0)))
+            f = frac.get(t) or {}
+            whole = sum(f.values())
+            share = {x: int(round(qty * v / whole)) for x, v in f.items() if v > 0 and whole}
+            ins = sorted(mats.get(t, {}))
+        det = res.price_detail.get(t) or {}
+        return {"key": f"f{t}" if kind == "final" else str(t), "type_id": t, "name": res.names.get(t, f"Type {t}"),
+                "kind": kind, "activity": act.get(t, ""), "qty": qty, "have": have,
+                "short": left_after.get(t, 0) if kind != "final" else qty,
+                "pct": min(100, have * 100 // qty) if qty else 0, "share": share, "ins": ins,
+                "outs": outs.get(t, []) if kind != "final" else [],
+                "price": res.price.get(t, 0.0), "src": det.get("short") or ("Build" if kind != "buy" else "JBV"),
+                "set_buy": kind == "buy" and t in (recipes or {})}
+
+    levels: list[list[dict]] = [[tile(t, "final") for t in finals]]
+    for d in range(1, max(depth.values(), default=0) + 1):
+        row = [tile(t, "made") for t in mats if depth.get(t, 0) == d]
+        if row:
+            levels.append(sorted(row, key=lambda x: x["name"]))
+    buys = sorted((tile(t, "buy") for t in plan.need), key=lambda x: (-x["qty"] * x["price"], x["name"]))
+    return {"levels": levels, "buys": buys, "finals": [{"type_id": t, "name": res.names.get(t, str(t)), "units": units[t]}
+                                                      for t in finals]}
+
+
+def _still_short(res: mfg.Result) -> dict[int, int]:
+    """Per item: what is still to make (units) or buy, after stock and running jobs."""
+    out = dict(res.plan.buy)
+    for st in res.plan.steps:
+        if st.row is None:
+            out[st.type_id] = out.get(st.type_id, 0) + st.units_needed
+    return out
+
+
+# ------------------------------------------------------------------ started builds
+
+def _all(db: Session) -> dict:
+    return _get_json(db, STARTED_KEY, {}) or {}
+
+
+def started(db: Session) -> list[dict]:
+    """This account's started builds, oldest first."""
+    return list(_all(db).get(owner.current()) or [])
+
+
+def _save(db: Session, builds: list[dict]) -> None:
+    everything = _all(db)
+    everything[owner.current()] = builds
+    _set_json(db, STARTED_KEY, everything)
+    db.flush()                       # the per-request memo of settings is emptied on a flush
+
+
+def start(db: Session, name: str, res: mfg.Result, data: dict, now: datetime | None = None) -> dict:
+    """Mark the build on screen as started: its jobs (after stock and running jobs) are stored."""
+    steps: dict[str, dict] = {}
+    for st in res.plan.steps:
+        d = steps.setdefault(str(st.type_id), {"runs": 0, "per_run": st.recipe.units_per_run, "takes": {}})
+        d["runs"] += st.runs
+        for m, n in st.materials.items():
+            d["takes"][str(m)] = d["takes"].get(str(m), 0) + n
+    items = [{"type_id": r["type_id"], "units": r["units"]} for r in data["rows"]]
+    b = {"id": uuid.uuid4().hex[:10], "name": (name or "").strip()[:80] or _auto_name(res, items),
+         "at": (now or utcnow()).isoformat(), "items": items, "steps": steps, "seen": {}, "done": False}
+    builds = started(db)
+    builds.append(b)
+    _save(db, builds)
+    return b
+
+
+def _auto_name(res: mfg.Result, items: list[dict]) -> str:
+    return ", ".join(f"{i['units']}× {res.names.get(i['type_id'], i['type_id'])}" for i in items[:3]) or "Build"
+
+
+def finish(db: Session, bid: str) -> bool:
+    """Forget a started build (it is delivered, or you dropped it): nothing is held for it."""
+    builds = started(db)
+    keep = [b for b in builds if b["id"] != bid]
+    if len(keep) == len(builds):
+        return False
+    _save(db, keep)
+    return True
+
+
+def _when(text: str) -> datetime:
+    d = datetime.fromisoformat(text)
+    return d if d.tzinfo else d.replace(tzinfo=timezone.utc)
+
+
+def _aware(d: datetime) -> datetime:
+    return d if d.tzinfo else d.replace(tzinfo=timezone.utc)
+
+
+def installed(b: dict) -> dict[str, int]:
+    out: dict[str, int] = {}
+    for t, runs in b["seen"].values():
+        out[str(t)] = out.get(str(t), 0) + runs
+    return out
+
+
+def observe(db: Session) -> bool:
+    """Count newly installed jobs towards the started builds (every account's; oldest build
+    first; a job counts once per account). Jobs are remembered by id, so a delivered job stays
+    counted. Runs with each jobs sync and when the Planner opens. True when something changed."""
+    everything = _all(db)
+    if not any(not b["done"] for builds in everything.values() for b in builds):
+        return False
+    jobs = [j for j in db.scalars(select(IndustryJob).where(
+        IndustryJob.activity_id.in_(list(supply.JOB_ACTIVITIES)))) if j.product_type_id]
+    jobs.sort(key=lambda j: _aware(j.start_date))
+    changed = False
+    for builds in everything.values():
+        taken = {j for b in builds for j in b["seen"]}
+        for b in builds:
+            if b["done"]:
+                continue
+            since = _when(b["at"])
+            have = installed(b)
+            for j in jobs:
+                key, t = str(j.job_id), str(j.product_type_id)
+                if key in taken or t not in b["steps"] or _aware(j.start_date) < since:
+                    continue
+                room = b["steps"][t]["runs"] - have.get(t, 0)
+                if room <= 0:
+                    continue
+                b["seen"][key] = [j.product_type_id, min(j.runs or 0, room)]
+                have[t] = have.get(t, 0) + min(j.runs or 0, room)
+                taken.add(key)
+                changed = True
+            if all(have.get(t, 0) >= d["runs"] for t, d in b["steps"].items()):
+                b["done"] = True
+                changed = True
+    if changed:
+        _set_json(db, STARTED_KEY, everything)
+        db.flush()
+    return changed
+
+
+def progress(b: dict) -> dict:
+    have = installed(b)
+    total = sum(d["runs"] for d in b["steps"].values())
+    done = sum(min(have.get(t, 0), d["runs"]) for t, d in b["steps"].items())
+    return {"runs": total, "installed": done, "pct": (done * 100 // total) if total else 100,
+            "jobs_left": sum(1 for t, d in b["steps"].items() if have.get(t, 0) < d["runs"])}
+
+
+def held_by(b: dict) -> dict[int, int]:
+    """What one started build still holds back: see the module text."""
+    if b["done"]:
+        return {}
+    have = installed(b)
+    take: dict[int, float] = {}
+    make: dict[int, float] = {}
+    for t, d in b["steps"].items():
+        left = max(0, d["runs"] - have.get(t, 0))
+        if not left or not d["runs"]:
+            continue
+        part = left / d["runs"]
+        make[int(t)] = make.get(int(t), 0) + left * d["per_run"]
+        for m, n in d["takes"].items():
+            take[int(m)] = take.get(int(m), 0) + n * part
+    out = {}
+    for m, n in take.items():
+        keep = int(-(-(n - make.get(m, 0)) // 1))            # round up
+        if keep > 0:
+            out[m] = keep
+    return out
+
+
+def reserved(db: Session) -> dict[int, int]:
+    """Everything this account's started builds still hold back, added up."""
+    out: dict[int, int] = {}
+    for b in started(db):
+        for t, n in held_by(b).items():
+            out[t] = out.get(t, 0) + n
+    return out
+
+
+# ------------------------------------------------------------------ fee check
+
+FEE_CHECK_HOURS = 36          # only fresh jobs: the index and CCP's prices move every day
+
+
+def fee_check(db: Session, now: datetime | None = None) -> dict:
+    """Predicted job fee against what the game charged, for jobs installed in the last day
+    and a half in a structure you have set up. {jobs, paid, predicted, off_pct, rows}; rows are
+    the furthest off first. Nothing to compare: jobs = 0."""
+    now = now or utcnow()
+    rec = mfg.recipes(db)
+    sites = {r.structure_id: r for r in db.scalars(select(MfgStructure))}
+    rows = []
+    jobs = [j for j in db.scalars(select(IndustryJob).where(
+        IndustryJob.activity_id.in_(list(supply.JOB_ACTIVITIES)))) if j.cost and j.product_type_id in rec]
+    jobs = [j for j in jobs if (now - _aware(j.start_date)).total_seconds() <= FEE_CHECK_HOURS * 3600]
+    ids = {m for j in jobs for m in rec[j.product_type_id].materials}
+    adjusted = mfg.adjusted_prices(db, ids) if ids else {}
+    names = mfg.names(db, {j.product_type_id for j in jobs})
+    for j in jobs:
+        site = sites.get(j.facility_id or 0) or sites.get(j.location_id or 0)
+        if site is None or not site.system_id:
+            continue
+        recipe = rec[j.product_type_id]
+        system = db.get(MapSystem, site.system_id)
+        act = "reaction" if recipe.activity == "reaction" else "manufacturing"
+        idx, src = mfg.cost_index(db, site.system_id, act)
+        fac = calc.Facility(mfg.structure_kind(db, site) or "NPC",
+                            calc.security_band(system.security if system else None, site.system_id),
+                            site.me_rig, site.te_rig, recipe.family in mfg.families(site), site.tax, idx,
+                            calc.SCC_SURCHARGE, name=site.name, index_src=src)
+        want = calc.job_fee(calc.eiv(recipe.materials, j.runs or 1, adjusted), fac).total
+        if want <= 0:
+            continue
+        rows.append({"name": names.get(j.product_type_id, str(j.product_type_id)), "runs": j.runs, "paid": j.cost,
+                     "predicted": want, "off_pct": (want - j.cost) / j.cost * 100, "where": site.name})
+    paid = sum(r["paid"] for r in rows)
+    pred = sum(r["predicted"] for r in rows)
+    rows.sort(key=lambda r: -abs(r["off_pct"]))
+    return {"jobs": len(rows), "paid": paid, "predicted": pred,
+            "off_pct": ((pred - paid) / paid * 100) if paid else 0.0, "rows": rows[:6]}
+
+
+# ------------------------------------------------------------------ stock targets
+
+def parse_targets(db: Session, text: str) -> tuple[dict[int, int], list[str]]:
+    """Lines of "Item name 20" (a tab or spaces before the number) -> {type: keep}, and the
+    lines that are not a buildable item with a number."""
+    by_name = {low: tid for tid, _n, low in mfg._products(db)}
+    out, bad = {}, []
+    for raw in (text or "").splitlines():
+        line = raw.strip()
+        if not line:
+            continue
+        name, _sep, num = line.replace("\t", " ").rpartition(" ")
+        digits = num.replace(",", "").replace(".", "")
+        tid = by_name.get(name.strip().lower())
+        if tid is None or not digits.isdigit():
+            bad.append(line)
+            continue
+        out[tid] = int(digits)
+    return out, bad
+
+
+def targets_view(db: Session, targets: dict) -> list[dict]:
+    """Items you keep on hand: what is there (every watched place), what is coming out of jobs,
+    what started builds hold of it, and how many are short of the number to keep."""
+    want = {int(t): int(n) for t, n in (targets or {}).items() if int(n) > 0}
+    if not want:
+        return []
+    rec = mfg.recipes(db)
+    have: dict[int, int] = {}
+    for d in supply.stock_by_site(db).values():
+        for t, n in d.items():
+            if t in want:
+                have[t] = have.get(t, 0) + n
+    coming, _jobs = supply.running_jobs(db, rec)
+    held = reserved(db)
+    names = mfg.names(db, set(want))
+    out = []
+    for t, keep in want.items():
+        free = max(0, have.get(t, 0) + coming.get(t, 0) - held.get(t, 0))
+        short = max(0, keep - free)
+        r = rec.get(t)
+        per = r.units_per_run if r else 1
+        out.append({"type_id": t, "name": names.get(t, str(t)), "keep": keep, "have": have.get(t, 0),
+                    "coming": coming.get(t, 0), "held": held.get(t, 0), "short": short,
+                    "reaction": bool(r and r.activity == "reaction"), "per_run": per,
+                    "runs": -(-short // per) if short else 0})
+    return sorted(out, key=lambda x: (-bool(x["short"]), x["name"]))

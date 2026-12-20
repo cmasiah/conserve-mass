@@ -1,0 +1,589 @@
+"""Industry › Planner: the new take on planning a build, beside Manufacturing (which stays
+as it is). Both pages work on the same build and the same engine (mfg.compute), so a build
+costs the same in either; only this page holds back what your started builds still need.
+
+    /industry/planner              Build: the order on your list, as money, one tree and waves
+    /industry/planner/reactions    Reactions: which reactions to run in your slots
+    /industry/planner/window       Window: long jobs for a hub that opens once a month
+    /industry/planner/finder       Finder: what else is worth building
+"""
+import asyncio
+
+from fastapi import APIRouter, Depends, HTTPException, Request
+from fastapi.concurrency import run_in_threadpool
+from fastapi.responses import RedirectResponse
+from sqlalchemy.orm import Session
+
+from app.db import get_db, utcnow
+from app.security import require_csrf, require_user
+from app.services import industry, mfg, mfg_handover, mfg_slots, planner, sde
+from app.services import planner_jobs as pj
+from app.services import mfg_calc as calc
+from app.services import mfg_supply as supply
+from app.web.routes.manufacturing._common import _int, _refresh_prices, _spawn, _units, bind_owner
+from app.web.routes.manufacturing.money import _shop_sections
+from app.web.routes.manufacturing.plan import _build_order, _job_sheet, _prefer
+from app.web.templating import flash, render
+
+BASE = "/industry/planner"
+router = APIRouter(prefix=BASE, dependencies=[Depends(require_user), Depends(bind_owner)])
+PRICE_MAX_AGE_H = 1
+
+
+def _back(tab: str = "") -> RedirectResponse:
+    return RedirectResponse(BASE + (f"/{tab}" if tab else ""), status_code=303)
+
+
+def _draft(db: Session):
+    row = mfg.draft(db)
+    return row, mfg.project_data(row)
+
+
+# ------------------------------------------------------------------ the Build page
+
+@router.get("")
+async def build_page(request: Request, db: Session = Depends(get_db)):
+    loop = asyncio.get_running_loop()
+    return await run_in_threadpool(_build_page, loop, request, db)
+
+
+def _slot_use(res: mfg.Result, db: Session) -> dict:
+    """Jobs the build still needs against the slots your characters have free right now."""
+    need = {"manufacturing": 0, "reaction": 0}
+    for st in res.plan.steps:
+        need[st.recipe.activity] = need.get(st.recipe.activity, 0) + len(st.jobs)
+    free = {"manufacturing": 0, "reactions": 0}
+    for c in industry.character_overview(db):
+        for cat in free:
+            free[cat] += c.free(cat)
+    jobs = need["manufacturing"] + need["reaction"]
+    return {"jobs": jobs, "free": free["manufacturing"] + free["reactions"],
+            "mfg": need["manufacturing"], "mfg_free": free["manufacturing"],
+            "rx": need["reaction"], "rx_free": free["reactions"],
+            "short": max(0, need["manufacturing"] - free["manufacturing"]) + max(0, need["reaction"] - free["reactions"])}
+
+
+def _waves(res: mfg.Result, order: list[list[dict]]) -> list[dict]:
+    """The build order as waves, each job with exactly what the game will take for it."""
+    steps: dict[int, list] = {}
+    for st in res.plan.steps:
+        steps.setdefault(st.type_id, []).append(st)
+    out = []
+    for n, items in enumerate(order, 1):
+        rows = []
+        for it in items:
+            sts = steps.get(it["type_id"]) or []
+            sizes = sorted({r for st in sts for r in st.jobs}, reverse=True)
+            takes = []
+            if sts:
+                st = sts[0]
+                big = sizes[0] if sizes else 0
+                takes = [[res.names.get(m, str(m)), f"{q:,}", ""] for m, q in sorted(
+                    calc.job_materials(st.recipe.materials, [big], st.modifier).items(),
+                    key=lambda kv: -kv[1] * res.price.get(kv[0], 0))[:8]]
+            jobs_text = " + ".join(f"{sum(1 for st in sts for r in st.jobs if r == size)}×{size:,}" for size in sizes)
+            rows.append({**it, "sizes": jobs_text, "takes": takes, "big": sizes[0] if sizes else 0,
+                         "made": sum(st.runs * st.recipe.units_per_run for st in sts),
+                         "fee": sum(st.fee.total for st in sts if st.fee)})
+        out.append({"n": n, "rows": rows, "seconds": max((r["seconds"] for r in rows), default=0),
+                    "jobs": sum(r["jobs"] for r in rows)})
+    return out
+
+
+def _gate(res: mfg.Result, handover: dict, shop: list[dict]) -> dict:
+    """What has to happen before the first job: buy, haul, hand over, get blueprints."""
+    hauls = [h for h in res.hauls if not h.get("suggest") and h.get("stage") != "after"]
+    later = [h for h in res.hauls if not h.get("suggest") and h.get("stage") == "after"]
+    moves = [m for m in (handover or {}).get("moves") or [] if m.get("kind") != "deliver"]
+    bps = [d for d in res.coverage if d["status"] not in ("original", "covered")]
+    buy_n = sum(1 for n in res.plan.buy.values() if n > 0)
+    return {"hauls": hauls, "later": later, "moves": moves, "bps": bps, "buy_n": buy_n,
+            "ready": not (hauls or moves or bps or buy_n), "shop": shop}
+
+
+def _build_page(loop, request: Request, db: Session):
+    s = mfg.settings(db)
+    st = sde.status(db)
+    row, data = _draft(db)
+    if planner.observe(db):
+        db.commit()
+    builds = planner.started(db)
+    held = planner.reserved(db)
+    ctx = {"tab": "build", "s": s, "sde": st, "data": data, "now": utcnow(),
+           "started": [{**b, "p": planner.progress(b), "held": len(planner.held_by(b))} for b in builds],
+           "held_n": len(held), "names": mfg.names(db, {r["type_id"] for r in data["rows"]}),
+           "targets": planner.targets_view(db, pj.settings(db)["targets"]) if st.get("blueprints") else [],
+           "fee": planner.fee_check(db) if st.get("blueprints") else {"jobs": 0},
+           "recipes": {r["type_id"]: mfg.recipes(db).get(r["type_id"]) for r in data["rows"]}}
+    stale: set[int] = set()
+    deep: set[int] = set()
+    if data["rows"] and st.get("blueprints"):
+        data["_reserved"] = held                       # this page only: never saved with the build
+        res = mfg.compute(db, data, compare_split=False)
+        rec = mfg.recipes(db)
+        ctx["res"] = res
+        ctx["ladder"] = planner.ladder(res, data)
+        ctx["tree"] = planner.merged_tree(res, data, rec)
+        slots = mfg_slots.plan_slots(
+            db, res.plan, res.names, set(data.get("slot_off") or []),
+            {x.type_id for x in res.plan.steps if mfg.is_t2(res.types.get(x.type_id))},
+            reserve=bool(s.get("slot_reserve", True)), prefer=_prefer(res, data, s),
+            ready=mfg_slots.ready_after(res.plan, res.jobs_running, rec, utcnow()))
+        ctx["slots"] = slots
+        ctx["slot_use"] = _slot_use(res, db)
+        ctx["waves"] = _waves(res, _build_order(res))
+        ctx["job_sheet"] = _job_sheet(res, slots)
+        pct = float(s.get("buy_buffer_pct", 15) or 0)
+        grp = supply.groups_for(db, set(res.plan.buy))
+        cat_of = {t: (res.price_detail.get(t) or {}).get("category") for t in res.plan.buy}
+        buffered = {t: mfg.buffered(n, pct, supply.round_rule(cat_of[t], grp.get(t))) for t, n in res.plan.buy.items()}
+        shop = _shop_sections(res, buffered, cat_of)
+        ctx["buffer_pct"] = pct
+        ctx["shopping"] = "\n\n".join(sec["text"] for sec in shop)
+        ctx["gate"] = _gate(res, mfg_handover.plan(db, res, slots), shop)
+        ctx["sell"] = res.sell
+        hub_names = {h.system_id: h.name for h in mfg.hub_systems(db)}
+        ctx["elsewhere"] = sorted(
+            [{"type_id": c["type_id"], "name": c["name"], "runs": c["runs"], "hub": c["best"]["name"],
+              "system_id": c["best"]["system_id"], "save": -c["best"]["delta"], "fee_here": c["fee"],
+              "fee_there": c["best"]["fee"], "mats": c["best"]["mat_delta"]}
+             for c in mfg.hub_compare(db, res, data) if c["best"] and not c["moved"]],
+            key=lambda r: -r["save"])[:12]
+        ctx["moved"] = [{"type_id": t, "name": res.names.get(t, str(t)), "hub": hub_names.get(sid, "?")}
+                        for t, sid in (res.build_in or {}).items() if t not in (res.auto_in or set())]
+        ctx["hub_names"] = {h.system_id: h.name for h in mfg.hub_systems(db)}
+        from datetime import timedelta
+        stale = supply.unpriced(db, res.all_ids, timedelta(hours=PRICE_MAX_AGE_H))
+        deep = supply.depth_wanted(db, set(res.before.need) | set(res.plan.buy), s)
+        ctx["pricing"] = bool(stale or deep)
+    db.commit()
+    _refresh_prices(loop, stale)
+    if deep:
+        _spawn(loop, lambda: supply.ensure_depth(deep))
+    return render(request, "planner_build.html", **ctx)
+
+
+@router.get("/item")
+def item(type_id: int, db: Session = Depends(get_db)):
+    """What the add box needs to know about an item: its defaults, and for a reaction what a
+    run makes and how long it takes."""
+    from fastapi.responses import JSONResponse
+    rec = mfg.recipes(db).get(type_id)
+    if rec is None:
+        raise HTTPException(404)
+    _row, data = _draft(db)
+    d = mfg.defaults_for(db, type_id, data)
+    db.commit()
+    s = mfg.settings(db)
+    hub = {h.name: h for h in mfg.hub_systems(db)}.get(s["reaction_hub"] if rec.activity == "reaction" else s["build_hub"])
+    fac = mfg.facility(db, hub, rec.activity, rec.family)
+    one = calc.job_time(rec.time, 1, rec.activity, d["te"] if rec.activity == "manufacturing" else 0, fac,
+                        pj.SKILL[rec.activity])
+    return JSONResponse({**d, "activity": rec.activity, "per_run": rec.units_per_run, "seconds": rec.time,
+                         "run_seconds": one, "per_job": s["reaction_runs"]})
+
+
+@router.post("/add")
+async def add(request: Request, db: Session = Depends(get_db)):
+    """Add an item. Reactions are entered in runs (the way reactor cycles are counted); the
+    units they make are worked out here."""
+    form = await request.form()
+    require_csrf(request, str(form.get("csrf", "")))
+    type_id = _int(form.get("type_id"))
+    rec = mfg.recipes(db).get(type_id or 0)
+    if rec is None:
+        flash(request, "Pick an item from the list first.", "error")
+        return _back()
+    row, data = _draft(db)
+    n = _units(form.get("units")) or 1
+    units = n * rec.units_per_run if rec.activity == "reaction" else n
+    mfg.new_row(db, data, type_id, units, _int(form.get("me")), _int(form.get("te")), None,
+                form.get("bpo") == "1")
+    mfg.save_project_data(row, data)
+    db.commit()
+    return _back()
+
+
+@router.post("/row/{i}")
+async def edit_row(request: Request, i: int, db: Session = Depends(get_db)):
+    form = await request.form()
+    require_csrf(request, str(form.get("csrf", "")))
+    row, data = _draft(db)
+    if not 0 <= i < len(data["rows"]):
+        raise HTTPException(404)
+    r = data["rows"][i]
+    rec = mfg.recipes(db).get(r["type_id"])
+    if form.get("delete"):
+        data["rows"].pop(i)
+    else:
+        if "units" in form and _units(form.get("units")):
+            n = _units(form.get("units"))
+            r["units"] = n * rec.units_per_run if rec is not None and rec.activity == "reaction" else n
+        if "me" in form:
+            r["me"] = max(0, min(_int(form.get("me"), r["me"]), 10))
+        if "te" in form:
+            r["te"] = mfg.even_te(_int(form.get("te"), r["te"]))
+        if "bpo" in form and r.get("kind") != "reaction":
+            r["bpo"] = form.get("bpo") == "1"
+        if r.get("kind") == "capital":
+            data["capital_me"], data["capital_te"] = r["me"], r["te"]
+        r["runs_per_job"] = mfg.row_runs(r) if not r.get("bpo") else None
+    mfg.save_project_data(row, data)
+    db.commit()
+    return _back()
+
+
+@router.post("/start")
+async def start_build(request: Request, db: Session = Depends(get_db)):
+    """Mark the build on screen as started: what it still needs is held back from later plans."""
+    form = await request.form()
+    require_csrf(request, str(form.get("csrf", "")))
+    row, data = _draft(db)
+    if not data["rows"]:
+        return _back()
+    planner.observe(db)
+    data["_reserved"] = planner.reserved(db)
+    res = mfg.compute(db, data, compare_split=False)
+    planner.start(db, str(form.get("name", "")), res, data)
+    if form.get("clear") == "1":                      # ready for the next order
+        data.pop("_reserved", None)
+        data["rows"] = []
+        mfg.save_project_data(row, data)
+    db.commit()
+    flash(request, "Build started: its parts and jobs are held for it.")
+    return _back()
+
+
+@router.post("/started/{bid}/finish")
+async def finish_build(request: Request, bid: str, db: Session = Depends(get_db)):
+    form = await request.form()
+    require_csrf(request, str(form.get("csrf", "")))
+    if not planner.finish(db, bid):
+        raise HTTPException(404)
+    db.commit()
+    return _back()
+
+
+# ------------------------------------------------------------------ Reactions
+
+def _f(v, default=0.0) -> float:
+    from app.utils import parse_amount
+    try:
+        x = parse_amount(str(v)) if str(v).strip() else None
+    except Exception:  # noqa: BLE001
+        x = None
+    return float(x) if x is not None else default
+
+
+def _own_reaction_runs(db: Session, rec: dict) -> dict[int, int]:
+    """Reaction runs your own builds still need: the build on your list plus started builds."""
+    need: dict[int, int] = {}
+    _row, data = _draft(db)
+    if data["rows"]:
+        data["_reserved"] = planner.reserved(db)
+        res = mfg.compute(db, data, compare_split=False)
+        for st in res.plan.steps:
+            if st.recipe.activity == "reaction" and st.row is None:
+                need[st.type_id] = need.get(st.type_id, 0) + st.runs
+    for t in planner.targets_view(db, pj.settings(db)["targets"]):      # stock you keep on hand
+        if t["reaction"] and t["runs"]:
+            need[t["type_id"]] = need.get(t["type_id"], 0) + t["runs"]
+    for b in planner.started(db):
+        have = planner.installed(b)
+        for t, d in b["steps"].items():
+            r = rec.get(int(t))
+            left = d["runs"] - have.get(t, 0)
+            if r is not None and r.activity == "reaction" and left > 0 and not b["done"]:
+                need[int(t)] = need.get(int(t), 0) + left
+    return need
+
+
+@router.post("/targets")
+async def set_targets(request: Request, db: Session = Depends(get_db)):
+    """Items to keep on hand. A pasted list ("Item name 20" per line) is added to what is there;
+    one item with keep 0 is dropped."""
+    form = await request.form()
+    require_csrf(request, str(form.get("csrf", "")))
+    targets = dict(pj.settings(db)["targets"])
+    if form.get("type_id"):
+        tid, keep = _int(form.get("type_id")), int(_f(form.get("keep")))
+        if not tid:
+            raise HTTPException(400)
+        if keep > 0:
+            targets[str(tid)] = keep
+        else:
+            targets.pop(str(tid), None)
+    else:
+        got, bad = planner.parse_targets(db, str(form.get("text", "")))
+        targets.update({str(t): n for t, n in got.items()})
+        if bad:
+            flash(request, "Not a buildable item with a number: " + "; ".join(bad[:5]), "error")
+    pj.save_settings(db, {"targets": {t: n for t, n in targets.items() if n > 0}})
+    db.commit()
+    return _back()
+
+
+def _line_view(ctx, ln: dict, fuel: set[int]) -> dict:
+    j = ln["job"]
+    return {**ln, "name": j.name, "type_id": j.type_id, "runs": j.runs, "days": j.days, "mode": j.mode,
+            "route": j.route, "kinds": j.kinds(fuel), "per_slot_day": j.per_slot_day(), "where": j.where,
+            "takes": [[ctx.names.get(t, str(t)), f"{q * ln['n']:,.0f}", ""] for t, q in sorted(
+                (j.chain_takes if j.mode == "chain" and j.chain_takes else j.takes).items(),
+                key=lambda kv: -kv[1] * ctx.price.get(kv[0], 0))[:8]]}
+
+
+@router.get("/reactions")
+async def reactions_page(request: Request, db: Session = Depends(get_db)):
+    loop = asyncio.get_running_loop()
+    return await run_in_threadpool(_reactions_page, loop, request, db)
+
+
+def _reactions_page(loop, request: Request, db: Session):
+    st = sde.status(db)
+    ps = pj.settings(db)
+    s = mfg.settings(db)
+    hubs = [h.name for h in mfg.hub_systems(db) if h.name not in (s.get("super_hubs") or [])]
+    hub = ps.get("rx_hub") if ps.get("rx_hub") in hubs else s["reaction_hub"]
+    ctx_page = {"tab": "reactions", "ps": ps, "s": s, "sde": st, "hub": hub, "hubs": hubs}
+    if not st.get("blueprints"):
+        return render(request, "planner_reactions.html", **ctx_page)
+    planner.observe(db)
+    products, ids = pj.reaction_ids(db)
+    ctx = pj.context(db, ids)
+    fuel = pj.fuel_ids(db, ids)
+    jobs = pj.reaction_jobs(db, ctx, int(ps["rx_runs"]), hub, ps["rx_mode"])
+    own = _own_reaction_runs(db, ctx.rec)
+    first = []
+    for t, runs in own.items():
+        for r in calc.split_runs(runs, int(ps["rx_runs"])):
+            j = pj.make_job(ctx, t, r, hub)
+            if j is not None:
+                first.append(pj.value(ctx, j, "buy"))
+    budget = float(ps["rx_budget"] or 0)
+    main = pj.fill(ctx, [j for j in jobs if j.route == ""], float(ps["rx_slots"]), budget, first=first)
+    other_jobs = [j for j in pj.reaction_jobs(db, ctx, int(ps["rx_runs_other"]), hub, "buy")
+                  if j.kinds(fuel) <= int(ps["rx_max_inputs"])]
+    left = max(0.0, budget - main["spent"]) if budget else 0.0
+    other = pj.fill(ctx, other_jobs, float(ps["rx_slots_other"]), left, sold=main["sold"]) \
+        if ps["rx_slots_other"] and not (budget and left <= 0) else None
+    rows = []
+    for j in sorted(jobs, key=lambda j: -(j.per_slot_day() or -1e18)):
+        rows.append({"job": j, "name": j.name, "type_id": j.type_id, "route": j.route, "kinds": j.kinds(fuel),
+                     "cost": j.cost(), "each": j.each, "where": j.where, "profit": j.profit(), "margin": j.margin(),
+                     "psd": j.per_slot_day(), "psd_buy": j.per_slot_day("buy"),
+                     "psd_chain": j.per_slot_day("chain") if j.chain_isk is not None else None,
+                     "mode": j.mode, "vol": j.vol_day, "cap": ctx.cap(j.type_id), "days": j.days,
+                     "units": j.units, "unpriced": len(j.unpriced),
+                     "limit": ctx.sell_limit(j.type_id, j.days)})
+    # The same main slots in every other hub with a reaction structure set: is moving worth it?
+    compare = []
+    for h in hubs:
+        fac = ctx.facility(h, ctx.rec[products[0]]) if products else None
+        if fac is None or fac.structure == "NPC":
+            continue
+        p = main if h == hub else pj.fill(ctx, [j for j in pj.reaction_jobs(db, ctx, int(ps["rx_runs"]), h, ps["rx_mode"], False)],
+                                          float(ps["rx_slots"]), budget)
+        compare.append({"hub": h, "profit": p["profit"], "index": fac.cost_index, "here": h == hub,
+                        "delta": p["profit"] - main["profit"]})
+    ctx_page["compare"] = compare if len(compare) > 1 else []
+    pools = [("Main slots", main, int(ps["rx_runs"]))] + ([("Hand-over slots", other, int(ps["rx_runs_other"]))] if other else [])
+    ctx_page.update({
+        "rows": rows, "pools": [{"label": l, "runs": r, "plan": p, "lines": [_line_view(ctx, ln, fuel) for ln in p["lines"]],
+                                 "jobs_text": "\n".join(f"{ln['job'].name}: {ln['n']} × {ln['job'].runs:,} runs"
+                                                        for ln in p["lines"])}
+                                for l, p, r in pools],
+        "profit": main["profit"] + (other["profit"] if other else 0.0),
+        "per_day": main["per_day"] + (other["per_day"] if other else 0.0),
+        "spent": main["spent"] + (other["spent"] if other else 0.0),
+        "used": main["slots_used"] + (other["slots_used"] if other else 0.0),
+        "slots": float(ps["rx_slots"]) + float(ps["rx_slots_other"] or 0),
+        "own_n": len(first), "names": ctx.names})
+    from datetime import timedelta
+    stale = supply.unpriced(db, ids, timedelta(hours=PRICE_MAX_AGE_H))
+    want = pj.volumes_wanted(db, products)
+    ctx_page["pricing"] = bool(stale)
+    ctx_page["vol_wait"] = len(want)
+    db.commit()
+    _refresh_prices(loop, stale)
+    if want:
+        _spawn(loop, lambda: pj.ensure_volumes(want))
+    return render(request, "planner_reactions.html", **ctx_page)
+
+
+@router.post("/settings")
+async def save_planner_settings(request: Request, db: Session = Depends(get_db)):
+    """Only the fields a form sends are changed."""
+    form = await request.form()
+    require_csrf(request, str(form.get("csrf", "")))
+    vals: dict = {}
+    for k in ("rx_slots", "rx_runs", "rx_slots_other", "rx_runs_other", "rx_max_inputs", "win_slots", "win_me", "win_te",
+              "find_me", "find_te"):
+        if k in form and _int(form.get(k)) is not None:
+            vals[k] = max(0, min(_int(form.get(k)), 100_000))
+    for k in ("rx_budget", "win_budget"):
+        if k in form:
+            vals[k] = max(0.0, _f(form.get(k)))
+    for k, lo, hi in (("vol_share", 0.1, 100.0), ("win_days", 1.0, 60.0)):
+        if k in form and _f(form.get(k), -1) > 0:
+            vals[k] = max(lo, min(_f(form.get(k)), hi))
+    if form.get("rx_mode") in ("auto", "buy", "chain"):
+        vals["rx_mode"] = form.get("rx_mode")
+    if "win_groups" in form:
+        vals["win_groups"] = [g for g in form.getlist("win_groups") if g][:40]
+    if "find_group" in form:
+        vals["find_group"] = str(form.get("find_group"))[:80]
+    if "win_hub" in form:
+        vals["win_hub"] = str(form.get("win_hub"))[:40]
+    if "rx_hub" in form:
+        vals["rx_hub"] = str(form.get("rx_hub"))[:40]
+    for k in ("rx_runs", "rx_runs_other"):
+        if k in vals:
+            vals[k] = max(1, vals[k])
+    pj.save_settings(db, vals)
+    db.commit()
+    return _back(str(form.get("back", "")) if form.get("back") in ("reactions", "window", "finder") else "")
+
+
+@router.post("/cap")
+async def set_cap(request: Request, db: Session = Depends(get_db)):
+    """How many of an item corp takes per cycle at JBV (blank: no cap set)."""
+    form = await request.form()
+    require_csrf(request, str(form.get("csrf", "")))
+    tid = _int(form.get("type_id"))
+    if not tid:
+        raise HTTPException(400)
+    caps = dict(pj.settings(db)["caps"])
+    raw = str(form.get("units", "")).strip()
+    if raw == "":
+        caps.pop(str(tid), None)
+    else:
+        caps[str(tid)] = max(0, int(_f(raw)))
+    pj.save_settings(db, {"caps": caps})
+    db.commit()
+    return _back(str(form.get("back", "")) if form.get("back") in ("reactions", "window", "finder") else "")
+
+
+# ------------------------------------------------------------------ Window and Finder
+
+def _cand_rows(ctx, jobs: list, extra=None) -> list[dict]:
+    rows = []
+    for j in sorted(jobs, key=lambda j: -(j.per_slot_day() or -1e18)):
+        t = ctx.types.get(j.type_id)
+        m3 = ((t.packaged_volume or t.volume or 0) if t else 0)
+        sell = ctx.jsell.get(j.type_id) or 0
+        ship = supply.ship_cost(ctx.export, m3, sell) if sell else 0.0
+        made_day = j.units / j.days if j.days > 0 else 0.0
+        r = {"job": j, "name": j.name, "type_id": j.type_id, "runs": j.runs, "units": j.units, "days": j.days,
+             "cost": j.cost(), "cost_each": j.cost() / j.units if j.units else None, "each": j.each, "where": j.where,
+             "profit": j.profit(), "profit_each": (j.profit() / j.units) if j.profit() is not None and j.units else None,
+             "margin": j.margin(), "psd": j.per_slot_day(), "vol": j.vol_day, "cap": ctx.cap(j.type_id),
+             "unpriced": len(j.unpriced), "m3": m3, "ship_pct": (ship / sell * 100) if sell else None,
+             "bulky": bool(sell and ship / sell > 0.05), "made_day": made_day,
+             "thin": j.vol_day is not None and made_day > j.vol_day * 0.10,
+             "limit": ctx.sell_limit(j.type_id, j.days),
+             "takes": [[ctx.names.get(m, str(m)), f"{q:,}", ""] for m, q in sorted(
+                 j.takes.items(), key=lambda kv: -kv[1] * ctx.price.get(kv[0], 0))[:8]]}
+        if extra:
+            r.update(extra(j))
+        rows.append(r)
+    return rows
+
+
+@router.get("/window")
+async def window_page(request: Request, db: Session = Depends(get_db)):
+    loop = asyncio.get_running_loop()
+    return await run_in_threadpool(_window_page, loop, request, db)
+
+
+def _window_hub(db: Session, s: dict, ps: dict) -> str:
+    names = [h.name for h in mfg.hub_systems(db)]
+    for want in (ps.get("win_hub"), *(s.get("planning_hubs") or []), "L-A5XP", s["build_hub"]):
+        if want and want in names:
+            return want
+    return names[0] if names else s["build_hub"]
+
+
+def _window_page(loop, request: Request, db: Session):
+    st = sde.status(db)
+    ps = pj.settings(db)
+    s = mfg.settings(db)
+    hub = _window_hub(db, s, ps)
+    page = {"tab": "window", "ps": ps, "s": s, "sde": st, "hub": hub,
+            "hubs": [h.name for h in mfg.hub_systems(db) if h.name not in (s.get("super_hubs") or [])]}
+    if not st.get("blueprints"):
+        return render(request, "planner_window.html", **page)
+    page["groups"] = pj.product_groups(db)
+    products = pj.group_products(db, list(ps["win_groups"]))
+    ids = pj.touch(db, products)
+    ctx = pj.context(db, ids)
+    days, me, te = float(ps["win_days"]), int(ps["win_me"]), int(ps["win_te"])
+    jobs = []
+    for t in products:
+        runs = pj.runs_in(ctx, ctx.rec[t], hub, te, days)
+        j = pj.make_job(ctx, t, max(1, runs), hub, me, te)
+        if j is not None and j.days <= days + 1e-6:
+            jobs.append(pj.value(ctx, j, "buy"))
+    plan = pj.fill(ctx, jobs, float(ps["win_slots"]), float(ps["win_budget"] or 0))
+    page.update({"rows": _cand_rows(ctx, jobs), "plan": plan,
+                 "lines": [{**ln, "name": ln["job"].name, "type_id": ln["job"].type_id, "runs": ln["job"].runs,
+                            "days": ln["job"].days, "per_slot_day": ln["job"].per_slot_day(),
+                            "takes": [[ctx.names.get(m, str(m)), f"{q * ln['n']:,}", ""] for m, q in sorted(
+                                ln["job"].takes.items(), key=lambda kv: -kv[1] * ctx.price.get(kv[0], 0))[:8]]}
+                           for ln in plan["lines"]],
+                 "fac": ctx.facility(hub, ctx.rec[products[0]]) if products else None})
+    from datetime import timedelta
+    stale = supply.unpriced(db, ids, timedelta(hours=PRICE_MAX_AGE_H))
+    want = pj.volumes_wanted(db, products)
+    page["pricing"], page["vol_wait"] = bool(stale), len(want)
+    db.commit()
+    _refresh_prices(loop, stale)
+    if want:
+        _spawn(loop, lambda: pj.ensure_volumes(want))
+    return render(request, "planner_window.html", **page)
+
+
+@router.get("/finder")
+async def finder_page(request: Request, db: Session = Depends(get_db)):
+    loop = asyncio.get_running_loop()
+    return await run_in_threadpool(_finder_page, loop, request, db)
+
+
+def _finder_page(loop, request: Request, db: Session):
+    st = sde.status(db)
+    ps = pj.settings(db)
+    s = mfg.settings(db)
+    hub = s["build_hub"]
+    page = {"tab": "finder", "ps": ps, "s": s, "sde": st, "hub": hub, "rows": [], "group": ps.get("find_group") or ""}
+    if not st.get("blueprints"):
+        return render(request, "planner_finder.html", **page)
+    page["groups"] = pj.product_groups(db)
+    group = page["group"]
+    stale: set[int] = set()
+    want: list[int] = []
+    if group:
+        products = pj.group_products(db, [group])
+        ids = pj.touch(db, products)
+        ctx = pj.context(db, ids)
+        jobs = []
+        for t in products:
+            t2 = mfg.is_t2(ctx.types.get(t))
+            me, te = (2, 4) if t2 else (int(ps["find_me"]), int(ps["find_te"]))
+            runs = max(1, pj.runs_in(ctx, ctx.rec[t], hub, te, 1.0))
+            j = pj.make_job(ctx, t, runs, hub, me, te)
+            if j is not None:
+                cap0 = ctx.cap(t)
+                j = pj.value(ctx, j, "buy")
+                if cap0 is None:                       # the finder asks what the market pays
+                    net = ctx.jita_net(t)
+                    j.each, j.where = (net, "Jita") if net else (j.each, j.where)
+                jobs.append(j)
+        page["rows"] = _cand_rows(ctx, jobs, lambda j: {"t2": mfg.is_t2(ctx.types.get(j.type_id))})
+        from datetime import timedelta
+        stale = supply.unpriced(db, ids, timedelta(hours=PRICE_MAX_AGE_H))
+        want = pj.volumes_wanted(db, products)
+    page["pricing"], page["vol_wait"] = bool(stale), len(want)
+    db.commit()
+    _refresh_prices(loop, stale)
+    if want:
+        _spawn(loop, lambda: pj.ensure_volumes(want))
+    return render(request, "planner_finder.html", **page)

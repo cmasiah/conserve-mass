@@ -1,0 +1,307 @@
+"""Industry › Planner: the new Build page beside Manufacturing (same build, same engine),
+started builds that hold their parts back, and the reaction / window / finder planners."""
+import json
+import re
+from pathlib import Path
+
+from sqlalchemy import select
+
+from tests.test_characters import client  # noqa: F401 (fixture)
+from tests.test_db_locking import seeded  # noqa: F401 (fixture)
+from tests.test_manufacturing import (GAS, GEL, HULL, PART, TRIT, _as_logged_in_pilot,  # noqa: F401
+                                      _csrf, _naglfar_x2, _setup)
+
+import pytest
+
+APP = Path("app/web")
+
+
+@pytest.fixture(autouse=True)
+def _no_market_history(monkeypatch):
+    """Never read Jita's trade history from ESI in tests."""
+    from app.services import planner_jobs
+
+    async def nothing(ids, budget=0):
+        return 0
+    monkeypatch.setattr(planner_jobs, "ensure_volumes", nothing)
+
+PAGES = ["planner_build.html", "planner_reactions.html", "planner_window.html", "planner_finder.html"]
+
+
+def _job(db, job_id, product, runs, minutes_ago=0, activity=1):
+    from datetime import timedelta
+    from app.db import utcnow
+    from app.models import IndustryJob
+    now = utcnow()
+    db.add(IndustryJob(job_id=job_id, owner_type="character", owner_id=1, installer_id=1, activity_id=activity,
+                       blueprint_type_id=9000, product_type_id=product, runs=runs, status="active",
+                       start_date=now - timedelta(minutes=minutes_ago), end_date=now + timedelta(hours=5)))
+    db.commit()
+
+
+def test_build_page_shows_the_same_build_and_money_as_manufacturing(client, seeded, monkeypatch):
+    from app.services import mfg, planner
+    _naglfar_x2(client, seeded, monkeypatch)
+    page = client.get("/industry/planner").text
+    assert 'class="ore-hud pl"' in page and "planner-ore.css" in page and "/static/css/ore.css" in page
+    for label in ("Profit", "Materials to buy", "Slots"):
+        assert f'k-l">{label}</span>' in page
+    assert "Before wave 1" in page and "Wave 3" in page and 'data-view="split"' in page
+    # the same numbers the Manufacturing page works from
+    data = mfg.project_data(mfg.draft(seeded))
+    res = mfg.compute(seeded, data)
+    lad = planner.ladder(res, data)
+    assert lad["sale"] == res.sell_gross and abs(lad["profit"] - res.profit) < 1e-6
+    assert abs(lad["cost"] - res.total_before) < 1e-6          # contract sale: no fees, no shipping
+    # the old page is untouched and still shows the build
+    old = client.get("/industry/manufacturing").text
+    assert "Naglfar" in old and "Product Tree" in old
+
+
+def test_one_tree_adds_shared_parts_and_splits_them_per_product(client, seeded, monkeypatch):
+    from app.services import mfg, planner
+    csrf = _naglfar_x2(client, seeded, monkeypatch)
+    client.post("/industry/planner/add", data={"csrf": csrf, "type_id": PART, "units": "5", "me": "10", "te": "20"})
+    seeded.expire_all()
+    data = mfg.project_data(mfg.draft(seeded))
+    res = mfg.compute(seeded, data)
+    tree = planner.merged_tree(res, data, mfg.recipes(seeded))
+    assert [t["key"] for t in tree["levels"][0]] == [f"f{HULL}", f"f{PART}"]
+    by = {t["key"]: t for lv in tree["levels"] for t in lv} | {t["key"]: t for t in tree["buys"]}
+    # the plates are on the list (5 to sell) AND a part of the hulls (20): a product and a part
+    assert by[f"f{PART}"]["qty"] == 5 and by[str(PART)]["qty"] == 20 and by[str(PART)]["kind"] == "made"
+    assert by[str(PART)]["share"] == {HULL: 20} and by[str(PART)]["outs"] == [f"f{HULL}"]
+    assert str(PART) not in [str(x) for x in by[f"f{PART}"]["outs"]]
+    gel, trit = by[str(GEL)], by[str(TRIT)]
+    assert gel["kind"] == "made" and trit["kind"] == "buy" and set(gel["share"]) == {HULL, PART}
+    assert abs(sum(gel["share"].values()) - gel["qty"]) <= 1 and gel["share"][HULL] > gel["share"][PART]
+    assert abs(sum(trit["share"].values()) - trit["qty"]) <= 1
+    assert set(gel["outs"]) == {f"f{PART}", PART} and by[f"f{HULL}"]["ins"] == sorted([PART, TRIT])
+    page = client.get("/industry/planner").text
+    assert page.count('data-tile="%d"' % GEL) == 1 and page.count('data-tile="f%d"' % PART) == 1 and "its share" in page
+
+
+def test_reactions_are_added_in_runs(client, seeded, monkeypatch):
+    from app.services import mfg
+    _setup(seeded, monkeypatch)
+    csrf = _csrf(client)
+    info = client.get(f"/industry/planner/item?type_id={GEL}").json()
+    assert info["activity"] == "reaction" and info["per_run"] == 200 and info["per_job"] == 250
+    assert info["run_seconds"] == 10800 * 0.8          # Reactions V; no structure set up yet
+    client.post("/industry/planner/add", data={"csrf": csrf, "type_id": GEL, "units": "250"})
+    seeded.expire_all()
+    rows = mfg.project_data(mfg.draft(seeded))["rows"]
+    assert rows[0]["units"] == 50_000 and rows[0]["kind"] == "reaction"
+    page = client.get("/industry/planner").text
+    assert "runs · 50,000 u" in page
+    client.post("/industry/planner/row/0", data={"csrf": csrf, "units": "500"})
+    seeded.expire_all()
+    assert mfg.project_data(mfg.draft(seeded))["rows"][0]["units"] == 100_000
+    client.post("/industry/planner/row/0", data={"csrf": csrf, "delete": "1"})
+    seeded.expire_all()
+    assert mfg.project_data(mfg.draft(seeded))["rows"] == []
+
+
+def test_a_started_build_holds_its_parts_until_its_jobs_are_installed(client, seeded, monkeypatch):
+    from app.services import mfg, planner
+    csrf = _naglfar_x2(client, seeded, monkeypatch)
+    client.post("/industry/planner/start", data={"csrf": csrf, "name": "First two", "clear": "1"})
+    seeded.expire_all()
+    b = planner.started(seeded)[0]
+    assert b["name"] == "First two" and not b["done"] and mfg.project_data(mfg.draft(seeded))["rows"] == []
+    held = planner.held_by(b)
+    # nothing is installed: it holds what it buys, and no part it has yet to build
+    assert held.get(TRIT, 0) > 0 and held.get(GAS, 0) > 0 and PART not in held and GEL not in held
+    # the parts job goes in: the 20 plates in production are now held for the hulls
+    _job(seeded, 501, PART, 20)
+    assert planner.observe(seeded)
+    seeded.commit()
+    b = planner.started(seeded)[0]
+    assert planner.held_by(b).get(PART) == 20 and planner.progress(b)["installed"] == 20
+    # a second order straight after: the plates in production are not counted for it
+    client.post("/industry/planner/add", data={"csrf": csrf, "type_id": HULL, "units": "1", "me": "0", "te": "0"})
+    seeded.expire_all()
+    data = mfg.project_data(mfg.draft(seeded))
+    assert mfg.compute(seeded, dict(data)).plan.from_jobs.get(PART) == 10            # Manufacturing: as before
+    data["_reserved"] = planner.reserved(seeded)
+    assert not mfg.compute(seeded, data).plan.from_jobs.get(PART)                    # Planner: held back
+    page = client.get("/industry/planner").text
+    assert "First two" in page and "kept for started builds" in page
+    assert "_reserved" not in mfg.project_data(mfg.draft(seeded))                    # never saved with the build
+    # an old job from before the start never counts; the rest go in and the build is done
+    _job(seeded, 400, HULL, 1, minutes_ago=600)
+    _job(seeded, 502, GEL, 1, activity=11)
+    _job(seeded, 503, HULL, 1)
+    _job(seeded, 504, HULL, 1)
+    planner.observe(seeded)
+    seeded.commit()
+    b = planner.started(seeded)[0]
+    assert "400" not in b["seen"] and b["done"] and planner.reserved(seeded) == {}
+    assert client.post(f"/industry/planner/started/{b['id']}/finish", data={"csrf": csrf}, follow_redirects=False).status_code == 303
+    seeded.expire_all()
+    assert planner.started(seeded) == []
+
+
+def test_planner_pages_follow_the_ore_text_and_hover_rules():
+    for name in PAGES:
+        f = APP / "templates" / name
+        if not f.exists():
+            continue
+        src = f.read_text().replace("{% block title", "")
+        assert 'class="ore-hud' in src and "/static/css/ore.css" in src and "hud.css" not in src, name
+        assert " title=" not in src and "import tc" in src and "tc(" in src, name
+        assert not re.search(r'<p[ >]|<ol>', src) and "tip-body" not in src, name
+        for m in re.finditer(r"<table([^>]*)>", src):
+            assert "sortable" in m.group(1) or "data-nosort" in m.group(1), name
+    css = re.sub(r"/\*.*?\*/", "", (APP / "static" / "css" / "planner-ore.css").read_text(), flags=re.S)
+    css = re.sub(r"@media[^{]*\{", "", css)
+    sels = [s.strip() for b in re.findall(r"([^{}]+)\{", css) for s in b.split(",") if s.strip()]
+    assert sels and all(re.match(r"^\.ore-hud(\s|$|[.:\[])", s) for s in sels)
+
+
+def _ctx(seeded, ids):
+    from app.services import planner_jobs as pj
+    return pj.context(seeded, set(ids))
+
+
+def test_a_reaction_job_is_costed_like_the_build_engine_and_valued_corp_first(client, seeded, monkeypatch):
+    from app.services import mfg, planner_jobs as pj
+    _naglfar_x2(client, seeded, monkeypatch)
+    ctx = _ctx(seeded, {GEL, GAS})
+    j = pj.value(ctx, pj.make_job(ctx, GEL, 250, "AC2E-3"))
+    rec = mfg.recipes(seeded)[GEL]
+    fac = mfg.facility(seeded, {h.name: h for h in mfg.hub_systems(seeded)}["AC2E-3"], "reaction", rec.family)
+    cost = mfg.reaction_cost(rec, 50_000, 200, fac, ctx.price, ctx.adjusted, 250)
+    assert j.units == 50_000 and j.takes == cost["materials"] and abs(j.cost() - cost["total"]) < 1e-6
+    assert abs(j.days - 13.8) < 0.1                       # 250 runs of a 3h reaction in a T2-rigged Tatara
+    assert j.where == "Corp JBV" and j.each == 1000.0 and j.profit() == 50_000 * 1000.0 - j.cost()
+    assert abs(j.per_slot_day() - j.profit() / j.days) < 1e-6
+    # an input with no price never reads as profit
+    ctx.price[GAS] = 0
+    assert pj.make_job(ctx, GEL, 250, "AC2E-3").unpriced == [GAS]
+    assert pj.value(ctx, pj.make_job(ctx, GEL, 250, "AC2E-3")).profit() is None
+
+
+def test_fill_respects_slots_budget_corp_cap_and_market_volume(client, seeded, monkeypatch):
+    from app.services import planner_jobs as pj
+    _naglfar_x2(client, seeded, monkeypatch)
+    ctx = _ctx(seeded, {GEL, GAS})
+    job = lambda: pj.value(ctx, pj.make_job(ctx, GEL, 250, "AC2E-3"))  # noqa: E731
+    # volume unknown: one job, however many slots there are
+    assert pj.fill(ctx, [job()], 10)["lines"][0]["n"] == 1
+    # Jita trades 100k a day, 10% share, 13.8 days: 138k may be sold = 2 jobs of 50k
+    ctx.vol[GEL] = 100_000.0
+    plan = pj.fill(ctx, [job()], 10)
+    assert plan["lines"][0]["n"] == 2 and plan["slots_used"] == 2 and plan["lines"][0]["corp"] == 100_000
+    # corp takes 60k a cycle: the rest goes to Jita at its net price, and the limit grows by the cap
+    ctx.ps["caps"][str(GEL)] = 60_000
+    ln = pj.fill(ctx, [job()], 10)["lines"][0]
+    assert ln["n"] == 3 and ln["corp"] == 60_000 and ln["jita"] == 90_000
+    assert abs(ln["revenue"] - (60_000 * 1000.0 + 90_000 * ctx.jita_net(GEL))) < 1e-3
+    # slots and budget stop it earlier
+    assert pj.fill(ctx, [job()], 1)["lines"][0]["n"] == 1
+    assert pj.fill(ctx, [job()], 10, budget=job().cost() * 2.5)["lines"][0]["n"] == 2
+    # your own builds' jobs go in first and count no sale
+    own = pj.fill(ctx, [job()], 2, first=[job()])
+    assert own["lines"][0]["own"] and own["lines"][0]["profit"] == 0 and own["lines"][1]["n"] == 1
+    assert "Atmospheric Gases" in own["shop_text"]
+
+
+def test_reaction_window_and_finder_pages(client, seeded, monkeypatch):
+    from app.services import planner_jobs as pj
+    csrf = _naglfar_x2(client, seeded, monkeypatch)
+    page = client.get("/industry/planner/reactions").text
+    assert 'class="ore-hud pl"' in page and "Main slots" in page and "Hand-over slots" in page
+    assert "Titanium Carbide" in page and "own use" in page and "unrefined" in page and "Per slot-day" in page
+    # settings: only what a form sends changes
+    client.post("/industry/planner/settings", data={"csrf": csrf, "rx_slots": "20", "rx_budget": "1.5b", "back": "reactions"})
+    seeded.expire_all()
+    ps = pj.settings(seeded)
+    assert ps["rx_slots"] == 20 and ps["rx_budget"] == 1.5e9 and ps["rx_runs"] == 250 and ps["rx_slots_other"] == 40
+    client.post("/industry/planner/cap", data={"csrf": csrf, "type_id": GEL, "units": "80,000", "back": "reactions"})
+    seeded.expire_all()
+    assert pj.settings(seeded)["caps"] == {str(GEL): 80_000}
+    client.post("/industry/planner/cap", data={"csrf": csrf, "type_id": GEL, "units": ""})
+    seeded.expire_all()
+    assert pj.settings(seeded)["caps"] == {}
+    # window: a 30-day job of each item in the groups picked, in the window hub
+    client.post("/industry/planner/settings", data={"csrf": csrf, "win_groups": ["", "Capital Construction Components"], "back": "window"})
+    page = client.get("/industry/planner/window").text
+    assert "L-A5XP" in page and "Capital Armor Plates" in page and "Submit list" in page and "no structure set" in page
+    ctx = _ctx(seeded, {PART, TRIT, GEL})
+    runs = pj.runs_in(ctx, ctx.rec[PART], "L-A5XP", 20, 30.0)
+    j = pj.make_job(ctx, PART, runs, "L-A5XP", 10, 20)
+    assert j.days <= 30.0 and pj.make_job(ctx, PART, runs + 1, "L-A5XP", 10, 20).days > 30.0
+    # finder: one group at a time, with the gotchas flagged
+    assert "Pick an item group" in client.get("/industry/planner/finder").text
+    client.post("/industry/planner/settings", data={"csrf": csrf, "find_group": "Dreadnought", "back": "finder"})
+    page = client.get("/industry/planner/finder").text
+    assert "Naglfar" in page and "bulky" in page and "Shipping" in page
+
+
+def test_jita_volume_is_a_thirty_day_average():
+    from app.services import planner_jobs as pj
+    rows = [{"date": f"2026-11-{d:02d}", "volume": 300} for d in range(1, 11)]
+    assert pj.daily_average(rows) == 100.0 and pj.daily_average([]) == 0.0
+
+
+def test_the_planner_is_in_the_sidebar_and_manufacturing_keeps_its_place(client, seeded):
+    page = client.get("/industry/planner").text
+    assert 'href="/industry/planner"' in page and 'href="/industry/manufacturing"' in page
+
+
+def test_stock_to_keep_shows_what_is_short_and_feeds_the_plans(client, seeded, monkeypatch):
+    from app.services import mfg, planner, planner_jobs as pj
+    _setup(seeded, monkeypatch)
+    csrf = _csrf(client)
+    client.post("/industry/planner/targets", data={"csrf": csrf, "text": "Capital Armor Plates 30\nTitanium Carbide\t1,000\nNo Such Thing 5"})
+    seeded.expire_all()
+    assert pj.settings(seeded)["targets"] == {str(PART): 30, str(GEL): 1000}
+    _job(seeded, 700, PART, 12)
+    rows = {r["type_id"]: r for r in planner.targets_view(seeded, pj.settings(seeded)["targets"])}
+    assert rows[PART]["coming"] == 12 and rows[PART]["short"] == 18 and not rows[PART]["reaction"]
+    assert rows[GEL]["short"] == 1000 and rows[GEL]["reaction"] and rows[GEL]["runs"] == 5      # 200 a run
+    page = client.get("/industry/planner").text
+    assert "Stock to keep" in page and "2 short" in page and "Plan it" in page
+    # the reaction planner makes the short reaction stock first
+    assert "own use" in client.get("/industry/planner/reactions").text
+    # keep 0 drops it
+    client.post("/industry/planner/targets", data={"csrf": csrf, "type_id": GEL, "keep": "0"})
+    seeded.expire_all()
+    assert pj.settings(seeded)["targets"] == {str(PART): 30}
+    assert mfg.project_data(mfg.draft(seeded))["rows"] == []
+
+
+def test_fee_check_compares_the_predicted_job_fee_with_what_was_paid(client, seeded, monkeypatch):
+    from app.models import IndustryJob, MfgStructure
+    from app.services import mfg, mfg_calc as calc, planner
+    _naglfar_x2(client, seeded, monkeypatch)
+    site = seeded.scalars(select(MfgStructure).where(MfgStructure.pinned_manufacturing.is_(True))).one()
+    assert planner.fee_check(seeded)["jobs"] == 0
+    _job(seeded, 900, PART, 20)
+    j = seeded.get(IndustryJob, 900)
+    rec = mfg.recipes(seeded)[PART]
+    hub = {h.name: h for h in mfg.hub_systems(seeded)}["AC2E-3"]
+    want = calc.job_fee(calc.eiv(rec.materials, 20, mfg.adjusted_prices(seeded, set(rec.materials))),
+                        mfg.facility(seeded, hub, "manufacturing", rec.family)).total
+    j.cost, j.facility_id = want * 1.05, site.structure_id          # the game charged 5% more
+    seeded.commit()
+    out = planner.fee_check(seeded)
+    assert out["jobs"] == 1 and abs(out["predicted"] - want) < 1e-6 and abs(out["off_pct"] + 4.76) < 0.01
+    assert "Fee check" in client.get("/industry/planner").text
+    # an old job is left out: the index and CCP's prices have moved since
+    _job(seeded, 901, PART, 20, minutes_ago=60 * 48)
+    seeded.get(IndustryJob, 901).cost = 1.0
+    seeded.get(IndustryJob, 901).facility_id = site.structure_id
+    seeded.commit()
+    assert planner.fee_check(seeded)["jobs"] == 1
+
+
+def test_synced_jobs_keep_what_the_game_charged(seeded):
+    from app.models import IndustryJob
+    from app.services import industry
+    industry._replace_jobs(seeded, "character", 1, [{
+        "job_id": 77, "installer_id": 1, "activity_id": 1, "blueprint_type_id": 9002, "product_type_id": PART,
+        "runs": 3, "status": "active", "cost": 1234.5, "start_date": "2026-12-19T00:00:00Z", "end_date": "2026-12-20T00:00:00Z"}])
+    seeded.commit()
+    assert seeded.get(IndustryJob, 77).cost == 1234.5

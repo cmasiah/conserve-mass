@@ -1,0 +1,130 @@
+/* Industry › Planner (Build, Reactions, Window, Finder) on the shared ORE look. Only what
+   these pages add: the add box, the money ladder, the one tree and its tiles, waves.
+   Every rule lives under .ore-hud. */
+.ore-hud.pl .ore-head { align-items: center; flex-wrap: wrap; }
+.ore-hud .pl-tabs { margin-right: .4rem; }
+.ore-hud.pl a.ore-seg-b { cursor: pointer; }
+/* app.css rounds and tints every button in main with a long :not() chain: a segment is square
+   and its chosen one is filled, like the link segments. */
+.ore-hud.pl button.ore-seg-b { background: none !important; border-top: 0; border-right: 0; border-bottom: 0; border-radius: 0 !important; cursor: pointer; }
+.ore-hud.pl button.ore-seg-b[aria-pressed="true"] { background: var(--amber) !important; color: #0b0c0e !important; }
+.ore-hud.pl .ore-panel { margin-bottom: 1rem; }
+.ore-hud.pl .ore-panel h3 { margin-top: .9rem; }
+.ore-hud.pl a.ore-kpi { text-decoration: none; color: inherit; }
+.ore-hud.pl a.ore-kpi:hover { border-color: var(--amber); }
+.ore-hud.pl .k-m { display: flex; flex-wrap: wrap; gap: .3rem; min-height: 1.2rem; }
+
+/* Started builds: one chip each, with how far its jobs are installed */
+.ore-hud .pl-started { display: flex; flex-wrap: wrap; gap: .5rem; margin-bottom: .9rem; }
+.ore-hud .pl-st { display: grid; grid-template-columns: minmax(8rem, 16rem) 5rem auto auto; align-items: center; gap: .6rem; padding: .4rem .7rem;
+  background: var(--panel); border: 1px solid var(--line); border-left: 2px solid var(--amber); border-radius: 2px; }
+.ore-hud .pl-st.is-done { border-left-color: var(--green); }
+.ore-hud .pl-st-n { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-family: "Rajdhani", sans-serif; font-weight: 600; letter-spacing: .06em; text-transform: uppercase; }
+.ore-hud .pl-st form { margin: 0; }
+
+/* Add box */
+.ore-hud .pl-add { position: relative; align-items: flex-end; }
+.ore-hud .pl-search { position: relative; }
+.ore-hud .pl-f-s { min-width: 5.5rem; width: 6.5rem; }
+.ore-hud .pl-f-s input { width: 100%; }
+.ore-hud .pl-results { position: absolute; left: 0; right: 0; top: 100%; z-index: 40; margin: 2px 0 0; padding: 0; list-style: none; max-height: 20rem; overflow: auto;
+  background: var(--canvas); border: 1px solid var(--amber); border-radius: 2px; box-shadow: 0 10px 28px rgba(0, 0, 0, .55); }
+.ore-hud .pl-results li { display: flex; align-items: center; gap: .5rem; padding: .4rem .6rem; cursor: pointer; }
+.ore-hud .pl-results li small { margin-left: auto; color: var(--steel); }
+.ore-hud .pl-results li:hover, .ore-hud .pl-results li.is-on { background: rgba(245, 158, 11, .12); color: var(--amber); }
+.ore-hud .pl-makes { flex-basis: 100%; font-size: .9rem; }
+.ore-hud .pl-makes b { color: var(--bone); font-weight: 700; }
+.ore-hud .pl-add .ore-preset:disabled { opacity: .45; cursor: default; }
+
+/* Build list */
+.ore-hud .pl-inline { display: inline-flex; align-items: center; gap: .3rem; margin: 0; }
+.ore-hud .pl-n { width: 6.5rem; text-align: right; padding: .3rem .45rem; }
+.ore-hud .pl-n-s { width: 3.4rem; }
+.ore-hud .pl-n-w { width: 8.5rem; }
+.ore-hud .pl-n.warn { border-color: var(--amber); }
+.ore-hud .pl-u { margin-left: .4rem; font-size: .8rem; white-space: nowrap; }
+
+/* Two columns under the KPIs */
+.ore-hud .pl-cols { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 1rem; align-items: start; }
+.ore-hud .pl-th { display: flex; flex-wrap: wrap; align-items: center; gap: .7rem; margin-bottom: .7rem; }
+.ore-hud .pl-th h2 { margin: 0 auto 0 0; }
+
+/* Money ladder: sale at the top, each cost takes a bar off, profit at the bottom */
+.ore-hud .pl-ladder { display: flex; flex-direction: column; gap: .15rem; }
+.ore-hud .pl-lr { display: grid; grid-template-columns: minmax(9rem, 13rem) 7.5rem 1fr; align-items: center; gap: .8rem; padding: .32rem .2rem; border-bottom: 1px solid var(--line); }
+.ore-hud .pl-lr span { color: var(--steel); font-family: "Rajdhani", sans-serif; font-weight: 600; letter-spacing: .08em; text-transform: uppercase; font-size: .9rem; white-space: nowrap; }
+.ore-hud .pl-lr b { text-align: right; font-weight: 700; }
+.ore-hud .pl-lr.is-top span, .ore-hud .pl-lr.is-sum span { color: var(--bone); }
+.ore-hud .pl-lr.is-sum { border-bottom: 0; border-top: 1px solid var(--amber); margin-top: .2rem; padding-top: .5rem; }
+.ore-hud .pl-lr.is-sum b { font-size: 1.25rem; }
+.ore-hud .pl-bar { display: block; height: 6px; background: #20232a; }
+.ore-hud .pl-bar > i { display: block; height: 100%; background: var(--green); }
+.ore-hud .pl-bar.neg > i { background: var(--amber); }
+.ore-hud .pl-pct { font-style: normal; color: var(--steel); font-size: .85rem; }
+
+/* Before wave 1 */
+.ore-hud .pl-gate { display: flex; flex-direction: column; gap: .35rem; margin: .5rem 0; }
+.ore-hud .pl-g { display: grid; grid-template-columns: 6.2rem 1fr auto; align-items: center; gap: .6rem; padding: .3rem 0; border-bottom: 1px solid var(--line); }
+.ore-hud .pl-g span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ore-hud .pl-g .hv-pill { justify-self: start; }
+.ore-hud .pl-start { display: flex; flex-wrap: wrap; align-items: center; gap: .6rem; margin: .8rem 0 0; }
+.ore-hud .pl-start .ore-find { flex: 1; min-width: 9rem; }
+
+/* The tree: products on top, parts under them by level, bought materials last */
+.ore-hud .pl-level { display: flex; flex-wrap: wrap; justify-content: center; gap: .45rem; padding: .55rem 0; border-top: 1px solid var(--line); }
+.ore-hud .pl-level.is-finals { border-top: 0; padding-top: 0; }
+.ore-hud .pl-level.is-buys { border-top: 0; justify-content: flex-start; }
+.ore-hud .pl-tile { position: relative; display: grid; grid-template-columns: 32px minmax(0, 1fr); grid-template-rows: auto auto 5px; column-gap: .5rem; align-items: center;
+  width: 11.5rem; height: 3.7rem; padding: .35rem .5rem; background: var(--canvas); border: 1px solid var(--line); border-radius: 2px; cursor: pointer;
+  transition: opacity .12s ease, border-color .12s ease; }
+.ore-hud .pl-tile > img { grid-row: 1 / 3; }
+.ore-hud .pl-tile:hover, .ore-hud .pl-tile:focus-visible { border-color: var(--amber); outline: 0; }
+.ore-hud .pl-tile.k-final { width: 15rem; border-color: var(--amber); background: rgba(245, 158, 11, .07); }
+.ore-hud .pl-tile.k-buy { width: 10.5rem; }
+.ore-hud .pl-tile.is-full { border-left: 2px solid var(--green); }
+.ore-hud .pl-tn { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: .85rem; }
+.ore-hud .pl-tq { font-size: .8rem; color: var(--bone); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.ore-hud .pl-tq i { font-style: normal; color: var(--green); }
+.ore-hud .pl-tile .meter { grid-column: 1 / 3; align-self: end; }
+.ore-hud .pl-tile .meter > span { display: block; height: 100%; }
+.ore-hud .pl-bb { position: absolute; right: .3rem; bottom: .5rem; margin: 0; opacity: 0; }
+.ore-hud .pl-tile:hover .pl-bb, .ore-hud .pl-tile:focus-within .pl-bb { opacity: 1; }
+.ore-hud .pl-bb .hv-pill { background: var(--canvas); }
+.ore-hud .pl-tile.is-off { opacity: .18; }
+.ore-hud .pl-tile.is-in { border-color: var(--amber); box-shadow: inset 0 -2px 0 var(--amber); }
+.ore-hud .pl-tile.is-out { border-color: var(--bone); box-shadow: inset 0 2px 0 var(--bone); }
+.ore-hud .pl-tile.is-pick { border-color: var(--amber); background: rgba(245, 158, 11, .16); }
+.ore-hud .pl-buys { margin-top: .4rem; }
+.ore-hud .pl-split-h { display: flex; align-items: center; gap: .5rem; margin: 1rem 0 .2rem; font-family: "Rajdhani", sans-serif; font-weight: 700; letter-spacing: .08em; text-transform: uppercase; color: var(--amber); }
+
+/* Job sheet */
+.ore-hud .pl-people { display: grid; grid-template-columns: repeat(auto-fill, minmax(26rem, 1fr)); gap: .8rem; }
+.ore-hud .pl-person { padding: .5rem .6rem; border: 1px solid var(--line); border-radius: 2px; background: var(--canvas); }
+.ore-hud .pl-person .ore-chip { margin: .5rem 0 0; }
+
+/* Reaction / window / finder tables */
+.ore-hud .pl-form .ore-f { min-width: 7rem; }
+.ore-hud .pl-form input { width: 100%; }
+.ore-hud .pl-cap { width: 6.5rem; text-align: right; padding: .25rem .4rem; }
+.ore-hud .pl-two { display: grid; grid-template-columns: minmax(0, 2fr) minmax(0, 1fr); gap: 1rem; align-items: start; }
+.ore-hud .pl-pick td:first-child { box-shadow: inset 2px 0 0 var(--green); }
+.ore-hud .pl-shop { width: 100%; min-height: 9rem; background: var(--canvas); color: var(--bone); border: 1px solid var(--line); border-radius: 2px; padding: .5rem; font: .85rem "JetBrains Mono", ui-monospace, monospace; resize: vertical; }
+@media (max-width: 1100px) { .ore-hud .pl-cols { grid-template-columns: 1fr; } .ore-hud .pl-two { grid-template-columns: 1fr; } }
+.ore-hud .pl-groups { max-height: 18rem; overflow: auto; gap: .35rem 1.2rem; }
+.ore-hud .pl-groups .ore-check { min-width: 17rem; }
+.ore-hud .pl-groups input { width: auto; }
+.ore-hud .pl-form details .ore-preset { margin-top: .7rem; }
+.ore-hud.pl tr.is-hidden { display: none; }
+/* Stock to keep, hub strip */
+.ore-hud .pl-targets { margin-bottom: 1rem; }
+.ore-hud .pl-targets > summary { padding: .2rem 0 .5rem; }
+.ore-hud .pl-tform { display: flex; gap: .7rem; align-items: flex-end; margin: .7rem 0 0; }
+.ore-hud .pl-tform .pl-shop { min-height: 4.2rem; flex: 1; }
+.ore-hud .pl-hubs { gap: .5rem; }
+.ore-hud .pl-hub { display: inline-flex; align-items: center; gap: .6rem; padding: .35rem .7rem; background: var(--panel); border: 1px solid var(--line); border-radius: 2px; }
+.ore-hud .pl-hub.is-here { border-color: var(--amber); }
+.ore-hud .pl-hub b { font-family: "Rajdhani", sans-serif; letter-spacing: .08em; text-transform: uppercase; }
+.ore-hud .pl-list td:first-child, .ore-hud .pl-targets td:first-child { white-space: nowrap; }
+.ore-hud .pl-list .pl-n { width: 5.6rem; }
+.ore-hud .pl-list .pl-n-s { width: 3.2rem; }
+.ore-hud .pl-list .pl-n-w { width: 7.6rem; }

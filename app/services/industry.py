@@ -455,7 +455,7 @@ def _replace_jobs(db: Session, owner_type: str, owner_id: int, rows: list[dict])
             installer_id=j["installer_id"], activity_id=j["activity_id"],
             blueprint_type_id=j["blueprint_type_id"], blueprint_id=j.get("blueprint_id"),
             product_type_id=j.get("product_type_id"),
-            runs=j.get("runs", 1), status=j["status"],
+            runs=j.get("runs", 1), cost=j.get("cost"), status=j["status"],
             location_id=j.get("output_location_id") or j.get("location_id")
             or j.get("station_id"),
             facility_id=j.get("facility_id"), start_date=_dt(j["start_date"]),
@@ -542,6 +542,11 @@ async def sync_jobs() -> None:
         await resolve_types(db, {j.product_type_id for j in db.scalars(
             select(IndustryJob).where(IndustryJob.activity_id == 1))})
         queue_job_alerts(db)
+        try:                            # started builds (Planner): count the jobs just installed
+            from app.services import planner
+            planner.observe(db)
+        except Exception:               # noqa: BLE001 — never let it stop the jobs sync
+            log.warning("Could not update started builds", exc_info=True)
         db.commit()
 
 

@@ -1,0 +1,69 @@
+{% extends "base.html" %}
+{% from "partials/tipcard.html" import tc %}
+{% from "partials/planner_nav.html" import planner_nav %}
+{% block title %}Finder · Planner · {{ APP_NAME }}{% endblock %}
+{% block head %}<link rel="stylesheet" href="/static/css/ore.css?v={{ ASSET_V }}"><link rel="stylesheet" href="/static/css/ore-industry.css?v={{ ASSET_V }}"><link rel="stylesheet" href="/static/css/planner-ore.css?v={{ ASSET_V }}">{% endblock %}
+{% macro ic(tid, size=20) -%}<img class="ore-ic" src="/img/types/{{ tid }}/icon?size=32" width="{{ size }}" height="{{ size }}" alt="" loading="lazy" data-img-broken="hide">{%- endmacro %}
+{% block content %}
+<div class="ore-hud pl" id="live">
+<header class="ore-head"><h1>Finder</h1><span class="ore-sub">{{ hub }} · what pays</span>
+  <span class="ore-r">{{ planner_nav('finder') }}</span></header>
+{% if not sde.blueprints %}<div class="ore-panel"><span class="ore-empty">Blueprint data missing</span></div>{% else %}
+
+<form method="post" action="/industry/planner/settings" class="ore-form pl-form" data-auto>
+  <input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="back" value="finder">
+  <label class="ore-f ore-f-wide"><span>Item group</span><select name="find_group"><option value="">Pick a group…</option>
+    {% for g, n in groups %}<option value="{{ g }}" {{ 'selected' if g == group }}>{{ g }} · {{ n }}</option>{% endfor %}</select></label>
+  <label class="ore-f pl-f-s" {{ tc('Tech I blueprints', [['Tech II', 'ME 2 / TE 4', 'always']]) }}><span>ME</span><input name="find_me" value="{{ ps.find_me }}" inputmode="numeric"></label>
+  <label class="ore-f pl-f-s"><span>TE</span><input name="find_te" value="{{ ps.find_te }}" inputmode="numeric"></label>
+</form>
+
+{% if group %}
+{% set good = rows | selectattr('profit') | selectattr('profit', 'gt', 0) | list %}
+<div class="ore-kpis">
+  <div class="ore-kpi"><span class="k-l">Items</span><span class="k-v">{{ rows | length }}</span>
+    <span class="k-m">{% if pricing %}<i class="hv-pill hv-pill-front">pricing…</i>{% endif %}{% if vol_wait %}<i class="hv-pill hv-pill-front">{{ vol_wait }} volumes loading</i>{% endif %}</span></div>
+  <div class="ore-kpi"><span class="k-l">Profitable</span><span class="k-v {{ 'pos' if good else 'dim' }}">{{ good | length }}</span></div>
+  <div class="ore-kpi"><span class="k-l">Bulky</span><span class="k-v {{ 'warn' if rows | selectattr('bulky') | list else 'dim' }}">{{ rows | selectattr('bulky') | list | length }}</span></div>
+  <div class="ore-kpi"><span class="k-l">Thin market</span><span class="k-v {{ 'warn' if rows | selectattr('thin') | list else 'dim' }}">{{ rows | selectattr('thin') | list | length }}</span></div>
+</div>
+<div class="ore-bar">
+  <nav class="ore-presets" aria-label="Show">
+    <button type="button" class="ore-preset small" data-tag="" aria-pressed="true">All</button>
+    <button type="button" class="ore-preset small" data-tag="pays" aria-pressed="false">Pays</button>
+    <button type="button" class="ore-preset small" data-tag="clean" aria-pressed="false">No gotchas</button>
+  </nav>
+  <span class="ore-spacer"></span>
+  <input class="ore-find" data-search type="search" placeholder="Search…" autocomplete="off" aria-label="Search">
+</div>
+<section class="ore-panel">
+  <table class="ore-t sortable" data-sort-key="planner-finder">
+    <thead><tr><th data-sort="text">Item</th><th class="num" data-sort="num">Cost each</th><th class="num" data-sort="num">Sale each</th><th class="num" data-sort="num">Profit each</th>
+      <th class="num" data-sort="num">Margin</th><th class="num" data-sort="num" data-default="desc">Per slot-day</th><th class="num" data-sort="num">Made / day</th>
+      <th class="num" data-sort="num">Jita / day</th><th class="num" data-sort="num">m³ each</th><th class="num" data-sort="num">Shipping</th></tr></thead>
+    <tbody>
+    {% for r in rows %}
+    <tr data-find data-tags="{{ 'pays ' if r.profit and r.profit > 0 }}{{ 'clean' if r.profit and r.profit > 0 and not (r.bulky or r.thin or r.unpriced or r.t2) }}">
+      <td data-v="{{ r.name }}">{{ ic(r.type_id) }} <span data-copy="{{ r.name }}" {{ tc(r.name ~ ' · ' ~ r.runs ~ ' runs takes', r.takes) }}>{{ r.name }}</span>
+        {% if r.t2 %}<i class="hv-pill" data-tip="Invention not counted">Tech II</i>{% endif %}{% if r.bulky %}<i class="hv-pill hv-pill-front">bulky</i>{% endif %}{% if r.thin %}<i class="hv-pill hv-pill-front">thin market</i>{% endif %}{% if r.unpriced %}<i class="hv-pill hv-pill-cap">{{ r.unpriced }} unpriced</i>{% endif %}</td>
+      <td class="num" data-v="{{ r.cost_each or 0 }}">{{ r.cost_each | isk if r.cost_each is not none else '—' }}</td>
+      <td class="num" data-v="{{ r.each or 0 }}" {{ tc('Sale', [['Each', r.each | isk if r.each else '—', r.where]]) }}>{{ r.each | isk if r.each else '—' }}</td>
+      <td class="num {{ 'pos' if r.profit_each and r.profit_each > 0 else 'neg' if r.profit_each and r.profit_each < 0 else 'dim' }}" data-v="{{ r.profit_each or 0 }}">{{ r.profit_each | isk if r.profit_each is not none else '—' }}</td>
+      <td class="num" data-v="{{ r.margin or 0 }}">{{ ('%.1f' | format(r.margin) ~ '%') if r.margin is not none else '—' }}</td>
+      <td class="num" data-v="{{ r.psd or -1e18 }}">{{ r.psd | isk if r.psd is not none else '—' }}</td>
+      <td class="num" data-v="{{ r.made_day }}">{{ '{:,.0f}'.format(r.made_day) }}</td>
+      <td class="num dim" data-v="{{ r.vol or 0 }}">{{ '{:,.0f}'.format(r.vol) if r.vol is not none else '…' }}</td>
+      <td class="num dim" data-v="{{ r.m3 }}">{{ '{:,.2f}'.format(r.m3) if r.m3 < 100 else '{:,.0f}'.format(r.m3) }}</td>
+      <td class="num {{ 'warn' if r.bulky else 'dim' }}" data-v="{{ r.ship_pct or 0 }}">{{ ('%.1f' | format(r.ship_pct) ~ '%') if r.ship_pct is not none else '—' }}</td></tr>
+    {% endfor %}
+    </tbody></table>
+</section>
+{% else %}
+<div class="ore-panel"><span class="ore-empty">Pick an item group</span></div>
+{% endif %}
+{% endif %}
+</div>
+<script src="/static/tables.js?v={{ ASSET_V }}"></script>
+<script src="/static/ore-industry.js?v={{ ASSET_V }}"></script>
+<script src="/static/planner.js?v={{ ASSET_V }}"></script>
+{% endblock %}

@@ -34,6 +34,7 @@ class IndustryJob(Base):
     blueprint_id: Mapped[int | None] = mapped_column(BigInteger, index=True)   # the blueprint item in the job
     product_type_id: Mapped[int | None] = mapped_column(BigInteger)
     runs: Mapped[int] = mapped_column(Integer, default=1)
+    cost: Mapped[float | None] = mapped_column(Float)         # ISK the game charged to install it
     status: Mapped[str] = mapped_column(String(16))           # active | ready | paused ...
     location_id: Mapped[int | None] = mapped_column(BigInteger)
     facility_id: Mapped[int | None] = mapped_column(BigInteger)
