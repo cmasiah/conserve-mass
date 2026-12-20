@@ -624,3 +624,21 @@ def test_jobs_stored_without_their_blueprint_are_fetched_whole_once(db):
     db.get(SyncState, "jobs:char:7").etag = '"def"'
     industry._refetch_if_unrecorded(db, "jobs:char:7", IndustryJob, IndustryJob.owner_type == "character", IndustryJob.owner_id == 7)
     assert db.get(SyncState, "jobs:char:7").etag == '"def"'                          # recorded now: back to cheap checks
+
+
+def test_hover_tips_never_move_an_element_that_positions_itself():
+    """tips.js turns a title into data-tip when it's pointed at. A plain `[data-tip] {
+    position: relative }` then beat the dock pin's own `position: absolute`, and the pin jumped
+    out of its corner on hover. Such rules live in a layer, which any page rule outranks."""
+    import re
+    from pathlib import Path
+    root = Path(__file__).resolve().parents[1] / "app" / "web" / "static"
+    bad = []
+    for css in root.rglob("*.css"):
+        text = css.read_text(encoding="utf-8")
+        plain = re.sub(r"@layer[^{]*\{(?:[^{}]*\{[^{}]*\})*[^{}]*\}", "", text)       # drop layered blocks
+        for m in re.finditer(r"([^{}]*\[data-tip\])\s*\{[^}]*position:\s*relative", plain):
+            sel = m.group(1).strip()
+            if not re.search(r"\.[\w-]+\[data-tip\]$", sel):                     # one named element is fine
+                bad.append(f"{css.name}: {sel}")
+    assert not bad, bad

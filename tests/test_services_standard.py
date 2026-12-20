@@ -57,7 +57,7 @@ def test_confirms_and_pop_ups_live_in_ui_js_only():
 def test_ore_css_rules_stay_scoped():
     css = re.sub(r"/\*.*?\*/", "", (APP / "static" / "css" / "ore.css").read_text(), flags=re.S)
     css = re.sub(r"@font-face\s*\{[^}]*\}", "", css)
-    css = re.sub(r"@media[^{]*\{", "", css)
+    css = re.sub(r"@(?:media|layer)[^{]*\{", "", css)
     sels = [s.strip() for b in re.findall(r"([^{}]+)\{", css) for s in b.split(",") if s.strip()]
     assert sels and all(s.startswith(".ore-hud") for s in sels)
     assert ".ore-hud.ore-pop-dlg" in css and ".ore-hud button.is-ask" in css
