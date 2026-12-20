@@ -125,7 +125,7 @@ def test_ore_css_is_fully_scoped_and_fonts_are_shipped_locally():
     root = Path("app/web/static")
     css = re.sub(r"/\*.*?\*/", "", (root / "css" / "ore.css").read_text() + (root / "css" / "invention-ore.css").read_text(), flags=re.S)
     css = re.sub(r"@font-face\s*\{[^}]*\}", "", css)
-    css = re.sub(r"@media[^{]*\{", "", css)
+    css = re.sub(r"@(?:media|layer)[^{]*\{", "", css)
     sels = [s.strip() for b in re.findall(r"([^{}]+)\{", css) for s in b.split(",") if s.strip()]
     assert sels and all(s.startswith(".ore-hud") for s in sels)
     text = (root / "css" / "ore.css").read_text()
