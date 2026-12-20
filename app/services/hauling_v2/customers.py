@@ -217,8 +217,14 @@ def _group_is_cherry(db: Session, group: HaulCustomerGroup) -> bool:
             if cust is not None and is_cherry(db, cust.corporation_id, cust.corporation_name):
                 return True
             # a main who logged in on Discord but has never sent a contract themselves
-            seen = db.scalar(select(HaulDiscordUser.corporation_id).where(HaulDiscordUser.character_id == m.entity_id))
-            if seen and is_cherry(db, seen, None):
+            # or one who has logged in on Discord, or only signed in on the hauling site (the
+            # Cherry list holds corp names, so the corp's name is looked up)
+            from app.models import HaulWebCustomer
+            from app.services.hauling_v2.discord_quotes import _corp_name
+            web = db.get(HaulWebCustomer, m.entity_id)
+            seen = {db.scalar(select(HaulDiscordUser.corporation_id).where(HaulDiscordUser.character_id == m.entity_id)),
+                    web.corporation_id if web is not None else None} - {None}
+            if any(is_cherry(db, corp, _corp_name(db, corp)) for corp in seen):
                 return True
     return False
 

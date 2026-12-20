@@ -62,14 +62,48 @@ def save_requesters(db: Session, text: str) -> None:
     db.merge(row)
 
 
-def _allowed(db: Session) -> set[str]:
-    return {n.casefold() for n in requesters(db)}
+class Allowed(set):
+    """Who may send bulk work that comes in by itself: the names on the bulk requester list,
+    plus every character and corporation on a customer record marked Trusted (by id, so
+    trusting a record in the customer hub is enough). `chars` / `corps`: id -> trusted, for
+    every character and corporation on any record (a character's own record wins over its
+    corporation's, as customers.group_of decides)."""
+
+    def __init__(self, names=(), chars=None, corps=None):
+        super().__init__(names)
+        self.chars: dict[int, bool] = chars or {}
+        self.corps: dict[int, bool] = corps or {}
+
+    def __bool__(self) -> bool:
+        return bool(len(self) or any(self.chars.values()) or any(self.corps.values()))
+
+
+def _allowed(db: Session) -> Allowed:
+    from app.models import HaulCustomerGroup, HaulGroupMember
+    chars: dict[int, bool] = {}
+    corps: dict[int, bool] = {}
+    for m, trusted in db.execute(select(HaulGroupMember, HaulCustomerGroup.trusted)
+                                 .join(HaulCustomerGroup, HaulCustomerGroup.id == HaulGroupMember.group_id)):
+        if m.kind == "character":
+            chars[m.entity_id] = bool(trusted)
+        elif m.kind == "corporation":
+            corps[m.entity_id] = bool(trusted)
+    return Allowed({n.casefold() for n in requesters(db)}, chars, corps)
 
 
 def is_authorized(c: Contract, allowed: set[str]) -> bool:
     cust = c.customer
     names = {getattr(cust, "name", None), getattr(cust, "corporation_name", None)}
-    return any(n and n.casefold() in allowed for n in names)
+    if any(n and n.casefold() in allowed for n in names):
+        return True
+    if isinstance(allowed, Allowed):                 # a trusted customer record
+        if c.for_corporation and c.issuer_corp_id:
+            return allowed.corps.get(c.issuer_corp_id, False)
+        if c.issuer_id in allowed.chars:
+            return allowed.chars[c.issuer_id]
+        corp = c.issuer_corp_id or getattr(cust, "corporation_id", None)
+        return allowed.corps.get(corp, False) if corp else False
+    return False
 
 
 def nothing_to_haul(c: Contract) -> bool:
