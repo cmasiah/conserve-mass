@@ -20,6 +20,7 @@
     <span class="hv-code"><span class="k-l">Return contract title</span><b class="num" data-clip="{{ job.code }}">{{ job.code }}</b></span>
     <span class="hv-head-r">{{ sync_now(sync_feeds, "/system/sync-now", csrf, now, back="/contracts/bulk/" ~ job.id, only=["Corp contracts"]) }}
       {% if open %}<a class="ore-preset small hv-go" href="/hauling-v2?job={{ job.id }}">Plan in Command Center</a>{% endif %}
+      {% if open and partner %}<a class="ore-preset small" href="/hauling-v2?job={{ job.id }}&job={{ partner.id }}" {{ tc('Runs the other way', [['Job', partner.code or partner.id, ''], ['m³', '{:,.0f}'.format(partner.m3 or 0), '']], 'Both together: one shuttle, the pair quote and its discount') }}>Plan both · {{ partner.code }}</a>{% endif %}
       <a class="ore-preset small" href="/contracts?kind=bulk">Contracts</a></span>
   </div>
   {% if s.dest_incursion %}<span class="hv-err">{{ s.dest }} has an active incursion: the job can't be delivered until it's gone.</span>{% endif %}
@@ -52,6 +53,19 @@
         <div><dt>Fuel booked</dt><dd class="num">{{ card.booked | isk if card.booked else '—' }}</dd></div>
         <div><dt>Profit</dt><dd class="num {{ 'pos' if q.profit >= 0 else 'neg' }}">{{ q.profit | isk }}</dd></div>
       </dl>
+      {% if (card.apart and card.together) or card.local_m3 %}
+      {#- Two drop-offs in one job: each as a job of its own against flown together; and the in-system part -#}
+      <dl class="hv-strip3">
+        {% if card.apart and card.together %}{% set A, T = card.apart, card.together %}
+        <div><dt>Apart · {{ A.jobs }} jobs</dt><dd class="num">{{ A.price | isk }}</dd></div>
+        <div><dt>Together</dt><dd class="num">{{ T.price | isk }}</dd></div>
+        <div><dt>Fuel apart</dt><dd class="num">{{ A.fuel | isk }}</dd></div>
+        <div><dt>Fuel together</dt><dd class="num">{{ T.fuel | isk }}</dd></div>
+        <div><dt>Fuel saved</dt><dd class="num {{ 'pos' if A.fuel - T.fuel > 0 else 'dim' }}">{{ (A.fuel - T.fuel) | isk }}</dd></div>
+        {% endif %}
+        {% if card.local_m3 %}<div><dt>In-system</dt><dd class="num">{{ '{:,.0f}'.format(card.local_m3) }} m³ <b class="dim">freighter</b></dd></div>{% endif %}
+      </dl>
+      {% endif %}
     </section>
     {% if card.check %}
     <dl class="hv-strip3">

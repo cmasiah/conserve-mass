@@ -6,6 +6,7 @@ real trip), the competitor quotes on file and the pricing rules.
 """
 from __future__ import annotations
 
+from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app.services import jump
@@ -117,14 +118,7 @@ def bulk(db: Session, pickups: list[tuple[str, float]], hub: str, *, discount: f
         priced.append(pricing.Pickup(route, m3))
     plan = planner.bulk(stops, hub_id, hulls=hulls)
     quote = pricing.bulk_quote(priced, plan.isk, discount=discount, saved=competitors.saved_map(db), tier=tier, s=s)
-    if local_m3 > 0 and not quote.refusal:          # the in-system part, by freighter
-        extra = local_m3 * s.local_rate
-        quote.price += extra
-        quote.target += extra
-        if quote.list_price:
-            quote.list_price += extra
-        quote.m3 += local_m3
-        quote.terms["local_m3"], quote.terms["local_rate"] = local_m3, s.local_rate
+    _add_local(quote, local_m3, s)                 # the in-system part, by freighter
     return quote, plan
 
 
@@ -162,22 +156,27 @@ def reprice_job(db: Session, job, *, hulls: int | str = "auto", s: pricing.Setti
         out["error"] = "No destination is set for this job."
         return out
     out["hub"] = hub.name
-    stops, priced = [], []
-    local_m3 = 0.0
-    for p in bulk_svc.pickups(db, job):
-        if p.system is None or p.m3 <= 0:
-            out["skipped_m3"] += p.m3            # a pickup whose system was never resolved
+    # Each contract goes from its pickup system to its own drop-off (set per station), else
+    # the job's: one lane per (pickup, drop-off). A lane inside one system is freighter work.
+    lanes: dict[tuple[int, int], float] = {}
+    for c in job.live:
+        pick = c.start_location.system_id if c.start_location else None
+        drop = c.drop_system_id or hub.system_id
+        if not pick:
+            out["skipped_m3"] += c.volume_m3 or 0.0    # a pickup whose system was never resolved
             continue
-        if p.system.system_id == hub.system_id:
-            local_m3 += p.m3                     # between structures in the hub's own system
-            continue
-        route = pricing.route_between(db, p.system.name, hub.name, s)
-        stops.append(Stop(p.system.system_id, p.m3, ((p.system.name, p.m3),)))
-        priced.append(pricing.Pickup(route, p.m3))
-    out["pickups"] = [(pk.route.frm, pk.m3) for pk in priced]
+        lanes[(pick, drop)] = lanes.get((pick, drop), 0.0) + (c.volume_m3 or 0.0)
+    names = dict(db.execute(select(MapSystem.system_id, MapSystem.name)
+                            .where(MapSystem.system_id.in_({x for lane in lanes for x in lane}))).all())
+    local_m3 = sum(m3 for (a, b), m3 in lanes.items() if a == b and m3 > 0)
+    remote = {lane: m3 for lane, m3 in lanes.items() if lane[0] != lane[1] and m3 > 0}
+    out["hubs"] = sorted({names.get(b, str(b)) for _a, b in lanes})
+    out["local_m3"] = local_m3
     who = customers.profile_of(db, job.live[0]) if job.live else None
-    if not stops and local_m3 > 0:
-        # Every pickup is in the destination's system: a freighter job at the single-system rate.
+    tier = who.tier if who else pricing.TIER_INITIATIVE
+    discount = who.discount if who else 0.0
+    if not remote and local_m3 > 0:
+        # Every pickup is in its drop-off's system: a freighter job at the single-system rate.
         from app.services.hauling_v2 import freighters
         fr = freighters.plans(db, local_m3)
         quote = pricing.local_bulk_quote(local_m3, s=s)
@@ -186,25 +185,66 @@ def reprice_job(db: Session, job, *, hulls: int | str = "auto", s: pricing.Setti
                    difference=out["charged"] - quote.price,
                    difference_share=(out["charged"] / quote.price - 1) if quote.price else None)
         return out
-    out["skipped_m3"] += local_m3
-    if not stops:
+    if not remote:
         out["error"] = "Nothing in this job needs hauling to its destination."
         return out
     pilots = fleet.detect(db, s)
     stand_in = not pilots
+    route = {lane: pricing.route_between(db, names.get(lane[0], ""), names.get(lane[1], ""), s) for lane in remote}
+    if any(r is None for r in route.values()):
+        out["error"] = "A pickup or drop-off system isn't on the map."
+        return out
+    priced = [pricing.Pickup(route[lane], m3) for lane, m3 in remote.items()]
+    out["pickups"] = [(pk.route.frm, pk.m3) for pk in priced] + ([(hub.name, local_m3)] if local_m3 else [])
+    ref = f"job:{job.id}"
+    by_hub: dict[int, dict[int, dict]] = {}
+    for (a, b), m3 in remote.items():
+        by_hub.setdefault(b, {})[a] = {ref: m3}
+
+    def quote_of(lanes_: dict, fuel: float) -> pricing.Quote:
+        return pricing.bulk_quote([pricing.Pickup(route[lane], m3) for lane, m3 in lanes_.items()], fuel,
+                                  discount=discount, tier=tier, saved=competitors.saved_map(db), s=s)
     try:
         planner = Planner(db, _at_home(pilots) if pilots else [reference_pilot(s)], s)
-        plan = planner.bulk(stops, hub.system_id, hulls=hulls)
+        alone = {b: planner.bulk([Stop(a, m3[ref], ((ref, m3[ref]),)) for a, m3 in stops.items()], b, hulls=hulls)
+                 for b, stops in by_hub.items()}
+        from app.services.hauling_v2 import board                    # (lazy: board imports this module)
+        pair = board._shuttle_pair(by_hub) if len(by_hub) == 2 else None
+        if pair is not None:                                         # opposite ways: one shuttle
+            a, b = pair
+            plan = board._plan_shuttle(planner, (a, b), (by_hub[b][a], by_hub[a][b]), hulls, True)
+            fuel = plan.isk
+        else:
+            plan = max(alone.values(), key=lambda p: p.isk)          # the biggest leg, for the manifest
+            fuel = sum(p.isk for p in alone.values())
     except PlanError as e:
         out["error"] = str(e)
         return out
-    quote = pricing.bulk_quote(priced, plan.isk, discount=who.discount if who else 0.0,
-                               tier=who.tier if who else pricing.TIER_INITIATIVE,
-                               saved=competitors.saved_map(db), s=s)
+    quote = quote_of(remote, fuel)
+    _add_local(quote, local_m3, s)
+    if len(by_hub) > 1:                                              # each drop-off as a job of its own
+        apart = [quote_of({lane: m3 for lane, m3 in remote.items() if lane[1] == b}, alone[b].isk) for b in by_hub]
+        out["apart"] = {"price": sum(q.price for q in apart) + local_m3 * s.local_rate,
+                        "fuel": sum(p.isk for p in alone.values()), "jobs": len(apart)}
+        out["together"] = {"price": quote.price, "fuel": fuel, "shuttle": pair is not None}
     out.update(quote=quote, plan=plan, stand_in_fleet=stand_in, should=quote.price,
                difference=out["charged"] - quote.price,
                difference_share=(out["charged"] / quote.price - 1) if quote.price else None)
     return out
+
+
+def _add_local(quote: pricing.Quote, local_m3: float, s: pricing.Settings) -> None:
+    """A bulk job's in-system part (pickup and drop-off in one system), by freighter at the
+    single-system rate, on top of its jump price."""
+    if local_m3 <= 0 or quote.refusal:
+        return
+    extra = local_m3 * s.local_rate
+    quote.price += extra
+    quote.target += extra
+    if quote.list_price:
+        quote.list_price += extra
+    quote.m3 += local_m3
+    quote.terms["local_m3"], quote.terms["local_rate"] = local_m3, s.local_rate
 
 
 def reprice_jobs(db: Session, jobs, **kw) -> dict:

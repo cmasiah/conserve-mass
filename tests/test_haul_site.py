@@ -791,3 +791,42 @@ def test_the_customer_site_quotes_an_in_system_bulk_move_by_freighter(site, monk
     _sign_in(c, monkeypatch)
     page = c.get("/", params={"kind": "bulk", "to": "C-N4OD", "ps": ["C-N4OD"], "pv": ["2m"]}).text
     assert "more than a quote covers" not in page and "Server Error" not in page
+
+
+def test_goods_still_at_a_pickup_or_in_your_own_hangars_never_count_as_hauled(site, monkeypatch):
+    """A pickup in the drop-off's own system (Party Hub → AC2E-3): accepting its contract puts
+    the goods in the Hauling division there, at the pickup. That isn't hauled. Nor is your own
+    stock of the same items in another hangar. Only a Hauling division (or the corp's
+    deliveries) at another station counts."""
+    c, db = site
+    from app.models import Asset, ContractItem, EntityName, Location, Setting
+    from app.services import bulk, hauls, jump
+    from app.services.bulk_plan import VOLUMES_KEY
+    from tests.test_hauling_v2_center import HOME
+    db.add(Location(location_id=109, name="C-N4OD - Party Hub", kind="structure", system_id=4, system_name="C-N4OD"))
+    db.merge(EntityName(entity_id=11, name="Raven", category="inventory_type"))
+    jump._set_json(db, VOLUMES_KEY, {"11": 50_000})
+    k = _contract(db, 71, issuer=9001, kind="item_exchange", frm=109, volume=1_000_000, status="finished")
+    db.add(ContractItem(record_id=971, contract_id=71, type_id=11, quantity=20, is_included=True))
+    job = hauls.take_in(db, k, None)
+    job.dest_system_id, job.status = 4, "accepted"
+    db.add(Setting(key=f"division:{HOME}:3", value="Hauling"))
+    db.add(Asset(item_id=880011, owner_type="corporation", owner_id=HOME, type_id=11, quantity=20,
+                 location_id=109, site_id=109, division="CorpSAG3"))               # accepted: still at the pickup
+    db.add(Asset(item_id=880012, owner_type="corporation", owner_id=HOME, type_id=11, quantity=20,
+                 location_id=104, site_id=104, division="CorpSAG1"))               # your own Ravens, elsewhere
+    db.commit()
+    assert bulk.check_arrivals() == 0
+    db.expire_all()
+    job = db.get(type(job), job.id)
+    assert job.status == "accepted" and not hauls.cleared(job)
+    row = hauls.legs(db, job)[0]["rows"][0]
+    assert row["in_division"] == 0 and row["at_dest"] == 0
+    assert hauls.summary(db, job)["m3_hauled"] == 0
+    hauls.set_cleared(db, job, 109, True)                                          # even ticked: own stock doesn't count
+    db.commit()
+    assert hauls.legs(db, job)[0]["rows"][0]["at_dest"] == 0
+    db.add(Asset(item_id=880013, owner_type="corporation", owner_id=HOME, type_id=11, quantity=12,
+                 location_id=104, site_id=104, division="CorpSAG3"))               # moved to the Hauling division at 104
+    db.commit()
+    assert hauls.legs(db, job)[0]["rows"][0]["at_dest"] == 12

@@ -735,7 +735,8 @@ def card(db: Session, key: str, s: pricing.Settings | None = None) -> dict | Non
                "strip": _strip(r["quote"], paid) if r["quote"] else None, "error": r["error"],
                "booked": r["booked_fuel"], "old": f"/contracts/bulk/{job.id}", "pills": [],
                "pickups": r.get("pickups") or [], "check": None, "freighters": r.get("freighters"),
-               "hulls": hull_loads(db, job, s, plan=r.get("plan"))}
+               "hulls": hull_loads(db, job, s, plan=r.get("plan")),
+               "apart": r.get("apart"), "together": r.get("together"), "local_m3": r.get("local_m3") or 0.0}
         if r.get("local"):
             out["pills"].append("IN-SYSTEM")
             out["sub"] = f"in {r.get('hub')} · structure to structure"

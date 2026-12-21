@@ -478,7 +478,6 @@ def test_a_job_that_cannot_be_planned_says_why(seeded, monkeypatch):  # noqa: F8
     from app.services import bulk as bulk_svc
     from tests.test_haul_plan import _planner_world
     job = _planner_world(seeded, monkeypatch)
-    real = bulk_svc.pickups(seeded, job)
 
     def no_route(self, *a, **k):
         raise pl.PlanError("Y-2ANO → C-N4OD: No route within 10.00 LY per jump.")
@@ -488,7 +487,9 @@ def test_a_job_that_cannot_be_planned_says_why(seeded, monkeypatch):  # noqa: F8
     totals = quoting.reprice_jobs(seeded, [job])
     assert totals["failed"] == 1 and totals["counted"] == 0 and totals["difference_share"] is None
     # pickups whose system was never resolved can't be priced: they are reported, not guessed
-    monkeypatch.setattr(bulk_svc, "pickups", lambda db, j: [bulk_svc.Pickup(None, m3=p.m3) for p in real])
+    for c in job.live:
+        if c.start_location is not None:
+            monkeypatch.setattr(c.start_location, "system_id", None)
     lost = quoting.reprice_job(seeded, job)
     assert lost["quote"] is None and lost["skipped_m3"] == pytest.approx(job.m3) and "Nothing" in lost["error"]
 

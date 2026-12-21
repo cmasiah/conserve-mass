@@ -152,14 +152,100 @@ def move_contract(db: Session, c: Contract, job: BulkJob | None) -> BulkJob:
     return job
 
 
-def read_titles(db: Session, job: BulkJob) -> None:
+def read_titles(db: Session, job: BulkJob, *, split: bool = False) -> None:
     """Where the job goes and where each pickup's goods go, read from the contract titles
-    ("Bulk to C-N", "Bulk to R3W"). Contracts you set by hand are left alone."""
+    ("Bulk to C-N", "Bulk to R3W"). Contracts you set by hand are left alone. With `split`
+    (a sync, the job opening: never halfway through moving contracts in), freighter work
+    is split from jump work."""
     from app.services import bulk
     db.flush()
     db.refresh(job)
     bulk.choose_destination(db, job)
     bulk.read_drops(db, job)
+    if split:
+        split_job(db, job)                # freighter work out; a two-way job into its two directions
+
+
+def split_local(db: Session, job: BulkJob) -> BulkJob | None:
+    """A job that mixes freighter work (a pickup in its own drop-off's system) with jump work
+    is two jobs: they're flown differently and priced differently. Contracts grouped by time
+    can't know that (their drop-offs are read later, from the titles), so the in-system ones
+    move to a job of their own, with their pickup ticks; the jump part keeps the job and its
+    code. Returns the new job, if one was made."""
+    if not job.dest_system_id or job.status not in OPEN:
+        return None
+    local, jump = [], []
+    for c in job.live:
+        here = c.start_location.system_id if c.start_location else None
+        (local if here and here == (c.drop_system_id or job.dest_system_id) else jump).append(c)
+    if not local or not jump:
+        return None
+    return _move_out(db, job, local, job.dest_system_id, fixed=False)
+
+
+def _move_out(db: Session, job: BulkJob, cs: list[Contract], dest_system_id: int, *, fixed: bool) -> BulkJob:
+    """These contracts of `job` into a new job (with their pickup ticks), going to `dest_system_id`."""
+    new = _new_job(db, min(cs, key=lambda c: c.date_issued))
+    new.dest_system_id, new.dest_override = dest_system_id, fixed
+    sites = {c.start_location_id for c in cs}
+    for c in cs:
+        c.job_id = new.id
+    for p in list(job.pickups_done):
+        if p.location_id in sites and not any(c.start_location_id == p.location_id for c in job.live if c not in cs):
+            db.add(BulkPickup(job_id=new.id, location_id=p.location_id, cleared_at=p.cleared_at))
+            job.pickups_done.remove(p)
+    db.flush()
+    for j in (job, new):
+        db.refresh(j)
+        _span(j)
+    from app.services.bulk import update_status
+    update_status(job)
+    update_status(new)
+    db.flush()
+    return new
+
+
+def split_two_way(db: Session, job: BulkJob) -> BulkJob | None:
+    """Goods running both ways between two systems (C-N4OD → AC2E-3 and AC2E-3 → C-N4OD) are
+    two jobs, one per direction: each has its own return contract where it lands, and ticked
+    together on the Board they get the pair quote (a discount on the smaller direction, one
+    link for the customer). The bigger direction keeps the job and its code. Returns the new
+    job, if one was made."""
+    if not job.dest_system_id or job.status not in OPEN:
+        return None
+    by_drop: dict[int, list[Contract]] = {}
+    for c in job.live:
+        by_drop.setdefault(c.drop_system_id or job.dest_system_id, []).append(c)
+    if len(by_drop) != 2:
+        return None
+    (a, to_a), (b, to_b) = by_drop.items()
+    picks = lambda cs: {c.start_location.system_id if c.start_location else None for c in cs}   # noqa: E731
+    if picks(to_a) != {b} or picks(to_b) != {a}:
+        return None
+    m3 = lambda cs: sum(c.volume_m3 or 0.0 for c in cs)                                       # noqa: E731
+    (big, big_cs), (small, small_cs) = sorted(((a, to_a), (b, to_b)), key=lambda kv: -m3(kv[1]))
+    job.dest_system_id, job.dest_override = big, True
+    return _move_out(db, job, small_cs, small, fixed=True)
+
+
+def split_job(db: Session, job: BulkJob) -> int:
+    """Freighter work out of a jump job, then a two-way job into its two directions."""
+    return (split_local(db, job) is not None) + (split_two_way(db, job) is not None)
+
+
+def partner(db: Session, job: BulkJob) -> BulkJob | None:
+    """The open job from the same requester running the other way (picked up where this one
+    lands, landing where this one is picked up): the two to plan, and quote, as a pair."""
+    if not job.dest_system_id or job.status not in OPEN:
+        return None
+    mine = {c.start_location.system_id for c in job.live if c.start_location}
+    key = job_key(job)
+    for other in db.scalars(select(BulkJob).where(BulkJob.status.in_(OPEN), BulkJob.id != job.id,
+                                                  BulkJob.dest_system_id.in_(mine))):
+        theirs = {c.start_location.system_id for c in other.live if c.start_location}
+        if theirs == {job.dest_system_id} and job_key(other) == key:
+            return other
+    return None
 
 
 def merge_jobs(db: Session, src: BulkJob, dest: BulkJob) -> None:
@@ -210,11 +296,14 @@ def regroup(db: Session, corp_id: int | None, allowed: set[str]) -> int:
         if old:
             (job.code, job.dest_system_id, job.dest_override, job.price_type,
              job.agreed_reward_isk, job.notes) = old
-    from app.services.bulk import update_status
+    from app.services.bulk import read_drops, update_status
+    split = 0
     for job, _new in rebuilt:
         update_status(job)
+        read_drops(db, job)
+        split += split_job(db, job)                   # freighter work out; two ways into two jobs
     db.flush()
-    return len(rebuilt)
+    return len(rebuilt) + split
 
 
 def inbox(db: Session, corp_id: int | None, allowed: set[str]) -> list[Contract]:
@@ -246,10 +335,12 @@ def legs(db: Session, job: BulkJob) -> list[dict]:
     """Per delivery: what was asked to go from the pickup station(s) to a drop-off system
     (items and quantities, from the accepted contracts), what has reached it, and what is
     contracted back there. One entry per drop-off system.
-      at_dest   = items in a return contract made in that system, plus corp assets there
-                  (assets count only for goods whose pickup you've ticked loaded, so stock
-                  that was already there doesn't pass as delivered; goods in a corp division
-                  named Hauling count at once, since nothing but customer goods lives there)
+      at_dest   = items in a return contract made in that system, plus customer goods there:
+                  in a corp division named Hauling or the corp's deliveries (they count at
+                  once, since nothing but customer goods lives there), never at one of the
+                  job's pickup stations (not moved yet, even in the drop-off's own system).
+                  With no Hauling division: any corp hangar, only for goods whose pickup
+                  you've ticked loaded, so stock that was already there doesn't pass.
       returned  = items in a return contract made in that system
     Quantities are capped at what was asked and matched by item type."""
     done = cleared(job)
@@ -290,16 +381,21 @@ def legs(db: Session, job: BulkJob) -> list[dict]:
             k = (ret.system_id, it.type_id)
             ret_at[k] = ret_at.get(k, 0) + it.quantity
     types = {t for rows in ask.values() for t in rows}
-    div_at = hauling_division_stock(db, set(ask), types)      # a Hauling division holds only customer goods
+    pickup_sites = {c.start_location_id for c in job.live if c.start_location_id}
+    # Customer goods live in a Hauling division or the corp's deliveries, never at a pickup
+    # station (not moved yet) and, once a Hauling division exists, never your own hangars.
+    div_at = hauling_division_stock(db, set(ask), types, not_at=pickup_sites)
     asset_at: dict[tuple[int, int], int] = {}
     from app.models import Location
-    for sysid, tid, qty in db.execute(
-            select(Location.system_id, Asset.type_id, func.sum(Asset.quantity))
-            .join(Location, Location.location_id == Asset.site_id)
-            .where(Asset.owner_type == "corporation", Asset.owner_id == job.corporation_id,
-                   Location.system_id.in_(set(ask)), Asset.type_id.in_(types))
-            .group_by(Location.system_id, Asset.type_id)):
-        asset_at[(sysid, tid)] = int(qty or 0)
+    if not hauling_divisions(db):                    # no Hauling division: any corp hangar, as before
+        for sysid, tid, qty in db.execute(
+                select(Location.system_id, Asset.type_id, func.sum(Asset.quantity))
+                .join(Location, Location.location_id == Asset.site_id)
+                .where(Asset.owner_type == "corporation", Asset.owner_id == job.corporation_id,
+                       Location.system_id.in_(set(ask)), Asset.type_id.in_(types),
+                       Asset.site_id.not_in(pickup_sites or {0}))
+                .group_by(Location.system_id, Asset.type_id)):
+            asset_at[(sysid, tid)] = int(qty or 0)
     from app.models import MapSystem
     names = _names(db, types)
     sysnames = dict(db.execute(select(MapSystem.system_id, MapSystem.name)
@@ -417,20 +513,29 @@ def hauling_divisions(db: Session) -> list[tuple[int, str]]:
     return out
 
 
-def hauling_division_stock(db: Session, systems: set[int], types: set[int]) -> dict[tuple[int, int], int]:
-    """(system, type) -> units in any Hauling division in those systems."""
+def hauling_division_stock(db: Session, systems: set[int], types: set[int],
+                           not_at: set[int] | frozenset = frozenset()) -> dict[tuple[int, int], int]:
+    """(system, type) -> units in a Hauling division or the corp's deliveries in those systems:
+    the only places customer goods are kept (never your own hangars). Not counting `not_at`
+    (the job's pickup stations: goods still there haven't moved, even when the pickup is in
+    the drop-off's own system)."""
     pairs = hauling_divisions(db)
     if not pairs or not systems or not types:
         return {}
     from sqlalchemy import and_, or_
 
     from app.models import Location
+    corps = {corp for corp, _flag in pairs}
+    where = [Asset.owner_type == "corporation", Location.system_id.in_(systems), Asset.type_id.in_(types),
+             or_(*(and_(Asset.owner_id == corp, Asset.division == flag) for corp, flag in pairs),
+                 and_(Asset.owner_id.in_(corps), Asset.location_flag == "CorpDeliveries"))]
+    if not_at:
+        where.append(Asset.site_id.not_in(set(not_at)))
     got: dict[tuple[int, int], int] = {}
     for sysid, tid, qty in db.execute(
             select(Location.system_id, Asset.type_id, func.sum(Asset.quantity))
             .join(Location, Location.location_id == Asset.site_id)
-            .where(Asset.owner_type == "corporation", Location.system_id.in_(systems), Asset.type_id.in_(types),
-                   or_(*(and_(Asset.owner_id == corp, Asset.division == flag) for corp, flag in pairs)))
+            .where(*where)
             .group_by(Location.system_id, Asset.type_id)):
         got[(sysid, tid)] = int(qty or 0)
     return got

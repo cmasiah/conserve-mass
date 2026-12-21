@@ -655,3 +655,58 @@ def test_a_pair_quote_saves_one_link_for_the_customer(client, center, monkeypatc
     assert d["url"] == f"https://haul.example.test/order/p{row.id}" and row.discount == pytest.approx(.4)
     assert client.post("/hauling-v2/pair/link", data={**form, "back": big.id}).status_code == 400
     assert preview.for_key(db, f"pair:{row.id}") == (9006, f"p{row.id}")
+
+
+def test_a_two_way_job_splits_by_direction_and_an_in_system_contract_is_its_own_job(center, client):  # noqa: F811
+    """Gotime's BBC5-F823: C-N4OD → AC2E-3 and AC2E-3 → C-N4OD (that station's own drop-off),
+    plus an AC2E-3 → AC2E-3 freighter job issued minutes earlier and grouped in by time. The
+    freighter contract becomes a job of its own (with its pickup tick). The two directions
+    become two jobs, the bigger keeping the code: each has its own return, and together they
+    get the pair quote (a discount on the smaller one, one link for the customer)."""
+    db, _job = center
+    from app.models import BulkJob, Contract
+    from app.services import hauls
+    _loc(db, 106, 1, "AC2E-3 Party Hub")                     # a second station in AC2E-3
+    a = _contract(db, 30, issuer=9006, name="Bulk Bob", corp=5006, kind="item_exchange", frm=104, volume=600_000)
+    b = _contract(db, 31, issuer=9006, name="Bulk Bob", corp=5006, kind="item_exchange", frm=101, volume=300_000)
+    c = _contract(db, 32, issuer=9006, name="Bulk Bob", corp=5006, kind="item_exchange", frm=106, volume=200_000,
+                  status="finished")
+    job = hauls.take_in(db, c, None)
+    hauls.take_in(db, a, job)
+    hauls.take_in(db, b, job)
+    job.dest_system_id, job.dest_override = 1, True           # AC2E-3
+    b.drop_system_id, b.drop_manual = 4, True                # this station's goods go to C-N4OD
+    hauls.set_cleared(db, job, 106, True)                    # the freighter job's pickup, ticked
+    code = job.code
+    db.commit()
+    client.get(f"/contracts/bulk/{job.id}")                  # opening it reads the drop-offs and splits
+    db.expire_all()
+    job_of = lambda cid: db.get(BulkJob, db.get(Contract, cid).job_id)   # noqa: E731
+    out, back, local = job_of(30), job_of(31), job_of(32)
+    assert out.id == job.id and out.code == code and [x.contract_id for x in out.live] == [30]
+    assert len({out.id, back.id, local.id}) == 3 and back.dest_system_id == 4 and out.dest_system_id == 1
+    assert hauls.cleared(local) == {106} and not hauls.cleared(out) and hauls.summary(db, out)["m3_hauled"] == 0
+    assert hauls.partner(db, out).id == back.id and hauls.partner(db, back).id == out.id
+    assert quoting.reprice_job(db, local)["local"]                                       # the freighter job, by itself
+    page = client.get(f"/contracts/bulk/{out.id}").text
+    assert f"/hauling-v2?job={out.id}&job={back.id}" in page and f"Plan both · {back.code}" in page
+    q = board.pair_quote(db, board.plan_selection(db, [out.id, back.id], []))
+    assert q is not None and [j["id"] for j in q["back"]["jobs"]] == [back.id]           # the smaller way takes the discount
+    assert q["fuel"] <= q["separate"]
+
+
+def test_a_job_with_two_drop_offs_that_dont_pair_prices_every_part(center):  # noqa: F811
+    """Two drop-offs that aren't a two-way pair stay one job, priced to each drop-off, with
+    apart against together."""
+    db, _job = center
+    from app.services import hauls
+    a = _contract(db, 40, issuer=9006, name="Bulk Bob", corp=5006, kind="item_exchange", frm=102, volume=600_000)
+    b = _contract(db, 41, issuer=9006, name="Bulk Bob", corp=5006, kind="item_exchange", frm=103, volume=300_000)
+    job = hauls.take_in(db, a, None)
+    hauls.take_in(db, b, job)
+    job.dest_system_id, job.dest_override = 1, True
+    b.drop_system_id, b.drop_manual = 4, True
+    db.commit()
+    assert hauls.split_job(db, job) == 0
+    r = quoting.reprice_job(db, job)
+    assert r["error"] is None and set(r["hubs"]) == {"AC2E-3", "C-N4OD"} and r["apart"]["jobs"] == 2
