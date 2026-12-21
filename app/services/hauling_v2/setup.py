@@ -30,7 +30,7 @@ PRICING_GROUPS = (
     ("Fixed prices", (
         ("small_max_m3", "Small courier under", "m3", "Couriers under this volume skip the formula."),
         ("small_price", "Small courier price", "isk", "What a small courier costs, for everyone."),
-        ("local_rate", "Home system ISK/m³", "num", "Pickup and drop both in the home system: this rate per m³, no jumps."),
+        ("local_rate", "In-system ISK/m³", "num", "Pickup and drop in the same system (home courier, or a bulk move structure to structure by freighter): this rate per m³, no jumps."),
         ("hub_prices", "CDSY hub prices", "hub_prices", "One per line, system then price. CDSY pays this between home and that hub."),
     )),
     ("Collateral", (
