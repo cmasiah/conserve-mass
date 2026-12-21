@@ -246,10 +246,12 @@ def legs(db: Session, job: BulkJob) -> list[dict]:
     """Per delivery: what was asked to go from the pickup station(s) to a drop-off system
     (items and quantities, from the accepted contracts), what has reached it, and what is
     contracted back there. One entry per drop-off system.
-      at_dest   = items in a return contract made in that system, plus corp assets there
-                  (assets count only for goods whose pickup you've ticked loaded, so stock
-                  that was already there doesn't pass as delivered; goods in a corp division
-                  named Hauling count at once, since nothing but customer goods lives there)
+      at_dest   = items in a return contract made in that system, plus customer goods there:
+                  in a corp division named Hauling or the corp's deliveries (they count at
+                  once, since nothing but customer goods lives there), never at one of the
+                  job's pickup stations (not moved yet, even in the drop-off's own system).
+                  With no Hauling division: any corp hangar, only for goods whose pickup
+                  you've ticked loaded, so stock that was already there doesn't pass.
       returned  = items in a return contract made in that system
     Quantities are capped at what was asked and matched by item type."""
     done = cleared(job)
@@ -290,16 +292,21 @@ def legs(db: Session, job: BulkJob) -> list[dict]:
             k = (ret.system_id, it.type_id)
             ret_at[k] = ret_at.get(k, 0) + it.quantity
     types = {t for rows in ask.values() for t in rows}
-    div_at = hauling_division_stock(db, set(ask), types)      # a Hauling division holds only customer goods
+    pickup_sites = {c.start_location_id for c in job.live if c.start_location_id}
+    # Customer goods live in a Hauling division or the corp's deliveries, never at a pickup
+    # station (not moved yet) and, once a Hauling division exists, never your own hangars.
+    div_at = hauling_division_stock(db, set(ask), types, not_at=pickup_sites)
     asset_at: dict[tuple[int, int], int] = {}
     from app.models import Location
-    for sysid, tid, qty in db.execute(
-            select(Location.system_id, Asset.type_id, func.sum(Asset.quantity))
-            .join(Location, Location.location_id == Asset.site_id)
-            .where(Asset.owner_type == "corporation", Asset.owner_id == job.corporation_id,
-                   Location.system_id.in_(set(ask)), Asset.type_id.in_(types))
-            .group_by(Location.system_id, Asset.type_id)):
-        asset_at[(sysid, tid)] = int(qty or 0)
+    if not hauling_divisions(db):                    # no Hauling division: any corp hangar, as before
+        for sysid, tid, qty in db.execute(
+                select(Location.system_id, Asset.type_id, func.sum(Asset.quantity))
+                .join(Location, Location.location_id == Asset.site_id)
+                .where(Asset.owner_type == "corporation", Asset.owner_id == job.corporation_id,
+                       Location.system_id.in_(set(ask)), Asset.type_id.in_(types),
+                       Asset.site_id.not_in(pickup_sites or {0}))
+                .group_by(Location.system_id, Asset.type_id)):
+            asset_at[(sysid, tid)] = int(qty or 0)
     from app.models import MapSystem
     names = _names(db, types)
     sysnames = dict(db.execute(select(MapSystem.system_id, MapSystem.name)
@@ -417,20 +424,29 @@ def hauling_divisions(db: Session) -> list[tuple[int, str]]:
     return out
 
 
-def hauling_division_stock(db: Session, systems: set[int], types: set[int]) -> dict[tuple[int, int], int]:
-    """(system, type) -> units in any Hauling division in those systems."""
+def hauling_division_stock(db: Session, systems: set[int], types: set[int],
+                           not_at: set[int] | frozenset = frozenset()) -> dict[tuple[int, int], int]:
+    """(system, type) -> units in a Hauling division or the corp's deliveries in those systems:
+    the only places customer goods are kept (never your own hangars). Not counting `not_at`
+    (the job's pickup stations: goods still there haven't moved, even when the pickup is in
+    the drop-off's own system)."""
     pairs = hauling_divisions(db)
     if not pairs or not systems or not types:
         return {}
     from sqlalchemy import and_, or_
 
     from app.models import Location
+    corps = {corp for corp, _flag in pairs}
+    where = [Asset.owner_type == "corporation", Location.system_id.in_(systems), Asset.type_id.in_(types),
+             or_(*(and_(Asset.owner_id == corp, Asset.division == flag) for corp, flag in pairs),
+                 and_(Asset.owner_id.in_(corps), Asset.location_flag == "CorpDeliveries"))]
+    if not_at:
+        where.append(Asset.site_id.not_in(set(not_at)))
     got: dict[tuple[int, int], int] = {}
     for sysid, tid, qty in db.execute(
             select(Location.system_id, Asset.type_id, func.sum(Asset.quantity))
             .join(Location, Location.location_id == Asset.site_id)
-            .where(Asset.owner_type == "corporation", Location.system_id.in_(systems), Asset.type_id.in_(types),
-                   or_(*(and_(Asset.owner_id == corp, Asset.division == flag) for corp, flag in pairs)))
+            .where(*where)
             .group_by(Location.system_id, Asset.type_id)):
         got[(sysid, tid)] = int(qty or 0)
     return got

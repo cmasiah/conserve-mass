@@ -655,3 +655,36 @@ def test_a_pair_quote_saves_one_link_for_the_customer(client, center, monkeypatc
     assert d["url"] == f"https://haul.example.test/order/p{row.id}" and row.discount == pytest.approx(.4)
     assert client.post("/hauling-v2/pair/link", data={**form, "back": big.id}).status_code == 400
     assert preview.for_key(db, f"pair:{row.id}") == (9006, f"p{row.id}")
+
+
+def test_a_job_with_two_drop_offs_and_an_in_system_part_prices_every_part(center, client):  # noqa: F811
+    """Gotime's BBC5-F823: C-N4OD → AC2E-3, AC2E-3 → C-N4OD (that station's own drop-off) and
+    AC2E-3 → AC2E-3 (another station, by freighter). The quote used to price only the first:
+    the second looked in-system (its pickup is in the job's destination system) and the third
+    was skipped. Now every part is priced, and the panel shows apart against together."""
+    db, _job = center
+    from app.services import hauls
+    from app.services.hauling_v2 import pricing
+    s = pricing.load_settings(db)
+    _loc(db, 106, 1, "AC2E-3 Party Hub")                     # a second station in AC2E-3
+    a = _contract(db, 30, issuer=9006, name="Bulk Bob", corp=5006, kind="item_exchange", frm=104, volume=600_000)
+    b = _contract(db, 31, issuer=9006, name="Bulk Bob", corp=5006, kind="item_exchange", frm=101, volume=300_000)
+    c = _contract(db, 32, issuer=9006, name="Bulk Bob", corp=5006, kind="item_exchange", frm=106, volume=200_000)
+    job = hauls.take_in(db, a, None)
+    hauls.take_in(db, b, job)
+    hauls.take_in(db, c, job)
+    job.dest_system_id, job.dest_override = 1, True          # AC2E-3
+    b.drop_system_id, b.drop_manual = 4, True                # this station's goods go to C-N4OD
+    db.commit()
+    r = quoting.reprice_job(db, job)
+    assert r["error"] is None and r["local_m3"] == 200_000 and set(r["hubs"]) == {"AC2E-3", "C-N4OD"}
+    one = quoting.reprice_job(db, hauls.take_in(db, _contract(db, 33, issuer=9006, name="Bulk Bob", corp=5006,
+                                                                     kind="item_exchange", frm=104, volume=600_000), None))
+    assert r["quote"].price > one["quote"].price + 200_000 * s.local_rate                 # the other way is priced too
+    assert r["apart"]["jobs"] == 2 and r["together"]["shuttle"]
+    assert r["together"]["fuel"] <= r["apart"]["fuel"]                                   # one shuttle burns no more
+    db.commit()
+    card = board.card(db, f"job:{job.id}")
+    assert card["apart"] and card["local_m3"] == 200_000
+    page = client.get(f"/contracts/bulk/{job.id}").text
+    assert "Apart · 2 jobs" in page and "Fuel saved" in page and "<dt>In-system</dt>" in page
