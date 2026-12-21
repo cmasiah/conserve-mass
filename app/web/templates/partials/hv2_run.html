@@ -87,6 +87,7 @@
   {% elif sim and sim.error %}
   <span class="hv-err">{{ sim.error }}</span>
   {% endif %}
+  {% if sim and sim.freighters %}{% set F = sim.freighters %}{% include 'partials/hv2_freighters.html' %}{% endif %}
 
   {% if mode == 'board' and run %}
   <nav class="ore-presets hv-hull-set" aria-label="Hulls per pickup">

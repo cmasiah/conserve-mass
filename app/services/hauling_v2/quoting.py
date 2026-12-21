@@ -84,21 +84,48 @@ def courier(db: Session, frm: str, to: str, m3: float, *, collateral: float = 0.
 def bulk(db: Session, pickups: list[tuple[str, float]], hub: str, *, discount: float = 0.0,
          hulls: int | str = "auto", s: pricing.Settings | None = None, avoid=None,
          tier: str = pricing.TIER_INITIATIVE) -> tuple[pricing.Quote, Plan]:
-    """Price a bulk job: [(pickup system, m3)] to one hub, on the real re-based plan."""
+    """Price a bulk job: [(pickup system, m3)] to one hub, on the real re-based plan.
+
+    A pickup in the hub's own system is freighter work (structure to structure, no jumps), at
+    the single-system rate, as a real job's is: every pickup there gives a freighter quote and
+    no jump plan (None); some there adds their m³ at that rate to the jump job's price."""
     s = s or pricing.load_settings(db)
+    hub_sys = jump.find_system(db, hub)
+    if hub_sys is None:
+        raise PlanError(f"Unknown system: {hub}")
+    local_m3, remote = 0.0, []
+    for name, m3 in pickups:
+        ms = jump.find_system(db, name)
+        if ms is None:
+            raise PlanError(f"Unknown system: {name}")
+        if ms.system_id == hub_sys.system_id:
+            local_m3 += m3
+        else:
+            remote.append((name, m3))
+    if not remote:
+        return pricing.local_bulk_quote(local_m3, s=s), None
     planner, _stand_in = planner_for(db, s, avoid)
     hub_id = planner.system_id(hub)
     stops, priced = [], []
-    if stuck := blocked_end(db, hub, *(n for n, _m3 in pickups)):
+    if stuck := blocked_end(db, hub, *(n for n, _m3 in remote)):
         raise Blocked(*stuck)
-    for name, m3 in pickups:
+    for name, m3 in remote:
         route = pricing.route_between(db, name, hub, s)
         if route is None:
             raise PlanError(f"Unknown system: {name}")
         stops.append(Stop(planner.system_id(route.frm), m3, ((route.frm, m3),)))
         priced.append(pricing.Pickup(route, m3))
     plan = planner.bulk(stops, hub_id, hulls=hulls)
-    return pricing.bulk_quote(priced, plan.isk, discount=discount, saved=competitors.saved_map(db), tier=tier, s=s), plan
+    quote = pricing.bulk_quote(priced, plan.isk, discount=discount, saved=competitors.saved_map(db), tier=tier, s=s)
+    if local_m3 > 0 and not quote.refusal:          # the in-system part, by freighter
+        extra = local_m3 * s.local_rate
+        quote.price += extra
+        quote.target += extra
+        if quote.list_price:
+            quote.list_price += extra
+        quote.m3 += local_m3
+        quote.terms["local_m3"], quote.terms["local_rate"] = local_m3, s.local_rate
+    return quote, plan
 
 
 # ------------------------------------------------------------------ old jobs, re-priced

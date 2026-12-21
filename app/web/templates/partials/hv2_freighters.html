@@ -1,0 +1,24 @@
+{#- Freighter runs for work inside one system: F = freighters.plans(...). -#}
+<section class="hv-frt">
+  <h3 class="k-l">Freighter runs</h3>
+  {% for label, R in (('Now', F.have), ('With planned', F.with_planned)) if R %}
+  <div class="hv-frt-row">
+    <span class="hv-frt-k">{{ label }}</span>
+    {% if R.loads %}
+    <b class="num">{{ R.rounds }} round{{ 's' if R.rounds != 1 }}</b>
+    <span class="dim">{{ R.loads }} load{{ 's' if R.loads != 1 }} · {{ R.per | length }} freighter{{ 's' if R.per | length != 1 }} · {{ '{:,.0f}'.format(R.capacity) }} m³ a round</span>
+    {% else %}<span class="dim">No freighters found: add one under Setup › Freighters</span>{% endif %}
+  </div>
+  {% endfor %}
+  {% set R = F.with_planned or F.have %}
+  {% if R.per %}
+  <table class="ore-t" data-nosort>
+    <thead><tr><th>Freighter</th><th class="num">Hold</th><th class="num">Loads</th><th class="num">m³</th></tr></thead>
+    <tbody>{% for r in R.per %}<tr class="{{ 'dim' if r.planned }}">
+      <td data-tip="{{ r.hull }} · freighter skill {{ r.skill }} · {{ r.t2 }}× Expanded Cargohold II{{ ' · ' ~ r.ore ~ '× ORE Expanded Cargohold' if r.ore }}{{ ('
+' ~ r.notes | join('
+')) if r.notes }}">{{ r.name }}</td>
+      <td class="num">{{ '{:,.0f}'.format(r.hold) }}</td><td class="num">{{ r.loads }}</td><td class="num">{{ '{:,.0f}'.format(r.m3) }}</td></tr>{% endfor %}</tbody>
+  </table>
+  {% endif %}
+</section>
