@@ -152,14 +152,52 @@ def move_contract(db: Session, c: Contract, job: BulkJob | None) -> BulkJob:
     return job
 
 
-def read_titles(db: Session, job: BulkJob) -> None:
+def read_titles(db: Session, job: BulkJob, *, split: bool = False) -> None:
     """Where the job goes and where each pickup's goods go, read from the contract titles
-    ("Bulk to C-N", "Bulk to R3W"). Contracts you set by hand are left alone."""
+    ("Bulk to C-N", "Bulk to R3W"). Contracts you set by hand are left alone. With `split`
+    (a sync, the job opening: never halfway through moving contracts in), freighter work
+    is split from jump work."""
     from app.services import bulk
     db.flush()
     db.refresh(job)
     bulk.choose_destination(db, job)
     bulk.read_drops(db, job)
+    if split:
+        split_local(db, job)              # freighter work and jump work are two jobs
+
+
+def split_local(db: Session, job: BulkJob) -> BulkJob | None:
+    """A job that mixes freighter work (a pickup in its own drop-off's system) with jump work
+    is two jobs: they're flown differently and priced differently. Contracts grouped by time
+    can't know that (their drop-offs are read later, from the titles), so the in-system ones
+    move to a job of their own, with their pickup ticks; the jump part keeps the job and its
+    code. Returns the new job, if one was made."""
+    if not job.dest_system_id or job.status not in OPEN:
+        return None
+    local, jump = [], []
+    for c in job.live:
+        here = c.start_location.system_id if c.start_location else None
+        (local if here and here == (c.drop_system_id or job.dest_system_id) else jump).append(c)
+    if not local or not jump:
+        return None
+    new = _new_job(db, min(local, key=lambda c: c.date_issued))
+    new.dest_system_id = job.dest_system_id
+    sites = {c.start_location_id for c in local}
+    for c in local:
+        c.job_id = new.id
+    for p in list(job.pickups_done):
+        if p.location_id in sites:                    # the ticks go with their pickups
+            db.add(BulkPickup(job_id=new.id, location_id=p.location_id, cleared_at=p.cleared_at))
+            job.pickups_done.remove(p)
+    db.flush()
+    for j in (job, new):
+        db.refresh(j)
+        _span(j)
+    from app.services.bulk import update_status
+    update_status(job)
+    update_status(new)
+    db.flush()
+    return new
 
 
 def merge_jobs(db: Session, src: BulkJob, dest: BulkJob) -> None:
@@ -210,11 +248,14 @@ def regroup(db: Session, corp_id: int | None, allowed: set[str]) -> int:
         if old:
             (job.code, job.dest_system_id, job.dest_override, job.price_type,
              job.agreed_reward_isk, job.notes) = old
-    from app.services.bulk import update_status
+    from app.services.bulk import read_drops, update_status
+    split = 0
     for job, _new in rebuilt:
         update_status(job)
+        read_drops(db, job)
+        split += split_local(db, job) is not None     # freighter work and jump work: two jobs
     db.flush()
-    return len(rebuilt)
+    return len(rebuilt) + split
 
 
 def inbox(db: Session, corp_id: int | None, allowed: set[str]) -> list[Contract]:

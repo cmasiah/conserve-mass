@@ -534,6 +534,7 @@ async def after_sync(corp_id: int, token: str) -> None:
                 job.priced_at = utcnow()
             choose_destination(db, job)
             read_drops(db, job)
+            hauls.split_local(db, job)               # freighter work and jump work: two jobs
         for job in db.scalars(select(BulkJob).where(BulkJob.status.in_(OPEN_JOB))):
             update_status(job)
         for job, is_new in touched:

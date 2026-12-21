@@ -141,7 +141,7 @@ def job_page(request: Request, job_id: int, db: Session = Depends(get_db)):
         raise HTTPException(404)
     others = db.scalars(select(BulkJob).where(BulkJob.status.in_(hauls.OPEN), BulkJob.id != job.id)
                         .order_by(BulkJob.last_issued_at.desc())).all()
-    hauls.read_titles(db, job)            # jobs taken in before drop-offs were read from titles
+    hauls.read_titles(db, job, split=True)   # jobs taken in before drop-offs were read from titles
     db.commit()
     ledger = hauls.ledger(db, job)
     from app.models import BulkCost
