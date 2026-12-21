@@ -754,3 +754,40 @@ def test_a_very_long_run_of_jumps_never_runs_out_of_stack():
     for n in (600, pl.MAX_HOLD_JUMPS, 5000):
         out = pl.fatigue_holds([5.66] * n)
         assert len(out["holds"]) == n and out["finish"] > 0
+
+
+def test_a_bulk_move_inside_one_system_is_freighter_work_not_a_jump_run(site):
+    """Reprocessed in AC2E-3, hauled to another station there: structure to structure is
+    freighter work at the single-system rate, with freighter runs and no jump plan, on the
+    simulator, a saved simulation's card and any run it's ticked into."""
+    c, db = site
+    from app.services.hauling_v2 import board, pricing
+    s = pricing.load_settings(db)
+    sim = board.simulate(db, kind="bulk", to="C-N4OD", pickups=[("C-N4OD", 18_923_187.0)])
+    assert sim["error"] is None and sim["quote"].rule == pricing.RULE_LOCAL
+    assert sim["quote"].price == 18_923_187.0 * s.local_rate and sim["quote"].fuel == 0
+    assert not sim["run"]["steps"] and sim["local"] and sim["freighters"] is not None
+    assert sim["sim"]["local"]
+    # a freighter job may run past the jump freighter ceiling, not past a typo
+    assert board.simulate(db, kind="bulk", to="C-N4OD", pickups=[("C-N4OD", 25_000_000.0)])["error"] is None
+    assert "more than a quote covers" in board.simulate(db, kind="bulk", to="C-N4OD",
+                                                         pickups=[("C-N4OD", 17_222_135_864.0)])["error"]
+    # saved: an IN-SYSTEM card with freighter runs, never part of a jump run
+    row = board.save_simulation(db, sim["sim"], pin=True)
+    db.commit()
+    card = board._sim_card(row, board._sim_of(row))
+    assert "IN-SYSTEM" in card["pills"] and not card["selectable"] and "freighter" in card["sub"]
+    assert board.card(db, f"sim:{row.id}")["freighters"] is not None
+    assert not board.plan_selection(db, [], [], [row.id])["steps"]
+    # with a pickup elsewhere too: the jump run for that one, the in-system m³ at the local rate on top
+    mixed = board.simulate(db, kind="bulk", to="C-N4OD", pickups=[("A", 300_000.0), ("C-N4OD", 1_000_000.0)])
+    alone = board.simulate(db, kind="bulk", to="C-N4OD", pickups=[("A", 300_000.0)])
+    assert mixed["error"] is None and mixed["run"]["steps"]
+    assert mixed["quote"].price == alone["quote"].price + 1_000_000.0 * s.local_rate
+
+
+def test_the_customer_site_quotes_an_in_system_bulk_move_by_freighter(site, monkeypatch):
+    c, db = site
+    _sign_in(c, monkeypatch)
+    page = c.get("/", params={"kind": "bulk", "to": "C-N4OD", "ps": ["C-N4OD"], "pv": ["2m"]}).text
+    assert "more than a quote covers" not in page and "Server Error" not in page

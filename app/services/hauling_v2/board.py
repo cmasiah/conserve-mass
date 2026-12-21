@@ -136,10 +136,20 @@ def pinned(db: Session) -> list[tuple[HaulPriceSnapshot, dict]]:
     return [(r, sim) for r, sim in ((r, _sim_of(r)) for r in rows) if sim]
 
 
+def _sim_local(sim: dict) -> bool:
+    """A saved bulk simulation with every pickup in its destination's system (freighters)."""
+    if sim.get("kind") != "bulk":
+        return False
+    names = [n for n, _v in sim.get("pickups") or []]
+    return bool(sim.get("local")) or (bool(names) and all(n == sim.get("to") for n in names))
+
+
 def _sim_card(row: HaulPriceSnapshot, sim: dict) -> dict:
+    local = _sim_local(sim)
     return {"key": f"sim:{row.id}", "kind": sim.get("kind", "courier"), "title": sim.get("name") or "Simulation",
-            "sub": row.label[:48], "m3": float(sim.get("m3") or 0.0), "isk": row.price,
-            "pills": [PILL_EXPECTED], "selectable": True, "id": row.id,
+            "sub": f"in {sim.get('to')} · freighter" if local else row.label[:48],
+            "m3": float(sim.get("m3") or 0.0), "isk": row.price,
+            "pills": [PILL_EXPECTED] + (["IN-SYSTEM"] if local else []), "selectable": not local, "id": row.id,
             "tip": [["Quoted", _isk(row.price), ""], ["Fuel", _isk(row.fuel), ""], ["Profit", _isk(row.price - row.fuel), ""],
                     ["Volume", f"{float(sim.get('m3') or 0):,.0f} m³", ""], ["Saved", _when(row.created_at), ""]]}
 
@@ -555,6 +565,8 @@ def plan_selection(db: Session, job_ids: list[int], courier_ids: list[int], sim_
             if sim.get("kind") == "bulk":
                 hub_id = planner.system_id(sim["to"])
                 for name, m3 in sim.get("pickups") or []:
+                    if planner.system_id(name) == hub_id:     # in the hub's own system: freighters, not this run
+                        continue
                     by_hub.setdefault(hub_id, {}).setdefault(planner.system_id(name), {})[f"sim:{row.id}"] = float(m3)
             else:
                 couriers.append(Courier(f"sim:{row.id}", planner.system_id(sim["frm"]),
@@ -771,11 +783,14 @@ def card(db: Session, key: str, s: pricing.Settings | None = None) -> dict | Non
         m3 = float(sim.get("m3") or 0.0)
         st.update(paid=None, vs_quote=None, flags=[], refusal=None, floor=None, loads=1, load_class=None,
                   m3=m3, you_m3=_per_m3(row.price, m3), competitor_m3=_per_m3(row.competitor, m3), paid_m3=None)
+        local = _sim_local(sim)
+        from app.services.hauling_v2 import freighters
         return {"key": key, "kind": sim.get("kind", "courier"), "title": sim.get("name") or "Simulation",
-                "code": None, "who": None, "sub": row.label, "m3": float(sim.get("m3") or 0.0),
-                "cargo": {"rows": [], "more": 0, "count": 0, "repackage": 0}, "strip": st, "error": None,
-                "booked": 0.0, "old": None, "pills": [PILL_EXPECTED], "pickups": sim.get("pickups") or [],
-                "check": None, "sim_id": row.id}
+                "code": None, "who": None, "sub": f"in {sim.get('to')} · structure to structure" if local else row.label,
+                "m3": m3, "cargo": {"rows": [], "more": 0, "count": 0, "repackage": 0}, "strip": st, "error": None,
+                "booked": 0.0, "old": None, "pills": [PILL_EXPECTED] + (["IN-SYSTEM"] if local else []),
+                "pickups": sim.get("pickups") or [], "check": None, "sim_id": row.id,
+                "freighters": freighters.plans(db, m3) if local else None}
     return None
 
 
@@ -927,6 +942,15 @@ def janice_facts(db: Session, link: str, may_janice=None) -> dict:
 
 
 MAX_QUOTE_M3 = 20_000_000    # about 59 full jump freighter loads: bigger jobs are turned away
+MAX_LOCAL_M3 = 100_000_000   # in one system, by freighter (~1M m³ a load): only a typo is bigger
+
+
+def _all_in(db: Session, names: list[str], to: str) -> bool:
+    """Every pickup is in the destination's own system: freighter work, no jumps."""
+    hub = jump.find_system(db, to or "")
+    if hub is None or not names:
+        return False
+    return all((ms := jump.find_system(db, n or "")) is not None and ms.system_id == hub.system_id for n in names)
 
 
 def simulate(db: Session, *, kind: str, frm: str = "", to: str = "", m3: float = 0.0,
@@ -941,8 +965,10 @@ def simulate(db: Session, *, kind: str, frm: str = "", to: str = "", m3: float =
     out = {"kind": kind, "quote": None, "strip": None, "run": run, "error": None, "label": "", "sim": None}
     try:
         asked = sum(v for _n, v in pickups or ()) if kind == "bulk" else m3
-        if asked > MAX_QUOTE_M3:                      # an ISK value in the m³ box, most likely
-            raise PlanError(f"{asked:,.0f} m³ is more than a quote covers (up to {MAX_QUOTE_M3:,} m³) · check the m³")
+        local = kind == "bulk" and bool(pickups) and _all_in(db, [n for n, _v in pickups], to)
+        cap = MAX_LOCAL_M3 if local else MAX_QUOTE_M3   # freighters, no jumps: a far higher ceiling
+        if asked > cap:                                  # an ISK value in the m³ box, most likely
+            raise PlanError(f"{asked:,.0f} m³ is more than a quote covers (up to {cap:,} m³) · check the m³")
         if kind == "bulk":
             if not pickups or not to:
                 raise PlanError("Pickups and a hub expected")
@@ -953,6 +979,10 @@ def simulate(db: Session, *, kind: str, frm: str = "", to: str = "", m3: float =
             out["label"] = f"{' + '.join(dict.fromkeys(names))} → {hub.name} · {total:,.0f} m³"
             out["sim"] = {"kind": "bulk", "to": hub.name, "pickups": [[n, v] for n, v in zip(names, (v for _n, v in pickups))],
                           "m3": total, "discount": discount}
+            if local:                                    # structure to structure in one system: freighters
+                from app.services.hauling_v2 import freighters
+                out["local"], out["freighters"] = True, freighters.plans(db, total)
+                out["sim"]["local"] = True
         else:
             if not frm or not to or m3 <= 0:
                 raise PlanError("From, to and m³ expected")
