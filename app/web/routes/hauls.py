@@ -157,7 +157,7 @@ def job_page(request: Request, job_id: int, db: Session = Depends(get_db)):
     return render(request, "hauling_v2_job.html", job=job, card=card, pct=_pct, page="board", hulls=hulls,
                   trips=db.scalars(select(BulkCost).where(BulkCost.job_id == job.id).order_by(BulkCost.at.desc())).all(),
                   sync_feeds=sync_info.feeds(db, "contracts"), drop_ids=hauls.drop_systems(job), legs=_legs, acct=_acct(_legs), s=hauls.summary(db, job),
-                  pickups=hauls.pickups(db, job), ledger=ledger, others=others,
+                  pickups=hauls.pickups(db, job), ledger=ledger, others=others, partner=hauls.partner(db, job),
                   hubs=_dest_choices(db, job), now=utcnow(), STAGES=hauls.STAGES,
                   suggestions=hauls.suggestions(db, job), multi=hauls.multi_code(db, job),
                   extras=[ln for ln in ledger if ln["extra"]],

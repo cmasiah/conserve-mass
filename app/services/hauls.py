@@ -163,7 +163,7 @@ def read_titles(db: Session, job: BulkJob, *, split: bool = False) -> None:
     bulk.choose_destination(db, job)
     bulk.read_drops(db, job)
     if split:
-        split_local(db, job)              # freighter work and jump work are two jobs
+        split_job(db, job)                # freighter work out; a two-way job into its two directions
 
 
 def split_local(db: Session, job: BulkJob) -> BulkJob | None:
@@ -180,13 +180,18 @@ def split_local(db: Session, job: BulkJob) -> BulkJob | None:
         (local if here and here == (c.drop_system_id or job.dest_system_id) else jump).append(c)
     if not local or not jump:
         return None
-    new = _new_job(db, min(local, key=lambda c: c.date_issued))
-    new.dest_system_id = job.dest_system_id
-    sites = {c.start_location_id for c in local}
-    for c in local:
+    return _move_out(db, job, local, job.dest_system_id, fixed=False)
+
+
+def _move_out(db: Session, job: BulkJob, cs: list[Contract], dest_system_id: int, *, fixed: bool) -> BulkJob:
+    """These contracts of `job` into a new job (with their pickup ticks), going to `dest_system_id`."""
+    new = _new_job(db, min(cs, key=lambda c: c.date_issued))
+    new.dest_system_id, new.dest_override = dest_system_id, fixed
+    sites = {c.start_location_id for c in cs}
+    for c in cs:
         c.job_id = new.id
     for p in list(job.pickups_done):
-        if p.location_id in sites:                    # the ticks go with their pickups
+        if p.location_id in sites and not any(c.start_location_id == p.location_id for c in job.live if c not in cs):
             db.add(BulkPickup(job_id=new.id, location_id=p.location_id, cleared_at=p.cleared_at))
             job.pickups_done.remove(p)
     db.flush()
@@ -198,6 +203,49 @@ def split_local(db: Session, job: BulkJob) -> BulkJob | None:
     update_status(new)
     db.flush()
     return new
+
+
+def split_two_way(db: Session, job: BulkJob) -> BulkJob | None:
+    """Goods running both ways between two systems (C-N4OD → AC2E-3 and AC2E-3 → C-N4OD) are
+    two jobs, one per direction: each has its own return contract where it lands, and ticked
+    together on the Board they get the pair quote (a discount on the smaller direction, one
+    link for the customer). The bigger direction keeps the job and its code. Returns the new
+    job, if one was made."""
+    if not job.dest_system_id or job.status not in OPEN:
+        return None
+    by_drop: dict[int, list[Contract]] = {}
+    for c in job.live:
+        by_drop.setdefault(c.drop_system_id or job.dest_system_id, []).append(c)
+    if len(by_drop) != 2:
+        return None
+    (a, to_a), (b, to_b) = by_drop.items()
+    picks = lambda cs: {c.start_location.system_id if c.start_location else None for c in cs}   # noqa: E731
+    if picks(to_a) != {b} or picks(to_b) != {a}:
+        return None
+    m3 = lambda cs: sum(c.volume_m3 or 0.0 for c in cs)                                       # noqa: E731
+    (big, big_cs), (small, small_cs) = sorted(((a, to_a), (b, to_b)), key=lambda kv: -m3(kv[1]))
+    job.dest_system_id, job.dest_override = big, True
+    return _move_out(db, job, small_cs, small, fixed=True)
+
+
+def split_job(db: Session, job: BulkJob) -> int:
+    """Freighter work out of a jump job, then a two-way job into its two directions."""
+    return (split_local(db, job) is not None) + (split_two_way(db, job) is not None)
+
+
+def partner(db: Session, job: BulkJob) -> BulkJob | None:
+    """The open job from the same requester running the other way (picked up where this one
+    lands, landing where this one is picked up): the two to plan, and quote, as a pair."""
+    if not job.dest_system_id or job.status not in OPEN:
+        return None
+    mine = {c.start_location.system_id for c in job.live if c.start_location}
+    key = job_key(job)
+    for other in db.scalars(select(BulkJob).where(BulkJob.status.in_(OPEN), BulkJob.id != job.id,
+                                                  BulkJob.dest_system_id.in_(mine))):
+        theirs = {c.start_location.system_id for c in other.live if c.start_location}
+        if theirs == {job.dest_system_id} and job_key(other) == key:
+            return other
+    return None
 
 
 def merge_jobs(db: Session, src: BulkJob, dest: BulkJob) -> None:
@@ -253,7 +301,7 @@ def regroup(db: Session, corp_id: int | None, allowed: set[str]) -> int:
     for job, _new in rebuilt:
         update_status(job)
         read_drops(db, job)
-        split += split_local(db, job) is not None     # freighter work and jump work: two jobs
+        split += split_job(db, job)                   # freighter work out; two ways into two jobs
     db.flush()
     return len(rebuilt) + split
 

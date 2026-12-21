@@ -20,6 +20,7 @@
     <span class="hv-code"><span class="k-l">Return contract title</span><b class="num" data-clip="{{ job.code }}">{{ job.code }}</b></span>
     <span class="hv-head-r">{{ sync_now(sync_feeds, "/system/sync-now", csrf, now, back="/contracts/bulk/" ~ job.id, only=["Corp contracts"]) }}
       {% if open %}<a class="ore-preset small hv-go" href="/hauling-v2?job={{ job.id }}">Plan in Command Center</a>{% endif %}
+      {% if open and partner %}<a class="ore-preset small" href="/hauling-v2?job={{ job.id }}&job={{ partner.id }}" {{ tc('Runs the other way', [['Job', partner.code or partner.id, ''], ['m³', '{:,.0f}'.format(partner.m3 or 0), '']], 'Both together: one shuttle, the pair quote and its discount') }}>Plan both · {{ partner.code }}</a>{% endif %}
       <a class="ore-preset small" href="/contracts?kind=bulk">Contracts</a></span>
   </div>
   {% if s.dest_incursion %}<span class="hv-err">{{ s.dest }} has an active incursion: the job can't be delivered until it's gone.</span>{% endif %}
