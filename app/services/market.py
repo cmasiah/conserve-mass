@@ -179,6 +179,13 @@ async def sync_wallets() -> None:
                 except esi.EsiError as e:
                     log.warning("Corp wallet %s/%s sync failed: %s", corp_id, div, e)
                     db.commit()
+        try:                                       # the reprocessing tax, onto the jobs it was paid for
+            from app.services.hauling_v2 import reprocess
+            if reprocess.claim_taxes(db):
+                db.commit()
+        except Exception as e:  # noqa: BLE001 — never stop the wallet sync
+            log.warning("Reprocessing tax not matched to jobs: %s", e)
+            db.rollback()
 
 
 # ------------------------------------------------------------------ orders

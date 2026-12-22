@@ -208,6 +208,9 @@ class BulkJob(Base):
     # (reprocess_move: after a freighter move in-system to the output station, the Sotiyo).
     reprocess: Mapped[bool] = mapped_column(Boolean, default=False, server_default="0")
     reprocess_move: Mapped[bool] = mapped_column(Boolean, default=True, server_default="1")
+    # The reprocessing tax paid for it: wallet journal line ids, comma separated ("x" = none,
+    # set by hand: nothing is claimed by itself any more).
+    reprocess_taxes: Mapped[str] = mapped_column(Text, default="", server_default="")
     title: Mapped[str | None] = mapped_column(String(128))
     first_issued_at: Mapped[datetime] = mapped_column(UTCDateTime)
     last_issued_at: Mapped[datetime] = mapped_column(UTCDateTime)

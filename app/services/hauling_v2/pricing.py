@@ -68,6 +68,7 @@ class Settings:
     reprocess_ore_yield: float = 0.906           # a rigged null Tatara with a reprocessing implant
     reprocess_item_yield: float = 0.55           # items: 50% base, +10% at Scrapmetal Processing V
     reprocess_station: str = ""                  # where the minerals are moved to first (the Sotiyo)
+    reprocess_tax_rate: float = 0.03             # the refinery's tax, for an estimate until it's paid
     # Small couriers: under this volume the price is fixed, with its own collateral allowance.
     small_max_m3: float = 9_000
     small_price: float = 10_000_000

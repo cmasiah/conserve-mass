@@ -17,10 +17,12 @@ from math import floor
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
-from app.models import BulkJob, ContractItem, Location
+from app.db import utcnow
+from app.models import BulkJob, ContractItem, Location, WalletJournal
 from app.models.manufacturing import SdeType, SdeTypeMaterial
 
 ORE_CATEGORY = 25          # Asteroid: ore, ice, moon ore, compressed or not
+TAX_REF = "reprocessing_tax"   # the wallet journal line EVE writes when you reprocess
 
 
 def find_station(db: Session, text: str) -> Location | None:
@@ -116,3 +118,116 @@ def plan(db: Session, job: BulkJob, s=None) -> dict | None:
     ready = (db.scalar(select(func.count(func.distinct(SdeTypeMaterial.type_id)))) or 0) > 1000   # not just the alchemy rows
     return {"items": items, "expected": exp, "m3": sum(n * vol.get(t, 0.0) for t, n in exp.items()),
             "move": station.name if station is not None else None, "ready": ready}
+
+
+# ------------------------------------------------------------------ the reprocessing tax
+# What reprocessing cost is in the wallet journal, to the ISK: those lines are the job's own,
+# carried back to the customer in its price. A line is claimed by itself when exactly one open
+# reprocessing job was waiting for it (after its contracts were issued, before its first
+# return); otherwise you add it on the job. Until one is there, the price uses an estimate.
+
+def _held(job: BulkJob) -> tuple[list[int], bool]:
+    """(journal line ids, set by hand) of a job."""
+    raw = job.reprocess_taxes or ""
+    manual = raw.startswith("!")
+    return [int(x) for x in raw.lstrip("!").split(",") if x.strip().isdigit()], manual
+
+
+def _keep(job: BulkJob, ids: list[int], manual: bool) -> None:
+    job.reprocess_taxes = ("!" if manual else "") + ",".join(str(i) for i in dict.fromkeys(ids))
+
+
+def window(job: BulkJob):
+    """When its reprocessing was paid: from its contracts being issued to its first return."""
+    from app.services.hauls import RETURN_FAILED
+    back = [r.date_issued for r in job.returns if r.date_issued and (r.status or "") not in RETURN_FAILED]
+    return job.first_issued_at, (min(back) if back else utcnow())
+
+
+def _claimed(db: Session) -> set[int]:
+    got: set[int] = set()
+    for raw in db.scalars(select(BulkJob.reprocess_taxes).where(BulkJob.reprocess_taxes != "")):
+        got |= {int(x) for x in (raw or "").lstrip("!").split(",") if x.strip().isdigit()}
+    return got
+
+
+def _lines(db: Session, ids) -> list[WalletJournal]:
+    if not ids:
+        return []
+    seen, out = set(), []
+    for ln in db.scalars(select(WalletJournal).where(WalletJournal.id.in_(list(ids)), WalletJournal.ref_type == TAX_REF)
+                         .order_by(WalletJournal.date)):
+        if ln.id not in seen:                       # the same line read from two wallets once
+            seen.add(ln.id)
+            out.append(ln)
+    return out
+
+
+def taxes(db: Session, job: BulkJob) -> list[WalletJournal]:
+    """The tax lines this job carries."""
+    return _lines(db, _held(job)[0])
+
+
+def candidates(db: Session, job: BulkJob) -> list[WalletJournal]:
+    """Reprocessing tax nobody has claimed, paid while this job was waiting for it."""
+    start, end = window(job)
+    if start is None:
+        return []
+    taken = _claimed(db)
+    q = select(WalletJournal).where(WalletJournal.ref_type == TAX_REF, WalletJournal.date >= start,
+                                    WalletJournal.date <= end).order_by(WalletJournal.date)
+    seen, out = set(), []
+    for ln in db.scalars(q):
+        if ln.id not in taken and ln.id not in seen:
+            seen.add(ln.id)
+            out.append(ln)
+    return out
+
+
+def claim_taxes(db: Session) -> int:
+    """Put each unclaimed tax line on the one open reprocessing job it can belong to (several
+    could: it waits for you to add it). Jobs you set by hand are left alone. Returns how many."""
+    from app.services.hauls import OPEN
+    jobs = [j for j in db.scalars(select(BulkJob).where(BulkJob.reprocess.is_(True),
+                                                        BulkJob.status.in_(OPEN + ("delivered",))))
+            if not _held(j)[1] and j.first_issued_at is not None]
+    if not jobs:
+        return 0
+    spans = {j.id: window(j) for j in jobs}
+    taken, n = _claimed(db), 0
+    first = min(a for a, _b in spans.values())
+    for ln in db.scalars(select(WalletJournal).where(WalletJournal.ref_type == TAX_REF, WalletJournal.date >= first)
+                         .order_by(WalletJournal.date)):
+        if ln.id in taken:
+            continue
+        fits = [j for j in jobs if spans[j.id][0] <= ln.date <= spans[j.id][1]]
+        if len(fits) == 1:
+            ids, manual = _held(fits[0])
+            _keep(fits[0], ids + [ln.id], manual)
+            taken.add(ln.id)
+            n += 1
+    if n:
+        db.flush()
+    return n
+
+
+def set_tax(db: Session, job: BulkJob, line_id: int, on: bool) -> None:
+    """Add or take off a tax line by hand; from then on the job is yours to keep right."""
+    ids, _manual = _held(job)
+    ids = ids + [line_id] if on else [i for i in ids if i != line_id]
+    _keep(job, ids, True)
+    db.flush()
+
+
+def tax_total(db: Session, job: BulkJob) -> float:
+    """ISK paid in reprocessing tax for this job (journal amounts are negative)."""
+    return round(sum(-(ln.amount or 0.0) for ln in taxes(db, job)), 2)
+
+
+def tax_estimate(db: Session, expected_out: dict[int, int], s) -> float:
+    """Before it's paid: the Setup tax rate on what comes out, at Jita sell."""
+    from app.services import prices
+    if not expected_out or not s.reprocess_tax_rate:
+        return 0.0
+    px = prices.jita_sell(db, set(expected_out))
+    return round(s.reprocess_tax_rate * sum(n * px.get(t, 0.0) for t, n in expected_out.items()), 2)

@@ -53,10 +53,13 @@
         <div><dt>Fuel booked</dt><dd class="num">{{ card.booked | isk if card.booked else '—' }}</dd></div>
         <div><dt>Profit</dt><dd class="num {{ 'pos' if q.profit >= 0 else 'neg' }}">{{ q.profit | isk }}</dd></div>
       </dl>
-      {% if q.reprocess_m3 %}
-      {#- a reprocessing job: what its loot became, moved in-system to the output station -#}
-      <dl class="hv-strip3"><div><dt>Reprocessed · moved</dt><dd class="num">{{ q.reprocess_m3 | m3 }}</dd></div>
-        <div><dt>In-system move</dt><dd class="num">{{ q.reprocess_isk | isk }}</dd></div></dl>
+      {% if q.reprocess_m3 or q.reprocess_tax %}
+      {#- a reprocessing job: its tax back to the ISK, and what its loot became moved in-system -#}
+      <dl class="hv-strip3">
+        {% if q.reprocess_tax %}<div><dt>Reprocessing tax · {{ 'paid' if q.reprocess_tax_paid else 'estimate' }}</dt><dd class="num {{ '' if q.reprocess_tax_paid else 'warn' }}">{{ '{:,.2f}'.format(q.reprocess_tax) }}</dd></div>{% endif %}
+        {% if q.reprocess_m3 %}<div><dt>Reprocessed · moved</dt><dd class="num">{{ q.reprocess_m3 | m3 }}</dd></div>
+        <div><dt>In-system move</dt><dd class="num">{{ q.reprocess_isk | isk }}</dd></div>{% endif %}
+      </dl>
       {% endif %}
       {% if (card.apart and card.together) or card.local_m3 %}
       {#- Two drop-offs in one job: each as a job of its own against flown together; and the in-system part -#}
@@ -137,6 +140,21 @@
       {% if not rp.ready %}<i class="hv-pill hv-pill-cap" {{ tc('Reprocessing data', [['Loads', 'with the next static data import', 'restart, or Admin › System']]) }}>DATA LOADING</i>{% endif %}
       {% endif %}
     </div>
+    {% if rp.on %}
+    {#- the reprocessing tax, from the wallet journal: on the job's price to the ISK -#}
+    <table class="ore-t" data-nosort>
+      <thead><tr><th>Reprocessing tax</th><th>Wallet</th><th class="num">ISK</th><th></th></tr></thead>
+      <tbody>{% for ln in rp.taxes %}
+        <tr><td>{{ ln.date.strftime('%Y-%m-%d %H:%M') }}</td><td>{{ ln.who }}</td><td class="num">{{ '{:,.2f}'.format(ln.isk) }}</td>
+          <td><form method="post" action="/hauls/{{ job.id }}/reprocess/tax"><input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="line" value="{{ ln.id }}"><input type="hidden" name="on" value="0"><button type="submit" class="hv-pill hv-pill-btn">REMOVE</button></form></td></tr>{% endfor %}
+        {% for ln in rp.maybe %}
+        <tr class="dim"><td>{{ ln.date.strftime('%Y-%m-%d %H:%M') }}</td><td>{{ ln.who }}</td><td class="num">{{ '{:,.2f}'.format(ln.isk) }}</td>
+          <td><form method="post" action="/hauls/{{ job.id }}/reprocess/tax"><input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="line" value="{{ ln.id }}"><input type="hidden" name="on" value="1"><button type="submit" class="hv-pill hv-pill-btn">ADD</button></form></td></tr>{% endfor %}
+        {% if not rp.taxes and not rp.maybe %}<tr><td colspan="4" class="dim">None paid yet · estimate {{ rp.tax_estimate | isk }}</td></tr>{% endif %}
+        {% if rp.taxes %}<tr><td colspan="2"><b>On the price</b></td><td class="num"><b>{{ '{:,.2f}'.format(rp.tax_total) }}</b></td><td></td></tr>{% endif %}
+      </tbody>
+    </table>
+    {% endif %}
     {% if rp.on and rp.rows %}
     <table class="ore-t sortable" data-sort-key="hv2.job.reprocess">
       <thead><tr><th data-sort="text">Gives back</th><th class="num" data-sort="num">Expected</th><th class="num" data-sort="num">Contracted back</th>

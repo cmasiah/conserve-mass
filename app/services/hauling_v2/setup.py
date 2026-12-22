@@ -53,6 +53,7 @@ PRICING_GROUPS = (
     ("Reprocessing jobs", (
         ("reprocess_ore_yield", "Ore yield %", "pct", "What a reprocessing job's ore comes back as: your refinery, rigs and implant."),
         ("reprocess_item_yield", "Item yield %", "pct", "Everything else (loot, modules, ships): 55% at Scrapmetal Processing V."),
+        ("reprocess_tax_rate", "Reprocessing tax %", "pct", "Only an estimate until it's paid: the job then carries the exact tax from your wallet journal."),
         ("reprocess_station", "Output station", "station", "Where the minerals are moved before they go back (the Sotiyo): its name, or part of it. Saved as the full name it matched. Empty: they go back where they were reprocessed."),
     )),
 )

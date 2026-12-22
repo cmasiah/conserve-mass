@@ -660,7 +660,9 @@ def _strip(quote: pricing.Quote, paid: float | None = None) -> dict:
             "fuel_m3": _per_m3(quote.fuel, quote.m3), "why": pricing.explain(quote),
             "min_profit": (quote.terms or {}).get("min_profit", 0.0),
             "reprocess_m3": (quote.terms or {}).get("reprocess_m3", 0.0),
-            "reprocess_isk": (quote.terms or {}).get("reprocess_isk", 0.0)}
+            "reprocess_isk": (quote.terms or {}).get("reprocess_isk", 0.0),
+            "reprocess_tax": (quote.terms or {}).get("reprocess_tax", 0.0),
+            "reprocess_tax_paid": (quote.terms or {}).get("reprocess_tax_paid", False)}
 
 
 def _per_m3(isk: float | None, m3: float) -> float | None:

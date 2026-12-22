@@ -785,3 +785,57 @@ def test_the_drawer_counts_a_simulation_for_a_customer_and_the_hub_can_undo_it(c
     client.post("/hauling-v2/sim/uncount", data={"csrf": "t", "sim_id": row.id})
     db.expire_all()
     assert board.counted_of(db.get(type(row), row.id)) is None
+
+
+def test_a_reprocessing_job_carries_its_exact_reprocessing_tax(center, client):  # noqa: F811
+    """What reprocessing cost is in the wallet journal, to the ISK: it lands on the job's price
+    so the return contract recovers it. Claimed by itself when one job fits; when two could,
+    you add it on the job; until it's paid, an estimate stands in."""
+    from datetime import timedelta
+    db, _job = center
+    from app.db import utcnow
+    from app.models import ContractItem, WalletJournal
+    from app.models.manufacturing import SdeType, SdeTypeMaterial
+    from app.services import hauls
+    from app.services.hauling_v2 import reprocess
+    db.add_all([SdeType(type_id=1230, name="Veldspar", group_id=462, category_id=25, portion_size=100, volume=0.1),
+                SdeType(type_id=34, name="Tritanium", group_id=18, category_id=4, portion_size=1, volume=0.01),
+                SdeTypeMaterial(type_id=1230, material_type_id=34, quantity=400)])
+    k = _contract(db, 60, issuer=9006, name="Bulk Bob", corp=5006, kind="item_exchange", frm=104, volume=500_000,
+                  status="finished")
+    db.add(ContractItem(record_id=960, contract_id=60, type_id=1230, quantity=1000, is_included=True))
+    job = hauls.take_in(db, k, None)
+    job.dest_system_id, job.dest_override, job.reprocess = 1, True, True
+    db.commit()
+    base = quoting.reprice_job(db, job)["quote"]
+    assert not base.terms.get("reprocess_tax_paid")                         # an estimate (or nothing) so far
+    est = base.terms.get("reprocess_tax", 0.0)
+    paid = 1_629_829_895.0
+    db.add(WalletJournal(id=7001, owner_type="character", owner_id=9001, division=0, date=utcnow(),
+                         ref_type="reprocessing_tax", amount=-paid))
+    db.add(WalletJournal(id=7002, owner_type="character", owner_id=9001, division=0,
+                         date=job.first_issued_at - timedelta(days=2), ref_type="reprocessing_tax", amount=-5.0))
+    db.commit()
+    assert reprocess.claim_taxes(db) == 1                                   # the one inside its window
+    db.commit()
+    assert reprocess.tax_total(db, job) == paid
+    q = quoting.reprice_job(db, job)["quote"]
+    assert q.terms["reprocess_tax_paid"] and q.price == pytest.approx(base.price - est + paid)
+    page = client.get(f"/contracts/bulk/{job.id}").text
+    assert "1,629,829,895.00" in page and "Reprocessing tax · paid" in page
+    # two open reprocessing jobs both waiting: a new line waits for you to add it
+    k2 = _contract(db, 61, issuer=9006, name="Bulk Bob", corp=5006, kind="item_exchange", frm=104, volume=100_000,
+                   status="finished")
+    db.add(ContractItem(record_id=961, contract_id=61, type_id=1230, quantity=100, is_included=True))
+    other = hauls.take_in(db, k2, None)
+    other.dest_system_id, other.dest_override, other.reprocess = 1, True, True
+    db.add(WalletJournal(id=7003, owner_type="character", owner_id=9001, division=0,
+                         date=other.first_issued_at, ref_type="reprocessing_tax", amount=-1000.0))
+    db.commit()
+    assert reprocess.claim_taxes(db) == 0
+    assert [ln.id for ln in reprocess.candidates(db, other)] == [7003]
+    r = client.post(f"/hauls/{other.id}/reprocess/tax", data={"csrf": "t", "line": 7003, "on": 1}, follow_redirects=False)
+    assert r.status_code == 303
+    db.expire_all()
+    assert reprocess.tax_total(db, db.get(type(other), other.id)) == 1000.0
+    assert reprocess.candidates(db, db.get(type(job), job.id)) == []        # claimed: no longer offered elsewhere
