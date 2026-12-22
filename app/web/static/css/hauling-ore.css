@@ -549,3 +549,7 @@
 .ore-hud .hv-sec-hi { color: #10b981; } .ore-hud .hv-sec-lo { color: var(--amber); } .ore-hud .hv-sec-null { color: #ef4444; }
 .ore-hud .hv-sys-sub { margin-top: .8rem !important; }
 .ore-hud .hv-sys [data-sys-rm]:disabled { opacity: .5; cursor: default; }
+
+/* A saved simulation counted for a customer: customer, paid, button on one line */
+.ore-hud .hv-acts .hv-count { display: flex; flex-wrap: wrap; gap: .35rem; align-items: center; flex-basis: 100%; }
+.ore-hud .hv-acts .hv-count select, .ore-hud .hv-acts .hv-count input { min-width: 0; flex: 1 1 8rem; padding: .3rem .45rem; }

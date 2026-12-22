@@ -202,6 +202,37 @@ def _jobs(db: Session, ids: list[int], payer: tuple[str, int] | None = None, *, 
     return jobs
 
 
+def counted(db: Session, group_ids: set[int]) -> list[dict]:
+    """Hauls done by hand for these customer records (a saved simulation counted for them):
+    finished, at what they paid, in the same shape as _jobs' rows."""
+    import json
+    from datetime import datetime
+    if not group_ids:
+        return []
+    out = []
+    for snap in db.scalars(select(HaulPriceSnapshot).where(HaulPriceSnapshot.source == "quote",
+                                                           HaulPriceSnapshot.data.contains('"counted"'))):
+        try:
+            data = json.loads(snap.data or "{}")
+        except ValueError:
+            continue
+        c, sim = data.get("counted") or {}, data.get("sim") or {}
+        if c.get("gid") not in group_ids:
+            continue
+        kind = sim.get("kind") or snap.kind or "bulk"
+        try:
+            at = datetime.fromisoformat(c.get("at")) if c.get("at") else snap.created_at
+        except ValueError:
+            at = snap.created_at
+        out.append({"at": at, "kind": kind, "what": sim.get("name") or snap.label, "status": "finished" if kind == "courier" else "closed",
+                    "m3": float(sim.get("m3") or 0.0), "paid": float(c.get("paid") or 0.0),
+                    "collateral": float(sim.get("collateral") or 0.0), "fuel": snap.fuel,
+                    "profit": float(c.get("paid") or 0.0) - (snap.fuel or 0.0),
+                    "href": f"/hauling-v2/ledger#sim{snap.id}", "by": None, "manual": True, "sim_id": snap.id,
+                    "gid": c.get("gid")})
+    return out
+
+
 def _credit(db: Session, group) -> dict | None:
     credit = {"saved": 0.0, "refunded": 0.0, "runs": 0}
     if group is not None:

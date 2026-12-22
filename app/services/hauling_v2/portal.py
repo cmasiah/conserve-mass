@@ -320,6 +320,8 @@ def waiting_of(db: Session, who: HaulWebCustomer) -> list[dict]:
 
 def _ref(href: str) -> str:
     """A job's public reference: c<contract id> for a courier, b<job id> for a bulk job."""
+    if "#sim" in href:                                    # a haul done by hand: no order page
+        return "m" + href.split("#sim")[-1]
     tail = href.rstrip("/").split("/")[-1]
     return ("b" if "/bulk/" in href else "c") + tail
 
@@ -335,6 +337,8 @@ def _all_rows(db: Session, who: HaulWebCustomer) -> list[dict]:
     for m in members:
         if m.kind == "corporation":
             rows += records._jobs(db, [], corp_id=m.entity_id)
+    if group is not None:
+        rows += records.counted(db, {group.id})           # hauls done by hand for them
     seen, out = set(), []
     for r in sorted(rows, key=lambda r: r["at"], reverse=True):
         if r["href"] not in seen:

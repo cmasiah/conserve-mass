@@ -374,5 +374,6 @@ html.dc-prev-instant main { transition: none; }
 .ore-hud .hub-dms { white-space: nowrap; }
 .ore-hud .hub-dm { font-style: normal; margin-right: .2rem; filter: grayscale(1); opacity: .28; }
 .ore-hud .hub-dm.on { filter: none; opacity: 1; }
+.ore-hud .hub-inline { display: inline; margin-left: .25rem; }
 .ore-hud .hub-dmt td, .ore-hud .hub-dmt th { padding: .3rem .45rem; font-size: .84rem; vertical-align: middle; }
 .ore-hud .dc-fields-in { font-family: "JetBrains Mono", ui-monospace, monospace; font-size: .85rem; }

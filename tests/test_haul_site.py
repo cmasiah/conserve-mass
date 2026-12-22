@@ -830,3 +830,35 @@ def test_goods_still_at_a_pickup_or_in_your_own_hangars_never_count_as_hauled(si
                  location_id=104, site_id=104, division="CorpSAG3"))               # moved to the Hauling division at 104
     db.commit()
     assert hauls.legs(db, job)[0]["rows"][0]["at_dest"] == 12
+
+
+def test_a_saved_simulation_done_by_hand_counts_for_a_customer(site, monkeypatch):
+    """A haul done outside a contract (a simulation turned into a job): counted for a customer
+    record at what they paid, it's a finished haul in their hub figures, their history and on
+    their own page, and leaves the Board. Undo puts it back."""
+    c, db = site
+    from app.models import HaulGroupMember
+    from app.services.hauling_v2 import board, customers, hub
+    sim = board.simulate(db, kind="bulk", to="C-N4OD", pickups=[("A", 600_000.0)])
+    row = board.save_simulation(db, sim["sim"], pin=True, name="Reprocess run")
+    g = customers.create_group(db, name="Drezi")
+    db.add(HaulGroupMember(group_id=g.id, kind="character", entity_id=9001))
+    db.commit()
+    assert board.card(db, f"sim:{row.id}")["customers"]
+    before = next(x for x in hub.overview(db)["rows"] if x["g"].id == g.id)
+    f0 = hub.detail(db, g)["figures"]
+    assert board.count_for(db, row.id, g.id, 420_000_000)
+    db.commit()
+    db.expire_all()
+    assert row.id not in {x.id for x, _s in board.pinned(db)}                           # off the Board
+    f = hub.detail(db, g)["figures"]
+    assert f["done"] == f0["done"] + 1 and f["paid"] == f0["paid"] + 420_000_000 and f["m3"] == f0["m3"] + 600_000
+    st = next(x for x in hub.overview(db)["rows"] if x["g"].id == g.id)
+    assert st["hauls"] == before["hauls"] + 1 and st["paid"] == before["paid"] + 420_000_000
+    _sign_in(c, monkeypatch)
+    page = c.get("/").text
+    assert "Reprocess run" in page and 'data-order="m' not in page and "/order/m" not in page
+    board.count_for(db, row.id, None)
+    db.commit()
+    db.expire_all()
+    assert hub.detail(db, g)["figures"]["done"] == f0["done"] and row.id in {x.id for x, _s in board.pinned(db)}

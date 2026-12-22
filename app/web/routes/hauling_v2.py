@@ -345,6 +345,36 @@ def sim_save(request: Request, csrf: str = Form(""), sim: str = Form(""), pin: i
     return _back("/hauling-v2" if pin else back)
 
 
+@router.post("/sim/count")
+def sim_count(request: Request, csrf: str = Form(""), sim_id: int = Form(...), gid: int = Form(...),
+              paid: str = Form(""), db: Session = Depends(get_db)):
+    """A saved simulation done by hand for a customer: their finished haul, at what they paid
+    (the simulation's price when left empty). Leaves the Board."""
+    from app.models import HaulCustomerGroup, HaulPriceSnapshot
+    from app.web.routes.bulk import _isk as parse_isk
+    require_csrf(request, csrf)
+    row, group = db.get(HaulPriceSnapshot, sim_id), db.get(HaulCustomerGroup, gid)
+    if row is None or group is None:
+        raise HTTPException(404, "No such simulation or customer")
+    amount = parse_isk(paid) if paid.strip() else row.price
+    if amount is None:
+        raise HTTPException(400, "Paid: a number like 350m")
+    if board.count_for(db, sim_id, group.id, amount):
+        db.commit()
+        flash(request, f"Counted for {group.display_name}: {amount:,.0f} ISK")
+    return _back("/hauling-v2")
+
+
+@router.post("/sim/uncount")
+def sim_uncount(request: Request, csrf: str = Form(""), sim_id: int = Form(...), db: Session = Depends(get_db)):
+    """Undo: the simulation counts for nobody and is back on the Board."""
+    require_csrf(request, csrf)
+    if board.count_for(db, sim_id, None):
+        db.commit()
+        flash(request, "No longer counted for a customer; back on the Board")
+    return _back("/hauling-v2")
+
+
 @router.post("/sim/unpin")
 def sim_unpin(request: Request, csrf: str = Form(""), sim_id: int = Form(...), db: Session = Depends(get_db)):
     require_csrf(request, csrf)
