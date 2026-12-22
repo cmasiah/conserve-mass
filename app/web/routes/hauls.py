@@ -250,7 +250,8 @@ def _reprocess_view(db: Session, job) -> dict | None:
         ln = lines.get(tid, {})
         back = ln.get("at_drop", 0) + ln.get("elsewhere", 0) + ln.get("unplaced", 0)
         rows.append({"type_id": tid, "name": names.get(tid, f"Type {tid}"), "want": want, "back": back,
-                     "owed": max(0, want - back), "m3": want * vol.get(tid, 0.0)})
+                     "owed": ln.get("short", max(0, want - back)) if ln else max(0, want - back),
+                     "rounding": ln.get("rounding", 0), "m3": want * vol.get(tid, 0.0)})
     if reprocess.claim_taxes(db):                    # anything paid since the last wallet sync
         db.commit()
     names = _wallet_names(db)
