@@ -23,13 +23,26 @@ from app.models.manufacturing import SdeType, SdeTypeMaterial
 ORE_CATEGORY = 25          # Asteroid: ore, ice, moon ore, compressed or not
 
 
-def output_station(db: Session, s) -> Location | None:
-    """The output station named in Setup (part of its name), or None."""
-    name = (s.reprocess_station or "").strip()
-    if not name:
+def find_station(db: Session, text: str) -> Location | None:
+    """A station or structure by its name or part of it, ignoring case. An exact name wins;
+    a name in brackets after it (the owner, as EVE sometimes shows it) is ignored."""
+    text = (text or "").strip()
+    if not text:
         return None
-    return db.scalar(select(Location).where(func.lower(Location.name).contains(name.lower()))
-                     .order_by(Location.name).limit(1))
+    exact = db.scalar(select(Location).where(func.lower(Location.name) == text.lower()).limit(1))
+    if exact is not None:
+        return exact
+    for t in (text, text.split(" (")[0].strip()):
+        loc = db.scalar(select(Location).where(func.lower(Location.name).contains(t.lower()))
+                        .order_by(func.length(Location.name), Location.name).limit(1))
+        if loc is not None:
+            return loc
+    return None
+
+
+def output_station(db: Session, s) -> Location | None:
+    """The output station named in Setup, or None."""
+    return find_station(db, s.reprocess_station or "")
 
 
 def job_items(db: Session, job: BulkJob) -> dict[int, int]:

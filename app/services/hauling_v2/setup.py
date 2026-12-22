@@ -53,7 +53,7 @@ PRICING_GROUPS = (
     ("Reprocessing jobs", (
         ("reprocess_ore_yield", "Ore yield %", "pct", "What a reprocessing job's ore comes back as: your refinery, rigs and implant."),
         ("reprocess_item_yield", "Item yield %", "pct", "Everything else (loot, modules, ships): 55% at Scrapmetal Processing V."),
-        ("reprocess_station", "Output station", "text", "Where the minerals are moved before they go back (the Sotiyo): part of its name. Empty: they go back where they were reprocessed."),
+        ("reprocess_station", "Output station", "station", "Where the minerals are moved before they go back (the Sotiyo): its name, or part of it. Saved as the full name it matched. Empty: they go back where they were reprocessed."),
     )),
 )
 PRICING_MORE_GROUPS = (
@@ -111,6 +111,19 @@ def apply_pricing(db: Session, s: pricing.Settings, form) -> tuple[pricing.Setti
     changes, bad = {}, []
     for name, label, how in PRICING_MAIN + PRICING_MORE:
         raw = str(form.get(name, "")).strip()
+        if how == "station":                         # a station or structure, by (part of) its name
+            if name not in form:
+                continue
+            if not raw:
+                changes[name] = ""                   # cleared: no output station
+                continue
+            from app.services.hauling_v2 import reprocess
+            loc = reprocess.find_station(db, raw)
+            if loc is None:
+                bad.append(label)
+            else:
+                changes[name] = loc.name
+            continue
         if not raw:
             continue
         if how == "text":
