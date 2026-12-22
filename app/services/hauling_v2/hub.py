@@ -169,6 +169,13 @@ def overview(db: Session) -> dict:
             s["open"] += j.status in ("new", "accepted", "hauling")
         if at and (s["last"] is None or at > s["last"]):
             s["last"] = at
+    for r in records.counted(db, set(stats)):               # hauls done by hand, counted for a customer
+        s, at = stats[r["gid"]], r["at"]
+        s["hauls"] += 1
+        s["m3"] += r["m3"] or 0.0
+        s["paid"] += r["paid"] or 0.0
+        if at and (s["last"] is None or at > s["last"]):
+            s["last"] = at
     site, discord_in, discord_out = [], [], []
     for w in db.scalars(select(HaulWebCustomer).order_by(HaulWebCustomer.last_seen.desc())):
         g = _owner(chars, corps, w.character_id, w.corporation_id)
@@ -216,6 +223,7 @@ def detail(db: Session, group: HaulCustomerGroup) -> dict:
     rows = records._jobs(db, chars) if chars else []
     for corp in corp_ids:
         rows += records._jobs(db, [], corp_id=corp)
+    rows += records.counted(db, {group.id})                # hauls done by hand for them
     seen, jobs = set(), []
     for r in sorted(rows, key=lambda r: r["at"] or utcnow(), reverse=True):
         if r["href"] not in seen:

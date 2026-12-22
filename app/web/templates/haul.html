@@ -146,7 +146,8 @@
             {% for j in record.jobs %}
             {#- a bulk job by its code alone (the title, mostly their own corp, on hover); the date under it -#}
             {% set code = j.what.rsplit(' · ', 1)[-1] if j.kind == 'bulk' else j.what %}
-            <tr data-order="{{ j.ref }}"><td data-v="{{ j.at.isoformat() if j.at else '' }}"><a class="hs-order-link" href="/order/{{ j.ref }}"{% if code != j.what %} data-tip="{{ j.what }}"{% endif %}>{% for part in code.split(' → ') %}<span class="hs-nw">{{ part }}{{ ' →' if not loop.last }}</span>{{ ' ' if not loop.last }}{% endfor %}</a>
+            {% set by_hand = j.ref.startswith('m') %}
+            <tr{% if not by_hand %} data-order="{{ j.ref }}"{% endif %}><td data-v="{{ j.at.isoformat() if j.at else '' }}">{% if by_hand %}<span>{% else %}<a class="hs-order-link" href="/order/{{ j.ref }}"{% if code != j.what %} data-tip="{{ j.what }}"{% endif %}>{% endif %}{% for part in code.split(' → ') %}<span class="hs-nw">{{ part }}{{ ' →' if not loop.last }}</span>{{ ' ' if not loop.last }}{% endfor %}{{ '</span>' | safe if by_hand else '</a>' | safe }}
                 <small class="hs-when">{{ j.at.strftime('%Y-%m-%d') if j.at else '—' }}</small></td>
               <td><i class="hv-pill {{ 'hv-pill-ok' if j.done else ('hv-pill-cap' if j.cancelled else 'hs-pill-live') }}" data-stage>{{ j.stage | upper }}</i></td>
               <td class="num" data-v="{{ j.m3 or 0 }}" data-tip="{{ '{:,.0f}'.format(j.m3 or 0) }} m³">{{ j.m3 | isk if j.m3 else '—' }}</td>

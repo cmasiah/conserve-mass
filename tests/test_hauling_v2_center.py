@@ -764,3 +764,24 @@ def test_a_reprocessing_job_gives_back_minerals_not_its_loot(center, client):  #
     assert v["ok"] and not v["issues"]
     assert hauls.summary(db, job)["returned_pct"] == pytest.approx(1.0)
     assert hauls.close_out(db, job) and job.status == "delivered"
+
+
+def test_the_drawer_counts_a_simulation_for_a_customer_and_the_hub_can_undo_it(center, client):  # noqa: F811
+    db, _job = center
+    from app.services.hauling_v2 import customers
+    sim = board.simulate(db, kind="bulk", to="C-N4OD", pickups=[("AC2E-3", 300_000.0)])
+    row = board.save_simulation(db, sim["sim"], pin=True, name="By hand")
+    g = customers.create_group(db, name="Someone")
+    db.commit()
+    drawer = client.get(f"/hauling-v2/card?key=sim:{row.id}").text
+    assert 'action="/hauling-v2/sim/count"' in drawer and "Someone" in drawer
+    r = client.post("/hauling-v2/sim/count", data={"csrf": "t", "sim_id": row.id, "gid": g.id, "paid": "350m"},
+                    follow_redirects=False)
+    assert r.status_code == 303
+    db.expire_all()
+    assert board.counted_of(db.get(type(row), row.id)) ["paid"] == 350_000_000
+    hubpage = client.get(f"/discord/customers/{g.id}").text
+    assert "BY HAND" in hubpage and 'action="/hauling-v2/sim/uncount"' in hubpage
+    client.post("/hauling-v2/sim/uncount", data={"csrf": "t", "sim_id": row.id})
+    db.expire_all()
+    assert board.counted_of(db.get(type(row), row.id)) is None

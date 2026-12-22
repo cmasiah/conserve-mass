@@ -107,6 +107,13 @@
   {% if card.sim_id is defined %}
   <form method="post" action="/hauling-v2/sim/unpin"><input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="sim_id" value="{{ card.sim_id }}">
     <button type="submit" class="ore-chip">Remove</button></form>{% endif %}
+  {% if card.sim_id is defined and card.customers %}
+  {#- done by hand for a customer: counts as their finished haul, at what they paid -#}
+  <form method="post" action="/hauling-v2/sim/count" class="hv-count">
+    <input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="sim_id" value="{{ card.sim_id }}">
+    <select name="gid" aria-label="Customer" required><option value="">Customer…</option>{% for gid, name in card.customers %}<option value="{{ gid }}">{{ name }}</option>{% endfor %}</select>
+    <input name="paid" inputmode="decimal" placeholder="Paid · {{ card.price | isk }}" aria-label="What they paid" size="10">
+    <button type="submit" class="ore-chip">Count for customer</button></form>{% endif %}
   {% if card.kind == 'bulk' and card.old %}<a class="ore-chip" href="/hauling-v2?mode=quote&amp;kind=old&amp;reprice={{ card.key.split(':')[1] }}">Re-price</a>{% endif %}
   {% if card.old %}<a class="ore-chip" href="{{ card.old }}">Open record</a>{% endif %}
 </div>

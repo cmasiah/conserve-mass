@@ -14,7 +14,7 @@ from __future__ import annotations
 
 import json
 from dataclasses import replace
-from datetime import timedelta
+from datetime import datetime, timedelta
 
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
@@ -134,6 +134,12 @@ def pinned(db: Session) -> list[tuple[HaulPriceSnapshot, dict]]:
                                                       HaulPriceSnapshot.data.like('%"pinned": true%'))
                       .order_by(HaulPriceSnapshot.created_at.desc()))
     return [(r, sim) for r, sim in ((r, _sim_of(r)) for r in rows) if sim]
+
+
+def _customer_choices(db: Session) -> list[tuple[int, str]]:
+    """Customer records to count a hand-done haul for, by name."""
+    from app.services.hauling_v2 import setup
+    return sorted(((g.id, g.display_name) for g in setup.groups(db)), key=lambda x: x[1].casefold())
 
 
 def _sim_local(sim: dict) -> bool:
@@ -793,7 +799,8 @@ def card(db: Session, key: str, s: pricing.Settings | None = None) -> dict | Non
                 "m3": m3, "cargo": {"rows": [], "more": 0, "count": 0, "repackage": 0}, "strip": st, "error": None,
                 "booked": 0.0, "old": None, "pills": [PILL_EXPECTED] + (["IN-SYSTEM"] if local else []),
                 "pickups": sim.get("pickups") or [], "check": None, "sim_id": row.id,
-                "freighters": freighters.plans(db, m3) if local else None}
+                "freighters": freighters.plans(db, m3) if local else None,
+                "customers": _customer_choices(db), "price": row.price}
     return None
 
 
@@ -1038,6 +1045,37 @@ def save_simulation(db: Session, sim: dict, *, pin: bool = False, name: str = ""
     row.data = json.dumps(data)
     db.flush()
     return row
+
+
+def count_for(db: Session, snapshot_id: int, group_id: int | None, paid: float = 0.0,
+              at: datetime | None = None) -> bool:
+    """A saved simulation flown for a customer outside a contract (done by hand): counted as a
+    finished haul of theirs, with what they paid, so it shows in their history and totals.
+    It leaves the Board. group_id None undoes it (back on the Board)."""
+    row = db.get(HaulPriceSnapshot, snapshot_id)
+    if row is None:
+        return False
+    data = json.loads(row.data or "{}")
+    if not data.get("sim"):
+        return False
+    if group_id is None:
+        data.pop("counted", None)
+        data["pinned"] = True
+    else:
+        data["counted"] = {"gid": int(group_id), "paid": float(paid or 0.0),
+                           "at": (at or utcnow()).isoformat()}
+        data["pinned"] = False
+    row.data = json.dumps(data)
+    db.flush()
+    return True
+
+
+def counted_of(row: HaulPriceSnapshot) -> dict | None:
+    """{"gid", "paid", "at"} when this saved simulation counts for a customer."""
+    try:
+        return json.loads(row.data or "{}").get("counted")
+    except ValueError:
+        return None
 
 
 def unpin(db: Session, snapshot_id: int) -> bool:
