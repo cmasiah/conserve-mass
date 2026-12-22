@@ -88,6 +88,23 @@ def expected(db: Session, items: dict[int, int], s) -> dict[int, int]:
     return out
 
 
+def slack(db: Session, job: BulkJob) -> dict[int, int]:
+    """{mineral: units} a return may come up short by rounding alone. EVE rounds each stack
+    you reprocess down on its own, while the expected figure rounds each item type once, so
+    every stack that gives a mineral can cost one unit of it."""
+    stacks: dict[int, int] = {}
+    for c in job.live:
+        for it in c.items:
+            if it.is_included:
+                stacks[it.type_id] = stacks.get(it.type_id, 0) + 1
+    if not stacks:
+        return {}
+    out: dict[int, int] = {}
+    for r in db.scalars(select(SdeTypeMaterial).where(SdeTypeMaterial.type_id.in_(stacks))):
+        out[r.material_type_id] = out.get(r.material_type_id, 0) + stacks[r.type_id]
+    return out
+
+
 def unit_m3(db: Session, type_ids) -> dict[int, float]:
     """Packaged m³ per unit (ESI's when known, else the static data)."""
     from app.services.bulk_plan import VOLUMES_KEY

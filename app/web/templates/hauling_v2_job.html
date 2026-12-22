@@ -162,7 +162,7 @@
       <tbody>{% for r in rp.rows %}
         <tr><td>{{ r.name }}</td><td class="num" data-v="{{ r.want }}">{{ '{:,}'.format(r.want) }}</td>
           <td class="num {{ 'pos' if r.back >= r.want }}" data-v="{{ r.back }}">{{ '{:,}'.format(r.back) }}</td>
-          <td class="num {{ 'neg' if r.owed and job.returns else 'dim' }}" data-v="{{ r.owed }}">{{ '{:,}'.format(r.owed) if r.owed else '—' }}</td>
+          <td class="num {{ 'neg' if r.owed and job.returns else 'dim' }}" data-v="{{ r.owed }}">{{ '{:,}'.format(r.owed) if r.owed else '—' }}{% if r.rounding %} <i class="hv-pill">ROUNDING −{{ r.rounding }}</i>{% endif %}</td>
           <td class="num" data-v="{{ r.m3 }}">{{ '{:,.0f}'.format(r.m3) }}</td></tr>{% endfor %}</tbody>
     </table>
     {% elif rp.on %}<span class="ore-empty">No items read yet</span>{% endif %}

@@ -763,6 +763,21 @@ def test_a_reprocessing_job_gives_back_minerals_not_its_loot(center, client):  #
     v = hauls.verify(db, job)
     assert v["ok"] and not v["issues"]
     assert hauls.summary(db, job)["returned_pct"] == pytest.approx(1.0)
+    # EVE rounds each stack down: a unit short of a mineral is rounding, not owed
+    from sqlalchemy import select
+    it = db.scalar(select(BulkReturnItem).where(BulkReturnItem.contract_id == 990, BulkReturnItem.type_id == 34))
+    it.quantity -= 1
+    db.commit()
+    db.expire_all()
+    v = hauls.verify(db, job)
+    assert v["ok"] and next(ln for ln in v["lines"] if ln["type_id"] == 34)["rounding"] == 1
+    assert "ROUNDING −1" in client.get(f"/contracts/bulk/{job.id}").text
+    it.quantity -= 5                                     # well past rounding: owed
+    db.commit()
+    db.expire_all()
+    assert "short" in hauls.verify(db, job)["issues"]
+    it.quantity += 6
+    db.commit()
     back = board._handed_back(db, job)                  # the board card checks the minerals too
     assert back["pct"] == pytest.approx(1.0) and back["accepted"] == pytest.approx(1.0)
     assert back["missing"] == [] and back["extra"] == []

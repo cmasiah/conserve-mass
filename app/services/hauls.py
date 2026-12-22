@@ -900,9 +900,11 @@ def verify(db: Session, job: BulkJob, led: list[dict] | None = None) -> dict:
     led = led if led is not None else ledger(db, job)
     names = {ln["type_id"]: ln["name"] for ln in led}
     got = {ln["type_id"]: ln["received"] + ln["awaiting"] for ln in led}
+    slack: dict[int, int] = {}
     if job.reprocess:                    # a reprocessing job gives back what its loot became
         from app.services.hauling_v2 import reprocess
         got = dict(reprocess.plan(db, job)["expected"])
+        slack = reprocess.slack(db, job)  # EVE rounds each stack down: a unit or so per stack
         names = _names(db, set(got) | {it.type_id for r in active for it in r.items})
     at_drop: dict[int, int] = {}
     away: dict[int, int] = {}
@@ -922,9 +924,11 @@ def verify(db: Session, job: BulkJob, led: list[dict] | None = None) -> dict:
     for tid in sorted(set(got) | set(at_drop) | set(away) | set(unplaced), key=lambda t: names.get(t, "")):
         want, here, there, maybe = got.get(tid, 0), at_drop.get(tid, 0), away.get(tid, 0), unplaced.get(tid, 0)
         back = here + there + maybe
+        short = max(want - back, 0)
+        rounding = short if back and short <= slack.get(tid, 0) else 0
         lines.append({"type_id": tid, "name": names.get(tid, f"Type {tid}"), "received": want,
                       "at_drop": here, "elsewhere": there, "unplaced": maybe,
-                      "short": max(want - back, 0), "extra": max(back - want, 0),
+                      "short": short - rounding, "rounding": rounding, "extra": max(back - want, 0),
                       "foreign": want == 0})
     issues = []
     if any(not p["loaded"] or (p["units"] and not p["located"]) for p in places):
