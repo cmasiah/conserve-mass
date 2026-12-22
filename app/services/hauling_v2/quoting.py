@@ -233,6 +233,15 @@ def reprice_job(db: Session, job, *, hulls: int | str = "auto", s: pricing.Setti
             if quote.list_price:
                 quote.list_price += extra
             quote.terms["reprocess_m3"], quote.terms["reprocess_isk"] = rp["m3"], extra
+        if rp and not quote.refusal:                                 # the reprocessing tax, back to the ISK
+            paid = reprocess.tax_total(db, job)
+            tax = paid or reprocess.tax_estimate(db, rp["expected"], s)
+            if tax:
+                quote.price += tax
+                quote.target += tax
+                if quote.list_price:
+                    quote.list_price += tax
+                quote.terms["reprocess_tax"], quote.terms["reprocess_tax_paid"] = tax, bool(paid)
     if len(by_hub) > 1:                                              # each drop-off as a job of its own
         apart = [quote_of({lane: m3 for lane, m3 in remote.items() if lane[1] == b}, alone[b].isk) for b in by_hub]
         out["apart"] = {"price": sum(q.price for q in apart) + local_m3 * s.local_rate,

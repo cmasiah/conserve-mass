@@ -660,7 +660,9 @@ def _strip(quote: pricing.Quote, paid: float | None = None) -> dict:
             "fuel_m3": _per_m3(quote.fuel, quote.m3), "why": pricing.explain(quote),
             "min_profit": (quote.terms or {}).get("min_profit", 0.0),
             "reprocess_m3": (quote.terms or {}).get("reprocess_m3", 0.0),
-            "reprocess_isk": (quote.terms or {}).get("reprocess_isk", 0.0)}
+            "reprocess_isk": (quote.terms or {}).get("reprocess_isk", 0.0),
+            "reprocess_tax": (quote.terms or {}).get("reprocess_tax", 0.0),
+            "reprocess_tax_paid": (quote.terms or {}).get("reprocess_tax_paid", False)}
 
 
 def _per_m3(isk: float | None, m3: float) -> float | None:
@@ -706,6 +708,25 @@ def _items(db: Session, contracts: list[Contract], limit: int = 12) -> dict:
             "repackage": len(triage.needs_repackaging(every, lambda tid: tid in ships))}
 
 
+def _handed_back_minerals(db: Session, job: BulkJob, led: list[dict]) -> dict:
+    """A reprocessing job's returns against the minerals its loot was expected to give."""
+    from app.services import hauls
+    lines = hauls.verify(db, job, led)["lines"]
+    want = sum(ln["received"] for ln in lines)
+    got: dict[int, int] = {}
+    for ret in job.returns:
+        if ret.status in hauls.FINISHED_EX:
+            for it in ret.items:
+                got[it.type_id] = got.get(it.type_id, 0) + it.quantity
+    back = sum(min(ln["received"], ln["at_drop"] + ln["elsewhere"] + ln["unplaced"]) for ln in lines)
+    took = sum(min(ln["received"], got.get(ln["type_id"], 0)) for ln in lines)
+    missing = [{"name": ln["name"], "qty": ln["short"]} for ln in lines if ln["short"]]
+    extra = [{"name": ln["name"], "qty": ln["extra"]} for ln in lines if ln["extra"]]
+    return {"pct": back / want if want else 0.0, "accepted": took / want if want else 0.0, "returns": len(job.returns),
+            "missing": missing[:8], "missing_more": max(0, len(missing) - 8), "missing_count": len(missing),
+            "extra": extra[:8]}
+
+
 def _handed_back(db: Session, job: BulkJob) -> dict | None:
     """How much of what the job took in has been contracted back (by m³), and what is still
     owed or was sent on top. Returns are linked by the job's code in the contract title."""
@@ -713,6 +734,8 @@ def _handed_back(db: Session, job: BulkJob) -> dict | None:
     led = hauls.ledger(db, job)
     if not any(ln["received"] for ln in led):
         return None
+    if job.reprocess:                    # it gives back what its loot became: the minerals
+        return _handed_back_minerals(db, job, led)
     sde = {t.type_id: t.name for t in db.scalars(select(SdeType).where(SdeType.type_id.in_([ln["type_id"] for ln in led])))}
     for ln in led:
         ln["name"] = sde.get(ln["type_id"], ln["name"])

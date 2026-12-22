@@ -251,8 +251,36 @@ def _reprocess_view(db: Session, job) -> dict | None:
         back = ln.get("at_drop", 0) + ln.get("elsewhere", 0) + ln.get("unplaced", 0)
         rows.append({"type_id": tid, "name": names.get(tid, f"Type {tid}"), "want": want, "back": back,
                      "owed": max(0, want - back), "m3": want * vol.get(tid, 0.0)})
+    if reprocess.claim_taxes(db):                    # anything paid since the last wallet sync
+        db.commit()
+    names = _wallet_names(db)
+
+    def line(ln):
+        return {"id": ln.id, "date": ln.date, "isk": -(ln.amount or 0.0), "who": names.get((ln.owner_type, ln.owner_id), "")}
     return {"on": True, "move": job.reprocess_move, "station": station.name if station else None,
-            "rows": rows, "m3": rp["m3"], "ready": rp["ready"], "loot_types": len(rp["items"])}
+            "rows": rows, "m3": rp["m3"], "ready": rp["ready"], "loot_types": len(rp["items"]),
+            "taxes": [line(x) for x in reprocess.taxes(db, job)],
+            "maybe": [line(x) for x in reprocess.candidates(db, job)],
+            "tax_total": reprocess.tax_total(db, job), "tax_estimate": reprocess.tax_estimate(db, rp["expected"], s)}
+
+
+def _wallet_names(db: Session) -> dict[tuple[str, int], str]:
+    from app.models import Character, Corporation
+    out = {("character", c.character_id): c.name for c in db.scalars(select(Character))}
+    out.update({("corporation", c.corporation_id): (c.ticker or c.name or "") for c in db.scalars(select(Corporation))})
+    return out
+
+
+@router.post("/hauls/{job_id}/reprocess/tax")
+def job_reprocess_tax(request: Request, job_id: int, csrf: str = Form(""), line: int = Form(...),
+                      on: int = Form(...), db: Session = Depends(get_db)):
+    """Add a reprocessing tax line to the job's price, or take one off."""
+    from app.services.hauling_v2 import reprocess
+    require_csrf(request, csrf)
+    job = _job(db, job_id)
+    reprocess.set_tax(db, job, line, bool(on))
+    db.commit()
+    return _back(f"/contracts/bulk/{job.id}#reprocess")
 
 
 @router.post("/hauls/{job_id}/reprocess")
