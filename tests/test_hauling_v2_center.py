@@ -710,3 +710,57 @@ def test_a_job_with_two_drop_offs_that_dont_pair_prices_every_part(center):  # n
     assert hauls.split_job(db, job) == 0
     r = quoting.reprice_job(db, job)
     assert r["error"] is None and set(r["hubs"]) == {"AC2E-3", "C-N4OD"} and r["apart"]["jobs"] == 2
+
+
+def test_a_reprocessing_job_gives_back_minerals_not_its_loot(center, client):  # noqa: F811
+    """Loot hauled to AC2E-3, reprocessed at the Tatara (ore 90.6%, items 55%), moved to the
+    Sotiyo and the minerals contracted back. The loot is never owed, the minerals are never
+    extra, the job closes on them, and the in-system move of what came out is in the price."""
+    db, _job = center
+    from app.models import BulkReturn, BulkReturnItem, ContractItem, Location
+    from app.models.manufacturing import SdeType, SdeTypeMaterial
+    from app.services import hauls, jump
+    from app.services.hauling_v2 import pricing, reprocess
+    db.add_all([SdeType(type_id=1230, name="Veldspar", group_id=462, category_id=25, portion_size=100, volume=0.1),
+                SdeType(type_id=3001, name="Loot Gun", group_id=55, category_id=7, portion_size=1, volume=5),
+                SdeType(type_id=5000, name="Odd Thing", group_id=1, category_id=4, portion_size=1, volume=1),
+                SdeType(type_id=34, name="Tritanium", group_id=18, category_id=4, portion_size=1, volume=0.01),
+                SdeType(type_id=35, name="Pyerite", group_id=18, category_id=4, portion_size=1, volume=0.01),
+                SdeTypeMaterial(type_id=1230, material_type_id=34, quantity=400),
+                SdeTypeMaterial(type_id=3001, material_type_id=34, quantity=100),
+                SdeTypeMaterial(type_id=3001, material_type_id=35, quantity=50)])
+    db.add(Location(location_id=107, name="AC2E-3 - Sotiyo Works", kind="structure", system_id=1, system_name="AC2E-3"))
+    k = _contract(db, 50, issuer=9006, name="Bulk Bob", corp=5006, kind="item_exchange", frm=104, volume=500_000,
+                  status="finished")
+    db.add_all([ContractItem(record_id=950, contract_id=50, type_id=1230, quantity=1050, is_included=True),
+                ContractItem(record_id=951, contract_id=50, type_id=3001, quantity=3, is_included=True),
+                ContractItem(record_id=952, contract_id=50, type_id=5000, quantity=2, is_included=True)])
+    job = hauls.take_in(db, k, None)
+    job.dest_system_id, job.dest_override = 1, True
+    db.commit()
+    plain = quoting.reprice_job(db, job)["quote"].price
+    r = client.post(f"/hauls/{job.id}/reprocess", data={"csrf": "t", "on": 1, "move": 1}, follow_redirects=False)
+    assert r.status_code == 303
+    db.expire_all()
+    s = pricing.load_settings(db)
+    want = reprocess.plan(db, job)["expected"]
+    # 10 portions of ore at 90.6%, 50 ore left over; 3 guns at 55%; the odd thing as it is
+    assert want == {34: 3624 + 165, 35: 82, 1230: 50, 5000: 2}
+    assert quoting.reprice_job(db, job)["quote"].price == plain                    # no output station yet: no move
+    jump._set_json(db, pricing.SETTINGS_KEY, {"reprocess_station": "Sotiyo"})
+    db.commit()
+    rp = reprocess.plan(db, job)
+    assert rp["move"] == "AC2E-3 - Sotiyo Works" and rp["m3"] > 0
+    priced = quoting.reprice_job(db, job)["quote"]
+    assert priced.price == pytest.approx(plain + rp["m3"] * s.local_rate) and priced.terms["reprocess_m3"] == rp["m3"]
+    page = client.get(f"/contracts/bulk/{job.id}").text
+    assert "Reprocess · ON" in page and "Move to AC2E-3 - Sotiyo Works · ON" in page and "Tritanium" in page
+    # the minerals contracted back at the Sotiyo: an exact match, the loot never owed
+    db.add(BulkReturn(contract_id=990, job_id=job.id, how="code", type="item_exchange", status="finished",
+                      system_id=1, items_loaded=True))
+    db.add_all([BulkReturnItem(contract_id=990, type_id=t, quantity=n) for t, n in want.items()])
+    db.commit()
+    v = hauls.verify(db, job)
+    assert v["ok"] and not v["issues"]
+    assert hauls.summary(db, job)["returned_pct"] == pytest.approx(1.0)
+    assert hauls.close_out(db, job) and job.status == "delivered"

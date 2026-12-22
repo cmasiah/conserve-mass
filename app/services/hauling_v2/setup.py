@@ -50,6 +50,11 @@ PRICING_GROUPS = (
         ("hubs", "Hubs", "hubs", "Systems a bulk job can deliver to, separated by commas."),
         ("fuel_low", "Fuel low under", "fuel_low", "A freighter with fewer isotopes aboard is marked LOW."),
     )),
+    ("Reprocessing jobs", (
+        ("reprocess_ore_yield", "Ore yield %", "pct", "What a reprocessing job's ore comes back as: your refinery, rigs and implant."),
+        ("reprocess_item_yield", "Item yield %", "pct", "Everything else (loot, modules, ships): 55% at Scrapmetal Processing V."),
+        ("reprocess_station", "Output station", "text", "Where the minerals are moved before they go back (the Sotiyo): part of its name. Empty: they go back where they were reprocessed."),
+    )),
 )
 PRICING_MORE_GROUPS = (
     ("Rate card · comparison only", (

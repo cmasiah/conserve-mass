@@ -204,6 +204,10 @@ class BulkJob(Base):
                                            index=True)
     corporation_id: Mapped[int] = mapped_column(BigInteger)
     pickups_auto: Mapped[bool] = mapped_column(Boolean, default=False, server_default="0")   # ticked by itself once
+    # A reprocessing job: the loot is reprocessed at the drop-off and the minerals go back
+    # (reprocess_move: after a freighter move in-system to the output station, the Sotiyo).
+    reprocess: Mapped[bool] = mapped_column(Boolean, default=False, server_default="0")
+    reprocess_move: Mapped[bool] = mapped_column(Boolean, default=True, server_default="1")
     title: Mapped[str | None] = mapped_column(String(128))
     first_issued_at: Mapped[datetime] = mapped_column(UTCDateTime)
     last_issued_at: Mapped[datetime] = mapped_column(UTCDateTime)

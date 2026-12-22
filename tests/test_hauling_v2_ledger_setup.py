@@ -196,7 +196,8 @@ def test_pricing_values_are_typed_the_short_way_and_bad_ones_change_nothing(clie
     db, _job = center
     form = setup.pricing_form(pricing.DEFAULTS)
     shown = {f["name"]: f["value"] for g in form["groups"] + form["more"] for f in g["fields"]}
-    assert [g["title"] for g in form["groups"]] == ["The formula", "Fixed prices", "Collateral", "Limits and places"]
+    assert [g["title"] for g in form["groups"]] == ["The formula", "Fixed prices", "Collateral", "Limits and places",
+                                                       "Reprocessing jobs"]
     assert all(f["hint"] for g in form["groups"] + form["more"] for f in g["fields"])          # every value says what it does
     assert (shown["undercut"], shown["min_profit"], shown["courier_max_m3"], shown["collateral_free"]) == ("10", "15m", "340k", "5b")
     assert shown["load_steps"] == "3, 6, 10" and "L-A5XP 25m" in shown["hub_prices"]
