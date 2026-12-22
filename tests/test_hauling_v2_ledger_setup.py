@@ -693,3 +693,29 @@ def test_a_delivered_bulk_job_counts_its_volume_and_pay_in_the_hub(client, cente
     assert row()["m3"] == job.m3 > 0 and row()["paid"] == pay > 0
     f = hub.detail(db, group)["figures"]
     assert f["m3"] == job.m3 and f["paid"] == pay and f["done"] >= 1
+
+
+def test_the_output_station_saves_by_any_part_of_its_name(client, center):  # noqa: F811
+    """It's a station, not a system: the plain name, part of it, or the name with the owner in
+    brackets (as EVE sometimes shows it) all find it, and the full name is what's saved.
+    Something that matches nothing is refused; empty clears it."""
+    db, _job = center
+    from app.models import Location
+    db.add(Location(location_id=108, name="AC2E-3 - Sakura Hyperworks CDSY", kind="structure", system_id=1,
+                    system_name="AC2E-3"))
+    db.commit()
+    for typed in ("AC2E-3 - Sakura Hyperworks CDSY (Cherry Defence Shipyards)", "AC2E-3 - Sakura Hyperworks CDSY",
+                  "sakura hyperworks"):
+        jump_ = client.post("/hauling-v2/setup/pricing", data={**T, "reprocess_station": typed})
+        assert jump_.status_code in (200, 303)
+        db.expire_all()
+        assert pricing.load_settings(db).reprocess_station == "AC2E-3 - Sakura Hyperworks CDSY", typed
+    page = client.post("/hauling-v2/setup/pricing", data={**T, "reprocess_station": "Nowhere Station"}).text
+    db.expire_all()
+    assert pricing.load_settings(db).reprocess_station == "AC2E-3 - Sakura Hyperworks CDSY"     # refused, unchanged
+    assert "Output station" in page
+    client.post("/hauling-v2/setup/pricing", data={**T, "reprocess_station": ""})
+    db.expire_all()
+    assert pricing.load_settings(db).reprocess_station == ""
+    shown = {f["name"]: f["value"] for g in setup.pricing_form(pricing.load_settings(db))["groups"] for f in g["fields"]}
+    assert shown["reprocess_station"] == ""
