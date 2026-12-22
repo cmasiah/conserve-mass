@@ -324,7 +324,12 @@ def inbox(db: Session, corp_id: int | None, allowed: set[str]) -> list[Contract]
 
 def _names(db: Session, ids: set[int]) -> dict[int, str]:
     from app.services.assets import type_names
-    return type_names(db, ids) if ids else {}
+    got = type_names(db, ids) if ids else {}
+    missing = [t for t in ids if not got.get(t) or got[t].startswith("Type ")]
+    if missing:                                      # never contracted yet (a reprocessing job's minerals)
+        from app.models.manufacturing import SdeType
+        got.update(dict(db.execute(select(SdeType.type_id, SdeType.name).where(SdeType.type_id.in_(missing))).all()))
+    return got
 
 
 def cleared(job: BulkJob) -> set[int]:
@@ -669,6 +674,11 @@ def summary(db: Session, job: BulkJob) -> dict:
     dest = db.get(MapSystem, job.dest_system_id) if job.dest_system_id else None
     led = ledger(db, job) if job.returns else []
     returned_pct = _returned_share(led)
+    if job.reprocess and job.returns:    # share of the expected minerals in returns
+        lines = verify(db, job, led)["lines"]
+        want = sum(ln["received"] for ln in lines)
+        returned_pct = (sum(min(ln["received"], ln["at_drop"] + ln["elsewhere"] + ln["unplaced"]) for ln in lines)
+                        / want) if want else 0.0
     # Goods contracted back at the destination were hauled, ticked or not.
     m3_acc = sum(c.volume_m3 or 0 for c in acc)
     m3_hauled = max(m3_hauled, _returned_share(led, "at_dest") * m3_acc)
@@ -890,6 +900,10 @@ def verify(db: Session, job: BulkJob, led: list[dict] | None = None) -> dict:
     led = led if led is not None else ledger(db, job)
     names = {ln["type_id"]: ln["name"] for ln in led}
     got = {ln["type_id"]: ln["received"] + ln["awaiting"] for ln in led}
+    if job.reprocess:                    # a reprocessing job gives back what its loot became
+        from app.services.hauling_v2 import reprocess
+        got = dict(reprocess.plan(db, job)["expected"])
+        names = _names(db, set(got) | {it.type_id for r in active for it in r.items})
     at_drop: dict[int, int] = {}
     away: dict[int, int] = {}
     unplaced: dict[int, int] = {}        # in a return whose place isn't read yet
@@ -957,7 +971,11 @@ def close_out(db: Session, job: BulkJob) -> bool:
     if not active or any(r.status not in FINISHED_EX for r in active):
         return False
     led = ledger(db, job)
-    if not led or any(ln["awaiting"] for ln in led) or any(ln["back"] < ln["received"] for ln in led):
+    if job.reprocess:                    # the minerals back, not the loot
+        v = verify(db, job, led)
+        if not led or any(ln["awaiting"] for ln in led) or any(ln["short"] for ln in v["lines"]):
+            return False
+    elif not led or any(ln["awaiting"] for ln in led) or any(ln["back"] < ln["received"] for ln in led):
         return False
     done_at = max((r.date_completed for r in active if r.date_completed), default=utcnow())
     job.status, job.delivered_at = "delivered", done_at

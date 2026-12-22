@@ -222,6 +222,17 @@ def reprice_job(db: Session, job, *, hulls: int | str = "auto", s: pricing.Setti
         return out
     quote = quote_of(remote, fuel)
     _add_local(quote, local_m3, s)
+    if job.reprocess:                                                # what the loot became, moved in-system
+        from app.services.hauling_v2 import reprocess
+        rp = reprocess.plan(db, job, s)
+        out["reprocess"] = rp
+        if rp and rp["move"] and not quote.refusal:                 # by freighter, at the in-system rate
+            extra = rp["m3"] * s.local_rate
+            quote.price += extra
+            quote.target += extra
+            if quote.list_price:
+                quote.list_price += extra
+            quote.terms["reprocess_m3"], quote.terms["reprocess_isk"] = rp["m3"], extra
     if len(by_hub) > 1:                                              # each drop-off as a job of its own
         apart = [quote_of({lane: m3 for lane, m3 in remote.items() if lane[1] == b}, alone[b].isk) for b in by_hub]
         out["apart"] = {"price": sum(q.price for q in apart) + local_m3 * s.local_rate,

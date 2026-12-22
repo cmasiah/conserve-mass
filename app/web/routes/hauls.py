@@ -158,6 +158,7 @@ def job_page(request: Request, job_id: int, db: Session = Depends(get_db)):
                   trips=db.scalars(select(BulkCost).where(BulkCost.job_id == job.id).order_by(BulkCost.at.desc())).all(),
                   sync_feeds=sync_info.feeds(db, "contracts"), drop_ids=hauls.drop_systems(job), legs=_legs, acct=_acct(_legs), s=hauls.summary(db, job),
                   pickups=hauls.pickups(db, job), ledger=ledger, others=others, partner=hauls.partner(db, job),
+                  rp=_reprocess_view(db, job),
                   hubs=_dest_choices(db, job), now=utcnow(), STAGES=hauls.STAGES,
                   suggestions=hauls.suggestions(db, job), multi=hauls.multi_code(db, job),
                   extras=[ln for ln in ledger if ln["extra"]],
@@ -230,6 +231,40 @@ def job_pickup(request: Request, job_id: int, csrf: str = Form(""), location_id:
     hauls.set_cleared(db, job, location_id, bool(on))
     db.commit()
     return _back(f"/contracts/bulk/{job.id}#pickups")
+
+
+def _reprocess_view(db: Session, job) -> dict | None:
+    """The job page's reprocessing section: what the loot becomes, and how much of it is in
+    returns so far, per type."""
+    from app.services.hauling_v2 import pricing, reprocess
+    s = pricing.load_settings(db)
+    station = reprocess.output_station(db, s)
+    if not job.reprocess:
+        return {"on": False, "station": station.name if station else None}
+    rp = reprocess.plan(db, job, s)
+    lines = {ln["type_id"]: ln for ln in hauls.verify(db, job)["lines"]} if job.returns else {}
+    names = hauls._names(db, set(rp["expected"]))
+    vol = reprocess.unit_m3(db, rp["expected"])
+    rows = []
+    for tid, want in sorted(rp["expected"].items(), key=lambda kv: -kv[1] * vol.get(kv[0], 0)):
+        ln = lines.get(tid, {})
+        back = ln.get("at_drop", 0) + ln.get("elsewhere", 0) + ln.get("unplaced", 0)
+        rows.append({"type_id": tid, "name": names.get(tid, f"Type {tid}"), "want": want, "back": back,
+                     "owed": max(0, want - back), "m3": want * vol.get(tid, 0.0)})
+    return {"on": True, "move": job.reprocess_move, "station": station.name if station else None,
+            "rows": rows, "m3": rp["m3"], "ready": rp["ready"], "loot_types": len(rp["items"])}
+
+
+@router.post("/hauls/{job_id}/reprocess")
+def job_reprocess(request: Request, job_id: int, csrf: str = Form(""), on: int = Form(...),
+                  move: int = Form(1), db: Session = Depends(get_db)):
+    """A reprocessing job: the loot is reprocessed at the drop-off and the minerals go back
+    (moved to the output station first when `move`)."""
+    require_csrf(request, csrf)
+    job = _job(db, job_id)
+    job.reprocess, job.reprocess_move = bool(on), bool(move)
+    db.commit()
+    return _back(f"/contracts/bulk/{job.id}#reprocess")
 
 
 @router.post("/hauls/{job_id}/merge")

@@ -53,6 +53,11 @@
         <div><dt>Fuel booked</dt><dd class="num">{{ card.booked | isk if card.booked else '—' }}</dd></div>
         <div><dt>Profit</dt><dd class="num {{ 'pos' if q.profit >= 0 else 'neg' }}">{{ q.profit | isk }}</dd></div>
       </dl>
+      {% if q.reprocess_m3 %}
+      {#- a reprocessing job: what its loot became, moved in-system to the output station -#}
+      <dl class="hv-strip3"><div><dt>Reprocessed · moved</dt><dd class="num">{{ q.reprocess_m3 | m3 }}</dd></div>
+        <div><dt>In-system move</dt><dd class="num">{{ q.reprocess_isk | isk }}</dd></div></dl>
+      {% endif %}
       {% if (card.apart and card.together) or card.local_m3 %}
       {#- Two drop-offs in one job: each as a job of its own against flown together; and the in-system part -#}
       <dl class="hv-strip3">
@@ -116,6 +121,36 @@
   </section>
   {% endif %}
 
+  {% if rp %}
+  <section class="ore-panel" id="reprocess">
+    {#- A reprocessing job: the loot is reprocessed at the drop-off and what goes back is the minerals -#}
+    <h2>Reprocessing{% if rp.on %}<span class="ore-tag">{{ rp.rows | length }} types · {{ rp.m3 | m3 }}</span>{% endif %}</h2>
+    <div class="hv-row">
+      <form method="post" action="/hauls/{{ job.id }}/reprocess"><input type="hidden" name="csrf" value="{{ csrf }}">
+        <input type="hidden" name="on" value="{{ 0 if rp.on else 1 }}"><input type="hidden" name="move" value="{{ 1 if (not rp.on or rp.move) else 0 }}">
+        <button type="submit" class="ore-preset small{{ ' hv-go' if rp.on }}" aria-pressed="{{ 'true' if rp.on else 'false' }}">Reprocess · {{ 'ON' if rp.on else 'OFF' }}</button></form>
+      {% if rp.on %}
+      <form method="post" action="/hauls/{{ job.id }}/reprocess"><input type="hidden" name="csrf" value="{{ csrf }}">
+        <input type="hidden" name="on" value="1"><input type="hidden" name="move" value="{{ 0 if rp.move else 1 }}">
+        <button type="submit" class="ore-preset small{{ ' hv-go' if rp.move and rp.station }}" aria-pressed="{{ 'true' if rp.move else 'false' }}"
+          {% if not rp.station %}disabled {{ tc('No output station', [['Set it', 'Setup › Pricing › Reprocessing jobs', '']]) }}{% endif %}>Move to {{ rp.station or 'output station' }} · {{ 'ON' if rp.move and rp.station else 'OFF' }}</button></form>
+      {% if not rp.ready %}<i class="hv-pill hv-pill-cap" {{ tc('Reprocessing data', [['Loads', 'with the next static data import', 'restart, or Admin › System']]) }}>DATA LOADING</i>{% endif %}
+      {% endif %}
+    </div>
+    {% if rp.on and rp.rows %}
+    <table class="ore-t sortable" data-sort-key="hv2.job.reprocess">
+      <thead><tr><th data-sort="text">Gives back</th><th class="num" data-sort="num">Expected</th><th class="num" data-sort="num">Contracted back</th>
+        <th class="num" data-sort="num">Owed</th><th class="num" data-sort="num" data-default="desc">m³</th></tr></thead>
+      <tbody>{% for r in rp.rows %}
+        <tr><td>{{ r.name }}</td><td class="num" data-v="{{ r.want }}">{{ '{:,}'.format(r.want) }}</td>
+          <td class="num {{ 'pos' if r.back >= r.want }}" data-v="{{ r.back }}">{{ '{:,}'.format(r.back) }}</td>
+          <td class="num {{ 'neg' if r.owed and job.returns else 'dim' }}" data-v="{{ r.owed }}">{{ '{:,}'.format(r.owed) if r.owed else '—' }}</td>
+          <td class="num" data-v="{{ r.m3 }}">{{ '{:,.0f}'.format(r.m3) }}</td></tr>{% endfor %}</tbody>
+    </table>
+    {% elif rp.on %}<span class="ore-empty">No items read yet</span>{% endif %}
+  </section>
+  {% endif %}
+
   <section class="ore-panel" id="items" data-live="items">
     {% set items_text %}{% for ln in ledger if ln.received %}{{ ln.name }} {{ ln.received }}
 {% endfor %}{% endset %}
@@ -130,7 +165,7 @@
     <table class="ore-t sortable" data-sort-key="hv2.job.items">
       <thead><tr><th data-sort="text">Item</th><th class="num" data-sort="num">Received</th><th class="num" data-sort="num">Hauled</th><th class="num" data-sort="num">Contracted back</th>
         <th class="num" data-sort="num">Owed</th><th class="num" data-sort="num" data-default="desc">m³</th><th class="num" data-sort="num">Value</th></tr></thead>
-      <tbody>{% for ln in ledger %}{% set owed = [ln.received - ln.returned, 0] | max %}
+      <tbody>{% for ln in ledger %}{% set owed = 0 if job.reprocess else [ln.received - ln.returned, 0] | max %}
         <tr><td>{{ ln.name }}{% if ln.awaiting %} <span class="dim">+{{ '{:,}'.format(ln.awaiting) }} to accept</span>{% endif %}</td>
           <td class="num" data-v="{{ ln.received }}">{{ '{:,}'.format(ln.received) }}</td>
           <td class="num {{ 'pos' if ln.received and ln.hauled >= ln.received }}" data-v="{{ ln.hauled_pct }}">{{ '{:,}'.format(ln.hauled) }}</td>

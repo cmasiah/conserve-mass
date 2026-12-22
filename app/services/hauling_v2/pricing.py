@@ -63,6 +63,11 @@ class Settings:
     courier_max_m3: float = 340_000
     # Inside the home system (pickup and drop both home): no jumps, a flat rate per m3.
     local_rate: float = 5.0
+    # Reprocessing jobs: the loot is reprocessed at the drop-off and the minerals go back.
+    # Ore (asteroid category) at the refinery's yield, everything else at the item yield.
+    reprocess_ore_yield: float = 0.906           # a rigged null Tatara with a reprocessing implant
+    reprocess_item_yield: float = 0.55           # items: 50% base, +10% at Scrapmetal Processing V
+    reprocess_station: str = ""                  # where the minerals are moved to first (the Sotiyo)
     # Small couriers: under this volume the price is fixed, with its own collateral allowance.
     small_max_m3: float = 9_000
     small_price: float = 10_000_000

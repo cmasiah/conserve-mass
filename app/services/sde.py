@@ -25,7 +25,7 @@ from app.services.jump import (SDE_LATEST_URL, SDE_ZIP_URL, _central_dir, _get_j
 log = logging.getLogger(__name__)
 
 STATUS_KEY = "mfg:sde_status"
-SCHEMA = 3          # bump when the import reads more of CCP's data (2: reprocessing, 3: research times)
+SCHEMA = 4          # bump when the import reads more of CCP's data (2: reprocessing, 3: research times, 4: what everything reprocesses into)
 ACTIVITIES = ("manufacturing", "reaction", "invention", "copying", "research_material", "research_time")
 UA = {"User-Agent": "conserve-mass-ops"}
 
@@ -256,17 +256,16 @@ async def import_sde(force: bool = False) -> dict:
                 if tid not in decryptors or decryptors[tid] == (1.0, 0, 0, 0):
                     if name in DECRYPTOR_FALLBACK:
                         decryptors[tid] = DECRYPTOR_FALLBACK[name]
-            # What unrefined reaction products reprocess into (alchemy).
-            unrefined = {t["type_id"] for t in types if t["name"].startswith("Unrefined ")}
+            # What everything reprocesses into: unrefined reaction products (alchemy), and the
+            # ore and loot a reprocessing haul job turns into minerals.
             reproc = []
-            if unrefined:
+            if types:
                 await step("reprocessing")
                 try:
                     async for r in _rows(z, "typeMaterials.jsonl"):
-                        if r["_key"] in unrefined:
-                            for m in r.get("materials") or []:
-                                reproc.append({"type_id": r["_key"], "material_type_id": m["materialTypeID"],
-                                               "quantity": m["quantity"]})
+                        for m in r.get("materials") or []:
+                            reproc.append({"type_id": r["_key"], "material_type_id": m["materialTypeID"],
+                                           "quantity": m["quantity"]})
                 except (FileNotFoundError, LookupError) as e:
                     log.info("Reprocessing data unavailable (%s)", e)
         await step("saving")

@@ -368,7 +368,8 @@ def alchemy_routes(db: Session) -> dict[int, Alchemy]:
         rec = recipes(db)
         by_name = {t.name: t for t in db.scalars(select(SdeType).where(SdeType.name.like("Unrefined %")))}
         reproc: dict[int, dict[int, int]] = {}
-        for r in db.scalars(select(SdeTypeMaterial)):
+        for r in db.scalars(select(SdeTypeMaterial).where(
+                SdeTypeMaterial.type_id.in_([t.type_id for t in by_name.values()]))):
             reproc.setdefault(r.type_id, {})[r.material_type_id] = r.quantity
         names_ = {t.type_id: t.name for t in db.scalars(select(SdeType).where(
             SdeType.type_id.in_([x for x, r in rec.items() if r.activity == "reaction"])))}
