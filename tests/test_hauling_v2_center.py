@@ -763,6 +763,9 @@ def test_a_reprocessing_job_gives_back_minerals_not_its_loot(center, client):  #
     v = hauls.verify(db, job)
     assert v["ok"] and not v["issues"]
     assert hauls.summary(db, job)["returned_pct"] == pytest.approx(1.0)
+    back = board._handed_back(db, job)                  # the board card checks the minerals too
+    assert back["pct"] == pytest.approx(1.0) and back["accepted"] == pytest.approx(1.0)
+    assert back["missing"] == [] and back["extra"] == []
     assert hauls.close_out(db, job) and job.status == "delivered"
 
 
