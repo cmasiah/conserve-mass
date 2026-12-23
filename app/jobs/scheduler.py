@@ -11,7 +11,7 @@ from sqlalchemy.exc import OperationalError
 
 from app.config import get_settings
 from app.db import is_locked_error, session_scope
-from app.services.assets import sync_assets
+from app.services.assets import CHECK_MINUTES, sync_assets
 from app.services import imgcache
 from app.services.backup import run_backup
 from app.services.contract_sync import sync_corporation_contracts
@@ -111,7 +111,7 @@ def start() -> None:
                       _every(minutes=s.industry_blueprints_poll_minutes),
                       id="industry_blueprints",
                       next_run_time=datetime.now() + timedelta(seconds=105))
-    scheduler.add_job(_guarded(sync_assets), _every(minutes=s.assets_poll_minutes),
+    scheduler.add_job(_guarded(sync_assets), _every(minutes=CHECK_MINUTES),      # reads a list when ESI has a new one
                       id="industry_assets", next_run_time=datetime.now() + timedelta(seconds=135))
     from app.services.characters import refresh_corps
     scheduler.add_job(_guarded(refresh_corps), _every(minutes=30), id="char_corps",

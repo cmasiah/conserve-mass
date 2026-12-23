@@ -9,6 +9,7 @@ location of every stack (structure, corp division, container path) is worked out
 then, so pages and exports never call ESI.
 """
 import logging
+from datetime import timedelta
 from dataclasses import dataclass, field
 
 from collections import defaultdict
@@ -20,7 +21,7 @@ from app.config import get_settings
 from app.db import session_scope, utcnow
 from app.esi import client as esi
 from app.esi import resolver
-from app.models import Asset, AssetNode, AssetWatch, EntityName, Location, MaterialTarget, TypeInfo
+from app.models import Asset, AssetNode, AssetWatch, EntityName, Location, MaterialTarget, SyncState, TypeInfo
 from app.services import industry
 from app.services.places import OFFICE_TYPE_ID, is_station, is_system
 from app.services.type_info import resolve_types
@@ -126,7 +127,25 @@ def _char_names(db, ids: list[int]) -> list[str]:
 
 # ------------------------------------------------------------------ sync
 
+CHECK_MINUTES = 5                       # how often to look whether a list is due (no ESI call when none is)
+RETRY = timedelta(minutes=15)
+
+
+def due(db: Session, key: str) -> bool:
+    """Is it time to read this owner's assets again? As soon as ESI's copy of its own list runs
+    out: checking once an hour against an hour-long cache often came a moment too early, and the
+    list was then up to two hours old. After a failure: a quarter of an hour later."""
+    st, now = db.get(SyncState, key), utcnow()
+    if st is None or st.last_attempt_at is None:
+        return True
+    if st.last_error or st.expires_at is None:
+        return now - st.last_attempt_at >= RETRY
+    slower = timedelta(minutes=get_settings().assets_poll_minutes) - timedelta(hours=1)      # set to poll less often
+    return st.expires_at + max(slower, timedelta(0)) <= now
+
+
 async def sync_assets() -> None:
+    read = False
     with session_scope() as db:
         from app.services.corps import forget_untracked
         if forget_untracked(db):
@@ -135,6 +154,9 @@ async def sync_assets() -> None:
         structure_token: str | None = None
         for tok in industry._personal_tokens(db, SCOPE_CHAR_ASSETS, "assets"):
             cid = tok.character_id
+            if not due(db, f"assetsync:char:{cid}"):
+                continue
+            read = True
             try:
                 token = await esi.access_token(db, cid)
                 res = await esi.get_cached_paged(db, f"assetsync:char:{cid}",
@@ -155,6 +177,8 @@ async def sync_assets() -> None:
                 structure_token = structure_token or token
 
         for corp_id in industry._tracked_corp_ids(db):
+            if not due(db, f"assetsync:corp:{corp_id}"):
+                continue
             try:
                 res = await industry._corp_get(db, corp_id, SCOPE_CORP_ASSETS,
                                                f"assetsync:corp:{corp_id}",
@@ -165,6 +189,7 @@ async def sync_assets() -> None:
                 continue
             if res is None:
                 continue  # no Director+ character with the Director role
+            read = True
             if not res.not_modified:
                 n = store(db, "corporation", corp_id, res.data)
                 log.info("Corp assets for %s: %d stacks", corp_id, n)
@@ -178,6 +203,9 @@ async def sync_assets() -> None:
             await _name_containers(db, "corporation", corp_id, cpost)
             structure_token = structure_token or await industry._corp_token(
                 db, corp_id, industry.SCOPE_STRUCTURES)
+
+        if not read:
+            return                       # nobody's list was due
 
         # Names: item types (batched), stations/structures (capped per run).
         type_ids = set(db.scalars(select(Asset.type_id).distinct()))

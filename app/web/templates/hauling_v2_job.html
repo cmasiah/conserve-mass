@@ -108,7 +108,7 @@
   <section class="ore-panel" id="pickups" data-live="pickups">
     <h2>Stations<span class="ore-tag">{{ pickups | length }}</span></h2>
     <table class="ore-t" data-nosort>
-      <thead><tr><th>System</th><th>Station</th><th class="num">m³</th><th class="num">Accepted</th><th>Drop-off</th><th>Assets</th><th></th></tr></thead>
+      <thead><tr><th>System</th><th>Station</th><th class="num">m³</th><th class="num">Accepted</th><th>Drop-off</th><th>Status</th><th></th></tr></thead>
       <tbody>
       {% for p in pickups %}
         {% set note = ('Assets: nothing left there' if p.left == 0 else 'Assets still show ' ~ '{:,}'.format(p.left) ~ ' units there') if (p.cleared and p.left is not none) else '' %}
@@ -120,8 +120,8 @@
           <td>{% if p.location_id %}<form method="post" action="/hauls/{{ job.id }}/drop" class="hv-row hv-tight"><input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="location_id" value="{{ p.location_id }}">
             <span>→ {{ p.drop or '?' }}</span><input name="system" value="" placeholder="change" aria-label="Drop-off for {{ p.system }}" autocomplete="off" size="9">
             <button type="submit" class="hv-pill hv-pill-btn">Set</button></form>{% else %}→ {{ p.drop or '?' }}{% endif %}</td>
-          <td class="{{ 'warn' if p.cleared and p.left }}">{{ note }}</td>
-          <td>{% if p.location_id and (p.cleared or p.accepted) %}
+          <td class="{{ 'warn' if p.cleared and p.left }}">{% if p.there_pct %}<i class="hv-pill {{ 'hv-pill-ok' if p.there_pct >= 0.999 else 'hv-pill-front' }}" {{ tc(p.system, [['Delivered', p.m3_there | m3, 'of ' ~ (p.m3 | m3)]]) }}>{{ 'Delivered' if p.there_pct >= 0.999 else '%.0f%% delivered' | format(p.there_pct * 100) }}</i> {% endif %}{{ note }}</td>
+          <td>{% if p.location_id and (p.cleared or (p.accepted and p.there_pct < 0.999)) %}
             <form method="post" action="/hauls/{{ job.id }}/pickup"><input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="location_id" value="{{ p.location_id }}"><input type="hidden" name="on" value="{{ 0 if p.cleared else 1 }}">
               <button type="submit" class="{{ 'hv-pill hv-pill-btn' if p.cleared else 'ore-chip' }}">{{ '↩ Undo' if p.cleared else 'Done?' }}</button></form>{% endif %}</td>
         </tr>
@@ -132,7 +132,7 @@
 
   {% if legs %}
   <section class="ore-panel" id="deliveries" data-live="deliveries">
-    <h2>Deliveries<span class="ore-tag">{{ legs | length }}</span></h2>
+    <h2>Deliveries<span class="ore-tag">{{ legs | length }}</span>{% if assets_at %}<span class="ore-tag">assets from {{ assets_at | delta(now) }}</span>{% endif %}</h2>
     <table class="ore-t" data-nosort>
       <thead><tr><th>Route</th><th class="num">m³</th><th class="num">Item types</th><th class="num">At the drop-off</th><th class="num">Contracted back</th><th class="num">Short</th></tr></thead>
       <tbody>{% for lg in legs %}{% set short_n = lg.rows | selectattr('received') | rejectattr('short', 'le', 0) | list | length %}
