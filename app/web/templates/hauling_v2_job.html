@@ -65,8 +65,8 @@
       {#- Two drop-offs in one job: each as a job of its own against flown together; and the in-system part -#}
       <dl class="hv-strip3">
         {% if card.apart and card.together %}{% set A, T = card.apart, card.together %}
-        <div><dt>Apart · {{ A.jobs }} jobs</dt><dd class="num">{{ A.price | isk }}</dd></div>
-        <div><dt>Together</dt><dd class="num">{{ T.price | isk }}</dd></div>
+        <div><dt>Apart · {{ A.jobs }} jobs{% if T.priced_apart %} · quoted{% endif %}</dt><dd class="num {{ 'pos' if T.priced_apart }}">{{ A.price | isk }}</dd></div>
+        <div><dt>Together{% if not T.priced_apart %} · quoted{% endif %}</dt><dd class="num {{ 'dim' if T.priced_apart }}">{{ T.price | isk }}</dd></div>
         <div><dt>Fuel apart</dt><dd class="num">{{ A.fuel | isk }}</dd></div>
         <div><dt>Fuel together</dt><dd class="num">{{ T.fuel | isk }}</dd></div>
         <div><dt>Fuel saved</dt><dd class="num {{ 'pos' if A.fuel - T.fuel > 0 else 'dim' }}">{{ (A.fuel - T.fuel) | isk }}</dd></div>
@@ -262,13 +262,16 @@
   <section class="ore-panel" id="contracts">
     <h2>Contracts<span class="ore-tag">{{ s.contracts }}</span></h2>
     <table class="ore-t sortable" data-sort-key="hv2.job.contracts">
-      <thead><tr><th data-sort="text">Issued</th><th data-sort="text">From</th><th data-sort="text">Status</th><th data-sort="text">Pickup</th><th class="num" data-sort="num">m³</th><th class="num" data-sort="num">Value</th><th data-sort="text">Title</th><th></th></tr></thead>
-      <tbody>{% for c in job.contracts %}
+      <thead><tr><th data-sort="text">Issued</th><th data-sort="text">From</th><th data-sort="text">Status</th><th data-sort="text">Pickup</th><th data-sort="text">Lane</th><th class="num" data-sort="num">m³</th><th class="num" data-sort="num">Alone</th><th class="num" data-sort="num">Value</th><th data-sort="text">Title</th><th></th></tr></thead>
+      <tbody>{% set per = (card.per_contract if card else {}) or {} %}{% for c in job.contracts %}
         <tr><td class="num" data-v="{{ c.date_issued.isoformat() }}">{{ c.date_issued | dt }}</td>
           <td>{{ c.from_name }}{% if c.via_name %} <span class="dim">via {{ c.via_name }}</span>{% endif %}</td>
           <td><i class="hv-pill{{ ' hv-pill-front' if c.status == 'outstanding' }}">{{ c.status | replace('_', ' ') }}</i></td>
           <td>{{ c.start_location.system_name if c.start_location else '?' }} <span class="dim">{{ (c.start_location.name or '') | truncate(40) if c.start_location }}</span></td>
-          <td class="num" data-v="{{ c.volume_m3 or 0 }}">{{ c.volume_m3 | m3 }}</td><td class="num" data-v="{{ c.value_isk or 0 }}">{{ c.value_isk | isk }}</td>
+          {% set pc = per.get(c.contract_id) %}<td>{{ pc.lane if pc else '—' }}</td>
+          <td class="num" data-v="{{ c.volume_m3 or 0 }}">{{ c.volume_m3 | m3 }}</td>
+          <td class="num" data-v="{{ pc.price if pc else 0 }}">{{ pc.price | isk if pc else '—' }}</td>
+          <td class="num" data-v="{{ c.value_isk or 0 }}">{{ c.value_isk | isk }}</td>
           <td class="dim">{{ c.title or '' }}</td>
           <td><div class="hv-row hv-tight"><form method="post" action="/hauls/contract/{{ c.contract_id }}/move" class="hv-row hv-tight"><input type="hidden" name="csrf" value="{{ csrf }}">
               <select name="target" aria-label="Move"><option value="new">Split into new job</option>{% for o in others %}<option value="{{ o.id }}">Move to {{ o.code }} · {{ o.title or o.requester }}</option>{% endfor %}</select>
