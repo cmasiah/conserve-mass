@@ -553,7 +553,8 @@ def division_arrivals(db: Session, job: BulkJob) -> int:
     is counted from the division itself. Returns 1 when it moved the job."""
     if job.status not in ("new", "accepted") or not hauling_divisions(db):
         return 0
-    if not any(r["in_division"] for leg in legs(db, job) for r in leg["rows"]):
+    # Only goods you've accepted can have arrived: the same item type there belongs to another job.
+    if not any(r["in_division"] and r["received"] for leg in legs(db, job) for r in leg["rows"]):
         return 0
     job.status = "hauling"
     db.flush()
