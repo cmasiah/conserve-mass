@@ -30,6 +30,7 @@
       list.hidden = false;
     };
     const pick = async it => {
+      clearTimeout(timer); seq++;                // a search still on its way must not reopen the list
       q.value = it.name; list.hidden = true; type.value = it.type_id;
       const r = await fetch(`/industry/manufacturing/defaults?type_id=${it.type_id}`, { credentials: 'same-origin' });
       const d = await r.json();
@@ -53,6 +54,8 @@
         items = await r.json(); active = items.length ? 0 : -1; draw();
       }, 160);
     });
+    // Back in the box after picking: the picked name is selected, so typing starts a new search.
+    q.addEventListener('focus', () => { if (type.value) setTimeout(() => q.select()); });
     q.addEventListener('keydown', e => {
       if (list.hidden) return;
       if (e.key === 'ArrowDown') { active = Math.min(items.length - 1, active + 1); draw(); e.preventDefault(); }
@@ -68,18 +71,34 @@
   }
 
   // ---- saves in the background, then the page content is swapped in place
-  async function refresh() {
-    const y = window.scrollY;
+  // Someone is typing, or answering a box: a refresh nobody asked for waits.
+  const busy = () => {
+    const m = main(), el = document.activeElement;
+    return !!m && (!!m.querySelector('dialog[open]')
+      || (m.contains(el) && el.matches('input, textarea, select')));
+  };
+  // quiet: the page's own refresh (prices landed). Gives way to typing; false = not done yet.
+  async function refresh(quiet = false) {
+    if (quiet && busy()) return false;
     const open = [...document.querySelectorAll('#tree details.tn[open]')].map(d => d.dataset.k);
     const openIds = [...document.querySelectorAll('#mfg-main details[id][open]')].map(d => d.id);
     const drawers = [...document.querySelectorAll('#mfg-main .drawer:not([hidden])')].map(d => d.id);
+    const grpOpen = [...document.querySelectorAll('#steps tbody.grp.open .grp-row td:first-child')].map(td => td.dataset.v);
     const r = await fetch(location.href, { credentials: 'same-origin' });
+    if (!r.ok) throw new Error(r.status);
     const doc = new DOMParser().parseFromString(await r.text(), 'text/html');
+    if (quiet && busy()) return false;           // typing began while the page was on its way
+    const y = window.scrollY;
     const a = main(), b = doc.getElementById('mfg-main') || doc.querySelector('main');
     // Hold the page height while the content is swapped, so the view can't be clamped to the top.
     if (a) a.style.minHeight = a.offsetHeight + 'px';
+    // An item being added stays as it is, with what was typed or picked.
+    const adding = document.getElementById('add-form'), addQ = document.getElementById('add-q');
+    const keep = adding && addQ && addQ.value ? adding : null;
+    const had = keep && keep.contains(document.activeElement) ? document.activeElement : null;
     if (a && b) a.innerHTML = b.innerHTML;
-    const grpOpen = [...document.querySelectorAll('#steps tbody.grp.open .grp-row td:first-child')].map(td => td.dataset.v);
+    const blank = keep && document.getElementById('add-form');
+    if (blank) { blank.replaceWith(keep); if (had) had.focus({ preventScroll: true }); }
     if (window.cmassSortable) window.cmassSortable(a);
     if (window.cmassGroups) window.cmassGroups(a);
     if (window.cmassFolds) window.cmassFolds(a);
@@ -94,11 +113,11 @@
     openIds.forEach(id => { const d = document.getElementById(id); if (d) d.open = true; });
     drawers.forEach(id => { const d = document.getElementById(id); if (d) d.hidden = false; });
     autoShow();
-    showIdle();
     wireSearch();
     restoreFilters();
     window.scrollTo(0, y);
     if (a) requestAnimationFrame(() => { a.style.minHeight = ''; window.scrollTo(0, y); });
+    return true;
   }
   document.addEventListener('submit', async e => {
     const f = e.target;
@@ -111,8 +130,15 @@
       const r = await fetch(f.action, { method: 'POST', body, credentials: 'same-origin',
                                         headers: { 'X-Requested-With': 'fetch' } });
       if (!r.ok) throw new Error(r.status);
-      await refresh();
-    } catch (err) { f.submit(); }
+    } catch (err) {                              // not saved: send it the plain way, with the button pressed
+      if (e.submitter && e.submitter.name) {
+        const h = document.createElement('input');
+        h.type = 'hidden'; h.name = e.submitter.name; h.value = e.submitter.value; f.append(h);
+      }
+      f.submit(); return;
+    }
+    // Saved: never send it a second time, whatever happens to the refresh.
+    try { await refresh(); } catch (err) { console.error(err); location.reload(); }
   });
   document.addEventListener('change', e => {
     const f = e.target.form;
@@ -200,7 +226,12 @@
     const m = document.getElementById('mfg-main');
     if (!m || !m.dataset.pricing || priceTries >= 3) return;
     priceTries += 1;
-    setTimeout(async () => { await refresh(); waitForPrices(); }, 6000);
+    const go = async () => {
+      let done = true;
+      try { done = await refresh(true); } catch (e) { console.error(e); }
+      if (done) waitForPrices(); else setTimeout(go, 2000);
+    };
+    setTimeout(go, 6000);
   }
 
   keyTree();

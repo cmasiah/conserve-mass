@@ -1992,3 +1992,22 @@ def test_busy_slots_join_the_plan_when_their_job_ends(client, seeded, monkeypatc
     assert me.slots["manufacturing"] == 0 and len(me.frees["manufacturing"]) == cap
     assert me.jobs and not [u for u in busy.unassigned if u["activity"] == "manufacturing"]
     assert min(j["start"] for j in me.jobs if j["activity"] == "manufacturing") >= 2 * 3600 - 120
+
+
+def test_the_page_refresh_calls_only_functions_that_exist():
+    """A leftover call to a deleted helper stopped the refresh halfway: the search box went dead
+    after every in-place edit and once prices had loaded."""
+    from pathlib import Path
+    for path in Path("app/web/static").glob("*.js"):
+        src = path.read_text()
+        for name in set(re.findall(r"^\s*(?:await\s+)?([A-Za-z_]\w*)\([^()]*\);", src, re.M)):
+            if name in {"addEventListener", "alert", "clearInterval", "clearTimeout", "fetch", "requestAnimationFrame", "setInterval", "setTimeout"}:
+                continue
+            assert re.search(rf"function\*?\s+{name}\b|\b{name}\s*=[^=]|[,{{(]\s*{name}\s*[,)}}=]", src), f"{path.name} calls {name}(), which it doesn't have"
+
+
+def test_the_page_refresh_gives_way_to_typing():
+    from pathlib import Path
+    js = Path("app/web/static/manufacturing.js").read_text()
+    assert "refresh(true)" in js and js.count("if (quiet && busy()) return false;") == 2      # before and after the fetch
+    assert "blank.replaceWith(keep)" in js                                                      # a half-added item survives an edit
