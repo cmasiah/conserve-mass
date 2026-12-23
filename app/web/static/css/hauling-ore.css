@@ -165,6 +165,10 @@
 .ore-hud .hv-svg .m-pilot path { fill: var(--bone); stroke: var(--canvas); stroke-width: 1; }
 .ore-hud .hv-svg .m-pilot text { fill: var(--bone); font-size: 9.5px; }
 .ore-hud .hv-svg.is-glide .m-pilot { transition: transform .7s ease; }
+.ore-hud .hv-svg .leg-hauled { fill: none; stroke: var(--steel); stroke-width: 1.4; opacity: .35; }
+.ore-hud .hv-svg .m-stop.is-hauled { opacity: .55; }
+.ore-hud .hv-svg .m-stop.is-hauled circle { stroke: var(--steel); }
+.ore-hud .hv-svg .m-stop.is-hauled text { fill: var(--steel); }
 .ore-hud .hv-svg .leg { fill: none; stroke: var(--steel); stroke-width: 1.6; stroke-dasharray: 5 4; }
 .ore-hud .hv-svg .leg.is-loaded { stroke: var(--amber); stroke-dasharray: none; stroke-width: 2; }
 .ore-hud .hv-svg .leg.is-done { opacity: .22; }

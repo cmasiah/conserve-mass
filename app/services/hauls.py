@@ -681,6 +681,8 @@ def summary(db: Session, job: BulkJob) -> dict:
         stage = "closed"
     elif not acc:
         stage = "waiting"
+    elif len(acc) < len(live):
+        stage = "collecting"            # contracts still to accept: moving the accepted ones isn't the job done
     elif active and returned_pct >= 0.999:
         stage = "contracted"            # everything contracted back: waiting for them
     elif (places and places <= done) or (m3_acc and m3_hauled >= m3_acc - 1):
