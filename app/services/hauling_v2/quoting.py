@@ -247,6 +247,33 @@ def reprice_job(db: Session, job, *, hulls: int | str = "auto", s: pricing.Setti
         out["apart"] = {"price": sum(q.price for q in apart) + local_m3 * s.local_rate,
                         "fuel": sum(p.isk for p in alone.values()), "jobs": len(apart)}
         out["together"] = {"price": quote.price, "fuel": fuel, "shuttle": pair is not None}
+        # Never more than the customer would pay sending each drop-off as its own job (a
+        # Cherry hub lane's fixed price stands alone, but one floor over the whole job
+        # would take it in): the cheaper of the two is the quote.
+        cheaper = out["apart"]["price"] - quote.price
+        if cheaper < -0.5 and not quote.refusal:
+            quote.price += cheaper
+            quote.target += cheaper
+            if quote.list_price:
+                quote.list_price += cheaper
+            quote.terms["priced_apart"] = True
+            out["together"]["priced_apart"] = True
+    # What each contract would cost on its own: its lane, its share of that drop-off's fuel.
+    per: dict[int, dict] = {}
+    hub_m3 = {b: sum(m3 for (_a, bb), m3 in remote.items() if bb == b) for b in by_hub}
+    for c in job.live:
+        pick = c.start_location.system_id if c.start_location else None
+        drop = c.drop_system_id or hub.system_id
+        m3 = c.volume_m3 or 0.0
+        if not pick or m3 <= 0:
+            continue
+        lane = f"{names.get(pick, '?')} → {names.get(drop, '?')}"
+        if pick == drop:
+            per[c.contract_id] = {"lane": lane, "price": m3 * s.local_rate}
+        elif drop in alone:
+            share = alone[drop].isk * m3 / hub_m3[drop] if hub_m3.get(drop) else 0.0
+            per[c.contract_id] = {"lane": lane, "price": quote_of({(pick, drop): m3}, share).price}
+    out["per_contract"] = per
     out.update(quote=quote, plan=plan, stand_in_fleet=stand_in, should=quote.price,
                difference=out["charged"] - quote.price,
                difference_share=(out["charged"] / quote.price - 1) if quote.price else None)

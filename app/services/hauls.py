@@ -548,23 +548,16 @@ def hauling_division_stock(db: Session, systems: set[int], types: set[int],
 
 def division_arrivals(db: Session, job: BulkJob) -> int:
     """Goods of this job showing in a Hauling division at its drop-off: it's being hauled, so
-    tick that drop-off's pickups (the job moves to hauling, the customer's tracker to In
-    transit) without waiting for you to. Returns how many pickups it ticked."""
+    the job moves to hauling (the customer's tracker to In transit) without waiting for you.
+    Its pickups stay unticked: part of a load arriving isn't all of it, and how much is there
+    is counted from the division itself. Returns 1 when it moved the job."""
     if job.status not in ("new", "accepted") or not hauling_divisions(db):
         return 0
-    ticked = 0
-    done = cleared(job)
-    for leg in legs(db, job):
-        if not any(r["in_division"] for r in leg["rows"]):
-            continue
-        for c in job.live:
-            drop = c.drop_system_id or job.dest_system_id
-            if drop == leg["drop_id"] and c.status in FINISHED_EX and c.start_location_id \
-                    and c.start_location_id not in done:
-                set_cleared(db, job, c.start_location_id, True)
-                done.add(c.start_location_id)
-                ticked += 1
-    return ticked
+    if not any(r["in_division"] for leg in legs(db, job) for r in leg["rows"]):
+        return 0
+    job.status = "hauling"
+    db.flush()
+    return 1
 
 
 def _structure_types(db: Session, ids: set[int]) -> dict[int, str]:
@@ -672,7 +665,7 @@ def summary(db: Session, job: BulkJob) -> dict:
     places = {c.start_location_id for c in live}
     systems = {c.start_location.system_id for c in live if c.start_location}
     dest = db.get(MapSystem, job.dest_system_id) if job.dest_system_id else None
-    led = ledger(db, job) if job.returns else []
+    led = ledger(db, job) if acc else []     # what reached the drop-off counts as hauled, returns or not
     returned_pct = _returned_share(led)
     if job.reprocess and job.returns:    # share of the expected minerals in returns
         lines = verify(db, job, led)["lines"]

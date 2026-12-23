@@ -710,6 +710,12 @@ def test_a_job_with_two_drop_offs_that_dont_pair_prices_every_part(center):  # n
     assert hauls.split_job(db, job) == 0
     r = quoting.reprice_job(db, job)
     assert r["error"] is None and set(r["hubs"]) == {"AC2E-3", "C-N4OD"} and r["apart"]["jobs"] == 2
+    # never quoted above sending each drop-off as its own job
+    assert r["quote"].price <= r["apart"]["price"] + 0.5
+    assert bool(r["together"].get("priced_apart")) == (r["together"]["price"] > r["apart"]["price"] + 0.5)
+    # each contract priced on its own lane
+    assert set(r["per_contract"]) == {40, 41} and all(v["price"] > 0 for v in r["per_contract"].values())
+    assert r["per_contract"][41]["lane"].endswith("→ C-N4OD")
 
 
 def test_a_reprocessing_job_gives_back_minerals_not_its_loot(center, client):  # noqa: F811

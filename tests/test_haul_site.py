@@ -674,6 +674,14 @@ def test_goods_in_a_hauling_division_move_the_job_on_and_the_map_flies_the_whole
     db.expire_all()
     job = db.get(type(job), job.id)
     assert job.status == "hauling" and hauls.legs(db, job)[0]["rows"][0]["in_division"] == 8
+    sm = hauls.summary(db, job)                    # 8 of 20 there: in flight, not all hauled
+    assert not hauls.cleared(job) and sm["stage"] == "collecting" and sm["pct"] == pytest.approx(0.4)
+    from app.services.hauling_v2 import board
+    lane, card = board._job_card(db, job)           # on its way, and only the rest gets planned
+    assert lane == "flight" and card["selectable"]
+    _hub, stops, _p = board._job_stops(db, job)
+    assert list(stops.values()) == [pytest.approx(600_000)]
+    assert [n for rows in board._stop_items(db, job, set(stops)).values() for _t, _u, n in rows] in ([], [12])
     _sign_in(c, monkeypatch)
     d = c.get(f"/order/b{job.id}.json?map=1").json()
     assert d["label"] == "In transit"
