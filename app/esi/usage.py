@@ -40,6 +40,7 @@ _FAMILIES = [
     (re.compile(r"^/characters/\d+/fatigue"), "Jump fatigue"),
     (re.compile(r"^/characters/\d+/planets"), "Planets"),
     (re.compile(r"^/characters/\d+/orders"), "Market orders"),
+    (re.compile(r"^/corporations/\d+/orders"), "Corp market orders"),
     (re.compile(r"^/characters/\d+/notifications"), "Notifications"),
     (re.compile(r"^/incursions"), "Incursions"),
     (re.compile(r"^/industry/(systems|facilities)"), "Industry indices"),

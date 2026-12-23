@@ -3,16 +3,17 @@
 {% block title %}Wallet · {{ APP_NAME }}{% endblock %}
 {% block head %}<link rel="stylesheet" href="/static/css/ore.css?v={{ ASSET_V }}"><link rel="stylesheet" href="/static/css/ore-industry.css?v={{ ASSET_V }}"><link rel="stylesheet" href="/static/wallet.css?v={{ ASSET_V }}">{% endblock %}
 {% block content %}
+{% macro url(r=range, w=who, s=side) %}?{{ {'range': r, 'who': w, 'side': s, 'item': find} | urlencode }}{% endmacro %}
 <div class="ore-hud" id="live" data-poll="600">
   <header class="ore-head">
     <h1>Wallet</h1><span class="ore-sub">balances · where ISK came from · fees</span>
     <span class="ore-r">
-      <nav class="ore-seg" aria-label="Period"><span class="ore-seg-l">Period</span>{% for r in ranges %}<a class="ore-seg-b" data-live href="?range={{ r }}&who={{ who }}" aria-pressed="{{ 'true' if r == range else 'false' }}">{{ r }}</a>{% endfor %}</nav>
-      <nav class="ore-seg" aria-label="Whose"><span class="ore-seg-l">Whose</span>{% for k, label in scopes %}<a class="ore-seg-b" data-live href="?range={{ range }}&who={{ k }}" aria-pressed="{{ 'true' if k == who else 'false' }}">{{ label }}</a>{% endfor %}</nav>
+      <nav class="ore-seg" aria-label="Period"><span class="ore-seg-l">Period</span>{% for r in ranges %}<a class="ore-seg-b" data-live href="{{ url(r=r) }}" aria-pressed="{{ 'true' if r == range else 'false' }}">{{ r }}</a>{% endfor %}</nav>
+      <nav class="ore-seg" aria-label="Whose"><span class="ore-seg-l">Whose</span>{% for k, label in scopes %}<a class="ore-seg-b" data-live href="{{ url(w=k) }}" aria-pressed="{{ 'true' if k == who else 'false' }}">{{ label }}</a>{% endfor %}</nav>
     </span>
   </header>
 
-  {% if not wallets and not journal %}
+  {% if not wallets and not journal and not deals.n_orders and not deals.trades %}
   <div class="ore-bar"><span class="hv-err">No wallet data yet</span> <a class="ore-preset small" href="/characters">Link characters</a></div>
   {% else %}
   <div class="ore-kpis wl-kpis">
@@ -32,6 +33,49 @@
     <div class="wl-legend"><span><i class="k-total"></i>Total</span><span><i class="k-personal"></i>Personal</span><span><i class="k-corp"></i>Corp</span>
       <span class="dim">· bars: ISK in (up) and out (down) each day</span></div>
     {% else %}<span class="ore-empty">Builds up from each sync · needs two days</span>{% endif %}
+  </section>
+
+  <section class="ore-panel" id="dealings">
+    <div class="ore-bar wl-deal-bar">
+      <h2>Orders and trades</h2><span class="ore-tag">All time</span>
+      <span class="ore-spacer"></span>
+      <nav class="ore-seg" aria-label="Side">{% for k, label in sides %}<a class="ore-seg-b" data-live href="{{ url(s=k) }}" aria-pressed="{{ 'true' if k == side else 'false' }}">{{ label }}</a>{% endfor %}</nav>
+      <form data-live action="/wallet" method="get">
+        <input type="hidden" name="range" value="{{ range }}"><input type="hidden" name="who" value="{{ who }}"><input type="hidden" name="side" value="{{ side }}">
+        <input class="ore-find" type="search" name="item" value="{{ find }}" placeholder="Item name, then Enter" aria-label="Find an item" autocomplete="off">
+      </form>
+    </div>
+    {% if deals.sums %}<div class="hv-pills wl-deal-sums">{% for s in deals.sums %}
+      <i class="hv-pill {{ 'hv-pill-front' if s.buy else 'hv-pill-ok' }}" {{ tc('Bought' if s.buy else 'Sold', [['Units', '{:,}'.format(s.qty), ''], ['Average each', '{:,.2f}'.format(s.avg) if s.avg is not none else '—', ''], ['Total', '{:,.2f}'.format(s.isk), ''], ['Last', s.at | dt, '']], 'Trades since ' ~ (deals.trades_since | dt)) }}>{{ 'Bought' if s.buy else 'Sold' }} {{ '{:,}'.format(s.qty) }}{% if s.avg is not none %} · avg {{ '{:,.2f}'.format(s.avg) }}{% endif %} · {{ s.isk | isk }} · last {{ s.at.strftime('%Y-%m-%d') }}</i>{% endfor %}</div>{% endif %}
+
+    <h3 class="wl-sub">Orders <span class="ore-tag">{{ '{:,}'.format(deals.n_orders) }}</span>{% if deals.orders_since %} <span class="dim">since {{ deals.orders_since.strftime('%Y-%m-%d') }}</span>{% endif %}</h3>
+    <div class="wl-scroll"><table class="ore-t sortable" id="wallet-orders" data-sort-key="wallet-orders" data-page-size="10">
+      <thead><tr><th data-sort="num">Placed</th><th data-sort="text">Item</th><th data-sort="text">Wallet</th><th class="wl-where" data-sort="text">Where</th><th class="num" data-sort="num">Price each</th><th class="num" data-sort="num">Filled</th><th class="num" data-sort="num">Value</th><th data-sort="text">Status</th><th data-sort="num">Closed</th></tr></thead>
+      <tbody>{% for r in deals.orders %}{% set o = r.o %}
+        <tr><td class="dim wl-day" data-v="{{ o.placed.timestamp() }}">{{ o.placed.strftime('%Y-%m-%d') }}</td>
+          <td data-v="{{ r.name }}"><img src="/img/types/{{ o.type_id }}/icon?size=32" width="20" height="20" alt="" loading="lazy" data-img-broken="remove"> <span data-copy="{{ r.name }}" {{ tc(r.name, [['Order', 'buy' if o.is_buy else 'sell', r.where], ['Placed', o.placed | dt, r.by], ['Price changed', o.issued | dt if r.repriced else '—', ''], ['Price each', '{:,.2f}'.format(o.price), 'last price' if r.repriced else ''], ['Filled', '{:,} of {:,}'.format(r.done, o.volume_total), '%.0f%%' | format(r.pct)], ['Value', '{:,.2f}'.format(r.value), ''], ['Last trade', r.traded | dt if r.traded else '—', '']], 'Click to copy the name') }}>{{ r.name }}</span>
+            <i class="hv-pill {{ 'hv-pill-front' if o.is_buy }}">{{ 'buy' if o.is_buy else 'sell' }}</i></td>
+          <td class="dim" data-v="{{ r.who }}">{{ r.who }}</td><td class="dim wl-where" data-v="{{ r.where }}">{{ r.where }}</td>
+          <td class="num" data-v="{{ o.price }}">{{ '{:,.2f}'.format(o.price) }}</td>
+          <td class="num" data-v="{{ r.done }}">{{ '{:,}'.format(r.done) }}{% if o.volume_remain %} <span class="dim">{{ '%.0f' | format(r.pct) }}%</span>{% endif %}</td>
+          <td class="num" data-v="{{ r.value }}">{{ r.value | isk if r.value else '—' }}</td>
+          <td data-v="{{ o.state }}"><i class="hv-pill {{ {'filled': 'hv-pill-ok', 'open': 'hv-pill-front', 'cancelled': 'hv-pill-cap'}.get(o.state, '') }}">{{ o.state }}</i></td>
+          <td class="dim wl-day" data-v="{{ r.closed.timestamp() if r.closed else 0 }}">{{ r.closed.strftime('%Y-%m-%d') if r.closed else '—' }}</td></tr>
+      {% else %}<tr><td colspan="9" class="dim">{{ 'No match' if find or side != 'all' else 'None yet' }}</td></tr>{% endfor %}</tbody>
+    </table></div>
+
+    <h3 class="wl-sub">Trades <span class="ore-tag">{{ '{:,}'.format(deals.trades | length) }}</span>{% if deals.trades_since %} <span class="dim">since {{ deals.trades_since.strftime('%Y-%m-%d') }}</span>{% endif %}</h3>
+    <div class="wl-scroll"><table class="ore-t sortable" id="wallet-trades" data-sort-key="wallet-trades" data-page-size="10">
+      <thead><tr><th data-sort="num">When</th><th data-sort="text">Item</th><th data-sort="text">Wallet</th><th class="wl-where" data-sort="text">Where</th><th class="num" data-sort="num">Price each</th><th class="num" data-sort="num">Units</th><th class="num" data-sort="num">Total</th></tr></thead>
+      <tbody>{% for t in deals.trades %}
+        <tr><td class="dim wl-day" data-v="{{ t.at.timestamp() }}">{{ t.at.strftime('%Y-%m-%d') }}</td>
+          <td data-v="{{ t.name }}"><img src="/img/types/{{ t.type_id }}/icon?size=32" width="20" height="20" alt="" loading="lazy" data-img-broken="remove"> <span data-copy="{{ t.name }}" {{ tc(t.name, [['Last trade', t.at | dt, ''], ['Where', t.where, ''], ['Trades that day', t.n, ''], ['Total', '{:,.2f}'.format(t.total), '']], 'Click to copy the name') }}>{{ t.name }}</span>
+            <i class="hv-pill {{ 'hv-pill-front' if t.buy else 'hv-pill-ok' }}">{{ 'bought' if t.buy else 'sold' }}</i></td>
+          <td class="dim" data-v="{{ t.who }}">{{ t.who }}</td><td class="dim wl-where" data-v="{{ t.where }}">{{ t.where }}</td>
+          <td class="num" data-v="{{ t.price }}">{{ '{:,.2f}'.format(t.price) }}</td><td class="num" data-v="{{ t.qty }}">{{ '{:,}'.format(t.qty) }}</td>
+          <td class="num {{ 'neg' if t.buy else 'pos' }}" data-v="{{ t.total }}">{{ t.total | isk }}</td></tr>
+      {% else %}<tr><td colspan="7" class="dim">{{ 'No match' if find or side != 'all' else 'None yet' }}</td></tr>{% endfor %}</tbody>
+    </table></div>
   </section>
 
   <div class="wl-cols">

@@ -153,11 +153,11 @@ def remove(db: Session, char: Character) -> None:
     foreign-key cascade), personal jobs, blueprints, assets, wallet, market orders,
     planets, implants and clones, and its ESI cache markers. Corp data stays."""
     from sqlalchemy import or_
-    from app.models import Asset, AssetNode, MarketOrder, PiColony, WalletJournal, WalletTransaction
+    from app.models import Asset, AssetNode, MarketOrder, OrderRecord, PiColony, WalletJournal, WalletTransaction
     for key in ("industry", "skills"):
         set_tracking(db, char, key, False)
     cid = char.character_id
-    for model in (Asset, AssetNode, WalletTransaction, WalletJournal, MarketOrder):
+    for model in (Asset, AssetNode, WalletTransaction, WalletJournal, MarketOrder, OrderRecord):
         db.execute(delete(model).where(model.owner_type == "character", model.owner_id == cid))
     db.execute(delete(PiColony).where(PiColony.character_id == cid))
     db.execute(delete(SyncState).where(or_(

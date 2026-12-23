@@ -4,6 +4,7 @@ import pytest
 
 from app.db import utcnow
 from tests.test_characters import client, seeded      # noqa: F401
+from tests.test_blueprints_esi import fake             # noqa: F401
 from tests.test_manufacturing import _as_logged_in_pilot   # noqa: F401  (page runs as the test pilot)
 
 PILOT, CORP = 2119000099, 98000001
@@ -107,3 +108,82 @@ def test_couriers_and_bulk_jobs_are_hauling_and_sales_are_contract_trade(db):
     assert any(dict(m["areas"]).get(w.TRADE) for m in day.values())
     data = w.chart_data(w.series(db, 7), day)
     assert {"d", "t", "p", "c", "in", "out", "a"} <= set(data[-1])
+
+
+# ------------------------------------------------------------------ orders and trades
+
+def _closed(oid, state="expired", remain=0, days=80, **kw):
+    at = (utcnow() - timedelta(days=days)).strftime("%Y-%m-%dT%H:%M:%SZ")
+    return {"order_id": oid, "type_id": 34, "location_id": 60003760, "region_id": 10000002, "price": 5.25,
+            "volume_remain": remain, "volume_total": 1000, "issued": at, "duration": 30, "is_buy_order": True,
+            "state": state, "is_corporation": False, **kw}
+
+
+def test_closed_orders_are_kept_with_how_they_ended(db):
+    from app.models import OrderRecord
+    from app.services import market
+    rows = [_closed(1), _closed(2, "cancelled", 400), _closed(3, "expired", 1000), _closed(4, is_corporation=True), _closed(1)]
+    assert market.store_order_history(db, "character", PILOT, rows, CORP) == 4
+    db.commit()
+    got = {r.order_id: r for r in db.query(OrderRecord)}
+    assert [got[i].state for i in (1, 2, 3)] == ["filled", "cancelled", "expired"]
+    assert got[3].closed_at == got[3].issued + timedelta(days=30) and got[1].closed_at is None
+    assert (got[4].owner_type, got[4].owner_id, got[4].character_id) == ("corporation", CORP, PILOT)
+    assert market.store_order_history(db, "character", PILOT, rows, CORP) == 0         # again: nothing twice
+
+
+def test_an_open_order_is_followed_until_it_closes(db):
+    from app.models import OrderRecord
+    from app.services import market
+    first = _closed(7, remain=1000, days=60, duration=90)
+    market.replace_orders(db, "character", PILOT, [first])
+    market.record_open(db, "character", PILOT)
+    placed = db.get(OrderRecord, 7).placed
+    market.replace_orders(db, "character", PILOT, [_closed(7, remain=300, days=5, duration=90, price=6.0)])   # repriced
+    market.record_open(db, "character", PILOT)
+    rec = db.get(OrderRecord, 7)
+    assert rec.placed == placed and rec.issued > placed and rec.price == 6.0 and rec.state == "open"
+    market.replace_orders(db, "character", PILOT, [])
+    market.record_open(db, "character", PILOT)
+    assert rec.state == "closed" and rec.closed_at is not None
+    market.store_order_history(db, "character", PILOT, [_closed(7, days=5, price=6.0)])
+    assert rec.state == "filled" and rec.placed == placed
+    market.replace_orders(db, "character", PILOT, [first])          # an older open list doesn't reopen it
+    market.record_open(db, "character", PILOT)
+    assert rec.state == "filled"
+
+
+def test_an_old_buy_order_is_found_by_item_name(client, seeded):
+    from app.models import EntityName, WalletTransaction
+    from app.services import market, wallet as w
+    db = seeded
+    for tid, name in ((34, "Tritanium"), (35, "Pyerite")):
+        if db.get(EntityName, tid) is None:
+            db.add(EntityName(entity_id=tid, name=name, category="inventory_type"))
+    market.store_order_history(db, "character", PILOT, [_closed(1), _closed(2, type_id=35, is_buy_order=False)])
+    for i, qty in ((1, 600), (2, 400)):
+        db.add(WalletTransaction(transaction_id=i, owner_type="character", owner_id=PILOT, division=0, type_id=34,
+                                 date=utcnow() - timedelta(days=78), quantity=qty, unit_price=5.25, is_buy=True, location_id=60003760))
+    db.commit()
+    d = w.dealings(db, "trit", "buy")
+    assert [r["name"] for r in d["orders"]] == ["Tritanium"] and d["orders"][0]["done"] == 1000
+    assert d["orders"][0]["closed"] is not None                     # dated from the trades at its price
+    assert [(t["qty"], t["n"]) for t in d["trades"]] == [(1000, 2)] and d["sums"][0]["avg"] == pytest.approx(5.25)
+    assert not w.dealings(db, "trit", "sell")["orders"] and not w.dealings(db, "trit", scope="corporation")["orders"]
+    page = client.get("/wallet?range=7d&item=trit&side=buy").text   # older than the period, still there
+    assert "Tritanium" in page and "5.25" in page and "Pyerite" not in page and "side=buy" in page
+    assert 'name="item" value="trit"' in page and "item=trit" in page and "Macro" not in page
+    assert "Pyerite" in client.get("/wallet").text
+
+
+def test_order_history_is_read_for_characters(db, fake):
+    import asyncio
+    from app.models import OrderRecord
+    from app.services import market
+    from tests import test_market as tm
+    tm._add_char(db, tm.PILOT, "Trader", tm.ALL_SCOPES + tm.MORE)
+    db.commit()
+    fake({**tm._routes(), ("GET", f"/characters/{tm.PILOT}/orders/history"): [_closed(5)]})
+    asyncio.run(market.sync_orders())
+    db.expire_all()
+    assert {r.order_id: r.state for r in db.query(OrderRecord)} == {5: "filled", 77: "open"}

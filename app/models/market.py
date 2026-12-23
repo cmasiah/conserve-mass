@@ -77,6 +77,31 @@ class MarketOrder(Base):
     updated_at: Mapped[datetime] = mapped_column(UTCDateTime, default=utcnow)
 
 
+class OrderRecord(Base):
+    """Every market order we've seen, open or closed. MarketOrder only holds what is open now;
+    this keeps the order after it closes, past ESI's 90 days."""
+    __tablename__ = "order_records"
+
+    order_id: Mapped[int] = mapped_column(BigInteger, primary_key=True, autoincrement=False)
+    owner_type: Mapped[str] = mapped_column(String(12))
+    owner_id: Mapped[int] = mapped_column(BigInteger, index=True)
+    character_id: Mapped[int | None] = mapped_column(BigInteger)    # who placed it
+    type_id: Mapped[int] = mapped_column(BigInteger, index=True)
+    location_id: Mapped[int] = mapped_column(BigInteger)
+    region_id: Mapped[int] = mapped_column(BigInteger)
+    price: Mapped[float] = mapped_column(Float)                     # the last price it had
+    volume_remain: Mapped[int] = mapped_column(BigInteger)
+    volume_total: Mapped[int] = mapped_column(BigInteger)
+    is_buy: Mapped[bool] = mapped_column(Boolean, default=False)
+    placed: Mapped[datetime] = mapped_column(UTCDateTime, index=True)   # the earliest issue date seen
+    issued: Mapped[datetime] = mapped_column(UTCDateTime)           # as ESI has it: a price change moves it
+    duration: Mapped[int] = mapped_column(Integer, default=90)
+    # open | filled | cancelled | expired | closed (gone from the open list, ESI hasn't said why yet)
+    state: Mapped[str] = mapped_column(String(12), default="open", index=True)
+    closed_at: Mapped[datetime | None] = mapped_column(UTCDateTime)     # when known
+    updated_at: Mapped[datetime] = mapped_column(UTCDateTime, default=utcnow)
+
+
 class MarketBest(Base):
     """Cheapest sell / dearest buy order by anyone at a location, for undercut checks."""
     __tablename__ = "market_best"

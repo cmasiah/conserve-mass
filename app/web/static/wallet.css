@@ -57,3 +57,12 @@
 .ore-hud .wl-tip .chg { margin-top: .2rem; padding-top: .2rem; border-top: 1px solid var(--line); }
 .ore-hud .wl-tip .sub { color: var(--steel); font-size: .78rem; }
 .ore-hud .wl-tip .k-total { background: var(--bone); } .ore-hud .wl-tip .k-personal { background: var(--amber); } .ore-hud .wl-tip .k-corp { background: var(--green); }
+.ore-hud .wl-deal-bar h2 { margin: 0; }
+.ore-hud .wl-deal-bar form { margin: 0; }
+.ore-hud .wl-deal-sums { margin-bottom: .6rem; }
+.ore-hud .ore-panel h3.wl-sub { margin: 1.1rem 0 .5rem; font-size: .9rem; font-weight: 600; }
+.ore-hud .wl-sub .dim { font-weight: 400; font-size: .8rem; }
+.ore-hud .wl-where { max-width: 16rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+@media (max-width: 1700px) { .ore-hud .wl-where { max-width: 8.5rem; } .ore-hud #wallet-orders .wl-where { display: none; } }
+.ore-hud .wl-scroll { overflow-x: auto; }
+.ore-hud .wl-day { white-space: nowrap; }

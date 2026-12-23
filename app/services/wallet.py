@@ -15,7 +15,8 @@ from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 from app.db import utcnow
-from app.models import Character, Corporation, WalletBalance, WalletJournal
+from app.models import (Character, Corporation, Location, OrderRecord, WalletBalance, WalletJournal,
+                        WalletTransaction)
 
 HAUL, TRADE, MARKET, INDUSTRY, PVE, PLANETS, SERVICES, INSURANCE, TRANSFER, OTHER = (
     "Hauling", "Contract trade", "Market trading", "Industry", "Bounties & missions", "Planetary",
@@ -347,3 +348,86 @@ def journal(db: Session, days: int = 30, scope: str = "all", limit: int = 500) -
         out.append({"date": j.date, "who": who or str(j.owner_id), "type": j.owner_type, "area": area, "role": role,
                     "ref": nice(j.ref_type), "amount": j.amount, "text": j.description or ""})
     return out
+
+
+# ------------------------------------------------------------------ orders and trades
+
+SIDES = (("all", "All"), ("buy", "Buy"), ("sell", "Sell"))
+ORDERS_MAX, TRADES_MAX = 500, 1000
+
+
+def _matching_types(db: Session, item: str) -> tuple[set[int], dict[int, str]]:
+    """The items ever ordered or traded whose name has every word asked for, and all their names."""
+    from app.services.assets import type_names
+    ids = set(db.scalars(select(OrderRecord.type_id).distinct())) | set(db.scalars(select(WalletTransaction.type_id).distinct()))
+    named = type_names(db, ids)
+    words = item.lower().split()
+    return {t for t in ids if all(w in named.get(t, f"type {t}").lower() for w in words)}, named
+
+
+def _places(db: Session, ids) -> dict[int, str]:
+    ids = {i for i in ids if i}
+    return {loc.location_id: loc.name for loc in db.scalars(select(Location).where(Location.location_id.in_(ids)))
+            if loc.name}
+
+
+def dealings(db: Session, item: str = "", side: str = "all", scope: str = "all") -> dict:
+    """Every order and trade kept, newest first, for one item name and side. All time: the
+    page's period doesn't apply, because this is where an old order is looked for."""
+    chars, corps = names(db)
+    types, named = _matching_types(db, item)
+
+    def pick(q, model):
+        if item.strip():
+            q = q.where(model.type_id.in_(types))
+        if side in ("buy", "sell"):
+            q = q.where(model.is_buy.is_(side == "buy"))
+        return q.where(model.owner_type == scope) if scope != "all" else q
+
+    def who(otype, oid):
+        return (chars if otype == "character" else corps).get(oid) or str(oid)
+
+    T = WalletTransaction
+    orders = list(db.scalars(pick(select(OrderRecord), OrderRecord)
+                             .order_by(OrderRecord.placed.desc(), OrderRecord.order_id.desc()).limit(ORDERS_MAX)))
+    n_orders = db.scalar(pick(select(func.count()).select_from(OrderRecord), OrderRecord)) or 0
+    last = func.max(T.date).label("last")
+    trades = list(db.execute(pick(select(T.owner_type, T.owner_id, T.division, T.type_id, T.is_buy, T.unit_price, T.location_id,
+                                         last, func.sum(T.quantity).label("qty"), func.count().label("n")), T)
+                             .group_by(func.strftime("%Y-%m-%d", T.date), T.owner_type, T.owner_id, T.division, T.type_id,
+                                       T.is_buy, T.unit_price, T.location_id)
+                             .order_by(last.desc()).limit(TRADES_MAX)))
+    where = _places(db, {o.location_id for o in orders} | {t.location_id for t in trades})
+
+    # When an order was last filled: ESI doesn't say, but the trades at its price do.
+    fills: dict[tuple, list[datetime]] = defaultdict(list)
+    for ot, oid, typ, buy, price, at in db.execute(select(T.owner_type, T.owner_id, T.type_id, T.is_buy, T.unit_price, T.date)
+                                                   .where(T.type_id.in_({o.type_id for o in orders}))):
+        fills[(ot, oid, typ, buy, round(price, 2))].append(_aware(at))
+    rows = []
+    for o in orders:
+        until = o.closed_at or utcnow()
+        hits = [d for d in fills.get((o.owner_type, o.owner_id, o.type_id, o.is_buy, round(o.price, 2)), ())
+                if o.placed <= d <= until]
+        done = o.volume_total - o.volume_remain
+        traded = max(hits) if hits and done else None
+        rows.append({"o": o, "name": named.get(o.type_id, f"Type {o.type_id}"), "who": who(o.owner_type, o.owner_id),
+                     "by": chars.get(o.character_id or 0, ""), "where": where.get(o.location_id, str(o.location_id)),
+                     "done": done, "pct": done / o.volume_total * 100 if o.volume_total else 0, "value": done * o.price,
+                     "traded": traded, "closed": (traded or o.closed_at) if o.state == "filled" else o.closed_at,
+                     "repriced": o.issued > o.placed})
+    lines = [{"at": _aware(t.last), "type_id": t.type_id, "name": named.get(t.type_id, f"Type {t.type_id}"), "buy": t.is_buy,
+              "who": who(t.owner_type, t.owner_id) + (f" · division {t.division}" if t.owner_type == "corporation" else ""),
+              "where": where.get(t.location_id, str(t.location_id or "—")), "price": t.unit_price, "qty": int(t.qty),
+              "n": t.n, "total": t.unit_price * int(t.qty)} for t in trades]
+    sums = []
+    if item.strip():
+        for buy, qty, isk, at in db.execute(pick(select(T.is_buy, func.sum(T.quantity), func.sum(T.quantity * T.unit_price),
+                                                        func.max(T.date)), T).group_by(T.is_buy)):
+            sums.append({"buy": buy, "qty": int(qty), "isk": isk, "avg": isk / qty if qty else 0, "at": _aware(at)})
+        sums.sort(key=lambda s: not s["buy"])
+        if len({t for t in types}) != 1:
+            for s in sums:
+                s["avg"] = None                # an average over different items says nothing
+    return {"orders": rows, "n_orders": n_orders, "trades": lines, "sums": sums,
+            "orders_since": db.scalar(select(func.min(OrderRecord.placed))), "trades_since": db.scalar(select(func.min(T.date)))}
