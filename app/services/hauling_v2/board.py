@@ -92,7 +92,8 @@ def _job_card(db: Session, job: BulkJob) -> tuple[str, dict]:
     """(lane, card) for a bulk job."""
     s = hauls.summary(db, job)
     stage = s["stage"]
-    lane = ("ready" if stage == "waiting" or (stage == "collecting" and not s["places_done"])
+    moving = s["places_done"] or s["pct"] > 0 or job.status == "hauling"     # some of it is on its way
+    lane = ("ready" if stage == "waiting" or (stage == "collecting" and not moving)
             else "flight" if stage == "collecting" else "delivered")
     pills = []
     if job.price_mode == "upfront":
@@ -341,12 +342,51 @@ def _finish_run(db: Session, run: dict) -> dict:
     return run
 
 
+def _volumes(db: Session) -> dict[int, float]:
+    from app.services.bulk_plan import VOLUMES_KEY
+    return {int(k): v for k, v in (jump._get_json(db, VOLUMES_KEY, {}) or {}).items()}
+
+
+def _left(db: Session, job: BulkJob) -> dict[int, dict[int, int]]:
+    """{contract id: {type id: units still at its pickup}}: what's already at the drop-off (in
+    the Hauling division, or contracted back there) is taken off, oldest contracts first."""
+    there: dict[int, int] = {}
+    for ln in hauls.ledger(db, job):
+        if ln.get("at_dest"):
+            there[ln["type_id"]] = ln["at_dest"]
+    out: dict[int, dict[int, int]] = {}
+    for c in sorted(job.live, key=lambda c: (c.date_issued or c.date_accepted or job.created_at, c.contract_id)):
+        row = out.setdefault(c.contract_id, {})
+        for it in c.items:
+            if not it.is_included:
+                continue
+            gone = min(there.get(it.type_id, 0), it.quantity)
+            there[it.type_id] = there.get(it.type_id, 0) - gone
+            row[it.type_id] = row.get(it.type_id, 0) + it.quantity - gone
+    return out
+
+
+def _share_left(c, left: dict[int, int], vols: dict[int, float]) -> float:
+    """How much of a contract is still at its pickup, by m³ (by units when volumes are unknown)."""
+    items = [it for it in c.items if it.is_included]
+    if not items:
+        return 1.0
+    unit = {it.type_id: it.unit_m3 or vols.get(it.type_id) or 0.0 for it in items}
+    if all(unit.values()):
+        tot = sum(it.quantity * unit[it.type_id] for it in items)
+        return sum(n * unit.get(t, 0.0) for t, n in left.items()) / tot if tot else 1.0
+    tot = sum(it.quantity for it in items)
+    return sum(left.values()) / tot if tot else 1.0
+
+
 def _job_stops(db: Session, job: BulkJob, whole: bool = False) -> tuple[MapSystem | None, dict[int, float], set[int]]:
     """(hub, {pickup system id: m3 still to haul}, the pickup locations behind them) for a
     bulk job. Pickups already ticked as collected are left out, unless `whole` (the run as a
     whole, for the customer's map)."""
     hub = db.get(MapSystem, job.dest_system_id) if job.dest_system_id else bulk_svc.nearest_hub(db, job)
     done = set() if whole else hauls.cleared(job)
+    left = {} if whole else _left(db, job)
+    vols = {} if whole else _volumes(db)
     out: dict[int, float] = {}
     places: set[int] = set()
     for c in job.live:
@@ -355,7 +395,8 @@ def _job_stops(db: Session, job: BulkJob, whole: bool = False) -> tuple[MapSyste
             continue
         if hub is not None and loc.system_id == hub.system_id:
             continue
-        out[loc.system_id] = out.get(loc.system_id, 0.0) + (c.volume_m3 or 0.0)
+        share = 1.0 if whole else _share_left(c, left.get(c.contract_id, {}), vols)
+        out[loc.system_id] = out.get(loc.system_id, 0.0) + (c.volume_m3 or 0.0) * share
         places.add(c.start_location_id)
     return hub, {sid: m3 for sid, m3 in out.items() if m3 > 0}, places
 
@@ -471,19 +512,25 @@ def _stop_items(db: Session, job: BulkJob, systems: set[int]) -> dict[int, list[
     from app.services.bulk_plan import VOLUMES_KEY
     vols = {int(k): v for k, v in (jump._get_json(db, VOLUMES_KEY, {}) or {}).items()}
     done = hauls.cleared(job)
+    left = _left(db, job)
     out: dict[int, list] = {}
     unknown: set[int] = set()
     for c in job.live:
         loc = c.start_location
         if loc is None or loc.system_id not in systems or c.start_location_id in done:
             continue
+        rest = dict(left.get(c.contract_id, {}))
         for it in c.items:
             if not it.is_included:
                 continue
+            n = min(it.quantity, rest.get(it.type_id, it.quantity))
+            rest[it.type_id] = rest.get(it.type_id, it.quantity) - n
+            if n <= 0:
+                continue                      # already at the drop-off
             unit = it.unit_m3 or vols.get(it.type_id) or 0.0
             if unit <= 0:
                 unknown.add(loc.system_id)
-            out.setdefault(loc.system_id, []).append((it.type_id, unit, it.quantity))
+            out.setdefault(loc.system_id, []).append((it.type_id, unit, n))
     return {sid: rows for sid, rows in out.items() if sid not in unknown}
 
 
