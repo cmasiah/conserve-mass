@@ -670,7 +670,20 @@ def test_goods_in_a_hauling_division_move_the_job_on_and_the_map_flies_the_whole
     db.add(Asset(item_id=880002, owner_type="corporation", owner_id=HOME, type_id=11, quantity=5,
                  location_id=104, site_id=104, division="CorpSAG1"))               # another division: not counted untick'd
     db.commit()
+    # another job for the same item, nothing accepted yet: those goods aren't its own
+    k2 = _contract(db, 71, issuer=9001, kind="item_exchange", frm=101, volume=100_000, status="outstanding")
+    db.add(ContractItem(record_id=971, contract_id=71, type_id=11, quantity=2, is_included=True))
+    waiting = hauls.take_in(db, k2, None)
+    assert waiting.id != job.id
+    waiting.dest_system_id, waiting.status = 4, "hauling"                       # wrongly moved on before: put back
+    db.commit()
     assert bulk.check_arrivals() == 1
+    db.expire_all()
+    assert db.get(type(job), waiting.id).status == "new"
+    assert bulk.check_arrivals() == 0 and hauls.waiting_count(db) >= 1
+    db.delete(db.get(type(job), waiting.id))
+    db.delete(k2)
+    db.commit()
     db.expire_all()
     job = db.get(type(job), job.id)
     assert job.status == "hauling" and hauls.legs(db, job)[0]["rows"][0]["in_division"] == 8

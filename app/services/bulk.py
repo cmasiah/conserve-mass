@@ -618,6 +618,12 @@ def check_arrivals() -> int:
     with session_scope() as db:
         if not hauls.hauling_divisions(db):
             return 0
+        for job in db.scalars(select(BulkJob).where(BulkJob.status == "hauling")):
+            # Marked hauling by another job's goods before anything in it was accepted: still new.
+            if job.live and not job.pickups_done and not job.returns \
+                    and not any(c.status in FINISHED_EX for c in job.live):
+                job.status = "new"
+        db.flush()
         for job in db.scalars(select(BulkJob).where(BulkJob.status.in_(("new", "accepted")))):
             ticked += hauls.division_arrivals(db, job)
         db.commit()
