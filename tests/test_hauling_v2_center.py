@@ -961,3 +961,23 @@ def test_the_map_says_what_is_at_each_pickup_and_greys_the_hauled_ones(center, c
     from app.services.hauling_v2 import portal
     seen = portal.map_for(db, board.plan_selection(db, [job.id], [])["steps"], pricing.load_settings(db))
     assert not seen.get("stops")                                         # yours only: never on the customer's map
+
+
+def test_the_job_page_costs_each_leg_and_counts_against_the_whole_job(center, client):  # noqa: F811
+    """Every pickup's jumps, fuel, price and profit, adding up to the quote; and Delivered is a
+    share of the whole job, not of the one contract accepted so far."""
+    db, _job = center
+    job = _part_accepted(db)
+    r = quoting.reprice_job(db, job)
+    legs, q = r["legs"], r["quote"]
+    assert {x["frm"] for x in legs if x["frm"]} == {"A", "D", "B"} and any(x["to"] == "Home" and not x["frm"] for x in legs)
+    assert sum(x["price"] for x in legs) == pytest.approx(q.price)
+    assert sum(x["fuel"] for x in legs) == pytest.approx(q.fuel)
+    assert sum(x["profit"] for x in legs) == pytest.approx(q.price - q.fuel)
+    assert sum(x["jumps"] for x in legs) == sum(1 for st in r["plan"].steps if st["kind"] == "jump")
+    assert sum(x["loads"] for x in legs) == r["plan"].loads
+    page = client.get(f"/contracts/bulk/{job.id}").text
+    assert "A → C-N4OD" in page and "hv-legs" in page
+    kpi = re.search(r'Delivered</span>.*?</small>', page, re.S).group(0)
+    assert "17%" in kpi and "2 contracts to go" in kpi and "nothing short" not in kpi         # 200,000 of 1,200,000
+    assert "Hauled · contract it back" not in page

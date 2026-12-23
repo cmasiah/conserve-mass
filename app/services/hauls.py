@@ -696,7 +696,7 @@ def summary(db: Session, job: BulkJob) -> dict:
                           and c.start_location_id not in done})
     return {"incursion": inc_pickups, "dest_incursion": bool(job.dest_system_id in inc),
             "contracts": len(live), "accepted": len(acc), "awaiting": len(live) - len(acc),
-            "m3": m3, "m3_hauled": m3_hauled, "m3_left": m3 - m3_hauled,
+            "m3": m3, "m3_hauled": m3_hauled, "m3_left": m3 - m3_hauled, "m3_accepted": m3_acc,
             "value": sum(c.value_isk or 0 for c in live), "places": len(places),
             "places_done": len(places & done), "systems": len(systems),
             "dest": dest.name if dest else None, "stage": stage,

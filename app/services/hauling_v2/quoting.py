@@ -274,10 +274,58 @@ def reprice_job(db: Session, job, *, hulls: int | str = "auto", s: pricing.Setti
             share = alone[drop].isk * m3 / hub_m3[drop] if hub_m3.get(drop) else 0.0
             per[c.contract_id] = {"lane": lane, "price": quote_of({(pick, drop): m3}, share).price}
     out["per_contract"] = per
+    out["legs"] = lane_costs(quote, [plan] if pair is not None or len(alone) == 1 else list(alone.values()))
     out.update(quote=quote, plan=plan, stand_in_fleet=stand_in, should=quote.price,
                difference=out["charged"] - quote.price,
                difference_share=(out["charged"] / quote.price - 1) if quote.price else None)
     return out
+
+
+def lane_costs(quote: pricing.Quote, plans: list) -> list[dict]:
+    """What each lane (pickup → drop-off) of a bulk quote costs and earns: its loads, jumps and
+    fuel as the plan flies them, and its part of the price. Adds up to the quote's jump price
+    and fuel; jumps after the last delivery are the trip home."""
+    rows: dict[tuple[str, str], dict] = {}
+
+    def row(a, b):
+        return rows.setdefault((a, b), {"frm": a, "to": b, "ly": 0.0, "m3": 0.0, "loads": 0, "jumps": 0, "fuel": 0.0,
+                                        "price": 0.0, "competitor": 0.0, "rate_card": 0.0})
+    raw: dict[tuple[str, str], float] = {}
+    handling = 1 + (quote.terms or {}).get("handling", 0.0)
+    for ld in quote.loads:
+        k = (ld["from"], ld["to"])
+        r = row(*k)
+        r["ly"] = ld["ly"]
+        r["m3"] += ld["m3"]
+        r["competitor"] += ld["competitor"]
+        r["rate_card"] += ld["rate_card"]
+        raw[k] = raw.get(k, 0.0) + ld["price"] * (1 if ld["hub"] else handling)
+    t = quote.terms or {}
+    extras = (t.get("local_m3") or 0.0) * (t.get("local_rate") or 0.0) + (t.get("reprocess_isk") or 0.0) + (t.get("reprocess_tax") or 0.0)
+    total = sum(raw.values())
+    for k, v in raw.items():
+        rows[k]["price"] = (quote.price - extras) * v / total if total else 0.0
+    for plan in plans:
+        jumps, pickup = [], None                       # since the last delivery
+        for st in plan.steps:
+            if st["kind"] == "jump":
+                jumps.append(st["isk"])
+            elif st["kind"] == "load":
+                pickup = st["system"]
+                loads = len(st["m3"])
+            elif pickup is not None:
+                r = row(pickup, st["system"])
+                r["jumps"] += len(jumps)
+                r["fuel"] += sum(jumps)
+                r["loads"] += loads
+                jumps, pickup = [], None
+        if jumps:
+            r = row("", "Home")
+            r["jumps"] += len(jumps)
+            r["fuel"] += sum(jumps)
+    for r in rows.values():
+        r["profit"] = r["price"] - r["fuel"]
+    return sorted(rows.values(), key=lambda r: (not r["frm"], -r["m3"]))
 
 
 def _add_local(quote: pricing.Quote, local_m3: float, s: pricing.Settings) -> None:
