@@ -633,6 +633,8 @@ def check_arrivals() -> int:
         db.flush()
         for job in db.scalars(select(BulkJob).where(BulkJob.status.in_(("new", "accepted")))):
             ticked += hauls.division_arrivals(db, job)
+        db.flush()
+        hauls.settle(db)
         db.commit()
     return ticked
 

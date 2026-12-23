@@ -230,3 +230,47 @@ def test_two_half_hauled_legs_are_split_as_their_stations_show(trit):
     _assets(db, (104, 15_000_000, "CorpSAG3", "corporation"), (102, 20_000_000, "CorpSAG3", "corporation"), (103, 15_000_000, "", "character"))
     left = board._contract_left(db, job)
     assert left[61] == pytest.approx(200_000) and left[62] == pytest.approx(150_000)
+
+
+def test_a_settled_leg_keeps_its_goods_while_the_next_one_is_in_the_air(trit):
+    """As flown: B is hauled in full, A (the older contract, same item) is half lifted, then all
+    of it is off the station but not landed. B's Tritanium is never handed to A."""
+    db, job = trit
+    from app.models import Asset
+    from app.services import bulk, hauls
+    from app.services.hauling_v2 import board
+    db.get(type(job.live[0]), 61).date_issued -= timedelta(minutes=5)
+    _assets(db, (104, 20_000_000, "CorpSAG3", "corporation"), (102, 12_000_000, "", "character"))         # 180k of A's 300k in the air
+    assert board._contract_left(db, job)[62] == 0.0 and board._contract_left(db, job)[61] == pytest.approx(300_000)
+    bulk.check_arrivals()
+    db.expire_all()
+    assert hauls.settled(db) == {62}
+    db.delete(db.get(Asset, 881001))                                                                       # the rest is lifted too
+    db.commit()
+    db.expire_all()
+    assert board._contract_left(db, job) == {61: pytest.approx(300_000), 62: 0.0, 63: pytest.approx(100_000)}
+    db.get(Asset, 881000).quantity = 32_000_000                                                            # 120k of A lands
+    db.commit()
+    db.expire_all()
+    assert board._contract_left(db, job)[61] == pytest.approx(180_000)
+
+
+def test_a_real_job_with_one_leg_in_the_hold_one_by_courier_and_one_half_lifted(trit):
+    """495.9M, 255.9M and 178.9M Tritanium from three stations. The second was flown loose into the
+    Hauling division, the third landed in the corp's deliveries, the first (oldest) is 186.5M short
+    of empty and still in the air: exactly the second and third are done."""
+    db, job = trit
+    from app.models import Asset
+    from app.services import bulk
+    from app.services.hauling_v2 import board
+    for c, units in zip(sorted(job.live, key=lambda c: c.contract_id), (495_863_293, 255_942_607, 178_937_893)):
+        c.volume_m3, c.items[0].quantity, c.status = units / 100, units, "finished"
+        c.date_issued = utcnow() - timedelta(minutes=200 - c.contract_id)
+    db.commit()
+    _assets(db, (104, 255_942_607, "CorpSAG3", "corporation"), (104, 178_937_893, "", "corporation"), (102, 186_529_981, "", "character"))
+    db.get(Asset, 881001).location_flag = "CorpDeliveries"
+    db.commit()
+    assert board._contract_left(db, job) == {61: pytest.approx(4_958_632.93), 62: 0.0, 63: 0.0}
+    bulk.check_arrivals()
+    db.expire_all()
+    assert board._contract_left(db, job) == {61: pytest.approx(4_958_632.93), 62: 0.0, 63: 0.0}

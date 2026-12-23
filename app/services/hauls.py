@@ -641,6 +641,35 @@ def still_at_pickups(db: Session, job: BulkJob) -> dict[int, dict[int, int]]:
     return {c.contract_id: {t: got.get((c.start_location_id, t), 0) for t in types} for c in mine}
 
 
+SETTLED_KEY = "hauls:settled"           # contracts of open jobs seen hauled in full
+
+
+def settled(db: Session) -> set[int]:
+    from app.services.jump import _get_json
+    return set(_get_json(db, SETTLED_KEY, []) or [])
+
+
+def settle(db: Session) -> int:
+    """Remember the contracts whose goods have all arrived, with proof they came from there (your
+    couriers delivered them, or the station is empty). Later, when another station with the same
+    item is emptied too and its load is still in the air, these keep what is theirs."""
+    from app.services import own_couriers
+    from app.services.hauling_v2 import board
+    from app.services.jump import _set_json
+    was, now = settled(db), set()
+    for job in db.scalars(select(BulkJob).where(BulkJob.status.in_(OPEN))):
+        ids = {c.contract_id for c in job.live if c.status in FINISHED_EX}
+        now |= was & ids
+        if not ids - now:
+            continue
+        there, flown, here = board.arrived(db, job), own_couriers.delivered(db, job), still_at_pickups(db, job)
+        now |= {c.contract_id for c in job.live if c.contract_id in ids and there[c.contract_id] >= 0.999
+                and (flown.get(c.contract_id, 0) >= 0.999 or board._emptied(c, here) >= 0.999)}
+    if now != was:
+        _set_json(db, SETTLED_KEY, sorted(now))
+    return len(now - was)
+
+
 def _left_at(db: Session, corp_id: int, location_id: int, types: set[int]) -> int | None:
     """Units of the job's item types the corp still has at that structure (corp assets,
     refreshed hourly). None when corp assets aren't synced at all."""

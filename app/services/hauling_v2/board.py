@@ -363,10 +363,10 @@ def _volumes(db: Session) -> dict[int, float]:
 def _left(db: Session, job: BulkJob) -> dict[int, dict[int, int]]:
     """{contract id: {type id: units still at its pickup}}. What's already at a drop-off (in the
     Hauling division, or contracted back there) is taken off the accepted contracts going there:
-    first what your own couriers delivered, off the very contract they flew; then off the
-    stations the goods are gone from, as far as the assets show them gone (with the same item at
-    every pickup, only that tells which one was hauled); the rest off the pickups you ticked,
-    then the oldest. A contract you haven't accepted is all still there."""
+    first what your own couriers delivered, off the very contract they flew; then the legs already
+    settled and the pickups you ticked; then the stations the goods are gone from, the emptiest
+    first and no more than has left (with the same item at every pickup, only that tells which one
+    was hauled, and one half lifted may still have it in the air); the rest off the oldest. A contract you haven't accepted is all still there."""
     from app.services import own_couriers
     there = {(leg["drop_id"], r["type_id"]): r["at_dest"] for leg in hauls.legs(db, job) for r in leg["rows"]}
     done, flown, here = hauls.cleared(job), own_couriers.delivered(db, job), hauls.still_at_pickups(db, job)
@@ -381,9 +381,9 @@ def _left(db: Session, job: BulkJob) -> dict[int, dict[int, int]]:
                                   c.date_issued or c.date_accepted or job.created_at, c.contract_id))
     asked = {c.contract_id: dict(left[c.contract_id]) for c in order}
 
-    def take(limit) -> None:
+    def take(limit, first=None) -> None:
         """Hand out what's there, up to limit(contract, type) units gone from each in all."""
-        for c in order:
+        for c in sorted(order, key=first) if first else order:
             row, drop = left[c.contract_id], c.drop_system_id or job.dest_system_id
             for t, rest in row.items():
                 k = (drop, t)
@@ -394,10 +394,22 @@ def _left(db: Session, job: BulkJob) -> dict[int, dict[int, int]]:
         seen = here.get(c.contract_id)
         return asked[c.contract_id][t] - seen.get(t, 0) if seen is not None else 0
     take(lambda c, t: round(asked[c.contract_id][t] * flown.get(c.contract_id, 0)))
+    settled = hauls.settled(db)
+    take(lambda c, t: asked[c.contract_id][t] if c.contract_id in settled else 0)
     take(lambda c, t: asked[c.contract_id][t] if c.start_location_id in done else 0)
-    take(moved)
+    take(moved, first=lambda c: -_emptied(c, here))
     take(lambda c, t: asked[c.contract_id][t])
     return left
+
+
+def _emptied(c, here: dict[int, dict[int, int]]) -> float:
+    """How much of an accepted contract's goods (0 to 1, by units) are no longer at its station;
+    0 when the assets are older than the contract."""
+    seen = here.get(c.contract_id)
+    want = sum(it.quantity for it in c.items if it.is_included)
+    if seen is None or not want:
+        return 0.0
+    return sum(max(it.quantity - seen.get(it.type_id, 0), 0) for it in c.items if it.is_included) / want
 
 
 def arrived(db: Session, job: BulkJob) -> dict[int, float]:
