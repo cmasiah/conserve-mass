@@ -543,7 +543,15 @@ async def after_sync(corp_id: int, token: str) -> None:
         db.commit()
 
     await process_returns(corp_id, token)
-    check_arrivals()                               # goods in a Hauling division: those jobs are being hauled
+    from app.services import own_couriers
+    with session_scope() as db:                    # where your own couriers go, to match them to a job's legs
+        for loc in own_couriers.unplaced_ends(db):
+            try:
+                await resolver.resolve_location(db, loc, token, source="own courier")
+            except Exception as e:  # noqa: BLE001 — unknown place: not counted yet
+                log.info("Courier drop-off %s unavailable: %s", loc, e)
+            db.commit()
+    check_arrivals()                               # goods arrived at a drop-off: those jobs are being hauled
     try:
         from app.services.jump import ISOTOPES
         await prices.ensure(set(ISOTOPES))         # fuel is priced at Jita buy
@@ -611,14 +619,13 @@ async def _return_items(db_rows: dict[int, dict], todo: list[int], corp_id: int 
 
 
 def check_arrivals() -> int:
-    """Open jobs whose goods show in a Hauling division at the drop-off move to hauling (see
-    hauls.division_arrivals). Run after each contract sync; cheap when no division is named Hauling."""
+    """Open jobs whose goods show in a Hauling division at the drop-off, or were delivered there by
+    your own couriers, move to hauling (see hauls.division_arrivals). Run after each contract sync."""
     from app.services import hauls
     ticked = 0
     with session_scope() as db:
-        if not hauls.hauling_divisions(db):
-            return 0
-        for job in db.scalars(select(BulkJob).where(BulkJob.status == "hauling")):
+        divisions = bool(hauls.hauling_divisions(db))
+        for job in db.scalars(select(BulkJob).where(BulkJob.status == "hauling")) if divisions else ():
             # Marked hauling by another job's goods before anything in it was accepted: still new.
             if job.live and not job.pickups_done and not job.returns \
                     and not any(c.status in FINISHED_EX for c in job.live):
@@ -935,6 +942,9 @@ def remember_issued(db: Session, corp_id: int, rows: list[dict]) -> None:
             and r.get("issuer_corporation_id") == corp_id and r.get("for_corporation")
             and r.get("assignee_id")]
     _set_json(db, ISSUED_KEY, ours)
+    from app.models import Character
+    from app.services import own_couriers
+    own_couriers.remember(db, rows, corp_id, set(db.scalars(select(Character.character_id))))
 
 
 def is_character_id(i: int) -> bool:

@@ -1,0 +1,166 @@
+"""Your own couriers prove which legs of a bulk job are hauled, even when every pickup holds the same item."""
+from datetime import timedelta
+
+import pytest
+
+from app.db import utcnow
+from tests.test_hauling_v2_center import HOME, _contract, center  # noqa: F401 (fixture)
+
+TRIT, PILOT = 34, 777
+
+
+def _iso(minutes_ago):
+    return (utcnow() - timedelta(minutes=minutes_ago)).strftime("%Y-%m-%dT%H:%M:%SZ")
+
+
+def _courier(cid, frm, m3, status="finished", to=104, ago=20, **kw):
+    return {"contract_id": cid, "type": "courier", "status": status, "start_location_id": frm, "end_location_id": to, "volume": m3,
+            "date_issued": _iso(ago), "issuer_id": PILOT, "issuer_corporation_id": HOME, **kw}
+
+
+@pytest.fixture()
+def trit(center):  # noqa: F811
+    """Tritanium from A (300k m³) and B (200k) accepted, D (100k) not yet, all to C-N4OD."""
+    db, _job = center
+    from app.models import ContractItem, EntityName, Setting
+    from app.services import hauls, jump
+    from app.services.bulk_plan import VOLUMES_KEY
+    db.merge(EntityName(entity_id=TRIT, name="Tritanium", category="inventory_type"))
+    jump._set_json(db, VOLUMES_KEY, {str(TRIT): 0.01})
+    db.add(Setting(key=f"division:{HOME}:3", value="Hauling"))
+    job = None
+    for cid, frm, m3, st in ((61, 102, 300_000, "finished"), (62, 103, 200_000, "finished"), (63, 105, 100_000, "outstanding")):
+        c = _contract(db, cid, issuer=9007, name="Gotime", corp=5007, kind="item_exchange", frm=frm, volume=m3, status=st, minutes=60)
+        db.add(ContractItem(record_id=900 + cid, contract_id=cid, type_id=TRIT, quantity=m3 * 100, is_included=True))
+        job = hauls.take_in(db, c, job)
+    job.dest_system_id, job.status = 4, "accepted"
+    db.commit()
+    return db, job
+
+
+def _fly(db, *rows):
+    from app.services import own_couriers
+    own_couriers.remember(db, list(rows), HOME, {PILOT})
+    db.commit()
+    db.expire_all()
+
+
+def test_a_delivered_leg_is_the_one_flown_not_the_oldest(trit):
+    db, job = trit
+    from app.services import bulk, hauls, own_couriers
+    from app.services.hauling_v2 import board
+    # B is flown first, wrapped; nothing ever shows in the Hauling division.
+    _fly(db, _courier(1, 103, 150_000), _courier(2, 103, 50_000))
+    assert own_couriers.delivered(db, job) == {62: 1.0}
+    assert board._contract_left(db, job) == {61: pytest.approx(300_000), 62: 0.0, 63: pytest.approx(100_000)}
+    _hub, stops, _p = board._job_stops(db, job)
+    assert 3 not in stops and stops[2] == pytest.approx(300_000)               # only A is still planned
+    assert {p["system"]: round(p["flown_pct"], 3) for p in hauls.pickups(db, job)} == {"A": 0.0, "B": 1.0, "D": 0.0}
+    sm = hauls.summary(db, job)
+    assert sm["m3_hauled"] == pytest.approx(200_000) and sm["stage"] == "collecting"
+    assert bulk.check_arrivals() == 1                                            # and the job is being hauled
+    db.expire_all()
+    assert job.status == "hauling" and "1/3 HAULED" in board._job_card(db, job)[1]["pills"]
+
+
+def test_part_of_a_leg_and_the_same_goods_in_the_division_count_once(trit):
+    db, job = trit
+    from app.models import Asset
+    from app.services import hauls
+    from app.services.hauling_v2 import board
+    _fly(db, _courier(1, 103, 150_000), _courier(2, 103, 50_000, status="in_progress"))
+    assert board._contract_left(db, job)[62] == pytest.approx(50_000)
+    # The delivered load is unpacked into the Hauling division: still 150k, not taken off A as well.
+    db.add(Asset(item_id=880021, owner_type="corporation", owner_id=HOME, type_id=TRIT, quantity=15_000_000,
+                 location_id=104, site_id=104, division="CorpSAG3"))
+    db.commit()
+    left = board._contract_left(db, job)
+    assert left[61] == pytest.approx(300_000) and left[62] == pytest.approx(50_000)
+    assert hauls.summary(db, job)["m3_hauled"] == pytest.approx(150_000)
+
+
+def test_only_your_own_couriers_on_that_leg_after_accepting_count(trit):
+    db, job = trit
+    from app.services import own_couriers
+    _fly(db, _courier(1, 103, 200_000, issuer_id=5, issuer_corporation_id=6),       # a customer's
+         _courier(2, 103, 200_000, ago=600),                                        # before the goods were yours
+         _courier(3, 103, 200_000, to=105),                                         # to somewhere else
+         _courier(4, 103, 200_000, status="outstanding"), _courier(5, 103, 200_000, status="failed"))
+    assert own_couriers.delivered(db, job) == {}
+
+
+def test_two_jobs_from_one_station_share_the_loads(trit):
+    db, job = trit
+    from app.models import ContractItem
+    from app.services import hauls, own_couriers
+    c = _contract(db, 64, issuer=9008, name="Other", corp=5008, kind="item_exchange", frm=103, volume=80_000, status="finished", minutes=50)
+    db.add(ContractItem(record_id=964, contract_id=64, type_id=TRIT, quantity=8_000_000, is_included=True))
+    other = hauls.take_in(db, c, None)
+    other.dest_system_id = 4
+    db.commit()
+    _fly(db, _courier(1, 103, 220_000))
+    assert own_couriers.delivered(db, job) == {62: 1.0}
+    assert own_couriers.delivered(db, other) == {64: pytest.approx(0.25)}
+
+
+def test_the_job_page_says_which_station_is_delivered(trit, client_for):
+    db, job = trit
+    _fly(db, _courier(1, 103, 200_000), _courier(2, 102, 150_000))
+    page = client_for.get(f"/contracts/bulk/{job.id}").text
+    assert ">Delivered</i>" in page and "50% delivered" in page and page.count(">Done?<") == 1       # nothing left to tick at B
+
+
+@pytest.fixture()
+def client_for(trit):
+    from fastapi.testclient import TestClient
+    from starlette.requests import Request
+
+    from app.main import app
+
+    async def fake_login(request: Request):
+        request.session["user"] = {"character_id": 9001, "name": "Owner"}
+        return {"ok": True}
+    app.add_api_route("/__test/login", fake_login)
+    c = TestClient(app)
+    c.get("/__test/login")
+    try:
+        yield c
+    finally:
+        app.router.routes[:] = [r for r in app.router.routes if getattr(r, "path", "") != "/__test/login"]
+
+
+def test_the_corp_list_is_read_whole_once_for_couriers_already_flown(db, monkeypatch):
+    """After the update the list hasn't changed, so ESI would answer "not modified": it's asked afresh once."""
+    import asyncio
+    from app.models import Corporation, Setting, SyncState
+    from app.services import contract_sync, own_couriers
+    from tests.test_blueprints_esi import ALL_SCOPES, _add_char
+    asked = []
+    corp = db.get(Corporation, HOME) or db.query(Corporation).first()
+    _add_char(db, PILOT, "Pilot", ALL_SCOPES, corp=HOME)
+    db.flush()
+    corp.sync_character_id = PILOT
+    db.add(SyncState(key=f"corp_contracts:{corp.corporation_id}", etag="old", expires_at=utcnow() + timedelta(minutes=5)))
+    db.commit()
+
+    async def token(_db, _cid):
+        return "t"
+
+    async def paged(d, key, path, **kw):
+        st = d.get(SyncState, key)
+        asked.append(st.etag)
+        st.etag = "new"
+        from app.esi.client import EsiResult
+        return EsiResult(data=[_courier(1, 103, 5.0, issuer_corporation_id=corp.corporation_id, assignee_id=1)],
+                         not_modified=False, expires_at=None)
+
+    async def nothing(*a, **kw):
+        return None
+    monkeypatch.setattr(contract_sync.esi, "access_token", token)
+    monkeypatch.setattr(contract_sync.esi, "get_cached_paged", paged)
+    from app.services import bulk
+    monkeypatch.setattr(bulk, "after_sync", nothing)
+    asyncio.run(contract_sync.sync_corporation_contracts())
+    asyncio.run(contract_sync.sync_corporation_contracts())
+    db.expire_all()
+    assert asked == [None, "new"] and db.get(Setting, own_couriers.READ_KEY) and "\"contract_id\": 1" in db.get(Setting, own_couriers.KEY).value

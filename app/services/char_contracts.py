@@ -142,10 +142,12 @@ async def check() -> int:
     from app.services.jump import _get_json
     rows: list[dict] = []
     owners: dict[int, str] = {}
+    home: int | None = None
     with session_scope() as db:
         chars = [(c.character_id, c.name) for c in watchers(db)]
         corp = db.scalar(select(Corporation).where(Corporation.is_home.is_(True)))
         if corp is not None:
+            home = corp.corporation_id
             returns = set(db.scalars(select(BulkReturn.contract_id)))
             for r in _get_json(db, ISSUED_KEY, []) or []:
                 if r["contract_id"] not in returns:
@@ -156,7 +158,8 @@ async def check() -> int:
         with session_scope() as db:
             try:
                 token = await esi.access_token(db, cid)
-                res = await esi.get_cached_paged(db, f"charcon:{cid}", f"/characters/{cid}/contracts", token=token)
+                # (v2: every list is read once more, for the couriers already flown)
+                res = await esi.get_cached_paged(db, f"charcon:v2:{cid}", f"/characters/{cid}/contracts", token=token)
                 db.commit()
             except (esi.EsiError, esi.NoValidToken) as e:
                 log.info("Contracts for %s unavailable: %s", name, e)
@@ -165,6 +168,8 @@ async def check() -> int:
                 from app.services.jump import _get_json as gj
                 rows += [r for r in gj(db, f"charcon:rows:{cid}", []) or []]
                 continue
+            from app.services import own_couriers
+            own_couriers.remember(db, res.data or [], home, {c for c, _n in chars})     # what your pilots flew, theirs or accepted
             mine = [r for r in res.data or [] if r.get("issuer_id") == cid and r.get("type") in TYPES
                     and not r.get("for_corporation")]
             keep = ("contract_id", "type", "status", "issuer_id", "assignee_id", "acceptor_id", "price",

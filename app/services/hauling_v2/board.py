@@ -363,10 +363,17 @@ def _volumes(db: Session) -> dict[int, float]:
 def _left(db: Session, job: BulkJob) -> dict[int, dict[int, int]]:
     """{contract id: {type id: units still at its pickup}}. What's already at a drop-off (in the
     Hauling division, or contracted back there) is taken off the accepted contracts going
-    there: the pickups you ticked first, then the oldest. A contract you haven't accepted is
+    there: what your own couriers delivered off the very contract they flew, the rest off the
+    pickups you ticked first, then the oldest. A contract you haven't accepted is
     all still there."""
     there = {(leg["drop_id"], r["type_id"]): r["at_dest"] for leg in hauls.legs(db, job) for r in leg["rows"]}
-    done = hauls.cleared(job)
+    from app.services import own_couriers
+    done, flown = hauls.cleared(job), own_couriers.delivered(db, job)
+    for c in job.live:                        # spoken for by the couriers that brought it
+        for it in c.items if c.contract_id in flown else ():
+            if it.is_included:
+                k = (c.drop_system_id or job.dest_system_id, it.type_id)
+                there[k] = max(there.get(k, 0) - round(it.quantity * flown[c.contract_id]), 0)
     out: dict[int, dict[int, int]] = {}
     for c in sorted(job.live, key=lambda c: (c.start_location_id not in done,
                                              c.date_issued or c.date_accepted or job.created_at, c.contract_id)):
@@ -375,8 +382,10 @@ def _left(db: Session, job: BulkJob) -> dict[int, dict[int, int]]:
             if not it.is_included:
                 continue
             k = (drop, it.type_id)
-            gone = min(there.get(k, 0), it.quantity) if c.status in hauls.FINISHED_EX else 0
+            sent = round(it.quantity * flown.get(c.contract_id, 0))
+            gone = min(there.get(k, 0), it.quantity - sent) if c.status in hauls.FINISHED_EX else 0
             there[k] = there.get(k, 0) - gone
+            gone += sent
             row[it.type_id] = row.get(it.type_id, 0) + it.quantity - gone
     return out
 

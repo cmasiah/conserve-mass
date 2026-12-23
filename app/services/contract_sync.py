@@ -396,6 +396,11 @@ async def sync_corporation_contracts() -> None:
             db.commit()
         try:
             token = await esi.access_token(db, corp.sync_character_id)
+            from app.models import Setting
+            from app.services import own_couriers
+            state = db.get(SyncState, key)
+            if state is not None and db.get(Setting, own_couriers.READ_KEY) is None:
+                state.etag, state.expires_at = None, None      # the list as it is now, once: couriers already flown are in it
             res = await esi.get_cached_paged(db, key, f"/corporations/{corp_id}/contracts",
                                              token=token)
         except (esi.EsiError, esi.NoValidToken) as e:
@@ -416,6 +421,10 @@ async def sync_corporation_contracts() -> None:
                 results = store_batch(db, corp_id, rows, names)
                 from app.services import bulk
                 bulk.remember_issued(db, corp_id, res.data)   # matched after the sync
+                from app.models import Setting
+                from app.services import own_couriers
+                if db.get(Setting, own_couriers.READ_KEY) is None:
+                    db.add(Setting(key=own_couriers.READ_KEY, value="1"))
                 state = db.get(SyncState, key)
                 state.etag, state.expires_at = etag, expires
                 log.info("Contracts synced: %d rows (couriers + bulk), %d new, %d changed",

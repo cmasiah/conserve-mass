@@ -346,9 +346,12 @@ def legs(db: Session, job: BulkJob) -> list[dict]:
                   job's pickup stations (not moved yet, even in the drop-off's own system).
                   With no Hauling division: any corp hangar, only for goods whose pickup
                   you've ticked loaded, so stock that was already there doesn't pass.
+                  What your own couriers delivered there counts too (own_couriers), wherever it
+                  was unpacked.
       returned  = items in a return contract made in that system
     Quantities are capped at what was asked and matched by item type."""
-    done = cleared(job)
+    from app.services import own_couriers
+    done, flown = cleared(job), own_couriers.delivered(db, job)
     ask: dict[int, dict[int, dict]] = {}
     where: dict[int, dict] = {}
     for c in job.live:
@@ -367,11 +370,12 @@ def legs(db: Session, job: BulkJob) -> list[dict]:
             if not it.is_included:
                 continue
             row = ask.setdefault(drop, {}).setdefault(it.type_id, {
-                "type_id": it.type_id, "received": 0, "awaiting": 0, "loaded": 0,
+                "type_id": it.type_id, "received": 0, "awaiting": 0, "loaded": 0, "flown": 0,
                 "unit_m3": it.unit_m3 or 0})
             row["unit_m3"] = row["unit_m3"] or (it.unit_m3 or 0)
             if c.status in FINISHED_EX:
                 row["received"] += it.quantity
+                row["flown"] += round(it.quantity * flown.get(c.contract_id, 0))
                 if c.start_location_id in done:
                     row["loaded"] += it.quantity
             else:
@@ -418,8 +422,8 @@ def legs(db: Session, job: BulkJob) -> list[dict]:
             back = ret_at.get((drop, r["type_id"]), 0)
             r["returned"] = min(back, r["received"])
             r["in_division"] = div_at.get((drop, r["type_id"]), 0)
-            r["at_dest"] = min(back + max(r["in_division"], min(r["loaded"], asset_at.get((drop, r["type_id"]), 0))),
-                               r["received"])
+            r["at_dest"] = min(max(back + max(r["in_division"], min(r["loaded"], asset_at.get((drop, r["type_id"]), 0))),
+                                   r["flown"]), r["received"])
             r["short"] = r["received"] - r["at_dest"]
         lst = sorted((r for r in rows.values() if r["received"] or r["awaiting"]),
                      key=lambda r: (r["short"] <= 0, -(r["received"] * r["unit_m3"]), r["name"]))
@@ -547,14 +551,15 @@ def hauling_division_stock(db: Session, systems: set[int], types: set[int],
 
 
 def division_arrivals(db: Session, job: BulkJob) -> int:
-    """Goods of this job showing in a Hauling division at its drop-off: it's being hauled, so
+    """Goods of this job showing in a Hauling division at its drop-off, or delivered there by your
+    own couriers: it's being hauled, so
     the job moves to hauling (the customer's tracker to In transit) without waiting for you.
     Its pickups stay unticked: part of a load arriving isn't all of it, and how much is there
     is counted from the division itself. Returns 1 when it moved the job."""
-    if job.status not in ("new", "accepted") or not hauling_divisions(db):
+    if job.status not in ("new", "accepted"):
         return 0
     # Only goods you've accepted can have arrived: the same item type there belongs to another job.
-    if not any(r["in_division"] and r["received"] for leg in legs(db, job) for r in leg["rows"]):
+    if not any((r["in_division"] or r["flown"]) and r["received"] for leg in legs(db, job) for r in leg["rows"]):
         return 0
     job.status = "hauling"
     db.flush()
@@ -571,7 +576,8 @@ def _structure_types(db: Session, ids: set[int]) -> dict[int, str]:
 def pickups(db: Session, job: BulkJob) -> list[dict]:
     """One row per pickup structure: where, what kind of structure, contracts (accepted
     of total), m3 and value, your cleared tick, and what corp assets still show there."""
-    done = cleared(job)
+    from app.services import own_couriers
+    done, flown = cleared(job), own_couriers.delivered(db, job)
     rows: dict[int | None, dict] = {}
     for c in job.live:
         loc = c.start_location
@@ -586,7 +592,7 @@ def pickups(db: Session, job: BulkJob) -> list[dict]:
                 "sec": ms.security if ms else (loc.security if loc else None),
                 "type_id": loc.type_id if loc else None, "contracts": [], "accepted": 0,
                 "incursion": bool(ms and ms.system_id in _inc(db)),
-                "m3": 0.0, "value": 0.0, "m3_accepted": 0.0, "cleared": key in done,
+                "m3": 0.0, "value": 0.0, "m3_accepted": 0.0, "m3_flown": 0.0, "cleared": key in done,
                 "types": set(), "drops": set()}
         r["contracts"].append(c)
         r["drops"].add(c.drop_system_id or job.dest_system_id)
@@ -595,11 +601,13 @@ def pickups(db: Session, job: BulkJob) -> list[dict]:
         if c.status in FINISHED_EX:
             r["accepted"] += 1
             r["m3_accepted"] += c.volume_m3 or 0
+            r["m3_flown"] += (c.volume_m3 or 0) * flown.get(c.contract_id, 0)
             r["types"] |= {it.type_id for it in c.items if it.is_included}
     kinds = _structure_types(db, {r["type_id"] for r in rows.values() if r["type_id"]})
     drop_names = {m.system_id: m.name for m in db.scalars(select(MapSystem).where(
         MapSystem.system_id.in_({d for r in rows.values() for d in r["drops"] if d})))}
     for r in rows.values():
+        r["flown_pct"] = r["m3_flown"] / r["m3"] if r["m3"] else 0.0
         r["drop"] = " + ".join(sorted(drop_names[d] for d in r["drops"] if d in drop_names)) or None
         r["structure"] = kinds.get(r["type_id"]) if r["type_id"] else None
         r["left"] = _left_at(db, job.corporation_id, r["location_id"], r["types"]) \
