@@ -41,6 +41,7 @@
 .ore-hud .hv-lane { margin-bottom: .8rem; }
 .ore-hud .hv-lane h2 { display: flex; justify-content: space-between; align-items: baseline; margin: 0 0 .35rem; padding-bottom: .2rem; border-bottom: 1px solid var(--line); font-size: .9rem; font-weight: 700; color: var(--steel); }
 .ore-hud .hv-lane[data-lane="needs"] h2 { color: var(--amber); }
+.ore-hud .hv-lane h2 .num.warn { color: var(--amber); }
 .ore-hud .hv-lane h2 .num { color: var(--bone); font-size: .85rem; }
 .ore-hud .hv-card { display: grid; grid-template-columns: 1.15rem minmax(0, 1fr); gap: .45rem; align-items: start; padding: .4rem .45rem; margin-bottom: .3rem; background: var(--canvas); border: 1px solid var(--line); border-radius: 2px; }
 .ore-hud .hv-card:hover { border-color: var(--steel); }
@@ -200,6 +201,7 @@
 /* Ledger and Setup: ordinary pages in the same look */
 .ore-hud.hv-page { display: flex; flex-direction: column; gap: .8rem; }
 .ore-hud.hv-page > .ore-head, .ore-hud.hv-page > .ore-presets, .ore-hud.hv-page > .ore-kpis { margin-bottom: 0; }
+@media (min-width: 1101px) { .ore-hud .hv-kpis-5 { grid-template-columns: repeat(5, 1fr); } }
 .ore-hud .hv-kpis-6 { grid-template-columns: repeat(6, 1fr); }
 .ore-hud .hv-kpis-6 .k-v small { display: block; margin: .1rem 0 0; }
 .ore-hud .hv-src { font-style: normal; color: var(--steel); font-size: .7rem; margin-left: .25rem; }

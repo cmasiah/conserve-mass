@@ -320,3 +320,27 @@ def test_the_discord_pages_keep_the_page_margins():
     css = open("app/web/static/css/discord.css").read()
     assert ".ore-hud.hv.dc { left: auto; width: auto; margin-left: 0; }" in css
     assert "html.dc-prev-open main { margin-right: 480px; max-width: min(1320px, calc(100% - 480px)); }" in css
+
+
+def test_a_sent_customer_dm_opens_as_the_customer_got_it(client, world):  # noqa: F811
+    """Logs → a customer's DM: a pop-up with the stored card and the footer it is sent with."""
+    import json
+    from app.db import utcnow
+    from app.models import HaulCustomerDM
+    from app.services.hauling_v2.bot_texts import DM_FOOTER
+    db = world[0]
+    db.add(HaulCustomerDM(ref="bulk:41:555", discord_user_id=555, title="📦 Ready to accept", status="sent", sent_at=utcnow(),
+                          body='### C-N4OD → AC2E-3\nWaiting in **AC2E-3** <b>"x"</b>',
+                          fields=json.dumps([["Volume", "650,288 m³", True], ["Reward", "**114.39M**", True],
+                                             ["Collateral", "None", True], ["Note", "Thanks & fly safe", False]])))
+    db.add(HaulCustomerDM(ref="courier:77:555", discord_user_id=555, title="Old one", body="No fields", status="skipped", error="DMs closed"))
+    db.commit()
+    new, old = db.query(HaulCustomerDM).order_by(HaulCustomerDM.id).all()[-2:]
+    page = client.get("/discord/logs").text
+    assert f'data-pop="/discord/dm/{new.id}/window"' in page and "discord-md.js" in page
+    pop = client.get(f"/discord/dm/{new.id}/window").text
+    assert "📦 Ready to accept" in pop and "650,288 m" in pop and "&lt;b&gt;" in pop and "<b>&#34;" not in pop
+    assert DM_FOOTER.removeprefix("-# ")[:20] in pop and 'href="/contracts/bulk/41"' in pop
+    pop = client.get(f"/discord/dm/{old.id}/window").text
+    assert "No fields" in pop and "DMs closed" in pop and "SKIPPED" in pop
+    assert client.get("/discord/dm/999999/window").status_code == 404

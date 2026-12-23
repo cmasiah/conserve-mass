@@ -1,0 +1,15 @@
+{#- A customer's DM in the ORE pop-up, drawn as they got it (static/discord-md.js). -#}
+<div class="ore-pop">
+  <header class="ore-pop-h"><h3>{{ who }}</h3>
+    <span class="ore-sub">{{ (d.sent_at or d.created_at).strftime('%Y-%m-%d %H:%M') }} EVE · <i class="hv-pill {{ 'hv-pill-ok' if d.status == 'sent' else 'hv-pill-cap' if d.status == 'failed' else '' }}">{{ d.status | upper }}</i></span>
+    <button type="button" class="ore-pop-x" data-pop-close aria-label="Close">✕</button></header>
+  <div class="dc-shot dc-card dc-card-ok dc-dm-shot">
+    <div class="dc-card-title">{{ card.title }}</div>
+    {% if card.description %}<div class="dc-preview" data-dc-md>{{ card.description }}</div>{% endif %}
+    {% if fields %}<div class="dc-fields dc-preview" data-dc-fields="{{ fields | tojson | forceescape }}"></div>{% endif %}
+    {% if card.footer and card.footer.text %}<div class="dc-sub">{{ card.footer.text }}</div>{% endif %}
+  </div>
+  {% if d.error %}<div class="dc-help">{{ d.error }}</div>{% endif %}
+  <div class="ore-pop-f">{% if job %}<a class="ore-preset small" href="{{ job }}">Open job</a>{% endif %}
+    <button type="button" class="ore-preset small" data-pop-close>Close</button></div>
+</div>

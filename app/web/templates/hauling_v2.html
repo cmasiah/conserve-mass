@@ -22,10 +22,11 @@
       {% endfor %}
     </div>
     {% if board %}
-    <div class="ore-kpis hv-kpis">
+    <div class="ore-kpis hv-kpis hv-kpis-5">
       <div class="ore-kpi"><span class="k-l">Needs you</span><span class="k-v {{ 'warn' if board.counts.needs }}">{{ board.counts.needs }}</span></div>
       <div class="ore-kpi"><span class="k-l">Ready</span><span class="k-v">{{ board.counts.ready }}<small>{{ '{:,.0f}'.format(board.m3_ready) }} m³</small></span></div>
       <div class="ore-kpi"><span class="k-l">In flight</span><span class="k-v">{{ board.counts.flight }}</span></div>
+      <div class="ore-kpi"><span class="k-l">Contract back</span><span class="k-v {{ 'warn' if board.counts.back }}">{{ board.counts.back }}</span></div>
       <div class="ore-kpi"><span class="k-l">Collateral held</span><span class="k-v">{{ board.exposure | isk }}<small>/ {{ board.exposure_cap | isk }}</small></span>
         <span class="hv-bar"><i class="{{ 'is-bad' if board.exposure_pct >= 100 }}" style="width: {{ board.exposure_pct }}%"></i></span></div>
     </div>
@@ -37,7 +38,7 @@
     <section class="hv-board" id="hv-board" aria-label="Board">
       {% for key, label in lanes %}
       <div class="hv-lane" data-lane="{{ key }}">
-        <h2>{{ label }}<span class="num">{{ board.counts[key] }}</span></h2>
+        <h2>{{ label }}<span class="num {{ 'warn' if key == 'back' and board.counts.back }}">{{ board.counts[key] }}</span></h2>
         {% if key == 'ready' and board.pair %}
         <a class="hv-pair" href="/hauling-v2?{% for i in board.pair.ids %}courier={{ i }}{{ '&' if not loop.last }}{% endfor %}">Pair {{ board.pair.count }} · saves <b class="num">{{ board.pair.saving | isk }}</b></a>
         {% endif %}

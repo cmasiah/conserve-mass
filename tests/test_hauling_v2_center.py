@@ -73,7 +73,7 @@ def test_the_board_sorts_everything_by_what_it_needs(center):
     b = board.board(db)
     assert set(_keys(b["lanes"]["needs"])) == {"courier:3", "contract:4", "contract:5"}
     assert set(_keys(b["lanes"]["ready"])) == {"courier:1", "courier:2", f"job:{job.id}"}
-    assert b["counts"] == {"needs": 3, "ready": 3, "flight": 0, "delivered": 0}
+    assert b["counts"] == {"needs": 3, "ready": 3, "flight": 0, "back": 0, "delivered": 0}
     cards = {c["key"]: c for lane in b["lanes"].values() for c in lane}
     assert cards["courier:3"]["pills"] == ["OVER CAP"] and cards["contract:4"]["pills"] == ["PURCHASE"]
     assert "UNTRUSTED" in cards["contract:5"]["pills"] and not cards["contract:5"]["selectable"]
@@ -290,7 +290,9 @@ def test_booking_from_the_page_moves_the_job_along(client, center):
     db.expire_all()
     assert db.scalars(select(BulkCost.fuel_isk)).all() == [pytest.approx(42.5 * M)]
     b = board.board(db)
-    assert f"job:{job.id}" in _keys(b["lanes"]["delivered"])
+    assert f"job:{job.id}" in _keys(b["lanes"]["back"])                 # at the station, not the customer's yet
+    assert f"job:{job.id}" not in _keys(b["lanes"]["delivered"]) and b["counts"]["back"] == 1
+    assert 'data-lane="back"' in client.get("/hauling-v2").text
     bad = client.post("/hauling-v2/book", data={"csrf": "t", "job": job.id, "fuel": "lots"}, follow_redirects=False)
     assert bad.status_code == 303 and len(db.scalars(select(BulkCost)).all()) == 1
 
@@ -776,6 +778,7 @@ def test_a_reprocessing_job_gives_back_minerals_not_its_loot(center, client):  #
     v = hauls.verify(db, job)
     assert v["ok"] and not v["issues"]
     assert hauls.summary(db, job)["returned_pct"] == pytest.approx(1.0)
+    assert board._job_card(db, job)[0] == "delivered"        # all contracted back: nothing left for you to do
     # EVE rounds each stack down: a unit short of a mineral is rounding, not owed
     from sqlalchemy import select
     it = db.scalar(select(BulkReturnItem).where(BulkReturnItem.contract_id == 990, BulkReturnItem.type_id == 34))
