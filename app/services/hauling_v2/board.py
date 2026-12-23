@@ -103,12 +103,13 @@ def _job_card(db: Session, job: BulkJob) -> tuple[str, dict]:
     if s["awaiting"]:
         pills.append(f"{s['awaiting']} TO ACCEPT")
     n = s["systems"]
-    hub, stops, _places = _job_stops(db, job)
+    hub, lanes_, _places = _job_lanes(db, job)
+    stops = {sid: m3 for st in lanes_.values() for sid, m3 in st.items()}
     local = is_local(job, hub) and s["m3_left"] > 0 and lane != "delivered"
     if local:
         pills.append("IN-SYSTEM")             # freighter work in one system: no jump run to plan
     card = {"key": f"job:{job.id}", "kind": "bulk", "title": job.requester,
-            "sub": f"in {s['dest']} · freighter" if local else f"{n} pickup{'s' if n != 1 else ''} → {s['dest'] or '?'}",
+            "sub": f"in {s['dest']} · freighter" if local else f"{n} pickup{'s' if n != 1 else ''} → {_drops(db, lanes_, s['dest'])}",
             "m3": s["m3"] if lane == "delivered" else s["m3_left"],
             "isk": job.upfront_isk or (job.agreed_reward_isk or 0.0), "pills": pills,
             "selectable": lane != "delivered" and s["m3_left"] > 0 and not local and bool(stops), "id": job.id,
@@ -379,26 +380,50 @@ def _share_left(c, left: dict[int, int], vols: dict[int, float]) -> float:
     return sum(left.values()) / tot if tot else 1.0
 
 
-def _job_stops(db: Session, job: BulkJob, whole: bool = False) -> tuple[MapSystem | None, dict[int, float], set[int]]:
-    """(hub, {pickup system id: m3 still to haul}, the pickup locations behind them) for a
-    bulk job. Pickups already ticked as collected are left out, unless `whole` (the run as a
-    whole, for the customer's map)."""
+def _job_lanes(db: Session, job: BulkJob, whole: bool = False) -> tuple[MapSystem | None, dict[int, dict[int, float]], set[int]]:
+    """(the job's destination, {drop-off system: {pickup system: m3 still to haul}}, the pickup
+    locations behind them). Each contract goes to its own drop-off when one is set on its
+    station, else the job's. A pickup in its drop-off's own system is freighter work, not
+    this run. Pickups already ticked as collected are left out, unless `whole` (the run as
+    a whole, for the customer's map)."""
     hub = db.get(MapSystem, job.dest_system_id) if job.dest_system_id else bulk_svc.nearest_hub(db, job)
     done = set() if whole else hauls.cleared(job)
     left = {} if whole else _left(db, job)
     vols = {} if whole else _volumes(db)
-    out: dict[int, float] = {}
+    out: dict[int, dict[int, float]] = {}
     places: set[int] = set()
     for c in job.live:
         loc = c.start_location
         if loc is None or not loc.system_id or c.start_location_id in done:
             continue
-        if hub is not None and loc.system_id == hub.system_id:
+        drop = c.drop_system_id or (hub.system_id if hub is not None else None)
+        if drop is None or loc.system_id == drop:
             continue
         share = 1.0 if whole else _share_left(c, left.get(c.contract_id, {}), vols)
-        out[loc.system_id] = out.get(loc.system_id, 0.0) + (c.volume_m3 or 0.0) * share
+        lane = out.setdefault(drop, {})
+        lane[loc.system_id] = lane.get(loc.system_id, 0.0) + (c.volume_m3 or 0.0) * share
         places.add(c.start_location_id)
-    return hub, {sid: m3 for sid, m3 in out.items() if m3 > 0}, places
+    lanes = {d: {sid: m3 for sid, m3 in st.items() if m3 > 0} for d, st in out.items()}
+    return hub, {d: st for d, st in lanes.items() if st}, places
+
+
+def _drops(db: Session, lanes: dict, dest: str | None) -> str:
+    """Every drop-off a job's contracts go to, for its card."""
+    if len(lanes) < 2:
+        return dest or "?"
+    names = dict(db.execute(select(MapSystem.system_id, MapSystem.name).where(MapSystem.system_id.in_(list(lanes)))).all())
+    return " · ".join(sorted(names.get(d, "?") for d in lanes))
+
+
+def _job_stops(db: Session, job: BulkJob, whole: bool = False) -> tuple[MapSystem | None, dict[int, float], set[int]]:
+    """(hub, {pickup system id: m3 still to haul}, the pickup locations behind them): every
+    drop-off's pickups together (see _job_lanes for them per drop-off)."""
+    hub, lanes, places = _job_lanes(db, job, whole)
+    out: dict[int, float] = {}
+    for st in lanes.values():
+        for sid, m3 in st.items():
+            out[sid] = out.get(sid, 0.0) + m3
+    return hub, out, places
 
 
 def is_local(job: BulkJob, hub: MapSystem | None) -> bool:
@@ -506,7 +531,7 @@ def _plan_loads(plan: Plan, pilots: list[fleet.Pilot]) -> list[dict]:
     return out
 
 
-def _stop_items(db: Session, job: BulkJob, systems: set[int]) -> dict[int, list[tuple[int, float, int]]]:
+def _stop_items(db: Session, job: BulkJob, systems: set[int], drop: int | None = None) -> dict[int, list[tuple[int, float, int]]]:
     """A job's goods still to collect, per pickup system: [(type id, unit m³, units)]. A pickup
     with any item of unknown volume is left out (planned by volume alone)."""
     from app.services.bulk_plan import VOLUMES_KEY
@@ -519,6 +544,8 @@ def _stop_items(db: Session, job: BulkJob, systems: set[int]) -> dict[int, list[
         loc = c.start_location
         if loc is None or loc.system_id not in systems or c.start_location_id in done:
             continue
+        if drop is not None and (c.drop_system_id or job.dest_system_id) != drop:
+            continue                          # goes to another drop-off
         rest = dict(left.get(c.contract_id, {}))
         for it in c.items:
             if not it.is_included:
@@ -590,19 +617,20 @@ def plan_selection(db: Session, job_ids: list[int], courier_ids: list[int], sim_
         job = db.get(BulkJob, jid)
         if job is None:
             continue
-        hub, stops, _places = _job_stops(db, job, whole)
-        if hub is None:
+        hub, lanes, _places = _job_lanes(db, job, whole)
+        if hub is None and not lanes:
             run["errors"].append(f"{job.requester}: no destination set")
             continue
-        items = _stop_items(db, job, set(stops))
-        for sid, m3 in stops.items():
-            rows = items.get(sid)
-            if rows and cap:
-                whole, loose = packing.lumps(rows)
-                if whole:                                     # whole units: plan as many loads as they pack into
-                    m3 = max(m3, packing.planned_m3(whole, loose, cap))
-                goods.setdefault(hub.system_id, {}).setdefault(sid, []).extend(rows)
-            by_hub.setdefault(hub.system_id, {}).setdefault(sid, {})[f"job:{jid}"] = m3
+        for drop, stops in lanes.items():                     # each contract to its own drop-off
+            items = _stop_items(db, job, set(stops), drop)
+            for sid, m3 in stops.items():
+                rows = items.get(sid)
+                if rows and cap:
+                    lump, loose = packing.lumps(rows)
+                    if lump:                                  # whole units: plan as many loads as they pack into
+                        m3 = max(m3, packing.planned_m3(lump, loose, cap))
+                    goods.setdefault(drop, {}).setdefault(sid, []).extend(rows)
+                by_hub.setdefault(drop, {}).setdefault(sid, {})[f"job:{jid}"] = m3
     for cid in courier_ids:
         c = db.get(Contract, cid)
         if c is not None and c.type == "courier" and _flyable(c) \

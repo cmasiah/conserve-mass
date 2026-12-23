@@ -716,6 +716,13 @@ def test_a_job_with_two_drop_offs_that_dont_pair_prices_every_part(center):  # n
     # each contract priced on its own lane
     assert set(r["per_contract"]) == {40, 41} and all(v["price"] > 0 for v in r["per_contract"].values())
     assert r["per_contract"][41]["lane"].endswith("→ C-N4OD")
+    # the board plans each contract to its own drop-off, not all to the job's
+    _hub, lanes, _p = board._job_lanes(db, job)
+    assert set(lanes) == {1, 4}
+    run = board.plan_selection(db, [job.id], [])
+    assert not run["errors"]
+    lane, card = board._job_card(db, job)
+    assert "AC2E-3" in card["sub"] and "C-N4OD" in card["sub"]
 
 
 def test_a_reprocessing_job_gives_back_minerals_not_its_loot(center, client):  # noqa: F811
