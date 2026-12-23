@@ -331,7 +331,7 @@
 .hud .fw-card .fw-st.ok, .hud .fw-card .fw-st.up { color: #10b981; border-color: rgba(16, 185, 129, .45); }
 .hud .fw-card .fw-st.bad { color: #f87171; border-color: rgba(239, 68, 68, .55); }
 .hud .fw-card .fw-kv { display: grid; grid-template-columns: auto 1fr; column-gap: 16px; row-gap: 3px; align-items: baseline; }
-.hud .fw-card .fw-kv > span { color: #8b949e; white-space: nowrap; }
+.hud .fw-card .fw-kv > span { color: #8b949e; }
 .hud .fw-card .fw-kv > b { text-align: right; font-weight: 600; color: #e4e4e7; }
 .hud .fw-card .fw-kv > b.bad { color: #f87171; text-decoration: line-through; text-decoration-color: rgba(239, 68, 68, .7); }
 .hud .fw-card .fw-kv > b.ok { color: #10b981; } .hud .fw-card .fw-kv > b.dim { color: #8b949e; font-weight: 400; font-style: italic; }

@@ -58,3 +58,14 @@ def test_board_tiles_say_route_load_and_money(client, center):  # noqa: F811
 def test_each_page_template_uses_the_card(name):
     src = (ROOT / f"app/web/templates/{name}.html").read_text()
     assert 'import tc' in src and "tc(" in src
+
+
+def test_nothing_in_a_hover_card_is_kept_on_one_line():
+    """A card stops growing at its widest; a value that can't wrap then runs out of the box (a
+    station's full name did). scripts/hover_check.py measures the real pages."""
+    css = (ROOT / "app/web/static/css/hover-card.css").read_text()
+    css = re.sub(r"/\*.*?\*/", "", css, flags=re.S)
+    assert "nowrap" not in css
+    assert re.search(r"\.ftip \{[^}]*overflow-wrap: anywhere", css)
+    assert re.search(r"\.tip-layer \.tip-row \{[^}]*white-space: normal", css)
+    assert (ROOT / "scripts/hover_check.py").exists()
