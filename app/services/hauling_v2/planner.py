@@ -668,10 +668,12 @@ class Planner:
             options = {sid: via for sid, via in options.items() if mid not in via}
 
     def bulk(self, stops: list[Stop], hub_id: int, *, hulls: int | str = "auto",
-             return_home: bool = True) -> Plan:
+             return_home: bool = True, leave=frozenset()) -> Plan:
         """A bulk job to one hub, flown as one crew. `hulls`: "auto" brings as many as the job
         needs (see _crew); a number caps it (1 = the cheapest hull does every trip). Tries each
-        pickup as the first one and keeps the plan with the fewest fleet jumps, then the least fuel."""
+        pickup as the first one and keeps the plan with the fewest fleet jumps, then the least fuel.
+        `leave`: hulls (ids) no later part of the run needs: they go home even when the rest
+        don't, along with a hull already jumping there when they can (one cyno)."""
         stops = [st for st in stops if st.m3 > 1e-6]
         if not stops:
             raise PlanError("Nothing to plan.")
@@ -685,14 +687,15 @@ class Planner:
             for first in stops:
                 rest = sorted((st for st in stops if st is not first),
                               key=lambda st: (st.system_id != first.system_id, self.name(st.system_id)))
-                plan = self._bulk([first] + rest, hub_id, crew, return_home)
+                plan = self._bulk([first] + rest, hub_id, crew, return_home, leave)
                 if best is None or (plan.cyno_lights, round(plan.isk, 2)) < (best.cyno_lights, round(best.isk, 2)):
                     best = plan
             return best
         finally:
             self.fleet, self.cynos = None, None
 
-    def _bulk(self, order: list[Stop], hub_id: int, crew: list[Pilot], return_home: bool) -> Plan:
+    def _bulk(self, order: list[Stop], hub_id: int, crew: list[Pilot], return_home: bool,
+              leave=frozenset()) -> Plan:
         by = {p.id: p for p in crew}
         seat = {p.id: i for i, p in enumerate(crew)}
         at = {p.id: self.where(p) for p in crew}
@@ -720,6 +723,11 @@ class Planner:
                     haul.append(self.leg(p, stop.system_id, hub_id, m3=m3,
                                          jobs={ref: v * m3 / carried for ref, v in jobs.items()} if m3 else None))
                     at[pid] = hub_id
+                if not first and stop.system_id == self.home_id:    # done here: home with the hull going back for more
+                    for pid in leave:
+                        if pid in by and pid not in flying:
+                            approach.append(self.leg(by[pid], at[pid], self.home_id, purpose="home"))
+                            at[pid] = self.home_id
                 approach = [leg for leg in approach if leg is not None]
                 haul = [leg for leg in haul if leg is not None]
                 for leg in approach + haul:
@@ -733,14 +741,37 @@ class Planner:
                 plan.loads += len(loads)
                 remaining -= carried
                 first = False
-        if return_home:
-            home = [leg for leg in (self.leg(p, at[p.id], self.home_id, purpose="home") for p in crew)
+        going = crew if return_home else [p for p in crew if p.id in leave]
+        if going:
+            home = [leg for leg in (self.leg(p, at[p.id], self.home_id, purpose="home") for p in going)
                     if leg is not None]
             plan.legs += home
             plan.steps += self._jump_steps(home)
             self._share(plan, home, all_jobs)
         return self._finish(plan)
 
+    def homecoming(self, away: list[Pilot], jobs: dict) -> Plan:
+        """Hulls a run left somewhere, flown home: together where they are together. `jobs`
+        carry the fuel."""
+        plan = Plan("bulk")
+        self.fleet = min(away, key=lambda p: p.range_ly)
+        self.cynos = {self.home_id} | {self.where(p) for p in away}
+        try:
+            plan.legs = [leg for leg in (self.leg(p, self.where(p), self.home_id, purpose="home") for p in away)
+                         if leg is not None]
+        finally:
+            self.fleet, self.cynos = None, None
+        plan.steps = self._jump_steps(plan.legs)
+        self._share(plan, plan.legs, jobs)
+        return self._finish(plan)
+
+    def retime(self, legs: list[Leg], steps: list[dict]) -> Plan:
+        """A run made of several plans, timed as one: a hull's timers carry over from one part
+        to the next. Rewrites the steps' waits, holds, numbers and running totals. The pilots
+        must carry the fatigue they started the run with."""
+        for st in steps:
+            st.pop("holds", None)
+        return self._finish(Plan("bulk", legs=legs, steps=steps))
 
     # -- two-way shuttle
 

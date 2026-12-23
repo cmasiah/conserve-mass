@@ -870,3 +870,37 @@ def test_a_reprocessing_job_carries_its_exact_reprocessing_tax(center, client): 
     db.expire_all()
     assert reprocess.tax_total(db, db.get(type(other), other.id)) == 1000.0
     assert reprocess.candidates(db, db.get(type(job), job.id)) == []        # claimed: no longer offered elsewhere
+
+
+@pytest.mark.parametrize("first,second", [(600_000, 100_000), (1_200_000, 110_000), (300_000, 100_000)])
+def test_every_hull_comes_home_from_a_run_with_several_drop_offs(center, monkeypatch, first, second):  # noqa: F811
+    """Only the hulls of the last drop-off used to be sent home; the others stayed where they
+    had delivered. Everyone ends at home, and a hull's timers carry over between drop-offs."""
+    db, _job = center
+    from dataclasses import replace
+    from app.services import hauls
+    ref = quoting.reference_pilot(pricing.load_settings(db))
+    monkeypatch.setattr(board, "crew", lambda _db, _s: ([replace(ref, profile=replace(ref.profile, character_id=i, name=f"P{i}")) for i in (1, 2, 3)], False))
+    a = _contract(db, 40, issuer=9006, name="Bulk Bob", corp=5006, kind="item_exchange", frm=101, volume=first)
+    b = _contract(db, 41, issuer=9006, name="Bulk Bob", corp=5006, kind="item_exchange", frm=103, volume=second)
+    job = hauls.take_in(db, a, None)
+    hauls.take_in(db, b, job)
+    job.dest_system_id, job.dest_override = 4, True
+    a.drop_system_id, a.drop_manual = 3, True
+    db.commit()
+    for hulls in ("auto", 1, 2, 3):
+        run = board.plan_selection(db, [job.id], [], hulls=hulls)
+        assert not run["errors"]
+        at, seen = {}, set()
+        for st in run["steps"]:
+            if st["kind"] != "jump":
+                continue
+            for name in st["pilots"]:
+                assert at.get(name, st["from_id"]) == st["from_id"]        # no hull skips a jump
+                assert name not in seen or st["wait"] > 0 or st["waits"][name]["cool"] == 0
+                at[name] = st["to_id"]
+                seen.add(name)
+        assert at and set(at.values()) == {1}, (hulls, at)
+        assert run["isk"] == pytest.approx(sum(run["job_fuel"].values()))
+        assert run["steps"][-1]["total_isk"] == pytest.approx(run["isk"])
+        assert [st["jn"] for st in run["steps"] if st["kind"] == "jump"] == list(range(1, run["jumps"] + 1))

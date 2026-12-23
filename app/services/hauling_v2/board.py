@@ -662,30 +662,73 @@ def plan_selection(db: Session, job_ids: list[int], courier_ids: list[int], sim_
                    [sec for sec in sections if sec[1] not in (a, b)]
     if couriers:
         sections.append(("couriers", None, couriers))
-    for i, (kind, hub_id, payload) in enumerate(sections):
-        try:
-            if kind == "shuttle":
-                plan = _plan_shuttle(planner, hub_id, payload, hulls, i == len(sections) - 1)
-            elif kind == "bulk":
-                stops = [Stop(sid, sum(jobs.values()), tuple(jobs.items())) for sid, jobs in payload.items()]
-                plan = planner.bulk(stops, hub_id, hulls=hulls, return_home=i == len(sections) - 1)
-            else:
-                plan = planner.couriers(payload, return_home=True)
-        except PlanError as e:
-            run["errors"].append(str(e))
-            continue
-        if kind == "bulk":
-            _pack_loads(db, plan, goods.get(hub_id, {}), pilots, run)
-        elif kind == "shuttle":                                # whole ships packed both ways, then the refits settled
-            _pack_loads(db, plan, {**goods.get(hub_id[1], {}), **goods.get(hub_id[0], {})}, pilots, run, bare=plan.bare)
-            settle_refits(plan)
-        _absorb(run, plan)
-        ends = {leg.pilot_id: leg.to_id for leg in plan.legs}     # the last leg of each hull wins
-        for p in pilots:                                          # where this section left the hulls
-            if p.id in ends:
-                p.system_id, p.system = ends[p.id], planner.name(ends[p.id])
-                p.fatigue_min = plan.fatigue.get(p.name, {}).get("end", p.fatigue_min)
-    return _finish_run(db, run)
+    start = [replace(p) for p in pilots]
+
+    def fly(leave: dict[int, set]) -> tuple[dict, dict[int, set]]:
+        """The sections flown in order. `leave`: {section: hulls nothing after it needs}, sent
+        home from it. Returns the run and the hulls it left out there, by the section that
+        last flew them; those are then flown home at the end of the run."""
+        crew_ = [replace(p) for p in start]
+        planner = Planner(db, crew_, s, avoid=avoid)
+        out = _new_run(crew_, stand_in, avoid)
+        out["errors"] = list(run["errors"])
+        last: dict[int, tuple[int, str]] = {}                 # hull -> (section, purpose of its last leg)
+        for i, (kind, hub_id, payload) in enumerate(sections):
+            end = i == len(sections) - 1
+            try:
+                if kind == "shuttle":
+                    plan = _plan_shuttle(planner, hub_id, payload, hulls, end)
+                elif kind == "bulk":
+                    stops = [Stop(sid, sum(jobs.values()), tuple(jobs.items())) for sid, jobs in payload.items()]
+                    plan = planner.bulk(stops, hub_id, hulls=hulls, return_home=end, leave=frozenset(leave.get(i, ())))
+                else:
+                    plan = planner.couriers(payload, return_home=True)
+            except PlanError as e:
+                out["errors"].append(str(e))
+                continue
+            if kind == "bulk":
+                _pack_loads(db, plan, goods.get(hub_id, {}), crew_, out)
+            elif kind == "shuttle":                            # whole ships packed both ways, then the refits settled
+                _pack_loads(db, plan, {**goods.get(hub_id[1], {}), **goods.get(hub_id[0], {})}, crew_, out, bare=plan.bare)
+                settle_refits(plan)
+            _absorb(out, plan)
+            ends = {leg.pilot_id: leg for leg in plan.legs}    # the last leg of each hull wins
+            for p in crew_:                                    # where this section left the hulls
+                if p.id in ends:
+                    p.system_id, p.system = ends[p.id].to_id, planner.name(ends[p.id].to_id)
+                    p.fatigue_min = plan.fatigue.get(p.name, {}).get("end", p.fatigue_min)
+                    last[p.id] = (i, ends[p.id].purpose)
+        away = [p for p in crew_ if p.id in last and last[p.id][1] != "home" and planner.where(p) != planner.home_id]
+        left: dict[int, set] = {}
+        for p in away:
+            left.setdefault(last[p.id][0], set()).add(p.id)
+        if away:
+            ids, jobs = {p.id for p in away}, {}
+            for plan in out["plans"]:
+                for leg in plan.legs:
+                    if leg.pilot_id in ids:
+                        for ref, m3 in leg.jobs.items():
+                            jobs[ref] = jobs.get(ref, 0.0) + m3
+            try:
+                _absorb(out, planner.homecoming(away, jobs))
+                for p in away:
+                    p.system_id, p.system = planner.home_id, planner.name(planner.home_id)
+            except PlanError as e:
+                out["errors"].append(str(e))
+        if len(out["plans"]) > 1:                              # timers run on from one section to the next
+            for p, was in zip(crew_, start):
+                p.fatigue_min = was.fatigue_min
+            whole_run = planner.retime([leg for plan in out["plans"] for leg in plan.legs], out["steps"])
+            out["fatigue"], out["done_in"] = whole_run.fatigue, whole_run.fleet_finish
+            for p in crew_:
+                p.fatigue_min = whole_run.fatigue.get(p.name, {}).get("end", p.fatigue_min)
+        return out, left
+
+    best, left = fly({})
+    if left:                                                  # or home from where each was last needed
+        other, _ = fly(left)
+        best = min(best, other, key=lambda r: (len(r["errors"]), r["cyno_lights"], round(r["isk"], 2), r["done_in"]))
+    return _finish_run(db, best)
 
 
 def book(db: Session, run: dict, fuel_isk: float, *, collected: bool = True) -> int:
