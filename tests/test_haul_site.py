@@ -674,6 +674,8 @@ def test_goods_in_a_hauling_division_move_the_job_on_and_the_map_flies_the_whole
     db.expire_all()
     job = db.get(type(job), job.id)
     assert job.status == "hauling" and hauls.legs(db, job)[0]["rows"][0]["in_division"] == 8
+    sm = hauls.summary(db, job)                    # 8 of 20 there: in flight, not all hauled
+    assert not hauls.cleared(job) and sm["stage"] == "collecting" and sm["pct"] == pytest.approx(0.4)
     _sign_in(c, monkeypatch)
     d = c.get(f"/order/b{job.id}.json?map=1").json()
     assert d["label"] == "In transit"
