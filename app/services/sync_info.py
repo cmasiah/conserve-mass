@@ -101,7 +101,7 @@ def _feeds(kind: str) -> list[Feed]:
         Feed("Blueprints", "industry_blueprints",
              timedelta(minutes=s.industry_blueprints_poll_minutes), "1 hour", ("bps:", "divisions:"),
              esi_window=timedelta(hours=1)),
-        Feed("Assets", "industry_assets", timedelta(minutes=s.assets_poll_minutes), "1 hour",
+        Feed("Assets", "industry_assets", timedelta(minutes=5), "1 hour",
              ("assetsync:",), esi_window=timedelta(hours=1)),
         # EVE refreshes a colony only when you open it in game; this is how often the app asks.
         Feed("Planets", "planets", timedelta(minutes=30), "10 min", ("planets:",), esi_window=timedelta(minutes=10)),

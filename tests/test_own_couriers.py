@@ -55,7 +55,7 @@ def test_a_delivered_leg_is_the_one_flown_not_the_oldest(trit):
     assert board._contract_left(db, job) == {61: pytest.approx(300_000), 62: 0.0, 63: pytest.approx(100_000)}
     _hub, stops, _p = board._job_stops(db, job)
     assert 3 not in stops and stops[2] == pytest.approx(300_000)               # only A is still planned
-    assert {p["system"]: round(p["flown_pct"], 3) for p in hauls.pickups(db, job)} == {"A": 0.0, "B": 1.0, "D": 0.0}
+    assert {p["system"]: round(p["there_pct"], 3) for p in hauls.pickups(db, job)} == {"A": 0.0, "B": 1.0, "D": 0.0}
     sm = hauls.summary(db, job)
     assert sm["m3_hauled"] == pytest.approx(200_000) and sm["stage"] == "collecting"
     assert bulk.check_arrivals() == 1                                            # and the job is being hauled
@@ -164,3 +164,69 @@ def test_the_corp_list_is_read_whole_once_for_couriers_already_flown(db, monkeyp
     asyncio.run(contract_sync.sync_corporation_contracts())
     db.expire_all()
     assert asked == [None, "new"] and db.get(Setting, own_couriers.READ_KEY) and "\"contract_id\": 1" in db.get(Setting, own_couriers.KEY).value
+
+
+def _assets(db, *rows, age=10):
+    """(site, units, division, owner type) as the corp's list shows them, made `age` minutes ago."""
+    from app.models import Asset, SyncState
+    for i, (site, qty, div, kind) in enumerate(rows):
+        db.add(Asset(item_id=881000 + i, owner_type=kind, owner_id=HOME if kind == "corporation" else PILOT, type_id=TRIT,
+                     quantity=qty, location_id=site, site_id=site, division=div))
+    st = db.get(SyncState, f"assetsync:corp:{HOME}") or SyncState(key=f"assetsync:corp:{HOME}")
+    st.last_success_at, st.expires_at = utcnow() - timedelta(minutes=age), utcnow() + timedelta(minutes=60 - age)
+    db.add(st)
+    db.commit()
+    db.expire_all()
+
+
+def test_a_leg_flown_in_the_hold_is_the_one_its_station_is_empty_of(trit):
+    """No courier: B's Tritanium was flown loose and put in the Hauling division. A is the older
+    contract, but its Tritanium is still sitting there, so B is the leg that's done."""
+    db, job = trit
+    from app.services import hauls
+    from app.services.hauling_v2 import board
+    db.get(type(job.live[0]), 61).date_issued -= timedelta(minutes=5)                 # A is the oldest
+    _assets(db, (104, 20_000_000, "CorpSAG3", "corporation"), (102, 30_000_000, "CorpSAG3", "corporation"))
+    assert board._contract_left(db, job) == {61: pytest.approx(300_000), 62: 0.0, 63: pytest.approx(100_000)}
+    assert {p["system"]: round(p["there_pct"], 3) for p in hauls.pickups(db, job)} == {"A": 0.0, "B": 1.0, "D": 0.0}
+
+
+def test_couriers_and_loose_loads_in_one_job(trit):
+    """A by courier (its goods unpacked in the Hauling division too), B in the hold: both done."""
+    db, job = trit
+    from app.services import hauls
+    from app.services.hauling_v2 import board
+    _fly(db, _courier(1, 102, 300_000))
+    _assets(db, (104, 50_000_000, "CorpSAG3", "corporation"))
+    assert board._contract_left(db, job) == {61: 0.0, 62: 0.0, 63: pytest.approx(100_000)}
+    assert hauls.summary(db, job)["m3_hauled"] == pytest.approx(500_000)
+
+
+def test_assets_older_than_the_contract_say_nothing_about_its_station(trit):
+    db, job = trit
+    from app.services import hauls
+    _assets(db, (104, 20_000_000, "CorpSAG3", "corporation"), age=59)
+    for c in job.live:
+        c.date_completed = utcnow() - timedelta(minutes=30)
+    db.commit()
+    assert hauls.still_at_pickups(db, job) == {}
+
+
+def test_assets_are_read_as_soon_as_esi_has_a_new_list(db):
+    from app.models import SyncState
+    from app.services.assets import due
+    now = utcnow()
+    for key, ok, exp, err in (("fresh", 30, 30, None), ("ran out", 61, -1, None), ("failed", 5, None, "503"), ("failed long ago", 20, None, "503")):
+        db.add(SyncState(key=key, last_attempt_at=now - timedelta(minutes=ok), last_success_at=now - timedelta(minutes=ok), last_error=err,
+                         expires_at=now + timedelta(minutes=exp) if exp is not None else None))
+    db.commit()
+    assert [due(db, k) for k in ("fresh", "ran out", "failed", "failed long ago", "never read")] == [False, True, False, True, True]
+
+
+def test_two_half_hauled_legs_are_split_as_their_stations_show(trit):
+    db, job = trit
+    from app.services.hauling_v2 import board
+    # 100k of A's 300k and 50k of B's 200k are gone; 150k is in the Hauling division.
+    _assets(db, (104, 15_000_000, "CorpSAG3", "corporation"), (102, 20_000_000, "CorpSAG3", "corporation"), (103, 15_000_000, "", "character"))
+    left = board._contract_left(db, job)
+    assert left[61] == pytest.approx(200_000) and left[62] == pytest.approx(150_000)

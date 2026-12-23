@@ -576,8 +576,8 @@ def _structure_types(db: Session, ids: set[int]) -> dict[int, str]:
 def pickups(db: Session, job: BulkJob) -> list[dict]:
     """One row per pickup structure: where, what kind of structure, contracts (accepted
     of total), m3 and value, your cleared tick, and what corp assets still show there."""
-    from app.services import own_couriers
-    done, flown = cleared(job), own_couriers.delivered(db, job)
+    from app.services.hauling_v2 import board
+    done, there = cleared(job), board.arrived(db, job)
     rows: dict[int | None, dict] = {}
     for c in job.live:
         loc = c.start_location
@@ -592,7 +592,7 @@ def pickups(db: Session, job: BulkJob) -> list[dict]:
                 "sec": ms.security if ms else (loc.security if loc else None),
                 "type_id": loc.type_id if loc else None, "contracts": [], "accepted": 0,
                 "incursion": bool(ms and ms.system_id in _inc(db)),
-                "m3": 0.0, "value": 0.0, "m3_accepted": 0.0, "m3_flown": 0.0, "cleared": key in done,
+                "m3": 0.0, "value": 0.0, "m3_accepted": 0.0, "m3_there": 0.0, "cleared": key in done,
                 "types": set(), "drops": set()}
         r["contracts"].append(c)
         r["drops"].add(c.drop_system_id or job.dest_system_id)
@@ -601,18 +601,44 @@ def pickups(db: Session, job: BulkJob) -> list[dict]:
         if c.status in FINISHED_EX:
             r["accepted"] += 1
             r["m3_accepted"] += c.volume_m3 or 0
-            r["m3_flown"] += (c.volume_m3 or 0) * flown.get(c.contract_id, 0)
+            r["m3_there"] += (c.volume_m3 or 0) * there.get(c.contract_id, 0)
             r["types"] |= {it.type_id for it in c.items if it.is_included}
     kinds = _structure_types(db, {r["type_id"] for r in rows.values() if r["type_id"]})
     drop_names = {m.system_id: m.name for m in db.scalars(select(MapSystem).where(
         MapSystem.system_id.in_({d for r in rows.values() for d in r["drops"] if d})))}
     for r in rows.values():
-        r["flown_pct"] = r["m3_flown"] / r["m3"] if r["m3"] else 0.0
+        r["there_pct"] = r["m3_there"] / r["m3"] if r["m3"] else 0.0
         r["drop"] = " + ".join(sorted(drop_names[d] for d in r["drops"] if d in drop_names)) or None
         r["structure"] = kinds.get(r["type_id"]) if r["type_id"] else None
         r["left"] = _left_at(db, job.corporation_id, r["location_id"], r["types"]) \
             if r["location_id"] and r["types"] else None
     return sorted(rows.values(), key=lambda r: (r["cleared"], -r["m3"]))
+
+
+def assets_as_of(db: Session, corp_id: int) -> datetime | None:
+    """The moment the corp's asset list shows, or None when it was never read. ESI makes a new
+    list an hour before it runs out."""
+    from app.models import SyncState
+    st = db.get(SyncState, f"assetsync:corp:{corp_id}")
+    if st is None or st.last_success_at is None:
+        return None
+    return min(st.expires_at - timedelta(hours=1), st.last_success_at) if st.expires_at else st.last_success_at
+
+
+def still_at_pickups(db: Session, job: BulkJob) -> dict[int, dict[int, int]]:
+    """{contract id: {type: units of it still at its station}}, whoever of yours holds them (the
+    corp, or a pilot who wrapped them). Only for contracts accepted before the asset list was made."""
+    as_of = assets_as_of(db, job.corporation_id)
+    mine = [c for c in job.live if c.status in FINISHED_EX and c.start_location_id and as_of
+            and (c.date_completed or c.date_accepted or c.date_issued) < as_of]
+    if not mine:
+        return {}
+    types = {it.type_id for c in mine for it in c.items if it.is_included}
+    got: dict[tuple[int, int], int] = {(site, tid): int(n or 0) for site, tid, n in db.execute(
+        select(Asset.site_id, Asset.type_id, func.sum(Asset.quantity)).where(
+            Asset.site_id.in_({c.start_location_id for c in mine}), Asset.type_id.in_(types))
+        .group_by(Asset.site_id, Asset.type_id))}
+    return {c.contract_id: {t: got.get((c.start_location_id, t), 0) for t in types} for c in mine}
 
 
 def _left_at(db: Session, corp_id: int, location_id: int, types: set[int]) -> int | None:

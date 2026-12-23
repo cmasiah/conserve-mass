@@ -362,32 +362,48 @@ def _volumes(db: Session) -> dict[int, float]:
 
 def _left(db: Session, job: BulkJob) -> dict[int, dict[int, int]]:
     """{contract id: {type id: units still at its pickup}}. What's already at a drop-off (in the
-    Hauling division, or contracted back there) is taken off the accepted contracts going
-    there: what your own couriers delivered off the very contract they flew, the rest off the
-    pickups you ticked first, then the oldest. A contract you haven't accepted is
-    all still there."""
-    there = {(leg["drop_id"], r["type_id"]): r["at_dest"] for leg in hauls.legs(db, job) for r in leg["rows"]}
+    Hauling division, or contracted back there) is taken off the accepted contracts going there:
+    first what your own couriers delivered, off the very contract they flew; then off the
+    stations the goods are gone from, as far as the assets show them gone (with the same item at
+    every pickup, only that tells which one was hauled); the rest off the pickups you ticked,
+    then the oldest. A contract you haven't accepted is all still there."""
     from app.services import own_couriers
-    done, flown = hauls.cleared(job), own_couriers.delivered(db, job)
-    for c in job.live:                        # spoken for by the couriers that brought it
-        for it in c.items if c.contract_id in flown else ():
-            if it.is_included:
-                k = (c.drop_system_id or job.dest_system_id, it.type_id)
-                there[k] = max(there.get(k, 0) - round(it.quantity * flown[c.contract_id]), 0)
-    out: dict[int, dict[int, int]] = {}
-    for c in sorted(job.live, key=lambda c: (c.start_location_id not in done,
-                                             c.date_issued or c.date_accepted or job.created_at, c.contract_id)):
-        row, drop = out.setdefault(c.contract_id, {}), c.drop_system_id or job.dest_system_id
+    there = {(leg["drop_id"], r["type_id"]): r["at_dest"] for leg in hauls.legs(db, job) for r in leg["rows"]}
+    done, flown, here = hauls.cleared(job), own_couriers.delivered(db, job), hauls.still_at_pickups(db, job)
+    left: dict[int, dict[int, int]] = {}
+    for c in job.live:
+        row = left.setdefault(c.contract_id, {})
         for it in c.items:
-            if not it.is_included:
-                continue
-            k = (drop, it.type_id)
-            sent = round(it.quantity * flown.get(c.contract_id, 0))
-            gone = min(there.get(k, 0), it.quantity - sent) if c.status in hauls.FINISHED_EX else 0
-            there[k] = there.get(k, 0) - gone
-            gone += sent
-            row[it.type_id] = row.get(it.type_id, 0) + it.quantity - gone
-    return out
+            if it.is_included:
+                row[it.type_id] = row.get(it.type_id, 0) + it.quantity
+    order = sorted((c for c in job.live if c.status in hauls.FINISHED_EX),
+                   key=lambda c: (c.start_location_id not in done,
+                                  c.date_issued or c.date_accepted or job.created_at, c.contract_id))
+    asked = {c.contract_id: dict(left[c.contract_id]) for c in order}
+
+    def take(limit) -> None:
+        """Hand out what's there, up to limit(contract, type) units gone from each in all."""
+        for c in order:
+            row, drop = left[c.contract_id], c.drop_system_id or job.dest_system_id
+            for t, rest in row.items():
+                k = (drop, t)
+                gone = max(min(there.get(k, 0), rest, limit(c, t) - (asked[c.contract_id][t] - rest)), 0)
+                there[k] = there.get(k, 0) - gone
+                row[t] = rest - gone
+    def moved(c, t):                          # units its station no longer has
+        seen = here.get(c.contract_id)
+        return asked[c.contract_id][t] - seen.get(t, 0) if seen is not None else 0
+    take(lambda c, t: round(asked[c.contract_id][t] * flown.get(c.contract_id, 0)))
+    take(lambda c, t: asked[c.contract_id][t] if c.start_location_id in done else 0)
+    take(moved)
+    take(lambda c, t: asked[c.contract_id][t])
+    return left
+
+
+def arrived(db: Session, job: BulkJob) -> dict[int, float]:
+    """{contract id: share of its m³ that has reached the drop-off}, ticks left out."""
+    left, vols = _left(db, job), _volumes(db)
+    return {c.contract_id: 1 - _share_left(c, left.get(c.contract_id, {}), vols) for c in job.live}
 
 
 def _contract_left(db: Session, job: BulkJob) -> dict[int, float]:
