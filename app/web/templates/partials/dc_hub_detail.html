@@ -57,9 +57,9 @@
           <input type="hidden" name="on" value="{{ 0 if col else 1 }}"><input type="hidden" name="gid" value="{{ g.id }}">
           <button type="submit" class="hv-pill hv-pill-btn {{ 'hv-pill-ok' if col }}" data-tip="{{ 'Switch off' if col else 'Switch on' }} for them">{{ 'ON' if col else 'OFF' }}</button></form></td>
         {% endfor %}
-        <td>{% if d %}<span {{ tc(d.title or d.ref, [['Kind', 'Pick-up' if d.ref.startswith('pickup:') else 'Delivery'], ['Queued', d.created_at | dt], ['Sent', d.sent_at | dt if d.sent_at else '—'], ['Why not', d.error or '']]) }}>
+        <td>{% if d %}<a href="#" data-pop="/discord/dm/{{ d.id }}/window" {{ tc(d.title or d.ref, [['Kind', 'Pick-up' if d.ref.startswith('pickup:') else 'Delivery'], ['Queued', d.created_at | dt], ['Sent', d.sent_at | dt if d.sent_at else '—'], ['Why not', d.error or '']]) }}>
           <i class="hv-pill {{ 'hv-pill-ok' if d.status == 'sent' else ('hv-pill-cap' if d.status in ('skipped', 'failed') else 'hv-pill-expected') }}">{{ {'sent': 'SENT', 'pending': 'WAITING', 'skipped': "DIDN'T ARRIVE", 'failed': "DIDN'T ARRIVE"}.get(d.status, d.status | upper) }}</i>
-          <span class="dim">{{ (d.sent_at or d.created_at) | delta }}</span></span>{% else %}<span class="dim">None yet</span>{% endif %}</td></tr>
+          <span class="dim">{{ (d.sent_at or d.created_at) | delta }}</span></a>{% else %}<span class="dim">None yet</span>{% endif %}</td></tr>
     {% endfor %}</tbody>
   </table>
   {% endif %}

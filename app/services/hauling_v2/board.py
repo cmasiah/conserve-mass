@@ -28,7 +28,8 @@ from app.services.hauling_v2.planner import (
     BADGE_ORE, KICKOUT_KEY, TETHER_KEY, Courier, Plan, PlanError, Planner, Stop, marked_systems, settle_refits,
 )
 
-LANES = (("needs", "Needs you"), ("ready", "Ready"), ("flight", "In flight"), ("delivered", "Delivered"))
+LANES = (("needs", "Needs you"), ("ready", "Ready"), ("flight", "In flight"),
+         ("back", "Contract back"), ("delivered", "Delivered"))
 DELIVERED_DAYS = 3
 MAP_REACH_LY = 12.0             # systems shown around home, the hubs and the plan
 MAP_MAX = 900
@@ -89,12 +90,13 @@ def _contract_card(c: Contract, who: customers.Profile, t: triage.Triage) -> dic
 
 
 def _job_card(db: Session, job: BulkJob) -> tuple[str, dict]:
-    """(lane, card) for a bulk job."""
+    """(lane, card) for a bulk job. Goods at the drop-off aren't the customer's yet: the job
+    waits in "Contract back" until all of it is in return contracts, and only then is Delivered."""
     s = hauls.summary(db, job)
     stage = s["stage"]
     moving = s["places_done"] or s["pct"] > 0 or job.status == "hauling"     # some of it is on its way
     lane = ("ready" if stage == "waiting" or (stage == "collecting" and not moving)
-            else "flight" if stage == "collecting" else "delivered")
+            else "flight" if stage == "collecting" else "back" if stage == "hauled" else "delivered")
     pills = []
     if job.price_mode == "upfront":
         pills.append(triage.PILL_UPFRONT)
@@ -110,15 +112,16 @@ def _job_card(db: Session, job: BulkJob) -> tuple[str, dict]:
         pills.append("IN-SYSTEM")             # freighter work in one system: no jump run to plan
     card = {"key": f"job:{job.id}", "kind": "bulk", "title": job.requester,
             "sub": f"in {s['dest']} · freighter" if local else f"{n} pickup{'s' if n != 1 else ''} → {_drops(db, lanes_, s['dest'])}",
-            "m3": s["m3"] if lane == "delivered" else s["m3_left"],
+            "m3": s["m3"] if lane in ("back", "delivered") else s["m3_left"],
             "isk": job.upfront_isk or (job.agreed_reward_isk or 0.0), "pills": pills,
             "selectable": lane != "delivered" and s["m3_left"] > 0 and not local and bool(stops), "id": job.id,
-            "pct": round(s["pct"] * 100),
+            "pct": round((s["returned_pct"] if lane == "back" else s["pct"]) * 100),   # the step it's on
             "tip": [["Job", job.code or str(job.id), ""], ["To", s["dest"] or "?", ""],
                     ["Pickups", str(n), f"{s.get('places_done', 0)} collected" if s.get("places_done") else ""],
                     ["Volume", f"{s['m3']:,.0f} m³", f"{s['m3_left']:,.0f} left" if s["m3_left"] else "all collected"],
                     ["Price", _isk(job.upfront_isk or job.agreed_reward_isk), "upfront" if job.price_mode == "upfront" else ""],
-                    ["Progress", f"{round(s['pct'] * 100)}%", ""], ["Last contract", _when(job.last_issued_at), ""]]}
+                    ["Hauled", f"{round(s['pct'] * 100)}%", ""], ["Contracted back", f"{round(s['returned_pct'] * 100)}%", ""],
+                    ["Last contract", _when(job.last_issued_at), ""]]}
     return lane, card
 
 

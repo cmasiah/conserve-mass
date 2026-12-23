@@ -58,7 +58,7 @@
     <table class="ore-t" data-nosort>
       <thead><tr><th>Queued</th><th>To</th><th>Message</th><th>State</th><th>Problem</th></tr></thead>
       <tbody>{% for d in dms %}
-        <tr><td class="num dim">{{ d.created_at.strftime('%Y-%m-%d %H:%M') }}</td><td>{{ names.get(d.discord_user_id, d.discord_user_id) }}</td><td>{{ d.title }}</td>
+        <tr><td class="num dim">{{ d.created_at.strftime('%Y-%m-%d %H:%M') }}</td><td>{{ names.get(d.discord_user_id, d.discord_user_id) }}</td><td><a href="#customer-dms" data-pop="/discord/dm/{{ d.id }}/window">{{ d.title }}</a></td>
           <td><i class="hv-pill {{ 'hv-pill-ok' if d.status == 'sent' else 'hv-pill-cap' if d.status == 'failed' else '' }}">{{ d.status | upper }}</i></td>
           <td class="dim">{{ d.error | truncate(60) if d.error else '' }}</td></tr>{% endfor %}</tbody>
     </table>
@@ -97,4 +97,5 @@
   </table>
 </section>
 <script src="/static/tables.js?v={{ ASSET_V }}"></script>
+<script src="/static/discord-md.js?v={{ ASSET_V }}"></script>
 {% endblock %}

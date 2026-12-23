@@ -455,6 +455,27 @@ def _customer_load(db: Session, now) -> dict:
 RECENT = 25
 
 
+@router.get("/dm/{dm_id}/window")
+def dm_window(request: Request, dm_id: int, db: Session = Depends(get_db)):
+    """A customer's DM as they got it, for the pop-up: the card is built as it is when sent."""
+    import json
+
+    from fastapi import HTTPException
+
+    from app.models import HaulDiscordUser
+    from app.services.hauling_v2 import customer_alerts
+    d = db.get(HaulCustomerDM, dm_id)
+    if d is None:
+        raise HTTPException(404)
+    card = customer_alerts.card(d.title, d.body, json.loads(d.fields) if d.fields else None)
+    u = db.scalar(select(HaulDiscordUser).where(HaulDiscordUser.discord_user_id == d.discord_user_id))
+    parts = d.ref.removeprefix("pickup:").split(":")
+    job = {"bulk": "/contracts/bulk/", "courier": "/contracts/"}.get(parts[0]) if len(parts) > 1 and parts[1].isdigit() else None
+    return render(request, "partials/dc_dm_pop.html", d=d, card=card, job=job + parts[1] if job else None,
+                  fields=[[f.name, f.value, f.inline] for f in card.fields],
+                  who=(u.character_name or u.discord_name) if u else str(d.discord_user_id))
+
+
 @router.get("/logs")
 def logs_page(request: Request, db: Session = Depends(get_db)):
     """Logs: how many DMs you get and from what (to judge alert fatigue), the customers' DMs,

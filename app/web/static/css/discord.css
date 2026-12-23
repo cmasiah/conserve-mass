@@ -214,6 +214,7 @@ html.dc-prev-instant main { transition: none; }
 .ore-hud .dc-card-title[hidden] { display: none; }
 .ore-hud .dc-shot > .dc-sub { margin-top: .6rem; font-size: .8rem; color: #949ba4; }
 .ore-hud .dc-shot.dc-reply { border-left: 0; }
+.ore-hud .dc-dm-shot { margin: .9rem 0; }
 
 /* Service status, in its editor */
 
