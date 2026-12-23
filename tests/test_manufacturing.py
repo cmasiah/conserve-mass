@@ -2001,7 +2001,7 @@ def test_the_page_refresh_calls_only_functions_that_exist():
     for path in Path("app/web/static").glob("*.js"):
         src = path.read_text()
         for name in set(re.findall(r"^\s*(?:await\s+)?([A-Za-z_]\w*)\([^()]*\);", src, re.M)):
-            if name in {"addEventListener", "alert", "clearInterval", "clearTimeout", "fetch", "requestAnimationFrame", "setInterval", "setTimeout"}:
+            if name in {"addEventListener", "alert", "cancelAnimationFrame", "clearInterval", "clearTimeout", "fetch", "requestAnimationFrame", "setInterval", "setTimeout"}:
                 continue
             assert re.search(rf"function\*?\s+{name}\b|\b{name}\s*=[^=]|[,{{(]\s*{name}\s*[,)}}=]", src), f"{path.name} calls {name}(), which it doesn't have"
 
