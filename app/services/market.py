@@ -17,9 +17,11 @@ import logging
 from sqlalchemy import delete, select
 from sqlalchemy.orm import Session
 
+from app.config import get_settings
 from app.db import session_scope, utcnow
 from app.esi import client as esi
-from app.models import MarketBest, MarketOrder, PiColony, SyncState, WalletBalance, WalletJournal, WalletTransaction
+from app.models import (Character, MarketBest, MarketOrder, OrderRecord, PiColony, SyncState, WalletBalance, WalletJournal,
+                        WalletTransaction)
 from app.services.industry import _corp_get, _corp_token, _tokens_with, _tracked_corp_ids
 
 log = logging.getLogger(__name__)
@@ -206,6 +208,66 @@ def replace_orders(db: Session, owner_type: str, owner_id: int, rows: list[dict]
             updated_at=now))
 
 
+FINAL_STATES = ("filled", "cancelled", "expired")
+
+
+def record_open(db: Session, owner_type: str, owner_id: int) -> None:
+    """Copy an owner's open orders into the kept records, and close the ones that are gone."""
+    db.flush()
+    now = utcnow()
+    live = {o.order_id: o for o in db.scalars(select(MarketOrder).where(
+        MarketOrder.owner_type == owner_type, MarketOrder.owner_id == owner_id))}
+    have = {r.order_id: r for r in db.scalars(select(OrderRecord).where(
+        OrderRecord.owner_type == owner_type, OrderRecord.owner_id == owner_id))}
+    for oid, o in live.items():
+        rec = have.get(oid) or db.get(OrderRecord, oid)
+        if rec is None:
+            rec = OrderRecord(order_id=oid, placed=o.issued)
+            db.add(rec)
+        elif rec.state in FINAL_STATES:
+            continue                           # ESI's open list is older than its closed list
+        rec.owner_type, rec.owner_id, rec.character_id = owner_type, owner_id, o.character_id
+        rec.type_id, rec.location_id, rec.region_id = o.type_id, o.location_id, o.region_id
+        rec.price, rec.volume_remain, rec.volume_total = o.price, o.volume_remain, o.volume_total
+        rec.is_buy, rec.issued, rec.duration = o.is_buy, o.issued, o.duration
+        rec.placed = min(rec.placed, o.issued)
+        rec.state, rec.closed_at, rec.updated_at = "open", None, now
+    for oid, rec in have.items():
+        if rec.state == "open" and oid not in live:
+            rec.state, rec.closed_at, rec.updated_at = "closed", now, now
+
+
+def store_order_history(db: Session, owner_type: str, owner_id: int, rows: list[dict],
+                        corp_id: int | None = None) -> int:
+    """Closed orders from ESI (filled ones are the closed orders with nothing left). A
+    character's list also has the orders it placed for its corp: those go under the corp, so
+    they are kept even when nobody linked may read the corp's own list."""
+    now, new = utcnow(), {}
+    for r in rows:
+        otype, oid = owner_type, owner_id
+        if owner_type == "character" and r.get("is_corporation"):
+            if not corp_id:
+                continue
+            otype, oid = "corporation", corp_id
+        issued = _dt(r["issued"])
+        rec = new.get(r["order_id"]) or db.get(OrderRecord, r["order_id"])
+        if rec is None:
+            rec = OrderRecord(order_id=r["order_id"], owner_type=otype, owner_id=oid, placed=issued)
+            db.add(rec)
+            new[rec.order_id] = rec
+        rec.character_id = r.get("issued_by") or rec.character_id or (owner_id if owner_type == "character" else None)
+        rec.type_id, rec.location_id, rec.region_id = r["type_id"], r["location_id"], r["region_id"]
+        rec.price, rec.volume_remain, rec.volume_total = r["price"], r["volume_remain"], r["volume_total"]
+        rec.is_buy, rec.issued, rec.duration = bool(r.get("is_buy_order")), issued, r.get("duration") or 0
+        rec.placed = min(rec.placed, issued)
+        rec.state = "filled" if not r["volume_remain"] else \
+            "cancelled" if r.get("state") == "cancelled" else "expired"
+        if rec.state == "expired":
+            rec.closed_at = min(issued + timedelta(days=rec.duration), now)
+        rec.updated_at = now
+    return len(new)
+
+
 def best_from_orders(orders: list[dict], location_id: int, type_ids: set[int]) -> dict[int, dict]:
     """{type: {best_sell, best_buy, sell_ids}} at one location from an order list."""
     out: dict[int, dict] = {}
@@ -233,6 +295,13 @@ async def sync_orders() -> None:
                                                  token=token, paged=False)
                 if not res.not_modified:
                     replace_orders(db, "character", cid, res.data or [])
+                record_open(db, "character", cid)
+                db.commit()
+                old = await esi.get_cached_paged(db, f"orders:hist:char:{cid}", f"/characters/{cid}/orders/history",
+                                                 token=token)
+                if not old.not_modified:
+                    who = db.get(Character, cid)
+                    store_order_history(db, "character", cid, old.data or [], who.corporation_id if who else None)
                 db.commit()
             except (esi.EsiError, esi.NoValidToken) as e:
                 log.warning("Order sync failed for %s: %s", cid, e)
@@ -243,6 +312,13 @@ async def sync_orders() -> None:
                                       f"/corporations/{corp_id}/orders")
                 if res is not None and not res.not_modified:
                     replace_orders(db, "corporation", corp_id, res.data or [])
+                if res is not None:
+                    record_open(db, "corporation", corp_id)
+                db.commit()
+                old = await _corp_get(db, corp_id, SCOPE_CORP_ORDERS, f"orders:hist:corp:{corp_id}",
+                                      f"/corporations/{corp_id}/orders/history")
+                if old is not None and not old.not_modified:
+                    store_order_history(db, "corporation", corp_id, old.data or [])
                 db.commit()
             except esi.EsiError as e:
                 log.warning("Corp order sync failed for %s: %s", corp_id, e)
@@ -254,11 +330,18 @@ async def sync_orders() -> None:
         db.commit()
         # Names: the items on the orders, and where the orders are.
         from app.esi import resolver
-        await resolver.resolve_names(db, {o.type_id for o in db.scalars(select(MarketOrder))})
+        await resolver.resolve_names(db, set(db.scalars(select(MarketOrder.type_id)))
+                                     | set(db.scalars(select(OrderRecord.type_id).distinct()))
+                                     | set(db.scalars(select(WalletTransaction.type_id).distinct())))
         db.commit()
-        for loc in {loc for loc, _r in wanted}:
+        now_open = {loc for loc, _r in wanted}
+        # Closed orders and trades: the wallet page says where they were too, a few lookups at a time.
+        before = (set(db.scalars(select(OrderRecord.location_id).distinct()))
+                  | set(db.scalars(select(WalletTransaction.location_id).distinct()))) - now_open - {None}
+        budget = resolver.LookupBudget(get_settings().max_location_lookups_per_sync)
+        for loc in [*now_open, *before]:
             try:
-                await resolver.resolve_location(db, loc)
+                await resolver.resolve_location(db, loc, budget=budget if loc in before else None)
                 db.commit()
             except esi.EsiError:
                 db.commit()
