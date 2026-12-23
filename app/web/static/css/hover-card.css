@@ -3,7 +3,7 @@
    tips.js marks the page html.ftips, which hides the older in-place ::after labels, so a hover
    never shows twice. */
 html.ftips [data-tip]:hover::after { display: none !important; content: none !important; }
-.ftip { position: fixed; z-index: 1001; left: 0; top: 0; max-width: 300px; width: max-content; white-space: pre-line; pointer-events: none;
+.ftip { position: fixed; z-index: 1001; left: 0; top: 0; max-width: 300px; width: max-content; white-space: pre-line; overflow-wrap: anywhere; pointer-events: none;
   padding: .3rem .6rem; border-radius: 2px; font: 400 .78rem/1.4 system-ui, sans-serif; letter-spacing: 0; text-transform: none; text-align: left;
   background: #0d1015; color: #e4e4e7; border: 1px solid rgba(148, 163, 184, .28); border-left: 2px solid #f59e0b;
   box-shadow: 0 8px 22px rgba(0, 0, 0, .45); opacity: 0; visibility: hidden; transition: opacity .1s ease; }
@@ -12,12 +12,15 @@ html.ftips [data-tip]:hover::after { display: none !important; content: none !im
 .ftip.ftip-card { max-width: 300px; padding: 8px 11px; border-radius: 2px; text-align: left; text-transform: none; letter-spacing: 0;
   font: 400 12px/1.35 system-ui, sans-serif; color: var(--bone, #e6e6e6); background: #0d1015;
   border: 1px solid rgba(148, 163, 184, .28); border-left: 2px solid var(--amber, #e8a33c) !important; box-shadow: 0 10px 28px rgba(0, 0, 0, .55); }
-.ftip.ftip-rich { max-width: 380px; min-width: 220px; white-space: normal; padding: 9px 12px; }
+/* Values wrap once the card is as wide as it gets: nothing in a hover may run out of its box
+   (scripts/hover_check.py points at them all). */
+.ftip.ftip-rich { max-width: min(460px, calc(100vw - 16px)); min-width: 220px; white-space: normal; padding: 9px 12px; }
 .ftip .ftip-head { margin-bottom: 5px; color: var(--amber, #e8a33c); font-weight: 700; font-size: 12px; letter-spacing: .04em; }
-.ftip .ftip-rows { display: grid; grid-template-columns: auto auto 1fr; gap: 3px 12px; align-items: baseline; }
-.ftip .ftip-rows span { color: #9ca3af; white-space: nowrap; }
-.ftip .ftip-rows b { color: #e6e6e6; font: 500 12px "JetBrains Mono", ui-monospace, monospace; text-align: right; white-space: nowrap; }
-.ftip .ftip-rows i { color: #9ca3af; font-style: normal; font-size: 11px; text-align: right; white-space: nowrap; }
+.ftip .ftip-rows { display: grid; grid-template-columns: auto auto; gap: 3px 12px; align-items: baseline; }
+.ftip .ftip-rows.has-notes { grid-template-columns: auto auto auto; }
+.ftip .ftip-rows span { color: #9ca3af; overflow-wrap: break-word; }
+.ftip .ftip-rows b { color: #e6e6e6; font: 500 12px "JetBrains Mono", ui-monospace, monospace; text-align: right; }
+.ftip .ftip-rows i { color: #9ca3af; font-style: normal; font-size: 11px; text-align: right; overflow-wrap: break-word; }
 .ftip .ftip-foot { margin-top: 6px; padding-top: 5px; border-top: 1px solid rgba(148, 163, 184, .2); color: #c4c7cc; }
 /* The older in-place labels: tips.js floats them as the card instead. */
 html.ftips .wb:hover .wb-tip, html.ftips .pi-ready:hover .wb-tip { display: none !important; }
@@ -25,4 +28,6 @@ html.ftips .wb:hover .wb-tip, html.ftips .pi-ready:hover .wb-tip { display: none
    refine it, which is why this stays at two classes. */
 .tip-layer .tip-body { border-radius: 2px; background: #0d1015; border: 1px solid rgba(148, 163, 184, .28);
   border-left: 2px solid var(--amber, #e8a33c); box-shadow: 0 10px 28px rgba(0, 0, 0, .55); font-family: system-ui, sans-serif; line-height: 1.35; }
+.tip-layer .tip-body { overflow-wrap: anywhere; }
+.tip-layer .tip-row { grid-template-columns: minmax(0, 1fr) auto minmax(0, 130px); white-space: normal; }
 .tip-layer .tip-body .tip-head { color: var(--amber, #e8a33c); }

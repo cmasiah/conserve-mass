@@ -1,0 +1,18 @@
+{#- Where an item is: station, who holds it, which hangar, and the container or ship it's in. -#}
+{% from "partials/clip.html" import type_icon %}
+<div class="ore-pop">
+  <header class="ore-pop-h"><h3>{{ type_icon(type_id, icon) }} {{ item }}</h3>
+    <span class="ore-sub"><b class="num">{{ '{:,}'.format(total) }}</b>{% if left_out and aboard %} · {{ '{:,}'.format(aboard) }} more in ships{% endif %}</span>
+    <button type="button" class="ore-pop-x" data-pop-close aria-label="Close">✕</button></header>
+  {% if rows %}
+  <table class="ore-t sortable asset-where" data-sort-key="assets.where">
+    <thead><tr><th data-sort="text">Where</th><th data-sort="text">Held by</th><th data-sort="text">Hangar</th><th class="num" data-sort="num">Quantity</th></tr></thead>
+    <tbody>{% for r in rows %}
+      <tr><td><a href="{{ r.link }}{{ '&ships=show' if r.ship }}">{{ r.place }}</a>{% if r.system and r.system not in r.place %} <span class="dim">{{ r.system }}</span>{% endif %}</td>
+        <td>{{ r.who }} <i class="hv-pill{{ ' hv-pill-front' if r.corp }}">{{ 'CORP' if r.corp else 'PERSONAL' }}</i></td>
+        <td>{{ r.hangar }}{% if r.inside %}<br><span class="dim">in {{ r.inside }}</span>{% endif %}{% if r.ship %} <i class="hv-pill">SHIP</i>{% endif %}</td>
+        <td class="num" data-v="{{ r.quantity }}">{{ '{:,}'.format(r.quantity) }}</td></tr>{% endfor %}</tbody>
+  </table>
+  {% else %}<span class="ore-empty">Nowhere any more</span>{% endif %}
+  <div class="ore-pop-f"><button type="button" class="ore-preset small" data-pop-close>Close</button></div>
+</div>

@@ -3,7 +3,7 @@
 {% from "partials/sync.html" import sync_now %}
 {% from "partials/clip.html" import copy_button, clip_script, watch_btn, type_icon %}
 {% block title %}Assets · {{ APP_NAME }}{% endblock %}
-{% block head %}<link rel="stylesheet" href="/static/assets.css?v={{ ASSET_V }}"><link rel="stylesheet" href="/static/hud.css?v={{ ASSET_V }}">{% endblock %}
+{% block head %}<link rel="stylesheet" href="/static/css/ore.css?v={{ ASSET_V }}"><link rel="stylesheet" href="/static/assets.css?v={{ ASSET_V }}"><link rel="stylesheet" href="/static/hud.css?v={{ ASSET_V }}">{% endblock %}
 {% block content %}
 <div class="hud flat">
 {%- set here = request.url.path ~ ('?' ~ request.url.query if request.url.query else '') -%}
@@ -176,10 +176,13 @@
       <tbody>
       {% for ln in lines %}
         {% set places = ln.places | dictsort(by='value', reverse=true) %}
-        <tr>
+        {% set holders = ln.holders | dictsort(by='value', reverse=true) %}
+        {%- set pop = '/industry/assets/item/%d/window?bpc=%d&site=%s&owner=%s&division=%s&container=%s&watched=%s&who=%s&ships=%s' | format(ln.type_id, 1 if ln.name.endswith(' (Copy)') else 0, site, owner | urlencode, division | urlencode, container, watched, who | urlencode, ships) %}
+        <tr class="is-pop" data-pop="{{ pop }}">
           {% set rows = [['Quantity', '{:,}'.format(ln.quantity), ''], ['Stacks', ln.stacks, '']] %}
           {% for p, n in places[:6] %}{% set _ = rows.append(['In' if loop.first else '', p, '{:,}'.format(n)]) %}{% endfor %}
-          <td data-v="{{ ln.name }}" {{ tc(ln.name, rows, ('+ %d more places' | format(places | length - 6)) if places | length > 6 else '') }}>{{ type_icon(ln.type_id, ln.icon) }} {{ ln.name }}</td>
+          {% for h, n in holders[:4] %}{% set _ = rows.append(['Held by' if loop.first else '', h, '{:,}'.format(n)]) %}{% endfor %}
+          <td data-v="{{ ln.name }}" {{ tc(ln.name, rows, ('+ %d more places' | format(places | length - 6)) if places | length > 6 else '') }}>{{ type_icon(ln.type_id, ln.icon) }} <a href="#" class="txt-link">{{ ln.name }}</a></td>
           <td class="num" data-v="{{ ln.quantity }}">{{ '{:,}'.format(ln.quantity) }}</td>
           <td class="num" data-v="{{ ln.stacks }}">{{ ln.stacks }}</td>
           <td class="small" data-v="{{ places[0][0] if places else '' }}">

@@ -114,13 +114,8 @@ def _without_ships(stmt, ships: set[int]):
                       or_(Asset.container_id.is_(None), Asset.container_id.not_in(ids)))
 
 
-def _filtered(db: Session, q: str, site: int, owner: str, division: str, container: int,
-              watched: bool, who: str = "", kind: str = "", ships: set[int] | None = None,
-              skip: str = ""):
-    # Plain columns, not full ORM objects: ~3x faster on 100k stacks.
-    stmt = select(Asset.type_id, Asset.quantity, Asset.site_id, Asset.is_bpc)
-    if ships:
-        stmt = _without_ships(stmt, ships)
+def _in_scope(db: Session, stmt, site: int, owner: str, division: str, container: int, watched: bool, who: str):
+    """The page's place and owner filters, on a statement over Asset."""
     if watched:
         stmt = stmt.where(svc.watch_filter(db))
     if site:
@@ -133,7 +128,18 @@ def _filtered(db: Session, q: str, site: int, owner: str, division: str, contain
         stmt = stmt.where(Asset.division == division)
     if container:
         stmt = stmt.where(Asset.container_path.like(f"%,{container},%"))
-    stmt = _who_filter(stmt, who)
+    return _who_filter(stmt, who)
+
+
+def _filtered(db: Session, q: str, site: int, owner: str, division: str, container: int,
+              watched: bool, who: str = "", kind: str = "", ships: set[int] | None = None,
+              skip: str = ""):
+    # Plain columns, not full ORM objects: ~3x faster on 100k stacks.
+    stmt = select(Asset.type_id, Asset.quantity, Asset.site_id, Asset.is_bpc,
+                  Asset.owner_type, Asset.owner_id, Asset.division)
+    if ships:
+        stmt = _without_ships(stmt, ships)
+    stmt = _in_scope(db, stmt, site, owner, division, container, watched, who)
     rows = db.execute(stmt).all()
     names = svc.type_names(db, {a.type_id for a in rows})
     want, leave = kind_list(kind), [k for k in kind_list(skip) if k not in kind_list(kind)]
@@ -162,6 +168,7 @@ def _filtered(db: Session, q: str, site: int, owner: str, division: str, contain
 def _aggregate(rows, names, ctx, cats: dict | None = None) -> list[svc.Line]:
     """One line per item type; blueprint copies get their own line, like in game."""
     lines: dict[tuple[int, bool], svc.Line] = {}
+    holders: dict[tuple, str] = {}
     cats = cats or {}
     for a in rows:
         key = (a.type_id, bool(a.is_bpc))
@@ -174,6 +181,10 @@ def _aggregate(rows, names, ctx, cats: dict | None = None) -> list[svc.Line]:
         ln.stacks += 1
         where = site_label(ctx, a.site_id)[0]
         ln.places[where] = ln.places.get(where, 0) + a.quantity
+        held = (a.owner_type, a.owner_id, a.division)
+        if held not in holders:
+            holders[held] = owner_label(ctx, *held)
+        ln.holders[holders[held]] = ln.holders.get(holders[held], 0) + a.quantity
     return sorted(lines.values(), key=lambda x: x.name.lower())
 
 
@@ -668,6 +679,68 @@ def doctrine_delete(request: Request, csrf: str = Form(""), key: str = Form(""),
     db.commit()
     flash(request, "Doctrine removed.")
     return RedirectResponse("/industry/ships/doctrines", status_code=303)
+
+
+HANGARS = {"Hangar": "Hangar", "HangarAll": "Hangar", "Deliveries": "Deliveries", "CorpDeliveries": "Deliveries",
+           "AssetSafety": "Asset safety", "Unlocked": "Hangar", "Locked": "Hangar", "OfficeFolder": "Hangar", "AutoFit": "Hangar"}
+
+
+def whereabouts(db: Session, ctx: dict, rows, ships: set[int]) -> list[dict]:
+    """Where stacks are, one row per (station, who holds them, hangar, container or ship),
+    biggest first. `ship`: inside an assembled ship (or one itself)."""
+    kinds = svc.type_names(db, {n.type_id for n in ctx["containers"].values() if n.type_id})
+    out: dict[tuple, dict] = {}
+    for a in rows:
+        holder = ctx["containers"].get(a.container_id) if a.container_id else None
+        bay = "" if a.division else HANGARS.get(a.location_flag or "", "")
+        inside = ""
+        if a.container_id:
+            kind = kinds.get(holder.type_id, "") if holder else ""
+            name = holder.name if holder and holder.name else ""
+            inside = f"{name} ({kind})" if name and kind and name != kind else name or kind or "Container"
+            if a.container_id in ships:
+                inside += " · " + slot_group(a.location_flag or "")[0]
+        elif not a.division and not bay and a.location_flag:
+            bay = slot_group(a.location_flag)[0]
+        if a.owner_type == "corporation":
+            corp = ctx["corps"].get(a.owner_id)
+            who = (corp.name or corp.ticker) if corp else str(a.owner_id)
+            hangar = ctx["divs"].get(a.owner_id, {}).get(a.division, a.division) if a.division else (bay or "Outside hangars")
+        else:
+            who, hangar = str(ctx["pilots"].get(a.owner_id, a.owner_id)), bay or "Hangar"
+        key = (a.site_id, a.owner_type, a.owner_id, hangar, a.container_id, inside)
+        row = out.get(key)
+        if row is None:
+            place, system = site_label(ctx, a.site_id)
+            row = out[key] = {"place": place, "system": system, "who": who, "corp": a.owner_type == "corporation",
+                              "hangar": hangar, "inside": inside, "quantity": 0, "stacks": 0,
+                              "ship": a.item_id in ships or a.container_id in ships or a.location_id in ships,
+                              "link": f"/industry/assets?site={a.site_id}&owner={a.owner_type}:{a.owner_id}"
+                                      f"&division={a.division}&container={a.container_id or 0}"}
+        row["quantity"] += a.quantity
+        row["stacks"] += 1
+    return sorted(out.values(), key=lambda r: (r["ship"], -r["quantity"], r["place"], r["who"]))
+
+
+@router.get("/assets/item/{type_id}/window")
+def asset_where(request: Request, type_id: int, bpc: int = 0, site: int = 0, owner: str = "", division: str = "",
+                container: int = 0, watched: int = 0, who: str = "", ships: str = "", db: Session = Depends(get_db)):
+    """Where an item is, for the pop-up on the Assets page: each station, the character or corp
+    hangar holding it, and the container or ship it's in. Follows the page's filters; what the
+    page leaves out for being inside a ship is listed too, marked."""
+    ctx = _context(db)
+    if ships not in ("show", "hide"):
+        ships = request.cookies.get(SHIPS_COOKIE, "hide")
+    fitted = fitted_ships(db)
+    stmt = _in_scope(db, select(Asset).where(Asset.type_id == type_id, Asset.is_bpc.is_(bool(bpc))),
+                     site, owner, division, container, bool(watched), who)
+    rows = whereabouts(db, ctx, db.scalars(stmt).all(), fitted)
+    left_out = ships == "hide" and container not in fitted
+    counted = [r for r in rows if not (left_out and r["ship"])]
+    name = svc.type_names(db, {type_id}).get(type_id, f"Type {type_id}") + (" (Copy)" if bpc else "")
+    return render(request, "partials/asset_pop.html", item=name, type_id=type_id, rows=rows, left_out=left_out,
+                  total=sum(r["quantity"] for r in counted), aboard=sum(r["quantity"] for r in rows if r["ship"]),
+                  icon=svc.icon_variant(name, svc.categories(db, {type_id}).get(type_id), bool(bpc)))
 
 
 @router.get("/assets/export.txt", response_class=PlainTextResponse)

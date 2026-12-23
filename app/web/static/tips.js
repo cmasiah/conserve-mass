@@ -45,9 +45,10 @@
     labelFor = t;
     if (head || rows.length) {
       const esc = window.cmassEsc || (v => String(v));
+      const notes = rows.some(r => r[2] != null && r[2] !== '');
       label.innerHTML = (head ? `<div class="ftip-head">${esc(head)}</div>` : '') +
-        (rows.length ? `<div class="ftip-rows">${rows.map(r => `<span>${esc(r[0])}</span><b>${esc(r[1] == null ? '' : r[1])}</b>` +
-          `<i>${esc(r[2] == null ? '' : r[2])}</i>`).join('')}</div>` : '') +
+        (rows.length ? `<div class="ftip-rows${notes ? ' has-notes' : ''}">${rows.map(r => `<span>${esc(r[0])}</span><b>${esc(r[1] == null ? '' : r[1])}</b>` +
+          (notes ? `<i>${esc(r[2] == null ? '' : r[2])}</i>` : '')).join('')}</div>` : '') +
         (text ? `<div class="ftip-foot">${esc(text)}</div>` : '');
       label.classList.add('ftip-rich');
     } else {

@@ -95,7 +95,8 @@ def _job_card(db: Session, job: BulkJob) -> tuple[str, dict]:
     s = hauls.summary(db, job)
     stage = s["stage"]
     moving = s["places_done"] or s["pct"] > 0 or job.status == "hauling"     # some of it is on its way
-    lane = ("ready" if stage == "waiting" or (stage == "collecting" and not moving)
+    # Contracts still to accept keep it in Ready, whatever part of it is already hauled.
+    lane = ("ready" if stage == "waiting" or (stage == "collecting" and (s["awaiting"] or not moving))
             else "flight" if stage == "collecting" else "back" if stage == "hauled" else "delivered")
     pills = []
     if job.price_mode == "upfront":
@@ -104,6 +105,10 @@ def _job_card(db: Session, job: BulkJob) -> tuple[str, dict]:
         pills.append("INCURSION")
     if s["awaiting"]:
         pills.append(f"{s['awaiting']} TO ACCEPT")
+    if lane in ("ready", "flight") and s["contracts"] > 1 and s["accepted"]:
+        gone = sum(1 for m3 in _contract_left(db, job).values() if m3 < 1)
+        if gone:
+            pills.append(f"{gone}/{s['contracts']} HAULED")
     n = s["systems"]
     hub, lanes_, _places = _job_lanes(db, job)
     stops = {sid: m3 for st in lanes_.values() for sid, m3 in st.items()}
@@ -131,6 +136,10 @@ def _sim_of(row: HaulPriceSnapshot) -> dict | None:
     except ValueError:
         return None
     return data.get("sim") if data.get("pinned") else None
+
+
+def sims_of(db: Session, ids) -> list[dict]:
+    return [sim for sim in (_sim_of(r) for r in (db.get(HaulPriceSnapshot, i) for i in ids) if r is not None) if sim]
 
 
 def pinned(db: Session) -> list[tuple[HaulPriceSnapshot, dict]]:
@@ -352,22 +361,70 @@ def _volumes(db: Session) -> dict[int, float]:
 
 
 def _left(db: Session, job: BulkJob) -> dict[int, dict[int, int]]:
-    """{contract id: {type id: units still at its pickup}}: what's already at the drop-off (in
-    the Hauling division, or contracted back there) is taken off, oldest contracts first."""
-    there: dict[int, int] = {}
-    for ln in hauls.ledger(db, job):
-        if ln.get("at_dest"):
-            there[ln["type_id"]] = ln["at_dest"]
+    """{contract id: {type id: units still at its pickup}}. What's already at a drop-off (in the
+    Hauling division, or contracted back there) is taken off the accepted contracts going
+    there: the pickups you ticked first, then the oldest. A contract you haven't accepted is
+    all still there."""
+    there = {(leg["drop_id"], r["type_id"]): r["at_dest"] for leg in hauls.legs(db, job) for r in leg["rows"]}
+    done = hauls.cleared(job)
     out: dict[int, dict[int, int]] = {}
-    for c in sorted(job.live, key=lambda c: (c.date_issued or c.date_accepted or job.created_at, c.contract_id)):
-        row = out.setdefault(c.contract_id, {})
+    for c in sorted(job.live, key=lambda c: (c.start_location_id not in done,
+                                             c.date_issued or c.date_accepted or job.created_at, c.contract_id)):
+        row, drop = out.setdefault(c.contract_id, {}), c.drop_system_id or job.dest_system_id
         for it in c.items:
             if not it.is_included:
                 continue
-            gone = min(there.get(it.type_id, 0), it.quantity)
-            there[it.type_id] = there.get(it.type_id, 0) - gone
+            k = (drop, it.type_id)
+            gone = min(there.get(k, 0), it.quantity) if c.status in hauls.FINISHED_EX else 0
+            there[k] = there.get(k, 0) - gone
             row[it.type_id] = row.get(it.type_id, 0) + it.quantity - gone
     return out
+
+
+def _contract_left(db: Session, job: BulkJob) -> dict[int, float]:
+    """{contract id: m³ still at its pickup}: nothing once you ticked the pickup."""
+    done, left, vols = hauls.cleared(job), _left(db, job), _volumes(db)
+    return {c.contract_id: 0.0 if c.start_location_id in done and c.status in hauls.FINISHED_EX
+            else (c.volume_m3 or 0.0) * _share_left(c, left.get(c.contract_id, {}), vols) for c in job.live}
+
+
+def map_stops(db: Session, job_ids=(), courier_ids=(), sims=()) -> list[dict]:
+    """What each pickup system holds for the work under review, for the owner's map: its m³, how
+    much is still there, how much isn't accepted yet, and where it goes. `sims`: simulations
+    ({"kind", "to", "pickups": [(name, m³)]} or {"frm", "to", "m3"})."""
+    out: dict[tuple[int, int], dict] = {}
+
+    def add(sid, to, m3, left, wait):
+        if sid and to:
+            r = out.setdefault((sid, to), {"id": sid, "to": to, "m3": 0.0, "left": 0.0, "wait": 0.0})
+            r["m3"] += m3
+            r["left"] += left
+            r["wait"] += wait
+    for jid in job_ids:
+        job = db.get(BulkJob, jid)
+        if job is None:
+            continue
+        hub = db.get(MapSystem, job.dest_system_id) if job.dest_system_id else bulk_svc.nearest_hub(db, job)
+        left = _contract_left(db, job)
+        for c in job.live:
+            add(c.start_location.system_id if c.start_location else None, c.drop_system_id or (hub.system_id if hub else None),
+                c.volume_m3 or 0.0, left[c.contract_id], 0.0 if c.status in hauls.FINISHED_EX else c.volume_m3 or 0.0)
+    for cid in courier_ids:
+        c = db.get(Contract, cid)
+        if c is not None and c.start_location and c.end_location:
+            m3 = c.volume_m3 or 0.0
+            add(c.start_location.system_id, c.end_location.system_id, m3, 0.0 if c.status in hauls.FINISHED_EX else m3,
+                m3 if c.status == "outstanding" else 0.0)
+    for sim in sims:
+        if not sim:
+            continue
+        rows = sim.get("pickups") or [] if sim.get("kind") == "bulk" else [(sim.get("frm"), sim.get("m3"))]
+        to = jump.find_system(db, sim.get("to") or "")
+        for name, m3 in rows:
+            frm = jump.find_system(db, name or "")
+            if frm is not None and to is not None:
+                add(frm.system_id, to.system_id, float(m3 or 0), float(m3 or 0), 0.0)
+    return [{**r, **{k: round(r[k]) for k in ("m3", "left", "wait")}} for r in out.values()]
 
 
 def _share_left(c, left: dict[int, int], vols: dict[int, float]) -> float:
@@ -889,7 +946,7 @@ def card(db: Session, key: str, s: pricing.Settings | None = None) -> dict | Non
                "pickups": r.get("pickups") or [], "check": None, "freighters": r.get("freighters"),
                "hulls": hull_loads(db, job, s, plan=r.get("plan")),
                "apart": r.get("apart"), "together": r.get("together"), "local_m3": r.get("local_m3") or 0.0,
-               "per_contract": r.get("per_contract") or {}}
+               "per_contract": r.get("per_contract") or {}, "legs": r.get("legs") or []}
         if r.get("local"):
             out["pills"].append("IN-SYSTEM")
             out["sub"] = f"in {r.get('hub')} · structure to structure"
@@ -1264,7 +1321,8 @@ def reprice(db: Session, job: BulkJob, *, hulls: int | str = "auto", s: pricing.
 # ------------------------------------------------------------------ the map
 
 def map_payload(db: Session, steps: list[dict], pilots: list[fleet.Pilot], stand_in: bool = False,
-                s: pricing.Settings | None = None, local: list[dict] | None = None) -> dict | None:
+                s: pricing.Settings | None = None, local: list[dict] | None = None,
+                stops: list[dict] | None = None) -> dict | None:
     """Plain data for the map: the systems around home, the hubs and the plan (true
     positions and the in-game 2D layout), their gates, the layers (hubs, tether, jammed,
     incursion, kick-out, where each pilot is) and the plan's jumps in step order."""
@@ -1276,6 +1334,7 @@ def map_payload(db: Session, steps: list[dict], pilots: list[fleet.Pilot], stand
     for st in steps:
         if st["kind"] == "jump":
             on_plan |= {st["from_id"], st["to_id"]}
+    on_plan |= {i for r in stops or [] for i in (r["id"], r["to"])}     # a pickup already hauled still shows
     hubs = {h.system_id: h for h in (jump.find_system(db, n) for n in s.hubs) if h is not None}
     anchors = {a.system_id: a for a in [home, *hubs.values(),
                                         *(m for m in (db.get(MapSystem, i) for i in on_plan | {
@@ -1320,6 +1379,8 @@ def map_payload(db: Session, steps: list[dict], pilots: list[fleet.Pilot], stand
         if j["system_id"] in idx:
             here.setdefault(idx[j["system_id"]], []).append(j["code"] or j["title"])
     return {"local": [{"at": i, "codes": c} for i, c in here.items()],
+            "stops": [{"at": idx[r["id"]], "to": idx[r["to"]], "m3": r["m3"], "left": r["left"], "wait": r["wait"]}
+                      for r in stops or [] if r["id"] in idx and r["to"] in idx],
             "nodes": nodes, "gates": gates, "jumps": jumps, "pilots": where, "schematic": schematic,
             "range": round(max((p.range_ly for p in pilots), default=10.0), 2), "home": idx[home.system_id]}
 

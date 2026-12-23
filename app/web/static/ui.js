@@ -52,6 +52,7 @@ window.cmassEsc = (s) => String(s == null ? '' : s).replace(/[&<>"']/g, (c) => (
     let html = '';
     try { const r = await fetch(url, { headers: { 'X-Pop': '1' } }); if (r.ok) html = await r.text(); } catch (_) { /* below */ }
     pop.innerHTML = html || '<div class="ore-pop"><span class="ore-empty">Could not load it.</span><div class="ore-pop-f"><button type="button" class="ore-chip" data-pop-close>Close</button></div></div>';
+    if (window.cmassSortable) window.cmassSortable(pop);
     pop.dispatchEvent(new CustomEvent('pop:open', { bubbles: true }));
     if (!pop.open) pop.showModal();
   };

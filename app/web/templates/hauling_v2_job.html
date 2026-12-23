@@ -28,12 +28,14 @@
   {% if s.incursion %}<span class="hv-err">Active incursion at pickup{{ 's' if s.incursion | length > 1 }} {{ s.incursion | join(', ') }}</span>{% endif %}
 
   {% set at = (acct.at if acct else s.returned_pct) %}{% set back = (acct.back if acct else s.returned_pct) %}
+  {#- both are shares of what you've accepted: shown as shares of the whole job while some isn't -#}
+  {% set part = (s.m3_accepted / s.m3) if s.awaiting and s.m3 else 1 %}{% set at = at * part %}{% set back = back * part %}
   {% set ns = namespace(d=[]) %}{% for p in pickups if p.drop %}{% for d in p.drop.split(' + ') if d not in ns.d %}{% set ns.d = ns.d + [d] %}{% endfor %}{% endfor %}
   {% set drops = ns.d if ns.d else ([s.dest] if s.dest else []) %}
   <section class="ore-kpis hv-kpis hv-kpis-6" data-live="kpis">
     <div class="ore-kpi"><span class="k-l">Contracts accepted</span><span class="k-v">{{ s.accepted }} / {{ s.contracts }}<small>{% if s.awaiting %}{{ s.awaiting }} to accept in game{% else %}{{ s.places }} station{{ 's' if s.places != 1 }}{% endif %}</small></span></div>
     <div class="ore-kpi"><span class="k-l">Hauled</span><span class="k-v">{{ (100 * s.pct) | round(0) | int }}%<small>{{ s.m3_hauled | m3 }} of {{ s.m3 | m3 }}</small></span></div>
-    <div class="ore-kpi"><span class="k-l">Delivered</span><span class="k-v {{ 'pos' if at >= 0.999 }}">{{ (100 * at) | round(0) | int }}%<small>{% if acct and acct.short %}{{ acct.short }} item type{{ 's' if acct.short != 1 }} short{% else %}nothing short{% endif %}</small></span></div>
+    <div class="ore-kpi"><span class="k-l">Delivered</span><span class="k-v {{ 'pos' if at >= 0.999 }}">{{ (100 * at) | round(0) | int }}%<small>{% if acct and acct.short %}{{ acct.short }} item type{{ 's' if acct.short != 1 }} short{% elif s.awaiting %}{{ s.awaiting }} contract{{ 's' if s.awaiting != 1 }} to go{% else %}nothing short{% endif %}</small></span></div>
     <div class="ore-kpi"><span class="k-l">Contracted back</span><span class="k-v {{ 'pos' if back >= 0.999 }}">{{ (100 * back) | round(0) | int }}%<small>{{ s.returns }} return{{ 's' if s.returns != 1 }}{% if s.returns_open %} · {{ s.returns_open }} waiting{% endif %}</small></span></div>
     <div class="ore-kpi"><span class="k-l">Value</span><span class="k-v">{{ s.value | isk }}<small>Jita sell</small></span></div>
     <div class="ore-kpi"><span class="k-l">Delivering to</span><span class="k-v">{{ drops | join(' · ') or '?' }}</span></div>
@@ -81,6 +83,24 @@
       <div><dt>Short of quote</dt><dd class="num {{ 'neg' if card.check.flagged else 'dim' }}">{{ card.check.shortfall | isk if card.check.shortfall else '—' }}</dd></div>
       <div><dt>Owed</dt><dd class="num {{ 'warn' if card.check.owed else 'dim' }}">{{ card.check.owed | isk if card.check.owed else '—' }}</dd></div>
     </dl>
+    {% endif %}
+    {% if card.legs %}
+    <table class="ore-t sortable hv-legs" data-sort-key="hv2.job.legs">
+      <thead><tr><th data-sort="text">Leg</th><th class="num" data-sort="num">LY</th><th class="num" data-sort="num">m³</th><th class="num" data-sort="num">Loads</th><th class="num" data-sort="num">Jumps</th><th class="num" data-sort="num">Fuel</th><th class="num" data-sort="num">Price</th><th class="num" data-sort="num">ISK/m³</th><th class="num" data-sort="num">Rate card</th><th class="num" data-sort="num">Profit</th></tr></thead>
+      <tbody>{% for r in card.legs %}
+        <tr><td>{{ (r.frm ~ ' → ' ~ r.to) if r.frm else 'Home' }}</td>
+          <td class="num" data-v="{{ r.ly }}">{{ '%.1f' | format(r.ly) if r.ly else '—' }}</td>
+          <td class="num" data-v="{{ r.m3 }}">{{ '{:,.0f}'.format(r.m3) if r.m3 else '—' }}</td>
+          <td class="num" data-v="{{ r.loads }}">{{ r.loads or '—' }}</td><td class="num" data-v="{{ r.jumps }}">{{ r.jumps }}</td>
+          <td class="num" data-v="{{ r.fuel }}">{{ r.fuel | isk }}</td>
+          <td class="num" data-v="{{ r.price }}">{{ r.price | isk if r.price else '—' }}</td>
+          <td class="num" data-v="{{ r.price / r.m3 if r.m3 else 0 }}">{{ '{:,.0f}'.format(r.price / r.m3) if r.m3 else '—' }}</td>
+          <td class="num dim" data-v="{{ r.rate_card }}">{{ r.rate_card | isk if r.rate_card else '—' }}</td>
+          <td class="num {{ 'pos' if r.profit >= 0 else 'neg' }}" data-v="{{ r.profit }}">{{ r.profit | isk }}</td></tr>{% endfor %}</tbody>
+      <tfoot><tr><td><b>All</b></td><td></td><td class="num">{{ '{:,.0f}'.format(card.legs | sum('m3')) }}</td><td class="num">{{ card.legs | sum('loads') }}</td><td class="num">{{ card.legs | sum('jumps') }}</td>
+        <td class="num">{{ card.legs | sum('fuel') | isk }}</td><td class="num">{{ card.legs | sum('price') | isk }}</td><td class="num">{{ '{:,.0f}'.format(card.legs | sum('price') / (card.legs | sum('m3'))) if card.legs | sum('m3') else '—' }}</td>
+        <td class="num dim">{{ card.legs | sum('rate_card') | isk }}</td><td class="num"><b>{{ card.legs | sum('profit') | isk }}</b></td></tr></tfoot>
+    </table>
     {% endif %}
   </section>
   {% elif card and card.error %}<span class="hv-err">{{ card.error }}</span>{% endif %}

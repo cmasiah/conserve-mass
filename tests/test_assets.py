@@ -642,3 +642,48 @@ def test_hover_tips_never_move_an_element_that_positions_itself():
             if not re.search(r"\.[\w-]+\[data-tip\]$", sel):                     # one named element is fine
                 bad.append(f"{css.name}: {sel}")
     assert not bad, bad
+
+
+def _heavy_water(db):
+    """Heavy Water with a character, in a corp hangar's container, and in a ship's fuel bay."""
+    from app.models import Asset, AssetNode, Character, Corporation, EntityName, Location, Setting, TypeInfo
+    db.merge(Corporation(corporation_id=98000001, name="Conserve Mass", ticker="C.MAS"))
+    for cid, name in ((901, "Aldois"), (902, "Nyxx Cesaille")):
+        db.merge(Character(character_id=cid, name=name, corporation_id=98000001))
+    db.add_all([Location(location_id=TATARA, name="AC2E-3 - Sakura Hyperworks CDSY", system_id=30002001, system_name="AC2E-3", kind="structure"),
+                Location(location_id=60012345, name="Odebeinn V - Moon 5 - Kaalakiota Corporation Factory", system_id=30002002,
+                         system_name="Odebeinn", kind="station"),
+                EntityName(entity_id=16272, name="Heavy Water", category="inventory_type"),
+                EntityName(entity_id=28844, name="Nomad", category="inventory_type"),
+                EntityName(entity_id=17366, name="Station Container", category="inventory_type"),
+                TypeInfo(type_id=28844, name="Nomad", category_id=6), Setting(key="division:98000001:3", value="Fuel & Ice")])
+    base = {"type_id": 16272, "location_flag": "Hangar"}
+    db.add_all([
+        Asset(item_id=70001, owner_type="corporation", owner_id=98000001, quantity=2_229_460, location_id=5550, site_id=TATARA,
+              division="CorpSAG3", container_id=5550, container_path=",5550,", **{**base, "location_flag": "Unlocked"}),
+        Asset(item_id=70002, owner_type="character", owner_id=901, quantity=73_375, location_id=60012345, site_id=60012345, **base),
+        Asset(item_id=28, type_id=28844, owner_type="character", owner_id=902, quantity=1, is_singleton=True, location_id=TATARA,
+              site_id=TATARA, location_flag="Hangar"),
+        Asset(item_id=70003, owner_type="character", owner_id=902, quantity=5_000, location_id=28, site_id=TATARA, container_id=28,
+              container_path=",28,", **{**base, "location_flag": "SpecializedFuelBay"}),
+        AssetNode(item_id=5550, parent_id=TATARA, type_id=17366, name="Isotopes box", owner_type="corporation", owner_id=98000001),
+        AssetNode(item_id=28, parent_id=TATARA, type_id=28844, name="Space Truck", owner_type="character", owner_id=902)])
+    db.commit()
+
+
+def test_an_item_opens_where_it_all_is(client, db):
+    """Assets: clicking an item lists every place it's in, who holds it and in which hangar,
+    container or ship; what's left out of the page for being in a ship is still listed."""
+    _heavy_water(db)
+    page = client.get("/industry/assets?q=heavy").text
+    assert "2,302,835" in page and 'data-pop="/industry/assets/item/16272/window?' in page
+    assert "Held by" in page and "Aldois" in page                                  # the hover names them too
+    pop = client.get("/industry/assets/item/16272/window").text
+    assert "2,302,835" in pop and "5,000 more in ships" in pop
+    assert "Conserve Mass" in pop and "Fuel &amp; Ice" in pop and "Isotopes box (Station Container)" in pop
+    assert "Aldois" in pop and "Odebeinn V - Moon 5" in pop
+    assert "Space Truck (Nomad) · Fuel bay" in pop
+    assert pop.index("2,229,460") < pop.index("73,375") < pop.rindex("5,000")      # biggest first, ships last
+    mine = client.get("/industry/assets/item/16272/window?who=char:901").text      # the page's filters hold
+    assert "73,375" in mine and "2,229,460" not in mine
+    assert "Nowhere any more" in client.get("/industry/assets/item/99999/window").text

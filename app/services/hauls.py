@@ -681,6 +681,8 @@ def summary(db: Session, job: BulkJob) -> dict:
         stage = "closed"
     elif not acc:
         stage = "waiting"
+    elif len(acc) < len(live):
+        stage = "collecting"            # contracts still to accept: moving the accepted ones isn't the job done
     elif active and returned_pct >= 0.999:
         stage = "contracted"            # everything contracted back: waiting for them
     elif (places and places <= done) or (m3_acc and m3_hauled >= m3_acc - 1):
@@ -694,7 +696,7 @@ def summary(db: Session, job: BulkJob) -> dict:
                           and c.start_location_id not in done})
     return {"incursion": inc_pickups, "dest_incursion": bool(job.dest_system_id in inc),
             "contracts": len(live), "accepted": len(acc), "awaiting": len(live) - len(acc),
-            "m3": m3, "m3_hauled": m3_hauled, "m3_left": m3 - m3_hauled,
+            "m3": m3, "m3_hauled": m3_hauled, "m3_left": m3 - m3_hauled, "m3_accepted": m3_acc,
             "value": sum(c.value_isk or 0 for c in live), "places": len(places),
             "places_done": len(places & done), "systems": len(systems),
             "dest": dest.name if dest else None, "stage": stage,

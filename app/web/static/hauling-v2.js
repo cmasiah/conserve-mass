@@ -63,6 +63,7 @@
   let ticks = new Set(), focus = null, focusNode = null, beacon = null, nextLeg = null, raf = 0, t0 = 0;
   let tourLeg = null;                                   // the leg the idle tour is flying
   let showCount = () => {};                             // a shared line's "7/22", set as the map is built
+  let hauled = [];                                      // pickups already hauled: a still grey line each
   let orbits = [];                                      // in-system jobs: a ship circling the system
   const LAP = 6000;                                     // ms per lap
   const SPAN = 3200;                                    // ms per leg on the tour
@@ -77,7 +78,7 @@
 
   function fit() {
     if (!M || !M.nodes) return;
-    let pts = M.jumps.flatMap(j => [M.nodes[j.a], M.nodes[j.b]]);
+    let pts = M.jumps.flatMap(j => [M.nodes[j.a], M.nodes[j.b]]).concat((M.stops || []).map(o => M.nodes[o.at]));
     if (!pts.length) pts = M.nodes.filter(n => has(n, 'o') || has(n, 'h')).concat(M.pilots.map(p => M.nodes[p.at]))
       .concat((M.local || []).map(o => M.nodes[o.at]));
     if (!pts.length) pts = M.nodes;
@@ -103,6 +104,12 @@
     for (const n of M.nodes) { const p = P(n); d += `M${p[0]} ${p[1]}h0.0001`; }
     el('path', { class: 'g-dots', d }, world);
     overG = el('g', {}, svg);
+    // A pickup already hauled stays on the map, grey and still: no part of the jumps to come.
+    const byStop = {};
+    for (const o of M.stops || []) (byStop[o.at] = byStop[o.at] || []).push(o);
+    hauled = [];
+    for (const i in byStop) if (byStop[i].every(o => o.left < 1))
+      for (const o of byStop[i]) if (o.at !== o.to) hauled.push({ o, path: el('path', { class: 'leg-hauled' }, overG) });
     bubble = el('circle', { class: 'bubble', r: 0 }, overG);
     // The same jump flown again shares its line: one path per way, labelled with one count
     // (7/22) that follows the ship: the jump it's flying on that line, or the last it flew.
@@ -140,6 +147,10 @@
         const g = mark('m-stop', n);
         el('circle', { r: 7 }, g);
         el('text', { x: 12, y: 3.5 }, g).textContent = n.n;
+      } else if (byStop[i]) {
+        const g = mark('m-stop' + (byStop[i].every(o => o.left < 1) ? ' is-hauled' : ''), n);
+        el('circle', { r: 7 }, g);
+        el('text', { x: 12, y: 3.5 }, g).textContent = n.n + (byStop[i].every(o => o.left < 1) ? ' ✓' : '');
       }
     });
     (M.local || []).forEach((o, i) => {                     // structure-to-structure work: round and round
@@ -192,6 +203,10 @@
     if (beacon) {
       if (focusNode && !FL) { const s = S(focusNode); beacon.setAttribute('cx', s[0]); beacon.setAttribute('cy', s[1]); }
       beacon.classList.toggle('is-on', !!(focusNode && !FL));
+    }
+    for (const h of hauled) {
+      const c = curve(S(M.nodes[h.o.at]), S(M.nodes[h.o.to]));
+      h.path.setAttribute('d', `M${c[0][0]} ${c[0][1]}Q${c[1][0]} ${c[1][1]} ${c[2][0]} ${c[2][1]}`);
     }
     nextLeg = null;
     for (const L of legs) {
@@ -402,7 +417,15 @@
     const i = M.nodes.indexOf(n);                          // how far each hull is from here, nearest first
     const far = M.pilots.filter(p => p.ly).map(p => [p.ly[i], p.name]).sort((a, b) => a[0] - b[0])
       .map(([ly, name]) => `${name} · ${ly ? ly.toFixed(1) + ' LY' : 'here'}${ly > M.range ? ' · out of range' : ''}`);
-    tip.textContent = [[n.n, n.s.toFixed(1)].concat(tags).join(' · ')].concat(far).join('\n');
+    // What's there for the work under review: how much, how much of it is gone, still to accept.
+    const m3 = v => Math.round(v).toLocaleString('en-US') + ' m³';
+    const sum = k => (M.stops || []).filter(o => o.at === i).reduce((a, o) => a + o[k], 0);
+    const all = sum('m3'), left = sum('left'), wait = sum('wait'), here = [];
+    if (all) {
+      here.push(left < 1 ? `${m3(all)} · hauled` : left < all - 1 ? `${m3(left)} left of ${m3(all)}` : `${m3(all)} to haul`);
+      if (wait) here.push(wait < all - 1 ? `${m3(wait)} not accepted yet` : 'not accepted yet');
+    }
+    tip.textContent = [[n.n, n.s.toFixed(1)].concat(tags).join(' · ')].concat(here, far).join('\n');
     tip.style.left = Math.min(x + 12, W - 230) + 'px'; tip.style.top = (y + 14) + 'px';
     tip.hidden = false;
   });

@@ -907,3 +907,77 @@ def test_every_hull_comes_home_from_a_run_with_several_drop_offs(center, monkeyp
         assert run["isk"] == pytest.approx(sum(run["job_fuel"].values()))
         assert run["steps"][-1]["total_isk"] == pytest.approx(run["isk"])
         assert [st["jn"] for st in run["steps"] if st["kind"] == "jump"] == list(range(1, run["jumps"] + 1))
+
+
+def _part_accepted(db):
+    """A job of three contracts for the same item: only the newest accepted, and it's at the drop-off."""
+    from app.models import Asset, ContractItem, EntityName, Setting
+    from app.services import hauls, jump
+    from app.services.bulk_plan import VOLUMES_KEY
+    db.merge(EntityName(entity_id=11, name="Raven", category="inventory_type"))
+    jump._set_json(db, VOLUMES_KEY, {"11": 50_000})
+    job = None
+    for i, (cid, frm, n, status) in enumerate(((40, 102, 12, "outstanding"), (41, 105, 8, "outstanding"), (42, 103, 4, "finished"))):
+        k = _contract(db, cid, issuer=9006, name="Bulk Bob", corp=5006, kind="item_exchange", frm=frm, volume=n * 50_000, status=status)
+        db.add(ContractItem(record_id=900 + cid, contract_id=cid, type_id=11, quantity=n, is_included=True))
+        job = hauls.take_in(db, k, job) or job
+    job.dest_system_id, job.dest_override = 4, True
+    db.add(Setting(key=f"division:{HOME}:3", value="Hauling"))
+    db.add(Asset(item_id=880001, owner_type="corporation", owner_id=HOME, type_id=11, quantity=4, location_id=104, site_id=104, division="CorpSAG3"))
+    db.commit()
+    return job
+
+
+def test_a_job_with_contracts_still_to_accept_stays_in_ready(center):  # noqa: F811
+    """1 of 3 accepted and that one hauled: the card says so and stays put. It isn't delivered,
+    and the goods there come off the accepted contract, not an older one still at its pickup."""
+    from app.services import hauls
+    db, _job = center
+    job = _part_accepted(db)
+    s = hauls.summary(db, job)
+    assert s["accepted"] == 1 and s["awaiting"] == 2 and s["stage"] == "collecting" and s["m3_hauled"] == pytest.approx(200_000)
+    lane, card = board._job_card(db, job)
+    assert lane == "ready" and card["selectable"] and "1/3 HAULED" in card["pills"] and "2 TO ACCEPT" in card["pills"]
+    assert board._contract_left(db, job) == {40: pytest.approx(600_000), 41: pytest.approx(400_000), 42: 0.0}
+    hauls.set_cleared(db, job, 103, True)                                # ticked as well: the same
+    db.commit()
+    assert board._job_card(db, job)[0] == "ready" and hauls.summary(db, job)["stage"] == "collecting"
+    run = board.plan_selection(db, [job.id], [])
+    assert not run["errors"] and 3 not in {st.get("from_id") for st in run["steps"]}      # B is done: not flown again
+
+
+def test_the_map_says_what_is_at_each_pickup_and_greys_the_hauled_ones(center, client):  # noqa: F811
+    db, _job = center
+    job = _part_accepted(db)
+    stops = {r["id"]: r for r in board.map_stops(db, [job.id])}
+    assert stops[2] == {"id": 2, "to": 4, "m3": 600_000, "left": 600_000, "wait": 600_000}
+    assert stops[3] == {"id": 3, "to": 4, "m3": 200_000, "left": 0, "wait": 0}
+    page = client.get(f"/hauling-v2?job={job.id}").text
+    data = json.loads(re.search(r'id="hv-map-data">(.*?)</script>', page, re.S).group(1))
+    names = [n["n"] for n in data["nodes"]]
+    at = {names[o["at"]]: o for o in data["stops"]}
+    assert at["B"]["left"] == 0 and at["A"]["left"] == 600_000
+    assert "B" not in {names[i] for j in data["jumps"] for i in (j["a"], j["b"])}         # no part of the animation
+    from app.services.hauling_v2 import portal
+    seen = portal.map_for(db, board.plan_selection(db, [job.id], [])["steps"], pricing.load_settings(db))
+    assert not seen.get("stops")                                         # yours only: never on the customer's map
+
+
+def test_the_job_page_costs_each_leg_and_counts_against_the_whole_job(center, client):  # noqa: F811
+    """Every pickup's jumps, fuel, price and profit, adding up to the quote; and Delivered is a
+    share of the whole job, not of the one contract accepted so far."""
+    db, _job = center
+    job = _part_accepted(db)
+    r = quoting.reprice_job(db, job)
+    legs, q = r["legs"], r["quote"]
+    assert {x["frm"] for x in legs if x["frm"]} == {"A", "D", "B"} and any(x["to"] == "Home" and not x["frm"] for x in legs)
+    assert sum(x["price"] for x in legs) == pytest.approx(q.price)
+    assert sum(x["fuel"] for x in legs) == pytest.approx(q.fuel)
+    assert sum(x["profit"] for x in legs) == pytest.approx(q.price - q.fuel)
+    assert sum(x["jumps"] for x in legs) == sum(1 for st in r["plan"].steps if st["kind"] == "jump")
+    assert sum(x["loads"] for x in legs) == r["plan"].loads
+    page = client.get(f"/contracts/bulk/{job.id}").text
+    assert "A → C-N4OD" in page and "hv-legs" in page
+    kpi = re.search(r'Delivered</span>.*?</small>', page, re.S).group(0)
+    assert "17%" in kpi and "2 contracts to go" in kpi and "nothing short" not in kpi         # 200,000 of 1,200,000
+    assert "Hauled · contract it back" not in page

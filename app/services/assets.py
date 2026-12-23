@@ -308,6 +308,7 @@ class Line:
     quantity: int = 0
     stacks: int = 0
     places: dict[str, int] = field(default_factory=dict)
+    holders: dict[str, int] = field(default_factory=dict)       # character or corp hangar -> quantity
     group: str | None = None
     min_qty: int | None = None
     max_qty: int | None = None
