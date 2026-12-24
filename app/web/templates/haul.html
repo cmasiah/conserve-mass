@@ -97,6 +97,20 @@
             {% if P.discount %}<span class="hv-pills"><i class="hv-pill hv-pill-ok">−{{ '{:g}'.format(P.discount * 100) }}% YOURS</i></span>{% endif %}</div>
         </section>
         {% endif %}
+        {% if order and order.route %}{% set R = order.route %}
+        {#- A route set on the job: every stop and what goes there (or is picked up from it). -#}
+        <header class="hv-run-head hs-past"><h2>{{ R.label }}</h2><span class="ore-tag">{{ 'from' if R.label == 'Stops' else 'to' }} {{ R.hub }}</span></header>
+        <table class="ore-t sortable hs-jobs hs-stops" data-sort-key="haul.site.stops">
+          <thead><tr><th data-sort="text">System</th><th data-sort="text">Status</th><th class="num" data-sort="num">m³</th></tr></thead>
+          <tbody>
+            {% for r in R.rows %}
+            <tr><td>{{ r.name }}</td>
+              <td data-v="{{ 1 if r.done else 0 }}">{% if r.done %}<i class="hv-pill hv-pill-ok">{{ 'DELIVERED' if R.label == 'Stops' else 'PICKED UP' }}</i>{% else %}<i class="hv-pill">WAITING</i>{% endif %}</td>
+              <td class="num" data-v="{{ r.m3 }}">{{ '{:,.0f}'.format(r.m3) }}</td></tr>
+            {% endfor %}
+          </tbody>
+        </table>
+        {% endif %}
         <header class="hv-run-head"><h2>Your quote</h2></header>
         {% if card and card.refusal %}
         <span class="hv-err">{{ card.refusal }}</span>

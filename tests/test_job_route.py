@@ -87,8 +87,8 @@ def test_a_return_made_at_a_stop_is_in_the_right_place_and_the_customer_sees_the
     db.expire_all()
     assert "place" not in hauls.verify(db, job)["issues"]
     o = portal._bulk_order(db, job, f"b{job.id}")
-    assert o["title"] == "C-N4OD → 2 stops" and o["legs"] == [(4, 2), (4, 3)] and o["jobs"] == []
-    assert portal.order_map(db, o) is not None                                      # its lines, out from where it is
+    assert o["title"] == "C-N4OD → 2 stops" and o["legs"] == [(4, 2), (4, 3)]
+    assert portal.order_map(db, o) is not None
     card = client.get(f"/hauling-v2/card?key=job:{job.id}")                          # and your own card: a jump job now
     assert card.status_code == 200 and "Freighter runs" not in card.text and "C-N4OD" in card.text
 
@@ -174,3 +174,55 @@ def test_a_regroup_keeps_the_route(client, drezi):  # noqa: F811
     from app.models import BulkJob
     again = db.query(BulkJob).filter(BulkJob.code == code).one()
     assert [r["s"] for r in hauls.route_stops(again)] == [2, 3]
+
+
+def _flown(m):
+    return [(m["nodes"][j["a"]]["n"], m["nodes"][j["b"]]["n"], j["loaded"]) for j in m["jumps"]]
+
+
+def test_view_as_customer_shows_the_route_you_set(client, drezi, monkeypatch):  # noqa: F811
+    """The customer's page of a job with a route: every stop listed, and the map flying out
+    from the hub to each of them (not one line to the last)."""
+    import json
+    import re
+
+    from fastapi.testclient import TestClient
+
+    import app.haul_app as ha
+    from app.services.hauling_v2 import preview
+    db, job = drezi
+    _set(client, job, "A 340k\nB 340k")
+    db.expire_all()
+    who = preview.customer_of(db, 9010)
+    o = portal.order(db, who, f"b{job.id}")
+    assert o["route"] == {"label": "Stops", "hub": "C-N4OD", "rows": [{"name": "A", "m3": 340_000.0, "done": False},
+                                                                      {"name": "B", "m3": 340_000.0, "done": False}]}
+    assert ("Stops", "2") in o["facts"]
+    flown = _flown(portal.order_map(db, o))                  # loaded out to a stop, empty back, loaded out to the next
+    assert [(a, b) for a, b, loaded in flown if loaded] == [("C-N4OD", "B"), ("C-N4OD", "A")] and flown[1] == ("B", "C-N4OD", False)
+    portal.set_map_detail(db, portal.MAP_LINE)
+    db.commit()
+    assert _flown(portal.order_map(db, o)) == [("C-N4OD", "B", True), ("C-N4OD", "A", True)]
+    assert _flown(portal.order_map(db, {**o, "jobs": []})) == [("C-N4OD", "A", True), ("C-N4OD", "B", True)]   # unplanned: a line each
+    # the card names it, and its View as customer opens the site on that order
+    card = client.get(f"/hauling-v2/card?key=job:{job.id}").text
+    assert "C-N4OD → 2 stops" in card and "1 contract →" not in card
+    assert "2 stops" in re.search(r"Delivering to</span><span class=\"k-v\">(.*?)</span>", client.get(f"/contracts/bulk/{job.id}").text).group(1)
+    assert client.post(f"/hauls/{job.id}/route/done", data={"csrf": "t", "system_id": 2}, follow_redirects=False).status_code == 303
+    db.expire_all()
+    for k, v in (("link_client_id", "id"), ("link_client_secret", "s"), ("link_base_url", "http://haul.example.test"),
+                 ("session_secret", "a-long-enough-test-secret-for-the-site-0123456789")):
+        monkeypatch.setattr(ha.settings, k, v)
+    with TestClient(ha.app) as c:
+        assert c.get(f"/preview?t={preview.ticket(*preview.for_key(db, f'job:{job.id}'))}", follow_redirects=False).headers["location"] == f"/order/b{job.id}"
+        page = c.get(f"/order/b{job.id}").text
+        sent = json.loads(re.search(r'id="hs-order-data">(.*?)</script>', page, re.S).group(1))
+        assert sent["title"] == "C-N4OD → 2 stops" and [r["name"] for r in sent["route"]["rows"]] == ["A", "B"]
+        assert ["Delivered", "50%"] in sent["facts"] and sent["label"] == "In transit"     # the stop you ticked: half of it there
+        table = re.search(r'<table class="ore-t sortable hs-jobs hs-stops".*?</table>', page, re.S).group(0)
+        assert table.count("<tr>") == 3 and "DELIVERED" in table and "WAITING" in table and "340,000" in table
+        assert len(json.loads(re.search(r'id="hv-map-data">(.*?)</script>', page, re.S).group(1))["jumps"]) >= 2
+    job.route = None                                           # the route removed: as the contract has it again
+    db.commit()
+    o = portal.order(db, who, f"b{job.id}")
+    assert o["route"] is None and not o["out"] and "Stops" not in dict(o["facts"])

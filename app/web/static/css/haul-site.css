@@ -170,3 +170,4 @@
 .ore-hud .hs-op-row b { color: var(--bone); font-weight: 500; }
 .ore-hud .hs-op-row em { grid-column: 1 / -1; font-style: normal; font-size: .75rem; color: var(--steel); }
 .ore-hud .hs-op-row.is-disc, .ore-hud .hs-op-row.is-disc b { color: var(--green); }
+.ore-hud .hs-stops { margin-bottom: 1rem; }

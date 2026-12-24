@@ -1036,6 +1036,11 @@ def card(db: Session, key: str, s: pricing.Settings | None = None) -> dict | Non
         if r.get("local"):
             out["pills"].append("IN-SYSTEM")
             out["sub"] = f"in {r.get('hub')} · structure to structure"
+        by_hand = hauls.job_route(job)
+        if by_hand is not None:                   # a route set by hand: as the board's card names it
+            n = len(by_hand[1])
+            out["sub"] = (f"{r.get('hub') or '?'} → {n} stop{'s' if n != 1 else ''}" if by_hand[2]
+                          else f"{n} pickup{'s' if n != 1 else ''} → {r.get('hub') or '?'}")
         out["back"] = _handed_back(db, job)
         if out["cargo"]["repackage"]:
             out["pills"].append(PILL_REPACKAGE)

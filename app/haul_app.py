@@ -293,7 +293,7 @@ def _home(request: Request, who: HaulWebCustomer, db: Session, order: dict | Non
 
 
 ORDER_REF = __import__("re").compile(r"^[cbp][0-9]{1,19}$")
-ORDER_KEYS = ("ref", "kind", "title", "stages", "at", "label", "done", "cancelled", "accept", "times", "facts", "price")
+ORDER_KEYS = ("ref", "kind", "title", "stages", "at", "label", "done", "cancelled", "accept", "times", "facts", "price", "route")
 
 
 def _order_out(o: dict) -> dict:

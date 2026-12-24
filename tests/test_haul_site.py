@@ -402,7 +402,7 @@ def test_a_contract_opens_its_tracker_over_the_map_and_no_one_elses_can_be_opene
     assert (d["ref"], d["kind"], d["title"], d["label"], d["at"]) == ("c30", "courier", "A → C-N4OD", "Pending", 0)
     assert d["stages"] == ["Pending", "Accepted", "Completed"] and ["Collateral", "2,000,000,000 ISK"] in d["facts"]
     assert d["map"]["detail"] == "line" and len(d["map"]["jumps"]) == 1 and d["map"]["pilots"] == []
-    assert set(d) == {"ref", "kind", "title", "stages", "at", "label", "done", "cancelled", "accept", "times", "facts", "price", "map"}
+    assert set(d) == {"ref", "kind", "title", "stages", "at", "label", "done", "cancelled", "accept", "times", "facts", "price", "route", "map"}
     assert "map" not in c.get("/order/c30.json").json()                                                  # the minute check is light
     # its own link: the same page, opened on the order (its map already in place)
     page = c.get("/order/c30")

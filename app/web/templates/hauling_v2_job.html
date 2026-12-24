@@ -32,6 +32,8 @@
   {% set part = (s.m3_accepted / s.m3) if s.awaiting and s.m3 else 1 %}{% set at = at * part %}{% set back = back * part %}
   {% set ns = namespace(d=[]) %}{% for p in pickups if p.drop %}{% for d in p.drop.split(' + ') if d not in ns.d %}{% set ns.d = ns.d + [d] %}{% endfor %}{% endfor %}
   {% set drops = ns.d if ns.d else ([s.dest] if s.dest else []) %}
+  {#- a route set by hand: out to its stops, or in to its hub -#}
+  {% if route and route.stops %}{% set drops = [route.stops | length ~ ' stop' ~ ('s' if route.stops | length != 1 else '')] if route.out else [route.hub] %}{% endif %}
   <section class="ore-kpis hv-kpis hv-kpis-6" data-live="kpis">
     <div class="ore-kpi"><span class="k-l">Contracts accepted</span><span class="k-v">{{ s.accepted }} / {{ s.contracts }}<small>{% if s.awaiting %}{{ s.awaiting }} to accept in game{% else %}{{ s.places }} station{{ 's' if s.places != 1 }}{% endif %}</small></span></div>
     <div class="ore-kpi"><span class="k-l">Hauled</span><span class="k-v">{{ (100 * s.pct) | round(0) | int }}%<small>{{ s.m3_hauled | m3 }} of {{ s.m3 | m3 }}</small></span></div>
