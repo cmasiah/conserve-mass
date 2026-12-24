@@ -504,7 +504,10 @@ def _progress(db: Session, j, st: dict) -> tuple[dict, list]:
         return st, []
     # at the drop-off, not just picked up; going out from a hub by hand: contracted back at its stops
     by_hand = hauls.job_route(j)
-    pct = hauls._returned_share(hauls.ledger(db, j), "returned" if by_hand is not None and by_hand[2] else "at_dest")
+    out = by_hand is not None and by_hand[2]
+    pct = hauls._returned_share(hauls.ledger(db, j), "returned" if out else "at_dest")
+    if out and (total := sum(r["m3"] for r in by_hand[1])) > 0:      # and the stops ticked as delivered
+        pct = max(pct, sum(r["m3"] for r in by_hand[1] if r["done"]) / total)
     try:
         loads = len(board.hull_loads(db, j).get("holds") or []) or 1
     except Exception:  # noqa: BLE001 - no volumes known: no load count
@@ -536,6 +539,7 @@ def _bulk_order(db: Session, j, ref: str) -> dict:
     from app.services import hauls
     by_hand = hauls.job_route(j)
     out = by_hand is not None and by_hand[2]
+    route = None
     if by_hand is not None:                      # a route set by hand: out from its hub to each stop, or in to it
         hub = db.get(MapSystem, by_hand[0])
         at, n = (hub.name if hub else "?"), len(by_hand[1])
@@ -543,19 +547,26 @@ def _bulk_order(db: Session, j, ref: str) -> dict:
                                 .where(MapSystem.system_id.in_({r["s"] for r in by_hand[1]}))).all())
         title = f"{at} → {n} stop{'s' if n != 1 else ''}" if out else " + ".join(stops.get(r["s"], "?") for r in by_hand[1]) + f" → {at}"
         legs = [(by_hand[0], r["s"]) if out else (r["s"], by_hand[0]) for r in by_hand[1] if r["s"] != by_hand[0]]
+        # each stop and what goes there (or comes from it), as the customer's page lists them
+        route = {"label": "Stops" if out else "Pickups", "hub": at,
+                 "rows": [{"name": stops.get(r["s"], "?"), "m3": r["m3"], "done": bool(r["done"])} for r in by_hand[1]]}
+    facts = [("Job", j.code or ""), ("Volume", f"{j.m3 or 0:,.0f} m³"), ("Contracts", str(len(j.live)))]
+    if route:
+        facts.append((route["label"], str(len(route["rows"]))))
     return {"ref": ref, "kind": "bulk", "title": title, **st,
             "times": [x.isoformat() if x else None for x in times],
-            "facts": [("Job", j.code or ""), ("Volume", f"{j.m3 or 0:,.0f} m³"), ("Contracts", str(len(j.live)))] + progress,
+            "facts": facts + progress, "route": route,
             "legs": legs, "price": job_price(db, j),
-            "jobs": [] if out else [j.id]}       # going out: drawn as its lines, not as a plan flown the other way
+            "jobs": [j.id], "out": out}          # going out: the same plan, flown the other way
 
 
 def order_map(db: Session, o: dict) -> dict | None:
     """The order's route on the map. A bulk job (or a combined pair) shows how it is flown:
     every loaded jump, the jumps back between loads and the flight home after the last
     drop-off, numbered, which the map's ship flies in turn, over and over, at the detail set on
-    Setup. Nothing before the first pickup, and never a pilot. A courier,
-    or a job that can't be planned, is one straight line."""
+    Setup. Nothing before the first pickup, and never a pilot. A job with a
+    route going out from its hub is flown the other way: loaded to each stop. A courier, or a
+    job that can't be planned, is a straight line per leg."""
     s = pricing.load_settings(db)
     if o.get("jobs"):
         try:
@@ -564,6 +575,8 @@ def order_map(db: Session, o: dict) -> dict | None:
             log.info("Order map plan failed: %s", e)
             run = None
         jumps = [st for st in (run or {}).get("steps", []) if st["kind"] == "jump"]
+        if o.get("out"):                                     # planned as its stops coming in: flown backwards, it is
+            jumps = [{**st, "from_id": st["to_id"], "to_id": st["from_id"]} for st in reversed(jumps)]   # the hub out to each
         loaded = [i for i, st in enumerate(jumps) if st["loaded"]]
         if loaded:
             jumps = jumps[loaded[0]:]                        # from the first pickup to home
@@ -571,7 +584,9 @@ def order_map(db: Session, o: dict) -> dict | None:
             return map_for(db, jumps, s, MAP_LOADED if detail == MAP_LINE else detail)
     if not o.get("legs"):
         return None
-    steps = [{"kind": "jump", "from_id": a, "to_id": b, "ly": 0.0, "loaded": True} for a, b in o["legs"]]
+    steps = []
+    for a, b in o["legs"]:                                   # a line each: a gap between them, or they'd join into one
+        steps += [{"kind": "jump", "from_id": a, "to_id": b, "ly": 0.0, "loaded": True}, {"kind": "gap"}]
     return map_for(db, steps, s, MAP_LINE)
 
 
