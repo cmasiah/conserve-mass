@@ -2,6 +2,7 @@
   <div><h2>Fuel</h2><span class="ore-sub">isotopes · from the asset sync</span></div>
   <button type="button" class="hv-x" data-close aria-label="Close">✕</button>
 </header>
+{% if fuel.pilots %}<div class="hv-facts hv-today"><span><i>Burnt today</i><b class="num">{{ '{:,}'.format(fuel.today) }}</b></span></div>{% endif %}
 {% for p in fuel.pilots %}
 <section class="hv-quote hv-tank{{ ' is-low' if p.low }}">
   <div class="hv-price">
@@ -20,9 +21,6 @@
     <div><dt>Days left</dt><dd class="num {{ 'warn' if p.days_left is not none and p.days_left < 7 else '' }}">{{ '{:,.0f}'.format(p.days_left) if p.days_left is not none else '—' }}</dd></div>
     <div><dt>Spare elsewhere</dt><dd class="num">{{ '{:,}'.format(p.spare) }}</dd></div>
   </dl>
-  {% if p.today_burns %}
-  <div class="hv-facts hv-burns"><span><i>Today · {{ fuel.clock }}</i></span>{% for b in p.today_burns %}<span><i>{{ b.at }}</i><b class="num">−{{ '{:,}'.format(b.units) }}</b></span>{% endfor %}</div>
-  {% endif %}
   {% if p.refuel and (p.low or (p.days_left is not none and p.days_left < 7)) %}
   <div class="hv-facts"><span><i>Refuel from</i><b>{{ p.refuel.system }} · {{ p.refuel.box or p.refuel.site }}</b></span><span><i>Holds</i><b class="num">{{ '{:,}'.format(p.refuel.units) }}</b></span><span><i>Owner</i><b>{{ p.refuel.owner }}</b></span></div>
   {% endif %}
@@ -31,13 +29,14 @@
 <span class="ore-empty">No pilot linked</span>
 {% endfor %}
 
-<div class="hv-facts">
-  {% for name, units in fuel.totals %}<span><i>Spare {{ name }}</i><b class="num">{{ '{:,}'.format(units) }}</b></span>{% endfor %}
+{#- hover lights up that isotope's stacks below, click shows only those (again: all) -#}
+<div class="hv-isos" role="group" aria-label="Spare isotopes">
+  {% for name, units in fuel.totals %}<button type="button" class="hv-iso" data-iso="{{ name }}" aria-pressed="false"><i>Spare {{ name }}</i><b class="num">{{ '{:,}'.format(units) }}</b></button>{% endfor %}
 </div>
 {% if fuel.reserves %}
 <table class="ore-t sortable" data-sort-key="hv2.fuel">
   <thead><tr><th data-sort="text">Isotope</th><th class="num" data-sort="num" data-default="desc">Units</th><th data-sort="text">Where</th><th data-sort="text">In</th><th data-sort="text">Owner</th></tr></thead>
-  <tbody>{% for r in fuel.reserves %}<tr><td>{{ r.isotope }}</td><td class="num" data-v="{{ r.units }}">{{ '{:,}'.format(r.units) }}</td><td>{{ r.system }}</td><td>{{ r.box or r.site }}</td><td>{{ r.owner }}</td></tr>{% endfor %}</tbody>
+  <tbody>{% for r in fuel.reserves %}<tr data-iso-row="{{ r.isotope }}"><td>{{ r.isotope }}</td><td class="num" data-v="{{ r.units }}">{{ '{:,}'.format(r.units) }}</td><td>{{ r.system }}</td><td>{{ r.box or r.site }}</td><td>{{ r.owner }}</td></tr>{% endfor %}</tbody>
 </table>
 {% else %}
 <span class="hv-none">No spare isotopes in anyone's assets</span>
