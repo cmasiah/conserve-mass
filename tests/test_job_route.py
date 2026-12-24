@@ -30,7 +30,7 @@ def test_a_job_with_a_route_is_priced_and_planned_as_its_stops(client, drezi):  
     local = quoting.reprice_job(db, job)["quote"].price
     assert _set(client, job, "A 340k\nB\t340,000 m3").status_code == 303           # typed, or two spreadsheet columns
     db.expire_all()
-    assert hauls.job_route(job) == (4, [{"s": 2, "m3": 340_000.0, "done": False}, {"s": 3, "m3": 340_000.0, "done": False}])
+    assert hauls.job_route(job) == (4, [{"s": 2, "m3": 340_000.0, "done": False}, {"s": 3, "m3": 340_000.0, "done": False}], True)
     out = quoting.reprice_job(db, job)
     assert out["by_hand"] and out["hub"] == "C-N4OD" and sorted(out["pickups"]) == [("A", 340_000.0), ("B", 340_000.0)]
     # the same price as the same stops quoted the ordinary way round, and nothing like the in-system one
@@ -112,12 +112,40 @@ def test_the_route_panel_reads_checks_and_removes(client, drezi):  # noqa: F811
     assert job.route is None and board._job_card(db, job)[1]["sub"] == "in C-N4OD · freighter"
 
 
-def test_a_job_picked_up_in_several_systems_takes_no_route(client, center):  # noqa: F811
-    db, job = center                                                                  # contracts in A and B
-    assert hauls.route_view(db, job) is None and 'id="route"' not in client.get(f"/contracts/bulk/{job.id}").text
-    _set(client, job, "D 100k")
+def test_any_job_can_be_edited_an_ordinary_one_keeps_its_direction(client, center):  # noqa: F811
+    """Contracts in A (120k) and B (300k) to C-N4OD. You rewrite it: A 100k and D 50k. It's priced
+    and planned as that, still coming in to its drop-off, and a return belongs at the drop-off."""
+    from app.models import BulkReturn, BulkReturnItem
+    db, job = center
+    page = client.get(f"/contracts/bulk/{job.id}").text
+    assert 'id="route"' in page and "Set route" in page and 'name="hub" value="C-N4OD"' in page
+    assert "A 120,000\nB 300,000" in page                                            # its own pickups, ready to edit
+    assert _set(client, job, "A 100k\nD 50k").status_code == 303                     # no hub typed: its drop-off
     db.expire_all()
-    assert job.route is None
+    assert hauls.job_route(job) == (4, [{"s": 2, "m3": 100_000.0, "done": False}, {"s": 5, "m3": 50_000.0, "done": False}], False)
+    out = quoting.reprice_job(db, job)
+    assert sorted(out["pickups"]) == [("A", 100_000.0), ("D", 50_000.0)]
+    assert {(leg["frm"], leg["to"]) for leg in out["legs"] if leg["frm"]} == {("A", "C-N4OD"), ("D", "C-N4OD")}
+    assert board._job_card(db, job)[1]["sub"] == "2 pickups → C-N4OD" and board._job_stops(db, job)[1] == {2: 100_000.0, 5: 50_000.0}
+    o = portal._bulk_order(db, job, f"b{job.id}")
+    assert o["title"] == "A + D → C-N4OD" and o["legs"] == [(2, 4), (5, 4)] and o["jobs"] == [job.id]
+    page = client.get(f"/contracts/bulk/{job.id}").text
+    assert "2 stops → C-N4OD" in page and "270,000 m³ unassigned" in page
+    db.add_all([BulkReturn(contract_id=992, job_id=job.id, how="code", status="outstanding", items_loaded=True, system_id=5),
+                BulkReturnItem(contract_id=992, type_id=34, quantity=5)])
+    db.commit()
+    db.expire_all()
+    assert "place" in hauls.verify(db, job)["issues"]                              # D is a pickup here, not the drop-off
+    # another hub, typed; one that isn't a system is refused and nothing changes
+    _set(client, job, "A 100k", hub="D")
+    db.expire_all()
+    assert hauls.job_route(job)[0] == 5 and board._job_card(db, job)[1]["sub"] == "1 pickup → D"
+    _set(client, job, "A 100k", hub="Nowhere")
+    db.expire_all()
+    assert hauls.job_route(job)[0] == 5 and "Unknown system: Nowhere" in client.get(f"/contracts/bulk/{job.id}").text
+    _set(client, job, "", clear="1")
+    db.expire_all()
+    assert job.route is None and board._job_card(db, job)[1]["sub"] == "2 pickups → C-N4OD"
 
 
 def test_pasted_pickup_lines_read_however_they_were_copied():

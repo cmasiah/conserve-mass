@@ -502,8 +502,9 @@ def _progress(db: Session, j, st: dict) -> tuple[dict, list]:
     from app.services import hauls
     if st["cancelled"] or st["at"] != 2:
         return st, []
-    # at the drop-off, not just picked up; with a route set by hand, contracted back at its stops
-    pct = hauls._returned_share(hauls.ledger(db, j), "returned" if hauls.job_route(j) is not None else "at_dest")
+    # at the drop-off, not just picked up; going out from a hub by hand: contracted back at its stops
+    by_hand = hauls.job_route(j)
+    pct = hauls._returned_share(hauls.ledger(db, j), "returned" if by_hand is not None and by_hand[2] else "at_dest")
     try:
         loads = len(board.hull_loads(db, j).get("holds") or []) or 1
     except Exception:  # noqa: BLE001 - no volumes known: no load count
@@ -534,16 +535,19 @@ def _bulk_order(db: Session, j, ref: str) -> dict:
     legs = [(sid, j.dest_system_id) for sid in picks if j.dest_system_id]
     from app.services import hauls
     by_hand = hauls.job_route(j)
-    if by_hand is not None:                      # a route set by hand: out from where it is to each stop
+    out = by_hand is not None and by_hand[2]
+    if by_hand is not None:                      # a route set by hand: out from its hub to each stop, or in to it
         hub = db.get(MapSystem, by_hand[0])
-        n = len(by_hand[1])
-        title = f"{hub.name if hub else '?'} → {n} stop{'s' if n != 1 else ''}"
-        legs = [(by_hand[0], r["s"]) for r in by_hand[1] if r["s"] != by_hand[0]]
+        at, n = (hub.name if hub else "?"), len(by_hand[1])
+        stops = dict(db.execute(select(MapSystem.system_id, MapSystem.name)
+                                .where(MapSystem.system_id.in_({r["s"] for r in by_hand[1]}))).all())
+        title = f"{at} → {n} stop{'s' if n != 1 else ''}" if out else " + ".join(stops.get(r["s"], "?") for r in by_hand[1]) + f" → {at}"
+        legs = [(by_hand[0], r["s"]) if out else (r["s"], by_hand[0]) for r in by_hand[1] if r["s"] != by_hand[0]]
     return {"ref": ref, "kind": "bulk", "title": title, **st,
             "times": [x.isoformat() if x else None for x in times],
             "facts": [("Job", j.code or ""), ("Volume", f"{j.m3 or 0:,.0f} m³"), ("Contracts", str(len(j.live)))] + progress,
             "legs": legs, "price": job_price(db, j),
-            "jobs": [] if by_hand is not None else [j.id]}       # by hand: drawn as its lines, not as a plan flown the other way
+            "jobs": [] if out else [j.id]}       # going out: drawn as its lines, not as a plan flown the other way
 
 
 def order_map(db: Session, o: dict) -> dict | None:

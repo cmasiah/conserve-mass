@@ -236,10 +236,10 @@ def job_pickup(request: Request, job_id: int, csrf: str = Form(""), location_id:
 
 
 @router.post("/hauls/{job_id}/route")
-def job_route(request: Request, job_id: int, csrf: str = Form(""), stops: str = Form(""), clear: int = Form(0),
-              db: Session = Depends(get_db)):
-    """Set the job's route by hand: "System m³" a line, the stops its goods go out to. Nothing
-    given (or Remove): an ordinary job again."""
+def job_route(request: Request, job_id: int, csrf: str = Form(""), hub: str = Form(""), stops: str = Form(""),
+              clear: int = Form(0), db: Session = Depends(get_db)):
+    """Set the job's route by hand: a hub and its stops, "System m³" a line, in place of what the
+    contracts say. No stops (or Remove): read from its contracts again."""
     from app.services.hauling_v2 import board
     from app.services.jump import find_system
     require_csrf(request, csrf)
@@ -252,12 +252,14 @@ def job_route(request: Request, job_id: int, csrf: str = Form(""), stops: str = 
             bad.append(name)
         else:
             found.append((ms.system_id, m3))
+    at = find_system(db, hub) if hub.strip() else None
+    hub_id = at.system_id if at is not None else (None if hub.strip() else hauls.route_hub(job))
     if bad:
         flash(request, "Not read: " + ", ".join(bad[:6]) + (f" and {len(bad) - 6} more" if len(bad) > 6 else ""), "error")
-    elif found and hauls.route_hub(job) is None:
-        flash(request, "A route needs the job's contracts in one system.", "error")
+    elif found and hub_id is None:
+        flash(request, f"Unknown system: {hub.strip()}" if hub.strip() else "Name the hub.", "error")
     else:
-        hauls.set_route(job, found)
+        hauls.set_route(job, hub_id, found)
         db.commit()
         flash(request, f"Route saved: {len(hauls.route_stops(job))} stops." if found else "Route removed.")
     return _back(f"/contracts/bulk/{job.id}#route")

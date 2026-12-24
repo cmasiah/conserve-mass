@@ -254,11 +254,14 @@ def bulk_delivered(db: Session, job) -> int:
     route = f"{len(places)} pickup{'s' if len(places) != 1 else ''}" + (f" → {dest}" if dest else "")
     from app.services import hauls
     by_hand = hauls.job_route(job) if hasattr(job, "live") else None
-    if by_hand is not None:                          # a route set by hand: out to its stops, a return at each
+    if by_hand is not None:                          # a route set by hand
         hub = db.get(MapSystem, by_hand[0])
-        n = len(by_hand[1])
-        route = f"{hub.name if hub else '?'} → {n} stop{'s' if n != 1 else ''}"
-        dest = f"{n} systems" if n != 1 else dest
+        at, n = (hub.name if hub else "?"), len(by_hand[1])
+        if by_hand[2]:                               # out to its stops, a return at each
+            route = f"{at} → {n} stop{'s' if n != 1 else ''}"
+            dest = f"{n} systems" if n != 1 else dest
+        else:
+            route = f"{n} pickup{'s' if n != 1 else ''} → {at}"
     values = {"customer": getattr(job, "requester", "") or "", "job": job.code or f"#{job.id}",
               "route": route,
               "where": dest, "returns": str(len(back)) if back else "",

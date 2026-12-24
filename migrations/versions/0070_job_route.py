@@ -1,5 +1,5 @@
-"""A route set by hand on a bulk job: its goods go out from where the contracts are to these
-systems (a customer who contracted everything at the hub for delivery to many stations).
+"""A route set by hand on a bulk job, in place of what its contracts say: a hub and the stops
+(say, a customer who contracted everything at the hub for delivery to many stations).
 
 Revision ID: 0070_job_route
 Revises: 0069_job_discount

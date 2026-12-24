@@ -154,8 +154,8 @@ def reprice_job(db: Session, job, *, hulls: int | str = "auto", s: pricing.Setti
     from app.services import hauls
     hub = db.get(MapSystem, job.dest_system_id) if job.dest_system_id else bulk_svc.nearest_hub(db, job)
     by_hand = hauls.job_route(job)
-    if by_hand is not None:                             # goods going out from one place to the stops you set:
-        hub = db.get(MapSystem, by_hand[0])             # priced as those stops coming in to it
+    if by_hand is not None:                             # a route set by hand: its stops, coming in to its hub
+        hub = db.get(MapSystem, by_hand[0])             # (goods going out from the hub price the same)
     if hub is None:
         out["error"] = "No destination is set for this job."
         return out
@@ -284,7 +284,7 @@ def reprice_job(db: Session, job, *, hulls: int | str = "auto", s: pricing.Setti
             per[c.contract_id] = {"lane": lane, "price": quote_of({(pick, drop): m3}, share).price}
     out["per_contract"] = per
     out["legs"] = lane_costs(quote, [plan] if pair is not None or len(alone) == 1 else list(alone.values()))
-    if by_hand is not None:                                          # shown the way the goods really go
+    if by_hand is not None and by_hand[2]:                           # out from the hub: shown the way the goods go
         for leg in out["legs"]:
             if leg["frm"]:
                 leg["frm"], leg["to"] = leg["to"], leg["frm"]

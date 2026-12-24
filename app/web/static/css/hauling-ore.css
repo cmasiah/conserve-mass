@@ -590,4 +590,6 @@
 /* A job's route set by hand: the stops, and the box they're typed or pasted into */
 .ore-hud .hv-route-edit { margin-top: .6rem; }
 .ore-hud .hv-route-edit textarea { width: 100%; min-height: 9rem; }
+.ore-hud .hv-route-edit .hv-book { align-items: flex-start; }
+.ore-hud .hv-route-edit .hv-book button { align-self: flex-end; }
 .ore-hud #route h2 .hv-pill { margin-left: .5rem; vertical-align: middle; }

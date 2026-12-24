@@ -117,8 +117,9 @@ def _job_card(db: Session, job: BulkJob) -> tuple[str, dict]:
     if local:
         pills.append("IN-SYSTEM")             # freighter work in one system: no jump run to plan
     by_hand = hauls.job_route(job)
-    if by_hand is not None and not local:
-        sub = f"{hub.name if hub else '?'} → {n} stop{'s' if n != 1 else ''}"
+    if by_hand is not None and not local:     # a route set by hand: out from its hub, or in to it
+        at = hub.name if hub else "?"
+        sub = f"{at} → {n} stop{'s' if n != 1 else ''}" if by_hand[2] else f"{n} pickup{'s' if n != 1 else ''} → {at}"
     else:
         sub = f"in {s['dest']} · freighter" if local else f"{n} pickup{'s' if n != 1 else ''} → {_drops(db, lanes_, s['dest'])}"
     card = {"key": f"job:{job.id}", "kind": "bulk", "title": job.requester, "sub": sub,
@@ -519,7 +520,7 @@ def _job_lanes(db: Session, job: BulkJob, whole: bool = False) -> tuple[MapSyste
     this run. Pickups already ticked as collected are left out, unless `whole` (the run as
     a whole, for the customer's map)."""
     by_hand = hauls.job_route(job)
-    if by_hand is not None:                   # a route set by hand: its stops, flown as pickups to where the goods are
+    if by_hand is not None:                   # a route set by hand: its stops, flown as pickups to its hub
         hub = db.get(MapSystem, by_hand[0])
         stops = {r["s"]: r["m3"] for r in by_hand[1] if r["s"] != by_hand[0] and (whole or not r["done"])}
         return hub, ({by_hand[0]: stops} if stops and hub is not None else {}), set()

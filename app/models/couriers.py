@@ -223,8 +223,8 @@ class BulkJob(Base):
     agreed_reward_isk: Mapped[float | None] = mapped_column(Float)
     # A one-time discount on this job's quote (a fraction), after its customer's own.
     discount: Mapped[float] = mapped_column(Float, default=0.0, server_default="0")
-    # A route you set by hand (JSON [{"s": system id, "m3", "done"}]): the goods go out from where
-    # the contracts are to these systems. See hauls.job_route.
+    # A route you set by hand, in place of what the contracts say (JSON {"hub": system id,
+    # "stops": [{"s": system id, "m3", "done"}]}). See hauls.job_route.
     route: Mapped[str | None] = mapped_column(Text)
     return_collateral_isk: Mapped[float | None] = mapped_column(Float)
     priced_at: Mapped[datetime | None] = mapped_column(UTCDateTime)  # value snapshot time
