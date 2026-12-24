@@ -1,7 +1,8 @@
 // Discord's markdown drawn as Discord shows it, for the message editor's preview and for the
-// pop-up of a message that was sent. DcMd(channels, roles) gives { toHtml, fieldsHtml }; all text
-// is escaped first. In a pop-up, [data-dc-md] (its text) and [data-dc-fields] (JSON) are drawn.
-window.DcMd = (channels = {}, roles = {}) => {
+// pop-up of a message that was sent. DcMd(channels, roles, users) gives { toHtml, fieldsHtml }; all
+// text is escaped first. In a pop-up, [data-dc-md] (its text) and [data-dc-fields] (JSON) are
+// drawn, with the names in [data-dc-users] ({id: name}) for the people mentioned.
+window.DcMd = (channels = {}, roles = {}, users = {}) => {
   const EMOJI = { moneybag: '💰', truck: '🚚', package: '📦', rocket: '🚀', warning: '⚠️', white_check_mark: '✅', x: '❌',
     bell: '🔔', no_bell: '🔕', sos: '🆘', pushpin: '📌', memo: '📝', clock: '🕒', star: '⭐', fire: '🔥', link: '🔗',
     point_right: '👉', information_source: 'ℹ️', moneybag_: '💰', satellite: '🛰️', ship: '🚢', gem: '💎', handshake: '🤝',
@@ -30,7 +31,7 @@ window.DcMd = (channels = {}, roles = {}) => {
       .replace(/\|\|(.+?)\|\|/g, '<span class="dc-spoiler">$1</span>')
       .replace(/&lt;#(\d+)&gt;/g, (_m, id) => `<span class="dc-mention">#${esc(channels[id] || 'unknown-channel')}</span>`)
       .replace(/&lt;@&amp;(\d+)&gt;/g, (_m, id) => `<span class="dc-mention">@${esc(roles[id] || 'unknown-role')}</span>`)
-      .replace(/&lt;@!?(\d+)&gt;/g, '<span class="dc-mention">@user</span>')
+      .replace(/&lt;@!?(\d+)&gt;/g, (_m, id) => `<span class="dc-mention">@${esc(users[id] || 'user')}</span>`)
       .replace(/&lt;t:(\d+)(?::([tTdDfFR]))?&gt;/g, (_m, t, f) => `<span class="dc-time">${esc(stamp(+t, f || 'f'))}</span>`)
       .replace(/:([a-z0-9_]+):/g, (m, n) => EMOJI[n] || m);
     return s.replace(/\u0000(\d+)\u0000/g, (_m, i) => `<code>${code[+i]}</code>`);
@@ -67,7 +68,8 @@ window.DcMd = (channels = {}, roles = {}) => {
   return { toHtml, fieldsHtml };
 };
 document.addEventListener('pop:open', (e) => {
-  const { toHtml, fieldsHtml } = window.DcMd();
+  const known = e.target.querySelector('[data-dc-users]');
+  const { toHtml, fieldsHtml } = window.DcMd({}, {}, known ? JSON.parse(known.dataset.dcUsers) : {});
   e.target.querySelectorAll('[data-dc-md]').forEach((el) => { el.innerHTML = toHtml(el.textContent); });
   e.target.querySelectorAll('[data-dc-fields]').forEach((el) => { el.innerHTML = fieldsHtml(JSON.parse(el.dataset.dcFields)); });
 });

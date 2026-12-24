@@ -132,10 +132,20 @@ class ConserveMassBot(discord.Client):
 
     async def on_ready(self) -> None:
         log.info("Discord bot connected as %s", self.user)
+        try:
+            await self._get_owner()                # so a preview can show your name where you're mentioned
+        except discord.HTTPException as e:
+            log.info("Couldn't look up the owner's Discord account: %s", e)
         await bot_posts(self)
 
     def is_ready_for_dm(self) -> bool:
         return self.configured and self.is_ready()
+
+    @property
+    def owner_name(self) -> str:
+        """The owner's Discord name, once the bot has looked the account up ("" before)."""
+        u = self._owner
+        return (getattr(u, "display_name", None) or getattr(u, "name", None) or "") if u is not None else ""
 
     async def _get_owner(self) -> discord.User:
         if self._owner is None:

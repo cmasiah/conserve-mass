@@ -472,7 +472,7 @@ def dm_window(request: Request, dm_id: int, db: Session = Depends(get_db)):
     parts = d.ref.removeprefix("pickup:").split(":")
     job = {"bulk": "/contracts/bulk/", "courier": "/contracts/"}.get(parts[0]) if len(parts) > 1 and parts[1].isdigit() else None
     return render(request, "partials/dc_dm_pop.html", d=d, card=card, job=job + parts[1] if job else None,
-                  fields=[[f.name, f.value, f.inline] for f in card.fields],
+                  fields=[[f.name, f.value, f.inline] for f in card.fields], users=customer_alerts.owner_names(db),
                   who=(u.character_name or u.discord_name) if u else str(d.discord_user_id))
 
 
