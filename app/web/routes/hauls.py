@@ -158,6 +158,7 @@ def job_page(request: Request, job_id: int, db: Session = Depends(get_db)):
                   trips=db.scalars(select(BulkCost).where(BulkCost.job_id == job.id).order_by(BulkCost.at.desc())).all(),
                   sync_feeds=sync_info.feeds(db, "contracts"), drop_ids=hauls.drop_systems(job), legs=_legs, acct=_acct(_legs), s=hauls.summary(db, job),
                   assets_at=hauls.assets_as_of(db, job.corporation_id),
+                  route=hauls.route_view(db, job),
                   pickups=hauls.pickups(db, job), ledger=ledger, others=others, partner=hauls.partner(db, job),
                   rp=_reprocess_view(db, job),
                   hubs=_dest_choices(db, job), now=utcnow(), STAGES=hauls.STAGES,
@@ -232,6 +233,45 @@ def job_pickup(request: Request, job_id: int, csrf: str = Form(""), location_id:
     hauls.set_cleared(db, job, location_id, bool(on))
     db.commit()
     return _back(f"/contracts/bulk/{job.id}#pickups")
+
+
+@router.post("/hauls/{job_id}/route")
+def job_route(request: Request, job_id: int, csrf: str = Form(""), stops: str = Form(""), clear: int = Form(0),
+              db: Session = Depends(get_db)):
+    """Set the job's route by hand: "System m³" a line, the stops its goods go out to. Nothing
+    given (or Remove): an ordinary job again."""
+    from app.services.hauling_v2 import board
+    from app.services.jump import find_system
+    require_csrf(request, csrf)
+    job = _job(db, job_id)
+    rows, bad = ([], []) if clear else board.read_pickups(stops)
+    found = []
+    for name, m3 in rows:
+        ms = find_system(db, name)
+        if ms is None:
+            bad.append(name)
+        else:
+            found.append((ms.system_id, m3))
+    if bad:
+        flash(request, "Not read: " + ", ".join(bad[:6]) + (f" and {len(bad) - 6} more" if len(bad) > 6 else ""), "error")
+    elif found and hauls.route_hub(job) is None:
+        flash(request, "A route needs the job's contracts in one system.", "error")
+    else:
+        hauls.set_route(job, found)
+        db.commit()
+        flash(request, f"Route saved: {len(hauls.route_stops(job))} stops." if found else "Route removed.")
+    return _back(f"/contracts/bulk/{job.id}#route")
+
+
+@router.post("/hauls/{job_id}/route/done")
+def job_route_done(request: Request, job_id: int, csrf: str = Form(""), system_id: int = Form(...), on: int = Form(1),
+                   db: Session = Depends(get_db)):
+    """Tick a stop of a route set by hand as delivered, or undo it."""
+    require_csrf(request, csrf)
+    job = _job(db, job_id)
+    hauls.tick_route(job, system_id, bool(on))
+    db.commit()
+    return _back(f"/contracts/bulk/{job.id}#route")
 
 
 def _reprocess_view(db: Session, job) -> dict | None:

@@ -508,6 +508,11 @@
 .ore-hud .hv-prow { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.25fr) auto; gap: .3rem; align-items: center; }
 .ore-hud .hv-prow .hv-pill-btn { opacity: .7; cursor: pointer; }
 .ore-hud .hv-addrow { align-self: flex-start; }
+.ore-hud .hv-rowbtns { display: flex; gap: .4rem; }
+/* Paste list: a whole list of pickups at once, filled into the rows */
+.ore-hud .hv-paste { display: flex; flex-direction: column; gap: .35rem; align-items: flex-start; }
+.ore-hud .hv-paste[hidden] { display: none; }
+.ore-hud .hv-paste textarea { width: 100%; }
 /* Hints inside a box: small and quiet, so they never read as something typed. */
 .ore-hud .hv-simform input::placeholder { font: 400 .72rem/1.2 system-ui, sans-serif; letter-spacing: 0; color: var(--steel); opacity: .75; }
 .ore-hud .hv-simform .ore-f[hidden] { display: none; }
@@ -582,3 +587,7 @@
 .ore-hud tr[data-iso-row].is-off { opacity: .28; }
 .ore-hud tr[data-iso-row].is-iso td { background: rgba(56, 189, 248, .1); }
 .ore-hud tr[data-iso-row][hidden] { display: none; }
+/* A job's route set by hand: the stops, and the box they're typed or pasted into */
+.ore-hud .hv-route-edit { margin-top: .6rem; }
+.ore-hud .hv-route-edit textarea { width: 100%; min-height: 9rem; }
+.ore-hud #route h2 .hv-pill { margin-left: .5rem; vertical-align: middle; }

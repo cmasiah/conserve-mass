@@ -116,8 +116,12 @@ def _job_card(db: Session, job: BulkJob) -> tuple[str, dict]:
     local = is_local(job, hub) and s["m3_left"] > 0 and lane != "delivered"
     if local:
         pills.append("IN-SYSTEM")             # freighter work in one system: no jump run to plan
-    card = {"key": f"job:{job.id}", "kind": "bulk", "title": job.requester,
-            "sub": f"in {s['dest']} · freighter" if local else f"{n} pickup{'s' if n != 1 else ''} → {_drops(db, lanes_, s['dest'])}",
+    by_hand = hauls.job_route(job)
+    if by_hand is not None and not local:
+        sub = f"{hub.name if hub else '?'} → {n} stop{'s' if n != 1 else ''}"
+    else:
+        sub = f"in {s['dest']} · freighter" if local else f"{n} pickup{'s' if n != 1 else ''} → {_drops(db, lanes_, s['dest'])}"
+    card = {"key": f"job:{job.id}", "kind": "bulk", "title": job.requester, "sub": sub,
             "m3": s["m3"] if lane in ("back", "delivered") else s["m3_left"],
             "isk": job.upfront_isk or (job.agreed_reward_isk or 0.0), "pills": pills,
             "selectable": lane != "delivered" and s["m3_left"] > 0 and not local and bool(stops), "id": job.id,
@@ -466,6 +470,12 @@ def map_stops(db: Session, job_ids=(), courier_ids=(), sims=()) -> list[dict]:
         job = db.get(BulkJob, jid)
         if job is None:
             continue
+        by_hand = hauls.job_route(job)
+        if by_hand is not None:               # a route set by hand: its stops, done or not
+            waits = not any(c.status in hauls.FINISHED_EX for c in job.live)
+            for r in by_hand[1]:
+                add(r["s"], by_hand[0], r["m3"], 0.0 if r["done"] else r["m3"], r["m3"] if waits else 0.0)
+            continue
         hub = db.get(MapSystem, job.dest_system_id) if job.dest_system_id else bulk_svc.nearest_hub(db, job)
         left = _contract_left(db, job)
         for c in job.live:
@@ -508,6 +518,11 @@ def _job_lanes(db: Session, job: BulkJob, whole: bool = False) -> tuple[MapSyste
     station, else the job's. A pickup in its drop-off's own system is freighter work, not
     this run. Pickups already ticked as collected are left out, unless `whole` (the run as
     a whole, for the customer's map)."""
+    by_hand = hauls.job_route(job)
+    if by_hand is not None:                   # a route set by hand: its stops, flown as pickups to where the goods are
+        hub = db.get(MapSystem, by_hand[0])
+        stops = {r["s"]: r["m3"] for r in by_hand[1] if r["s"] != by_hand[0] and (whole or not r["done"])}
+        return hub, ({by_hand[0]: stops} if stops and hub is not None else {}), set()
     hub = db.get(MapSystem, job.dest_system_id) if job.dest_system_id else bulk_svc.nearest_hub(db, job)
     done = set() if whole else hauls.cleared(job)
     left = {} if whole else _left(db, job)
@@ -552,6 +567,9 @@ def is_local(job: BulkJob, hub: MapSystem | None) -> bool:
     """Every pickup of the job is in its destination's system: freighter work, no jumps.
     Judged by where the goods were, collected or not: a jump job whose pickups are all
     ticked off is still a jump job (its holds are jump freighter holds)."""
+    by_hand = hauls.job_route(job)
+    if by_hand is not None:                   # a route set by hand: local only if every stop is in that one system
+        return all(r["s"] == by_hand[0] for r in by_hand[1])
     if hub is None:
         return False
     systems = {c.start_location.system_id for c in job.live if c.start_location and c.start_location.system_id}
@@ -657,6 +675,8 @@ def _stop_items(db: Session, job: BulkJob, systems: set[int], drop: int | None =
     """A job's goods still to collect, per pickup system: [(type id, unit m³, units)]. A pickup
     with any item of unknown volume is left out (planned by volume alone)."""
     from app.services.bulk_plan import VOLUMES_KEY
+    if hauls.job_route(job) is not None:
+        return {}                             # a route set by hand: which items go to which stop isn't known
     vols = {int(k): v for k, v in (jump._get_json(db, VOLUMES_KEY, {}) or {}).items()}
     done = hauls.cleared(job)
     left = _left(db, job)
@@ -878,6 +898,8 @@ def book(db: Session, run: dict, fuel_isk: float, *, collected: bool = True) -> 
             if collected:
                 for loc in places:
                     hauls.set_cleared(db, job, loc, True)
+                if hauls.job_route(job) is not None:
+                    hauls.tick_route(job, None, True)          # the run covered every stop still open
         rows += 1
     db.flush()
     return rows
@@ -1109,11 +1131,22 @@ def read_items(db: Session, text: str) -> dict:
             "text": text if link and len((orig or "").strip().split()) == 1 else ""}
 
 
+def _pickup_parts(raw: str) -> list[str]:
+    """A pasted pickup line as words: tabs or spaces between them (a spreadsheet's columns), a
+    trailing m3 / m³ and a colon after the system dropped."""
+    parts = raw.replace("\t", " ").split()
+    if len(parts) > 1 and parts[-1].lower() in ("m3", "m³"):
+        parts = parts[:-1]
+    if len(parts) > 1 and parts[-2].endswith(":"):
+        parts[-2] = parts[-2][:-1]
+    return [p for p in parts if p]
+
+
 def read_pickups(text: str) -> tuple[list[tuple[str, float]], list[str]]:
     """'B-DBYQ 120k' per line (or separated by ';') -> [(system, m3)], and what didn't read."""
     out, bad = [], []
     for raw in (text or "").replace(";", "\n").splitlines():
-        parts = raw.split()
+        parts = _pickup_parts(raw)
         if not parts:
             continue
         m3 = pricing.parse_amount(parts[-1]) if len(parts) > 1 else None
@@ -1128,7 +1161,7 @@ def pickup_rows(text: str) -> list[tuple[str, str]]:
     """The pickups as the form shows them: [(system, "320k" or a Janice link)], one per line."""
     rows = []
     for raw in (text or "").replace(";", "\n").splitlines():
-        parts = raw.split()
+        parts = _pickup_parts(raw)
         if not parts:
             continue
         if len(parts) == 1:

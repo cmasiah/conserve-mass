@@ -370,7 +370,7 @@ def test_bulk_pickups_are_rows_of_m3_or_a_janice_link_and_courier_takes_a_link_t
                                              "pv": ["120k", link, ""]}).text
     assert f"{sim['quote'].price:,.0f}" in page and "300,000 m³" in page and "<b>Janice</b>" in page
     assert page.count('name="ps"') == 3 and f'value="{link}"' in page and "data-addrow" in page    # two rows kept, one blank
-    assert ">Items</a>" not in page and "<textarea" not in page
+    assert ">Items</a>" not in page and "<textarea name=" not in page          # rows are what's sent; the paste box only fills them
     # a refused link leaves that row unread, the rest still prices
     board._JANICE_SEEN.clear()
     assert board.resolve_pickups(db, f"A 1k\nB {link}", may_janice=lambda: False)[1][0].startswith("B · too many Janice links")

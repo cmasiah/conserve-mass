@@ -502,7 +502,8 @@ def _progress(db: Session, j, st: dict) -> tuple[dict, list]:
     from app.services import hauls
     if st["cancelled"] or st["at"] != 2:
         return st, []
-    pct = hauls._returned_share(hauls.ledger(db, j), "at_dest")       # at the drop-off, not just picked up
+    # at the drop-off, not just picked up; with a route set by hand, contracted back at its stops
+    pct = hauls._returned_share(hauls.ledger(db, j), "returned" if hauls.job_route(j) is not None else "at_dest")
     try:
         loads = len(board.hull_loads(db, j).get("holds") or []) or 1
     except Exception:  # noqa: BLE001 - no volumes known: no load count
@@ -529,11 +530,20 @@ def _bulk_order(db: Session, j, ref: str) -> dict:
     accepted = min((c.date_completed for c in j.contracts if c.status in FINISHED and c.date_completed), default=None)
     back = min((r.date_issued for r in j.returns if (r.status or "") not in RETURN_FAILED and r.date_issued), default=None)
     times = [j.first_issued_at, accepted, None, j.delivered_at, back]
-    return {"ref": ref, "kind": "bulk", "title": " + ".join(picks.values()) + (f" → {dest.name}" if dest else ""), **st,
+    title = " + ".join(picks.values()) + (f" → {dest.name}" if dest else "")
+    legs = [(sid, j.dest_system_id) for sid in picks if j.dest_system_id]
+    from app.services import hauls
+    by_hand = hauls.job_route(j)
+    if by_hand is not None:                      # a route set by hand: out from where it is to each stop
+        hub = db.get(MapSystem, by_hand[0])
+        n = len(by_hand[1])
+        title = f"{hub.name if hub else '?'} → {n} stop{'s' if n != 1 else ''}"
+        legs = [(by_hand[0], r["s"]) for r in by_hand[1] if r["s"] != by_hand[0]]
+    return {"ref": ref, "kind": "bulk", "title": title, **st,
             "times": [x.isoformat() if x else None for x in times],
             "facts": [("Job", j.code or ""), ("Volume", f"{j.m3 or 0:,.0f} m³"), ("Contracts", str(len(j.live)))] + progress,
-            "legs": [(sid, j.dest_system_id) for sid in picks if j.dest_system_id], "price": job_price(db, j),
-            "jobs": [j.id]}
+            "legs": legs, "price": job_price(db, j),
+            "jobs": [] if by_hand is not None else [j.id]}       # by hand: drawn as its lines, not as a plan flown the other way
 
 
 def order_map(db: Session, o: dict) -> dict | None:

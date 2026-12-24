@@ -251,8 +251,16 @@ def bulk_delivered(db: Session, job) -> int:
     last = max((r.date_issued for r in back if getattr(r, "date_issued", None)), default=None) or \
         max((c.date_completed or c.date_accepted for c in job.contracts if (c.date_completed or c.date_accepted)), default=None)
     acceptor = next((c.acceptor_id for c in job.contracts if getattr(c, "acceptor_id", None)), None)
+    route = f"{len(places)} pickup{'s' if len(places) != 1 else ''}" + (f" → {dest}" if dest else "")
+    from app.services import hauls
+    by_hand = hauls.job_route(job) if hasattr(job, "live") else None
+    if by_hand is not None:                          # a route set by hand: out to its stops, a return at each
+        hub = db.get(MapSystem, by_hand[0])
+        n = len(by_hand[1])
+        route = f"{hub.name if hub else '?'} → {n} stop{'s' if n != 1 else ''}"
+        dest = f"{n} systems" if n != 1 else dest
     values = {"customer": getattr(job, "requester", "") or "", "job": job.code or f"#{job.id}",
-              "route": f"{len(places)} pickup{'s' if len(places) != 1 else ''}" + (f" → {dest}" if dest else ""),
+              "route": route,
               "where": dest, "returns": str(len(back)) if back else "",
               "volume": fmt_m3(m3) if m3 else "", "contracts": str(len(job.contracts)) if job.contracts else "",
               "time": _span(first, last), "completed_by": _completed_by(db, acceptor),

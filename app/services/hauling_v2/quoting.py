@@ -151,15 +151,22 @@ def reprice_job(db: Session, job, *, hulls: int | str = "auto", s: pricing.Setti
     out["charged"] = float(job.upfront_isk if job.price_mode == "upfront" else (job.agreed_reward_isk or 0.0))
     out["upfront"] = job.price_mode == "upfront"
     out["booked_fuel"] = float(sum(c.fuel_isk or 0.0 for c in job.costs))
+    from app.services import hauls
     hub = db.get(MapSystem, job.dest_system_id) if job.dest_system_id else bulk_svc.nearest_hub(db, job)
+    by_hand = hauls.job_route(job)
+    if by_hand is not None:                             # goods going out from one place to the stops you set:
+        hub = db.get(MapSystem, by_hand[0])             # priced as those stops coming in to it
     if hub is None:
         out["error"] = "No destination is set for this job."
         return out
     out["hub"] = hub.name
+    out["by_hand"] = by_hand is not None
     # Each contract goes from its pickup system to its own drop-off (set per station), else
     # the job's: one lane per (pickup, drop-off). A lane inside one system is freighter work.
     lanes: dict[tuple[int, int], float] = {}
-    for c in job.live:
+    for r in by_hand[1] if by_hand is not None else ():
+        lanes[(r["s"], hub.system_id)] = lanes.get((r["s"], hub.system_id), 0.0) + r["m3"]
+    for c in () if by_hand is not None else job.live:
         pick = c.start_location.system_id if c.start_location else None
         drop = c.drop_system_id or hub.system_id
         if not pick:
@@ -263,7 +270,7 @@ def reprice_job(db: Session, job, *, hulls: int | str = "auto", s: pricing.Setti
     # What each contract would cost on its own: its lane, its share of that drop-off's fuel.
     per: dict[int, dict] = {}
     hub_m3 = {b: sum(m3 for (_a, bb), m3 in remote.items() if bb == b) for b in by_hub}
-    for c in job.live:
+    for c in () if by_hand is not None else job.live:
         pick = c.start_location.system_id if c.start_location else None
         drop = c.drop_system_id or hub.system_id
         m3 = c.volume_m3 or 0.0
@@ -277,6 +284,10 @@ def reprice_job(db: Session, job, *, hulls: int | str = "auto", s: pricing.Setti
             per[c.contract_id] = {"lane": lane, "price": quote_of({(pick, drop): m3}, share).price}
     out["per_contract"] = per
     out["legs"] = lane_costs(quote, [plan] if pair is not None or len(alone) == 1 else list(alone.values()))
+    if by_hand is not None:                                          # shown the way the goods really go
+        for leg in out["legs"]:
+            if leg["frm"]:
+                leg["frm"], leg["to"] = leg["to"], leg["frm"]
     out.update(quote=quote, plan=plan, stand_in_fleet=stand_in, should=quote.price,
                difference=out["charged"] - quote.price,
                difference_share=(out["charged"] / quote.price - 1) if quote.price else None)
