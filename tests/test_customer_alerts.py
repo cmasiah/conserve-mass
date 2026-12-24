@@ -278,3 +278,102 @@ def test_a_cherry_member_who_signs_in_is_a_customer_at_once(center):
     assert len([m for m in g.members]) == 1
     names = {r["name"] for r in hub.overview(db)["inbox"]["site"]}
     assert "Outsider" in names and "Cherry Pilot" not in names
+
+
+# ------------------------------------------------------------------ the totals and who took it
+
+def _stats(db):
+    """The stats block of the newest queued message, as {line name: value}."""
+    import json
+    dm = db.scalars(select(HaulCustomerDM).order_by(HaulCustomerDM.id.desc())).first()
+    block = {f[0]: f[1] for f in json.loads(dm.fields)}["Your stats to date"]
+    return {k.strip(): v.strip() for k, v in (ln.split(":", 1) for ln in block.strip("`\n").split("\n"))}
+
+
+def _contracted_back(db, job):
+    from app.models import BulkReturn
+    for c in job.live:
+        c.status = "finished"
+    db.add(BulkReturn(contract_id=900 + job.id, job_id=job.id, how="code", status="outstanding", items_loaded=True))
+    db.flush()
+    db.refresh(job)
+
+
+def test_the_totals_are_the_whole_customers_and_count_the_haul_the_message_is_about(center):
+    """A character who contracts personally and is linked to a customer with other hauls: the
+    message totals that customer, not just what this one character sent, and the bulk job it
+    announces (contracted back, not accepted yet) is in, at no ISK paid so far."""
+    from app.models import Contract, HaulGroupMember
+    from app.services.hauling_v2 import customers
+    db, job = center
+    _login(db, 222, job.issuer_id)
+    _contracted_back(db, job)
+    assert customer_alerts.bulk_delivered(db, job) == 1                   # a customer of one: their own haul alone
+    assert _stats(db) == {"Hauls sent": "1", "Hauls completed": "1", "Total volume": "420,000 m³",
+                          "Total ISK paid": "0 ISK", "Total collateral": "0 ISK"}
+    db.query(HaulCustomerDM).delete()
+    g = customers.group_of(db, "character", job.issuer_id)                  # now linked with the main, who has history
+    db.add(HaulGroupMember(group_id=g.id, kind="character", entity_id=9001))
+    done = db.get(Contract, 1)                                              # the main's courier: 100k m³ for 60M, 2B collateral
+    done.status, done.collateral_isk = "finished", 2e9
+    _contract(db, 71, frm=102, to=104, volume=50_000, reward=30_000_000)    # and one still open
+    db.commit()
+    db.expire_all()
+    assert customer_alerts.bulk_delivered(db, job) == 1
+    assert _stats(db) == {"Hauls sent": "3", "Hauls completed": "2", "Total volume": "520,000 m³",
+                          "Total ISK paid": "60.00M ISK", "Total collateral": "2.00B ISK"}
+    # the main's own courier message says the same
+    db.query(HaulCustomerDM).delete()
+    _login(db, 111, 9001)
+    customer_alerts.courier_delivered(db, done)
+    assert _stats(db)["Hauls completed"] == "2" and _stats(db)["Total volume"] == "520,000 m³"
+
+
+def test_completed_by_names_whoever_accepted_even_a_corporation(center, monkeypatch):
+    from app.models import Character, EntityName
+    db, _ = center
+    monkeypatch.setattr(get_settings(), "discord_owner_user_id", 4242)
+    db.add_all([Character(character_id=8001, name="Boss", corporation_id=98000001),
+                EntityName(entity_id=98000777, name="Alt Corp", category="corporation")])
+    db.flush()
+    assert customer_alerts._completed_by(db, 8001) == "Boss (<@4242>)"
+    assert customer_alerts._completed_by(db, 98000777) == "Alt Corp (<@4242>)"     # accepted for the corp
+    assert customer_alerts._completed_by(db, 123456) == "<@4242>" and customer_alerts._completed_by(db, None) == "<@4242>"
+
+
+def test_a_sent_message_shows_your_name_where_you_are_mentioned(center, client, monkeypatch):  # noqa: F811
+    """The pop-up of a sent DM draws <@you> with your Discord name once the app knows it (the
+    customer sees the mention the same way), and @user for anyone it doesn't know."""
+    from pathlib import Path
+    db, _ = center
+    monkeypatch.setattr(get_settings(), "discord_owner_user_id", 4242)
+    db.add(HaulCustomerDM(ref="bulk:1:555", discord_user_id=555, title="t", body="b", status="sent",
+                          fields='[["Completed by", "<@4242>", true]]'))
+    db.commit()
+    dm = db.scalar(select(HaulCustomerDM))
+    assert "data-dc-users=\"{}\"" in client.get(f"/discord/dm/{dm.id}/window").text     # not known yet: stays @user
+    db.add(HaulDiscordUser(discord_user_id=4242, discord_name="nyxx"))
+    db.commit()
+    pop = client.get(f"/discord/dm/{dm.id}/window").text
+    assert "data-dc-users=\"{&#34;4242&#34;: &#34;nyxx&#34;}\"" in pop
+    js = Path("app/web/static/discord-md.js").read_text()
+    assert "users[id] || 'user'" in js and "dataset.dcUsers" in js
+
+
+def test_a_sender_nobody_linked_gets_what_they_or_their_corp_sent(center):
+    """No customer record: a personal sender's own hauls; a contract sent for a corporation
+    totals what was sent for that corporation, by anyone in it."""
+    import json
+    from app.models import Contract
+    db, _ = center
+    mine = db.get(Contract, 2)                                              # Second, corp 5002: personal, finished
+    mine.status = "finished"
+    for cid, issuer in ((81, 9002), (82, 9012)):                            # two pilots sending for corp 5002
+        c = _contract(db, cid, issuer=issuer, name=f"P{issuer}", corp=5002, frm=102, to=104, volume=10_000, reward=5_000_000,
+                      status="finished")
+        c.raw_json = json.dumps({"for_corporation": True})
+    db.flush()
+    assert customer_alerts.stats_for(db, ("char", 9002), 9002, 5002) == {
+        "sent": 1, "done": 1, "m3": 150_000, "paid": 70_000_000, "collateral": 0.0}
+    assert customer_alerts.stats_for(db, ("corp", 5002), 9012, 5002) == {
+        "sent": 2, "done": 2, "m3": 20_000, "paid": 10_000_000, "collateral": 0.0}

@@ -327,6 +327,32 @@
     if (name) { sys(row).value = name; flashField(sys(row)); amt(row).focus(); } else sys(row).focus();
     return row;
   }
+  // A pasted list of pickups, "System m³" a line (tabs or spaces: two spreadsheet columns work),
+  // filled into the rows: a system already there gets its amount replaced. Returns how many.
+  const AMOUNT = /^(?:[\d.,]+[kmb]?|https?:\/\/\S*janice\S*|\S*janice\S*)$/i;
+  function fillRows(text) {
+    const box = rowsBox(); if (!box) return 0;
+    let n = 0;
+    for (const raw of String(text || '').replace(/;/g, '\n').split(/\r?\n/)) {
+      let parts = raw.trim().split(/\s+/).filter(Boolean);
+      if (parts.length > 1 && /^m[3³]$/i.test(parts[parts.length - 1])) parts = parts.slice(0, -1);
+      if (!parts.length) continue;
+      const amount = parts.length > 1 && AMOUNT.test(parts[parts.length - 1]) ? parts.pop() : '';
+      const name = parts.join(' ').replace(/[:,]$/, '');
+      if (!name) continue;
+      const row = addRow(name);
+      row.querySelector('[name="pv"]').value = amount;
+      n += 1;
+    }
+    return n;
+  }
+  root.addEventListener('paste', e => {                    // a list pasted straight into a pickup box
+    if (!e.target.closest('.hv-prow input')) return;
+    const text = (e.clipboardData || window.clipboardData).getData('text');
+    if (!/[\n\t]/.test(text.trim())) return;               // one value: an ordinary paste
+    e.preventDefault();
+    fillRows(text);
+  });
   let fillTurn = 'frm';
   const flashField = f => { f.classList.add('is-set'); setTimeout(() => f.classList.remove('is-set'), 900); };
   function setField(name, value) {
@@ -594,6 +620,21 @@
     if ((b = pick('[data-unavoid]'))) { state.avoid = state.avoid.filter(a => a !== b.dataset.unavoid); return reload(); }
     if ((b = pick('[data-copy]'))) return copy(b.dataset.copy, b);
     if (pick('[data-addrow]')) return void addRow('');
+    if ((b = pick('[data-pasterows]'))) {
+      const box = rowsBox().querySelector('[data-pastebox]');
+      box.hidden = !box.hidden;
+      b.setAttribute('aria-expanded', String(!box.hidden));
+      if (!box.hidden) box.querySelector('textarea').focus();
+      return;
+    }
+    if ((b = pick('[data-fillrows]'))) {
+      const box = b.closest('[data-pastebox]'), area = box.querySelector('textarea');
+      if (fillRows(area.value)) {
+        area.value = ''; box.hidden = true;
+        rowsBox().querySelector('[data-pasterows]').setAttribute('aria-expanded', 'false');
+      }
+      return;
+    }
     if ((b = pick('[data-delrow]'))) {
       const row = b.closest('.hv-prow'), all = rowsBox().querySelectorAll('.hv-prow');
       if (all.length > 1) row.remove(); else row.querySelectorAll('input').forEach(i => { i.value = ''; });

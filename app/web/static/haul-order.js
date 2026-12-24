@@ -37,7 +37,8 @@
     [...box.children].forEach((li, i) => {
       const done = i < d.at || (d.done && i === last);
       li.className = d.cancelled ? '' : done ? 'is-done' : i === d.at ? 'is-now' : '';
-      li.querySelector('b').textContent = d.cancelled && i === 0 ? 'Cancelled' : d.stages[i];
+      // the step it stands on reads as its status does: "Contracted back" until they accept, not "Completed"
+      li.querySelector('b').textContent = d.cancelled && i === 0 ? 'Cancelled' : (i === d.at && d.label) || d.stages[i];
       li.querySelector('span').textContent = when(d.times && d.times[i]);
       if (moved && i === d.at) { li.classList.add('just'); setTimeout(() => li.classList.remove('just'), 1600); }
     });
@@ -51,7 +52,7 @@
     const pill = document.querySelector(`tr[data-order="${d.ref}"] [data-stage]`);
     if (pill) {
       pill.textContent = d.label.toUpperCase();
-      pill.className = 'hv-pill ' + (d.done ? 'hv-pill-ok' : d.cancelled ? 'hv-pill-cap' : 'hs-pill-live');
+      pill.className = 'hv-pill ' + (d.done ? 'hv-pill-ok' : d.cancelled ? 'hv-pill-cap' : d.accept ? 'hs-pill-live hs-pill-accept' : 'hs-pill-live');
     }
   }
   function paint(d, first) {

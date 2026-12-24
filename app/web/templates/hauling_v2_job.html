@@ -131,6 +131,32 @@
     </table>
   </section>
 
+  {#- A route set by hand, on any job: a hub and its stops, in place of what the contracts say.
+      The hub where all the contracts are: the goods go out from it to the stops. -#}
+  <section class="ore-panel" id="route">
+    <h2>Route{% if route.stops %}<span class="ore-tag">{% if route.out %}{{ route.hub }} → {{ route.stops | length }} stops{% else %}{{ route.stops | length }} stops → {{ route.hub }}{% endif %} · {{ route.m3 | m3 }}</span>{% if route.gap | abs > 1 %}<i class="hv-pill hv-pill-cap">{{ '{:,.0f}'.format(route.gap | abs) }} m³ {{ 'unassigned' if route.gap > 0 else 'over' }}</i>{% endif %}{% endif %}</h2>
+    {% if route.stops %}
+    <table class="ore-t sortable" id="job-route" data-sort-key="job-route">
+      <thead><tr><th data-sort="text">Stop</th><th class="num" data-sort="num">m³</th><th data-sort="text">Status</th><th></th></tr></thead>
+      <tbody>{% for r in route.stops %}
+        <tr class="pk {{ 'done' if r.done }}"><td data-v="{{ r.name }}"><b>{{ r.name }}</b></td><td class="num" data-v="{{ r.m3 }}">{{ '{:,.0f}'.format(r.m3) }}</td>
+          <td data-v="{{ 'done' if r.done else 'open' }}">{% if r.done %}<i class="hv-pill hv-pill-ok">Done</i>{% else %}<i class="hv-pill">Open</i>{% endif %}</td>
+          <td><form method="post" action="/hauls/{{ job.id }}/route/done"><input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="system_id" value="{{ r.id }}"><input type="hidden" name="on" value="{{ 0 if r.done else 1 }}">
+            <button type="submit" class="{{ 'hv-pill hv-pill-btn' if r.done else 'ore-chip' }}">{{ '↩ Undo' if r.done else 'Done?' }}</button></form></td></tr>{% endfor %}</tbody>
+    </table>
+    {% endif %}
+    <details class="ore-drawer hv-route-edit">
+      <summary>{{ 'Edit route' if route.stops else 'Set route' }}</summary>
+      <form method="post" action="/hauls/{{ job.id }}/route" class="hv-book">
+        <input type="hidden" name="csrf" value="{{ csrf }}">
+        <label class="ore-f"><span>Hub</span><input name="hub" value="{{ route.hub }}" placeholder="System" autocomplete="off"></label>
+        <label class="ore-f ore-f-wide"><span>Stops · system and m³</span><textarea name="stops" rows="8" placeholder="4-EP12 340k&#10;A8-XBW 340,000" autocomplete="off" spellcheck="false">{{ route.text }}</textarea></label>
+        <button type="submit" class="ore-preset small">Save</button>
+        {% if route.stops %}<button type="submit" name="clear" value="1" class="hv-pill hv-pill-btn">Remove</button>{% endif %}
+      </form>
+    </details>
+  </section>
+
   {% if legs %}
   <section class="ore-panel" id="deliveries" data-live="deliveries">
     <h2>Deliveries<span class="ore-tag">{{ legs | length }}</span>{% if assets_at %}<span class="ore-tag">assets from {{ assets_at | delta(now) }}</span>{% endif %}</h2>

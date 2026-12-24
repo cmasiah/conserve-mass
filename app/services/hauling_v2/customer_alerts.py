@@ -108,28 +108,70 @@ def _span(start, end) -> str:
 
 
 def _completed_by(db: Session, acceptor_id: int | None) -> str:
-    """The pilot who flew it, and the owner's Discord name beside it (shown as @name in Discord)."""
-    from app.models import Customer
+    """Who took it, and the owner's Discord beside it (a mention: Discord shows it as @name).
+    A contract accepted for a corporation names that corporation, not a pilot, so any name ESI
+    gave for the acceptor counts."""
+    from app.models import Customer, EntityName
     s = get_settings()
     pilot = ""
-    if acceptor_id:
-        ch = db.get(Character, acceptor_id)
-        cust = None if ch else db.get(Customer, acceptor_id)
-        pilot = (ch.name if ch else (cust.name if cust else "")) or ""
+    for table in (Character, Customer, EntityName) if acceptor_id else ():
+        row = db.get(table, acceptor_id)
+        if row is not None and row.name:
+            pilot = row.name
+            break
     owner = f"<@{s.discord_owner_user_id}>" if s.discord_owner_user_id else ""
     return f"{pilot} ({owner})" if pilot and owner else (pilot or owner)
 
 
-def stats_for(db: Session, payer: tuple[str, int]) -> dict:
-    """The customer's totals to date, as the Ledger counts them: hauls sent and completed,
-    volume, ISK paid and collateral (completed hauls)."""
-    from app.services.hauling_v2 import records
-    db.flush()
-    r = records._tally(db).get(payer)
-    if not r:
+def owner_names(db: Session) -> dict[str, str]:
+    """{the owner's Discord id: their Discord name}, to draw their mention in a preview as
+    Discord does. Empty until the bot has looked the account up or met it."""
+    uid = get_settings().discord_owner_user_id
+    if not uid:
         return {}
-    return {"sent": r["jobs"] + r["open"] + r.get("failed", 0), "done": r["jobs"], "m3": r["m3"],
-            "paid": r["earned"], "collateral": r["collateral"]}
+    from app.discord_bot import bot
+    row = db.get(HaulDiscordUser, uid)
+    name = bot.owner_name or (row.discord_name if row is not None else "") or ""
+    return {str(uid): name} if name else {}
+
+
+def stats_for(db: Session, payer: tuple[str, int], sender_id: int | None = None, corp_id: int | None = None) -> dict:
+    """The customer's totals to date, as their own page on the hauling site counts them: every
+    haul of the whole customer (the sender with the alts and alt corps linked to them), each
+    once. A haul counts once it's hauled: a courier completed, a bulk job's goods at the
+    drop-off, so the one this message is about is in. Nobody linked: what this payer sent."""
+    from app.services.hauling_v2 import customers, records
+    from app.services.hauling_v2.portal import order_stage
+    db.flush()
+    kind, ident = payer
+    group = customers.group_of(db, "character", sender_id, corp_id) if sender_id else None
+    if group is None and kind == "corp":
+        group = customers.group_of(db, "corporation", ident)
+    if group is not None:
+        chars = [m.entity_id for m in group.members if m.kind == "character"]
+        rows = records._jobs(db, chars) if chars else []
+        for m in group.members:
+            if m.kind == "corporation":
+                rows += records._jobs(db, [], corp_id=m.entity_id)
+        rows += records.counted(db, {group.id})            # hauls done by hand for them
+    elif kind == "corp":
+        rows = records._jobs(db, [], payer, corp_id=ident)
+    else:
+        rows = records._jobs(db, [ident], payer)
+    seen, done, waiting = set(), [], 0
+    for r in rows:
+        if r["href"] in seen:
+            continue
+        seen.add(r["href"])
+        st = order_stage(db, r["kind"], r["status"], r.get("obj"))
+        if st["hauled"]:
+            done.append(r)
+        elif r["status"] == "failed" or not st["cancelled"]:
+            waiting += 1                                   # under way, or one we failed: sent all the same
+    if not seen:
+        return {}
+    return {"sent": len(done) + waiting, "done": len(done), "m3": sum(r["m3"] or 0.0 for r in done),
+            "paid": sum(r["paid"] or 0.0 for r in done), "collateral": sum(r["collateral"] or 0.0 for r in done)}
 
 
 def courier_delivered(db: Session, c) -> int:
@@ -145,7 +187,7 @@ def courier_delivered(db: Session, c) -> int:
               "completed_by": _completed_by(db, getattr(c, "acceptor_id", None)),
               "quip": bot_texts.quip(db, f"courier:{c.contract_id}")}
     values["pilot"] = values["completed_by"].split(" (")[0]
-    stats = stats_for(db, records.payer_of_contract(c)) if hasattr(c, "for_corporation") else {}
+    stats = stats_for(db, records.payer_of_contract(c), c.issuer_id, c.issuer_corp_id) if hasattr(c, "for_corporation") else {}
     title, head, fields = bot_texts.card(db, "dm_courier", values, stats)
     return queue_delivered(db, f"courier:{c.contract_id}", c.issuer_id, title, head, fields, corp_id=getattr(c, "issuer_corp_id", None))
 
@@ -209,14 +251,25 @@ def bulk_delivered(db: Session, job) -> int:
     last = max((r.date_issued for r in back if getattr(r, "date_issued", None)), default=None) or \
         max((c.date_completed or c.date_accepted for c in job.contracts if (c.date_completed or c.date_accepted)), default=None)
     acceptor = next((c.acceptor_id for c in job.contracts if getattr(c, "acceptor_id", None)), None)
+    route = f"{len(places)} pickup{'s' if len(places) != 1 else ''}" + (f" → {dest}" if dest else "")
+    from app.services import hauls
+    by_hand = hauls.job_route(job) if hasattr(job, "live") else None
+    if by_hand is not None:                          # a route set by hand
+        hub = db.get(MapSystem, by_hand[0])
+        at, n = (hub.name if hub else "?"), len(by_hand[1])
+        if by_hand[2]:                               # out to its stops, a return at each
+            route = f"{at} → {n} stop{'s' if n != 1 else ''}"
+            dest = f"{n} systems" if n != 1 else dest
+        else:
+            route = f"{n} pickup{'s' if n != 1 else ''} → {at}"
     values = {"customer": getattr(job, "requester", "") or "", "job": job.code or f"#{job.id}",
-              "route": f"{len(places)} pickup{'s' if len(places) != 1 else ''}" + (f" → {dest}" if dest else ""),
+              "route": route,
               "where": dest, "returns": str(len(back)) if back else "",
               "volume": fmt_m3(m3) if m3 else "", "contracts": str(len(job.contracts)) if job.contracts else "",
               "time": _span(first, last), "completed_by": _completed_by(db, acceptor),
               "quip": bot_texts.quip(db, f"bulk:{job.id}")}
     values["pilot"] = values["completed_by"].split(" (")[0]
-    stats = stats_for(db, records.payer_of_job(job)) if hasattr(job, "live") else {}
+    stats = stats_for(db, records.payer_of_job(job), job.issuer_id, _sender_corp(job)) if hasattr(job, "live") else {}
     title, head, fields = bot_texts.card(db, "dm_bulk", values, stats)
     return queue_delivered(db, f"bulk:{job.id}", job.issuer_id, title, head, fields, corp_id=_sender_corp(job))
 

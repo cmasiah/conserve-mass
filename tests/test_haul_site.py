@@ -230,7 +230,8 @@ def test_a_customer_sees_their_own_contracts_and_those_of_approved_alt_corps(sit
     rec = portal.history(db, who)
     assert [j["what"] for j in rec["jobs"]] == ["A → C-N4OD", "A → C-N4OD"]                              # contracts 1 and 20
     assert rec["stats"] == {"hauls": 1, "open": 1, "m3": 50_000, "paid": 30e6, "collateral": 4e9}
-    assert set(rec["jobs"][0]) == {"at", "kind", "what", "status", "done", "stage", "cancelled", "ref", "m3", "paid", "collateral"}   # no fuel, no profit
+    assert set(rec["jobs"][0]) == {"at", "kind", "what", "status", "done", "stage", "cancelled", "ref", "m3", "paid", "collateral",
+                                    "complete", "accept"}   # no fuel, no profit
     page = c.get("/").text
     assert "Your contracts" in page and ">COMPLETED<" in page and ">PENDING<" in page and ">B →</span>" not in page
     assert ">Collateral moved<" in page and ">Paid<" not in page and ">Collateral</th>" in page and "4.00B" in page
@@ -401,7 +402,7 @@ def test_a_contract_opens_its_tracker_over_the_map_and_no_one_elses_can_be_opene
     assert (d["ref"], d["kind"], d["title"], d["label"], d["at"]) == ("c30", "courier", "A → C-N4OD", "Pending", 0)
     assert d["stages"] == ["Pending", "Accepted", "Completed"] and ["Collateral", "2,000,000,000 ISK"] in d["facts"]
     assert d["map"]["detail"] == "line" and len(d["map"]["jumps"]) == 1 and d["map"]["pilots"] == []
-    assert set(d) == {"ref", "kind", "title", "stages", "at", "label", "done", "cancelled", "times", "facts", "price", "map"}
+    assert set(d) == {"ref", "kind", "title", "stages", "at", "label", "done", "cancelled", "accept", "times", "facts", "price", "map"}
     assert "map" not in c.get("/order/c30.json").json()                                                  # the minute check is light
     # its own link: the same page, opened on the order (its map already in place)
     page = c.get("/order/c30")
@@ -752,10 +753,19 @@ def test_the_list_and_the_opened_order_show_the_same_stage(site, monkeypatch):
     who = db.get(HaulWebCustomer, 9001)
     row = lambda: next(j for j in portal.history(db, who)["jobs"] if j["ref"] == f"b{job.id}")   # noqa: E731
     assert row()["stage"] == c.get(f"/order/b{job.id}.json").json()["label"] == "Contracted back"
+    # and the same colour: blue and pulsing (theirs to accept), in the list as after opening it; never green yet
+    import re
+    pill = lambda: re.search(rf'data-order="b{job.id}".*?<i class="([^"]+)" data-stage>', c.get("/").text, re.S).group(1)   # noqa: E731
+    assert pill() == "hv-pill hs-pill-live hs-pill-accept" and row()["accept"] and not row()["complete"]
+    assert c.get(f"/order/b{job.id}.json").json()["accept"] is True and not c.get(f"/order/b{job.id}.json").json()["done"]
     db.query(BulkReturn).filter(BulkReturn.contract_id == 880).update({"status": "finished"})
     db.commit()
     db.expire_all()
     assert row()["stage"] == c.get(f"/order/b{job.id}.json").json()["label"] == "Completed" and row()["done"]
+    assert pill() == "hv-pill hv-pill-ok" and c.get(f"/order/b{job.id}.json").json()["accept"] is False
+    from pathlib import Path
+    js = Path("app/web/static/haul-order.js").read_text()
+    assert "d.accept ? 'hs-pill-live hs-pill-accept'" in js and ".hs-pill-accept { animation:" in Path("app/web/static/css/haul-site.css").read_text()
 
 
 def test_an_isk_value_typed_as_m3_gets_a_message_not_a_server_error(site, monkeypatch):

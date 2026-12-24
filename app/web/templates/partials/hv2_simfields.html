@@ -13,7 +13,13 @@
   {% for name, amount in (pickup_rows or []) + [('', '')] %}
   <div class="hv-prow {{ 'is-missing' if missing and loop.index0 in missing }}"><input name="ps" value="{{ name }}" list="hv-systems" placeholder="System" autocomplete="off" aria-label="Pickup system"><input name="pv" value="{{ amount }}" placeholder="m³ or link" autocomplete="off" aria-label="Volume or Janice link"><button type="button" class="hv-pill hv-pill-btn" data-delrow aria-label="Remove pickup">✕</button></div>
   {% endfor %}
-  <button type="button" class="ore-chip hv-addrow" data-addrow>+ Pickup</button>
+  <div class="hv-rowbtns"><button type="button" class="ore-chip" data-addrow>+ Pickup</button><button type="button" class="ore-chip" data-pasterows aria-expanded="false">Paste list</button></div>
+  {#- A whole list at once: "System m³" a line (or two spreadsheet columns). Pasting such a list
+      into any pickup box does the same. Filled into the rows above; never sent itself. -#}
+  <div class="hv-paste" data-pastebox hidden>
+    <textarea rows="6" placeholder="4-EP12 340k&#10;A8-XBW 340,000" aria-label="Pickups, one per line" autocomplete="off" spellcheck="false"></textarea>
+    <button type="button" class="ore-preset small" data-fillrows>Fill</button>
+  </div>
 </div>
 {% if dest_other %}
 {#- The customer site: a hub from the list, or Other and any system typed. -#}

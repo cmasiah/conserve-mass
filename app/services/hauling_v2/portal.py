@@ -355,6 +355,7 @@ def history(db: Session, who: HaulWebCustomer, limit: int = 60) -> dict:
         st = order_stage(db, r["kind"], r["status"], r.get("obj"))
         jobs.append({"at": r["at"], "kind": r["kind"], "what": r["what"], "status": r["status"], "done": st["hauled"],
                      "stage": st["label"], "cancelled": st["cancelled"], "ref": _ref(r["href"]),
+                     "complete": st["done"], "accept": st.get("accept", False),     # how its status is coloured
                      "m3": r["m3"], "paid": r["paid"], "collateral": r["collateral"]})
     finished = [j for j in jobs if j["done"]]
     return {"jobs": jobs[:limit], "more": max(0, len(jobs) - limit),
@@ -372,7 +373,7 @@ COURIER_GONE = ("failed", "rejected", "deleted", "expired", "cancelled", "revers
 
 def stage_of(kind: str, status: str, job=None) -> dict:
     """Where an order stands: {"stages", "at" (index of the current one), "label", "done",
-    "cancelled", "hauled"}. Couriers: EVE's outstanding / in progress / finished. Bulk: the
+    "cancelled", "hauled", "accept" (it waits for the customer to accept it in game)}. Couriers: EVE's outstanding / in progress / finished. Bulk: the
     job's own status, and (with `job`) its return contracts: one waiting for the customer reads
     "Contracted back" on the last step, and it's Completed once they accept it (or the job is
     closed). Use order_stage() for a bulk job, which also counts goods already at the drop-off."""
@@ -382,7 +383,7 @@ def stage_of(kind: str, status: str, job=None) -> dict:
     if kind == "courier":
         stages = COURIER_STAGES
         if status in COURIER_GONE:
-            return {"stages": stages, "at": 0, "label": "Cancelled", "done": False, "cancelled": True, "hauled": False}
+            return {"stages": stages, "at": 0, "label": "Cancelled", "done": False, "cancelled": True, "hauled": False, "accept": False}
         at = 2 if status in FINISHED else 1 if status == "in_progress" else 0
     else:
         stages = BULK_STAGES
@@ -391,14 +392,14 @@ def stage_of(kind: str, status: str, job=None) -> dict:
             from app.services.hauls import RETURN_FAILED
             back = [r for r in job.returns if (r.status or "") not in RETURN_FAILED]
         if status == "closed" and job is not None and not back and not any(c.status in FINISHED for c in job.contracts):
-            return {"stages": stages, "at": 0, "label": "Cancelled", "done": False, "cancelled": True, "hauled": False}
+            return {"stages": stages, "at": 0, "label": "Cancelled", "done": False, "cancelled": True, "hauled": False, "accept": False}
         at = {"new": 0, "accepted": 1, "hauling": 2, "delivered": 3, "closed": 4}.get(status, 0)
         if back:
             at = 4
             if status != "closed" and not any((r.status or "") in FINISHED for r in back):
                 label = "Contracted back"                 # waiting for the customer to accept it
     return {"stages": stages, "at": at, "label": label or stages[at], "done": at == len(stages) - 1 and not label,
-            "cancelled": False, "hauled": at >= HAULED_AT[kind == "courier"]}
+            "cancelled": False, "hauled": at >= HAULED_AT[kind == "courier"], "accept": bool(label)}
 
 
 def order_stage(db: Session, kind: str, status: str, job=None) -> dict:
@@ -501,7 +502,9 @@ def _progress(db: Session, j, st: dict) -> tuple[dict, list]:
     from app.services import hauls
     if st["cancelled"] or st["at"] != 2:
         return st, []
-    pct = hauls._returned_share(hauls.ledger(db, j), "at_dest")       # at the drop-off, not just picked up
+    # at the drop-off, not just picked up; going out from a hub by hand: contracted back at its stops
+    by_hand = hauls.job_route(j)
+    pct = hauls._returned_share(hauls.ledger(db, j), "returned" if by_hand is not None and by_hand[2] else "at_dest")
     try:
         loads = len(board.hull_loads(db, j).get("holds") or []) or 1
     except Exception:  # noqa: BLE001 - no volumes known: no load count
@@ -528,11 +531,23 @@ def _bulk_order(db: Session, j, ref: str) -> dict:
     accepted = min((c.date_completed for c in j.contracts if c.status in FINISHED and c.date_completed), default=None)
     back = min((r.date_issued for r in j.returns if (r.status or "") not in RETURN_FAILED and r.date_issued), default=None)
     times = [j.first_issued_at, accepted, None, j.delivered_at, back]
-    return {"ref": ref, "kind": "bulk", "title": " + ".join(picks.values()) + (f" → {dest.name}" if dest else ""), **st,
+    title = " + ".join(picks.values()) + (f" → {dest.name}" if dest else "")
+    legs = [(sid, j.dest_system_id) for sid in picks if j.dest_system_id]
+    from app.services import hauls
+    by_hand = hauls.job_route(j)
+    out = by_hand is not None and by_hand[2]
+    if by_hand is not None:                      # a route set by hand: out from its hub to each stop, or in to it
+        hub = db.get(MapSystem, by_hand[0])
+        at, n = (hub.name if hub else "?"), len(by_hand[1])
+        stops = dict(db.execute(select(MapSystem.system_id, MapSystem.name)
+                                .where(MapSystem.system_id.in_({r["s"] for r in by_hand[1]}))).all())
+        title = f"{at} → {n} stop{'s' if n != 1 else ''}" if out else " + ".join(stops.get(r["s"], "?") for r in by_hand[1]) + f" → {at}"
+        legs = [(by_hand[0], r["s"]) if out else (r["s"], by_hand[0]) for r in by_hand[1] if r["s"] != by_hand[0]]
+    return {"ref": ref, "kind": "bulk", "title": title, **st,
             "times": [x.isoformat() if x else None for x in times],
             "facts": [("Job", j.code or ""), ("Volume", f"{j.m3 or 0:,.0f} m³"), ("Contracts", str(len(j.live)))] + progress,
-            "legs": [(sid, j.dest_system_id) for sid in picks if j.dest_system_id], "price": job_price(db, j),
-            "jobs": [j.id]}
+            "legs": legs, "price": job_price(db, j),
+            "jobs": [] if out else [j.id]}       # going out: drawn as its lines, not as a plan flown the other way
 
 
 def order_map(db: Session, o: dict) -> dict | None:

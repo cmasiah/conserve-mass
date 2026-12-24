@@ -3,7 +3,7 @@
   <header class="ore-pop-h"><h3>{{ who }}</h3>
     <span class="ore-sub">{{ (d.sent_at or d.created_at).strftime('%Y-%m-%d %H:%M') }} EVE · <i class="hv-pill {{ 'hv-pill-ok' if d.status == 'sent' else 'hv-pill-cap' if d.status == 'failed' else '' }}">{{ d.status | upper }}</i></span>
     <button type="button" class="ore-pop-x" data-pop-close aria-label="Close">✕</button></header>
-  <div class="dc-shot dc-card dc-card-ok dc-dm-shot">
+  <div class="dc-shot dc-card dc-card-ok dc-dm-shot" data-dc-users="{{ users | tojson | forceescape }}">
     <div class="dc-card-title">{{ card.title }}</div>
     {% if card.description %}<div class="dc-preview" data-dc-md>{{ card.description }}</div>{% endif %}
     {% if fields %}<div class="dc-fields dc-preview" data-dc-fields="{{ fields | tojson | forceescape }}"></div>{% endif %}

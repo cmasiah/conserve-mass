@@ -281,7 +281,7 @@ def regroup(db: Session, corp_id: int | None, allowed: set[str]) -> int:
         cs = sorted(job.contracts, key=lambda c: c.date_issued)
         if cs:
             keep_code[cs[0].contract_id] = (job.code, job.dest_system_id, job.dest_override,
-                                            job.price_type, job.agreed_reward_isk, job.discount, job.notes)
+                                            job.price_type, job.agreed_reward_isk, job.discount, job.notes, job.route)
         for c in cs:
             c.job_id = None
             loose.append(c)
@@ -295,7 +295,7 @@ def regroup(db: Session, corp_id: int | None, allowed: set[str]) -> int:
         old = keep_code.get(first.contract_id)
         if old:
             (job.code, job.dest_system_id, job.dest_override, job.price_type,
-             job.agreed_reward_isk, job.discount, job.notes) = old
+             job.agreed_reward_isk, job.discount, job.notes, job.route) = old
     from app.services.bulk import read_drops, update_status
     split = 0
     for job, _new in rebuilt:
@@ -330,6 +330,96 @@ def _names(db: Session, ids: set[int]) -> dict[int, str]:
         from app.models.manufacturing import SdeType
         got.update(dict(db.execute(select(SdeType.type_id, SdeType.name).where(SdeType.type_id.in_(missing))).all()))
     return got
+
+
+# ------------------------------------------------------------------ a route set by hand
+#
+# Any job can be given its route by hand: a hub and the stops, with the m³ for each, in place
+# of what its contracts say (they came in wrong, or the customer couldn't work the quote out).
+# It is priced and planned as those stops coming in to the hub.
+#
+# When the hub is where all the job's contracts are, the goods go OUT from it to the stops: a
+# customer with everything at one place, for delivery to many stations, can only contract it
+# where it is. That prices the same, is flown the other way round (the same jumps and loads),
+# and a return made at any stop is in the right place.
+
+def _route(job: BulkJob) -> dict:
+    import json
+    try:
+        got = json.loads(job.route or "{}")
+    except ValueError:
+        return {}
+    return got if isinstance(got, dict) else {}
+
+
+def route_stops(job: BulkJob) -> list[dict]:
+    """[{"s": system id, "m3", "done"}] as you set them; [] for a job read from its contracts."""
+    return [{"s": int(r["s"]), "m3": float(r["m3"]), "done": bool(r.get("done"))} for r in _route(job).get("stops") or []
+            if isinstance(r, dict) and r.get("s") and (r.get("m3") or 0) > 0]
+
+
+def contract_systems(job: BulkJob) -> set[int]:
+    return {c.start_location.system_id for c in job.live if c.start_location and c.start_location.system_id}
+
+
+def route_hub(job: BulkJob) -> int | None:
+    """The hub a new route starts with: where the job's contracts are when that is one system
+    (the goods go out from it), else the job's drop-off."""
+    systems = contract_systems(job)
+    return next(iter(systems)) if len(systems) == 1 else job.dest_system_id
+
+
+def job_route(job: BulkJob) -> tuple[int, list[dict], bool] | None:
+    """(hub system id, stops, the goods go out from the hub) when a route is set, else None."""
+    stops = route_stops(job)
+    hub = _route(job).get("hub") if stops else None
+    return (int(hub), stops, contract_systems(job) == {int(hub)}) if hub else None
+
+
+def set_route(job: BulkJob, hub: int | None, stops: list[tuple[int, float]]) -> None:
+    """Save the route (a system named twice is one stop). Stops already ticked stay ticked.
+    No stops: read from its contracts again."""
+    import json
+    was = {r["s"]: r["done"] for r in route_stops(job)}
+    m3: dict[int, float] = {}
+    for sid, amount in stops:
+        m3[sid] = m3.get(sid, 0.0) + amount
+    job.route = json.dumps({"hub": hub, "stops": [{"s": sid, "m3": v, "done": was.get(sid, False)}
+                                                  for sid, v in m3.items()]}) if m3 and hub else None
+
+
+def tick_route(job: BulkJob, system_id: int | None, on: bool) -> None:
+    """Tick a stop as done or not; system_id None: every stop."""
+    import json
+    got, rows = _route(job), route_stops(job)
+    if not rows:
+        return
+    for r in rows:
+        if system_id is None or r["s"] == system_id:
+            r["done"] = on
+    job.route = json.dumps({"hub": got.get("hub"), "stops": rows})
+    if on and job.status in ("new", "accepted"):
+        job.status = "hauling"
+
+
+def route_view(db: Session, job: BulkJob) -> dict:
+    """The job page's Route panel: the hub and stops you set and how they add up to the job.
+    Not set: the hub it would start with and the job's own pickups, ready to edit."""
+    by_hand = job_route(job)
+    hub = by_hand[0] if by_hand else route_hub(job)
+    stops = by_hand[1] if by_hand else []
+    own: dict[int, float] = {}                 # as the contracts have it
+    for c in job.live:
+        if c.start_location and c.start_location.system_id:
+            own[c.start_location.system_id] = own.get(c.start_location.system_id, 0.0) + (c.volume_m3 or 0.0)
+    names = dict(db.execute(select(MapSystem.system_id, MapSystem.name)
+                            .where(MapSystem.system_id.in_({hub or 0} | {r["s"] for r in stops} | set(own)))).all())
+    rows = [{"id": r["s"], "name": names.get(r["s"], str(r["s"])), "m3": r["m3"], "done": r["done"]} for r in stops]
+    total = sum(r["m3"] for r in rows)
+    lines = rows or [{"name": names.get(sid, str(sid)), "m3": m3} for sid, m3 in own.items() if sid != hub and m3 > 0]
+    return {"hub": names.get(hub, "") if hub else "", "out": bool(by_hand and by_hand[2]), "stops": rows, "m3": total,
+            "gap": (job.m3 or 0.0) - total if rows else 0.0,
+            "text": "\n".join(f"{r['name']} {r['m3']:,.0f}" for r in lines)}
 
 
 def cleared(job: BulkJob) -> set[int]:
@@ -739,6 +829,11 @@ def summary(db: Session, job: BulkJob) -> dict:
     # Goods contracted back at the destination were hauled, ticked or not.
     m3_acc = sum(c.volume_m3 or 0 for c in acc)
     m3_hauled = max(m3_hauled, _returned_share(led, "at_dest") * m3_acc)
+    route = job_route(job)
+    if route is not None:                # a route set by hand: its ticked stops are hauled
+        systems = {r["s"] for r in route[1]}
+        all_m3 = sum(r["m3"] for r in route[1])
+        m3_hauled = max(m3_hauled, sum(r["m3"] for r in route[1] if r["done"]) / all_m3 * m3_acc if all_m3 else 0.0)
     active = [r for r in job.returns if r.status not in RETURN_FAILED]
     if job.status in ("delivered", "closed"):
         stage = "closed"
@@ -920,8 +1015,12 @@ def store_return_items(db: Session, contract_id: int, rows: list[dict] | None) -
 
 def drop_systems(job: BulkJob) -> set[int]:
     """Where this job's goods are meant to end up: the job's destination and each
-    contract's own drop-off (a job can deliver to several systems)."""
+    contract's own drop-off (a job can deliver to several systems), and where a route set
+    by hand takes them."""
     ids = {c.drop_system_id for c in job.live if c.drop_system_id}
+    by_hand = job_route(job)
+    if by_hand is not None:                   # out from the hub: any stop; in to it: the hub
+        ids |= {r["s"] for r in by_hand[1]} if by_hand[2] else {by_hand[0]}
     if job.dest_system_id:
         ids.add(job.dest_system_id)
     return ids
