@@ -221,6 +221,8 @@ class BulkJob(Base):
     # "Price after" jobs: what was quoted / actually paid, entered later (Batch B watches
     # the return contract).
     agreed_reward_isk: Mapped[float | None] = mapped_column(Float)
+    # A one-time discount on this job's quote (a fraction), after its customer's own.
+    discount: Mapped[float] = mapped_column(Float, default=0.0, server_default="0")
     return_collateral_isk: Mapped[float | None] = mapped_column(Float)
     priced_at: Mapped[datetime | None] = mapped_column(UTCDateTime)  # value snapshot time
     delivered_at: Mapped[datetime | None] = mapped_column(UTCDateTime)

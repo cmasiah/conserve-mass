@@ -1,0 +1,11 @@
+{#- One-time discount on a job. `q` is the price strip, `job_id` the job. Typing previews it in the
+    quote around it (static/hv-discount.js); nothing is saved, or shown to the customer, until Apply. -#}
+<form class="hv-disc" method="post" action="/hauling-v2/discount" data-discount data-base="{{ q.base }}" data-tax="{{ q.reprocess_tax }}" data-burn="{{ q.fuel }}" data-m3="{{ q.m3 }}" data-competitor="{{ q.competitor }}" data-rate-card="{{ q.rate_card }}" data-saved="{{ '{:g}'.format(q.job_discount * 100) }}">
+  <input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="job_id" value="{{ job_id }}">
+  <span class="k-l">Discount</span>
+  <div class="hv-seg" role="group" aria-label="Discount presets">{% for n in (5, 10, 15, 20) %}<button type="button" class="hv-seg-b" data-off="{{ n }}">{{ n }}%</button>{% endfor %}</div>
+  <label class="hv-disc-in"><input name="pct" inputmode="decimal" autocomplete="off" size="4" placeholder="0" aria-label="Discount percent" value="{{ '{:g}'.format(q.job_discount * 100) if q.job_discount else '' }}"><span>%</span></label>
+  <b class="num hv-disc-isk" data-q="off">{{ ('−' ~ ((q.base - q.you) | isk)) if q.job_discount else '' }}</b>
+  <button type="submit" class="ore-chip" data-apply hidden>Apply</button>
+  {% if q.job_discount %}<button type="button" class="ore-chip" data-off="0">Remove</button>{% endif %}
+</form>

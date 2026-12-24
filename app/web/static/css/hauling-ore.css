@@ -559,3 +559,13 @@
 /* A saved simulation counted for a customer: customer, paid, button on one line */
 .ore-hud .hv-acts .hv-count { display: flex; flex-wrap: wrap; gap: .35rem; align-items: center; flex-basis: 100%; }
 .ore-hud .hv-acts .hv-count select, .ore-hud .hv-acts .hv-count input { min-width: 0; flex: 1 1 8rem; padding: .3rem .45rem; }
+/* A job's one-time discount, previewed live in its quote */
+.ore-hud .hv-disc { display: flex; flex-wrap: wrap; align-items: center; gap: .4rem .6rem; margin: 0; padding: .45rem 0; border-top: 1px solid var(--line); border-bottom: 1px solid var(--line); }
+.ore-hud .hv-disc .hv-seg { display: inline-flex; }
+.ore-hud .hv-disc .ore-chip { margin: 0; }
+.ore-hud .hv-disc-in { display: inline-flex; align-items: center; gap: .25rem; margin: 0; }
+.ore-hud .hv-disc-in input { width: 3.6rem; margin: 0; padding: .2rem .4rem; text-align: right; }
+.ore-hud .hv-disc.is-bad .hv-disc-in input { border-color: var(--red); }
+.ore-hud .hv-disc-isk { color: var(--amber); font-weight: 600; min-width: 5rem; }
+.ore-hud .hv-base { font-size: .9rem; }
+.ore-hud .hv-base[hidden] { display: none; }

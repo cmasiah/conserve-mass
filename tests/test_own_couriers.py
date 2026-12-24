@@ -274,3 +274,21 @@ def test_a_real_job_with_one_leg_in_the_hold_one_by_courier_and_one_half_lifted(
     bulk.check_arrivals()
     db.expire_all()
     assert board._contract_left(db, job) == {61: pytest.approx(4_958_632.93), 62: 0.0, 63: 0.0}
+
+
+def test_the_amounts_tell_which_of_several_emptied_stations_have_landed(trit):
+    """All three stations empty, the smallest load still in the air: what's there is exactly the
+    other two, so those are done, though one of them was once taken for the third."""
+    db, job = trit
+    from app.services import bulk, hauls, jump
+    from app.services.hauling_v2 import board
+    for c, units in zip(sorted(job.live, key=lambda c: c.contract_id), (75_871_700, 255_942_607, 178_937_893)):
+        c.volume_m3, c.items[0].quantity, c.status = units / 100, units, "finished"
+        c.date_issued = utcnow() - timedelta(minutes=200 - c.contract_id)             # the one in the air is the oldest
+    db.commit()
+    jump._set_json(db, hauls.SETTLED_KEY, [61])                                       # credited wrongly before
+    _assets(db, (104, 434_880_500, "CorpSAG3", "corporation"))
+    assert board._contract_left(db, job) == {61: pytest.approx(758_717), 62: 0.0, 63: 0.0}
+    bulk.check_arrivals()
+    db.expire_all()
+    assert hauls.settled(db) == {62, 63}

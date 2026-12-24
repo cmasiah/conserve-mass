@@ -45,15 +45,16 @@
   <section class="ore-panel" id="price">
     <h2>Price<span class="ore-tag">{{ 'paid upfront' if job.price_mode == 'upfront' else 'set on the return contract' }}</span></h2>
     <section class="hv-quote">
-      <div class="hv-price"><span class="k-l">{{ 'Paid' if q.paid else 'Quote' }}</span><span class="k-v" data-clip="{{ '{:.0f}'.format(q.paid or q.you) }}">{{ '{:,.0f}'.format(q.paid or q.you) }}</span>
+      <div class="hv-price"><span class="k-l" data-q="label">{{ 'Paid' if q.paid else 'Quote' }}</span>{% if q.base is defined and not q.paid %}<s class="num hv-struck hv-base" data-q="base"{{ ' hidden' if not q.job_discount }}>{{ '{:,.0f}'.format(q.base) }}</s>{% endif %}<span data-q="price" class="k-v" data-clip="{{ '{:.0f}'.format(q.paid or q.you) }}">{{ '{:,.0f}'.format(q.paid or q.you) }}</span>
         <span class="hv-pills"><i class="hv-pill hv-pill-rule">{{ RULES.get(q.rule, q.rule) }}</i>{% for f in q.flags %}<i class="hv-pill hv-pill-cap" {{ tc(f | replace('_', ' ') | capitalize, ([['Price', q.you | isk, 'CDSY fixed hub price' ~ ((' × ' ~ q.loads ~ ' loads') if q.loads > 1 else '')], ['Fuel', q.fuel | isk, 'the whole run'], ['Min profit', q.min_profit | isk, (('× ' ~ q.loads ~ ' loads') if q.loads > 1 else 'once')], ['Floor', q.floor | isk, 'fuel + min profit'], ['Short by', (q.floor - q.you) | isk, '']] if f == 'HUB_PRICE_UNDER_FLOOR' else []), 'The price stands: change the hub price in Setup if it should cover this' if f == 'HUB_PRICE_UNDER_FLOOR' else '') }}>{{ f | replace('_', ' ') }}</i>{% endfor %}</span></div>
+  {% if card.job_id is defined and not q.paid and not q.refusal %}{% with job_id = card.job_id %}{% include 'partials/hv2_discount.html' %}{% endwith %}{% endif %}
       <dl class="hv-strip3">
-        <div><dt>You</dt><dd class="num"><span data-clip="{{ '{:.0f}'.format(q.you) }}">{{ q.you | isk }}</span>{% if q.paid %} <b class="{{ 'neg' if q.vs_quote < 0 else 'pos' }}">{{ pct(q.vs_quote) }}</b>{% endif %}</dd></div>
-        <div><dt>Competitor · {{ q.competitor_source }}</dt><dd class="num">{{ q.competitor | isk }} <b class="dim">{{ pct(q.vs_competitor) }}</b></dd></div>
-        <div><dt>Rate card</dt><dd class="num">{{ q.rate_card | isk }} <b class="dim">{{ pct(q.vs_rate_card) }}</b></dd></div>
+        <div><dt>You</dt><dd class="num"><span data-q="you" data-clip="{{ '{:.0f}'.format(q.you) }}">{{ q.you | isk }}</span>{% if q.paid %} <b class="{{ 'neg' if q.vs_quote < 0 else 'pos' }}">{{ pct(q.vs_quote) }}</b>{% endif %}</dd></div>
+        <div><dt>Competitor · {{ q.competitor_source }}</dt><dd class="num">{{ q.competitor | isk }} <b class="dim" data-q="vs-competitor">{{ pct(q.vs_competitor) }}</b></dd></div>
+        <div><dt>Rate card</dt><dd class="num">{{ q.rate_card | isk }} <b class="dim" data-q="vs-rate-card">{{ pct(q.vs_rate_card) }}</b></dd></div>
         <div><dt>Fuel</dt><dd class="num">{{ q.fuel | isk }}</dd></div>
         <div><dt>Fuel booked</dt><dd class="num">{{ card.booked | isk if card.booked else '—' }}</dd></div>
-        <div><dt>Profit</dt><dd class="num {{ 'pos' if q.profit >= 0 else 'neg' }}">{{ q.profit | isk }}</dd></div>
+        <div><dt>Profit</dt><dd data-q="profit" class="num {{ 'pos' if q.profit >= 0 else 'neg' }}">{{ q.profit | isk }}</dd></div>
       </dl>
       {% if q.reprocess_m3 or q.reprocess_tax %}
       {#- a reprocessing job: its tax back to the ISK, and what its loot became moved in-system -#}
@@ -336,4 +337,5 @@
 })();
 </script>
 <script src="/static/tables.js?v={{ ASSET_V }}"></script>
+<script src="/static/hv-discount.js?v={{ ASSET_V }}"></script>
 {% endblock %}

@@ -210,6 +210,28 @@ async def rates(request: Request, db: Session = Depends(get_db)):
     return RedirectResponse(back if back.startswith("/") and not back.startswith("//") else "/hauling-v2", status_code=303)
 
 
+@router.post("/discount")
+def job_discount(request: Request, csrf: str = Form(""), job_id: int = Form(...), pct: str = Form(""),
+                 db: Session = Depends(get_db)):
+    """A one-time discount on a job's quote. The card asks with fetch and gets itself back."""
+    require_csrf(request, csrf)
+    job = db.get(BulkJob, job_id)
+    if job is None:
+        raise HTTPException(404, "No such job")
+    try:
+        value = float(pct.replace("%", "").replace(",", ".").strip() or 0)
+    except ValueError:
+        value = -1
+    if not 0 <= value <= 100:
+        raise HTTPException(400, "A discount is a percentage from 0 to 100")
+    job.discount = value / 100
+    db.commit()
+    if request.headers.get("x-requested-with") == "fetch":
+        return card_partial(request, key=f"job:{job.id}", db=db)
+    flash(request, f"Discount {value:g}% applied" if value else "Discount removed")
+    return RedirectResponse(f"/contracts/bulk/{job.id}#price", status_code=303)
+
+
 @router.get("/fuel")
 def fuel_partial(request: Request, db: Session = Depends(get_db)):
     """The Fuel panel: isotopes aboard each hull, the burn, and where the spare ones sit."""

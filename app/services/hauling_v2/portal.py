@@ -465,7 +465,11 @@ def job_price(db: Session, j) -> dict | None:
     r = quoting.reprice_job(db, j)
     if r["quote"] is None:
         return None
-    return {"lines": [], "total": r["quote"].price, "label": "Quote", "discount": disc}
+    q, lines = r["quote"], []
+    if off := q.terms.get("job_discount"):                # yours on this job, spelled out
+        base = q.terms["job_base"]
+        lines = [["Haul", _isk(base), ""], [f"Discount −{off * 100:g}%", "−" + _isk(base - q.price), "discount"]]
+    return {"lines": lines, "total": q.price, "label": "Quote", "discount": disc}
 
 
 def pair_order(db: Session, who: HaulWebCustomer, ref: str) -> dict | None:
