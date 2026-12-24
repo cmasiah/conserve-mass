@@ -31,6 +31,9 @@ def test_a_discount_comes_off_the_quote_on_every_page(client, job):  # noqa: F81
     p = portal.job_price(db, j)                                                                 # and the customer sees why
     assert p["total"] == pytest.approx(q["you"]) and p["lines"][1][0] == "Discount −20%"
     assert "Before discount" in str(q["why"]) and f"{q['you']:,.0f}" in client.get(f"/contracts/bulk/{j.id}").text
+    per = f"{q['you'] / q['m3']:,.0f}/m³"                                                        # ISK/m³ follows, card and job page
+    for url in (f"/contracts/bulk/{j.id}", f"/hauling-v2/card?key=job:{j.id}"):
+        assert client.get(url).text.count(f'data-q="per">{per}<') == 2
     r = _post(client, j, "")                                                                    # from the job page: back to it
     assert r.status_code == 303 and r.headers["location"].endswith(f"/contracts/bulk/{j.id}#price")
     db.expire_all()
