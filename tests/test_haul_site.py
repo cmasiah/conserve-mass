@@ -752,7 +752,8 @@ def test_the_list_and_the_opened_order_show_the_same_stage(site, monkeypatch):
     _sign_in(c, monkeypatch)
     who = db.get(HaulWebCustomer, 9001)
     row = lambda: next(j for j in portal.history(db, who)["jobs"] if j["ref"] == f"b{job.id}")   # noqa: E731
-    assert row()["stage"] == c.get(f"/order/b{job.id}.json").json()["label"] == "Contracted back"
+    assert row()["stage"] == c.get(f"/order/b{job.id}.json").json()["label"] == "Accept return"      # theirs to do, in their words
+    assert portal.order_stage(db, "bulk", job.status, job)["label"] == "Contracted back"            # your own pages keep yours
     # and the same colour: blue and pulsing (theirs to accept), in the list as after opening it; never green yet
     import re
     pill = lambda: re.search(rf'data-order="b{job.id}".*?<i class="([^"]+)" data-stage>', c.get("/").text, re.S).group(1)   # noqa: E731

@@ -354,7 +354,7 @@ def history(db: Session, who: HaulWebCustomer, limit: int = 60) -> dict:
     for r in _all_rows(db, who):
         st = order_stage(db, r["kind"], r["status"], r.get("obj"))
         jobs.append({"at": r["at"], "kind": r["kind"], "what": r["what"], "status": r["status"], "done": st["hauled"],
-                     "stage": st["label"], "cancelled": st["cancelled"], "ref": _ref(r["href"]),
+                     "stage": ACCEPT_LABEL if st.get("accept") else st["label"], "cancelled": st["cancelled"], "ref": _ref(r["href"]),
                      "complete": st["done"], "accept": st.get("accept", False),     # how its status is coloured
                      "m3": r["m3"], "paid": r["paid"], "collateral": r["collateral"]})
     finished = [j for j in jobs if j["done"]]
@@ -366,6 +366,7 @@ def history(db: Session, who: HaulWebCustomer, limit: int = 60) -> dict:
 
 # ------------------------------------------------------------------ order tracking
 
+ACCEPT_LABEL = "Accept return"         # the customer's own word for "Contracted back": theirs to accept in game
 COURIER_STAGES = ("Pending", "Accepted", "Completed")
 BULK_STAGES = ("Pending", "Accepted", "In transit", "Delivered", "Completed")
 COURIER_GONE = ("failed", "rejected", "deleted", "expired", "cancelled", "reversed")
@@ -522,6 +523,8 @@ def _bulk_order(db: Session, j, ref: str) -> dict:
     st = stage_of("bulk", j.status, j)
     st, progress = _progress(db, j, st)
     st["hauled"] = st["at"] >= HAULED_AT[False]
+    if st.get("accept"):
+        st = {**st, "label": ACCEPT_LABEL}       # told what to do, not what we did
     from app.services.customers import FINISHED
     from app.services.hauls import RETURN_FAILED
     picks = {}
